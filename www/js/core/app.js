@@ -469,6 +469,75 @@ function openPhotosDialog({ markerInfo = null, initialPlace = null, initialQuery
   });
 }
 
+async function openPersonInDictionary(
+  term,
+  { fallbackTerms = [], originalName = '', originVerse = 0 } = {}
+) {
+  const dicts = store.getDictionaries();
+  if (!dicts.length) {
+    showToast('Adicione um dicionário (.dct.mybible) em Configurações → Fontes.');
+    openSettingsModal({ initialTab: 'sources', initialKind: 'dictionary' });
+    return;
+  }
+
+  const candidates = [];
+  const pushCandidate = (val) => {
+    const clean = String(val || '').trim();
+    if (!clean) return;
+    if (!candidates.some((x) => x.toLowerCase() === clean.toLowerCase())) {
+      candidates.push(clean);
+    }
+  };
+
+  pushCandidate(term);
+  if (Array.isArray(fallbackTerms)) {
+    for (const ft of fallbackTerms) {
+      pushCandidate(ft);
+    }
+  }
+  pushCandidate(originalName);
+  if (!candidates.length) return;
+
+  rememberBibleScrollIfActive();
+  if (store.getActiveMode() === 'bible') {
+    pushCurrentBibleJumpOrigin(originVerse || store.getState().verse || 0);
+  }
+
+  if (store.getActiveMode() !== 'dictionary') {
+    suppressModeAutoLoad = true;
+    store.setActiveMode('dictionary');
+    suppressModeAutoLoad = false;
+  }
+
+  syncModeChrome();
+
+  let opened = null;
+  for (let i = 0; i < candidates.length; i++) {
+    const candidate = candidates[i];
+    const isLast = i === candidates.length - 1;
+    const hit = await openDictionaryEntry(candidate, {
+      pushHistory: true,
+      fallbackAll: true,
+      silentNotFound: !isLast
+    });
+    if (hit) {
+      opened = hit;
+      break;
+    }
+  }
+
+  if (opened && opened.modulePath) {
+    recordRecentModule('dictionary', opened.modulePath);
+    store.setActiveDictionary(opened.modulePath, { silent: true });
+    updateDictionaryChrome({
+      activeModule: store.getDictionaries().find((m) => m.path === opened.modulePath) || null,
+      entryWord: opened.word || candidates[0]
+    });
+  }
+
+  syncJumpBackButton();
+}
+
 function openPeopleDialog({
   book = 0,
   chapter = 0,
@@ -487,6 +556,12 @@ function openPeopleDialog({
     initialMode,
     onNavigateBible: (parsed) => {
       navigateToBibleReference(parsed, { recordHistory: true });
+    },
+    onLookupDictionary: (term, opts) => {
+      openPersonInDictionary(term, {
+        ...(opts || {}),
+        originVerse: (opts && opts.originVerse) || verse || 0
+      });
     },
     onOpenSources: () => openSettingsModal({
       initialTab: 'sources',
