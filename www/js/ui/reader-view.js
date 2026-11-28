@@ -12,6 +12,11 @@ import {
   buildVerseMapPinHtml
 } from '../formats/map-service.js';
 import {
+  getChapterPeopleMap,
+  hasPeopleDb
+} from '../formats/people-service.js';
+import { ensurePeopleStyles } from './people-tree-modal.js';
+import {
   extractFsCodeFromElement,
   normalizeFsCode
 } from '../formats/fs-internal-lookup.js';
@@ -34,12 +39,14 @@ let callbacks = {
   onLookupDictionary: () => {},
   onOpenCompanionGroup: () => {},
   onOpenVerseMap: () => {},
+  onOpenVersePeople: () => {},
   onBibleChromeUpdated: () => {}
 };
 
 let currentVerses = [];
 let currentCompanionMap = new Map();
 let currentMapMarkers = new Map();
+let currentPeopleMap = new Map();
 let selectedVerseNum = null;
 let renderSeq = 0;
 
@@ -64,6 +71,30 @@ function getPreferredBibleLabel(bible) {
   return sortBy === 'title'
     ? (bible.title || bible.abbr || bible.fileName || 'Sem Bíblia')
     : (bible.abbr || bible.title || bible.fileName || 'Sem Bíblia');
+}
+
+function buildVersePeopleBtnHtml(verseNum, peopleList) {
+  if (!Array.isArray(peopleList) || !peopleList.length) return '';
+
+  const previewNames = peopleList.slice(0, 4).map((p) => p.name).filter(Boolean);
+  const extraCount = Math.max(0, peopleList.length - previewNames.length);
+  const tooltip = previewNames.length
+    ? `Pessoas no versículo: ${previewNames.join(', ')}${extraCount > 0 ? ` (+${extraCount})` : ''}`
+    : `Pessoas no versículo (${peopleList.length})`;
+
+  const safeTitle = escapeHtml(tooltip);
+  const countBadge = peopleList.length > 1
+    ? `<span>${peopleList.length}</span>`
+    : '';
+
+  return (
+    `<button type="button" class="verse-people-btn" data-people-verse="${Number(verseNum)}" title="${safeTitle}" aria-label="${safeTitle}">` +
+      '<svg viewBox="0 0 24 24" aria-hidden="true">' +
+        '<path d="M12 12c2.7 0 4.8-2.1 4.8-4.8S14.7 2.4 12 2.4 7.2 4.5 7.2 7.2 9.3 12 12 12zm0 2.4c-3.2 0-9.6 1.6-9.6 4.8v2.4h19.2v-2.4c0-3.2-6.4-4.8-9.6-4.8z"/>' +
+      '</svg>' +
+      countBadge +
+    '</button>'
+  );
 }
 
 function resolveTappedFsCode(targetEl) {
@@ -113,6 +144,7 @@ export async function loadChaptersForBible(bible, bookId) {
 
 export function initReaderView(opts = {}) {
   callbacks = { ...callbacks, ...opts };
+  ensurePeopleStyles();
 
   const container = document.getElementById('reader-content');
   if (!container) return;
@@ -130,6 +162,24 @@ export function initReaderView(opts = {}) {
       if (verseObj && verseObj.footnotes && verseObj.footnotes[fnIdx]) {
         const ref = formatReference(verseObj.book, verseObj.chapter, verseObj.verse);
         callbacks.onOpenFootnote(ref, verseObj.footnotes[fnIdx]);
+      }
+      return;
+    }
+
+    // Símbolo clicável de pessoas / genealogia no final do versículo
+    const peopleBtn = ev.target.closest('.verse-people-btn');
+    if (peopleBtn) {
+      ev.stopPropagation();
+      const vNum = Number(peopleBtn.dataset.peopleVerse);
+      const peopleList = currentPeopleMap.get(vNum) || [];
+      if (peopleList.length) {
+        const curState = store.getState();
+        callbacks.onOpenVersePeople({
+          book: curState.book,
+          chapter: curState.chapter,
+          verse: vNum,
+          peopleList
+        });
       }
       return;
     }
@@ -317,6 +367,7 @@ function renderEmptyState({ title, message, primaryLabel, primaryAction, seconda
   currentVerses = [];
   currentCompanionMap = new Map();
   currentMapMarkers = new Map();
+  currentPeopleMap = new Map();
   selectedVerseNum = null;
 
   container.innerHTML = `
@@ -404,13 +455,16 @@ export async function renderReader({ resetScroll = true, restoreScrollTop = null
     }
 
     const prefs = store.getPrefs();
-    const [verses, companionMap] = await Promise.all([
+    const [verses, companionMap, peopleMap] = await Promise.all([
       adapter.getChapterVerses(bible.path, targetBook, targetChapter, {
         showStrongs: prefs.showStrongs,
         showMorph: prefs.showMorph
       }),
       loadCompanionRefsForChapter(store.getDictionaries(), targetBook, targetChapter)
-        .catch(() => new Map())
+        .catch(() => new Map()),
+      hasPeopleDb()
+        ? getChapterPeopleMap(targetBook, targetChapter).catch(() => new Map())
+        : Promise.resolve(new Map())
     ]);
     if (seq !== renderSeq || store.getActiveMode() !== 'bible') return;
 
@@ -445,6 +499,7 @@ export async function renderReader({ resetScroll = true, restoreScrollTop = null
       : (activeVerseNum > firstVerseInChap ? activeVerseNum : null);
     currentCompanionMap = companionMap || new Map();
     currentMapMarkers = mapMarkers || new Map();
+    currentPeopleMap = peopleMap || new Map();
 
     const hasInterlinear = verses.some((v) => v.html.includes('il-block'));
     const parts = [];
@@ -485,6 +540,8 @@ export async function renderReader({ resetScroll = true, restoreScrollTop = null
       const companionHtml = buildCompanionBarHtml(v.verse, companionGroups);
       const mapMarker = currentMapMarkers.get(v.verse) || null;
       const mapPinHtml = buildVerseMapPinHtml(v.verse, mapMarker);
+      const versePeople = currentPeopleMap.get(v.verse) || [];
+      const peopleBtnHtml = buildVersePeopleBtnHtml(v.verse, versePeople);
 
       parts.push(
         `<div class="${itemClasses}" data-book="${v.book}" data-chapter="${v.chapter}" data-verse="${v.verse}">` +
@@ -492,6 +549,7 @@ export async function renderReader({ resetScroll = true, restoreScrollTop = null
           `<span class="verse-text">${v.html}</span>` +
           companionHtml +
           mapPinHtml +
+          peopleBtnHtml +
         '</div>'
       );
     }
