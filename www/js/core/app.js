@@ -15,6 +15,11 @@ import { clearUnifiedDictSearchCache } from '../formats/dictionary-search.js';
 import { clearCommentarySearchCache } from '../formats/commentary-search.js';
 import { clearMapServiceCache } from '../formats/map-service.js';
 import {
+  clearPeopleCache,
+  setPeopleDbPath,
+  resolvePeopleDbPath
+} from '../formats/people-service.js';
+import {
   clearFsLookupCache,
   discoverInternalDictionaryModules,
   getFileNameFromPath
@@ -55,6 +60,10 @@ import {
 } from '../ui/bible-search-modal.js';
 import { openMapViewerModal } from '../ui/map-viewer-modal.js';
 import { openPhotoViewerModal } from '../ui/photo-viewer-modal.js';
+import {
+  openPeopleTreeModal,
+  ensurePeopleStyles
+} from '../ui/people-tree-modal.js';
 import {
   openLocationPickerModal,
   openFootnoteModal,
@@ -457,6 +466,32 @@ function openPhotosDialog({ markerInfo = null, initialPlace = null, initialQuery
         renderReader({ resetScroll: false });
       }
     }
+  });
+}
+
+function openPeopleDialog({
+  book = 0,
+  chapter = 0,
+  verse = 0,
+  peopleList = [],
+  initialPersonId = 0,
+  initialMode = 'tree'
+} = {}) {
+  closeShellPopover();
+  openPeopleTreeModal({
+    book,
+    chapter,
+    verse,
+    peopleList,
+    initialPersonId,
+    initialMode,
+    onNavigateBible: (parsed) => {
+      navigateToBibleReference(parsed, { recordHistory: true });
+    },
+    onOpenSources: () => openSettingsModal({
+      initialTab: 'sources',
+      initialKind: 'people'
+    })
   });
 }
 
@@ -983,13 +1018,29 @@ async function renderActiveMode({ resetScroll = false } = {}) {
   });
 }
 
+async function syncPeopleDbFromNative(hasPermission) {
+  if (!hasPermission || typeof nativeBridge.getPeopleDb !== 'function') return;
+  try {
+    const res = await nativeBridge.getPeopleDb();
+    if (res && res.exists && res.path) {
+      setPeopleDbPath(res.path);
+    } else if (nativeBridge.isNative() && res && !res.exists) {
+      setPeopleDbPath('');
+    }
+  } catch (err) {
+    // Mantém estado local se a consulta falhar
+  }
+}
+
 async function syncPermissionAndData() {
   const perm = await nativeBridge.checkStoragePermission();
-  store.setPermission(Boolean(perm && perm.granted));
+  const granted = Boolean(perm && perm.granted);
+  store.setPermission(granted);
 
   const [srcRes, modRes] = await Promise.all([
     nativeBridge.listSources(),
-    nativeBridge.listModules()
+    nativeBridge.listModules(),
+    syncPeopleDbFromNative(granted)
   ]);
 
   const rawSources = (srcRes && srcRes.sources) || [];
@@ -1249,6 +1300,7 @@ function bindStateEvents() {
     clearUnifiedDictSearchCache();
     clearCommentarySearchCache();
     clearMapServiceCache();
+    clearPeopleCache();
     clearFsLookupCache();
     clearBibleSearchSession();
     myswordCommentaryAdapter.clearCache();
@@ -1335,6 +1387,9 @@ function bindStateEvents() {
     const next = Boolean(res && res.granted);
     if (next !== prev) {
       store.setPermission(next);
+      if (next) {
+        await syncPeopleDbFromNative(true);
+      }
       renderActiveMode({ resetScroll: false });
     }
   });
@@ -1342,6 +1397,7 @@ function bindStateEvents() {
 
 async function bootstrap() {
   applyVisualPrefs(store.getPrefs());
+  ensurePeopleStyles();
 
   appLogger.setContextProvider(() => {
     const st = store.getState();
@@ -1349,11 +1405,13 @@ async function bootstrap() {
     const cmt = store.getActiveCommentary();
     const dict = store.getActiveDictionary();
     const dState = getDictionaryViewState();
+    const peoplePath = resolvePeopleDbPath();
     return {
       'Ambiente nativo': nativeBridge.isNative() ? 'Android (Capacitor)' : 'Navegador Web',
       'Permissão arquivos': st.hasStoragePermission ? 'Concedida' : 'Negada',
       'Modo ativo': store.getActiveMode(),
       'Módulos carregados': `${store.getBibles().length} Bíblia(s), ${store.getCommentaries().length} Comentário(s), ${store.getDictionaries().length} Dicionário(s)`,
+      'Banco de pessoas': peoplePath ? getFileNameFromPath(peoplePath) : 'Não configurado',
       'Bíblia ativa': bible ? `${getPreferredModuleLabel(bible)} (${bible.fileName || ''}) • ${formatReference(st.book, st.chapter, st.verse || 1)}` : 'Nenhuma',
       'Comentário ativo': cmt ? `${getPreferredModuleLabel(cmt)} (${cmt.fileName || ''})` : 'Nenhum',
       'Dicionário ativo': dict ? `${getPreferredModuleLabel(dict)} (${dict.fileName || ''}) • verbete: ${dState.currentEntry ? dState.currentEntry.word : 'nenhum'}` : 'Nenhum',
@@ -1383,6 +1441,7 @@ async function bootstrap() {
     onLookupDictionary: (term, opts) => openTermInDictionary(term, opts),
     onOpenCompanionGroup: (payload) => handleOpenCompanionGroup(payload),
     onOpenVerseMap: (markerInfo) => openMapsDialog(markerInfo),
+    onOpenVersePeople: (payload) => openPeopleDialog(payload),
     onBibleChromeUpdated: () => refreshQuickBibleTabs()
   });
 
