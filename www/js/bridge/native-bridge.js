@@ -15,6 +15,7 @@ function shortFileName(path) {
 
 const mockState = {
   sources: [],
+  peopleDbPath: '',
   modules: [
     {
       id: 1,
@@ -64,6 +65,34 @@ function createWebFallback() {
         directories: [],
         files: []
       };
+    },
+    async listPeopleDirectory({ path }) {
+      return {
+        currentPath: path || '/storage/emulated/0',
+        parentPath: '',
+        canRead: true,
+        directories: [],
+        files: []
+      };
+    },
+    async getPeopleDb() {
+      return {
+        path: mockState.peopleDbPath,
+        savedPath: mockState.peopleDbPath,
+        exists: Boolean(mockState.peopleDbPath)
+      };
+    },
+    async setPeopleDb({ path }) {
+      mockState.peopleDbPath = String(path || '').trim();
+      return {
+        path: mockState.peopleDbPath,
+        valid: Boolean(mockState.peopleDbPath),
+        peopleCount: 0,
+        treesCount: 0
+      };
+    },
+    async queryPeopleDb() {
+      return { rows: [] };
     },
     async addSource() {
       return {
@@ -168,6 +197,40 @@ export const nativeBridge = {
   listDirectory(path, formatId = 'mysword_bbl') {
     return runLogged('NATIVE', 'listDirectory', { path, formatId }, () =>
       pluginOrFallback().listDirectory({ path, formatId })
+    );
+  },
+
+  listPeopleDirectory(path) {
+    return runLogged('NATIVE', 'listPeopleDirectory', { path }, () =>
+      pluginOrFallback().listPeopleDirectory({ path })
+    );
+  },
+
+  getPeopleDb() {
+    return runLogged('PEOPLE', 'getPeopleDb', '', () =>
+      pluginOrFallback().getPeopleDb()
+    );
+  },
+
+  setPeopleDb(path) {
+    return runLogged('PEOPLE', 'setPeopleDb', { file: shortFileName(path) }, () =>
+      pluginOrFallback().setPeopleDb({ path: String(path || '').trim() })
+    );
+  },
+
+  queryPeopleDb(path, sql, params = []) {
+    const strParams = Array.isArray(params) ? params.map(String) : [];
+    const meta = {
+      file: shortFileName(path),
+      sql: String(sql || '').slice(0, 480),
+      params: strParams.slice(0, 12)
+    };
+    return runLogged('PEOPLE_SQL', `queryPeopleDb (${meta.file})`, meta, () =>
+      pluginOrFallback().queryPeopleDb({
+        path: String(path || '').trim(),
+        sql,
+        params: strParams
+      })
     );
   },
 
