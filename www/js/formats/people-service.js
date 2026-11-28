@@ -1,6 +1,11 @@
 import { nativeBridge } from '../bridge/native-bridge.js';
 import { store } from '../core/store.js';
 import { appLogger } from '../core/logger.js';
+import {
+  translatePersonName,
+  translatePlaceName,
+  expandPeopleSearchTerms
+} from './people-pt-translator.js';
 
 const PEOPLE_DB_PATH_KEY = 'estudo_biblico_people_db_path_v1';
 
@@ -38,14 +43,20 @@ function normalizePersonRow(row) {
   const id = toInt(getField(row, 'id', 0), 0);
   if (id <= 0) return null;
 
+  const originalName = String(getField(row, 'name', '')).trim();
+  const translatedName = translatePersonName(originalName);
+  const rawBirthPlace = String(getField(row, 'birthplace', '')).trim();
+  const rawDeathPlace = String(getField(row, 'deathplace', '')).trim();
+
   return {
     id,
-    name: String(getField(row, 'name', '')).trim(),
+    name: translatedName || originalName,
+    originalName,
     gender: String(getField(row, 'gender', '')).trim().toUpperCase(),
     birthYear: String(getField(row, 'birthyear', '')).trim(),
     deathYear: String(getField(row, 'deathyear', '')).trim(),
-    birthPlace: String(getField(row, 'birthplace', '')).trim(),
-    deathPlace: String(getField(row, 'deathplace', '')).trim(),
+    birthPlace: translatePlaceName(rawBirthPlace),
+    deathPlace: translatePlaceName(rawDeathPlace),
     treeId: toInt(getField(row, 'tree_id', 0), 0),
     versesRaw: String(getField(row, 'verses', '')).trim()
   };
@@ -83,7 +94,6 @@ export function resolvePeopleDbPath() {
     return saved;
   }
 
-  // Fallback automático caso o banco de pessoas também esteja listado nos módulos do store
   try {
     const st = store.getState ? store.getState() : {};
     const allMods = [
@@ -133,7 +143,7 @@ async function runPeopleQuery(sql, params = []) {
 
 /**
  * Carrega todas as pessoas citadas no capítulo em 1 única consulta SQL,
- * devolvendo um Map<verseNumber, PersonSummary[]>.
+ * já com nomes e locais traduzidos para o português.
  */
 export async function getChapterPeopleMap(book, chapter) {
   const b = toInt(book, 0);
@@ -174,6 +184,10 @@ export async function getChapterPeopleMap(book, chapter) {
       if (!list.some((item) => item.id === person.id)) {
         list.push(person);
       }
+    }
+
+    for (const list of byVerse.values()) {
+      list.sort((a, bItem) => a.name.localeCompare(bItem.name, 'pt-BR'));
     }
 
     if (chapterPeopleCache.size > 60) {
@@ -230,18 +244,51 @@ export async function searchPeople(query, limit = 60) {
   if (!dbPath) return [];
 
   const maxRows = Math.max(10, Math.min(toInt(limit, 60), 150));
-  const sql = clean
-    ? 'SELECT id, name, gender, birthyear, deathyear, birthplace, deathplace, tree_id ' +
-      'FROM people WHERE name LIKE ? ' +
-      'ORDER BY CASE WHEN name LIKE ? THEN 0 ELSE 1 END, name COLLATE NOCASE ASC LIMIT ?'
-    : 'SELECT id, name, gender, birthyear, deathyear, birthplace, deathplace, tree_id ' +
-      'FROM people ORDER BY name COLLATE NOCASE ASC LIMIT ?';
 
-  const params = clean ? [`%${clean}%`, `${clean}%`, maxRows] : [maxRows];
+  if (!clean) {
+    try {
+      const rows = await runPeopleQuery(
+        'SELECT id, name, gender, birthyear, deathyear, birthplace, deathplace, tree_id ' +
+        'FROM people ORDER BY name COLLATE NOCASE ASC LIMIT ?',
+        [maxRows]
+      );
+      return rows
+        .map(normalizePersonRow)
+        .filter(Boolean)
+        .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+    } catch (err) {
+      appLogger.warn('PEOPLE_DB', 'Falha ao listar pessoas', err);
+      return [];
+    }
+  }
+
+  const expanded = expandPeopleSearchTerms(clean);
+  const whereClauses = expanded.map(() => 'name LIKE ?').join(' OR ');
+  const sql =
+    'SELECT id, name, gender, birthyear, deathyear, birthplace, deathplace, tree_id ' +
+    `FROM people WHERE ${whereClauses} ` +
+    'ORDER BY name COLLATE NOCASE ASC LIMIT ?';
+
+  const params = [...expanded.map((t) => `%${t}%`), maxRows];
 
   try {
     const rows = await runPeopleQuery(sql, params);
-    return rows.map(normalizePersonRow).filter(Boolean);
+    const normQuery = clean
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase();
+
+    return rows
+      .map(normalizePersonRow)
+      .filter(Boolean)
+      .sort((a, b) => {
+        const na = a.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+        const nb = b.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+        const aExact = na === normQuery ? 0 : (na.startsWith(normQuery) ? 1 : 2);
+        const bExact = nb === normQuery ? 0 : (nb.startsWith(normQuery) ? 1 : 2);
+        if (aExact !== bExact) return aExact - bExact;
+        return a.name.localeCompare(b.name, 'pt-BR');
+      });
   } catch (err) {
     appLogger.warn('PEOPLE_DB', `Falha ao pesquisar pessoas por "${clean}"`, err);
     return [];
@@ -260,12 +307,14 @@ function indexTreeNodes(rawNode, parentId = 0, depth = 0, ctx = null) {
   if (!rawNode || typeof rawNode !== 'object') return null;
 
   const id = toInt(rawNode.id, 0);
-  const name = String(rawNode.name || '').trim();
+  const originalName = String(rawNode.name || '').trim();
+  const name = translatePersonName(originalName) || originalName;
   const rawChildren = Array.isArray(rawNode.children) ? rawNode.children : [];
 
   const node = {
     id,
     name,
+    originalName,
     depth,
     parentId,
     children: []
