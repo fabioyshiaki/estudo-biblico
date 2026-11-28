@@ -1,0 +1,629 @@
+/* ==========================================================================
+   Ícone clicável de pessoas no final do versículo
+   ========================================================================== */
+.verse-people-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  vertical-align: middle;
+  margin-left: 5px;
+  padding: 1px 6px;
+  min-height: 22px;
+  border-radius: 999px;
+  border: 1px solid rgba(74, 124, 179, 0.34);
+  background: rgba(74, 124, 179, 0.1);
+  color: #3569a1;
+  font-family: var(--font-sans, system-ui, sans-serif);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: background 0.14s ease, border-color 0.14s ease, transform 0.1s ease;
+}
+
+.verse-people-btn svg {
+  width: 13px;
+  height: 13px;
+  fill: currentColor;
+  flex-shrink: 0;
+}
+
+.verse-people-btn:active {
+  transform: scale(0.95);
+  background: rgba(74, 124, 179, 0.22);
+}
+
+[data-theme="dark"] .verse-people-btn {
+  border-color: rgba(126, 176, 232, 0.36);
+  background: rgba(126, 176, 232, 0.14);
+  color: #8cc2ff;
+}
+
+[data-theme="sepia"] .verse-people-btn {
+  border-color: rgba(125, 92, 56, 0.35);
+  background: rgba(125, 92, 56, 0.1);
+  color: #6b4c2e;
+}
+
+/* ==========================================================================
+   Modal de Pessoas e Árvore Genealógica (tela cheia responsiva)
+   ========================================================================== */
+.pt-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1400;
+  background: rgba(12, 16, 22, 0.52);
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+}
+
+.pt-modal {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-main, #ffffff);
+  color: var(--text-main, #1f242b);
+  font-family: var(--font-sans, system-ui, sans-serif);
+  overflow: hidden;
+}
+
+/* Cabeçalho superior */
+.pt-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border-color, rgba(0, 0, 0, 0.1));
+  background: var(--bg-surface, #f7f7f5);
+  flex-shrink: 0;
+}
+
+.pt-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  border: 1px solid var(--border-color, rgba(0, 0, 0, 0.12));
+  background: var(--bg-main, #ffffff);
+  color: var(--text-main, #1f242b);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.pt-icon-btn:active {
+  opacity: 0.78;
+}
+
+.pt-title-wrap {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.pt-title {
+  font-size: 14.5px;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pt-subtitle {
+  font-size: 11.5px;
+  color: var(--text-muted, #66707d);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Seletor Árvore | Lista */
+.pt-mode-switch {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 9px;
+  border: 1px solid var(--border-color, rgba(0, 0, 0, 0.12));
+  background: var(--bg-subtle, rgba(0, 0, 0, 0.04));
+  flex-shrink: 0;
+}
+
+.pt-mode-btn {
+  border: none;
+  background: transparent;
+  color: var(--text-muted, #5c6570);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 5px 10px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+.pt-mode-btn.is-active {
+  background: var(--bg-main, #ffffff);
+  color: var(--accent, #2e6ab3);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+}
+
+/* Faixa de pessoas do versículo */
+.pt-verse-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--border-color, rgba(0, 0, 0, 0.08));
+  background: var(--bg-surface, #faf9f6);
+  flex-shrink: 0;
+  -webkit-overflow-scrolling: touch;
+}
+
+.pt-verse-bar.hidden {
+  display: none;
+}
+
+.pt-person-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border-color, rgba(0, 0, 0, 0.14));
+  background: var(--bg-main, #ffffff);
+  color: var(--text-main, #222831);
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.pt-person-pill.is-active {
+  border-color: #c2352c;
+  background: rgba(194, 53, 44, 0.1);
+  color: #b42820;
+  font-weight: 700;
+}
+
+[data-theme="dark"] .pt-person-pill.is-active {
+  border-color: #eb6b62;
+  background: rgba(235, 107, 98, 0.18);
+  color: #ff9c95;
+}
+
+.pt-pill-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #4e88c7;
+  flex-shrink: 0;
+}
+
+.pt-pill-dot--f {
+  background: #c8648c;
+}
+
+/* Área principal (Árvore ou Lista) */
+.pt-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* Canvas SVG da Árvore Genealógica */
+.pt-tree-stage {
+  position: relative;
+  flex: 1;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  touch-action: none;
+  background: var(--bg-main, #ffffff);
+  cursor: grab;
+}
+
+.pt-tree-stage.is-dragging {
+  cursor: grabbing;
+}
+
+.pt-tree-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  user-select: none;
+}
+
+.pt-link {
+  fill: none;
+  stroke: #c6ccd4;
+  stroke-width: 1.7px;
+}
+
+[data-theme="dark"] .pt-link {
+  stroke: #495462;
+}
+
+.pt-link--lineage {
+  stroke: #d45b52;
+  stroke-width: 2.2px;
+}
+
+.pt-node {
+  cursor: pointer;
+}
+
+.pt-node-hit {
+  fill: transparent;
+}
+
+.pt-node-circle {
+  stroke-width: 2px;
+  transition: r 0.12s ease;
+}
+
+.pt-node-circle--collapsed {
+  fill: #7da8cf;
+  stroke: #4c82b4;
+}
+
+.pt-node-circle--open {
+  fill: var(--bg-main, #ffffff);
+  stroke: #4c82b4;
+}
+
+.pt-node-circle--lineage {
+  fill: var(--bg-main, #ffffff);
+  stroke: #c42b23;
+  stroke-width: 2.4px;
+}
+
+.pt-node-circle--lineage-collapsed {
+  fill: #df7770;
+  stroke: #c42b23;
+  stroke-width: 2.4px;
+}
+
+.pt-node-halo {
+  fill: none;
+  stroke: rgba(196, 43, 35, 0.28);
+  stroke-width: 5px;
+}
+
+.pt-node-label {
+  font-size: 13.5px;
+  font-weight: 500;
+  fill: var(--text-main, #1f242b);
+  dominant-baseline: central;
+}
+
+.pt-node-label--lineage {
+  fill: #b42820;
+  font-weight: 700;
+}
+
+[data-theme="dark"] .pt-node-label--lineage {
+  fill: #ff8c84;
+}
+
+.pt-node-count {
+  font-size: 10.5px;
+  fill: var(--text-muted, #6a7480);
+  dominant-baseline: central;
+}
+
+/* Barra vertical flutuante à direita (estilo viz.bible) */
+.pt-fab-rail {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 15;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.pt-fab-btn {
+  width: 38px;
+  height: 38px;
+  border-radius: 9px;
+  border: 1px solid var(--border-color, rgba(0, 0, 0, 0.16));
+  background: var(--bg-surface, rgba(255, 255, 255, 0.94));
+  color: var(--text-main, #3a424d);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
+  cursor: pointer;
+}
+
+.pt-fab-btn.is-active {
+  border-color: #c42b23;
+  color: #c42b23;
+  background: rgba(196, 43, 35, 0.09);
+}
+
+.pt-fab-btn svg {
+  width: 19px;
+  height: 19px;
+  fill: currentColor;
+}
+
+/* Botão voltar flutuante no canto inferior esquerdo (estilo viz.bible) */
+.pt-back-fab {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  z-index: 15;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 1px solid var(--border-color, rgba(0, 0, 0, 0.14));
+  background: var(--bg-surface, rgba(255, 255, 255, 0.94));
+  color: var(--text-main, #333c47);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+  cursor: pointer;
+}
+
+/* Rodapé de atribuição discreto */
+.pt-attribution {
+  position: absolute;
+  right: 12px;
+  bottom: 6px;
+  z-index: 10;
+  font-size: 10.5px;
+  color: var(--text-muted, #76808c);
+  pointer-events: none;
+  background: var(--bg-main, rgba(255, 255, 255, 0.78));
+  padding: 2px 6px;
+  border-radius: 4px;
+}
+
+/* ==========================================================================
+   Modo Lista (Árvore hierárquica recolhível)
+   ========================================================================== */
+.pt-list-stage {
+  flex: 1;
+  overflow-y: auto;
+  padding: 10px 12px 90px;
+  background: var(--bg-main, #ffffff);
+  -webkit-overflow-scrolling: touch;
+}
+
+.pt-list-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+  flex-wrap: wrap;
+}
+
+.pt-list-search {
+  flex: 1;
+  min-width: 160px;
+  height: 36px;
+  padding: 0 11px;
+  border-radius: 8px;
+  border: 1px solid var(--border-color, rgba(0, 0, 0, 0.16));
+  background: var(--bg-surface, #f7f7f5);
+  color: var(--text-main, #1f242b);
+  font-size: 13.5px;
+}
+
+.pt-mini-btn {
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border-color, rgba(0, 0, 0, 0.14));
+  background: var(--bg-surface, #f6f6f3);
+  color: var(--text-main, #252c35);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pt-tree-list-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  border-left: 2px solid transparent;
+}
+
+.pt-tree-list-row.is-lineage {
+  border-left-color: #d45b52;
+  background: rgba(212, 91, 82, 0.06);
+}
+
+.pt-tree-list-row.is-active {
+  border-left-color: #c42b23;
+  background: rgba(196, 43, 35, 0.13);
+}
+
+.pt-list-toggle {
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted, #5c6672);
+  font-size: 13px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.pt-list-toggle.is-leaf {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.pt-list-name-btn {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  padding: 4px 2px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pt-tree-list-row.is-active .pt-list-name-btn,
+.pt-tree-list-row.is-lineage .pt-list-name-btn {
+  color: #b42820;
+  font-weight: 700;
+}
+
+[data-theme="dark"] .pt-tree-list-row.is-active .pt-list-name-btn,
+[data-theme="dark"] .pt-tree-list-row.is-lineage .pt-list-name-btn {
+  color: #ff948d;
+}
+
+.pt-list-badge {
+  font-size: 11px;
+  color: var(--text-muted, #6c7682);
+  background: var(--bg-subtle, rgba(0, 0, 0, 0.06));
+  padding: 2px 7px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+/* ==========================================================================
+   Painel inferior de detalhes da pessoa selecionada
+   ========================================================================== */
+.pt-detail-sheet {
+  border-top: 1px solid var(--border-color, rgba(0, 0, 0, 0.12));
+  background: var(--bg-surface, #f8f7f4);
+  flex-shrink: 0;
+  max-height: 44%;
+  display: flex;
+  flex-direction: column;
+}
+
+.pt-detail-sheet.is-collapsed .pt-detail-content {
+  display: none;
+}
+
+.pt-detail-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  cursor: pointer;
+}
+
+.pt-detail-name {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: #b42820;
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+[data-theme="dark"] .pt-detail-name {
+  color: #ff948d;
+}
+
+.pt-detail-meta-inline {
+  font-size: 11.5px;
+  color: var(--text-muted, #67717d);
+}
+
+.pt-detail-content {
+  padding: 0 12px 12px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.pt-detail-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  color: var(--text-muted, #55606c);
+  font-size: 12.5px;
+}
+
+.pt-detail-section-label {
+  font-size: 11.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--text-muted, #6a7480);
+  margin-bottom: 4px;
+}
+
+.pt-chips-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.pt-ref-chip,
+.pt-rel-chip {
+  padding: 4px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--border-color, rgba(0, 0, 0, 0.14));
+  background: var(--bg-main, #ffffff);
+  color: var(--text-main, #252c35);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.pt-ref-chip {
+  color: #2561a0;
+  border-color: rgba(37, 97, 160, 0.28);
+}
+
+[data-theme="dark"] .pt-ref-chip {
+  color: #88c0ff;
+  border-color: rgba(136, 192, 255, 0.3);
+}
+
+.pt-empty-card {
+  margin: 24px auto;
+  max-width: 420px;
+  padding: 18px;
+  text-align: center;
+  border-radius: 12px;
+  border: 1px solid var(--border-color, rgba(0, 0, 0, 0.12));
+  background: var(--bg-surface, #f8f7f4);
+}
+
+.pt-empty-card h3 {
+  margin: 0 0 6px;
+  font-size: 15px;
+}
+
+.pt-empty-card p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-muted, #646e7a);
+}
