@@ -2,7 +2,9 @@ package com.fabio.estudobiblico.plugins;
 
 import android.Manifest;
 import android.content.ContentValues;
+import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
@@ -23,7 +25,10 @@ import org.json.JSONObject;
 
 import java.io.File;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -32,12 +37,15 @@ public class BibleCorePlugin extends Plugin {
 
     private static final int REQ_READ_STORAGE = 4101;
     private static final int MAX_SQL_CONNECTIONS = 14;
+    private static final String PEOPLE_PREFS_NAME = "estudo_biblico_people_prefs";
+    private static final String KEY_PEOPLE_DB_PATH = "people_db_path";
 
     private ExecutorService executor;
     private ExecutorService indexExecutor;
     private SqlReadOnlyPool sqlPool;
     private SourceRegistryDb registryDb;
     private CommentaryIndexDb commentaryIndexDb;
+    private volatile String validatedPeoplePath = "";
 
     @Override
     public void load() {
@@ -149,6 +157,208 @@ public class BibleCorePlugin extends Plugin {
     }
 
     @PluginMethod
+    public void listPeopleDirectory(PluginCall call) {
+        String path = call.getString("path", "");
+        if (path == null || path.trim().isEmpty()) {
+            call.reject("Informe o caminho da pasta.");
+            return;
+        }
+
+        executor.execute(() -> {
+            try {
+                File dir = new File(path);
+                if (!dir.exists() || !dir.isDirectory()) {
+                    call.reject("Pasta não encontrada: " + path);
+                    return;
+                }
+
+                File parent = dir.getParentFile();
+                File[] children = dir.listFiles();
+                List<File> subDirs = new ArrayList<>();
+                List<File> candidateFiles = new ArrayList<>();
+
+                if (children != null) {
+                    for (File child : children) {
+                        if (child == null || child.isHidden()) continue;
+                        if (child.isDirectory()) {
+                            subDirs.add(child);
+                        } else if (child.isFile() && isPeopleCandidateFile(child.getName())) {
+                            candidateFiles.add(child);
+                        }
+                    }
+                }
+
+                subDirs.sort(Comparator.comparing(File::getName, String.CASE_INSENSITIVE_ORDER));
+                candidateFiles.sort((a, b) -> {
+                    int pa = peopleFilePriority(a.getName());
+                    int pb = peopleFilePriority(b.getName());
+                    if (pa != pb) return Integer.compare(pa, pb);
+                    return a.getName().compareToIgnoreCase(b.getName());
+                });
+
+                JSArray dirsArr = new JSArray();
+                for (File d : subDirs) {
+                    JSObject obj = new JSObject();
+                    obj.put("name", d.getName());
+                    obj.put("path", d.getAbsolutePath());
+                    dirsArr.put(obj);
+                }
+
+                JSArray filesArr = new JSArray();
+                for (File f : candidateFiles) {
+                    JSObject obj = new JSObject();
+                    obj.put("name", f.getName());
+                    obj.put("path", f.getAbsolutePath());
+                    obj.put("sizeBytes", f.length());
+                    filesArr.put(obj);
+                }
+
+                JSObject ret = new JSObject();
+                ret.put("currentPath", dir.getAbsolutePath());
+                ret.put("parentPath", parent != null ? parent.getAbsolutePath() : "");
+                ret.put("canRead", dir.canRead());
+                ret.put("directories", dirsArr);
+                ret.put("files", filesArr);
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject("Erro ao listar pasta de pessoas: " + e.getMessage());
+            }
+        });
+    }
+
+    @PluginMethod
+    public void getPeopleDb(PluginCall call) {
+        executor.execute(() -> {
+            try {
+                String saved = readSavedPeoplePath();
+                boolean exists = false;
+                if (!saved.isEmpty()) {
+                    File f = new File(saved);
+                    exists = f.exists() && f.isFile() && f.canRead();
+                }
+
+                JSObject ret = new JSObject();
+                ret.put("path", exists ? saved : "");
+                ret.put("savedPath", saved);
+                ret.put("exists", exists);
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject("Erro ao ler caminho do banco de pessoas: " + e.getMessage());
+            }
+        });
+    }
+
+    @PluginMethod
+    public void setPeopleDb(PluginCall call) {
+        String rawPath = call.getString("path", "");
+        String path = rawPath != null ? rawPath.trim() : "";
+
+        executor.execute(() -> {
+            try {
+                if (path.isEmpty()) {
+                    String prev = readSavedPeoplePath();
+                    savePeoplePath("");
+                    validatedPeoplePath = "";
+                    if (!prev.isEmpty()) {
+                        sqlPool.closePath(prev);
+                    }
+                    JSObject ret = new JSObject();
+                    ret.put("path", "");
+                    ret.put("valid", false);
+                    ret.put("peopleCount", 0);
+                    ret.put("treesCount", 0);
+                    call.resolve(ret);
+                    return;
+                }
+
+                if (!hasStorageAccess()) {
+                    call.reject("Permissão de leitura de arquivos não concedida.");
+                    return;
+                }
+
+                File target = new File(path);
+                if (!target.exists() || !target.isFile()) {
+                    call.reject("Arquivo não encontrado: " + path);
+                    return;
+                }
+                if (!target.canRead()) {
+                    call.reject("Sem permissão de leitura para: " + path);
+                    return;
+                }
+
+                if (!validatePeopleDatabase(path)) {
+                    sqlPool.closePath(path);
+                    call.reject("O arquivo selecionado não é um banco de pessoas válido (tabelas people, verse e family_tree ausentes).");
+                    return;
+                }
+
+                long peopleCount = querySingleCount(path, "SELECT COUNT(*) AS cnt FROM people");
+                long treesCount = querySingleCount(path, "SELECT COUNT(*) AS cnt FROM family_tree");
+
+                savePeoplePath(path);
+                validatedPeoplePath = path;
+
+                JSObject ret = new JSObject();
+                ret.put("path", path);
+                ret.put("valid", true);
+                ret.put("peopleCount", peopleCount);
+                ret.put("treesCount", treesCount);
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject("Falha ao configurar banco de pessoas: " + e.getMessage());
+            }
+        });
+    }
+
+    @PluginMethod
+    public void queryPeopleDb(PluginCall call) {
+        String reqPath = call.getString("path", "");
+        String sql = call.getString("sql", "");
+        JSArray paramsArr = call.getArray("params");
+
+        executor.execute(() -> {
+            try {
+                if (!hasStorageAccess()) {
+                    call.reject("Permissão de leitura de arquivos não concedida.");
+                    return;
+                }
+
+                String targetPath = (reqPath != null && !reqPath.trim().isEmpty())
+                        ? reqPath.trim()
+                        : readSavedPeoplePath();
+
+                if (targetPath.isEmpty()) {
+                    call.reject("Banco de pessoas não configurado.");
+                    return;
+                }
+
+                if (!targetPath.equals(validatedPeoplePath)) {
+                    if (!validatePeopleDatabase(targetPath)) {
+                        call.reject("Acesso bloqueado: arquivo informado não é um banco de pessoas válido.");
+                        return;
+                    }
+                    validatedPeoplePath = targetPath;
+                }
+
+                String[] params = null;
+                if (paramsArr != null && paramsArr.length() > 0) {
+                    params = new String[paramsArr.length()];
+                    for (int i = 0; i < paramsArr.length(); i++) {
+                        params[i] = paramsArr.optString(i, "");
+                    }
+                }
+
+                JSArray rows = sqlPool.query(targetPath, sql, params);
+                JSObject ret = new JSObject();
+                ret.put("rows", rows);
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject("Erro ao consultar banco de pessoas: " + e.getMessage());
+            }
+        });
+    }
+
+    @PluginMethod
     public void addSource(PluginCall call) {
         String path = call.getString("path", "");
         String mode = call.getString("mode", "file");
@@ -215,7 +425,9 @@ public class BibleCorePlugin extends Plugin {
                 if ("file".equals(mode) && validModules.isEmpty()) {
                     String msg = "mysword_dct".equals(formatId)
                             ? "O arquivo selecionado não é um Dicionário MySword (.dct.mybible) válido."
-                            : "O arquivo selecionado não é uma Bíblia MySword (.bbl.mybible) válida.";
+                            : ("mysword_cmt".equals(formatId)
+                                ? "O arquivo selecionado não é um Comentário MySword (.cmt.mybible) válido."
+                                : "O arquivo selecionado não é uma Bíblia MySword (.bbl.mybible) válida.");
                     call.reject(msg);
                     return;
                 }
@@ -458,6 +670,79 @@ public class BibleCorePlugin extends Plugin {
             ret.put("closed", true);
             call.resolve(ret);
         });
+    }
+
+    private boolean isPeopleCandidateFile(String fileName) {
+        if (fileName == null) return false;
+        String low = fileName.toLowerCase(Locale.ROOT);
+        if (low.endsWith(".bbl.mybible")
+                || low.endsWith(".cmt.mybible")
+                || low.endsWith(".dct.mybible")
+                || low.endsWith(".map.mybible")
+                || low.endsWith(".bok.mybible")
+                || low.endsWith(".dev.mybible")) {
+            return false;
+        }
+        return low.endsWith(".mybible")
+                || low.endsWith(".sqlite")
+                || low.endsWith(".sqlite3")
+                || low.endsWith(".db");
+    }
+
+    private int peopleFilePriority(String fileName) {
+        String low = fileName != null ? fileName.toLowerCase(Locale.ROOT) : "";
+        if (low.equals("peopledata.mybible")) return 0;
+        if (low.contains("people") || low.contains("pessoa") || low.contains("genealog")) return 1;
+        return 2;
+    }
+
+    private boolean validatePeopleDatabase(String dbPath) {
+        try {
+            JSArray tables = sqlPool.query(
+                    dbPath,
+                    "SELECT LOWER(name) AS name FROM sqlite_master WHERE type='table'",
+                    null
+            );
+            boolean hasPeople = false;
+            boolean hasVerse = false;
+            boolean hasTree = false;
+            for (int i = 0; i < tables.length(); i++) {
+                JSONObject row = tables.optJSONObject(i);
+                if (row == null) continue;
+                String name = row.optString("name", "");
+                if ("people".equals(name)) hasPeople = true;
+                else if ("verse".equals(name)) hasVerse = true;
+                else if ("family_tree".equals(name)) hasTree = true;
+            }
+            return hasPeople && hasVerse && hasTree;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private long querySingleCount(String dbPath, String sql) {
+        try {
+            JSArray rows = sqlPool.query(dbPath, sql, null);
+            if (rows.length() > 0) {
+                JSONObject first = rows.optJSONObject(0);
+                if (first != null) {
+                    return first.optLong("cnt", 0L);
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return 0L;
+    }
+
+    private String readSavedPeoplePath() {
+        SharedPreferences prefs = getContext().getSharedPreferences(PEOPLE_PREFS_NAME, Context.MODE_PRIVATE);
+        String saved = prefs.getString(KEY_PEOPLE_DB_PATH, "");
+        return saved != null ? saved.trim() : "";
+    }
+
+    private void savePeoplePath(String path) {
+        SharedPreferences prefs = getContext().getSharedPreferences(PEOPLE_PREFS_NAME, Context.MODE_PRIVATE);
+        prefs.edit().putString(KEY_PEOPLE_DB_PATH, path != null ? path.trim() : "").apply();
     }
 
     private List<CommentaryIndexDb.ModuleMeta> loadCommentaryMetaList() {
