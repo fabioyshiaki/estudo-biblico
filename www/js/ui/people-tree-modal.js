@@ -51,6 +51,33 @@ export function closePeopleTreeModal() {
   }
 }
 
+function buildDictionaryFallbackTerms(displayName, originalName) {
+  const fallbacks = [];
+  const primary = String(displayName || '').trim();
+  const orig = String(originalName || '').trim();
+
+  const pushUnique = (val) => {
+    const clean = String(val || '').trim();
+    if (!clean) return;
+    if (clean.toLowerCase() === primary.toLowerCase()) return;
+    if (!fallbacks.some((x) => x.toLowerCase() === clean.toLowerCase())) {
+      fallbacks.push(clean);
+    }
+  };
+
+  // Para nomes descritivos (ex.: "Filha de Ló (Mais Velha)"), extrai o nome principal como fallback
+  const strippedParen = primary.replace(/\s*\([^)]*\)\s*/g, ' ').trim();
+  pushUnique(strippedParen);
+
+  const relMatch = /^(?:Filh[oa]s?|Pai|Mãe|Esposa|Irmã|Irmão)\s+de\s+([^,]+?)(?:\s+e\s+.+)?$/i.exec(strippedParen);
+  if (relMatch && relMatch[1]) {
+    pushUnique(relMatch[1]);
+  }
+
+  pushUnique(orig);
+  return fallbacks;
+}
+
 function getDisplayRootNode(context, showFullRoot) {
   if (!context || !context.treeRecord || !context.treeRecord.root) return null;
   if (showFullRoot) return context.treeRecord.root;
@@ -58,7 +85,7 @@ function getDisplayRootNode(context, showFullRoot) {
   const pathIds = Array.isArray(context.pathIds) ? context.pathIds : [];
   if (!pathIds.length) return context.treeRecord.root;
 
-  // Mostra 2 gerações acima da pessoa selecionada (ex.: Nahor -> Terah -> Abraham)
+  // Mostra 2 gerações acima da pessoa selecionada (ex.: Naor -> Terá -> Abraão)
   const startIdx = Math.max(0, pathIds.length - 3);
   const startId = pathIds[startIdx];
   return context.treeRecord.nodesById.get(startId) || context.treeRecord.root;
@@ -121,6 +148,7 @@ function buildVisibleTreeLayout(displayRoot, expandedIds) {
     const item = {
       id: node.id,
       name: node.name,
+      originalName: node.originalName || '',
       parentId: node.parentId,
       depth,
       x: depth * COL_STEP,
@@ -180,6 +208,7 @@ function buildFlatVisibleList(displayRoot, expandedIds) {
     out.push({
       id: node.id,
       name: node.name,
+      originalName: node.originalName || '',
       depth,
       hasChildren,
       isExpanded,
@@ -205,6 +234,7 @@ export async function openPeopleTreeModal({
   initialPersonId = 0,
   initialMode = 'tree',
   onNavigateBible = () => {},
+  onLookupDictionary = () => {},
   onOpenSources = () => {}
 } = {}) {
   ensurePeopleStyles();
@@ -233,6 +263,19 @@ export async function openPeopleTreeModal({
     transform: { x: 48, y: 120, scale: 1 },
     lastLayout: null
   };
+
+  function openNameInDictionary(displayName, originalName = '', personId = 0) {
+    const primary = String(displayName || originalName || '').trim();
+    if (!primary) return;
+    const fallbackTerms = buildDictionaryFallbackTerms(primary, originalName);
+    closePeopleTreeModal();
+    onLookupDictionary(primary, {
+      fallbackTerms,
+      originalName: String(originalName || '').trim(),
+      personId: Number(personId) || 0,
+      originVerse: Number(verse) || 0
+    });
+  }
 
   const overlay = document.createElement('div');
   overlay.className = 'pt-overlay';
@@ -378,7 +421,6 @@ export async function openPeopleTreeModal({
     let tx = padX - layout.bounds.minX * scale;
     let ty = (h - contentH * scale) / 2 - layout.bounds.minY * scale;
 
-    // Se a árvore expandida ficar muito alta, centraliza na pessoa em foco com zoom legível
     if (focusNode && scale < 0.65) {
       scale = 0.88;
       tx = Math.round(w * 0.36 - focusNode.x * scale);
@@ -461,6 +503,7 @@ export async function openPeopleTreeModal({
     const displayRoot = state.displayRoot || {
       id: activePerson.id,
       name: activePerson.name,
+      originalName: activePerson.originalName || '',
       parentId: 0,
       children: [],
       descendantCount: 0
@@ -490,13 +533,14 @@ export async function openPeopleTreeModal({
 
       const labelCls = `pt-node-label${isActive ? ' pt-node-label--lineage' : ''}`;
       const countText = isCollapsedWithKids ? ` (+${n.childCount})` : '';
+      const labelHaloStyle = 'paint-order:stroke;stroke:var(--bg-main,#ffffff);stroke-width:4px;stroke-linejoin:round;';
 
       return (
         `<g class="pt-node" data-pt-node-id="${n.id}" transform="translate(${n.x}, ${n.y})">` +
           `<rect class="pt-node-hit" x="-14" y="-17" width="154" height="34" rx="8" />` +
           (isActive ? '<circle class="pt-node-halo" r="10.5" cx="0" cy="0" />' : '') +
           `<circle class="${circleCls}" r="6.8" cx="0" cy="0" />` +
-          `<text class="${labelCls}" x="13" y="0">${escapeHtml(n.name)}${countText ? `<tspan class="pt-node-count">${escapeHtml(countText)}</tspan>` : ''}</text>` +
+          `<text class="${labelCls}" style="${labelHaloStyle}" x="13" y="0">${escapeHtml(n.name)}${countText ? `<tspan class="pt-node-count">${escapeHtml(countText)}</tspan>` : ''}</text>` +
         '</g>'
       );
     }).join('');
@@ -608,7 +652,6 @@ export async function openPeopleTreeModal({
       }
     });
 
-    // Pan com arraste e Pinch-to-Zoom com 2 dedos
     let dragging = false;
     let moved = false;
     let startX = 0;
@@ -681,7 +724,6 @@ export async function openPeopleTreeModal({
       stage.classList.remove('is-dragging');
     });
 
-    // Suporte a mouse (desktop / trackpad)
     stage.addEventListener('mousedown', (ev) => {
       if (ev.button !== 0 || ev.target.closest('.pt-fab-rail, .pt-back-fab')) return;
       dragging = true;
@@ -782,11 +824,19 @@ export async function openPeopleTreeModal({
           const badge = years || formatGenderLabel(p.gender);
           return `
             <div class="pt-tree-list-row${isAct ? ' is-active' : ''}">
-              <button type="button" class="pt-list-name-btn" data-pt-list-pick="${p.id}">
+              <button
+                type="button"
+                class="pt-list-name-btn"
+                data-pt-list-dict-name="${escapeHtml(p.name)}"
+                data-pt-list-dict-orig="${escapeHtml(p.originalName || '')}"
+                data-pt-list-dict-id="${p.id}"
+                title="Abrir ${escapeHtml(p.name)} no dicionário"
+              >
                 <span class="${p.gender === 'F' ? 'pt-pill-dot pt-pill-dot--f' : 'pt-pill-dot'}"></span>
                 <span>${escapeHtml(p.name)}</span>
               </button>
               ${badge ? `<span class="pt-list-badge">${escapeHtml(badge)}</span>` : ''}
+              <button type="button" class="pt-mini-btn" data-pt-list-tree="${p.id}" title="Ver na árvore genealógica">Árvore</button>
             </div>
           `;
         }).join('');
@@ -814,10 +864,18 @@ export async function openPeopleTreeModal({
               ${item.hasChildren ? '' : 'disabled'}
               aria-label="${item.isExpanded ? 'Recolher' : 'Expandir'}"
             >${toggleChar}</button>
-            <button type="button" class="pt-list-name-btn" data-pt-list-select="${item.id}">
+            <button
+              type="button"
+              class="pt-list-name-btn"
+              data-pt-list-dict-name="${escapeHtml(item.name)}"
+              data-pt-list-dict-orig="${escapeHtml(item.originalName || '')}"
+              data-pt-list-dict-id="${item.id}"
+              title="Abrir ${escapeHtml(item.name)} no dicionário"
+            >
               <span>${escapeHtml(item.name)}</span>
             </button>
             ${item.hasChildren ? `<span class="pt-list-badge">${item.childCount} filho(s)</span>` : ''}
+            <button type="button" class="pt-mini-btn" data-pt-list-tree="${item.id}" title="Focar na árvore">Árvore</button>
           </div>
         `;
       }).join('');
@@ -826,7 +884,14 @@ export async function openPeopleTreeModal({
       rowsHtml = `
         <div class="pt-tree-list-row is-active">
           <button type="button" class="pt-list-toggle is-leaf" disabled>•</button>
-          <button type="button" class="pt-list-name-btn" data-pt-list-select="${p.id}">
+          <button
+            type="button"
+            class="pt-list-name-btn"
+            data-pt-list-dict-name="${escapeHtml(p.name)}"
+            data-pt-list-dict-orig="${escapeHtml(p.originalName || '')}"
+            data-pt-list-dict-id="${p.id}"
+            title="Abrir ${escapeHtml(p.name)} no dicionário"
+          >
             <span>${escapeHtml(p.name)}</span>
           </button>
           <span class="pt-list-badge">Sem genealogia</span>
@@ -843,7 +908,7 @@ export async function openPeopleTreeModal({
             type="search"
             class="pt-list-search"
             id="pt-list-search"
-            placeholder="Pesquisar pessoa em toda a Bíblia..."
+            placeholder="Pesquisar pessoa em português ou inglês..."
             value="${escapeHtml(state.searchQuery)}"
             autocomplete="off"
           />
@@ -852,6 +917,9 @@ export async function openPeopleTreeModal({
             <button type="button" class="pt-mini-btn" id="pt-list-expand">+1 nível</button>
             <button type="button" class="pt-mini-btn" id="pt-list-collapse">Recolher</button>
           ` : ''}
+        </div>
+        <div style="font-size:11.5px;color:var(--text-muted,#6a7480);margin:0 2px 8px;">
+          Toque no nome para abrir no dicionário • Use ▸/▾ para expandir ou recolher
         </div>
         <div id="pt-list-rows">${rowsHtml}</div>
       </div>
@@ -918,23 +986,25 @@ export async function openPeopleTreeModal({
         return;
       }
 
-      const pickBtn = ev.target.closest('[data-pt-list-pick]');
-      if (pickBtn) {
-        const pid = Number(pickBtn.getAttribute('data-pt-list-pick'));
+      const treeBtn = ev.target.closest('[data-pt-list-tree]');
+      if (treeBtn) {
+        const pid = Number(treeBtn.getAttribute('data-pt-list-tree'));
         if (pid > 0) {
           state.searchQuery = '';
           state.searchResults = [];
+          state.viewMode = 'tree';
+          syncModeButtons();
           selectPerson(pid, { resetExpansion: true, pushHistory: true });
         }
         return;
       }
 
-      const selBtn = ev.target.closest('[data-pt-list-select]');
-      if (selBtn) {
-        const pid = Number(selBtn.getAttribute('data-pt-list-select'));
-        if (pid > 0) {
-          selectPerson(pid, { resetExpansion: false, pushHistory: true, keepCurrentTreeViewport: true });
-        }
+      const dictBtn = ev.target.closest('[data-pt-list-dict-name]');
+      if (dictBtn) {
+        const name = dictBtn.getAttribute('data-pt-list-dict-name') || '';
+        const orig = dictBtn.getAttribute('data-pt-list-dict-orig') || '';
+        const pid = Number(dictBtn.getAttribute('data-pt-list-dict-id')) || 0;
+        openNameInDictionary(name, orig, pid);
       }
     });
   }
@@ -1028,6 +1098,7 @@ export async function openPeopleTreeModal({
       <div class="pt-detail-head" id="pt-detail-toggle">
         <span class="pt-detail-name">${escapeHtml(p.name)}</span>
         <span class="pt-detail-meta-inline">${escapeHtml(inlineMeta)}</span>
+        <button type="button" class="pt-mini-btn" id="pt-detail-open-dict" title="Abrir ${escapeHtml(p.name)} no dicionário">Dicionário</button>
         <span style="font-size:12px;opacity:0.7;">${state.detailCollapsed ? '▲' : '▼'}</span>
       </div>
       <div class="pt-detail-content">
@@ -1038,6 +1109,11 @@ export async function openPeopleTreeModal({
         ${versesHtml}
       </div>
     `;
+
+    detailSheetEl.querySelector('#pt-detail-open-dict')?.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      openNameInDictionary(p.name, p.originalName || '', p.id);
+    });
 
     detailSheetEl.querySelector('#pt-detail-toggle')?.addEventListener('click', () => {
       state.detailCollapsed = !state.detailCollapsed;
@@ -1115,7 +1191,6 @@ export async function openPeopleTreeModal({
         state.displayRoot = getDisplayRootNode(ctx, state.showFullRoot);
         state.expandedIds = buildDefaultExpandedSet(ctx, state.displayRoot);
       } else {
-        // Garante que todos os ancestrais visíveis do novo nó estejam abertos
         const pathIds = Array.isArray(ctx.pathIds) ? ctx.pathIds : [];
         let seenRoot = false;
         for (const id of pathIds) {
@@ -1126,7 +1201,6 @@ export async function openPeopleTreeModal({
         }
       }
 
-      // Se a pessoa não possui árvore genealógica, abre a ficha automaticamente
       if (!ctx || !ctx.treeRecord) {
         state.detailCollapsed = false;
       }
