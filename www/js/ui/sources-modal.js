@@ -2,6 +2,11 @@ import { nativeBridge } from '../bridge/native-bridge.js';
 import { store } from '../core/store.js';
 import { eventBus, EVENTS } from '../core/events.js';
 import { appLogger } from '../core/logger.js';
+import {
+  resolvePeopleDbPath,
+  setPeopleDbPath,
+  clearPeopleCache
+} from '../formats/people-service.js';
 import { openModalShell } from './nav-modal.js';
 
 function escapeHtml(str) {
@@ -17,6 +22,13 @@ function formatBytes(bytes) {
   if (num < 1024) return `${num} B`;
   if (num < 1024 * 1024) return `${(num / 1024).toFixed(1)} KB`;
   return `${(num / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function shortFileName(filePath) {
+  const raw = String(filePath || '').trim();
+  if (!raw) return '';
+  const parts = raw.split(/[\\/]/);
+  return parts[parts.length - 1] || raw;
 }
 
 function formatLogClock(ts) {
@@ -59,6 +71,16 @@ async function copyTextSafe(text) {
 }
 
 function getKindMeta(kind) {
+  if (kind === 'people') {
+    return {
+      resourceKind: 'people',
+      formatId: 'people_db',
+      extLabel: 'peopledata.mybible',
+      pluralLabel: 'Banco de Pessoas',
+      browserTitle: 'Navegador manual (Pessoas e Genealogia — peopledata.mybible)',
+      iconChar: '&#128101;'
+    };
+  }
   if (kind === 'dictionary') {
     return {
       resourceKind: 'dictionary',
@@ -90,7 +112,12 @@ function getKindMeta(kind) {
 }
 
 function resolveInitialKind(initialKind) {
-  if (initialKind === 'dictionary' || initialKind === 'commentary' || initialKind === 'bible') {
+  if (
+    initialKind === 'people' ||
+    initialKind === 'dictionary' ||
+    initialKind === 'commentary' ||
+    initialKind === 'bible'
+  ) {
     return initialKind;
   }
   const activeMode = store.getActiveMode();
@@ -109,6 +136,7 @@ export function openSettingsModal({ initialTab = 'sources', initialKind = null }
   let recursiveFlag = false;
   let busy = false;
   let logFilter = 'all'; // 'all' | 'error' | 'warn'
+  let peopleDbPath = resolvePeopleDbPath();
 
   const initStats = appLogger.getStats();
   const errLabel = initStats.errors > 0 ? ` (${initStats.errors})` : '';
@@ -147,7 +175,11 @@ export function openSettingsModal({ initialTab = 'sources', initialKind = null }
         browserRoots = Array.isArray(resRoots && resRoots.roots) ? resRoots.roots : [];
       }
       const targetPath = path || (browserRoots[0] && browserRoots[0].path) || '/storage/emulated/0';
-      browserDir = await nativeBridge.listDirectory(targetPath, meta.formatId);
+      if (browserKind === 'people' && typeof nativeBridge.listPeopleDirectory === 'function') {
+        browserDir = await nativeBridge.listPeopleDirectory(targetPath);
+      } else {
+        browserDir = await nativeBridge.listDirectory(targetPath, meta.formatId);
+      }
       browserOpen = true;
     } catch (err) {
       eventBus.emit(EVENTS.TOAST, err.message || 'Não foi possível abrir a pasta.');
@@ -162,6 +194,24 @@ export function openSettingsModal({ initialTab = 'sources', initialKind = null }
     busy = true;
     renderCurrentTab();
     try {
+      if (browserKind === 'people') {
+        const res = await nativeBridge.setPeopleDb(path);
+        const finalPath = (res && res.path) || path;
+        peopleDbPath = finalPath;
+        setPeopleDbPath(finalPath);
+        clearPeopleCache();
+        eventBus.emit(EVENTS.SOURCES_UPDATED);
+
+        const pCount = Number(res && res.peopleCount) || 0;
+        const tCount = Number(res && res.treesCount) || 0;
+        const statsMsg = pCount > 0
+          ? ` (${pCount} pessoas • ${tCount} árvores)`
+          : '';
+        eventBus.emit(EVENTS.TOAST, `Banco de pessoas ativado em modo somente leitura${statsMsg}.`);
+        browserOpen = false;
+        return;
+      }
+
       const res = await nativeBridge.addSource({
         path,
         mode,
@@ -188,6 +238,7 @@ export function openSettingsModal({ initialTab = 'sources', initialKind = null }
     const state = store.getState();
     const isNative = nativeBridge.isNative();
     const meta = getKindMeta(browserKind);
+    const isPeopleBrowser = browserKind === 'people';
     const parts = [];
 
     if (isNative && !state.hasStoragePermission) {
@@ -195,7 +246,7 @@ export function openSettingsModal({ initialTab = 'sources', initialKind = null }
         <div class="settings-card">
           <div class="row-title">Permissão de acesso aos arquivos</div>
           <p class="row-sub" style="margin: 6px 0 12px;">
-            Necessária apenas para abrir suas Bíblias, Comentários e Dicionários diretamente em modo somente leitura, sem duplicar arquivos.
+            Necessária apenas para abrir suas Bíblias, Comentários, Dicionários e banco de Pessoas diretamente em modo somente leitura, sem duplicar arquivos.
           </p>
           <div class="browser-actions">
             <button type="button" class="primary-btn" id="btn-req-perm">Conceder permissão</button>
@@ -220,6 +271,9 @@ export function openSettingsModal({ initialTab = 'sources', initialKind = null }
           </button>
           <button type="button" class="${browserOpen && browserKind === 'dictionary' ? 'primary-btn' : 'secondary-btn'}" id="btn-browse-dicts" ${busy ? 'disabled' : ''}>
             + Dicionários (.dct)
+          </button>
+          <button type="button" class="${browserOpen && browserKind === 'people' ? 'primary-btn' : 'secondary-btn'}" id="btn-browse-people" ${busy ? 'disabled' : ''}>
+            + Pessoas (peopledata)
           </button>
           ${browserOpen ? `<button type="button" class="secondary-btn" id="btn-close-browser" ${busy ? 'disabled' : ''}>Fechar</button>` : ''}
           ${state.sources.length ? `<button type="button" class="secondary-btn" id="btn-refresh-sources" ${busy ? 'disabled' : ''}>Reverificar</button>` : ''}
@@ -250,7 +304,7 @@ export function openSettingsModal({ initialTab = 'sources', initialKind = null }
             <div class="row-sub">${formatBytes(f.sizeBytes)} • Somente leitura</div>
           </div>
           <button type="button" class="primary-btn" data-add-file="${escapeHtml(f.path)}" ${busy ? 'disabled' : ''}>
-            Adicionar
+            ${isPeopleBrowser ? 'Selecionar' : 'Adicionar'}
           </button>
         </div>
       `).join('');
@@ -263,21 +317,43 @@ export function openSettingsModal({ initialTab = 'sources', initialKind = null }
           <div class="section-label">${escapeHtml(meta.browserTitle)}</div>
           <div class="browser-roots">${rootBtns}</div>
           <div class="browser-path">${escapeHtml(curPath)}</div>
-          <label class="browser-check">
-            <input type="checkbox" id="chk-recursive" ${recursiveFlag ? 'checked' : ''} />
-            <span>Incluir subpastas ao autorizar a pasta inteira</span>
-          </label>
+          ${!isPeopleBrowser ? `
+            <label class="browser-check">
+              <input type="checkbox" id="chk-recursive" ${recursiveFlag ? 'checked' : ''} />
+              <span>Incluir subpastas ao autorizar a pasta inteira</span>
+            </label>
+          ` : ''}
           <div class="browser-actions">
             ${parentPath && parentPath !== curPath ? `<button type="button" class="secondary-btn" id="btn-dir-up">&uarr; Subir pasta</button>` : ''}
-            <button type="button" class="primary-btn" id="btn-add-folder" ${busy ? 'disabled' : ''}>
-              Autorizar esta pasta
-            </button>
+            ${!isPeopleBrowser ? `
+              <button type="button" class="primary-btn" id="btn-add-folder" ${busy ? 'disabled' : ''}>
+                Autorizar esta pasta
+              </button>
+            ` : ''}
           </div>
           ${busy ? '<p class="row-sub">Carregando...</p>' : ''}
           <div class="browser-list">
             ${dirsHtml}
             ${filesHtml}
             ${!dirsHtml && !filesHtml && !busy ? `<p class="row-sub">Nenhuma subpasta ou arquivo ${escapeHtml(meta.extLabel)} neste diretório.</p>` : ''}
+          </div>
+        </div>
+      `);
+    }
+
+    if (peopleDbPath) {
+      parts.push(`
+        <div class="section-label">Pessoas e Genealogia</div>
+        <div class="source-list" style="margin-bottom: 12px;">
+          <div class="source-card">
+            <div class="row-main">
+              <div class="row-title">&#128101; ${escapeHtml(shortFileName(peopleDbPath))}</div>
+              <div class="row-sub">Arquivo único • Marca pessoas no final dos versículos e exibe árvore genealógica</div>
+              <div class="row-sub">${escapeHtml(peopleDbPath)}</div>
+            </div>
+            <button type="button" class="danger-btn" id="btn-remove-people-db" ${busy ? 'disabled' : ''}>
+              Remover
+            </button>
           </div>
         </div>
       `);
@@ -307,7 +383,7 @@ export function openSettingsModal({ initialTab = 'sources', initialKind = null }
         `;
       }).join('');
       parts.push(`<div class="section-label">Fontes ativas (${state.sources.length})</div><div class="source-list">${listHtml}</div>`);
-    } else {
+    } else if (!peopleDbPath) {
       parts.push('<p class="row-sub">Nenhuma fonte adicionada ainda.</p>');
     }
 
@@ -340,9 +416,33 @@ export function openSettingsModal({ initialTab = 'sources', initialKind = null }
       openBrowserAt(browserDir ? browserDir.currentPath : '', 'dictionary');
     });
 
+    modal.body.querySelector('#btn-browse-people')?.addEventListener('click', () => {
+      openBrowserAt(browserDir ? browserDir.currentPath : '', 'people');
+    });
+
     modal.body.querySelector('#btn-close-browser')?.addEventListener('click', () => {
       browserOpen = false;
       renderSourcesTab();
+    });
+
+    modal.body.querySelector('#btn-remove-people-db')?.addEventListener('click', async () => {
+      busy = true;
+      renderSourcesTab();
+      try {
+        if (typeof nativeBridge.setPeopleDb === 'function') {
+          await nativeBridge.setPeopleDb('');
+        }
+        peopleDbPath = '';
+        setPeopleDbPath('');
+        clearPeopleCache();
+        eventBus.emit(EVENTS.SOURCES_UPDATED);
+        eventBus.emit(EVENTS.TOAST, 'Banco de pessoas removido da lista (arquivo original preservado).');
+      } catch (err) {
+        eventBus.emit(EVENTS.TOAST, err.message || 'Erro ao remover banco de pessoas.');
+      } finally {
+        busy = false;
+        renderSourcesTab();
+      }
     });
 
     modal.body.querySelector('#btn-refresh-sources')?.addEventListener('click', async () => {
@@ -605,4 +705,24 @@ export function openSettingsModal({ initialTab = 'sources', initialKind = null }
   });
 
   renderCurrentTab();
+
+  // Sincroniza o caminho nativo salvo em SharedPreferences caso ainda não esteja no cache local
+  if (typeof nativeBridge.getPeopleDb === 'function') {
+    nativeBridge.getPeopleDb()
+      .then((res) => {
+        const nativePath = (res && res.exists && res.path) ? String(res.path).trim() : '';
+        if (nativePath && nativePath !== peopleDbPath) {
+          peopleDbPath = nativePath;
+          setPeopleDbPath(nativePath);
+          if (activeTab === 'sources' && !browserOpen) {
+            renderSourcesTab();
+          }
+        }
+      })
+      .catch(() => {});
+  }
+
+  if (initialTab === 'sources' && initialKind === 'people') {
+    openBrowserAt('', 'people');
+  }
 }
