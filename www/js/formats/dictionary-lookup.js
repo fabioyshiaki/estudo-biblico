@@ -98,6 +98,25 @@ function preserveOrNormalizeTerm(rawTerm) {
   return normalizeLookupTerm(raw);
 }
 
+function getModuleMetaHay(mod) {
+  return normalizeAscii(
+    `${(mod && mod.abbr) || ''} ${(mod && mod.title) || ''} ${(mod && mod.fileName) || ''} ${(mod && mod.description) || ''}`
+  );
+}
+
+function isStrongDictionaryModule(mod) {
+  if (!mod) return false;
+  if (mod.hasStrongs) return true;
+  const hay = getModuleMetaHay(mod);
+  return /\bstrongs?\b|\bsec\b/.test(hay);
+}
+
+function isNonStrongNumericDictionary(mod) {
+  if (!mod || isStrongDictionaryModule(mod)) return false;
+  const hay = getModuleMetaHay(mod);
+  return /\btwot\b|theological wordbook|\bgk\b|goodrick|kohlenberger|\bgesenius\b|louw.?nida|\btdnt\b/.test(hay);
+}
+
 export function clearDictionaryLookupCache() {
   termPresenceCache.clear();
 }
@@ -317,12 +336,12 @@ export function detectLookupKind(rawTerm) {
 }
 
 export function scoreDictionaryForQuery(mod, rawTerm, options = {}) {
-  const hay = normalizeAscii(
-    `${mod.abbr || ''} ${mod.title || ''} ${mod.fileName || ''} ${mod.description || ''}`
-  );
+  const hay = getModuleMetaHay(mod);
   const clean = preserveOrNormalizeTerm(rawTerm);
   const kind = detectLookupKind(clean);
   const hint = normalizeAscii(options.moduleHint || '').trim();
+  const strongMod = isStrongDictionaryModule(mod);
+  const nonStrongNumeric = isNonStrongNumericDictionary(mod);
 
   let score = 0;
 
@@ -331,13 +350,20 @@ export function scoreDictionaryForQuery(mod, rawTerm, options = {}) {
       if (/morph|morf|robinson|rmac|pars|gram/.test(hay)) {
         score += 140;
       }
+    } else if (hint === 'strong') {
+      if (strongMod) {
+        score += 140;
+      }
     } else if (hay.includes(hint)) {
       score += 120;
     }
   }
 
   if (options.activePath && mod.path === options.activePath) {
-    score += 25;
+    // Em buscas Strong, só prioriza o dicionário ativo se ele realmente for um dicionário Strong
+    if (kind !== 'strong' || strongMod) {
+      score += 25;
+    }
   }
 
   if (mod.isFavorite) {
@@ -347,10 +373,17 @@ export function scoreDictionaryForQuery(mod, rawTerm, options = {}) {
   if (kind === 'strong') {
     const isHebrew = /^H/i.test(clean);
     const isGreek = /^G/i.test(clean);
-    if (/\bstrong\b|strongs/.test(hay)) score += 60;
-    if (/\blexic|\bdic|\bbdb\b|\bthayer\b|\bvine\b|\babbott\b|\bgk\b/.test(hay)) score += 28;
-    if (isHebrew && /hebr|bdb|gesenius|twot|\bat\b|antigo/.test(hay)) score += 30;
-    if (isGreek && /greg|greek|thayer|mounce|bdag|\bnt\b|novo/.test(hay)) score += 30;
+
+    if (strongMod) {
+      score += 100;
+      if (isHebrew && /hebr|bdb|\bat\b|antigo/.test(hay)) score += 30;
+      if (isGreek && /greg|greek|thayer|mounce|bdag|\bnt\b|novo/.test(hay)) score += 30;
+    } else if (nonStrongNumeric) {
+      // Impede que TWOT, GK, Gesenius ou Louw-Nida capturem códigos Strong por número puro
+      score -= 220;
+    } else {
+      score -= 80;
+    }
   } else if (kind === 'morph') {
     if (/morph|morf|robinson|rmac|pars|gram/.test(hay)) score += 120;
     if (/dicionario de morfologia/.test(hay)) score += 40;
@@ -577,6 +610,8 @@ export async function findDictionariesWithTerm(dictionaries, rawTerm, options = 
 export async function lookupExactAcrossDictionaries(dictionaries, rawTerm, options = {}) {
   const opts = normalizeDictSearchOptions(options);
   const rawClean = String(rawTerm || '').trim();
+  const kind = detectLookupKind(rawClean);
+  const isStrongQuery = kind === 'strong' || normalizeAscii(options.moduleHint || '') === 'strong';
   const isMorph = isAnyMorphCode(rawClean) || normalizeAscii(options.moduleHint || '') === 'morph';
   const morphTerms = isMorph ? expandMorphologyLookupCandidates(rawClean) : [];
 
@@ -596,11 +631,24 @@ export async function lookupExactAcrossDictionaries(dictionaries, rawTerm, optio
 
   for (const mod of ranked) {
     if (signal && signal.aborted) return null;
+
+    // Em buscas Strong, nunca consulta módulos de outros sistemas numéricos (TWOT, GK, Gesenius, Louw-Nida)
+    if (isStrongQuery && isNonStrongNumericDictionary(mod)) {
+      continue;
+    }
+
+    const strongMod = isStrongDictionaryModule(mod);
+
     for (const candidateTerm of termsToTry) {
       if (signal && signal.aborted) return null;
       try {
         const entry = await myswordDictionaryAdapter.getEntry(mod.path, candidateTerm, opts);
         if (entry) {
+          // Bloqueia falso positivo de número puro (ex.: H430 -> 430) em dicionários que não são Strong
+          const wordStr = String(entry.word || '').trim();
+          if (isStrongQuery && !strongMod && /^\d+[a-z]?$/i.test(wordStr)) {
+            continue;
+          }
           return {
             module: mod,
             entry,
