@@ -210,6 +210,91 @@
   flex-shrink: 0;
 }
 
+/* Faixa macro cronológica (4004 a.C. -> 100 d.C.) */
+.ev-macro-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px 2px 2px;
+}
+
+.ev-macro-bar {
+  position: relative;
+  height: 9px;
+  border-radius: 999px;
+  background: rgba(120, 130, 145, 0.18);
+  margin-bottom: 16px;
+}
+
+[data-theme="dark"] .ev-macro-bar {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.ev-macro-window {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  border-radius: 4px;
+  border: 1.5px solid #c79024;
+  background: rgba(199, 144, 36, 0.32);
+  z-index: 2;
+}
+
+[data-theme="dark"] .ev-macro-window {
+  border-color: #e2b14a;
+  background: rgba(226, 177, 74, 0.34);
+}
+
+.ev-macro-marker {
+  position: absolute;
+  top: -4px;
+  width: 8px;
+  height: 17px;
+  transform: translateX(-50%);
+  border-radius: 4px;
+  background: #cfa144;
+  border: 1.5px solid var(--bg-main, #ffffff);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
+  z-index: 3;
+}
+
+[data-theme="dark"] .ev-macro-marker {
+  background: #e6be67;
+  border-color: #1c222b;
+}
+
+.ev-macro-tick {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  pointer-events: none;
+}
+
+.ev-macro-tick-line {
+  width: 1px;
+  height: 11px;
+  background: var(--text-muted, #76808c);
+  opacity: 0.55;
+}
+
+.ev-macro-tick-lbl {
+  margin-top: 2px;
+  font-size: 9.5px;
+  color: var(--text-muted, #6a7480);
+  white-space: nowrap;
+}
+
+.ev-macro-ends {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--text-muted, #6a7480);
+}
+
 /* Corpo principal */
 .ev-body {
   position: relative;
@@ -488,7 +573,7 @@
 }
 
 /* ==========================================================================
-   Aba Linha do Tempo Cronológica (450 eventos + filtros por era)
+   Aba Linha do Tempo Cronológica (eventos + filtros por era)
    ========================================================================== */
 .ev-timeline-wrap {
   flex: 1;
