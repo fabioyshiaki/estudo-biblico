@@ -243,6 +243,13 @@ function normalizeAscii(str) {
     .trim();
 }
 
+function stripPlaceQualifier(str) {
+  return String(str || '')
+    .replace(/\s*\([^)]*\)\s*$/g, '')
+    .replace(/\s+\d+$/g, '')
+    .trim();
+}
+
 function capitalizeFirst(str) {
   const s = String(str || '').trim();
   return s ? s.charAt(0).toUpperCase() + s.slice(1) : '';
@@ -782,6 +789,124 @@ function getRawPersonById(personId) {
   const pid = toInt(personId, 0);
   if (pid <= 0 || pid > peopleList.length) return null;
   return peopleList[pid - 1] || null;
+}
+
+function buildPlaceMatchContext(placeOrName) {
+  const names = new Set();
+  const addName = (val) => {
+    const clean = String(val || '').trim();
+    if (!clean) return;
+    const norm = normalizeAscii(clean);
+    if (norm) names.add(norm);
+    const base = normalizeAscii(stripPlaceQualifier(clean));
+    if (base) names.add(base);
+  };
+
+  let lat = null;
+  let lng = null;
+  let featureType = '';
+
+  if (typeof placeOrName === 'string') {
+    addName(placeOrName);
+    const pt = translatePlaceName(placeOrName);
+    if (pt) addName(pt);
+  } else if (placeOrName && typeof placeOrName === 'object') {
+    addName(placeOrName.name);
+    addName(placeOrName.nameEn);
+    addName(placeOrName.originalName);
+    addName(placeOrName.enName);
+    if (Array.isArray(placeOrName.aliases)) {
+      for (const al of placeOrName.aliases) {
+        addName(al);
+      }
+    }
+    const rawLat = Number(placeOrName.lat);
+    const rawLng = Number(placeOrName.lng ?? placeOrName.lon);
+    if (Number.isFinite(rawLat) && Number.isFinite(rawLng)) {
+      lat = rawLat;
+      lng = rawLng;
+    }
+    featureType = String(placeOrName.featureType || '').trim().toLowerCase();
+  }
+
+  const isBroadFeature =
+    featureType === 'region' ||
+    featureType === 'sea' ||
+    featureType === 'desert' ||
+    featureType === 'river';
+
+  return {
+    names,
+    lat,
+    lng,
+    hasCoords: lat !== null && lng !== null,
+    maxDistDeg: isBroadFeature ? 5.0 : 1.35
+  };
+}
+
+function matchesPersonPlaceRef(placeRef, ctx) {
+  if (!placeRef || !ctx || !ctx.names.size) return false;
+
+  const refCandidates = [
+    normalizeAscii(placeRef.name),
+    normalizeAscii(stripPlaceQualifier(placeRef.name)),
+    normalizeAscii(placeRef.originalName),
+    normalizeAscii(stripPlaceQualifier(placeRef.originalName))
+  ].filter(Boolean);
+
+  const nameHit = refCandidates.some((c) => ctx.names.has(c));
+  if (!nameHit) return false;
+
+  if (ctx.hasCoords && placeRef.lat !== null && placeRef.lon !== null) {
+    const pLat = Number(placeRef.lat);
+    const pLon = Number(placeRef.lon);
+    if (Number.isFinite(pLat) && Number.isFinite(pLon)) {
+      const dist = Math.hypot(pLat - ctx.lat, pLon - ctx.lng);
+      if (dist > ctx.maxDistDeg) return false;
+    }
+  }
+
+  return true;
+}
+
+export async function getPeopleForPlace(placeOrName, { limit = 40 } = {}) {
+  const ready = await ensureTheographicPeopleLoaded();
+  if (!ready) {
+    return { born: [], died: [], totalBorn: 0, totalDied: 0 };
+  }
+
+  const ctx = buildPlaceMatchContext(placeOrName);
+  if (!ctx.names.size) {
+    return { born: [], died: [], totalBorn: 0, totalDied: 0 };
+  }
+
+  const maxItems = Math.max(5, Math.min(toInt(limit, 40), 200));
+  const born = [];
+  const died = [];
+
+  for (const p of peopleList) {
+    if (!p || p.isNonMortal || p.isDivine) continue;
+    if (p.birthPlace && matchesPersonPlaceRef(p.birthPlace, ctx)) {
+      born.push(p);
+    }
+    if (p.deathPlace && matchesPersonPlaceRef(p.deathPlace, ctx)) {
+      died.push(p);
+    }
+  }
+
+  const sortPeople = (a, b) => (
+    (b.verseCount - a.verseCount) ||
+    a.name.localeCompare(b.name, 'pt')
+  );
+  born.sort(sortPeople);
+  died.sort(sortPeople);
+
+  return {
+    born: born.slice(0, maxItems).map(toPersonSummary),
+    died: died.slice(0, maxItems).map(toPersonSummary),
+    totalBorn: born.length,
+    totalDied: died.length
+  };
 }
 
 export async function getChapterPeopleMap(book, chapter) {
