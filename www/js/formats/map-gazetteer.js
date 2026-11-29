@@ -1,7 +1,83 @@
-// Catálogo geográfico bíblico com coordenadas reais (lat, lng) para pins no mapa interativo,
-// integração com a base completa OpenBible.info (data/bible-places.json) e estimativas de bounds.
+// Catálogo geográfico bíblico com coordenadas reais (lat, lng), tipos de feição,
+// aliases, hierarquia part-of, proximidade e links externos (OpenBible.info + Theographic).
 
 const BIBLE_PLACES_DATASET_URL = 'data/bible-places.json';
+
+export const PLACE_FEATURE_TYPES = [
+  { code: 'city', label: 'Cidade / Localidade', shortLabel: 'Cidades', icon: '🏛️' },
+  { code: 'region', label: 'Região / Território', shortLabel: 'Regiões', icon: '🗺️' },
+  { code: 'mountain', label: 'Monte / Colina', shortLabel: 'Montes', icon: '⛰️' },
+  { code: 'river', label: 'Rio / Ribeiro', shortLabel: 'Rios', icon: '〰️' },
+  { code: 'sea', label: 'Mar / Lago', shortLabel: 'Mares', icon: '🌊' },
+  { code: 'island', label: 'Ilha', shortLabel: 'Ilhas', icon: '🏝️' },
+  { code: 'valley', label: 'Vale', shortLabel: 'Vales', icon: '🏞️' },
+  { code: 'desert', label: 'Deserto', shortLabel: 'Desertos', icon: '🏜️' },
+  { code: 'water', label: 'Fonte / Poço / Tanque', shortLabel: 'Fontes', icon: '💧' },
+  { code: 'plain', label: 'Planície / Campo', shortLabel: 'Planícies', icon: '🌾' },
+  { code: 'structure', label: 'Estrutura / Monumento', shortLabel: 'Estruturas', icon: '🏗️' },
+  { code: 'road', label: 'Caminho / Estrada', shortLabel: 'Caminhos', icon: '🛤️' },
+  { code: 'other', label: 'Localidade bíblica', shortLabel: 'Outros', icon: '📍' }
+];
+
+const FEATURE_TYPE_BY_CODE = new Map(PLACE_FEATURE_TYPES.map((ft) => [ft.code, ft]));
+
+const PRECISION_LABELS = {
+  precise: 'Localização precisa',
+  center: 'Centro aproximado',
+  approx: 'Região aproximada',
+  unlocated: 'Localização incerta'
+};
+
+const CURATED_PART_OF_NAME_FALLBACK = {
+  'nazare': 'Galileia',
+  'cafarnaum': 'Galileia',
+  'betsaida': 'Galileia',
+  'cana': 'Galileia',
+  'corazim': 'Galileia',
+  'magdala': 'Galileia',
+  'naim': 'Galileia',
+  'tiberiades': 'Galileia',
+  'mar da galileia': 'Galileia',
+  'monte tabor': 'Galileia',
+  'galileia': 'Israel',
+  'judeia': 'Israel',
+  'samaria': 'Israel',
+  'jerusalem': 'Judeia',
+  'belem': 'Judeia',
+  'betania': 'Judeia',
+  'emaus': 'Judeia',
+  'hebrom': 'Judeia',
+  'jerico': 'Judeia',
+  'en-gedi': 'Judeia',
+  'laquis': 'Judeia',
+  'berseba': 'Judeia',
+  'getsemani': 'Jerusalém',
+  'golgota': 'Jerusalém',
+  'siloe': 'Jerusalém',
+  'monte das oliveiras': 'Jerusalém',
+  'monte siao': 'Jerusalém',
+  'siquem': 'Samaria',
+  'tiro': 'Fenícia',
+  'sidom': 'Fenícia',
+  'damasco': 'Síria',
+  'antioquia': 'Síria',
+  'efeso': 'Ásia',
+  'esmirna': 'Ásia',
+  'pergamo': 'Ásia',
+  'tiatira': 'Ásia',
+  'sardes': 'Ásia',
+  'filadelfia': 'Ásia',
+  'laodiceia': 'Ásia',
+  'mileto': 'Ásia',
+  'filipos': 'Macedônia',
+  'tessalonica': 'Macedônia',
+  'atenas': 'Grécia',
+  'corinto': 'Grécia',
+  'gosen': 'Egito',
+  'menfis': 'Egito',
+  'alexandria': 'Egito',
+  'ninive': 'Assíria'
+};
 
 const PLACE_CATALOG = [
   // Cidades e lugares centrais do AT e NT
@@ -215,7 +291,52 @@ function dedupeStrings(items) {
   return out;
 }
 
-const COMPILED_PLACES = PLACE_CATALOG.map((entry) => {
+export function getFeatureTypeMeta(code) {
+  const clean = String(code || '').trim().toLowerCase();
+  return FEATURE_TYPE_BY_CODE.get(clean) || FEATURE_TYPE_BY_CODE.get('other');
+}
+
+export function getPrecisionLabel(precision) {
+  const clean = String(precision || '').trim().toLowerCase();
+  return PRECISION_LABELS[clean] || '';
+}
+
+function inferFeatureTypeFromCurated(entry) {
+  const n = normalizeAscii(entry && entry.name);
+  const info = normalizeAscii(entry && entry.info);
+  if (/^rio\b/.test(n)) return 'river';
+  if (/^mar\b/.test(n)) return 'sea';
+  if (/^monte\b/.test(n) || /\b(?:cordilheira|montes de|pico|colina|monte)\b/.test(info)) return 'mountain';
+  if (/\bilha\b/.test(info)) return 'island';
+  if (/\b(?:tanque|oasis|fonte|poco)\b/.test(info)) return 'water';
+  if (/\b(?:jardim|planicie)\b/.test(info)) return 'plain';
+  if (/\bvale\b/.test(info) && !/\bcidade\b/.test(info)) return 'valley';
+  if (/\bdeserto\b/.test(info) && !/\boasis\b/.test(info)) return 'desert';
+  if (/\bcrucificacao\b/.test(info)) return 'structure';
+  if (/\b(?:provincia|regiao|territorio|imperio|reino|planalto|peninsula|terra|faixa costeira|liga de dez)\b/.test(info)) {
+    return 'region';
+  }
+  return 'city';
+}
+
+const ENRICHED_CURATED_CATALOG = PLACE_CATALOG.map((entry) => {
+  const ftCode = entry.featureType || inferFeatureTypeFromCurated(entry);
+  const ftMeta = getFeatureTypeMeta(ftCode);
+  return {
+    ...entry,
+    nameEn: entry.aliases && entry.aliases.length ? entry.aliases[entry.aliases.length - 1] : entry.name,
+    featureType: ftMeta.code,
+    featureTypeLabel: ftMeta.label,
+    featureIcon: ftMeta.icon,
+    datasetIndex: -1,
+    partOfIdx: -1,
+    nearIndices: [],
+    extLinks: null,
+    precision: ''
+  };
+});
+
+const COMPILED_PLACES = ENRICHED_CURATED_CATALOG.map((entry) => {
   const sortedAliases = entry.aliases.slice().sort((a, b) => b.length - a.length);
   const patternBody = sortedAliases.map(escapeRegExp).join('|');
   const flags = entry.caseSensitive ? 'u' : 'iu';
@@ -225,9 +346,10 @@ const COMPILED_PLACES = PLACE_CATALOG.map((entry) => {
   };
 });
 
-// Índice rápido dos 121 locais curados para enriquecer a base OpenBible sem misturar homônimos distantes
+// Índice rápido dos 121 locais curados para enriquecer a base completa sem misturar homônimos distantes
 const CURATED_BY_NORM_KEY = new Map();
-for (const curated of PLACE_CATALOG) {
+for (let i = 0; i < ENRICHED_CURATED_CATALOG.length; i++) {
+  const curated = ENRICHED_CURATED_CATALOG[i];
   const keys = [curated.name, ...(curated.aliases || [])];
   for (const k of keys) {
     const norm = normalizeAscii(k).trim();
@@ -237,11 +359,13 @@ for (const curated of PLACE_CATALOG) {
       bucket = [];
       CURATED_BY_NORM_KEY.set(norm, bucket);
     }
-    if (!bucket.includes(curated)) bucket.push(curated);
+    if (!bucket.some((x) => x.idx === i)) {
+      bucket.push({ idx: i, entry: curated });
+    }
   }
 }
 
-function findMatchingCuratedPlace(namePt, nameEn, lat, lng) {
+function findMatchingCuratedMatch(namePt, nameEn, lat, lng) {
   const candidates = [];
   const kPt = normalizeAscii(namePt).trim();
   const kEn = normalizeAscii(nameEn).trim();
@@ -250,12 +374,13 @@ function findMatchingCuratedPlace(namePt, nameEn, lat, lng) {
 
   let best = null;
   let bestDist = Infinity;
-  for (const c of candidates) {
+  for (const item of candidates) {
+    const c = item.entry;
     const d = Math.hypot(Number(lat) - Number(c.lat), Number(lng) - Number(c.lng));
     // Limite de ~1.35° evita confundir homônimos (ex.: Sucote no Egito vs Sucote na Transjordânia)
     if (d <= 1.35 && d < bestDist) {
       bestDist = d;
-      best = c;
+      best = item;
     }
   }
   return best;
@@ -265,7 +390,34 @@ let datasetLoadPromise = null;
 let datasetLoaded = false;
 let datasetPlaces = [];
 let datasetChapters = {};
-let mergedAllPlaces = PLACE_CATALOG.slice();
+let childrenByDatasetIdx = new Map();
+let mergedAllPlaces = ENRICHED_CURATED_CATALOG.slice();
+let placesByNormKey = new Map();
+
+function rebuildPlaceNameIndex() {
+  const map = new Map();
+  const addKey = (raw, place) => {
+    const norm = normalizeAscii(raw).trim();
+    if (!norm) return;
+    let arr = map.get(norm);
+    if (!arr) {
+      arr = [];
+      map.set(norm, arr);
+    }
+    if (!arr.includes(place)) arr.push(place);
+  };
+
+  for (const p of mergedAllPlaces) {
+    addKey(p.name, p);
+    if (p.nameEn) addKey(p.nameEn, p);
+    for (const al of p.aliases || []) {
+      addKey(al, p);
+    }
+  }
+  placesByNormKey = map;
+}
+
+rebuildPlaceNameIndex();
 
 function hydrateDatasetPayload(payload) {
   if (!payload || !Array.isArray(payload.places) || !payload.places.length) {
@@ -273,13 +425,20 @@ function hydrateDatasetPayload(payload) {
   }
 
   const hydrated = [];
-  const combined = PLACE_CATALOG.slice();
+  const combined = ENRICHED_CURATED_CATALOG.slice();
+  const curatedReplaced = new Set();
   const existingKeys = new Set(
-    PLACE_CATALOG.map((p) => `${normalizeAscii(p.name)}|${Math.round(p.lat * 2)}|${Math.round(p.lng * 2)}`)
+    ENRICHED_CURATED_CATALOG.map((p) => `${normalizeAscii(p.name)}|${Math.round(p.lat * 2)}|${Math.round(p.lng * 2)}`)
   );
+  const childMap = new Map();
 
-  for (const tuple of payload.places) {
-    if (!Array.isArray(tuple) || tuple.length < 4) continue;
+  for (let i = 0; i < payload.places.length; i++) {
+    const tuple = payload.places[i];
+    if (!Array.isArray(tuple) || tuple.length < 4) {
+      hydrated.push(null);
+      continue;
+    }
+
     const rawPt = String(tuple[0] || '').trim();
     const rawEn = String(tuple[1] || '').trim();
     const lat = Number(tuple[2]);
@@ -287,25 +446,49 @@ function hydrateDatasetPayload(payload) {
     const infoPt = String(tuple[4] || 'Localidade bíblica').trim();
     const region = String(tuple[5] || 'palestine').trim();
 
+    // Campos estendidos da v2 (opcionais para manter retrocompatibilidade com v1)
+    const rawFeatureType = typeof tuple[6] === 'string' ? tuple[6].trim().toLowerCase() : '';
+    const rawAliases = Array.isArray(tuple[7]) ? tuple[7] : [];
+    const partOfIdx = Number.isInteger(tuple[8]) ? tuple[8] : -1;
+    const nearIndices = Array.isArray(tuple[9])
+      ? tuple[9].map((n) => Math.trunc(Number(n))).filter((n) => Number.isFinite(n) && n >= 0)
+      : [];
+    const extLinks = (tuple[10] && typeof tuple[10] === 'object') ? { ...tuple[10] } : null;
+    const precision = typeof tuple[11] === 'string' ? tuple[11].trim().toLowerCase() : '';
+
     if ((!rawPt && !rawEn) || !Number.isFinite(lat) || !Number.isFinite(lng)) {
       hydrated.push(null);
       continue;
     }
 
-    const curated = findMatchingCuratedPlace(rawPt, rawEn, lat, lng);
+    const curatedMatch = findMatchingCuratedMatch(rawPt, rawEn, lat, lng);
+    const curated = curatedMatch ? curatedMatch.entry : null;
     const regionInfo = REGION_META[region] || REGION_META.palestine;
+
+    const ftCode = rawFeatureType && FEATURE_TYPE_BY_CODE.has(rawFeatureType)
+      ? rawFeatureType
+      : (curated ? curated.featureType : 'other');
+    const ftMeta = getFeatureTypeMeta(ftCode);
 
     let placeObj;
     if (curated) {
       placeObj = {
         name: curated.name,
-        nameEn: rawEn || curated.name,
+        nameEn: rawEn || curated.nameEn || curated.name,
         lat: curated.lat,
         lng: curated.lng,
         info: curated.info,
-        aliases: dedupeStrings([...(curated.aliases || []), rawPt, rawEn]),
+        aliases: dedupeStrings([...(curated.aliases || []), rawPt, rawEn, ...rawAliases]),
         queries: dedupeStrings([...(curated.queries || []), rawPt, rawEn, ...regionInfo.queries]),
-        region: curated.region || region
+        region: curated.region || region,
+        featureType: ftMeta.code,
+        featureTypeLabel: ftMeta.label,
+        featureIcon: ftMeta.icon,
+        datasetIndex: i,
+        partOfIdx,
+        nearIndices,
+        extLinks,
+        precision
       };
     } else {
       const displayName = rawPt || rawEn;
@@ -318,29 +501,53 @@ function hydrateDatasetPayload(payload) {
         lat,
         lng,
         info: fullInfo,
-        aliases: dedupeStrings([displayName, rawEn]),
+        aliases: dedupeStrings([displayName, rawEn, ...rawAliases]),
         queries: dedupeStrings([displayName, rawEn, ...regionInfo.queries]),
-        region
+        region,
+        featureType: ftMeta.code,
+        featureTypeLabel: ftMeta.label,
+        featureIcon: ftMeta.icon,
+        datasetIndex: i,
+        partOfIdx,
+        nearIndices,
+        extLinks,
+        precision
       };
     }
 
     hydrated.push(placeObj);
 
-    const dedupeKey = `${normalizeAscii(placeObj.name)}|${Math.round(placeObj.lat * 2)}|${Math.round(placeObj.lng * 2)}`;
-    if (!existingKeys.has(dedupeKey)) {
-      existingKeys.add(dedupeKey);
-      combined.push(placeObj);
+    if (partOfIdx >= 0 && partOfIdx !== i) {
+      let children = childMap.get(partOfIdx);
+      if (!children) {
+        children = [];
+        childMap.set(partOfIdx, children);
+      }
+      children.push(i);
+    }
+
+    if (curatedMatch && !curatedReplaced.has(curatedMatch.idx)) {
+      combined[curatedMatch.idx] = placeObj;
+      curatedReplaced.add(curatedMatch.idx);
+    } else {
+      const dedupeKey = `${normalizeAscii(placeObj.name)}|${Math.round(placeObj.lat * 2)}|${Math.round(placeObj.lng * 2)}`;
+      if (!existingKeys.has(dedupeKey)) {
+        existingKeys.add(dedupeKey);
+        combined.push(placeObj);
+      }
     }
   }
 
   datasetPlaces = hydrated;
   datasetChapters = (payload.chapters && typeof payload.chapters === 'object') ? payload.chapters : {};
+  childrenByDatasetIdx = childMap;
   mergedAllPlaces = combined;
+  rebuildPlaceNameIndex();
   datasetLoaded = true;
 }
 
 /**
- * Carrega a base completa de localidades bíblicas (OpenBible.info) uma única vez em memória.
+ * Carrega a base completa de localidades bíblicas (OpenBible.info + Theographic) uma única vez em memória.
  */
 export function ensureBiblePlacesLoaded() {
   if (datasetLoaded) return Promise.resolve(true);
@@ -376,6 +583,260 @@ export function getBiblePlacesStats() {
     datasetPlaces: datasetPlaces.filter(Boolean).length,
     chapterCount: Object.keys(datasetChapters).length
   };
+}
+
+export function getPlaceFeatureTypes() {
+  const counts = new Map();
+  for (const p of mergedAllPlaces) {
+    const code = p && p.featureType ? p.featureType : 'other';
+    counts.set(code, (counts.get(code) || 0) + 1);
+  }
+  return PLACE_FEATURE_TYPES
+    .map((ft) => ({
+      ...ft,
+      count: counts.get(ft.code) || 0
+    }))
+    .filter((ft) => ft.count > 0);
+}
+
+export function getPlaceByDatasetIndex(idx) {
+  const n = Math.trunc(Number(idx));
+  if (!Number.isFinite(n) || n < 0 || n >= datasetPlaces.length) return null;
+  return datasetPlaces[n] || null;
+}
+
+export function getPlaceExternalLinks(place) {
+  if (!place || !place.extLinks || typeof place.extLinks !== 'object') return [];
+  const ext = place.extLinks;
+  const links = [];
+
+  if (ext.ob) {
+    links.push({
+      id: 'openbible',
+      label: 'OpenBible.info',
+      url: `https://www.openbible.info/geo/ancient/${ext.ob}`
+    });
+  }
+  if (ext.pl) {
+    links.push({
+      id: 'pleiades',
+      label: 'Pleiades',
+      url: `https://pleiades.stoa.org/places/${ext.pl}`
+    });
+  }
+  if (ext.wd) {
+    links.push({
+      id: 'wikidata',
+      label: 'Wikidata',
+      url: `https://www.wikidata.org/wiki/${ext.wd}`
+    });
+  }
+  if (ext.dare) {
+    links.push({
+      id: 'dare',
+      label: 'DARE Atlas',
+      url: `https://imperium.ahlfeldt.se/places/${ext.dare}`
+    });
+  }
+  if (ext.gn) {
+    links.push({
+      id: 'geonames',
+      label: 'GeoNames',
+      url: `https://www.geonames.org/${ext.gn}`
+    });
+  }
+
+  return links;
+}
+
+export function resolveEnrichedPlace(placeOrName) {
+  if (!placeOrName) return null;
+  if (typeof placeOrName === 'string') {
+    return findPlaceByName(placeOrName);
+  }
+  if (typeof placeOrName !== 'object') return null;
+
+  if (Number.isInteger(placeOrName.datasetIndex) && placeOrName.datasetIndex >= 0) {
+    const byIdx = getPlaceByDatasetIndex(placeOrName.datasetIndex);
+    if (byIdx) return byIdx;
+  }
+
+  const lat = Number(placeOrName.lat);
+  const lng = Number(placeOrName.lng ?? placeOrName.lon);
+  const hasCoords = Number.isFinite(lat) && Number.isFinite(lng);
+
+  const nameKeys = dedupeStrings([
+    placeOrName.name,
+    placeOrName.originalName,
+    placeOrName.nameEn,
+    placeOrName.enName
+  ]);
+
+  let best = null;
+  let bestDist = Infinity;
+
+  for (const rawName of nameKeys) {
+    const norm = normalizeAscii(rawName).trim();
+    const hits = placesByNormKey.get(norm);
+    if (!hits || !hits.length) continue;
+
+    if (!hasCoords) {
+      return hits[0];
+    }
+
+    for (const h of hits) {
+      const d = Math.hypot(Number(h.lat) - lat, Number(h.lng) - lng);
+      if (d <= 1.5 && d < bestDist) {
+        bestDist = d;
+        best = h;
+      }
+    }
+  }
+
+  if (best) return best;
+
+  const byName = (placeOrName.name ? findPlaceByName(placeOrName.name) : null) ||
+    (placeOrName.originalName ? findPlaceByName(placeOrName.originalName) : null);
+  if (byName) return byName;
+
+  const ftMeta = getFeatureTypeMeta(placeOrName.featureType || 'other');
+  return {
+    name: String(placeOrName.name || placeOrName.originalName || 'Local').trim(),
+    nameEn: String(placeOrName.nameEn || placeOrName.originalName || placeOrName.name || '').trim(),
+    lat: hasCoords ? lat : null,
+    lng: hasCoords ? lng : null,
+    info: String(placeOrName.info || ftMeta.label).trim(),
+    aliases: Array.isArray(placeOrName.aliases) ? placeOrName.aliases.slice() : [],
+    queries: Array.isArray(placeOrName.queries) ? placeOrName.queries.slice() : [],
+    region: placeOrName.region || 'palestine',
+    featureType: ftMeta.code,
+    featureTypeLabel: ftMeta.label,
+    featureIcon: ftMeta.icon,
+    datasetIndex: -1,
+    partOfIdx: -1,
+    nearIndices: [],
+    extLinks: placeOrName.extLinks || null,
+    precision: placeOrName.precision || ''
+  };
+}
+
+export function getPlaceHierarchy(placeOrName) {
+  const place = resolveEnrichedPlace(placeOrName);
+  if (!place) {
+    return { ancestors: [], parent: null, children: [], nearby: [] };
+  }
+
+  const ancestors = [];
+  const visitedIdx = new Set();
+  const visitedNames = new Set([normalizeAscii(place.name)]);
+  if (place.datasetIndex >= 0) visitedIdx.add(place.datasetIndex);
+
+  let cur = place;
+  for (let depth = 0; depth < 6; depth++) {
+    let nextParent = null;
+    if (cur.partOfIdx >= 0 && !visitedIdx.has(cur.partOfIdx)) {
+      nextParent = getPlaceByDatasetIndex(cur.partOfIdx);
+    }
+    if (!nextParent) {
+      const fbName = CURATED_PART_OF_NAME_FALLBACK[normalizeAscii(cur.name)];
+      if (fbName && !visitedNames.has(normalizeAscii(fbName))) {
+        nextParent = findPlaceByName(fbName);
+      }
+    }
+    if (!nextParent) break;
+
+    const nextNorm = normalizeAscii(nextParent.name);
+    if (visitedNames.has(nextNorm)) break;
+    if (nextParent.datasetIndex >= 0) {
+      if (visitedIdx.has(nextParent.datasetIndex)) break;
+      visitedIdx.add(nextParent.datasetIndex);
+    }
+    visitedNames.add(nextNorm);
+    ancestors.push(nextParent);
+    cur = nextParent;
+  }
+
+  const children = [];
+  if (place.datasetIndex >= 0 && childrenByDatasetIdx.has(place.datasetIndex)) {
+    const seenChild = new Set();
+    for (const cIdx of childrenByDatasetIdx.get(place.datasetIndex)) {
+      const child = getPlaceByDatasetIndex(cIdx);
+      if (!child) continue;
+      const key = normalizeAscii(child.name);
+      if (seenChild.has(key)) continue;
+      seenChild.add(key);
+      children.push(child);
+    }
+    children.sort((a, b) => a.name.localeCompare(b.name, 'pt'));
+  }
+
+  const nearby = [];
+  if (Array.isArray(place.nearIndices) && place.nearIndices.length) {
+    const seenNear = new Set([normalizeAscii(place.name)]);
+    for (const nIdx of place.nearIndices) {
+      const np = getPlaceByDatasetIndex(nIdx);
+      if (!np) continue;
+      const key = normalizeAscii(np.name);
+      if (seenNear.has(key)) continue;
+      seenNear.add(key);
+      nearby.push(np);
+    }
+  }
+
+  return {
+    ancestors,
+    parent: ancestors[0] || null,
+    children,
+    nearby
+  };
+}
+
+export function searchKnownPlaces(query = '', { featureType = 'all', limit = 80 } = {}) {
+  const normQ = normalizeAscii(query).trim();
+  const tokens = normQ ? normQ.split(/\s+/).filter(Boolean) : [];
+  const cleanType = String(featureType || 'all').trim().toLowerCase();
+  const maxItems = Math.max(10, Math.min(Math.trunc(Number(limit) || 80), 300));
+
+  const scored = [];
+  for (const p of mergedAllPlaces) {
+    if (!p) continue;
+    if (cleanType && cleanType !== 'all' && p.featureType !== cleanType) continue;
+
+    let rank = 0;
+    if (tokens.length) {
+      const regMeta = REGION_META[p.region];
+      const hay = normalizeAscii([
+        p.name,
+        p.nameEn || '',
+        p.info || '',
+        p.featureTypeLabel || '',
+        regMeta ? regMeta.label : '',
+        ...(p.aliases || [])
+      ].join(' '));
+
+      let allMatch = true;
+      for (const t of tokens) {
+        if (!hay.includes(t)) {
+          allMatch = false;
+          break;
+        }
+      }
+      if (!allMatch) continue;
+
+      const normName = normalizeAscii(p.name);
+      if (normName === normQ) rank = 3;
+      else if (normName.startsWith(normQ)) rank = 2;
+      else rank = 1;
+    }
+
+    scored.push({ p, rank });
+  }
+
+  if (tokens.length) {
+    scored.sort((a, b) => (b.rank - a.rank) || a.p.name.localeCompare(b.p.name, 'pt'));
+  }
+
+  return scored.slice(0, maxItems).map((item) => item.p);
 }
 
 /**
@@ -422,12 +883,10 @@ export function getAllKnownPlaces() {
 export function findPlaceByName(query) {
   const clean = normalizeAscii(query).trim();
   if (!clean) return null;
-  for (const place of mergedAllPlaces) {
-    if (normalizeAscii(place.name) === clean) return place;
-    if (place.nameEn && normalizeAscii(place.nameEn) === clean) return place;
-    for (const a of place.aliases || []) {
-      if (normalizeAscii(a) === clean) return place;
-    }
+  const indexed = placesByNormKey.get(clean);
+  if (indexed && indexed.length) {
+    const exactPrimary = indexed.find((p) => normalizeAscii(p.name) === clean);
+    return exactPrimary || indexed[0];
   }
   return null;
 }
@@ -503,15 +962,8 @@ export function detectLocationsInVerse(verseTextOrHtml) {
     if (place.regex.test(plain)) {
       if (!seen.has(place.name)) {
         seen.add(place.name);
-        found.push({
-          name: place.name,
-          lat: place.lat,
-          lng: place.lng,
-          info: place.info,
-          aliases: place.aliases,
-          queries: place.queries,
-          region: place.region
-        });
+        const enriched = resolveEnrichedPlace(place) || place;
+        found.push(enriched);
       }
       if (found.length >= 6) break;
     }
