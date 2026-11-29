@@ -178,6 +178,67 @@ let cachedDirPath = '';
 const mapIndexCache = new Map();
 const chapterNativeCache = new Map();
 
+export function stripHtmlToPlainText(raw) {
+  const input = String(raw || '').trim();
+  if (!input) return '';
+  const spaced = input
+    .replace(/<br\s*\/?>/gi, ' ')
+    .replace(/<\/(?:p|div|li|tr|h[1-6])>/gi, ' ');
+  if (typeof document !== 'undefined') {
+    const tmp = document.createElement('div');
+    tmp.innerHTML = spaced;
+    return (tmp.textContent || tmp.innerText || '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+  return spaced
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'")
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function sanitizeMapAttribution(raw) {
+  const plain = stripHtmlToPlainText(raw);
+  if (!plain) return '';
+  return plain
+    .replace(/^(?:map\s+)?overlay\s+from\s*:?\s*/i, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function sanitizeVisualModule(mod) {
+  if (!mod || typeof mod !== 'object') return mod;
+  const cleaned = { ...mod };
+  if (typeof cleaned.title === 'string') cleaned.title = stripHtmlToPlainText(cleaned.title);
+  if (typeof cleaned.name === 'string') cleaned.name = stripHtmlToPlainText(cleaned.name);
+  if (typeof cleaned.abbreviation === 'string') cleaned.abbreviation = stripHtmlToPlainText(cleaned.abbreviation);
+  if (typeof cleaned.description === 'string') cleaned.description = stripHtmlToPlainText(cleaned.description);
+  if (typeof cleaned.attribution === 'string') cleaned.attribution = sanitizeMapAttribution(cleaned.attribution);
+  if (typeof cleaned.copyright === 'string') cleaned.copyright = stripHtmlToPlainText(cleaned.copyright);
+  if (typeof cleaned.author === 'string') cleaned.author = stripHtmlToPlainText(cleaned.author);
+  if (typeof cleaned.source === 'string') cleaned.source = stripHtmlToPlainText(cleaned.source);
+  if (typeof cleaned.comments === 'string') cleaned.comments = stripHtmlToPlainText(cleaned.comments);
+  return cleaned;
+}
+
+function sanitizeIndexItem(item) {
+  if (!item || typeof item !== 'object') return item;
+  const cleaned = { ...item };
+  if (typeof cleaned.title === 'string') cleaned.title = stripHtmlToPlainText(cleaned.title);
+  if (typeof cleaned.tags === 'string') cleaned.tags = stripHtmlToPlainText(cleaned.tags);
+  if (typeof cleaned.moduleTitle === 'string') cleaned.moduleTitle = stripHtmlToPlainText(cleaned.moduleTitle);
+  if (typeof cleaned.attribution === 'string') cleaned.attribution = sanitizeMapAttribution(cleaned.attribution);
+  if (typeof cleaned.description === 'string') cleaned.description = stripHtmlToPlainText(cleaned.description);
+  if (typeof cleaned.snippet === 'string') cleaned.snippet = stripHtmlToPlainText(cleaned.snippet);
+  return cleaned;
+}
+
 function getMapPlugin() {
   if (typeof window === 'undefined') return null;
   const cap = window.Capacitor;
@@ -325,7 +386,8 @@ export async function listAllVisualModules({ forceRefresh = false } = {}) {
   try {
     const res = await plugin.listMapModules();
     cachedDirPath = (res && res.dirPath) || '';
-    cachedAllVisualModules = Array.isArray(res && res.modules) ? res.modules : [];
+    const rawList = Array.isArray(res && res.modules) ? res.modules : [];
+    cachedAllVisualModules = rawList.map(sanitizeVisualModule);
     return { dirPath: cachedDirPath, modules: cachedAllVisualModules };
   } catch (err) {
     appLogger.error('MAP_LIST', 'Erro ao listar módulos visuais', err);
@@ -366,7 +428,8 @@ export async function getMapModuleIndex(modulePath) {
 
   try {
     const res = await plugin.getMapIndex({ modulePath });
-    const items = Array.isArray(res && res.items) ? res.items : [];
+    const rawItems = Array.isArray(res && res.items) ? res.items : [];
+    const items = rawItems.map(sanitizeIndexItem);
     mapIndexCache.set(modulePath, items);
     return items;
   } catch (err) {
@@ -405,7 +468,8 @@ export function resolveEntryBounds(entryOrItem) {
       estimated: false
     };
   }
-  const est = estimateBoundsForMapTitle(entryOrItem && (entryOrItem.title || entryOrItem.id || ''));
+  const cleanTitle = stripHtmlToPlainText(entryOrItem && (entryOrItem.title || entryOrItem.id || ''));
+  const est = estimateBoundsForMapTitle(cleanTitle);
   return {
     south: est.south,
     west: est.west,
@@ -429,18 +493,34 @@ export async function getMapEntry({ modulePath, id = '', rowid = -1, title = '' 
 
   if (!entry) return null;
 
-  const images = (Array.isArray(entry.images) ? entry.images : []).map((img) => ({
-    ...img,
-    url: convertLocalFileToSrc(img.filePath)
-  }));
+  const images = (Array.isArray(entry.images) ? entry.images : []).map((img) => {
+    const cleanImg = {
+      ...img,
+      url: convertLocalFileToSrc(img.filePath)
+    };
+    if (typeof cleanImg.title === 'string') cleanImg.title = stripHtmlToPlainText(cleanImg.title);
+    if (typeof cleanImg.caption === 'string') cleanImg.caption = stripHtmlToPlainText(cleanImg.caption);
+    if (typeof cleanImg.alt === 'string') cleanImg.alt = stripHtmlToPlainText(cleanImg.alt);
+    return cleanImg;
+  });
 
   const resolvedBounds = resolveEntryBounds(entry);
-
-  return {
+  const cleanedEntry = {
     ...entry,
     images,
     resolvedBounds
   };
+
+  if (typeof cleanedEntry.title === 'string') cleanedEntry.title = stripHtmlToPlainText(cleanedEntry.title);
+  if (typeof cleanedEntry.moduleTitle === 'string') cleanedEntry.moduleTitle = stripHtmlToPlainText(cleanedEntry.moduleTitle);
+  if (typeof cleanedEntry.attribution === 'string') cleanedEntry.attribution = sanitizeMapAttribution(cleanedEntry.attribution);
+  if (typeof cleanedEntry.credit === 'string') cleanedEntry.credit = sanitizeMapAttribution(cleanedEntry.credit);
+  if (typeof cleanedEntry.copyright === 'string') cleanedEntry.copyright = stripHtmlToPlainText(cleanedEntry.copyright);
+  if (typeof cleanedEntry.source === 'string') cleanedEntry.source = stripHtmlToPlainText(cleanedEntry.source);
+  if (typeof cleanedEntry.description === 'string') cleanedEntry.description = stripHtmlToPlainText(cleanedEntry.description);
+  if (typeof cleanedEntry.tags === 'string') cleanedEntry.tags = stripHtmlToPlainText(cleanedEntry.tags);
+
+  return cleanedEntry;
 }
 
 export async function searchMaps(query, { modulePath = '', limit = 20, kind = 'map' } = {}) {
@@ -455,7 +535,8 @@ export async function searchMaps(query, { modulePath = '', limit = 20, kind = 'm
       kind: kind || '',
       limit
     });
-    return Array.isArray(res && res.results) ? res.results : [];
+    const rawResults = Array.isArray(res && res.results) ? res.results : [];
+    return rawResults.map(sanitizeIndexItem);
   } catch (err) {
     appLogger.warn('MAP_SEARCH', `Falha ao pesquisar "${clean}" nos módulos visuais`, err);
     return [];
@@ -474,7 +555,7 @@ function normalizeAscii(str) {
 }
 
 export function isTocTitle(title) {
-  const norm = normalizeAscii(title);
+  const norm = normalizeAscii(stripHtmlToPlainText(title));
   return norm.includes('indice dos mapas') || norm === 'table of contents' || norm === 'contents';
 }
 
@@ -540,9 +621,8 @@ export async function loadMapMarkersForChapter(book, chapter, verses = []) {
     const vNum = Number(vObj && vObj.verse);
     if (!vNum) continue;
 
-    const allNative = Array.isArray(nativeByVerse[String(vNum)])
-      ? nativeByVerse[String(vNum)]
-      : [];
+    const allNative = (Array.isArray(nativeByVerse[String(vNum)]) ? nativeByVerse[String(vNum)] : [])
+      .map(sanitizeIndexItem);
     const nativeMaps = allNative.filter((item) => !item.moduleKind || item.moduleKind !== 'photo');
     const nativePhotos = allNative.filter((item) => item.moduleKind === 'photo');
     const locations = detectLocationsInVerse(vObj.html || vObj.text || '');
@@ -568,7 +648,7 @@ export async function loadMapMarkersForChapter(book, chapter, verses = []) {
 export function buildVerseMapPinHtml(verseNum, markerInfo) {
   if (!markerInfo) return '';
   const locNames = (markerInfo.locations || []).map((l) => l.name);
-  const nativeTitles = (markerInfo.nativeMaps || []).map((m) => m.title).filter(Boolean);
+  const nativeTitles = (markerInfo.nativeMaps || []).map((m) => stripHtmlToPlainText(m.title)).filter(Boolean);
 
   const labelParts = [];
   if (locNames.length) labelParts.push(`Localizações: ${locNames.join(', ')}`);
@@ -611,7 +691,7 @@ export async function resolveMapsForMarker(markerInfo) {
 
   for (const nm of (markerInfo && markerInfo.nativeMaps) || []) {
     if (nm.moduleKind === 'photo') continue;
-    pushCandidate(nm, 120);
+    pushCandidate(sanitizeIndexItem(nm), 120);
   }
 
   const locations = (markerInfo && markerInfo.locations) || [];
@@ -770,7 +850,7 @@ export async function resolvePhotosForMarker(markerInfo, { limit = 30 } = {}) {
   };
 
   for (const np of (markerInfo && markerInfo.nativePhotos) || []) {
-    pushUnique(np);
+    pushUnique(sanitizeIndexItem(np));
   }
 
   const locs = (markerInfo && markerInfo.locations) || [];
