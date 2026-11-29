@@ -31,6 +31,9 @@ jobs:
           if [ -f "scripts/build-theographic-people.mjs" ]; then
             node --check scripts/build-theographic-people.mjs
           fi
+          if [ -f "scripts/build-theographic-events.mjs" ]; then
+            node --check scripts/build-theographic-events.mjs
+          fi
 
       - name: 2.6. Gerar base completa de localidades bíblicas (OpenBible.info)
         run: |
@@ -42,6 +45,12 @@ jobs:
         run: |
           if [ -f "scripts/build-theographic-people.mjs" ]; then
             node scripts/build-theographic-people.mjs
+          fi
+
+      - name: 2.8. Gerar base completa de eventos bíblicos e linha do tempo (Theographic)
+        run: |
+          if [ -f "scripts/build-theographic-events.mjs" ]; then
+            node scripts/build-theographic-events.mjs
           fi
 
       - name: 3. Configurar Java 17 (JDK)
