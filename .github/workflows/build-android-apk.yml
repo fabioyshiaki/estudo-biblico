@@ -25,6 +25,15 @@ jobs:
           else
             echo "Pasta www/js ainda não existe — validação ignorada."
           fi
+          if [ -f "scripts/build-bible-places.mjs" ]; then
+            node --check scripts/build-bible-places.mjs
+          fi
+
+      - name: 2.6. Gerar base completa de localidades bíblicas (OpenBible.info)
+        run: |
+          if [ -f "scripts/build-bible-places.mjs" ]; then
+            node scripts/build-bible-places.mjs
+          fi
 
       - name: 3. Configurar Java 17 (JDK)
         uses: actions/setup-java@v4
@@ -89,3 +98,4 @@ jobs:
         with:
           name: estudo-biblico-debug-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 5
