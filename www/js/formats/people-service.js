@@ -1,5 +1,6 @@
 import { nativeBridge } from '../bridge/native-bridge.js';
 import { store } from '../core/store.js';
+import { getBookName } from '../core/canon.js';
 import { appLogger } from '../core/logger.js';
 import {
   translatePersonName,
@@ -64,6 +65,47 @@ function normalizeAscii(str) {
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
     .trim();
+}
+
+/**
+ * Converte uma string de ano bíblico (ex.: "1996 BC", "30 AD", "1996 a.C.", -1996)
+ * para inteiro negativo (a.C.) ou positivo (d.C.), ou null se indisponível.
+ */
+export function parseBiblicalYearNum(raw) {
+  if (raw === null || raw === undefined || raw === '') return null;
+  if (typeof raw === 'number' && Number.isFinite(raw)) {
+    const n = Math.trunc(raw);
+    return n !== 0 ? n : null;
+  }
+
+  const str = String(raw).trim();
+  if (!str) return null;
+
+  if (/^-?\d{1,5}$/.test(str)) {
+    const n = Number(str);
+    return Number.isFinite(n) && n !== 0 ? Math.trunc(n) : null;
+  }
+
+  const bcMatch = /(\d{1,5})\s*(?:BC|B\.C\.|a\.C\.)/i.exec(str);
+  if (bcMatch) {
+    const n = Number(bcMatch[1]);
+    return Number.isFinite(n) && n > 0 ? -Math.trunc(n) : null;
+  }
+
+  const adMatch = /(?:AD|A\.D\.|d\.C\.)\s*(\d{1,4})|(\d{1,4})\s*(?:AD|A\.D\.|d\.C\.)/i.exec(str);
+  if (adMatch) {
+    const n = Number(adMatch[1] || adMatch[2]);
+    return Number.isFinite(n) && n > 0 ? Math.trunc(n) : null;
+  }
+
+  return null;
+}
+
+export function formatYearNumPt(yearNum) {
+  if (yearNum === null || yearNum === undefined || !Number.isFinite(Number(yearNum))) return '';
+  const n = Math.trunc(Number(yearNum));
+  if (n === 0) return '';
+  return n < 0 ? `${Math.abs(n)} a.C.` : `${n} d.C.`;
 }
 
 function translateDisambigLabel(raw) {
@@ -132,6 +174,8 @@ function hydrateTheographicPayload(payload) {
     const gender = String(tuple[1] || '').trim().toUpperCase();
     const birthYear = String(tuple[2] || '').trim();
     const deathYear = String(tuple[3] || '').trim();
+    const birthYearNum = parseBiblicalYearNum(birthYear);
+    const deathYearNum = parseBiblicalYearNum(deathYear);
     const birthPlace = translatePlaceName(String(tuple[4] || '').trim());
     const deathPlace = translatePlaceName(String(tuple[5] || '').trim());
     const fatherIdx = toInt(tuple[6], -1);
@@ -154,6 +198,8 @@ function hydrateTheographicPayload(payload) {
       gender,
       birthYear,
       deathYear,
+      birthYearNum,
+      deathYearNum,
       birthPlace,
       deathPlace,
       disambig,
@@ -253,6 +299,8 @@ function toPublicPersonSummary(p) {
     gender: p.gender,
     birthYear: p.birthYear,
     deathYear: p.deathYear,
+    birthYearNum: p.birthYearNum !== undefined ? p.birthYearNum : parseBiblicalYearNum(p.birthYear),
+    deathYearNum: p.deathYearNum !== undefined ? p.deathYearNum : parseBiblicalYearNum(p.deathYear),
     birthPlace: p.birthPlace,
     deathPlace: p.deathPlace,
     disambig: p.disambig || '',
@@ -311,6 +359,7 @@ function groupRefsByBook(verseItems) {
     if (!grp) {
       grp = {
         book: it.book,
+        name: getBookName(it.book) || SHORT_BOOK_ABBR[it.book] || String(it.book),
         abbr: SHORT_BOOK_ABBR[it.book] || String(it.book),
         count: 0,
         refs: []
@@ -321,6 +370,130 @@ function groupRefsByBook(verseItems) {
     grp.refs.push(it.ref);
   }
   return Array.from(byBook.values());
+}
+
+/**
+ * Monta os dados da Linha do Tempo de vida de uma pessoa (estilo Begat):
+ * janela temporal ±25% ao redor da vida + até 6 contemporâneos relevantes da mesma era.
+ */
+function buildPersonTimelineData(rawPerson, reverseVerseMap) {
+  if (!rawPerson) return null;
+
+  let startYear = rawPerson.birthYearNum;
+  let endYear = rawPerson.deathYearNum;
+  let startEstimated = false;
+  let endEstimated = false;
+
+  if (startYear === null && endYear === null) {
+    return null;
+  }
+
+  if (startYear !== null && endYear === null) {
+    endYear = Math.min(100, startYear + 70);
+    endEstimated = true;
+  } else if (startYear === null && endYear !== null) {
+    startYear = Math.max(-4004, endYear - 70);
+    startEstimated = true;
+  }
+
+  if (endYear < startYear) {
+    const tmp = startYear;
+    startYear = endYear;
+    endYear = tmp;
+  }
+
+  const span = Math.max(15, endYear - startYear);
+  const pad = Math.max(25, Math.round(span * 0.25));
+  const windowStart = Math.max(-4004, startYear - pad);
+  const windowEnd = Math.min(100, endYear + pad);
+
+  // Conjunto de familiares próximos (pais, avós, cônjuges, filhos, netos, irmãos)
+  const immediateFamily = new Set();
+  const extendedFamily = new Set();
+
+  if (rawPerson.fatherId > 0) immediateFamily.add(rawPerson.fatherId);
+  if (rawPerson.motherId > 0) immediateFamily.add(rawPerson.motherId);
+  for (const id of rawPerson.partnerIds || []) immediateFamily.add(id);
+  for (const id of rawPerson.childIds || []) immediateFamily.add(id);
+  for (const id of rawPerson.siblingIds || []) extendedFamily.add(id);
+
+  // Avós e netos
+  const fatherObj = rawPerson.fatherId > 0 ? getTheoPerson(rawPerson.fatherId) : null;
+  const motherObj = rawPerson.motherId > 0 ? getTheoPerson(rawPerson.motherId) : null;
+  if (fatherObj) {
+    if (fatherObj.fatherId > 0) extendedFamily.add(fatherObj.fatherId);
+    if (fatherObj.motherId > 0) extendedFamily.add(fatherObj.motherId);
+  }
+  if (motherObj) {
+    if (motherObj.fatherId > 0) extendedFamily.add(motherObj.fatherId);
+    if (motherObj.motherId > 0) extendedFamily.add(motherObj.motherId);
+  }
+  for (const cid of rawPerson.childIds || []) {
+    const ch = getTheoPerson(cid);
+    if (!ch) continue;
+    for (const gcid of ch.childIds || []) extendedFamily.add(gcid);
+  }
+
+  const candidates = [];
+  for (const other of theoPeople) {
+    if (!other || other.id === rawPerson.id) continue;
+    // Ignora entradas divinas sem ciclo humano de vida
+    if (other.originalName === 'God' || other.originalName === 'Holy Spirit') continue;
+
+    const ob = other.birthYearNum;
+    const od = other.deathYearNum;
+    if (ob === null || od === null || od <= ob) continue;
+
+    // Exige sobreposição real de vida
+    const overlapStart = Math.max(startYear, ob);
+    const overlapEnd = Math.min(endYear, od);
+    const overlapYears = overlapEnd - overlapStart;
+    if (overlapYears < 0) continue;
+
+    const mentions = reverseVerseMap ? ((reverseVerseMap.get(other.id) || []).length) : 0;
+    const familyBonus = immediateFamily.has(other.id)
+      ? 260
+      : (extendedFamily.has(other.id) ? 140 : 0);
+    const mentionScore = Math.min(220, Math.round(Math.sqrt(mentions) * 14));
+    const overlapScore = Math.min(60, Math.round(overlapYears / 2));
+
+    candidates.push({
+      other,
+      score: familyBonus + mentionScore + overlapScore,
+      mentions
+    });
+  }
+
+  candidates.sort((a, b) => {
+    if (b.score !== a.score) return b.score - a.score;
+    return b.mentions - a.mentions;
+  });
+
+  const chosen = candidates
+    .slice(0, 6)
+    .map((c) => ({
+      id: c.other.id,
+      name: c.other.name,
+      originalName: c.other.originalName,
+      gender: c.other.gender,
+      birthYear: c.other.birthYear,
+      deathYear: c.other.deathYear,
+      startYear: c.other.birthYearNum,
+      endYear: c.other.deathYearNum,
+      mentions: c.mentions,
+      isFamily: immediateFamily.has(c.other.id) || extendedFamily.has(c.other.id)
+    }))
+    .sort((a, b) => (a.startYear - b.startYear) || (a.endYear - b.endYear));
+
+  return {
+    personStart: startYear,
+    personEnd: endYear,
+    startEstimated,
+    endEstimated,
+    windowStart,
+    windowEnd,
+    contemporaries: chosen
+  };
 }
 
 function buildTheographicUnions(person) {
@@ -370,7 +543,6 @@ function buildTheographicUnions(person) {
     });
   }
 
-  // Ordena uniões com mais filhos primeiro (mantendo legibilidade como Jacó: Lia, Raquel, Bila, Zilpa)
   unions.sort((a, b) => {
     const aHasPartner = a.partner ? 1 : 0;
     const bHasPartner = b.partner ? 1 : 0;
@@ -395,7 +567,6 @@ function buildTheographicTreeForPerson(person) {
     return { treeRecord: null, pathIds: [person.id] };
   }
 
-  // 1. Sobe pela linhagem principal (pai preferencial, mãe se não houver pai) com proteção contra ciclos
   const pathIds = [];
   const pathSeen = new Set();
   let cur = person;
@@ -412,13 +583,11 @@ function buildTheographicTreeForPerson(person) {
 
   const rootPerson = getTheoPerson(pathIds[0]) || person;
 
-  // Mapa de transição obrigatória na trilha ativa (pai/mãe -> filho da trilha)
   const requiredChildOf = new Map();
   for (let i = 0; i < pathIds.length - 1; i++) {
     requiredChildOf.set(pathIds[i], pathIds[i + 1]);
   }
 
-  // Reserva os filhos diretos da pessoa focada para que ela (mesmo sendo mãe) sempre exiba seus filhos
   const reservedForFocus = new Set(person.childIds);
   const pathSet = new Set(pathIds);
   const placed = new Set();
@@ -473,14 +642,12 @@ function buildTheographicTreeForPerson(person) {
     for (const cid of p.childIds) {
       if (cid === reqChildId) continue;
       if (placed.has(cid)) continue;
-      // Não rouba nós da trilha ativa nem filhos reservados para a pessoa focada
       if (pathSet.has(cid) && reqChildId !== cid) continue;
       if (p.id !== person.id && reservedForFocus.has(cid)) continue;
 
       const cObj = getTheoPerson(cid);
       if (!cObj) continue;
 
-      // Evita duplicar filhos sob ambos os pais na mesma árvore gigante
       if (p.id !== person.id) {
         const preferredParent = cObj.fatherId > 0 ? cObj.fatherId : cObj.motherId;
         if (preferredParent !== p.id) continue;
@@ -587,14 +754,18 @@ function normalizePersonRow(row) {
   const translatedName = translatePersonName(originalName);
   const rawBirthPlace = String(getField(row, 'birthplace', '')).trim();
   const rawDeathPlace = String(getField(row, 'deathplace', '')).trim();
+  const birthYear = String(getField(row, 'birthyear', '')).trim();
+  const deathYear = String(getField(row, 'deathyear', '')).trim();
 
   return {
     id,
     name: translatedName || originalName,
     originalName,
     gender: String(getField(row, 'gender', '')).trim().toUpperCase(),
-    birthYear: String(getField(row, 'birthyear', '')).trim(),
-    deathYear: String(getField(row, 'deathyear', '')).trim(),
+    birthYear,
+    deathYear,
+    birthYearNum: parseBiblicalYearNum(birthYear),
+    deathYearNum: parseBiblicalYearNum(deathYear),
     birthPlace: translatePlaceName(rawBirthPlace),
     deathPlace: translatePlaceName(rawDeathPlace),
     disambig: '',
@@ -1127,6 +1298,7 @@ export async function getPersonLineageContext(personId) {
 
     const unions = buildTheographicUnions(rawPerson);
     const familyGraph = buildFamilyGraph(rawPerson, unions);
+    const timelineData = buildPersonTimelineData(rawPerson, reverseMap);
     const { treeRecord, pathIds } = buildTheographicTreeForPerson(rawPerson);
     const node = treeRecord ? (treeRecord.nodesById.get(pid) || null) : null;
 
@@ -1145,6 +1317,7 @@ export async function getPersonLineageContext(personId) {
       childNodes,
       unions,
       familyGraph,
+      timelineData,
       parsedVerses,
       versesByBook
     };
@@ -1173,6 +1346,7 @@ export async function getPersonLineageContext(personId) {
       childNodes: [],
       unions: [],
       familyGraph: null,
+      timelineData: null,
       parsedVerses,
       versesByBook: []
     };
@@ -1202,6 +1376,7 @@ export async function getPersonLineageContext(personId) {
     childNodes,
     unions: childNodes.length ? [{ partner: null, children: childNodes }] : [],
     familyGraph: null,
+    timelineData: null,
     parsedVerses,
     versesByBook: []
   };
