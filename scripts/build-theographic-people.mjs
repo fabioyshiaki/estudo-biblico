@@ -1,259 +1,212 @@
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
 
-const REPO_URL = 'https://github.com/robertrouse/theographic-bible-metadata.git';
 const OUT_FILE = path.resolve(process.cwd(), 'www/data/theographic-people.json');
 
-const BOOK_NUM_MAP = {
-  gen: 1, genesis: 1,
-  exod: 2, exo: 2, exodus: 2,
-  lev: 3, leviticus: 3,
-  num: 4, numbers: 4,
-  deut: 5, deu: 5, deuteronomy: 5,
-  josh: 6, jos: 6, joshua: 6,
-  judg: 7, jdg: 7, judges: 7,
-  ruth: 8, rut: 8,
-  '1sam': 9, '1sa': 9, '1samuel': 9,
-  '2sam': 10, '2sa': 10, '2samuel': 10,
-  '1kgs': 11, '1ki': 11, '1kings': 11,
-  '2kgs': 12, '2ki': 12, '2kings': 12,
-  '1chr': 13, '1ch': 13, '1chronicles': 13,
-  '2chr': 14, '2ch': 14, '2chronicles': 14,
-  ezra: 15, ezr: 15,
-  neh: 16, nehemiah: 16,
-  esth: 17, est: 17, esther: 17,
-  job: 18,
-  ps: 19, psa: 19, psalm: 19, psalms: 19,
-  prov: 20, pro: 20, proverbs: 20,
-  eccl: 21, ecc: 21, ecclesiastes: 21,
-  song: 22, sng: 22, songofsolomon: 22, songofsongs: 22,
-  isa: 23, isaiah: 23,
-  jer: 24, jeremiah: 24,
-  lam: 25, lamentations: 25,
-  ezek: 26, ezk: 26, ezekiel: 26,
-  dan: 27, daniel: 27,
-  hos: 28, hosea: 28,
-  joel: 29, jol: 29,
-  amos: 30, amo: 30,
-  obad: 31, oba: 31, obadiah: 31,
-  jonah: 32, jon: 32,
-  mic: 33, micah: 33,
-  nah: 34, nam: 34, nahum: 34,
-  hab: 35, habakkuk: 35,
-  zeph: 36, zep: 36, zephaniah: 36,
-  hag: 37, haggai: 37,
-  zech: 38, zec: 38, zechariah: 38,
-  mal: 39, malachi: 39,
-  matt: 40, mat: 40, matthew: 40,
-  mark: 41, mrk: 41,
-  luke: 42, luk: 42,
-  john: 43, jhn: 43,
-  acts: 44, act: 44,
-  rom: 45, romans: 45,
-  '1cor': 46, '1co': 46, '1corinthians': 46,
-  '2cor': 47, '2co': 47, '2corinthians': 47,
-  gal: 48, galatians: 48,
-  eph: 49, ephesians: 49,
-  phil: 50, php: 50, philippians: 50,
-  col: 51, colossians: 51,
-  '1thess': 52, '1th': 52, '1thessalonians': 52,
-  '2thess': 53, '2th': 53, '2thessalonians': 53,
-  '1tim': 54, '1ti': 54, '1timothy': 54,
-  '2tim': 55, '2ti': 55, '2timothy': 55,
-  titus: 56, tit: 56,
-  phlm: 57, phm: 57, philemon: 57,
-  heb: 58, hebrews: 58,
-  jas: 59, jam: 59, james: 59,
-  '1pet': 60, '1pe': 60, '1peter': 60,
-  '2pet': 61, '2pe': 61, '2peter': 61,
-  '1john': 62, '1jn': 62,
-  '2john': 63, '2jn': 63,
-  '3john': 64, '3jn': 64,
-  jude: 65, jud: 65,
-  rev: 66, revelation: 66
+const BASE_URLS = [
+  'https://raw.githubusercontent.com/robertrouse/theographic-bible-metadata/master/json',
+  'https://raw.githubusercontent.com/robertrouse/theographic-bible-metadata/main/json'
+];
+
+const BOOK_OSIS_TO_NUM = {
+  gen: 1, exod: 2, lev: 3, num: 4, deut: 5, josh: 6, judg: 7, ruth: 8,
+  '1sam': 9, '2sam': 10, '1kgs': 11, '2kgs': 12, '1chr': 13, '2chr': 14,
+  ezra: 15, neh: 16, esth: 17, job: 18, ps: 19, prov: 20, eccl: 21,
+  song: 22, isa: 23, jer: 24, lam: 25, ezek: 26, dan: 27, hos: 28,
+  joel: 29, amos: 30, obad: 31, jonah: 32, mic: 33, nah: 34, hab: 35,
+  zeph: 36, hag: 37, zech: 38, mal: 39,
+  matt: 40, mark: 41, luke: 42, john: 43, acts: 44, rom: 45,
+  '1cor': 46, '2cor': 47, gal: 48, eph: 49, phil: 50, col: 51,
+  '1thess': 52, '2thess': 53, '1tim': 54, '2tim': 55, titus: 56,
+  phlm: 57, heb: 58, jas: 59, '1pet': 60, '2pet': 61, '1john': 62,
+  '2john': 63, '3john': 64, jude: 65, rev: 66
 };
 
-function findJsonFile(rootDir, targetFileName) {
-  const targetLower = targetFileName.toLowerCase();
-  const queue = [rootDir];
+const GROUP_NAME_PT = {
+  'reuben': 'Tribo de Rúben',
+  'tribe of reuben': 'Tribo de Rúben',
+  'simeon': 'Tribo de Simeão',
+  'tribe of simeon': 'Tribo de Simeão',
+  'levi': 'Tribo de Levi',
+  'tribe of levi': 'Tribo de Levi',
+  'judah': 'Tribo de Judá',
+  'tribe of judah': 'Tribo de Judá',
+  'dan': 'Tribo de Dã',
+  'tribe of dan': 'Tribo de Dã',
+  'naphtali': 'Tribo de Naftali',
+  'tribe of naphtali': 'Tribo de Naftali',
+  'gad': 'Tribo de Gade',
+  'tribe of gad': 'Tribo de Gade',
+  'asher': 'Tribo de Aser',
+  'tribe of asher': 'Tribo de Aser',
+  'issachar': 'Tribo de Issacar',
+  'tribe of issachar': 'Tribo de Issacar',
+  'zebulun': 'Tribo de Zebulom',
+  'tribe of zebulun': 'Tribo de Zebulom',
+  'joseph': 'Tribo de José',
+  'tribe of joseph': 'Tribo de José',
+  'ephraim': 'Tribo de Efraim',
+  'tribe of ephraim': 'Tribo de Efraim',
+  'manasseh': 'Tribo de Manassés',
+  'tribe of manasseh': 'Tribo de Manassés',
+  'benjamin': 'Tribo de Benjamim',
+  'tribe of benjamin': 'Tribo de Benjamim',
+  'twelve tribes of israel': 'As Doze Tribos de Israel',
+  '12 tribes of israel': 'As Doze Tribos de Israel',
+  'apostles': 'Apóstolos',
+  'twelve apostles': 'Os Doze Apóstolos',
+  '12 apostles': 'Os Doze Apóstolos',
+  'disciples': 'Discípulos',
+  'prophets': 'Profetas',
+  'major prophets': 'Profetas Maiores',
+  'minor prophets': 'Profetas Menores',
+  'judges': 'Juízes de Israel',
+  'kings of israel': 'Reis de Israel',
+  'kings of judah': 'Reis de Judá',
+  'kings': 'Reis',
+  'priests': 'Sacerdotes',
+  'high priests': 'Sumos Sacerdotes',
+  'patriarchs': 'Patriarcas',
+  'pharisees': 'Fariseus',
+  'sadducees': 'Saduceus',
+  'scribes': 'Escribas',
+  'sanhedrin': 'Sinédrio',
+  'herodians': 'Herodianos',
+  'zealots': 'Zelotes',
+  'angels': 'Anjos',
+  'women': 'Mulheres da Bíblia',
+  'samaritans': 'Samaritanos',
+  'gentiles': 'Gentios',
+  'romans': 'Romanos',
+  'egyptians': 'Egípcios',
+  'philistines': 'Filisteus',
+  'babylonians': 'Babilônios',
+  'assyrians': 'Assírios'
+};
 
-  while (queue.length) {
-    const dir = queue.shift();
-    let entries;
-    try {
-      entries = fs.readdirSync(dir, { withFileTypes: true });
-    } catch (err) {
-      continue;
-    }
-    for (const ent of entries) {
-      if (ent.name === '.git' || ent.name === 'node_modules') continue;
-      const fullPath = path.join(dir, ent.name);
-      if (ent.isDirectory()) {
-        queue.push(fullPath);
-      } else if (ent.isFile() && ent.name.toLowerCase() === targetLower) {
-        return fullPath;
-      }
-    }
+function unwrapRecord(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  if (raw.fields && typeof raw.fields === 'object') {
+    return {
+      id: raw.id || raw.fields.id || raw.fields.personID || raw.fields.placeID || raw.fields.verseID || '',
+      ...raw.fields
+    };
   }
-  return '';
+  return raw;
 }
 
-function readRecords(filePath) {
-  if (!filePath || !fs.existsSync(filePath)) return [];
-  const raw = fs.readFileSync(filePath, 'utf8');
-  const parsed = JSON.parse(raw);
-  const arr = Array.isArray(parsed)
-    ? parsed
-    : (parsed && Array.isArray(parsed.records) ? parsed.records : []);
-
-  return arr
-    .filter((item) => item && typeof item === 'object')
-    .map((item) => {
-      if (item.fields && typeof item.fields === 'object') {
-        return {
-          recId: String(item.id || item.fields.id || '').trim(),
-          fields: item.fields
-        };
-      }
-      return {
-        recId: String(item.id || item.recordId || '').trim(),
-        fields: item
-      };
-    });
-}
-
-function toArray(val) {
-  if (Array.isArray(val)) return val;
-  if (val === undefined || val === null || val === '') return [];
-  return [val];
-}
-
-function firstScalar(val) {
-  if (Array.isArray(val)) {
-    return val.length ? val[0] : '';
+function asStringArray(val) {
+  if (!val) return [];
+  if (Array.isArray(val)) return val.map((x) => String(x || '').trim()).filter(Boolean);
+  if (typeof val === 'string') {
+    const clean = val.trim();
+    return clean ? [clean] : [];
   }
-  return val ?? '';
+  return [];
+}
+
+function parseYear(val) {
+  if (val === null || val === undefined || val === '') return null;
+  if (typeof val === 'number' && Number.isFinite(val)) return Math.trunc(val);
+  const str = String(val).trim();
+  const m = /^(-?\d{1,4})/.exec(str);
+  if (!m) return null;
+  const n = Number(m[1]);
+  return Number.isFinite(n) && n !== 0 ? n : null;
+}
+
+function parseOsisRef(rawRef) {
+  const clean = String(rawRef || '').trim();
+  const m = /^([1-3]?[A-Za-z]+)\.(\d{1,3})\.(\d{1,3})$/.exec(clean);
+  if (!m) return null;
+  const book = BOOK_OSIS_TO_NUM[m[1].toLowerCase()];
+  const chapter = Number(m[2]);
+  const verse = Number(m[3]);
+  if (!book || !Number.isFinite(chapter) || !Number.isFinite(verse)) return null;
+  return { book, chapter, verse };
 }
 
 function normalizeGender(raw) {
-  const s = String(firstScalar(raw) || '').trim().toLowerCase();
+  const g = String(raw || '').trim().toLowerCase();
+  if (!g) return '';
+  if (g === 'm' || g === 'male' || g === 'masculino') return 'M';
+  if (g === 'f' || g === 'female' || g === 'feminino') return 'F';
+  return '';
+}
+
+function normalizeIsProperName(raw, fallbackName = '') {
+  if (typeof raw === 'boolean') return raw ? 1 : 0;
+  if (typeof raw === 'number') return raw > 0 ? 1 : 0;
+  const s = String(raw || '').trim().toLowerCase();
+  if (s === 'true' || s === '1' || s === 'yes') return 1;
+  if (s === 'false' || s === '0' || s === 'no') return 0;
+
+  // Heurística segura se o campo vier nulo
+  const cleanName = String(fallbackName || '').trim();
+  if (!cleanName) return 0;
+  if (/^(?:a|an|the|one|two|three|four|five|seven|ten|twelve|seventy|some|many|man|woman|men|women|king|queen|priest|prophet|angel|boy|girl|child|son|daughter|wife|husband|widow|servant|slave|soldier|centurion|ruler|elder|scribe|pharisee|sadducee|lawyer|leper|blind|lame|deaf|mute|paralytic|demoniac)\b/i.test(cleanName)) {
+    return 0;
+  }
+  return 1;
+}
+
+function translateGroupTitle(rawTitle) {
+  const clean = String(rawTitle || '').replace(/\s+/g, ' ').trim();
+  if (!clean) return '';
+  const low = clean.toLowerCase();
+  if (GROUP_NAME_PT[low]) return GROUP_NAME_PT[low];
+
+  const tribeM = /^tribe\s+of\s+(.+)$/i.exec(clean);
+  if (tribeM) {
+    const innerLow = tribeM[1].trim().toLowerCase();
+    if (GROUP_NAME_PT[innerLow]) return GROUP_NAME_PT[innerLow];
+    return `Tribo de ${tribeM[1].trim()}`;
+  }
+
+  return clean;
+}
+
+function cleanEastonText(rawText, maxLen = 700) {
+  const s = String(rawText || '')
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, a, b) => (b || a || ''))
+    .replace(/\s+/g, ' ')
+    .trim();
   if (!s) return '';
-  if (s === 'm' || s === 'male' || s === 'masculino') return 'M';
-  if (s === 'f' || s === 'female' || s === 'feminino') return 'F';
-  return '';
+  if (s.length <= maxLen) return s;
+  return `${s.slice(0, maxLen - 1).trim()}…`;
 }
 
-function formatYearValue(raw, periodMap) {
-  const val = firstScalar(raw);
-  if (val === undefined || val === null || val === '') return '';
-
-  if (typeof val === 'string') {
-    const trimmed = val.trim();
-    if (!trimmed) return '';
-    if (periodMap.has(trimmed)) {
-      return periodMap.get(trimmed);
+async function fetchJsonFile(fileName) {
+  let lastErr = null;
+  for (const base of BASE_URLS) {
+    const url = `${base}/${fileName}`;
+    try {
+      const resp = await fetch(url, {
+        signal: AbortSignal.timeout(45000),
+        headers: { 'User-Agent': 'EstudoBiblicoApp-Builder/1.0' }
+      });
+      if (!resp.ok) {
+        lastErr = new Error(`HTTP ${resp.status} em ${url}`);
+        continue;
+      }
+      const data = await resp.json();
+      if (Array.isArray(data)) return data;
+      if (data && Array.isArray(data.records)) return data.records;
+    } catch (err) {
+      lastErr = err;
     }
-    if (/^-?\d+$/.test(trimmed)) {
-      const n = Number(trimmed);
-      if (n < 0) return `${Math.abs(n)} BC`;
-      if (n > 0) return `${n} AD`;
-      return '';
-    }
-    return trimmed;
   }
-
-  if (typeof val === 'number' && Number.isFinite(val)) {
-    const n = Math.trunc(val);
-    if (n < 0) return `${Math.abs(n)} BC`;
-    if (n > 0) return `${n} AD`;
-  }
-  return '';
+  throw lastErr || new Error(`Falha ao baixar ${fileName}`);
 }
 
-function resolvePlaceLabel(raw, placeMap) {
-  const val = firstScalar(raw);
-  if (!val) return '';
-  const str = String(val).trim();
-  if (!str) return '';
-  if (placeMap.has(str)) return placeMap.get(str);
-  if (/^rec[A-Za-z0-9]{10,}$/.test(str)) return '';
-  return str.replace(/\s+\d+$/, '').trim();
-}
-
-function parseBookNum(rawBook) {
-  if (typeof rawBook === 'number' && rawBook >= 1 && rawBook <= 66) {
-    return Math.trunc(rawBook);
+async function fetchJsonFileOptional(fileName) {
+  try {
+    return await fetchJsonFile(fileName);
+  } catch (err) {
+    console.warn(`[build-theographic-people] Aviso: ${fileName} indisponível (${err.message})`);
+    return [];
   }
-  const str = String(firstScalar(rawBook) || '').trim();
-  if (!str) return 0;
-  if (/^\d{1,2}$/.test(str)) {
-    const n = Number(str);
-    return n >= 1 && n <= 66 ? n : 0;
-  }
-  const key = str.replace(/[^A-Za-z0-9]/g, '').toLowerCase();
-  return BOOK_NUM_MAP[key] || 0;
-}
-
-function parseOsisRef(raw) {
-  const str = String(raw || '').trim();
-  if (!str) return null;
-  const firstPart = str.split('-')[0].trim();
-  const m = /^([1-3]?\s*[A-Za-z]+)[.\s]+(\d{1,3})[.:](\d{1,3})$/.exec(firstPart);
-  if (!m) return null;
-  const book = parseBookNum(m[1]);
-  const chapter = Number(m[2]);
-  const verse = Number(m[3]);
-  if (book >= 1 && book <= 66 && chapter > 0 && verse > 0) {
-    return { book, chapter, verse };
-  }
-  return null;
-}
-
-function parseVerseFromRecord(fields) {
-  if (!fields || typeof fields !== 'object') return null;
-
-  const refCandidates = [
-    fields.osisRef,
-    fields.osis,
-    fields.ref,
-    fields.verseID,
-    fields.verseId
-  ];
-  for (const cand of refCandidates) {
-    const parsed = parseOsisRef(firstScalar(cand));
-    if (parsed) return parsed;
-  }
-
-  const book = parseBookNum(fields.bookNum ?? fields.bookNumber ?? fields.book ?? fields.bookName);
-  const chapter = Number(firstScalar(fields.chapterNum ?? fields.chapterNumber ?? fields.chapter));
-  const verse = Number(firstScalar(fields.verseNum ?? fields.verseNumber ?? fields.verse));
-  if (book >= 1 && book <= 66 && Number.isFinite(chapter) && chapter > 0 && Number.isFinite(verse) && verse > 0) {
-    return { book, chapter: Math.trunc(chapter), verse: Math.trunc(verse) };
-  }
-  return null;
-}
-
-function cleanPersonName(fields) {
-  const raw = String(
-    firstScalar(fields.name) ||
-    firstScalar(fields.displayTitle) ||
-    firstScalar(fields.personLookup) ||
-    ''
-  ).trim();
-  return raw.replace(/_/g, ' ').replace(/\s+\d+$/, '').trim();
-}
-
-function extractDisambig(fields, cleanName) {
-  const display = String(firstScalar(fields.displayTitle) || '').trim();
-  if (display && display.toLowerCase() !== cleanName.toLowerCase()) {
-    const paren = /\(([^)]{2,60})\)/.exec(display);
-    if (paren && paren[1]) return paren[1].trim();
-  }
-  const also = String(firstScalar(fields.alsoCalled) || '').trim();
-  if (also && also.length <= 45) return also;
-  return '';
 }
 
 function writeFallbackAndExit(reason) {
@@ -263,318 +216,333 @@ function writeFallbackAndExit(reason) {
     return;
   }
   const emptyPayload = {
-    v: 1,
+    v: 2,
     source: 'fallback',
     people: [],
+    places: [],
+    groups: [],
     chapters: {}
   };
   fs.writeFileSync(OUT_FILE, JSON.stringify(emptyPayload), 'utf8');
-  console.warn(`::warning::${reason} — gerado arquivo de fallback vazio em ${OUT_FILE}.`);
+  console.warn(`::warning::${reason} — gerado fallback vazio em ${OUT_FILE}.`);
 }
 
-function buildDataset() {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'theographic-people-'));
-  try {
-    console.log('[build-theographic-people] Clonando Theographic Bible Metadata...');
-    execFileSync('git', ['clone', '--depth', '1', REPO_URL, tmpDir], {
-      stdio: 'pipe',
-      timeout: 120000
-    });
+async function buildDataset() {
+  console.log('[build-theographic-people] Baixando tabelas do Theographic Bible Metadata...');
 
-    const peoplePath = findJsonFile(tmpDir, 'people.json');
-    const versesPath = findJsonFile(tmpDir, 'verses.json');
-    const placesPath = findJsonFile(tmpDir, 'places.json');
-    const periodsPath = findJsonFile(tmpDir, 'periods.json');
+  const [rawPeople, rawVerses, rawPlaces, rawGroups, rawEaston] = await Promise.all([
+    fetchJsonFile('people.json'),
+    fetchJsonFile('verses.json'),
+    fetchJsonFileOptional('places.json'),
+    fetchJsonFileOptional('peopleGroups.json'),
+    fetchJsonFileOptional('easton.json')
+  ]);
 
-    if (!peoplePath) {
-      throw new Error('Arquivo people.json não encontrado no repositório theographic-bible-metadata.');
-    }
+  if (!rawPeople.length || !rawVerses.length) {
+    writeFallbackAndExit('Tabelas people.json ou verses.json retornaram vazias');
+    return;
+  }
 
-    const peopleRecords = readRecords(peoplePath);
-    const verseRecords = readRecords(versesPath);
-    const placeRecords = readRecords(placesPath);
-    const periodRecords = readRecords(periodsPath);
+  // 1. Indexa lugares (places.json) para referenciar nascimento e morte
+  const placeRecordToIndex = new Map();
+  const placesCompact = []; // [name, lat, lon, featureType]
 
-    console.log(
-      `[build-theographic-people] Lidos: ${peopleRecords.length} pessoas, ${verseRecords.length} versículos, ${placeRecords.length} lugares, ${periodRecords.length} períodos.`
-    );
-    if (peopleRecords.length) {
-      console.log('[build-theographic-people] Chaves people[0]:', Object.keys(peopleRecords[0].fields).join(', '));
-    }
-    if (verseRecords.length) {
-      console.log('[build-theographic-people] Chaves verses[0]:', Object.keys(verseRecords[0].fields).join(', '));
-    }
+  for (const raw of rawPlaces) {
+    const rec = unwrapRecord(raw);
+    if (!rec) continue;
+    const pName = String(rec.displayTitle || rec.kjvName || rec.esvName || rec.name || '').trim();
+    if (!pName) continue;
 
-    // 1. Mapas auxiliares de períodos (anos) e lugares
-    const periodMap = new Map();
-    for (const pr of periodRecords) {
-      const f = pr.fields;
-      const formatted = formatYearValue(
-        f.formattedYear ?? f.yearNum ?? f.year ?? f.minYear ?? f.name,
-        new Map()
-      );
-      if (pr.recId && formatted) periodMap.set(pr.recId, formatted);
-      const pid = String(firstScalar(f.yearNum ?? f.id ?? '')).trim();
-      if (pid && formatted && !periodMap.has(pid)) periodMap.set(pid, formatted);
-    }
+    const lat = Number(rec.latitude ?? rec.lat);
+    const lon = Number(rec.longitude ?? rec.lon ?? rec.lng);
+    const hasCoords = Number.isFinite(lat) && Number.isFinite(lon);
+    const fType = String(rec.featureType || '').trim();
 
-    const placeMap = new Map();
-    for (const pl of placeRecords) {
-      const f = pl.fields;
-      const label = String(
-        firstScalar(f.displayTitle) ||
-        firstScalar(f.kjvName) ||
-        firstScalar(f.esvName) ||
-        firstScalar(f.name) ||
-        ''
-      ).replace(/\s+\d+$/, '').trim();
-      if (pl.recId && label) placeMap.set(pl.recId, label);
-      const slug = String(firstScalar(f.placeLookup || f.placeID || '')).trim();
-      if (slug && label) placeMap.set(slug, label);
-    }
+    const idx = placesCompact.length;
+    placesCompact.push([
+      pName,
+      hasCoords ? Number(lat.toFixed(5)) : null,
+      hasCoords ? Number(lon.toFixed(5)) : null,
+      fType
+    ]);
 
-    // 2. Primeira passagem: cria a tabela de pessoas e os índices por recId / personID / lookup
-    const nodes = [];
-    const personIndexByKey = new Map();
-
-    for (const rec of peopleRecords) {
-      const f = rec.fields;
-      const nameEn = cleanPersonName(f);
-      if (!nameEn) continue;
-
-      const idx = nodes.length;
-      const node = {
-        idx,
-        recId: rec.recId,
-        fields: f,
-        nameEn,
-        gender: normalizeGender(f.gender),
-        birthYear: formatYearValue(f.birthYear ?? f.minYear, periodMap),
-        deathYear: formatYearValue(f.deathYear ?? f.maxYear, periodMap),
-        birthPlaceEn: resolvePlaceLabel(f.birthPlace, placeMap),
-        deathPlaceEn: resolvePlaceLabel(f.deathPlace, placeMap),
-        disambig: extractDisambig(f, nameEn),
-        father: -1,
-        mother: -1,
-        partners: new Set(),
-        children: new Set(),
-        siblings: new Set()
-      };
-
-      nodes.push(node);
-
-      const keys = [
-        rec.recId,
-        String(firstScalar(f.personID ?? f.personId ?? '')).trim(),
-        String(firstScalar(f.personLookup ?? f.slug ?? '')).trim()
-      ];
-      for (const k of keys) {
-        if (k && !personIndexByKey.has(k)) {
-          personIndexByKey.set(k, idx);
-        }
+    const keys = [rec.id, rec.placeID, rec.placeLookup].map((k) => String(k || '').trim()).filter(Boolean);
+    for (const k of keys) {
+      if (!placeRecordToIndex.has(k)) {
+        placeRecordToIndex.set(k, idx);
       }
-    }
-
-    const resolvePersonIdx = (refVal) => {
-      if (refVal === undefined || refVal === null) return -1;
-      const key = String(refVal).trim();
-      if (!key) return -1;
-      return personIndexByKey.has(key) ? personIndexByKey.get(key) : -1;
-    };
-
-    // 3. Segunda passagem: vincula pai, mãe, cônjuges/parceiros, filhos e irmãos com simetria completa
-    for (const node of nodes) {
-      const f = node.fields;
-
-      for (const rawFather of toArray(f.father)) {
-        const fIdx = resolvePersonIdx(rawFather);
-        if (fIdx >= 0 && fIdx !== node.idx) {
-          node.father = fIdx;
-          nodes[fIdx].children.add(node.idx);
-          break;
-        }
-      }
-
-      for (const rawMother of toArray(f.mother)) {
-        const mIdx = resolvePersonIdx(rawMother);
-        if (mIdx >= 0 && mIdx !== node.idx) {
-          node.mother = mIdx;
-          nodes[mIdx].children.add(node.idx);
-          break;
-        }
-      }
-
-      const rawPartners = [
-        ...toArray(f.partners),
-        ...toArray(f.partner),
-        ...toArray(f.spouses),
-        ...toArray(f.spouse)
-      ];
-      for (const rawP of rawPartners) {
-        const pIdx = resolvePersonIdx(rawP);
-        if (pIdx >= 0 && pIdx !== node.idx) {
-          node.partners.add(pIdx);
-          nodes[pIdx].partners.add(node.idx);
-        }
-      }
-
-      for (const rawChild of toArray(f.children)) {
-        const cIdx = resolvePersonIdx(rawChild);
-        if (cIdx >= 0 && cIdx !== node.idx) {
-          node.children.add(cIdx);
-          const child = nodes[cIdx];
-          if (node.gender === 'F') {
-            if (child.mother < 0) child.mother = node.idx;
-          } else {
-            if (child.father < 0) child.father = node.idx;
-          }
-        }
-      }
-
-      const rawSiblings = [
-        ...toArray(f.siblings),
-        ...toArray(f.halfSiblingsSameMother),
-        ...toArray(f.halfSiblingsSameFather)
-      ];
-      for (const rawSib of rawSiblings) {
-        const sIdx = resolvePersonIdx(rawSib);
-        if (sIdx >= 0 && sIdx !== node.idx) {
-          node.siblings.add(sIdx);
-          nodes[sIdx].siblings.add(node.idx);
-        }
-      }
-    }
-
-    // Garante vínculo de parceria entre pai e mãe de qualquer filho e irmãos compartilhados
-    for (const node of nodes) {
-      if (node.father >= 0 && node.mother >= 0 && node.father !== node.mother) {
-        nodes[node.father].partners.add(node.mother);
-        nodes[node.mother].partners.add(node.father);
-      }
-      if (node.father >= 0) {
-        for (const sibIdx of nodes[node.father].children) {
-          if (sibIdx !== node.idx) node.siblings.add(sibIdx);
-        }
-      }
-      if (node.mother >= 0) {
-        for (const sibIdx of nodes[node.mother].children) {
-          if (sibIdx !== node.idx) node.siblings.add(sibIdx);
-        }
-      }
-    }
-
-    // 4. Mapa de versículos -> pessoas
-    const chapters = {};
-    const verseMetaByRecId = new Map();
-    const verseSeenSet = new Set();
-    let totalVerseLinks = 0;
-
-    function addVerseLink(ref, personIdx) {
-      if (!ref || personIdx < 0) return;
-      const sig = `${ref.book}:${ref.chapter}:${ref.verse}:${personIdx}`;
-      if (verseSeenSet.has(sig)) return;
-      verseSeenSet.add(sig);
-
-      const chapKey = `${ref.book}:${ref.chapter}`;
-      if (!chapters[chapKey]) chapters[chapKey] = {};
-      const vKey = String(ref.verse);
-      if (!chapters[chapKey][vKey]) chapters[chapKey][vKey] = [];
-      chapters[chapKey][vKey].push(personIdx);
-      totalVerseLinks++;
-    }
-
-    for (const vr of verseRecords) {
-      const ref = parseVerseFromRecord(vr.fields);
-      if (!ref) continue;
-      if (vr.recId) verseMetaByRecId.set(vr.recId, ref);
-      const osis = String(firstScalar(vr.fields.osisRef ?? vr.fields.osis ?? '')).trim();
-      if (osis) verseMetaByRecId.set(osis, ref);
-
-      const linkedPeople = [
-        ...toArray(vr.fields.people),
-        ...toArray(vr.fields.person)
-      ];
-      for (const rawP of linkedPeople) {
-        const pIdx = resolvePersonIdx(rawP);
-        if (pIdx >= 0) addVerseLink(ref, pIdx);
-      }
-    }
-
-    for (const node of nodes) {
-      for (const rawV of toArray(node.fields.verses)) {
-        const key = String(rawV || '').trim();
-        if (!key) continue;
-        const ref = verseMetaByRecId.get(key) || parseOsisRef(key);
-        if (ref) addVerseLink(ref, node.idx);
-      }
-    }
-
-    // 5. Serialização compacta
-    let withFather = 0;
-    let withMother = 0;
-    let withPartners = 0;
-    let withChildren = 0;
-
-    const compactPeople = nodes.map((n) => {
-      if (n.father >= 0) withFather++;
-      if (n.mother >= 0) withMother++;
-      if (n.partners.size > 0) withPartners++;
-      if (n.children.size > 0) withChildren++;
-
-      return [
-        n.nameEn,
-        n.gender,
-        n.birthYear,
-        n.deathYear,
-        n.birthPlaceEn,
-        n.deathPlaceEn,
-        n.father,
-        n.mother,
-        Array.from(n.partners),
-        Array.from(n.children),
-        Array.from(n.siblings),
-        n.disambig
-      ];
-    });
-
-    fs.mkdirSync(path.dirname(OUT_FILE), { recursive: true });
-    const payload = {
-      v: 1,
-      source: 'Theographic Bible Metadata (CC BY-SA 4.0)',
-      people: compactPeople,
-      chapters
-    };
-
-    const jsonText = JSON.stringify(payload);
-    fs.writeFileSync(OUT_FILE, jsonText, 'utf8');
-
-    const sizeKb = (Buffer.byteLength(jsonText, 'utf8') / 1024).toFixed(1);
-    console.log(
-      `[build-theographic-people] Gerado ${OUT_FILE}: ${compactPeople.length} pessoas ` +
-      `(pai=${withFather}, mãe=${withMother}, cônjuges=${withPartners}, filhos=${withChildren}), ` +
-      `${totalVerseLinks} vínculos de versículos, ${sizeKb} KB.`
-    );
-
-    const jacobNode = nodes.find((n) => n.nameEn === 'Jacob' && n.children.size >= 10);
-    if (jacobNode) {
-      const pNames = Array.from(jacobNode.partners).map((i) => nodes[i].nameEn);
-      console.log(
-        `[build-theographic-people] Teste Jacó: pai=${jacobNode.father >= 0 ? nodes[jacobNode.father].nameEn : '-'}, ` +
-        `mãe=${jacobNode.mother >= 0 ? nodes[jacobNode.mother].nameEn : '-'}, ` +
-        `esposas=[${pNames.join(', ')}], filhos=${jacobNode.children.size}`
-      );
-    }
-  } catch (err) {
-    writeFallbackAndExit(
-      `Falha ao gerar base Theographic de pessoas: ${err && err.message ? err.message : String(err)}`
-    );
-  } finally {
-    try {
-      fs.rmSync(tmpDir, { recursive: true, force: true });
-    } catch (err) {
-      // Ignora erro ao remover pasta temporária
     }
   }
+
+  // 2. Indexa grupos bíblicos (peopleGroups.json)
+  const groupRecordToIndex = new Map();
+  const groupsCompact = []; // [ptTitle, originalTitle]
+
+  for (const raw of rawGroups) {
+    const rec = unwrapRecord(raw);
+    if (!rec) continue;
+    const gTitle = String(rec.groupName || rec.name || rec.title || '').trim();
+    if (!gTitle) continue;
+
+    const idx = groupsCompact.length;
+    groupsCompact.push([translateGroupTitle(gTitle), gTitle]);
+
+    const keys = [rec.id, rec.groupID, rec.peopleGroupID, gTitle]
+      .map((k) => String(k || '').trim())
+      .filter(Boolean);
+    for (const k of keys) {
+      if (!groupRecordToIndex.has(k)) {
+        groupRecordToIndex.set(k, idx);
+      }
+    }
+  }
+
+  // 3. Indexa verbetes do Dicionário de Easton (easton.json)
+  const eastonByKey = new Map();
+  for (const raw of rawEaston) {
+    const rec = unwrapRecord(raw);
+    if (!rec) continue;
+    const term = String(rec.termLabel || rec.term || rec.title || '').trim();
+    const defText = cleanEastonText(rec.def || rec.definition || rec.text || '');
+    if (!term || !defText) continue;
+
+    const entry = [term, defText];
+    const keys = [rec.id, rec.eastonID, rec.termID, term.toLowerCase()]
+      .map((k) => String(k || '').trim())
+      .filter(Boolean);
+    for (const k of keys) {
+      if (!eastonByKey.has(k)) {
+        eastonByKey.set(k, entry);
+      }
+    }
+  }
+
+  // 4. Indexa pessoas (people.json)
+  const personRecords = [];
+  const recordIdToIndex = new Map();
+
+  for (const raw of rawPeople) {
+    const rec = unwrapRecord(raw);
+    if (!rec) continue;
+
+    const displayName = String(rec.displayTitle || rec.name || rec.kjvName || '').trim();
+    if (!displayName) continue;
+
+    const idx = personRecords.length;
+    personRecords.push(rec);
+
+    const candidateKeys = [rec.id, rec.personID, rec.personLookup]
+      .map((k) => String(k || '').trim())
+      .filter(Boolean);
+    for (const k of candidateKeys) {
+      if (!recordIdToIndex.has(k)) {
+        recordIdToIndex.set(k, idx);
+      }
+    }
+  }
+
+  const resolvePersonIdx = (refKey) => {
+    const k = String(refKey || '').trim();
+    if (!k) return -1;
+    return recordIdToIndex.has(k) ? recordIdToIndex.get(k) : -1;
+  };
+
+  const resolvePlaceIdx = (rawField) => {
+    for (const k of asStringArray(rawField)) {
+      if (placeRecordToIndex.has(k)) return placeRecordToIndex.get(k);
+    }
+    return -1;
+  };
+
+  // Constrói relações familiares bidirecionais completas (pais, mães, cônjuges, filhos, irmãos)
+  const fathersSet = Array.from({ length: personRecords.length }, () => new Set());
+  const mothersSet = Array.from({ length: personRecords.length }, () => new Set());
+  const spousesSet = Array.from({ length: personRecords.length }, () => new Set());
+  const childrenSet = Array.from({ length: personRecords.length }, () => new Set());
+  const siblingsSet = Array.from({ length: personRecords.length }, () => new Set());
+
+  for (let i = 0; i < personRecords.length; i++) {
+    const rec = personRecords[i];
+
+    for (const fk of asStringArray(rec.father)) {
+      const fIdx = resolvePersonIdx(fk);
+      if (fIdx >= 0 && fIdx !== i) {
+        fathersSet[i].add(fIdx);
+        childrenSet[fIdx].add(i);
+      }
+    }
+
+    for (const mk of asStringArray(rec.mother)) {
+      const mIdx = resolvePersonIdx(mk);
+      if (mIdx >= 0 && mIdx !== i) {
+        mothersSet[i].add(mIdx);
+        childrenSet[mIdx].add(i);
+      }
+    }
+
+    for (const pk of asStringArray(rec.partners)) {
+      const pIdx = resolvePersonIdx(pk);
+      if (pIdx >= 0 && pIdx !== i) {
+        spousesSet[i].add(pIdx);
+        spousesSet[pIdx].add(i);
+      }
+    }
+
+    for (const ck of asStringArray(rec.children)) {
+      const cIdx = resolvePersonIdx(ck);
+      if (cIdx >= 0 && cIdx !== i) {
+        childrenSet[i].add(cIdx);
+        const g = normalizeGender(rec.gender);
+        if (g === 'F') mothersSet[cIdx].add(i);
+        else fathersSet[cIdx].add(i);
+      }
+    }
+
+    for (const sk of asStringArray(rec.siblings)) {
+      const sIdx = resolvePersonIdx(sk);
+      if (sIdx >= 0 && sIdx !== i) {
+        siblingsSet[i].add(sIdx);
+        siblingsSet[sIdx].add(i);
+      }
+    }
+  }
+
+  // Completa irmãos a partir de pais ou mães em comum
+  for (let pIdx = 0; pIdx < personRecords.length; pIdx++) {
+    const kids = Array.from(childrenSet[pIdx]);
+    if (kids.length < 2) continue;
+    for (let a = 0; a < kids.length; a++) {
+      for (let b = a + 1; b < kids.length; b++) {
+        siblingsSet[kids[a]].add(kids[b]);
+        siblingsSet[kids[b]].add(kids[a]);
+      }
+    }
+  }
+
+  // 5. Indexa versículos por pessoa e capítulo (verses.json)
+  const personVerses = Array.from({ length: personRecords.length }, () => []);
+  const chaptersMap = {};
+  let totalLinks = 0;
+
+  for (const rawV of rawVerses) {
+    const vRec = unwrapRecord(rawV);
+    if (!vRec) continue;
+
+    const osis = vRec.osisRef || vRec.verseID || vRec.id;
+    const parsed = parseOsisRef(osis);
+    if (!parsed) continue;
+
+    const peopleRefs = asStringArray(vRec.people);
+    if (!peopleRefs.length) continue;
+
+    const chapKey = `${parsed.book}:${parsed.chapter}`;
+    if (!chaptersMap[chapKey]) chaptersMap[chapKey] = {};
+    const verseKey = String(parsed.verse);
+    if (!chaptersMap[chapKey][verseKey]) chaptersMap[chapKey][verseKey] = [];
+
+    const seenInVerse = new Set();
+    for (const pk of peopleRefs) {
+      const pIdx = resolvePersonIdx(pk);
+      if (pIdx < 0 || seenInVerse.has(pIdx)) continue;
+      seenInVerse.add(pIdx);
+
+      chaptersMap[chapKey][verseKey].push(pIdx);
+      personVerses[pIdx].push([parsed.book, parsed.chapter, parsed.verse]);
+      totalLinks++;
+    }
+  }
+
+  // Ordena versículos de cada pessoa em ordem canônica
+  for (let i = 0; i < personVerses.length; i++) {
+    personVerses[i].sort((a, b) => (a[0] - b[0]) || (a[1] - b[1]) || (a[2] - b[2]));
+  }
+
+  // 6. Monta tuplas compactas (retrocompatíveis 0..13 + novos campos 14..20)
+  const peopleCompact = personRecords.map((rec, i) => {
+    const name = String(rec.displayTitle || rec.name || rec.kjvName || '').trim();
+    const surname = String(rec.surname || rec.alsoCalled || '').trim();
+    const gender = normalizeGender(rec.gender);
+    const isProperName = normalizeIsProperName(rec.isProperName, name);
+    const birthYear = parseYear(rec.birthYear);
+    const deathYear = parseYear(rec.deathYear);
+    const birthPlaceIdx = resolvePlaceIdx(rec.birthPlace);
+    const deathPlaceIdx = resolvePlaceIdx(rec.deathPlace);
+
+    const groupIndices = [];
+    const seenGroups = new Set();
+    for (const gk of asStringArray(rec.peopleGroups || rec.groups)) {
+      const gIdx = groupRecordToIndex.has(gk) ? groupRecordToIndex.get(gk) : -1;
+      if (gIdx >= 0 && !seenGroups.has(gIdx)) {
+        seenGroups.add(gIdx);
+        groupIndices.push(gIdx);
+      }
+    }
+
+    let eastonEntry = null;
+    for (const ek of asStringArray(rec.easton)) {
+      if (eastonByKey.has(ek)) {
+        eastonEntry = eastonByKey.get(ek);
+        break;
+      }
+    }
+    if (!eastonEntry) {
+      const lowName = name.toLowerCase();
+      if (eastonByKey.has(lowName)) {
+        eastonEntry = eastonByKey.get(lowName);
+      }
+    }
+
+    const totalMentions = personVerses[i].length;
+    const sampleVerses = personVerses[i].slice(0, 60);
+
+    return [
+      name,                                 // 0: nome original
+      gender,                               // 1: 'M' | 'F' | ''
+      birthYear,                            // 2: ano nascimento (int | null)
+      deathYear,                            // 3: ano morte (int | null)
+      Array.from(fathersSet[i]),            // 4: índices dos pais
+      Array.from(mothersSet[i]),            // 5: índices das mães
+      Array.from(spousesSet[i]),            // 6: índices dos cônjuges
+      Array.from(childrenSet[i]),           // 7: índices dos filhos
+      Array.from(siblingsSet[i]),           // 8: índices dos irmãos
+      totalMentions,                        // 9: contagem total de menções (antes ocupação)
+      '',                                   // 10: reservado
+      '',                                   // 11: reservado
+      sampleVerses,                         // 12: lista de versículos [[b, c, v], ...]
+      '',                                   // 13: reservado
+      surname,                              // 14: sobrenome / epíteto
+      isProperName,                         // 15: 1 = nome próprio | 0 = personagem anônimo/título
+      birthPlaceIdx,                        // 16: índice em placesCompact (-1 se ausente)
+      deathPlaceIdx,                        // 17: índice em placesCompact (-1 se ausente)
+      groupIndices,                         // 18: índices em groupsCompact
+      totalMentions,                        // 19: contagem total explícita de versículos
+      eastonEntry                           // 20: [termoEaston, definicaoResumida] | null
+    ];
+  });
+
+  const payload = {
+    v: 2,
+    source: 'Theographic Bible Metadata (CC BY-SA 4.0)',
+    people: peopleCompact,
+    places: placesCompact,
+    groups: groupsCompact,
+    chapters: chaptersMap
+  };
+
+  fs.mkdirSync(path.dirname(OUT_FILE), { recursive: true });
+  const jsonText = JSON.stringify(payload);
+  fs.writeFileSync(OUT_FILE, jsonText, 'utf8');
+
+  const sizeKb = (Buffer.byteLength(jsonText, 'utf8') / 1024).toFixed(1);
+  console.log(
+    `[build-theographic-people] Gerado ${OUT_FILE} (${sizeKb} KB): ` +
+    `${peopleCompact.length} pessoas, ${placesCompact.length} lugares, ` +
+    `${groupsCompact.length} grupos, ${totalLinks} ligações versículo↔pessoa.`
+  );
 }
 
-buildDataset();
+buildDataset().catch((err) => {
+  writeFallbackAndExit(
+    `Falha ao gerar base Theographic: ${err && err.message ? err.message : String(err)}`
+  );
+});
