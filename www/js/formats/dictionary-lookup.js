@@ -1,3 +1,4 @@
+import { nativeBridge } from '../bridge/native-bridge.js';
 import {
   myswordDictionaryAdapter,
   normalizeLookupTerm,
@@ -144,6 +145,89 @@ function sortPresenceMatches(list, origOrderMap) {
   });
 }
 
+function storePresenceCache(targets, cleanTerm, opts, finalSorted) {
+  const cacheKey = buildPresenceCacheKey(targets, cleanTerm, opts);
+  if (termPresenceCache.size >= TERM_PRESENCE_CACHE_LIMIT) {
+    const oldestKey = termPresenceCache.keys().next().value;
+    if (oldestKey !== undefined) termPresenceCache.delete(oldestKey);
+  }
+  termPresenceCache.set(
+    cacheKey,
+    finalSorted.map((item) => ({
+      path: item.module.path,
+      word: item.word,
+      matchType: item.matchType
+    }))
+  );
+}
+
+function buildNativeQueryCandidates(cleanTerm) {
+  const out = [];
+  const seen = new Set();
+  const push = (val) => {
+    const s = String(val || '').trim();
+    if (!s) return;
+    const k = s.toLowerCase();
+    if (seen.has(k)) return;
+    seen.add(k);
+    out.push(s);
+  };
+
+  push(cleanTerm);
+  if (isAnyMorphCode(cleanTerm)) {
+    for (const m of expandMorphologyLookupCandidates(cleanTerm).slice(0, 12)) {
+      push(m);
+    }
+  } else {
+    for (const c of buildLookupCandidates(cleanTerm, { accentSensitive: false }).slice(0, 12)) {
+      push(c);
+    }
+  }
+  return out.slice(0, 16);
+}
+
+function hydrateNativeTermMatches(targets, rawMatches) {
+  const list = Array.isArray(targets) ? targets : [];
+  const rows = Array.isArray(rawMatches) ? rawMatches : [];
+  if (!list.length || !rows.length) return [];
+
+  const byPath = new Map(list.map((m) => [m.path, m]));
+  const origOrder = new Map(list.map((m, idx) => [m.path, idx]));
+  const hydrated = [];
+
+  for (const item of rows) {
+    const mod = byPath.get(item && item.path);
+    if (!mod) continue;
+    hydrated.push({
+      module: mod,
+      word: String(item.word || '').trim(),
+      matchType: item.matchType === 'exact' ? 'exact' : 'title'
+    });
+  }
+
+  return sortPresenceMatches(hydrated, origOrder);
+}
+
+function sleepAbortable(ms, signal) {
+  return new Promise((resolve) => {
+    if (signal && signal.aborted) {
+      resolve();
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      if (signal) signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      window.clearTimeout(timer);
+      resolve();
+    };
+    if (signal) {
+      signal.addEventListener('abort', onAbort, { once: true });
+    }
+  });
+}
+
 export function getCachedDictionariesWithTerm(dictionaries, rawTerm, options = {}) {
   const clean = preserveOrNormalizeTerm(rawTerm);
   if (!clean) return null;
@@ -172,6 +256,51 @@ export function getCachedDictionariesWithTerm(dictionaries, rawTerm, options = {
     .filter(Boolean);
 
   return sortPresenceMatches(hydrated, origOrder);
+}
+
+/**
+ * Consulta instantânea (~1–5 ms) no índice global SQLite nativo (DictionaryIndexDb).
+ * Se o índice já estiver pronto, grava no cache em memória e devolve a lista completa.
+ */
+export async function queryNativeDictionariesWithTerm(dictionaries, rawTerm, options = {}) {
+  const clean = preserveOrNormalizeTerm(rawTerm);
+  const opts = normalizeDictSearchOptions(options);
+  const targets = selectTargetDictionaries(dictionaries, opts);
+
+  if (!clean || !targets.length) {
+    return { supported: true, ready: true, indexing: false, indexedCount: 0, totalCount: 0, matches: [] };
+  }
+  if (!nativeBridge.isNative() || typeof nativeBridge.queryDictionaryTerm !== 'function') {
+    return { supported: false, ready: false, indexing: false, indexedCount: 0, totalCount: targets.length, matches: [] };
+  }
+
+  try {
+    const candidates = buildNativeQueryCandidates(clean);
+    const res = await nativeBridge.queryDictionaryTerm(clean, candidates);
+    if (!res || !Array.isArray(res.matches)) {
+      return { supported: false, ready: false, indexing: false, indexedCount: 0, totalCount: targets.length, matches: [] };
+    }
+
+    const hydrated = hydrateNativeTermMatches(targets, res.matches);
+    const totalCount = Number(res.totalCount) || targets.length;
+    const indexedCount = res.ready ? totalCount : Math.min(totalCount, Number(res.indexedCount) || 0);
+
+    if (res.ready) {
+      storePresenceCache(targets, clean, opts, hydrated);
+    }
+
+    return {
+      supported: true,
+      ready: Boolean(res.ready),
+      indexing: Boolean(res.indexing),
+      indexedCount,
+      totalCount,
+      matches: hydrated
+    };
+  } catch (err) {
+    appLogger.warn('DICT_INDEX', 'Índice nativo de dicionários indisponível; usando varredura de contingência', err);
+    return { supported: false, ready: false, indexing: false, indexedCount: 0, totalCount: targets.length, matches: [] };
+  }
 }
 
 export function detectLookupKind(rawTerm) {
@@ -321,6 +450,53 @@ export async function findDictionariesWithTerm(dictionaries, rawTerm, options = 
     return cached;
   }
 
+  // 1. Caminho principal: índice SQLite nativo único (instantâneo quando pronto; acompanha a 1ª indexação)
+  const nativeFirst = await queryNativeDictionariesWithTerm(dictionaries, clean, opts);
+  if (signal && signal.aborted) return [];
+
+  if (nativeFirst.supported) {
+    if (nativeFirst.ready) {
+      if (onProgress) {
+        onProgress(nativeFirst.totalCount, nativeFirst.totalCount, nativeFirst.matches);
+      }
+      return nativeFirst.matches;
+    }
+
+    if (onProgress) {
+      onProgress(nativeFirst.indexedCount, nativeFirst.totalCount, nativeFirst.matches);
+    }
+
+    if (!nativeFirst.indexing && typeof nativeBridge.syncDictionaryIndex === 'function') {
+      nativeBridge.syncDictionaryIndex().catch(() => {});
+    }
+
+    let latest = nativeFirst;
+    for (let attempt = 0; attempt < 300; attempt++) {
+      await sleepAbortable(220, signal);
+      if (signal && signal.aborted) return [];
+
+      const poll = await queryNativeDictionariesWithTerm(dictionaries, clean, opts);
+      if (signal && signal.aborted) return [];
+      if (!poll.supported) break;
+
+      latest = poll;
+      if (onProgress) {
+        onProgress(poll.indexedCount, poll.totalCount, poll.matches);
+      }
+      if (poll.ready) {
+        return poll.matches;
+      }
+      if (!poll.indexing && attempt >= 4) {
+        break;
+      }
+    }
+
+    if (latest.ready) {
+      return latest.matches;
+    }
+  }
+
+  // 2. Fallback para navegador Web ou builds sem o índice nativo compilado
   const origOrder = new Map(targets.map((m, idx) => [m.path, idx]));
   const ranked = rankDictionariesForQuery(targets, clean, {
     activePath: options.activePath || '',
@@ -392,19 +568,7 @@ export async function findDictionariesWithTerm(dictionaries, rawTerm, options = 
   const finalSorted = sortPresenceMatches(matches, origOrder);
 
   if (errorCount < ranked.length) {
-    const cacheKey = buildPresenceCacheKey(targets, clean, opts);
-    if (termPresenceCache.size >= TERM_PRESENCE_CACHE_LIMIT) {
-      const oldestKey = termPresenceCache.keys().next().value;
-      if (oldestKey !== undefined) termPresenceCache.delete(oldestKey);
-    }
-    termPresenceCache.set(
-      cacheKey,
-      finalSorted.map((item) => ({
-        path: item.module.path,
-        word: item.word,
-        matchType: item.matchType
-      }))
-    );
+    storePresenceCache(targets, clean, opts, finalSorted);
   }
 
   return finalSorted;
