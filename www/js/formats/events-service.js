@@ -184,9 +184,6 @@ function hydrateEventsPayload(payload) {
   return true;
 }
 
-/**
- * Carrega a base completa de eventos bíblicos uma única vez em memória.
- */
 export function ensureTheographicEventsLoaded() {
   if (loadState === 'loaded') return Promise.resolve(true);
   if (loadState === 'unavailable') return Promise.resolve(false);
@@ -278,9 +275,6 @@ function getRawEventById(eventId) {
   return eventsList[eid - 1] || null;
 }
 
-/**
- * Retorna um Map<verseNum, EventSummary[]> com todos os eventos associados ao capítulo.
- */
 export async function getChapterEventsMap(book, chapter) {
   const b = toInt(book, 0);
   const c = toInt(chapter, 0);
@@ -321,9 +315,6 @@ export async function getEventsForVerse(book, chapter, verse) {
   return map.get(v) || [];
 }
 
-/**
- * Calcula a faixa cronológica estimada de um capítulo.
- */
 export async function getChapterChronologyRange(book, chapter) {
   const map = await getChapterEventsMap(book, chapter);
   let minYear = Infinity;
@@ -364,17 +355,14 @@ export async function getEventById(eventId) {
   };
 }
 
-/**
- * Retorna a lista cronológica completa (ou filtrada por era e termo de pesquisa).
- */
-export async function listEvents({ era = 'all', query = '', limit = 600 } = {}) {
+export async function listEvents({ era = 'all', query = '', limit = 1000 } = {}) {
   const ready = await ensureTheographicEventsLoaded();
   if (!ready) return [];
 
   const cleanEra = String(era || 'all').trim();
   const normQ = normalizeAscii(query);
   const tokens = normQ ? normQ.split(/\s+/).filter(Boolean) : [];
-  const maxItems = Math.max(10, Math.min(toInt(limit, 600), 1000));
+  const maxItems = Math.max(10, Math.min(toInt(limit, 1000), 2000));
 
   const out = [];
   for (const ev of eventsList) {
@@ -400,9 +388,8 @@ export async function listEvents({ era = 'all', query = '', limit = 600 } = {}) 
 }
 
 /**
- * Retorna o contexto completo de um evento para a tela da Linha do Tempo:
- * detalhes, eventos anteriores/seguintes, vizinhos na cronologia e contemporâneos
- * (incluindo sobreposição real de eventos com duração plurianual).
+ * Retorna o contexto completo de um evento, incluindo TODOS os eventos contemporâneos
+ * e relacionados na mesma época (para rolagem completa na janela fixa de Detalhes).
  */
 export async function getEventDetailContext(eventId) {
   const ready = await ensureTheographicEventsLoaded();
@@ -427,7 +414,7 @@ export async function getEventDetailContext(eventId) {
   if (ev.startYear !== null) {
     const evStart = ev.startYear;
     const evEnd = ev.endYear !== null ? Math.max(evStart, ev.endYear) : evStart;
-    const windowYears = evStart > -10 ? 6 : (evStart > -600 ? 20 : 45);
+    const windowYears = evStart > -10 ? 8 : (evStart > -600 ? 25 : 50);
     const scored = [];
 
     for (const other of eventsList) {
@@ -444,7 +431,7 @@ export async function getEventDetailContext(eventId) {
     }
 
     scored.sort((a, b) => (a.gap - b.gap) || (a.dist - b.dist) || (a.other.index - b.other.index));
-    for (const item of scored.slice(0, 8)) {
+    for (const item of scored) {
       contemporaries.push(toEventSummary(item.other));
     }
   }
@@ -484,7 +471,6 @@ export async function getEventDetailContext(eventId) {
   };
 }
 
-// Pré-carrega a base de eventos em segundo plano assim que o app inicia
 if (typeof window !== 'undefined' && typeof window.fetch === 'function') {
   ensureTheographicEventsLoaded().catch(() => {});
 }
