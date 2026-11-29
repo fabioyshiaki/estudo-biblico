@@ -164,6 +164,14 @@ function normalizeAscii(str) {
     .trim();
 }
 
+function stripDiacriticsPreserveCase(str) {
+  return String(str || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 function formatCompactRef(bookId, chapter, verse = 1) {
   const b = Number(bookId) || 1;
   const abbr = SHORT_BOOK_ABBR[b] || getBookName(b).slice(0, 4);
@@ -585,6 +593,55 @@ async function openPersonPlaceTarget({
   openMapsDialog();
 }
 
+function buildPersonDictionaryCandidates(term, fallbackTerms = [], originalName = '') {
+  const candidates = [];
+  const seen = new Set();
+
+  const pushUnique = (val) => {
+    const clean = String(val || '').replace(/\s+/g, ' ').trim();
+    if (!clean) return;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    candidates.push(clean);
+  };
+
+  const pushWithRomanVariants = (val) => {
+    const clean = String(val || '').replace(/\s+/g, ' ').trim();
+    if (!clean) return;
+    pushUnique(clean);
+
+    // Ex.: "Agripa I" <-> "Agripa I." e nome base "Agripa"
+    const romanNoDot = /^(.+?)\s+(I|II|III|IV)$/i.exec(clean);
+    if (romanNoDot) {
+      pushUnique(`${romanNoDot[1]} ${romanNoDot[2].toUpperCase()}.`);
+      pushUnique(romanNoDot[1]);
+      return;
+    }
+
+    const romanWithDot = /^(.+?)\s+(I|II|III|IV)\.$/i.exec(clean);
+    if (romanWithDot) {
+      pushUnique(`${romanWithDot[1]} ${romanWithDot[2].toUpperCase()}`);
+      pushUnique(romanWithDot[1]);
+    }
+  };
+
+  pushWithRomanVariants(term);
+  if (Array.isArray(fallbackTerms)) {
+    for (const ft of fallbackTerms) {
+      pushWithRomanVariants(ft);
+    }
+  }
+
+  const asciiPrimary = stripDiacriticsPreserveCase(term);
+  if (asciiPrimary && asciiPrimary.toLowerCase() !== String(term || '').trim().toLowerCase()) {
+    pushUnique(asciiPrimary);
+  }
+
+  pushWithRomanVariants(originalName);
+  return candidates.slice(0, 10);
+}
+
 async function openPersonInDictionary(
   term,
   { fallbackTerms = [], originalName = '', originVerse = 0 } = {}
@@ -596,22 +653,7 @@ async function openPersonInDictionary(
     return;
   }
 
-  const candidates = [];
-  const pushCandidate = (val) => {
-    const clean = String(val || '').trim();
-    if (!clean) return;
-    if (!candidates.some((x) => x.toLowerCase() === clean.toLowerCase())) {
-      candidates.push(clean);
-    }
-  };
-
-  pushCandidate(term);
-  if (Array.isArray(fallbackTerms)) {
-    for (const ft of fallbackTerms) {
-      pushCandidate(ft);
-    }
-  }
-  pushCandidate(originalName);
+  const candidates = buildPersonDictionaryCandidates(term, fallbackTerms, originalName);
   if (!candidates.length) return;
 
   rememberBibleScrollIfActive();
@@ -627,18 +669,39 @@ async function openPersonInDictionary(
 
   syncModeChrome();
 
+  const activeDict = store.getActiveDictionary();
   let opened = null;
-  for (let i = 0; i < candidates.length; i++) {
-    const candidate = candidates[i];
-    const isLast = i === candidates.length - 1;
-    const hit = await openDictionaryEntry(candidate, {
-      pushHistory: true,
-      fallbackAll: true,
-      silentNotFound: !isLast
-    });
-    if (hit) {
-      opened = hit;
-      break;
+
+  // 1ª passada: tenta encontrar no dicionário atualmente ativo (se houver mais de um instalado)
+  if (activeDict && activeDict.path && dicts.length > 1) {
+    for (let i = 0; i < candidates.length; i++) {
+      const hit = await openDictionaryEntry(candidates[i], {
+        modulePath: activeDict.path,
+        pushHistory: true,
+        fallbackAll: false,
+        silentNotFound: true
+      });
+      if (hit) {
+        opened = hit;
+        break;
+      }
+    }
+  }
+
+  // 2ª passada: busca automática em qualquer dicionário instalado
+  if (!opened) {
+    for (let i = 0; i < candidates.length; i++) {
+      const candidate = candidates[i];
+      const isLast = i === candidates.length - 1;
+      const hit = await openDictionaryEntry(candidate, {
+        pushHistory: true,
+        fallbackAll: true,
+        silentNotFound: !isLast
+      });
+      if (hit) {
+        opened = hit;
+        break;
+      }
     }
   }
 
@@ -1953,7 +2016,7 @@ async function bootstrap() {
     const xrefInfo = getXrefDatasetInfo();
 
     const peopleLabel = peopleInfo.source === 'theographic'
-      ? `Theographic (${peopleInfo.count} pessoas, ${peopleInfo.groupCount || 0} grupos, ${peopleInfo.placeCount || 0} locais, ${peopleInfo.eastonCount || 0} Easton)`
+      ? `Theographic (${peopleInfo.count} pessoas, ${peopleInfo.groupCount || 0} grupos, ${peopleInfo.placeCount || 0} locais)`
       : (peoplePath ? getFileNameFromPath(peoplePath) : 'Não configurado');
     const eventsLabel = eventsInfo.loaded
       ? `Theographic (${eventsInfo.count} eventos)`
