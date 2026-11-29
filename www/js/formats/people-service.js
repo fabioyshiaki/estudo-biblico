@@ -188,7 +188,6 @@ let loadPromise = null;
 let peopleList = []; // 0-based; person.id = idx + 1
 let placesList = []; // { index, name, originalName, lat, lon, featureType }
 let groupsList = []; // { index, name, originalName, memberCount }
-let eastonList = []; // { index, term, definition }
 let homonymsByNormName = new Map(); // normPtName -> personId[]
 let chaptersMap = {};
 let sourceLabel = 'Theographic Bible Metadata (CC BY-SA 4.0)';
@@ -241,7 +240,6 @@ function translateDescriptivePhrase(raw) {
   if (EXACT_ANON_PT[strippedLow]) return EXACT_ANON_PT[strippedLow];
   if (ROLE_WORD_PT[strippedLow]) return ROLE_WORD_PT[strippedLow];
 
-  // Possessivo inglês: "Lot's wife", "Pharaoh's daughter", "Jairus' daughter"
   const possM = /^(.+?)(?:['’]s|['’])\s+(wife|widow|mother-in-law|mother|father-in-law|father|son|sons|daughter|daughters|brother|brothers|sister|sisters|husband|servant|maidservant|handmaid|concubine)$/i.exec(stripped);
   if (possM) {
     const ownerPt = translateEntityToken(possM[1], false);
@@ -250,7 +248,6 @@ function translateDescriptivePhrase(raw) {
     return `${prefix} ${ownerPt}`;
   }
 
-  // Estrutura "<relação> of/from <entidade>"
   for (const [relKey, ptPrefix] of Object.entries(RELATION_PREFIX_PT)) {
     if (strippedLow.startsWith(`${relKey} `)) {
       const rest = stripped.slice(relKey.length + 1).trim();
@@ -288,7 +285,6 @@ function translateDisambiguation(rawDisplayTitle, baseOriginalName) {
   const base = String(baseOriginalName || '').trim();
   if (!base || clean.toLowerCase() === base.toLowerCase()) return '';
 
-  // Ex.: "Mary (mother of Jesus)" ou "Saul (king of Israel)"
   const parenM = /^[^(]+\(([^)]+)\)$/.exec(clean);
   if (parenM && parenM[1]) {
     const inner = parenM[1].trim();
@@ -296,7 +292,6 @@ function translateDisambiguation(rawDisplayTitle, baseOriginalName) {
     return capitalizeFirst(translateDescriptivePhrase(inner));
   }
 
-  // Ex.: "Mary, mother of Jesus" ou "James, son of Zebedee"
   const commaIdx = clean.indexOf(',');
   if (commaIdx > 0) {
     const qualifier = clean.slice(commaIdx + 1).trim();
@@ -305,7 +300,6 @@ function translateDisambiguation(rawDisplayTitle, baseOriginalName) {
     }
   }
 
-  // Ex.: "John the Baptist", "Herod the Great", "Joseph of Arimathea"
   if (clean.toLowerCase().startsWith(`${base.toLowerCase()} `)) {
     const tail = clean.slice(base.length).trim();
     if (tail) {
@@ -350,7 +344,6 @@ function computeAgeYears(birthYear, deathYear) {
   const b = Math.trunc(Number(birthYear));
   const d = Math.trunc(Number(deathYear));
   if (!Number.isFinite(b) || !Number.isFinite(d) || d <= b) return null;
-  // Cronologia tradicional não possui ano 0: de 1 a.C. (-1) para 1 d.C. (+1) passa 1 ano
   const span = (b < 0 && d > 0) ? (d - b - 1) : (d - b);
   return span > 0 ? span : null;
 }
@@ -430,19 +423,8 @@ function hydratePeoplePayload(payload) {
     return false;
   }
 
-  const isV3 = Number(payload.v) >= 3 || Array.isArray(payload.easton);
-
   placesList = (Array.isArray(payload.places) ? payload.places : [])
     .map((p, idx) => hydratePlaceRef(p, idx));
-
-  eastonList = (Array.isArray(payload.easton) ? payload.easton : [])
-    .map((e, idx) => {
-      if (!Array.isArray(e) || e.length < 2) return null;
-      const term = String(e[0] || '').trim();
-      const definition = String(e[1] || '').trim();
-      if (!term || !definition) return null;
-      return { index: idx, term, definition };
-    });
 
   groupsList = (Array.isArray(payload.groups) ? payload.groups : [])
     .map((g, idx) => {
@@ -543,31 +525,11 @@ function hydratePeoplePayload(payload) {
       }
     }
 
-    // Contagem de menções e verbetes de Easton (compatível com v3 e v2)
     let verseCount = typeof tuple[9] === 'number' ? toInt(tuple[9], -1) : -1;
-    const eastonEntries = [];
-
-    if (isV3 && Array.isArray(tuple[19])) {
-      for (const rawEIdx of tuple[19]) {
-        const eIdx = toInt(rawEIdx, -1);
-        const entry = eIdx >= 0 ? eastonList[eIdx] : null;
-        if (entry) eastonEntries.push(entry);
-      }
-    } else {
-      if (typeof tuple[19] === 'number' && toInt(tuple[19], -1) >= 0) {
-        verseCount = toInt(tuple[19], verseCount);
-      }
-      if (Array.isArray(tuple[20]) && tuple[20].length >= 2) {
-        const eTerm = String(tuple[20][0] || '').trim();
-        const eDef = String(tuple[20][1] || '').trim();
-        if (eTerm && eDef) {
-          eastonEntries.push({ index: -1, term: eTerm, definition: eDef });
-        }
-      }
+    if (verseCount < 0 && typeof tuple[19] === 'number') {
+      verseCount = toInt(tuple[19], -1);
     }
-
     if (verseCount < 0) verseCount = verses.length;
-    const primaryEaston = eastonEntries[0] || null;
 
     const lifespanLabel = formatLifespan(birthYear, deathYear);
     const ageYears = computeAgeYears(birthYear, deathYear);
@@ -624,8 +586,6 @@ function hydratePeoplePayload(payload) {
       verseCount,
       verses,
       bookCounts,
-      easton: primaryEaston,
-      eastonEntries,
       _normName: normPtName,
       _normOrig: normalizeAscii(originalName),
       _searchHay: searchHay
@@ -706,7 +666,6 @@ export function getPeopleDatasetInfo() {
     count: peopleList.filter(Boolean).length,
     groupCount: validGroups.length || groupsList.filter(Boolean).length,
     placeCount: placesList.filter(Boolean).length,
-    eastonCount: eastonList.filter(Boolean).length,
     attribution: sourceLabel
   };
 }
@@ -736,8 +695,7 @@ function toPersonSummary(p) {
     birthPlace: p.birthPlace,
     deathPlace: p.deathPlace,
     groups: p.groups,
-    verseCount: p.verseCount,
-    hasEaston: p.eastonEntries.length > 0
+    verseCount: p.verseCount
   };
 }
 
@@ -803,7 +761,6 @@ export async function searchPeople(query = '', limitOrOptions = 60) {
   const gIdx = opts.groupIndex !== undefined && opts.groupIndex !== null ? toInt(opts.groupIndex, -1) : -1;
   const genderFilter = String(opts.gender || '').trim().toUpperCase();
   const properFilter = String(opts.properFilter || 'all').trim().toLowerCase();
-  const onlyWithEaston = Boolean(opts.onlyWithEaston);
 
   const normQ = normalizeAscii(query);
   const tokens = normQ ? normQ.split(/\s+/).filter(Boolean) : [];
@@ -815,7 +772,6 @@ export async function searchPeople(query = '', limitOrOptions = 60) {
     if ((genderFilter === 'M' || genderFilter === 'F') && p.gender !== genderFilter) continue;
     if (properFilter === 'proper' && !p.isProperName) continue;
     if (properFilter === 'anonymous' && p.isProperName) continue;
-    if (onlyWithEaston && !p.eastonEntries.length) continue;
 
     let rank = 0;
     if (tokens.length) {
@@ -898,9 +854,7 @@ export async function getPersonFamilyContext(personId) {
       groups: person.groups.slice(),
       verseCount: person.verseCount,
       verses: person.verses.slice(),
-      bookCounts: person.bookCounts.slice(),
-      easton: person.easton ? { ...person.easton } : null,
-      eastonEntries: person.eastonEntries.map((e) => ({ ...e }))
+      bookCounts: person.bookCounts.slice()
     },
     fathers: mapIds(person.fatherIds),
     mothers: mapIds(person.motherIds),
