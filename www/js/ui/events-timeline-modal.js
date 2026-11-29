@@ -8,6 +8,28 @@ import {
   isEventsDatasetLoaded
 } from '../formats/events-service.js';
 
+const MACRO_START = -4004;
+const MACRO_END = 100;
+const MACRO_SPAN = MACRO_END - MACRO_START;
+
+const MACRO_TICKS = [
+  { year: -2348, label: 'Dilúvio' },
+  { year: -1490, label: 'Êxodo' },
+  { year: -1050, label: 'Reino' },
+  { year: -586, label: 'Exílio' }
+];
+
+const ERA_YEAR_BOUNDS = {
+  creation_patriarchs: [-4004, -1800],
+  exodus_wilderness: [-1800, -1407],
+  conquest_judges: [-1406, -1051],
+  united_kingdom: [-1050, -931],
+  divided_kingdom: [-930, -587],
+  exile_return: [-586, -5],
+  life_of_jesus: [-5, 30],
+  early_church: [30, 100]
+};
+
 let activeOverlay = null;
 let activeCleanup = null;
 
@@ -17,6 +39,54 @@ function escapeHtml(str) {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
+}
+
+function yearToMacroPct(year) {
+  const n = Number(year);
+  if (!Number.isFinite(n)) return 0;
+  return Math.max(0, Math.min(100, ((n - MACRO_START) / MACRO_SPAN) * 100));
+}
+
+function buildMacroStripHtml({ highlightYear = null, highlightEra = 'all' } = {}) {
+  let windowHtml = '';
+  let markerHtml = '';
+
+  if (highlightEra && highlightEra !== 'all' && ERA_YEAR_BOUNDS[highlightEra]) {
+    const [startY, endY] = ERA_YEAR_BOUNDS[highlightEra];
+    const left = yearToMacroPct(startY);
+    const right = yearToMacroPct(endY);
+    const width = Math.max(2.4, right - left);
+    windowHtml = `<span class="ev-macro-window" style="left:${left.toFixed(2)}%;width:${width.toFixed(2)}%;"></span>`;
+  }
+
+  if (highlightYear !== null && highlightYear !== undefined && Number.isFinite(Number(highlightYear))) {
+    const pct = yearToMacroPct(highlightYear);
+    markerHtml = `<span class="ev-macro-marker" style="left:${pct.toFixed(2)}%;"></span>`;
+  }
+
+  const ticksHtml = MACRO_TICKS.map((tk) => {
+    const pct = yearToMacroPct(tk.year);
+    return (
+      `<span class="ev-macro-tick" style="left:${pct.toFixed(2)}%;">` +
+        '<span class="ev-macro-tick-line"></span>' +
+        `<span class="ev-macro-tick-lbl">${escapeHtml(tk.label)}</span>` +
+      '</span>'
+    );
+  }).join('');
+
+  return `
+    <div class="ev-macro-wrap" aria-hidden="true">
+      <div class="ev-macro-bar">
+        ${windowHtml}
+        ${ticksHtml}
+        ${markerHtml}
+      </div>
+      <div class="ev-macro-ends">
+        <span>4004 a.C.</span>
+        <span>100 d.C.</span>
+      </div>
+    </div>
+  `;
 }
 
 export function ensureEventsStyles() {
@@ -357,6 +427,10 @@ export async function openEventsTimelineModal({
 
     const prevEv = ctx.prevInTimeline;
     const nextEv = ctx.nextInTimeline;
+    const macroStripHtml = buildMacroStripHtml({
+      highlightYear: ev.startYear,
+      highlightEra: ev.era
+    });
 
     bodyEl.innerHTML = `
       <div class="ev-detail-scroll">
@@ -376,6 +450,8 @@ export async function openEventsTimelineModal({
             ${ev.originalTitle && ev.originalTitle.toLowerCase() !== ev.title.toLowerCase()
               ? `<div class="ev-hero-orig">${escapeHtml(ev.originalTitle)}</div>`
               : ''}
+
+            ${macroStripHtml}
 
             <div class="ev-step-nav">
               <button type="button" class="ev-step-btn" id="ev-btn-prev-tl" ${prevEv ? `data-ev-jump-id="${prevEv.id}"` : 'disabled'}>
@@ -465,6 +541,18 @@ export async function openEventsTimelineModal({
     });
   }
 
+  function updateTimelineMacroHost() {
+    const host = bodyEl && bodyEl.querySelector('#ev-timeline-macro-host');
+    if (!host) return;
+    const activeYear = state.detailContext && state.detailContext.event
+      ? state.detailContext.event.startYear
+      : null;
+    host.innerHTML = buildMacroStripHtml({
+      highlightYear: activeYear,
+      highlightEra: state.selectedEra
+    });
+  }
+
   function renderTimelineListItems({ scrollToActive = false } = {}) {
     const listBox = bodyEl && bodyEl.querySelector('#ev-timeline-scroll');
     if (!listBox) return;
@@ -541,6 +629,7 @@ export async function openEventsTimelineModal({
     });
     if (activeOverlay !== overlay || state.viewMode !== 'timeline') return;
     updateHeader();
+    updateTimelineMacroHost();
     renderTimelineListItems({ scrollToActive });
   }
 
@@ -554,6 +643,7 @@ export async function openEventsTimelineModal({
       bodyEl.innerHTML = `
         <div class="ev-timeline-wrap">
           <div class="ev-timeline-controls">
+            <div id="ev-timeline-macro-host"></div>
             <div class="ev-search-row">
               <input
                 type="search"
