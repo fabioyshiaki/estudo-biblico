@@ -1,5 +1,7 @@
 import { appLogger } from '../core/logger.js';
 import {
+  ensureBiblePlacesLoaded,
+  getDatasetLocationsForChapter,
   detectLocationsInVerse,
   getPeriodQueriesForBook,
   estimateBoundsForMapTitle
@@ -570,6 +572,9 @@ export function getPhotoSearchTermsForPlace(placeOrName) {
       pushUnique(term);
     }
   }
+  if (placeOrName && typeof placeOrName === 'object' && placeOrName.nameEn) {
+    pushUnique(placeOrName.nameEn);
+  }
   pushUnique(name);
   if (placeOrName && Array.isArray(placeOrName.aliases)) {
     for (const a of placeOrName.aliases) {
@@ -579,8 +584,56 @@ export function getPhotoSearchTermsForPlace(placeOrName) {
   return out;
 }
 
+function mergeVerseLocations(datasetLocs, textLocs) {
+  const merged = [];
+  const seenGeo = new Set();
+  const seenNames = new Set();
+
+  const registerNames = (loc) => {
+    const normName = normalizeAscii(loc.name).trim();
+    if (normName) seenNames.add(normName);
+    if (loc.nameEn) {
+      const normEn = normalizeAscii(loc.nameEn).trim();
+      if (normEn) seenNames.add(normEn);
+    }
+    if (Array.isArray(loc.aliases)) {
+      for (const a of loc.aliases) {
+        const na = normalizeAscii(a).trim();
+        if (na) seenNames.add(na);
+      }
+    }
+  };
+
+  // 1. Prioridade para a base georreferenciada por versículo (OpenBible.info)
+  for (const loc of Array.isArray(datasetLocs) ? datasetLocs : []) {
+    if (!loc || !loc.name) continue;
+    const normName = normalizeAscii(loc.name).trim();
+    const geoKey = `${normName}|${Math.round(Number(loc.lat || 0) * 4)}|${Math.round(Number(loc.lng || 0) * 4)}`;
+    if (seenGeo.has(geoKey)) continue;
+    seenGeo.add(geoKey);
+    registerNames(loc);
+    merged.push(loc);
+  }
+
+  // 2. Complemento pela detecção textual dos 121 locais curados (contingência e aliases em português)
+  for (const loc of Array.isArray(textLocs) ? textLocs : []) {
+    if (!loc || !loc.name) continue;
+    const normName = normalizeAscii(loc.name).trim();
+    if (seenNames.has(normName)) continue;
+    const closeExisting = merged.some(
+      (m) => Math.hypot(Number(m.lat) - Number(loc.lat), Number(m.lng) - Number(loc.lng)) < 0.06
+    );
+    if (closeExisting) continue;
+    registerNames(loc);
+    merged.push(loc);
+  }
+
+  return merged.slice(0, 12);
+}
+
 /**
- * Carrega todos os marcadores de localização/mapa de um capítulo bíblico.
+ * Carrega todos os marcadores de localização/mapa de um capítulo bíblico
+ * combinando a base completa OpenBible.info, detecção textual e tabela mapverse nativa.
  */
 export async function loadMapMarkersForChapter(book, chapter, verses = []) {
   const resultMap = new Map();
@@ -588,26 +641,36 @@ export async function loadMapMarkersForChapter(book, chapter, verses = []) {
   const cacheKey = `${book}:${chapter}`;
   let nativeByVerse = chapterNativeCache.get(cacheKey);
 
-  if (!nativeByVerse) {
-    nativeByVerse = {};
+  const nativeLoadPromise = (async () => {
+    if (nativeByVerse) return nativeByVerse;
+    let loaded = {};
     if (plugin) {
       const { modules } = await listAllVisualModules();
       const hasAnyMapVerse = modules.some((m) => Boolean(m && m.hasMapVerse));
       if (hasAnyMapVerse) {
         try {
           const res = await plugin.getChapterMapMarkers({ book: Number(book), chapter: Number(chapter) });
-          nativeByVerse = (res && res.verses && typeof res.verses === 'object') ? res.verses : {};
+          loaded = (res && res.verses && typeof res.verses === 'object') ? res.verses : {};
         } catch (err) {
           appLogger.warn('MAP_CHAPTER', `Erro ao consultar mapverse para ${book}:${chapter}`, err);
         }
       }
     }
-    chapterNativeCache.set(cacheKey, nativeByVerse);
+    chapterNativeCache.set(cacheKey, loaded);
     if (chapterNativeCache.size > 40) {
       const oldest = chapterNativeCache.keys().next().value;
       if (oldest !== undefined) chapterNativeCache.delete(oldest);
     }
-  }
+    return loaded;
+  })();
+
+  const [resolvedNative] = await Promise.all([
+    nativeLoadPromise,
+    ensureBiblePlacesLoaded().catch(() => false)
+  ]);
+
+  nativeByVerse = resolvedNative || {};
+  const datasetByVerse = getDatasetLocationsForChapter(book, chapter);
 
   for (const vObj of Array.isArray(verses) ? verses : []) {
     const vNum = Number(vObj && vObj.verse);
@@ -617,7 +680,10 @@ export async function loadMapMarkersForChapter(book, chapter, verses = []) {
       .map(sanitizeIndexItem);
     const nativeMaps = allNative.filter((item) => !item.moduleKind || item.moduleKind !== 'photo');
     const nativePhotos = allNative.filter((item) => item.moduleKind === 'photo');
-    const locations = detectLocationsInVerse(vObj.html || vObj.text || '');
+
+    const datasetLocs = datasetByVerse.get(vNum) || [];
+    const textLocs = detectLocationsInVerse(vObj.html || vObj.text || '');
+    const locations = mergeVerseLocations(datasetLocs, textLocs);
 
     if (nativeMaps.length || nativePhotos.length || locations.length) {
       resultMap.set(vNum, {
@@ -665,7 +731,8 @@ export function buildVerseMapPinHtml(verseNum, markerInfo) {
 }
 
 /**
- * Retorna apenas mapas cartográficos (nunca fotos) recomendados para sobreposição.
+ * Retorna apenas mapas cartográficos (nunca fotos) recomendados para sobreposição,
+ * priorizando os mapas cujos limites geográficos cobrem o maior número de locais do versículo.
  */
 export async function resolveMapsForMarker(markerInfo) {
   const { modules } = await listMapModules();
@@ -683,18 +750,31 @@ export async function resolveMapsForMarker(markerInfo) {
 
   for (const nm of (markerInfo && markerInfo.nativeMaps) || []) {
     if (nm.moduleKind === 'photo') continue;
-    pushCandidate(sanitizeIndexItem(nm), 120);
+    pushCandidate(sanitizeIndexItem(nm), 140);
   }
 
   const locations = (markerInfo && markerInfo.locations) || [];
-  const primaryLoc = locations[0] || null;
+  const validLocs = locations.filter(
+    (l) => l && Number.isFinite(Number(l.lat)) && Number.isFinite(Number(l.lng))
+  );
+
   const locQueries = [];
+  const pushLocQuery = (val) => {
+    const clean = String(val || '').trim();
+    if (!clean) return;
+    if (!locQueries.some((x) => normalizeAscii(x) === normalizeAscii(clean))) {
+      locQueries.push(clean);
+    }
+  };
+
   for (const loc of locations) {
-    locQueries.push(loc.name);
+    pushLocQuery(loc.name);
+    if (loc.nameEn) pushLocQuery(loc.nameEn);
     for (const q of loc.queries || []) {
-      if (!locQueries.includes(q)) locQueries.push(q);
+      pushLocQuery(q);
     }
   }
+
   const periodQueries = markerInfo && markerInfo.book
     ? getPeriodQueriesForBook(markerInfo.book, markerInfo.chapter)
     : [];
@@ -713,19 +793,23 @@ export async function resolveMapsForMarker(markerInfo) {
       let score = 0;
       let matchedReason = '';
 
-      if (primaryLoc && isValidGeoBounds(item.bounds)) {
-        if (isPointInBounds(primaryLoc.lat, primaryLoc.lng, item.bounds)) {
+      if (validLocs.length && isValidGeoBounds(item.bounds)) {
+        const covered = validLocs.filter((loc) => isPointInBounds(loc.lat, loc.lng, item.bounds));
+        if (covered.length > 0) {
           const span = Math.abs(item.bounds.north - item.bounds.south) * Math.abs(item.bounds.east - item.bounds.west);
-          const focusBonus = span < 20 ? 30 : (span < 180 ? 20 : 12);
-          score += 65 + focusBonus;
-          matchedReason = `Cobre ${primaryLoc.name}`;
+          const focusBonus = span < 12 ? 36 : (span < 45 ? 28 : (span < 180 ? 20 : 12));
+          const coverageRatio = covered.length / validLocs.length;
+          score += Math.round(55 + coverageRatio * 35 + Math.min(covered.length - 1, 4) * 12 + focusBonus);
+          matchedReason = covered.length === 1
+            ? `Cobre ${covered[0].name}`
+            : `Cobre ${covered.slice(0, 2).map((l) => l.name).join(', ')}${covered.length > 2 ? ` (+${covered.length - 2})` : ''}`;
         }
       }
 
       for (let i = 0; i < locQueries.length; i++) {
         const needle = normalizeAscii(locQueries[i]);
         if (needle.length >= 3 && hay.includes(needle)) {
-          score += Math.max(12, 40 - i * 2);
+          score += Math.max(10, 38 - i * 2);
           if (!matchedReason) matchedReason = locQueries[i];
         }
       }
