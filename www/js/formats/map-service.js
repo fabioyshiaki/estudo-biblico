@@ -18,14 +18,6 @@ export const BASE_MAP_LAYERS = [
     maxZoom: 18
   },
   {
-    id: 'voyager',
-    name: 'Carto Claro',
-    url: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
-    attribution: '&copy; OpenStreetMap &copy; CARTO',
-    subdomains: 'abcd',
-    maxZoom: 19
-  },
-  {
     id: 'satellite',
     name: 'Satélite (Esri)',
     url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
