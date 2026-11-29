@@ -1,6 +1,7 @@
 package com.fabio.estudobiblico.plugins;
 
 import android.Manifest;
+import android.content.ActivityNotFoundException;
 import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
@@ -9,6 +10,7 @@ import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
+import android.provider.DocumentsContract;
 import android.provider.Settings;
 
 import androidx.core.app.ActivityCompat;
@@ -396,7 +398,6 @@ public class BibleCorePlugin extends Plugin {
                     return;
                 }
 
-                // Se a mesma pasta já estava autorizada para outro tipo (ex.: Bíblias), promove para modo misto sem apagar os módulos anteriores
                 String effectiveFormatId = formatId;
                 String effectiveResourceKind = resourceKind;
                 boolean effectiveRecursive = recursive;
@@ -590,6 +591,55 @@ public class BibleCorePlugin extends Plugin {
     }
 
     @PluginMethod
+    public void openModuleFolder(PluginCall call) {
+        String rawPath = call.getString("path", "");
+        String path = rawPath != null ? rawPath.trim() : "";
+        if (path.isEmpty()) {
+            call.reject("Caminho do módulo não informado.");
+            return;
+        }
+
+        executor.execute(() -> {
+            try {
+                if (!registryDb.isRegisteredModulePath(path)) {
+                    call.reject("Este módulo não possui pasta externa registrada no armazenamento.");
+                    return;
+                }
+
+                File target = new File(path);
+                File parentDir = target.isDirectory() ? target : target.getParentFile();
+                if (parentDir == null || !parentDir.exists() || !parentDir.isDirectory()) {
+                    call.reject("Pasta não encontrada: " + (parentDir != null ? parentDir.getAbsolutePath() : path));
+                    return;
+                }
+
+                String folderPath = parentDir.getAbsolutePath();
+                String docId = buildExternalStorageDocId(folderPath);
+                Uri docUri = docId != null
+                        ? DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", docId)
+                        : null;
+
+                if (getActivity() == null) {
+                    call.reject("Janela do aplicativo indisponível para abrir o gerenciador de arquivos.");
+                    return;
+                }
+
+                getActivity().runOnUiThread(() -> {
+                    String openedMethod = tryOpenFolderIntent(parentDir, docUri);
+                    JSObject ret = new JSObject();
+                    ret.put("opened", openedMethod != null);
+                    ret.put("method", openedMethod != null ? openedMethod : "");
+                    ret.put("folderPath", folderPath);
+                    ret.put("fileName", target.getName());
+                    call.resolve(ret);
+                });
+            } catch (Exception e) {
+                call.reject("Erro ao abrir pasta do módulo: " + e.getMessage());
+            }
+        });
+    }
+
+    @PluginMethod
     public void queryModule(PluginCall call) {
         String path = call.getString("path", "");
         String sql = call.getString("sql", "");
@@ -745,6 +795,96 @@ public class BibleCorePlugin extends Plugin {
             ret.put("closed", true);
             call.resolve(ret);
         });
+    }
+
+    private String buildExternalStorageDocId(String dirPath) {
+        if (dirPath == null || dirPath.trim().isEmpty()) return null;
+        String clean = dirPath.trim();
+        while (clean.length() > 1 && clean.endsWith("/")) {
+            clean = clean.substring(0, clean.length() - 1);
+        }
+
+        String primaryRoot = Environment.getExternalStorageDirectory().getAbsolutePath();
+        while (primaryRoot.length() > 1 && primaryRoot.endsWith("/")) {
+            primaryRoot = primaryRoot.substring(0, primaryRoot.length() - 1);
+        }
+
+        if (clean.equals(primaryRoot) || clean.equals("/sdcard")) {
+            return "primary:";
+        }
+        if (clean.startsWith(primaryRoot + "/")) {
+            return "primary:" + clean.substring(primaryRoot.length() + 1);
+        }
+        if (clean.startsWith("/sdcard/")) {
+            return "primary:" + clean.substring("/sdcard/".length());
+        }
+        if (clean.startsWith("/storage/")) {
+            String rest = clean.substring("/storage/".length());
+            int slash = rest.indexOf('/');
+            if (slash > 0) {
+                String vol = rest.substring(0, slash);
+                String rel = rest.substring(slash + 1);
+                if (!"emulated".equalsIgnoreCase(vol) && !"self".equalsIgnoreCase(vol)) {
+                    return vol + ":" + rel;
+                }
+            } else if (!rest.isEmpty() && !"emulated".equalsIgnoreCase(rest) && !"self".equalsIgnoreCase(rest)) {
+                return rest + ":";
+            }
+        }
+        return null;
+    }
+
+    private String tryOpenFolderIntent(File parentDir, Uri docUri) {
+        if (docUri != null) {
+            Intent dirIntent = new Intent(Intent.ACTION_VIEW);
+            dirIntent.setDataAndType(docUri, DocumentsContract.Document.MIME_TYPE_DIR);
+            dirIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            if (safeStartActivity(dirIntent)) {
+                return "documents_dir";
+            }
+
+            Intent folderIntent = new Intent(Intent.ACTION_VIEW);
+            folderIntent.setDataAndType(docUri, "resource/folder");
+            folderIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            if (safeStartActivity(folderIntent)) {
+                return "resource_folder";
+            }
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                Intent treeIntent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+                treeIntent.putExtra(DocumentsContract.EXTRA_INITIAL_URI, docUri);
+                treeIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                if (safeStartActivity(treeIntent)) {
+                    return "document_tree";
+                }
+            }
+        }
+
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N && parentDir != null) {
+            Intent legacyIntent = new Intent(Intent.ACTION_VIEW);
+            legacyIntent.setDataAndType(Uri.fromFile(parentDir), "resource/folder");
+            legacyIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            if (safeStartActivity(legacyIntent)) {
+                return "legacy_file_uri";
+            }
+        }
+
+        return null;
+    }
+
+    private boolean safeStartActivity(Intent intent) {
+        try {
+            if (getActivity() != null) {
+                getActivity().startActivity(intent);
+                return true;
+            }
+            getContext().startActivity(intent);
+            return true;
+        } catch (ActivityNotFoundException | SecurityException e) {
+            return false;
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     private boolean isPeopleCandidateFile(String fileName) {
