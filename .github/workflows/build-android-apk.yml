@@ -34,6 +34,9 @@ jobs:
           if [ -f "scripts/build-theographic-events.mjs" ]; then
             node --check scripts/build-theographic-events.mjs
           fi
+          if [ -f "scripts/translate-theographic-events.mjs" ]; then
+            node --check scripts/translate-theographic-events.mjs
+          fi
           if [ -f "scripts/build-bible-xrefs.mjs" ]; then
             node --check scripts/build-bible-xrefs.mjs
           fi
@@ -54,6 +57,12 @@ jobs:
         run: |
           if [ -f "scripts/build-theographic-events.mjs" ]; then
             node scripts/build-theographic-events.mjs
+          fi
+
+      - name: 2.8.5. Traduzir eventos bíblicos para português (neural + revisão bíblica)
+        run: |
+          if [ -f "scripts/translate-theographic-events.mjs" ]; then
+            node scripts/translate-theographic-events.mjs
           fi
 
       - name: 2.9. Gerar base completa de referências cruzadas offline (OpenBible.info)
