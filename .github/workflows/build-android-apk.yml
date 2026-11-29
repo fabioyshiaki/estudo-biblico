@@ -5,6 +5,10 @@ on:
     branches: [ "main" ]
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-apk:
     runs-on: ubuntu-latest
@@ -60,6 +64,8 @@ jobs:
           fi
 
       - name: 2.8.5. Traduzir eventos bíblicos para português (neural + revisão bíblica)
+        timeout-minutes: 3
+        continue-on-error: true
         run: |
           if [ -f "scripts/translate-theographic-events.mjs" ]; then
             node scripts/translate-theographic-events.mjs
