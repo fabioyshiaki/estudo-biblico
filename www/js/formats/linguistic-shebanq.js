@@ -186,6 +186,7 @@ function parseInterlinearSyriacRecord(inner) {
     detailFnToken: '',
     variantFnToken: '',
     lemma,
+    consLex: '',
     extra: '',
     freq: '',
     sheCode: '',
@@ -317,6 +318,7 @@ function parseInterlinearOgntRecord(inner, variantRaw, ctx) {
     detailFnToken,
     variantFnToken,
     lemma,
+    consLex: '',
     extra: '',
     freq: '',
     sheCode: '',
@@ -386,6 +388,7 @@ function parseInterlinearMnRecord(inner) {
     detailFnToken: '',
     variantFnToken: '',
     lemma,
+    consLex: '',
     extra: '',
     freq: '',
     sheCode: '',
@@ -449,6 +452,7 @@ function parseInterlinearTortoiseRecord(inner) {
     detailFnToken: '',
     variantFnToken: '',
     lemma,
+    consLex: '',
     extra: '',
     freq: '',
     sheCode: '',
@@ -514,6 +518,7 @@ function parseInterlinearUwRecord(inner) {
     detailFnToken: '',
     variantFnToken: '',
     lemma,
+    consLex: '',
     extra: '',
     freq: '',
     sheCode: '',
@@ -582,6 +587,7 @@ function parseInterlinearVimsRecord(inner, variantMeta = null) {
     detailFnToken: '',
     variantFnToken: '',
     lemma,
+    consLex: '',
     extra: '',
     freq: '',
     sheCode: '',
@@ -659,6 +665,7 @@ function parseShebanqRecord(inner, variantMeta = null) {
       variantFnToken: '',
       extra: '',
       lemma: lemma || '',
+      consLex: '',
       freq: '',
       sheCode,
       strongs: lex.strongs,
@@ -713,6 +720,7 @@ function parseShebanqRecord(inner, variantMeta = null) {
     variantFnToken: '',
     extra,
     lemma,
+    consLex,
     freq,
     sheCode: '',
     strongs: [],
@@ -744,6 +752,53 @@ function renderGloss(rawGloss, extraCls = '') {
   }
 
   return `<span class="shb-gloss${clsSuffix}" dir="ltr">${escapeHtml(txt)}</span>`;
+}
+
+function renderLemmaSpan(rawLemma, consLex = '') {
+  const cleanLemma = cleanText(rawLemma);
+  if (!cleanLemma) {
+    return '<span class="shb-lemma is-empty" dir="ltr">&nbsp;</span>';
+  }
+  const lemmaDir = RE_HEBREW.test(cleanLemma) ? 'rtl' : 'ltr';
+  const cleanCons = cleanText(consLex);
+  const consAttr = cleanCons && cleanCons !== cleanLemma
+    ? ` data-lemma-cons="${escapeHtml(cleanCons)}"`
+    : '';
+  return (
+    `<span class="shb-lemma is-clickable" dir="${lemmaDir}" role="button" tabindex="0" ` +
+    `data-lemma-lookup="${escapeHtml(cleanLemma)}"${consAttr} ` +
+    `title="Consultar lema no dicionário">${escapeHtml(cleanLemma)}</span>`
+  );
+}
+
+function renderFreqSpan(rawFreq, consLex = '', lemma = '') {
+  const cleanFreq = cleanText(rawFreq);
+  if (!cleanFreq) return '';
+
+  const cleanCons = cleanText(consLex);
+  const cleanLemma = cleanText(lemma);
+  const searchTerm = (cleanCons && cleanCons.length >= 2)
+    ? cleanCons
+    : (cleanLemma || cleanCons);
+
+  if (!searchTerm) {
+    return `<span class="shb-freq" dir="ltr">${escapeHtml(cleanFreq)}</span>`;
+  }
+
+  const freqParts = cleanFreq.split('/');
+  const labelRef = cleanCons || cleanLemma;
+  const desc = freqParts.length === 2
+    ? `${freqParts[0]} ocorrências da forma / ${freqParts[1]} do lema (${labelRef})`
+    : `Frequência ${cleanFreq} (${labelRef})`;
+  const title = `${desc} — toque para ver ocorrências na Bíblia`;
+
+  return (
+    `<span class="shb-freq is-clickable" dir="ltr" role="button" tabindex="0" ` +
+    `data-freq-query="${escapeHtml(searchTerm)}" ` +
+    `data-freq-label="${escapeHtml(cleanFreq)}" ` +
+    `data-freq-lemma="${escapeHtml(cleanLemma || cleanCons)}" ` +
+    `title="${escapeHtml(title)}">${escapeHtml(cleanFreq)}</span>`
+  );
 }
 
 function renderLexRow(items, cls, dataAttr) {
@@ -804,12 +859,7 @@ function renderMorpheme(item, mnCols, uwCols, torCols, ogntCols, syrCols) {
     }
 
     if (syrCols.hasLemma) {
-      const lemmaDir = RE_HEBREW.test(item.lemma) ? 'rtl' : 'ltr';
-      parts.push(
-        item.lemma
-          ? `<span class="shb-lemma" dir="${lemmaDir}">${escapeHtml(item.lemma)}</span>`
-          : '<span class="shb-lemma is-empty" dir="ltr">&nbsp;</span>'
-      );
+      parts.push(renderLemmaSpan(item.lemma));
     }
 
     if (syrCols.hasStrong || syrCols.hasMorph) {
@@ -851,12 +901,7 @@ function renderMorpheme(item, mnCols, uwCols, torCols, ogntCols, syrCols) {
     }
 
     if (ogntCols.hasLemma) {
-      const lemmaDir = RE_HEBREW.test(item.lemma) ? 'rtl' : 'ltr';
-      parts.push(
-        item.lemma
-          ? `<span class="shb-lemma" dir="${lemmaDir}">${escapeHtml(item.lemma)}</span>`
-          : '<span class="shb-lemma is-empty" dir="ltr">&nbsp;</span>'
-      );
+      parts.push(renderLemmaSpan(item.lemma));
     }
 
     if (ogntCols.hasStrong || ogntCols.hasMorph || ogntCols.hasLn || ogntCols.hasGn) {
@@ -941,12 +986,7 @@ function renderMorpheme(item, mnCols, uwCols, torCols, ogntCols, syrCols) {
     }
 
     if (torCols.hasLemma) {
-      const lemmaDir = RE_HEBREW.test(item.lemma) ? 'rtl' : 'ltr';
-      parts.push(
-        item.lemma
-          ? `<span class="shb-lemma" dir="${lemmaDir}">${escapeHtml(item.lemma)}</span>`
-          : '<span class="shb-lemma is-empty" dir="ltr">&nbsp;</span>'
-      );
+      parts.push(renderLemmaSpan(item.lemma));
     }
 
     if (torCols.hasLemmaTranslit) {
@@ -988,12 +1028,7 @@ function renderMorpheme(item, mnCols, uwCols, torCols, ogntCols, syrCols) {
     }
 
     if (uwCols.hasLemma) {
-      const lemmaDir = RE_HEBREW.test(item.lemma) ? 'rtl' : 'ltr';
-      parts.push(
-        item.lemma
-          ? `<span class="shb-lemma" dir="${lemmaDir}">${escapeHtml(item.lemma)}</span>`
-          : '<span class="shb-lemma is-empty" dir="ltr">&nbsp;</span>'
-      );
+      parts.push(renderLemmaSpan(item.lemma));
     }
 
     if (uwCols.hasStrong || uwCols.hasMorph) {
@@ -1054,11 +1089,7 @@ function renderMorpheme(item, mnCols, uwCols, torCols, ogntCols, syrCols) {
     : '<span class="shb-translit is-empty" dir="ltr">&nbsp;</span>';
 
   const glossHtml = renderGloss(item.gloss);
-
-  const lemmaDir = RE_HEBREW.test(item.lemma) ? 'rtl' : 'ltr';
-  const lemmaHtml = item.lemma
-    ? `<span class="shb-lemma" dir="${lemmaDir}">${escapeHtml(item.lemma)}</span>`
-    : '<span class="shb-lemma is-empty" dir="ltr">&nbsp;</span>';
+  const lemmaHtml = renderLemmaSpan(item.lemma, item.consLex);
 
   // Layout alinhado em camadas fixas para BHSE v5
   if (item.mode === 'bhse_v5') {
@@ -1085,9 +1116,7 @@ function renderMorpheme(item, mnCols, uwCols, torCols, ogntCols, syrCols) {
   const extraHtml = item.extra
     ? `<span class="shb-extra" dir="ltr">${escapeHtml(item.extra)}</span>`
     : '';
-  const freqHtml = item.freq
-    ? `<span class="shb-freq" dir="ltr">${escapeHtml(item.freq)}</span>`
-    : '';
+  const freqHtml = renderFreqSpan(item.freq, item.consLex, item.lemma);
   const metaHtml = (item.lemma || freqHtml)
     ? `<div class="shb-meta">${item.lemma ? lemmaHtml : ''}${freqHtml}</div>`
     : '';
