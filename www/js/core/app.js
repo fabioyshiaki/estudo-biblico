@@ -15,10 +15,20 @@ import { clearUnifiedDictSearchCache } from '../formats/dictionary-search.js';
 import { clearCommentarySearchCache } from '../formats/commentary-search.js';
 import { clearMapServiceCache } from '../formats/map-service.js';
 import {
+  ensureBiblePlacesLoaded,
+  findPlaceByName
+} from '../formats/map-gazetteer.js';
+import {
   clearPeopleCache,
   setPeopleDbPath,
-  resolvePeopleDbPath
+  resolvePeopleDbPath,
+  searchPeople,
+  getPeopleDatasetInfo
 } from '../formats/people-service.js';
+import {
+  clearEventsCache,
+  getEventsDatasetInfo
+} from '../formats/events-service.js';
 import {
   clearFsLookupCache,
   discoverInternalDictionaryModules,
@@ -65,6 +75,10 @@ import {
   ensurePeopleStyles
 } from '../ui/people-tree-modal.js';
 import {
+  openEventsTimelineModal,
+  ensureEventsStyles
+} from '../ui/events-timeline-modal.js';
+import {
   openLocationPickerModal,
   openFootnoteModal,
   openModalShell,
@@ -109,6 +123,14 @@ function escapeHtml(str) {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
+}
+
+function normalizeAscii(str) {
+  return String(str || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
 }
 
 function formatCompactRef(bookId, chapter, verse = 1) {
@@ -443,10 +465,11 @@ async function syncDictionariesFromStore(baseModules = null) {
   }
 }
 
-function openMapsDialog(markerInfo = null) {
+function openMapsDialog(markerInfo = null, initialPlace = null) {
   closeShellPopover();
   openMapViewerModal({
     markerInfo,
+    initialPlace,
     onMapsDirectoryChanged: () => {
       if (store.getActiveMode() === 'bible') {
         renderReader({ resetScroll: false });
@@ -544,7 +567,7 @@ function openPeopleDialog({
   verse = 0,
   peopleList = [],
   initialPersonId = 0,
-  initialMode = 'tree'
+  initialMode = 'family'
 } = {}) {
   closeShellPopover();
   openPeopleTreeModal({
@@ -567,6 +590,99 @@ function openPeopleDialog({
       initialTab: 'sources',
       initialKind: 'people'
     })
+  });
+}
+
+async function openEventPersonTarget({ name = '', originalName = '', originVerse = 0 } = {}) {
+  const cleanName = String(name || '').trim();
+  const cleanOrig = String(originalName || '').trim();
+  const primaryQuery = cleanOrig || cleanName;
+  if (!primaryQuery) return;
+
+  try {
+    let hits = await searchPeople(primaryQuery, 20);
+    if ((!hits || !hits.length) && cleanName && cleanName !== primaryQuery) {
+      hits = await searchPeople(cleanName, 20);
+    }
+
+    if (Array.isArray(hits) && hits.length) {
+      const normName = normalizeAscii(cleanName);
+      const normOrig = normalizeAscii(cleanOrig);
+      const best =
+        hits.find((p) => normOrig && normalizeAscii(p.originalName) === normOrig) ||
+        hits.find((p) => normName && normalizeAscii(p.name) === normName) ||
+        hits[0];
+
+      if (best && best.id > 0) {
+        const curState = store.getState();
+        openPeopleDialog({
+          book: curState.book,
+          chapter: curState.chapter,
+          verse: originVerse || curState.verse || 0,
+          initialPersonId: best.id,
+          initialMode: 'family'
+        });
+        return;
+      }
+    }
+  } catch (err) {
+    appLogger.warn('EVENTS_PERSON', `Falha ao localizar "${primaryQuery}" na genealogia`, err);
+  }
+
+  openPersonInDictionary(cleanName || cleanOrig, {
+    originalName: cleanOrig,
+    originVerse
+  });
+}
+
+async function openEventPlaceTarget({ name = '', originalName = '' } = {}) {
+  const cleanName = String(name || '').trim();
+  const cleanOrig = String(originalName || '').trim();
+  if (!cleanName && !cleanOrig) return;
+
+  try {
+    await ensureBiblePlacesLoaded();
+    const place =
+      (cleanName ? findPlaceByName(cleanName) : null) ||
+      (cleanOrig ? findPlaceByName(cleanOrig) : null);
+
+    if (place) {
+      openMapsDialog(null, place);
+      return;
+    }
+  } catch (err) {
+    appLogger.warn('EVENTS_PLACE', `Falha ao localizar "${cleanName || cleanOrig}" no mapa`, err);
+  }
+
+  showToast(`Local "${cleanName || cleanOrig}" sem coordenada exata; abrindo atlas de mapas.`);
+  openMapsDialog();
+}
+
+function openEventsDialog({
+  book = 0,
+  chapter = 0,
+  verse = 0,
+  eventsList = [],
+  initialEventId = 0,
+  initialMode = ''
+} = {}) {
+  closeShellPopover();
+  openEventsTimelineModal({
+    book,
+    chapter,
+    verse,
+    eventsList,
+    initialEventId,
+    initialMode,
+    onNavigateBible: (parsed) => {
+      navigateToBibleReference(parsed, { recordHistory: true });
+    },
+    onOpenPerson: (payload) => {
+      openEventPersonTarget(payload);
+    },
+    onOpenPlace: (payload) => {
+      openEventPlaceTarget(payload);
+    }
   });
 }
 
@@ -1141,6 +1257,7 @@ function bindShellEvents() {
       },
       onOpenMaps: () => openMapsDialog(),
       onOpenPhotos: () => openPhotosDialog(),
+      onOpenTimeline: () => openEventsDialog({ initialMode: 'timeline' }),
       onOpenUnifiedSearch: (kind) => openUnifiedSearchDialog({ kind }),
       onOpenBibleSearch: () => openUnifiedSearchDialog({ kind: 'bible' }),
       onOpenDictTerms: () => {
@@ -1376,6 +1493,7 @@ function bindStateEvents() {
     clearCommentarySearchCache();
     clearMapServiceCache();
     clearPeopleCache();
+    clearEventsCache();
     clearFsLookupCache();
     clearBibleSearchSession();
     myswordCommentaryAdapter.clearCache();
@@ -1473,6 +1591,7 @@ function bindStateEvents() {
 async function bootstrap() {
   applyVisualPrefs(store.getPrefs());
   ensurePeopleStyles();
+  ensureEventsStyles();
 
   appLogger.setContextProvider(() => {
     const st = store.getState();
@@ -1481,12 +1600,23 @@ async function bootstrap() {
     const dict = store.getActiveDictionary();
     const dState = getDictionaryViewState();
     const peoplePath = resolvePeopleDbPath();
+    const peopleInfo = getPeopleDatasetInfo();
+    const eventsInfo = getEventsDatasetInfo();
+
+    const peopleLabel = peopleInfo.source === 'theographic'
+      ? `Theographic (${peopleInfo.count} pessoas)`
+      : (peoplePath ? getFileNameFromPath(peoplePath) : 'Não configurado');
+    const eventsLabel = eventsInfo.loaded
+      ? `Theographic (${eventsInfo.count} eventos)`
+      : 'Não carregado';
+
     return {
       'Ambiente nativo': nativeBridge.isNative() ? 'Android (Capacitor)' : 'Navegador Web',
       'Permissão arquivos': st.hasStoragePermission ? 'Concedida' : 'Negada',
       'Modo ativo': store.getActiveMode(),
       'Módulos carregados': `${store.getBibles().length} Bíblia(s), ${store.getCommentaries().length} Comentário(s), ${store.getDictionaries().length} Dicionário(s)`,
-      'Banco de pessoas': peoplePath ? getFileNameFromPath(peoplePath) : 'Não configurado',
+      'Base de pessoas': peopleLabel,
+      'Eventos bíblicos': eventsLabel,
       'Bíblia ativa': bible ? `${getPreferredModuleLabel(bible)} (${bible.fileName || ''}) • ${formatReference(st.book, st.chapter, st.verse || 1)}` : 'Nenhuma',
       'Comentário ativo': cmt ? `${getPreferredModuleLabel(cmt)} (${cmt.fileName || ''})` : 'Nenhum',
       'Dicionário ativo': dict ? `${getPreferredModuleLabel(dict)} (${dict.fileName || ''}) • verbete: ${dState.currentEntry ? dState.currentEntry.word : 'nenhum'}` : 'Nenhum',
@@ -1517,6 +1647,7 @@ async function bootstrap() {
     onOpenCompanionGroup: (payload) => handleOpenCompanionGroup(payload),
     onOpenVerseMap: (markerInfo) => openMapsDialog(markerInfo),
     onOpenVersePeople: (payload) => openPeopleDialog(payload),
+    onOpenVerseEvents: (payload) => openEventsDialog(payload),
     onBibleChromeUpdated: () => refreshQuickBibleTabs()
   });
 
