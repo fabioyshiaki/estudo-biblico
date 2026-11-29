@@ -10,7 +10,6 @@ const BASE_URLS = [
 
 const MAX_SAMPLE_VERSES = 80;
 const MAX_BOOK_COUNTS = 12;
-const MAX_EASTON_CHARS = 900;
 
 const BOOK_OSIS_TO_NUM = {
   gen: 1, exod: 2, lev: 3, num: 4, deut: 5, josh: 6, judg: 7, ruth: 8,
@@ -159,14 +158,12 @@ function parseRawYearValue(val) {
   const str = String(val).trim();
   if (!str) return null;
 
-  // Formato explícito com era ("1040 BC", "30 AD", "4004 a.C.")
   const bcM = /^(\d{1,4})\s*(?:BC|B\.C\.|BCE|a\.C\.)$/i.exec(str);
   if (bcM) return -Number(bcM[1]);
 
   const adM = /^(\d{1,4})\s*(?:AD|A\.D\.|CE|d\.C\.)$/i.exec(str);
   if (adM) return Number(adM[1]);
 
-  // Formato ISO ou inteiro ("-4003", "-1040", "0", "0030-04-04", "30")
   const isoM = /^(-?\d{1,4})(?:-\d{2}-\d{2})?$/.exec(str);
   if (isoM) {
     const n = Number(isoM[1]);
@@ -180,7 +177,6 @@ function normalizeToTraditionalYear(yearNum, usesAstronomicalZero) {
   if (yearNum === null || yearNum === undefined || !Number.isFinite(yearNum)) return null;
   const y = Math.trunc(yearNum);
   if (usesAstronomicalZero) {
-    // Na convenção ISO 8601 astronômica: 0 = 1 a.C., -1 = 2 a.C., -4003 = 4004 a.C.
     return y <= 0 ? y - 1 : y;
   }
   return y === 0 ? -1 : y;
@@ -248,20 +244,6 @@ function translateGroupTitle(rawTitle) {
   return clean;
 }
 
-function cleanEastonText(rawText, maxLen = MAX_EASTON_CHARS) {
-  const s = String(rawText || '')
-    .replace(/<[^>]*>/g, ' ')
-    .replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, a, b) => (b || a || ''))
-    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
-    .replace(/\s+/g, ' ')
-    .trim();
-  if (!s) return '';
-  if (s.length <= maxLen) return s;
-  const cut = s.slice(0, maxLen);
-  const lastSpace = cut.lastIndexOf(' ');
-  return `${(lastSpace > maxLen * 0.7 ? cut.slice(0, lastSpace) : cut).trim()}…`;
-}
-
 async function fetchJsonFile(fileName) {
   let lastErr = null;
   for (const base of BASE_URLS) {
@@ -306,7 +288,6 @@ function writeFallbackAndExit(reason) {
     people: [],
     places: [],
     groups: [],
-    easton: [],
     chapters: {}
   };
   fs.writeFileSync(OUT_FILE, JSON.stringify(emptyPayload), 'utf8');
@@ -316,12 +297,11 @@ function writeFallbackAndExit(reason) {
 async function buildDataset() {
   console.log('[build-theographic-people] Baixando tabelas do Theographic Bible Metadata...');
 
-  const [rawPeople, rawVerses, rawPlaces, rawGroups, rawEaston, rawPeriods] = await Promise.all([
+  const [rawPeople, rawVerses, rawPlaces, rawGroups, rawPeriods] = await Promise.all([
     fetchJsonFile('people.json'),
     fetchJsonFile('verses.json'),
     fetchJsonFileOptional('places.json'),
     fetchJsonFileOptional('peopleGroups.json'),
-    fetchJsonFileOptional('easton.json'),
     fetchJsonFileOptional('periods.json')
   ]);
 
@@ -469,14 +449,12 @@ async function buildDataset() {
       if (!groupRecordToIdx.has(k)) groupRecordToIdx.set(k, gIdx);
     }
 
-    // Vínculo reverso dentro de peopleGroups.json ("members" / "people")
     for (const mk of asStringArray(rec.members || rec.people)) {
       const pIdx = resolvePersonIdx(mk);
       if (pIdx >= 0) personGroupsSet[pIdx].add(gIdx);
     }
   }
 
-  // Vínculo direto dentro de people.json ("memberOf" / "peopleGroups" / "groups")
   for (let i = 0; i < personRecords.length; i++) {
     const rec = personRecords[i];
     const gTokens = [
@@ -497,97 +475,7 @@ async function buildDataset() {
     }
   }
 
-  // 5. Indexa easton.json (deduplicado em usedEaston + vínculos nos dois sentidos)
-  const eastonInfoByKey = new Map();
-  const eastonByLowerTerm = new Map();
-  const usedEaston = []; // [term, definition]
-  const eastonCanonicalToUsedIdx = new Map();
-  const personEastonSet = Array.from({ length: personRecords.length }, () => new Set());
-
-  const registerUsedEaston = (info) => {
-    if (!info) return -1;
-    if (eastonCanonicalToUsedIdx.has(info.canonicalKey)) {
-      return eastonCanonicalToUsedIdx.get(info.canonicalKey);
-    }
-    const idx = usedEaston.length;
-    usedEaston.push(info.tuple);
-    eastonCanonicalToUsedIdx.set(info.canonicalKey, idx);
-    return idx;
-  };
-
-  for (const raw of rawEaston) {
-    const rec = unwrapRecord(raw);
-    if (!rec) continue;
-    const term = String(rec.termLabel || rec.term || rec.dictLabel || rec.title || '').trim();
-    const defText = cleanEastonText(rec.def || rec.dictText || rec.definition || rec.text || '');
-    if (!term || !defText) continue;
-
-    const canonicalKey = rec._recordId || rec.eastonID || rec.termID || term.toLowerCase();
-    const info = { canonicalKey, tuple: [term, defText] };
-
-    const keys = [rec._recordId, rec.id, rec.eastonID, rec.termID, rec.dictLookup]
-      .map((k) => String(k || '').trim())
-      .filter(Boolean);
-    for (const k of keys) {
-      if (!eastonInfoByKey.has(k)) eastonInfoByKey.set(k, info);
-    }
-
-    const lowTerm = term.toLowerCase();
-    if (!eastonByLowerTerm.has(lowTerm)) {
-      eastonByLowerTerm.set(lowTerm, info);
-    }
-
-    // Vínculo reverso dentro de easton.json ("personLookup" / "people")
-    const linkedPeople = [
-      ...asStringArray(rec.personLookup),
-      ...asStringArray(rec.people)
-    ];
-    if (linkedPeople.length) {
-      for (const pk of linkedPeople) {
-        const pIdx = resolvePersonIdx(pk);
-        if (pIdx >= 0) {
-          const eIdx = registerUsedEaston(info);
-          if (eIdx >= 0) personEastonSet[pIdx].add(eIdx);
-        }
-      }
-    }
-  }
-
-  // Conta homônimos por nome para só aplicar fallback nominal de Easton em nomes próprios únicos
-  const nameFrequency = new Map();
-  for (const rec of personRecords) {
-    const nm = String(rec.name || rec.displayTitle || '').trim().toLowerCase();
-    if (nm) nameFrequency.set(nm, (nameFrequency.get(nm) || 0) + 1);
-  }
-
-  for (let i = 0; i < personRecords.length; i++) {
-    const rec = personRecords[i];
-    const eTokens = [
-      ...asStringArray(rec.easton),
-      ...asStringArray(rec.eastonDict),
-      ...asStringArray(rec.dictText)
-    ];
-    for (const ek of eTokens) {
-      const info = eastonInfoByKey.get(ek);
-      if (info) {
-        const eIdx = registerUsedEaston(info);
-        if (eIdx >= 0) personEastonSet[i].add(eIdx);
-      }
-    }
-
-    // Fallback seguro: apenas nome próprio único (sem homônimos) se não veio link explícito
-    if (personEastonSet[i].size === 0) {
-      const baseName = String(rec.name || rec.displayTitle || '').trim();
-      const isProp = normalizeIsProperName(rec.isProperName, baseName) === 1;
-      const lowName = baseName.toLowerCase();
-      if (isProp && nameFrequency.get(lowName) === 1 && eastonByLowerTerm.has(lowName)) {
-        const eIdx = registerUsedEaston(eastonByLowerTerm.get(lowName));
-        if (eIdx >= 0) personEastonSet[i].add(eIdx);
-      }
-    }
-  }
-
-  // 6. Relações familiares bidirecionais completas
+  // 5. Relações familiares bidirecionais completas
   const fathersSet = Array.from({ length: personRecords.length }, () => new Set());
   const mothersSet = Array.from({ length: personRecords.length }, () => new Set());
   const spousesSet = Array.from({ length: personRecords.length }, () => new Set());
@@ -640,7 +528,6 @@ async function buildDataset() {
     }
   }
 
-  // Deduz irmãos via pais ou mães em comum (além dos explícitos)
   for (let pIdx = 0; pIdx < personRecords.length; pIdx++) {
     const kids = Array.from(childrenSet[pIdx]);
     if (kids.length < 2) continue;
@@ -652,12 +539,12 @@ async function buildDataset() {
     }
   }
 
-  // 7. Indexa verses.json nos dois sentidos (verses.people + people.verses)
+  // 6. Indexa verses.json nos dois sentidos (verses.people + people.verses)
   const verseByKey = new Map();
   const personVerseKeySet = Array.from({ length: personRecords.length }, () => new Set());
   const personVerses = Array.from({ length: personRecords.length }, () => []);
   const chaptersMap = {};
-  const chapterVerseSeen = new Map(); // `${b}:${c}:${v}` -> Set<pIdx>
+  const chapterVerseSeen = new Map();
   let totalLinks = 0;
 
   const linkPersonToVerse = (pIdx, parsed) => {
@@ -711,7 +598,6 @@ async function buildDataset() {
     }
   }
 
-  // Ordena versículos de cada pessoa e calcula distribuição por livro
   const personBookCounts = Array.from({ length: personRecords.length }, () => []);
   for (let i = 0; i < personVerses.length; i++) {
     personVerses[i].sort((a, b) => (a[0] - b[0]) || (a[1] - b[1]) || (a[2] - b[2]));
@@ -724,7 +610,7 @@ async function buildDataset() {
       .slice(0, MAX_BOOK_COUNTS);
   }
 
-  // 8. Monta tuplas compactas v3 + estatísticas de auditoria
+  // 7. Monta tuplas compactas v3 (sem textos em inglês do Easton) + auditoria
   const stats = {
     withGender: 0,
     properNames: 0,
@@ -737,7 +623,6 @@ async function buildDataset() {
     withBirthPlace: 0,
     withDeathPlace: 0,
     withGroups: 0,
-    withEaston: 0,
     withFamily: 0
   };
 
@@ -758,7 +643,6 @@ async function buildDataset() {
     const deathPlaceIdx = resolveUsedPlaceIdx(rec.deathPlace);
 
     const groupIndices = Array.from(personGroupsSet[i]).sort((a, b) => a - b);
-    const eastonIndices = Array.from(personEastonSet[i]).sort((a, b) => a - b);
 
     const explicitVerseCount = Number(rec.verseCount);
     const totalMentions = Math.max(
@@ -783,7 +667,6 @@ async function buildDataset() {
     if (birthPlaceIdx >= 0) stats.withBirthPlace++;
     if (deathPlaceIdx >= 0) stats.withDeathPlace++;
     if (groupIndices.length) stats.withGroups++;
-    if (eastonIndices.length) stats.withEaston++;
     if (fathers.length || mothers.length || spouses.length || children.length || siblings.length) {
       stats.withFamily++;
     }
@@ -807,8 +690,7 @@ async function buildDataset() {
       isProperName,                                // 15: 1 = nome próprio | 0 = anônimo/título
       birthPlaceIdx,                               // 16: índice em payload.places (-1 se ausente)
       deathPlaceIdx,                               // 17: índice em payload.places (-1 se ausente)
-      groupIndices,                                // 18: índices em payload.groups
-      eastonIndices                                // 19: índices em payload.easton
+      groupIndices                                 // 18: índices em payload.groups
     ];
   });
 
@@ -818,7 +700,6 @@ async function buildDataset() {
     people: peopleCompact,
     places: usedPlaces,
     groups: groupsCompact,
-    easton: usedEaston,
     chapters: chaptersMap
   };
 
@@ -830,7 +711,7 @@ async function buildDataset() {
   console.log(
     `[build-theographic-people] Gerado ${OUT_FILE} (${sizeKb} KB): ` +
     `${peopleCompact.length} pessoas, ${usedPlaces.length} lugares (nasc./morte), ` +
-    `${groupsCompact.length} grupos, ${usedEaston.length} verbetes Easton, ${totalLinks} ligações versículo↔pessoa.`
+    `${groupsCompact.length} grupos, ${totalLinks} ligações versículo↔pessoa.`
   );
   console.log(
     `[build-theographic-people] Auditoria de campos -> ` +
@@ -838,10 +719,9 @@ async function buildDataset() {
     `displayTitle:${stats.withDisplayTitle} | surname:${stats.withSurname} | alsoCalled:${stats.withAlsoCalled} | ` +
     `nascAno:${stats.withBirthYear} | morteAno:${stats.withDeathYear} | ` +
     `nascLocal:${stats.withBirthPlace} | morteLocal:${stats.withDeathPlace} | ` +
-    `grupos:${stats.withGroups} | easton:${stats.withEaston} | família:${stats.withFamily}`
+    `grupos:${stats.withGroups} | família:${stats.withFamily}`
   );
 
-  // Amostra rápida no log para conferência imediata no GitHub Actions
   const sampleNames = ['abraham', 'david', 'peter', 'paul'];
   for (const target of sampleNames) {
     const found = peopleCompact
@@ -853,7 +733,7 @@ async function buildDataset() {
       const gr = found[18].map((g) => groupsCompact[g][0]).join(', ') || '—';
       console.log(
         `[build-theographic-people] Teste ${found[0]}: anos=${found[2] ?? '?'}..${found[3] ?? '?'} | ` +
-        `nasc=${bp} | morte=${dp} | grupos=[${gr}] | menções=${found[9]} | easton=${found[19].length}`
+        `nasc=${bp} | morte=${dp} | grupos=[${gr}] | menções=${found[9]}`
       );
     }
   }
