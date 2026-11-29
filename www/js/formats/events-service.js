@@ -43,6 +43,13 @@ function normalizeAscii(str) {
     .trim();
 }
 
+function stripPlaceQualifier(str) {
+  return String(str || '')
+    .replace(/\s*\([^)]*\)\s*$/g, '')
+    .replace(/\s+\d+$/g, '')
+    .trim();
+}
+
 function formatRangeLabel(book, startChap, startVerse, endChap, endVerse) {
   const abbr = SHORT_BOOK_ABBR[book] || String(book);
   if (startChap === endChap) {
@@ -139,6 +146,18 @@ function hydrateEventsPayload(payload) {
       })
       .filter(Boolean);
 
+    const locationNormSet = new Set();
+    for (const loc of locations) {
+      const nPt = normalizeAscii(loc.name);
+      const nPtBase = normalizeAscii(stripPlaceQualifier(loc.name));
+      const nOrig = normalizeAscii(loc.originalName);
+      const nOrigBase = normalizeAscii(stripPlaceQualifier(loc.originalName));
+      if (nPt) locationNormSet.add(nPt);
+      if (nPtBase) locationNormSet.add(nPtBase);
+      if (nOrig) locationNormSet.add(nOrig);
+      if (nOrigBase) locationNormSet.add(nOrigBase);
+    }
+
     const predecessorIds = (Array.isArray(tuple[8]) ? tuple[8] : [])
       .map((idx) => toInt(idx, -1) + 1)
       .filter((id) => id > 0);
@@ -178,6 +197,7 @@ function hydrateEventsPayload(payload) {
       locations,
       predecessorIds,
       successorIds,
+      _locationNormSet: locationNormSet,
       _searchHay: normalizeAscii(searchParts.join(' '))
     });
   }
@@ -280,6 +300,70 @@ function getRawEventById(eventId) {
   const eid = toInt(eventId, 0);
   if (eid <= 0 || eid > eventsList.length) return null;
   return eventsList[eid - 1] || null;
+}
+
+function buildPlaceMatchSet(placeOrName) {
+  const names = new Set();
+  const addName = (val) => {
+    const clean = String(val || '').trim();
+    if (!clean) return;
+    const norm = normalizeAscii(clean);
+    if (norm) names.add(norm);
+    const base = normalizeAscii(stripPlaceQualifier(clean));
+    if (base) names.add(base);
+  };
+
+  if (typeof placeOrName === 'string') {
+    addName(placeOrName);
+    const pt = translatePlaceName(placeOrName);
+    if (pt) addName(pt);
+  } else if (placeOrName && typeof placeOrName === 'object') {
+    addName(placeOrName.name);
+    addName(placeOrName.nameEn);
+    addName(placeOrName.originalName);
+    addName(placeOrName.enName);
+    if (Array.isArray(placeOrName.aliases)) {
+      for (const al of placeOrName.aliases) {
+        addName(al);
+      }
+    }
+  }
+
+  return names;
+}
+
+export async function getEventsForPlace(placeOrName, { limit = 40 } = {}) {
+  const ready = await ensureTheographicEventsLoaded();
+  if (!ready) {
+    return { events: [], total: 0 };
+  }
+
+  const targetNames = buildPlaceMatchSet(placeOrName);
+  if (!targetNames.size) {
+    return { events: [], total: 0 };
+  }
+
+  const maxItems = Math.max(5, Math.min(toInt(limit, 40), 200));
+  const matched = [];
+
+  for (const ev of eventsList) {
+    if (!ev || !ev._locationNormSet || !ev._locationNormSet.size) continue;
+    let hit = false;
+    for (const candidate of targetNames) {
+      if (ev._locationNormSet.has(candidate)) {
+        hit = true;
+        break;
+      }
+    }
+    if (hit) {
+      matched.push(ev);
+    }
+  }
+
+  return {
+    events: matched.slice(0, maxItems).map(toEventSummary),
+    total: matched.length
+  };
 }
 
 export async function getChapterEventsMap(book, chapter) {
