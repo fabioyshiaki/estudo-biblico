@@ -57,12 +57,13 @@ function stripHtmlToPlainText(raw) {
     .trim();
 }
 
-function cleanOverlayAttribution(raw, fallback = '') {
-  const plain = stripHtmlToPlainText(raw)
-    .replace(/^map\s+overlay\s+from\s+/i, '')
-    .replace(/^overlay\s+from\s+/i, '')
+function formatCleanOverlayAttribution(raw) {
+  const plain = stripHtmlToPlainText(raw);
+  if (!plain) return '';
+  return plain
+    .replace(/^(?:map\s+)?overlay\s+from\s*:?\s*/i, '')
+    .replace(/\s+/g, ' ')
     .trim();
-  return plain || stripHtmlToPlainText(fallback);
 }
 
 function normalizeAscii(str) {
@@ -74,7 +75,7 @@ function normalizeAscii(str) {
 
 function getModuleDisplayName(mod) {
   if (!mod) return 'Atlas';
-  return stripHtmlToPlainText(mod.title || mod.name || mod.abbreviation || mod.fileName) || 'Atlas';
+  return stripHtmlToPlainText(mod.title || mod.name || mod.abbreviation || mod.fileName || 'Atlas') || 'Atlas';
 }
 
 function formatCoord(lat, lng) {
@@ -483,12 +484,13 @@ export function openMapViewerModal({
     const placesBtn = document.getElementById('map-btn-places');
     const idxBtn = document.getElementById('map-btn-index');
     const dirBtn = document.getElementById('map-btn-folder');
+    const cleanOverlayTitle = currentOverlayEntry ? stripHtmlToPlainText(currentOverlayEntry.title) : '';
 
     if (titleEl) {
       if (focusedPin && focusedPin.name) {
         titleEl.textContent = focusedPin.name;
-      } else if (currentOverlayEntry && currentOverlayEntry.title) {
-        titleEl.textContent = stripHtmlToPlainText(currentOverlayEntry.title);
+      } else if (cleanOverlayTitle) {
+        titleEl.textContent = cleanOverlayTitle;
       } else {
         titleEl.textContent = 'Mapas Bíblicos';
       }
@@ -499,8 +501,8 @@ export function openMapViewerModal({
       if (markerInfo && markerInfo.book) {
         parts.push(formatReference(markerInfo.book, markerInfo.chapter, markerInfo.verse));
       }
-      if (currentOverlayEntry && currentOverlayEntry.title) {
-        parts.push(stripHtmlToPlainText(currentOverlayEntry.title));
+      if (cleanOverlayTitle) {
+        parts.push(cleanOverlayTitle);
       } else if (modules.length) {
         parts.push(`${modules.length} atlas disponíveis`);
       } else {
@@ -545,7 +547,8 @@ export function openMapViewerModal({
           activePins.map((loc, idx) => {
             const isCur = focusedPin && focusedPin.name === loc.name;
             return (
-              `<button type="button" class="map-loc-pill${isCur ? ' is-active' : ''}" data-pin-idx="${idx}">` + `&#128205; ${escapeHtml(loc.name)}` +
+              `<button type="button" class="map-loc-pill${isCur ? ' is-active' : ''}" data-pin-idx="${idx}">` +
+                `&#128205; ${escapeHtml(loc.name)}` +
               '</button>'
             );
           }).join('') +
@@ -667,7 +670,7 @@ export function openMapViewerModal({
 
       drawer.querySelector('#map-refresh-dir-btn')?.addEventListener('click', async () => {
         await reloadModules({ notifyParent: true });
-        eventBus.emit(EVENTS.TOAST, `${modules.length} atlas e${photoModules.length} coleção(ões) de fotos.`);
+        eventBus.emit(EVENTS.TOAST, `${modules.length} atlas e ${photoModules.length} coleção(ões) de fotos.`);
       });
 
       drawer.querySelector('#map-manual-dir-form')?.addEventListener('submit', async (ev) => {
@@ -691,13 +694,14 @@ export function openMapViewerModal({
       const q = normalizeAscii(placeFilterText).trim();
       const filteredPlaces = allPlaces.filter((p) => {
         if (!q) return true;
-        return normalizeAscii(`${p.name} ${p.info \vert{}\vert{} ''}${(p.aliases || []).join(' ')}`).includes(q);
+        return normalizeAscii(`${p.name} ${p.info || ''} ${(p.aliases || []).join(' ')}`).includes(q);
       });
 
       const itemsHtml = filteredPlaces.slice(0, 60).map((p, idx) => {
         const isCur = focusedPin && focusedPin.name === p.name;
         return (
-          `<button type="button" class="map-index-item${isCur ? ' is-active' : ''}" data-place-pos="${idx}">` + `<span>&#128205; ${escapeHtml(p.name)}</span>` +
+          `<button type="button" class="map-index-item${isCur ? ' is-active' : ''}" data-place-pos="${idx}">` +
+            `<span>&#128205; ${escapeHtml(p.name)}</span>` +
             `<span class="map-index-sub">${escapeHtml(formatCoord(p.lat, p.lng))}</span>` +
           '</button>'
         );
@@ -711,3 +715,857 @@ export function openMapViewerModal({
             id="map-place-search-input"
             value="${escapeHtml(placeFilterText)}"
             placeholder="Buscar cidade, monte, rio ou região bíblica..."
+            autocomplete="off"
+          />
+        </div>
+        <div class="map-index-list" id="map-places-list">
+          ${itemsHtml || '<div style="font-size:14.5px;color:var(--map-muted);padding:8px;">Nenhum local encontrado.</div>'}
+        </div>
+      `;
+
+      const placeInput = drawer.querySelector('#map-place-search-input');
+      placeInput?.addEventListener('input', () => {
+        placeFilterText = placeInput.value || '';
+        renderDrawer();
+      });
+
+      drawer.querySelector('#map-places-list')?.addEventListener('click', async (ev) => {
+        const btn = ev.target.closest('[data-place-pos]');
+        if (!btn) return;
+        const pos = Number(btn.getAttribute('data-place-pos'));
+        const place = filteredPlaces[pos];
+        if (!place) return;
+
+        openDrawer = '';
+        focusedPin = place;
+        if (!activePins.some((p) => p.name === place.name)) {
+          activePins = [place];
+        }
+        renderDrawersAndResize();
+        renderActivePinsOnLeaflet();
+        refreshFocusedPinPhotoCount();
+        if (leafletMap && viewMode === 'geo') {
+          leafletMap.setView([place.lat, place.lng], 6, { animate: true });
+        }
+
+        const recs = await resolveOverlaysForPlace(place);
+        if (isClosed) return;
+        recommendedMaps = recs;
+        renderVerseStrip();
+        if (recs.length) {
+          const best = recs[0];
+          await loadOverlayEntry({
+            modulePath: best.modulePath,
+            id: best.id,
+            rowid: best.rowid,
+            title: best.title
+          });
+        }
+      });
+      return;
+    }
+
+    // Gaveta de Mapas Históricos (apenas cartografia real; fotos ficam em "📷 Fotos")
+    if (!modules.length) {
+      drawer.innerHTML = `
+        <div class="map-verse-tag">Nenhum atlas cartográfico encontrado na pasta atual.</div>
+        <div class="map-drawer-row">
+          <button type="button" class="primary-btn" id="map-no-mod-folder">Escolher pasta de mapas</button>
+          ${photoModules.length ? '<button type="button" class="secondary-btn" id="map-go-photos-btn">Abrir Fotos e Ilustrações</button>' : ''}
+        </div>
+      `;
+      drawer.querySelector('#map-no-mod-folder')?.addEventListener('click', () => {
+        openDrawer = 'folder';
+        renderDrawersAndResize();
+      });
+      drawer.querySelector('#map-go-photos-btn')?.addEventListener('click', openPhotosForFocusedPin);
+      return;
+    }
+
+    const atlasOptionsHtml = modules.map((m) => {
+      const geoTag = m.hasGeoBounds ? ' • Geo' : '';
+      const label = `${getModuleDisplayName(m)} (${m.mapCount || 0}${geoTag})`;
+      return `<option value="${escapeHtml(m.path)}"${m.path === activeModulePath ? ' selected' : ''}>${escapeHtml(label)}</option>`;
+    }).join('');
+
+    const cleanQ = normalizeAscii(mapFilterText).trim();
+    const allFiltered = Array.isArray(globalSearchResults)
+      ? globalSearchResults
+      : activeIndex
+          .filter((it) => it.hasImage !== false && !isTocTitle(it.title))
+          .filter((it) => !cleanQ || normalizeAscii(`${it.title} ${it.tags || ''}`).includes(cleanQ))
+          .map((it) => ({
+            ...it,
+            modulePath: activeModulePath,
+            moduleTitle: ''
+          }));
+
+    const listItems = allFiltered.slice(0, visibleMapListLimit);
+    const remainingCount = Math.max(0, allFiltered.length - listItems.length);
+
+    const itemsHtml = listItems.length
+      ? listItems.map((it, idx) => {
+          const isCur = Boolean(
+            currentOverlayEntry &&
+            currentOverlayEntry.modulePath === it.modulePath &&
+            Number(currentOverlayEntry.rowid) === Number(it.rowid)
+          );
+          const subTag = stripHtmlToPlainText(it.moduleTitle) || (isValidGeoBounds(it.bounds) ? 'Georreferenciado' : 'Atlas');
+          const cleanLabel = stripHtmlToPlainText(it.title || it.id || `Mapa ${it.rowid}`);
+          return (
+            `<button type="button" class="map-index-item${isCur ? ' is-active' : ''}" data-map-idx-pos="${idx}">` +
+              `<span>${escapeHtml(cleanLabel)}</span>` +
+              `<span class="map-index-sub">${escapeHtml(subTag)}</span>` +
+            '</button>'
+          );
+        }).join('')
+      : '<div style="font-size:14.5px;color:var(--map-muted);padding:10px 4px;">Nenhum mapa de imagem encontrado para este filtro.</div>';
+
+    drawer.innerHTML = `
+      <select class="map-select" id="map-atlas-select" aria-label="Escolher módulo de atlas">
+        ${atlasOptionsHtml}
+      </select>
+      <form class="map-drawer-row" id="map-idx-search-form">
+        <input
+          type="search"
+          class="map-text-input"
+          id="map-idx-search-input"
+          value="${escapeHtml(mapFilterText)}"
+          placeholder="Filtrar mapas ou buscar em todos os atlas..."
+          autocomplete="off"
+        />
+        <button type="submit" class="secondary-btn">Todos</button>
+        ${currentOverlayEntry ? '<button type="button" class="secondary-btn" id="map-clear-overlay-btn">Remover</button>' : ''}
+      </form>
+      <div class="map-index-list" id="map-index-list">${itemsHtml}</div>
+      ${remainingCount > 0 ? `<button type="button" class="secondary-btn" id="map-load-more-btn">Carregar mais (${remainingCount} restantes)</button>` : ''}
+    `;
+
+    drawer.querySelector('#map-atlas-select')?.addEventListener('change', async (ev) => {
+      const nextPath = ev.target.value;
+      if (!nextPath || nextPath === activeModulePath) return;
+      activeModulePath = nextPath;
+      setSavedActiveMapModulePath(nextPath);
+      globalSearchResults = null;
+      visibleMapListLimit = MAP_LIST_PAGE_SIZE;
+      activeIndex = await getMapModuleIndex(nextPath);
+      if (!isClosed) renderDrawer();
+    });
+
+    const searchInput = drawer.querySelector('#map-idx-search-input');
+    searchInput?.addEventListener('input', () => {
+      mapFilterText = searchInput.value || '';
+      globalSearchResults = null;
+      visibleMapListLimit = MAP_LIST_PAGE_SIZE;
+      renderDrawer();
+    });
+
+    drawer.querySelector('#map-idx-search-form')?.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const q = searchInput ? searchInput.value.trim() : '';
+      mapFilterText = q;
+      visibleMapListLimit = MAP_LIST_PAGE_SIZE;
+      if (!q) {
+        globalSearchResults = null;
+        renderDrawer();
+        return;
+      }
+      globalSearchResults = await searchMaps(q, { limit: 35, kind: 'map' });
+      if (!isClosed) renderDrawer();
+    });
+
+    drawer.querySelector('#map-clear-overlay-btn')?.addEventListener('click', () => {
+      openDrawer = '';
+      clearOverlay();
+      renderDrawersAndResize();
+    });
+
+    drawer.querySelector('#map-load-more-btn')?.addEventListener('click', () => {
+      visibleMapListLimit += MAP_LIST_PAGE_SIZE;
+      renderDrawer();
+    });
+
+    drawer.querySelector('#map-index-list')?.addEventListener('click', (ev) => {
+      const btn = ev.target.closest('[data-map-idx-pos]');
+      if (!btn) return;
+      const pos = Number(btn.getAttribute('data-map-idx-pos'));
+      const chosen = listItems[pos];
+      if (!chosen) return;
+      openDrawer = '';
+      renderDrawersAndResize();
+      loadOverlayEntry({
+        modulePath: chosen.modulePath || activeModulePath,
+        id: chosen.id,
+        rowid: chosen.rowid,
+        title: chosen.title
+      });
+    });
+  }
+
+  function renderDrawersAndResize() {
+    updateHeader();
+    renderVerseStrip();
+    renderDrawer();
+    renderLayersPopover();
+    window.requestAnimationFrame(() => {
+      if (leafletMap) leafletMap.invalidateSize();
+    });
+  }
+
+  function renderLayersPopover() {
+    const pop = document.getElementById('map-layers-popover');
+    const btn = document.getElementById('map-layers-btn');
+    if (btn) btn.classList.toggle('is-active', showLayersPopover);
+    if (!pop) return;
+
+    if (!showLayersPopover) {
+      pop.classList.add('hidden');
+      pop.innerHTML = '';
+      return;
+    }
+
+    pop.classList.remove('hidden');
+    const baseBtns = BASE_MAP_LAYERS.map((layer) => (
+      `<button type="button" class="map-layer-opt${layer.id === uiPrefs.baseLayerId ? ' is-active' : ''}" data-base-layer="${layer.id}">` +
+        `<span>${layer.id === uiPrefs.baseLayerId ? '&#9679;' : '&#9675;'}</span>` +
+        `<span>${escapeHtml(layer.name)}</span>` +
+      '</button>'
+    )).join('');
+
+    pop.innerHTML = `
+      <div class="map-layers-heading">Mapa Base</div>
+      ${baseBtns}
+      <div class="map-layers-heading" style="margin-top:6px;">Marcadores</div>
+      <button type="button" class="map-layer-opt${uiPrefs.showAllPins ? ' is-active' : ''}" id="map-toggle-all-pins">
+        <span>${uiPrefs.showAllPins ? '&#9745;' : '&#9744;'}</span>
+        <span>Mostrar todos os locais (${allPlaces.length})</span>
+      </button>
+    `;
+
+    pop.querySelectorAll('[data-base-layer]').forEach((optBtn) => {
+      optBtn.addEventListener('click', () => {
+        const nextId = optBtn.getAttribute('data-base-layer');
+        uiPrefs = saveMapUiPrefs({ baseLayerId: nextId });
+        applyBaseLayerToLeaflet();
+        updateAttributionBar();
+        renderLayersPopover();
+      });
+    });
+
+    pop.querySelector('#map-toggle-all-pins')?.addEventListener('click', () => {
+      uiPrefs = saveMapUiPrefs({ showAllPins: !uiPrefs.showAllPins });
+      renderAllPlacesLayer();
+      renderLayersPopover();
+    });
+  }
+
+  function syncOpacityBar() {
+    const bar = document.getElementById('map-opacity-bar');
+    const toggleBtn = document.getElementById('map-overlay-toggle');
+    const slider = document.getElementById('map-opacity-slider');
+    const valEl = document.getElementById('map-opacity-val');
+
+    const hasImg = Boolean(
+      currentOverlayEntry &&
+      Array.isArray(currentOverlayEntry.images) &&
+      currentOverlayEntry.images.length > 0
+    );
+
+    if (!bar) return;
+    bar.classList.toggle('hidden', !hasImg || viewMode !== 'geo');
+
+    const pct = Math.round(uiPrefs.overlayOpacity * 100);
+    if (toggleBtn) {
+      toggleBtn.textContent = uiPrefs.overlayVisible ? 'Mapa ON' : 'Mapa OFF';
+      toggleBtn.classList.toggle('is-active', uiPrefs.overlayVisible);
+    }
+    if (slider) {
+      slider.value = String(pct);
+    }
+    if (valEl) {
+      valEl.textContent = `${pct}%`;
+    }
+  }
+
+  function updateAttributionBar() {
+    const attribEl = document.getElementById('map-attrib-text');
+    const modeBtn = document.getElementById('map-mode-toggle');
+    const hasImg = Boolean(
+      currentOverlayEntry &&
+      Array.isArray(currentOverlayEntry.images) &&
+      currentOverlayEntry.images.length > 0
+    );
+
+    if (modeBtn) {
+      modeBtn.classList.toggle('hidden', !hasImg);
+      modeBtn.textContent = viewMode === 'geo' ? 'Imagem' : 'Mapa';
+      modeBtn.classList.toggle('is-active', viewMode === 'image');
+    }
+
+    if (!attribEl) return;
+
+    const baseCfg = getActiveBaseLayerConfig();
+    const parts = [];
+    if (currentOverlayEntry) {
+      const cleanAttrib = formatCleanOverlayAttribution(currentOverlayEntry.attribution);
+      const cleanTitle = stripHtmlToPlainText(currentOverlayEntry.title);
+      const srcLabel = cleanAttrib || cleanTitle || 'Sobreposição';
+      parts.push(`Sobreposição: ${escapeHtml(srcLabel)}`);
+      parts.push('<button type="button" class="map-attrib-link" data-info-open="map">(Mapa Info)</button>');
+    }
+    if (focusedPin) {
+      parts.push('<button type="button" class="map-attrib-link" data-info-open="location">(Informação de localização)</button>');
+    }
+    if (!leafletUnavailable && viewMode === 'geo' && baseCfg && baseCfg.attribution) {
+      parts.push(baseCfg.attribution);
+    }
+
+    attribEl.innerHTML = parts.join(' &bull; ');
+    attribEl.querySelectorAll('[data-info-open]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const nextMode = b.getAttribute('data-info-open');
+        infoCardMode = infoCardMode === nextMode ? '' : nextMode;
+        renderInfoCard();
+      });
+    });
+  }
+
+  function renderInfoCard() {
+    const card = document.getElementById('map-info-card');
+    if (!card) return;
+
+    if (!infoCardMode) {
+      card.classList.add('hidden');
+      card.innerHTML = '';
+      return;
+    }
+
+    let heading = '';
+    let bodyHtml = '';
+
+    if (infoCardMode === 'location' && focusedPin) {
+      heading = focusedPin.name;
+      const photoActionHtml = photoModules.length
+        ? `<div style="margin-top:10px;"><button type="button" class="primary-btn" id="map-info-open-photos">&#128247; Ver fotos${focusedPlacePhotoCount > 0 ? ` (${focusedPlacePhotoCount})` : ''}</button></div>`
+        : '';
+      bodyHtml = `
+        <div>${escapeHtml(focusedPin.info || 'Localização bíblica cadastrada no atlas.')}</div>
+        <div style="margin-top:6px;font-size:13px;color:var(--map-muted);">
+          Coordenadas: ${escapeHtml(formatCoord(focusedPin.lat, focusedPin.lng))}
+        </div>
+        ${photoActionHtml}
+      `;
+    } else if (infoCardMode === 'map' && currentOverlayEntry) {
+      const b = currentOverlayEntry.resolvedBounds;
+      const geoStatus = b && b.exact
+        ? 'Coordenadas geográficas exatas (tabela map do módulo)'
+        : 'Enquadramento estimado automaticamente pelo título do mapa';
+      const cleanAttrib = formatCleanOverlayAttribution(currentOverlayEntry.attribution);
+      heading = stripHtmlToPlainText(currentOverlayEntry.title) || 'Informações do Mapa';
+      bodyHtml = `
+        ${cleanAttrib ? `<div style="margin-bottom:4px;">${escapeHtml(cleanAttrib)}</div>` : ''}
+        <div style="font-size:13px;color:var(--map-muted);">${escapeHtml(geoStatus)}</div>
+        ${b ? `<div style="margin-top:4px;font-size:12.5px;color:var(--map-muted);">Limites: S ${b.south.toFixed(2)}° • O ${b.west.toFixed(2)}° • N ${b.north.toFixed(2)}° • L ${b.east.toFixed(2)}°</div>` : ''}
+      `;
+    } else {
+      card.classList.add('hidden');
+      return;
+    }
+
+    card.classList.remove('hidden');
+    card.innerHTML = `
+      <div class="map-info-card-head">
+        <strong>${escapeHtml(heading)}</strong>
+        <button type="button" class="map-ctrl-btn" id="map-info-close">&times;</button>
+      </div>
+      ${bodyHtml}
+    `;
+    card.querySelector('#map-info-close')?.addEventListener('click', () => {
+      infoCardMode = '';
+      renderInfoCard();
+    });
+    card.querySelector('#map-info-open-photos')?.addEventListener('click', openPhotosForFocusedPin);
+  }
+
+  function applyBaseLayerToLeaflet() {
+    if (!leafletMap || !window.L) return;
+    if (baseTileLayer) {
+      try {
+        leafletMap.removeLayer(baseTileLayer);
+      } catch (err) {
+        // Ignora
+      }
+      baseTileLayer = null;
+    }
+
+    const cfg = getActiveBaseLayerConfig();
+    if (!cfg || !cfg.url) return;
+
+    const opts = {
+      maxZoom: cfg.maxZoom || 18,
+      attribution: cfg.attribution || ''
+    };
+    if (cfg.subdomains) {
+      opts.subdomains = cfg.subdomains;
+    }
+    baseTileLayer = window.L.tileLayer(cfg.url, opts).addTo(leafletMap);
+  }
+
+  function createPinIcon(isSecondary = false) {
+    if (!window.L) return null;
+    return window.L.divIcon({
+      className: 'map-bible-pin',
+      html: `<div class="map-bible-pin-dot${isSecondary ? ' map-bible-pin-dot--secondary' : ''}"></div>`,
+      iconSize: isSecondary ? [11, 11] : [15, 15],
+      iconAnchor: isSecondary ? [5.5, 5.5] : [7.5, 7.5]
+    });
+  }
+
+  function renderActivePinsOnLeaflet() {
+    if (!leafletMap || !window.L) return;
+    if (activePinsLayer) {
+      activePinsLayer.clearLayers();
+    } else {
+      activePinsLayer = window.L.layerGroup().addTo(leafletMap);
+    }
+
+    for (const loc of activePins) {
+      if (!Number.isFinite(Number(loc.lat)) || !Number.isFinite(Number(loc.lng))) continue;
+      const marker = window.L.marker([loc.lat, loc.lng], {
+        icon: createPinIcon(false),
+        zIndexOffset: 500
+      });
+      marker.bindTooltip(escapeHtml(loc.name), {
+        permanent: true,
+        direction: 'bottom',
+        offset: [0, 8],
+        className: 'map-pin-tooltip'
+      });
+      marker.on('click', () => {
+        focusedPin = loc;
+        infoCardMode = 'location';
+        updateHeader();
+        renderVerseStrip();
+        renderInfoCard();
+        refreshFocusedPinPhotoCount();
+      });
+      marker.addTo(activePinsLayer);
+    }
+  }
+
+  function renderAllPlacesLayer() {
+    if (!leafletMap || !window.L) return;
+    if (allPinsLayer) {
+      allPinsLayer.clearLayers();
+    } else {
+      allPinsLayer = window.L.layerGroup().addTo(leafletMap);
+    }
+
+    if (!uiPrefs.showAllPins) return;
+
+    const activeNames = new Set(activePins.map((p) => p.name));
+    for (const place of allPlaces) {
+      if (activeNames.has(place.name)) continue;
+      const m = window.L.marker([place.lat, place.lng], {
+        icon: createPinIcon(true),
+        zIndexOffset: 100
+      });
+      m.bindTooltip(escapeHtml(place.name), {
+        direction: 'top',
+        offset: [0, -6],
+        className: 'map-pin-tooltip'
+      });
+      m.on('click', () => {
+        focusedPin = place;
+        infoCardMode = 'location';
+        updateHeader();
+        renderInfoCard();
+        refreshFocusedPinPhotoCount();
+      });
+      m.addTo(allPinsLayer);
+    }
+  }
+
+  function applyOverlayToLeaflet() {
+    if (!leafletMap || !window.L) return;
+    if (imageOverlayLayer) {
+      try {
+        leafletMap.removeLayer(imageOverlayLayer);
+      } catch (err) {
+        // Ignora
+      }
+      imageOverlayLayer = null;
+    }
+
+    if (!currentOverlayEntry || !Array.isArray(currentOverlayEntry.images) || !currentOverlayEntry.images.length) {
+      return;
+    }
+
+    const img = currentOverlayEntry.images[0];
+    const b = currentOverlayEntry.resolvedBounds;
+    if (!img || !img.url || !isValidGeoBounds(b)) return;
+
+    const bounds = [[b.south, b.west], [b.north, b.east]];
+    imageOverlayLayer = window.L.imageOverlay(img.url, bounds, {
+      opacity: uiPrefs.overlayVisible ? uiPrefs.overlayOpacity : 0,
+      interactive: false
+    }).addTo(leafletMap);
+  }
+
+  function focusMapOnPinsAndOverlay({ preferPin = false } = {}) {
+    if (!leafletMap || !window.L) return;
+
+    if (preferPin && focusedPin && Number.isFinite(Number(focusedPin.lat))) {
+      leafletMap.setView([focusedPin.lat, focusedPin.lng], 6, { animate: true });
+      return;
+    }
+
+    const b = currentOverlayEntry && currentOverlayEntry.resolvedBounds;
+    if (b && isValidGeoBounds(b)) {
+      if (focusedPin && isPointInBounds(focusedPin.lat, focusedPin.lng, b)) {
+        const spanLat = b.north - b.south;
+        const spanLng = b.east - b.west;
+        if (spanLat > 16 || spanLng > 22) {
+          leafletMap.setView([focusedPin.lat, focusedPin.lng], 5, { animate: false });
+        } else {
+          leafletMap.fitBounds([[b.south, b.west], [b.north, b.east]], { padding: [18, 18], maxZoom: 9 });
+        }
+        return;
+      }
+      if (!markerInfo) {
+        leafletMap.fitBounds([[b.south, b.west], [b.north, b.east]], { padding: [18, 18], maxZoom: 9 });
+        return;
+      }
+    }
+
+    if (activePins.length > 1) {
+      const latLngs = activePins
+        .filter((p) => Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lng)))
+        .map((p) => [p.lat, p.lng]);
+      if (latLngs.length > 1) {
+        leafletMap.fitBounds(latLngs, { padding: [46, 46], maxZoom: 8 });
+        return;
+      }
+    }
+
+    if (focusedPin && Number.isFinite(Number(focusedPin.lat))) {
+      leafletMap.setView([focusedPin.lat, focusedPin.lng], 6, { animate: false });
+    }
+  }
+
+  function clearOverlay() {
+    currentOverlayEntry = null;
+    applyOverlayToLeaflet();
+    if (viewMode === 'image' && !leafletUnavailable) {
+      viewMode = 'geo';
+    }
+    syncViewMode();
+    updateHeader();
+    renderVerseStrip();
+    syncOpacityBar();
+    updateAttributionBar();
+    if (infoCardMode === 'map') {
+      infoCardMode = '';
+      renderInfoCard();
+    }
+  }
+
+  function applyRawTransform() {
+    const imgEl = document.getElementById('map-raw-img');
+    const stageEl = document.getElementById('map-raw-stage');
+    if (!imgEl || !stageEl) return;
+    if (rawZoom <= 1.02) {
+      rawZoom = 1;
+      rawPanX = 0;
+      rawPanY = 0;
+    } else {
+      const maxX = Math.max(0, (stageEl.clientWidth * (rawZoom - 1)) / 2 + 120);
+      const maxY = Math.max(0, (stageEl.clientHeight * (rawZoom - 1)) / 2 + 120);
+      rawPanX = Math.max(-maxX, Math.min(maxX, rawPanX));
+      rawPanY = Math.max(-maxY, Math.min(maxY, rawPanY));
+    }
+    imgEl.style.transform = `translate3d(${rawPanX.toFixed(1)}px, ${rawPanY.toFixed(1)}px, 0) scale(${rawZoom.toFixed(3)})`;
+  }
+
+  function setRawZoom(next) {
+    rawZoom = Math.max(1, Math.min(6, Number(next) || 1));
+    applyRawTransform();
+  }
+
+  function resetRawTransform() {
+    rawZoom = 1;
+    rawPanX = 0;
+    rawPanY = 0;
+    applyRawTransform();
+  }
+
+  function renderRawImageStage() {
+    const rawStage = document.getElementById('map-raw-stage');
+    if (!rawStage) return;
+    const img = currentOverlayEntry && currentOverlayEntry.images && currentOverlayEntry.images[0];
+    if (!img || !img.url) {
+      rawStage.innerHTML = '<div style="padding:20px;text-align:center;font-size:15px;color:var(--map-muted);">Selecione um mapa no botão <strong>&#9776; Mapas</strong>.</div>';
+      return;
+    }
+    const cleanTitle = stripHtmlToPlainText(currentOverlayEntry.title) || 'Mapa';
+    rawStage.innerHTML = `<img id="map-raw-img" class="map-stage-img" src="${escapeHtml(img.url)}" alt="${escapeHtml(cleanTitle)}" draggable="false" />`;
+    resetRawTransform();
+
+    let dragging = false;
+    let pinching = false;
+    let dragStartX = 0;
+    let dragStartY = 0;
+    let startPanX = 0;
+    let startPanY = 0;
+    let pinchDist = 0;
+    let pinchScale = 1;
+    let lastTap = 0;
+
+    rawStage.ontouchstart = (ev) => {
+      if (ev.touches.length === 2) {
+        ev.preventDefault();
+        dragging = false;
+        pinching = true;
+        pinchDist = Math.hypot(
+          ev.touches[1].clientX - ev.touches[0].clientX,
+          ev.touches[1].clientY - ev.touches[0].clientY
+        );
+        pinchScale = rawZoom;
+      } else if (ev.touches.length === 1) {
+        const now = Date.now();
+        if (now - lastTap < 280) {
+          ev.preventDefault();
+          lastTap = 0;
+          setRawZoom(rawZoom > 1.2 ? 1 : 2.5);
+          return;
+        }
+        lastTap = now;
+        pinching = false;
+        dragging = true;
+        dragStartX = ev.touches[0].clientX;
+        dragStartY = ev.touches[0].clientY;
+        startPanX = rawPanX;
+        startPanY = rawPanY;
+      }
+    };
+
+    rawStage.ontouchmove = (ev) => {
+      if (pinching && ev.touches.length === 2) {
+        ev.preventDefault();
+        const dist = Math.hypot(
+          ev.touches[1].clientX - ev.touches[0].clientX,
+          ev.touches[1].clientY - ev.touches[0].clientY
+        );
+        if (pinchDist > 0) setRawZoom(pinchScale * (dist / pinchDist));
+      } else if (dragging && ev.touches.length === 1 && rawZoom > 1.02) {
+        ev.preventDefault();
+        rawPanX = startPanX + (ev.touches[0].clientX - dragStartX);
+        rawPanY = startPanY + (ev.touches[0].clientY - dragStartY);
+        applyRawTransform();
+      }
+    };
+
+    rawStage.ontouchend = () => {
+      dragging = false;
+      pinching = false;
+    };
+  }
+
+  function syncViewMode() {
+    const host = document.getElementById('map-leaflet-host');
+    const rawStage = document.getElementById('map-raw-stage');
+    const rightCtrl = document.getElementById('map-float-right');
+
+    const isImg = viewMode === 'image';
+    if (host) host.classList.toggle('hidden', isImg);
+    if (rawStage) rawStage.classList.toggle('hidden', !isImg);
+    if (rightCtrl) rightCtrl.classList.toggle('hidden', isImg);
+
+    if (isImg) {
+      showLayersPopover = false;
+      renderLayersPopover();
+      renderRawImageStage();
+    } else if (leafletMap) {
+      window.requestAnimationFrame(() => leafletMap.invalidateSize());
+    }
+
+    syncOpacityBar();
+    updateAttributionBar();
+  }
+
+  async function loadOverlayEntry({ modulePath, id = '', rowid = -1, title = '' }) {
+    if (!modulePath) return;
+    try {
+      if (modulePath !== activeModulePath) {
+        activeModulePath = modulePath;
+        setSavedActiveMapModulePath(modulePath);
+        activeIndex = await getMapModuleIndex(modulePath);
+      } else if (!activeIndex.length) {
+        activeIndex = await getMapModuleIndex(modulePath);
+      }
+
+      const entry = await getMapEntry({ modulePath, id, rowid, title });
+      if (isClosed) return;
+
+      if (!entry || !Array.isArray(entry.images) || !entry.images.length) {
+        eventBus.emit(EVENTS.TOAST, 'Esta entrada não contém imagem de mapa para sobrepor.');
+        return;
+      }
+
+      currentOverlayEntry = entry;
+      if (!uiPrefs.overlayVisible) {
+        uiPrefs = saveMapUiPrefs({ overlayVisible: true });
+      }
+
+      applyOverlayToLeaflet();
+      if (viewMode === 'image') {
+        renderRawImageStage();
+      } else {
+        focusMapOnPinsAndOverlay({ preferPin: false });
+      }
+
+      updateHeader();
+      renderVerseStrip();
+      syncOpacityBar();
+      updateAttributionBar();
+      if (infoCardMode === 'map') renderInfoCard();
+    } catch (err) {
+      if (isClosed) return;
+      appLogger.error('MAP_OVERLAY', 'Falha ao carregar imagem de sobreposição', err);
+      eventBus.emit(EVENTS.TOAST, err && err.message ? err.message : 'Erro ao abrir mapa.');
+    }
+  }
+
+  async function initLeafletEngine() {
+    const L = await ensureLeafletLoaded();
+    if (isClosed) return;
+
+    const host = document.getElementById('map-leaflet-host');
+    if (!L || !host) {
+      leafletUnavailable = true;
+      viewMode = 'image';
+      syncViewMode();
+      return;
+    }
+
+    leafletMap = L.map(host, {
+      center: [focusedPin.lat, focusedPin.lng],
+      zoom: 6,
+      minZoom: 2,
+      maxZoom: 18,
+      zoomControl: false,
+      attributionControl: false
+    });
+
+    leafletMap.on('click', () => {
+      if (showLayersPopover) {
+        showLayersPopover = false;
+        renderLayersPopover();
+      }
+      if (infoCardMode) {
+        infoCardMode = '';
+        renderInfoCard();
+      }
+    });
+
+    applyBaseLayerToLeaflet();
+    renderActivePinsOnLeaflet();
+    renderAllPlacesLayer();
+    applyOverlayToLeaflet();
+    focusMapOnPinsAndOverlay({ preferPin: false });
+    updateAttributionBar();
+  }
+
+  async function reloadModules({ notifyParent = false } = {}) {
+    if (!isMapReaderAvailable()) {
+      modules = [];
+      photoModules = [];
+      updateHeader();
+      renderVerseStrip();
+      updateAttributionBar();
+      return;
+    }
+
+    const dirInfo = await getMapDirectory();
+    dirPath = dirInfo.path || '';
+    const [listedMaps, listedPhotos] = await Promise.all([
+      listMapModules({ forceRefresh: true }),
+      listPhotoModules({ forceRefresh: false })
+    ]);
+    if (isClosed) return;
+
+    dirPath = listedMaps.dirPath || dirPath;
+    modules = listedMaps.modules || [];
+    photoModules = listedPhotos.modules || [];
+
+    if (notifyParent && typeof onMapsDirectoryChanged === 'function') {
+      onMapsDirectoryChanged({ dirPath, modules, photoModules });
+    }
+
+    refreshFocusedPinPhotoCount();
+
+    if (!modules.length) {
+      activeIndex = [];
+      recommendedMaps = [];
+      clearOverlay();
+      if (openDrawer === 'folder' || openDrawer === 'maps') renderDrawer();
+      return;
+    }
+
+    if (!modules.some((m) => m.path === activeModulePath)) {
+      activeModulePath = modules[0].path;
+      setSavedActiveMapModulePath(activeModulePath);
+    }
+
+    activeIndex = await getMapModuleIndex(activeModulePath);
+    if (isClosed) return;
+
+    const targetMarker = markerInfo || {
+      book: 0,
+      chapter: 0,
+      verse: 0,
+      nativeMaps: [],
+      locations: activePins
+    };
+    recommendedMaps = await resolveMapsForMarker(targetMarker);
+    if (isClosed) return;
+
+    updateHeader();
+    renderVerseStrip();
+    if (openDrawer === 'folder' || openDrawer === 'maps') renderDrawer();
+
+    if (recommendedMaps.length) {
+      const best = recommendedMaps[0];
+      await loadOverlayEntry({
+        modulePath: best.modulePath,
+        id: best.id,
+        rowid: best.rowid,
+        title: best.title
+      });
+    } else if (activeIndex.length) {
+      const firstImgMap = activeIndex.find((it) => it.hasImage !== false && !isTocTitle(it.title));
+      if (firstImgMap) {
+        await loadOverlayEntry({
+          modulePath: activeModulePath,
+          id: firstImgMap.id,
+          rowid: firstImgMap.rowid,
+          title: firstImgMap.title
+        });
+      }
+    }
+  }
+
+  renderShell();
+  updateHeader();
+  renderVerseStrip();
+  syncOpacityBar();
+  updateAttributionBar();
+
+  Promise.all([
+    initLeafletEngine(),
+    reloadModules({ notifyParent: false })
+  ]).catch((err) => {
+    appLogger.error('MAP_INIT', 'Erro ao inicializar aplicativo de mapas', err);
+    eventBus.emit(EVENTS.TOAST, err && err.message ? err.message : 'Erro ao inicializar mapas.');
+  });
+}
