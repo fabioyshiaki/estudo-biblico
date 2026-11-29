@@ -87,6 +87,11 @@ import {
   ensureXrefStyles
 } from '../ui/xref-modal.js';
 import {
+  openWordActionPopover,
+  closeWordActionPopover,
+  ensureWordActionStyles
+} from '../ui/word-action-popover.js';
+import {
   openLocationPickerModal,
   openFootnoteModal,
   openModalShell,
@@ -114,6 +119,24 @@ const SHORT_BOOK_ABBR = [
   'Fp', 'Cl', '1Ts', '2Ts', '1Tm', '2Tm', 'Tt', 'Fm', 'Hb', 'Tg',
   '1Pe', '2Pe', '1Jo', '2Jo', '3Jo', 'Jd', 'Ap'
 ];
+
+const CONTEXT_STOPWORDS = new Set([
+  'a', 'o', 'e', 'de', 'do', 'da', 'dos', 'das', 'em', 'no', 'na', 'nos', 'nas',
+  'um', 'uma', 'uns', 'umas', 'os', 'as', 'ao', 'aos', 'por', 'para', 'com', 'sem',
+  'que', 'se', 'ou', 'mas', 'nem', 'como', 'mais', 'muito', 'todo', 'toda', 'todos',
+  'este', 'esta', 'esse', 'essa', 'aquele', 'aquela', 'seu', 'sua', 'seus', 'suas',
+  'meu', 'minha', 'teu', 'tua', 'ele', 'ela', 'eles', 'elas', 'nos', 'vos',
+  'the', 'and', 'for', 'with', 'from', 'that', 'this', 'unto', 'into', 'upon',
+  'was', 'were', 'are', 'not', 'but', 'his', 'her', 'their', 'him', 'them', 'you',
+  'el', 'la', 'los', 'las', 'del', 'con', 'por', 'para', 'una', 'unos', 'unas', 'que',
+  'deus', 'god', 'senhor', 'lord', 'espirito', 'spirit', 'santo', 'holy',
+  'terra', 'earth', 'land', 'mar', 'sea', 'ceu', 'ceus', 'heaven', 'heavens',
+  'luz', 'light', 'dia', 'day', 'noite', 'night', 'agua', 'aguas', 'water', 'waters',
+  'homem', 'man', 'mulher', 'woman', 'filho', 'son', 'filha', 'daughter', 'pai', 'mae',
+  'casa', 'house', 'cidade', 'city', 'povo', 'people', 'rei', 'king', 'reino', 'kingdom',
+  'monte', 'mount', 'vale', 'rio', 'river', 'caminho', 'way', 'porta', 'templo', 'altar',
+  'inicio', 'principio', 'beginning', 'criou', 'created', 'disse', 'said', 'era', 'havia'
+]);
 
 let toastTimer = null;
 let savedBibleScrollTop = 0;
@@ -358,6 +381,7 @@ function syncModeChrome() {
   const isDict = mode === 'dictionary';
 
   closeShellPopover();
+  closeWordActionPopover();
 
   document.getElementById('strip-bible')?.classList.toggle('hidden', !isBible);
   document.getElementById('strip-commentary')?.classList.toggle('hidden', !isCmt);
@@ -475,6 +499,7 @@ async function syncDictionariesFromStore(baseModules = null) {
 
 function openMapsDialog(markerInfo = null, initialPlace = null) {
   closeShellPopover();
+  closeWordActionPopover();
   openMapViewerModal({
     markerInfo,
     initialPlace,
@@ -488,6 +513,7 @@ function openMapsDialog(markerInfo = null, initialPlace = null) {
 
 function openPhotosDialog({ markerInfo = null, initialPlace = null, initialQuery = '' } = {}) {
   closeShellPopover();
+  closeWordActionPopover();
   openPhotoViewerModal({
     markerInfo,
     initialPlace,
@@ -569,6 +595,187 @@ async function openPersonInDictionary(
   syncJumpBackButton();
 }
 
+async function openWordInDictionary(term, { cleanTerm = '', originVerse = 0 } = {}) {
+  const dicts = store.getDictionaries();
+  if (!dicts.length) {
+    showToast('Adicione um dicionário (.dct.mybible) em Configurações → Fontes.');
+    openSettingsModal({ initialTab: 'sources', initialKind: 'dictionary' });
+    return;
+  }
+
+  const candidates = [];
+  const pushCandidate = (val) => {
+    const clean = String(val || '').trim();
+    if (!clean) return;
+    if (!candidates.some((x) => x.toLowerCase() === clean.toLowerCase())) {
+      candidates.push(clean);
+    }
+  };
+
+  pushCandidate(term);
+  pushCandidate(cleanTerm);
+  if (!candidates.length) return;
+
+  rememberBibleScrollIfActive();
+  if (store.getActiveMode() === 'bible') {
+    pushCurrentBibleJumpOrigin(originVerse || store.getState().verse || 0);
+  }
+
+  if (store.getActiveMode() !== 'dictionary') {
+    suppressModeAutoLoad = true;
+    store.setActiveMode('dictionary');
+    suppressModeAutoLoad = false;
+  }
+
+  syncModeChrome();
+
+  let opened = null;
+  for (let i = 0; i < candidates.length; i++) {
+    const candidate = candidates[i];
+    const isLast = i === candidates.length - 1;
+    const hit = await openDictionaryEntry(candidate, {
+      pushHistory: true,
+      fallbackAll: true,
+      silentNotFound: !isLast
+    });
+    if (hit) {
+      opened = hit;
+      break;
+    }
+  }
+
+  if (opened && opened.modulePath) {
+    recordRecentModule('dictionary', opened.modulePath);
+    store.setActiveDictionary(opened.modulePath, { silent: true });
+    updateDictionaryChrome({
+      activeModule: store.getDictionaries().find((m) => m.path === opened.modulePath) || null,
+      entryWord: opened.word || candidates[0]
+    });
+  }
+
+  syncJumpBackButton();
+}
+
+async function resolveWordContextLinks(wordInfo) {
+  if (!wordInfo || !wordInfo.word || wordInfo.isRtl) return null;
+
+  const raw = String(wordInfo.cleanWord || wordInfo.word || '').trim();
+  if (raw.length < 2 || !/[A-Za-zÀ-ÿ]/.test(raw)) return null;
+
+  const norm = normalizeAscii(raw);
+  if (!norm || norm.length < 2 || CONTEXT_STOPWORDS.has(norm)) return null;
+
+  const result = { person: null, place: null };
+
+  const [peopleHits] = await Promise.all([
+    searchPeople(raw, 15).catch(() => []),
+    ensureBiblePlacesLoaded().catch(() => false)
+  ]);
+
+  if (Array.isArray(peopleHits) && peopleHits.length) {
+    const exactPerson = peopleHits.find((p) => {
+      if (!p || !p.id) return false;
+      const origNorm = normalizeAscii(p.originalName);
+      if (origNorm === 'god' || origNorm === 'holy spirit') return false;
+      return normalizeAscii(p.name) === norm || origNorm === norm;
+    });
+    if (exactPerson) {
+      result.person = exactPerson;
+    }
+  }
+
+  try {
+    const candidatePlace = findPlaceByName(raw);
+    if (candidatePlace && candidatePlace.name) {
+      const pNameNorm = normalizeAscii(candidatePlace.name);
+      const pOrigNorm = normalizeAscii(candidatePlace.originalName || candidatePlace.enName || '');
+      const aliasExact = Array.isArray(candidatePlace.aliases) && candidatePlace.aliases.some(
+        (al) => normalizeAscii(al) === norm
+      );
+      if (pNameNorm === norm || pOrigNorm === norm || aliasExact) {
+        result.place = candidatePlace;
+      }
+    }
+  } catch (err) {
+    // Ignora falha na busca de localidade
+  }
+
+  return (result.person || result.place) ? result : null;
+}
+
+function handleTapUnlinkedWord({
+  book = 0,
+  chapter = 0,
+  verse = 0,
+  wordInfo = null,
+  verseText = '',
+  bibleLabel = ''
+} = {}) {
+  if (!wordInfo || !wordInfo.word) return;
+  closeShellPopover();
+
+  openWordActionPopover({
+    wordInfo,
+    book,
+    chapter,
+    verse,
+    verseText,
+    bibleLabel,
+    onLookupDictionary: (term, opts) => {
+      openWordInDictionary(term, {
+        cleanTerm: (opts && opts.cleanTerm) || '',
+        originVerse: (opts && opts.originVerse) || verse || 0
+      });
+    },
+    onSearchAllDictionaries: (term) => {
+      openUnifiedSearchDialog({
+        kind: 'dictionary',
+        initialQuery: term,
+        autoRun: true,
+        searchAll: true
+      });
+    },
+    onSearchBible: (term) => {
+      openUnifiedSearchDialog({
+        kind: 'bible',
+        initialQuery: term,
+        autoRun: true
+      });
+    },
+    onSearchCommentaries: (term) => {
+      openUnifiedSearchDialog({
+        kind: 'commentary',
+        initialQuery: term,
+        autoRun: true
+      });
+    },
+    onLookupStrong: (code) => {
+      openTermInDictionary(code, { moduleHint: 'strong', originVerse: verse });
+    },
+    onLookupMorph: (code) => {
+      openTermInDictionary(code, { moduleHint: 'morph', originVerse: verse });
+    },
+    onCopySuccess: (msg) => {
+      showToast(msg);
+    },
+    resolveContextLinks: (info) => resolveWordContextLinks(info),
+    onOpenPerson: (person) => {
+      if (!person || !person.id) return;
+      openPeopleDialog({
+        book,
+        chapter,
+        verse,
+        initialPersonId: person.id,
+        initialMode: 'family'
+      });
+    },
+    onOpenPlace: (place) => {
+      if (!place) return;
+      openMapsDialog(null, place);
+    }
+  });
+}
+
 function openPeopleDialog({
   book = 0,
   chapter = 0,
@@ -578,6 +785,7 @@ function openPeopleDialog({
   initialMode = 'family'
 } = {}) {
   closeShellPopover();
+  closeWordActionPopover();
   openPeopleTreeModal({
     book,
     chapter,
@@ -678,6 +886,7 @@ function openEventsDialog({
   initialMode = ''
 } = {}) {
   closeShellPopover();
+  closeWordActionPopover();
   openEventsTimelineModal({
     book,
     chapter,
@@ -709,6 +918,7 @@ function openXrefsDialog({
   originBibleLabel = ''
 } = {}) {
   closeShellPopover();
+  closeWordActionPopover();
   const st = store.getState();
   const targetBook = Number(book) || st.book || 1;
   const targetChapter = Number(chapter) || st.chapter || 1;
@@ -834,6 +1044,7 @@ function openUnifiedSearchDialog({
   searchAll = false
 } = {}) {
   closeShellPopover();
+  closeWordActionPopover();
   openUnifiedSearchModal({
     initialKind: kind || store.getActiveMode(),
     initialQuery,
@@ -895,6 +1106,7 @@ function handleOpenCompanionGroup({ verseObj, group, refLabel }) {
   }
 
   closeShellPopover();
+  closeWordActionPopover();
   const modal = openModalShell({ title: `${group.label} — ${refLabel}` });
   if (!modal || !modal.body) return;
 
@@ -975,6 +1187,7 @@ async function findBibleContainingBook(bookId, preferredModulePath = '') {
 
 async function navigateToBibleReference({ book, chapter, verse, preferredModulePath = '' }, options = {}) {
   closeShellPopover();
+  closeWordActionPopover();
   closeModal();
 
   const bibles = store.getBibles();
@@ -1184,7 +1397,10 @@ async function goBackFromBibleJump() {
   });
 }
 
-async function openTermInDictionary(term, { searchAll = false, moduleHint = '', sourceModulePath = '' } = {}) {
+async function openTermInDictionary(
+  term,
+  { searchAll = false, moduleHint = '', sourceModulePath = '', originVerse = 0 } = {}
+) {
   const dicts = store.getDictionaries();
   if (!dicts.length && !sourceModulePath) {
     showToast('Adicione um dicionário (.dct.mybible) em Configurações → Fontes.');
@@ -1203,6 +1419,9 @@ async function openTermInDictionary(term, { searchAll = false, moduleHint = '', 
   }
 
   rememberBibleScrollIfActive();
+  if (store.getActiveMode() === 'bible' && originVerse > 0) {
+    pushCurrentBibleJumpOrigin(originVerse);
+  }
 
   if (store.getActiveMode() !== 'dictionary') {
     suppressModeAutoLoad = true;
@@ -1226,6 +1445,10 @@ async function openTermInDictionary(term, { searchAll = false, moduleHint = '', 
       activeModule: store.getDictionaries().find((m) => m.path === opened.modulePath) || null,
       entryWord: opened.word || term
     });
+  }
+
+  if (originVerse > 0) {
+    syncJumpBackButton();
   }
 }
 
@@ -1293,6 +1516,7 @@ async function syncPermissionAndData() {
 
 function bindShellEvents() {
   document.getElementById('btn-main-menu')?.addEventListener('click', (ev) => {
+    closeWordActionPopover();
     openViewsDropdown({
       anchorEl: ev.currentTarget,
       onSelectMode: (mode) => {
@@ -1333,6 +1557,7 @@ function bindShellEvents() {
   });
 
   document.getElementById('btn-overflow-menu')?.addEventListener('click', (ev) => {
+    closeWordActionPopover();
     openOverflowDropdown({
       anchorEl: ev.currentTarget,
       onOpenSettings: () => openSettingsModal({
@@ -1354,10 +1579,12 @@ function bindShellEvents() {
 
   document.getElementById('btn-nav-picker')?.addEventListener('click', () => {
     closeShellPopover();
+    closeWordActionPopover();
     openLocationPickerModal();
   });
 
   document.getElementById('btn-bible-picker')?.addEventListener('click', (ev) => {
+    closeWordActionPopover();
     openModuleDropdown({
       kind: 'bible',
       anchorEl: ev.currentTarget,
@@ -1459,6 +1686,7 @@ function bindShellEvents() {
 
   document.getElementById('btn-dock-index')?.addEventListener('click', () => {
     closeShellPopover();
+    closeWordActionPopover();
     if (store.getActiveMode() === 'dictionary') {
       openActiveDictionaryTerms();
     } else {
@@ -1468,6 +1696,7 @@ function bindShellEvents() {
 
   document.getElementById('btn-settings')?.addEventListener('click', () => {
     closeShellPopover();
+    closeWordActionPopover();
     openSettingsModal({
       initialTab: 'sources',
       initialKind: store.getActiveMode()
@@ -1638,6 +1867,7 @@ async function bootstrap() {
   ensurePeopleStyles();
   ensureEventsStyles();
   ensureXrefStyles();
+  ensureWordActionStyles();
 
   appLogger.setContextProvider(() => {
     const st = store.getState();
@@ -1700,6 +1930,7 @@ async function bootstrap() {
     onOpenVersePeople: (payload) => openPeopleDialog(payload),
     onOpenVerseEvents: (payload) => openEventsDialog(payload),
     onOpenVerseXrefs: (payload) => openXrefsDialog(payload),
+    onTapUnlinkedWord: (payload) => handleTapUnlinkedWord(payload),
     onBibleChromeUpdated: () => refreshQuickBibleTabs()
   });
 
