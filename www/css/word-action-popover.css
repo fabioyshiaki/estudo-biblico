@@ -1,0 +1,253 @@
+/* ==========================================================================
+   Destaque visual suave sobre a palavra tocada (sem alterar o DOM do versículo)
+   ========================================================================== */
+.wap-word-highlight {
+  position: fixed;
+  z-index: 1340;
+  pointer-events: none;
+  border-radius: 4px;
+  background: rgba(46, 106, 179, 0.2);
+  outline: 1.5px solid rgba(46, 106, 179, 0.55);
+  transition: opacity 0.12s ease;
+}
+
+[data-theme="dark"] .wap-word-highlight {
+  background: rgba(126, 176, 232, 0.24);
+  outline-color: rgba(140, 194, 255, 0.6);
+}
+
+[data-theme="sepia"] .wap-word-highlight {
+  background: rgba(140, 88, 34, 0.18);
+  outline-color: rgba(140, 88, 34, 0.52);
+}
+
+/* ==========================================================================
+   Menu flutuante de ações para palavra não linkada em versículo selecionado
+   ========================================================================== */
+.wap-popover {
+  position: fixed;
+  z-index: 1360;
+  width: min(332px, calc(100vw - 20px));
+  border-radius: 13px;
+  border: 1px solid var(--border-color, rgba(0, 0, 0, 0.15));
+  background: var(--bg-surface, #ffffff);
+  color: var(--text-main, #1f242b);
+  font-family: var(--font-sans, system-ui, sans-serif);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.22);
+  overflow: hidden;
+  animation: wapFadeIn 0.12s ease-out;
+}
+
+[data-theme="dark"] .wap-popover {
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.56);
+}
+
+@keyframes wapFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.wap-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 11px 8px;
+  border-bottom: 1px solid var(--border-color, rgba(0, 0, 0, 0.09));
+  background: var(--bg-main, #f9f8f5);
+}
+
+.wap-word-meta {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.wap-word-row {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.wap-word-title {
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--text-main, #1f242b);
+  word-break: break-word;
+}
+
+.wap-word-title.is-rtl {
+  direction: rtl;
+  unicode-bidi: isolate;
+  font-size: 19px;
+}
+
+.wap-word-clean {
+  font-size: 12px;
+  color: var(--text-muted, #66707d);
+}
+
+.wap-ref-line {
+  font-size: 11px;
+  color: var(--text-muted, #66707d);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wap-close-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  border: 1px solid var(--border-color, rgba(0, 0, 0, 0.12));
+  background: var(--bg-surface, #ffffff);
+  color: var(--text-muted, #5c6672);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.wap-close-btn:active {
+  opacity: 0.72;
+}
+
+/* Atalhos contextuais (Strong interlinear, Pessoa, Mapa) */
+.wap-context-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 10px 2px;
+}
+
+.wap-context-row:empty {
+  display: none;
+}
+
+.wap-ctx-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid var(--border-color, rgba(0, 0, 0, 0.14));
+  background: var(--bg-main, #ffffff);
+  color: var(--text-main, #252c35);
+}
+
+.wap-ctx-chip:active {
+  transform: scale(0.97);
+}
+
+.wap-ctx-chip--strong {
+  border-color: rgba(46, 106, 179, 0.38);
+  background: rgba(46, 106, 179, 0.1);
+  color: #2561a0;
+}
+
+[data-theme="dark"] .wap-ctx-chip--strong {
+  border-color: rgba(140, 194, 255, 0.4);
+  background: rgba(140, 194, 255, 0.16);
+  color: #8cc2ff;
+}
+
+.wap-ctx-chip--person {
+  border-color: rgba(196, 43, 35, 0.34);
+  background: rgba(196, 43, 35, 0.09);
+  color: #a12922;
+}
+
+[data-theme="dark"] .wap-ctx-chip--person {
+  border-color: rgba(255, 156, 149, 0.36);
+  background: rgba(255, 156, 149, 0.14);
+  color: #ff9c95;
+}
+
+.wap-ctx-chip--place {
+  border-color: rgba(31, 122, 90, 0.36);
+  background: rgba(31, 122, 90, 0.1);
+  color: #1f7a5a;
+}
+
+[data-theme="dark"] .wap-ctx-chip--place {
+  border-color: rgba(123, 216, 180, 0.38);
+  background: rgba(123, 216, 180, 0.15);
+  color: #7bd8b4;
+}
+
+/* Grade de ações principais */
+.wap-actions-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  padding: 9px 10px 10px;
+}
+
+.wap-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 7px;
+  min-height: 36px;
+  padding: 6px 9px;
+  border-radius: 9px;
+  border: 1px solid var(--border-color, rgba(0, 0, 0, 0.12));
+  background: var(--bg-main, #ffffff);
+  color: var(--text-main, #252c35);
+  font-size: 12.5px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.wap-action-btn svg {
+  width: 15px;
+  height: 15px;
+  fill: currentColor;
+  flex-shrink: 0;
+  opacity: 0.85;
+}
+
+.wap-action-btn span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wap-action-btn:active {
+  transform: scale(0.98);
+  background: var(--bg-subtle, rgba(0, 0, 0, 0.06));
+}
+
+.wap-action-btn--primary {
+  border-color: rgba(46, 106, 179, 0.38);
+  background: rgba(46, 106, 179, 0.1);
+  color: #2561a0;
+}
+
+[data-theme="dark"] .wap-action-btn--primary {
+  border-color: rgba(140, 194, 255, 0.4);
+  background: rgba(140, 194, 255, 0.16);
+  color: #8cc2ff;
+}
+
+.wap-action-btn--wide {
+  grid-column: 1 / -1;
+  justify-content: center;
+}
