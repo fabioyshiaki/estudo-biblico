@@ -23,6 +23,7 @@ const SHORT_BOOK_ABBR = [
 ];
 
 const INITIAL_VERSES_LIMIT = 24;
+const MAX_HUMAN_LIFESPAN = 969; // Matusalém (Gênesis 5:27)
 
 let activeOverlay = null;
 let activeCleanup = null;
@@ -84,6 +85,13 @@ function formatYearOnly(yearNum) {
   return y < 0 ? `${Math.abs(y)} a.C.` : `${y} d.C.`;
 }
 
+function getValidAgeYears(p) {
+  if (!p || p.isNonMortal || p.isDivine) return null;
+  const age = Number(p.ageYears);
+  if (!Number.isFinite(age) || age <= 0 || age > MAX_HUMAN_LIFESPAN) return null;
+  return Math.trunc(age);
+}
+
 function getPersonDisplayName(p) {
   if (!p) return '';
   if (p.surname && !p.name.toLowerCase().includes(p.surname.toLowerCase())) {
@@ -97,7 +105,13 @@ function formatPersonSubtitle(p) {
   if (p.disambiguation && (!p.surname || p.disambiguation.toLowerCase() !== p.surname.toLowerCase())) {
     parts.push(p.disambiguation);
   }
-  if (p.lifespanLabel) parts.push(p.lifespanLabel);
+  if (p.isDivine) {
+    parts.push('Eterno');
+  } else if (p.isNonMortal) {
+    parts.push('Ser espiritual');
+  } else if (p.lifespanLabel) {
+    parts.push(p.lifespanLabel);
+  }
   if (p.verseCount > 0) {
     parts.push(`${p.verseCount} ${p.verseCount === 1 ? 'menção' : 'menções'}`);
   }
@@ -111,7 +125,7 @@ function formatPersonSubtitle(p) {
 }
 
 function buildPlaceButtonHtml(place, kindLabel) {
-  if (!place || !place.name) return '<span style="opacity:0.65;">—</span>';
+  if (!place || !place.name) return '';
   const hasCoords = place.lat !== null && place.lon !== null &&
     Number.isFinite(Number(place.lat)) && Number.isFinite(Number(place.lon));
 
@@ -321,7 +335,9 @@ export async function openPeopleTreeModal({
         const bits = [];
         if (verseRefLabel) bits.push(verseRefLabel);
         if (person.disambiguation) bits.push(person.disambiguation);
-        if (person.lifespanLabel) bits.push(person.lifespanLabel);
+        if (person.isDivine) bits.push('Eterno');
+        else if (person.isNonMortal) bits.push('Ser espiritual');
+        else if (person.lifespanLabel) bits.push(person.lifespanLabel);
         if (person.verseCount > 0) {
           bits.push(`${person.verseCount} ${person.verseCount === 1 ? 'menção' : 'menções'}`);
         }
@@ -405,7 +421,11 @@ export async function openPeopleTreeModal({
       tiers.push('<div class="pt-tree-connector" aria-hidden="true"></div>');
     }
 
-    const focusMeta = [p.disambiguation, p.lifespanLabel].filter(Boolean).join(' • ');
+    const focusSpanText = p.isDivine
+      ? 'Eterno'
+      : (p.isNonMortal ? 'Ser espiritual' : (p.lifespanLabel || ''));
+    const focusMeta = [p.disambiguation, focusSpanText].filter(Boolean).join(' • ');
+
     tiers.push(`
       <div class="pt-tree-tier">
         <span class="pt-tree-tier-label">${spouses.length ? `Em foco e Cônjuge${spouses.length > 1 ? 's' : ''} (${spouses.length})` : 'Pessoa em foco'}</span>
@@ -460,10 +480,13 @@ export async function openPeopleTreeModal({
     }
 
     const p = ctx.person;
+    const isDivine = Boolean(p.isDivine);
+    const isNonMortal = Boolean(p.isNonMortal || p.isDivine);
     const accent = getGenderAccent(p.gender);
     const genderLabel = formatGenderLabel(p.gender);
-    const birthYearStr = formatYearOnly(p.birthYear);
-    const deathYearStr = formatYearOnly(p.deathYear);
+    const birthYearStr = isNonMortal ? '' : formatYearOnly(p.birthYear);
+    const deathYearStr = isNonMortal ? '' : formatYearOnly(p.deathYear);
+    const validAge = getValidAgeYears(p);
 
     const alsoCalledHtml = Array.isArray(p.alsoCalled) && p.alsoCalled.length
       ? `<div class="pt-also-called"><strong>Também chamado(a) de:</strong> ${escapeHtml(p.alsoCalled.map((a) => a.name).join(', '))}</div>`
@@ -479,37 +502,42 @@ export async function openPeopleTreeModal({
     } else {
       badges.push('<span class="pt-meta-badge pt-meta-badge--anon" title="Personagem anônimo ou identificação descritiva na base">Personagem anônimo / título</span>');
     }
-    if (p.ageYears && p.ageYears > 0) {
-      badges.push(`<span class="pt-meta-badge pt-meta-badge--age">~${p.ageYears} ${p.ageYears === 1 ? 'ano' : 'anos'} de vida</span>`);
+
+    if (isDivine) {
+      badges.push('<span class="pt-meta-badge pt-meta-badge--eternal">Eterno</span>');
+    } else if (isNonMortal) {
+      badges.push('<span class="pt-meta-badge pt-meta-badge--eternal">Ser espiritual</span>');
+    } else if (validAge) {
+      badges.push(`<span class="pt-meta-badge pt-meta-badge--age">~${validAge} ${validAge === 1 ? 'ano' : 'anos'} de vida</span>`);
+    } else {
+      badges.push('<span class="pt-meta-badge pt-meta-badge--unknown">Idade indeterminada</span>');
     }
+
     if (p.verseCount > 0) {
       badges.push(`<span class="pt-meta-badge pt-meta-badge--mentions">${p.verseCount} ${p.verseCount === 1 ? 'menção' : 'menções'} na Bíblia</span>`);
     }
 
-    const hasBirthInfo = Boolean(birthYearStr || (p.birthPlace && p.birthPlace.name));
-    const hasDeathInfo = Boolean(deathYearStr || (p.deathPlace && p.deathPlace.name));
+    const hasBirthPlace = Boolean(!isNonMortal && p.birthPlace && p.birthPlace.name);
+    const hasDeathPlace = Boolean(!isNonMortal && p.deathPlace && p.deathPlace.name);
+    const hasAnyBioData = !isNonMortal && Boolean(birthYearStr || deathYearStr || hasBirthPlace || hasDeathPlace);
 
-    const bioGridHtml = (hasBirthInfo || hasDeathInfo)
+    const bioGridHtml = hasAnyBioData
       ? `
         <div class="pt-bio-grid">
-          ${hasBirthInfo ? `
-            <div class="pt-bio-cell">
-              <span class="pt-bio-label">Nascimento</span>
-              <div class="pt-bio-val">
-                ${birthYearStr ? `<span>${escapeHtml(birthYearStr)}</span>` : ''}
-                ${p.birthPlace && p.birthPlace.name ? buildPlaceButtonHtml(p.birthPlace, 'Nascimento') : ''}
-              </div>
+          <div class="pt-bio-cell">
+            <span class="pt-bio-label">Nascimento</span>
+            <div class="pt-bio-val">
+              ${birthYearStr ? `<span>${escapeHtml(birthYearStr)}</span>` : '<span class="pt-bio-indet">Indeterminado</span>'}
+              ${hasBirthPlace ? buildPlaceButtonHtml(p.birthPlace, 'Nascimento') : ''}
             </div>
-          ` : ''}
-          ${hasDeathInfo ? `
-            <div class="pt-bio-cell">
-              <span class="pt-bio-label">Morte</span>
-              <div class="pt-bio-val">
-                ${deathYearStr ? `<span>${escapeHtml(deathYearStr)}</span>` : ''}
-                ${p.deathPlace && p.deathPlace.name ? buildPlaceButtonHtml(p.deathPlace, 'Morte') : ''}
-              </div>
+          </div>
+          <div class="pt-bio-cell">
+            <span class="pt-bio-label">Morte</span>
+            <div class="pt-bio-val">
+              ${deathYearStr ? `<span>${escapeHtml(deathYearStr)}</span>` : '<span class="pt-bio-indet">Indeterminado</span>'}
+              ${hasDeathPlace ? buildPlaceButtonHtml(p.deathPlace, 'Morte') : ''}
             </div>
-          ` : ''}
+          </div>
         </div>
       `
       : '';
@@ -571,7 +599,10 @@ export async function openPeopleTreeModal({
       : '';
 
     const bookCounts = Array.isArray(p.bookCounts) ? p.bookCounts : [];
-    const maxBookCount = bookCounts.length ? Math.max(...bookCounts.map((b) => b.count), 1) : 1;
+    const shownBooksSum = bookCounts.reduce((acc, item) => acc + (Number(item.count) || 0), 0);
+    const totalMentionsRef = Math.max(Number(p.verseCount) || 0, shownBooksSum, 1);
+    const maxBookCount = bookCounts.length ? Math.max(...bookCounts.map((b) => Number(b.count) || 0), 1) : 1;
+
     const bookDistHtml = bookCounts.length > 1
       ? `
         <section class="pt-section-card">
@@ -579,19 +610,26 @@ export async function openPeopleTreeModal({
             <span class="pt-section-label">Onde mais aparece (${bookCounts.length} livros)</span>
             ${state.selectedBookFilter > 0
               ? '<button type="button" class="pt-mini-btn" id="pt-clear-book-filter">Todos os livros</button>'
-              : '<span class="pt-section-sub">Toque em um livro para filtrar</span>'}
+              : '<span class="pt-section-sub">Proporção entre livros e % do total</span>'}
           </div>
           <div class="pt-book-dist-list">
             ${bookCounts.map((bc) => {
-              const pct = Math.max(4, Math.round((bc.count / maxBookCount) * 100));
+              const cnt = Number(bc.count) || 0;
+              const barPct = Math.max(4, Math.min(100, Math.round((cnt / maxBookCount) * 100)));
+              const rawShare = (cnt / totalMentionsRef) * 100;
+              const shareLabel = rawShare > 0 && rawShare < 1 ? '<1%' : `${Math.round(rawShare)}%`;
               const isAct = Number(state.selectedBookFilter) === Number(bc.book);
+              const tip = `${bc.bookName}: ${cnt} de ${totalMentionsRef} menções (${shareLabel})`;
               return `
-                <button type="button" class="pt-book-dist-row${isAct ? ' is-active' : ''}" data-pt-book-filter="${bc.book}">
+                <button type="button" class="pt-book-dist-row${isAct ? ' is-active' : ''}" data-pt-book-filter="${bc.book}" title="${escapeHtml(tip)}">
                   <span class="pt-book-dist-name">${escapeHtml(bc.bookName)}</span>
                   <span class="pt-book-dist-bar-wrap">
-                    <span class="pt-book-dist-bar" style="width:${pct}%;"></span>
+                    <span class="pt-book-dist-bar" style="width:${barPct}%;"></span>
                   </span>
-                  <span class="pt-book-dist-count">${bc.count}</span>
+                  <span class="pt-book-dist-count">
+                    <span>${cnt}</span>
+                    <span class="pt-book-dist-pct">(${escapeHtml(shareLabel)})</span>
+                  </span>
                 </button>
               `;
             }).join('')}
@@ -804,6 +842,7 @@ export async function openPeopleTreeModal({
     const span = Math.max(1, bounds.end - bounds.start);
 
     const filtered = allDated.filter((p) => {
+      if (p.isNonMortal || p.isDivine) return false;
       const b = p.birthYear !== null ? p.birthYear : p.deathYear;
       const d = p.deathYear !== null ? p.deathYear : p.birthYear;
       if (b === null && d === null) return false;
@@ -829,14 +868,17 @@ export async function openPeopleTreeModal({
     const rowsHtml = shown.map((p) => {
       const hasBirth = p.birthYear !== null && Number.isFinite(Number(p.birthYear));
       const hasDeath = p.deathYear !== null && Number.isFinite(Number(p.deathYear));
+      const validAge = getValidAgeYears(p);
+      const useDeath = hasDeath && (!hasBirth || validAge !== null);
+
       const rawStart = hasBirth ? Number(p.birthYear) : Number(p.deathYear);
-      const rawEnd = hasDeath ? Number(p.deathYear) : Number(p.birthYear);
+      const rawEnd = useDeath ? Number(p.deathYear) : rawStart;
       const pStart = Math.min(rawStart, rawEnd);
       const pEnd = Math.max(rawStart, rawEnd);
 
       const leftPct = Math.max(0, Math.min(100, ((pStart - bounds.start) / span) * 100));
       const rightPct = Math.max(0, Math.min(100, ((pEnd - bounds.start) / span) * 100));
-      const isPoint = !hasBirth || !hasDeath || pStart === pEnd;
+      const isPoint = !hasBirth || !useDeath || pStart === pEnd;
       const widthPct = isPoint ? 0 : Math.max(1.5, rightPct - leftPct);
 
       const barClasses = [
@@ -850,7 +892,7 @@ export async function openPeopleTreeModal({
         : `left:${leftPct.toFixed(2)}%;width:${widthPct.toFixed(2)}%;`;
 
       const isFocus = Number(p.id) === Number(state.activePersonId);
-      const spanTag = (p.ageYears && p.ageYears > 0) ? `${p.ageYears}a` : '';
+      const spanTag = validAge ? `${validAge}a` : '';
 
       return `
         <button type="button" class="pt-tl-row${isFocus ? ' is-focus' : ''}" data-pt-open-id="${p.id}" title="${escapeHtml(`${getPersonDisplayName(p)} (${p.lifespanLabel || ''})`)}">
