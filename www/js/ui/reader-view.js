@@ -61,6 +61,7 @@ let callbacks = {
   onRequestPermission: () => {},
   onLookupDictionary: () => {},
   onSearchBible: () => {},
+  onOpenShebanqFreq: () => {},
   onOpenCompanionGroup: () => {},
   onOpenVerseMap: () => {},
   onOpenVersePeople: () => {},
@@ -86,6 +87,7 @@ function ensureShebanqActionStyles() {
   const style = document.createElement('style');
   style.id = 'shb-clickable-styles';
   style.textContent = `
+    .shb-freq,
     .shb-freq.is-clickable {
       cursor: pointer;
       color: var(--accent, #2561a0);
@@ -95,14 +97,17 @@ function ensureShebanqActionStyles() {
       padding: 0 3px;
       transition: background 0.12s ease, opacity 0.12s ease;
     }
+    .shb-freq:active,
     .shb-freq.is-clickable:active {
       background: rgba(37, 97, 160, 0.14);
       opacity: 0.85;
     }
+    [data-theme="dark"] .shb-freq,
     [data-theme="dark"] .shb-freq.is-clickable {
       color: #8cc2ff;
       text-decoration-color: rgba(140, 194, 255, 0.55);
     }
+    [data-theme="sepia"] .shb-freq,
     [data-theme="sepia"] .shb-freq.is-clickable {
       color: #7c4a1d;
       text-decoration-color: rgba(124, 74, 29, 0.52);
@@ -429,22 +434,52 @@ export function initReaderView(opts = {}) {
       return;
     }
 
-    // Contagem de frequência ETCBC/SHEBANQ (ex.: 820/819, 1719/4937) -> busca ocorrências na Bíblia
-    const freqEl = ev.target.closest('[data-freq-query]');
-    if (freqEl && freqEl.dataset.freqQuery) {
-      ev.stopPropagation();
-      closeWordActionPopover();
-      const query = String(freqEl.dataset.freqQuery || '').trim();
-      if (query) {
+    // Contagem de frequência ETCBC/SHEBANQ (ex.: 820/819, 1719/4937) -> abre explicação e destinos reais
+    const freqEl = ev.target.closest('.shb-freq, [data-freq-query]');
+    if (freqEl) {
+      const freqLabel = String(freqEl.dataset.freqLabel || freqEl.textContent || '').trim();
+      if (freqLabel) {
+        ev.stopPropagation();
+        closeWordActionPopover();
+        const morphCard = freqEl.closest('.shb-morph');
         const verseEl = freqEl.closest('.verse-item');
+        const origEl = morphCard ? morphCard.querySelector('.shb-orig:not(.is-elided)') : null;
+        const translitEl = morphCard ? morphCard.querySelector('.shb-translit:not(.is-empty)') : null;
+        const glossEl = morphCard ? morphCard.querySelector('.shb-gloss:not(.is-empty)') : null;
+        const cardLemmaEl = morphCard ? morphCard.querySelector('.shb-lemma:not(.is-empty)') : null;
+
+        const surface = origEl ? String(origEl.textContent || '').trim() : '';
+        const translit = translitEl ? String(translitEl.textContent || '').trim() : '';
+        const gloss = glossEl ? String(glossEl.textContent || '').trim() : '';
+        const lemma = String(
+          (cardLemmaEl && cardLemmaEl.dataset.lemmaLookup) ||
+          freqEl.dataset.freqLemma ||
+          (morphCard && morphCard.dataset.lemma) ||
+          (cardLemmaEl && cardLemmaEl.textContent) ||
+          ''
+        ).trim();
+        const consLex = String(
+          (cardLemmaEl && cardLemmaEl.dataset.lemmaCons) ||
+          freqEl.dataset.freqQuery ||
+          ''
+        ).trim();
+        const wordId = String((morphCard && morphCard.dataset.wordId) || '').trim();
+        const sheCode = String((morphCard && morphCard.dataset.she) || '').trim();
         const originVerse = Number(verseEl && verseEl.dataset.verse) || 0;
-        callbacks.onSearchBible(query, {
-          freqLabel: String(freqEl.dataset.freqLabel || '').trim(),
-          lemma: String(freqEl.dataset.freqLemma || '').trim(),
+
+        callbacks.onOpenShebanqFreq({
+          freqLabel,
+          surface,
+          translit,
+          gloss,
+          lemma,
+          consLex,
+          wordId,
+          sheCode,
           originVerse
         });
+        return;
       }
-      return;
     }
 
     // Lema no rodapé do cartão interlinear (ex.: יְהוּדָה, חָזוֹן, λόγος) -> consulta no Dicionário
