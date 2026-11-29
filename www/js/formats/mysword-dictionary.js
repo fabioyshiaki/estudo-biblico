@@ -57,6 +57,8 @@ const NAMED_ENTITIES = {
   ldquo: '“', rdquo: '”', lsquo: '‘', rsquo: '’', laquo: '«', raquo: '»',
   copy: '©', reg: '®', trade: '™', deg: '°', plusmn: '±', sect: '§',
   para: '¶', bull: '•', ordf: 'ª', ordm: 'º', iquest: '¿', iexcl: '¡',
+  rlm: '\u200F', lrm: '\u200E', zwj: '\u200D', zwnj: '\u200C',
+  dagger: '†', Dagger: '‡', apos: "'", quot: '"',
   aacute: 'á', agrave: 'à', acirc: 'â', atilde: 'ã', auml: 'ä', aring: 'å',
   Aacute: 'Á', Agrave: 'À', Acirc: 'Â', Atilde: 'Ã', Auml: 'Ä', Aring: 'Å',
   eacute: 'é', egrave: 'è', ecirc: 'ê', euml: 'ë',
@@ -214,6 +216,7 @@ export function buildLookupCandidates(rawTerm, options = {}) {
 
   push(clean);
 
+  // Mantém sempre o prefixo H/G para evitar colisão de Strong (ex.: H430) com TWOT/GK/Gesenius (430)
   const strongMatch = /^([GH])\s*0*(\d+)([a-z]?)$/i.exec(clean);
   if (strongMatch) {
     const prefix = strongMatch[1].toUpperCase();
@@ -222,7 +225,6 @@ export function buildLookupCandidates(rawTerm, options = {}) {
     push(`${prefix}${num}${suffix}`);
     if (num.length < 4) push(`${prefix}${num.padStart(4, '0')}${suffix}`);
     if (num.length < 5) push(`${prefix}${num.padStart(5, '0')}${suffix}`);
-    push(`${num}${suffix}`);
   }
 
   if (!accentSensitive) {
@@ -364,7 +366,7 @@ function buildTokenLikePatterns(rawToken, opts) {
 
   const needsEscape = /[\\%_]/.test(token);
 
-  // 1. Código Strong -> testa variações com e sem zeros à esquerda
+  // 1. Código Strong -> testa variações com e sem zeros à esquerda (preservando H/G)
   if (/^[GH]\s*0*\d+[a-z]?$/i.test(token)) {
     const cands = buildLookupCandidates(token, { accentSensitive: opts.accentSensitive });
     return {
@@ -892,6 +894,7 @@ export function formatMySwordDictionaryData(rawData) {
   safe = safe.replace(/<div class="dct-info">([\s\S]*?)<\/p>/gi, '<div class="dct-info">$1</div>');
 
   safe = decodeCommonEntities(safe)
+    .replace(/&amp;(lt|gt|amp);/gi, (_, ent) => `&${ent.toLowerCase()};`)
     .replace(/\n{2,}/g, '<br><br>')
     .replace(/\n/g, '<br>')
     .replace(/(<br>\s*){3,}/g, '<br><br>')
