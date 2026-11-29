@@ -8,7 +8,8 @@ import {
   rankDictionariesForQuery
 } from '../formats/dictionary-lookup.js';
 
-const RE_COMPANION_DICT = /\b(?:bhse|shebanq|etcbc|openhb)\b/i;
+const RE_COMPANION_FILE_OR_ABBR = /^(?:bhse|shebanq|etcbc|openhb)(?:[._\-\s]|$)/i;
+const RE_NON_COMPANION_LEXICON = /\b(?:twot|bdb|gesenius|strongs?|analitic|exeg|priberam|easton|champlin|vine|wycliffe)\b/i;
 const RE_HEBREW_DICT = /hebr|bdb|gesenius|twot|strong|bhse|shebanq|etcbc|openhb|lexic/i;
 const RE_HEBREW_CHARS = /[\u0590-\u05FF\uFB1D-\uFB4F]/;
 
@@ -22,8 +23,19 @@ function escapeHtml(str) {
     .replace(/"/g, '&quot;');
 }
 
+function normalizeAscii(str) {
+  return String(str || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
 function stripHebrewMarks(str) {
-  return String(str || '').replace(/[\u0591-\u05C7]/g, '').trim();
+  return String(str || '')
+    .replace(/[\u0591-\u05C7]/g, '')
+    .replace(/[\u05BE\u05C0\u05C3]/g, '')
+    .trim();
 }
 
 function formatNumberPt(rawNum) {
@@ -195,7 +207,47 @@ function ensureShebanqFreqModalStyles() {
   document.head.appendChild(style);
 }
 
-async function resolveCompanionWordIdMatches(dicts, { wordId = '', sheCode = '' }) {
+function isStrictShebanqCompanionDict(mod) {
+  if (!mod) return false;
+  const fileBase = String(mod.fileName || '').replace(/\.dct\.mybible$/i, '').trim();
+  const abbr = String(mod.abbr || '').trim();
+  const titleNorm = normalizeAscii(`${mod.abbr || ''} ${mod.title || ''} ${fileBase}`);
+  if (RE_NON_COMPANION_LEXICON.test(titleNorm)) return false;
+  return RE_COMPANION_FILE_OR_ABBR.test(fileBase) || RE_COMPANION_FILE_OR_ABBR.test(abbr);
+}
+
+function entryMatchesHebrewContext(entry, { lemma = '', consLex = '', surface = '' } = {}) {
+  if (!entry) return false;
+  const rawBody = String(entry.raw || entry.html || entry.definition || entry.data || '')
+    .replace(/<[^>]*>/g, ' ');
+  if (!rawBody.trim()) return false;
+
+  const bodyStripped = stripHebrewMarks(rawBody);
+  const targets = [
+    stripHebrewMarks(consLex),
+    stripHebrewMarks(lemma),
+    stripHebrewMarks(surface)
+  ].filter(Boolean);
+
+  // Para raízes com 2+ consoantes, exige que o verbete realmente mencione essa raiz hebraica
+  const multiCons = targets.filter((t) => t.length >= 2);
+  if (multiCons.length) {
+    return multiCons.some((t) => bodyStripped.includes(t));
+  }
+
+  // Para prefixos de 1 letra (ex.: ו, ב, ה), exige correspondência vocalizada exata
+  const exactVocalized = [String(lemma || '').trim(), String(surface || '').trim()].filter(Boolean);
+  if (exactVocalized.length) {
+    return exactVocalized.some((t) => rawBody.includes(t));
+  }
+
+  return false;
+}
+
+async function resolveCompanionWordIdMatches(
+  dicts,
+  { wordId = '', sheCode = '', lemma = '', consLex = '', surface = '' }
+) {
   const candidates = [];
   if (sheCode) candidates.push(sheCode);
   if (wordId && /^\d+$/.test(wordId)) {
@@ -204,10 +256,7 @@ async function resolveCompanionWordIdMatches(dicts, { wordId = '', sheCode = '' 
   }
   if (!candidates.length || !dicts.length) return [];
 
-  const companionDicts = dicts.filter((m) => {
-    const hay = `${m.abbr || ''} ${m.title || ''} ${m.fileName || ''}`;
-    return RE_COMPANION_DICT.test(hay);
-  });
+  const companionDicts = dicts.filter((m) => isStrictShebanqCompanionDict(m));
   if (!companionDicts.length) return [];
 
   const found = [];
@@ -217,7 +266,7 @@ async function resolveCompanionWordIdMatches(dicts, { wordId = '', sheCode = '' 
         const entry = await myswordDictionaryAdapter.getEntry(mod.path, cand, {
           accentSensitive: false
         });
-        if (entry && entry.word) {
+        if (entry && entry.word && entryMatchesHebrewContext(entry, { lemma, consLex, surface })) {
           found.push({
             module: mod,
             word: entry.word,
@@ -271,8 +320,7 @@ async function resolveLemmaDictionaryMatches(dicts, lemmaCandidates) {
     }
   }
 
-  // Contingência leve quando o índice nativo ainda não terminou ou fora do Android:
-  // verifica apenas módulos com perfil hebraico/léxico (até 12), sem travar nos 146 dicionários.
+  // Contingência leve quando o índice nativo ainda não terminou ou fora do Android
   if (!nativeChecked) {
     const hebrewPool = dicts.filter((m) => {
       const hay = `${m.abbr || ''} ${m.title || ''} ${m.fileName || ''} ${m.language || ''}`;
@@ -446,7 +494,13 @@ export function openShebanqFreqModal({
   const allDicts = store.getDictionaries();
 
   Promise.all([
-    resolveCompanionWordIdMatches(allDicts, { wordId: cleanWordId, sheCode: cleanSheCode }),
+    resolveCompanionWordIdMatches(allDicts, {
+      wordId: cleanWordId,
+      sheCode: cleanSheCode,
+      lemma: cleanLemma,
+      consLex: cleanCons,
+      surface: cleanSurface
+    }),
     resolveLemmaDictionaryMatches(allDicts, lemmaCandidates),
     checkActiveBibleHasTerm(bibleSearchTerm)
   ])
