@@ -192,6 +192,17 @@ function getPreferredModuleLabel(mod, fallback = '') {
     : (mod.abbr || mod.title || originFile || fallback);
 }
 
+function getActiveDictionaryTerm(meta = null) {
+  const dState = getDictionaryViewState() || {};
+  const fromMeta = meta && typeof meta.entryWord === 'string' ? meta.entryWord.trim() : '';
+  const fromEntry = dState.currentEntry && typeof dState.currentEntry.word === 'string'
+    ? dState.currentEntry.word.trim()
+    : '';
+  const fromFilter = typeof dState.filterTerm === 'string' ? dState.filterTerm.trim() : '';
+  const fromQuery = typeof dState.query === 'string' ? dState.query.trim() : '';
+  return fromMeta || fromEntry || fromFilter || fromQuery || '';
+}
+
 function applyVisualPrefs(prefs) {
   const root = document.documentElement;
   root.setAttribute('data-theme', prefs.theme || 'paper');
@@ -243,17 +254,30 @@ function refreshQuickCommentaryTabs() {
   });
 }
 
-function refreshQuickDictionaryTabs() {
+function refreshQuickDictionaryTabs(meta = null) {
   const bar = document.getElementById('quick-dicts-bar');
   const active = store.getActiveDictionary();
-  renderQuickTabs(bar, 'dictionary', store.getDictionaries(), active ? active.path : '', (path) => {
-    recordRecentModule('dictionary', path);
-    store.setActiveDictionary(path, { silent: true });
-    setActiveDictionaryModule(path, {
-      keepTerm: true,
-      render: store.getActiveMode() === 'dictionary'
-    });
-  });
+  const dState = getDictionaryViewState() || {};
+  const activeTerm = getActiveDictionaryTerm(meta);
+
+  renderQuickTabs(
+    bar,
+    'dictionary',
+    store.getDictionaries(),
+    active ? active.path : '',
+    (path) => {
+      recordRecentModule('dictionary', path);
+      store.setActiveDictionary(path, { silent: true });
+      setActiveDictionaryModule(path, {
+        keepTerm: true,
+        render: store.getActiveMode() === 'dictionary'
+      });
+    },
+    {
+      term: activeTerm,
+      searchOptions: dState.searchOptions || null
+    }
+  );
 }
 
 function syncJumpBackButton() {
@@ -365,7 +389,7 @@ function updateDictionaryChrome(meta = {}) {
   if (topPrevEntry) topPrevEntry.disabled = !active;
   if (topNextEntry) topNextEntry.disabled = !active;
 
-  refreshQuickDictionaryTabs();
+  refreshQuickDictionaryTabs(meta);
 
   if (store.getActiveMode() === 'dictionary') {
     const metaLabel = document.getElementById('chapter-meta');
@@ -1652,8 +1676,11 @@ async function syncPermissionAndData() {
 function bindShellEvents() {
   document.getElementById('btn-main-menu')?.addEventListener('click', (ev) => {
     closeWordActionPopover();
+    const dState = getDictionaryViewState() || {};
     openViewsDropdown({
       anchorEl: ev.currentTarget,
+      activeDictTerm: store.getActiveMode() === 'dictionary' ? getActiveDictionaryTerm() : '',
+      dictSearchOptions: dState.searchOptions || null,
       onSelectMode: (mode) => {
         if (mode !== 'bible') rememberBibleScrollIfActive();
         store.setActiveMode(mode);
@@ -1751,12 +1778,16 @@ function bindShellEvents() {
 
   // Barra superior — modo Dicionário
   document.getElementById('btn-dict-picker')?.addEventListener('click', (ev) => {
-    const dState = getDictionaryViewState();
+    const dState = getDictionaryViewState() || {};
+    const activeTerm = getActiveDictionaryTerm();
     openModuleDropdown({
       kind: 'dictionary',
       anchorEl: ev.currentTarget,
-      filterTerm: dState.filterTerm || '',
+      filterTerm: activeTerm,
       searchOptions: dState.searchOptions || null,
+      onPresenceReady: () => {
+        refreshQuickDictionaryTabs();
+      },
       onSelect: (modulePath, { matchedWord = '', keepFilterTerm = false } = {}) => {
         recordRecentModule('dictionary', modulePath);
         store.setActiveDictionary(modulePath, { silent: true });
