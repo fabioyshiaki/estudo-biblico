@@ -254,30 +254,17 @@ function refreshQuickCommentaryTabs() {
   });
 }
 
-function refreshQuickDictionaryTabs(meta = null) {
+function refreshQuickDictionaryTabs() {
   const bar = document.getElementById('quick-dicts-bar');
   const active = store.getActiveDictionary();
-  const dState = getDictionaryViewState() || {};
-  const activeTerm = getActiveDictionaryTerm(meta);
-
-  renderQuickTabs(
-    bar,
-    'dictionary',
-    store.getDictionaries(),
-    active ? active.path : '',
-    (path) => {
-      recordRecentModule('dictionary', path);
-      store.setActiveDictionary(path, { silent: true });
-      setActiveDictionaryModule(path, {
-        keepTerm: true,
-        render: store.getActiveMode() === 'dictionary'
-      });
-    },
-    {
-      term: activeTerm,
-      searchOptions: dState.searchOptions || null
-    }
-  );
+  renderQuickTabs(bar, 'dictionary', store.getDictionaries(), active ? active.path : '', (path) => {
+    recordRecentModule('dictionary', path);
+    store.setActiveDictionary(path, { silent: true });
+    setActiveDictionaryModule(path, {
+      keepTerm: true,
+      render: store.getActiveMode() === 'dictionary'
+    });
+  });
 }
 
 function syncJumpBackButton() {
@@ -389,7 +376,7 @@ function updateDictionaryChrome(meta = {}) {
   if (topPrevEntry) topPrevEntry.disabled = !active;
   if (topNextEntry) topNextEntry.disabled = !active;
 
-  refreshQuickDictionaryTabs(meta);
+  refreshQuickDictionaryTabs();
 
   if (store.getActiveMode() === 'dictionary') {
     const metaLabel = document.getElementById('chapter-meta');
@@ -1676,11 +1663,8 @@ async function syncPermissionAndData() {
 function bindShellEvents() {
   document.getElementById('btn-main-menu')?.addEventListener('click', (ev) => {
     closeWordActionPopover();
-    const dState = getDictionaryViewState() || {};
     openViewsDropdown({
       anchorEl: ev.currentTarget,
-      activeDictTerm: store.getActiveMode() === 'dictionary' ? getActiveDictionaryTerm() : '',
-      dictSearchOptions: dState.searchOptions || null,
       onSelectMode: (mode) => {
         if (mode !== 'bible') rememberBibleScrollIfActive();
         store.setActiveMode(mode);
@@ -1785,9 +1769,6 @@ function bindShellEvents() {
       anchorEl: ev.currentTarget,
       filterTerm: activeTerm,
       searchOptions: dState.searchOptions || null,
-      onPresenceReady: () => {
-        refreshQuickDictionaryTabs();
-      },
       onSelect: (modulePath, { matchedWord = '', keepFilterTerm = false } = {}) => {
         recordRecentModule('dictionary', modulePath);
         store.setActiveDictionary(modulePath, { silent: true });
@@ -2022,6 +2003,12 @@ function bindStateEvents() {
       store.setPermission(next);
       if (next) {
         await syncPeopleDbFromNative(true);
+        if (typeof nativeBridge.syncCommentaryIndex === 'function') {
+          nativeBridge.syncCommentaryIndex().catch(() => {});
+        }
+        if (typeof nativeBridge.syncDictionaryIndex === 'function') {
+          nativeBridge.syncDictionaryIndex().catch(() => {});
+        }
       }
       renderActiveMode({ resetScroll: false });
     }
