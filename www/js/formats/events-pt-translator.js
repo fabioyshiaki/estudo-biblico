@@ -64,24 +64,29 @@ export const BIBLICAL_ERAS = [
 
 const ERA_BY_ID = new Map(BIBLICAL_ERAS.map((e) => [e.id, e]));
 
-// Dicionário direto dos eventos bíblicos mais conhecidos no Theographic
+// Mapeamento direto dos títulos reais presentes no Theographic Bible Metadata
 const EXACT_EVENT_MAP = {
   'creation': 'A Criação',
   'the creation': 'A Criação',
   'creation of the world': 'Criação do Mundo',
   'the fall': 'A Queda da Humanidade',
   'the fall of man': 'A Queda da Humanidade',
+  'fall of man': 'A Queda da Humanidade',
   'cain kills abel': 'Caim mata Abel',
   'the flood': 'O Dilúvio',
   'noah and the flood': 'Noé e o Dilúvio',
   'the great flood': 'O Grande Dilúvio',
+  'flood begins': 'Início do Dilúvio',
+  'flood ends': 'Fim do Dilúvio',
   'god\'s covenant with noah': 'Aliança de Deus com Noé',
   'tower of babel': 'A Torre de Babel',
   'the tower of babel': 'A Torre de Babel',
-  'call of abram': 'O Chamado de Abrão',
-  'the call of abram': 'O Chamado de Abrão',
-  'call of abraham': 'O Chamado de Abraão',
+  'confusion of tongues': 'Confusão das Línguas em Babel',
+  'call of abram': 'Chamado de Abrão',
+  'the call of abram': 'Chamado de Abrão',
+  'call of abraham': 'Chamado de Abraão',
   'abram enters canaan': 'Abrão entra em Canaã',
+  'abram goes to egypt': 'Abrão desce ao Egito',
   'abram and lot separate': 'Separação de Abrão e Ló',
   'abram rescues lot': 'Abrão resgata Ló',
   'abram meets melchizedek': 'Abrão encontra Melquisedeque',
@@ -90,6 +95,7 @@ const EXACT_EVENT_MAP = {
   'covenant of circumcision': 'Aliança da Circuncisão',
   'destruction of sodom and gomorrah': 'Destruição de Sodoma e Gomorra',
   'sodom and gomorrah': 'Sodoma e Gomorra',
+  'sodom and gomorrah destroyed': 'Destruição de Sodoma e Gomorra',
   'binding of isaac': 'Sacrifício de Isaque (Moriá)',
   'sacrifice of isaac': 'Sacrifício de Isaque',
   'abraham tested': 'Abraão é provado por Deus',
@@ -105,9 +111,14 @@ const EXACT_EVENT_MAP = {
   'joseph interprets pharaoh\'s dreams': 'José interpreta os sonhos de Faraó',
   'joseph rules egypt': 'José governa o Egito',
   'jacob moves to egypt': 'Jacó e sua família descem ao Egito',
+  'israelites move to egypt': 'Israel desce ao Egito',
+  'sojourn in egypt': 'Peregrinação de Israel no Egito',
+  'seven years of plenty': 'Sete Anos de Fartura no Egito',
+  'seven years of famine': 'Sete Anos de Fome no Egito',
   'job\'s trial': 'A Provação de Jó',
   'israelites enslaved in egypt': 'Escravidão de Israel no Egito',
   'birth of moses': 'Nascimento de Moisés',
+  'moses flees pharaoh': 'Moisés foge de Faraó',
   'moses flees to midian': 'Moisés foge para Midiã',
   'the burning bush': 'A Sarça Ardente',
   'moses and the burning bush': 'Moisés e a Sarça Ardente',
@@ -120,36 +131,45 @@ const EXACT_EVENT_MAP = {
   'exodus from egypt': 'Êxodo do Egito',
   'crossing the red sea': 'Travessia do Mar Vermelho',
   'parting of the red sea': 'Abertura do Mar Vermelho',
+  'wilderness wanderings': 'Peregrinação no Deserto',
+  'wandering in the wilderness': 'Peregrinação no Deserto',
   'manna and quail': 'O Maná e as Codornizes',
   'water from the rock': 'Água da Rocha',
   'ten commandments': 'Os Dez Mandamentos',
   'the ten commandments': 'Os Dez Mandamentos',
+  'ten commandments given': 'Entrega dos Dez Mandamentos',
+  'the ten commandments given': 'Entrega dos Dez Mandamentos',
   'mount sinai': 'No Monte Sinai',
   'law given at sinai': 'Entrega da Lei no Sinai',
   'the golden calf': 'O Bezerro de Ouro',
   'golden calf': 'O Bezerro de Ouro',
+  'tabernacle built': 'Construção do Tabernáculo',
   'building the tabernacle': 'Construção do Tabernáculo',
   'tabernacle completed': 'Conclusão do Tabernáculo',
   'twelve spies': 'Os Doze Espias em Canaã',
   'the twelve spies': 'Os Doze Espias em Canaã',
-  'wandering in the wilderness': 'Peregrinação no Deserto',
   'korah\'s rebellion': 'Rebelião de Corá',
   'the bronze serpent': 'A Serpente de Bronze',
   'balaam and balak': 'Balaão e Balaque',
   'crossing the jordan': 'Travessia do Rio Jordão',
+  'crossing jordan into canaan': 'Travessia do Jordão para Canaã',
+  'crossing the jordan into canaan': 'Travessia do Jordão para Canaã',
+  'war with canaanites': 'Guerra contra os cananeus',
+  'war with the canaanites': 'Guerra contra os cananeus',
   'fall of jericho': 'Queda de Jericó',
   'battle of jericho': 'Batalha de Jericó',
   'sin of achan': 'O Pecado de Acã',
   'battle of ai': 'Batalha de Ai',
   'sun stands still': 'O Sol se detém em Gibeom',
   'conquest of canaan': 'Conquista de Canaã',
+  'dividing the land': 'Divisão da Terra',
   'division of the land': 'Divisão da Terra entre as Tribos',
   'period of the judges': 'Período dos Juízes',
   'deborah and barak': 'Débora e Baraque',
   'gideon\'s victory': 'Vitória de Gideão',
   'samson and delilah': 'Sansão e Dalila',
   'ruth and boaz': 'Rute e Boaz',
-  'call of samuel': 'O Chamado de Samuel',
+  'call of samuel': 'Chamado de Samuel',
   'ark captured by philistines': 'A Arca capturada pelos filisteus',
   'saul anointed king': 'Saul é ungido rei',
   'reign of saul': 'Reinado de Saul',
@@ -157,6 +177,7 @@ const EXACT_EVENT_MAP = {
   'david and goliath': 'Davi e Golias',
   'david and jonathan': 'Davi e Jônatas',
   'david flees from saul': 'Davi foge de Saul',
+  'david flees saul': 'Davi foge de Saul',
   'death of saul': 'Morte de Saul',
   'reign of david': 'Reinado de Davi',
   'david captures jerusalem': 'Davi conquista Jerusalém',
@@ -167,8 +188,11 @@ const EXACT_EVENT_MAP = {
   'reign of solomon': 'Reinado de Salomão',
   'solomon\'s wisdom': 'A Sabedoria de Salomão',
   'building of the temple': 'Construção do Templo de Salomão',
+  'temple built': 'Construção do Templo',
+  'solomon\'s temple built': 'Construção do Templo de Salomão',
   'solomon builds the temple': 'Salomão constrói o Templo',
   'dedication of the temple': 'Dedicação do Templo',
+  'temple dedicated': 'Dedicação do Templo',
   'queen of sheba visits solomon': 'A Rainha de Sabá visita Salomão',
   'the kingdom divides': 'Divisão do Reino',
   'kingdom divided': 'Divisão do Reino',
@@ -190,6 +214,7 @@ const EXACT_EVENT_MAP = {
   'fall of jerusalem': 'Queda de Jerusalém',
   'destruction of jerusalem': 'Destruição de Jerusalém',
   'destruction of the temple': 'Destruição do Templo',
+  'temple destroyed': 'Destruição do Templo',
   'babylonian exile': 'Exílio Babilônico',
   'babylonian captivity': 'Cativeiro Babilônico',
   'the fiery furnace': 'A Fornalha Ardente',
@@ -199,12 +224,14 @@ const EXACT_EVENT_MAP = {
   'decree of cyrus': 'Decreto de Ciro',
   'return from exile': 'Retorno do Exílio',
   'rebuilding the temple': 'Reconstrução do Templo',
+  'second temple built': 'Construção do Segundo Templo',
   'second temple dedicated': 'Dedicação do Segundo Templo',
   'esther becomes queen': 'Ester torna-se rainha',
   'purim': 'Festa de Purim',
   'ezra returns to jerusalem': 'Esdras retorna a Jerusalém',
   'nehemiah rebuilds the wall': 'Neemias reconstrói os muros',
   'rebuilding the wall': 'Reconstrução dos Muros de Jerusalém',
+  'walls rebuilt': 'Reconstrução dos Muros',
   'prophecies of isaiah': 'Profecias de Isaías',
   'prophecies of jeremiah': 'Profecias de Jeremias',
   'prophecies of ezekiel': 'Profecias de Ezequiel',
@@ -276,222 +303,108 @@ const EXACT_EVENT_MAP = {
   'revelation to john': 'Apocalipse revelado a João'
 };
 
-// Glossário de termos comuns em títulos compostos de eventos
+// Glossário amplo de substantivos, verbos, adjetivos e preposições usados nos títulos do Theographic
 const WORD_GLOSSARY = {
-  'and': 'e',
-  'or': 'ou',
-  'of': 'de',
-  'the': '',
-  'a': '',
-  'an': '',
-  'in': 'em',
-  'at': 'em',
-  'on': 'em',
-  'to': 'para',
-  'into': 'para',
-  'from': 'de',
-  'by': 'por',
-  'for': 'para',
-  'with': 'com',
-  'against': 'contra',
-  'over': 'sobre',
-  'near': 'perto de',
-  'before': 'diante de',
-  'after': 'após',
-  'during': 'durante',
-  'between': 'entre',
-  'under': 'sob',
-  'birth': 'Nascimento',
-  'born': 'nasce',
-  'death': 'Morte',
-  'dies': 'morre',
-  'died': 'morreu',
-  'reign': 'Reinado',
-  'reigns': 'reina',
-  'king': 'rei',
-  'kings': 'reis',
-  'queen': 'rainha',
-  'prince': 'príncipe',
-  'prophet': 'profeta',
-  'prophets': 'profetas',
-  'prophecy': 'Profecia',
-  'prophecies': 'Profecias',
-  'priest': 'sacerdote',
-  'priests': 'sacerdotes',
-  'judge': 'juiz',
-  'judges': 'juízes',
-  'apostle': 'apóstolo',
-  'apostles': 'apóstolos',
-  'disciple': 'discípulo',
-  'disciples': 'discípulos',
-  'lord': 'Senhor',
-  'angel': 'anjo',
-  'angels': 'anjos',
-  'spirit': 'Espírito',
-  'holy': 'Santo',
-  'temple': 'Templo',
-  'tabernacle': 'Tabernáculo',
-  'ark': 'Arca',
-  'covenant': 'Aliança',
-  'law': 'Lei',
-  'altar': 'Altar',
-  'sacrifice': 'Sacrifício',
-  'offering': 'Oferta',
-  'prayer': 'Oração',
-  'song': 'Cântico',
-  'psalm': 'Salmo',
-  'dream': 'Sonho',
-  'dreams': 'Sonhos',
-  'vision': 'Visão',
-  'visions': 'Visões',
-  'blessing': 'Bênção',
-  'curse': 'Maldição',
-  'miracle': 'Milagre',
-  'miracles': 'Milagres',
-  'healing': 'Cura',
-  'heals': 'cura',
-  'healed': 'curado',
-  'parable': 'Parábola',
-  'sermon': 'Sermão',
-  'ministry': 'Ministério',
-  'mission': 'Missão',
-  'missionary': 'missionária',
-  'journey': 'Viagem',
-  'journeys': 'Viagens',
-  'voyage': 'Viagem',
-  'battle': 'Batalha',
-  'war': 'Guerra',
-  'siege': 'Cerco',
-  'conquest': 'Conquista',
-  'capture': 'Captura',
-  'captured': 'capturado',
-  'captures': 'conquista',
-  'defeat': 'Derrota',
-  'defeats': 'derrota',
-  'victory': 'Vitória',
-  'fall': 'Queda',
-  'destruction': 'Destruição',
-  'destroys': 'destrói',
-  'rebellion': 'Rebelião',
-  'revolt': 'Revolta',
-  'exile': 'Exílio',
-  'captivity': 'Cativeiro',
-  'return': 'Retorno',
-  'returns': 'retorna',
-  'flees': 'foge',
-  'flight': 'Fuga',
-  'escape': 'Fuga',
-  'enters': 'entra em',
-  'leaves': 'deixa',
-  'visits': 'visita',
-  'meets': 'encontra',
-  'marries': 'casa-se com',
-  'marriage': 'Casamento',
-  'wedding': 'Bodas',
-  'anointed': 'ungido',
-  'anoints': 'unge',
-  'crowned': 'coroado',
-  'becomes': 'torna-se',
-  'builds': 'constrói',
-  'building': 'Construção',
-  'rebuilds': 'reconstrói',
-  'rebuilding': 'Reconstrução',
-  'dedication': 'Dedicação',
-  'reform': 'Reforma',
-  'reforms': 'Reformas',
-  'call': 'Chamado',
-  'calling': 'Chamado',
-  'called': 'chamado',
-  'chosen': 'escolhido',
-  'trial': 'Julgamento',
-  'arrest': 'Prisão',
-  'arrested': 'preso',
-  'prison': 'prisão',
-  'imprisoned': 'preso',
-  'killed': 'morto',
-  'kills': 'mata',
-  'slays': 'mata',
-  'murder': 'assassinato',
-  'sin': 'Pecado',
-  'repentance': 'Arrependimento',
-  'judgment': 'Juízo',
-  'plague': 'Praga',
-  'plagues': 'Pragas',
-  'famine': 'Fome',
-  'flood': 'Dilúvio',
-  'fire': 'Fogo',
-  'water': 'Água',
-  'sea': 'Mar',
-  'river': 'Rio',
-  'mount': 'Monte',
-  'mountain': 'Monte',
-  'wilderness': 'Deserto',
-  'desert': 'Deserto',
-  'land': 'Terra',
-  'city': 'Cidade',
-  'wall': 'Muro',
-  'walls': 'Muros',
-  'gate': 'Porta',
-  'house': 'Casa',
-  'palace': 'Palácio',
-  'throne': 'Trono',
-  'kingdom': 'Reino',
-  'tribes': 'Tribos',
-  'tribe': 'Tribo',
-  'israelites': 'israelitas',
-  'philistines': 'filisteus',
-  'egyptians': 'egípcios',
-  'babylonians': 'babilônios',
-  'assyrians': 'assírios',
-  'syrians': 'sírios',
-  'moabites': 'moabitas',
-  'ammonites': 'amonitas',
-  'edomites': 'edomitas',
-  'midianites': 'midianitas',
-  'amalekites': 'amalequitas',
-  'canaanites': 'cananeus',
-  'romans': 'romanos',
-  'jews': 'judeus',
-  'gentiles': 'gentios',
-  'church': 'Igreja',
-  'letter': 'Carta',
-  'letters': 'Cartas',
-  'epistle': 'Epístola',
-  'book': 'Livro',
-  'gospel': 'Evangelho',
-  'first': '1ª',
-  'second': '2ª',
-  'third': '3ª',
-  'fourth': '4ª',
-  'final': 'final',
-  'great': 'grande',
-  'new': 'novo',
-  'old': 'antigo',
-  'son': 'filho',
-  'sons': 'filhos',
-  'daughter': 'filha',
-  'daughters': 'filhas',
-  'wife': 'esposa',
-  'brother': 'irmão',
-  'brothers': 'irmãos',
-  'sister': 'irmã',
-  'father': 'pai',
-  'mother': 'mãe',
-  'people': 'povo',
-  'army': 'exército',
-  'feast': 'Festa',
-  'festival': 'Festa',
-  'passover': 'Páscoa',
-  'sabbath': 'Sábado',
-  'years': 'anos',
-  'year': 'ano',
-  'days': 'dias',
-  'day': 'dia',
-  'months': 'meses',
-  'month': 'mês',
-  'week': 'semana',
-  'weeks': 'semanas'
+  'and': 'e', 'or': 'ou', 'of': 'de', 'the': '', 'a': '', 'an': '',
+  'in': 'em', 'at': 'em', 'on': 'em', 'to': 'para', 'into': 'para',
+  'from': 'de', 'by': 'por', 'for': 'para', 'with': 'com', 'against': 'contra',
+  'over': 'sobre', 'near': 'perto de', 'before': 'diante de', 'after': 'após',
+  'during': 'durante', 'between': 'entre', 'under': 'sob', 'through': 'por meio de',
+  'lifetime': 'Vida', 'life': 'Vida',
+  'birth': 'Nascimento', 'born': 'nasce',
+  'death': 'Morte', 'dies': 'morre', 'died': 'morreu',
+  'reign': 'Reinado', 'reigns': 'reina', 'rules': 'governa', 'rule': 'Governo',
+  'judges': 'julga', 'judge': 'juiz', 'judgeship': 'Governo',
+  'begins': 'começa', 'begin': 'começa', 'beginning': 'Início',
+  'ends': 'termina', 'end': 'Fim', 'ended': 'encerrado',
+  'given': 'entregue', 'gives': 'entrega', 'giving': 'Entrega',
+  'built': 'construído', 'builds': 'constrói', 'building': 'Construção',
+  'rebuilt': 'reconstruído', 'rebuilds': 'reconstrói', 'rebuilding': 'Reconstrução',
+  'completed': 'concluído', 'dedicated': 'dedicado', 'dedication': 'Dedicação',
+  'destroyed': 'destruído', 'destroys': 'destrói', 'destruction': 'Destruição',
+  'subjugation': 'Subjugação', 'oppression': 'Opressão', 'servitude': 'Servidão',
+  'deliverance': 'Libertação', 'delivered': 'libertado', 'rescues': 'resgata', 'rescue': 'Resgate',
+  'wanderings': 'Peregrinação', 'wandering': 'Peregrinação', 'sojourn': 'Peregrinação',
+  'crossing': 'Travessia', 'crosses': 'atravessa',
+  'dividing': 'Divisão', 'division': 'Divisão', 'divided': 'dividido', 'divides': 'divide',
+  'commandments': 'Mandamentos', 'commandment': 'Mandamento',
+  'ten': 'Dez', 'twelve': 'Doze', 'seven': 'Sete', 'forty': 'Quarenta', 'three': 'Três', 'two': 'Dois', 'one': 'Um',
+  'king': 'rei', 'kings': 'reis', 'queen': 'rainha', 'prince': 'príncipe', 'governor': 'governador',
+  'prophet': 'profeta', 'prophets': 'profetas', 'prophecy': 'Profecia', 'prophecies': 'Profecias', 'prophesies': 'profetiza',
+  'priest': 'sacerdote', 'priests': 'sacerdotes', 'high': 'sumo',
+  'apostle': 'apóstolo', 'apostles': 'apóstolos', 'disciple': 'discípulo', 'disciples': 'discípulos',
+  'lord': 'Senhor', 'angel': 'anjo', 'angels': 'anjos', 'spirit': 'Espírito', 'holy': 'Santo',
+  'temple': 'Templo', 'tabernacle': 'Tabernáculo', 'ark': 'Arca',
+  'covenant': 'Aliança', 'law': 'Lei', 'altar': 'Altar',
+  'sacrifice': 'Sacrifício', 'sacrifices': 'sacrifica', 'offering': 'Oferta',
+  'prayer': 'Oração', 'prays': 'ora', 'song': 'Cântico', 'psalm': 'Salmo', 'psalms': 'Salmos',
+  'dream': 'Sonho', 'dreams': 'Sonhos', 'vision': 'Visão', 'visions': 'Visões',
+  'blessing': 'Bênção', 'blesses': 'abençoa', 'curse': 'Maldição',
+  'miracle': 'Milagre', 'miracles': 'Milagres',
+  'healing': 'Cura', 'heals': 'cura', 'healed': 'curado',
+  'parable': 'Parábola', 'sermon': 'Sermão', 'speech': 'Discurso', 'farewell': 'Despedida',
+  'ministry': 'Ministério', 'mission': 'Missão', 'missionary': 'missionária',
+  'journey': 'Viagem', 'journeys': 'Viagens', 'voyage': 'Viagem', 'travels': 'viagens',
+  'battle': 'Batalha', 'war': 'Guerra', 'siege': 'Cerco', 'besieges': 'cerca', 'invades': 'invade', 'invasion': 'Invasão',
+  'conquest': 'Conquista', 'conquers': 'conquista',
+  'capture': 'Captura', 'captured': 'capturado', 'captures': 'conquista',
+  'defeat': 'Derrota', 'defeats': 'derrota', 'defeated': 'derrotado',
+  'victory': 'Vitória', 'fall': 'Queda', 'falls': 'cai',
+  'rebellion': 'Rebelião', 'rebels': 'rebela-se', 'revolt': 'Revolta', 'conspiracy': 'Conspiração',
+  'exile': 'Exílio', 'exiled': 'exilado', 'captivity': 'Cativeiro', 'deportation': 'Deportação',
+  'return': 'Retorno', 'returns': 'retorna', 'restoration': 'Restauração',
+  'flees': 'foge de', 'flee': 'fuga', 'flight': 'Fuga', 'escape': 'Fuga', 'escapes': 'escapa',
+  'enters': 'entra em', 'leaves': 'deixa', 'departs': 'parte de', 'arrives': 'chega em',
+  'visits': 'visita', 'visit': 'Visita', 'meets': 'encontra',
+  'marries': 'casa-se com', 'marriage': 'Casamento', 'wedding': 'Bodas',
+  'anointed': 'ungido', 'anoints': 'unge', 'anointing': 'Unção',
+  'crowned': 'coroado', 'becomes': 'torna-se', 'appointed': 'nomeado', 'chosen': 'escolhido',
+  'reform': 'Reforma', 'reforms': 'Reformas', 'revival': 'Avivamento', 'repentance': 'Arrependimento',
+  'call': 'Chamado', 'calling': 'Chamado', 'called': 'chamado', 'sent': 'enviado', 'sends': 'envia',
+  'trial': 'Julgamento', 'trials': 'Provações', 'arrest': 'Prisão', 'arrested': 'preso', 'prison': 'prisão', 'imprisoned': 'preso',
+  'killed': 'morto', 'kills': 'mata', 'slays': 'mata', 'murder': 'assassinato', 'assassination': 'Assassinato', 'assassinated': 'assassinado',
+  'sin': 'Pecado', 'judgment': 'Juízo', 'punishment': 'Castigo',
+  'plague': 'Praga', 'plagues': 'Pragas', 'famine': 'Fome', 'drought': 'Seca', 'earthquake': 'Terremoto',
+  'flood': 'Dilúvio', 'fire': 'Fogo', 'water': 'Água', 'sea': 'Mar', 'river': 'Rio',
+  'mount': 'Monte', 'mountain': 'Monte', 'wilderness': 'Deserto', 'desert': 'Deserto',
+  'land': 'Terra', 'earth': 'Terra', 'world': 'Mundo', 'city': 'Cidade', 'cities': 'Cidades',
+  'wall': 'Muro', 'walls': 'Muros', 'gate': 'Porta', 'house': 'Casa', 'palace': 'Palácio',
+  'throne': 'Trono', 'kingdom': 'Reino', 'empire': 'Império', 'nation': 'Nação', 'nations': 'Nações',
+  'tribes': 'Tribos', 'tribe': 'Tribo', 'census': 'Censo', 'numbering': 'Recenseamento',
+  'israelites': 'israelitas', 'philistines': 'filisteus', 'egyptians': 'egípcios',
+  'babylonians': 'babilônios', 'assyrians': 'assírios', 'syrians': 'sírios',
+  'moabites': 'moabitas', 'ammonites': 'amonitas', 'edomites': 'edomitas',
+  'midianites': 'midianitas', 'amalekites': 'amalequitas', 'canaanites': 'cananeus',
+  'amorites': 'amorreus', 'hittites': 'heteus', 'aram': 'Arã', 'arameans': 'arameus',
+  'chaldeans': 'caldeus', 'persians': 'persas', 'greeks': 'gregos',
+  'romans': 'romanos', 'jews': 'judeus', 'gentiles': 'gentios', 'samaritans': 'samaritanos',
+  'church': 'Igreja', 'churches': 'Igrejas', 'council': 'Concílio',
+  'letter': 'Carta', 'letters': 'Cartas', 'epistle': 'Epístola', 'writes': 'escreve', 'written': 'escrito',
+  'book': 'Livro', 'gospel': 'Evangelho', 'scroll': 'Rolo',
+  'first': '1ª', 'second': '2ª', 'third': '3ª', 'fourth': '4ª', 'last': 'última', 'final': 'final',
+  'great': 'grande', 'new': 'novo', 'old': 'antigo', 'young': 'jovem', 'northern': 'do Norte', 'southern': 'do Sul',
+  'son': 'filho', 'sons': 'filhos', 'daughter': 'filha', 'daughters': 'filhas',
+  'wife': 'esposa', 'wives': 'esposas', 'brother': 'irmão', 'brothers': 'irmãos',
+  'sister': 'irmã', 'father': 'pai', 'mother': 'mãe', 'family': 'família',
+  'people': 'povo', 'army': 'exército', 'spies': 'espias', 'elders': 'anciãos',
+  'feast': 'Festa', 'festival': 'Festa', 'passover': 'Páscoa', 'sabbath': 'Sábado',
+  'years': 'anos', 'year': 'ano', 'days': 'dias', 'day': 'dia',
+  'months': 'meses', 'month': 'mês', 'week': 'semana', 'weeks': 'semanas',
+  'peace': 'Paz', 'rest': 'Descanso', 'prosperity': 'Prosperidade', 'alliance': 'Aliança', 'treaty': 'Tratado',
+  'sold': 'vendido', 'slavery': 'escravidão', 'enslaved': 'escravizado',
+  'found': 'encontrado', 'lost': 'perdido', 'stolen': 'roubado', 'tested': 'provado', 'tempted': 'tentado',
+  'raised': 'ressuscitado', 'raising': 'Ressurreição', 'resurrection': 'Ressurreição', 'ascension': 'Ascensão',
+  'crucifixion': 'Crucificação', 'crucified': 'crucificado', 'burial': 'Sepultamento', 'buried': 'sepultado',
+  'baptism': 'Batismo', 'baptized': 'batizado', 'conversion': 'Conversão', 'converted': 'convertido',
+  'preaches': 'prega', 'preaching': 'Pregação', 'teaches': 'ensina', 'teaching': 'Ensino',
+  'heavens': 'céus', 'heaven': 'céu', 'sun': 'sol', 'moon': 'lua', 'star': 'estrela',
+  'golden': 'de ouro', 'bronze': 'de bronze', 'silver': 'de prata', 'stone': 'de pedra', 'calf': 'bezerro',
+  'serpent': 'serpente', 'lions': 'leões', 'den': 'cova', 'furnace': 'fornalha', 'fiery': 'ardente',
+  'wicked': 'ímpio', 'righteous': 'justo', 'evil': 'mal', 'good': 'bom'
 };
+
+// Sufixos típicos de palavras comuns inglesas (nunca devem ser passados ao transliterador de nomes hebraicos)
+const ENGLISH_COMMON_SUFFIX_RE = /(?:tion|sion|ment|ments|ings?|ness|ance|ence|ship|ible|able|less|ous|ive|fully|ally|ized|ised|ed)$/i;
 
 const translatedTitleCache = new Map();
 
@@ -511,7 +424,6 @@ export function translateEventDuration(rawDuration) {
   const clean = String(rawDuration || '').trim();
   if (!clean) return '';
 
-  // Formato ISO-8601 (ex.: "P40Y", "P1Y6M", "P7D", "P3W", "PT3H")
   const iso = /^P(?:(\d+)Y)?(?:(\d+)M)?(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?)?$/i.exec(clean);
   if (iso && (iso[1] || iso[2] || iso[3] || iso[4] || iso[5] || iso[6])) {
     const parts = [];
@@ -543,7 +455,6 @@ export function translateEventDuration(rawDuration) {
     return `${parts.slice(0, -1).join(', ')} e ${parts[parts.length - 1]}`;
   }
 
-  // Formato abreviado (ex.: "40Y", "6M", "7D")
   const shortM = /^(\d+)\s*([YMWDH])$/i.exec(clean);
   if (shortM) {
     const n = Number(shortM[1]);
@@ -555,7 +466,6 @@ export function translateEventDuration(rawDuration) {
     if (u === 'H') return `${n} ${n === 1 ? 'hora' : 'horas'}`;
   }
 
-  // Formato textual em inglês
   return clean
     .replace(/\byears?\b/gi, (m) => (/s$/i.test(m) ? 'anos' : 'ano'))
     .replace(/\bmonths?\b/gi, (m) => (/s$/i.test(m) ? 'meses' : 'mês'))
@@ -564,6 +474,36 @@ export function translateEventDuration(rawDuration) {
     .replace(/\bhours?\b/gi, (m) => (/s$/i.test(m) ? 'horas' : 'hora'))
     .replace(/\babout\b/gi, 'cerca de')
     .replace(/\bapprox\.?\b/gi, 'aprox.');
+}
+
+function translateSingleProperNoun(word, preferPlace = false) {
+  const clean = String(word || '').trim();
+  if (!clean) return '';
+  const low = clean.toLowerCase();
+
+  if (Object.prototype.hasOwnProperty.call(WORD_GLOSSARY, low)) {
+    return WORD_GLOSSARY[low] || clean;
+  }
+
+  // Nunca translitera palavras comuns inglesas como se fossem nomes hebraicos
+  if (ENGLISH_COMMON_SUFFIX_RE.test(clean)) {
+    return clean;
+  }
+
+  if (preferPlace) {
+    const pl = translatePlaceName(clean);
+    if (pl && pl.toLowerCase() !== low) return pl;
+  }
+
+  const ps = translatePersonName(clean);
+  if (ps && ps.toLowerCase() !== low) return ps;
+
+  if (!preferPlace) {
+    const pl = translatePlaceName(clean);
+    if (pl && pl.toLowerCase() !== low) return pl;
+  }
+
+  return ps || clean;
 }
 
 function translateEntityOrPhrase(raw, preferPlace = false) {
@@ -578,17 +518,13 @@ function translateEntityOrPhrase(raw, preferPlace = false) {
     return parts.join(' e ');
   }
 
-  if (preferPlace) {
-    const pl = translatePlaceName(clean);
-    if (pl && pl.toLowerCase() !== low) return pl;
+  if (!clean.includes(' ')) {
+    return translateSingleProperNoun(clean, preferPlace);
   }
 
-  const ps = translatePersonName(clean);
-  if (ps && ps.toLowerCase() !== low) return ps;
-
-  if (!preferPlace) {
+  if (preferPlace) {
     const pl = translatePlaceName(clean);
-    if (pl && pl.toLowerCase() !== low) return pl;
+    if (pl && pl.toLowerCase() !== low && !ENGLISH_COMMON_SUFFIX_RE.test(clean)) return pl;
   }
 
   return translateFallbackTokens(clean);
@@ -609,6 +545,24 @@ function translateFallbackTokens(rawTitle) {
     const [, lead, core, trail] = m;
     const low = core.toLowerCase();
 
+    // Possessivo seguido de substantivo (ex.: "Nimrod's Kingdom" -> "Reino de Ninrode")
+    if (/^[A-Z][a-zA-Z-]+'s$/.test(core) && i + 1 < words.length) {
+      const nextTok = words[i + 1];
+      const nm = /^([^A-Za-z0-9]*)([A-Za-z0-9'-]+)([^A-Za-z0-9]*)$/.exec(nextTok);
+      if (nm) {
+        const nextLow = nm[2].toLowerCase();
+        if (Object.prototype.hasOwnProperty.call(WORD_GLOSSARY, nextLow) && WORD_GLOSSARY[nextLow]) {
+          const base = core.slice(0, -2);
+          const ptOwner = translateSingleProperNoun(base, false);
+          let ptNoun = WORD_GLOSSARY[nextLow];
+          if (i === 0) ptNoun = ptNoun.charAt(0).toUpperCase() + ptNoun.slice(1);
+          out.push(`${lead}${ptNoun} de ${ptOwner}${nm[3]}`);
+          i++;
+          continue;
+        }
+      }
+    }
+
     if (Object.prototype.hasOwnProperty.call(WORD_GLOSSARY, low)) {
       const mapped = WORD_GLOSSARY[low];
       if (mapped) {
@@ -620,21 +574,17 @@ function translateFallbackTokens(rawTitle) {
       continue;
     }
 
-    // Possessivos (ex.: "David's" -> "de Davi")
+    // Possessivo isolado (ex.: "David's" -> "de Davi")
     if (/^[A-Z][a-zA-Z-]+'s$/.test(core)) {
       const base = core.slice(0, -2);
-      const ptBase = translatePersonName(base) || base;
+      const ptBase = translateSingleProperNoun(base, false);
       out.push(`${lead}de ${ptBase}${trail}`);
       continue;
     }
 
-    // Nomes próprios capitalizados (pessoas ou lugares)
-    if (/^[A-Z]/.test(core)) {
-      const ptPerson = translatePersonName(core);
-      const ptPlace = translatePlaceName(core);
-      const chosen = (ptPlace && ptPlace.toLowerCase() !== low)
-        ? ptPlace
-        : (ptPerson || core);
+    // Só translitera nomes próprios (não palavras comuns inglesas)
+    if (/^[A-Z]/.test(core) && !ENGLISH_COMMON_SUFFIX_RE.test(core)) {
+      const chosen = translateSingleProperNoun(core, false);
       out.push(`${lead}${chosen}${trail}`);
       continue;
     }
@@ -642,8 +592,17 @@ function translateFallbackTokens(rawTitle) {
     out.push(tok);
   }
 
-  const joined = out.join(' ').replace(/\s+/g, ' ').trim();
+  const joined = out
+    .join(' ')
+    .replace(/\s+de\s+de\s+/gi, ' de ')
+    .replace(/\s+/g, ' ')
+    .trim();
   return joined ? joined.charAt(0).toUpperCase() + joined.slice(1) : rawTitle;
+}
+
+function capitalizeFirst(str) {
+  const s = String(str || '').trim();
+  return s ? s.charAt(0).toUpperCase() + s.slice(1) : '';
 }
 
 /**
@@ -664,12 +623,56 @@ export function translateEventTitle(rawTitle) {
     result = EXACT_EVENT_MAP[low];
   } else {
     let m;
-    if ((m = /^(?:The\s+)?Birth of (.+)$/i.exec(clean))) {
+    if ((m = /^(?:The\s+)?Lifetime of (.+)$/i.exec(clean))) {
+      result = `Vida de ${translateEntityOrPhrase(m[1], false)}`;
+    } else if ((m = /^(?:The\s+)?Life of (.+)$/i.exec(clean))) {
+      result = `Vida de ${translateEntityOrPhrase(m[1], false)}`;
+    } else if ((m = /^(?:The\s+)?Birth of (.+)$/i.exec(clean))) {
       result = `Nascimento de ${translateEntityOrPhrase(m[1], false)}`;
     } else if ((m = /^(?:The\s+)?Death of (.+)$/i.exec(clean))) {
       result = `Morte de ${translateEntityOrPhrase(m[1], false)}`;
+    } else if ((m = /^(?:The\s+)?Reign of (.+?) over (.+)$/i.exec(clean))) {
+      result = `Reinado de ${translateEntityOrPhrase(m[1], false)} sobre ${translateEntityOrPhrase(m[2], true)}`;
     } else if ((m = /^(?:The\s+)?Reign of (.+)$/i.exec(clean))) {
       result = `Reinado de ${translateEntityOrPhrase(m[1], false)}`;
+    } else if ((m = /^(.+?)'s\s+Kingdom\s+begins$/i.exec(clean))) {
+      result = `Início do Reino de ${translateEntityOrPhrase(m[1], false)}`;
+    } else if ((m = /^(.+?)'s\s+Reign\s+begins$/i.exec(clean))) {
+      result = `Início do Reinado de ${translateEntityOrPhrase(m[1], false)}`;
+    } else if ((m = /^(?:The\s+)?Subjugation by (.+)$/i.exec(clean))) {
+      result = `Subjugação por ${translateEntityOrPhrase(m[1], false)}`;
+    } else if ((m = /^(?:The\s+)?Oppression by (.+)$/i.exec(clean))) {
+      result = `Opressão por ${translateEntityOrPhrase(m[1], false)}`;
+    } else if ((m = /^(?:The\s+)?Deliverance by (.+)$/i.exec(clean))) {
+      result = `Libertação por ${translateEntityOrPhrase(m[1], false)}`;
+    } else if ((m = /^(.+?)\s+judges\s+(.+)$/i.exec(clean))) {
+      result = `${translateEntityOrPhrase(m[1], false)} julga ${translateEntityOrPhrase(m[2], true)}`;
+    } else if ((m = /^(.+?)\s+rules\s+(.+)$/i.exec(clean))) {
+      result = `${translateEntityOrPhrase(m[1], false)} governa ${translateEntityOrPhrase(m[2], true)}`;
+    } else if ((m = /^(.+?)\s+reigns\s+over\s+(.+)$/i.exec(clean))) {
+      result = `${translateEntityOrPhrase(m[1], false)} reina sobre ${translateEntityOrPhrase(m[2], true)}`;
+    } else if ((m = /^(.+?)\s+flees\s+to\s+(.+)$/i.exec(clean))) {
+      result = `${translateEntityOrPhrase(m[1], false)} foge para ${translateEntityOrPhrase(m[2], true)}`;
+    } else if ((m = /^(.+?)\s+flees\s+from\s+(.+)$/i.exec(clean))) {
+      result = `${translateEntityOrPhrase(m[1], false)} foge de ${translateEntityOrPhrase(m[2], false)}`;
+    } else if ((m = /^(.+?)\s+flees\s+(.+)$/i.exec(clean))) {
+      result = `${translateEntityOrPhrase(m[1], false)} foge de ${translateEntityOrPhrase(m[2], false)}`;
+    } else if ((m = /^Crossing\s+(?:the\s+)?(.+?)\s+into\s+(.+)$/i.exec(clean))) {
+      result = `Travessia de ${translateEntityOrPhrase(m[1], true)} para ${translateEntityOrPhrase(m[2], true)}`;
+    } else if ((m = /^Crossing\s+(?:the\s+)?(.+)$/i.exec(clean))) {
+      result = `Travessia de ${translateEntityOrPhrase(m[1], true)}`;
+    } else if ((m = /^Dividing\s+(?:the\s+)?(.+)$/i.exec(clean))) {
+      result = `Divisão de ${translateEntityOrPhrase(m[1], true)}`;
+    } else if ((m = /^(.+?)\s+Given$/i.exec(clean))) {
+      result = `Entrega de ${translateFallbackTokens(m[1])}`;
+    } else if ((m = /^(.+?)\s+Built$/i.exec(clean))) {
+      result = `Construção de ${translateFallbackTokens(m[1])}`;
+    } else if ((m = /^(.+?)\s+Rebuilt$/i.exec(clean))) {
+      result = `Reconstrução de ${translateFallbackTokens(m[1])}`;
+    } else if ((m = /^(.+?)\s+Destroyed$/i.exec(clean))) {
+      result = `Destruição de ${translateFallbackTokens(m[1])}`;
+    } else if ((m = /^(.+?)\s+Dedicated$/i.exec(clean))) {
+      result = `Dedicação de ${translateFallbackTokens(m[1])}`;
     } else if ((m = /^(?:The\s+)?Prophecies of (.+)$/i.exec(clean))) {
       result = `Profecias de ${translateEntityOrPhrase(m[1], false)}`;
     } else if ((m = /^(?:The\s+)?Prophecy of (.+)$/i.exec(clean))) {
@@ -692,6 +695,8 @@ export function translateEventTitle(rawTitle) {
       result = `Cerco de ${translateEntityOrPhrase(m[1], true)}`;
     } else if ((m = /^(?:The\s+)?Battle (?:of|at) (.+)$/i.exec(clean))) {
       result = `Batalha de ${translateEntityOrPhrase(m[1], true)}`;
+    } else if ((m = /^(?:The\s+)?War (?:with|against) (?:the\s+)?(.+)$/i.exec(clean))) {
+      result = `Guerra contra ${translateFallbackTokens(m[1])}`;
     } else if ((m = /^(?:The\s+)?Healing of (.+)$/i.exec(clean))) {
       result = `Cura de ${translateEntityOrPhrase(m[1], false)}`;
     } else if ((m = /^(?:The\s+)?Parable of (?:the\s+)?(.+)$/i.exec(clean))) {
@@ -706,12 +711,14 @@ export function translateEventTitle(rawTitle) {
       result = `Nascimento de ${translateEntityOrPhrase(m[1], false)}`;
     } else if ((m = /^(.+?) marries (.+)$/i.exec(clean))) {
       result = `${translateEntityOrPhrase(m[1], false)} casa-se com ${translateEntityOrPhrase(m[2], false)}`;
-    } else if ((m = /^(.+?) flees to (.+)$/i.exec(clean))) {
-      result = `${translateEntityOrPhrase(m[1], false)} foge para ${translateEntityOrPhrase(m[2], true)}`;
     } else if ((m = /^(.+?) returns to (.+)$/i.exec(clean))) {
       result = `${translateEntityOrPhrase(m[1], false)} retorna a ${translateEntityOrPhrase(m[2], true)}`;
-    } else if ((m = /^(.+?)'s\s+(Trial|Vision|Dream|Prayer|Song|Covenant|Blessing|Sin|Rebellion|Journey|Ministry|Reform|Reign|Conversion|Victory|Death|Birth)$/i.exec(clean))) {
+    } else if ((m = /^(.+?)\s+writes\s+(.+)$/i.exec(clean))) {
+      result = `${translateEntityOrPhrase(m[1], false)} escreve ${translateFallbackTokens(m[2])}`;
+    } else if ((m = /^(.+?)'s\s+(Life|Lifetime|Trial|Vision|Dream|Prayer|Song|Covenant|Blessing|Sin|Rebellion|Journey|Ministry|Reform|Reign|Conversion|Victory|Death|Birth|Kingdom)$/i.exec(clean))) {
       const nounMap = {
+        life: 'Vida',
+        lifetime: 'Vida',
         trial: 'Provação',
         vision: 'Visão',
         dream: 'Sonho',
@@ -728,16 +735,25 @@ export function translateEventTitle(rawTitle) {
         conversion: 'Conversão',
         victory: 'Vitória',
         death: 'Morte',
-        birth: 'Nascimento'
+        birth: 'Nascimento',
+        kingdom: 'Reino'
       };
       const ptNoun = nounMap[m[2].toLowerCase()] || m[2];
       result = `${ptNoun} de ${translateEntityOrPhrase(m[1], false)}`;
-    } else if ((m = /^(?:Paul|Peter|John|James|Jude)'s (?:First |Second |Third )?(?:Letter|Epistle) to (.+)$/i.exec(clean))) {
-      result = translateFallbackTokens(clean);
     } else {
       result = translateFallbackTokens(clean);
     }
   }
+
+  result = capitalizeFirst(
+    result
+      .replace(/\bTravessia de Rio Jordão\b/g, 'Travessia do Rio Jordão')
+      .replace(/\bDivisão de Terra\b/g, 'Divisão da Terra')
+      .replace(/\bConstrução de Tabernáculo\b/g, 'Construção do Tabernáculo')
+      .replace(/\bConstrução de Templo\b/g, 'Construção do Templo')
+      .replace(/\bDestruição de Templo\b/g, 'Destruição do Templo')
+      .replace(/\bEntrega de Dez Mandamentos\b/g, 'Entrega dos Dez Mandamentos')
+  );
 
   translatedTitleCache.set(clean, result);
   return result;
