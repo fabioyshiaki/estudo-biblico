@@ -17,6 +17,11 @@ import {
 } from '../formats/people-service.js';
 import { ensurePeopleStyles } from './people-tree-modal.js';
 import {
+  getChapterEventsMap,
+  hasEventsDataset
+} from '../formats/events-service.js';
+import { ensureEventsStyles } from './events-timeline-modal.js';
+import {
   extractFsCodeFromElement,
   normalizeFsCode
 } from '../formats/fs-internal-lookup.js';
@@ -40,6 +45,7 @@ let callbacks = {
   onOpenCompanionGroup: () => {},
   onOpenVerseMap: () => {},
   onOpenVersePeople: () => {},
+  onOpenVerseEvents: () => {},
   onBibleChromeUpdated: () => {}
 };
 
@@ -47,6 +53,7 @@ let currentVerses = [];
 let currentCompanionMap = new Map();
 let currentMapMarkers = new Map();
 let currentPeopleMap = new Map();
+let currentEventsMap = new Map();
 let selectedVerseNum = null;
 let renderSeq = 0;
 
@@ -91,6 +98,33 @@ function buildVersePeopleBtnHtml(verseNum, peopleList) {
     `<button type="button" class="verse-people-btn" data-people-verse="${Number(verseNum)}" title="${safeTitle}" aria-label="${safeTitle}">` +
       '<svg viewBox="0 0 24 24" aria-hidden="true">' +
         '<path d="M12 12c2.7 0 4.8-2.1 4.8-4.8S14.7 2.4 12 2.4 7.2 4.5 7.2 7.2 9.3 12 12 12zm0 2.4c-3.2 0-9.6 1.6-9.6 4.8v2.4h19.2v-2.4c0-3.2-6.4-4.8-9.6-4.8z"/>' +
+      '</svg>' +
+      countBadge +
+    '</button>'
+  );
+}
+
+function buildVerseEventsBtnHtml(verseNum, eventsList) {
+  if (!Array.isArray(eventsList) || !eventsList.length) return '';
+
+  const previewItems = eventsList
+    .slice(0, 3)
+    .map((ev) => (ev.yearLabel ? `${ev.title} (${ev.yearLabel})` : ev.title))
+    .filter(Boolean);
+  const extraCount = Math.max(0, eventsList.length - previewItems.length);
+  const tooltip = previewItems.length
+    ? `Eventos no versículo: ${previewItems.join(' • ')}${extraCount > 0 ? ` (+${extraCount})` : ''}`
+    : `Eventos no versículo (${eventsList.length})`;
+
+  const safeTitle = escapeHtml(tooltip);
+  const countBadge = eventsList.length > 1
+    ? `<span>${eventsList.length}</span>`
+    : '';
+
+  return (
+    `<button type="button" class="verse-event-btn" data-event-verse="${Number(verseNum)}" title="${safeTitle}" aria-label="${safeTitle}">` +
+      '<svg viewBox="0 0 24 24" aria-hidden="true">' +
+        '<path d="M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67V7z"/>' +
       '</svg>' +
       countBadge +
     '</button>'
@@ -145,6 +179,7 @@ export async function loadChaptersForBible(bible, bookId) {
 export function initReaderView(opts = {}) {
   callbacks = { ...callbacks, ...opts };
   ensurePeopleStyles();
+  ensureEventsStyles();
 
   const container = document.getElementById('reader-content');
   if (!container) return;
@@ -162,6 +197,24 @@ export function initReaderView(opts = {}) {
       if (verseObj && verseObj.footnotes && verseObj.footnotes[fnIdx]) {
         const ref = formatReference(verseObj.book, verseObj.chapter, verseObj.verse);
         callbacks.onOpenFootnote(ref, verseObj.footnotes[fnIdx]);
+      }
+      return;
+    }
+
+    // Símbolo clicável de eventos / linha do tempo no final do versículo
+    const eventBtn = ev.target.closest('.verse-event-btn');
+    if (eventBtn) {
+      ev.stopPropagation();
+      const vNum = Number(eventBtn.dataset.eventVerse);
+      const eventsList = currentEventsMap.get(vNum) || [];
+      if (eventsList.length) {
+        const curState = store.getState();
+        callbacks.onOpenVerseEvents({
+          book: curState.book,
+          chapter: curState.chapter,
+          verse: vNum,
+          eventsList
+        });
       }
       return;
     }
@@ -368,6 +421,7 @@ function renderEmptyState({ title, message, primaryLabel, primaryAction, seconda
   currentCompanionMap = new Map();
   currentMapMarkers = new Map();
   currentPeopleMap = new Map();
+  currentEventsMap = new Map();
   selectedVerseNum = null;
 
   container.innerHTML = `
@@ -455,7 +509,7 @@ export async function renderReader({ resetScroll = true, restoreScrollTop = null
     }
 
     const prefs = store.getPrefs();
-    const [verses, companionMap, peopleMap] = await Promise.all([
+    const [verses, companionMap, peopleMap, eventsMap] = await Promise.all([
       adapter.getChapterVerses(bible.path, targetBook, targetChapter, {
         showStrongs: prefs.showStrongs,
         showMorph: prefs.showMorph
@@ -464,6 +518,9 @@ export async function renderReader({ resetScroll = true, restoreScrollTop = null
         .catch(() => new Map()),
       hasPeopleDb()
         ? getChapterPeopleMap(targetBook, targetChapter).catch(() => new Map())
+        : Promise.resolve(new Map()),
+      hasEventsDataset()
+        ? getChapterEventsMap(targetBook, targetChapter).catch(() => new Map())
         : Promise.resolve(new Map())
     ]);
     if (seq !== renderSeq || store.getActiveMode() !== 'bible') return;
@@ -500,6 +557,7 @@ export async function renderReader({ resetScroll = true, restoreScrollTop = null
     currentCompanionMap = companionMap || new Map();
     currentMapMarkers = mapMarkers || new Map();
     currentPeopleMap = peopleMap || new Map();
+    currentEventsMap = eventsMap || new Map();
 
     const hasInterlinear = verses.some((v) => v.html.includes('il-block'));
     const parts = [];
@@ -542,6 +600,8 @@ export async function renderReader({ resetScroll = true, restoreScrollTop = null
       const mapPinHtml = buildVerseMapPinHtml(v.verse, mapMarker);
       const versePeople = currentPeopleMap.get(v.verse) || [];
       const peopleBtnHtml = buildVersePeopleBtnHtml(v.verse, versePeople);
+      const verseEvents = currentEventsMap.get(v.verse) || [];
+      const eventBtnHtml = buildVerseEventsBtnHtml(v.verse, verseEvents);
 
       parts.push(
         `<div class="${itemClasses}" data-book="${v.book}" data-chapter="${v.chapter}" data-verse="${v.verse}">` +
@@ -550,6 +610,7 @@ export async function renderReader({ resetScroll = true, restoreScrollTop = null
           companionHtml +
           mapPinHtml +
           peopleBtnHtml +
+          eventBtnHtml +
         '</div>'
       );
     }
