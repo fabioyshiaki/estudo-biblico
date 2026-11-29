@@ -28,6 +28,11 @@ import {
 } from '../formats/xref-service.js';
 import { ensureXrefStyles } from './xref-modal.js';
 import {
+  ensureWordActionStyles,
+  closeWordActionPopover,
+  extractUnlinkedWordAtEvent
+} from './word-action-popover.js';
+import {
   extractFsCodeFromElement,
   normalizeFsCode
 } from '../formats/fs-internal-lookup.js';
@@ -53,6 +58,7 @@ let callbacks = {
   onOpenVersePeople: () => {},
   onOpenVerseEvents: () => {},
   onOpenVerseXrefs: () => {},
+  onTapUnlinkedWord: () => {},
   onBibleChromeUpdated: () => {}
 };
 
@@ -218,6 +224,7 @@ export function initReaderView(opts = {}) {
   ensurePeopleStyles();
   ensureEventsStyles();
   ensureXrefStyles();
+  ensureWordActionStyles();
 
   const container = document.getElementById('reader-content');
   if (!container) return;
@@ -228,6 +235,7 @@ export function initReaderView(opts = {}) {
     const fnBtn = ev.target.closest('.v-fn-btn');
     if (fnBtn) {
       ev.stopPropagation();
+      closeWordActionPopover();
       const verseEl = fnBtn.closest('.verse-item');
       const verseNum = Number(verseEl && verseEl.dataset.verse);
       const fnIdx = Number(fnBtn.dataset.fnIdx);
@@ -243,6 +251,7 @@ export function initReaderView(opts = {}) {
     const xrefBtn = ev.target.closest('.verse-xref-btn');
     if (xrefBtn) {
       ev.stopPropagation();
+      closeWordActionPopover();
       const vNum = Number(xrefBtn.dataset.xrefVerse);
       const xrefsList = currentXrefsMap.get(vNum) || [];
       if (xrefsList.length) {
@@ -265,6 +274,7 @@ export function initReaderView(opts = {}) {
     const eventBtn = ev.target.closest('.verse-event-btn');
     if (eventBtn) {
       ev.stopPropagation();
+      closeWordActionPopover();
       const vNum = Number(eventBtn.dataset.eventVerse);
       const eventsList = currentEventsMap.get(vNum) || [];
       if (eventsList.length) {
@@ -283,6 +293,7 @@ export function initReaderView(opts = {}) {
     const peopleBtn = ev.target.closest('.verse-people-btn');
     if (peopleBtn) {
       ev.stopPropagation();
+      closeWordActionPopover();
       const vNum = Number(peopleBtn.dataset.peopleVerse);
       const peopleList = currentPeopleMap.get(vNum) || [];
       if (peopleList.length) {
@@ -301,6 +312,7 @@ export function initReaderView(opts = {}) {
     const mapPinBtn = ev.target.closest('.v-map-pin-btn');
     if (mapPinBtn) {
       ev.stopPropagation();
+      closeWordActionPopover();
       const vNum = Number(mapPinBtn.dataset.mapVerse);
       const markerInfo = currentMapMarkers.get(vNum);
       if (markerInfo) {
@@ -313,6 +325,7 @@ export function initReaderView(opts = {}) {
     const cmpBtn = ev.target.closest('.v-companion-btn');
     if (cmpBtn) {
       ev.stopPropagation();
+      closeWordActionPopover();
       const vNum = Number(cmpBtn.dataset.cmpVerse);
       const cat = cmpBtn.dataset.cmpCat || '';
       const groups = currentCompanionMap.get(vNum) || [];
@@ -334,6 +347,7 @@ export function initReaderView(opts = {}) {
     const fsCode = resolveTappedFsCode(ev.target);
     if (fsCode) {
       ev.stopPropagation();
+      closeWordActionPopover();
       const activeBible = store.getActiveBible();
       callbacks.onLookupDictionary(fsCode, {
         moduleHint: 'fs',
@@ -346,6 +360,7 @@ export function initReaderView(opts = {}) {
     const strongEl = ev.target.closest('[data-strong]');
     if (strongEl && strongEl.dataset.strong) {
       ev.stopPropagation();
+      closeWordActionPopover();
       callbacks.onLookupDictionary(strongEl.dataset.strong, { moduleHint: 'strong' });
       return;
     }
@@ -353,6 +368,7 @@ export function initReaderView(opts = {}) {
     const morphEl = ev.target.closest('[data-morph]');
     if (morphEl && morphEl.dataset.morph) {
       ev.stopPropagation();
+      closeWordActionPopover();
       callbacks.onLookupDictionary(morphEl.dataset.morph, { moduleHint: 'morph' });
       return;
     }
@@ -360,6 +376,7 @@ export function initReaderView(opts = {}) {
     const lnEl = ev.target.closest('[data-ln]');
     if (lnEl && lnEl.dataset.ln) {
       ev.stopPropagation();
+      closeWordActionPopover();
       const firstDomain = String(lnEl.dataset.ln).split(',')[0].trim();
       if (firstDomain) {
         callbacks.onLookupDictionary(firstDomain, { moduleHint: 'louw' });
@@ -370,6 +387,7 @@ export function initReaderView(opts = {}) {
     const bdbEl = ev.target.closest('[data-bdb]');
     if (bdbEl && bdbEl.dataset.bdb) {
       ev.stopPropagation();
+      closeWordActionPopover();
       callbacks.onLookupDictionary(bdbEl.dataset.bdb, { moduleHint: 'bdb' });
       return;
     }
@@ -377,6 +395,7 @@ export function initReaderView(opts = {}) {
     const twotEl = ev.target.closest('[data-twot]');
     if (twotEl && twotEl.dataset.twot) {
       ev.stopPropagation();
+      closeWordActionPopover();
       callbacks.onLookupDictionary(twotEl.dataset.twot, { moduleHint: 'twot' });
       return;
     }
@@ -386,6 +405,7 @@ export function initReaderView(opts = {}) {
       const code = gkEl.dataset.gk || gkEl.dataset.hgk || '';
       if (code) {
         ev.stopPropagation();
+        closeWordActionPopover();
         callbacks.onLookupDictionary(code, { moduleHint: 'gk' });
         return;
       }
@@ -393,6 +413,7 @@ export function initReaderView(opts = {}) {
 
     const actionBtn = ev.target.closest('[data-empty-action]');
     if (actionBtn) {
+      closeWordActionPopover();
       const action = actionBtn.dataset.emptyAction;
       if (action === 'sources') callbacks.onOpenSources();
       if (action === 'permission') callbacks.onRequestPermission();
@@ -405,10 +426,35 @@ export function initReaderView(opts = {}) {
     }
 
     const verseEl = ev.target.closest('.verse-item');
-    if (!verseEl) return;
+    if (!verseEl) {
+      closeWordActionPopover();
+      return;
+    }
 
     const verseNum = Number(verseEl.dataset.verse);
-    const alreadySelected = selectedVerseNum === verseNum;
+    const alreadySelected = selectedVerseNum === verseNum && verseEl.classList.contains('is-selected');
+
+    // Quando o versículo já está selecionado, tocar em qualquer palavra não linkada abre o menu de ações
+    if (alreadySelected) {
+      const wordInfo = extractUnlinkedWordAtEvent(ev, verseEl);
+      if (wordInfo) {
+        ev.stopPropagation();
+        const curState = store.getState();
+        const activeBible = store.getActiveBible();
+        const verseObj = currentVerses.find((v) => v.verse === verseNum) || null;
+        callbacks.onTapUnlinkedWord({
+          book: curState.book,
+          chapter: curState.chapter,
+          verse: verseNum,
+          wordInfo,
+          verseText: extractPlainVerseText(verseObj),
+          bibleLabel: getPreferredBibleLabel(activeBible)
+        });
+        return;
+      }
+    }
+
+    closeWordActionPopover();
     selectedVerseNum = alreadySelected ? null : verseNum;
 
     container.querySelectorAll('.verse-item.is-selected').forEach((el) => {
@@ -474,6 +520,7 @@ function updateChrome(bible, bookId, chapter, navLimits = {}, verseFocus = 1) {
 }
 
 function renderEmptyState({ title, message, primaryLabel, primaryAction, secondaryLabel, secondaryAction }) {
+  closeWordActionPopover();
   const container = document.getElementById('reader-content');
   if (!container) return;
   container.classList.remove('has-interlinear');
@@ -499,6 +546,7 @@ function renderEmptyState({ title, message, primaryLabel, primaryAction, seconda
 
 export async function renderReader({ resetScroll = true, restoreScrollTop = null, scrollToVerse = null } = {}) {
   if (store.getActiveMode() !== 'bible') return;
+  closeWordActionPopover();
 
   const seq = ++renderSeq;
   const state = store.getState();
