@@ -3,6 +3,44 @@ import { getBookName } from '../core/canon.js';
 import { translatePersonName, translatePlaceName } from './people-pt-translator.js';
 
 const THEOGRAPHIC_PEOPLE_URL = 'data/theographic-people.json';
+const MAX_HUMAN_LIFESPAN = 969; // Matusalém (Gênesis 5:27)
+
+const DIVINE_ORIGINAL_NAMES = new Set([
+  'god',
+  'holy spirit',
+  'spirit of god',
+  'spirit of the lord',
+  'lord of hosts',
+  'almighty',
+  'el shaddai',
+  'yahweh',
+  'yhwh',
+  'jehovah'
+]);
+
+const NON_MORTAL_ORIGINAL_NAMES = new Set([
+  ...DIVINE_ORIGINAL_NAMES,
+  'angel of the lord',
+  'angel of god',
+  'gabriel',
+  'satan',
+  'devil',
+  'lucifer',
+  'beelzebul',
+  'beelzebub',
+  'abaddon',
+  'apollyon'
+]);
+
+const GROUP_PT_FALLBACK = {
+  'genealogy of jesus': 'Genealogia de Jesus',
+  'genealogy of christ': 'Genealogia de Jesus',
+  'judges of israel': 'Juízes de Israel',
+  'kings of israel': 'Reis de Israel',
+  'kings of judah': 'Reis de Judá',
+  'twelve apostles': 'Os Doze Apóstolos',
+  'twelve tribes of israel': 'As Doze Tribos de Israel'
+};
 
 const SHORT_BOOK_ABBR = [
   '',
@@ -210,6 +248,16 @@ function capitalizeFirst(str) {
   return s ? s.charAt(0).toUpperCase() + s.slice(1) : '';
 }
 
+function isDivineEntity(originalName) {
+  const clean = String(originalName || '').replace(/^the\s+/i, '').trim().toLowerCase();
+  return DIVINE_ORIGINAL_NAMES.has(clean);
+}
+
+function isNonMortalSpirit(originalName) {
+  const clean = String(originalName || '').replace(/^the\s+/i, '').trim().toLowerCase();
+  return NON_MORTAL_ORIGINAL_NAMES.has(clean);
+}
+
 function translateEntityToken(raw, preferPlace = false) {
   const clean = String(raw || '').replace(/^the\s+/i, '').trim();
   if (!clean) return '';
@@ -345,7 +393,7 @@ function computeAgeYears(birthYear, deathYear) {
   const d = Math.trunc(Number(deathYear));
   if (!Number.isFinite(b) || !Number.isFinite(d) || d <= b) return null;
   const span = (b < 0 && d > 0) ? (d - b - 1) : (d - b);
-  return span > 0 ? span : null;
+  return span > 0 && span <= MAX_HUMAN_LIFESPAN ? span : null;
 }
 
 function formatLifespan(birthYear, deathYear) {
@@ -430,7 +478,9 @@ function hydratePeoplePayload(payload) {
     .map((g, idx) => {
       if (!Array.isArray(g) || !g.length) return null;
       const orig = String(g[1] || g[0] || '').trim();
-      const pt = String(g[0] || translatePersonName(orig) || orig).trim();
+      const rawPt = String(g[0] || '').trim();
+      const mappedPt = GROUP_PT_FALLBACK[orig.toLowerCase()] || GROUP_PT_FALLBACK[rawPt.toLowerCase()] || '';
+      const pt = mappedPt || rawPt || translatePersonName(orig) || orig;
       if (!pt && !orig) return null;
       const memberCount = g.length >= 3 && Number.isFinite(Number(g[2])) ? toInt(g[2], 0) : 0;
       return {
@@ -445,6 +495,7 @@ function hydratePeoplePayload(payload) {
   const hydrated = [];
   const computedGroupCounts = new Map();
   const homonymMap = new Map();
+  const divineIds = new Set();
 
   for (let i = 0; i < rawPeople.length; i++) {
     const tuple = rawPeople[i];
@@ -454,6 +505,10 @@ function hydratePeoplePayload(payload) {
     }
 
     const originalName = String(tuple[0] || '').trim();
+    const isDivine = isDivineEntity(originalName);
+    const isNonMortal = isNonMortalSpirit(originalName);
+    if (isDivine) divineIds.add(i + 1);
+
     const isProperName = tuple[15] !== undefined && tuple[15] !== null
       ? Boolean(Number(tuple[15]))
       : !/^(?:a|an|the|man|woman|son|daughter|wife|widow|king|queen)\b/i.test(originalName);
@@ -463,12 +518,21 @@ function hydratePeoplePayload(payload) {
       : (capitalizeFirst(translateDescriptivePhrase(originalName)) || translatePersonName(originalName) || originalName);
 
     const gender = String(tuple[1] || '').trim();
-    const birthYear = (tuple[2] !== null && tuple[2] !== undefined && Number.isFinite(Number(tuple[2])))
+
+    let birthYear = (!isNonMortal && tuple[2] !== null && tuple[2] !== undefined && Number.isFinite(Number(tuple[2])))
       ? Math.trunc(Number(tuple[2]))
       : null;
-    const deathYear = (tuple[3] !== null && tuple[3] !== undefined && Number.isFinite(Number(tuple[3])))
+    let deathYear = (!isNonMortal && tuple[3] !== null && tuple[3] !== undefined && Number.isFinite(Number(tuple[3])))
       ? Math.trunc(Number(tuple[3]))
       : null;
+
+    // Salvaguarda em tempo de execução: ninguém pode superar a idade de Matusalém (969 anos, Gn 5:27)
+    if (!isNonMortal && birthYear !== null && deathYear !== null) {
+      const rawSpan = (birthYear < 0 && deathYear > 0) ? (deathYear - birthYear - 1) : (deathYear - birthYear);
+      if (deathYear < birthYear || rawSpan > MAX_HUMAN_LIFESPAN) {
+        deathYear = null;
+      }
+    }
 
     const fatherIds = (Array.isArray(tuple[4]) ? tuple[4] : [])
       .map((idx) => toInt(idx, -1) + 1)
@@ -504,8 +568,8 @@ function hydratePeoplePayload(payload) {
 
     const bookCounts = hydrateBookCounts(Array.isArray(tuple[13]) ? tuple[13] : null, verses);
 
-    const birthPlaceIdx = tuple[16] !== undefined && tuple[16] !== null ? toInt(tuple[16], -1) : -1;
-    const deathPlaceIdx = tuple[17] !== undefined && tuple[17] !== null ? toInt(tuple[17], -1) : -1;
+    const birthPlaceIdx = (!isNonMortal && tuple[16] !== undefined && tuple[16] !== null) ? toInt(tuple[16], -1) : -1;
+    const deathPlaceIdx = (!isNonMortal && tuple[17] !== undefined && tuple[17] !== null) ? toInt(tuple[17], -1) : -1;
 
     const birthPlace = birthPlaceIdx >= 0 && placesList[birthPlaceIdx]
       ? { ...placesList[birthPlaceIdx] }
@@ -531,8 +595,8 @@ function hydratePeoplePayload(payload) {
     }
     if (verseCount < 0) verseCount = verses.length;
 
-    const lifespanLabel = formatLifespan(birthYear, deathYear);
-    const ageYears = computeAgeYears(birthYear, deathYear);
+    const ageYears = isNonMortal ? null : computeAgeYears(birthYear, deathYear);
+    const lifespanLabel = isNonMortal ? '' : formatLifespan(birthYear, deathYear);
 
     const normPtName = normalizeAscii(name);
     if (isProperName && normPtName) {
@@ -570,6 +634,8 @@ function hydratePeoplePayload(payload) {
       alsoCalled,
       gender,
       isProperName,
+      isDivine,
+      isNonMortal,
       birthYear,
       deathYear,
       ageYears,
@@ -590,6 +656,17 @@ function hydratePeoplePayload(payload) {
       _normOrig: normalizeAscii(originalName),
       _searchHay: searchHay
     });
+  }
+
+  // Remove vínculo artificial de irmãos quando o único pai em comum é Deus (ex.: Adão e Eva)
+  if (divineIds.size > 0) {
+    for (const p of hydrated) {
+      if (!p || !p.siblingIds.length || !p.parentIds.length) continue;
+      const onlyDivineParents = p.parentIds.every((pid) => divineIds.has(pid));
+      if (onlyDivineParents) {
+        p.siblingIds = p.siblingIds.filter((sid) => !p.spouseIds.includes(sid));
+      }
+    }
   }
 
   for (const grp of groupsList) {
@@ -688,6 +765,8 @@ function toPersonSummary(p) {
     alsoCalled: p.alsoCalled,
     gender: p.gender,
     isProperName: p.isProperName,
+    isDivine: p.isDivine,
+    isNonMortal: p.isNonMortal,
     birthYear: p.birthYear,
     deathYear: p.deathYear,
     ageYears: p.ageYears,
@@ -845,6 +924,8 @@ export async function getPersonFamilyContext(personId) {
       alsoCalled: person.alsoCalled.slice(),
       gender: person.gender,
       isProperName: person.isProperName,
+      isDivine: person.isDivine,
+      isNonMortal: person.isNonMortal,
       birthYear: person.birthYear,
       deathYear: person.deathYear,
       ageYears: person.ageYears,
@@ -872,7 +953,7 @@ export async function getAllDatedPeople() {
   if (!ready) return [];
 
   return peopleList
-    .filter((p) => p && (p.birthYear !== null || p.deathYear !== null))
+    .filter((p) => p && !p.isNonMortal && (p.birthYear !== null || p.deathYear !== null))
     .map(toPersonSummary);
 }
 
