@@ -4,10 +4,13 @@ import path from 'node:path';
 const EVENTS_FILE = path.resolve(process.cwd(), 'www/data/theographic-events.json');
 const OVERRIDES_FILE = path.resolve(process.cwd(), 'scripts/events-pt-overrides.json');
 
-const BATCH_SIZE = 18;
-const BATCH_DELAY_MS = 260;
+const CLIENTS5_BATCH_SIZE = 25;
+const GTX_BATCH_SIZE = 12;
+const REQUEST_TIMEOUT_MS = 10000;
+const BATCH_DELAY_MS = 180;
+const MAX_RUNTIME_MS = 75000;
+const MAX_CONSECUTIVE_ERRORS = 2;
 
-// Nomes bíblicos consagrados em português (padrão Almeida/NVI) para eventos de Nascimento/Morte/Vida
 const BIBLICAL_NAMES_PT = {
   'adam': 'Adão', 'eve': 'Eva', 'cain': 'Caim', 'abel': 'Abel', 'seth': 'Sete',
   'enosh': 'Enos', 'enos': 'Enos', 'kenan': 'Cainã', 'cainan': 'Cainã',
@@ -55,7 +58,6 @@ const BIBLICAL_NAMES_PT = {
   'judas': 'Judas', 'matthias': 'Matias', 'lazarus': 'Lázaro', 'herod': 'Herodes'
 };
 
-// Traduções teológicas e bíblicas exatas para expressões arcaicas ou curtas do Theographic
 const EXACT_BIBLICAL_PT = {
   'creation': 'A Criação',
   'the creation': 'A Criação',
@@ -138,8 +140,6 @@ const EXACT_BIBLICAL_PT = {
   'paul\'s 2nd roman imprisonment': '2ª Prisão de Paulo em Roma'
 };
 
-// Palavras comuns em inglês que aparecem capitalizadas (Title Case) no Theographic
-// e devem virar minúsculas antes da tradução neural para não serem confundidas com nomes próprios
 const COMMON_ENGLISH_TITLE_WORDS = new Set([
   'adultery', 'all', 'anointed', 'anointing', 'apostle', 'apostles', 'ark', 'army',
   'arrest', 'arrested', 'ascends', 'ascension', 'battle', 'begins', 'betrayal', 'birth',
@@ -205,10 +205,6 @@ function loadOverrides() {
   return map;
 }
 
-/**
- * Tenta tradução determinística imediata (override manual, mapa bíblico exato,
- * ou eventos padronizados de Nascimento/Morte/Vida/Reinado de personagem conhecido).
- */
 function tryDeterministicTranslation(rawTitle, overridesMap) {
   const clean = String(rawTitle || '').replace(/\s+/g, ' ').trim();
   if (!clean) return '';
@@ -238,14 +234,9 @@ function tryDeterministicTranslation(rawTitle, overridesMap) {
   return '';
 }
 
-/**
- * Normaliza estruturas abreviadas e Title Case do Theographic antes da tradução neural,
- * garantindo que o tradutor interprete a frase inteira com gramática natural.
- */
 function prepareEnglishForMT(rawTitle) {
   let s = String(rawTitle || '').replace(/\s+/g, ' ').trim();
 
-  // Normaliza termos bíblicos/arcaicos KJV e abreviações recorrentes
   s = s
     .replace(/\bJohn\s+Baptist\b/gi, 'John the Baptist')
     .replace(/\bPalsy\b/gi, 'paralysis')
@@ -257,7 +248,6 @@ function prepareEnglishForMT(rawTitle) {
     .replace(/\b1st\s+Roman\s+imprisonment\b/gi, 'first imprisonment in Rome')
     .replace(/\b2nd\s+Roman\s+imprisonment\b/gi, 'second imprisonment in Rome');
 
-  // Reestrutura títulos telegráficos sem sujeito ou com substantivo invertido
   if (/^Heals\s+(.+)$/i.test(s)) {
     s = s.replace(/^Heals\s+(.+)$/i, 'Healing of $1');
   } else if (/^(.+?)\s+teaching$/i.test(s)) {
@@ -268,7 +258,6 @@ function prepareEnglishForMT(rawTitle) {
     s = s.replace(/^(.+?)\s+Question$/i, 'Question about $1');
   }
 
-  // Converte palavras comuns em Title Case para minúsculas (exceto a 1ª palavra e nomes próprios)
   const tokens = s.split(' ');
   const normalized = tokens.map((tok, idx) => {
     if (idx === 0) return tok;
@@ -285,16 +274,12 @@ function prepareEnglishForMT(rawTitle) {
   return normalized.join(' ');
 }
 
-/**
- * Padroniza a tradução neural resultante para o português bíblico brasileiro (Almeida/NVI).
- */
 function polishBiblicalPortuguese(rawPt) {
   let s = String(rawPt || '')
     .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/\.+$/, '')
     .trim();
-
-  // Remove ponto final solto que tradutores neurais às vezes acrescentam em títulos
-  s = s.replace(/\.+$/, '').trim();
 
   const fixes = [
     [/\bJoão,?\s+o\s+Batista\b/gi, 'João Batista'],
@@ -326,7 +311,6 @@ function polishBiblicalPortuguese(rawPt) {
     [/\bCura\s+de\s+mão\s+ressequida\b/gi, 'Cura da mão ressequida'],
     [/\bCura\s+de\s+multidões\b/gi, 'Cura das multidões'],
     [/\bAi\s+de\s+Corazim\b/gi, 'Ais contra Corazim'],
-    [/\bPórtico\s+de\s+Salomão\b/gi, 'Pórtico de Salomão'],
     [/\bprimeira\s+prisão\s+em\s+Roma\b/gi, '1ª prisão em Roma'],
     [/\bsegunda\s+prisão\s+em\s+Roma\b/gi, '2ª prisão em Roma'],
     [/\bprimeira\s+viagem\s+missionária\b/gi, '1ª viagem missionária'],
@@ -347,111 +331,99 @@ function polishBiblicalPortuguese(rawPt) {
 }
 
 /**
- * Traduz um bloco de textos usando o endpoint neural do Google Translate (POST).
+ * Motor 1: Google clients5 (aceita múltiplos parâmetros `q` e retorna array 1-para-1,
+ * imune a desalinhamento de quebras de linha).
  */
-async function callGoogleTranslateBatch(texts) {
-  const joined = texts.join('\n\n');
-  const body = new URLSearchParams({ q: joined });
+async function callClients5Batch(texts) {
+  const params = new URLSearchParams();
+  for (const t of texts) {
+    params.append('q', t);
+  }
 
   const resp = await fetch(
-    'https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=pt&dt=t',
+    'https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=en&tl=pt',
     {
       method: 'POST',
       headers: {
         'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
-        'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) EstudoBiblicoBuilder/1.0'
+        'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36'
       },
-      body: body.toString(),
-      signal: AbortSignal.timeout(30000)
+      body: params.toString(),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
     }
   );
 
   if (!resp.ok) {
-    throw new Error(`Google Translate HTTP ${resp.status}`);
+    throw new Error(`HTTP ${resp.status}`);
+  }
+
+  const data = await resp.json();
+  if (!Array.isArray(data) || data.length !== texts.length) {
+    throw new Error(`Resposta inesperada (${Array.isArray(data) ? data.length : 'não-array'} para ${texts.length})`);
+  }
+
+  return data.map((item) => {
+    if (typeof item === 'string') return item.trim();
+    if (Array.isArray(item) && typeof item[0] === 'string') return item[0].trim();
+    return '';
+  });
+}
+
+/**
+ * Motor 2 (contingência): Google gtx via GET com prefixo numerado [0], [1], ...
+ * Sem recursão: se falhar, retorna vazio para não travar o build.
+ */
+async function callGtxNumberedBatch(texts) {
+  const numbered = texts.map((t, idx) => `[${idx}] ${t}`).join('\n');
+  const url =
+    'https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=pt&dt=t&q=' +
+    encodeURIComponent(numbered);
+
+  const resp = await fetch(url, {
+    headers: {
+      'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36'
+    },
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+  });
+
+  if (!resp.ok) {
+    throw new Error(`HTTP ${resp.status}`);
   }
 
   const data = await resp.json();
   if (!Array.isArray(data) || !Array.isArray(data[0])) {
-    throw new Error('Resposta inesperada do Google Translate');
+    throw new Error('Formato inesperado');
   }
 
   const fullText = data[0]
     .map((seg) => (Array.isArray(seg) && typeof seg[0] === 'string' ? seg[0] : ''))
     .join('');
 
-  let parts = fullText.split(/\r?\n\s*\n/).map((p) => p.replace(/\s+/g, ' ').trim()).filter(Boolean);
-  if (parts.length !== texts.length) {
-    const bySingle = fullText.split(/\r?\n+/).map((p) => p.replace(/\s+/g, ' ').trim()).filter(Boolean);
-    if (bySingle.length === texts.length) {
-      parts = bySingle;
-    }
-  }
+  const out = new Array(texts.length).fill('');
+  const lines = fullText.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  let matchedByTag = 0;
 
-  if (parts.length !== texts.length) {
-    throw new Error(`Desalinhamento no lote (${parts.length} retornados para ${texts.length} enviados)`);
-  }
-
-  return parts;
-}
-
-/**
- * Contingência individual via MyMemory caso o motor principal falhe em algum item.
- */
-async function callMyMemorySingle(text) {
-  const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(text)}&langpair=en|pt-BR`;
-  const resp = await fetch(url, {
-    headers: { 'User-Agent': 'EstudoBiblicoBuilder/1.0' },
-    signal: AbortSignal.timeout(20000)
-  });
-  if (!resp.ok) {
-    throw new Error(`MyMemory HTTP ${resp.status}`);
-  }
-  const data = await resp.json();
-  const translated = data && data.responseData && typeof data.responseData.translatedText === 'string'
-    ? data.responseData.translatedText.trim()
-    : '';
-  if (!translated || /MYMEMORY WARNING/i.test(translated)) {
-    throw new Error('MyMemory indisponível ou limite excedido');
-  }
-  return translated;
-}
-
-/**
- * Traduz um lote com garantia estrita de alinhamento 1-para-1:
- * se um lote desalinhar ou falhar, divide ao meio recursivamente até item individual.
- */
-async function translateBatchSafe(items) {
-  if (!items.length) return [];
-
-  for (let attempt = 1; attempt <= 2; attempt++) {
-    try {
-      const translated = await callGoogleTranslateBatch(items);
-      return translated;
-    } catch (err) {
-      if (attempt === 1 && items.length > 1) {
-        await sleep(500);
-        continue;
-      }
-      if (items.length > 1) {
-        const mid = Math.ceil(items.length / 2);
-        const left = await translateBatchSafe(items.slice(0, mid));
-        await sleep(220);
-        const right = await translateBatchSafe(items.slice(mid));
-        return [...left, ...right];
-      }
-      // Item único falhou no Google: tenta MyMemory como contingência
-      try {
-        const fallback = await callMyMemorySingle(items[0]);
-        return [fallback];
-      } catch (err2) {
-        return [''];
+  for (const line of lines) {
+    const m = /^\[(\d+)\]\s*(.+)$/.exec(line);
+    if (m) {
+      const idx = Number(m[1]);
+      if (idx >= 0 && idx < texts.length && !out[idx]) {
+        out[idx] = m[2].trim();
+        matchedByTag++;
       }
     }
   }
-  return items.map(() => '');
+
+  if (matchedByTag === 0 && lines.length === texts.length) {
+    return lines;
+  }
+
+  return out;
 }
 
 async function run() {
+  const startedAt = Date.now();
+
   if (!fs.existsSync(EVENTS_FILE)) {
     console.warn(`[translate-events] Arquivo ${EVENTS_FILE} não encontrado — etapa ignorada.`);
     return;
@@ -473,8 +445,8 @@ async function run() {
   const overridesMap = loadOverrides();
   const events = payload.events;
 
-  const uniquePendingMap = new Map(); // rawTitle -> preparedEnglish
-  const resolvedByRaw = new Map(); // rawTitle -> ptTitle
+  const uniquePendingMap = new Map();
+  const resolvedByRaw = new Map();
   let deterministicCount = 0;
 
   for (const tuple of events) {
@@ -494,31 +466,83 @@ async function run() {
 
   const pendingEntries = Array.from(uniquePendingMap.entries());
   console.log(
-    `[translate-events] Total de eventos: ${events.length} | ` +
-    `Tradução bíblica direta: ${deterministicCount} | ` +
-    `Para tradução neural no build: ${pendingEntries.length}`
+    `[translate-events] Total: ${events.length} eventos | Diretos: ${deterministicCount} | ` +
+    `Pendentes para tradução neural: ${pendingEntries.length}`
   );
 
-  let neuralSuccess = 0;
-  let neuralFailed = 0;
+  let clients5Success = 0;
+  let gtxSuccess = 0;
+  let clients5Errors = 0;
+  let gtxErrors = 0;
+  let clients5Disabled = false;
+  let gtxDisabled = false;
+  let timedOut = false;
 
-  for (let i = 0; i < pendingEntries.length; i += BATCH_SIZE) {
-    const slice = pendingEntries.slice(i, i + BATCH_SIZE);
-    const preparedTexts = slice.map(([, prep]) => prep);
-    const results = await translateBatchSafe(preparedTexts);
+  // 1ª passada: Motor clients5 (array 1-para-1 em lotes de 25)
+  for (let i = 0; i < pendingEntries.length; i += CLIENTS5_BATCH_SIZE) {
+    if (clients5Disabled) break;
+    if (Date.now() - startedAt > MAX_RUNTIME_MS) {
+      timedOut = true;
+      break;
+    }
 
-    for (let j = 0; j < slice.length; j++) {
-      const [rawTitle] = slice[j];
-      const rawPt = String(results[j] || '').trim();
-      if (rawPt) {
-        resolvedByRaw.set(rawTitle, polishBiblicalPortuguese(rawPt));
-        neuralSuccess++;
-      } else {
-        neuralFailed++;
+    const slice = pendingEntries.slice(i, i + CLIENTS5_BATCH_SIZE);
+    try {
+      const translated = await callClients5Batch(slice.map(([, prep]) => prep));
+      clients5Errors = 0;
+      for (let j = 0; j < slice.length; j++) {
+        const [rawTitle] = slice[j];
+        const pt = String(translated[j] || '').trim();
+        if (pt) {
+          resolvedByRaw.set(rawTitle, polishBiblicalPortuguese(pt));
+          clients5Success++;
+        }
+      }
+    } catch (err) {
+      clients5Errors++;
+      console.warn(`[translate-events] Motor clients5 falhou no lote ${i}: ${err.message}`);
+      if (clients5Errors >= MAX_CONSECUTIVE_ERRORS) {
+        clients5Disabled = true;
+        console.warn('[translate-events] Disjuntor ativado para clients5; alternando para gtx.');
       }
     }
 
-    if (i + BATCH_SIZE < pendingEntries.length) {
+    if (!clients5Disabled && i + CLIENTS5_BATCH_SIZE < pendingEntries.length) {
+      await sleep(BATCH_DELAY_MS);
+    }
+  }
+
+  // 2ª passada: apenas os itens que eventualmente restaram, via motor gtx numerado
+  const remainingEntries = pendingEntries.filter(([rawTitle]) => !resolvedByRaw.has(rawTitle));
+  for (let i = 0; i < remainingEntries.length; i += GTX_BATCH_SIZE) {
+    if (gtxDisabled) break;
+    if (Date.now() - startedAt > MAX_RUNTIME_MS) {
+      timedOut = true;
+      break;
+    }
+
+    const slice = remainingEntries.slice(i, i + GTX_BATCH_SIZE);
+    try {
+      const translated = await callGtxNumberedBatch(slice.map(([, prep]) => prep));
+      gtxErrors = 0;
+      for (let j = 0; j < slice.length; j++) {
+        const [rawTitle] = slice[j];
+        const pt = String(translated[j] || '').trim();
+        if (pt) {
+          resolvedByRaw.set(rawTitle, polishBiblicalPortuguese(pt));
+          gtxSuccess++;
+        }
+      }
+    } catch (err) {
+      gtxErrors++;
+      console.warn(`[translate-events] Motor gtx falhou no lote ${i}: ${err.message}`);
+      if (gtxErrors >= MAX_CONSECUTIVE_ERRORS) {
+        gtxDisabled = true;
+        console.warn('[translate-events] Disjuntor ativado para gtx; encerrando tradução remota.');
+      }
+    }
+
+    if (!gtxDisabled && i + GTX_BATCH_SIZE < remainingEntries.length) {
       await sleep(BATCH_DELAY_MS);
     }
   }
@@ -538,19 +562,20 @@ async function run() {
     tuple[10] = ptTitle;
     if (ptTitle) appliedCount++;
 
-    if (sampleChecks.length < 18 && interestingRe.test(rawTitle)) {
+    if (sampleChecks.length < 15 && interestingRe.test(rawTitle)) {
       sampleChecks.push(`  • "${rawTitle}" -> "${ptTitle || '(vazio)'}"`);
     }
   }
 
   payload.v = 2;
   payload.ptTranslatedCount = appliedCount;
-
   fs.writeFileSync(EVENTS_FILE, JSON.stringify(payload), 'utf8');
 
+  const elapsedSec = ((Date.now() - startedAt) / 1000).toFixed(1);
   console.log(
-    `[translate-events] Concluído: ${appliedCount}/${events.length} eventos com título em português gravado ` +
-    `(diretos: ${deterministicCount}, neurais: ${neuralSuccess}, falhas: ${neuralFailed}).`
+    `[translate-events] Concluído em ${elapsedSec}s: ${appliedCount}/${events.length} eventos traduzidos ` +
+    `(diretos: ${deterministicCount}, clients5: ${clients5Success}, gtx: ${gtxSuccess}` +
+    `${timedOut ? ', interrompido por limite de tempo' : ''}).`
   );
   if (sampleChecks.length) {
     console.log('[translate-events] Amostra de verificação:\n' + sampleChecks.join('\n'));
