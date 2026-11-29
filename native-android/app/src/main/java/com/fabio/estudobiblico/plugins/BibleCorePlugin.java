@@ -25,7 +25,6 @@ import org.json.JSONObject;
 
 import java.io.File;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
@@ -42,18 +41,22 @@ public class BibleCorePlugin extends Plugin {
 
     private ExecutorService executor;
     private ExecutorService indexExecutor;
+    private ExecutorService dictIndexExecutor;
     private SqlReadOnlyPool sqlPool;
     private SourceRegistryDb registryDb;
     private CommentaryIndexDb commentaryIndexDb;
+    private DictionaryIndexDb dictionaryIndexDb;
     private volatile String validatedPeoplePath = "";
 
     @Override
     public void load() {
         executor = Executors.newFixedThreadPool(4);
         indexExecutor = Executors.newSingleThreadExecutor();
+        dictIndexExecutor = Executors.newSingleThreadExecutor();
         sqlPool = new SqlReadOnlyPool(MAX_SQL_CONNECTIONS);
         registryDb = new SourceRegistryDb(getContext());
         commentaryIndexDb = new CommentaryIndexDb(getContext());
+        dictionaryIndexDb = new DictionaryIndexDb(getContext());
     }
 
     @Override
@@ -76,11 +79,17 @@ public class BibleCorePlugin extends Plugin {
         if (indexExecutor != null) {
             indexExecutor.shutdownNow();
         }
+        if (dictIndexExecutor != null) {
+            dictIndexExecutor.shutdownNow();
+        }
         if (registryDb != null) {
             registryDb.close();
         }
         if (commentaryIndexDb != null) {
             commentaryIndexDb.close();
+        }
+        if (dictionaryIndexDb != null) {
+            dictionaryIndexDb.close();
         }
     }
 
@@ -443,6 +452,7 @@ public class BibleCorePlugin extends Plugin {
                 );
                 registryDb.replaceModulesForSource(sourceId, validModules);
                 scheduleCommentaryIndexSync(true);
+                scheduleDictionaryIndexSync(true);
 
                 JSObject ret = new JSObject();
                 ret.put("sourceId", sourceId);
@@ -471,6 +481,7 @@ public class BibleCorePlugin extends Plugin {
                     sqlPool.closePath(p);
                 }
                 scheduleCommentaryIndexSync(true);
+                scheduleDictionaryIndexSync(true);
 
                 JSObject ret = new JSObject();
                 ret.put("removed", true);
@@ -505,6 +516,9 @@ public class BibleCorePlugin extends Plugin {
                 ret.put("modules", registryDb.listModules(resourceKind));
                 if (resourceKind == null || "commentary".equals(resourceKind)) {
                     scheduleCommentaryIndexSync(false);
+                }
+                if (resourceKind == null || "dictionary".equals(resourceKind)) {
+                    scheduleDictionaryIndexSync(false);
                 }
                 call.resolve(ret);
             } catch (Exception e) {
@@ -541,6 +555,7 @@ public class BibleCorePlugin extends Plugin {
                 }
 
                 scheduleCommentaryIndexSync(true);
+                scheduleDictionaryIndexSync(true);
 
                 JSObject ret = new JSObject();
                 ret.put("sources", registryDb.listSources());
@@ -663,6 +678,66 @@ public class BibleCorePlugin extends Plugin {
     }
 
     @PluginMethod
+    public void syncDictionaryIndex(PluginCall call) {
+        if (!hasStorageAccess()) {
+            JSObject ret = new JSObject();
+            ret.put("ready", false);
+            ret.put("indexing", false);
+            ret.put("indexedCount", 0);
+            ret.put("totalCount", 0);
+            call.resolve(ret);
+            return;
+        }
+
+        dictIndexExecutor.execute(() -> {
+            try {
+                List<DictionaryIndexDb.ModuleMeta> mods = loadDictionaryMetaList();
+                JSObject ret = dictionaryIndexDb.syncModules(mods);
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject("Erro ao indexar dicionários: " + e.getMessage());
+            }
+        });
+    }
+
+    @PluginMethod
+    public void queryDictionaryTerm(PluginCall call) {
+        String term = call.getString("term", "");
+        JSArray candArr = call.getArray("candidates");
+        List<String> candidates = new ArrayList<>();
+        if (candArr != null) {
+            for (int i = 0; i < candArr.length(); i++) {
+                String c = candArr.optString(i, "").trim();
+                if (!c.isEmpty()) {
+                    candidates.add(c);
+                }
+            }
+        }
+
+        executor.execute(() -> {
+            try {
+                List<DictionaryIndexDb.ModuleMeta> mods = loadDictionaryMetaList();
+                boolean upToDate = dictionaryIndexDb.isUpToDate(mods);
+
+                if (!upToDate && hasStorageAccess()) {
+                    scheduleDictionaryIndexSync(false);
+                }
+
+                JSArray matches = dictionaryIndexDb.queryTerm(term, candidates);
+                JSObject ret = new JSObject();
+                ret.put("ready", upToDate);
+                ret.put("indexing", dictionaryIndexDb.isIndexing());
+                ret.put("indexedCount", upToDate ? mods.size() : dictionaryIndexDb.getIndexedCount());
+                ret.put("totalCount", mods.size());
+                ret.put("matches", matches);
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject("Erro ao consultar índice de dicionários: " + e.getMessage());
+            }
+        });
+    }
+
+    @PluginMethod
     public void closeAllModules(PluginCall call) {
         executor.execute(() -> {
             sqlPool.closeAll();
@@ -771,6 +846,37 @@ public class BibleCorePlugin extends Plugin {
             try {
                 List<CommentaryIndexDb.ModuleMeta> mods = loadCommentaryMetaList();
                 commentaryIndexDb.syncModules(mods);
+            } catch (Exception ignored) {
+            }
+        });
+    }
+
+    private List<DictionaryIndexDb.ModuleMeta> loadDictionaryMetaList() {
+        JSArray arr = registryDb.listModules("dictionary");
+        List<DictionaryIndexDb.ModuleMeta> list = new ArrayList<>();
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject o = arr.optJSONObject(i);
+            if (o == null) continue;
+            String path = o.optString("path", "");
+            if (path.isEmpty()) continue;
+            long size = o.optLong("fileSize", 0L);
+            long mod = o.optLong("lastModified", 0L);
+            list.add(new DictionaryIndexDb.ModuleMeta(path, size, mod));
+        }
+        return list;
+    }
+
+    private void scheduleDictionaryIndexSync(boolean forceQueue) {
+        if (dictionaryIndexDb == null || dictIndexExecutor == null || !hasStorageAccess()) {
+            return;
+        }
+        if (!forceQueue && dictionaryIndexDb.isIndexing()) {
+            return;
+        }
+        dictIndexExecutor.execute(() -> {
+            try {
+                List<DictionaryIndexDb.ModuleMeta> mods = loadDictionaryMetaList();
+                dictionaryIndexDb.syncModules(mods);
             } catch (Exception ignored) {
             }
         });
