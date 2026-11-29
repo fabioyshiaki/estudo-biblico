@@ -10,6 +10,34 @@ const BASE_URLS = [
 
 const MAX_SAMPLE_VERSES = 80;
 const MAX_BOOK_COUNTS = 12;
+const MAX_HUMAN_LIFESPAN = 969; // Matusalém (Gênesis 5:27)
+
+const DIVINE_ORIGINAL_NAMES = new Set([
+  'god',
+  'holy spirit',
+  'spirit of god',
+  'spirit of the lord',
+  'lord of hosts',
+  'almighty',
+  'el shaddai',
+  'yahweh',
+  'yhwh',
+  'jehovah'
+]);
+
+const NON_MORTAL_ORIGINAL_NAMES = new Set([
+  ...DIVINE_ORIGINAL_NAMES,
+  'angel of the lord',
+  'angel of god',
+  'gabriel',
+  'satan',
+  'devil',
+  'lucifer',
+  'beelzebul',
+  'beelzebub',
+  'abaddon',
+  'apollyon'
+]);
 
 const BOOK_OSIS_TO_NUM = {
   gen: 1, exod: 2, lev: 3, num: 4, deut: 5, josh: 6, judg: 7, ruth: 8,
@@ -26,6 +54,8 @@ const BOOK_OSIS_TO_NUM = {
 };
 
 const GROUP_NAME_PT = {
+  'genealogy of jesus': 'Genealogia de Jesus',
+  'genealogy of christ': 'Genealogia de Jesus',
   'reuben': 'Tribo de Rúben',
   'tribe of reuben': 'Tribo de Rúben',
   'reubenites': 'Tribo de Rúben',
@@ -71,6 +101,7 @@ const GROUP_NAME_PT = {
   'major prophets': 'Profetas Maiores',
   'minor prophets': 'Profetas Menores',
   'judges': 'Juízes de Israel',
+  'judges of israel': 'Juízes de Israel',
   'kings of israel': 'Reis de Israel',
   'kings of judah': 'Reis de Judá',
   'kings of united israel': 'Reis do Reino Unido',
@@ -109,6 +140,23 @@ const GROUP_NAME_PT = {
   'arameans': 'Arameus',
   'chaldeans': 'Caldeus'
 };
+
+function isDivineName(rawName) {
+  const clean = String(rawName || '').replace(/^the\s+/i, '').trim().toLowerCase();
+  return DIVINE_ORIGINAL_NAMES.has(clean);
+}
+
+function isNonMortalName(rawName) {
+  const clean = String(rawName || '').replace(/^the\s+/i, '').trim().toLowerCase();
+  return NON_MORTAL_ORIGINAL_NAMES.has(clean);
+}
+
+function computeTraditionalAge(birthYear, deathYear) {
+  if (birthYear === null || deathYear === null) return null;
+  if (!Number.isFinite(birthYear) || !Number.isFinite(deathYear)) return null;
+  if (deathYear < birthYear) return null;
+  return (birthYear < 0 && deathYear > 0) ? (deathYear - birthYear - 1) : (deathYear - birthYear);
+}
 
 function unwrapRecord(raw) {
   if (!raw || typeof raw !== 'object') return null;
@@ -528,7 +576,11 @@ async function buildDataset() {
     }
   }
 
+  // Deduz irmãos via pais humanos em comum (não deduz via Deus para não marcar Adão e Eva como irmãos)
   for (let pIdx = 0; pIdx < personRecords.length; pIdx++) {
+    const parentName = String(personRecords[pIdx].name || personRecords[pIdx].displayTitle || '').trim();
+    if (isDivineName(parentName)) continue;
+
     const kids = Array.from(childrenSet[pIdx]);
     if (kids.length < 2) continue;
     for (let a = 0; a < kids.length; a++) {
@@ -610,7 +662,7 @@ async function buildDataset() {
       .slice(0, MAX_BOOK_COUNTS);
   }
 
-  // 7. Monta tuplas compactas v3 (sem textos em inglês do Easton) + auditoria
+  // 7. Monta tuplas compactas v3 com validação bíblica de idades e entidades não mortais
   const stats = {
     withGender: 0,
     properNames: 0,
@@ -623,7 +675,9 @@ async function buildDataset() {
     withBirthPlace: 0,
     withDeathPlace: 0,
     withGroups: 0,
-    withFamily: 0
+    withFamily: 0,
+    nonMortalCleared: 0,
+    invalidDeathCleared: 0
   };
 
   const peopleCompact = personRecords.map((rec, i) => {
@@ -637,10 +691,24 @@ async function buildDataset() {
     const gender = normalizeGender(rec.gender);
     const isProperName = normalizeIsProperName(rec.isProperName, baseName);
 
-    const birthYear = resolveYearField(rec.birthYear ?? rec.minYear);
-    const deathYear = resolveYearField(rec.deathYear ?? rec.maxYear);
-    const birthPlaceIdx = resolveUsedPlaceIdx(rec.birthPlace);
-    const deathPlaceIdx = resolveUsedPlaceIdx(rec.deathPlace);
+    const nonMortal = isNonMortalName(baseName);
+
+    // Usa SOMENTE birthYear e deathYear reais — nunca minYear/maxYear (que são anos de citação em versículos)
+    let birthYear = nonMortal ? null : resolveYearField(rec.birthYear);
+    let deathYear = nonMortal ? null : resolveYearField(rec.deathYear);
+    let birthPlaceIdx = nonMortal ? -1 : resolveUsedPlaceIdx(rec.birthPlace);
+    let deathPlaceIdx = nonMortal ? -1 : resolveUsedPlaceIdx(rec.deathPlace);
+
+    if (nonMortal) {
+      stats.nonMortalCleared++;
+    } else if (birthYear !== null && deathYear !== null) {
+      const span = computeTraditionalAge(birthYear, deathYear);
+      // Teto absoluto bíblico: 969 anos (Matusalém, Gênesis 5:27)
+      if (span === null || span < 0 || span > MAX_HUMAN_LIFESPAN) {
+        deathYear = null;
+        stats.invalidDeathCleared++;
+      }
+    }
 
     const groupIndices = Array.from(personGroupsSet[i]).sort((a, b) => a - b);
 
@@ -674,8 +742,8 @@ async function buildDataset() {
     return [
       baseName,                                    // 0: nome base original
       gender,                                      // 1: 'M' | 'F' | ''
-      birthYear,                                   // 2: ano nascimento (tradicional: <0 a.C., >0 d.C.)
-      deathYear,                                   // 3: ano morte
+      birthYear,                                   // 2: ano nascimento real (tradicional: <0 a.C., >0 d.C.)
+      deathYear,                                   // 3: ano morte real (validado <= 969 anos após nascimento)
       fathers,                                     // 4: índices dos pais
       mothers,                                     // 5: índices das mães
       spouses,                                     // 6: índices dos cônjuges
@@ -716,13 +784,13 @@ async function buildDataset() {
   console.log(
     `[build-theographic-people] Auditoria de campos -> ` +
     `sexo:${stats.withGender} | próprios:${stats.properNames} | anônimos:${stats.anonymous} | ` +
-    `displayTitle:${stats.withDisplayTitle} | surname:${stats.withSurname} | alsoCalled:${stats.withAlsoCalled} | ` +
     `nascAno:${stats.withBirthYear} | morteAno:${stats.withDeathYear} | ` +
     `nascLocal:${stats.withBirthPlace} | morteLocal:${stats.withDeathPlace} | ` +
-    `grupos:${stats.withGroups} | família:${stats.withFamily}`
+    `grupos:${stats.withGroups} | família:${stats.withFamily} | ` +
+    `nãoMortaisLimpos:${stats.nonMortalCleared} | mortesInválidasLimpas:${stats.invalidDeathCleared}`
   );
 
-  const sampleNames = ['abraham', 'david', 'peter', 'paul'];
+  const sampleNames = ['god', 'adam', 'eve', 'cain', 'methuselah', 'david'];
   for (const target of sampleNames) {
     const found = peopleCompact
       .filter((t) => t[0].toLowerCase() === target)
@@ -730,10 +798,9 @@ async function buildDataset() {
     if (found) {
       const bp = found[16] >= 0 ? usedPlaces[found[16]][0] : '—';
       const dp = found[17] >= 0 ? usedPlaces[found[17]][0] : '—';
-      const gr = found[18].map((g) => groupsCompact[g][0]).join(', ') || '—';
       console.log(
-        `[build-theographic-people] Teste ${found[0]}: anos=${found[2] ?? '?'}..${found[3] ?? '?'} | ` +
-        `nasc=${bp} | morte=${dp} | grupos=[${gr}] | menções=${found[9]}`
+        `[build-theographic-people] Teste ${found[0]}: anos=${found[2] ?? 'indet.'}..${found[3] ?? 'indet.'} | ` +
+        `nasc=${bp} | morte=${dp} | menções=${found[9]}`
       );
     }
   }
