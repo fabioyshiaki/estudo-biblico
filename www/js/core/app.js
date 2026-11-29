@@ -30,6 +30,10 @@ import {
   getEventsDatasetInfo
 } from '../formats/events-service.js';
 import {
+  clearXrefCache,
+  getXrefDatasetInfo
+} from '../formats/xref-service.js';
+import {
   clearFsLookupCache,
   discoverInternalDictionaryModules,
   getFileNameFromPath
@@ -78,6 +82,10 @@ import {
   openEventsTimelineModal,
   ensureEventsStyles
 } from '../ui/events-timeline-modal.js';
+import {
+  openXrefModal,
+  ensureXrefStyles
+} from '../ui/xref-modal.js';
 import {
   openLocationPickerModal,
   openFootnoteModal,
@@ -578,7 +586,10 @@ function openPeopleDialog({
     initialPersonId,
     initialMode,
     onNavigateBible: (parsed) => {
-      navigateToBibleReference(parsed, { recordHistory: true });
+      navigateToBibleReference(parsed, {
+        recordHistory: true,
+        originVerse: Number(verse) || 0
+      });
     },
     onLookupDictionary: (term, opts) => {
       openPersonInDictionary(term, {
@@ -675,13 +686,46 @@ function openEventsDialog({
     initialEventId,
     initialMode,
     onNavigateBible: (parsed) => {
-      navigateToBibleReference(parsed, { recordHistory: true });
+      navigateToBibleReference(parsed, {
+        recordHistory: true,
+        originVerse: Number(verse) || 0
+      });
     },
     onOpenPerson: (payload) => {
       openEventPersonTarget(payload);
     },
     onOpenPlace: (payload) => {
       openEventPlaceTarget(payload);
+    }
+  });
+}
+
+function openXrefsDialog({
+  book = 0,
+  chapter = 0,
+  verse = 0,
+  xrefsList = null,
+  originText = '',
+  originBibleLabel = ''
+} = {}) {
+  closeShellPopover();
+  const st = store.getState();
+  const targetBook = Number(book) || st.book || 1;
+  const targetChapter = Number(chapter) || st.chapter || 1;
+  const targetVerse = Number(verse) || st.verse || 1;
+
+  openXrefModal({
+    book: targetBook,
+    chapter: targetChapter,
+    verse: targetVerse,
+    xrefsList,
+    originText,
+    originBibleLabel,
+    onNavigateBible: (parsed) => {
+      navigateToBibleReference(parsed, {
+        recordHistory: true,
+        originVerse: targetVerse
+      });
     }
   });
 }
@@ -988,7 +1032,7 @@ async function navigateToBibleReference({ book, chapter, verse, preferredModuleP
       const verseEl = options.sourceEl && options.sourceEl.closest
         ? options.sourceEl.closest('.verse-item')
         : null;
-      const originVerse = verseEl ? Number(verseEl.dataset.verse) || 0 : 0;
+      const originVerse = (Number(options.originVerse) || 0) || (verseEl ? Number(verseEl.dataset.verse) || 0 : 0);
       const sameTarget =
         !targetMatch.switched &&
         curState.book === book &&
@@ -1494,6 +1538,7 @@ function bindStateEvents() {
     clearMapServiceCache();
     clearPeopleCache();
     clearEventsCache();
+    clearXrefCache();
     clearFsLookupCache();
     clearBibleSearchSession();
     myswordCommentaryAdapter.clearCache();
@@ -1592,6 +1637,7 @@ async function bootstrap() {
   applyVisualPrefs(store.getPrefs());
   ensurePeopleStyles();
   ensureEventsStyles();
+  ensureXrefStyles();
 
   appLogger.setContextProvider(() => {
     const st = store.getState();
@@ -1602,12 +1648,16 @@ async function bootstrap() {
     const peoplePath = resolvePeopleDbPath();
     const peopleInfo = getPeopleDatasetInfo();
     const eventsInfo = getEventsDatasetInfo();
+    const xrefInfo = getXrefDatasetInfo();
 
     const peopleLabel = peopleInfo.source === 'theographic'
       ? `Theographic (${peopleInfo.count} pessoas)`
       : (peoplePath ? getFileNameFromPath(peoplePath) : 'Não configurado');
     const eventsLabel = eventsInfo.loaded
       ? `Theographic (${eventsInfo.count} eventos)`
+      : 'Não carregado';
+    const xrefLabel = xrefInfo.loaded
+      ? `OpenBible.info (${xrefInfo.totalLinks} refs em ${xrefInfo.totalVerses} vers.)`
       : 'Não carregado';
 
     return {
@@ -1617,6 +1667,7 @@ async function bootstrap() {
       'Módulos carregados': `${store.getBibles().length} Bíblia(s), ${store.getCommentaries().length} Comentário(s), ${store.getDictionaries().length} Dicionário(s)`,
       'Base de pessoas': peopleLabel,
       'Eventos bíblicos': eventsLabel,
+      'Referências cruzadas': xrefLabel,
       'Bíblia ativa': bible ? `${getPreferredModuleLabel(bible)} (${bible.fileName || ''}) • ${formatReference(st.book, st.chapter, st.verse || 1)}` : 'Nenhuma',
       'Comentário ativo': cmt ? `${getPreferredModuleLabel(cmt)} (${cmt.fileName || ''})` : 'Nenhum',
       'Dicionário ativo': dict ? `${getPreferredModuleLabel(dict)} (${dict.fileName || ''}) • verbete: ${dState.currentEntry ? dState.currentEntry.word : 'nenhum'}` : 'Nenhum',
@@ -1648,6 +1699,7 @@ async function bootstrap() {
     onOpenVerseMap: (markerInfo) => openMapsDialog(markerInfo),
     onOpenVersePeople: (payload) => openPeopleDialog(payload),
     onOpenVerseEvents: (payload) => openEventsDialog(payload),
+    onOpenVerseXrefs: (payload) => openXrefsDialog(payload),
     onBibleChromeUpdated: () => refreshQuickBibleTabs()
   });
 
