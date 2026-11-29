@@ -22,6 +22,12 @@ import {
 } from '../formats/events-service.js';
 import { ensureEventsStyles } from './events-timeline-modal.js';
 import {
+  getChapterXrefsMap,
+  hasXrefDataset,
+  buildVerseXrefBtnHtml
+} from '../formats/xref-service.js';
+import { ensureXrefStyles } from './xref-modal.js';
+import {
   extractFsCodeFromElement,
   normalizeFsCode
 } from '../formats/fs-internal-lookup.js';
@@ -46,6 +52,7 @@ let callbacks = {
   onOpenVerseMap: () => {},
   onOpenVersePeople: () => {},
   onOpenVerseEvents: () => {},
+  onOpenVerseXrefs: () => {},
   onBibleChromeUpdated: () => {}
 };
 
@@ -54,6 +61,7 @@ let currentCompanionMap = new Map();
 let currentMapMarkers = new Map();
 let currentPeopleMap = new Map();
 let currentEventsMap = new Map();
+let currentXrefsMap = new Map();
 let selectedVerseNum = null;
 let renderSeq = 0;
 
@@ -78,6 +86,36 @@ function getPreferredBibleLabel(bible) {
   return sortBy === 'title'
     ? (bible.title || bible.abbr || bible.fileName || 'Sem Bíblia')
     : (bible.abbr || bible.title || bible.fileName || 'Sem Bíblia');
+}
+
+function extractPlainVerseText(verseObj) {
+  if (!verseObj) return '';
+  const rawHtml = String(verseObj.html || '').trim();
+  if (!rawHtml || rawHtml.includes('il-block')) return '';
+
+  const stripTagsOnly = (s) => s
+    .replace(/<button\b[^>]*class="[^"]*v-fn-btn[^"]*"[^>]*>[\s\S]*?<\/button>/gi, ' ')
+    .replace(/<sup\b[^>]*>[\s\S]*?<\/sup>/gi, ' ')
+    .replace(/<br\s*\/?>/gi, ' ')
+    .replace(/<\/(?:p|div|li|span)>/gi, ' ')
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'")
+    .replace(/\s+([,.;:!?])/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  const withoutLexBadges = rawHtml.replace(
+    /<(?:span|a|button)\b[^>]*\bdata-(?:strong|morph|ln|bdb|twot|gk|hgk)\b[^>]*>[\s\S]*?<\/(?:span|a|button)>/gi,
+    ' '
+  );
+
+  const clean = stripTagsOnly(withoutLexBadges);
+  return clean.length >= 6 ? clean : stripTagsOnly(rawHtml);
 }
 
 function buildVersePeopleBtnHtml(verseNum, peopleList) {
@@ -141,7 +179,6 @@ function resolveTappedFsCode(targetEl) {
   const directCode = extractFsCodeFromElement(targetEl);
   if (directCode) return directCode;
 
-  // Fallback caso o usuário toque diretamente em um token/elemento com código FS24B / FS184A
   if (targetEl.childElementCount === 0) {
     const raw = String(targetEl.textContent || '').trim();
     const match = /\b(FS\d+[A-Z0-9]*)\b/i.exec(raw);
@@ -180,6 +217,7 @@ export function initReaderView(opts = {}) {
   callbacks = { ...callbacks, ...opts };
   ensurePeopleStyles();
   ensureEventsStyles();
+  ensureXrefStyles();
 
   const container = document.getElementById('reader-content');
   if (!container) return;
@@ -197,6 +235,28 @@ export function initReaderView(opts = {}) {
       if (verseObj && verseObj.footnotes && verseObj.footnotes[fnIdx]) {
         const ref = formatReference(verseObj.book, verseObj.chapter, verseObj.verse);
         callbacks.onOpenFootnote(ref, verseObj.footnotes[fnIdx]);
+      }
+      return;
+    }
+
+    // Símbolo clicável de referências cruzadas no final do versículo
+    const xrefBtn = ev.target.closest('.verse-xref-btn');
+    if (xrefBtn) {
+      ev.stopPropagation();
+      const vNum = Number(xrefBtn.dataset.xrefVerse);
+      const xrefsList = currentXrefsMap.get(vNum) || [];
+      if (xrefsList.length) {
+        const curState = store.getState();
+        const activeBible = store.getActiveBible();
+        const verseObj = currentVerses.find((v) => v.verse === vNum) || null;
+        callbacks.onOpenVerseXrefs({
+          book: curState.book,
+          chapter: curState.chapter,
+          verse: vNum,
+          xrefsList,
+          originText: extractPlainVerseText(verseObj),
+          originBibleLabel: getPreferredBibleLabel(activeBible)
+        });
       }
       return;
     }
@@ -422,6 +482,7 @@ function renderEmptyState({ title, message, primaryLabel, primaryAction, seconda
   currentMapMarkers = new Map();
   currentPeopleMap = new Map();
   currentEventsMap = new Map();
+  currentXrefsMap = new Map();
   selectedVerseNum = null;
 
   container.innerHTML = `
@@ -509,7 +570,7 @@ export async function renderReader({ resetScroll = true, restoreScrollTop = null
     }
 
     const prefs = store.getPrefs();
-    const [verses, companionMap, peopleMap, eventsMap] = await Promise.all([
+    const [verses, companionMap, peopleMap, eventsMap, xrefsMap] = await Promise.all([
       adapter.getChapterVerses(bible.path, targetBook, targetChapter, {
         showStrongs: prefs.showStrongs,
         showMorph: prefs.showMorph
@@ -521,6 +582,9 @@ export async function renderReader({ resetScroll = true, restoreScrollTop = null
         : Promise.resolve(new Map()),
       hasEventsDataset()
         ? getChapterEventsMap(targetBook, targetChapter).catch(() => new Map())
+        : Promise.resolve(new Map()),
+      hasXrefDataset()
+        ? getChapterXrefsMap(targetBook, targetChapter).catch(() => new Map())
         : Promise.resolve(new Map())
     ]);
     if (seq !== renderSeq || store.getActiveMode() !== 'bible') return;
@@ -558,6 +622,7 @@ export async function renderReader({ resetScroll = true, restoreScrollTop = null
     currentMapMarkers = mapMarkers || new Map();
     currentPeopleMap = peopleMap || new Map();
     currentEventsMap = eventsMap || new Map();
+    currentXrefsMap = xrefsMap || new Map();
 
     const hasInterlinear = verses.some((v) => v.html.includes('il-block'));
     const parts = [];
@@ -596,6 +661,8 @@ export async function renderReader({ resetScroll = true, restoreScrollTop = null
 
       const companionGroups = currentCompanionMap.get(v.verse) || [];
       const companionHtml = buildCompanionBarHtml(v.verse, companionGroups);
+      const verseXrefs = currentXrefsMap.get(v.verse) || [];
+      const xrefBtnHtml = buildVerseXrefBtnHtml(v.verse, verseXrefs);
       const mapMarker = currentMapMarkers.get(v.verse) || null;
       const mapPinHtml = buildVerseMapPinHtml(v.verse, mapMarker);
       const versePeople = currentPeopleMap.get(v.verse) || [];
@@ -608,6 +675,7 @@ export async function renderReader({ resetScroll = true, restoreScrollTop = null
           `<span class="verse-num">${v.verse}</span>` +
           `<span class="verse-text">${v.html}</span>` +
           companionHtml +
+          xrefBtnHtml +
           mapPinHtml +
           peopleBtnHtml +
           eventBtnHtml +
