@@ -64,15 +64,51 @@ export const BIBLICAL_ERAS = [
 
 const ERA_BY_ID = new Map(BIBLICAL_ERAS.map((e) => [e.id, e]));
 
+// Correções diretas para nomes próprios e entes divinos que não devem passar pelo transliterador
+const ENTITY_NAME_OVERRIDES = {
+  'god': 'Deus',
+  'jesus': 'Jesus',
+  'holy spirit': 'Espírito Santo',
+  'the holy spirit': 'Espírito Santo',
+  'spirit of god': 'Espírito de Deus',
+  'angel of the lord': 'Anjo do Senhor',
+  'adam': 'Adão',
+  'eve': 'Eva',
+  'cain': 'Caim',
+  'abel': 'Abel',
+  'seth': 'Sete',
+  'enosh': 'Enos',
+  'enos': 'Enos',
+  'kenan': 'Cainã',
+  'cainan': 'Cainã',
+  'mahalalel': 'Maalalel',
+  'mahlalel': 'Maalalel',
+  'mahalaleel': 'Maalalel',
+  'jared': 'Jarede',
+  'enoch': 'Enoque',
+  'methuselah': 'Matusalém',
+  'lamech': 'Lameque',
+  'noah': 'Noé',
+  'shem': 'Sem',
+  'ham': 'Cam',
+  'japheth': 'Jafé',
+  'nimrod': 'Ninrode',
+  'pharaoh': 'Faraó',
+  'job': 'Jó'
+};
+
 // Mapeamento direto dos títulos reais presentes no Theographic Bible Metadata
 const EXACT_EVENT_MAP = {
   'creation': 'A Criação',
   'the creation': 'A Criação',
+  'creation of all things': 'Criação de todas as coisas',
   'creation of the world': 'Criação do Mundo',
+  'creation of adam and eve': 'Criação de Adão e Eva',
   'the fall': 'A Queda da Humanidade',
   'the fall of man': 'A Queda da Humanidade',
   'fall of man': 'A Queda da Humanidade',
   'cain kills abel': 'Caim mata Abel',
+  'god curses cain': 'Deus amaldiçoa Caim',
   'the flood': 'O Dilúvio',
   'noah and the flood': 'Noé e o Dilúvio',
   'the great flood': 'O Grande Dilúvio',
@@ -310,6 +346,8 @@ const WORD_GLOSSARY = {
   'from': 'de', 'by': 'por', 'for': 'para', 'with': 'com', 'against': 'contra',
   'over': 'sobre', 'near': 'perto de', 'before': 'diante de', 'after': 'após',
   'during': 'durante', 'between': 'entre', 'under': 'sob', 'through': 'por meio de',
+  'all': 'todas as', 'things': 'coisas', 'everything': 'tudo', 'man': 'homem', 'men': 'homens',
+  'creation': 'Criação', 'creates': 'cria', 'created': 'criado',
   'lifetime': 'Vida', 'life': 'Vida',
   'birth': 'Nascimento', 'born': 'nasce',
   'death': 'Morte', 'dies': 'morre', 'died': 'morreu',
@@ -339,7 +377,7 @@ const WORD_GLOSSARY = {
   'sacrifice': 'Sacrifício', 'sacrifices': 'sacrifica', 'offering': 'Oferta',
   'prayer': 'Oração', 'prays': 'ora', 'song': 'Cântico', 'psalm': 'Salmo', 'psalms': 'Salmos',
   'dream': 'Sonho', 'dreams': 'Sonhos', 'vision': 'Visão', 'visions': 'Visões',
-  'blessing': 'Bênção', 'blesses': 'abençoa', 'curse': 'Maldição',
+  'blessing': 'Bênção', 'blesses': 'abençoa', 'curse': 'Maldição', 'curses': 'amaldiçoa', 'cursed': 'amaldiçoado',
   'miracle': 'Milagre', 'miracles': 'Milagres',
   'healing': 'Cura', 'heals': 'cura', 'healed': 'curado',
   'parable': 'Parábola', 'sermon': 'Sermão', 'speech': 'Discurso', 'farewell': 'Despedida',
@@ -363,7 +401,7 @@ const WORD_GLOSSARY = {
   'call': 'Chamado', 'calling': 'Chamado', 'called': 'chamado', 'sent': 'enviado', 'sends': 'envia',
   'trial': 'Julgamento', 'trials': 'Provações', 'arrest': 'Prisão', 'arrested': 'preso', 'prison': 'prisão', 'imprisoned': 'preso',
   'killed': 'morto', 'kills': 'mata', 'slays': 'mata', 'murder': 'assassinato', 'assassination': 'Assassinato', 'assassinated': 'assassinado',
-  'sin': 'Pecado', 'judgment': 'Juízo', 'punishment': 'Castigo',
+  'sin': 'Pecado', 'sins': 'peca', 'judgment': 'Juízo', 'punishment': 'Castigo',
   'plague': 'Praga', 'plagues': 'Pragas', 'famine': 'Fome', 'drought': 'Seca', 'earthquake': 'Terremoto',
   'flood': 'Dilúvio', 'fire': 'Fogo', 'water': 'Água', 'sea': 'Mar', 'river': 'Rio',
   'mount': 'Monte', 'mountain': 'Monte', 'wilderness': 'Deserto', 'desert': 'Deserto',
@@ -403,7 +441,6 @@ const WORD_GLOSSARY = {
   'wicked': 'ímpio', 'righteous': 'justo', 'evil': 'mal', 'good': 'bom'
 };
 
-// Sufixos típicos de palavras comuns inglesas (nunca devem ser passados ao transliterador de nomes hebraicos)
 const ENGLISH_COMMON_SUFFIX_RE = /(?:tion|sion|ment|ments|ings?|ness|ance|ence|ship|ible|able|less|ous|ive|fully|ally|ized|ised|ed)$/i;
 
 const translatedTitleCache = new Map();
@@ -418,6 +455,43 @@ export function formatEventYear(yearNum) {
   if (!Number.isFinite(n) || n === 0) return '';
   if (n < 0) return `${Math.abs(n)} a.C.`;
   return `${n} d.C.`;
+}
+
+/**
+ * Converte a duração bruta do evento (ex.: "P40Y", "P930Y", "P7D", "40Y", "6 months")
+ * em duração aproximada em anos (número decimal >= 0) para dimensionar as barras horizontais.
+ */
+export function parseEventDurationYears(rawDuration) {
+  const clean = String(rawDuration || '').trim();
+  if (!clean) return 0;
+
+  const iso = /^P(?:(\d+)Y)?(?:(\d+)M)?(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?)?$/i.exec(clean);
+  if (iso && (iso[1] || iso[2] || iso[3] || iso[4] || iso[5] || iso[6])) {
+    const years = Number(iso[1] || 0);
+    const months = Number(iso[2] || 0) / 12;
+    const weeks = Number(iso[3] || 0) / 52;
+    const days = Number(iso[4] || 0) / 365;
+    return years + months + weeks + days;
+  }
+
+  const shortM = /^(\d+)\s*([YMWD])$/i.exec(clean);
+  if (shortM) {
+    const n = Number(shortM[1]);
+    const u = shortM[2].toUpperCase();
+    if (u === 'Y') return n;
+    if (u === 'M') return n / 12;
+    if (u === 'W') return n / 52;
+    if (u === 'D') return n / 365;
+  }
+
+  const yrM = /(\d+)\s*years?/i.exec(clean);
+  if (yrM) return Number(yrM[1]);
+  const moM = /(\d+)\s*months?/i.exec(clean);
+  if (moM) return Number(moM[1]) / 12;
+  const dyM = /(\d+)\s*days?/i.exec(clean);
+  if (dyM) return Number(dyM[1]) / 365;
+
+  return 0;
 }
 
 export function translateEventDuration(rawDuration) {
@@ -476,16 +550,30 @@ export function translateEventDuration(rawDuration) {
     .replace(/\bapprox\.?\b/gi, 'aprox.');
 }
 
+/**
+ * Traduz nomes de participantes de eventos (incluindo "Holy Spirit" -> "Espírito Santo").
+ */
+export function translateEventParticipantName(rawName) {
+  const clean = String(rawName || '').trim();
+  if (!clean) return '';
+  const low = clean.toLowerCase();
+  if (ENTITY_NAME_OVERRIDES[low]) return ENTITY_NAME_OVERRIDES[low];
+  return translatePersonName(clean) || clean;
+}
+
 function translateSingleProperNoun(word, preferPlace = false) {
   const clean = String(word || '').trim();
   if (!clean) return '';
   const low = clean.toLowerCase();
 
+  if (ENTITY_NAME_OVERRIDES[low]) {
+    return ENTITY_NAME_OVERRIDES[low];
+  }
+
   if (Object.prototype.hasOwnProperty.call(WORD_GLOSSARY, low)) {
     return WORD_GLOSSARY[low] || clean;
   }
 
-  // Nunca translitera palavras comuns inglesas como se fossem nomes hebraicos
   if (ENGLISH_COMMON_SUFFIX_RE.test(clean)) {
     return clean;
   }
@@ -511,6 +599,7 @@ function translateEntityOrPhrase(raw, preferPlace = false) {
   if (!clean) return '';
 
   const low = clean.toLowerCase();
+  if (ENTITY_NAME_OVERRIDES[low]) return ENTITY_NAME_OVERRIDES[low];
   if (EXACT_EVENT_MAP[low]) return EXACT_EVENT_MAP[low];
 
   if (/\s+and\s+/i.test(clean)) {
@@ -545,7 +634,6 @@ function translateFallbackTokens(rawTitle) {
     const [, lead, core, trail] = m;
     const low = core.toLowerCase();
 
-    // Possessivo seguido de substantivo (ex.: "Nimrod's Kingdom" -> "Reino de Ninrode")
     if (/^[A-Z][a-zA-Z-]+'s$/.test(core) && i + 1 < words.length) {
       const nextTok = words[i + 1];
       const nm = /^([^A-Za-z0-9]*)([A-Za-z0-9'-]+)([^A-Za-z0-9]*)$/.exec(nextTok);
@@ -563,6 +651,11 @@ function translateFallbackTokens(rawTitle) {
       }
     }
 
+    if (ENTITY_NAME_OVERRIDES[low]) {
+      out.push(`${lead}${ENTITY_NAME_OVERRIDES[low]}${trail}`);
+      continue;
+    }
+
     if (Object.prototype.hasOwnProperty.call(WORD_GLOSSARY, low)) {
       const mapped = WORD_GLOSSARY[low];
       if (mapped) {
@@ -574,7 +667,6 @@ function translateFallbackTokens(rawTitle) {
       continue;
     }
 
-    // Possessivo isolado (ex.: "David's" -> "de Davi")
     if (/^[A-Z][a-zA-Z-]+'s$/.test(core)) {
       const base = core.slice(0, -2);
       const ptBase = translateSingleProperNoun(base, false);
@@ -582,7 +674,6 @@ function translateFallbackTokens(rawTitle) {
       continue;
     }
 
-    // Só translitera nomes próprios (não palavras comuns inglesas)
     if (/^[A-Z]/.test(core) && !ENGLISH_COMMON_SUFFIX_RE.test(core)) {
       const chosen = translateSingleProperNoun(core, false);
       out.push(`${lead}${chosen}${trail}`);
@@ -623,7 +714,9 @@ export function translateEventTitle(rawTitle) {
     result = EXACT_EVENT_MAP[low];
   } else {
     let m;
-    if ((m = /^(?:The\s+)?Lifetime of (.+)$/i.exec(clean))) {
+    if ((m = /^(?:The\s+)?Creation of (.+)$/i.exec(clean))) {
+      result = `Criação de ${translateEntityOrPhrase(m[1], false)}`;
+    } else if ((m = /^(?:The\s+)?Lifetime of (.+)$/i.exec(clean))) {
       result = `Vida de ${translateEntityOrPhrase(m[1], false)}`;
     } else if ((m = /^(?:The\s+)?Life of (.+)$/i.exec(clean))) {
       result = `Vida de ${translateEntityOrPhrase(m[1], false)}`;
@@ -645,6 +738,10 @@ export function translateEventTitle(rawTitle) {
       result = `Opressão por ${translateEntityOrPhrase(m[1], false)}`;
     } else if ((m = /^(?:The\s+)?Deliverance by (.+)$/i.exec(clean))) {
       result = `Libertação por ${translateEntityOrPhrase(m[1], false)}`;
+    } else if ((m = /^(.+?)\s+curses\s+(.+)$/i.exec(clean))) {
+      result = `${translateEntityOrPhrase(m[1], false)} amaldiçoa ${translateEntityOrPhrase(m[2], false)}`;
+    } else if ((m = /^(.+?)\s+blesses\s+(.+)$/i.exec(clean))) {
+      result = `${translateEntityOrPhrase(m[1], false)} abençoa ${translateEntityOrPhrase(m[2], false)}`;
     } else if ((m = /^(.+?)\s+judges\s+(.+)$/i.exec(clean))) {
       result = `${translateEntityOrPhrase(m[1], false)} julga ${translateEntityOrPhrase(m[2], true)}`;
     } else if ((m = /^(.+?)\s+rules\s+(.+)$/i.exec(clean))) {
@@ -717,26 +814,12 @@ export function translateEventTitle(rawTitle) {
       result = `${translateEntityOrPhrase(m[1], false)} escreve ${translateFallbackTokens(m[2])}`;
     } else if ((m = /^(.+?)'s\s+(Life|Lifetime|Trial|Vision|Dream|Prayer|Song|Covenant|Blessing|Sin|Rebellion|Journey|Ministry|Reform|Reign|Conversion|Victory|Death|Birth|Kingdom)$/i.exec(clean))) {
       const nounMap = {
-        life: 'Vida',
-        lifetime: 'Vida',
-        trial: 'Provação',
-        vision: 'Visão',
-        dream: 'Sonho',
-        prayer: 'Oração',
-        song: 'Cântico',
-        covenant: 'Aliança',
-        blessing: 'Bênção',
-        sin: 'Pecado',
-        rebellion: 'Rebelião',
-        journey: 'Viagem',
-        ministry: 'Ministério',
-        reform: 'Reforma',
-        reign: 'Reinado',
-        conversion: 'Conversão',
-        victory: 'Vitória',
-        death: 'Morte',
-        birth: 'Nascimento',
-        kingdom: 'Reino'
+        life: 'Vida', lifetime: 'Vida', trial: 'Provação', vision: 'Visão',
+        dream: 'Sonho', prayer: 'Oração', song: 'Cântico', covenant: 'Aliança',
+        blessing: 'Bênção', sin: 'Pecado', rebellion: 'Rebelião', journey: 'Viagem',
+        ministry: 'Ministério', reform: 'Reforma', reign: 'Reinado',
+        conversion: 'Conversão', victory: 'Vitória', death: 'Morte',
+        birth: 'Nascimento', kingdom: 'Reino'
       };
       const ptNoun = nounMap[m[2].toLowerCase()] || m[2];
       result = `${ptNoun} de ${translateEntityOrPhrase(m[1], false)}`;
