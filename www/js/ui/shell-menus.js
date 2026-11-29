@@ -22,6 +22,154 @@ const MAX_RECENT = 14;
 let recentMap = loadRecents();
 let activePopoverCleanup = null;
 let dropdownOpenSeq = 0;
+let quickDictScanController = null;
+let quickDictScanSeq = 0;
+
+function ensureDictPresenceStyles() {
+  if (typeof document === 'undefined') return;
+  if (document.getElementById('ms-dict-presence-styles')) return;
+
+  const style = document.createElement('style');
+  style.id = 'ms-dict-presence-styles';
+  style.textContent = `
+    .ms-dict-section-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 6px 12px 5px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.03em;
+      text-transform: uppercase;
+      background: var(--bg-subtle, rgba(0, 0, 0, 0.045));
+      border-top: 1px solid var(--border-color, rgba(0, 0, 0, 0.08));
+      border-bottom: 1px solid var(--border-color, rgba(0, 0, 0, 0.08));
+      color: var(--text-muted, #5c6672);
+    }
+    .ms-dict-section-head--has {
+      color: #166534;
+      background: rgba(22, 163, 74, 0.09);
+    }
+    [data-theme="dark"] .ms-dict-section-head--has {
+      color: #7ee2a8;
+      background: rgba(74, 222, 128, 0.12);
+    }
+    .ms-dropdown-row.ms-dict-row--has {
+      border-left: 3.5px solid #1e8e4e;
+    }
+    .ms-dropdown-row.ms-dict-row--missing {
+      opacity: 0.56;
+      border-left: 3.5px solid transparent;
+    }
+    .ms-dropdown-row.ms-dict-row--missing:hover,
+    .ms-dropdown-row.ms-dict-row--missing:active {
+      opacity: 0.85;
+    }
+    .ms-dropdown-row.ms-dict-row--pending {
+      border-left: 3.5px solid transparent;
+    }
+    .ms-dropdown-row.ms-dict-row--active {
+      opacity: 1 !important;
+      border-left: 3.5px solid #2561a0 !important;
+      background: rgba(37, 97, 160, 0.11) !important;
+    }
+    [data-theme="dark"] .ms-dropdown-row.ms-dict-row--active {
+      border-left-color: #7cb8ff !important;
+      background: rgba(124, 184, 255, 0.16) !important;
+    }
+    .ms-dropdown-row.ms-dict-row--active .ms-dropdown-title {
+      color: #1d4f85 !important;
+      font-weight: 700;
+    }
+    [data-theme="dark"] .ms-dropdown-row.ms-dict-row--active .ms-dropdown-title {
+      color: #96c7ff !important;
+    }
+    .ms-dropdown-row.ms-dict-row--has:not(.ms-dict-row--active) .ms-dropdown-title {
+      font-weight: 600;
+    }
+    .ms-dict-title-line {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      width: 100%;
+    }
+    .ms-dict-title-line .ms-dropdown-title {
+      min-width: 0;
+      flex: 1;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .ms-dict-badges {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+    .ms-dict-pill {
+      display: inline-flex;
+      align-items: center;
+      padding: 1px 6px;
+      border-radius: 999px;
+      font-size: 10px;
+      font-weight: 700;
+      line-height: 1.45;
+      white-space: nowrap;
+      border: 1px solid transparent;
+    }
+    .ms-dict-pill--active {
+      background: #2561a0;
+      color: #ffffff;
+    }
+    [data-theme="dark"] .ms-dict-pill--active {
+      background: #4e8fd8;
+      color: #0b1624;
+    }
+    .ms-dict-pill--has {
+      background: rgba(22, 163, 74, 0.14);
+      border-color: rgba(22, 163, 74, 0.36);
+      color: #156e3a;
+    }
+    [data-theme="dark"] .ms-dict-pill--has {
+      background: rgba(74, 222, 128, 0.18);
+      border-color: rgba(74, 222, 128, 0.42);
+      color: #82e8ab;
+    }
+    .ms-dict-pill--missing {
+      background: transparent;
+      border-color: var(--border-color, rgba(0, 0, 0, 0.15));
+      color: var(--text-muted, #6c7682);
+      font-weight: 600;
+    }
+    .ms-dict-pill--pending {
+      background: transparent;
+      border-color: var(--border-color, rgba(0, 0, 0, 0.12));
+      color: var(--text-muted, #7a8490);
+      font-weight: 500;
+    }
+    .ms-quick-tab.is-dict-has-term {
+      font-weight: 600;
+    }
+    .ms-quick-tab.is-dict-has-term::before {
+      content: "";
+      display: inline-block;
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #1e8e4e;
+      margin-right: 5px;
+      vertical-align: middle;
+    }
+    [data-theme="dark"] .ms-quick-tab.is-dict-has-term::before {
+      background: #6be29b;
+    }
+    .ms-quick-tab.is-dict-no-term {
+      opacity: 0.48;
+    }
+  `;
+  document.head.appendChild(style);
+}
 
 function normalizeKind(kind) {
   if (kind === 'dictionary' || kind === 'commentary') return kind;
@@ -147,9 +295,30 @@ export function getQuickModulesList(kind, modules, activePath = '', maxItems = 8
   return picked;
 }
 
-export function renderQuickTabs(containerEl, kind, modules, activePath, onSelect) {
+function applyQuickDictPresenceClasses(containerEl, quickModules, matchByPath, termLabel) {
   if (!containerEl) return;
-  const quick = getQuickModulesList(kind, modules, activePath, 8);
+  const byPath = new Map(quickModules.map((m) => [m.path, m]));
+  containerEl.querySelectorAll('[data-quick-path]').forEach((btn) => {
+    const path = btn.getAttribute('data-quick-path') || '';
+    const mod = byPath.get(path);
+    const baseTip = mod ? getModuleTooltip(mod) : '';
+    const hit = matchByPath.get(path);
+    if (hit) {
+      btn.classList.add('is-dict-has-term');
+      btn.classList.remove('is-dict-no-term');
+      btn.title = baseTip ? `${baseTip} — Contém "${hit.word || termLabel}"` : `Contém "${hit.word || termLabel}"`;
+    } else {
+      btn.classList.remove('is-dict-has-term');
+      btn.classList.add('is-dict-no-term');
+      btn.title = baseTip ? `${baseTip} — Sem "${termLabel}"` : `Sem "${termLabel}"`;
+    }
+  });
+}
+
+export function renderQuickTabs(containerEl, kind, modules, activePath, onSelect, options = {}) {
+  if (!containerEl) return;
+  const k = normalizeKind(kind);
+  const quick = getQuickModulesList(k, modules, activePath, 8);
   if (!quick.length) {
     containerEl.innerHTML = '';
     return;
@@ -172,6 +341,53 @@ export function renderQuickTabs(containerEl, kind, modules, activePath, onSelect
       onSelect(path);
     }
   };
+
+  if (k === 'dictionary') {
+    ensureDictPresenceStyles();
+    if (quickDictScanController) {
+      quickDictScanController.abort();
+      quickDictScanController = null;
+    }
+
+    const cleanTerm = normalizeLookupTerm(options && options.term ? options.term : '');
+    if (!cleanTerm) return;
+
+    const presenceOpts = {
+      ...normalizeDictSearchOptions((options && options.searchOptions) || {}),
+      favoritesOnly: false
+    };
+
+    const fullCached = getCachedDictionariesWithTerm(modules, cleanTerm, presenceOpts);
+    if (fullCached) {
+      const hitMap = new Map(fullCached.map((it) => [it.module.path, it]));
+      applyQuickDictPresenceClasses(containerEl, quick, hitMap, cleanTerm);
+      return;
+    }
+
+    const quickCached = getCachedDictionariesWithTerm(quick, cleanTerm, presenceOpts);
+    if (quickCached) {
+      const hitMap = new Map(quickCached.map((it) => [it.module.path, it]));
+      applyQuickDictPresenceClasses(containerEl, quick, hitMap, cleanTerm);
+      return;
+    }
+
+    const seq = ++quickDictScanSeq;
+    quickDictScanController = new AbortController();
+    const signal = quickDictScanController.signal;
+
+    findDictionariesWithTerm(quick, cleanTerm, {
+      ...presenceOpts,
+      activePath: activePath || '',
+      concurrency: 4,
+      signal
+    })
+      .then((matches) => {
+        if (signal.aborted || seq !== quickDictScanSeq) return;
+        const hitMap = new Map((matches || []).map((it) => [it.module.path, it]));
+        applyQuickDictPresenceClasses(containerEl, quick, hitMap, cleanTerm);
+      })
+      .catch(() => {});
+  }
 }
 
 export function closeShellPopover() {
@@ -259,9 +475,12 @@ function createAnchoredPopover({ anchorEl, align = 'left', width = 320, maxHeigh
 
 export function openViewsDropdown({
   anchorEl,
+  activeDictTerm = '',
+  dictSearchOptions = null,
   onSelectMode,
   onOpenMaps,
   onOpenPhotos,
+  onOpenTimeline,
   onOpenUnifiedSearch,
   onOpenBibleSearch,
   onOpenDictTerms,
@@ -271,7 +490,8 @@ export function openViewsDropdown({
   onQuickSelectCommentary,
   onQuickSelectDict
 } = {}) {
-  const pop = createAnchoredPopover({ anchorEl, align: 'left', width: 290 });
+  ensureDictPresenceStyles();
+  const pop = createAnchoredPopover({ anchorEl, align: 'left', width: 296 });
   const mode = store.getActiveMode();
   const isBible = mode === 'bible';
   const isCmt = mode === 'commentary';
@@ -299,21 +519,76 @@ export function openViewsDropdown({
     quickTitle = 'Bíblias rápidas';
   }
 
-  const quickRowsHtml = quickList.map((m) => {
-    const isAct = m.path === quickActivePath;
-    const primary = getModulePrimaryLabel(m);
-    const secondary = getModuleSecondaryLabel(m);
-    return `
-      <div class="ms-dropdown-row${isAct ? ' is-active' : ''}">
-        <button type="button" class="ms-dropdown-btn" data-drawer-mod="${escapeHtml(m.path)}">
-          <span class="ms-dropdown-text">
-            <span class="ms-dropdown-title">${escapeHtml(primary)}</span>
-            ${secondary ? `<span class="ms-dropdown-sub">${escapeHtml(secondary)}</span>` : ''}
-          </span>
-        </button>
-      </div>
-    `;
-  }).join('');
+  const cleanDictTerm = isDict ? normalizeLookupTerm(activeDictTerm) : '';
+  const presenceOpts = isDict
+    ? { ...normalizeDictSearchOptions(dictSearchOptions || {}), favoritesOnly: false }
+    : null;
+
+  let drawerMatchMap = null;
+  let drawerScanning = false;
+
+  if (isDict && cleanDictTerm && quickList.length) {
+    const allDicts = store.getDictionaries();
+    const cachedFull = getCachedDictionariesWithTerm(allDicts, cleanDictTerm, presenceOpts);
+    const cachedQuick = cachedFull || getCachedDictionariesWithTerm(quickList, cleanDictTerm, presenceOpts);
+    if (cachedQuick) {
+      drawerMatchMap = new Map(cachedQuick.map((it) => [it.module.path, it]));
+    } else {
+      drawerScanning = true;
+    }
+  }
+
+  function buildQuickRowsHtml() {
+    return quickList.map((m) => {
+      const isAct = m.path === quickActivePath;
+      const primary = getModulePrimaryLabel(m);
+      const secondary = getModuleSecondaryLabel(m);
+
+      if (!isDict) {
+        return `
+          <div class="ms-dropdown-row${isAct ? ' is-active' : ''}">
+            <button type="button" class="ms-dropdown-btn" data-drawer-mod="${escapeHtml(m.path)}">
+              <span class="ms-dropdown-text">
+                <span class="ms-dropdown-title">${escapeHtml(primary)}</span>
+                ${secondary ? `<span class="ms-dropdown-sub">${escapeHtml(secondary)}</span>` : ''}
+              </span>
+            </button>
+          </div>
+        `;
+      }
+
+      const hit = drawerMatchMap ? drawerMatchMap.get(m.path) : null;
+      const rowClasses = ['ms-dropdown-row'];
+      if (isAct) rowClasses.push('is-active', 'ms-dict-row--active');
+      if (cleanDictTerm) {
+        if (hit) rowClasses.push('ms-dict-row--has');
+        else if (drawerScanning) rowClasses.push('ms-dict-row--pending');
+        else rowClasses.push('ms-dict-row--missing');
+      }
+
+      const pills = [];
+      if (isAct) pills.push('<span class="ms-dict-pill ms-dict-pill--active">ATIVO</span>');
+      if (cleanDictTerm) {
+        if (hit) pills.push('<span class="ms-dict-pill ms-dict-pill--has">&#10003; Tem</span>');
+        else if (drawerScanning) pills.push('<span class="ms-dict-pill ms-dict-pill--pending">...</span>');
+        else pills.push('<span class="ms-dict-pill ms-dict-pill--missing">Sem</span>');
+      }
+
+      return `
+        <div class="${rowClasses.join(' ')}">
+          <button type="button" class="ms-dropdown-btn" data-drawer-mod="${escapeHtml(m.path)}">
+            <span class="ms-dropdown-text">
+              <span class="ms-dict-title-line">
+                <span class="ms-dropdown-title">${escapeHtml(primary)}</span>
+                ${pills.length ? `<span class="ms-dict-badges">${pills.join('')}</span>` : ''}
+              </span>
+              ${secondary ? `<span class="ms-dropdown-sub">${escapeHtml(secondary)}</span>` : ''}
+            </span>
+          </button>
+        </div>
+      `;
+    }).join('');
+  }
 
   pop.panel.innerHTML = `
     <div class="ms-popover-list">
@@ -347,6 +622,14 @@ export function openViewsDropdown({
           <span class="ms-dropdown-title">Fotos e Ilustrações</span>
         </button>
       </div>
+      ${typeof onOpenTimeline === 'function' ? `
+        <div class="ms-dropdown-row">
+          <button type="button" class="ms-dropdown-btn" data-drawer-act="timeline">
+            <span class="ms-res-badge" style="background:var(--bg-subtle);color:var(--ms-bar-fg);">&#128337;</span>
+            <span class="ms-dropdown-title">Linha do Tempo</span>
+          </button>
+        </div>
+      ` : ''}
       <div class="ms-dropdown-row">
         <button type="button" class="ms-dropdown-btn" data-drawer-act="unified-search">
           <span class="ms-res-badge" style="background:var(--bg-subtle);color:var(--ms-arrow-blue);">&#128269;</span>
@@ -372,9 +655,34 @@ export function openViewsDropdown({
         </button>
       </div>
 
-      ${quickList.length ? `<div class="ms-drawer-sep"></div><div class="ms-drawer-section-label">${escapeHtml(quickTitle)}</div>${quickRowsHtml}` : ''}
+      ${quickList.length ? `<div class="ms-drawer-sep"></div><div class="ms-drawer-section-label">${escapeHtml(cleanDictTerm ? `${quickTitle} • "${cleanDictTerm}"` : quickTitle)}</div><div id="ms-drawer-quick-box">${buildQuickRowsHtml()}</div>` : ''}
     </div>
   `;
+
+  if (drawerScanning && cleanDictTerm) {
+    const ctrl = new AbortController();
+    pop.setCleanup(() => ctrl.abort());
+    findDictionariesWithTerm(quickList, cleanDictTerm, {
+      ...presenceOpts,
+      activePath: quickActivePath,
+      concurrency: 4,
+      signal: ctrl.signal
+    })
+      .then((matches) => {
+        if (ctrl.signal.aborted) return;
+        drawerScanning = false;
+        drawerMatchMap = new Map((matches || []).map((it) => [it.module.path, it]));
+        const box = pop.panel.querySelector('#ms-drawer-quick-box');
+        if (box) box.innerHTML = buildQuickRowsHtml();
+      })
+      .catch(() => {
+        if (ctrl.signal.aborted) return;
+        drawerScanning = false;
+        drawerMatchMap = new Map();
+        const box = pop.panel.querySelector('#ms-drawer-quick-box');
+        if (box) box.innerHTML = buildQuickRowsHtml();
+      });
+  }
 
   pop.panel.addEventListener('click', (ev) => {
     const actBtn = ev.target.closest('[data-drawer-act]');
@@ -386,6 +694,7 @@ export function openViewsDropdown({
       if (act === 'dictionary' && onSelectMode) onSelectMode('dictionary');
       if (act === 'maps' && typeof onOpenMaps === 'function') onOpenMaps();
       if (act === 'photos' && typeof onOpenPhotos === 'function') onOpenPhotos();
+      if (act === 'timeline' && typeof onOpenTimeline === 'function') onOpenTimeline();
       if (act === 'unified-search') {
         if (typeof onOpenUnifiedSearch === 'function') onOpenUnifiedSearch(mode);
         else if (typeof onOpenBibleSearch === 'function') onOpenBibleSearch();
@@ -414,16 +723,19 @@ export async function openModuleDropdown({
   searchOptions = null,
   passage = null,
   onSelect,
+  onPresenceReady,
   onOpenSources
 } = {}) {
+  ensureDictPresenceStyles();
   const openSeq = ++dropdownOpenSeq;
   const normKind = normalizeKind(kind);
   const isDict = normKind === 'dictionary';
   const isCmt = normKind === 'commentary';
 
   const cleanFilter = isDict ? normalizeLookupTerm(filterTerm) : '';
+  const hasDictTerm = Boolean(isDict && cleanFilter);
   const effectiveOpts = isDict
-    ? normalizeDictSearchOptions(searchOptions || {})
+    ? { ...normalizeDictSearchOptions(searchOptions || {}), favoritesOnly: false }
     : null;
 
   const hasPassageFilter = Boolean(
@@ -468,8 +780,10 @@ export async function openModuleDropdown({
   }
 
   let searchQuery = '';
-  const hasAutoFilter = Boolean(cleanFilter || hasPassageFilter);
-  let filterEnabled = hasAutoFilter;
+  const hasAutoFilter = Boolean(hasDictTerm || hasPassageFilter);
+  // Nos dicionários: abre mostrando TODOS divididos em "Com o termo" e "Sem o termo" para leitura imediata.
+  // Nos comentários: mantém o comportamento atual (só os que cobrem a passagem).
+  let filterEnabled = hasPassageFilter;
   let scanController = null;
   let scanDone = 0;
   let scanTotal = initialList.length;
@@ -477,11 +791,8 @@ export async function openModuleDropdown({
   let nativeIndexBuilding = false;
   let matchedEntries = [];
 
-  if (filterEnabled && isDict) {
-    const targetPool = effectiveOpts.favoritesOnly
-      ? initialList.filter((m) => m.isFavorite)
-      : initialList;
-    scanTotal = targetPool.length;
+  if (hasDictTerm) {
+    scanTotal = initialList.length;
     const cached = getCachedDictionariesWithTerm(initialList, cleanFilter, effectiveOpts);
     if (cached) {
       matchedEntries = cached;
@@ -498,8 +809,6 @@ export async function openModuleDropdown({
       scanDone = scanTotal;
       isScanning = false;
     } else if (scanTotal > 0) {
-      // Consulta instantânea (~1–5ms) no índice global SQLite antes de exibir o menu,
-      // para que a lista já abra completa e sem efeito de carregamento progressivo.
       const nativeRes = await queryNativeCommentariesForPassage(initialList, pBook, pChapter, pVerse);
       if (openSeq !== dropdownOpenSeq) return;
 
@@ -521,7 +830,7 @@ export async function openModuleDropdown({
     }
   }
 
-  const pop = createAnchoredPopover({ anchorEl, align: 'left', width: 340, maxHeightRatio: 0.86 });
+  const pop = createAnchoredPopover({ anchorEl, align: 'left', width: 356, maxHeightRatio: 0.86 });
 
   pop.panel.innerHTML = `
     <div class="ms-popover-search">
@@ -557,6 +866,8 @@ export async function openModuleDropdown({
 
   function getFreshMatches() {
     const all = getAll();
+    const active = getActive();
+    const activePath = active ? active.path : '';
     const byPath = new Map(all.map((m) => [m.path, m]));
     const origOrder = new Map(all.map((m, idx) => [m.path, idx]));
     const pri = isCmt
@@ -571,6 +882,11 @@ export async function openModuleDropdown({
       })
       .filter(Boolean)
       .sort((a, b) => {
+        if (isDict && activePath) {
+          const aAct = a.module.path === activePath ? 1 : 0;
+          const bAct = b.module.path === activePath ? 1 : 0;
+          if (aAct !== bAct) return bAct - aAct;
+        }
         const favDiff = Number(Boolean(b.module.isFavorite)) - Number(Boolean(a.module.isFavorite));
         if (favDiff !== 0) return favDiff;
         const ka = isCmt ? a.scopeKind : a.matchType;
@@ -590,7 +906,217 @@ export async function openModuleDropdown({
     });
   }
 
+  function buildDictionaryRowHtml(m, { isAct, hitInfo, pending = false } = {}) {
+    const primary = getModulePrimaryLabel(m);
+    const secondary = getModuleSecondaryLabel(m);
+    const extraMeta = [m.language, m.hasStrongs ? 'Strong' : ''].filter(Boolean).join(' • ');
+
+    const rowClasses = ['ms-dropdown-row'];
+    if (isAct) rowClasses.push('is-active', 'ms-dict-row--active');
+    if (hasDictTerm) {
+      if (hitInfo) rowClasses.push('ms-dict-row--has');
+      else if (pending) rowClasses.push('ms-dict-row--pending');
+      else rowClasses.push('ms-dict-row--missing');
+    }
+
+    const pills = [];
+    if (isAct) {
+      pills.push('<span class="ms-dict-pill ms-dict-pill--active">ATIVO</span>');
+    }
+    if (hasDictTerm) {
+      if (hitInfo) {
+        pills.push('<span class="ms-dict-pill ms-dict-pill--has">&#10003; Tem</span>');
+      } else if (pending) {
+        pills.push('<span class="ms-dict-pill ms-dict-pill--pending">Verificando...</span>');
+      } else {
+        pills.push('<span class="ms-dict-pill ms-dict-pill--missing">Sem termo</span>');
+      }
+    }
+
+    const showVariantWord = Boolean(
+      hitInfo &&
+      hitInfo.word &&
+      normalizeSearch(hitInfo.word) !== normalizeSearch(cleanFilter)
+    );
+
+    return `
+      <div class="${rowClasses.join(' ')}">
+        <button type="button" class="ms-dropdown-btn" data-pop-select="${escapeHtml(m.path)}">
+          <span class="ms-dropdown-text">
+            <span class="ms-dict-title-line">
+              <span class="ms-dropdown-title">${escapeHtml(primary)}</span>
+              ${pills.length ? `<span class="ms-dict-badges">${pills.join('')}</span>` : ''}
+            </span>
+            ${showVariantWord ? `<span class="ms-dropdown-hit">Verbete: ${escapeHtml(hitInfo.word)}</span>` : ''}
+            ${secondary ? `<span class="ms-dropdown-sub">${escapeHtml(secondary)}</span>` : ''}
+            ${extraMeta ? `<span class="ms-dropdown-sub" style="opacity:0.78;">${escapeHtml(extraMeta)}</span>` : ''}
+          </span>
+        </button>
+        <button
+          type="button"
+          class="ms-dropdown-star${m.isFavorite ? ' is-fav' : ''}"
+          data-pop-fav-id="${m.id}"
+          data-pop-fav-next="${m.isFavorite ? '0' : '1'}"
+          aria-label="Favoritar módulo"
+        >${m.isFavorite ? '&#9733;' : '&#9734;'}</button>
+      </div>
+    `;
+  }
+
+  function renderDictionaryRows() {
+    const all = getAll();
+    const active = getActive();
+    const activePath = active ? active.path : '';
+    const sortLabel = getModuleSortBy() === 'title' ? 'Descrição' : 'Abreviação';
+    const norm = normalizeSearch(searchQuery);
+    const terms = norm ? norm.split(/\s+/).filter(Boolean) : [];
+
+    clearBtn?.classList.toggle('hidden', !searchQuery.length);
+
+    if (!hasDictTerm) {
+      const filtered = all.filter((m) => matchesModuleQuery(m, terms));
+      if (metaEl) {
+        metaEl.textContent = terms.length
+          ? `${filtered.length} de ${all.length} • Ordem: ${sortLabel}`
+          : `${all.length} ${pluralLabel} • Ordem: ${sortLabel}`;
+      }
+      if (!listEl) return;
+      if (!filtered.length) {
+        listEl.innerHTML = '<div class="ms-popover-empty">Nenhum dicionário encontrado.</div>';
+        return;
+      }
+      listEl.innerHTML = filtered.map((m) => buildDictionaryRowHtml(m, {
+        isAct: m.path === activePath,
+        hitInfo: null,
+        pending: false
+      })).join('');
+      return;
+    }
+
+    const freshMatches = getFreshMatches();
+    const matchByPath = new Map(freshMatches.map((it) => [it.module.path, it]));
+    const matchedMods = freshMatches
+      .map((it) => it.module)
+      .filter((m) => matchesModuleQuery(m, terms));
+
+    const unmatchedMods = all
+      .filter((m) => !matchByPath.has(m.path) && matchesModuleQuery(m, terms))
+      .sort((a, b) => {
+        const aAct = a.path === activePath ? 1 : 0;
+        const bAct = b.path === activePath ? 1 : 0;
+        if (aAct !== bAct) return bAct - aAct;
+        return 0;
+      });
+
+    const totalWithTerm = freshMatches.length;
+    const totalWithoutTerm = Math.max(0, all.length - totalWithTerm);
+
+    if (toggleBtn) {
+      toggleBtn.textContent = filterEnabled
+        ? `Mostrar todos (${all.length})`
+        : `Só com "${cleanFilter}" (${totalWithTerm})`;
+    }
+
+    if (metaEl) {
+      if (isScanning) {
+        metaEl.textContent = `Verificando "${cleanFilter}" (${scanDone}/${scanTotal}) • ${totalWithTerm} encontrado(s)`;
+      } else {
+        metaEl.textContent = `"${cleanFilter}": ${totalWithTerm} com termo • ${totalWithoutTerm} sem`;
+      }
+    }
+
+    if (!listEl) return;
+
+    if (filterEnabled) {
+      if (!matchedMods.length) {
+        if (isScanning) {
+          listEl.innerHTML = `<div class="ms-popover-empty">Procurando "${escapeHtml(cleanFilter)}" (${scanDone}/${scanTotal})...</div>`;
+          return;
+        }
+        listEl.innerHTML = `
+          <div class="ms-popover-empty">
+            <p style="margin:0 0 8px;">${terms.length ? 'Nenhum dicionário com o termo corresponde ao filtro.' : `Nenhum dicionário contém "${escapeHtml(cleanFilter)}".`}</p>
+            ${!terms.length ? `<button type="button" class="ms-popover-toggle-btn" id="ms-pop-show-all">Mostrar todos (${all.length})</button>` : ''}
+          </div>
+        `;
+        listEl.querySelector('#ms-pop-show-all')?.addEventListener('click', () => {
+          filterEnabled = false;
+          renderRows();
+        });
+        return;
+      }
+
+      listEl.innerHTML =
+        `<div class="ms-dict-section-head ms-dict-section-head--has">` +
+          `<span>&#10003; Com "${escapeHtml(cleanFilter)}"</span>` +
+          `<span>${matchedMods.length}</span>` +
+        '</div>' +
+        matchedMods.map((m) => buildDictionaryRowHtml(m, {
+          isAct: m.path === activePath,
+          hitInfo: matchByPath.get(m.path),
+          pending: false
+        })).join('');
+      return;
+    }
+
+    if (!matchedMods.length && !unmatchedMods.length) {
+      listEl.innerHTML = '<div class="ms-popover-empty">Nenhum dicionário encontrado.</div>';
+      return;
+    }
+
+    const parts = [];
+
+    if (matchedMods.length) {
+      parts.push(
+        `<div class="ms-dict-section-head ms-dict-section-head--has">` +
+          `<span>&#10003; Com "${escapeHtml(cleanFilter)}"</span>` +
+          `<span>${matchedMods.length}</span>` +
+        '</div>'
+      );
+      for (const m of matchedMods) {
+        parts.push(buildDictionaryRowHtml(m, {
+          isAct: m.path === activePath,
+          hitInfo: matchByPath.get(m.path),
+          pending: false
+        }));
+      }
+    } else if (!isScanning && !terms.length) {
+      parts.push(
+        `<div class="ms-dict-section-head">` +
+          `<span>Nenhum dicionário contém "${escapeHtml(cleanFilter)}"</span>` +
+          '<span>0</span>' +
+        '</div>'
+      );
+    }
+
+    if (unmatchedMods.length) {
+      const restLabel = isScanning
+        ? `Ainda verificando (${scanDone}/${scanTotal})`
+        : `Sem "${cleanFilter}"`;
+      parts.push(
+        `<div class="ms-dict-section-head">` +
+          `<span>${escapeHtml(restLabel)}</span>` +
+          `<span>${unmatchedMods.length}</span>` +
+        '</div>'
+      );
+      for (const m of unmatchedMods) {
+        parts.push(buildDictionaryRowHtml(m, {
+          isAct: m.path === activePath,
+          hitInfo: null,
+          pending: isScanning
+        }));
+      }
+    }
+
+    listEl.innerHTML = parts.join('');
+  }
+
   function renderRows() {
+    if (isDict) {
+      renderDictionaryRows();
+      return;
+    }
+
     const all = getAll();
     const active = getActive();
     const sortLabel = getModuleSortBy() === 'title' ? 'Descrição' : 'Abreviação';
@@ -605,25 +1131,20 @@ export async function openModuleDropdown({
     clearBtn?.classList.toggle('hidden', !searchQuery.length);
 
     if (toggleBtn) {
-      if (filterEnabled) {
-        toggleBtn.textContent = `Ver todos (${all.length})`;
-      } else {
-        toggleBtn.textContent = isCmt ? `Só ${passageLabel}` : `Só "${cleanFilter}"`;
-      }
+      toggleBtn.textContent = filterEnabled
+        ? `Ver todos (${all.length})`
+        : `Só ${passageLabel}`;
     }
 
     if (metaEl) {
       if (filterEnabled) {
-        const targetLabel = isCmt ? passageLabel : `"${cleanFilter}"`;
         if (isScanning) {
           metaEl.textContent = nativeIndexBuilding
-            ? `Indexando comentários (${scanDone}/${scanTotal}) • ${freshMatches.length} em ${targetLabel}`
-            : `Verificando ${scanDone}/${scanTotal} • ${freshMatches.length} em ${targetLabel}`;
+            ? `Indexando comentários (${scanDone}/${scanTotal}) • ${freshMatches.length} em ${passageLabel}`
+            : `Verificando ${scanDone}/${scanTotal} • ${freshMatches.length} em ${passageLabel}`;
         } else {
           const hiddenCount = Math.max(0, all.length - freshMatches.length);
-          metaEl.textContent = isCmt
-            ? `${freshMatches.length} cobrem ${passageLabel} (${hiddenCount} oculto(s))`
-            : `${freshMatches.length} com "${cleanFilter}" (${hiddenCount} oculto(s))`;
+          metaEl.textContent = `${freshMatches.length} cobrem ${passageLabel} (${hiddenCount} oculto(s))`;
         }
       } else {
         metaEl.textContent = terms.length
@@ -638,19 +1159,14 @@ export async function openModuleDropdown({
       if (filterEnabled && isScanning) {
         const scanningMsg = nativeIndexBuilding
           ? `Indexando comentários pela 1ª vez (${scanDone}/${scanTotal})... Depois disso, a lista abrirá instantaneamente em qualquer versículo.`
-          : (isCmt
-              ? `Verificando comentários em ${escapeHtml(passageLabel)} (${scanDone}/${scanTotal})...`
-              : `Procurando "${escapeHtml(cleanFilter)}" (${scanDone}/${scanTotal})...`);
+          : `Verificando comentários em ${escapeHtml(passageLabel)} (${scanDone}/${scanTotal})...`;
         listEl.innerHTML = `<div class="ms-popover-empty">${scanningMsg}</div>`;
         return;
       }
       if (filterEnabled && !terms.length) {
-        const noneMsg = isCmt
-          ? `Nenhum comentário cobre ${escapeHtml(passageLabel)}.`
-          : `Nenhum dicionário contém "${escapeHtml(cleanFilter)}".`;
         listEl.innerHTML = `
           <div class="ms-popover-empty">
-            <p style="margin:0 0 8px;">${noneMsg}</p>
+            <p style="margin:0 0 8px;">Nenhum comentário cobre ${escapeHtml(passageLabel)}.</p>
             <button type="button" class="ms-popover-toggle-btn" id="ms-pop-show-all">Ver todos (${all.length})</button>
           </div>
         `;
@@ -661,7 +1177,7 @@ export async function openModuleDropdown({
         });
         return;
       }
-      listEl.innerHTML = `<div class="ms-popover-empty">Nenhum módulo encontrado.</div>`;
+      listEl.innerHTML = '<div class="ms-popover-empty">Nenhum módulo encontrado.</div>';
       return;
     }
 
@@ -671,13 +1187,9 @@ export async function openModuleDropdown({
       const secondary = getModuleSecondaryLabel(m);
       const hitInfo = filterEnabled ? matchByPath.get(m.path) : null;
       const extraMeta = [m.language, m.hasStrongs ? 'Strong' : ''].filter(Boolean).join(' • ');
-
-      let hitLineHtml = '';
-      if (hitInfo) {
-        hitLineHtml = isCmt
-          ? `<span class="ms-dropdown-hit">${escapeHtml(hitInfo.badge)} • ${escapeHtml(hitInfo.label)}</span>`
-          : `<span class="ms-dropdown-hit">Verbete: ${escapeHtml(hitInfo.word)}</span>`;
-      }
+      const hitLineHtml = hitInfo
+        ? `<span class="ms-dropdown-hit">${escapeHtml(hitInfo.badge)} • ${escapeHtml(hitInfo.label)}</span>`
+        : '';
 
       return `
         <div class="ms-dropdown-row${isAct ? ' is-active' : ''}">
@@ -747,7 +1259,10 @@ export async function openModuleDropdown({
         scanDone = scanTotal;
         matchedEntries = finalList;
         renderRows();
-        if (!searchQuery.trim() && filterEnabled) scrollActiveIntoView();
+        if (isDict && typeof onPresenceReady === 'function') {
+          onPresenceReady(finalList);
+        }
+        if (!isDict && !searchQuery.trim() && filterEnabled) scrollActiveIntoView();
       })
       .catch(() => {
         if (signal.aborted) return;
@@ -770,13 +1285,15 @@ export async function openModuleDropdown({
       inputEl.focus();
     }
     renderRows();
-    scrollActiveIntoView();
+    if (!hasDictTerm) scrollActiveIntoView();
+    else if (listEl) listEl.scrollTop = 0;
   });
 
   toggleBtn?.addEventListener('click', () => {
     filterEnabled = !filterEnabled;
     renderRows();
-    if (!searchQuery.trim()) scrollActiveIntoView();
+    if (listEl) listEl.scrollTop = 0;
+    if (!hasDictTerm && !searchQuery.trim()) scrollActiveIntoView();
   });
 
   pop.panel.querySelector('#ms-pop-sources')?.addEventListener('click', () => {
@@ -807,24 +1324,22 @@ export async function openModuleDropdown({
     const selBtn = ev.target.closest('[data-pop-select]');
     if (selBtn) {
       const selectedPath = selBtn.getAttribute('data-pop-select') || '';
-      const freshMatches = filterEnabled ? getFreshMatches() : [];
-      const matchInfo = filterEnabled
-        ? freshMatches.find((item) => item.module.path === selectedPath)
-        : null;
+      const freshMatches = (hasDictTerm || filterEnabled) ? getFreshMatches() : [];
+      const matchInfo = freshMatches.find((item) => item.module.path === selectedPath) || null;
 
       pop.close();
       if (typeof onSelect === 'function') {
         onSelect(selectedPath, {
           matchedWord: isDict && matchInfo ? matchInfo.word : '',
-          keepFilterTerm: Boolean(isDict && filterEnabled && matchInfo),
-          matchInfo: matchInfo || null
+          keepFilterTerm: Boolean(isDict && hasDictTerm && matchInfo),
+          matchInfo
         });
       }
     }
   });
 
   renderRows();
-  if (!isScanning) scrollActiveIntoView();
+  if (!isScanning && !hasDictTerm) scrollActiveIntoView();
 }
 
 export function openOverflowDropdown({ anchorEl, onOpenSettings, onOpenLogs } = {}) {
