@@ -1,32 +1,197 @@
 import { appLogger } from '../core/logger.js';
+import { getBookName } from '../core/canon.js';
 import { translatePersonName, translatePlaceName } from './people-pt-translator.js';
 
 const THEOGRAPHIC_PEOPLE_URL = 'data/theographic-people.json';
 
-let customDbPath = '';
-let loadState = 'idle'; // 'idle' | 'loading' | 'loaded' | 'unavailable'
-let loadPromise = null;
-let peopleList = []; // 0-based; person.id = idx + 1
-let placesList = []; // { name, lat, lon, featureType }
-let groupsList = []; // { index, name, originalName }
-let chaptersMap = {};
-let sourceLabel = 'Theographic Bible Metadata (CC BY-SA 4.0)';
+const SHORT_BOOK_ABBR = [
+  '',
+  'Gn', 'Êx', 'Lv', 'Nm', 'Dt', 'Js', 'Jz', 'Rt', '1Sm', '2Sm',
+  '1Rs', '2Rs', '1Cr', '2Cr', 'Ed', 'Ne', 'Et', 'Jó', 'Sl', 'Pv',
+  'Ec', 'Ct', 'Is', 'Jr', 'Lm', 'Ez', 'Dn', 'Os', 'Jl', 'Am',
+  'Ob', 'Jn', 'Mq', 'Na', 'Hc', 'Sf', 'Ag', 'Zc', 'Ml',
+  'Mt', 'Mc', 'Lc', 'Jo', 'At', 'Rm', '1Co', '2Co', 'Gl', 'Ef',
+  'Fp', 'Cl', '1Ts', '2Ts', '1Tm', '2Tm', 'Tt', 'Fm', 'Hb', 'Tg',
+  '1Pe', '2Pe', '1Jo', '2Jo', '3Jo', 'Jd', 'Ap'
+];
 
 const EPITHET_MAP = {
   'the baptist': 'o Batista',
   'baptist': 'o Batista',
   'iscariot': 'Iscariotes',
+  'magdalene': 'Madalena',
   'the canaanite': 'o Cananeu',
   'the zealot': 'o Zelote',
   'of arimathea': 'de Arimateia',
   'of tarsus': 'de Tarso',
+  'of nazareth': 'de Nazaré',
+  'of cyrene': 'de Cirene',
+  'of bethany': 'de Betânia',
+  'the cyrenian': 'o Cireneu',
+  'the alexandrian': 'o Alexandrino',
+  'the great': 'o Grande',
+  'the younger': 'o Jovem',
+  'the elder': 'o Velho',
+  'the less': 'o Menor',
   'the tax collector': 'o Publicano',
   'the apostle': 'o Apóstolo',
   'the prophet': 'o Profeta',
+  'the prophetess': 'a Profetisa',
   'the king': 'o Rei',
-  'the younger': 'o Jovem',
-  'the elder': 'o Velho'
+  'the priest': 'o Sacerdote',
+  'the scribe': 'o Escriba',
+  'the tanner': 'o Curtidor',
+  'the coppersmith': 'o Latoeiro',
+  'the silversmith': 'o Ourives',
+  'the physician': 'o Médico',
+  'the shunammite': 'a Sunamita',
+  'the tishbite': 'o Tesbita',
+  'the gileadite': 'o Gileadata',
+  'the hittite': 'o Heteu',
+  'the moabite': 'a Moabita',
+  'the moabitess': 'a Moabita',
+  'the gittite': 'o Geteu',
+  'the tekoite': 'o Tecoíta',
+  'the carmelite': 'o Carmelita',
+  'the benjamite': 'o Benjamita',
+  'the levite': 'o Levita',
+  'the egyptian': 'o Egípcio',
+  'the ethiopian': 'o Etíope',
+  'the syrian': 'o Sírio',
+  'bar-jonah': 'Barjonas',
+  'boanerges': 'Boanerges',
+  'cephas': 'Cefas',
+  'didymus': 'Dídimo',
+  'justus': 'Justo',
+  'niger': 'Níger',
+  'antipas': 'Antipas',
+  'agrippa': 'Agripa',
+  'archelaus': 'Arquelau',
+  'tetrarch': 'Tetrarca'
 };
+
+const EXACT_ANON_PT = {
+  'woman of samaria': 'Mulher samaritana',
+  'samaritan woman': 'Mulher samaritana',
+  'the samaritan woman': 'Mulher samaritana',
+  'ethiopian eunuch': 'Eunuco etíope',
+  'the ethiopian eunuch': 'Eunuco etíope',
+  'queen of sheba': 'Rainha de Sabá',
+  'the queen of sheba': 'Rainha de Sabá',
+  'angel of the lord': 'Anjo do Senhor',
+  'the angel of the lord': 'Anjo do Senhor',
+  'angel of god': 'Anjo de Deus',
+  'rich young ruler': 'Jovem rico',
+  'good samaritan': 'Bom Samaritano',
+  'prodigal son': 'Filho Pródigo',
+  'syrophoenician woman': 'Mulher siro-fenícia',
+  'canaanite woman': 'Mulher cananeia',
+  'sinful woman': 'Mulher pecadora',
+  'poor widow': 'Viúva pobre',
+  'widow of zarephath': 'Viúva de Sarepta',
+  'widow of nain': 'Viúva de Naim',
+  'witch of endor': 'Médium de En-Dor',
+  'medium of endor': 'Médium de En-Dor',
+  'wise men': 'Magos do Oriente',
+  'magi': 'Magos do Oriente',
+  'roman centurion': 'Centurião romano',
+  'philippian jailer': 'Carcereiro de Filipos',
+  'man born blind': 'Cego de nascença',
+  'blind man': 'Homem cego',
+  'lame man': 'Homem coxo',
+  'paralyzed man': 'Paralítico',
+  'leper': 'Leproso',
+  'high priest': 'Sumo Sacerdote',
+  'pharaoh': 'Faraó',
+  'pharaoh\'s daughter': 'Filha de Faraó',
+  'lot\'s wife': 'Esposa de Ló',
+  'potiphar\'s wife': 'Esposa de Potifar',
+  'job\'s wife': 'Esposa de Jó',
+  'noah\'s wife': 'Esposa de Noé',
+  'peter\'s mother-in-law': 'Sogra de Pedro'
+};
+
+const RELATION_PREFIX_PT = {
+  'wife of': 'Esposa de',
+  'widow of': 'Viúva de',
+  'mother of': 'Mãe de',
+  'mother-in-law of': 'Sogra de',
+  'father of': 'Pai de',
+  'father-in-law of': 'Sogro de',
+  'son of': 'Filho de',
+  'sons of': 'Filhos de',
+  'daughter of': 'Filha de',
+  'daughters of': 'Filhas de',
+  'brother of': 'Irmão de',
+  'brothers of': 'Irmãos de',
+  'sister of': 'Irmã de',
+  'sisters of': 'Irmãs de',
+  'husband of': 'Marido de',
+  'servant of': 'Servo de',
+  'maidservant of': 'Serva de',
+  'handmaid of': 'Serva de',
+  'concubine of': 'Concubina de',
+  'king of': 'Rei de',
+  'queen of': 'Rainha de',
+  'prince of': 'Príncipe de',
+  'princess of': 'Princesa de',
+  'governor of': 'Governador de',
+  'ruler of': 'Governante de',
+  'priest of': 'Sacerdote de',
+  'high priest of': 'Sumo Sacerdote de',
+  'prophet of': 'Profeta de',
+  'captain of': 'Comandante de',
+  'man of': 'Homem de',
+  'woman of': 'Mulher de',
+  'men of': 'Homens de',
+  'women of': 'Mulheres de',
+  'man from': 'Homem de',
+  'woman from': 'Mulher de',
+  'people of': 'Povo de',
+  'children of': 'Filhos de'
+};
+
+const PLACE_RELATION_KEYS = new Set([
+  'king of', 'queen of', 'prince of', 'princess of', 'governor of',
+  'ruler of', 'man of', 'woman of', 'men of', 'women of',
+  'man from', 'woman from', 'people of', 'widow of', 'priest of'
+]);
+
+const ROLE_WORD_PT = {
+  'king': 'Rei',
+  'queen': 'Rainha',
+  'prophet': 'Profeta',
+  'prophetess': 'Profetisa',
+  'priest': 'Sacerdote',
+  'high priest': 'Sumo Sacerdote',
+  'apostle': 'Apóstolo',
+  'disciple': 'Discípulo',
+  'judge': 'Juiz',
+  'scribe': 'Escriba',
+  'pharisee': 'Fariseu',
+  'sadducee': 'Saduceu',
+  'centurion': 'Centurião',
+  'soldier': 'Soldado',
+  'governor': 'Governador',
+  'deacon': 'Diácono',
+  'elder': 'Ancião',
+  'levite': 'Levita',
+  'shepherd': 'Pastor',
+  'widow': 'Viúva',
+  'servant': 'Servo',
+  'angel': 'Anjo'
+};
+
+let customDbPath = '';
+let loadState = 'idle'; // 'idle' | 'loading' | 'loaded' | 'unavailable'
+let loadPromise = null;
+let peopleList = []; // 0-based; person.id = idx + 1
+let placesList = []; // { index, name, originalName, lat, lon, featureType }
+let groupsList = []; // { index, name, originalName, memberCount }
+let eastonList = []; // { index, term, definition }
+let homonymsByNormName = new Map(); // normPtName -> personId[]
+let chaptersMap = {};
+let sourceLabel = 'Theographic Bible Metadata (CC BY-SA 4.0)';
 
 function toInt(val, fallback = 0) {
   const n = Math.trunc(Number(val));
@@ -41,38 +206,165 @@ function normalizeAscii(str) {
     .trim();
 }
 
+function capitalizeFirst(str) {
+  const s = String(str || '').trim();
+  return s ? s.charAt(0).toUpperCase() + s.slice(1) : '';
+}
+
+function translateEntityToken(raw, preferPlace = false) {
+  const clean = String(raw || '').replace(/^the\s+/i, '').trim();
+  if (!clean) return '';
+  if (preferPlace) {
+    const pl = translatePlaceName(clean);
+    if (pl && pl.toLowerCase() !== clean.toLowerCase()) return pl;
+  }
+  const ps = translatePersonName(clean);
+  if (ps && ps.toLowerCase() !== clean.toLowerCase()) return ps;
+  if (!preferPlace) {
+    const pl = translatePlaceName(clean);
+    if (pl && pl.toLowerCase() !== clean.toLowerCase()) return pl;
+  }
+  return ps || clean;
+}
+
+function translateDescriptivePhrase(raw) {
+  const clean = String(raw || '').replace(/\s+/g, ' ').trim();
+  if (!clean) return '';
+
+  const low = clean.toLowerCase();
+  if (EXACT_ANON_PT[low]) return EXACT_ANON_PT[low];
+  if (EPITHET_MAP[low]) return EPITHET_MAP[low];
+  if (ROLE_WORD_PT[low]) return ROLE_WORD_PT[low];
+
+  const stripped = clean.replace(/^(?:a|an|the)\s+/i, '').trim();
+  const strippedLow = stripped.toLowerCase();
+  if (EXACT_ANON_PT[strippedLow]) return EXACT_ANON_PT[strippedLow];
+  if (ROLE_WORD_PT[strippedLow]) return ROLE_WORD_PT[strippedLow];
+
+  // Possessivo inglês: "Lot's wife", "Pharaoh's daughter", "Jairus' daughter"
+  const possM = /^(.+?)(?:['’]s|['’])\s+(wife|widow|mother-in-law|mother|father-in-law|father|son|sons|daughter|daughters|brother|brothers|sister|sisters|husband|servant|maidservant|handmaid|concubine)$/i.exec(stripped);
+  if (possM) {
+    const ownerPt = translateEntityToken(possM[1], false);
+    const relKey = `${possM[2].toLowerCase()} of`;
+    const prefix = RELATION_PREFIX_PT[relKey] || possM[2];
+    return `${prefix} ${ownerPt}`;
+  }
+
+  // Estrutura "<relação> of/from <entidade>"
+  for (const [relKey, ptPrefix] of Object.entries(RELATION_PREFIX_PT)) {
+    if (strippedLow.startsWith(`${relKey} `)) {
+      const rest = stripped.slice(relKey.length + 1).trim();
+      if (!rest) return ptPrefix;
+      const preferPlace = PLACE_RELATION_KEYS.has(relKey);
+      const restPt = translateDescriptivePhrase(rest);
+      const finalRest = restPt !== rest ? restPt : translateEntityToken(rest, preferPlace);
+      return `${ptPrefix} ${finalRest}`;
+    }
+  }
+
+  const ofM = /^of\s+(.+)$/i.exec(stripped);
+  if (ofM) {
+    return `de ${translateEntityToken(ofM[1], true)}`;
+  }
+
+  return clean;
+}
+
 function translateSurnameOrEpithet(raw) {
   const clean = String(raw || '').replace(/\s+/g, ' ').trim();
   if (!clean) return '';
   const low = clean.toLowerCase();
   if (EPITHET_MAP[low]) return EPITHET_MAP[low];
 
-  const ofM = /^of\s+(.+)$/i.exec(clean);
-  if (ofM) {
-    const placePt = translatePlaceName(ofM[1].trim());
-    return `de ${placePt || ofM[1].trim()}`;
-  }
+  const desc = translateDescriptivePhrase(clean);
+  if (desc && desc !== clean) return desc;
 
   return translatePersonName(clean) || clean;
 }
 
+function translateDisambiguation(rawDisplayTitle, baseOriginalName) {
+  const clean = String(rawDisplayTitle || '').replace(/\s+/g, ' ').trim();
+  if (!clean) return '';
+  const base = String(baseOriginalName || '').trim();
+  if (!base || clean.toLowerCase() === base.toLowerCase()) return '';
+
+  // Ex.: "Mary (mother of Jesus)" ou "Saul (king of Israel)"
+  const parenM = /^[^(]+\(([^)]+)\)$/.exec(clean);
+  if (parenM && parenM[1]) {
+    const inner = parenM[1].trim();
+    if (/^\d+$/.test(inner)) return `#${inner}`;
+    return capitalizeFirst(translateDescriptivePhrase(inner));
+  }
+
+  // Ex.: "Mary, mother of Jesus" ou "James, son of Zebedee"
+  const commaIdx = clean.indexOf(',');
+  if (commaIdx > 0) {
+    const qualifier = clean.slice(commaIdx + 1).trim();
+    if (qualifier) {
+      return capitalizeFirst(translateDescriptivePhrase(qualifier));
+    }
+  }
+
+  // Ex.: "John the Baptist", "Herod the Great", "Joseph of Arimathea"
+  if (clean.toLowerCase().startsWith(`${base.toLowerCase()} `)) {
+    const tail = clean.slice(base.length).trim();
+    if (tail) {
+      if (/^\d+$/.test(tail)) return `#${tail}`;
+      return translateSurnameOrEpithet(tail);
+    }
+  }
+
+  return translateDescriptivePhrase(clean);
+}
+
+function parseAlsoCalledList(rawAlsoCalled, primaryNamePt, primaryOrig) {
+  const clean = String(rawAlsoCalled || '').trim();
+  if (!clean) return [];
+
+  const seen = new Set([
+    normalizeAscii(primaryNamePt),
+    normalizeAscii(primaryOrig)
+  ]);
+
+  const parts = clean.split(/[;,/]+/).map((s) => s.trim()).filter(Boolean);
+  const out = [];
+  for (const part of parts) {
+    const pt = translatePersonName(part) || part;
+    const normPt = normalizeAscii(pt);
+    if (!normPt || seen.has(normPt)) continue;
+    seen.add(normPt);
+    out.push({ name: pt, originalName: part });
+  }
+  return out;
+}
+
+function formatYearTraditional(yearNum) {
+  if (yearNum === null || yearNum === undefined || !Number.isFinite(Number(yearNum))) return '';
+  const y = Math.trunc(Number(yearNum));
+  if (y === 0) return '1 a.C.';
+  return y < 0 ? `${Math.abs(y)} a.C.` : `${y} d.C.`;
+}
+
+function computeAgeYears(birthYear, deathYear) {
+  if (birthYear === null || deathYear === null) return null;
+  const b = Math.trunc(Number(birthYear));
+  const d = Math.trunc(Number(deathYear));
+  if (!Number.isFinite(b) || !Number.isFinite(d) || d <= b) return null;
+  // Cronologia tradicional não possui ano 0: de 1 a.C. (-1) para 1 d.C. (+1) passa 1 ano
+  const span = (b < 0 && d > 0) ? (d - b - 1) : (d - b);
+  return span > 0 ? span : null;
+}
+
 function formatLifespan(birthYear, deathYear) {
-  const b = birthYear !== null && birthYear !== undefined && Number.isFinite(Number(birthYear))
-    ? Math.trunc(Number(birthYear))
-    : null;
-  const d = deathYear !== null && deathYear !== undefined && Number.isFinite(Number(deathYear))
-    ? Math.trunc(Number(deathYear))
-    : null;
-
-  const fmt = (y) => (y < 0 ? `${Math.abs(y)} a.C.` : `${y} d.C.`);
-
-  if (b !== null && d !== null) return `${fmt(b)} – ${fmt(d)}`;
-  if (b !== null) return `n. ${fmt(b)}`;
-  if (d !== null) return `m. ${fmt(d)}`;
+  const bStr = formatYearTraditional(birthYear);
+  const dStr = formatYearTraditional(deathYear);
+  if (bStr && dStr) return `${bStr} – ${dStr}`;
+  if (bStr) return `n. ${bStr}`;
+  if (dStr) return `m. ${dStr}`;
   return '';
 }
 
-function hydratePlaceRef(rawPlace) {
+function hydratePlaceRef(rawPlace, idx) {
   if (!Array.isArray(rawPlace) || !rawPlace.length) return null;
   const origName = String(rawPlace[0] || '').trim();
   if (!origName) return null;
@@ -86,6 +378,7 @@ function hydratePlaceRef(rawPlace) {
   const ptName = translatePlaceName(origName) || origName;
 
   return {
+    index: idx,
     name: ptName,
     originalName: origName,
     lat,
@@ -94,15 +387,62 @@ function hydratePlaceRef(rawPlace) {
   };
 }
 
+function hydrateBookCounts(rawBookCounts, fallbackVerses) {
+  const list = [];
+  if (Array.isArray(rawBookCounts) && rawBookCounts.length) {
+    for (const pair of rawBookCounts) {
+      if (!Array.isArray(pair) || pair.length < 2) continue;
+      const book = toInt(pair[0], 0);
+      const count = toInt(pair[1], 0);
+      if (book < 1 || book > 66 || count <= 0) continue;
+      list.push({
+        book,
+        bookAbbr: SHORT_BOOK_ABBR[book] || String(book),
+        bookName: getBookName(book) || SHORT_BOOK_ABBR[book] || String(book),
+        count
+      });
+    }
+    return list;
+  }
+
+  if (Array.isArray(fallbackVerses) && fallbackVerses.length) {
+    const counts = new Map();
+    for (const [b] of fallbackVerses) {
+      counts.set(b, (counts.get(b) || 0) + 1);
+    }
+    return Array.from(counts.entries())
+      .sort((a, b) => (b[1] - a[1]) || (a[0] - b[0]))
+      .slice(0, 12)
+      .map(([book, count]) => ({
+        book,
+        bookAbbr: SHORT_BOOK_ABBR[book] || String(book),
+        bookName: getBookName(book) || SHORT_BOOK_ABBR[book] || String(book),
+        count
+      }));
+  }
+
+  return list;
+}
+
 function hydratePeoplePayload(payload) {
   if (!payload || !Array.isArray(payload.people) || !payload.people.length) {
     loadState = 'unavailable';
     return false;
   }
 
+  const isV3 = Number(payload.v) >= 3 || Array.isArray(payload.easton);
+
   placesList = (Array.isArray(payload.places) ? payload.places : [])
-    .map(hydratePlaceRef)
-    .filter(Boolean);
+    .map((p, idx) => hydratePlaceRef(p, idx));
+
+  eastonList = (Array.isArray(payload.easton) ? payload.easton : [])
+    .map((e, idx) => {
+      if (!Array.isArray(e) || e.length < 2) return null;
+      const term = String(e[0] || '').trim();
+      const definition = String(e[1] || '').trim();
+      if (!term || !definition) return null;
+      return { index: idx, term, definition };
+    });
 
   groupsList = (Array.isArray(payload.groups) ? payload.groups : [])
     .map((g, idx) => {
@@ -110,16 +450,19 @@ function hydratePeoplePayload(payload) {
       const orig = String(g[1] || g[0] || '').trim();
       const pt = String(g[0] || translatePersonName(orig) || orig).trim();
       if (!pt && !orig) return null;
+      const memberCount = g.length >= 3 && Number.isFinite(Number(g[2])) ? toInt(g[2], 0) : 0;
       return {
         index: idx,
         name: pt || orig,
-        originalName: orig || pt
+        originalName: orig || pt,
+        memberCount
       };
-    })
-    .filter(Boolean);
+    });
 
   const rawPeople = payload.people;
   const hydrated = [];
+  const computedGroupCounts = new Map();
+  const homonymMap = new Map();
 
   for (let i = 0; i < rawPeople.length; i++) {
     const tuple = rawPeople[i];
@@ -129,9 +472,15 @@ function hydratePeoplePayload(payload) {
     }
 
     const originalName = String(tuple[0] || '').trim();
-    const name = translatePersonName(originalName) || originalName;
-    const gender = String(tuple[1] || '').trim();
+    const isProperName = tuple[15] !== undefined && tuple[15] !== null
+      ? Boolean(Number(tuple[15]))
+      : !/^(?:a|an|the|man|woman|son|daughter|wife|widow|king|queen)\b/i.test(originalName);
 
+    const name = isProperName
+      ? (translatePersonName(originalName) || originalName)
+      : (capitalizeFirst(translateDescriptivePhrase(originalName)) || translatePersonName(originalName) || originalName);
+
+    const gender = String(tuple[1] || '').trim();
     const birthYear = (tuple[2] !== null && tuple[2] !== undefined && Number.isFinite(Number(tuple[2])))
       ? Math.trunc(Number(tuple[2]))
       : null;
@@ -142,21 +491,16 @@ function hydratePeoplePayload(payload) {
     const fatherIds = (Array.isArray(tuple[4]) ? tuple[4] : [])
       .map((idx) => toInt(idx, -1) + 1)
       .filter((id) => id > 0);
-
     const motherIds = (Array.isArray(tuple[5]) ? tuple[5] : [])
       .map((idx) => toInt(idx, -1) + 1)
       .filter((id) => id > 0);
-
     const parentIds = Array.from(new Set([...fatherIds, ...motherIds]));
-
     const spouseIds = (Array.isArray(tuple[6]) ? tuple[6] : [])
       .map((idx) => toInt(idx, -1) + 1)
       .filter((id) => id > 0);
-
     const childIds = (Array.isArray(tuple[7]) ? tuple[7] : [])
       .map((idx) => toInt(idx, -1) + 1)
       .filter((id) => id > 0);
-
     const siblingIds = (Array.isArray(tuple[8]) ? tuple[8] : [])
       .map((idx) => toInt(idx, -1) + 1)
       .filter((id) => id > 0);
@@ -167,53 +511,85 @@ function hydratePeoplePayload(payload) {
       .map((v) => [toInt(v[0], 0), toInt(v[1], 0), toInt(v[2], 0)])
       .filter((v) => v[0] > 0 && v[1] > 0 && v[2] > 0);
 
+    const rawDisplayTitle = typeof tuple[10] === 'string' ? tuple[10].trim() : '';
+    const disambiguation = translateDisambiguation(rawDisplayTitle, originalName);
+
+    const rawAlsoCalled = typeof tuple[11] === 'string' ? tuple[11].trim() : '';
+    const alsoCalled = parseAlsoCalledList(rawAlsoCalled, name, originalName);
+
     const rawSurname = typeof tuple[14] === 'string' ? tuple[14].trim() : '';
     const surname = rawSurname ? translateSurnameOrEpithet(rawSurname) : '';
 
-    const isProperName = tuple[15] !== undefined && tuple[15] !== null
-      ? Boolean(Number(tuple[15]))
-      : !/^(?:a|an|the)\b/i.test(originalName);
+    const bookCounts = hydrateBookCounts(Array.isArray(tuple[13]) ? tuple[13] : null, verses);
 
     const birthPlaceIdx = tuple[16] !== undefined && tuple[16] !== null ? toInt(tuple[16], -1) : -1;
     const deathPlaceIdx = tuple[17] !== undefined && tuple[17] !== null ? toInt(tuple[17], -1) : -1;
 
     const birthPlace = birthPlaceIdx >= 0 && placesList[birthPlaceIdx]
-      ? { ...placesList[birthPlaceIdx], index: birthPlaceIdx }
+      ? { ...placesList[birthPlaceIdx] }
       : null;
-
     const deathPlace = deathPlaceIdx >= 0 && placesList[deathPlaceIdx]
-      ? { ...placesList[deathPlaceIdx], index: deathPlaceIdx }
+      ? { ...placesList[deathPlaceIdx] }
       : null;
 
     const groupIndices = Array.isArray(tuple[18]) ? tuple[18] : [];
-    const groups = groupIndices
-      .map((gIdx) => {
-        const idx = toInt(gIdx, -1);
-        return idx >= 0 && groupsList[idx] ? groupsList[idx] : null;
-      })
-      .filter(Boolean);
-
-    const explicitCount = tuple[19] !== undefined && tuple[19] !== null ? toInt(tuple[19], -1) : -1;
-    const tuple9Count = typeof tuple[9] === 'number' ? toInt(tuple[9], -1) : -1;
-    const verseCount = explicitCount >= 0
-      ? explicitCount
-      : (tuple9Count >= 0 ? tuple9Count : verses.length);
-
-    let easton = null;
-    if (Array.isArray(tuple[20]) && tuple[20].length >= 2) {
-      const eTerm = String(tuple[20][0] || '').trim();
-      const eDef = String(tuple[20][1] || '').trim();
-      if (eTerm && eDef) {
-        easton = { term: eTerm, definition: eDef };
+    const groups = [];
+    for (const rawGIdx of groupIndices) {
+      const gIdx = toInt(rawGIdx, -1);
+      const grp = gIdx >= 0 ? groupsList[gIdx] : null;
+      if (grp) {
+        groups.push(grp);
+        computedGroupCounts.set(gIdx, (computedGroupCounts.get(gIdx) || 0) + 1);
       }
     }
 
+    // Contagem de menções e verbetes de Easton (compatível com v3 e v2)
+    let verseCount = typeof tuple[9] === 'number' ? toInt(tuple[9], -1) : -1;
+    const eastonEntries = [];
+
+    if (isV3 && Array.isArray(tuple[19])) {
+      for (const rawEIdx of tuple[19]) {
+        const eIdx = toInt(rawEIdx, -1);
+        const entry = eIdx >= 0 ? eastonList[eIdx] : null;
+        if (entry) eastonEntries.push(entry);
+      }
+    } else {
+      if (typeof tuple[19] === 'number' && toInt(tuple[19], -1) >= 0) {
+        verseCount = toInt(tuple[19], verseCount);
+      }
+      if (Array.isArray(tuple[20]) && tuple[20].length >= 2) {
+        const eTerm = String(tuple[20][0] || '').trim();
+        const eDef = String(tuple[20][1] || '').trim();
+        if (eTerm && eDef) {
+          eastonEntries.push({ index: -1, term: eTerm, definition: eDef });
+        }
+      }
+    }
+
+    if (verseCount < 0) verseCount = verses.length;
+    const primaryEaston = eastonEntries[0] || null;
+
     const lifespanLabel = formatLifespan(birthYear, deathYear);
+    const ageYears = computeAgeYears(birthYear, deathYear);
+
+    const normPtName = normalizeAscii(name);
+    if (isProperName && normPtName) {
+      let arr = homonymMap.get(normPtName);
+      if (!arr) {
+        arr = [];
+        homonymMap.set(normPtName, arr);
+      }
+      arr.push(i + 1);
+    }
+
     const searchHay = normalizeAscii([
       name,
       originalName,
       surname,
       rawSurname,
+      disambiguation,
+      rawDisplayTitle,
+      ...alsoCalled.map((a) => `${a.name} ${a.originalName}`),
       lifespanLabel,
       birthPlace ? `${birthPlace.name} ${birthPlace.originalName}` : '',
       deathPlace ? `${deathPlace.name} ${deathPlace.originalName}` : '',
@@ -227,10 +603,14 @@ function hydratePeoplePayload(payload) {
       originalName,
       surname,
       originalSurname: rawSurname,
+      disambiguation,
+      originalDisplayTitle: rawDisplayTitle,
+      alsoCalled,
       gender,
       isProperName,
       birthYear,
       deathYear,
+      ageYears,
       lifespanLabel,
       birthPlace,
       deathPlace,
@@ -243,12 +623,24 @@ function hydratePeoplePayload(payload) {
       groups,
       verseCount,
       verses,
-      easton,
+      bookCounts,
+      easton: primaryEaston,
+      eastonEntries,
+      _normName: normPtName,
+      _normOrig: normalizeAscii(originalName),
       _searchHay: searchHay
     });
   }
 
+  for (const grp of groupsList) {
+    if (!grp) continue;
+    if (!grp.memberCount && computedGroupCounts.has(grp.index)) {
+      grp.memberCount = computedGroupCounts.get(grp.index);
+    }
+  }
+
   peopleList = hydrated;
+  homonymsByNormName = homonymMap;
   chaptersMap = (payload.chapters && typeof payload.chapters === 'object') ? payload.chapters : {};
   sourceLabel = String(payload.source || 'Theographic Bible Metadata (CC BY-SA 4.0)').trim();
   loadState = 'loaded';
@@ -307,18 +699,23 @@ export function isPeopleDbLoaded() {
 }
 
 export function getPeopleDatasetInfo() {
+  const validGroups = groupsList.filter((g) => g && g.memberCount > 0);
   return {
     loaded: isPeopleDbLoaded(),
     source: isPeopleDbLoaded() ? 'theographic' : 'none',
     count: peopleList.filter(Boolean).length,
-    groupCount: groupsList.length,
-    placeCount: placesList.length,
+    groupCount: validGroups.length || groupsList.filter(Boolean).length,
+    placeCount: placesList.filter(Boolean).length,
+    eastonCount: eastonList.filter(Boolean).length,
     attribution: sourceLabel
   };
 }
 
 export function getAllPeopleGroups() {
-  return groupsList.slice();
+  return groupsList
+    .filter((g) => g && g.name)
+    .slice()
+    .sort((a, b) => (b.memberCount - a.memberCount) || a.name.localeCompare(b.name, 'pt'));
 }
 
 function toPersonSummary(p) {
@@ -328,16 +725,19 @@ function toPersonSummary(p) {
     name: p.name,
     originalName: p.originalName,
     surname: p.surname,
+    disambiguation: p.disambiguation,
+    alsoCalled: p.alsoCalled,
     gender: p.gender,
     isProperName: p.isProperName,
     birthYear: p.birthYear,
     deathYear: p.deathYear,
+    ageYears: p.ageYears,
     lifespanLabel: p.lifespanLabel,
     birthPlace: p.birthPlace,
     deathPlace: p.deathPlace,
     groups: p.groups,
     verseCount: p.verseCount,
-    hasEaston: Boolean(p.easton)
+    hasEaston: p.eastonEntries.length > 0
   };
 }
 
@@ -387,20 +787,37 @@ export async function getPeopleForVerse(book, chapter, verse) {
   return map.get(v) || [];
 }
 
-export async function searchPeople(query, { limit = 60, groupIndex = -1 } = {}) {
+/**
+ * Busca pessoas por texto e/ou filtros (grupo, sexo, nome próprio vs anônimo).
+ * Aceita tanto `searchPeople(query, 20)` quanto `searchPeople(query, { limit, groupIndex, gender, properFilter })`.
+ */
+export async function searchPeople(query = '', limitOrOptions = 60) {
   const ready = await ensureTheographicPeopleLoaded();
   if (!ready) return [];
 
-  const gIdx = toInt(groupIndex, -1);
+  const opts = (typeof limitOrOptions === 'number')
+    ? { limit: limitOrOptions }
+    : (limitOrOptions && typeof limitOrOptions === 'object' ? limitOrOptions : {});
+
+  const maxItems = Math.max(5, Math.min(toInt(opts.limit, 60), 300));
+  const gIdx = opts.groupIndex !== undefined && opts.groupIndex !== null ? toInt(opts.groupIndex, -1) : -1;
+  const genderFilter = String(opts.gender || '').trim().toUpperCase();
+  const properFilter = String(opts.properFilter || 'all').trim().toLowerCase();
+  const onlyWithEaston = Boolean(opts.onlyWithEaston);
+
   const normQ = normalizeAscii(query);
   const tokens = normQ ? normQ.split(/\s+/).filter(Boolean) : [];
-  const maxItems = Math.max(10, Math.min(toInt(limit, 60), 250));
 
-  const out = [];
+  const scored = [];
   for (const p of peopleList) {
     if (!p) continue;
     if (gIdx >= 0 && !p.groups.some((g) => g.index === gIdx)) continue;
+    if ((genderFilter === 'M' || genderFilter === 'F') && p.gender !== genderFilter) continue;
+    if (properFilter === 'proper' && !p.isProperName) continue;
+    if (properFilter === 'anonymous' && p.isProperName) continue;
+    if (onlyWithEaston && !p.eastonEntries.length) continue;
 
+    let rank = 0;
     if (tokens.length) {
       let ok = true;
       for (const t of tokens) {
@@ -410,14 +827,34 @@ export async function searchPeople(query, { limit = 60, groupIndex = -1 } = {}) 
         }
       }
       if (!ok) continue;
+
+      if (p._normName === normQ || p._normOrig === normQ) {
+        rank = 3;
+      } else if (
+        p._normName.startsWith(normQ) ||
+        p._normOrig.startsWith(normQ) ||
+        p.alsoCalled.some((a) => normalizeAscii(a.name) === normQ || normalizeAscii(a.originalName) === normQ)
+      ) {
+        rank = 2;
+      } else {
+        rank = 1;
+      }
     }
 
-    out.push(toPersonSummary(p));
-    if (out.length >= maxItems) break;
+    scored.push({ p, rank });
   }
 
-  out.sort((a, b) => (b.verseCount - a.verseCount) || a.name.localeCompare(b.name, 'pt'));
-  return out;
+  scored.sort((a, b) => (
+    (b.rank - a.rank) ||
+    (b.p.verseCount - a.p.verseCount) ||
+    a.p.name.localeCompare(b.p.name, 'pt')
+  ));
+
+  return scored.slice(0, maxItems).map((entry) => toPersonSummary(entry.p));
+}
+
+export async function getPeopleInGroup(groupIndex, { limit = 200 } = {}) {
+  return searchPeople('', { groupIndex, limit });
 }
 
 export async function getPersonFamilyContext(personId) {
@@ -432,6 +869,13 @@ export async function getPersonFamilyContext(personId) {
     .filter(Boolean)
     .map(toPersonSummary);
 
+  const homonymIds = (person.isProperName && person._normName && homonymsByNormName.has(person._normName))
+    ? homonymsByNormName.get(person._normName).filter((id) => id !== person.id)
+    : [];
+
+  const homonyms = mapIds(homonymIds)
+    .sort((a, b) => (b.verseCount - a.verseCount) || a.id - b.id);
+
   return {
     person: {
       id: person.id,
@@ -440,17 +884,23 @@ export async function getPersonFamilyContext(personId) {
       originalName: person.originalName,
       surname: person.surname,
       originalSurname: person.originalSurname,
+      disambiguation: person.disambiguation,
+      originalDisplayTitle: person.originalDisplayTitle,
+      alsoCalled: person.alsoCalled.slice(),
       gender: person.gender,
       isProperName: person.isProperName,
       birthYear: person.birthYear,
       deathYear: person.deathYear,
+      ageYears: person.ageYears,
       lifespanLabel: person.lifespanLabel,
       birthPlace: person.birthPlace,
       deathPlace: person.deathPlace,
       groups: person.groups.slice(),
       verseCount: person.verseCount,
       verses: person.verses.slice(),
-      easton: person.easton ? { ...person.easton } : null
+      bookCounts: person.bookCounts.slice(),
+      easton: person.easton ? { ...person.easton } : null,
+      eastonEntries: person.eastonEntries.map((e) => ({ ...e }))
     },
     fathers: mapIds(person.fatherIds),
     mothers: mapIds(person.motherIds),
@@ -458,6 +908,7 @@ export async function getPersonFamilyContext(personId) {
     spouses: mapIds(person.spouseIds),
     children: mapIds(person.childIds),
     siblings: mapIds(person.siblingIds),
+    homonyms,
     sourceAttribution: sourceLabel
   };
 }
