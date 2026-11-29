@@ -12,6 +12,10 @@ import {
   renderFamilyDiagramSvgContent,
   formatLifespanShort
 } from './people-family-diagram.js';
+import {
+  renderPersonTimelineSectionHtml,
+  renderPersonMentionsSectionHtml
+} from './people-timeline-chart.js';
 import { appLogger } from '../core/logger.js';
 
 const COL_STEP = 178;
@@ -263,6 +267,7 @@ function buildFlatVisibleList(displayRoot, expandedIds) {
 function resolveInitialViewMode(initialMode) {
   if (initialMode === 'list') return 'list';
   if (initialMode === 'lineage') return 'lineage';
+  if (initialMode === 'timeline') return 'timeline';
   return 'family';
 }
 
@@ -341,6 +346,7 @@ export async function openPeopleTreeModal({
         <div class="pt-mode-switch" role="tablist" aria-label="Modo de exibição">
           <button type="button" class="pt-mode-btn${state.viewMode === 'family' ? ' is-active' : ''}" data-pt-mode="family">Família</button>
           <button type="button" class="pt-mode-btn${state.viewMode === 'lineage' ? ' is-active' : ''}" data-pt-mode="lineage">Linhagem</button>
+          <button type="button" class="pt-mode-btn${state.viewMode === 'timeline' ? ' is-active' : ''}" data-pt-mode="timeline">Tempo</button>
           <button type="button" class="pt-mode-btn${state.viewMode === 'list' ? ' is-active' : ''}" data-pt-mode="list">Lista</button>
         </div>
       </header>
@@ -382,7 +388,7 @@ export async function openPeopleTreeModal({
       state.viewMode = nextMode;
       syncModeButtons();
       updateHeader();
-      renderBody({ autoFit: nextMode !== 'list' });
+      renderBody({ autoFit: nextMode === 'family' || nextMode === 'lineage' });
     });
   });
 
@@ -440,7 +446,15 @@ export async function openPeopleTreeModal({
       if (verseRefLabel) bits.push(verseRefLabel);
       if (p && p.disambig) bits.push(p.disambig);
 
-      if (state.viewMode === 'family' && ctx && ctx.familyGraph) {
+      if (state.viewMode === 'timeline' && p) {
+        const lifeSpan = formatLifespanShort(p.birthYear, p.deathYear);
+        if (lifeSpan) bits.push(lifeSpan);
+        const vCount = Array.isArray(ctx.parsedVerses) ? ctx.parsedVerses.length : 0;
+        const bCount = Array.isArray(ctx.versesByBook) ? ctx.versesByBook.length : 0;
+        if (vCount > 0) {
+          bits.push(`${vCount} vers. em ${bCount} livro${bCount === 1 ? '' : 's'}`);
+        }
+      } else if (state.viewMode === 'family' && ctx && ctx.familyGraph) {
         const pCount = (ctx.partnerNodes || []).length;
         const cCount = (ctx.childNodes || []).length;
         const famBits = [];
@@ -567,6 +581,90 @@ export async function openPeopleTreeModal({
       }
     }
     return false;
+  }
+
+  function renderTimelineMode() {
+    if (!bodyEl) return;
+
+    if (!state.context || !state.context.person) {
+      bodyEl.innerHTML = `
+        <div class="pt-empty-card">
+          <h3>Nenhuma pessoa selecionada</h3>
+          <p>Use o modo <strong>Lista</strong> para pesquisar qualquer personagem bíblico.</p>
+        </div>
+      `;
+      return;
+    }
+
+    const tlHtml = renderPersonTimelineSectionHtml(state.context);
+    const mentionsHtml = renderPersonMentionsSectionHtml(state.context, {
+      selectedBook: state.selectedVerseBook,
+      showAllVerses: state.showAllVerses
+    });
+    const sourceFoot = state.context.sourceAttribution
+      ? `<div style="font-size:11px;color:var(--text-muted,#76808c);text-align:center;padding:4px 0 8px;">Fonte: ${escapeHtml(state.context.sourceAttribution)} • Cronologia tradicional</div>`
+      : '';
+    const canGoBack = state.history.length > 0;
+
+    bodyEl.innerHTML = `
+      <div class="pt-tl-scroll" id="pt-tl-scroll">
+        <div class="pt-tl-inner">
+          ${tlHtml}
+          ${mentionsHtml}
+          ${sourceFoot}
+        </div>
+      </div>
+      <button type="button" class="pt-back-fab" id="pt-tl-back-fab" title="${canGoBack ? 'Pessoa anterior' : 'Fechar'}" aria-label="${canGoBack ? 'Voltar pessoa anterior' : 'Fechar'}">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true">
+          <path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/>
+        </svg>
+      </button>
+    `;
+
+    bodyEl.querySelector('#pt-tl-back-fab')?.addEventListener('click', () => {
+      if (state.history.length > 0) {
+        const prevId = state.history.pop();
+        selectPerson(prevId, { resetExpansion: true, pushHistory: false });
+      } else {
+        closePeopleTreeModal();
+      }
+    });
+
+    bodyEl.querySelector('#pt-tl-scroll')?.addEventListener('click', (ev) => {
+      const jumpBtn = ev.target.closest('[data-pt-jump-person]');
+      if (jumpBtn) {
+        const pid = Number(jumpBtn.getAttribute('data-pt-jump-person'));
+        if (pid > 0) {
+          selectPerson(pid, { resetExpansion: true, pushHistory: true });
+        }
+        return;
+      }
+
+      const bookBtn = ev.target.closest('[data-pt-book-filter]');
+      if (bookBtn) {
+        state.selectedVerseBook = Number(bookBtn.getAttribute('data-pt-book-filter')) || 0;
+        state.showAllVerses = false;
+        renderTimelineMode();
+        return;
+      }
+
+      if (ev.target.closest('#pt-more-verses')) {
+        state.showAllVerses = true;
+        renderTimelineMode();
+        return;
+      }
+
+      const refBtn = ev.target.closest('[data-pt-verse-ref]');
+      if (refBtn) {
+        const rawRef = refBtn.getAttribute('data-pt-verse-ref') || '';
+        const forcedBook = Number(refBtn.getAttribute('data-pt-verse-book')) || 0;
+        const parsed = resolveRefNavigationTarget(rawRef, forcedBook);
+        if (parsed) {
+          closePeopleTreeModal();
+          onNavigateBible(parsed);
+        }
+      }
+    });
   }
 
   function renderDiagramMode({ autoFit = false } = {}) {
@@ -996,14 +1094,12 @@ export async function openPeopleTreeModal({
     const sections = [];
     const p = ctx.person;
 
-    // Pessoa em foco
     sections.push('<div class="pt-list-section-head">Em foco</div>');
     sections.push(buildPersonListRowHtml(p, {
       rowClass: 'is-active',
       badgeText: formatGenderLabel(p.gender)
     }));
 
-    // Pais
     const parents = [];
     if (ctx.fatherNode) parents.push({ person: ctx.fatherNode, role: 'Pai' });
     if (ctx.motherNode) parents.push({ person: ctx.motherNode, role: 'Mãe' });
@@ -1017,7 +1113,6 @@ export async function openPeopleTreeModal({
       }
     }
 
-    // Cônjuges / Esposas e Filhos por união
     const unions = Array.isArray(ctx.unions) ? ctx.unions : [];
     if (unions.length) {
       const totalPartners = (ctx.partnerNodes || []).length;
@@ -1046,7 +1141,6 @@ export async function openPeopleTreeModal({
       }
     }
 
-    // Irmãos
     const siblings = Array.isArray(ctx.siblingNodes) ? ctx.siblingNodes : [];
     if (siblings.length) {
       sections.push(`<div class="pt-list-section-head">Irmãos (${siblings.length})</div>`);
@@ -1319,7 +1413,6 @@ export async function openPeopleTreeModal({
       bioBits.push(`<span><strong>Morte:</strong> ${escapeHtml(txt)}</span>`);
     }
 
-    // Pais (Pai e Mãe separados)
     const parentChips = [];
     if (ctx.fatherNode) {
       parentChips.push(
@@ -1346,7 +1439,6 @@ export async function openPeopleTreeModal({
       `
       : '';
 
-    // Cônjuges / Esposas
     const partnerNodes = Array.isArray(ctx.partnerNodes) ? ctx.partnerNodes : [];
     const partnersHtml = partnerNodes.length
       ? `
@@ -1361,7 +1453,6 @@ export async function openPeopleTreeModal({
       `
       : '';
 
-    // Filhos agrupados por união (mãe/cônjuge)
     const unions = Array.isArray(ctx.unions) ? ctx.unions : [];
     const hasGroupedUnions = unions.some((u) => Boolean(u.partner)) && ctx.childNodes.length > 0;
     let childrenHtml = '';
@@ -1410,7 +1501,6 @@ export async function openPeopleTreeModal({
       `;
     }
 
-    // Irmãos
     const siblingsHtml = ctx.siblingNodes.length
       ? `
         <div>
@@ -1427,7 +1517,6 @@ export async function openPeopleTreeModal({
       `
       : '';
 
-    // Versículos com filtro rápido por livro bíblico
     const versesByBook = Array.isArray(ctx.versesByBook) ? ctx.versesByBook : [];
     const activeBookGroup = state.selectedVerseBook > 0
       ? versesByBook.find((g) => g.book === state.selectedVerseBook) || null
@@ -1538,6 +1627,8 @@ export async function openPeopleTreeModal({
   function renderBody({ autoFit = false } = {}) {
     if (state.viewMode === 'list') {
       renderListMode();
+    } else if (state.viewMode === 'timeline') {
+      renderTimelineMode();
     } else {
       renderDiagramMode({ autoFit });
     }
