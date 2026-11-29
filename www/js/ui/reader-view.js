@@ -33,6 +33,11 @@ import {
   extractUnlinkedWordAtEvent
 } from './word-action-popover.js';
 import {
+  ensureBookIntroStyles,
+  buildBookIntroCardHtml,
+  handleBookIntroClick
+} from './book-intro-card.js';
+import {
   extractFsCodeFromElement,
   normalizeFsCode
 } from '../formats/fs-internal-lookup.js';
@@ -225,12 +230,30 @@ export function initReaderView(opts = {}) {
   ensureEventsStyles();
   ensureXrefStyles();
   ensureWordActionStyles();
+  ensureBookIntroStyles();
 
   const container = document.getElementById('reader-content');
   if (!container) return;
 
   container.addEventListener('click', (ev) => {
     if (store.getActiveMode() !== 'bible') return;
+
+    const handledIntro = handleBookIntroClick(ev.target, {
+      onNavigateChapterVerse: ({ chapter: targetChap, verse: targetVer }) => {
+        closeWordActionPopover();
+        const curState = store.getState();
+        if (Number(curState.chapter) === Number(targetChap)) {
+          renderReader({ resetScroll: false, scrollToVerse: targetVer });
+        } else {
+          store.setLocation(curState.book, targetChap, targetVer);
+          renderReader({ resetScroll: false, scrollToVerse: targetVer });
+        }
+      }
+    });
+    if (handledIntro) {
+      ev.stopPropagation();
+      return;
+    }
 
     const fnBtn = ev.target.closest('.v-fn-btn');
     if (fnBtn) {
@@ -678,6 +701,7 @@ export async function renderReader({ resetScroll = true, restoreScrollTop = null
       <header class="chapter-header">
         <h1 class="chapter-title">${escapeHtml(getBookName(targetBook))} ${targetChapter}</h1>
       </header>
+      ${buildBookIntroCardHtml(targetBook, targetChapter)}
       <div class="verse-list">
     `);
 
