@@ -53,11 +53,14 @@ const SHORT_BOOK_ABBR = [
   '1Pe', '2Pe', '1Jo', '2Jo', '3Jo', 'Jd', 'Ap'
 ];
 
+const RE_HEBREW_CHARS = /[\u0590-\u05FF\uFB1D-\uFB4F]/;
+
 let callbacks = {
   onOpenSources: () => {},
   onOpenFootnote: () => {},
   onRequestPermission: () => {},
   onLookupDictionary: () => {},
+  onSearchBible: () => {},
   onOpenCompanionGroup: () => {},
   onOpenVerseMap: () => {},
   onOpenVersePeople: () => {},
@@ -75,6 +78,52 @@ let currentEventsMap = new Map();
 let currentXrefsMap = new Map();
 let selectedVerseNum = null;
 let renderSeq = 0;
+
+function ensureShebanqActionStyles() {
+  if (typeof document === 'undefined') return;
+  if (document.getElementById('shb-clickable-styles')) return;
+
+  const style = document.createElement('style');
+  style.id = 'shb-clickable-styles';
+  style.textContent = `
+    .shb-freq.is-clickable {
+      cursor: pointer;
+      color: var(--accent, #2561a0);
+      text-decoration: underline dotted rgba(37, 97, 160, 0.55);
+      text-underline-offset: 2px;
+      border-radius: 4px;
+      padding: 0 3px;
+      transition: background 0.12s ease, opacity 0.12s ease;
+    }
+    .shb-freq.is-clickable:active {
+      background: rgba(37, 97, 160, 0.14);
+      opacity: 0.85;
+    }
+    [data-theme="dark"] .shb-freq.is-clickable {
+      color: #8cc2ff;
+      text-decoration-color: rgba(140, 194, 255, 0.55);
+    }
+    [data-theme="sepia"] .shb-freq.is-clickable {
+      color: #7c4a1d;
+      text-decoration-color: rgba(124, 74, 29, 0.52);
+    }
+    .shb-lemma.is-clickable {
+      cursor: pointer;
+      border-radius: 4px;
+      padding: 0 3px;
+      transition: background 0.12s ease, opacity 0.12s ease;
+    }
+    .shb-lemma.is-clickable:active {
+      background: rgba(37, 97, 160, 0.14);
+      opacity: 0.85;
+    }
+  `;
+  document.head.appendChild(style);
+}
+
+function stripHebrewMarks(str) {
+  return String(str || '').replace(/[\u0591-\u05C7]/g, '').trim();
+}
 
 function escapeHtml(str) {
   return String(str || '')
@@ -231,6 +280,7 @@ export function initReaderView(opts = {}) {
   ensureXrefStyles();
   ensureWordActionStyles();
   ensureBookIntroStyles();
+  ensureShebanqActionStyles();
 
   const container = document.getElementById('reader-content');
   if (!container) return;
@@ -376,6 +426,54 @@ export function initReaderView(opts = {}) {
         moduleHint: 'fs',
         sourceModulePath: activeBible ? activeBible.path : ''
       });
+      return;
+    }
+
+    // Contagem de frequência ETCBC/SHEBANQ (ex.: 820/819, 1719/4937) -> busca ocorrências na Bíblia
+    const freqEl = ev.target.closest('[data-freq-query]');
+    if (freqEl && freqEl.dataset.freqQuery) {
+      ev.stopPropagation();
+      closeWordActionPopover();
+      const query = String(freqEl.dataset.freqQuery || '').trim();
+      if (query) {
+        const verseEl = freqEl.closest('.verse-item');
+        const originVerse = Number(verseEl && verseEl.dataset.verse) || 0;
+        callbacks.onSearchBible(query, {
+          freqLabel: String(freqEl.dataset.freqLabel || '').trim(),
+          lemma: String(freqEl.dataset.freqLemma || '').trim(),
+          originVerse
+        });
+      }
+      return;
+    }
+
+    // Lema no rodapé do cartão interlinear (ex.: יְהוּדָה, חָזוֹן, λόγος) -> consulta no Dicionário
+    const lemmaEl = ev.target.closest('[data-lemma-lookup]');
+    if (lemmaEl && lemmaEl.dataset.lemmaLookup) {
+      ev.stopPropagation();
+      closeWordActionPopover();
+      const primaryLemma = String(lemmaEl.dataset.lemmaLookup || '').trim();
+      const consLemma = String(lemmaEl.dataset.lemmaCons || '').trim();
+      if (primaryLemma) {
+        const fallbackTerms = [];
+        if (consLemma && consLemma !== primaryLemma) {
+          fallbackTerms.push(consLemma);
+        }
+        const isHebrew = RE_HEBREW_CHARS.test(primaryLemma);
+        if (isHebrew) {
+          const stripped = stripHebrewMarks(primaryLemma);
+          if (stripped && stripped !== primaryLemma && !fallbackTerms.includes(stripped)) {
+            fallbackTerms.push(stripped);
+          }
+        }
+        const verseEl = lemmaEl.closest('.verse-item');
+        const originVerse = Number(verseEl && verseEl.dataset.verse) || 0;
+        callbacks.onLookupDictionary(primaryLemma, {
+          moduleHint: isHebrew ? 'hebr' : '',
+          fallbackTerms,
+          originVerse
+        });
+      }
       return;
     }
 
