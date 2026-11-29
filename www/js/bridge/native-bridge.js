@@ -13,6 +13,12 @@ function shortFileName(path) {
   return parts[parts.length - 1] || s;
 }
 
+function parentFolderPath(path) {
+  const s = String(path || '').trim().replace(/[\\/]+$/, '');
+  const idx = Math.max(s.lastIndexOf('/'), s.lastIndexOf('\\'));
+  return idx > 0 ? s.slice(0, idx) : s;
+}
+
 const mockState = {
   sources: [],
   peopleDbPath: '',
@@ -119,6 +125,14 @@ function createWebFallback() {
         if (m.id === moduleId) m.isFavorite = Boolean(favorite);
       });
       return { updated: true, modules: mockState.modules };
+    },
+    async openModuleFolder({ path }) {
+      return {
+        opened: false,
+        method: 'web_fallback',
+        folderPath: parentFolderPath(path),
+        fileName: shortFileName(path)
+      };
     },
     async queryModule({ sql }) {
       const upper = String(sql || '').toUpperCase();
@@ -302,6 +316,13 @@ export const nativeBridge = {
         moduleId: Number(moduleId),
         favorite: Boolean(favorite)
       })
+    );
+  },
+
+  openModuleFolder(path) {
+    const cleanPath = String(path || '').trim();
+    return runLogged('NATIVE', 'openModuleFolder', { file: shortFileName(cleanPath) }, () =>
+      pluginOrFallback().openModuleFolder({ path: cleanPath })
     );
   },
 
