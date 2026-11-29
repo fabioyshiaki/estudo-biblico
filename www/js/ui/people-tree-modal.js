@@ -163,11 +163,9 @@ export async function openPeopleTreeModal({
     selectedGroupIdx: -1,
     filterGender: '', // '' | 'M' | 'F'
     filterProper: 'all', // 'all' | 'proper' | 'anonymous'
-    filterEaston: false,
     searchResults: [],
     searchBuilt: false,
     timelineEra: 'all',
-    showEaston: false,
     selectedBookFilter: 0,
     showAllVerses: false,
     loadSeq: 0
@@ -467,10 +465,6 @@ export async function openPeopleTreeModal({
     const birthYearStr = formatYearOnly(p.birthYear);
     const deathYearStr = formatYearOnly(p.deathYear);
 
-    const eastonEntries = Array.isArray(p.eastonEntries) && p.eastonEntries.length
-      ? p.eastonEntries
-      : (p.easton ? [p.easton] : []);
-
     const alsoCalledHtml = Array.isArray(p.alsoCalled) && p.alsoCalled.length
       ? `<div class="pt-also-called"><strong>Também chamado(a) de:</strong> ${escapeHtml(p.alsoCalled.map((a) => a.name).join(', '))}</div>`
       : '';
@@ -536,35 +530,6 @@ export async function openPeopleTreeModal({
       `
       : '';
 
-    const eastonBtnLabel = state.showEaston
-      ? 'Ocultar Easton'
-      : (eastonEntries.length > 1 ? `Easton (${eastonEntries.length})` : 'Verbete Easton');
-
-    const eastonButtonHtml = eastonEntries.length
-      ? `
-        <button type="button" class="pt-dict-btn pt-dict-btn--easton" id="pt-btn-toggle-easton" aria-expanded="${String(state.showEaston)}">
-          <span>${escapeHtml(eastonBtnLabel)}</span>
-        </button>
-      `
-      : '';
-
-    const eastonBoxHtml = (eastonEntries.length && state.showEaston)
-      ? `
-        <div class="pt-easton-box">
-          <div class="pt-easton-head">
-            <span class="pt-easton-title">Easton's Bible Dictionary</span>
-            <span class="pt-easton-note">Texto enciclopédico original (inglês, domínio público)</span>
-          </div>
-          ${eastonEntries.map((entry) => `
-            <div class="pt-easton-item">
-              <span class="pt-easton-term">${escapeHtml(entry.term)}</span>
-              <p class="pt-easton-text">${escapeHtml(entry.definition)}</p>
-            </div>
-          `).join('')}
-        </div>
-      `
-      : '';
-
     const lineageTreeHtml = buildLineageTreeHtml(ctx);
 
     const siblings = ctx.siblings || [];
@@ -605,7 +570,6 @@ export async function openPeopleTreeModal({
       `
       : '';
 
-    // Distribuição por livro (clicável para filtrar as passagens abaixo)
     const bookCounts = Array.isArray(p.bookCounts) ? p.bookCounts : [];
     const maxBookCount = bookCounts.length ? Math.max(...bookCounts.map((b) => b.count), 1) : 1;
     const bookDistHtml = bookCounts.length > 1
@@ -698,8 +662,7 @@ export async function openPeopleTreeModal({
                 : ''}
             </div>
             <div class="pt-focus-actions">
-              ${eastonButtonHtml}
-              <button type="button" class="pt-dict-btn" id="pt-btn-lookup-dict" title="Buscar ${escapeHtml(p.name)} no dicionário">
+              <button type="button" class="pt-dict-btn" id="pt-btn-lookup-dict" title="Buscar ${escapeHtml(p.name)} nos dicionários disponíveis">
                 <span>Dicionário</span>
               </button>
             </div>
@@ -709,7 +672,6 @@ export async function openPeopleTreeModal({
           ${badges.length ? `<div class="pt-badges-row">${badges.join('')}</div>` : ''}
           ${bioGridHtml}
           ${groupsHtml}
-          ${eastonBoxHtml}
         </section>
 
         ${lineageTreeHtml}
@@ -726,22 +688,24 @@ export async function openPeopleTreeModal({
 
     bodyEl.scrollTop = preserveScroll ? prevScrollTop : 0;
 
-    bodyEl.querySelector('#pt-btn-toggle-easton')?.addEventListener('click', () => {
-      state.showEaston = !state.showEaston;
-      renderFamilyView({ preserveScroll: true });
-    });
-
     bodyEl.querySelector('#pt-btn-lookup-dict')?.addEventListener('click', () => {
       const fallbacks = [];
-      if (p.surname) fallbacks.push(`${p.name} ${p.surname}`);
+      if (p.surname) {
+        fallbacks.push(`${p.name} ${p.surname}`);
+      }
+      if (p.disambiguation && !/^#\d+$/.test(p.disambiguation) && p.disambiguation.length <= 28) {
+        fallbacks.push(`${p.name} ${p.disambiguation}`);
+      }
       if (Array.isArray(p.alsoCalled)) {
         for (const al of p.alsoCalled) {
           if (al && al.name) fallbacks.push(al.name);
+          if (al && al.originalName && al.originalName !== al.name) fallbacks.push(al.originalName);
         }
       }
       if (p.originalName && p.originalName.toLowerCase() !== p.name.toLowerCase()) {
         fallbacks.push(p.originalName);
       }
+
       closePeopleTreeModal();
       onLookupDictionary(p.name, {
         fallbackTerms: fallbacks,
@@ -780,7 +744,6 @@ export async function openPeopleTreeModal({
         state.searchQuery = '';
         state.filterGender = '';
         state.filterProper = 'all';
-        state.filterEaston = false;
         state.searchBuilt = false;
         state.viewMode = 'search';
         syncModeButtons();
@@ -950,8 +913,7 @@ export async function openPeopleTreeModal({
       state.searchQuery.trim() ||
       state.selectedGroupIdx >= 0 ||
       state.filterGender ||
-      state.filterProper !== 'all' ||
-      state.filterEaston
+      state.filterProper !== 'all'
     );
   }
 
@@ -963,10 +925,6 @@ export async function openPeopleTreeModal({
     bodyEl.querySelectorAll('[data-pt-fproper]').forEach((btn) => {
       btn.classList.toggle('is-active', (btn.getAttribute('data-pt-fproper') || 'all') === state.filterProper);
     });
-    const eastonChip = bodyEl.querySelector('[data-pt-feaston]');
-    if (eastonChip) {
-      eastonChip.classList.toggle('is-active', Boolean(state.filterEaston));
-    }
     const clearBtn = bodyEl.querySelector('#pt-clear-filters');
     if (clearBtn) {
       clearBtn.style.display = hasAnySearchFilter() ? '' : 'none';
@@ -983,8 +941,7 @@ export async function openPeopleTreeModal({
       limit: 90,
       groupIndex: state.selectedGroupIdx,
       gender: state.filterGender,
-      properFilter: state.filterProper,
-      onlyWithEaston: state.filterEaston
+      properFilter: state.filterProper
     });
     if (seq !== state.loadSeq || activeOverlay !== overlay) return;
 
@@ -1052,8 +1009,6 @@ export async function openPeopleTreeModal({
             <button type="button" class="pt-filter-chip${state.filterProper === 'all' ? ' is-active' : ''}" data-pt-fproper="all">Qualquer tipo</button>
             <button type="button" class="pt-filter-chip${state.filterProper === 'proper' ? ' is-active' : ''}" data-pt-fproper="proper">Nomes próprios</button>
             <button type="button" class="pt-filter-chip${state.filterProper === 'anonymous' ? ' is-active' : ''}" data-pt-fproper="anonymous">Anônimos</button>
-            <span class="pt-filter-sep" aria-hidden="true"></span>
-            <button type="button" class="pt-filter-chip${state.filterEaston ? ' is-active' : ''}" data-pt-feaston="1">Com Easton</button>
           </div>
 
           <div class="pt-search-meta" id="pt-search-meta"></div>
@@ -1092,12 +1047,6 @@ export async function openPeopleTreeModal({
         if (pBtn) {
           state.filterProper = pBtn.getAttribute('data-pt-fproper') || 'all';
           runSearchAndRender();
-          return;
-        }
-        const eBtn = ev.target.closest('[data-pt-feaston]');
-        if (eBtn) {
-          state.filterEaston = !state.filterEaston;
-          runSearchAndRender();
         }
       });
 
@@ -1106,7 +1055,6 @@ export async function openPeopleTreeModal({
         state.selectedGroupIdx = -1;
         state.filterGender = '';
         state.filterProper = 'all';
-        state.filterEaston = false;
         if (input) input.value = '';
         if (groupSelect) groupSelect.value = '-1';
         runSearchAndRender();
@@ -1184,7 +1132,6 @@ export async function openPeopleTreeModal({
 
       state.activePersonId = pid;
       state.familyContext = ctx;
-      state.showEaston = false;
       state.selectedBookFilter = 0;
       state.showAllVerses = false;
       if (switchToFamily) {
