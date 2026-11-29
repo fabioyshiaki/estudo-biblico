@@ -526,6 +526,65 @@ function openPhotosDialog({ markerInfo = null, initialPlace = null, initialQuery
   });
 }
 
+async function openPersonPlaceTarget({
+  name = '',
+  originalName = '',
+  lat = null,
+  lon = null,
+  personName = '',
+  relationKind = 'Local'
+} = {}) {
+  const cleanName = String(name || '').trim();
+  const cleanOrig = String(originalName || '').trim();
+  if (!cleanName && !cleanOrig) return;
+
+  const hasDirectCoords =
+    lat !== null && lon !== null &&
+    Number.isFinite(Number(lat)) && Number.isFinite(Number(lon));
+
+  try {
+    await ensureBiblePlacesLoaded();
+    const gazetteerPlace =
+      (cleanName ? findPlaceByName(cleanName) : null) ||
+      (cleanOrig ? findPlaceByName(cleanOrig) : null);
+
+    if (gazetteerPlace) {
+      const gazHasCoords =
+        Number.isFinite(Number(gazetteerPlace.lat)) &&
+        Number.isFinite(Number(gazetteerPlace.lon));
+      const targetPlace = !gazHasCoords && hasDirectCoords
+        ? { ...gazetteerPlace, lat: Number(lat), lon: Number(lon) }
+        : gazetteerPlace;
+
+      if (personName) {
+        showToast(`${relationKind} de ${personName}: ${targetPlace.name || cleanName || cleanOrig}`);
+      }
+      openMapsDialog(null, targetPlace);
+      return;
+    }
+  } catch (err) {
+    appLogger.warn('PEOPLE_PLACE', `Falha ao localizar "${cleanName || cleanOrig}" no gazetteer`, err);
+  }
+
+  if (hasDirectCoords) {
+    const directPlace = {
+      name: cleanName || cleanOrig,
+      originalName: cleanOrig || cleanName,
+      enName: cleanOrig || cleanName,
+      lat: Number(lat),
+      lon: Number(lon)
+    };
+    if (personName) {
+      showToast(`${relationKind} de ${personName}: ${directPlace.name}`);
+    }
+    openMapsDialog(null, directPlace);
+    return;
+  }
+
+  showToast(`Local "${cleanName || cleanOrig}" sem coordenada exata; abrindo atlas de mapas.`);
+  openMapsDialog();
+}
+
 async function openPersonInDictionary(
   term,
   { fallbackTerms = [], originalName = '', originVerse = 0 } = {}
@@ -677,7 +736,13 @@ async function resolveWordContextLinks(wordInfo) {
       if (!p || !p.id) return false;
       const origNorm = normalizeAscii(p.originalName);
       if (origNorm === 'god' || origNorm === 'holy spirit') return false;
-      return normalizeAscii(p.name) === norm || origNorm === norm;
+      if (normalizeAscii(p.name) === norm || origNorm === norm) return true;
+      if (Array.isArray(p.alsoCalled)) {
+        return p.alsoCalled.some(
+          (al) => normalizeAscii(al.name) === norm || normalizeAscii(al.originalName) === norm
+        );
+      }
+      return false;
     });
     if (exactPerson) {
       result.person = exactPerson;
@@ -805,6 +870,9 @@ function openPeopleDialog({
         originVerse: (opts && opts.originVerse) || verse || 0
       });
     },
+    onOpenPlace: (payload) => {
+      openPersonPlaceTarget(payload);
+    },
     onOpenSources: () => openSettingsModal({
       initialTab: 'sources',
       initialKind: 'people'
@@ -830,6 +898,10 @@ async function openEventPersonTarget({ name = '', originalName = '', originVerse
       const best =
         hits.find((p) => normOrig && normalizeAscii(p.originalName) === normOrig) ||
         hits.find((p) => normName && normalizeAscii(p.name) === normName) ||
+        hits.find((p) => Array.isArray(p.alsoCalled) && p.alsoCalled.some(
+          (al) => (normName && normalizeAscii(al.name) === normName) ||
+            (normOrig && normalizeAscii(al.originalName) === normOrig)
+        )) ||
         hits[0];
 
       if (best && best.id > 0) {
@@ -1881,7 +1953,7 @@ async function bootstrap() {
     const xrefInfo = getXrefDatasetInfo();
 
     const peopleLabel = peopleInfo.source === 'theographic'
-      ? `Theographic (${peopleInfo.count} pessoas)`
+      ? `Theographic (${peopleInfo.count} pessoas, ${peopleInfo.groupCount || 0} grupos, ${peopleInfo.placeCount || 0} locais, ${peopleInfo.eastonCount || 0} Easton)`
       : (peoplePath ? getFileNameFromPath(peoplePath) : 'Não configurado');
     const eventsLabel = eventsInfo.loaded
       ? `Theographic (${eventsInfo.count} eventos)`
