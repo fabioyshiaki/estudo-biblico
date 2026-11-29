@@ -1545,7 +1545,7 @@ async function goBackFromBibleJump() {
 
 async function openTermInDictionary(
   term,
-  { searchAll = false, moduleHint = '', sourceModulePath = '', originVerse = 0 } = {}
+  { searchAll = false, moduleHint = '', sourceModulePath = '', fallbackTerms = [], originVerse = 0 } = {}
 ) {
   const dicts = store.getDictionaries();
   if (!dicts.length && !sourceModulePath) {
@@ -1564,6 +1564,23 @@ async function openTermInDictionary(
     return;
   }
 
+  const candidates = [];
+  const pushCandidate = (val) => {
+    const clean = String(val || '').trim();
+    if (!clean) return;
+    if (!candidates.some((x) => x.toLowerCase() === clean.toLowerCase())) {
+      candidates.push(clean);
+    }
+  };
+
+  pushCandidate(term);
+  if (Array.isArray(fallbackTerms)) {
+    for (const ft of fallbackTerms) {
+      pushCandidate(ft);
+    }
+  }
+  if (!candidates.length) return;
+
   rememberBibleScrollIfActive();
   if (store.getActiveMode() === 'bible' && originVerse > 0) {
     pushCurrentBibleJumpOrigin(originVerse);
@@ -1577,19 +1594,29 @@ async function openTermInDictionary(
 
   syncModeChrome();
 
-  const opened = await openDictionaryEntry(term, {
-    moduleHint,
-    sourceModulePath,
-    pushHistory: true,
-    fallbackAll: true
-  });
+  let opened = null;
+  for (let i = 0; i < candidates.length; i++) {
+    const candidate = candidates[i];
+    const isLast = i === candidates.length - 1;
+    const hit = await openDictionaryEntry(candidate, {
+      moduleHint,
+      sourceModulePath,
+      pushHistory: true,
+      fallbackAll: true,
+      silentNotFound: !isLast
+    });
+    if (hit) {
+      opened = hit;
+      break;
+    }
+  }
 
   if (opened && opened.modulePath) {
     recordRecentModule('dictionary', opened.modulePath);
     store.setActiveDictionary(opened.modulePath, { silent: true });
     updateDictionaryChrome({
       activeModule: store.getDictionaries().find((m) => m.path === opened.modulePath) || null,
-      entryWord: opened.word || term
+      entryWord: opened.word || candidates[0]
     });
   }
 
@@ -2078,6 +2105,11 @@ async function bootstrap() {
       showToast('Conceda o acesso nas configurações do Android e retorne ao app.');
     },
     onLookupDictionary: (term, opts) => openTermInDictionary(term, opts),
+    onSearchBible: (term) => openUnifiedSearchDialog({
+      kind: 'bible',
+      initialQuery: term,
+      autoRun: true
+    }),
     onOpenCompanionGroup: (payload) => handleOpenCompanionGroup(payload),
     onOpenVerseMap: (markerInfo) => openMapsDialog(markerInfo),
     onOpenVersePeople: (payload) => openPeopleDialog(payload),
