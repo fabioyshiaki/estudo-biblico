@@ -51,47 +51,12 @@ function yearToMacroPct(year) {
   return Math.max(0, Math.min(100, ((n - MACRO_START) / MACRO_SPAN) * 100));
 }
 
-function computeDetailMacroWindow(ctx) {
-  const ev = ctx && ctx.event;
-  if (!ev || ev.startYear === null || ev.startYear === undefined) return null;
-
-  const related = [];
-  const seen = new Set([ev.id]);
-  const pools = [
-    ...(ctx.predecessors || []),
-    ...(ctx.successors || []),
-    ...(ctx.contemporaries || [])
-  ];
-
-  for (const item of pools) {
-    if (!item || seen.has(item.id) || item.startYear === null || item.startYear === undefined) continue;
-    seen.add(item.id);
-    related.push(item);
-    if (related.length >= 6) break;
-  }
-
-  let minY = Infinity;
-  let maxY = -Infinity;
-  for (const item of [ev, ...related]) {
-    const s = Number(item.startYear);
-    const e = Number(item.endYear ?? item.startYear);
-    if (s < minY) minY = s;
-    if (e > maxY) maxY = e;
-  }
-
-  if (!Number.isFinite(minY) || !Number.isFinite(maxY)) return null;
-
-  const baseSpan = Math.max(20, maxY - minY);
-  const pad = Math.max(12, Math.round(baseSpan * 0.18));
-  const winStart = Math.max(MACRO_START, minY - pad);
-  const winEnd = Math.min(MACRO_END, maxY + pad);
-
-  const leftPct = yearToMacroPct(winStart);
-  const rightPct = yearToMacroPct(winEnd);
-  return {
-    leftPct,
-    widthPct: Math.max(2.4, rightPct - leftPct)
-  };
+function centerElementInContainer(container, targetEl) {
+  if (!container || !targetEl) return;
+  const cRect = container.getBoundingClientRect();
+  const tRect = targetEl.getBoundingClientRect();
+  const delta = (tRect.top - cRect.top) - (cRect.height / 2) + (tRect.height / 2);
+  container.scrollTop = Math.max(0, container.scrollTop + delta);
 }
 
 function buildMacroStripHtml({
@@ -299,7 +264,7 @@ export async function openEventsTimelineModal({
       state.viewMode = nextMode;
       syncModeButtons();
       updateHeader();
-      renderCurrentView({ scrollToTop: nextMode === 'timeline' });
+      renderCurrentView({ scrollToActive: nextMode === 'timeline' });
     });
   });
 
@@ -411,7 +376,7 @@ export async function openEventsTimelineModal({
         state.viewMode = 'timeline';
         syncModeButtons();
         updateHeader();
-        renderCurrentView({ scrollToTop: true });
+        renderCurrentView({ scrollToActive: true });
       });
       return;
     }
@@ -487,18 +452,20 @@ export async function openEventsTimelineModal({
 
     const prevEv = ctx.prevInTimeline;
     const nextEv = ctx.nextInTimeline;
-    const detailWindow = computeDetailMacroWindow(ctx);
+    const detailBarsResult = renderEventDetailBarsHtml(ctx);
+    const detailBarsHtml = (detailBarsResult && detailBarsResult.html) || '';
+    const detailWindow = (detailBarsResult && detailBarsResult.windowBounds) || null;
+
     const macroStripHtml = buildMacroStripHtml({
       highlightYear: ev.startYear,
       highlightEra: ev.era,
       customWindowBounds: detailWindow
     });
-    const detailBarsHtml = renderEventDetailBarsHtml(ctx);
 
     bodyEl.innerHTML = `
-      <div class="ev-detail-scroll">
-        <div class="ev-detail-inner">
-          <section class="ev-hero-card" style="--ev-era-color:${escapeHtml(ev.eraColor || '#b86a27')};">
+      <div class="ev-detail-layout">
+        <div class="ev-detail-locked-top">
+          <div class="ev-detail-locked-inner">
             <div class="ev-hero-badges">
               <span class="ev-badge">
                 <span class="ev-era-dot" style="background:${escapeHtml(ev.eraColor || '#b86a27')};"></span>
@@ -506,42 +473,49 @@ export async function openEventsTimelineModal({
               </span>
               ${ev.yearLabel ? `<span class="ev-badge ev-badge--year">${escapeHtml(ev.yearLabel)}</span>` : ''}
               ${ev.duration ? `<span class="ev-badge">Duração: ${escapeHtml(ev.duration)}</span>` : ''}
-              ${ev.verseCount > 0 ? `<span class="ev-badge">${ev.verseCount} versículo${ev.verseCount === 1 ? '' : 's'}</span>` : ''}
+              ${ev.verseCount > 0 ? `<span class="ev-badge">${ev.verseCount} vers.</span>` : ''}
             </div>
 
-            <h2 class="ev-hero-title">${escapeHtml(ev.title)}</h2>
-            ${ev.originalTitle && ev.originalTitle.toLowerCase() !== ev.title.toLowerCase()
-              ? `<div class="ev-hero-orig">${escapeHtml(ev.originalTitle)}</div>`
-              : ''}
+            <div class="ev-hero-title-row">
+              <h2 class="ev-hero-title">${escapeHtml(ev.title)}</h2>
+              ${ev.originalTitle && ev.originalTitle.toLowerCase() !== ev.title.toLowerCase()
+                ? `<span class="ev-hero-orig">${escapeHtml(ev.originalTitle)}</span>`
+                : ''}
+            </div>
 
             ${macroStripHtml}
             ${detailBarsHtml}
+          </div>
+        </div>
 
-            <div class="ev-step-nav">
-              <button type="button" class="ev-step-btn" id="ev-btn-prev-tl" ${prevEv ? `data-ev-jump-id="${prevEv.id}"` : 'disabled'}>
-                <span class="ev-step-dir">&larr; Anterior</span>
-                <span class="ev-step-name">${escapeHtml(prevEv ? `${prevEv.yearLabel ? `${prevEv.yearLabel} • ` : ''}${prevEv.title}` : 'Início da linha do tempo')}</span>
-              </button>
-              <button type="button" class="ev-step-btn ev-step-btn--next" id="ev-btn-next-tl" ${nextEv ? `data-ev-jump-id="${nextEv.id}"` : 'disabled'}>
-                <span class="ev-step-dir">Próximo &rarr;</span>
-                <span class="ev-step-name">${escapeHtml(nextEv ? `${nextEv.yearLabel ? `${nextEv.yearLabel} • ` : ''}${nextEv.title}` : 'Fim da linha do tempo')}</span>
-              </button>
+        <div class="ev-detail-scroll">
+          <div class="ev-detail-inner">
+            <section class="ev-hero-card" style="--ev-era-color:${escapeHtml(ev.eraColor || '#b86a27')};">
+              <div class="ev-step-nav">
+                <button type="button" class="ev-step-btn" id="ev-btn-prev-tl" ${prevEv ? `data-ev-jump-id="${prevEv.id}"` : 'disabled'}>
+                  <span class="ev-step-dir">&larr; Anterior</span>
+                  <span class="ev-step-name">${escapeHtml(prevEv ? `${prevEv.yearLabel ? `${prevEv.yearLabel} • ` : ''}${prevEv.title}` : 'Início da linha do tempo')}</span>
+                </button>
+                <button type="button" class="ev-step-btn ev-step-btn--next" id="ev-btn-next-tl" ${nextEv ? `data-ev-jump-id="${nextEv.id}"` : 'disabled'}>
+                  <span class="ev-step-dir">Próximo &rarr;</span>
+                  <span class="ev-step-name">${escapeHtml(nextEv ? `${nextEv.yearLabel ? `${nextEv.yearLabel} • ` : ''}${nextEv.title}` : 'Fim da linha do tempo')}</span>
+                </button>
+              </div>
+              <div style="display:flex;justify-content:flex-end;">
+                <button type="button" class="ev-mini-btn" id="ev-locate-on-timeline">Ver na Linha do Tempo (#${ev.index + 1}/${ctx.totalEvents})</button>
+              </div>
+            </section>
+
+            ${rangesHtml}
+            ${participantsHtml}
+            ${locationsHtml}
+            ${buildRelatedEventsHtml('Antes deste evento', ctx.predecessors)}
+            ${buildRelatedEventsHtml('Depois deste evento', ctx.successors)}
+            ${buildRelatedEventsHtml('Na mesma época', ctx.contemporaries)}
+
+            <div class="ev-source-foot">
+              Fonte: ${escapeHtml(ctx.sourceAttribution || 'Theographic Bible Metadata (CC BY-SA 4.0)')} • Cronologia tradicional
             </div>
-
-            <div style="display:flex;justify-content:flex-end;margin-top:2px;">
-              <button type="button" class="ev-mini-btn" id="ev-locate-on-timeline">Ver na Linha do Tempo (#${ev.index + 1}/${ctx.totalEvents})</button>
-            </div>
-          </section>
-
-          ${rangesHtml}
-          ${participantsHtml}
-          ${locationsHtml}
-          ${buildRelatedEventsHtml('Antes deste evento', ctx.predecessors)}
-          ${buildRelatedEventsHtml('Depois deste evento', ctx.successors)}
-          ${buildRelatedEventsHtml('Na mesma época', ctx.contemporaries)}
-
-          <div class="ev-source-foot">
-            Fonte: ${escapeHtml(ctx.sourceAttribution || 'Theographic Bible Metadata (CC BY-SA 4.0)')} • Cronologia tradicional
           </div>
         </div>
       </div>
@@ -553,7 +527,7 @@ export async function openEventsTimelineModal({
       state.viewMode = 'timeline';
       syncModeButtons();
       updateHeader();
-      renderCurrentView({ scrollToTop: true });
+      renderCurrentView({ scrollToActive: true });
     });
 
     bodyEl.querySelector('#ev-more-ranges')?.addEventListener('click', () => {
@@ -619,11 +593,13 @@ export async function openEventsTimelineModal({
   }
 
   function renderTimelineListItems({ scrollToActive = false, scrollToTop = false } = {}) {
+    const barsHost = bodyEl && bodyEl.querySelector('#ev-timeline-bars-host');
     const listBox = bodyEl && bodyEl.querySelector('#ev-timeline-scroll');
     if (!listBox) return;
 
     const items = state.timelineItems;
     if (!items.length) {
+      if (barsHost) barsHost.innerHTML = '';
       state.timelineMacroWindow = null;
       updateTimelineMacroHost();
       listBox.innerHTML = state.searchQuery.trim()
@@ -632,23 +608,33 @@ export async function openEventsTimelineModal({
       return;
     }
 
+    // Renderiza TODOS os eventos filtrados na janela fixa travada acima da lista
     const barsResult = renderTimelineEventsBarsHtml(items, {
-      activeEventId: state.activeEventId,
-      maxBars: 12
+      activeEventId: state.activeEventId
     });
-    const barsHtml = (barsResult && typeof barsResult === 'object') ? (barsResult.html || '') : '';
-    state.timelineMacroWindow = (barsResult && typeof barsResult === 'object')
-      ? (barsResult.windowBounds || null)
-      : null;
+    const barsHtml = (barsResult && barsResult.html) || '';
+    state.timelineMacroWindow = (barsResult && barsResult.windowBounds) || null;
     updateTimelineMacroHost();
+
+    if (barsHost) {
+      barsHost.innerHTML = barsHtml;
+      const barsScroll = barsHost.querySelector('#ev-timeline-bars-scroll');
+      if (barsScroll) {
+        const activeBar = barsScroll.querySelector('[data-ev-bar-active="1"]');
+        if (activeBar && (scrollToActive || !scrollToTop)) {
+          window.requestAnimationFrame(() => {
+            centerElementInContainer(barsScroll, activeBar);
+          });
+        } else {
+          barsScroll.scrollTop = 0;
+        }
+      }
+    }
 
     const erasById = new Map(getAllBiblicalEras().map((e) => [e.id, e]));
     const htmlParts = [];
-    if (barsHtml) {
-      htmlParts.push(barsHtml);
-    }
-
     let lastEra = '';
+
     for (const item of items) {
       if (item.era !== lastEra) {
         lastEra = item.era;
@@ -695,8 +681,10 @@ export async function openEventsTimelineModal({
       const actEl = listBox.querySelector(`.ev-rail-item[data-ev-open-id="${state.activeEventId}"]`);
       if (actEl) {
         window.requestAnimationFrame(() => {
-          actEl.scrollIntoView({ block: 'center', behavior: 'auto' });
+          centerElementInContainer(listBox, actEl);
         });
+      } else if (scrollToTop) {
+        listBox.scrollTop = 0;
       }
     } else if (scrollToTop) {
       listBox.scrollTop = 0;
@@ -707,7 +695,7 @@ export async function openEventsTimelineModal({
     state.timelineItems = await listEvents({
       era: state.selectedEra,
       query: state.searchQuery,
-      limit: 600
+      limit: 1000
     });
     if (activeOverlay !== overlay || state.viewMode !== 'timeline') return;
     updateHeader();
@@ -748,6 +736,7 @@ export async function openEventsTimelineModal({
               `).join('')}
             </div>
           </div>
+          <div class="ev-timeline-bars-host" id="ev-timeline-bars-host"></div>
           <div class="ev-timeline-scroll" id="ev-timeline-scroll">
             <div class="ev-empty-card"><p>Carregando linha do tempo...</p></div>
           </div>
@@ -766,14 +755,13 @@ export async function openEventsTimelineModal({
       });
 
       bodyEl.querySelector('#ev-btn-jump-active')?.addEventListener('click', () => {
-        const hadFilters = state.selectedEra !== 'all' || Boolean(state.searchQuery.trim());
         state.selectedEra = 'all';
         state.searchQuery = '';
         if (searchInput) searchInput.value = '';
         bodyEl.querySelectorAll('[data-ev-era]').forEach((c) => {
           c.classList.toggle('is-active', c.getAttribute('data-ev-era') === 'all');
         });
-        refreshTimelineData({ scrollToActive: !hadFilters, scrollToTop: hadFilters });
+        refreshTimelineData({ scrollToActive: true, scrollToTop: false });
       });
 
       bodyEl.querySelector('#ev-era-strip')?.addEventListener('click', (ev) => {
@@ -788,16 +776,16 @@ export async function openEventsTimelineModal({
         refreshTimelineData({ scrollToTop: true });
       });
 
-      bodyEl.querySelector('#ev-timeline-scroll')?.addEventListener('click', (ev) => {
+      bodyEl.querySelector('#ev-timeline-bars-host')?.addEventListener('click', (ev) => {
         const barBtn = ev.target.closest('[data-ev-jump-id]');
-        if (barBtn) {
-          const eid = Number(barBtn.getAttribute('data-ev-jump-id'));
-          if (eid > 0) {
-            selectEvent(eid, { pushHistory: true, switchToDetail: true });
-          }
-          return;
+        if (!barBtn) return;
+        const eid = Number(barBtn.getAttribute('data-ev-jump-id'));
+        if (eid > 0) {
+          selectEvent(eid, { pushHistory: true, switchToDetail: true });
         }
+      });
 
+      bodyEl.querySelector('#ev-timeline-scroll')?.addEventListener('click', (ev) => {
         const row = ev.target.closest('[data-ev-open-id]');
         if (!row) return;
         const eid = Number(row.getAttribute('data-ev-open-id'));
@@ -815,7 +803,7 @@ export async function openEventsTimelineModal({
       bodyEl.innerHTML = `
         <div class="ev-empty-card">
           <h3>Base de eventos bíblicos ainda não gerada</h3>
-          <p>Compile o APK pelo GitHub Actions após adicionar o script <strong>build-theographic-events.mjs</strong> para embutir os ~450 eventos offline.</p>
+          <p>Compile o APK pelo GitHub Actions após adicionar o script <strong>build-theographic-events.mjs</strong> para embutir os ~500 eventos offline.</p>
         </div>
       `;
       return;
@@ -858,7 +846,7 @@ export async function openEventsTimelineModal({
       syncModeButtons();
       renderVerseBar();
       updateHeader();
-      renderCurrentView({ scrollToTop: state.viewMode === 'timeline' });
+      renderCurrentView({ scrollToActive: state.viewMode === 'timeline' });
     } catch (err) {
       appLogger.error('EVENTS_MODAL', `Erro ao abrir evento #${eid}`, err);
     }
