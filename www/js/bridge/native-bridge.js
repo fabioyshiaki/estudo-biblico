@@ -149,6 +149,25 @@ function createWebFallback() {
         matches: []
       };
     },
+    async syncDictionaryIndex() {
+      return {
+        ready: false,
+        indexing: false,
+        indexedCount: 0,
+        totalCount: 0,
+        newlyIndexed: 0,
+        elapsedMs: 0
+      };
+    },
+    async queryDictionaryTerm() {
+      return {
+        ready: false,
+        indexing: false,
+        indexedCount: 0,
+        totalCount: 0,
+        matches: []
+      };
+    },
     async closeAllModules() {
       return { closed: true };
     }
@@ -316,6 +335,23 @@ export const nativeBridge = {
     };
     return runLogged('INDEX', 'queryCommentaryCoverage', payload, () =>
       pluginOrFallback().queryCommentaryCoverage(payload)
+    );
+  },
+
+  syncDictionaryIndex() {
+    return runLogged('INDEX', 'syncDictionaryIndex', '', () =>
+      pluginOrFallback().syncDictionaryIndex()
+    );
+  },
+
+  queryDictionaryTerm(term, candidates = []) {
+    const cleanTerm = String(term || '').trim();
+    const list = Array.isArray(candidates)
+      ? candidates.map((c) => String(c || '').trim()).filter(Boolean).slice(0, 16)
+      : [];
+    const payload = { term: cleanTerm, candidates: list };
+    return runLogged('INDEX', 'queryDictionaryTerm', { term: cleanTerm, count: list.length }, () =>
+      pluginOrFallback().queryDictionaryTerm(payload)
     );
   },
 
