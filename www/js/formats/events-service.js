@@ -28,6 +28,7 @@ let loadPromise = null;
 let eventsList = []; // 0-based; event.id = idx + 1
 let chaptersMap = {};
 let sourceLabel = 'Theographic Bible Metadata (CC BY-SA 4.0)';
+let pretranslatedCount = 0;
 
 function toInt(val, fallback = 0) {
   const n = Math.trunc(Number(val));
@@ -84,6 +85,7 @@ function hydrateEventsPayload(payload) {
   }
 
   const hydrated = [];
+  let ptCount = 0;
 
   for (let i = 0; i < payload.events.length; i++) {
     const tuple = payload.events[i];
@@ -93,7 +95,10 @@ function hydrateEventsPayload(payload) {
     }
 
     const originalTitle = String(tuple[0] || '').trim();
-    const title = translateEventTitle(originalTitle) || originalTitle;
+    const pretranslatedTitle = typeof tuple[10] === 'string' ? tuple[10].trim() : '';
+    if (pretranslatedTitle) ptCount++;
+    const title = pretranslatedTitle || translateEventTitle(originalTitle) || originalTitle;
+
     const rawYear = tuple[1];
     const startYear = (rawYear !== null && rawYear !== undefined && Number.isFinite(Number(rawYear)))
       ? Math.trunc(Number(rawYear))
@@ -180,6 +185,7 @@ function hydrateEventsPayload(payload) {
   eventsList = hydrated;
   chaptersMap = (payload.chapters && typeof payload.chapters === 'object') ? payload.chapters : {};
   sourceLabel = String(payload.source || 'Theographic Bible Metadata (CC BY-SA 4.0)').trim();
+  pretranslatedCount = ptCount;
   loadState = 'loaded';
   return true;
 }
@@ -227,6 +233,7 @@ export function getEventsDatasetInfo() {
   return {
     loaded: isEventsDatasetLoaded(),
     count: eventsList.filter(Boolean).length,
+    translatedCount: pretranslatedCount,
     attribution: sourceLabel
   };
 }
@@ -387,10 +394,6 @@ export async function listEvents({ era = 'all', query = '', limit = 1000 } = {})
   return out;
 }
 
-/**
- * Retorna o contexto completo de um evento, incluindo TODOS os eventos contemporâneos
- * e relacionados na mesma época (para rolagem completa na janela fixa de Detalhes).
- */
 export async function getEventDetailContext(eventId) {
   const ready = await ensureTheographicEventsLoaded();
   if (!ready) return null;
