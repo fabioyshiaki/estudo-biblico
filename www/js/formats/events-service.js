@@ -1,13 +1,12 @@
 import { appLogger } from '../core/logger.js';
-import {
-  translatePersonName,
-  translatePlaceName
-} from './people-pt-translator.js';
+import { translatePlaceName } from './people-pt-translator.js';
 import {
   BIBLICAL_ERAS,
   getEraMeta,
   formatEventYear,
+  parseEventDurationYears,
   translateEventDuration,
+  translateEventParticipantName,
   translateEventTitle
 } from './events-pt-translator.js';
 
@@ -102,6 +101,12 @@ function hydrateEventsPayload(payload) {
     const yearLabel = formatEventYear(startYear);
     const rawDuration = String(tuple[2] || '').trim();
     const duration = translateEventDuration(rawDuration);
+    const durationYears = parseEventDurationYears(rawDuration);
+    const wholeYears = durationYears >= 1 ? Math.round(durationYears) : 0;
+    const endYear = startYear !== null
+      ? Math.min(100, startYear + wholeYears)
+      : null;
+
     const era = String(tuple[3] || 'creation_patriarchs').trim();
     const eraMeta = getEraMeta(era);
     const verseCount = toInt(tuple[4], 0);
@@ -112,7 +117,7 @@ function hydrateEventsPayload(payload) {
         const orig = String(en || '').trim();
         if (!orig) return null;
         return {
-          name: translatePersonName(orig) || orig,
+          name: translateEventParticipantName(orig) || orig,
           originalName: orig
         };
       })
@@ -153,8 +158,10 @@ function hydrateEventsPayload(payload) {
       title,
       originalTitle,
       startYear,
+      endYear,
       yearLabel,
       duration,
+      durationYears,
       rawDuration,
       era: eraMeta.id,
       eraLabel: eraMeta.label,
@@ -250,8 +257,10 @@ function toEventSummary(ev) {
     title: ev.title,
     originalTitle: ev.originalTitle,
     startYear: ev.startYear,
+    endYear: ev.endYear,
     yearLabel: ev.yearLabel,
     duration: ev.duration,
+    durationYears: ev.durationYears,
     era: ev.era,
     eraLabel: ev.eraLabel,
     eraShortLabel: ev.eraShortLabel,
@@ -313,7 +322,7 @@ export async function getEventsForVerse(book, chapter, verse) {
 }
 
 /**
- * Calcula a faixa cronológica estimada de um capítulo (útil para contexto na leitura).
+ * Calcula a faixa cronológica estimada de um capítulo.
  */
 export async function getChapterChronologyRange(book, chapter) {
   const map = await getChapterEventsMap(book, chapter);
@@ -392,7 +401,8 @@ export async function listEvents({ era = 'all', query = '', limit = 600 } = {}) 
 
 /**
  * Retorna o contexto completo de um evento para a tela da Linha do Tempo:
- * detalhes, eventos anteriores/seguintes, vizinhos na cronologia e contemporâneos.
+ * detalhes, eventos anteriores/seguintes, vizinhos na cronologia e contemporâneos
+ * (incluindo sobreposição real de eventos com duração plurianual).
  */
 export async function getEventDetailContext(eventId) {
   const ready = await ensureTheographicEventsLoaded();
@@ -411,23 +421,29 @@ export async function getEventDetailContext(eventId) {
     .filter(Boolean)
     .map(toEventSummary);
 
-  // Eventos contemporâneos na mesma faixa temporal (não duplicando predecessores/sucessores)
   const linkedIds = new Set([ev.id, ...ev.predecessorIds, ...ev.successorIds]);
   const contemporaries = [];
 
   if (ev.startYear !== null) {
-    const windowYears = ev.startYear > -10 ? 4 : (ev.startYear > -600 ? 15 : 35);
+    const evStart = ev.startYear;
+    const evEnd = ev.endYear !== null ? Math.max(evStart, ev.endYear) : evStart;
+    const windowYears = evStart > -10 ? 6 : (evStart > -600 ? 20 : 45);
     const scored = [];
 
     for (const other of eventsList) {
       if (!other || linkedIds.has(other.id) || other.startYear === null) continue;
-      const diff = Math.abs(other.startYear - ev.startYear);
-      if (diff <= windowYears) {
-        scored.push({ other, diff });
+      const oStart = other.startYear;
+      const oEnd = other.endYear !== null ? Math.max(oStart, other.endYear) : oStart;
+      const overlaps = oStart <= evEnd && oEnd >= evStart;
+      const gap = overlaps ? 0 : Math.min(Math.abs(oStart - evEnd), Math.abs(evStart - oEnd));
+
+      if (overlaps || gap <= windowYears) {
+        const dist = Math.abs(oStart - evStart);
+        scored.push({ other, gap, dist });
       }
     }
 
-    scored.sort((a, b) => (a.diff - b.diff) || (a.other.index - b.other.index));
+    scored.sort((a, b) => (a.gap - b.gap) || (a.dist - b.dist) || (a.other.index - b.other.index));
     for (const item of scored.slice(0, 8)) {
       contemporaries.push(toEventSummary(item.other));
     }
@@ -445,8 +461,10 @@ export async function getEventDetailContext(eventId) {
       title: ev.title,
       originalTitle: ev.originalTitle,
       startYear: ev.startYear,
+      endYear: ev.endYear,
       yearLabel: ev.yearLabel,
       duration: ev.duration,
+      durationYears: ev.durationYears,
       era: ev.era,
       eraLabel: ev.eraLabel,
       eraShortLabel: ev.eraShortLabel,
