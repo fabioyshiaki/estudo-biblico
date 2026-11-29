@@ -103,6 +103,18 @@ function isInternalDictModule(mod) {
   return Boolean(mod && (mod.isInternalDictionary || mod.resourceKind !== 'dictionary'));
 }
 
+function isStrongDictionaryModule(mod) {
+  if (!mod) return false;
+  if (mod.hasStrongs) return true;
+  const hay = String(
+    `${mod.abbr || ''} ${mod.title || ''} ${mod.fileName || ''} ${mod.description || ''}`
+  )
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+  return /\bstrongs?\b|\bsec\b/.test(hay);
+}
+
 function emitMetaChange() {
   const active = getActiveModule();
   callbacks.onStateMetaChange({
@@ -472,7 +484,11 @@ export async function openDictionaryEntry(
         : normalizeLookupTerm(wordCandidate);
   if (!term) return null;
 
-  const effectiveModuleHint = moduleHint || (isMorph ? 'morph' : '');
+  const isStrong = !fsCode && (
+    /^[GH]\s*0*\d+[a-z]?$/i.test(term) ||
+    String(moduleHint || '').trim().toLowerCase() === 'strong'
+  );
+  const effectiveModuleHint = moduleHint || (isStrong ? 'strong' : (isMorph ? 'morph' : ''));
 
   if (clearFilter) {
     currentFilterTerm = '';
@@ -486,7 +502,7 @@ export async function openDictionaryEntry(
     ? (modulesList.find((m) => m.path === modulePath) || { path: modulePath })
     : active;
 
-  if (targetMod && targetMod.path) {
+  if (modulePath && targetMod && targetMod.path) {
     activeModulePath = targetMod.path;
     store.setActiveDictionary(targetMod.path, { silent: true });
   }
@@ -538,12 +554,17 @@ export async function openDictionaryEntry(
     }
   }
 
-  // 2. Consulta o módulo alvo ou os dicionários configurados no aplicativo (com mapeamento morfológico)
+  // 2. Consulta o módulo alvo ou os dicionários configurados no aplicativo (com mapeamento morfológico e proteção Strong)
   if (!entry && modulesList.length > 0) {
+    const preferredActivePath = modulePath || (
+      active && (!isStrong || isStrongDictionaryModule(active))
+        ? active.path
+        : ''
+    );
     const lookupOpts = {
       ...currentSearchOptions,
       moduleHint: effectiveModuleHint,
-      activePath: modulePath || (active ? active.path : '')
+      activePath: preferredActivePath
     };
 
     if (modulePath) {
@@ -557,6 +578,7 @@ export async function openDictionaryEntry(
         }
       } else {
         const directTerms = isMorph ? expandMorphologyLookupCandidates(term) : [term];
+        const strongMod = isStrongDictionaryModule(modObj);
         for (const candidateTerm of directTerms) {
           if (seq !== renderSeq) return null;
           try {
@@ -564,6 +586,9 @@ export async function openDictionaryEntry(
             if (seq !== renderSeq) return null;
             if (directEntry) {
               const entryWord = String(directEntry.word || candidateTerm).trim();
+              if (isStrong && !strongMod && /^\d+[a-z]?$/i.test(entryWord)) {
+                continue;
+              }
               entry = {
                 ...directEntry,
                 modulePath,
@@ -1058,8 +1083,16 @@ function bindReaderEvents() {
         ev.preventDefault();
         ev.stopPropagation();
         const active = getActiveModule();
+        let resolvedHint = modHint;
+        if (!resolvedHint) {
+          if (dctLink.classList.contains('dct-link--strong') || /^[GH]\s*0*\d+[a-z]?$/i.test(term)) {
+            resolvedHint = 'strong';
+          } else if (dctLink.classList.contains('dct-link--morph') || isAnyMorphCode(term)) {
+            resolvedHint = 'morph';
+          }
+        }
         openDictionaryEntry(term, {
-          moduleHint: modHint,
+          moduleHint: resolvedHint,
           sourceModulePath: active ? active.path : '',
           pushHistory: true,
           fallbackAll: true
