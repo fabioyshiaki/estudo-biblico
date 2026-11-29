@@ -91,6 +91,7 @@ import {
   closeWordActionPopover,
   ensureWordActionStyles
 } from '../ui/word-action-popover.js';
+import { openShebanqFreqModal } from '../ui/shebanq-freq-modal.js';
 import {
   openLocationPickerModal,
   openFootnoteModal,
@@ -915,6 +916,30 @@ function handleTapUnlinkedWord({
   });
 }
 
+function openShebanqFreqDialog(payload = {}) {
+  closeShellPopover();
+  closeWordActionPopover();
+  const originVerse = Number(payload && payload.originVerse) || store.getState().verse || 0;
+
+  openShebanqFreqModal({
+    ...(payload || {}),
+    originVerse,
+    onOpenDictionaryEntry: ({ modulePath = '', word = '', originVerse: entryOriginVerse = 0 } = {}) => {
+      if (!modulePath || !word) return;
+      store.setActiveDictionary(modulePath, { silent: true });
+      openCompanionEntryInDictionary(modulePath, word, Number(entryOriginVerse) || originVerse);
+    },
+    onSearchBible: (query) => {
+      if (!query) return;
+      openUnifiedSearchDialog({
+        kind: 'bible',
+        initialQuery: query,
+        autoRun: true
+      });
+    }
+  });
+}
+
 function openPeopleDialog({
   book = 0,
   chapter = 0,
@@ -1229,6 +1254,7 @@ async function openCompanionEntryInDictionary(modulePath, entryWord, originVerse
   }
 
   recordRecentModule('dictionary', modulePath);
+  store.setActiveDictionary(modulePath, { silent: true });
   syncModeChrome();
   await openDictionaryEntry(entryWord, {
     modulePath,
@@ -2110,6 +2136,7 @@ async function bootstrap() {
       initialQuery: term,
       autoRun: true
     }),
+    onOpenShebanqFreq: (payload) => openShebanqFreqDialog(payload),
     onOpenCompanionGroup: (payload) => handleOpenCompanionGroup(payload),
     onOpenVerseMap: (markerInfo) => openMapsDialog(markerInfo),
     onOpenVersePeople: (payload) => openPeopleDialog(payload),
