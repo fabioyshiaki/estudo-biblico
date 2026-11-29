@@ -24,6 +24,68 @@ let recentMap = loadRecents();
 let activePopoverCleanup = null;
 let dropdownOpenSeq = 0;
 
+function ensureActiveFolderStyles() {
+  if (typeof document === 'undefined') return;
+  if (document.getElementById('ms-active-folder-styles')) return;
+
+  const style = document.createElement('style');
+  style.id = 'ms-active-folder-styles';
+  style.textContent = `
+    .ms-active-folder-bar {
+      padding: 8px 12px 10px;
+      background: var(--bg-subtle, rgba(0, 0, 0, 0.04));
+      border-bottom: 1px solid var(--border-color, rgba(0, 0, 0, 0.09));
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+    .ms-active-folder-path {
+      font-size: 11px;
+      line-height: 1.35;
+      color: var(--ms-bar-muted, #606a75);
+      word-break: break-all;
+      user-select: text;
+    }
+    .ms-active-folder-file {
+      font-weight: 600;
+      color: var(--text-main, #1f242b);
+    }
+    .ms-active-folder-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .ms-active-folder-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 5px 10px;
+      border-radius: 7px;
+      border: 1px solid var(--border-color, rgba(0, 0, 0, 0.16));
+      background: var(--bg-main, #ffffff);
+      color: var(--text-main, #1f242b);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .ms-active-folder-btn--primary {
+      border-color: rgba(31, 122, 90, 0.42);
+      background: rgba(31, 122, 90, 0.11);
+      color: #166534;
+    }
+    [data-theme="dark"] .ms-active-folder-btn--primary {
+      border-color: rgba(123, 216, 180, 0.42);
+      background: rgba(123, 216, 180, 0.15);
+      color: #84e4be;
+    }
+    .ms-active-folder-btn:active {
+      transform: scale(0.97);
+    }
+  `;
+  document.head.appendChild(style);
+}
+
 function normalizeKind(kind) {
   if (kind === 'dictionary' || kind === 'commentary') return kind;
   return 'bible';
@@ -66,6 +128,53 @@ function normalizeSearch(str) {
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
     .trim();
+}
+
+function resolveModuleRealPath(mod) {
+  if (!mod) return '';
+  const raw = String(mod.sourceModulePath || mod.sourcePath || mod.path || '').trim();
+  const sepIdx = raw.indexOf('::/');
+  if (sepIdx >= 0) return raw.slice(sepIdx + 2);
+  return raw;
+}
+
+function extractFolderAndFile(fullPath) {
+  const clean = String(fullPath || '').trim().replace(/[\\/]+$/, '');
+  const idx = Math.max(clean.lastIndexOf('/'), clean.lastIndexOf('\\'));
+  if (idx <= 0) {
+    return { folder: clean, fileName: clean };
+  }
+  return {
+    folder: clean.slice(0, idx),
+    fileName: clean.slice(idx + 1)
+  };
+}
+
+async function copyTextToClipboard(text) {
+  const val = String(text || '').trim();
+  if (!val) return false;
+  try {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      await navigator.clipboard.writeText(val);
+      return true;
+    }
+  } catch (err) {
+    // Continua para fallback
+  }
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = val;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand('copy');
+    ta.remove();
+    return Boolean(ok);
+  } catch (err) {
+    return false;
+  }
 }
 
 function matchesModuleQuery(mod, terms) {
@@ -427,6 +536,7 @@ export async function openModuleDropdown({
   onSelect,
   onOpenSources
 } = {}) {
+  ensureActiveFolderStyles();
   const openSeq = ++dropdownOpenSeq;
   const normKind = normalizeKind(kind);
   const isDict = normKind === 'dictionary';
@@ -479,6 +589,7 @@ export async function openModuleDropdown({
   }
 
   let searchQuery = '';
+  let expandedActivePath = '';
   const hasAutoFilter = Boolean(cleanFilter || hasPassageFilter);
   let filterEnabled = hasAutoFilter;
   let scanController = null;
@@ -499,8 +610,6 @@ export async function openModuleDropdown({
       scanDone = scanTotal;
       isScanning = false;
     } else if (scanTotal > 0) {
-      // Consulta instantânea (~1–5 ms) no índice global SQLite antes de exibir o menu,
-      // para que a lista já abra pronta e sem efeito de carregamento.
       const nativeRes = await queryNativeDictionariesWithTerm(initialList, cleanFilter, effectiveOpts);
       if (openSeq !== dropdownOpenSeq) return;
 
@@ -572,7 +681,7 @@ export async function openModuleDropdown({
     </div>
     <div class="ms-popover-list" id="ms-pop-list"></div>
     <div class="ms-popover-footer">
-      <span style="font-size:11.5px;color:var(--ms-bar-muted);">★ fixa no topo e nas abas rápidas</span>
+      <span style="font-size:11.5px;color:var(--ms-bar-muted);">★ fixa no topo • toque no ativo p/ abrir pasta</span>
       <button type="button" class="ms-popover-toggle-btn" id="ms-pop-sources">Fontes</button>
     </div>
   `;
@@ -616,6 +725,31 @@ export async function openModuleDropdown({
         actRow.scrollIntoView({ behavior: 'auto', block: 'center' });
       }
     });
+  }
+
+  function buildActiveFolderBarHtml(mod) {
+    const realPath = resolveModuleRealPath(mod);
+    const { folder, fileName } = extractFolderAndFile(realPath);
+    const hasFile = Boolean(realPath);
+
+    return `
+      <div class="ms-active-folder-bar">
+        <div class="ms-active-folder-path">
+          <div class="ms-active-folder-file">${escapeHtml(fileName || mod.fileName || getModulePrimaryLabel(mod))}</div>
+          ${folder ? `<div>${escapeHtml(folder)}</div>` : ''}
+        </div>
+        <div class="ms-active-folder-actions">
+          ${hasFile ? `
+            <button type="button" class="ms-active-folder-btn ms-active-folder-btn--primary" data-pop-open-folder="${escapeHtml(realPath)}">
+              <span>&#128193; Abrir pasta no celular</span>
+            </button>
+            <button type="button" class="ms-active-folder-btn" data-pop-copy-folder="${escapeHtml(folder || realPath)}">
+              <span>Copiar caminho</span>
+            </button>
+          ` : '<span class="ms-active-folder-path">Módulo interno sem arquivo externo.</span>'}
+        </div>
+      </div>
+    `;
   }
 
   function renderRows() {
@@ -698,7 +832,8 @@ export async function openModuleDropdown({
     }
 
     listEl.innerHTML = filtered.map((m) => {
-      const isAct = active && active.path === m.path;
+      const isAct = Boolean(active && active.path === m.path);
+      const isExpanded = isAct && expandedActivePath === m.path;
       const primary = getModulePrimaryLabel(m);
       const secondary = getModuleSecondaryLabel(m);
       const hitInfo = filterEnabled ? matchByPath.get(m.path) : null;
@@ -713,7 +848,7 @@ export async function openModuleDropdown({
 
       return `
         <div class="ms-dropdown-row${isAct ? ' is-active' : ''}">
-          <button type="button" class="ms-dropdown-btn" data-pop-select="${escapeHtml(m.path)}">
+          <button type="button" class="ms-dropdown-btn" data-pop-select="${escapeHtml(m.path)}"${isAct ? ' data-pop-is-active="1"' : ''}>
             <span class="ms-dropdown-text">
               <span class="ms-dropdown-title">${escapeHtml(primary)}</span>
               ${hitLineHtml}
@@ -729,6 +864,7 @@ export async function openModuleDropdown({
             aria-label="Favoritar módulo"
           >${m.isFavorite ? '&#9733;' : '&#9734;'}</button>
         </div>
+        ${isExpanded ? buildActiveFolderBarHtml(m) : ''}
       `;
     }).join('');
   }
@@ -817,6 +953,39 @@ export async function openModuleDropdown({
   });
 
   listEl?.addEventListener('click', async (ev) => {
+    const openFolderBtn = ev.target.closest('[data-pop-open-folder]');
+    if (openFolderBtn) {
+      const targetPath = openFolderBtn.getAttribute('data-pop-open-folder') || '';
+      if (!targetPath) return;
+      try {
+        const res = await nativeBridge.openModuleFolder(targetPath);
+        if (res && res.opened) {
+          pop.close();
+        } else {
+          const folder = (res && res.folderPath) || extractFolderAndFile(targetPath).folder;
+          await copyTextToClipboard(folder);
+          eventBus.emit(
+            EVENTS.TOAST,
+            `Nenhum gerenciador abriu a pasta automaticamente. Caminho copiado: ${folder}`
+          );
+        }
+      } catch (err) {
+        eventBus.emit(EVENTS.TOAST, err.message || 'Erro ao abrir pasta do arquivo.');
+      }
+      return;
+    }
+
+    const copyFolderBtn = ev.target.closest('[data-pop-copy-folder]');
+    if (copyFolderBtn) {
+      const folderText = copyFolderBtn.getAttribute('data-pop-copy-folder') || '';
+      const copied = await copyTextToClipboard(folderText);
+      eventBus.emit(
+        EVENTS.TOAST,
+        copied ? `Caminho copiado: ${folderText}` : folderText
+      );
+      return;
+    }
+
     const favBtn = ev.target.closest('[data-pop-fav-id]');
     if (favBtn) {
       try {
@@ -839,6 +1008,20 @@ export async function openModuleDropdown({
     const selBtn = ev.target.closest('[data-pop-select]');
     if (selBtn) {
       const selectedPath = selBtn.getAttribute('data-pop-select') || '';
+      const isActiveItem = selBtn.getAttribute('data-pop-is-active') === '1';
+
+      if (isActiveItem) {
+        expandedActivePath = expandedActivePath === selectedPath ? '' : selectedPath;
+        renderRows();
+        if (expandedActivePath) {
+          window.requestAnimationFrame(() => {
+            const bar = listEl && listEl.querySelector('.ms-active-folder-bar');
+            if (bar) bar.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+          });
+        }
+        return;
+      }
+
       const freshMatches = filterEnabled ? getFreshMatches() : [];
       const matchInfo = filterEnabled
         ? freshMatches.find((item) => item.module.path === selectedPath)
