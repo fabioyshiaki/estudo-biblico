@@ -147,25 +147,44 @@ function ensureRichMapPlaceStyles() {
       overflow-y: auto;
       -webkit-overflow-scrolling: touch;
     }
+    .map-drawer .map-drawer-row {
+      flex-shrink: 0;
+    }
+    .map-drawer .map-index-list {
+      min-height: 0;
+    }
     .map-type-filter-bar {
       display: flex;
       align-items: center;
+      flex-wrap: nowrap;
+      flex-shrink: 0;
       gap: 6px;
+      min-height: 42px;
       overflow-x: auto;
-      padding: 2px 0 6px;
+      overflow-y: hidden;
+      padding: 4px 2px 6px;
+      box-sizing: border-box;
       -webkit-overflow-scrolling: touch;
+      scrollbar-width: none;
+    }
+    .map-type-filter-bar::-webkit-scrollbar {
+      display: none;
     }
     .map-type-chip {
       display: inline-flex;
       align-items: center;
+      flex-shrink: 0;
       gap: 4px;
-      padding: 4px 9px;
+      min-height: 30px;
+      padding: 5px 11px;
       border-radius: 999px;
       border: 1px solid var(--border-color, rgba(0, 0, 0, 0.16));
       background: var(--bg-main, #ffffff);
       color: var(--text-main, #1f242b);
-      font-size: 12px;
+      font-size: 12.5px;
       font-weight: 600;
+      line-height: 1.2;
+      box-sizing: border-box;
       white-space: nowrap;
       cursor: pointer;
     }
@@ -553,6 +572,7 @@ export function openMapViewerModal({
   let viewMode = 'geo'; // 'geo' | 'image'
   let placeFilterText = '';
   let placeTypeFilter = 'all';
+  let placeTypeBarScrollLeft = 0;
   let mapFilterText = '';
   let visibleMapListLimit = MAP_LIST_PAGE_SIZE;
   let globalSearchResults = null;
@@ -1178,10 +1198,26 @@ export function openMapViewerModal({
 
     if (openDrawer === 'places') {
       const featureTypes = getPlaceFeatureTypes();
-      const filteredPlaces = searchKnownPlaces(placeFilterText, {
+      let currentFilteredPlaces = searchKnownPlaces(placeFilterText, {
         featureType: placeTypeFilter,
         limit: 80
       });
+
+      const buildPlacesItemsHtml = (list) => (
+        list.length
+          ? list.map((p, idx) => {
+              const isCur = focusedPin && normalizeAscii(focusedPin.name) === normalizeAscii(p.name);
+              const ftMeta = getFeatureTypeMeta(p.featureType);
+              const subText = `${ftMeta.shortLabel} • ${formatCoord(p.lat, p.lng)}`;
+              return (
+                `<button type="button" class="map-index-item${isCur ? ' is-active' : ''}" data-place-pos="${idx}">` +
+                  `<span>${escapeHtml(ftMeta.icon)} ${escapeHtml(p.name)}</span>` +
+                  `<span class="map-index-sub">${escapeHtml(subText)}</span>` +
+                '</button>'
+              );
+            }).join('')
+          : '<div style="font-size:14.5px;color:var(--map-muted);padding:8px;">Nenhum local encontrado para este filtro.</div>'
+      );
 
       const typeChipsHtml = [
         `<button type="button" class="map-type-chip${placeTypeFilter === 'all' ? ' is-active' : ''}" data-place-ftype="all">Todos (${allPlaces.length})</button>`,
@@ -1192,18 +1228,6 @@ export function openMapViewerModal({
           '</button>'
         ))
       ].join('');
-
-      const itemsHtml = filteredPlaces.map((p, idx) => {
-        const isCur = focusedPin && normalizeAscii(focusedPin.name) === normalizeAscii(p.name);
-        const ftMeta = getFeatureTypeMeta(p.featureType);
-        const subText = `${ftMeta.shortLabel} • ${formatCoord(p.lat, p.lng)}`;
-        return (
-          `<button type="button" class="map-index-item${isCur ? ' is-active' : ''}" data-place-pos="${idx}">` +
-            `<span>${escapeHtml(ftMeta.icon)} ${escapeHtml(p.name)}</span>` +
-            `<span class="map-index-sub">${escapeHtml(subText)}</span>` +
-          '</button>'
-        );
-      }).join('');
 
       drawer.innerHTML = `
         <div class="map-drawer-row">
@@ -1220,28 +1244,47 @@ export function openMapViewerModal({
           ${typeChipsHtml}
         </div>
         <div class="map-index-list" id="map-places-list">
-          ${itemsHtml || '<div style="font-size:14.5px;color:var(--map-muted);padding:8px;">Nenhum local encontrado para este filtro.</div>'}
+          ${buildPlacesItemsHtml(currentFilteredPlaces)}
         </div>
       `;
 
       const placeInput = drawer.querySelector('#map-place-search-input');
+      const placesListEl = drawer.querySelector('#map-places-list');
+      const typeBar = drawer.querySelector('#map-type-filter-bar');
+
       placeInput?.addEventListener('input', () => {
         placeFilterText = placeInput.value || '';
-        renderDrawer();
+        currentFilteredPlaces = searchKnownPlaces(placeFilterText, {
+          featureType: placeTypeFilter,
+          limit: 80
+        });
+        if (placesListEl) {
+          placesListEl.innerHTML = buildPlacesItemsHtml(currentFilteredPlaces);
+          placesListEl.scrollTop = 0;
+        }
       });
 
-      drawer.querySelector('#map-type-filter-bar')?.addEventListener('click', (ev) => {
-        const chip = ev.target.closest('[data-place-ftype]');
-        if (!chip) return;
-        placeTypeFilter = chip.getAttribute('data-place-ftype') || 'all';
-        renderDrawer();
-      });
+      if (typeBar) {
+        if (placeTypeBarScrollLeft > 0) {
+          typeBar.scrollLeft = placeTypeBarScrollLeft;
+        }
+        typeBar.addEventListener('scroll', () => {
+          placeTypeBarScrollLeft = typeBar.scrollLeft;
+        }, { passive: true });
+        typeBar.addEventListener('click', (ev) => {
+          const chip = ev.target.closest('[data-place-ftype]');
+          if (!chip) return;
+          placeTypeBarScrollLeft = typeBar.scrollLeft;
+          placeTypeFilter = chip.getAttribute('data-place-ftype') || 'all';
+          renderDrawer();
+        });
+      }
 
-      drawer.querySelector('#map-places-list')?.addEventListener('click', async (ev) => {
+      placesListEl?.addEventListener('click', async (ev) => {
         const btn = ev.target.closest('[data-place-pos]');
         if (!btn) return;
         const pos = Number(btn.getAttribute('data-place-pos'));
-        const place = filteredPlaces[pos];
+        const place = currentFilteredPlaces[pos];
         if (!place) return;
 
         openDrawer = '';
