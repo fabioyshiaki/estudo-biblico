@@ -22,30 +22,15 @@ jobs:
         with:
           node-version: 20
 
-      - name: 2.5. Validar sintaxe de todos os arquivos JS
+      - name: 2.5. Validar sintaxe de todos os arquivos JS e MJS
         run: |
           if [ -d "www/js" ]; then
             find www/js -name "*.js" -print0 | xargs -0 -r -n 1 node --check
           else
             echo "Pasta www/js ainda não existe — validação ignorada."
           fi
-          if [ -f "scripts/build-bible-places.mjs" ]; then
-            node --check scripts/build-bible-places.mjs
-          fi
-          if [ -f "scripts/build-geo-layers.mjs" ]; then
-            node --check scripts/build-geo-layers.mjs
-          fi
-          if [ -f "scripts/build-theographic-people.mjs" ]; then
-            node --check scripts/build-theographic-people.mjs
-          fi
-          if [ -f "scripts/build-theographic-events.mjs" ]; then
-            node --check scripts/build-theographic-events.mjs
-          fi
-          if [ -f "scripts/translate-theographic-events.mjs" ]; then
-            node --check scripts/translate-theographic-events.mjs
-          fi
-          if [ -f "scripts/build-bible-xrefs.mjs" ]; then
-            node --check scripts/build-bible-xrefs.mjs
+          if [ -d "scripts" ]; then
+            find scripts -name "*.mjs" -print0 | xargs -0 -r -n 1 node --check
           fi
 
       - name: 2.6. Gerar base completa de localidades bíblicas (OpenBible.info)
@@ -54,7 +39,7 @@ jobs:
             node scripts/build-bible-places.mjs
           fi
 
-      - name: 2.6.5. Gerar camadas GeoJSON (Viagens de Paulo, Império Romano e Linked Places)
+      - name: 2.6.5. Gerar camadas GeoJSON (18 Rotas Bíblicas, 5 Épocas Políticas e Linked Places)
         run: |
           if [ -f "scripts/build-geo-layers.mjs" ]; then
             node scripts/build-geo-layers.mjs
