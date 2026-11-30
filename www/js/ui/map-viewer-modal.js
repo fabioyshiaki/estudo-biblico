@@ -124,6 +124,26 @@ function ensureRichMapPlaceStyles() {
       overflow-y: auto;
       -webkit-overflow-scrolling: touch;
     }
+    .map-water-sublist {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      margin: 2px 0 4px 10px;
+      padding-left: 8px;
+      border-left: 2px solid rgba(2, 132, 199, 0.28);
+    }
+    .map-layer-subopt {
+      font-size: 12px !important;
+      padding: 5px 8px !important;
+      min-height: 28px !important;
+    }
+    .map-water-dot {
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
     .map-float-right {
       display: flex;
       flex-direction: column;
@@ -1837,6 +1857,19 @@ export function openMapViewerModal({
     )).join('');
 
     const waterOn = toolsCtrl.isWaterBodiesVisible();
+    const waterCats = toolsCtrl.getWaterCategoriesMeta();
+    const activeCatsCount = waterCats.filter((c) => c.enabled).length;
+
+    const waterSubBtns = waterCats.map((cat) => {
+      const lbl = cat.id === 'other' ? 'Outros (Ribeiros/Fontes)' : cat.shortLabel;
+      return (
+        `<button type="button" class="map-layer-opt map-layer-subopt${cat.enabled ? ' is-active' : ''}" data-water-cat="${escapeHtml(cat.id)}" title="${escapeHtml(cat.label)}">` +
+          `<span>${cat.enabled ? '&#9745;' : '&#9744;'}</span>` +
+          `<span class="map-water-dot" style="background:${escapeHtml(cat.color)};"></span>` +
+          `<span>${escapeHtml(lbl)} (${cat.count})</span>` +
+        '</button>'
+      );
+    }).join('');
 
     pop.innerHTML = `
       <div class="map-layers-heading">Mapa Base</div>
@@ -1848,8 +1881,11 @@ export function openMapViewerModal({
       </button>
       <button type="button" class="map-layer-opt${waterOn ? ' is-active' : ''}" id="map-toggle-water-bodies">
         <span>${waterOn ? '&#9745;' : '&#9744;'}</span>
-        <span>Corpos d'Água reais (OpenBible)</span>
+        <span>Corpos d'Água bíblicos${waterOn ? ` (${activeCatsCount}/${waterCats.length})` : ''}</span>
       </button>
+      <div class="map-water-sublist" id="map-water-sublist">
+        ${waterSubBtns}
+      </div>
     `;
 
     pop.querySelectorAll('[data-base-layer]').forEach((optBtn) => {
@@ -1870,6 +1906,13 @@ export function openMapViewerModal({
 
     pop.querySelector('#map-toggle-water-bodies')?.addEventListener('click', () => {
       toolsCtrl.toggleWaterBodies();
+    });
+
+    pop.querySelectorAll('[data-water-cat]').forEach((catBtn) => {
+      catBtn.addEventListener('click', () => {
+        const catId = catBtn.getAttribute('data-water-cat') || '';
+        if (catId) toolsCtrl.toggleWaterCategory(catId);
+      });
     });
 
     routesCtrl.renderLayersMenuExtras(pop);
