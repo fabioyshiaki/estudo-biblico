@@ -17,6 +17,7 @@ export const BASE_MAP_LAYERS = [
     name: 'OpenStreetMap',
     url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
     attribution: '&copy; OpenStreetMap contributors',
+    maxNativeZoom: 19,
     maxZoom: 18
   },
   {
@@ -24,6 +25,41 @@ export const BASE_MAP_LAYERS = [
     name: 'Satélite (Esri)',
     url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
     attribution: 'Tiles &copy; Esri',
+    maxNativeZoom: 18,
+    maxZoom: 18
+  },
+  {
+    id: 'satellite_hybrid',
+    name: 'Satélite + Nomes (Esri)',
+    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+    overlayUrl: 'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
+    attribution: 'Tiles &copy; Esri',
+    maxNativeZoom: 18,
+    maxZoom: 18
+  },
+  {
+    id: 'dare_roman',
+    name: 'Império Romano Antigo (DARE)',
+    url: 'https://dh.gu.se/tiles/imperium/{z}/{x}/{y}.png',
+    attribution: '&copy; Digital Atlas of the Roman Empire (Lund/Gothenburg)',
+    minNativeZoom: 4,
+    maxNativeZoom: 11,
+    maxZoom: 18
+  },
+  {
+    id: 'natgeo',
+    name: 'Atlas Clássico (NatGeo / Esri)',
+    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/NatGeo_World_Map/MapServer/tile/{z}/{y}/{x}',
+    attribution: 'Tiles &copy; Esri — National Geographic',
+    maxNativeZoom: 12,
+    maxZoom: 18
+  },
+  {
+    id: 'hillshade',
+    name: 'Relevo 3D HD (Esri)',
+    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/Elevation/World_Hillshade/MapServer/tile/{z}/{y}/{x}',
+    attribution: 'Tiles &copy; Esri (World Hillshade)',
+    maxNativeZoom: 16,
     maxZoom: 18
   },
   {
@@ -31,7 +67,16 @@ export const BASE_MAP_LAYERS = [
     name: 'Relevo Sombreado (Esri)',
     url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Shaded_Relief/MapServer/tile/{z}/{y}/{x}',
     attribution: 'Tiles &copy; Esri (World Shaded Relief)',
-    maxZoom: 13
+    maxNativeZoom: 13,
+    maxZoom: 18
+  },
+  {
+    id: 'esri_topo',
+    name: 'Topográfico (Esri)',
+    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}',
+    attribution: 'Tiles &copy; Esri (World Topo)',
+    maxNativeZoom: 18,
+    maxZoom: 18
   },
   {
     id: 'opentopo',
@@ -39,14 +84,32 @@ export const BASE_MAP_LAYERS = [
     url: 'https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',
     subdomains: 'abc',
     attribution: '&copy; OpenTopoMap (CC-BY-SA)',
-    maxZoom: 17
+    maxNativeZoom: 17,
+    maxZoom: 18
   },
   {
     id: 'topo',
     name: 'Relevo Físico (Esri)',
     url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Physical_Map/MapServer/tile/{z}/{y}/{x}',
-    attribution: 'Tiles &copy; Esri',
-    maxZoom: 12
+    attribution: 'Tiles &copy; Esri (World Physical)',
+    maxNativeZoom: 8,
+    maxZoom: 18
+  },
+  {
+    id: 'light_gray',
+    name: 'Claro Minimalista (Rotas)',
+    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}',
+    attribution: 'Tiles &copy; Esri (Light Gray Canvas)',
+    maxNativeZoom: 16,
+    maxZoom: 18
+  },
+  {
+    id: 'dark_gray',
+    name: 'Escuro (Modo Noturno)',
+    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
+    attribution: 'Tiles &copy; Esri (Dark Gray Canvas)',
+    maxNativeZoom: 16,
+    maxZoom: 18
   },
   {
     id: 'offline',
@@ -404,10 +467,6 @@ export async function listAllVisualModules({ forceRefresh = false } = {}) {
   }
 }
 
-/**
- * Retorna exclusivamente módulos cartográficos (mapas/atlas),
- * excluindo coleções de fotos e ilustrações (como Bible Maps Location Photos).
- */
 export async function listMapModules({ forceRefresh = false } = {}) {
   const { dirPath, modules } = await listAllVisualModules({ forceRefresh });
   return {
@@ -416,9 +475,6 @@ export async function listMapModules({ forceRefresh = false } = {}) {
   };
 }
 
-/**
- * Retorna exclusivamente módulos de fotos, ilustrações, gravuras e diagramas.
- */
 export async function listPhotoModules({ forceRefresh = false } = {}) {
   const { dirPath, modules } = await listAllVisualModules({ forceRefresh });
   return {
@@ -620,7 +676,6 @@ function mergeVerseLocations(datasetLocs, textLocs) {
     }
   };
 
-  // 1. Prioridade para a base georreferenciada por versículo (OpenBible.info)
   for (const loc of Array.isArray(datasetLocs) ? datasetLocs : []) {
     if (!loc || !loc.name) continue;
     const normName = normalizeAscii(loc.name).trim();
@@ -631,7 +686,6 @@ function mergeVerseLocations(datasetLocs, textLocs) {
     merged.push(loc);
   }
 
-  // 2. Complemento pela detecção textual dos 121 locais curados (contingência e aliases em português)
   for (const loc of Array.isArray(textLocs) ? textLocs : []) {
     if (!loc || !loc.name) continue;
     const normName = normalizeAscii(loc.name).trim();
@@ -647,10 +701,6 @@ function mergeVerseLocations(datasetLocs, textLocs) {
   return merged.slice(0, 12);
 }
 
-/**
- * Carrega todos os marcadores de localização/mapa de um capítulo bíblico
- * combinando a base completa OpenBible.info, detecção textual e tabela mapverse nativa.
- */
 export async function loadMapMarkersForChapter(book, chapter, verses = []) {
   const resultMap = new Map();
   const plugin = getMapPlugin();
@@ -716,9 +766,6 @@ export async function loadMapMarkersForChapter(book, chapter, verses = []) {
   return resultMap;
 }
 
-/**
- * Monta o HTML do botão de pino de localização exibido no final do versículo.
- */
 export function buildVerseMapPinHtml(verseNum, markerInfo) {
   if (!markerInfo) return '';
   const locNames = (markerInfo.locations || []).map((l) => l.name);
@@ -746,10 +793,6 @@ export function buildVerseMapPinHtml(verseNum, markerInfo) {
   );
 }
 
-/**
- * Retorna apenas mapas cartográficos (nunca fotos) recomendados para sobreposição,
- * priorizando os mapas cujos limites geográficos cobrem o maior número de locais do versículo.
- */
 export async function resolveMapsForMarker(markerInfo) {
   const { modules } = await listMapModules();
   if (!modules.length) return [];
@@ -869,10 +912,6 @@ export async function resolveOverlaysForPlace(place) {
   });
 }
 
-/**
- * Busca fotos e ilustrações correspondentes a um local ou lista de locais bíblicos
- * em todos os módulos classificados como "photo" (ex.: Bible Maps Location Photos).
- */
 export async function resolvePhotosForPlace(placeOrName, { limit = 30 } = {}) {
   const { modules } = await listPhotoModules();
   if (!modules.length) return [];
