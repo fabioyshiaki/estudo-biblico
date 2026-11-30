@@ -16,7 +16,7 @@ export const BASE_MAP_LAYERS = [
     id: 'osm',
     name: 'OpenStreetMap',
     url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-    attribution: '&copy; OpenStreetMap contributors',
+    attribution: '&copy; Colaboradores do OpenStreetMap',
     maxNativeZoom: 19,
     maxZoom: 18
   },
@@ -24,7 +24,7 @@ export const BASE_MAP_LAYERS = [
     id: 'satellite',
     name: 'Satélite (Esri)',
     url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-    attribution: 'Tiles &copy; Esri',
+    attribution: 'Mapa base &copy; Esri',
     maxNativeZoom: 18,
     maxZoom: 18
   },
@@ -33,7 +33,7 @@ export const BASE_MAP_LAYERS = [
     name: 'Satélite + Nomes (Esri)',
     url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
     overlayUrl: 'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
-    attribution: 'Tiles &copy; Esri',
+    attribution: 'Mapa base &copy; Esri',
     maxNativeZoom: 18,
     maxZoom: 18
   },
@@ -41,7 +41,7 @@ export const BASE_MAP_LAYERS = [
     id: 'dare_roman',
     name: 'Império Romano Antigo (DARE)',
     url: 'https://dh.gu.se/tiles/imperium/{z}/{x}/{y}.png',
-    attribution: '&copy; Digital Atlas of the Roman Empire (Lund/Gothenburg)',
+    attribution: '&copy; Atlas Digital do Império Romano (Lund/Gotemburgo)',
     minNativeZoom: 4,
     maxNativeZoom: 11,
     maxZoom: 18
@@ -50,7 +50,7 @@ export const BASE_MAP_LAYERS = [
     id: 'natgeo',
     name: 'Atlas Clássico (NatGeo / Esri)',
     url: 'https://server.arcgisonline.com/ArcGIS/rest/services/NatGeo_World_Map/MapServer/tile/{z}/{y}/{x}',
-    attribution: 'Tiles &copy; Esri — National Geographic',
+    attribution: 'Mapa base &copy; Esri — National Geographic',
     maxNativeZoom: 12,
     maxZoom: 18
   },
@@ -58,7 +58,7 @@ export const BASE_MAP_LAYERS = [
     id: 'hillshade',
     name: 'Relevo 3D HD (Esri)',
     url: 'https://server.arcgisonline.com/ArcGIS/rest/services/Elevation/World_Hillshade/MapServer/tile/{z}/{y}/{x}',
-    attribution: 'Tiles &copy; Esri (World Hillshade)',
+    attribution: 'Mapa base &copy; Esri (Relevo Sombreado HD)',
     maxNativeZoom: 16,
     maxZoom: 18
   },
@@ -66,7 +66,7 @@ export const BASE_MAP_LAYERS = [
     id: 'shaded_relief',
     name: 'Relevo Sombreado (Esri)',
     url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Shaded_Relief/MapServer/tile/{z}/{y}/{x}',
-    attribution: 'Tiles &copy; Esri (World Shaded Relief)',
+    attribution: 'Mapa base &copy; Esri (Relevo Sombreado)',
     maxNativeZoom: 13,
     maxZoom: 18
   },
@@ -74,7 +74,7 @@ export const BASE_MAP_LAYERS = [
     id: 'esri_topo',
     name: 'Topográfico (Esri)',
     url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}',
-    attribution: 'Tiles &copy; Esri (World Topo)',
+    attribution: 'Mapa base &copy; Esri (Topográfico)',
     maxNativeZoom: 18,
     maxZoom: 18
   },
@@ -91,7 +91,7 @@ export const BASE_MAP_LAYERS = [
     id: 'topo',
     name: 'Relevo Físico (Esri)',
     url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Physical_Map/MapServer/tile/{z}/{y}/{x}',
-    attribution: 'Tiles &copy; Esri (World Physical)',
+    attribution: 'Mapa base &copy; Esri (Relevo Físico)',
     maxNativeZoom: 8,
     maxZoom: 18
   },
@@ -99,7 +99,7 @@ export const BASE_MAP_LAYERS = [
     id: 'light_gray',
     name: 'Claro Minimalista (Rotas)',
     url: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}',
-    attribution: 'Tiles &copy; Esri (Light Gray Canvas)',
+    attribution: 'Mapa base &copy; Esri (Fundo Claro)',
     maxNativeZoom: 16,
     maxZoom: 18
   },
@@ -107,7 +107,7 @@ export const BASE_MAP_LAYERS = [
     id: 'dark_gray',
     name: 'Escuro (Modo Noturno)',
     url: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
-    attribution: 'Tiles &copy; Esri (Dark Gray Canvas)',
+    attribution: 'Mapa base &copy; Esri (Fundo Escuro)',
     maxNativeZoom: 16,
     maxZoom: 18
   },
@@ -279,6 +279,7 @@ export function sanitizeMapAttribution(raw) {
   if (!plain) return '';
   return plain
     .replace(/^(?:map\s+)?overlay\s+from\s*:?\s*/i, '')
+    .replace(/\bTiles\s*©/gi, 'Mapa base ©')
     .replace(/\s+/g, ' ')
     .trim();
 }
