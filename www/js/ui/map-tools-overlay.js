@@ -234,7 +234,7 @@ export function createMapToolsController({
   }
 
   // ==========================================================================
-  // 1. CORPOS D'ÁGUA REAIS (OpenBible.info)
+  // 1. CORPOS D'ÁGUA REAIS (OpenBible.info + Hidrografia Bíblica)
   // ==========================================================================
 
   function renderWaterBodiesOnMap() {
@@ -242,30 +242,38 @@ export function createMapToolsController({
     waterLayer = clearLayerGroup(waterLayer);
     if (!map || !window.L || !waterVisible) return;
 
-    let fc = getWaterBodiesFeatureCollection({ kind: 'water' });
-    if (!fc || !Array.isArray(fc.features) || !fc.features.length) {
-      fc = getWaterBodiesFeatureCollection({ kind: 'all' });
-    }
+    const fc = getWaterBodiesFeatureCollection({ kind: 'water' });
     if (!fc || !Array.isArray(fc.features) || !fc.features.length) return;
 
     waterLayer = window.L.geoJSON(fc, {
+      filter: (feature) => Boolean(feature && feature.geometry && feature.geometry.type && feature.geometry.type !== 'Point'),
       style: (feature) => {
-        const isLine = feature && feature.geometry &&
-          (feature.geometry.type === 'LineString' || feature.geometry.type === 'MultiLineString');
-        const isWater = !feature || !feature.properties || feature.properties.kind !== 'region';
+        const gType = feature && feature.geometry ? feature.geometry.type : '';
+        const isLine = gType === 'LineString' || gType === 'MultiLineString';
         return {
-          color: isWater ? '#0284c7' : '#0f766e',
-          weight: isLine ? 3.2 : 1.6,
-          opacity: isWater ? 0.88 : 0.65,
-          fillColor: isWater ? '#38bdf8' : '#2dd4bf',
-          fillOpacity: isWater ? 0.28 : 0.1
+          color: isLine ? '#0284c7' : '#0369a1',
+          weight: isLine ? 3.8 : 2.0,
+          opacity: 0.92,
+          fillColor: '#38bdf8',
+          fillOpacity: isLine ? 0 : 0.34,
+          lineCap: 'round',
+          lineJoin: 'round'
         };
       },
       onEachFeature: (feature, layer) => {
-        const title = feature && feature.properties && (feature.properties.title || feature.properties.nameEn);
-        if (title) {
-          layer.bindTooltip(`&#127754; ${escapeHtml(title)}`, { sticky: true });
-        }
+        const props = (feature && feature.properties) || {};
+        const title = String(props.title || props.nameEn || 'Corpo d\'água bíblico').trim();
+        const note = String(props.note || '').trim();
+        const kindLabel = props.featureType === 'sea' ? 'Mar / Lago bíblico' : 'Rio / Ribeiro bíblico';
+
+        layer.bindTooltip(`&#127754; ${escapeHtml(title)}`, { sticky: true });
+        layer.bindPopup(
+          `<div style="font-size:12.5px;max-width:240px;">` +
+            `<div style="font-weight:700;color:#0369a1;">&#127754; ${escapeHtml(kindLabel)}</div>` +
+            `<div style="font-weight:700;font-size:13.5px;margin:2px 0;">${escapeHtml(title)}</div>` +
+            (note ? `<div style="line-height:1.38;margin-top:3px;">${escapeHtml(note)}</div>` : '') +
+          '</div>'
+        );
       }
     }).addTo(map);
   }
@@ -281,8 +289,8 @@ export function createMapToolsController({
       renderWaterBodiesOnMap();
       const fc = getWaterBodiesFeatureCollection({ kind: 'water' });
       const count = fc && Array.isArray(fc.features) ? fc.features.length : 0;
-      if (!count) {
-        eventBus.emit(EVENTS.TOAST, 'Contornos de corpos d\'água estarão disponíveis após o próximo build do APK.');
+      if (count > 0) {
+        eventBus.emit(EVENTS.TOAST, `Corpos d'água bíblicos ativados (${count} rios e mares).`);
       }
     } else {
       renderWaterBodiesOnMap();
@@ -395,7 +403,6 @@ export function createMapToolsController({
         ? `${distKm.toFixed(1).replace('.', ',')} km do local principal`
         : `${Math.round(distKm * 1000)} m do local principal`;
 
-      // Linha tracejada conectando a localização principal à hipótese alternativa
       const line = window.L.polyline([[pLat, pLng], [cLat, cLng]], {
         color: '#d97706',
         weight: 2,
@@ -515,7 +522,6 @@ export function createMapToolsController({
       return;
     }
 
-    // Oculta banner de candidatas enquanto a régua ocupa o topo
     removeFloatingElement('map-candidates-banner');
 
     const host = getMainAreaEl();
