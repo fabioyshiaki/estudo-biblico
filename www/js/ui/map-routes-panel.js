@@ -5,10 +5,13 @@ import {
   ensureAllGeoLayersLoaded,
   getSavedGeoLayersPrefs,
   saveGeoLayersPrefs,
-  getPaulJourneys,
+  getRouteEras,
+  getAllJourneys,
   getPaulJourneyById,
-  getRomanProvinces,
-  getRomanRoads,
+  getPoliticalEpochs,
+  getPoliticalEpochById,
+  getRefugeCities,
+  getAncientRoads,
   getLinkedAreasFeatureCollection,
   getOfflinePackagesStatus,
   downloadGeoPackage,
@@ -17,7 +20,9 @@ import {
   getCustomGeoJsonData,
   removeCustomGeoJsonLayer,
   clearAllOfflineGeoData,
-  findJourneysForChapter
+  findJourneysForChapter,
+  computeJourneySegmentStats,
+  computeJourneyTotalStats
 } from '../formats/geo-layers-service.js';
 
 function escapeHtml(str) {
@@ -62,13 +67,14 @@ export function ensureMapRoutesStyles() {
     }
     .mrp-tab-btn {
       flex: 1;
-      padding: 7px 10px;
+      padding: 7px 8px;
       border-radius: 8px;
       border: 1px solid var(--border-color, rgba(0, 0, 0, 0.14));
       background: var(--bg-main, #ffffff);
       color: var(--text-main, #1f242b);
-      font-size: 12.5px;
+      font-size: 12px;
       font-weight: 700;
+      white-space: nowrap;
       cursor: pointer;
     }
     .mrp-tab-btn.is-active {
@@ -87,9 +93,51 @@ export function ensureMapRoutesStyles() {
       gap: 10px;
       overflow-y: auto;
       min-height: 0;
-      max-height: min(46vh, 390px);
+      max-height: min(48vh, 410px);
       padding-right: 2px;
       -webkit-overflow-scrolling: touch;
+    }
+    .mrp-era-bar {
+      display: flex;
+      align-items: center;
+      flex-wrap: nowrap;
+      flex-shrink: 0;
+      gap: 6px;
+      min-height: 36px;
+      overflow-x: auto;
+      overflow-y: hidden;
+      padding: 2px 0 4px;
+      -webkit-overflow-scrolling: touch;
+      scrollbar-width: none;
+    }
+    .mrp-era-bar::-webkit-scrollbar {
+      display: none;
+    }
+    .mrp-era-chip {
+      display: inline-flex;
+      align-items: center;
+      flex-shrink: 0;
+      gap: 4px;
+      min-height: 28px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border-color, rgba(0, 0, 0, 0.16));
+      background: var(--bg-main, #ffffff);
+      color: var(--text-main, #1f242b);
+      font-size: 12px;
+      font-weight: 600;
+      white-space: nowrap;
+      cursor: pointer;
+    }
+    .mrp-era-chip.is-active {
+      border-color: #2561a0;
+      background: #2561a0;
+      color: #ffffff;
+    }
+    [data-theme="dark"] .mrp-era-chip.is-active {
+      border-color: #6ea8e8;
+      background: #2d6cb0;
+      color: #ffffff;
     }
     .mrp-layer-toggles {
       display: flex;
@@ -166,7 +214,7 @@ export function ensureMapRoutesStyles() {
       gap: 6px;
     }
     .mrp-journey-name {
-      font-size: 13px;
+      font-size: 12.8px;
       font-weight: 700;
       line-height: 1.25;
     }
@@ -184,8 +232,43 @@ export function ensureMapRoutesStyles() {
       color: #ffffff;
     }
     .mrp-journey-sub {
-      font-size: 11.5px;
+      font-size: 11.2px;
       color: var(--map-muted, #626d7a);
+      line-height: 1.3;
+    }
+    .mrp-trad-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 7px;
+      border-radius: 6px;
+      border: 1px solid rgba(217, 119, 6, 0.36);
+      background: rgba(217, 119, 6, 0.1);
+      color: #9a4a06;
+      font-size: 11px;
+      font-weight: 600;
+    }
+    [data-theme="dark"] .mrp-trad-badge {
+      border-color: rgba(251, 191, 36, 0.4);
+      background: rgba(251, 191, 36, 0.14);
+      color: #fcd34d;
+    }
+    .mrp-dist-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 7px;
+      border-radius: 6px;
+      border: 1px solid rgba(15, 118, 110, 0.3);
+      background: rgba(15, 118, 110, 0.08);
+      color: #0f766e;
+      font-size: 11px;
+      font-weight: 600;
+    }
+    [data-theme="dark"] .mrp-dist-pill {
+      border-color: rgba(94, 234, 212, 0.36);
+      background: rgba(94, 234, 212, 0.12);
+      color: #5eead4;
     }
     .mrp-tour-box {
       padding: 10px 12px;
@@ -361,14 +444,14 @@ export function ensureMapRoutesStyles() {
     .mrp-legend-row {
       display: flex;
       align-items: center;
-      gap: 12px;
+      gap: 10px;
       flex-wrap: wrap;
       font-size: 11px;
       color: var(--map-muted, #66707d);
     }
     .mrp-legend-line {
       display: inline-block;
-      width: 22px;
+      width: 20px;
       height: 0;
       border-top: 2.5px solid #2561a0;
       vertical-align: middle;
@@ -377,11 +460,35 @@ export function ensureMapRoutesStyles() {
     .mrp-legend-line--sea {
       border-top-style: dashed;
     }
+    .mrp-legend-line--trad {
+      border-top-style: dotted;
+      border-top-color: #dc2626;
+    }
     .mrp-legend-line--road {
       border-top-color: #9b5926;
     }
+    .mrp-epoch-card {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: 9px 11px;
+      border-radius: 10px;
+      border: 1px solid var(--border-color, rgba(0, 0, 0, 0.12));
+      background: var(--bg-main, #ffffff);
+      color: var(--text-main, #1f242b);
+      text-align: left;
+      cursor: pointer;
+    }
+    .mrp-epoch-card.is-active {
+      border-color: #1f7a5a;
+      background: rgba(31, 122, 90, 0.09);
+    }
+    [data-theme="dark"] .mrp-epoch-card.is-active {
+      border-color: rgba(123, 216, 180, 0.5);
+      background: rgba(123, 216, 180, 0.12);
+    }
 
-    /* Marcadores Leaflet das paradas de Paulo e rótulos das províncias */
+    /* Marcadores Leaflet das paradas, Cidades de Refúgio e rótulos de territórios */
     .mrp-stop-marker {
       display: flex;
       align-items: center;
@@ -403,12 +510,25 @@ export function ensureMapRoutesStyles() {
       border-width: 3px;
       box-shadow: 0 0 0 4px rgba(37, 97, 160, 0.28), 0 3px 8px rgba(0, 0, 0, 0.4);
     }
+    .mrp-refuge-marker {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 24px;
+      height: 24px;
+      border-radius: 6px;
+      border: 2px solid #ffffff;
+      background: #0f766e;
+      color: #ffffff;
+      font-size: 12px;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+    }
     .mrp-prov-label {
-      background: rgba(255, 255, 255, 0.78);
-      border: 1px solid rgba(0, 0, 0, 0.14);
+      background: rgba(255, 255, 255, 0.8);
+      border: 1px solid rgba(0, 0, 0, 0.15);
       border-radius: 5px;
       padding: 1px 5px;
-      font-size: 10.5px;
+      font-size: 10px;
       font-weight: 700;
       letter-spacing: 0.03em;
       text-transform: uppercase;
@@ -509,17 +629,20 @@ export function createMapRoutesController({
   ensureMapRoutesStyles();
 
   let geoPrefs = getSavedGeoLayersPrefs();
-  let drawerTab = 'journeys'; // 'journeys' | 'offline'
+  let drawerTab = 'journeys'; // 'journeys' | 'epochs' | 'offline'
+  let selectedEra = 'all';
+  let eraBarScrollLeft = 0;
   let inspectedJourneyId = geoPrefs.activeJourneyIds[0] || '';
   let inspectedStopIndex = 0;
 
   let activeCustomKeys = new Set();
-  let downloadingIds = new Map(); // id -> { percent, receivedBytes }
+  let downloadingIds = new Map();
   let offlineStatus = null;
   let lastDrawerEl = null;
 
   // Grupos de camadas Leaflet
-  let provincesLayer = null;
+  let epochLayer = null;
+  let refugeLayer = null;
   let roadsLayer = null;
   let linkedAreasLayer = null;
   let customGeoLayer = null;
@@ -540,11 +663,15 @@ export function createMapRoutesController({
   }
 
   function getActiveSummary() {
+    const hasEpoch = Boolean(geoPrefs.activeEpochId);
     return {
       activeJourneyCount: geoPrefs.activeJourneyIds.length,
-      showProvinces: geoPrefs.showProvinces,
-      showRoads: geoPrefs.showRoads,
-      showLinkedAreas: geoPrefs.showLinkedAreas,
+      activeEpochId: geoPrefs.activeEpochId || '',
+      showProvinces: hasEpoch,
+      showRefugeCities: Boolean(geoPrefs.showRefugeCities),
+      showRoads: Boolean(geoPrefs.showRoads),
+      roadsEra: geoPrefs.roadsEra || 'all',
+      showLinkedAreas: Boolean(geoPrefs.showLinkedAreas),
       customCount: activeCustomKeys.size
     };
   }
@@ -565,42 +692,93 @@ export function createMapRoutesController({
     return null;
   }
 
-  function renderProvincesOnMap() {
+  // ==========================================================================
+  // RENDERIZAÇÃO DAS CAMADAS NO LEAFLET
+  // ==========================================================================
+
+  function renderPoliticalEpochOnMap() {
     const map = getLeafletMap();
-    provincesLayer = clearLayerGroup(provincesLayer);
-    if (!map || !window.L || !geoPrefs.showProvinces) return;
+    epochLayer = clearLayerGroup(epochLayer);
+    if (!map || !window.L || !geoPrefs.activeEpochId) return;
 
-    const provinces = getRomanProvinces();
-    if (!provinces.length) return;
+    const epoch = getPoliticalEpochById(geoPrefs.activeEpochId);
+    const territories = epoch && Array.isArray(epoch.territories) ? epoch.territories : [];
+    if (!territories.length) return;
 
-    provincesLayer = window.L.layerGroup().addTo(map);
-    for (const prov of provinces) {
-      if (!Array.isArray(prov.polygon) || prov.polygon.length < 3) continue;
-      const poly = window.L.polygon(prov.polygon, {
-        color: prov.color || '#7f8c8d',
-        weight: 1.5,
-        opacity: 0.72,
-        fillColor: prov.color || '#7f8c8d',
-        fillOpacity: 0.14
+    epochLayer = window.L.layerGroup().addTo(map);
+    for (const terr of territories) {
+      if (!Array.isArray(terr.polygon) || terr.polygon.length < 3) continue;
+      const poly = window.L.polygon(terr.polygon, {
+        color: terr.color || '#64748b',
+        weight: 1.6,
+        opacity: 0.78,
+        fillColor: terr.color || '#64748b',
+        fillOpacity: 0.16
       });
-      poly.bindTooltip(
-        `<strong>Província: ${escapeHtml(prov.name)}</strong>` +
-        (prov.capital ? `<br>Capital: ${escapeHtml(prov.capital)}` : ''),
-        { sticky: true }
-      );
-      poly.addTo(provincesLayer);
+      const tipBits = [`<strong>${escapeHtml(terr.name)}</strong>`];
+      if (terr.capital) tipBits.push(`Sede/Ref.: ${escapeHtml(terr.capital)}`);
+      if (terr.note) tipBits.push(`<span style="font-size:11px;">${escapeHtml(terr.note)}</span>`);
+      poly.bindTooltip(tipBits.join('<br>'), { sticky: true });
+      poly.addTo(epochLayer);
 
-      if (Array.isArray(prov.labelAt) && prov.labelAt.length === 2) {
-        const lbl = window.L.marker(prov.labelAt, {
+      if (Array.isArray(terr.labelAt) && terr.labelAt.length === 2) {
+        const lbl = window.L.marker(terr.labelAt, {
           interactive: false,
           icon: window.L.divIcon({
             className: '',
-            html: `<div class="mrp-prov-label">${escapeHtml(prov.name)}</div>`,
+            html: `<div class="mrp-prov-label">${escapeHtml(terr.name)}</div>`,
             iconSize: null
           })
         });
-        lbl.addTo(provincesLayer);
+        lbl.addTo(epochLayer);
       }
+    }
+  }
+
+  function renderRefugeCitiesOnMap() {
+    const map = getLeafletMap();
+    refugeLayer = clearLayerGroup(refugeLayer);
+    if (!map || !window.L || !geoPrefs.showRefugeCities) return;
+
+    const cities = getRefugeCities();
+    if (!cities.length) return;
+
+    refugeLayer = window.L.layerGroup().addTo(map);
+    for (const city of cities) {
+      if (!Number.isFinite(city.lat) || !Number.isFinite(city.lng)) continue;
+      const marker = window.L.marker([city.lat, city.lng], {
+        zIndexOffset: 740,
+        icon: window.L.divIcon({
+          className: '',
+          html: '<div class="mrp-refuge-marker">&#128737;</div>',
+          iconSize: [24, 24],
+          iconAnchor: [12, 12]
+        })
+      });
+      marker.bindTooltip(
+        `<strong>Cidade de Refúgio: ${escapeHtml(city.name)}</strong><br>${escapeHtml(city.tribe)} • ${escapeHtml(city.side)}`,
+        { direction: 'top', offset: [0, -10] }
+      );
+
+      const popupHtml = `
+        <div style="font-size:12.5px;max-width:230px;">
+          <div style="font-weight:700;color:#0f766e;">&#128737; Cidade de Refúgio (Js 20)</div>
+          <div style="font-weight:700;font-size:13.5px;margin:2px 0;">${escapeHtml(city.name)}</div>
+          <div style="font-size:11.5px;opacity:0.78;">Tribo: ${escapeHtml(city.tribe)} • ${escapeHtml(city.side)}</div>
+          <div style="margin-top:4px;line-height:1.38;">${escapeHtml(city.note || '')}</div>
+          ${city.ref && typeof onOpenBibleRef === 'function'
+            ? `<button type="button" class="mrp-ref-chip" data-refuge-ref="1" style="margin-top:6px;">Abrir ${escapeHtml(city.ref.label)}</button>`
+            : ''}
+        </div>
+      `;
+      marker.bindPopup(popupHtml);
+      marker.on('popupopen', (e) => {
+        const btn = e.popup && e.popup.getElement && e.popup.getElement().querySelector('[data-refuge-ref]');
+        if (btn && city.ref && typeof onOpenBibleRef === 'function') {
+          btn.addEventListener('click', () => onOpenBibleRef(city.ref));
+        }
+      });
+      marker.addTo(refugeLayer);
     }
   }
 
@@ -609,20 +787,22 @@ export function createMapRoutesController({
     roadsLayer = clearLayerGroup(roadsLayer);
     if (!map || !window.L || !geoPrefs.showRoads) return;
 
-    const roads = getRomanRoads();
+    const roads = getAncientRoads({ era: geoPrefs.roadsEra || 'all' });
     if (!roads.length) return;
 
     roadsLayer = window.L.layerGroup().addTo(map);
     for (const road of roads) {
       if (!Array.isArray(road.coords) || road.coords.length < 2) continue;
+      const isOt = road.era === 'ot';
       const line = window.L.polyline(road.coords, {
-        color: '#9b5926',
-        weight: 2.8,
-        opacity: 0.82,
-        dashArray: '4, 4'
+        color: isOt ? '#854d0e' : '#9b5926',
+        weight: isOt ? 3.0 : 2.6,
+        opacity: 0.84,
+        dashArray: isOt ? '6, 5' : '3, 5'
       });
       line.bindTooltip(
         `<strong>${escapeHtml(road.name)}</strong>` +
+        `<br><span style="font-size:10.5px;opacity:0.8;">${isOt ? 'Rota do Antigo Testamento' : 'Estrada Romana (NT)'}</span>` +
         (road.note ? `<br><span style="font-size:11px;">${escapeHtml(road.note)}</span>` : ''),
         { sticky: true }
       );
@@ -641,12 +821,13 @@ export function createMapRoutesController({
     linkedAreasLayer = window.L.geoJSON(fc, {
       style: (feature) => {
         const ft = normalizeAscii(feature && feature.properties && (feature.properties.featureType || feature.properties.title || ''));
-        const isWater = /river|sea|lake|water|brook|stream|mar|rio/.test(ft);
+        const isWater = (feature && feature.properties && feature.properties.kind === 'water') ||
+          /river|sea|lake|water|brook|stream|mar|rio/.test(ft);
         return {
-          color: isWater ? '#1f78b4' : '#2d7a5f',
+          color: isWater ? '#0284c7' : '#2d7a5f',
           weight: isWater ? 2.5 : 1.5,
           opacity: 0.78,
-          fillColor: isWater ? '#38a3dc' : '#45a884',
+          fillColor: isWater ? '#38bdf8' : '#45a884',
           fillOpacity: isWater ? 0.22 : 0.12
         };
       },
@@ -704,28 +885,32 @@ export function createMapRoutesController({
 
       const color = journey.color || '#2561a0';
       const stops = journey.stops;
+      const isTraditional = Boolean(journey.isTraditional);
 
-      // Desenha cada segmento diferenciando terra (sólido) e mar (tracejado)
       for (let i = 1; i < stops.length; i++) {
         const prev = stops[i - 1];
         const cur = stops[i];
         if (!Number.isFinite(prev.lat) || !Number.isFinite(cur.lat)) continue;
 
         const isSea = cur.mode === 'sea';
+        const segStats = computeJourneySegmentStats(prev, cur);
+        const dashArray = isSea ? '8, 7' : (isTraditional ? '3, 7' : null);
+
         const seg = window.L.polyline([[prev.lat, prev.lng], [cur.lat, cur.lng]], {
           color,
-          weight: isSea ? 3.0 : 3.8,
-          opacity: 0.88,
-          dashArray: isSea ? '8, 7' : null
+          weight: isSea ? 3.0 : (isTraditional ? 3.2 : 3.8),
+          opacity: isTraditional ? 0.78 : 0.88,
+          dashArray
         });
+
+        const distTag = segStats ? ` • ${segStats.routeKmLabel} (${segStats.primaryTimeLabel})` : '';
         seg.bindTooltip(
-          `${escapeHtml(journey.shortName)} • ${isSea ? '⚓ Mar' : '🥾 Terra'}: ${escapeHtml(prev.name)} &rarr; ${escapeHtml(cur.name)}`,
+          `${escapeHtml(journey.shortName)} • ${isSea ? '⚓ Mar' : '🥾 Terra'}: ${escapeHtml(prev.name)} &rarr; ${escapeHtml(cur.name)}${escapeHtml(distTag)}`,
           { sticky: true }
         );
         seg.addTo(routesLayer);
       }
 
-      // Desenha marcadores numerados para todas as paradas
       stops.forEach((stop, idx) => {
         if (!Number.isFinite(stop.lat) || !Number.isFinite(stop.lng)) return;
         const isFocused = journey.id === inspectedJourneyId && idx === inspectedStopIndex;
@@ -741,12 +926,12 @@ export function createMapRoutesController({
           })
         });
 
-        const actsTxt = Array.isArray(stop.acts) && stop.acts.length
+        const refsTxt = Array.isArray(stop.acts) && stop.acts.length
           ? stop.acts.map((a) => a.label).join(', ')
           : '';
         marker.bindTooltip(
           `<strong>${stop.seq}. ${escapeHtml(stop.name)}</strong>` +
-          (actsTxt ? ` (${escapeHtml(actsTxt)})` : ''),
+          (refsTxt ? ` (${escapeHtml(refsTxt)})` : ''),
           { direction: 'top', offset: [0, -10] }
         );
 
@@ -757,24 +942,27 @@ export function createMapRoutesController({
           if (lastDrawerEl && !lastDrawerEl.classList.contains('hidden')) {
             renderRoutesDrawer(lastDrawerEl);
           } else {
-            const firstAct = Array.isArray(stop.acts) && stop.acts[0] ? stop.acts[0] : null;
+            const firstRef = Array.isArray(stop.acts) && stop.acts[0] ? stop.acts[0] : null;
+            const prevStop = idx > 0 ? stops[idx - 1] : null;
+            const segStats = prevStop ? computeJourneySegmentStats(prevStop, stop) : null;
             const popupHtml = `
-              <div style="font-size:12.5px;max-width:240px;">
+              <div style="font-size:12.5px;max-width:250px;">
                 <div style="font-weight:700;color:${escapeHtml(color)};">${escapeHtml(journey.shortName)} • #${stop.seq}</div>
                 <div style="font-weight:700;font-size:13.5px;margin:2px 0;">${escapeHtml(stop.name)}</div>
-                <div style="font-size:11.5px;opacity:0.75;">Província: ${escapeHtml(stop.province || '—')}${actsTxt ? ` • ${escapeHtml(actsTxt)}` : ''}</div>
+                <div style="font-size:11.5px;opacity:0.78;">${escapeHtml(stop.province || 'Região bíblica')}${refsTxt ? ` • ${escapeHtml(refsTxt)}` : ''}</div>
+                ${segStats ? `<div style="font-size:11px;color:#0f766e;margin-top:3px;">Trecho anterior: ${escapeHtml(segStats.routeKmLabel)} (${escapeHtml(segStats.primaryTimeLabel)})</div>` : ''}
                 <div style="margin-top:4px;line-height:1.38;">${escapeHtml(stop.note || '')}</div>
-                ${firstAct && typeof onOpenBibleRef === 'function'
-                  ? `<button type="button" class="mrp-ref-chip" data-popup-act="1" style="margin-top:6px;">Abrir ${escapeHtml(firstAct.label)}</button>`
+                ${firstRef && typeof onOpenBibleRef === 'function'
+                  ? `<button type="button" class="mrp-ref-chip" data-popup-act="1" style="margin-top:6px;">Abrir ${escapeHtml(firstRef.label)}</button>`
                   : ''}
               </div>
             `;
             marker.bindPopup(popupHtml).openPopup();
             marker.once('popupopen', (e) => {
               const btn = e.popup && e.popup.getElement && e.popup.getElement().querySelector('[data-popup-act]');
-              if (btn && firstAct) {
+              if (btn && firstRef) {
                 btn.addEventListener('click', () => {
-                  onOpenBibleRef(firstAct);
+                  onOpenBibleRef(firstRef);
                 });
               }
             });
@@ -787,12 +975,17 @@ export function createMapRoutesController({
   }
 
   function syncAllLeafletLayers() {
-    renderProvincesOnMap();
+    renderPoliticalEpochOnMap();
+    renderRefugeCitiesOnMap();
     renderRoadsOnMap();
     renderLinkedAreasOnMap();
     renderCustomGeoLayersOnMap();
     renderJourneysOnMap();
   }
+
+  // ==========================================================================
+  // AÇÕES E CONTROLES DE ESTADO
+  // ==========================================================================
 
   function fitMapToJourney(journey) {
     const map = getLeafletMap();
@@ -801,20 +994,67 @@ export function createMapRoutesController({
       .filter((s) => Number.isFinite(s.lat) && Number.isFinite(s.lng))
       .map((s) => [s.lat, s.lng]);
     if (coords.length > 1) {
-      map.fitBounds(coords, { padding: [36, 36], maxZoom: 7 });
+      map.fitBounds(coords, { padding: [36, 36], maxZoom: 8 });
     } else if (coords.length === 1) {
       map.setView(coords[0], 6, { animate: true });
     }
   }
 
+  function fitMapToEpoch(epoch) {
+    const map = getLeafletMap();
+    if (!map || !window.L || !epoch || !Array.isArray(epoch.territories)) return;
+    const pts = [];
+    for (const t of epoch.territories) {
+      for (const pair of t.polygon || []) {
+        if (Array.isArray(pair) && pair.length >= 2 && Number.isFinite(pair[0]) && Number.isFinite(pair[1])) {
+          pts.push([pair[0], pair[1]]);
+        }
+      }
+    }
+    if (pts.length > 2) {
+      map.fitBounds(pts, { padding: [26, 26], maxZoom: 8 });
+    }
+  }
+
+  function setActiveEpoch(epochId, { fitBounds = true } = {}) {
+    const clean = String(epochId || '').trim();
+    const nextEpoch = geoPrefs.activeEpochId === clean ? '' : clean;
+    geoPrefs = saveGeoLayersPrefs({ activeEpochId: nextEpoch });
+    renderPoliticalEpochOnMap();
+    if (nextEpoch && fitBounds) {
+      const ep = getPoliticalEpochById(nextEpoch);
+      if (ep) fitMapToEpoch(ep);
+    }
+    onStateChanged();
+  }
+
   function toggleProvinces() {
-    geoPrefs = saveGeoLayersPrefs({ showProvinces: !geoPrefs.showProvinces });
-    renderProvincesOnMap();
+    setActiveEpoch(geoPrefs.activeEpochId ? '' : 'roman_empire', { fitBounds: true });
+  }
+
+  function toggleRefugeCities() {
+    const next = !geoPrefs.showRefugeCities;
+    geoPrefs = saveGeoLayersPrefs({ showRefugeCities: next });
+    renderRefugeCitiesOnMap();
+    if (next) {
+      const map = getLeafletMap();
+      const cities = getRefugeCities();
+      if (map && window.L && cities.length > 1) {
+        map.fitBounds(cities.map((c) => [c.lat, c.lng]), { padding: [40, 40], maxZoom: 8 });
+      }
+    }
     onStateChanged();
   }
 
   function toggleRoads() {
     geoPrefs = saveGeoLayersPrefs({ showRoads: !geoPrefs.showRoads });
+    renderRoadsOnMap();
+    onStateChanged();
+  }
+
+  function setRoadsEra(era) {
+    const valid = era === 'ot' || era === 'nt' ? era : 'all';
+    geoPrefs = saveGeoLayersPrefs({ roadsEra: valid, showRoads: true });
     renderRoadsOnMap();
     onStateChanged();
   }
@@ -826,7 +1066,7 @@ export function createMapRoutesController({
     if (geoPrefs.showLinkedAreas && (!fc.features || !fc.features.length)) {
       eventBus.emit(
         EVENTS.TOAST,
-        'Baixe "Contornos reais de rios, mares e regiões" em Rotas → Offline para exibir polígonos detalhados.'
+        'Baixe "Gazetteer Linked Places completo" em Rotas → Offline para exibir áreas adicionais.'
       );
     }
     onStateChanged();
@@ -858,6 +1098,14 @@ export function createMapRoutesController({
     onStateChanged();
   }
 
+  function clearAllJourneys() {
+    geoPrefs = saveGeoLayersPrefs({ activeJourneyIds: [] });
+    inspectedJourneyId = '';
+    inspectedStopIndex = 0;
+    renderJourneysOnMap();
+    onStateChanged();
+  }
+
   function activateJourneyStop(journeyId, stopIndex = 0, { fitStop = true } = {}) {
     const journey = getPaulJourneyById(journeyId);
     if (!journey || !Array.isArray(journey.stops) || !journey.stops.length) return;
@@ -872,6 +1120,9 @@ export function createMapRoutesController({
     inspectedJourneyId = journeyId;
     inspectedStopIndex = safeIdx;
     drawerTab = 'journeys';
+    if (selectedEra !== 'all' && journey.era && selectedEra !== journey.era) {
+      selectedEra = journey.era;
+    }
 
     renderJourneysOnMap();
     const stop = journey.stops[safeIdx];
@@ -914,8 +1165,15 @@ export function createMapRoutesController({
     }
   }
 
+  // ==========================================================================
+  // RENDERIZAÇÃO DAS 3 SUB-ABAS DA GAVETA
+  // ==========================================================================
+
   function renderJourneysTabHtml() {
-    const journeys = getPaulJourneys();
+    const allList = getAllJourneys({ era: 'all' });
+    const eras = getRouteEras();
+    const visibleJourneys = getAllJourneys({ era: selectedEra });
+
     const markerInfo = getMarkerInfo();
     const suggested = markerInfo && markerInfo.book
       ? findJourneysForChapter(markerInfo.book, markerInfo.chapter)
@@ -925,40 +1183,54 @@ export function createMapRoutesController({
     const suggestHtml = inactiveSuggested.length
       ? `
         <div class="mrp-suggest-banner">
-          <span><strong>Viagem ligada a este capítulo:</strong> ${escapeHtml(inactiveSuggested.map((j) => j.shortName).join(', '))}</span>
+          <span><strong>Rota ligada a este capítulo:</strong> ${escapeHtml(inactiveSuggested.slice(0, 2).map((j) => j.shortName).join(', '))}</span>
           <button type="button" class="mrp-btn-primary-sm" data-mrp-activate-suggested="1">Ativar no mapa</button>
         </div>
       `
       : '';
 
-    const layersBarHtml = `
-      <div class="mrp-layer-toggles">
-        <button type="button" class="mrp-toggle-chip${geoPrefs.showProvinces ? ' is-active' : ''}" data-mrp-toggle="provinces">
-          <span>${geoPrefs.showProvinces ? '&#9745;' : '&#9744;'}</span>
-          <span>Províncias Romanas</span>
-        </button>
-        <button type="button" class="mrp-toggle-chip${geoPrefs.showRoads ? ' is-active' : ''}" data-mrp-toggle="roads">
-          <span>${geoPrefs.showRoads ? '&#9745;' : '&#9744;'}</span>
-          <span>Estradas Antigas</span>
-        </button>
-        <button type="button" class="mrp-toggle-chip${geoPrefs.showLinkedAreas ? ' is-active' : ''}" data-mrp-toggle="linkedAreas">
-          <span>${geoPrefs.showLinkedAreas ? '&#9745;' : '&#9744;'}</span>
-          <span>Áreas Linked Places</span>
-        </button>
-      </div>
-    `;
+    const eraChipsHtml = eras.length
+      ? `
+        <div class="mrp-era-bar" id="mrp-era-bar">
+          <button type="button" class="mrp-era-chip${selectedEra === 'all' ? ' is-active' : ''}" data-mrp-era="all">Todas (${allList.length})</button>
+          ${eras.map((er) => {
+            const cnt = allList.filter((j) => j.era === er.id).length;
+            if (!cnt) return '';
+            return (
+              `<button type="button" class="mrp-era-chip${selectedEra === er.id ? ' is-active' : ''}" data-mrp-era="${escapeHtml(er.id)}">` +
+                `<span>${escapeHtml(er.icon || '')}</span>` +
+                `<span>${escapeHtml(er.shortLabel || er.label)} (${cnt})</span>` +
+              '</button>'
+            );
+          }).join('')}
+        </div>
+      `
+      : '';
+
+    const activeBarHtml = geoPrefs.activeJourneyIds.length > 0
+      ? `
+        <div class="mrp-layer-toggles" style="justify-content:space-between;">
+          <span class="mrp-sec-lbl">${geoPrefs.activeJourneyIds.length} ${geoPrefs.activeJourneyIds.length === 1 ? 'rota ativa' : 'rotas ativas'} no mapa</span>
+          <button type="button" class="mrp-btn-danger-sm" id="mrp-clear-journeys">Limpar rotas</button>
+        </div>
+      `
+      : '';
 
     const journeyCardsHtml = `
       <div class="mrp-journey-grid">
-        ${journeys.map((j) => {
+        ${visibleJourneys.map((j) => {
           const isAct = geoPrefs.activeJourneyIds.includes(j.id);
+          const tot = computeJourneyTotalStats(j);
+          const rangeTxt = j.scriptureRange || j.actsRange || '';
           return `
             <button type="button" class="mrp-journey-card${isAct ? ' is-active' : ''}" style="--mrp-color:${escapeHtml(j.color)};" data-mrp-journey="${escapeHtml(j.id)}">
               <div class="mrp-journey-head">
                 <span class="mrp-journey-name">${escapeHtml(j.name)}</span>
                 <span class="mrp-journey-badge">${isAct ? 'ON' : `${j.stops.length} par.`}</span>
               </div>
-              <div class="mrp-journey-sub">${escapeHtml(j.period)} • ${escapeHtml(j.actsRange)}</div>
+              <div class="mrp-journey-sub">
+                ${escapeHtml(j.period)}${rangeTxt ? ` • ${escapeHtml(rangeTxt)}` : ''}${tot && tot.label ? ` • ${escapeHtml(tot.label)}` : ''}
+              </div>
             </button>
           `;
         }).join('')}
@@ -967,9 +1239,10 @@ export function createMapRoutesController({
 
     const legendHtml = `
       <div class="mrp-legend-row">
-        <span><span class="mrp-legend-line"></span>Trecho terrestre</span>
-        <span><span class="mrp-legend-line mrp-legend-line--sea"></span>Travessia marítima</span>
-        <span><span class="mrp-legend-line mrp-legend-line--road mrp-legend-line--sea"></span>Estrada romana</span>
+        <span><span class="mrp-legend-line"></span>Terra</span>
+        <span><span class="mrp-legend-line mrp-legend-line--sea"></span>Mar</span>
+        <span><span class="mrp-legend-line mrp-legend-line--trad"></span>Rota tradicional (debatida)</span>
+        <span><span class="mrp-legend-line mrp-legend-line--road mrp-legend-line--sea"></span>Estrada antiga</span>
       </div>
     `;
 
@@ -979,16 +1252,20 @@ export function createMapRoutesController({
     if (activeJourney && Array.isArray(activeJourney.stops) && activeJourney.stops.length) {
       const stopIdx = Math.max(0, Math.min(inspectedStopIndex, activeJourney.stops.length - 1));
       const stop = activeJourney.stops[stopIdx];
+      const prevStop = stopIdx > 0 ? activeJourney.stops[stopIdx - 1] : null;
+      const segStats = prevStop ? computeJourneySegmentStats(prevStop, stop) : null;
+      const totStats = computeJourneyTotalStats(activeJourney);
+
       const modeLabel = stop.mode === 'sea'
         ? '⚓ Chegada por mar'
         : (stop.mode === 'land' ? '🥾 Chegada por terra' : '🚩 Ponto de partida');
 
-      const actsChips = (stop.acts || []).map((ref) => (
+      const refsChips = (stop.acts || []).map((ref) => (
         `<button type="button" class="mrp-ref-chip" data-mrp-ref="${ref.book}:${ref.chapter}:${ref.verse}">&#128214; ${escapeHtml(ref.label)}</button>`
       )).join('');
 
       const writtenHereChips = (stop.lettersWrittenHere || []).map((ref) => (
-        `<button type="button" class="mrp-letter-chip" data-mrp-ref="${ref.book}:${ref.chapter}:${ref.verse}">&#9993; Escrita aqui: ${escapeHtml(ref.label)}</button>`
+        `<button type="button" class="mrp-letter-chip" data-mrp-ref="${ref.book}:${ref.chapter}:${ref.verse}">&#9993; Escrito aqui: ${escapeHtml(ref.label)}</button>`
       )).join('');
 
       const addressedChips = (stop.lettersAddressed || []).map((ref) => (
@@ -999,8 +1276,8 @@ export function createMapRoutesController({
         `<button type="button" class="mrp-person-chip" data-mrp-companion-idx="${idx}" title="${escapeHtml(c.note || '')}">&#128100; ${escapeHtml(c.name)}</button>`
       )).join('');
 
-      const journeyLettersChips = (activeJourney.lettersWritten || []).map((ref) => (
-        `<button type="button" class="mrp-letter-chip" data-mrp-ref="${ref.book}:${ref.chapter}:${ref.verse}">&#9993; ${escapeHtml(ref.label)}</button>`
+      const keyPassagesChips = (activeJourney.lettersWritten || []).map((ref) => (
+        `<button type="button" class="mrp-letter-chip" data-mrp-ref="${ref.book}:${ref.chapter}:${ref.verse}">&#128214; ${escapeHtml(ref.label)}</button>`
       )).join('');
 
       const stopsStrip = activeJourney.stops.map((st, idx) => (
@@ -1014,7 +1291,9 @@ export function createMapRoutesController({
           <div class="mrp-tour-head">
             <div>
               <strong style="font-size:13.5px;">${escapeHtml(activeJourney.name)}</strong>
-              <span style="font-size:11.5px;color:var(--map-muted);margin-left:6px;">${escapeHtml(activeJourney.period)}</span>
+              <span style="font-size:11.5px;color:var(--map-muted);margin-left:6px;">
+                ${escapeHtml(activeJourney.period)}${totStats && totStats.label ? ` • ${escapeHtml(totStats.label)}` : ''}
+              </span>
             </div>
             <div class="mrp-tour-nav">
               <button type="button" class="mrp-btn-sm" id="mrp-prev-stop"${stopIdx <= 0 ? ' disabled' : ''}>&lsaquo; Ant.</button>
@@ -1024,34 +1303,45 @@ export function createMapRoutesController({
             </div>
           </div>
 
+          ${activeJourney.isTraditional
+            ? '<div><span class="mrp-trad-badge">&#9888; Rota tradicional — vários acampamentos possuem hipóteses alternativas debatidas</span></div>'
+            : ''}
+
           <div class="mrp-stops-strip" id="mrp-stops-strip">${stopsStrip}</div>
 
           <div class="mrp-stop-detail">
             <div class="mrp-stop-title">
               <span>${stop.seq}. ${escapeHtml(stop.name)}</span>
-              <span class="mrp-journey-badge">${escapeHtml(stop.province || 'Império Romano')}</span>
+              <span class="mrp-journey-badge">${escapeHtml(stop.province || 'Região bíblica')}</span>
               <span class="mrp-journey-badge">${escapeHtml(modeLabel)}</span>
             </div>
+            ${segStats ? `
+              <div>
+                <span class="mrp-dist-pill">
+                  &#128207; De ${escapeHtml(prevStop.name)}: ~${escapeHtml(segStats.routeKmLabel)} • ${escapeHtml(segStats.primaryTimeLabel)} (~${segStats.stadia.toLocaleString('pt-BR')} estádios)
+                </span>
+              </div>
+            ` : ''}
             <div class="mrp-stop-note">${escapeHtml(stop.note || '')}</div>
-            ${(actsChips || writtenHereChips || addressedChips)
-              ? `<div class="mrp-chips-row">${actsChips}${writtenHereChips}${addressedChips}</div>`
+            ${(refsChips || writtenHereChips || addressedChips)
+              ? `<div class="mrp-chips-row">${refsChips}${writtenHereChips}${addressedChips}</div>`
               : ''}
             <div class="mrp-chips-row">
-              <button type="button" class="mrp-btn-sm" id="mrp-focus-stop-place">&#128205; Ficha e mapa desta cidade</button>
+              <button type="button" class="mrp-btn-sm" id="mrp-focus-stop-place">&#128205; Ficha e mapa desta localidade</button>
             </div>
           </div>
 
           ${companionsChips ? `
             <div>
-              <div class="mrp-sec-lbl" style="margin-bottom:4px;">Companheiros desta viagem</div>
+              <div class="mrp-sec-lbl" style="margin-bottom:4px;">Personagens desta rota</div>
               <div class="mrp-chips-row">${companionsChips}</div>
             </div>
           ` : ''}
 
-          ${journeyLettersChips ? `
+          ${keyPassagesChips ? `
             <div>
-              <div class="mrp-sec-lbl" style="margin-bottom:4px;">Cartas ligadas a esta viagem</div>
-              <div class="mrp-chips-row">${journeyLettersChips}</div>
+              <div class="mrp-sec-lbl" style="margin-bottom:4px;">Passagens e escritos ligados</div>
+              <div class="mrp-chips-row">${keyPassagesChips}</div>
             </div>
           ` : ''}
         </div>
@@ -1060,10 +1350,72 @@ export function createMapRoutesController({
 
     return `
       ${suggestHtml}
-      ${layersBarHtml}
+      ${eraChipsHtml}
+      ${activeBarHtml}
       ${journeyCardsHtml}
       ${legendHtml}
       ${tourHtml}
+    `;
+  }
+
+  function renderEpochsTabHtml() {
+    const epochs = getPoliticalEpochs();
+    const refugeCount = getRefugeCities().length;
+
+    const epochsCardsHtml = epochs.map((ep) => {
+      const isAct = geoPrefs.activeEpochId === ep.id;
+      const count = Array.isArray(ep.territories) ? ep.territories.length : 0;
+      return `
+        <button type="button" class="mrp-epoch-card${isAct ? ' is-active' : ''}" data-mrp-epoch="${escapeHtml(ep.id)}">
+          <div class="mrp-journey-head">
+            <span class="mrp-journey-name">${isAct ? '&#9679;' : '&#9675;'} ${escapeHtml(ep.name)}</span>
+            <span class="mrp-journey-badge">${isAct ? 'ATIVA' : `${count} áreas`}</span>
+          </div>
+          <div class="mrp-journey-sub">${escapeHtml(ep.period || '')}${ep.scripture ? ` • ${escapeHtml(ep.scripture)}` : ''}</div>
+          ${ep.summary ? `<div class="mrp-journey-sub">${escapeHtml(ep.summary)}</div>` : ''}
+        </button>
+      `;
+    }).join('');
+
+    const roadsControlsHtml = `
+      <div class="mrp-pkg-card">
+        <div class="mrp-sec-lbl">Estradas Comerciais e Imperiais (AT e NT)</div>
+        <div class="mrp-layer-toggles">
+          <button type="button" class="mrp-toggle-chip${geoPrefs.showRoads ? ' is-active' : ''}" data-mrp-toggle="roads">
+            <span>${geoPrefs.showRoads ? '&#9745;' : '&#9744;'}</span>
+            <span>Mostrar Estradas Antigas</span>
+          </button>
+          <button type="button" class="mrp-btn-sm${geoPrefs.showRoads && geoPrefs.roadsEra === 'all' ? ' mrp-btn-primary-sm' : ''}" data-mrp-road-era="all">Todas (AT+NT)</button>
+          <button type="button" class="mrp-btn-sm${geoPrefs.showRoads && geoPrefs.roadsEra === 'ot' ? ' mrp-btn-primary-sm' : ''}" data-mrp-road-era="ot">Só AT (Patriarcas/Reis)</button>
+          <button type="button" class="mrp-btn-sm${geoPrefs.showRoads && geoPrefs.roadsEra === 'nt' ? ' mrp-btn-primary-sm' : ''}" data-mrp-road-era="nt">Só NT (Romanas)</button>
+        </div>
+      </div>
+    `;
+
+    const extraLayersHtml = `
+      <div class="mrp-pkg-card">
+        <div class="mrp-sec-lbl">Camadas Especiais e GeoJSON</div>
+        <div class="mrp-layer-toggles">
+          <button type="button" class="mrp-toggle-chip${geoPrefs.showRefugeCities ? ' is-active' : ''}" data-mrp-toggle="refuge">
+            <span>${geoPrefs.showRefugeCities ? '&#9745;' : '&#9744;'}</span>
+            <span>&#128737; 6 Cidades de Refúgio (${refugeCount || 6}, Js 20)</span>
+          </button>
+          <button type="button" class="mrp-toggle-chip${geoPrefs.showLinkedAreas ? ' is-active' : ''}" data-mrp-toggle="linkedAreas">
+            <span>${geoPrefs.showLinkedAreas ? '&#9745;' : '&#9744;'}</span>
+            <span>Áreas Linked Places / OpenBible</span>
+          </button>
+        </div>
+      </div>
+    `;
+
+    return `
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+        <span class="mrp-sec-lbl">Mapa Político por Época (selecione 1 por vez)</span>
+        ${geoPrefs.activeEpochId ? '<button type="button" class="mrp-btn-danger-sm" id="mrp-clear-epoch">Ocultar época</button>' : ''}
+      </div>
+      ${epochsCardsHtml}
+      ${roadsControlsHtml}
+      ${extraLayersHtml}
     `;
   }
 
@@ -1080,7 +1432,7 @@ export function createMapRoutesController({
       <div class="mrp-storage-summary">
         <div>
           <strong>Armazenamento local salvo:</strong> ${escapeHtml(offlineStatus.formattedTotal)}
-          ${offlineStatus.cachedMediaCount > 0 ? ` • ${offlineStatus.cachedMediaCount} imagem(ns) (${escapeHtml(offlineStatus.cachedMediaFormatted)})` : ''}
+          ${offlineStatus.cachedMediaCount > 0 ? ` • ${offlineStatus.cachedMediaCount} foto(s) (${escapeHtml(offlineStatus.cachedMediaFormatted)})` : ''}
         </div>
         ${offlineStatus.totalBytes > 0
           ? '<button type="button" class="mrp-btn-danger-sm" id="mrp-clear-all-offline">Limpar tudo</button>'
@@ -1164,21 +1516,28 @@ export function createMapRoutesController({
     if (!drawerEl) return;
     lastDrawerEl = drawerEl;
 
+    const totalRoutes = getAllJourneys({ era: 'all' }).length;
     const savedCount = offlineStatus
       ? offlineStatus.packages.filter((p) => p.downloaded).length + offlineStatus.customGeoLayers.length
       : 0;
+    const epochActiveObj = geoPrefs.activeEpochId ? getPoliticalEpochById(geoPrefs.activeEpochId) : null;
 
     drawerEl.innerHTML = `
       <div class="mrp-tabs">
         <button type="button" class="mrp-tab-btn${drawerTab === 'journeys' ? ' is-active' : ''}" data-mrp-tab="journeys">
-          &#128506; Viagens de Paulo (${geoPrefs.activeJourneyIds.length}/4)
+          &#128506; Rotas (${geoPrefs.activeJourneyIds.length}/${totalRoutes || 18})
+        </button>
+        <button type="button" class="mrp-tab-btn${drawerTab === 'epochs' ? ' is-active' : ''}" data-mrp-tab="epochs">
+          &#127963; Épocas${epochActiveObj ? ` (${escapeHtml(epochActiveObj.shortName)})` : ''}
         </button>
         <button type="button" class="mrp-tab-btn${drawerTab === 'offline' ? ' is-active' : ''}" data-mrp-tab="offline">
-          &#11015; Dados Offline${savedCount > 0 ? ` (${savedCount})` : ''}
+          &#11015; Offline${savedCount > 0 ? ` (${savedCount})` : ''}
         </button>
       </div>
       <div class="mrp-scroll" id="mrp-scroll-body">
-        ${drawerTab === 'offline' ? renderOfflineTabHtml() : renderJourneysTabHtml()}
+        ${drawerTab === 'offline'
+          ? renderOfflineTabHtml()
+          : (drawerTab === 'epochs' ? renderEpochsTabHtml() : renderJourneysTabHtml())}
       </div>
     `;
 
@@ -1193,6 +1552,26 @@ export function createMapRoutesController({
     });
 
     if (drawerTab === 'journeys') {
+      const eraBar = drawerEl.querySelector('#mrp-era-bar');
+      if (eraBar) {
+        if (eraBarScrollLeft > 0) eraBar.scrollLeft = eraBarScrollLeft;
+        eraBar.addEventListener('scroll', () => {
+          eraBarScrollLeft = eraBar.scrollLeft;
+        }, { passive: true });
+        eraBar.addEventListener('click', (ev) => {
+          const chip = ev.target.closest('[data-mrp-era]');
+          if (!chip) return;
+          eraBarScrollLeft = eraBar.scrollLeft;
+          selectedEra = chip.getAttribute('data-mrp-era') || 'all';
+          renderRoutesDrawer(drawerEl);
+        });
+      }
+
+      drawerEl.querySelector('#mrp-clear-journeys')?.addEventListener('click', () => {
+        clearAllJourneys();
+        renderRoutesDrawer(drawerEl);
+      });
+
       drawerEl.querySelector('[data-mrp-activate-suggested]')?.addEventListener('click', () => {
         const markerInfo = getMarkerInfo();
         const suggested = markerInfo && markerInfo.book
@@ -1203,16 +1582,6 @@ export function createMapRoutesController({
           fitMapToJourney(suggested[0]);
           renderRoutesDrawer(drawerEl);
         }
-      });
-
-      drawerEl.querySelectorAll('[data-mrp-toggle]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          const kind = btn.getAttribute('data-mrp-toggle');
-          if (kind === 'provinces') toggleProvinces();
-          else if (kind === 'roads') toggleRoads();
-          else if (kind === 'linkedAreas') toggleLinkedAreas();
-          renderRoutesDrawer(drawerEl);
-        });
       });
 
       drawerEl.querySelectorAll('[data-mrp-journey]').forEach((btn) => {
@@ -1250,7 +1619,7 @@ export function createMapRoutesController({
           if (!stop || typeof onJumpToPlace !== 'function') return;
           onCloseDrawer();
           onJumpToPlace({
-            name: stop.name.replace(/\s*\(Retorno\)\s*$/i, '').trim(),
+            name: stop.name.replace(/\s*\([^)]*\)\s*$/i, '').trim(),
             nameEn: stop.nameEn || stop.name,
             lat: stop.lat,
             lng: stop.lng,
@@ -1277,7 +1646,41 @@ export function createMapRoutesController({
       return;
     }
 
-    // Eventos da sub-aba Offline / Downloads
+    if (drawerTab === 'epochs') {
+      drawerEl.querySelector('#mrp-clear-epoch')?.addEventListener('click', () => {
+        setActiveEpoch('', { fitBounds: false });
+        renderRoutesDrawer(drawerEl);
+      });
+
+      drawerEl.querySelectorAll('[data-mrp-epoch]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const epId = btn.getAttribute('data-mrp-epoch') || '';
+          setActiveEpoch(epId, { fitBounds: true });
+          renderRoutesDrawer(drawerEl);
+        });
+      });
+
+      drawerEl.querySelectorAll('[data-mrp-road-era]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const rEra = btn.getAttribute('data-mrp-road-era') || 'all';
+          setRoadsEra(rEra);
+          renderRoutesDrawer(drawerEl);
+        });
+      });
+
+      drawerEl.querySelectorAll('[data-mrp-toggle]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const kind = btn.getAttribute('data-mrp-toggle');
+          if (kind === 'roads') toggleRoads();
+          else if (kind === 'refuge') toggleRefugeCities();
+          else if (kind === 'linkedAreas') toggleLinkedAreas();
+          renderRoutesDrawer(drawerEl);
+        });
+      });
+      return;
+    }
+
+    // Sub-aba Offline / Downloads
     if (!offlineStatus) {
       refreshOfflineStatusAndRedraw();
       return;
@@ -1316,7 +1719,7 @@ export function createMapRoutesController({
           });
           downloadingIds.delete(pkgId);
           eventBus.emit(EVENTS.TOAST, `Pacote salvo offline (${formatBytes(res.sizeBytes)}).`);
-          if (pkgId === 'openbible_geom' || pkgId === 'lpf_full') {
+          if (pkgId === 'lpf_full') {
             if (!geoPrefs.showLinkedAreas) {
               geoPrefs = saveGeoLayersPrefs({ showLinkedAreas: true });
             }
@@ -1401,16 +1804,27 @@ export function createMapRoutesController({
 
   function renderLayersMenuExtras(containerEl) {
     if (!containerEl) return;
+    const epochs = getPoliticalEpochs();
     const section = document.createElement('div');
     section.innerHTML = `
-      <div class="map-layers-heading" style="margin-top:6px;">Império Romano e GeoJSON</div>
-      <button type="button" class="map-layer-opt${geoPrefs.showProvinces ? ' is-active' : ''}" data-mrp-pop-toggle="provinces">
-        <span>${geoPrefs.showProvinces ? '&#9745;' : '&#9744;'}</span>
-        <span>Províncias Romanas (séc. I)</span>
+      <div class="map-layers-heading" style="margin-top:6px;">Época Política</div>
+      ${epochs.map((ep) => {
+        const isAct = geoPrefs.activeEpochId === ep.id;
+        return (
+          `<button type="button" class="map-layer-opt${isAct ? ' is-active' : ''}" data-mrp-pop-epoch="${escapeHtml(ep.id)}">` +
+            `<span>${isAct ? '&#9679;' : '&#9675;'}</span>` +
+            `<span>${escapeHtml(ep.shortName)}</span>` +
+          '</button>'
+        );
+      }).join('')}
+      <div class="map-layers-heading" style="margin-top:6px;">Camadas Históricas</div>
+      <button type="button" class="map-layer-opt${geoPrefs.showRefugeCities ? ' is-active' : ''}" data-mrp-pop-toggle="refuge">
+        <span>${geoPrefs.showRefugeCities ? '&#9745;' : '&#9744;'}</span>
+        <span>6 Cidades de Refúgio (Js 20)</span>
       </button>
       <button type="button" class="map-layer-opt${geoPrefs.showRoads ? ' is-active' : ''}" data-mrp-pop-toggle="roads">
         <span>${geoPrefs.showRoads ? '&#9745;' : '&#9744;'}</span>
-        <span>Estradas Romanas antigas</span>
+        <span>Estradas Antigas (AT/NT)</span>
       </button>
       <button type="button" class="map-layer-opt${geoPrefs.showLinkedAreas ? ' is-active' : ''}" data-mrp-pop-toggle="linkedAreas">
         <span>${geoPrefs.showLinkedAreas ? '&#9745;' : '&#9744;'}</span>
@@ -1418,10 +1832,17 @@ export function createMapRoutesController({
       </button>
     `;
 
+    section.querySelectorAll('[data-mrp-pop-epoch]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const epId = btn.getAttribute('data-mrp-pop-epoch') || '';
+        setActiveEpoch(epId, { fitBounds: true });
+      });
+    });
+
     section.querySelectorAll('[data-mrp-pop-toggle]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const kind = btn.getAttribute('data-mrp-pop-toggle');
-        if (kind === 'provinces') toggleProvinces();
+        if (kind === 'refuge') toggleRefugeCities();
         else if (kind === 'roads') toggleRoads();
         else if (kind === 'linkedAreas') toggleLinkedAreas();
       });
@@ -1432,7 +1853,8 @@ export function createMapRoutesController({
 
   function destroy() {
     destroyed = true;
-    provincesLayer = clearLayerGroup(provincesLayer);
+    epochLayer = clearLayerGroup(epochLayer);
+    refugeLayer = clearLayerGroup(refugeLayer);
     roadsLayer = clearLayerGroup(roadsLayer);
     linkedAreasLayer = clearLayerGroup(linkedAreasLayer);
     customGeoLayer = clearLayerGroup(customGeoLayer);
@@ -1444,10 +1866,14 @@ export function createMapRoutesController({
     init,
     getPrefs,
     getActiveSummary,
+    setActiveEpoch,
     toggleProvinces,
+    toggleRefugeCities,
     toggleRoads,
+    setRoadsEra,
     toggleLinkedAreas,
     toggleJourney,
+    clearAllJourneys,
     activateJourneyStop,
     syncAllLeafletLayers,
     renderRoutesDrawer,
