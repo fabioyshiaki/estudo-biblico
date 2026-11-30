@@ -32,6 +32,9 @@ jobs:
           if [ -f "scripts/build-bible-places.mjs" ]; then
             node --check scripts/build-bible-places.mjs
           fi
+          if [ -f "scripts/build-geo-layers.mjs" ]; then
+            node --check scripts/build-geo-layers.mjs
+          fi
           if [ -f "scripts/build-theographic-people.mjs" ]; then
             node --check scripts/build-theographic-people.mjs
           fi
@@ -49,6 +52,12 @@ jobs:
         run: |
           if [ -f "scripts/build-bible-places.mjs" ]; then
             node scripts/build-bible-places.mjs
+          fi
+
+      - name: 2.6.5. Gerar camadas GeoJSON (Viagens de Paulo, Império Romano e Linked Places)
+        run: |
+          if [ -f "scripts/build-geo-layers.mjs" ]; then
+            node scripts/build-geo-layers.mjs
           fi
 
       - name: 2.7. Gerar base completa de pessoas e genealogia (Theographic)
