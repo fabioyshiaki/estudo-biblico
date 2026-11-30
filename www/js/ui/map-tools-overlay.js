@@ -4,13 +4,33 @@ import {
   getModifierLabel
 } from '../formats/map-gazetteer.js';
 import {
+  WATER_CATEGORIES,
   ensureWaterBodiesLoaded,
   getSavedGeoLayersPrefs,
   saveGeoLayersPrefs,
   getWaterBodiesFeatureCollection,
+  getWaterBodiesCountsByCategory,
   computeDistanceKm,
   formatBiblicalDistanceInfo
 } from '../formats/geo-layers-service.js';
+
+const ALL_WATER_CATEGORIES_ON = {
+  rivers: true,
+  lakes: true,
+  seas: true,
+  oceans: true,
+  other: true
+};
+
+const ALL_WATER_CATEGORIES_OFF = {
+  rivers: false,
+  lakes: false,
+  seas: false,
+  oceans: false,
+  other: false
+};
+
+const WATER_CATEGORY_BY_ID = new Map(WATER_CATEGORIES.map((c) => [c.id, c]));
 
 function escapeHtml(str) {
   return String(str || '')
@@ -35,6 +55,68 @@ function getPlaceIdentityKey(place) {
   return `${String(place.name || '').toLowerCase()}|${Number(place.lat || 0).toFixed(3)}|${Number(place.lng || 0).toFixed(3)}`;
 }
 
+function getWaterCategoryStyle(catId, geomType) {
+  const isLine = geomType === 'LineString' || geomType === 'MultiLineString';
+
+  if (catId === 'rivers') {
+    return {
+      color: '#0284c7',
+      weight: 3.6,
+      opacity: 0.92,
+      fillOpacity: 0,
+      lineCap: 'round',
+      lineJoin: 'round'
+    };
+  }
+  if (catId === 'lakes') {
+    return {
+      color: '#0369a1',
+      weight: 2.0,
+      opacity: 0.92,
+      fillColor: '#38bdf8',
+      fillOpacity: 0.4
+    };
+  }
+  if (catId === 'seas') {
+    return {
+      color: '#1d4ed8',
+      weight: 1.8,
+      opacity: 0.82,
+      fillColor: '#3b82f6',
+      fillOpacity: 0.24
+    };
+  }
+  if (catId === 'oceans') {
+    return {
+      color: '#1e3a8a',
+      weight: 1.8,
+      opacity: 0.78,
+      dashArray: '5, 5',
+      fillColor: '#1d4ed8',
+      fillOpacity: 0.18
+    };
+  }
+  return {
+    color: '#0891b2',
+    weight: isLine ? 2.8 : 1.8,
+    opacity: 0.88,
+    dashArray: isLine ? '6, 4' : null,
+    fillColor: '#22d3ee',
+    fillOpacity: isLine ? 0 : 0.28,
+    lineCap: 'round',
+    lineJoin: 'round'
+  };
+}
+
+function getWaterKindLabel(catId, geomType) {
+  if (catId === 'rivers') return 'Rio bíblico';
+  if (catId === 'lakes') return 'Lago bíblico';
+  if (catId === 'seas') return 'Mar bíblico';
+  if (catId === 'oceans') return 'Oceano';
+  if (geomType === 'Point') return 'Fonte / Tanque / Poço bíblico';
+  return 'Ribeiro / Wadi bíblico';
+}
+
 export function ensureMapToolsStyles() {
   if (typeof document === 'undefined') return;
   if (document.getElementById('map-tools-overlay-styles')) return;
@@ -42,6 +124,20 @@ export function ensureMapToolsStyles() {
   const style = document.createElement('style');
   style.id = 'map-tools-overlay-styles';
   style.textContent = `
+    .mto-water-point {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      border: 2px solid #ffffff;
+      background: #0891b2;
+      color: #ffffff;
+      font-size: 11px;
+      line-height: 1;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+    }
     .mto-cand-marker {
       display: inline-flex;
       align-items: center;
@@ -195,6 +291,8 @@ export function createMapToolsController({
 } = {}) {
   ensureMapToolsStyles();
 
+  const savedPrefs = getSavedGeoLayersPrefs();
+
   let waterLayer = null;
   let radiusLayer = null;
   let candidatesLayer = null;
@@ -207,8 +305,16 @@ export function createMapToolsController({
   let currentRadiusPlace = null;
   let candidatesPlace = null;
   let candidatesKey = '';
-  let waterVisible = Boolean(getSavedGeoLayersPrefs().showWaterBodies);
+  let waterVisible = Boolean(savedPrefs.showWaterBodies);
+  let waterCategories = {
+    ...ALL_WATER_CATEGORIES_ON,
+    ...(savedPrefs.waterCategories || {})
+  };
   let destroyed = false;
+
+  function hasAnyWaterCategoryEnabled() {
+    return Object.values(waterCategories).some(Boolean);
+  }
 
   function clearLayerGroup(ref) {
     const map = getLeafletMap();
@@ -234,46 +340,57 @@ export function createMapToolsController({
   }
 
   // ==========================================================================
-  // 1. CORPOS D'ÁGUA REAIS (OpenBible.info + Hidrografia Bíblica)
+  // 1. CORPOS D'ÁGUA BÍBLICOS (RIOS, LAGOS, MARES, OCEANOS E OUTROS)
   // ==========================================================================
 
   function renderWaterBodiesOnMap() {
     const map = getLeafletMap();
     waterLayer = clearLayerGroup(waterLayer);
-    if (!map || !window.L || !waterVisible) return;
+    if (!map || !window.L || !waterVisible || !hasAnyWaterCategoryEnabled()) return;
 
-    const fc = getWaterBodiesFeatureCollection({ kind: 'water' });
+    const fc = getWaterBodiesFeatureCollection({ categories: waterCategories });
     if (!fc || !Array.isArray(fc.features) || !fc.features.length) return;
 
     waterLayer = window.L.geoJSON(fc, {
-      filter: (feature) => Boolean(feature && feature.geometry && feature.geometry.type && feature.geometry.type !== 'Point'),
+      pointToLayer: (feature, latlng) => window.L.marker(latlng, {
+        zIndexOffset: 620,
+        icon: window.L.divIcon({
+          className: '',
+          html: '<div class="mto-water-point">&#128167;</div>',
+          iconSize: [22, 22],
+          iconAnchor: [11, 11]
+        })
+      }),
       style: (feature) => {
+        const props = (feature && feature.properties) || {};
+        const catId = props.waterCategory || 'other';
         const gType = feature && feature.geometry ? feature.geometry.type : '';
-        const isLine = gType === 'LineString' || gType === 'MultiLineString';
-        return {
-          color: isLine ? '#0284c7' : '#0369a1',
-          weight: isLine ? 3.8 : 2.0,
-          opacity: 0.92,
-          fillColor: '#38bdf8',
-          fillOpacity: isLine ? 0 : 0.34,
-          lineCap: 'round',
-          lineJoin: 'round'
-        };
+        return getWaterCategoryStyle(catId, gType);
       },
       onEachFeature: (feature, layer) => {
         const props = (feature && feature.properties) || {};
+        const catId = props.waterCategory || 'other';
+        const gType = feature && feature.geometry ? feature.geometry.type : '';
+        const catMeta = WATER_CATEGORY_BY_ID.get(catId) || { icon: '💧', color: '#0891b2' };
         const title = String(props.title || props.nameEn || 'Corpo d\'água bíblico').trim();
         const note = String(props.note || '').trim();
-        const kindLabel = props.featureType === 'sea' ? 'Mar / Lago bíblico' : 'Rio / Ribeiro bíblico';
+        const kindLabel = getWaterKindLabel(catId, gType);
 
-        layer.bindTooltip(`&#127754; ${escapeHtml(title)}`, { sticky: true });
+        layer.bindTooltip(`${escapeHtml(catMeta.icon)} ${escapeHtml(title)}`, { sticky: gType !== 'Point', direction: 'top' });
         layer.bindPopup(
-          `<div style="font-size:12.5px;max-width:240px;">` +
-            `<div style="font-weight:700;color:#0369a1;">&#127754; ${escapeHtml(kindLabel)}</div>` +
+          `<div style="font-size:12.5px;max-width:245px;">` +
+            `<div style="font-weight:700;color:${escapeHtml(catMeta.color)};">${escapeHtml(catMeta.icon)} ${escapeHtml(kindLabel)}</div>` +
             `<div style="font-weight:700;font-size:13.5px;margin:2px 0;">${escapeHtml(title)}</div>` +
             (note ? `<div style="line-height:1.38;margin-top:3px;">${escapeHtml(note)}</div>` : '') +
           '</div>'
         );
+
+        layer.on('click', (ev) => {
+          if (rulerActive && ev && ev.latlng) {
+            if (typeof layer.closePopup === 'function') layer.closePopup();
+            handleMapClick(ev.latlng);
+          }
+        });
       }
     }).addTo(map);
   }
@@ -281,16 +398,22 @@ export function createMapToolsController({
   async function toggleWaterBodies() {
     const next = !waterVisible;
     waterVisible = next;
-    saveGeoLayersPrefs({ showWaterBodies: next });
+    if (next && !hasAnyWaterCategoryEnabled()) {
+      waterCategories = { ...ALL_WATER_CATEGORIES_ON };
+    }
+    saveGeoLayersPrefs({
+      showWaterBodies: waterVisible,
+      waterCategories
+    });
 
-    if (next) {
+    if (waterVisible) {
       await ensureWaterBodiesLoaded();
       if (destroyed) return;
       renderWaterBodiesOnMap();
-      const fc = getWaterBodiesFeatureCollection({ kind: 'water' });
+      const fc = getWaterBodiesFeatureCollection({ categories: waterCategories });
       const count = fc && Array.isArray(fc.features) ? fc.features.length : 0;
       if (count > 0) {
-        eventBus.emit(EVENTS.TOAST, `Corpos d'água bíblicos ativados (${count} rios e mares).`);
+        eventBus.emit(EVENTS.TOAST, `Camada de água ativada (${count} itens selecionados).`);
       }
     } else {
       renderWaterBodiesOnMap();
@@ -298,8 +421,74 @@ export function createMapToolsController({
     onStateChanged();
   }
 
+  async function toggleWaterCategory(catId) {
+    const cleanId = String(catId || '').trim();
+    if (!WATER_CATEGORY_BY_ID.has(cleanId)) return;
+
+    if (!waterVisible) {
+      // Se a água estava desligada, tocar numa categoria ativa apenas ela
+      waterVisible = true;
+      waterCategories = {
+        ...ALL_WATER_CATEGORIES_OFF,
+        [cleanId]: true
+      };
+    } else {
+      waterCategories = {
+        ...waterCategories,
+        [cleanId]: !waterCategories[cleanId]
+      };
+      if (!hasAnyWaterCategoryEnabled()) {
+        waterVisible = false;
+      }
+    }
+
+    saveGeoLayersPrefs({
+      showWaterBodies: waterVisible,
+      waterCategories
+    });
+
+    if (waterVisible) {
+      await ensureWaterBodiesLoaded();
+      if (destroyed) return;
+    }
+    renderWaterBodiesOnMap();
+    onStateChanged();
+  }
+
+  async function setAllWaterCategories(enabled) {
+    const on = Boolean(enabled);
+    waterVisible = on;
+    if (on) {
+      waterCategories = { ...ALL_WATER_CATEGORIES_ON };
+    }
+    saveGeoLayersPrefs({
+      showWaterBodies: waterVisible,
+      waterCategories
+    });
+
+    if (waterVisible) {
+      await ensureWaterBodiesLoaded();
+      if (destroyed) return;
+    }
+    renderWaterBodiesOnMap();
+    onStateChanged();
+  }
+
   function isWaterBodiesVisible() {
-    return waterVisible;
+    return waterVisible && hasAnyWaterCategoryEnabled();
+  }
+
+  function getWaterCategories() {
+    return { ...waterCategories };
+  }
+
+  function getWaterCategoriesMeta() {
+    const counts = getWaterBodiesCountsByCategory();
+    return WATER_CATEGORIES.map((cat) => ({
+      ...cat,
+      count: counts[cat.id] || 0,
+      enabled: Boolean(waterVisible && waterCategories[cat.id])
+    }));
   }
 
   // ==========================================================================
@@ -735,6 +924,10 @@ export function createMapToolsController({
     toggleCandidatesForPlace,
     isWaterBodiesVisible,
     toggleWaterBodies,
+    toggleWaterCategory,
+    setAllWaterCategories,
+    getWaterCategories,
+    getWaterCategoriesMeta,
     destroy
   };
 }
