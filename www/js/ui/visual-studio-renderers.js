@@ -381,7 +381,7 @@ export function ensureVisualStudioStyles() {
     }
     .vs-bar-row {
       display: grid;
-      grid-template-columns: 28px minmax(92px, 145px) 1fr auto;
+      grid-template-columns: 30px minmax(92px, 150px) minmax(80px, 1fr) auto;
       align-items: center;
       gap: 8px;
       padding: 6px 8px;
@@ -410,16 +410,30 @@ export function ensureVisualStudioStyles() {
       white-space: nowrap;
     }
     .vs-bar-track {
-      height: 12px;
+      display: block;
+      position: relative;
+      width: 100%;
+      height: 14px;
       border-radius: 999px;
-      background: rgba(128, 128, 128, 0.14);
+      background: rgba(128, 128, 128, 0.16);
       overflow: hidden;
     }
     .vs-bar-fill {
+      display: block;
       height: 100%;
       border-radius: 999px;
       background: linear-gradient(90deg, var(--accent, #2561a0), #0f766e);
-      min-width: 4px;
+      min-width: 6px;
+      transition: width 0.2s ease;
+    }
+    [data-theme="dark"] .vs-bar-track {
+      background: rgba(255, 255, 255, 0.12);
+    }
+    [data-theme="dark"] .vs-bar-fill {
+      background: linear-gradient(90deg, #5da9ff, #2dd4bf);
+    }
+    [data-theme="sepia"] .vs-bar-fill {
+      background: linear-gradient(90deg, #8b4513, #1e7a6d);
     }
     .vs-bar-val {
       font-size: 12px;
@@ -499,6 +513,7 @@ export function ensureVisualStudioStyles() {
       line-height: 1;
     }
     .vs-dist-bar {
+      display: block;
       width: 100%;
       max-width: 24px;
       border-radius: 4px 4px 1px 1px;
@@ -723,18 +738,19 @@ export function buildBarChartHtml(analysis, { selectedKey = '', visibleLimit = 4
     return '<div style="padding:20px;text-align:center;color:var(--text-muted);font-size:13px;">Sem dados para o gráfico de barras.</div>';
   }
 
-  const maxFreq = Math.max(1, Number(analysis.maxFreq) || 1);
   const rows = analysis.words.slice(0, Math.max(10, Number(visibleLimit) || 40));
+  const maxFreq = Math.max(1, Number(analysis.maxFreq) || (rows[0] ? Number(rows[0].count) : 1) || 1);
 
   return `
     <div class="vs-bars-list">
       ${rows.map((w) => {
-        const pct = Math.max(2, Math.round((w.count / maxFreq) * 100));
+        const pct = Math.max(2, Math.min(100, Number(((w.count / maxFreq) * 100).toFixed(1))));
         const isSel = selectedKey && w.key === selectedKey;
+        const tip = `#${w.rank} ${w.label}: ${formatIntBr(w.count)} ocorrência(s) (${Math.round(pct)}% do termo mais frequente)`;
         return `
-          <button type="button" class="vs-bar-row${isSel ? ' is-selected' : ''}" data-vs-word="${escapeHtml(w.key)}">
+          <button type="button" class="vs-bar-row${isSel ? ' is-selected' : ''}" data-vs-word="${escapeHtml(w.key)}" title="${escapeHtml(tip)}">
             <span class="vs-bar-rank">#${w.rank}</span>
-            <span class="vs-bar-word" title="${escapeHtml(w.label)}">${escapeHtml(w.label)}</span>
+            <span class="vs-bar-word">${escapeHtml(w.label)}</span>
             <span class="vs-bar-track"><span class="vs-bar-fill" style="width:${pct}%;"></span></span>
             <span class="vs-bar-val">${formatIntBr(w.count)}× <span style="font-weight:500;color:var(--text-muted);font-size:11px;">(${formatIntBr(w.verseCount)}v)</span></span>
           </button>
