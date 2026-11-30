@@ -1,7 +1,13 @@
 import { closeModal } from './nav-modal.js';
+import { createAerialPhotoController } from './aerial-photo-view.js';
 import { eventBus, EVENTS } from '../core/events.js';
 import { formatReference } from '../core/canon.js';
 import { appLogger } from '../core/logger.js';
+import {
+  getAerialPhotosStats,
+  getAerialPlatesForPlace,
+  getAerialPlatesForMarker
+} from '../formats/aerial-photos-service.js';
 import {
   isMapReaderAvailable,
   getMapDirectory,
@@ -58,19 +64,86 @@ function sanitizeCaptionHtml(rawHtml) {
   return textOnly.length > 0 ? cleaned : '';
 }
 
+function ensurePhotoViewerTabsStyles() {
+  if (typeof document === 'undefined') return;
+  if (document.getElementById('photo-viewer-tabs-styles')) return;
+
+  const style = document.createElement('style');
+  style.id = 'photo-viewer-tabs-styles';
+  style.textContent = `
+    .pvm-source-bar {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 10px;
+      flex-shrink: 0;
+      border-bottom: 1px solid var(--border-color, rgba(0, 0, 0, 0.1));
+      background: var(--bg-surface, #f7f6f2);
+    }
+    .pvm-source-tab {
+      flex: 1;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      min-height: 32px;
+      padding: 5px 10px;
+      border-radius: 9px;
+      border: 1px solid var(--border-color, rgba(0, 0, 0, 0.14));
+      background: var(--bg-main, #ffffff);
+      color: var(--text-main, #1f242b);
+      font-size: 12.5px;
+      font-weight: 700;
+      white-space: nowrap;
+      cursor: pointer;
+    }
+    .pvm-source-tab.is-active {
+      border-color: #2561a0;
+      background: #2561a0;
+      color: #ffffff;
+    }
+    [data-theme="dark"] .pvm-source-tab.is-active {
+      border-color: #6ea8e8;
+      background: #2d6cb0;
+      color: #ffffff;
+    }
+    .pvm-main-aerial {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      overflow: hidden;
+    }
+  `;
+  document.head.appendChild(style);
+}
+
 export function openPhotoViewerModal({
   markerInfo = null,
   initialPlace = null,
   initialQuery = '',
   initialModulePath = '',
+  initialTab = '',
+  initialPlateId = '',
   onDirectoryChanged = null,
-  onBackToMap = null
+  onBackToMap = null,
+  onOpenMapPlace = null,
+  onOpenMapRoute = null,
+  onOpenBibleRef = null,
+  onOpenEvents = null
 } = {}) {
   closeModal();
+  ensurePhotoViewerTabsStyles();
 
   const root = document.getElementById('modal-root');
   if (!root) return;
 
+  const hasExplicitTab = initialTab === 'local' || initialTab === 'aerial' || Boolean(initialPlateId);
+  let activeTab = (initialTab === 'aerial' || Boolean(initialPlateId) || !isMapReaderAvailable())
+    ? 'aerial'
+    : 'local';
+  let userSwitchedTab = hasExplicitTab;
+
+  // Estado das coleções locais (.bok.mybible)
   let dirPath = '';
   let modules = [];
   let activeModulePath = initialModulePath || getSavedActivePhotoModulePath();
@@ -83,19 +156,72 @@ export function openPhotoViewerModal({
   let globalSearchResults = null;
   let visibleListLimit = GALLERY_PAGE_SIZE;
   let showCaption = true;
-  let loadingText = 'Carregando fotos e ilustrações...';
+  let loadingText = isMapReaderAvailable() ? 'Carregando fotos e ilustrações...' : '';
   let errorText = '';
 
-  // Estado de zoom e arraste
+  // Estado de zoom e arraste (modo local)
   let zoomScale = 1;
   let panX = 0;
   let panY = 0;
 
+  let aerialContextCount = 0;
   let isClosed = false;
   let keyHandler = null;
 
+  const aerialCtrl = createAerialPhotoController({
+    markerInfo,
+    initialPlace,
+    initialPlateId,
+    initialQuery,
+    onOpenMapPlace: (placePayload) => {
+      if (typeof onOpenMapPlace === 'function') {
+        cleanupAndClose();
+        onOpenMapPlace(placePayload);
+      } else if (typeof onBackToMap === 'function') {
+        cleanupOnly();
+        onBackToMap();
+      }
+    },
+    onOpenMapRoute: (routeId) => {
+      if (typeof onOpenMapRoute === 'function') {
+        cleanupAndClose();
+        onOpenMapRoute(routeId);
+      } else if (typeof onBackToMap === 'function') {
+        cleanupOnly();
+        onBackToMap();
+      }
+    },
+    onOpenBibleRef: (ref) => {
+      if (typeof onOpenBibleRef === 'function') {
+        cleanupAndClose();
+        onOpenBibleRef(ref);
+      }
+    },
+    onOpenEvents: (payload) => {
+      if (typeof onOpenEvents === 'function') {
+        cleanupAndClose();
+        onOpenEvents(payload);
+      }
+    },
+    onStateChange: () => {
+      if (isClosed) return;
+      refreshAerialTabBadgeCount();
+      updateSourceTabs();
+      if (activeTab === 'aerial') {
+        renderHeaderAndDrawers();
+      }
+    },
+    onCloseDrawer: () => {
+      if (openDrawer) {
+        openDrawer = '';
+        renderHeaderAndDrawers();
+      }
+    }
+  });
+
   function cleanupOnly() {
     isClosed = true;
+    aerialCtrl.destroy();
     if (keyHandler) {
       window.removeEventListener('keydown', keyHandler);
       keyHandler = null;
@@ -127,6 +253,29 @@ export function openPhotoViewerModal({
     }
   };
   window.addEventListener('keydown', keyHandler);
+
+  function refreshAerialTabBadgeCount() {
+    if (initialPlace) {
+      aerialContextCount = getAerialPlatesForPlace(initialPlace, { limit: 30 }).length;
+    } else if (markerInfo) {
+      aerialContextCount = getAerialPlatesForMarker(markerInfo, { limit: 30 }).length;
+    } else {
+      aerialContextCount = 0;
+    }
+  }
+
+  function switchSourceTab(nextTab, { byUser = true } = {}) {
+    const valid = nextTab === 'aerial' ? 'aerial' : 'local';
+    if (byUser) userSwitchedTab = true;
+    if (activeTab === valid) return;
+
+    activeTab = valid;
+    if (activeTab === 'aerial' && openDrawer === 'folder') {
+      openDrawer = '';
+    }
+    renderHeaderAndDrawers();
+    renderMainArea();
+  }
 
   function getActiveModule() {
     if (!modules.length) return null;
@@ -205,14 +354,23 @@ export function openPhotoViewerModal({
             <span class="map-hdr-sub" id="photo-hdr-sub">Carregando...</span>
           </div>
 
-          <button type="button" class="map-hdr-btn" id="photo-btn-gallery" title="Escolher coleção e lista de fotos">
+          <button type="button" class="map-hdr-btn" id="photo-btn-gallery" title="Escolher coleção, pranchas e downloads offline">
             &#9776; Galeria
           </button>
 
-          <button type="button" class="map-hdr-btn" id="photo-btn-folder" title="Escolher pasta dos módulos">
+          <button type="button" class="map-hdr-btn" id="photo-btn-folder" title="Escolher pasta dos módulos locais">
             &#128193; Pasta
           </button>
         </header>
+
+        <nav class="pvm-source-bar" id="pvm-source-bar" aria-label="Fonte de fotografias">
+          <button type="button" class="pvm-source-tab" id="pvm-tab-local" data-pvm-tab="local">
+            &#128247; Coleções Locais
+          </button>
+          <button type="button" class="pvm-source-tab" id="pvm-tab-aerial" data-pvm-tab="aerial">
+            &#9992; Aéreas 1917–1925
+          </button>
+        </nav>
 
         <section class="map-verse-strip hidden" id="photo-context-strip"></section>
         <section class="map-drawer hidden" id="photo-drawer"></section>
@@ -246,26 +404,90 @@ export function openPhotoViewerModal({
     document.getElementById('photo-btn-back')?.addEventListener('click', handleHeaderBack);
     document.getElementById('photo-btn-close')?.addEventListener('click', cleanupAndClose);
 
+    document.getElementById('pvm-tab-local')?.addEventListener('click', () => {
+      switchSourceTab('local', { byUser: true });
+    });
+
+    document.getElementById('pvm-tab-aerial')?.addEventListener('click', () => {
+      switchSourceTab('aerial', { byUser: true });
+    });
+
     document.getElementById('photo-btn-gallery')?.addEventListener('click', () => {
       openDrawer = openDrawer === 'gallery' ? '' : 'gallery';
       renderHeaderAndDrawers();
     });
 
     document.getElementById('photo-btn-folder')?.addEventListener('click', () => {
-      openDrawer = openDrawer === 'folder' ? '' : 'folder';
+      if (activeTab === 'aerial') {
+        openDrawer = openDrawer === 'gallery' ? '' : 'gallery';
+      } else {
+        openDrawer = openDrawer === 'folder' ? '' : 'folder';
+      }
       renderHeaderAndDrawers();
     });
 
-    document.getElementById('photo-btn-prev')?.addEventListener('click', () => stepPhoto(-1));
-    document.getElementById('photo-btn-next')?.addEventListener('click', () => stepPhoto(1));
-    document.getElementById('photo-btn-zoom-out')?.addEventListener('click', () => setZoom(zoomScale - 0.5));
-    document.getElementById('photo-btn-zoom-in')?.addEventListener('click', () => setZoom(zoomScale + 0.6));
-    document.getElementById('photo-btn-zoom-reset')?.addEventListener('click', resetTransform);
+    document.getElementById('photo-btn-prev')?.addEventListener('click', () => {
+      if (activeTab === 'aerial') aerialCtrl.step(-1);
+      else stepPhoto(-1);
+    });
+
+    document.getElementById('photo-btn-next')?.addEventListener('click', () => {
+      if (activeTab === 'aerial') aerialCtrl.step(1);
+      else stepPhoto(1);
+    });
+
+    document.getElementById('photo-btn-zoom-out')?.addEventListener('click', () => {
+      if (activeTab === 'aerial') {
+        aerialCtrl.setZoom(aerialCtrl.getNavInfo().zoomScale - 0.5);
+      } else {
+        setZoom(zoomScale - 0.5);
+      }
+    });
+
+    document.getElementById('photo-btn-zoom-in')?.addEventListener('click', () => {
+      if (activeTab === 'aerial') {
+        aerialCtrl.setZoom(aerialCtrl.getNavInfo().zoomScale + 0.6);
+      } else {
+        setZoom(zoomScale + 0.6);
+      }
+    });
+
+    document.getElementById('photo-btn-zoom-reset')?.addEventListener('click', () => {
+      if (activeTab === 'aerial') aerialCtrl.resetTransform();
+      else resetTransform();
+    });
 
     document.getElementById('photo-btn-caption')?.addEventListener('click', () => {
-      showCaption = !showCaption;
-      renderMainArea();
+      if (activeTab === 'aerial') {
+        aerialCtrl.toggleCaption();
+      } else {
+        showCaption = !showCaption;
+        renderMainArea();
+      }
     });
+  }
+
+  function updateSourceTabs() {
+    const localTab = document.getElementById('pvm-tab-local');
+    const aerialTab = document.getElementById('pvm-tab-aerial');
+    const stats = getAerialPhotosStats();
+    const totalPlates = stats.totalPlates || 101;
+
+    if (localTab) {
+      localTab.classList.toggle('is-active', activeTab === 'local');
+      const localBadge = recommendedPhotos.length > 0
+        ? ` (${recommendedPhotos.length})`
+        : (modules.length > 0 ? ` (${modules.length})` : '');
+      localTab.innerHTML = `&#128247; Coleções Locais${escapeHtml(localBadge)}`;
+    }
+
+    if (aerialTab) {
+      aerialTab.classList.toggle('is-active', activeTab === 'aerial');
+      const aerialBadge = aerialContextCount > 0
+        ? ` (${aerialContextCount} aqui)`
+        : ` (${totalPlates})`;
+      aerialTab.innerHTML = `&#9992; Aéreas 1917–1925${escapeHtml(aerialBadge)}`;
+    }
   }
 
   function updateHeader() {
@@ -273,6 +495,16 @@ export function openPhotoViewerModal({
     const subEl = document.getElementById('photo-hdr-sub');
     const galBtn = document.getElementById('photo-btn-gallery');
     const dirBtn = document.getElementById('photo-btn-folder');
+
+    if (activeTab === 'aerial') {
+      const info = aerialCtrl.getHeaderInfo();
+      if (titleEl) titleEl.textContent = info.title;
+      if (subEl) subEl.textContent = info.subtitle;
+      if (galBtn) galBtn.classList.toggle('is-active', openDrawer === 'gallery');
+      if (dirBtn) dirBtn.classList.add('hidden');
+      updateSourceTabs();
+      return;
+    }
 
     const activeMod = getActiveModule();
     if (titleEl) {
@@ -293,18 +525,27 @@ export function openPhotoViewerModal({
       if (activeMod) {
         parts.push(getModuleDisplayName(activeMod));
       } else {
-        parts.push('Nenhuma coleção de fotos encontrada');
+        parts.push('Nenhuma coleção local encontrada');
       }
       subEl.textContent = parts.join(' • ');
     }
 
     if (galBtn) galBtn.classList.toggle('is-active', openDrawer === 'gallery');
-    if (dirBtn) dirBtn.classList.toggle('is-active', openDrawer === 'folder');
+    if (dirBtn) {
+      dirBtn.classList.remove('hidden');
+      dirBtn.classList.toggle('is-active', openDrawer === 'folder');
+    }
+    updateSourceTabs();
   }
 
   function renderContextStrip() {
     const strip = document.getElementById('photo-context-strip');
     if (!strip) return;
+
+    if (activeTab === 'aerial') {
+      aerialCtrl.renderContextStrip(strip);
+      return;
+    }
 
     if (!recommendedPhotos.length) {
       strip.classList.add('hidden');
@@ -366,6 +607,11 @@ export function openPhotoViewerModal({
 
     drawer.classList.remove('hidden');
 
+    if (activeTab === 'aerial') {
+      aerialCtrl.renderGalleryDrawer(drawer);
+      return;
+    }
+
     if (openDrawer === 'folder') {
       drawer.innerHTML = `
         <div class="map-verse-tag">Pasta dos arquivos de mapas, fotos e ilustrações:</div>
@@ -423,17 +669,21 @@ export function openPhotoViewerModal({
       return;
     }
 
-    // Gaveta de Galeria (coleções de fotos e ilustrações)
+    // Gaveta de Galeria local (coleções .bok.mybible)
     if (!modules.length) {
       drawer.innerHTML = `
-        <div class="map-verse-tag">Nenhuma coleção de fotos ou ilustrações encontrada na pasta atual.</div>
+        <div class="map-verse-tag">Nenhuma coleção local de fotos ou ilustrações encontrada na pasta atual.</div>
         <div class="map-drawer-row">
           <button type="button" class="primary-btn" id="photo-no-mod-folder">Escolher pasta</button>
+          <button type="button" class="secondary-btn" id="photo-no-mod-aerial">&#9992; Abrir Aéreas 1917–1925</button>
         </div>
       `;
       drawer.querySelector('#photo-no-mod-folder')?.addEventListener('click', () => {
         openDrawer = 'folder';
         renderHeaderAndDrawers();
+      });
+      drawer.querySelector('#photo-no-mod-aerial')?.addEventListener('click', () => {
+        switchSourceTab('aerial', { byUser: true });
       });
       return;
     }
@@ -443,32 +693,43 @@ export function openPhotoViewerModal({
       return `<option value="${escapeHtml(m.path)}"${m.path === activeModulePath ? ' selected' : ''}>${escapeHtml(label)}</option>`;
     }).join('');
 
-    const cleanQ = normalizeAscii(filterText).trim();
-    const allFiltered = Array.isArray(globalSearchResults)
-      ? globalSearchResults
-      : activeIndex
-          .filter((it) => it.hasImage !== false && !isTocTitle(it.title))
-          .filter((it) => !cleanQ || normalizeAscii(`${it.title} ${it.tags || ''}`).includes(cleanQ))
-          .map((it) => ({ ...it, modulePath: activeModulePath, moduleTitle: '' }));
+    const computeFiltered = () => {
+      const cleanQ = normalizeAscii(filterText).trim();
+      return Array.isArray(globalSearchResults)
+        ? globalSearchResults
+        : activeIndex
+            .filter((it) => it.hasImage !== false && !isTocTitle(it.title))
+            .filter((it) => !cleanQ || normalizeAscii(`${it.title} ${it.tags || ''}`).includes(cleanQ))
+            .map((it) => ({ ...it, modulePath: activeModulePath, moduleTitle: '' }));
+    };
 
-    const displayedItems = allFiltered.slice(0, visibleListLimit);
-    const remainingCount = Math.max(0, allFiltered.length - displayedItems.length);
+    let allFiltered = computeFiltered();
+    let displayedItems = allFiltered.slice(0, visibleListLimit);
 
-    const itemsHtml = displayedItems.length
-      ? displayedItems.map((it, idx) => {
-          const isCur = Boolean(
-            currentEntry &&
-            currentEntry.modulePath === it.modulePath &&
-            Number(currentEntry.rowid) === Number(it.rowid)
-          );
-          return (
-            `<button type="button" class="map-index-item${isCur ? ' is-active' : ''}" data-photo-idx-pos="${idx}">` +
-              `<span>${escapeHtml(it.title || it.id || `Imagem ${it.rowid}`)}</span>` +
-              (it.moduleTitle ? `<span class="map-index-sub">${escapeHtml(it.moduleTitle)}</span>` : '<span class="map-index-sub">Foto</span>') +
-            '</button>'
-          );
-        }).join('')
-      : '<div style="font-size:14.5px;color:var(--map-muted);padding:10px 4px;">Nenhuma foto ou ilustração encontrada para este filtro.</div>';
+    const buildItemsHtml = (list) => (
+      list.length
+        ? list.map((it, idx) => {
+            const isCur = Boolean(
+              currentEntry &&
+              currentEntry.modulePath === it.modulePath &&
+              Number(currentEntry.rowid) === Number(it.rowid)
+            );
+            return (
+              `<button type="button" class="map-index-item${isCur ? ' is-active' : ''}" data-photo-idx-pos="${idx}">` +
+                `<span>${escapeHtml(it.title || it.id || `Imagem ${it.rowid}`)}</span>` +
+                (it.moduleTitle ? `<span class="map-index-sub">${escapeHtml(it.moduleTitle)}</span>` : '<span class="map-index-sub">Foto</span>') +
+              '</button>'
+            );
+          }).join('')
+        : '<div style="font-size:14.5px;color:var(--map-muted);padding:10px 4px;">Nenhuma foto ou ilustração encontrada para este filtro.</div>'
+    );
+
+    const buildMoreBtnHtml = (totalLen, shownLen) => {
+      const rem = Math.max(0, totalLen - shownLen);
+      return rem > 0
+        ? `<button type="button" class="secondary-btn" id="photo-load-more-btn">Carregar mais (${rem} restantes)</button>`
+        : '';
+    };
 
     drawer.innerHTML = `
       <select class="map-select" id="photo-module-select" aria-label="Escolher coleção de fotos e ilustrações">
@@ -486,10 +747,31 @@ export function openPhotoViewerModal({
         <button type="submit" class="secondary-btn">Todos</button>
         ${globalSearchResults ? '<button type="button" class="secondary-btn" id="photo-clear-global">Índice</button>' : ''}
       </form>
-      <div class="map-verse-tag">Mostrando ${displayedItems.length} de ${allFiltered.length} item(ns)</div>
-      <div class="map-index-list" id="photo-index-list">${itemsHtml}</div>
-      ${remainingCount > 0 ? `<button type="button" class="secondary-btn" id="photo-load-more-btn">Carregar mais (${remainingCount} restantes)</button>` : ''}
+      <div class="map-verse-tag" id="photo-gallery-count">Mostrando ${displayedItems.length} de ${allFiltered.length} item(ns)</div>
+      <div class="map-index-list" id="photo-index-list">${buildItemsHtml(displayedItems)}</div>
+      <div id="photo-load-more-wrap">${buildMoreBtnHtml(allFiltered.length, displayedItems.length)}</div>
     `;
+
+    const listEl = drawer.querySelector('#photo-index-list');
+    const countEl = drawer.querySelector('#photo-gallery-count');
+    const moreWrap = drawer.querySelector('#photo-load-more-wrap');
+
+    const repaintLocalResultsOnly = () => {
+      allFiltered = computeFiltered();
+      displayedItems = allFiltered.slice(0, visibleListLimit);
+      if (countEl) countEl.textContent = `Mostrando ${displayedItems.length} de ${allFiltered.length} item(ns)`;
+      if (listEl) {
+        listEl.innerHTML = buildItemsHtml(displayedItems);
+        listEl.scrollTop = 0;
+      }
+      if (moreWrap) {
+        moreWrap.innerHTML = buildMoreBtnHtml(allFiltered.length, displayedItems.length);
+        moreWrap.querySelector('#photo-load-more-btn')?.addEventListener('click', () => {
+          visibleListLimit += GALLERY_PAGE_SIZE;
+          repaintLocalResultsOnly();
+        });
+      }
+    };
 
     drawer.querySelector('#photo-module-select')?.addEventListener('change', async (ev) => {
       const nextPath = ev.target.value;
@@ -517,7 +799,7 @@ export function openPhotoViewerModal({
       filterText = searchInp.value || '';
       globalSearchResults = null;
       visibleListLimit = GALLERY_PAGE_SIZE;
-      renderDrawer();
+      repaintLocalResultsOnly();
     });
 
     drawer.querySelector('#photo-search-form')?.addEventListener('submit', async (ev) => {
@@ -541,12 +823,12 @@ export function openPhotoViewerModal({
       renderDrawer();
     });
 
-    drawer.querySelector('#photo-load-more-btn')?.addEventListener('click', () => {
+    moreWrap?.querySelector('#photo-load-more-btn')?.addEventListener('click', () => {
       visibleListLimit += GALLERY_PAGE_SIZE;
-      renderDrawer();
+      repaintLocalResultsOnly();
     });
 
-    drawer.querySelector('#photo-index-list')?.addEventListener('click', (ev) => {
+    listEl?.addEventListener('click', (ev) => {
       const btn = ev.target.closest('[data-photo-idx-pos]');
       if (!btn) return;
       const pos = Number(btn.getAttribute('data-photo-idx-pos'));
@@ -571,6 +853,26 @@ export function openPhotoViewerModal({
     const zReset = document.getElementById('photo-btn-zoom-reset');
     const capBtn = document.getElementById('photo-btn-caption');
 
+    if (activeTab === 'aerial') {
+      const nav = aerialCtrl.getNavInfo();
+      if (prevBtn) prevBtn.disabled = !nav.hasPrev;
+      if (nextBtn) nextBtn.disabled = !nav.hasNext;
+      if (counterEl) {
+        counterEl.textContent = nav.index >= 0 ? `${nav.index + 1}/${nav.total}` : '—';
+      }
+      if (zOut) zOut.disabled = !nav.hasImage;
+      if (zIn) zIn.disabled = !nav.hasImage;
+      if (zReset) {
+        zReset.disabled = !nav.hasImage;
+        zReset.textContent = `${Math.round((nav.zoomScale || 1) * 100)}%`;
+      }
+      if (capBtn) {
+        capBtn.classList.toggle('hidden', !nav.hasCaption);
+        capBtn.classList.toggle('is-active', Boolean(nav.hasCaption && nav.showCaption));
+      }
+      return;
+    }
+
     const hasImages = Boolean(currentEntry && Array.isArray(currentEntry.images) && currentEntry.images.length > 0);
     const navList = getNavigableList();
     const curPos = currentEntry && navList.length
@@ -584,7 +886,10 @@ export function openPhotoViewerModal({
     }
     if (zOut) zOut.disabled = !hasImages;
     if (zIn) zIn.disabled = !hasImages;
-    if (zReset) zReset.disabled = !hasImages;
+    if (zReset) {
+      zReset.disabled = !hasImages;
+      zReset.textContent = `${Math.round(zoomScale * 100)}%`;
+    }
 
     const captionHtml = currentEntry ? sanitizeCaptionHtml(currentEntry.content) : '';
     if (capBtn) {
@@ -681,13 +986,25 @@ export function openPhotoViewerModal({
     const main = document.getElementById('photo-main-area');
     if (!main) return;
 
+    main.classList.toggle('pvm-main-aerial', activeTab === 'aerial');
+
+    if (activeTab === 'aerial') {
+      aerialCtrl.renderMainArea(main);
+      syncBottomButtons();
+      return;
+    }
+
     if (!isMapReaderAvailable()) {
       main.innerHTML = `
         <div class="photo-empty-box">
-          <h2>Fotos e Ilustrações disponíveis no Android</h2>
-          <p>A leitura dos arquivos SQLite locais de fotos e ilustrações funciona no aplicativo Android.</p>
+          <h2>Coleções Locais disponíveis no Android</h2>
+          <p>A leitura dos arquivos SQLite locais de fotos e ilustrações funciona no aplicativo Android. Você já pode explorar as 101 Fotos Aéreas Históricas de 1917–1925.</p>
+          <button type="button" class="primary-btn" id="photo-go-aerial-web">&#9992; Abrir Aéreas 1917–1925</button>
         </div>
       `;
+      main.querySelector('#photo-go-aerial-web')?.addEventListener('click', () => {
+        switchSourceTab('aerial', { byUser: true });
+      });
       syncBottomButtons();
       return;
     }
@@ -703,12 +1020,18 @@ export function openPhotoViewerModal({
         <div class="photo-empty-box">
           <h2>Não foi possível abrir a imagem</h2>
           <p>${escapeHtml(errorText)}</p>
-          <button type="button" class="secondary-btn" id="photo-err-folder">Escolher pasta</button>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;">
+            <button type="button" class="secondary-btn" id="photo-err-folder">Escolher pasta</button>
+            <button type="button" class="primary-btn" id="photo-err-aerial">&#9992; Ver Aéreas 1917–1925</button>
+          </div>
         </div>
       `;
       main.querySelector('#photo-err-folder')?.addEventListener('click', () => {
         openDrawer = 'folder';
         renderHeaderAndDrawers();
+      });
+      main.querySelector('#photo-err-aerial')?.addEventListener('click', () => {
+        switchSourceTab('aerial', { byUser: true });
       });
       syncBottomButtons();
       return;
@@ -717,14 +1040,20 @@ export function openPhotoViewerModal({
     if (!modules.length) {
       main.innerHTML = `
         <div class="photo-empty-box">
-          <h2>Nenhuma coleção de fotos ou ilustrações encontrada</h2>
-          <p>Pasta atual: <strong>${escapeHtml(dirPath || 'Não configurada')}</strong>.<br/>Aponte para a pasta onde estão seus módulos de fotos/ilustrações (como <em>Bible Maps Location Photos</em>).</p>
-          <button type="button" class="primary-btn" id="photo-empty-folder">Escolher pasta</button>
+          <h2>Nenhuma coleção local encontrada</h2>
+          <p>Pasta atual: <strong>${escapeHtml(dirPath || 'Não configurada')}</strong>.<br/>Aponte para a pasta onde estão seus módulos de fotos/ilustrações ou explore as 101 Fotos Aéreas Históricas da Palestina (1917–1925).</p>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;">
+            <button type="button" class="primary-btn" id="photo-empty-folder">Escolher pasta</button>
+            <button type="button" class="secondary-btn" id="photo-empty-aerial">&#9992; Abrir Aéreas 1917–1925</button>
+          </div>
         </div>
       `;
       main.querySelector('#photo-empty-folder')?.addEventListener('click', () => {
         openDrawer = 'folder';
         renderHeaderAndDrawers();
+      });
+      main.querySelector('#photo-empty-aerial')?.addEventListener('click', () => {
+        switchSourceTab('aerial', { byUser: true });
       });
       syncBottomButtons();
       return;
@@ -804,7 +1133,7 @@ export function openPhotoViewerModal({
     if (!modulePath) return;
     loadingText = 'Abrindo imagem...';
     errorText = '';
-    renderMainArea();
+    if (activeTab === 'local') renderMainArea();
 
     try {
       if (modulePath !== activeModulePath) {
@@ -827,15 +1156,21 @@ export function openPhotoViewerModal({
         activeImageIdx = 0;
       }
 
-      renderHeaderAndDrawers();
-      renderMainArea();
+      if (activeTab === 'local') {
+        renderHeaderAndDrawers();
+        renderMainArea();
+      } else {
+        updateSourceTabs();
+      }
     } catch (err) {
       if (isClosed) return;
       appLogger.error('PHOTO_OPEN', 'Erro ao abrir foto/ilustração', err);
       loadingText = '';
       errorText = err && err.message ? err.message : 'Erro ao abrir foto.';
-      renderHeaderAndDrawers();
-      renderMainArea();
+      if (activeTab === 'local') {
+        renderHeaderAndDrawers();
+        renderMainArea();
+      }
     }
   }
 
@@ -860,7 +1195,7 @@ export function openPhotoViewerModal({
   async function reloadModules({ notifyParent = false } = {}) {
     loadingText = 'Verificando coleções de fotos e ilustrações...';
     errorText = '';
-    renderMainArea();
+    if (activeTab === 'local') renderMainArea();
 
     const dirInfo = await getMapDirectory();
     dirPath = dirInfo.path || '';
@@ -879,6 +1214,9 @@ export function openPhotoViewerModal({
       currentEntry = null;
       activeIndex = [];
       recommendedPhotos = [];
+      if (!userSwitchedTab && activeTab === 'local') {
+        activeTab = 'aerial';
+      }
       renderHeaderAndDrawers();
       renderMainArea();
       return;
@@ -933,14 +1271,20 @@ export function openPhotoViewerModal({
   renderHeaderAndDrawers();
   renderMainArea();
 
+  aerialCtrl.init().catch((err) => {
+    appLogger.warn('AERIAL_INIT', 'Falha ao inicializar fotos aéreas históricas', err);
+  });
+
   if (isMapReaderAvailable()) {
     reloadModules({ notifyParent: false }).catch((err) => {
       if (isClosed) return;
       appLogger.error('PHOTO_INIT', 'Erro ao inicializar fotos e ilustrações', err);
       loadingText = '';
       errorText = err && err.message ? err.message : 'Erro ao carregar fotos.';
-      renderHeaderAndDrawers();
-      renderMainArea();
+      if (activeTab === 'local') {
+        renderHeaderAndDrawers();
+        renderMainArea();
+      }
     });
   }
 }
