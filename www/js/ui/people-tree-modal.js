@@ -7,9 +7,12 @@ import {
   searchPeople,
   getAllDatedPeople,
   getAllPeopleGroups,
+  getPeopleGroupCategories,
+  getGroupDetailContext,
   isPeopleDbLoaded,
   getPeopleDatasetInfo
 } from '../formats/people-service.js';
+import { listEvents } from '../formats/events-service.js';
 
 const SHORT_BOOK_ABBR = [
   '',
@@ -23,6 +26,7 @@ const SHORT_BOOK_ABBR = [
 ];
 
 const INITIAL_VERSES_LIMIT = 24;
+const INITIAL_GROUP_MEMBERS_LIMIT = 30;
 const MAX_HUMAN_LIFESPAN = 969; // Matusalém (Gênesis 5:27)
 
 let activeOverlay = null;
@@ -34,6 +38,14 @@ function escapeHtml(str) {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
+}
+
+function normalizeAscii(str) {
+  return String(str || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
 }
 
 export function ensurePeopleStyles() {
@@ -150,6 +162,7 @@ export async function openPeopleTreeModal({
   peopleList = [],
   initialPersonId = 0,
   initialMode = 'family',
+  initialGroupIndex = -1,
   onNavigateBible = () => {},
   onLookupDictionary = () => {},
   onOpenPlace = () => {},
@@ -164,9 +177,15 @@ export async function openPeopleTreeModal({
     : '';
 
   const startPersonId = Number(initialPersonId) || (versePeople[0] ? Number(versePeople[0].id) : 0);
-  const resolvedInitialMode = (initialMode === 'timeline' || initialMode === 'search' || initialMode === 'family')
+  const startGroupIdx = Number.isInteger(Number(initialGroupIndex)) ? Number(initialGroupIndex) : -1;
+  const resolvedInitialMode = (
+    initialMode === 'timeline' ||
+    initialMode === 'search' ||
+    initialMode === 'groups' ||
+    initialMode === 'family'
+  )
     ? initialMode
-    : (startPersonId > 0 ? 'family' : 'search');
+    : (startGroupIdx >= 0 ? 'groups' : (startPersonId > 0 ? 'family' : 'search'));
 
   const state = {
     viewMode: resolvedInitialMode,
@@ -182,6 +201,15 @@ export async function openPeopleTreeModal({
     timelineEra: 'all',
     selectedBookFilter: 0,
     showAllVerses: false,
+    // Estado da aba Grupos
+    activeGroupIndex: startGroupIdx,
+    groupDetailContext: null,
+    groupRelatedEvents: [],
+    groupCategoryFilter: 'all',
+    groupSearchQuery: '',
+    groupBookFilter: 0,
+    showAllGroupMembers: false,
+    showAllGroupVerses: false,
     loadSeq: 0
   };
 
@@ -205,6 +233,7 @@ export async function openPeopleTreeModal({
         </div>
         <div class="pt-mode-switch" role="tablist" aria-label="Modo de visualização">
           <button type="button" class="pt-mode-btn${state.viewMode === 'family' ? ' is-active' : ''}" data-pt-mode="family">Árvore</button>
+          <button type="button" class="pt-mode-btn${state.viewMode === 'groups' ? ' is-active' : ''}" data-pt-mode="groups">Grupos</button>
           <button type="button" class="pt-mode-btn${state.viewMode === 'timeline' ? ' is-active' : ''}" data-pt-mode="timeline">Tempo</button>
           <button type="button" class="pt-mode-btn${state.viewMode === 'search' ? ' is-active' : ''}" data-pt-mode="search">Buscar</button>
         </div>
@@ -253,6 +282,16 @@ export async function openPeopleTreeModal({
   });
 
   backFabEl?.addEventListener('click', () => {
+    if (state.viewMode === 'groups' && state.activeGroupIndex >= 0) {
+      state.activeGroupIndex = -1;
+      state.groupDetailContext = null;
+      state.groupRelatedEvents = [];
+      state.groupBookFilter = 0;
+      syncModeButtons();
+      updateHeader();
+      renderCurrentView();
+      return;
+    }
     if (state.history.length > 0) {
       const prevId = state.history.pop();
       selectPerson(prevId, { pushHistory: false, switchToFamily: true });
@@ -269,7 +308,18 @@ export async function openPeopleTreeModal({
   overlay.querySelectorAll('[data-pt-mode]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const nextMode = btn.getAttribute('data-pt-mode');
-      if (!nextMode || state.viewMode === nextMode) return;
+      if (!nextMode) return;
+      if (state.viewMode === nextMode) {
+        if (nextMode === 'groups' && state.activeGroupIndex >= 0) {
+          state.activeGroupIndex = -1;
+          state.groupDetailContext = null;
+          state.groupRelatedEvents = [];
+          syncModeButtons();
+          updateHeader();
+          renderCurrentView();
+        }
+        return;
+      }
       state.viewMode = nextMode;
       syncModeButtons();
       updateHeader();
@@ -288,7 +338,8 @@ export async function openPeopleTreeModal({
       }
     });
     if (backFabEl) {
-      if (state.history.length > 0) backFabEl.title = 'Pessoa anterior';
+      if (state.viewMode === 'groups' && state.activeGroupIndex >= 0) backFabEl.title = 'Lista de grupos';
+      else if (state.history.length > 0) backFabEl.title = 'Pessoa anterior';
       else if (state.viewMode !== 'family' && state.activePersonId > 0) backFabEl.title = 'Voltar à ficha';
       else backFabEl.title = 'Fechar';
     }
@@ -343,6 +394,25 @@ export async function openPeopleTreeModal({
         }
         subEl.textContent = bits.join(' • ') || 'Árvore genealógica';
       }
+    } else if (state.viewMode === 'groups') {
+      const gCtx = state.groupDetailContext;
+      if (state.activeGroupIndex >= 0 && gCtx && gCtx.group) {
+        if (titleEl) titleEl.textContent = gCtx.group.name;
+        if (subEl) {
+          const bits = [
+            gCtx.group.categoryLabel || 'Grupo bíblico',
+            `${gCtx.members.length} ${gCtx.members.length === 1 ? 'membro' : 'membros'}`
+          ];
+          if (gCtx.totalVerseCount > 0) {
+            bits.push(`${gCtx.totalVerseCount} ${gCtx.totalVerseCount === 1 ? 'passagem' : 'passagens'}`);
+          }
+          subEl.textContent = bits.join(' • ');
+        }
+      } else {
+        const allGroups = getAllPeopleGroups();
+        if (titleEl) titleEl.textContent = 'Grupos Bíblicos';
+        if (subEl) subEl.textContent = `${allGroups.length} agrupamentos (tribos, apóstolos, profetas, sacerdotes, povos...)`;
+      }
     } else if (state.viewMode === 'timeline') {
       if (titleEl) titleEl.textContent = 'Linha do Tempo de Pessoas';
       if (subEl) subEl.textContent = 'Faixas de vida por período bíblico (toque para abrir a ficha)';
@@ -376,6 +446,49 @@ export async function openPeopleTreeModal({
         </div>
         <span class="pt-person-arrow">&rsaquo;</span>
       </button>
+    `;
+  }
+
+  function buildBookDistSectionHtml(bookCounts, totalRef, activeBookFilter, {
+    clearBtnId = 'pt-clear-book-filter',
+    rowAttr = 'data-pt-book-filter'
+  } = {}) {
+    if (!Array.isArray(bookCounts) || bookCounts.length <= 1) return '';
+    const shownSum = bookCounts.reduce((acc, item) => acc + (Number(item.count) || 0), 0);
+    const totalMentionsRef = Math.max(Number(totalRef) || 0, shownSum, 1);
+    const maxBookCount = Math.max(...bookCounts.map((b) => Number(b.count) || 0), 1);
+
+    return `
+      <section class="pt-section-card">
+        <div class="pt-section-head">
+          <span class="pt-section-label">Onde mais aparece (${bookCounts.length} livros)</span>
+          ${activeBookFilter > 0
+            ? `<button type="button" class="pt-mini-btn" id="${escapeHtml(clearBtnId)}">Todos os livros</button>`
+            : '<span class="pt-section-sub">Proporção entre livros e % do total</span>'}
+        </div>
+        <div class="pt-book-dist-list">
+          ${bookCounts.map((bc) => {
+            const cnt = Number(bc.count) || 0;
+            const barPct = Math.max(4, Math.min(100, Math.round((cnt / maxBookCount) * 100)));
+            const rawShare = (cnt / totalMentionsRef) * 100;
+            const shareLabel = rawShare > 0 && rawShare < 1 ? '<1%' : `${Math.round(rawShare)}%`;
+            const isAct = Number(activeBookFilter) === Number(bc.book);
+            const tip = `${bc.bookName}: ${cnt} de ${totalMentionsRef} passagens (${shareLabel})`;
+            return `
+              <button type="button" class="pt-book-dist-row${isAct ? ' is-active' : ''}" ${rowAttr}="${bc.book}" title="${escapeHtml(tip)}">
+                <span class="pt-book-dist-name">${escapeHtml(bc.bookName)}</span>
+                <span class="pt-book-dist-bar-wrap">
+                  <span class="pt-book-dist-bar" style="width:${barPct}%;"></span>
+                </span>
+                <span class="pt-book-dist-count">
+                  <span>${cnt}</span>
+                  <span class="pt-book-dist-pct">(${escapeHtml(shareLabel)})</span>
+                </span>
+              </button>
+            `;
+          }).join('')}
+        </div>
+      </section>
     `;
   }
 
@@ -473,7 +586,7 @@ export async function openPeopleTreeModal({
       bodyEl.innerHTML = `
         <div class="pt-empty-card">
           <h3>Selecione uma pessoa</h3>
-          <p>Use a aba <strong>Buscar</strong> para pesquisar por nome, epíteto, local ou grupo bíblico, ou abra um versículo com pessoas.</p>
+          <p>Use a aba <strong>Buscar</strong> ou <strong>Grupos</strong> para explorar personagens, tribos, apóstolos e profetas, ou abra um versículo com pessoas.</p>
         </div>
       `;
       return;
@@ -548,8 +661,8 @@ export async function openPeopleTreeModal({
           <span class="pt-bio-label">Grupos bíblicos (${p.groups.length})</span>
           <div class="pt-verses-wrap">
             ${p.groups.map((g) => `
-              <button type="button" class="pt-group-chip" data-pt-filter-group="${g.index}" title="Listar membros de ${escapeHtml(g.name)}">
-                <span>${escapeHtml(g.name)}</span>
+              <button type="button" class="pt-group-chip" data-pt-open-group="${g.index}" title="Abrir ficha do grupo ${escapeHtml(g.name)}">
+                <span>${escapeHtml(g.categoryIcon || '👥')} ${escapeHtml(g.name)}</span>
                 ${g.memberCount > 0 ? `<span class="pt-group-count">(${g.memberCount})</span>` : ''}
               </button>
             `).join('')}
@@ -599,44 +712,10 @@ export async function openPeopleTreeModal({
       : '';
 
     const bookCounts = Array.isArray(p.bookCounts) ? p.bookCounts : [];
-    const shownBooksSum = bookCounts.reduce((acc, item) => acc + (Number(item.count) || 0), 0);
-    const totalMentionsRef = Math.max(Number(p.verseCount) || 0, shownBooksSum, 1);
-    const maxBookCount = bookCounts.length ? Math.max(...bookCounts.map((b) => Number(b.count) || 0), 1) : 1;
-
-    const bookDistHtml = bookCounts.length > 1
-      ? `
-        <section class="pt-section-card">
-          <div class="pt-section-head">
-            <span class="pt-section-label">Onde mais aparece (${bookCounts.length} livros)</span>
-            ${state.selectedBookFilter > 0
-              ? '<button type="button" class="pt-mini-btn" id="pt-clear-book-filter">Todos os livros</button>'
-              : '<span class="pt-section-sub">Proporção entre livros e % do total</span>'}
-          </div>
-          <div class="pt-book-dist-list">
-            ${bookCounts.map((bc) => {
-              const cnt = Number(bc.count) || 0;
-              const barPct = Math.max(4, Math.min(100, Math.round((cnt / maxBookCount) * 100)));
-              const rawShare = (cnt / totalMentionsRef) * 100;
-              const shareLabel = rawShare > 0 && rawShare < 1 ? '<1%' : `${Math.round(rawShare)}%`;
-              const isAct = Number(state.selectedBookFilter) === Number(bc.book);
-              const tip = `${bc.bookName}: ${cnt} de ${totalMentionsRef} menções (${shareLabel})`;
-              return `
-                <button type="button" class="pt-book-dist-row${isAct ? ' is-active' : ''}" data-pt-book-filter="${bc.book}" title="${escapeHtml(tip)}">
-                  <span class="pt-book-dist-name">${escapeHtml(bc.bookName)}</span>
-                  <span class="pt-book-dist-bar-wrap">
-                    <span class="pt-book-dist-bar" style="width:${barPct}%;"></span>
-                  </span>
-                  <span class="pt-book-dist-count">
-                    <span>${cnt}</span>
-                    <span class="pt-book-dist-pct">(${escapeHtml(shareLabel)})</span>
-                  </span>
-                </button>
-              `;
-            }).join('')}
-          </div>
-        </section>
-      `
-      : '';
+    const bookDistHtml = buildBookDistSectionHtml(bookCounts, p.verseCount, state.selectedBookFilter, {
+      clearBtnId: 'pt-clear-book-filter',
+      rowAttr: 'data-pt-book-filter'
+    });
 
     const allVerses = Array.isArray(p.verses) ? p.verses : [];
     const filteredVerses = state.selectedBookFilter > 0
@@ -774,19 +853,11 @@ export async function openPeopleTreeModal({
       });
     });
 
-    bodyEl.querySelectorAll('[data-pt-filter-group]').forEach((btn) => {
+    bodyEl.querySelectorAll('[data-pt-open-group]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const gIdx = Number(btn.getAttribute('data-pt-filter-group'));
+        const gIdx = Number(btn.getAttribute('data-pt-open-group'));
         if (!Number.isFinite(gIdx) || gIdx < 0) return;
-        state.selectedGroupIdx = gIdx;
-        state.searchQuery = '';
-        state.filterGender = '';
-        state.filterProper = 'all';
-        state.searchBuilt = false;
-        state.viewMode = 'search';
-        syncModeButtons();
-        updateHeader();
-        renderCurrentView();
+        openGroupDetail(gIdx);
       });
     });
 
@@ -813,6 +884,322 @@ export async function openPeopleTreeModal({
     });
 
     bindPersonAndVerseClicks(bodyEl);
+  }
+
+  async function openGroupDetail(groupIndex) {
+    const gIdx = Number(groupIndex);
+    if (!Number.isFinite(gIdx) || gIdx < 0) return;
+
+    const seq = ++state.loadSeq;
+    state.viewMode = 'groups';
+    state.activeGroupIndex = gIdx;
+    state.groupBookFilter = 0;
+    state.showAllGroupMembers = false;
+    state.showAllGroupVerses = false;
+    state.groupRelatedEvents = [];
+    syncModeButtons();
+
+    const ctx = await getGroupDetailContext(gIdx);
+    if (seq !== state.loadSeq || activeOverlay !== overlay) return;
+
+    state.groupDetailContext = ctx;
+    updateHeader();
+    renderGroupDetailView({ preserveScroll: false });
+
+    // Busca assíncrona de eventos relacionados ao grupo (por nome em português ou original)
+    if (ctx && ctx.group) {
+      const qTerm = String(ctx.group.originalName || ctx.group.name || '').trim();
+      const shortQuery = qTerm.replace(/^(?:the\s+)?(?:tribe\s+of|twelve|12|sons\s+of)\s+/i, '').trim();
+      if (shortQuery.length >= 3) {
+        listEvents({ query: shortQuery, limit: 12 })
+          .then((evs) => {
+            if (seq !== state.loadSeq || activeOverlay !== overlay || state.activeGroupIndex !== gIdx) return;
+            state.groupRelatedEvents = Array.isArray(evs) ? evs : [];
+            if (state.viewMode === 'groups' && state.groupRelatedEvents.length) {
+              renderGroupDetailView({ preserveScroll: true });
+            }
+          })
+          .catch(() => {});
+      }
+    }
+  }
+
+  function renderGroupDetailView({ preserveScroll = false } = {}) {
+    if (!bodyEl) return;
+    state.searchBuilt = false;
+
+    const prevScrollTop = preserveScroll ? bodyEl.scrollTop : 0;
+    const ctx = state.groupDetailContext;
+    if (!ctx || !ctx.group) {
+      renderGroupsIndexView();
+      return;
+    }
+
+    const g = ctx.group;
+    const members = Array.isArray(ctx.members) ? ctx.members : [];
+    const shownMembers = state.showAllGroupMembers
+      ? members
+      : members.slice(0, INITIAL_GROUP_MEMBERS_LIMIT);
+    const remainingMembers = Math.max(0, members.length - shownMembers.length);
+
+    const bookDistHtml = buildBookDistSectionHtml(ctx.bookCounts, ctx.totalVerseCount, state.groupBookFilter, {
+      clearBtnId: 'pt-clear-grp-book-filter',
+      rowAttr: 'data-pt-grp-book-filter'
+    });
+
+    const allVerses = Array.isArray(ctx.verses) ? ctx.verses : [];
+    const filteredVerses = state.groupBookFilter > 0
+      ? allVerses.filter(([b]) => Number(b) === Number(state.groupBookFilter))
+      : allVerses;
+    const visibleVerses = state.showAllGroupVerses
+      ? filteredVerses
+      : filteredVerses.slice(0, INITIAL_VERSES_LIMIT);
+    const remainingVerses = Math.max(0, filteredVerses.length - visibleVerses.length);
+    const activeFilterBookName = state.groupBookFilter > 0 ? (getBookName(state.groupBookFilter) || '') : '';
+
+    const versesTitle = activeFilterBookName
+      ? `Passagens em ${activeFilterBookName} (${filteredVerses.length})`
+      : `Passagens relacionadas (${ctx.totalVerseCount > allVerses.length ? `${allVerses.length} principais de ${ctx.totalVerseCount}` : allVerses.length})`;
+
+    const versesHtml = allVerses.length
+      ? `
+        <section class="pt-section-card">
+          <div class="pt-section-head">
+            <span class="pt-section-label">${escapeHtml(versesTitle)}</span>
+            ${activeFilterBookName ? '<button type="button" class="pt-mini-btn" id="pt-clear-grp-book-filter-2">Mostrar todos</button>' : ''}
+          </div>
+          <div class="pt-verses-wrap">
+            ${visibleVerses.length
+              ? visibleVerses.map(([b, c, v]) => `
+                  <button
+                    type="button"
+                    class="pt-verse-chip"
+                    data-pt-nav-book="${b}"
+                    data-pt-nav-chap="${c}"
+                    data-pt-nav-verse="${v}"
+                    title="${escapeHtml(formatReference(b, c, v))}"
+                  >${escapeHtml(formatCompactRef(b, c, v))}</button>
+                `).join('')
+              : '<span class="pt-section-sub">As passagens deste livro estão além da amostra principal.</span>'}
+            ${remainingVerses > 0
+              ? `<button type="button" class="pt-mini-btn" id="pt-btn-more-grp-verses">Mostrar mais (+${remainingVerses})</button>`
+              : ''}
+          </div>
+        </section>
+      `
+      : '';
+
+    const relEvents = Array.isArray(state.groupRelatedEvents) ? state.groupRelatedEvents : [];
+    const eventsHtml = relEvents.length
+      ? `
+        <section class="pt-section-card">
+          <div class="pt-section-head">
+            <span class="pt-section-label">Eventos relacionados (${relEvents.length})</span>
+          </div>
+          <div class="pt-group-events-list">
+            ${relEvents.map((ev) => {
+              const metaBits = [ev.yearLabel, ev.eraShortLabel, ev.firstRangeLabel].filter(Boolean).join(' • ');
+              return `
+                <div class="pt-group-event-row">
+                  <div class="pt-group-event-left">
+                    <span class="pt-group-event-dot" style="background:${escapeHtml(ev.eraColor || '#2561a0')};"></span>
+                    <div>
+                      <div class="pt-group-event-title">${escapeHtml(ev.title)}</div>
+                      ${metaBits ? `<div class="pt-group-event-meta">${escapeHtml(metaBits)}</div>` : ''}
+                    </div>
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </section>
+      `
+      : '';
+
+    bodyEl.innerHTML = `
+      <div class="pt-family-wrap">
+        <section class="pt-section-card pt-focus-card">
+          <div class="pt-focus-header">
+            <div class="pt-focus-title-group">
+              <h2 class="pt-focus-name">${escapeHtml(g.categoryIcon || '👥')} ${escapeHtml(g.name)}</h2>
+              ${g.originalName && g.originalName.toLowerCase() !== g.name.toLowerCase()
+                ? `<span class="pt-focus-orig">(${escapeHtml(g.originalName)})</span>`
+                : ''}
+            </div>
+            <button type="button" class="pt-mini-btn" id="pt-grp-back-list">&lsaquo; Todos os grupos</button>
+          </div>
+
+          <div class="pt-badges-row">
+            <span class="pt-meta-badge pt-meta-badge--proper">${escapeHtml(g.categoryLabel || 'Grupo bíblico')}</span>
+            <span class="pt-meta-badge pt-meta-badge--mentions">${members.length} ${members.length === 1 ? 'membro' : 'membros'}</span>
+            ${ctx.totalVerseCount > 0 ? `<span class="pt-meta-badge">${ctx.totalVerseCount} ${ctx.totalVerseCount === 1 ? 'passagem' : 'passagens'}</span>` : ''}
+          </div>
+
+          ${g.description ? `<p class="pt-group-detail-desc">${escapeHtml(g.description)}</p>` : ''}
+        </section>
+
+        <section class="pt-section-card">
+          <div class="pt-section-head">
+            <span class="pt-section-label">Membros (${members.length})</span>
+            <span class="pt-section-sub">Toque em um membro para abrir a árvore</span>
+          </div>
+          <div class="${shownMembers.length > 1 ? 'pt-rel-grid' : 'pt-rel-list'}">
+            ${shownMembers.length
+              ? shownMembers.map((m) => buildPersonCardHtml(m)).join('')
+              : '<span class="pt-section-sub">Nenhum membro vinculado diretamente na base.</span>'}
+          </div>
+          ${remainingMembers > 0
+            ? `<div style="margin-top:8px;"><button type="button" class="pt-mini-btn" id="pt-btn-more-grp-members">Mostrar todos os membros (+${remainingMembers})</button></div>`
+            : ''}
+        </section>
+
+        ${bookDistHtml}
+        ${versesHtml}
+        ${eventsHtml}
+
+        <div class="pt-source-foot">
+          Fonte: ${escapeHtml(ctx.sourceAttribution || 'Theographic Bible Metadata (CC BY-SA 4.0)')}
+        </div>
+      </div>
+    `;
+
+    bodyEl.scrollTop = preserveScroll ? prevScrollTop : 0;
+
+    bodyEl.querySelector('#pt-grp-back-list')?.addEventListener('click', () => {
+      state.activeGroupIndex = -1;
+      state.groupDetailContext = null;
+      state.groupRelatedEvents = [];
+      state.groupBookFilter = 0;
+      syncModeButtons();
+      updateHeader();
+      renderGroupsIndexView();
+    });
+
+    bodyEl.querySelector('#pt-btn-more-grp-members')?.addEventListener('click', () => {
+      state.showAllGroupMembers = true;
+      renderGroupDetailView({ preserveScroll: true });
+    });
+
+    bodyEl.querySelector('#pt-btn-more-grp-verses')?.addEventListener('click', () => {
+      state.showAllGroupVerses = true;
+      renderGroupDetailView({ preserveScroll: true });
+    });
+
+    bodyEl.querySelectorAll('[data-pt-grp-book-filter]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const bId = Number(btn.getAttribute('data-pt-grp-book-filter')) || 0;
+        state.groupBookFilter = state.groupBookFilter === bId ? 0 : bId;
+        state.showAllGroupVerses = false;
+        renderGroupDetailView({ preserveScroll: true });
+      });
+    });
+
+    const clearGrpBook = () => {
+      state.groupBookFilter = 0;
+      state.showAllGroupVerses = false;
+      renderGroupDetailView({ preserveScroll: true });
+    };
+    bodyEl.querySelector('#pt-clear-grp-book-filter')?.addEventListener('click', clearGrpBook);
+    bodyEl.querySelector('#pt-clear-grp-book-filter-2')?.addEventListener('click', clearGrpBook);
+
+    bindPersonAndVerseClicks(bodyEl);
+  }
+
+  function renderGroupsIndexView() {
+    if (!bodyEl) return;
+    state.searchBuilt = false;
+
+    const allGroups = getAllPeopleGroups();
+    const categories = getPeopleGroupCategories();
+
+    const filterGroups = () => {
+      const q = normalizeAscii(state.groupSearchQuery);
+      return allGroups.filter((g) => {
+        if (state.groupCategoryFilter !== 'all' && g.category !== state.groupCategoryFilter) return false;
+        if (!q) return true;
+        return normalizeAscii(`${g.name} ${g.originalName} ${g.categoryLabel || ''} ${g.description || ''}`).includes(q);
+      });
+    };
+
+    const buildCardsHtml = (list) => (
+      list.length
+        ? list.map((g) => `
+            <button type="button" class="pt-group-card" data-pt-open-group="${g.index}">
+              <div class="pt-group-card-top">
+                <span class="pt-group-card-title">${escapeHtml(g.categoryIcon || '👥')} ${escapeHtml(g.name)}</span>
+                <span class="pt-person-arrow">&rsaquo;</span>
+              </div>
+              <div class="pt-group-card-meta">
+                <span>${escapeHtml(g.categoryLabel || 'Grupo')}</span>
+                <span>•</span>
+                <span><strong>${g.memberCount}</strong> ${g.memberCount === 1 ? 'membro' : 'membros'}</span>
+                ${g.totalVerseCount > 0 ? `<span>• ${g.totalVerseCount} pass.</span>` : ''}
+              </div>
+              ${g.description ? `<div class="pt-group-card-desc">${escapeHtml(g.description)}</div>` : ''}
+            </button>
+          `).join('')
+        : '<div class="pt-empty-card"><p>Nenhum grupo encontrado para este filtro.</p></div>'
+    );
+
+    const catChipsHtml = [
+      `<button type="button" class="pt-filter-chip${state.groupCategoryFilter === 'all' ? ' is-active' : ''}" data-pt-gcat="all">Todos (${allGroups.length})</button>`,
+      ...categories.map((c) => (
+        `<button type="button" class="pt-filter-chip${state.groupCategoryFilter === c.id ? ' is-active' : ''}" data-pt-gcat="${escapeHtml(c.id)}">${escapeHtml(c.icon)} ${escapeHtml(c.shortLabel)} (${c.count})</button>`
+      ))
+    ].join('');
+
+    const filtered = filterGroups();
+
+    bodyEl.innerHTML = `
+      <div class="pt-groups-wrap">
+        <div class="pt-search-box">
+          <input
+            type="search"
+            class="pt-search-input"
+            id="pt-group-search-input"
+            placeholder="Buscar tribo, apóstolos, profetas, sacerdotes, reis, povos..."
+            value="${escapeHtml(state.groupSearchQuery)}"
+            autocomplete="off"
+          />
+        </div>
+        <div class="pt-group-cat-bar" id="pt-group-cat-bar">
+          ${catChipsHtml}
+        </div>
+        <div class="pt-search-meta" id="pt-group-meta">${filtered.length} ${filtered.length === 1 ? 'grupo' : 'grupos'}</div>
+        <div class="pt-group-list-grid" id="pt-group-list-grid">
+          ${buildCardsHtml(filtered)}
+        </div>
+      </div>
+    `;
+
+    bodyEl.scrollTop = 0;
+
+    const searchInp = bodyEl.querySelector('#pt-group-search-input');
+    const gridEl = bodyEl.querySelector('#pt-group-list-grid');
+    const metaEl = bodyEl.querySelector('#pt-group-meta');
+
+    searchInp?.addEventListener('input', () => {
+      state.groupSearchQuery = searchInp.value || '';
+      const next = filterGroups();
+      if (metaEl) metaEl.textContent = `${next.length} ${next.length === 1 ? 'grupo' : 'grupos'}`;
+      if (gridEl) gridEl.innerHTML = buildCardsHtml(next);
+    });
+
+    bodyEl.querySelector('#pt-group-cat-bar')?.addEventListener('click', (ev) => {
+      const chip = ev.target.closest('[data-pt-gcat]');
+      if (!chip) return;
+      state.groupCategoryFilter = chip.getAttribute('data-pt-gcat') || 'all';
+      renderGroupsIndexView();
+    });
+
+    gridEl?.addEventListener('click', (ev) => {
+      const card = ev.target.closest('[data-pt-open-group]');
+      if (!card) return;
+      const gIdx = Number(card.getAttribute('data-pt-open-group'));
+      if (Number.isFinite(gIdx) && gIdx >= 0) {
+        openGroupDetail(gIdx);
+      }
+    });
   }
 
   function getTimelineBounds(eraFilter) {
@@ -1149,7 +1536,15 @@ export async function openPeopleTreeModal({
       return;
     }
 
-    if (state.viewMode === 'timeline') {
+    if (state.viewMode === 'groups') {
+      if (state.activeGroupIndex >= 0 && state.groupDetailContext) {
+        renderGroupDetailView({ preserveScroll: false });
+      } else if (state.activeGroupIndex >= 0) {
+        openGroupDetail(state.activeGroupIndex);
+      } else {
+        renderGroupsIndexView();
+      }
+    } else if (state.viewMode === 'timeline') {
       renderTimelineView();
     } else if (state.viewMode === 'search') {
       renderSearchView();
@@ -1204,11 +1599,17 @@ export async function openPeopleTreeModal({
     }
   }
 
-  if (state.activePersonId > 0) {
+  if (state.viewMode === 'groups' && state.activeGroupIndex >= 0) {
+    await openGroupDetail(state.activeGroupIndex);
+  } else if (state.activePersonId > 0) {
     await selectPerson(state.activePersonId, {
       pushHistory: false,
       switchToFamily: state.viewMode === 'family'
     });
+  } else if (state.viewMode === 'groups') {
+    syncModeButtons();
+    updateHeader();
+    renderCurrentView();
   } else {
     state.viewMode = 'search';
     syncModeButtons();
