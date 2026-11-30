@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <base href="/" />
   <title>Estudo Bíblico</title>
   <link rel="stylesheet" href="./css/tokens.css" />
   <link rel="stylesheet" href="./css/base.css" />
@@ -21,6 +22,7 @@
   <link rel="stylesheet" href="./css/maps.css" />
   <link rel="stylesheet" href="./css/tablet-bars.css" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" media="print" onload="this.media='all'" />
+  <script src="/build-info.js"></script>
   <script async src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
 </head>
 <body>
@@ -209,6 +211,20 @@
   <div class="boot-error hidden" id="boot-error" role="alert"></div>
 
   <script type="module">
+    // Higieniza caminhos inválidos (ex.: /bGn%202:7) para nunca quebrar imports relativos
+    try {
+      const p = window.location.pathname || '/';
+      if (p !== '/' && p !== '/index.html') {
+        window.history.replaceState(null, '', '/');
+      }
+    } catch (e) {}
+
+    function getBootBuildVersion() {
+      const info = window.__APP_BUILD_INFO__;
+      if (info && info.version) return String(info.version);
+      return '';
+    }
+
     function saveBootLog(title, detail) {
       try {
         const key = 'estudo_biblico_error_logs_v1';
@@ -219,6 +235,7 @@
           ts: Date.now(),
           level: 'error',
           scope: 'BOOT',
+          version: getBootBuildVersion(),
           message: String(title || 'Erro de boot'),
           detail: String(detail || '')
         });
@@ -237,15 +254,18 @@
     }
 
     window.addEventListener('error', (ev) => {
+      if (window.__APP_MAIN_LOADED__) return;
       showBootError('Erro de execução', ev.message + ' (' + (ev.filename || '') + ':' + (ev.lineno || 0) + ')');
     });
 
     window.addEventListener('unhandledrejection', (ev) => {
+      if (window.__APP_MAIN_LOADED__) return;
       const reason = ev.reason && ev.reason.stack ? ev.reason.stack : ev.reason;
       showBootError('Promessa rejeitada', reason);
     });
 
-    import('./js/core/app.js').catch((err) => {
+    const appEntryUrl = new URL('/js/core/app.js', window.location.origin).href;
+    import(appEntryUrl).catch((err) => {
       showBootError('Falha ao inicializar módulo principal', err && err.stack ? err.stack : err);
     });
   </script>
