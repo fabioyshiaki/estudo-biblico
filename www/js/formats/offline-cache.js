@@ -27,6 +27,9 @@ function estimatePayloadBytes(data) {
   if (typeof ArrayBuffer !== 'undefined' && data instanceof ArrayBuffer) {
     return data.byteLength || 0;
   }
+  if (typeof ArrayBuffer !== 'undefined' && ArrayBuffer.isView(data)) {
+    return data.byteLength || 0;
+  }
   if (typeof data === 'string') {
     return data.length * 2;
   }
@@ -35,6 +38,53 @@ function estimatePayloadBytes(data) {
   } catch (err) {
     return 0;
   }
+}
+
+function inferMimeTypeFromUrl(url, fallback = 'application/octet-stream') {
+  const clean = String(url || '').split('?')[0].toLowerCase();
+  if (clean.endsWith('.jpg') || clean.endsWith('.jpeg')) return 'image/jpeg';
+  if (clean.endsWith('.png')) return 'image/png';
+  if (clean.endsWith('.webp')) return 'image/webp';
+  if (clean.endsWith('.gif')) return 'image/gif';
+  if (clean.endsWith('.svg')) return 'image/svg+xml';
+  if (clean.endsWith('.json') || clean.endsWith('.geojson')) return 'application/json';
+  return fallback;
+}
+
+function getHeaderCaseInsensitive(headers, name) {
+  if (!headers || typeof headers !== 'object') return '';
+  if (typeof headers.get === 'function') {
+    return String(headers.get(name) || '').trim();
+  }
+  const target = String(name || '').toLowerCase();
+  for (const [k, v] of Object.entries(headers)) {
+    if (String(k).toLowerCase() === target) {
+      return String(v || '').trim();
+    }
+  }
+  return '';
+}
+
+function base64ToUint8Array(base64Str) {
+  const clean = String(base64Str || '')
+    .replace(/^data:[^;]+;base64,/i, '')
+    .replace(/\s+/g, '');
+  if (!clean) return new Uint8Array(0);
+  const binStr = window.atob(clean);
+  const len = binStr.length;
+  const bytes = new Uint8Array(len);
+  for (let i = 0; i < len; i++) {
+    bytes[i] = binStr.charCodeAt(i);
+  }
+  return bytes;
+}
+
+function getCapacitorHttpPlugin() {
+  if (typeof window === 'undefined') return null;
+  const plugins = window.Capacitor && window.Capacitor.Plugins;
+  if (!plugins) return null;
+  const http = plugins.CapacitorHttp || plugins.Http || null;
+  return http && typeof http.get === 'function' ? http : null;
 }
 
 function openDatabase() {
@@ -86,6 +136,24 @@ function openDatabase() {
   return dbOpenPromise;
 }
 
+function writeRecordToDb(db, record) {
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      const store = tx.objectStore(STORE_NAME);
+      store.put(record);
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => {
+        appLogger.warn('OFFLINE_CACHE', `Falha ao salvar chave "${record.key}" no IndexedDB`, tx.error);
+        resolve(false);
+      };
+    } catch (err) {
+      appLogger.warn('OFFLINE_CACHE', `Exceção ao gravar "${record.key}"`, err);
+      resolve(false);
+    }
+  });
+}
+
 export async function putCacheRecord({
   key,
   category = 'general',
@@ -116,32 +184,34 @@ export async function putCacheRecord({
     meta: meta && typeof meta === 'object' ? { ...meta } : null
   };
 
-  return new Promise((resolve) => {
+  let ok = await writeRecordToDb(db, record);
+
+  // Fallback para WebViews Android que recusam serializar Blob diretamente no IndexedDB
+  if (!ok && typeof Blob !== 'undefined' && data instanceof Blob) {
     try {
-      const tx = db.transaction(STORE_NAME, 'readwrite');
-      const store = tx.objectStore(STORE_NAME);
-      store.put(record);
-      tx.oncomplete = () => {
-        // Se havia URL de objeto em cache para uma imagem antiga, invalida para recriar com o novo Blob
-        if (activeObjectUrls.has(cleanKey)) {
-          try {
-            URL.revokeObjectURL(activeObjectUrls.get(cleanKey));
-          } catch (err) {
-            // Ignora
-          }
-          activeObjectUrls.delete(cleanKey);
-        }
-        resolve(true);
+      const ab = await data.arrayBuffer();
+      const fallbackRecord = {
+        ...record,
+        kind: 'arraybuffer',
+        data: ab,
+        sizeBytes: ab.byteLength
       };
-      tx.onerror = () => {
-        appLogger.warn('OFFLINE_CACHE', `Falha ao salvar chave "${cleanKey}" no cache offline`, tx.error);
-        resolve(false);
-      };
+      ok = await writeRecordToDb(db, fallbackRecord);
     } catch (err) {
-      appLogger.warn('OFFLINE_CACHE', `Exceção ao gravar "${cleanKey}"`, err);
-      resolve(false);
+      appLogger.warn('OFFLINE_CACHE', `Fallback ArrayBuffer falhou para "${cleanKey}"`, err);
     }
-  });
+  }
+
+  if (ok && activeObjectUrls.has(cleanKey)) {
+    try {
+      URL.revokeObjectURL(activeObjectUrls.get(cleanKey));
+    } catch (err) {
+      // Ignora
+    }
+    activeObjectUrls.delete(cleanKey);
+  }
+
+  return ok;
 }
 
 export async function getCacheRecord(key) {
@@ -309,7 +379,62 @@ export async function getOfflineCacheStats() {
   };
 }
 
-async function fetchResponseWithProgress(url, { timeoutMs = 45000, onProgress = null } = {}) {
+async function fetchViaCapacitorNative(url, { timeoutMs = 45000, asBinary = true, onProgress = null } = {}) {
+  const capHttp = getCapacitorHttpPlugin();
+  if (!capHttp) {
+    throw new Error('Plugin nativo CapacitorHttp indisponível.');
+  }
+
+  const res = await capHttp.get({
+    url,
+    headers: { Accept: '*/*' },
+    responseType: asBinary ? 'blob' : 'text',
+    connectTimeout: Math.min(timeoutMs, 30000),
+    readTimeout: timeoutMs
+  });
+
+  const status = Number(res && res.status) || 0;
+  if (status < 200 || status >= 300) {
+    throw new Error(`HTTP ${status || 'erro nativo'}`);
+  }
+
+  const rawContentType = getHeaderCaseInsensitive(res && res.headers, 'content-type');
+  const contentType = rawContentType || inferMimeTypeFromUrl(url);
+
+  let bytes;
+  const payload = res ? res.data : null;
+
+  if (asBinary) {
+    if (typeof payload === 'string') {
+      bytes = base64ToUint8Array(payload);
+    } else if (payload instanceof ArrayBuffer) {
+      bytes = new Uint8Array(payload);
+    } else if (ArrayBuffer.isView(payload)) {
+      bytes = new Uint8Array(payload.buffer, payload.byteOffset, payload.byteLength);
+    } else {
+      throw new Error('Resposta binária nativa vazia ou inválida.');
+    }
+  } else {
+    const textStr = typeof payload === 'string' ? payload : JSON.stringify(payload || '');
+    bytes = new TextEncoder().encode(textStr);
+  }
+
+  if (!bytes || bytes.byteLength === 0) {
+    throw new Error('Arquivo baixado veio vazio (0 bytes).');
+  }
+
+  if (typeof onProgress === 'function') {
+    onProgress({ receivedBytes: bytes.byteLength, totalBytes: bytes.byteLength, percent: 100 });
+  }
+
+  return {
+    bytes,
+    sizeBytes: bytes.byteLength,
+    contentType
+  };
+}
+
+async function fetchViaBrowser(url, { timeoutMs = 45000, onProgress = null } = {}) {
   const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
   const timer = controller && timeoutMs > 0
     ? window.setTimeout(() => controller.abort(), timeoutMs)
@@ -325,7 +450,7 @@ async function fetchResponseWithProgress(url, { timeoutMs = 45000, onProgress = 
     }
 
     const totalHeader = Number(resp.headers && resp.headers.get('content-length')) || 0;
-    const contentType = (resp.headers && resp.headers.get('content-type')) || '';
+    const contentType = (resp.headers && resp.headers.get('content-type')) || inferMimeTypeFromUrl(url);
 
     if (resp.body && typeof resp.body.getReader === 'function') {
       const reader = resp.body.getReader();
@@ -376,6 +501,24 @@ async function fetchResponseWithProgress(url, { timeoutMs = 45000, onProgress = 
   }
 }
 
+async function fetchResponseWithProgress(url, { timeoutMs = 45000, onProgress = null, asBinary = true } = {}) {
+  try {
+    return await fetchViaBrowser(url, { timeoutMs, onProgress });
+  } catch (browserErr) {
+    // No Android (Capacitor), servidores sem CORS (ex.: openbible.info) bloqueiam window.fetch;
+    // o fallback nativo CapacitorHttp faz o download direto pela camada Java sem restrição de CORS.
+    if (getCapacitorHttpPlugin()) {
+      try {
+        return await fetchViaCapacitorNative(url, { timeoutMs, asBinary, onProgress });
+      } catch (nativeErr) {
+        appLogger.warn('OFFLINE_CACHE', `Falha no download nativo (${url})`, nativeErr);
+        throw nativeErr;
+      }
+    }
+    throw browserErr;
+  }
+}
+
 /**
  * Baixa um arquivo JSON, GeoJSON ou texto (JSONL) com suporte a URLs de contingência,
  * transformação opcional antes de salvar e persistência definitiva no IndexedDB.
@@ -403,7 +546,11 @@ export async function downloadAndCacheTextOrJson({
 
   for (const candidateUrl of urlList) {
     try {
-      downloaded = await fetchResponseWithProgress(candidateUrl, { timeoutMs, onProgress });
+      downloaded = await fetchResponseWithProgress(candidateUrl, {
+        timeoutMs,
+        onProgress,
+        asBinary: false
+      });
       usedUrl = candidateUrl;
       break;
     } catch (err) {
@@ -458,21 +605,28 @@ export async function downloadAndCacheTextOrJson({
 }
 
 /**
- * Baixa e salva qualquer imagem/foto ou arquivo binário como Blob no IndexedDB.
+ * Baixa e salva qualquer imagem/foto ou arquivo binário no IndexedDB (com fallback nativo sem CORS).
  */
 export async function downloadAndCacheBlob({
   key,
   category = 'media',
   title = '',
   url = '',
-  timeoutMs = 35000,
+  timeoutMs = 45000,
   onProgress = null,
   meta = null
 } = {}) {
   if (!url) throw new Error('URL de imagem/arquivo não informada.');
 
-  const downloaded = await fetchResponseWithProgress(url, { timeoutMs, onProgress });
-  const mimeType = downloaded.contentType || 'application/octet-stream';
+  const downloaded = await fetchResponseWithProgress(url, {
+    timeoutMs,
+    onProgress,
+    asBinary: true
+  });
+  const rawMime = String(downloaded.contentType || '').split(';')[0].trim();
+  const mimeType = rawMime && rawMime !== 'application/octet-stream'
+    ? rawMime
+    : inferMimeTypeFromUrl(url, 'image/jpeg');
   const blob = new Blob([downloaded.bytes], { type: mimeType });
 
   const saved = await putCacheRecord({
@@ -501,7 +655,7 @@ export async function downloadAndCacheBlob({
 }
 
 /**
- * Obtém uma URL `blob:` local para uma imagem salva no cache offline.
+ * Obtém uma URL `blob:` local para uma imagem salva no cache offline (Blob ou ArrayBuffer).
  */
 export async function getCachedBlobUrl(key) {
   const cleanKey = String(key || '').trim();
@@ -511,11 +665,21 @@ export async function getCachedBlobUrl(key) {
   }
 
   const rec = await getCacheRecord(cleanKey);
-  if (!rec || !rec.data || typeof Blob === 'undefined' || !(rec.data instanceof Blob)) {
-    return '';
+  if (!rec || !rec.data) return '';
+
+  let blob = null;
+  if (typeof Blob !== 'undefined' && rec.data instanceof Blob) {
+    blob = rec.data;
+  } else if (typeof ArrayBuffer !== 'undefined' && (rec.data instanceof ArrayBuffer || ArrayBuffer.isView(rec.data))) {
+    blob = new Blob([rec.data], { type: rec.mimeType || inferMimeTypeFromUrl(rec.url, 'image/jpeg') });
+  } else if (typeof rec.data === 'string' && rec.kind === 'base64') {
+    const bytes = base64ToUint8Array(rec.data);
+    blob = new Blob([bytes], { type: rec.mimeType || inferMimeTypeFromUrl(rec.url, 'image/jpeg') });
   }
 
-  const objUrl = URL.createObjectURL(rec.data);
+  if (!blob || blob.size === 0) return '';
+
+  const objUrl = URL.createObjectURL(blob);
   activeObjectUrls.set(cleanKey, objUrl);
   return objUrl;
 }
