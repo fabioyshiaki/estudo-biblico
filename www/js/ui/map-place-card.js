@@ -36,6 +36,14 @@ function escapeHtml(str) {
     .replace(/"/g, '&quot;');
 }
 
+function cleanXmlPlaceLabel(raw) {
+  return String(raw || '')
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/\s+\d+$/, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 function normalizeAscii(str) {
   return String(str || '')
     .normalize('NFD')
@@ -89,7 +97,7 @@ function formatDisplayAliases(place) {
   const out = [];
   const seen = new Set([mainNorm, enNorm].filter(Boolean));
   for (const al of place.aliases) {
-    const clean = String(al || '').trim();
+    const clean = cleanXmlPlaceLabel(al);
     const norm = normalizeAscii(clean);
     if (!clean || !norm || seen.has(norm)) continue;
     seen.add(norm);
@@ -498,9 +506,14 @@ async function hydrateOpenBiblePhotoCards(stripEl, obPhotos, placeName, seq) {
     if (!stripEl.isConnected || seq !== cardRenderSeq) return;
 
     const applySavedState = (localUrl) => {
-      if (imgEl && localUrl) {
-        imgEl.src = localUrl;
-        imgEl.setAttribute('data-resolved-src', localUrl);
+      if (imgEl) {
+        if (localUrl) {
+          imgEl.src = localUrl;
+          imgEl.setAttribute('data-resolved-src', localUrl);
+        } else {
+          imgEl.removeAttribute('data-resolved-src');
+          imgEl.src = photo.thumbUrl || photo.url;
+        }
       }
       if (saveBtn) {
         saveBtn.textContent = localUrl ? 'Salvo offline ✓' : 'Salvar offline';
@@ -511,6 +524,23 @@ async function hydrateOpenBiblePhotoCards(stripEl, obPhotos, placeName, seq) {
         rmBtn.classList.toggle('hidden', !localUrl);
       }
     };
+
+    if (imgEl) {
+      imgEl.addEventListener('error', async () => {
+        if (!stripEl.isConnected || seq !== cardRenderSeq) return;
+        const hadLocal = Boolean(imgEl.getAttribute('data-resolved-src'));
+        if (hadLocal) {
+          await removeCachedPhoto(photo.url);
+          if (!stripEl.isConnected || seq !== cardRenderSeq) return;
+          applySavedState('');
+          return;
+        }
+        if (photo.url && imgEl.src !== photo.url && !imgEl.dataset.triedFullUrl) {
+          imgEl.dataset.triedFullUrl = '1';
+          imgEl.src = photo.url;
+        }
+      });
+    }
 
     applySavedState(cachedUrl);
 
@@ -535,17 +565,13 @@ async function hydrateOpenBiblePhotoCards(stripEl, obPhotos, placeName, seq) {
         if (!stripEl.isConnected || seq !== cardRenderSeq) return;
         saveBtn.disabled = false;
         saveBtn.textContent = 'Salvar offline';
-        eventBus.emit(EVENTS.TOAST, 'Não foi possível baixar a foto (verifique a conexão).');
+        eventBus.emit(EVENTS.TOAST, err && err.message ? err.message : 'Não foi possível baixar a foto.');
       }
     });
 
     rmBtn?.addEventListener('click', async () => {
       await removeCachedPhoto(photo.url);
       if (!stripEl.isConnected || seq !== cardRenderSeq) return;
-      if (imgEl) {
-        imgEl.removeAttribute('data-resolved-src');
-        imgEl.src = photo.thumbUrl || photo.url;
-      }
       applySavedState('');
       eventBus.emit(EVENTS.TOAST, 'Foto removida do armazenamento offline.');
     });
@@ -597,7 +623,10 @@ export function renderLocationInfoCard(cardEl, {
   const ftMeta = getFeatureTypeMeta(place.featureType);
   const precLabel = getPrecisionLabel(place.precision);
   const confMeta = getConfidenceMeta(place.confidence, place.trend);
-  const modernDisplay = getModifierLabel(place.modifier, place.modernName);
+  const cleanModernRaw = /unknown location|unidentifiable/i.test(String(place.modernName || ''))
+    ? ''
+    : cleanXmlPlaceLabel(place.modernName);
+  const modernDisplay = getModifierLabel(place.modifier, cleanModernRaw);
   const radiusLabel = formatRadiusLabel(place.radiusMeters);
   const aliases = formatDisplayAliases(place);
   const hierarchy = getPlaceHierarchy(place);
@@ -681,7 +710,8 @@ export function renderLocationInfoCard(cardEl, {
         <div class="mpc-cand-list">
           ${candidates.map((cand, idx) => {
             const cMeta = getConfidenceMeta(cand.confidence);
-            const cLabel = getModifierLabel(cand.modifier, cand.name) || cand.name;
+            const cleanCandName = cleanXmlPlaceLabel(cand.name);
+            const cLabel = cleanXmlPlaceLabel(getModifierLabel(cand.modifier, cleanCandName)) || cleanCandName;
             const pctStr = cMeta && cMeta.percent > 0 ? `${cMeta.percent}%` : `#${idx + 2}`;
             return `
               <button type="button" class="mpc-cand-row" data-mpc-cand-idx="${idx}">
@@ -739,22 +769,18 @@ export function renderLocationInfoCard(cardEl, {
       <div class="map-place-section">
         <span class="map-place-sec-label">&#9992; Fotos Aéreas Históricas 1917–1925 (${aerialPlates.length})</span>
         <div class="mpc-aerial-strip" id="mpc-aerial-strip">
-          ${aerialPlates.map((pl, idx) => {
-            const regCount = Array.isArray(pl.regions) ? pl.regions.length : 0;
-            return `
-              <button type="button" class="mpc-aerial-card" data-mpc-aerial-idx="${idx}">
-                <div class="mpc-aerial-head">
-                  <span>&#9992; Prancha ${escapeHtml(pl.plate)}</span>
-                  <span class="mpc-aerial-saved-pill hidden" data-mpc-aerial-saved="${idx}">Offline ✓</span>
-                </div>
-                <div class="mpc-aerial-title">${escapeHtml(pl.titlePt)}</div>
-                <div class="mpc-aerial-foot">
-                  <span>Dalman 1925</span>
-                  ${regCount > 0 ? `<span>• &#127919; ${regCount} marc.</span>` : ''}
-                </div>
-              </button>
-            `;
-          }).join('')}
+          ${aerialPlates.map((pl, idx) => `
+            <button type="button" class="mpc-aerial-card" data-mpc-aerial-idx="${idx}">
+              <div class="mpc-aerial-head">
+                <span>&#9992; Prancha ${escapeHtml(pl.plate)}</span>
+                <span class="mpc-aerial-saved-pill hidden" data-mpc-aerial-saved="${idx}">Offline ✓</span>
+              </div>
+              <div class="mpc-aerial-title">${escapeHtml(pl.titlePt)}</div>
+              <div class="mpc-aerial-foot">
+                <span>Dalman 1925</span>
+              </div>
+            </button>
+          `).join('')}
         </div>
       </div>
     `
