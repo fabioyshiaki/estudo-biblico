@@ -8,6 +8,7 @@ import {
   getBookShortAbbr,
   normalizeWordKey
 } from '../formats/analytics-service.js';
+import { buildCrossRefArcsData } from '../formats/xref-analytics.js';
 import {
   escapeHtml,
   ensureVisualStudioStyles,
@@ -18,6 +19,13 @@ import {
   buildWordDetailPanelHtml,
   buildRoadmapTabHtml
 } from './visual-studio-renderers.js';
+import {
+  CANON_CHAPTER_COUNTS,
+  ensureVisualArcsStyles,
+  buildArcsSummaryCardsHtml,
+  buildArcsDiagramSvgHtml,
+  buildTopConnectionsListHtml
+} from './visual-studio-arcs.js';
 
 let activeModalClose = null;
 
@@ -82,12 +90,13 @@ export function openVisualStudioModal({
 } = {}) {
   closeVisualStudioModal();
   ensureVisualStudioStyles();
+  ensureVisualArcsStyles();
 
   const curState = store.getState();
   const bibles = store.getBibles();
   const defaultBible = store.getActiveBible() || bibles[0] || null;
 
-  let activeHubTab = initialTab === 'roadmap' ? 'roadmap' : 'words';
+  let activeHubTab = ['words', 'arcs', 'roadmap'].includes(initialTab) ? initialTab : 'words';
   let selectedBiblePath = defaultBible ? defaultBible.path : '';
   let scopeType = ['chapter', 'book', 'group', 'custom'].includes(initialScopeType)
     ? initialScopeType
@@ -100,12 +109,12 @@ export function openVisualStudioModal({
   let availableBooks = [];
   let availableChapters = [selectedChapter];
 
+  // Estado da aba Palavras & Nuvem
   let analysisMode = 'words'; // 'words' | 'strong'
   let filterStopwords = true;
   let thematicFocus = true;
   let maxWords = 75;
-  let customExcluded = []; // array de chaves normalizadas
-
+  let customExcluded = [];
   let viewMode = 'cloud'; // 'cloud' | 'bars' | 'table'
   let cloudLayout = 'center'; // 'center' | 'rank' | 'alpha'
   let showCloudCounts = true;
@@ -117,6 +126,21 @@ export function openVisualStudioModal({
   let currentAnalysis = null;
   let abortController = null;
   let runSeq = 0;
+
+  // Estado da aba Arcos de Referências Cruzadas
+  let arcsFocusBook = Number(initialBook) || Number(curState.book) || 0; // 0 = Toda a Bíblia
+  let arcsFocusChapter = 0; // 0 = Livro inteiro
+  let arcsFilterMode = 'all'; // 'all' | 'cross' | 'ot' | 'nt'
+  let arcsColorMode = 'spectrum'; // 'spectrum' | 'testament'
+  let arcsMaxLimit = 300;
+
+  let arcsRunning = false;
+  let arcsProgress = { done: 0, total: 66, percent: 0 };
+  let arcsError = '';
+  let currentArcsData = null;
+  let arcsAbortController = null;
+  let arcsRunSeq = 0;
+
   let destroyed = false;
 
   const overlay = document.createElement('div');
@@ -141,6 +165,7 @@ export function openVisualStudioModal({
 
     <nav class="vs-hub-tabs" id="vs-hub-tabs" aria-label="Módulos do Estúdio Visual">
       <button type="button" class="vs-hub-tab is-active" data-vs-tab="words">&#9729;&#65039; Palavras &amp; Nuvem</button>
+      <button type="button" class="vs-hub-tab" data-vs-tab="arcs">&#127752; Arcos</button>
       <button type="button" class="vs-hub-tab is-soon" data-vs-tab="roadmap">&#129513; Próximos Módulos</button>
     </nav>
 
@@ -158,7 +183,7 @@ export function openVisualStudioModal({
     return bibles.find((b) => b.path === selectedBiblePath) || bibles[0];
   }
 
-  function cancelActiveRun() {
+  function cancelActiveWordsRun() {
     if (abortController) {
       try {
         abortController.abort();
@@ -170,10 +195,23 @@ export function openVisualStudioModal({
     isRunning = false;
   }
 
+  function cancelActiveArcsRun() {
+    if (arcsAbortController) {
+      try {
+        arcsAbortController.abort();
+      } catch (err) {
+        // Ignora
+      }
+      arcsAbortController = null;
+    }
+    arcsRunning = false;
+  }
+
   function closeModal() {
     if (destroyed) return;
     destroyed = true;
-    cancelActiveRun();
+    cancelActiveWordsRun();
+    cancelActiveArcsRun();
     window.removeEventListener('keydown', onKeyDown);
     overlay.remove();
     if (activeModalClose === closeModal) {
@@ -194,6 +232,8 @@ export function openVisualStudioModal({
   reanalyzeBtn?.addEventListener('click', () => {
     if (activeHubTab === 'words') {
       runAnalysis();
+    } else if (activeHubTab === 'arcs') {
+      runArcsAnalysis();
     }
   });
 
@@ -205,6 +245,9 @@ export function openVisualStudioModal({
     activeHubTab = nextTab;
     syncHubTabs();
     renderBody();
+    if (activeHubTab === 'arcs' && !currentArcsData && !arcsRunning) {
+      runArcsAnalysis();
+    }
   });
 
   function syncHubTabs() {
@@ -212,12 +255,22 @@ export function openVisualStudioModal({
       btn.classList.toggle('is-active', btn.getAttribute('data-vs-tab') === activeHubTab);
     });
     if (reanalyzeBtn) {
-      reanalyzeBtn.style.display = activeHubTab === 'words' ? '' : 'none';
+      reanalyzeBtn.style.display = activeHubTab === 'roadmap' ? 'none' : '';
     }
   }
 
   function syncHeaderSubtitle() {
     if (!subtitleEl) return;
+    if (activeHubTab === 'arcs') {
+      const scopeDesc = arcsFocusBook > 0
+        ? (arcsFocusChapter > 0
+            ? `${getBookName(arcsFocusBook)} ${arcsFocusChapter}`
+            : getBookName(arcsFocusBook))
+        : 'Toda a Bíblia (66 livros)';
+      subtitleEl.textContent = `Referências Cruzadas • ${scopeDesc}`;
+      return;
+    }
+
     const bible = getSelectedBible();
     if (!bible) {
       subtitleEl.textContent = 'Nenhuma Bíblia configurada';
@@ -245,7 +298,6 @@ export function openVisualStudioModal({
       selectedBook = availableBooks[0];
     }
 
-    // Filtra customBooks para manter apenas livros existentes na Bíblia escolhida
     const availSet = new Set(availableBooks);
     const validCustom = Array.from(customBooks).filter((b) => availSet.has(b));
     customBooks = new Set(validCustom.length ? validCustom : (availableBooks.length ? [selectedBook] : []));
@@ -501,6 +553,236 @@ export function openVisualStudioModal({
     `;
   }
 
+  // ==================== ABA ARCOS DE REFERÊNCIAS CRUZADAS ====================
+
+  function buildArcsControlsHtml() {
+    const bookOptions = [];
+    bookOptions.push(`<option value="0" ${arcsFocusBook === 0 ? 'selected' : ''}>Toda a Bíblia (66 livros)</option>`);
+    for (let b = 1; b <= 66; b++) {
+      bookOptions.push(`<option value="${b}" ${arcsFocusBook === b ? 'selected' : ''}>${escapeHtml(getBookName(b))}</option>`);
+    }
+
+    const maxChap = arcsFocusBook > 0 ? (CANON_CHAPTER_COUNTS[arcsFocusBook] || 1) : 0;
+    const chapterSelectHtml = arcsFocusBook > 0
+      ? `
+        <select class="vs-select vs-select--compact" id="vs-arc-sel-chapter" aria-label="Filtrar por capítulo">
+          <option value="0" ${arcsFocusChapter === 0 ? 'selected' : ''}>Livro inteiro (${maxChap} caps.)</option>
+          ${Array.from({ length: maxChap }, (_, idx) => {
+            const c = idx + 1;
+            return `<option value="${c}" ${arcsFocusChapter === c ? 'selected' : ''}>Capítulo ${c}</option>`;
+          }).join('')}
+        </select>
+      `
+      : '';
+
+    return `
+      <section class="vs-card">
+        <div class="vs-card-head">
+          <span class="vs-card-title">Diagrama de Arcos — Referências Cruzadas</span>
+          <div class="vs-seg-row">
+            <button type="button" class="vs-chip-btn${arcsColorMode === 'spectrum' ? ' is-active' : ''}" data-arc-color="spectrum" style="padding:4px 9px;font-size:11.5px;">Espectro</button>
+            <button type="button" class="vs-chip-btn${arcsColorMode === 'testament' ? ' is-active' : ''}" data-arc-color="testament" style="padding:4px 9px;font-size:11.5px;">AT / NT</button>
+          </div>
+        </div>
+
+        <div class="vs-controls-grid">
+          <select class="vs-select" id="vs-arc-sel-book" aria-label="Escolher foco dos arcos">
+            ${bookOptions.join('')}
+          </select>
+          ${chapterSelectHtml}
+          <select class="vs-select vs-select--compact" id="vs-arc-sel-limit" aria-label="Quantidade de arcos">
+            <option value="150" ${arcsMaxLimit === 150 ? 'selected' : ''}>150 arcos</option>
+            <option value="300" ${arcsMaxLimit === 300 ? 'selected' : ''}>300 arcos</option>
+            <option value="500" ${arcsMaxLimit === 500 ? 'selected' : ''}>500 arcos</option>
+          </select>
+        </div>
+
+        <div class="vs-seg-row">
+          <button type="button" class="vs-chip-btn${arcsFilterMode === 'all' ? ' is-active' : ''}" data-arc-filter="all">Todas</button>
+          <button type="button" class="vs-chip-btn${arcsFilterMode === 'cross' ? ' is-active' : ''}" data-arc-filter="cross">Apenas AT ↔ NT</button>
+          <button type="button" class="vs-chip-btn${arcsFilterMode === 'ot' ? ' is-active' : ''}" data-arc-filter="ot">Só AT</button>
+          <button type="button" class="vs-chip-btn${arcsFilterMode === 'nt' ? ' is-active' : ''}" data-arc-filter="nt">Só NT</button>
+        </div>
+      </section>
+    `;
+  }
+
+  function buildArcsResultsHtml() {
+    if (arcsRunning) {
+      const pct = Math.max(2, Math.min(100, Number(arcsProgress.percent) || 0));
+      return `
+        <section class="vs-progress-box">
+          <div style="font-size:14px;font-weight:700;">Mapeando referências cruzadas...</div>
+          <div style="font-size:12px;color:var(--text-muted);">${arcsProgress.done} de ${arcsProgress.total} livro(s) processado(s) (${pct}%)</div>
+          <div class="vs-progress-track">
+            <div class="vs-progress-fill" style="width:${pct}%;"></div>
+          </div>
+          <button type="button" class="vs-chip-btn" id="vs-arc-btn-cancel">Cancelar</button>
+        </section>
+      `;
+    }
+
+    if (arcsError) {
+      return `
+        <section class="vs-card">
+          <div style="font-size:13.5px;font-weight:700;color:var(--text-red-letter, #c62828);">Não foi possível gerar os arcos</div>
+          <div style="font-size:12.5px;color:var(--text-muted);">${escapeHtml(arcsError)}</div>
+        </section>
+      `;
+    }
+
+    if (!currentArcsData) {
+      return '';
+    }
+
+    return `
+      ${buildArcsSummaryCardsHtml(currentArcsData)}
+
+      <section class="vs-card">
+        ${buildArcsDiagramSvgHtml(currentArcsData, {
+          focusBook: arcsFocusBook,
+          colorMode: arcsColorMode
+        })}
+      </section>
+
+      <section class="vs-card">
+        <div class="vs-card-head">
+          <span class="vs-card-title">Conexões Mais Fortes (por relevância)</span>
+          <span style="font-size:11.5px;color:var(--text-muted);">toque na referência para abrir no leitor</span>
+        </div>
+        ${buildTopConnectionsListHtml(currentArcsData.topConnections)}
+      </section>
+    `;
+  }
+
+  function renderArcsResultsOnly() {
+    const slot = bodyEl && bodyEl.querySelector('#vs-arcs-results-slot');
+    if (!slot) {
+      renderBody();
+      return;
+    }
+    slot.innerHTML = buildArcsResultsHtml();
+    bindArcsResultsEvents(slot);
+    syncHeaderSubtitle();
+  }
+
+  function bindArcsControlsEvents() {
+    if (!bodyEl) return;
+
+    bodyEl.querySelector('#vs-arc-sel-book')?.addEventListener('change', (ev) => {
+      arcsFocusBook = Number(ev.target.value) || 0;
+      arcsFocusChapter = 0;
+      renderBody();
+      runArcsAnalysis();
+    });
+
+    bodyEl.querySelector('#vs-arc-sel-chapter')?.addEventListener('change', (ev) => {
+      arcsFocusChapter = Number(ev.target.value) || 0;
+      runArcsAnalysis();
+    });
+
+    bodyEl.querySelector('#vs-arc-sel-limit')?.addEventListener('change', (ev) => {
+      arcsMaxLimit = Number(ev.target.value) || 300;
+      runArcsAnalysis();
+    });
+
+    bodyEl.querySelectorAll('[data-arc-filter]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextFilter = btn.getAttribute('data-arc-filter') || 'all';
+        if (nextFilter === arcsFilterMode) return;
+        arcsFilterMode = nextFilter;
+        renderBody();
+        runArcsAnalysis();
+      });
+    });
+
+    bodyEl.querySelectorAll('[data-arc-color]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextColor = btn.getAttribute('data-arc-color') || 'spectrum';
+        if (nextColor === arcsColorMode) return;
+        arcsColorMode = nextColor;
+        renderBody();
+      });
+    });
+  }
+
+  function bindArcsResultsEvents(container) {
+    if (!container) return;
+
+    container.querySelector('#vs-arc-btn-cancel')?.addEventListener('click', () => {
+      cancelActiveArcsRun();
+      arcsError = 'Mapeamento interrompido pelo usuário.';
+      renderArcsResultsOnly();
+    });
+
+    container.querySelectorAll('[data-arc-book]').forEach((rect) => {
+      rect.addEventListener('click', () => {
+        const clickedBook = Number(rect.getAttribute('data-arc-book')) || 0;
+        if (!clickedBook) return;
+        arcsFocusBook = arcsFocusBook === clickedBook ? 0 : clickedBook;
+        arcsFocusChapter = 0;
+        renderBody();
+        runArcsAnalysis();
+      });
+    });
+
+    container.querySelectorAll('[data-arc-jump]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const raw = btn.getAttribute('data-arc-jump') || '';
+        const [book, chapter, verse] = raw.split(':').map(Number);
+        if (book > 0 && chapter > 0) {
+          closeModal();
+          if (typeof onNavigateVerse === 'function') {
+            onNavigateVerse({ book, chapter, verse: verse || 1 });
+          }
+        }
+      });
+    });
+  }
+
+  async function runArcsAnalysis() {
+    if (destroyed) return;
+    cancelActiveArcsRun();
+
+    const seq = ++arcsRunSeq;
+    arcsAbortController = new AbortController();
+    arcsRunning = true;
+    arcsError = '';
+    arcsProgress = { done: 0, total: arcsFocusBook > 0 ? 1 : 66, percent: 0 };
+    renderArcsResultsOnly();
+
+    try {
+      const data = await buildCrossRefArcsData({
+        focusBook: arcsFocusBook,
+        focusChapter: arcsFocusChapter,
+        filterMode: arcsFilterMode,
+        maxArcs: arcsMaxLimit,
+        topListLimit: 45,
+        signal: arcsAbortController.signal,
+        onProgress: (prog) => {
+          if (destroyed || seq !== arcsRunSeq) return;
+          arcsProgress = prog;
+          renderArcsResultsOnly();
+        }
+      });
+
+      if (destroyed || seq !== arcsRunSeq) return;
+      arcsRunning = false;
+      arcsAbortController = null;
+      currentArcsData = data;
+      renderArcsResultsOnly();
+    } catch (err) {
+      if (destroyed || seq !== arcsRunSeq) return;
+      arcsRunning = false;
+      arcsAbortController = null;
+      if (err && err.message === 'Análise cancelada.') return;
+      arcsError = err && err.message ? err.message : 'Erro ao carregar referências cruzadas.';
+      renderArcsResultsOnly();
+    }
+  }
+
+  // ==================== RENDERIZAÇÃO GERAL DO HUB ====================
+
   function renderResultsOnly() {
     const slot = bodyEl && bodyEl.querySelector('#vs-results-slot');
     if (!slot) {
@@ -518,6 +800,19 @@ export function openVisualStudioModal({
 
     if (activeHubTab === 'roadmap') {
       bodyEl.innerHTML = buildRoadmapTabHtml();
+      return;
+    }
+
+    if (activeHubTab === 'arcs') {
+      bodyEl.innerHTML = `
+        ${buildArcsControlsHtml()}
+        <div id="vs-arcs-results-slot" style="display:flex;flex-direction:column;gap:12px;">
+          ${buildArcsResultsHtml()}
+        </div>
+      `;
+      bindArcsControlsEvents();
+      const arcsSlot = bodyEl.querySelector('#vs-arcs-results-slot');
+      if (arcsSlot) bindArcsResultsEvents(arcsSlot);
       return;
     }
 
@@ -632,6 +927,7 @@ export function openVisualStudioModal({
     bodyEl.querySelector('#vs-chk-thematic')?.addEventListener('change', (ev) => {
       thematicFocus = Boolean(ev.target.checked);
       selectedWordKey = '';
+      renderBody();
       runAnalysis();
     });
 
@@ -671,7 +967,7 @@ export function openVisualStudioModal({
     if (!container) return;
 
     container.querySelector('#vs-btn-cancel-run')?.addEventListener('click', () => {
-      cancelActiveRun();
+      cancelActiveWordsRun();
       lastError = 'Análise interrompida pelo usuário.';
       renderResultsOnly();
     });
@@ -767,7 +1063,7 @@ export function openVisualStudioModal({
       return;
     }
 
-    cancelActiveRun();
+    cancelActiveWordsRun();
     const seq = ++runSeq;
     abortController = new AbortController();
     isRunning = true;
@@ -819,14 +1115,19 @@ export function openVisualStudioModal({
     }
   }
 
-  // Inicialização assíncrona das listas de livros/capítulos e primeira análise imediata
+  // Inicialização
   syncHubTabs();
   renderBody();
+
+  if (activeHubTab === 'arcs') {
+    runArcsAnalysis();
+  }
+
   ensureBookAndChapterOptions()
     .then(() => {
       if (destroyed) return;
       renderBody();
-      if (getSelectedBible()) {
+      if (activeHubTab === 'words' && getSelectedBible()) {
         runAnalysis();
       }
     })
