@@ -1,25 +1,23 @@
 import { closeModal } from './nav-modal.js';
 import { openPhotoViewerModal } from './photo-viewer-modal.js';
 import { createMapRoutesController } from './map-routes-panel.js';
+import { createMapToolsController } from './map-tools-overlay.js';
+import { renderLocationInfoCard } from './map-place-card.js';
 import { eventBus, EVENTS } from '../core/events.js';
-import { formatReference } from '../core/canon.js';
+import { formatReference, getBookName } from '../core/canon.js';
 import { appLogger } from '../core/logger.js';
 import {
   ensureBiblePlacesLoaded,
   getAllKnownPlaces,
   getPlaceFeatureTypes,
+  getPlaceInitialLetters,
   getFeatureTypeMeta,
-  getPrecisionLabel,
-  getPlaceExternalLinks,
-  getPlaceHierarchy,
   resolveEnrichedPlace,
-  searchKnownPlaces
+  searchKnownPlaces,
+  getDatasetLocationsForChapterUnique,
+  getDatasetLocationsForBook,
+  getBooksWithPlaceCounts
 } from '../formats/map-gazetteer.js';
-import {
-  getHistoricalNameVariants,
-  getPlaceExtendedMetadata,
-  findJourneysForPlace
-} from '../formats/geo-layers-service.js';
 import { getPeopleForPlace } from '../formats/people-service.js';
 import { getEventsForPlace } from '../formats/events-service.js';
 import {
@@ -48,8 +46,6 @@ import {
 const LEAFLET_FALLBACK_CSS = 'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css';
 const LEAFLET_FALLBACK_JS = 'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js';
 const MAP_LIST_PAGE_SIZE = 120;
-const INITIAL_EVENTS_PREVIEW = 6;
-const INITIAL_PEOPLE_PREVIEW = 10;
 
 let leafletLoadPromise = null;
 
@@ -107,53 +103,6 @@ function formatCoord(lat, lng) {
   return `${Math.abs(la).toFixed(4)}°${ns}, ${Math.abs(ln).toFixed(4)}°${ew}`;
 }
 
-function formatDecimalCoord(lat, lng) {
-  const la = Number(lat);
-  const ln = Number(lng);
-  if (!Number.isFinite(la) || !Number.isFinite(ln)) return '';
-  return `${la.toFixed(4)}, ${ln.toFixed(4)}`;
-}
-
-function formatHistoricSpan(startYear, endYear) {
-  const fmt = (y) => {
-    if (y === null || y === undefined || y === '') return '';
-    const n = Math.trunc(Number(y));
-    if (!Number.isFinite(n) || n === 0) return '';
-    return n < 0 ? `${Math.abs(n)} a.C.` : `${n} d.C.`;
-  };
-  const s = fmt(startYear);
-  const e = fmt(endYear);
-  if (s && e && s !== e) return `${s} – ${e}`;
-  return s || e || '';
-}
-
-async function copyTextToClipboard(text) {
-  const val = String(text || '').trim();
-  if (!val) return false;
-  try {
-    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-      await navigator.clipboard.writeText(val);
-      return true;
-    }
-  } catch (err) {
-    // Segue para fallback
-  }
-  try {
-    const ta = document.createElement('textarea');
-    ta.value = val;
-    ta.setAttribute('readonly', '');
-    ta.style.position = 'fixed';
-    ta.style.opacity = '0';
-    document.body.appendChild(ta);
-    ta.select();
-    const ok = document.execCommand('copy');
-    ta.remove();
-    return Boolean(ok);
-  } catch (err) {
-    return false;
-  }
-}
-
 function ensureRichMapPlaceStyles() {
   if (typeof document === 'undefined') return;
   if (document.getElementById('map-rich-place-styles')) return;
@@ -162,9 +111,19 @@ function ensureRichMapPlaceStyles() {
   style.id = 'map-rich-place-styles';
   style.textContent = `
     .map-info-card {
-      max-height: min(62vh, 480px);
+      max-height: min(64vh, 500px);
       overflow-y: auto;
       -webkit-overflow-scrolling: touch;
+    }
+    .map-float-right {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .map-float-single.is-active {
+      background: #0f766e !important;
+      color: #ffffff !important;
+      border-color: #0f766e !important;
     }
     .map-drawer .map-drawer-row {
       flex-shrink: 0;
@@ -178,10 +137,10 @@ function ensureRichMapPlaceStyles() {
       flex-wrap: nowrap;
       flex-shrink: 0;
       gap: 6px;
-      min-height: 42px;
+      min-height: 40px;
       overflow-x: auto;
       overflow-y: hidden;
-      padding: 4px 2px 6px;
+      padding: 4px 2px 4px;
       box-sizing: border-box;
       -webkit-overflow-scrolling: touch;
       scrollbar-width: none;
@@ -216,6 +175,58 @@ function ensureRichMapPlaceStyles() {
       border-color: #6ea8e8;
       background: #2d6cb0;
       color: #ffffff;
+    }
+    .map-alpha-bar {
+      display: flex;
+      align-items: center;
+      flex-wrap: nowrap;
+      flex-shrink: 0;
+      gap: 4px;
+      min-height: 34px;
+      overflow-x: auto;
+      overflow-y: hidden;
+      padding: 2px 2px 4px;
+      box-sizing: border-box;
+      -webkit-overflow-scrolling: touch;
+      scrollbar-width: none;
+    }
+    .map-alpha-bar::-webkit-scrollbar {
+      display: none;
+    }
+    .map-alpha-chip {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      min-width: 26px;
+      min-height: 26px;
+      padding: 2px 7px;
+      border-radius: 7px;
+      border: 1px solid var(--border-color, rgba(0, 0, 0, 0.14));
+      background: var(--bg-main, #ffffff);
+      color: var(--text-main, #1f242b);
+      font-size: 11.5px;
+      font-weight: 700;
+      line-height: 1;
+      white-space: nowrap;
+      cursor: pointer;
+    }
+    .map-alpha-chip.is-active {
+      border-color: #0f766e;
+      background: #0f766e;
+      color: #ffffff;
+    }
+    .map-scope-select {
+      height: 28px;
+      max-width: 190px;
+      padding: 0 8px;
+      border-radius: 999px;
+      border: 1px solid var(--border-color, rgba(0, 0, 0, 0.18));
+      background: var(--bg-main, #ffffff);
+      color: var(--text-main, #1f242b);
+      font-size: 12px;
+      font-weight: 600;
+      flex-shrink: 0;
     }
     .map-place-title-row {
       display: flex;
@@ -488,22 +499,6 @@ function ensureRichMapPlaceStyles() {
   document.head.appendChild(style);
 }
 
-function formatDisplayAliases(place) {
-  if (!place || !Array.isArray(place.aliases)) return [];
-  const mainNorm = normalizeAscii(place.name);
-  const enNorm = normalizeAscii(place.nameEn || '');
-  const out = [];
-  const seen = new Set([mainNorm, enNorm].filter(Boolean));
-  for (const al of place.aliases) {
-    const clean = String(al || '').trim();
-    const norm = normalizeAscii(clean);
-    if (!clean || !norm || seen.has(norm)) continue;
-    seen.add(norm);
-    out.push(clean);
-  }
-  return out.slice(0, 10);
-}
-
 function ensureLeafletLoaded(timeoutMs = 4500) {
   if (typeof window !== 'undefined' && window.L) {
     return Promise.resolve(window.L);
@@ -610,13 +605,20 @@ export function openMapViewerModal({
   let recommendedMaps = [];
 
   const enrichedInitial = initialPlace ? (resolveEnrichedPlace(initialPlace) || initialPlace) : null;
-  let activePins = (markerInfo && Array.isArray(markerInfo.locations) && markerInfo.locations.length)
+  let verseBasePins = (markerInfo && Array.isArray(markerInfo.locations) && markerInfo.locations.length)
     ? markerInfo.locations.map((loc) => resolveEnrichedPlace(loc) || loc)
     : (enrichedInitial ? [enrichedInitial] : [defaultJerusalem]);
-  let focusedPin = enrichedInitial || activePins[0] || defaultJerusalem;
-  if (enrichedInitial && !activePins.some((p) => normalizeAscii(p.name) === normalizeAscii(enrichedInitial.name))) {
-    activePins.unshift(enrichedInitial);
+  if (enrichedInitial && !verseBasePins.some((p) => normalizeAscii(p.name) === normalizeAscii(enrichedInitial.name))) {
+    verseBasePins.unshift(enrichedInitial);
   }
+
+  let activePins = verseBasePins.slice();
+  let focusedPin = enrichedInitial || activePins[0] || defaultJerusalem;
+
+  // Escopo de visualização de pinos: 'verse' | 'chapter' | 'book'
+  let pinScopeMode = 'verse';
+  let scopeBook = (markerInfo && Number(markerInfo.book)) || 1;
+  let scopeChapter = (markerInfo && Number(markerInfo.chapter)) || 1;
 
   let openDrawer = initialDrawer || ''; // '' | 'routes' | 'places' | 'maps' | 'folder'
   let showLayersPopover = false;
@@ -624,7 +626,9 @@ export function openMapViewerModal({
   let viewMode = 'geo'; // 'geo' | 'image'
   let placeFilterText = '';
   let placeTypeFilter = 'all';
+  let placeLetterFilter = '';
   let placeTypeBarScrollLeft = 0;
+  let placeLetterBarScrollLeft = 0;
   let mapFilterText = '';
   let visibleMapListLimit = MAP_LIST_PAGE_SIZE;
   let globalSearchResults = null;
@@ -656,6 +660,17 @@ export function openMapViewerModal({
 
   let isClosed = false;
   let keyHandler = null;
+
+  const toolsCtrl = createMapToolsController({
+    getLeafletMap: () => leafletMap,
+    getMainAreaEl: () => document.getElementById('map-main-area'),
+    onStateChanged: () => {
+      if (isClosed) return;
+      syncRulerButtonState();
+      if (showLayersPopover) renderLayersPopover();
+      if (infoCardMode === 'location') renderInfoCard();
+    }
+  });
 
   const routesCtrl = createMapRoutesController({
     getLeafletMap: () => leafletMap,
@@ -694,9 +709,17 @@ export function openMapViewerModal({
     }
   });
 
+  function syncRulerButtonState() {
+    const rulerBtn = document.getElementById('map-ruler-btn');
+    if (rulerBtn) {
+      rulerBtn.classList.toggle('is-active', toolsCtrl.isRulerActive());
+    }
+  }
+
   function destroyMapInstance() {
     isClosed = true;
     routesCtrl.destroy();
+    toolsCtrl.destroy();
     if (keyHandler) {
       window.removeEventListener('keydown', keyHandler);
       keyHandler = null;
@@ -800,6 +823,60 @@ export function openMapViewerModal({
     }
   }
 
+  function applyPinScope(nextMode, { book = scopeBook, chapter = scopeChapter, fitBounds = true } = {}) {
+    pinScopeMode = nextMode || 'verse';
+    scopeBook = Number(book) || scopeBook || 1;
+    scopeChapter = Number(chapter) || scopeChapter || 1;
+
+    if (pinScopeMode === 'chapter') {
+      const chapList = getDatasetLocationsForChapterUnique(scopeBook, scopeChapter);
+      if (chapList.length) {
+        activePins = chapList;
+        if (!activePins.some((p) => focusedPin && normalizeAscii(p.name) === normalizeAscii(focusedPin.name))) {
+          focusedPin = activePins[0];
+        }
+      } else {
+        eventBus.emit(EVENTS.TOAST, `Nenhuma localidade registrada em ${formatReference(scopeBook, scopeChapter)}.`);
+        pinScopeMode = 'verse';
+        activePins = verseBasePins.slice();
+      }
+    } else if (pinScopeMode === 'book') {
+      const bookList = getDatasetLocationsForBook(scopeBook, { limit: 160 });
+      if (bookList.length) {
+        activePins = bookList;
+        if (!activePins.some((p) => focusedPin && normalizeAscii(p.name) === normalizeAscii(focusedPin.name))) {
+          focusedPin = activePins[0];
+        }
+      } else {
+        eventBus.emit(EVENTS.TOAST, `${getBookName(scopeBook)} não possui localidades geográficas identificadas.`);
+        activePins = [];
+      }
+    } else {
+      activePins = verseBasePins.slice();
+      if (activePins.length && !activePins.some((p) => focusedPin && normalizeAscii(p.name) === normalizeAscii(focusedPin.name))) {
+        focusedPin = activePins[0];
+      }
+    }
+
+    toolsCtrl.clearCandidates();
+    toolsCtrl.showRadiusForPlace(focusedPin);
+    updateHeader();
+    renderVerseStrip();
+    renderActivePinsOnLeaflet();
+    if (uiPrefs.showAllPins) renderAllPlacesLayer();
+
+    if (fitBounds && leafletMap && viewMode === 'geo' && activePins.length) {
+      const latLngs = activePins
+        .filter((p) => Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lng)))
+        .map((p) => [p.lat, p.lng]);
+      if (latLngs.length > 1) {
+        leafletMap.fitBounds(latLngs, { padding: [42, 42], maxZoom: 8 });
+      } else if (latLngs.length === 1) {
+        leafletMap.setView(latLngs[0], 6, { animate: true });
+      }
+    }
+  }
+
   async function focusPlaceOnMap(
     rawPlace,
     { openCard = true, resolveOverlays = false, zoom = 6, replacePinsIfMissing = true } = {}
@@ -812,12 +889,19 @@ export function openMapViewerModal({
       (p) => normalizeAscii(p.name) === normalizeAscii(place.name)
     );
     if (!alreadyInPins && replacePinsIfMissing) {
+      pinScopeMode = 'verse';
+      verseBasePins = [place];
       activePins = [place];
     }
 
     if (openCard) {
       infoCardMode = 'location';
     }
+
+    if (!toolsCtrl.isShowingCandidatesFor(place)) {
+      toolsCtrl.clearCandidates();
+    }
+    toolsCtrl.showRadiusForPlace(place);
 
     updateHeader();
     renderVerseStrip();
@@ -856,7 +940,9 @@ export function openMapViewerModal({
 
   keyHandler = (ev) => {
     if (ev.key === 'Escape') {
-      if (infoCardMode) {
+      if (toolsCtrl.isRulerActive()) {
+        toolsCtrl.setRulerActive(false);
+      } else if (infoCardMode) {
         infoCardMode = '';
         renderInfoCard();
       } else if (showLayersPopover) {
@@ -895,7 +981,7 @@ export function openMapViewerModal({
             &#128247; Fotos
           </button>
 
-          <button type="button" class="map-hdr-btn" id="map-btn-routes" title="Viagens de Paulo, Império Romano e dados offline">
+          <button type="button" class="map-hdr-btn" id="map-btn-routes" title="Rotas bíblicas, épocas políticas e dados offline">
             &#128506; Rotas
           </button>
 
@@ -938,6 +1024,14 @@ export function openMapViewerModal({
                 <polygon points="12 2 2 7 12 12 22 7 12 2"></polygon>
                 <polyline points="2 17 12 22 22 17"></polyline>
                 <polyline points="2 12 12 17 22 12"></polyline>
+              </svg>
+            </button>
+            <button type="button" class="map-float-single" id="map-ruler-btn" aria-label="Régua de distância bíblica" title="Medir distância e tempo de viagem bíblico">
+              <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21.3 8.7L8.7 21.3c-.8.8-2 .8-2.8 0l-3.2-3.2c-.8-.8-.8-2 0-2.8L15.3 2.7c.8-.8 2-.8 2.8 0l3.2 3.2c.8.8.8 2 0 2.8z"></path>
+                <line x1="12" y1="6" x2="14" y2="8"></line>
+                <line x1="9" y1="9" x2="11" y2="11"></line>
+                <line x1="6" y1="12" x2="8" y2="14"></line>
               </svg>
             </button>
           </div>
@@ -1011,6 +1105,20 @@ export function openMapViewerModal({
     document.getElementById('map-layers-btn')?.addEventListener('click', () => {
       showLayersPopover = !showLayersPopover;
       renderLayersPopover();
+    });
+
+    document.getElementById('map-ruler-btn')?.addEventListener('click', () => {
+      if (viewMode !== 'geo') {
+        eventBus.emit(EVENTS.TOAST, 'Volte para o modo Mapa para usar a Régua Bíblica.');
+        return;
+      }
+      showLayersPopover = false;
+      renderLayersPopover();
+      if (!toolsCtrl.isRulerActive() && infoCardMode) {
+        infoCardMode = '';
+        renderInfoCard();
+      }
+      toolsCtrl.toggleRuler();
     });
 
     document.getElementById('map-zoom-in')?.addEventListener('click', () => {
@@ -1095,7 +1203,11 @@ export function openMapViewerModal({
     const rSum = routesCtrl.getActiveSummary();
 
     if (titleEl) {
-      if (focusedPin && focusedPin.name) {
+      if (pinScopeMode === 'book') {
+        titleEl.textContent = `${getBookName(scopeBook)} (${activePins.length} locais)`;
+      } else if (pinScopeMode === 'chapter') {
+        titleEl.textContent = `${formatReference(scopeBook, scopeChapter)} (${activePins.length} locais)`;
+      } else if (focusedPin && focusedPin.name) {
         titleEl.textContent = focusedPin.name;
       } else if (cleanOverlayTitle) {
         titleEl.textContent = cleanOverlayTitle;
@@ -1106,7 +1218,7 @@ export function openMapViewerModal({
 
     if (subEl) {
       const parts = [];
-      if (markerInfo && markerInfo.book) {
+      if (markerInfo && markerInfo.book && pinScopeMode === 'verse') {
         parts.push(formatReference(markerInfo.book, markerInfo.chapter, markerInfo.verse));
       }
       if (focusedPin && focusedPin.featureType) {
@@ -1114,7 +1226,7 @@ export function openMapViewerModal({
         if (ft && ft.label) parts.push(ft.label);
       }
       if (rSum.activeJourneyCount > 0) {
-        parts.push(`${rSum.activeJourneyCount} ${rSum.activeJourneyCount === 1 ? 'viagem de Paulo' : 'viagens de Paulo'}`);
+        parts.push(`${rSum.activeJourneyCount} ${rSum.activeJourneyCount === 1 ? 'rota bíblica' : 'rotas bíblicas'}`);
       }
       if (cleanOverlayTitle) {
         parts.push(cleanOverlayTitle);
@@ -1134,7 +1246,8 @@ export function openMapViewerModal({
     }
     if (routesBtn) {
       const activeBadgeCount = rSum.activeJourneyCount +
-        (rSum.showProvinces ? 1 : 0) +
+        (rSum.activeEpochId ? 1 : 0) +
+        (rSum.showRefugeCities ? 1 : 0) +
         (rSum.showRoads ? 1 : 0) +
         (rSum.showLinkedAreas ? 1 : 0) +
         rSum.customCount;
@@ -1146,31 +1259,50 @@ export function openMapViewerModal({
     if (placesBtn) placesBtn.classList.toggle('is-active', openDrawer === 'places');
     if (idxBtn) idxBtn.classList.toggle('is-active', openDrawer === 'maps');
     if (dirBtn) dirBtn.classList.toggle('is-active', openDrawer === 'folder');
+    syncRulerButtonState();
   }
 
   function renderVerseStrip() {
     const strip = document.getElementById('map-verse-strip');
     if (!strip) return;
 
-    const showPinsRow = activePins.length > 0 && Boolean(markerInfo || activePins.length > 1 || focusedPin);
-    const showRecsRow = recommendedMaps.length > 0;
+    const hasMarkerBook = Boolean(markerInfo && markerInfo.book);
+    const booksStats = getBooksWithPlaceCounts();
+    const bookOptionsHtml = booksStats.map((bItem) => {
+      const bName = getBookName(bItem.book) || `Livro ${bItem.book}`;
+      const countTxt = bItem.count > 0 ? ` (${bItem.count})` : ' (sem locais)';
+      return `<option value="${bItem.book}"${bItem.book === scopeBook ? ' selected' : ''}>${escapeHtml(bName)}${escapeHtml(countTxt)}</option>`;
+    }).join('');
 
-    if (!showPinsRow && !showRecsRow) {
-      strip.classList.add('hidden');
-      strip.innerHTML = '';
-      return;
-    }
+    const scopeRowHtml = `
+      <div class="map-verse-row">
+        <span class="map-verse-tag">Camada:</span>
+        <button type="button" class="map-rec-chip${pinScopeMode === 'verse' ? ' is-active' : ''}" data-scope-mode="verse">
+          ${hasMarkerBook ? escapeHtml(formatReference(markerInfo.book, markerInfo.chapter, markerInfo.verse)) : 'Local'}
+        </button>
+        ${hasMarkerBook ? `
+          <button type="button" class="map-rec-chip${pinScopeMode === 'chapter' ? ' is-active' : ''}" data-scope-mode="chapter">
+            Capítulo ${markerInfo.chapter}
+          </button>
+        ` : ''}
+        <button type="button" class="map-rec-chip${pinScopeMode === 'book' ? ' is-active' : ''}" data-scope-mode="book">
+          Por Livro
+        </button>
+        ${pinScopeMode === 'book' ? `
+          <select class="map-scope-select" id="map-scope-book-select" aria-label="Escolher livro bíblico">
+            ${bookOptionsHtml}
+          </select>
+        ` : ''}
+      </div>
+    `;
 
-    strip.classList.remove('hidden');
-    const refTxt = (markerInfo && markerInfo.book)
-      ? formatReference(markerInfo.book, markerInfo.chapter, markerInfo.verse)
-      : 'Local';
-
-    const pinsHtml = showPinsRow
+    const shownPins = activePins.slice(0, 18);
+    const extraPinsCount = Math.max(0, activePins.length - shownPins.length);
+    const pinsHtml = shownPins.length
       ? (
         '<div class="map-verse-row">' +
-          `<span class="map-verse-tag">${escapeHtml(refTxt)}:</span>` +
-          activePins.map((loc, idx) => {
+          `<span class="map-verse-tag">${pinScopeMode === 'book' ? escapeHtml(getBookName(scopeBook)) : (pinScopeMode === 'chapter' ? `Cap. ${scopeChapter}` : 'Locais')}:</span>` +
+          shownPins.map((loc, idx) => {
             const isCur = focusedPin && normalizeAscii(focusedPin.name) === normalizeAscii(loc.name);
             const ftIcon = (loc.featureIcon || getFeatureTypeMeta(loc.featureType).icon || '📍');
             return (
@@ -1179,11 +1311,12 @@ export function openMapViewerModal({
               '</button>'
             );
           }).join('') +
+          (extraPinsCount > 0 ? `<span class="map-verse-tag">+${extraPinsCount} no mapa</span>` : '') +
         '</div>'
       )
       : '';
 
-    const recsHtml = showRecsRow
+    const recsHtml = recommendedMaps.length > 0
       ? (
         '<div class="map-verse-row">' +
           '<span class="map-verse-tag">Sobreposição:</span>' +
@@ -1210,15 +1343,28 @@ export function openMapViewerModal({
       )
       : '';
 
-    strip.innerHTML = `${pinsHtml}${recsHtml}`;
+    strip.classList.remove('hidden');
+    strip.innerHTML = `${scopeRowHtml}${pinsHtml}${recsHtml}`;
+
+    strip.querySelectorAll('[data-scope-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextScope = btn.getAttribute('data-scope-mode') || 'verse';
+        applyPinScope(nextScope, { book: scopeBook, chapter: scopeChapter, fitBounds: true });
+      });
+    });
+
+    strip.querySelector('#map-scope-book-select')?.addEventListener('change', (ev) => {
+      const bNum = Number(ev.target.value) || 1;
+      applyPinScope('book', { book: bNum, chapter: 1, fitBounds: true });
+    });
 
     strip.querySelectorAll('[data-pin-idx]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const idx = Number(btn.getAttribute('data-pin-idx'));
-        const loc = activePins[idx];
+        const loc = shownPins[idx];
         if (!loc) return;
         focusPlaceOnMap(loc, {
-          openCard: infoCardMode === 'location',
+          openCard: true,
           resolveOverlays: false,
           replacePinsIfMissing: false
         });
@@ -1320,9 +1466,11 @@ export function openMapViewerModal({
 
     if (openDrawer === 'places') {
       const featureTypes = getPlaceFeatureTypes();
+      const lettersList = getPlaceInitialLetters({ featureType: placeTypeFilter });
       let currentFilteredPlaces = searchKnownPlaces(placeFilterText, {
         featureType: placeTypeFilter,
-        limit: 80
+        letter: placeLetterFilter,
+        limit: 100
       });
 
       const buildPlacesItemsHtml = (list) => (
@@ -1330,7 +1478,13 @@ export function openMapViewerModal({
           ? list.map((p, idx) => {
               const isCur = focusedPin && normalizeAscii(focusedPin.name) === normalizeAscii(p.name);
               const ftMeta = getFeatureTypeMeta(p.featureType);
-              const subText = `${ftMeta.shortLabel} • ${formatCoord(p.lat, p.lng)}`;
+              const modernBit = (p.modernName && normalizeAscii(p.modernName) !== normalizeAscii(p.name))
+                ? `${p.modernName} • `
+                : '';
+              const confBit = (p.confidence !== null && p.confidence !== undefined)
+                ? `${Math.round(p.confidence / 10)}% • `
+                : '';
+              const subText = `${ftMeta.shortLabel} • ${modernBit}${confBit}${formatCoord(p.lat, p.lng)}`;
               return (
                 `<button type="button" class="map-index-item${isCur ? ' is-active' : ''}" data-place-pos="${idx}">` +
                   `<span>${escapeHtml(ftMeta.icon)} ${escapeHtml(p.name)}</span>` +
@@ -1351,6 +1505,13 @@ export function openMapViewerModal({
         ))
       ].join('');
 
+      const alphaChipsHtml = [
+        `<button type="button" class="map-alpha-chip${!placeLetterFilter ? ' is-active' : ''}" data-place-letter="">A–Z</button>`,
+        ...lettersList.map((item) => (
+          `<button type="button" class="map-alpha-chip${placeLetterFilter === item.letter ? ' is-active' : ''}" data-place-letter="${item.letter}" title="${item.count} locais com ${item.letter}">${item.letter}</button>`
+        ))
+      ].join('');
+
       drawer.innerHTML = `
         <div class="map-drawer-row">
           <input
@@ -1358,12 +1519,15 @@ export function openMapViewerModal({
             class="map-text-input"
             id="map-place-search-input"
             value="${escapeHtml(placeFilterText)}"
-            placeholder="Buscar cidade, monte, rio, alias ou região bíblica..."
+            placeholder="Buscar cidade, monte, rio, sítio arqueológico ou alias..."
             autocomplete="off"
           />
         </div>
         <div class="map-type-filter-bar" id="map-type-filter-bar">
           ${typeChipsHtml}
+        </div>
+        <div class="map-alpha-bar" id="map-alpha-bar">
+          ${alphaChipsHtml}
         </div>
         <div class="map-index-list" id="map-places-list">
           ${buildPlacesItemsHtml(currentFilteredPlaces)}
@@ -1373,12 +1537,14 @@ export function openMapViewerModal({
       const placeInput = drawer.querySelector('#map-place-search-input');
       const placesListEl = drawer.querySelector('#map-places-list');
       const typeBar = drawer.querySelector('#map-type-filter-bar');
+      const alphaBar = drawer.querySelector('#map-alpha-bar');
 
       placeInput?.addEventListener('input', () => {
         placeFilterText = placeInput.value || '';
         currentFilteredPlaces = searchKnownPlaces(placeFilterText, {
           featureType: placeTypeFilter,
-          limit: 80
+          letter: placeLetterFilter,
+          limit: 100
         });
         if (placesListEl) {
           placesListEl.innerHTML = buildPlacesItemsHtml(currentFilteredPlaces);
@@ -1387,9 +1553,7 @@ export function openMapViewerModal({
       });
 
       if (typeBar) {
-        if (placeTypeBarScrollLeft > 0) {
-          typeBar.scrollLeft = placeTypeBarScrollLeft;
-        }
+        if (placeTypeBarScrollLeft > 0) typeBar.scrollLeft = placeTypeBarScrollLeft;
         typeBar.addEventListener('scroll', () => {
           placeTypeBarScrollLeft = typeBar.scrollLeft;
         }, { passive: true });
@@ -1398,6 +1562,21 @@ export function openMapViewerModal({
           if (!chip) return;
           placeTypeBarScrollLeft = typeBar.scrollLeft;
           placeTypeFilter = chip.getAttribute('data-place-ftype') || 'all';
+          renderDrawer();
+        });
+      }
+
+      if (alphaBar) {
+        if (placeLetterBarScrollLeft > 0) alphaBar.scrollLeft = placeLetterBarScrollLeft;
+        alphaBar.addEventListener('scroll', () => {
+          placeLetterBarScrollLeft = alphaBar.scrollLeft;
+        }, { passive: true });
+        alphaBar.addEventListener('click', (ev) => {
+          const chip = ev.target.closest('[data-place-letter]');
+          if (!chip) return;
+          placeLetterBarScrollLeft = alphaBar.scrollLeft;
+          const nextLtr = chip.getAttribute('data-place-letter') || '';
+          placeLetterFilter = placeLetterFilter === nextLtr ? '' : nextLtr;
           renderDrawer();
         });
       }
@@ -1588,13 +1767,19 @@ export function openMapViewerModal({
       '</button>'
     )).join('');
 
+    const waterOn = toolsCtrl.isWaterBodiesVisible();
+
     pop.innerHTML = `
       <div class="map-layers-heading">Mapa Base</div>
       ${baseBtns}
-      <div class="map-layers-heading" style="margin-top:6px;">Marcadores</div>
+      <div class="map-layers-heading" style="margin-top:6px;">Marcadores e Água</div>
       <button type="button" class="map-layer-opt${uiPrefs.showAllPins ? ' is-active' : ''}" id="map-toggle-all-pins">
         <span>${uiPrefs.showAllPins ? '&#9745;' : '&#9744;'}</span>
         <span>Mostrar todos os locais (${allPlaces.length})</span>
+      </button>
+      <button type="button" class="map-layer-opt${waterOn ? ' is-active' : ''}" id="map-toggle-water-bodies">
+        <span>${waterOn ? '&#9745;' : '&#9744;'}</span>
+        <span>Corpos d'Água reais (OpenBible)</span>
       </button>
     `;
 
@@ -1612,6 +1797,10 @@ export function openMapViewerModal({
       uiPrefs = saveMapUiPrefs({ showAllPins: !uiPrefs.showAllPins });
       renderAllPlacesLayer();
       renderLayersPopover();
+    });
+
+    pop.querySelector('#map-toggle-water-bodies')?.addEventListener('click', () => {
+      toolsCtrl.toggleWaterBodies();
     });
 
     routesCtrl.renderLayersMenuExtras(pop);
@@ -1637,12 +1826,8 @@ export function openMapViewerModal({
       toggleBtn.textContent = uiPrefs.overlayVisible ? 'Mapa ON' : 'Mapa OFF';
       toggleBtn.classList.toggle('is-active', uiPrefs.overlayVisible);
     }
-    if (slider) {
-      slider.value = String(pct);
-    }
-    if (valEl) {
-      valEl.textContent = `${pct}%`;
-    }
+    if (slider) slider.value = String(pct);
+    if (valEl) valEl.textContent = `${pct}%`;
   }
 
   function updateAttributionBar() {
@@ -1701,410 +1886,96 @@ export function openMapViewerModal({
       return;
     }
 
-    let headingHtml = '';
-    let bodyHtml = '';
-    const placeJumpTargets = [];
-    const registerPlaceJump = (p) => {
-      const idx = placeJumpTargets.length;
-      placeJumpTargets.push(p);
-      return idx;
-    };
-    const journeyStopTargets = [];
-
     if (infoCardMode === 'location' && focusedPin) {
-      const place = resolveEnrichedPlace(focusedPin) || focusedPin;
-      const ftMeta = getFeatureTypeMeta(place.featureType);
-      const precLabel = getPrecisionLabel(place.precision);
-      const aliases = formatDisplayAliases(place);
-      const hierarchy = getPlaceHierarchy(place);
-      const extLinks = getPlaceExternalLinks(place);
-      const historicalVariants = getHistoricalNameVariants(place);
-      const extMeta = getPlaceExtendedMetadata(place);
-      const paulHits = findJourneysForPlace(place);
-      const coordDms = formatCoord(place.lat, place.lng);
-      const coordDec = formatDecimalCoord(place.lat, place.lng);
+      const relKey = getPlaceRelationKey(focusedPin);
+      const activeRel = focusedRelations.key === relKey ? focusedRelations : null;
 
-      const showEnName = Boolean(
-        place.nameEn && normalizeAscii(place.nameEn) !== normalizeAscii(place.name)
-      );
-
-      headingHtml = `
-        <div class="map-place-title-row">
-          <strong>${escapeHtml(place.name)}</strong>
-          ${showEnName ? `<span class="map-place-en">(${escapeHtml(place.nameEn)})</span>` : ''}
-        </div>
-      `;
-
-      const histSpan = extMeta ? formatHistoricSpan(extMeta.startYear, extMeta.endYear) : '';
-      const badgesHtml = `
-        <div class="map-place-badges">
-          <span class="map-ft-badge">${escapeHtml(ftMeta.icon)} ${escapeHtml(ftMeta.label)}</span>
-          ${precLabel ? `<span class="map-prec-badge">${escapeHtml(precLabel)}</span>` : ''}
-          ${histSpan ? `<span class="map-prec-badge">${escapeHtml(histSpan)}</span>` : ''}
-        </div>
-      `;
-
-      const coordRowHtml = coordDms
-        ? `
-          <div class="map-coord-row">
-            <span><strong>Coordenadas:</strong> ${escapeHtml(coordDms)} (${escapeHtml(coordDec)})</span>
-            <button type="button" class="map-mini-action" id="map-copy-coords" data-copy-coord="${escapeHtml(coordDec)}">Copiar</button>
-          </div>
-        `
-        : '';
-
-      const extNoteHtml = extMeta && extMeta.comment
-        ? `
-          <div class="map-place-section">
-            <span class="map-place-sec-label">Nota histórica (Theographic offline)</span>
-            <div class="map-aliases-text">${escapeHtml(extMeta.comment)}</div>
-          </div>
-        `
-        : '';
-
-      const aliasesHtml = aliases.length
-        ? `
-          <div class="map-place-section">
-            <span class="map-place-sec-label">Também conhecido como</span>
-            <div class="map-aliases-text">${escapeHtml(aliases.join(', '))}</div>
-          </div>
-        `
-        : '';
-
-      const filteredVariants = historicalVariants.filter((v) => {
-        const norm = normalizeAscii(v && v.name);
-        if (!norm || norm === normalizeAscii(place.name) || norm === normalizeAscii(place.nameEn || '')) {
-          return false;
-        }
-        return true;
+      renderLocationInfoCard(card, {
+        place: focusedPin,
+        relations: activeRel,
+        showAllEvents: showAllPlaceEvents,
+        showAllPeople: showAllPlacePeople,
+        photoModulesCount: photoModules.length,
+        localPhotoCount: focusedPlacePhotoCount,
+        isShowingCandidates: toolsCtrl.isShowingCandidatesFor(focusedPin),
+        onClose: () => {
+          infoCardMode = '';
+          renderInfoCard();
+        },
+        onToggleCandidates: (place) => {
+          toolsCtrl.toggleCandidatesForPlace(place);
+          renderInfoCard();
+        },
+        onPanToCoords: (lat, lng, zoom) => {
+          if (leafletMap && viewMode === 'geo' && Number.isFinite(lat) && Number.isFinite(lng)) {
+            leafletMap.setView([lat, lng], Math.max(leafletMap.getZoom(), zoom || 10), { animate: true });
+          }
+        },
+        onOpenJourneyStop: (journeyId, stopIndex) => {
+          infoCardMode = '';
+          renderInfoCard();
+          routesCtrl.activateJourneyStop(journeyId, stopIndex, { fitStop: true });
+          openDrawer = 'routes';
+          renderDrawersAndResize();
+        },
+        onJumpPlace: (target) => {
+          focusPlaceOnMap(target, {
+            openCard: true,
+            resolveOverlays: true,
+            zoom: 6,
+            replacePinsIfMissing: true
+          });
+        },
+        onOpenEvent: (eventId) => {
+          if (typeof onOpenEvent === 'function') {
+            cleanupAndClose();
+            onOpenEvent({ eventId });
+          }
+        },
+        onOpenPerson: (personId) => {
+          if (typeof onOpenPerson === 'function') {
+            cleanupAndClose();
+            onOpenPerson({ personId });
+          }
+        },
+        onShowMoreEvents: () => {
+          showAllPlaceEvents = true;
+          renderInfoCard();
+        },
+        onShowMorePeople: () => {
+          showAllPlacePeople = true;
+          renderInfoCard();
+        },
+        onOpenLocalPhotos: openPhotosForFocusedPin
       });
-      const variantsHtml = filteredVariants.length
-        ? `
-          <div class="map-place-section">
-            <span class="map-place-sec-label">Variantes históricas (Linked Places)</span>
-            <div class="map-chips-wrap">
-              ${filteredVariants.slice(0, 8).map((v) => {
-                const meta = [v.lang, v.source].filter(Boolean).join(' • ');
-                return `
-                  <span class="map-variant-chip">
-                    <span>${escapeHtml(v.name)}</span>
-                    ${meta ? `<span class="map-variant-meta">${escapeHtml(meta)}</span>` : ''}
-                  </span>
-                `;
-              }).join('')}
-            </div>
-          </div>
-        `
-        : '';
+      return;
+    }
 
-      const paulJourneysHtml = paulHits.length
-        ? `
-          <div class="map-place-section">
-            <span class="map-place-sec-label">Viagens Missionárias de Paulo neste local</span>
-            <div class="map-chips-wrap">
-              ${paulHits.map((hit) => {
-                const firstStop = hit.stops[0];
-                const stopIndex = (hit.journey.stops || []).indexOf(firstStop);
-                const tIdx = journeyStopTargets.length;
-                journeyStopTargets.push({
-                  journeyId: hit.journey.id,
-                  stopIndex: stopIndex >= 0 ? stopIndex : 0
-                });
-                const actsHint = firstStop && Array.isArray(firstStop.acts) && firstStop.acts[0]
-                  ? ` (${firstStop.acts[0].label})`
-                  : '';
-                return `
-                  <button
-                    type="button"
-                    class="map-journey-chip"
-                    style="--mj-color:${escapeHtml(hit.journey.color || '#2561a0')};"
-                    data-map-open-journey="${tIdx}"
-                  >&#128506; ${escapeHtml(hit.journey.shortName)}${escapeHtml(actsHint)}</button>
-                `;
-              }).join('')}
-            </div>
-          </div>
-        `
-        : '';
-
-      const hierarchyBlocks = [];
-      if (hierarchy.ancestors.length) {
-        const trailItems = [
-          `<span class="map-hier-current">${escapeHtml(place.name)}</span>`,
-          ...hierarchy.ancestors.map((anc) => {
-            const jIdx = registerPlaceJump(anc);
-            return `<button type="button" class="map-place-rel-chip" data-map-jump-place="${jIdx}">${escapeHtml(anc.name)}</button>`;
-          })
-        ];
-        hierarchyBlocks.push(`
-          <div class="map-place-section">
-            <span class="map-place-sec-label">Localização hierárquica (parte de)</span>
-            <div class="map-hier-trail">${trailItems.join('<span class="map-hier-sep">&rarr;</span>')}</div>
-          </div>
-        `);
-      }
-
-      if (hierarchy.children.length) {
-        const shownChildren = hierarchy.children.slice(0, 12);
-        hierarchyBlocks.push(`
-          <div class="map-place-section">
-            <span class="map-place-sec-label">Locais contidos aqui (${hierarchy.children.length})</span>
-            <div class="map-chips-wrap">
-              ${shownChildren.map((ch) => {
-                const jIdx = registerPlaceJump(ch);
-                const cIcon = getFeatureTypeMeta(ch.featureType).icon;
-                return `<button type="button" class="map-place-rel-chip" data-map-jump-place="${jIdx}">${escapeHtml(cIcon)} ${escapeHtml(ch.name)}</button>`;
-              }).join('')}
-            </div>
-          </div>
-        `);
-      }
-
-      if (hierarchy.nearby.length) {
-        hierarchyBlocks.push(`
-          <div class="map-place-section">
-            <span class="map-place-sec-label">Locais próximos (${hierarchy.nearby.length})</span>
-            <div class="map-chips-wrap">
-              ${hierarchy.nearby.slice(0, 8).map((np) => {
-                const jIdx = registerPlaceJump(np);
-                const nIcon = getFeatureTypeMeta(np.featureType).icon;
-                return `<button type="button" class="map-place-rel-chip" data-map-jump-place="${jIdx}">${escapeHtml(nIcon)} ${escapeHtml(np.name)}</button>`;
-              }).join('')}
-            </div>
-          </div>
-        `);
-      }
-
-      const relKey = getPlaceRelationKey(place);
-      const relReady = focusedRelations.key === relKey && !focusedRelations.loading;
-      const relLoading = focusedRelations.key === relKey && focusedRelations.loading;
-
-      let eventsSectionHtml = '';
-      let peopleSectionHtml = '';
-
-      if (relLoading) {
-        eventsSectionHtml = `
-          <div class="map-place-section">
-            <span class="map-place-sec-label">Eventos e pessoas neste local</span>
-            <div class="map-place-loading">Carregando vínculos históricos...</div>
-          </div>
-        `;
-      } else if (relReady) {
-        if (focusedRelations.events.length) {
-          const shownEvs = showAllPlaceEvents
-            ? focusedRelations.events
-            : focusedRelations.events.slice(0, INITIAL_EVENTS_PREVIEW);
-          const extraEvs = Math.max(0, focusedRelations.events.length - shownEvs.length);
-
-          eventsSectionHtml = `
-            <div class="map-place-section">
-              <span class="map-place-sec-label">Eventos ocorridos aqui (${focusedRelations.totalEvents})</span>
-              <div class="map-linked-list">
-                ${shownEvs.map((ev) => {
-                  const metaBits = [ev.yearLabel, ev.firstRangeLabel].filter(Boolean).join(' • ');
-                  return `
-                    <button type="button" class="map-linked-event" data-map-open-event="${ev.id}">
-                      <span class="map-linked-ev-left">
-                        <span class="map-linked-ev-dot" style="background:${escapeHtml(ev.eraColor || '#2561a0')};"></span>
-                        <span class="map-linked-ev-text">
-                          <span class="map-linked-ev-title">${escapeHtml(ev.title)}</span>
-                          ${metaBits ? `<span class="map-linked-ev-meta">${escapeHtml(metaBits)}</span>` : ''}
-                        </span>
-                      </span>
-                      <span style="color:var(--map-muted);">&rsaquo;</span>
-                    </button>
-                  `;
-                }).join('')}
-                ${extraEvs > 0
-                  ? `<button type="button" class="map-mini-action" id="map-more-events">Mostrar mais eventos (+${extraEvs})</button>`
-                  : ''}
-              </div>
-            </div>
-          `;
-        }
-
-        const hasBorn = focusedRelations.born.length > 0;
-        const hasDied = focusedRelations.died.length > 0;
-        if (hasBorn || hasDied) {
-          const peopleBlocks = [];
-          if (hasBorn) {
-            const shownBorn = showAllPlacePeople
-              ? focusedRelations.born
-              : focusedRelations.born.slice(0, INITIAL_PEOPLE_PREVIEW);
-            const extraBorn = Math.max(0, focusedRelations.born.length - shownBorn.length);
-            peopleBlocks.push(`
-              <div class="map-place-section">
-                <span class="map-place-sec-label">Nascidos aqui (${focusedRelations.totalBorn})</span>
-                <div class="map-chips-wrap">
-                  ${shownBorn.map((p) => `
-                    <button type="button" class="map-person-chip map-person-chip--born" data-map-open-person="${p.id}">
-                      <span>${escapeHtml(p.name)}</span>
-                      ${p.lifespanLabel ? `<span class="map-person-chip-sub">• ${escapeHtml(p.lifespanLabel)}</span>` : ''}
-                    </button>
-                  `).join('')}
-                  ${extraBorn > 0
-                    ? `<button type="button" class="map-mini-action" data-map-more-people="1">+${extraBorn}</button>`
-                    : ''}
-                </div>
-              </div>
-            `);
-          }
-          if (hasDied) {
-            const shownDied = showAllPlacePeople
-              ? focusedRelations.died
-              : focusedRelations.died.slice(0, INITIAL_PEOPLE_PREVIEW);
-            const extraDied = Math.max(0, focusedRelations.died.length - shownDied.length);
-            peopleBlocks.push(`
-              <div class="map-place-section">
-                <span class="map-place-sec-label">Falecidos aqui (${focusedRelations.totalDied})</span>
-                <div class="map-chips-wrap">
-                  ${shownDied.map((p) => `
-                    <button type="button" class="map-person-chip map-person-chip--died" data-map-open-person="${p.id}">
-                      <span>${escapeHtml(p.name)}</span>
-                      ${p.lifespanLabel ? `<span class="map-person-chip-sub">• ${escapeHtml(p.lifespanLabel)}</span>` : ''}
-                    </button>
-                  `).join('')}
-                  ${extraDied > 0
-                    ? `<button type="button" class="map-mini-action" data-map-more-people="1">+${extraDied}</button>`
-                    : ''}
-                </div>
-              </div>
-            `);
-          }
-          peopleSectionHtml = peopleBlocks.join('');
-        }
-      }
-
-      const extLinksHtml = extLinks.length
-        ? `
-          <div class="map-place-section">
-            <span class="map-place-sec-label">Gazetteers externos (online)</span>
-            <div class="map-chips-wrap">
-              ${extLinks.map((lnk) => (
-                `<a class="map-ext-link" href="${escapeHtml(lnk.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(lnk.label)} &#8599;</a>`
-              )).join('')}
-            </div>
-          </div>
-        `
-        : '';
-
-      const photoActionHtml = photoModules.length
-        ? `<div class="map-place-section"><button type="button" class="primary-btn" id="map-info-open-photos">&#128247; Ver fotos${focusedPlacePhotoCount > 0 ? ` (${focusedPlacePhotoCount})` : ''}</button></div>`
-        : '';
-
-      bodyHtml = `
-        ${badgesHtml}
-        <div style="font-size:13px;line-height:1.45;">${escapeHtml(place.info || 'Localização bíblica cadastrada no atlas.')}</div>
-        ${coordRowHtml}
-        ${extNoteHtml}
-        ${paulJourneysHtml}
-        ${aliasesHtml}
-        ${variantsHtml}
-        ${hierarchyBlocks.join('')}
-        ${eventsSectionHtml}
-        ${peopleSectionHtml}
-        ${extLinksHtml}
-        ${photoActionHtml}
-      `;
-    } else if (infoCardMode === 'map' && currentOverlayEntry) {
+    if (infoCardMode === 'map' && currentOverlayEntry) {
       const b = currentOverlayEntry.resolvedBounds;
       const geoStatus = b && b.exact
         ? 'Coordenadas geográficas exatas (tabela map do módulo)'
         : 'Enquadramento estimado automaticamente pelo título do mapa';
       const cleanAttrib = formatCleanOverlayAttribution(currentOverlayEntry.attribution);
-      headingHtml = `<strong>${escapeHtml(stripHtmlToPlainText(currentOverlayEntry.title) || 'Informações do Mapa')}</strong>`;
-      bodyHtml = `
+
+      card.classList.remove('hidden');
+      card.innerHTML = `
+        <div class="map-info-card-head">
+          <strong>${escapeHtml(stripHtmlToPlainText(currentOverlayEntry.title) || 'Informações do Mapa')}</strong>
+          <button type="button" class="map-ctrl-btn" id="map-info-close">&times;</button>
+        </div>
         ${cleanAttrib ? `<div style="margin-bottom:4px;">${escapeHtml(cleanAttrib)}</div>` : ''}
         <div style="font-size:13px;color:var(--map-muted);">${escapeHtml(geoStatus)}</div>
         ${b ? `<div style="margin-top:4px;font-size:12.5px;color:var(--map-muted);">Limites: S ${b.south.toFixed(2)}° • O ${b.west.toFixed(2)}° • N ${b.north.toFixed(2)}° • L ${b.east.toFixed(2)}°</div>` : ''}
       `;
-    } else {
-      card.classList.add('hidden');
+      card.querySelector('#map-info-close')?.addEventListener('click', () => {
+        infoCardMode = '';
+        renderInfoCard();
+      });
       return;
     }
 
-    card.classList.remove('hidden');
-    card.innerHTML = `
-      <div class="map-info-card-head">
-        ${headingHtml}
-        <button type="button" class="map-ctrl-btn" id="map-info-close">&times;</button>
-      </div>
-      ${bodyHtml}
-    `;
-
-    card.querySelector('#map-info-close')?.addEventListener('click', () => {
-      infoCardMode = '';
-      renderInfoCard();
-    });
-
-    card.querySelector('#map-copy-coords')?.addEventListener('click', async (ev) => {
-      const val = ev.currentTarget.getAttribute('data-copy-coord') || '';
-      const ok = await copyTextToClipboard(val);
-      eventBus.emit(EVENTS.TOAST, ok ? `Coordenadas copiadas: ${val}` : val);
-    });
-
-    card.querySelectorAll('[data-map-open-journey]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const idx = Number(btn.getAttribute('data-map-open-journey'));
-        const target = journeyStopTargets[idx];
-        if (!target) return;
-        infoCardMode = '';
-        renderInfoCard();
-        routesCtrl.activateJourneyStop(target.journeyId, target.stopIndex, { fitStop: true });
-        openDrawer = 'routes';
-        renderDrawersAndResize();
-      });
-    });
-
-    card.querySelectorAll('[data-map-jump-place]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const idx = Number(btn.getAttribute('data-map-jump-place'));
-        const target = placeJumpTargets[idx];
-        if (!target) return;
-        focusPlaceOnMap(target, {
-          openCard: true,
-          resolveOverlays: true,
-          zoom: 6,
-          replacePinsIfMissing: true
-        });
-      });
-    });
-
-    card.querySelectorAll('[data-map-open-event]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const eventId = Number(btn.getAttribute('data-map-open-event')) || 0;
-        if (!eventId) return;
-        if (typeof onOpenEvent === 'function') {
-          cleanupAndClose();
-          onOpenEvent({ eventId });
-        }
-      });
-    });
-
-    card.querySelectorAll('[data-map-open-person]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const personId = Number(btn.getAttribute('data-map-open-person')) || 0;
-        if (!personId) return;
-        if (typeof onOpenPerson === 'function') {
-          cleanupAndClose();
-          onOpenPerson({ personId });
-        }
-      });
-    });
-
-    card.querySelector('#map-more-events')?.addEventListener('click', () => {
-      showAllPlaceEvents = true;
-      renderInfoCard();
-    });
-
-    card.querySelectorAll('[data-map-more-people]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        showAllPlacePeople = true;
-        renderInfoCard();
-      });
-    });
-
-    card.querySelector('#map-info-open-photos')?.addEventListener('click', openPhotosForFocusedPin);
+    card.classList.add('hidden');
   }
 
   function applyBaseLayerToLeaflet() {
@@ -2149,19 +2020,26 @@ export function openMapViewerModal({
       activePinsLayer = window.L.layerGroup().addTo(leafletMap);
     }
 
+    const denseMode = activePins.length > 12;
+
     for (const loc of activePins) {
       if (!Number.isFinite(Number(loc.lat)) || !Number.isFinite(Number(loc.lng))) continue;
+      const isFocused = Boolean(focusedPin && normalizeAscii(focusedPin.name) === normalizeAscii(loc.name));
       const marker = window.L.marker([loc.lat, loc.lng], {
-        icon: createPinIcon(false),
-        zIndexOffset: 500
+        icon: createPinIcon(denseMode && !isFocused),
+        zIndexOffset: isFocused ? 560 : 500
       });
       marker.bindTooltip(escapeHtml(loc.name), {
-        permanent: true,
+        permanent: !denseMode || isFocused,
         direction: 'bottom',
         offset: [0, 8],
         className: 'map-pin-tooltip'
       });
       marker.on('click', () => {
+        if (toolsCtrl.isRulerActive()) {
+          toolsCtrl.handleMapClick({ lat: loc.lat, lng: loc.lng });
+          return;
+        }
         focusPlaceOnMap(loc, {
           openCard: true,
           resolveOverlays: false,
@@ -2195,6 +2073,10 @@ export function openMapViewerModal({
         className: 'map-pin-tooltip'
       });
       m.on('click', () => {
+        if (toolsCtrl.isRulerActive()) {
+          toolsCtrl.handleMapClick({ lat: place.lat, lng: place.lng });
+          return;
+        }
         focusPlaceOnMap(place, {
           openCard: true,
           resolveOverlays: false,
@@ -2401,6 +2283,7 @@ export function openMapViewerModal({
     if (rightCtrl) rightCtrl.classList.toggle('hidden', isImg);
 
     if (isImg) {
+      if (toolsCtrl.isRulerActive()) toolsCtrl.setRulerActive(false);
       showLayersPopover = false;
       renderLayersPopover();
       renderRawImageStage();
@@ -2476,7 +2359,10 @@ export function openMapViewerModal({
       attributionControl: false
     });
 
-    leafletMap.on('click', () => {
+    leafletMap.on('click', (ev) => {
+      if (toolsCtrl.handleMapClick(ev && ev.latlng)) {
+        return;
+      }
       if (showLayersPopover) {
         showLayersPopover = false;
         renderLayersPopover();
@@ -2492,6 +2378,8 @@ export function openMapViewerModal({
     renderAllPlacesLayer();
     applyOverlayToLeaflet();
     routesCtrl.syncAllLeafletLayers();
+    toolsCtrl.showRadiusForPlace(focusedPin);
+    toolsCtrl.syncAllLayers();
     focusMapOnPinsAndOverlay({ preferPin: false });
     updateAttributionBar();
   }
@@ -2501,8 +2389,18 @@ export function openMapViewerModal({
     if (isClosed) return;
 
     allPlaces = getAllKnownPlaces();
-    activePins = activePins.map((loc) => resolveEnrichedPlace(loc) || loc);
+    verseBasePins = verseBasePins.map((loc) => resolveEnrichedPlace(loc) || loc);
+    if (pinScopeMode === 'verse') {
+      activePins = verseBasePins.slice();
+    } else if (pinScopeMode === 'chapter') {
+      const chapList = getDatasetLocationsForChapterUnique(scopeBook, scopeChapter);
+      if (chapList.length) activePins = chapList;
+    } else if (pinScopeMode === 'book') {
+      const bookList = getDatasetLocationsForBook(scopeBook, { limit: 160 });
+      if (bookList.length) activePins = bookList;
+    }
     focusedPin = resolveEnrichedPlace(focusedPin) || focusedPin;
+    toolsCtrl.showRadiusForPlace(focusedPin);
 
     updateHeader();
     renderVerseStrip();
@@ -2609,6 +2507,7 @@ export function openMapViewerModal({
 
   Promise.all([
     routesCtrl.init(),
+    toolsCtrl.init(),
     hydratePlacesMetadata(),
     initLeafletEngine(),
     reloadModules({ notifyParent: false })
