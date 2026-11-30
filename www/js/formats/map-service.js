@@ -27,8 +27,23 @@ export const BASE_MAP_LAYERS = [
     maxZoom: 18
   },
   {
+    id: 'shaded_relief',
+    name: 'Relevo Sombreado (Esri)',
+    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Shaded_Relief/MapServer/tile/{z}/{y}/{x}',
+    attribution: 'Tiles &copy; Esri (World Shaded Relief)',
+    maxZoom: 13
+  },
+  {
+    id: 'opentopo',
+    name: 'Topográfico (Curvas de Nível)',
+    url: 'https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',
+    subdomains: 'abc',
+    attribution: '&copy; OpenTopoMap (CC-BY-SA)',
+    maxZoom: 17
+  },
+  {
     id: 'topo',
-    name: 'Relevo (Esri)',
+    name: 'Relevo Físico (Esri)',
     url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Physical_Map/MapServer/tile/{z}/{y}/{x}',
     attribution: 'Tiles &copy; Esri',
     maxZoom: 12
@@ -572,8 +587,9 @@ export function getPhotoSearchTermsForPlace(placeOrName) {
       pushUnique(term);
     }
   }
-  if (placeOrName && typeof placeOrName === 'object' && placeOrName.nameEn) {
-    pushUnique(placeOrName.nameEn);
+  if (placeOrName && typeof placeOrName === 'object') {
+    if (placeOrName.nameEn) pushUnique(placeOrName.nameEn);
+    if (placeOrName.modernName) pushUnique(placeOrName.modernName);
   }
   pushUnique(name);
   if (placeOrName && Array.isArray(placeOrName.aliases)) {
