@@ -985,7 +985,8 @@ function openPeopleDialog({
   verse = 0,
   peopleList = [],
   initialPersonId = 0,
-  initialMode = 'family'
+  initialMode = 'family',
+  initialGroupIndex = -1
 } = {}) {
   closeShellPopover();
   closeWordActionPopover();
@@ -996,6 +997,7 @@ function openPeopleDialog({
     peopleList,
     initialPersonId,
     initialMode,
+    initialGroupIndex,
     onNavigateBible: (parsed) => {
       navigateToBibleReference(parsed, {
         recordHistory: true,
@@ -2129,16 +2131,19 @@ async function bootstrap() {
     const geoInfo = getGeoLayersStats();
 
     const placesLabel = placesInfo.loaded
-      ? `OpenBible + Theographic (${placesInfo.totalPlaces} locais em ${placesInfo.chapterCount} caps.)`
+      ? `OpenBible v3 + Theographic (${placesInfo.totalPlaces} locais em ${placesInfo.chapterCount} caps. • conf:${placesInfo.withConfidence || 0}, alt:${placesInfo.withCandidates || 0}, sítios:${placesInfo.withModernName || 0})`
       : `Catálogo base (${placesInfo.totalPlaces} locais)`;
+
     const geoCacheTags = [];
     if (geoInfo.lpfFullCached) geoCacheTags.push('LPF completo');
     if (geoInfo.placesRawCount > 0) geoCacheTags.push('places.json');
-    if (geoInfo.openBibleGeomCached) geoCacheTags.push('contornos OpenBible');
+    if (geoInfo.openBibleSourcesCount > 0) geoCacheTags.push(`${geoInfo.openBibleSourcesCount} fontes`);
+
     const geoLabel = geoInfo.paulLoaded
-      ? `${geoInfo.journeysCount} viagens Paulo, ${geoInfo.provincesCount} províncias, ${geoInfo.roadsCount} estradas, ${geoInfo.lpfTotalFeatures} feições LPF` +
+      ? `${geoInfo.journeysCount} rotas, ${geoInfo.epochsCount || 0} épocas, ${geoInfo.refugeCount || 0} cid. refúgio, ${geoInfo.roadsCount} estradas, ${geoInfo.waterBodiesCount || 0} água/regiões, ${geoInfo.openBiblePhotoCount || 0} fotos OpenBible, ${geoInfo.lpfTotalFeatures} LPF` +
         (geoCacheTags.length ? ` • offline: ${geoCacheTags.join(', ')}` : '')
       : 'Não carregado';
+
     const peopleLabel = peopleInfo.source === 'theographic'
       ? `Theographic (${peopleInfo.count} pessoas, ${peopleInfo.groupCount || 0} grupos, ${peopleInfo.placeCount || 0} locais)`
       : (peoplePath ? getFileNameFromPath(peoplePath) : 'Não configurado');
