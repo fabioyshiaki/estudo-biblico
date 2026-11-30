@@ -13,9 +13,6 @@ import {
   getAllAerialPlates,
   getAerialPlatesForPlace,
   getAerialPlatesForMarker,
-  normalizePlateRegions,
-  normalizeGridKey,
-  findMatchingPlateRegion,
   getAerialVariantRemoteUrl,
   hasDistinctOriginalVariant,
   isAerialPlateCached,
@@ -27,21 +24,12 @@ import {
   clearAerialOfflineCache
 } from '../formats/aerial-photos-service.js';
 
-const BLOCKED_GRID_LETTERS = new Set([
-  'am', 'pm', 'cm', 'mm', 'km', 'dm', 'ha', 'ft', 'in', 'yd', 'mi',
-  'no', 'nr', 'pp', 'ff', 'vs', 'cf', 'ed', 'st', 'nd', 'rd', 'th', 'bc', 'ad', 'ce'
-]);
-
 function escapeHtml(str) {
   return String(str || '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
-}
-
-function escapeRegExp(str) {
-  return String(str || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 export function ensureAerialPhotoStyles() {
@@ -103,55 +91,6 @@ export function ensureAerialPhotoStyles() {
       opacity: 0.55;
       cursor: default;
     }
-    .apv-regions-bar {
-      display: flex;
-      align-items: center;
-      flex-wrap: nowrap;
-      flex-shrink: 0;
-      gap: 5px;
-      min-height: 36px;
-      padding: 4px 10px;
-      border-bottom: 1px solid var(--border-color, rgba(0, 0, 0, 0.08));
-      background: var(--bg-main, #ffffff);
-      overflow-x: auto;
-      overflow-y: hidden;
-      -webkit-overflow-scrolling: touch;
-      scrollbar-width: none;
-    }
-    .apv-regions-bar::-webkit-scrollbar {
-      display: none;
-    }
-    .apv-reg-chip {
-      display: inline-flex;
-      align-items: center;
-      flex-shrink: 0;
-      gap: 4px;
-      min-height: 26px;
-      padding: 3px 9px;
-      border-radius: 999px;
-      border: 1px solid rgba(217, 119, 6, 0.38);
-      background: rgba(217, 119, 6, 0.08);
-      color: #9a4a06;
-      font-size: 11.5px;
-      font-weight: 600;
-      white-space: nowrap;
-      cursor: pointer;
-    }
-    .apv-reg-chip.is-active {
-      border-color: #0284c7;
-      background: #0284c7;
-      color: #ffffff;
-    }
-    [data-theme="dark"] .apv-reg-chip {
-      border-color: rgba(251, 191, 36, 0.42);
-      background: rgba(251, 191, 36, 0.12);
-      color: #fcd34d;
-    }
-    [data-theme="dark"] .apv-reg-chip.is-active {
-      border-color: #38bdf8;
-      background: #0284c7;
-      color: #ffffff;
-    }
     .apv-stage-wrap {
       position: relative;
       flex: 1;
@@ -181,118 +120,6 @@ export function ensureAerialPhotoStyles() {
       max-height: 100%;
       object-fit: contain;
       pointer-events: none;
-    }
-    .apv-svg-host,
-    .apv-pins-host {
-      position: absolute;
-      inset: 0;
-      pointer-events: none;
-    }
-    .apv-svg-host {
-      z-index: 4;
-    }
-    .apv-pins-host {
-      z-index: 6;
-    }
-    .apv-regions-svg {
-      position: absolute;
-      inset: 0;
-      width: 100%;
-      height: 100%;
-      pointer-events: auto;
-    }
-    .apv-region-shape {
-      fill: rgba(251, 191, 36, 0.05);
-      stroke: rgba(251, 191, 36, 0.92);
-      stroke-width: 1.8;
-      stroke-dasharray: 5 3;
-      vector-effect: non-scaling-stroke;
-      cursor: pointer;
-      transition: fill 0.15s ease, stroke 0.15s ease, opacity 0.15s ease;
-    }
-    .apv-region-shape.is-dimmed {
-      fill: transparent;
-      stroke: rgba(251, 191, 36, 0.28);
-      stroke-width: 1;
-      opacity: 0.35;
-    }
-    .apv-region-shape.is-selected {
-      fill: rgba(56, 189, 248, 0.2);
-      stroke: #38bdf8;
-      stroke-width: 3;
-      stroke-dasharray: none;
-      opacity: 1;
-      filter: drop-shadow(0 0 4px rgba(2, 132, 199, 0.85));
-    }
-    .apv-region-pin {
-      position: absolute;
-      transform: translate(-50%, -50%);
-      pointer-events: auto;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      min-width: 22px;
-      height: 19px;
-      padding: 0 5px;
-      border-radius: 999px;
-      border: 1.5px solid #fbbf24;
-      background: rgba(15, 20, 28, 0.82);
-      color: #fef3c7;
-      font-size: 10px;
-      font-weight: 700;
-      line-height: 1;
-      white-space: nowrap;
-      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.55);
-      cursor: pointer;
-      transition: opacity 0.15s ease, transform 0.15s ease, background 0.15s ease;
-    }
-    .apv-region-pin.is-dimmed {
-      opacity: 0.28;
-    }
-    .apv-region-pin.is-selected {
-      z-index: 9;
-      border-color: #ffffff;
-      background: #0284c7;
-      color: #ffffff;
-      opacity: 1;
-      transform: translate(-50%, -50%) scale(1.16);
-      box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.45), 0 2px 8px rgba(0, 0, 0, 0.6);
-    }
-    .apv-region-pill {
-      position: absolute;
-      left: 10px;
-      right: 10px;
-      top: 10px;
-      z-index: 12;
-      max-width: 480px;
-      margin: 0 auto;
-      padding: 6px 10px;
-      border-radius: 10px;
-      background: rgba(14, 20, 28, 0.92);
-      color: #f4f7fa;
-      border: 1px solid rgba(56, 189, 248, 0.62);
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      font-size: 12px;
-      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
-    }
-    .apv-pill-actions {
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-      flex-shrink: 0;
-    }
-    .apv-pill-btn {
-      padding: 2px 7px;
-      border-radius: 6px;
-      border: 1px solid rgba(255, 255, 255, 0.24);
-      background: rgba(255, 255, 255, 0.1);
-      color: #ffffff;
-      font-size: 11px;
-      font-weight: 700;
-      cursor: pointer;
     }
     .apv-stage-msg {
       padding: 20px;
@@ -387,33 +214,6 @@ export function ensureAerialPhotoStyles() {
       line-height: 1.5;
       color: var(--text-main, #252c35);
       white-space: pre-line;
-    }
-    .apv-grid-btn {
-      display: inline-flex;
-      align-items: center;
-      padding: 1px 5px;
-      margin: 0 1px;
-      border-radius: 5px;
-      border: 1px solid rgba(217, 119, 6, 0.42);
-      background: rgba(217, 119, 6, 0.12);
-      color: #9a4a06;
-      font-size: 11.5px;
-      font-weight: 700;
-      cursor: pointer;
-    }
-    .apv-grid-btn.is-selected {
-      border-color: #0284c7;
-      background: #0284c7;
-      color: #ffffff;
-    }
-    [data-theme="dark"] .apv-grid-btn {
-      border-color: rgba(251, 191, 36, 0.45);
-      background: rgba(251, 191, 36, 0.16);
-      color: #fcd34d;
-    }
-    [data-theme="dark"] .apv-grid-btn.is-selected {
-      background: #0284c7;
-      color: #ffffff;
     }
 
     /* Gaveta de Galeria e Downloads Offline */
@@ -518,94 +318,6 @@ export function ensureAerialPhotoStyles() {
   document.head.appendChild(style);
 }
 
-function isValidDalmanGridMatch(matchStr, fullSafeStr, offset, regions) {
-  const clean = String(matchStr || '').trim();
-  const norm = normalizeGridKey(clean);
-  if (!norm) return false;
-
-  // Se casa diretamente com uma região marcada da prancha, aceita sempre
-  if (Array.isArray(regions) && regions.length && findMatchingPlateRegion(regions, norm)) {
-    return true;
-  }
-
-  // Extrai todas as partes numéricas e verifica faixa válida de grade (1..25)
-  const nums = clean.match(/\d+/g) || [];
-  if (!nums.length || nums.some((n) => Number(n) <= 0 || Number(n) > 25)) {
-    return false;
-  }
-
-  // Extrai partes alfabéticas e descarta unidades/abreviações (cm, am, pm, ff, th...)
-  const letters = (clean.match(/[a-z]+/gi) || []).map((l) => l.toLowerCase());
-  if (!letters.length || letters.some((l) => BLOCKED_GRID_LETTERS.has(l))) {
-    return false;
-  }
-
-  // Rejeita altitudes/distâncias em metros ("15 m", "20 m") quando "m" aparece sozinho fora de parênteses/faixa
-  if (letters.length === 1 && letters[0] === 'm' && !/[–-]/.test(clean)) {
-    const before = fullSafeStr.slice(Math.max(0, offset - 18), offset);
-    const insideParens = /\([^)]*$/.test(before) && !/(?:altitude|high|above|below|wide|long)\s*$/i.test(before);
-    if (!insideParens) return false;
-  }
-
-  return true;
-}
-
-function buildDescriptionWithGridButtons(plate, regions, selectedReg) {
-  const rawDesc = String((plate && plate.description) || '').trim();
-  if (!rawDesc) return '';
-
-  const selNorm = selectedReg ? normalizeGridKey(selectedReg.gridRef || selectedReg.id) : '';
-  const selIdNorm = selectedReg ? normalizeGridKey(selectedReg.id) : '';
-
-  let safeHtml = escapeHtml(rawDesc);
-
-  // Suporta formatos de Dalman: "1 b", "6 c", "12 i", "4, 5 ab", "7 k", "5 m – 1 e", "13–15c"
-  const gridRe = /\b(\d{1,2}(?:\s*,\s*\d{1,2})*(?:\s*[–-]\s*\d{1,2})?\s*[a-p]{1,2}(?:\s*[–-]\s*\d{1,2}\s*[a-p]{1,2})?)\b(?!\s*\.)/gi;
-
-  safeHtml = safeHtml.replace(gridRe, (match, _g1, offset, fullStr) => {
-    if (!isValidDalmanGridMatch(match, fullStr, offset, regions)) {
-      return match;
-    }
-    const cleanRef = match.replace(/\s+/g, ' ').trim();
-    const normRef = normalizeGridKey(cleanRef);
-    const matchedReg = findMatchingPlateRegion(regions, normRef);
-    const isSel = Boolean(
-      selectedReg && (
-        (matchedReg && matchedReg.id === selectedReg.id) ||
-        normRef === selNorm ||
-        normRef === selIdNorm
-      )
-    );
-    const targetAttr = matchedReg ? matchedReg.id : cleanRef;
-    return (
-      `<button type="button" class="apv-grid-btn${isSel ? ' is-selected' : ''}" ` +
-      `data-apv-grid-ref="${escapeHtml(targetAttr)}" ` +
-      `data-apv-grid-label="${escapeHtml(cleanRef)}" ` +
-      `title="Destacar área ${escapeHtml(cleanRef)} na foto">${escapeHtml(match)}</button>`
-    );
-  });
-
-  // Fallback para chaves explícitas em gridLinks que não casaram no regex acima
-  const extraKeys = [];
-  for (const gl of Array.isArray(plate && plate.gridLinks) ? plate.gridLinks : []) {
-    if (gl && gl.text && gl.text.length >= 2) extraKeys.push(gl.text);
-  }
-  if (extraKeys.length && !safeHtml.includes('data-apv-grid-ref')) {
-    const sorted = Array.from(new Set(extraKeys)).sort((a, b) => b.length - a.length);
-    for (const k of sorted.slice(0, 20)) {
-      const re = new RegExp(`(?<![\\w>])${escapeRegExp(escapeHtml(k))}(?![\\w<])`, 'g');
-      const normK = normalizeGridKey(k);
-      const isSel = Boolean(selectedReg && (normK === selNorm || normK === selIdNorm));
-      safeHtml = safeHtml.replace(
-        re,
-        `<button type="button" class="apv-grid-btn${isSel ? ' is-selected' : ''}" data-apv-grid-ref="${escapeHtml(k)}" data-apv-grid-label="${escapeHtml(k)}">${escapeHtml(k)}</button>`
-      );
-    }
-  }
-
-  return safeHtml;
-}
-
 export function createAerialPhotoController({
   markerInfo = null,
   initialPlace = null,
@@ -624,16 +336,12 @@ export function createAerialPhotoController({
   let recommendedPlates = [];
   let currentPlate = null;
   let activeVariant = 'restored'; // 'restored' | 'original'
-  let showRegions = false;
-  let activeRegionKey = '';
   let showCaption = true;
 
   let drawerSubTab = 'plates'; // 'plates' | 'offline'
   let selectedRegion = 'all';
   let regionBarScrollLeft = 0;
   let filterText = initialQuery || '';
-
-  let naturalImgSize = { w: 0, h: 0 };
 
   let currentImgState = {
     loading: false,
@@ -685,18 +393,9 @@ export function createAerialPhotoController({
     return getAllAerialPlates({ region: selectedRegion, query: filterText });
   }
 
-  function getCurrentNormalizedRegions() {
-    if (!currentPlate) return { viewBox: null, regions: [] };
-    return normalizePlateRegions(currentPlate, {
-      imageWidth: naturalImgSize.w,
-      imageHeight: naturalImgSize.h
-    });
-  }
-
   async function resolveAndLoadCurrentImage() {
     if (!currentPlate) return;
     const seq = ++loadImgSeq;
-    naturalImgSize = { w: 0, h: 0 };
     currentImgState = {
       loading: true,
       src: '',
@@ -737,8 +436,6 @@ export function createAerialPhotoController({
     const target = getAerialPlateById(plateOrId) || (typeof plateOrId === 'object' ? plateOrId : null);
     if (!target) return;
     currentPlate = target;
-    activeRegionKey = '';
-    naturalImgSize = { w: 0, h: 0 };
     if (!hasDistinctOriginalVariant(target)) {
       activeVariant = 'restored';
     }
@@ -935,9 +632,6 @@ export function createAerialPhotoController({
     const getDist = (t1, t2) => Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
 
     stageEl.addEventListener('touchstart', (ev) => {
-      if (ev.target && ev.target.closest && ev.target.closest('.apv-region-pill, .apv-region-pin')) {
-        return;
-      }
       if (ev.touches.length === 2) {
         ev.preventDefault();
         dragging = false;
@@ -1036,203 +730,6 @@ export function createAerialPhotoController({
     });
   }
 
-  function buildSvgOverlayHtml(normData, selectedReg) {
-    if (!showRegions || !normData || !normData.regions.length || !normData.viewBox) return '';
-    const vb = normData.viewBox;
-    const hasSelected = Boolean(selectedReg);
-
-    const shapesHtml = normData.regions.map((r) => {
-      const isSel = hasSelected && r.id === selectedReg.id;
-      const cls = `apv-region-shape${isSel ? ' is-selected' : (hasSelected ? ' is-dimmed' : '')}`;
-      const common = `class="${cls}" data-apv-region-id="${escapeHtml(r.id)}"`;
-
-      if (r.shape === 'polygon') {
-        return `<polygon ${common} points="${escapeHtml(r.points)}" />`;
-      }
-      if (r.shape === 'path') {
-        return `<path ${common} d="${escapeHtml(r.d)}" />`;
-      }
-      if (r.shape === 'ellipse') {
-        return `<ellipse ${common} cx="${r.cx}" cy="${r.cy}" rx="${r.rx}" ry="${r.ry}" />`;
-      }
-      if (r.shape === 'rect') {
-        return `<rect ${common} x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" rx="1.5" />`;
-      }
-      return '';
-    }).join('');
-
-    return `
-      <svg
-        class="apv-regions-svg"
-        id="apv-regions-svg"
-        viewBox="${vb.x} ${vb.y} ${vb.w} ${vb.h}"
-        preserveAspectRatio="none"
-        aria-label="Marcações de regiões sobre a fotografia aérea"
-      >${shapesHtml}</svg>
-    `;
-  }
-
-  function buildRegionPinsHtml(normData, selectedReg) {
-    if (!showRegions || !normData || !normData.regions.length || !normData.viewBox) return '';
-    const vb = normData.viewBox;
-    const hasSelected = Boolean(selectedReg);
-
-    return normData.regions.map((r) => {
-      const pctX = Math.max(3, Math.min(97, ((r.cx - vb.x) / vb.w) * 100));
-      const pctY = Math.max(4, Math.min(96, ((r.cy - vb.y) / vb.h) * 100));
-      const isSel = hasSelected && r.id === selectedReg.id;
-      const cls = `apv-region-pin${isSel ? ' is-selected' : (hasSelected ? ' is-dimmed' : '')}`;
-      const tagTxt = r.shortTag || `#${r.seq}`;
-      const tip = r.label && r.label !== tagTxt ? `${tagTxt} — ${r.label}` : tagTxt;
-
-      return (
-        `<button type="button" class="${cls}" style="left:${pctX.toFixed(2)}%;top:${pctY.toFixed(2)}%;" ` +
-        `data-apv-region-id="${escapeHtml(r.id)}" title="${escapeHtml(tip)}">${escapeHtml(tagTxt)}</button>`
-      );
-    }).join('');
-  }
-
-  /**
-   * Atualiza apenas as marcações (SVG, pinos, faixa de chips, cartão flutuante e botões do texto)
-   * sem recarregar a imagem nem perder o nível de zoom atual.
-   */
-  function syncRegionsOverlayInDom(mainEl) {
-    if (!mainEl || !currentPlate) return;
-
-    const normData = getCurrentNormalizedRegions();
-    const regions = normData.regions;
-    const hasRegions = regions.length > 0;
-    const selectedReg = activeRegionKey ? findMatchingPlateRegion(regions, activeRegionKey) : null;
-    if (activeRegionKey && !selectedReg) {
-      activeRegionKey = '';
-    }
-
-    // 1. Atualiza o botão na barra de ferramentas
-    const regBtn = mainEl.querySelector('#apv-btn-regions');
-    if (regBtn) {
-      regBtn.classList.toggle('hidden', !hasRegions);
-      regBtn.classList.toggle('is-active', Boolean(hasRegions && showRegions));
-      regBtn.innerHTML = `&#127919; Marcações (${regions.length})`;
-    }
-
-    // 2. Faixa horizontal organizada de chips das marcações
-    const barHost = mainEl.querySelector('#apv-regions-bar-host');
-    if (barHost) {
-      if (showRegions && hasRegions) {
-        const chipsHtml = [
-          `<button type="button" class="apv-reg-chip${!selectedReg ? ' is-active' : ''}" data-apv-chip-id="">Todas (${regions.length})</button>`,
-          ...regions.map((r) => {
-            const isSel = Boolean(selectedReg && selectedReg.id === r.id);
-            const hasDistinctLbl = r.label && normalizeGridKey(r.label) !== normalizeGridKey(r.shortTag);
-            const lbl = hasDistinctLbl
-              ? `${r.shortTag} • ${r.label.slice(0, 22)}${r.label.length > 22 ? '…' : ''}`
-              : r.shortTag;
-            return `<button type="button" class="apv-reg-chip${isSel ? ' is-active' : ''}" data-apv-chip-id="${escapeHtml(r.id)}" title="${escapeHtml(r.label)}">${escapeHtml(lbl)}</button>`;
-          })
-        ].join('');
-
-        barHost.innerHTML = `<div class="apv-regions-bar" id="apv-regions-bar">${chipsHtml}</div>`;
-        barHost.querySelectorAll('[data-apv-chip-id]').forEach((chip) => {
-          chip.addEventListener('click', () => {
-            const nextId = chip.getAttribute('data-apv-chip-id') || '';
-            activeRegionKey = (!nextId || (selectedReg && selectedReg.id === nextId)) ? '' : nextId;
-            syncRegionsOverlayInDom(mainEl);
-          });
-        });
-      } else {
-        barHost.innerHTML = '';
-      }
-    }
-
-    // 3. Cartão flutuante da área selecionada no topo do palco
-    const pillHost = mainEl.querySelector('#apv-region-pill-host');
-    if (pillHost) {
-      if (showRegions && selectedReg) {
-        const curIdx = regions.findIndex((r) => r.id === selectedReg.id);
-        const hasDistinctLbl = selectedReg.label && normalizeGridKey(selectedReg.label) !== normalizeGridKey(selectedReg.shortTag);
-        pillHost.innerHTML = `
-          <div class="apv-region-pill">
-            <span>
-              <strong>Área ${escapeHtml(selectedReg.shortTag)}</strong>
-              ${hasDistinctLbl ? ` — ${escapeHtml(selectedReg.label)}` : ''}
-              <span style="opacity:0.72;margin-left:4px;">(${curIdx + 1}/${regions.length})</span>
-            </span>
-            <span class="apv-pill-actions">
-              ${regions.length > 1 ? '<button type="button" class="apv-pill-btn" id="apv-reg-prev" title="Área anterior">&lsaquo;</button>' : ''}
-              ${regions.length > 1 ? '<button type="button" class="apv-pill-btn" id="apv-reg-next" title="Próxima área">&rsaquo;</button>' : ''}
-              <button type="button" class="apv-pill-btn" id="apv-clear-region">Todas</button>
-            </span>
-          </div>
-        `;
-
-        pillHost.querySelector('#apv-reg-prev')?.addEventListener('click', (ev) => {
-          ev.stopPropagation();
-          const prevIdx = (curIdx - 1 + regions.length) % regions.length;
-          activeRegionKey = regions[prevIdx].id;
-          syncRegionsOverlayInDom(mainEl);
-        });
-        pillHost.querySelector('#apv-reg-next')?.addEventListener('click', (ev) => {
-          ev.stopPropagation();
-          const nextIdx = (curIdx + 1) % regions.length;
-          activeRegionKey = regions[nextIdx].id;
-          syncRegionsOverlayInDom(mainEl);
-        });
-        pillHost.querySelector('#apv-clear-region')?.addEventListener('click', (ev) => {
-          ev.stopPropagation();
-          activeRegionKey = '';
-          syncRegionsOverlayInDom(mainEl);
-        });
-      } else {
-        pillHost.innerHTML = '';
-      }
-    }
-
-    // 4. Contornos vetoriais SVG e etiquetas clicáveis dentro do #apv-media-box
-    const svgHost = mainEl.querySelector('#apv-svg-host');
-    if (svgHost) {
-      svgHost.innerHTML = buildSvgOverlayHtml(normData, selectedReg);
-      svgHost.querySelector('#apv-regions-svg')?.addEventListener('click', (ev) => {
-        const shape = ev.target.closest('[data-apv-region-id]');
-        if (!shape) return;
-        ev.stopPropagation();
-        const rid = shape.getAttribute('data-apv-region-id') || '';
-        activeRegionKey = (selectedReg && selectedReg.id === rid) ? '' : rid;
-        syncRegionsOverlayInDom(mainEl);
-      });
-    }
-
-    const pinsHost = mainEl.querySelector('#apv-pins-host');
-    if (pinsHost) {
-      pinsHost.innerHTML = buildRegionPinsHtml(normData, selectedReg);
-      pinsHost.querySelectorAll('[data-apv-region-id]').forEach((pin) => {
-        pin.addEventListener('click', (ev) => {
-          ev.stopPropagation();
-          const rid = pin.getAttribute('data-apv-region-id') || '';
-          activeRegionKey = (selectedReg && selectedReg.id === rid) ? '' : rid;
-          syncRegionsOverlayInDom(mainEl);
-        });
-      });
-    }
-
-    // 5. Atualiza os botões de grade no texto descritivo de Dalman
-    const descBox = mainEl.querySelector('#apv-desc-box');
-    if (descBox) {
-      const descHtml = buildDescriptionWithGridButtons(currentPlate, regions, selectedReg);
-      const fallbackNote = !descHtml
-        ? `Fotografia aérea histórica da Palestina (Gustaf Dalman, 1925 · Esquadrão Aéreo Bávaro 304, 1917–1918). ${escapeHtml(currentPlate.titleEn || '')}`
-        : '';
-      descBox.innerHTML = descHtml || fallbackNote;
-    }
-
-    // Recalcula o encaixe da foto se a faixa de chips abriu/fechou
-    const stageEl = mainEl.querySelector('#apv-stage-wrap');
-    const boxEl = mainEl.querySelector('#apv-media-box');
-    const imgEl = mainEl.querySelector('#apv-stage-img');
-    if (stageEl && boxEl && imgEl && imgEl.naturalWidth > 0) {
-      window.requestAnimationFrame(() => fitMediaBoxToStage(stageEl, boxEl, imgEl));
-    }
-  }
-
   function renderMainArea(mainEl) {
     if (!mainEl) return;
     lastMainEl = mainEl;
@@ -1253,8 +750,6 @@ export function createAerialPhotoController({
       return;
     }
 
-    const normRegs = getCurrentNormalizedRegions();
-    const hasRegions = normRegs.regions.length > 0;
     const hasOrig = hasDistinctOriginalVariant(currentPlate);
     const isCached = currentImgState.isOffline || cachedSet.has(currentPlate.id);
     const remoteUrl = getAerialVariantRemoteUrl(currentPlate, activeVariant);
@@ -1266,16 +761,12 @@ export function createAerialPhotoController({
             ${activeVariant === 'original' ? '&#128247; Original 1925' : '&#10024; Restaurada (ver 1925)'}
           </button>
         ` : ''}
-        <button type="button" class="apv-tool-btn${showRegions ? ' is-active' : ''}${hasRegions ? '' : ' hidden'}" id="apv-btn-regions">
-          &#127919; Marcações (${normRegs.regions.length})
-        </button>
         <button type="button" class="apv-tool-btn${isCached ? ' is-saved' : ''}" id="apv-btn-save-offline"${currentImgState.saving || !remoteUrl ? ' disabled' : ''}>
           ${currentImgState.saving ? 'Baixando...' : (isCached ? '&#10003; Salva offline' : '&#11015; Salvar offline')}
         </button>
         ${isCached ? '<button type="button" class="apv-tool-btn" id="apv-btn-rm-offline" title="Remover esta prancha do armazenamento offline">&#128465; Remover</button>' : ''}
         <button type="button" class="apv-tool-btn" id="apv-btn-open-map">&#128506; Ver no Mapa</button>
       </div>
-      <div id="apv-regions-bar-host"></div>
     `;
 
     let stageInnerHtml = '';
@@ -1298,7 +789,6 @@ export function createAerialPhotoController({
       `;
     } else {
       stageInnerHtml = `
-        <div id="apv-region-pill-host"></div>
         <div class="apv-media-box" id="apv-media-box">
           <img
             class="apv-stage-img"
@@ -1307,8 +797,6 @@ export function createAerialPhotoController({
             alt="Prancha ${escapeHtml(currentPlate.plate)} — ${escapeHtml(currentPlate.titlePt)}"
             draggable="false"
           />
-          <div class="apv-svg-host" id="apv-svg-host"></div>
-          <div class="apv-pins-host" id="apv-pins-host"></div>
         </div>
         <div class="photo-zoom-badge" id="apv-zoom-badge">${Math.round(zoomScale * 100)}%</div>
       `;
@@ -1342,6 +830,10 @@ export function createAerialPhotoController({
       ? `<button type="button" class="apv-link-chip" id="apv-btn-events">&#9203; Eventos (${escapeHtml(currentPlate.places[0])})</button>`
       : '';
 
+    const rawDesc = String(currentPlate.description || '').trim();
+    const descText = rawDesc ||
+      `Fotografia aérea histórica da Palestina (Gustaf Dalman, 1925 · Esquadrão Aéreo Bávaro 304, 1917–1918). ${currentPlate.titleEn || ''}`;
+
     const captionHtml = `
       <div class="apv-caption-panel${showCaption ? '' : ' hidden'}" id="apv-caption-panel">
         <div class="apv-meta-line">
@@ -1356,7 +848,7 @@ export function createAerialPhotoController({
             ${eventChip}
           </div>
         ` : ''}
-        <div class="apv-desc-box" id="apv-desc-box"></div>
+        <div class="apv-desc-box" id="apv-desc-box">${escapeHtml(descText)}</div>
       </div>
     `;
 
@@ -1372,12 +864,6 @@ export function createAerialPhotoController({
     mainEl.querySelector('#apv-btn-variant')?.addEventListener('click', () => {
       activeVariant = activeVariant === 'original' ? 'restored' : 'original';
       resolveAndLoadCurrentImage();
-    });
-
-    mainEl.querySelector('#apv-btn-regions')?.addEventListener('click', () => {
-      showRegions = !showRegions;
-      if (!showRegions) activeRegionKey = '';
-      syncRegionsOverlayInDom(mainEl);
     });
 
     mainEl.querySelector('#apv-btn-save-offline')?.addEventListener('click', async () => {
@@ -1481,34 +967,7 @@ export function createAerialPhotoController({
       }
     });
 
-    // Cliques nas referências de grade dentro do texto de Dalman (ex.: 1 b, 7 k, 4, 5 ab, 13–15c)
-    mainEl.querySelector('#apv-desc-box')?.addEventListener('click', (ev) => {
-      const gBtn = ev.target.closest('[data-apv-grid-ref]');
-      if (!gBtn) return;
-      const refKey = gBtn.getAttribute('data-apv-grid-ref') || '';
-      const refLabel = gBtn.getAttribute('data-apv-grid-label') || refKey;
-      if (!refKey) return;
-
-      const curNorm = getCurrentNormalizedRegions();
-      if (!curNorm.regions.length) {
-        eventBus.emit(EVENTS.TOAST, `Grade ${refLabel}: esta prancha não possui contornos vetoriais marcados.`);
-        return;
-      }
-
-      const matched = findMatchingPlateRegion(curNorm.regions, refKey) ||
-        findMatchingPlateRegion(curNorm.regions, refLabel);
-
-      showRegions = true;
-      if (matched) {
-        activeRegionKey = activeRegionKey === matched.id ? '' : matched.id;
-      } else {
-        activeRegionKey = '';
-        eventBus.emit(EVENTS.TOAST, `Grade ${refLabel} não possui contorno isolado; exibindo todas as ${curNorm.regions.length} áreas.`);
-      }
-      syncRegionsOverlayInDom(mainEl);
-    });
-
-    // Ajuste preciso do box imagem+SVG + gestos de zoom/pinça/arraste
+    // Ajuste preciso do palco + gestos de zoom/pinça/arraste
     const stageEl = mainEl.querySelector('#apv-stage-wrap');
     const boxEl = mainEl.querySelector('#apv-media-box');
     const imgEl = mainEl.querySelector('#apv-stage-img');
@@ -1516,16 +975,7 @@ export function createAerialPhotoController({
     if (stageEl && boxEl && imgEl) {
       const onImageReady = () => {
         if (destroyed) return;
-        const nw = imgEl.naturalWidth || 0;
-        const nh = imgEl.naturalHeight || 0;
-        if (nw > 0 && nh > 0) {
-          const changed = nw !== naturalImgSize.w || nh !== naturalImgSize.h;
-          naturalImgSize = { w: nw, h: nh };
-          fitMediaBoxToStage(stageEl, boxEl, imgEl);
-          if (changed) {
-            syncRegionsOverlayInDom(mainEl);
-          }
-        }
+        fitMediaBoxToStage(stageEl, boxEl, imgEl);
       };
 
       if (imgEl.complete && imgEl.naturalWidth > 0) {
@@ -1550,9 +1000,6 @@ export function createAerialPhotoController({
       bindStageGestures(stageEl);
       applyStageTransform();
     }
-
-    // Popula imediatamente as marcações e os botões clicáveis no texto
-    syncRegionsOverlayInDom(mainEl);
   }
 
   function renderGalleryDrawer(drawerEl) {
@@ -1708,10 +1155,8 @@ export function createAerialPhotoController({
         ? list.map((pl, idx) => {
             const isCur = Boolean(currentPlate && currentPlate.id === pl.id);
             const isSaved = cachedSet.has(pl.id);
-            const regCount = normalizePlateRegions(pl).regions.length;
             const subBits = [];
             if (isSaved) subBits.push('Offline ✓');
-            if (regCount > 0) subBits.push(`${regCount} marc.`);
             if (pl.places && pl.places.length) subBits.push(pl.places.slice(0, 2).join(', '));
             return (
               `<button type="button" class="map-index-item${isCur ? ' is-active' : ''}" data-apv-plate-pos="${idx}">` +
