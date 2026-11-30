@@ -10,6 +10,10 @@ import {
 } from '../formats/analytics-service.js';
 import { buildCrossRefArcsData } from '../formats/xref-analytics.js';
 import {
+  COMPARE_PRESETS,
+  compareBibleScopes
+} from '../formats/compare-analytics.js';
+import {
   escapeHtml,
   ensureVisualStudioStyles,
   buildKpiSummaryHtml,
@@ -26,6 +30,12 @@ import {
   buildArcsDiagramSvgHtml,
   buildTopConnectionsListHtml
 } from './visual-studio-arcs.js';
+import {
+  ensureVisualCompareStyles,
+  buildCompareSummaryCardsHtml,
+  buildCompareDistinctiveHtml,
+  buildCompareSharedHtml
+} from './visual-studio-compare.js';
 
 let activeModalClose = null;
 
@@ -91,12 +101,13 @@ export function openVisualStudioModal({
   closeVisualStudioModal();
   ensureVisualStudioStyles();
   ensureVisualArcsStyles();
+  ensureVisualCompareStyles();
 
   const curState = store.getState();
   const bibles = store.getBibles();
   const defaultBible = store.getActiveBible() || bibles[0] || null;
 
-  let activeHubTab = ['words', 'arcs', 'roadmap'].includes(initialTab) ? initialTab : 'words';
+  let activeHubTab = ['words', 'arcs', 'compare', 'roadmap'].includes(initialTab) ? initialTab : 'words';
   let selectedBiblePath = defaultBible ? defaultBible.path : '';
   let scopeType = ['chapter', 'book', 'group', 'custom'].includes(initialScopeType)
     ? initialScopeType
@@ -128,8 +139,8 @@ export function openVisualStudioModal({
   let runSeq = 0;
 
   // Estado da aba Arcos de Referências Cruzadas
-  let arcsFocusBook = Number(initialBook) || Number(curState.book) || 0; // 0 = Toda a Bíblia
-  let arcsFocusChapter = 0; // 0 = Livro inteiro
+  let arcsFocusBook = Number(initialBook) || Number(curState.book) || 0;
+  let arcsFocusChapter = 0;
   let arcsFilterMode = 'all'; // 'all' | 'cross' | 'ot' | 'nt'
   let arcsColorMode = 'spectrum'; // 'spectrum' | 'testament'
   let arcsMaxLimit = 300;
@@ -140,6 +151,22 @@ export function openVisualStudioModal({
   let currentArcsData = null;
   let arcsAbortController = null;
   let arcsRunSeq = 0;
+
+  // Estado da aba Comparador (Lado A × Lado B)
+  let cmpScopeAType = 'book';
+  let cmpBookA = 43;
+  let cmpGroupA = 'gospels';
+  let cmpScopeBType = 'group';
+  let cmpBookB = 59;
+  let cmpGroupB = 'synoptics';
+  let cmpActivePresetId = 'john_vs_synoptics';
+
+  let cmpRunning = false;
+  let cmpProgress = { phase: 'A', scopeLabel: '', percent: 0 };
+  let cmpError = '';
+  let currentCompareData = null;
+  let cmpAbortController = null;
+  let cmpRunSeq = 0;
 
   let destroyed = false;
 
@@ -166,6 +193,7 @@ export function openVisualStudioModal({
     <nav class="vs-hub-tabs" id="vs-hub-tabs" aria-label="Módulos do Estúdio Visual">
       <button type="button" class="vs-hub-tab is-active" data-vs-tab="words">&#9729;&#65039; Palavras &amp; Nuvem</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="arcs">&#127752; Arcos</button>
+      <button type="button" class="vs-hub-tab" data-vs-tab="compare">&#9878;&#65039; Comparar</button>
       <button type="button" class="vs-hub-tab is-soon" data-vs-tab="roadmap">&#129513; Próximos Módulos</button>
     </nav>
 
@@ -207,11 +235,24 @@ export function openVisualStudioModal({
     arcsRunning = false;
   }
 
+  function cancelActiveCompareRun() {
+    if (cmpAbortController) {
+      try {
+        cmpAbortController.abort();
+      } catch (err) {
+        // Ignora
+      }
+      cmpAbortController = null;
+    }
+    cmpRunning = false;
+  }
+
   function closeModal() {
     if (destroyed) return;
     destroyed = true;
     cancelActiveWordsRun();
     cancelActiveArcsRun();
+    cancelActiveCompareRun();
     window.removeEventListener('keydown', onKeyDown);
     overlay.remove();
     if (activeModalClose === closeModal) {
@@ -234,6 +275,8 @@ export function openVisualStudioModal({
       runAnalysis();
     } else if (activeHubTab === 'arcs') {
       runArcsAnalysis();
+    } else if (activeHubTab === 'compare') {
+      runCompareAnalysis();
     }
   });
 
@@ -247,6 +290,8 @@ export function openVisualStudioModal({
     renderBody();
     if (activeHubTab === 'arcs' && !currentArcsData && !arcsRunning) {
       runArcsAnalysis();
+    } else if (activeHubTab === 'compare' && !currentCompareData && !cmpRunning && getSelectedBible()) {
+      runCompareAnalysis();
     }
   });
 
@@ -277,6 +322,16 @@ export function openVisualStudioModal({
       return;
     }
     const bLbl = getPreferredBibleLabel(bible);
+
+    if (activeHubTab === 'compare') {
+      if (currentCompareData) {
+        subtitleEl.textContent = `${bLbl} • ${currentCompareData.sideA.scopeLabel} × ${currentCompareData.sideB.scopeLabel}`;
+      } else {
+        subtitleEl.textContent = `${bLbl} • Comparador Lexical`;
+      }
+      return;
+    }
+
     if (currentAnalysis && activeHubTab === 'words') {
       subtitleEl.textContent = `${bLbl} • ${currentAnalysis.scopeLabel}`;
     } else {
@@ -302,6 +357,11 @@ export function openVisualStudioModal({
     const validCustom = Array.from(customBooks).filter((b) => availSet.has(b));
     customBooks = new Set(validCustom.length ? validCustom : (availableBooks.length ? [selectedBook] : []));
 
+    if (availableBooks.length) {
+      if (!availSet.has(cmpBookA)) cmpBookA = availableBooks[0];
+      if (!availSet.has(cmpBookB)) cmpBookB = availableBooks[availableBooks.length - 1];
+    }
+
     if (scopeType === 'chapter') {
       availableChapters = await loadAvailableChaptersForBook(bible, selectedBook);
       if (destroyed) return;
@@ -309,6 +369,19 @@ export function openVisualStudioModal({
         selectedChapter = availableChapters[0] || 1;
       }
     }
+  }
+
+  function buildGroupOptgroupsHtml(selectedId) {
+    const byCategory = new Map();
+    for (const g of CANON_BOOK_GROUPS) {
+      if (!byCategory.has(g.category)) byCategory.set(g.category, []);
+      byCategory.get(g.category).push(g);
+    }
+    return Array.from(byCategory.entries()).map(([cat, list]) => `
+      <optgroup label="${escapeHtml(cat)}">
+        ${list.map((g) => `<option value="${escapeHtml(g.id)}" ${g.id === selectedId ? 'selected' : ''}>${escapeHtml(g.label)}</option>`).join('')}
+      </optgroup>
+    `).join('');
   }
 
   function buildScopeControlsHtml() {
@@ -345,21 +418,10 @@ export function openVisualStudioModal({
         </div>
       `;
     } else if (scopeType === 'group') {
-      const byCategory = new Map();
-      for (const g of CANON_BOOK_GROUPS) {
-        if (!byCategory.has(g.category)) byCategory.set(g.category, []);
-        byCategory.get(g.category).push(g);
-      }
-      const optgroupsHtml = Array.from(byCategory.entries()).map(([cat, list]) => `
-        <optgroup label="${escapeHtml(cat)}">
-          ${list.map((g) => `<option value="${escapeHtml(g.id)}" ${g.id === selectedGroupId ? 'selected' : ''}>${escapeHtml(g.label)}</option>`).join('')}
-        </optgroup>
-      `).join('');
-
       scopeInputHtml = `
         <div class="vs-controls-grid">
           <select class="vs-select" id="vs-sel-group" aria-label="Escolher conjunto de livros">
-            ${optgroupsHtml}
+            ${buildGroupOptgroupsHtml(selectedGroupId)}
           </select>
         </div>
       `;
@@ -781,6 +843,321 @@ export function openVisualStudioModal({
     }
   }
 
+  // ==================== ABA COMPARADOR (LADO A × LADO B) ====================
+
+  function buildCompareSideSelectorHtml(side) {
+    const isA = side === 'A';
+    const curType = isA ? cmpScopeAType : cmpScopeBType;
+    const curBook = isA ? cmpBookA : cmpBookB;
+    const curGroup = isA ? cmpGroupA : cmpGroupB;
+
+    const selectHtml = curType === 'group'
+      ? `
+        <select class="vs-select" id="vs-cmp-sel-${side}-group" aria-label="Conjunto do Lado ${side}">
+          ${buildGroupOptgroupsHtml(curGroup)}
+        </select>
+      `
+      : `
+        <select class="vs-select" id="vs-cmp-sel-${side}-book" aria-label="Livro do Lado ${side}">
+          ${availableBooks.map((b) => `<option value="${b}" ${b === curBook ? 'selected' : ''}>${escapeHtml(getBookName(b))}</option>`).join('')}
+        </select>
+      `;
+
+    return `
+      <div class="vs-cmp-side-box ${isA ? 'vs-cmp-side-box--a' : 'vs-cmp-side-box--b'}">
+        <div class="vs-card-head">
+          <span class="vs-cmp-side-label">Lado ${side}</span>
+          <div class="vs-seg-row">
+            <button type="button" class="vs-chip-btn${curType === 'book' ? ' is-active' : ''}" data-cmp-side-type="${side}:book" style="padding:3px 9px;font-size:11.5px;">Livro</button>
+            <button type="button" class="vs-chip-btn${curType === 'group' ? ' is-active' : ''}" data-cmp-side-type="${side}:group" style="padding:3px 9px;font-size:11.5px;">Conjunto</button>
+          </div>
+        </div>
+        ${selectHtml}
+      </div>
+    `;
+  }
+
+  function buildCompareControlsHtml() {
+    const bible = getSelectedBible();
+    if (!bible) {
+      return `
+        <div class="vs-card">
+          <div class="vs-card-title">Nenhuma Bíblia disponível</div>
+          <p style="margin:0;font-size:13px;color:var(--text-muted);">
+            Adicione ao menos uma Bíblia MySword em Configurações &rarr; Fontes para comparar livros e conjuntos.
+          </p>
+        </div>
+      `;
+    }
+
+    const bibleSelectHtml = bibles.length > 1
+      ? `
+        <select class="vs-select vs-select--compact" id="vs-cmp-sel-bible" aria-label="Bíblia para comparação" style="max-width:220px;">
+          ${bibles.map((b) => `<option value="${escapeHtml(b.path)}" ${b.path === bible.path ? 'selected' : ''}>${escapeHtml(getPreferredBibleLabel(b))}${b.hasStrongs ? ' (Strong)' : ''}</option>`).join('')}
+        </select>
+      `
+      : '';
+
+    return `
+      <section class="vs-card">
+        <div class="vs-card-head">
+          <span class="vs-card-title">Comparador Lexical (Assinatura TF-IDF)</span>
+          ${bibleSelectHtml}
+        </div>
+
+        <div class="vs-seg-row" aria-label="Comparações sugeridas">
+          ${COMPARE_PRESETS.map((p) => `
+            <button type="button" class="vs-chip-btn${cmpActivePresetId === p.id ? ' is-active' : ''}" data-cmp-preset="${escapeHtml(p.id)}" style="padding:4px 10px;font-size:11.8px;">
+              ${escapeHtml(p.label)}
+            </button>
+          `).join('')}
+        </div>
+
+        <div class="vs-cmp-sides-grid">
+          ${buildCompareSideSelectorHtml('A')}
+          ${buildCompareSideSelectorHtml('B')}
+        </div>
+
+        <div class="vs-seg-row" style="justify-content:space-between;">
+          <div class="vs-seg-row">
+            <label class="vs-toggle-label">
+              <input type="checkbox" id="vs-cmp-chk-stopwords" ${filterStopwords ? 'checked' : ''} ${analysisMode === 'strong' ? 'disabled' : ''} />
+              <span>Filtrar palavras vazias</span>
+            </label>
+            <label class="vs-toggle-label" style="${!filterStopwords || analysisMode === 'strong' ? 'opacity:0.55;' : ''}">
+              <input type="checkbox" id="vs-cmp-chk-thematic" ${thematicFocus ? 'checked' : ''} ${!filterStopwords || analysisMode === 'strong' ? 'disabled' : ''} />
+              <span>Foco temático</span>
+            </label>
+            <button type="button" class="vs-chip-btn${analysisMode === 'strong' ? ' is-active' : ''}" id="vs-cmp-btn-strong">
+              ${analysisMode === 'strong' ? '&#10003; Modo Strong' : 'Modo Strong'}
+            </button>
+          </div>
+          <button type="button" class="vs-chip-btn is-active" id="vs-cmp-btn-run">&#9878;&#65039; Comparar</button>
+        </div>
+      </section>
+    `;
+  }
+
+  function buildCompareResultsHtml() {
+    if (!getSelectedBible()) return '';
+
+    if (cmpRunning) {
+      const pct = Math.max(2, Math.min(100, Number(cmpProgress.percent) || 0));
+      return `
+        <section class="vs-progress-box">
+          <div style="font-size:14px;font-weight:700;">Comparando Lado ${escapeHtml(cmpProgress.phase || 'A')} (${escapeHtml(cmpProgress.scopeLabel || 'lendo...')})</div>
+          <div style="font-size:12px;color:var(--text-muted);">Progresso geral: ${pct}%</div>
+          <div class="vs-progress-track">
+            <div class="vs-progress-fill" style="width:${pct}%;"></div>
+          </div>
+          <button type="button" class="vs-chip-btn" id="vs-cmp-btn-cancel">Cancelar</button>
+        </section>
+      `;
+    }
+
+    if (cmpError) {
+      return `
+        <section class="vs-card">
+          <div style="font-size:13.5px;font-weight:700;color:var(--text-red-letter, #c62828);">Não foi possível concluir a comparação</div>
+          <div style="font-size:12.5px;color:var(--text-muted);">${escapeHtml(cmpError)}</div>
+        </section>
+      `;
+    }
+
+    if (!currentCompareData) {
+      return '';
+    }
+
+    return `
+      ${buildCompareSummaryCardsHtml(currentCompareData)}
+      ${buildCompareDistinctiveHtml(currentCompareData)}
+      <section class="vs-card">
+        <div class="vs-card-head">
+          <span class="vs-card-title">Vocabulário Compartilhado (Ponte entre A e B)</span>
+          <span style="font-size:11.5px;color:var(--text-muted);">Azul = Lado A • Verde = Lado B</span>
+        </div>
+        ${buildCompareSharedHtml(currentCompareData)}
+      </section>
+    `;
+  }
+
+  function renderCompareResultsOnly() {
+    const slot = bodyEl && bodyEl.querySelector('#vs-cmp-results-slot');
+    if (!slot) {
+      renderBody();
+      return;
+    }
+    slot.innerHTML = buildCompareResultsHtml();
+    bindCompareResultsEvents(slot);
+    syncHeaderSubtitle();
+  }
+
+  function bindCompareControlsEvents() {
+    if (!bodyEl) return;
+
+    bodyEl.querySelector('#vs-cmp-sel-bible')?.addEventListener('change', async (ev) => {
+      selectedBiblePath = ev.target.value || '';
+      await ensureBookAndChapterOptions();
+      if (destroyed) return;
+      renderBody();
+      runCompareAnalysis();
+    });
+
+    bodyEl.querySelectorAll('[data-cmp-preset]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const presetId = btn.getAttribute('data-cmp-preset') || '';
+        const preset = COMPARE_PRESETS.find((p) => p.id === presetId);
+        if (!preset) return;
+        cmpActivePresetId = preset.id;
+        cmpScopeAType = preset.scopeA.type === 'group' ? 'group' : 'book';
+        if (preset.scopeA.book) cmpBookA = preset.scopeA.book;
+        if (preset.scopeA.groupId) cmpGroupA = preset.scopeA.groupId;
+
+        cmpScopeBType = preset.scopeB.type === 'group' ? 'group' : 'book';
+        if (preset.scopeB.book) cmpBookB = preset.scopeB.book;
+        if (preset.scopeB.groupId) cmpGroupB = preset.scopeB.groupId;
+
+        renderBody();
+        runCompareAnalysis();
+      });
+    });
+
+    bodyEl.querySelectorAll('[data-cmp-side-type]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const raw = btn.getAttribute('data-cmp-side-type') || '';
+        const [side, nextType] = raw.split(':');
+        if (side === 'A') cmpScopeAType = nextType;
+        else if (side === 'B') cmpScopeBType = nextType;
+        cmpActivePresetId = '';
+        renderBody();
+      });
+    });
+
+    bodyEl.querySelector('#vs-cmp-sel-A-book')?.addEventListener('change', (ev) => {
+      cmpBookA = Number(ev.target.value) || 1;
+      cmpActivePresetId = '';
+    });
+    bodyEl.querySelector('#vs-cmp-sel-A-group')?.addEventListener('change', (ev) => {
+      cmpGroupA = ev.target.value || 'gospels';
+      cmpActivePresetId = '';
+    });
+    bodyEl.querySelector('#vs-cmp-sel-B-book')?.addEventListener('change', (ev) => {
+      cmpBookB = Number(ev.target.value) || 1;
+      cmpActivePresetId = '';
+    });
+    bodyEl.querySelector('#vs-cmp-sel-B-group')?.addEventListener('change', (ev) => {
+      cmpGroupB = ev.target.value || 'synoptics';
+      cmpActivePresetId = '';
+    });
+
+    bodyEl.querySelector('#vs-cmp-chk-stopwords')?.addEventListener('change', (ev) => {
+      filterStopwords = Boolean(ev.target.checked);
+      renderBody();
+      runCompareAnalysis();
+    });
+
+    bodyEl.querySelector('#vs-cmp-chk-thematic')?.addEventListener('change', (ev) => {
+      thematicFocus = Boolean(ev.target.checked);
+      renderBody();
+      runCompareAnalysis();
+    });
+
+    bodyEl.querySelector('#vs-cmp-btn-strong')?.addEventListener('click', () => {
+      analysisMode = analysisMode === 'strong' ? 'words' : 'strong';
+      renderBody();
+      runCompareAnalysis();
+    });
+
+    bodyEl.querySelector('#vs-cmp-btn-run')?.addEventListener('click', () => {
+      runCompareAnalysis();
+    });
+  }
+
+  function bindCompareResultsEvents(container) {
+    if (!container) return;
+
+    container.querySelector('#vs-cmp-btn-cancel')?.addEventListener('click', () => {
+      cancelActiveCompareRun();
+      cmpError = 'Comparação interrompida pelo usuário.';
+      renderCompareResultsOnly();
+    });
+
+    container.querySelectorAll('[data-cmp-jump]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const raw = btn.getAttribute('data-cmp-jump') || '';
+        const [book, chapter, verse] = raw.split(':').map(Number);
+        if (book > 0 && chapter > 0) {
+          closeModal();
+          if (typeof onNavigateVerse === 'function') {
+            onNavigateVerse({ book, chapter, verse: verse || 1 });
+          }
+        }
+      });
+    });
+
+    container.querySelectorAll('[data-cmp-dict]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const term = btn.getAttribute('data-cmp-dict') || '';
+        if (!term) return;
+        const isStrong = Boolean(currentCompareData && currentCompareData.mode === 'strong');
+        closeModal();
+        if (typeof onLookupDictionary === 'function') {
+          onLookupDictionary(term, { moduleHint: isStrong ? 'strong' : '' });
+        }
+      });
+    });
+  }
+
+  async function runCompareAnalysis() {
+    const bible = getSelectedBible();
+    if (!bible || destroyed) return;
+
+    cancelActiveCompareRun();
+    const seq = ++cmpRunSeq;
+    cmpAbortController = new AbortController();
+    cmpRunning = true;
+    cmpError = '';
+    cmpProgress = { phase: 'A', scopeLabel: '', percent: 0 };
+    renderCompareResultsOnly();
+
+    const scopeA = cmpScopeAType === 'group'
+      ? { type: 'group', groupId: cmpGroupA }
+      : { type: 'book', book: cmpBookA };
+    const scopeB = cmpScopeBType === 'group'
+      ? { type: 'group', groupId: cmpGroupB }
+      : { type: 'book', book: cmpBookB };
+
+    try {
+      const data = await compareBibleScopes({
+        bible,
+        scopeA,
+        scopeB,
+        mode: analysisMode,
+        filterStopwords,
+        thematicFocus,
+        signal: cmpAbortController.signal,
+        onProgress: (prog) => {
+          if (destroyed || seq !== cmpRunSeq) return;
+          cmpProgress = prog;
+          renderCompareResultsOnly();
+        }
+      });
+
+      if (destroyed || seq !== cmpRunSeq) return;
+      cmpRunning = false;
+      cmpAbortController = null;
+      currentCompareData = data;
+      renderCompareResultsOnly();
+    } catch (err) {
+      if (destroyed || seq !== cmpRunSeq) return;
+      cmpRunning = false;
+      cmpAbortController = null;
+      if (err && err.message === 'Análise cancelada.') return;
+      cmpError = err && err.message ? err.message : 'Erro ao comparar os dois escopos.';
+      renderCompareResultsOnly();
+    }
+  }
+
   // ==================== RENDERIZAÇÃO GERAL DO HUB ====================
 
   function renderResultsOnly() {
@@ -813,6 +1190,19 @@ export function openVisualStudioModal({
       bindArcsControlsEvents();
       const arcsSlot = bodyEl.querySelector('#vs-arcs-results-slot');
       if (arcsSlot) bindArcsResultsEvents(arcsSlot);
+      return;
+    }
+
+    if (activeHubTab === 'compare') {
+      bodyEl.innerHTML = `
+        ${buildCompareControlsHtml()}
+        <div id="vs-cmp-results-slot" style="display:flex;flex-direction:column;gap:12px;">
+          ${buildCompareResultsHtml()}
+        </div>
+      `;
+      bindCompareControlsEvents();
+      const cmpSlot = bodyEl.querySelector('#vs-cmp-results-slot');
+      if (cmpSlot) bindCompareResultsEvents(cmpSlot);
       return;
     }
 
@@ -1129,6 +1519,8 @@ export function openVisualStudioModal({
       renderBody();
       if (activeHubTab === 'words' && getSelectedBible()) {
         runAnalysis();
+      } else if (activeHubTab === 'compare' && getSelectedBible()) {
+        runCompareAnalysis();
       }
     })
     .catch(() => {});
