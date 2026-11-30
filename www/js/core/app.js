@@ -24,6 +24,10 @@ import {
   getGeoLayersStats
 } from '../formats/geo-layers-service.js';
 import {
+  ensureAerialPhotosLoaded,
+  getAerialPhotosStats
+} from '../formats/aerial-photos-service.js';
+import {
   clearPeopleCache,
   setPeopleDbPath,
   resolvePeopleDbPath,
@@ -32,7 +36,8 @@ import {
 } from '../formats/people-service.js';
 import {
   clearEventsCache,
-  getEventsDatasetInfo
+  getEventsDatasetInfo,
+  getEventsForPlace
 } from '../formats/events-service.js';
 import {
   clearXrefCache,
@@ -522,7 +527,50 @@ async function syncDictionariesFromStore(baseModules = null) {
   }
 }
 
-function openMapsDialog(markerInfo = null, initialPlace = null, { initialDrawer = '' } = {}) {
+async function openEventsForPlaceTarget({ placeName = '', lat = null, lng = null } = {}) {
+  const cleanName = String(placeName || '').trim();
+  const curState = store.getState();
+
+  try {
+    await ensureBiblePlacesLoaded();
+    const matched = cleanName ? findPlaceByName(cleanName) : null;
+    const placeObj = matched || {
+      name: cleanName || 'Local',
+      lat: Number.isFinite(Number(lat)) ? Number(lat) : null,
+      lng: Number.isFinite(Number(lng)) ? Number(lng) : null
+    };
+
+    const evRes = await getEventsForPlace(placeObj, { limit: 60 }).catch(() => ({ events: [], total: 0 }));
+    const evList = Array.isArray(evRes && evRes.events) ? evRes.events : [];
+
+    if (evList.length) {
+      if (cleanName) {
+        showToast(`${evList.length} ${evList.length === 1 ? 'evento ligado' : 'eventos ligados'} a ${placeObj.name || cleanName}`);
+      }
+      openEventsDialog({
+        book: curState.book,
+        chapter: curState.chapter,
+        verse: curState.verse || 0,
+        eventsList: evList,
+        initialEventId: evList.length === 1 ? evList[0].id : 0
+      });
+      return;
+    }
+  } catch (err) {
+    appLogger.warn('PLACE_EVENTS', `Falha ao buscar eventos para "${cleanName}"`, err);
+  }
+
+  if (cleanName) {
+    showToast(`Nenhum evento específico encontrado para "${cleanName}"; abrindo linha do tempo.`);
+  }
+  openEventsDialog({ initialMode: 'timeline' });
+}
+
+function openMapsDialog(
+  markerInfo = null,
+  initialPlace = null,
+  { initialDrawer = '', initialRouteId = '' } = {}
+) {
   closeShellPopover();
   closeWordActionPopover();
   const curState = store.getState();
@@ -534,6 +582,7 @@ function openMapsDialog(markerInfo = null, initialPlace = null, { initialDrawer 
     markerInfo,
     initialPlace,
     initialDrawer,
+    initialRouteId,
     onMapsDirectoryChanged: () => {
       if (store.getActiveMode() === 'bible') {
         renderReader({ resetScroll: false });
@@ -558,6 +607,9 @@ function openMapsDialog(markerInfo = null, initialPlace = null, { initialDrawer 
         initialEventId: eventId
       });
     },
+    onOpenPlaceEvents: (payload) => {
+      openEventsForPlaceTarget(payload);
+    },
     onNavigateBible: (parsed) => {
       if (!parsed || !parsed.book) return;
       navigateToBibleReference(parsed, {
@@ -568,17 +620,55 @@ function openMapsDialog(markerInfo = null, initialPlace = null, { initialDrawer 
   });
 }
 
-function openPhotosDialog({ markerInfo = null, initialPlace = null, initialQuery = '' } = {}) {
+function openPhotosDialog({
+  markerInfo = null,
+  initialPlace = null,
+  initialQuery = '',
+  initialTab = '',
+  initialPlateId = ''
+} = {}) {
   closeShellPopover();
   closeWordActionPopover();
+  const curState = store.getState();
+  const originVerse = (markerInfo && Number(markerInfo.verse)) || curState.verse || 0;
+
   openPhotoViewerModal({
     markerInfo,
     initialPlace,
     initialQuery,
+    initialTab,
+    initialPlateId,
     onDirectoryChanged: () => {
       if (store.getActiveMode() === 'bible') {
         renderReader({ resetScroll: false });
       }
+    },
+    onOpenMapPlace: (payload) => {
+      if (!payload) {
+        openMapsDialog();
+        return;
+      }
+      openPersonPlaceTarget({
+        name: payload.name || '',
+        lat: payload.lat ?? null,
+        lon: payload.lng ?? payload.lon ?? null
+      });
+    },
+    onOpenMapRoute: (routeId) => {
+      openMapsDialog(null, null, {
+        initialDrawer: 'routes',
+        initialRouteId: routeId || ''
+      });
+    },
+    onOpenBibleRef: (parsed) => {
+      if (!parsed || !parsed.book) return;
+      navigateToBibleReference(parsed, {
+        recordHistory: true,
+        originVerse
+      });
+    },
+    onOpenEvents: (payload) => {
+      openEventsForPlaceTarget(payload);
     }
   });
 }
@@ -2116,6 +2206,7 @@ async function bootstrap() {
   ensureXrefStyles();
   ensureWordActionStyles();
   ensureAllGeoLayersLoaded().catch(() => {});
+  ensureAerialPhotosLoaded().catch(() => {});
 
   appLogger.setContextProvider(() => {
     const st = store.getState();
@@ -2129,6 +2220,7 @@ async function bootstrap() {
     const xrefInfo = getXrefDatasetInfo();
     const placesInfo = getBiblePlacesStats();
     const geoInfo = getGeoLayersStats();
+    const aerialInfo = getAerialPhotosStats();
 
     const placesLabel = placesInfo.loaded
       ? `OpenBible v3 + Theographic (${placesInfo.totalPlaces} locais em ${placesInfo.chapterCount} caps. • conf:${placesInfo.withConfidence || 0}, alt:${placesInfo.withCandidates || 0}, sítios:${placesInfo.withModernName || 0})`
@@ -2140,8 +2232,12 @@ async function bootstrap() {
     if (geoInfo.openBibleSourcesCount > 0) geoCacheTags.push(`${geoInfo.openBibleSourcesCount} fontes`);
 
     const geoLabel = geoInfo.paulLoaded
-      ? `${geoInfo.journeysCount} rotas, ${geoInfo.epochsCount || 0} épocas, ${geoInfo.refugeCount || 0} cid. refúgio, ${geoInfo.roadsCount} estradas, ${geoInfo.waterBodiesCount || 0} água/regiões, ${geoInfo.openBiblePhotoCount || 0} fotos OpenBible, ${geoInfo.lpfTotalFeatures} LPF` +
+      ? `${geoInfo.journeysCount} rotas, ${geoInfo.epochsCount || 0} épocas, ${geoInfo.refugeCount || 0} cid. refúgio, ${geoInfo.roadsCount} estradas, ${geoInfo.waterBodiesCount || 0} água, ${geoInfo.openBiblePhotoCount || 0} fotos OpenBible, ${geoInfo.lpfTotalFeatures} LPF` +
         (geoCacheTags.length ? ` • offline: ${geoCacheTags.join(', ')}` : '')
+      : 'Não carregado';
+
+    const aerialLabel = aerialInfo.loaded
+      ? `Dalman 1925 (${aerialInfo.totalPlates} pranchas • rest:${aerialInfo.withRestored || 0}, orig:${aerialInfo.withOriginal || 0}, marc:${aerialInfo.withRegions || 0} [${aerialInfo.totalRegions || 0} áreas])`
       : 'Não carregado';
 
     const peopleLabel = peopleInfo.source === 'theographic'
@@ -2161,6 +2257,7 @@ async function bootstrap() {
       'Módulos carregados': `${store.getBibles().length} Bíblia(s), ${store.getCommentaries().length} Comentário(s), ${store.getDictionaries().length} Dicionário(s)`,
       'Base de locais': placesLabel,
       'Camadas GeoJSON': geoLabel,
+      'Fotos aéreas 1925': aerialLabel,
       'Base de pessoas': peopleLabel,
       'Eventos bíblicos': eventsLabel,
       'Referências cruzadas': xrefLabel,
