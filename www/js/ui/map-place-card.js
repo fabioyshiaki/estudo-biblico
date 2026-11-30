@@ -1,4 +1,5 @@
 import { eventBus, EVENTS } from '../core/events.js';
+import { appLogger } from '../core/logger.js';
 import {
   getFeatureTypeMeta,
   getPrecisionLabel,
@@ -51,6 +52,86 @@ function normalizeAscii(str) {
     .toLowerCase();
 }
 
+function isInternalRecordId(str) {
+  const clean = String(str || '').trim();
+  if (!clean) return true;
+  // Descarta IDs internos do Airtable/Theographic (ex.: rec49TXccUxr6Dnhe, Rec3SLjiyY0ddRB03)
+  if (/^rec[a-z0-9]{11,}$/i.test(clean)) return true;
+  if (/^[a-z0-9]{15,}$/i.test(clean) && /\d/.test(clean) && /[a-z]/i.test(clean)) return true;
+  return false;
+}
+
+function normalizeWikimediaPhotoUrl(rawUrl, width = 960) {
+  const clean = String(rawUrl || '').trim();
+  if (!clean) return '';
+
+  const wikiFileMatch =
+    /wikimedia\.org\/wiki\/(?:File|Image):([^?#]+)/i.exec(clean) ||
+    /wikipedia\.org\/wiki\/(?:File|Image):([^?#]+)/i.exec(clean);
+
+  if (wikiFileMatch && wikiFileMatch[1]) {
+    let fileName = wikiFileMatch[1].trim();
+    try {
+      fileName = decodeURIComponent(fileName);
+    } catch (err) {
+      // Mantém valor original
+    }
+    const normalizedFile = fileName.replace(/^File:/i, '').replace(/ /g, '_').trim();
+    if (normalizedFile) {
+      return `https://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(normalizedFile)}?width=${width}`;
+    }
+  }
+  return clean;
+}
+
+function isLegacyBrokenPhotoUrl(url) {
+  const s = String(url || '').trim();
+  if (!s) return true;
+  return (
+    /a\.openbible\.info\/geo\/thumbnails\//i.test(s) ||
+    /\/wiki\/(?:File|Image):/i.test(s) ||
+    /flickr\.com\/photos\//i.test(s)
+  );
+}
+
+function resolvePhotoEndpoints(photo) {
+  if (!photo || typeof photo !== 'object') {
+    return { rawUrl: '', fullUrl: '', thumbUrl: '' };
+  }
+  const rawUrl = String(photo.url || '').trim();
+  const rawThumb = String(photo.thumbUrl || '').trim();
+  const rawCredit = String(photo.creditUrl || '').trim();
+
+  const fromUrl = normalizeWikimediaPhotoUrl(rawUrl, 960);
+  const fromCredit = normalizeWikimediaPhotoUrl(rawCredit, 960);
+
+  let fullUrl = !isLegacyBrokenPhotoUrl(fromUrl) ? fromUrl : '';
+  if (!fullUrl && !isLegacyBrokenPhotoUrl(fromCredit)) {
+    fullUrl = fromCredit;
+  }
+  if (!fullUrl) {
+    fullUrl = fromUrl || rawUrl || rawThumb;
+  }
+
+  let thumbUrl = normalizeWikimediaPhotoUrl(rawThumb, 420);
+  if (isLegacyBrokenPhotoUrl(thumbUrl)) {
+    const thumbFromCredit = normalizeWikimediaPhotoUrl(rawCredit, 420);
+    if (!isLegacyBrokenPhotoUrl(thumbFromCredit)) {
+      thumbUrl = thumbFromCredit;
+    } else if (/Special:FilePath\//i.test(fullUrl)) {
+      thumbUrl = fullUrl.replace(/width=\d+/i, 'width=420');
+    } else {
+      thumbUrl = fullUrl;
+    }
+  }
+
+  return {
+    rawUrl,
+    fullUrl,
+    thumbUrl: thumbUrl || fullUrl
+  };
+}
+
 function formatCoord(lat, lng) {
   const la = Number(lat);
   const ln = Number(lng);
@@ -98,8 +179,9 @@ function formatDisplayAliases(place) {
   const seen = new Set([mainNorm, enNorm].filter(Boolean));
   for (const al of place.aliases) {
     const clean = cleanXmlPlaceLabel(al);
+    if (!clean || isInternalRecordId(clean)) continue;
     const norm = normalizeAscii(clean);
-    if (!clean || !norm || seen.has(norm)) continue;
+    if (!norm || seen.has(norm)) continue;
     seen.add(norm);
     out.push(clean);
   }
@@ -337,7 +419,7 @@ export function ensureMapPlaceCardStyles() {
       -webkit-overflow-scrolling: touch;
     }
     .mpc-ob-photo-card {
-      flex: 0 0 156px;
+      flex: 0 0 162px;
       display: flex;
       flex-direction: column;
       gap: 4px;
@@ -353,6 +435,37 @@ export function ensureMapPlaceCardStyles() {
       border-radius: 6px;
       background: var(--bg-subtle, rgba(0, 0, 0, 0.06));
       cursor: pointer;
+    }
+    .mpc-ob-photo-fallback {
+      width: 100%;
+      height: 92px;
+      border-radius: 6px;
+      border: 1px dashed var(--border-color, rgba(0, 0, 0, 0.18));
+      background: var(--bg-subtle, rgba(0, 0, 0, 0.04));
+      color: var(--map-muted, #5f6a76);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      padding: 6px;
+      text-align: center;
+      font-size: 10.5px;
+      line-height: 1.25;
+    }
+    .mpc-ob-retry-btn {
+      padding: 2px 8px;
+      border-radius: 999px;
+      border: 1px solid rgba(37, 97, 160, 0.35);
+      background: var(--bg-main, #ffffff);
+      color: #2561a0;
+      font-size: 10.5px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    [data-theme="dark"] .mpc-ob-retry-btn {
+      color: #8cc2ff;
+      border-color: rgba(140, 194, 255, 0.38);
     }
     .mpc-ob-photo-cap {
       font-size: 10.8px;
@@ -439,17 +552,21 @@ function openPhotoLightbox(photo, placeName, resolvedSrc) {
   const existing = document.getElementById('mpc-photo-lightbox');
   if (existing) existing.remove();
 
+  const endpoints = resolvePhotoEndpoints(photo);
+  const src = resolvedSrc || endpoints.fullUrl || endpoints.thumbUrl;
+  const creditTxt = [photo.credit, photo.license].filter(Boolean).join(' • ');
+
   const overlay = document.createElement('div');
   overlay.id = 'mpc-photo-lightbox';
   overlay.className = 'mpc-lightbox';
   overlay.setAttribute('role', 'dialog');
   overlay.setAttribute('aria-modal', 'true');
 
-  const src = resolvedSrc || photo.url || photo.thumbUrl;
-  const creditTxt = [photo.credit, photo.license].filter(Boolean).join(' • ');
-
   overlay.innerHTML = `
-    <img class="mpc-lightbox-img" src="${escapeHtml(src)}" alt="${escapeHtml(placeName || 'Foto bíblica')}" />
+    <img class="mpc-lightbox-img" id="mpc-lightbox-img" src="${escapeHtml(src)}" alt="${escapeHtml(placeName || 'Foto bíblica')}" />
+    <div id="mpc-lightbox-err" class="hidden" style="padding:18px;border-radius:10px;border:1px dashed rgba(255,255,255,0.28);max-width:360px;text-align:center;font-size:13px;line-height:1.45;color:#dbe3ec;">
+      Não foi possível carregar esta imagem agora. Verifique sua conexão ou abra a fonte original abaixo.
+    </div>
     <div class="mpc-lightbox-meta">
       <div><strong>${escapeHtml(placeName || '')}</strong></div>
       ${photo.caption ? `<div style="margin-top:3px;">${escapeHtml(photo.caption)}</div>` : ''}
@@ -462,6 +579,18 @@ function openPhotoLightbox(photo, placeName, resolvedSrc) {
       <button type="button" class="primary-btn" id="mpc-lightbox-close">Fechar</button>
     </div>
   `;
+
+  const imgEl = overlay.querySelector('#mpc-lightbox-img');
+  const errEl = overlay.querySelector('#mpc-lightbox-err');
+  imgEl?.addEventListener('error', () => {
+    imgEl.classList.add('hidden');
+    errEl?.classList.remove('hidden');
+    appLogger.warn('PLACE_PHOTO', `Falha ao abrir foto ampliada de ${placeName || 'local'}`, {
+      src,
+      creditUrl: photo.creditUrl || '',
+      online: typeof navigator !== 'undefined' ? navigator.onLine : null
+    });
+  }, { once: true });
 
   const closeBox = () => {
     window.removeEventListener('keydown', onEsc);
@@ -486,18 +615,22 @@ async function hydrateOpenBiblePhotoCards(stripEl, obPhotos, placeName, seq) {
   for (let i = 0; i < obPhotos.length; i++) {
     if (!stripEl.isConnected || seq !== cardRenderSeq) return;
     const photo = obPhotos[i];
+    const endpoints = resolvePhotoEndpoints(photo);
     const cardEl = stripEl.querySelector(`[data-mpc-ob-idx="${i}"]`);
     if (!cardEl) continue;
 
     const imgEl = cardEl.querySelector('.mpc-ob-photo-thumb');
+    const fallbackEl = cardEl.querySelector('[data-mpc-ob-fallback]');
+    const retryBtn = cardEl.querySelector('[data-mpc-ob-retry]');
     const saveBtn = cardEl.querySelector('[data-mpc-ob-save]');
     const rmBtn = cardEl.querySelector('[data-mpc-ob-rm]');
 
     let cachedUrl = '';
     try {
-      const isCached = await isPhotoCachedOffline(photo.url);
-      if (isCached) {
-        cachedUrl = await getCachedPhotoUrl(photo.url);
+      if (endpoints.fullUrl && await isPhotoCachedOffline(endpoints.fullUrl)) {
+        cachedUrl = await getCachedPhotoUrl(endpoints.fullUrl);
+      } else if (endpoints.rawUrl && endpoints.rawUrl !== endpoints.fullUrl && await isPhotoCachedOffline(endpoints.rawUrl)) {
+        cachedUrl = await getCachedPhotoUrl(endpoints.rawUrl);
       }
     } catch (err) {
       cachedUrl = '';
@@ -505,57 +638,105 @@ async function hydrateOpenBiblePhotoCards(stripEl, obPhotos, placeName, seq) {
 
     if (!stripEl.isConnected || seq !== cardRenderSeq) return;
 
+    const showImageEl = () => {
+      imgEl?.classList.remove('hidden');
+      fallbackEl?.classList.add('hidden');
+    };
+
+    const showFallbackEl = () => {
+      imgEl?.classList.add('hidden');
+      fallbackEl?.classList.remove('hidden');
+    };
+
     const applySavedState = (localUrl) => {
+      showImageEl();
       if (imgEl) {
+        delete imgEl.dataset.triedFullUrl;
         if (localUrl) {
           imgEl.src = localUrl;
           imgEl.setAttribute('data-resolved-src', localUrl);
         } else {
           imgEl.removeAttribute('data-resolved-src');
-          imgEl.src = photo.thumbUrl || photo.url;
+          if (endpoints.thumbUrl) {
+            imgEl.src = endpoints.thumbUrl;
+          } else {
+            showFallbackEl();
+          }
         }
       }
       if (saveBtn) {
         saveBtn.textContent = localUrl ? 'Salvo offline ✓' : 'Salvar offline';
         saveBtn.classList.toggle('is-saved', Boolean(localUrl));
-        saveBtn.disabled = Boolean(localUrl);
+        saveBtn.disabled = Boolean(localUrl) || !endpoints.fullUrl;
       }
       if (rmBtn) {
         rmBtn.classList.toggle('hidden', !localUrl);
       }
     };
 
+    let loggedCardError = false;
+
     if (imgEl) {
+      imgEl.addEventListener('load', () => {
+        if (!stripEl.isConnected || seq !== cardRenderSeq) return;
+        showImageEl();
+      });
+
       imgEl.addEventListener('error', async () => {
         if (!stripEl.isConnected || seq !== cardRenderSeq) return;
         const hadLocal = Boolean(imgEl.getAttribute('data-resolved-src'));
         if (hadLocal) {
-          await removeCachedPhoto(photo.url);
+          await removeCachedPhoto(endpoints.fullUrl);
+          if (endpoints.rawUrl && endpoints.rawUrl !== endpoints.fullUrl) {
+            await removeCachedPhoto(endpoints.rawUrl);
+          }
           if (!stripEl.isConnected || seq !== cardRenderSeq) return;
           applySavedState('');
           return;
         }
-        if (photo.url && imgEl.src !== photo.url && !imgEl.dataset.triedFullUrl) {
+        if (endpoints.fullUrl && imgEl.src !== endpoints.fullUrl && !imgEl.dataset.triedFullUrl) {
           imgEl.dataset.triedFullUrl = '1';
-          imgEl.src = photo.url;
+          imgEl.src = endpoints.fullUrl;
+          return;
+        }
+        showFallbackEl();
+        if (!loggedCardError) {
+          loggedCardError = true;
+          appLogger.warn('PLACE_PHOTO', `Miniatura não carregou para ${placeName}`, {
+            caption: photo.caption || '',
+            thumbUrl: endpoints.thumbUrl,
+            fullUrl: endpoints.fullUrl,
+            rawUrl: endpoints.rawUrl,
+            creditUrl: photo.creditUrl || '',
+            online: typeof navigator !== 'undefined' ? navigator.onLine : null
+          });
         }
       });
     }
 
+    retryBtn?.addEventListener('click', () => {
+      if (!imgEl || !endpoints.fullUrl) return;
+      loggedCardError = false;
+      delete imgEl.dataset.triedFullUrl;
+      showImageEl();
+      const sep = endpoints.fullUrl.includes('?') ? '&' : '?';
+      imgEl.src = `${endpoints.fullUrl}${sep}_r=${Date.now()}`;
+    });
+
     applySavedState(cachedUrl);
 
     imgEl?.addEventListener('click', () => {
-      const src = imgEl.getAttribute('data-resolved-src') || photo.url || photo.thumbUrl;
+      const src = imgEl.getAttribute('data-resolved-src') || endpoints.fullUrl || endpoints.thumbUrl;
       openPhotoLightbox(photo, placeName, src);
     });
 
     saveBtn?.addEventListener('click', async () => {
-      if (saveBtn.disabled) return;
+      if (saveBtn.disabled || !endpoints.fullUrl) return;
       saveBtn.disabled = true;
       saveBtn.textContent = 'Salvando...';
       try {
         const localUrl = await savePhotoOffline(
-          photo.url,
+          endpoints.fullUrl,
           `${placeName} — ${photo.caption || photo.credit || 'OpenBible'}`
         );
         if (!stripEl.isConnected || seq !== cardRenderSeq) return;
@@ -565,12 +746,21 @@ async function hydrateOpenBiblePhotoCards(stripEl, obPhotos, placeName, seq) {
         if (!stripEl.isConnected || seq !== cardRenderSeq) return;
         saveBtn.disabled = false;
         saveBtn.textContent = 'Salvar offline';
+        appLogger.warn('PLACE_PHOTO', `Falha ao salvar foto offline de ${placeName}`, {
+          fullUrl: endpoints.fullUrl,
+          rawUrl: endpoints.rawUrl,
+          creditUrl: photo.creditUrl || '',
+          error: err && err.message ? err.message : String(err)
+        });
         eventBus.emit(EVENTS.TOAST, err && err.message ? err.message : 'Não foi possível baixar a foto.');
       }
     });
 
     rmBtn?.addEventListener('click', async () => {
-      await removeCachedPhoto(photo.url);
+      await removeCachedPhoto(endpoints.fullUrl);
+      if (endpoints.rawUrl && endpoints.rawUrl !== endpoints.fullUrl) {
+        await removeCachedPhoto(endpoints.rawUrl);
+      }
       if (!stripEl.isConnected || seq !== cardRenderSeq) return;
       applySavedState('');
       eventBus.emit(EVENTS.TOAST, 'Foto removida do armazenamento offline.');
@@ -791,23 +981,30 @@ export function renderLocationInfoCard(cardEl, {
       <div class="map-place-section">
         <span class="map-place-sec-label">Fotos reais OpenBible / Wikimedia (${obPhotos.length})</span>
         <div class="mpc-ob-photos-strip" id="mpc-ob-photos-strip">
-          ${obPhotos.map((ph, idx) => `
-            <div class="mpc-ob-photo-card" data-mpc-ob-idx="${idx}">
-              <img
-                class="mpc-ob-photo-thumb"
-                src="${escapeHtml(ph.thumbUrl || ph.url)}"
-                alt="${escapeHtml(ph.caption || place.name)}"
-                loading="lazy"
-              />
-              <div class="mpc-ob-photo-cap" title="${escapeHtml(ph.caption || ph.credit)}">
-                ${escapeHtml(ph.caption || ph.credit || 'Wikimedia Commons')}
+          ${obPhotos.map((ph, idx) => {
+            const ep = resolvePhotoEndpoints(ph);
+            return `
+              <div class="mpc-ob-photo-card" data-mpc-ob-idx="${idx}">
+                <img
+                  class="mpc-ob-photo-thumb"
+                  src="${escapeHtml(ep.thumbUrl || ep.fullUrl)}"
+                  alt="${escapeHtml(ph.caption || place.name)}"
+                  loading="lazy"
+                />
+                <div class="mpc-ob-photo-fallback hidden" data-mpc-ob-fallback="1">
+                  <span>&#128247; Foto indisponível agora</span>
+                  <button type="button" class="mpc-ob-retry-btn" data-mpc-ob-retry="1">Tentar novamente</button>
+                </div>
+                <div class="mpc-ob-photo-cap" title="${escapeHtml(ph.caption || ph.credit)}">
+                  ${escapeHtml(ph.caption || ph.credit || 'Wikimedia Commons')}
+                </div>
+                <div class="mpc-ob-photo-actions">
+                  <button type="button" class="mpc-ob-save-btn" data-mpc-ob-save="1">Salvar offline</button>
+                  <button type="button" class="map-mini-action hidden" data-mpc-ob-rm="1" title="Remover do cache">&times;</button>
+                </div>
               </div>
-              <div class="mpc-ob-photo-actions">
-                <button type="button" class="mpc-ob-save-btn" data-mpc-ob-save="1">Salvar offline</button>
-                <button type="button" class="map-mini-action hidden" data-mpc-ob-rm="1" title="Remover do cache">&times;</button>
-              </div>
-            </div>
-          `).join('')}
+            `;
+          }).join('')}
         </div>
       </div>
     `
@@ -823,7 +1020,9 @@ export function renderLocationInfoCard(cardEl, {
     : '';
 
   const filteredVariants = historicalVariants.filter((v) => {
-    const norm = normalizeAscii(v && v.name);
+    const rawName = String((v && v.name) || '').trim();
+    if (!rawName || isInternalRecordId(rawName)) return false;
+    const norm = normalizeAscii(rawName);
     if (!norm || norm === normalizeAscii(place.name) || norm === normalizeAscii(place.nameEn || '')) {
       return false;
     }
