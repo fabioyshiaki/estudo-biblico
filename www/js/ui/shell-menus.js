@@ -590,8 +590,7 @@ export async function openModuleDropdown({
 
   let searchQuery = '';
   let expandedActivePath = '';
-  const hasAutoFilter = Boolean(cleanFilter || hasPassageFilter);
-  let filterEnabled = hasAutoFilter;
+  const hasContextLookup = Boolean(cleanFilter || hasPassageFilter);
   let scanController = null;
   let scanDone = 0;
   let scanTotal = initialList.length;
@@ -599,7 +598,7 @@ export async function openModuleDropdown({
   let nativeIndexBuilding = false;
   let matchedEntries = [];
 
-  if (filterEnabled && isDict) {
+  if (hasContextLookup && isDict) {
     const targetPool = effectiveOpts.favoritesOnly
       ? initialList.filter((m) => m.isFavorite)
       : initialList;
@@ -629,7 +628,7 @@ export async function openModuleDropdown({
         isScanning = true;
       }
     }
-  } else if (filterEnabled && hasPassageFilter) {
+  } else if (hasContextLookup && hasPassageFilter) {
     scanTotal = initialList.length;
     const cached = getCachedCommentariesForPassage(initialList, pBook, pChapter, pVerse);
     if (cached) {
@@ -676,7 +675,6 @@ export async function openModuleDropdown({
       </div>
       <div class="ms-popover-meta">
         <span id="ms-pop-meta"></span>
-        ${hasAutoFilter ? '<button type="button" class="ms-popover-toggle-btn" id="ms-pop-toggle-filter"></button>' : ''}
       </div>
     </div>
     <div class="ms-popover-list" id="ms-pop-list"></div>
@@ -689,7 +687,6 @@ export async function openModuleDropdown({
   const inputEl = pop.panel.querySelector('#ms-pop-input');
   const clearBtn = pop.panel.querySelector('#ms-pop-clear');
   const metaEl = pop.panel.querySelector('#ms-pop-meta');
-  const toggleBtn = pop.panel.querySelector('#ms-pop-toggle-filter');
   const listEl = pop.panel.querySelector('#ms-pop-list');
 
   function getFreshMatches() {
@@ -752,121 +749,119 @@ export async function openModuleDropdown({
     `;
   }
 
+  function buildModuleRowHtml(m, active, hitInfo) {
+    const isAct = Boolean(active && active.path === m.path);
+    const isExpanded = isAct && expandedActivePath === m.path;
+    const primary = getModulePrimaryLabel(m);
+    const secondary = getModuleSecondaryLabel(m);
+    const extraMeta = [m.language, m.hasStrongs ? 'Strong' : ''].filter(Boolean).join(' • ');
+
+    let hitLineHtml = '';
+    if (hitInfo) {
+      hitLineHtml = isCmt
+        ? `<span class="ms-dropdown-hit">${escapeHtml(hitInfo.badge)} • ${escapeHtml(hitInfo.label)}</span>`
+        : `<span class="ms-dropdown-hit">Verbete • ${escapeHtml(hitInfo.word)}</span>`;
+    }
+
+    return `
+      <div class="ms-dropdown-row${isAct ? ' is-active' : ''}">
+        <button type="button" class="ms-dropdown-btn" data-pop-select="${escapeHtml(m.path)}"${isAct ? ' data-pop-is-active="1"' : ''}>
+          <span class="ms-dropdown-text">
+            <span class="ms-dropdown-title">${escapeHtml(primary)}</span>
+            ${hitLineHtml}
+            ${secondary ? `<span class="ms-dropdown-sub">${escapeHtml(secondary)}</span>` : ''}
+            ${extraMeta ? `<span class="ms-dropdown-sub" style="opacity:0.78;">${escapeHtml(extraMeta)}</span>` : ''}
+          </span>
+        </button>
+        <button
+          type="button"
+          class="ms-dropdown-star${m.isFavorite ? ' is-fav' : ''}"
+          data-pop-fav-id="${m.id}"
+          data-pop-fav-next="${m.isFavorite ? '0' : '1'}"
+          aria-label="Favoritar módulo"
+        >${m.isFavorite ? '&#9733;' : '&#9734;'}</button>
+      </div>
+      ${isExpanded ? buildActiveFolderBarHtml(m) : ''}
+    `;
+  }
+
   function renderRows() {
     const all = getAll();
     const active = getActive();
     const sortLabel = getModuleSortBy() === 'title' ? 'Descrição' : 'Abreviação';
-    const freshMatches = filterEnabled ? getFreshMatches() : [];
+    const freshMatches = hasContextLookup ? getFreshMatches() : [];
     const matchByPath = new Map(freshMatches.map((it) => [it.module.path, it]));
-    const baseItems = filterEnabled ? freshMatches.map((it) => it.module) : all;
+    const matchedMods = freshMatches.map((it) => it.module);
+    const otherMods = all.filter((m) => !matchByPath.has(m.path));
 
     const norm = normalizeSearch(searchQuery);
     const terms = norm ? norm.split(/\s+/).filter(Boolean) : [];
-    const filtered = baseItems.filter((m) => matchesModuleQuery(m, terms));
+    const matchedFiltered = matchedMods.filter((m) => matchesModuleQuery(m, terms));
+    const otherFiltered = otherMods.filter((m) => matchesModuleQuery(m, terms));
+    const totalFiltered = matchedFiltered.length + otherFiltered.length;
 
     clearBtn?.classList.toggle('hidden', !searchQuery.length);
 
-    if (toggleBtn) {
-      if (filterEnabled) {
-        toggleBtn.textContent = `Ver todos (${all.length})`;
-      } else {
-        toggleBtn.textContent = isCmt ? `Só ${passageLabel}` : `Só "${cleanFilter}"`;
-      }
-    }
-
     if (metaEl) {
-      if (filterEnabled) {
+      if (hasContextLookup) {
         const targetLabel = isCmt ? passageLabel : `"${cleanFilter}"`;
         if (isScanning) {
           if (nativeIndexBuilding) {
             metaEl.textContent = isCmt
-              ? `Indexando comentários (${scanDone}/${scanTotal}) • ${freshMatches.length} em ${targetLabel}`
-              : `Indexando dicionários (${scanDone}/${scanTotal}) • ${freshMatches.length} com ${targetLabel}`;
+              ? `Indexando (${scanDone}/${scanTotal}) • ${freshMatches.length} em ${targetLabel} • Todos (${all.length})`
+              : `Indexando (${scanDone}/${scanTotal}) • ${freshMatches.length} com ${targetLabel} • Todos (${all.length})`;
           } else {
-            metaEl.textContent = `Verificando ${scanDone}/${scanTotal} • ${freshMatches.length} ${isCmt ? 'em' : 'com'} ${targetLabel}`;
+            metaEl.textContent = `Verificando ${scanDone}/${scanTotal} • ${freshMatches.length} ${isCmt ? 'em' : 'com'} ${targetLabel} • Todos (${all.length})`;
           }
-        } else {
-          const hiddenCount = Math.max(0, all.length - freshMatches.length);
+        } else if (terms.length) {
+          metaEl.textContent = `${totalFiltered} de ${all.length} • ${matchedFiltered.length} ${isCmt ? 'em' : 'com'} ${targetLabel}`;
+        } else if (freshMatches.length > 0) {
           metaEl.textContent = isCmt
-            ? `${freshMatches.length} cobrem ${passageLabel} (${hiddenCount} oculto(s))`
-            : `${freshMatches.length} têm "${cleanFilter}" (${hiddenCount} oculto(s))`;
+            ? `${freshMatches.length} cobrem ${passageLabel} • Todos (${all.length})`
+            : `${freshMatches.length} têm "${cleanFilter}" • Todos (${all.length})`;
+        } else {
+          metaEl.textContent = `${all.length} ${pluralLabel} • Ordem: ${sortLabel}`;
         }
       } else {
         metaEl.textContent = terms.length
-          ? `${filtered.length} de ${all.length} • Ordem: ${sortLabel}`
+          ? `${totalFiltered} de ${all.length} • Ordem: ${sortLabel}`
           : `${all.length} ${pluralLabel} • Ordem: ${sortLabel}`;
       }
     }
 
     if (!listEl) return;
 
-    if (!filtered.length) {
-      if (filterEnabled && isScanning) {
-        const scanningMsg = nativeIndexBuilding
-          ? `Indexando ${isCmt ? 'comentários' : 'dicionários'} pela 1ª vez (${scanDone}/${scanTotal})... Depois disso, a lista abrirá instantaneamente.`
-          : (isCmt
-              ? `Verificando comentários em ${escapeHtml(passageLabel)} (${scanDone}/${scanTotal})...`
-              : `Procurando "${escapeHtml(cleanFilter)}" (${scanDone}/${scanTotal})...`);
-        listEl.innerHTML = `<div class="ms-popover-empty">${scanningMsg}</div>`;
-        return;
-      }
-      if (filterEnabled && !terms.length) {
-        const noneMsg = isCmt
-          ? `Nenhum comentário cobre ${escapeHtml(passageLabel)}.`
-          : `Nenhum dicionário contém "${escapeHtml(cleanFilter)}".`;
-        listEl.innerHTML = `
-          <div class="ms-popover-empty">
-            <p style="margin:0 0 8px;">${noneMsg}</p>
-            <button type="button" class="ms-popover-toggle-btn" id="ms-pop-show-all">Ver todos (${all.length})</button>
-          </div>
-        `;
-        listEl.querySelector('#ms-pop-show-all')?.addEventListener('click', () => {
-          filterEnabled = false;
-          renderRows();
-          scrollActiveIntoView();
-        });
-        return;
-      }
+    if (!totalFiltered) {
       listEl.innerHTML = '<div class="ms-popover-empty">Nenhum módulo encontrado.</div>';
       return;
     }
 
-    listEl.innerHTML = filtered.map((m) => {
-      const isAct = Boolean(active && active.path === m.path);
-      const isExpanded = isAct && expandedActivePath === m.path;
-      const primary = getModulePrimaryLabel(m);
-      const secondary = getModuleSecondaryLabel(m);
-      const hitInfo = filterEnabled ? matchByPath.get(m.path) : null;
-      const extraMeta = [m.language, m.hasStrongs ? 'Strong' : ''].filter(Boolean).join(' • ');
+    const htmlParts = [];
 
-      let hitLineHtml = '';
-      if (hitInfo) {
-        hitLineHtml = isCmt
-          ? `<span class="ms-dropdown-hit">${escapeHtml(hitInfo.badge)} • ${escapeHtml(hitInfo.label)}</span>`
-          : `<span class="ms-dropdown-hit">Verbete • ${escapeHtml(hitInfo.word)}</span>`;
+    if (matchedFiltered.length > 0) {
+      const hitHeader = isCmt
+        ? `Cobrem ${passageLabel} (${matchedFiltered.length})`
+        : `Contêm "${cleanFilter}" (${matchedFiltered.length})`;
+      htmlParts.push(`<div class="ms-drawer-section-label">${escapeHtml(hitHeader)}</div>`);
+      for (const m of matchedFiltered) {
+        htmlParts.push(buildModuleRowHtml(m, active, matchByPath.get(m.path)));
       }
+    }
 
-      return `
-        <div class="ms-dropdown-row${isAct ? ' is-active' : ''}">
-          <button type="button" class="ms-dropdown-btn" data-pop-select="${escapeHtml(m.path)}"${isAct ? ' data-pop-is-active="1"' : ''}>
-            <span class="ms-dropdown-text">
-              <span class="ms-dropdown-title">${escapeHtml(primary)}</span>
-              ${hitLineHtml}
-              ${secondary ? `<span class="ms-dropdown-sub">${escapeHtml(secondary)}</span>` : ''}
-              ${extraMeta ? `<span class="ms-dropdown-sub" style="opacity:0.78;">${escapeHtml(extraMeta)}</span>` : ''}
-            </span>
-          </button>
-          <button
-            type="button"
-            class="ms-dropdown-star${m.isFavorite ? ' is-fav' : ''}"
-            data-pop-fav-id="${m.id}"
-            data-pop-fav-next="${m.isFavorite ? '0' : '1'}"
-            aria-label="Favoritar módulo"
-          >${m.isFavorite ? '&#9733;' : '&#9734;'}</button>
-        </div>
-        ${isExpanded ? buildActiveFolderBarHtml(m) : ''}
-      `;
-    }).join('');
+    if (otherFiltered.length > 0) {
+      if (matchedFiltered.length > 0) {
+        const otherHeader = isCmt
+          ? `Outros comentários (${otherFiltered.length})`
+          : `Outros dicionários (${otherFiltered.length})`;
+        htmlParts.push('<div class="ms-drawer-sep"></div>');
+        htmlParts.push(`<div class="ms-drawer-section-label">${escapeHtml(otherHeader)}</div>`);
+      }
+      for (const m of otherFiltered) {
+        htmlParts.push(buildModuleRowHtml(m, active, null));
+      }
+    }
+
+    listEl.innerHTML = htmlParts.join('');
   }
 
   if (isScanning) {
@@ -915,7 +910,6 @@ export async function openModuleDropdown({
         scanDone = scanTotal;
         matchedEntries = finalList;
         renderRows();
-        if (!searchQuery.trim() && filterEnabled) scrollActiveIntoView();
       })
       .catch(() => {
         if (signal.aborted) return;
@@ -939,12 +933,6 @@ export async function openModuleDropdown({
     }
     renderRows();
     scrollActiveIntoView();
-  });
-
-  toggleBtn?.addEventListener('click', () => {
-    filterEnabled = !filterEnabled;
-    renderRows();
-    if (!searchQuery.trim()) scrollActiveIntoView();
   });
 
   pop.panel.querySelector('#ms-pop-sources')?.addEventListener('click', () => {
@@ -1022,8 +1010,8 @@ export async function openModuleDropdown({
         return;
       }
 
-      const freshMatches = filterEnabled ? getFreshMatches() : [];
-      const matchInfo = filterEnabled
+      const freshMatches = hasContextLookup ? getFreshMatches() : [];
+      const matchInfo = hasContextLookup
         ? freshMatches.find((item) => item.module.path === selectedPath)
         : null;
 
@@ -1031,7 +1019,7 @@ export async function openModuleDropdown({
       if (typeof onSelect === 'function') {
         onSelect(selectedPath, {
           matchedWord: isDict && matchInfo ? matchInfo.word : '',
-          keepFilterTerm: Boolean(isDict && filterEnabled && matchInfo),
+          keepFilterTerm: Boolean(isDict && hasContextLookup && matchInfo),
           matchInfo: matchInfo || null
         });
       }
@@ -1039,7 +1027,15 @@ export async function openModuleDropdown({
   });
 
   renderRows();
-  if (!isScanning) scrollActiveIntoView();
+  const initialActive = getActive();
+  const activeInMatches = Boolean(
+    hasContextLookup &&
+    initialActive &&
+    matchedEntries.some((it) => it && it.module && it.module.path === initialActive.path)
+  );
+  if (!hasContextLookup || !matchedEntries.length || activeInMatches) {
+    scrollActiveIntoView();
+  }
 }
 
 export function openOverflowDropdown({ anchorEl, onOpenSettings, onOpenLogs } = {}) {
