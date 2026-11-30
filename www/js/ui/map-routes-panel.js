@@ -12,7 +12,6 @@ import {
   getPoliticalEpochById,
   getRefugeCities,
   getAncientRoads,
-  getLinkedAreasFeatureCollection,
   getOfflinePackagesStatus,
   downloadGeoPackage,
   removeGeoPackage,
@@ -644,7 +643,6 @@ export function createMapRoutesController({
   let epochLayer = null;
   let refugeLayer = null;
   let roadsLayer = null;
-  let linkedAreasLayer = null;
   let customGeoLayer = null;
   let routesLayer = null;
   let destroyed = false;
@@ -671,7 +669,7 @@ export function createMapRoutesController({
       showRefugeCities: Boolean(geoPrefs.showRefugeCities),
       showRoads: Boolean(geoPrefs.showRoads),
       roadsEra: geoPrefs.roadsEra || 'all',
-      showLinkedAreas: Boolean(geoPrefs.showLinkedAreas),
+      showLinkedAreas: false,
       customCount: activeCustomKeys.size
     };
   }
@@ -808,36 +806,6 @@ export function createMapRoutesController({
       );
       line.addTo(roadsLayer);
     }
-  }
-
-  function renderLinkedAreasOnMap() {
-    const map = getLeafletMap();
-    linkedAreasLayer = clearLayerGroup(linkedAreasLayer);
-    if (!map || !window.L || !geoPrefs.showLinkedAreas) return;
-
-    const fc = getLinkedAreasFeatureCollection();
-    if (!fc || !Array.isArray(fc.features) || !fc.features.length) return;
-
-    linkedAreasLayer = window.L.geoJSON(fc, {
-      style: (feature) => {
-        const ft = normalizeAscii(feature && feature.properties && (feature.properties.featureType || feature.properties.title || ''));
-        const isWater = (feature && feature.properties && feature.properties.kind === 'water') ||
-          /river|sea|lake|water|brook|stream|mar|rio/.test(ft);
-        return {
-          color: isWater ? '#0284c7' : '#2d7a5f',
-          weight: isWater ? 2.5 : 1.5,
-          opacity: 0.78,
-          fillColor: isWater ? '#38bdf8' : '#45a884',
-          fillOpacity: isWater ? 0.22 : 0.12
-        };
-      },
-      onEachFeature: (feature, layer) => {
-        const title = feature && feature.properties && (feature.properties.title || feature.properties.name);
-        if (title) {
-          layer.bindTooltip(escapeHtml(title), { sticky: true });
-        }
-      }
-    }).addTo(map);
   }
 
   async function renderCustomGeoLayersOnMap() {
@@ -978,7 +946,6 @@ export function createMapRoutesController({
     renderPoliticalEpochOnMap();
     renderRefugeCitiesOnMap();
     renderRoadsOnMap();
-    renderLinkedAreasOnMap();
     renderCustomGeoLayersOnMap();
     renderJourneysOnMap();
   }
@@ -1060,16 +1027,7 @@ export function createMapRoutesController({
   }
 
   function toggleLinkedAreas() {
-    geoPrefs = saveGeoLayersPrefs({ showLinkedAreas: !geoPrefs.showLinkedAreas });
-    renderLinkedAreasOnMap();
-    const fc = getLinkedAreasFeatureCollection();
-    if (geoPrefs.showLinkedAreas && (!fc.features || !fc.features.length)) {
-      eventBus.emit(
-        EVENTS.TOAST,
-        'Baixe "Gazetteer Linked Places completo" em Rotas → Offline para exibir áreas adicionais.'
-      );
-    }
-    onStateChanged();
+    // Camada desativada — mantido apenas para retrocompatibilidade
   }
 
   function toggleJourney(journeyId, { fitBounds = true } = {}) {
@@ -1394,15 +1352,11 @@ export function createMapRoutesController({
 
     const extraLayersHtml = `
       <div class="mrp-pkg-card">
-        <div class="mrp-sec-lbl">Camadas Especiais e GeoJSON</div>
+        <div class="mrp-sec-lbl">Camadas Especiais</div>
         <div class="mrp-layer-toggles">
           <button type="button" class="mrp-toggle-chip${geoPrefs.showRefugeCities ? ' is-active' : ''}" data-mrp-toggle="refuge">
             <span>${geoPrefs.showRefugeCities ? '&#9745;' : '&#9744;'}</span>
             <span>&#128737; 6 Cidades de Refúgio (${refugeCount || 6}, Js 20)</span>
-          </button>
-          <button type="button" class="mrp-toggle-chip${geoPrefs.showLinkedAreas ? ' is-active' : ''}" data-mrp-toggle="linkedAreas">
-            <span>${geoPrefs.showLinkedAreas ? '&#9745;' : '&#9744;'}</span>
-            <span>Áreas Linked Places / OpenBible</span>
           </button>
         </div>
       </div>
@@ -1673,7 +1627,6 @@ export function createMapRoutesController({
           const kind = btn.getAttribute('data-mrp-toggle');
           if (kind === 'roads') toggleRoads();
           else if (kind === 'refuge') toggleRefugeCities();
-          else if (kind === 'linkedAreas') toggleLinkedAreas();
           renderRoutesDrawer(drawerEl);
         });
       });
@@ -1689,7 +1642,6 @@ export function createMapRoutesController({
     drawerEl.querySelector('#mrp-clear-all-offline')?.addEventListener('click', async () => {
       await clearAllOfflineGeoData();
       activeCustomKeys.clear();
-      renderLinkedAreasOnMap();
       renderCustomGeoLayersOnMap();
       eventBus.emit(EVENTS.TOAST, 'Cache offline limpo com sucesso.');
       await refreshOfflineStatusAndRedraw();
@@ -1719,12 +1671,6 @@ export function createMapRoutesController({
           });
           downloadingIds.delete(pkgId);
           eventBus.emit(EVENTS.TOAST, `Pacote salvo offline (${formatBytes(res.sizeBytes)}).`);
-          if (pkgId === 'lpf_full') {
-            if (!geoPrefs.showLinkedAreas) {
-              geoPrefs = saveGeoLayersPrefs({ showLinkedAreas: true });
-            }
-            renderLinkedAreasOnMap();
-          }
           onStateChanged();
           await refreshOfflineStatusAndRedraw();
         } catch (err) {
@@ -1740,7 +1686,6 @@ export function createMapRoutesController({
         const pkgId = btn.getAttribute('data-mrp-rm-pkg');
         if (!pkgId) return;
         await removeGeoPackage(pkgId);
-        renderLinkedAreasOnMap();
         eventBus.emit(EVENTS.TOAST, 'Pacote removido do armazenamento local.');
         onStateChanged();
         await refreshOfflineStatusAndRedraw();
@@ -1826,10 +1771,6 @@ export function createMapRoutesController({
         <span>${geoPrefs.showRoads ? '&#9745;' : '&#9744;'}</span>
         <span>Estradas Antigas (AT/NT)</span>
       </button>
-      <button type="button" class="map-layer-opt${geoPrefs.showLinkedAreas ? ' is-active' : ''}" data-mrp-pop-toggle="linkedAreas">
-        <span>${geoPrefs.showLinkedAreas ? '&#9745;' : '&#9744;'}</span>
-        <span>Áreas Linked Places / OpenBible</span>
-      </button>
     `;
 
     section.querySelectorAll('[data-mrp-pop-epoch]').forEach((btn) => {
@@ -1844,7 +1785,6 @@ export function createMapRoutesController({
         const kind = btn.getAttribute('data-mrp-pop-toggle');
         if (kind === 'refuge') toggleRefugeCities();
         else if (kind === 'roads') toggleRoads();
-        else if (kind === 'linkedAreas') toggleLinkedAreas();
       });
     });
 
@@ -1856,7 +1796,6 @@ export function createMapRoutesController({
     epochLayer = clearLayerGroup(epochLayer);
     refugeLayer = clearLayerGroup(refugeLayer);
     roadsLayer = clearLayerGroup(roadsLayer);
-    linkedAreasLayer = clearLayerGroup(linkedAreasLayer);
     customGeoLayer = clearLayerGroup(customGeoLayer);
     routesLayer = clearLayerGroup(routesLayer);
     lastDrawerEl = null;
