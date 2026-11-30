@@ -9,6 +9,7 @@ export const PEOPLE_GROUP_CATEGORIES = [
   { id: 'tribes', label: 'Tribos de Israel', shortLabel: 'Tribos', icon: '⛺' },
   { id: 'offices', label: 'Ofícios e Liderança', shortLabel: 'Ofícios', icon: '👑' },
   { id: 'nt_groups', label: 'Grupos do NT', shortLabel: 'Grupos NT', icon: '📜' },
+  { id: 'lineages', label: 'Linhagens e Genealogias', shortLabel: 'Linhagens', icon: '🌿' },
   { id: 'nations', label: 'Povos e Nações', shortLabel: 'Povos', icon: '🌍' },
   { id: 'other', label: 'Outros Grupos', shortLabel: 'Outros', icon: '👥' }
 ];
@@ -45,11 +46,52 @@ const NON_MORTAL_ORIGINAL_NAMES = new Set([
 const GROUP_PT_FALLBACK = {
   'genealogy of jesus': 'Genealogia de Jesus',
   'genealogy of christ': 'Genealogia de Jesus',
+  'line of cain': 'Linhagem de Caim',
+  'line of seth': 'Linhagem de Sete',
+  'line of david': 'Linhagem de Davi',
   'judges of israel': 'Juízes de Israel',
   'kings of israel': 'Reis de Israel',
   'kings of judah': 'Reis de Judá',
+  'kings of united israel': 'Reis do Reino Unido',
+  'apostles': 'Apóstolos',
+  'apostles (post-ascension)': 'Apóstolos (Pós-Ascensão)',
+  'apostles (the eleven)': 'Os Onze Apóstolos',
   'twelve apostles': 'Os Doze Apóstolos',
-  'twelve tribes of israel': 'As Doze Tribos de Israel'
+  '12 apostles': 'Os Doze Apóstolos',
+  'twelve tribes of israel': 'As Doze Tribos de Israel',
+  '12 tribes of israel': 'As Doze Tribos de Israel',
+  'chief priests': 'Principais Sacerdotes',
+  'high priests': 'Sumos Sacerdotes',
+  'priests': 'Sacerdotes',
+  'disciples': 'Discípulos',
+  'disciples of john': 'Discípulos de João Batista',
+  'disciples of john the baptist': 'Discípulos de João Batista',
+  'scribes': 'Escribas',
+  'pharisees': 'Fariseus',
+  'sadducees': 'Saduceus',
+  'sanhedrin': 'Sinédrio',
+  'nation of israel': 'Nação de Israel'
+};
+
+const GROUP_DESC_FALLBACK = {
+  'genealogy of jesus': 'Linhagem messiânica de Jesus Cristo registrada em Mateus 1 e Lucas 3.',
+  'line of cain': 'Genealogia dos descendentes de Caim registrada em Gênesis 4:17–24.',
+  'twelve tribes of israel': 'As doze tribos descendentes dos filhos de Jacó (Israel).',
+  'twelve apostles': 'Os doze discípulos escolhidos e enviados por Jesus para testemunhar o Evangelho.',
+  'apostles': 'Enviados de Cristo responsáveis pelo testemunho apostólico e fundação das igrejas.',
+  'apostles (post-ascension)': 'Os doze apóstolos após a ascensão de Jesus, com Matias escolhido no lugar de Judas Iscariotes (Atos 1:26).',
+  'apostles (the eleven)': 'Os onze apóstolos fiéis após a morte de Judas Iscariotes e antes da escolha de Matias.',
+  'disciples': 'Seguidores de Jesus nos Evangelhos e na Igreja primitiva.',
+  'disciples of john': 'Seguidores de João Batista mencionados nos Evangelhos e em Atos dos Apóstolos.',
+  'disciples of john the baptist': 'Seguidores de João Batista mencionados nos Evangelhos e em Atos dos Apóstolos.',
+  'chief priests': 'Líderes do sacerdócio judaico no período do Novo Testamento, frequentemente integrantes do Sinédrio.',
+  'high priests': 'Líderes supremos do sacerdócio israelita, responsáveis pelo Dia da Expiação.',
+  'priests': 'Ministros consagrados da linhagem de Arão para o serviço no Tabernáculo e no Templo.',
+  'pharisees': 'Grupo religioso judaico do período do Segundo Templo focado na observância estrita da Lei e tradições.',
+  'sadducees': 'Grupo sacerdotal e aristocrático ligado ao Templo que não cria na ressurreição.',
+  'scribes': 'Escribas e doutores da Lei dedicados à cópia, preservação e interpretação das Escrituras.',
+  'sanhedrin': 'Conselho supremo religioso e judicial de Israel em Jerusalém.',
+  'nation of israel': 'O povo e a nação de Israel como comunidade da aliança no Antigo e no Novo Testamento.'
 };
 
 const SHORT_BOOK_ABBR = [
@@ -265,21 +307,78 @@ function capitalizeFirst(str) {
   return s ? s.charAt(0).toUpperCase() + s.slice(1) : '';
 }
 
+function translateGroupTitleFallback(origTitle, rawPt) {
+  const orig = String(origTitle || '').replace(/\s+/g, ' ').trim();
+  const pt = String(rawPt || '').replace(/\s+/g, ' ').trim();
+  const origLow = orig.toLowerCase();
+  const ptLow = pt.toLowerCase();
+
+  if (GROUP_PT_FALLBACK[origLow]) return GROUP_PT_FALLBACK[origLow];
+  if (GROUP_PT_FALLBACK[ptLow]) return GROUP_PT_FALLBACK[ptLow];
+
+  if (pt && ptLow !== origLow) return pt;
+
+  const lineM = /^(?:the\s+)?line\s+of\s+(.+)$/i.exec(orig);
+  if (lineM) {
+    return `Linhagem de ${translatePersonName(lineM[1].trim()) || lineM[1].trim()}`;
+  }
+  const houseM = /^(?:the\s+)?house\s+of\s+(.+)$/i.exec(orig);
+  if (houseM) {
+    return `Casa de ${translatePersonName(houseM[1].trim()) || houseM[1].trim()}`;
+  }
+  const discM = /^(?:the\s+)?disciples\s+of\s+(.+)$/i.exec(orig);
+  if (discM) {
+    const inner = discM[1].trim();
+    const who = inner.toLowerCase() === 'john' ? 'João Batista' : (translatePersonName(inner) || inner);
+    return `Discípulos de ${who}`;
+  }
+  const nationM = /^(?:the\s+)?nation\s+of\s+(.+)$/i.exec(orig);
+  if (nationM) {
+    const inner = nationM[1].trim();
+    return `Nação de ${translatePlaceName(inner) || translatePersonName(inner) || inner}`;
+  }
+
+  return pt || translatePersonName(orig) || orig;
+}
+
 function inferGroupCategory(origTitle, ptTitle) {
   const low = normalizeAscii(`${origTitle || ''} ${ptTitle || ''}`);
-  if (/\b(?:tribe|tribo|reuben|ruben|simeon|simeao|levi|levite|levita|judah|juda|dan|danite|naphtali|naftali|gad|gade|asher|aser|issachar|issacar|zebulun|zebulom|joseph|jose|ephraim|efraim|manasseh|manasses|benjamin|benjamim)\b/.test(low)) {
+
+  if (/\b(?:tribes?|tribos?|reuben|ruben|simeon|simeao|levi|levites?|levitas?|judah|juda|dan|danites?|naphtali|naftali|gad|gade|asher|aser|issachar|issacar|zebulun|zebulom|joseph|jose|ephraim|efraim|manasseh|manasses|benjamin|benjamim)\b/.test(low)) {
     return 'tribes';
   }
-  if (/\b(?:apostle|apostolo|prophet|profeta|priest|sacerdote|king|rei|judge|juiz|patriarch|patriarca|elder|anciao|deacon|diacono)\b/.test(low)) {
+  if (/\b(?:genealogy|genealogia|line of|linhagem|descendencia|house of|casa de)\b/.test(low)) {
+    return 'lineages';
+  }
+  if (/\b(?:apostles?|apostolos?|prophets?|profetas?|priests?|sacerdotes?|kings?|reis?|judges?|juizes?|patriarchs?|patriarcas?|elders?|anciaos?|deacons?|diaconos?)\b/.test(low)) {
     return 'offices';
   }
-  if (/\b(?:disciple|discipulo|pharisee|fariseu|sadducee|saduceu|scribe|escriba|sanhedrin|sinedrio|herodian|herodiano|zealot|zelote|church|igreja|christian|cristao)\b/.test(low)) {
+  if (/\b(?:disciples?|discipulos?|pharisees?|fariseus?|sadducees?|saduceus?|scribes?|escribas?|sanhedrin|sinedrio|herodians?|herodianos?|zealots?|zelotes?|church|igreja|christians?|cristaos?)\b/.test(low)) {
     return 'nt_groups';
   }
-  if (/\b(?:israelite|israelita|jew|judeu|gentile|gentio|samaritan|samaritano|roman|romano|greek|grego|egyptian|egipcio|philistine|filisteu|babylonian|babilonio|assyrian|assirio|persian|persa|moabite|moabita|ammonite|amonita|edomite|edomita|midianite|midianita|amalekite|amalequita|canaanite|cananeu|amorite|amorreu|hittite|heteu|syrian|sirio|aramean|arameu|chaldean|caldeu|median|medo|ethiopian|etiope|arab|arabe)\b/.test(low)) {
+  if (/\b(?:nation of|nacao de|israel|israelites?|israelitas?|jews?|judeus?|gentiles?|gentios?|samaritans?|samaritanos?|romans?|romanos?|greeks?|gregos?|egyptians?|egipcios?|philistines?|filisteus?|babylonians?|babilonios?|assyrians?|assirios?|persians?|persas?|moabites?|moabitas?|ammonites?|amonitas?|edomites?|edomitas?|midianites?|midianitas?|amalekites?|amalequitas?|canaanites?|cananeus?|amorites?|amorreus?|hittites?|heteus?|syrians?|sirios?|arameans?|arameus?|chaldeans?|caldeus?|medians?|medos?|ethiopians?|etiopes?|arabs?|arabes?)\b/.test(low)) {
     return 'nations';
   }
   return 'other';
+}
+
+function resolveGroupDescriptionFallback(origTitle, ptTitle, category, existingDesc) {
+  const cleanExisting = String(existingDesc || '').trim();
+  if (cleanExisting) return cleanExisting;
+
+  const origLow = String(origTitle || '').replace(/\s+/g, ' ').trim().toLowerCase();
+  if (GROUP_DESC_FALLBACK[origLow]) return GROUP_DESC_FALLBACK[origLow];
+
+  if (category === 'tribes' && /^Tribo de /i.test(ptTitle)) {
+    return `Descendentes e membros vinculados à ${ptTitle} nas Escrituras.`;
+  }
+  if (category === 'lineages') {
+    return `Linhagem genealógica registrada nas Escrituras (${ptTitle}).`;
+  }
+  if (category === 'nations') {
+    return `Povo ou nação mencionada na narrativa bíblica (${ptTitle}).`;
+  }
+  return '';
 }
 
 export function getGroupCategoryMeta(categoryId) {
@@ -518,14 +617,21 @@ function hydratePeoplePayload(payload) {
       if (!Array.isArray(g) || !g.length) return null;
       const orig = String(g[1] || g[0] || '').trim();
       const rawPt = String(g[0] || '').trim();
-      const mappedPt = GROUP_PT_FALLBACK[orig.toLowerCase()] || GROUP_PT_FALLBACK[rawPt.toLowerCase()] || '';
-      const pt = mappedPt || rawPt || translatePersonName(orig) || orig;
+      const pt = translateGroupTitleFallback(orig, rawPt);
       if (!pt && !orig) return null;
 
       const memberCount = g.length >= 3 && Number.isFinite(Number(g[2])) ? toInt(g[2], 0) : 0;
-      const rawCat = typeof g[3] === 'string' && g[3].trim() ? g[3].trim().toLowerCase() : inferGroupCategory(orig, pt);
-      const catMeta = getGroupCategoryMeta(rawCat);
-      const description = typeof g[4] === 'string' ? g[4].trim() : '';
+      const storedCat = typeof g[3] === 'string' ? g[3].trim().toLowerCase() : '';
+      const resolvedCat = (storedCat && storedCat !== 'other' && GROUP_CATEGORY_BY_ID.has(storedCat))
+        ? storedCat
+        : inferGroupCategory(orig, pt);
+      const catMeta = getGroupCategoryMeta(resolvedCat);
+      const description = resolveGroupDescriptionFallback(
+        orig,
+        pt,
+        catMeta.id,
+        typeof g[4] === 'string' ? g[4] : ''
+      );
 
       const rawVerses = Array.isArray(g[5]) ? g[5] : [];
       const verses = rawVerses
