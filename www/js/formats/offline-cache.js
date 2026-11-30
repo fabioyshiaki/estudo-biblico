@@ -3,6 +3,7 @@ import { appLogger } from '../core/logger.js';
 const DB_NAME = 'estudo_biblico_offline_cache_v1';
 const DB_VERSION = 1;
 const STORE_NAME = 'entries';
+const WIKIMEDIA_USER_AGENT = 'BibliaDeEstudoDigital/1.0 (https://github.com/openbibleinfo/Bible-Geocoding-Data; Android Capacitor)';
 
 let dbOpenPromise = null;
 const activeObjectUrls = new Map();
@@ -51,6 +52,30 @@ function inferMimeTypeFromUrl(url, fallback = 'application/octet-stream') {
   return fallback;
 }
 
+function normalizeBinaryDownloadUrl(rawUrl) {
+  const clean = String(rawUrl || '').trim();
+  if (!clean) return '';
+
+  const wikiFileMatch =
+    /wikimedia\.org\/wiki\/(?:File|Image):([^?#]+)/i.exec(clean) ||
+    /wikipedia\.org\/wiki\/(?:File|Image):([^?#]+)/i.exec(clean);
+
+  if (wikiFileMatch && wikiFileMatch[1]) {
+    let fileName = wikiFileMatch[1].trim();
+    try {
+      fileName = decodeURIComponent(fileName);
+    } catch (err) {
+      // Mantém o nome original se houver % literal
+    }
+    const normalizedFile = fileName.replace(/^File:/i, '').replace(/ /g, '_').trim();
+    if (normalizedFile) {
+      return `https://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(normalizedFile)}?width=960`;
+    }
+  }
+
+  return clean;
+}
+
 function detectImageMimeFromBytes(bytes) {
   if (!bytes || bytes.byteLength < 12) return '';
   // JPEG: FF D8 FF
@@ -75,9 +100,23 @@ function detectImageMimeFromBytes(bytes) {
   return '';
 }
 
+function extractAsciiSnippet(bytes, maxLen = 140) {
+  if (!bytes || bytes.byteLength === 0) return '';
+  const sampleLen = Math.min(bytes.byteLength, maxLen);
+  let out = '';
+  for (let i = 0; i < sampleLen; i++) {
+    const code = bytes[i];
+    if (code === 0) return '[dados binários]';
+    out += (code >= 32 && code <= 126) || code === 10 || code === 13 || code === 9
+      ? String.fromCharCode(code)
+      : ' ';
+  }
+  return out.replace(/\s+/g, ' ').trim();
+}
+
 function looksLikeHtmlOrJsonPayload(bytes) {
   if (!bytes || bytes.byteLength === 0) return true;
-  const sampleLen = Math.min(bytes.byteLength, 64);
+  const sampleLen = Math.min(bytes.byteLength, 96);
   let head = '';
   for (let i = 0; i < sampleLen; i++) {
     const code = bytes[i];
@@ -91,6 +130,8 @@ function looksLikeHtmlOrJsonPayload(bytes) {
     trimmed.startsWith('<html') ||
     trimmed.startsWith('<head') ||
     trimmed.startsWith('<body') ||
+    trimmed.startsWith('<svg') ||
+    trimmed.startsWith('<?xml') ||
     trimmed.startsWith('{"error') ||
     trimmed.startsWith('{"message')
   );
@@ -231,6 +272,7 @@ export async function putCacheRecord({
 
   let ok = await writeRecordToDb(db, record);
 
+  // Fallback para WebViews Android que recusam serializar Blob diretamente no IndexedDB
   if (!ok && typeof Blob !== 'undefined' && data instanceof Blob) {
     try {
       const ab = await data.arrayBuffer();
@@ -429,8 +471,8 @@ async function fetchViaCapacitorNative(url, { timeoutMs = 45000, asBinary = true
   const res = await capHttp.get({
     url,
     headers: {
-      Accept: asBinary ? 'image/*,*/*;q=0.8' : 'application/json,text/plain,*/*',
-      'User-Agent': 'BibliaDeEstudoDigital/1.0 (Android; Capacitor)'
+      Accept: asBinary ? 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8' : 'application/json,text/plain,*/*',
+      'User-Agent': WIKIMEDIA_USER_AGENT
     },
     responseType: asBinary ? 'blob' : 'text',
     connectTimeout: Math.min(timeoutMs, 30000),
@@ -474,7 +516,9 @@ async function fetchViaCapacitorNative(url, { timeoutMs = 45000, asBinary = true
   return {
     bytes,
     sizeBytes: bytes.byteLength,
-    contentType
+    contentType,
+    via: 'capacitor-http',
+    finalUrl: (res && res.url) || url
   };
 }
 
@@ -524,7 +568,9 @@ async function fetchViaBrowser(url, { timeoutMs = 45000, onProgress = null } = {
       return {
         bytes: merged,
         sizeBytes: received,
-        contentType
+        contentType,
+        via: 'fetch',
+        finalUrl: resp.url || url
       };
     }
 
@@ -536,7 +582,9 @@ async function fetchViaBrowser(url, { timeoutMs = 45000, onProgress = null } = {
     return {
       bytes,
       sizeBytes: bytes.byteLength,
-      contentType
+      contentType,
+      via: 'fetch',
+      finalUrl: resp.url || url
     };
   } finally {
     if (timer !== null) {
@@ -553,10 +601,15 @@ async function fetchResponseWithProgress(url, { timeoutMs = 45000, onProgress = 
       try {
         return await fetchViaCapacitorNative(url, { timeoutMs, asBinary, onProgress });
       } catch (nativeErr) {
-        appLogger.warn('OFFLINE_CACHE', `Falha no download nativo (${url})`, nativeErr);
+        appLogger.warn('OFFLINE_CACHE', `Falha no download nativo (${url})`, {
+          url,
+          browserError: browserErr && browserErr.message ? browserErr.message : String(browserErr),
+          nativeError: nativeErr && nativeErr.message ? nativeErr.message : String(nativeErr)
+        });
         throw nativeErr;
       }
     }
+    appLogger.warn('OFFLINE_CACHE', `Falha ao baixar recurso (${url})`, browserErr);
     throw browserErr;
   }
 }
@@ -651,9 +704,10 @@ export async function downloadAndCacheBlob({
   onProgress = null,
   meta = null
 } = {}) {
-  if (!url) throw new Error('URL de imagem/arquivo não informada.');
+  const normalizedUrl = normalizeBinaryDownloadUrl(url);
+  if (!normalizedUrl) throw new Error('URL de imagem/arquivo não informada.');
 
-  const downloaded = await fetchResponseWithProgress(url, {
+  const downloaded = await fetchResponseWithProgress(normalizedUrl, {
     timeoutMs,
     onProgress,
     asBinary: true
@@ -663,18 +717,28 @@ export async function downloadAndCacheBlob({
   const detectedMime = detectImageMimeFromBytes(downloaded.bytes);
 
   if (rawMime.startsWith('text/html') || (!detectedMime && looksLikeHtmlOrJsonPayload(downloaded.bytes))) {
+    const snippet = extractAsciiSnippet(downloaded.bytes, 140);
+    appLogger.warn('OFFLINE_CACHE', `Resposta não-imagem ao baixar "${title || key}"`, {
+      requestedUrl: url,
+      normalizedUrl,
+      finalUrl: downloaded.finalUrl || normalizedUrl,
+      via: downloaded.via || 'unknown',
+      contentType: downloaded.contentType || '',
+      sizeBytes: downloaded.sizeBytes || 0,
+      snippet
+    });
     throw new Error('O servidor retornou uma página HTML em vez de uma imagem válida.');
   }
 
   const mimeType = detectedMime ||
-    (rawMime && rawMime !== 'application/octet-stream' ? rawMime : inferMimeTypeFromUrl(url, 'image/jpeg'));
+    (rawMime && rawMime !== 'application/octet-stream' ? rawMime : inferMimeTypeFromUrl(normalizedUrl, 'image/jpeg'));
   const blob = new Blob([downloaded.bytes], { type: mimeType });
 
   const saved = await putCacheRecord({
     key,
     category,
     title: title || key,
-    url,
+    url: normalizedUrl,
     kind: 'blob',
     mimeType,
     data: blob,
@@ -688,7 +752,7 @@ export async function downloadAndCacheBlob({
 
   return {
     key,
-    url,
+    url: normalizedUrl,
     mimeType,
     sizeBytes: blob.size,
     blob
@@ -719,9 +783,14 @@ export async function getCachedBlobUrl(key) {
 
   // Remove automaticamente registros antigos corrompidos (ex.: HTML salvo como imagem)
   try {
-    const headBuf = await blob.slice(0, 64).arrayBuffer();
+    const headBuf = await blob.slice(0, 96).arrayBuffer();
     const headBytes = new Uint8Array(headBuf);
     if (!detectImageMimeFromBytes(headBytes) && looksLikeHtmlOrJsonPayload(headBytes)) {
+      appLogger.warn('OFFLINE_CACHE', `Registro de imagem corrompido removido do cache (${cleanKey})`, {
+        url: rec.url || '',
+        mimeType: rec.mimeType || '',
+        snippet: extractAsciiSnippet(headBytes, 96)
+      });
       await deleteCacheRecord(cleanKey);
       return '';
     }
