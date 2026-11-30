@@ -5,6 +5,16 @@ import { translatePersonName, translatePlaceName } from './people-pt-translator.
 const THEOGRAPHIC_PEOPLE_URL = 'data/theographic-people.json';
 const MAX_HUMAN_LIFESPAN = 969; // Matusalém (Gênesis 5:27)
 
+export const PEOPLE_GROUP_CATEGORIES = [
+  { id: 'tribes', label: 'Tribos de Israel', shortLabel: 'Tribos', icon: '⛺' },
+  { id: 'offices', label: 'Ofícios e Liderança', shortLabel: 'Ofícios', icon: '👑' },
+  { id: 'nt_groups', label: 'Grupos do NT', shortLabel: 'Grupos NT', icon: '📜' },
+  { id: 'nations', label: 'Povos e Nações', shortLabel: 'Povos', icon: '🌍' },
+  { id: 'other', label: 'Outros Grupos', shortLabel: 'Outros', icon: '👥' }
+];
+
+const GROUP_CATEGORY_BY_ID = new Map(PEOPLE_GROUP_CATEGORIES.map((c) => [c.id, c]));
+
 const DIVINE_ORIGINAL_NAMES = new Set([
   'god',
   'holy spirit',
@@ -225,7 +235,7 @@ let loadState = 'idle'; // 'idle' | 'loading' | 'loaded' | 'unavailable'
 let loadPromise = null;
 let peopleList = []; // 0-based; person.id = idx + 1
 let placesList = []; // { index, name, originalName, lat, lon, featureType }
-let groupsList = []; // { index, name, originalName, memberCount }
+let groupsList = []; // { index, name, originalName, memberCount, category, categoryLabel, categoryIcon, description, verses, bookCounts, totalVerseCount }
 let homonymsByNormName = new Map(); // normPtName -> personId[]
 let chaptersMap = {};
 let sourceLabel = 'Theographic Bible Metadata (CC BY-SA 4.0)';
@@ -253,6 +263,28 @@ function stripPlaceQualifier(str) {
 function capitalizeFirst(str) {
   const s = String(str || '').trim();
   return s ? s.charAt(0).toUpperCase() + s.slice(1) : '';
+}
+
+function inferGroupCategory(origTitle, ptTitle) {
+  const low = normalizeAscii(`${origTitle || ''} ${ptTitle || ''}`);
+  if (/\b(?:tribe|tribo|reuben|ruben|simeon|simeao|levi|levite|levita|judah|juda|dan|danite|naphtali|naftali|gad|gade|asher|aser|issachar|issacar|zebulun|zebulom|joseph|jose|ephraim|efraim|manasseh|manasses|benjamin|benjamim)\b/.test(low)) {
+    return 'tribes';
+  }
+  if (/\b(?:apostle|apostolo|prophet|profeta|priest|sacerdote|king|rei|judge|juiz|patriarch|patriarca|elder|anciao|deacon|diacono)\b/.test(low)) {
+    return 'offices';
+  }
+  if (/\b(?:disciple|discipulo|pharisee|fariseu|sadducee|saduceu|scribe|escriba|sanhedrin|sinedrio|herodian|herodiano|zealot|zelote|church|igreja|christian|cristao)\b/.test(low)) {
+    return 'nt_groups';
+  }
+  if (/\b(?:israelite|israelita|jew|judeu|gentile|gentio|samaritan|samaritano|roman|romano|greek|grego|egyptian|egipcio|philistine|filisteu|babylonian|babilonio|assyrian|assirio|persian|persa|moabite|moabita|ammonite|amonita|edomite|edomita|midianite|midianita|amalekite|amalequita|canaanite|cananeu|amorite|amorreu|hittite|heteu|syrian|sirio|aramean|arameu|chaldean|caldeu|median|medo|ethiopian|etiope|arab|arabe)\b/.test(low)) {
+    return 'nations';
+  }
+  return 'other';
+}
+
+export function getGroupCategoryMeta(categoryId) {
+  const clean = String(categoryId || '').trim().toLowerCase();
+  return GROUP_CATEGORY_BY_ID.get(clean) || GROUP_CATEGORY_BY_ID.get('other');
 }
 
 function isDivineEntity(originalName) {
@@ -489,12 +521,35 @@ function hydratePeoplePayload(payload) {
       const mappedPt = GROUP_PT_FALLBACK[orig.toLowerCase()] || GROUP_PT_FALLBACK[rawPt.toLowerCase()] || '';
       const pt = mappedPt || rawPt || translatePersonName(orig) || orig;
       if (!pt && !orig) return null;
+
       const memberCount = g.length >= 3 && Number.isFinite(Number(g[2])) ? toInt(g[2], 0) : 0;
+      const rawCat = typeof g[3] === 'string' && g[3].trim() ? g[3].trim().toLowerCase() : inferGroupCategory(orig, pt);
+      const catMeta = getGroupCategoryMeta(rawCat);
+      const description = typeof g[4] === 'string' ? g[4].trim() : '';
+
+      const rawVerses = Array.isArray(g[5]) ? g[5] : [];
+      const verses = rawVerses
+        .filter((v) => Array.isArray(v) && v.length >= 3)
+        .map((v) => [toInt(v[0], 0), toInt(v[1], 0), toInt(v[2], 0)])
+        .filter((v) => v[0] > 0 && v[1] > 0 && v[2] > 0);
+
+      const bookCounts = hydrateBookCounts(Array.isArray(g[6]) ? g[6] : null, verses);
+      const totalVerseCount = g.length >= 8 && Number.isFinite(Number(g[7]))
+        ? toInt(g[7], verses.length)
+        : verses.length;
+
       return {
         index: idx,
         name: pt || orig,
         originalName: orig || pt,
-        memberCount
+        memberCount,
+        category: catMeta.id,
+        categoryLabel: catMeta.label,
+        categoryIcon: catMeta.icon,
+        description,
+        verses,
+        bookCounts,
+        totalVerseCount
       };
     });
 
@@ -761,6 +816,21 @@ export function getAllPeopleGroups() {
     .sort((a, b) => (b.memberCount - a.memberCount) || a.name.localeCompare(b.name, 'pt'));
 }
 
+export function getPeopleGroupCategories() {
+  const counts = new Map();
+  for (const g of groupsList) {
+    if (!g || !g.name) continue;
+    const cid = g.category || 'other';
+    counts.set(cid, (counts.get(cid) || 0) + 1);
+  }
+  return PEOPLE_GROUP_CATEGORIES
+    .map((c) => ({
+      ...c,
+      count: counts.get(c.id) || 0
+    }))
+    .filter((c) => c.count > 0);
+}
+
 function toPersonSummary(p) {
   if (!p) return null;
   return {
@@ -789,6 +859,59 @@ function getRawPersonById(personId) {
   const pid = toInt(personId, 0);
   if (pid <= 0 || pid > peopleList.length) return null;
   return peopleList[pid - 1] || null;
+}
+
+export async function getGroupDetailContext(groupIndex) {
+  const ready = await ensureTheographicPeopleLoaded();
+  if (!ready) return null;
+
+  const gIdx = toInt(groupIndex, -1);
+  if (gIdx < 0 || gIdx >= groupsList.length) return null;
+  const grp = groupsList[gIdx];
+  if (!grp) return null;
+
+  const membersRaw = peopleList
+    .filter((p) => p && Array.isArray(p.groups) && p.groups.some((g) => g.index === gIdx))
+    .sort((a, b) => (b.verseCount - a.verseCount) || a.name.localeCompare(b.name, 'pt'));
+
+  let verses = Array.isArray(grp.verses) ? grp.verses.slice() : [];
+  let bookCounts = Array.isArray(grp.bookCounts) ? grp.bookCounts.slice() : [];
+  let totalVerseCount = Number(grp.totalVerseCount) || verses.length;
+
+  // Fallback automático caso o JSON carregado ainda seja v3 (sem passagens pré-calculadas do grupo)
+  if (!verses.length && membersRaw.length) {
+    const vMap = new Map();
+    for (const m of membersRaw) {
+      if (m.isDivine) continue;
+      for (const ref of m.verses || []) {
+        const sig = `${ref[0]}:${ref[1]}:${ref[2]}`;
+        const cur = vMap.get(sig);
+        if (cur) cur.hits++;
+        else vMap.set(sig, { ref, hits: 1 });
+      }
+    }
+    const entries = Array.from(vMap.values());
+    totalVerseCount = entries.length;
+    verses = entries
+      .slice()
+      .sort((a, b) => (b.hits - a.hits) || (a.ref[0] - b.ref[0]) || (a.ref[1] - b.ref[1]) || (a.ref[2] - b.ref[2]))
+      .slice(0, 48)
+      .map((e) => e.ref)
+      .sort((a, b) => (a[0] - b[0]) || (a[1] - b[1]) || (a[2] - b[2]));
+    bookCounts = hydrateBookCounts(null, entries.map((e) => e.ref));
+  }
+
+  return {
+    group: {
+      ...grp,
+      memberCount: Math.max(grp.memberCount, membersRaw.length)
+    },
+    members: membersRaw.map(toPersonSummary),
+    verses,
+    bookCounts,
+    totalVerseCount,
+    sourceAttribution: sourceLabel
+  };
 }
 
 function buildPlaceMatchContext(placeOrName) {
