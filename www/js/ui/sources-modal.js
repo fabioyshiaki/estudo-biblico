@@ -41,6 +41,13 @@ function formatLogClock(ts) {
   }
 }
 
+function formatVersionBadge(rawVer) {
+  const clean = String(rawVer || '').trim();
+  if (!clean || clean === '__legacy__') return 'v. anterior';
+  if (clean === 'local') return 'v. local';
+  return clean.startsWith('v') ? clean : `v${clean}`;
+}
+
 async function copyTextSafe(text) {
   try {
     if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
@@ -136,6 +143,9 @@ export function openSettingsModal({ initialTab = 'sources', initialKind = null }
   let recursiveFlag = false;
   let busy = false;
   let logFilter = 'all'; // 'all' | 'error' | 'warn'
+  let logVersionFilter = 'all'; // 'all' | '1.0.x' | '__legacy__'
+  let checkingLogs = false;
+  let showVersionHistory = false;
   let peopleDbPath = resolvePeopleDbPath();
 
   const initStats = appLogger.getStats();
@@ -611,7 +621,16 @@ export function openSettingsModal({ initialTab = 'sources', initialKind = null }
 
   function renderLogsTab() {
     const stats = appLogger.getStats();
-    const items = appLogger.getLogs({ level: logFilter });
+    const buildInfo = appLogger.getBuildInfo();
+    const versionHistory = appLogger.getVersionHistory();
+    const loggedVersions = appLogger.getLoggedVersions();
+    const diag = appLogger.getLastDiagnosticResult();
+
+    if (logVersionFilter !== 'all' && !loggedVersions.includes(logVersionFilter)) {
+      logVersionFilter = 'all';
+    }
+
+    const items = appLogger.getLogs({ level: logFilter, version: logVersionFilter });
 
     const levelColor = (lvl) => {
       if (lvl === 'error') return 'var(--text-red-letter, #c62828)';
@@ -619,22 +638,140 @@ export function openSettingsModal({ initialTab = 'sources', initialKind = null }
       return 'var(--accent)';
     };
 
-    const listHtml = items.length
-      ? items.map((it) => `
-          <div style="padding:10px 12px;border-radius:var(--radius-sm);border:1px solid var(--border);background:var(--bg-app);margin-bottom:8px;">
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:4px;font-family:var(--font-ui);font-size:11.5px;">
-              <span style="font-weight:700;color:${levelColor(it.level)};">[${escapeHtml(it.level.toUpperCase())}] ${escapeHtml(it.scope)}</span>
-              <span style="color:var(--text-muted);">${escapeHtml(formatLogClock(it.ts))}</span>
-            </div>
-            <div style="font-family:var(--font-ui);font-size:13px;font-weight:600;color:var(--text-main);word-break:break-word;">
-              ${escapeHtml(it.message)}
-            </div>
-            ${it.detail ? `<pre style="margin:6px 0 0;padding:8px;border-radius:6px;background:var(--bg-surface);border:1px solid var(--border);font-size:11.5px;line-height:1.4;white-space:pre-wrap;word-break:break-word;color:var(--text-muted);max-height:220px;overflow:auto;">${escapeHtml(it.detail)}</pre>` : ''}
+    const currentVerBadge = formatVersionBadge(buildInfo.version);
+    const metaSubBits = [];
+    if (buildInfo.buildDate) metaSubBits.push(`Compilado em ${buildInfo.buildDate}`);
+    if (buildInfo.commitSha) metaSubBits.push(`#${buildInfo.commitSha}`);
+
+    const currentChangesHtml = Array.isArray(buildInfo.changes) && buildInfo.changes.length
+      ? `
+        <div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--border);">
+          <div style="font-size:11.5px;font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.03em;margin-bottom:5px;">
+            O que mudou nesta versão
           </div>
-        `).join('')
-      : '<p class="row-sub" style="margin:8px 0;">Nenhum log registrado neste filtro. Quando ocorrer um erro no app, ele aparecerá salvo aqui automaticamente.</p>';
+          <ul style="margin:0;padding-left:18px;font-family:var(--font-ui);font-size:12.5px;line-height:1.45;color:var(--text-main);">
+            ${buildInfo.changes.slice(0, 6).map((ch) => `
+              <li style="margin-bottom:3px;">
+                ${escapeHtml(ch.message)}
+                ${ch.date ? `<span style="color:var(--text-muted);font-size:11px;"> (${escapeHtml(ch.date)})</span>` : ''}
+              </li>
+            `).join('')}
+          </ul>
+        </div>
+      `
+      : '<p class="row-sub" style="margin:6px 0 0;">As notas de alteração passam a ser gravadas automaticamente a partir da próxima compilação no GitHub Actions.</p>';
+
+    const prevVersions = versionHistory.filter((h) => h && h.version && h.version !== buildInfo.version);
+    const historyPanelHtml = showVersionHistory && prevVersions.length
+      ? `
+        <div style="margin-top:10px;padding-top:8px;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:8px;">
+          ${prevVersions.map((verItem) => {
+            const chList = Array.isArray(verItem.changes) ? verItem.changes.slice(0, 4) : [];
+            return `
+              <div style="padding:8px 10px;border-radius:var(--radius-sm);border:1px solid var(--border);background:var(--bg-app);">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-family:var(--font-ui);font-size:12px;">
+                  <strong>${escapeHtml(formatVersionBadge(verItem.version))}</strong>
+                  <span style="color:var(--text-muted);font-size:11px;">${escapeHtml(verItem.buildDate || (verItem.installedAt ? formatLogClock(verItem.installedAt) : ''))}</span>
+                </div>
+                ${chList.length ? `
+                  <ul style="margin:5px 0 0;padding-left:16px;font-family:var(--font-ui);font-size:12px;line-height:1.4;color:var(--text-muted);">
+                    ${chList.map((c) => `<li>${escapeHtml(c.message)}</li>`).join('')}
+                  </ul>
+                ` : '<div style="margin-top:4px;font-size:11.5px;color:var(--text-muted);">Sem notas detalhadas registradas.</div>'}
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `
+      : '';
+
+    const versionCardHtml = `
+      <div class="settings-card">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <span class="row-title">Versão instalada</span>
+            <span style="display:inline-flex;align-items:center;padding:2px 9px;border-radius:999px;background:var(--accent);color:#ffffff;font-family:var(--font-ui);font-size:12px;font-weight:700;">
+              ${escapeHtml(currentVerBadge)}
+            </span>
+          </div>
+          ${prevVersions.length ? `
+            <button type="button" class="secondary-btn" id="btn-toggle-ver-history" style="padding:4px 9px;font-size:12px;">
+              ${showVersionHistory ? 'Ocultar histórico' : `Histórico (${prevVersions.length})`}
+            </button>
+          ` : ''}
+        </div>
+        ${metaSubBits.length ? `<div class="row-sub" style="margin-top:4px;">${escapeHtml(metaSubBits.join(' • '))}</div>` : ''}
+        ${currentChangesHtml}
+        ${historyPanelHtml}
+      </div>
+    `;
+
+    const diagBoxHtml = diag
+      ? `
+        <div style="margin-top:10px;padding:9px 10px;border-radius:var(--radius-sm);border:1px solid var(--border);background:var(--bg-app);">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-family:var(--font-ui);font-size:12px;margin-bottom:6px;">
+            <strong>Verificação: ${diag.passedChecks}/${diag.totalChecks} módulos OK</strong>
+            <span style="color:var(--text-muted);font-size:11px;">${escapeHtml(formatLogClock(diag.checkedAt))}</span>
+          </div>
+          <div style="font-family:var(--font-ui);font-size:12px;color:var(--text-muted);margin-bottom:6px;">
+            ${diag.removedCount > 0
+              ? `${diag.removedCount} erro(s) já resolvido(s) foram removidos automaticamente.`
+              : (diag.remainingErrors === 0
+                ? 'Nenhum erro pendente encontrado.'
+                : `${diag.remainingErrors} erro(s) ainda permanecem registrados.`)}
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:5px;">
+            ${(diag.checks || []).map((chk) => `
+              <span
+                style="display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;font-family:var(--font-ui);font-size:11px;font-weight:600;border:1px solid ${chk.ok ? 'rgba(31,122,90,0.35)' : 'rgba(198,40,40,0.38)'};background:${chk.ok ? 'rgba(31,122,90,0.1)' : 'rgba(198,40,40,0.1)'};color:${chk.ok ? '#186349' : '#b71c1c'};"
+                title="${escapeHtml(chk.detail || '')}"
+              >
+                ${chk.ok ? '&#10003;' : '&#10005;'} ${escapeHtml(chk.label)}
+              </span>
+            `).join('')}
+          </div>
+        </div>
+      `
+      : '';
+
+    const versionFilterHtml = loggedVersions.length
+      ? `
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:8px;">
+          <span style="font-family:var(--font-ui);font-size:12px;color:var(--text-muted);">Versão do erro:</span>
+          <select id="select-log-version" style="padding:4px 8px;border-radius:8px;border:1px solid var(--border);background:var(--bg-app);color:var(--text-main);font-family:var(--font-ui);font-size:12px;">
+            <option value="all" ${logVersionFilter === 'all' ? 'selected' : ''}>Todas as versões</option>
+            ${loggedVersions.map((v) => `
+              <option value="${escapeHtml(v)}" ${logVersionFilter === v ? 'selected' : ''}>${escapeHtml(formatVersionBadge(v))}</option>
+            `).join('')}
+          </select>
+        </div>
+      `
+      : '';
+
+    const listHtml = items.length
+      ? items.map((it) => {
+          const itemVer = formatVersionBadge(it.version);
+          return `
+            <div style="padding:10px 12px;border-radius:var(--radius-sm);border:1px solid var(--border);background:var(--bg-app);margin-bottom:8px;">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:4px;font-family:var(--font-ui);font-size:11.5px;">
+                <span style="display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                  <span style="font-weight:700;color:${levelColor(it.level)};">[${escapeHtml(it.level.toUpperCase())}] ${escapeHtml(it.scope)}</span>
+                  <span style="padding:1px 6px;border-radius:999px;background:var(--bg-surface);border:1px solid var(--border);color:var(--text-muted);font-size:10.5px;font-weight:700;">${escapeHtml(itemVer)}</span>
+                </span>
+                <span style="color:var(--text-muted);">${escapeHtml(formatLogClock(it.ts))}</span>
+              </div>
+              <div style="font-family:var(--font-ui);font-size:13px;font-weight:600;color:var(--text-main);word-break:break-word;">
+                ${escapeHtml(it.message)}
+              </div>
+              ${it.detail ? `<pre style="margin:6px 0 0;padding:8px;border-radius:6px;background:var(--bg-surface);border:1px solid var(--border);font-size:11.5px;line-height:1.4;white-space:pre-wrap;word-break:break-word;color:var(--text-muted);max-height:220px;overflow:auto;">${escapeHtml(it.detail)}</pre>` : ''}
+            </div>
+          `;
+        }).join('')
+      : '<p class="row-sub" style="margin:8px 0;">Nenhum log registrado neste filtro. Quando ocorrer um erro no app, ele aparecerá salvo aqui com a versão correspondente.</p>';
 
     modal.body.innerHTML = `
+      ${versionCardHtml}
+
       <div class="settings-card">
         <div class="row-title">Registro de erros e diagnóstico</div>
         <p class="row-sub" style="margin: 4px 0 10px;">
@@ -642,21 +779,39 @@ export function openSettingsModal({ initialTab = 'sources', initialKind = null }
         </p>
         <div class="browser-actions" style="margin-bottom:8px;">
           <button type="button" class="primary-btn" id="btn-copy-logs" ${items.length ? '' : 'disabled'}>Copiar logs</button>
-          <button type="button" class="secondary-btn" id="btn-refresh-logs">Atualizar</button>
-          <button type="button" class="danger-btn" id="btn-clear-logs" ${stats.total ? '' : 'disabled'}>Limpar</button>
+          <button type="button" class="secondary-btn" id="btn-refresh-logs" ${checkingLogs ? 'disabled' : ''}>
+            ${checkingLogs ? 'Verificando...' : 'Atualizar'}
+          </button>
+          <button type="button" class="danger-btn" id="btn-clear-logs" ${stats.total && !checkingLogs ? '' : 'disabled'}>Limpar</button>
         </div>
         <div class="browser-actions" style="margin:0;">
           <button type="button" class="${logFilter === 'all' ? 'primary-btn' : 'secondary-btn'}" data-log-filter="all">Todos (${stats.total})</button>
           <button type="button" class="${logFilter === 'error' ? 'primary-btn' : 'secondary-btn'}" data-log-filter="error">Erros (${stats.errors})</button>
           <button type="button" class="${logFilter === 'warn' ? 'primary-btn' : 'secondary-btn'}" data-log-filter="warn">Avisos (${stats.warns})</button>
         </div>
+        ${versionFilterHtml}
+        ${diagBoxHtml}
       </div>
 
       <div id="logs-list-box">${listHtml}</div>
     `;
 
+    modal.body.querySelector('#btn-toggle-ver-history')?.addEventListener('click', () => {
+      showVersionHistory = !showVersionHistory;
+      renderLogsTab();
+    });
+
+    modal.body.querySelector('#select-log-version')?.addEventListener('change', (ev) => {
+      logVersionFilter = ev.target.value || 'all';
+      renderLogsTab();
+    });
+
     modal.body.querySelector('#btn-copy-logs')?.addEventListener('click', async () => {
-      const report = appLogger.formatLogsForShare({ level: logFilter, maxItems: 80 });
+      const report = appLogger.formatLogsForShare({
+        level: logFilter,
+        version: logVersionFilter,
+        maxItems: 80
+      });
       const ok = await copyTextSafe(report);
       if (ok) {
         eventBus.emit(EVENTS.TOAST, 'Logs copiados! Agora é só colar na conversa.');
@@ -670,13 +825,40 @@ export function openSettingsModal({ initialTab = 'sources', initialKind = null }
       }
     });
 
-    modal.body.querySelector('#btn-refresh-logs')?.addEventListener('click', () => {
-      syncTabs();
+    modal.body.querySelector('#btn-refresh-logs')?.addEventListener('click', async () => {
+      if (checkingLogs) return;
+      checkingLogs = true;
       renderLogsTab();
+      try {
+        const res = await appLogger.verifyAndPruneResolvedLogs();
+        if (res.removedCount > 0) {
+          eventBus.emit(
+            EVENTS.TOAST,
+            `Verificado (${res.passedChecks}/${res.totalChecks} OK): ${res.removedCount} erro(s) já resolvido(s) apagado(s).`
+          );
+        } else if (res.remainingErrors === 0) {
+          eventBus.emit(
+            EVENTS.TOAST,
+            `Tudo OK (${res.passedChecks}/${res.totalChecks} módulos verificados). Nenhum erro pendente.`
+          );
+        } else {
+          eventBus.emit(
+            EVENTS.TOAST,
+            `Verificado (${res.passedChecks}/${res.totalChecks} OK): ${res.remainingErrors} erro(s) ainda pendente(s).`
+          );
+        }
+      } catch (err) {
+        eventBus.emit(EVENTS.TOAST, err && err.message ? err.message : 'Falha ao verificar logs.');
+      } finally {
+        checkingLogs = false;
+        syncTabs();
+        renderLogsTab();
+      }
     });
 
     modal.body.querySelector('#btn-clear-logs')?.addEventListener('click', () => {
       appLogger.clearLogs();
+      logVersionFilter = 'all';
       syncTabs();
       renderLogsTab();
       eventBus.emit(EVENTS.TOAST, 'Logs limpos.');
