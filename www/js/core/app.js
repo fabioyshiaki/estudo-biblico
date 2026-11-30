@@ -20,6 +20,10 @@ import {
   getBiblePlacesStats
 } from '../formats/map-gazetteer.js';
 import {
+  ensureAllGeoLayersLoaded,
+  getGeoLayersStats
+} from '../formats/geo-layers-service.js';
+import {
   clearPeopleCache,
   setPeopleDbPath,
   resolvePeopleDbPath,
@@ -518,7 +522,7 @@ async function syncDictionariesFromStore(baseModules = null) {
   }
 }
 
-function openMapsDialog(markerInfo = null, initialPlace = null) {
+function openMapsDialog(markerInfo = null, initialPlace = null, { initialDrawer = '' } = {}) {
   closeShellPopover();
   closeWordActionPopover();
   const curState = store.getState();
@@ -529,6 +533,7 @@ function openMapsDialog(markerInfo = null, initialPlace = null) {
   openMapViewerModal({
     markerInfo,
     initialPlace,
+    initialDrawer,
     onMapsDirectoryChanged: () => {
       if (store.getActiveMode() === 'bible') {
         renderReader({ resetScroll: false });
@@ -551,6 +556,13 @@ function openMapsDialog(markerInfo = null, initialPlace = null) {
         chapter: targetChapter,
         verse: targetVerse,
         initialEventId: eventId
+      });
+    },
+    onNavigateBible: (parsed) => {
+      if (!parsed || !parsed.book) return;
+      navigateToBibleReference(parsed, {
+        recordHistory: true,
+        originVerse: targetVerse
       });
     }
   });
@@ -2101,6 +2113,7 @@ async function bootstrap() {
   ensureEventsStyles();
   ensureXrefStyles();
   ensureWordActionStyles();
+  ensureAllGeoLayersLoaded().catch(() => {});
 
   appLogger.setContextProvider(() => {
     const st = store.getState();
@@ -2113,10 +2126,19 @@ async function bootstrap() {
     const eventsInfo = getEventsDatasetInfo();
     const xrefInfo = getXrefDatasetInfo();
     const placesInfo = getBiblePlacesStats();
+    const geoInfo = getGeoLayersStats();
 
     const placesLabel = placesInfo.loaded
       ? `OpenBible + Theographic (${placesInfo.totalPlaces} locais em ${placesInfo.chapterCount} caps.)`
       : `Catálogo base (${placesInfo.totalPlaces} locais)`;
+    const geoCacheTags = [];
+    if (geoInfo.lpfFullCached) geoCacheTags.push('LPF completo');
+    if (geoInfo.placesRawCount > 0) geoCacheTags.push('places.json');
+    if (geoInfo.openBibleGeomCached) geoCacheTags.push('contornos OpenBible');
+    const geoLabel = geoInfo.paulLoaded
+      ? `${geoInfo.journeysCount} viagens Paulo, ${geoInfo.provincesCount} províncias, ${geoInfo.roadsCount} estradas, ${geoInfo.lpfTotalFeatures} feições LPF` +
+        (geoCacheTags.length ? ` • offline: ${geoCacheTags.join(', ')}` : '')
+      : 'Não carregado';
     const peopleLabel = peopleInfo.source === 'theographic'
       ? `Theographic (${peopleInfo.count} pessoas, ${peopleInfo.groupCount || 0} grupos, ${peopleInfo.placeCount || 0} locais)`
       : (peoplePath ? getFileNameFromPath(peoplePath) : 'Não configurado');
@@ -2133,6 +2155,7 @@ async function bootstrap() {
       'Modo ativo': store.getActiveMode(),
       'Módulos carregados': `${store.getBibles().length} Bíblia(s), ${store.getCommentaries().length} Comentário(s), ${store.getDictionaries().length} Dicionário(s)`,
       'Base de locais': placesLabel,
+      'Camadas GeoJSON': geoLabel,
       'Base de pessoas': peopleLabel,
       'Eventos bíblicos': eventsLabel,
       'Referências cruzadas': xrefLabel,
