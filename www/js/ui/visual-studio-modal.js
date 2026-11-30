@@ -13,6 +13,7 @@ import {
   COMPARE_PRESETS,
   compareBibleScopes
 } from '../formats/compare-analytics.js';
+import { buildCanonXrayData } from '../formats/canon-xray-analytics.js';
 import {
   escapeHtml,
   ensureVisualStudioStyles,
@@ -36,6 +37,13 @@ import {
   buildCompareDistinctiveHtml,
   buildCompareSharedHtml
 } from './visual-studio-compare.js';
+import {
+  ensureVisualXrayStyles,
+  buildXraySummaryCardsHtml,
+  buildXrayGenreBarHtml,
+  buildXrayShelfHtml,
+  buildXrayBookDetailHtml
+} from './visual-studio-xray.js';
 
 let activeModalClose = null;
 
@@ -102,12 +110,15 @@ export function openVisualStudioModal({
   ensureVisualStudioStyles();
   ensureVisualArcsStyles();
   ensureVisualCompareStyles();
+  ensureVisualXrayStyles();
 
   const curState = store.getState();
   const bibles = store.getBibles();
   const defaultBible = store.getActiveBible() || bibles[0] || null;
 
-  let activeHubTab = ['words', 'arcs', 'compare', 'roadmap'].includes(initialTab) ? initialTab : 'words';
+  let activeHubTab = ['words', 'arcs', 'compare', 'xray', 'roadmap'].includes(initialTab)
+    ? initialTab
+    : 'words';
   let selectedBiblePath = defaultBible ? defaultBible.path : '';
   let scopeType = ['chapter', 'book', 'group', 'custom'].includes(initialScopeType)
     ? initialScopeType
@@ -121,13 +132,13 @@ export function openVisualStudioModal({
   let availableChapters = [selectedChapter];
 
   // Estado da aba Palavras & Nuvem
-  let analysisMode = 'words'; // 'words' | 'strong'
+  let analysisMode = 'words';
   let filterStopwords = true;
   let thematicFocus = true;
   let maxWords = 75;
   let customExcluded = [];
-  let viewMode = 'cloud'; // 'cloud' | 'bars' | 'table'
-  let cloudLayout = 'center'; // 'center' | 'rank' | 'alpha'
+  let viewMode = 'cloud';
+  let cloudLayout = 'center';
   let showCloudCounts = true;
   let selectedWordKey = '';
 
@@ -141,8 +152,8 @@ export function openVisualStudioModal({
   // Estado da aba Arcos de Referências Cruzadas
   let arcsFocusBook = Number(initialBook) || Number(curState.book) || 0;
   let arcsFocusChapter = 0;
-  let arcsFilterMode = 'all'; // 'all' | 'cross' | 'ot' | 'nt'
-  let arcsColorMode = 'spectrum'; // 'spectrum' | 'testament'
+  let arcsFilterMode = 'all';
+  let arcsColorMode = 'spectrum';
   let arcsMaxLimit = 300;
 
   let arcsRunning = false;
@@ -167,6 +178,17 @@ export function openVisualStudioModal({
   let currentCompareData = null;
   let cmpAbortController = null;
   let cmpRunSeq = 0;
+
+  // Estado da aba Biblioteca / Raio-X Canônico
+  let xraySortBy = 'canon';
+  let xrayTestament = 'all';
+  let xrayGenre = 'all';
+  let xraySizeMetric = 'verses';
+  let xraySelectedBook = Number(initialBook) || Number(curState.book) || 0;
+  let xrayLoading = false;
+  let xrayError = '';
+  let currentXrayData = null;
+  let xrayRunSeq = 0;
 
   let destroyed = false;
 
@@ -194,6 +216,7 @@ export function openVisualStudioModal({
       <button type="button" class="vs-hub-tab is-active" data-vs-tab="words">&#9729;&#65039; Palavras &amp; Nuvem</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="arcs">&#127752; Arcos</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="compare">&#9878;&#65039; Comparar</button>
+      <button type="button" class="vs-hub-tab" data-vs-tab="xray">&#128218; Biblioteca</button>
       <button type="button" class="vs-hub-tab is-soon" data-vs-tab="roadmap">&#129513; Próximos Módulos</button>
     </nav>
 
@@ -277,6 +300,8 @@ export function openVisualStudioModal({
       runArcsAnalysis();
     } else if (activeHubTab === 'compare') {
       runCompareAnalysis();
+    } else if (activeHubTab === 'xray') {
+      runXrayAnalysis();
     }
   });
 
@@ -292,6 +317,8 @@ export function openVisualStudioModal({
       runArcsAnalysis();
     } else if (activeHubTab === 'compare' && !currentCompareData && !cmpRunning && getSelectedBible()) {
       runCompareAnalysis();
+    } else if (activeHubTab === 'xray' && !currentXrayData && !xrayLoading) {
+      runXrayAnalysis();
     }
   });
 
@@ -313,6 +340,12 @@ export function openVisualStudioModal({
             : getBookName(arcsFocusBook))
         : 'Toda a Bíblia (66 livros)';
       subtitleEl.textContent = `Referências Cruzadas • ${scopeDesc}`;
+      return;
+    }
+
+    if (activeHubTab === 'xray') {
+      const testDesc = xrayTestament === 'all' ? '66 livros' : (xrayTestament === 'AT' ? 'Antigo Testamento' : 'Novo Testamento');
+      subtitleEl.textContent = `Raio-X Canônico • ${testDesc}`;
       return;
     }
 
@@ -1158,6 +1191,226 @@ export function openVisualStudioModal({
     }
   }
 
+  // ==================== ABA BIBLIOTECA / RAIO-X CANÔNICO ====================
+
+  function buildXrayControlsHtml() {
+    return `
+      <section class="vs-card">
+        <div class="vs-card-head">
+          <span class="vs-card-title">Bíblia como Biblioteca (Raio-X dos 66 Livros)</span>
+          <div class="vs-seg-row">
+            <button type="button" class="vs-chip-btn${xraySizeMetric === 'verses' ? ' is-active' : ''}" data-xray-metric="verses" style="padding:4px 9px;font-size:11.5px;">Tamanho: Versículos</button>
+            <button type="button" class="vs-chip-btn${xraySizeMetric === 'places' ? ' is-active' : ''}" data-xray-metric="places" style="padding:4px 9px;font-size:11.5px;">Tamanho: Locais</button>
+          </div>
+        </div>
+
+        <div class="vs-controls-grid">
+          <div class="vs-seg-row">
+            <button type="button" class="vs-chip-btn${xrayTestament === 'all' ? ' is-active' : ''}" data-xray-testament="all">Todos (66)</button>
+            <button type="button" class="vs-chip-btn${xrayTestament === 'AT' ? ' is-active' : ''}" data-xray-testament="AT">AT (39)</button>
+            <button type="button" class="vs-chip-btn${xrayTestament === 'NT' ? ' is-active' : ''}" data-xray-testament="NT">NT (27)</button>
+          </div>
+          <select class="vs-select vs-select--compact" id="vs-xray-sel-sort" aria-label="Ordenar livros">
+            <option value="canon" ${xraySortBy === 'canon' ? 'selected' : ''}>Ordem Canônica</option>
+            <option value="verses" ${xraySortBy === 'verses' ? 'selected' : ''}>Mais Versículos</option>
+            <option value="chapters" ${xraySortBy === 'chapters' ? 'selected' : ''}>Mais Capítulos</option>
+            <option value="places" ${xraySortBy === 'places' ? 'selected' : ''}>Mais Locais Geográficos</option>
+            <option value="genre" ${xraySortBy === 'genre' ? 'selected' : ''}>Por Gênero Literário</option>
+          </select>
+        </div>
+      </section>
+    `;
+  }
+
+  function buildXrayResultsHtml() {
+    if (xrayLoading) {
+      return `
+        <section class="vs-progress-box">
+          <div style="font-size:14px;font-weight:700;">Montando Raio-X Canônico...</div>
+          <div style="font-size:12px;color:var(--text-muted);">Cruzando os 66 livros com a base geográfica offline</div>
+        </section>
+      `;
+    }
+
+    if (xrayError) {
+      return `
+        <section class="vs-card">
+          <div style="font-size:13.5px;font-weight:700;color:var(--text-red-letter, #c62828);">Não foi possível carregar a Biblioteca</div>
+          <div style="font-size:12.5px;color:var(--text-muted);">${escapeHtml(xrayError)}</div>
+        </section>
+      `;
+    }
+
+    if (!currentXrayData) return '';
+
+    const selectedObj = xraySelectedBook
+      ? (currentXrayData.allBooks || []).find((b) => b.book === xraySelectedBook) || null
+      : null;
+
+    return `
+      ${buildXraySummaryCardsHtml(currentXrayData)}
+
+      <section class="vs-card">
+        <div class="vs-card-head">
+          <span class="vs-card-title">Distribuição por Gênero Literário</span>
+          <span style="font-size:11.5px;color:var(--text-muted);">toque num gênero para filtrar</span>
+        </div>
+        ${buildXrayGenreBarHtml(currentXrayData, { activeGenre: xrayGenre })}
+      </section>
+
+      <section class="vs-card">
+        <div class="vs-card-head">
+          <span class="vs-card-title">Estante Proporcional (${currentXrayData.books.length} livro(s))</span>
+          <span style="font-size:11.5px;color:var(--text-muted);">toque num livro para inspecionar</span>
+        </div>
+        ${buildXrayShelfHtml(currentXrayData, {
+          selectedBook: xraySelectedBook,
+          sizeMetric: xraySizeMetric
+        })}
+      </section>
+
+      <div id="vs-xray-detail-slot">
+        ${selectedObj ? buildXrayBookDetailHtml(selectedObj) : ''}
+      </div>
+    `;
+  }
+
+  function renderXrayResultsOnly() {
+    const slot = bodyEl && bodyEl.querySelector('#vs-xray-results-slot');
+    if (!slot) {
+      renderBody();
+      return;
+    }
+    slot.innerHTML = buildXrayResultsHtml();
+    bindXrayResultsEvents(slot);
+    syncHeaderSubtitle();
+  }
+
+  function bindXrayControlsEvents() {
+    if (!bodyEl) return;
+
+    bodyEl.querySelectorAll('[data-xray-testament]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextT = btn.getAttribute('data-xray-testament') || 'all';
+        if (nextT === xrayTestament) return;
+        xrayTestament = nextT;
+        renderBody();
+        runXrayAnalysis();
+      });
+    });
+
+    bodyEl.querySelector('#vs-xray-sel-sort')?.addEventListener('change', (ev) => {
+      xraySortBy = ev.target.value || 'canon';
+      runXrayAnalysis();
+    });
+
+    bodyEl.querySelectorAll('[data-xray-metric]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextM = btn.getAttribute('data-xray-metric') || 'verses';
+        if (nextM === xraySizeMetric) return;
+        xraySizeMetric = nextM;
+        renderBody();
+      });
+    });
+  }
+
+  function bindXrayResultsEvents(container) {
+    if (!container) return;
+
+    container.querySelectorAll('[data-xray-genre]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const nextG = el.getAttribute('data-xray-genre') || 'all';
+        xrayGenre = xrayGenre === nextG ? 'all' : nextG;
+        runXrayAnalysis();
+      });
+    });
+
+    container.querySelectorAll('[data-xray-book]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const b = Number(btn.getAttribute('data-xray-book')) || 0;
+        if (!b) return;
+        xraySelectedBook = xraySelectedBook === b ? 0 : b;
+        renderXrayResultsOnly();
+        if (xraySelectedBook) {
+          window.requestAnimationFrame(() => {
+            const card = overlay.querySelector('#vs-xray-detail-card');
+            if (card) card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+          });
+        }
+      });
+    });
+
+    container.querySelector('#vs-xray-close-detail')?.addEventListener('click', () => {
+      xraySelectedBook = 0;
+      renderXrayResultsOnly();
+    });
+
+    container.querySelectorAll('[data-xray-open-book]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const b = Number(btn.getAttribute('data-xray-open-book')) || 0;
+        if (!b) return;
+        closeModal();
+        if (typeof onNavigateVerse === 'function') {
+          onNavigateVerse({ book: b, chapter: 1, verse: 1 });
+        }
+      });
+    });
+
+    container.querySelectorAll('[data-xray-open-words]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const b = Number(btn.getAttribute('data-xray-open-words')) || 0;
+        if (!b) return;
+        activeHubTab = 'words';
+        scopeType = 'book';
+        selectedBook = b;
+        selectedWordKey = '';
+        syncHubTabs();
+        await ensureBookAndChapterOptions();
+        if (destroyed) return;
+        renderBody();
+        runAnalysis();
+      });
+    });
+
+    container.querySelectorAll('[data-xray-open-arcs]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const b = Number(btn.getAttribute('data-xray-open-arcs')) || 0;
+        if (!b) return;
+        activeHubTab = 'arcs';
+        arcsFocusBook = b;
+        arcsFocusChapter = 0;
+        syncHubTabs();
+        renderBody();
+        runArcsAnalysis();
+      });
+    });
+  }
+
+  async function runXrayAnalysis() {
+    if (destroyed) return;
+    const seq = ++xrayRunSeq;
+    xrayLoading = true;
+    xrayError = '';
+    renderXrayResultsOnly();
+
+    try {
+      const data = await buildCanonXrayData({
+        sortBy: xraySortBy,
+        filterTestament: xrayTestament,
+        filterGenre: xrayGenre
+      });
+      if (destroyed || seq !== xrayRunSeq) return;
+      xrayLoading = false;
+      currentXrayData = data;
+      renderXrayResultsOnly();
+    } catch (err) {
+      if (destroyed || seq !== xrayRunSeq) return;
+      xrayLoading = false;
+      xrayError = err && err.message ? err.message : 'Erro ao montar Raio-X Canônico.';
+      renderXrayResultsOnly();
+    }
+  }
+
   // ==================== RENDERIZAÇÃO GERAL DO HUB ====================
 
   function renderResultsOnly() {
@@ -1203,6 +1456,19 @@ export function openVisualStudioModal({
       bindCompareControlsEvents();
       const cmpSlot = bodyEl.querySelector('#vs-cmp-results-slot');
       if (cmpSlot) bindCompareResultsEvents(cmpSlot);
+      return;
+    }
+
+    if (activeHubTab === 'xray') {
+      bodyEl.innerHTML = `
+        ${buildXrayControlsHtml()}
+        <div id="vs-xray-results-slot" style="display:flex;flex-direction:column;gap:12px;">
+          ${buildXrayResultsHtml()}
+        </div>
+      `;
+      bindXrayControlsEvents();
+      const xraySlot = bodyEl.querySelector('#vs-xray-results-slot');
+      if (xraySlot) bindXrayResultsEvents(xraySlot);
       return;
     }
 
@@ -1511,6 +1777,8 @@ export function openVisualStudioModal({
 
   if (activeHubTab === 'arcs') {
     runArcsAnalysis();
+  } else if (activeHubTab === 'xray') {
+    runXrayAnalysis();
   }
 
   ensureBookAndChapterOptions()
