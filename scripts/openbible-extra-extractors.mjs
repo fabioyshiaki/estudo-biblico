@@ -499,7 +499,6 @@ function extractScoreMetrics(ident) {
   return { confidence, trend, sortScore };
 }
 
-// Coleta APENAS IDs de geometria precisa/principal (nunca approximate_geometry_id nem radius_geometry_id)
 function collectPreciseGeometryIds(obj, outArr) {
   if (!obj || typeof obj !== 'object') return;
   for (const field of ['precise_geometry_id', 'geometry_id']) {
@@ -755,7 +754,6 @@ function readRealRiverLineFromFile(filePath) {
       geoms.push(parsed);
     }
 
-    // Aceita EXCLUSIVAMENTE traçados lineares (LineString / MultiLineString) — nunca polígonos de busca!
     for (const g of geoms) {
       if (!g || !g.type) continue;
       if (g.type === 'LineString' && Array.isArray(g.coordinates)) {
@@ -804,7 +802,6 @@ export function buildWaterAndRegionGeometries(tmpDir, entries, geometryRows, out
 
   for (const g of Array.isArray(geometryRows) ? geometryRows : []) {
     if (!g || !g.id) continue;
-    // Ignora qualquer geometria marcada como aproximada/incerta no geometry.jsonl
     const metaStr = normalizeAscii(JSON.stringify(g).slice(0, 260));
     if (metaStr.includes('approximate') || metaStr.includes('radius') || metaStr.includes('rough')) {
       continue;
@@ -817,7 +814,6 @@ export function buildWaterAndRegionGeometries(tmpDir, entries, geometryRows, out
     }
   }
 
-  // 1. Começa com a base hidrográfica curada v2 (mares, lagos, oceanos, rios e fontes/ribeiros garantidos)
   const features = [];
   const seenNames = new Set();
 
@@ -829,7 +825,6 @@ export function buildWaterAndRegionGeometries(tmpDir, entries, geometryRows, out
     if (ptNorm) seenNames.add(ptNorm);
   }
 
-  // 2. Complementa APENAS com traçados lineares reais (rios/ribeiros) da pasta geometry/ do OpenBible
   const riverEntries = entries
     .filter((ent) => ent && ent.featureType === 'river')
     .sort((a, b) => (b.verseCount || 0) - (a.verseCount || 0));
@@ -905,29 +900,92 @@ export function buildWaterAndRegionGeometries(tmpDir, entries, geometryRows, out
 }
 
 // ============================================================================
-// EXTRAÇÃO DO ÍNDICE LEVE DE FOTOS CURADAS DO OPENBIBLE (data/image.jsonl)
+// EXTRAÇÃO DO ÍNDICE REAL DE FOTOS WIKIMEDIA / OPENBIBLE (data/image.jsonl)
 // ============================================================================
+
+function extractWikimediaFileFromUrl(rawUrl) {
+  const s = String(rawUrl || '').trim();
+  if (!s) return '';
+  const m =
+    /wikimedia\.org\/wiki\/(?:File|Image):([^?#]+)/i.exec(s) ||
+    /wikipedia\.org\/wiki\/(?:File|Image):([^?#]+)/i.exec(s) ||
+    /wikimedia\.org\/wiki\/Special:FilePath\/([^?#]+)/i.exec(s);
+  if (!m || !m[1]) return '';
+
+  let fileName = m[1].trim();
+  try {
+    fileName = decodeURIComponent(fileName);
+  } catch (err) {
+    // Mantém valor original caso contenha % literal
+  }
+  return fileName.replace(/^File:/i, '').replace(/ /g, '_').trim();
+}
+
+function isDirectImageUrl(rawUrl) {
+  const s = String(rawUrl || '').trim();
+  if (!/^https?:\/\//i.test(s)) return false;
+  if (/\/wiki\/(?:File|Image):/i.test(s)) return false;
+  if (/flickr\.com\/photos\//i.test(s)) return false;
+  if (/a\.openbible\.info\/geo\/thumbnails\//i.test(s)) return false;
+  if (/upload\.wikimedia\.org\//i.test(s)) return true;
+  if (/wikimedia\.org\/wiki\/Special:FilePath\//i.test(s)) return true;
+  const noQuery = s.split(/[?#]/)[0].toLowerCase();
+  return /\.(?:jpe?g|png|webp|gif)$/i.test(noQuery);
+}
 
 function normalizePhotoRecord(imgRec) {
   if (!imgRec || typeof imgRec !== 'object') return null;
 
-  let file = String(imgRec.file || imgRec.filename || imgRec.wikimedia_file || '').trim();
-  file = file.replace(/^File:/i, '').trim();
+  const candidateUrls = [
+    imgRec.image_url,
+    imgRec.src,
+    imgRec.url,
+    imgRec.credit_url,
+    imgRec.source_url,
+    imgRec.wikimedia_url,
+    imgRec.thumbnail_url,
+    imgRec.thumb
+  ].map((v) => String(v || '').trim()).filter(Boolean);
 
-  let url = String(imgRec.url || imgRec.image_url || imgRec.src || '').trim();
-  let thumbUrl = String(imgRec.thumbnail_url || imgRec.thumb || '').trim();
-
-  if (!url && file) {
-    const encoded = encodeURIComponent(file.replace(/ /g, '_'));
-    url = `https://commons.wikimedia.org/wiki/Special:FilePath/${encoded}?width=960`;
-    if (!thumbUrl) {
-      thumbUrl = `https://commons.wikimedia.org/wiki/Special:FilePath/${encoded}?width=420`;
+  if (imgRec.urls && typeof imgRec.urls === 'object') {
+    for (const v of Object.values(imgRec.urls)) {
+      if (typeof v === 'string' && v.trim()) candidateUrls.push(v.trim());
     }
   }
-  if (!url && imgRec.id && /^[a-z0-9_-]+$/i.test(String(imgRec.id))) {
-    thumbUrl = thumbUrl || `https://a.openbible.info/geo/thumbnails/${imgRec.id}.jpg`;
-    url = thumbUrl;
+
+  let wikiFile = '';
+  const rawWikiField = String(imgRec.wikimedia_file || '').trim();
+  if (rawWikiField) {
+    wikiFile = rawWikiField.replace(/^File:/i, '').replace(/ /g, '_').trim();
   }
+  if (!wikiFile) {
+    for (const u of candidateUrls) {
+      const wf = extractWikimediaFileFromUrl(u);
+      if (wf) {
+        wikiFile = wf;
+        break;
+      }
+    }
+  }
+
+  let url = '';
+  let thumbUrl = '';
+
+  if (wikiFile) {
+    // Converte página HTML da Wikimedia Commons (wiki/File:...) em URL direta de imagem via Special:FilePath
+    const encoded = encodeURIComponent(wikiFile);
+    url = `https://commons.wikimedia.org/wiki/Special:FilePath/${encoded}?width=960`;
+    thumbUrl = `https://commons.wikimedia.org/wiki/Special:FilePath/${encoded}?width=420`;
+  } else {
+    for (const u of candidateUrls) {
+      if (isDirectImageUrl(u)) {
+        if (!url) url = u;
+        else if (!thumbUrl && u !== url) thumbUrl = u;
+      }
+    }
+  }
+
+  // Nunca grava página HTML nem URL fictícia sem imagem real
   if (!url) return null;
   if (!thumbUrl) thumbUrl = url;
 
@@ -936,7 +994,7 @@ function normalizePhotoRecord(imgRec) {
   const creditUrl = String(
     imgRec.credit_url ||
     imgRec.source_url ||
-    (file ? `https://commons.wikimedia.org/wiki/File:${encodeURIComponent(file.replace(/ /g, '_'))}` : '')
+    (wikiFile ? `https://commons.wikimedia.org/wiki/File:${encodeURIComponent(wikiFile)}` : '')
   ).trim();
 
   let caption = '';
@@ -951,33 +1009,39 @@ function normalizePhotoRecord(imgRec) {
   return [url, thumbUrl, credit.slice(0, 80), license.slice(0, 40), caption, creditUrl];
 }
 
-function collectMediaIdsFromObject(obj) {
-  const ids = [];
-  if (!obj || typeof obj !== 'object') return ids;
+function collectMediaRefsFromObject(obj, outIds, outInlineObjects) {
+  if (!obj || typeof obj !== 'object') return;
+
+  const pushRef = (item) => {
+    if (!item) return;
+    if (typeof item === 'string') {
+      outIds.push(item);
+      return;
+    }
+    if (typeof item === 'object') {
+      if (item.image_id) outIds.push(String(item.image_id));
+      if (item.id) outIds.push(String(item.id));
+      if (item.credit_url || item.url || item.image_url) {
+        outInlineObjects.push(item);
+      }
+    }
+  };
 
   const media = obj.media;
   if (media && typeof media === 'object') {
-    if (media.thumbnail && typeof media.thumbnail === 'object' && media.thumbnail.id) {
-      ids.push(String(media.thumbnail.id));
-    } else if (typeof media.thumbnail === 'string') {
-      ids.push(media.thumbnail);
-    }
+    pushRef(media.thumbnail);
     for (const listField of [media.images, media.photos, media.other]) {
       for (const item of asArray(listField)) {
-        if (typeof item === 'string') ids.push(item);
-        else if (item && typeof item === 'object' && item.id) ids.push(String(item.id));
+        pushRef(item);
       }
     }
   }
 
   for (const directField of [obj.image_ids, obj.images]) {
     for (const item of asArray(directField)) {
-      if (typeof item === 'string') ids.push(item);
-      else if (item && typeof item === 'object' && item.id) ids.push(String(item.id));
+      pushRef(item);
     }
   }
-
-  return ids;
 }
 
 export function buildOpenBiblePhotosIndex(imageRows, entries, ancientById, modernById, outFile) {
@@ -988,6 +1052,7 @@ export function buildOpenBiblePhotosIndex(imageRows, entries, ancientById, moder
 
   const photoTupleById = new Map();
   const photosByTargetId = new Map();
+  let sampleResolved = null;
 
   const registerTargetPhoto = (targetId, photoTuple) => {
     const key = String(targetId || '').trim();
@@ -1005,6 +1070,7 @@ export function buildOpenBiblePhotosIndex(imageRows, entries, ancientById, moder
   for (const row of rows) {
     const tuple = normalizePhotoRecord(row);
     if (!tuple) continue;
+    if (!sampleResolved) sampleResolved = tuple;
     if (row.id) photoTupleById.set(String(row.id), tuple);
 
     const directTargets = [
@@ -1047,15 +1113,33 @@ export function buildOpenBiblePhotosIndex(imageRows, entries, ancientById, moder
       }
     }
 
+    const mediaIds = [];
+    const inlineMediaObjs = [];
+
     const aRec = ent.ancientId ? ancientById.get(ent.ancientId) : null;
-    for (const mid of collectMediaIdsFromObject(aRec)) {
-      pushPhoto(photoTupleById.get(mid));
+    if (aRec) {
+      collectMediaRefsFromObject(aRec, mediaIds, inlineMediaObjs);
+      const idents = Array.isArray(aRec.identifications) ? aRec.identifications : [];
+      if (idents[0]) {
+        collectMediaRefsFromObject(idents[0], mediaIds, inlineMediaObjs);
+        if (Array.isArray(idents[0].resolutions) && idents[0].resolutions[0]) {
+          collectMediaRefsFromObject(idents[0].resolutions[0], mediaIds, inlineMediaObjs);
+        }
+      }
     }
+
     for (const mId of ent.allModernIds || []) {
       const mRec = modernById.get(mId);
-      for (const imgId of collectMediaIdsFromObject(mRec)) {
-        pushPhoto(photoTupleById.get(imgId));
+      if (mRec) {
+        collectMediaRefsFromObject(mRec, mediaIds, inlineMediaObjs);
       }
+    }
+
+    for (const mid of mediaIds) {
+      pushPhoto(photoTupleById.get(mid));
+    }
+    for (const inlineObj of inlineMediaObjs) {
+      pushPhoto(normalizePhotoRecord(inlineObj));
     }
 
     if (collected.length) {
@@ -1069,7 +1153,7 @@ export function buildOpenBiblePhotosIndex(imageRows, entries, ancientById, moder
   }
 
   const payload = {
-    v: 1,
+    v: 2,
     source: 'OpenBible.info / Wikimedia Commons (CC-BY 4.0)',
     totalPhotos,
     placeCount,
@@ -1079,6 +1163,11 @@ export function buildOpenBiblePhotosIndex(imageRows, entries, ancientById, moder
   fs.mkdirSync(path.dirname(outFile), { recursive: true });
   const text = JSON.stringify(payload);
   fs.writeFileSync(outFile, text, 'utf8');
+
+  console.log(
+    `[build-bible-places] Fotos OpenBible válidas (v2): ${totalPhotos} em ${placeCount} locais` +
+    (sampleResolved ? ` | amostra="${sampleResolved[0]}"` : '')
+  );
 
   return {
     totalPhotos,
