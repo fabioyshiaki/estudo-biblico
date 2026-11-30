@@ -41,9 +41,65 @@ const BOOK_NUM_MAP = {
   jude: 65, jud: 65, rev: 66
 };
 
-// Dicionário bíblico EN -> PT (ARA/ARC/NVI) para lugares frequentes, rotas do Êxodo, AT e NT
+// Dicionário bíblico EN -> PT (ARA/ARC/NVI) para lugares frequentes, Jerusalém, tribos, Êxodo, AT e NT
 const PLACE_PT_MAP = {
-  'jerusalem': 'Jerusalém', 'salem': 'Salém', 'jebus': 'Jebus',
+  'jerusalem': 'Jerusalém', 'salem': 'Salém', 'jebus': 'Jebus', 'ariel': 'Ariel',
+  'city of david': 'Cidade de Davi', 'city of god': 'Cidade de Deus',
+  'city of the lord': 'Cidade do Senhor', 'city of judah': 'Cidade de Judá',
+  'city of palms': 'Cidade das Palmeiras', 'daughter of zion': 'Filha de Sião',
+  'daughter zion': 'Filha de Sião', 'daughter of judah': 'Filha de Judá',
+  'daughter judah': 'Filha de Judá', 'the lord is there': 'O Senhor Está Ali',
+  'beyond the river': 'Além do Rio',
+
+  // Marcos, portas, tanques e torres de Jerusalém
+  'angle': 'Ângulo (do Muro)', 'beautiful gate': 'Porta Formosa',
+  'benjamin gate': 'Porta de Benjamim', 'broad wall': 'Muro Largo',
+  'corner gate': 'Porta da Esquina', 'dung gate': 'Porta do Esterco',
+  'refuse gate': 'Porta do Esterco', 'east gate': 'Porta Oriental',
+  'ephraim gate': 'Porta de Efraim', 'fish gate': 'Porta do Peixe',
+  'fountain gate': 'Porta da Fonte', 'horse gate': 'Porta dos Cavalos',
+  'middle gate': 'Porta do Meio', 'muster gate': 'Porta da Guarda',
+  'inspection gate': 'Porta da Inspeção', 'new gate': 'Porta Nova',
+  'north gate': 'Porta do Norte', 'old gate': 'Porta Velha',
+  "people's gate": 'Porta do Povo', 'potsherd gate': 'Porta dos Cacos',
+  'gate of the potsherds': 'Porta dos Cacos', 'prison gate': 'Porta da Prisão',
+  'sheep gate': 'Porta das Ovelhas', 'south gate': 'Porta do Sul',
+  'valley gate': 'Porta do Vale', 'water gate': 'Porta das Águas',
+  'west gate': 'Porta Ocidental', 'gate of yeshanah': 'Porta Velha (Jesana)',
+  'gate of the foundation': 'Porta do Fundamento', 'gate of the guard': 'Porta da Guarda',
+  'east square': 'Praça Oriental', 'second quarter': 'Segundo Bairro',
+  'upper pool': 'Tanque Superior', 'lower pool': 'Tanque Inferior',
+  'old pool': 'Tanque Antigo', "king's pool": 'Tanque do Rei',
+  "solomon's portico": 'Pórtico de Salomão',
+  'house of the forest of lebanon': 'Casa do Bosque do Líbano',
+  'hall of judgment': 'Salão do Julgamento', 'hall of pillars': 'Salão das Colunas',
+  'hall of the throne': 'Salão do Trono', 'tower of the ovens': 'Torre dos Fornos',
+  'tower of the furnaces': 'Torre dos Fornos', 'tower of the hundred': 'Torre dos Cem',
+  'tower of hananel': 'Torre de Hananel', 'tower of david': 'Torre de Davi',
+  'tower of siloam': 'Torre de Siloé', 'dragon spring': 'Fonte do Dragão',
+  'jackal spring': 'Fonte do Chacal', 'way of holiness': 'Caminho Santo',
+  'gareb': 'Garebe', 'goah': 'Goá', 'shaveh': 'Savé', 'valley of shaveh': 'Vale de Savé',
+  'valley of baca': 'Vale de Baca', 'valley of rephaim': 'Vale de Refaim',
+  'valley of hinnom': 'Vale de Hinom', 'valley of the son of hinnom': 'Vale do Filho de Hinom',
+  'valley of jehoshaphat': 'Vale de Josafá', 'valley of decision': 'Vale da Decisão',
+  'valley of elah': 'Vale de Elá', 'valley of eshcol': 'Vale de Escol',
+  'valley of achor': 'Vale de Acor', 'valley of siddim': 'Vale de Sidim',
+  'valley of salt': 'Vale do Sal', 'valley of beracah': 'Vale de Beraca',
+  'valley of slaughter': 'Vale da Matança', 'valley of vision': 'Vale da Visão',
+  "king's valley": 'Vale do Rei', 'millo': 'Milo', 'ophel': 'Ofel',
+  'mortar': 'Mactés', 'parbar': 'Parbar', 'silla': 'Sila', 'shallecheth': 'Salequete',
+  'perez-uzzah': 'Perez-Uzá', 'uzza': 'Uzá', 'garden of uzza': 'Jardim de Uzá',
+  'akeldama': 'Aqueldama', 'field of blood': 'Campo de Sangue',
+  "potter's field": 'Campo do Oleiro', "fuller's field": 'Campo do Lavandeiro',
+  'baal-hamon': 'Baal-Hamom',
+
+  // Tribos e reinos
+  'benjamin': 'Benjamim', 'reuben': 'Rúben', 'simeon': 'Simeão', 'levi': 'Levi',
+  'issachar': 'Issacar', 'zebulun': 'Zebulom', 'joseph': 'José', 'ephraim': 'Efraim',
+  'manasseh': 'Manassés', 'naphtali': 'Naftali', 'gad': 'Gade', 'asher': 'Aser',
+  'kingdom of judah': 'Reino de Judá', 'kingdom of israel': 'Reino de Israel',
+
+  // Cidades e lugares do NT e AT
   'bethlehem': 'Belém', 'ephrath': 'Efrata', 'ephrathah': 'Efrata',
   'nazareth': 'Nazaré', 'capernaum': 'Cafarnaum', 'bethsaida': 'Betsaida',
   'cana': 'Caná', 'chorazin': 'Corazim', 'magdala': 'Magdala', 'dalmanutha': 'Dalmanuta',
@@ -110,16 +166,19 @@ const PLACE_PT_MAP = {
   'phoenicia': 'Fenícia', 'syria': 'Síria', 'aram': 'Arã', 'hamath': 'Hamate',
   'riblah': 'Ribla', 'tadmor': 'Tadmor', 'gebal': 'Gebal', 'arvad': 'Arvade',
 
-  'eden': 'Éden', 'nod': 'Node', 'ararat': 'Ararate', 'shinar': 'Sinar',
-  'babel': 'Babel', 'babylon': 'Babilônia', 'chaldea': 'Caldeia', 'ur': 'Ur',
-  'haran': 'Harã', 'paddan-aram': 'Padã-Arã', 'mesopotamia': 'Mesopotâmia',
-  'carchemish': 'Carquemis', 'nineveh': 'Nínive', 'assyria': 'Assíria',
-  'calah': 'Calá', 'asshur': 'Assur', 'gozan': 'Gozã', 'habor': 'Habor',
+  'eden': 'Éden', 'nod': 'Node', 'ararat': 'Ararate', 'armenia': 'Armênia',
+  'shinar': 'Sinar', 'babel': 'Babel', 'babylon': 'Babilônia', 'babylonia': 'Babilônia',
+  'chaldea': 'Caldeia', 'ur': 'Ur', 'haran': 'Harã', 'paddan-aram': 'Padã-Arã',
+  'mesopotamia': 'Mesopotâmia', 'carchemish': 'Carquemis', 'nineveh': 'Nínive',
+  'assyria': 'Assíria', 'calah': 'Calá', 'asshur': 'Assur', 'gozan': 'Gozã', 'habor': 'Habor',
   'persia': 'Pérsia', 'media': 'Média', 'elam': 'Elão', 'susa': 'Susã', 'shushan': 'Susã',
   'ecbatana': 'Ecbatana', 'achmetha': 'Acmeta', 'chebar': 'Quebar',
   'arabia': 'Arábia', 'sheba': 'Sabá', 'dedan': 'Dedã', 'kedar': 'Quedar',
   'ophir': 'Ofir', 'cush': 'Cuxe', 'ethiopia': 'Etiópia', 'libya': 'Líbia',
   'cyrene': 'Cirene', 'alexandria': 'Alexandria', 'tarshish': 'Társis', 'kittim': 'Quitim',
+  'palestine': 'Palestina', 'west bank': 'Cisjordânia', 'gaza strip': 'Faixa de Gaza',
+  'turkey': 'Turquia', 'anatolia': 'Anatólia', 'iraq': 'Iraque', 'iran': 'Irã',
+  'saudi arabia': 'Arábia Saudita', 'yemen': 'Iêmen', 'sudan': 'Sudão',
 
   'antioch': 'Antioquia', 'pisidian antioch': 'Antioquia da Pisídia',
   'tarsus': 'Tarso', 'cyprus': 'Chipre', 'salamis': 'Salamina', 'paphos': 'Pafos',
@@ -143,7 +202,7 @@ const PLACE_PT_MAP = {
   'phoenix': 'Fenice', 'cauda': 'Cauda', 'clauda': 'Cauda', 'salmone': 'Salmone',
   'malta': 'Malta', 'melita': 'Malta', 'syracuse': 'Siracusa', 'rhegium': 'Régio',
   'puteoli': 'Putéoli', 'forum of appius': 'Praça de Ápio', 'three taverns': 'Três Vendas',
-  'rome': 'Roma', 'italy': 'Itália', 'spain': 'Espanha', 'ptolemais': 'Ptolemaida',
+  'rome': 'Roma', 'italy': 'Itália', 'sicily': 'Sicília', 'spain': 'Espanha', 'ptolemais': 'Ptolemaida',
 
   'jordan': 'Rio Jordão', 'jordan river': 'Rio Jordão', 'river jordan': 'Rio Jordão',
   'euphrates': 'Rio Eufrates', 'tigris': 'Rio Tigre', 'hiddekel': 'Hidequel',
@@ -155,8 +214,331 @@ const PLACE_PT_MAP = {
   'mount sinai': 'Monte Sinai', 'mount horeb': 'Monte Horebe',
   'mount carmel': 'Monte Carmelo', 'mount hermon': 'Monte Hermom',
   'mount tabor': 'Monte Tabor', 'mount nebo': 'Monte Nebo', 'mount hor': 'Monte Hor',
-  'mount zion': 'Monte Sião', 'zion': 'Sião', 'moriah': 'Moriá', 'mount moriah': 'Monte Moriá'
+  'mount zion': 'Monte Sião', 'zion': 'Sião', 'moriah': 'Moriá', 'mount moriah': 'Monte Moriá',
+  'david': 'Davi', 'solomon': 'Salomão', 'moses': 'Moisés', 'jacob': 'Jacó',
+  'abraham': 'Abraão', 'isaac': 'Isaque', 'joshua': 'Josué', 'elijah': 'Elias',
+  'elisha': 'Eliseu', 'samuel': 'Samuel', 'saul': 'Saul', 'jonathan': 'Jônatas',
+  'hezekiah': 'Ezequias', 'josiah': 'Josias', 'nehemiah': 'Neemias', 'ezra': 'Esdras',
+  'isaiah': 'Isaías', 'jeremiah': 'Jeremias', 'ezekiel': 'Ezequiel', 'daniel': 'Daniel',
+  'paul': 'Paulo', 'peter': 'Pedro', 'john': 'João', 'jesus': 'Jesus', 'herod': 'Herodes'
 };
+
+// Qualificadores comuns entre parênteses (ex.: Benjamin (Territory) -> Benjamim (Território))
+const PAREN_QUALIFIER_PT = {
+  'territory': 'Território',
+  'tribe': 'Tribo',
+  'region': 'Região',
+  'kingdom': 'Reino',
+  'province': 'Província',
+  'district': 'Distrito',
+  'city': 'Cidade',
+  'town': 'Cidade',
+  'village': 'Aldeia',
+  'settlement': 'Localidade',
+  'river': 'Rio',
+  'brook': 'Ribeiro',
+  'stream': 'Riacho',
+  'wadi': 'Wadi',
+  'mount': 'Monte',
+  'mountain': 'Monte',
+  'hill': 'Colina',
+  'valley': 'Vale',
+  'plain': 'Planície',
+  'desert': 'Deserto',
+  'wilderness': 'Deserto',
+  'sea': 'Mar',
+  'lake': 'Lago',
+  'pool': 'Tanque',
+  'spring': 'Fonte',
+  'well': 'Poço',
+  'gate': 'Porta',
+  'wall': 'Muro',
+  'tower': 'Torre',
+  'island': 'Ilha',
+  'garden': 'Jardim',
+  'forest': 'Bosque',
+  'field': 'Campo',
+  'people': 'Povo',
+  'land': 'Terra',
+  'north': 'Norte',
+  'south': 'Sul',
+  'east': 'Leste',
+  'west': 'Oeste',
+  'upper': 'Superior',
+  'lower': 'Inferior',
+  'ancient': 'Antigo',
+  'modern': 'Moderno'
+};
+
+// Adjetivos ingleses usados antes de substantivos (concordância masculino / feminino)
+const ADJECTIVE_PT = {
+  'east': { m: 'Oriental', f: 'Oriental' },
+  'eastern': { m: 'Oriental', f: 'Oriental' },
+  'west': { m: 'Ocidental', f: 'Ocidental' },
+  'western': { m: 'Ocidental', f: 'Ocidental' },
+  'north': { m: 'do Norte', f: 'do Norte' },
+  'northern': { m: 'do Norte', f: 'do Norte' },
+  'south': { m: 'do Sul', f: 'do Sul' },
+  'southern': { m: 'do Sul', f: 'do Sul' },
+  'new': { m: 'Novo', f: 'Nova' },
+  'old': { m: 'Antigo', f: 'Velha' },
+  'ancient': { m: 'Antigo', f: 'Antiga' },
+  'upper': { m: 'Superior', f: 'Superior' },
+  'lower': { m: 'Inferior', f: 'Inferior' },
+  'middle': { m: 'do Meio', f: 'do Meio' },
+  'inner': { m: 'Interno', f: 'Interna' },
+  'outer': { m: 'Externo', f: 'Externa' },
+  'great': { m: 'Grande', f: 'Grande' },
+  'big': { m: 'Grande', f: 'Grande' },
+  'little': { m: 'Pequeno', f: 'Pequena' },
+  'small': { m: 'Pequeno', f: 'Pequena' },
+  'broad': { m: 'Largo', f: 'Larga' },
+  'wide': { m: 'Largo', f: 'Larga' },
+  'long': { m: 'Longo', f: 'Longa' },
+  'high': { m: 'Alto', f: 'Alta' },
+  'deep': { m: 'Profundo', f: 'Profunda' },
+  'beautiful': { m: 'Formoso', f: 'Formosa' },
+  'fair': { m: 'Bom', f: 'Boa' },
+  'good': { m: 'Bom', f: 'Boa' },
+  'holy': { m: 'Santo', f: 'Santa' },
+  'sacred': { m: 'Sagrado', f: 'Sagrada' },
+  'royal': { m: 'Real', f: 'Real' },
+  'golden': { m: 'Dourado', f: 'Dourada' },
+  'first': { m: 'Primeiro', f: 'Primeira' },
+  'second': { m: 'Segundo', f: 'Segunda' },
+  'third': { m: 'Terceiro', f: 'Terceira' },
+  'red': { m: 'Vermelho', f: 'Vermelha' },
+  'dead': { m: 'Morto', f: 'Morta' },
+  'salt': { m: 'Salgado', f: 'Salgada' },
+  'white': { m: 'Branco', f: 'Branca' },
+  'black': { m: 'Negro', f: 'Negra' },
+  'dry': { m: 'Seco', f: 'Seca' }
+};
+
+// Substantivos ingleses usados como modificadores (ex.: Fish Gate -> Porta do Peixe)
+const NOUN_MODIFIER_PT = {
+  'fish': 'do Peixe',
+  'sheep': 'das Ovelhas',
+  'horse': 'dos Cavalos',
+  'water': 'das Águas',
+  'valley': 'do Vale',
+  'corner': 'da Esquina',
+  'dung': 'do Esterco',
+  'refuse': 'do Esterco',
+  'fountain': 'da Fonte',
+  'prison': 'da Prisão',
+  'guard': 'da Guarda',
+  'muster': 'da Guarda',
+  'inspection': 'da Inspeção',
+  'potsherd': 'dos Cacos',
+  'potsherds': 'dos Cacos',
+  'foundation': 'do Fundamento',
+  'dragon': 'do Dragão',
+  'jackal': 'do Chacal',
+  'ovens': 'dos Fornos',
+  'furnaces': 'dos Fornos',
+  'pillars': 'das Colunas',
+  'judgment': 'do Julgamento',
+  'throne': 'do Trono',
+  'king': 'do Rei',
+  'queen': 'da Rainha',
+  'lord': 'do Senhor',
+  'god': 'de Deus',
+  'people': 'do Povo',
+  'potter': 'do Oleiro',
+  'fuller': 'do Lavandeiro',
+  'blood': 'de Sangue',
+  'holiness': 'da Santidade',
+  'slaughter': 'da Matança',
+  'vision': 'da Visão',
+  'decision': 'da Decisão',
+  'salt': 'do Sal',
+  'palms': 'das Palmeiras',
+  'olives': 'das Oliveiras',
+  'cedars': 'dos Cedros',
+  'shepherds': 'dos Pastores'
+};
+
+// Palavras comuns em inglês protegidas contra transliteração fonética cega
+const COMMON_ENGLISH_WORD_PT = {
+  'kingdom': 'Reino',
+  'empire': 'Império',
+  'territory': 'Território',
+  'region': 'Região',
+  'province': 'Província',
+  'district': 'Distrito',
+  'tribe': 'Tribo',
+  'city': 'Cidade',
+  'town': 'Cidade',
+  'village': 'Aldeia',
+  'gate': 'Porta',
+  'wall': 'Muro',
+  'pool': 'Tanque',
+  'tower': 'Torre',
+  'square': 'Praça',
+  'quarter': 'Bairro',
+  'portico': 'Pórtico',
+  'court': 'Átrio',
+  'hall': 'Salão',
+  'house': 'Casa',
+  'temple': 'Templo',
+  'altar': 'Altar',
+  'pillar': 'Coluna',
+  'pillars': 'Colunas',
+  'tomb': 'Túmulo',
+  'cave': 'Caverna',
+  'rock': 'Rocha',
+  'cliff': 'Penhasco',
+  'hill': 'Colina',
+  'hills': 'Colinas',
+  'mount': 'Monte',
+  'mountain': 'Monte',
+  'mountains': 'Montes',
+  'valley': 'Vale',
+  'plain': 'Planície',
+  'plains': 'Campinas',
+  'desert': 'Deserto',
+  'wilderness': 'Deserto',
+  'river': 'Rio',
+  'brook': 'Ribeiro',
+  'stream': 'Riacho',
+  'sea': 'Mar',
+  'lake': 'Lago',
+  'waters': 'Águas',
+  'spring': 'Fonte',
+  'fountain': 'Fonte',
+  'well': 'Poço',
+  'field': 'Campo',
+  'forest': 'Bosque',
+  'garden': 'Jardim',
+  'road': 'Estrada',
+  'way': 'Caminho',
+  'path': 'Caminho',
+  'pass': 'Passagem',
+  'ascent': 'Subida',
+  'ford': 'Vau',
+  'fords': 'Vaus',
+  'island': 'Ilha',
+  'peninsula': 'Península',
+  'cape': 'Cabo',
+  'gulf': 'Golfo',
+  'bay': 'Baía',
+  'harbor': 'Porto',
+  'port': 'Porto',
+  'coast': 'Costa',
+  'border': 'Fronteira',
+  'land': 'Terra',
+  'fortress': 'Fortaleza',
+  'citadel': 'Cidadela',
+  'camp': 'Acampamento',
+  'bridge': 'Ponte',
+  'street': 'Rua',
+  'market': 'Mercado',
+  'stone': 'Pedra',
+  'oak': 'Carvalho',
+  'tree': 'Árvore',
+  'heights': 'Alturas',
+  'slopes': 'Encostas',
+  'ridge': 'Cordilheira',
+  'range': 'Cordilheira',
+  'plateau': 'Planalto',
+  'oasis': 'Oásis',
+  'angle': 'Ângulo',
+  'broad': 'Largo',
+  'beautiful': 'Formosa',
+  'fish': 'Peixe',
+  'sheep': 'Ovelhas',
+  'horse': 'Cavalo',
+  'water': 'Água',
+  'corner': 'Esquina',
+  'dung': 'Esterco',
+  'prison': 'Prisão',
+  'guard': 'Guarda',
+  'foundation': 'Fundamento',
+  'lord': 'Senhor',
+  'god': 'Deus',
+  'king': 'Rei',
+  'queen': 'Rainha',
+  'daughter': 'Filha',
+  'son': 'Filho',
+  'people': 'Povo',
+  'north': 'Norte',
+  'south': 'Sul',
+  'east': 'Leste',
+  'west': 'Oeste',
+  'upper': 'Superior',
+  'lower': 'Inferior',
+  'middle': 'Meio',
+  'new': 'Novo',
+  'old': 'Antigo',
+  'great': 'Grande',
+  'little': 'Pequeno',
+  'holy': 'Santo',
+  'royal': 'Real',
+  'second': 'Segundo',
+  'first': 'Primeiro',
+  'third': 'Terceiro',
+  'three': 'Três',
+  'seven': 'Sete'
+};
+
+// Sufixos ingleses para inversão estrutural (ex.: X Gate -> Porta de X)
+const SUFFIX_RULES = [
+  { re: /^(.+?)\s+gate$/i, pt: 'Porta', gender: 'f' },
+  { re: /^(.+?)\s+wall$/i, pt: 'Muro', gender: 'm' },
+  { re: /^(.+?)\s+pool$/i, pt: 'Tanque', gender: 'm' },
+  { re: /^(.+?)\s+tower$/i, pt: 'Torre', gender: 'f' },
+  { re: /^(.+?)\s+square$/i, pt: 'Praça', gender: 'f' },
+  { re: /^(.+?)\s+quarter$/i, pt: 'Bairro', gender: 'm' },
+  { re: /^(.+?)\s+portico$/i, pt: 'Pórtico', gender: 'm' },
+  { re: /^(.+?)\s+hill$/i, pt: 'Colina', gender: 'f' },
+  { re: /^(.+?)\s+(?:mountain|mount)$/i, pt: 'Monte', gender: 'm' },
+  { re: /^(.+?)\s+valley$/i, pt: 'Vale', gender: 'm' },
+  { re: /^(.+?)\s+plain$/i, pt: 'Planície', gender: 'f' },
+  { re: /^(.+?)\s+plains$/i, pt: 'Campinas', gender: 'f' },
+  { re: /^(.+?)\s+(?:desert|wilderness)$/i, pt: 'Deserto', gender: 'm' },
+  { re: /^(.+?)\s+river$/i, pt: 'Rio', gender: 'm', directName: true },
+  { re: /^(.+?)\s+brook$/i, pt: 'Ribeiro', gender: 'm' },
+  { re: /^(.+?)\s+stream$/i, pt: 'Riacho', gender: 'm' },
+  { re: /^(.+?)\s+sea$/i, pt: 'Mar', gender: 'm' },
+  { re: /^(.+?)\s+lake$/i, pt: 'Lago', gender: 'm' },
+  { re: /^(.+?)\s+(?:spring|fountain)$/i, pt: 'Fonte', gender: 'f' },
+  { re: /^(.+?)\s+well$/i, pt: 'Poço', gender: 'm' },
+  { re: /^(.+?)\s+cave$/i, pt: 'Caverna', gender: 'f' },
+  { re: /^(.+?)\s+rock$/i, pt: 'Rocha', gender: 'f' },
+  { re: /^(.+?)\s+field$/i, pt: 'Campo', gender: 'm' },
+  { re: /^(.+?)\s+forest$/i, pt: 'Bosque', gender: 'm' },
+  { re: /^(.+?)\s+garden$/i, pt: 'Jardim', gender: 'm' },
+  { re: /^(.+?)\s+road$/i, pt: 'Estrada', gender: 'f' },
+  { re: /^(.+?)\s+way$/i, pt: 'Caminho', gender: 'm' },
+  { re: /^(.+?)\s+pass$/i, pt: 'Passagem', gender: 'f' },
+  { re: /^(.+?)\s+ford$/i, pt: 'Vau', gender: 'm' },
+  { re: /^(.+?)\s+island$/i, pt: 'Ilha', gender: 'f' },
+  { re: /^(.+?)\s+peninsula$/i, pt: 'Península', gender: 'f' },
+  { re: /^(.+?)\s+gulf$/i, pt: 'Golfo', gender: 'm' },
+  { re: /^(.+?)\s+bay$/i, pt: 'Baía', gender: 'f' },
+  { re: /^(.+?)\s+territory$/i, pt: 'Território', gender: 'm' },
+  { re: /^(.+?)\s+kingdom$/i, pt: 'Reino', gender: 'm' },
+  { re: /^(.+?)\s+province$/i, pt: 'Província', gender: 'f' },
+  { re: /^(.+?)\s+region$/i, pt: 'Região', gender: 'f' },
+  { re: /^(.+?)\s+district$/i, pt: 'Distrito', gender: 'm' },
+  { re: /^(.+?)\s+fortress$/i, pt: 'Fortaleza', gender: 'f' },
+  { re: /^(.+?)\s+citadel$/i, pt: 'Cidadela', gender: 'f' },
+  { re: /^(.+?)\s+altar$/i, pt: 'Altar', gender: 'm' },
+  { re: /^(.+?)\s+temple$/i, pt: 'Templo', gender: 'm' },
+  { re: /^(.+?)\s+house$/i, pt: 'Casa', gender: 'f' },
+  { re: /^(.+?)\s+hall$/i, pt: 'Salão', gender: 'm' },
+  { re: /^(.+?)\s+tomb$/i, pt: 'Túmulo', gender: 'm' },
+  { re: /^(.+?)\s+camp$/i, pt: 'Acampamento', gender: 'm' },
+  { re: /^(.+?)\s+bridge$/i, pt: 'Ponte', gender: 'f' },
+  { re: /^(.+?)\s+street$/i, pt: 'Rua', gender: 'f' },
+  { re: /^(.+?)\s+stone$/i, pt: 'Pedra', gender: 'f' },
+  { re: /^(.+?)\s+oak$/i, pt: 'Carvalho', gender: 'm' },
+  { re: /^(.+?)\s+heights$/i, pt: 'Alturas', gender: 'f' },
+  { re: /^(.+?)\s+(?:ridge|range)$/i, pt: 'Cordilheira', gender: 'f' },
+  { re: /^(.+?)\s+plateau$/i, pt: 'Planalto', gender: 'm' },
+  { re: /^(.+?)\s+oasis$/i, pt: 'Oásis', gender: 'm' }
+];
 
 // Mapeamento canônico de feição geográfica -> { code, labelPt }
 const FEATURE_TYPE_DEFS = [
@@ -174,7 +556,6 @@ const FEATURE_TYPE_DEFS = [
   { code: 'road', labelPt: 'Caminho / Estrada', match: ['road', 'way', 'route', 'path', 'ascent'] }
 ];
 
-// Reforço hierárquico curado (só aplicado quando a base não trouxer um part-of explícito)
 const CURATED_PART_OF_FALLBACK = {
   'nazareth': 'Galilee',
   'capernaum': 'Galilee',
@@ -265,8 +646,17 @@ function normalizeKey(str) {
     .trim();
 }
 
+function isInternalRecordId(str) {
+  const clean = String(str || '').trim();
+  if (!clean) return true;
+  if (/^rec[a-z0-9]{11,}$/i.test(clean)) return true;
+  if (/^[a-z0-9]{15,}$/i.test(clean) && /\d/.test(clean) && /[a-z]/i.test(clean)) return true;
+  return false;
+}
+
 function cleanFriendlyName(raw) {
   return String(raw || '')
+    .replace(/<[^>]*>/g, ' ')
     .replace(/\s+\d+$/, '')
     .replace(/_/g, ' ')
     .replace(/\s+/g, ' ')
@@ -285,11 +675,11 @@ function asStringArray(val) {
         }
         return '';
       })
-      .filter(Boolean);
+      .filter((s) => s && !isInternalRecordId(s));
   }
   if (typeof val === 'string') {
     const clean = val.trim();
-    return clean ? [clean] : [];
+    return clean && !isInternalRecordId(clean) ? [clean] : [];
   }
   return [];
 }
@@ -314,6 +704,7 @@ function transliterateWordToPt(word) {
   if (!clean) return '';
   const low = clean.toLowerCase();
   if (PLACE_PT_MAP[low]) return PLACE_PT_MAP[low];
+  if (COMMON_ENGLISH_WORD_PT[low]) return COMMON_ENGLISH_WORD_PT[low];
 
   if (clean.includes('-')) {
     const parts = clean.split('-');
@@ -367,43 +758,133 @@ function transliterateWordToPt(word) {
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
-function translatePlaceNameToPt(rawName) {
+function translatePlaceNameToPt(rawName, depth = 0) {
   const clean = cleanFriendlyName(rawName);
   if (!clean) return '';
   const low = clean.toLowerCase();
   if (PLACE_PT_MAP[low]) return PLACE_PT_MAP[low];
+  if (COMMON_ENGLISH_WORD_PT[low]) return COMMON_ENGLISH_WORD_PT[low];
+  if (depth > 4) return clean;
 
+  // 1. Qualificador entre parênteses (ex.: Benjamin (Territory) -> Benjamim (Território))
+  const parenM = /^(.+?)\s*\(([^)]+)\)$/.exec(clean);
+  if (parenM && parenM[1] && parenM[2]) {
+    const mainPt = translatePlaceNameToPt(parenM[1], depth + 1);
+    const qualLow = parenM[2].trim().toLowerCase();
+    const qualPt = PAREN_QUALIFIER_PT[qualLow] || translatePlaceNameToPt(parenM[2], depth + 1);
+    return `${mainPt} (${qualPt})`;
+  }
+
+  // 2. Possessivo inglês com 's (ex.: Solomon's Portico -> Pórtico de Salomão)
+  const possM = /^([A-Za-z-]+)'s\s+(.+)$/i.exec(clean);
+  if (possM && possM[1] && possM[2]) {
+    const ownerLow = possM[1].toLowerCase();
+    const nounPt = translatePlaceNameToPt(possM[2], depth + 1);
+    const ownerPt = NOUN_MODIFIER_PT[ownerLow]
+      ? NOUN_MODIFIER_PT[ownerLow]
+      : `de ${translatePlaceNameToPt(possM[1], depth + 1)}`;
+    return `${nounPt} ${ownerPt}`;
+  }
+
+  // 3. Prefixos estruturais em inglês (ex.: Kingdom of Judah -> Reino de Judá)
   const prefixPatterns = [
+    [/^kingdom\s+of\s+(.+)$/i, 'Reino de '],
+    [/^empire\s+of\s+(.+)$/i, 'Império de '],
+    [/^province\s+of\s+(.+)$/i, 'Província de '],
+    [/^region\s+of\s+(.+)$/i, 'Região de '],
+    [/^territory\s+of\s+(.+)$/i, 'Território de '],
+    [/^district\s+of\s+(.+)$/i, 'Distrito de '],
+    [/^tribe\s+of\s+(.+)$/i, 'Tribo de '],
+    [/^city\s+of\s+the\s+(.+)$/i, 'Cidade do '],
+    [/^city\s+of\s+(.+)$/i, 'Cidade de '],
+    [/^town\s+of\s+(.+)$/i, 'Cidade de '],
+    [/^village\s+of\s+(.+)$/i, 'Aldeia de '],
+    [/^house\s+of\s+the\s+(.+)$/i, 'Casa do '],
+    [/^house\s+of\s+(.+)$/i, 'Casa de '],
+    [/^hall\s+of\s+the\s+(.+)$/i, 'Salão do '],
+    [/^hall\s+of\s+(.+)$/i, 'Salão de '],
+    [/^tower\s+of\s+the\s+(.+)$/i, 'Torre dos '],
+    [/^tower\s+of\s+(.+)$/i, 'Torre de '],
+    [/^wall\s+of\s+(.+)$/i, 'Muro de '],
+    [/^gate\s+of\s+the\s+(.+)$/i, 'Porta da '],
+    [/^gate\s+of\s+(.+)$/i, 'Porta de '],
+    [/^garden\s+of\s+(.+)$/i, 'Jardim de '],
+    [/^field\s+of\s+(.+)$/i, 'Campo de '],
+    [/^forest\s+of\s+(.+)$/i, 'Bosque de '],
+    [/^cave\s+of\s+(.+)$/i, 'Caverna de '],
+    [/^rock\s+of\s+(.+)$/i, 'Rocha de '],
+    [/^cliff\s+of\s+(.+)$/i, 'Penhasco de '],
+    [/^altar\s+of\s+(.+)$/i, 'Altar de '],
+    [/^pillar\s+of\s+(.+)$/i, 'Coluna de '],
+    [/^tomb\s+of\s+(.+)$/i, 'Túmulo de '],
+    [/^camp\s+of\s+(.+)$/i, 'Acampamento de '],
     [/^(?:mount|mt\.?)\s+(.+)$/i, 'Monte '],
+    [/^mountains\s+of\s+(.+)$/i, 'Montes de '],
+    [/^hill\s+country\s+of\s+(.+)$/i, 'Região Montanhosa de '],
+    [/^hills\s+of\s+(.+)$/i, 'Colinas de '],
+    [/^hill\s+of\s+(.+)$/i, 'Colina de '],
     [/^wilderness\s+of\s+(.+)$/i, 'Deserto de '],
     [/^desert\s+of\s+(.+)$/i, 'Deserto de '],
     [/^valley\s+of\s+(.+)$/i, 'Vale de '],
     [/^brook\s+(?:of\s+)?(.+)$/i, 'Ribeiro de '],
     [/^river\s+(?:of\s+)?(.+)$/i, 'Rio '],
+    [/^stream\s+of\s+(.+)$/i, 'Riacho de '],
     [/^sea\s+of\s+(.+)$/i, 'Mar de '],
+    [/^lake\s+of\s+(.+)$/i, 'Lago de '],
     [/^waters\s+of\s+(.+)$/i, 'Águas de '],
+    [/^gulf\s+of\s+(.+)$/i, 'Golfo de '],
+    [/^bay\s+of\s+(.+)$/i, 'Baía de '],
     [/^land\s+of\s+(.+)$/i, 'Terra de '],
     [/^plain\s+of\s+(.+)$/i, 'Planície de '],
     [/^plains\s+of\s+(.+)$/i, 'Campinas de '],
-    [/^hill\s+of\s+(.+)$/i, 'Colina de '],
     [/^pool\s+of\s+(.+)$/i, 'Tanque de '],
-    [/^gate\s+of\s+(.+)$/i, 'Porta de '],
     [/^well\s+of\s+(.+)$/i, 'Poço de '],
-    [/^spring\s+of\s+(.+)$/i, 'Fonte de '],
+    [/^(?:spring|fountain)\s+of\s+(.+)$/i, 'Fonte de '],
     [/^ascent\s+of\s+(.+)$/i, 'Subida de '],
+    [/^pass\s+of\s+(.+)$/i, 'Passagem de '],
+    [/^fords\s+of\s+(.+)$/i, 'Vaus de '],
+    [/^ford\s+of\s+(.+)$/i, 'Vau de '],
     [/^way\s+of\s+(.+)$/i, 'Caminho de '],
+    [/^road\s+(?:to|of)\s+(.+)$/i, 'Estrada de '],
     [/^border\s+of\s+(.+)$/i, 'Fronteira de '],
     [/^coast\s+of\s+(.+)$/i, 'Costa de '],
-    [/^island\s+of\s+(.+)$/i, 'Ilha de ']
+    [/^island\s+of\s+(.+)$/i, 'Ilha de '],
+    [/^daughter\s+(?:of\s+)?(.+)$/i, 'Filha de '],
+    [/^heights\s+of\s+(.+)$/i, 'Alturas de '],
+    [/^slopes\s+of\s+(.+)$/i, 'Encostas de '],
+    [/^(?:oak|terebinth)\s+of\s+(.+)$/i, 'Carvalho de '],
+    [/^stone\s+of\s+(.+)$/i, 'Pedra de '],
+    [/^high\s+place\s+of\s+(.+)$/i, 'Lugar Alto de '],
+    [/^threshing\s+floor\s+of\s+(.+)$/i, 'Eira de ']
   ];
 
   for (const [re, ptPrefix] of prefixPatterns) {
     const m = re.exec(clean);
     if (m && m[1]) {
-      return `${ptPrefix}${translatePlaceNameToPt(m[1])}`;
+      const rest = m[1].replace(/^the\s+/i, '').trim();
+      return `${ptPrefix}${translatePlaceNameToPt(rest, depth + 1)}`;
     }
   }
 
+  // 4. Sufixos estruturais em inglês com inversão (ex.: Beautiful Gate -> Porta Formosa, Broad Wall -> Muro Largo)
+  for (const rule of SUFFIX_RULES) {
+    const m = rule.re.exec(clean);
+    if (!m || !m[1]) continue;
+    const leftRaw = m[1].trim();
+    const leftLow = leftRaw.toLowerCase();
+
+    if (ADJECTIVE_PT[leftLow]) {
+      const adj = ADJECTIVE_PT[leftLow][rule.gender] || ADJECTIVE_PT[leftLow].m;
+      return `${rule.pt} ${adj}`;
+    }
+    if (NOUN_MODIFIER_PT[leftLow]) {
+      return `${rule.pt} ${NOUN_MODIFIER_PT[leftLow]}`;
+    }
+    const leftPt = translatePlaceNameToPt(leftRaw, depth + 1);
+    return rule.directName ? `${rule.pt} ${leftPt}` : `${rule.pt} de ${leftPt}`;
+  }
+
+  // 5. Expressões compostas restantes
   if (clean.includes(' ')) {
     const stopWords = new Set(['of', 'the', 'in', 'by', 'at', 'near', 'and']);
     return clean
@@ -421,6 +902,73 @@ function translatePlaceNameToPt(rawName) {
   }
 
   return transliterateWordToPt(clean);
+}
+
+function cleanAndTranslateSpatialText(raw, modifier = '') {
+  let clean = cleanFriendlyName(raw);
+  if (!clean || /^unknown\s+location$/i.test(clean) || /^unidentifiable$/i.test(clean)) {
+    return '';
+  }
+
+  const withinM = /^within\s+([\d.,]+)\s*(km|miles?|m)\s+of\s+(.+)$/i.exec(clean);
+  if (withinM) {
+    const unit = /^mile/i.test(withinM[2]) ? 'milhas' : withinM[2].toLowerCase();
+    return `a até ${withinM[1]} ${unit} de ${translatePlaceNameToPt(withinM[3])}`;
+  }
+
+  const modLow = String(modifier || '').trim().toLowerCase();
+  const inM = /^(?:in|inside)\s+(?:the\s+)?(.+)$/i.exec(clean);
+  if (inM) {
+    const targetPt = translatePlaceNameToPt(inM[1]);
+    return modLow === '<' ? targetPt : `em ${targetPt}`;
+  }
+
+  const nearM = /^(?:near|close\s+to)\s+(?:the\s+)?(.+)$/i.exec(clean);
+  if (nearM) {
+    const targetPt = translatePlaceNameToPt(nearM[1]);
+    return modLow === 'near' ? targetPt : `próximo a ${targetPt}`;
+  }
+
+  const alongM = /^along\s+(?:the\s+)?(.+)$/i.exec(clean);
+  if (alongM) {
+    const targetPt = translatePlaceNameToPt(alongM[1]);
+    return modLow === 'along' ? targetPt : `ao longo de ${targetPt}`;
+  }
+
+  const onM = /^on\s+(?:the\s+)?(.+)$/i.exec(clean);
+  if (onM) {
+    const targetPt = translatePlaceNameToPt(onM[1]);
+    return modLow === 'on' ? targetPt : `sobre ${targetPt}`;
+  }
+
+  const dirM = /^(north|south|east|west|northeast|northwest|southeast|southwest)\s+of\s+(?:the\s+)?(.+)$/i.exec(clean);
+  if (dirM) {
+    const dirMap = {
+      north: 'ao norte de',
+      south: 'ao sul de',
+      east: 'a leste de',
+      west: 'a oeste de',
+      northeast: 'a nordeste de',
+      northwest: 'a noroeste de',
+      southeast: 'a sudeste de',
+      southwest: 'a sudoeste de'
+    };
+    const ptDir = dirMap[dirM[1].toLowerCase()] || 'próximo a';
+    return `${ptDir} ${translatePlaceNameToPt(dirM[2])}`;
+  }
+
+  const betweenM = /^between\s+(.+?)\s+and\s+(.+)$/i.exec(clean);
+  if (betweenM) {
+    return `entre ${translatePlaceNameToPt(betweenM[1])} e ${translatePlaceNameToPt(betweenM[2])}`;
+  }
+
+  // Preserva topônimos arqueológicos modernos (Tell, Khirbet, Wadi, Ein, Horvat), traduzindo apenas lugares conhecidos
+  const low = clean.toLowerCase();
+  if (PLACE_PT_MAP[low]) return PLACE_PT_MAP[low];
+  if (/^(?:tell|tel|khirbet|kh\.|hirbet|wadi|ein|ain|horvat|ras|jebel|deir|beit|beir|umm|qasr|birket|sheikh|abu)\b/i.test(clean)) {
+    return clean;
+  }
+  return translatePlaceNameToPt(clean);
 }
 
 function classifyFeatureType(rawTypes, fallbackName = '') {
@@ -487,7 +1035,6 @@ function parseLonLatValue(val) {
     if (Number.isFinite(lat) && Number.isFinite(lng) && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) {
       return { lat, lng };
     }
-    return null;
   }
   if (typeof val === 'object') {
     const lat = Number(val.lat ?? val.latitude);
@@ -850,7 +1397,7 @@ async function buildDataset() {
       return { pt: pt || null, modernId };
     }
 
-    // 1. Constrói registros-base a partir do OpenBible.info (incluindo confiança, candidatas e sítios modernos)
+    // 1. Constrói registros-base a partir do OpenBible.info
     const entries = [];
     const chapters = {};
     const entryIndicesByNormName = new Map();
@@ -871,7 +1418,7 @@ async function buildDataset() {
       if (!coords) continue;
 
       const nameEn = cleanFriendlyName(a.friendly_id || a.name || '');
-      if (!nameEn) continue;
+      if (!nameEn || isInternalRecordId(nameEn)) continue;
 
       const namePt = translatePlaceNameToPt(nameEn) || nameEn;
       const ft = classifyFeatureType(a.types, nameEn);
@@ -889,6 +1436,21 @@ async function buildDataset() {
         primaryModernId: modernId
       });
 
+      const cleanModernName = cleanAndTranslateSpatialText(identInfo.modernName, identInfo.modifier);
+      const cleanCandidates = (Array.isArray(identInfo.candidates) ? identInfo.candidates : []).map((cand) => {
+        const cMod = cand[4] || '';
+        const cNamePt = cleanAndTranslateSpatialText(cand[0], cMod) || cleanFriendlyName(cand[0]);
+        const clearMod = /^(?:a até|em |próximo a|ao longo de|sobre |ao norte|ao sul|a leste|a oeste|a nordeste|a noroeste|a sudeste|a sudoeste|entre )/i.test(cNamePt);
+        return [
+          cNamePt,
+          cand[1],
+          cand[2],
+          cand[3],
+          clearMod ? '' : cMod,
+          cand[5] || 0
+        ];
+      });
+
       const extLinks = {};
       if (a.id && a.url_slug) {
         extLinks.ob = `${a.id}/${a.url_slug}`;
@@ -901,13 +1463,14 @@ async function buildDataset() {
       const aliasSet = new Set();
       const addAlias = (raw) => {
         const clean = cleanFriendlyName(raw);
-        if (!clean) return;
+        if (!clean || isInternalRecordId(clean)) return;
         const norm = normalizeKey(clean);
         if (!norm || norm === normalizeKey(namePt) || norm === normalizeKey(nameEn)) return;
-        aliasSet.add(clean);
         const ptForm = translatePlaceNameToPt(clean);
-        if (ptForm && normalizeKey(ptForm) !== normalizeKey(namePt) && normalizeKey(ptForm) !== norm) {
+        if (ptForm && normalizeKey(ptForm) !== normalizeKey(namePt)) {
           aliasSet.add(ptForm);
+        } else {
+          aliasSet.add(clean);
         }
       };
 
@@ -955,11 +1518,13 @@ async function buildDataset() {
         precision: '',
         confidence: identInfo.confidence,
         trend: identInfo.trend,
-        modernName: identInfo.modernName,
-        modifier: identInfo.modifier,
+        modernName: cleanModernName,
+        modifier: /^(?:a até|em |próximo a|ao longo de|sobre |ao norte|ao sul|a leste|a oeste|entre )/i.test(cleanModernName)
+          ? ''
+          : identInfo.modifier,
         radiusMeters: identInfo.radiusMeters,
         sourceCount: identInfo.sourceCount,
-        candidates: identInfo.candidates,
+        candidates: cleanCandidates,
         primaryGeometryIds: identInfo.primaryGeometryIds,
         allModernIds: identInfo.allModernIds,
         verseCount: seenVerseForPlace.size,
@@ -973,7 +1538,7 @@ async function buildDataset() {
       }
     }
 
-    // 2. Mescla Theographic json/places.json (partOf, parts, near, nearby, otherNames, featureType, precision, recogitoUri)
+    // 2. Mescla Theographic json/places.json
     const theoRecords = Array.isArray(rawTheoPlaces)
       ? rawTheoPlaces.map(unwrapRecord).filter(Boolean)
       : (rawTheoPlaces && Array.isArray(rawTheoPlaces.records)
@@ -1018,7 +1583,7 @@ async function buildDataset() {
 
     for (const rec of theoRecords) {
       const title = cleanFriendlyName(rec.displayTitle || rec.esvName || rec.kjvName || rec.name || '');
-      if (!title) continue;
+      if (!title || isInternalRecordId(title)) continue;
 
       const lat = Number(rec.latitude ?? rec.openBibleLat ?? rec.recogitoLat);
       const lng = Number(rec.longitude ?? rec.openBibleLong ?? rec.recogitoLon);
@@ -1031,7 +1596,7 @@ async function buildDataset() {
         rec.kjvName,
         rec.name,
         ...asStringArray(rec.otherNames)
-      ].filter(Boolean);
+      ].filter((v) => v && !isInternalRecordId(v));
 
       let entryIdx = findBestEntryMatch(rawNames, hasCoords ? lat : NaN, hasCoords ? lng : NaN, 1.4);
 
@@ -1056,13 +1621,14 @@ async function buildDataset() {
 
         for (const rn of rawNames) {
           const clean = cleanFriendlyName(rn);
-          if (!clean) continue;
+          if (!clean || isInternalRecordId(clean)) continue;
           const norm = normalizeKey(clean);
           if (norm && norm !== normalizeKey(ent.namePt) && norm !== normalizeKey(ent.nameEn)) {
-            ent.aliases.add(clean);
             const pt = translatePlaceNameToPt(clean);
             if (pt && normalizeKey(pt) !== normalizeKey(ent.namePt)) {
               ent.aliases.add(pt);
+            } else {
+              ent.aliases.add(clean);
             }
           }
         }
@@ -1079,10 +1645,11 @@ async function buildDataset() {
         const aliasSet = new Set();
         for (const rn of rawNames) {
           const clean = cleanFriendlyName(rn);
-          if (!clean) continue;
+          if (!clean || isInternalRecordId(clean)) continue;
           const norm = normalizeKey(clean);
           if (norm && norm !== normalizeKey(namePt) && norm !== normalizeKey(title)) {
-            aliasSet.add(clean);
+            const pt = translatePlaceNameToPt(clean);
+            aliasSet.add(pt || clean);
           }
         }
 
@@ -1134,14 +1701,15 @@ async function buildDataset() {
     for (const { rec, entryIdx, title } of theoEnrichedRecords) {
       for (const canonKey of asStringArray(rec.canonicalPlace)) {
         const cIdx = theoKeyToEntryIdx.get(canonKey);
-        if (cIdx !== undefined && cIdx >= 0 && title) {
+        if (cIdx !== undefined && cIdx >= 0 && title && !isInternalRecordId(title)) {
           const cEnt = entries[cIdx];
           const normT = normalizeKey(title);
           if (normT && normT !== normalizeKey(cEnt.namePt) && normT !== normalizeKey(cEnt.nameEn)) {
-            cEnt.aliases.add(title);
             const ptT = translatePlaceNameToPt(title);
             if (ptT && normalizeKey(ptT) !== normalizeKey(cEnt.namePt)) {
               cEnt.aliases.add(ptT);
+            } else {
+              cEnt.aliases.add(title);
             }
           }
         }
@@ -1173,7 +1741,7 @@ async function buildDataset() {
       }
     }
 
-    // 3. Mescla Theographic geo/bible-places.geojson (links OpenBible/Pleiades/Wikidata, nomes históricos e certeza)
+    // 3. Mescla Theographic geo/bible-places.geojson
     const geoFeatures = (rawTheoGeo && Array.isArray(rawTheoGeo.features))
       ? rawTheoGeo.features
       : [];
@@ -1191,7 +1759,7 @@ async function buildDataset() {
         title,
         ...asStringArray(feat.names),
         ...asStringArray(props.names)
-      ].filter(Boolean);
+      ].filter((v) => v && !isInternalRecordId(v));
 
       const entryIdx = findBestEntryMatch(
         geoNames,
@@ -1213,10 +1781,11 @@ async function buildDataset() {
 
       for (const gn of geoNames) {
         const clean = cleanFriendlyName(gn);
-        if (!clean || clean.length > 42) continue;
+        if (!clean || clean.length > 42 || isInternalRecordId(clean)) continue;
         const norm = normalizeKey(clean);
         if (norm && norm !== normalizeKey(ent.namePt) && norm !== normalizeKey(ent.nameEn)) {
-          ent.aliases.add(clean);
+          const pt = translatePlaceNameToPt(clean);
+          ent.aliases.add(pt || clean);
         }
       }
     }
@@ -1253,11 +1822,11 @@ async function buildDataset() {
       }
     }
 
-    // 6. Gera os arquivos auxiliares: corpos d'água/regiões reais + índice de fotos curadas (preenche ent.photoCount)
+    // 6. Gera os arquivos auxiliares: corpos d'água reais + índice de fotos curadas
     const waterStats = buildWaterAndRegionGeometries(tmpDir, entries, geometryRows, OUT_WATER_FILE);
     const photoStats = buildOpenBiblePhotosIndex(imageRows, entries, ancientById, modernById, OUT_PHOTOS_FILE);
 
-    // 7. Serializa tuplas compactas v3 (mantendo posições 0..11 retrocompatíveis com v1/v2)
+    // 7. Serializa tuplas compactas v3
     let withPartOf = 0;
     let withConfidence = 0;
     let withCandidates = 0;
@@ -1266,7 +1835,9 @@ async function buildDataset() {
     let withPhotos = 0;
 
     const placesCompact = entries.map((ent) => {
-      const aliasArr = Array.from(ent.aliases).slice(0, 10);
+      const aliasArr = Array.from(ent.aliases)
+        .filter((a) => a && !isInternalRecordId(a))
+        .slice(0, 10);
       const nearArr = Array.from(ent.nearSet).slice(0, 6);
       const ext = {};
       if (ent.extLinks.ob) ext.ob = ent.extLinks.ob;
@@ -1334,14 +1905,11 @@ async function buildDataset() {
       `em ${photoStats.placeCount} locais (${photoStats.sizeKb} KB).`
     );
 
-    const emmausIdx = findBestEntryMatch(['Emmaus'], 31.84, 35.0, 1.5);
-    if (emmausIdx >= 0) {
-      const e = placesCompact[emmausIdx];
-      console.log(
-        `[build-bible-places] Teste Emaús -> conf:${e[12]} | moderno:"${e[14]}" | fontes:${e[17]} | ` +
-        `candidatas:${e[18].length} | fotos:${e[19]}`
-      );
-    }
+    const sampleChecks = ['Kingdom of Judah', 'Benjamin (Territory)', 'Broad Wall', 'Fish Gate', 'Beautiful Gate', 'Valley of Shaveh'];
+    console.log(
+      '[build-bible-places] Amostra tradução PT:',
+      sampleChecks.map((s) => `${s} -> ${translatePlaceNameToPt(s)}`).join(' | ')
+    );
   } catch (err) {
     writeFallbackAndExit(`Falha ao gerar base de localidades: ${err && err.message ? err.message : String(err)}`);
   } finally {
