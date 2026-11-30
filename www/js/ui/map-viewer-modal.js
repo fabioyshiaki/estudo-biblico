@@ -1,5 +1,6 @@
 import { closeModal } from './nav-modal.js';
 import { openPhotoViewerModal } from './photo-viewer-modal.js';
+import { createMapRoutesController } from './map-routes-panel.js';
 import { eventBus, EVENTS } from '../core/events.js';
 import { formatReference } from '../core/canon.js';
 import { appLogger } from '../core/logger.js';
@@ -14,6 +15,11 @@ import {
   resolveEnrichedPlace,
   searchKnownPlaces
 } from '../formats/map-gazetteer.js';
+import {
+  getHistoricalNameVariants,
+  getPlaceExtendedMetadata,
+  findJourneysForPlace
+} from '../formats/geo-layers-service.js';
 import { getPeopleForPlace } from '../formats/people-service.js';
 import { getEventsForPlace } from '../formats/events-service.js';
 import {
@@ -106,6 +112,19 @@ function formatDecimalCoord(lat, lng) {
   const ln = Number(lng);
   if (!Number.isFinite(la) || !Number.isFinite(ln)) return '';
   return `${la.toFixed(4)}, ${ln.toFixed(4)}`;
+}
+
+function formatHistoricSpan(startYear, endYear) {
+  const fmt = (y) => {
+    if (y === null || y === undefined || y === '') return '';
+    const n = Math.trunc(Number(y));
+    if (!Number.isFinite(n) || n === 0) return '';
+    return n < 0 ? `${Math.abs(n)} a.C.` : `${n} d.C.`;
+  };
+  const s = fmt(startYear);
+  const e = fmt(endYear);
+  if (s && e && s !== e) return `${s} – ${e}`;
+  return s || e || '';
 }
 
 async function copyTextToClipboard(text) {
@@ -295,6 +314,37 @@ function ensureRichMapPlaceStyles() {
       font-size: 12px;
       line-height: 1.4;
       color: var(--text-main, #252c35);
+    }
+    .map-variant-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 7px;
+      border-radius: 6px;
+      border: 1px solid var(--border-color, rgba(0, 0, 0, 0.12));
+      background: var(--bg-subtle, rgba(0, 0, 0, 0.03));
+      font-size: 11.5px;
+      color: var(--text-main, #252c35);
+    }
+    .map-variant-meta {
+      font-size: 10px;
+      color: var(--map-muted, #6a7480);
+    }
+    .map-journey-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 9px;
+      border-radius: 8px;
+      border: 1px solid var(--mj-color, #2561a0);
+      background: var(--bg-main, #ffffff);
+      color: var(--mj-color, #2561a0);
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .map-journey-chip:active {
+      opacity: 0.8;
     }
     .map-hier-trail {
       display: flex;
@@ -527,9 +577,11 @@ export function openMapViewerModal({
   markerInfo = null,
   initialPlace = null,
   initialModulePath = '',
+  initialDrawer = '',
   onMapsDirectoryChanged = null,
   onOpenPerson = null,
-  onOpenEvent = null
+  onOpenEvent = null,
+  onNavigateBible = null
 } = {}) {
   closeModal();
   ensureRichMapPlaceStyles();
@@ -566,7 +618,7 @@ export function openMapViewerModal({
     activePins.unshift(enrichedInitial);
   }
 
-  let openDrawer = ''; // '' | 'places' | 'maps' | 'folder'
+  let openDrawer = initialDrawer || ''; // '' | 'routes' | 'places' | 'maps' | 'folder'
   let showLayersPopover = false;
   let infoCardMode = enrichedInitial ? 'location' : ''; // '' | 'map' | 'location'
   let viewMode = 'geo'; // 'geo' | 'image'
@@ -605,8 +657,46 @@ export function openMapViewerModal({
   let isClosed = false;
   let keyHandler = null;
 
+  const routesCtrl = createMapRoutesController({
+    getLeafletMap: () => leafletMap,
+    getMarkerInfo: () => markerInfo,
+    onOpenBibleRef: (ref) => {
+      if (typeof onNavigateBible === 'function') {
+        cleanupAndClose();
+        onNavigateBible(ref);
+      }
+    },
+    onOpenPerson: (payload) => {
+      if (typeof onOpenPerson === 'function') {
+        cleanupAndClose();
+        onOpenPerson(payload);
+      }
+    },
+    onJumpToPlace: (place) => {
+      focusPlaceOnMap(place, {
+        openCard: true,
+        resolveOverlays: true,
+        zoom: 6,
+        replacePinsIfMissing: true
+      });
+    },
+    onStateChanged: () => {
+      if (isClosed) return;
+      updateHeader();
+      if (showLayersPopover) renderLayersPopover();
+      if (infoCardMode === 'location') renderInfoCard();
+    },
+    onCloseDrawer: () => {
+      if (openDrawer) {
+        openDrawer = '';
+        renderDrawersAndResize();
+      }
+    }
+  });
+
   function destroyMapInstance() {
     isClosed = true;
+    routesCtrl.destroy();
     if (keyHandler) {
       window.removeEventListener('keydown', keyHandler);
       keyHandler = null;
@@ -642,7 +732,8 @@ export function openMapViewerModal({
           initialModulePath: savedModule,
           onMapsDirectoryChanged,
           onOpenPerson,
-          onOpenEvent
+          onOpenEvent,
+          onNavigateBible
         });
       }
     });
@@ -804,6 +895,10 @@ export function openMapViewerModal({
             &#128247; Fotos
           </button>
 
+          <button type="button" class="map-hdr-btn" id="map-btn-routes" title="Viagens de Paulo, Império Romano e dados offline">
+            &#128506; Rotas
+          </button>
+
           <button type="button" class="map-hdr-btn" id="map-btn-places" title="Buscar localizações bíblicas">
             &#128205; Locais
           </button>
@@ -888,6 +983,12 @@ export function openMapViewerModal({
     document.getElementById('map-btn-close')?.addEventListener('click', cleanupAndClose);
     document.getElementById('map-bottom-back')?.addEventListener('click', cleanupAndClose);
     document.getElementById('map-btn-photos')?.addEventListener('click', openPhotosForFocusedPin);
+
+    document.getElementById('map-btn-routes')?.addEventListener('click', () => {
+      showLayersPopover = false;
+      openDrawer = openDrawer === 'routes' ? '' : 'routes';
+      renderDrawersAndResize();
+    });
 
     document.getElementById('map-btn-places')?.addEventListener('click', () => {
       showLayersPopover = false;
@@ -986,10 +1087,12 @@ export function openMapViewerModal({
     const titleEl = document.getElementById('map-hdr-title');
     const subEl = document.getElementById('map-hdr-sub');
     const photosBtn = document.getElementById('map-btn-photos');
+    const routesBtn = document.getElementById('map-btn-routes');
     const placesBtn = document.getElementById('map-btn-places');
     const idxBtn = document.getElementById('map-btn-index');
     const dirBtn = document.getElementById('map-btn-folder');
     const cleanOverlayTitle = currentOverlayEntry ? stripHtmlToPlainText(currentOverlayEntry.title) : '';
+    const rSum = routesCtrl.getActiveSummary();
 
     if (titleEl) {
       if (focusedPin && focusedPin.name) {
@@ -1010,6 +1113,9 @@ export function openMapViewerModal({
         const ft = getFeatureTypeMeta(focusedPin.featureType);
         if (ft && ft.label) parts.push(ft.label);
       }
+      if (rSum.activeJourneyCount > 0) {
+        parts.push(`${rSum.activeJourneyCount} ${rSum.activeJourneyCount === 1 ? 'viagem de Paulo' : 'viagens de Paulo'}`);
+      }
       if (cleanOverlayTitle) {
         parts.push(cleanOverlayTitle);
       } else if (modules.length) {
@@ -1025,6 +1131,17 @@ export function openMapViewerModal({
       photosBtn.innerHTML = focusedPlacePhotoCount > 0
         ? `&#128247; Fotos (${focusedPlacePhotoCount})`
         : '&#128247; Fotos';
+    }
+    if (routesBtn) {
+      const activeBadgeCount = rSum.activeJourneyCount +
+        (rSum.showProvinces ? 1 : 0) +
+        (rSum.showRoads ? 1 : 0) +
+        (rSum.showLinkedAreas ? 1 : 0) +
+        rSum.customCount;
+      routesBtn.innerHTML = activeBadgeCount > 0
+        ? `&#128506; Rotas (${activeBadgeCount})`
+        : '&#128506; Rotas';
+      routesBtn.classList.toggle('is-active', openDrawer === 'routes');
     }
     if (placesBtn) placesBtn.classList.toggle('is-active', openDrawer === 'places');
     if (idxBtn) idxBtn.classList.toggle('is-active', openDrawer === 'maps');
@@ -1138,6 +1255,11 @@ export function openMapViewerModal({
     }
 
     drawer.classList.remove('hidden');
+
+    if (openDrawer === 'routes') {
+      routesCtrl.renderRoutesDrawer(drawer);
+      return;
+    }
 
     if (openDrawer === 'folder') {
       drawer.innerHTML = `
@@ -1491,6 +1613,8 @@ export function openMapViewerModal({
       renderAllPlacesLayer();
       renderLayersPopover();
     });
+
+    routesCtrl.renderLayersMenuExtras(pop);
   }
 
   function syncOpacityBar() {
@@ -1585,6 +1709,7 @@ export function openMapViewerModal({
       placeJumpTargets.push(p);
       return idx;
     };
+    const journeyStopTargets = [];
 
     if (infoCardMode === 'location' && focusedPin) {
       const place = resolveEnrichedPlace(focusedPin) || focusedPin;
@@ -1593,6 +1718,9 @@ export function openMapViewerModal({
       const aliases = formatDisplayAliases(place);
       const hierarchy = getPlaceHierarchy(place);
       const extLinks = getPlaceExternalLinks(place);
+      const historicalVariants = getHistoricalNameVariants(place);
+      const extMeta = getPlaceExtendedMetadata(place);
+      const paulHits = findJourneysForPlace(place);
       const coordDms = formatCoord(place.lat, place.lng);
       const coordDec = formatDecimalCoord(place.lat, place.lng);
 
@@ -1607,10 +1735,12 @@ export function openMapViewerModal({
         </div>
       `;
 
+      const histSpan = extMeta ? formatHistoricSpan(extMeta.startYear, extMeta.endYear) : '';
       const badgesHtml = `
         <div class="map-place-badges">
           <span class="map-ft-badge">${escapeHtml(ftMeta.icon)} ${escapeHtml(ftMeta.label)}</span>
           ${precLabel ? `<span class="map-prec-badge">${escapeHtml(precLabel)}</span>` : ''}
+          ${histSpan ? `<span class="map-prec-badge">${escapeHtml(histSpan)}</span>` : ''}
         </div>
       `;
 
@@ -1623,11 +1753,76 @@ export function openMapViewerModal({
         `
         : '';
 
+      const extNoteHtml = extMeta && extMeta.comment
+        ? `
+          <div class="map-place-section">
+            <span class="map-place-sec-label">Nota histórica (Theographic offline)</span>
+            <div class="map-aliases-text">${escapeHtml(extMeta.comment)}</div>
+          </div>
+        `
+        : '';
+
       const aliasesHtml = aliases.length
         ? `
           <div class="map-place-section">
             <span class="map-place-sec-label">Também conhecido como</span>
             <div class="map-aliases-text">${escapeHtml(aliases.join(', '))}</div>
+          </div>
+        `
+        : '';
+
+      const filteredVariants = historicalVariants.filter((v) => {
+        const norm = normalizeAscii(v && v.name);
+        if (!norm || norm === normalizeAscii(place.name) || norm === normalizeAscii(place.nameEn || '')) {
+          return false;
+        }
+        return true;
+      });
+      const variantsHtml = filteredVariants.length
+        ? `
+          <div class="map-place-section">
+            <span class="map-place-sec-label">Variantes históricas (Linked Places)</span>
+            <div class="map-chips-wrap">
+              ${filteredVariants.slice(0, 8).map((v) => {
+                const meta = [v.lang, v.source].filter(Boolean).join(' • ');
+                return `
+                  <span class="map-variant-chip">
+                    <span>${escapeHtml(v.name)}</span>
+                    ${meta ? `<span class="map-variant-meta">${escapeHtml(meta)}</span>` : ''}
+                  </span>
+                `;
+              }).join('')}
+            </div>
+          </div>
+        `
+        : '';
+
+      const paulJourneysHtml = paulHits.length
+        ? `
+          <div class="map-place-section">
+            <span class="map-place-sec-label">Viagens Missionárias de Paulo neste local</span>
+            <div class="map-chips-wrap">
+              ${paulHits.map((hit) => {
+                const firstStop = hit.stops[0];
+                const stopIndex = (hit.journey.stops || []).indexOf(firstStop);
+                const tIdx = journeyStopTargets.length;
+                journeyStopTargets.push({
+                  journeyId: hit.journey.id,
+                  stopIndex: stopIndex >= 0 ? stopIndex : 0
+                });
+                const actsHint = firstStop && Array.isArray(firstStop.acts) && firstStop.acts[0]
+                  ? ` (${firstStop.acts[0].label})`
+                  : '';
+                return `
+                  <button
+                    type="button"
+                    class="map-journey-chip"
+                    style="--mj-color:${escapeHtml(hit.journey.color || '#2561a0')};"
+                    data-map-open-journey="${tIdx}"
+                  >&#128506; ${escapeHtml(hit.journey.shortName)}${escapeHtml(actsHint)}</button>
+                `;
+              }).join('')}
+            </div>
           </div>
         `
         : '';
@@ -1801,7 +1996,10 @@ export function openMapViewerModal({
         ${badgesHtml}
         <div style="font-size:13px;line-height:1.45;">${escapeHtml(place.info || 'Localização bíblica cadastrada no atlas.')}</div>
         ${coordRowHtml}
+        ${extNoteHtml}
+        ${paulJourneysHtml}
         ${aliasesHtml}
+        ${variantsHtml}
         ${hierarchyBlocks.join('')}
         ${eventsSectionHtml}
         ${peopleSectionHtml}
@@ -1843,6 +2041,19 @@ export function openMapViewerModal({
       const val = ev.currentTarget.getAttribute('data-copy-coord') || '';
       const ok = await copyTextToClipboard(val);
       eventBus.emit(EVENTS.TOAST, ok ? `Coordenadas copiadas: ${val}` : val);
+    });
+
+    card.querySelectorAll('[data-map-open-journey]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.getAttribute('data-map-open-journey'));
+        const target = journeyStopTargets[idx];
+        if (!target) return;
+        infoCardMode = '';
+        renderInfoCard();
+        routesCtrl.activateJourneyStop(target.journeyId, target.stopIndex, { fitStop: true });
+        openDrawer = 'routes';
+        renderDrawersAndResize();
+      });
     });
 
     card.querySelectorAll('[data-map-jump-place]').forEach((btn) => {
@@ -2280,6 +2491,7 @@ export function openMapViewerModal({
     renderActivePinsOnLeaflet();
     renderAllPlacesLayer();
     applyOverlayToLeaflet();
+    routesCtrl.syncAllLeafletLayers();
     focusMapOnPinsAndOverlay({ preferPin: false });
     updateAttributionBar();
   }
@@ -2387,6 +2599,7 @@ export function openMapViewerModal({
   renderShell();
   updateHeader();
   renderVerseStrip();
+  if (openDrawer) renderDrawer();
   syncOpacityBar();
   updateAttributionBar();
   if (infoCardMode === 'location') {
@@ -2395,6 +2608,7 @@ export function openMapViewerModal({
   }
 
   Promise.all([
+    routesCtrl.init(),
     hydratePlacesMetadata(),
     initLeafletEngine(),
     reloadModules({ notifyParent: false })
