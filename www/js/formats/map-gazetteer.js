@@ -1,5 +1,6 @@
 // Catálogo geográfico bíblico com coordenadas reais (lat, lng), tipos de feição,
-// aliases, hierarquia part-of, proximidade e links externos (OpenBible.info + Theographic).
+// aliases, hierarquia part-of, proximidade, links externos, confiança académica,
+// sítios arqueológicos e candidatas alternativas (OpenBible.info + Theographic).
 
 const BIBLE_PLACES_DATASET_URL = 'data/bible-places.json';
 
@@ -26,6 +27,14 @@ const PRECISION_LABELS = {
   center: 'Centro aproximado',
   approx: 'Região aproximada',
   unlocated: 'Localização incerta'
+};
+
+const MODIFIER_PREFIX_LABELS = {
+  '<': 'Dentro de',
+  'along': 'Ao longo de',
+  'near': 'Próximo a',
+  'on': 'Sobre',
+  '>': 'Região ao redor de'
 };
 
 const CURATED_PART_OF_NAME_FALLBACK = {
@@ -291,6 +300,13 @@ function dedupeStrings(items) {
   return out;
 }
 
+function getInitialLetter(name) {
+  const norm = normalizeAscii(name).trim();
+  if (!norm) return '';
+  const ch = norm.charAt(0).toUpperCase();
+  return ch >= 'A' && ch <= 'Z' ? ch : '';
+}
+
 export function getFeatureTypeMeta(code) {
   const clean = String(code || '').trim().toLowerCase();
   return FEATURE_TYPE_BY_CODE.get(clean) || FEATURE_TYPE_BY_CODE.get('other');
@@ -299,6 +315,54 @@ export function getFeatureTypeMeta(code) {
 export function getPrecisionLabel(precision) {
   const clean = String(precision || '').trim().toLowerCase();
   return PRECISION_LABELS[clean] || '';
+}
+
+export function getConfidenceMeta(confidence, trend = 0) {
+  if (confidence === null || confidence === undefined || !Number.isFinite(Number(confidence))) {
+    return null;
+  }
+  const score = Math.max(0, Math.min(1000, Math.round(Number(confidence))));
+  const percent = Math.round(score / 10);
+
+  let tier = 'low';
+  let label = 'Incerta';
+  if (score >= 850) {
+    tier = 'very-high';
+    label = 'Confiança muito alta';
+  } else if (score >= 650) {
+    tier = 'high';
+    label = 'Confiança alta';
+  } else if (score >= 400) {
+    tier = 'medium';
+    label = 'Provável';
+  } else if (score >= 180) {
+    tier = 'debated';
+    label = 'Possível / debatida';
+  }
+
+  const tr = Math.trunc(Number(trend) || 0);
+  const trendLabel = tr > 0
+    ? 'Apoio crescente'
+    : (tr < 0 ? 'Apoio em declínio' : '');
+
+  return {
+    score,
+    percent,
+    tier,
+    label,
+    trend: tr,
+    trendLabel
+  };
+}
+
+export function getModifierLabel(modifier, modernName = '') {
+  const mod = String(modifier || '').trim().toLowerCase();
+  const site = String(modernName || '').trim();
+  const prefix = MODIFIER_PREFIX_LABELS[mod] || '';
+
+  if (prefix && site) return `${prefix} ${site}`;
+  if (site) return site;
+  return prefix;
 }
 
 function inferFeatureTypeFromCurated(entry) {
@@ -332,7 +396,15 @@ const ENRICHED_CURATED_CATALOG = PLACE_CATALOG.map((entry) => {
     partOfIdx: -1,
     nearIndices: [],
     extLinks: null,
-    precision: ''
+    precision: '',
+    confidence: null,
+    trend: 0,
+    modernName: '',
+    modifier: '',
+    radiusMeters: 0,
+    sourceCount: 0,
+    candidates: [],
+    photoCount: 0
   };
 });
 
@@ -390,6 +462,7 @@ let datasetLoadPromise = null;
 let datasetLoaded = false;
 let datasetPlaces = [];
 let datasetChapters = {};
+let datasetPlacesByBook = new Map(); // bookNum -> [{ place, mentionCount, chapters }]
 let childrenByDatasetIdx = new Map();
 let mergedAllPlaces = ENRICHED_CURATED_CATALOG.slice();
 let placesByNormKey = new Map();
@@ -410,6 +483,7 @@ function rebuildPlaceNameIndex() {
   for (const p of mergedAllPlaces) {
     addKey(p.name, p);
     if (p.nameEn) addKey(p.nameEn, p);
+    if (p.modernName) addKey(p.modernName, p);
     for (const al of p.aliases || []) {
       addKey(al, p);
     }
@@ -417,7 +491,69 @@ function rebuildPlaceNameIndex() {
   placesByNormKey = map;
 }
 
+function rebuildBookPlacesIndex() {
+  const byBook = new Map(); // bookNum -> Map<sig, { place, mentionCount, chapters: Set }>
+
+  for (const [chapKey, versesObj] of Object.entries(datasetChapters || {})) {
+    if (!versesObj || typeof versesObj !== 'object') continue;
+    const parts = chapKey.split(':');
+    const bookNum = Number(parts[0]);
+    const chapNum = Number(parts[1]);
+    if (!Number.isInteger(bookNum) || bookNum < 1 || bookNum > 66) continue;
+
+    let bookBucket = byBook.get(bookNum);
+    if (!bookBucket) {
+      bookBucket = new Map();
+      byBook.set(bookNum, bookBucket);
+    }
+
+    for (const idxList of Object.values(versesObj)) {
+      if (!Array.isArray(idxList)) continue;
+      for (const rawIdx of idxList) {
+        const place = datasetPlaces[Number(rawIdx)];
+        if (!place) continue;
+        const sig = `${normalizeAscii(place.name)}|${place.lat.toFixed(2)}|${place.lng.toFixed(2)}`;
+        let rec = bookBucket.get(sig);
+        if (!rec) {
+          rec = { place, mentionCount: 0, chapters: new Set() };
+          bookBucket.set(sig, rec);
+        }
+        rec.mentionCount += 1;
+        if (Number.isInteger(chapNum) && chapNum > 0) rec.chapters.add(chapNum);
+      }
+    }
+  }
+
+  const finalized = new Map();
+  for (const [bookNum, bucket] of byBook.entries()) {
+    const list = Array.from(bucket.values())
+      .map((rec) => ({
+        place: rec.place,
+        mentionCount: rec.mentionCount,
+        chapters: Array.from(rec.chapters).sort((a, b) => a - b)
+      }))
+      .sort((a, b) => (b.mentionCount - a.mentionCount) || a.place.name.localeCompare(b.place.name, 'pt'));
+    finalized.set(bookNum, list);
+  }
+
+  datasetPlacesByBook = finalized;
+}
+
 rebuildPlaceNameIndex();
+
+function hydrateCandidates(rawCands) {
+  if (!Array.isArray(rawCands) || !rawCands.length) return [];
+  return rawCands
+    .filter((c) => Array.isArray(c) && c.length >= 3 && Number.isFinite(Number(c[1])) && Number.isFinite(Number(c[2])))
+    .map((c) => ({
+      name: String(c[0] || '').trim() || 'Hipótese alternativa',
+      lat: Number(c[1]),
+      lng: Number(c[2]),
+      confidence: Number.isFinite(Number(c[3])) ? Math.max(0, Math.min(1000, Math.round(Number(c[3])))) : 0,
+      modifier: typeof c[4] === 'string' ? c[4].trim().toLowerCase() : '',
+      radiusMeters: Number.isFinite(Number(c[5])) && Number(c[5]) > 0 ? Math.round(Number(c[5])) : 0
+    }));
+}
 
 function hydrateDatasetPayload(payload) {
   if (!payload || !Array.isArray(payload.places) || !payload.places.length) {
@@ -446,7 +582,7 @@ function hydrateDatasetPayload(payload) {
     const infoPt = String(tuple[4] || 'Localidade bíblica').trim();
     const region = String(tuple[5] || 'palestine').trim();
 
-    // Campos estendidos da v2 (opcionais para manter retrocompatibilidade com v1)
+    // Campos v2 (6..11)
     const rawFeatureType = typeof tuple[6] === 'string' ? tuple[6].trim().toLowerCase() : '';
     const rawAliases = Array.isArray(tuple[7]) ? tuple[7] : [];
     const partOfIdx = Number.isInteger(tuple[8]) ? tuple[8] : -1;
@@ -455,6 +591,25 @@ function hydrateDatasetPayload(payload) {
       : [];
     const extLinks = (tuple[10] && typeof tuple[10] === 'object') ? { ...tuple[10] } : null;
     const precision = typeof tuple[11] === 'string' ? tuple[11].trim().toLowerCase() : '';
+
+    // Campos v3 (12..19 — opcionais para total retrocompatibilidade)
+    const rawConf = tuple[12];
+    const confidence = (rawConf !== null && rawConf !== undefined && Number.isFinite(Number(rawConf)))
+      ? Math.max(0, Math.min(1000, Math.round(Number(rawConf))))
+      : null;
+    const trend = Number.isFinite(Number(tuple[13])) ? Math.trunc(Number(tuple[13])) : 0;
+    const modernName = typeof tuple[14] === 'string' ? tuple[14].trim() : '';
+    const modifier = typeof tuple[15] === 'string' ? tuple[15].trim().toLowerCase() : '';
+    const radiusMeters = Number.isFinite(Number(tuple[16])) && Number(tuple[16]) > 0
+      ? Math.round(Number(tuple[16]))
+      : 0;
+    const sourceCount = Number.isFinite(Number(tuple[17])) && Number(tuple[17]) > 0
+      ? Math.trunc(Number(tuple[17]))
+      : 0;
+    const candidates = hydrateCandidates(tuple[18]);
+    const photoCount = Number.isFinite(Number(tuple[19])) && Number(tuple[19]) > 0
+      ? Math.trunc(Number(tuple[19]))
+      : 0;
 
     if ((!rawPt && !rawEn) || !Number.isFinite(lat) || !Number.isFinite(lng)) {
       hydrated.push(null);
@@ -469,6 +624,17 @@ function hydrateDatasetPayload(payload) {
       ? rawFeatureType
       : (curated ? curated.featureType : 'other');
     const ftMeta = getFeatureTypeMeta(ftCode);
+
+    const v3Fields = {
+      confidence,
+      trend,
+      modernName,
+      modifier,
+      radiusMeters,
+      sourceCount,
+      candidates,
+      photoCount
+    };
 
     let placeObj;
     if (curated) {
@@ -488,7 +654,8 @@ function hydrateDatasetPayload(payload) {
         partOfIdx,
         nearIndices,
         extLinks,
-        precision
+        precision,
+        ...v3Fields
       };
     } else {
       const displayName = rawPt || rawEn;
@@ -511,7 +678,8 @@ function hydrateDatasetPayload(payload) {
         partOfIdx,
         nearIndices,
         extLinks,
-        precision
+        precision,
+        ...v3Fields
       };
     }
 
@@ -543,6 +711,7 @@ function hydrateDatasetPayload(payload) {
   childrenByDatasetIdx = childMap;
   mergedAllPlaces = combined;
   rebuildPlaceNameIndex();
+  rebuildBookPlacesIndex();
   datasetLoaded = true;
 }
 
@@ -577,11 +746,23 @@ export function isBiblePlacesDatasetLoaded() {
 }
 
 export function getBiblePlacesStats() {
+  let withConfidence = 0;
+  let withCandidates = 0;
+  let withModernName = 0;
+  for (const p of datasetPlaces) {
+    if (!p) continue;
+    if (p.confidence !== null && p.confidence !== undefined) withConfidence++;
+    if (Array.isArray(p.candidates) && p.candidates.length) withCandidates++;
+    if (p.modernName) withModernName++;
+  }
   return {
     loaded: datasetLoaded,
     totalPlaces: mergedAllPlaces.length,
     datasetPlaces: datasetPlaces.filter(Boolean).length,
-    chapterCount: Object.keys(datasetChapters).length
+    chapterCount: Object.keys(datasetChapters).length,
+    withConfidence,
+    withCandidates,
+    withModernName
   };
 }
 
@@ -597,6 +778,21 @@ export function getPlaceFeatureTypes() {
       count: counts.get(ft.code) || 0
     }))
     .filter((ft) => ft.count > 0);
+}
+
+export function getPlaceInitialLetters({ featureType = 'all' } = {}) {
+  const cleanType = String(featureType || 'all').trim().toLowerCase();
+  const counts = new Map();
+  for (const p of mergedAllPlaces) {
+    if (!p) continue;
+    if (cleanType && cleanType !== 'all' && p.featureType !== cleanType) continue;
+    const ltr = getInitialLetter(p.name);
+    if (!ltr) continue;
+    counts.set(ltr, (counts.get(ltr) || 0) + 1);
+  }
+  return Array.from(counts.entries())
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .map(([letter, count]) => ({ letter, count }));
 }
 
 export function getPlaceByDatasetIndex(idx) {
@@ -669,7 +865,8 @@ export function resolveEnrichedPlace(placeOrName) {
     placeOrName.name,
     placeOrName.originalName,
     placeOrName.nameEn,
-    placeOrName.enName
+    placeOrName.enName,
+    placeOrName.modernName
   ]);
 
   let best = null;
@@ -716,7 +913,15 @@ export function resolveEnrichedPlace(placeOrName) {
     partOfIdx: -1,
     nearIndices: [],
     extLinks: placeOrName.extLinks || null,
-    precision: placeOrName.precision || ''
+    precision: placeOrName.precision || '',
+    confidence: placeOrName.confidence ?? null,
+    trend: placeOrName.trend || 0,
+    modernName: placeOrName.modernName || '',
+    modifier: placeOrName.modifier || '',
+    radiusMeters: placeOrName.radiusMeters || 0,
+    sourceCount: placeOrName.sourceCount || 0,
+    candidates: Array.isArray(placeOrName.candidates) ? placeOrName.candidates.slice() : [],
+    photoCount: placeOrName.photoCount || 0
   };
 }
 
@@ -791,27 +996,32 @@ export function getPlaceHierarchy(placeOrName) {
   };
 }
 
-export function searchKnownPlaces(query = '', { featureType = 'all', limit = 80 } = {}) {
+export function searchKnownPlaces(query = '', { featureType = 'all', letter = '', limit = 80 } = {}) {
   const normQ = normalizeAscii(query).trim();
   const tokens = normQ ? normQ.split(/\s+/).filter(Boolean) : [];
   const cleanType = String(featureType || 'all').trim().toLowerCase();
+  const cleanLetter = String(letter || '').trim().toUpperCase().slice(0, 1);
   const maxItems = Math.max(10, Math.min(Math.trunc(Number(limit) || 80), 300));
 
   const scored = [];
   for (const p of mergedAllPlaces) {
     if (!p) continue;
     if (cleanType && cleanType !== 'all' && p.featureType !== cleanType) continue;
+    if (cleanLetter && getInitialLetter(p.name) !== cleanLetter) continue;
 
     let rank = 0;
     if (tokens.length) {
       const regMeta = REGION_META[p.region];
+      const candNames = Array.isArray(p.candidates) ? p.candidates.map((c) => c.name) : [];
       const hay = normalizeAscii([
         p.name,
         p.nameEn || '',
+        p.modernName || '',
         p.info || '',
         p.featureTypeLabel || '',
         regMeta ? regMeta.label : '',
-        ...(p.aliases || [])
+        ...(p.aliases || []),
+        ...candNames
       ].join(' '));
 
       let allMatch = true;
@@ -824,8 +1034,9 @@ export function searchKnownPlaces(query = '', { featureType = 'all', limit = 80 
       if (!allMatch) continue;
 
       const normName = normalizeAscii(p.name);
-      if (normName === normQ) rank = 3;
-      else if (normName.startsWith(normQ)) rank = 2;
+      const normMod = normalizeAscii(p.modernName || '');
+      if (normName === normQ || (normMod && normMod === normQ)) rank = 3;
+      else if (normName.startsWith(normQ) || (normMod && normMod.startsWith(normQ))) rank = 2;
       else rank = 1;
     }
 
@@ -834,6 +1045,8 @@ export function searchKnownPlaces(query = '', { featureType = 'all', limit = 80 
 
   if (tokens.length) {
     scored.sort((a, b) => (b.rank - a.rank) || a.p.name.localeCompare(b.p.name, 'pt'));
+  } else if (cleanLetter) {
+    scored.sort((a, b) => a.p.name.localeCompare(b.p.name, 'pt'));
   }
 
   return scored.slice(0, maxItems).map((item) => item.p);
@@ -874,6 +1087,64 @@ export function getDatasetLocationsForChapter(book, chapter) {
   }
 
   return byVerse;
+}
+
+/**
+ * Retorna a lista deduplicada de localidades mencionadas em um capítulo inteiro (com os versículos).
+ */
+export function getDatasetLocationsForChapterUnique(book, chapter) {
+  const byVerse = getDatasetLocationsForChapter(book, chapter);
+  const map = new Map();
+
+  for (const [vNum, list] of byVerse.entries()) {
+    for (const place of list) {
+      const sig = `${normalizeAscii(place.name)}|${place.lat.toFixed(2)}|${place.lng.toFixed(2)}`;
+      let rec = map.get(sig);
+      if (!rec) {
+        rec = { place, verses: [] };
+        map.set(sig, rec);
+      }
+      rec.verses.push(vNum);
+    }
+  }
+
+  return Array.from(map.values())
+    .map((rec) => ({
+      ...rec.place,
+      verses: rec.verses.sort((a, b) => a - b)
+    }))
+    .sort((a, b) => (b.verses.length - a.verses.length) || a.name.localeCompare(b.name, 'pt'));
+}
+
+/**
+ * Retorna todas as localidades mencionadas em um livro bíblico inteiro (1..66),
+ * ordenadas por frequência de menção.
+ */
+export function getDatasetLocationsForBook(book, { limit = 160 } = {}) {
+  const b = Math.trunc(Number(book));
+  if (!datasetLoaded || !Number.isInteger(b) || b < 1 || b > 66) return [];
+  const list = datasetPlacesByBook.get(b) || [];
+  const maxItems = Math.max(10, Math.min(Math.trunc(Number(limit) || 160), 400));
+  return list.slice(0, maxItems).map((rec) => ({
+    ...rec.place,
+    mentionCount: rec.mentionCount,
+    chapters: rec.chapters
+  }));
+}
+
+/**
+ * Retorna a contagem de localidades identificadas para cada um dos 66 livros bíblicos.
+ */
+export function getBooksWithPlaceCounts() {
+  const out = [];
+  for (let b = 1; b <= 66; b++) {
+    const list = datasetPlacesByBook.get(b);
+    out.push({
+      book: b,
+      count: list ? list.length : 0
+    });
+  }
+  return out;
 }
 
 export function getAllKnownPlaces() {
