@@ -115,6 +115,11 @@ function ensureRichMapPlaceStyles() {
       overflow-y: auto;
       -webkit-overflow-scrolling: touch;
     }
+    .map-layers-popover {
+      max-height: calc(100% - 76px);
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+    }
     .map-float-right {
       display: flex;
       flex-direction: column;
@@ -649,6 +654,7 @@ export function openMapViewerModal({
 
   let leafletMap = null;
   let baseTileLayer = null;
+  let baseOverlayTileLayer = null;
   let imageOverlayLayer = null;
   let activePinsLayer = null;
   let allPinsLayer = null;
@@ -724,6 +730,8 @@ export function openMapViewerModal({
       window.removeEventListener('keydown', keyHandler);
       keyHandler = null;
     }
+    baseTileLayer = null;
+    baseOverlayTileLayer = null;
     if (leafletMap) {
       try {
         leafletMap.remove();
@@ -1249,7 +1257,6 @@ export function openMapViewerModal({
         (rSum.activeEpochId ? 1 : 0) +
         (rSum.showRefugeCities ? 1 : 0) +
         (rSum.showRoads ? 1 : 0) +
-        (rSum.showLinkedAreas ? 1 : 0) +
         rSum.customCount;
       routesBtn.innerHTML = activeBadgeCount > 0
         ? `&#128506; Rotas (${activeBadgeCount})`
@@ -1988,6 +1995,14 @@ export function openMapViewerModal({
       }
       baseTileLayer = null;
     }
+    if (baseOverlayTileLayer) {
+      try {
+        leafletMap.removeLayer(baseOverlayTileLayer);
+      } catch (err) {
+        // Ignora
+      }
+      baseOverlayTileLayer = null;
+    }
 
     const cfg = getActiveBaseLayerConfig();
     if (!cfg || !cfg.url) return;
@@ -1996,10 +2011,31 @@ export function openMapViewerModal({
       maxZoom: cfg.maxZoom || 18,
       attribution: cfg.attribution || ''
     };
+    if (Number.isFinite(cfg.maxNativeZoom)) {
+      opts.maxNativeZoom = cfg.maxNativeZoom;
+    }
+    if (Number.isFinite(cfg.minNativeZoom)) {
+      opts.minNativeZoom = cfg.minNativeZoom;
+    }
     if (cfg.subdomains) {
       opts.subdomains = cfg.subdomains;
     }
     baseTileLayer = window.L.tileLayer(cfg.url, opts).addTo(leafletMap);
+
+    if (cfg.overlayUrl) {
+      const overlayOpts = {
+        maxZoom: cfg.maxZoom || 18,
+        zIndex: 210,
+        opacity: 0.92
+      };
+      if (Number.isFinite(cfg.maxNativeZoom)) {
+        overlayOpts.maxNativeZoom = cfg.maxNativeZoom;
+      }
+      if (cfg.subdomains) {
+        overlayOpts.subdomains = cfg.subdomains;
+      }
+      baseOverlayTileLayer = window.L.tileLayer(cfg.overlayUrl, overlayOpts).addTo(leafletMap);
+    }
   }
 
   function createPinIcon(isSecondary = false) {
