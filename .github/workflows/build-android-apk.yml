@@ -16,6 +16,8 @@ jobs:
     steps:
       - name: 1. Baixar código do repositório
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 15
 
       - name: 2. Configurar Node.js 20
         uses: actions/setup-node@v4
@@ -76,6 +78,100 @@ jobs:
           if [ -f "scripts/build-bible-xrefs.mjs" ]; then
             node scripts/build-bible-xrefs.mjs
           fi
+
+      - name: 2.9.5. Gerar manifesto de versão e changelog (www/build-info.js)
+        run: |
+          node << 'EOF'
+          const fs = require("fs");
+          const path = require("path");
+          const { execSync } = require("child_process");
+
+          const code = Number(process.env.GITHUB_RUN_NUMBER) || 1;
+          const version = "1.0." + code;
+          const sha = String(process.env.GITHUB_SHA || "").slice(0, 7);
+
+          const now = new Date();
+          let buildDateBr = now.toISOString();
+          try {
+            buildDateBr = new Intl.DateTimeFormat("pt-BR", {
+              timeZone: "America/Sao_Paulo",
+              day: "2-digit",
+              month: "2-digit",
+              year: "numeric",
+              hour: "2-digit",
+              minute: "2-digit"
+            }).format(now);
+          } catch (e) {}
+
+          function formatCommitTitle(raw) {
+            return String(raw || "")
+              .trim()
+              .replace(/^Update\s+/i, "Atualizado: ")
+              .replace(/^Create\s+/i, "Criado: ")
+              .replace(/^Delete\s+/i, "Removido: ")
+              .replace(/^Rename\s+/i, "Renomeado: ")
+              .replace(/^Add\s+/i, "Adicionado: ")
+              .replace(/^Fix\s+/i, "Corrigido: ");
+          }
+
+          let changes = [];
+          try {
+            const rawLog = execSync(
+              'git log -n 8 --pretty=format:%h|||%s|||%ad --date=short',
+              { encoding: "utf8" }
+            ).trim();
+            if (rawLog) {
+              changes = rawLog
+                .split(/\r?\n/)
+                .map((line) => {
+                  const parts = line.split("|||");
+                  return {
+                    sha: String(parts[0] || "").trim(),
+                    message: formatCommitTitle(parts[1] || ""),
+                    date: String(parts[2] || "").trim()
+                  };
+                })
+                .filter((item) => item.message);
+            }
+          } catch (e) {
+            changes = [{ sha, message: "Compilação automática do APK", date: "" }];
+          }
+
+          let lastFiles = [];
+          try {
+            const rawFiles = execSync(
+              'git show --pretty="" --name-only HEAD',
+              { encoding: "utf8" }
+            ).trim();
+            if (rawFiles) {
+              lastFiles = rawFiles
+                .split(/\r?\n/)
+                .map((f) => f.trim())
+                .filter(Boolean)
+                .slice(0, 12);
+            }
+          } catch (e) {}
+
+          const info = {
+            version,
+            versionCode: code,
+            buildDate: buildDateBr,
+            builtAt: now.getTime(),
+            commitSha: sha,
+            changes,
+            lastFiles
+          };
+
+          const outPath = path.resolve(process.cwd(), "www/build-info.js");
+          fs.mkdirSync(path.dirname(outPath), { recursive: true });
+          fs.writeFileSync(
+            outPath,
+            "window.__APP_BUILD_INFO__ = " + JSON.stringify(info, null, 2) + ";\n",
+            "utf8"
+          );
+          console.log("[build-info] Gerado " + outPath + " -> v" + version + " (" + changes.length + " alterações)");
+          EOF
+          node --check www/build-info.js
 
       - name: 3. Configurar Java 17 (JDK)
         uses: actions/setup-java@v4
