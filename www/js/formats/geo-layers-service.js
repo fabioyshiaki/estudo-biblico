@@ -23,12 +23,143 @@ const PKG_KEY_LPF_FULL = 'geo_pkg_theographic_lpf_full_v1';
 const PKG_KEY_PLACES_RAW = 'geo_pkg_theographic_places_raw_v1';
 const PKG_KEY_OPENBIBLE_SOURCES = 'geo_pkg_openbible_sources_v1';
 
+// Hidrografia bíblica curada embutida como contingência imediata (GeoJSON [lng, lat])
+// Caso o arquivo data/bible-water-bodies.json ainda esteja vazio ou inacessível, os rios e mares funcionam na hora.
+const FALLBACK_WATER_FEATURES = [
+  {
+    type: 'Feature',
+    properties: { title: 'Mar da Galileia (Genesaré / Quinerete)', nameEn: 'Sea of Galilee', featureType: 'sea', kind: 'water', note: 'Lago de água doce na Galileia (c. 21 km × 13 km), centro do ministério de Jesus.' },
+    geometry: {
+      type: 'Polygon',
+      coordinates: [[[35.565, 32.893], [35.612, 32.891], [35.642, 32.852], [35.646, 32.796], [35.635, 32.742], [35.596, 32.705], [35.568, 32.708], [35.553, 32.749], [35.534, 32.796], [35.518, 32.838], [35.538, 32.874], [35.565, 32.893]]]
+    }
+  },
+  {
+    type: 'Feature',
+    properties: { title: 'Mar Morto (Mar Salgado)', nameEn: 'Dead Sea', featureType: 'sea', kind: 'water', note: 'Ponto mais baixo da superfície terrestre (c. -430 m), limite oriental de Judá.' },
+    geometry: {
+      type: 'Polygon',
+      coordinates: [[[35.485, 31.766], [35.566, 31.756], [35.588, 31.662], [35.576, 31.540], [35.552, 31.425], [35.536, 31.300], [35.472, 31.268], [35.488, 31.148], [35.424, 31.048], [35.366, 31.086], [35.374, 31.242], [35.388, 31.420], [35.412, 31.568], [35.448, 31.695], [35.485, 31.766]]]
+    }
+  },
+  {
+    type: 'Feature',
+    properties: { title: 'Águas de Merom (Lago Hulé)', nameEn: 'Waters of Merom', featureType: 'sea', kind: 'water', note: 'Vale lacustre ao norte do Mar da Galileia ligado à campanha do norte de Josué (Js 11:5–7).' },
+    geometry: {
+      type: 'Polygon',
+      coordinates: [[[35.592, 33.092], [35.626, 33.090], [35.632, 33.058], [35.608, 33.046], [35.586, 33.066], [35.592, 33.092]]]
+    }
+  },
+  {
+    type: 'Feature',
+    properties: { title: 'Mar Vermelho (Golfos de Suez e Ácaba)', nameEn: 'Red Sea', featureType: 'sea', kind: 'water', note: 'Braços setentrionais do Mar Vermelho ladeando a Península do Sinai (Êx 14–15; 1Rs 9:26).' },
+    geometry: {
+      type: 'MultiPolygon',
+      coordinates: [
+        [[[32.51, 29.97], [32.60, 29.94], [32.78, 29.40], [33.14, 28.88], [33.55, 28.35], [34.15, 27.72], [34.55, 27.60], [34.48, 28.08], [34.68, 28.58], [34.86, 29.10], [34.98, 29.55], [34.92, 29.56], [34.72, 29.12], [34.50, 28.60], [34.34, 28.02], [34.04, 27.78], [33.70, 27.86], [33.24, 28.48], [32.82, 29.12], [32.52, 29.68], [32.51, 29.97]]]
+      ]
+    }
+  },
+  {
+    type: 'Feature',
+    properties: { title: 'Rio Jordão', nameEn: 'Jordan River', featureType: 'river', kind: 'water', note: 'Principal rio de Israel, das nascentes do Hermom até o Mar Morto (Js 3; 2Rs 5; Mt 3).' },
+    geometry: {
+      type: 'LineString',
+      coordinates: [[35.652, 33.248], [35.616, 33.130], [35.612, 33.035], [35.622, 32.948], [35.605, 32.892], [35.572, 32.710], [35.565, 32.620], [35.558, 32.510], [35.552, 32.390], [35.564, 32.265], [35.554, 32.140], [35.542, 32.010], [35.548, 31.880], [35.546, 31.766]]
+    }
+  },
+  {
+    type: 'Feature',
+    properties: { title: 'Rio Jarmuque', nameEn: 'Yarmouk River', featureType: 'river', kind: 'water', note: 'Principal afluente oriental do rio Jordão, entre Basã e Gileade.' },
+    geometry: {
+      type: 'LineString',
+      coordinates: [[36.120, 32.735], [35.920, 32.720], [35.750, 32.695], [35.635, 32.665], [35.565, 32.638]]
+    }
+  },
+  {
+    type: 'Feature',
+    properties: { title: 'Rio Jaboque', nameEn: 'Jabbok River', featureType: 'river', kind: 'water', note: 'Afluente oriental do Jordão onde Jacó lutou com o anjo em Peniel (Gn 32:22).' },
+    geometry: {
+      type: 'LineString',
+      coordinates: [[35.980, 32.010], [35.995, 32.140], [35.850, 32.195], [35.680, 32.185], [35.556, 32.105]]
+    }
+  },
+  {
+    type: 'Feature',
+    properties: { title: 'Rio Arnom', nameEn: 'Arnon River', featureType: 'river', kind: 'water', note: 'Profundo cânion a leste do Mar Morto que separava Moabe dos amorreus (Nm 21:13; Dt 2:24).' },
+    geometry: {
+      type: 'LineString',
+      coordinates: [[36.020, 31.340], [35.860, 31.420], [35.720, 31.455], [35.566, 31.465]]
+    }
+  },
+  {
+    type: 'Feature',
+    properties: { title: 'Rio Quisom', nameEn: 'Kishon River', featureType: 'river', kind: 'water', note: 'Atravessa o vale de Jezreel junto ao Monte Carmelo (Jz 4–5; 1Rs 18:40).' },
+    geometry: {
+      type: 'LineString',
+      coordinates: [[35.340, 32.545], [35.230, 32.630], [35.125, 32.715], [35.035, 32.812]]
+    }
+  },
+  {
+    type: 'Feature',
+    properties: { title: 'Ribeiro de Cedrom', nameEn: 'Kidron Valley', featureType: 'river', kind: 'water', note: 'Vale torrencial entre Jerusalém e o Monte das Oliveiras descendo até o Mar Morto (2Sm 15:23; Jo 18:1).' },
+    geometry: {
+      type: 'LineString',
+      coordinates: [[35.238, 31.792], [35.241, 31.770], [35.275, 31.732], [35.355, 31.692], [35.432, 31.662]]
+    }
+  },
+  {
+    type: 'Feature',
+    properties: { title: 'Ribeiro do Egito (Wadi el-Arish)', nameEn: 'Brook of Egypt', featureType: 'river', kind: 'water', note: 'Fronteira sudoeste tradicional da Terra Prometida (Nm 34:5; Js 15:4).' },
+    geometry: {
+      type: 'LineString',
+      coordinates: [[34.220, 29.850], [34.110, 30.320], [33.940, 30.760], [33.802, 31.142]]
+    }
+  },
+  {
+    type: 'Feature',
+    properties: { title: 'Rio Nilo (e Delta)', nameEn: 'Nile River', featureType: 'river', kind: 'water', note: 'Eixo vital do Egito bíblico (Gn 41; Êx 1–7; Is 19).' },
+    geometry: {
+      type: 'MultiLineString',
+      coordinates: [
+        [[32.890, 24.090], [32.640, 25.690], [31.690, 26.560], [31.180, 27.180], [30.760, 28.100], [31.110, 29.070], [31.235, 30.050], [31.130, 30.180]],
+        [[31.130, 30.180], [30.820, 30.720], [30.420, 31.400]],
+        [[31.130, 30.180], [31.250, 30.780], [31.810, 31.490]]
+      ]
+    }
+  },
+  {
+    type: 'Feature',
+    properties: { title: 'Rio Eufrates', nameEn: 'Euphrates River', featureType: 'river', kind: 'water', note: 'Grande rio da Mesopotâmia mencionado desde o Éden até o Apocalipse (Gn 2:14; 15:18; Jr 46; Ap 9:14).' },
+    geometry: {
+      type: 'LineString',
+      coordinates: [[38.750, 38.200], [38.015, 36.829], [38.120, 36.020], [39.010, 35.940], [40.140, 35.330], [40.910, 34.450], [42.380, 34.120], [43.780, 33.350], [44.421, 32.542], [45.280, 31.320], [46.103, 30.963], [47.430, 31.000], [48.550, 29.950]]
+    }
+  },
+  {
+    type: 'Feature',
+    properties: { title: 'Rio Tigre (Hidequel)', nameEn: 'Tigris River', featureType: 'river', kind: 'water', note: 'Rio oriental da Mesopotâmia junto a Nínive e Assur (Gn 2:14; Dn 10:4).' },
+    geometry: {
+      type: 'LineString',
+      coordinates: [[40.220, 37.910], [41.780, 37.710], [42.360, 37.250], [43.153, 36.359], [43.260, 35.457], [43.880, 34.200], [44.366, 33.315], [45.820, 32.510], [47.150, 31.840], [47.430, 31.000]]
+    }
+  },
+  {
+    type: 'Feature',
+    properties: { title: 'Rio Litani (Norte da Fenícia)', nameEn: 'Litani River', featureType: 'river', kind: 'water', note: 'Principal curso d\'água do sul do Líbano, ao norte de Tiro e da Alta Galileia.' },
+    geometry: {
+      type: 'LineString',
+      coordinates: [[36.120, 33.950], [35.720, 33.540], [35.530, 33.330], [35.242, 33.335]]
+    }
+  }
+];
+
 export const GEO_DOWNLOAD_PACKAGES = [
   {
     id: 'lpf_full',
     cacheKey: PKG_KEY_LPF_FULL,
-    title: 'Gazetteer Linked Places completo (GeoJSON)',
-    subtitle: 'geo/bible-places.geojson — todas as feições, variantes de nomes por época, certeza das coordenadas e links arqueológicos (OpenBible / Pleiades / Wikidata).',
+    title: 'Gazetteer Linked Places completo (nomes históricos)',
+    subtitle: 'geo/bible-places.geojson — variantes de nomes por época, certeza das coordenadas e links arqueológicos (OpenBible / Pleiades / Wikidata) exibidos na ficha dos locais.',
     approxSize: '~1,8 MB',
     parseAs: 'json',
     urls: [
@@ -154,7 +285,7 @@ export function getSavedGeoLayersPrefs() {
       showRoads: Boolean(parsed && parsed.showRoads),
       roadsEra: (parsed && (parsed.roadsEra === 'ot' || parsed.roadsEra === 'nt')) ? parsed.roadsEra : 'all',
       showWaterBodies: Boolean(parsed && parsed.showWaterBodies),
-      showLinkedAreas: Boolean(parsed && parsed.showLinkedAreas),
+      showLinkedAreas: false,
       activeJourneyIds: Array.isArray(parsed && parsed.activeJourneyIds)
         ? parsed.activeJourneyIds.map((x) => String(x)).filter(Boolean)
         : []
@@ -166,9 +297,8 @@ export function getSavedGeoLayersPrefs() {
 
 export function saveGeoLayersPrefs(partial = {}) {
   const current = getSavedGeoLayersPrefs();
-  const next = { ...current, ...partial };
+  const next = { ...current, ...partial, showLinkedAreas: false };
 
-  // Mantém showProvinces e activeEpochId sincronizados para retrocompatibilidade
   if (Object.prototype.hasOwnProperty.call(partial, 'activeEpochId')) {
     next.showProvinces = next.activeEpochId === 'roman_empire';
   } else if (Object.prototype.hasOwnProperty.call(partial, 'showProvinces')) {
@@ -227,21 +357,47 @@ export function ensureWaterBodiesLoaded() {
   if (waterLoaded) return Promise.resolve(true);
   if (waterLoadPromise) return waterLoadPromise;
   if (typeof window === 'undefined' || typeof window.fetch !== 'function') {
-    return Promise.resolve(false);
+    waterBodiesGeoJson = {
+      type: 'FeatureCollection',
+      source: 'Hidrografia Bíblica Curada',
+      features: FALLBACK_WATER_FEATURES
+    };
+    waterLoaded = true;
+    return Promise.resolve(true);
   }
 
   waterLoadPromise = window.fetch(WATER_BODIES_URL)
     .then((resp) => (resp && resp.ok ? resp.json() : null))
     .then((payload) => {
-      if (payload && Array.isArray(payload.features)) {
-        waterBodiesGeoJson = payload;
-        waterLoaded = true;
+      const remoteFeatures = (payload && Array.isArray(payload.features))
+        ? payload.features.filter((f) => f && f.geometry && f.geometry.type && f.geometry.type !== 'Point')
+        : [];
+
+      if (remoteFeatures.length) {
+        waterBodiesGeoJson = {
+          type: 'FeatureCollection',
+          source: String(payload.source || 'OpenBible.info + Hidrografia Bíblica'),
+          features: remoteFeatures
+        };
+      } else {
+        waterBodiesGeoJson = {
+          type: 'FeatureCollection',
+          source: 'Hidrografia Bíblica Curada',
+          features: FALLBACK_WATER_FEATURES
+        };
       }
-      return waterLoaded;
+      waterLoaded = true;
+      return true;
     })
     .catch((err) => {
-      appLogger.warn('GEO_LAYERS', 'Falha ao carregar data/bible-water-bodies.json', err);
-      return false;
+      appLogger.warn('GEO_LAYERS', 'Usando hidrografia bíblica curada (falha ao ler data/bible-water-bodies.json)', err);
+      waterBodiesGeoJson = {
+        type: 'FeatureCollection',
+        source: 'Hidrografia Bíblica Curada',
+        features: FALLBACK_WATER_FEATURES
+      };
+      waterLoaded = true;
+      return true;
     });
 
   return waterLoadPromise;
@@ -463,58 +619,29 @@ export function getRomanRoads() {
   return ancientRoads.slice();
 }
 
-export function getWaterBodiesFeatureCollection({ kind = 'all' } = {}) {
-  if (!waterBodiesGeoJson || !Array.isArray(waterBodiesGeoJson.features)) {
-    return { type: 'FeatureCollection', features: [] };
-  }
-  const cleanKind = String(kind || 'all').trim();
+export function getWaterBodiesFeatureCollection({ kind = 'water' } = {}) {
+  const baseFeatures = (waterBodiesGeoJson && Array.isArray(waterBodiesGeoJson.features) && waterBodiesGeoJson.features.length)
+    ? waterBodiesGeoJson.features
+    : FALLBACK_WATER_FEATURES;
+
+  const nonPoint = baseFeatures.filter(
+    (f) => f && f.geometry && f.geometry.type && f.geometry.type !== 'Point'
+  );
+
+  const cleanKind = String(kind || 'water').trim();
   if (!cleanKind || cleanKind === 'all') {
-    return waterBodiesGeoJson;
+    return { type: 'FeatureCollection', features: nonPoint };
   }
+
+  const filtered = nonPoint.filter((f) => !f.properties || !f.properties.kind || f.properties.kind === cleanKind);
   return {
     type: 'FeatureCollection',
-    features: waterBodiesGeoJson.features.filter(
-      (f) => f && f.properties && f.properties.kind === cleanKind
-    )
+    features: filtered.length ? filtered : FALLBACK_WATER_FEATURES
   };
 }
 
 export function getLinkedAreasFeatureCollection() {
-  const features = [];
-
-  if (waterBodiesGeoJson && Array.isArray(waterBodiesGeoJson.features)) {
-    for (const f of waterBodiesGeoJson.features) {
-      if (f && f.geometry && f.geometry.type !== 'Point') {
-        features.push(f);
-      }
-    }
-  }
-
-  if (lpfFullGeoJson && Array.isArray(lpfFullGeoJson.features)) {
-    for (const f of lpfFullGeoJson.features) {
-      if (f && f.geometry && f.geometry.type && f.geometry.type !== 'Point') {
-        features.push(f);
-      }
-    }
-  } else if (lpfSummary && Array.isArray(lpfSummary.nonPointFeatures)) {
-    for (const item of lpfSummary.nonPointFeatures) {
-      if (!item || !item.geometry) continue;
-      features.push({
-        type: 'Feature',
-        properties: {
-          title: item.title || '',
-          featureType: item.featureType || '',
-          source: 'Theographic Linked Places'
-        },
-        geometry: item.geometry
-      });
-    }
-  }
-
-  return {
-    type: 'FeatureCollection',
-    features
-  };
+  return { type: 'FeatureCollection', features: [] };
 }
 
 export function getHistoricalNameVariants(placeOrName) {
@@ -656,7 +783,6 @@ export function findJourneysForChapter(book, chapter = 1) {
   }
   if (matched.length) return matched;
 
-  // Fallback para v1 (caso o JSON em cache ainda não tenha matchBooks)
   if (b === 44) {
     if (c >= 13 && c <= 14) return [getPaulJourneyById('paul_1')].filter(Boolean);
     if (c >= 15 && c <= 18) return [getPaulJourneyById('paul_2')].filter(Boolean);
@@ -965,10 +1091,7 @@ export async function clearAllOfflineGeoData() {
 }
 
 export function getGeoLayersStats() {
-  const waterCount = (waterBodiesGeoJson && Array.isArray(waterBodiesGeoJson.features))
-    ? waterBodiesGeoJson.features.length
-    : 0;
-  const areasCount = getLinkedAreasFeatureCollection().features.length;
+  const waterCount = getWaterBodiesFeatureCollection({ kind: 'water' }).features.length;
   const photoCount = Number(openBiblePhotosPayload && openBiblePhotosPayload.totalPhotos) || 0;
 
   return {
@@ -983,12 +1106,12 @@ export function getGeoLayersStats() {
     lpfTotalFeatures: lpfFullGeoJson
       ? lpfFullGeoJson.features.length
       : Number(lpfSummary && lpfSummary.totalFeatures) || 0,
-    openBibleGeomCached: waterLoaded && waterCount > 0,
+    openBibleGeomCached: waterCount > 0,
     waterBodiesCount: waterCount,
     openBiblePhotoCount: photoCount,
     openBibleSourcesCount,
     placesRawCount,
-    areasCount,
+    areasCount: 0,
     source: journeysSource
   };
 }
