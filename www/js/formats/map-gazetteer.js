@@ -1,5 +1,5 @@
 // Catálogo geográfico bíblico com coordenadas reais (lat, lng), tipos de feição,
-// aliases, hierarquia part-of, proximidade, links externos, confiança académica,
+// aliases, hierarquia part-of, proximidade, links externos, confiança acadêmica,
 // sítios arqueológicos e candidatas alternativas (OpenBible.info + Theographic).
 
 const BIBLE_PLACES_DATASET_URL = 'data/bible-places.json';
@@ -29,13 +29,121 @@ const PRECISION_LABELS = {
   unlocated: 'Localização incerta'
 };
 
-const MODIFIER_PREFIX_LABELS = {
-  '<': 'Dentro de',
-  'along': 'Ao longo de',
-  'near': 'Próximo a',
-  'on': 'Sobre',
-  '>': 'Região ao redor de'
+const SPATIAL_PLACE_PT_MAP = {
+  'armenia': 'Armênia',
+  'babylonia': 'Babilônia',
+  'babylon': 'Babilônia',
+  'assyria': 'Assíria',
+  'mesopotamia': 'Mesopotâmia',
+  'chaldea': 'Caldeia',
+  'shinar': 'Sinar',
+  'persia': 'Pérsia',
+  'media': 'Média',
+  'elam': 'Elão',
+  'egypt': 'Egito',
+  'syria': 'Síria',
+  'palestine': 'Palestina',
+  'west bank': 'Cisjordânia',
+  'gaza strip': 'Faixa de Gaza',
+  'israel': 'Israel',
+  'judah': 'Judá',
+  'judea': 'Judeia',
+  'judaea': 'Judeia',
+  'jerusalem': 'Jerusalém',
+  'galilee': 'Galileia',
+  'samaria': 'Samaria',
+  'philistia': 'Filístia',
+  'phoenicia': 'Fenícia',
+  'canaan': 'Canaã',
+  'sinai': 'Sinai',
+  'edom': 'Edom',
+  'moab': 'Moabe',
+  'ammon': 'Amom',
+  'gilead': 'Gileade',
+  'bashan': 'Basã',
+  'golan': 'Golã',
+  'negev': 'Neguebe',
+  'negeb': 'Neguebe',
+  'arabia': 'Arábia',
+  'saudi arabia': 'Arábia Saudita',
+  'anatolia': 'Anatólia',
+  'turkey': 'Turquia',
+  'iraq': 'Iraque',
+  'iran': 'Irã',
+  'jordan': 'Jordânia',
+  'jordan river': 'Rio Jordão',
+  'lebanon': 'Líbano',
+  'ethiopia': 'Etiópia',
+  'cush': 'Cuxe',
+  'libya': 'Líbia',
+  'cyprus': 'Chipre',
+  'crete': 'Creta',
+  'greece': 'Grécia',
+  'macedonia': 'Macedônia',
+  'italy': 'Itália',
+  'rome': 'Roma',
+  'asia': 'Ásia',
+  'ur': 'Ur',
+  'haran': 'Harã',
+  'damascus': 'Damasco',
+  'nineveh': 'Nínive',
+  'dead sea': 'Mar Morto',
+  'red sea': 'Mar Vermelho',
+  'sea of galilee': 'Mar da Galileia',
+  'mediterranean sea': 'Mar Mediterrâneo',
+  'euphrates': 'Rio Eufrates',
+  'tigris': 'Rio Tigre',
+  'nile': 'Rio Nilo',
+  'mount of olives': 'Monte das Oliveiras',
+  'mount carmel': 'Monte Carmelo',
+  'mount hermon': 'Monte Hermom',
+  'mount sinai': 'Monte Sinai',
+  'mount zion': 'Monte Sião',
+  'kingdom of judah': 'Reino de Judá',
+  'kingdom of israel': 'Reino de Israel',
+  'benjamin (territory)': 'Benjamim (Território)',
+  'angle': 'Ângulo (do Muro)',
+  'beautiful gate': 'Porta Formosa',
+  'benjamin gate': 'Porta de Benjamim',
+  'broad wall': 'Muro Largo',
+  'corner gate': 'Porta da Esquina',
+  'dung gate': 'Porta do Esterco',
+  'east gate': 'Porta Oriental',
+  'ephraim gate': 'Porta de Efraim',
+  'fish gate': 'Porta do Peixe',
+  'fountain gate': 'Porta da Fonte',
+  'horse gate': 'Porta dos Cavalos',
+  'middle gate': 'Porta do Meio',
+  'muster gate': 'Porta da Guarda',
+  'new gate': 'Porta Nova',
+  'north gate': 'Porta do Norte',
+  'old gate': 'Porta Velha',
+  'potsherd gate': 'Porta dos Cacos',
+  'prison gate': 'Porta da Prisão',
+  'sheep gate': 'Porta das Ovelhas',
+  'south gate': 'Porta do Sul',
+  'valley gate': 'Porta do Vale',
+  'water gate': 'Porta das Águas',
+  'west gate': 'Porta Ocidental',
+  'gareb': 'Garebe',
+  'goah': 'Goá',
+  'valley of shaveh': 'Vale de Savé'
 };
+
+const FEMININE_GEO_PLACES = new Set([
+  'armenia', 'babilonia', 'assiria', 'mesopotamia', 'caldeia', 'persia', 'media',
+  'siria', 'palestina', 'cisjordania', 'faixa de gaza', 'judeia', 'galileia',
+  'samaria', 'filistia', 'fenicia', 'arabia', 'arabia saudita', 'anatolia',
+  'turquia', 'jordania', 'etiopia', 'libia', 'grecia', 'macedonia', 'italia', 'asia'
+]);
+
+const MASCULINE_GEO_PLACES = new Set([
+  'egito', 'iraque', 'ira', 'libano', 'sinai', 'neguebe', 'gola', 'elao',
+  'mar morto', 'mar vermelho', 'mar da galileia', 'mar mediterraneo',
+  'rio jordao', 'rio eufrates', 'rio tigre', 'rio nilo',
+  'monte das oliveiras', 'monte carmelo', 'monte hermom', 'monte sinai', 'monte siao',
+  'reino de juda', 'reino de israel'
+]);
 
 const CURATED_PART_OF_NAME_FALLBACK = {
   'nazare': 'Galileia',
@@ -286,12 +394,117 @@ function stripHtmlToPlainText(html) {
     .trim();
 }
 
+function isInternalRecordId(str) {
+  const clean = String(str || '').trim();
+  if (!clean) return true;
+  if (/^rec[a-z0-9]{11,}$/i.test(clean)) return true;
+  if (/^[a-z0-9]{15,}$/i.test(clean) && /\d/.test(clean) && /[a-z]/i.test(clean)) return true;
+  return false;
+}
+
+function capitalizeFirst(str) {
+  const s = String(str || '').trim();
+  if (!s) return '';
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+function cleanXmlAndTrailingNum(raw) {
+  return String(raw || '')
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/([A-Za-zÀ-ÿ])\s+\d+$/, '$1')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function translateSpatialTarget(rawTarget) {
+  const clean = cleanXmlAndTrailingNum(rawTarget);
+  if (!clean) return '';
+  const low = clean.toLowerCase();
+  if (SPATIAL_PLACE_PT_MAP[low]) return SPATIAL_PLACE_PT_MAP[low];
+
+  const mountM = /^(?:mount|mt\.?)\s+(.+)$/i.exec(clean);
+  if (mountM && mountM[1]) {
+    return `Monte ${translateSpatialTarget(mountM[1])}`;
+  }
+  const valleyM = /^valley\s+of\s+(?:the\s+)?(.+)$/i.exec(clean);
+  if (valleyM && valleyM[1]) {
+    return `Vale de ${translateSpatialTarget(valleyM[1])}`;
+  }
+  const riverM = /^river\s+(?:of\s+)?(.+)$/i.exec(clean);
+  if (riverM && riverM[1]) {
+    return `Rio ${translateSpatialTarget(riverM[1])}`;
+  }
+  const seaM = /^sea\s+of\s+(?:the\s+)?(.+)$/i.exec(clean);
+  if (seaM && seaM[1]) {
+    return `Mar de ${translateSpatialTarget(seaM[1])}`;
+  }
+
+  return clean;
+}
+
+function sanitizeRuntimePlaceName(rawPt, rawEn = '') {
+  const pt = cleanXmlAndTrailingNum(rawPt);
+  const en = cleanXmlAndTrailingNum(rawEn);
+  const enLow = en.toLowerCase();
+
+  if (enLow && SPATIAL_PLACE_PT_MAP[enLow]) {
+    return SPATIAL_PLACE_PT_MAP[enLow];
+  }
+  if (!pt) return translateSpatialTarget(en);
+
+  const ptLow = pt.toLowerCase();
+  if (SPATIAL_PLACE_PT_MAP[ptLow]) {
+    return SPATIAL_PLACE_PT_MAP[ptLow];
+  }
+
+  // Corrige eventuais nomes deformados que ainda estejam em arquivos pré-gerados
+  return pt
+    .replace(/^Quingdom\s+de\s+/i, 'Reino de ')
+    .replace(/\(\s*Territori\s*\)/gi, '(Território)')
+    .replace(/^Benjamin\s*\(/i, 'Benjamim (')
+    .replace(/^Broad\s+Wal$/i, 'Muro Largo')
+    .replace(/^Fis\s+Gate$/i, 'Porta do Peixe')
+    .replace(/^Efraim\s+Gate$/i, 'Porta de Efraim')
+    .replace(/^Vale\s+de\s+Save$/i, 'Vale de Savé');
+}
+
+function joinModifierWithPlace(mod, placeLabel) {
+  const cleanPlace = String(placeLabel || '').trim();
+  const normPlace = normalizeAscii(cleanPlace);
+  const isFem = FEMININE_GEO_PLACES.has(normPlace);
+  const isMasc = MASCULINE_GEO_PLACES.has(normPlace);
+  const prepDe = isFem ? 'da' : (isMasc ? 'do' : 'de');
+
+  if (mod === '<') {
+    return cleanPlace ? `Dentro ${prepDe} ${cleanPlace}` : 'Dentro de';
+  }
+  if (mod === 'along') {
+    return cleanPlace ? `Ao longo ${prepDe} ${cleanPlace}` : 'Ao longo de';
+  }
+  if (mod === 'near') {
+    if (!cleanPlace) return 'Próximo a';
+    if (isFem) return `Próximo à ${cleanPlace}`;
+    if (isMasc) return `Próximo ao ${cleanPlace}`;
+    return `Próximo a ${cleanPlace}`;
+  }
+  if (mod === 'on') {
+    if (!cleanPlace) return 'Sobre';
+    if (isFem) return `Sobre a ${cleanPlace}`;
+    if (isMasc) return `Sobre o ${cleanPlace}`;
+    return `Sobre ${cleanPlace}`;
+  }
+  if (mod === '>') {
+    return cleanPlace ? `Região ao redor ${prepDe} ${cleanPlace}` : 'Região ao redor de';
+  }
+  return cleanPlace;
+}
+
 function dedupeStrings(items) {
   const out = [];
   const seen = new Set();
   for (const item of items) {
     const clean = String(item || '').trim();
-    if (!clean) continue;
+    if (!clean || isInternalRecordId(clean)) continue;
     const key = normalizeAscii(clean);
     if (seen.has(key)) continue;
     seen.add(key);
@@ -357,12 +570,74 @@ export function getConfidenceMeta(confidence, trend = 0) {
 
 export function getModifierLabel(modifier, modernName = '') {
   const mod = String(modifier || '').trim().toLowerCase();
-  const site = String(modernName || '').trim();
-  const prefix = MODIFIER_PREFIX_LABELS[mod] || '';
+  const rawSite = cleanXmlAndTrailingNum(modernName);
 
-  if (prefix && site) return `${prefix} ${site}`;
-  if (site) return site;
-  return prefix;
+  if (!rawSite || /^(?:unknown\s+location|unidentifiable|unknown)$/i.test(rawSite)) {
+    return '';
+  }
+
+  // Já veio traduzido como frase espacial completa em português (ex.: "a até 200 km de Ur")
+  if (/^(?:a\s+até|dentro\s+d[aeo]|próximo\s+[aàao]|ao\s+longo\s+d[aeo]|sobre\s+|entre\s+|ao\s+norte\s+|ao\s+sul\s+|a\s+leste\s+|a\s+oeste\s+|a\s+nordeste\s+|a\s+noroeste\s+|a\s+sudeste\s+|a\s+sudoeste\s+|região\s+ao\s+redor)/i.test(rawSite)) {
+    return capitalizeFirst(rawSite);
+  }
+
+  // Frases espaciais em inglês vindas do OpenBible (ex.: "within 200 km of Ur 2", "in Babylonia")
+  const withinM = /^within\s+([\d.,]+)\s*(km|miles?|m)\s+of\s+(?:the\s+)?(.+)$/i.exec(rawSite);
+  if (withinM) {
+    const unit = /^mile/i.test(withinM[2]) ? 'milhas' : withinM[2].toLowerCase();
+    return `A até ${withinM[1]} ${unit} de ${translateSpatialTarget(withinM[3])}`;
+  }
+
+  const betweenM = /^between\s+(.+?)\s+and\s+(.+)$/i.exec(rawSite);
+  if (betweenM) {
+    return `Entre ${translateSpatialTarget(betweenM[1])} e ${translateSpatialTarget(betweenM[2])}`;
+  }
+
+  const dirM = /^(north|south|east|west|northeast|northwest|southeast|southwest)\s+of\s+(?:the\s+)?(.+)$/i.exec(rawSite);
+  if (dirM) {
+    const dirMap = {
+      north: 'Ao norte de',
+      south: 'Ao sul de',
+      east: 'A leste de',
+      west: 'A oeste de',
+      northeast: 'A nordeste de',
+      northwest: 'A noroeste de',
+      southeast: 'A sudeste de',
+      southwest: 'A sudoeste de'
+    };
+    const ptDir = dirMap[dirM[1].toLowerCase()] || 'Próximo a';
+    return `${ptDir} ${translateSpatialTarget(dirM[2])}`;
+  }
+
+  const inM = /^(?:in|inside)\s+(?:the\s+)?(.+)$/i.exec(rawSite);
+  if (inM) {
+    return joinModifierWithPlace(mod || '<', translateSpatialTarget(inM[1]));
+  }
+
+  const nearM = /^(?:near|close\s+to)\s+(?:the\s+)?(.+)$/i.exec(rawSite);
+  if (nearM) {
+    return joinModifierWithPlace(mod || 'near', translateSpatialTarget(nearM[1]));
+  }
+
+  const alongM = /^along\s+(?:the\s+)?(.+)$/i.exec(rawSite);
+  if (alongM) {
+    return joinModifierWithPlace(mod || 'along', translateSpatialTarget(alongM[1]));
+  }
+
+  const onM = /^on\s+(?:the\s+)?(.+)$/i.exec(rawSite);
+  if (onM) {
+    return joinModifierWithPlace(mod || 'on', translateSpatialTarget(onM[1]));
+  }
+
+  const emM = /^em\s+(.+)$/i.exec(rawSite);
+  if (emM) {
+    return mod
+      ? joinModifierWithPlace(mod, translateSpatialTarget(emM[1]))
+      : `Em ${translateSpatialTarget(emM[1])}`;
+  }
+
+  const translatedSite = translateSpatialTarget(rawSite);
+  return mod ? joinModifierWithPlace(mod, translatedSite) : translatedSite;
 }
 
 function inferFeatureTypeFromCurated(entry) {
@@ -462,7 +737,7 @@ let datasetLoadPromise = null;
 let datasetLoaded = false;
 let datasetPlaces = [];
 let datasetChapters = {};
-let datasetPlacesByBook = new Map(); // bookNum -> [{ place, mentionCount, chapters }]
+let datasetPlacesByBook = new Map();
 let childrenByDatasetIdx = new Map();
 let mergedAllPlaces = ENRICHED_CURATED_CATALOG.slice();
 let placesByNormKey = new Map();
@@ -492,7 +767,7 @@ function rebuildPlaceNameIndex() {
 }
 
 function rebuildBookPlacesIndex() {
-  const byBook = new Map(); // bookNum -> Map<sig, { place, mentionCount, chapters: Set }>
+  const byBook = new Map();
 
   for (const [chapKey, versesObj] of Object.entries(datasetChapters || {})) {
     if (!versesObj || typeof versesObj !== 'object') continue;
@@ -545,14 +820,17 @@ function hydrateCandidates(rawCands) {
   if (!Array.isArray(rawCands) || !rawCands.length) return [];
   return rawCands
     .filter((c) => Array.isArray(c) && c.length >= 3 && Number.isFinite(Number(c[1])) && Number.isFinite(Number(c[2])))
-    .map((c) => ({
-      name: String(c[0] || '').trim() || 'Hipótese alternativa',
-      lat: Number(c[1]),
-      lng: Number(c[2]),
-      confidence: Number.isFinite(Number(c[3])) ? Math.max(0, Math.min(1000, Math.round(Number(c[3])))) : 0,
-      modifier: typeof c[4] === 'string' ? c[4].trim().toLowerCase() : '',
-      radiusMeters: Number.isFinite(Number(c[5])) && Number(c[5]) > 0 ? Math.round(Number(c[5])) : 0
-    }));
+    .map((c) => {
+      const cleanName = cleanXmlAndTrailingNum(c[0]) || 'Hipótese alternativa';
+      return {
+        name: cleanName,
+        lat: Number(c[1]),
+        lng: Number(c[2]),
+        confidence: Number.isFinite(Number(c[3])) ? Math.max(0, Math.min(1000, Math.round(Number(c[3])))) : 0,
+        modifier: typeof c[4] === 'string' ? c[4].trim().toLowerCase() : '',
+        radiusMeters: Number.isFinite(Number(c[5])) && Number(c[5]) > 0 ? Math.round(Number(c[5])) : 0
+      };
+    });
 }
 
 function hydrateDatasetPayload(payload) {
@@ -575,8 +853,8 @@ function hydrateDatasetPayload(payload) {
       continue;
     }
 
-    const rawPt = String(tuple[0] || '').trim();
-    const rawEn = String(tuple[1] || '').trim();
+    const rawEn = cleanXmlAndTrailingNum(tuple[1] || '');
+    const rawPt = sanitizeRuntimePlaceName(tuple[0] || '', rawEn);
     const lat = Number(tuple[2]);
     const lng = Number(tuple[3]);
     const infoPt = String(tuple[4] || 'Localidade bíblica').trim();
@@ -584,7 +862,9 @@ function hydrateDatasetPayload(payload) {
 
     // Campos v2 (6..11)
     const rawFeatureType = typeof tuple[6] === 'string' ? tuple[6].trim().toLowerCase() : '';
-    const rawAliases = Array.isArray(tuple[7]) ? tuple[7] : [];
+    const rawAliases = Array.isArray(tuple[7])
+      ? tuple[7].filter((a) => !isInternalRecordId(a))
+      : [];
     const partOfIdx = Number.isInteger(tuple[8]) ? tuple[8] : -1;
     const nearIndices = Array.isArray(tuple[9])
       ? tuple[9].map((n) => Math.trunc(Number(n))).filter((n) => Number.isFinite(n) && n >= 0)
@@ -592,13 +872,13 @@ function hydrateDatasetPayload(payload) {
     const extLinks = (tuple[10] && typeof tuple[10] === 'object') ? { ...tuple[10] } : null;
     const precision = typeof tuple[11] === 'string' ? tuple[11].trim().toLowerCase() : '';
 
-    // Campos v3 (12..19 — opcionais para total retrocompatibilidade)
+    // Campos v3 (12..19)
     const rawConf = tuple[12];
     const confidence = (rawConf !== null && rawConf !== undefined && Number.isFinite(Number(rawConf)))
       ? Math.max(0, Math.min(1000, Math.round(Number(rawConf))))
       : null;
     const trend = Number.isFinite(Number(tuple[13])) ? Math.trunc(Number(tuple[13])) : 0;
-    const modernName = typeof tuple[14] === 'string' ? tuple[14].trim() : '';
+    const modernName = cleanXmlAndTrailingNum(tuple[14] || '');
     const modifier = typeof tuple[15] === 'string' ? tuple[15].trim().toLowerCase() : '';
     const radiusMeters = Number.isFinite(Number(tuple[16])) && Number(tuple[16]) > 0
       ? Math.round(Number(tuple[16]))
@@ -830,7 +1110,7 @@ export function getPlaceExternalLinks(place) {
   if (ext.dare) {
     links.push({
       id: 'dare',
-      label: 'DARE Atlas',
+      label: 'Atlas DARE',
       url: `https://imperium.ahlfeldt.se/places/${ext.dare}`
     });
   }
