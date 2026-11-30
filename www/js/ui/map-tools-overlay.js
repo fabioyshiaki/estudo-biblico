@@ -1,0 +1,734 @@
+import { eventBus, EVENTS } from '../core/events.js';
+import {
+  getConfidenceMeta,
+  getModifierLabel
+} from '../formats/map-gazetteer.js';
+import {
+  ensureWaterBodiesLoaded,
+  getSavedGeoLayersPrefs,
+  saveGeoLayersPrefs,
+  getWaterBodiesFeatureCollection,
+  computeDistanceKm,
+  formatBiblicalDistanceInfo
+} from '../formats/geo-layers-service.js';
+
+function escapeHtml(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function formatRadiusLabel(meters) {
+  const m = Number(meters) || 0;
+  if (m <= 0) return '';
+  if (m >= 1000) {
+    const km = m / 1000;
+    return km >= 10 ? `${Math.round(km)} km` : `${km.toFixed(1).replace('.', ',')} km`;
+  }
+  return `${Math.round(m)} m`;
+}
+
+function getPlaceIdentityKey(place) {
+  if (!place) return '';
+  return `${String(place.name || '').toLowerCase()}|${Number(place.lat || 0).toFixed(3)}|${Number(place.lng || 0).toFixed(3)}`;
+}
+
+export function ensureMapToolsStyles() {
+  if (typeof document === 'undefined') return;
+  if (document.getElementById('map-tools-overlay-styles')) return;
+
+  const style = document.createElement('style');
+  style.id = 'map-tools-overlay-styles';
+  style.textContent = `
+    .mto-cand-marker {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 26px;
+      height: 22px;
+      padding: 0 5px;
+      border-radius: 999px;
+      border: 2px solid #ffffff;
+      background: #d97706;
+      color: #ffffff;
+      font-size: 10.5px;
+      font-weight: 700;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+      white-space: nowrap;
+      line-height: 1;
+    }
+    .mto-ruler-dot {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      border: 2px solid #ffffff;
+      background: #0f766e;
+      color: #ffffff;
+      font-size: 10.5px;
+      font-weight: 700;
+      box-shadow: 0 2px 5px rgba(0, 0, 0, 0.35);
+    }
+    .mto-ruler-hud {
+      position: absolute;
+      left: 10px;
+      right: 10px;
+      top: 10px;
+      z-index: 640;
+      max-width: 460px;
+      margin: 0 auto;
+      padding: 9px 11px;
+      border-radius: 12px;
+      border: 1px solid rgba(15, 118, 110, 0.38);
+      background: var(--bg-main, rgba(255, 255, 255, 0.96));
+      color: var(--text-main, #1f242b);
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 12px;
+      pointer-events: auto;
+    }
+    [data-theme="dark"] .mto-ruler-hud {
+      border-color: rgba(94, 234, 212, 0.38);
+      background: rgba(24, 29, 36, 0.95);
+      color: #eef2f6;
+    }
+    .mto-ruler-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .mto-ruler-title {
+      font-size: 12.5px;
+      font-weight: 700;
+      color: #0f766e;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+    [data-theme="dark"] .mto-ruler-title {
+      color: #5eead4;
+    }
+    .mto-ruler-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      flex-wrap: wrap;
+    }
+    .mto-btn {
+      padding: 3px 8px;
+      border-radius: 7px;
+      border: 1px solid var(--border-color, rgba(0, 0, 0, 0.16));
+      background: var(--bg-surface, #f7f6f2);
+      color: var(--text-main, #1f242b);
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    [data-theme="dark"] .mto-btn {
+      background: rgba(255, 255, 255, 0.08);
+      color: #eef2f6;
+      border-color: rgba(255, 255, 255, 0.18);
+    }
+    .mto-btn.is-active {
+      border-color: #0f766e;
+      background: #0f766e;
+      color: #ffffff;
+    }
+    .mto-ruler-metrics {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px 10px;
+      line-height: 1.35;
+    }
+    .mto-metric-strong {
+      font-weight: 700;
+    }
+    .mto-ruler-sub {
+      font-size: 11.2px;
+      color: var(--map-muted, #5f6a76);
+      line-height: 1.35;
+    }
+    [data-theme="dark"] .mto-ruler-sub {
+      color: #a9b5c2;
+    }
+    .mto-candidates-banner {
+      position: absolute;
+      left: 10px;
+      right: 10px;
+      top: 10px;
+      z-index: 630;
+      max-width: 440px;
+      margin: 0 auto;
+      padding: 7px 10px;
+      border-radius: 10px;
+      border: 1px solid rgba(217, 119, 6, 0.42);
+      background: var(--bg-main, rgba(255, 255, 255, 0.95));
+      color: var(--text-main, #1f242b);
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.16);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 12px;
+    }
+    [data-theme="dark"] .mto-candidates-banner {
+      background: rgba(24, 29, 36, 0.95);
+      color: #eef2f6;
+      border-color: rgba(251, 191, 36, 0.42);
+    }
+  `;
+  document.head.appendChild(style);
+}
+
+export function createMapToolsController({
+  getLeafletMap = () => null,
+  getMainAreaEl = () => null,
+  onStateChanged = () => {}
+} = {}) {
+  ensureMapToolsStyles();
+
+  let waterLayer = null;
+  let radiusLayer = null;
+  let candidatesLayer = null;
+  let rulerLayer = null;
+
+  let rulerActive = false;
+  let rulerMode = 'land'; // 'land' | 'sea'
+  let rulerPoints = []; // [{ lat, lng }]
+
+  let currentRadiusPlace = null;
+  let candidatesPlace = null;
+  let candidatesKey = '';
+  let waterVisible = Boolean(getSavedGeoLayersPrefs().showWaterBodies);
+  let destroyed = false;
+
+  function clearLayerGroup(ref) {
+    const map = getLeafletMap();
+    if (!ref) return null;
+    try {
+      if (map && map.hasLayer(ref)) {
+        map.removeLayer(ref);
+      }
+      if (typeof ref.clearLayers === 'function') {
+        ref.clearLayers();
+      }
+    } catch (err) {
+      // Ignora erro na remoção
+    }
+    return null;
+  }
+
+  function removeFloatingElement(id) {
+    const host = getMainAreaEl();
+    if (!host) return;
+    const el = host.querySelector(`#${id}`);
+    if (el) el.remove();
+  }
+
+  // ==========================================================================
+  // 1. CORPOS D'ÁGUA REAIS (OpenBible.info)
+  // ==========================================================================
+
+  function renderWaterBodiesOnMap() {
+    const map = getLeafletMap();
+    waterLayer = clearLayerGroup(waterLayer);
+    if (!map || !window.L || !waterVisible) return;
+
+    let fc = getWaterBodiesFeatureCollection({ kind: 'water' });
+    if (!fc || !Array.isArray(fc.features) || !fc.features.length) {
+      fc = getWaterBodiesFeatureCollection({ kind: 'all' });
+    }
+    if (!fc || !Array.isArray(fc.features) || !fc.features.length) return;
+
+    waterLayer = window.L.geoJSON(fc, {
+      style: (feature) => {
+        const isLine = feature && feature.geometry &&
+          (feature.geometry.type === 'LineString' || feature.geometry.type === 'MultiLineString');
+        const isWater = !feature || !feature.properties || feature.properties.kind !== 'region';
+        return {
+          color: isWater ? '#0284c7' : '#0f766e',
+          weight: isLine ? 3.2 : 1.6,
+          opacity: isWater ? 0.88 : 0.65,
+          fillColor: isWater ? '#38bdf8' : '#2dd4bf',
+          fillOpacity: isWater ? 0.28 : 0.1
+        };
+      },
+      onEachFeature: (feature, layer) => {
+        const title = feature && feature.properties && (feature.properties.title || feature.properties.nameEn);
+        if (title) {
+          layer.bindTooltip(`&#127754; ${escapeHtml(title)}`, { sticky: true });
+        }
+      }
+    }).addTo(map);
+  }
+
+  async function toggleWaterBodies() {
+    const next = !waterVisible;
+    waterVisible = next;
+    saveGeoLayersPrefs({ showWaterBodies: next });
+
+    if (next) {
+      await ensureWaterBodiesLoaded();
+      if (destroyed) return;
+      renderWaterBodiesOnMap();
+      const fc = getWaterBodiesFeatureCollection({ kind: 'water' });
+      const count = fc && Array.isArray(fc.features) ? fc.features.length : 0;
+      if (!count) {
+        eventBus.emit(EVENTS.TOAST, 'Contornos de corpos d\'água estarão disponíveis após o próximo build do APK.');
+      }
+    } else {
+      renderWaterBodiesOnMap();
+    }
+    onStateChanged();
+  }
+
+  function isWaterBodiesVisible() {
+    return waterVisible;
+  }
+
+  // ==========================================================================
+  // 2. CÍRCULO DE RAIO DE INCERTEZA (geometry_radius_meters)
+  // ==========================================================================
+
+  function renderRadiusOnMap() {
+    const map = getLeafletMap();
+    radiusLayer = clearLayerGroup(radiusLayer);
+    if (!map || !window.L || !currentRadiusPlace) return;
+
+    const r = Number(currentRadiusPlace.radiusMeters) || 0;
+    const lat = Number(currentRadiusPlace.lat);
+    const lng = Number(currentRadiusPlace.lng);
+    if (r <= 0 || !Number.isFinite(lat) || !Number.isFinite(lng)) return;
+
+    radiusLayer = window.L.layerGroup().addTo(map);
+    const circle = window.L.circle([lat, lng], {
+      radius: Math.min(r, 250000),
+      color: '#2561a0',
+      weight: 1.5,
+      dashArray: '5, 5',
+      opacity: 0.72,
+      fillColor: '#3b82f6',
+      fillOpacity: 0.09,
+      interactive: true
+    });
+    circle.bindTooltip(
+      `${escapeHtml(currentRadiusPlace.name)} • Raio aproximado: ~${escapeHtml(formatRadiusLabel(r))}`,
+      { sticky: true }
+    );
+    circle.addTo(radiusLayer);
+  }
+
+  function showRadiusForPlace(place) {
+    currentRadiusPlace = (place && Number(place.radiusMeters) > 0) ? place : null;
+    renderRadiusOnMap();
+  }
+
+  function clearRadius() {
+    currentRadiusPlace = null;
+    radiusLayer = clearLayerGroup(radiusLayer);
+  }
+
+  // ==========================================================================
+  // 3. MÚLTIPLAS IDENTIFICAÇÕES CANDIDATAS (OpenBible.info)
+  // ==========================================================================
+
+  function renderCandidatesBanner() {
+    removeFloatingElement('map-candidates-banner');
+    if (!candidatesPlace || rulerActive) return;
+
+    const host = getMainAreaEl();
+    if (!host) return;
+
+    const count = Array.isArray(candidatesPlace.candidates) ? candidatesPlace.candidates.length : 0;
+    if (!count) return;
+
+    const el = document.createElement('div');
+    el.id = 'map-candidates-banner';
+    el.className = 'mto-candidates-banner';
+    el.innerHTML = `
+      <span>
+        <strong>Hipóteses para ${escapeHtml(candidatesPlace.name)}:</strong>
+        1 principal + ${count} ${count === 1 ? 'alternativa' : 'alternativas'}
+      </span>
+      <button type="button" class="mto-btn" id="mto-close-candidates">Ocultar</button>
+    `;
+
+    el.querySelector('#mto-close-candidates')?.addEventListener('click', () => {
+      clearCandidates();
+      onStateChanged();
+    });
+
+    host.appendChild(el);
+  }
+
+  function renderCandidatesOnMap() {
+    const map = getLeafletMap();
+    candidatesLayer = clearLayerGroup(candidatesLayer);
+    renderCandidatesBanner();
+
+    if (!map || !window.L || !candidatesPlace) return;
+    const cands = Array.isArray(candidatesPlace.candidates) ? candidatesPlace.candidates : [];
+    const pLat = Number(candidatesPlace.lat);
+    const pLng = Number(candidatesPlace.lng);
+    if (!cands.length || !Number.isFinite(pLat) || !Number.isFinite(pLng)) return;
+
+    candidatesLayer = window.L.layerGroup().addTo(map);
+
+    cands.forEach((cand, idx) => {
+      const cLat = Number(cand.lat);
+      const cLng = Number(cand.lng);
+      if (!Number.isFinite(cLat) || !Number.isFinite(cLng)) return;
+
+      const confMeta = getConfidenceMeta(cand.confidence);
+      const pctText = confMeta && confMeta.percent > 0 ? `${confMeta.percent}%` : `#${idx + 2}`;
+      const modText = getModifierLabel(cand.modifier, cand.name);
+      const distKm = computeDistanceKm(pLat, pLng, cLat, cLng);
+      const distLabel = distKm >= 1
+        ? `${distKm.toFixed(1).replace('.', ',')} km do local principal`
+        : `${Math.round(distKm * 1000)} m do local principal`;
+
+      // Linha tracejada conectando a localização principal à hipótese alternativa
+      const line = window.L.polyline([[pLat, pLng], [cLat, cLng]], {
+        color: '#d97706',
+        weight: 2,
+        opacity: 0.78,
+        dashArray: '6, 6',
+        interactive: false
+      });
+      line.addTo(candidatesLayer);
+
+      if (Number(cand.radiusMeters) > 0) {
+        window.L.circle([cLat, cLng], {
+          radius: Math.min(Number(cand.radiusMeters), 200000),
+          color: '#d97706',
+          weight: 1.2,
+          dashArray: '4, 4',
+          opacity: 0.55,
+          fillColor: '#f59e0b',
+          fillOpacity: 0.08,
+          interactive: false
+        }).addTo(candidatesLayer);
+      }
+
+      const marker = window.L.marker([cLat, cLng], {
+        zIndexOffset: 760,
+        icon: window.L.divIcon({
+          className: '',
+          html: `<div class="mto-cand-marker">? ${escapeHtml(pctText)}</div>`,
+          iconSize: [44, 22],
+          iconAnchor: [22, 11]
+        })
+      });
+
+      const popupHtml = `
+        <div style="font-size:12.5px;max-width:230px;">
+          <div style="font-weight:700;color:#b45309;">Hipótese alternativa #${idx + 2}</div>
+          <div style="font-weight:700;font-size:13px;margin:2px 0;">${escapeHtml(modText || cand.name)}</div>
+          ${confMeta ? `<div style="font-size:11.5px;">Confiança OpenBible: <strong>${confMeta.percent}%</strong> (${escapeHtml(confMeta.label)})</div>` : ''}
+          <div style="font-size:11px;opacity:0.78;margin-top:3px;">${escapeHtml(distLabel)}</div>
+        </div>
+      `;
+
+      marker.bindTooltip(
+        `Hipótese #${idx + 2}: ${escapeHtml(cand.name)} (${escapeHtml(pctText)})`,
+        { direction: 'top', offset: [0, -10] }
+      );
+      marker.bindPopup(popupHtml);
+      marker.addTo(candidatesLayer);
+    });
+  }
+
+  function showCandidatesForPlace(place, { fitBounds = true } = {}) {
+    if (!place || !Array.isArray(place.candidates) || !place.candidates.length) {
+      clearCandidates();
+      return false;
+    }
+
+    candidatesPlace = place;
+    candidatesKey = getPlaceIdentityKey(place);
+    renderCandidatesOnMap();
+
+    const map = getLeafletMap();
+    if (fitBounds && map && window.L) {
+      const pts = [[Number(place.lat), Number(place.lng)]];
+      for (const c of place.candidates) {
+        if (Number.isFinite(Number(c.lat)) && Number.isFinite(Number(c.lng))) {
+          pts.push([Number(c.lat), Number(c.lng)]);
+        }
+      }
+      if (pts.length > 1) {
+        map.fitBounds(pts, { padding: [54, 54], maxZoom: 11 });
+      }
+    }
+    onStateChanged();
+    return true;
+  }
+
+  function clearCandidates() {
+    candidatesPlace = null;
+    candidatesKey = '';
+    candidatesLayer = clearLayerGroup(candidatesLayer);
+    removeFloatingElement('map-candidates-banner');
+  }
+
+  function isShowingCandidatesFor(place) {
+    if (!place || !candidatesKey) return false;
+    return getPlaceIdentityKey(place) === candidatesKey;
+  }
+
+  function toggleCandidatesForPlace(place) {
+    if (isShowingCandidatesFor(place)) {
+      clearCandidates();
+      onStateChanged();
+      return false;
+    }
+    return showCandidatesForPlace(place, { fitBounds: true });
+  }
+
+  // ==========================================================================
+  // 4. RÉGUA DE DISTÂNCIA E TEMPO DE VIAGEM BÍBLICO
+  // ==========================================================================
+
+  function computeTotalRulerKm() {
+    if (rulerPoints.length < 2) return 0;
+    let total = 0;
+    for (let i = 1; i < rulerPoints.length; i++) {
+      const prev = rulerPoints[i - 1];
+      const cur = rulerPoints[i];
+      total += computeDistanceKm(prev.lat, prev.lng, cur.lat, cur.lng);
+    }
+    return total;
+  }
+
+  function renderRulerHud() {
+    removeFloatingElement('map-ruler-hud');
+    if (!rulerActive) {
+      renderCandidatesBanner();
+      return;
+    }
+
+    // Oculta banner de candidatas enquanto a régua ocupa o topo
+    removeFloatingElement('map-candidates-banner');
+
+    const host = getMainAreaEl();
+    if (!host) return;
+
+    const totalStraightKm = computeTotalRulerKm();
+    const stats = rulerPoints.length >= 2
+      ? formatBiblicalDistanceInfo(totalStraightKm, { mode: rulerMode })
+      : null;
+
+    let contentHtml = '';
+    if (rulerPoints.length === 0) {
+      contentHtml = '<div class="mto-ruler-sub">Toque em 2 ou mais pontos no mapa para medir a distância e o tempo estimado de viagem bíblica.</div>';
+    } else if (rulerPoints.length === 1) {
+      contentHtml = '<div class="mto-ruler-sub">Ponto 1 marcado. Toque no segundo ponto (ou em vários pontos seguindo o caminho) para calcular.</div>';
+    } else if (stats) {
+      const modePrimary = rulerMode === 'sea'
+        ? `<span>&#9875; Navio: <strong class="mto-metric-strong">${escapeHtml(stats.shipLabel)}</strong></span>`
+        : `<span>&#129406; A pé: <strong class="mto-metric-strong">${escapeHtml(stats.footLabel)}</strong></span>` +
+          `<span>&#128042; Caravana: <strong class="mto-metric-strong">${escapeHtml(stats.caravanLabel)}</strong></span>`;
+
+      contentHtml = `
+        <div class="mto-ruler-metrics">
+          <span>Linha reta: <strong class="mto-metric-strong">${escapeHtml(stats.kmLabel)}</strong></span>
+          <span>Rota est.: <strong class="mto-metric-strong">${escapeHtml(stats.routeKmLabel)}</strong></span>
+          ${modePrimary}
+        </div>
+        <div class="mto-ruler-sub">
+          Medidas antigas: ~${stats.stadia.toLocaleString('pt-BR')} estádios •
+          ~${String(stats.romanMiles).replace('.', ',')} milhas romanas •
+          ~${String(stats.sabbathJourneys).replace('.', ',')} jornadas de sábado
+          (${rulerPoints.length} pontos)
+        </div>
+      `;
+    }
+
+    const el = document.createElement('div');
+    el.id = 'map-ruler-hud';
+    el.className = 'mto-ruler-hud';
+    el.innerHTML = `
+      <div class="mto-ruler-head">
+        <span class="mto-ruler-title">&#128207; Régua Bíblica</span>
+        <div class="mto-ruler-actions">
+          <button type="button" class="mto-btn${rulerMode === 'land' ? ' is-active' : ''}" data-mto-rmode="land">Terra</button>
+          <button type="button" class="mto-btn${rulerMode === 'sea' ? ' is-active' : ''}" data-mto-rmode="sea">Mar</button>
+          ${rulerPoints.length > 0 ? '<button type="button" class="mto-btn" id="mto-ruler-undo">Desfazer</button>' : ''}
+          ${rulerPoints.length > 0 ? '<button type="button" class="mto-btn" id="mto-ruler-clear">Limpar</button>' : ''}
+          <button type="button" class="mto-btn" id="mto-ruler-close">&times;</button>
+        </div>
+      </div>
+      ${contentHtml}
+    `;
+
+    el.querySelectorAll('[data-mto-rmode]').forEach((btn) => {
+      btn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        rulerMode = btn.getAttribute('data-mto-rmode') === 'sea' ? 'sea' : 'land';
+        renderRulerOnMap();
+        renderRulerHud();
+      });
+    });
+
+    el.querySelector('#mto-ruler-undo')?.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      rulerPoints.pop();
+      renderRulerOnMap();
+      renderRulerHud();
+    });
+
+    el.querySelector('#mto-ruler-clear')?.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      rulerPoints = [];
+      renderRulerOnMap();
+      renderRulerHud();
+    });
+
+    el.querySelector('#mto-ruler-close')?.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      setRulerActive(false);
+    });
+
+    host.appendChild(el);
+  }
+
+  function renderRulerOnMap() {
+    const map = getLeafletMap();
+    rulerLayer = clearLayerGroup(rulerLayer);
+    if (!map || !window.L || !rulerActive || !rulerPoints.length) return;
+
+    rulerLayer = window.L.layerGroup().addTo(map);
+
+    if (rulerPoints.length >= 2) {
+      const coords = rulerPoints.map((p) => [p.lat, p.lng]);
+      window.L.polyline(coords, {
+        color: '#0f766e',
+        weight: 3.4,
+        opacity: 0.92,
+        dashArray: rulerMode === 'sea' ? '8, 6' : null,
+        interactive: false
+      }).addTo(rulerLayer);
+    }
+
+    rulerPoints.forEach((pt, idx) => {
+      const marker = window.L.marker([pt.lat, pt.lng], {
+        zIndexOffset: 950,
+        icon: window.L.divIcon({
+          className: '',
+          html: `<div class="mto-ruler-dot">${idx + 1}</div>`,
+          iconSize: [20, 20],
+          iconAnchor: [10, 10]
+        })
+      });
+      if (idx > 0) {
+        const prev = rulerPoints[idx - 1];
+        const segKm = computeDistanceKm(prev.lat, prev.lng, pt.lat, pt.lng);
+        const segInfo = formatBiblicalDistanceInfo(segKm, { mode: rulerMode });
+        marker.bindTooltip(`Trecho ${idx}: ${segInfo.kmLabel} (${segInfo.primaryTimeLabel})`, {
+          direction: 'top',
+          offset: [0, -10]
+        });
+      } else {
+        marker.bindTooltip('Ponto inicial (1)', { direction: 'top', offset: [0, -10] });
+      }
+      marker.addTo(rulerLayer);
+    });
+  }
+
+  function setRulerActive(active) {
+    const next = Boolean(active);
+    rulerActive = next;
+    if (!next) {
+      rulerPoints = [];
+      rulerLayer = clearLayerGroup(rulerLayer);
+    } else {
+      renderRulerOnMap();
+    }
+    renderRulerHud();
+    onStateChanged();
+  }
+
+  function toggleRuler() {
+    setRulerActive(!rulerActive);
+  }
+
+  function isRulerActive() {
+    return rulerActive;
+  }
+
+  function clearRuler() {
+    rulerPoints = [];
+    renderRulerOnMap();
+    renderRulerHud();
+  }
+
+  function handleMapClick(latlng) {
+    if (!rulerActive || !latlng) return false;
+    const lat = Number(latlng.lat);
+    const lng = Number(latlng.lng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return false;
+
+    rulerPoints.push({ lat, lng });
+    renderRulerOnMap();
+    renderRulerHud();
+    return true;
+  }
+
+  function syncAllLayers() {
+    renderWaterBodiesOnMap();
+    renderRadiusOnMap();
+    renderCandidatesOnMap();
+    renderRulerOnMap();
+    renderRulerHud();
+  }
+
+  async function init() {
+    if (waterVisible) {
+      await ensureWaterBodiesLoaded();
+    }
+    if (destroyed) return;
+    syncAllLayers();
+  }
+
+  function destroy() {
+    destroyed = true;
+    waterLayer = clearLayerGroup(waterLayer);
+    radiusLayer = clearLayerGroup(radiusLayer);
+    candidatesLayer = clearLayerGroup(candidatesLayer);
+    rulerLayer = clearLayerGroup(rulerLayer);
+    removeFloatingElement('map-ruler-hud');
+    removeFloatingElement('map-candidates-banner');
+    rulerPoints = [];
+    rulerActive = false;
+    currentRadiusPlace = null;
+    candidatesPlace = null;
+    candidatesKey = '';
+  }
+
+  return {
+    init,
+    syncAllLayers,
+    isRulerActive,
+    toggleRuler,
+    setRulerActive,
+    clearRuler,
+    handleMapClick,
+    showRadiusForPlace,
+    clearRadius,
+    showCandidatesForPlace,
+    clearCandidates,
+    isShowingCandidatesFor,
+    toggleCandidatesForPlace,
+    isWaterBodiesVisible,
+    toggleWaterBodies,
+    destroy
+  };
+}
