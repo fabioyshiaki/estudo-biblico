@@ -10,6 +10,8 @@ const BASE_URLS = [
 
 const MAX_SAMPLE_VERSES = 80;
 const MAX_BOOK_COUNTS = 12;
+const MAX_GROUP_SAMPLE_VERSES = 48;
+const MAX_GROUP_BOOK_COUNTS = 10;
 const MAX_HUMAN_LIFESPAN = 969; // Matusalém (Gênesis 5:27)
 
 const DIVINE_ORIGINAL_NAMES = new Set([
@@ -140,6 +142,68 @@ const GROUP_NAME_PT = {
   'arameans': 'Arameus',
   'chaldeans': 'Caldeus'
 };
+
+const GROUP_DESCRIPTIONS_PT = {
+  'genealogy of jesus': 'Linhagem messiânica de Jesus Cristo registrada em Mateus 1 e Lucas 3.',
+  'twelve tribes of israel': 'As doze tribos descendentes dos filhos de Jacó (Israel).',
+  'twelve apostles': 'Os doze discípulos escolhidos e enviados por Jesus para testemunhar o Evangelho.',
+  'apostles': 'Enviados de Cristo responsáveis pelo testemunho apostólico e fundação das igrejas.',
+  'disciples': 'Seguidores de Jesus nos Evangelhos e na Igreja primitiva.',
+  'prophets': 'Porta-vozes levantados por Deus para anunciar Sua Palavra, juízo e esperança.',
+  'major prophets': 'Profetas cujos livros bíblicos possuem maior extensão (Isaías, Jeremias, Ezequiel e Daniel).',
+  'minor prophets': 'Os doze profetas de livros mais breves no Antigo Testamento (Oseias a Malaquias).',
+  'priests': 'Ministros consagrados da linhagem de Arão para o serviço no Tabernáculo e no Templo.',
+  'high priests': 'Líderes supremos do sacerdócio israelita, responsáveis pelo Dia da Expiação.',
+  'levites': 'Membros da tribo de Levi separados para o serviço sagrado, louvor e ensino da Lei.',
+  'judges of israel': 'Líderes levantados por Deus para livrar e governar Israel antes da monarquia.',
+  'judges': 'Líderes levantados por Deus para livrar e governar Israel antes da monarquia.',
+  'kings of united israel': 'Monarcas que governaram todo o Israel unido (Saul, Davi e Salomão).',
+  'kings of judah': 'Reis da dinastia davídica que governaram o Reino do Sul (Judá) em Jerusalém.',
+  'kings of israel': 'Reis que governaram o Reino do Norte (Israel) após a divisão do reino.',
+  'patriarchs': 'Pais fundadores da aliança e da nação de Israel (Abraão, Isaque, Jacó e os doze filhos).',
+  'pharisees': 'Grupo religioso judaico do período do Segundo Templo focado na observância estrita da Lei e tradições.',
+  'sadducees': 'Grupo sacerdotal e aristocrático ligado ao Templo que não cria na ressurreição.',
+  'scribes': 'Escribas e doutores da Lei dedicados à cópia, preservação e interpretação das Escrituras.',
+  'sanhedrin': 'Conselho supremo religioso e judicial de Israel em Jerusalém.',
+  'philistines': 'Povo costeiro da pentápole filisteia, frequente adversário de Israel nos períodos dos Juízes e Reis.',
+  'egyptians': 'Habitantes do Egito, ligados à história de José, ao Êxodo e às alianças do Antigo Oriente.',
+  'babylonians': 'Império mesopotâmico responsável pelo exílio de Judá sob Nabucodonosor.',
+  'assyrians': 'Império do norte da Mesopotâmia que conquistou o Reino do Norte (Israel) em 722 a.C.',
+  'persians': 'Império Medo-Persa sob o qual Ciro permitiu o retorno dos judeus e a reconstrução do Templo.',
+  'romans': 'Império dominante no Mediterrâneo durante o Novo Testamento.',
+  'samaritans': 'Habitantes da região de Samaria com culto centrado no Monte Gerizim.'
+};
+
+function classifyGroupCategory(origTitle, ptTitle) {
+  const low = `${String(origTitle || '').toLowerCase()} ${String(ptTitle || '').toLowerCase()}`;
+
+  if (/\b(?:tribe|tribo|reuben|ruben|simeon|simeao|levi|levite|levita|judah|juda|dan|danite|naphtali|naftali|gad|gade|asher|aser|issachar|issacar|zebulun|zebulom|joseph|jose|ephraim|efraim|manasseh|manasses|benjamin|benjamim)\b/.test(low)) {
+    return 'tribes';
+  }
+  if (/\b(?:apostle|apostolo|prophet|profeta|priest|sacerdote|king|rei|judge|juiz|patriarch|patriarca|elder|anciao|deacon|diacono)\b/.test(low)) {
+    return 'offices';
+  }
+  if (/\b(?:disciple|discipulo|pharisee|fariseu|sadducee|saduceu|scribe|escriba|sanhedrin|sinedrio|herodian|herodiano|zealot|zelote|church|igreja|christian|cristao)\b/.test(low)) {
+    return 'nt_groups';
+  }
+  if (/\b(?:israelite|israelita|jew|judeu|gentile|gentio|samaritan|samaritano|roman|romano|greek|grego|egyptian|egipcio|philistine|filisteu|babylonian|babilonio|assyrian|assirio|persian|persa|moabite|moabita|ammonite|amonita|edomite|edomita|midianite|midianita|amalekite|amalequita|canaanite|cananeu|amorite|amorreu|hittite|heteu|syrian|sirio|aramean|arameu|chaldean|caldeu|median|medo|ethiopian|etiope|arab|arabe)\b/.test(low)) {
+    return 'nations';
+  }
+  return 'other';
+}
+
+function getGroupDescriptionPt(origTitle, ptTitle, category) {
+  const low = String(origTitle || '').replace(/\s+/g, ' ').trim().toLowerCase();
+  if (GROUP_DESCRIPTIONS_PT[low]) return GROUP_DESCRIPTIONS_PT[low];
+
+  if (category === 'tribes' && /^Tribo de /i.test(ptTitle)) {
+    return `Descendentes e membros vinculados à ${ptTitle} nas Escrituras.`;
+  }
+  if (category === 'nations') {
+    return `Povo ou nação mencionada na narrativa bíblica (${ptTitle}).`;
+  }
+  return '';
+}
 
 function isDivineName(rawName) {
   const clean = String(rawName || '').replace(/^the\s+/i, '').trim().toLowerCase();
@@ -331,7 +395,7 @@ function writeFallbackAndExit(reason) {
     return;
   }
   const emptyPayload = {
-    v: 3,
+    v: 4,
     source: 'fallback',
     people: [],
     places: [],
@@ -381,10 +445,6 @@ async function buildDataset() {
   }
 
   const usesAstronomicalZero = hasZeroYear || minPeriodYear === -4003;
-  console.log(
-    `[build-theographic-people] periods.json: ${periodByKey.size} chaves ` +
-    `(ano mínimo: ${Number.isFinite(minPeriodYear) ? minPeriodYear : 'n/d'}, ISO ano-zero: ${usesAstronomicalZero})`
-  );
 
   const resolveYearField = (rawVal) => {
     for (const token of asStringArray(rawVal)) {
@@ -478,7 +538,7 @@ async function buildDataset() {
 
   // 4. Indexa peopleGroups.json + vínculos bidirecionais (people.memberOf <-> peopleGroups.members)
   const groupRecordToIdx = new Map();
-  const groupsCompact = []; // [ptTitle, origTitle, memberCount]
+  const groupMetaList = []; // { ptTitle, origTitle, category, descriptionPt, rawVerseTokens, memberIndices }
   const personGroupsSet = Array.from({ length: personRecords.length }, () => new Set());
 
   for (const raw of rawGroups) {
@@ -487,8 +547,23 @@ async function buildDataset() {
     const gTitle = String(rec.groupName || rec.name || rec.title || '').trim();
     if (!gTitle) continue;
 
-    const gIdx = groupsCompact.length;
-    groupsCompact.push([translateGroupTitle(gTitle), gTitle, 0]);
+    const ptTitle = translateGroupTitle(gTitle);
+    const category = classifyGroupCategory(gTitle, ptTitle);
+    const descriptionPt = getGroupDescriptionPt(gTitle, ptTitle, category);
+    const rawVerseTokens = [
+      ...asStringArray(rec.verses),
+      ...asStringArray(rec.verseIDs)
+    ];
+
+    const gIdx = groupMetaList.length;
+    groupMetaList.push({
+      ptTitle,
+      origTitle: gTitle,
+      category,
+      descriptionPt,
+      rawVerseTokens,
+      memberIndices: new Set()
+    });
 
     const keys = [rec._recordId, rec.id, rec.groupID, rec.peopleGroupID, gTitle]
       .map((k) => String(k || '').trim())
@@ -499,7 +574,10 @@ async function buildDataset() {
 
     for (const mk of asStringArray(rec.members || rec.people)) {
       const pIdx = resolvePersonIdx(mk);
-      if (pIdx >= 0) personGroupsSet[pIdx].add(gIdx);
+      if (pIdx >= 0) {
+        personGroupsSet[pIdx].add(gIdx);
+        groupMetaList[gIdx].memberIndices.add(pIdx);
+      }
     }
   }
 
@@ -512,14 +590,10 @@ async function buildDataset() {
     ];
     for (const gk of gTokens) {
       if (groupRecordToIdx.has(gk)) {
-        personGroupsSet[i].add(groupRecordToIdx.get(gk));
+        const gIdx = groupRecordToIdx.get(gk);
+        personGroupsSet[i].add(gIdx);
+        groupMetaList[gIdx].memberIndices.add(i);
       }
-    }
-  }
-
-  for (let i = 0; i < personGroupsSet.length; i++) {
-    for (const gIdx of personGroupsSet[i]) {
-      groupsCompact[gIdx][2]++;
     }
   }
 
@@ -591,10 +665,11 @@ async function buildDataset() {
     }
   }
 
-  // 6. Indexa verses.json nos dois sentidos (verses.people + people.verses)
+  // 6. Indexa verses.json nos dois sentidos (verses.people + people.verses + verses.peopleGroups)
   const verseByKey = new Map();
   const personVerseKeySet = Array.from({ length: personRecords.length }, () => new Set());
   const personVerses = Array.from({ length: personRecords.length }, () => []);
+  const groupDirectVerses = Array.from({ length: groupMetaList.length }, () => new Map());
   const chaptersMap = {};
   const chapterVerseSeen = new Map();
   let totalLinks = 0;
@@ -641,12 +716,33 @@ async function buildDataset() {
       const pIdx = resolvePersonIdx(pk);
       if (pIdx >= 0) linkPersonToVerse(pIdx, parsed);
     }
+
+    const vSig = `${parsed.book}:${parsed.chapter}:${parsed.verse}`;
+    for (const gk of [...asStringArray(vRec.peopleGroups), ...asStringArray(vRec.groups)]) {
+      if (groupRecordToIdx.has(gk)) {
+        const gIdx = groupRecordToIdx.get(gk);
+        if (!groupDirectVerses[gIdx].has(vSig)) {
+          groupDirectVerses[gIdx].set(vSig, [parsed.book, parsed.chapter, parsed.verse]);
+        }
+      }
+    }
   }
 
   for (let i = 0; i < personRecords.length; i++) {
     for (const vk of asStringArray(personRecords[i].verses)) {
       const parsed = verseByKey.get(vk) || parseOsisRef(vk);
       if (parsed) linkPersonToVerse(i, parsed);
+    }
+  }
+
+  for (let gIdx = 0; gIdx < groupMetaList.length; gIdx++) {
+    for (const vk of groupMetaList[gIdx].rawVerseTokens) {
+      const parsed = verseByKey.get(vk) || parseOsisRef(vk);
+      if (!parsed) continue;
+      const vSig = `${parsed.book}:${parsed.chapter}:${parsed.verse}`;
+      if (!groupDirectVerses[gIdx].has(vSig)) {
+        groupDirectVerses[gIdx].set(vSig, [parsed.book, parsed.chapter, parsed.verse]);
+      }
     }
   }
 
@@ -662,24 +758,71 @@ async function buildDataset() {
       .slice(0, MAX_BOOK_COUNTS);
   }
 
-  // 7. Monta tuplas compactas v3 com validação bíblica de idades e entidades não mortais
-  const stats = {
-    withGender: 0,
-    properNames: 0,
-    anonymous: 0,
-    withDisplayTitle: 0,
-    withSurname: 0,
-    withAlsoCalled: 0,
-    withBirthYear: 0,
-    withDeathYear: 0,
-    withBirthPlace: 0,
-    withDeathPlace: 0,
-    withGroups: 0,
-    withFamily: 0,
-    nonMortalCleared: 0,
-    invalidDeathCleared: 0
-  };
+  // 7. Compila passagens e distribuição por livros para cada grupo bíblico (diretas + agregadas dos membros)
+  let groupsWithVerses = 0;
+  const groupsCompact = groupMetaList.map((g, gIdx) => {
+    const memberList = Array.from(g.memberIndices);
+    const directMap = groupDirectVerses[gIdx];
+    const verseScoreMap = new Map(); // vSig -> { ref: [b, c, v], hits: number, direct: boolean }
 
+    for (const [vSig, ref] of directMap.entries()) {
+      verseScoreMap.set(vSig, { ref, hits: 5, direct: true });
+    }
+
+    // Agrega versículos onde membros do grupo aparecem (priorizando versículos com vários membros juntos)
+    for (const pIdx of memberList) {
+      const pName = String(personRecords[pIdx].name || '').trim();
+      if (isDivineName(pName)) continue; // Evita distorcer a distribuição de grupos como Genealogia de Jesus
+      for (const ref of personVerses[pIdx]) {
+        const vSig = `${ref[0]}:${ref[1]}:${ref[2]}`;
+        const existing = verseScoreMap.get(vSig);
+        if (existing) {
+          existing.hits++;
+        } else {
+          verseScoreMap.set(vSig, { ref, hits: 1, direct: false });
+        }
+      }
+    }
+
+    const allEntries = Array.from(verseScoreMap.values());
+    const bookCountsMap = new Map();
+    for (const item of allEntries) {
+      const b = item.ref[0];
+      bookCountsMap.set(b, (bookCountsMap.get(b) || 0) + 1);
+    }
+    const bookCounts = Array.from(bookCountsMap.entries())
+      .sort((a, b) => (b[1] - a[1]) || (a[0] - b[0]))
+      .slice(0, MAX_GROUP_BOOK_COUNTS);
+
+    // Seleciona as passagens mais representativas: primeiro menções diretas e versículos com múltiplos membros
+    const topVerses = allEntries
+      .slice()
+      .sort((a, b) => (
+        (Number(b.direct) - Number(a.direct)) ||
+        (b.hits - a.hits) ||
+        (a.ref[0] - b.ref[0]) ||
+        (a.ref[1] - b.ref[1]) ||
+        (a.ref[2] - b.ref[2])
+      ))
+      .slice(0, MAX_GROUP_SAMPLE_VERSES)
+      .map((item) => item.ref)
+      .sort((a, b) => (a[0] - b[0]) || (a[1] - b[1]) || (a[2] - b[2]));
+
+    if (topVerses.length) groupsWithVerses++;
+
+    return [
+      g.ptTitle,          // 0: título em português
+      g.origTitle,        // 1: título original
+      memberList.length,  // 2: total de membros
+      g.category,         // 3: categoria ('tribes' | 'offices' | 'nt_groups' | 'nations' | 'other')
+      g.descriptionPt,    // 4: descrição curta em PT
+      topVerses,          // 5: passagens relacionadas [[b, c, v], ...]
+      bookCounts,         // 6: distribuição por livro [[book, count], ...]
+      allEntries.length   // 7: total de versículos relacionados
+    ];
+  });
+
+  // 8. Monta tuplas compactas de pessoas com validação bíblica de idades e entidades não mortais
   const peopleCompact = personRecords.map((rec, i) => {
     const baseName = String(rec.name || rec.displayTitle || rec.kjvName || '').trim();
     const rawDisplay = String(rec.displayTitle || '').trim();
@@ -693,20 +836,16 @@ async function buildDataset() {
 
     const nonMortal = isNonMortalName(baseName);
 
-    // Usa SOMENTE birthYear e deathYear reais — nunca minYear/maxYear (que são anos de citação em versículos)
+    // Usa SOMENTE birthYear e deathYear reais — nunca minYear/maxYear
     let birthYear = nonMortal ? null : resolveYearField(rec.birthYear);
     let deathYear = nonMortal ? null : resolveYearField(rec.deathYear);
     let birthPlaceIdx = nonMortal ? -1 : resolveUsedPlaceIdx(rec.birthPlace);
     let deathPlaceIdx = nonMortal ? -1 : resolveUsedPlaceIdx(rec.deathPlace);
 
-    if (nonMortal) {
-      stats.nonMortalCleared++;
-    } else if (birthYear !== null && deathYear !== null) {
+    if (!nonMortal && birthYear !== null && deathYear !== null) {
       const span = computeTraditionalAge(birthYear, deathYear);
-      // Teto absoluto bíblico: 969 anos (Matusalém, Gênesis 5:27)
       if (span === null || span < 0 || span > MAX_HUMAN_LIFESPAN) {
         deathYear = null;
-        stats.invalidDeathCleared++;
       }
     }
 
@@ -724,36 +863,21 @@ async function buildDataset() {
     const children = Array.from(childrenSet[i]);
     const siblings = Array.from(siblingsSet[i]);
 
-    if (gender) stats.withGender++;
-    if (isProperName === 1) stats.properNames++;
-    else stats.anonymous++;
-    if (displayTitle) stats.withDisplayTitle++;
-    if (surname) stats.withSurname++;
-    if (alsoCalled) stats.withAlsoCalled++;
-    if (birthYear !== null) stats.withBirthYear++;
-    if (deathYear !== null) stats.withDeathYear++;
-    if (birthPlaceIdx >= 0) stats.withBirthPlace++;
-    if (deathPlaceIdx >= 0) stats.withDeathPlace++;
-    if (groupIndices.length) stats.withGroups++;
-    if (fathers.length || mothers.length || spouses.length || children.length || siblings.length) {
-      stats.withFamily++;
-    }
-
     return [
       baseName,                                    // 0: nome base original
       gender,                                      // 1: 'M' | 'F' | ''
-      birthYear,                                   // 2: ano nascimento real (tradicional: <0 a.C., >0 d.C.)
-      deathYear,                                   // 3: ano morte real (validado <= 969 anos após nascimento)
+      birthYear,                                   // 2: ano nascimento real
+      deathYear,                                   // 3: ano morte real (validado <= 969 anos)
       fathers,                                     // 4: índices dos pais
       mothers,                                     // 5: índices das mães
       spouses,                                     // 6: índices dos cônjuges
       children,                                    // 7: índices dos filhos
       siblings,                                    // 8: índices dos irmãos
       totalMentions,                               // 9: contagem total de menções
-      displayTitle,                                // 10: título de desambiguação (homônimos)
+      displayTitle,                                // 10: título de desambiguação
       alsoCalled,                                  // 11: outros nomes / aliases
-      personVerses[i].slice(0, MAX_SAMPLE_VERSES), // 12: amostra de versículos [[b, c, v], ...]
-      personBookCounts[i],                         // 13: distribuição por livro [[book, count], ...]
+      personVerses[i].slice(0, MAX_SAMPLE_VERSES), // 12: amostra de versículos
+      personBookCounts[i],                         // 13: distribuição por livro
       surname,                                     // 14: sobrenome / epíteto
       isProperName,                                // 15: 1 = nome próprio | 0 = anônimo/título
       birthPlaceIdx,                               // 16: índice em payload.places (-1 se ausente)
@@ -763,7 +887,7 @@ async function buildDataset() {
   });
 
   const payload = {
-    v: 3,
+    v: 4,
     source: 'Theographic Bible Metadata (CC BY-SA 4.0)',
     people: peopleCompact,
     places: usedPlaces,
@@ -777,33 +901,10 @@ async function buildDataset() {
 
   const sizeKb = (Buffer.byteLength(jsonText, 'utf8') / 1024).toFixed(1);
   console.log(
-    `[build-theographic-people] Gerado ${OUT_FILE} (${sizeKb} KB): ` +
-    `${peopleCompact.length} pessoas, ${usedPlaces.length} lugares (nasc./morte), ` +
-    `${groupsCompact.length} grupos, ${totalLinks} ligações versículo↔pessoa.`
+    `[build-theographic-people] Gerado ${OUT_FILE} v4 (${sizeKb} KB): ` +
+    `${peopleCompact.length} pessoas, ${usedPlaces.length} lugares, ` +
+    `${groupsCompact.length} grupos (${groupsWithVerses} com passagens), ${totalLinks} ligações.`
   );
-  console.log(
-    `[build-theographic-people] Auditoria de campos -> ` +
-    `sexo:${stats.withGender} | próprios:${stats.properNames} | anônimos:${stats.anonymous} | ` +
-    `nascAno:${stats.withBirthYear} | morteAno:${stats.withDeathYear} | ` +
-    `nascLocal:${stats.withBirthPlace} | morteLocal:${stats.withDeathPlace} | ` +
-    `grupos:${stats.withGroups} | família:${stats.withFamily} | ` +
-    `nãoMortaisLimpos:${stats.nonMortalCleared} | mortesInválidasLimpas:${stats.invalidDeathCleared}`
-  );
-
-  const sampleNames = ['god', 'adam', 'eve', 'cain', 'methuselah', 'david'];
-  for (const target of sampleNames) {
-    const found = peopleCompact
-      .filter((t) => t[0].toLowerCase() === target)
-      .sort((a, b) => b[9] - a[9])[0];
-    if (found) {
-      const bp = found[16] >= 0 ? usedPlaces[found[16]][0] : '—';
-      const dp = found[17] >= 0 ? usedPlaces[found[17]][0] : '—';
-      console.log(
-        `[build-theographic-people] Teste ${found[0]}: anos=${found[2] ?? 'indet.'}..${found[3] ?? 'indet.'} | ` +
-        `nasc=${bp} | morte=${dp} | menções=${found[9]}`
-      );
-    }
-  }
 }
 
 buildDataset().catch((err) => {
