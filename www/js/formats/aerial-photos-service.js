@@ -51,6 +51,17 @@ function normalizePlateKey(raw) {
   return m[1].replace(/^0+(?=\d)/, '').toLowerCase();
 }
 
+export function normalizeGridKey(raw) {
+  return String(raw || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/^(?:region|reg|grid|ref|area)[-_:\s]*/i, '')
+    .replace(/[–—−]/g, '-')
+    .replace(/\s+/g, '')
+    .trim();
+}
+
 export function buildAerialCacheKey(plateOrId, variant = 'restored') {
   const rawId = typeof plateOrId === 'string'
     ? plateOrId
@@ -247,9 +258,6 @@ export function getAerialPlatesForPlace(placeOrName, { limit = 12 } = {}) {
   return scored.slice(0, Math.max(1, limit)).map((x) => x.plate);
 }
 
-/**
- * Localiza pranchas aéreas associadas a um livro/capítulo bíblico.
- */
 export function getAerialPlatesForChapter(book, chapter = 0, { limit = 12 } = {}) {
   const b = Number(book) || 0;
   const c = Number(chapter) || 0;
@@ -277,9 +285,6 @@ export function getAerialPlatesForChapter(book, chapter = 0, { limit = 12 } = {}
   return scored.slice(0, Math.max(1, limit)).map((x) => x.plate);
 }
 
-/**
- * Combina locais do versículo/marcador + capítulo atual para sugerir pranchas aéreas.
- */
 export function getAerialPlatesForMarker(markerInfo, { limit = 16 } = {}) {
   if (!allPlates.length || !markerInfo) return [];
   const merged = [];
@@ -313,7 +318,7 @@ export function getAerialPlatesForRoute(routeId) {
 }
 
 // ============================================================================
-// NORMALIZAÇÃO DE MARCAÇÕES / REGIÕES SOBREPOSTAS NA FOTO (SVG / JSON)
+// NORMALIZAÇÃO PRECISA DE MARCAÇÕES / REGIÕES SOBREPOSTAS NA FOTO (SVG / JSON)
 // ============================================================================
 
 function toFiniteNum(val, fallback = 0) {
@@ -321,11 +326,197 @@ function toFiniteNum(val, fallback = 0) {
   return Number.isFinite(n) ? n : fallback;
 }
 
+function computePolygonBbox(pointsStr) {
+  const nums = String(pointsStr || '').match(/-?\d+(?:\.\d+)?/g);
+  if (!nums || nums.length < 4) return null;
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (let i = 0; i + 1 < nums.length; i += 2) {
+    const x = Number(nums[i]);
+    const y = Number(nums[i + 1]);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+    if (x < minX) minX = x;
+    if (y < minY) minY = y;
+    if (x > maxX) maxX = x;
+    if (y > maxY) maxY = y;
+  }
+  if (!Number.isFinite(minX) || !Number.isFinite(maxX)) return null;
+  return { x: minX, y: minY, w: Math.max(0, maxX - minX), h: Math.max(0, maxY - minY) };
+}
+
+function computePathBbox(dStr) {
+  const tokens = String(dStr || '').match(/[a-zA-Z]|-?\d+(?:\.\d+)?(?:e[+-]?\d+)?/gi);
+  if (!tokens || tokens.length < 3) return null;
+
+  let cx = 0;
+  let cy = 0;
+  let startX = 0;
+  let startY = 0;
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+
+  const track = (x, y) => {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    if (x < minX) minX = x;
+    if (y < minY) minY = y;
+    if (x > maxX) maxX = x;
+    if (y > maxY) maxY = y;
+  };
+
+  let cmd = '';
+  let i = 0;
+  const nextNum = () => Number(tokens[i++]);
+
+  while (i < tokens.length) {
+    if (/^[a-zA-Z]$/.test(tokens[i])) {
+      cmd = tokens[i++];
+      if (cmd === 'Z' || cmd === 'z') {
+        cx = startX;
+        cy = startY;
+      }
+      continue;
+    }
+
+    if (cmd === 'M' || cmd === 'L' || cmd === 'T') {
+      const x = nextNum();
+      const y = nextNum();
+      cx = x;
+      cy = y;
+      if (cmd === 'M') {
+        startX = x;
+        startY = y;
+        cmd = 'L';
+      }
+      track(cx, cy);
+    } else if (cmd === 'm' || cmd === 'l' || cmd === 't') {
+      const dx = nextNum();
+      const dy = nextNum();
+      cx += dx;
+      cy += dy;
+      if (cmd === 'm') {
+        startX = cx;
+        startY = cy;
+        cmd = 'l';
+      }
+      track(cx, cy);
+    } else if (cmd === 'H') {
+      cx = nextNum();
+      track(cx, cy);
+    } else if (cmd === 'h') {
+      cx += nextNum();
+      track(cx, cy);
+    } else if (cmd === 'V') {
+      cy = nextNum();
+      track(cx, cy);
+    } else if (cmd === 'v') {
+      cy += nextNum();
+      track(cx, cy);
+    } else if (cmd === 'C') {
+      const x1 = nextNum();
+      const y1 = nextNum();
+      const x2 = nextNum();
+      const y2 = nextNum();
+      const x = nextNum();
+      const y = nextNum();
+      track(x1, y1);
+      track(x2, y2);
+      cx = x;
+      cy = y;
+      track(cx, cy);
+    } else if (cmd === 'c') {
+      const dx1 = nextNum();
+      const dy1 = nextNum();
+      const dx2 = nextNum();
+      const dy2 = nextNum();
+      const dx = nextNum();
+      const dy = nextNum();
+      track(cx + dx1, cy + dy1);
+      track(cx + dx2, cy + dy2);
+      cx += dx;
+      cy += dy;
+      track(cx, cy);
+    } else if (cmd === 'S' || cmd === 'Q') {
+      const x1 = nextNum();
+      const y1 = nextNum();
+      const x = nextNum();
+      const y = nextNum();
+      track(x1, y1);
+      cx = x;
+      cy = y;
+      track(cx, cy);
+    } else if (cmd === 's' || cmd === 'q') {
+      const dx1 = nextNum();
+      const dy1 = nextNum();
+      const dx = nextNum();
+      const dy = nextNum();
+      track(cx + dx1, cy + dy1);
+      cx += dx;
+      cy += dy;
+      track(cx, cy);
+    } else if (cmd === 'A' || cmd === 'a') {
+      i += 5;
+      const x = nextNum();
+      const y = nextNum();
+      cx = cmd === 'A' ? x : cx + x;
+      cy = cmd === 'A' ? y : cy + y;
+      track(cx, cy);
+    } else {
+      i++;
+    }
+  }
+
+  if (!Number.isFinite(minX) || !Number.isFinite(maxX)) return null;
+  return { x: minX, y: minY, w: Math.max(0, maxX - minX), h: Math.max(0, maxY - minY) };
+}
+
+function extractLabelsFromDescriptionRuntime(description) {
+  const map = new Map();
+  const plain = String(description || '');
+  if (!plain) return map;
+
+  const parenRe = /([^.?!;:\n]{4,75}?)\s*\(\s*(?:as far as\s+)?(\d{1,2}(?:\s*[,–-]\s*\d{1,2})*\s*[a-p]{1,2}(?:\s*[–-]\s*\d{0,2}\s*[a-p]{1,2})?)\s*\)/gi;
+  let m;
+  while ((m = parenRe.exec(plain)) !== null) {
+    const rawBefore = String(m[1] || '').trim();
+    const rawGrid = String(m[2] || '').trim();
+    const key = normalizeGridKey(rawGrid);
+    if (!key || map.has(key)) continue;
+
+    const cleaned = rawBefore
+      .replace(/^.*?(?:,\s*|\bof\s+|\bthe\s+|\bto\s+|\bnear\s+|\bat\s+|\bin\s+|\bon\s+|\bby\s+|\band\s+|\bis\s+|\bare\s+)/i, '')
+      .replace(/^[\s,;:"'–-]+|[\s,;:"'–-]+$/g, '')
+      .trim();
+
+    const finalLbl = (cleaned.length >= 3 && cleaned.length <= 46)
+      ? cleaned
+      : rawBefore.slice(-42).replace(/^[^A-Za-z0-9]+/, '').trim();
+
+    if (finalLbl.length >= 3) {
+      map.set(key, finalLbl);
+    }
+  }
+  return map;
+}
+
+function getGridSortRank(gridRef, fallbackIdx) {
+  const m = /(\d{1,2})/.exec(String(gridRef || ''));
+  if (!m) return 10000 + fallbackIdx;
+  const num = Number(m[1]);
+  const letterM = /[a-p]/i.exec(String(gridRef || ''));
+  const lCode = letterM ? letterM[0].toLowerCase().charCodeAt(0) - 96 : 0;
+  return num * 100 + lCode;
+}
+
 /**
- * Converte as marcações da prancha (provenientes de SVG ou JSON) em um formato único
- * pronto para renderização vetorial sobreposta à imagem.
+ * Converte as marcações da prancha (SVG ou JSON) em geometrias padronizadas,
+ * calcula o viewBox real (incluindo polygon/path), remove formas de fundo que
+ * cobrem a tela toda e adiciona rótulos legíveis extraídos do texto de Dalman.
  */
-export function normalizePlateRegions(plate) {
+export function normalizePlateRegions(plate, { imageWidth = 0, imageHeight = 0 } = {}) {
   const rawRegions = Array.isArray(plate && plate.regions) ? plate.regions : [];
   if (!rawRegions.length) {
     return { viewBox: null, regions: [] };
@@ -340,97 +531,199 @@ export function normalizePlateRegions(plate) {
       }
     : null;
 
-  const normalized = [];
+  const ctxLabels = extractLabelsFromDescriptionRuntime(plate && plate.description);
+  const gridLinkTextByKey = new Map();
+  for (const gl of Array.isArray(plate && plate.gridLinks) ? plate.gridLinks : []) {
+    if (!gl || !gl.key) continue;
+    const nk = normalizeGridKey(gl.key);
+    if (nk && gl.text && !gridLinkTextByKey.has(nk)) {
+      gridLinkTextByKey.set(nk, String(gl.text).trim());
+    }
+  }
+
+  const parsed = [];
   let maxX = 0;
   let maxY = 0;
 
   rawRegions.forEach((raw, idx) => {
     if (!raw || typeof raw !== 'object') return;
-    const id = String(raw.id || raw.gridRef || raw.ref || `reg_${idx + 1}`).trim();
-    const gridRef = String(raw.gridRef || raw.grid || raw.ref || id).trim();
-    const label = String(raw.label || raw.title || raw.name || gridRef).trim();
+    const id = String(raw.id || raw.gridRef || raw.ref || `r${idx + 1}`).trim();
+    const rawGrid = String(raw.gridRef || raw.grid || raw.ref || '').trim();
+    const normGrid = normalizeGridKey(rawGrid || id);
+    const displayGrid = rawGrid || gridLinkTextByKey.get(normGrid) || (/^r\d+$/i.test(id) ? '' : id);
+
+    let label = String(raw.label || raw.title || raw.name || '').trim();
+    if (!label || normalizeGridKey(label) === normGrid) {
+      if (normGrid && ctxLabels.has(normGrid)) {
+        label = ctxLabels.get(normGrid);
+      }
+    }
+
+    let shapeObj = null;
+    let bbox = null;
 
     if (raw.tag === 'polygon' && typeof raw.points === 'string' && raw.points.trim()) {
-      normalized.push({ id, gridRef, label, shape: 'polygon', points: raw.points.trim() });
-      return;
-    }
-    if (raw.tag === 'path' && typeof raw.d === 'string' && raw.d.trim()) {
-      normalized.push({ id, gridRef, label, shape: 'path', d: raw.d.trim() });
-      return;
-    }
-    if (raw.tag === 'ellipse' && Number.isFinite(Number(raw.cx))) {
+      const pts = raw.points.trim();
+      bbox = computePolygonBbox(pts);
+      shapeObj = { shape: 'polygon', points: pts };
+    } else if (raw.tag === 'path' && typeof raw.d === 'string' && raw.d.trim()) {
+      const dStr = raw.d.trim();
+      bbox = computePathBbox(dStr);
+      shapeObj = { shape: 'path', d: dStr };
+    } else if (raw.tag === 'ellipse' && Number.isFinite(Number(raw.cx))) {
       const cx = toFiniteNum(raw.cx);
       const cy = toFiniteNum(raw.cy);
-      const rx = Math.max(1, toFiniteNum(raw.rx, 4));
-      const ry = Math.max(1, toFiniteNum(raw.ry, 4));
-      maxX = Math.max(maxX, cx + rx);
-      maxY = Math.max(maxY, cy + ry);
-      normalized.push({ id, gridRef, label, shape: 'ellipse', cx, cy, rx, ry });
-      return;
-    }
-    if (raw.tag === 'circle' && Number.isFinite(Number(raw.cx))) {
+      const rx = Math.max(0.5, toFiniteNum(raw.rx, 4));
+      const ry = Math.max(0.5, toFiniteNum(raw.ry, 4));
+      bbox = { x: cx - rx, y: cy - ry, w: rx * 2, h: ry * 2 };
+      shapeObj = { shape: 'ellipse', cx, cy, rx, ry };
+    } else if (raw.tag === 'circle' && Number.isFinite(Number(raw.cx))) {
       const cx = toFiniteNum(raw.cx);
       const cy = toFiniteNum(raw.cy);
-      const r = Math.max(1, toFiniteNum(raw.r, 4));
-      maxX = Math.max(maxX, cx + r);
-      maxY = Math.max(maxY, cy + r);
-      normalized.push({ id, gridRef, label, shape: 'ellipse', cx, cy, rx: r, ry: r });
-      return;
-    }
-    if (raw.tag === 'rect' || (raw.x !== undefined && (raw.w !== undefined || raw.width !== undefined))) {
+      const r = Math.max(0.5, toFiniteNum(raw.r, 4));
+      bbox = { x: cx - r, y: cy - r, w: r * 2, h: r * 2 };
+      shapeObj = { shape: 'ellipse', cx, cy, rx: r, ry: r };
+    } else if (raw.tag === 'rect' || (raw.x !== undefined && (raw.w !== undefined || raw.width !== undefined))) {
       const x = toFiniteNum(raw.x);
       const y = toFiniteNum(raw.y);
       const w = Math.max(0.5, toFiniteNum(raw.w ?? raw.width, 6));
       const h = Math.max(0.5, toFiniteNum(raw.h ?? raw.height, 6));
-      maxX = Math.max(maxX, x + w);
-      maxY = Math.max(maxY, y + h);
-      normalized.push({ id, gridRef, label, shape: 'rect', x, y, w, h });
-      return;
-    }
-    if (Array.isArray(raw.bbox) && raw.bbox.length >= 4) {
+      bbox = { x, y, w, h };
+      shapeObj = { shape: 'rect', x, y, w, h };
+    } else if (Array.isArray(raw.bbox) && raw.bbox.length >= 4) {
       const x = toFiniteNum(raw.bbox[0]);
       const y = toFiniteNum(raw.bbox[1]);
       const w = Math.max(0.5, toFiniteNum(raw.bbox[2]));
       const h = Math.max(0.5, toFiniteNum(raw.bbox[3]));
-      maxX = Math.max(maxX, x + w);
-      maxY = Math.max(maxY, y + h);
-      normalized.push({ id, gridRef, label, shape: 'rect', x, y, w, h });
-      return;
-    }
-
-    const polyCoords = Array.isArray(raw.polygon)
-      ? raw.polygon
-      : (Array.isArray(raw.points) ? raw.points : (Array.isArray(raw.coords) ? raw.coords : null));
-    if (polyCoords && polyCoords.length >= 3) {
-      const pts = [];
-      for (const pt of polyCoords) {
-        if (Array.isArray(pt) && pt.length >= 2 && Number.isFinite(Number(pt[0])) && Number.isFinite(Number(pt[1]))) {
-          const px = Number(pt[0]);
-          const py = Number(pt[1]);
-          maxX = Math.max(maxX, px);
-          maxY = Math.max(maxY, py);
-          pts.push(`${px},${py}`);
+      bbox = { x, y, w, h };
+      shapeObj = { shape: 'rect', x, y, w, h };
+    } else {
+      const polyCoords = Array.isArray(raw.polygon)
+        ? raw.polygon
+        : (Array.isArray(raw.points) ? raw.points : (Array.isArray(raw.coords) ? raw.coords : null));
+      if (polyCoords && polyCoords.length >= 3) {
+        const pts = [];
+        for (const pt of polyCoords) {
+          if (Array.isArray(pt) && pt.length >= 2 && Number.isFinite(Number(pt[0])) && Number.isFinite(Number(pt[1]))) {
+            pts.push(`${Number(pt[0])},${Number(pt[1])}`);
+          }
+        }
+        if (pts.length >= 3) {
+          const ptsStr = pts.join(' ');
+          bbox = computePolygonBbox(ptsStr);
+          shapeObj = { shape: 'polygon', points: ptsStr };
         }
       }
-      if (pts.length >= 3) {
-        normalized.push({ id, gridRef, label, shape: 'polygon', points: pts.join(' ') });
-      }
     }
+
+    if (!shapeObj || !bbox || bbox.w <= 0 || bbox.h <= 0) return;
+
+    maxX = Math.max(maxX, bbox.x + bbox.w);
+    maxY = Math.max(maxY, bbox.y + bbox.h);
+
+    const normKeys = Array.from(new Set([
+      normalizeGridKey(id),
+      normalizeGridKey(displayGrid),
+      normalizeGridKey(rawGrid)
+    ].filter(Boolean)));
+
+    parsed.push({
+      id,
+      gridRef: displayGrid,
+      label: label || displayGrid || `Área ${idx + 1}`,
+      normKeys,
+      bbox,
+      cx: bbox.x + bbox.w / 2,
+      cy: bbox.y + bbox.h / 2,
+      area: bbox.w * bbox.h,
+      rawIdx: idx,
+      ...shapeObj
+    });
   });
 
-  if (!vb && normalized.length) {
+  if (!parsed.length) {
+    return { viewBox: vb, regions: [] };
+  }
+
+  // Corrige ou infere o viewBox real se ele estiver ausente ou incompatível com as coordenadas
+  const vbTooSmall = Boolean(vb && (maxX > vb.x + vb.w * 1.12 || maxY > vb.y + vb.h * 1.12));
+  if (!vb || vbTooSmall) {
     if (maxX > 0 && maxX <= 1.05 && maxY > 0 && maxY <= 1.05) {
       vb = { x: 0, y: 0, w: 1, h: 1 };
     } else if (maxX > 0 && maxX <= 100.5 && maxY > 0 && maxY <= 100.5) {
       vb = { x: 0, y: 0, w: 100, h: 100 };
-    } else if (maxX > 100 || maxY > 100) {
-      vb = { x: 0, y: 0, w: Math.ceil(maxX), h: Math.ceil(maxY) };
+    } else if (
+      Number(imageWidth) > 100 &&
+      Number(imageHeight) > 100 &&
+      maxX <= Number(imageWidth) * 1.08 &&
+      maxY <= Number(imageHeight) * 1.08
+    ) {
+      vb = { x: 0, y: 0, w: Number(imageWidth), h: Number(imageHeight) };
     } else {
-      vb = { x: 0, y: 0, w: 100, h: 100 };
+      vb = {
+        x: 0,
+        y: 0,
+        w: Math.max(100, Math.ceil(maxX * 1.03)),
+        h: Math.max(100, Math.ceil(maxY * 1.03))
+      };
     }
   }
 
-  return { viewBox: vb, regions: normalized };
+  const vbArea = Math.max(1, vb.w * vb.h);
+
+  // Remove formas gigantes (máscaras/fundos que cobriam toda a fotografia de amarelo) e duplicatas
+  const seenSig = new Set();
+  const cleanRegions = [];
+
+  for (const r of parsed) {
+    const areaRatio = r.area / vbArea;
+    const coversWholeFrame = (r.bbox.w >= vb.w * 0.92 && r.bbox.h >= vb.h * 0.92);
+    if (areaRatio >= 0.72 || coversWholeFrame) {
+      continue;
+    }
+
+    const sig = `${r.normKeys[0] || r.id}|${Math.round(r.cx)}|${Math.round(r.cy)}|${Math.round(r.bbox.w)}|${Math.round(r.bbox.h)}`;
+    if (seenSig.has(sig)) continue;
+    seenSig.add(sig);
+
+    cleanRegions.push(r);
+  }
+
+  // Ordena por referência de grade (ou da esquerda para a direita) e atribui índices 1..N
+  cleanRegions.sort((a, b) => {
+    const ra = getGridSortRank(a.gridRef, a.rawIdx);
+    const rb = getGridSortRank(b.gridRef, b.rawIdx);
+    if (ra !== rb) return ra - rb;
+    return (a.cx - b.cx) || (a.cy - b.cy);
+  });
+
+  const finalized = cleanRegions.map((r, i) => ({
+    ...r,
+    seq: i + 1,
+    shortTag: r.gridRef || `#${i + 1}`
+  }));
+
+  return { viewBox: vb, regions: finalized };
+}
+
+export function findMatchingPlateRegion(regions, targetKey) {
+  if (!Array.isArray(regions) || !regions.length || !targetKey) return null;
+  const nk = normalizeGridKey(targetKey);
+  if (!nk) return null;
+
+  // 1. Correspondência exata em normKeys / id / gridRef
+  const exact = regions.find((r) => (
+    (Array.isArray(r.normKeys) && r.normKeys.includes(nk)) ||
+    normalizeGridKey(r.id) === nk ||
+    normalizeGridKey(r.gridRef) === nk
+  ));
+  if (exact) return exact;
+
+  // 2. Correspondência por rótulo ou parcial (ex.: "4,5ab" contendo "5a")
+  return regions.find((r) => (
+    normalizeAscii(r.label) === normalizeAscii(targetKey) ||
+    (Array.isArray(r.normKeys) && r.normKeys.some((k) => k.includes(nk) || nk.includes(k)))
+  )) || null;
 }
 
 // ============================================================================
@@ -495,25 +788,21 @@ export async function saveAerialPlateOffline(
   const target = getAerialPlateById(plate) || plate;
   if (!target) throw new Error('Prancha aérea não encontrada.');
 
-  const variantsToSave = [variant === 'original' ? 'original' : 'restored'];
-  if (includeOriginal && hasDistinctOriginalVariant(target) && !variantsToSave.includes('original')) {
-    variantsToSave.push('original');
+  const primaryVariant = variant === 'original' ? 'original' : 'restored';
+  const primaryUrl = getAerialVariantRemoteUrl(target, primaryVariant);
+  if (!primaryUrl) {
+    throw new Error('URL da foto aérea indisponível para download.');
   }
 
   let totalBytes = 0;
   let primaryLocalUrl = '';
 
-  for (const v of variantsToSave) {
-    const url = getAerialVariantRemoteUrl(target, v);
-    if (!url) continue;
+  const saveOneVariant = async (v, url) => {
     const key = buildAerialCacheKey(target, v);
     const existing = await getCachedBlobUrl(key).catch(() => '');
-
     if (existing) {
-      if (!primaryLocalUrl) primaryLocalUrl = existing;
-      continue;
+      return { localUrl: existing, sizeBytes: 0 };
     }
-
     const res = await downloadAndCacheBlob({
       key,
       category: AERIAL_CACHE_CATEGORY,
@@ -528,14 +817,33 @@ export async function saveAerialPlateOffline(
         variant: v
       }
     });
-
-    totalBytes += Number(res && res.sizeBytes) || 0;
     const blobUrl = await getCachedBlobUrl(key).catch(() => '');
-    if (!primaryLocalUrl && blobUrl) primaryLocalUrl = blobUrl;
+    return {
+      localUrl: blobUrl,
+      sizeBytes: Number(res && res.sizeBytes) || 0
+    };
+  };
+
+  // Salva a versão principal (falha aqui propaga erro com motivo claro)
+  const primaryRes = await saveOneVariant(primaryVariant, primaryUrl);
+  primaryLocalUrl = primaryRes.localUrl;
+  totalBytes += primaryRes.sizeBytes;
+
+  // Se solicitado, tenta salvar a cópia original de 1925 como complemento sem invalidar a principal
+  if (includeOriginal && primaryVariant !== 'original' && hasDistinctOriginalVariant(target)) {
+    const origUrl = getAerialVariantRemoteUrl(target, 'original');
+    if (origUrl) {
+      try {
+        const origRes = await saveOneVariant('original', origUrl);
+        totalBytes += origRes.sizeBytes;
+      } catch (origErr) {
+        appLogger.warn('AERIAL_OFFLINE', `Prancha ${target.plate}: falha ao baixar original 1925`, origErr);
+      }
+    }
   }
 
   if (!primaryLocalUrl) {
-    throw new Error('URL da foto aérea indisponível para download (verifique o log do build 2.6.8).');
+    throw new Error('A imagem foi baixada, mas não pôde ser aberta a partir do cache local.');
   }
 
   return {
@@ -572,6 +880,7 @@ export async function downloadAerialRegionBatch(
   let skipped = 0;
   let failed = 0;
   let downloadedBytes = 0;
+  let lastError = '';
 
   for (let i = 0; i < total; i++) {
     if (cancelToken && cancelToken.cancelled) break;
@@ -599,6 +908,8 @@ export async function downloadAerialRegionBatch(
       downloadedBytes += Number(res && res.sizeBytes) || 0;
     } catch (err) {
       failed++;
+      lastError = (err && err.message) ? String(err.message) : 'Erro de rede';
+      appLogger.warn('AERIAL_BATCH', `Falha ao baixar Prancha ${plate.plate}`, err);
     }
   }
 
@@ -607,6 +918,7 @@ export async function downloadAerialRegionBatch(
     saved,
     skipped,
     failed,
+    lastError,
     downloadedBytes,
     formattedBytes: formatBytes(downloadedBytes),
     cancelled: Boolean(cancelToken && cancelToken.cancelled)
