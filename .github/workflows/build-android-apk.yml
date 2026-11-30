@@ -45,6 +45,12 @@ jobs:
             node scripts/build-geo-layers.mjs
           fi
 
+      - name: 2.6.8. Gerar catálogo de Fotos Aéreas Históricas (Dalman 1925 / OpenBible)
+        run: |
+          if [ -f "scripts/build-aerial-photos.mjs" ]; then
+            node scripts/build-aerial-photos.mjs
+          fi
+
       - name: 2.7. Gerar base completa de pessoas e genealogia (Theographic)
         run: |
           if [ -f "scripts/build-theographic-people.mjs" ]; then
