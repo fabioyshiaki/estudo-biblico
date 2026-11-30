@@ -120,7 +120,6 @@ export const BASE_MAP_LAYERS = [
   }
 ];
 
-// Termos de busca em inglês/português para encontrar fotos em acervos internacionais (ex.: Bible Maps Location Photos)
 const PHOTO_PLACE_TERMS = {
   'jerusalem': ['Jerusalem', 'Jerusalém', 'Temple Mount', 'City of David'],
   'belem': ['Bethlehem', 'Belém'],
@@ -620,8 +619,31 @@ function normalizeAscii(str) {
 }
 
 export function isTocTitle(title) {
-  const norm = normalizeAscii(stripHtmlToPlainText(title));
-  return norm.includes('indice dos mapas') || norm === 'table of contents' || norm === 'contents';
+  const norm = normalizeAscii(stripHtmlToPlainText(title)).trim();
+  if (!norm) return true;
+  return (
+    norm.includes('indice dos mapas') ||
+    norm.includes('indice de mapas') ||
+    norm.includes('indice das fotos') ||
+    norm.includes('indice de fotos') ||
+    norm === 'table of contents' ||
+    norm === 'contents' ||
+    norm === 'index' ||
+    norm === 'indice' ||
+    norm === 'sumario'
+  );
+}
+
+function isValidNativeVisualEntry(item) {
+  if (!item || typeof item !== 'object') return false;
+  if (item.hasImage === false) return false;
+  const cleanTitle = stripHtmlToPlainText(item.title || '');
+  if (!cleanTitle || isTocTitle(cleanTitle)) return false;
+  // Ignora entradas genéricas de índice de evangelho/livro sem lugar específico (ex.: "Matthew", "Gospel of John")
+  if (/^(?:gospel\s+of\s+|evangelho\s+de\s+)?(?:matthew|mark|luke|john|mateus|marcos|lucas|joao)$/i.test(cleanTitle)) {
+    return false;
+  }
+  return true;
 }
 
 export function getPhotoSearchTermsForPlace(placeOrName) {
@@ -743,7 +765,9 @@ export async function loadMapMarkersForChapter(book, chapter, verses = []) {
     if (!vNum) continue;
 
     const allNative = (Array.isArray(nativeByVerse[String(vNum)]) ? nativeByVerse[String(vNum)] : [])
-      .map(sanitizeIndexItem);
+      .map(sanitizeIndexItem)
+      .filter(isValidNativeVisualEntry);
+
     const nativeMaps = allNative.filter((item) => !item.moduleKind || item.moduleKind !== 'photo');
     const nativePhotos = allNative.filter((item) => item.moduleKind === 'photo');
 
@@ -770,10 +794,18 @@ export function buildVerseMapPinHtml(verseNum, markerInfo) {
   if (!markerInfo) return '';
   const locNames = (markerInfo.locations || []).map((l) => l.name);
   const nativeTitles = (markerInfo.nativeMaps || []).map((m) => stripHtmlToPlainText(m.title)).filter(Boolean);
+  const nativePhotoTitles = (markerInfo.nativePhotos || []).map((p) => stripHtmlToPlainText(p.title)).filter(Boolean);
+
+  if (!locNames.length && !nativeTitles.length && !nativePhotoTitles.length) {
+    return '';
+  }
 
   const labelParts = [];
   if (locNames.length) labelParts.push(`Localizações: ${locNames.join(', ')}`);
   if (nativeTitles.length) labelParts.push(`Mapas: ${nativeTitles.slice(0, 2).join(', ')}`);
+  if (!locNames.length && !nativeTitles.length && nativePhotoTitles.length) {
+    labelParts.push(`Fotos: ${nativePhotoTitles.slice(0, 2).join(', ')}`);
+  }
   const titleAttr = labelParts.join(' • ') || 'Abrir no mapa';
 
   const count = Math.max(locNames.length, nativeTitles.length);
