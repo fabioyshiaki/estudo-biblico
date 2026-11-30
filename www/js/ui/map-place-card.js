@@ -18,6 +18,10 @@ import {
   savePhotoOffline,
   removeCachedPhoto
 } from '../formats/geo-layers-service.js';
+import {
+  getAerialPlatesForPlace,
+  isAerialPlateCached
+} from '../formats/aerial-photos-service.js';
 
 const INITIAL_EVENTS_PREVIEW = 6;
 const INITIAL_PEOPLE_PREVIEW = 10;
@@ -247,6 +251,75 @@ export function ensureMapPlaceCardStyles() {
     }
     [data-theme="dark"] .mpc-cand-pct {
       color: #fcd34d;
+    }
+    .mpc-aerial-strip {
+      display: flex;
+      gap: 7px;
+      overflow-x: auto;
+      padding: 2px 0 4px;
+      -webkit-overflow-scrolling: touch;
+    }
+    .mpc-aerial-card {
+      flex: 0 0 186px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: 7px 9px;
+      border-radius: 9px;
+      border: 1px solid rgba(37, 97, 160, 0.28);
+      background: rgba(37, 97, 160, 0.05);
+      color: var(--text-main, #1f242b);
+      text-align: left;
+      cursor: pointer;
+    }
+    .mpc-aerial-card:active {
+      opacity: 0.82;
+    }
+    [data-theme="dark"] .mpc-aerial-card {
+      border-color: rgba(140, 194, 255, 0.34);
+      background: rgba(140, 194, 255, 0.09);
+      color: #eef2f6;
+    }
+    .mpc-aerial-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 4px;
+      font-size: 11px;
+      font-weight: 700;
+      color: #2561a0;
+    }
+    [data-theme="dark"] .mpc-aerial-head {
+      color: #8cc2ff;
+    }
+    .mpc-aerial-title {
+      font-size: 12px;
+      font-weight: 600;
+      line-height: 1.3;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+    .mpc-aerial-foot {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      flex-wrap: wrap;
+      margin-top: auto;
+      font-size: 10.5px;
+      color: var(--map-muted, #626d7a);
+    }
+    .mpc-aerial-saved-pill {
+      padding: 1px 5px;
+      border-radius: 999px;
+      background: rgba(31, 122, 90, 0.14);
+      color: #186349;
+      font-weight: 700;
+    }
+    [data-theme="dark"] .mpc-aerial-saved-pill {
+      background: rgba(123, 216, 180, 0.16);
+      color: #7bd8b4;
     }
     .mpc-ob-photos-strip {
       display: flex;
@@ -479,6 +552,23 @@ async function hydrateOpenBiblePhotoCards(stripEl, obPhotos, placeName, seq) {
   }
 }
 
+async function hydrateAerialPlateBadges(stripEl, aerialPlates, seq) {
+  if (!stripEl || !Array.isArray(aerialPlates) || !aerialPlates.length) return;
+  for (let i = 0; i < aerialPlates.length; i++) {
+    if (!stripEl.isConnected || seq !== cardRenderSeq) return;
+    const plate = aerialPlates[i];
+    const badgeEl = stripEl.querySelector(`[data-mpc-aerial-saved="${i}"]`);
+    if (!badgeEl) continue;
+    try {
+      const saved = await isAerialPlateCached(plate, 'restored');
+      if (!stripEl.isConnected || seq !== cardRenderSeq) return;
+      badgeEl.classList.toggle('hidden', !saved);
+    } catch (err) {
+      // Ignora erro de verificação
+    }
+  }
+}
+
 export function renderLocationInfoCard(cardEl, {
   place: rawPlace,
   relations = null,
@@ -496,7 +586,8 @@ export function renderLocationInfoCard(cardEl, {
   onOpenPerson = null,
   onShowMoreEvents = () => {},
   onShowMorePeople = () => {},
-  onOpenLocalPhotos = () => {}
+  onOpenLocalPhotos = () => {},
+  onOpenAerialPlate = null
 } = {}) {
   if (!cardEl || !rawPlace) return;
   ensureMapPlaceCardStyles();
@@ -514,6 +605,7 @@ export function renderLocationInfoCard(cardEl, {
   const historicalVariants = getHistoricalNameVariants(place);
   const extMeta = getPlaceExtendedMetadata(place);
   const journeyHits = findJourneysForPlace(place);
+  const aerialPlates = getAerialPlatesForPlace(place, { limit: 8 });
   const obPhotos = getOpenBiblePhotosForPlace(place.datasetIndex);
   const coordDms = formatCoord(place.lat, place.lng);
   const coordDec = formatDecimalCoord(place.lat, place.lng);
@@ -635,6 +727,32 @@ export function renderLocationInfoCard(cardEl, {
                 style="--mj-color:${escapeHtml(hit.journey.color || '#2561a0')};"
                 data-map-open-journey="${tIdx}"
               >&#128506; ${escapeHtml(hit.journey.shortName)}${escapeHtml(refHint)}</button>
+            `;
+          }).join('')}
+        </div>
+      </div>
+    `
+    : '';
+
+  const aerialHtml = aerialPlates.length
+    ? `
+      <div class="map-place-section">
+        <span class="map-place-sec-label">&#9992; Fotos Aéreas Históricas 1917–1925 (${aerialPlates.length})</span>
+        <div class="mpc-aerial-strip" id="mpc-aerial-strip">
+          ${aerialPlates.map((pl, idx) => {
+            const regCount = Array.isArray(pl.regions) ? pl.regions.length : 0;
+            return `
+              <button type="button" class="mpc-aerial-card" data-mpc-aerial-idx="${idx}">
+                <div class="mpc-aerial-head">
+                  <span>&#9992; Prancha ${escapeHtml(pl.plate)}</span>
+                  <span class="mpc-aerial-saved-pill hidden" data-mpc-aerial-saved="${idx}">Offline ✓</span>
+                </div>
+                <div class="mpc-aerial-title">${escapeHtml(pl.titlePt)}</div>
+                <div class="mpc-aerial-foot">
+                  <span>Dalman 1925</span>
+                  ${regCount > 0 ? `<span>• &#127919; ${regCount} marc.</span>` : ''}
+                </div>
+              </button>
             `;
           }).join('')}
         </div>
@@ -870,6 +988,7 @@ export function renderLocationInfoCard(cardEl, {
     ${candidatesHtml}
     ${extNoteHtml}
     ${journeysHtml}
+    ${aerialHtml}
     ${obPhotosHtml}
     ${aliasesHtml}
     ${variantsHtml}
@@ -912,6 +1031,19 @@ export function renderLocationInfoCard(cardEl, {
     });
   });
 
+  cardEl.querySelectorAll('[data-mpc-aerial-idx]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const idx = Number(btn.getAttribute('data-mpc-aerial-idx'));
+      const plate = aerialPlates[idx];
+      if (!plate) return;
+      if (typeof onOpenAerialPlate === 'function') {
+        onOpenAerialPlate(plate.id, place);
+      } else {
+        onOpenLocalPhotos();
+      }
+    });
+  });
+
   cardEl.querySelectorAll('[data-map-jump-place]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const idx = Number(btn.getAttribute('data-map-jump-place'));
@@ -939,6 +1071,11 @@ export function renderLocationInfoCard(cardEl, {
     btn.addEventListener('click', onShowMorePeople);
   });
   cardEl.querySelector('#map-info-open-photos')?.addEventListener('click', onOpenLocalPhotos);
+
+  const aerialStrip = cardEl.querySelector('#mpc-aerial-strip');
+  if (aerialStrip && aerialPlates.length) {
+    hydrateAerialPlateBadges(aerialStrip, aerialPlates, seq);
+  }
 
   const obStrip = cardEl.querySelector('#mpc-ob-photos-strip');
   if (obStrip && obPhotos.length) {
