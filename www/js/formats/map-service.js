@@ -639,11 +639,47 @@ function isValidNativeVisualEntry(item) {
   if (item.hasImage === false) return false;
   const cleanTitle = stripHtmlToPlainText(item.title || '');
   if (!cleanTitle || isTocTitle(cleanTitle)) return false;
-  // Ignora entradas genéricas de índice de evangelho/livro sem lugar específico (ex.: "Matthew", "Gospel of John")
   if (/^(?:gospel\s+of\s+|evangelho\s+de\s+)?(?:matthew|mark|luke|john|mateus|marcos|lucas|joao)$/i.test(cleanTitle)) {
     return false;
   }
   return true;
+}
+
+/**
+ * Confirma se uma entrada vinda da tabela `mapverse` realmente existe no índice
+ * do módulo SQLite com imagem válida (evita referências quebradas como "18.png").
+ */
+function resolveValidNativeItemAgainstIndex(item, indexItems) {
+  if (!isValidNativeVisualEntry(item)) return null;
+  if (!Array.isArray(indexItems) || !indexItems.length) return null;
+
+  const rowid = Number(item.rowid) || 0;
+  const idLow = String(item.id || '').trim().toLowerCase();
+  const titleNorm = normalizeAscii(stripHtmlToPlainText(item.title || '')).trim();
+
+  let match = null;
+  if (rowid > 0) {
+    match = indexItems.find((it) => Number(it.rowid) === rowid) || null;
+  }
+  if (!match && idLow) {
+    match = indexItems.find((it) => it.id && String(it.id).trim().toLowerCase() === idLow) || null;
+  }
+  if (!match && titleNorm) {
+    match = indexItems.find((it) => it.title && normalizeAscii(it.title).trim() === titleNorm) || null;
+  }
+
+  if (!match || match.hasImage === false || !match.title || isTocTitle(match.title)) {
+    return null;
+  }
+
+  return {
+    ...item,
+    id: match.id || item.id || '',
+    rowid: Number(match.rowid) > 0 ? Number(match.rowid) : -1,
+    title: match.title,
+    bounds: isValidGeoBounds(match.bounds) ? match.bounds : (item.bounds || null),
+    hasImage: true
+  };
 }
 
 export function getPhotoSearchTermsForPlace(placeOrName) {
@@ -760,55 +796,76 @@ export async function loadMapMarkersForChapter(book, chapter, verses = []) {
   nativeByVerse = resolvedNative || {};
   const datasetByVerse = getDatasetLocationsForChapter(book, chapter);
 
+  // 1. Somente versículos com localização geográfica real (OpenBible ou texto) recebem pino azul
+  const verseLocationsMap = new Map();
+  const neededModulePaths = new Set();
+
   for (const vObj of Array.isArray(verses) ? verses : []) {
     const vNum = Number(vObj && vObj.verse);
     if (!vNum) continue;
-
-    const allNative = (Array.isArray(nativeByVerse[String(vNum)]) ? nativeByVerse[String(vNum)] : [])
-      .map(sanitizeIndexItem)
-      .filter(isValidNativeVisualEntry);
-
-    const nativeMaps = allNative.filter((item) => !item.moduleKind || item.moduleKind !== 'photo');
-    const nativePhotos = allNative.filter((item) => item.moduleKind === 'photo');
 
     const datasetLocs = datasetByVerse.get(vNum) || [];
     const textLocs = detectLocationsInVerse(vObj.html || vObj.text || '');
     const locations = mergeVerseLocations(datasetLocs, textLocs);
 
-    if (nativeMaps.length || nativePhotos.length || locations.length) {
-      resultMap.set(vNum, {
-        book: Number(book),
-        chapter: Number(chapter),
-        verse: vNum,
-        nativeMaps,
-        nativePhotos,
-        locations
-      });
+    if (!locations.length) continue;
+
+    verseLocationsMap.set(vNum, locations);
+    const rawNative = Array.isArray(nativeByVerse[String(vNum)]) ? nativeByVerse[String(vNum)] : [];
+    for (const item of rawNative) {
+      if (item && item.modulePath) {
+        neededModulePaths.add(item.modulePath);
+      }
     }
+  }
+
+  // 2. Valida entradas `mapverse` contra o índice real de cada módulo (descarta entradas quebradas)
+  const indexByModPath = new Map();
+  if (neededModulePaths.size > 0) {
+    await Promise.all(Array.from(neededModulePaths).map(async (modPath) => {
+      const idxItems = await getMapModuleIndex(modPath);
+      indexByModPath.set(modPath, idxItems);
+    }));
+  }
+
+  for (const [vNum, locations] of verseLocationsMap.entries()) {
+    const rawNative = Array.isArray(nativeByVerse[String(vNum)]) ? nativeByVerse[String(vNum)] : [];
+    const validatedNative = rawNative
+      .map(sanitizeIndexItem)
+      .map((item) => resolveValidNativeItemAgainstIndex(item, indexByModPath.get(item.modulePath)))
+      .filter(Boolean);
+
+    const nativeMaps = validatedNative.filter((item) => !item.moduleKind || item.moduleKind !== 'photo');
+    const nativePhotos = validatedNative.filter((item) => item.moduleKind === 'photo');
+
+    resultMap.set(vNum, {
+      book: Number(book),
+      chapter: Number(chapter),
+      verse: vNum,
+      nativeMaps,
+      nativePhotos,
+      locations
+    });
   }
 
   return resultMap;
 }
 
 export function buildVerseMapPinHtml(verseNum, markerInfo) {
-  if (!markerInfo) return '';
-  const locNames = (markerInfo.locations || []).map((l) => l.name);
-  const nativeTitles = (markerInfo.nativeMaps || []).map((m) => stripHtmlToPlainText(m.title)).filter(Boolean);
-  const nativePhotoTitles = (markerInfo.nativePhotos || []).map((p) => stripHtmlToPlainText(p.title)).filter(Boolean);
-
-  if (!locNames.length && !nativeTitles.length && !nativePhotoTitles.length) {
+  if (!markerInfo || !Array.isArray(markerInfo.locations) || !markerInfo.locations.length) {
     return '';
   }
 
-  const labelParts = [];
-  if (locNames.length) labelParts.push(`Localizações: ${locNames.join(', ')}`);
-  if (nativeTitles.length) labelParts.push(`Mapas: ${nativeTitles.slice(0, 2).join(', ')}`);
-  if (!locNames.length && !nativeTitles.length && nativePhotoTitles.length) {
-    labelParts.push(`Fotos: ${nativePhotoTitles.slice(0, 2).join(', ')}`);
-  }
-  const titleAttr = labelParts.join(' • ') || 'Abrir no mapa';
+  const locNames = markerInfo.locations.map((l) => l.name).filter(Boolean);
+  if (!locNames.length) return '';
 
-  const count = Math.max(locNames.length, nativeTitles.length);
+  const nativeTitles = (markerInfo.nativeMaps || []).map((m) => stripHtmlToPlainText(m.title)).filter(Boolean);
+
+  const labelParts = [`Localizações: ${locNames.join(', ')}`];
+  if (nativeTitles.length) labelParts.push(`Mapas: ${nativeTitles.slice(0, 2).join(', ')}`);
+  const titleAttr = labelParts.join(' • ');
+
+  const count = locNames.length;
   const safeTitle = titleAttr
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
@@ -839,11 +896,6 @@ export async function resolveMapsForMarker(markerInfo) {
     scored.push({ ...item, score });
   };
 
-  for (const nm of (markerInfo && markerInfo.nativeMaps) || []) {
-    if (nm.moduleKind === 'photo') continue;
-    pushCandidate(sanitizeIndexItem(nm), 140);
-  }
-
   const locations = (markerInfo && markerInfo.locations) || [];
   const validLocs = locations.filter(
     (l) => l && Number.isFinite(Number(l.lat)) && Number.isFinite(Number(l.lng))
@@ -871,9 +923,11 @@ export async function resolveMapsForMarker(markerInfo) {
     : [];
 
   const activePath = getSavedActiveMapModulePath();
+  const indexByModPath = new Map();
 
   await Promise.all(modules.map(async (mod) => {
     const indexItems = await getMapModuleIndex(mod.path);
+    indexByModPath.set(mod.path, indexItems);
     const modBonus = mod.path === activePath ? 8 : 0;
 
     for (const item of indexItems) {
@@ -928,6 +982,18 @@ export async function resolveMapsForMarker(markerInfo) {
       }
     }
   }));
+
+  // Adiciona mapas nativos somente se existirem no índice real do módulo
+  for (const nm of (markerInfo && markerInfo.nativeMaps) || []) {
+    if (!nm || nm.moduleKind === 'photo') continue;
+    const validNm = resolveValidNativeItemAgainstIndex(
+      sanitizeIndexItem(nm),
+      indexByModPath.get(nm.modulePath)
+    );
+    if (validNm) {
+      pushCandidate(validNm, 140);
+    }
+  }
 
   scored.sort((a, b) => b.score - a.score);
   return scored.slice(0, 22);
