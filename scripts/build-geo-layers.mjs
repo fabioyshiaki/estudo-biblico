@@ -15,6 +15,188 @@ const THEOGRAPHIC_REPO_URL = 'https://github.com/robertrouse/theographic-bible-m
 const OUT_JOURNEYS_FILE = path.resolve(process.cwd(), 'www/data/paul-journeys.json');
 const OUT_LINKED_PLACES_FILE = path.resolve(process.cwd(), 'www/data/geo-linked-places.json');
 
+const LANG_LABEL_PT = {
+  he: 'Hebraico',
+  heb: 'Hebraico',
+  hbo: 'Hebraico',
+  grc: 'Grego',
+  el: 'Grego',
+  gre: 'Grego',
+  la: 'Latim',
+  lat: 'Latim',
+  ar: 'Árabe',
+  ara: 'Árabe',
+  arc: 'Aramaico',
+  akk: 'Acádio',
+  egy: 'Egípcio'
+};
+
+const VARIANT_EXACT_PT = {
+  'salem': 'Salém',
+  'zion': 'Sião',
+  'jebus': 'Jebus',
+  'ariel': 'Ariel',
+  'jerusalem': 'Jerusalém',
+  'city of david': 'Cidade de Davi',
+  'city of god': 'Cidade de Deus',
+  'city of the lord': 'Cidade do Senhor',
+  'city of judah': 'Cidade de Judá',
+  'city of palms': 'Cidade das Palmeiras',
+  'daughter of zion': 'Filha de Sião',
+  'daughter zion': 'Filha de Sião',
+  'daughter of judah': 'Filha de Judá',
+  'daughter judah': 'Filha de Judá',
+  'holy city': 'Cidade Santa',
+  'the lord is there': 'O Senhor Está Ali',
+  'bethlehem': 'Belém',
+  'ephrath': 'Efrata',
+  'ephrathah': 'Efrata',
+  'nazareth': 'Nazaré',
+  'capernaum': 'Cafarnaum',
+  'bethsaida': 'Betsaida',
+  'cana': 'Caná',
+  'jericho': 'Jericó',
+  'hebron': 'Hebrom',
+  'kiriath-arba': 'Quiriate-Arba',
+  'bethel': 'Betel',
+  'shechem': 'Siquém',
+  'beersheba': 'Berseba',
+  'shiloh': 'Siló',
+  'damascus': 'Damasco',
+  'babylon': 'Babilônia',
+  'babylonia': 'Babilônia',
+  'nineveh': 'Nínive',
+  'assyria': 'Assíria',
+  'egypt': 'Egito',
+  'canaan': 'Canaã',
+  'judea': 'Judeia',
+  'judah': 'Judá',
+  'israel': 'Israel',
+  'galilee': 'Galileia',
+  'samaria': 'Samaria',
+  'syria': 'Síria',
+  'phoenicia': 'Fenícia',
+  'philistia': 'Filístia',
+  'moab': 'Moabe',
+  'ammon': 'Amom',
+  'edom': 'Edom',
+  'gilead': 'Gileade',
+  'bashan': 'Basã',
+  'lebanon': 'Líbano',
+  'armenia': 'Armênia',
+  'persia': 'Pérsia',
+  'arabia': 'Arábia',
+  'ethiopia': 'Etiópia',
+  'libya': 'Líbia',
+  'greece': 'Grécia',
+  'macedonia': 'Macedônia',
+  'italy': 'Itália',
+  'rome': 'Roma',
+  'spain': 'Espanha',
+  'cyprus': 'Chipre',
+  'crete': 'Creta',
+  'asia': 'Ásia',
+  'galatia': 'Galácia',
+  'ephesus': 'Éfeso',
+  'corinth': 'Corinto',
+  'athens': 'Atenas',
+  'antioch': 'Antioquia',
+  'tarsus': 'Tarso',
+  'tyre': 'Tiro',
+  'sidon': 'Sidom',
+  'caesarea': 'Cesareia',
+  'joppa': 'Jope',
+  'jordan': 'Jordão',
+  'euphrates': 'Eufrates',
+  'tigris': 'Tigre',
+  'nile': 'Nilo',
+  'dead sea': 'Mar Morto',
+  'salt sea': 'Mar Salgado',
+  'red sea': 'Mar Vermelho',
+  'sea of galilee': 'Mar da Galileia',
+  'mount of olives': 'Monte das Oliveiras',
+  'mount zion': 'Monte Sião',
+  'mount sinai': 'Monte Sinai',
+  'mount horeb': 'Monte Horebe',
+  'mount carmel': 'Monte Carmelo',
+  'mount hermon': 'Monte Hermom',
+  'mount tabor': 'Monte Tabor',
+  'mount nebo': 'Monte Nebo',
+  'eden': 'Éden',
+  'garden of eden': 'Jardim do Éden',
+  'david': 'Davi',
+  'solomon': 'Salomão',
+  'god': 'Deus',
+  'lord': 'Senhor',
+  'benjamin': 'Benjamim',
+  'ephraim': 'Efraim',
+  'manasseh': 'Manassés',
+  'reuben': 'Rúben',
+  'simeon': 'Simeão',
+  'issachar': 'Issacar',
+  'zebulun': 'Zebulom',
+  'naphtali': 'Naftali',
+  'gad': 'Gade',
+  'asher': 'Aser'
+};
+
+function isInternalRecordId(str) {
+  const clean = String(str || '').trim();
+  if (!clean) return true;
+  if (/^rec[a-z0-9]{11,}$/i.test(clean)) return true;
+  if (/^[a-z0-9]{15,}$/i.test(clean) && /\d/.test(clean) && /[a-z]/i.test(clean)) return true;
+  return false;
+}
+
+function translateVariantToPt(rawName, depth = 0) {
+  const clean = String(rawName || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!clean) return '';
+  const low = clean.toLowerCase();
+  if (VARIANT_EXACT_PT[low]) return VARIANT_EXACT_PT[low];
+  if (depth > 3) return clean;
+
+  const parenM = /^(.+?)\s*\(([^)]+)\)$/.exec(clean);
+  if (parenM && parenM[1] && parenM[2]) {
+    const qMap = {
+      garden: 'Jardim', territory: 'Território', tribe: 'Tribo', region: 'Região',
+      kingdom: 'Reino', city: 'Cidade', river: 'Rio', mount: 'Monte', valley: 'Vale'
+    };
+    const qPt = qMap[parenM[2].trim().toLowerCase()] || translateVariantToPt(parenM[2], depth + 1);
+    return `${translateVariantToPt(parenM[1], depth + 1)} (${qPt})`;
+  }
+
+  const patterns = [
+    [/^city\s+of\s+the\s+(.+)$/i, 'Cidade do '],
+    [/^city\s+of\s+(.+)$/i, 'Cidade de '],
+    [/^kingdom\s+of\s+(.+)$/i, 'Reino de '],
+    [/^land\s+of\s+(.+)$/i, 'Terra de '],
+    [/^house\s+of\s+(.+)$/i, 'Casa de '],
+    [/^garden\s+of\s+(.+)$/i, 'Jardim de '],
+    [/^daughter\s+(?:of\s+)?(.+)$/i, 'Filha de '],
+    [/^(?:mount|mt\.?)\s+(.+)$/i, 'Monte '],
+    [/^valley\s+of\s+(.+)$/i, 'Vale de '],
+    [/^wilderness\s+of\s+(.+)$/i, 'Deserto de '],
+    [/^desert\s+of\s+(.+)$/i, 'Deserto de '],
+    [/^plain\s+of\s+(.+)$/i, 'Planície de '],
+    [/^river\s+(?:of\s+)?(.+)$/i, 'Rio '],
+    [/^sea\s+of\s+(.+)$/i, 'Mar de '],
+    [/^gate\s+of\s+(.+)$/i, 'Porta de '],
+    [/^tower\s+of\s+(.+)$/i, 'Torre de '],
+    [/^pool\s+of\s+(.+)$/i, 'Tanque de '],
+    [/^spring\s+of\s+(.+)$/i, 'Fonte de '],
+    [/^well\s+of\s+(.+)$/i, 'Poço de ']
+  ];
+
+  for (const [re, prefix] of patterns) {
+    const m = re.exec(clean);
+    if (m && m[1]) {
+      return `${prefix}${translateVariantToPt(m[1].replace(/^the\s+/i, ''), depth + 1)}`;
+    }
+  }
+
+  return clean;
+}
+
 function findGeoFiles(rootDir) {
   const geoDir = path.join(rootDir, 'geo');
   if (!fs.existsSync(geoDir)) return [];
@@ -90,7 +272,7 @@ function compactGeometry(geom) {
 function extractLinkedPlacesSummary(geojsonPath) {
   if (!geojsonPath || !fs.existsSync(geojsonPath)) {
     return {
-      v: 1,
+      v: 2,
       source: 'Theographic Linked Places Format (fallback)',
       totalFeatures: 0,
       nonPointCount: 0,
@@ -109,27 +291,35 @@ function extractLinkedPlacesSummary(geojsonPath) {
     if (!feat || typeof feat !== 'object') continue;
     const props = feat.properties || {};
     const title = String(props.title || props.name || '').trim();
-    if (!title) continue;
+    if (!title || isInternalRecordId(title)) continue;
 
+    const titlePt = translateVariantToPt(title);
     const rawNames = Array.isArray(feat.names) ? feat.names : (Array.isArray(props.names) ? props.names : []);
     const variants = [];
-    const seenVar = new Set([title.toLowerCase()]);
+    const seenVar = new Set([title.toLowerCase(), titlePt.toLowerCase()]);
+
     for (const item of rawNames) {
-      if (typeof item === 'string') {
-        const clean = item.trim();
-        if (clean && !seenVar.has(clean.toLowerCase())) {
-          seenVar.add(clean.toLowerCase());
-          variants.push({ name: clean });
-        }
-      } else if (item && typeof item === 'object') {
-        const nm = String(item.toponym || item.name || '').trim();
-        if (!nm || seenVar.has(nm.toLowerCase())) continue;
-        seenVar.add(nm.toLowerCase());
-        const entry = { name: nm };
-        if (item.lang) entry.lang = String(item.lang).trim();
-        if (item.citation && item.citation.label) entry.source = String(item.citation.label).trim();
-        variants.push(entry);
+      const rawNm = typeof item === 'string'
+        ? item.trim()
+        : (item && typeof item === 'object' ? String(item.toponym || item.name || '').trim() : '');
+      if (!rawNm || isInternalRecordId(rawNm)) continue;
+
+      const rawLang = (item && typeof item === 'object' && item.lang)
+        ? String(item.lang).trim().toLowerCase()
+        : '';
+      const isEnglishOrEmpty = !rawLang || rawLang === 'en' || rawLang === 'eng';
+      const finalName = isEnglishOrEmpty ? translateVariantToPt(rawNm) : rawNm;
+      if (!finalName || seenVar.has(finalName.toLowerCase())) continue;
+      seenVar.add(finalName.toLowerCase());
+
+      const entry = { name: finalName };
+      if (rawLang && !isEnglishOrEmpty) {
+        entry.lang = LANG_LABEL_PT[rawLang] || rawLang;
       }
+      if (item && typeof item === 'object' && item.citation && item.citation.label) {
+        entry.source = String(item.citation.label).trim();
+      }
+      variants.push(entry);
     }
 
     if (variants.length) {
@@ -141,7 +331,7 @@ function extractLinkedPlacesSummary(geojsonPath) {
       const compact = compactGeometry(geom);
       if (compact) {
         nonPointFeatures.push({
-          title,
+          title: titlePt || title,
           featureType: String(props.featureType || props.type || '').trim(),
           geometry: compact
         });
@@ -150,7 +340,7 @@ function extractLinkedPlacesSummary(geojsonPath) {
   }
 
   return {
-    v: 1,
+    v: 2,
     source: 'Theographic Bible Metadata — Linked Places Format (CC BY-SA 4.0)',
     rawUrl: 'https://raw.githubusercontent.com/robertrouse/theographic-bible-metadata/master/geo/bible-places.geojson',
     totalFeatures: features.length,
@@ -172,7 +362,7 @@ function buildGeoLayers() {
   let tmpDir = '';
   let discoveredGeoFiles = [];
   let linkedPlacesPayload = {
-    v: 1,
+    v: 2,
     source: 'Theographic Linked Places Format (fallback)',
     rawUrl: 'https://raw.githubusercontent.com/robertrouse/theographic-bible-metadata/master/geo/bible-places.geojson',
     totalFeatures: 0,
@@ -243,7 +433,7 @@ function buildGeoLayers() {
     `${REFUGE_CITIES.length} cidades de refúgio, ${ANCIENT_ROADS.length} estradas antigas.`
   );
   console.log(
-    `[build-geo-layers] Gerado ${OUT_LINKED_PLACES_FILE} (${lpfKb} KB): ` +
+    `[build-geo-layers] Gerado ${OUT_LINKED_PLACES_FILE} v2 (${lpfKb} KB): ` +
     `${linkedPlacesPayload.totalFeatures} feições LPF, ${linkedPlacesPayload.nonPointCount} geometrias de área/linha, ${linkedPlacesPayload.variantPlaceCount} locais com variantes históricas.`
   );
 }
