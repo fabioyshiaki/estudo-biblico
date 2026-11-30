@@ -155,8 +155,15 @@ function stripTags(html) {
 function normalizePlateId(raw) {
   const m = /([0-9]{1,3}[a-z]?)/i.exec(String(raw || ''));
   if (!m) return '';
-  const numPart = m[1].replace(/^0+(?=\d)/, '').toLowerCase();
-  return numPart;
+  return m[1].replace(/^0+(?=\d)/, '').toLowerCase();
+}
+
+function normalizeGridKey(raw) {
+  return String(raw || '')
+    .toLowerCase()
+    .replace(/[–—−]/g, '-')
+    .replace(/\s+/g, '')
+    .trim();
 }
 
 async function fetchTextSafe(url, timeoutMs = 45000) {
@@ -180,53 +187,247 @@ function parseAttrMap(tagStr) {
   return map;
 }
 
+function computePolygonBbox(pointsStr) {
+  const nums = String(pointsStr || '').match(/-?\d+(?:\.\d+)?/g);
+  if (!nums || nums.length < 4) return null;
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (let i = 0; i + 1 < nums.length; i += 2) {
+    const x = Number(nums[i]);
+    const y = Number(nums[i + 1]);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+    if (x < minX) minX = x;
+    if (y < minY) minY = y;
+    if (x > maxX) maxX = x;
+    if (y > maxY) maxY = y;
+  }
+  if (!Number.isFinite(minX) || !Number.isFinite(maxX)) return null;
+  return { x: minX, y: minY, w: Math.max(0, maxX - minX), h: Math.max(0, maxY - minY) };
+}
+
+function computePathBbox(dStr) {
+  // Estima bounding box a partir dos comandos absolutos/relativos de um path SVG
+  const tokens = String(dStr || '').match(/[a-zA-Z]|-?\d+(?:\.\d+)?(?:e[+-]?\d+)?/gi);
+  if (!tokens || tokens.length < 3) return null;
+
+  let cx = 0;
+  let cy = 0;
+  let startX = 0;
+  let startY = 0;
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+
+  const track = (x, y) => {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    if (x < minX) minX = x;
+    if (y < minY) minY = y;
+    if (x > maxX) maxX = x;
+    if (y > maxY) maxY = y;
+  };
+
+  let cmd = '';
+  let i = 0;
+  const nextNum = () => Number(tokens[i++]);
+
+  while (i < tokens.length) {
+    if (/^[a-zA-Z]$/.test(tokens[i])) {
+      cmd = tokens[i++];
+      if (cmd === 'Z' || cmd === 'z') {
+        cx = startX;
+        cy = startY;
+      }
+      continue;
+    }
+
+    if (cmd === 'M' || cmd === 'L' || cmd === 'T') {
+      const x = nextNum();
+      const y = nextNum();
+      cx = x;
+      cy = y;
+      if (cmd === 'M') {
+        startX = x;
+        startY = y;
+        cmd = 'L';
+      }
+      track(cx, cy);
+    } else if (cmd === 'm' || cmd === 'l' || cmd === 't') {
+      const dx = nextNum();
+      const dy = nextNum();
+      cx += dx;
+      cy += dy;
+      if (cmd === 'm') {
+        startX = cx;
+        startY = cy;
+        cmd = 'l';
+      }
+      track(cx, cy);
+    } else if (cmd === 'H') {
+      cx = nextNum();
+      track(cx, cy);
+    } else if (cmd === 'h') {
+      cx += nextNum();
+      track(cx, cy);
+    } else if (cmd === 'V') {
+      cy = nextNum();
+      track(cx, cy);
+    } else if (cmd === 'v') {
+      cy += nextNum();
+      track(cx, cy);
+    } else if (cmd === 'C') {
+      const x1 = nextNum();
+      const y1 = nextNum();
+      const x2 = nextNum();
+      const y2 = nextNum();
+      const x = nextNum();
+      const y = nextNum();
+      track(x1, y1);
+      track(x2, y2);
+      cx = x;
+      cy = y;
+      track(cx, cy);
+    } else if (cmd === 'c') {
+      const dx1 = nextNum();
+      const dy1 = nextNum();
+      const dx2 = nextNum();
+      const dy2 = nextNum();
+      const dx = nextNum();
+      const dy = nextNum();
+      track(cx + dx1, cy + dy1);
+      track(cx + dx2, cy + dy2);
+      cx += dx;
+      cy += dy;
+      track(cx, cy);
+    } else if (cmd === 'S' || cmd === 'Q') {
+      const x1 = nextNum();
+      const y1 = nextNum();
+      const x = nextNum();
+      const y = nextNum();
+      track(x1, y1);
+      cx = x;
+      cy = y;
+      track(cx, cy);
+    } else if (cmd === 's' || cmd === 'q') {
+      const dx1 = nextNum();
+      const dy1 = nextNum();
+      const dx = nextNum();
+      const dy = nextNum();
+      track(cx + dx1, cy + dy1);
+      cx += dx;
+      cy += dy;
+      track(cx, cy);
+    } else if (cmd === 'A' || cmd === 'a') {
+      i += 5; // rx, ry, rot, largeArc, sweep
+      const x = nextNum();
+      const y = nextNum();
+      cx = cmd === 'A' ? x : cx + x;
+      cy = cmd === 'A' ? y : cy + y;
+      track(cx, cy);
+    } else {
+      i++;
+    }
+  }
+
+  if (!Number.isFinite(minX) || !Number.isFinite(maxX)) return null;
+  return { x: minX, y: minY, w: Math.max(0, maxX - minX), h: Math.max(0, maxY - minY) };
+}
+
 function extractRegionsFromSvg(svgHtml) {
-  const regions = [];
-  if (!svgHtml) return regions;
+  if (!svgHtml) return { viewBox: null, regions: [] };
+
+  // Remove definições internas de máscaras, filtros e clipPaths para nunca capturar fundos
+  const cleanedSvg = String(svgHtml)
+    .replace(/<defs\b[^>]*>[\s\S]*?<\/defs>/gi, '')
+    .replace(/<mask\b[^>]*>[\s\S]*?<\/mask>/gi, '')
+    .replace(/<clipPath\b[^>]*>[\s\S]*?<\/clipPath>/gi, '')
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, '');
+
+  const svgOpenM = /<svg\b([^>]*)>/i.exec(cleanedSvg);
+  const svgAttrs = svgOpenM ? parseAttrMap(svgOpenM[1]) : {};
 
   let viewBox = null;
-  const vbM = /viewBox\s*=\s*["']([^"']+)["']/i.exec(svgHtml);
-  if (vbM && vbM[1]) {
-    const nums = vbM[1].trim().split(/[\s,]+/).map(Number);
+  if (svgAttrs.viewbox) {
+    const nums = svgAttrs.viewbox.trim().split(/[\s,]+/).map(Number);
     if (nums.length === 4 && nums.every(Number.isFinite) && nums[2] > 0 && nums[3] > 0) {
       viewBox = { x: nums[0], y: nums[1], w: nums[2], h: nums[3] };
     }
   }
+  if (!viewBox && svgAttrs.width && svgAttrs.height) {
+    const w = Number(String(svgAttrs.width).replace(/px$/i, ''));
+    const h = Number(String(svgAttrs.height).replace(/px$/i, ''));
+    if (Number.isFinite(w) && Number.isFinite(h) && w > 40 && h > 40) {
+      viewBox = { x: 0, y: 0, w, h };
+    }
+  }
 
-  const elemRe = /<(polygon|path|rect|ellipse|circle)\b([^>]*)>/gi;
+  const regions = [];
+  const elemRe = /<(polygon|path|rect|ellipse|circle)\b([^>]*?)(?:\/>|>([\s\S]*?)<\/\1>)/gi;
   let m;
   let seq = 0;
-  while ((m = elemRe.exec(svgHtml)) !== null) {
+
+  while ((m = elemRe.exec(cleanedSvg)) !== null) {
     const tag = m[1].toLowerCase();
     const attrs = parseAttrMap(m[2]);
-    const id = attrs['data-region'] || attrs['data-ref'] || attrs['data-grid'] || attrs['data-id'] || attrs.id || `r${++seq}`;
-    const label = attrs['data-label'] || attrs['data-title'] || attrs['aria-label'] || attrs.title || '';
+    const innerHtml = m[3] || '';
 
-    const rec = { id: String(id).trim(), tag };
-    if (label) rec.label = String(label).trim();
-    if (attrs['data-grid']) rec.gridRef = String(attrs['data-grid']).trim();
-    if (attrs['data-ref'] && !rec.gridRef) rec.gridRef = String(attrs['data-ref']).trim();
+    // Descarta explicitamente retângulos de fundo em porcentagem (ex.: width="100%")
+    if (tag === 'rect' && (String(attrs.width || '').includes('%') || String(attrs.height || '').includes('%'))) {
+      continue;
+    }
 
+    const titleM = /<title\b[^>]*>([\s\S]*?)<\/title>/i.exec(innerHtml);
+    const innerTitle = titleM ? stripTags(titleM[1]) : '';
+
+    const rawId = attrs['data-region'] || attrs['data-ref'] || attrs['data-grid'] || attrs['data-key'] || attrs['data-id'] || attrs.id || '';
+    const id = String(rawId || `r${++seq}`).trim();
+    const label = String(attrs['data-label'] || attrs['data-title'] || attrs['aria-label'] || attrs.title || innerTitle || '').trim();
+    const gridRef = String(attrs['data-grid'] || attrs['data-ref'] || attrs['data-region'] || '').trim();
+
+    const rec = { id, tag };
+    if (label) rec.label = label;
+    if (gridRef) rec.gridRef = gridRef;
+
+    let bbox = null;
     if (tag === 'polygon' && attrs.points) {
       rec.points = attrs.points.trim();
+      bbox = computePolygonBbox(rec.points);
     } else if (tag === 'path' && attrs.d) {
       rec.d = attrs.d.trim();
+      bbox = computePathBbox(rec.d);
     } else if (tag === 'rect' && attrs.x !== undefined && attrs.width) {
       rec.x = Number(attrs.x);
       rec.y = Number(attrs.y || 0);
       rec.w = Number(attrs.width);
       rec.h = Number(attrs.height || 0);
+      if (!Number.isFinite(rec.w) || !Number.isFinite(rec.h) || rec.w <= 0 || rec.h <= 0) continue;
+      bbox = { x: rec.x, y: rec.y, w: rec.w, h: rec.h };
     } else if (tag === 'ellipse' && attrs.cx !== undefined) {
       rec.cx = Number(attrs.cx);
       rec.cy = Number(attrs.cy || 0);
       rec.rx = Number(attrs.rx || 0);
       rec.ry = Number(attrs.ry || 0);
+      if (!Number.isFinite(rec.rx) || !Number.isFinite(rec.ry) || rec.rx <= 0 || rec.ry <= 0) continue;
+      bbox = { x: rec.cx - rec.rx, y: rec.cy - rec.ry, w: rec.rx * 2, h: rec.ry * 2 };
     } else if (tag === 'circle' && attrs.cx !== undefined) {
       rec.cx = Number(attrs.cx);
       rec.cy = Number(attrs.cy || 0);
       rec.r = Number(attrs.r || 0);
+      if (!Number.isFinite(rec.r) || rec.r <= 0) continue;
+      bbox = { x: rec.cx - rec.r, y: rec.cy - rec.r, w: rec.r * 2, h: rec.r * 2 };
     } else {
       continue;
+    }
+
+    // Descarta formas que cubram >= 78% da imagem (típicas de máscaras/fundos inteiros)
+    if (viewBox && bbox) {
+      const vbArea = viewBox.w * viewBox.h;
+      const shapeArea = bbox.w * bbox.h;
+      if (vbArea > 0 && shapeArea / vbArea >= 0.78) {
+        continue;
+      }
     }
 
     regions.push(rec);
@@ -238,17 +439,48 @@ function extractRegionsFromSvg(svgHtml) {
 function extractInlineGridRefs(sectionHtml) {
   const refs = [];
   const seen = new Set();
-  const re = /<(?:a|button|span)\b([^>]*data-(?:region|ref|grid)[^>]*)>([\s\S]*?)<\/(?:a|button|span)>/gi;
+  const re = /<(?:a|button|span)\b([^>]*data-(?:region|ref|grid|key)[^>]*)>([\s\S]*?)<\/(?:a|button|span)>/gi;
   let m;
   while ((m = re.exec(sectionHtml)) !== null) {
     const attrs = parseAttrMap(m[1]);
-    const key = String(attrs['data-region'] || attrs['data-ref'] || attrs['data-grid'] || '').trim();
+    const key = String(attrs['data-region'] || attrs['data-ref'] || attrs['data-grid'] || attrs['data-key'] || '').trim();
     const text = stripTags(m[2]);
     if (!key || seen.has(`${key}|${text}`)) continue;
     seen.add(`${key}|${text}`);
     refs.push({ key, text: text || key });
   }
   return refs;
+}
+
+function extractContextualLabelsFromDescription(description) {
+  // Procura padrões como "Tell el-Ful (7 k)", "Sho'fat (4, 5 ab)", "Khirbet es-Soma' (3 f)"
+  const map = new Map();
+  const plain = String(description || '');
+  if (!plain) return map;
+
+  const parenRe = /([^.?!;:\n]{4,75}?)\s*\(\s*(?:as far as\s+)?(\d{1,2}(?:\s*[,–-]\s*\d{1,2})*\s*[a-p]{1,2}(?:\s*[–-]\s*\d{0,2}\s*[a-p]{1,2})?)\s*\)/gi;
+  let m;
+  while ((m = parenRe.exec(plain)) !== null) {
+    const rawBefore = String(m[1] || '').trim();
+    const rawGrid = String(m[2] || '').trim();
+    const key = normalizeGridKey(rawGrid);
+    if (!key || map.has(key)) continue;
+
+    // Limpa preposições/artigos soltos no início para manter um rótulo curto e legível
+    const cleaned = rawBefore
+      .replace(/^.*?(?:,\s*|\bof\s+|\bthe\s+|\bto\s+|\bnear\s+|\bat\s+|\bin\s+|\bon\s+|\bby\s+|\band\s+|\bis\s+|\bare\s+)/i, '')
+      .replace(/^[\s,;:"'–-]+|[\s,;:"'–-]+$/g, '')
+      .trim();
+
+    const finalLbl = (cleaned.length >= 3 && cleaned.length <= 46)
+      ? cleaned
+      : rawBefore.slice(-42).replace(/^[^A-Za-z0-9]+/, '').trim();
+
+    if (finalLbl.length >= 3) {
+      map.set(key, finalLbl);
+    }
+  }
+  return map;
 }
 
 function extractPlateDataFromHtmlChunk(chunkHtml, pageUrl) {
@@ -269,7 +501,7 @@ function extractPlateDataFromHtmlChunk(chunkHtml, pageUrl) {
     out.titleEn = stripTags(hM[1]);
   }
 
-  // Coleta imagens (restaurada e original de 1925)
+  // Coleta imagens (restaurada e original de 1925) e dimensões naturais se presentes
   const imgRe = /<img\b([^>]*)>/gi;
   const imgMatches = [];
   let im;
@@ -277,11 +509,20 @@ function extractPlateDataFromHtmlChunk(chunkHtml, pageUrl) {
     imgMatches.push(parseAttrMap(im[1]));
   }
 
+  let imgDims = null;
   for (const attrs of imgMatches) {
     const src = resolveUrl(attrs.src || attrs['data-src'] || '', pageUrl);
     const altLow = String(attrs.alt || attrs.class || '').toLowerCase();
     const origAttr = resolveUrl(attrs['data-original'] || attrs['data-orig'] || attrs['data-scan'] || '', pageUrl);
     const restAttr = resolveUrl(attrs['data-restored'] || attrs['data-ai'] || '', pageUrl);
+
+    if (!imgDims && attrs.width && attrs.height) {
+      const iw = Number(attrs.width);
+      const ih = Number(attrs.height);
+      if (Number.isFinite(iw) && Number.isFinite(ih) && iw > 120 && ih > 120) {
+        imgDims = { x: 0, y: 0, w: iw, h: ih };
+      }
+    }
 
     if (restAttr && !out.restoredUrl) out.restoredUrl = restAttr;
     if (origAttr && !out.originalUrl) out.originalUrl = origAttr;
@@ -320,15 +561,29 @@ function extractPlateDataFromHtmlChunk(chunkHtml, pageUrl) {
     }
   }
 
-  // Extrai marcações de <svg> sobrepostas à foto
-  const svgM = /<svg\b[^>]*>[\s\S]*?<\/svg>/i.exec(chunkHtml);
-  if (svgM) {
-    const parsedSvg = extractRegionsFromSvg(svgM[0]);
-    if (parsedSvg.viewBox) out.viewBox = parsedSvg.viewBox;
-    if (parsedSvg.regions.length) out.regions = parsedSvg.regions;
+  // Inspeciona todos os <svg> do bloco e escolhe o que realmente contém marcações de regiões (ignorando ícones)
+  const svgRe = /<svg\b[^>]*>[\s\S]*?<\/svg>/gi;
+  let sm;
+  let bestSvg = null;
+  while ((sm = svgRe.exec(chunkHtml)) !== null) {
+    const parsedSvg = extractRegionsFromSvg(sm[0]);
+    if (!parsedSvg.regions.length) continue;
+    // Ignora SVGs minúsculos de interface (ex.: setas/ícones 24x24)
+    if (parsedSvg.viewBox && parsedSvg.viewBox.w <= 48 && parsedSvg.viewBox.h <= 48 && parsedSvg.regions.length <= 3) {
+      continue;
+    }
+    if (!bestSvg || parsedSvg.regions.length > bestSvg.regions.length) {
+      bestSvg = parsedSvg;
+    }
+  }
+  if (bestSvg) {
+    out.viewBox = bestSvg.viewBox || imgDims || null;
+    out.regions = bestSvg.regions;
+  } else if (imgDims) {
+    out.viewBox = imgDims;
   }
 
-  // Links de grade clicáveis dentro do texto explicativo (ex.: 13-15c)
+  // Links de grade clicáveis dentro do texto explicativo (ex.: 13-15c, 7 k)
   out.gridLinks = extractInlineGridRefs(chunkHtml);
 
   // Parágrafos descritivos de Gustaf Dalman
@@ -345,14 +600,35 @@ function extractPlateDataFromHtmlChunk(chunkHtml, pageUrl) {
     out.description = paras.join('\n\n').slice(0, 2600);
   }
 
-  // Metadados de voo comuns nos cabeçalhos de Dalman (No./FN, Data, Altitude, Direção)
+  // Enriquece rótulos das regiões usando os nomes de locais no texto de Dalman
+  if (out.regions.length && out.description) {
+    const ctxLabels = extractContextualLabelsFromDescription(out.description);
+    for (const r of out.regions) {
+      if (r.label && r.label !== r.id && r.label !== r.gridRef) continue;
+      const k = normalizeGridKey(r.gridRef || r.id);
+      if (k && ctxLabels.has(k)) {
+        r.label = ctxLabels.get(k);
+      }
+    }
+  }
+
+  // Metadados de voo comuns nos cabeçalhos de Dalman (No./FN, Data, Altitude com vírgula, Direção)
   const plainAll = stripTags(chunkHtml);
   const fnM = /\bNo\.?\s*(\d+[a-z]?)\b/i.exec(plainAll);
   if (fnM) out.flightMeta.fn = fnM[1];
-  const altM = /\b(\d{3,4})\s*m(?:etres|eters)?\b/i.exec(plainAll);
-  if (altM) out.flightMeta.altitudeM = Number(altM[1]);
+
+  const altM = /altitude\s+([\d,.]+)\s*m(?:etres|eters)?\b/i.exec(plainAll) ||
+    /\b(\d{1,2},\d{3}|\d{3,4})\s*m(?:etres|eters)?\b/i.exec(plainAll);
+  if (altM) {
+    const altVal = Number(String(altM[1]).replace(/,/g, ''));
+    if (Number.isFinite(altVal) && altVal >= 50 && altVal <= 15000) {
+      out.flightMeta.altitudeM = Math.round(altVal);
+    }
+  }
+
   const dateM = /\b(\d{1,2}\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+191[78](?:,\s*\d{1,2}:\d{2})?)/i.exec(plainAll);
   if (dateM) out.flightMeta.date = dateM[1];
+
   const dirM = /View toward (?:the )?([a-z-]+)|from (?:the )?([a-z-]+)/i.exec(out.titleEn || plainAll.slice(0, 260));
   if (dirM) out.flightMeta.direction = (dirM[1] || dirM[2] || '').trim();
 
@@ -376,6 +652,24 @@ function absorbExternalJsonRegions(jsonObj, extractedByPlate, baseUrl) {
     if (rec.original && !target.originalUrl) target.originalUrl = resolveUrl(rec.original, baseUrl);
     if (rec.image && !target.restoredUrl) target.restoredUrl = resolveUrl(rec.image, baseUrl);
 
+    if (rec.viewBox && !target.viewBox) {
+      if (typeof rec.viewBox === 'string') {
+        const nums = rec.viewBox.trim().split(/[\s,]+/).map(Number);
+        if (nums.length === 4 && nums.every(Number.isFinite) && nums[2] > 0 && nums[3] > 0) {
+          target.viewBox = { x: nums[0], y: nums[1], w: nums[2], h: nums[3] };
+        }
+      } else if (typeof rec.viewBox === 'object' && Number(rec.viewBox.w) > 0 && Number(rec.viewBox.h) > 0) {
+        target.viewBox = rec.viewBox;
+      }
+    }
+    if (!target.viewBox && rec.width && rec.height) {
+      const rw = Number(rec.width);
+      const rh = Number(rec.height);
+      if (Number.isFinite(rw) && Number.isFinite(rh) && rw > 0 && rh > 0) {
+        target.viewBox = { x: 0, y: 0, w: rw, h: rh };
+      }
+    }
+
     const rawRegions = Array.isArray(rec.regions)
       ? rec.regions
       : (Array.isArray(rec) ? rec : (rec.boxes || rec.polygons || rec.areas || null));
@@ -393,11 +687,6 @@ function absorbExternalJsonRegions(jsonObj, extractedByPlate, baseUrl) {
         target.regions = list;
         absorbed++;
       }
-    }
-
-    if (rec.viewBox && !target.viewBox) target.viewBox = rec.viewBox;
-    if (rec.width && rec.height && !target.viewBox) {
-      target.viewBox = { x: 0, y: 0, w: Number(rec.width), h: Number(rec.height) };
     }
   };
 
@@ -431,7 +720,7 @@ async function scrapeDalmanSite() {
     return extractedByPlate;
   }
 
-  // 1. Descobre scripts e arquivos JSON referenciados na página (onde podem estar as regiões/marcações)
+  // 1. Descobre scripts e arquivos JSON referenciados na página
   const assetUrls = new Set();
   const scriptRe = /<script\b[^>]*\bsrc\s*=\s*["']([^"']+)["'][^>]*>/gi;
   let sm;
@@ -446,7 +735,6 @@ async function scrapeDalmanSite() {
     if (abs && abs.startsWith('https://www.openbible.info/')) assetUrls.add(abs);
   }
 
-  // Também checa JSONs embutidos em <script type="application/json">
   const inlineJsonRe = /<script\b[^>]*type\s*=\s*["']application\/json["'][^>]*>([\s\S]*?)<\/script>/gi;
   let ijm;
   while ((ijm = inlineJsonRe.exec(mainHtml)) !== null) {
@@ -458,7 +746,7 @@ async function scrapeDalmanSite() {
     }
   }
 
-  // 2. Procura se as pranchas estão inline no HTML principal por id="plate-..." ou section
+  // 2. Procura se as pranchas estão inline no HTML principal por id="plate-..."
   const plateAnchorPositions = [];
   const anchorRe = /<(?:section|article|div|figure|h2|h3)\b[^>]*\bid\s*=\s*["'](plate[-_]?(\d{1,3}a?))["'][^>]*>/gi;
   let am;
@@ -473,13 +761,13 @@ async function scrapeDalmanSite() {
       const start = plateAnchorPositions[i].index;
       const end = i + 1 < plateAnchorPositions.length
         ? plateAnchorPositions[i + 1].index
-        : Math.min(mainHtml.length, start + 25000);
+        : Math.min(mainHtml.length, start + 35000);
       const chunk = mainHtml.slice(start, end);
       const data = extractPlateDataFromHtmlChunk(chunk, BASE_PAGE_URL);
       extractedByPlate.set(plateAnchorPositions[i].pid, data);
     }
   } else {
-    // 3. Caso cada prancha esteja em subpágina (ex.: plate-1.html / plates/01.html), coleta os links do sumário
+    // 3. Caso cada prancha esteja em subpágina, coleta os links do sumário
     const plateLinks = new Map();
     const linkRe = /<a\b([^>]*)>([\s\S]*?)<\/a>/gi;
     let lm;
@@ -512,7 +800,6 @@ async function scrapeDalmanSite() {
             const data = extractPlateDataFromHtmlChunk(subHtml, url);
             extractedByPlate.set(pid, data);
 
-            // Descobre eventuais JSONs de regiões referenciados na subpágina
             let sjm;
             const subJsonRe = /["']([^"']+\.json(?:\?[^"']*)?)["']/gi;
             while ((sjm = subJsonRe.exec(subHtml)) !== null) {
@@ -545,7 +832,6 @@ async function scrapeDalmanSite() {
           console.log(`[build-aerial-photos] Regiões absorvidas de ${path.basename(assetUrl)}: ${count} pranchas.`);
         }
       } else if (/\.js(?:\?|$)/i.test(assetUrl)) {
-        // Procura URLs .json mencionadas dentro do script JS
         let mJs;
         const jsJsonRe = /["']([^"']+\.json(?:\?[^"']*)?)["']/gi;
         while ((mJs = jsJsonRe.exec(txt)) !== null) {
@@ -625,7 +911,7 @@ async function buildAerialPhotosDataset() {
   });
 
   const payload = {
-    v: 1,
+    v: 2,
     source: 'Gustaf Dalman (1925) — Edição Digital 2026 / OpenBible.info Labs',
     sourceUrl: BASE_PAGE_URL,
     totalPlates: plates.length,
@@ -648,11 +934,12 @@ async function buildAerialPhotosDataset() {
     `comMarcações=${withRegions} [${totalRegions} regiões]).`
   );
 
-  const sample = plates.find((p) => p.restoredUrl) || plates[0];
-  if (sample) {
+  const sampleReg = plates.find((p) => p.regions.length > 0);
+  if (sampleReg) {
     console.log(
-      `[build-aerial-photos] Amostra Prancha ${sample.plate} -> restored="${sample.restoredUrl}" | ` +
-      `orig="${sample.originalUrl}" | regions=${sample.regions.length}`
+      `[build-aerial-photos] Amostra marcações Prancha ${sampleReg.plate} -> ` +
+      `viewBox=${JSON.stringify(sampleReg.viewBox)} | count=${sampleReg.regions.length} | ` +
+      `primeira=${JSON.stringify(sampleReg.regions[0]).slice(0, 180)}`
     );
   }
 }
