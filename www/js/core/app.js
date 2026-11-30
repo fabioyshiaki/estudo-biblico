@@ -14,6 +14,7 @@ import { clearBibleSearchCache } from '../formats/bible-search.js';
 import { clearUnifiedDictSearchCache } from '../formats/dictionary-search.js';
 import { clearCommentarySearchCache } from '../formats/commentary-search.js';
 import { clearMapServiceCache } from '../formats/map-service.js';
+import { clearAnalyticsCache } from '../formats/analytics-service.js';
 import {
   ensureBiblePlacesLoaded,
   findPlaceByName,
@@ -84,6 +85,7 @@ import {
 } from '../ui/bible-search-modal.js';
 import { openMapViewerModal } from '../ui/map-viewer-modal.js';
 import { openPhotoViewerModal } from '../ui/photo-viewer-modal.js';
+import { openVisualStudioModal } from '../ui/visual-studio-modal.js';
 import {
   openPeopleTreeModal,
   ensurePeopleStyles
@@ -1211,6 +1213,39 @@ function openEventsDialog({
   });
 }
 
+function openVisualStudioDialog({
+  initialTab = 'words',
+  initialScopeType = 'book',
+  initialBook = 0,
+  initialChapter = 0,
+  initialGroupId = 'gospels'
+} = {}) {
+  closeShellPopover();
+  closeWordActionPopover();
+  const st = store.getState();
+
+  openVisualStudioModal({
+    initialTab,
+    initialScopeType,
+    initialBook: Number(initialBook) || Number(st.book) || 1,
+    initialChapter: Number(initialChapter) || Number(st.chapter) || 1,
+    initialGroupId,
+    onNavigateVerse: ({ book, chapter, verse }) => {
+      if (!book || !chapter) return;
+      navigateToBibleReference(
+        { book, chapter, verse: verse || 1 },
+        { recordHistory: true, originVerse: st.verse || 0 }
+      );
+    },
+    onLookupDictionary: (term, opts) => {
+      openTermInDictionary(term, {
+        ...(opts || {}),
+        originVerse: st.verse || 0
+      });
+    }
+  });
+}
+
 function openXrefsDialog({
   book = 0,
   chapter = 0,
@@ -1856,6 +1891,7 @@ function bindShellEvents() {
       onOpenMaps: () => openMapsDialog(),
       onOpenPhotos: () => openPhotosDialog(),
       onOpenTimeline: () => openEventsDialog({ initialMode: 'timeline' }),
+      onOpenVisualStudio: () => openVisualStudioDialog(),
       onOpenUnifiedSearch: (kind) => openUnifiedSearchDialog({ kind }),
       onOpenBibleSearch: () => openUnifiedSearchDialog({ kind: 'bible' }),
       onOpenDictTerms: () => {
@@ -2096,6 +2132,7 @@ function bindStateEvents() {
     clearUnifiedDictSearchCache();
     clearCommentarySearchCache();
     clearMapServiceCache();
+    clearAnalyticsCache();
     clearPeopleCache();
     clearEventsCache();
     clearXrefCache();
