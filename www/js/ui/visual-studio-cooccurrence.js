@@ -1,559 +1,375 @@
-import { store } from '../core/store.js';
-import { getBookName, formatReference } from '../core/canon.js';
-import { getAdapterForModule } from './format-registry.js';
-import {
-  getBookGroupById,
-  getBookShortAbbr,
-  normalizeWordKey
-} from './analytics-service.js';
+import { escapeHtml, formatIntBr } from './visual-studio-renderers.js';
 
-const MAX_CACHE = 16;
-const coocCache = new Map();
-const strongCache = new Map();
+export function ensureVisualCooccurrenceStyles() {
+  if (typeof document === 'undefined') return;
+  if (document.getElementById('visual-studio-cooc-styles')) return;
 
-export const COOCCURRENCE_PRESETS = [
-  'graça', 'fé', 'amor', 'aliança', 'espírito', 'reino', 'justiça', 'sangue'
-];
-
-export const STRONG_PRESETS = [
-  { code: 'H7307', label: 'H7307 (ruach)' },
-  { code: 'H2617', label: 'H2617 (chesed)' },
-  { code: 'G26', label: 'G26 (agape)' },
-  { code: 'G4102', label: 'G4102 (pistis)' },
-  { code: 'G5485', label: 'G5485 (charis)' },
-  { code: 'G4151', label: 'G4151 (pneuma)' }
-];
-
-const STOPWORDS_BASE = new Set([
-  'a', 'ao', 'aos', 'as', 'ate', 'com', 'como', 'contra', 'da', 'das', 'de', 'dela', 'delas',
-  'dele', 'deles', 'desde', 'dessa', 'dessas', 'desse', 'desses', 'desta', 'destas', 'deste',
-  'destes', 'disso', 'disto', 'do', 'dos', 'e', 'ela', 'elas', 'ele', 'eles', 'em', 'entre',
-  'essa', 'essas', 'esse', 'esses', 'esta', 'estas', 'este', 'estes', 'eu', 'isso', 'isto',
-  'la', 'lhe', 'lhes', 'lo', 'los', 'mas', 'me', 'meu', 'meus', 'mim', 'minha', 'minhas',
-  'na', 'nao', 'nas', 'nem', 'nessa', 'nessas', 'nesse', 'nesses', 'nesta', 'nestas', 'neste',
-  'nestes', 'no', 'nos', 'nossa', 'nossas', 'nosso', 'nossos', 'num', 'numa', 'nuns', 'numas',
-  'o', 'os', 'ou', 'para', 'pela', 'pelas', 'pelo', 'pelos', 'per', 'perante', 'pois', 'por',
-  'porque', 'pra', 'pro', 'qual', 'quais', 'que', 'quem', 'se', 'sem', 'seu', 'seus', 'sob',
-  'sobre', 'sua', 'suas', 'te', 'teu', 'teus', 'ti', 'tu', 'tua', 'tuas', 'um', 'uma', 'umas',
-  'uns', 'voce', 'voces', 'vos', 'vossa', 'vossas', 'vosso', 'vossos', 'aquela', 'aquelas',
-  'aquele', 'aqueles', 'aquilo', 'onde', 'porem', 'todavia', 'contudo', 'portanto', 'logo',
-  'the', 'and', 'of', 'to', 'in', 'that', 'is', 'was', 'for', 'it', 'with', 'as', 'his', 'on',
-  'be', 'at', 'by', 'i', 'this', 'had', 'not', 'are', 'but', 'from', 'or', 'have', 'an',
-  'they', 'which', 'one', 'you', 'were', 'her', 'all', 'she', 'there', 'their', 'we', 'him'
-]);
-
-const FILLER_WORDS = new Set([
-  'agora', 'ainda', 'ali', 'antes', 'apenas', 'apos', 'aqui', 'assim', 'bem', 'cada', 'coisa',
-  'coisas', 'dar', 'depois', 'deu', 'disse', 'disseram', 'diz', 'dizem', 'dizendo', 'dizer',
-  'dizia', 'eis', 'entao', 'era', 'eram', 'estao', 'estar', 'estava', 'estavam', 'esteve',
-  'estou', 'faca', 'fala', 'falando', 'falar', 'falou', 'faz', 'fazem', 'fazendo', 'fazer',
-  'fez', 'ficou', 'fizeram', 'foi', 'for', 'fora', 'foram', 'fosse', 'fui', 'ha', 'havia',
-  'houve', 'ir', 'ja', 'mais', 'menos', 'mesma', 'mesmo', 'muito', 'muitos', 'nada', 'nenhum',
-  'nunca', 'ora', 'outra', 'outro', 'outros', 'passou', 'pode', 'podem', 'poder', 'quando',
-  'quanto', 'quer', 'respondeu', 'sabe', 'sabem', 'saber', 'saiu', 'sao', 'seja', 'sempre',
-  'sendo', 'ser', 'sera', 'serao', 'sido', 'sim', 'so', 'somente', 'sou', 'tal', 'tambem',
-  'tanto', 'tem', 'tenha', 'tenho', 'ter', 'teve', 'tinha', 'toda', 'todas', 'todo', 'todos',
-  'tornou', 'tudo', 'vai', 'vao', 'veio', 'vem', 'ver', 'vez', 'vezes', 'vieram', 'vir', 'viu'
-]);
-
-export function clearCooccurrenceCache() {
-  coocCache.clear();
-  strongCache.clear();
-}
-
-function decodeEntities(str) {
-  return String(str || '')
-    .replace(/&nbsp;/gi, ' ')
-    .replace(/&amp;/gi, '&')
-    .replace(/&lt;/gi, '<')
-    .replace(/&gt;/gi, '>')
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;|&apos;/gi, "'");
-}
-
-function extractPlainVerse(verseObj) {
-  if (!verseObj) return '';
-  const rawHtml = String(verseObj.html || verseObj.text || '').trim();
-  if (!rawHtml) return '';
-
-  const withoutLex = rawHtml.replace(
-    /<(?:span|a|button)\b[^>]*\bdata-(?:strong|morph|ln|bdb|twot|gk|hgk)\b[^>]*>[\s\S]*?<\/(?:span|a|button)>/gi,
-    ' '
-  );
-
-  return decodeEntities(
-    withoutLex
-      .replace(/<button\b[^>]*class="[^"]*v-fn-btn[^"]*"[^>]*>[\s\S]*?<\/button>/gi, ' ')
-      .replace(/<sup\b[^>]*>[\s\S]*?<\/sup>/gi, ' ')
-      .replace(/<br\s*\/?>/gi, ' ')
-      .replace(/<\/(?:p|div|li|span)>/gi, ' ')
-      .replace(/<[^>]*>/g, ' ')
-  )
-    .replace(/\s+([,.;:!?])/g, '$1')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-function tokenize(plainText) {
-  if (!plainText) return [];
-  return plainText.match(/[\p{L}]+(?:[-'][\p{L}]+)*/gu) || [];
-}
-
-async function getBooksCached(bible, adapter) {
-  const cached = store.getCachedBooks(bible.path);
-  if (Array.isArray(cached) && cached.length) return cached;
-  const books = await adapter.getAvailableBooks(bible.path);
-  if (Array.isArray(books) && books.length) store.setCachedBooks(bible.path, books);
-  return Array.isArray(books) ? books : [];
-}
-
-async function getChaptersCached(bible, adapter, bookId) {
-  const cached = store.getCachedChapters(bible.path, bookId);
-  if (Array.isArray(cached) && cached.length) return cached;
-  const chapters = await adapter.getChaptersForBook(bible.path, bookId);
-  if (Array.isArray(chapters) && chapters.length) store.setCachedChapters(bible.path, bookId, chapters);
-  return Array.isArray(chapters) ? chapters : [];
-}
-
-async function resolveScopeTasks(bible, adapter, scope) {
-  const availableBooks = await getBooksCached(bible, adapter);
-  const availSet = new Set(availableBooks.map(Number));
-  const type = scope && scope.type ? scope.type : 'group';
-
-  let bookList = [];
-  let label = '';
-
-  if (type === 'book') {
-    const b = Number(scope.book) || availableBooks[0] || 1;
-    bookList = availSet.has(b) ? [b] : [];
-    label = getBookName(b);
-  } else {
-    const grp = getBookGroupById((scope && scope.groupId) || 'nt');
-    bookList = grp.books.filter((b) => availSet.has(b));
-    label = grp.label;
-  }
-
-  const tasks = [];
-  for (const b of bookList) {
-    const chapters = await getChaptersCached(bible, adapter, b);
-    for (const ch of chapters) {
-      tasks.push({ book: b, chapter: Number(ch) });
+  const style = document.createElement('style');
+  style.id = 'visual-studio-cooc-styles';
+  style.textContent = `
+    .vs-cooc-input-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
     }
-  }
-
-  return { label, booksIncluded: bookList, tasks };
+    .vs-cooc-input {
+      flex: 1;
+      min-width: 170px;
+      padding: 8px 11px;
+      border-radius: 10px;
+      border: 1px solid var(--border, rgba(0, 0, 0, 0.2));
+      background: var(--bg-app, #f7f5f0);
+      color: var(--text-main, #1f242b);
+      font-size: 13.5px;
+      font-weight: 600;
+    }
+    .vs-cooc-svg-stage {
+      width: 100%;
+      border-radius: 12px;
+      border: 1px solid var(--border, rgba(0, 0, 0, 0.1));
+      background:
+        radial-gradient(circle at 50% 50%, rgba(37, 97, 160, 0.08), transparent 68%),
+        var(--bg-app, #f7f5f0);
+      padding: 6px;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+    }
+    [data-theme="dark"] .vs-cooc-svg-stage {
+      background:
+        radial-gradient(circle at 50% 50%, rgba(93, 169, 255, 0.12), transparent 68%),
+        #11161d;
+    }
+    .vs-cooc-svg {
+      display: block;
+      width: 100%;
+      max-width: 680px;
+      margin: 0 auto;
+      height: auto;
+      user-select: none;
+    }
+    .vs-cooc-node {
+      cursor: pointer;
+      transition: opacity 0.14s ease;
+    }
+    .vs-cooc-node:hover {
+      opacity: 0.9;
+    }
+    .vs-cooc-detail {
+      border-radius: 14px;
+      border: 1.5px solid var(--accent, #2561a0);
+      background: var(--bg-surface, #ffffff);
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+    .vs-cooc-samples {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-height: 260px;
+      overflow-y: auto;
+    }
+    .vs-cooc-sample-btn {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      padding: 8px 10px;
+      border-radius: 10px;
+      border: 1px solid var(--border, rgba(0, 0, 0, 0.1));
+      background: var(--bg-app, #f7f5f0);
+      color: var(--text-main, #1f242b);
+      text-align: left;
+      cursor: pointer;
+    }
+    .vs-cooc-sample-ref {
+      font-size: 12px;
+      font-weight: 800;
+      color: var(--accent, #2561a0);
+    }
+    .vs-cooc-sample-txt {
+      font-size: 12.5px;
+      line-height: 1.4;
+    }
+    .vs-strong-bars {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+    .vs-strong-row {
+      display: grid;
+      grid-template-columns: 28px minmax(92px, 155px) minmax(80px, 1fr) auto;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 9px;
+      border-radius: 10px;
+      border: 1px solid var(--border, rgba(0, 0, 0, 0.09));
+      background: var(--bg-app, #f7f5f0);
+      color: var(--text-main, #1f242b);
+      text-align: left;
+      cursor: pointer;
+    }
+    .vs-strong-row.is-selected {
+      border-color: var(--accent, #2561a0);
+      background: rgba(37, 97, 160, 0.11);
+    }
+    .vs-strong-track {
+      display: block;
+      width: 100%;
+      height: 14px;
+      border-radius: 999px;
+      background: rgba(128, 128, 128, 0.16);
+      overflow: hidden;
+    }
+    .vs-strong-fill {
+      display: block;
+      height: 100%;
+      border-radius: 999px;
+      min-width: 6px;
+      background: linear-gradient(90deg, #0f766e, #2561a0);
+    }
+    [data-theme="dark"] .vs-strong-track {
+      background: rgba(255, 255, 255, 0.12);
+    }
+    [data-theme="dark"] .vs-strong-fill {
+      background: linear-gradient(90deg, #2dd4bf, #5da9ff);
+    }
+  `;
+  document.head.appendChild(style);
 }
 
-function pickBestForm(displayMap, fallbackKey) {
-  let bestForm = fallbackKey;
-  let bestCount = -1;
-  let lowerForm = '';
-  let lowerCount = 0;
+export function buildCoocSummaryCardsHtml(data) {
+  if (!data) return '';
+  const topNeighbor = data.neighbors && data.neighbors[0] ? data.neighbors[0] : null;
+  const radiusText = data.windowRadius === 0
+    ? 'Mesmo versículo'
+    : `Raio de ±${data.windowRadius} vers.`;
 
-  for (const [form, cnt] of displayMap.entries()) {
-    if (cnt > bestCount) {
-      bestCount = cnt;
-      bestForm = form;
-    }
-    if (form === form.toLowerCase() && cnt > lowerCount) {
-      lowerCount = cnt;
-      lowerForm = form;
-    }
-  }
-  return lowerForm && lowerCount >= bestCount * 0.25 ? lowerForm : bestForm;
+  return `
+    <div class="vs-kpi-grid">
+      <div class="vs-kpi-card">
+        <span class="vs-kpi-label">Termo Central</span>
+        <span class="vs-kpi-value" style="font-size:17px;">${escapeHtml(data.targetLabel)}</span>
+        <span class="vs-kpi-sub">${formatIntBr(data.targetTotalOccurrences)}× em ${formatIntBr(data.targetVerseHits)} vers.</span>
+      </div>
+      <div class="vs-kpi-card">
+        <span class="vs-kpi-label">Maior Afinidade</span>
+        <span class="vs-kpi-value" style="font-size:17px;">${topNeighbor ? escapeHtml(topNeighbor.label) : '—'}</span>
+        <span class="vs-kpi-sub">${topNeighbor ? `${formatIntBr(topNeighbor.coocCount)}× juntos (${topNeighbor.affinityPct}%)` : 'Sem vizinhos'}</span>
+      </div>
+      <div class="vs-kpi-card">
+        <span class="vs-kpi-label">Janela de Contexto</span>
+        <span class="vs-kpi-value" style="font-size:15px;">${escapeHtml(radiusText)}</span>
+        <span class="vs-kpi-sub">${formatIntBr(data.totalVersesScanned)} vers. analisados</span>
+      </div>
+      <div class="vs-kpi-card">
+        <span class="vs-kpi-label">Escopo</span>
+        <span class="vs-kpi-value" style="font-size:15px;">${escapeHtml(data.scopeLabel)}</span>
+        <span class="vs-kpi-sub">${escapeHtml(data.bibleLabel)}</span>
+      </div>
+    </div>
+  `;
 }
 
 /**
- * 2.6 — Rede de Coocorrência Semântica (Collocations)
- * Encontra as palavras que mais frequentemente aparecem junto ao termo-alvo
- * dentro de um raio de ±N versículos no mesmo capítulo.
+ * Grafo radial SVG vetorial conectando o termo-alvo às palavras mais próximas no contexto.
  */
-export async function analyzeWordCooccurrence({
-  bible = null,
-  term = '',
-  scope = { type: 'group', groupId: 'nt' },
-  windowRadius = 2, // 0 (mesmo versículo) até 5
-  filterStopwords = true,
-  thematicFocus = true,
-  maxNeighbors = 18,
-  onProgress = null,
-  signal = null
-} = {}) {
-  const activeBible = bible || store.getActiveBible();
-  if (!activeBible) throw new Error('Nenhuma Bíblia ativa para analisar.');
-
-  const adapter = getAdapterForModule(activeBible);
-  if (!adapter) throw new Error('Adaptador da Bíblia ativa indisponível.');
-
-  const targetKey = normalizeWordKey(term);
-  if (!targetKey || targetKey.length < 2) {
-    throw new Error('Digite uma palavra com pelo menos 2 letras para mapear a rede.');
+export function buildCoocNetworkSvgHtml(data, { selectedKey = '' } = {}) {
+  const neighbors = Array.isArray(data && data.neighbors) ? data.neighbors : [];
+  if (!data || !data.targetVerseHits || !neighbors.length) {
+    return '<div style="padding:22px;text-align:center;font-size:13px;color:var(--text-muted);">Nenhuma coocorrência encontrada para este termo no escopo escolhido.</div>';
   }
 
-  const radius = Math.max(0, Math.min(5, Math.trunc(Number(windowRadius) || 0)));
-  const scopeSig = scope.type === 'book' ? `bk:${scope.book}` : `gr:${scope.groupId || 'nt'}`;
-  const cacheKey = `${activeBible.path}|${targetKey}|${scopeSig}|r:${radius}|${filterStopwords ? 1 : 0}|${thematicFocus ? 1 : 0}`;
+  const W = 680;
+  const H = 410;
+  const CX = W / 2;
+  const CY = H / 2;
+  const count = neighbors.length;
 
-  if (coocCache.has(cacheKey)) {
-    const hit = coocCache.get(cacheKey);
-    coocCache.delete(cacheKey);
-    coocCache.set(cacheKey, hit);
-    return hit;
-  }
+  const linesHtml = [];
+  const nodesHtml = [];
 
-  const resolved = await resolveScopeTasks(activeBible, adapter, scope);
-  const totalChapters = resolved.tasks.length;
-  if (!totalChapters) {
-    throw new Error('Nenhum capítulo disponível neste escopo.');
-  }
+  for (let i = 0; i < count; i++) {
+    const n = neighbors[i];
+    const angle = (i / count) * Math.PI * 2 - Math.PI / 2;
+    // Palavras mais fortes ficam mais próximas do centro
+    const dist = 112 + (1 - (n.weightNorm || 0)) * 58 + (i % 2 === 0 ? 0 : 12);
+    const nx = CX + Math.cos(angle) * dist;
+    const ny = CY + Math.sin(angle) * dist;
 
-  const neighborStats = new Map();
-  const targetDisplayForms = new Map();
-  let targetVerseHits = 0;
-  let targetTotalOccurrences = 0;
-  let totalVersesScanned = 0;
+    const isSel = selectedKey && n.key === selectedKey;
+    const strokeW = (1.1 + (n.weightNorm || 0) * 3.2).toFixed(2);
+    const lineOpacity = isSel ? '0.95' : (0.28 + (n.weightNorm || 0) * 0.45).toFixed(2);
+    const strokeColor = isSel ? '#e11d48' : (n.weightNorm >= 0.6 ? '#0f766e' : '#2561a0');
 
-  const BATCH_SIZE = 6;
-  for (let i = 0; i < totalChapters; i += BATCH_SIZE) {
-    if (signal && signal.aborted) throw new Error('Análise cancelada.');
-
-    const batch = resolved.tasks.slice(i, i + BATCH_SIZE);
-    const batchChapters = await Promise.all(
-      batch.map((t) =>
-        adapter
-          .getChapterVerses(activeBible.path, t.book, t.chapter, { showStrongs: false, showMorph: false })
-          .then((verses) => ({ book: t.book, chapter: t.chapter, verses: Array.isArray(verses) ? verses : [] }))
-          .catch(() => ({ book: t.book, chapter: t.chapter, verses: [] }))
-      )
+    linesHtml.push(
+      `<line x1="${CX}" y1="${CY}" x2="${nx.toFixed(1)}" y2="${ny.toFixed(1)}" stroke="${strokeColor}" stroke-width="${strokeW}" stroke-opacity="${lineOpacity}" stroke-linecap="round"></line>`
     );
 
-    if (signal && signal.aborted) throw new Error('Análise cancelada.');
+    const pillW = Math.max(58, Math.min(118, n.label.length * 7.6 + 24));
+    const pillH = 26;
+    const rx = (nx - pillW / 2).toFixed(1);
+    const ry = (ny - pillH / 2).toFixed(1);
+    const fillBg = isSel ? '#e11d48' : (n.weightNorm >= 0.6 ? '#0f766e' : '#2561a0');
 
-    for (const chObj of batchChapters) {
-      const { book, chapter, verses } = chObj;
-      if (!verses.length) continue;
-
-      // Pré-tokeniza os versículos do capítulo
-      const parsed = [];
-      const hitIndices = [];
-
-      for (let idx = 0; idx < verses.length; idx++) {
-        const v = verses[idx];
-        const vNum = Number(v && v.verse) || 0;
-        if (!vNum) continue;
-        totalVersesScanned++;
-
-        const plain = extractPlainVerse(v);
-        const rawTokens = tokenize(plain);
-        const keys = [];
-        let targetCountInVerse = 0;
-
-        for (const rawWord of rawTokens) {
-          if (rawWord.length < 2) continue;
-          const k = normalizeWordKey(rawWord);
-          if (!k) continue;
-          if (k === targetKey) {
-            targetCountInVerse++;
-            targetDisplayForms.set(rawWord, (targetDisplayForms.get(rawWord) || 0) + 1);
-            continue;
-          }
-          if (filterStopwords && STOPWORDS_BASE.has(k)) continue;
-          if (filterStopwords && thematicFocus && FILLER_WORDS.has(k)) continue;
-          keys.push({ k, raw: rawWord });
-        }
-
-        const entryIdx = parsed.length;
-        parsed.push({ vNum, plain, keys });
-        if (targetCountInVerse > 0) {
-          targetVerseHits++;
-          targetTotalOccurrences += targetCountInVerse;
-          hitIndices.push(entryIdx);
-        }
-      }
-
-      if (!hitIndices.length) continue;
-
-      // Para cada versículo onde o termo-alvo aparece, coleta vizinhos no raio ±radius
-      for (const hitIdx of hitIndices) {
-        const centerV = parsed[hitIdx];
-        const startIdx = Math.max(0, hitIdx - radius);
-        const endIdx = Math.min(parsed.length - 1, hitIdx + radius);
-        const seenInWindow = new Set();
-
-        for (let j = startIdx; j <= endIdx; j++) {
-          const dist = Math.abs(j - hitIdx);
-          // Peso maior quando aparece no mesmo versículo (1.0) e decresce suavemente com a distância
-          const distWeight = dist === 0 ? 1.0 : (1 / (1 + dist * 0.45));
-          const vObj = parsed[j];
-
-          for (const tok of vObj.keys) {
-            let rec = neighborStats.get(tok.k);
-            if (!rec) {
-              rec = {
-                key: tok.k,
-                displayForms: new Map(),
-                coocWindows: 0,
-                sameVerseCount: 0,
-                weightedScore: 0,
-                samples: []
-              };
-              neighborStats.set(tok.k, rec);
-            }
-
-            rec.displayForms.set(tok.raw, (rec.displayForms.get(tok.raw) || 0) + 1);
-
-            if (!seenInWindow.has(tok.k)) {
-              seenInWindow.add(tok.k);
-              rec.coocWindows += 1;
-              if (dist === 0) rec.sameVerseCount += 1;
-              rec.weightedScore += distWeight;
-
-              if (rec.samples.length < 12) {
-                const snippet = centerV.plain.length > 145
-                  ? `${centerV.plain.slice(0, 143).trim()}…`
-                  : centerV.plain;
-                rec.samples.push({
-                  book,
-                  chapter,
-                  verse: centerV.vNum,
-                  ref: formatReference(book, chapter, centerV.vNum),
-                  shortRef: `${getBookShortAbbr(book)} ${chapter}:${centerV.vNum}`,
-                  snippet
-                });
-              }
-            }
-          }
-        }
-      }
-    }
-
-    const done = Math.min(totalChapters, i + batch.length);
-    if (typeof onProgress === 'function') {
-      onProgress({
-        done,
-        total: totalChapters,
-        percent: Math.round((done / totalChapters) * 100),
-        scopeLabel: resolved.label
-      });
-    }
+    nodesHtml.push(
+      `<g class="vs-cooc-node" data-cooc-node="${escapeHtml(n.key)}">` +
+        `<rect x="${rx}" y="${ry}" width="${pillW.toFixed(1)}" height="${pillH}" rx="13" fill="${fillBg}" fill-opacity="${isSel ? '1' : '0.9'}"></rect>` +
+        `<text x="${nx.toFixed(1)}" y="${(ny + 4).toFixed(1)}" text-anchor="middle" font-size="11.5" font-weight="700" fill="#ffffff">${escapeHtml(n.label)} (${n.coocCount})</text>` +
+        `<title>#${n.rank} ${escapeHtml(n.label)}: ${n.coocCount}× no contexto (${n.affinityPct}%)</title>` +
+      '</g>'
+    );
   }
 
-  const sortedNeighbors = Array.from(neighborStats.values())
-    .sort((a, b) => (b.weightedScore - a.weightedScore) || (b.coocWindows - a.coocWindows))
-    .slice(0, Math.max(8, Number(maxNeighbors) || 18));
+  const centerW = Math.max(88, Math.min(150, data.targetLabel.length * 9 + 30));
+  const centerH = 34;
 
-  const maxScore = sortedNeighbors.length ? sortedNeighbors[0].weightedScore : 1;
-
-  const neighbors = sortedNeighbors.map((rec, idx) => ({
-    rank: idx + 1,
-    key: rec.key,
-    label: pickBestForm(rec.displayForms, rec.key),
-    coocCount: rec.coocWindows,
-    sameVerseCount: rec.sameVerseCount,
-    affinityPct: targetVerseHits > 0 ? Math.min(100, Math.round((rec.coocWindows / targetVerseHits) * 100)) : 0,
-    weightNorm: Number((rec.weightedScore / Math.max(0.01, maxScore)).toFixed(3)),
-    samples: rec.samples
-  }));
-
-  const result = {
-    bibleLabel: activeBible.abbr || activeBible.title || activeBible.fileName || 'Bíblia',
-    scopeLabel: resolved.label,
-    targetKey,
-    targetLabel: targetDisplayForms.size ? pickBestForm(targetDisplayForms, term.trim()) : term.trim(),
-    windowRadius: radius,
-    totalVersesScanned,
-    targetVerseHits,
-    targetTotalOccurrences,
-    neighbors
-  };
-
-  coocCache.set(cacheKey, result);
-  if (coocCache.size > MAX_CACHE) {
-    const oldest = coocCache.keys().next().value;
-    if (oldest !== undefined) coocCache.delete(oldest);
-  }
-
-  return result;
+  return `
+    <div class="vs-cooc-svg-stage">
+      <svg class="vs-cooc-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Rede de Coocorrência Semântica de ${escapeHtml(data.targetLabel)}">
+        ${linesHtml.join('')}
+        ${nodesHtml.join('')}
+        <g>
+          <rect x="${(CX - centerW / 2).toFixed(1)}" y="${(CY - centerH / 2).toFixed(1)}" width="${centerW.toFixed(1)}" height="${centerH}" rx="17" fill="#1e293b" stroke="#f59e0b" stroke-width="2.5"></rect>
+          <text x="${CX}" y="${CY + 5}" text-anchor="middle" font-size="13.5" font-weight="900" fill="#ffffff">${escapeHtml(data.targetLabel)}</text>
+        </g>
+      </svg>
+    </div>
+    <div style="font-size:11.5px;color:var(--text-muted);text-align:center;">
+      Quanto mais próxima e espessa a linha, maior a afinidade contextual • toque em qualquer nó para ver os versículos
+    </div>
+  `;
 }
 
-/**
- * 2.9 — Comparador de Tradução da Mesma Palavra Original (Strong)
- * Mostra como um código Strong (ex.: H7307, G26) foi traduzido em português
- * ao longo do escopo escolhido.
- */
-export async function analyzeStrongTranslations({
-  bible = null,
-  strongCode = '',
-  scope = { type: 'group', groupId: 'all' },
-  onProgress = null,
-  signal = null
-} = {}) {
-  const activeBible = bible || store.getActiveBible();
-  if (!activeBible) throw new Error('Nenhuma Bíblia ativa para analisar.');
+export function buildCoocDetailPanelHtml(neighborObj, data) {
+  if (!neighborObj || !data) return '';
+  const samples = Array.isArray(neighborObj.samples) ? neighborObj.samples : [];
 
-  const adapter = getAdapterForModule(activeBible);
-  if (!adapter) throw new Error('Adaptador da Bíblia ativa indisponível.');
+  return `
+    <div class="vs-cooc-detail" id="vs-cooc-detail-card">
+      <div class="vs-card-head">
+        <div>
+          <div style="font-size:15.5px;font-weight:900;color:var(--accent);">
+            ${escapeHtml(data.targetLabel)} &harr; ${escapeHtml(neighborObj.label)}
+          </div>
+          <div style="font-size:12px;color:var(--text-muted);margin-top:2px;">
+            Aparecem juntos em <strong>${formatIntBr(neighborObj.coocCount)}</strong> contexto(s) (${neighborObj.affinityPct}% das ocorrências) • ${formatIntBr(neighborObj.sameVerseCount)}× no mesmo versículo
+          </div>
+        </div>
+        <div class="vs-seg-row">
+          <button type="button" class="vs-chip-btn" data-cooc-recenter="${escapeHtml(neighborObj.label)}">&#128269; Centralizar esta</button>
+          <button type="button" class="vs-chip-btn" data-cooc-dict="${escapeHtml(neighborObj.label)}">&#128214; Dicionário</button>
+          <button type="button" class="vs-chip-btn" id="vs-cooc-close-detail">&times;</button>
+        </div>
+      </div>
 
-  const cleanCode = String(strongCode || '').trim().toUpperCase().replace(/^([HG])0+(\d+)/, '$1$2');
-  if (!/^[HG]\d{1,5}[A-Z]?$/.test(cleanCode)) {
-    throw new Error('Informe um código Strong válido (ex.: H7307, G26, G4102).');
+      <div class="vs-cooc-samples">
+        ${samples.map((s) => `
+          <button type="button" class="vs-cooc-sample-btn" data-cooc-jump="${s.book}:${s.chapter}:${s.verse}">
+            <span class="vs-cooc-sample-ref">${escapeHtml(s.ref)}</span>
+            <span class="vs-cooc-sample-txt">${escapeHtml(s.snippet)}</span>
+          </button>
+        `).join('')}
+      </div>
+    </div>
+  `;
+}
+
+// ==================== COMPARADOR DE TRADUÇÕES STRONG (2.9) ====================
+
+export function buildStrongSummaryCardsHtml(data) {
+  if (!data) return '';
+  const topTr = data.translations && data.translations[0] ? data.translations[0] : null;
+  return `
+    <div class="vs-kpi-grid">
+      <div class="vs-kpi-card">
+        <span class="vs-kpi-label">Código Strong</span>
+        <span class="vs-kpi-value">${escapeHtml(data.strongCode)}</span>
+        <span class="vs-kpi-sub">${escapeHtml(data.bibleLabel)}</span>
+      </div>
+      <div class="vs-kpi-card">
+        <span class="vs-kpi-label">Ocorrências</span>
+        <span class="vs-kpi-value">${formatIntBr(data.totalHits)}</span>
+        <span class="vs-kpi-sub">em ${formatIntBr(data.verseHits)} versículo(s)</span>
+      </div>
+      <div class="vs-kpi-card">
+        <span class="vs-kpi-label">Tradução Principal</span>
+        <span class="vs-kpi-value" style="font-size:16px;">${topTr ? escapeHtml(topTr.label) : '—'}</span>
+        <span class="vs-kpi-sub">${topTr ? `${formatIntBr(topTr.count)}× (${String(topTr.sharePct).replace('.', ',')}%)` : 'Sem ocorrências'}</span>
+      </div>
+      <div class="vs-kpi-card">
+        <span class="vs-kpi-label">Formas Distintas</span>
+        <span class="vs-kpi-value">${formatIntBr(data.uniqueTranslations)}</span>
+        <span class="vs-kpi-sub">${escapeHtml(data.scopeLabel)}</span>
+      </div>
+    </div>
+  `;
+}
+
+export function buildStrongTranslationsHtml(data, { selectedKey = '' } = {}) {
+  if (!data) return '';
+
+  if (!data.hasStrongData) {
+    return `
+      <div style="padding:18px;text-align:center;font-size:13px;line-height:1.45;color:var(--text-muted);">
+        A Bíblia <strong>${escapeHtml(data.bibleLabel)}</strong> não possui marcações Strong embutidas neste escopo. Selecione uma tradução com <strong>(Strong)</strong> no topo para comparar as traduções.
+      </div>
+    `;
   }
 
-  // Otimização: H... só existe no AT, G... só existe no NT (exceto se o usuário escolheu um livro específico)
-  const effectiveScope = (scope && scope.type === 'group' && scope.groupId === 'all')
-    ? { type: 'group', groupId: cleanCode.startsWith('H') ? 'ot' : 'nt' }
-    : scope;
-
-  const scopeSig = effectiveScope.type === 'book'
-    ? `bk:${effectiveScope.book}`
-    : `gr:${effectiveScope.groupId || 'nt'}`;
-  const cacheKey = `${activeBible.path}|${cleanCode}|${scopeSig}`;
-
-  if (strongCache.has(cacheKey)) {
-    const hit = strongCache.get(cacheKey);
-    strongCache.delete(cacheKey);
-    strongCache.set(cacheKey, hit);
-    return hit;
+  const list = Array.isArray(data.translations) ? data.translations : [];
+  if (!list.length) {
+    return `<div style="padding:18px;text-align:center;font-size:13px;color:var(--text-muted);">Nenhuma ocorrência encontrada para <strong>${escapeHtml(data.strongCode)}</strong> em ${escapeHtml(data.scopeLabel)}.</div>`;
   }
 
-  const resolved = await resolveScopeTasks(activeBible, adapter, effectiveScope);
-  const totalChapters = resolved.tasks.length;
-  if (!totalChapters) {
-    throw new Error('Nenhum capítulo disponível neste escopo.');
-  }
+  const maxCount = Math.max(1, list[0].count || 1);
 
-  const glossStats = new Map();
-  let totalHits = 0;
-  let verseHits = 0;
-  let chaptersWithStrongTags = 0;
+  return `
+    <div class="vs-strong-bars">
+      ${list.map((tr) => {
+        const pct = Math.max(3, Math.min(100, Number(((tr.count / maxCount) * 100).toFixed(1))));
+        const isSel = selectedKey && tr.key === selectedKey;
+        return `
+          <button type="button" class="vs-strong-row${isSel ? ' is-selected' : ''}" data-strong-word="${escapeHtml(tr.key)}">
+            <span class="vs-bar-rank">#${tr.rank}</span>
+            <span class="vs-bar-word">${escapeHtml(tr.label)}</span>
+            <span class="vs-strong-track"><span class="vs-strong-fill" style="width:${pct}%;"></span></span>
+            <span class="vs-bar-val">${formatIntBr(tr.count)}× <span style="font-weight:500;color:var(--text-muted);font-size:11px;">(${String(tr.sharePct).replace('.', ',')}%)</span></span>
+          </button>
+        `;
+      }).join('')}
+    </div>
+  `;
+}
 
-  // Captura a palavra imediatamente anterior à tag Strong (padrão MySword)
-  const strongRe = /([^\s<>.,;:!?()"'«»]{2,30})?\s*<(?:span|a|button)\b[^>]*\bdata-strong="([HG]0*\d{1,5}[a-z]?)"[^>]*>[\s\S]*?<\/(?:span|a|button)>/gi;
-
-  const BATCH_SIZE = 6;
-  for (let i = 0; i < totalChapters; i += BATCH_SIZE) {
-    if (signal && signal.aborted) throw new Error('Análise cancelada.');
-
-    const batch = resolved.tasks.slice(i, i + BATCH_SIZE);
-    const batchChapters = await Promise.all(
-      batch.map((t) =>
-        adapter
-          .getChapterVerses(activeBible.path, t.book, t.chapter, { showStrongs: true, showMorph: false })
-          .then((verses) => ({ book: t.book, chapter: t.chapter, verses: Array.isArray(verses) ? verses : [] }))
-          .catch(() => ({ book: t.book, chapter: t.chapter, verses: [] }))
-      )
-    );
-
-    if (signal && signal.aborted) throw new Error('Análise cancelada.');
-
-    for (const chObj of batchChapters) {
-      const { book, chapter, verses } = chObj;
-      let chapterHasAnyStrong = false;
-
-      for (const v of verses) {
-        const html = String((v && v.html) || '');
-        if (!html.includes('data-strong')) continue;
-        chapterHasAnyStrong = true;
-
-        const vNum = Number(v && v.verse) || 0;
-        let matchedInVerse = false;
-        let plainSnippet = '';
-
-        strongRe.lastIndex = 0;
-        let m;
-        while ((m = strongRe.exec(html)) !== null) {
-          const foundCode = String(m[2] || '').toUpperCase().replace(/^([HG])0+(\d+)/, '$1$2');
-          if (foundCode !== cleanCode) continue;
-
-          totalHits++;
-          matchedInVerse = true;
-
-          const rawWord = m[1]
-            ? decodeEntities(m[1]).replace(/^[^\p{L}]+|[^\p{L}]+$/gu, '').trim()
-            : '';
-          const normKey = rawWord ? normalizeWordKey(rawWord) : '(sem termo direto)';
-
-          let rec = glossStats.get(normKey);
-          if (!rec) {
-            rec = {
-              key: normKey,
-              displayForms: new Map(),
-              count: 0,
-              samples: []
-            };
-            glossStats.set(normKey, rec);
-          }
-
-          rec.count++;
-          if (rawWord) {
-            rec.displayForms.set(rawWord, (rec.displayForms.get(rawWord) || 0) + 1);
-          }
-
-          if (rec.samples.length < 10 && vNum > 0) {
-            if (!plainSnippet) {
-              const p = extractPlainVerse(v);
-              plainSnippet = p.length > 145 ? `${p.slice(0, 143).trim()}…` : p;
-            }
-            const refKey = `${book}:${chapter}:${vNum}`;
-            if (!rec.samples.some((s) => s.refKey === refKey)) {
-              rec.samples.push({
-                refKey,
-                book,
-                chapter,
-                verse: vNum,
-                ref: formatReference(book, chapter, vNum),
-                shortRef: `${getBookShortAbbr(book)} ${chapter}:${vNum}`,
-                snippet: plainSnippet
-              });
-            }
-          }
-        }
-
-        if (matchedInVerse) verseHits++;
-      }
-
-      if (chapterHasAnyStrong) chaptersWithStrongTags++;
-    }
-
-    const done = Math.min(totalChapters, i + batch.length);
-    if (typeof onProgress === 'function') {
-      onProgress({
-        done,
-        total: totalChapters,
-        percent: Math.round((done / totalChapters) * 100),
-        scopeLabel: resolved.label
-      });
-    }
-  }
-
-  const translations = Array.from(glossStats.values())
-    .sort((a, b) => b.count - a.count)
-    .slice(0, 35)
-    .map((rec, idx) => ({
-      rank: idx + 1,
-      key: rec.key,
-      label: rec.displayForms.size ? pickBestForm(rec.displayForms, rec.key) : rec.key,
-      count: rec.count,
-      sharePct: totalHits > 0 ? Number(((rec.count / totalHits) * 100).toFixed(1)) : 0,
-      samples: rec.samples
-    }));
-
-  const result = {
-    bibleLabel: activeBible.abbr || activeBible.title || activeBible.fileName || 'Bíblia',
-    scopeLabel: resolved.label,
-    strongCode: cleanCode,
-    hasStrongData: chaptersWithStrongTags > 0,
-    totalHits,
-    verseHits,
-    uniqueTranslations: glossStats.size,
-    translations
-  };
-
-  strongCache.set(cacheKey, result);
-  if (strongCache.size > MAX_CACHE) {
-    const oldest = strongCache.keys().next().value;
-    if (oldest !== undefined) strongCache.delete(oldest);
-  }
-
-  return result;
+export function buildStrongDetailPanelHtml(trObj, data) {
+  if (!trObj || !data) return '';
+  const samples = Array.isArray(trObj.samples) ? trObj.samples : [];
+  return `
+    <div class="vs-cooc-detail" id="vs-strong-detail-card">
+      <div class="vs-card-head">
+        <div>
+          <div style="font-size:15.5px;font-weight:900;color:var(--accent);">
+            ${escapeHtml(data.strongCode)} &rarr; "${escapeHtml(trObj.label)}"
+          </div>
+          <div style="font-size:12px;color:var(--text-muted);margin-top:2px;">
+            Traduzido assim <strong>${formatIntBr(trObj.count)}</strong> vez(es) (${String(trObj.sharePct).replace('.', ',')}% do total)
+          </div>
+        </div>
+        <div class="vs-seg-row">
+          <button type="button" class="vs-chip-btn" data-cooc-dict="${escapeHtml(data.strongCode)}" data-cooc-dict-strong="1">&#128214; Léxico Strong</button>
+          <button type="button" class="vs-chip-btn" id="vs-strong-close-detail">&times;</button>
+        </div>
+      </div>
+      <div class="vs-cooc-samples">
+        ${samples.map((s) => `
+          <button type="button" class="vs-cooc-sample-btn" data-cooc-jump="${s.book}:${s.chapter}:${s.verse}">
+            <span class="vs-cooc-sample-ref">${escapeHtml(s.ref)}</span>
+            <span class="vs-cooc-sample-txt">${escapeHtml(s.snippet)}</span>
+          </button>
+        `).join('')}
+      </div>
+    </div>
+  `;
 }
