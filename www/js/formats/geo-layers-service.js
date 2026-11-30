@@ -2,6 +2,7 @@ import { appLogger } from '../core/logger.js';
 import {
   isOfflineCacheSupported,
   getCacheRecord,
+  hasCacheRecord,
   listCacheRecords,
   deleteCacheRecord,
   clearOfflineCache,
@@ -12,13 +13,15 @@ import {
   formatBytes
 } from './offline-cache.js';
 
-const PAUL_JOURNEYS_URL = 'data/paul-journeys.json';
+const JOURNEYS_DATA_URL = 'data/paul-journeys.json';
 const LINKED_PLACES_URL = 'data/geo-linked-places.json';
+const WATER_BODIES_URL = 'data/bible-water-bodies.json';
+const OPENBIBLE_PHOTOS_URL = 'data/openbible-photos.json';
 const PREF_GEO_LAYERS_KEY = 'estudo_biblico_geo_layers_prefs_v1';
 
 const PKG_KEY_LPF_FULL = 'geo_pkg_theographic_lpf_full_v1';
 const PKG_KEY_PLACES_RAW = 'geo_pkg_theographic_places_raw_v1';
-const PKG_KEY_OPENBIBLE_GEOM = 'geo_pkg_openbible_geometries_v1';
+const PKG_KEY_OPENBIBLE_SOURCES = 'geo_pkg_openbible_sources_v1';
 
 export const GEO_DOWNLOAD_PACKAGES = [
   {
@@ -46,33 +49,45 @@ export const GEO_DOWNLOAD_PACKAGES = [
     ]
   },
   {
-    id: 'openbible_geom',
-    cacheKey: PKG_KEY_OPENBIBLE_GEOM,
-    title: 'Contornos reais de rios, mares e regiões (OpenBible)',
-    subtitle: 'geometry.jsonl — polígonos e traçados reais de territórios, desertos, rios e mares bíblicos prontos para sobrepor no mapa.',
-    approxSize: '~1,1 MB',
+    id: 'openbible_sources',
+    cacheKey: PKG_KEY_OPENBIBLE_SOURCES,
+    title: 'Fontes bibliográficas acadêmicas (OpenBible)',
+    subtitle: 'data/source.jsonl — catálogo de atlas, comentários e enciclopédias citados nas pontuações de confiança de cada localidade bíblica.',
+    approxSize: '~180 KB',
     parseAs: 'text',
     urls: [
-      'https://raw.githubusercontent.com/openbibleinfo/Bible-Geocoding-Data/master/data/geometry.jsonl',
-      'https://raw.githubusercontent.com/openbibleinfo/Bible-Geocoding-Data/main/data/geometry.jsonl'
+      'https://raw.githubusercontent.com/openbibleinfo/Bible-Geocoding-Data/master/data/source.jsonl',
+      'https://raw.githubusercontent.com/openbibleinfo/Bible-Geocoding-Data/main/data/source.jsonl'
     ]
   }
 ];
 
-let paulLoadPromise = null;
-let paulLoaded = false;
-let paulJourneys = [];
+let journeysLoadPromise = null;
+let journeysLoaded = false;
+let routeEras = [];
+let allJourneys = [];
+let politicalEpochs = [];
+let refugeCities = [];
 let romanProvinces = [];
-let romanRoads = [];
-let paulSource = '';
+let ancientRoads = [];
+let journeysSource = '';
 
 let lpfLoadPromise = null;
 let lpfLoaded = false;
 let lpfSummary = null;
 let lpfFullGeoJson = null;
-let openBibleGeomGeoJson = null;
 let placesRawByNormName = new Map();
 let placesRawCount = 0;
+let openBibleSourcesById = new Map();
+let openBibleSourcesCount = 0;
+
+let waterLoadPromise = null;
+let waterLoaded = false;
+let waterBodiesGeoJson = null;
+
+let photosLoadPromise = null;
+let photosLoaded = false;
+let openBiblePhotosPayload = null;
 
 function normalizeAscii(str) {
   return String(str || '')
@@ -90,10 +105,36 @@ function stripPlaceQualifier(str) {
     .trim();
 }
 
+function hashString32(input) {
+  const s = String(input || '');
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0).toString(36);
+}
+
+function buildPhotoCacheKey(url) {
+  const cleanUrl = String(url || '').trim();
+  if (!cleanUrl) return '';
+  const tail = cleanUrl.split('/').pop() || 'img';
+  const slug = normalizeAscii(tail).replace(/[^a-z0-9]+/g, '_').slice(0, 28) || 'img';
+  return `media_img_${slug}_${hashString32(cleanUrl)}`;
+}
+
+// ============================================================================
+// PREFERÊNCIAS PERSISTENTES DE CAMADAS E ROTAS
+// ============================================================================
+
 export function getSavedGeoLayersPrefs() {
   const defaults = {
+    activeEpochId: '',
     showProvinces: false,
+    showRefugeCities: false,
     showRoads: false,
+    roadsEra: 'all', // 'all' | 'ot' | 'nt'
+    showWaterBodies: false,
     showLinkedAreas: false,
     activeJourneyIds: []
   };
@@ -101,9 +142,18 @@ export function getSavedGeoLayersPrefs() {
     const raw = window.localStorage.getItem(PREF_GEO_LAYERS_KEY);
     if (!raw) return defaults;
     const parsed = JSON.parse(raw);
+    const hasExplicitEpoch = parsed && typeof parsed.activeEpochId === 'string';
+    const migratedEpoch = hasExplicitEpoch
+      ? parsed.activeEpochId.trim()
+      : (parsed && parsed.showProvinces ? 'roman_empire' : '');
+
     return {
-      showProvinces: Boolean(parsed && parsed.showProvinces),
+      activeEpochId: migratedEpoch,
+      showProvinces: migratedEpoch === 'roman_empire' || Boolean(!hasExplicitEpoch && parsed && parsed.showProvinces),
+      showRefugeCities: Boolean(parsed && parsed.showRefugeCities),
       showRoads: Boolean(parsed && parsed.showRoads),
+      roadsEra: (parsed && (parsed.roadsEra === 'ot' || parsed.roadsEra === 'nt')) ? parsed.roadsEra : 'all',
+      showWaterBodies: Boolean(parsed && parsed.showWaterBodies),
       showLinkedAreas: Boolean(parsed && parsed.showLinkedAreas),
       activeJourneyIds: Array.isArray(parsed && parsed.activeJourneyIds)
         ? parsed.activeJourneyIds.map((x) => String(x)).filter(Boolean)
@@ -115,7 +165,20 @@ export function getSavedGeoLayersPrefs() {
 }
 
 export function saveGeoLayersPrefs(partial = {}) {
-  const next = { ...getSavedGeoLayersPrefs(), ...partial };
+  const current = getSavedGeoLayersPrefs();
+  const next = { ...current, ...partial };
+
+  // Mantém showProvinces e activeEpochId sincronizados para retrocompatibilidade
+  if (Object.prototype.hasOwnProperty.call(partial, 'activeEpochId')) {
+    next.showProvinces = next.activeEpochId === 'roman_empire';
+  } else if (Object.prototype.hasOwnProperty.call(partial, 'showProvinces')) {
+    if (partial.showProvinces && !next.activeEpochId) {
+      next.activeEpochId = 'roman_empire';
+    } else if (!partial.showProvinces && next.activeEpochId === 'roman_empire') {
+      next.activeEpochId = '';
+    }
+  }
+
   try {
     window.localStorage.setItem(PREF_GEO_LAYERS_KEY, JSON.stringify(next));
   } catch (err) {
@@ -124,31 +187,88 @@ export function saveGeoLayersPrefs(partial = {}) {
   return next;
 }
 
+// ============================================================================
+// CARREGAMENTO DAS CAMADAS EMBUTIDAS E DO CACHE INDEXEDDB
+// ============================================================================
+
 export function ensurePaulJourneysLoaded() {
-  if (paulLoaded) return Promise.resolve(true);
-  if (paulLoadPromise) return paulLoadPromise;
+  if (journeysLoaded) return Promise.resolve(true);
+  if (journeysLoadPromise) return journeysLoadPromise;
   if (typeof window === 'undefined' || typeof window.fetch !== 'function') {
     return Promise.resolve(false);
   }
 
-  paulLoadPromise = window.fetch(PAUL_JOURNEYS_URL)
+  journeysLoadPromise = window.fetch(JOURNEYS_DATA_URL)
     .then((resp) => (resp && resp.ok ? resp.json() : null))
     .then((payload) => {
       if (payload && Array.isArray(payload.journeys)) {
-        paulJourneys = payload.journeys;
-        romanProvinces = Array.isArray(payload.provinces) ? payload.provinces : [];
-        romanRoads = Array.isArray(payload.roads) ? payload.roads : [];
-        paulSource = String(payload.source || '').trim();
-        paulLoaded = true;
+        allJourneys = payload.journeys;
+        routeEras = Array.isArray(payload.routeEras) ? payload.routeEras : [];
+        politicalEpochs = Array.isArray(payload.epochs) ? payload.epochs : [];
+        refugeCities = Array.isArray(payload.refugeCities) ? payload.refugeCities : [];
+        romanProvinces = Array.isArray(payload.provinces)
+          ? payload.provinces
+          : ((politicalEpochs.find((e) => e.id === 'roman_empire') || {}).territories || []);
+        ancientRoads = Array.isArray(payload.roads) ? payload.roads : [];
+        journeysSource = String(payload.source || '').trim();
+        journeysLoaded = true;
       }
-      return paulLoaded;
+      return journeysLoaded;
     })
     .catch((err) => {
       appLogger.warn('GEO_LAYERS', 'Falha ao carregar data/paul-journeys.json', err);
       return false;
     });
 
-  return paulLoadPromise;
+  return journeysLoadPromise;
+}
+
+export function ensureWaterBodiesLoaded() {
+  if (waterLoaded) return Promise.resolve(true);
+  if (waterLoadPromise) return waterLoadPromise;
+  if (typeof window === 'undefined' || typeof window.fetch !== 'function') {
+    return Promise.resolve(false);
+  }
+
+  waterLoadPromise = window.fetch(WATER_BODIES_URL)
+    .then((resp) => (resp && resp.ok ? resp.json() : null))
+    .then((payload) => {
+      if (payload && Array.isArray(payload.features)) {
+        waterBodiesGeoJson = payload;
+        waterLoaded = true;
+      }
+      return waterLoaded;
+    })
+    .catch((err) => {
+      appLogger.warn('GEO_LAYERS', 'Falha ao carregar data/bible-water-bodies.json', err);
+      return false;
+    });
+
+  return waterLoadPromise;
+}
+
+export function ensureOpenBiblePhotosLoaded() {
+  if (photosLoaded) return Promise.resolve(true);
+  if (photosLoadPromise) return photosLoadPromise;
+  if (typeof window === 'undefined' || typeof window.fetch !== 'function') {
+    return Promise.resolve(false);
+  }
+
+  photosLoadPromise = window.fetch(OPENBIBLE_PHOTOS_URL)
+    .then((resp) => (resp && resp.ok ? resp.json() : null))
+    .then((payload) => {
+      if (payload && payload.byPlaceIdx && typeof payload.byPlaceIdx === 'object') {
+        openBiblePhotosPayload = payload;
+        photosLoaded = true;
+      }
+      return photosLoaded;
+    })
+    .catch((err) => {
+      appLogger.warn('GEO_LAYERS', 'Falha ao carregar data/openbible-photos.json', err);
+      return false;
+    });
+
+  return photosLoadPromise;
 }
 
 function indexRawPlacesLookup(rawList) {
@@ -190,40 +310,44 @@ function indexRawPlacesLookup(rawList) {
   placesRawCount = count;
 }
 
-function convertOpenBibleGeometryJsonlToGeoJson(rawText) {
+function parseOpenBibleSourcesJsonl(rawText) {
   const lines = String(rawText || '').split(/\r?\n/);
-  const features = [];
+  const byId = {};
+  let count = 0;
 
   for (const line of lines) {
     const trimmed = line.trim();
     if (!trimmed) continue;
     try {
       const obj = JSON.parse(trimmed);
-      if (!obj || typeof obj !== 'object') continue;
-      const geom = obj.geometry && obj.geometry.type
-        ? obj.geometry
-        : (obj.geojson && obj.geojson.type ? obj.geojson : null);
-      if (!geom || !geom.type || geom.type === 'Point') continue;
-
-      features.push({
-        type: 'Feature',
-        properties: {
-          id: String(obj.id || ''),
-          title: String(obj.name || obj.friendly_id || obj.id || 'Área bíblica').trim(),
-          source: 'OpenBible.info'
-        },
-        geometry: geom
-      });
+      if (!obj || !obj.id) continue;
+      const id = String(obj.id).trim();
+      byId[id] = {
+        id,
+        title: String(obj.title || obj.short_title || id).trim(),
+        author: String(obj.author || obj.editor || '').trim(),
+        year: obj.year || obj.date || '',
+        url: String(obj.url || '').trim()
+      };
+      count++;
     } catch (err) {
-      // Ignora linhas inválidas
+      // Ignora linha malformada
     }
   }
 
-  return {
-    type: 'FeatureCollection',
-    source: 'OpenBible.info Geometry Data (CC-BY)',
-    features
-  };
+  return { v: 1, count, byId };
+}
+
+function indexOpenBibleSources(parsedObj) {
+  const map = new Map();
+  const byId = parsedObj && parsedObj.byId && typeof parsedObj.byId === 'object'
+    ? parsedObj.byId
+    : {};
+  for (const [k, v] of Object.entries(byId)) {
+    map.set(k, v);
+  }
+  openBibleSourcesById = map;
+  openBibleSourcesCount = map.size;
 }
 
 export async function ensureLinkedPlacesLoaded({ forceCacheReload = false } = {}) {
@@ -231,12 +355,11 @@ export async function ensureLinkedPlacesLoaded({ forceCacheReload = false } = {}
   if (lpfLoadPromise && !forceCacheReload) return lpfLoadPromise;
 
   lpfLoadPromise = (async () => {
-    // 1. Tenta carregar os pacotes já salvos no IndexedDB do dispositivo
     try {
-      const [cachedLpf, cachedPlacesRaw, cachedObGeom] = await Promise.all([
+      const [cachedLpf, cachedPlacesRaw, cachedSources] = await Promise.all([
         getCacheRecord(PKG_KEY_LPF_FULL),
         getCacheRecord(PKG_KEY_PLACES_RAW),
-        getCacheRecord(PKG_KEY_OPENBIBLE_GEOM)
+        getCacheRecord(PKG_KEY_OPENBIBLE_SOURCES)
       ]);
 
       if (cachedLpf && cachedLpf.data && Array.isArray(cachedLpf.data.features)) {
@@ -252,16 +375,16 @@ export async function ensureLinkedPlacesLoaded({ forceCacheReload = false } = {}
         placesRawCount = 0;
       }
 
-      if (cachedObGeom && cachedObGeom.data && Array.isArray(cachedObGeom.data.features)) {
-        openBibleGeomGeoJson = cachedObGeom.data;
+      if (cachedSources && cachedSources.data) {
+        indexOpenBibleSources(cachedSources.data);
       } else {
-        openBibleGeomGeoJson = null;
+        openBibleSourcesById = new Map();
+        openBibleSourcesCount = 0;
       }
     } catch (err) {
       // Segue para o bundle embutido
     }
 
-    // 2. Carrega o resumo leve embutido no build (sempre disponível offline)
     if (!lpfSummary && typeof window !== 'undefined' && typeof window.fetch === 'function') {
       try {
         const resp = await window.fetch(LINKED_PLACES_URL);
@@ -273,7 +396,7 @@ export async function ensureLinkedPlacesLoaded({ forceCacheReload = false } = {}
       }
     }
 
-    lpfLoaded = Boolean(lpfSummary || lpfFullGeoJson || openBibleGeomGeoJson);
+    lpfLoaded = Boolean(lpfSummary || lpfFullGeoJson);
     return lpfLoaded;
   })();
 
@@ -281,39 +404,86 @@ export async function ensureLinkedPlacesLoaded({ forceCacheReload = false } = {}
 }
 
 export async function ensureAllGeoLayersLoaded() {
-  const [okPaul, okLpf] = await Promise.all([
+  const [okJourneys, okLpf, okWater, okPhotos] = await Promise.all([
     ensurePaulJourneysLoaded(),
-    ensureLinkedPlacesLoaded()
+    ensureLinkedPlacesLoaded(),
+    ensureWaterBodiesLoaded(),
+    ensureOpenBiblePhotosLoaded()
   ]);
-  return Boolean(okPaul || okLpf);
+  return Boolean(okJourneys || okLpf || okWater || okPhotos);
+}
+
+// ============================================================================
+// CONSULTAS DE ROTAS, ÉPOCAS POLÍTICAS, CIDADES DE REFÚGIO E ESTRADAS
+// ============================================================================
+
+export function getRouteEras() {
+  return routeEras.slice();
+}
+
+export function getAllJourneys({ era = 'all' } = {}) {
+  const cleanEra = String(era || 'all').trim();
+  if (!cleanEra || cleanEra === 'all') return allJourneys.slice();
+  return allJourneys.filter((j) => j && j.era === cleanEra);
 }
 
 export function getPaulJourneys() {
-  return paulJourneys.slice();
+  return allJourneys.slice();
 }
 
 export function getPaulJourneyById(journeyId) {
   const id = String(journeyId || '').trim();
-  return paulJourneys.find((j) => j.id === id) || null;
+  return allJourneys.find((j) => j && j.id === id) || null;
+}
+
+export function getPoliticalEpochs() {
+  return politicalEpochs.slice();
+}
+
+export function getPoliticalEpochById(epochId) {
+  const id = String(epochId || '').trim();
+  return politicalEpochs.find((e) => e && e.id === id) || null;
+}
+
+export function getRefugeCities() {
+  return refugeCities.slice();
 }
 
 export function getRomanProvinces() {
   return romanProvinces.slice();
 }
 
-export function getRomanRoads() {
-  return romanRoads.slice();
+export function getAncientRoads({ era = 'all' } = {}) {
+  const cleanEra = String(era || 'all').trim();
+  if (!cleanEra || cleanEra === 'all') return ancientRoads.slice();
+  return ancientRoads.filter((r) => r && (!r.era || r.era === cleanEra));
 }
 
-/**
- * Devolve uma FeatureCollection GeoJSON com áreas/linhas bíblicas (polígonos de regiões,
- * trajetos de rios, contornos de mares) priorizando os pacotes completos baixados no dispositivo.
- */
+export function getRomanRoads() {
+  return ancientRoads.slice();
+}
+
+export function getWaterBodiesFeatureCollection({ kind = 'all' } = {}) {
+  if (!waterBodiesGeoJson || !Array.isArray(waterBodiesGeoJson.features)) {
+    return { type: 'FeatureCollection', features: [] };
+  }
+  const cleanKind = String(kind || 'all').trim();
+  if (!cleanKind || cleanKind === 'all') {
+    return waterBodiesGeoJson;
+  }
+  return {
+    type: 'FeatureCollection',
+    features: waterBodiesGeoJson.features.filter(
+      (f) => f && f.properties && f.properties.kind === cleanKind
+    )
+  };
+}
+
 export function getLinkedAreasFeatureCollection() {
   const features = [];
 
-  if (openBibleGeomGeoJson && Array.isArray(openBibleGeomGeoJson.features)) {
-    for (const f of openBibleGeomGeoJson.features) {
+  if (waterBodiesGeoJson && Array.isArray(waterBodiesGeoJson.features)) {
+    for (const f of waterBodiesGeoJson.features) {
       if (f && f.geometry && f.geometry.type !== 'Point') {
         features.push(f);
       }
@@ -347,10 +517,6 @@ export function getLinkedAreasFeatureCollection() {
   };
 }
 
-/**
- * Retorna variantes históricas de nomes em diferentes épocas/idiomas (Linked Places Format)
- * para um local específico, consultando primeiro o GeoJSON completo baixado e depois o resumo do build.
- */
 export function getHistoricalNameVariants(placeOrName) {
   const keys = new Set();
   const addKey = (val) => {
@@ -371,7 +537,6 @@ export function getHistoricalNameVariants(placeOrName) {
 
   if (!keys.size) return [];
 
-  // 1. Consulta o GeoJSON completo baixado (traz citações e idiomas completos)
   if (lpfFullGeoJson && Array.isArray(lpfFullGeoJson.features)) {
     for (const feat of lpfFullGeoJson.features) {
       const title = String((feat.properties && (feat.properties.title || feat.properties.name)) || '').trim();
@@ -395,7 +560,6 @@ export function getHistoricalNameVariants(placeOrName) {
     }
   }
 
-  // 2. Consulta o índice compacto embutido no APK
   const mapObj = lpfSummary && lpfSummary.historicalVariants;
   if (mapObj && typeof mapObj === 'object') {
     for (const k of keys) {
@@ -408,9 +572,6 @@ export function getHistoricalNameVariants(placeOrName) {
   return [];
 }
 
-/**
- * Retorna notas históricas e período de existência quando o pacote `places_raw` foi baixado.
- */
 export function getPlaceExtendedMetadata(placeOrName) {
   if (!placesRawByNormName.size) return null;
   const candidates = typeof placeOrName === 'string'
@@ -430,11 +591,17 @@ export function getPlaceExtendedMetadata(placeOrName) {
   return null;
 }
 
-/**
- * Identifica em quais viagens missionárias de Paulo uma cidade/localidade aparece.
- */
+export function getOpenBibleSourceById(sourceId) {
+  const id = String(sourceId || '').trim();
+  return id ? (openBibleSourcesById.get(id) || null) : null;
+}
+
+export function getOpenBibleSourcesCount() {
+  return openBibleSourcesCount;
+}
+
 export function findJourneysForPlace(placeOrName) {
-  if (!paulJourneys.length || !placeOrName) return [];
+  if (!allJourneys.length || !placeOrName) return [];
   const targetKeys = new Set();
   const addKey = (val) => {
     const norm = normalizeAscii(stripPlaceQualifier(val));
@@ -453,7 +620,7 @@ export function findJourneysForPlace(placeOrName) {
   }
 
   const hits = [];
-  for (const journey of paulJourneys) {
+  for (const journey of allJourneys) {
     const matchedStops = [];
     for (const stop of journey.stops || []) {
       const sPt = normalizeAscii(stripPlaceQualifier(stop.name));
@@ -472,25 +639,197 @@ export function findJourneysForPlace(placeOrName) {
   return hits;
 }
 
-/**
- * Sugere automaticamente qual(is) viagem(ns) de Paulo correspondem ao livro/capítulo atual.
- */
 export function findJourneysForChapter(book, chapter = 1) {
   const b = Number(book) || 0;
-  const c = Number(chapter) || 0;
-  if (!paulJourneys.length || !b) return [];
+  const c = Number(chapter) || 1;
+  if (!allJourneys.length || !b) return [];
 
+  const matched = [];
+  for (const j of allJourneys) {
+    if (!j || !Array.isArray(j.matchBooks)) continue;
+    const ok = j.matchBooks.some((rule) => (
+      Number(rule.book) === b &&
+      c >= (Number(rule.minChap) || 1) &&
+      c <= (Number(rule.maxChap) || 999)
+    ));
+    if (ok) matched.push(j);
+  }
+  if (matched.length) return matched;
+
+  // Fallback para v1 (caso o JSON em cache ainda não tenha matchBooks)
   if (b === 44) {
     if (c >= 13 && c <= 14) return [getPaulJourneyById('paul_1')].filter(Boolean);
     if (c >= 15 && c <= 18) return [getPaulJourneyById('paul_2')].filter(Boolean);
     if (c >= 19 && c <= 21) return [getPaulJourneyById('paul_3')].filter(Boolean);
     if (c >= 27 && c <= 28) return [getPaulJourneyById('paul_rome')].filter(Boolean);
   }
-  if (b === 48) return [getPaulJourneyById('paul_1'), getPaulJourneyById('paul_2')].filter(Boolean);
-  if (b === 52 || b === 53) return [getPaulJourneyById('paul_2')].filter(Boolean);
-  if (b === 45 || b === 46 || b === 47) return [getPaulJourneyById('paul_3')].filter(Boolean);
-  if (b === 49 || b === 50 || b === 51 || b === 57) return [getPaulJourneyById('paul_rome')].filter(Boolean);
   return [];
+}
+
+// ============================================================================
+// FOTOS CURADAS DO OPENBIBLE.INFO (WIKIMEDIA) + CACHE OFFLINE NO INDEXEDDB
+// ============================================================================
+
+export function getOpenBiblePhotosForPlace(placeIdx) {
+  const idx = Number(placeIdx);
+  if (!Number.isInteger(idx) || idx < 0) return [];
+  const mapObj = openBiblePhotosPayload && openBiblePhotosPayload.byPlaceIdx;
+  if (!mapObj || !Array.isArray(mapObj[String(idx)])) return [];
+
+  return mapObj[String(idx)]
+    .filter((t) => Array.isArray(t) && t[0])
+    .map((t) => ({
+      url: String(t[0] || ''),
+      thumbUrl: String(t[1] || t[0] || ''),
+      credit: String(t[2] || 'Wikimedia Commons'),
+      license: String(t[3] || 'CC-BY-SA'),
+      caption: String(t[4] || ''),
+      creditUrl: String(t[5] || ''),
+      cacheKey: buildPhotoCacheKey(t[0])
+    }));
+}
+
+export async function isPhotoCachedOffline(url) {
+  const key = buildPhotoCacheKey(url);
+  if (!key) return false;
+  return hasCacheRecord(key);
+}
+
+export async function getCachedPhotoUrl(url) {
+  const key = buildPhotoCacheKey(url);
+  if (!key) return '';
+  return getCachedBlobUrl(key);
+}
+
+export async function savePhotoOffline(url, title = '') {
+  const cleanUrl = String(url || '').trim();
+  if (!cleanUrl) throw new Error('URL da foto inválida.');
+  const key = buildPhotoCacheKey(cleanUrl);
+  const existing = await getCachedBlobUrl(key);
+  if (existing) return existing;
+
+  await downloadAndCacheBlob({
+    key,
+    category: 'media',
+    title: title || cleanUrl,
+    url: cleanUrl
+  });
+  return getCachedBlobUrl(key);
+}
+
+export async function removeCachedPhoto(url) {
+  const key = buildPhotoCacheKey(url);
+  if (!key) return false;
+  return deleteCacheRecord(key);
+}
+
+export async function cacheExternalImage(url, title = '') {
+  return savePhotoOffline(url, title);
+}
+
+// ============================================================================
+// CALCULADORA DE DISTÂNCIA E TEMPO DE VIAGEM BÍBLICO (HAVERSINE)
+// ============================================================================
+
+export function computeDistanceKm(lat1, lng1, lat2, lng2) {
+  const la1 = Number(lat1);
+  const ln1 = Number(lng1);
+  const la2 = Number(lat2);
+  const ln2 = Number(lng2);
+  if (![la1, ln1, la2, ln2].every(Number.isFinite)) return 0;
+
+  const R = 6371;
+  const toRad = (deg) => (deg * Math.PI) / 180;
+  const dLat = toRad(la2 - la1);
+  const dLng = toRad(ln2 - ln1);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(la1)) * Math.cos(toRad(la2)) *
+    Math.sin(dLng / 2) * Math.sin(dLng / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return R * c;
+}
+
+function formatDaysOrHours(km, kmPerDay, kmPerHour) {
+  if (!Number.isFinite(km) || km <= 0.1) return '< 15 min';
+  const hours = km / kmPerHour;
+  if (hours < 1) {
+    return `~${Math.max(10, Math.round(hours * 60))} min`;
+  }
+  if (hours <= 8) {
+    const rounded = Math.round(hours * 2) / 2;
+    return `~${rounded.toString().replace('.', ',')} h`;
+  }
+  const days = km / kmPerDay;
+  if (days < 1.3) return '~1 dia';
+  const roundedDays = days < 10 ? Math.round(days * 2) / 2 : Math.round(days);
+  return `~${roundedDays.toString().replace('.', ',')} dias`;
+}
+
+export function formatBiblicalDistanceInfo(straightKm, { mode = 'land' } = {}) {
+  const straight = Math.max(0, Number(straightKm) || 0);
+  const factor = mode === 'sea' ? 1.15 : 1.22;
+  const routeKm = straight * factor;
+
+  const stadia = Math.round(routeKm / 0.185);
+  const romanMiles = Math.round((routeKm / 1.48) * 10) / 10;
+  const sabbathJourneys = Math.round((routeKm / 1.1) * 10) / 10;
+
+  const footLabel = formatDaysOrHours(routeKm, 28, 4.2);
+  const caravanLabel = formatDaysOrHours(routeKm, 18, 2.8);
+  const shipLabel = formatDaysOrHours(routeKm, 100, 7.5);
+
+  const kmLabel = straight < 10
+    ? `${straight.toFixed(1).replace('.', ',')} km`
+    : `${Math.round(straight)} km`;
+  const routeKmLabel = routeKm < 10
+    ? `${routeKm.toFixed(1).replace('.', ',')} km`
+    : `${Math.round(routeKm)} km`;
+
+  return {
+    straightKm: straight,
+    routeKm,
+    kmLabel,
+    routeKmLabel,
+    stadia,
+    romanMiles,
+    sabbathJourneys,
+    footLabel,
+    caravanLabel,
+    shipLabel,
+    primaryTimeLabel: mode === 'sea' ? `${shipLabel} de navio` : `${footLabel} a pé`
+  };
+}
+
+export function computeJourneySegmentStats(prevStop, curStop) {
+  if (!prevStop || !curStop) return null;
+  const km = computeDistanceKm(prevStop.lat, prevStop.lng, curStop.lat, curStop.lng);
+  if (km < 0.2) return null;
+  return formatBiblicalDistanceInfo(km, { mode: curStop.mode === 'sea' ? 'sea' : 'land' });
+}
+
+export function computeJourneyTotalStats(journey) {
+  if (!journey || !Array.isArray(journey.stops) || journey.stops.length < 2) {
+    return null;
+  }
+  let landKm = 0;
+  let seaKm = 0;
+
+  for (let i = 1; i < journey.stops.length; i++) {
+    const prev = journey.stops[i - 1];
+    const cur = journey.stops[i];
+    const segKm = computeDistanceKm(prev.lat, prev.lng, cur.lat, cur.lng);
+    if (cur.mode === 'sea') seaKm += segKm * 1.15;
+    else landKm += segKm * 1.22;
+  }
+
+  const totalKm = Math.round(landKm + seaKm);
+  return {
+    totalKm,
+    landKm: Math.round(landKm),
+    seaKm: Math.round(seaKm),
+    label: totalKm > 0 ? `~${totalKm.toLocaleString('pt-BR')} km` : ''
+  };
 }
 
 // ============================================================================
@@ -539,8 +878,8 @@ export async function downloadGeoPackage(packageId, { onProgress = null } = {}) 
   }
 
   let transform = null;
-  if (pkg.id === 'openbible_geom') {
-    transform = (rawText) => convertOpenBibleGeometryJsonlToGeoJson(rawText);
+  if (pkg.id === 'openbible_sources') {
+    transform = (rawText) => parseOpenBibleSourcesJsonl(rawText);
   } else if (pkg.id === 'lpf_full') {
     transform = (jsonObj) => {
       if (!jsonObj || !Array.isArray(jsonObj.features)) {
@@ -574,10 +913,6 @@ export async function removeGeoPackage(packageId) {
   return ok;
 }
 
-/**
- * Permite baixar e guardar qualquer camada GeoJSON externa informada por URL
- * (ex.: polígonos adicionais do Viz.Bible, rotas ou mapas temáticos).
- */
 export async function importCustomGeoJsonUrl(rawUrl, rawTitle = '', { onProgress = null } = {}) {
   const url = String(rawUrl || '').trim();
   if (!/^https?:\/\//i.test(url)) {
@@ -619,54 +954,45 @@ export async function removeCustomGeoJsonLayer(key) {
   return deleteCacheRecord(key);
 }
 
-/**
- * Salva uma imagem/foto externa (ou miniatura) no armazenamento local offline.
- */
-export async function cacheExternalImage(url, title = '') {
-  const cleanUrl = String(url || '').trim();
-  if (!cleanUrl) return '';
-  const key = `media_img_${normalizeAscii(cleanUrl).replace(/[^a-z0-9]+/g, '_').slice(0, 64)}`;
-  const existing = await getCachedBlobUrl(key);
-  if (existing) return existing;
-
-  await downloadAndCacheBlob({
-    key,
-    category: 'media',
-    title: title || cleanUrl,
-    url: cleanUrl
-  });
-  return getCachedBlobUrl(key);
-}
-
 export async function clearAllOfflineGeoData() {
   const ok = await clearOfflineCache('');
   lpfFullGeoJson = null;
-  openBibleGeomGeoJson = null;
   placesRawByNormName = new Map();
   placesRawCount = 0;
+  openBibleSourcesById = new Map();
+  openBibleSourcesCount = 0;
   return ok;
 }
 
 export function getGeoLayersStats() {
+  const waterCount = (waterBodiesGeoJson && Array.isArray(waterBodiesGeoJson.features))
+    ? waterBodiesGeoJson.features.length
+    : 0;
   const areasCount = getLinkedAreasFeatureCollection().features.length;
+  const photoCount = Number(openBiblePhotosPayload && openBiblePhotosPayload.totalPhotos) || 0;
+
   return {
-    paulLoaded,
-    journeysCount: paulJourneys.length,
+    paulLoaded: journeysLoaded,
+    journeysCount: allJourneys.length,
+    epochsCount: politicalEpochs.length,
     provincesCount: romanProvinces.length,
-    roadsCount: romanRoads.length,
+    refugeCount: refugeCities.length,
+    roadsCount: ancientRoads.length,
     lpfLoaded,
     lpfFullCached: Boolean(lpfFullGeoJson),
     lpfTotalFeatures: lpfFullGeoJson
       ? lpfFullGeoJson.features.length
       : Number(lpfSummary && lpfSummary.totalFeatures) || 0,
-    openBibleGeomCached: Boolean(openBibleGeomGeoJson),
+    openBibleGeomCached: waterLoaded && waterCount > 0,
+    waterBodiesCount: waterCount,
+    openBiblePhotoCount: photoCount,
+    openBibleSourcesCount,
     placesRawCount,
     areasCount,
-    source: paulSource
+    source: journeysSource
   };
 }
 
-// Pré-carrega as camadas embutidas em segundo plano ao iniciar o aplicativo
 if (typeof window !== 'undefined' && typeof window.fetch === 'function') {
   ensureAllGeoLayersLoaded().catch(() => {});
 }
