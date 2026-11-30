@@ -18,6 +18,10 @@ import {
   getDatasetLocationsForBook,
   getBooksWithPlaceCounts
 } from '../formats/map-gazetteer.js';
+import {
+  ensureAerialPhotosLoaded,
+  getAerialPlatesForPlace
+} from '../formats/aerial-photos-service.js';
 import { getPeopleForPlace } from '../formats/people-service.js';
 import { getEventsForPlace } from '../formats/events-service.js';
 import {
@@ -578,9 +582,11 @@ export function openMapViewerModal({
   initialPlace = null,
   initialModulePath = '',
   initialDrawer = '',
+  initialRouteId = '',
   onMapsDirectoryChanged = null,
   onOpenPerson = null,
   onOpenEvent = null,
+  onOpenPlaceEvents = null,
   onNavigateBible = null
 } = {}) {
   closeModal();
@@ -604,6 +610,7 @@ export function openMapViewerModal({
   let modules = [];
   let photoModules = [];
   let focusedPlacePhotoCount = 0;
+  let focusedPlaceAerialCount = 0;
   let activeModulePath = initialModulePath || getSavedActiveMapModulePath();
   let activeIndex = [];
   let currentOverlayEntry = null;
@@ -627,7 +634,7 @@ export function openMapViewerModal({
 
   let openDrawer = initialDrawer || ''; // '' | 'routes' | 'places' | 'maps' | 'folder'
   let showLayersPopover = false;
-  let infoCardMode = enrichedInitial ? 'location' : ''; // '' | 'map' | 'location'
+  let infoCardMode = enrichedInitial && !initialRouteId ? 'location' : ''; // '' | 'map' | 'location'
   let viewMode = 'geo'; // 'geo' | 'image'
   let placeFilterText = '';
   let placeTypeFilter = 'all';
@@ -747,14 +754,17 @@ export function openMapViewerModal({
     closeModal();
   }
 
-  function openPhotosForFocusedPin() {
-    const placeToOpen = focusedPin;
+  function openPhotosFromMap({ tab = '', plateId = '', place = null } = {}) {
+    const placeToOpen = place || focusedPin;
     const savedMarker = markerInfo;
     const savedModule = activeModulePath;
+    const targetTab = tab || (plateId ? 'aerial' : (photoModules.length === 0 ? 'aerial' : ''));
     destroyMapInstance();
     openPhotoViewerModal({
       markerInfo: savedMarker,
       initialPlace: placeToOpen,
+      initialTab: targetTab,
+      initialPlateId: plateId || '',
       onDirectoryChanged: onMapsDirectoryChanged,
       onBackToMap: () => {
         openMapViewerModal({
@@ -764,9 +774,54 @@ export function openMapViewerModal({
           onMapsDirectoryChanged,
           onOpenPerson,
           onOpenEvent,
+          onOpenPlaceEvents,
           onNavigateBible
         });
+      },
+      onOpenMapPlace: (targetPlace) => {
+        openMapViewerModal({
+          markerInfo: savedMarker,
+          initialPlace: targetPlace,
+          initialModulePath: savedModule,
+          onMapsDirectoryChanged,
+          onOpenPerson,
+          onOpenEvent,
+          onOpenPlaceEvents,
+          onNavigateBible
+        });
+      },
+      onOpenMapRoute: (routeId) => {
+        openMapViewerModal({
+          markerInfo: savedMarker,
+          initialPlace: placeToOpen,
+          initialModulePath: savedModule,
+          initialDrawer: 'routes',
+          initialRouteId: routeId,
+          onMapsDirectoryChanged,
+          onOpenPerson,
+          onOpenEvent,
+          onOpenPlaceEvents,
+          onNavigateBible
+        });
+      },
+      onOpenBibleRef: (ref) => {
+        if (typeof onNavigateBible === 'function') {
+          onNavigateBible(ref);
+        }
+      },
+      onOpenEvents: (payload) => {
+        if (typeof onOpenPlaceEvents === 'function') {
+          onOpenPlaceEvents(payload);
+        }
       }
+    });
+  }
+
+  function openPhotosForFocusedPin() {
+    const preferAerial = photoModules.length === 0 || (focusedPlacePhotoCount === 0 && focusedPlaceAerialCount > 0);
+    openPhotosFromMap({
+      tab: preferAerial ? 'aerial' : 'local',
+      place: focusedPin
     });
   }
 
@@ -868,6 +923,7 @@ export function openMapViewerModal({
 
     toolsCtrl.clearCandidates();
     toolsCtrl.showRadiusForPlace(focusedPin);
+    refreshFocusedPinPhotoCount();
     updateHeader();
     renderVerseStrip();
     renderActivePinsOnLeaflet();
@@ -985,7 +1041,7 @@ export function openMapViewerModal({
             <span class="map-hdr-sub" id="map-hdr-sub">Carregando mapa interativo...</span>
           </div>
 
-          <button type="button" class="map-hdr-btn hidden" id="map-btn-photos" title="Ver fotos e ilustrações deste local">
+          <button type="button" class="map-hdr-btn" id="map-btn-photos" title="Ver fotos locais e aéreas históricas (1917–1925) deste local">
             &#128247; Fotos
           </button>
 
@@ -1183,6 +1239,10 @@ export function openMapViewerModal({
   }
 
   async function refreshFocusedPinPhotoCount() {
+    focusedPlaceAerialCount = focusedPin
+      ? getAerialPlatesForPlace(focusedPin, { limit: 25 }).length
+      : 0;
+
     if (!photoModules.length || !focusedPin) {
       focusedPlacePhotoCount = 0;
       updateHeader();
@@ -1196,6 +1256,7 @@ export function openMapViewerModal({
       if (infoCardMode === 'location') renderInfoCard();
     } catch (err) {
       focusedPlacePhotoCount = 0;
+      updateHeader();
     }
   }
 
@@ -1247,9 +1308,10 @@ export function openMapViewerModal({
     }
 
     if (photosBtn) {
-      photosBtn.classList.toggle('hidden', photoModules.length === 0);
-      photosBtn.innerHTML = focusedPlacePhotoCount > 0
-        ? `&#128247; Fotos (${focusedPlacePhotoCount})`
+      const totalPhotosHere = focusedPlacePhotoCount + focusedPlaceAerialCount;
+      photosBtn.classList.remove('hidden');
+      photosBtn.innerHTML = totalPhotosHere > 0
+        ? `&#128247; Fotos (${totalPhotosHere})`
         : '&#128247; Fotos';
     }
     if (routesBtn) {
@@ -1613,7 +1675,7 @@ export function openMapViewerModal({
         <div class="map-verse-tag">Nenhum atlas cartográfico encontrado na pasta atual.</div>
         <div class="map-drawer-row">
           <button type="button" class="primary-btn" id="map-no-mod-folder">Escolher pasta de mapas</button>
-          ${photoModules.length ? '<button type="button" class="secondary-btn" id="map-go-photos-btn">Abrir Fotos e Ilustrações</button>' : ''}
+          <button type="button" class="secondary-btn" id="map-go-photos-btn">Abrir Fotos e Aéreas 1917–1925</button>
         </div>
       `;
       drawer.querySelector('#map-no-mod-folder')?.addEventListener('click', () => {
@@ -1953,7 +2015,12 @@ export function openMapViewerModal({
           showAllPlacePeople = true;
           renderInfoCard();
         },
-        onOpenLocalPhotos: openPhotosForFocusedPin
+        onOpenLocalPhotos: () => openPhotosFromMap({ tab: 'local', place: focusedPin }),
+        onOpenAerialPlate: (plateId, placeObj) => openPhotosFromMap({
+          tab: 'aerial',
+          plateId,
+          place: placeObj || focusedPin
+        })
       });
       return;
     }
@@ -2437,6 +2504,7 @@ export function openMapViewerModal({
     }
     focusedPin = resolveEnrichedPlace(focusedPin) || focusedPin;
     toolsCtrl.showRadiusForPlace(focusedPin);
+    refreshFocusedPinPhotoCount();
 
     updateHeader();
     renderVerseStrip();
@@ -2455,6 +2523,7 @@ export function openMapViewerModal({
     if (!isMapReaderAvailable()) {
       modules = [];
       photoModules = [];
+      refreshFocusedPinPhotoCount();
       updateHeader();
       renderVerseStrip();
       updateAttributionBar();
@@ -2545,9 +2614,23 @@ export function openMapViewerModal({
     routesCtrl.init(),
     toolsCtrl.init(),
     hydratePlacesMetadata(),
+    ensureAerialPhotosLoaded().then(() => {
+      if (isClosed) return;
+      refreshFocusedPinPhotoCount();
+      if (infoCardMode === 'location') renderInfoCard();
+    }).catch(() => false),
     initLeafletEngine(),
     reloadModules({ notifyParent: false })
-  ]).catch((err) => {
+  ]).then(() => {
+    if (isClosed) return;
+    if (initialRouteId) {
+      routesCtrl.activateJourneyStop(initialRouteId, 0, { fitStop: true });
+      if (openDrawer === 'routes') {
+        renderDrawer();
+      }
+      updateHeader();
+    }
+  }).catch((err) => {
     appLogger.error('MAP_INIT', 'Erro ao inicializar aplicativo de mapas', err);
     eventBus.emit(EVENTS.TOAST, err && err.message ? err.message : 'Erro ao inicializar mapas.');
   });
