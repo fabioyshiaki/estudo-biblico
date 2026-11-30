@@ -373,6 +373,7 @@ export function openViewsDropdown({
   onOpenMaps,
   onOpenPhotos,
   onOpenTimeline,
+  onOpenVisualStudio,
   onOpenUnifiedSearch,
   onOpenBibleSearch,
   onOpenDictTerms,
@@ -466,6 +467,14 @@ export function openViewsDropdown({
           </button>
         </div>
       ` : ''}
+      ${typeof onOpenVisualStudio === 'function' ? `
+        <div class="ms-dropdown-row">
+          <button type="button" class="ms-dropdown-btn" data-drawer-act="visual-studio">
+            <span class="ms-res-badge" style="background:var(--bg-subtle);color:var(--accent, #2561a0);">&#128202;</span>
+            <span class="ms-dropdown-title">Estúdio Visual</span>
+          </button>
+        </div>
+      ` : ''}
       <div class="ms-dropdown-row">
         <button type="button" class="ms-dropdown-btn" data-drawer-act="unified-search">
           <span class="ms-res-badge" style="background:var(--bg-subtle);color:var(--ms-arrow-blue);">&#128269;</span>
@@ -506,6 +515,7 @@ export function openViewsDropdown({
       if (act === 'maps' && typeof onOpenMaps === 'function') onOpenMaps();
       if (act === 'photos' && typeof onOpenPhotos === 'function') onOpenPhotos();
       if (act === 'timeline' && typeof onOpenTimeline === 'function') onOpenTimeline();
+      if (act === 'visual-studio' && typeof onOpenVisualStudio === 'function') onOpenVisualStudio();
       if (act === 'unified-search') {
         if (typeof onOpenUnifiedSearch === 'function') onOpenUnifiedSearch(mode);
         else if (typeof onOpenBibleSearch === 'function') onOpenBibleSearch();
