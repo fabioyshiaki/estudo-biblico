@@ -80,6 +80,8 @@ import { renderMiraclesTab } from './visual-studio-miracles.js';
 import { renderNamesTab } from './visual-studio-names.js';
 import { renderPropheciesTab } from './visual-studio-prophecies.js';
 import { renderKingsTab } from './visual-studio-kings.js';
+import { renderTranslationsTab } from './visual-studio-translations.js';
+import { renderAtlasTab } from './visual-studio-atlas.js';
 
 let activeModalClose = null;
 
@@ -151,7 +153,7 @@ export function openVisualStudioModal({
   const defaultBible = store.getActiveBible() || bibles[0] || null;
 
   const VALID_TABS = [
-    'words', 'arcs', 'compare', 'xray', 'cooc', 'numq',
+    'words', 'arcs', 'compare', 'translations', 'atlas', 'xray', 'cooc', 'numq',
     'harmony', 'parables', 'miracles', 'names', 'prophecies',
     'kings', 'feasts', 'converter'
   ];
@@ -283,6 +285,8 @@ export function openVisualStudioModal({
 
     <nav class="vs-hub-tabs" id="vs-hub-tabs" aria-label="Módulos do Estúdio Visual">
       <button type="button" class="vs-hub-tab is-active" data-vs-tab="words">&#9729;&#65039; Palavras &amp; Nuvem</button>
+      <button type="button" class="vs-hub-tab" data-vs-tab="translations">&#128260; Traduções</button>
+      <button type="button" class="vs-hub-tab" data-vs-tab="atlas">&#128506;&#65039; Atlas</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="arcs">&#127752; Arcos</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="compare">&#9878;&#65039; Comparar</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="xray">&#128218; Biblioteca</button>
@@ -406,6 +410,7 @@ export function openVisualStudioModal({
     else if (activeHubTab === 'xray') runXrayAnalysis();
     else if (activeHubTab === 'cooc') runCoocOrStrongAnalysis();
     else if (activeHubTab === 'numq') runNumqAnalysis();
+    else if (activeHubTab === 'translations' || activeHubTab === 'atlas') renderBody();
   });
 
   overlay.querySelector('#vs-hub-tabs')?.addEventListener('click', (ev) => {
@@ -441,6 +446,8 @@ export function openVisualStudioModal({
   function syncHeaderSubtitle() {
     if (!subtitleEl) return;
     const staticTitles = {
+      translations: 'Comparador de Traduções Versículo a Versículo',
+      atlas: 'Atlas Estatístico & Calculadora de Distâncias Bíblicas',
       feasts: 'Calendário Agrícola, Festas de Lv 23 e Sacrifícios',
       converter: 'Conversor de Pesos, Medidas, Moedas e Vigílias',
       harmony: 'Harmonia Sinótica Visual (4 Evangelhos)',
@@ -1270,6 +1277,24 @@ export function openVisualStudioModal({
     runPluginCleanup();
     syncHeaderSubtitle();
 
+    if (activeHubTab === 'translations') {
+      activePluginCleanup = renderTranslationsTab(bodyEl, {
+        selectedBiblePath,
+        initialBook: selectedBook,
+        initialChapter: selectedChapter,
+        onNavigateVerse: navigateFromPlugin
+      });
+      return;
+    }
+    if (activeHubTab === 'atlas') {
+      activePluginCleanup = renderAtlasTab(bodyEl, {
+        selectedBiblePath,
+        initialBook: selectedBook,
+        initialChapter: selectedChapter,
+        onNavigateVerse: navigateFromPlugin
+      });
+      return;
+    }
     if (activeHubTab === 'feasts') { renderFeastsTab(bodyEl, { onNavigateVerse: navigateFromPlugin }); return; }
     if (activeHubTab === 'converter') { renderConverterTab(bodyEl, { onNavigateVerse: navigateFromPlugin }); return; }
     if (activeHubTab === 'harmony') { renderHarmonyTab(bodyEl, { onNavigateVerse: navigateFromPlugin }); return; }
@@ -1409,7 +1434,10 @@ export function openVisualStudioModal({
 
   ensureBookAndChapterOptions().then(() => {
     if (destroyed) return;
-    const pluginTabs = ['feasts', 'converter', 'harmony', 'parables', 'miracles', 'names', 'prophecies', 'kings'];
+    const pluginTabs = [
+      'translations', 'atlas', 'feasts', 'converter', 'harmony',
+      'parables', 'miracles', 'names', 'prophecies', 'kings'
+    ];
     if (!pluginTabs.includes(activeHubTab)) renderBody();
     if (activeHubTab === 'words' && getSelectedBible()) runAnalysis();
     else if (activeHubTab === 'compare' && getSelectedBible()) runCompareAnalysis();
