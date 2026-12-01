@@ -18,6 +18,7 @@ function bindCoocModeDelegation() {
     const host = document.getElementById('vs-cooc-viz-host');
     if (host && lastCoocData) {
       host.innerHTML = buildCoocVizInnerHtml(lastCoocData, lastSelectedKey);
+      host.dispatchEvent(new CustomEvent('vs-cooc-viz-updated', { bubbles: true }));
     }
   });
 }
@@ -47,11 +48,7 @@ export function ensureVisualCooccurrenceStyles() {
       font-size: 13.5px;
       font-weight: 600;
     }
-    .vs-cooc-bar-list {
-      display: flex;
-      flex-direction: column;
-      gap: 7px;
-    }
+    .vs-cooc-bar-list { display: flex; flex-direction: column; gap: 7px; }
     .vs-cooc-bar-row {
       display: grid;
       grid-template-columns: minmax(95px, 145px) 1fr auto;
@@ -77,12 +74,7 @@ export function ensureVisualCooccurrenceStyles() {
       background: rgba(128, 128, 128, 0.16);
       overflow: hidden;
     }
-    .vs-cooc-fill {
-      display: block;
-      height: 100%;
-      border-radius: 999px;
-      min-width: 4px;
-    }
+    .vs-cooc-fill { display: block; height: 100%; border-radius: 999px; min-width: 4px; }
     .vs-cooc-orbit-tier {
       padding: 10px 11px;
       border-radius: 11px;
@@ -116,9 +108,7 @@ export function ensureVisualCooccurrenceStyles() {
       background: var(--bg-app, #f7f5f0);
       padding: 8px;
     }
-    [data-theme="dark"] .vs-cooc-svg-wrap {
-      background: #11161d;
-    }
+    [data-theme="dark"] .vs-cooc-svg-wrap { background: #11161d; }
   `;
   document.head.appendChild(style);
 }
@@ -232,15 +222,15 @@ function buildCoocRadialSvgInner(data, selectedKey) {
     const dist = 148 - strength * 42;
     const x = CX + Math.cos(angle) * dist;
     const y = CY + Math.sin(angle) * dist;
-    const r = 18 + strength * 12;
+    const r = 19 + strength * 12;
     const isSel = selectedKey && n.key === selectedKey;
 
-    lines.push(`<line x1="${CX}" y1="${CY}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" stroke="${isSel ? '#e11d48' : '#2563eb'}" stroke-opacity="${(0.25 + strength * 0.55).toFixed(2)}" stroke-width="${(1.2 + strength * 2.8).toFixed(1)}"></line>`);
+    lines.push(`<line x1="${CX}" y1="${CY}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" stroke="${isSel ? '#e11d48' : '#2563eb'}" stroke-opacity="${(0.25 + strength * 0.55).toFixed(2)}" stroke-width="${(1.2 + strength * 2.8).toFixed(1)}" style="pointer-events:none;"></line>`);
     nodes.push(`
-      <g data-cooc-node="${escapeHtml(n.key)}" style="cursor:pointer;">
-        <circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${r.toFixed(1)}" fill="${isSel ? '#e11d48' : '#0d9488'}" fill-opacity="0.9" stroke="var(--bg-surface,#fff)" stroke-width="${isSel ? '2.5' : '1.5'}"></circle>
-        <text x="${x.toFixed(1)}" y="${(y - 1).toFixed(1)}" text-anchor="middle" font-size="10.5" font-weight="800" fill="#ffffff">${escapeHtml(n.label.slice(0, 12))}</text>
-        <text x="${x.toFixed(1)}" y="${(y + 10).toFixed(1)}" text-anchor="middle" font-size="9" fill="#ffffff" opacity="0.9">${n.count}×</text>
+      <g data-cooc-node="${escapeHtml(n.key)}" pointer-events="all" style="cursor:pointer;">
+        <circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${r.toFixed(1)}" fill="${isSel ? '#e11d48' : '#0d9488'}" fill-opacity="0.92" stroke="var(--bg-surface,#fff)" stroke-width="${isSel ? '2.5' : '1.5'}"></circle>
+        <text x="${x.toFixed(1)}" y="${(y - 1).toFixed(1)}" text-anchor="middle" font-size="10.5" font-weight="800" fill="#ffffff" style="pointer-events:none;">${escapeHtml(n.label.slice(0, 12))}</text>
+        <text x="${x.toFixed(1)}" y="${(y + 10).toFixed(1)}" text-anchor="middle" font-size="9" fill="#ffffff" opacity="0.92" style="pointer-events:none;">${n.count}×</text>
       </g>
     `);
   });
