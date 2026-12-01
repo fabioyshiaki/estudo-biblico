@@ -31,8 +31,7 @@ import {
   buildWordCloudHtml,
   buildBarChartHtml,
   buildWordsTableHtml,
-  buildWordDetailPanelHtml,
-  buildRoadmapTabHtml
+  buildWordDetailPanelHtml
 } from './visual-studio-renderers.js';
 import {
   CANON_CHAPTER_COUNTS,
@@ -75,20 +74,12 @@ import {
 } from './visual-studio-numq.js';
 import { renderConverterTab } from './visual-studio-converter.js';
 import { renderFeastsTab } from './visual-studio-feasts.js';
-import { renderSentimentTab } from './visual-studio-sentiment.js';
-import { renderCompassTab } from './visual-studio-compass.js';
 import { renderHarmonyTab } from './visual-studio-harmony.js';
-import { renderBriefingTab } from './visual-studio-briefing.js';
-import { renderTrailsTab } from './visual-studio-trails.js';
-import { renderEnigmasTab } from './visual-studio-enigmas.js';
-import { renderEvolutionTab } from './visual-studio-evolution.js';
 import { renderParablesTab } from './visual-studio-parables.js';
 import { renderMiraclesTab } from './visual-studio-miracles.js';
 import { renderNamesTab } from './visual-studio-names.js';
 import { renderPropheciesTab } from './visual-studio-prophecies.js';
 import { renderKingsTab } from './visual-studio-kings.js';
-import { renderPaulTab } from './visual-studio-paul.js';
-import { renderDiscipleshipTab } from './visual-studio-discipleship.js';
 
 let activeModalClose = null;
 
@@ -160,10 +151,9 @@ export function openVisualStudioModal({
   const defaultBible = store.getActiveBible() || bibles[0] || null;
 
   const VALID_TABS = [
-    'words', 'arcs', 'compare', 'xray', 'cooc', 'numq', 'sentiment',
-    'briefing', 'harmony', 'parables', 'miracles', 'names', 'prophecies',
-    'kings', 'paul', 'discipleship', 'compass', 'trails', 'enigmas',
-    'evolution', 'feasts', 'converter', 'roadmap'
+    'words', 'arcs', 'compare', 'xray', 'cooc', 'numq',
+    'harmony', 'parables', 'miracles', 'names', 'prophecies',
+    'kings', 'feasts', 'converter'
   ];
   let activeHubTab = VALID_TABS.includes(initialTab) ? initialTab : 'words';
   let selectedBiblePath = defaultBible ? defaultBible.path : '';
@@ -298,23 +288,14 @@ export function openVisualStudioModal({
       <button type="button" class="vs-hub-tab" data-vs-tab="xray">&#128218; Biblioteca</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="cooc">&#128376;&#65039; Conexões</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="numq">&#128290; Números &amp; Perguntas</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="sentiment">&#128200; Sismógrafo</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="briefing">&#128203; Briefing</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="harmony">&#128214; Harmonia</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="parables">&#127806; Parábolas</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="miracles">&#10024; Milagres</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="names">&#128081; Nomes</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="prophecies">&#128220; Profecias</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="kings">&#9812; Reis</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="paul">&#9973; Paulo</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="discipleship">&#128737;&#65039; Discipulado</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="compass">&#129517; Bússola</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="trails">&#128506;&#65039; Trilhas</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="enigmas">&#10067; Enigmas</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="evolution">&#127793; Evolução</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="feasts">&#128197; Festas</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="converter">&#128207; Medidas</button>
-      <button type="button" class="vs-hub-tab is-soon" data-vs-tab="roadmap">&#129513; Próximos</button>
     </nav>
 
     <main class="vs-body" id="vs-body"></main>
@@ -425,7 +406,6 @@ export function openVisualStudioModal({
     else if (activeHubTab === 'xray') runXrayAnalysis();
     else if (activeHubTab === 'cooc') runCoocOrStrongAnalysis();
     else if (activeHubTab === 'numq') runNumqAnalysis();
-    else if (activeHubTab === 'sentiment' || activeHubTab === 'briefing') renderBody();
   });
 
   overlay.querySelector('#vs-hub-tabs')?.addEventListener('click', (ev) => {
@@ -453,11 +433,7 @@ export function openVisualStudioModal({
       btn.classList.toggle('is-active', btn.getAttribute('data-vs-tab') === activeHubTab);
     });
     if (reanalyzeBtn) {
-      const staticTabs = [
-        'roadmap', 'feasts', 'converter', 'compass', 'harmony', 'trails',
-        'enigmas', 'evolution', 'parables', 'miracles', 'names',
-        'prophecies', 'kings', 'paul', 'discipleship'
-      ];
+      const staticTabs = ['feasts', 'converter', 'harmony', 'parables', 'miracles', 'names', 'prophecies', 'kings'];
       reanalyzeBtn.style.display = staticTabs.includes(activeHubTab) ? 'none' : '';
     }
   }
@@ -467,19 +443,12 @@ export function openVisualStudioModal({
     const staticTitles = {
       feasts: 'Calendário Agrícola, Festas de Lv 23 e Sacrifícios',
       converter: 'Conversor de Pesos, Medidas, Moedas e Vigílias',
-      compass: 'Bússola de Tensões Teológicas',
       harmony: 'Harmonia Sinótica Visual (4 Evangelhos)',
-      briefing: 'Briefing de 60 Segundos — Panorama do Livro',
-      trails: 'Trilhas Guiadas de Leitura Temática',
-      enigmas: 'Passagens Enigmáticas & Questões em Aberto',
-      evolution: 'Rastreador de Evolução Conceitual (Teologia Bíblica)',
       parables: 'Mapa das Parábolas de Jesus',
       miracles: 'Matriz dos Milagres de Jesus',
       names: 'Nomes e Títulos de Deus e de Cristo',
       prophecies: 'Profecias Messiânicas & Cumprimentos (AT → NT)',
-      kings: 'Reis de Israel e Judá & Profetas Contemporâneos',
-      paul: 'Viagens Missionárias do Apóstolo Paulo',
-      discipleship: 'Quadros de Discipulado e Ética do NT'
+      kings: 'Reis de Israel e Judá & Profetas Contemporâneos'
     };
     if (staticTitles[activeHubTab]) {
       subtitleEl.textContent = staticTitles[activeHubTab];
@@ -502,7 +471,6 @@ export function openVisualStudioModal({
     if (!bible) { subtitleEl.textContent = 'Nenhuma Bíblia configurada'; return; }
     const bLbl = getPreferredBibleLabel(bible);
 
-    if (activeHubTab === 'sentiment') { subtitleEl.textContent = `${bLbl} • Sismógrafo Emocional e Narrativo`; return; }
     if (activeHubTab === 'numq') {
       subtitleEl.textContent = numqSubMode === 'questions' ? `${bLbl} • Radar de Perguntas Retóricas` : `${bLbl} • Dashboard de Números Bíblicos`;
       return;
@@ -1302,43 +1270,17 @@ export function openVisualStudioModal({
     runPluginCleanup();
     syncHeaderSubtitle();
 
-    if (activeHubTab === 'roadmap') { bodyEl.innerHTML = buildRoadmapTabHtml(); return; }
     if (activeHubTab === 'feasts') { renderFeastsTab(bodyEl, { onNavigateVerse: navigateFromPlugin }); return; }
     if (activeHubTab === 'converter') { renderConverterTab(bodyEl, { onNavigateVerse: navigateFromPlugin }); return; }
-    if (activeHubTab === 'compass') { renderCompassTab(bodyEl, { onNavigateVerse: navigateFromPlugin }); return; }
     if (activeHubTab === 'harmony') { renderHarmonyTab(bodyEl, { onNavigateVerse: navigateFromPlugin }); return; }
     if (activeHubTab === 'parables') { renderParablesTab(bodyEl, { onNavigateVerse: navigateFromPlugin }); return; }
     if (activeHubTab === 'miracles') { renderMiraclesTab(bodyEl, { onNavigateVerse: navigateFromPlugin }); return; }
     if (activeHubTab === 'prophecies') { renderPropheciesTab(bodyEl, { onNavigateVerse: navigateFromPlugin }); return; }
     if (activeHubTab === 'kings') { renderKingsTab(bodyEl, { onNavigateVerse: navigateFromPlugin }); return; }
-    if (activeHubTab === 'paul') { renderPaulTab(bodyEl, { onNavigateVerse: navigateFromPlugin }); return; }
-    if (activeHubTab === 'discipleship') { renderDiscipleshipTab(bodyEl, { onNavigateVerse: navigateFromPlugin }); return; }
     if (activeHubTab === 'names') {
       renderNamesTab(bodyEl, {
         onNavigateVerse: navigateFromPlugin,
         onLookupDictionary: lookupFromPlugin
-      });
-      return;
-    }
-    if (activeHubTab === 'trails') { renderTrailsTab(bodyEl, { onNavigateVerse: navigateFromPlugin }); return; }
-    if (activeHubTab === 'enigmas') { renderEnigmasTab(bodyEl, { onNavigateVerse: navigateFromPlugin }); return; }
-    if (activeHubTab === 'evolution') { renderEvolutionTab(bodyEl, { onNavigateVerse: navigateFromPlugin }); return; }
-    if (activeHubTab === 'briefing') {
-      activePluginCleanup = renderBriefingTab(bodyEl, {
-        selectedBiblePath,
-        initialBook: selectedBook,
-        onNavigateVerse: navigateFromPlugin,
-        onOpenWordsForBook: jumpToWordsForBook,
-        onOpenArcsForBook: jumpToArcsForBook
-      });
-      return;
-    }
-    if (activeHubTab === 'sentiment') {
-      activePluginCleanup = renderSentimentTab(bodyEl, {
-        selectedBiblePath,
-        initialBook: selectedBook,
-        onBibleChange: (p) => { selectedBiblePath = p; },
-        onNavigateVerse: navigateFromPlugin
       });
       return;
     }
@@ -1467,11 +1409,7 @@ export function openVisualStudioModal({
 
   ensureBookAndChapterOptions().then(() => {
     if (destroyed) return;
-    const pluginTabs = [
-      'feasts', 'converter', 'sentiment', 'compass', 'harmony', 'briefing',
-      'trails', 'enigmas', 'evolution', 'parables', 'miracles', 'names',
-      'prophecies', 'kings', 'paul', 'discipleship'
-    ];
+    const pluginTabs = ['feasts', 'converter', 'harmony', 'parables', 'miracles', 'names', 'prophecies', 'kings'];
     if (!pluginTabs.includes(activeHubTab)) renderBody();
     if (activeHubTab === 'words' && getSelectedBible()) runAnalysis();
     else if (activeHubTab === 'compare' && getSelectedBible()) runCompareAnalysis();
