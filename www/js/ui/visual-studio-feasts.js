@@ -1,18 +1,134 @@
-import { escapeHtml } from './visual-studio-renderers.js';
+import { store } from '../core/store.js';
+import { getBookName, formatReference } from '../core/canon.js';
+import { getAdapterForModule } from '../formats/format-registry.js';
+import {
+  CANON_BOOK_GROUPS,
+  getBookGroupById,
+  normalizeWordKey
+} from '../formats/analytics-service.js';
+import { escapeHtml, formatIntBr } from './visual-studio-renderers.js';
 
 const JEWISH_MONTHS = [
-  { num: 1, name: 'Nisã (Abibe)', modern: 'Mar–Abr', season: 'Primavera', agri: 'Colheita da cevada', color: '#059669', feasts: ['Páscoa (14)', 'Pães Asmos (15–21)', 'Primícias (16)'], ref: { book: 3, ch: 23, v: 5, label: 'Lv 23:5–14' } },
-  { num: 2, name: 'Iar (Zive)', modern: 'Abr–Mai', season: 'Primavera', agri: 'Fim das chuvas tardias', color: '#10b981', feasts: ['Segunda Páscoa (14)'], ref: { book: 4, ch: 9, v: 11, label: 'Nm 9:11' } },
-  { num: 3, name: 'Sivã', modern: 'Mai–Jun', season: 'Verão (seco)', agri: 'Colheita do trigo', color: '#0d9488', feasts: ['Pentecostes / Semanas (6)'], ref: { book: 3, ch: 23, v: 15, label: 'Lv 23:15–21' } },
-  { num: 4, name: 'Tamuz', modern: 'Jun–Jul', season: 'Verão (seco)', agri: 'Primeiros figos e uvas', color: '#d97706', feasts: [], ref: { book: 26, ch: 8, v: 14, label: 'Ez 8:14' } },
-  { num: 5, name: 'Abe', modern: 'Jul–Ago', season: 'Verão (seco)', agri: 'Vindima (uvas)', color: '#ea580c', feasts: [], ref: { book: 15, ch: 7, v: 9, label: 'Ed 7:9' } },
-  { num: 6, name: 'Elul', modern: 'Ago–Set', season: 'Verão (seco)', agri: 'Colheita de tâmaras e figos', color: '#f59e0b', feasts: [], ref: { book: 16, ch: 6, v: 15, label: 'Ne 6:15' } },
-  { num: 7, name: 'Tisri (Etanim)', modern: 'Set–Out', season: 'Outono', agri: 'Colheita de azeitonas; início da aragem', color: '#e11d48', feasts: ['Trombetas (1)', 'Dia da Expiação (10)', 'Tabernáculos (15–21)'], ref: { book: 3, ch: 23, v: 24, label: 'Lv 23:24–43' } },
-  { num: 8, name: 'Hesvã (Bul)', modern: 'Out–Nov', season: 'Outono', agri: 'Chuvas temporãs; plantio de trigo', color: '#7c3aed', feasts: [], ref: { book: 11, ch: 6, v: 38, label: '1Rs 6:38' } },
-  { num: 9, name: 'Quisleu', modern: 'Nov–Dez', season: 'Inverno (chuvoso)', agri: 'Chuvas de inverno', color: '#4f46e5', feasts: ['Dedicação / Hanukkah (25)'], ref: { book: 43, ch: 10, v: 22, label: 'Jo 10:22' } },
-  { num: 10, name: 'Tebete', modern: 'Dez–Jan', season: 'Inverno (chuvoso)', agri: 'Mês mais frio; crescimento dos cereais', color: '#2563eb', feasts: [], ref: { book: 17, ch: 2, v: 16, label: 'Et 2:16' } },
-  { num: 11, name: 'Sebate', modern: 'Jan–Fev', season: 'Inverno (chuvoso)', agri: 'Florescimento das amendoeiras', color: '#0284c7', feasts: [], ref: { book: 38, ch: 1, v: 7, label: 'Zc 1:7' } },
-  { num: 12, name: 'Adar', modern: 'Fev–Mar', season: 'Inverno/Primavera', agri: 'Colheita do linho e cítricos', color: '#0891b2', feasts: ['Purim (14–15)'], ref: { book: 17, ch: 9, v: 21, label: 'Et 9:21' } }
+  {
+    num: 1, civilNum: 7, name: 'Nisã (Abibe)', modern: 'Mar–Abr', season: 'Primavera',
+    climate: 'Fim das chuvas tardias; degelo do Hermom enche o Jordão',
+    agri: 'Colheita da cevada e linho', color: '#059669',
+    feasts: ['Páscoa (14)', 'Pães Asmos (15–21)', 'Primícias (16)'],
+    ntFulfillment: 'Crucificação de Cristo (Cordeiro Pascal), sepultamento sem pecado e Ressurreição (Primícias — 1Co 15:20).',
+    events: 'Êxodo do Egito (Êx 12); travessia do Jordão (Js 4:19); início da viagem de Esdras (Ed 7:9).',
+    ref: { book: 3, ch: 23, v: 5, label: 'Lv 23:5–14' },
+    searchRegex: /\b(?:nis[ãa]|abibe|primeiro\s+m[eê]s|m[eê]s\s+primeiro|p[áa]scoa|p[ãa]es\s+asmos|p[ãa]es\s+[áa]zimos)\b/i
+  },
+  {
+    num: 2, civilNum: 8, name: 'Iar (Zive)', modern: 'Abr–Mai', season: 'Primavera',
+    climate: 'Início da estação seca; tempo ameno',
+    agri: 'Fim da colheita da cevada; início do trigo', color: '#10b981',
+    feasts: ['Segunda Páscoa (14)'],
+    ntFulfillment: 'Ascensão de Jesus (40 dias após a Páscoa — At 1:3–9).',
+    events: 'Início do Dilúvio (Gn 7:11); início da construção do Templo por Salomão (1Rs 6:1) e por Zorobabel (Ed 3:8).',
+    ref: { book: 4, ch: 9, v: 11, label: 'Nm 9:11' },
+    searchRegex: /\b(?:iar|zive|segundo\s+m[eê]s|m[eê]s\s+segundo)\b/i
+  },
+  {
+    num: 3, civilNum: 9, name: 'Sivã', modern: 'Mai–Jun', season: 'Verão (seco)',
+    climate: 'Calor seco; ausência de chuvas',
+    agri: 'Colheita do trigo e primeiros figos', color: '#0d9488',
+    feasts: ['Pentecostes / Semanas (6)'],
+    ntFulfillment: 'Derramamento do Espírito Santo e nascimento da Igreja (At 2:1–4).',
+    events: 'Chegada de Israel ao Monte Sinai (Êx 19:1); decreto de Mardoqueu em favor dos judeus (Et 8:9).',
+    ref: { book: 3, ch: 23, v: 15, label: 'Lv 23:15–21' },
+    searchRegex: /\b(?:siv[ãa]|terceiro\s+m[eê]s|m[eê]s\s+terceiro|pentecostes|festa\s+das\s+semanas)\b/i
+  },
+  {
+    num: 4, civilNum: 10, name: 'Tamuz', modern: 'Jun–Jul', season: 'Verão (seco)',
+    climate: 'Calor intenso; orvalho noturno',
+    agri: 'Amadurecimento das primeiras uvas e figos', color: '#d97706',
+    feasts: [],
+    ntFulfillment: '—',
+    events: 'Quebra dos muros de Jerusalém por Nabucodonosor (Jr 39:2; 52:6); visão de Ezequiel junto ao rio Quebar (Ez 1:1).',
+    ref: { book: 26, ch: 8, v: 14, label: 'Ez 8:14' },
+    searchRegex: /\b(?:tamuz|quarto\s+m[eê]s|m[eê]s\s+quarto)\b/i
+  },
+  {
+    num: 5, civilNum: 11, name: 'Abe', modern: 'Jul–Ago', season: 'Verão (seco)',
+    climate: 'Mês mais quente e seco do ano',
+    agri: 'Vindima (colheita principal de uvas)', color: '#ea580c',
+    feasts: [],
+    ntFulfillment: '—',
+    events: 'Morte de Arão no monte Hor (Nm 33:38); destruição do Templo de Salomão (2Rs 25:8); chegada de Esdras a Jerusalém (Ed 7:8).',
+    ref: { book: 15, ch: 7, v: 9, label: 'Ed 7:9' },
+    searchRegex: /\b(?:quinto\s+m[eê]s|m[eê]s\s+quinto)\b/i
+  },
+  {
+    num: 6, civilNum: 12, name: 'Elul', modern: 'Ago–Set', season: 'Verão (seco)',
+    climate: 'Quente e seco; noites começam a refrescar',
+    agri: 'Colheita de tâmaras, romãs e figos de verão', color: '#f59e0b',
+    feasts: [],
+    ntFulfillment: '—',
+    events: 'Conclusão dos muros de Jerusalém por Neemias em 52 dias (Ne 6:15); retomada da obra do Templo com Ageu (Ag 1:15).',
+    ref: { book: 16, ch: 6, v: 15, label: 'Ne 6:15' },
+    searchRegex: /\b(?:elul|sexto\s+m[eê]s|m[eê]s\s+sexto)\b/i
+  },
+  {
+    num: 7, civilNum: 1, name: 'Tisri (Etanim)', modern: 'Set–Out', season: 'Outono',
+    climate: 'Transição para o outono; primeiras nuvens',
+    agri: 'Colheita de azeitonas; início da aragem', color: '#e11d48',
+    feasts: ['Trombetas (1)', 'Dia da Expiação (10)', 'Tabernáculos (15–21)'],
+    ntFulfillment: 'Aponta para a volta de Cristo (trombeta), purificação definitiva (Hb 9) e habitação eterna de Deus com os homens (Ap 21:3).',
+    events: 'Dedicação do Templo de Salomão (1Rs 8:2); leitura pública da Lei por Esdras (Ne 8:1–18); Jesus clama sobre a água viva (Jo 7:37).',
+    ref: { book: 3, ch: 23, v: 24, label: 'Lv 23:24–43' },
+    searchRegex: /\b(?:tisri|etanim|s[eé]timo\s+m[eê]s|m[eê]s\s+s[eé]timo|trombetas|expia[çc][ãa]o|tabern[áa]culos|cabanas)\b/i
+  },
+  {
+    num: 8, civilNum: 2, name: 'Hesvã (Bul)', modern: 'Out–Nov', season: 'Outono',
+    climate: 'Início das chuvas temporãs (outono)',
+    agri: 'Plantio de trigo e cevada', color: '#7c3aed',
+    feasts: [],
+    ntFulfillment: '—',
+    events: 'Conclusão do Templo de Salomão após 7 anos (1Rs 6:38); festa alternativa criada por Jeroboão I em Betel (1Rs 12:32).',
+    ref: { book: 11, ch: 6, v: 38, label: '1Rs 6:38' },
+    searchRegex: /\b(?:hesv[ãa]|bul|oitavo\s+m[eê]s|m[eê]s\s+oitavo)\b/i
+  },
+  {
+    num: 9, civilNum: 3, name: 'Quisleu', modern: 'Nov–Dez', season: 'Inverno (chuvoso)',
+    climate: 'Frio e chuvoso',
+    agri: 'Crescimento inicial dos cereais de inverno', color: '#4f46e5',
+    feasts: ['Dedicação / Hanukkah (25)'],
+    ntFulfillment: 'Jesus ensina no pórtico de Salomão durante a Festa da Dedicação declarando-se um com o Pai (Jo 10:22–30).',
+    events: 'Rei Jeoaquim queima o rolo de Jeremias (Jr 36:9,22); Neemias recebe notícias de Jerusalém em Susã (Ne 1:1).',
+    ref: { book: 43, ch: 10, v: 22, label: 'Jo 10:22' },
+    searchRegex: /\b(?:quisleu|nono\s+m[eê]s|m[eê]s\s+nono|festa\s+da\s+dedica[çc][ãa]o)\b/i
+  },
+  {
+    num: 10, civilNum: 4, name: 'Tebete', modern: 'Dez–Jan', season: 'Inverno (chuvoso)',
+    climate: 'Mês mais frio; neve ocasional em Jerusalém',
+    agri: 'Chuvas fortes sustentam as lavouras', color: '#2563eb',
+    feasts: [],
+    ntFulfillment: '—',
+    events: 'Início do cerco final de Nabucodonosor a Jerusalém (2Rs 25:1; Ez 24:1); Ester é levada ao palácio de Assuero (Et 2:16).',
+    ref: { book: 17, ch: 2, v: 16, label: 'Et 2:16' },
+    searchRegex: /\b(?:tebete|d[eé]cimo\s+m[eê]s|m[eê]s\s+d[eé]cimo)\b/i
+  },
+  {
+    num: 11, civilNum: 5, name: 'Sebate', modern: 'Jan–Fev', season: 'Inverno (chuvoso)',
+    climate: 'Frio e chuvas contínuas',
+    agri: 'Florescimento das amendoeiras', color: '#0284c7',
+    feasts: [],
+    ntFulfillment: '—',
+    events: 'Discursos finais de Moisés em Deuteronômio (Dt 1:3); oito visões noturnas do profeta Zacarias (Zc 1:7).',
+    ref: { book: 38, ch: 1, v: 7, label: 'Zc 1:7' },
+    searchRegex: /\b(?:sebate|und[eé]cimo\s+m[eê]s|d[eé]cimo\s+primeiro\s+m[eê]s)\b/i
+  },
+  {
+    num: 12, civilNum: 6, name: 'Adar', modern: 'Fev–Mar', season: 'Inverno / Primavera',
+    climate: 'Chuvas tardias; transição para a primavera',
+    agri: 'Colheita de cítricos e preparação da cevada', color: '#0891b2',
+    feasts: ['Purim (14–15)'],
+    ntFulfillment: 'Celebra a providência fiel de Deus preservando a linhagem pela qual viria o Messias.',
+    events: 'Conclusão do Segundo Templo (Ed 6:15); livramento dos judeus e instituição de Purim (Et 9:1–22).',
+    ref: { book: 17, ch: 9, v: 21, label: 'Et 9:21' },
+    searchRegex: /\b(?:adar|duod[eé]cimo\s+m[eê]s|d[eé]cimo\s+segundo\s+m[eê]s|purim)\b/i
+  }
 ];
 
 const FIVE_OFFERINGS = [
@@ -36,12 +152,163 @@ function buildRingSegmentPath(cx, cy, rOuter, rInner, startDeg, endDeg) {
   return `M ${p1.x.toFixed(1)} ${p1.y.toFixed(1)} A ${rOuter} ${rOuter} 0 0 0 ${p2.x.toFixed(1)} ${p2.y.toFixed(1)} L ${p3.x.toFixed(1)} ${p3.y.toFixed(1)} A ${rInner} ${rInner} 0 0 1 ${p4.x.toFixed(1)} ${p4.y.toFixed(1)} Z`;
 }
 
+function extractPlainVerse(verseObj) {
+  if (!verseObj) return '';
+  const rawHtml = String(verseObj.html || verseObj.text || '').trim();
+  if (!rawHtml) return '';
+  return rawHtml
+    .replace(/<(?:span|a|button)\b[^>]*\bdata-(?:strong|morph|ln|bdb|twot|gk|hgk)\b[^>]*>[\s\S]*?<\/(?:span|a|button)>/gi, '')
+    .replace(/<button\b[^>]*class="[^"]*v-fn-btn[^"]*"[^>]*>[\s\S]*?<\/button>/gi, '')
+    .replace(/<sup\b[^>]*>[\s\S]*?<\/sup>/gi, '')
+    .replace(/<br\s*\/?>/gi, ' ')
+    .replace(/<\/?(?:p|div|li|h[1-6]|tr|td|th)\b[^>]*>/gi, ' ')
+    .replace(/<[^>]*>/g, '')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function buildGroupOptgroupsHtml(selectedId) {
+  const byCat = new Map();
+  for (const g of CANON_BOOK_GROUPS) {
+    if (!byCat.has(g.category)) byCat.set(g.category, []);
+    byCat.get(g.category).push(g);
+  }
+  return Array.from(byCat.entries()).map(([cat, list]) => `
+    <optgroup label="${escapeHtml(cat)}">
+      ${list.map((g) => `<option value="${escapeHtml(g.id)}" ${g.id === selectedId ? 'selected' : ''}>${escapeHtml(g.label)}</option>`).join('')}
+    </optgroup>
+  `).join('');
+}
+
 export function renderFeastsTab(containerEl, { onNavigateVerse = null } = {}) {
-  if (!containerEl) return;
+  if (!containerEl) return () => {};
 
   let selectedMonthNum = 1;
+  let searchScopeType = 'group'; // 'all' | 'group' | 'book'
+  let searchGroupId = 'pentateuch';
+  let searchBook = 2; // Êxodo
+  let searchMonthFilter = 1; // 0 = Todos os meses, 1..12 = mês específico
+
+  let searching = false;
+  let searchProgress = { done: 0, total: 1, percent: 0 };
+  let searchResults = null;
+  let searchAbort = null;
+  let searchSeq = 0;
+  let destroyed = false;
+
+  function cancelSearch() {
+    if (searchAbort) {
+      try { searchAbort.abort(); } catch (err) { /* noop */ }
+      searchAbort = null;
+    }
+    searching = false;
+  }
+
+  async function runCalendarSearch() {
+    const bible = store.getActiveBible() || store.getBibles()[0] || null;
+    if (!bible || destroyed) return;
+    const adapter = getAdapterForModule(bible);
+    if (!adapter) return;
+
+    cancelSearch();
+    const seq = ++searchSeq;
+    searchAbort = new AbortController();
+    const signal = searchAbort.signal;
+    searching = true;
+    searchResults = [];
+    searchProgress = { done: 0, total: 1, percent: 0 };
+    render();
+
+    let books = [];
+    if (searchScopeType === 'all') {
+      for (let b = 1; b <= 66; b++) books.push(b);
+    } else if (searchScopeType === 'group') {
+      books = getBookGroupById(searchGroupId).books.slice();
+    } else {
+      books = [searchBook];
+    }
+
+    const monthsToCheck = searchMonthFilter > 0
+      ? JEWISH_MONTHS.filter((m) => m.num === searchMonthFilter)
+      : JEWISH_MONTHS;
+
+    const tasks = [];
+    for (const b of books) {
+      let chs = store.getCachedChapters(bible.path, b);
+      if (!Array.isArray(chs) || !chs.length) {
+        chs = await adapter.getChaptersForBook(bible.path, b).catch(() => []);
+        if (Array.isArray(chs) && chs.length) store.setCachedChapters(bible.path, b, chs);
+      }
+      for (const ch of Array.isArray(chs) ? chs : []) {
+        tasks.push({ book: b, chapter: Number(ch) });
+      }
+    }
+
+    const found = [];
+    const total = Math.max(1, tasks.length);
+    const BATCH = 8;
+
+    for (let i = 0; i < tasks.length; i += BATCH) {
+      if (destroyed || seq !== searchSeq || signal.aborted) return;
+      const batch = tasks.slice(i, i + BATCH);
+      const batchRes = await Promise.all(
+        batch.map((t) =>
+          adapter
+            .getChapterVerses(bible.path, t.book, t.chapter, { showStrongs: false, showMorph: false })
+            .then((verses) => ({ book: t.book, chapter: t.chapter, verses: Array.isArray(verses) ? verses : [] }))
+            .catch(() => ({ book: t.book, chapter: t.chapter, verses: [] }))
+        )
+      );
+
+      if (destroyed || seq !== searchSeq || signal.aborted) return;
+
+      for (const chObj of batchRes) {
+        for (const v of chObj.verses) {
+          const vNum = Number(v && v.verse) || 0;
+          if (!vNum) continue;
+          const plain = extractPlainVerse(v);
+          if (!plain) continue;
+
+          for (const m of monthsToCheck) {
+            if (m.searchRegex.test(plain)) {
+              if (found.length < 120) {
+                found.push({
+                  monthNum: m.num,
+                  monthName: m.name.split(' ')[0],
+                  color: m.color,
+                  book: chObj.book,
+                  chapter: chObj.chapter,
+                  verse: vNum,
+                  ref: formatReference(chObj.book, chObj.chapter, vNum),
+                  snippet: plain.length > 160 ? `${plain.slice(0, 158).trim()}…` : plain
+                });
+              }
+              break;
+            }
+          }
+        }
+      }
+
+      const done = Math.min(tasks.length, i + batch.length);
+      searchProgress = { done, total, percent: Math.round((done / total) * 100) };
+      if (tasks.length > 16) render();
+    }
+
+    if (destroyed || seq !== searchSeq || signal.aborted) return;
+    searching = false;
+    searchAbort = null;
+    searchResults = found;
+    render();
+  }
 
   function render() {
+    if (destroyed || !containerEl) return;
     const sel = JEWISH_MONTHS.find((m) => m.num === selectedMonthNum) || JEWISH_MONTHS[0];
     const CX = 180;
     const CY = 180;
@@ -64,6 +331,11 @@ export function renderFeastsTab(containerEl, { onNavigateVerse = null } = {}) {
       `;
     }).join('');
 
+    const bookOpts = Array.from({ length: 66 }, (_, i) => {
+      const b = i + 1;
+      return `<option value="${b}" ${b === searchBook ? 'selected' : ''}>${escapeHtml(getBookName(b))}</option>`;
+    }).join('');
+
     containerEl.innerHTML = `
       <section class="vs-card">
         <div class="vs-card-head">
@@ -72,29 +344,73 @@ export function renderFeastsTab(containerEl, { onNavigateVerse = null } = {}) {
         </div>
 
         <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:center;justify-content:center;">
-          <svg viewBox="0 0 360 360" style="width:100%;max-width:340px;height:auto;user-select:none;" role="img" aria-label="Roda do Calendário Bíblico">
+          <svg viewBox="0 0 360 360" style="width:100%;max-width:330px;height:auto;user-select:none;" role="img" aria-label="Roda do Calendário Bíblico">
             ${wedgesHtml}
             <circle cx="${CX}" cy="${CY}" r="74" fill="var(--bg-surface, #ffffff)" stroke="var(--border, rgba(0,0,0,0.12))" stroke-width="1.5"></circle>
-            <text x="${CX}" y="${CY - 12}" text-anchor="middle" font-size="11" font-weight="700" fill="var(--text-muted, #626d7a)">MÊS ${sel.num}</text>
+            <text x="${CX}" y="${CY - 12}" text-anchor="middle" font-size="11" font-weight="700" fill="var(--text-muted, #626d7a)">MÊS ${sel.num} (CIV. ${sel.civilNum})</text>
             <text x="${CX}" y="${CY + 6}" text-anchor="middle" font-size="14" font-weight="900" fill="${sel.color}">${escapeHtml(sel.name.split(' ')[0])}</text>
             <text x="${CX}" y="${CY + 22}" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--text-muted, #626d7a)">${escapeHtml(sel.modern)}</text>
           </svg>
 
-          <div style="flex:1;min-width:240px;display:flex;flex-direction:column;gap:8px;padding:12px;border-radius:12px;border:1.5px solid ${sel.color};background:var(--bg-app, #f7f5f0);">
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
-              <strong style="font-size:16px;color:${sel.color};">${sel.num}º Mês — ${escapeHtml(sel.name)}</strong>
+          <div style="flex:1;min-width:250px;display:flex;flex-direction:column;gap:7px;padding:12px;border-radius:12px;border:1.5px solid ${sel.color};background:var(--bg-app, #f7f5f0);">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+              <strong style="font-size:16px;color:${sel.color};">${sel.num}º Mês Religioso (${sel.civilNum}º Civil) — ${escapeHtml(sel.name)}</strong>
               <button type="button" class="vs-chip-btn is-active" data-feast-jump="${sel.ref.book}:${sel.ref.ch}:${sel.ref.v}" style="padding:3px 9px;font-size:11.5px;">${escapeHtml(sel.ref.label)}</button>
             </div>
-            <div style="font-size:12.5px;"><strong>Equivalente moderno:</strong> ${escapeHtml(sel.modern)} (${escapeHtml(sel.season)})</div>
-            <div style="font-size:12.5px;"><strong>Ciclo agrícola:</strong> ${escapeHtml(sel.agri)}</div>
-            <div style="font-size:12.5px;">
-              <strong>Festas neste mês:</strong>
+            <div style="font-size:12.3px;"><strong>Período &amp; Clima:</strong> ${escapeHtml(sel.modern)} (${escapeHtml(sel.season)}) • ${escapeHtml(sel.climate)}</div>
+            <div style="font-size:12.3px;"><strong>Ciclo agrícola:</strong> ${escapeHtml(sel.agri)}</div>
+            <div style="font-size:12.3px;"><strong>Eventos bíblicos neste mês:</strong> ${escapeHtml(sel.events)}</div>
+            <div style="font-size:12.3px;">
+              <strong>Festas:</strong>
               ${sel.feasts.length
-                ? `<div class="vs-seg-row" style="margin-top:5px;">${sel.feasts.map((f) => `<span class="vs-chip-btn" style="padding:3px 8px;font-size:11.5px;border-color:${sel.color};">&#11088; ${escapeHtml(f)}</span>`).join('')}</div>`
+                ? `<div class="vs-seg-row" style="margin-top:4px;">${sel.feasts.map((f) => `<span class="vs-chip-btn" style="padding:2px 8px;font-size:11.2px;border-color:${sel.color};">&#11088; ${escapeHtml(f)}</span>`).join('')}</div>`
                 : '<span style="color:var(--text-muted);">Nenhuma festa solene principal.</span>'}
             </div>
+            ${sel.ntFulfillment !== '—' ? `<div style="font-size:12.2px;padding:7px 9px;border-radius:8px;background:var(--bg-surface,#fff);border-left:3px solid ${sel.color};"><strong>Cumprimento / Eco no NT:</strong> ${escapeHtml(sel.ntFulfillment)}</div>` : ''}
           </div>
         </div>
+      </section>
+
+      <section class="vs-card">
+        <div class="vs-card-title">&#128269; Buscar Eventos por Mês e Escopo na Bíblia</div>
+        <div class="vs-controls-grid">
+          <select class="vs-select" id="vs-feast-s-month" aria-label="Escolher mês">
+            <option value="0" ${searchMonthFilter === 0 ? 'selected' : ''}>Todos os 12 meses</option>
+            ${JEWISH_MONTHS.map((m) => `<option value="${m.num}" ${m.num === searchMonthFilter ? 'selected' : ''}>${m.num}º Mês — ${escapeHtml(m.name)} (${escapeHtml(m.modern)})</option>`).join('')}
+          </select>
+          <div class="vs-seg-row">
+            <button type="button" class="vs-chip-btn${searchScopeType === 'book' ? ' is-active' : ''}" data-feast-stype="book" style="padding:4px 9px;font-size:11.5px;">Livro</button>
+            <button type="button" class="vs-chip-btn${searchScopeType === 'group' ? ' is-active' : ''}" data-feast-stype="group" style="padding:4px 9px;font-size:11.5px;">Coleção</button>
+            <button type="button" class="vs-chip-btn${searchScopeType === 'all' ? ' is-active' : ''}" data-feast-stype="all" style="padding:4px 9px;font-size:11.5px;">Toda a Bíblia</button>
+          </div>
+        </div>
+        <div class="vs-controls-grid">
+          ${searchScopeType === 'book' ? `<select class="vs-select" id="vs-feast-s-book">${bookOpts}</select>` : ''}
+          ${searchScopeType === 'group' ? `<select class="vs-select" id="vs-feast-s-group">${buildGroupOptgroupsHtml(searchGroupId)}</select>` : ''}
+          <button type="button" class="vs-chip-btn is-active" id="vs-feast-s-run" ${searching ? 'disabled' : ''}>&#128269; Pesquisar no Texto</button>
+        </div>
+
+        ${searching ? `
+          <div class="vs-progress-box">
+            <div style="font-size:13px;font-weight:700;">Buscando referências de calendário... (${searchProgress.percent}%)</div>
+            <div class="vs-progress-track"><div class="vs-progress-fill" style="width:${Math.max(4, searchProgress.percent)}%;"></div></div>
+            <button type="button" class="vs-chip-btn" id="vs-feast-s-cancel">Cancelar</button>
+          </div>
+        ` : ''}
+
+        ${!searching && Array.isArray(searchResults) ? `
+          <div style="font-size:12px;font-weight:700;color:var(--text-muted);">${formatIntBr(searchResults.length)} passagem(ns) encontrada(s) — toque para abrir na Bíblia:</div>
+          ${searchResults.length ? `
+            <div class="vs-occ-list">
+              ${searchResults.map((r) => `
+                <button type="button" class="vs-occ-item" data-feast-jump="${r.book}:${r.chapter}:${r.verse}" style="border-left:4px solid ${r.color};">
+                  <span class="vs-occ-ref">${escapeHtml(r.ref)} <span style="font-weight:600;color:${r.color};">• ${escapeHtml(r.monthName)}</span></span>
+                  <span class="vs-occ-snippet">${escapeHtml(r.snippet)}</span>
+                </button>
+              `).join('')}
+            </div>
+          ` : '<div style="font-size:12.5px;color:var(--text-muted);padding:10px 0;">Nenhuma menção a este mês/festa encontrada no escopo escolhido.</div>'}
+        ` : ''}
       </section>
 
       <section class="vs-card">
@@ -117,8 +433,32 @@ export function renderFeastsTab(containerEl, { onNavigateVerse = null } = {}) {
     containerEl.querySelectorAll('[data-feast-month]').forEach((el) => {
       el.addEventListener('click', () => {
         selectedMonthNum = Number(el.getAttribute('data-feast-month')) || 1;
+        searchMonthFilter = selectedMonthNum;
         render();
       });
+    });
+
+    containerEl.querySelector('#vs-feast-s-month')?.addEventListener('change', (ev) => {
+      searchMonthFilter = Number(ev.target.value) || 0;
+    });
+    containerEl.querySelectorAll('[data-feast-stype]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        searchScopeType = btn.getAttribute('data-feast-stype') || 'book';
+        render();
+      });
+    });
+    containerEl.querySelector('#vs-feast-s-book')?.addEventListener('change', (ev) => {
+      searchBook = Number(ev.target.value) || 1;
+    });
+    containerEl.querySelector('#vs-feast-s-group')?.addEventListener('change', (ev) => {
+      searchGroupId = ev.target.value || 'pentateuch';
+    });
+    containerEl.querySelector('#vs-feast-s-run')?.addEventListener('click', () => {
+      runCalendarSearch();
+    });
+    containerEl.querySelector('#vs-feast-s-cancel')?.addEventListener('click', () => {
+      cancelSearch();
+      render();
     });
 
     containerEl.querySelectorAll('[data-feast-jump]').forEach((btn) => {
@@ -132,4 +472,8 @@ export function renderFeastsTab(containerEl, { onNavigateVerse = null } = {}) {
   }
 
   render();
+  return () => {
+    destroyed = true;
+    cancelSearch();
+  };
 }
