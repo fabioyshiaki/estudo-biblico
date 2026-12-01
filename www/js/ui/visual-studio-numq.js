@@ -1,3 +1,4 @@
+import { normalizeWordKey } from '../formats/analytics-service.js';
 import { escapeHtml, formatIntBr } from './visual-studio-renderers.js';
 
 let numGridLimit = 20;
@@ -5,6 +6,13 @@ let numSearchQuery = '';
 let lastRenderedData = null;
 let lastSelectedId = '';
 let delegateBound = false;
+
+const KIND_BADGE = {
+  cardinal: { label: 'Cardinal', color: '#2563eb' },
+  ordinal: { label: 'Ordinal', color: '#7c3aed' },
+  fraction: { label: 'Fração', color: '#0d9488' },
+  multiple: { label: 'Multiplicativo', color: '#d97706' }
+};
 
 function bindNumGridDelegation() {
   if (delegateBound || typeof document === 'undefined') return;
@@ -22,7 +30,10 @@ function bindNumGridDelegation() {
       numSearchQuery = ev.target.value || '';
       refreshNumGridInDom();
       const inp = document.getElementById('vs-num-search-inp');
-      if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
+      if (inp) {
+        inp.focus();
+        inp.setSelectionRange(inp.value.length, inp.value.length);
+      }
     }
   });
 }
@@ -43,7 +54,7 @@ export function ensureVisualNumqStyles() {
   style.textContent = `
     .vs-num-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
       gap: 8px;
     }
     .vs-num-card {
@@ -72,7 +83,7 @@ export function ensureVisualNumqStyles() {
       justify-content: space-between;
       gap: 6px;
     }
-    .vs-num-val { font-size: 16px; font-weight: 900; line-height: 1.1; }
+    .vs-num-val { font-size: 14.5px; font-weight: 900; line-height: 1.15; }
     .vs-num-cnt { font-size: 12px; font-weight: 800; color: var(--accent, #2561a0); white-space: nowrap; }
     .vs-num-track {
       display: block;
@@ -84,7 +95,7 @@ export function ensureVisualNumqStyles() {
     }
     .vs-num-fill { display: block; height: 100%; border-radius: 999px; min-width: 4px; }
     [data-theme="dark"] .vs-num-track { background: rgba(255, 255, 255, 0.12); }
-    .vs-num-sub { font-size: 11px; color: var(--text-muted, #626d7a); }
+    .vs-num-sub { font-size: 11px; color: var(--text-muted, #626d7a); display: flex; align-items: center; justify-content: space-between; gap: 4px; }
     .vs-num-detail {
       border-radius: 14px;
       border: 1.5px solid var(--accent, #2561a0);
@@ -202,13 +213,13 @@ export function buildNumbersSummaryCardsHtml(data) {
         <span class="vs-kpi-sub">em ${formatIntBr(data.totalChapters)} cap(s).</span>
       </div>
       <div class="vs-kpi-card">
-        <span class="vs-kpi-label">Números Diferentes</span>
+        <span class="vs-kpi-label">Numerais Diferentes</span>
         <span class="vs-kpi-value">${formatIntBr(uniqueCount)}</span>
         <span class="vs-kpi-sub">encontrados no escopo</span>
       </div>
       <div class="vs-kpi-card">
         <span class="vs-kpi-label">Mais Frequente</span>
-        <span class="vs-kpi-value" style="font-size:16px;">${topObj ? escapeHtml(topObj.label) : '—'}</span>
+        <span class="vs-kpi-value" style="font-size:15px;">${topObj ? escapeHtml(topObj.label) : '—'}</span>
         <span class="vs-kpi-sub">${topObj ? `${formatIntBr(topObj.count)}× em ${formatIntBr(topObj.verseCount)} vers.` : 'Sem ocorrências'}</span>
       </div>
       <div class="vs-kpi-card">
@@ -226,9 +237,16 @@ function buildNumbersGridInnerHtml(data, selectedId = '') {
     return '<div style="padding:16px;text-align:center;font-size:12.5px;color:var(--text-muted);">Nenhum numeral encontrado neste escopo.</div>';
   }
 
-  const cleanQ = numSearchQuery.replace(/\./g, '').trim();
-  const filtered = cleanQ
-    ? allList.filter((n) => n.id.includes(cleanQ) || n.label.includes(numSearchQuery.trim()))
+  const rawQ = numSearchQuery.trim();
+  const cleanNumQ = rawQ.replace(/\./g, '');
+  const normQ = normalizeWordKey(rawQ);
+
+  const filtered = rawQ
+    ? allList.filter((n) => {
+        if (n.id.includes(cleanNumQ) || n.label.toLowerCase().includes(rawQ.toLowerCase())) return true;
+        if (normQ && normalizeWordKey(`${n.label} ${n.meaning || ''} ${n.kind || ''}`).includes(normQ)) return true;
+        return false;
+      })
     : allList;
 
   const visible = numGridLimit >= 9999 ? filtered : filtered.slice(0, numGridLimit);
@@ -236,7 +254,7 @@ function buildNumbersGridInnerHtml(data, selectedId = '') {
 
   return `
     <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-bottom:8px;">
-      <input type="text" class="vs-select vs-select--compact" id="vs-num-search-inp" value="${escapeHtml(numSearchQuery)}" placeholder="Buscar número (ex: 7, 40, 153)..." style="max-width:210px;" />
+      <input type="text" class="vs-select vs-select--compact" id="vs-num-search-inp" value="${escapeHtml(numSearchQuery)}" placeholder="Buscar (ex: 7, 40, 1º, dobro, metade)..." style="max-width:240px;" />
       <div class="vs-seg-row">
         ${[10, 20, 50, 9999].map((lim) => `
           <button type="button" class="vs-chip-btn${numGridLimit === lim ? ' is-active' : ''}" data-num-limit="${lim}" style="padding:3px 9px;font-size:11.2px;">
@@ -249,6 +267,7 @@ function buildNumbersGridInnerHtml(data, selectedId = '') {
       ${visible.map((n) => {
         const pct = Math.max(4, Math.min(100, Number(((n.count / maxCount) * 100).toFixed(1))));
         const isSel = selectedId && n.id === selectedId;
+        const km = KIND_BADGE[n.kind] || KIND_BADGE.cardinal;
         return `
           <button
             type="button"
@@ -263,10 +282,13 @@ function buildNumbersGridInnerHtml(data, selectedId = '') {
             <span class="vs-num-track">
               <span class="vs-num-fill" style="width:${pct}%;background:${escapeHtml(n.color)};"></span>
             </span>
-            <span class="vs-num-sub">${formatIntBr(n.verseCount)} versículo(s)</span>
+            <span class="vs-num-sub">
+              <span>${formatIntBr(n.verseCount)} vers.</span>
+              ${n.kind && n.kind !== 'cardinal' ? `<span style="font-weight:800;color:${km.color};">${escapeHtml(km.label)}</span>` : ''}
+            </span>
           </button>
         `;
-      }).join('') || '<div style="padding:14px;text-align:center;font-size:12.5px;color:var(--text-muted);grid-column:1/-1;">Número não encontrado neste escopo.</div>'}
+      }).join('') || '<div style="padding:14px;text-align:center;font-size:12.5px;color:var(--text-muted);grid-column:1/-1;">Numeral não encontrado neste escopo.</div>'}
     </div>
   `;
 }
@@ -280,16 +302,18 @@ export function buildNumbersGridHtml(data, { selectedId = '' } = {}) {
 export function buildNumberDetailPanelHtml(numObj, data) {
   if (!numObj || !data) return '';
   const unitTitle = data.unitMode === 'book'
-    ? `Distribuição do número ${numObj.label} por livro`
-    : `Distribuição do número ${numObj.label} por capítulo`;
+    ? `Distribuição de ${numObj.label} por livro`
+    : `Distribuição de ${numObj.label} por capítulo`;
   const samples = Array.isArray(numObj.samples) ? numObj.samples : [];
+  const km = KIND_BADGE[numObj.kind] || KIND_BADGE.cardinal;
 
   return `
     <div class="vs-num-detail" id="vs-num-detail-card">
       <div class="vs-card-head">
         <div>
-          <div style="font-size:16px;font-weight:900;color:${escapeHtml(numObj.color)};">
-            Número ${escapeHtml(numObj.label)}
+          <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
+            <span style="font-size:16px;font-weight:900;color:${escapeHtml(numObj.color)};">${escapeHtml(numObj.label)}</span>
+            <span style="padding:2px 7px;border-radius:999px;font-size:10.5px;font-weight:800;color:#fff;background:${km.color};">${escapeHtml(km.label)}</span>
           </div>
           <div style="font-size:12px;color:var(--text-muted);margin-top:2px;">
             <strong>${formatIntBr(numObj.count)}</strong> ocorrência(s) em <strong>${formatIntBr(numObj.verseCount)}</strong> versículo(s)
@@ -301,7 +325,7 @@ export function buildNumberDetailPanelHtml(numObj, data) {
 
       ${numObj.meaning ? `
         <div class="vs-num-meaning">
-          <strong>Simbolismo bíblico recorrente:</strong> ${escapeHtml(numObj.meaning)}
+          <strong>Significado / Uso bíblico recorrente:</strong> ${escapeHtml(numObj.meaning)}
         </div>
       ` : ''}
 
@@ -316,13 +340,13 @@ export function buildNumberDetailPanelHtml(numObj, data) {
             <div class="vs-occ-list">
               ${samples.map((s) => `
                 <button type="button" class="vs-occ-item" data-numq-jump="${s.book}:${s.chapter}:${s.verse}">
-                  <span class="vs-occ-ref">${escapeHtml(s.ref)}</span>
+                  <span class="vs-occ-ref">${escapeHtml(s.ref)}${s.matchedTerm ? ` <span style="font-weight:600;color:var(--text-muted);">(${escapeHtml(s.matchedTerm)})</span>` : ''}</span>
                   <span class="vs-occ-snippet">${escapeHtml(s.snippet)}</span>
                 </button>
               `).join('')}
             </div>
           `
-          : '<div style="padding:12px;text-align:center;font-size:12.5px;color:var(--text-muted);">Nenhuma ocorrência deste número no escopo selecionado.</div>'}
+          : '<div style="padding:12px;text-align:center;font-size:12.5px;color:var(--text-muted);">Nenhuma ocorrência deste numeral no escopo selecionado.</div>'}
       </div>
     </div>
   `;
