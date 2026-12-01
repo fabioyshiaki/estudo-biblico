@@ -54,32 +54,40 @@ export const QUESTION_CATEGORIES = [
   { id: 'other', label: 'Diretas / Retóricas', color: '#64748b', test: null }
 ];
 
-const WORD_VALUES = {
+const CARDINAL_VALUES = {
   zero: 0,
-  um: 1, uma: 1, primeiro: 1, primeira: 1,
-  dois: 2, duas: 2, segunda: 2,
-  tres: 3, terceiro: 3, terceira: 3, triplice: 3,
-  quatro: 4, quarto: 4, quarta: 4,
-  cinco: 5, quinto: 5, quinta: 5,
-  seis: 6, sexto: 6, sexta: 6,
-  sete: 7, setimo: 7, setima: 7,
-  oito: 8, oitavo: 8, oitava: 8,
-  nove: 9, nono: 9, nona: 9,
-  dez: 10, decimo: 10, decima: 10,
-  onze: 11, undecimo: 11, undecima: 11,
-  doze: 12, duodecimo: 12, duodecima: 12,
-  treze: 13, catorze: 14, quatorze: 14, quinze: 15,
+  um: 1, uma: 1,
+  dois: 2, duas: 2,
+  tres: 3, quatro: 4, cinco: 5, seis: 6, sete: 7, oito: 8, nove: 9, dez: 10,
+  onze: 11, doze: 12, treze: 13, catorze: 14, quatorze: 14, quinze: 15,
   dezesseis: 16, dezessete: 17, dezoito: 18, dezenove: 19,
-  vinte: 20, vigesimo: 20, vigesima: 20,
-  trinta: 30, trigesimo: 30, trigesima: 30,
-  quarenta: 40, quadragesimo: 40, quadragesima: 40,
-  cinquenta: 50, quinquagesimo: 50, quinquagesima: 50,
+  vinte: 20, trinta: 30, quarenta: 40, cinquenta: 50,
   sessenta: 60, setenta: 70, oitenta: 80, noventa: 90,
-  cem: 100, cento: 100, centesimo: 100,
+  cem: 100, cento: 100,
   duzentos: 200, duzentas: 200, trezentos: 300, trezentas: 300,
   quatrocentos: 400, quatrocentas: 400, quinhentos: 500, quinhentas: 500,
   seiscentos: 600, seiscentas: 600, setecentos: 700, setecentas: 700,
   oitocentos: 800, oitocentas: 800, novecentos: 900, novecentas: 900
+};
+
+const ORDINAL_VALUES = {
+  primeiro: 1, primeira: 1, primeiros: 1, primeiras: 1,
+  segundo: 2, segunda: 2, segundos: 2, segundas: 2,
+  terceiro: 3, terceira: 3, terceiros: 3, terceiras: 3,
+  quarto: 4, quarta: 4,
+  quinto: 5, quinta: 5,
+  sexto: 6, sexta: 6,
+  setimo: 7, setima: 7,
+  oitavo: 8, oitava: 8,
+  nono: 9, nona: 9,
+  decimo: 10, decima: 10,
+  undecimo: 11, undecima: 11,
+  duodecimo: 12, duodecima: 12,
+  vigesimo: 20, vigesima: 20,
+  trigesimo: 30, trigesima: 30,
+  quadragesimo: 40, quadragesima: 40,
+  quinquagesimo: 50, quinquagesima: 50,
+  centesimo: 100, centesima: 100
 };
 
 const MULT_VALUES = {
@@ -91,6 +99,27 @@ const MULT_VALUES = {
   milhao: 1000000,
   milhoes: 1000000
 };
+
+// Palavras que costumam vir imediatamente após "segundo" quando ele é preposição ("segundo a lei", "segundo o que")
+const SEGUNDO_PREP_NEXT = new Set([
+  'a', 'o', 'as', 'os', 'ao', 'aos', 'seu', 'sua', 'seus', 'suas',
+  'meu', 'minha', 'teu', 'tua', 'nosso', 'nossa', 'vosso', 'vossa',
+  'este', 'esta', 'estes', 'estas', 'aquele', 'aquela', 'isto', 'isso',
+  'tudo', 'todas', 'todos', 'cada', 'quem', 'deus', 'cristo', 'moises'
+]);
+
+const FRACTION_MULT_DEFS = [
+  { id: 'frac:1/2', value: 0.5, kind: 'fraction', label: '1/2 (Metade / Meio)', regex: /\b(?:metades?|meio|meia)\b/gi, meaning: 'Divisão ao meio em alianças (Gn 15), ofertas, tribos (meia tribo de Manassés) e restituição (Lc 19:8).' },
+  { id: 'frac:1/3', value: 0.333, kind: 'fraction', label: '1/3 (Terça parte)', regex: /\b(?:ter[çc]a\s+parte|um\s+ter[çc]o|ter[çc]os?)\b/gi, meaning: 'Proporção de juízo parcial e advertência recorrente em Ezequiel 5, Zacarias 13:8 e nas trombetas de Apocalipse 8.' },
+  { id: 'frac:1/4', value: 0.25, kind: 'fraction', label: '1/4 (Quarta parte)', regex: /\b(?:quarta\s+parte|um\s+quarto)\b/gi, meaning: 'Porção simbólica usada em medidas de oferendas e no quarto selo de Apocalipse 6:8.' },
+  { id: 'frac:1/5', value: 0.2, kind: 'fraction', label: '1/5 (Quinta parte)', regex: /\b(?:quinta\s+parte|um\s+quinto)\b/gi, meaning: 'Acréscimo legal de 20% exigido nas ofertas de restituição e resgate (Lv 5:16; 27:13) e tributo no Egito (Gn 47:24).' },
+  { id: 'frac:1/10', value: 0.1, kind: 'fraction', label: '1/10 (Dízimo / Décima)', regex: /\b(?:d[íi]zimos?|d[ée]cima\s+parte)\b/gi, meaning: 'Consagração da décima parte como reconhecimento de que tudo pertence a Deus (Gn 14:20; Lv 27:30; Ml 3:10).' },
+  { id: 'mult:2', value: 2.001, kind: 'multiple', label: '2× (Dobro / Duplo)', regex: /\b(?:dobro|dobrad[oa]s?|dupl[oa]s?|duplicad[oa]s?|por[çc][ãa]o\s+dobrada)\b/gi, meaning: 'Porção dobrada do primogênito (Dt 21:17), pedido de Eliseu (2Rs 2:9), restauração de Jó (Jó 42:10) e dupla honra (1Tm 5:17).' },
+  { id: 'mult:3', value: 3.001, kind: 'multiple', label: '3× (Triplo / Tríplice)', regex: /\b(?:tripl[oa]s?|tr[íi]plice)\b/gi, meaning: 'Força multiplicada e confirmação plena (ex.: cordão de três dobras em Ec 4:12).' },
+  { id: 'mult:4', value: 4.001, kind: 'multiple', label: '4× (Quádruplo)', regex: /\b(?:qu[áa]drupl[oa]s?|quatro\s+vezes\s+mais)\b/gi, meaning: 'Restituição legal por roubo de ovelha (Êx 22:1; 2Sm 12:6) e compromisso de Zaqueu (Lc 19:8).' },
+  { id: 'mult:7', value: 7.001, kind: 'multiple', label: '7× (Sétuplo)', regex: /\b(?:s[ée]tupl[oa]s?|sete\s+vezes\s+(?:mais|tanto))\b/gi, meaning: 'Intensidade plena de proteção, disciplina ou purificação (Gn 4:15; Lv 26:18; Sl 12:6; Pv 6:31).' },
+  { id: 'mult:100', value: 100.001, kind: 'multiple', label: '100× (Cêntuplo)', regex: /\b(?:c[êe]ntupl[oa]s?|cem\s+vezes\s+(?:mais|tanto))\b/gi, meaning: 'Colheita extraordinária de Isaque (Gn 26:12) e recompensa prometida aos discípulos do Reino (Mt 19:29; Mc 10:30).' }
+];
 
 export function clearNumbersQuestionsCache() {
   numbersCache.clear();
@@ -128,53 +157,79 @@ function extractPlainVerse(verseObj) {
     .trim();
 }
 
-/**
- * Extrai todos os numerais (algarismos e por extenso/compostos) de um versículo.
- */
-function extractNumbersFromPlainText(plain) {
+function extractNumbersFromPlainText(plain, { includeOrdinals = true, includeFractions = true } = {}) {
   if (!plain) return [];
   const results = [];
 
-  // 1. Algarismos (ex: 7, 40, 1.000, 144.000)
+  // 1. Algarismos cardinais (ex: 7, 40, 1.000, 144.000)
   const digitMatches = plain.match(/(?<![\p{L}\p{N}])\d{1,3}(?:\.\d{3})*(?![\p{L}\p{N}])|(?<![\p{L}\p{N}])\d+(?![\p{L}\p{N}])/gu) || [];
   for (const raw of digitMatches) {
     const val = Number(raw.replace(/\./g, ''));
     if (Number.isFinite(val) && val > 0 && val <= 999999999) {
-      results.push({ value: val, matched: raw });
+      results.push({ id: String(val), value: val, label: val.toLocaleString('pt-BR'), kind: 'cardinal', matched: raw });
     }
   }
 
-  // 2. Numerais por extenso (simples e compostos em português)
+  // 2. Cardinais e Ordinais por extenso
   const tokens = plain.match(/[\p{L}]+/gu) || [];
   const normTokens = tokens.map((t) => normalizeWordKey(t));
 
   let i = 0;
   while (i < normTokens.length) {
     const w = normTokens[i];
-    const isNumWord = Object.prototype.hasOwnProperty.call(WORD_VALUES, w);
-    const isMultWord = Object.prototype.hasOwnProperty.call(MULT_VALUES, w);
+    const isCard = Object.prototype.hasOwnProperty.call(CARDINAL_VALUES, w);
+    const isOrd = includeOrdinals && Object.prototype.hasOwnProperty.call(ORDINAL_VALUES, w);
+    const isMult = Object.prototype.hasOwnProperty.call(MULT_VALUES, w);
 
-    if (!isNumWord && !isMultWord) {
+    if (!isCard && !isOrd && !isMult) {
       i++;
       continue;
     }
 
-    // Coleta sequência contígua de palavras numéricas conectadas por "e" ou "de" (para "milhares de")
+    // Evita confundir "segundo" preposição ("segundo a lei", "segundo o seu") com numeral ordinal
+    if (w === 'segundo' && isOrd) {
+      const prev = i > 0 ? normTokens[i - 1] : '';
+      const next = i + 1 < normTokens.length ? normTokens[i + 1] : '';
+      const hasOrdinalPrev = ['o', 'no', 'do', 'ao', 'pelo', 'meu', 'seu', 'este'].includes(prev);
+      if (!hasOrdinalPrev && SEGUNDO_PREP_NEXT.has(next)) {
+        i++;
+        continue;
+      }
+    }
+
+    // Evita contar "terça parte", "quarta parte", "quinta parte", "décima parte" aqui quando frações estão separadas
+    if (isOrd && (w === 'terca' || w === 'quarta' || w === 'quinta' || w === 'decima') && normTokens[i + 1] === 'parte') {
+      i++;
+      continue;
+    }
+
     const seqWords = [w];
     const rawSeq = [tokens[i]];
+    let hasOrdinalInSeq = isOrd;
     let j = i + 1;
+
     while (j < normTokens.length) {
       const nxt = normTokens[j];
-      if (Object.prototype.hasOwnProperty.call(WORD_VALUES, nxt) || Object.prototype.hasOwnProperty.call(MULT_VALUES, nxt)) {
+      const nxtCard = Object.prototype.hasOwnProperty.call(CARDINAL_VALUES, nxt);
+      const nxtOrd = includeOrdinals && Object.prototype.hasOwnProperty.call(ORDINAL_VALUES, nxt);
+      const nxtMult = Object.prototype.hasOwnProperty.call(MULT_VALUES, nxt);
+      if (nxtCard || nxtOrd || nxtMult) {
+        if (nxtOrd) hasOrdinalInSeq = true;
         seqWords.push(nxt);
         rawSeq.push(tokens[j]);
         j++;
-      } else if (nxt === 'e' && j + 1 < normTokens.length && (
-        Object.prototype.hasOwnProperty.call(WORD_VALUES, normTokens[j + 1]) ||
-        Object.prototype.hasOwnProperty.call(MULT_VALUES, normTokens[j + 1])
-      )) {
-        rawSeq.push(tokens[j]);
-        j++;
+      } else if (nxt === 'e' && j + 1 < normTokens.length) {
+        const after = normTokens[j + 1];
+        if (
+          Object.prototype.hasOwnProperty.call(CARDINAL_VALUES, after) ||
+          (includeOrdinals && Object.prototype.hasOwnProperty.call(ORDINAL_VALUES, after)) ||
+          Object.prototype.hasOwnProperty.call(MULT_VALUES, after)
+        ) {
+          rawSeq.push(tokens[j]);
+          j++;
+        } else {
+          break;
+        }
       } else {
         break;
       }
@@ -182,12 +237,10 @@ function extractNumbersFromPlainText(plain) {
 
     i = j;
 
-    // Ignora "um" / "uma" isolados (artigo indefinido muito frequente)
     if (seqWords.length === 1 && (seqWords[0] === 'um' || seqWords[0] === 'uma')) {
       continue;
     }
 
-    // Calcula o valor numérico da sequência
     let total = 0;
     let current = 0;
     for (const sw of seqWords) {
@@ -196,14 +249,40 @@ function extractNumbersFromPlainText(plain) {
         current = current === 0 ? mult : current * mult;
         total += current;
         current = 0;
-      } else {
-        current += WORD_VALUES[sw] || 0;
+      } else if (Object.prototype.hasOwnProperty.call(CARDINAL_VALUES, sw)) {
+        current += CARDINAL_VALUES[sw];
+      } else if (Object.prototype.hasOwnProperty.call(ORDINAL_VALUES, sw)) {
+        current += ORDINAL_VALUES[sw];
       }
     }
     total += current;
 
     if (total > 0 && total <= 999999999) {
-      results.push({ value: total, matched: rawSeq.join(' ') });
+      results.push({
+        id: hasOrdinalInSeq ? `ord:${total}` : String(total),
+        value: total,
+        label: hasOrdinalInSeq ? `${total.toLocaleString('pt-BR')}º (Ordinal)` : total.toLocaleString('pt-BR'),
+        kind: hasOrdinalInSeq ? 'ordinal' : 'cardinal',
+        matched: rawSeq.join(' ')
+      });
+    }
+  }
+
+  // 3. Frações e Multiplicativos (dobro, metade, terça parte, dízimo, quádruplo, sétuplo, cêntuplo...)
+  if (includeFractions) {
+    for (const def of FRACTION_MULT_DEFS) {
+      def.regex.lastIndex = 0;
+      let m;
+      while ((m = def.regex.exec(plain)) !== null) {
+        results.push({
+          id: def.id,
+          value: def.value,
+          label: def.label,
+          kind: def.kind,
+          meaningOverride: def.meaning,
+          matched: m[0]
+        });
+      }
     }
   }
 
@@ -260,13 +339,11 @@ async function resolveScopeTasks(bible, adapter, scope) {
   };
 }
 
-/**
- * 2.11 — Dashboard Dinâmico de Números Bíblicos
- * Detecta qualquer numeral no escopo escolhido, ordena por frequência e associa simbolismo quando existente.
- */
 export async function analyzeBiblicalNumbers({
   bible = null,
   scope = { type: 'group', groupId: 'gospels' },
+  includeOrdinals = true,
+  includeFractions = true,
   onProgress = null,
   signal = null
 } = {}) {
@@ -277,7 +354,7 @@ export async function analyzeBiblicalNumbers({
   if (!adapter) throw new Error('Adaptador da Bíblia ativa indisponível.');
 
   const scopeSig = scope.type === 'book' ? `bk:${scope.book}` : `gr:${scope.groupId || 'gospels'}`;
-  const cacheKey = `dyn2|${activeBible.path}|${scopeSig}`;
+  const cacheKey = `dyn3|${activeBible.path}|${scopeSig}|o${includeOrdinals ? 1 : 0}|f${includeFractions ? 1 : 0}`;
 
   if (numbersCache.has(cacheKey)) {
     const hit = numbersCache.get(cacheKey);
@@ -290,7 +367,7 @@ export async function analyzeBiblicalNumbers({
   const totalChapters = resolved.tasks.length;
   if (!totalChapters) throw new Error('Nenhum capítulo disponível neste escopo.');
 
-  const statsByVal = new Map();
+  const statsById = new Map();
   const unitOrder = [];
   const unitLabels = new Map();
   let totalVerses = 0;
@@ -334,21 +411,20 @@ export async function analyzeBiblicalNumbers({
         const plain = extractPlainVerse(v);
         if (!plain) continue;
 
-        const hits = extractNumbersFromPlainText(plain);
+        const hits = extractNumbersFromPlainText(plain, { includeOrdinals, includeFractions });
         if (!hits.length) continue;
 
         const seenInVerse = new Set();
 
         for (const h of hits) {
-          const val = h.value;
-          const id = String(val);
-          let rec = statsByVal.get(id);
+          let rec = statsById.get(h.id);
           if (!rec) {
             rec = {
-              id,
-              value: val,
-              label: val.toLocaleString('pt-BR'),
-              meaning: SYMBOLIC_MEANINGS[val] || '',
+              id: h.id,
+              value: h.value,
+              label: h.label,
+              kind: h.kind || 'cardinal',
+              meaning: h.meaningOverride || SYMBOLIC_MEANINGS[h.value] || '',
               count: 0,
               verseCount: 0,
               otCount: 0,
@@ -356,7 +432,7 @@ export async function analyzeBiblicalNumbers({
               byUnit: new Map(),
               samples: []
             };
-            statsByVal.set(id, rec);
+            statsById.set(h.id, rec);
           }
 
           rec.count += 1;
@@ -364,8 +440,8 @@ export async function analyzeBiblicalNumbers({
           else rec.ntCount += 1;
           rec.byUnit.set(uKey, (rec.byUnit.get(uKey) || 0) + 1);
 
-          if (!seenInVerse.has(id)) {
-            seenInVerse.add(id);
+          if (!seenInVerse.has(h.id)) {
+            seenInVerse.add(h.id);
             rec.verseCount += 1;
             if (rec.samples.length < 40) {
               const snippet = plain.length > 155 ? `${plain.slice(0, 153).trim()}…` : plain;
@@ -396,7 +472,7 @@ export async function analyzeBiblicalNumbers({
   }
 
   let totalNumberHits = 0;
-  const numbers = Array.from(statsByVal.values())
+  const numbers = Array.from(statsById.values())
     .sort((a, b) => (b.count - a.count) || (a.value - b.value))
     .map((rec, idx) => {
       totalNumberHits += rec.count;
@@ -409,6 +485,7 @@ export async function analyzeBiblicalNumbers({
         id: rec.id,
         value: rec.value,
         label: rec.label,
+        kind: rec.kind,
         meaning: rec.meaning,
         color: NUMBER_PALETTE[idx % NUMBER_PALETTE.length],
         count: rec.count,
@@ -426,6 +503,8 @@ export async function analyzeBiblicalNumbers({
     bibleLabel: activeBible.abbr || activeBible.title || activeBible.fileName || 'Bíblia',
     scopeLabel: resolved.label,
     unitMode: resolved.unitMode,
+    includeOrdinals,
+    includeFractions,
     totalChapters,
     totalVerses,
     totalNumberHits,
@@ -468,9 +547,6 @@ function extractQuestionsFromVerseText(plain) {
   return out;
 }
 
-/**
- * 3.3 — Radar de Perguntas Retóricas e Pedagógicas
- */
 export async function analyzeRhetoricalQuestions({
   bible = null,
   scope = { type: 'book', book: 40 },
