@@ -374,6 +374,7 @@ export function openViewsDropdown({
   onOpenPhotos,
   onOpenTimeline,
   onOpenVisualStudio,
+  onOpenGeminiAi,
   onOpenUnifiedSearch,
   onOpenBibleSearch,
   onOpenDictTerms,
@@ -475,6 +476,14 @@ export function openViewsDropdown({
           </button>
         </div>
       ` : ''}
+      ${typeof onOpenGeminiAi === 'function' ? `
+        <div class="ms-dropdown-row">
+          <button type="button" class="ms-dropdown-btn" data-drawer-act="gemini-ai">
+            <span class="ms-res-badge" style="background:linear-gradient(135deg,#2563eb,#7c3aed);color:#ffffff;">&#10024;</span>
+            <span class="ms-dropdown-title">IA Gemini (Orquestrador)</span>
+          </button>
+        </div>
+      ` : ''}
       <div class="ms-dropdown-row">
         <button type="button" class="ms-dropdown-btn" data-drawer-act="unified-search">
           <span class="ms-res-badge" style="background:var(--bg-subtle);color:var(--ms-arrow-blue);">&#128269;</span>
@@ -516,6 +525,7 @@ export function openViewsDropdown({
       if (act === 'photos' && typeof onOpenPhotos === 'function') onOpenPhotos();
       if (act === 'timeline' && typeof onOpenTimeline === 'function') onOpenTimeline();
       if (act === 'visual-studio' && typeof onOpenVisualStudio === 'function') onOpenVisualStudio();
+      if (act === 'gemini-ai' && typeof onOpenGeminiAi === 'function') onOpenGeminiAi();
       if (act === 'unified-search') {
         if (typeof onOpenUnifiedSearch === 'function') onOpenUnifiedSearch(mode);
         else if (typeof onOpenBibleSearch === 'function') onOpenBibleSearch();
