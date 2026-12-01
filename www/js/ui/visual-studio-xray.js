@@ -124,28 +124,70 @@ export function buildXraySummaryCardsHtml(data) {
   `;
 }
 
+function resolveGenresList(data) {
+  if (!data) return [];
+  const raw = data.genres || data.genreStats || data.byGenre || data.genreBreakdown || data.genreSummary;
+  if (Array.isArray(raw) && raw.length) {
+    return raw.map((g) => ({
+      id: g.id || g.key || g.genre || g.genreId || g.label,
+      label: g.label || g.name || g.genreLabel || g.id,
+      color: g.color || g.genreColor || '#2561a0',
+      booksCount: Number(g.booksCount ?? g.count ?? g.books ?? 0),
+      versesCount: Number(g.versesCount ?? g.verses ?? g.totalVerses ?? 1)
+    }));
+  }
+
+  // Fallback automático: agrupa diretamente a partir de allBooks / books para nunca ficar vazio
+  const sourceBooks = Array.isArray(data.allBooks) && data.allBooks.length
+    ? data.allBooks
+    : (Array.isArray(data.books) ? data.books : []);
+
+  const map = new Map();
+  for (const b of sourceBooks) {
+    const id = b.genre || b.genreId || b.genreKey || b.genreLabel || 'other';
+    let rec = map.get(id);
+    if (!rec) {
+      rec = {
+        id,
+        label: b.genreLabel || b.genreName || id,
+        color: b.genreColor || '#2561a0',
+        booksCount: 0,
+        versesCount: 0
+      };
+      map.set(id, rec);
+    }
+    rec.booksCount += 1;
+    rec.versesCount += Math.max(1, Number(b.verses) || 0);
+  }
+  return Array.from(map.values());
+}
+
 export function buildXrayGenreBarHtml(data, { activeGenre = 'all' } = {}) {
-  const genres = Array.isArray(data && data.genres) ? data.genres : [];
-  if (!genres.length) return '';
-  const totalV = Math.max(1, genres.reduce((s, g) => s + (Number(g.versesCount || g.verses) || 0), 0));
+  const genres = resolveGenresList(data);
+  if (!genres.length) {
+    return '<div style="font-size:12px;color:var(--text-muted);">Sem gêneros literários disponíveis.</div>';
+  }
+  const totalV = Math.max(1, genres.reduce((s, g) => s + (Number(g.versesCount) || 0), 0));
 
   return `
     <div>
       <div class="vs-xray-genre-bar">
         ${genres.map((g) => {
-          const v = Number(g.versesCount || g.verses) || 0;
-          const pct = Math.max(2, (v / totalV) * 100);
+          const pct = Math.max(2, ((Number(g.versesCount) || 0) / totalV) * 100);
           const dim = activeGenre !== 'all' && activeGenre !== g.id ? '0.32' : '1';
-          return `<span class="vs-xray-genre-seg" data-xray-genre="${escapeHtml(g.id)}" style="width:${pct.toFixed(1)}%;background:${escapeHtml(g.color || '#2561a0')};opacity:${dim};" title="${escapeHtml(g.label)}: ${formatIntBr(g.booksCount || 0)} livro(s)"></span>`;
+          return `<span class="vs-xray-genre-seg" data-xray-genre="${escapeHtml(g.id)}" style="width:${pct.toFixed(1)}%;background:${escapeHtml(g.color)};opacity:${dim};" title="${escapeHtml(g.label)}: ${formatIntBr(g.booksCount)} livro(s)"></span>`;
         }).join('')}
       </div>
       <div class="vs-xray-genre-legend">
+        <button type="button" class="vs-xray-genre-chip${activeGenre === 'all' ? ' is-active' : ''}" data-xray-genre="all">
+          Todos (${genres.reduce((s, g) => s + g.booksCount, 0)})
+        </button>
         ${genres.map((g) => {
           const isSel = activeGenre === g.id;
           return `
             <button type="button" class="vs-xray-genre-chip${isSel ? ' is-active' : ''}" data-xray-genre="${escapeHtml(g.id)}">
-              <span style="display:inline-block;width:8px;height:8px;border-radius:999px;background:${escapeHtml(g.color || '#2561a0')};"></span>
-              <span>${escapeHtml(g.label)} (${g.booksCount || 0})</span>
+              <span style="display:inline-block;width:8px;height:8px;border-radius:999px;background:${escapeHtml(g.color)};"></span>
+              <span>${escapeHtml(g.label)} (${g.booksCount})</span>
             </button>
           `;
         }).join('')}
