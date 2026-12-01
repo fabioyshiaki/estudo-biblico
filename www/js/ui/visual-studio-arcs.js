@@ -1,4 +1,6 @@
+import { store } from '../core/store.js';
 import { getBookName } from '../core/canon.js';
+import { getAdapterForModule } from '../formats/format-registry.js';
 import {
   CANON_BOOK_GROUPS,
   getBookShortAbbr
@@ -16,7 +18,35 @@ export const CANON_CHAPTER_COUNTS = {
   60: 5, 61: 3, 62: 5, 63: 1, 64: 1, 65: 1, 66: 22
 };
 
-// Posição acumulada de capítulos (0..1189) para o diagrama de arcos horizontal
+const verseListCache = new Map();
+
+async function getVerseNumbersForChapter(book, chapter) {
+  const key = `${book}:${chapter}`;
+  if (verseListCache.has(key)) return verseListCache.get(key);
+
+  const bible = store.getActiveBible() || store.getBibles()[0] || null;
+  const adapter = bible ? getAdapterForModule(bible) : null;
+  if (adapter) {
+    try {
+      const verses = await adapter.getChapterVerses(bible.path, book, chapter, {
+        showStrongs: false,
+        showMorph: false
+      });
+      const nums = (Array.isArray(verses) ? verses : [])
+        .map((v) => Number(v && v.verse) || 0)
+        .filter((n) => n > 0)
+        .sort((a, b) => a - b);
+      if (nums.length) {
+        verseListCache.set(key, nums);
+        return nums;
+      }
+    } catch (err) { /* fallback abaixo */ }
+  }
+
+  const fallbackMax = (book === 19 && chapter === 119) ? 176 : 45;
+  return Array.from({ length: fallbackMax }, (_, i) => i + 1);
+}
+
 const BOOK_START_OFFSET = {};
 let totalCanonChapters = 0;
 for (let b = 1; b <= 66; b++) {
@@ -57,23 +87,9 @@ export function ensureVisualArcsStyles() {
       padding: 8px;
       -webkit-overflow-scrolling: touch;
     }
-    [data-theme="dark"] .vs-arc-stage {
-      background: #10151c;
-    }
-    .vs-arc-svg {
-      display: block;
-      width: 100%;
-      min-width: 600px;
-      height: auto;
-      user-select: none;
-    }
-    .vs-arc-bi-svg {
-      display: block;
-      width: 100%;
-      min-width: 480px;
-      height: auto;
-      user-select: none;
-    }
+    [data-theme="dark"] .vs-arc-stage { background: #10151c; }
+    .vs-arc-svg { display: block; width: 100%; min-width: 600px; height: auto; user-select: none; }
+    .vs-arc-bi-svg { display: block; width: 100%; min-width: 480px; height: auto; user-select: none; }
     .vs-arc-sides-grid {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
@@ -91,13 +107,7 @@ export function ensureVisualArcsStyles() {
     }
     .vs-arc-side-box--src { border-top-color: #2563eb; }
     .vs-arc-side-box--tgt { border-top-color: #0d9488; }
-    .vs-arc-conn-list {
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-      max-height: 360px;
-      overflow-y: auto;
-    }
+    .vs-arc-conn-list { display: flex; flex-direction: column; gap: 6px; max-height: 360px; overflow-y: auto; }
     .vs-arc-conn-row {
       display: flex;
       align-items: center;
@@ -115,23 +125,14 @@ export function ensureVisualArcsStyles() {
       border-radius: 10px;
       border: 1px solid var(--border, rgba(0, 0, 0, 0.1));
     }
-    .vs-arc-matrix {
-      border-collapse: collapse;
-      width: 100%;
-      min-width: 420px;
-      font-size: 11px;
-    }
+    .vs-arc-matrix { border-collapse: collapse; width: 100%; min-width: 420px; font-size: 11px; }
     .vs-arc-matrix th, .vs-arc-matrix td {
       padding: 5px 6px;
       text-align: center;
       border: 1px solid var(--border, rgba(0, 0, 0, 0.08));
       white-space: nowrap;
     }
-    .vs-arc-matrix th {
-      background: var(--bg-app, #f7f5f0);
-      font-weight: 800;
-      color: var(--text-muted, #626d7a);
-    }
+    .vs-arc-matrix th { background: var(--bg-app, #f7f5f0); font-weight: 800; color: var(--text-muted, #626d7a); }
   `;
   document.head.appendChild(style);
 }
@@ -165,10 +166,11 @@ export function buildArcsSummaryCardsHtml(data) {
   `;
 }
 
-// ==================== MODELO 1: ARCOS CLÁSSICO (HORIZONTAL) ====================
-
 export function buildArcsDiagramSvgHtml(data, { focusBook = 0, colorMode = 'spectrum' } = {}) {
   const arcs = Array.isArray(data && data.arcs) ? data.arcs : [];
+  if (!arcs.length) {
+    return '<div style="padding:18px;text-align:center;font-size:12.5px;color:var(--text-muted);">Nenhuma referência cruzada encontrada para este recorte.</div>';
+  }
   const W = 920;
   const H = 310;
   const PAD_X = 16;
@@ -215,8 +217,6 @@ export function buildArcsDiagramSvgHtml(data, { focusBook = 0, colorMode = 'spec
     </div>
   `;
 }
-
-// ==================== MODELO 2: BIPARTIDO VERTICAL (LADO A LADO) ====================
 
 export function buildArcsBipartiteSvgHtml(data, { colorMode = 'spectrum' } = {}) {
   const pairs = (Array.isArray(data && data.bookPairs) ? data.bookPairs : []).slice(0, 55);
@@ -306,15 +306,12 @@ export function buildArcsBipartiteSvgHtml(data, { colorMode = 'spectrum' } = {})
   `;
 }
 
-// ==================== MODELO 3: MATRIZ DE CALOR (ORIGEM × DESTINO) ====================
-
 export function buildArcsMatrixHtml(data) {
   const pairs = Array.isArray(data && data.bookPairs) ? data.bookPairs : [];
   if (!pairs.length) {
     return '<div style="padding:18px;text-align:center;font-size:12.5px;color:var(--text-muted);">Sem dados suficientes para a matriz de calor.</div>';
   }
 
-  // Seleciona até 14 livros mais ativos na origem e 14 no destino para manter legibilidade no tablet
   const srcTotals = new Map();
   const tgtTotals = new Map();
   const cellMap = new Map();
@@ -382,8 +379,6 @@ export function buildTopConnectionsListHtml(topConnections = []) {
   `;
 }
 
-// ==================== PLUGIN COMPLETO (ESCOPO BILATERAL + 3 GRÁFICOS) ====================
-
 function buildGroupOptgroupsHtml(selectedId) {
   const byCat = new Map();
   for (const g of CANON_BOOK_GROUPS) {
@@ -405,20 +400,19 @@ export function renderArcsTab(containerEl, {
   if (!containerEl) return () => {};
   ensureVisualArcsStyles();
 
-  // Lado A (Origem): 'all' | 'group' | 'book' | 'chapter' | 'verse'
   let srcType = initialBook > 0 ? 'book' : 'all';
   let srcGroup = 'gospels';
   let srcBook = initialBook > 0 ? initialBook : 43;
   let srcChapter = initialChapter > 0 ? initialChapter : 1;
   let srcVerse = 1;
+  let srcVerseOptions = Array.from({ length: 35 }, (_, i) => i + 1);
 
-  // Lado B (Destino): 'all' | 'group' | 'book' | 'chapter'
   let tgtType = 'all';
   let tgtGroup = 'ot';
   let tgtBook = 19;
   let tgtChapter = 1;
 
-  let chartMode = 'bipartite'; // 'arcs' | 'bipartite' | 'matrix'
+  let chartMode = 'bipartite';
   let colorMode = 'spectrum';
   let maxArcs = 300;
 
@@ -436,6 +430,13 @@ export function renderArcsTab(containerEl, {
       abortCtrl = null;
     }
     running = false;
+  }
+
+  async function refreshSourceVerses() {
+    const nums = await getVerseNumbersForChapter(srcBook, srcChapter);
+    if (destroyed) return;
+    srcVerseOptions = nums;
+    if (!nums.includes(srcVerse)) srcVerse = nums[0] || 1;
   }
 
   function buildScopeBoxHtml(side) {
@@ -458,10 +459,10 @@ export function renderArcsTab(containerEl, {
       const chOpts = (curType === 'chapter' || curType === 'verse')
         ? `<select class="vs-select vs-select--compact" id="vs-arc-${side}-ch">${Array.from({ length: maxCh }, (_, i) => `<option value="${i + 1}" ${i + 1 === curCh ? 'selected' : ''}>Cap. ${i + 1}</option>`).join('')}</select>`
         : '';
-      const vInput = curType === 'verse'
-        ? `<input type="number" min="1" max="176" class="vs-select vs-select--compact" id="vs-arc-src-v" value="${srcVerse}" style="max-width:78px;" aria-label="Versículo" />`
+      const vSelect = curType === 'verse'
+        ? `<select class="vs-select vs-select--compact" id="vs-arc-src-v" aria-label="Versículo">${srcVerseOptions.map((n) => `<option value="${n}" ${n === srcVerse ? 'selected' : ''}>Vers. ${n}</option>`).join('')}</select>`
         : '';
-      inputs = `<div class="vs-controls-grid"><select class="vs-select" id="vs-arc-${side}-book">${bookOpts}</select>${chOpts}${vInput}</div>`;
+      inputs = `<div class="vs-controls-grid"><select class="vs-select" id="vs-arc-${side}-book">${bookOpts}</select>${chOpts}${vSelect}</div>`;
     }
 
     return `
@@ -484,6 +485,10 @@ export function renderArcsTab(containerEl, {
       else if (chartMode === 'matrix') vizHtml = buildArcsMatrixHtml(data);
       else vizHtml = buildArcsDiagramSvgHtml(data, { focusBook: srcType === 'book' ? srcBook : 0, colorMode });
     }
+
+    const emptyNotice = (data && data.loadedFilesCount === 0)
+      ? `<section class="vs-card"><div style="font-size:12.5px;color:#b45309;font-weight:700;">Nenhum arquivo de referências cruzadas foi encontrado para a origem selecionada. Verifique se a pasta <code>www/data/xrefs/</code> está presente no APK.</div></section>`
+      : '';
 
     containerEl.innerHTML = `
       <section class="vs-card">
@@ -514,6 +519,7 @@ export function renderArcsTab(containerEl, {
       ` : ''}
 
       ${errorMsg ? `<section class="vs-card"><div style="color:#c62828;font-weight:700;">${escapeHtml(errorMsg)}</div></section>` : ''}
+      ${!running && !errorMsg ? emptyNotice : ''}
 
       ${!running && !errorMsg && data ? `
         ${buildArcsSummaryCardsHtml(data)}
@@ -542,22 +548,50 @@ export function renderArcsTab(containerEl, {
     `;
 
     containerEl.querySelectorAll('[data-arc-stype]').forEach((btn) => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', async () => {
         const [side, t] = (btn.getAttribute('data-arc-stype') || '').split(':');
-        if (side === 'src') srcType = t;
-        else tgtType = t;
-        render();
+        if (side === 'src') {
+          srcType = t;
+          if (srcType === 'verse') await refreshSourceVerses();
+        } else {
+          tgtType = t;
+        }
+        run();
       });
     });
 
-    containerEl.querySelector('#vs-arc-src-group')?.addEventListener('change', (ev) => { srcGroup = ev.target.value; });
-    containerEl.querySelector('#vs-arc-tgt-group')?.addEventListener('change', (ev) => { tgtGroup = ev.target.value; });
-    containerEl.querySelector('#vs-arc-src-book')?.addEventListener('change', (ev) => { srcBook = Number(ev.target.value) || 1; srcChapter = 1; srcVerse = 1; render(); });
-    containerEl.querySelector('#vs-arc-tgt-book')?.addEventListener('change', (ev) => { tgtBook = Number(ev.target.value) || 1; tgtChapter = 1; render(); });
-    containerEl.querySelector('#vs-arc-src-ch')?.addEventListener('change', (ev) => { srcChapter = Number(ev.target.value) || 1; });
-    containerEl.querySelector('#vs-arc-tgt-ch')?.addEventListener('change', (ev) => { tgtChapter = Number(ev.target.value) || 1; });
-    containerEl.querySelector('#vs-arc-src-v')?.addEventListener('input', (ev) => { srcVerse = Math.max(1, Number(ev.target.value) || 1); });
-    containerEl.querySelector('#vs-arc-limit')?.addEventListener('change', (ev) => { maxArcs = Number(ev.target.value) || 300; });
+    containerEl.querySelector('#vs-arc-src-group')?.addEventListener('change', (ev) => { srcGroup = ev.target.value; run(); });
+    containerEl.querySelector('#vs-arc-tgt-group')?.addEventListener('change', (ev) => { tgtGroup = ev.target.value; run(); });
+    containerEl.querySelector('#vs-arc-src-book')?.addEventListener('change', async (ev) => {
+      srcBook = Number(ev.target.value) || 1;
+      srcChapter = 1;
+      srcVerse = 1;
+      if (srcType === 'verse') await refreshSourceVerses();
+      run();
+    });
+    containerEl.querySelector('#vs-arc-tgt-book')?.addEventListener('change', (ev) => {
+      tgtBook = Number(ev.target.value) || 1;
+      tgtChapter = 1;
+      run();
+    });
+    containerEl.querySelector('#vs-arc-src-ch')?.addEventListener('change', async (ev) => {
+      srcChapter = Number(ev.target.value) || 1;
+      srcVerse = 1;
+      if (srcType === 'verse') await refreshSourceVerses();
+      run();
+    });
+    containerEl.querySelector('#vs-arc-tgt-ch')?.addEventListener('change', (ev) => {
+      tgtChapter = Number(ev.target.value) || 1;
+      run();
+    });
+    containerEl.querySelector('#vs-arc-src-v')?.addEventListener('change', (ev) => {
+      srcVerse = Math.max(1, Number(ev.target.value) || 1);
+      run();
+    });
+    containerEl.querySelector('#vs-arc-limit')?.addEventListener('change', (ev) => {
+      maxArcs = Number(ev.target.value) || 300;
+      run();
+    });
 
     containerEl.querySelector('#vs-arc-run')?.addEventListener('click', () => run());
     containerEl.querySelector('#vs-arc-cancel')?.addEventListener('click', () => { cancelRun(); errorMsg = 'Mapeamento interrompido.'; render(); });
@@ -625,8 +659,5 @@ export function renderArcsTab(containerEl, {
   }
 
   run();
-  return () => {
-    destroyed = true;
-    cancelRun();
-  };
+  return () => { destroyed = true; cancelRun(); };
 }
