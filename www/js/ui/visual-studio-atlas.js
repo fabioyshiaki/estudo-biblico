@@ -20,7 +20,8 @@ const GEO_CATEGORIES = [
   { id: 'region', label: 'Regiões & Povos', color: '#7c3aed' },
   { id: 'mountain', label: 'Montes & Colinas', color: '#b45309' },
   { id: 'water', label: 'Rios, Lagos & Mares', color: '#0284c7' },
-  { id: 'valley', label: 'Vales & Desertos', color: '#0d9488' }
+  { id: 'valley', label: 'Vales & Desertos', color: '#0d9488' },
+  { id: 'structure', label: 'Portas, Marcos & Construções', color: '#64748b' }
 ];
 
 function classifyPlace(place) {
@@ -28,18 +29,31 @@ function classifyPlace(place) {
   const rawName = normalizeWordKey(String(place.name || place.title || ''));
   const combined = `${rawType} ${rawName}`;
 
-  if (/\b(river|stream|brook|wadi|sea|lake|pool|spring|well|rio|ribeiro|riacho|mar|lago|tanque|poco|fonte|jordao|eufrates|tigre|nilo|jaboque|cedrom|galileia|morto|vermelho|mediterraneo)\b/.test(combined)) {
+  // 1. Portas, construções, jardins, cavernas, altares, estradas e marcos (nunca devem cair em "Cidade")
+  if (/\b(gate|wall|tower|temple|altar|porch|portico|court|palace|fortress|citadel|house|synagogue|prison|market|forum|street|road|way|path|garden|grove|oak|tree|cave|tomb|grave|sepulchre|threshing|pillar|stone|monument|camp|praetorium|arena|theater|theatre|porta|portao|muro|muralha|torre|templo|santuario|altar|portico|patio|palacio|fortaleza|cidadela|casa\s+de|sinagoga|prisao|mercado|praca|rua|estrada|caminho|jardim|horto|bosque|carvalho|carvalhal|caverna|cova|gruta|sepultura|sepulcro|tumulo|eira|coluna|pedra\s+de|memorial|acampamento|pretorio|teatro|anfiteatro|gets[eê]mani|macpela|ebenezer|aceldama|campo\s+de\s+sangue|campo\s+do\s+oleiro|areopago|pavilhao)\b/.test(combined)) {
+    return 'structure';
+  }
+
+  // 2. Rios, lagos, mares, ribeiros, fontes e poços
+  if (/\b(river|stream|brook|wadi|sea|lake|pool|spring|well|waters|channel|strait|gulf|bay|harbor|harbour|rio|ribeiro|riacho|torrente|mar|lago|lagoa|tanque|poco|fonte|aguas|canal|estreito|golfo|baia|porto|jordao|eufrates|tigre|nilo|jaboque|cedrom|quisom|quebar|abana|farpar|arnom|besor|querite|siloe|betesda|giom|en-rogel|galileia|genesare|tiberiades|quinerete|mar\s+morto|mar\s+salgado|mar\s+vermelho|mar\s+grande|mediterraneo|adriatico)\b/.test(combined)) {
     return 'water';
   }
-  if (/\b(mountain|mount|hill|peak|ridge|rock|monte|montanha|serra|colina|pico|rocha|sinai|horebe|carmelo|siao|oliveiras|hermom|tabor|nebo|moria|ararate|ebal|gerizim|golgota)\b/.test(combined)) {
+
+  // 3. Montes, montanhas, serras, colinas e rochas
+  if (/\b(mountain|mount|hill|peak|ridge|rock|cliff|crag|cape|promontory|monte|montanha|serra|colina|outeiro|pico|cume|rocha|penha|penhasco|despenhadeiro|cabo|sinai|horebe|carmelo|siao|oliveiras|hermom|tabor|nebo|moria|ararate|ebal|gerizim|golgota|calvario|gilboa|pisga|seir|libano|abarim|zofim|peor|zalmom|gaas)\b/.test(combined)) {
     return 'mountain';
   }
-  if (/\b(valley|desert|wilderness|plain|field|vale|deserto|planicie|campo|estepe|esdrelom|jezreel|hinom|ela|sidim|sarao|neguebe|juda|sin|para)\b/.test(combined)) {
+
+  // 4. Vales, desertos e planícies
+  if (/\b(valley|desert|wilderness|plain|steppe|meadow|ravine|gorge|vale|deserto|ermo|planicie|campina|estepe|varzea|desfiladeiro|neguebe|araba|esdrelom|jezreel|hinom|ela|sidim|sarao|sarom|sefela|acor|beraca|refains|soreque|escol|josafa|sitim|deserto\s+de)\b/.test(combined)) {
     return 'valley';
   }
-  if (/\b(region|country|kingdom|nation|tribe|people|territory|island|regiao|pais|reino|nacao|tribo|povo|ilha|terra|judeia|samaria|galileia|egito|assiria|babilonia|persia|siria|aram|moabe|edom|amom|filisteia|canaa|asia|macedonia|acaia|italia|espanha|creta|chipre|etiopia|arabia|midia)\b/.test(combined)) {
+
+  // 5. Regiões, povos, tribos, províncias, países e ilhas
+  if (/\b(region|country|kingdom|nation|empire|province|territory|district|island|peninsula|tribe|people|peoples|land\s+of|regiao|pais|reino|nacao|imperio|provincia|territorio|distrito|ilha|peninsula|tribo|povo|povos|terra\s+de|filhos\s+de|judeia|samaria|pereia|decapolis|itureia|traconites|idumeia|egito|assiria|babilonia|caldeia|persia|media|elao|siria|aram|mesopotamia|pada-ara|moabe|edom|amom|midia|filisteia|canaa|fenicia|asia|galacia|capadocia|bitinia|ponto|panfilia|cilicia|licaonia|frigia|misia|lidia|macedonia|acaia|grecia|ilirico|dalmacia|italia|espanha|creta|chipre|malta|patmos|rodes|samos|quios|lesbos|etiopia|cuxe|libia|cirene|arabia|saba|tarsis|ofir|gosen|gileade|basa|ruben|gade|manasses|efraim|juda|benjamim|naftali|aser|zebulom|issacar|simeao|levi|amorreus|cananeus|filisteus|heteus|heveus|jebuseus|ferezeus|girgaseus|amalequitas|amonitas|moabitas|edomitas|midianitas|ismaelitas|samaritanos|romanos|gregos|judeus|hebreus|israelitas|egipcios|assirios|babilonios|caldeus|persas|medos|sirios)\b/.test(combined)) {
     return 'region';
   }
+
   return 'city';
 }
 
@@ -100,9 +114,11 @@ function buildSearchTermsForPlace(nameKey) {
   const terms = new Set();
   if (nameKey && nameKey.length >= 2) terms.add(nameKey);
   const parts = nameKey.split(/\s+/).filter(Boolean);
+  // Só usa a última palavra se ela não for genérica demais (evita casar "ovelhas" para "porta das ovelhas")
+  const genericWords = new Set(['ovelhas', 'aguas', 'peixes', 'vale', 'fonte', 'ouro', 'prata', 'sangue', 'oleiro', 'rei', 'deus', 'senhor', 'velha', 'nova', 'grande', 'sul', 'norte', 'leste', 'oeste']);
   if (parts.length > 1) {
     const last = parts[parts.length - 1];
-    if (last.length >= 4) terms.add(last);
+    if (last.length >= 5 && !genericWords.has(last)) terms.add(last);
   }
   return Array.from(terms);
 }
@@ -115,7 +131,7 @@ export function renderAtlasTab(containerEl, {
 } = {}) {
   if (!containerEl) return () => {};
 
-  let scopeType = 'book'; // 'all' | 'group' | 'book' | 'chapter'
+  let scopeType = 'book';
   let selectedGroupId = 'gospels';
   let selectedBook = Number(initialBook) || 1;
   let selectedChapter = Number(initialChapter) || 1;
@@ -203,7 +219,6 @@ export function renderAtlasTab(containerEl, {
       placesByBook.set(b, bookRecs);
     }
 
-    // Cruza os locais com os versículos reais da Bíblia ativa para contar menções exatas e listar versículos
     const bible = getActiveBible();
     const adapter = bible ? getAdapterForModule(bible) : null;
 
@@ -429,8 +444,10 @@ export function renderAtlasTab(containerEl, {
         <div class="vs-kpi-grid">
           <div class="vs-kpi-card"><span class="vs-kpi-label">Cidades</span><span class="vs-kpi-value" style="color:#2563eb;">${formatIntBr(catCounts.get('city') || 0)}</span></div>
           <div class="vs-kpi-card"><span class="vs-kpi-label">Regiões &amp; Povos</span><span class="vs-kpi-value" style="color:#7c3aed;">${formatIntBr(catCounts.get('region') || 0)}</span></div>
-          <div class="vs-kpi-card"><span class="vs-kpi-label">Montes &amp; Águas</span><span class="vs-kpi-value" style="color:#0284c7;">${formatIntBr((catCounts.get('mountain') || 0) + (catCounts.get('water') || 0))}</span><span class="vs-kpi-sub">${catCounts.get('mountain') || 0} montes • ${catCounts.get('water') || 0} rios/mares</span></div>
+          <div class="vs-kpi-card"><span class="vs-kpi-label">Montes &amp; Colinas</span><span class="vs-kpi-value" style="color:#b45309;">${formatIntBr(catCounts.get('mountain') || 0)}</span></div>
+          <div class="vs-kpi-card"><span class="vs-kpi-label">Rios, Lagos &amp; Mares</span><span class="vs-kpi-value" style="color:#0284c7;">${formatIntBr(catCounts.get('water') || 0)}</span></div>
           <div class="vs-kpi-card"><span class="vs-kpi-label">Vales &amp; Desertos</span><span class="vs-kpi-value" style="color:#0d9488;">${formatIntBr(catCounts.get('valley') || 0)}</span></div>
+          <div class="vs-kpi-card"><span class="vs-kpi-label">Portas &amp; Marcos</span><span class="vs-kpi-value" style="color:#64748b;">${formatIntBr(catCounts.get('structure') || 0)}</span></div>
         </div>
 
         ${withCoords.length >= 2 ? `
@@ -484,10 +501,7 @@ export function renderAtlasTab(containerEl, {
       `}
     `;
 
-    containerEl.querySelector('#vs-atl-cancel')?.addEventListener('click', () => {
-      cancelLoad();
-      render();
-    });
+    containerEl.querySelector('#vs-atl-cancel')?.addEventListener('click', () => { cancelLoad(); render(); });
     containerEl.querySelectorAll('[data-atl-scope]').forEach((btn) => {
       btn.addEventListener('click', () => {
         scopeType = btn.getAttribute('data-atl-scope') || 'book';
@@ -495,32 +509,13 @@ export function renderAtlasTab(containerEl, {
         loadPlacesForScope();
       });
     });
-    containerEl.querySelector('#vs-atl-group')?.addEventListener('change', (ev) => {
-      selectedGroupId = ev.target.value || 'gospels';
-      loadPlacesForScope();
-    });
-    containerEl.querySelector('#vs-atl-book')?.addEventListener('change', (ev) => {
-      selectedBook = Number(ev.target.value) || 1;
-      selectedChapter = 1;
-      loadPlacesForScope();
-    });
-    containerEl.querySelector('#vs-atl-ch')?.addEventListener('change', (ev) => {
-      selectedChapter = Number(ev.target.value) || 1;
-      loadPlacesForScope();
-    });
-    containerEl.querySelector('#vs-atl-from')?.addEventListener('change', (ev) => {
-      calcFromKey = ev.target.value || '';
-      render();
-    });
-    containerEl.querySelector('#vs-atl-to')?.addEventListener('change', (ev) => {
-      calcToKey = ev.target.value || '';
-      render();
-    });
+    containerEl.querySelector('#vs-atl-group')?.addEventListener('change', (ev) => { selectedGroupId = ev.target.value || 'gospels'; loadPlacesForScope(); });
+    containerEl.querySelector('#vs-atl-book')?.addEventListener('change', (ev) => { selectedBook = Number(ev.target.value) || 1; selectedChapter = 1; loadPlacesForScope(); });
+    containerEl.querySelector('#vs-atl-ch')?.addEventListener('change', (ev) => { selectedChapter = Number(ev.target.value) || 1; loadPlacesForScope(); });
+    containerEl.querySelector('#vs-atl-from')?.addEventListener('change', (ev) => { calcFromKey = ev.target.value || ''; render(); });
+    containerEl.querySelector('#vs-atl-to')?.addEventListener('change', (ev) => { calcToKey = ev.target.value || ''; render(); });
     containerEl.querySelectorAll('[data-atl-cat]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        activeCategory = btn.getAttribute('data-atl-cat') || 'all';
-        render();
-      });
+      btn.addEventListener('click', () => { activeCategory = btn.getAttribute('data-atl-cat') || 'all'; render(); });
     });
     containerEl.querySelector('#vs-atl-search')?.addEventListener('input', (ev) => {
       searchQuery = ev.target.value || '';
@@ -541,10 +536,7 @@ export function renderAtlasTab(containerEl, {
         }
       });
     });
-    containerEl.querySelector('#vs-atl-close-detail')?.addEventListener('click', () => {
-      selectedPlaceKey = '';
-      render();
-    });
+    containerEl.querySelector('#vs-atl-close-detail')?.addEventListener('click', () => { selectedPlaceKey = ''; render(); });
     containerEl.querySelectorAll('[data-atl-jump]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const [b, c, v] = (btn.getAttribute('data-atl-jump') || '').split(':').map(Number);
@@ -556,8 +548,5 @@ export function renderAtlasTab(containerEl, {
   }
 
   loadPlacesForScope();
-  return () => {
-    destroyed = true;
-    cancelLoad();
-  };
+  return () => { destroyed = true; cancelLoad(); };
 }
