@@ -4,13 +4,48 @@ import { getAdapterForModule } from './format-registry.js';
 import {
   getBookGroupById,
   getBookShortAbbr,
-  normalizeWordKey,
-  isStopwordKey
+  normalizeWordKey
 } from './analytics-service.js';
 
 const MAX_CACHE = 14;
 const coocCache = new Map();
 const strongCache = new Map();
+
+const BASE_STOPWORDS = new Set([
+  'a', 'ao', 'aos', 'as', 'ate', 'com', 'como', 'contra', 'da', 'das', 'de', 'dela',
+  'delas', 'dele', 'deles', 'desde', 'do', 'dos', 'e', 'ela', 'elas', 'ele', 'eles',
+  'em', 'entre', 'era', 'eram', 'essa', 'essas', 'esse', 'esses', 'esta', 'estao',
+  'estas', 'este', 'estes', 'eu', 'foi', 'for', 'foram', 'fosse', 'ha', 'havia',
+  'isso', 'isto', 'ja', 'la', 'lhe', 'lhes', 'lo', 'mais', 'mas', 'me', 'mesmo',
+  'meu', 'meus', 'minha', 'minhas', 'muito', 'muitos', 'na', 'nao', 'nas', 'nem',
+  'no', 'nos', 'nossa', 'nossas', 'nosso', 'nossos', 'num', 'numa', 'o', 'os', 'ou',
+  'para', 'pela', 'pelas', 'pelo', 'pelos', 'perante', 'pois', 'por', 'porque',
+  'qual', 'quais', 'quando', 'quanto', 'que', 'quem', 'se', 'seja', 'sejam', 'sem',
+  'sendo', 'ser', 'sera', 'serao', 'seu', 'seus', 'so', 'sobre', 'somos', 'sou',
+  'sua', 'suas', 'tambem', 'tao', 'te', 'tem', 'tendo', 'ter', 'tera', 'teu', 'teus',
+  'teve', 'tinha', 'toda', 'todas', 'todo', 'todos', 'tu', 'tua', 'tuas', 'tudo',
+  'um', 'uma', 'umas', 'uns', 'vai', 'vao', 'vos', 'vossa', 'vossas', 'vosso', 'vossos'
+]);
+
+const THEMATIC_STOPWORDS = new Set([
+  'agora', 'ainda', 'ali', 'antes', 'aqui', 'assim', 'bem', 'cada', 'coisa', 'coisas',
+  'dali', 'depois', 'dia', 'dias', 'digo', 'disse', 'disseram', 'diz', 'dizendo',
+  'dizer', 'entao', 'estava', 'estavam', 'fala', 'falando', 'falar', 'falou', 'faz',
+  'fazendo', 'fazer', 'fez', 'ficou', 'fizeram', 'fui', 'grande', 'grandes', 'haver',
+  'hoje', 'homem', 'homens', 'ir', 'isto', 'logo', 'lugar', 'maneira', 'meio', 'modo',
+  'ninguem', 'outro', 'outros', 'outra', 'outras', 'parte', 'pode', 'podem', 'poder',
+  'porquanto', 'portanto', 'possa', 'povo', 'primeiro', 'proprio', 'quase', 'respondeu',
+  'sabe', 'saber', 'saiu', 'segundo', 'sempre', 'senao', 'sido', 'tempo', 'ter', 'terra',
+  'tivesse', 'toda', 'tomou', 'tornou', 'trouxe', 'veio', 'vendo', 'ver', 'vez', 'vezes',
+  'vieram', 'vim', 'vir', 'viu', 'vos'
+]);
+
+function isStopwordKey(key, { thematicFocus = true } = {}) {
+  if (!key) return true;
+  if (BASE_STOPWORDS.has(key)) return true;
+  if (thematicFocus && THEMATIC_STOPWORDS.has(key)) return true;
+  return false;
+}
 
 export const COOCCURRENCE_PRESETS = [
   'graça, fé, amor',
@@ -236,7 +271,6 @@ export async function analyzeWordCooccurrence({
             }
           }
         } else {
-          // Modo AND: exige o 1º termo no versículo atual e todos os demais dentro da janela
           if (cur.tokenKeys.has(parsed.keyList[0])) {
             const winKeys = new Set();
             for (let w = startIdx; w <= endIdx; w++) {
