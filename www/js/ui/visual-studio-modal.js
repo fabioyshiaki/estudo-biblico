@@ -85,6 +85,10 @@ import { renderEvolutionTab } from './visual-studio-evolution.js';
 import { renderParablesTab } from './visual-studio-parables.js';
 import { renderMiraclesTab } from './visual-studio-miracles.js';
 import { renderNamesTab } from './visual-studio-names.js';
+import { renderPropheciesTab } from './visual-studio-prophecies.js';
+import { renderKingsTab } from './visual-studio-kings.js';
+import { renderPaulTab } from './visual-studio-paul.js';
+import { renderDiscipleshipTab } from './visual-studio-discipleship.js';
 
 let activeModalClose = null;
 
@@ -157,8 +161,9 @@ export function openVisualStudioModal({
 
   const VALID_TABS = [
     'words', 'arcs', 'compare', 'xray', 'cooc', 'numq', 'sentiment',
-    'briefing', 'harmony', 'parables', 'miracles', 'names',
-    'compass', 'trails', 'enigmas', 'evolution', 'feasts', 'converter', 'roadmap'
+    'briefing', 'harmony', 'parables', 'miracles', 'names', 'prophecies',
+    'kings', 'paul', 'discipleship', 'compass', 'trails', 'enigmas',
+    'evolution', 'feasts', 'converter', 'roadmap'
   ];
   let activeHubTab = VALID_TABS.includes(initialTab) ? initialTab : 'words';
   let selectedBiblePath = defaultBible ? defaultBible.path : '';
@@ -299,6 +304,10 @@ export function openVisualStudioModal({
       <button type="button" class="vs-hub-tab" data-vs-tab="parables">&#127806; Parábolas</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="miracles">&#10024; Milagres</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="names">&#128081; Nomes</button>
+      <button type="button" class="vs-hub-tab" data-vs-tab="prophecies">&#128220; Profecias</button>
+      <button type="button" class="vs-hub-tab" data-vs-tab="kings">&#9812; Reis</button>
+      <button type="button" class="vs-hub-tab" data-vs-tab="paul">&#9973; Paulo</button>
+      <button type="button" class="vs-hub-tab" data-vs-tab="discipleship">&#128737;&#65039; Discipulado</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="compass">&#129517; Bússola</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="trails">&#128506;&#65039; Trilhas</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="enigmas">&#10067; Enigmas</button>
@@ -444,7 +453,11 @@ export function openVisualStudioModal({
       btn.classList.toggle('is-active', btn.getAttribute('data-vs-tab') === activeHubTab);
     });
     if (reanalyzeBtn) {
-      const staticTabs = ['roadmap', 'feasts', 'converter', 'compass', 'harmony', 'trails', 'enigmas', 'evolution', 'parables', 'miracles', 'names'];
+      const staticTabs = [
+        'roadmap', 'feasts', 'converter', 'compass', 'harmony', 'trails',
+        'enigmas', 'evolution', 'parables', 'miracles', 'names',
+        'prophecies', 'kings', 'paul', 'discipleship'
+      ];
       reanalyzeBtn.style.display = staticTabs.includes(activeHubTab) ? 'none' : '';
     }
   }
@@ -462,7 +475,11 @@ export function openVisualStudioModal({
       evolution: 'Rastreador de Evolução Conceitual (Teologia Bíblica)',
       parables: 'Mapa das Parábolas de Jesus',
       miracles: 'Matriz dos Milagres de Jesus',
-      names: 'Nomes e Títulos de Deus e de Cristo'
+      names: 'Nomes e Títulos de Deus e de Cristo',
+      prophecies: 'Profecias Messiânicas & Cumprimentos (AT → NT)',
+      kings: 'Reis de Israel e Judá & Profetas Contemporâneos',
+      paul: 'Viagens Missionárias do Apóstolo Paulo',
+      discipleship: 'Quadros de Discipulado e Ética do NT'
     };
     if (staticTitles[activeHubTab]) {
       subtitleEl.textContent = staticTitles[activeHubTab];
@@ -1292,6 +1309,10 @@ export function openVisualStudioModal({
     if (activeHubTab === 'harmony') { renderHarmonyTab(bodyEl, { onNavigateVerse: navigateFromPlugin }); return; }
     if (activeHubTab === 'parables') { renderParablesTab(bodyEl, { onNavigateVerse: navigateFromPlugin }); return; }
     if (activeHubTab === 'miracles') { renderMiraclesTab(bodyEl, { onNavigateVerse: navigateFromPlugin }); return; }
+    if (activeHubTab === 'prophecies') { renderPropheciesTab(bodyEl, { onNavigateVerse: navigateFromPlugin }); return; }
+    if (activeHubTab === 'kings') { renderKingsTab(bodyEl, { onNavigateVerse: navigateFromPlugin }); return; }
+    if (activeHubTab === 'paul') { renderPaulTab(bodyEl, { onNavigateVerse: navigateFromPlugin }); return; }
+    if (activeHubTab === 'discipleship') { renderDiscipleshipTab(bodyEl, { onNavigateVerse: navigateFromPlugin }); return; }
     if (activeHubTab === 'names') {
       renderNamesTab(bodyEl, {
         onNavigateVerse: navigateFromPlugin,
@@ -1446,7 +1467,11 @@ export function openVisualStudioModal({
 
   ensureBookAndChapterOptions().then(() => {
     if (destroyed) return;
-    const pluginTabs = ['feasts', 'converter', 'sentiment', 'compass', 'harmony', 'briefing', 'trails', 'enigmas', 'evolution', 'parables', 'miracles', 'names'];
+    const pluginTabs = [
+      'feasts', 'converter', 'sentiment', 'compass', 'harmony', 'briefing',
+      'trails', 'enigmas', 'evolution', 'parables', 'miracles', 'names',
+      'prophecies', 'kings', 'paul', 'discipleship'
+    ];
     if (!pluginTabs.includes(activeHubTab)) renderBody();
     if (activeHubTab === 'words' && getSelectedBible()) runAnalysis();
     else if (activeHubTab === 'compare' && getSelectedBible()) runCompareAnalysis();
