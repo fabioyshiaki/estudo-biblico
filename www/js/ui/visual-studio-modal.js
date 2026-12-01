@@ -73,9 +73,7 @@ import { renderFeastsTab } from './visual-studio-feasts.js';
 import { renderHarmonyTab } from './visual-studio-harmony.js';
 import { renderParablesTab } from './visual-studio-parables.js';
 import { renderMiraclesTab } from './visual-studio-miracles.js';
-import { renderNamesTab } from './visual-studio-names.js';
 import { renderPropheciesTab } from './visual-studio-prophecies.js';
-import { renderKingsTab } from './visual-studio-kings.js';
 import { renderTranslationsTab } from './visual-studio-translations.js';
 import { renderAtlasTab } from './visual-studio-atlas.js';
 
@@ -150,8 +148,7 @@ export function openVisualStudioModal({
 
   const VALID_TABS = [
     'words', 'translations', 'atlas', 'arcs', 'compare', 'xray', 'cooc', 'numq',
-    'harmony', 'parables', 'miracles', 'names', 'prophecies',
-    'kings', 'feasts', 'converter'
+    'harmony', 'parables', 'miracles', 'prophecies', 'feasts', 'converter'
   ];
   let activeHubTab = VALID_TABS.includes(initialTab) ? initialTab : 'words';
   let selectedBiblePath = defaultBible ? defaultBible.path : '';
@@ -237,6 +234,8 @@ export function openVisualStudioModal({
   let numqScopeType = 'group';
   let numqBook = selectedBook;
   let numqGroup = 'gospels';
+  let numqIncludeOrdinals = true;
+  let numqIncludeFractions = true;
   let numqSelectedNumberId = '';
   let numqActiveQCat = 'all';
   let numqRunning = false;
@@ -282,9 +281,7 @@ export function openVisualStudioModal({
       <button type="button" class="vs-hub-tab" data-vs-tab="harmony">&#128214; Harmonia</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="parables">&#127806; Parábolas</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="miracles">&#10024; Milagres</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="names">&#128081; Nomes</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="prophecies">&#128220; Profecias</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="kings">&#9812; Reis</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="feasts">&#128197; Festas</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="converter">&#128207; Medidas</button>
     </nav>
@@ -417,7 +414,7 @@ export function openVisualStudioModal({
       btn.classList.toggle('is-active', btn.getAttribute('data-vs-tab') === activeHubTab);
     });
     if (reanalyzeBtn) {
-      const staticTabs = ['feasts', 'converter', 'harmony', 'parables', 'miracles', 'names', 'prophecies', 'kings'];
+      const staticTabs = ['feasts', 'converter', 'harmony', 'parables', 'miracles', 'prophecies'];
       reanalyzeBtn.style.display = staticTabs.includes(activeHubTab) ? 'none' : '';
     }
   }
@@ -428,14 +425,12 @@ export function openVisualStudioModal({
       translations: 'Comparador de Traduções Versículo a Versículo',
       atlas: 'Atlas Estatístico & Calculadora de Distâncias Bíblicas',
       arcs: 'Referências Cruzadas — Escopo Bilateral & 3 Gráficos',
-      feasts: 'Calendário Agrícola, Festas de Lv 23 e Sacrifícios',
+      feasts: 'Calendário Agrícola e Datas Festivas Bíblicas',
       converter: 'Conversor de Pesos, Medidas, Área, Moedas e Vigílias',
       harmony: 'Harmonia Sinótica & Fluxo Paralelo dos Evangelhos',
       parables: 'Mapa Completo das Parábolas de Jesus',
       miracles: 'Matriz dos Milagres (AT & NT)',
-      names: 'Nomes, Títulos e Renomeações na Bíblia',
-      prophecies: 'Catálogo de Profecias & Cumprimentos (AT & NT)',
-      kings: 'Reis, Juízes, Líderes & Governantes da Bíblia'
+      prophecies: 'Explorador Completo de Profecias — Modos C e B'
     };
     if (staticTitles[activeHubTab]) {
       subtitleEl.textContent = staticTitles[activeHubTab];
@@ -711,16 +706,27 @@ export function openVisualStudioModal({
   }
 
   function bindCompareResultsEvents(container) {
-    container?.querySelector('#vs-cmp-btn-cancel')?.addEventListener('click', () => { cancelActiveCompareRun(); cmpError = 'Comparação interrompida.'; renderCompareResultsOnly(); });
-    container?.querySelectorAll('[data-cmp-jump]').forEach((btn) => btn.addEventListener('click', () => {
-      const [book, chapter, verse] = (btn.getAttribute('data-cmp-jump') || '').split(':').map(Number);
-      navigateFromPlugin({ book, chapter, verse });
-    }));
-    container?.querySelectorAll('[data-cmp-dict]').forEach((btn) => btn.addEventListener('click', () => {
-      const term = btn.getAttribute('data-cmp-dict') || '';
-      const isStrong = Boolean(currentCompareData && currentCompareData.mode === 'strong');
-      lookupFromPlugin(term, { moduleHint: isStrong ? 'strong' : '' });
-    }));
+    if (!container) return;
+    container.onclick = (ev) => {
+      if (ev.target.closest('#vs-cmp-btn-cancel')) {
+        cancelActiveCompareRun();
+        cmpError = 'Comparação interrompida.';
+        renderCompareResultsOnly();
+        return;
+      }
+      const jumpBtn = ev.target.closest('[data-cmp-jump]');
+      if (jumpBtn) {
+        const [book, chapter, verse] = (jumpBtn.getAttribute('data-cmp-jump') || '').split(':').map(Number);
+        navigateFromPlugin({ book, chapter, verse });
+        return;
+      }
+      const dictBtn = ev.target.closest('[data-cmp-dict]');
+      if (dictBtn) {
+        const term = dictBtn.getAttribute('data-cmp-dict') || '';
+        const isStrong = Boolean(currentCompareData && currentCompareData.mode === 'strong');
+        lookupFromPlugin(term, { moduleHint: isStrong ? 'strong' : '' });
+      }
+    };
   }
 
   async function runCompareAnalysis() {
@@ -814,22 +820,48 @@ export function openVisualStudioModal({
   }
 
   function bindXrayResultsEvents(container) {
-    container?.querySelectorAll('[data-xray-genre]').forEach((el) => el.addEventListener('click', () => {
-      const g = el.getAttribute('data-xray-genre') || 'all';
-      xrayGenre = xrayGenre === g ? 'all' : g; runXrayAnalysis();
-    }));
-    container?.querySelectorAll('[data-xray-book]').forEach((btn) => btn.addEventListener('click', () => {
-      const b = Number(btn.getAttribute('data-xray-book')) || 0;
-      xraySelectedBook = xraySelectedBook === b ? 0 : b; renderXrayResultsOnly();
-    }));
-    container?.querySelector('#vs-xray-close-detail')?.addEventListener('click', () => { xraySelectedBook = 0; renderXrayResultsOnly(); });
-    container?.querySelectorAll('[data-xray-open-book]').forEach((btn) => btn.addEventListener('click', () => navigateFromPlugin({ book: Number(btn.getAttribute('data-xray-open-book')), chapter: 1, verse: 1 })));
-    container?.querySelectorAll('[data-xray-jump]').forEach((btn) => btn.addEventListener('click', () => {
-      const [book, chapter, verse] = (btn.getAttribute('data-xray-jump') || '').split(':').map(Number);
-      navigateFromPlugin({ book, chapter, verse });
-    }));
-    container?.querySelectorAll('[data-xray-open-words]').forEach((btn) => btn.addEventListener('click', () => jumpToWordsForBook(Number(btn.getAttribute('data-xray-open-words')))));
-    container?.querySelectorAll('[data-xray-open-arcs]').forEach((btn) => btn.addEventListener('click', () => jumpToArcsForBook(Number(btn.getAttribute('data-xray-open-arcs')))));
+    if (!container) return;
+    container.onclick = (ev) => {
+      const genreEl = ev.target.closest('[data-xray-genre]');
+      if (genreEl) {
+        const g = genreEl.getAttribute('data-xray-genre') || 'all';
+        xrayGenre = xrayGenre === g ? 'all' : g;
+        runXrayAnalysis();
+        return;
+      }
+      const bookBtn = ev.target.closest('[data-xray-book]');
+      if (bookBtn) {
+        const b = Number(bookBtn.getAttribute('data-xray-book')) || 0;
+        xraySelectedBook = xraySelectedBook === b ? 0 : b;
+        renderXrayResultsOnly();
+        return;
+      }
+      if (ev.target.closest('#vs-xray-close-detail')) {
+        xraySelectedBook = 0;
+        renderXrayResultsOnly();
+        return;
+      }
+      const openBookBtn = ev.target.closest('[data-xray-open-book]');
+      if (openBookBtn) {
+        navigateFromPlugin({ book: Number(openBookBtn.getAttribute('data-xray-open-book')), chapter: 1, verse: 1 });
+        return;
+      }
+      const jumpBtn = ev.target.closest('[data-xray-jump]');
+      if (jumpBtn) {
+        const [book, chapter, verse] = (jumpBtn.getAttribute('data-xray-jump') || '').split(':').map(Number);
+        navigateFromPlugin({ book, chapter, verse });
+        return;
+      }
+      const openWordsBtn = ev.target.closest('[data-xray-open-words]');
+      if (openWordsBtn) {
+        jumpToWordsForBook(Number(openWordsBtn.getAttribute('data-xray-open-words')));
+        return;
+      }
+      const openArcsBtn = ev.target.closest('[data-xray-open-arcs]');
+      if (openArcsBtn) {
+        jumpToArcsForBook(Number(openArcsBtn.getAttribute('data-xray-open-arcs')));
+      }
+    };
   }
 
   async function runXrayAnalysis() {
@@ -955,22 +987,61 @@ export function openVisualStudioModal({
     });
   }
 
+  // Delegação única em #vs-cooc-results-slot: sobrevive à troca dinâmica entre Barras, Órbitas e Teia Radial
   function bindCoocResultsEvents(container) {
-    container?.querySelector('#vs-cooc-btn-cancel')?.addEventListener('click', () => { cancelActiveCoocRun(); coocError = 'Análise interrompida.'; renderCoocResultsOnly(); });
-    container?.querySelectorAll('[data-cooc-node]').forEach((el) => el.addEventListener('click', () => { const k = el.getAttribute('data-cooc-node') || ''; coocSelectedNodeKey = coocSelectedNodeKey === k ? '' : k; renderCoocResultsOnly(); }));
-    container?.querySelector('#vs-cooc-close-detail')?.addEventListener('click', () => { coocSelectedNodeKey = ''; renderCoocResultsOnly(); });
-    container?.querySelectorAll('[data-cooc-recenter]').forEach((btn) => btn.addEventListener('click', () => { coocTerm = btn.getAttribute('data-cooc-recenter') || ''; coocSelectedNodeKey = ''; renderBody(); runCoocOrStrongAnalysis(); }));
-    container?.querySelectorAll('[data-strong-word]').forEach((btn) => btn.addEventListener('click', () => { const k = btn.getAttribute('data-strong-word') || ''; strongSelectedKey = strongSelectedKey === k ? '' : k; renderCoocResultsOnly(); }));
-    container?.querySelector('#vs-strong-close-detail')?.addEventListener('click', () => { strongSelectedKey = ''; renderCoocResultsOnly(); });
-    container?.querySelectorAll('[data-cooc-dict]').forEach((btn) => btn.addEventListener('click', () => {
-      const term = btn.getAttribute('data-cooc-dict') || '';
-      const isStrongHint = btn.getAttribute('data-cooc-dict-strong') === '1';
-      lookupFromPlugin(term, { moduleHint: isStrongHint ? 'strong' : '' });
-    }));
-    container?.querySelectorAll('[data-cooc-jump]').forEach((btn) => btn.addEventListener('click', () => {
-      const [book, chapter, verse] = (btn.getAttribute('data-cooc-jump') || '').split(':').map(Number);
-      navigateFromPlugin({ book, chapter, verse });
-    }));
+    if (!container) return;
+    container.onclick = (ev) => {
+      if (ev.target.closest('#vs-cooc-btn-cancel')) {
+        cancelActiveCoocRun();
+        coocError = 'Análise interrompida.';
+        renderCoocResultsOnly();
+        return;
+      }
+      const nodeEl = ev.target.closest('[data-cooc-node]');
+      if (nodeEl) {
+        const k = nodeEl.getAttribute('data-cooc-node') || '';
+        coocSelectedNodeKey = coocSelectedNodeKey === k ? '' : k;
+        renderCoocResultsOnly();
+        return;
+      }
+      if (ev.target.closest('#vs-cooc-close-detail')) {
+        coocSelectedNodeKey = '';
+        renderCoocResultsOnly();
+        return;
+      }
+      const recenterBtn = ev.target.closest('[data-cooc-recenter]');
+      if (recenterBtn) {
+        coocTerm = recenterBtn.getAttribute('data-cooc-recenter') || '';
+        coocSelectedNodeKey = '';
+        renderBody();
+        runCoocOrStrongAnalysis();
+        return;
+      }
+      const strongBtn = ev.target.closest('[data-strong-word]');
+      if (strongBtn) {
+        const k = strongBtn.getAttribute('data-strong-word') || '';
+        strongSelectedKey = strongSelectedKey === k ? '' : k;
+        renderCoocResultsOnly();
+        return;
+      }
+      if (ev.target.closest('#vs-strong-close-detail')) {
+        strongSelectedKey = '';
+        renderCoocResultsOnly();
+        return;
+      }
+      const dictBtn = ev.target.closest('[data-cooc-dict]');
+      if (dictBtn) {
+        const term = dictBtn.getAttribute('data-cooc-dict') || '';
+        const isStrongHint = dictBtn.getAttribute('data-cooc-dict-strong') === '1';
+        lookupFromPlugin(term, { moduleHint: isStrongHint ? 'strong' : '' });
+        return;
+      }
+      const jumpBtn = ev.target.closest('[data-cooc-jump]');
+      if (jumpBtn) {
+        const [book, chapter, verse] = (jumpBtn.getAttribute('data-cooc-jump') || '').split(':').map(Number);
+        navigateFromPlugin({ book, chapter, verse });
+      }
+    };
   }
 
   async function runCoocOrStrongAnalysis() {
@@ -1022,6 +1093,19 @@ export function openVisualStudioModal({
     const scopePicker = numqScopeType === 'book'
       ? `<select class="vs-select" id="vs-numq-sel-book">${availableBooks.map((b) => `<option value="${b}" ${b === numqBook ? 'selected' : ''}>${escapeHtml(getBookName(b))}</option>`).join('')}</select>`
       : `<select class="vs-select" id="vs-numq-sel-group">${buildGroupOptgroupsHtml(numqGroup)}</select>`;
+    const optionsRow = numqSubMode === 'numbers'
+      ? `
+        <div class="vs-seg-row">
+          <label class="vs-toggle-label">
+            <input type="checkbox" id="vs-numq-chk-ordinals" ${numqIncludeOrdinals ? 'checked' : ''} />
+            <span>Incluir ordinais (1º, 2º, terceiro...)</span>
+          </label>
+          <label class="vs-toggle-label">
+            <input type="checkbox" id="vs-numq-chk-fractions" ${numqIncludeFractions ? 'checked' : ''} />
+            <span>Incluir dobro, metade e frações</span>
+          </label>
+        </div>`
+      : '';
     return `
       <section class="vs-card">
         <div class="vs-card-head">
@@ -1038,6 +1122,7 @@ export function openVisualStudioModal({
           </div>
           ${scopePicker}
         </div>
+        ${optionsRow}
       </section>`;
   }
 
@@ -1082,17 +1167,44 @@ export function openVisualStudioModal({
     }));
     bodyEl?.querySelector('#vs-numq-sel-book')?.addEventListener('change', (ev) => { numqBook = Number(ev.target.value) || 1; numqSelectedNumberId = ''; numqActiveQCat = 'all'; runNumqAnalysis(); });
     bodyEl?.querySelector('#vs-numq-sel-group')?.addEventListener('change', (ev) => { numqGroup = ev.target.value || 'gospels'; numqSelectedNumberId = ''; numqActiveQCat = 'all'; runNumqAnalysis(); });
+    bodyEl?.querySelector('#vs-numq-chk-ordinals')?.addEventListener('change', (ev) => { numqIncludeOrdinals = Boolean(ev.target.checked); numqSelectedNumberId = ''; runNumqAnalysis(); });
+    bodyEl?.querySelector('#vs-numq-chk-fractions')?.addEventListener('change', (ev) => { numqIncludeFractions = Boolean(ev.target.checked); numqSelectedNumberId = ''; runNumqAnalysis(); });
   }
 
+  // Delegação única em #vs-numq-results-slot: sobrevive à busca ao vivo e troca de Top 10/20/50/Todos
   function bindNumqResultsEvents(container) {
-    container?.querySelector('#vs-numq-btn-cancel')?.addEventListener('click', () => { cancelActiveNumqRun(); numqError = 'Análise interrompida.'; renderNumqResultsOnly(); });
-    container?.querySelectorAll('[data-numq-number]').forEach((btn) => btn.addEventListener('click', () => { numqSelectedNumberId = btn.getAttribute('data-numq-number') || ''; renderNumqResultsOnly(); }));
-    container?.querySelector('#vs-num-close-detail')?.addEventListener('click', () => { numqSelectedNumberId = '__none__'; renderNumqResultsOnly(); });
-    container?.querySelectorAll('[data-q-cat]').forEach((btn) => btn.addEventListener('click', () => { const c = btn.getAttribute('data-q-cat') || 'all'; numqActiveQCat = numqActiveQCat === c ? 'all' : c; renderNumqResultsOnly(); }));
-    container?.querySelectorAll('[data-numq-jump]').forEach((btn) => btn.addEventListener('click', () => {
-      const [book, chapter, verse] = (btn.getAttribute('data-numq-jump') || '').split(':').map(Number);
-      navigateFromPlugin({ book, chapter, verse });
-    }));
+    if (!container) return;
+    container.onclick = (ev) => {
+      if (ev.target.closest('#vs-numq-btn-cancel')) {
+        cancelActiveNumqRun();
+        numqError = 'Análise interrompida.';
+        renderNumqResultsOnly();
+        return;
+      }
+      const numBtn = ev.target.closest('[data-numq-number]');
+      if (numBtn) {
+        numqSelectedNumberId = numBtn.getAttribute('data-numq-number') || '';
+        renderNumqResultsOnly();
+        return;
+      }
+      if (ev.target.closest('#vs-num-close-detail')) {
+        numqSelectedNumberId = '__none__';
+        renderNumqResultsOnly();
+        return;
+      }
+      const qCatBtn = ev.target.closest('[data-q-cat]');
+      if (qCatBtn) {
+        const c = qCatBtn.getAttribute('data-q-cat') || 'all';
+        numqActiveQCat = numqActiveQCat === c ? 'all' : c;
+        renderNumqResultsOnly();
+        return;
+      }
+      const jumpBtn = ev.target.closest('[data-numq-jump]');
+      if (jumpBtn) {
+        const [book, chapter, verse] = (jumpBtn.getAttribute('data-numq-jump') || '').split(':').map(Number);
+        navigateFromPlugin({ book, chapter, verse });
+      }
+    };
   }
 
   async function runNumqAnalysis() {
@@ -1114,7 +1226,11 @@ export function openVisualStudioModal({
         numqRunning = false; numqAbortController = null; currentQuestionsData = data; numqActiveQCat = 'all'; renderNumqResultsOnly();
       } else {
         const data = await analyzeBiblicalNumbers({
-          bible, scope, signal: numqAbortController.signal,
+          bible,
+          scope,
+          includeOrdinals: numqIncludeOrdinals,
+          includeFractions: numqIncludeFractions,
+          signal: numqAbortController.signal,
           onProgress: (p) => { if (!destroyed && seq === numqRunSeq) { numqProgress = p; renderNumqResultsOnly(); } }
         });
         if (destroyed || seq !== numqRunSeq) return;
@@ -1172,6 +1288,10 @@ export function openVisualStudioModal({
       });
       return;
     }
+    if (activeHubTab === 'prophecies') {
+      activePluginCleanup = renderPropheciesTab(bodyEl, { onNavigateVerse: navigateFromPlugin });
+      return;
+    }
     if (activeHubTab === 'feasts') {
       activePluginCleanup = renderFeastsTab(bodyEl, { onNavigateVerse: navigateFromPlugin });
       return;
@@ -1180,15 +1300,6 @@ export function openVisualStudioModal({
     if (activeHubTab === 'harmony') { renderHarmonyTab(bodyEl, { onNavigateVerse: navigateFromPlugin }); return; }
     if (activeHubTab === 'parables') { renderParablesTab(bodyEl, { onNavigateVerse: navigateFromPlugin }); return; }
     if (activeHubTab === 'miracles') { renderMiraclesTab(bodyEl, { onNavigateVerse: navigateFromPlugin }); return; }
-    if (activeHubTab === 'prophecies') { renderPropheciesTab(bodyEl, { onNavigateVerse: navigateFromPlugin }); return; }
-    if (activeHubTab === 'kings') { renderKingsTab(bodyEl, { onNavigateVerse: navigateFromPlugin }); return; }
-    if (activeHubTab === 'names') {
-      renderNamesTab(bodyEl, {
-        onNavigateVerse: navigateFromPlugin,
-        onLookupDictionary: lookupFromPlugin
-      });
-      return;
-    }
 
     if (activeHubTab === 'compare') {
       bodyEl.innerHTML = `${buildCompareControlsHtml()}<div id="vs-cmp-results-slot" style="display:flex;flex-direction:column;gap:12px;">${buildCompareResultsHtml()}</div>`;
@@ -1311,7 +1422,7 @@ export function openVisualStudioModal({
     if (destroyed) return;
     const pluginTabs = [
       'arcs', 'translations', 'atlas', 'feasts', 'converter', 'harmony',
-      'parables', 'miracles', 'names', 'prophecies', 'kings'
+      'parables', 'miracles', 'prophecies'
     ];
     if (!pluginTabs.includes(activeHubTab)) renderBody();
     if (activeHubTab === 'words' && getSelectedBible()) runAnalysis();
