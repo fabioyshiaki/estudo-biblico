@@ -4,62 +4,32 @@ import { getAdapterForModule } from './format-registry.js';
 import {
   getBookGroupById,
   getBookShortAbbr,
-  normalizeWordKey
+  normalizeWordKey,
+  isStopwordKey
 } from './analytics-service.js';
 
-const MAX_CACHE = 16;
+const MAX_CACHE = 14;
 const coocCache = new Map();
 const strongCache = new Map();
 
 export const COOCCURRENCE_PRESETS = [
-  'graça', 'fé', 'amor', 'aliança', 'espírito', 'reino', 'justiça', 'sangue'
+  'graça, fé, amor',
+  'lei, pecado, justiça',
+  'pastor, ovelha, rebanho',
+  'aliança, promessa',
+  'fé + obras',
+  'luz, trevas',
+  'espírito, vida'
 ];
 
 export const STRONG_PRESETS = [
-  { code: 'H7307', label: 'H7307 (ruach)' },
-  { code: 'H2617', label: 'H2617 (chesed)' },
-  { code: 'G26', label: 'G26 (agape)' },
-  { code: 'G4102', label: 'G4102 (pistis)' },
-  { code: 'G5485', label: 'G5485 (charis)' },
-  { code: 'G4151', label: 'G4151 (pneuma)' }
+  { code: 'G5485', label: 'G5485 (Charis / Graça)' },
+  { code: 'G26', label: 'G26 (Agape / Amor)' },
+  { code: 'G4102', label: 'G4102 (Pistis / Fé)' },
+  { code: 'H7307', label: 'H7307 (Ruach / Espírito)' },
+  { code: 'H2617', label: 'H2617 (Chesed / Misericórdia)' },
+  { code: 'H7965', label: 'H7965 (Shalom / Paz)' }
 ];
-
-const STOPWORDS_BASE = new Set([
-  'a', 'ao', 'aos', 'as', 'ate', 'com', 'como', 'contra', 'da', 'das', 'de', 'dela', 'delas',
-  'dele', 'deles', 'desde', 'dessa', 'dessas', 'desse', 'desses', 'desta', 'destas', 'deste',
-  'destes', 'disso', 'disto', 'do', 'dos', 'e', 'ela', 'elas', 'ele', 'eles', 'em', 'entre',
-  'essa', 'essas', 'esse', 'esses', 'esta', 'estas', 'este', 'estes', 'eu', 'isso', 'isto',
-  'la', 'lhe', 'lhes', 'lo', 'los', 'mas', 'me', 'meu', 'meus', 'mim', 'minha', 'minhas',
-  'na', 'nao', 'nas', 'nem', 'nessa', 'nessas', 'nesse', 'nesses', 'nesta', 'nestas', 'neste',
-  'nestes', 'no', 'nos', 'nossa', 'nossas', 'nosso', 'nossos', 'num', 'numa', 'nuns', 'numas',
-  'o', 'os', 'ou', 'para', 'pela', 'pelas', 'pelo', 'pelos', 'per', 'perante', 'pois', 'por',
-  'porque', 'pra', 'pro', 'qual', 'quais', 'que', 'quem', 'se', 'sem', 'seu', 'seus', 'sob',
-  'sobre', 'sua', 'suas', 'te', 'teu', 'teus', 'ti', 'tu', 'tua', 'tuas', 'um', 'uma', 'umas',
-  'uns', 'voce', 'voces', 'vos', 'vossa', 'vossas', 'vosso', 'vossos', 'aquela', 'aquelas',
-  'aquele', 'aqueles', 'aquilo', 'onde', 'porem', 'todavia', 'contudo', 'portanto', 'logo',
-  'the', 'and', 'of', 'to', 'in', 'that', 'is', 'was', 'for', 'it', 'with', 'as', 'his', 'on',
-  'be', 'at', 'by', 'i', 'this', 'had', 'not', 'are', 'but', 'from', 'or', 'have', 'an',
-  'they', 'which', 'one', 'you', 'were', 'her', 'all', 'she', 'there', 'their', 'we', 'him'
-]);
-
-const FILLER_WORDS = new Set([
-  'agora', 'ainda', 'ali', 'antes', 'apenas', 'apos', 'aqui', 'assim', 'bem', 'cada', 'coisa',
-  'coisas', 'dar', 'depois', 'deu', 'disse', 'disseram', 'diz', 'dizem', 'dizendo', 'dizer',
-  'dizia', 'eis', 'entao', 'era', 'eram', 'estao', 'estar', 'estava', 'estavam', 'esteve',
-  'estou', 'faca', 'fala', 'falando', 'falar', 'falou', 'faz', 'fazem', 'fazendo', 'fazer',
-  'fez', 'ficou', 'fizeram', 'foi', 'for', 'fora', 'foram', 'fosse', 'fui', 'ha', 'havia',
-  'houve', 'ir', 'ja', 'mais', 'menos', 'mesma', 'mesmo', 'muito', 'muitos', 'nada', 'nenhum',
-  'nunca', 'ora', 'outra', 'outro', 'outros', 'passou', 'pode', 'podem', 'poder', 'quando',
-  'quanto', 'quer', 'respondeu', 'sabe', 'sabem', 'saber', 'saiu', 'sao', 'seja', 'sempre',
-  'sendo', 'ser', 'sera', 'serao', 'sido', 'sim', 'so', 'somente', 'sou', 'tal', 'tambem',
-  'tanto', 'tem', 'tenha', 'tenho', 'ter', 'teve', 'tinha', 'toda', 'todas', 'todo', 'todos',
-  'tornou', 'tudo', 'vai', 'vao', 'veio', 'vem', 'ver', 'vez', 'vezes', 'vieram', 'vir', 'viu'
-]);
-
-export function clearCooccurrenceCache() {
-  coocCache.clear();
-  strongCache.clear();
-}
 
 function decodeEntities(str) {
   return String(str || '')
@@ -76,27 +46,50 @@ function extractPlainVerse(verseObj) {
   const rawHtml = String(verseObj.html || verseObj.text || '').trim();
   if (!rawHtml) return '';
 
-  const withoutLex = rawHtml.replace(
-    /<(?:span|a|button)\b[^>]*\bdata-(?:strong|morph|ln|bdb|twot|gk|hgk)\b[^>]*>[\s\S]*?<\/(?:span|a|button)>/gi,
-    ' '
-  );
+  const withoutLex = rawHtml
+    .replace(/<(?:span|a|button)\b[^>]*\bdata-(?:strong|morph|ln|bdb|twot|gk|hgk)\b[^>]*>[\s\S]*?<\/(?:span|a|button)>/gi, '')
+    .replace(/<button\b[^>]*class="[^"]*v-fn-btn[^"]*"[^>]*>[\s\S]*?<\/button>/gi, '')
+    .replace(/<sup\b[^>]*>[\s\S]*?<\/sup>/gi, '');
 
   return decodeEntities(
     withoutLex
-      .replace(/<button\b[^>]*class="[^"]*v-fn-btn[^"]*"[^>]*>[\s\S]*?<\/button>/gi, ' ')
-      .replace(/<sup\b[^>]*>[\s\S]*?<\/sup>/gi, ' ')
       .replace(/<br\s*\/?>/gi, ' ')
-      .replace(/<\/(?:p|div|li|span)>/gi, ' ')
-      .replace(/<[^>]*>/g, ' ')
+      .replace(/<\/?(?:p|div|li|h[1-6]|tr|td|th)\b[^>]*>/gi, ' ')
+      .replace(/<[^>]*>/g, '')
   )
     .replace(/\s+([,.;:!?])/g, '$1')
     .replace(/\s+/g, ' ')
     .trim();
 }
 
-function tokenize(plainText) {
-  if (!plainText) return [];
-  return plainText.match(/[\p{L}]+(?:[-'][\p{L}]+)*/gu) || [];
+function parseQueryTerms(rawTerm) {
+  const clean = String(rawTerm || '').trim();
+  if (!clean) return { mode: 'OR', rawTerms: [], keyList: [], keySet: new Set() };
+
+  const isAnd = clean.includes('+');
+  const rawParts = clean
+    .split(isAnd ? /\+/ : /[,;|]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  const keyList = [];
+  const rawTerms = [];
+  const keySet = new Set();
+
+  for (const part of rawParts) {
+    const k = normalizeWordKey(part);
+    if (!k || keySet.has(k)) continue;
+    keySet.add(k);
+    keyList.push(k);
+    rawTerms.push(part);
+  }
+
+  return {
+    mode: isAnd && keyList.length > 1 ? 'AND' : 'OR',
+    rawTerms,
+    keyList,
+    keySet
+  };
 }
 
 async function getBooksCached(bible, adapter) {
@@ -141,41 +134,20 @@ async function resolveScopeTasks(bible, adapter, scope) {
     }
   }
 
-  return { label, booksIncluded: bookList, tasks };
-}
-
-function pickBestForm(displayMap, fallbackKey) {
-  let bestForm = fallbackKey;
-  let bestCount = -1;
-  let lowerForm = '';
-  let lowerCount = 0;
-
-  for (const [form, cnt] of displayMap.entries()) {
-    if (cnt > bestCount) {
-      bestCount = cnt;
-      bestForm = form;
-    }
-    if (form === form.toLowerCase() && cnt > lowerCount) {
-      lowerCount = cnt;
-      lowerForm = form;
-    }
-  }
-  return lowerForm && lowerCount >= bestCount * 0.25 ? lowerForm : bestForm;
+  return { label, tasks };
 }
 
 /**
- * 2.6 — Rede de Coocorrência Semântica (Collocations)
- * Encontra as palavras que mais frequentemente aparecem junto ao termo-alvo
- * dentro de um raio de ±N versículos no mesmo capítulo.
+ * Rede de Coocorrência Semântica (suporta 1 palavra ou grupo de palavras nos modos OU e E)
  */
 export async function analyzeWordCooccurrence({
   bible = null,
-  term = '',
+  term = 'graça',
   scope = { type: 'group', groupId: 'nt' },
-  windowRadius = 2, // 0 (mesmo versículo) até 5
+  windowRadius = 2,
   filterStopwords = true,
   thematicFocus = true,
-  maxNeighbors = 18,
+  maxNeighbors = 24,
   onProgress = null,
   signal = null
 } = {}) {
@@ -185,14 +157,14 @@ export async function analyzeWordCooccurrence({
   const adapter = getAdapterForModule(activeBible);
   if (!adapter) throw new Error('Adaptador da Bíblia ativa indisponível.');
 
-  const targetKey = normalizeWordKey(term);
-  if (!targetKey || targetKey.length < 2) {
-    throw new Error('Digite uma palavra com pelo menos 2 letras para mapear a rede.');
+  const parsed = parseQueryTerms(term);
+  if (!parsed.keyList.length) {
+    throw new Error('Digite pelo menos uma palavra ou grupo (ex.: graça, fé, paz).');
   }
 
-  const radius = Math.max(0, Math.min(5, Math.trunc(Number(windowRadius) || 0)));
+  const radius = Math.max(0, Math.min(8, Number(windowRadius) || 0));
   const scopeSig = scope.type === 'book' ? `bk:${scope.book}` : `gr:${scope.groupId || 'nt'}`;
-  const cacheKey = `${activeBible.path}|${targetKey}|${scopeSig}|r:${radius}|${filterStopwords ? 1 : 0}|${thematicFocus ? 1 : 0}`;
+  const cacheKey = `grp2|${activeBible.path}|${scopeSig}|${parsed.mode}|${parsed.keyList.join(',')}|r${radius}`;
 
   if (coocCache.has(cacheKey)) {
     const hit = coocCache.get(cacheKey);
@@ -203,22 +175,18 @@ export async function analyzeWordCooccurrence({
 
   const resolved = await resolveScopeTasks(activeBible, adapter, scope);
   const totalChapters = resolved.tasks.length;
-  if (!totalChapters) {
-    throw new Error('Nenhum capítulo disponível neste escopo.');
-  }
+  if (!totalChapters) throw new Error('Nenhum capítulo disponível neste escopo.');
 
-  const neighborStats = new Map();
-  const targetDisplayForms = new Map();
-  let targetVerseHits = 0;
-  let targetTotalOccurrences = 0;
-  let totalVersesScanned = 0;
+  const neighborMap = new Map();
+  let anchorVerseCount = 0;
+  let totalVerses = 0;
 
-  const BATCH_SIZE = 6;
-  for (let i = 0; i < totalChapters; i += BATCH_SIZE) {
+  const BATCH = 6;
+  for (let i = 0; i < totalChapters; i += BATCH) {
     if (signal && signal.aborted) throw new Error('Análise cancelada.');
 
-    const batch = resolved.tasks.slice(i, i + BATCH_SIZE);
-    const batchChapters = await Promise.all(
+    const batch = resolved.tasks.slice(i, i + BATCH);
+    const batchRes = await Promise.all(
       batch.map((t) =>
         adapter
           .getChapterVerses(activeBible.path, t.book, t.chapter, { showStrongs: false, showMorph: false })
@@ -229,98 +197,90 @@ export async function analyzeWordCooccurrence({
 
     if (signal && signal.aborted) throw new Error('Análise cancelada.');
 
-    for (const chObj of batchChapters) {
+    for (const chObj of batchRes) {
       const { book, chapter, verses } = chObj;
-      if (!verses.length) continue;
+      const tokenizedVerses = [];
 
-      // Pré-tokeniza os versículos do capítulo
-      const parsed = [];
-      const hitIndices = [];
-
-      for (let idx = 0; idx < verses.length; idx++) {
-        const v = verses[idx];
+      for (const v of verses) {
         const vNum = Number(v && v.verse) || 0;
         if (!vNum) continue;
-        totalVersesScanned++;
+        totalVerses++;
 
         const plain = extractPlainVerse(v);
-        const rawTokens = tokenize(plain);
-        const keys = [];
-        let targetCountInVerse = 0;
+        const rawTokens = plain ? (plain.match(/[\p{L}]+(?:-[\p{L}]+)*/gu) || []) : [];
+        const tokenKeys = new Set();
+        const displayMap = new Map();
 
-        for (const rawWord of rawTokens) {
-          if (rawWord.length < 2) continue;
-          const k = normalizeWordKey(rawWord);
+        for (const tok of rawTokens) {
+          if (tok.length < 2) continue;
+          const k = normalizeWordKey(tok);
           if (!k) continue;
-          if (k === targetKey) {
-            targetCountInVerse++;
-            targetDisplayForms.set(rawWord, (targetDisplayForms.get(rawWord) || 0) + 1);
-            continue;
-          }
-          if (filterStopwords && STOPWORDS_BASE.has(k)) continue;
-          if (filterStopwords && thematicFocus && FILLER_WORDS.has(k)) continue;
-          keys.push({ k, raw: rawWord });
+          tokenKeys.add(k);
+          if (!displayMap.has(k)) displayMap.set(k, tok.toLowerCase());
         }
 
-        const entryIdx = parsed.length;
-        parsed.push({ vNum, plain, keys });
-        if (targetCountInVerse > 0) {
-          targetVerseHits++;
-          targetTotalOccurrences += targetCountInVerse;
-          hitIndices.push(entryIdx);
-        }
+        tokenizedVerses.push({ verse: vNum, plain, tokenKeys, displayMap });
       }
 
-      if (!hitIndices.length) continue;
+      for (let idx = 0; idx < tokenizedVerses.length; idx++) {
+        const cur = tokenizedVerses[idx];
+        const startIdx = Math.max(0, idx - radius);
+        const endIdx = Math.min(tokenizedVerses.length - 1, idx + radius);
 
-      // Para cada versículo onde o termo-alvo aparece, coleta vizinhos no raio ±radius
-      for (const hitIdx of hitIndices) {
-        const centerV = parsed[hitIdx];
-        const startIdx = Math.max(0, hitIdx - radius);
-        const endIdx = Math.min(parsed.length - 1, hitIdx + radius);
+        let isAnchor = false;
+        if (parsed.mode === 'OR') {
+          for (const qk of parsed.keyList) {
+            if (cur.tokenKeys.has(qk)) {
+              isAnchor = true;
+              break;
+            }
+          }
+        } else {
+          // Modo AND: exige o 1º termo no versículo atual e todos os demais dentro da janela
+          if (cur.tokenKeys.has(parsed.keyList[0])) {
+            const winKeys = new Set();
+            for (let w = startIdx; w <= endIdx; w++) {
+              for (const tk of tokenizedVerses[w].tokenKeys) winKeys.add(tk);
+            }
+            isAnchor = parsed.keyList.every((qk) => winKeys.has(qk));
+          }
+        }
+
+        if (!isAnchor) continue;
+        anchorVerseCount++;
+
         const seenInWindow = new Set();
+        for (let w = startIdx; w <= endIdx; w++) {
+          const vItem = tokenizedVerses[w];
+          for (const tk of vItem.tokenKeys) {
+            if (parsed.keySet.has(tk)) continue;
+            if (seenInWindow.has(tk)) continue;
+            if (filterStopwords && isStopwordKey(tk, { thematicFocus })) continue;
+            if (tk.length < 3) continue;
 
-        for (let j = startIdx; j <= endIdx; j++) {
-          const dist = Math.abs(j - hitIdx);
-          // Peso maior quando aparece no mesmo versículo (1.0) e decresce suavemente com a distância
-          const distWeight = dist === 0 ? 1.0 : (1 / (1 + dist * 0.45));
-          const vObj = parsed[j];
-
-          for (const tok of vObj.keys) {
-            let rec = neighborStats.get(tok.k);
+            seenInWindow.add(tk);
+            let rec = neighborMap.get(tk);
             if (!rec) {
               rec = {
-                key: tok.k,
-                displayForms: new Map(),
-                coocWindows: 0,
-                sameVerseCount: 0,
-                weightedScore: 0,
+                key: tk,
+                label: vItem.displayMap.get(tk) || tk,
+                count: 0,
                 samples: []
               };
-              neighborStats.set(tok.k, rec);
+              neighborMap.set(tk, rec);
             }
+            rec.count += 1;
 
-            rec.displayForms.set(tok.raw, (rec.displayForms.get(tok.raw) || 0) + 1);
-
-            if (!seenInWindow.has(tok.k)) {
-              seenInWindow.add(tok.k);
-              rec.coocWindows += 1;
-              if (dist === 0) rec.sameVerseCount += 1;
-              rec.weightedScore += distWeight;
-
-              if (rec.samples.length < 12) {
-                const snippet = centerV.plain.length > 145
-                  ? `${centerV.plain.slice(0, 143).trim()}…`
-                  : centerV.plain;
-                rec.samples.push({
-                  book,
-                  chapter,
-                  verse: centerV.vNum,
-                  ref: formatReference(book, chapter, centerV.vNum),
-                  shortRef: `${getBookShortAbbr(book)} ${chapter}:${centerV.vNum}`,
-                  snippet
-                });
-              }
+            if (rec.samples.length < 25) {
+              const snippet = cur.plain.length > 155 ? `${cur.plain.slice(0, 153).trim()}…` : cur.plain;
+              rec.samples.push({
+                book,
+                chapter,
+                verse: cur.verse,
+                ref: formatReference(book, chapter, cur.verse),
+                shortRef: `${getBookShortAbbr(book)} ${chapter}:${cur.verse}`,
+                snippet
+              });
             }
           }
         }
@@ -338,32 +298,30 @@ export async function analyzeWordCooccurrence({
     }
   }
 
-  const sortedNeighbors = Array.from(neighborStats.values())
-    .sort((a, b) => (b.weightedScore - a.weightedScore) || (b.coocWindows - a.coocWindows))
-    .slice(0, Math.max(8, Number(maxNeighbors) || 18));
+  const denom = Math.max(1, anchorVerseCount);
+  const neighbors = Array.from(neighborMap.values())
+    .sort((a, b) => (b.count - a.count) || a.label.localeCompare(b.label))
+    .slice(0, Math.max(10, Number(maxNeighbors) || 24))
+    .map((n) => ({
+      key: n.key,
+      label: n.label,
+      count: n.count,
+      affinityPct: Number(((n.count / denom) * 100).toFixed(1)),
+      samples: n.samples
+    }));
 
-  const maxScore = sortedNeighbors.length ? sortedNeighbors[0].weightedScore : 1;
-
-  const neighbors = sortedNeighbors.map((rec, idx) => ({
-    rank: idx + 1,
-    key: rec.key,
-    label: pickBestForm(rec.displayForms, rec.key),
-    coocCount: rec.coocWindows,
-    sameVerseCount: rec.sameVerseCount,
-    affinityPct: targetVerseHits > 0 ? Math.min(100, Math.round((rec.coocWindows / targetVerseHits) * 100)) : 0,
-    weightNorm: Number((rec.weightedScore / Math.max(0.01, maxScore)).toFixed(3)),
-    samples: rec.samples
-  }));
+  const displayCenter = parsed.rawTerms.join(parsed.mode === 'AND' ? ' + ' : ', ');
 
   const result = {
     bibleLabel: activeBible.abbr || activeBible.title || activeBible.fileName || 'Bíblia',
     scopeLabel: resolved.label,
-    targetKey,
-    targetLabel: targetDisplayForms.size ? pickBestForm(targetDisplayForms, term.trim()) : term.trim(),
+    centerTerm: displayCenter,
+    queryMode: parsed.mode,
+    queryCount: parsed.keyList.length,
     windowRadius: radius,
-    totalVersesScanned,
-    targetVerseHits,
-    targetTotalOccurrences,
+    totalChapters,
+    totalVerses,
+    anchorVerseCount,
     neighbors
   };
 
@@ -377,13 +335,11 @@ export async function analyzeWordCooccurrence({
 }
 
 /**
- * 2.9 — Comparador de Tradução da Mesma Palavra Original (Strong)
- * Mostra como um código Strong (ex.: H7307, G26) foi traduzido em português
- * ao longo do escopo escolhido.
+ * Mapeamento de Traduções de um Código Strong
  */
 export async function analyzeStrongTranslations({
   bible = null,
-  strongCode = '',
+  strongCode = 'G5485',
   scope = { type: 'group', groupId: 'all' },
   onProgress = null,
   signal = null
@@ -394,20 +350,13 @@ export async function analyzeStrongTranslations({
   const adapter = getAdapterForModule(activeBible);
   if (!adapter) throw new Error('Adaptador da Bíblia ativa indisponível.');
 
-  const cleanCode = String(strongCode || '').trim().toUpperCase().replace(/^([HG])0+(\d+)/, '$1$2');
-  if (!/^[HG]\d{1,5}[A-Z]?$/.test(cleanCode)) {
-    throw new Error('Informe um código Strong válido (ex.: H7307, G26, G4102).');
+  const normCode = String(strongCode || '').trim().toUpperCase().replace(/^([HG])0+(\d+)$/, '$1$2');
+  if (!/^[HG]\d+$/.test(normCode)) {
+    throw new Error('Informe um código Strong válido (ex.: H7307, G26, G5485).');
   }
 
-  // Otimização: H... só existe no AT, G... só existe no NT (exceto se o usuário escolheu um livro específico)
-  const effectiveScope = (scope && scope.type === 'group' && scope.groupId === 'all')
-    ? { type: 'group', groupId: cleanCode.startsWith('H') ? 'ot' : 'nt' }
-    : scope;
-
-  const scopeSig = effectiveScope.type === 'book'
-    ? `bk:${effectiveScope.book}`
-    : `gr:${effectiveScope.groupId || 'nt'}`;
-  const cacheKey = `${activeBible.path}|${cleanCode}|${scopeSig}`;
+  const scopeSig = scope.type === 'book' ? `bk:${scope.book}` : `gr:${scope.groupId || 'all'}`;
+  const cacheKey = `${activeBible.path}|${scopeSig}|${normCode}`;
 
   if (strongCache.has(cacheKey)) {
     const hit = strongCache.get(cacheKey);
@@ -416,26 +365,22 @@ export async function analyzeStrongTranslations({
     return hit;
   }
 
-  const resolved = await resolveScopeTasks(activeBible, adapter, effectiveScope);
+  const resolved = await resolveScopeTasks(activeBible, adapter, scope);
   const totalChapters = resolved.tasks.length;
-  if (!totalChapters) {
-    throw new Error('Nenhum capítulo disponível neste escopo.');
-  }
+  if (!totalChapters) throw new Error('Nenhum capítulo disponível neste escopo.');
 
-  const glossStats = new Map();
+  const transMap = new Map();
   let totalHits = 0;
   let verseHits = 0;
-  let chaptersWithStrongTags = 0;
 
-  // Captura a palavra imediatamente anterior à tag Strong (padrão MySword)
-  const strongRe = /([^\s<>.,;:!?()"'«»]{2,30})?\s*<(?:span|a|button)\b[^>]*\bdata-strong="([HG]0*\d{1,5}[a-z]?)"[^>]*>[\s\S]*?<\/(?:span|a|button)>/gi;
+  const strongTagRegex = /([\p{L}][\p{L}\-']*)?\s*<(?:span|a|button)\b[^>]*\bdata-strong="([^"]+)"[^>]*>[\s\S]*?<\/(?:span|a|button)>/giu;
 
-  const BATCH_SIZE = 6;
-  for (let i = 0; i < totalChapters; i += BATCH_SIZE) {
+  const BATCH = 6;
+  for (let i = 0; i < totalChapters; i += BATCH) {
     if (signal && signal.aborted) throw new Error('Análise cancelada.');
 
-    const batch = resolved.tasks.slice(i, i + BATCH_SIZE);
-    const batchChapters = await Promise.all(
+    const batch = resolved.tasks.slice(i, i + BATCH);
+    const batchRes = await Promise.all(
       batch.map((t) =>
         adapter
           .getChapterVerses(activeBible.path, t.book, t.chapter, { showStrongs: true, showMorph: false })
@@ -446,73 +391,50 @@ export async function analyzeStrongTranslations({
 
     if (signal && signal.aborted) throw new Error('Análise cancelada.');
 
-    for (const chObj of batchChapters) {
+    for (const chObj of batchRes) {
       const { book, chapter, verses } = chObj;
-      let chapterHasAnyStrong = false;
-
       for (const v of verses) {
-        const html = String((v && v.html) || '');
-        if (!html.includes('data-strong')) continue;
-        chapterHasAnyStrong = true;
-
         const vNum = Number(v && v.verse) || 0;
+        if (!vNum) continue;
+        const rawHtml = String((v && (v.html || v.text)) || '');
+        if (!rawHtml || !rawHtml.includes('data-strong')) continue;
+
         let matchedInVerse = false;
-        let plainSnippet = '';
+        let plainCache = null;
 
-        strongRe.lastIndex = 0;
+        strongTagRegex.lastIndex = 0;
         let m;
-        while ((m = strongRe.exec(html)) !== null) {
-          const foundCode = String(m[2] || '').toUpperCase().replace(/^([HG])0+(\d+)/, '$1$2');
-          if (foundCode !== cleanCode) continue;
+        while ((m = strongTagRegex.exec(rawHtml)) !== null) {
+          const codes = String(m[2] || '').toUpperCase().split(/[\s,;]+/).map((c) => c.replace(/^([HG])0+(\d+)$/, '$1$2'));
+          if (!codes.includes(normCode)) continue;
 
-          totalHits++;
           matchedInVerse = true;
+          totalHits++;
 
-          const rawWord = m[1]
-            ? decodeEntities(m[1]).replace(/^[^\p{L}]+|[^\p{L}]+$/gu, '').trim()
-            : '';
-          const normKey = rawWord ? normalizeWordKey(rawWord) : '(sem termo direto)';
-
-          let rec = glossStats.get(normKey);
+          const wordRaw = (m[1] || '').trim() || '(sem palavra associada)';
+          const wordKey = normalizeWordKey(wordRaw) || '_empty_';
+          let rec = transMap.get(wordKey);
           if (!rec) {
-            rec = {
-              key: normKey,
-              displayForms: new Map(),
-              count: 0,
-              samples: []
-            };
-            glossStats.set(normKey, rec);
+            rec = { key: wordKey, label: wordRaw.toLowerCase(), count: 0, samples: [] };
+            transMap.set(wordKey, rec);
           }
+          rec.count += 1;
 
-          rec.count++;
-          if (rawWord) {
-            rec.displayForms.set(rawWord, (rec.displayForms.get(rawWord) || 0) + 1);
-          }
-
-          if (rec.samples.length < 10 && vNum > 0) {
-            if (!plainSnippet) {
-              const p = extractPlainVerse(v);
-              plainSnippet = p.length > 145 ? `${p.slice(0, 143).trim()}…` : p;
-            }
-            const refKey = `${book}:${chapter}:${vNum}`;
-            if (!rec.samples.some((s) => s.refKey === refKey)) {
-              rec.samples.push({
-                refKey,
-                book,
-                chapter,
-                verse: vNum,
-                ref: formatReference(book, chapter, vNum),
-                shortRef: `${getBookShortAbbr(book)} ${chapter}:${vNum}`,
-                snippet: plainSnippet
-              });
-            }
+          if (rec.samples.length < 25) {
+            if (plainCache === null) plainCache = extractPlainVerse(v);
+            const snippet = plainCache.length > 155 ? `${plainCache.slice(0, 153).trim()}…` : plainCache;
+            rec.samples.push({
+              book,
+              chapter,
+              verse: vNum,
+              ref: formatReference(book, chapter, vNum),
+              snippet
+            });
           }
         }
 
         if (matchedInVerse) verseHits++;
       }
-
-      if (chapterHasAnyStrong) chaptersWithStrongTags++;
     }
 
     const done = Math.min(totalChapters, i + batch.length);
@@ -526,26 +448,21 @@ export async function analyzeStrongTranslations({
     }
   }
 
-  const translations = Array.from(glossStats.values())
-    .sort((a, b) => b.count - a.count)
-    .slice(0, 35)
-    .map((rec, idx) => ({
-      rank: idx + 1,
-      key: rec.key,
-      label: rec.displayForms.size ? pickBestForm(rec.displayForms, rec.key) : rec.key,
-      count: rec.count,
-      sharePct: totalHits > 0 ? Number(((rec.count / totalHits) * 100).toFixed(1)) : 0,
-      samples: rec.samples
+  const translations = Array.from(transMap.values())
+    .sort((a, b) => (b.count - a.count) || a.label.localeCompare(b.label))
+    .map((t) => ({
+      ...t,
+      sharePct: totalHits > 0 ? Number(((t.count / totalHits) * 100).toFixed(1)) : 0
     }));
 
   const result = {
     bibleLabel: activeBible.abbr || activeBible.title || activeBible.fileName || 'Bíblia',
     scopeLabel: resolved.label,
-    strongCode: cleanCode,
-    hasStrongData: chaptersWithStrongTags > 0,
+    strongCode: normCode,
+    totalChapters,
     totalHits,
     verseHits,
-    uniqueTranslations: glossStats.size,
+    uniqueTranslations: translations.length,
     translations
   };
 
