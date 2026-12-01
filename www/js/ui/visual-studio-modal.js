@@ -15,6 +15,12 @@ import {
 } from '../formats/compare-analytics.js';
 import { buildCanonXrayData } from '../formats/canon-xray-analytics.js';
 import {
+  COOCCURRENCE_PRESETS,
+  STRONG_PRESETS,
+  analyzeWordCooccurrence,
+  analyzeStrongTranslations
+} from '../formats/cooccurrence-analytics.js';
+import {
   escapeHtml,
   ensureVisualStudioStyles,
   buildKpiSummaryHtml,
@@ -44,6 +50,15 @@ import {
   buildXrayShelfHtml,
   buildXrayBookDetailHtml
 } from './visual-studio-xray.js';
+import {
+  ensureVisualCooccurrenceStyles,
+  buildCoocSummaryCardsHtml,
+  buildCoocNetworkSvgHtml,
+  buildCoocDetailPanelHtml,
+  buildStrongSummaryCardsHtml,
+  buildStrongTranslationsHtml,
+  buildStrongDetailPanelHtml
+} from './visual-studio-cooccurrence.js';
 
 let activeModalClose = null;
 
@@ -111,12 +126,13 @@ export function openVisualStudioModal({
   ensureVisualArcsStyles();
   ensureVisualCompareStyles();
   ensureVisualXrayStyles();
+  ensureVisualCooccurrenceStyles();
 
   const curState = store.getState();
   const bibles = store.getBibles();
   const defaultBible = store.getActiveBible() || bibles[0] || null;
 
-  let activeHubTab = ['words', 'arcs', 'compare', 'xray', 'roadmap'].includes(initialTab)
+  let activeHubTab = ['words', 'arcs', 'compare', 'xray', 'cooc', 'roadmap'].includes(initialTab)
     ? initialTab
     : 'words';
   let selectedBiblePath = defaultBible ? defaultBible.path : '';
@@ -190,6 +206,29 @@ export function openVisualStudioModal({
   let currentXrayData = null;
   let xrayRunSeq = 0;
 
+  // Estado da aba Conexões (Rede Semântica + Traduções Strong)
+  let coocSubMode = 'network'; // 'network' | 'strong'
+  let coocTerm = 'graça';
+  let coocWindowRadius = 2;
+  let coocScopeType = 'group';
+  let coocBook = selectedBook;
+  let coocGroup = 'nt';
+  let coocSelectedNodeKey = '';
+
+  let strongCode = 'G5485';
+  let strongScopeType = 'group';
+  let strongBook = selectedBook;
+  let strongGroup = 'all';
+  let strongSelectedKey = '';
+
+  let coocRunning = false;
+  let coocProgress = { done: 0, total: 1, percent: 0, scopeLabel: '' };
+  let coocError = '';
+  let currentCoocData = null;
+  let currentStrongData = null;
+  let coocAbortController = null;
+  let coocRunSeq = 0;
+
   let destroyed = false;
 
   const overlay = document.createElement('div');
@@ -217,6 +256,7 @@ export function openVisualStudioModal({
       <button type="button" class="vs-hub-tab" data-vs-tab="arcs">&#127752; Arcos</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="compare">&#9878;&#65039; Comparar</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="xray">&#128218; Biblioteca</button>
+      <button type="button" class="vs-hub-tab" data-vs-tab="cooc">&#128376;&#65039; Conexões</button>
       <button type="button" class="vs-hub-tab is-soon" data-vs-tab="roadmap">&#129513; Próximos Módulos</button>
     </nav>
 
@@ -270,12 +310,25 @@ export function openVisualStudioModal({
     cmpRunning = false;
   }
 
+  function cancelActiveCoocRun() {
+    if (coocAbortController) {
+      try {
+        coocAbortController.abort();
+      } catch (err) {
+        // Ignora
+      }
+      coocAbortController = null;
+    }
+    coocRunning = false;
+  }
+
   function closeModal() {
     if (destroyed) return;
     destroyed = true;
     cancelActiveWordsRun();
     cancelActiveArcsRun();
     cancelActiveCompareRun();
+    cancelActiveCoocRun();
     window.removeEventListener('keydown', onKeyDown);
     overlay.remove();
     if (activeModalClose === closeModal) {
@@ -302,6 +355,8 @@ export function openVisualStudioModal({
       runCompareAnalysis();
     } else if (activeHubTab === 'xray') {
       runXrayAnalysis();
+    } else if (activeHubTab === 'cooc') {
+      runCoocOrStrongAnalysis();
     }
   });
 
@@ -319,6 +374,9 @@ export function openVisualStudioModal({
       runCompareAnalysis();
     } else if (activeHubTab === 'xray' && !currentXrayData && !xrayLoading) {
       runXrayAnalysis();
+    } else if (activeHubTab === 'cooc' && !coocRunning && getSelectedBible()) {
+      if (coocSubMode === 'network' && !currentCoocData) runCoocOrStrongAnalysis();
+      else if (coocSubMode === 'strong' && !currentStrongData) runCoocOrStrongAnalysis();
     }
   });
 
@@ -355,6 +413,15 @@ export function openVisualStudioModal({
       return;
     }
     const bLbl = getPreferredBibleLabel(bible);
+
+    if (activeHubTab === 'cooc') {
+      if (coocSubMode === 'strong') {
+        subtitleEl.textContent = `${bLbl} • Traduções Strong (${strongCode})`;
+      } else {
+        subtitleEl.textContent = `${bLbl} • Rede Semântica ("${coocTerm}")`;
+      }
+      return;
+    }
 
     if (activeHubTab === 'compare') {
       if (currentCompareData) {
@@ -393,6 +460,8 @@ export function openVisualStudioModal({
     if (availableBooks.length) {
       if (!availSet.has(cmpBookA)) cmpBookA = availableBooks[0];
       if (!availSet.has(cmpBookB)) cmpBookB = availableBooks[availableBooks.length - 1];
+      if (!availSet.has(coocBook)) coocBook = availableBooks[0];
+      if (!availSet.has(strongBook)) strongBook = availableBooks[0];
     }
 
     if (scopeType === 'chapter') {
@@ -1411,6 +1480,462 @@ export function openVisualStudioModal({
     }
   }
 
+  // ==================== ABA CONEXÕES (REDE SEMÂNTICA + STRONG) ====================
+
+  function buildCoocControlsHtml() {
+    const bible = getSelectedBible();
+    if (!bible) {
+      return `
+        <div class="vs-card">
+          <div class="vs-card-title">Nenhuma Bíblia disponível</div>
+          <p style="margin:0;font-size:13px;color:var(--text-muted);">
+            Adicione ao menos uma Bíblia MySword em Configurações &rarr; Fontes para mapear conexões semânticas e códigos Strong.
+          </p>
+        </div>
+      `;
+    }
+
+    const bibleSelectHtml = bibles.length > 1
+      ? `
+        <select class="vs-select vs-select--compact" id="vs-cooc-sel-bible" aria-label="Bíblia para conexões" style="max-width:220px;">
+          ${bibles.map((b) => `<option value="${escapeHtml(b.path)}" ${b.path === bible.path ? 'selected' : ''}>${escapeHtml(getPreferredBibleLabel(b))}${b.hasStrongs ? ' (Strong)' : ''}</option>`).join('')}
+        </select>
+      `
+      : '';
+
+    const isStrongSub = coocSubMode === 'strong';
+    const curScopeType = isStrongSub ? strongScopeType : coocScopeType;
+    const curBook = isStrongSub ? strongBook : coocBook;
+    const curGroup = isStrongSub ? strongGroup : coocGroup;
+
+    const scopePickerHtml = curScopeType === 'book'
+      ? `
+        <select class="vs-select" id="vs-cooc-sel-book" aria-label="Escolher livro">
+          ${availableBooks.map((b) => `<option value="${b}" ${b === curBook ? 'selected' : ''}>${escapeHtml(getBookName(b))}</option>`).join('')}
+        </select>
+      `
+      : `
+        <select class="vs-select" id="vs-cooc-sel-group" aria-label="Escolher conjunto de livros">
+          ${buildGroupOptgroupsHtml(curGroup)}
+        </select>
+      `;
+
+    if (isStrongSub) {
+      return `
+        <section class="vs-card">
+          <div class="vs-card-head">
+            <div class="vs-seg-row">
+              <button type="button" class="vs-chip-btn" data-cooc-sub="network">&#128376;&#65039; Rede Semântica</button>
+              <button type="button" class="vs-chip-btn is-active" data-cooc-sub="strong">&#128292; Traduções Strong</button>
+            </div>
+            ${bibleSelectHtml}
+          </div>
+
+          <div class="vs-cooc-input-row">
+            <input type="text" class="vs-cooc-input" id="vs-strong-input" value="${escapeHtml(strongCode)}" placeholder="Ex.: H7307, G26, G4102..." autocomplete="off" />
+            <button type="button" class="vs-chip-btn is-active" id="vs-cooc-btn-run">Analisar</button>
+          </div>
+
+          <div class="vs-seg-row">
+            ${STRONG_PRESETS.map((p) => `
+              <button type="button" class="vs-chip-btn${strongCode.toUpperCase() === p.code ? ' is-active' : ''}" data-strong-preset="${escapeHtml(p.code)}" style="padding:3px 9px;font-size:11.5px;">
+                ${escapeHtml(p.label)}
+              </button>
+            `).join('')}
+          </div>
+
+          <div class="vs-controls-grid">
+            <div class="vs-seg-row">
+              <button type="button" class="vs-chip-btn${curScopeType === 'group' ? ' is-active' : ''}" data-cooc-scope-type="group" style="padding:4px 9px;font-size:11.5px;">Conjunto</button>
+              <button type="button" class="vs-chip-btn${curScopeType === 'book' ? ' is-active' : ''}" data-cooc-scope-type="book" style="padding:4px 9px;font-size:11.5px;">Livro</button>
+            </div>
+            ${scopePickerHtml}
+          </div>
+        </section>
+      `;
+    }
+
+    return `
+      <section class="vs-card">
+        <div class="vs-card-head">
+          <div class="vs-seg-row">
+            <button type="button" class="vs-chip-btn is-active" data-cooc-sub="network">&#128376;&#65039; Rede Semântica</button>
+            <button type="button" class="vs-chip-btn" data-cooc-sub="strong">&#128292; Traduções Strong</button>
+          </div>
+          ${bibleSelectHtml}
+        </div>
+
+        <div class="vs-cooc-input-row">
+          <input type="text" class="vs-cooc-input" id="vs-cooc-input" value="${escapeHtml(coocTerm)}" placeholder="Palavra central (ex.: graça, fé, aliança)..." autocomplete="off" />
+          <select class="vs-select vs-select--compact" id="vs-cooc-sel-radius" aria-label="Raio de versículos">
+            <option value="0" ${coocWindowRadius === 0 ? 'selected' : ''}>Mesmo vers.</option>
+            <option value="1" ${coocWindowRadius === 1 ? 'selected' : ''}>Raio ±1 vers.</option>
+            <option value="2" ${coocWindowRadius === 2 ? 'selected' : ''}>Raio ±2 vers.</option>
+            <option value="3" ${coocWindowRadius === 3 ? 'selected' : ''}>Raio ±3 vers.</option>
+            <option value="5" ${coocWindowRadius === 5 ? 'selected' : ''}>Raio ±5 vers.</option>
+          </select>
+          <button type="button" class="vs-chip-btn is-active" id="vs-cooc-btn-run">Mapear</button>
+        </div>
+
+        <div class="vs-seg-row">
+          ${COOCCURRENCE_PRESETS.map((term) => `
+            <button type="button" class="vs-chip-btn${normalizeWordKey(coocTerm) === normalizeWordKey(term) ? ' is-active' : ''}" data-cooc-preset="${escapeHtml(term)}" style="padding:3px 9px;font-size:11.5px;">
+              ${escapeHtml(term)}
+            </button>
+          `).join('')}
+        </div>
+
+        <div class="vs-controls-grid">
+          <div class="vs-seg-row">
+            <button type="button" class="vs-chip-btn${curScopeType === 'group' ? ' is-active' : ''}" data-cooc-scope-type="group" style="padding:4px 9px;font-size:11.5px;">Conjunto</button>
+            <button type="button" class="vs-chip-btn${curScopeType === 'book' ? ' is-active' : ''}" data-cooc-scope-type="book" style="padding:4px 9px;font-size:11.5px;">Livro</button>
+          </div>
+          ${scopePickerHtml}
+        </div>
+      </section>
+    `;
+  }
+
+  function buildCoocResultsHtml() {
+    if (!getSelectedBible()) return '';
+
+    if (coocRunning) {
+      const pct = Math.max(2, Math.min(100, Number(coocProgress.percent) || 0));
+      const msg = coocSubMode === 'strong'
+        ? `Rastreando traduções de ${strongCode}...`
+        : `Mapeando rede semântica de "${coocTerm}"...`;
+      return `
+        <section class="vs-progress-box">
+          <div style="font-size:14px;font-weight:700;">${escapeHtml(msg)}</div>
+          <div style="font-size:12px;color:var(--text-muted);">${coocProgress.done} de ${coocProgress.total} capítulo(s) lido(s) (${pct}%)</div>
+          <div class="vs-progress-track">
+            <div class="vs-progress-fill" style="width:${pct}%;"></div>
+          </div>
+          <button type="button" class="vs-chip-btn" id="vs-cooc-btn-cancel">Cancelar</button>
+        </section>
+      `;
+    }
+
+    if (coocError) {
+      return `
+        <section class="vs-card">
+          <div style="font-size:13.5px;font-weight:700;color:var(--text-red-letter, #c62828);">Não foi possível concluir a análise</div>
+          <div style="font-size:12.5px;color:var(--text-muted);">${escapeHtml(coocError)}</div>
+        </section>
+      `;
+    }
+
+    if (coocSubMode === 'strong') {
+      if (!currentStrongData) return '';
+      const selTr = strongSelectedKey
+        ? (currentStrongData.translations || []).find((t) => t.key === strongSelectedKey) || null
+        : null;
+
+      return `
+        ${buildStrongSummaryCardsHtml(currentStrongData)}
+        <section class="vs-card">
+          <div class="vs-card-head">
+            <span class="vs-card-title">Como ${escapeHtml(currentStrongData.strongCode)} é traduzido</span>
+            <span style="font-size:11.5px;color:var(--text-muted);">toque numa tradução para ver versículos</span>
+          </div>
+          ${buildStrongTranslationsHtml(currentStrongData, { selectedKey: strongSelectedKey })}
+        </section>
+        <div id="vs-strong-detail-slot">
+          ${selTr ? buildStrongDetailPanelHtml(selTr, currentStrongData) : ''}
+        </div>
+      `;
+    }
+
+    if (!currentCoocData) return '';
+    const selNeighbor = coocSelectedNodeKey
+      ? (currentCoocData.neighbors || []).find((n) => n.key === coocSelectedNodeKey) || null
+      : null;
+
+    return `
+      ${buildCoocSummaryCardsHtml(currentCoocData)}
+      <section class="vs-card">
+        <div class="vs-card-head">
+          <span class="vs-card-title">Teia de Coocorrência Semântica</span>
+          <span style="font-size:11.5px;color:var(--text-muted);">Top ${currentCoocData.neighbors.length} palavras associadas</span>
+        </div>
+        ${buildCoocNetworkSvgHtml(currentCoocData, { selectedKey: coocSelectedNodeKey })}
+      </section>
+      <div id="vs-cooc-detail-slot">
+        ${selNeighbor ? buildCoocDetailPanelHtml(selNeighbor, currentCoocData) : ''}
+      </div>
+    `;
+  }
+
+  function renderCoocResultsOnly() {
+    const slot = bodyEl && bodyEl.querySelector('#vs-cooc-results-slot');
+    if (!slot) {
+      renderBody();
+      return;
+    }
+    slot.innerHTML = buildCoocResultsHtml();
+    bindCoocResultsEvents(slot);
+    syncHeaderSubtitle();
+  }
+
+  function bindCoocControlsEvents() {
+    if (!bodyEl) return;
+
+    bodyEl.querySelector('#vs-cooc-sel-bible')?.addEventListener('change', async (ev) => {
+      selectedBiblePath = ev.target.value || '';
+      await ensureBookAndChapterOptions();
+      if (destroyed) return;
+      renderBody();
+      runCoocOrStrongAnalysis();
+    });
+
+    bodyEl.querySelectorAll('[data-cooc-sub]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextSub = btn.getAttribute('data-cooc-sub') || 'network';
+        if (nextSub === coocSubMode) return;
+        cancelActiveCoocRun();
+        coocSubMode = nextSub;
+        coocError = '';
+        renderBody();
+        if (coocSubMode === 'network' && !currentCoocData) runCoocOrStrongAnalysis();
+        else if (coocSubMode === 'strong' && !currentStrongData) runCoocOrStrongAnalysis();
+      });
+    });
+
+    const coocInput = bodyEl.querySelector('#vs-cooc-input');
+    coocInput?.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter') {
+        coocTerm = coocInput.value.trim();
+        coocSelectedNodeKey = '';
+        runCoocOrStrongAnalysis();
+      }
+    });
+
+    const strongInput = bodyEl.querySelector('#vs-strong-input');
+    strongInput?.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter') {
+        strongCode = strongInput.value.trim().toUpperCase();
+        strongSelectedKey = '';
+        runCoocOrStrongAnalysis();
+      }
+    });
+
+    bodyEl.querySelector('#vs-cooc-sel-radius')?.addEventListener('change', (ev) => {
+      coocWindowRadius = Number(ev.target.value) || 0;
+      coocSelectedNodeKey = '';
+      runCoocOrStrongAnalysis();
+    });
+
+    bodyEl.querySelectorAll('[data-cooc-preset]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        coocTerm = btn.getAttribute('data-cooc-preset') || 'graça';
+        coocSelectedNodeKey = '';
+        renderBody();
+        runCoocOrStrongAnalysis();
+      });
+    });
+
+    bodyEl.querySelectorAll('[data-strong-preset]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        strongCode = btn.getAttribute('data-strong-preset') || 'G5485';
+        strongSelectedKey = '';
+        renderBody();
+        runCoocOrStrongAnalysis();
+      });
+    });
+
+    bodyEl.querySelectorAll('[data-cooc-scope-type]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextType = btn.getAttribute('data-cooc-scope-type') || 'group';
+        if (coocSubMode === 'strong') strongScopeType = nextType;
+        else coocScopeType = nextType;
+        renderBody();
+      });
+    });
+
+    bodyEl.querySelector('#vs-cooc-sel-book')?.addEventListener('change', (ev) => {
+      const b = Number(ev.target.value) || 1;
+      if (coocSubMode === 'strong') strongBook = b;
+      else coocBook = b;
+      runCoocOrStrongAnalysis();
+    });
+
+    bodyEl.querySelector('#vs-cooc-sel-group')?.addEventListener('change', (ev) => {
+      const g = ev.target.value || 'nt';
+      if (coocSubMode === 'strong') strongGroup = g;
+      else coocGroup = g;
+      runCoocOrStrongAnalysis();
+    });
+
+    bodyEl.querySelector('#vs-cooc-btn-run')?.addEventListener('click', () => {
+      if (coocSubMode === 'strong') {
+        if (strongInput) strongCode = strongInput.value.trim().toUpperCase();
+        strongSelectedKey = '';
+      } else {
+        if (coocInput) coocTerm = coocInput.value.trim();
+        coocSelectedNodeKey = '';
+      }
+      runCoocOrStrongAnalysis();
+    });
+  }
+
+  function bindCoocResultsEvents(container) {
+    if (!container) return;
+
+    container.querySelector('#vs-cooc-btn-cancel')?.addEventListener('click', () => {
+      cancelActiveCoocRun();
+      coocError = 'Análise interrompida pelo usuário.';
+      renderCoocResultsOnly();
+    });
+
+    container.querySelectorAll('[data-cooc-node]').forEach((nodeEl) => {
+      nodeEl.addEventListener('click', () => {
+        const key = nodeEl.getAttribute('data-cooc-node') || '';
+        if (!key) return;
+        coocSelectedNodeKey = coocSelectedNodeKey === key ? '' : key;
+        renderCoocResultsOnly();
+        if (coocSelectedNodeKey) {
+          window.requestAnimationFrame(() => {
+            const card = overlay.querySelector('#vs-cooc-detail-card');
+            if (card) card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+          });
+        }
+      });
+    });
+
+    container.querySelector('#vs-cooc-close-detail')?.addEventListener('click', () => {
+      coocSelectedNodeKey = '';
+      renderCoocResultsOnly();
+    });
+
+    container.querySelectorAll('[data-cooc-recenter]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextTerm = btn.getAttribute('data-cooc-recenter') || '';
+        if (!nextTerm) return;
+        coocTerm = nextTerm;
+        coocSelectedNodeKey = '';
+        renderBody();
+        runCoocOrStrongAnalysis();
+      });
+    });
+
+    container.querySelectorAll('[data-strong-word]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const key = btn.getAttribute('data-strong-word') || '';
+        if (!key) return;
+        strongSelectedKey = strongSelectedKey === key ? '' : key;
+        renderCoocResultsOnly();
+        if (strongSelectedKey) {
+          window.requestAnimationFrame(() => {
+            const card = overlay.querySelector('#vs-strong-detail-card');
+            if (card) card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+          });
+        }
+      });
+    });
+
+    container.querySelector('#vs-strong-close-detail')?.addEventListener('click', () => {
+      strongSelectedKey = '';
+      renderCoocResultsOnly();
+    });
+
+    container.querySelectorAll('[data-cooc-dict]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const term = btn.getAttribute('data-cooc-dict') || '';
+        if (!term) return;
+        const isStrongHint = btn.getAttribute('data-cooc-dict-strong') === '1';
+        closeModal();
+        if (typeof onLookupDictionary === 'function') {
+          onLookupDictionary(term, { moduleHint: isStrongHint ? 'strong' : '' });
+        }
+      });
+    });
+
+    container.querySelectorAll('[data-cooc-jump]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const raw = btn.getAttribute('data-cooc-jump') || '';
+        const [book, chapter, verse] = raw.split(':').map(Number);
+        if (book > 0 && chapter > 0) {
+          closeModal();
+          if (typeof onNavigateVerse === 'function') {
+            onNavigateVerse({ book, chapter, verse: verse || 1 });
+          }
+        }
+      });
+    });
+  }
+
+  async function runCoocOrStrongAnalysis() {
+    const bible = getSelectedBible();
+    if (!bible || destroyed) return;
+
+    cancelActiveCoocRun();
+    const seq = ++coocRunSeq;
+    coocAbortController = new AbortController();
+    coocRunning = true;
+    coocError = '';
+    coocProgress = { done: 0, total: 1, percent: 0, scopeLabel: '' };
+    renderCoocResultsOnly();
+
+    try {
+      if (coocSubMode === 'strong') {
+        const scope = strongScopeType === 'book'
+          ? { type: 'book', book: strongBook }
+          : { type: 'group', groupId: strongGroup };
+
+        const data = await analyzeStrongTranslations({
+          bible,
+          strongCode,
+          scope,
+          signal: coocAbortController.signal,
+          onProgress: (prog) => {
+            if (destroyed || seq !== coocRunSeq) return;
+            coocProgress = prog;
+            renderCoocResultsOnly();
+          }
+        });
+
+        if (destroyed || seq !== coocRunSeq) return;
+        coocRunning = false;
+        coocAbortController = null;
+        currentStrongData = data;
+        renderCoocResultsOnly();
+      } else {
+        const scope = coocScopeType === 'book'
+          ? { type: 'book', book: coocBook }
+          : { type: 'group', groupId: coocGroup };
+
+        const data = await analyzeWordCooccurrence({
+          bible,
+          term: coocTerm,
+          scope,
+          windowRadius: coocWindowRadius,
+          filterStopwords: true,
+          thematicFocus: true,
+          maxNeighbors: 18,
+          signal: coocAbortController.signal,
+          onProgress: (prog) => {
+            if (destroyed || seq !== coocRunSeq) return;
+            coocProgress = prog;
+            renderCoocResultsOnly();
+          }
+        });
+
+        if (destroyed || seq !== coocRunSeq) return;
+        coocRunning = false;
+        coocAbortController = null;
+        currentCoocData = data;
+        renderCoocResultsOnly();
+      }
+    } catch (err) {
+      if (destroyed || seq !== coocRunSeq) return;
+      coocRunning = false;
+      coocAbortController = null;
+      if (err && err.message === 'Análise cancelada.') return;
+      coocError = err && err.message ? err.message : 'Erro ao processar conexões.';
+      renderCoocResultsOnly();
+    }
+  }
+
   // ==================== RENDERIZAÇÃO GERAL DO HUB ====================
 
   function renderResultsOnly() {
@@ -1469,6 +1994,19 @@ export function openVisualStudioModal({
       bindXrayControlsEvents();
       const xraySlot = bodyEl.querySelector('#vs-xray-results-slot');
       if (xraySlot) bindXrayResultsEvents(xraySlot);
+      return;
+    }
+
+    if (activeHubTab === 'cooc') {
+      bodyEl.innerHTML = `
+        ${buildCoocControlsHtml()}
+        <div id="vs-cooc-results-slot" style="display:flex;flex-direction:column;gap:12px;">
+          ${buildCoocResultsHtml()}
+        </div>
+      `;
+      bindCoocControlsEvents();
+      const coocSlot = bodyEl.querySelector('#vs-cooc-results-slot');
+      if (coocSlot) bindCoocResultsEvents(coocSlot);
       return;
     }
 
@@ -1789,6 +2327,8 @@ export function openVisualStudioModal({
         runAnalysis();
       } else if (activeHubTab === 'compare' && getSelectedBible()) {
         runCompareAnalysis();
+      } else if (activeHubTab === 'cooc' && getSelectedBible()) {
+        runCoocOrStrongAnalysis();
       }
     })
     .catch(() => {});
