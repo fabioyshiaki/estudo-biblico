@@ -1,108 +1,63 @@
 import { escapeHtml, formatIntBr } from './visual-studio-renderers.js';
 
+let coocVisualMode = 'bars'; // 'bars' | 'orbits' | 'radial'
+let lastCoocData = null;
+let lastSelectedKey = '';
+let coocModeDelegateBound = false;
+
+function bindCoocModeDelegation() {
+  if (coocModeDelegateBound || typeof document === 'undefined') return;
+  coocModeDelegateBound = true;
+
+  document.addEventListener('click', (ev) => {
+    const btn = ev.target.closest('[data-cooc-vmode]');
+    if (!btn) return;
+    const next = btn.getAttribute('data-cooc-vmode') || 'bars';
+    if (next === coocVisualMode) return;
+    coocVisualMode = next;
+    const host = document.getElementById('vs-cooc-viz-host');
+    if (host && lastCoocData) {
+      host.innerHTML = buildCoocVizInnerHtml(lastCoocData, lastSelectedKey);
+    }
+  });
+}
+
 export function ensureVisualCooccurrenceStyles() {
+  bindCoocModeDelegation();
   if (typeof document === 'undefined') return;
-  if (document.getElementById('visual-studio-cooc-styles')) return;
+  if (document.getElementById('visual-studio-cooccurrence-styles')) return;
 
   const style = document.createElement('style');
-  style.id = 'visual-studio-cooc-styles';
+  style.id = 'visual-studio-cooccurrence-styles';
   style.textContent = `
     .vs-cooc-input-row {
       display: flex;
-      align-items: center;
-      gap: 8px;
       flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
     }
     .vs-cooc-input {
       flex: 1;
       min-width: 170px;
       padding: 8px 11px;
       border-radius: 10px;
-      border: 1px solid var(--border, rgba(0, 0, 0, 0.2));
+      border: 1px solid var(--border, rgba(0, 0, 0, 0.16));
       background: var(--bg-app, #f7f5f0);
       color: var(--text-main, #1f242b);
       font-size: 13.5px;
       font-weight: 600;
     }
-    .vs-cooc-svg-stage {
-      width: 100%;
-      border-radius: 12px;
-      border: 1px solid var(--border, rgba(0, 0, 0, 0.1));
-      background:
-        radial-gradient(circle at 50% 50%, rgba(37, 97, 160, 0.08), transparent 68%),
-        var(--bg-app, #f7f5f0);
-      padding: 6px;
-      overflow-x: auto;
-      -webkit-overflow-scrolling: touch;
-    }
-    [data-theme="dark"] .vs-cooc-svg-stage {
-      background:
-        radial-gradient(circle at 50% 50%, rgba(93, 169, 255, 0.12), transparent 68%),
-        #11161d;
-    }
-    .vs-cooc-svg {
-      display: block;
-      width: 100%;
-      max-width: 680px;
-      margin: 0 auto;
-      height: auto;
-      user-select: none;
-    }
-    .vs-cooc-node {
-      cursor: pointer;
-      transition: opacity 0.14s ease;
-    }
-    .vs-cooc-node:hover {
-      opacity: 0.9;
-    }
-    .vs-cooc-detail {
-      border-radius: 14px;
-      border: 1.5px solid var(--accent, #2561a0);
-      background: var(--bg-surface, #ffffff);
-      padding: 12px;
-      display: flex;
-      flex-direction: column;
-      gap: 9px;
-    }
-    .vs-cooc-samples {
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-      max-height: 260px;
-      overflow-y: auto;
-    }
-    .vs-cooc-sample-btn {
-      display: flex;
-      flex-direction: column;
-      gap: 3px;
-      padding: 8px 10px;
-      border-radius: 10px;
-      border: 1px solid var(--border, rgba(0, 0, 0, 0.1));
-      background: var(--bg-app, #f7f5f0);
-      color: var(--text-main, #1f242b);
-      text-align: left;
-      cursor: pointer;
-    }
-    .vs-cooc-sample-ref {
-      font-size: 12px;
-      font-weight: 800;
-      color: var(--accent, #2561a0);
-    }
-    .vs-cooc-sample-txt {
-      font-size: 12.5px;
-      line-height: 1.4;
-    }
-    .vs-strong-bars {
+    .vs-cooc-bar-list {
       display: flex;
       flex-direction: column;
       gap: 7px;
     }
-    .vs-strong-row {
+    .vs-cooc-bar-row {
       display: grid;
-      grid-template-columns: 28px minmax(92px, 155px) minmax(80px, 1fr) auto;
+      grid-template-columns: minmax(95px, 145px) 1fr auto;
       align-items: center;
       gap: 8px;
-      padding: 7px 9px;
+      padding: 8px 10px;
       border-radius: 10px;
       border: 1px solid var(--border, rgba(0, 0, 0, 0.09));
       background: var(--bg-app, #f7f5f0);
@@ -110,30 +65,59 @@ export function ensureVisualCooccurrenceStyles() {
       text-align: left;
       cursor: pointer;
     }
-    .vs-strong-row.is-selected {
+    .vs-cooc-bar-row.is-selected {
       border-color: var(--accent, #2561a0);
       background: rgba(37, 97, 160, 0.11);
     }
-    .vs-strong-track {
+    .vs-cooc-track {
       display: block;
       width: 100%;
-      height: 14px;
+      height: 10px;
       border-radius: 999px;
       background: rgba(128, 128, 128, 0.16);
       overflow: hidden;
     }
-    .vs-strong-fill {
+    .vs-cooc-fill {
       display: block;
       height: 100%;
       border-radius: 999px;
-      min-width: 6px;
-      background: linear-gradient(90deg, #0f766e, #2561a0);
+      min-width: 4px;
     }
-    [data-theme="dark"] .vs-strong-track {
-      background: rgba(255, 255, 255, 0.12);
+    .vs-cooc-orbit-tier {
+      padding: 10px 11px;
+      border-radius: 11px;
+      border: 1px solid var(--border, rgba(0, 0, 0, 0.1));
+      border-left-width: 4px;
+      background: var(--bg-app, #f7f5f0);
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
     }
-    [data-theme="dark"] .vs-strong-fill {
-      background: linear-gradient(90deg, #2dd4bf, #5da9ff);
+    .vs-cooc-pill {
+      padding: 5px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border, rgba(0, 0, 0, 0.14));
+      background: var(--bg-surface, #ffffff);
+      color: var(--text-main, #1f242b);
+      font-size: 12.5px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .vs-cooc-pill.is-selected {
+      border-color: var(--accent, #2561a0);
+      background: var(--accent, #2561a0);
+      color: #ffffff;
+    }
+    .vs-cooc-svg-wrap {
+      width: 100%;
+      overflow-x: auto;
+      border-radius: 12px;
+      border: 1px solid var(--border, rgba(0, 0, 0, 0.1));
+      background: var(--bg-app, #f7f5f0);
+      padding: 8px;
+    }
+    [data-theme="dark"] .vs-cooc-svg-wrap {
+      background: #11161d;
     }
   `;
   document.head.appendChild(style);
@@ -141,27 +125,27 @@ export function ensureVisualCooccurrenceStyles() {
 
 export function buildCoocSummaryCardsHtml(data) {
   if (!data) return '';
-  const topNeighbor = data.neighbors && data.neighbors[0] ? data.neighbors[0] : null;
-  const radiusText = data.windowRadius === 0
-    ? 'Mesmo versículo'
-    : `Raio de ±${data.windowRadius} vers.`;
+  const top = (data.neighbors || [])[0] || null;
+  const modeLabel = data.queryCount > 1
+    ? (data.queryMode === 'AND' ? 'Grupo (E — todas juntas)' : 'Grupo (OU — qualquer uma)')
+    : 'Termo único';
 
   return `
     <div class="vs-kpi-grid">
       <div class="vs-kpi-card">
-        <span class="vs-kpi-label">Termo Central</span>
-        <span class="vs-kpi-value" style="font-size:17px;">${escapeHtml(data.targetLabel)}</span>
-        <span class="vs-kpi-sub">${formatIntBr(data.targetTotalOccurrences)}× em ${formatIntBr(data.targetVerseHits)} vers.</span>
+        <span class="vs-kpi-label">Âncora</span>
+        <span class="vs-kpi-value" style="font-size:15px;">${escapeHtml(data.centerTerm)}</span>
+        <span class="vs-kpi-sub">${escapeHtml(modeLabel)}</span>
       </div>
       <div class="vs-kpi-card">
-        <span class="vs-kpi-label">Maior Afinidade</span>
-        <span class="vs-kpi-value" style="font-size:17px;">${topNeighbor ? escapeHtml(topNeighbor.label) : '—'}</span>
-        <span class="vs-kpi-sub">${topNeighbor ? `${formatIntBr(topNeighbor.coocCount)}× juntos (${topNeighbor.affinityPct}%)` : 'Sem vizinhos'}</span>
+        <span class="vs-kpi-label">Versículos-Âncora</span>
+        <span class="vs-kpi-value">${formatIntBr(data.anchorVerseCount)}</span>
+        <span class="vs-kpi-sub">Raio ±${data.windowRadius} vers.</span>
       </div>
       <div class="vs-kpi-card">
-        <span class="vs-kpi-label">Janela de Contexto</span>
-        <span class="vs-kpi-value" style="font-size:15px;">${escapeHtml(radiusText)}</span>
-        <span class="vs-kpi-sub">${formatIntBr(data.totalVersesScanned)} vers. analisados</span>
+        <span class="vs-kpi-label">Conexão Mais Forte</span>
+        <span class="vs-kpi-value" style="font-size:16px;color:#0d9488;">${top ? escapeHtml(top.label) : '—'}</span>
+        <span class="vs-kpi-sub">${top ? `${formatIntBr(top.count)}× (${String(top.affinityPct).replace('.', ',')}%)` : 'Sem conexões'}</span>
       </div>
       <div class="vs-kpi-card">
         <span class="vs-kpi-label">Escopo</span>
@@ -172,170 +156,199 @@ export function buildCoocSummaryCardsHtml(data) {
   `;
 }
 
-/**
- * Grafo radial SVG vetorial conectando o termo-alvo às palavras mais próximas no contexto.
- */
-export function buildCoocNetworkSvgHtml(data, { selectedKey = '' } = {}) {
-  const neighbors = Array.isArray(data && data.neighbors) ? data.neighbors : [];
-  if (!data || !data.targetVerseHits || !neighbors.length) {
-    return '<div style="padding:22px;text-align:center;font-size:13px;color:var(--text-muted);">Nenhuma coocorrência encontrada para este termo no escopo escolhido.</div>';
-  }
-
-  const W = 680;
-  const H = 410;
-  const CX = W / 2;
-  const CY = H / 2;
-  const count = neighbors.length;
-
-  const linesHtml = [];
-  const nodesHtml = [];
-
-  for (let i = 0; i < count; i++) {
-    const n = neighbors[i];
-    const angle = (i / count) * Math.PI * 2 - Math.PI / 2;
-    // Palavras mais fortes ficam mais próximas do centro
-    const dist = 112 + (1 - (n.weightNorm || 0)) * 58 + (i % 2 === 0 ? 0 : 12);
-    const nx = CX + Math.cos(angle) * dist;
-    const ny = CY + Math.sin(angle) * dist;
-
-    const isSel = selectedKey && n.key === selectedKey;
-    const strokeW = (1.1 + (n.weightNorm || 0) * 3.2).toFixed(2);
-    const lineOpacity = isSel ? '0.95' : (0.28 + (n.weightNorm || 0) * 0.45).toFixed(2);
-    const strokeColor = isSel ? '#e11d48' : (n.weightNorm >= 0.6 ? '#0f766e' : '#2561a0');
-
-    linesHtml.push(
-      `<line x1="${CX}" y1="${CY}" x2="${nx.toFixed(1)}" y2="${ny.toFixed(1)}" stroke="${strokeColor}" stroke-width="${strokeW}" stroke-opacity="${lineOpacity}" stroke-linecap="round"></line>`
-    );
-
-    const pillW = Math.max(58, Math.min(118, n.label.length * 7.6 + 24));
-    const pillH = 26;
-    const rx = (nx - pillW / 2).toFixed(1);
-    const ry = (ny - pillH / 2).toFixed(1);
-    const fillBg = isSel ? '#e11d48' : (n.weightNorm >= 0.6 ? '#0f766e' : '#2561a0');
-
-    nodesHtml.push(
-      `<g class="vs-cooc-node" data-cooc-node="${escapeHtml(n.key)}">` +
-        `<rect x="${rx}" y="${ry}" width="${pillW.toFixed(1)}" height="${pillH}" rx="13" fill="${fillBg}" fill-opacity="${isSel ? '1' : '0.9'}"></rect>` +
-        `<text x="${nx.toFixed(1)}" y="${(ny + 4).toFixed(1)}" text-anchor="middle" font-size="11.5" font-weight="700" fill="#ffffff">${escapeHtml(n.label)} (${n.coocCount})</text>` +
-        `<title>#${n.rank} ${escapeHtml(n.label)}: ${n.coocCount}× no contexto (${n.affinityPct}%)</title>` +
-      '</g>'
-    );
-  }
-
-  const centerW = Math.max(88, Math.min(150, data.targetLabel.length * 9 + 30));
-  const centerH = 34;
+function buildCoocBarsHtml(data, selectedKey) {
+  const list = data.neighbors || [];
+  const maxCnt = Math.max(1, (list[0] && list[0].count) || 1);
 
   return `
-    <div class="vs-cooc-svg-stage">
-      <svg class="vs-cooc-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Rede de Coocorrência Semântica de ${escapeHtml(data.targetLabel)}">
-        ${linesHtml.join('')}
-        ${nodesHtml.join('')}
-        <g>
-          <rect x="${(CX - centerW / 2).toFixed(1)}" y="${(CY - centerH / 2).toFixed(1)}" width="${centerW.toFixed(1)}" height="${centerH}" rx="17" fill="#1e293b" stroke="#f59e0b" stroke-width="2.5"></rect>
-          <text x="${CX}" y="${CY + 5}" text-anchor="middle" font-size="13.5" font-weight="900" fill="#ffffff">${escapeHtml(data.targetLabel)}</text>
-        </g>
-      </svg>
-    </div>
-    <div style="font-size:11.5px;color:var(--text-muted);text-align:center;">
-      Quanto mais próxima e espessa a linha, maior a afinidade contextual • toque em qualquer nó para ver os versículos
+    <div class="vs-cooc-bar-list">
+      ${list.map((n, idx) => {
+        const pct = Math.max(4, Math.round((n.count / maxCnt) * 100));
+        const isSel = selectedKey && n.key === selectedKey;
+        const barColor = idx < 5 ? '#2563eb' : (idx < 12 ? '#0d9488' : '#7c3aed');
+        return `
+          <button type="button" class="vs-cooc-bar-row${isSel ? ' is-selected' : ''}" data-cooc-node="${escapeHtml(n.key)}">
+            <strong style="font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${idx + 1}. ${escapeHtml(n.label)}</strong>
+            <span class="vs-cooc-track"><span class="vs-cooc-fill" style="width:${pct}%;background:${barColor};"></span></span>
+            <span style="font-size:12px;font-weight:800;white-space:nowrap;">${formatIntBr(n.count)}× <span style="font-weight:500;color:var(--text-muted);font-size:11px;">(${String(n.affinityPct).replace('.', ',')}%)</span></span>
+          </button>
+        `;
+      }).join('')}
     </div>
   `;
 }
 
-export function buildCoocDetailPanelHtml(neighborObj, data) {
-  if (!neighborObj || !data) return '';
-  const samples = Array.isArray(neighborObj.samples) ? neighborObj.samples : [];
+function buildCoocOrbitsHtml(data, selectedKey) {
+  const list = data.neighbors || [];
+  const strong = list.slice(0, 6);
+  const medium = list.slice(6, 14);
+  const peripheral = list.slice(14);
+
+  const renderTier = (title, sub, color, items) => {
+    if (!items.length) return '';
+    return `
+      <div class="vs-cooc-orbit-tier" style="border-left-color:${color};">
+        <div style="display:flex;align-items:baseline;justify-content:space-between;gap:6px;flex-wrap:wrap;">
+          <strong style="font-size:13px;color:${color};">${escapeHtml(title)}</strong>
+          <span style="font-size:11px;color:var(--text-muted);">${escapeHtml(sub)}</span>
+        </div>
+        <div class="vs-seg-row">
+          ${items.map((n) => `
+            <button type="button" class="vs-cooc-pill${selectedKey === n.key ? ' is-selected' : ''}" data-cooc-node="${escapeHtml(n.key)}">
+              ${escapeHtml(n.label)} <span style="opacity:0.75;font-size:11px;">(${n.count}×)</span>
+            </button>
+          `).join('')}
+        </div>
+      </div>
+    `;
+  };
 
   return `
-    <div class="vs-cooc-detail" id="vs-cooc-detail-card">
+    <div style="display:flex;flex-direction:column;gap:9px;">
+      <div style="padding:8px 11px;border-radius:10px;background:var(--accent,#2561a0);color:#fff;font-size:13px;font-weight:800;text-align:center;">
+        Núcleo: ${escapeHtml(data.centerTerm)} (${formatIntBr(data.anchorVerseCount)} versículos-âncora)
+      </div>
+      ${renderTier('Camada 1 — Núcleo Forte', 'Maior proximidade temática', '#2563eb', strong)}
+      ${renderTier('Camada 2 — Associação Média', 'Contexto recorrente', '#0d9488', medium)}
+      ${renderTier('Camada 3 — Contexto Periférico', 'Coocorrência secundária', '#7c3aed', peripheral)}
+    </div>
+  `;
+}
+
+function buildCoocRadialSvgInner(data, selectedKey) {
+  const list = (data.neighbors || []).slice(0, 16);
+  const W = 520;
+  const H = 380;
+  const CX = W / 2;
+  const CY = H / 2;
+  const maxCnt = Math.max(1, (list[0] && list[0].count) || 1);
+
+  const lines = [];
+  const nodes = [];
+
+  list.forEach((n, idx) => {
+    const angle = (idx / list.length) * Math.PI * 2 - Math.PI / 2;
+    const strength = n.count / maxCnt;
+    const dist = 148 - strength * 42;
+    const x = CX + Math.cos(angle) * dist;
+    const y = CY + Math.sin(angle) * dist;
+    const r = 18 + strength * 12;
+    const isSel = selectedKey && n.key === selectedKey;
+
+    lines.push(`<line x1="${CX}" y1="${CY}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" stroke="${isSel ? '#e11d48' : '#2563eb'}" stroke-opacity="${(0.25 + strength * 0.55).toFixed(2)}" stroke-width="${(1.2 + strength * 2.8).toFixed(1)}"></line>`);
+    nodes.push(`
+      <g data-cooc-node="${escapeHtml(n.key)}" style="cursor:pointer;">
+        <circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${r.toFixed(1)}" fill="${isSel ? '#e11d48' : '#0d9488'}" fill-opacity="0.9" stroke="var(--bg-surface,#fff)" stroke-width="${isSel ? '2.5' : '1.5'}"></circle>
+        <text x="${x.toFixed(1)}" y="${(y - 1).toFixed(1)}" text-anchor="middle" font-size="10.5" font-weight="800" fill="#ffffff">${escapeHtml(n.label.slice(0, 12))}</text>
+        <text x="${x.toFixed(1)}" y="${(y + 10).toFixed(1)}" text-anchor="middle" font-size="9" fill="#ffffff" opacity="0.9">${n.count}×</text>
+      </g>
+    `);
+  });
+
+  return `
+    <div class="vs-cooc-svg-wrap">
+      <svg viewBox="0 0 ${W} ${H}" style="width:100%;max-width:520px;display:block;margin:0 auto;user-select:none;" role="img" aria-label="Grafo radial de coocorrência">
+        ${lines.join('')}
+        ${nodes.join('')}
+        <circle cx="${CX}" cy="${CY}" r="36" fill="#2563eb" stroke="var(--bg-surface,#fff)" stroke-width="2.5"></circle>
+        <text x="${CX}" y="${CY + 4}" text-anchor="middle" font-size="11.5" font-weight="900" fill="#ffffff">${escapeHtml(data.centerTerm.slice(0, 14))}</text>
+      </svg>
+    </div>
+  `;
+}
+
+function buildCoocVizInnerHtml(data, selectedKey) {
+  if (!data || !data.neighbors || !data.neighbors.length) {
+    return '<div style="padding:18px;text-align:center;font-size:12.5px;color:var(--text-muted);">Nenhuma coocorrência encontrada para este termo/grupo neste escopo. Dica: use vírgula para grupo OU (ex.: <strong>graça, fé</strong>) ou + para grupo E (ex.: <strong>fé + obras</strong>).</div>';
+  }
+
+  const toolbar = `
+    <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:space-between;margin-bottom:8px;">
+      <div class="vs-seg-row">
+        <button type="button" class="vs-chip-btn${coocVisualMode === 'bars' ? ' is-active' : ''}" data-cooc-vmode="bars" style="padding:4px 9px;font-size:11.5px;">&#128202; Barras</button>
+        <button type="button" class="vs-chip-btn${coocVisualMode === 'orbits' ? ' is-active' : ''}" data-cooc-vmode="orbits" style="padding:4px 9px;font-size:11.5px;">&#127919; Órbitas</button>
+        <button type="button" class="vs-chip-btn${coocVisualMode === 'radial' ? ' is-active' : ''}" data-cooc-vmode="radial" style="padding:4px 9px;font-size:11.5px;">&#128376;&#65039; Teia Radial</button>
+      </div>
+      <span style="font-size:11px;color:var(--text-muted);">toque numa palavra para ver versículos</span>
+    </div>
+  `;
+
+  let body = '';
+  if (coocVisualMode === 'orbits') body = buildCoocOrbitsHtml(data, selectedKey);
+  else if (coocVisualMode === 'radial') body = buildCoocRadialSvgInner(data, selectedKey);
+  else body = buildCoocBarsHtml(data, selectedKey);
+
+  return toolbar + body;
+}
+
+export function buildCoocNetworkSvgHtml(data, { selectedKey = '' } = {}) {
+  lastCoocData = data;
+  lastSelectedKey = selectedKey;
+  return `<div id="vs-cooc-viz-host">${buildCoocVizInnerHtml(data, selectedKey)}</div>`;
+}
+
+export function buildCoocDetailPanelHtml(neighbor, data) {
+  if (!neighbor || !data) return '';
+  return `
+    <section class="vs-card" id="vs-cooc-detail-card" style="border:1.5px solid var(--accent,#2561a0);">
       <div class="vs-card-head">
         <div>
-          <div style="font-size:15.5px;font-weight:900;color:var(--accent);">
-            ${escapeHtml(data.targetLabel)} &harr; ${escapeHtml(neighborObj.label)}
+          <div style="font-size:16px;font-weight:900;color:var(--accent);">
+            "${escapeHtml(data.centerTerm)}" &harr; "${escapeHtml(neighbor.label)}"
           </div>
-          <div style="font-size:12px;color:var(--text-muted);margin-top:2px;">
-            Aparecem juntos em <strong>${formatIntBr(neighborObj.coocCount)}</strong> contexto(s) (${neighborObj.affinityPct}% das ocorrências) • ${formatIntBr(neighborObj.sameVerseCount)}× no mesmo versículo
+          <div style="font-size:12px;color:var(--text-muted);">
+            <strong>${formatIntBr(neighbor.count)}</strong> encontro(s) • afinidade de <strong>${String(neighbor.affinityPct).replace('.', ',')}%</strong>
           </div>
         </div>
         <div class="vs-seg-row">
-          <button type="button" class="vs-chip-btn" data-cooc-recenter="${escapeHtml(neighborObj.label)}">&#128269; Centralizar esta</button>
-          <button type="button" class="vs-chip-btn" data-cooc-dict="${escapeHtml(neighborObj.label)}">&#128214; Dicionário</button>
+          <button type="button" class="vs-chip-btn" data-cooc-recenter="${escapeHtml(neighbor.label)}" style="padding:3px 9px;font-size:11.2px;">Centralizar em "${escapeHtml(neighbor.label)}"</button>
+          <button type="button" class="vs-chip-btn" data-cooc-dict="${escapeHtml(neighbor.label)}" style="padding:3px 9px;font-size:11.2px;">Dicionário</button>
           <button type="button" class="vs-chip-btn" id="vs-cooc-close-detail">&times;</button>
         </div>
       </div>
-
-      <div class="vs-cooc-samples">
-        ${samples.map((s) => `
-          <button type="button" class="vs-cooc-sample-btn" data-cooc-jump="${s.book}:${s.chapter}:${s.verse}">
-            <span class="vs-cooc-sample-ref">${escapeHtml(s.ref)}</span>
-            <span class="vs-cooc-sample-txt">${escapeHtml(s.snippet)}</span>
+      <div class="vs-occ-list">
+        ${(neighbor.samples || []).map((s) => `
+          <button type="button" class="vs-occ-item" data-cooc-jump="${s.book}:${s.chapter}:${s.verse}">
+            <span class="vs-occ-ref">${escapeHtml(s.ref)}</span>
+            <span class="vs-occ-snippet">${escapeHtml(s.snippet)}</span>
           </button>
         `).join('')}
       </div>
-    </div>
+    </section>
   `;
 }
 
-// ==================== COMPARADOR DE TRADUÇÕES STRONG (2.9) ====================
+// ==================== TRADUÇÕES STRONG ====================
 
 export function buildStrongSummaryCardsHtml(data) {
   if (!data) return '';
-  const topTr = data.translations && data.translations[0] ? data.translations[0] : null;
+  const top = (data.translations || [])[0] || null;
   return `
     <div class="vs-kpi-grid">
-      <div class="vs-kpi-card">
-        <span class="vs-kpi-label">Código Strong</span>
-        <span class="vs-kpi-value">${escapeHtml(data.strongCode)}</span>
-        <span class="vs-kpi-sub">${escapeHtml(data.bibleLabel)}</span>
-      </div>
-      <div class="vs-kpi-card">
-        <span class="vs-kpi-label">Ocorrências</span>
-        <span class="vs-kpi-value">${formatIntBr(data.totalHits)}</span>
-        <span class="vs-kpi-sub">em ${formatIntBr(data.verseHits)} versículo(s)</span>
-      </div>
-      <div class="vs-kpi-card">
-        <span class="vs-kpi-label">Tradução Principal</span>
-        <span class="vs-kpi-value" style="font-size:16px;">${topTr ? escapeHtml(topTr.label) : '—'}</span>
-        <span class="vs-kpi-sub">${topTr ? `${formatIntBr(topTr.count)}× (${String(topTr.sharePct).replace('.', ',')}%)` : 'Sem ocorrências'}</span>
-      </div>
-      <div class="vs-kpi-card">
-        <span class="vs-kpi-label">Formas Distintas</span>
-        <span class="vs-kpi-value">${formatIntBr(data.uniqueTranslations)}</span>
-        <span class="vs-kpi-sub">${escapeHtml(data.scopeLabel)}</span>
-      </div>
+      <div class="vs-kpi-card"><span class="vs-kpi-label">Código Strong</span><span class="vs-kpi-value" style="color:#2563eb;">${escapeHtml(data.strongCode)}</span><span class="vs-kpi-sub">${escapeHtml(data.bibleLabel)}</span></div>
+      <div class="vs-kpi-card"><span class="vs-kpi-label">Ocorrências</span><span class="vs-kpi-value">${formatIntBr(data.totalHits)}</span><span class="vs-kpi-sub">em ${formatIntBr(data.verseHits)} vers.</span></div>
+      <div class="vs-kpi-card"><span class="vs-kpi-label">Formas Traduzidas</span><span class="vs-kpi-value">${formatIntBr(data.uniqueTranslations)}</span><span class="vs-kpi-sub">palavras diferentes</span></div>
+      <div class="vs-kpi-card"><span class="vs-kpi-label">Mais Comum</span><span class="vs-kpi-value" style="font-size:16px;">${top ? escapeHtml(top.label) : '—'}</span><span class="vs-kpi-sub">${top ? `${formatIntBr(top.count)}× (${String(top.sharePct).replace('.', ',')}%)` : 'Sem tags Strong'}</span></div>
     </div>
   `;
 }
 
 export function buildStrongTranslationsHtml(data, { selectedKey = '' } = {}) {
-  if (!data) return '';
-
-  if (!data.hasStrongData) {
-    return `
-      <div style="padding:18px;text-align:center;font-size:13px;line-height:1.45;color:var(--text-muted);">
-        A Bíblia <strong>${escapeHtml(data.bibleLabel)}</strong> não possui marcações Strong embutidas neste escopo. Selecione uma tradução com <strong>(Strong)</strong> no topo para comparar as traduções.
-      </div>
-    `;
-  }
-
-  const list = Array.isArray(data.translations) ? data.translations : [];
+  const list = Array.isArray(data && data.translations) ? data.translations : [];
   if (!list.length) {
-    return `<div style="padding:18px;text-align:center;font-size:13px;color:var(--text-muted);">Nenhuma ocorrência encontrada para <strong>${escapeHtml(data.strongCode)}</strong> em ${escapeHtml(data.scopeLabel)}.</div>`;
+    return '<div style="padding:16px;text-align:center;font-size:12.5px;color:var(--text-muted);">Nenhuma ocorrência deste código Strong na Bíblia/escopo selecionados.</div>';
   }
-
-  const maxCount = Math.max(1, list[0].count || 1);
-
+  const maxCnt = Math.max(1, list[0].count || 1);
   return `
-    <div class="vs-strong-bars">
-      ${list.map((tr) => {
-        const pct = Math.max(3, Math.min(100, Number(((tr.count / maxCount) * 100).toFixed(1))));
-        const isSel = selectedKey && tr.key === selectedKey;
+    <div class="vs-cooc-bar-list">
+      ${list.slice(0, 30).map((t) => {
+        const pct = Math.max(4, Math.round((t.count / maxCnt) * 100));
+        const isSel = selectedKey && t.key === selectedKey;
         return `
-          <button type="button" class="vs-strong-row${isSel ? ' is-selected' : ''}" data-strong-word="${escapeHtml(tr.key)}">
-            <span class="vs-bar-rank">#${tr.rank}</span>
-            <span class="vs-bar-word">${escapeHtml(tr.label)}</span>
-            <span class="vs-strong-track"><span class="vs-strong-fill" style="width:${pct}%;"></span></span>
-            <span class="vs-bar-val">${formatIntBr(tr.count)}× <span style="font-weight:500;color:var(--text-muted);font-size:11px;">(${String(tr.sharePct).replace('.', ',')}%)</span></span>
+          <button type="button" class="vs-cooc-bar-row${isSel ? ' is-selected' : ''}" data-strong-word="${escapeHtml(t.key)}">
+            <strong style="font-size:13px;">${escapeHtml(t.label)}</strong>
+            <span class="vs-cooc-track"><span class="vs-cooc-fill" style="width:${pct}%;background:#7c3aed;"></span></span>
+            <span style="font-size:12px;font-weight:800;">${formatIntBr(t.count)}× <span style="font-weight:500;color:var(--text-muted);font-size:11px;">(${String(t.sharePct).replace('.', ',')}%)</span></span>
           </button>
         `;
       }).join('')}
@@ -345,31 +358,26 @@ export function buildStrongTranslationsHtml(data, { selectedKey = '' } = {}) {
 
 export function buildStrongDetailPanelHtml(trObj, data) {
   if (!trObj || !data) return '';
-  const samples = Array.isArray(trObj.samples) ? trObj.samples : [];
   return `
-    <div class="vs-cooc-detail" id="vs-strong-detail-card">
+    <section class="vs-card" id="vs-strong-detail-card" style="border:1.5px solid var(--accent,#2561a0);">
       <div class="vs-card-head">
         <div>
-          <div style="font-size:15.5px;font-weight:900;color:var(--accent);">
-            ${escapeHtml(data.strongCode)} &rarr; "${escapeHtml(trObj.label)}"
-          </div>
-          <div style="font-size:12px;color:var(--text-muted);margin-top:2px;">
-            Traduzido assim <strong>${formatIntBr(trObj.count)}</strong> vez(es) (${String(trObj.sharePct).replace('.', ',')}% do total)
-          </div>
+          <div style="font-size:16px;font-weight:900;color:var(--accent);">${escapeHtml(data.strongCode)} &rarr; "${escapeHtml(trObj.label)}"</div>
+          <div style="font-size:12px;color:var(--text-muted);">${formatIntBr(trObj.count)} ocorrência(s) (${String(trObj.sharePct).replace('.', ',')}%)</div>
         </div>
         <div class="vs-seg-row">
-          <button type="button" class="vs-chip-btn" data-cooc-dict="${escapeHtml(data.strongCode)}" data-cooc-dict-strong="1">&#128214; Léxico Strong</button>
+          <button type="button" class="vs-chip-btn" data-cooc-dict="${escapeHtml(data.strongCode)}" data-cooc-dict-strong="1" style="padding:3px 9px;font-size:11.2px;">Abrir Léxico Strong</button>
           <button type="button" class="vs-chip-btn" id="vs-strong-close-detail">&times;</button>
         </div>
       </div>
-      <div class="vs-cooc-samples">
-        ${samples.map((s) => `
-          <button type="button" class="vs-cooc-sample-btn" data-cooc-jump="${s.book}:${s.chapter}:${s.verse}">
-            <span class="vs-cooc-sample-ref">${escapeHtml(s.ref)}</span>
-            <span class="vs-cooc-sample-txt">${escapeHtml(s.snippet)}</span>
+      <div class="vs-occ-list">
+        ${(trObj.samples || []).map((s) => `
+          <button type="button" class="vs-occ-item" data-cooc-jump="${s.book}:${s.chapter}:${s.verse}">
+            <span class="vs-occ-ref">${escapeHtml(s.ref)}</span>
+            <span class="vs-occ-snippet">${escapeHtml(s.snippet)}</span>
           </button>
         `).join('')}
       </div>
-    </div>
+    </section>
   `;
 }
