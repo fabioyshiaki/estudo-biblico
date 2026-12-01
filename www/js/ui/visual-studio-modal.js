@@ -79,6 +79,9 @@ import { renderSentimentTab } from './visual-studio-sentiment.js';
 import { renderCompassTab } from './visual-studio-compass.js';
 import { renderHarmonyTab } from './visual-studio-harmony.js';
 import { renderBriefingTab } from './visual-studio-briefing.js';
+import { renderTrailsTab } from './visual-studio-trails.js';
+import { renderEnigmasTab } from './visual-studio-enigmas.js';
+import { renderEvolutionTab } from './visual-studio-evolution.js';
 
 let activeModalClose = null;
 
@@ -149,7 +152,11 @@ export function openVisualStudioModal({
   const bibles = store.getBibles();
   const defaultBible = store.getActiveBible() || bibles[0] || null;
 
-  const VALID_TABS = ['words', 'arcs', 'compare', 'xray', 'cooc', 'numq', 'sentiment', 'briefing', 'harmony', 'compass', 'feasts', 'converter', 'roadmap'];
+  const VALID_TABS = [
+    'words', 'arcs', 'compare', 'xray', 'cooc', 'numq', 'sentiment',
+    'briefing', 'harmony', 'compass', 'trails', 'enigmas', 'evolution',
+    'feasts', 'converter', 'roadmap'
+  ];
   let activeHubTab = VALID_TABS.includes(initialTab) ? initialTab : 'words';
   let selectedBiblePath = defaultBible ? defaultBible.path : '';
   let scopeType = ['chapter', 'book', 'group', 'custom'].includes(initialScopeType) ? initialScopeType : 'book';
@@ -287,6 +294,9 @@ export function openVisualStudioModal({
       <button type="button" class="vs-hub-tab" data-vs-tab="briefing">&#128203; Briefing</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="harmony">&#128214; Harmonia</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="compass">&#129517; Bússola</button>
+      <button type="button" class="vs-hub-tab" data-vs-tab="trails">&#128506;&#65039; Trilhas</button>
+      <button type="button" class="vs-hub-tab" data-vs-tab="enigmas">&#10067; Enigmas</button>
+      <button type="button" class="vs-hub-tab" data-vs-tab="evolution">&#127793; Evolução</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="feasts">&#128197; Festas</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="converter">&#128207; Medidas</button>
       <button type="button" class="vs-hub-tab is-soon" data-vs-tab="roadmap">&#129513; Próximos</button>
@@ -420,7 +430,7 @@ export function openVisualStudioModal({
       btn.classList.toggle('is-active', btn.getAttribute('data-vs-tab') === activeHubTab);
     });
     if (reanalyzeBtn) {
-      const hideBtn = ['roadmap', 'feasts', 'converter', 'compass', 'harmony'].includes(activeHubTab);
+      const hideBtn = ['roadmap', 'feasts', 'converter', 'compass', 'harmony', 'trails', 'enigmas', 'evolution'].includes(activeHubTab);
       reanalyzeBtn.style.display = hideBtn ? 'none' : '';
     }
   }
@@ -432,6 +442,9 @@ export function openVisualStudioModal({
     if (activeHubTab === 'compass') { subtitleEl.textContent = 'Bússola de Tensões Teológicas'; return; }
     if (activeHubTab === 'harmony') { subtitleEl.textContent = 'Harmonia Sinótica Visual (4 Evangelhos)'; return; }
     if (activeHubTab === 'briefing') { subtitleEl.textContent = 'Briefing de 60 Segundos — Panorama do Livro'; return; }
+    if (activeHubTab === 'trails') { subtitleEl.textContent = 'Trilhas Guiadas de Leitura Temática'; return; }
+    if (activeHubTab === 'enigmas') { subtitleEl.textContent = 'Passagens Enigmáticas & Questões em Aberto'; return; }
+    if (activeHubTab === 'evolution') { subtitleEl.textContent = 'Rastreador de Evolução Conceitual (Teologia Bíblica)'; return; }
     if (activeHubTab === 'arcs') {
       const scopeDesc = arcsFocusBook > 0
         ? (arcsFocusChapter > 0 ? `${getBookName(arcsFocusBook)} ${arcsFocusChapter}` : getBookName(arcsFocusBook))
@@ -1258,6 +1271,9 @@ export function openVisualStudioModal({
     if (activeHubTab === 'converter') { renderConverterTab(bodyEl, { onNavigateVerse: navigateFromPlugin }); return; }
     if (activeHubTab === 'compass') { renderCompassTab(bodyEl, { onNavigateVerse: navigateFromPlugin }); return; }
     if (activeHubTab === 'harmony') { renderHarmonyTab(bodyEl, { onNavigateVerse: navigateFromPlugin }); return; }
+    if (activeHubTab === 'trails') { renderTrailsTab(bodyEl, { onNavigateVerse: navigateFromPlugin }); return; }
+    if (activeHubTab === 'enigmas') { renderEnigmasTab(bodyEl, { onNavigateVerse: navigateFromPlugin }); return; }
+    if (activeHubTab === 'evolution') { renderEvolutionTab(bodyEl, { onNavigateVerse: navigateFromPlugin }); return; }
     if (activeHubTab === 'briefing') {
       activePluginCleanup = renderBriefingTab(bodyEl, {
         selectedBiblePath,
@@ -1404,7 +1420,7 @@ export function openVisualStudioModal({
 
   ensureBookAndChapterOptions().then(() => {
     if (destroyed) return;
-    const pluginTabs = ['feasts', 'converter', 'sentiment', 'compass', 'harmony', 'briefing'];
+    const pluginTabs = ['feasts', 'converter', 'sentiment', 'compass', 'harmony', 'briefing', 'trails', 'enigmas', 'evolution'];
     if (!pluginTabs.includes(activeHubTab)) renderBody();
     if (activeHubTab === 'words' && getSelectedBible()) runAnalysis();
     else if (activeHubTab === 'compare' && getSelectedBible()) runCompareAnalysis();
