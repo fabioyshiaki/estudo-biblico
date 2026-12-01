@@ -1,133 +1,165 @@
-import { ensureXrefManifestLoaded } from './xref-service.js';
+import { getBookName, formatReference } from '../core/canon.js';
+import { getBookGroupById, getBookShortAbbr } from './analytics-service.js';
 
-const XREF_BASE_URL = 'data/xrefs';
-const CANON_CHAPTER_COUNTS = [
-  0,
-  50, 40, 27, 36, 34, 24, 21, 4, 31, 24, 22, 25, 29, 36, 10, 13, 10, 42, 150, 31,
-  12, 8, 66, 52, 5, 48, 12, 14, 3, 9, 1, 4, 7, 3, 3, 3, 2, 14, 4,
-  28, 16, 24, 21, 28, 16, 16, 13, 6, 6, 4, 4, 5, 3, 6, 4, 3, 1, 13, 5, 5, 3, 5, 1, 1, 1, 22
-];
-
-const BOOK_CHAPTER_OFFSETS = (() => {
-  const offsets = [0];
-  let acc = 0;
-  for (let b = 1; b <= 66; b++) {
-    offsets[b] = acc;
-    acc += CANON_CHAPTER_COUNTS[b];
-  }
-  return offsets;
-})();
-
-// Cache compacto por livro (lista de ligações agregadas capítulo -> capítulo)
-const bookSummaryCache = new Map();
-const arcsResultCache = new Map();
-const MAX_ARCS_CACHE = 16;
-
-function toInt(val, fallback = 0) {
-  const n = Math.trunc(Number(val));
-  return Number.isFinite(n) ? n : fallback;
-}
-
-function getCanonChapterIndex(book, chapter = 1) {
-  const b = Math.max(1, Math.min(66, toInt(book, 1)));
-  const maxCh = CANON_CHAPTER_COUNTS[b] || 1;
-  const c = Math.max(1, Math.min(maxCh, toInt(chapter, 1)));
-  return BOOK_CHAPTER_OFFSETS[b] + (c - 1);
-}
+const MAX_RESULT_CACHE = 16;
+const resultCache = new Map();
+const rawBookCache = new Map();
 
 export function clearXrefAnalyticsCache() {
-  bookSummaryCache.clear();
-  arcsResultCache.clear();
+  resultCache.clear();
 }
 
-/**
- * Lê data/xrefs/{book}.json e resume em ligações capítulo -> capítulo
- * sem interferir no cache LRU de leitura de xref-service.js.
- */
-async function loadBookChapterLinks(book, signal = null) {
-  const b = toInt(book, 0);
-  if (b < 1 || b > 66) return [];
+async function loadRawXrefBook(bookId) {
+  const b = Number(bookId) || 0;
+  if (b < 1 || b > 66) return null;
+  if (rawBookCache.has(b)) return rawBookCache.get(b);
 
-  if (bookSummaryCache.has(b)) {
-    return bookSummaryCache.get(b);
-  }
-
-  let payload = null;
-  try {
-    const resp = await window.fetch(`${XREF_BASE_URL}/${b}.json`, { signal });
-    if (resp && resp.ok) {
-      payload = await resp.json();
+  const urls = [`./data/xrefs/${b}.json`, `data/xrefs/${b}.json`];
+  for (const url of urls) {
+    try {
+      const res = await fetch(url);
+      if (!res.ok) continue;
+      const json = await res.json();
+      rawBookCache.set(b, json);
+      return json;
+    } catch (err) {
+      // tenta próximo caminho
     }
-  } catch (err) {
-    if (err && err.name === 'AbortError') throw err;
-    return [];
   }
+  rawBookCache.set(b, null);
+  return null;
+}
 
-  if (!payload || !payload.c || typeof payload.c !== 'object') {
-    bookSummaryCache.set(b, []);
-    return [];
+function normalizeTargetEntry(entry) {
+  if (!entry) return null;
+  if (Array.isArray(entry)) {
+    const tb = Number(entry[0]) || 0;
+    const tc = Number(entry[1]) || 0;
+    const tv = Number(entry[2]) || 1;
+    const w = Number(entry[3]) || 1;
+    return tb >= 1 && tb <= 66 && tc >= 1 ? { book: tb, chapter: tc, verse: tv, weight: w } : null;
   }
+  if (typeof entry === 'object') {
+    const tb = Number(entry.book ?? entry.b ?? entry.toBook) || 0;
+    const tc = Number(entry.chapter ?? entry.c ?? entry.toChapter) || 0;
+    const tv = Number(entry.verse ?? entry.v ?? entry.toVerse) || 1;
+    const w = Number(entry.votes ?? entry.weight ?? entry.w ?? entry.score) || 1;
+    return tb >= 1 && tb <= 66 && tc >= 1 ? { book: tb, chapter: tc, verse: tv, weight: w } : null;
+  }
+  return null;
+}
 
-  const pairMap = new Map();
+function iterateBookXrefs(bookId, rawJson, callback) {
+  if (!rawJson || typeof rawJson !== 'object') return;
 
-  for (const [chKey, versesObj] of Object.entries(payload.c)) {
-    const fromChapter = toInt(chKey, 0);
-    if (fromChapter <= 0 || !versesObj || typeof versesObj !== 'object') continue;
-
-    for (const [vKey, rawList] of Object.entries(versesObj)) {
-      const fromVerse = toInt(vKey, 1);
-      if (!Array.isArray(rawList) || !rawList.length) continue;
-
-      for (const tuple of rawList) {
-        if (!Array.isArray(tuple) || tuple.length < 4) continue;
-        const toBook = toInt(tuple[0], 0);
-        const toChapter = toInt(tuple[1], 0);
-        const toVerse = toInt(tuple[2], 1);
-        const votes = Math.max(1, toInt(tuple.length >= 6 ? tuple[5] : tuple[3], 1));
-
-        if (toBook < 1 || toBook > 66 || toChapter <= 0) continue;
-        if (toBook === b && toChapter === fromChapter) continue;
-
-        const key = `${fromChapter}>${toBook}:${toChapter}`;
-        let rec = pairMap.get(key);
-        if (!rec) {
-          rec = {
-            fromBook: b,
-            fromChapter,
-            toBook,
-            toChapter,
-            count: 0,
-            weight: 0,
-            bestVotes: -1,
-            sampleFromVerse: fromVerse,
-            sampleToVerse: toVerse
-          };
-          pairMap.set(key, rec);
-        }
-
-        rec.count += 1;
-        rec.weight += votes;
-        if (votes > rec.bestVotes) {
-          rec.bestVotes = votes;
-          rec.sampleFromVerse = fromVerse;
-          rec.sampleToVerse = toVerse;
+  // Formato 1: { "1:1": [ [43,1,1,50], ... ] } ou { "1:1": [ {b,c,v,w}, ... ] }
+  // Formato 2: { "1": { "1": [ ... ] } }
+  for (const [k1, val1] of Object.entries(rawJson)) {
+    if (k1.includes(':')) {
+      const [cStr, vStr] = k1.split(':');
+      const ch = Number(cStr) || 0;
+      const v = Number(vStr) || 0;
+      if (ch < 1 || v < 1 || !Array.isArray(val1)) continue;
+      for (const item of val1) {
+        const t = normalizeTargetEntry(item);
+        if (t) callback(bookId, ch, v, t.book, t.chapter, t.verse, t.weight);
+      }
+    } else if (val1 && typeof val1 === 'object' && !Array.isArray(val1)) {
+      const ch = Number(k1) || 0;
+      if (ch < 1) continue;
+      for (const [vKey, list] of Object.entries(val1)) {
+        const v = Number(vKey) || 0;
+        if (v < 1 || !Array.isArray(list)) continue;
+        for (const item of list) {
+          const t = normalizeTargetEntry(item);
+          if (t) callback(bookId, ch, v, t.book, t.chapter, t.verse, t.weight);
         }
       }
     }
   }
+}
 
-  const summary = Array.from(pairMap.values());
-  bookSummaryCache.set(b, summary);
-  return summary;
+function resolveScopeSpec(scope, fallbackLabel = 'Toda a Bíblia (66 livros)') {
+  const s = scope && typeof scope === 'object' ? scope : { type: 'all' };
+  const type = s.type || 'all';
+
+  if (type === 'verse') {
+    const b = Math.max(1, Math.min(66, Number(s.book) || 1));
+    const c = Math.max(1, Number(s.chapter) || 1);
+    const v = Math.max(1, Number(s.verse) || 1);
+    return {
+      type: 'verse',
+      books: [b],
+      bookSet: new Set([b]),
+      chapter: c,
+      verse: v,
+      label: formatReference(b, c, v),
+      sig: `v:${b}:${c}:${v}`
+    };
+  }
+  if (type === 'chapter') {
+    const b = Math.max(1, Math.min(66, Number(s.book) || 1));
+    const c = Math.max(1, Number(s.chapter) || 1);
+    return {
+      type: 'chapter',
+      books: [b],
+      bookSet: new Set([b]),
+      chapter: c,
+      verse: 0,
+      label: `${getBookName(b)} ${c}`,
+      sig: `c:${b}:${c}`
+    };
+  }
+  if (type === 'book') {
+    const b = Math.max(1, Math.min(66, Number(s.book) || 1));
+    return {
+      type: 'book',
+      books: [b],
+      bookSet: new Set([b]),
+      chapter: 0,
+      verse: 0,
+      label: getBookName(b),
+      sig: `b:${b}`
+    };
+  }
+  if (type === 'group') {
+    const grp = getBookGroupById(s.groupId || 'gospels');
+    return {
+      type: 'group',
+      books: grp.books.slice(),
+      bookSet: new Set(grp.books),
+      chapter: 0,
+      verse: 0,
+      label: grp.label,
+      sig: `g:${grp.id}`
+    };
+  }
+
+  const allBooks = Array.from({ length: 66 }, (_, i) => i + 1);
+  return {
+    type: 'all',
+    books: allBooks,
+    bookSet: new Set(allBooks),
+    chapter: 0,
+    verse: 0,
+    label: fallbackLabel,
+    sig: 'all'
+  };
+}
+
+function matchesTargetSpec(spec, toBook, toChapter) {
+  if (!spec.bookSet.has(toBook)) return false;
+  if (spec.chapter > 0 && toChapter !== spec.chapter) return false;
+  return true;
 }
 
 /**
- * Monta os dados agregados para o Diagrama de Arcos e Ranking de Conexões.
- * - focusBook: 0 (toda a Bíblia) ou 1..66
- * - focusChapter: 0 (livro inteiro) ou número do capítulo
- * - filterMode: 'all' | 'cross' (AT <-> NT) | 'ot' | 'nt'
+ * Constrói dados de referências cruzadas com suporte a escopo bilateral (Origem × Destino)
+ * e compatibilidade retroativa com focusBook / focusChapter / filterMode.
  */
 export async function buildCrossRefArcsData({
+  sourceScope = null,
+  targetScope = null,
   focusBook = 0,
   focusChapter = 0,
   filterMode = 'all',
@@ -136,169 +168,173 @@ export async function buildCrossRefArcsData({
   onProgress = null,
   signal = null
 } = {}) {
-  const ready = await ensureXrefManifestLoaded();
-  if (!ready) {
-    throw new Error('A base offline de referências cruzadas não está disponível neste APK.');
+  // Resolve escopo de Origem (compatível com chamadas antigas)
+  let resolvedSource;
+  if (sourceScope) {
+    resolvedSource = resolveScopeSpec(sourceScope);
+  } else if (focusBook > 0 && focusChapter > 0) {
+    resolvedSource = resolveScopeSpec({ type: 'chapter', book: focusBook, chapter: focusChapter });
+  } else if (focusBook > 0) {
+    resolvedSource = resolveScopeSpec({ type: 'book', book: focusBook });
+  } else {
+    resolvedSource = resolveScopeSpec({ type: 'all' });
   }
 
-  const safeBook = toInt(focusBook, 0);
-  const safeChapter = safeBook > 0 ? toInt(focusChapter, 0) : 0;
-  const safeFilter = ['all', 'cross', 'ot', 'nt'].includes(filterMode) ? filterMode : 'all';
-  const safeMaxArcs = Math.max(40, Math.min(800, toInt(maxArcs, 300)));
+  // Resolve escopo de Destino
+  const resolvedTarget = targetScope
+    ? resolveScopeSpec(targetScope)
+    : resolveScopeSpec({ type: 'all' });
 
-  const cacheKey = `${safeBook}|${safeChapter}|${safeFilter}|${safeMaxArcs}`;
-  if (arcsResultCache.has(cacheKey)) {
-    const hit = arcsResultCache.get(cacheKey);
-    arcsResultCache.delete(cacheKey);
-    arcsResultCache.set(cacheKey, hit);
+  const safeMaxArcs = Math.max(50, Math.min(800, Number(maxArcs) || 300));
+  const cacheKey = `${resolvedSource.sig}|${resolvedTarget.sig}|${filterMode}|${safeMaxArcs}`;
+
+  if (resultCache.has(cacheKey)) {
+    const hit = resultCache.get(cacheKey);
+    resultCache.delete(cacheKey);
+    resultCache.set(cacheKey, hit);
     return hit;
   }
 
-  const targetBooks = [];
-  if (safeBook >= 1 && safeBook <= 66) {
-    targetBooks.push(safeBook);
-  } else if (safeFilter === 'ot') {
-    for (let b = 1; b <= 39; b++) targetBooks.push(b);
-  } else if (safeFilter === 'nt') {
-    for (let b = 40; b <= 66; b++) targetBooks.push(b);
-  } else {
-    for (let b = 1; b <= 66; b++) targetBooks.push(b);
-  }
+  const booksToLoad = resolvedSource.books;
+  const totalToLoad = booksToLoad.length;
 
-  const totalBooksToRead = targetBooks.length;
-  const mergedPairs = new Map();
-  let booksDone = 0;
+  let totalLinks = 0;
+  let crossTestamentLinks = 0;
+  let otLinks = 0;
+  let ntLinks = 0;
 
-  const BATCH_SIZE = 6;
-  for (let i = 0; i < totalBooksToRead; i += BATCH_SIZE) {
-    if (signal && signal.aborted) {
-      throw new Error('Análise cancelada.');
-    }
+  const connectedBooks = new Set();
+  const bookPairMap = new Map();
+  const topCandidates = [];
+  const seenPairs = new Set();
 
-    const batch = targetBooks.slice(i, i + BATCH_SIZE);
-    const batchLists = await Promise.all(
-      batch.map((b) => loadBookChapterLinks(b, signal))
+  const BATCH = 6;
+  for (let i = 0; i < totalToLoad; i += BATCH) {
+    if (signal && signal.aborted) throw new Error('Análise cancelada.');
+
+    const batch = booksToLoad.slice(i, i + BATCH);
+    const loaded = await Promise.all(
+      batch.map((b) => loadRawXrefBook(b).then((json) => ({ book: b, json })))
     );
 
-    if (signal && signal.aborted) {
-      throw new Error('Análise cancelada.');
-    }
+    if (signal && signal.aborted) throw new Error('Análise cancelada.');
 
-    for (const links of batchLists) {
-      for (const link of links) {
-        if (safeChapter > 0 && link.fromChapter !== safeChapter) continue;
+    for (const { book, json } of loaded) {
+      if (!json) continue;
 
-        const fromOT = link.fromBook <= 39;
-        const toOT = link.toBook <= 39;
-        const isCross = fromOT !== toOT;
+      iterateBookXrefs(book, json, (fb, fc, fv, tb, tc, tv, weight) => {
+        // Filtro fino de Origem (capítulo / versículo)
+        if (resolvedSource.chapter > 0 && fc !== resolvedSource.chapter) return;
+        if (resolvedSource.verse > 0 && fv !== resolvedSource.verse) return;
 
-        if (safeFilter === 'cross' && !isCross) continue;
-        if (safeFilter === 'ot' && (!fromOT || !toOT)) continue;
-        if (safeFilter === 'nt' && (fromOT || toOT)) continue;
+        // Filtro de Destino
+        if (!matchesTargetSpec(resolvedTarget, tb, tc)) return;
 
-        const idxA = getCanonChapterIndex(link.fromBook, link.fromChapter);
-        const idxB = getCanonChapterIndex(link.toBook, link.toChapter);
-        const ordered = idxA <= idxB;
-        const pairKey = ordered ? `${idxA}-${idxB}` : `${idxB}-${idxA}`;
+        const fromIsOT = fb <= 39;
+        const toIsOT = tb <= 39;
+        const isCross = fromIsOT !== toIsOT;
 
-        let agg = mergedPairs.get(pairKey);
-        if (!agg) {
-          agg = {
-            fromBook: ordered ? link.fromBook : link.toBook,
-            fromChapter: ordered ? link.fromChapter : link.toChapter,
-            toBook: ordered ? link.toBook : link.fromBook,
-            toChapter: ordered ? link.toChapter : link.fromChapter,
-            fromIdx: ordered ? idxA : idxB,
-            toIdx: ordered ? idxB : idxA,
-            count: 0,
-            weight: 0,
-            bestVotes: -1,
-            sampleFromVerse: ordered ? link.sampleFromVerse : link.sampleToVerse,
-            sampleToVerse: ordered ? link.sampleToVerse : link.sampleFromVerse
+        if (filterMode === 'cross' && !isCross) return;
+        if (filterMode === 'ot' && (!fromIsOT || !toIsOT)) return;
+        if (filterMode === 'nt' && (fromIsOT || toIsOT)) return;
+
+        // Evita duplicar A->B e B->A quando Origem e Destino são ambos "Toda a Bíblia"
+        if (resolvedSource.type === 'all' && resolvedTarget.type === 'all') {
+          const k1 = `${fb}:${fc}:${fv}`;
+          const k2 = `${tb}:${tc}:${tv}`;
+          const canonKey = k1 < k2 ? `${k1}|${k2}` : `${k2}|${k1}`;
+          if (seenPairs.has(canonKey)) return;
+          seenPairs.add(canonKey);
+        }
+
+        totalLinks++;
+        if (isCross) crossTestamentLinks++;
+        else if (fromIsOT) otLinks++;
+        else ntLinks++;
+
+        connectedBooks.add(fb);
+        connectedBooks.add(tb);
+
+        const pairKey = `${fb}->${tb}`;
+        let pairRec = bookPairMap.get(pairKey);
+        if (!pairRec) {
+          pairRec = { fromBook: fb, toBook: tb, count: 0, maxWeight: 0 };
+          bookPairMap.set(pairKey, pairRec);
+        }
+        pairRec.count += 1;
+        if (weight > pairRec.maxWeight) pairRec.maxWeight = weight;
+
+        // Mantém pool enxuto de candidatos para ordenar sem explodir memória
+        if (topCandidates.length < safeMaxArcs * 4) {
+          topCandidates.push({
+            fromBook: fb,
+            fromChapter: fc,
+            fromVerse: fv,
+            toBook: tb,
+            toChapter: tc,
+            toVerse: tv,
+            weight,
+            isCrossTestament: isCross
+          });
+        } else if (weight > topCandidates[topCandidates.length - 1].weight) {
+          topCandidates[topCandidates.length - 1] = {
+            fromBook: fb,
+            fromChapter: fc,
+            fromVerse: fv,
+            toBook: tb,
+            toChapter: tc,
+            toVerse: tv,
+            weight,
+            isCrossTestament: isCross
           };
-          mergedPairs.set(pairKey, agg);
         }
-
-        agg.count += link.count;
-        agg.weight += link.weight;
-        if (link.bestVotes > agg.bestVotes) {
-          agg.bestVotes = link.bestVotes;
-          agg.sampleFromVerse = ordered ? link.sampleFromVerse : link.sampleToVerse;
-          agg.sampleToVerse = ordered ? link.sampleToVerse : link.sampleFromVerse;
-        }
-      }
+      });
     }
 
-    booksDone = Math.min(totalBooksToRead, i + batch.length);
+    const done = Math.min(totalToLoad, i + batch.length);
     if (typeof onProgress === 'function') {
       onProgress({
-        done: booksDone,
-        total: totalBooksToRead,
-        percent: Math.round((booksDone / totalBooksToRead) * 100)
+        done,
+        total: totalToLoad,
+        percent: Math.round((done / Math.max(1, totalToLoad)) * 100)
       });
     }
   }
 
-  const allSorted = Array.from(mergedPairs.values()).sort(
-    (a, b) => (b.weight - a.weight) || (b.count - a.count)
-  );
+  topCandidates.sort((a, b) => b.weight - a.weight);
+  const arcs = topCandidates.slice(0, safeMaxArcs);
 
-  let totalMatchedLinks = 0;
-  let crossTestamentCount = 0;
-  const bookDegree = new Map();
+  const topConnections = arcs.slice(0, topListLimit).map((a) => ({
+    ...a,
+    fromRef: formatReference(a.fromBook, a.fromChapter, a.fromVerse),
+    toRef: formatReference(a.toBook, a.toChapter, a.toVerse),
+    fromShort: `${getBookShortAbbr(a.fromBook)} ${a.fromChapter}:${a.fromVerse}`,
+    toShort: `${getBookShortAbbr(a.toBook)} ${a.toChapter}:${a.toVerse}`
+  }));
 
-  for (const item of allSorted) {
-    totalMatchedLinks += item.count;
-    if ((item.fromBook <= 39) !== (item.toBook <= 39)) {
-      crossTestamentCount += item.count;
-    }
-
-    // Se estamos focados num livro, contabiliza qual OUTRO livro mais se conecta a ele
-    if (safeBook > 0) {
-      const otherBook = item.fromBook === safeBook ? item.toBook : item.fromBook;
-      if (otherBook !== safeBook) {
-        bookDegree.set(otherBook, (bookDegree.get(otherBook) || 0) + item.count);
-      }
-    } else {
-      bookDegree.set(item.fromBook, (bookDegree.get(item.fromBook) || 0) + item.count);
-      bookDegree.set(item.toBook, (bookDegree.get(item.toBook) || 0) + item.count);
-    }
-  }
-
-  let topBookId = 0;
-  let topBookCount = 0;
-  for (const [bId, cnt] of bookDegree.entries()) {
-    if (cnt > topBookCount) {
-      topBookCount = cnt;
-      topBookId = bId;
-    }
-  }
-
-  const arcs = allSorted.slice(0, safeMaxArcs);
-  const maxArcWeight = arcs.length ? arcs[0].weight : 1;
-  const crossTestamentPct = totalMatchedLinks > 0
-    ? Number(((crossTestamentCount / totalMatchedLinks) * 100).toFixed(1))
-    : 0;
+  const bookPairs = Array.from(bookPairMap.values())
+    .sort((a, b) => (b.count - a.count) || (b.maxWeight - a.maxWeight));
 
   const result = {
-    focusBook: safeBook,
-    focusChapter: safeChapter,
-    filterMode: safeFilter,
-    totalUniquePairs: allSorted.length,
-    totalMatchedLinks,
-    crossTestamentCount,
-    crossTestamentPct,
-    topBookId,
-    topBookCount,
-    maxArcWeight,
+    sourceScope: resolvedSource,
+    targetScope: resolvedTarget,
+    sourceLabel: resolvedSource.label,
+    targetLabel: resolvedTarget.label,
+    filterMode,
+    totalLinks,
+    crossTestamentLinks,
+    otLinks,
+    ntLinks,
+    uniqueBooksConnected: connectedBooks.size,
     arcs,
-    topConnections: allSorted.slice(0, Math.max(15, toInt(topListLimit, 45)))
+    bookPairs,
+    topConnections
   };
 
-  arcsResultCache.set(cacheKey, result);
-  if (arcsResultCache.size > MAX_ARCS_CACHE) {
-    const oldestKey = arcsResultCache.keys().next().value;
-    if (oldestKey !== undefined) arcsResultCache.delete(oldestKey);
+  resultCache.set(cacheKey, result);
+  if (resultCache.size > MAX_RESULT_CACHE) {
+    const oldest = resultCache.keys().next().value;
+    if (oldest !== undefined) resultCache.delete(oldest);
   }
 
   return result;
