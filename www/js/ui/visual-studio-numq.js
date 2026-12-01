@@ -1,6 +1,40 @@
 import { escapeHtml, formatIntBr } from './visual-studio-renderers.js';
 
+let numGridLimit = 20;
+let numSearchQuery = '';
+let lastRenderedData = null;
+let lastSelectedId = '';
+let delegateBound = false;
+
+function bindNumGridDelegation() {
+  if (delegateBound || typeof document === 'undefined') return;
+  delegateBound = true;
+
+  document.addEventListener('click', (ev) => {
+    const limBtn = ev.target.closest('[data-num-limit]');
+    if (!limBtn) return;
+    numGridLimit = Number(limBtn.getAttribute('data-num-limit')) || 20;
+    refreshNumGridInDom();
+  });
+
+  document.addEventListener('input', (ev) => {
+    if (ev.target && ev.target.id === 'vs-num-search-inp') {
+      numSearchQuery = ev.target.value || '';
+      refreshNumGridInDom();
+      const inp = document.getElementById('vs-num-search-inp');
+      if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
+    }
+  });
+}
+
+function refreshNumGridInDom() {
+  const host = document.getElementById('vs-num-grid-host');
+  if (!host || !lastRenderedData) return;
+  host.innerHTML = buildNumbersGridInnerHtml(lastRenderedData, lastSelectedId);
+}
+
 export function ensureVisualNumqStyles() {
+  bindNumGridDelegation();
   if (typeof document === 'undefined') return;
   if (document.getElementById('visual-studio-numq-styles')) return;
 
@@ -9,7 +43,7 @@ export function ensureVisualNumqStyles() {
   style.textContent = `
     .vs-num-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
       gap: 8px;
     }
     .vs-num-card {
@@ -26,9 +60,7 @@ export function ensureVisualNumqStyles() {
       cursor: pointer;
       transition: transform 0.12s ease, box-shadow 0.12s ease;
     }
-    .vs-num-card:active {
-      transform: scale(0.97);
-    }
+    .vs-num-card:active { transform: scale(0.97); }
     .vs-num-card.is-selected {
       background: var(--bg-surface, #ffffff);
       border-color: var(--accent, #2561a0);
@@ -40,17 +72,8 @@ export function ensureVisualNumqStyles() {
       justify-content: space-between;
       gap: 6px;
     }
-    .vs-num-val {
-      font-size: 16px;
-      font-weight: 900;
-      line-height: 1.1;
-    }
-    .vs-num-cnt {
-      font-size: 12px;
-      font-weight: 800;
-      color: var(--accent, #2561a0);
-      white-space: nowrap;
-    }
+    .vs-num-val { font-size: 16px; font-weight: 900; line-height: 1.1; }
+    .vs-num-cnt { font-size: 12px; font-weight: 800; color: var(--accent, #2561a0); white-space: nowrap; }
     .vs-num-track {
       display: block;
       width: 100%;
@@ -59,19 +82,9 @@ export function ensureVisualNumqStyles() {
       background: rgba(128, 128, 128, 0.16);
       overflow: hidden;
     }
-    .vs-num-fill {
-      display: block;
-      height: 100%;
-      border-radius: 999px;
-      min-width: 4px;
-    }
-    [data-theme="dark"] .vs-num-track {
-      background: rgba(255, 255, 255, 0.12);
-    }
-    .vs-num-sub {
-      font-size: 11px;
-      color: var(--text-muted, #626d7a);
-    }
+    .vs-num-fill { display: block; height: 100%; border-radius: 999px; min-width: 4px; }
+    [data-theme="dark"] .vs-num-track { background: rgba(255, 255, 255, 0.12); }
+    .vs-num-sub { font-size: 11px; color: var(--text-muted, #626d7a); }
     .vs-num-detail {
       border-radius: 14px;
       border: 1.5px solid var(--accent, #2561a0);
@@ -90,13 +103,7 @@ export function ensureVisualNumqStyles() {
       line-height: 1.42;
       color: var(--text-main, #1f242b);
     }
-
-    /* Radar de Perguntas Retóricas */
-    .vs-q-cat-list {
-      display: flex;
-      flex-direction: column;
-      gap: 7px;
-    }
+    .vs-q-cat-list { display: flex; flex-direction: column; gap: 7px; }
     .vs-q-cat-row {
       display: grid;
       grid-template-columns: minmax(110px, 160px) minmax(70px, 1fr) auto;
@@ -124,20 +131,8 @@ export function ensureVisualNumqStyles() {
       overflow: hidden;
       text-overflow: ellipsis;
     }
-    .vs-q-dot {
-      display: inline-block;
-      width: 9px;
-      height: 9px;
-      border-radius: 999px;
-      flex-shrink: 0;
-    }
-    .vs-q-list {
-      display: flex;
-      flex-direction: column;
-      gap: 7px;
-      max-height: 360px;
-      overflow-y: auto;
-    }
+    .vs-q-dot { display: inline-block; width: 9px; height: 9px; border-radius: 999px; flex-shrink: 0; }
+    .vs-q-list { display: flex; flex-direction: column; gap: 7px; max-height: 360px; overflow-y: auto; }
     .vs-q-item {
       display: flex;
       flex-direction: column;
@@ -151,18 +146,8 @@ export function ensureVisualNumqStyles() {
       text-align: left;
       cursor: pointer;
     }
-    .vs-q-item-head {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 6px;
-      flex-wrap: wrap;
-    }
-    .vs-q-ref {
-      font-size: 12px;
-      font-weight: 800;
-      color: var(--accent, #2561a0);
-    }
+    .vs-q-item-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+    .vs-q-ref { font-size: 12px; font-weight: 800; color: var(--accent, #2561a0); }
     .vs-q-badge {
       padding: 2px 7px;
       border-radius: 999px;
@@ -172,10 +157,7 @@ export function ensureVisualNumqStyles() {
       background: var(--bg-surface, #ffffff);
       color: var(--text-muted, #626d7a);
     }
-    .vs-q-text {
-      font-size: 13px;
-      line-height: 1.42;
-    }
+    .vs-q-text { font-size: 13px; line-height: 1.42; }
   `;
   document.head.appendChild(style);
 }
@@ -205,29 +187,29 @@ function buildDistributionMiniChartHtml(distribution = [], { color = '#2561a0', 
   `;
 }
 
-// ==================== DASHBOARD DE NÚMEROS BÍBLICOS (2.11) ====================
+// ==================== DASHBOARD DINÂMICO DE NÚMEROS BÍBLICOS ====================
 
 export function buildNumbersSummaryCardsHtml(data) {
   if (!data) return '';
-  const topObj = (data.numbers || []).find((n) => n.id === data.topNumberId) || null;
-  const activeCount = (data.numbers || []).filter((n) => n.count > 0).length;
+  const topObj = (data.numbers || [])[0] || null;
+  const uniqueCount = data.uniqueNumbersCount || (data.numbers || []).length;
 
   return `
     <div class="vs-kpi-grid">
       <div class="vs-kpi-card">
         <span class="vs-kpi-label">Ocorrências Totais</span>
         <span class="vs-kpi-value">${formatIntBr(data.totalNumberHits)}</span>
-        <span class="vs-kpi-sub">nos 8 números simbólicos</span>
+        <span class="vs-kpi-sub">em ${formatIntBr(data.totalChapters)} cap(s).</span>
       </div>
       <div class="vs-kpi-card">
-        <span class="vs-kpi-label">Mais Recorrente</span>
-        <span class="vs-kpi-value" style="font-size:16px;">${topObj && topObj.count > 0 ? escapeHtml(topObj.label) : '—'}</span>
-        <span class="vs-kpi-sub">${topObj && topObj.count > 0 ? `${formatIntBr(topObj.count)}× em ${formatIntBr(topObj.verseCount)} vers.` : 'Sem ocorrências'}</span>
+        <span class="vs-kpi-label">Números Diferentes</span>
+        <span class="vs-kpi-value">${formatIntBr(uniqueCount)}</span>
+        <span class="vs-kpi-sub">encontrados no escopo</span>
       </div>
       <div class="vs-kpi-card">
-        <span class="vs-kpi-label">Números Presentes</span>
-        <span class="vs-kpi-value">${activeCount} / ${(data.numbers || []).length}</span>
-        <span class="vs-kpi-sub">${formatIntBr(data.totalChapters)} caps. lidos</span>
+        <span class="vs-kpi-label">Mais Frequente</span>
+        <span class="vs-kpi-value" style="font-size:16px;">${topObj ? escapeHtml(topObj.label) : '—'}</span>
+        <span class="vs-kpi-sub">${topObj ? `${formatIntBr(topObj.count)}× em ${formatIntBr(topObj.verseCount)} vers.` : 'Sem ocorrências'}</span>
       </div>
       <div class="vs-kpi-card">
         <span class="vs-kpi-label">Escopo</span>
@@ -238,16 +220,34 @@ export function buildNumbersSummaryCardsHtml(data) {
   `;
 }
 
-export function buildNumbersGridHtml(data, { selectedId = '' } = {}) {
-  const list = Array.isArray(data && data.numbers) ? data.numbers : [];
-  if (!list.length) return '';
+function buildNumbersGridInnerHtml(data, selectedId = '') {
+  const allList = Array.isArray(data && data.numbers) ? data.numbers : [];
+  if (!allList.length) {
+    return '<div style="padding:16px;text-align:center;font-size:12.5px;color:var(--text-muted);">Nenhum numeral encontrado neste escopo.</div>';
+  }
 
-  const maxCount = list.reduce((m, n) => Math.max(m, n.count || 0), 1);
+  const cleanQ = numSearchQuery.replace(/\./g, '').trim();
+  const filtered = cleanQ
+    ? allList.filter((n) => n.id.includes(cleanQ) || n.label.includes(numSearchQuery.trim()))
+    : allList;
+
+  const visible = numGridLimit >= 9999 ? filtered : filtered.slice(0, numGridLimit);
+  const maxCount = Math.max(1, (allList[0] && allList[0].count) || 1);
 
   return `
+    <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-bottom:8px;">
+      <input type="text" class="vs-select vs-select--compact" id="vs-num-search-inp" value="${escapeHtml(numSearchQuery)}" placeholder="Buscar número (ex: 7, 40, 153)..." style="max-width:210px;" />
+      <div class="vs-seg-row">
+        ${[10, 20, 50, 9999].map((lim) => `
+          <button type="button" class="vs-chip-btn${numGridLimit === lim ? ' is-active' : ''}" data-num-limit="${lim}" style="padding:3px 9px;font-size:11.2px;">
+            ${lim >= 9999 ? `Todos (${filtered.length})` : `Top ${lim}`}
+          </button>
+        `).join('')}
+      </div>
+    </div>
     <div class="vs-num-grid">
-      ${list.map((n) => {
-        const pct = n.count > 0 ? Math.max(4, Math.min(100, Number(((n.count / maxCount) * 100).toFixed(1)))) : 0;
+      ${visible.map((n) => {
+        const pct = Math.max(4, Math.min(100, Number(((n.count / maxCount) * 100).toFixed(1))));
         const isSel = selectedId && n.id === selectedId;
         return `
           <button
@@ -257,7 +257,7 @@ export function buildNumbersGridHtml(data, { selectedId = '' } = {}) {
             style="border-left-color:${escapeHtml(n.color)};"
           >
             <div class="vs-num-card-head">
-              <span class="vs-num-val">${escapeHtml(n.label)}</span>
+              <span class="vs-num-val">${escapeHtml(n.label)}${n.meaning ? ' ★' : ''}</span>
               <span class="vs-num-cnt">${formatIntBr(n.count)}×</span>
             </div>
             <span class="vs-num-track">
@@ -266,16 +266,22 @@ export function buildNumbersGridHtml(data, { selectedId = '' } = {}) {
             <span class="vs-num-sub">${formatIntBr(n.verseCount)} versículo(s)</span>
           </button>
         `;
-      }).join('')}
+      }).join('') || '<div style="padding:14px;text-align:center;font-size:12.5px;color:var(--text-muted);grid-column:1/-1;">Número não encontrado neste escopo.</div>'}
     </div>
   `;
+}
+
+export function buildNumbersGridHtml(data, { selectedId = '' } = {}) {
+  lastRenderedData = data;
+  lastSelectedId = selectedId;
+  return `<div id="vs-num-grid-host">${buildNumbersGridInnerHtml(data, selectedId)}</div>`;
 }
 
 export function buildNumberDetailPanelHtml(numObj, data) {
   if (!numObj || !data) return '';
   const unitTitle = data.unitMode === 'book'
-    ? `Distribuição de "${numObj.label}" por livro`
-    : `Distribuição de "${numObj.label}" por capítulo`;
+    ? `Distribuição do número ${numObj.label} por livro`
+    : `Distribuição do número ${numObj.label} por capítulo`;
   const samples = Array.isArray(numObj.samples) ? numObj.samples : [];
 
   return `
@@ -283,7 +289,7 @@ export function buildNumberDetailPanelHtml(numObj, data) {
       <div class="vs-card-head">
         <div>
           <div style="font-size:16px;font-weight:900;color:${escapeHtml(numObj.color)};">
-            ${escapeHtml(numObj.label)}
+            Número ${escapeHtml(numObj.label)}
           </div>
           <div style="font-size:12px;color:var(--text-muted);margin-top:2px;">
             <strong>${formatIntBr(numObj.count)}</strong> ocorrência(s) em <strong>${formatIntBr(numObj.verseCount)}</strong> versículo(s)
@@ -293,9 +299,11 @@ export function buildNumberDetailPanelHtml(numObj, data) {
         <button type="button" class="vs-chip-btn" id="vs-num-close-detail">&times;</button>
       </div>
 
-      <div class="vs-num-meaning">
-        <strong>Simbolismo bíblico recorrente:</strong> ${escapeHtml(numObj.meaning)}
-      </div>
+      ${numObj.meaning ? `
+        <div class="vs-num-meaning">
+          <strong>Simbolismo bíblico recorrente:</strong> ${escapeHtml(numObj.meaning)}
+        </div>
+      ` : ''}
 
       ${buildDistributionMiniChartHtml(numObj.distribution, { color: numObj.color, title: unitTitle })}
 
@@ -320,7 +328,7 @@ export function buildNumberDetailPanelHtml(numObj, data) {
   `;
 }
 
-// ==================== RADAR DE PERGUNTAS RETÓRICAS (3.3) ====================
+// ==================== RADAR DE PERGUNTAS RETÓRICAS ====================
 
 export function buildQuestionsSummaryCardsHtml(data) {
   if (!data) return '';
@@ -356,7 +364,6 @@ export function buildQuestionsCategoriesHtml(data, { activeCategory = 'all' } = 
   if (!cats.length) {
     return '<div style="padding:16px;text-align:center;font-size:13px;color:var(--text-muted);">Nenhuma pergunta encontrada neste escopo.</div>';
   }
-
   const maxCnt = Math.max(1, cats[0].count || 1);
 
   return `
