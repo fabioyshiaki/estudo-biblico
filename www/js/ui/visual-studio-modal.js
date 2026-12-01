@@ -82,6 +82,9 @@ import { renderBriefingTab } from './visual-studio-briefing.js';
 import { renderTrailsTab } from './visual-studio-trails.js';
 import { renderEnigmasTab } from './visual-studio-enigmas.js';
 import { renderEvolutionTab } from './visual-studio-evolution.js';
+import { renderParablesTab } from './visual-studio-parables.js';
+import { renderMiraclesTab } from './visual-studio-miracles.js';
+import { renderNamesTab } from './visual-studio-names.js';
 
 let activeModalClose = null;
 
@@ -154,8 +157,8 @@ export function openVisualStudioModal({
 
   const VALID_TABS = [
     'words', 'arcs', 'compare', 'xray', 'cooc', 'numq', 'sentiment',
-    'briefing', 'harmony', 'compass', 'trails', 'enigmas', 'evolution',
-    'feasts', 'converter', 'roadmap'
+    'briefing', 'harmony', 'parables', 'miracles', 'names',
+    'compass', 'trails', 'enigmas', 'evolution', 'feasts', 'converter', 'roadmap'
   ];
   let activeHubTab = VALID_TABS.includes(initialTab) ? initialTab : 'words';
   let selectedBiblePath = defaultBible ? defaultBible.path : '';
@@ -293,6 +296,9 @@ export function openVisualStudioModal({
       <button type="button" class="vs-hub-tab" data-vs-tab="sentiment">&#128200; Sismógrafo</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="briefing">&#128203; Briefing</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="harmony">&#128214; Harmonia</button>
+      <button type="button" class="vs-hub-tab" data-vs-tab="parables">&#127806; Parábolas</button>
+      <button type="button" class="vs-hub-tab" data-vs-tab="miracles">&#10024; Milagres</button>
+      <button type="button" class="vs-hub-tab" data-vs-tab="names">&#128081; Nomes</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="compass">&#129517; Bússola</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="trails">&#128506;&#65039; Trilhas</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="enigmas">&#10067; Enigmas</button>
@@ -349,6 +355,14 @@ export function openVisualStudioModal({
     closeModal();
     if (typeof onNavigateVerse === 'function') {
       onNavigateVerse({ book: pos.book, chapter: pos.chapter, verse: pos.verse || 1 });
+    }
+  }
+
+  function lookupFromPlugin(term, opts = {}) {
+    if (!term) return;
+    closeModal();
+    if (typeof onLookupDictionary === 'function') {
+      onLookupDictionary(term, opts);
     }
   }
 
@@ -430,21 +444,30 @@ export function openVisualStudioModal({
       btn.classList.toggle('is-active', btn.getAttribute('data-vs-tab') === activeHubTab);
     });
     if (reanalyzeBtn) {
-      const hideBtn = ['roadmap', 'feasts', 'converter', 'compass', 'harmony', 'trails', 'enigmas', 'evolution'].includes(activeHubTab);
-      reanalyzeBtn.style.display = hideBtn ? 'none' : '';
+      const staticTabs = ['roadmap', 'feasts', 'converter', 'compass', 'harmony', 'trails', 'enigmas', 'evolution', 'parables', 'miracles', 'names'];
+      reanalyzeBtn.style.display = staticTabs.includes(activeHubTab) ? 'none' : '';
     }
   }
 
   function syncHeaderSubtitle() {
     if (!subtitleEl) return;
-    if (activeHubTab === 'feasts') { subtitleEl.textContent = 'Calendário Agrícola, Festas de Lv 23 e Sacrifícios'; return; }
-    if (activeHubTab === 'converter') { subtitleEl.textContent = 'Conversor de Pesos, Medidas, Moedas e Vigílias'; return; }
-    if (activeHubTab === 'compass') { subtitleEl.textContent = 'Bússola de Tensões Teológicas'; return; }
-    if (activeHubTab === 'harmony') { subtitleEl.textContent = 'Harmonia Sinótica Visual (4 Evangelhos)'; return; }
-    if (activeHubTab === 'briefing') { subtitleEl.textContent = 'Briefing de 60 Segundos — Panorama do Livro'; return; }
-    if (activeHubTab === 'trails') { subtitleEl.textContent = 'Trilhas Guiadas de Leitura Temática'; return; }
-    if (activeHubTab === 'enigmas') { subtitleEl.textContent = 'Passagens Enigmáticas & Questões em Aberto'; return; }
-    if (activeHubTab === 'evolution') { subtitleEl.textContent = 'Rastreador de Evolução Conceitual (Teologia Bíblica)'; return; }
+    const staticTitles = {
+      feasts: 'Calendário Agrícola, Festas de Lv 23 e Sacrifícios',
+      converter: 'Conversor de Pesos, Medidas, Moedas e Vigílias',
+      compass: 'Bússola de Tensões Teológicas',
+      harmony: 'Harmonia Sinótica Visual (4 Evangelhos)',
+      briefing: 'Briefing de 60 Segundos — Panorama do Livro',
+      trails: 'Trilhas Guiadas de Leitura Temática',
+      enigmas: 'Passagens Enigmáticas & Questões em Aberto',
+      evolution: 'Rastreador de Evolução Conceitual (Teologia Bíblica)',
+      parables: 'Mapa das Parábolas de Jesus',
+      miracles: 'Matriz dos Milagres de Jesus',
+      names: 'Nomes e Títulos de Deus e de Cristo'
+    };
+    if (staticTitles[activeHubTab]) {
+      subtitleEl.textContent = staticTitles[activeHubTab];
+      return;
+    }
     if (activeHubTab === 'arcs') {
       const scopeDesc = arcsFocusBook > 0
         ? (arcsFocusChapter > 0 ? `${getBookName(arcsFocusBook)} ${arcsFocusChapter}` : getBookName(arcsFocusBook))
@@ -838,10 +861,8 @@ export function openVisualStudioModal({
     }));
     container?.querySelectorAll('[data-cmp-dict]').forEach((btn) => btn.addEventListener('click', () => {
       const term = btn.getAttribute('data-cmp-dict') || '';
-      if (!term) return;
       const isStrong = Boolean(currentCompareData && currentCompareData.mode === 'strong');
-      closeModal();
-      if (typeof onLookupDictionary === 'function') onLookupDictionary(term, { moduleHint: isStrong ? 'strong' : '' });
+      lookupFromPlugin(term, { moduleHint: isStrong ? 'strong' : '' });
     }));
   }
 
@@ -1082,10 +1103,8 @@ export function openVisualStudioModal({
     container?.querySelector('#vs-strong-close-detail')?.addEventListener('click', () => { strongSelectedKey = ''; renderCoocResultsOnly(); });
     container?.querySelectorAll('[data-cooc-dict]').forEach((btn) => btn.addEventListener('click', () => {
       const term = btn.getAttribute('data-cooc-dict') || '';
-      if (!term) return;
       const isStrongHint = btn.getAttribute('data-cooc-dict-strong') === '1';
-      closeModal();
-      if (typeof onLookupDictionary === 'function') onLookupDictionary(term, { moduleHint: isStrongHint ? 'strong' : '' });
+      lookupFromPlugin(term, { moduleHint: isStrongHint ? 'strong' : '' });
     }));
     container?.querySelectorAll('[data-cooc-jump]').forEach((btn) => btn.addEventListener('click', () => {
       const [book, chapter, verse] = (btn.getAttribute('data-cooc-jump') || '').split(':').map(Number);
@@ -1271,6 +1290,15 @@ export function openVisualStudioModal({
     if (activeHubTab === 'converter') { renderConverterTab(bodyEl, { onNavigateVerse: navigateFromPlugin }); return; }
     if (activeHubTab === 'compass') { renderCompassTab(bodyEl, { onNavigateVerse: navigateFromPlugin }); return; }
     if (activeHubTab === 'harmony') { renderHarmonyTab(bodyEl, { onNavigateVerse: navigateFromPlugin }); return; }
+    if (activeHubTab === 'parables') { renderParablesTab(bodyEl, { onNavigateVerse: navigateFromPlugin }); return; }
+    if (activeHubTab === 'miracles') { renderMiraclesTab(bodyEl, { onNavigateVerse: navigateFromPlugin }); return; }
+    if (activeHubTab === 'names') {
+      renderNamesTab(bodyEl, {
+        onNavigateVerse: navigateFromPlugin,
+        onLookupDictionary: lookupFromPlugin
+      });
+      return;
+    }
     if (activeHubTab === 'trails') { renderTrailsTab(bodyEl, { onNavigateVerse: navigateFromPlugin }); return; }
     if (activeHubTab === 'enigmas') { renderEnigmasTab(bodyEl, { onNavigateVerse: navigateFromPlugin }); return; }
     if (activeHubTab === 'evolution') { renderEvolutionTab(bodyEl, { onNavigateVerse: navigateFromPlugin }); return; }
@@ -1370,10 +1398,8 @@ export function openVisualStudioModal({
     });
     container?.querySelector('#vs-btn-lookup-dict')?.addEventListener('click', (ev) => {
       const term = ev.currentTarget.getAttribute('data-lookup-term') || '';
-      if (!term) return;
       const isStrong = Boolean(currentAnalysis && currentAnalysis.mode === 'strong');
-      closeModal();
-      if (typeof onLookupDictionary === 'function') onLookupDictionary(term, { moduleHint: isStrong ? 'strong' : '' });
+      lookupFromPlugin(term, { moduleHint: isStrong ? 'strong' : '' });
     });
     container?.querySelectorAll('[data-vs-jump]').forEach((btn) => btn.addEventListener('click', () => {
       const [book, chapter, verse] = (btn.getAttribute('data-vs-jump') || '').split(':').map(Number);
@@ -1420,7 +1446,7 @@ export function openVisualStudioModal({
 
   ensureBookAndChapterOptions().then(() => {
     if (destroyed) return;
-    const pluginTabs = ['feasts', 'converter', 'sentiment', 'compass', 'harmony', 'briefing', 'trails', 'enigmas', 'evolution'];
+    const pluginTabs = ['feasts', 'converter', 'sentiment', 'compass', 'harmony', 'briefing', 'trails', 'enigmas', 'evolution', 'parables', 'miracles', 'names'];
     if (!pluginTabs.includes(activeHubTab)) renderBody();
     if (activeHubTab === 'words' && getSelectedBible()) runAnalysis();
     else if (activeHubTab === 'compare' && getSelectedBible()) runCompareAnalysis();
