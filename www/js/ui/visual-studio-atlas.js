@@ -1,5 +1,5 @@
 import { store } from '../core/store.js';
-import { getBookName } from '../core/canon.js';
+import { getBookName, formatReference } from '../core/canon.js';
 import { getAdapterForModule } from '../formats/format-registry.js';
 import {
   CANON_BOOK_GROUPS,
@@ -61,6 +61,28 @@ function haversineKm(a, b) {
   return 2 * R * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
 }
 
+function extractPlainVerse(verseObj) {
+  if (!verseObj) return '';
+  const rawHtml = String(verseObj.html || verseObj.text || '').trim();
+  if (!rawHtml) return '';
+  return rawHtml
+    .replace(/<(?:span|a|button)\b[^>]*\bdata-(?:strong|morph|ln|bdb|twot|gk|hgk)\b[^>]*>[\s\S]*?<\/(?:span|a|button)>/gi, '')
+    .replace(/<button\b[^>]*class="[^"]*v-fn-btn[^"]*"[^>]*>[\s\S]*?<\/button>/gi, '')
+    .replace(/<sup\b[^>]*>[\s\S]*?<\/sup>/gi, '')
+    .replace(/<br\s*\/?>/gi, ' ')
+    .replace(/<\/?(?:p|div|li|h[1-6]|tr|td|th)\b[^>]*>/gi, ' ')
+    .replace(/<[^>]*>/g, '')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/\s+([,.;:!?])/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 function buildGroupOptgroupsHtml(selectedId) {
   const byCat = new Map();
   for (const g of CANON_BOOK_GROUPS) {
@@ -74,10 +96,15 @@ function buildGroupOptgroupsHtml(selectedId) {
   `).join('');
 }
 
-function extractPlainTextFromVerses(verses) {
-  return (Array.isArray(verses) ? verses : [])
-    .map((v) => String((v && (v.text || v.html)) || '').replace(/<[^>]*>/g, ' '))
-    .join(' ');
+function buildSearchTermsForPlace(nameKey) {
+  const terms = new Set();
+  if (nameKey && nameKey.length >= 2) terms.add(nameKey);
+  const parts = nameKey.split(/\s+/).filter(Boolean);
+  if (parts.length > 1) {
+    const last = parts[parts.length - 1];
+    if (last.length >= 4) terms.add(last);
+  }
+  return Array.from(terms);
 }
 
 export function renderAtlasTab(containerEl, {
@@ -94,11 +121,14 @@ export function renderAtlasTab(containerEl, {
   let selectedChapter = Number(initialChapter) || 1;
   let activeCategory = 'all';
   let searchQuery = '';
+  let selectedPlaceKey = '';
 
   let loading = true;
+  let progress = { done: 0, total: 1, percent: 0 };
   let places = [];
   let calcFromKey = '';
   let calcToKey = '';
+  let abortCtrl = null;
   let reqSeq = 0;
   let destroyed = false;
 
@@ -107,14 +137,28 @@ export function renderAtlasTab(containerEl, {
     return bibles.find((b) => b.path === selectedBiblePath) || store.getActiveBible() || bibles[0] || null;
   }
 
+  function cancelLoad() {
+    if (abortCtrl) {
+      try { abortCtrl.abort(); } catch (err) { /* noop */ }
+      abortCtrl = null;
+    }
+    loading = false;
+  }
+
   async function loadPlacesForScope() {
     if (destroyed) return;
+    cancelLoad();
     const seq = ++reqSeq;
+    abortCtrl = new AbortController();
+    const signal = abortCtrl.signal;
+
     loading = true;
+    selectedPlaceKey = '';
+    progress = { done: 0, total: 1, percent: 0 };
     render();
 
     await ensureBiblePlacesLoaded().catch(() => false);
-    if (destroyed || seq !== reqSeq) return;
+    if (destroyed || seq !== reqSeq || signal.aborted) return;
 
     let booksToScan = [];
     if (scopeType === 'all') {
@@ -126,8 +170,11 @@ export function renderAtlasTab(containerEl, {
     }
 
     const merged = new Map();
+    const placesByBook = new Map();
+
     for (const b of booksToScan) {
-      const list = getDatasetLocationsForBook(b, { limit: 250 }) || [];
+      const list = getDatasetLocationsForBook(b, { limit: 300 }) || [];
+      const bookRecs = [];
       for (const raw of list) {
         if (!raw || !raw.name) continue;
         const key = normalizeWordKey(raw.name);
@@ -141,6 +188,8 @@ export function renderAtlasTab(containerEl, {
             coords: getLatLon(raw),
             books: new Set(),
             mentions: 0,
+            verses: [],
+            searchTerms: buildSearchTermsForPlace(key),
             firstBook: b,
             firstChapter: Number(raw.chapter || raw.ch || 1) || 1,
             firstVerse: Number(raw.verse || raw.v || 1) || 1
@@ -148,38 +197,101 @@ export function renderAtlasTab(containerEl, {
           merged.set(key, rec);
         }
         rec.books.add(b);
-        rec.mentions += Math.max(1, Number(raw.count || raw.mentions || 1));
         if (!rec.coords) rec.coords = getLatLon(raw);
+        bookRecs.push(rec);
+      }
+      placesByBook.set(b, bookRecs);
+    }
+
+    // Cruza os locais com os versículos reais da Bíblia ativa para contar menções exatas e listar versículos
+    const bible = getActiveBible();
+    const adapter = bible ? getAdapterForModule(bible) : null;
+
+    if (adapter && merged.size > 0) {
+      const tasks = [];
+      if (scopeType === 'chapter') {
+        tasks.push({ book: selectedBook, chapter: selectedChapter });
+      } else {
+        for (const b of booksToScan) {
+          if (!(placesByBook.get(b) || []).length) continue;
+          let chs = store.getCachedChapters(bible.path, b);
+          if (!Array.isArray(chs) || !chs.length) {
+            chs = await adapter.getChaptersForBook(bible.path, b).catch(() => []);
+            if (Array.isArray(chs) && chs.length) store.setCachedChapters(bible.path, b, chs);
+          }
+          for (const ch of Array.isArray(chs) ? chs : []) {
+            tasks.push({ book: b, chapter: Number(ch) });
+          }
+        }
+      }
+
+      const totalTasks = tasks.length;
+      const BATCH = 8;
+
+      for (let i = 0; i < totalTasks; i += BATCH) {
+        if (destroyed || seq !== reqSeq || signal.aborted) return;
+        const batch = tasks.slice(i, i + BATCH);
+        const batchRes = await Promise.all(
+          batch.map((t) =>
+            adapter
+              .getChapterVerses(bible.path, t.book, t.chapter, { showStrongs: false, showMorph: false })
+              .then((verses) => ({ book: t.book, chapter: t.chapter, verses: Array.isArray(verses) ? verses : [] }))
+              .catch(() => ({ book: t.book, chapter: t.chapter, verses: [] }))
+          )
+        );
+
+        if (destroyed || seq !== reqSeq || signal.aborted) return;
+
+        for (const chObj of batchRes) {
+          const candidates = placesByBook.get(chObj.book) || [];
+          if (!candidates.length) continue;
+
+          for (const v of chObj.verses) {
+            const vNum = Number(v && v.verse) || 0;
+            if (!vNum) continue;
+            const plain = extractPlainVerse(v);
+            if (!plain) continue;
+            const normText = ` ${normalizeWordKey(plain).replace(/[^a-z0-9]+/g, ' ')} `;
+
+            for (const rec of candidates) {
+              let matched = false;
+              for (const term of rec.searchTerms) {
+                const needle = ` ${term.replace(/[^a-z0-9]+/g, ' ')} `;
+                if (normText.includes(needle)) {
+                  matched = true;
+                  break;
+                }
+              }
+              if (!matched) continue;
+
+              rec.mentions += 1;
+              if (rec.verses.length < 60) {
+                rec.verses.push({
+                  book: chObj.book,
+                  chapter: chObj.chapter,
+                  verse: vNum,
+                  ref: formatReference(chObj.book, chObj.chapter, vNum),
+                  snippet: plain.length > 155 ? `${plain.slice(0, 153).trim()}…` : plain
+                });
+              }
+            }
+          }
+        }
+
+        const done = Math.min(totalTasks, i + batch.length);
+        progress = { done, total: totalTasks, percent: Math.round((done / Math.max(1, totalTasks)) * 100) };
+        if (totalTasks > 12) render();
       }
     }
+
+    if (destroyed || seq !== reqSeq || signal.aborted) return;
 
     let resultList = Array.from(merged.values());
-
-    // Filtro por capítulo específico: cruza os topônimos do livro com o texto real do capítulo na Bíblia ativa
-    if (scopeType === 'chapter' && resultList.length) {
-      const bible = getActiveBible();
-      const adapter = bible ? getAdapterForModule(bible) : null;
-      if (adapter) {
-        try {
-          const verses = await adapter.getChapterVerses(bible.path, selectedBook, selectedChapter, {
-            showStrongs: false,
-            showMorph: false
-          });
-          if (destroyed || seq !== reqSeq) return;
-          const normChapterText = normalizeWordKey(extractPlainTextFromVerses(verses));
-          if (normChapterText) {
-            resultList = resultList.filter((p) => {
-              const parts = p.key.split(/\s+/).filter((w) => w.length >= 3);
-              if (!parts.length) return false;
-              return normChapterText.includes(p.key) || (parts.length > 1 && normChapterText.includes(parts[parts.length - 1]));
-            });
-            for (const p of resultList) p.firstChapter = selectedChapter;
-          }
-        } catch (err) { /* mantém lista do livro se falhar */ }
-      }
+    if (scopeType === 'chapter') {
+      resultList = resultList.filter((p) => p.mentions > 0);
     }
 
-    resultList.sort((a, b) => (b.books.size - a.books.size) || (b.mentions - a.mentions) || a.name.localeCompare(b.name));
+    resultList.sort((a, b) => (b.mentions - a.mentions) || (b.books.size - a.books.size) || a.name.localeCompare(b.name));
     places = resultList;
 
     const withCoords = places.filter((p) => p.coords);
@@ -194,6 +306,7 @@ export function renderAtlasTab(containerEl, {
     }
 
     loading = false;
+    abortCtrl = null;
     render();
   }
 
@@ -216,6 +329,7 @@ export function renderAtlasTab(containerEl, {
     const withCoords = places.filter((p) => p.coords);
     const fromPlace = withCoords.find((p) => p.key === calcFromKey) || null;
     const toPlace = withCoords.find((p) => p.key === calcToKey) || null;
+    const selectedPlace = selectedPlaceKey ? places.find((p) => p.key === selectedPlaceKey) || null : null;
 
     let distBoxHtml = '';
     if (fromPlace && toPlace && fromPlace.coords && toPlace.coords) {
@@ -253,6 +367,45 @@ export function renderAtlasTab(containerEl, {
       scopeInputsHtml = `<div class="vs-controls-grid"><select class="vs-select" id="vs-atl-book">${bookOpts}</select>${chOpts}</div>`;
     }
 
+    const detailHtml = selectedPlace
+      ? `
+        <section class="vs-card" id="vs-atl-detail-card" style="border:1.5px solid var(--accent,#2561a0);">
+          <div class="vs-card-head">
+            <div>
+              <div style="font-size:16px;font-weight:900;color:var(--accent);">${escapeHtml(selectedPlace.name)}</div>
+              <div style="font-size:12px;color:var(--text-muted);">
+                ${selectedPlace.mentions > 0 ? `${formatIntBr(selectedPlace.mentions)} menção(ões) encontrada(s)` : 'Presente na base geográfica deste escopo'}
+                ${selectedPlace.coords ? ` • GPS: ${selectedPlace.coords.lat.toFixed(2)}°, ${selectedPlace.coords.lon.toFixed(2)}°` : ''}
+              </div>
+            </div>
+            <button type="button" class="vs-chip-btn" id="vs-atl-close-detail">&times;</button>
+          </div>
+          ${selectedPlace.verses.length
+            ? `
+              <div style="font-size:11.5px;font-weight:700;color:var(--text-muted);">
+                Escolha o versículo para abrir na Bíblia (${selectedPlace.verses.length}${selectedPlace.mentions > selectedPlace.verses.length ? ` de ${formatIntBr(selectedPlace.mentions)}` : ''}):
+              </div>
+              <div class="vs-occ-list">
+                ${selectedPlace.verses.map((v) => `
+                  <button type="button" class="vs-occ-item" data-atl-jump="${v.book}:${v.chapter}:${v.verse}">
+                    <span class="vs-occ-ref">${escapeHtml(v.ref)}</span>
+                    <span class="vs-occ-snippet">${escapeHtml(v.snippet)}</span>
+                  </button>
+                `).join('')}
+              </div>
+            `
+            : `
+              <div style="font-size:12.5px;color:var(--text-muted);">
+                O nome exato não apareceu literalmente nesta tradução (pode usar grafia alternativa).
+                <button type="button" class="vs-chip-btn is-active" data-atl-jump="${selectedPlace.firstBook}:${selectedPlace.firstChapter}:${selectedPlace.firstVerse}" style="margin-left:6px;padding:3px 9px;font-size:11.5px;">
+                  Abrir ${escapeHtml(getBookName(selectedPlace.firstBook))} ${selectedPlace.firstChapter}:${selectedPlace.firstVerse}
+                </button>
+              </div>
+            `}
+        </section>
+      `
+      : '';
+
     containerEl.innerHTML = `
       <section class="vs-card">
         <div class="vs-card-title">Atlas Estatístico &amp; Geografia Bíblica</div>
@@ -265,12 +418,19 @@ export function renderAtlasTab(containerEl, {
         ${scopeInputsHtml}
       </section>
 
-      ${loading ? '<section class="vs-progress-box"><div style="font-weight:700;">Mapeando locais geográficos...</div></section>' : `
+      ${loading ? `
+        <section class="vs-progress-box">
+          <div style="font-weight:700;">Mapeando locais e contando menções reais...</div>
+          <div style="font-size:12px;color:var(--text-muted);">${progress.done} de ${progress.total} cap(s). (${progress.percent}%)</div>
+          <div class="vs-progress-track"><div class="vs-progress-fill" style="width:${Math.max(4, progress.percent)}%;"></div></div>
+          <button type="button" class="vs-chip-btn" id="vs-atl-cancel">Cancelar</button>
+        </section>
+      ` : `
         <div class="vs-kpi-grid">
-          <div class="vs-kpi-card"><span class="vs-kpi-label">Locais Únicos</span><span class="vs-kpi-value">${formatIntBr(places.length)}</span><span class="vs-kpi-sub">${formatIntBr(withCoords.length)} com GPS</span></div>
           <div class="vs-kpi-card"><span class="vs-kpi-label">Cidades</span><span class="vs-kpi-value" style="color:#2563eb;">${formatIntBr(catCounts.get('city') || 0)}</span></div>
           <div class="vs-kpi-card"><span class="vs-kpi-label">Regiões &amp; Povos</span><span class="vs-kpi-value" style="color:#7c3aed;">${formatIntBr(catCounts.get('region') || 0)}</span></div>
           <div class="vs-kpi-card"><span class="vs-kpi-label">Montes &amp; Águas</span><span class="vs-kpi-value" style="color:#0284c7;">${formatIntBr((catCounts.get('mountain') || 0) + (catCounts.get('water') || 0))}</span><span class="vs-kpi-sub">${catCounts.get('mountain') || 0} montes • ${catCounts.get('water') || 0} rios/mares</span></div>
+          <div class="vs-kpi-card"><span class="vs-kpi-label">Vales &amp; Desertos</span><span class="vs-kpi-value" style="color:#0d9488;">${formatIntBr(catCounts.get('valley') || 0)}</span></div>
         </div>
 
         ${withCoords.length >= 2 ? `
@@ -278,15 +438,17 @@ export function renderAtlasTab(containerEl, {
             <div class="vs-card-title">&#128207; Calculadora de Distância Bíblica (GPS Real)</div>
             <div class="vs-controls-grid">
               <select class="vs-select" id="vs-atl-from" aria-label="Origem">
-                ${withCoords.slice(0, 120).map((p) => `<option value="${escapeHtml(p.key)}" ${p.key === calcFromKey ? 'selected' : ''}>${escapeHtml(p.name)}</option>`).join('')}
+                ${withCoords.slice(0, 150).map((p) => `<option value="${escapeHtml(p.key)}" ${p.key === calcFromKey ? 'selected' : ''}>${escapeHtml(p.name)}</option>`).join('')}
               </select>
               <select class="vs-select" id="vs-atl-to" aria-label="Destino">
-                ${withCoords.slice(0, 120).map((p) => `<option value="${escapeHtml(p.key)}" ${p.key === calcToKey ? 'selected' : ''}>${escapeHtml(p.name)}</option>`).join('')}
+                ${withCoords.slice(0, 150).map((p) => `<option value="${escapeHtml(p.key)}" ${p.key === calcToKey ? 'selected' : ''}>${escapeHtml(p.name)}</option>`).join('')}
               </select>
             </div>
             ${distBoxHtml}
           </section>
         ` : ''}
+
+        ${detailHtml}
 
         <section class="vs-card">
           <div class="vs-card-head">
@@ -301,18 +463,19 @@ export function renderAtlasTab(containerEl, {
           </div>
 
           <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(235px,1fr));gap:8px;max-height:420px;overflow-y:auto;">
-            ${filtered.slice(0, 120).map((p) => {
+            ${filtered.slice(0, 140).map((p) => {
               const cat = catMap.get(p.category) || GEO_CATEGORIES[1];
               const bookList = Array.from(p.books).slice(0, 5).map((b) => getBookShortAbbr(b)).join(', ');
               const extraBooks = p.books.size > 5 ? ` +${p.books.size - 5}` : '';
+              const isSel = selectedPlaceKey === p.key;
               return `
-                <article style="padding:9px 10px;border-radius:10px;border:1px solid var(--border,rgba(0,0,0,0.1));border-left:4px solid ${cat.color};background:var(--bg-app,#f7f5f0);display:flex;flex-direction:column;gap:4px;">
+                <article style="padding:9px 10px;border-radius:10px;border:1px solid ${isSel ? 'var(--accent,#2561a0)' : 'var(--border,rgba(0,0,0,0.1))'};border-left:4px solid ${cat.color};background:${isSel ? 'var(--bg-surface,#fff)' : 'var(--bg-app,#f7f5f0)'};display:flex;flex-direction:column;gap:4px;">
                   <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
                     <strong style="font-size:13.4px;">${escapeHtml(p.name)}</strong>
-                    <button type="button" class="vs-chip-btn is-active" data-atl-jump="${p.firstBook}:${p.firstChapter}:${p.firstVerse}" style="padding:2px 7px;font-size:10.8px;">Abrir</button>
+                    <button type="button" class="vs-chip-btn${isSel ? ' is-active' : ''}" data-atl-inspect="${escapeHtml(p.key)}" style="padding:2px 8px;font-size:10.8px;">Abrir (${p.mentions > 0 ? formatIntBr(p.mentions) : 'ver'})</button>
                   </div>
                   <div style="font-size:11px;font-weight:700;color:${cat.color};">${escapeHtml(cat.label)}${p.coords ? ` • ${p.coords.lat.toFixed(2)}°, ${p.coords.lon.toFixed(2)}°` : ''}</div>
-                  <div style="font-size:11.5px;color:var(--text-muted);">${formatIntBr(p.mentions)} menção(ões) • ${escapeHtml(bookList)}${extraBooks}</div>
+                  <div style="font-size:11.5px;color:var(--text-muted);">${p.mentions > 0 ? `${formatIntBr(p.mentions)} menção(ões)` : 'Citado na região'} • ${escapeHtml(bookList)}${extraBooks}</div>
                 </article>
               `;
             }).join('') || '<div style="padding:18px;text-align:center;font-size:12.5px;color:var(--text-muted);">Nenhum local geográfico encontrado para este filtro.</div>'}
@@ -321,6 +484,10 @@ export function renderAtlasTab(containerEl, {
       `}
     `;
 
+    containerEl.querySelector('#vs-atl-cancel')?.addEventListener('click', () => {
+      cancelLoad();
+      render();
+    });
     containerEl.querySelectorAll('[data-atl-scope]').forEach((btn) => {
       btn.addEventListener('click', () => {
         scopeType = btn.getAttribute('data-atl-scope') || 'book';
@@ -358,6 +525,25 @@ export function renderAtlasTab(containerEl, {
     containerEl.querySelector('#vs-atl-search')?.addEventListener('input', (ev) => {
       searchQuery = ev.target.value || '';
       render();
+      const inp = containerEl.querySelector('#vs-atl-search');
+      if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
+    });
+    containerEl.querySelectorAll('[data-atl-inspect]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const k = btn.getAttribute('data-atl-inspect') || '';
+        selectedPlaceKey = selectedPlaceKey === k ? '' : k;
+        render();
+        if (selectedPlaceKey) {
+          window.requestAnimationFrame(() => {
+            const card = containerEl.querySelector('#vs-atl-detail-card');
+            if (card) card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+          });
+        }
+      });
+    });
+    containerEl.querySelector('#vs-atl-close-detail')?.addEventListener('click', () => {
+      selectedPlaceKey = '';
+      render();
     });
     containerEl.querySelectorAll('[data-atl-jump]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -370,5 +556,8 @@ export function renderAtlasTab(containerEl, {
   }
 
   loadPlacesForScope();
-  return () => { destroyed = true; };
+  return () => {
+    destroyed = true;
+    cancelLoad();
+  };
 }
