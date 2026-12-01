@@ -1,0 +1,427 @@
+import { store } from '../core/store.js';
+import { getBookName } from '../core/canon.js';
+import { getAdapterForModule } from '../formats/format-registry.js';
+import { normalizeWordKey } from '../formats/analytics-service.js';
+import { escapeHtml } from './visual-studio-renderers.js';
+
+function getPreferredBibleLabel(bible) {
+  if (!bible) return 'Bíblia';
+  const sortBy = store.getPrefs().bibleSortBy === 'title' ? 'title' : 'abbr';
+  return sortBy === 'title'
+    ? (bible.title || bible.abbr || bible.fileName || 'Bíblia')
+    : (bible.abbr || bible.title || bible.fileName || 'Bíblia');
+}
+
+function extractPlainVerse(verseObj) {
+  if (!verseObj) return '';
+  const rawHtml = String(verseObj.html || verseObj.text || '').trim();
+  if (!rawHtml) return '';
+  const withoutLex = rawHtml.replace(
+    /<(?:span|a|button)\b[^>]*\bdata-(?:strong|morph|ln|bdb|twot|gk|hgk)\b[^>]*>[\s\S]*?<\/(?:span|a|button)>/gi,
+    ' '
+  );
+  return withoutLex
+    .replace(/<button\b[^>]*class="[^"]*v-fn-btn[^"]*"[^>]*>[\s\S]*?<\/button>/gi, ' ')
+    .replace(/<sup\b[^>]*>[\s\S]*?<\/sup>/gi, ' ')
+    .replace(/<br\s*\/?>/gi, ' ')
+    .replace(/<\/(?:p|div|li|span)>/gi, ' ')
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/\s+([,.;:!?])/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function getWordKeySet(text) {
+  const tokens = String(text || '').match(/[\p{L}\p{N}]+/gu) || [];
+  const set = new Set();
+  for (const t of tokens) {
+    const k = normalizeWordKey(t);
+    if (k) set.add(k);
+  }
+  return set;
+}
+
+function highlightDiffText(text, baseKeySet, enabled) {
+  if (!text) return '<span style="opacity:0.55;font-style:italic;">(versículo ausente nesta tradução)</span>';
+  if (!enabled || !baseKeySet || !baseKeySet.size) return escapeHtml(text);
+
+  const parts = text.split(/([\p{L}\p{N}]+)/gu);
+  return parts.map((part) => {
+    if (!part) return '';
+    if (!/^[\p{L}\p{N}]+$/u.test(part)) return escapeHtml(part);
+    const k = normalizeWordKey(part);
+    if (!k || baseKeySet.has(k)) return escapeHtml(part);
+    return `<mark class="vs-tr-diff">${escapeHtml(part)}</mark>`;
+  }).join('');
+}
+
+function calcPairDivergencePct(setA, setB) {
+  if (!setA.size && !setB.size) return 0;
+  let inter = 0;
+  for (const k of setA) {
+    if (setB.has(k)) inter++;
+  }
+  const union = setA.size + setB.size - inter;
+  if (union <= 0) return 0;
+  return Math.round((1 - inter / union) * 100);
+}
+
+function ensureTranslationsStyles() {
+  if (typeof document === 'undefined' || document.getElementById('vs-translations-styles')) return;
+  const style = document.createElement('style');
+  style.id = 'vs-translations-styles';
+  style.textContent = `
+    .vs-tr-pickers {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+      gap: 8px;
+    }
+    .vs-tr-verse-card {
+      padding: 10px 11px;
+      border-radius: 11px;
+      border: 1px solid var(--border, rgba(0, 0, 0, 0.1));
+      background: var(--bg-app, #f7f5f0);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .vs-tr-cols {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 8px;
+    }
+    .vs-tr-col {
+      padding: 8px 10px;
+      border-radius: 9px;
+      border: 1px solid var(--border, rgba(0, 0, 0, 0.08));
+      background: var(--bg-surface, #ffffff);
+      font-size: 13px;
+      line-height: 1.48;
+    }
+    .vs-tr-col-lbl {
+      display: inline-block;
+      font-size: 10.5px;
+      font-weight: 800;
+      text-transform: uppercase;
+      color: var(--accent, #2561a0);
+      margin-bottom: 4px;
+    }
+    .vs-tr-diff {
+      background: rgba(217, 119, 6, 0.24);
+      color: inherit;
+      padding: 0 2px;
+      border-radius: 4px;
+      font-weight: 700;
+    }
+    [data-theme="dark"] .vs-tr-diff {
+      background: rgba(251, 191, 36, 0.28);
+    }
+  `;
+  document.head.appendChild(style);
+}
+
+export function renderTranslationsTab(containerEl, {
+  selectedBiblePath = '',
+  initialBook = 43,
+  initialChapter = 1,
+  onNavigateVerse = null
+} = {}) {
+  if (!containerEl) return () => {};
+  ensureTranslationsStyles();
+
+  const bibles = store.getBibles();
+  if (bibles.length < 2) {
+    containerEl.innerHTML = `
+      <section class="vs-card">
+        <div class="vs-card-title">Comparador de Traduções</div>
+        <p style="margin:0;font-size:13px;color:var(--text-muted);line-height:1.45;">
+          Adicione pelo menos <strong>2 Bíblias</strong> em Configurações &rarr; Fontes para comparar traduções versículo a versículo com destaque de diferenças.
+        </p>
+      </section>
+    `;
+    return () => {};
+  }
+
+  let pathA = selectedBiblePath || (store.getActiveBible() && store.getActiveBible().path) || bibles[0].path;
+  let pathB = (bibles.find((b) => b.path !== pathA) || bibles[0]).path;
+  let pathC = ''; // Opcional (3ª tradução)
+
+  let bookId = Number(initialBook) || 43;
+  let chapterNum = Number(initialChapter) || 1;
+  let verseFilter = 0; // 0 = Capítulo inteiro
+  let highlightDiffs = true;
+
+  let availableBooks = [];
+  let availableChapters = [chapterNum];
+  let loading = false;
+  let errorMsg = '';
+  let verseRows = [];
+  let avgDivAB = 0;
+  let avgDivAC = null;
+  let reqSeq = 0;
+  let destroyed = false;
+
+  function findBible(p) {
+    return bibles.find((b) => b.path === p) || null;
+  }
+
+  async function loadBookOptions() {
+    const bA = findBible(pathA) || bibles[0];
+    if (!bA) return;
+    let books = store.getCachedBooks(bA.path);
+    if (!Array.isArray(books) || !books.length) {
+      const ad = getAdapterForModule(bA);
+      if (ad) {
+        books = await ad.getAvailableBooks(bA.path).catch(() => []);
+        if (Array.isArray(books) && books.length) store.setCachedBooks(bA.path, books);
+      }
+    }
+    availableBooks = Array.isArray(books) && books.length ? books : [bookId];
+    if (!availableBooks.includes(bookId)) bookId = availableBooks[0];
+
+    let chs = store.getCachedChapters(bA.path, bookId);
+    if (!Array.isArray(chs) || !chs.length) {
+      const ad = getAdapterForModule(bA);
+      if (ad) {
+        chs = await ad.getChaptersForBook(bA.path, bookId).catch(() => [1]);
+        if (Array.isArray(chs) && chs.length) store.setCachedChapters(bA.path, bookId, chs);
+      }
+    }
+    availableChapters = Array.isArray(chs) && chs.length ? chs : [1];
+    if (!availableChapters.includes(chapterNum)) chapterNum = availableChapters[0];
+  }
+
+  async function loadChapterMap(bible) {
+    const map = new Map();
+    if (!bible) return map;
+    const ad = getAdapterForModule(bible);
+    if (!ad) return map;
+    try {
+      const verses = await ad.getChapterVerses(bible.path, bookId, chapterNum, {
+        showStrongs: false,
+        showMorph: false
+      });
+      for (const v of Array.isArray(verses) ? verses : []) {
+        const n = Number(v && v.verse) || 0;
+        if (n > 0) map.set(n, extractPlainVerse(v));
+      }
+    } catch (err) { /* noop */ }
+    return map;
+  }
+
+  async function runCompare() {
+    if (destroyed) return;
+    const seq = ++reqSeq;
+    loading = true;
+    errorMsg = '';
+    render();
+
+    const bA = findBible(pathA);
+    const bB = findBible(pathB);
+    const bC = pathC ? findBible(pathC) : null;
+
+    try {
+      const [mapA, mapB, mapC] = await Promise.all([
+        loadChapterMap(bA),
+        loadChapterMap(bB),
+        bC ? loadChapterMap(bC) : Promise.resolve(null)
+      ]);
+      if (destroyed || seq !== reqSeq) return;
+
+      const allNums = new Set([...mapA.keys(), ...mapB.keys(), ...(mapC ? mapC.keys() : [])]);
+      const sortedNums = Array.from(allNums).sort((a, b) => a - b);
+
+      let sumAB = 0;
+      let sumAC = 0;
+      const rows = [];
+
+      for (const vNum of sortedNums) {
+        const txtA = mapA.get(vNum) || '';
+        const txtB = mapB.get(vNum) || '';
+        const txtC = mapC ? (mapC.get(vNum) || '') : null;
+
+        const setA = getWordKeySet(txtA);
+        const setB = getWordKeySet(txtB);
+        const divAB = calcPairDivergencePct(setA, setB);
+        sumAB += divAB;
+
+        let divAC = null;
+        if (mapC) {
+          divAC = calcPairDivergencePct(setA, getWordKeySet(txtC));
+          sumAC += divAC;
+        }
+
+        rows.push({ verse: vNum, txtA, txtB, txtC, setA, divAB, divAC });
+      }
+
+      verseRows = rows;
+      avgDivAB = rows.length ? Math.round(sumAB / rows.length) : 0;
+      avgDivAC = mapC && rows.length ? Math.round(sumAC / rows.length) : null;
+      if (verseFilter > 0 && !rows.some((r) => r.verse === verseFilter)) verseFilter = 0;
+      loading = false;
+      render();
+    } catch (err) {
+      if (destroyed || seq !== reqSeq) return;
+      loading = false;
+      errorMsg = err && err.message ? err.message : 'Erro ao carregar traduções.';
+      render();
+    }
+  }
+
+  function render() {
+    if (destroyed || !containerEl) return;
+    const bA = findBible(pathA);
+    const bB = findBible(pathB);
+    const bC = pathC ? findBible(pathC) : null;
+    const lblA = getPreferredBibleLabel(bA);
+    const lblB = getPreferredBibleLabel(bB);
+    const lblC = bC ? getPreferredBibleLabel(bC) : '';
+
+    const visibleRows = verseFilter > 0
+      ? verseRows.filter((r) => r.verse === verseFilter)
+      : verseRows;
+
+    const bibleOpts = (selPath, allowEmpty = false) =>
+      (allowEmpty ? `<option value="" ${!selPath ? 'selected' : ''}>— Nenhuma (2 colunas) —</option>` : '') +
+      bibles.map((b) => `<option value="${escapeHtml(b.path)}" ${b.path === selPath ? 'selected' : ''}>${escapeHtml(getPreferredBibleLabel(b))}</option>`).join('');
+
+    containerEl.innerHTML = `
+      <section class="vs-card">
+        <div class="vs-card-head">
+          <span class="vs-card-title">Comparador de Traduções (Versículo a Versículo)</span>
+          <label class="vs-toggle-label" style="padding:4px 8px;font-size:11.5px;">
+            <input type="checkbox" id="vs-tr-chk-diff" ${highlightDiffs ? 'checked' : ''} />
+            <span>Destacar diferenças</span>
+          </label>
+        </div>
+
+        <div class="vs-tr-pickers">
+          <select class="vs-select" id="vs-tr-a" aria-label="Tradução Base (A)">${bibleOpts(pathA)}</select>
+          <select class="vs-select" id="vs-tr-b" aria-label="Tradução B">${bibleOpts(pathB)}</select>
+          <select class="vs-select" id="vs-tr-c" aria-label="Tradução C (opcional)">${bibleOpts(pathC, true)}</select>
+        </div>
+
+        <div class="vs-controls-grid">
+          <select class="vs-select" id="vs-tr-book" aria-label="Livro">
+            ${availableBooks.map((b) => `<option value="${b}" ${b === bookId ? 'selected' : ''}>${escapeHtml(getBookName(b))}</option>`).join('')}
+          </select>
+          <select class="vs-select vs-select--compact" id="vs-tr-ch" aria-label="Capítulo">
+            ${availableChapters.map((c) => `<option value="${c}" ${c === chapterNum ? 'selected' : ''}>Cap. ${c}</option>`).join('')}
+          </select>
+          <select class="vs-select vs-select--compact" id="vs-tr-v" aria-label="Filtrar versículo">
+            <option value="0" ${verseFilter === 0 ? 'selected' : ''}>Todos (${verseRows.length} v.)</option>
+            ${verseRows.map((r) => `<option value="${r.verse}" ${r.verse === verseFilter ? 'selected' : ''}>Vers. ${r.verse}</option>`).join('')}
+          </select>
+        </div>
+      </section>
+
+      ${loading ? '<section class="vs-progress-box"><div style="font-weight:700;">Carregando traduções...</div></section>' : ''}
+      ${errorMsg ? `<section class="vs-card"><div style="color:#c62828;font-weight:700;">${escapeHtml(errorMsg)}</div></section>` : ''}
+
+      ${!loading && !errorMsg && verseRows.length ? `
+        <div class="vs-kpi-grid">
+          <div class="vs-kpi-card">
+            <span class="vs-kpi-label">Passagem</span>
+            <span class="vs-kpi-value" style="font-size:15px;">${escapeHtml(getBookName(bookId))} ${chapterNum}</span>
+            <span class="vs-kpi-sub">${verseRows.length} versículo(s)</span>
+          </div>
+          <div class="vs-kpi-card">
+            <span class="vs-kpi-label">Divergência ${escapeHtml(lblA)} × ${escapeHtml(lblB)}</span>
+            <span class="vs-kpi-value">${avgDivAB}%</span>
+            <span class="vs-kpi-sub">média lexical do capítulo</span>
+          </div>
+          ${avgDivAC !== null ? `
+            <div class="vs-kpi-card">
+              <span class="vs-kpi-label">Divergência ${escapeHtml(lblA)} × ${escapeHtml(lblC)}</span>
+              <span class="vs-kpi-value">${avgDivAC}%</span>
+              <span class="vs-kpi-sub">média lexical do capítulo</span>
+            </div>
+          ` : ''}
+        </div>
+
+        <section class="vs-card" style="gap:9px;">
+          ${visibleRows.map((r) => `
+            <article class="vs-tr-verse-card">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                <strong style="font-size:13px;color:var(--accent);">${escapeHtml(getBookName(bookId))} ${chapterNum}:${r.verse}</strong>
+                <div class="vs-seg-row">
+                  <span style="font-size:11px;color:var(--text-muted);font-weight:700;">Δ A×B: ${r.divAB}%${r.divAC !== null ? ` • A×C: ${r.divAC}%` : ''}</span>
+                  <button type="button" class="vs-chip-btn" data-tr-jump="${bookId}:${chapterNum}:${r.verse}" style="padding:2px 8px;font-size:11px;">Abrir</button>
+                </div>
+              </div>
+              <div class="vs-tr-cols">
+                <div class="vs-tr-col">
+                  <span class="vs-tr-col-lbl">${escapeHtml(lblA)} (Base)</span>
+                  <div>${r.txtA ? escapeHtml(r.txtA) : '<span style="opacity:0.55;font-style:italic;">(ausente)</span>'}</div>
+                </div>
+                <div class="vs-tr-col">
+                  <span class="vs-tr-col-lbl">${escapeHtml(lblB)}</span>
+                  <div>${highlightDiffText(r.txtB, r.setA, highlightDiffs)}</div>
+                </div>
+                ${bC ? `
+                  <div class="vs-tr-col">
+                    <span class="vs-tr-col-lbl">${escapeHtml(lblC)}</span>
+                    <div>${highlightDiffText(r.txtC, r.setA, highlightDiffs)}</div>
+                  </div>
+                ` : ''}
+              </div>
+            </article>
+          `).join('')}
+        </section>
+      ` : ''}
+    `;
+
+    containerEl.querySelector('#vs-tr-chk-diff')?.addEventListener('change', (ev) => {
+      highlightDiffs = Boolean(ev.target.checked);
+      render();
+    });
+    containerEl.querySelector('#vs-tr-a')?.addEventListener('change', async (ev) => {
+      pathA = ev.target.value;
+      await loadBookOptions();
+      runCompare();
+    });
+    containerEl.querySelector('#vs-tr-b')?.addEventListener('change', (ev) => {
+      pathB = ev.target.value;
+      runCompare();
+    });
+    containerEl.querySelector('#vs-tr-c')?.addEventListener('change', (ev) => {
+      pathC = ev.target.value;
+      runCompare();
+    });
+    containerEl.querySelector('#vs-tr-book')?.addEventListener('change', async (ev) => {
+      bookId = Number(ev.target.value) || 1;
+      verseFilter = 0;
+      await loadBookOptions();
+      runCompare();
+    });
+    containerEl.querySelector('#vs-tr-ch')?.addEventListener('change', (ev) => {
+      chapterNum = Number(ev.target.value) || 1;
+      verseFilter = 0;
+      runCompare();
+    });
+    containerEl.querySelector('#vs-tr-v')?.addEventListener('change', (ev) => {
+      verseFilter = Number(ev.target.value) || 0;
+      render();
+    });
+    containerEl.querySelectorAll('[data-tr-jump]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const [b, c, v] = (btn.getAttribute('data-tr-jump') || '').split(':').map(Number);
+        if (b > 0 && c > 0 && typeof onNavigateVerse === 'function') {
+          onNavigateVerse({ book: b, chapter: c, verse: v || 1 });
+        }
+      });
+    });
+  }
+
+  loadBookOptions().then(() => {
+    if (!destroyed) runCompare();
+  });
+
+  return () => { destroyed = true; };
+}
