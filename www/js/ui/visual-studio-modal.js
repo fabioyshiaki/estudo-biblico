@@ -8,7 +8,6 @@ import {
   getBookShortAbbr,
   normalizeWordKey
 } from '../formats/analytics-service.js';
-import { buildCrossRefArcsData } from '../formats/xref-analytics.js';
 import {
   COMPARE_PRESETS,
   compareBibleScopes
@@ -34,11 +33,8 @@ import {
   buildWordDetailPanelHtml
 } from './visual-studio-renderers.js';
 import {
-  CANON_CHAPTER_COUNTS,
   ensureVisualArcsStyles,
-  buildArcsSummaryCardsHtml,
-  buildArcsDiagramSvgHtml,
-  buildTopConnectionsListHtml
+  renderArcsTab
 } from './visual-studio-arcs.js';
 import {
   ensureVisualCompareStyles,
@@ -153,7 +149,7 @@ export function openVisualStudioModal({
   const defaultBible = store.getActiveBible() || bibles[0] || null;
 
   const VALID_TABS = [
-    'words', 'arcs', 'compare', 'translations', 'atlas', 'xray', 'cooc', 'numq',
+    'words', 'translations', 'atlas', 'arcs', 'compare', 'xray', 'cooc', 'numq',
     'harmony', 'parables', 'miracles', 'names', 'prophecies',
     'kings', 'feasts', 'converter'
   ];
@@ -185,18 +181,9 @@ export function openVisualStudioModal({
   let abortController = null;
   let runSeq = 0;
 
-  // Estado Arcos
+  // Estado Arcos (escopo inicial)
   let arcsFocusBook = Number(initialBook) || Number(curState.book) || 0;
   let arcsFocusChapter = 0;
-  let arcsFilterMode = 'all';
-  let arcsColorMode = 'spectrum';
-  let arcsMaxLimit = 300;
-  let arcsRunning = false;
-  let arcsProgress = { done: 0, total: 66, percent: 0 };
-  let arcsError = '';
-  let currentArcsData = null;
-  let arcsAbortController = null;
-  let arcsRunSeq = 0;
 
   // Estado Comparador
   let cmpScopeAType = 'book';
@@ -226,7 +213,7 @@ export function openVisualStudioModal({
 
   // Estado Conexões
   let coocSubMode = 'network';
-  let coocTerm = 'graça';
+  let coocTerm = 'graça, fé, amor';
   let coocWindowRadius = 2;
   let coocScopeType = 'group';
   let coocBook = selectedBook;
@@ -327,10 +314,6 @@ export function openVisualStudioModal({
     if (abortController) { try { abortController.abort(); } catch (err) { /* noop */ } abortController = null; }
     isRunning = false;
   }
-  function cancelActiveArcsRun() {
-    if (arcsAbortController) { try { arcsAbortController.abort(); } catch (err) { /* noop */ } arcsAbortController = null; }
-    arcsRunning = false;
-  }
   function cancelActiveCompareRun() {
     if (cmpAbortController) { try { cmpAbortController.abort(); } catch (err) { /* noop */ } cmpAbortController = null; }
     cmpRunning = false;
@@ -378,7 +361,6 @@ export function openVisualStudioModal({
     arcsFocusChapter = 0;
     syncHubTabs();
     renderBody();
-    runArcsAnalysis();
   }
 
   function closeModal() {
@@ -386,7 +368,6 @@ export function openVisualStudioModal({
     destroyed = true;
     runPluginCleanup();
     cancelActiveWordsRun();
-    cancelActiveArcsRun();
     cancelActiveCompareRun();
     cancelActiveCoocRun();
     cancelActiveNumqRun();
@@ -405,12 +386,11 @@ export function openVisualStudioModal({
   overlay.querySelector('#vs-btn-close')?.addEventListener('click', closeModal);
   reanalyzeBtn?.addEventListener('click', () => {
     if (activeHubTab === 'words') runAnalysis();
-    else if (activeHubTab === 'arcs') runArcsAnalysis();
     else if (activeHubTab === 'compare') runCompareAnalysis();
     else if (activeHubTab === 'xray') runXrayAnalysis();
     else if (activeHubTab === 'cooc') runCoocOrStrongAnalysis();
     else if (activeHubTab === 'numq') runNumqAnalysis();
-    else if (activeHubTab === 'translations' || activeHubTab === 'atlas') renderBody();
+    else if (activeHubTab === 'translations' || activeHubTab === 'atlas' || activeHubTab === 'arcs') renderBody();
   });
 
   overlay.querySelector('#vs-hub-tabs')?.addEventListener('click', (ev) => {
@@ -421,8 +401,7 @@ export function openVisualStudioModal({
     activeHubTab = nextTab;
     syncHubTabs();
     renderBody();
-    if (activeHubTab === 'arcs' && !currentArcsData && !arcsRunning) runArcsAnalysis();
-    else if (activeHubTab === 'compare' && !currentCompareData && !cmpRunning && getSelectedBible()) runCompareAnalysis();
+    if (activeHubTab === 'compare' && !currentCompareData && !cmpRunning && getSelectedBible()) runCompareAnalysis();
     else if (activeHubTab === 'xray' && !currentXrayData && !xrayLoading) runXrayAnalysis();
     else if (activeHubTab === 'cooc' && !coocRunning && getSelectedBible()) {
       if (coocSubMode === 'network' && !currentCoocData) runCoocOrStrongAnalysis();
@@ -448,29 +427,23 @@ export function openVisualStudioModal({
     const staticTitles = {
       translations: 'Comparador de Traduções Versículo a Versículo',
       atlas: 'Atlas Estatístico & Calculadora de Distâncias Bíblicas',
+      arcs: 'Referências Cruzadas — Escopo Bilateral & 3 Gráficos',
       feasts: 'Calendário Agrícola, Festas de Lv 23 e Sacrifícios',
-      converter: 'Conversor de Pesos, Medidas, Moedas e Vigílias',
-      harmony: 'Harmonia Sinótica Visual (4 Evangelhos)',
-      parables: 'Mapa das Parábolas de Jesus',
-      miracles: 'Matriz dos Milagres de Jesus',
-      names: 'Nomes e Títulos de Deus e de Cristo',
-      prophecies: 'Profecias Messiânicas & Cumprimentos (AT → NT)',
-      kings: 'Reis de Israel e Judá & Profetas Contemporâneos'
+      converter: 'Conversor de Pesos, Medidas, Área, Moedas e Vigílias',
+      harmony: 'Harmonia Sinótica & Fluxo Paralelo dos Evangelhos',
+      parables: 'Mapa Completo das Parábolas de Jesus',
+      miracles: 'Matriz dos Milagres (AT & NT)',
+      names: 'Nomes, Títulos e Renomeações na Bíblia',
+      prophecies: 'Catálogo de Profecias & Cumprimentos (AT & NT)',
+      kings: 'Reis, Juízes, Líderes & Governantes da Bíblia'
     };
     if (staticTitles[activeHubTab]) {
       subtitleEl.textContent = staticTitles[activeHubTab];
       return;
     }
-    if (activeHubTab === 'arcs') {
-      const scopeDesc = arcsFocusBook > 0
-        ? (arcsFocusChapter > 0 ? `${getBookName(arcsFocusBook)} ${arcsFocusChapter}` : getBookName(arcsFocusBook))
-        : 'Toda a Bíblia (66 livros)';
-      subtitleEl.textContent = `Referências Cruzadas • ${scopeDesc}`;
-      return;
-    }
     if (activeHubTab === 'xray') {
       const testDesc = xrayTestament === 'all' ? '66 livros' : (xrayTestament === 'AT' ? 'Antigo Testamento' : 'Novo Testamento');
-      subtitleEl.textContent = `Raio-X Canônico • ${testDesc}`;
+      subtitleEl.textContent = `Raio-X Canônico & Divisões Literárias • ${testDesc}`;
       return;
     }
 
@@ -479,7 +452,7 @@ export function openVisualStudioModal({
     const bLbl = getPreferredBibleLabel(bible);
 
     if (activeHubTab === 'numq') {
-      subtitleEl.textContent = numqSubMode === 'questions' ? `${bLbl} • Radar de Perguntas Retóricas` : `${bLbl} • Dashboard de Números Bíblicos`;
+      subtitleEl.textContent = numqSubMode === 'questions' ? `${bLbl} • Radar de Perguntas Retóricas` : `${bLbl} • Números Bíblicos Dinâmicos`;
       return;
     }
     if (activeHubTab === 'cooc') {
@@ -641,114 +614,6 @@ export function openVisualStudioModal({
       <div id="vs-detail-slot">${selectedWordObj ? buildWordDetailPanelHtml(selectedWordObj, currentAnalysis) : ''}</div>`;
   }
 
-  // ==================== ARCOS ====================
-
-  function buildArcsControlsHtml() {
-    const bookOptions = [`<option value="0" ${arcsFocusBook === 0 ? 'selected' : ''}>Toda a Bíblia (66 livros)</option>`];
-    for (let b = 1; b <= 66; b++) bookOptions.push(`<option value="${b}" ${arcsFocusBook === b ? 'selected' : ''}>${escapeHtml(getBookName(b))}</option>`);
-    const maxChap = arcsFocusBook > 0 ? (CANON_CHAPTER_COUNTS[arcsFocusBook] || 1) : 0;
-    const chapterSelectHtml = arcsFocusBook > 0
-      ? `<select class="vs-select vs-select--compact" id="vs-arc-sel-chapter"><option value="0" ${arcsFocusChapter === 0 ? 'selected' : ''}>Livro inteiro (${maxChap} caps.)</option>${Array.from({ length: maxChap }, (_, idx) => `<option value="${idx + 1}" ${arcsFocusChapter === idx + 1 ? 'selected' : ''}>Capítulo ${idx + 1}</option>`).join('')}</select>`
-      : '';
-
-    return `
-      <section class="vs-card">
-        <div class="vs-card-head">
-          <span class="vs-card-title">Diagrama de Arcos — Referências Cruzadas</span>
-          <div class="vs-seg-row">
-            <button type="button" class="vs-chip-btn${arcsColorMode === 'spectrum' ? ' is-active' : ''}" data-arc-color="spectrum" style="padding:4px 9px;font-size:11.5px;">Espectro</button>
-            <button type="button" class="vs-chip-btn${arcsColorMode === 'testament' ? ' is-active' : ''}" data-arc-color="testament" style="padding:4px 9px;font-size:11.5px;">AT / NT</button>
-          </div>
-        </div>
-        <div class="vs-controls-grid">
-          <select class="vs-select" id="vs-arc-sel-book">${bookOptions.join('')}</select>
-          ${chapterSelectHtml}
-          <select class="vs-select vs-select--compact" id="vs-arc-sel-limit"><option value="150" ${arcsMaxLimit === 150 ? 'selected' : ''}>150 arcos</option><option value="300" ${arcsMaxLimit === 300 ? 'selected' : ''}>300 arcos</option><option value="500" ${arcsMaxLimit === 500 ? 'selected' : ''}>500 arcos</option></select>
-        </div>
-        <div class="vs-seg-row">
-          <button type="button" class="vs-chip-btn${arcsFilterMode === 'all' ? ' is-active' : ''}" data-arc-filter="all">Todas</button>
-          <button type="button" class="vs-chip-btn${arcsFilterMode === 'cross' ? ' is-active' : ''}" data-arc-filter="cross">Apenas AT ↔ NT</button>
-          <button type="button" class="vs-chip-btn${arcsFilterMode === 'ot' ? ' is-active' : ''}" data-arc-filter="ot">Só AT</button>
-          <button type="button" class="vs-chip-btn${arcsFilterMode === 'nt' ? ' is-active' : ''}" data-arc-filter="nt">Só NT</button>
-        </div>
-      </section>`;
-  }
-
-  function buildArcsResultsHtml() {
-    if (arcsRunning) {
-      const pct = Math.max(2, Math.min(100, Number(arcsProgress.percent) || 0));
-      return `<section class="vs-progress-box"><div style="font-size:14px;font-weight:700;">Mapeando referências cruzadas...</div><div style="font-size:12px;color:var(--text-muted);">${arcsProgress.done} de ${arcsProgress.total} livro(s) (${pct}%)</div><div class="vs-progress-track"><div class="vs-progress-fill" style="width:${pct}%;"></div></div><button type="button" class="vs-chip-btn" id="vs-arc-btn-cancel">Cancelar</button></section>`;
-    }
-    if (arcsError) return `<section class="vs-card"><div style="font-size:13.5px;font-weight:700;color:#c62828;">${escapeHtml(arcsError)}</div></section>`;
-    if (!currentArcsData) return '';
-    return `
-      ${buildArcsSummaryCardsHtml(currentArcsData)}
-      <section class="vs-card">${buildArcsDiagramSvgHtml(currentArcsData, { focusBook: arcsFocusBook, colorMode: arcsColorMode })}</section>
-      <section class="vs-card"><div class="vs-card-head"><span class="vs-card-title">Conexões Mais Fortes</span></div>${buildTopConnectionsListHtml(currentArcsData.topConnections)}</section>`;
-  }
-
-  function renderArcsResultsOnly() {
-    const slot = bodyEl && bodyEl.querySelector('#vs-arcs-results-slot');
-    if (!slot) { renderBody(); return; }
-    slot.innerHTML = buildArcsResultsHtml();
-    bindArcsResultsEvents(slot);
-    syncHeaderSubtitle();
-  }
-
-  function bindArcsControlsEvents() {
-    bodyEl?.querySelector('#vs-arc-sel-book')?.addEventListener('change', (ev) => { arcsFocusBook = Number(ev.target.value) || 0; arcsFocusChapter = 0; renderBody(); runArcsAnalysis(); });
-    bodyEl?.querySelector('#vs-arc-sel-chapter')?.addEventListener('change', (ev) => { arcsFocusChapter = Number(ev.target.value) || 0; runArcsAnalysis(); });
-    bodyEl?.querySelector('#vs-arc-sel-limit')?.addEventListener('change', (ev) => { arcsMaxLimit = Number(ev.target.value) || 300; runArcsAnalysis(); });
-    bodyEl?.querySelectorAll('[data-arc-filter]').forEach((btn) => btn.addEventListener('click', () => {
-      const f = btn.getAttribute('data-arc-filter') || 'all';
-      if (f === arcsFilterMode) return;
-      arcsFilterMode = f; renderBody(); runArcsAnalysis();
-    }));
-    bodyEl?.querySelectorAll('[data-arc-color]').forEach((btn) => btn.addEventListener('click', () => {
-      const c = btn.getAttribute('data-arc-color') || 'spectrum';
-      if (c === arcsColorMode) return;
-      arcsColorMode = c; renderBody();
-    }));
-  }
-
-  function bindArcsResultsEvents(container) {
-    container?.querySelector('#vs-arc-btn-cancel')?.addEventListener('click', () => { cancelActiveArcsRun(); arcsError = 'Mapeamento interrompido.'; renderArcsResultsOnly(); });
-    container?.querySelectorAll('[data-arc-book]').forEach((rect) => rect.addEventListener('click', () => {
-      const b = Number(rect.getAttribute('data-arc-book')) || 0;
-      if (!b) return;
-      arcsFocusBook = arcsFocusBook === b ? 0 : b; arcsFocusChapter = 0; renderBody(); runArcsAnalysis();
-    }));
-    container?.querySelectorAll('[data-arc-jump]').forEach((btn) => btn.addEventListener('click', () => {
-      const [book, chapter, verse] = (btn.getAttribute('data-arc-jump') || '').split(':').map(Number);
-      navigateFromPlugin({ book, chapter, verse });
-    }));
-  }
-
-  async function runArcsAnalysis() {
-    if (destroyed) return;
-    cancelActiveArcsRun();
-    const seq = ++arcsRunSeq;
-    arcsAbortController = new AbortController();
-    arcsRunning = true; arcsError = '';
-    arcsProgress = { done: 0, total: arcsFocusBook > 0 ? 1 : 66, percent: 0 };
-    renderArcsResultsOnly();
-    try {
-      const data = await buildCrossRefArcsData({
-        focusBook: arcsFocusBook, focusChapter: arcsFocusChapter, filterMode: arcsFilterMode,
-        maxArcs: arcsMaxLimit, topListLimit: 45, signal: arcsAbortController.signal,
-        onProgress: (prog) => { if (!destroyed && seq === arcsRunSeq) { arcsProgress = prog; renderArcsResultsOnly(); } }
-      });
-      if (destroyed || seq !== arcsRunSeq) return;
-      arcsRunning = false; arcsAbortController = null; currentArcsData = data; renderArcsResultsOnly();
-    } catch (err) {
-      if (destroyed || seq !== arcsRunSeq) return;
-      arcsRunning = false; arcsAbortController = null;
-      if (err && err.message === 'Análise cancelada.') return;
-      arcsError = err && err.message ? err.message : 'Erro ao carregar referências cruzadas.';
-      renderArcsResultsOnly();
-    }
-  }
-
   // ==================== COMPARADOR ====================
 
   function buildCompareSideSelectorHtml(side) {
@@ -891,7 +756,7 @@ export function openVisualStudioModal({
     return `
       <section class="vs-card">
         <div class="vs-card-head">
-          <span class="vs-card-title">Bíblia como Biblioteca (66 Livros)</span>
+          <span class="vs-card-title">Bíblia como Biblioteca &amp; Divisões Literárias (66 Livros)</span>
           <div class="vs-seg-row">
             <button type="button" class="vs-chip-btn${xraySizeMetric === 'verses' ? ' is-active' : ''}" data-xray-metric="verses" style="padding:4px 9px;font-size:11.5px;">Versículos</button>
             <button type="button" class="vs-chip-btn${xraySizeMetric === 'places' ? ' is-active' : ''}" data-xray-metric="places" style="padding:4px 9px;font-size:11.5px;">Locais</button>
@@ -959,6 +824,10 @@ export function openVisualStudioModal({
     }));
     container?.querySelector('#vs-xray-close-detail')?.addEventListener('click', () => { xraySelectedBook = 0; renderXrayResultsOnly(); });
     container?.querySelectorAll('[data-xray-open-book]').forEach((btn) => btn.addEventListener('click', () => navigateFromPlugin({ book: Number(btn.getAttribute('data-xray-open-book')), chapter: 1, verse: 1 })));
+    container?.querySelectorAll('[data-xray-jump]').forEach((btn) => btn.addEventListener('click', () => {
+      const [book, chapter, verse] = (btn.getAttribute('data-xray-jump') || '').split(':').map(Number);
+      navigateFromPlugin({ book, chapter, verse });
+    }));
     container?.querySelectorAll('[data-xray-open-words]').forEach((btn) => btn.addEventListener('click', () => jumpToWordsForBook(Number(btn.getAttribute('data-xray-open-words')))));
     container?.querySelectorAll('[data-xray-open-arcs]').forEach((btn) => btn.addEventListener('click', () => jumpToArcsForBook(Number(btn.getAttribute('data-xray-open-arcs')))));
   }
@@ -1010,7 +879,7 @@ export function openVisualStudioModal({
           <div class="vs-seg-row">${STRONG_PRESETS.map((p) => `<button type="button" class="vs-chip-btn${strongCode.toUpperCase() === p.code ? ' is-active' : ''}" data-strong-preset="${escapeHtml(p.code)}" style="padding:3px 9px;font-size:11.5px;">${escapeHtml(p.label)}</button>`).join('')}</div>
         ` : `
           <div class="vs-cooc-input-row">
-            <input type="text" class="vs-cooc-input" id="vs-cooc-input" value="${escapeHtml(coocTerm)}" placeholder="Palavra central..." autocomplete="off" />
+            <input type="text" class="vs-cooc-input" id="vs-cooc-input" value="${escapeHtml(coocTerm)}" placeholder="Palavra ou grupo (ex: graça, fé ou fé + obras)..." autocomplete="off" />
             <select class="vs-select vs-select--compact" id="vs-cooc-sel-radius">
               <option value="0" ${coocWindowRadius === 0 ? 'selected' : ''}>Mesmo vers.</option>
               <option value="1" ${coocWindowRadius === 1 ? 'selected' : ''}>Raio ±1</option>
@@ -1046,7 +915,7 @@ export function openVisualStudioModal({
     }
     if (!currentCoocData) return '';
     const selN = coocSelectedNodeKey ? (currentCoocData.neighbors || []).find((n) => n.key === coocSelectedNodeKey) || null : null;
-    return `${buildCoocSummaryCardsHtml(currentCoocData)}<section class="vs-card"><div class="vs-card-title">Teia de Coocorrência Semântica</div>${buildCoocNetworkSvgHtml(currentCoocData, { selectedKey: coocSelectedNodeKey })}</section>${selN ? buildCoocDetailPanelHtml(selN, currentCoocData) : ''}`;
+    return `${buildCoocSummaryCardsHtml(currentCoocData)}<section class="vs-card"><div class="vs-card-title">Coocorrência Semântica</div>${buildCoocNetworkSvgHtml(currentCoocData, { selectedKey: coocSelectedNodeKey })}</section>${selN ? buildCoocDetailPanelHtml(selN, currentCoocData) : ''}`;
   }
 
   function renderCoocResultsOnly() {
@@ -1126,7 +995,7 @@ export function openVisualStudioModal({
         const data = await analyzeWordCooccurrence({
           bible, term: coocTerm,
           scope: coocScopeType === 'book' ? { type: 'book', book: coocBook } : { type: 'group', groupId: coocGroup },
-          windowRadius: coocWindowRadius, filterStopwords: true, thematicFocus: true, maxNeighbors: 18,
+          windowRadius: coocWindowRadius, filterStopwords: true, thematicFocus: true, maxNeighbors: 24,
           signal: coocAbortController.signal,
           onProgress: (p) => { if (!destroyed && seq === coocRunSeq) { coocProgress = p; renderCoocResultsOnly(); } }
         });
@@ -1185,9 +1054,9 @@ export function openVisualStudioModal({
       return `${buildQuestionsSummaryCardsHtml(currentQuestionsData)}<section class="vs-card"><div class="vs-card-title">Tipos de Perguntas</div>${buildQuestionsCategoriesHtml(currentQuestionsData, { activeCategory: numqActiveQCat })}${distHtml ? `<div style="margin-top:6px;">${distHtml}</div>` : ''}</section><section class="vs-card"><div class="vs-card-title">Perguntas Encontradas</div>${buildQuestionsListHtml(currentQuestionsData, { activeCategory: numqActiveQCat })}</section>`;
     }
     if (!currentNumbersData) return '';
-    const activeNumId = numqSelectedNumberId || currentNumbersData.topNumberId || '7';
+    const activeNumId = numqSelectedNumberId || currentNumbersData.topNumberId || '';
     const selNumObj = (currentNumbersData.numbers || []).find((n) => n.id === activeNumId) || null;
-    return `${buildNumbersSummaryCardsHtml(currentNumbersData)}<section class="vs-card"><div class="vs-card-title">Frequência dos 8 Números Simbólicos</div>${buildNumbersGridHtml(currentNumbersData, { selectedId: selNumObj ? selNumObj.id : '' })}</section>${selNumObj ? buildNumberDetailPanelHtml(selNumObj, currentNumbersData) : ''}`;
+    return `${buildNumbersSummaryCardsHtml(currentNumbersData)}<section class="vs-card"><div class="vs-card-title">Numerais Encontrados no Escopo</div>${buildNumbersGridHtml(currentNumbersData, { selectedId: selNumObj ? selNumObj.id : '' })}</section>${selNumObj ? buildNumberDetailPanelHtml(selNumObj, currentNumbersData) : ''}`;
   }
 
   function renderNumqResultsOnly() {
@@ -1250,7 +1119,7 @@ export function openVisualStudioModal({
         });
         if (destroyed || seq !== numqRunSeq) return;
         numqRunning = false; numqAbortController = null; currentNumbersData = data;
-        if (!numqSelectedNumberId || numqSelectedNumberId === '__none__') numqSelectedNumberId = data.topNumberId || '7';
+        if (!numqSelectedNumberId || numqSelectedNumberId === '__none__') numqSelectedNumberId = data.topNumberId || '';
         renderNumqResultsOnly();
       }
     } catch (err) {
@@ -1277,6 +1146,14 @@ export function openVisualStudioModal({
     runPluginCleanup();
     syncHeaderSubtitle();
 
+    if (activeHubTab === 'arcs') {
+      activePluginCleanup = renderArcsTab(bodyEl, {
+        initialBook: arcsFocusBook,
+        initialChapter: arcsFocusChapter,
+        onNavigateVerse: navigateFromPlugin
+      });
+      return;
+    }
     if (activeHubTab === 'translations') {
       activePluginCleanup = renderTranslationsTab(bodyEl, {
         selectedBiblePath,
@@ -1295,7 +1172,10 @@ export function openVisualStudioModal({
       });
       return;
     }
-    if (activeHubTab === 'feasts') { renderFeastsTab(bodyEl, { onNavigateVerse: navigateFromPlugin }); return; }
+    if (activeHubTab === 'feasts') {
+      activePluginCleanup = renderFeastsTab(bodyEl, { onNavigateVerse: navigateFromPlugin });
+      return;
+    }
     if (activeHubTab === 'converter') { renderConverterTab(bodyEl, { onNavigateVerse: navigateFromPlugin }); return; }
     if (activeHubTab === 'harmony') { renderHarmonyTab(bodyEl, { onNavigateVerse: navigateFromPlugin }); return; }
     if (activeHubTab === 'parables') { renderParablesTab(bodyEl, { onNavigateVerse: navigateFromPlugin }); return; }
@@ -1310,10 +1190,6 @@ export function openVisualStudioModal({
       return;
     }
 
-    if (activeHubTab === 'arcs') {
-      bodyEl.innerHTML = `${buildArcsControlsHtml()}<div id="vs-arcs-results-slot" style="display:flex;flex-direction:column;gap:12px;">${buildArcsResultsHtml()}</div>`;
-      bindArcsControlsEvents(); bindArcsResultsEvents(bodyEl.querySelector('#vs-arcs-results-slot')); return;
-    }
     if (activeHubTab === 'compare') {
       bodyEl.innerHTML = `${buildCompareControlsHtml()}<div id="vs-cmp-results-slot" style="display:flex;flex-direction:column;gap:12px;">${buildCompareResultsHtml()}</div>`;
       bindCompareControlsEvents(); bindCompareResultsEvents(bodyEl.querySelector('#vs-cmp-results-slot')); return;
@@ -1429,13 +1305,12 @@ export function openVisualStudioModal({
   syncHubTabs();
   renderBody();
 
-  if (activeHubTab === 'arcs') runArcsAnalysis();
-  else if (activeHubTab === 'xray') runXrayAnalysis();
+  if (activeHubTab === 'xray') runXrayAnalysis();
 
   ensureBookAndChapterOptions().then(() => {
     if (destroyed) return;
     const pluginTabs = [
-      'translations', 'atlas', 'feasts', 'converter', 'harmony',
+      'arcs', 'translations', 'atlas', 'feasts', 'converter', 'harmony',
       'parables', 'miracles', 'names', 'prophecies', 'kings'
     ];
     if (!pluginTabs.includes(activeHubTab)) renderBody();
