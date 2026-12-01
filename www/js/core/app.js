@@ -86,6 +86,8 @@ import {
 import { openMapViewerModal } from '../ui/map-viewer-modal.js';
 import { openPhotoViewerModal } from '../ui/photo-viewer-modal.js';
 import { openVisualStudioModal } from '../ui/visual-studio-modal.js';
+import { registerGeminiAppBridge } from '../ai/gemini-app-bridge.js';
+import { openGeminiStudioModal } from '../ui/gemini-studio-modal.js';
 import {
   openPeopleTreeModal,
   ensurePeopleStyles
@@ -1246,6 +1248,28 @@ function openVisualStudioDialog({
   });
 }
 
+function openGeminiAiDialog({
+  initialPrompt = '',
+  initialMode = ''
+} = {}) {
+  closeShellPopover();
+  closeWordActionPopover();
+  const st = store.getState();
+
+  openGeminiStudioModal({
+    initialPrompt,
+    initialMode,
+    onNavigateVerse: ({ book, chapter, verse }) => {
+      if (!book || !chapter) return;
+      navigateToBibleReference(
+        { book, chapter, verse: verse || 1 },
+        { recordHistory: true, originVerse: st.verse || 0 }
+      );
+    },
+    onToast: showToast
+  });
+}
+
 function openXrefsDialog({
   book = 0,
   chapter = 0,
@@ -1892,6 +1916,7 @@ function bindShellEvents() {
       onOpenPhotos: () => openPhotosDialog(),
       onOpenTimeline: () => openEventsDialog({ initialMode: 'timeline' }),
       onOpenVisualStudio: () => openVisualStudioDialog(),
+      onOpenGeminiAi: () => openGeminiAiDialog(),
       onOpenUnifiedSearch: (kind) => openUnifiedSearchDialog({ kind }),
       onOpenBibleSearch: () => openUnifiedSearchDialog({ kind: 'bible' }),
       onOpenDictTerms: () => {
@@ -2244,6 +2269,19 @@ async function bootstrap() {
   ensureWordActionStyles();
   ensureAllGeoLayersLoaded().catch(() => {});
   ensureAerialPhotosLoaded().catch(() => {});
+
+  registerGeminiAppBridge({
+    navigateToBible: (parsed) => navigateToBibleReference(parsed, { recordHistory: true }),
+    openMaps: (markerInfo, initialPlace, opts) => openMapsDialog(markerInfo, initialPlace, opts || {}),
+    openPhotos: (opts) => openPhotosDialog(opts || {}),
+    openPeople: (opts) => openPeopleDialog(opts || {}),
+    openEvents: (opts) => openEventsDialog(opts || {}),
+    openVisualStudio: (opts) => openVisualStudioDialog(opts || {}),
+    openXrefs: (opts) => openXrefsDialog(opts || {}),
+    openDictionaryTerm: (term, opts) => openTermInDictionary(term, opts || {}),
+    openCommentary: (opts) => openCommentaryFromSearch(opts || {}),
+    showToast
+  });
 
   appLogger.setContextProvider(() => {
     const st = store.getState();
