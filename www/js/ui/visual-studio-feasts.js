@@ -3,8 +3,7 @@ import { getBookName, formatReference } from '../core/canon.js';
 import { getAdapterForModule } from '../formats/format-registry.js';
 import {
   CANON_BOOK_GROUPS,
-  getBookGroupById,
-  normalizeWordKey
+  getBookGroupById
 } from '../formats/analytics-service.js';
 import { escapeHtml, formatIntBr } from './visual-studio-renderers.js';
 
@@ -73,7 +72,7 @@ const JEWISH_MONTHS = [
     num: 7, civilNum: 1, name: 'Tisri (Etanim)', modern: 'Set–Out', season: 'Outono',
     climate: 'Transição para o outono; primeiras nuvens',
     agri: 'Colheita de azeitonas; início da aragem', color: '#e11d48',
-    feasts: ['Trombetas (1)', 'Dia da Expiação (10)', 'Tabernáculos (15–21)'],
+    feasts: ['Trombetas (1)', 'Dia da Expiação (10)', 'Tabernáculos (15–21)', 'Oitavo Dia (22)'],
     ntFulfillment: 'Aponta para a volta de Cristo (trombeta), purificação definitiva (Hb 9) e habitação eterna de Deus com os homens (Ap 21:3).',
     events: 'Dedicação do Templo de Salomão (1Rs 8:2); leitura pública da Lei por Esdras (Ne 8:1–18); Jesus clama sobre a água viva (Jo 7:37).',
     ref: { book: 3, ch: 23, v: 24, label: 'Lv 23:24–43' },
@@ -131,12 +130,37 @@ const JEWISH_MONTHS = [
   }
 ];
 
-const FIVE_OFFERINGS = [
-  { name: 'Holocausto (Olah)', type: 'Voluntária', meaning: 'Consagração total a Deus e expiação geral (queimada por inteiro).', ref: { book: 3, ch: 1, v: 3, label: 'Lv 1' } },
-  { name: 'Oferta de Manjares (Minchah)', type: 'Voluntária', meaning: 'Gratidão e dedicação do fruto do trabalho (flor de farinha, azeite e incenso).', ref: { book: 3, ch: 2, v: 1, label: 'Lv 2' } },
-  { name: 'Oferta Pacífica (Shelamim)', type: 'Voluntária', meaning: 'Comunhão, ação de graças e refeição sagrada diante de Deus.', ref: { book: 3, ch: 3, v: 1, label: 'Lv 3' } },
-  { name: 'Oferta pelo Pecado (Chattat)', type: 'Obrigatória', meaning: 'Purificação de pecados involuntários e contaminação ritual.', ref: { book: 3, ch: 4, v: 2, label: 'Lv 4' } },
-  { name: 'Oferta pela Culpa (Asham)', type: 'Obrigatória', meaning: 'Restituição e reparação de danos contra Deus ou o próximo (+20%).', ref: { book: 3, ch: 5, v: 15, label: 'Lv 5–6' } }
+const FEAST_PERIOD_FILTERS = [
+  { id: 'all', label: 'Todas', color: '#2561a0' },
+  { id: 'weekly', label: 'Semanal', color: '#2563eb' },
+  { id: 'monthly', label: 'Mensal', color: '#0284c7' },
+  { id: 'annual', label: 'Anuais', color: '#059669' },
+  { id: 'multiyear', label: 'Plurianuais (7 / 50 anos)', color: '#7c3aed' }
+];
+
+const ALL_SACRED_TIMES = [
+  // SEMANAL
+  { period: 'weekly', freq: 'Semanal (7º dia)', color: '#2563eb', name: 'Sábado (Shabbat)', date: 'Sexta pôr do sol → Sábado pôr do sol', meaning: 'Descanso sagrado, memorial da Criação (Êx 20:11) e da libertação do Egito (Dt 5:15); aponta para o descanso em Cristo (Hb 4).', ref: { book: 3, ch: 23, v: 3, label: 'Lv 23:3' } },
+
+  // MENSAL
+  { period: 'monthly', freq: 'Mensal (1º dia do mês)', color: '#0284c7', name: 'Festa da Lua Nova (Rosh Chodesh)', date: '1º dia de cada mês lunar', meaning: 'Consagração do novo mês com toque de trombetas de prata e ofertas especiais; sombra das coisas futuras em Cristo (Cl 2:16).', ref: { book: 4, ch: 28, v: 11, label: 'Nm 28:11–15' } },
+
+  // ANUAIS (PRIMAVERA, OUTONO E PÓS-EXÍLICAS)
+  { period: 'annual', freq: 'Anual (Primavera)', color: '#059669', name: 'Páscoa (Pesach)', date: '14 de Nisã (ao entardecer)', meaning: 'Memorial do cordeiro pascal e do livramento da escravidão no Egito; cumprida na crucificação de Cristo (1Co 5:7).', ref: { book: 3, ch: 23, v: 5, label: 'Lv 23:5' } },
+  { period: 'annual', freq: 'Anual (Primavera • 7 dias)', color: '#059669', name: 'Festa dos Pães Asmos (Matzot)', date: '15–21 de Nisã (1ª peregrinação)', meaning: 'Sete dias sem fermento celebrando a saída apressada e a pureza de vida diante de Deus (1Co 5:8).', ref: { book: 3, ch: 23, v: 6, label: 'Lv 23:6–8' } },
+  { period: 'annual', freq: 'Anual (Primavera)', color: '#059669', name: 'Festa das Primícias (Bikkurim)', date: '16 de Nisã (dia após o sábado)', meaning: 'Apresentação do primeiro feixe da colheita de cevada; cumprida na Ressurreição de Jesus, primícias dos que dormem (1Co 15:20).', ref: { book: 3, ch: 23, v: 10, label: 'Lv 23:10–14' } },
+  { period: 'annual', freq: 'Anual (Suplementar)', color: '#10b981', name: 'Segunda Páscoa (Pesach Sheni)', date: '14 de Iar (2º mês)', meaning: 'Provisão misericordiosa para quem estivesse em viagem distante ou impuro no 1º mês poder celebrar a Páscoa.', ref: { book: 4, ch: 9, v: 10, label: 'Nm 9:10–11' } },
+  { period: 'annual', freq: 'Anual (Verão • 50º dia)', color: '#0d9488', name: 'Pentecostes / Semanas (Shavuot)', date: '6 de Sivã (2ª peregrinação)', meaning: 'Ação de graças pela colheita do trigo (50 dias após Primícias); cumprida no derramamento do Espírito Santo (At 2:1–4).', ref: { book: 3, ch: 23, v: 15, label: 'Lv 23:15–21' } },
+  { period: 'annual', freq: 'Anual (Outono)', color: '#e11d48', name: 'Festa das Trombetas (Yom Teruah)', date: '1 de Tisri (Ano Novo Civil)', meaning: 'Convocação solene com toque de shofar inaugurando o 7º mês; ecoa o toque da última trombeta na volta de Cristo (1Ts 4:16).', ref: { book: 3, ch: 23, v: 24, label: 'Lv 23:24–25' } },
+  { period: 'annual', freq: 'Anual (Outono)', color: '#e11d48', name: 'Dia da Expiação (Yom Kippur)', date: '10 de Tisri', meaning: 'Dia mais solene de jejum e purificação nacional no Santo dos Santos; cumprido de uma vez por todas pelo sangue de Cristo (Hb 9:12).', ref: { book: 3, ch: 23, v: 27, label: 'Lv 23:27–32' } },
+  { period: 'annual', freq: 'Anual (Outono • 7 dias)', color: '#e11d48', name: 'Festa dos Tabernáculos (Sukkot)', date: '15–21 de Tisri (3ª peregrinação)', meaning: 'Habitar em tendas lembrando o cuidado de Deus no deserto e celebrando a colheita final; aponta para Deus habitando com os homens (Ap 21:3).', ref: { book: 3, ch: 23, v: 34, label: 'Lv 23:34–43' } },
+  { period: 'annual', freq: 'Anual (Outono)', color: '#be123c', name: 'Oitavo Dia / Assembleia Solene', date: '22 de Tisri (Shemini Atzeret)', meaning: 'Encerramento festivo após os sete dias dos Tabernáculos; provável cenário do clamor de Jesus sobre rios de água viva (Jo 7:37).', ref: { book: 3, ch: 23, v: 36, label: 'Lv 23:36; Jo 7:37' } },
+  { period: 'annual', freq: 'Anual (Inverno • 8 dias)', color: '#4f46e5', name: 'Festa da Dedicação (Hanukkah)', date: '25 de Quisleu (pós-exílica)', meaning: 'Celebrava a purificação e rededicação do Templo (164 a.C.); mencionada no NT quando Jesus ensinou no pórtico de Salomão.', ref: { book: 43, ch: 10, v: 22, label: 'Jo 10:22–23' } },
+  { period: 'annual', freq: 'Anual (Inverno/Primavera)', color: '#0891b2', name: 'Festa de Purim (Sortes)', date: '14–15 de Adar (pós-exílica)', meaning: 'Instituída por Ester e Mardoqueu em memória do livramento providencial dos judeus no Império Persa.', ref: { book: 17, ch: 9, v: 20, label: 'Et 9:20–28' } },
+
+  // PLURIANUAIS (7 ANOS E 50 ANOS)
+  { period: 'multiyear', freq: 'A cada 7 anos', color: '#7c3aed', name: 'Ano Sabático (Shemitá)', date: '7º ano agrícola completo', meaning: 'Descanso obrigatório da terra (sem semear nem podar), remissão de dívidas entre israelitas, libertação de servos e leitura pública da Lei.', ref: { book: 3, ch: 25, v: 2, label: 'Lv 25:2–7; Dt 15:1' } },
+  { period: 'multiyear', freq: 'A cada 50 anos (7×7 + 1)', color: '#9333ea', name: 'Ano do Jubileu (Yovel)', date: '50º ano (proclamado em 10 de Tisri)', meaning: 'Toque da trombeta em toda a terra: liberdade a todos os habitantes, perdão de dívidas e devolução das terras às famílias originais; ecoa o "ano aceitável do Senhor" em Lc 4:19.', ref: { book: 3, ch: 25, v: 8, label: 'Lv 25:8–17' } }
 ];
 
 function polarToCartesian(cx, cy, r, angleDeg) {
@@ -190,10 +214,11 @@ export function renderFeastsTab(containerEl, { onNavigateVerse = null } = {}) {
   if (!containerEl) return () => {};
 
   let selectedMonthNum = 1;
-  let searchScopeType = 'group'; // 'all' | 'group' | 'book'
+  let activePeriodFilter = 'all';
+  let searchScopeType = 'group';
   let searchGroupId = 'pentateuch';
-  let searchBook = 2; // Êxodo
-  let searchMonthFilter = 1; // 0 = Todos os meses, 1..12 = mês específico
+  let searchBook = 2;
+  let searchMonthFilter = 1;
 
   let searching = false;
   let searchProgress = { done: 0, total: 1, percent: 0 };
@@ -336,10 +361,14 @@ export function renderFeastsTab(containerEl, { onNavigateVerse = null } = {}) {
       return `<option value="${b}" ${b === searchBook ? 'selected' : ''}>${escapeHtml(getBookName(b))}</option>`;
     }).join('');
 
+    const filteredTimes = ALL_SACRED_TIMES.filter(
+      (item) => activePeriodFilter === 'all' || item.period === activePeriodFilter
+    );
+
     containerEl.innerHTML = `
       <section class="vs-card">
         <div class="vs-card-head">
-          <span class="vs-card-title">Calendário Agrícola e Festas Judaicas (Lv 23)</span>
+          <span class="vs-card-title">Calendário Agrícola e Festas Bíblicas</span>
           <span style="font-size:11.5px;color:var(--text-muted);">toque num mês da roda</span>
         </div>
 
@@ -414,17 +443,26 @@ export function renderFeastsTab(containerEl, { onNavigateVerse = null } = {}) {
       </section>
 
       <section class="vs-card">
-        <div class="vs-card-title">Os 5 Sacrifícios e Ofertas de Levítico (Cap. 1–7)</div>
-        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px;">
-          ${FIVE_OFFERINGS.map((of) => `
-            <div style="padding:10px;border-radius:10px;border:1px solid var(--border,rgba(0,0,0,0.1));background:var(--bg-app,#f7f5f0);display:flex;flex-direction:column;gap:4px;">
+        <div class="vs-card-head">
+          <span class="vs-card-title">Todas as Datas Festivas e Ciclos Sagrados (${ALL_SACRED_TIMES.length})</span>
+        </div>
+        <div class="vs-seg-row">
+          ${FEAST_PERIOD_FILTERS.map((f) => {
+            const cnt = f.id === 'all' ? ALL_SACRED_TIMES.length : ALL_SACRED_TIMES.filter((x) => x.period === f.id).length;
+            return `<button type="button" class="vs-chip-btn${activePeriodFilter === f.id ? ' is-active' : ''}" data-feast-pfilter="${f.id}" style="padding:4px 9px;font-size:11.5px;">${escapeHtml(f.label)} (${cnt})</button>`;
+          }).join('')}
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(245px,1fr));gap:9px;">
+          ${filteredTimes.map((item) => `
+            <article style="padding:10px 11px;border-radius:10px;border:1px solid var(--border,rgba(0,0,0,0.1));border-left:4px solid ${item.color};background:var(--bg-app,#f7f5f0);display:flex;flex-direction:column;gap:4px;">
               <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
-                <strong style="font-size:13px;">${escapeHtml(of.name)}</strong>
-                <button type="button" class="vs-chip-btn" data-feast-jump="${of.ref.book}:${of.ref.ch}:${of.ref.v}" style="padding:2px 7px;font-size:11px;">${escapeHtml(of.ref.label)}</button>
+                <span style="font-size:10.5px;font-weight:800;text-transform:uppercase;color:${item.color};">${escapeHtml(item.freq)}</span>
+                <button type="button" class="vs-chip-btn is-active" data-feast-jump="${item.ref.book}:${item.ref.ch}:${item.ref.v}" style="padding:2px 7px;font-size:10.8px;">${escapeHtml(item.ref.label)}</button>
               </div>
-              <span style="font-size:11px;font-weight:700;color:var(--accent);">${escapeHtml(of.type)}</span>
-              <div style="font-size:12px;color:var(--text-muted);line-height:1.38;">${escapeHtml(of.meaning)}</div>
-            </div>
+              <strong style="font-size:13.6px;">${escapeHtml(item.name)}</strong>
+              <div style="font-size:11.5px;font-weight:700;color:var(--text-muted);">&#128197; ${escapeHtml(item.date)}</div>
+              <div style="font-size:12px;color:var(--text-muted);line-height:1.38;">${escapeHtml(item.meaning)}</div>
+            </article>
           `).join('')}
         </div>
       </section>
@@ -438,28 +476,21 @@ export function renderFeastsTab(containerEl, { onNavigateVerse = null } = {}) {
       });
     });
 
-    containerEl.querySelector('#vs-feast-s-month')?.addEventListener('change', (ev) => {
-      searchMonthFilter = Number(ev.target.value) || 0;
-    });
-    containerEl.querySelectorAll('[data-feast-stype]').forEach((btn) => {
+    containerEl.querySelectorAll('[data-feast-pfilter]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        searchScopeType = btn.getAttribute('data-feast-stype') || 'book';
+        activePeriodFilter = btn.getAttribute('data-feast-pfilter') || 'all';
         render();
       });
     });
-    containerEl.querySelector('#vs-feast-s-book')?.addEventListener('change', (ev) => {
-      searchBook = Number(ev.target.value) || 1;
+
+    containerEl.querySelector('#vs-feast-s-month')?.addEventListener('change', (ev) => { searchMonthFilter = Number(ev.target.value) || 0; });
+    containerEl.querySelectorAll('[data-feast-stype]').forEach((btn) => {
+      btn.addEventListener('click', () => { searchScopeType = btn.getAttribute('data-feast-stype') || 'book'; render(); });
     });
-    containerEl.querySelector('#vs-feast-s-group')?.addEventListener('change', (ev) => {
-      searchGroupId = ev.target.value || 'pentateuch';
-    });
-    containerEl.querySelector('#vs-feast-s-run')?.addEventListener('click', () => {
-      runCalendarSearch();
-    });
-    containerEl.querySelector('#vs-feast-s-cancel')?.addEventListener('click', () => {
-      cancelSearch();
-      render();
-    });
+    containerEl.querySelector('#vs-feast-s-book')?.addEventListener('change', (ev) => { searchBook = Number(ev.target.value) || 1; });
+    containerEl.querySelector('#vs-feast-s-group')?.addEventListener('change', (ev) => { searchGroupId = ev.target.value || 'pentateuch'; });
+    containerEl.querySelector('#vs-feast-s-run')?.addEventListener('click', () => runCalendarSearch());
+    containerEl.querySelector('#vs-feast-s-cancel')?.addEventListener('click', () => { cancelSearch(); render(); });
 
     containerEl.querySelectorAll('[data-feast-jump]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -472,8 +503,5 @@ export function renderFeastsTab(containerEl, { onNavigateVerse = null } = {}) {
   }
 
   render();
-  return () => {
-    destroyed = true;
-    cancelSearch();
-  };
+  return () => { destroyed = true; cancelSearch(); };
 }
