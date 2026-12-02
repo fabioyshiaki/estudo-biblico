@@ -581,7 +581,7 @@ function transformPlainTextSegments(html, transformFn) {
   return parts.join('');
 }
 
-function formatUcrtBody(rawBody, symbolsUsed) {
+function formatUcrtBody(rawBody, symbolsUsed, displayOpts) {
   let refCount = 0;
 
   // Protege entidades/símbolos literais da UCRT (&gt;, &lt;rp., &lt;rp, &lt;a., &lt;a, <rp., <rp, <a) antes de escapar HTML
@@ -604,10 +604,11 @@ function formatUcrtBody(rawBody, symbolsUsed) {
     .replace(/&lt;\/(?:b|strong)&gt;/gi, '</strong>')
     .replace(/&lt;br\s*\/?&gt;/gi, '<br>');
 
-  // Códigos Strong com prefixo (+S#, *S#, S#)
+  // Códigos Strong com prefixo (+S#, *S#, S#) — oculta integralmente quando showStrongs = false
   safe = safe.replace(
     /([+*]?S#)\s*&lt;ST&gt;([\s\S]*?)&lt;\/?ST&gt;/gi,
     (_, prefix, codeRaw) => {
+      if (!displayOpts.showStrongs) return '';
       const code = cleanSpaces(codeRaw);
       if (!code) return '';
       symbolsUsed.add(prefix.toUpperCase());
@@ -617,13 +618,14 @@ function formatUcrtBody(rawBody, symbolsUsed) {
 
   // Strong avulso <ST>...</st>
   safe = safe.replace(/&lt;ST&gt;([\s\S]*?)&lt;\/?ST&gt;/gi, (_, codeRaw) => {
+    if (!displayOpts.showStrongs) return '';
     const code = cleanSpaces(codeRaw);
     if (!code) return '';
     symbolsUsed.add('S#');
     return `<span class="ucrt-strong-wrap"><span class="v-strong ucrt-strong" dir="ltr" data-strong="${code}">${code}</span></span>`;
   });
 
-  // Referências com tags conhecidas (<VD>, <AV>, <BG>, <R>), aceitando combinações de símbolos antes da tag
+  // Referências com tags conhecidas (<VD>, <AV>, <BG>, <R>)
   const replaceRefTag = (tagName, tagModifier) => {
     const re = new RegExp(
       `((?:${UCRT_TAG_SYM_TOKEN}){0,5})\\s*&lt;${tagName}&gt;([\\s\\S]*?)&lt;\\/?${tagName}&gt;`,
@@ -662,14 +664,16 @@ function formatUcrtBody(rawBody, symbolsUsed) {
       return `${lead}${buildRefSpanHtml(symRaw || '', refText, '', symbolsUsed)}`;
     });
 
-    // Destaca códigos de Figuras de Linguagem (FS148, FS16, FS171G2)
+    // Códigos de Figuras de Linguagem (FS148, FS16, FS171G2)
     out = out.replace(/(^|[\s(;,])(FS\d+[A-Z0-9]*)\b/g, (_, lead, fsCode) => {
+      if (!displayOpts.showLexCodes) return lead;
       symbolsUsed.add('FS');
       return `${lead}<span class="ucrt-fs" title="Figura de Linguagem (Bullinger)">${fsCode}</span>`;
     });
 
-    // Destaca Números de Tópicos da UCRT (T1708, T1441, T123x)
+    // Números de Tópicos da UCRT (T1708, T1441, T123x)
     out = out.replace(/(^|[\s(;,])(T\d{1,5}x?)\b/g, (_, lead, topicCode) => {
+      if (!displayOpts.showLexCodes) return lead;
       symbolsUsed.add('T');
       if (topicCode.endsWith('x')) symbolsUsed.add('Tx');
       const title = topicCode.endsWith('x')
@@ -678,8 +682,9 @@ function formatUcrtBody(rawBody, symbolsUsed) {
       return `${lead}<span class="ucrt-topic" title="${title}">${topicCode}</span>`;
     });
 
-    // Destaca indicador F/L (First/Last em Isaías)
+    // Indicador F/L (First/Last em Isaías)
     out = out.replace(/(^|[\s(;,])(F\/L)(?=$|[\s.,;:()\]])/g, (_, lead, flCode) => {
+      if (!displayOpts.showLexCodes) return lead;
       symbolsUsed.add('F/L');
       return `${lead}<span class="ucrt-fl" title="First/Last — Unidade de Isaías (caps. 1–39 e 40–66)">${flCode}</span>`;
     });
@@ -687,7 +692,7 @@ function formatUcrtBody(rawBody, symbolsUsed) {
     return out;
   });
 
-  // Incorpora números/intervalos de continuação soltos logo após uma passagem (ex.: Jr 26 ; 35-36 / Jr 34 , 37-39, 52 / 2Cr 36:11-21 25)
+  // Incorpora números/intervalos de continuação soltos logo após uma passagem
   UCRT_CONT_TAIL_RE.lastIndex = 0;
   safe = safe.replace(UCRT_CONT_TAIL_RE, (_, p1, refVal, p3, inner, p5, tailRaw) => {
     const normTail = tailRaw
@@ -697,10 +702,11 @@ function formatUcrtBody(rawBody, symbolsUsed) {
     return `${p1}${refVal}${normTail}${p3}${inner}${normTail}${p5}`;
   });
 
-  // Destaca marcadores curtos g / h / n / mg logo após uma referência
+  // Marcadores curtos g / h / n / mg logo após uma referência
   safe = safe.replace(
     /(<span class="ucrt-ref\b[^>]*>[\s\S]*?<\/span>)\s+((?:g|h|n|mg)(?:\s*,\s*(?:g|h|n|mg))?)(?=$|[\s.,;:()\]])/g,
     (_, refSpan, flagsRaw) => {
+      if (!displayOpts.showLexCodes) return refSpan;
       const flags = flagsRaw.split(/\s*,\s*/).filter(Boolean);
       const renderedFlags = flags
         .map((f) => {
@@ -719,7 +725,12 @@ function formatUcrtBody(rawBody, symbolsUsed) {
     }
   );
 
-  // Detecta se a caixa é composta quase só por referências
+  // Limpa pontuações/parênteses vazios que possam restar ao ocultar Strong ou códigos
+  safe = safe
+    .replace(/\(\s*[,;]*\s*\)/g, '')
+    .replace(/\[\s*[,;]*\s*\]/g, '')
+    .replace(/(?:^|\s)[,;]\s*(?=[,;.])/g, ' ');
+
   const plainWithoutRefs = safe
     .replace(/<span class="ucrt-(?:ref|flag|topic|fl|fs)\b[\s\S]*?<\/span>/g, '')
     .replace(/<[^>]*>/g, '')
@@ -822,6 +833,12 @@ export function formatUcrtHtml(rawText, options = {}) {
 
   ensureUcrtStyles();
 
+  const displayOpts = {
+    showStrongs: options.showStrongs !== undefined ? Boolean(options.showStrongs) : true,
+    showLexCodes: options.showLexCodes !== false,
+    showFootnotes: options.showFootnotes !== false
+  };
+
   let working = source;
   const footnotes = Array.isArray(options.footnotes) ? options.footnotes : [];
   const footnoteLabels = Array.isArray(options.footnoteLabels) ? options.footnoteLabels : [];
@@ -871,7 +888,7 @@ export function formatUcrtHtml(rawText, options = {}) {
       continue;
     }
 
-    const formatted = formatUcrtBody(boxInner, symbolsUsed);
+    const formatted = formatUcrtBody(boxInner, symbolsUsed, displayOpts);
     if (!keyword && !formatted.html) continue;
 
     if (keyword) {
@@ -903,7 +920,7 @@ export function formatUcrtHtml(rawText, options = {}) {
     } else if (isChronologyText(leftoverRaw)) {
       chronos.push(cleanSpaces(leftoverRaw).replace(/\.$/, ''));
     } else {
-      const leftoverFormatted = formatUcrtBody(leftoverRaw, symbolsUsed);
+      const leftoverFormatted = formatUcrtBody(leftoverRaw, symbolsUsed, displayOpts);
       if (leftoverFormatted.html) {
         boxCards.push(
           `<div class="ucrt-box"><div class="ucrt-box-plain">${leftoverFormatted.html}</div></div>`
@@ -912,9 +929,9 @@ export function formatUcrtHtml(rawText, options = {}) {
     }
   }
 
-  // 4. Adiciona botão interativo "Símbolos" se houver símbolos/cronologia no versículo
+  // 4. Adiciona botão interativo "Símbolos" se notas estiverem ativas
   let legendToken = '';
-  const legendText = buildLegendText(symbolsUsed, chronos.length > 0);
+  const legendText = displayOpts.showFootnotes ? buildLegendText(symbolsUsed, chronos.length > 0) : '';
   if (legendText) {
     const idx = footnotes.length;
     footnotes.push(legendText);
