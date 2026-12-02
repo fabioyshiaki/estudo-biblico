@@ -1,6 +1,6 @@
 /* ============================================================================
-   MÓDULO EXEGESE — Design System Editorial v3 (Bancada + Catálogo & Etiquetas)
-   Geometria padronizada: 6px (tags), 7px (micro-chips), 8px (controles), 10px (cards)
+   MÓDULO EXEGESE — Catálogo & Etiquetas (Design System Editorial v3)
+   Geometria padronizada: 6px (tags), 7px (checkboxes), 8px (controles), 10px (cards)
    ============================================================================ */
 
 .exg-overlay {
@@ -16,7 +16,7 @@
 }
 
 /* ============================================================================
-   1. CABEÇALHO DO MÓDULO EXEGESE
+   1. CABEÇALHO DO MÓDULO
    ============================================================================ */
 .exg-header {
   display: flex;
@@ -70,27 +70,16 @@
   flex-shrink: 0;
 }
 
-.exg-mode-switch {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  padding: 3px;
-  border-radius: var(--v3-radius-ctrl, 8px);
-  border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
-  background: var(--bg-app, #f5f1e8);
-}
-
-.exg-mode-btn {
+.exg-help-pill {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
-  min-height: 32px;
-  padding: 4px 12px;
-  border: 0;
-  border-radius: var(--v3-radius-tag, 6px);
-  background: transparent;
-  color: var(--text-muted, #5a616a);
+  min-height: 34px;
+  padding: 4px 13px;
+  border-radius: var(--v3-radius-ctrl, 8px);
+  border: 1px solid var(--accent, #274c77);
+  background: var(--accent, #274c77);
+  color: var(--accent-text, #ffffff);
   font-family: var(--font-ui, system-ui, sans-serif);
   font-size: 13.5px;
   font-weight: 600;
@@ -98,320 +87,8 @@
   white-space: nowrap;
 }
 
-.exg-mode-btn.is-active {
-  background: var(--accent, #274c77);
-  color: var(--accent-text, #ffffff);
-}
-
 /* ============================================================================
-   2. ÁREA PRINCIPAL DA BANCADA (DIVISÃO PAISAGEM / RETRATO + INVERSÃO DE LADOS)
-   ============================================================================ */
-.exg-workbench-shell {
-  flex: 1 1 auto;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-
-.exg-wb-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
-  padding: 7px 14px;
-  background: var(--bg-surface, #fbf9f4);
-  border-bottom: 1px solid var(--border, rgba(31, 35, 40, 0.12));
-  flex-shrink: 0;
-}
-
-.exg-wb-group {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
-.exg-ctrl-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  min-height: var(--v3-main-chip-h, 34px);
-  padding: 5px 11px;
-  border-radius: var(--v3-radius-ctrl, 8px);
-  border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
-  background: var(--bg-app, #f5f1e8);
-  color: var(--text-main, #1f2328);
-  font-family: var(--font-ui, system-ui, sans-serif);
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.exg-ctrl-btn.is-active {
-  background: var(--accent, #274c77);
-  border-color: var(--accent, #274c77);
-  color: var(--accent-text, #ffffff);
-}
-
-.exg-ctrl-btn:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-
-.exg-split-container {
-  --exg-pane-a: 52%;
-  --exg-pane-b: 48%;
-  flex: 1 1 auto;
-  min-height: 0;
-  display: flex;
-  flex-direction: row;
-  overflow: hidden;
-  background: var(--border, rgba(31, 35, 40, 0.12));
-  gap: 1px;
-}
-
-.exg-split-container.is-vertical {
-  flex-direction: column;
-}
-
-.exg-split-container.is-swapped:not(.is-vertical) {
-  flex-direction: row-reverse;
-}
-
-.exg-split-container.is-swapped.is-vertical {
-  flex-direction: column-reverse;
-}
-
-.exg-pane {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-  background: var(--bg-app, #f5f1e8);
-  overflow: hidden;
-}
-
-.exg-split-container:not(.is-vertical) > .exg-pane--bible {
-  flex: 0 0 calc(var(--exg-pane-a) - 0.5px);
-}
-
-.exg-split-container:not(.is-vertical) > .exg-pane--dict {
-  flex: 1 1 calc(var(--exg-pane-b) - 0.5px);
-}
-
-.exg-split-container.is-vertical > .exg-pane--bible {
-  flex: 0 0 calc(var(--exg-pane-a) - 0.5px);
-}
-
-.exg-split-container.is-vertical > .exg-pane--dict {
-  flex: 1 1 calc(var(--exg-pane-b) - 0.5px);
-}
-
-.exg-split-container.is-focus-bible > .exg-pane--bible,
-.exg-split-container.is-focus-dict > .exg-pane--dict {
-  flex: 1 1 100% !important;
-}
-
-.exg-split-container.is-focus-bible > .exg-pane--dict,
-.exg-split-container.is-focus-dict > .exg-pane--bible {
-  display: none !important;
-}
-
-.exg-pane-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  flex-wrap: wrap;
-  padding: 7px 12px;
-  background: var(--bg-surface, #fbf9f4);
-  border-bottom: 1px solid var(--border, rgba(31, 35, 40, 0.12));
-  flex-shrink: 0;
-}
-
-.exg-pane-scroll {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 14px 16px 36px;
-  -webkit-overflow-scrolling: touch;
-}
-
-/* ============================================================================
-   3. FAIXA DE INSPEÇÃO DO TOKEN (RAIO-X DA PALAVRA)
-   ============================================================================ */
-.exg-inspector-box {
-  padding: 9px 12px;
-  background: var(--bg-surface, #fbf9f4);
-  border-bottom: 1px solid var(--border, rgba(31, 35, 40, 0.12));
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  flex-shrink: 0;
-}
-
-.exg-inspector-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.exg-inspector-word {
-  font-family: var(--font-serif, Georgia, serif);
-  font-size: 17px;
-  font-weight: 700;
-  color: var(--text-main, #1f2328);
-}
-
-.exg-inspector-ref {
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--text-muted, #5a616a);
-}
-
-.exg-token-chips {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 5px;
-}
-
-.exg-token-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-height: var(--v3-sub-chip-h, 28px);
-  padding: 3px 9px;
-  border-radius: var(--v3-radius-sub, 7px);
-  border: 1px solid var(--border, rgba(31, 35, 40, 0.16));
-  background: var(--bg-app, #f5f1e8);
-  color: var(--text-main, #1f2328);
-  font-size: 12.5px;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.exg-token-chip.is-active {
-  background: var(--accent, #274c77);
-  border-color: var(--accent, #274c77);
-  color: var(--accent-text, #ffffff);
-}
-
-.exg-token-chip-kind {
-  font-size: 10.5px;
-  font-weight: 600;
-  opacity: 0.78;
-  text-transform: uppercase;
-}
-
-.exg-hits-strip {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  overflow-x: auto;
-  padding: 7px 12px;
-  background: var(--bg-subtle, #ebe5d8);
-  border-bottom: 1px solid var(--border, rgba(31, 35, 40, 0.12));
-  flex-shrink: 0;
-  scrollbar-width: none;
-  -webkit-overflow-scrolling: touch;
-}
-
-.exg-hits-strip::-webkit-scrollbar {
-  display: none;
-}
-
-.exg-hit-dict-chip {
-  display: inline-flex;
-  align-items: center;
-  flex-shrink: 0;
-  gap: 5px;
-  min-height: 30px;
-  padding: 4px 10px;
-  border-radius: var(--v3-radius-sub, 7px);
-  border: 1px solid var(--border, rgba(31, 35, 40, 0.16));
-  background: var(--bg-surface, #fbf9f4);
-  color: var(--text-main, #1f2328);
-  font-size: 12.5px;
-  font-weight: 600;
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.exg-hit-dict-chip.is-active {
-  background: var(--accent, #274c77);
-  border-color: var(--accent, #274c77);
-  color: var(--accent-text, #ffffff);
-}
-
-/* ============================================================================
-   4. TEXTO BÍBLICO E VERBETES DENTRO DA BANCADA EXEGÉTICA
-   ============================================================================ */
-.exg-verse-row {
-  padding: 7px 9px;
-  border-radius: var(--v3-radius-ctrl, 8px);
-  font-family: var(--reader-font-family, var(--font-serif));
-  font-size: var(--reader-font-size, 19px);
-  line-height: var(--reader-line-height, 1.72);
-  color: var(--text-main, #1f2328);
-  cursor: pointer;
-}
-
-.exg-verse-row.is-active {
-  background: var(--accent-soft, rgba(39, 76, 119, 0.1));
-}
-
-.exg-verse-row .verse-num {
-  font-family: var(--font-ui, system-ui, sans-serif);
-  font-size: 0.68em;
-  font-weight: 700;
-  color: var(--accent, #274c77);
-  vertical-align: super;
-  margin-right: 6px;
-}
-
-.exg-dict-card {
-  font-family: var(--reader-font-family, var(--font-serif));
-  font-size: var(--reader-font-size, 19px);
-  line-height: var(--reader-line-height, 1.72);
-  color: var(--text-main, #1f2328);
-}
-
-.exg-dict-card *:not(.dct-link):not(.bref-link):not(sup):not(sub):not(heb):not(code):not(h1):not(h2):not(h3) {
-  font-size: inherit !important;
-  line-height: inherit !important;
-  font-family: inherit !important;
-}
-
-.exg-dict-head {
-  padding-bottom: 10px;
-  margin-bottom: 12px;
-  border-bottom: 1px solid var(--border, rgba(31, 35, 40, 0.12));
-}
-
-.exg-dict-mod {
-  font-family: var(--font-ui, system-ui, sans-serif);
-  font-size: 13px !important;
-  font-weight: 600;
-  color: var(--text-muted, #5a616a);
-}
-
-.exg-dict-word {
-  margin: 3px 0 0;
-  font-family: var(--font-serif, Georgia, serif) !important;
-  font-size: 24px !important;
-  font-weight: 700;
-  color: var(--text-main, #1f2328);
-}
-
-/* ============================================================================
-   5. SUBMODO CATÁLOGO & ETIQUETAS (FILTROS, CARTÕES, EDITOR MANUAL, PRIORIDADES)
+   2. ÁREA DE ROLAGEM DO CATÁLOGO E ABAS (DICIONÁRIOS / BÍBLIAS)
    ============================================================================ */
 .exg-cat-scroll {
   flex: 1 1 auto;
@@ -427,17 +104,79 @@
 .exg-cat-subtabs {
   display: flex;
   align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* ============================================================================
+   3. FILTROS POR CAIXINHAS DE MARCAR AGRUPADAS POR CATEGORIA
+   ============================================================================ */
+.exg-filter-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.exg-filter-group {
+  padding: 10px 12px;
+  border-radius: var(--v3-radius-ctrl, 8px);
+  border: 1px solid var(--border, rgba(31, 35, 40, 0.12));
+  background: var(--bg-app, #f5f1e8);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.exg-filter-group-title {
+  font-size: 11.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted, #5a616a);
+}
+
+.exg-chk-list {
+  display: flex;
+  flex-wrap: wrap;
   gap: 6px;
-  overflow-x: auto;
-  padding-bottom: 2px;
-  scrollbar-width: none;
-  -webkit-overflow-scrolling: touch;
 }
 
-.exg-cat-subtabs::-webkit-scrollbar {
-  display: none;
+.exg-chk-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 4px 10px;
+  border-radius: var(--v3-radius-sub, 7px);
+  border: 1px solid var(--border, rgba(31, 35, 40, 0.15));
+  background: var(--bg-surface, #fbf9f4);
+  color: var(--text-main, #1f2328);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.25;
+  cursor: pointer;
+  user-select: none;
+  transition: border-color 0.12s ease, background-color 0.12s ease;
 }
 
+.exg-chk-pill.is-checked {
+  border-color: var(--accent, #274c77);
+  background: var(--accent-soft, rgba(39, 76, 119, 0.11));
+  color: var(--accent, #274c77);
+}
+
+.exg-chk-pill input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--accent, #274c77);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+/* ============================================================================
+   4. GRADE DE MÓDULOS E ETIQUETAS DE COR ÚNICA
+   ============================================================================ */
 .exg-mod-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
@@ -484,34 +223,18 @@
   gap: 5px;
 }
 
+/* Etiquetas padronizadas em uma única cor em todos os 4 temas */
 .exg-cap-tag {
   display: inline-flex;
   align-items: center;
-  padding: 2px 7px;
+  padding: 2px 8px;
   border-radius: var(--v3-radius-tag, 6px);
-  border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
-  background: var(--bg-app, #f5f1e8);
-  color: var(--text-main, #1f2328);
-  font-size: 11.8px;
+  border: 1px solid var(--border, rgba(31, 35, 40, 0.12));
+  background: var(--accent-soft, rgba(39, 76, 119, 0.1));
+  color: var(--accent, #274c77);
+  font-size: 12px;
   font-weight: 600;
   line-height: 1.3;
-}
-
-.exg-cap-tag--accent {
-  background: var(--accent-soft, rgba(39, 76, 119, 0.11));
-  color: var(--accent, #274c77);
-  border-color: transparent;
-}
-
-.exg-cap-tag--warn {
-  background: rgba(180, 102, 20, 0.12);
-  color: #94520c;
-  border-color: transparent;
-}
-
-:root[data-theme="dark"] .exg-cap-tag--warn {
-  background: rgba(235, 168, 82, 0.16);
-  color: #f0b86c;
 }
 
 .exg-mod-actions {
@@ -523,7 +246,9 @@
   padding-top: 4px;
 }
 
-/* Editor manual de etiquetas do módulo */
+/* ============================================================================
+   5. EDITOR MANUAL DE ETIQUETAS E AMOSTRA REAL
+   ============================================================================ */
 .exg-editor-card {
   padding: 15px 16px;
   border-radius: var(--v3-radius-card, 10px);
@@ -565,30 +290,4 @@
 .exg-sample-line:last-child {
   padding-bottom: 0;
   border-bottom: 0;
-}
-
-/* Linhas de prioridade e conjuntos salvos */
-.exg-prio-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 9px 12px;
-  border-radius: var(--v3-radius-ctrl, 8px);
-  border: 1px solid var(--border, rgba(31, 35, 40, 0.12));
-  background: var(--bg-app, #f5f1e8);
-}
-
-.exg-prio-rank {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 24px;
-  height: 24px;
-  border-radius: var(--v3-radius-tag, 6px);
-  background: var(--accent, #274c77);
-  color: var(--accent-text, #ffffff);
-  font-size: 12px;
-  font-weight: 700;
-  flex-shrink: 0;
 }
