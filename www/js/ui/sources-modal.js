@@ -3,10 +3,49 @@ import { store } from '../core/store.js';
 import { eventBus, EVENTS } from '../core/events.js';
 import { appLogger } from '../core/logger.js';
 import {
+  setActiveWorkspace,
+  setWorkspaceScroll,
+  patchWorkspaceState,
+  flushWorkspaceState
+} from '../core/workspace-state.js';
+import {
   resolvePeopleDbPath,
   setPeopleDbPath,
-  clearPeopleCache
+  clearPeopleCache,
+  getPeopleDatasetInfo
 } from '../formats/people-service.js';
+import { getEventsDatasetInfo } from '../formats/events-service.js';
+import { getXrefDatasetInfo } from '../formats/xref-service.js';
+import { getBiblePlacesStats } from '../formats/map-gazetteer.js';
+import {
+  getGeoLayersStats,
+  getOfflinePackagesStatus,
+  clearAllOfflineGeoData
+} from '../formats/geo-layers-service.js';
+import { getAerialPhotosStats } from '../formats/aerial-photos-service.js';
+import {
+  isMapReaderAvailable,
+  getMapDirectory,
+  pickMapDirectory,
+  setMapDirectory,
+  clearMapServiceCache
+} from '../formats/map-service.js';
+import {
+  FREE_TIER_MODELS,
+  getGeminiConfig,
+  updateGeminiConfig,
+  hasGeminiApiKey,
+  getDailyUsageSnapshot
+} from '../ai/gemini-config.js';
+import { testGeminiConnection } from '../ai/gemini-client.js';
+import {
+  listSavedAiSessions,
+  deleteSavedAiSession
+} from '../ai/gemini-orchestrator.js';
+import {
+  loadUnifiedHistory,
+  clearUnifiedHistory
+} from './unified-search-config.js';
 import { openModalShell } from './nav-modal.js';
 
 function escapeHtml(str) {
@@ -134,16 +173,41 @@ function resolveInitialKind(initialKind) {
   return 'bible';
 }
 
+function normalizeSettingsTab(rawTab) {
+  if (rawTab === 'logs' || rawTab === 'system') return 'system';
+  if (rawTab === 'reading' || rawTab === 'sources' || rawTab === 'gemini' || rawTab === 'data') {
+    return rawTab;
+  }
+  return 'sources';
+}
+
 export function openSettingsModal({ initialTab = 'sources', initialKind = null } = {}) {
-  let activeTab = initialTab;
+  let activeTab = normalizeSettingsTab(initialTab);
   let browserKind = resolveInitialKind(initialKind);
   let browserOpen = false;
   let browserRoots = [];
   let browserDir = null;
   let recursiveFlag = false;
   let busy = false;
+  let reindexing = false;
+
+  // Estado de Mapas/Fotos dentro da aba Fontes
+  let mapDirPath = '';
+  let mapDirLoaded = false;
+
+  // Estado da aba IA Gemini
+  let showKeyPlain = false;
+  let isTestingKey = false;
+  let testResultMsg = '';
+
+  // Estado da aba Dados & Offline
+  let offlineStatus = null;
+  let offlineStatusLoaded = false;
+  let clearingOffline = false;
+
+  // Estado da aba Sistema / Logs
   let logFilter = 'all'; // 'all' | 'error' | 'warn'
-  let logVersionFilter = 'all'; // 'all' | '1.0.x' | '__legacy__'
+  let logVersionFilter = 'all';
   let checkingLogs = false;
   let showVersionHistory = false;
   let peopleDbPath = resolvePeopleDbPath();
@@ -154,21 +218,63 @@ export function openSettingsModal({ initialTab = 'sources', initialKind = null }
   const modal = openModalShell({
     title: 'Configurações',
     tabsHtml: `
-      <button type="button" class="modal-tab ${activeTab === 'sources' ? 'active' : ''}" data-cfg-tab="sources">Fontes</button>
       <button type="button" class="modal-tab ${activeTab === 'reading' ? 'active' : ''}" data-cfg-tab="reading">Leitura</button>
-      <button type="button" class="modal-tab ${activeTab === 'logs' ? 'active' : ''}" data-cfg-tab="logs" id="cfg-tab-logs">Logs${errLabel}</button>
+      <button type="button" class="modal-tab ${activeTab === 'sources' ? 'active' : ''}" data-cfg-tab="sources">Fontes</button>
+      <button type="button" class="modal-tab ${activeTab === 'gemini' ? 'active' : ''}" data-cfg-tab="gemini">IA Gemini</button>
+      <button type="button" class="modal-tab ${activeTab === 'data' ? 'active' : ''}" data-cfg-tab="data">Dados &amp; Offline</button>
+      <button type="button" class="modal-tab ${activeTab === 'system' ? 'active' : ''}" data-cfg-tab="system" id="cfg-tab-system">Sistema${errLabel}</button>
     `
   });
   if (!modal || !modal.body) return;
 
+  function isModalOpen() {
+    return Boolean(modal && modal.sheet && modal.sheet.isConnected);
+  }
+
   function syncTabs() {
     modal.sheet.querySelectorAll('[data-cfg-tab]').forEach((btn) => {
-      btn.classList.toggle('active', btn.dataset.cfgTab === activeTab);
+      const isAct = btn.dataset.cfgTab === activeTab;
+      btn.classList.toggle('active', isAct);
+      if (isAct && typeof btn.scrollIntoView === 'function') {
+        window.requestAnimationFrame(() => {
+          btn.scrollIntoView({ behavior: 'auto', inline: 'center', block: 'nearest' });
+        });
+      }
     });
-    const logTabBtn = modal.sheet.querySelector('#cfg-tab-logs');
-    if (logTabBtn) {
+    const sysTabBtn = modal.sheet.querySelector('#cfg-tab-system');
+    if (sysTabBtn) {
       const st = appLogger.getStats();
-      logTabBtn.textContent = st.errors > 0 ? `Logs (${st.errors})` : 'Logs';
+      sysTabBtn.textContent = st.errors > 0 ? `Sistema (${st.errors})` : 'Sistema';
+    }
+  }
+
+  async function ensureMapDirLoaded() {
+    if (mapDirLoaded || !isMapReaderAvailable()) return;
+    mapDirLoaded = true;
+    try {
+      const info = await getMapDirectory();
+      if (!isModalOpen()) return;
+      mapDirPath = (info && info.path) || '';
+      if (activeTab === 'sources' && !browserOpen) {
+        renderSourcesTab();
+      }
+    } catch (err) {
+      mapDirPath = '';
+    }
+  }
+
+  async function ensureOfflineStatusLoaded(force = false) {
+    if (offlineStatusLoaded && !force) return;
+    offlineStatusLoaded = true;
+    try {
+      const res = await getOfflinePackagesStatus();
+      if (!isModalOpen()) return;
+      offlineStatus = res || null;
+      if (activeTab === 'data') {
+        renderDataTab();
+      }
+    } catch (err) {
+      offlineStatus = null;
     }
   }
 
@@ -195,7 +301,7 @@ export function openSettingsModal({ initialTab = 'sources', initialKind = null }
       eventBus.emit(EVENTS.TOAST, err.message || 'Não foi possível abrir a pasta.');
     } finally {
       busy = false;
-      renderCurrentTab();
+      if (isModalOpen()) renderCurrentTab();
     }
   }
 
@@ -214,9 +320,7 @@ export function openSettingsModal({ initialTab = 'sources', initialKind = null }
 
         const pCount = Number(res && res.peopleCount) || 0;
         const tCount = Number(res && res.treesCount) || 0;
-        const statsMsg = pCount > 0
-          ? ` (${pCount} pessoas • ${tCount} árvores)`
-          : '';
+        const statsMsg = pCount > 0 ? ` (${pCount} pessoas • ${tCount} árvores)` : '';
         eventBus.emit(EVENTS.TOAST, `Banco de pessoas ativado em modo somente leitura${statsMsg}.`);
         browserOpen = false;
         return;
@@ -240,11 +344,173 @@ export function openSettingsModal({ initialTab = 'sources', initialKind = null }
       eventBus.emit(EVENTS.TOAST, err.message || 'Falha ao adicionar fonte.');
     } finally {
       busy = false;
-      renderCurrentTab();
+      if (isModalOpen()) renderCurrentTab();
     }
   }
 
+  // ==========================================================================
+  // ABA 1: LEITURA
+  // ==========================================================================
+  function renderReadingTab() {
+    const prefs = store.getPrefs();
+    const sortBy = prefs.bibleSortBy === 'title' ? 'title' : 'abbr';
+    const curLineHeight = Number(prefs.lineHeight) || 1.72;
+    const showBookIntro = prefs.showBookIntro !== false;
+    const showVerseBadges = prefs.showVerseBadges !== false;
+
+    const themes = [
+      { id: 'paper', label: 'Papel' },
+      { id: 'light', label: 'Claro' },
+      { id: 'sepia', label: 'Sépia' },
+      { id: 'dark', label: 'Noturno' }
+    ];
+
+    const lineHeights = [
+      { val: 1.55, label: 'Compacto' },
+      { val: 1.72, label: 'Confortável' },
+      { val: 1.95, label: 'Amplo' }
+    ];
+
+    const isLhSelected = (v) => Math.abs(curLineHeight - v) < 0.08;
+
+    modal.body.innerHTML = `
+      <div class="settings-card">
+        <div class="row-title">Tema de leitura</div>
+        <div class="theme-grid">
+          ${themes.map((t) => `
+            <button type="button" class="theme-chip ${prefs.theme === t.id ? 'active' : ''}" data-set-theme="${t.id}">
+              ${t.label}
+            </button>
+          `).join('')}
+        </div>
+      </div>
+
+      <div class="settings-card">
+        <div class="section-label">Tipografia e proporção</div>
+        <div class="setting-row">
+          <span>Tamanho da fonte (${prefs.fontSize}px)</span>
+          <div class="browser-actions" style="margin: 0;">
+            <button type="button" class="secondary-btn" id="btn-font-dec">A-</button>
+            <button type="button" class="secondary-btn" id="btn-font-inc">A+</button>
+          </div>
+        </div>
+        <div class="setting-row">
+          <span>Família da fonte</span>
+          <div class="browser-actions" style="margin: 0;">
+            <button type="button" class="${prefs.fontFamily === 'serif' ? 'primary-btn' : 'secondary-btn'}" data-set-font="serif">Serifa</button>
+            <button type="button" class="${prefs.fontFamily === 'sans' ? 'primary-btn' : 'secondary-btn'}" data-set-font="sans">Sem serifa</button>
+          </div>
+        </div>
+        <div class="setting-row">
+          <span>Espaçamento entre linhas</span>
+          <div class="browser-actions" style="margin: 0;">
+            ${lineHeights.map((lh) => `
+              <button type="button" class="${isLhSelected(lh.val) ? 'primary-btn' : 'secondary-btn'}" data-set-lh="${lh.val}">
+                ${lh.label}
+              </button>
+            `).join('')}
+          </div>
+        </div>
+        <div class="setting-row">
+          <label for="chk-justify">Texto justificado</label>
+          <input type="checkbox" id="chk-justify" ${prefs.justifyText ? 'checked' : ''} />
+        </div>
+      </div>
+
+      <div class="settings-card">
+        <div class="section-label">Estudo e exibição do texto</div>
+        <div class="setting-row">
+          <span>Organizar módulos por</span>
+          <div class="browser-actions" style="margin: 0;">
+            <button type="button" class="${sortBy === 'abbr' ? 'primary-btn' : 'secondary-btn'}" data-set-bible-sort="abbr">Abreviação</button>
+            <button type="button" class="${sortBy === 'title' ? 'primary-btn' : 'secondary-btn'}" data-set-bible-sort="title">Descrição</button>
+          </div>
+        </div>
+        <div class="setting-row">
+          <label for="chk-strongs">Exibir códigos Strong (quando disponível)</label>
+          <input type="checkbox" id="chk-strongs" ${prefs.showStrongs ? 'checked' : ''} />
+        </div>
+        <div class="setting-row">
+          <label for="chk-morph">Exibir morfologia (quando disponível)</label>
+          <input type="checkbox" id="chk-morph" ${prefs.showMorph ? 'checked' : ''} />
+        </div>
+        <div class="setting-row">
+          <label for="chk-book-intro">Exibir Ficha Introdutória do Livro no cap. 1</label>
+          <input type="checkbox" id="chk-book-intro" ${showBookIntro ? 'checked' : ''} />
+        </div>
+        <div class="setting-row">
+          <label for="chk-verse-badges">Exibir selos no final do versículo (Ref., Mapa, Pessoas, Eventos)</label>
+          <input type="checkbox" id="chk-verse-badges" ${showVerseBadges ? 'checked' : ''} />
+        </div>
+      </div>
+    `;
+
+    modal.body.querySelectorAll('[data-set-theme]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        store.updatePrefs({ theme: btn.dataset.setTheme });
+        renderReadingTab();
+      });
+    });
+
+    modal.body.querySelectorAll('[data-set-bible-sort]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        store.updatePrefs({ bibleSortBy: btn.dataset.setBibleSort });
+        renderReadingTab();
+      });
+    });
+
+    modal.body.querySelector('#btn-font-dec')?.addEventListener('click', () => {
+      store.updatePrefs({ fontSize: Math.max(14, prefs.fontSize - 1) });
+      renderReadingTab();
+    });
+
+    modal.body.querySelector('#btn-font-inc')?.addEventListener('click', () => {
+      store.updatePrefs({ fontSize: Math.min(32, prefs.fontSize + 1) });
+      renderReadingTab();
+    });
+
+    modal.body.querySelectorAll('[data-set-font]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        store.updatePrefs({ fontFamily: btn.dataset.setFont });
+        renderReadingTab();
+      });
+    });
+
+    modal.body.querySelectorAll('[data-set-lh]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextLh = Number(btn.dataset.setLh) || 1.72;
+        store.updatePrefs({ lineHeight: nextLh });
+        renderReadingTab();
+      });
+    });
+
+    modal.body.querySelector('#chk-justify')?.addEventListener('change', (ev) => {
+      store.updatePrefs({ justifyText: Boolean(ev.target.checked) });
+    });
+
+    modal.body.querySelector('#chk-strongs')?.addEventListener('change', (ev) => {
+      store.updatePrefs({ showStrongs: Boolean(ev.target.checked) });
+    });
+
+    modal.body.querySelector('#chk-morph')?.addEventListener('change', (ev) => {
+      store.updatePrefs({ showMorph: Boolean(ev.target.checked) });
+    });
+
+    modal.body.querySelector('#chk-book-intro')?.addEventListener('change', (ev) => {
+      store.updatePrefs({ showBookIntro: Boolean(ev.target.checked) });
+    });
+
+    modal.body.querySelector('#chk-verse-badges')?.addEventListener('change', (ev) => {
+      store.updatePrefs({ showVerseBadges: Boolean(ev.target.checked) });
+    });
+  }
+
+  // ==========================================================================
+  // ABA 2: FONTES (Bíblias, Comentários, Dicionários, Pessoas, Mapas/Fotos)
+  // ==========================================================================
   function renderSourcesTab() {
+    ensureMapDirLoaded();
+
     const state = store.getState();
     const isNative = nativeBridge.isNative();
     const meta = getKindMeta(browserKind);
@@ -256,7 +522,7 @@ export function openSettingsModal({ initialTab = 'sources', initialKind = null }
         <div class="settings-card">
           <div class="row-title">Permissão de acesso aos arquivos</div>
           <p class="row-sub" style="margin: 6px 0 12px;">
-            Necessária apenas para abrir suas Bíblias, Comentários, Dicionários e banco de Pessoas diretamente em modo somente leitura, sem duplicar arquivos.
+            Necessária apenas para abrir suas Bíblias, Comentários, Dicionários, Mapas e banco de Pessoas diretamente em modo somente leitura, sem duplicar arquivos.
           </p>
           <div class="browser-actions">
             <button type="button" class="primary-btn" id="btn-req-perm">Conceder permissão</button>
@@ -287,6 +553,7 @@ export function openSettingsModal({ initialTab = 'sources', initialKind = null }
           </button>
           ${browserOpen ? `<button type="button" class="secondary-btn" id="btn-close-browser" ${busy ? 'disabled' : ''}>Fechar</button>` : ''}
           ${state.sources.length ? `<button type="button" class="secondary-btn" id="btn-refresh-sources" ${busy ? 'disabled' : ''}>Reverificar</button>` : ''}
+          ${isNative ? `<button type="button" class="secondary-btn" id="btn-reindex-search" ${reindexing ? 'disabled' : ''}>${reindexing ? 'Reindexando...' : 'Reindexar busca'}</button>` : ''}
         </div>
       </div>
     `);
@@ -351,15 +618,43 @@ export function openSettingsModal({ initialTab = 'sources', initialKind = null }
       `);
     }
 
+    if (isMapReaderAvailable()) {
+      parts.push(`
+        <div class="settings-card">
+          <div class="row-title">Pasta de Mapas e Fotos (.bok.mybible)</div>
+          <p class="row-sub" style="margin: 4px 0 10px;">
+            Usada por Mapas e Atlas e pelas coleções locais de Fotos e Ilustrações.
+          </p>
+          <div class="browser-path">${escapeHtml(mapDirPath || 'Nenhuma pasta configurada')}</div>
+          <div class="browser-actions">
+            <button type="button" class="primary-btn" id="btn-cfg-pick-map-dir">Escolher pasta (Android)</button>
+          </div>
+          <form id="cfg-map-dir-form" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            <input
+              type="text"
+              class="map-text-input"
+              id="cfg-map-dir-input"
+              value="${escapeHtml(mapDirPath)}"
+              placeholder="/storage/emulated/0/mysword/books"
+              autocomplete="off"
+              spellcheck="false"
+              style="flex:1;min-width:190px;"
+            />
+            <button type="submit" class="secondary-btn">Salvar caminho</button>
+          </form>
+        </div>
+      `);
+    }
+
     if (peopleDbPath) {
       parts.push(`
         <div class="section-label">Pessoas e Genealogia</div>
         <div class="source-list" style="margin-bottom: 12px;">
           <div class="source-card">
             <div class="row-main">
-              <div class="row-title">&#128101; ${escapeHtml(shortFileName(peopleDbPath))}</div>
+              <div class="row-title">${escapeHtml(shortFileName(peopleDbPath))}</div>
               <div class="row-sub">Arquivo único • Marca pessoas no final dos versículos e exibe árvore genealógica</div>
-              <div class="row-sub">${escapeHtml(peopleDbPath)}</div>
+              <div class="row-file">${escapeHtml(peopleDbPath)}</div>
             </div>
             <button type="button" class="danger-btn" id="btn-remove-people-db" ${busy ? 'disabled' : ''}>
               Remover
@@ -384,7 +679,7 @@ export function openSettingsModal({ initialTab = 'sources', initialKind = null }
                 ${s.sourceMode === 'folder' ? (s.recursive ? 'Pasta (+ subpastas)' : 'Pasta única') : 'Arquivo único'}
                 • ${s.moduleCount} ${unitLabel}
               </div>
-              <div class="row-sub">${escapeHtml(s.path)}</div>
+              <div class="row-file">${escapeHtml(s.path)}</div>
             </div>
             <button type="button" class="danger-btn" data-remove-source="${s.id}" ${busy ? 'disabled' : ''}>
               Remover
@@ -435,6 +730,58 @@ export function openSettingsModal({ initialTab = 'sources', initialKind = null }
       renderSourcesTab();
     });
 
+    modal.body.querySelector('#btn-reindex-search')?.addEventListener('click', async () => {
+      if (reindexing) return;
+      reindexing = true;
+      renderSourcesTab();
+      try {
+        const tasks = [];
+        if (typeof nativeBridge.syncCommentaryIndex === 'function') {
+          tasks.push(nativeBridge.syncCommentaryIndex().catch(() => {}));
+        }
+        if (typeof nativeBridge.syncDictionaryIndex === 'function') {
+          tasks.push(nativeBridge.syncDictionaryIndex().catch(() => {}));
+        }
+        await Promise.all(tasks);
+        eventBus.emit(EVENTS.TOAST, 'Reindexação de busca rápida iniciada em segundo plano.');
+      } catch (err) {
+        eventBus.emit(EVENTS.TOAST, (err && err.message) || 'Falha ao reindexar busca.');
+      } finally {
+        reindexing = false;
+        if (isModalOpen() && activeTab === 'sources') renderSourcesTab();
+      }
+    });
+
+    modal.body.querySelector('#btn-cfg-pick-map-dir')?.addEventListener('click', async () => {
+      try {
+        const res = await pickMapDirectory();
+        if (res && res.path) {
+          mapDirPath = res.path;
+          clearMapServiceCache();
+          eventBus.emit(EVENTS.TOAST, `Pasta de mapas e fotos definida: ${mapDirPath}`);
+          if (isModalOpen() && activeTab === 'sources') renderSourcesTab();
+        }
+      } catch (err) {
+        eventBus.emit(EVENTS.TOAST, (err && err.message) || 'Seleção de pasta cancelada.');
+      }
+    });
+
+    modal.body.querySelector('#cfg-map-dir-form')?.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const inp = modal.body.querySelector('#cfg-map-dir-input');
+      const nextPath = inp ? inp.value.trim() : '';
+      if (!nextPath) return;
+      try {
+        const res = await setMapDirectory(nextPath);
+        mapDirPath = (res && res.path) || nextPath;
+        clearMapServiceCache();
+        eventBus.emit(EVENTS.TOAST, 'Pasta de mapas e fotos atualizada.');
+        if (isModalOpen() && activeTab === 'sources') renderSourcesTab();
+      } catch (err) {
+        eventBus.emit(EVENTS.TOAST, (err && err.message) || 'Caminho inválido.');
+      }
+    });
+
     modal.body.querySelector('#btn-remove-people-db')?.addEventListener('click', async () => {
       busy = true;
       renderSourcesTab();
@@ -451,7 +798,7 @@ export function openSettingsModal({ initialTab = 'sources', initialKind = null }
         eventBus.emit(EVENTS.TOAST, err.message || 'Erro ao remover banco de pessoas.');
       } finally {
         busy = false;
-        renderSourcesTab();
+        if (isModalOpen()) renderSourcesTab();
       }
     });
 
@@ -467,7 +814,7 @@ export function openSettingsModal({ initialTab = 'sources', initialKind = null }
         eventBus.emit(EVENTS.TOAST, err.message || 'Erro ao reverificar fontes.');
       } finally {
         busy = false;
-        renderSourcesTab();
+        if (isModalOpen()) renderSourcesTab();
       }
     });
 
@@ -510,121 +857,267 @@ export function openSettingsModal({ initialTab = 'sources', initialKind = null }
           eventBus.emit(EVENTS.TOAST, err.message || 'Erro ao remover fonte.');
         } finally {
           busy = false;
-          renderSourcesTab();
+          if (isModalOpen()) renderSourcesTab();
         }
       });
     });
   }
 
-  function renderReadingTab() {
-    const prefs = store.getPrefs();
-    const sortBy = prefs.bibleSortBy === 'title' ? 'title' : 'abbr';
-    const themes = [
-      { id: 'paper', label: 'Papel' },
-      { id: 'light', label: 'Claro' },
-      { id: 'sepia', label: 'Sépia' },
-      { id: 'dark', label: 'Noturno' }
-    ];
+  // ==========================================================================
+  // ABA 3: IA GEMINI (Chave de API, Teste de Conexão, Consumo e Sessões)
+  // ==========================================================================
+  function renderGeminiTab() {
+    const cfg = getGeminiConfig();
+    const usage = getDailyUsageSnapshot();
+    const sessions = listSavedAiSessions();
+    const hasKey = hasGeminiApiKey();
 
     modal.body.innerHTML = `
       <div class="settings-card">
-        <div class="row-title">Tema de leitura</div>
-        <div class="theme-grid">
-          ${themes.map((t) => `
-            <button type="button" class="theme-chip ${prefs.theme === t.id ? 'active' : ''}" data-set-theme="${t.id}">
-              ${t.label}
-            </button>
-          `).join('')}
+        <div class="row-title">Chave de API Gratuita (Google AI Studio)</div>
+        <p class="row-sub" style="margin: 5px 0 12px;">
+          Gere sua chave gratuita (<strong>Free tier</strong>, sem vincular faturamento) em <strong>aistudio.google.com</strong>. Ela fica armazenada exclusivamente na memória local deste aparelho.
+        </p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px;">
+          <input
+            type="${showKeyPlain ? 'text' : 'password'}"
+            class="map-text-input"
+            id="cfg-ai-key"
+            value="${escapeHtml(cfg.apiKey)}"
+            placeholder="Cole aqui sua chave AIza..."
+            autocomplete="off"
+            spellcheck="false"
+            style="flex:1;min-width:200px;"
+          />
+          <button type="button" class="secondary-btn" id="cfg-ai-toggle-eye">${showKeyPlain ? 'Ocultar' : 'Mostrar'}</button>
+        </div>
+        <div class="browser-actions" style="margin-bottom:0;">
+          <button type="button" class="primary-btn" id="cfg-ai-save">Salvar Chave</button>
+          <button type="button" class="secondary-btn" id="cfg-ai-test" ${isTestingKey ? 'disabled' : ''}>${isTestingKey ? 'Testando...' : 'Testar Conexão'}</button>
+          ${hasKey ? '<button type="button" class="danger-btn" id="cfg-ai-remove">Remover Chave</button>' : ''}
+        </div>
+        ${testResultMsg ? `
+          <div style="margin-top:10px;font-size:13px;font-weight:600;color:${testResultMsg.startsWith('Erro') ? '#c62828' : 'var(--accent)'};">
+            ${escapeHtml(testResultMsg)}
+          </div>
+        ` : ''}
+      </div>
+
+      <div class="settings-card">
+        <div class="row-title">Consumo Hoje no Free Tier (${escapeHtml(usage.date)})</div>
+        <p class="row-sub" style="margin: 4px 0 10px;">
+          Referência local aproximada das requisições enviadas hoje. As preferências de motor e comportamento continuam acessíveis dentro da tela da IA Gemini.
+        </p>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:8px;">
+          ${FREE_TIER_MODELS.map((m) => {
+            const u = usage.byModel[m.id] || { requests: 0, inputTokens: 0, outputTokens: 0, cachedTokens: 0 };
+            return `
+              <div style="padding:10px 12px;border-radius:var(--v3-radius-card, 10px);border:1px solid var(--border);background:var(--bg-app);font-size:13px;">
+                <strong style="color:var(--accent);">${escapeHtml(m.id)}</strong>
+                <div style="margin-top:4px;">Requisições: <strong>${u.requests}</strong> (~${m.estDailyLimit}/dia)</div>
+                <div class="row-sub">Tokens: ${(u.inputTokens + u.outputTokens).toLocaleString('pt-BR')}${u.cachedTokens ? ` • Cache: ${u.cachedTokens.toLocaleString('pt-BR')}` : ''}</div>
+              </div>
+            `;
+          }).join('')}
         </div>
       </div>
 
       <div class="settings-card">
-        <div class="setting-row">
-          <span>Organizar módulos por</span>
-          <div class="browser-actions" style="margin: 0;">
-            <button type="button" class="${sortBy === 'abbr' ? 'primary-btn' : 'secondary-btn'}" data-set-bible-sort="abbr">Abreviação</button>
-            <button type="button" class="${sortBy === 'title' ? 'primary-btn' : 'secondary-btn'}" data-set-bible-sort="title">Descrição</button>
+        <div class="setting-row" style="padding:0;">
+          <div>
+            <div class="row-title">Estudos salvos da IA Gemini</div>
+            <div class="row-sub">${sessions.length} conversa(s) salva(s) neste aparelho</div>
           </div>
-        </div>
-        <div class="setting-row">
-          <span>Tamanho da fonte (${prefs.fontSize}px)</span>
-          <div class="browser-actions" style="margin: 0;">
-            <button type="button" class="secondary-btn" id="btn-font-dec">A-</button>
-            <button type="button" class="secondary-btn" id="btn-font-inc">A+</button>
-          </div>
-        </div>
-        <div class="setting-row">
-          <span>Tipografia</span>
-          <div class="browser-actions" style="margin: 0;">
-            <button type="button" class="${prefs.fontFamily === 'serif' ? 'primary-btn' : 'secondary-btn'}" data-set-font="serif">Serifa</button>
-            <button type="button" class="${prefs.fontFamily === 'sans' ? 'primary-btn' : 'secondary-btn'}" data-set-font="sans">Sem serifa</button>
-          </div>
-        </div>
-        <div class="setting-row">
-          <label for="chk-justify">Texto justificado</label>
-          <input type="checkbox" id="chk-justify" ${prefs.justifyText ? 'checked' : ''} />
-        </div>
-        <div class="setting-row">
-          <label for="chk-strongs">Exibir códigos Strong (se o módulo possuir)</label>
-          <input type="checkbox" id="chk-strongs" ${prefs.showStrongs ? 'checked' : ''} />
-        </div>
-        <div class="setting-row">
-          <label for="chk-morph">Exibir morfologia (se o módulo possuir)</label>
-          <input type="checkbox" id="chk-morph" ${prefs.showMorph ? 'checked' : ''} />
+          <button type="button" class="danger-btn" id="cfg-ai-clear-sessions" ${sessions.length ? '' : 'disabled'}>
+            Limpar salvos
+          </button>
         </div>
       </div>
     `;
 
-    modal.body.querySelectorAll('[data-set-theme]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        store.updatePrefs({ theme: btn.dataset.setTheme });
-        renderReadingTab();
-      });
+    modal.body.querySelector('#cfg-ai-toggle-eye')?.addEventListener('click', () => {
+      const inp = modal.body.querySelector('#cfg-ai-key');
+      if (inp) updateGeminiConfig({ apiKey: inp.value });
+      showKeyPlain = !showKeyPlain;
+      renderGeminiTab();
     });
 
-    modal.body.querySelectorAll('[data-set-bible-sort]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        store.updatePrefs({ bibleSortBy: btn.dataset.setBibleSort });
-        renderReadingTab();
-      });
+    modal.body.querySelector('#cfg-ai-save')?.addEventListener('click', () => {
+      const inp = modal.body.querySelector('#cfg-ai-key');
+      const val = inp ? inp.value.trim() : '';
+      updateGeminiConfig({ apiKey: val });
+      testResultMsg = val ? 'Chave salva localmente neste aparelho.' : 'Chave removida.';
+      eventBus.emit(EVENTS.TOAST, testResultMsg);
+      renderGeminiTab();
     });
 
-    modal.body.querySelector('#btn-font-dec')?.addEventListener('click', () => {
-      store.updatePrefs({ fontSize: Math.max(14, prefs.fontSize - 1) });
-      renderReadingTab();
+    modal.body.querySelector('#cfg-ai-remove')?.addEventListener('click', () => {
+      updateGeminiConfig({ apiKey: '' });
+      testResultMsg = 'Chave removida deste aparelho.';
+      eventBus.emit(EVENTS.TOAST, testResultMsg);
+      renderGeminiTab();
     });
 
-    modal.body.querySelector('#btn-font-inc')?.addEventListener('click', () => {
-      store.updatePrefs({ fontSize: Math.min(32, prefs.fontSize + 1) });
-      renderReadingTab();
+    modal.body.querySelector('#cfg-ai-test')?.addEventListener('click', async () => {
+      const inp = modal.body.querySelector('#cfg-ai-key');
+      if (inp) updateGeminiConfig({ apiKey: inp.value.trim() });
+      isTestingKey = true;
+      testResultMsg = 'Testando conexão gratuita com gemini-3.5-flash-lite...';
+      renderGeminiTab();
+      try {
+        const res = await testGeminiConnection();
+        if (!isModalOpen()) return;
+        isTestingKey = false;
+        testResultMsg = `Conexão OK (${res.modelId}): resposta "${res.reply}".`;
+      } catch (err) {
+        if (!isModalOpen()) return;
+        isTestingKey = false;
+        testResultMsg = `Erro: ${(err && err.message) || 'Falha na conexão.'}`;
+      }
+      if (isModalOpen() && activeTab === 'gemini') renderGeminiTab();
     });
 
-    modal.body.querySelectorAll('[data-set-font]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        store.updatePrefs({ fontFamily: btn.dataset.setFont });
-        renderReadingTab();
-      });
-    });
-
-    modal.body.querySelector('#chk-justify')?.addEventListener('change', (ev) => {
-      store.updatePrefs({ justifyText: Boolean(ev.target.checked) });
-    });
-
-    modal.body.querySelector('#chk-strongs')?.addEventListener('change', (ev) => {
-      store.updatePrefs({ showStrongs: Boolean(ev.target.checked) });
-    });
-
-    modal.body.querySelector('#chk-morph')?.addEventListener('change', (ev) => {
-      store.updatePrefs({ showMorph: Boolean(ev.target.checked) });
+    modal.body.querySelector('#cfg-ai-clear-sessions')?.addEventListener('click', () => {
+      const all = listSavedAiSessions();
+      for (const s of all) {
+        if (s && s.id) deleteSavedAiSession(s.id);
+      }
+      patchWorkspaceState('gemini_ai', { sessionId: '', view: 'chat', scrollTop: 0 });
+      flushWorkspaceState();
+      eventBus.emit(EVENTS.TOAST, `${all.length} estudo(s) da IA removido(s).`);
+      renderGeminiTab();
     });
   }
 
-  function renderLogsTab() {
+  // ==========================================================================
+  // ABA 4: DADOS & OFFLINE (Cache de Mapas/Fotos, Históricos, Memória)
+  // ==========================================================================
+  function renderDataTab() {
+    ensureOfflineStatusLoaded(false);
+
+    const histBible = loadUnifiedHistory('bible').length;
+    const histCmt = loadUnifiedHistory('commentary').length;
+    const histDict = loadUnifiedHistory('dictionary').length;
+    const totalHist = histBible + histCmt + histDict;
+
+    let offlineCardHtml = '<p class="row-sub" style="margin:6px 0 0;">Verificando armazenamento offline...</p>';
+    if (offlineStatus) {
+      if (!offlineStatus.supported) {
+        offlineCardHtml = '<p class="row-sub" style="margin:6px 0 0;">Armazenamento IndexedDB indisponível neste ambiente.</p>';
+      } else {
+        const downloadedPkgs = (offlineStatus.packages || []).filter((p) => p.downloaded).length;
+        const customCount = (offlineStatus.customGeoLayers || []).length;
+        offlineCardHtml = `
+          <div style="display:flex;flex-direction:column;gap:8px;margin-top:8px;">
+            <div class="browser-path" style="margin:0;">
+              <strong>Total salvo offline:</strong> ${escapeHtml(offlineStatus.formattedTotal || '0 B')}
+              • ${downloadedPkgs} pacote(s) GeoJSON
+              ${customCount > 0 ? ` • ${customCount} camada(s) importada(s)` : ''}
+              ${offlineStatus.cachedMediaCount > 0 ? ` • ${offlineStatus.cachedMediaCount} foto(s) aérea(s) (${escapeHtml(offlineStatus.cachedMediaFormatted)})` : ''}
+            </div>
+            <div class="browser-actions" style="margin:0;">
+              <button type="button" class="secondary-btn" id="cfg-refresh-offline">Atualizar uso</button>
+              <button type="button" class="danger-btn" id="cfg-clear-offline" ${offlineStatus.totalBytes > 0 && !clearingOffline ? '' : 'disabled'}>
+                ${clearingOffline ? 'Limpando...' : 'Limpar cache offline'}
+              </button>
+            </div>
+          </div>
+        `;
+      }
+    }
+
+    modal.body.innerHTML = `
+      <div class="settings-card">
+        <div class="row-title">Armazenamento offline (Mapas e Fotos Aéreas)</div>
+        <p class="row-sub" style="margin: 4px 0 6px;">
+          Reúne pacotes geográficos baixados e pranchas das Fotos Aéreas de 1917–1925 salvas localmente.
+        </p>
+        ${offlineCardHtml}
+      </div>
+
+      <div class="settings-card">
+        <div class="row-title">Históricos da Pesquisa Unificada</div>
+        <p class="row-sub" style="margin: 4px 0 10px;">
+          Termos recentes salvos para sugestão rápida: <strong>${histBible}</strong> em Bíblias • <strong>${histCmt}</strong> em Comentários • <strong>${histDict}</strong> em Dicionários.
+        </p>
+        <div class="browser-actions" style="margin:0;">
+          <button type="button" class="danger-btn" id="cfg-clear-search-hist" ${totalHist > 0 ? '' : 'disabled'}>
+            Limpar todos os históricos (${totalHist})
+          </button>
+        </div>
+      </div>
+
+      <div class="settings-card">
+        <div class="row-title">Memória de telas e posição de rolagem</div>
+        <p class="row-sub" style="margin: 4px 0 10px;">
+          Restaura a memória das telas abertas (Mapas, Fotos, Linha do Tempo, Estúdio Visual, Pesquisa e IA) sem apagar suas fontes, favoritos nem chave de API.
+        </p>
+        <div class="browser-actions" style="margin:0;">
+          <button type="button" class="secondary-btn" id="cfg-reset-workspace">Restaurar memória de telas</button>
+        </div>
+      </div>
+    `;
+
+    modal.body.querySelector('#cfg-refresh-offline')?.addEventListener('click', () => {
+      ensureOfflineStatusLoaded(true);
+    });
+
+    modal.body.querySelector('#cfg-clear-offline')?.addEventListener('click', async () => {
+      if (clearingOffline) return;
+      clearingOffline = true;
+      renderDataTab();
+      try {
+        await clearAllOfflineGeoData();
+        eventBus.emit(EVENTS.TOAST, 'Cache offline de mapas e fotos limpo.');
+        await ensureOfflineStatusLoaded(true);
+      } catch (err) {
+        eventBus.emit(EVENTS.TOAST, (err && err.message) || 'Erro ao limpar cache offline.');
+      } finally {
+        clearingOffline = false;
+        if (isModalOpen() && activeTab === 'data') renderDataTab();
+      }
+    });
+
+    modal.body.querySelector('#cfg-clear-search-hist')?.addEventListener('click', () => {
+      clearUnifiedHistory('bible');
+      clearUnifiedHistory('commentary');
+      clearUnifiedHistory('dictionary');
+      eventBus.emit(EVENTS.TOAST, 'Históricos de pesquisa limpos.');
+      renderDataTab();
+    });
+
+    modal.body.querySelector('#cfg-reset-workspace')?.addEventListener('click', () => {
+      setActiveWorkspace('bible');
+      setWorkspaceScroll('bible', 0);
+      setWorkspaceScroll('commentary', 0);
+      setWorkspaceScroll('dictionary', 0);
+      patchWorkspaceState('maps', { lat: null, lng: null, zoom: null, placeName: '', pinScopeMode: 'verse', viewMode: 'geo', overlayCleared: false, overlayRowid: 0 });
+      patchWorkspaceState('photos', { tab: 'local', query: '', plateId: '', entryRowid: 0 });
+      patchWorkspaceState('timeline', { mode: 'timeline', eventId: 0, era: 'all', query: '', scrollTop: 0 });
+      patchWorkspaceState('visual_studio', { tab: 'words', scrollTop: 0, sub: {} });
+      patchWorkspaceState('gemini_ai', { view: 'chat', scrollTop: 0 });
+      patchWorkspaceState('search', { query: '', refineQuery: '', selectedGroupVal: '', scrollTop: 0 });
+      flushWorkspaceState();
+      eventBus.emit(EVENTS.TOAST, 'Memória de telas restaurada.');
+    });
+  }
+
+  // ==========================================================================
+  // ABA 5: SISTEMA (Bancos Embutidos, Versão e Logs de Diagnóstico)
+  // ==========================================================================
+  function renderSystemTab() {
     const stats = appLogger.getStats();
     const buildInfo = appLogger.getBuildInfo();
     const versionHistory = appLogger.getVersionHistory();
     const loggedVersions = appLogger.getLoggedVersions();
     const diag = appLogger.getLastDiagnosticResult();
+
+    const peopleInfo = getPeopleDatasetInfo();
+    const eventsInfo = getEventsDatasetInfo();
+    const xrefInfo = getXrefDatasetInfo();
+    const placesInfo = getBiblePlacesStats();
+    const geoInfo = getGeoLayersStats();
+    const aerialInfo = getAerialPhotosStats();
 
     if (logVersionFilter !== 'all' && !loggedVersions.includes(logVersionFilter)) {
       logVersionFilter = 'all';
@@ -646,20 +1139,20 @@ export function openSettingsModal({ initialTab = 'sources', initialKind = null }
     const currentChangesHtml = Array.isArray(buildInfo.changes) && buildInfo.changes.length
       ? `
         <div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--border);">
-          <div style="font-size:11.5px;font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.03em;margin-bottom:5px;">
+          <div style="font-size:12px;font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.03em;margin-bottom:5px;">
             O que mudou nesta versão
           </div>
-          <ul style="margin:0;padding-left:18px;font-family:var(--font-ui);font-size:12.5px;line-height:1.45;color:var(--text-main);">
+          <ul style="margin:0;padding-left:18px;font-family:var(--font-ui);font-size:13px;line-height:1.45;color:var(--text-main);">
             ${buildInfo.changes.slice(0, 6).map((ch) => `
               <li style="margin-bottom:3px;">
                 ${escapeHtml(ch.message)}
-                ${ch.date ? `<span style="color:var(--text-muted);font-size:11px;"> (${escapeHtml(ch.date)})</span>` : ''}
+                ${ch.date ? `<span style="color:var(--text-muted);font-size:11.5px;"> (${escapeHtml(ch.date)})</span>` : ''}
               </li>
             `).join('')}
           </ul>
         </div>
       `
-      : '<p class="row-sub" style="margin:6px 0 0;">As notas de alteração passam a ser gravadas automaticamente a partir da próxima compilação no GitHub Actions.</p>';
+      : '<p class="row-sub" style="margin:6px 0 0;">As notas de alteração são gravadas automaticamente em cada compilação no GitHub Actions.</p>';
 
     const prevVersions = versionHistory.filter((h) => h && h.version && h.version !== buildInfo.version);
     const historyPanelHtml = showVersionHistory && prevVersions.length
@@ -668,16 +1161,16 @@ export function openSettingsModal({ initialTab = 'sources', initialKind = null }
           ${prevVersions.map((verItem) => {
             const chList = Array.isArray(verItem.changes) ? verItem.changes.slice(0, 4) : [];
             return `
-              <div style="padding:8px 10px;border-radius:var(--radius-sm);border:1px solid var(--border);background:var(--bg-app);">
-                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-family:var(--font-ui);font-size:12px;">
+              <div style="padding:8px 10px;border-radius:var(--v3-radius-ctrl, 8px);border:1px solid var(--border);background:var(--bg-app);">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-family:var(--font-ui);font-size:12.5px;">
                   <strong>${escapeHtml(formatVersionBadge(verItem.version))}</strong>
-                  <span style="color:var(--text-muted);font-size:11px;">${escapeHtml(verItem.buildDate || (verItem.installedAt ? formatLogClock(verItem.installedAt) : ''))}</span>
+                  <span style="color:var(--text-muted);font-size:11.5px;">${escapeHtml(verItem.buildDate || (verItem.installedAt ? formatLogClock(verItem.installedAt) : ''))}</span>
                 </div>
                 ${chList.length ? `
-                  <ul style="margin:5px 0 0;padding-left:16px;font-family:var(--font-ui);font-size:12px;line-height:1.4;color:var(--text-muted);">
+                  <ul style="margin:5px 0 0;padding-left:16px;font-family:var(--font-ui);font-size:12.5px;line-height:1.4;color:var(--text-muted);">
                     ${chList.map((c) => `<li>${escapeHtml(c.message)}</li>`).join('')}
                   </ul>
-                ` : '<div style="margin-top:4px;font-size:11.5px;color:var(--text-muted);">Sem notas detalhadas registradas.</div>'}
+                ` : '<div style="margin-top:4px;font-size:12px;color:var(--text-muted);">Sem notas detalhadas registradas.</div>'}
               </div>
             `;
           }).join('')}
@@ -685,17 +1178,49 @@ export function openSettingsModal({ initialTab = 'sources', initialKind = null }
       `
       : '';
 
+    const datasetsSummaryHtml = `
+      <div class="settings-card">
+        <div class="row-title">Acervo e bancos embutidos</div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(195px,1fr));gap:8px;margin-top:10px;">
+          <div style="padding:9px 11px;border-radius:8px;border:1px solid var(--border);background:var(--bg-app);font-size:13px;">
+            <strong>Módulos locais</strong>
+            <div class="row-sub">${store.getBibles().length} Bíblia(s) • ${store.getCommentaries().length} Comentário(s) • ${store.getDictionaries().length} Dicionário(s)</div>
+          </div>
+          <div style="padding:9px 11px;border-radius:8px;border:1px solid var(--border);background:var(--bg-app);font-size:13px;">
+            <strong>Pessoas &amp; Grupos</strong>
+            <div class="row-sub">${peopleInfo.count ? `${peopleInfo.count} pessoas • ${peopleInfo.groupCount || 0} grupos` : 'Carregado sob demanda'}</div>
+          </div>
+          <div style="padding:9px 11px;border-radius:8px;border:1px solid var(--border);background:var(--bg-app);font-size:13px;">
+            <strong>Linha do Tempo</strong>
+            <div class="row-sub">${eventsInfo.loaded ? `${eventsInfo.count} eventos cronológicos` : 'Carregado sob demanda'}</div>
+          </div>
+          <div style="padding:9px 11px;border-radius:8px;border:1px solid var(--border);background:var(--bg-app);font-size:13px;">
+            <strong>Referências Cruzadas</strong>
+            <div class="row-sub">${xrefInfo.loaded ? `${xrefInfo.totalLinks} ligações em ${xrefInfo.totalVerses} vers.` : 'Carregado sob demanda'}</div>
+          </div>
+          <div style="padding:9px 11px;border-radius:8px;border:1px solid var(--border);background:var(--bg-app);font-size:13px;">
+            <strong>Geografia &amp; Rotas</strong>
+            <div class="row-sub">${placesInfo.totalPlaces || 0} locais • ${geoInfo.journeysCount || 0} rotas bíblicas</div>
+          </div>
+          <div style="padding:9px 11px;border-radius:8px;border:1px solid var(--border);background:var(--bg-app);font-size:13px;">
+            <strong>Fotos Aéreas 1925</strong>
+            <div class="row-sub">${aerialInfo.loaded ? `${aerialInfo.totalPlates} pranchas (Dalman)` : 'Carregado sob demanda'}</div>
+          </div>
+        </div>
+      </div>
+    `;
+
     const versionCardHtml = `
       <div class="settings-card">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
             <span class="row-title">Versão instalada</span>
-            <span style="display:inline-flex;align-items:center;padding:2px 9px;border-radius:999px;background:var(--accent);color:#ffffff;font-family:var(--font-ui);font-size:12px;font-weight:700;">
+            <span style="display:inline-flex;align-items:center;padding:2px 9px;border-radius:6px;background:var(--accent);color:var(--accent-text);font-family:var(--font-ui);font-size:12px;font-weight:700;">
               ${escapeHtml(currentVerBadge)}
             </span>
           </div>
           ${prevVersions.length ? `
-            <button type="button" class="secondary-btn" id="btn-toggle-ver-history" style="padding:4px 9px;font-size:12px;">
+            <button type="button" class="secondary-btn" id="btn-toggle-ver-history">
               ${showVersionHistory ? 'Ocultar histórico' : `Histórico (${prevVersions.length})`}
             </button>
           ` : ''}
@@ -708,22 +1233,22 @@ export function openSettingsModal({ initialTab = 'sources', initialKind = null }
 
     const diagBoxHtml = diag
       ? `
-        <div style="margin-top:10px;padding:9px 10px;border-radius:var(--radius-sm);border:1px solid var(--border);background:var(--bg-app);">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-family:var(--font-ui);font-size:12px;margin-bottom:6px;">
+        <div style="margin-top:10px;padding:10px 12px;border-radius:8px;border:1px solid var(--border);background:var(--bg-app);">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-family:var(--font-ui);font-size:13px;margin-bottom:6px;">
             <strong>Verificação: ${diag.passedChecks}/${diag.totalChecks} módulos OK</strong>
-            <span style="color:var(--text-muted);font-size:11px;">${escapeHtml(formatLogClock(diag.checkedAt))}</span>
+            <span style="color:var(--text-muted);font-size:12px;">${escapeHtml(formatLogClock(diag.checkedAt))}</span>
           </div>
-          <div style="font-family:var(--font-ui);font-size:12px;color:var(--text-muted);margin-bottom:6px;">
+          <div style="font-family:var(--font-ui);font-size:12.5px;color:var(--text-muted);margin-bottom:6px;">
             ${diag.removedCount > 0
               ? `${diag.removedCount} erro(s) já resolvido(s) foram removidos automaticamente.`
               : (diag.remainingErrors === 0
                 ? 'Nenhum erro pendente encontrado.'
                 : `${diag.remainingErrors} erro(s) ainda permanecem registrados.`)}
           </div>
-          <div style="display:flex;flex-wrap:wrap;gap:5px;">
+          <div style="display:flex;flex-wrap:wrap;gap:6px;">
             ${(diag.checks || []).map((chk) => `
               <span
-                style="display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;font-family:var(--font-ui);font-size:11px;font-weight:600;border:1px solid ${chk.ok ? 'rgba(31,122,90,0.35)' : 'rgba(198,40,40,0.38)'};background:${chk.ok ? 'rgba(31,122,90,0.1)' : 'rgba(198,40,40,0.1)'};color:${chk.ok ? '#186349' : '#b71c1c'};"
+                style="display:inline-flex;align-items:center;gap:4px;padding:3px 8px;border-radius:6px;font-family:var(--font-ui);font-size:12px;font-weight:600;border:1px solid ${chk.ok ? 'rgba(31,122,90,0.35)' : 'rgba(198,40,40,0.38)'};background:${chk.ok ? 'rgba(31,122,90,0.1)' : 'rgba(198,40,40,0.1)'};color:${chk.ok ? '#186349' : '#b71c1c'};"
                 title="${escapeHtml(chk.detail || '')}"
               >
                 ${chk.ok ? '&#10003;' : '&#10005;'} ${escapeHtml(chk.label)}
@@ -736,9 +1261,9 @@ export function openSettingsModal({ initialTab = 'sources', initialKind = null }
 
     const versionFilterHtml = loggedVersions.length
       ? `
-        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:8px;">
-          <span style="font-family:var(--font-ui);font-size:12px;color:var(--text-muted);">Versão do erro:</span>
-          <select id="select-log-version" style="padding:4px 8px;border-radius:8px;border:1px solid var(--border);background:var(--bg-app);color:var(--text-main);font-family:var(--font-ui);font-size:12px;">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px;">
+          <span style="font-family:var(--font-ui);font-size:13px;color:var(--text-muted);">Versão do erro:</span>
+          <select id="select-log-version" class="map-select" style="width:auto;min-width:150px;">
             <option value="all" ${logVersionFilter === 'all' ? 'selected' : ''}>Todas as versões</option>
             ${loggedVersions.map((v) => `
               <option value="${escapeHtml(v)}" ${logVersionFilter === v ? 'selected' : ''}>${escapeHtml(formatVersionBadge(v))}</option>
@@ -752,18 +1277,18 @@ export function openSettingsModal({ initialTab = 'sources', initialKind = null }
       ? items.map((it) => {
           const itemVer = formatVersionBadge(it.version);
           return `
-            <div style="padding:10px 12px;border-radius:var(--radius-sm);border:1px solid var(--border);background:var(--bg-app);margin-bottom:8px;">
-              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:4px;font-family:var(--font-ui);font-size:11.5px;">
+            <div style="padding:10px 12px;border-radius:8px;border:1px solid var(--border);background:var(--bg-app);margin-bottom:8px;">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:4px;font-family:var(--font-ui);font-size:12px;">
                 <span style="display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;">
                   <span style="font-weight:700;color:${levelColor(it.level)};">[${escapeHtml(it.level.toUpperCase())}] ${escapeHtml(it.scope)}</span>
-                  <span style="padding:1px 6px;border-radius:999px;background:var(--bg-surface);border:1px solid var(--border);color:var(--text-muted);font-size:10.5px;font-weight:700;">${escapeHtml(itemVer)}</span>
+                  <span style="padding:1px 7px;border-radius:6px;background:var(--bg-surface);border:1px solid var(--border);color:var(--text-muted);font-size:11px;font-weight:700;">${escapeHtml(itemVer)}</span>
                 </span>
                 <span style="color:var(--text-muted);">${escapeHtml(formatLogClock(it.ts))}</span>
               </div>
-              <div style="font-family:var(--font-ui);font-size:13px;font-weight:600;color:var(--text-main);word-break:break-word;">
+              <div style="font-family:var(--font-ui);font-size:13.5px;font-weight:600;color:var(--text-main);word-break:break-word;">
                 ${escapeHtml(it.message)}
               </div>
-              ${it.detail ? `<pre style="margin:6px 0 0;padding:8px;border-radius:6px;background:var(--bg-surface);border:1px solid var(--border);font-size:11.5px;line-height:1.4;white-space:pre-wrap;word-break:break-word;color:var(--text-muted);max-height:220px;overflow:auto;">${escapeHtml(it.detail)}</pre>` : ''}
+              ${it.detail ? `<pre style="margin:6px 0 0;padding:8px;border-radius:6px;background:var(--bg-surface);border:1px solid var(--border);font-size:12px;line-height:1.45;white-space:pre-wrap;word-break:break-word;color:var(--text-muted);max-height:220px;overflow:auto;">${escapeHtml(it.detail)}</pre>` : ''}
             </div>
           `;
         }).join('')
@@ -771,6 +1296,7 @@ export function openSettingsModal({ initialTab = 'sources', initialKind = null }
 
     modal.body.innerHTML = `
       ${versionCardHtml}
+      ${datasetsSummaryHtml}
 
       <div class="settings-card">
         <div class="row-title">Registro de erros e diagnóstico</div>
@@ -798,12 +1324,12 @@ export function openSettingsModal({ initialTab = 'sources', initialKind = null }
 
     modal.body.querySelector('#btn-toggle-ver-history')?.addEventListener('click', () => {
       showVersionHistory = !showVersionHistory;
-      renderLogsTab();
+      renderSystemTab();
     });
 
     modal.body.querySelector('#select-log-version')?.addEventListener('change', (ev) => {
       logVersionFilter = ev.target.value || 'all';
-      renderLogsTab();
+      renderSystemTab();
     });
 
     modal.body.querySelector('#btn-copy-logs')?.addEventListener('click', async () => {
@@ -828,7 +1354,7 @@ export function openSettingsModal({ initialTab = 'sources', initialKind = null }
     modal.body.querySelector('#btn-refresh-logs')?.addEventListener('click', async () => {
       if (checkingLogs) return;
       checkingLogs = true;
-      renderLogsTab();
+      renderSystemTab();
       try {
         const res = await appLogger.verifyAndPruneResolvedLogs();
         if (res.removedCount > 0) {
@@ -851,8 +1377,10 @@ export function openSettingsModal({ initialTab = 'sources', initialKind = null }
         eventBus.emit(EVENTS.TOAST, err && err.message ? err.message : 'Falha ao verificar logs.');
       } finally {
         checkingLogs = false;
-        syncTabs();
-        renderLogsTab();
+        if (isModalOpen()) {
+          syncTabs();
+          renderSystemTab();
+        }
       }
     });
 
@@ -860,23 +1388,25 @@ export function openSettingsModal({ initialTab = 'sources', initialKind = null }
       appLogger.clearLogs();
       logVersionFilter = 'all';
       syncTabs();
-      renderLogsTab();
+      renderSystemTab();
       eventBus.emit(EVENTS.TOAST, 'Logs limpos.');
     });
 
     modal.body.querySelectorAll('[data-log-filter]').forEach((btn) => {
       btn.addEventListener('click', () => {
         logFilter = btn.dataset.logFilter || 'all';
-        renderLogsTab();
+        renderSystemTab();
       });
     });
   }
 
   function renderCurrentTab() {
     syncTabs();
-    if (activeTab === 'sources') renderSourcesTab();
-    else if (activeTab === 'reading') renderReadingTab();
-    else renderLogsTab();
+    if (activeTab === 'reading') renderReadingTab();
+    else if (activeTab === 'sources') renderSourcesTab();
+    else if (activeTab === 'gemini') renderGeminiTab();
+    else if (activeTab === 'data') renderDataTab();
+    else renderSystemTab();
   }
 
   modal.sheet.querySelectorAll('[data-cfg-tab]').forEach((tabBtn) => {
@@ -892,6 +1422,7 @@ export function openSettingsModal({ initialTab = 'sources', initialKind = null }
   if (typeof nativeBridge.getPeopleDb === 'function') {
     nativeBridge.getPeopleDb()
       .then((res) => {
+        if (!isModalOpen()) return;
         const nativePath = (res && res.exists && res.path) ? String(res.path).trim() : '';
         if (nativePath && nativePath !== peopleDbPath) {
           peopleDbPath = nativePath;
@@ -904,7 +1435,7 @@ export function openSettingsModal({ initialTab = 'sources', initialKind = null }
       .catch(() => {});
   }
 
-  if (initialTab === 'sources' && initialKind === 'people') {
+  if (activeTab === 'sources' && initialKind === 'people') {
     openBrowserAt('', 'people');
   }
 }
