@@ -4,6 +4,7 @@ import {
   CONTENT_LANGUAGES,
   ORIGINAL_LANGUAGES,
   DICT_PROFILES,
+  BIBLE_PROFILES,
   DICT_KEYS,
   BIBLE_SCOPES,
   BIBLE_FEATURES,
@@ -107,7 +108,8 @@ export function renderExegesisCatalogView(containerEl, {
   function countActiveFilters() {
     return (
       selectedLangs.size +
-      (subTab === 'dictionaries' ? selectedProfiles.size + selectedModernKeys.size : selectedScopes.size) +
+      selectedProfiles.size +
+      (subTab === 'dictionaries' ? selectedModernKeys.size : selectedScopes.size) +
       selectedOrigs.size +
       selectedCodes.size +
       (onlyManual ? 1 : 0) +
@@ -141,6 +143,7 @@ export function renderExegesisCatalogView(containerEl, {
       editorDraft = {
         kind: 'bible',
         language: (prof && prof.language) || '',
+        profile: (prof && prof.profile) || 'bible_text',
         scope: (prof && prof.scope) || 'at_nt',
         features: new Set((prof && prof.features) || [])
       };
@@ -249,9 +252,10 @@ export function renderExegesisCatalogView(containerEl, {
         ].join('')
       : [
           buildCheckboxGroupHtml('1. Idioma Principal do Texto', 'lang', langItems, selectedLangs),
-          buildCheckboxGroupHtml('2. Escopo', 'scope', BIBLE_SCOPES, selectedScopes),
-          buildCheckboxGroupHtml('3. Idioma Original Embutido', 'orig', ORIGINAL_LANGUAGES, selectedOrigs),
-          buildCheckboxGroupHtml('4. Recursos Embutidos', 'code', BIBLE_CODE_FEATURES, selectedCodes)
+          buildCheckboxGroupHtml('2. Perfil da Obra', 'profile', BIBLE_PROFILES, selectedProfiles),
+          buildCheckboxGroupHtml('3. Escopo', 'scope', BIBLE_SCOPES, selectedScopes),
+          buildCheckboxGroupHtml('4. Idioma Original Embutido', 'orig', ORIGINAL_LANGUAGES, selectedOrigs),
+          buildCheckboxGroupHtml('5. Recursos Embutidos', 'code', BIBLE_CODE_FEATURES, selectedCodes)
         ].join('');
 
     return `
@@ -340,6 +344,14 @@ export function renderExegesisCatalogView(containerEl, {
         </div>
       `
       : `
+        <div>
+          <div class="exg-editor-sec-lbl">Perfil da Obra</div>
+          <div class="vs-seg-row">
+            ${BIBLE_PROFILES.map((p) => (
+              `<button type="button" class="vs-chip-btn${editorDraft.profile === p.id ? ' is-active' : ''}" data-ed-profile="${p.id}">${escapeHtml(p.label)}</button>`
+            )).join('')}
+          </div>
+        </div>
         <div>
           <div class="exg-editor-sec-lbl">Escopo</div>
           <div class="vs-seg-row">
@@ -432,9 +444,11 @@ export function renderExegesisCatalogView(containerEl, {
           if (!langMatch) return false;
         }
 
-        if (isDict) {
-          if (selectedProfiles.size > 0 && !selectedProfiles.has(prof.profile)) return false;
+        if (selectedProfiles.size > 0 && !selectedProfiles.has(prof.profile)) {
+          return false;
+        }
 
+        if (isDict) {
           const keys = Array.isArray(prof.keys) ? prof.keys : [];
           for (const orig of selectedOrigs) {
             if (!keys.includes(orig)) return false;
@@ -690,7 +704,8 @@ export function renderExegesisCatalogView(containerEl, {
 
       containerEl.querySelectorAll('[data-ed-profile]').forEach((btn) => {
         btn.addEventListener('click', () => {
-          editorDraft.profile = btn.getAttribute('data-ed-profile') || 'bible_dict';
+          const fallbackProfile = editorDraft.kind === 'bible' ? 'bible_text' : 'bible_dict';
+          editorDraft.profile = btn.getAttribute('data-ed-profile') || fallbackProfile;
           render();
         });
       });
