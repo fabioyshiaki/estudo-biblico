@@ -1,11 +1,6 @@
 /* ============================================================================
-   DESIGN SYSTEM EDITORIAL v3 — PADRONIZAÇÃO ABSOLUTA DE FORMAS, TAMANHOS E CORES
-   Regra de geometria única: retângulo com cantos arredondados (6px / 7px / 8px / 10px)
-   Hierarquia oficial:
-     - Nível 1 (Seleções principais do topo): altura 36px, fonte 13.5px, raio 8px
-     - Nível 2 (Micro-filtros tipo A–Z / Centro-Freq-AZ / Eras): altura 28px, fonte 12px, raio 7px
-     - Nível 3 (Etiquetas compactas / badges): padding 2px 8px, fonte 12px, raio 6px
-     - Nível 4 (Caixas de resultados): altura adaptável ao conteúdo, raio 10px
+   DESIGN SYSTEM EDITORIAL v3.1 — PADRONIZAÇÃO ABSOLUTA DE FORMAS, TAMANHOS E CORES
+   Geometria única: retângulo com cantos arredondados (6px / 7px / 8px / 10px)
    ============================================================================ */
 
 :root {
@@ -95,6 +90,15 @@ html[data-theme] body .map-loc-pill,
 html[data-theme] body .map-type-chip,
 html[data-theme] body .map-ctrl-btn,
 html[data-theme] body .map-scope-select,
+html[data-theme] body .mrp-tab-btn,
+html[data-theme] body .mrp-toggle-chip,
+html[data-theme] body .mrp-btn-sm,
+html[data-theme] body .mrp-btn-primary-sm,
+html[data-theme] body .mrp-btn-danger-sm,
+html[data-theme] body .mrp-ref-chip,
+html[data-theme] body .mrp-letter-chip,
+html[data-theme] body .mrp-person-chip,
+html[data-theme] body .mrp-stop-pill,
 html[data-theme] body .pvm-source-tab,
 html[data-theme] body .ev-era-chip,
 html[data-theme] body .ev-mode-btn,
@@ -140,6 +144,8 @@ html[data-theme] body .map-rec-chip,
 html[data-theme] body .map-loc-pill,
 html[data-theme] body .map-type-chip,
 html[data-theme] body .map-ctrl-btn,
+html[data-theme] body .mrp-tab-btn,
+html[data-theme] body .mrp-toggle-chip,
 html[data-theme] body .ev-era-chip,
 html[data-theme] body .ev-mode-btn,
 html[data-theme] body .ev-mini-btn,
@@ -161,6 +167,11 @@ html[data-theme] body .ms-aux-chip {
 
 /* NÍVEL 2 — Micro-controles secundários (padrão A–Z de Locais em Mapas) */
 html[data-theme] body .map-alpha-chip,
+html[data-theme] body .mrp-era-chip,
+html[data-theme] body .mrp-stop-pill,
+html[data-theme] body .mrp-btn-sm,
+html[data-theme] body .mrp-btn-primary-sm,
+html[data-theme] body .mrp-btn-danger-sm,
 html[data-theme] body [data-vs-layout],
 html[data-theme] body [data-arc-col],
 html[data-theme] body [data-num-limit] {
@@ -173,7 +184,45 @@ html[data-theme] body [data-num-limit] {
   line-height: 1.1 !important;
 }
 
-/* NÍVEL 3 — Etiquetas compactas (bordas próximas ao texto, como pinos de Aéreas e escopo de Comentário) */
+/* Cores unificadas de Rotas (Nível 1 e Nível 2 no tema ativo) */
+html[data-theme] body .mrp-tab-btn,
+html[data-theme] body .mrp-era-chip,
+html[data-theme] body .mrp-toggle-chip,
+html[data-theme] body .mrp-stop-pill,
+html[data-theme] body .mrp-btn-sm,
+html[data-theme] body .mrp-person-chip {
+  background: var(--bg-app) !important;
+  color: var(--text-main) !important;
+  border: 1px solid var(--border) !important;
+}
+
+html[data-theme] body .mrp-tab-btn.is-active,
+html[data-theme] body .mrp-era-chip.is-active,
+html[data-theme] body .mrp-toggle-chip.is-active,
+html[data-theme] body .mrp-btn-primary-sm {
+  background: var(--accent) !important;
+  border-color: var(--accent) !important;
+  color: var(--accent-text) !important;
+}
+
+html[data-theme] body .mrp-journey-card,
+html[data-theme] body .mrp-epoch-card,
+html[data-theme] body .mrp-pkg-card,
+html[data-theme] body .mrp-tour-box,
+html[data-theme] body .mrp-custom-form {
+  background: var(--bg-surface) !important;
+  border: 1px solid var(--border) !important;
+  border-radius: var(--v3-radius-card) !important;
+  color: var(--text-main) !important;
+}
+
+html[data-theme] body .mrp-epoch-card.is-active,
+html[data-theme] body .mrp-journey-card.is-active {
+  background: var(--accent-soft) !important;
+  border-color: var(--accent) !important;
+}
+
+/* NÍVEL 3 — Etiquetas compactas (bordas próximas ao texto) */
 html[data-theme] body .cmt-scope-badge,
 html[data-theme] body .book-intro-div-badge,
 html[data-theme] body .ev-badge,
@@ -182,7 +231,13 @@ html[data-theme] body .pt-meta-badge,
 html[data-theme] body .vs-q-badge,
 html[data-theme] body .ai-widget-badge,
 html[data-theme] body .bsearch-badge,
-html[data-theme] body .dct-result-badge {
+html[data-theme] body .dct-result-badge,
+html[data-theme] body .mrp-journey-badge,
+html[data-theme] body .mrp-trad-badge,
+html[data-theme] body .mrp-dist-pill,
+html[data-theme] body .mrp-pkg-status,
+html[data-theme] body .mrp-ref-chip,
+html[data-theme] body .mrp-letter-chip {
   min-height: 0 !important;
   padding: 2px 7px !important;
   border-radius: var(--v3-radius-tag) !important;
@@ -247,89 +302,133 @@ html[data-theme] body .photo-viewer-backdrop .map-drawer .secondary-btn {
 }
 
 /* ============================================================================
-   5. LINKS NO FINAL DO VERSÍCULO — CORES DISTINTAS + BORDA BRILHANTE AO SELECIONAR
+   5. LINKS NO FINAL DO VERSÍCULO — 7 CORES DISTINTAS + BORDA BRILHANTE AO SELECIONAR
    ============================================================================ */
+html[data-theme] body .v-companion-btn,
 html[data-theme] body .verse-xref-btn,
+html[data-theme] body .v-map-pin-btn,
 html[data-theme] body .verse-people-btn,
-html[data-theme] body .verse-map-btn,
-html[data-theme] body .verse-events-btn {
+html[data-theme] body .verse-event-btn {
   display: inline-flex !important;
   align-items: center !important;
   justify-content: center !important;
   gap: 3px !important;
-  min-height: 22px !important;
-  padding: 2px 7px !important;
+  height: 23px !important;
+  min-height: 23px !important;
+  min-width: 24px !important;
+  padding: 0 7px !important;
   margin-left: 5px !important;
+  border: 1px solid transparent !important;
   border-radius: var(--v3-radius-tag) !important;
   font-family: var(--font-ui) !important;
   font-size: 11.8px !important;
   font-weight: 600 !important;
-  line-height: 1.15 !important;
-  opacity: 0.92 !important;
+  line-height: 1 !important;
+  opacity: 0.94 !important;
   box-shadow: none !important;
+  vertical-align: middle !important;
   transition: box-shadow 0.14s ease, border-color 0.14s ease, opacity 0.14s ease !important;
 }
 
-/* Referências Cruzadas — Verde Esmeralda / Sálvia */
+html[data-theme] body .v-companion-bar .v-companion-btn {
+  margin-left: 0 !important;
+}
+
+html[data-theme] body .v-companion-btn svg,
+html[data-theme] body .verse-xref-btn svg,
+html[data-theme] body .v-map-pin-btn svg,
+html[data-theme] body .verse-people-btn svg,
+html[data-theme] body .verse-event-btn svg {
+  width: 13px !important;
+  height: 13px !important;
+  fill: currentColor !important;
+  flex-shrink: 0 !important;
+}
+
+/* 1. Animais — Terracota */
+html[data-theme] body .v-companion-btn--animals {
+  background: rgba(156, 74, 43, 0.12) !important;
+  color: #9c4a2b !important;
+}
+html[data-theme="dark"] body .v-companion-btn--animals {
+  background: rgba(235, 160, 120, 0.16) !important;
+  color: #eba078 !important;
+}
+
+/* 2. Plantas — Verde Folha */
+html[data-theme] body .v-companion-btn--plants {
+  background: rgba(31, 115, 67, 0.12) !important;
+  color: #1f7343 !important;
+}
+html[data-theme="dark"] body .v-companion-btn--plants {
+  background: rgba(103, 217, 149, 0.16) !important;
+  color: #67d995 !important;
+}
+
+/* 3. Objetos — Violeta / Roxo (distinto de Localização) */
+html[data-theme] body .v-companion-btn--objects {
+  background: rgba(109, 62, 168, 0.12) !important;
+  color: #6d3ea8 !important;
+}
+html[data-theme="dark"] body .v-companion-btn--objects {
+  background: rgba(195, 155, 255, 0.16) !important;
+  color: #c39bff !important;
+}
+
+/* 4. Referências Cruzadas — Petróleo / Teal */
 html[data-theme] body .verse-xref-btn {
-  background: rgba(21, 128, 92, 0.11) !important;
-  border: 1px solid rgba(21, 128, 92, 0.34) !important;
-  color: #146b4d !important;
+  background: rgba(14, 116, 144, 0.12) !important;
+  color: #0e7490 !important;
 }
 html[data-theme="dark"] body .verse-xref-btn {
-  background: rgba(68, 198, 152, 0.14) !important;
-  border-color: rgba(68, 198, 152, 0.36) !important;
-  color: #63d9af !important;
+  background: rgba(78, 210, 224, 0.16) !important;
+  color: #5ee2f0 !important;
 }
 
-/* Pessoas / Genealogia — Borgonha / Carmesim */
-html[data-theme] body .verse-people-btn {
-  background: rgba(168, 44, 62, 0.11) !important;
-  border: 1px solid rgba(168, 44, 62, 0.34) !important;
-  color: #962435 !important;
-}
-html[data-theme="dark"] body .verse-people-btn {
-  background: rgba(235, 118, 134, 0.14) !important;
-  border-color: rgba(235, 118, 134, 0.36) !important;
-  color: #f28c9a !important;
-}
-
-/* Localização / Mapa — Azul Cobalto */
-html[data-theme] body .verse-map-btn {
-  background: rgba(29, 98, 176, 0.11) !important;
-  border: 1px solid rgba(29, 98, 176, 0.34) !important;
+/* 5. Localização / Mapa — Azul Cobalto */
+html[data-theme] body .v-map-pin-btn {
+  background: rgba(29, 98, 176, 0.12) !important;
   color: #195599 !important;
 }
-html[data-theme="dark"] body .verse-map-btn {
-  background: rgba(102, 170, 245, 0.14) !important;
-  border-color: rgba(102, 170, 245, 0.36) !important;
+html[data-theme="dark"] body .v-map-pin-btn {
+  background: rgba(102, 170, 245, 0.16) !important;
   color: #7ebdf7 !important;
 }
 
-/* Eventos / Cronologia — Âmbar / Ocre */
-html[data-theme] body .verse-events-btn {
-  background: rgba(176, 102, 20, 0.12) !important;
-  border: 1px solid rgba(176, 102, 20, 0.34) !important;
+/* 6. Pessoas / Genealogia — Carmesim / Vinho */
+html[data-theme] body .verse-people-btn {
+  background: rgba(168, 44, 62, 0.12) !important;
+  color: #962435 !important;
+}
+html[data-theme="dark"] body .verse-people-btn {
+  background: rgba(235, 118, 134, 0.16) !important;
+  color: #f28c9a !important;
+}
+
+/* 7. Eventos / Cronologia — Âmbar / Ocre */
+html[data-theme] body .verse-event-btn {
+  background: rgba(176, 102, 20, 0.13) !important;
   color: #94520c !important;
 }
-html[data-theme="dark"] body .verse-events-btn {
-  background: rgba(235, 168, 82, 0.15) !important;
-  border-color: rgba(235, 168, 82, 0.38) !important;
+html[data-theme="dark"] body .verse-event-btn {
+  background: rgba(235, 168, 82, 0.16) !important;
   color: #f0b86c !important;
 }
 
-/* Quando o versículo estiver selecionado: borda brilhante uniforme em todos os links */
+/* Versículo selecionado: borda brilhante padronizada em TODOS os 7 links */
+html[data-theme] body .verse-item.is-selected .v-companion-btn,
 html[data-theme] body .verse-item.is-selected .verse-xref-btn,
+html[data-theme] body .verse-item.is-selected .v-map-pin-btn,
 html[data-theme] body .verse-item.is-selected .verse-people-btn,
-html[data-theme] body .verse-item.is-selected .verse-map-btn,
-html[data-theme] body .verse-item.is-selected .verse-events-btn,
+html[data-theme] body .verse-item.is-selected .verse-event-btn,
+html[data-theme] body .verse-item.is-jump-target .v-companion-btn,
 html[data-theme] body .verse-item.is-jump-target .verse-xref-btn,
+html[data-theme] body .verse-item.is-jump-target .v-map-pin-btn,
 html[data-theme] body .verse-item.is-jump-target .verse-people-btn,
-html[data-theme] body .verse-item.is-jump-target .verse-map-btn,
-html[data-theme] body .verse-item.is-jump-target .verse-events-btn {
+html[data-theme] body .verse-item.is-jump-target .verse-event-btn {
   opacity: 1 !important;
   border-color: currentColor !important;
-  box-shadow: 0 0 0 1.5px currentColor !important;
+  box-shadow: 0 0 0 1px currentColor !important;
 }
 
 /* ============================================================================
