@@ -15,6 +15,10 @@ import {
   renderEventDetailBarsHtml,
   renderTimelineEventsBarsHtml
 } from './events-timeline-chart.js';
+import {
+  openFeatureHelpPopup,
+  closeFeatureHelpPopup
+} from './feature-help-popover.js';
 
 const MACRO_START = -4004;
 const MACRO_END = 100;
@@ -128,6 +132,7 @@ export function ensureEventsStyles() {
 }
 
 export function closeEventsTimelineModal() {
+  closeFeatureHelpPopup();
   if (typeof activeCleanup === 'function') {
     try {
       activeCleanup();
@@ -227,8 +232,8 @@ export async function openEventsTimelineModal({
           <span class="ev-subtitle" id="ev-header-sub">${escapeHtml(verseRefLabel || 'Eventos cronológicos')}</span>
         </div>
         <div class="ev-mode-switch" role="tablist" aria-label="Modo de exibição">
-          <button type="button" class="ev-mode-btn${state.viewMode === 'detail' ? ' is-active' : ''}" data-ev-mode="detail">Detalhes</button>
-          <button type="button" class="ev-mode-btn${state.viewMode === 'timeline' ? ' is-active' : ''}" data-ev-mode="timeline">Linha do Tempo</button>
+          <button type="button" class="ev-mode-btn${state.viewMode === 'detail' ? ' is-active' : ''}" data-ev-mode="detail" title="Toque novamente quando ativo para ver a explicação">Detalhes</button>
+          <button type="button" class="ev-mode-btn${state.viewMode === 'timeline' ? ' is-active' : ''}" data-ev-mode="timeline" title="Toque novamente quando ativo para ver a explicação">Linha do Tempo</button>
         </div>
       </header>
 
@@ -304,7 +309,10 @@ export async function openEventsTimelineModal({
   overlay.querySelectorAll('[data-ev-mode]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const nextMode = btn.getAttribute('data-ev-mode') === 'timeline' ? 'timeline' : 'detail';
-      if (state.viewMode === nextMode) return;
+      if (state.viewMode === nextMode) {
+        openFeatureHelpPopup(nextMode === 'timeline' ? 'timeline_view' : 'timeline_detail');
+        return;
+      }
       state.viewMode = nextMode;
       persistTimelineState({ scrollTop: 0 });
       syncModeButtons();
@@ -491,7 +499,7 @@ export async function openEventsTimelineModal({
                 data-ev-place-name="${escapeHtml(l.name)}"
                 data-ev-place-orig="${escapeHtml(l.originalName)}"
                 title="Ver ${escapeHtml(l.name)} no mapa"
-              >&#128205; ${escapeHtml(l.name)}</button>
+              >${escapeHtml(l.name)}</button>
             `).join('')}
           </div>
         </section>
