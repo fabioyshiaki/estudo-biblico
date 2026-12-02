@@ -6,11 +6,11 @@ const COMPANION_CSS = `
 :root,
 :root[data-theme="paper"] {
   --cmp-animals-fg: #9c4a2b;
-  --cmp-animals-bg: rgba(156, 74, 43, 0.10);
+  --cmp-animals-bg: rgba(156, 74, 43, 0.11);
   --cmp-plants-fg: #1f7343;
-  --cmp-plants-bg: rgba(31, 115, 67, 0.10);
-  --cmp-objects-fg: #2b548f;
-  --cmp-objects-bg: rgba(43, 84, 143, 0.10);
+  --cmp-plants-bg: rgba(31, 115, 67, 0.11);
+  --cmp-objects-fg: #6d3ea8;
+  --cmp-objects-bg: rgba(109, 62, 168, 0.11);
   --dct-pic-bg: #f4efe4;
 }
 
@@ -19,8 +19,8 @@ const COMPANION_CSS = `
   --cmp-animals-bg: rgba(161, 68, 32, 0.10);
   --cmp-plants-fg: #157347;
   --cmp-plants-bg: rgba(21, 115, 71, 0.10);
-  --cmp-objects-fg: #1d5bb8;
-  --cmp-objects-bg: rgba(29, 91, 184, 0.10);
+  --cmp-objects-fg: #6b38b0;
+  --cmp-objects-bg: rgba(107, 56, 176, 0.10);
   --dct-pic-bg: #f1f5f9;
 }
 
@@ -29,8 +29,8 @@ const COMPANION_CSS = `
   --cmp-animals-bg: rgba(140, 65, 34, 0.12);
   --cmp-plants-fg: #1e6b3d;
   --cmp-plants-bg: rgba(30, 107, 61, 0.12);
-  --cmp-objects-fg: #23538a;
-  --cmp-objects-bg: rgba(35, 83, 138, 0.12);
+  --cmp-objects-fg: #673896;
+  --cmp-objects-bg: rgba(103, 56, 150, 0.12);
   --dct-pic-bg: #efe4cf;
 }
 
@@ -39,8 +39,8 @@ const COMPANION_CSS = `
   --cmp-animals-bg: rgba(235, 160, 120, 0.15);
   --cmp-plants-fg: #67d995;
   --cmp-plants-bg: rgba(103, 217, 149, 0.15);
-  --cmp-objects-fg: #84baff;
-  --cmp-objects-bg: rgba(132, 186, 255, 0.15);
+  --cmp-objects-fg: #c39bff;
+  --cmp-objects-bg: rgba(195, 155, 255, 0.15);
   --dct-pic-bg: #10141b;
 }
 
@@ -49,7 +49,7 @@ const COMPANION_CSS = `
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   margin-inline-start: 6px;
   vertical-align: middle;
 }
@@ -70,30 +70,30 @@ const COMPANION_CSS = `
   align-items: center;
   justify-content: center;
   gap: 3px;
-  height: 24px;
+  height: 23px;
   min-width: 24px;
-  padding: 0 6px;
-  border: 0;
-  border-radius: 999px;
+  padding: 0 7px;
+  border: 1px solid transparent;
+  border-radius: 6px;
   font-family: var(--font-ui);
-  font-size: 11px;
-  font-weight: 700;
+  font-size: 11.8px;
+  font-weight: 600;
   line-height: 1;
   cursor: pointer;
   user-select: none;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
-  transition: transform 0.08s ease, opacity 0.12s ease;
+  transition: transform 0.08s ease, border-color 0.14s ease, box-shadow 0.14s ease, opacity 0.12s ease;
 }
 
 .v-companion-btn:active {
-  transform: scale(0.92);
-  opacity: 0.75;
+  transform: scale(0.94);
+  opacity: 0.8;
 }
 
 .v-companion-btn svg {
-  width: 14px;
-  height: 14px;
+  width: 13px;
+  height: 13px;
   flex: 0 0 auto;
   fill: currentColor;
 }
@@ -113,7 +113,7 @@ const COMPANION_CSS = `
   background: var(--cmp-objects-bg);
 }
 
-/* Lista modal quando há mais de 1 item no mesmo versículo */
+/* Lista modal de opções ao tocar nos links do versículo */
 .cmp-modal-list {
   display: flex;
   flex-direction: column;
@@ -126,13 +126,13 @@ const COMPANION_CSS = `
   justify-content: space-between;
   gap: 10px;
   width: 100%;
-  padding: 12px 14px;
-  border-radius: var(--radius-sm);
+  padding: 11px 14px;
+  border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--bg-surface);
   color: var(--text-main);
   font-family: var(--font-ui);
-  font-size: 15px;
+  font-size: 14.5px;
   font-weight: 600;
   text-align: left;
   cursor: pointer;
@@ -141,12 +141,34 @@ const COMPANION_CSS = `
 
 .cmp-modal-item:active {
   background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.cmp-modal-item--all {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.cmp-modal-item-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.cmp-modal-item-sub {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-muted);
 }
 
 .cmp-modal-arrow {
   color: var(--text-muted);
   font-size: 18px;
   line-height: 1;
+  flex-shrink: 0;
 }
 
 /* Imagens e legendas dentro do leitor de dicionário */
@@ -227,7 +249,6 @@ export const COMPANION_CATEGORIES = Object.freeze({
     label: 'Animais da Bíblia',
     shortLabel: 'Animais',
     order: 1,
-    // Ícone de pata (Animais)
     iconSvg:
       '<svg viewBox="0 0 24 24" aria-hidden="true">' +
         '<circle cx="7.2" cy="8.2" r="2.2"/>' +
@@ -242,7 +263,6 @@ export const COMPANION_CATEGORIES = Object.freeze({
     label: 'Plantas da Bíblia',
     shortLabel: 'Plantas',
     order: 2,
-    // Ícone de folha botânica (Plantas)
     iconSvg:
       '<svg viewBox="0 0 24 24" aria-hidden="true">' +
         '<path d="M19.8 4.2C14.2 3.8 8.3 6.2 6.2 11.4c-1 2.5-.8 5.2.3 7.2l-2.1 2.1a.9.9 0 1 0 1.3 1.3l2.1-2.1c2 1.1 4.7 1.3 7.2.3 5.2-2.1 7.6-8 7.2-13.6-.1-1.3-1.1-2.3-2.4-2.4zm-3.6 6.1l-6.4 6.4a.8.8 0 0 1-1.1-1.1l6.4-6.4a.8.8 0 1 1 1.1 1.1z"/>' +
@@ -253,7 +273,6 @@ export const COMPANION_CATEGORIES = Object.freeze({
     label: 'Objetos da Bíblia',
     shortLabel: 'Objetos',
     order: 3,
-    // Ícone de ânfora/vaso bíblico (Objetos)
     iconSvg:
       '<svg viewBox="0 0 24 24" aria-hidden="true">' +
         '<path d="M9 3h6a1 1 0 0 1 0 2h-.8v2.1c1.2.4 2.6 1.3 3.3 2.8.8 1.6.9 3.6.2 5.4-.6 1.6-1.8 2.8-3.2 3.4V20h1.5a1 1 0 1 1 0 2H8a1 1 0 1 1 0-2h1.5v-1.3c-1.4-.6-2.6-1.8-3.2-3.4-.7-1.8-.6-3.8.2-5.4.7-1.5 2.1-2.4 3.3-2.8V5H9a1 1 0 0 1 0-2zm-2.5 7.4c-.9.3-1.5 1.1-1.5 2.1 0 1 .6 1.8 1.4 2.1-.3-1.4-.2-2.9.1-4.2zm11 0c.3 1.3.4 2.8.1 4.2.8-.3 1.4-1.1 1.4-2.1 0-1-.6-1.8-1.5-2.1z"/>' +
@@ -400,7 +419,7 @@ async function loadDictChapterEntries(modulePath, bookId, chapter) {
 
 export async function loadCompanionRefsForChapter(dictionaries, bookId, chapter) {
   const companions = getInstalledCompanionDictionaries(dictionaries);
-  const result = new Map(); // verseNum -> [{ category, label, shortLabel, iconSvg, module, entries }]
+  const result = new Map();
   if (!companions.length) return result;
 
   ensureCompanionStyles();
