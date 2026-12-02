@@ -24,6 +24,7 @@
   <link rel="stylesheet" href="./css/editorial-theme.css" />
   <link rel="stylesheet" href="./css/editorial-overlays.css" />
   <link rel="stylesheet" href="./css/editorial-modals-extra.css" />
+  <link rel="stylesheet" href="./css/editorial-unified-v3.css" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" media="print" onload="this.media='all'" />
   <script src="/build-info.js"></script>
   <script async src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
@@ -97,12 +98,8 @@
         </button>
       </div>
 
-      <!-- Barra superior: Dicionário -->
+      <!-- Barra superior: Dicionário (ordem alinhada: Termos primeiro, Dicionários depois) -->
       <div class="ms-top-strip hidden" id="strip-dict">
-        <button type="button" class="ms-top-spinner" id="btn-dict-picker" aria-label="Selecionar Dicionário" title="Selecionar Dicionário">
-          <span id="label-active-dict">Dicionário</span>
-        </button>
-
         <div class="ed-nav-cluster">
           <button type="button" class="ms-green-arrow" id="btn-top-prev-entry" aria-label="Verbete anterior" title="Verbete anterior">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -120,6 +117,10 @@
             </svg>
           </button>
         </div>
+
+        <button type="button" class="ms-top-spinner" id="btn-dict-picker" aria-label="Selecionar Dicionário" title="Selecionar Dicionário">
+          <span id="label-active-dict">Dicionário</span>
+        </button>
       </div>
 
       <!-- Barra superior unificada para Mapas, Fotos, Linha do Tempo, Estúdio Visual, Pesquisa e IA -->
