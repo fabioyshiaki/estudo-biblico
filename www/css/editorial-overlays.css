@@ -209,34 +209,13 @@ html[data-theme] body .cmp-modal-item:active {
   background: var(--accent-soft);
 }
 
-/* Barra flutuante de seleção de texto (#lookup-fab) */
-html[data-theme] body #lookup-fab {
-  background: var(--bg-elevated) !important;
-  border: 1px solid var(--border) !important;
-  border-radius: var(--ui-radius-lg) !important;
-  box-shadow: 0 10px 28px rgba(15, 20, 28, 0.22) !important;
-  padding: 6px 8px !important;
-  gap: 6px !important;
-}
-
-html[data-theme] body .lookup-fab-btn {
-  min-height: 36px !important;
-  padding: 0 12px !important;
-  border-radius: var(--ui-radius-sm) !important;
-  border: 1px solid var(--border) !important;
-  background: var(--bg-app) !important;
-  color: var(--text-main) !important;
-  font-size: var(--ui-font-sm) !important;
-  font-weight: 600 !important;
-}
-
 /* ===========================
    3. LINGUÍSTICA, STRONG, INTERLINEAR E ESTADOS VAZIOS
    =========================== */
 html[data-theme] body .section-heading {
   margin: 24px 0 10px !important;
   font-family: var(--font-ui) !important;
-  font-size: 14.5px !important;
+  font-size: 15px !important;
   font-weight: 700 !important;
   letter-spacing: 0.02em;
   color: var(--accent) !important;
@@ -302,8 +281,6 @@ html[data-theme] body .empty-state p {
 /* ===========================
    4. SUBMÓDULOS INTERNOS DO ESTÚDIO VISUAL
    =========================== */
-
-/* Arcos e Matriz */
 html[data-theme] body .vs-arc-stage {
   background: var(--bg-app) !important;
   border: 1px solid var(--border) !important;
@@ -330,7 +307,7 @@ html[data-theme] body .vs-arc-conn-row {
 }
 
 html[data-theme] body .vs-arc-matrix {
-  font-size: 13px !important;
+  font-size: 13.5px !important;
 }
 
 html[data-theme] body .vs-arc-matrix th,
@@ -339,7 +316,6 @@ html[data-theme] body .vs-arc-matrix td {
   border-color: var(--border) !important;
 }
 
-/* Biblioteca (Raio-X) */
 html[data-theme] body .vs-xray-genre-bar {
   height: 16px !important;
   border-radius: var(--ui-radius-sm) !important;
@@ -376,7 +352,6 @@ html[data-theme] body .vs-xray-div-card {
   font-size: var(--ui-font-sm) !important;
 }
 
-/* Conexões Semânticas */
 html[data-theme] body .vs-cooc-orbit-tier {
   padding: 13px 14px !important;
   border-radius: var(--ui-radius-md) !important;
@@ -408,7 +383,6 @@ html[data-theme] body .vs-cooc-svg-wrap {
   border-radius: var(--ui-radius-md) !important;
 }
 
-/* Números Bíblicos & Perguntas */
 html[data-theme] body .vs-num-grid {
   grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)) !important;
   gap: 10px !important;
@@ -467,10 +441,9 @@ html[data-theme] body .vs-q-cat-label {
 html[data-theme] body .vs-q-badge {
   padding: 3px 9px !important;
   border-radius: var(--ui-radius-sm) !important;
-  font-size: 12px !important;
+  font-size: 12.5px !important;
 }
 
-/* Seleção livre de livros e progresso no Estúdio Visual */
 html[data-theme] body .vs-book-pill {
   min-height: 36px !important;
   padding: 4px 10px !important;
@@ -520,7 +493,7 @@ html[data-theme] body .ai-widget-title {
 html[data-theme] body .ai-widget-badge {
   padding: 3px 9px !important;
   border-radius: var(--ui-radius-sm) !important;
-  font-size: 11.5px !important;
+  font-size: 12px !important;
   background: var(--bg-surface) !important;
   color: var(--text-muted) !important;
   border: 1px solid var(--border) !important;
@@ -600,4 +573,78 @@ html[data-theme] body .ai-graph-stage {
   border: 1px solid var(--border) !important;
   border-radius: var(--ui-radius-md) !important;
   padding: 10px !important;
+}
+
+/* ===========================
+   6. REFORÇO DE LEGIBILIDADE (HARMONIA, TRADUÇÕES, COMPARAR, LINHA DO TEMPO, FOTOS)
+   =========================== */
+
+/* Harmonia — Fluxo Paralelo SVG (amplia texto sem afetar roda de Festas nem grafo radial) */
+html[data-theme] body #vs-body svg:not([aria-label*="Calendário"]):not([aria-label*="radial"]):not([aria-label*="Arcos"]) text {
+  font-size: 13.8px !important;
+}
+
+/* Cartões de Harmonia, Traduções, Atlas, Profecias, Festas, Parábolas e Milagres */
+html[data-theme] body #vs-body .vs-card-head > span:not(.vs-card-title) {
+  font-size: var(--ui-font-xs) !important;
+}
+
+html[data-theme] body #vs-body article {
+  font-size: 14.5px !important;
+  line-height: 1.52 !important;
+}
+
+html[data-theme] body #vs-body article strong {
+  font-size: 15.5px !important;
+}
+
+html[data-theme] body #vs-body article div {
+  font-size: 14.5px !important;
+  line-height: 1.54 !important;
+}
+
+html[data-theme] body #vs-body article summary {
+  font-size: 13.5px !important;
+}
+
+/* Comparador Lexical (Assinatura TF-IDF) */
+html[data-theme] body .vs-cmp-side-label {
+  font-size: var(--ui-font-xs) !important;
+}
+
+html[data-theme] body .vs-cmp-row,
+html[data-theme] body .vs-cmp-word-btn {
+  min-height: 40px !important;
+  padding: 8px 11px !important;
+  font-size: 14.5px !important;
+}
+
+html[data-theme] body .vs-cmp-word,
+html[data-theme] body .vs-cmp-term {
+  font-size: 15px !important;
+}
+
+html[data-theme] body .vs-cmp-meta,
+html[data-theme] body .vs-cmp-counts,
+html[data-theme] body .vs-cmp-badge {
+  font-size: 12.5px !important;
+}
+
+/* Gráfico de barras superior da Linha do Tempo */
+html[data-theme] body #ev-timeline-bars-host {
+  font-size: 13.5px !important;
+}
+
+html[data-theme] body #ev-timeline-bars-host button,
+html[data-theme] body #ev-timeline-bars-host span {
+  font-size: 13px !important;
+}
+
+/* Fotos Aéreas — descrição e metadados legíveis */
+html[data-theme] body .pvm-main-aerial p,
+html[data-theme] body .pvm-main-aerial .apv-desc,
+html[data-theme] body .pvm-main-aerial .aerial-desc {
+  font-size: 15px !important;
+  line-height: 1.6 !important;
+  color: var(--text-main) !important;
 }
