@@ -108,6 +108,12 @@ import {
   openVisualStudioModal,
   closeVisualStudioModal
 } from '../ui/visual-studio-modal.js';
+import {
+  openExegesisModal,
+  closeExegesisModal,
+  ensureExegesisStyles
+} from '../ui/exegesis-modal.js';
+import { clearExegesisInspectorCache } from '../ui/exegesis-token-inspector.js';
 import { registerGeminiAppBridge } from '../ai/gemini-app-bridge.js';
 import {
   openGeminiStudioModal,
@@ -153,6 +159,8 @@ import {
 
 appLogger.installGlobalHandlers();
 
+const EXEGESIS_WS_FLAG_KEY = 'estudo_biblico_ws_exegesis_active_v1';
+
 const SHORT_BOOK_ABBR = [
   '',
   'Gn', 'Êx', 'Lv', 'Nm', 'Dt', 'Js', 'Jz', 'Rt', '1Sm', '2Sm',
@@ -194,6 +202,20 @@ let suppressLocationAutoLoad = false;
 let suppressSourcesUpdated = false;
 let isSyncingInternalDicts = false;
 const jumpHistory = [];
+
+function markActiveWorkspace(ws) {
+  currentWorkspace = ws;
+  setActiveWorkspace(ws);
+  try {
+    if (ws === 'exegesis') {
+      window.localStorage.setItem(EXEGESIS_WS_FLAG_KEY, '1');
+    } else {
+      window.localStorage.removeItem(EXEGESIS_WS_FLAG_KEY);
+    }
+  } catch (err) {
+    // Ignora caso localStorage esteja indisponível
+  }
+}
 
 function escapeHtml(str) {
   return String(str || '')
@@ -283,6 +305,7 @@ function saveCurrentReaderScroll() {
 }
 
 function closeAllDockedWorkspaces({ keep = '' } = {}) {
+  if (keep !== 'exegesis') closeExegesisModal();
   if (keep !== 'maps') closeMapViewerModal();
   if (keep !== 'photos') closePhotoViewerModal();
   if (keep !== 'timeline') closeEventsTimelineModal();
@@ -301,7 +324,7 @@ function openSettingsSafe(opts = {}) {
   closeWordActionPopover();
   if (MODAL_ROOT_WORKSPACES.has(currentWorkspace)) {
     closeAllDockedWorkspaces();
-    currentWorkspace = store.getActiveMode();
+    markActiveWorkspace(store.getActiveMode());
     syncModeChrome();
   } else {
     document.getElementById('modal-root')?.classList.remove('is-ws-docked');
@@ -444,8 +467,7 @@ async function enterReaderWorkspace(targetMode, { resetScroll = false } = {}) {
   saveCurrentReaderScroll();
   closeAllDockedWorkspaces();
 
-  currentWorkspace = next;
-  setActiveWorkspace(next);
+  markActiveWorkspace(next);
 
   if (store.getActiveMode() !== next) {
     suppressModeAutoLoad = true;
@@ -548,6 +570,39 @@ async function openEventsForPlaceTarget({ placeName = '', lat = null, lng = null
   openEventsDialog({ initialMode: 'timeline', restoreMemory: true });
 }
 
+function openExegesisDialog({
+  initialSubMode = '',
+  initialBook = 0,
+  initialChapter = 0,
+  initialVerse = 0,
+  restoreMemory = false
+} = {}) {
+  saveCurrentReaderScroll();
+  closeShellPopover();
+  closeWordActionPopover();
+  closeAllDockedWorkspaces({ keep: 'exegesis' });
+
+  markActiveWorkspace('exegesis');
+  syncModeChrome();
+
+  const hasExplicit = Boolean(
+    initialSubMode ||
+    Number(initialBook) > 0 ||
+    Number(initialChapter) > 0 ||
+    Number(initialVerse) > 0
+  );
+  const shouldRestore = restoreMemory || !hasExplicit;
+
+  openExegesisModal({
+    initialSubMode,
+    initialBook: Number(initialBook) || 0,
+    initialChapter: Number(initialChapter) || 0,
+    initialVerse: Number(initialVerse) || 0,
+    docked: true,
+    restoreMemory: shouldRestore
+  });
+}
+
 function openMapsDialog(
   markerInfo = null,
   initialPlace = null,
@@ -558,8 +613,7 @@ function openMapsDialog(
   closeWordActionPopover();
   closeAllDockedWorkspaces({ keep: 'maps' });
 
-  currentWorkspace = 'maps';
-  setActiveWorkspace('maps');
+  markActiveWorkspace('maps');
   syncModeChrome();
 
   const curState = store.getState();
@@ -628,8 +682,7 @@ function openPhotosDialog({
   closeWordActionPopover();
   closeAllDockedWorkspaces({ keep: 'photos' });
 
-  currentWorkspace = 'photos';
-  setActiveWorkspace('photos');
+  markActiveWorkspace('photos');
   syncModeChrome();
 
   const curState = store.getState();
@@ -812,8 +865,7 @@ async function openPersonInDictionary(
     pushCurrentBibleJumpOrigin(originVerse || store.getState().verse || 0);
   }
 
-  currentWorkspace = 'dictionary';
-  setActiveWorkspace('dictionary');
+  markActiveWorkspace('dictionary');
   if (store.getActiveMode() !== 'dictionary') {
     suppressModeAutoLoad = true;
     store.setActiveMode('dictionary');
@@ -901,8 +953,7 @@ async function openWordInDictionary(term, { cleanTerm = '', originVerse = 0 } = 
     pushCurrentBibleJumpOrigin(originVerse || store.getState().verse || 0);
   }
 
-  currentWorkspace = 'dictionary';
-  setActiveWorkspace('dictionary');
+  markActiveWorkspace('dictionary');
   if (store.getActiveMode() !== 'dictionary') {
     suppressModeAutoLoad = true;
     store.setActiveMode('dictionary');
@@ -1217,8 +1268,7 @@ function openEventsDialog({
   closeWordActionPopover();
   closeAllDockedWorkspaces({ keep: 'timeline' });
 
-  currentWorkspace = 'timeline';
-  setActiveWorkspace('timeline');
+  markActiveWorkspace('timeline');
   syncModeChrome();
 
   const hasExplicit = Boolean(Number(initialEventId) > 0 || (Array.isArray(eventsList) && eventsList.length > 0));
@@ -1261,8 +1311,7 @@ function openVisualStudioDialog({
   closeWordActionPopover();
   closeAllDockedWorkspaces({ keep: 'visual_studio' });
 
-  currentWorkspace = 'visual_studio';
-  setActiveWorkspace('visual_studio');
+  markActiveWorkspace('visual_studio');
   syncModeChrome();
 
   const st = store.getState();
@@ -1303,8 +1352,7 @@ function openGeminiAiDialog({
   closeWordActionPopover();
   closeAllDockedWorkspaces({ keep: 'gemini_ai' });
 
-  currentWorkspace = 'gemini_ai';
-  setActiveWorkspace('gemini_ai');
+  markActiveWorkspace('gemini_ai');
   syncModeChrome();
 
   const st = store.getState();
@@ -1397,8 +1445,7 @@ async function openCommentaryFromSearch({
   const safeChapter = isIntro ? 1 : (Number(chapter) > 0 ? Number(chapter) : 1);
   const safeVerse = isIntro ? 1 : (Number(verse) > 0 ? Number(verse) : (Number(fromVerse) > 0 ? Number(fromVerse) : 1));
 
-  currentWorkspace = 'commentary';
-  setActiveWorkspace('commentary');
+  markActiveWorkspace('commentary');
   if (store.getActiveMode() !== 'commentary') {
     suppressModeAutoLoad = true;
     store.setActiveMode('commentary');
@@ -1442,8 +1489,7 @@ async function openDictionaryFromSearch({ modulePath = '', word = '' } = {}) {
     pushCurrentBibleJumpOrigin(store.getState().verse || 0);
   }
 
-  currentWorkspace = 'dictionary';
-  setActiveWorkspace('dictionary');
+  markActiveWorkspace('dictionary');
   if (store.getActiveMode() !== 'dictionary') {
     suppressModeAutoLoad = true;
     store.setActiveMode('dictionary');
@@ -1482,8 +1528,7 @@ function openUnifiedSearchDialog({
   closeWordActionPopover();
   closeAllDockedWorkspaces({ keep: 'search' });
 
-  currentWorkspace = 'search';
-  setActiveWorkspace('search');
+  markActiveWorkspace('search');
   syncModeChrome();
 
   const shouldRestore = restoreMemory || (!initialQuery && !autoRun);
@@ -1523,8 +1568,7 @@ async function openCompanionEntryInDictionary(modulePath, entryWord, originVerse
     pushCurrentBibleJumpOrigin(originVerse);
   }
 
-  currentWorkspace = 'dictionary';
-  setActiveWorkspace('dictionary');
+  markActiveWorkspace('dictionary');
   if (store.getActiveMode() !== 'dictionary') {
     suppressModeAutoLoad = true;
     store.setActiveMode('dictionary');
@@ -1716,8 +1760,7 @@ async function navigateToBibleReference({ book, chapter, verse, preferredModuleP
   const sameModule = !targetMatch.switched;
   const sameChapter = curState.book === book && curState.chapter === targetChapter;
 
-  currentWorkspace = 'bible';
-  setActiveWorkspace('bible');
+  markActiveWorkspace('bible');
 
   if (targetMatch.switched) {
     recordRecentModule('bible', targetBible.path);
@@ -1780,8 +1823,7 @@ async function goBackFromBibleJump() {
   closeAllDockedWorkspaces();
 
   if (prev.mode === 'dictionary') {
-    currentWorkspace = 'dictionary';
-    setActiveWorkspace('dictionary');
+    markActiveWorkspace('dictionary');
     suppressModeAutoLoad = true;
     store.setActiveMode('dictionary');
     suppressModeAutoLoad = false;
@@ -1801,8 +1843,7 @@ async function goBackFromBibleJump() {
   }
 
   if (prev.mode === 'commentary') {
-    currentWorkspace = 'commentary';
-    setActiveWorkspace('commentary');
+    markActiveWorkspace('commentary');
     suppressModeAutoLoad = true;
     store.setActiveMode('commentary');
     suppressModeAutoLoad = false;
@@ -1828,8 +1869,7 @@ async function goBackFromBibleJump() {
   const needLoc = curState.book !== prev.book || curState.chapter !== prev.chapter;
   const alreadyBible = store.getActiveMode() === 'bible';
 
-  currentWorkspace = 'bible';
-  setActiveWorkspace('bible');
+  markActiveWorkspace('bible');
 
   if (alreadyBible && !needModule && !needLoc) {
     syncModeChrome();
@@ -1915,8 +1955,7 @@ async function openTermInDictionary(
     pushCurrentBibleJumpOrigin(originVerse);
   }
 
-  currentWorkspace = 'dictionary';
-  setActiveWorkspace('dictionary');
+  markActiveWorkspace('dictionary');
   if (store.getActiveMode() !== 'dictionary') {
     suppressModeAutoLoad = true;
     store.setActiveMode('dictionary');
@@ -2074,6 +2113,7 @@ function bindShellEvents() {
       onSelectMode: (mode) => {
         enterReaderWorkspace(mode, { resetScroll: false });
       },
+      onOpenExegesis: () => openExegesisDialog({ restoreMemory: true }),
       onOpenMaps: () => openMapsDialog(null, null, { restoreMemory: true }),
       onOpenTimeline: () => openEventsDialog({ restoreMemory: true }),
       onOpenVisualStudio: () => openVisualStudioDialog({ restoreMemory: true }),
@@ -2222,6 +2262,7 @@ function bindStateEvents() {
     clearCompanionCache();
     clearMediaIndexCache();
     clearDictionaryLookupCache();
+    clearExegesisInspectorCache();
     clearBibleSearchCache();
     clearUnifiedDictSearchCache();
     clearCommentarySearchCache();
@@ -2289,8 +2330,7 @@ function bindStateEvents() {
     }
     if (READER_WORKSPACES.has(nextMode)) {
       closeAllDockedWorkspaces();
-      currentWorkspace = nextMode;
-      setActiveWorkspace(nextMode);
+      markActiveWorkspace(nextMode);
     }
     syncModeChrome();
     renderActiveMode({ resetScroll: false });
@@ -2365,10 +2405,17 @@ function bindStateEvents() {
 }
 
 async function restoreInitialWorkspace() {
-  const savedWs = getActiveWorkspace();
+  let savedWs = getActiveWorkspace();
+  try {
+    if (savedWs !== 'exegesis' && window.localStorage.getItem(EXEGESIS_WS_FLAG_KEY) === '1') {
+      savedWs = 'exegesis';
+    }
+  } catch (err) {
+    // Ignora caso localStorage esteja indisponível
+  }
 
   if (READER_WORKSPACES.has(savedWs)) {
-    currentWorkspace = savedWs;
+    markActiveWorkspace(savedWs);
     if (store.getActiveMode() !== savedWs) {
       suppressModeAutoLoad = true;
       store.setActiveMode(savedWs);
@@ -2380,7 +2427,9 @@ async function restoreInitialWorkspace() {
 
   await renderActiveMode({ resetScroll: false });
 
-  if (savedWs === 'maps') {
+  if (savedWs === 'exegesis') {
+    openExegesisDialog({ restoreMemory: true });
+  } else if (savedWs === 'maps') {
     openMapsDialog(null, null, { restoreMemory: true });
   } else if (savedWs === 'photos') {
     openPhotosDialog({ restoreMemory: true });
@@ -2393,7 +2442,7 @@ async function restoreInitialWorkspace() {
   } else if (savedWs === 'search') {
     openUnifiedSearchDialog({ restoreMemory: true });
   } else {
-    currentWorkspace = store.getActiveMode();
+    markActiveWorkspace(store.getActiveMode());
     syncModeChrome();
   }
 }
@@ -2404,11 +2453,13 @@ async function bootstrap() {
   ensureEventsStyles();
   ensureXrefStyles();
   ensureWordActionStyles();
+  ensureExegesisStyles();
   ensureAllGeoLayersLoaded().catch(() => {});
   ensureAerialPhotosLoaded().catch(() => {});
 
   registerGeminiAppBridge({
     navigateToBible: (parsed) => navigateToBibleReference(parsed, { recordHistory: true }),
+    openExegesis: (opts) => openExegesisDialog(opts || {}),
     openMaps: (markerInfo, initialPlace, opts) => openMapsDialog(markerInfo, initialPlace, opts || {}),
     openPhotos: (opts) => openPhotosDialog(opts || {}),
     openPeople: (opts) => openPeopleDialog(opts || {}),
