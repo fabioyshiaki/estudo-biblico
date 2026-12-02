@@ -477,6 +477,27 @@
   z-index: 1460;
 }
 
+.modal-root.is-ws-docked {
+  top: var(--app-topbar-h) !important;
+  height: calc(100dvh - var(--app-topbar-h)) !important;
+  z-index: 1200 !important;
+}
+
+.modal-root.is-ws-docked > .map-viewer-backdrop,
+.modal-root.is-ws-docked > .photo-viewer-backdrop,
+.modal-root.is-ws-docked > .ms-search-backdrop {
+  position: absolute !important;
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  padding-top: 0 !important;
+}
+
+.modal-root.is-ws-docked .map-viewer-header,
+.modal-root.is-ws-docked .ms-search-header {
+  padding-top: 6px !important;
+}
+
 .ws-docked-overlay {
   position: fixed !important;
   top: var(--app-topbar-h) !important;
@@ -485,13 +506,38 @@
   bottom: 0 !important;
   height: calc(100dvh - var(--app-topbar-h)) !important;
   z-index: 1200 !important;
+  padding: 0 !important;
   border-radius: 0 !important;
 }
 
-/* Oculta cabeçalho duplicado de voltar quando o recurso está encaixado no Topbar unificado */
+.ws-docked-overlay .ev-modal {
+  width: 100% !important;
+  height: 100% !important;
+  max-width: none !important;
+  max-height: none !important;
+  border-radius: 0 !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+
+/* Remove apenas os botões redundantes de voltar/fechar quando encaixado sob o menu unificado */
+.modal-root.is-ws-docked #map-btn-close,
+.modal-root.is-ws-docked #map-bottom-back,
+.modal-root.is-ws-docked #photo-btn-close,
+.modal-root.is-ws-docked #photo-btn-back:not([data-has-map-back="1"]),
+.modal-root.is-ws-docked #ms-btn-close,
+.ws-docked-overlay #ev-btn-close,
+.ws-docked-overlay #vs-btn-close,
+.ws-docked-overlay #ai-btn-close {
+  display: none !important;
+}
+
+/* Cabeçalhos internos viram sub-barras compactas e sóbrias */
 .ws-docked-overlay > .vs-header,
 .ws-docked-overlay > .ai-header {
-  display: none !important;
+  padding: 6px 12px !important;
+  min-height: 44px;
+  background: var(--bg-surface) !important;
 }
 
 /* Refinamento editorial de Estúdio Visual e IA Gemini (menos "cara de app de IA") */
