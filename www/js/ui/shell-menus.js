@@ -16,6 +16,7 @@ import {
   getCachedCommentariesForPassage,
   queryNativeCommentariesForPassage
 } from '../formats/mysword-commentary.js';
+import { renderUiIcon } from './ui-icons.js';
 
 const RECENT_STORAGE_KEY = 'estudo_biblico_recent_mods_v1';
 const MAX_RECENT = 14;
@@ -34,7 +35,7 @@ function ensureActiveFolderStyles() {
     .ms-active-folder-bar {
       padding: 8px 12px 10px;
       background: var(--bg-subtle, rgba(0, 0, 0, 0.04));
-      border-bottom: 1px solid var(--border-color, rgba(0, 0, 0, 0.09));
+      border-bottom: 1px solid var(--border, rgba(0, 0, 0, 0.09));
       display: flex;
       flex-direction: column;
       gap: 7px;
@@ -62,22 +63,17 @@ function ensureActiveFolderStyles() {
       gap: 5px;
       padding: 5px 10px;
       border-radius: 7px;
-      border: 1px solid var(--border-color, rgba(0, 0, 0, 0.16));
-      background: var(--bg-main, #ffffff);
+      border: 1px solid var(--border, rgba(0, 0, 0, 0.16));
+      background: var(--bg-surface, #ffffff);
       color: var(--text-main, #1f242b);
       font-size: 12px;
       font-weight: 600;
       cursor: pointer;
     }
     .ms-active-folder-btn--primary {
-      border-color: rgba(31, 122, 90, 0.42);
-      background: rgba(31, 122, 90, 0.11);
-      color: #166534;
-    }
-    [data-theme="dark"] .ms-active-folder-btn--primary {
-      border-color: rgba(123, 216, 180, 0.42);
-      background: rgba(123, 216, 180, 0.15);
-      color: #84e4be;
+      border-color: var(--accent, #274c77);
+      background: var(--accent-soft, rgba(39, 76, 119, 0.1));
+      color: var(--accent, #274c77);
     }
     .ms-active-folder-btn:active {
       transform: scale(0.97);
@@ -204,13 +200,6 @@ function getModuleSecondaryLabel(mod) {
   return other && other !== primary ? other : '';
 }
 
-function getModuleTooltip(mod) {
-  if (!mod) return '';
-  const primary = getModulePrimaryLabel(mod);
-  const secondary = getModuleSecondaryLabel(mod);
-  return secondary ? `${primary} — ${secondary}` : primary;
-}
-
 export function recordRecentModule(kind, modulePath) {
   const k = normalizeKind(kind);
   const p = String(modulePath || '').trim();
@@ -236,52 +225,24 @@ export function getQuickModulesList(kind, modules, activePath = '', maxItems = 8
     picked.push(mod);
   };
 
-  // 1. Favoritos primeiro
   for (const mod of list) {
     if (picked.length >= maxItems) break;
     if (mod.isFavorite) pushIfNew(mod);
   }
-
-  // 2. Recentes usados
   for (const p of recentMap[k] || []) {
     if (picked.length >= maxItems) break;
     pushIfNew(byPath.get(p));
   }
-
-  // 3. Completa com os primeiros da lista
   for (const mod of list) {
     if (picked.length >= maxItems) break;
     pushIfNew(mod);
   }
-
   return picked;
 }
 
-export function renderQuickTabs(containerEl, kind, modules, activePath, onSelect) {
-  if (!containerEl) return;
-  const quick = getQuickModulesList(kind, modules, activePath, 8);
-  if (!quick.length) {
-    containerEl.innerHTML = '';
-    return;
-  }
-
-  containerEl.innerHTML = quick.map((m) => {
-    const label = getModulePrimaryLabel(m);
-    return (
-      `<button type="button" class="ms-quick-tab" data-quick-path="${escapeHtml(m.path)}" title="${escapeHtml(getModuleTooltip(m))}">` +
-        escapeHtml(label) +
-      '</button>'
-    );
-  }).join('');
-
-  containerEl.onclick = (ev) => {
-    const btn = ev.target.closest('[data-quick-path]');
-    if (!btn) return;
-    const path = btn.getAttribute('data-quick-path') || '';
-    if (path && typeof onSelect === 'function') {
-      onSelect(path);
-    }
-  };
+// Mantida como função vazia para compatibilidade (históricos rápidos foram removidos da barra superior)
+export function renderQuickTabs(containerEl) {
+  if (containerEl) containerEl.innerHTML = '';
 }
 
 export function closeShellPopover() {
@@ -296,7 +257,7 @@ export function closeShellPopover() {
   }
 }
 
-function createAnchoredPopover({ anchorEl, align = 'left', width = 320, maxHeightRatio = 0.84 }) {
+function createAnchoredPopover({ anchorEl, align = 'left', width = 300, maxHeightRatio = 0.84 }) {
   closeShellPopover();
 
   const backdrop = document.createElement('div');
@@ -314,15 +275,15 @@ function createAnchoredPopover({ anchorEl, align = 'left', width = 320, maxHeigh
   const topRect = topbar ? topbar.getBoundingClientRect() : null;
   const anchorRect = anchorEl ? anchorEl.getBoundingClientRect() : null;
 
-  const panelW = Math.min(width, vw - 12);
-  const top = Math.max(44, Math.round(topRect ? topRect.bottom : (anchorRect ? anchorRect.bottom : 48)));
-  const maxH = Math.max(200, Math.min(Math.round(vh * maxHeightRatio), vh - top - 10));
+  const panelW = Math.min(width, vw - 16);
+  const top = Math.max(48, Math.round(topRect ? topRect.bottom + 4 : (anchorRect ? anchorRect.bottom + 4 : 52)));
+  const maxH = Math.max(200, Math.min(Math.round(vh * maxHeightRatio), vh - top - 12));
 
-  let left = 6;
+  let left = 8;
   if (align === 'right') {
-    left = Math.max(6, vw - panelW - 6);
+    left = Math.max(8, vw - panelW - 8);
   } else if (anchorRect) {
-    left = Math.max(6, Math.min(Math.round(anchorRect.left), vw - panelW - 6));
+    left = Math.max(8, Math.min(Math.round(anchorRect.left), vw - panelW - 8));
   }
 
   panel.style.top = `${top}px`;
@@ -369,6 +330,7 @@ function createAnchoredPopover({ anchorEl, align = 'left', width = 320, maxHeigh
 
 export function openViewsDropdown({
   anchorEl,
+  activeWorkspace = '',
   onSelectMode,
   onOpenMaps,
   onOpenPhotos,
@@ -377,172 +339,60 @@ export function openViewsDropdown({
   onOpenGeminiAi,
   onOpenUnifiedSearch,
   onOpenBibleSearch,
-  onOpenDictTerms,
-  onOpenSettings,
-  onOpenLogs,
-  onQuickSelectBible,
-  onQuickSelectCommentary,
-  onQuickSelectDict
+  onOpenSettings
 } = {}) {
-  const pop = createAnchoredPopover({ anchorEl, align: 'left', width: 290 });
-  const mode = store.getActiveMode();
-  const isBible = mode === 'bible';
-  const isCmt = mode === 'commentary';
-  const isDict = mode === 'dictionary';
+  const pop = createAnchoredPopover({ anchorEl, align: 'left', width: 272 });
+  const currentWs = activeWorkspace || store.getActiveMode();
 
-  const activeBible = store.getActiveBible();
-  const activeCmt = store.getActiveCommentary();
-  const activeDict = store.getActiveDictionary();
-
-  let quickList = [];
-  let quickActivePath = '';
-  let quickTitle = '';
-
-  if (isDict) {
-    quickList = getQuickModulesList('dictionary', store.getDictionaries(), '', 7);
-    quickActivePath = activeDict ? activeDict.path : '';
-    quickTitle = 'Dicionários rápidos';
-  } else if (isCmt) {
-    quickList = getQuickModulesList('commentary', store.getCommentaries(), '', 7);
-    quickActivePath = activeCmt ? activeCmt.path : '';
-    quickTitle = 'Comentários rápidos';
-  } else {
-    quickList = getQuickModulesList('bible', store.getBibles(), '', 7);
-    quickActivePath = activeBible ? activeBible.path : '';
-    quickTitle = 'Bíblias rápidas';
-  }
-
-  const quickRowsHtml = quickList.map((m) => {
-    const isAct = m.path === quickActivePath;
-    const primary = getModulePrimaryLabel(m);
-    const secondary = getModuleSecondaryLabel(m);
-    return `
-      <div class="ms-dropdown-row${isAct ? ' is-active' : ''}">
-        <button type="button" class="ms-dropdown-btn" data-drawer-mod="${escapeHtml(m.path)}">
-          <span class="ms-dropdown-text">
-            <span class="ms-dropdown-title">${escapeHtml(primary)}</span>
-            ${secondary ? `<span class="ms-dropdown-sub">${escapeHtml(secondary)}</span>` : ''}
-          </span>
-        </button>
-      </div>
-    `;
-  }).join('');
+  const menuItem = (id, label, iconName, isActive) => `
+    <div class="ms-dropdown-row${isActive ? ' is-active' : ''}">
+      <button type="button" class="ms-dropdown-btn" data-drawer-act="${id}">
+        <span class="ms-menu-ic">${renderUiIcon(iconName, { size: 17 })}</span>
+        <span class="ms-dropdown-title">${escapeHtml(label)}</span>
+      </button>
+    </div>
+  `;
 
   pop.panel.innerHTML = `
-    <div class="ms-popover-list">
-      <div class="ms-dropdown-row${isBible ? ' is-active' : ''}">
-        <button type="button" class="ms-dropdown-btn" data-drawer-act="bible">
-          <span class="ms-res-badge ms-res-badge--bible">&#10013;</span>
-          <span class="ms-dropdown-title">Bíblias</span>
-        </button>
-      </div>
-      <div class="ms-dropdown-row${isCmt ? ' is-active' : ''}">
-        <button type="button" class="ms-dropdown-btn" data-drawer-act="commentary">
-          <span class="ms-res-badge ms-res-badge--commentary">C</span>
-          <span class="ms-dropdown-title">Comentários</span>
-        </button>
-      </div>
-      <div class="ms-dropdown-row${isDict ? ' is-active' : ''}">
-        <button type="button" class="ms-dropdown-btn" data-drawer-act="dictionary">
-          <span class="ms-res-badge ms-res-badge--dict">D</span>
-          <span class="ms-dropdown-title">Dicionários</span>
-        </button>
-      </div>
-      <div class="ms-dropdown-row">
-        <button type="button" class="ms-dropdown-btn" data-drawer-act="maps">
-          <span class="ms-res-badge ms-res-badge--map">M</span>
-          <span class="ms-dropdown-title">Mapas e Atlas</span>
-        </button>
-      </div>
-      <div class="ms-dropdown-row">
-        <button type="button" class="ms-dropdown-btn" data-drawer-act="photos">
-          <span class="ms-res-badge ms-res-badge--photo">F</span>
-          <span class="ms-dropdown-title">Fotos e Ilustrações</span>
-        </button>
-      </div>
-      ${typeof onOpenTimeline === 'function' ? `
-        <div class="ms-dropdown-row">
-          <button type="button" class="ms-dropdown-btn" data-drawer-act="timeline">
-            <span class="ms-res-badge" style="background:var(--bg-subtle);color:var(--ms-bar-fg);">&#128337;</span>
-            <span class="ms-dropdown-title">Linha do Tempo</span>
-          </button>
-        </div>
-      ` : ''}
-      ${typeof onOpenVisualStudio === 'function' ? `
-        <div class="ms-dropdown-row">
-          <button type="button" class="ms-dropdown-btn" data-drawer-act="visual-studio">
-            <span class="ms-res-badge" style="background:var(--bg-subtle);color:var(--accent, #2561a0);">&#128202;</span>
-            <span class="ms-dropdown-title">Estúdio Visual</span>
-          </button>
-        </div>
-      ` : ''}
-      ${typeof onOpenGeminiAi === 'function' ? `
-        <div class="ms-dropdown-row">
-          <button type="button" class="ms-dropdown-btn" data-drawer-act="gemini-ai">
-            <span class="ms-res-badge" style="background:linear-gradient(135deg,#2563eb,#7c3aed);color:#ffffff;">&#10024;</span>
-            <span class="ms-dropdown-title">IA Gemini (Orquestrador)</span>
-          </button>
-        </div>
-      ` : ''}
-      <div class="ms-dropdown-row">
-        <button type="button" class="ms-dropdown-btn" data-drawer-act="unified-search">
-          <span class="ms-res-badge" style="background:var(--bg-subtle);color:var(--ms-arrow-blue);">&#128269;</span>
-          <span class="ms-dropdown-title">Pesquisa Unificada</span>
-        </button>
-      </div>
-      <div class="ms-dropdown-row">
-        <button type="button" class="ms-dropdown-btn" data-drawer-act="dict-terms">
-          <span class="ms-res-badge" style="background:var(--bg-subtle);color:var(--ms-bar-fg);">&#9776;</span>
-          <span class="ms-dropdown-title">Termos do Dicionário</span>
-        </button>
-      </div>
-      <div class="ms-dropdown-row">
-        <button type="button" class="ms-dropdown-btn" data-drawer-act="settings">
-          <span class="ms-res-badge" style="background:var(--bg-subtle);color:var(--ms-bar-fg);">&#9881;</span>
-          <span class="ms-dropdown-title">Configurações e Fontes</span>
-        </button>
-      </div>
-      <div class="ms-dropdown-row">
-        <button type="button" class="ms-dropdown-btn" data-drawer-act="logs">
-          <span class="ms-res-badge" style="background:var(--bg-subtle);color:var(--ms-bar-muted);">!</span>
-          <span class="ms-dropdown-title">Logs de Diagnóstico</span>
-        </button>
-      </div>
+    <div class="ms-popover-list ms-popover-list--menu">
+      ${menuItem('bible', 'Bíblias', 'bible', currentWs === 'bible')}
+      ${menuItem('commentary', 'Comentários', 'commentary', currentWs === 'commentary')}
+      ${menuItem('dictionary', 'Dicionários', 'dictionary', currentWs === 'dictionary')}
 
-      ${quickList.length ? `<div class="ms-drawer-sep"></div><div class="ms-drawer-section-label">${escapeHtml(quickTitle)}</div>${quickRowsHtml}` : ''}
+      <div class="ms-drawer-sep"></div>
+
+      ${menuItem('maps', 'Mapas e Atlas', 'maps', currentWs === 'maps')}
+      ${menuItem('photos', 'Fotos e Ilustrações', 'photos', currentWs === 'photos')}
+      ${typeof onOpenTimeline === 'function' ? menuItem('timeline', 'Linha do Tempo', 'timeline', currentWs === 'timeline') : ''}
+      ${typeof onOpenVisualStudio === 'function' ? menuItem('visual-studio', 'Estúdio Visual', 'visualStudio', currentWs === 'visual_studio') : ''}
+      ${typeof onOpenGeminiAi === 'function' ? menuItem('gemini-ai', 'IA Gemini', 'geminiAi', currentWs === 'gemini_ai') : ''}
+      ${menuItem('unified-search', 'Pesquisa Unificada', 'search', currentWs === 'search')}
+
+      <div class="ms-drawer-sep"></div>
+
+      ${menuItem('settings', 'Configurações e Fontes', 'settings', false)}
     </div>
   `;
 
   pop.panel.addEventListener('click', (ev) => {
     const actBtn = ev.target.closest('[data-drawer-act]');
-    if (actBtn) {
-      const act = actBtn.getAttribute('data-drawer-act');
-      pop.close();
-      if (act === 'bible' && onSelectMode) onSelectMode('bible');
-      if (act === 'commentary' && onSelectMode) onSelectMode('commentary');
-      if (act === 'dictionary' && onSelectMode) onSelectMode('dictionary');
-      if (act === 'maps' && typeof onOpenMaps === 'function') onOpenMaps();
-      if (act === 'photos' && typeof onOpenPhotos === 'function') onOpenPhotos();
-      if (act === 'timeline' && typeof onOpenTimeline === 'function') onOpenTimeline();
-      if (act === 'visual-studio' && typeof onOpenVisualStudio === 'function') onOpenVisualStudio();
-      if (act === 'gemini-ai' && typeof onOpenGeminiAi === 'function') onOpenGeminiAi();
-      if (act === 'unified-search') {
-        if (typeof onOpenUnifiedSearch === 'function') onOpenUnifiedSearch(mode);
-        else if (typeof onOpenBibleSearch === 'function') onOpenBibleSearch();
-      }
-      if (act === 'dict-terms' && onOpenDictTerms) onOpenDictTerms();
-      if (act === 'settings' && onOpenSettings) onOpenSettings();
-      if (act === 'logs' && onOpenLogs) onOpenLogs();
-      return;
-    }
+    if (!actBtn) return;
+    const act = actBtn.getAttribute('data-drawer-act');
+    pop.close();
 
-    const modBtn = ev.target.closest('[data-drawer-mod]');
-    if (modBtn) {
-      const path = modBtn.getAttribute('data-drawer-mod') || '';
-      pop.close();
-      if (isDict && onQuickSelectDict) onQuickSelectDict(path);
-      else if (isCmt && onQuickSelectCommentary) onQuickSelectCommentary(path);
-      else if (onQuickSelectBible) onQuickSelectBible(path);
+    if (act === 'bible' && onSelectMode) onSelectMode('bible');
+    else if (act === 'commentary' && onSelectMode) onSelectMode('commentary');
+    else if (act === 'dictionary' && onSelectMode) onSelectMode('dictionary');
+    else if (act === 'maps' && typeof onOpenMaps === 'function') onOpenMaps();
+    else if (act === 'photos' && typeof onOpenPhotos === 'function') onOpenPhotos();
+    else if (act === 'timeline' && typeof onOpenTimeline === 'function') onOpenTimeline();
+    else if (act === 'visual-studio' && typeof onOpenVisualStudio === 'function') onOpenVisualStudio();
+    else if (act === 'gemini-ai' && typeof onOpenGeminiAi === 'function') onOpenGeminiAi();
+    else if (act === 'unified-search') {
+      if (typeof onOpenUnifiedSearch === 'function') onOpenUnifiedSearch(store.getActiveMode());
+      else if (typeof onOpenBibleSearch === 'function') onOpenBibleSearch();
+    } else if (act === 'settings' && onOpenSettings) {
+      onOpenSettings();
     }
   });
 }
@@ -758,7 +608,8 @@ export async function openModuleDropdown({
         <div class="ms-active-folder-actions">
           ${hasFile ? `
             <button type="button" class="ms-active-folder-btn ms-active-folder-btn--primary" data-pop-open-folder="${escapeHtml(realPath)}">
-              <span>&#128193; Abrir pasta no celular</span>
+              ${renderUiIcon('folder', { size: 14 })}
+              <span>Abrir pasta</span>
             </button>
             <button type="button" class="ms-active-folder-btn" data-pop-copy-folder="${escapeHtml(folder || realPath)}">
               <span>Copiar caminho</span>
@@ -826,13 +677,9 @@ export async function openModuleDropdown({
       if (hasContextLookup) {
         const targetLabel = isCmt ? passageLabel : `"${cleanFilter}"`;
         if (isScanning) {
-          if (nativeIndexBuilding) {
-            metaEl.textContent = isCmt
-              ? `Indexando (${scanDone}/${scanTotal}) • ${freshMatches.length} em ${targetLabel} • Todos (${all.length})`
-              : `Indexando (${scanDone}/${scanTotal}) • ${freshMatches.length} com ${targetLabel} • Todos (${all.length})`;
-          } else {
-            metaEl.textContent = `Verificando ${scanDone}/${scanTotal} • ${freshMatches.length} ${isCmt ? 'em' : 'com'} ${targetLabel} • Todos (${all.length})`;
-          }
+          metaEl.textContent = nativeIndexBuilding
+            ? `Indexando (${scanDone}/${scanTotal}) • ${freshMatches.length} ${isCmt ? 'em' : 'com'} ${targetLabel}`
+            : `Verificando ${scanDone}/${scanTotal} • ${freshMatches.length} ${isCmt ? 'em' : 'com'} ${targetLabel}`;
         } else if (terms.length) {
           metaEl.textContent = `${totalFiltered} de ${all.length} • ${matchedFiltered.length} ${isCmt ? 'em' : 'com'} ${targetLabel}`;
         } else if (freshMatches.length > 0) {
@@ -1059,7 +906,7 @@ export async function openModuleDropdown({
 }
 
 export function openOverflowDropdown({ anchorEl, onOpenSettings, onOpenLogs } = {}) {
-  const pop = createAnchoredPopover({ anchorEl, align: 'right', width: 260 });
+  const pop = createAnchoredPopover({ anchorEl, align: 'right', width: 256 });
 
   function render() {
     const prefs = store.getPrefs();
@@ -1073,18 +920,18 @@ export function openOverflowDropdown({ anchorEl, onOpenSettings, onOpenLogs } = 
 
     pop.panel.innerHTML = `
       <div class="ms-popover-list">
-        <div class="ms-drawer-section-label">Tema rápido</div>
+        <div class="ms-drawer-section-label">Tema</div>
         <div style="display:flex;flex-wrap:wrap;gap:6px;padding:4px 12px 10px;">
           ${themes.map((t) => (
-            `<button type="button" class="ms-popover-toggle-btn" data-ov-theme="${t.id}" style="${prefs.theme === t.id ? 'background:var(--accent);color:#fff;border-color:var(--accent);' : ''}">${t.label}</button>`
+            `<button type="button" class="ms-popover-toggle-btn" data-ov-theme="${t.id}" style="${prefs.theme === t.id ? 'background:var(--accent);color:var(--accent-text);border-color:var(--accent);' : ''}">${t.label}</button>`
           )).join('')}
         </div>
 
         <div class="ms-drawer-sep"></div>
         <div class="ms-drawer-section-label">Exibir módulos por</div>
         <div style="display:flex;gap:6px;padding:4px 12px 10px;">
-          <button type="button" class="ms-popover-toggle-btn" data-ov-sort="abbr" style="${sortBy === 'abbr' ? 'background:var(--accent);color:#fff;border-color:var(--accent);' : ''}">Abreviação</button>
-          <button type="button" class="ms-popover-toggle-btn" data-ov-sort="title" style="${sortBy === 'title' ? 'background:var(--accent);color:#fff;border-color:var(--accent);' : ''}">Descrição</button>
+          <button type="button" class="ms-popover-toggle-btn" data-ov-sort="abbr" style="${sortBy === 'abbr' ? 'background:var(--accent);color:var(--accent-text);border-color:var(--accent);' : ''}">Abreviação</button>
+          <button type="button" class="ms-popover-toggle-btn" data-ov-sort="title" style="${sortBy === 'title' ? 'background:var(--accent);color:var(--accent-text);border-color:var(--accent);' : ''}">Descrição</button>
         </div>
 
         <div class="ms-drawer-sep"></div>
