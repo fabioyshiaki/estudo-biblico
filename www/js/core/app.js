@@ -253,13 +253,15 @@ function getActiveDictionaryTerm(meta = null) {
 function applyVisualPrefs(prefs) {
   const root = document.documentElement;
   root.setAttribute('data-theme', prefs.theme || 'paper');
-  root.style.setProperty('--reader-font-size', `${Number(prefs.fontSize) || 18.5}px`);
-  root.style.setProperty('--reader-line-height', String(Number(prefs.lineHeight) || 1.74));
+  root.style.setProperty('--reader-font-size', `${Number(prefs.fontSize) || 19}px`);
+  root.style.setProperty('--reader-line-height', String(Number(prefs.lineHeight) || 1.72));
   root.style.setProperty(
     '--reader-font-family',
     prefs.fontFamily === 'sans' ? 'var(--font-sans)' : 'var(--font-serif)'
   );
   root.style.setProperty('--reader-align', prefs.justifyText ? 'justify' : 'left');
+  root.classList.toggle('hide-book-intro', prefs.showBookIntro === false);
+  root.classList.toggle('hide-verse-badges', prefs.showVerseBadges === false);
 }
 
 function showToast(message) {
@@ -646,6 +648,9 @@ function openPhotosDialog({
       if (store.getActiveMode() === 'bible') {
         renderReader({ resetScroll: false });
       }
+    },
+    onBackToMap: () => {
+      openMapsDialog(markerInfo, initialPlace, { restoreMemory: !markerInfo && !initialPlace });
     },
     onOpenMapPlace: (payload) => {
       if (!payload) {
@@ -1316,6 +1321,7 @@ function openGeminiAiDialog({
         { recordHistory: true, originVerse: st.verse || 0 }
       );
     },
+    onOpenSettings: (opts) => openSettingsSafe(opts || { initialTab: 'gemini' }),
     onToast: showToast
   });
 }
@@ -1505,7 +1511,7 @@ function openUnifiedSearchDialog({
       initialTab: 'sources',
       initialKind: targetKind || store.getActiveMode()
     }),
-    onOpenLogs: () => openSettingsSafe({ initialTab: 'logs' })
+    onOpenLogs: () => openSettingsSafe({ initialTab: 'system' })
   });
 }
 
@@ -2069,7 +2075,6 @@ function bindShellEvents() {
         enterReaderWorkspace(mode, { resetScroll: false });
       },
       onOpenMaps: () => openMapsDialog(null, null, { restoreMemory: true }),
-      onOpenPhotos: () => openPhotosDialog({ restoreMemory: true }),
       onOpenTimeline: () => openEventsDialog({ restoreMemory: true }),
       onOpenVisualStudio: () => openVisualStudioDialog({ restoreMemory: true }),
       onOpenGeminiAi: () => openGeminiAiDialog({ restoreMemory: true }),
@@ -2089,7 +2094,7 @@ function bindShellEvents() {
         initialTab: 'sources',
         initialKind: store.getActiveMode()
       }),
-      onOpenLogs: () => openSettingsSafe({ initialTab: 'logs' })
+      onOpenLogs: () => openSettingsSafe({ initialTab: 'system' })
     });
   });
 
@@ -2373,7 +2378,6 @@ async function restoreInitialWorkspace() {
     return;
   }
 
-  // Hidrata o leitor subjacente de forma silenciosa antes de restaurar o módulo encaixado
   await renderActiveMode({ resetScroll: false });
 
   if (savedWs === 'maps') {
@@ -2514,7 +2518,7 @@ async function bootstrap() {
 
   initCommentaryView({
     onOpenSources: () => openSettingsSafe({ initialTab: 'sources', initialKind: 'commentary' }),
-    onOpenLogs: () => openSettingsSafe({ initialTab: 'logs' }),
+    onOpenLogs: () => openSettingsSafe({ initialTab: 'system' }),
     onOpenFootnote: (ref, text) => openFootnoteModal(ref, text),
     onToast: showToast,
     onNavigateBible: (parsed) => {
@@ -2532,7 +2536,7 @@ async function bootstrap() {
 
   initDictionaryView({
     onOpenSources: () => openSettingsSafe({ initialTab: 'sources', initialKind: 'dictionary' }),
-    onOpenLogs: () => openSettingsSafe({ initialTab: 'logs' }),
+    onOpenLogs: () => openSettingsSafe({ initialTab: 'system' }),
     onOpenFootnote: (ref, text) => openFootnoteModal(ref, text),
     onToast: showToast,
     onStateMetaChange: (meta) => {
