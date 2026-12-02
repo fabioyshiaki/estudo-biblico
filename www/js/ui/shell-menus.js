@@ -331,6 +331,7 @@ export function openViewsDropdown({
   anchorEl,
   activeWorkspace = '',
   onSelectMode,
+  onOpenExegesis,
   onOpenMaps,
   onOpenTimeline,
   onOpenVisualStudio,
@@ -359,6 +360,7 @@ export function openViewsDropdown({
 
       <div class="ms-drawer-sep"></div>
 
+      ${typeof onOpenExegesis === 'function' ? menuItem('exegesis', 'Exegese', 'exegesis', currentWs === 'exegesis') : ''}
       ${menuItem('maps', 'Mapas e Atlas', 'maps', currentWs === 'maps' || currentWs === 'photos')}
       ${typeof onOpenTimeline === 'function' ? menuItem('timeline', 'Linha do Tempo', 'timeline', currentWs === 'timeline') : ''}
       ${typeof onOpenVisualStudio === 'function' ? menuItem('visual-studio', 'Estúdio Visual', 'visualStudio', currentWs === 'visual_studio') : ''}
@@ -380,6 +382,7 @@ export function openViewsDropdown({
     if (act === 'bible' && onSelectMode) onSelectMode('bible');
     else if (act === 'commentary' && onSelectMode) onSelectMode('commentary');
     else if (act === 'dictionary' && onSelectMode) onSelectMode('dictionary');
+    else if (act === 'exegesis' && typeof onOpenExegesis === 'function') onOpenExegesis();
     else if (act === 'maps' && typeof onOpenMaps === 'function') onOpenMaps();
     else if (act === 'timeline' && typeof onOpenTimeline === 'function') onOpenTimeline();
     else if (act === 'visual-studio' && typeof onOpenVisualStudio === 'function') onOpenVisualStudio();
