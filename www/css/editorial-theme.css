@@ -1,7 +1,7 @@
 /* ============================================================================
-   DESIGN SYSTEM EDITORIAL v2 — Padronização Completa para Tablet 8,8"
-   Unifica tipografia, altura de controles, raios, cores, barra superior e
-   sub-barras em todos os 9 recursos do aplicativo.
+   DESIGN SYSTEM EDITORIAL v2.1 — Padronização Completa para Tablet 8,8"
+   Unifica tipografia, altura de controles, raios, cores, barra superior,
+   leitura em largura ampliada e modo noturno sem superfícies brancas.
    ============================================================================ */
 
 :root,
@@ -25,9 +25,16 @@
   --ui-radius-lg: 14px;
 
   --bg-app: #f5f1e8;
+  --bg-main: #fbf9f4;
   --bg-surface: #fbf9f4;
   --bg-elevated: #fdfcf9;
   --bg-subtle: #ebe5d8;
+  --bg-card: #fbf9f4;
+  --cmt-card-bg: #fbf9f4;
+  --cmt-card-border: rgba(31, 35, 40, 0.12);
+  --dct-card-bg: #fbf9f4;
+  --dct-card-border: rgba(31, 35, 40, 0.12);
+
   --text-main: #1f2328;
   --text-muted: #5a616a;
   --text-verse-num: #6e757e;
@@ -56,9 +63,16 @@
 
 :root[data-theme="light"] {
   --bg-app: #f6f8fa;
+  --bg-main: #ffffff;
   --bg-surface: #ffffff;
   --bg-elevated: #ffffff;
   --bg-subtle: #eaeef3;
+  --bg-card: #ffffff;
+  --cmt-card-bg: #ffffff;
+  --cmt-card-border: rgba(22, 27, 34, 0.11);
+  --dct-card-bg: #ffffff;
+  --dct-card-border: rgba(22, 27, 34, 0.11);
+
   --text-main: #161b22;
   --text-muted: #555e68;
   --text-verse-num: #6e7781;
@@ -87,9 +101,16 @@
 
 :root[data-theme="sepia"] {
   --bg-app: #efe5d1;
+  --bg-main: #f7f0e2;
   --bg-surface: #f7f0e2;
   --bg-elevated: #faf4e8;
   --bg-subtle: #e4d7bd;
+  --bg-card: #f7f0e2;
+  --cmt-card-bg: #f7f0e2;
+  --cmt-card-border: rgba(45, 35, 24, 0.14);
+  --dct-card-bg: #f7f0e2;
+  --dct-card-border: rgba(45, 35, 24, 0.14);
+
   --text-main: #2d2318;
   --text-muted: #665644;
   --text-verse-num: #786652;
@@ -118,9 +139,16 @@
 
 :root[data-theme="dark"] {
   --bg-app: #121417;
-  --bg-surface: #181b20;
-  --bg-elevated: #1f232a;
-  --bg-subtle: #242931;
+  --bg-main: #15181d;
+  --bg-surface: #1b1f26;
+  --bg-elevated: #222730;
+  --bg-subtle: #262c36;
+  --bg-card: #1b1f26;
+  --cmt-card-bg: #1b1f26;
+  --cmt-card-border: rgba(255, 255, 255, 0.10);
+  --dct-card-bg: #1b1f26;
+  --dct-card-border: rgba(255, 255, 255, 0.10);
+
   --text-main: #e4e8ee;
   --text-muted: #98a1ac;
   --text-verse-num: #828c98;
@@ -147,7 +175,7 @@
   --map-muted: var(--text-muted);
 }
 
-/* Cor nativa unificada em checkboxes, rádios e sliders (elimina azul padrão do Android) */
+/* Cor nativa unificada em checkboxes, rádios e sliders */
 input[type="checkbox"],
 input[type="radio"],
 input[type="range"] {
@@ -398,21 +426,23 @@ body .ed-ws-subtitle {
 }
 
 /* ===========================
-   3. LEITOR EDITORIAL (BÍBLIA, COMENTÁRIO, DICIONÁRIO)
+   3. LEITOR EDITORIAL AMPLIADO (BÍBLIA, COMENTÁRIO, DICIONÁRIO)
    =========================== */
 .reader-content {
-  max-width: min(68ch, 740px) !important;
-  padding: 26px 28px 92px !important;
+  max-width: 100% !important;
+  width: 100% !important;
+  padding: 18px 18px 88px !important;
 }
 
-@media (max-width: 600px) {
+@media (min-width: 1024px) {
   .reader-content {
-    padding: 18px 18px 76px !important;
+    max-width: 1120px !important;
+    padding: 22px 26px 88px !important;
   }
 }
 
 .chapter-header {
-  margin-bottom: 18px !important;
+  margin-bottom: 16px !important;
   padding-bottom: 10px !important;
   border-bottom: 1px solid var(--border) !important;
 }
@@ -438,7 +468,7 @@ body .ed-ws-subtitle {
 }
 
 .verse-item {
-  padding: 5px 10px !important;
+  padding: 5px 6px !important;
   border-radius: var(--ui-radius-sm) !important;
   border-bottom: 0 !important;
   font-family: var(--reader-font-family, var(--font-serif)) !important;
@@ -470,19 +500,6 @@ body .ed-ws-subtitle {
   opacity: 1;
 }
 
-/* Cartão de introdução do livro no leitor */
-.book-intro-card {
-  border-radius: var(--ui-radius-lg) !important;
-  border: 1px solid var(--border) !important;
-  border-left: 3.5px solid var(--accent) !important;
-  background: var(--bg-surface) !important;
-}
-
-.book-intro-card,
-.book-intro-card * {
-  font-size: var(--ui-font-sm);
-}
-
 /* Selos discretos ao lado do versículo */
 .verse-xref-btn,
 .verse-people-btn,
@@ -509,8 +526,9 @@ body .ed-ws-subtitle {
   color: var(--accent) !important;
 }
 
-/* Dicionário — corpo legível alinhado ao leitor (corrige texto pequeno) */
+/* Dicionário — largura ampla e corpo legível alinhado ao leitor */
 body .dct-entry-card {
+  padding: 12px 4px 24px !important;
   font-family: var(--reader-font-family, var(--font-serif)) !important;
   font-size: calc(var(--reader-font-size, 19px) - 1px) !important;
   line-height: 1.68 !important;
@@ -540,57 +558,7 @@ body .dct-entry-html {
   line-height: inherit !important;
 }
 
-/* Comentário — padronização da paleta editorial (remove verde/azul deslocados) */
-body .cmt-head-card,
-body .cmt-card,
-body .cmt-entry-card {
-  border-radius: var(--ui-radius-lg) !important;
-  border: 1px solid var(--border) !important;
-  background: var(--bg-surface) !important;
-}
-
-body .cmt-head-ref,
-body .cmt-ref-title {
-  color: var(--accent) !important;
-  font-size: var(--ui-font-lg) !important;
-  font-weight: 700 !important;
-}
-
-body .cmt-head-sub,
-body .cmt-mod-sub {
-  font-size: var(--ui-font-xs) !important;
-  color: var(--text-muted) !important;
-}
-
-body .cmt-action-btn,
-body .cmt-sec-chip,
-body .cmt-pill-btn {
-  min-height: var(--ui-chip-h) !important;
-  padding: 0 13px !important;
-  border-radius: var(--ui-radius-md) !important;
-  font-size: var(--ui-font-sm) !important;
-  font-weight: 600 !important;
-  border: 1px solid var(--border) !important;
-}
-
-body .cmt-sec-chip.is-active,
-body .cmt-pill-btn.is-active {
-  background: var(--accent) !important;
-  color: var(--accent-text) !important;
-  border-color: var(--accent) !important;
-}
-
-body .cmt-scope-badge,
-body .cmt-badge {
-  background: var(--accent-soft) !important;
-  color: var(--accent) !important;
-  border: 1px solid var(--border) !important;
-  font-size: var(--ui-font-xs) !important;
-  font-weight: 600 !important;
-  border-radius: var(--ui-radius-sm) !important;
-  padding: 3px 9px !important;
-}
-
+/* Referências bíblicas clicáveis dentro de Comentários e Dicionários */
 body .cmt-body a.bref-link,
 body .dct-entry-card a.bref-link,
 body .bref-link {
@@ -603,7 +571,7 @@ body .bref-link {
 }
 
 /* ===========================
-   4. ENCAIXE DOS WORKSPACES SOB O #topbar (ZERO SOBREPOSIÇÃO)
+   4. ENCAIXE DOS WORKSPACES SOB O #topbar
    =========================== */
 .modal-root {
   z-index: 1460;
@@ -663,7 +631,6 @@ body .bref-link {
   display: none !important;
 }
 
-/* Remove títulos duplicados quando o #topbar já mostra o nome do recurso */
 .ws-docked-overlay > .vs-header .vs-title,
 .ws-docked-overlay > .ai-header .vs-title {
   display: none !important;
@@ -710,8 +677,6 @@ body .bref-link {
 /* ===========================
    6. CONTROLES, CAIXAS DE TEXTO, BOTÕES E CHIPS PADRONIZADOS
    =========================== */
-
-/* Todas as caixas de texto e seletores com o mesmo visual */
 body .vs-select,
 body .vs-cooc-input,
 body .ai-textarea,
@@ -744,7 +709,6 @@ body .ms-line-input:focus {
   background: var(--bg-surface) !important;
 }
 
-/* Todos os chips e botões secundários padronizados */
 body .vs-chip-btn,
 body .vs-toggle-label,
 body .ev-era-chip,
@@ -787,7 +751,6 @@ body .pvm-source-tab.is-active {
   color: var(--accent-text) !important;
 }
 
-/* Padronização de cartões em todas as telas */
 body .vs-card,
 body .vs-kpi-card,
 body .ai-msg--model,
@@ -838,6 +801,7 @@ body .vs-hub-tab.is-active {
 body .vs-body {
   padding: 16px 18px 40px !important;
   gap: 14px !important;
+  font-size: var(--ui-font-md);
 }
 
 body .vs-card {
@@ -934,7 +898,7 @@ body .ai-status-card,
 body .ai-panel-wrap,
 body .ai-composer-row,
 body .ai-attach-preview {
-  max-width: 840px !important;
+  max-width: 860px !important;
 }
 
 body .ai-shortcuts-grid {
@@ -1014,7 +978,7 @@ body .ai-composer #ai-btn-send {
 }
 
 /* ===========================
-   9. MAPAS E FOTOS — HARMONIZAÇÃO TOTAL COM O TEMA
+   9. MAPAS E FOTOS — HARMONIZAÇÃO TOTAL + MODO NOTURNO
    =========================== */
 body .map-viewer-backdrop,
 body .photo-viewer-backdrop {
@@ -1134,6 +1098,7 @@ body .photo-caption-box {
   font-size: var(--ui-font-md) !important;
   line-height: 1.58 !important;
   background: var(--bg-surface) !important;
+  color: var(--text-main) !important;
   border-top: 1px solid var(--border) !important;
 }
 
@@ -1147,48 +1112,106 @@ body .photo-counter {
   color: var(--text-main) !important;
 }
 
-/* ===========================
-   10. LINHA DO TEMPO & PESQUISA UNIFICADA — ESCALA TABLET
-   =========================== */
-body .ev-overlay {
+/* Proteção anti-fundo-branco nas Fotos Aéreas 1917–1925 no modo noturno */
+:root[data-theme="dark"] body #photo-context-strip {
+  background: var(--bg-surface) !important;
+  color: var(--text-main) !important;
+}
+
+:root[data-theme="dark"] body #photo-context-strip button {
   background: var(--bg-app) !important;
+  color: var(--text-main) !important;
+  border-color: var(--border) !important;
+}
+
+:root[data-theme="dark"] body #photo-context-strip button.is-active {
+  background: var(--accent) !important;
+  color: var(--accent-text) !important;
+  border-color: var(--accent) !important;
+}
+
+:root[data-theme="dark"] body .pvm-main-aerial > div:last-child,
+:root[data-theme="dark"] body .pvm-main-aerial section,
+:root[data-theme="dark"] body .pvm-main-aerial footer {
+  background: var(--bg-surface) !important;
+  color: var(--text-main) !important;
+  border-color: var(--border) !important;
+}
+
+/* ===========================
+   10. LINHA DO TEMPO & PESQUISA UNIFICADA — ESCALA + NOTURNO
+   =========================== */
+body .ev-overlay,
+body .ev-modal,
+body .ev-body,
+body .ev-timeline-wrap,
+body .ev-timeline-scroll,
+body .ev-detail-scroll {
+  background: var(--bg-app) !important;
+  color: var(--text-main) !important;
   font-family: var(--font-ui) !important;
 }
 
-body .ev-timeline-controls {
+body .ev-timeline-controls,
+body .ev-detail-locked-top {
   padding: 12px 16px !important;
   gap: 10px !important;
   background: var(--bg-surface) !important;
   border-bottom: 1px solid var(--border) !important;
 }
 
+body .ev-timeline-bars-host {
+  background: var(--bg-app) !important;
+  border-bottom: 1px solid var(--border) !important;
+}
+
+body .ev-timeline-bars-host > div,
+body #ev-timeline-bars-scroll {
+  background: var(--bg-surface) !important;
+  color: var(--text-main) !important;
+  border-color: var(--border) !important;
+}
+
 body .ev-macro-ends,
 body .ev-macro-tick-lbl {
-  font-size: 12px !important;
+  font-size: 12.5px !important;
+  color: var(--text-muted) !important;
 }
 
 body .ev-rail-item {
   padding: 13px 16px !important;
+  background: var(--bg-surface) !important;
+  color: var(--text-main) !important;
+  border-bottom: 1px solid var(--border) !important;
+}
+
+body .ev-rail-item.is-active {
+  background: var(--accent-soft) !important;
 }
 
 body .ev-rail-title {
   font-size: 15.5px !important;
   font-weight: 700 !important;
+  color: var(--text-main) !important;
 }
 
 body .ev-rail-year {
   font-size: var(--ui-font-sm) !important;
   font-weight: 700 !important;
+  color: var(--accent) !important;
 }
 
 body .ev-rail-meta {
   font-size: var(--ui-font-xs) !important;
+  color: var(--text-muted) !important;
   margin-top: 3px !important;
 }
 
 body .ev-era-divider {
   font-size: var(--ui-font-sm) !important;
   padding: 9px 16px !important;
+  background: var(--bg-subtle) !important;
+  color: var(--text-main) !important;
 }
 
 body .ms-search-backdrop {
@@ -1230,7 +1253,6 @@ body .ms-status-note {
   font-size: var(--ui-font-sm) !important;
 }
 
-/* Toast acima da área segura */
 .toast-box {
   bottom: calc(env(safe-area-inset-bottom, 0px) + 22px) !important;
   z-index: 1600 !important;
