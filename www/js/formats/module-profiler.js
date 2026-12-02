@@ -1,7 +1,8 @@
 /**
  * Perfilador Híbrido de Módulos (somente leitura SQLite).
  * Inspeciona amostras leves de Bíblias (.bbl.mybible) e Dicionários (.dct.mybible e internos)
- * para detectar idioma real do texto, escopo, idiomas originais embutidos e sistemas de catalogação.
+ * para detectar idioma real do texto, perfil da obra (incl. Gramática), escopo,
+ * idiomas originais embutidos e sistemas de catalogação.
  */
 
 import { nativeBridge } from '../bridge/native-bridge.js';
@@ -25,6 +26,10 @@ const RE_ES_WORDS = /\b(para|con|que|una|tambien|también|porque|sobre|entre|com
 
 // Padrão de capítulos internos / deuterocanônicos embutidos em tabela dictionary (ex.: TOBIAS_1, JUDITE_3)
 const RE_INTERNAL_CHAPTER_KEY = /^[A-Z0-9À-ÿ]{2,18}_\d{1,3}$/;
+
+// Marcadores de Bíblias de análise sintática / gramatical (ex.: AT hebraico ASo, OpenText.org)
+const RE_GRAMMAR_BHC = /<div\s+class=['"]bhc['"]\s*>|<pfunction\b|<ckind\b|<ptyp\b/i;
+const RE_GRAMMAR_OPENTEXT = /<cl\b[^>]*>\s*<div\b[^>]*class=['"][^'"]*\bc\b|(?:<wg\b[^>]*>\s*)?<div\b[^>]*class=['"][^'"]*\b(?:d|p)\b[\s\S]*?<div\b[^>]*class=['"][^'"]*\bw\b/i;
 
 function extractRows(res) {
   if (Array.isArray(res)) return res;
@@ -190,18 +195,45 @@ export async function profileBibleModule(mod) {
   const metaHay = `${mod.abbr || ''} ${mod.title || ''} ${mod.fileName || ''} ${details ? String(getFieldCI(details, 'title') || '') : ''}`;
   const features = new Set();
 
+  const isGrammarSyntax =
+    RE_GRAMMAR_BHC.test(rawBlob) ||
+    RE_GRAMMAR_OPENTEXT.test(rawBlob) ||
+    /\b(aso|opentext|sintax|synta[xt]|gramat|grammar)\b|\(aso\)/i.test(metaHay);
+
+  const isTotht = /<(?:Hb|Gr|Gk)>[\s\S]*?<\/(?:Hb|Gr|Gk)>[\s\S]*?<T>/i.test(rawBlob);
+  const isShebanqLike = /\u300C[\s\S]*?\u300D|\u3014[\s\S]*?\u3015/.test(rawBlob);
+  const isQInterlinear = /<Q(?:\s+[^>]*)?>[\s\S]*?(?:<\/Q>|<q>)/.test(rawBlob);
+  const isSupInterlinear = /<sup\b[^>]*>\s*<font\b[^>]*>/i.test(rawBlob) && (RE_HEBREW.test(rawBlob) || RE_GREEK.test(rawBlob));
+  const isStudyModule =
+    /<BOX>[\s\S]*?<\/?box>/i.test(rawBlob) ||
+    /<SELO[A-Za-z0-9_-]*>/i.test(rawBlob) ||
+    /\b(ucrt|revelada[\s_-]*omega|estudo|study)\b/i.test(metaHay);
+
   // Strong unificado
-  if (/<W[HG]\s*0*\d+/i.test(rawBlob) || /data-strong=["'][HG]\d+/i.test(rawBlob)) {
+  if (
+    /<W[HG]\s*0*\d+/i.test(rawBlob) ||
+    /data-strong=["'][HG]\d+/i.test(rawBlob) ||
+    /<S[12]H\.?\d+/i.test(rawBlob) ||
+    /<ST>\s*[HG]?\d+/i.test(rawBlob) ||
+    /WW\([^)]*,\s*\d+/i.test(rawBlob)
+  ) {
     features.add('strong');
   }
   // Morfologia unificada
-  if (/<WT[^>\s]+>/i.test(rawBlob) || /data-morph=/i.test(rawBlob)) {
+  if (/<WT[^>\s]+>/i.test(rawBlob) || /data-morph=/i.test(rawBlob) || /WW\([^)]*,\s*\d+\s*,\s*[A-Z]/i.test(rawBlob)) {
     features.add('morph');
   }
-  if (/il-block|shb-morph|class=["'][^"']*il-word/i.test(rawBlob) || (/<WL[^>]+>/.test(rawBlob) && /<WT[^>]+>/.test(rawBlob))) {
+  if (
+    isTotht ||
+    isShebanqLike ||
+    isQInterlinear ||
+    isSupInterlinear ||
+    /il-block|shb-morph|class=["'][^"']*il-word/i.test(rawBlob) ||
+    (/<WL[^>]+>/.test(rawBlob) && /<WT[^>]+>/.test(rawBlob))
+  ) {
     features.add('interlinear');
   }
-  if (/<LN\s*\d+\.\d+>/i.test(rawBlob) || /data-ln=/i.test(rawBlob)) {
+  if (/<LN\s*[^>]*\d+\.\d+/i.test(rawBlob) || /data-ln=/i.test(rawBlob)) {
     features.add('louw_nida');
   }
   if (/<TWOT[^>]*>/i.test(rawBlob) || /data-twot=/i.test(rawBlob)) {
@@ -210,21 +242,34 @@ export async function profileBibleModule(mod) {
   if (/<BDB[^>]*>/i.test(rawBlob) || /data-bdb=/i.test(rawBlob)) {
     features.add('bdb');
   }
-  if (/<H?GK[^>]*>/i.test(rawBlob) || /data-h?gk=/i.test(rawBlob)) {
+  if (/<(?:H?GK|GN|Ha|Ga)[^>]*>/i.test(rawBlob) || /data-h?gk=/i.test(rawBlob)) {
     features.add('gk');
   }
   if (/\bFS\d+[A-Z0-9]*\b|<fl\b|data-fs=/i.test(rawBlob)) {
     features.add('fs');
   }
-  if (/shb-morph|shb-freq|data-she=/i.test(rawBlob)) {
+  if (
+    /shb-morph|shb-freq|data-she=/i.test(rawBlob) ||
+    /\u300C(?:\s*\u300E[^\u300E\u300F]*\u300F)?\s*<w>[\s\S]*?<w>/i.test(rawBlob)
+  ) {
     features.add('shebanq');
   }
 
-  // Idiomas originais embutidos na Bíblia (texto ou tags <WL> / data-lemma)
+  // Idiomas originais embutidos na Bíblia
   if (RE_HEBREW.test(rawBlob)) features.add('hebrew');
   if (RE_GREEK.test(rawBlob)) features.add('greek');
   if (RE_SYRIAC.test(rawBlob) || /\b(peshitta|syriac|siriaco)\b/i.test(metaHay)) features.add('syriac');
   if (/\b(aramaic|aramaico|targum)\b/i.test(metaHay)) features.add('aramaic');
+
+  // Perfil da obra da Bíblia (Gramática tem prioridade para módulos sintáticos como ASo e OpenText)
+  let profile = 'bible_text';
+  if (isGrammarSyntax) {
+    profile = 'grammar';
+  } else if (isStudyModule) {
+    profile = 'study';
+  } else if (features.has('interlinear') || features.has('shebanq')) {
+    profile = 'interlinear';
+  }
 
   // Escopo canônico: AT+NT, AT ou NT
   let scope = quick.scope || 'at_nt';
@@ -251,6 +296,7 @@ export async function profileBibleModule(mod) {
     kind: 'bible',
     path,
     language,
+    profile,
     scope,
     features: Array.from(features),
     samples
