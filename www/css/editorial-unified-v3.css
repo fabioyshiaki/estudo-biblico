@@ -1,5 +1,5 @@
 /* ============================================================================
-   DESIGN SYSTEM EDITORIAL v3.1 — PADRONIZAÇÃO ABSOLUTA DE FORMAS, TAMANHOS E CORES
+   DESIGN SYSTEM EDITORIAL v3.2 — PADRONIZAÇÃO DE FORMAS, TAMANHOS, TOPBAR E DICIONÁRIO
    Geometria única: retângulo com cantos arredondados (6px / 7px / 8px / 10px)
    ============================================================================ */
 
@@ -14,17 +14,30 @@
 }
 
 /* ============================================================================
-   1. BARRA SUPERIOR — CAIXAS EXATAMENTE DO MESMO TAMANHO (BÍBLIA, COMENTÁRIO, DICIONÁRIO)
+   1. BARRA SUPERIOR — ALTURA E LARGURA EXATAMENTE IGUAIS (BÍBLIA, COMENTÁRIO, DICIONÁRIO)
    ============================================================================ */
-html[data-theme] body .topbar.ms-topbar .ms-top-strip {
+html[data-theme] body #app-shell #topbar.ms-topbar .ms-top-strip {
   gap: 8px !important;
+  align-items: center !important;
 }
 
-html[data-theme] body .topbar.ms-topbar .ed-nav-cluster {
+html[data-theme] body #app-shell #topbar.ms-topbar .ms-menu-trigger,
+html[data-theme] body #app-shell #topbar.ms-topbar .ms-overflow-btn {
+  height: var(--v3-top-ctrl-h) !important;
+  min-height: var(--v3-top-ctrl-h) !important;
+  max-height: var(--v3-top-ctrl-h) !important;
+  margin: 0 !important;
+  box-sizing: border-box !important;
+}
+
+html[data-theme] body #app-shell #topbar.ms-topbar .ed-nav-cluster {
   width: 196px !important;
   min-width: 196px !important;
   max-width: 196px !important;
   height: var(--v3-top-ctrl-h) !important;
+  min-height: var(--v3-top-ctrl-h) !important;
+  max-height: var(--v3-top-ctrl-h) !important;
+  margin: 0 !important;
   padding: 0 3px !important;
   border-radius: var(--v3-radius-ctrl) !important;
   display: inline-flex !important;
@@ -34,37 +47,64 @@ html[data-theme] body .topbar.ms-topbar .ed-nav-cluster {
   box-sizing: border-box !important;
 }
 
-html[data-theme] body .topbar.ms-topbar .ms-ref-btn {
+html[data-theme] body #app-shell #topbar.ms-topbar .ed-nav-cluster .ms-green-arrow {
+  width: 34px !important;
+  min-width: 34px !important;
+  height: 34px !important;
+  min-height: 0 !important;
+  max-height: 34px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  box-sizing: border-box !important;
+}
+
+html[data-theme] body #app-shell #topbar.ms-topbar .ed-nav-cluster .ms-ref-btn {
   flex: 1 1 auto !important;
   min-width: 0 !important;
   max-width: none !important;
-  height: 36px !important;
+  height: 34px !important;
+  min-height: 0 !important;
+  max-height: 34px !important;
+  margin: 0 !important;
   padding: 0 6px !important;
   text-align: center !important;
   font-size: 14.5px !important;
   font-weight: 600 !important;
+  line-height: 1.2 !important;
+  box-sizing: border-box !important;
 }
 
-html[data-theme] body .topbar.ms-topbar .ms-top-spinner {
+html[data-theme] body #app-shell #topbar.ms-topbar .ms-top-spinner {
   flex: 1 1 280px !important;
   min-width: 140px !important;
   max-width: 360px !important;
   width: 320px !important;
   height: var(--v3-top-ctrl-h) !important;
+  min-height: var(--v3-top-ctrl-h) !important;
+  max-height: var(--v3-top-ctrl-h) !important;
+  margin: 0 !important;
   padding: 0 30px 0 12px !important;
   border-radius: var(--v3-radius-ctrl) !important;
   font-size: 14.5px !important;
+  line-height: 1.2 !important;
+  display: inline-flex !important;
+  align-items: center !important;
   box-sizing: border-box !important;
 }
 
+html[data-theme] body #app-shell #topbar.ms-topbar .ms-top-spinner > span {
+  display: block !important;
+  line-height: 1.2 !important;
+}
+
 @media (max-width: 560px) {
-  html[data-theme] body .topbar.ms-topbar .ed-nav-cluster {
+  html[data-theme] body #app-shell #topbar.ms-topbar .ed-nav-cluster {
     width: 148px !important;
     min-width: 148px !important;
     max-width: 148px !important;
     flex: 0 0 148px !important;
   }
-  html[data-theme] body .topbar.ms-topbar .ms-top-spinner {
+  html[data-theme] body #app-shell #topbar.ms-topbar .ms-top-spinner {
     width: auto !important;
     min-width: 100px !important;
     max-width: 240px !important;
@@ -606,4 +646,74 @@ html[data-theme] body .ai-overlay .ai-msg-head .vs-chip-btn {
   padding: 3px 9px !important;
   border-radius: var(--v3-radius-sub) !important;
   font-size: 12px !important;
+}
+
+/* ============================================================================
+   8. DICIONÁRIO — FONTE 100% SINCRONIZADA COM A CONFIGURAÇÃO DO LEITOR
+   ============================================================================ */
+html[data-theme] body #app-shell #reader-content .dct-entry-card,
+html[data-theme] body #app-shell #reader-content .dct-entry-body,
+html[data-theme] body #app-shell #reader-content .dct-entry-content,
+html[data-theme] body #app-shell #reader-content .dct-entry-html,
+html[data-theme] body #app-shell #reader-content .dct-definition,
+html[data-theme] body #app-shell #reader-content .dct-entry-card > :not(.dct-entry-head):not(.dct-entry-source):not(.dct-entry-title):not(.dct-pic):not(.dct-info) {
+  font-family: var(--reader-font-family, var(--font-serif)) !important;
+  font-size: var(--reader-font-size, 19px) !important;
+  line-height: var(--reader-line-height, 1.72) !important;
+  text-align: var(--reader-align, left) !important;
+  color: var(--text-main) !important;
+}
+
+html[data-theme] body #app-shell #reader-content .dct-entry-body p,
+html[data-theme] body #app-shell #reader-content .dct-entry-body div:not(.dct-pic):not(.dct-info):not(.dct-entry-head),
+html[data-theme] body #app-shell #reader-content .dct-entry-body span:not(.dct-link):not(.v-strong):not(.v-morph):not(.v-fn-btn),
+html[data-theme] body #app-shell #reader-content .dct-entry-body li,
+html[data-theme] body #app-shell #reader-content .dct-entry-body blockquote,
+html[data-theme] body #app-shell #reader-content .dct-entry-body font,
+html[data-theme] body #app-shell #reader-content .dct-entry-body td,
+html[data-theme] body #app-shell #reader-content .dct-entry-body th,
+html[data-theme] body #app-shell #reader-content .dct-definition p,
+html[data-theme] body #app-shell #reader-content .dct-definition div:not(.dct-pic):not(.dct-info),
+html[data-theme] body #app-shell #reader-content .dct-definition span:not(.dct-link):not(.v-strong):not(.v-morph):not(.v-fn-btn),
+html[data-theme] body #app-shell #reader-content .dct-definition li,
+html[data-theme] body #app-shell #reader-content .dct-definition font {
+  font-size: inherit !important;
+  line-height: inherit !important;
+  font-family: inherit !important;
+}
+
+html[data-theme] body #app-shell #reader-content .dct-entry-title {
+  font-family: var(--font-serif) !important;
+  font-size: clamp(24px, 3vw, 29px) !important;
+  font-weight: 700 !important;
+  line-height: 1.24 !important;
+  color: var(--text-main) !important;
+}
+
+html[data-theme] body #app-shell #reader-content .dct-entry-source {
+  font-family: var(--font-ui) !important;
+  font-size: var(--ui-font-sm, 14px) !important;
+  font-weight: 600 !important;
+  line-height: 1.35 !important;
+  color: var(--text-muted) !important;
+}
+
+html[data-theme] body #app-shell #reader-content .dct-subhead {
+  font-family: var(--font-ui) !important;
+  font-size: 0.94em !important;
+  font-weight: 700 !important;
+  color: var(--accent) !important;
+}
+
+html[data-theme] body #app-shell #reader-content .dct-link {
+  font-family: var(--font-ui) !important;
+  font-size: 0.86em !important;
+  line-height: 1.35 !important;
+}
+
+html[data-theme] body #app-shell #reader-content .dct-info {
+  font-family: var(--font-ui) !important;
+  font-size: 0.82em !important;
+  line-height: 1.45 !important;
+  color: var(--text-muted) !important;
 }
