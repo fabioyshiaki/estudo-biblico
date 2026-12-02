@@ -173,13 +173,28 @@
   display: inline-flex;
   flex-direction: column;
   align-items: center;
-  justify-content: space-between;
-  min-width: 30px;
-  padding: 3px 6px;
+  justify-content: flex-start;
+  gap: 2px;
+  min-width: 34px;
+  padding: 5px 7px 6px;
   border-radius: 6px;
   background: var(--bh-word-bg);
   border: 1px solid var(--bh-word-border);
   text-align: center;
+}
+
+.verse-text .bh-word.is-unboxed {
+  min-width: 0;
+  padding: 4px 5px;
+  background: transparent;
+  border-color: transparent;
+}
+
+.verse-text .bh-word.is-plain {
+  min-width: 0;
+  padding: 4px 3px 2px;
+  background: transparent;
+  border-color: transparent;
 }
 
 .verse-text .bh-orig {
@@ -190,6 +205,13 @@
   color: var(--text-main);
 }
 
+.verse-text .bh-word.is-boxed > .bh-orig {
+  width: 100%;
+  padding-bottom: 2px;
+  margin-bottom: 1px;
+  border-bottom: 1px dashed var(--bh-phrase-border);
+}
+
 .verse-text .bh-orig-empty {
   color: var(--text-muted);
   opacity: 0.45;
@@ -197,7 +219,7 @@
 
 .verse-text .bh-gloss {
   display: block;
-  margin-top: 2px;
+  margin-top: 1px;
   direction: ltr;
   unicode-bidi: isolate;
   font-family: var(--font-ui);
