@@ -1,5 +1,6 @@
 import { normalizeWordKey } from '../formats/analytics-service.js';
 import { escapeHtml } from './visual-studio-renderers.js';
+import { renderInlinePassageBox } from './inline-passage-preview.js';
 
 const PARABLE_THEMES = [
   { id: 'all', label: 'Todos os temas', color: '#2561a0' },
@@ -84,8 +85,8 @@ function ensureParablesStyles() {
       gap: 9px;
     }
     .vs-par-card {
-      padding: 11px;
-      border-radius: 11px;
+      padding: 12px;
+      border-radius: 10px;
       border: 1px solid var(--border, rgba(0, 0, 0, 0.11));
       border-top-width: 3px;
       background: var(--bg-app, #f7f5f0);
@@ -93,12 +94,11 @@ function ensureParablesStyles() {
       flex-direction: column;
       gap: 6px;
     }
-    .vs-par-refs {
+    .vs-par-card-head {
       display: flex;
-      flex-wrap: wrap;
-      gap: 5px;
-      margin-top: auto;
-      padding-top: 4px;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
     }
   `;
   document.head.appendChild(style);
@@ -109,8 +109,37 @@ export function renderParablesTab(containerEl, { onNavigateVerse = null } = {}) 
   ensureParablesStyles();
 
   let activeTheme = 'all';
-  let activeGospel = 'all'; // 'all' | 'mt' | 'mc' | 'lc' | 'jo'
+  let activeGospel = 'all';
   let searchQuery = '';
+  let activeParableTitle = '';
+
+  function getParableRefsString(p) {
+    return [p.mt && p.mt.lbl, p.mc && p.mc.lbl, p.lc && p.lc.lbl, p.jo && p.jo.lbl]
+      .filter(Boolean)
+      .join('; ');
+  }
+
+  function paintInlineForParable(p, themeLabel) {
+    const host = containerEl.querySelector('#vs-par-inline-host');
+    if (!host) return;
+    if (!p) {
+      host.innerHTML = '';
+      return;
+    }
+    renderInlinePassageBox(host, {
+      title: p.title,
+      subtitle: themeLabel,
+      refs: getParableRefsString(p),
+      onNavigateVerse,
+      onClose: () => {
+        activeParableTitle = '';
+        containerEl.querySelectorAll('[data-par-open]').forEach((b) => b.classList.remove('is-active'));
+      }
+    });
+    window.requestAnimationFrame(() => {
+      host.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    });
+  }
 
   function render() {
     const qNorm = normalizeWordKey(searchQuery);
@@ -134,16 +163,16 @@ export function renderParablesTab(containerEl, { onNavigateVerse = null } = {}) 
         <div class="vs-card-head">
           <span class="vs-card-title">Mapa Completo das Parábolas de Jesus (${PARABLES_DATA.length})</span>
           <div class="vs-seg-row">
-            <button type="button" class="vs-chip-btn${activeGospel === 'all' ? ' is-active' : ''}" data-par-g="all" style="padding:3px 8px;font-size:11.5px;">Todos</button>
-            <button type="button" class="vs-chip-btn${activeGospel === 'mt' ? ' is-active' : ''}" data-par-g="mt" style="padding:3px 8px;font-size:11.5px;">Mt</button>
-            <button type="button" class="vs-chip-btn${activeGospel === 'mc' ? ' is-active' : ''}" data-par-g="mc" style="padding:3px 8px;font-size:11.5px;">Mc</button>
-            <button type="button" class="vs-chip-btn${activeGospel === 'lc' ? ' is-active' : ''}" data-par-g="lc" style="padding:3px 8px;font-size:11.5px;">Lc</button>
-            <button type="button" class="vs-chip-btn${activeGospel === 'jo' ? ' is-active' : ''}" data-par-g="jo" style="padding:3px 8px;font-size:11.5px;">Jo</button>
+            <button type="button" class="vs-chip-btn${activeGospel === 'all' ? ' is-active' : ''}" data-par-g="all">Todos</button>
+            <button type="button" class="vs-chip-btn${activeGospel === 'mt' ? ' is-active' : ''}" data-par-g="mt">Mt</button>
+            <button type="button" class="vs-chip-btn${activeGospel === 'mc' ? ' is-active' : ''}" data-par-g="mc">Mc</button>
+            <button type="button" class="vs-chip-btn${activeGospel === 'lc' ? ' is-active' : ''}" data-par-g="lc">Lc</button>
+            <button type="button" class="vs-chip-btn${activeGospel === 'jo' ? ' is-active' : ''}" data-par-g="jo">Jo</button>
           </div>
         </div>
         <div class="vs-seg-row">
           ${PARABLE_THEMES.map((t) => `
-            <button type="button" class="vs-chip-btn${activeTheme === t.id ? ' is-active' : ''}" data-par-theme="${t.id}" style="padding:4px 10px;font-size:11.8px;">
+            <button type="button" class="vs-chip-btn${activeTheme === t.id ? ' is-active' : ''}" data-par-theme="${t.id}">
               ${escapeHtml(t.label)}
             </button>
           `).join('')}
@@ -153,39 +182,39 @@ export function renderParablesTab(containerEl, { onNavigateVerse = null } = {}) 
         </div>
       </section>
 
+      <div id="vs-par-inline-host"></div>
+
       <section class="vs-card">
         <div class="vs-card-head">
           <span class="vs-card-title">Exibindo ${filtered.length} parábola(s)</span>
-          <span style="font-size:11.5px;color:var(--text-muted);">toque na referência para abrir no leitor</span>
+          <span style="color:var(--text-muted);">toque em Abrir para ler a passagem aqui</span>
         </div>
         <div class="vs-par-grid">
-          ${filtered.map((p) => {
+          ${filtered.map((p, idx) => {
             const th = themeMap.get(p.theme) || PARABLE_THEMES[0];
-            const refs = [
-              p.mt ? { book: 40, ...p.mt } : null,
-              p.mc ? { book: 41, ...p.mc } : null,
-              p.lc ? { book: 42, ...p.lc } : null,
-              p.jo ? { book: 43, ...p.jo } : null
-            ].filter(Boolean);
-
+            const isSel = activeParableTitle === p.title;
             return `
               <article class="vs-par-card" style="border-top-color:${th.color};">
-                <span style="font-size:10.5px;font-weight:800;text-transform:uppercase;color:${th.color};">${escapeHtml(th.label)}</span>
-                <div style="font-size:13.8px;font-weight:800;line-height:1.25;">${escapeHtml(p.title)}</div>
-                <div style="font-size:12.2px;color:var(--text-muted);line-height:1.4;">${escapeHtml(p.lesson)}</div>
-                <div class="vs-par-refs">
-                  ${refs.map((r) => `
-                    <button type="button" class="vs-chip-btn is-active" data-par-jump="${r.book}:${r.ch}:${r.v}" style="padding:3px 8px;font-size:11.2px;">
-                      &#128214; ${escapeHtml(r.lbl)}
-                    </button>
-                  `).join('')}
+                <div class="vs-par-card-head">
+                  <span style="font-size:12px;font-weight:700;text-transform:uppercase;color:${th.color};">${escapeHtml(th.label)}</span>
+                  <button type="button" class="app-open-ref-btn${isSel ? ' is-active' : ''}" data-par-open="${idx}">Abrir</button>
                 </div>
+                <strong>${escapeHtml(p.title)}</strong>
+                <div style="color:var(--text-muted);">${escapeHtml(p.lesson)}</div>
               </article>
             `;
-          }).join('') || '<div style="padding:18px;text-align:center;font-size:12.5px;color:var(--text-muted);">Nenhuma parábola encontrada para este filtro.</div>'}
+          }).join('') || '<div style="padding:18px;text-align:center;color:var(--text-muted);">Nenhuma parábola encontrada para este filtro.</div>'}
         </div>
       </section>
     `;
+
+    const activeObj = activeParableTitle
+      ? filtered.find((p) => p.title === activeParableTitle) || null
+      : null;
+    if (activeObj) {
+      const th = themeMap.get(activeObj.theme) || PARABLE_THEMES[0];
+      paintInlineForParable(activeObj, th.label);
+    }
 
     containerEl.querySelectorAll('[data-par-theme]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -208,12 +237,25 @@ export function renderParablesTab(containerEl, { onNavigateVerse = null } = {}) 
       if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
     });
 
-    containerEl.querySelectorAll('[data-par-jump]').forEach((btn) => {
+    containerEl.querySelectorAll('[data-par-open]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const [book, chapter, verse] = (btn.getAttribute('data-par-jump') || '').split(':').map(Number);
-        if (book > 0 && chapter > 0 && typeof onNavigateVerse === 'function') {
-          onNavigateVerse({ book, chapter, verse: verse || 1 });
+        const idx = Number(btn.getAttribute('data-par-open'));
+        const item = filtered[idx];
+        if (!item) return;
+
+        if (activeParableTitle === item.title) {
+          activeParableTitle = '';
+          paintInlineForParable(null, '');
+          btn.classList.remove('is-active');
+          return;
         }
+
+        activeParableTitle = item.title;
+        containerEl.querySelectorAll('[data-par-open]').forEach((b) => {
+          b.classList.toggle('is-active', b === btn);
+        });
+        const th = themeMap.get(item.theme) || PARABLE_THEMES[0];
+        paintInlineForParable(item, th.label);
       });
     });
   }
