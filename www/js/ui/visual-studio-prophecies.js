@@ -211,7 +211,8 @@ function buildExtraDetailsHtml(p) {
       </summary>
       <div style="margin-top:8px;display:flex;flex-direction:column;gap:7px;font-size:13.5px;line-height:1.5;">
         ${p.text ? `<div style="padding:8px 10px;border-radius:8px;background:var(--bg-surface);border:1px solid var(--border);font-style:italic;">"${escapeHtml(p.text)}"</div>` : ''}
-        ${p.hebrewKey ? `<div><strong>Termo original:</strong> ${escapeHtml(p.hebrewKey)}</div>` : ''} ${p.archaeology ? `<div><strong>Arqueologia / História:</strong> ${escapeHtml(p.archaeology)}</div>` : ''}
+        ${p.hebrewKey ? `<div><strong>Termo original:</strong> ${escapeHtml(p.hebrewKey)}</div>` : ''}
+        ${p.archaeology ? `<div><strong>Arqueologia / História:</strong> ${escapeHtml(p.archaeology)}</div>` : ''}
         ${p.scholarship ? `<div><strong>Nota acadêmica:</strong> ${escapeHtml(p.scholarship)}</div>` : ''}
         ${fvEntries.length ? `
           <div style="display:flex;flex-direction:column;gap:4px;">
@@ -313,7 +314,9 @@ export function renderPropheciesTab(containerEl, { onNavigateVerse = null } = {}
           ${p.fulfillmentRefs.length ? '<span style="font-weight:700;color:var(--text-muted);">&rarr;</span>' : ''}
           ${p.fulfillmentRefs.map((f, fIdx) => {
             if (!f.isBible) {
-              return `<span class="vs-q-badge" style="background:var(--bg-surface);border:1px solid var(--border);color:var(--text-muted);">${escapeHtml(f.label)}</span>`; } const fKey = `fulf:${p.uid}:${fIdx}:${f.ptLabel}`;
+              return `<span class="vs-q-badge" style="background:var(--bg-surface);border:1px solid var(--border);color:var(--text-muted);">${escapeHtml(f.label)}</span>`;
+            }
+            const fKey = `fulf:${p.uid}:${fIdx}:${f.ptLabel}`;
             return `
               <button
                 type="button"
@@ -425,7 +428,7 @@ export function renderPropheciesTab(containerEl, { onNavigateVerse = null } = {}
                         data-prop-ref-txt="${escapeHtml(it.refPt)}"
                         data-prop-ref-fallback="${it.jump.book}:${it.jump.chapter}:${it.jump.verse}"
                         data-prop-title="${escapeHtml(`Profecia — ${it.refPt}`)}"
-                        data-prop-sub="${escapeHtml(`${it.catLabel} •${it.prophet}`)}"
+                        data-prop-sub="${escapeHtml(`${it.catLabel} • ${it.prophet}`)}"
                       >${escapeHtml(it.refPt)}</button>
                     `;
                   }).join('')}
