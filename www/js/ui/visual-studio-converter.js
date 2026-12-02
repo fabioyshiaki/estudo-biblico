@@ -1,9 +1,9 @@
 import { escapeHtml } from './visual-studio-renderers.js';
+import { renderInlinePassageBox } from './inline-passage-preview.js';
 
 const CONVERTER_DATA = {
   length: {
     label: 'Comprimento',
-    icon: '&#128207;',
     units: [
       { id: 'finger', name: 'Dedo (Etsba)', factor: 0.0185, modern: '1,85 cm', ref: { book: 24, ch: 52, v: 21, label: 'Jr 52:21' }, note: 'Largura de um dedo (1/4 de palmo menor).' },
       { id: 'handbreadth', name: 'Palmo menor (Tefach)', factor: 0.074, modern: '7,4 cm', ref: { book: 2, ch: 25, v: 25, label: 'Êx 25:25' }, note: 'Largura de 4 dedos juntos.' },
@@ -28,7 +28,6 @@ const CONVERTER_DATA = {
   },
   area: {
     label: 'Área',
-    icon: '&#127806;',
     units: [
       { id: 'yoke_acre', name: 'Jeira / Jugada de bois (Tsemed)', factor: 2500, modern: '≈ 2.500 m² (0,25 ha)', ref: { book: 23, ch: 5, v: 10, label: 'Is 5:10' }, note: 'Área de terra arada por uma junta de bois em um dia (1Sm 14:14).' },
       { id: 'homer_seed', name: 'Terra de 1 hômer de cevada', factor: 22000, modern: '≈ 22.000 m² (2,2 ha)', ref: { book: 3, ch: 27, v: 16, label: 'Lv 27:16' }, note: 'Medida agrária avaliada pela quantidade de semente necessária para semeá-la.' }
@@ -40,7 +39,6 @@ const CONVERTER_DATA = {
   },
   weight: {
     label: 'Pesos',
-    icon: '&#9878;&#65039;',
     units: [
       { id: 'gerah', name: 'Gera', factor: 0.57, modern: '0,57 g', ref: { book: 2, ch: 30, v: 13, label: 'Êx 30:13' }, note: '1/20 de siclo; menor unidade de peso hebraica.' },
       { id: 'beka', name: 'Beca (Meio siclo)', factor: 5.7, modern: '5,7 g', ref: { book: 2, ch: 38, v: 26, label: 'Êx 38:26' }, note: 'Imposto anual do santuário por homem adulto.' },
@@ -58,7 +56,6 @@ const CONVERTER_DATA = {
   },
   volume: {
     label: 'Volumes',
-    icon: '&#127994;',
     units: [
       { id: 'log', name: 'Logue (Líquido)', factor: 0.31, modern: '310 ml', ref: { book: 3, ch: 14, v: 10, label: 'Lv 14:10' }, note: 'Medida pequena de azeite para ofertas.' },
       { id: 'choinix', name: 'Quênice / Medida (NT — Seco)', factor: 1.08, modern: '1,08 L', ref: { book: 66, ch: 6, v: 6, label: 'Ap 6:6' }, note: 'Porção diária de trigo para um adulto (no 3º selo, custa 1 denário).' },
@@ -79,7 +76,6 @@ const CONVERTER_DATA = {
   },
   money: {
     label: 'Moedas',
-    icon: '&#129689;',
     units: [
       { id: 'lepton', name: 'Lepto (Moedinha da viúva)', factor: 0.0078, modern: '1/128 de denário', ref: { book: 41, ch: 12, v: 42, label: 'Mc 12:42' }, note: 'Menor moeda de bronze em circulação na Judeia.' },
       { id: 'quadrans', name: 'Quadrante', factor: 0.0156, modern: '1/64 de denário', ref: { book: 40, ch: 5, v: 26, label: 'Mt 5:26' }, note: 'Equivalente a 2 leptos.' },
@@ -125,48 +121,38 @@ function ensureConverterStyles() {
   style.textContent = `
     .vs-conv-result-box {
       padding: 14px;
-      border-radius: 12px;
-      border: 1.5px solid var(--accent, #2561a0);
-      background: rgba(37, 97, 160, 0.08);
+      border-radius: 10px;
+      border: 1.5px solid var(--accent, #274c77);
+      background: var(--accent-soft, rgba(39, 76, 119, 0.1));
       display: flex;
       flex-direction: column;
       gap: 4px;
     }
     .vs-conv-result-val {
       font-size: 20px;
-      font-weight: 900;
-      color: var(--accent, #2561a0);
-      line-height: 1.2;
+      font-weight: 800;
+      color: var(--accent, #274c77);
+      line-height: 1.25;
     }
     .vs-conv-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-      gap: 8px;
+      grid-template-columns: repeat(auto-fit, minmax(235px, 1fr));
+      gap: 9px;
     }
     .vs-conv-card {
-      padding: 10px;
+      padding: 12px;
       border-radius: 10px;
-      border: 1px solid var(--border, rgba(0, 0, 0, 0.1));
-      background: var(--bg-app, #f7f5f0);
+      border: 1px solid var(--border);
+      background: var(--bg-app);
       display: flex;
       flex-direction: column;
-      gap: 4px;
+      gap: 5px;
     }
     .vs-conv-card-head {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 6px;
-    }
-    .vs-conv-ref-btn {
-      padding: 2px 7px;
-      border-radius: 6px;
-      border: 1px solid rgba(37, 97, 160, 0.3);
-      background: var(--bg-surface, #ffffff);
-      color: var(--accent, #2561a0);
-      font-size: 11px;
-      font-weight: 800;
-      cursor: pointer;
+      gap: 8px;
     }
   `;
   document.head.appendChild(style);
@@ -179,6 +165,37 @@ export function renderConverterTab(containerEl, { onNavigateVerse = null } = {})
   let activeCat = 'length';
   let activeUnitId = 'cubit';
   let inputQty = 1;
+  let activeRefKey = '';
+
+  function openInlineConverterRef({ key, title, subtitle, refLbl }) {
+    const host = containerEl.querySelector('#vs-conv-inline-host');
+    if (!host) return;
+    if (!refLbl) {
+      activeRefKey = '';
+      host.innerHTML = '';
+      return;
+    }
+
+    activeRefKey = key;
+    containerEl.querySelectorAll('[data-conv-ref-key]').forEach((b) => {
+      b.classList.toggle('is-active', b.getAttribute('data-conv-ref-key') === activeRefKey);
+    });
+
+    renderInlinePassageBox(host, {
+      title,
+      subtitle,
+      refs: refLbl,
+      onNavigateVerse,
+      onClose: () => {
+        activeRefKey = '';
+        containerEl.querySelectorAll('[data-conv-ref-key]').forEach((b) => b.classList.remove('is-active'));
+      }
+    });
+
+    window.requestAnimationFrame(() => {
+      host.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    });
+  }
 
   function render() {
     const isTime = activeCat === 'time';
@@ -195,52 +212,77 @@ export function renderConverterTab(containerEl, { onNavigateVerse = null } = {})
         <div class="vs-seg-row">
           ${Object.entries(CONVERTER_DATA).map(([key, c]) => `
             <button type="button" class="vs-chip-btn${activeCat === key ? ' is-active' : ''}" data-conv-cat="${key}">
-              ${c.icon} ${escapeHtml(c.label)}
+              ${escapeHtml(c.label)}
             </button>
           `).join('')}
-          <button type="button" class="vs-chip-btn${isTime ? ' is-active' : ''}" data-conv-cat="time">&#128338; Horários &amp; Vigílias</button>
+          <button type="button" class="vs-chip-btn${isTime ? ' is-active' : ''}" data-conv-cat="time">Horários &amp; Vigílias</button>
         </div>
 
         ${!isTime ? `
           <div class="vs-controls-grid">
-            <input type="number" min="0" step="any" class="vs-select vs-select--compact" id="vs-conv-qty" value="${safeQty}" style="max-width:110px;" aria-label="Quantidade" />
+            <input type="number" min="0" step="any" class="vs-select vs-select--compact" id="vs-conv-qty" value="${safeQty}" style="max-width:120px;" aria-label="Quantidade" />
             <select class="vs-select" id="vs-conv-unit" aria-label="Unidade bíblica">
               ${cat.units.map((u) => `<option value="${u.id}" ${u.id === unit.id ? 'selected' : ''}>${escapeHtml(u.name)} (${escapeHtml(u.modern)})</option>`).join('')}
             </select>
           </div>
 
           <div class="vs-conv-result-box">
-            <span style="font-size:11.5px;font-weight:700;color:var(--text-muted);">${safeQty.toLocaleString('pt-BR')} × ${escapeHtml(unit.name)} equivale aproximadamente a:</span>
+            <span style="font-size:13px;font-weight:600;color:var(--text-muted);">${safeQty.toLocaleString('pt-BR')} × ${escapeHtml(unit.name)} equivale aproximadamente a:</span>
             <span class="vs-conv-result-val">${escapeHtml(convertedText)}</span>
-            <span style="font-size:12px;color:var(--text-muted);margin-top:2px;">${escapeHtml(unit.note)}</span>
+            <span style="font-size:13.5px;color:var(--text-muted);margin-top:2px;">${escapeHtml(unit.note)}</span>
           </div>
         ` : ''}
       </section>
 
+      <div id="vs-conv-inline-host"></div>
+
       <section class="vs-card">
-        <div class="vs-card-title">${isTime ? 'Relógio Bíblico (Horas do Dia, Vigílias Hebraicas do AT e Romanas do NT)' : `Tabela de Referência — ${escapeHtml(cat.label)} (${cat.units.length})`}</div>
+        <div class="vs-card-head">
+          <span class="vs-card-title">${isTime ? 'Relógio Bíblico (Horas do Dia, Vigílias Hebraicas do AT e Romanas do NT)' : `Tabela de Referência — ${escapeHtml(cat.label)} (${cat.units.length})`}</span>
+          <span style="color:var(--text-muted);">toque na referência para ler aqui</span>
+        </div>
         <div class="vs-conv-grid">
           ${isTime
-            ? BIBLICAL_HOURS.map((h) => `
-                <div class="vs-conv-card">
-                  <div class="vs-conv-card-head">
-                    <strong style="font-size:13px;">${escapeHtml(h.bible)}</strong>
-                    <button type="button" class="vs-conv-ref-btn" data-conv-jump="${h.ref.book}:${h.ref.ch}:${h.ref.v}">${escapeHtml(h.ref.label)}</button>
-                  </div>
-                  <div style="font-size:12px;font-weight:800;color:var(--accent);">${escapeHtml(h.modern)} <span style="font-weight:600;color:var(--text-muted);">• ${escapeHtml(h.period)}</span></div>
-                  <div style="font-size:11.8px;color:var(--text-muted);line-height:1.38;">${escapeHtml(h.note)}</div>
-                </div>
-              `).join('')
-            : cat.units.map((u) => `
-                <div class="vs-conv-card">
-                  <div class="vs-conv-card-head">
-                    <strong style="font-size:13px;">${escapeHtml(u.name)}</strong>
-                    <button type="button" class="vs-conv-ref-btn" data-conv-jump="${u.ref.book}:${u.ref.ch}:${u.ref.v}">${escapeHtml(u.ref.label)}</button>
-                  </div>
-                  <div style="font-size:12.5px;font-weight:800;color:var(--accent);">≈ ${escapeHtml(u.modern)}</div>
-                  <div style="font-size:11.8px;color:var(--text-muted);line-height:1.35;">${escapeHtml(u.note)}</div>
-                </div>
-              `).join('')}
+            ? BIBLICAL_HOURS.map((h, idx) => {
+                const key = `time:${idx}:${h.ref.label}`;
+                return `
+                  <article class="vs-conv-card">
+                    <div class="vs-conv-card-head">
+                      <strong>${escapeHtml(h.bible)}</strong>
+                      <button
+                        type="button"
+                        class="app-open-ref-btn${activeRefKey === key ? ' is-active' : ''}"
+                        data-conv-ref-key="${escapeHtml(key)}"
+                        data-conv-title="${escapeHtml(h.bible)}"
+                        data-conv-sub="${escapeHtml(`${h.modern} • ${h.period}`)}"
+                        data-conv-ref-lbl="${escapeHtml(h.ref.label)}"
+                      >${escapeHtml(h.ref.label)}</button>
+                    </div>
+                    <div style="font-weight:700;color:var(--accent);">${escapeHtml(h.modern)} <span style="font-weight:500;color:var(--text-muted);">• ${escapeHtml(h.period)}</span></div>
+                    <div style="color:var(--text-muted);">${escapeHtml(h.note)}</div>
+                  </article>
+                `;
+              }).join('')
+            : cat.units.map((u, idx) => {
+                const key = `${activeCat}:${idx}:${u.ref.label}`;
+                return `
+                  <article class="vs-conv-card">
+                    <div class="vs-conv-card-head">
+                      <strong>${escapeHtml(u.name)}</strong>
+                      <button
+                        type="button"
+                        class="app-open-ref-btn${activeRefKey === key ? ' is-active' : ''}"
+                        data-conv-ref-key="${escapeHtml(key)}"
+                        data-conv-title="${escapeHtml(u.name)}"
+                        data-conv-sub="${escapeHtml(`≈ ${u.modern}`)}"
+                        data-conv-ref-lbl="${escapeHtml(u.ref.label)}"
+                      >${escapeHtml(u.ref.label)}</button>
+                    </div>
+                    <div style="font-weight:700;color:var(--accent);">≈ ${escapeHtml(u.modern)}</div>
+                    <div style="color:var(--text-muted);">${escapeHtml(u.note)}</div>
+                  </article>
+                `;
+              }).join('')}
         </div>
       </section>
     `;
@@ -248,6 +290,7 @@ export function renderConverterTab(containerEl, { onNavigateVerse = null } = {})
     containerEl.querySelectorAll('[data-conv-cat]').forEach((btn) => {
       btn.addEventListener('click', () => {
         activeCat = btn.getAttribute('data-conv-cat') || 'length';
+        activeRefKey = '';
         if (activeCat !== 'time') {
           activeUnitId = CONVERTER_DATA[activeCat].units[0].id;
           inputQty = 1;
@@ -269,12 +312,20 @@ export function renderConverterTab(containerEl, { onNavigateVerse = null } = {})
       render();
     });
 
-    containerEl.querySelectorAll('[data-conv-jump]').forEach((btn) => {
+    containerEl.querySelectorAll('[data-conv-ref-key]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const [book, chapter, verse] = (btn.getAttribute('data-conv-jump') || '').split(':').map(Number);
-        if (book > 0 && chapter > 0 && typeof onNavigateVerse === 'function') {
-          onNavigateVerse({ book, chapter, verse: verse || 1 });
+        const key = btn.getAttribute('data-conv-ref-key') || '';
+        const title = btn.getAttribute('data-conv-title') || '';
+        const subtitle = btn.getAttribute('data-conv-sub') || '';
+        const refLbl = btn.getAttribute('data-conv-ref-lbl') || '';
+
+        if (activeRefKey === key) {
+          openInlineConverterRef({ refLbl: '' });
+          btn.classList.remove('is-active');
+          return;
         }
+
+        openInlineConverterRef({ key, title, subtitle, refLbl });
       });
     });
   }
