@@ -1,5 +1,5 @@
 /* ============================================================================
-   DESIGN SYSTEM EDITORIAL v3.3 — PADRONIZAÇÃO DE FORMAS, TAMANHOS, TOPBAR E DICIONÁRIO
+   DESIGN SYSTEM EDITORIAL v3.4 — PADRONIZAÇÃO DE FORMAS, TAMANHOS, TOPBAR E DICIONÁRIO
    Geometria única: retângulo com cantos arredondados (6px / 7px / 8px / 10px)
    ============================================================================ */
 
@@ -628,6 +628,22 @@ html[data-theme] body .app-ip-more {
 /* ============================================================================
    7. CONFIGURAÇÕES & IA GEMINI — CAIXAS NO MESMO PADRÃO
    ============================================================================ */
+html[data-theme] body .modal-tabs {
+  flex-wrap: nowrap !important;
+  overflow-x: auto !important;
+  scrollbar-width: none !important;
+  -webkit-overflow-scrolling: touch !important;
+}
+
+html[data-theme] body .modal-tabs::-webkit-scrollbar {
+  display: none !important;
+}
+
+html[data-theme] body .modal-tab {
+  flex: 0 0 auto !important;
+  white-space: nowrap !important;
+}
+
 html[data-theme] body .settings-card .primary-btn,
 html[data-theme] body .settings-card .secondary-btn,
 html[data-theme] body .settings-card .danger-btn,
@@ -725,7 +741,6 @@ html[data-theme] body #app-shell #reader-content .dct-entry-body[dir="rtl"] {
   text-align: right !important;
 }
 
-/* Todos os nós internos de verbetes (inclusive <p>, <font size>, <grk>, <trn>, <b>, <span>, <td>) acompanham a fonte configurada */
 html[data-theme] body #app-shell #reader-content .dict-entry-body *:not(.dct-link):not(.bref-link):not(.v-strong):not(.v-morph):not(.v-fn-btn):not(.dct-info):not(.dct-subhead):not(sup):not(sub):not(.super):not(heb):not(code):not(pre):not(h1):not(h2):not(h3):not(h4),
 html[data-theme] body #app-shell #reader-content .dct-entry-body *:not(.dct-link):not(.bref-link):not(.v-strong):not(.v-morph):not(.v-fn-btn):not(.dct-info):not(.dct-subhead):not(sup):not(sub):not(.super):not(heb):not(code):not(pre):not(h1):not(h2):not(h3):not(h4),
 html[data-theme] body #app-shell #reader-content .dct-definition *:not(.dct-link):not(.bref-link):not(.v-strong):not(.v-morph):not(.v-fn-btn):not(.dct-info):not(.dct-subhead):not(sup):not(sub):not(.super):not(heb):not(code):not(pre):not(h1):not(h2):not(h3):not(h4) {
@@ -774,7 +789,6 @@ html[data-theme] body #app-shell #reader-content .dct-info {
   color: var(--text-muted) !important;
 }
 
-/* Contraste legível no modo noturno para tags <font color="..."> antigas (como TWOT) */
 html[data-theme="dark"] body #app-shell #reader-content .dict-entry-body font[color="#008000"],
 html[data-theme="dark"] body #app-shell #reader-content .dict-entry-body font[color="green"] {
   color: #6ee7b7 !important;
@@ -794,7 +808,6 @@ html[data-theme="dark"] body #app-shell #reader-content .dict-entry-body font[co
   color: var(--text-main) !important;
 }
 
-/* Barra flutuante de seleção no texto do dicionário */
 html[data-theme] body .selection-lookup-bar {
   position: fixed;
   z-index: 1500;
@@ -821,4 +834,19 @@ html[data-theme] body .selection-lookup-btn {
   font-family: var(--font-ui);
   font-size: 13px;
   font-weight: 600;
+}
+
+/* ============================================================================
+   9. PREFERÊNCIAS DE LEITURA LIMPA (FICHA DO LIVRO E SELOS DE VERSÍCULO)
+   ============================================================================ */
+html.hide-book-intro body .book-intro-card {
+  display: none !important;
+}
+
+html.hide-verse-badges body .v-companion-bar,
+html.hide-verse-badges body .verse-xref-btn,
+html.hide-verse-badges body .v-map-pin-btn,
+html.hide-verse-badges body .verse-people-btn,
+html.hide-verse-badges body .verse-event-btn {
+  display: none !important;
 }
