@@ -160,6 +160,8 @@
 
 /* Barra principal de consulta */
 .ms-query-bar {
+  position: relative;
+  z-index: 30;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -213,6 +215,119 @@
 
 .ms-clear-x.hidden {
   display: none;
+}
+
+/* Lista suspensa de histórico saindo diretamente da caixa de busca */
+.ms-history-dropdown {
+  position: absolute;
+  top: calc(100% + 5px);
+  left: 0;
+  right: 0;
+  z-index: 120;
+  display: flex;
+  flex-direction: column;
+  max-height: min(44vh, 330px);
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg-elevated, var(--bg-surface));
+  box-shadow: 0 14px 32px rgba(15, 20, 28, 0.22);
+  overflow: hidden;
+}
+
+.ms-history-dropdown.hidden {
+  display: none;
+}
+
+.ms-history-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.ms-history-title {
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.ms-history-clear-btn {
+  padding: 3px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg-app);
+  color: var(--text-muted);
+  font-family: var(--font-ui);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ms-history-clear-btn:active {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.ms-history-list {
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.ms-history-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 42px;
+  padding: 8px 12px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-main);
+  font-family: var(--font-ui);
+  font-size: 14.5px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ms-history-item:last-child {
+  border-bottom: 0;
+}
+
+.ms-history-item:active {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.ms-history-ic {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.ms-history-term {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ms-history-empty {
+  padding: 12px;
+  font-size: 13.5px;
+  color: var(--text-muted);
 }
 
 .ms-query-actions {
@@ -461,7 +576,7 @@
   color: var(--text-muted);
 }
 
-/* Gaveta auxiliar (histórico / filtrar resultados / opções) */
+/* Gaveta auxiliar (filtrar resultados / opções) */
 .ms-aux-drawer {
   padding: 10px 16px;
   background: var(--bg-subtle);
