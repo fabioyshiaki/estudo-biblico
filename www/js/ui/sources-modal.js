@@ -9,6 +9,15 @@ import {
   flushWorkspaceState
 } from '../core/workspace-state.js';
 import {
+  ROUTING_CATEGORIES,
+  getAllRoutingPreferences,
+  setRoutingPreference,
+  doesDictionaryMatchRoutingCategory,
+  getModuleProfile,
+  getLanguageMeta,
+  getDictProfileMeta
+} from '../core/module-capabilities.js';
+import {
   resolvePeopleDbPath,
   setPeopleDbPath,
   clearPeopleCache,
@@ -85,6 +94,19 @@ function formatVersionBadge(rawVer) {
   if (!clean || clean === '__legacy__') return 'v. anterior';
   if (clean === 'local') return 'v. local';
   return clean.startsWith('v') ? clean : `v${clean}`;
+}
+
+function getDictSelectLabel(mod) {
+  if (!mod) return '';
+  const sortBy = store.getPrefs().bibleSortBy === 'title' ? 'title' : 'abbr';
+  const base = sortBy === 'title'
+    ? (mod.title || mod.abbr || mod.fileName || '')
+    : (mod.abbr || mod.title || mod.fileName || '');
+  const prof = getModuleProfile(mod);
+  const metaBits = [];
+  if (prof && prof.language) metaBits.push(getLanguageMeta(prof.language).shortLabel);
+  if (prof && prof.profile) metaBits.push(getDictProfileMeta(prof.profile).label);
+  return metaBits.length ? `${base} (${metaBits.join(' • ')})` : base;
 }
 
 async function copyTextSafe(text) {
@@ -175,7 +197,13 @@ function resolveInitialKind(initialKind) {
 
 function normalizeSettingsTab(rawTab) {
   if (rawTab === 'logs' || rawTab === 'system') return 'system';
-  if (rawTab === 'reading' || rawTab === 'sources' || rawTab === 'gemini' || rawTab === 'data') {
+  if (
+    rawTab === 'reading' ||
+    rawTab === 'sources' ||
+    rawTab === 'priorities' ||
+    rawTab === 'gemini' ||
+    rawTab === 'data'
+  ) {
     return rawTab;
   }
   return 'sources';
@@ -220,6 +248,7 @@ export function openSettingsModal({ initialTab = 'sources', initialKind = null }
     tabsHtml: `
       <button type="button" class="modal-tab ${activeTab === 'reading' ? 'active' : ''}" data-cfg-tab="reading">Leitura</button>
       <button type="button" class="modal-tab ${activeTab === 'sources' ? 'active' : ''}" data-cfg-tab="sources">Fontes</button>
+      <button type="button" class="modal-tab ${activeTab === 'priorities' ? 'active' : ''}" data-cfg-tab="priorities">Prioridades</button>
       <button type="button" class="modal-tab ${activeTab === 'gemini' ? 'active' : ''}" data-cfg-tab="gemini">IA Gemini</button>
       <button type="button" class="modal-tab ${activeTab === 'data' ? 'active' : ''}" data-cfg-tab="data">Dados &amp; Offline</button>
       <button type="button" class="modal-tab ${activeTab === 'system' ? 'active' : ''}" data-cfg-tab="system" id="cfg-tab-system">Sistema${errLabel}</button>
@@ -864,7 +893,122 @@ export function openSettingsModal({ initialTab = 'sources', initialKind = null }
   }
 
   // ==========================================================================
-  // ABA 3: IA GEMINI (Chave de API, Teste de Conexão, Consumo e Sessões)
+  // ABA 3: PRIORIDADES (Principal e Secundário por Tipo de Dicionário)
+  // ==========================================================================
+  function renderPrioritiesTab() {
+    const allDicts = store.getDictionaries();
+    if (!allDicts.length) {
+      modal.body.innerHTML = `
+        <div class="settings-card">
+          <div class="row-title">Nenhum dicionário instalado</div>
+          <p class="row-sub" style="margin: 6px 0 12px;">
+            Adicione arquivos .dct.mybible na aba Fontes para definir os dicionários principais e secundários de cada categoria.
+          </p>
+          <button type="button" class="primary-btn" id="cfg-prio-go-sources">Ir para Fontes</button>
+        </div>
+      `;
+      modal.body.querySelector('#cfg-prio-go-sources')?.addEventListener('click', () => {
+        activeTab = 'sources';
+        renderCurrentTab();
+      });
+      return;
+    }
+
+    const prefsMap = getAllRoutingPreferences();
+    const configuredCount = ROUTING_CATEGORIES.filter((c) => {
+      const p = prefsMap[c.id];
+      return Boolean(p && (p.primary || p.secondary));
+    }).length;
+
+    const buildDictOptions = (catId, selectedPath, excludePath = '') => {
+      const compatible = [];
+      const others = [];
+      for (const mod of allDicts) {
+        if (excludePath && mod.path === excludePath) continue;
+        if (doesDictionaryMatchRoutingCategory(mod, catId)) compatible.push(mod);
+        else others.push(mod);
+      }
+
+      const renderOpt = (m) => (
+        `<option value="${escapeHtml(m.path)}"${m.path === selectedPath ? ' selected' : ''}>${escapeHtml(getDictSelectLabel(m))}</option>`
+      );
+
+      let html = `<option value=""${!selectedPath ? ' selected' : ''}>Automático (qualquer compatível)</option>`;
+      if (compatible.length) {
+        html += `<optgroup label="Compatíveis (${compatible.length})">${compatible.map(renderOpt).join('')}</optgroup>`;
+      }
+      if (others.length) {
+        html += `<optgroup label="Outros dicionários (${others.length})">${others.map(renderOpt).join('')}</optgroup>`;
+      }
+      return html;
+    };
+
+    const cardsHtml = ROUTING_CATEGORIES.map((cat) => {
+      const rec = prefsMap[cat.id] || { primary: '', secondary: '' };
+      return `
+        <div class="settings-card">
+          <div class="row-title">${escapeHtml(cat.label)}</div>
+          <p class="row-sub" style="margin: 3px 0 10px;">${escapeHtml(cat.description)}</p>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;">
+            <label style="display:flex;flex-direction:column;gap:4px;">
+              <span class="section-label" style="margin:0;">Principal</span>
+              <select class="map-select" data-prio-primary="${escapeHtml(cat.id)}" aria-label="Dicionário principal para ${escapeHtml(cat.label)}">
+                ${buildDictOptions(cat.id, rec.primary, '')}
+              </select>
+            </label>
+            <label style="display:flex;flex-direction:column;gap:4px;">
+              <span class="section-label" style="margin:0;">Secundário</span>
+              <select class="map-select" data-prio-secondary="${escapeHtml(cat.id)}" aria-label="Dicionário secundário para ${escapeHtml(cat.label)}">
+                ${buildDictOptions(cat.id, rec.secondary, rec.primary)}
+              </select>
+            </label>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    modal.body.innerHTML = `
+      <div class="settings-card">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+          <div class="row-title">Direcionamento ao clicar na Bíblia</div>
+          ${configuredCount > 0 ? `<button type="button" class="danger-btn" id="cfg-prio-clear-all">Limpar (${configuredCount})</button>` : ''}
+        </div>
+        <p class="row-sub" style="margin: 5px 0 0;">
+          Ao tocar em uma palavra ou código na Bíblia, o aplicativo consulta primeiro o <strong>Principal</strong>; não encontrando verbete, tenta o <strong>Secundário</strong>; se ainda não houver, busca automaticamente em qualquer outro dicionário compatível.
+        </p>
+      </div>
+      ${cardsHtml}
+    `;
+
+    modal.body.querySelector('#cfg-prio-clear-all')?.addEventListener('click', () => {
+      for (const cat of ROUTING_CATEGORIES) {
+        setRoutingPreference(cat.id, { primary: '', secondary: '' });
+      }
+      eventBus.emit(EVENTS.TOAST, 'Prioridades de dicionários restauradas para automático.');
+      renderPrioritiesTab();
+    });
+
+    modal.body.querySelectorAll('[data-prio-primary]').forEach((sel) => {
+      sel.addEventListener('change', () => {
+        const catId = sel.getAttribute('data-prio-primary');
+        if (!catId) return;
+        setRoutingPreference(catId, { primary: sel.value || '' });
+        renderPrioritiesTab();
+      });
+    });
+
+    modal.body.querySelectorAll('[data-prio-secondary]').forEach((sel) => {
+      sel.addEventListener('change', () => {
+        const catId = sel.getAttribute('data-prio-secondary');
+        if (!catId) return;
+        setRoutingPreference(catId, { secondary: sel.value || '' });
+        renderPrioritiesTab();
+      });
+    });
+  }
+
+  // ==========================================================================
+  // ABA 4: IA GEMINI (Chave de API, Teste de Conexão, Consumo e Sessões)
   // ==========================================================================
   function renderGeminiTab() {
     const cfg = getGeminiConfig();
@@ -990,7 +1134,7 @@ export function openSettingsModal({ initialTab = 'sources', initialKind = null }
   }
 
   // ==========================================================================
-  // ABA 4: DADOS & OFFLINE (Cache de Mapas/Fotos, Históricos, Memória)
+  // ABA 5: DADOS & OFFLINE (Cache de Mapas/Fotos, Históricos, Memória)
   // ==========================================================================
   function renderDataTab() {
     ensureOfflineStatusLoaded(false);
@@ -1050,7 +1194,7 @@ export function openSettingsModal({ initialTab = 'sources', initialKind = null }
       <div class="settings-card">
         <div class="row-title">Memória de telas e posição de rolagem</div>
         <p class="row-sub" style="margin: 4px 0 10px;">
-          Restaura a memória das telas abertas (Mapas, Fotos, Linha do Tempo, Estúdio Visual, Pesquisa e IA) sem apagar suas fontes, favoritos nem chave de API.
+          Restaura a memória das telas abertas (Exegese, Mapas, Fotos, Linha do Tempo, Estúdio Visual, Pesquisa e IA) sem apagar suas fontes, prioridades, favoritos nem chave de API.
         </p>
         <div class="browser-actions" style="margin:0;">
           <button type="button" class="secondary-btn" id="cfg-reset-workspace">Restaurar memória de telas</button>
@@ -1097,13 +1241,14 @@ export function openSettingsModal({ initialTab = 'sources', initialKind = null }
       patchWorkspaceState('visual_studio', { tab: 'words', scrollTop: 0, sub: {} });
       patchWorkspaceState('gemini_ai', { view: 'chat', scrollTop: 0 });
       patchWorkspaceState('search', { query: '', refineQuery: '', selectedGroupVal: '', scrollTop: 0 });
+      patchWorkspaceState('exegesis', { catalogTab: 'dictionaries' });
       flushWorkspaceState();
       eventBus.emit(EVENTS.TOAST, 'Memória de telas restaurada.');
     });
   }
 
   // ==========================================================================
-  // ABA 5: SISTEMA (Bancos Embutidos, Versão e Logs de Diagnóstico)
+  // ABA 6: SISTEMA (Bancos Embutidos, Versão e Logs de Diagnóstico)
   // ==========================================================================
   function renderSystemTab() {
     const stats = appLogger.getStats();
@@ -1404,6 +1549,7 @@ export function openSettingsModal({ initialTab = 'sources', initialKind = null }
     syncTabs();
     if (activeTab === 'reading') renderReadingTab();
     else if (activeTab === 'sources') renderSourcesTab();
+    else if (activeTab === 'priorities') renderPrioritiesTab();
     else if (activeTab === 'gemini') renderGeminiTab();
     else if (activeTab === 'data') renderDataTab();
     else renderSystemTab();
