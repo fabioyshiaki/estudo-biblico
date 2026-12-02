@@ -84,6 +84,10 @@ import {
   renderInlinePassageBox,
   parseInlinePassageRefs
 } from './inline-passage-preview.js';
+import {
+  openFeatureHelpPopup,
+  closeFeatureHelpPopup
+} from './feature-help-popover.js';
 import { renderUiIcon } from './ui-icons.js';
 
 let activeModalClose = null;
@@ -284,6 +288,8 @@ export function openVisualStudioModal({
   overlay.setAttribute('aria-label', 'Estúdio Visual Bíblico');
   overlay.setAttribute('data-bref-skip', '1');
 
+  const tabHint = 'Toque novamente quando selecionada para ver a explicação';
+
   overlay.innerHTML = `
     <header class="vs-header">
       <div class="vs-header-left">
@@ -300,20 +306,20 @@ export function openVisualStudioModal({
     </header>
 
     <nav class="vs-hub-tabs" id="vs-hub-tabs" aria-label="Módulos do Estúdio Visual">
-      <button type="button" class="vs-hub-tab is-active" data-vs-tab="words">Palavras &amp; Nuvem</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="translations">Traduções</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="atlas">Atlas</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="arcs">Arcos</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="compare">Comparar</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="xray">Biblioteca</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="cooc">Conexões</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="numq">Números &amp; Perguntas</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="harmony">Harmonia</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="parables">Parábolas</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="miracles">Milagres</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="prophecies">Profecias</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="feasts">Festas</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="converter">Medidas</button>
+      <button type="button" class="vs-hub-tab is-active" data-vs-tab="words" title="${tabHint}">Palavras &amp; Nuvem</button>
+      <button type="button" class="vs-hub-tab" data-vs-tab="translations" title="${tabHint}">Traduções</button>
+      <button type="button" class="vs-hub-tab" data-vs-tab="atlas" title="${tabHint}">Atlas</button>
+      <button type="button" class="vs-hub-tab" data-vs-tab="arcs" title="${tabHint}">Arcos</button>
+      <button type="button" class="vs-hub-tab" data-vs-tab="compare" title="${tabHint}">Comparar</button>
+      <button type="button" class="vs-hub-tab" data-vs-tab="xray" title="${tabHint}">Biblioteca</button>
+      <button type="button" class="vs-hub-tab" data-vs-tab="cooc" title="${tabHint}">Conexões</button>
+      <button type="button" class="vs-hub-tab" data-vs-tab="numq" title="${tabHint}">Números &amp; Perguntas</button>
+      <button type="button" class="vs-hub-tab" data-vs-tab="harmony" title="${tabHint}">Harmonia</button>
+      <button type="button" class="vs-hub-tab" data-vs-tab="parables" title="${tabHint}">Parábolas</button>
+      <button type="button" class="vs-hub-tab" data-vs-tab="miracles" title="${tabHint}">Milagres</button>
+      <button type="button" class="vs-hub-tab" data-vs-tab="prophecies" title="${tabHint}">Profecias</button>
+      <button type="button" class="vs-hub-tab" data-vs-tab="feasts" title="${tabHint}">Festas</button>
+      <button type="button" class="vs-hub-tab" data-vs-tab="converter" title="${tabHint}">Medidas</button>
     </nav>
 
     <main class="vs-body" id="vs-body"></main>
@@ -458,6 +464,7 @@ export function openVisualStudioModal({
 
   function closeModal() {
     if (destroyed) return;
+    closeFeatureHelpPopup();
     persistStudioState();
     destroyed = true;
     runPluginCleanup();
@@ -491,7 +498,10 @@ export function openVisualStudioModal({
     const tabBtn = ev.target.closest('[data-vs-tab]');
     if (!tabBtn) return;
     const nextTab = tabBtn.getAttribute('data-vs-tab') || 'words';
-    if (nextTab === activeHubTab) return;
+    if (nextTab === activeHubTab) {
+      openFeatureHelpPopup(`vs_${nextTab}`);
+      return;
+    }
     activeHubTab = nextTab;
     pendingRestoreScroll = 0;
     if (bodyEl) bodyEl.scrollTop = 0;
