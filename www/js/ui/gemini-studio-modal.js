@@ -11,7 +11,6 @@ import {
   hasGeminiApiKey,
   getDailyUsageSnapshot
 } from '../ai/gemini-config.js';
-import { testGeminiConnection } from '../ai/gemini-client.js';
 import {
   createGeminiOrchestratorSession,
   listSavedAiSessions,
@@ -25,6 +24,10 @@ import {
   renderVisualWidgetHtml
 } from '../ai/gemini-ui-renderer.js';
 import { escapeHtml, ensureVisualStudioStyles } from './visual-studio-renderers.js';
+import {
+  openFeatureHelpPopup,
+  closeFeatureHelpPopup
+} from './feature-help-popover.js';
 import { renderUiIcon } from './ui-icons.js';
 
 let activeAiModalClose = null;
@@ -124,12 +127,12 @@ function ensureGeminiModalStyles() {
     }
     .ai-shortcuts-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
-      gap: 8px;
+      grid-template-columns: repeat(auto-fit, minmax(235px, 1fr));
+      gap: 10px;
     }
     .ai-shortcut-btn {
-      padding: 10px 11px;
-      border-radius: 9px;
+      padding: 12px 14px;
+      border-radius: 10px;
       border: 1px solid var(--border, rgba(31, 35, 40, 0.12));
       background: var(--bg-surface, #fbf9f4);
       color: var(--text-main, #1f2328);
@@ -137,15 +140,15 @@ function ensureGeminiModalStyles() {
       cursor: pointer;
       display: flex;
       flex-direction: column;
-      gap: 3px;
+      gap: 5px;
       transition: border-color 0.14s ease, background 0.14s ease;
     }
     .ai-shortcut-btn:active {
       border-color: var(--accent, #274c77);
       background: var(--accent-soft, rgba(39, 76, 119, 0.08));
     }
-    .ai-shortcut-title { font-size: 13px; font-weight: 700; color: var(--text-main, #1f2328); }
-    .ai-shortcut-sub { font-size: 11.5px; color: var(--text-muted, #5d646d); line-height: 1.35; }
+    .ai-shortcut-title { font-size: 14.5px; font-weight: 700; color: var(--text-main, #1f2328); }
+    .ai-shortcut-sub { font-size: 12.8px; color: var(--text-muted, #5d646d); line-height: 1.45; }
     .ai-msg {
       padding: 12px 14px;
       border-radius: 11px;
@@ -277,52 +280,52 @@ function buildQuickPrompts(p) {
   return [
     {
       title: 'Mesa Redonda (Comentários)',
-      sub: `Comparar comentários locais sobre ${p.verseRef}`,
+      sub: `Lê todos os comentários instalados sobre ${p.verseRef}, identifica onde os autores concordam ou divergem e monta uma tabela comparativa com citações literais.`,
       prompt: `Faça uma Mesa Redonda Teológica consultando meus comentários locais sobre ${p.verseRef}. Destaque consensos, divergências entre autores e monte uma tabela comparativa com citações literais.`
     },
     {
       title: 'Dossiê do Capítulo',
-      sub: `Estudo integrado de ${p.chapRef}`,
+      sub: `Gera um painel completo de ${p.chapRef} cruzando o texto bíblico, divisões literárias do livro, palavras-chave no Strong, comentários, personagens, locais e cronologia.`,
       prompt: `Monte um dossiê completo de ${p.chapRef} cruzando: texto bíblico local, estrutura literária do livro, termos-chave no dicionário/Strong, comentários instalados, pessoas, locais no mapa e cronologia. Use renderizar_visual do tipo dossie.`
     },
     {
       title: 'Raio-X de Traduções',
-      sub: `Comparar versões + Strong de ${p.verseRef}`,
+      sub: `Compara ${p.verseRef} lado a lado nas suas traduções instaladas com códigos Strong, analisa os termos originais hebraicos/gregos e explica as nuances de tradução.`,
       prompt: `Faça um Raio-X de Traduções de ${p.verseRef}: busque o versículo nas minhas traduções principais com códigos Strong, consulte o léxico para as palavras-chave e explique tecnicamente as diferenças em uma tabela.`
     },
     {
       title: 'Quiasmo e Estrutura',
-      sub: `Diagramar estrutura de ${p.chapRef}`,
+      sub: `Examina a arquitetura retórica de ${p.chapRef} para identificar paralelismos, repetições e estruturas concêntricas (A-B-C-B'-A'), desenhando um diagrama colorido.`,
       prompt: `Leia ${p.chapRef} na minha Bíblia ativa, analise sua estrutura retórica/literária (quiasmos A-B-C-B'-A' ou paralelismos) e renderize um diagrama visual colorido com renderizar_visual do tipo quiasmo.`
     },
     {
       title: 'Profecias & Tradições',
-      sub: `Consultar base Payne para ${p.bookName}`,
+      sub: `Pesquisa a base de profecias de Payne para ${p.bookName} e ${p.chapRef}, cruza com os comentários locais e compara cumprimentos, arqueologia e leituras teológicas.`,
       prompt: `Consulte o catálogo de profecias de Payne para ${p.chapRef} (ou para o livro de ${p.bookName}), cruze com meus comentários locais e compare as leituras das diferentes tradições teológicas e dados arqueológicos.`
     },
     {
       title: 'Foto Aérea 1925 + Mapa',
-      sub: `Inspeção topográfica de ${p.chapRef}`,
+      sub: `Localiza no mapa os lugares citados em ${p.chapRef}, busca pranchas aéreas históricas de 1925 (Dalman) da região e analisa o relevo topográfico ligado à narrativa.`,
       prompt: `Identifique os locais de ${p.chapRef}, verifique no mapa suas coordenadas e procure uma foto aérea histórica de 1925 enviando a imagem para sua análise visual topográfica do relevo em relação ao texto bíblico.`
     },
     {
       title: 'Enquanto Isso no Mundo',
-      sub: `Sincronizador histórico de ${p.chapRef}`,
+      sub: `Situa ${p.chapRef} na linha do tempo bíblica e cruza com fontes históricas externas para listar impérios, governantes e achados arqueológicos contemporâneos.`,
       prompt: `Consulte a cronologia local de ${p.chapRef}, identifique o período exato e pesquise fontes históricas abertas para montar uma tabela "Enquanto Isso no Mundo" com impérios, governantes e inscrições extrabíblicas contemporâneas.`
     },
     {
       title: 'Linhagens e Pessoas',
-      sub: `Rede relacional de ${p.chapRef}`,
+      sub: `Identifica na base genealógica todos os personagens mencionados em ${p.chapRef} e desenha um grafo visual mostrando parentescos, alianças e conflitos entre eles.`,
       prompt: `Consulte na base Theographic as pessoas que aparecem em ${p.chapRef} e suas famílias/grupos, e monte um grafo relacional visual (renderizar_visual tipo grafo) mostrando alianças, parentescos e opositores.`
     },
     {
       title: 'Ecos Intertextuais',
-      sub: `Referências cruzadas de ${p.verseRef}`,
+      sub: `Busca as referências cruzadas de ${p.verseRef}, lê o texto literal das passagens conectadas e classifica cada eco (citação direta, alusão, tipologia ou cumprimento).`,
       prompt: `Consulte as referências cruzadas OpenBible de ${p.verseRef} com o texto literal das principais conexões e classifique cada ligação (citação direta, alusão, tipologia ou cumprimento profético).`
     },
     {
       title: 'Fact-Checker Exegético',
-      sub: 'Checar etimologia ou afirmação de estudo',
+      sub: 'Prepara a caixa de entrada para você colar uma afirmação ou etimologia; a IA verifica a veracidade usando seus léxicos Strong, dicionários e ocorrências reais.',
       fillOnly: true,
       prompt: 'Verifique tecnicamente com meus léxicos Strong, dicionários e ocorrências bíblicas se a seguinte afirmação é verdadeira: "'
     }
@@ -412,6 +415,7 @@ export function openGeminiStudioModal({
   docked = false,
   restoreMemory = false,
   onNavigateVerse = null,
+  onOpenSettings = null,
   onToast = null
 } = {}) {
   closeGeminiStudioModal();
@@ -429,9 +433,9 @@ export function openGeminiStudioModal({
   }
   lastActiveSessionId = orchestrator.session.id;
 
-  let activeView = !hasGeminiApiKey()
-    ? 'settings'
-    : (savedMem && ['chat', 'settings', 'history'].includes(savedMem.view) ? savedMem.view : 'chat');
+  let activeView = (savedMem && ['chat', 'settings', 'history'].includes(savedMem.view))
+    ? savedMem.view
+    : 'chat';
   let pendingRestoreScroll = (savedMem && activeView === 'chat') ? (Number(savedMem.scrollTop) || 0) : 0;
 
   let draftText = String(initialPrompt || '');
@@ -440,9 +444,6 @@ export function openGeminiStudioModal({
   let statusInfo = null;
   let errorBanner = '';
   let activeAbort = null;
-  let showKeyPlain = false;
-  let testResultMsg = '';
-  let isTestingKey = false;
   let voiceListening = false;
   let recognitionRef = null;
   let destroyed = false;
@@ -459,6 +460,14 @@ export function openGeminiStudioModal({
   const notify = (msg) => {
     if (typeof onToast === 'function' && msg) onToast(msg);
   };
+
+  function openAppGeminiSettings() {
+    if (typeof onOpenSettings === 'function') {
+      onOpenSettings({ initialTab: 'gemini' });
+    } else {
+      notify('Abra Configurações no menu principal para configurar a chave da API Gemini.');
+    }
+  }
 
   function persistAiWorkspaceState(extra = {}) {
     const mainEl = overlay.querySelector('#ai-main-scroll');
@@ -489,6 +498,7 @@ export function openGeminiStudioModal({
 
   function closeModal() {
     if (destroyed) return;
+    closeFeatureHelpPopup();
     persistAiWorkspaceState();
     destroyed = true;
     stopVoice();
@@ -568,9 +578,7 @@ export function openGeminiStudioModal({
   async function handleSendPrompt(overrideText = null) {
     if (isBusy || destroyed) return;
     if (!hasGeminiApiKey()) {
-      activeView = 'settings';
-      errorBanner = 'Cole sua chave gratuita do Google AI Studio para começar.';
-      persistAiWorkspaceState();
+      errorBanner = 'Nenhuma chave da API Gemini configurada. Configure sua chave gratuita em Configurações Gerais.';
       render();
       return;
     }
@@ -642,10 +650,12 @@ export function openGeminiStudioModal({
       ? `
         <section class="vs-card" style="max-width:780px;width:100%;margin:0 auto;border-color:var(--accent);">
           <div class="vs-card-title">Chave gratuita do Gemini não configurada</div>
-          <p style="margin:0;font-size:13px;color:var(--text-muted);line-height:1.48;">
-            Gere uma chave gratuita (Free Tier) em <strong>aistudio.google.com</strong> (sem cadastrar cartão) e cole nas Configurações da IA. Ela fica salva apenas neste aparelho.
+          <p style="margin:0;font-size:13.5px;color:var(--text-muted);line-height:1.5;">
+            Gere uma chave gratuita (Free Tier) em <strong>aistudio.google.com</strong> (sem cadastrar cartão) e guarde-a nas Configurações Gerais do aplicativo.
           </p>
-          <div><button type="button" class="vs-chip-btn is-active" data-ai-view="settings">Configurar Chave Gratuita</button></div>
+          <div>
+            <button type="button" class="vs-chip-btn is-active" data-ai-open-app-settings="1">Configurar Chave nas Configurações Gerais</button>
+          </div>
         </section>
       `
       : '';
@@ -655,9 +665,9 @@ export function openGeminiStudioModal({
         <section class="vs-card" style="max-width:780px;width:100%;margin:0 auto;">
           <div class="vs-card-head">
             <span class="vs-card-title">Pesquisa assistida • ${escapeHtml(passage.verseRef)}</span>
-            <span style="font-size:11.5px;color:var(--text-muted);">Free Tier • Acervo Local</span>
+            <span style="font-size:12px;color:var(--text-muted);">Free Tier • Acervo Local</span>
           </div>
-          <div style="font-size:12.6px;color:var(--text-muted);line-height:1.45;">
+          <div style="font-size:13.5px;color:var(--text-muted);line-height:1.5;">
             Consulta suas Bíblias, comentários, dicionários Strong, genealogias, mapas, fotos aéreas de 1925, cronologia, referências cruzadas e profecias. Escolha um ponto de partida ou digite abaixo:
           </div>
           <div class="ai-shortcuts-grid">
@@ -687,7 +697,7 @@ export function openGeminiStudioModal({
             </div>
           </div>
 
-          ${m.hasImage && m.imageLabel ? `<div style="font-size:11.5px;color:var(--accent);font-weight:600;">Imagem anexada: ${escapeHtml(m.imageLabel)}</div>` : ''}
+          ${m.hasImage && m.imageLabel ? `<div style="font-size:12px;color:var(--accent);font-weight:600;">Imagem anexada: ${escapeHtml(m.imageLabel)}</div>` : ''}
 
           ${trace.length ? `
             <details class="ai-trace-box">
@@ -701,7 +711,7 @@ export function openGeminiStudioModal({
           ` : ''}
 
           ${isUser
-            ? `<div style="font-size:14px;line-height:1.5;white-space:pre-wrap;">${escapeHtml(m.text)}</div>`
+            ? `<div style="font-size:15px;line-height:1.55;white-space:pre-wrap;">${escapeHtml(m.text)}</div>`
             : renderGeminiMarkdown(m.text)}
 
           ${widgets.map((w) => renderVisualWidgetHtml(w)).join('')}
@@ -725,13 +735,18 @@ export function openGeminiStudioModal({
             <strong style="color:var(--accent);">Processando pesquisa...</strong>
             <button type="button" class="vs-chip-btn" id="ai-btn-stop" style="padding:3px 9px;font-size:11.2px;">Cancelar</button>
           </div>
-          <div style="font-size:12.2px;color:var(--text-muted);">${escapeHtml(detailLine)}</div>
+          <div style="font-size:13px;color:var(--text-muted);">${escapeHtml(detailLine)}</div>
         </div>
       `;
     }
 
     const errHtml = errorBanner
-      ? `<div class="vs-card" style="max-width:780px;width:100%;margin:0 auto;border-color:#b91c1c;color:#b91c1c;font-size:12.8px;font-weight:600;">${escapeHtml(errorBanner)}</div>`
+      ? `
+        <div class="vs-card" style="max-width:780px;width:100%;margin:0 auto;border-color:#b91c1c;color:#b91c1c;font-size:13.5px;font-weight:600;">
+          <div>${escapeHtml(errorBanner)}</div>
+          ${!hasGeminiApiKey() ? '<div><button type="button" class="vs-chip-btn is-active" data-ai-open-app-settings="1">Abrir Configurações Gerais</button></div>' : ''}
+        </div>
+      `
       : '';
 
     return noKeyBanner + welcomeHtml + msgsHtml + statusHtml + errHtml;
@@ -744,33 +759,11 @@ export function openGeminiStudioModal({
     return `
       <div class="ai-panel-wrap">
         <section class="vs-card">
-          <div class="vs-card-title">Chave de API Gratuita (Google AI Studio)</div>
-          <div style="font-size:12.5px;color:var(--text-muted);line-height:1.45;">
-            Crie sua chave em <strong>aistudio.google.com</strong> em um projeto marcado como <strong>Free tier</strong> (sem vincular conta de faturamento). A chave é guardada apenas na memória local do aparelho e nunca vai para o GitHub.
-          </div>
-          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
-            <input
-              type="${showKeyPlain ? 'text' : 'password'}"
-              class="vs-select"
-              id="ai-cfg-key"
-              value="${escapeHtml(cfg.apiKey)}"
-              placeholder="Cole aqui sua chave AIza..."
-              autocomplete="off"
-              style="flex:1;min-width:200px;"
-            />
-            <button type="button" class="vs-chip-btn" id="ai-cfg-toggle-eye">${showKeyPlain ? 'Ocultar' : 'Mostrar'}</button>
-          </div>
-          <div class="vs-seg-row">
-            <button type="button" class="vs-chip-btn is-active" id="ai-cfg-save">Salvar Chave</button>
-            <button type="button" class="vs-chip-btn" id="ai-cfg-test" ${isTestingKey ? 'disabled' : ''}>${isTestingKey ? 'Testando...' : 'Testar Conexão'}</button>
+          <div class="vs-card-head">
+            <span class="vs-card-title">Motor Gratuito e Comportamento</span>
             <button type="button" class="vs-chip-btn" data-ai-view="chat">Voltar ao Chat</button>
           </div>
-          ${testResultMsg ? `<div style="font-size:12.2px;font-weight:600;color:${testResultMsg.startsWith('Erro') ? '#b91c1c' : '#166534'};">${escapeHtml(testResultMsg)}</div>` : ''}
-        </section>
-
-        <section class="vs-card">
-          <div class="vs-card-title">Motor Gratuito e Comportamento</div>
-          <div style="font-size:12.2px;color:var(--text-muted);">Escolha o motor padrão (também trocável no topo do chat):</div>
+          <div style="font-size:13px;color:var(--text-muted);">Escolha o motor padrão (também trocável no topo do chat):</div>
           <div class="vs-seg-row">
             ${MOTOR_BUTTONS.map((m) => `
               <button type="button" class="vs-chip-btn${cfg.routingMode === m.id ? ' is-active' : ''}" data-ai-cfg-motor="${m.id}" title="${escapeHtml(m.title)}">
@@ -778,7 +771,7 @@ export function openGeminiStudioModal({
               </button>
             `).join('')}
           </div>
-          <div style="display:flex;flex-direction:column;gap:7px;margin-top:4px;">
+          <div style="display:flex;flex-direction:column;gap:8px;margin-top:4px;">
             <label class="vs-toggle-label">
               <input type="checkbox" id="ai-cfg-cascade" ${cfg.fallbackCascade ? 'checked' : ''} />
               <span>Cascata automática (se um modelo atingir limite 429, troca para o próximo gratuito)</span>
@@ -796,6 +789,12 @@ export function openGeminiStudioModal({
               <span>Ler respostas automaticamente em voz alta (TTS)</span>
             </label>
           </div>
+          <div style="margin-top:6px;padding-top:10px;border-top:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+            <span style="font-size:13px;color:var(--text-muted);">
+              Chave de API: <strong>${hasGeminiApiKey() ? 'Configurada' : 'Não configurada'}</strong> (gerenciada nas Configurações Gerais).
+            </span>
+            <button type="button" class="vs-chip-btn" data-ai-open-app-settings="1">Gerenciar Chave nas Configurações</button>
+          </div>
         </section>
 
         <section class="vs-card">
@@ -806,10 +805,10 @@ export function openGeminiStudioModal({
             ${FREE_TIER_MODELS.map((m) => {
               const u = usage.byModel[m.id] || { requests: 0, inputTokens: 0, outputTokens: 0, cachedTokens: 0 };
               return `
-                <div style="padding:9px 10px;border-radius:9px;border:1px solid var(--border,rgba(0,0,0,0.1));background:var(--bg-app,#f5f1e8);font-size:12px;">
+                <div style="padding:10px 12px;border-radius:9px;border:1px solid var(--border);background:var(--bg-app);font-size:13px;">
                   <strong style="color:var(--accent);">${escapeHtml(m.id)}</strong>
-                  <div style="margin-top:3px;">Requisições: <strong>${u.requests}</strong> (ref. ~${m.estDailyLimit}/dia)</div>
-                  <div style="color:var(--text-muted);font-size:11.2px;">Tokens: ${(u.inputTokens + u.outputTokens).toLocaleString('pt-BR')}${u.cachedTokens ? ` • Cache: ${u.cachedTokens.toLocaleString('pt-BR')}` : ''}</div>
+                  <div style="margin-top:4px;">Requisições: <strong>${u.requests}</strong> (ref. ~${m.estDailyLimit}/dia)</div>
+                  <div style="color:var(--text-muted);font-size:12px;">Tokens: ${(u.inputTokens + u.outputTokens).toLocaleString('pt-BR')}${u.cachedTokens ? ` • Cache: ${u.cachedTokens.toLocaleString('pt-BR')}` : ''}</div>
                 </div>
               `;
             }).join('')}
@@ -832,21 +831,21 @@ export function openGeminiStudioModal({
           ${sessions.length ? `
             <div style="display:flex;flex-direction:column;gap:8px;">
               ${sessions.map((s) => `
-                <article style="padding:10px 11px;border-radius:9px;border:1px solid ${s.id === orchestrator.session.id ? 'var(--accent)' : 'var(--border)'};background:var(--bg-app);display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                <article style="padding:11px 12px;border-radius:9px;border:1px solid ${s.id === orchestrator.session.id ? 'var(--accent)' : 'var(--border)'};background:var(--bg-app);display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
                   <div style="min-width:0;flex:1;">
-                    <strong style="font-size:13.4px;">${escapeHtml(s.title)}</strong>
-                    <div style="font-size:11.4px;color:var(--text-muted);">
+                    <strong style="font-size:14px;">${escapeHtml(s.title)}</strong>
+                    <div style="font-size:12.5px;color:var(--text-muted);">
                       ${escapeHtml(modeLbl[s.studyMode] || 'Pesquisa')} • ${s.messageCount} msg(s) • ${new Date(s.updatedAt).toLocaleString('pt-BR')}
                     </div>
                   </div>
                   <div class="vs-seg-row">
-                    <button type="button" class="vs-chip-btn is-active" data-ai-load-sess="${escapeHtml(s.id)}" style="padding:3px 9px;font-size:11.2px;">Abrir</button>
-                    <button type="button" class="vs-chip-btn" data-ai-del-sess="${escapeHtml(s.id)}" style="padding:3px 8px;font-size:11.2px;">&times;</button>
+                    <button type="button" class="vs-chip-btn is-active" data-ai-load-sess="${escapeHtml(s.id)}">Abrir</button>
+                    <button type="button" class="vs-chip-btn" data-ai-del-sess="${escapeHtml(s.id)}">&times;</button>
                   </div>
                 </article>
               `).join('')}
             </div>
-          ` : '<div style="font-size:12.6px;color:var(--text-muted);padding:10px 0;">Nenhum estudo salvo ainda.</div>'}
+          ` : '<div style="font-size:13.5px;color:var(--text-muted);padding:10px 0;">Nenhum estudo salvo ainda.</div>'}
         </section>
       </div>
     `;
@@ -873,18 +872,18 @@ export function openGeminiStudioModal({
           </div>
         </div>
         <div class="ai-header-actions">
-          <button type="button" class="vs-chip-btn ai-icon-chip" id="ai-btn-new" style="padding:4px 9px;font-size:11.5px;">
+          <button type="button" class="vs-chip-btn ai-icon-chip" id="ai-btn-new">
             ${renderUiIcon('plus', { size: 14 })}<span>Novo</span>
           </button>
-          <button type="button" class="vs-chip-btn ai-icon-chip${activeView === 'history' ? ' is-active' : ''}" data-ai-view="${activeView === 'history' ? 'chat' : 'history'}" style="padding:4px 9px;font-size:11.5px;">
+          <button type="button" class="vs-chip-btn ai-icon-chip${activeView === 'history' ? ' is-active' : ''}" data-ai-view="${activeView === 'history' ? 'chat' : 'history'}">
             ${renderUiIcon('history', { size: 14 })}<span>Salvos</span>
           </button>
           ${orchestrator.session.messages.length ? `
-            <button type="button" class="vs-chip-btn ai-icon-chip" id="ai-btn-export" style="padding:4px 9px;font-size:11.5px;" title="Exportar estudo em Markdown">
+            <button type="button" class="vs-chip-btn ai-icon-chip" id="ai-btn-export" title="Exportar estudo em Markdown">
               ${renderUiIcon('exportDoc', { size: 14 })}<span>.MD</span>
             </button>
           ` : ''}
-          <button type="button" class="vs-chip-btn ai-icon-chip${activeView === 'settings' ? ' is-active' : ''}" data-ai-view="${activeView === 'settings' ? 'chat' : 'settings'}" style="padding:4px 8px;font-size:11.5px;" aria-label="Configurações da IA" title="Configurações da IA">
+          <button type="button" class="vs-chip-btn ai-icon-chip${activeView === 'settings' ? ' is-active' : ''}" data-ai-view="${activeView === 'settings' ? 'chat' : 'settings'}" aria-label="Configurações da IA" title="Configurações da IA">
             ${renderUiIcon('settings', { size: 15 })}
           </button>
         </div>
@@ -895,7 +894,7 @@ export function openGeminiStudioModal({
           <div class="ai-pill-group">
             <span class="ai-pill-lbl">Motor</span>
             ${MOTOR_BUTTONS.map((m) => `
-              <button type="button" class="vs-chip-btn${cfg.routingMode === m.id ? ' is-active' : ''}" data-ai-motor="${m.id}" title="${escapeHtml(m.title)}" style="padding:3px 9px;font-size:11.5px;">
+              <button type="button" class="vs-chip-btn${cfg.routingMode === m.id ? ' is-active' : ''}" data-ai-motor="${m.id}" title="${escapeHtml(m.title)}">
                 ${escapeHtml(m.label)}
               </button>
             `).join('')}
@@ -903,7 +902,7 @@ export function openGeminiStudioModal({
           <div class="ai-pill-group">
             <span class="ai-pill-lbl">Modo</span>
             ${MODE_BUTTONS.map((md) => `
-              <button type="button" class="vs-chip-btn${orchestrator.session.studyMode === md.id ? ' is-active' : ''}" data-ai-mode="${md.id}" style="padding:3px 9px;font-size:11.5px;">
+              <button type="button" class="vs-chip-btn${orchestrator.session.studyMode === md.id ? ' is-active' : ''}" data-ai-mode="${md.id}" title="Toque novamente quando ativo para ver a explicação">
                 ${escapeHtml(md.label)}
               </button>
             `).join('')}
@@ -918,15 +917,15 @@ export function openGeminiStudioModal({
           ${pendingImage ? `
             <div class="ai-attach-preview">
               <span>${escapeHtml(pendingImage.label)}</span>
-              <button type="button" class="vs-chip-btn" id="ai-btn-clear-img" style="padding:2px 7px;font-size:11px;">Remover</button>
+              <button type="button" class="vs-chip-btn" id="ai-btn-clear-img">Remover</button>
             </div>
           ` : ''}
           <div class="ai-composer-row">
             <input type="file" id="ai-file-input" accept="image/*" style="display:none;" />
-            <button type="button" class="vs-chip-btn ai-icon-chip" id="ai-btn-img" title="Fotografar livro ou anexar imagem" style="padding:9px 10px;" ${isBusy ? 'disabled' : ''}>
+            <button type="button" class="vs-chip-btn ai-icon-chip" id="ai-btn-img" title="Fotografar livro ou anexar imagem" ${isBusy ? 'disabled' : ''}>
               ${renderUiIcon('camera', { size: 17 })}
             </button>
-            <button type="button" class="vs-chip-btn ai-icon-chip${voiceListening ? ' ai-voice-active' : ''}" id="ai-btn-voice" title="Ditar pergunta por voz" style="padding:9px 10px;" ${isBusy ? 'disabled' : ''}>
+            <button type="button" class="vs-chip-btn ai-icon-chip${voiceListening ? ' ai-voice-active' : ''}" id="ai-btn-voice" title="Ditar pergunta por voz" ${isBusy ? 'disabled' : ''}>
               ${renderUiIcon('mic', { size: 17 })}
             </button>
             <textarea
@@ -936,7 +935,7 @@ export function openGeminiStudioModal({
               placeholder="Pergunte sobre o texto, peça análises, mapas ou controle o app..."
               ${isBusy ? 'disabled' : ''}
             >${escapeHtml(draftText)}</textarea>
-            <button type="button" class="vs-chip-btn is-active" id="ai-btn-send" style="padding:9px 14px;font-size:13px;" ${isBusy ? 'disabled' : ''}>
+            <button type="button" class="vs-chip-btn is-active" id="ai-btn-send" ${isBusy ? 'disabled' : ''}>
               ${isBusy ? '...' : 'Enviar'}
             </button>
           </div>
@@ -972,9 +971,14 @@ export function openGeminiStudioModal({
     overlay.querySelectorAll('[data-ai-view]').forEach((btn) => {
       btn.addEventListener('click', () => {
         activeView = btn.getAttribute('data-ai-view') || 'chat';
-        testResultMsg = '';
         persistAiWorkspaceState();
         render();
+      });
+    });
+
+    overlay.querySelectorAll('[data-ai-open-app-settings]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        openAppGeminiSettings();
       });
     });
 
@@ -990,6 +994,10 @@ export function openGeminiStudioModal({
     overlay.querySelectorAll('[data-ai-mode]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const nextMode = btn.getAttribute('data-ai-mode') || 'research';
+        if (nextMode === orchestrator.session.studyMode) {
+          openFeatureHelpPopup(`ai_mode_${nextMode}`);
+          return;
+        }
         orchestrator.setStudyMode(nextMode);
         updateGeminiConfig({ studyMode: nextMode });
         render();
@@ -1110,38 +1118,6 @@ export function openGeminiStudioModal({
       render();
     });
 
-    overlay.querySelector('#ai-cfg-toggle-eye')?.addEventListener('click', () => {
-      const keyInp = overlay.querySelector('#ai-cfg-key');
-      if (keyInp) updateGeminiConfig({ apiKey: keyInp.value });
-      showKeyPlain = !showKeyPlain;
-      render();
-    });
-    overlay.querySelector('#ai-cfg-save')?.addEventListener('click', () => {
-      const keyInp = overlay.querySelector('#ai-cfg-key');
-      const val = keyInp ? keyInp.value.trim() : '';
-      updateGeminiConfig({ apiKey: val });
-      testResultMsg = val ? 'Chave salva localmente neste aparelho.' : 'Chave removida.';
-      notify(testResultMsg);
-      render();
-    });
-    overlay.querySelector('#ai-cfg-test')?.addEventListener('click', async () => {
-      const keyInp = overlay.querySelector('#ai-cfg-key');
-      if (keyInp) updateGeminiConfig({ apiKey: keyInp.value.trim() });
-      isTestingKey = true;
-      testResultMsg = 'Testando conexão gratuita com gemini-3.5-flash-lite...';
-      render();
-      try {
-        const res = await testGeminiConnection();
-        if (destroyed) return;
-        isTestingKey = false;
-        testResultMsg = `Conexão OK (${res.modelId}): resposta "${res.reply}".`;
-      } catch (err) {
-        if (destroyed) return;
-        isTestingKey = false;
-        testResultMsg = `Erro: ${(err && err.message) || 'Falha na conexão.'}`;
-      }
-      render();
-    });
     overlay.querySelectorAll('[data-ai-cfg-motor]').forEach((btn) => {
       btn.addEventListener('click', () => {
         updateGeminiConfig({ routingMode: btn.getAttribute('data-ai-cfg-motor') || 'auto' });
