@@ -4,6 +4,10 @@ import { eventBus, EVENTS } from '../core/events.js';
 import { formatReference } from '../core/canon.js';
 import { appLogger } from '../core/logger.js';
 import {
+  getWorkspaceState,
+  patchWorkspaceState
+} from '../core/workspace-state.js';
+import {
   getAerialPhotosStats,
   getAerialPlatesForPlace,
   getAerialPlatesForMarker
@@ -24,8 +28,11 @@ import {
   getSavedActivePhotoModulePath,
   setSavedActivePhotoModulePath
 } from '../formats/map-service.js';
+import { renderUiIcon } from './ui-icons.js';
 
 const GALLERY_PAGE_SIZE = 120;
+
+let activePhotoViewerClose = null;
 
 function escapeHtml(str) {
   return String(str || '')
@@ -77,35 +84,30 @@ function ensurePhotoViewerTabsStyles() {
       gap: 6px;
       padding: 6px 10px;
       flex-shrink: 0;
-      border-bottom: 1px solid var(--border-color, rgba(0, 0, 0, 0.1));
-      background: var(--bg-surface, #f7f6f2);
+      border-bottom: 1px solid var(--border, rgba(31, 35, 40, 0.11));
+      background: var(--bg-surface, #fbf9f4);
     }
     .pvm-source-tab {
       flex: 1;
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      gap: 5px;
-      min-height: 32px;
+      gap: 6px;
+      min-height: 34px;
       padding: 5px 10px;
-      border-radius: 9px;
-      border: 1px solid var(--border-color, rgba(0, 0, 0, 0.14));
-      background: var(--bg-main, #ffffff);
-      color: var(--text-main, #1f242b);
-      font-size: 12.5px;
-      font-weight: 700;
+      border-radius: 8px;
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
+      background: var(--bg-app, #f5f1e8);
+      color: var(--text-main, #1f2328);
+      font-size: 12.8px;
+      font-weight: 600;
       white-space: nowrap;
       cursor: pointer;
     }
     .pvm-source-tab.is-active {
-      border-color: #2561a0;
-      background: #2561a0;
-      color: #ffffff;
-    }
-    [data-theme="dark"] .pvm-source-tab.is-active {
-      border-color: #6ea8e8;
-      background: #2d6cb0;
-      color: #ffffff;
+      border-color: var(--accent, #274c77);
+      background: var(--accent, #274c77);
+      color: var(--accent-text, #ffffff);
     }
     .pvm-main-aerial {
       display: flex;
@@ -113,8 +115,21 @@ function ensurePhotoViewerTabsStyles() {
       min-height: 0;
       overflow: hidden;
     }
+    .pvm-hdr-ic {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
   `;
   document.head.appendChild(style);
+}
+
+export function closePhotoViewerModal() {
+  if (typeof activePhotoViewerClose === 'function') {
+    const fn = activePhotoViewerClose;
+    activePhotoViewerClose = null;
+    fn();
+  }
 }
 
 export function openPhotoViewerModal({
@@ -124,6 +139,8 @@ export function openPhotoViewerModal({
   initialModulePath = '',
   initialTab = '',
   initialPlateId = '',
+  docked = false,
+  restoreMemory = false,
   onDirectoryChanged = null,
   onBackToMap = null,
   onOpenMapPlace = null,
@@ -131,6 +148,7 @@ export function openPhotoViewerModal({
   onOpenBibleRef = null,
   onOpenEvents = null
 } = {}) {
+  closePhotoViewerModal();
   closeModal();
   ensurePhotoViewerTabsStyles();
 
@@ -138,21 +156,47 @@ export function openPhotoViewerModal({
   if (!root) return;
 
   const hasExplicitTab = initialTab === 'local' || initialTab === 'aerial' || Boolean(initialPlateId);
-  let activeTab = (initialTab === 'aerial' || Boolean(initialPlateId) || !isMapReaderAvailable())
-    ? 'aerial'
-    : 'local';
-  let userSwitchedTab = hasExplicitTab;
+  const hasExplicitTarget = Boolean(
+    initialPlace ||
+    markerInfo ||
+    initialPlateId ||
+    initialQuery ||
+    hasExplicitTab
+  );
+  const savedMem = (restoreMemory && !hasExplicitTarget) ? getWorkspaceState('photos') : null;
+
+  let activeTab = 'local';
+  if (initialTab === 'aerial' || Boolean(initialPlateId) || !isMapReaderAvailable()) {
+    activeTab = 'aerial';
+  } else if (initialTab === 'local') {
+    activeTab = 'local';
+  } else if (savedMem && (savedMem.tab === 'aerial' || savedMem.tab === 'local')) {
+    activeTab = savedMem.tab;
+  }
+
+  let userSwitchedTab = hasExplicitTab || Boolean(savedMem && savedMem.tab);
+
+  const resolvedPlateId = initialPlateId || (savedMem && savedMem.plateId) || '';
+  const resolvedQuery = initialQuery || (savedMem && savedMem.query) || '';
+  const savedEntryTarget = (savedMem && savedMem.entryModulePath && Number(savedMem.entryRowid) > 0)
+    ? {
+        modulePath: savedMem.entryModulePath,
+        id: savedMem.entryId || '',
+        rowid: Number(savedMem.entryRowid),
+        title: savedMem.entryTitle || ''
+      }
+    : null;
 
   // Estado das coleções locais (.bok.mybible)
   let dirPath = '';
   let modules = [];
-  let activeModulePath = initialModulePath || getSavedActivePhotoModulePath();
+  let activeModulePath = initialModulePath || (savedMem && savedMem.modulePath) || getSavedActivePhotoModulePath();
   let activeIndex = [];
   let recommendedPhotos = [];
   let currentEntry = null;
   let activeImageIdx = 0;
   let openDrawer = ''; // '' | 'gallery' | 'folder'
-  let filterText = initialQuery || '';
+  let filterText = resolvedQuery;
   let globalSearchResults = null;
   let visibleListLimit = GALLERY_PAGE_SIZE;
   let showCaption = true;
@@ -168,11 +212,49 @@ export function openPhotoViewerModal({
   let isClosed = false;
   let keyHandler = null;
 
+  function readAerialPlateIdSafe() {
+    try {
+      if (typeof aerialCtrl.getCurrentPlate === 'function') {
+        const p = aerialCtrl.getCurrentPlate();
+        if (p && p.id) return String(p.id);
+      }
+      if (typeof aerialCtrl.getActivePlate === 'function') {
+        const p = aerialCtrl.getActivePlate();
+        if (p && p.id) return String(p.id);
+      }
+      if (typeof aerialCtrl.getState === 'function') {
+        const st = aerialCtrl.getState();
+        if (st && st.plateId) return String(st.plateId);
+      }
+    } catch (err) {
+      // Ignora caso o controlador não exponha método auxiliar
+    }
+    return '';
+  }
+
+  function persistPhotoState(extra = {}) {
+    const aerialPid = readAerialPlateIdSafe();
+    const payload = {
+      tab: activeTab,
+      query: filterText,
+      modulePath: activeModulePath,
+      ...(aerialPid ? { plateId: aerialPid } : {}),
+      ...(currentEntry ? {
+        entryModulePath: currentEntry.modulePath || activeModulePath,
+        entryRowid: Number(currentEntry.rowid) || 0,
+        entryId: currentEntry.id || '',
+        entryTitle: currentEntry.title || ''
+      } : {}),
+      ...extra
+    };
+    patchWorkspaceState('photos', payload);
+  }
+
   const aerialCtrl = createAerialPhotoController({
     markerInfo,
     initialPlace,
-    initialPlateId,
-    initialQuery,
+    initialPlateId: resolvedPlateId,
+    initialQuery: resolvedQuery,
     onOpenMapPlace: (placePayload) => {
       if (typeof onOpenMapPlace === 'function') {
         cleanupAndClose();
@@ -206,6 +288,7 @@ export function openPhotoViewerModal({
     onStateChange: () => {
       if (isClosed) return;
       refreshAerialTabBadgeCount();
+      persistPhotoState();
       updateSourceTabs();
       if (activeTab === 'aerial') {
         renderHeaderAndDrawers();
@@ -220,11 +303,17 @@ export function openPhotoViewerModal({
   });
 
   function cleanupOnly() {
+    if (isClosed) return;
+    persistPhotoState();
     isClosed = true;
     aerialCtrl.destroy();
     if (keyHandler) {
       window.removeEventListener('keydown', keyHandler);
       keyHandler = null;
+    }
+    root.classList.remove('is-ws-docked');
+    if (activePhotoViewerClose === cleanupAndClose) {
+      activePhotoViewerClose = null;
     }
   }
 
@@ -233,13 +322,17 @@ export function openPhotoViewerModal({
     closeModal();
   }
 
+  activePhotoViewerClose = cleanupAndClose;
+
   function handleHeaderBack() {
     if (typeof onBackToMap === 'function') {
       cleanupOnly();
       onBackToMap();
       return;
     }
-    cleanupAndClose();
+    if (!docked) {
+      cleanupAndClose();
+    }
   }
 
   keyHandler = (ev) => {
@@ -247,7 +340,7 @@ export function openPhotoViewerModal({
       if (openDrawer) {
         openDrawer = '';
         renderHeaderAndDrawers();
-      } else {
+      } else if (!docked || typeof onBackToMap === 'function') {
         handleHeaderBack();
       }
     }
@@ -273,6 +366,7 @@ export function openPhotoViewerModal({
     if (activeTab === 'aerial' && openDrawer === 'folder') {
       openDrawer = '';
     }
+    persistPhotoState();
     renderHeaderAndDrawers();
     renderMainArea();
   }
@@ -339,14 +433,13 @@ export function openPhotoViewerModal({
   }
 
   function renderShell() {
-    const backLabel = typeof onBackToMap === 'function' ? 'Voltar ao mapa' : 'Fechar fotos';
+    const hasMapBack = typeof onBackToMap === 'function';
+    const backLabel = hasMapBack ? 'Voltar ao mapa' : 'Fechar fotos';
     root.innerHTML = `
-      <div class="photo-viewer-backdrop" id="photo-viewer-backdrop" role="dialog" aria-modal="true" aria-label="Fotos e Ilustrações Bíblicas" data-bref-skip="1">
+      <div class="photo-viewer-backdrop" id="photo-viewer-backdrop" role="dialog" aria-modal="${docked ? 'false' : 'true'}" aria-label="Fotos e Ilustrações Bíblicas" data-bref-skip="1">
         <header class="map-viewer-header">
-          <button type="button" class="map-hdr-btn" id="photo-btn-back" aria-label="${escapeHtml(backLabel)}" title="${escapeHtml(backLabel)}">
-            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <polyline points="15 18 9 12 15 6"></polyline>
-            </svg>
+          <button type="button" class="map-hdr-btn" id="photo-btn-back"${hasMapBack ? ' data-has-map-back="1"' : ''} aria-label="${escapeHtml(backLabel)}" title="${escapeHtml(backLabel)}">
+            ${renderUiIcon('chevronLeft', { size: 20 })}
           </button>
 
           <div class="map-hdr-titles">
@@ -354,21 +447,23 @@ export function openPhotoViewerModal({
             <span class="map-hdr-sub" id="photo-hdr-sub">Carregando...</span>
           </div>
 
-          <button type="button" class="map-hdr-btn" id="photo-btn-gallery" title="Escolher coleção, pranchas e downloads offline">
-            &#9776; Galeria
+          <button type="button" class="map-hdr-btn pvm-hdr-ic" id="photo-btn-gallery" title="Escolher coleção, pranchas e downloads offline">
+            ${renderUiIcon('menu', { size: 15 })}
+            <span>Galeria</span>
           </button>
 
-          <button type="button" class="map-hdr-btn" id="photo-btn-folder" title="Escolher pasta dos módulos locais">
-            &#128193; Pasta
+          <button type="button" class="map-hdr-btn pvm-hdr-ic" id="photo-btn-folder" title="Escolher pasta dos módulos locais">
+            ${renderUiIcon('folder', { size: 15 })}
+            <span>Pasta</span>
           </button>
         </header>
 
         <nav class="pvm-source-bar" id="pvm-source-bar" aria-label="Fonte de fotografias">
           <button type="button" class="pvm-source-tab" id="pvm-tab-local" data-pvm-tab="local">
-            &#128247; Coleções Locais
+            Coleções Locais
           </button>
           <button type="button" class="pvm-source-tab" id="pvm-tab-aerial" data-pvm-tab="aerial">
-            &#9992; Aéreas 1917–1925
+            Aéreas 1917–1925
           </button>
         </nav>
 
@@ -399,6 +494,7 @@ export function openPhotoViewerModal({
     `;
 
     root.classList.add('is-open');
+    root.classList.toggle('is-ws-docked', Boolean(docked));
     root.setAttribute('aria-hidden', 'false');
 
     document.getElementById('photo-btn-back')?.addEventListener('click', handleHeaderBack);
@@ -478,7 +574,7 @@ export function openPhotoViewerModal({
       const localBadge = recommendedPhotos.length > 0
         ? ` (${recommendedPhotos.length})`
         : (modules.length > 0 ? ` (${modules.length})` : '');
-      localTab.innerHTML = `&#128247; Coleções Locais${escapeHtml(localBadge)}`;
+      localTab.innerHTML = `${renderUiIcon('photos', { size: 15 })}<span>Coleções Locais${escapeHtml(localBadge)}</span>`;
     }
 
     if (aerialTab) {
@@ -486,7 +582,7 @@ export function openPhotoViewerModal({
       const aerialBadge = aerialContextCount > 0
         ? ` (${aerialContextCount} aqui)`
         : ` (${totalPlates})`;
-      aerialTab.innerHTML = `&#9992; Aéreas 1917–1925${escapeHtml(aerialBadge)}`;
+      aerialTab.innerHTML = `${renderUiIcon('maps', { size: 15 })}<span>Aéreas 1917–1925${escapeHtml(aerialBadge)}</span>`;
     }
   }
 
@@ -669,13 +765,12 @@ export function openPhotoViewerModal({
       return;
     }
 
-    // Gaveta de Galeria local (coleções .bok.mybible)
     if (!modules.length) {
       drawer.innerHTML = `
         <div class="map-verse-tag">Nenhuma coleção local de fotos ou ilustrações encontrada na pasta atual.</div>
         <div class="map-drawer-row">
           <button type="button" class="primary-btn" id="photo-no-mod-folder">Escolher pasta</button>
-          <button type="button" class="secondary-btn" id="photo-no-mod-aerial">&#9992; Abrir Aéreas 1917–1925</button>
+          <button type="button" class="secondary-btn" id="photo-no-mod-aerial">Abrir Aéreas 1917–1925</button>
         </div>
       `;
       drawer.querySelector('#photo-no-mod-folder')?.addEventListener('click', () => {
@@ -782,6 +877,7 @@ export function openPhotoViewerModal({
       visibleListLimit = GALLERY_PAGE_SIZE;
       activeIndex = await getMapModuleIndex(nextPath);
       if (isClosed) return;
+      persistPhotoState();
       renderDrawer();
       const firstImg = activeIndex.find((it) => it.hasImage !== false && !isTocTitle(it.title));
       if (firstImg) {
@@ -799,6 +895,7 @@ export function openPhotoViewerModal({
       filterText = searchInp.value || '';
       globalSearchResults = null;
       visibleListLimit = GALLERY_PAGE_SIZE;
+      persistPhotoState();
       repaintLocalResultsOnly();
     });
 
@@ -807,6 +904,7 @@ export function openPhotoViewerModal({
       const q = searchInp ? searchInp.value.trim() : '';
       filterText = q;
       visibleListLimit = GALLERY_PAGE_SIZE;
+      persistPhotoState();
       if (!q) {
         globalSearchResults = null;
         renderDrawer();
@@ -820,6 +918,7 @@ export function openPhotoViewerModal({
       globalSearchResults = null;
       filterText = '';
       visibleListLimit = GALLERY_PAGE_SIZE;
+      persistPhotoState();
       renderDrawer();
     });
 
@@ -932,11 +1031,8 @@ export function openPhotoViewerModal({
         if (now - lastTapTs < 280) {
           ev.preventDefault();
           lastTapTs = 0;
-          if (zoomScale > 1.2) {
-            resetTransform();
-          } else {
-            setZoom(2.5);
-          }
+          if (zoomScale > 1.2) resetTransform();
+          else setZoom(2.5);
           return;
         }
         lastTapTs = now;
@@ -999,7 +1095,7 @@ export function openPhotoViewerModal({
         <div class="photo-empty-box">
           <h2>Coleções Locais disponíveis no Android</h2>
           <p>A leitura dos arquivos SQLite locais de fotos e ilustrações funciona no aplicativo Android. Você já pode explorar as 101 Fotos Aéreas Históricas de 1917–1925.</p>
-          <button type="button" class="primary-btn" id="photo-go-aerial-web">&#9992; Abrir Aéreas 1917–1925</button>
+          <button type="button" class="primary-btn" id="photo-go-aerial-web">Abrir Aéreas 1917–1925</button>
         </div>
       `;
       main.querySelector('#photo-go-aerial-web')?.addEventListener('click', () => {
@@ -1022,7 +1118,7 @@ export function openPhotoViewerModal({
           <p>${escapeHtml(errorText)}</p>
           <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;">
             <button type="button" class="secondary-btn" id="photo-err-folder">Escolher pasta</button>
-            <button type="button" class="primary-btn" id="photo-err-aerial">&#9992; Ver Aéreas 1917–1925</button>
+            <button type="button" class="primary-btn" id="photo-err-aerial">Ver Aéreas 1917–1925</button>
           </div>
         </div>
       `;
@@ -1044,7 +1140,7 @@ export function openPhotoViewerModal({
           <p>Pasta atual: <strong>${escapeHtml(dirPath || 'Não configurada')}</strong>.<br/>Aponte para a pasta onde estão seus módulos de fotos/ilustrações ou explore as 101 Fotos Aéreas Históricas da Palestina (1917–1925).</p>
           <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;">
             <button type="button" class="primary-btn" id="photo-empty-folder">Escolher pasta</button>
-            <button type="button" class="secondary-btn" id="photo-empty-aerial">&#9992; Abrir Aéreas 1917–1925</button>
+            <button type="button" class="secondary-btn" id="photo-empty-aerial">Abrir Aéreas 1917–1925</button>
           </div>
         </div>
       `;
@@ -1063,7 +1159,7 @@ export function openPhotoViewerModal({
       main.innerHTML = `
         <div class="photo-empty-box">
           <h2>Selecione uma foto ou ilustração</h2>
-          <p>Toque em <strong>&#9776; Galeria</strong> no topo para explorar suas coleções.</p>
+          <p>Toque em <strong>Galeria</strong> no topo para explorar suas coleções.</p>
         </div>
       `;
       syncBottomButtons();
@@ -1156,6 +1252,8 @@ export function openPhotoViewerModal({
         activeImageIdx = 0;
       }
 
+      persistPhotoState();
+
       if (activeTab === 'local') {
         renderHeaderAndDrawers();
         renderMainArea();
@@ -1217,6 +1315,7 @@ export function openPhotoViewerModal({
       if (!userSwitchedTab && activeTab === 'local') {
         activeTab = 'aerial';
       }
+      persistPhotoState();
       renderHeaderAndDrawers();
       renderMainArea();
       return;
@@ -1252,6 +1351,11 @@ export function openPhotoViewerModal({
       return;
     }
 
+    if (savedEntryTarget && modules.some((m) => m.path === savedEntryTarget.modulePath)) {
+      await loadPhotoEntry(savedEntryTarget);
+      return;
+    }
+
     const firstImg = activeIndex.find((it) => it.hasImage !== false && !isTocTitle(it.title));
     if (firstImg) {
       await loadPhotoEntry({
@@ -1270,6 +1374,7 @@ export function openPhotoViewerModal({
   renderShell();
   renderHeaderAndDrawers();
   renderMainArea();
+  persistPhotoState();
 
   aerialCtrl.init().catch((err) => {
     appLogger.warn('AERIAL_INIT', 'Falha ao inicializar fotos aéreas históricas', err);
