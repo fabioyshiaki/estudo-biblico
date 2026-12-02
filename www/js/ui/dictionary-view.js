@@ -1,5 +1,9 @@
 import { store } from '../core/store.js';
 import { parseBibleReference } from '../core/bible-refs.js';
+import {
+  getModuleProfile,
+  getPreferredDictionaryPathsForLookup
+} from '../core/module-capabilities.js';
 import { nativeBridge } from '../bridge/native-bridge.js';
 import { getAdapterForModule } from '../formats/format-registry.js';
 import {
@@ -106,6 +110,10 @@ function isInternalDictModule(mod) {
 function isStrongDictionaryModule(mod) {
   if (!mod) return false;
   if (mod.hasStrongs) return true;
+  const prof = getModuleProfile(mod);
+  if (prof && Array.isArray(prof.keys) && prof.keys.includes('strong')) {
+    return true;
+  }
   const hay = String(
     `${mod.abbr || ''} ${mod.title || ''} ${mod.fileName || ''} ${mod.description || ''}`
   )
@@ -299,6 +307,48 @@ async function queryInternalEntry(modulePath, rawWord, delta = 0) {
   return rows.length > 0 ? mapInternalRow(rows[0], modulePath, cleanWord) : null;
 }
 
+async function tryLookupInSingleModule(modObj, term, { isMorph, isStrong, lookupOpts, seq }) {
+  if (!modObj || !modObj.path) return null;
+
+  if (isInternalDictModule(modObj)) {
+    try {
+      const hit = await queryInternalEntry(modObj.path, term, 0);
+      if (seq !== renderSeq) return null;
+      return hit;
+    } catch (err) {
+      appLogger.warn('DICT_ENTRY', `Falha ao abrir "${term}" no dicionário interno`, err);
+      return null;
+    }
+  }
+
+  const directTerms = isMorph ? expandMorphologyLookupCandidates(term) : [term];
+  const strongMod = isStrongDictionaryModule(modObj);
+  for (const candidateTerm of directTerms) {
+    if (seq !== renderSeq) return null;
+    try {
+      const directEntry = await myswordDictionaryAdapter.getEntry(modObj.path, candidateTerm, lookupOpts);
+      if (seq !== renderSeq) return null;
+      if (directEntry) {
+        const entryWord = String(directEntry.word || candidateTerm).trim();
+        if (isStrong && !strongMod && /^\d+[a-z]?$/i.test(entryWord)) {
+          continue;
+        }
+        return {
+          ...directEntry,
+          modulePath: modObj.path,
+          sourceFileName: getModuleOriginLabel(modObj, modObj.path),
+          mappedFromCode: entryWord.toUpperCase() !== term.toUpperCase() ? term : ''
+        };
+      }
+    } catch (err) {
+      appLogger.warn('DICT_ENTRY', `Falha ao abrir "${candidateTerm}" em ${getModuleOriginLabel(modObj, modObj.path)}`, err);
+      break;
+    }
+  }
+
+  return null;
+}
+
 async function fetchFirstEntryForModule(mod) {
   if (!mod || !mod.path) return null;
 
@@ -488,7 +538,7 @@ export async function openDictionaryEntry(
     /^[GH]\s*0*\d+[a-z]?$/i.test(term) ||
     String(moduleHint || '').trim().toLowerCase() === 'strong'
   );
-  const effectiveModuleHint = moduleHint || (isStrong ? 'strong' : (isMorph ? 'morph' : ''));
+  const effectiveModuleHint = moduleHint || (fsCode ? 'fs' : (isStrong ? 'strong' : (isMorph ? 'morph' : '')));
 
   if (clearFilter) {
     currentFilterTerm = '';
@@ -520,108 +570,145 @@ export async function openDictionaryEntry(
   }
 
   let entry = null;
+  const triedPaths = new Set();
 
-  // 1. Se for código FS..., consulta a tabela `dictionary` interna respeitando modulePath quando fallbackAll=false
+  const preferredActivePath = modulePath || (
+    active && (!isStrong || isStrongDictionaryModule(active))
+      ? active.path
+      : ''
+  );
+  const lookupOpts = {
+    ...currentSearchOptions,
+    moduleHint: effectiveModuleHint,
+    activePath: preferredActivePath
+  };
+
+  // 1. Códigos FS: respeita Principal -> Secundário configurados em Prioridades antes da tabela interna
   if (fsCode) {
     if (modulePath && !fallbackAll) {
       const modObj = modulesList.find((m) => m.path === modulePath);
-      if (isInternalDictModule(modObj)) {
-        try {
-          entry = await queryInternalEntry(modulePath, fsCode, 0);
-          if (seq !== renderSeq) return null;
-        } catch (err) {
-          appLogger.warn('DICT_ENTRY', `Falha ao abrir "${fsCode}" no dicionário interno`, err);
-        }
+      if (modObj) {
+        triedPaths.add(modObj.path);
+        entry = await tryLookupInSingleModule(modObj, fsCode, {
+          isMorph: false,
+          isStrong: false,
+          lookupOpts,
+          seq
+        });
+        if (seq !== renderSeq) return null;
       }
     } else {
-      const internalHit = await lookupFsInModule(sourceModulePath || activeModulePath, fsCode);
-      if (seq !== renderSeq) return null;
-      if (internalHit) {
-        const hitPath = internalHit.modulePath || sourceModulePath || activeModulePath;
-        const originFile = internalHit.sourceFileName || getFileNameFromPath(hitPath);
-        entry = {
-          word: internalHit.word || fsCode,
-          html: internalHit.html,
-          raw: internalHit.html,
-          modulePath: hitPath,
-          sourceFileName: originFile
-        };
-        if (hitPath) {
-          activeModulePath = hitPath;
-          store.setActiveDictionary(hitPath, { silent: true });
+      const fsPreferred = getPreferredDictionaryPathsForLookup(modulesList, fsCode, { moduleHint: 'fs' });
+      for (const prefPath of fsPreferred) {
+        if (seq !== renderSeq) return null;
+        if (triedPaths.has(prefPath)) continue;
+        const prefMod = modulesList.find((m) => m.path === prefPath);
+        if (!prefMod) continue;
+        triedPaths.add(prefPath);
+        const hit = await tryLookupInSingleModule(prefMod, fsCode, {
+          isMorph: false,
+          isStrong: false,
+          lookupOpts,
+          seq
+        });
+        if (seq !== renderSeq) return null;
+        if (hit) {
+          entry = hit;
+          activeModulePath = prefPath;
+          store.setActiveDictionary(prefPath, { silent: true });
+          break;
+        }
+      }
+
+      if (!entry) {
+        const internalHit = await lookupFsInModule(sourceModulePath || activeModulePath, fsCode);
+        if (seq !== renderSeq) return null;
+        if (internalHit) {
+          const hitPath = internalHit.modulePath || sourceModulePath || activeModulePath;
+          const originFile = internalHit.sourceFileName || getFileNameFromPath(hitPath);
+          entry = {
+            word: internalHit.word || fsCode,
+            html: internalHit.html,
+            raw: internalHit.html,
+            modulePath: hitPath,
+            sourceFileName: originFile
+          };
+          if (hitPath) {
+            activeModulePath = hitPath;
+            store.setActiveDictionary(hitPath, { silent: true });
+          }
         }
       }
     }
   }
 
-  // 2. Consulta o módulo alvo ou os dicionários configurados no aplicativo (com mapeamento morfológico e proteção Strong)
+  // 2. Consulta direta em módulo escolhido, depois cadeia Principal -> Secundário e por fim qualquer módulo compatível
   if (!entry && modulesList.length > 0) {
-    const preferredActivePath = modulePath || (
-      active && (!isStrong || isStrongDictionaryModule(active))
-        ? active.path
-        : ''
-    );
-    const lookupOpts = {
-      ...currentSearchOptions,
-      moduleHint: effectiveModuleHint,
-      activePath: preferredActivePath
-    };
-
     if (modulePath) {
       const modObj = modulesList.find((m) => m.path === modulePath);
-      if (isInternalDictModule(modObj)) {
-        try {
-          entry = await queryInternalEntry(modulePath, term, 0);
-          if (seq !== renderSeq) return null;
-        } catch (err) {
-          appLogger.warn('DICT_ENTRY', `Falha ao abrir "${term}" no dicionário interno`, err);
-        }
-      } else {
-        const directTerms = isMorph ? expandMorphologyLookupCandidates(term) : [term];
-        const strongMod = isStrongDictionaryModule(modObj);
-        for (const candidateTerm of directTerms) {
-          if (seq !== renderSeq) return null;
-          try {
-            const directEntry = await myswordDictionaryAdapter.getEntry(modulePath, candidateTerm, lookupOpts);
-            if (seq !== renderSeq) return null;
-            if (directEntry) {
-              const entryWord = String(directEntry.word || candidateTerm).trim();
-              if (isStrong && !strongMod && /^\d+[a-z]?$/i.test(entryWord)) {
-                continue;
-              }
-              entry = {
-                ...directEntry,
-                modulePath,
-                sourceFileName: getModuleOriginLabel(modObj, modulePath),
-                mappedFromCode: entryWord.toUpperCase() !== term.toUpperCase() ? term : ''
-              };
-              break;
-            }
-          } catch (err) {
-            appLogger.warn('DICT_ENTRY', `Falha ao abrir "${candidateTerm}" no módulo selecionado`, err);
-            break;
-          }
+      if (modObj) {
+        triedPaths.add(modObj.path);
+        entry = await tryLookupInSingleModule(modObj, term, {
+          isMorph,
+          isStrong,
+          lookupOpts,
+          seq
+        });
+        if (seq !== renderSeq) return null;
+      }
+    }
+
+    // 2A. Prioridades das Configurações Gerais (Principal -> Secundário da categoria correspondente)
+    if (!entry && !fsCode && (fallbackAll || !modulePath)) {
+      const preferredPaths = getPreferredDictionaryPathsForLookup(modulesList, term, {
+        moduleHint: effectiveModuleHint
+      });
+
+      for (const prefPath of preferredPaths) {
+        if (seq !== renderSeq) return null;
+        if (triedPaths.has(prefPath)) continue;
+        const prefMod = modulesList.find((m) => m.path === prefPath);
+        if (!prefMod) continue;
+        triedPaths.add(prefPath);
+
+        const hit = await tryLookupInSingleModule(prefMod, term, {
+          isMorph,
+          isStrong,
+          lookupOpts,
+          seq
+        });
+        if (seq !== renderSeq) return null;
+        if (hit) {
+          entry = hit;
+          activeModulePath = prefPath;
+          store.setActiveDictionary(prefPath, { silent: true });
+          break;
         }
       }
     }
 
+    // 2B. Fallback geral: qualquer outro dicionário externo que possua o termo
     if (!entry && !fsCode && (fallbackAll || !modulePath)) {
-      const externalDicts = modulesList.filter((m) => !isInternalDictModule(m));
-      const lookupRes = await lookupExactAcrossDictionaries(externalDicts, term, lookupOpts);
-      if (seq !== renderSeq) return null;
+      const remainingExternalDicts = modulesList.filter(
+        (m) => !isInternalDictModule(m) && !triedPaths.has(m.path)
+      );
+      if (remainingExternalDicts.length > 0) {
+        const lookupRes = await lookupExactAcrossDictionaries(remainingExternalDicts, term, lookupOpts);
+        if (seq !== renderSeq) return null;
 
-      if (lookupRes && lookupRes.entry) {
-        const foundPath = (lookupRes.module && lookupRes.module.path) || '';
-        const entryWord = String(lookupRes.entry.word || lookupRes.matchedCode || term).trim();
-        entry = {
-          ...lookupRes.entry,
-          modulePath: foundPath,
-          sourceFileName: getModuleOriginLabel(lookupRes.module, foundPath),
-          mappedFromCode: entryWord.toUpperCase() !== term.toUpperCase() ? term : ''
-        };
-        if (foundPath) {
-          activeModulePath = foundPath;
-          store.setActiveDictionary(foundPath, { silent: true });
+        if (lookupRes && lookupRes.entry) {
+          const foundPath = (lookupRes.module && lookupRes.module.path) || '';
+          const entryWord = String(lookupRes.entry.word || lookupRes.matchedCode || term).trim();
+          entry = {
+            ...lookupRes.entry,
+            modulePath: foundPath,
+            sourceFileName: getModuleOriginLabel(lookupRes.module, foundPath),
+            mappedFromCode: entryWord.toUpperCase() !== term.toUpperCase() ? term : ''
+          };
+          if (foundPath) {
+            activeModulePath = foundPath;
+            store.setActiveDictionary(foundPath, { silent: true });
+          }
         }
       }
     }
@@ -808,8 +895,6 @@ export async function setActiveDictionaryModule(
 
     if (opened) return;
 
-    // Se o usuário trocou de dicionário e o termo anterior não existe no novo dicionário,
-    // abre diretamente o início do novo dicionário sem ficar travado.
     if (!matchedWord) {
       currentQuery = '';
       if (render && store.getActiveMode() === 'dictionary') {
