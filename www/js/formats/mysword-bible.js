@@ -49,10 +49,20 @@ const NAMED_ENTITIES = {
 };
 
 const RE_SELO_TAG = /<SELO[A-Za-z0-9_-]*(?:\s+(?:(?!>|<).)*)?>([\s\S]*?)<\/?SELO[A-Za-z0-9_-]*>/gi;
+const RE_INTERLINEAR_Q = /<Q(?:\s+[^>]*)?>[\s\S]*?(?:<\/Q>|<q>)/;
 const RE_SHORT_BIBLE_REF = /^(?:[123]\s*)?[A-Za-zÀ-ÿ]{2,6}\.?\s+\d+[:.]\d+(?:\s*[-–—]\s*\d+)?$/;
 const RE_ANY_WORD_LEX_TOKEN = /[\u0003\u0004\u0005]\d+[\u0003\u0004\u0005]/;
 const RE_TRAILING_PUNCT_ONLY = /^[.,;:!?…»”’)\]}׃־·]+$/;
 const RE_LEADING_PUNCT_ONLY = /^[«“‘(\[{¡¿—–-]+$/;
+
+const RESERVED_MULTI_TAGS = new Set([
+  'BR', 'HR', 'TR', 'TD', 'TH', 'LI', 'UL', 'OL', 'EM', 'SUP', 'SUB',
+  'DIV', 'SPAN', 'FONT', 'FR', 'FI', 'FO', 'FU', 'RF', 'TS', 'TS1',
+  'TS2', 'TS3', 'CM', 'CL', 'CI', 'PI', 'PF', 'RX', 'VT', 'NT', 'OT',
+  'WG', 'WH', 'WT', 'WL', 'KQ', 'TW', 'CN', 'E1', 'E2', 'V1', 'V2',
+  'NB1', 'NB2', 'BOX', 'WORD', 'LN', 'GN', 'MN', 'WN', 'TF', 'KO',
+  'LX', 'ES', 'IT', 'LT', 'ST', 'VR', 'VG', 'NO', 'BO', 'PM', 'ND'
+]);
 
 function escapeHtml(str) {
   return String(str || '')
@@ -99,10 +109,21 @@ function decodeCommonEntities(str) {
   });
 }
 
+function normalizeStrongCode(lang, rest) {
+  const cleaned = String(rest || '').replace(/\uFF0B/g, '+').trim();
+  if (!cleaned || cleaned === '0') return '';
+  // Remove sufixo 's' de repetição/continuação (ex.: <WG5316s> -> G5316) para manter busca no léxico
+  const base = cleaned.replace(/^(\d+)s$/i, '$1');
+  return `${lang.toUpperCase()}${base}`;
+}
+
 function stripTagsPlain(str) {
   const withLex = String(str || '')
-    .replace(/<W([GH])(\d[^<>]*)>/gi, (_, lang, num) => ` ${lang.toUpperCase()}${String(num).replace(/\uFF0B/g, '+').trim()} `)
-    .replace(/<WT([^<>]+)>/gi, (_, morph) => ` ${String(morph).replace(/\s+l="[^"]*"/gi, '').trim()} `)
+    .replace(/<W([GH])(\d[^<>]*)>/gi, (_, lang, num) => {
+      const code = normalizeStrongCode(lang, num);
+      return code ? ` ${code} ` : ' ';
+    })
+    .replace(/<WT([^<>]+)>/gi, (_, morph) => ` ${String(morph).replace(/\s+l=(?:"[^"]*"|'[^']*')/gi, '').trim()} `)
     .replace(/<WL([^<>]+)>/gi, (_, lemma) => ` ${String(lemma).trim()} `);
 
   return decodeCommonEntities(
@@ -203,10 +224,9 @@ function stripBareStrongPlaceholders(str) {
   };
 
   let out = String(str || '')
-    // Remove caracteres Unicode sobrescritos ᴴ (\u1D34) e ᴳ (\u1D33)
     .replace(/[\u1D34\u1D33]/g, '');
 
-  // 1. Desembrulha <sup> / <sub> contendo H/G junto com tokens Strong/Morph (ex.: <sup>H \u00030\u0003</sup>)
+  // 1. Desembrulha <sup> / <sub> contendo H/G junto com tokens Strong/Morph/Lema
   out = out.replace(
     /(\[|\()?\s*<(sup|sub)(?:\s+[^>]*)?>\s*(?:<font\b[^>]*>\s*)?(?:[\[(]?\s*[HG]\s*[\])]?\s*)*(?:&(?:nbsp|thinsp);|\s)*((?:[\u0003\u0004\u0005]\d+[\u0003\u0004\u0005](?:&(?:nbsp|thinsp);|\s)*)+)(?:\s*<\/font>)?\s*<\/\2>\s*(\]|\))?/gi,
     (_, openBr, _tag, tokensBlock, closeBr) => {
@@ -217,7 +237,7 @@ function stripBareStrongPlaceholders(str) {
     }
   );
 
-  // 2. Desembrulha colchetes [H \u00030\u0003] e [G \u00030\u0003] (como [H H8804] e [G G5656])
+  // 2. Desembrulha colchetes [H \u00030\u0003] e [G \u00030\u0003]
   out = out.replace(
     /\[\s*[HG]\s*((?:[\u0003\u0004\u0005]\d+[\u0003\u0004\u0005]\s*)+)\]/g,
     (_, tokensBlock) => ` ${tokensBlock.trim()} `
@@ -256,10 +276,10 @@ function stripBareStrongPlaceholders(str) {
     }
   );
 
-  // 5. Remove sobras de [H], [G] ou colchetes vazios [] (ex.: quando Strong está oculto)
+  // 5. Remove sobras de [H], [G] ou colchetes vazios []
   out = out.replace(/\[\s*[HG]?\s*\]/g, '');
 
-  // 6. Remove H ou G redundante colado antes de token Strong (ex.: ]H \u00030\u0003 ou wordH \u00030\u0003)
+  // 6. Remove H ou G redundante colado antes de token Strong
   out = out.replace(
     /([\])>]|[\p{Ll}])([HG])(?=\s*\u0003\d+\u0003)/gu,
     '$1 '
@@ -269,10 +289,10 @@ function stripBareStrongPlaceholders(str) {
     '$1'
   );
 
-  // 7. Desembrulha tags <font> que ficaram vazias (ou só com espaço) após remover <sup>
+  // 7. Desembrulha tags <font> que ficaram vazias
   out = out.replace(/<font\b[^>]*>(\s*)<\/font>/gi, '$1');
 
-  // 8. Normaliza espaços múltiplos gerados pela remoção sem alterar quebras de linha
+  // 8. Normaliza espaços múltiplos sem alterar quebras de linha
   out = out
     .replace(/[ \t]{2,}/g, ' ')
     .replace(/[ \t]+([.,;:!?])/g, '$1');
@@ -291,6 +311,9 @@ function applyPilcrowInitialBold(html) {
 
 function renderStyledPiece(text, style) {
   let html = escapeHtml(text);
+  if (style.nd) {
+    html = `<span class="v-nd">${html}</span>`;
+  }
   if (style.bold) {
     html = style.paraInitial
       ? `<strong class="v-para-initial">${html}</strong>`
@@ -313,10 +336,11 @@ function renderStyledPiece(text, style) {
 
 /**
  * Converte texto bíblico padrão com Strong, Morfologia e/ou Lema em pilhas verticais
- * padronizadas (palavra base em cima, metadados abaixo):
- * - 0 dados extras na palavra -> texto simples alinhado
- * - 1 dado extra na palavra -> empilhado sem caixa (.is-unboxed)
- * - 2+ dados extras na palavra -> empilhado dentro da caixa (.is-boxed)
+ * padronizadas (palavra/expressão base em cima, metadados abaixo):
+ * - Suporta delimitador <wt> (\u0006) mantendo expressões como "da geração" no mesmo cartão.
+ * - 0 dados extras -> texto simples alinhado (.is-plain)
+ * - 1 dado extra -> empilhado sem caixa (.is-unboxed)
+ * - 2+ dados extras -> empilhado dentro da caixa (.is-boxed)
  */
 function buildStackedStandardHtml(safeHtml, {
   verseNum = null,
@@ -329,7 +353,6 @@ function buildStackedStandardHtml(safeHtml, {
 } = {}) {
   if (typeof document === 'undefined') return '';
 
-  // Extrai eventuais notas de estudo de seção (\u0002) para exibir acima do fluxo
   const topNotes = [];
   const bodyHtml = String(safeHtml || '').replace(/\u0002(\d+)\u0002/g, (m) => {
     topNotes.push(m);
@@ -343,6 +366,8 @@ function buildStackedStandardHtml(safeHtml, {
   let currentWord = null;
   let endedWithSpace = true;
   let wordLockedByLex = false;
+  let inWtPhrase = false;
+  let pendingSpace = false;
   let pendingPrefix = [];
 
   const ensureWord = () => {
@@ -372,18 +397,32 @@ function buildStackedStandardHtml(safeHtml, {
     items.push(currentWord);
     endedWithSpace = false;
     wordLockedByLex = false;
+    pendingSpace = false;
   };
 
   const processTextChunk = (rawText, style) => {
-    const tokenRe = /(\u0001\d+\u0001|\u0003\d+\u0003|\u0004\d+\u0004|\u0005\d+\u0005|\s+|[^\s\u0001\u0003\u0004\u0005]+)/g;
+    const tokenRe = /(\u0006|\u0001\d+\u0001|\u0003\d+\u0003|\u0004\d+\u0004|\u0005\d+\u0005|\s+|[^\s\u0001\u0003\u0004\u0005\u0006]+)/g;
     let m;
 
     while ((m = tokenRe.exec(rawText)) !== null) {
       const part = m[0];
       if (!part) continue;
 
-      if (/^\s+$/.test(part)) {
+      if (part === '\u0006') {
+        inWtPhrase = true;
+        currentWord = null;
         endedWithSpace = true;
+        wordLockedByLex = false;
+        pendingSpace = false;
+        continue;
+      }
+
+      if (/^\s+$/.test(part)) {
+        if (inWtPhrase && !wordLockedByLex && currentWord) {
+          pendingSpace = true;
+        } else {
+          endedWithSpace = true;
+        }
         continue;
       }
 
@@ -394,6 +433,8 @@ function buildStackedStandardHtml(safeHtml, {
           const w = ensureWord();
           if (!w.strongs.includes(code)) w.strongs.push(code);
           wordLockedByLex = true;
+          inWtPhrase = false;
+          pendingSpace = false;
         }
         continue;
       }
@@ -405,6 +446,8 @@ function buildStackedStandardHtml(safeHtml, {
           const w = ensureWord();
           if (!w.morphs.includes(morph)) w.morphs.push(morph);
           wordLockedByLex = true;
+          inWtPhrase = false;
+          pendingSpace = false;
         }
         continue;
       }
@@ -416,6 +459,8 @@ function buildStackedStandardHtml(safeHtml, {
           const w = ensureWord();
           if (!w.lemmas.includes(lemma)) w.lemmas.push(lemma);
           wordLockedByLex = true;
+          inWtPhrase = false;
+          pendingSpace = false;
         }
         continue;
       }
@@ -428,14 +473,13 @@ function buildStackedStandardHtml(safeHtml, {
         continue;
       }
 
-      // Pontuação de fechamento fica presa na palavra anterior (ex.: "earth." ou "Christ,")
       if (RE_TRAILING_PUNCT_ONLY.test(part) && currentWord) {
         currentWord.origParts.push(renderStyledPiece(part, style));
         endedWithSpace = false;
+        pendingSpace = false;
         continue;
       }
 
-      // Pontuação de abertura solta fica aguardando a próxima palavra
       if (RE_LEADING_PUNCT_ONLY.test(part)) {
         pendingPrefix.push(renderStyledPiece(part, style));
         endedWithSpace = false;
@@ -443,7 +487,14 @@ function buildStackedStandardHtml(safeHtml, {
       }
 
       const pieceHtml = renderStyledPiece(part, style);
-      if (currentWord && !endedWithSpace && !wordLockedByLex) {
+      if (currentWord && inWtPhrase && !wordLockedByLex) {
+        if (pendingSpace) {
+          currentWord.origParts.push(' ');
+          pendingSpace = false;
+        }
+        currentWord.origParts.push(pieceHtml);
+        endedWithSpace = false;
+      } else if (currentWord && !endedWithSpace && !wordLockedByLex) {
         currentWord.origParts.push(pieceHtml);
       } else {
         startNewWord(pieceHtml);
@@ -465,6 +516,8 @@ function buildStackedStandardHtml(safeHtml, {
       currentWord = null;
       endedWithSpace = true;
       wordLockedByLex = false;
+      inWtPhrase = false;
+      pendingSpace = false;
       return;
     }
 
@@ -473,6 +526,8 @@ function buildStackedStandardHtml(safeHtml, {
       currentWord = null;
       endedWithSpace = true;
       wordLockedByLex = false;
+      inWtPhrase = false;
+      pendingSpace = false;
       return;
     }
 
@@ -493,6 +548,7 @@ function buildStackedStandardHtml(safeHtml, {
     } else if (node.classList) {
       if (node.classList.contains('v-red')) nextStyle.red = true;
       if (node.classList.contains('v-quote')) nextStyle.quote = true;
+      if (node.classList.contains('v-nd')) nextStyle.nd = true;
     }
 
     for (const child of Array.from(node.childNodes)) {
@@ -602,8 +658,10 @@ function formatStandardInlineHtml(rawSegment) {
     }
   );
 
-  // Tags semânticas oficiais do MySword
+  // Tags semânticas oficiais do MySword + <nd> (Nome Divino em versalete)
   safe = safe
+    .replace(/&lt;nd&gt;/gi, '<span class="v-nd">')
+    .replace(/&lt;\/nd&gt;/gi, '</span>')
     .replace(/&lt;FR&gt;/g, '<span class="v-red">')
     .replace(/&lt;\/?Fr&gt;|&lt;\/FR&gt;/g, '</span>')
     .replace(/&lt;FI&gt;/g, '<em class="v-italic">')
@@ -650,11 +708,110 @@ function formatStandardInlineHtml(rawSegment) {
   return applyPilcrowInitialBold(cleaned);
 }
 
+function extractLeadingSectionNotes(str) {
+  const tokens = [];
+  const cleaned = String(str || '').replace(/\u0002(\d+)\u0002/g, (m) => {
+    tokens.push(m);
+    return '';
+  });
+  return { tokens, cleaned };
+}
+
+function extractEmbeddedVerseRef(rawStr) {
+  let footerRef = '';
+  let cleaned = String(rawStr || '');
+
+  cleaned = cleaned.replace(/<VT(?:\s+(?:(?!>|<).)*)?>([\s\S]*?)<\/?VT>/gi, (_, inner) => {
+    const refText = stripTagsPlain(inner);
+    if (refText && !footerRef) footerRef = refText;
+    return '';
+  });
+
+  cleaned = cleaned.replace(/<(NT|OT)(?:\s+(?:(?!>|<).)*)?>([\s\S]*?)<\/?\1>/gi, (full, _, inner) => {
+    const refText = stripTagsPlain(inner);
+    if (RE_SHORT_BIBLE_REF.test(refText)) {
+      if (!footerRef) footerRef = refText;
+      return '';
+    }
+    return full;
+  });
+
+  return { cleaned, footerRef };
+}
+
+function renderMultiVersionBlocks(sections, { verseNum = null, footerRef = '', leadNotes = [], stackCtx = {} } = {}) {
+  const rows = [];
+
+  for (let i = 0; i < sections.length; i++) {
+    const sec = sections[i];
+    const cleanedRaw = String(sec.bodyRaw || '')
+      .replace(/^(?:\s*<(?:br|hr)\s*\/?>\s*)+/gi, '')
+      .replace(/(?:\s*<(?:br|hr)\s*\/?>\s*)+$/gi, '');
+    const bodyHtml = formatStandardInlineHtml(cleanedRaw);
+    if (!sec.label && !bodyHtml) continue;
+
+    const isRtl = hasHebrewScript(bodyHtml);
+    const hasLex = RE_ANY_WORD_LEX_TOKEN.test(bodyHtml);
+    let contentHtml = '';
+
+    if (hasLex) {
+      const stacked = buildStackedStandardHtml(bodyHtml, {
+        ...stackCtx,
+        verseNum: null,
+        isRtl
+      });
+      contentHtml = stacked || (isRtl ? `<span class="mv-text is-rtl" dir="rtl">${bodyHtml}</span>` : `<span class="mv-text" dir="ltr">${bodyHtml}</span>`);
+    } else {
+      contentHtml = isRtl
+        ? `<span class="mv-text is-rtl" dir="rtl">${bodyHtml}</span>`
+        : `<span class="mv-text" dir="ltr">${bodyHtml}</span>`;
+    }
+
+    const vnumCell = verseNum
+      ? (rows.length === 0
+          ? `<span class="il-vnum mv-vnum">${verseNum}</span>`
+          : '<span class="mv-vnum-spacer" aria-hidden="true"></span>')
+      : '';
+
+    const colorIdx = rows.length % 4;
+    const badgeHtml = sec.label
+      ? `<span class="mv-badge mv-badge--c${colorIdx}" dir="ltr">${escapeHtml(sec.label)}</span>`
+      : '<span class="mv-badge-spacer" aria-hidden="true"></span>';
+
+    const rowCls = [
+      'mv-row',
+      isRtl ? 'is-rtl' : 'is-ltr',
+      hasLex ? 'has-stacked-lex' : ''
+    ].filter(Boolean).join(' ');
+
+    rows.push(
+      `<div class="${rowCls}">` +
+        vnumCell +
+        badgeHtml +
+        `<div class="mv-body" dir="${isRtl ? 'rtl' : 'ltr'}">${contentHtml}</div>` +
+      '</div>'
+    );
+  }
+
+  if (!rows.length) return '';
+
+  const stackCls = verseNum ? 'mv-stack' : 'mv-stack mv-stack--no-vnum';
+  const footerHtml = footerRef
+    ? `<div class="mv-footer"><span class="v-ref-tag">${escapeHtml(footerRef)}</span></div>`
+    : '';
+  const topNotesHtml = leadNotes.length ? leadNotes.join('') : '';
+
+  return `${topNotesHtml}<div class="${stackCls}">${rows.join('')}${footerHtml}</div>`;
+}
+
 function formatParallelSeloHtml(rawText, stackCtx) {
+  const refRes = extractEmbeddedVerseRef(rawText);
+  const working = refRes.cleaned;
+
   const matches = [];
   RE_SELO_TAG.lastIndex = 0;
   let m;
-  while ((m = RE_SELO_TAG.exec(rawText)) !== null) {
+  while ((m = RE_SELO_TAG.exec(working)) !== null) {
     matches.push({
       start: m.index,
       end: RE_SELO_TAG.lastIndex,
@@ -664,37 +821,72 @@ function formatParallelSeloHtml(rawText, stackCtx) {
 
   if (!matches.length) return '';
 
-  const blocks = [];
+  const leadNotes = extractLeadingSectionNotes(working.slice(0, matches[0].start)).tokens;
+  const sections = [];
+
   for (let i = 0; i < matches.length; i++) {
     const cur = matches[i];
-    const nextStart = i + 1 < matches.length ? matches[i + 1].start : rawText.length;
-    const bodyRaw = rawText.slice(cur.end, nextStart);
-    const bodyHtml = formatStandardInlineHtml(bodyRaw);
-    if (!cur.label && !bodyHtml) continue;
-
-    const isRtl = hasHebrewScript(bodyHtml);
-    const badgeHtml = cur.label ? `<span class="v-badge">${escapeHtml(cur.label)}</span> ` : '';
-
-    if (RE_ANY_WORD_LEX_TOKEN.test(bodyHtml)) {
-      const stacked = buildStackedStandardHtml(bodyHtml, {
-        ...stackCtx,
-        verseNum: null,
-        isRtl
-      });
-      if (stacked) {
-        blocks.push(`${badgeHtml}${stacked}`);
-        continue;
-      }
-    }
-
-    const lineHtml = isRtl
-      ? `<span class="v-rtl" dir="rtl">${badgeHtml}${bodyHtml}</span>`
-      : `<span class="v-ltr" dir="ltr">${badgeHtml}${bodyHtml}</span>`;
-
-    blocks.push(lineHtml);
+    const nextStart = i + 1 < matches.length ? matches[i + 1].start : working.length;
+    sections.push({
+      label: cur.label,
+      bodyRaw: working.slice(cur.end, nextStart)
+    });
   }
 
-  return blocks.join('<span class="v-parallel-sep"></span>');
+  return renderMultiVersionBlocks(sections, {
+    verseNum: stackCtx.verseNum,
+    footerRef: refRes.footerRef,
+    leadNotes,
+    stackCtx
+  });
+}
+
+function formatMultiVersionBadgeHtml(rawText, stackCtx) {
+  if (RE_INTERLINEAR_Q.test(rawText)) return '';
+
+  const refRes = extractEmbeddedVerseRef(rawText);
+  const working = refRes.cleaned;
+
+  const badgeRe = /<([A-Z][A-Z0-9_-]{1,9})(?:\s+[^>]*)?>\s*([^<>]{1,24}?)\s*(?:<\/([A-Za-z][A-Za-z0-9_-]{1,9})>|<([a-z][a-z0-9_-]{1,9})>)/g;
+  const matches = [];
+  let bm;
+
+  while ((bm = badgeRe.exec(working)) !== null) {
+    const tag = bm[1];
+    const closeTag = (bm[3] || bm[4] || '').toUpperCase();
+    if (closeTag !== tag) continue;
+    if (RESERVED_MULTI_TAGS.has(tag)) continue;
+
+    const label = stripTagsPlain(bm[2]);
+    if (!label || !label.toUpperCase().startsWith(tag)) continue;
+
+    matches.push({
+      start: bm.index,
+      end: badgeRe.lastIndex,
+      label
+    });
+  }
+
+  if (matches.length < 2) return '';
+
+  const leadNotes = extractLeadingSectionNotes(working.slice(0, matches[0].start)).tokens;
+  const sections = [];
+
+  for (let i = 0; i < matches.length; i++) {
+    const cur = matches[i];
+    const nextStart = i + 1 < matches.length ? matches[i + 1].start : working.length;
+    sections.push({
+      label: cur.label,
+      bodyRaw: working.slice(cur.end, nextStart)
+    });
+  }
+
+  return renderMultiVersionBlocks(sections, {
+    verseNum: stackCtx.verseNum,
+    footerRef: refRes.footerRef,
+    leadNotes,
+    stackCtx
+  });
 }
 
 export function formatMySwordScripture(rawText, options = {}) {
@@ -840,13 +1032,12 @@ export function formatMySwordScripture(rawText, options = {}) {
     .replace(/<[A-Za-z0-9]{1,8}[#.]\d+[#.]\d+(?:[#.]\d+)*>/g, '')
     .replace(/<\/?[a-zA-Z][a-zA-Z0-9_:-]*=(?:(?!>|<).)*\/?>/g, '');
 
-  // Captura ou remove códigos Strong simples e compostos
+  // Captura ou remove códigos Strong simples e compostos (normalizando sufixo 's' ex.: <WG5316s>)
   const strongTokens = [];
   if (displayOpts.showStrongs) {
     text = text.replace(/<W([GH])(\d[^<>]*)>/gi, (_, lang, rest) => {
-      const cleaned = String(rest).replace(/\uFF0B/g, '+').trim();
-      if (!cleaned || cleaned === '0') return '';
-      const normalized = `${lang.toUpperCase()}${cleaned}`;
+      const normalized = normalizeStrongCode(lang, rest);
+      if (!normalized) return '';
       const idx = strongTokens.length;
       strongTokens.push(normalized);
       return ` \u0003${idx}\u0003`;
@@ -855,22 +1046,35 @@ export function formatMySwordScripture(rawText, options = {}) {
     text = text.replace(/<W[GH]\d[^<>]*>/gi, '');
   }
 
-  // Captura ou remove tags de Morfologia (<WT...>)
+  // Captura Morfologia (<WT...>) e Lema embutido (l="...") de forma independente
   const morphTokens = [];
-  if (displayOpts.showMorph) {
-    text = text.replace(/<WT([^<>]+)>/gi, (_, morph) => {
-      const clean = String(morph || '').replace(/\s+l="[^"]*"/gi, '').trim();
-      if (!clean) return '';
-      const idx = morphTokens.length;
-      morphTokens.push(clean);
-      return ` \u0004${idx}\u0004`;
-    });
-  } else {
-    text = text.replace(/<WT[^<>]+>/gi, '');
-  }
-
-  // Captura ou remove tags de Lema (<WL...>)
   const lemmaTokens = [];
+  text = text.replace(/<WT([^<>]+)>/gi, (_, rawMorph) => {
+    const src = String(rawMorph || '');
+    let lemmaStr = '';
+    const morphOnly = src
+      .replace(/\s+l=(?:"([^"]*)"|'([^']*)')/gi, (__, dVal, sVal) => {
+        const extracted = decodeCommonEntities(decodeNumericEntities(dVal ?? sVal ?? '')).trim();
+        if (extracted && !lemmaStr) lemmaStr = extracted;
+        return '';
+      })
+      .trim();
+
+    const outTokens = [];
+    if (displayOpts.showMorph && morphOnly) {
+      const idx = morphTokens.length;
+      morphTokens.push(morphOnly);
+      outTokens.push(`\u0004${idx}\u0004`);
+    }
+    if (displayOpts.showLemma && lemmaStr) {
+      const idx = lemmaTokens.length;
+      lemmaTokens.push(lemmaStr);
+      outTokens.push(`\u0005${idx}\u0005`);
+    }
+    return outTokens.length ? ` ${outTokens.join(' ')}` : '';
+  });
+
+  // Captura ou remove tags dedicadas de Lema (<WL...>)
   if (displayOpts.showLemma) {
     text = text.replace(/<WL([^<>]+)>/gi, (_, lem) => {
       const clean = String(lem || '').trim();
@@ -882,6 +1086,9 @@ export function formatMySwordScripture(rawText, options = {}) {
   } else {
     text = text.replace(/<WL[^<>]+>/gi, '');
   }
+
+  // Preserva delimitador de palavra/expressão <wt> como marcador interno (\u0006)
+  text = text.replace(/<wt>/gi, '\u0006');
 
   // Oculta marcadores Strong vazios (H, G sobrescritos, [H], [G]) sem perder os tokens capturados
   text = stripBareStrongPlaceholders(text);
@@ -897,10 +1104,13 @@ export function formatMySwordScripture(rawText, options = {}) {
 
   let safe = '';
 
-  // Módulos paralelos com selos (<SELON4>, <SELOTR>, <SELOOHB>, <SELOACF>, etc.)
+  // 1. Módulos multi-versão com selos (<SELOACF>, <SELOKJF>, <SELON4>, etc.)
   RE_SELO_TAG.lastIndex = 0;
   if (RE_SELO_TAG.test(text)) {
     safe = formatParallelSeloHtml(text, stackCtx);
+  } else if (isMultiSectionText(text) && !RE_INTERLINEAR_Q.test(text)) {
+    // 2. Módulos multi-versão com badges inline (<ACF> ACF + </ACF>, <NAA> NAA </NAA>, <TM> TM </TM>)
+    safe = formatMultiVersionBadgeHtml(text, stackCtx);
   } else if (isMultiSectionText(text) || isBilingualAncientText(text)) {
     const unwrapped = text.replace(/<a\b[^>]*>([\s\S]*?)<\/a>/gi, '$1');
     safe = formatInterlinearHtml(decodeCommonEntities(unwrapped), options.verseNum, displayOpts);
@@ -914,6 +1124,9 @@ export function formatMySwordScripture(rawText, options = {}) {
       safe = isRtl ? `<span class="v-rtl" dir="rtl">${inlineHtml}</span>` : inlineHtml;
     }
   }
+
+  // Remove eventuais marcadores <wt> (\u0006) restantes quando Strong/Morph/Lema estão ocultos
+  safe = safe.replace(/\u0006/g, '');
 
   // Restaura eventuais tokens restantes (ex.: provenientes de interlinear.js / interlinear-sup.js)
   safe = safe.replace(/\u0003(\d+)\u0003/g, (_, idxStr) => {
