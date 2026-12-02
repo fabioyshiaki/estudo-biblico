@@ -1,0 +1,510 @@
+/* ============================================================================
+   DESIGN SYSTEM EDITORIAL v3 — PADRONIZAÇÃO ABSOLUTA DE FORMAS, TAMANHOS E CORES
+   Regra de geometria única: retângulo com cantos arredondados (6px / 7px / 8px / 10px)
+   Hierarquia oficial:
+     - Nível 1 (Seleções principais do topo): altura 36px, fonte 13.5px, raio 8px
+     - Nível 2 (Micro-filtros tipo A–Z / Centro-Freq-AZ / Eras): altura 28px, fonte 12px, raio 7px
+     - Nível 3 (Etiquetas compactas / badges): padding 2px 8px, fonte 12px, raio 6px
+     - Nível 4 (Caixas de resultados): altura adaptável ao conteúdo, raio 10px
+   ============================================================================ */
+
+:root {
+  --v3-top-ctrl-h: 40px;
+  --v3-main-chip-h: 34px;
+  --v3-sub-chip-h: 28px;
+  --v3-radius-tag: 6px;
+  --v3-radius-sub: 7px;
+  --v3-radius-ctrl: 8px;
+  --v3-radius-card: 10px;
+}
+
+/* ============================================================================
+   1. BARRA SUPERIOR — CAIXAS EXATAMENTE DO MESMO TAMANHO (BÍBLIA, COMENTÁRIO, DICIONÁRIO)
+   ============================================================================ */
+html[data-theme] body .topbar.ms-topbar .ms-top-strip {
+  gap: 8px !important;
+}
+
+html[data-theme] body .topbar.ms-topbar .ed-nav-cluster {
+  width: 196px !important;
+  min-width: 196px !important;
+  max-width: 196px !important;
+  height: var(--v3-top-ctrl-h) !important;
+  padding: 0 3px !important;
+  border-radius: var(--v3-radius-ctrl) !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  flex: 0 0 196px !important;
+  box-sizing: border-box !important;
+}
+
+html[data-theme] body .topbar.ms-topbar .ms-ref-btn {
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+  max-width: none !important;
+  height: 36px !important;
+  padding: 0 6px !important;
+  text-align: center !important;
+  font-size: 14.5px !important;
+  font-weight: 600 !important;
+}
+
+html[data-theme] body .topbar.ms-topbar .ms-top-spinner {
+  flex: 1 1 280px !important;
+  min-width: 140px !important;
+  max-width: 360px !important;
+  width: 320px !important;
+  height: var(--v3-top-ctrl-h) !important;
+  padding: 0 30px 0 12px !important;
+  border-radius: var(--v3-radius-ctrl) !important;
+  font-size: 14.5px !important;
+  box-sizing: border-box !important;
+}
+
+@media (max-width: 560px) {
+  html[data-theme] body .topbar.ms-topbar .ed-nav-cluster {
+    width: 148px !important;
+    min-width: 148px !important;
+    max-width: 148px !important;
+    flex: 0 0 148px !important;
+  }
+  html[data-theme] body .topbar.ms-topbar .ms-top-spinner {
+    width: auto !important;
+    min-width: 100px !important;
+    max-width: 240px !important;
+  }
+}
+
+/* ============================================================================
+   2. FORMATO ÚNICO (QUADRADO ARREDONDADO) — ELIMINA PÍLULAS 999px EM TODO O APP
+   ============================================================================ */
+html[data-theme] body .vs-chip-btn,
+html[data-theme] body .vs-hub-tab,
+html[data-theme] body .vs-toggle-label,
+html[data-theme] body .vs-xray-genre-chip,
+html[data-theme] body .vs-cooc-pill,
+html[data-theme] body .vs-book-pill,
+html[data-theme] body .vs-excluded-pill,
+html[data-theme] body .cmt-mini-btn,
+html[data-theme] body .cmt-section-chip,
+html[data-theme] body .cmt-fallback-chips button,
+html[data-theme] body .map-hdr-btn,
+html[data-theme] body .map-rec-chip,
+html[data-theme] body .map-loc-pill,
+html[data-theme] body .map-type-chip,
+html[data-theme] body .map-ctrl-btn,
+html[data-theme] body .map-scope-select,
+html[data-theme] body .pvm-source-tab,
+html[data-theme] body .ev-era-chip,
+html[data-theme] body .ev-mode-btn,
+html[data-theme] body .ev-mini-btn,
+html[data-theme] body .ev-chip,
+html[data-theme] body .ev-verse-pill,
+html[data-theme] body .pt-verse-pill,
+html[data-theme] body .pt-filter-chip,
+html[data-theme] body .pt-tl-chip,
+html[data-theme] body .pt-group-chip,
+html[data-theme] body .pt-dict-btn,
+html[data-theme] body .pt-place-chip,
+html[data-theme] body .pt-verse-chip,
+html[data-theme] body .xr-filter-chip,
+html[data-theme] body .xr-action-btn,
+html[data-theme] body .wap-ctx-chip,
+html[data-theme] body .wap-action-btn,
+html[data-theme] body .dct-seg-btn,
+html[data-theme] body .dct-opt-chip,
+html[data-theme] body .dct-filter-pill,
+html[data-theme] body .ms-book-chip,
+html[data-theme] body .ms-aux-chip,
+html[data-theme] body .ms-summary-pill,
+html[data-theme] body .ms-popover-toggle-btn,
+html[data-theme] body .grid-chip,
+html[data-theme] body .theme-chip {
+  border-radius: var(--v3-radius-ctrl) !important;
+}
+
+/* ============================================================================
+   3. HIERARQUIA OFICIAL DE TAMANHOS (NÍVEL 1, NÍVEL 2 E NÍVEL 3)
+   ============================================================================ */
+
+/* NÍVEL 1 — Seleções principais no topo de cada módulo (padrão de Todos/Cidades/Regiões) */
+html[data-theme] body .vs-chip-btn,
+html[data-theme] body .vs-toggle-label,
+html[data-theme] body .vs-xray-genre-chip,
+html[data-theme] body .cmt-mini-btn,
+html[data-theme] body .cmt-section-chip,
+html[data-theme] body .cmt-fallback-chips button,
+html[data-theme] body .map-hdr-btn,
+html[data-theme] body .map-rec-chip,
+html[data-theme] body .map-loc-pill,
+html[data-theme] body .map-type-chip,
+html[data-theme] body .map-ctrl-btn,
+html[data-theme] body .ev-era-chip,
+html[data-theme] body .ev-mode-btn,
+html[data-theme] body .ev-mini-btn,
+html[data-theme] body .pt-verse-pill,
+html[data-theme] body .pt-filter-chip,
+html[data-theme] body .pt-tl-chip,
+html[data-theme] body .xr-filter-chip,
+html[data-theme] body .dct-seg-btn,
+html[data-theme] body .dct-opt-chip,
+html[data-theme] body .ms-book-chip,
+html[data-theme] body .ms-aux-chip {
+  min-height: var(--v3-main-chip-h) !important;
+  height: auto !important;
+  padding: 5px 12px !important;
+  font-size: 13.5px !important;
+  font-weight: 600 !important;
+  line-height: 1.25 !important;
+}
+
+/* NÍVEL 2 — Micro-controles secundários (padrão A–Z de Locais em Mapas) */
+html[data-theme] body .map-alpha-chip,
+html[data-theme] body [data-vs-layout],
+html[data-theme] body [data-arc-col],
+html[data-theme] body [data-num-limit] {
+  min-height: var(--v3-sub-chip-h) !important;
+  height: var(--v3-sub-chip-h) !important;
+  padding: 2px 9px !important;
+  border-radius: var(--v3-radius-sub) !important;
+  font-size: 12px !important;
+  font-weight: 700 !important;
+  line-height: 1.1 !important;
+}
+
+/* NÍVEL 3 — Etiquetas compactas (bordas próximas ao texto, como pinos de Aéreas e escopo de Comentário) */
+html[data-theme] body .cmt-scope-badge,
+html[data-theme] body .book-intro-div-badge,
+html[data-theme] body .ev-badge,
+html[data-theme] body .xr-badge,
+html[data-theme] body .pt-meta-badge,
+html[data-theme] body .vs-q-badge,
+html[data-theme] body .ai-widget-badge,
+html[data-theme] body .bsearch-badge,
+html[data-theme] body .dct-result-badge {
+  min-height: 0 !important;
+  padding: 2px 7px !important;
+  border-radius: var(--v3-radius-tag) !important;
+  font-size: 11.8px !important;
+  font-weight: 600 !important;
+  line-height: 1.3 !important;
+}
+
+/* Caixas de seleção de lista (<select>) e busca unificadas em todos os módulos */
+html[data-theme] body .vs-select,
+html[data-theme] body .vs-cooc-input,
+html[data-theme] body .map-select,
+html[data-theme] body .map-text-input,
+html[data-theme] body .ev-search-input,
+html[data-theme] body .pt-search-input,
+html[data-theme] body .pt-group-select,
+html[data-theme] body .dct-search-input,
+html[data-theme] body .ms-line-input {
+  min-height: 40px !important;
+  height: 40px !important;
+  padding: 0 12px !important;
+  border-radius: var(--v3-radius-ctrl) !important;
+  border: 1px solid var(--border) !important;
+  background: var(--bg-app) !important;
+  color: var(--text-main) !important;
+  font-size: 14.5px !important;
+  font-weight: 500 !important;
+}
+
+/* ============================================================================
+   4. COMENTÁRIOS (QUANDO SEM COMENTÁRIO) + MAPAS + FOTOS NO MESMO PADRÃO
+   ============================================================================ */
+html[data-theme] body .cmt-fallback-box {
+  padding: 16px 18px !important;
+  border-radius: var(--v3-radius-card) !important;
+  background: var(--bg-surface) !important;
+  border: 1px solid var(--border) !important;
+}
+
+html[data-theme] body .cmt-fallback-box .primary-btn,
+html[data-theme] body .cmt-fallback-box .secondary-btn {
+  min-height: var(--v3-main-chip-h) !important;
+  height: var(--v3-main-chip-h) !important;
+  padding: 0 13px !important;
+  border-radius: var(--v3-radius-ctrl) !important;
+  font-size: 13.5px !important;
+}
+
+html[data-theme] body .cmt-fallback-chips {
+  gap: 7px !important;
+}
+
+html[data-theme] body .map-viewer-backdrop .map-drawer .primary-btn,
+html[data-theme] body .map-viewer-backdrop .map-drawer .secondary-btn,
+html[data-theme] body .photo-viewer-backdrop .map-drawer .primary-btn,
+html[data-theme] body .photo-viewer-backdrop .map-drawer .secondary-btn {
+  min-height: var(--v3-main-chip-h) !important;
+  height: var(--v3-main-chip-h) !important;
+  padding: 0 13px !important;
+  border-radius: var(--v3-radius-ctrl) !important;
+  font-size: 13.5px !important;
+}
+
+/* ============================================================================
+   5. LINKS NO FINAL DO VERSÍCULO — CORES DISTINTAS + BORDA BRILHANTE AO SELECIONAR
+   ============================================================================ */
+html[data-theme] body .verse-xref-btn,
+html[data-theme] body .verse-people-btn,
+html[data-theme] body .verse-map-btn,
+html[data-theme] body .verse-events-btn {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 3px !important;
+  min-height: 22px !important;
+  padding: 2px 7px !important;
+  margin-left: 5px !important;
+  border-radius: var(--v3-radius-tag) !important;
+  font-family: var(--font-ui) !important;
+  font-size: 11.8px !important;
+  font-weight: 600 !important;
+  line-height: 1.15 !important;
+  opacity: 0.92 !important;
+  box-shadow: none !important;
+  transition: box-shadow 0.14s ease, border-color 0.14s ease, opacity 0.14s ease !important;
+}
+
+/* Referências Cruzadas — Verde Esmeralda / Sálvia */
+html[data-theme] body .verse-xref-btn {
+  background: rgba(21, 128, 92, 0.11) !important;
+  border: 1px solid rgba(21, 128, 92, 0.34) !important;
+  color: #146b4d !important;
+}
+html[data-theme="dark"] body .verse-xref-btn {
+  background: rgba(68, 198, 152, 0.14) !important;
+  border-color: rgba(68, 198, 152, 0.36) !important;
+  color: #63d9af !important;
+}
+
+/* Pessoas / Genealogia — Borgonha / Carmesim */
+html[data-theme] body .verse-people-btn {
+  background: rgba(168, 44, 62, 0.11) !important;
+  border: 1px solid rgba(168, 44, 62, 0.34) !important;
+  color: #962435 !important;
+}
+html[data-theme="dark"] body .verse-people-btn {
+  background: rgba(235, 118, 134, 0.14) !important;
+  border-color: rgba(235, 118, 134, 0.36) !important;
+  color: #f28c9a !important;
+}
+
+/* Localização / Mapa — Azul Cobalto */
+html[data-theme] body .verse-map-btn {
+  background: rgba(29, 98, 176, 0.11) !important;
+  border: 1px solid rgba(29, 98, 176, 0.34) !important;
+  color: #195599 !important;
+}
+html[data-theme="dark"] body .verse-map-btn {
+  background: rgba(102, 170, 245, 0.14) !important;
+  border-color: rgba(102, 170, 245, 0.36) !important;
+  color: #7ebdf7 !important;
+}
+
+/* Eventos / Cronologia — Âmbar / Ocre */
+html[data-theme] body .verse-events-btn {
+  background: rgba(176, 102, 20, 0.12) !important;
+  border: 1px solid rgba(176, 102, 20, 0.34) !important;
+  color: #94520c !important;
+}
+html[data-theme="dark"] body .verse-events-btn {
+  background: rgba(235, 168, 82, 0.15) !important;
+  border-color: rgba(235, 168, 82, 0.38) !important;
+  color: #f0b86c !important;
+}
+
+/* Quando o versículo estiver selecionado: borda brilhante uniforme em todos os links */
+html[data-theme] body .verse-item.is-selected .verse-xref-btn,
+html[data-theme] body .verse-item.is-selected .verse-people-btn,
+html[data-theme] body .verse-item.is-selected .verse-map-btn,
+html[data-theme] body .verse-item.is-selected .verse-events-btn,
+html[data-theme] body .verse-item.is-jump-target .verse-xref-btn,
+html[data-theme] body .verse-item.is-jump-target .verse-people-btn,
+html[data-theme] body .verse-item.is-jump-target .verse-map-btn,
+html[data-theme] body .verse-item.is-jump-target .verse-events-btn {
+  opacity: 1 !important;
+  border-color: currentColor !important;
+  box-shadow: 0 0 0 1.5px currentColor !important;
+}
+
+/* ============================================================================
+   6. BOTÃO PADRÃO "ABRIR" / REFERÊNCIA NEUTRA & PAINEL PADRÃO DE PASSAGEM INTERNA
+   ============================================================================ */
+html[data-theme] body .app-open-ref-btn {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 5px !important;
+  min-height: 30px !important;
+  padding: 4px 10px !important;
+  border-radius: var(--v3-radius-sub) !important;
+  border: 1px solid var(--border) !important;
+  background: var(--bg-surface) !important;
+  color: var(--text-main) !important;
+  font-family: var(--font-ui) !important;
+  font-size: 12.5px !important;
+  font-weight: 600 !important;
+  line-height: 1.2 !important;
+  cursor: pointer;
+}
+
+html[data-theme] body .app-open-ref-btn.is-active {
+  border-color: var(--accent) !important;
+  background: var(--accent-soft) !important;
+  color: var(--accent) !important;
+}
+
+html[data-theme] body .app-inline-passage-box {
+  margin-top: 8px;
+  padding: 13px 15px;
+  border-radius: var(--v3-radius-card);
+  border: 1.5px solid var(--accent);
+  background: var(--bg-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+html[data-theme] body .app-ip-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+html[data-theme] body .app-ip-title-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+html[data-theme] body .app-ip-title {
+  font-size: 15.5px;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+html[data-theme] body .app-ip-sub {
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+html[data-theme] body .app-ip-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+html[data-theme] body .app-ip-btn {
+  min-height: 30px;
+  padding: 4px 10px;
+  border-radius: var(--v3-radius-sub);
+  border: 1px solid var(--border);
+  background: var(--bg-app);
+  color: var(--text-main);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+html[data-theme] body .app-ip-btn--close {
+  min-width: 30px;
+  padding: 4px 8px;
+  font-size: 16px;
+  line-height: 1;
+}
+
+html[data-theme] body .app-ip-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+html[data-theme] body .app-ip-tab {
+  min-height: var(--v3-sub-chip-h);
+  padding: 3px 10px;
+  border-radius: var(--v3-radius-sub);
+  border: 1px solid var(--border);
+  background: var(--bg-app);
+  color: var(--text-main);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+html[data-theme] body .app-ip-tab.is-active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+
+html[data-theme] body .app-ip-verses {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  max-height: 320px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+html[data-theme] body .app-ip-verse {
+  margin: 0;
+  font-family: var(--reader-font-family, var(--font-serif));
+  font-size: 16.5px;
+  line-height: 1.62;
+  color: var(--text-main);
+}
+
+html[data-theme] body .app-ip-vnum {
+  font-family: var(--font-ui);
+  font-size: 0.72em;
+  font-weight: 700;
+  color: var(--accent);
+  vertical-align: super;
+  margin-right: 5px;
+}
+
+html[data-theme] body .app-ip-loading,
+html[data-theme] body .app-ip-empty,
+html[data-theme] body .app-ip-more {
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+/* ============================================================================
+   7. CONFIGURAÇÕES & IA GEMINI — CAIXAS NO MESMO PADRÃO
+   ============================================================================ */
+html[data-theme] body .settings-card .primary-btn,
+html[data-theme] body .settings-card .secondary-btn,
+html[data-theme] body .settings-card .danger-btn,
+html[data-theme] body .source-card .primary-btn,
+html[data-theme] body .source-card .secondary-btn,
+html[data-theme] body .source-card .danger-btn {
+  min-height: var(--v3-main-chip-h) !important;
+  height: var(--v3-main-chip-h) !important;
+  padding: 0 13px !important;
+  border-radius: var(--v3-radius-ctrl) !important;
+  font-size: 13.5px !important;
+}
+
+html[data-theme] body .ai-overlay .vs-chip-btn {
+  min-height: var(--v3-main-chip-h) !important;
+  border-radius: var(--v3-radius-ctrl) !important;
+  font-size: 13.5px !important;
+}
+
+html[data-theme] body .ai-overlay .ai-msg-head .vs-chip-btn {
+  min-height: var(--v3-sub-chip-h) !important;
+  padding: 3px 9px !important;
+  border-radius: var(--v3-radius-sub) !important;
+  font-size: 12px !important;
+}
