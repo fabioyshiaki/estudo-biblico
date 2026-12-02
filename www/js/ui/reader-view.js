@@ -5,7 +5,8 @@ import { getAdapterForModule } from '../formats/format-registry.js';
 import { nativeBridge } from '../bridge/native-bridge.js';
 import {
   loadCompanionRefsForChapter,
-  buildCompanionBarHtml
+  buildCompanionBarHtml,
+  ensureCompanionStyles
 } from '../formats/companion-dicts.js';
 import {
   loadMapMarkersForChapter,
@@ -41,6 +42,7 @@ import {
   extractFsCodeFromElement,
   normalizeFsCode
 } from '../formats/fs-internal-lookup.js';
+import { openModalShell, closeModal } from './nav-modal.js';
 
 const SHORT_BOOK_ABBR = [
   '',
@@ -183,6 +185,60 @@ function extractPlainVerseText(verseObj) {
   return clean.length >= 6 ? clean : stripTagsOnly(rawHtml);
 }
 
+/**
+ * Abre o seletor unificado de opções para qualquer link no final do versículo,
+ * independentemente de haver 1 ou vários itens.
+ */
+function openVerseLinkOptionsModal({
+  title = 'Opções',
+  items = [],
+  topActionLabel = '',
+  onTopAction = null,
+  onSelect = null
+} = {}) {
+  ensureCompanionStyles();
+  const modal = openModalShell({ title });
+  if (!modal || !modal.body) return;
+
+  const topHtml = topActionLabel && typeof onTopAction === 'function'
+    ? (
+      `<button type="button" class="cmp-modal-item cmp-modal-item--all" data-vlo-top="1">` +
+        `<span class="cmp-modal-item-text"><span>${escapeHtml(topActionLabel)}</span></span>` +
+        '<span class="cmp-modal-arrow">&rsaquo;</span>' +
+      '</button>'
+    )
+    : '';
+
+  const itemsHtml = items.map((item, idx) => (
+    `<button type="button" class="cmp-modal-item" data-vlo-idx="${idx}">` +
+      '<span class="cmp-modal-item-text">' +
+        `<span>${escapeHtml(item.label || '')}</span>` +
+        (item.sub ? `<span class="cmp-modal-item-sub">${escapeHtml(item.sub)}</span>` : '') +
+      '</span>' +
+      '<span class="cmp-modal-arrow">&rsaquo;</span>' +
+    '</button>'
+  )).join('');
+
+  modal.body.innerHTML = `<div class="cmp-modal-list">${topHtml}${itemsHtml}</div>`;
+
+  modal.body.addEventListener('click', (ev) => {
+    const topBtn = ev.target.closest('[data-vlo-top]');
+    if (topBtn) {
+      closeModal();
+      if (typeof onTopAction === 'function') onTopAction();
+      return;
+    }
+
+    const rowBtn = ev.target.closest('[data-vlo-idx]');
+    if (!rowBtn) return;
+    const idx = Number(rowBtn.getAttribute('data-vlo-idx'));
+    const chosen = items[idx];
+    if (!chosen) return;
+    closeModal();
+    if (typeof onSelect === 'function') onSelect(chosen, idx);
+  });
+}
+
 function buildVersePeopleBtnHtml(verseNum, peopleList) {
   if (!Array.isArray(peopleList) || !peopleList.length) return '';
 
@@ -280,6 +336,7 @@ export async function loadChaptersForBible(bible, bookId) {
 
 export function initReaderView(opts = {}) {
   callbacks = { ...callbacks, ...opts };
+  ensureCompanionStyles();
   ensurePeopleStyles();
   ensureEventsStyles();
   ensureXrefStyles();
@@ -325,7 +382,7 @@ export function initReaderView(opts = {}) {
       return;
     }
 
-    // Símbolo clicável de referências cruzadas no final do versículo
+    // 1. Referências cruzadas — sempre abre lista de opções para escolher
     const xrefBtn = ev.target.closest('.verse-xref-btn');
     if (xrefBtn) {
       ev.stopPropagation();
@@ -336,19 +393,48 @@ export function initReaderView(opts = {}) {
         const curState = store.getState();
         const activeBible = store.getActiveBible();
         const verseObj = currentVerses.find((v) => v.verse === vNum) || null;
-        callbacks.onOpenVerseXrefs({
-          book: curState.book,
-          chapter: curState.chapter,
-          verse: vNum,
-          xrefsList,
-          originText: extractPlainVerseText(verseObj),
-          originBibleLabel: getPreferredBibleLabel(activeBible)
+        const refLabel = formatReference(curState.book, curState.chapter, vNum);
+        const originText = extractPlainVerseText(verseObj);
+        const originBibleLabel = getPreferredBibleLabel(activeBible);
+
+        openVerseLinkOptionsModal({
+          title: `Referências Cruzadas — ${refLabel}`,
+          topActionLabel: `Abrir painel completo (${xrefsList.length})`,
+          onTopAction: () => {
+            callbacks.onOpenVerseXrefs({
+              book: curState.book,
+              chapter: curState.chapter,
+              verse: vNum,
+              xrefsList,
+              originText,
+              originBibleLabel
+            });
+          },
+          items: xrefsList.map((xr) => ({
+            label: xr.fullLabel || xr.label,
+            sub: [xr.testament, xr.votes ? `relevância ${xr.votes}` : ''].filter(Boolean).join(' • '),
+            raw: xr
+          })),
+          onSelect: (chosen) => {
+            const reordered = [
+              chosen.raw,
+              ...xrefsList.filter((x) => x.key !== chosen.raw.key)
+            ];
+            callbacks.onOpenVerseXrefs({
+              book: curState.book,
+              chapter: curState.chapter,
+              verse: vNum,
+              xrefsList: reordered,
+              originText,
+              originBibleLabel
+            });
+          }
         });
       }
       return;
     }
 
-    // Símbolo clicável de eventos / linha do tempo no final do versículo
+    // 2. Eventos / Linha do Tempo — sempre abre lista de opções para escolher
     const eventBtn = ev.target.closest('.verse-event-btn');
     if (eventBtn) {
       ev.stopPropagation();
@@ -357,17 +443,30 @@ export function initReaderView(opts = {}) {
       const eventsList = currentEventsMap.get(vNum) || [];
       if (eventsList.length) {
         const curState = store.getState();
-        callbacks.onOpenVerseEvents({
-          book: curState.book,
-          chapter: curState.chapter,
-          verse: vNum,
-          eventsList
+        const refLabel = formatReference(curState.book, curState.chapter, vNum);
+
+        openVerseLinkOptionsModal({
+          title: `Eventos — ${refLabel}`,
+          items: eventsList.map((item) => ({
+            label: item.title,
+            sub: [item.yearLabel, item.eraShortLabel || item.eraLabel].filter(Boolean).join(' • '),
+            raw: item
+          })),
+          onSelect: (chosen) => {
+            callbacks.onOpenVerseEvents({
+              book: curState.book,
+              chapter: curState.chapter,
+              verse: vNum,
+              eventsList,
+              initialEventId: chosen.raw.id
+            });
+          }
         });
       }
       return;
     }
 
-    // Símbolo clicável de pessoas / genealogia no final do versículo
+    // 3. Pessoas / Genealogia — sempre abre lista de opções para escolher
     const peopleBtn = ev.target.closest('.verse-people-btn');
     if (peopleBtn) {
       ev.stopPropagation();
@@ -376,17 +475,30 @@ export function initReaderView(opts = {}) {
       const peopleList = currentPeopleMap.get(vNum) || [];
       if (peopleList.length) {
         const curState = store.getState();
-        callbacks.onOpenVersePeople({
-          book: curState.book,
-          chapter: curState.chapter,
-          verse: vNum,
-          peopleList
+        const refLabel = formatReference(curState.book, curState.chapter, vNum);
+
+        openVerseLinkOptionsModal({
+          title: `Pessoas — ${refLabel}`,
+          items: peopleList.map((p) => ({
+            label: p.name,
+            sub: [p.disambiguation, p.lifespanLabel].filter(Boolean).join(' • '),
+            raw: p
+          })),
+          onSelect: (chosen) => {
+            callbacks.onOpenVersePeople({
+              book: curState.book,
+              chapter: curState.chapter,
+              verse: vNum,
+              peopleList,
+              initialPersonId: chosen.raw.id
+            });
+          }
         });
       }
       return;
     }
 
-    // Símbolo de localização no mapa (pino azul no final do versículo)
+    // 4. Localização / Mapa — sempre abre lista de opções para escolher
     const mapPinBtn = ev.target.closest('.v-map-pin-btn');
     if (mapPinBtn) {
       ev.stopPropagation();
@@ -394,12 +506,52 @@ export function initReaderView(opts = {}) {
       const vNum = Number(mapPinBtn.dataset.mapVerse);
       const markerInfo = currentMapMarkers.get(vNum);
       if (markerInfo) {
-        callbacks.onOpenVerseMap(markerInfo);
+        const curState = store.getState();
+        const refLabel = formatReference(curState.book, curState.chapter, vNum);
+        const locs = Array.isArray(markerInfo.locations) ? markerInfo.locations : [];
+        const nativeMaps = Array.isArray(markerInfo.nativeMaps) ? markerInfo.nativeMaps : [];
+
+        const optionItems = locs.length
+          ? locs.map((loc) => ({
+              kind: 'place',
+              label: loc.name || 'Local bíblico',
+              sub: loc.modernName || loc.info || 'Abrir local no mapa',
+              raw: loc
+            }))
+          : nativeMaps.map((nm) => ({
+              kind: 'nativeMap',
+              label: nm.title || nm.id || 'Mapa bíblico',
+              sub: 'Mapa associado ao versículo',
+              raw: nm
+            }));
+
+        if (!optionItems.length) {
+          callbacks.onOpenVerseMap(markerInfo);
+          return;
+        }
+
+        openVerseLinkOptionsModal({
+          title: `Locais no Mapa — ${refLabel}`,
+          topActionLabel: locs.length > 1 ? `Abrir todos os locais no mapa (${locs.length})` : '',
+          onTopAction: locs.length > 1 ? () => callbacks.onOpenVerseMap(markerInfo) : null,
+          items: optionItems,
+          onSelect: (chosen) => {
+            if (chosen.kind === 'place') {
+              const others = locs.filter((l) => l !== chosen.raw);
+              callbacks.onOpenVerseMap({
+                ...markerInfo,
+                locations: [chosen.raw, ...others]
+              });
+            } else {
+              callbacks.onOpenVerseMap(markerInfo);
+            }
+          }
+        });
       }
       return;
     }
 
-    // Símbolos dos dicionários ilustrados (_br): Animais, Plantas e Objetos
+    // 5. Dicionários ilustrados (_br): Animais, Plantas e Objetos — sempre abre lista de opções
     const cmpBtn = ev.target.closest('.v-companion-btn');
     if (cmpBtn) {
       ev.stopPropagation();
@@ -408,7 +560,7 @@ export function initReaderView(opts = {}) {
       const cat = cmpBtn.dataset.cmpCat || '';
       const groups = currentCompanionMap.get(vNum) || [];
       const group = groups.find((g) => g.category === cat);
-      if (group) {
+      if (group && Array.isArray(group.entries) && group.entries.length) {
         const curState = store.getState();
         const verseObj = currentVerses.find((v) => v.verse === vNum) || {
           book: curState.book,
@@ -416,12 +568,27 @@ export function initReaderView(opts = {}) {
           verse: vNum
         };
         const refLabel = formatReference(verseObj.book, verseObj.chapter, verseObj.verse);
-        callbacks.onOpenCompanionGroup({ verseObj, group, refLabel });
+
+        openVerseLinkOptionsModal({
+          title: `${group.label} — ${refLabel}`,
+          items: group.entries.map((entry) => ({
+            label: entry,
+            sub: group.shortLabel || 'Abrir no dicionário',
+            raw: entry
+          })),
+          onSelect: (chosen) => {
+            callbacks.onOpenCompanionGroup({
+              verseObj,
+              group: { ...group, entries: [chosen.raw] },
+              refLabel
+            });
+          }
+        });
       }
       return;
     }
 
-    // Códigos de figuras de linguagem FS... (ex.: FS24B, FS184A) na tabela interna do módulo
+    // Códigos de figuras de linguagem FS...
     const fsCode = resolveTappedFsCode(ev.target);
     if (fsCode) {
       ev.stopPropagation();
@@ -434,7 +601,7 @@ export function initReaderView(opts = {}) {
       return;
     }
 
-    // Contagem de frequência ETCBC/SHEBANQ (ex.: 820/819, 1719/4937) -> abre explicação e destinos reais
+    // Contagem de frequência ETCBC/SHEBANQ
     const freqEl = ev.target.closest('.shb-freq, [data-freq-query]');
     if (freqEl) {
       const freqLabel = String(freqEl.dataset.freqLabel || freqEl.textContent || '').trim();
@@ -482,7 +649,7 @@ export function initReaderView(opts = {}) {
       }
     }
 
-    // Lema no rodapé do cartão interlinear (ex.: יְהוּדָה, חָזוֹן, λόγος) -> consulta no Dicionário
+    // Lema no rodapé do cartão interlinear
     const lemmaEl = ev.target.closest('[data-lemma-lookup]');
     if (lemmaEl && lemmaEl.dataset.lemmaLookup) {
       ev.stopPropagation();
@@ -512,7 +679,6 @@ export function initReaderView(opts = {}) {
       return;
     }
 
-    // Busca direta Bíblia -> Dicionário com 1 toque em tags léxicas
     const strongEl = ev.target.closest('[data-strong]');
     if (strongEl && strongEl.dataset.strong) {
       ev.stopPropagation();
@@ -590,7 +756,6 @@ export function initReaderView(opts = {}) {
     const verseNum = Number(verseEl.dataset.verse);
     const alreadySelected = selectedVerseNum === verseNum && verseEl.classList.contains('is-selected');
 
-    // Quando o versículo já está selecionado, tocar em qualquer palavra não linkada abre o menu de ações
     if (alreadySelected) {
       const wordInfo = extractUnlinkedWordAtEvent(ev, verseEl);
       if (wordInfo) {
