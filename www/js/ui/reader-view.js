@@ -158,7 +158,23 @@ function getPreferredBibleLabel(bible) {
 function extractPlainVerseText(verseObj) {
   if (!verseObj) return '';
   const rawHtml = String(verseObj.html || '').trim();
-  if (!rawHtml || rawHtml.includes('il-block')) return '';
+  if (!rawHtml) return '';
+
+  // Se for Bíblia padrão renderizada em pilhas verticais (.ws-block), extrai somente as palavras base
+  if (rawHtml.includes('ws-block')) {
+    if (typeof document !== 'undefined') {
+      const tpl = document.createElement('template');
+      tpl.innerHTML = rawHtml;
+      const words = Array.from(tpl.content.querySelectorAll('.ws-orig'))
+        .map((el) => String(el.textContent || '').trim())
+        .filter(Boolean);
+      if (words.length) {
+        return words.join(' ').replace(/\s+([,.;:!?])/g, '$1').trim();
+      }
+    }
+  } else if (rawHtml.includes('il-block')) {
+    return '';
+  }
 
   const stripTagsOnly = (s) => s
     .replace(/<button\b[^>]*class="[^"]*v-fn-btn[^"]*"[^>]*>[\s\S]*?<\/button>/gi, ' ')
@@ -729,8 +745,8 @@ export function initReaderView(opts = {}) {
         ev.stopPropagation();
         closeWordActionPopover();
         callbacks.onLookupDictionary(code, { moduleHint: 'gk' });
-        return;
       }
+      return;
     }
 
     const actionBtn = ev.target.closest('[data-empty-action]');
@@ -941,8 +957,13 @@ export async function renderReader({ resetScroll = true, restoreScrollTop = null
     const prefs = store.getPrefs();
     const [verses, companionMap, peopleMap, eventsMap, xrefsMap] = await Promise.all([
       adapter.getChapterVerses(bible.path, targetBook, targetChapter, {
-        showStrongs: prefs.showStrongs,
-        showMorph: prefs.showMorph
+        showStrongs: Boolean(prefs.showStrongs),
+        showMorph: Boolean(prefs.showMorph),
+        showLemma: prefs.showLemma !== false,
+        showTranslit: prefs.showTranslit !== false,
+        showGloss: prefs.showGloss !== false,
+        showLexCodes: prefs.showLexCodes !== false,
+        showFootnotes: prefs.showFootnotes !== false
       }),
       loadCompanionRefsForChapter(store.getDictionaries(), targetBook, targetChapter)
         .catch(() => new Map()),
