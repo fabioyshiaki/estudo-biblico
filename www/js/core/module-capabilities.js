@@ -1,16 +1,15 @@
 /**
- * Catálogo Central de Capacidades dos Módulos (Bíblias e Dicionários).
- * Armazena detecção automática por amostragem, sobrescritas manuais travadas,
- * prioridades de dicionários por tipo de chave, Bíblias de apoio linguístico (AT/NT)
- * e Conjuntos Salvos (Presets) de Exegese.
+ * Catálogo Central de Capacidades dos Módulos (Bíblias e Dicionários)
+ * e roteamento de Dicionários Principais / Secundários por categoria.
  */
 
 import { classifyCompanionDictionary } from '../formats/companion-dicts.js';
 
-const CAPS_STORAGE_KEY = 'estudo_biblico_module_caps_v1';
+const CAPS_STORAGE_KEY = 'estudo_biblico_module_caps_v2';
+const LEGACY_CAPS_KEY = 'estudo_biblico_module_caps_v1';
 
 export const CONTENT_LANGUAGES = Object.freeze([
-  { id: 'pt', label: 'Português', shortLabel: 'PT' },
+  { id: 'pt', label: 'Português', shortLabel: 'PT-BR' },
   { id: 'en', label: 'Inglês', shortLabel: 'EN' },
   { id: 'es', label: 'Espanhol', shortLabel: 'ES' },
   { id: 'el', label: 'Grego', shortLabel: 'GR' },
@@ -19,125 +18,335 @@ export const CONTENT_LANGUAGES = Object.freeze([
   { id: 'other', label: 'Outro idioma', shortLabel: 'Outro' }
 ]);
 
-export const BIBLE_FEATURES = Object.freeze([
-  { id: 'strong_h', label: 'Strong Hebraico (H)', shortLabel: 'Strong H', group: 'lex' },
-  { id: 'strong_g', label: 'Strong Grego (G)', shortLabel: 'Strong G', group: 'lex' },
-  { id: 'morph', label: 'Morfologia', shortLabel: 'Morf.', group: 'ling' },
-  { id: 'lemma', label: 'Lema Original', shortLabel: 'Lema', group: 'lex' },
-  { id: 'interlinear', label: 'Interlinear', shortLabel: 'Interlinear', group: 'ling' },
-  { id: 'louw_nida', label: 'Louw-Nida (LN)', shortLabel: 'Louw-Nida', group: 'lex' },
-  { id: 'twot', label: 'TWOT', shortLabel: 'TWOT', group: 'lex' },
-  { id: 'bdb', label: 'BDB', shortLabel: 'BDB', group: 'lex' },
-  { id: 'gk', label: 'GK / HGK', shortLabel: 'GK/HGK', group: 'lex' },
-  { id: 'fs', label: 'Figuras de Linguagem (FS)', shortLabel: 'Figuras FS', group: 'lex' },
-  { id: 'shebanq', label: 'ETCBC / SHEBANQ', shortLabel: 'SHEBANQ', group: 'ling' },
-  { id: 'footnotes', label: 'Notas de Rodapé', shortLabel: 'Notas', group: 'study' },
-  { id: 'red_letter', label: 'Palavras de Jesus', shortLabel: 'Pal. Jesus', group: 'study' },
-  { id: 'headings', label: 'Títulos de Seção', shortLabel: 'Títulos', group: 'study' }
-]);
-
-export const BIBLE_SCOPES = Object.freeze([
-  { id: 'full', label: 'Bíblia Completa (AT + NT)', shortLabel: 'AT + NT' },
-  { id: 'ot', label: 'Somente Antigo Testamento', shortLabel: 'Só AT' },
-  { id: 'nt', label: 'Somente Novo Testamento', shortLabel: 'Só NT' },
-  { id: 'partial', label: 'Parcial / Seleto', shortLabel: 'Parcial' }
-]);
-
-export const DICT_KEYS = Object.freeze([
-  { id: 'word_pt', label: 'Palavras em Português', shortLabel: 'Pal. PT', group: 'lang' },
-  { id: 'word_en', label: 'Palavras em Inglês', shortLabel: 'Pal. EN', group: 'lang' },
-  { id: 'word_es', label: 'Palavras em Espanhol', shortLabel: 'Pal. ES', group: 'lang' },
-  { id: 'strong_h', label: 'Strong Hebraico (H)', shortLabel: 'Strong H', group: 'code' },
-  { id: 'strong_g', label: 'Strong Grego (G)', shortLabel: 'Strong G', group: 'code' },
-  { id: 'lemma_grk', label: 'Lema Grego', shortLabel: 'Grego', group: 'orig' },
-  { id: 'lemma_heb', label: 'Lema Hebraico / Aramaico', shortLabel: 'Hebraico', group: 'orig' },
-  { id: 'morph_grk', label: 'Morfologia Grega', shortLabel: 'Morf. GR', group: 'morph' },
-  { id: 'morph_heb', label: 'Morfologia Hebraica', shortLabel: 'Morf. HB', group: 'morph' },
-  { id: 'louw_nida', label: 'Louw-Nida (LN)', shortLabel: 'Louw-Nida', group: 'code' },
-  { id: 'twot', label: 'TWOT', shortLabel: 'TWOT', group: 'code' },
-  { id: 'bdb', label: 'BDB', shortLabel: 'BDB', group: 'code' },
-  { id: 'gk', label: 'GK / HGK', shortLabel: 'GK/HGK', group: 'code' },
-  { id: 'fs', label: 'Figuras de Linguagem (FS)', shortLabel: 'Figuras FS', group: 'code' },
-  { id: 'verse_ref', label: 'Indexado por Versículo', shortLabel: 'Por Vers.', group: 'other' }
+export const ORIGINAL_LANGUAGES = Object.freeze([
+  { id: 'hebrew', label: 'Hebraico' },
+  { id: 'greek', label: 'Grego' },
+  { id: 'aramaic', label: 'Aramaico' },
+  { id: 'syriac', label: 'Siríaco' }
 ]);
 
 export const DICT_PROFILES = Object.freeze([
-  { id: 'lexicon', label: 'Léxico Original (Grego/Hebraico)' },
-  { id: 'bible_dict', label: 'Dicionário Bíblico / Enciclopédia' },
-  { id: 'theological', label: 'Dicionário Teológico' },
-  { id: 'grammar', label: 'Gramática / Morfologia' },
-  { id: 'language_dict', label: 'Dicionário da Língua' },
-  { id: 'illustrated', label: 'Ilustrado por Versículo (_br)' },
-  { id: 'internal', label: 'Dicionário Interno de Módulo' }
+  { id: 'lexicon', label: 'Léxico' },
+  { id: 'bible_dict', label: 'Dicionário Bíblico' },
+  { id: 'morphological', label: 'Morfológico' },
+  { id: 'encyclopedia', label: 'Enciclopédia' },
+  { id: 'dictionary', label: 'Dicionário' }
 ]);
 
-export const PRIORITY_KEY_TYPES = Object.freeze([
-  { id: 'strong_h', label: 'Strong Hebraico (H)' },
-  { id: 'strong_g', label: 'Strong Grego (G)' },
-  { id: 'lemma_heb', label: 'Lema Hebraico / Aramaico' },
-  { id: 'lemma_grk', label: 'Lema Grego' },
-  { id: 'morph_grk', label: 'Morfologia Grega' },
-  { id: 'morph_heb', label: 'Morfologia Hebraica' },
-  { id: 'louw_nida', label: 'Louw-Nida (LN)' },
-  { id: 'twot', label: 'TWOT' },
-  { id: 'bdb', label: 'BDB' },
-  { id: 'gk', label: 'GK / HGK' },
-  { id: 'fs', label: 'Figuras de Linguagem (FS)' },
-  { id: 'word_pt', label: 'Palavras em Português' },
-  { id: 'word_en', label: 'Palavras em Inglês' },
-  { id: 'word_es', label: 'Palavras em Espanhol' }
+export const DICT_KEYS = Object.freeze([
+  // Idioma do lema (aparece em 2º lugar nas etiquetas)
+  { id: 'hebrew', label: 'Hebraico', group: 'orig' },
+  { id: 'greek', label: 'Grego', group: 'orig' },
+  { id: 'aramaic', label: 'Aramaico', group: 'orig' },
+  { id: 'syriac', label: 'Siríaco', group: 'orig' },
+
+  // Sistemas de catalogação
+  { id: 'strong', label: 'Strong', group: 'code' },
+  { id: 'morph', label: 'Morfologia', group: 'code' },
+  { id: 'louw_nida', label: 'Louw-Nida', group: 'code' },
+  { id: 'twot', label: 'TWOT', group: 'code' },
+  { id: 'bdb', label: 'BDB', group: 'code' },
+  { id: 'gk', label: 'GK/HGK', group: 'code' },
+  { id: 'fs', label: 'Figuras FS', group: 'code' },
+
+  // Idiomas modernos de chave (abreviações; PT-BR omitido quando o texto principal já é Português)
+  { id: 'word_pt', label: 'PT-BR', group: 'lang' },
+  { id: 'word_en', label: 'EN', group: 'lang' },
+  { id: 'word_es', label: 'ES', group: 'lang' },
+  { id: 'word_other', label: 'Outro', group: 'lang' }
+]);
+
+export const BIBLE_SCOPES = Object.freeze([
+  { id: 'at_nt', label: 'AT+NT' },
+  { id: 'at', label: 'AT' },
+  { id: 'nt', label: 'NT' }
+]);
+
+export const BIBLE_FEATURES = Object.freeze([
+  // Idioma original embutido (aparece em 2º lugar nas etiquetas)
+  { id: 'hebrew', label: 'Hebraico', group: 'orig' },
+  { id: 'greek', label: 'Grego', group: 'orig' },
+  { id: 'aramaic', label: 'Aramaico', group: 'orig' },
+  { id: 'syriac', label: 'Siríaco', group: 'orig' },
+
+  // Recursos embutidos por palavra
+  { id: 'strong', label: 'Strong', group: 'code' },
+  { id: 'morph', label: 'Morfologia', group: 'code' },
+  { id: 'interlinear', label: 'Interlinear', group: 'code' },
+  { id: 'louw_nida', label: 'Louw-Nida', group: 'code' },
+  { id: 'twot', label: 'TWOT', group: 'code' },
+  { id: 'bdb', label: 'BDB', group: 'code' },
+  { id: 'gk', label: 'GK/HGK', group: 'code' },
+  { id: 'fs', label: 'Figuras FS', group: 'code' },
+  { id: 'shebanq', label: 'SHEBANQ', group: 'code' }
+]);
+
+/**
+ * Categorias configuráveis nas Configurações Gerais (Principal e Secundário)
+ * para direcionar cliques feitos na Bíblia.
+ */
+export const ROUTING_CATEGORIES = Object.freeze([
+  {
+    id: 'dictionary',
+    label: 'Dicionário',
+    description: 'Palavras comuns clicadas no texto bíblico',
+    matchProfiles: ['dictionary'],
+    matchKeys: ['word_pt', 'word_en', 'word_es', 'word_other']
+  },
+  {
+    id: 'bible_dict',
+    label: 'Dicionário Bíblico',
+    description: 'Termos bíblicos, teológicos, nomes e lugares',
+    matchProfiles: ['bible_dict'],
+    matchKeys: ['word_pt', 'word_en', 'word_es']
+  },
+  {
+    id: 'encyclopedia',
+    label: 'Enciclopédia',
+    description: 'Artigos enciclopédicos e temas aprofundados',
+    matchProfiles: ['encyclopedia'],
+    matchKeys: ['word_pt', 'word_en', 'word_es']
+  },
+  {
+    id: 'lexicon',
+    label: 'Léxico (Strong / Originais)',
+    description: 'Códigos Strong e lemas em Hebraico, Grego, Aramaico ou Siríaco',
+    matchProfiles: ['lexicon'],
+    matchKeys: ['strong', 'hebrew', 'greek', 'aramaic', 'syriac']
+  },
+  {
+    id: 'morphological',
+    label: 'Morfológico',
+    description: 'Códigos morfológicos e análise gramatical',
+    matchProfiles: ['morphological'],
+    matchKeys: ['morph']
+  },
+  {
+    id: 'louw_nida',
+    label: 'Louw-Nida',
+    description: 'Códigos de domínio semântico Louw-Nida (LN)',
+    matchProfiles: ['lexicon'],
+    matchKeys: ['louw_nida']
+  },
+  {
+    id: 'twot',
+    label: 'TWOT',
+    description: 'Códigos numéricos do Theological Wordbook of the OT',
+    matchProfiles: ['bible_dict', 'lexicon'],
+    matchKeys: ['twot']
+  },
+  {
+    id: 'bdb',
+    label: 'BDB',
+    description: 'Códigos Brown-Driver-Briggs',
+    matchProfiles: ['lexicon'],
+    matchKeys: ['bdb']
+  },
+  {
+    id: 'gk',
+    label: 'GK / HGK',
+    description: 'Códigos Goodrick-Kohlenberger',
+    matchProfiles: ['lexicon'],
+    matchKeys: ['gk']
+  },
+  {
+    id: 'fs',
+    label: 'Figuras de Linguagem (FS)',
+    description: 'Códigos FS / Bullinger embutidos no texto',
+    matchProfiles: ['bible_dict', 'dictionary', 'lexicon'],
+    matchKeys: ['fs']
+  }
 ]);
 
 const VALID_LANG_IDS = new Set(CONTENT_LANGUAGES.map((l) => l.id));
+const VALID_ORIG_IDS = new Set(ORIGINAL_LANGUAGES.map((o) => o.id));
 const VALID_BIBLE_FEAT_IDS = new Set(BIBLE_FEATURES.map((f) => f.id));
 const VALID_BIBLE_SCOPE_IDS = new Set(BIBLE_SCOPES.map((s) => s.id));
 const VALID_DICT_KEY_IDS = new Set(DICT_KEYS.map((k) => k.id));
 const VALID_DICT_PROFILE_IDS = new Set(DICT_PROFILES.map((p) => p.id));
+const VALID_ROUTING_IDS = new Set(ROUTING_CATEGORIES.map((r) => r.id));
+
+const RE_GREEK = /[\u0370-\u03FF\u1F00-\u1FFF]/;
+const RE_HEBREW = /[\u0590-\u05FF\uFB1D-\uFB4F]/;
+const RE_SYRIAC = /[\u0700-\u074F]/;
 
 let memoryStore = null;
 const changeListeners = new Set();
 
 function createEmptyStore() {
   return {
-    version: 1,
-    profiles: {}, // modulePath -> profile object
-    priorities: {}, // keyType -> [modulePath, ...]
-    presets: [], // [{ id, name, biblePath, supportOtPath, supportNtPath, dictPaths, layoutMode, swapped, updatedAt }]
-    settings: {
-      supportBibleOtPath: '',
-      supportBibleNtPath: ''
-    }
+    version: 2,
+    profiles: {}, // modulePath -> normalized profile
+    routing: {}   // routingCategoryId -> { primary: '', secondary: '' }
   };
+}
+
+function normText(str) {
+  return String(str || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+}
+
+function migrateDictProfile(rawProfile, keysSet) {
+  if (VALID_DICT_PROFILE_IDS.has(rawProfile)) return rawProfile;
+  if (rawProfile === 'theological') return 'bible_dict';
+  if (rawProfile === 'grammar') return 'morphological';
+  if (rawProfile === 'language_dict' || rawProfile === 'illustrated') return 'dictionary';
+  if (rawProfile === 'internal') {
+    if (keysSet.has('morph')) return 'morphological';
+    if (keysSet.has('strong') || keysSet.has('hebrew') || keysSet.has('greek')) return 'lexicon';
+    return 'bible_dict';
+  }
+  return 'bible_dict';
+}
+
+function migrateDictKeys(rawKeys, language) {
+  const out = new Set();
+  for (const k of Array.isArray(rawKeys) ? rawKeys : []) {
+    if (k === 'strong_h' || k === 'strong_g' || k === 'strong') out.add('strong');
+    else if (k === 'morph_grk' || k === 'morph_heb' || k === 'morph') out.add('morph');
+    else if (k === 'lemma_heb' || k === 'hebrew') out.add('hebrew');
+    else if (k === 'lemma_grk' || k === 'greek') out.add('greek');
+    else if (VALID_DICT_KEY_IDS.has(k)) out.add(k);
+  }
+  if (language === 'pt') {
+    out.delete('word_pt');
+  }
+  return Array.from(out);
+}
+
+function migrateBibleScope(rawScope) {
+  if (rawScope === 'at' || rawScope === 'ot') return 'at';
+  if (rawScope === 'nt') return 'nt';
+  return 'at_nt';
+}
+
+function migrateBibleFeatures(rawFeatures) {
+  const out = new Set();
+  for (const f of Array.isArray(rawFeatures) ? rawFeatures : []) {
+    if (f === 'strong_h' || f === 'strong_g' || f === 'strong') out.add('strong');
+    else if (f === 'morph') out.add('morph');
+    else if (VALID_BIBLE_FEAT_IDS.has(f)) out.add(f);
+  }
+  return Array.from(out);
+}
+
+function normalizeStoredProfile(rec) {
+  if (!rec || typeof rec !== 'object' || !rec.path) return null;
+  const cleanLang = VALID_LANG_IDS.has(rec.language) ? rec.language : '';
+  const isDict = rec.kind === 'dictionary';
+
+  if (isDict) {
+    const keys = migrateDictKeys(rec.keys, cleanLang);
+    const keysSet = new Set(keys);
+    return {
+      kind: 'dictionary',
+      path: rec.path,
+      language: cleanLang,
+      profile: migrateDictProfile(rec.profile, keysSet),
+      keys,
+      source: rec.manual ? 'manual' : (rec.source || 'auto'),
+      manual: Boolean(rec.manual),
+      samples: Array.isArray(rec.samples) ? rec.samples.slice(0, 8) : [],
+      scannedAt: Number(rec.scannedAt) || 0,
+      updatedAt: Number(rec.updatedAt) || 0
+    };
+  }
+
+  return {
+    kind: 'bible',
+    path: rec.path,
+    language: cleanLang,
+    scope: migrateBibleScope(rec.scope),
+    features: migrateBibleFeatures(rec.features),
+    source: rec.manual ? 'manual' : (rec.source || 'auto'),
+    manual: Boolean(rec.manual),
+    samples: Array.isArray(rec.samples) ? rec.samples.slice(0, 8) : [],
+    scannedAt: Number(rec.scannedAt) || 0,
+    updatedAt: Number(rec.updatedAt) || 0
+  };
+}
+
+function migrateLegacyV1(legacyObj) {
+  const next = createEmptyStore();
+  if (!legacyObj || typeof legacyObj !== 'object') return next;
+
+  if (legacyObj.profiles && typeof legacyObj.profiles === 'object') {
+    for (const [path, rec] of Object.entries(legacyObj.profiles)) {
+      const normalized = normalizeStoredProfile({ ...rec, path });
+      if (normalized) next.profiles[path] = normalized;
+    }
+  }
+
+  if (legacyObj.priorities && typeof legacyObj.priorities === 'object') {
+    const mapOldPrio = (oldKeys, targetCat) => {
+      const merged = [];
+      for (const ok of oldKeys) {
+        const list = legacyObj.priorities[ok];
+        if (!Array.isArray(list)) continue;
+        for (const p of list) {
+          if (p && !merged.includes(p)) merged.push(p);
+        }
+      }
+      if (merged.length) {
+        next.routing[targetCat] = {
+          primary: merged[0] || '',
+          secondary: merged[1] || ''
+        };
+      }
+    };
+    mapOldPrio(['word_pt', 'word_en', 'word_es'], 'dictionary');
+    mapOldPrio(['strong_h', 'strong_g', 'lemma_heb', 'lemma_grk'], 'lexicon');
+    mapOldPrio(['morph_grk', 'morph_heb'], 'morphological');
+    mapOldPrio(['louw_nida'], 'louw_nida');
+    mapOldPrio(['twot'], 'twot');
+    mapOldPrio(['bdb'], 'bdb');
+    mapOldPrio(['gk'], 'gk');
+    mapOldPrio(['fs'], 'fs');
+  }
+
+  return next;
 }
 
 function loadStore() {
   if (memoryStore) return memoryStore;
   try {
-    const raw = window.localStorage.getItem(CAPS_STORAGE_KEY);
-    if (!raw) {
-      memoryStore = createEmptyStore();
+    const rawV2 = window.localStorage.getItem(CAPS_STORAGE_KEY);
+    if (rawV2) {
+      const parsed = JSON.parse(rawV2);
+      const st = createEmptyStore();
+      if (parsed && parsed.profiles && typeof parsed.profiles === 'object') {
+        for (const [path, rec] of Object.entries(parsed.profiles)) {
+          const norm = normalizeStoredProfile({ ...rec, path });
+          if (norm) st.profiles[path] = norm;
+        }
+      }
+      if (parsed && parsed.routing && typeof parsed.routing === 'object') {
+        for (const [catId, pair] of Object.entries(parsed.routing)) {
+          if (!VALID_ROUTING_IDS.has(catId) || !pair || typeof pair !== 'object') continue;
+          st.routing[catId] = {
+            primary: typeof pair.primary === 'string' ? pair.primary : '',
+            secondary: typeof pair.secondary === 'string' ? pair.secondary : ''
+          };
+        }
+      }
+      memoryStore = st;
       return memoryStore;
     }
-    const parsed = JSON.parse(raw);
-    memoryStore = {
-      version: 1,
-      profiles: parsed && parsed.profiles && typeof parsed.profiles === 'object' ? parsed.profiles : {},
-      priorities: parsed && parsed.priorities && typeof parsed.priorities === 'object' ? parsed.priorities : {},
-      presets: Array.isArray(parsed && parsed.presets) ? parsed.presets : [],
-      settings: {
-        supportBibleOtPath: (parsed && parsed.settings && typeof parsed.settings.supportBibleOtPath === 'string')
-          ? parsed.settings.supportBibleOtPath
-          : '',
-        supportBibleNtPath: (parsed && parsed.settings && typeof parsed.settings.supportBibleNtPath === 'string')
-          ? parsed.settings.supportBibleNtPath
-          : ''
-      }
-    };
-    return memoryStore;
+
+    const rawV1 = window.localStorage.getItem(LEGACY_CAPS_KEY);
+    if (rawV1) {
+      memoryStore = migrateLegacyV1(JSON.parse(rawV1));
+      saveStore();
+      return memoryStore;
+    }
   } catch (err) {
-    memoryStore = createEmptyStore();
-    return memoryStore;
+    // Segue para store vazio
   }
+
+  memoryStore = createEmptyStore();
+  return memoryStore;
 }
 
 function saveStore() {
@@ -145,7 +354,7 @@ function saveStore() {
   try {
     window.localStorage.setItem(CAPS_STORAGE_KEY, JSON.stringify(st));
   } catch (err) {
-    // Ignora se localStorage estiver cheio ou indisponível
+    // Ignora se localStorage estiver indisponível
   }
   for (const fn of changeListeners) {
     try { fn(); } catch (err) { /* noop */ }
@@ -158,13 +367,6 @@ export function onCapabilitiesChanged(listener) {
   return () => changeListeners.delete(listener);
 }
 
-function normText(str) {
-  return String(str || '')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase();
-}
-
 export function normalizeLangCode(rawLang, fallbackHaystack = '') {
   const raw = normText(rawLang).trim();
   if (/^(pt|por|portug|bra)/.test(raw)) return 'pt';
@@ -175,10 +377,10 @@ export function normalizeLangCode(rawLang, fallbackHaystack = '') {
   if (/^(la|lat)/.test(raw)) return 'la';
 
   const hay = normText(fallbackHaystack);
-  if (/\b(pt|pt-br|portugues|almeida|ara|arc|acf|nvi|ntlh|naa|nvt|kjf|blt|tb|vfl|champlin|priberam|aurelio|houaiss|dicionario)\b|_br\b/.test(hay)) {
+  if (/\b(pt|pt-br|portugues|almeida|ara|arc|acf|nvi|ntlh|naa|nvt|kjf|blt|tb|vfl|champlin|priberam|aurelio|houaiss|dicionario|enciclopedia)\b|_br\b/.test(hay)) {
     return 'pt';
   }
-  if (/\b(esp|rvr|rv60|rv1960|nbla|lbla|dhh|nvi-es|espanol|diccionario)\b/.test(hay)) {
+  if (/\b(esp|rvr|rv60|rv1960|nbla|lbla|dhh|nvi-es|espanol|diccionario|enciclopedia)\b/.test(hay)) {
     return 'es';
   }
   if (/\b(ugnt|sblgnt|na28|na27|ubs4|ubs5|byz|tr|tisch|lxx|septuagint|greek|grego)\b/.test(hay)) {
@@ -205,14 +407,7 @@ export function inferQuickProfile(mod) {
 
   if (!isDict) {
     const features = new Set();
-    if (mod.hasStrongs || /\b(strong|str|\+s|\+str)\b/.test(nHay)) {
-      if (!/\b(nt|ugnt|gnt|na28|tr|byz)\b/.test(nHay)) features.add('strong_h');
-      if (!/\b(at|ot|bhs|wlc|wtt|lxx)\b/.test(nHay)) features.add('strong_g');
-      if (!features.size) {
-        features.add('strong_h');
-        features.add('strong_g');
-      }
-    }
+    if (mod.hasStrongs || /\b(strong|str|\+s|\+str)\b/.test(nHay)) features.add('strong');
     if (/\b(morph|morf|rmac|robinson|etcbc|shebanq|ugnt|bhs|wlc)\b/.test(nHay)) features.add('morph');
     if (/\b(interlinear|int|etcbc|shebanq)\b/.test(nHay)) features.add('interlinear');
     if (/\b(shebanq|etcbc)\b/.test(nHay)) features.add('shebanq');
@@ -222,11 +417,16 @@ export function inferQuickProfile(mod) {
     if (/\b(gk|hgk)\b/.test(nHay)) features.add('gk');
     if (/\b(fs|bullinger|figuras)\b/.test(nHay)) features.add('fs');
 
-    let scope = 'full';
+    if (/\b(bhs|wlc|wtt|oshb|tanakh|hebrew|hebraico|etcbc|shebanq)\b/.test(nHay)) features.add('hebrew');
+    if (/\b(ugnt|sblgnt|na28|na27|ubs[45]|byz|tr|lxx|septuagint|greek|grego)\b/.test(nHay)) features.add('greek');
+    if (/\b(aramaic|aramaico|targum)\b/.test(nHay)) features.add('aramaic');
+    if (/\b(peshitta|syriac|siriaco)\b/.test(nHay)) features.add('syriac');
+
+    let scope = 'at_nt';
     if (/\b(nt|ugnt|sblgnt|na28|na27|ubs[45]|byz|textus|novo testamento|new testament)\b/.test(nHay) && !/\b(at|ot|antigo)\b/.test(nHay)) {
       scope = 'nt';
     } else if (/\b(at|ot|bhs|wlc|wtt|oshb|lxx|septuagint|antigo testamento|old testament)\b/.test(nHay) && !/\b(nt|novo)\b/.test(nHay)) {
-      scope = 'ot';
+      scope = 'at';
     }
 
     return {
@@ -243,58 +443,56 @@ export function inferQuickProfile(mod) {
     };
   }
 
-  // Heurística para Dicionários
+  // Heurística para Dicionários (5 perfis oficiais)
   const keys = new Set();
   let profile = 'bible_dict';
 
   const compCat = classifyCompanionDictionary(mod);
-  if (compCat) {
-    profile = 'illustrated';
-    keys.add('verse_ref');
-    keys.add('word_pt');
-  } else if (mod.isInternalDictionary) {
-    profile = 'internal';
-    if (/\b(fs|figur)/.test(nHay)) keys.add('fs');
+  if (compCat || /\b(priberam|aurelio|houaiss|michaelis|dicio|webster|oxford|merriam|rae)\b/.test(nHay)) {
+    profile = 'dictionary';
+  } else if (/\b(encicloped|encycloped|isbe|champlin)\b/.test(nHay)) {
+    profile = 'encyclopedia';
+  }
+
+  if (/\b(morph|morf|rmac|robinson|gramat|grammar)\b/.test(nHay)) {
+    keys.add('morph');
+    profile = 'morphological';
   }
 
   if (mod.hasStrongs || /\b(strongs?|sec)\b/.test(nHay)) {
-    keys.add('strong_h');
-    keys.add('strong_g');
+    keys.add('strong');
     profile = 'lexicon';
   }
   if (/\btwot\b/.test(nHay)) {
     keys.add('twot');
-    keys.add('strong_h');
-    profile = 'theological';
+    keys.add('hebrew');
+    profile = 'lexicon';
   }
   if (/\bbdb\b/.test(nHay)) {
     keys.add('bdb');
-    keys.add('strong_h');
-    keys.add('lemma_heb');
+    keys.add('hebrew');
     profile = 'lexicon';
   }
   if (/\b(louw|nida)\b/.test(nHay)) {
     keys.add('louw_nida');
-    keys.add('lemma_grk');
+    keys.add('greek');
     profile = 'lexicon';
   }
   if (/\b(thayer|bdag|abbott|mounce|friberg|gingrich|lsj|liddell|greek|grego|rusconi|vine)\b/.test(nHay)) {
-    keys.add('lemma_grk');
-    if (/\b(strong|thayer|vine)\b/.test(nHay)) keys.add('strong_g');
+    keys.add('greek');
     profile = 'lexicon';
   }
-  if (/\b(gesenius|halot|hebrew|hebraico|kirst|aramaic|aramaico)\b/.test(nHay)) {
-    keys.add('lemma_heb');
-    if (/\b(strong|gesenius)\b/.test(nHay)) keys.add('strong_h');
+  if (/\b(gesenius|halot|hebrew|hebraico|kirst)\b/.test(nHay)) {
+    keys.add('hebrew');
     profile = 'lexicon';
   }
-  if (/\b(morph|morf|rmac|robinson|gramat|grammar)\b/.test(nHay)) {
-    if (/\b(heb|bhs|wlc|ot|at)\b/.test(nHay)) keys.add('morph_heb');
-    else keys.add('morph_grk');
-    profile = 'grammar';
+  if (/\b(aramaic|aramaico)\b/.test(nHay)) {
+    keys.add('aramaic');
+    profile = 'lexicon';
   }
-  if (/\b(priberam|aurelio|houaiss|michaelis|dicio|webster|oxford|merriam|rae)\b/.test(nHay)) {
-    profile = 'language_dict';
+  if (/\b(syriac|siriaco|peshitta)\b/.test(nHay)) {
+    keys.add('syriac');
+    profile = 'lexicon';
   }
   if (/\b(gk|hgk|goodrick|kohlenberger)\b/.test(nHay)) {
     keys.add('gk');
@@ -304,10 +502,11 @@ export function inferQuickProfile(mod) {
     keys.add('fs');
   }
 
+  // Chaves de idioma moderno: se o texto já é PT, não marca PT-BR
   if (!keys.size) {
-    if (lang === 'pt') keys.add('word_pt');
+    if (lang === 'en') keys.add('word_en');
     else if (lang === 'es') keys.add('word_es');
-    else if (lang === 'en') keys.add('word_en');
+    else if (lang && lang !== 'pt') keys.add('word_other');
   }
 
   return {
@@ -315,7 +514,7 @@ export function inferQuickProfile(mod) {
     path: mod.path,
     language: lang,
     profile,
-    keys: Array.from(keys),
+    keys: migrateDictKeys(Array.from(keys), lang),
     source: 'heuristic',
     manual: false,
     samples: [],
@@ -358,7 +557,6 @@ export function saveAutoModuleProfile(modulePath, detected, { forceOverwriteManu
   const existing = st.profiles[modulePath];
 
   if (existing && existing.manual && !forceOverwriteManual) {
-    // Preserva 100% das marcações manuais do usuário, atualizando apenas amostras e carimbo de varredura
     st.profiles[modulePath] = {
       ...existing,
       samples: Array.isArray(detected.samples) && detected.samples.length ? detected.samples.slice(0, 8) : (existing.samples || []),
@@ -368,81 +566,43 @@ export function saveAutoModuleProfile(modulePath, detected, { forceOverwriteManu
     return st.profiles[modulePath];
   }
 
-  const isDict = detected.kind === 'dictionary';
-  const cleanLang = VALID_LANG_IDS.has(detected.language) ? detected.language : '';
+  const normalized = normalizeStoredProfile({
+    ...detected,
+    path: modulePath,
+    source: 'auto',
+    manual: false,
+    scannedAt: Date.now(),
+    updatedAt: Date.now()
+  });
 
-  st.profiles[modulePath] = isDict
-    ? {
-        kind: 'dictionary',
-        path: modulePath,
-        language: cleanLang,
-        profile: VALID_DICT_PROFILE_IDS.has(detected.profile) ? detected.profile : 'bible_dict',
-        keys: Array.from(new Set((detected.keys || []).filter((k) => VALID_DICT_KEY_IDS.has(k)))),
-        source: 'auto',
-        manual: false,
-        samples: Array.isArray(detected.samples) ? detected.samples.slice(0, 8) : [],
-        scannedAt: Date.now(),
-        updatedAt: Date.now()
-      }
-    : {
-        kind: 'bible',
-        path: modulePath,
-        language: cleanLang,
-        scope: VALID_BIBLE_SCOPE_IDS.has(detected.scope) ? detected.scope : 'full',
-        features: Array.from(new Set((detected.features || []).filter((f) => VALID_BIBLE_FEAT_IDS.has(f)))),
-        source: 'auto',
-        manual: false,
-        samples: Array.isArray(detected.samples) ? detected.samples.slice(0, 8) : [],
-        scannedAt: Date.now(),
-        updatedAt: Date.now()
-      };
-
-  saveStore();
-  return st.profiles[modulePath];
+  if (normalized) {
+    st.profiles[modulePath] = normalized;
+    saveStore();
+  }
+  return normalized;
 }
 
 export function saveManualModuleProfile(mod, patch = {}) {
   if (!mod || !mod.path) return null;
   const st = loadStore();
   const current = getModuleProfile(mod) || inferQuickProfile(mod);
-  const isDict = current.kind === 'dictionary';
+  const nextLang = patch.language === '' ? '' : (VALID_LANG_IDS.has(patch.language) ? patch.language : current.language);
 
-  const cleanLang = patch.language === ''
-    ? ''
-    : (VALID_LANG_IDS.has(patch.language) ? patch.language : current.language);
+  const normalized = normalizeStoredProfile({
+    ...current,
+    ...patch,
+    path: mod.path,
+    language: nextLang,
+    source: 'manual',
+    manual: true,
+    updatedAt: Date.now()
+  });
 
-  st.profiles[mod.path] = isDict
-    ? {
-        kind: 'dictionary',
-        path: mod.path,
-        language: cleanLang,
-        profile: VALID_DICT_PROFILE_IDS.has(patch.profile) ? patch.profile : (current.profile || 'bible_dict'),
-        keys: Array.isArray(patch.keys)
-          ? Array.from(new Set(patch.keys.filter((k) => VALID_DICT_KEY_IDS.has(k))))
-          : (current.keys || []),
-        source: 'manual',
-        manual: true,
-        samples: Array.isArray(patch.samples) ? patch.samples.slice(0, 8) : (current.samples || []),
-        scannedAt: current.scannedAt || 0,
-        updatedAt: Date.now()
-      }
-    : {
-        kind: 'bible',
-        path: mod.path,
-        language: cleanLang,
-        scope: VALID_BIBLE_SCOPE_IDS.has(patch.scope) ? patch.scope : (current.scope || 'full'),
-        features: Array.isArray(patch.features)
-          ? Array.from(new Set(patch.features.filter((f) => VALID_BIBLE_FEAT_IDS.has(f))))
-          : (current.features || []),
-        source: 'manual',
-        manual: true,
-        samples: Array.isArray(patch.samples) ? patch.samples.slice(0, 8) : (current.samples || []),
-        scannedAt: current.scannedAt || 0,
-        updatedAt: Date.now()
-      };
-
-  saveStore();
-  return st.profiles[mod.path];
+  if (normalized) {
+    st.profiles[mod.path] = normalized;
+    saveStore();
+  }
+  return normalized;
 }
 
 export function clearManualOverride(modulePath) {
@@ -455,194 +615,182 @@ export function clearManualOverride(modulePath) {
 }
 
 // ============================================================================
-// PRIORIZAÇÃO DE DICIONÁRIOS POR TIPO DE CHAVE
+// ORDEM PADRÃO DAS ETIQUETAS (COR ÚNICA):
+// 1º Idioma principal -> 2º Idioma do lema/original -> demais etiquetas
 // ============================================================================
 
-export function getPriorityListForKey(keyType) {
-  const st = loadStore();
-  const list = st.priorities[keyType];
-  return Array.isArray(list) ? list.slice() : [];
-}
+export function buildOrderedModuleTagLabels(prof) {
+  if (!prof) return [];
+  const tags = [];
 
-export function setPriorityListForKey(keyType, paths) {
-  if (!keyType) return;
-  const st = loadStore();
-  st.priorities[keyType] = Array.from(new Set((Array.isArray(paths) ? paths : []).filter(Boolean)));
-  saveStore();
-}
+  // 1º: Idioma principal do texto
+  const langMeta = getLanguageMeta(prof.language);
+  tags.push(prof.language ? langMeta.label : 'Sem idioma');
 
-export function addPriorityItem(keyType, modulePath) {
-  if (!keyType || !modulePath) return;
-  const list = getPriorityListForKey(keyType);
-  if (!list.includes(modulePath)) {
-    list.push(modulePath);
-    setPriorityListForKey(keyType, list);
+  if (prof.kind === 'dictionary') {
+    const keys = Array.isArray(prof.keys) ? prof.keys : [];
+    // 2º: Idioma(s) do lema (sem o termo "lema")
+    for (const orig of ORIGINAL_LANGUAGES) {
+      if (keys.includes(orig.id)) tags.push(orig.label);
+    }
+    // 3º: Perfil da obra
+    if (prof.profile) {
+      tags.push(getDictProfileMeta(prof.profile).label);
+    }
+    // 4º: Demais chaves e catalogações (omitindo PT-BR quando idioma principal já é Português)
+    for (const kDef of DICT_KEYS) {
+      if (VALID_ORIG_IDS.has(kDef.id)) continue;
+      if (kDef.id === 'word_pt' && prof.language === 'pt') continue;
+      if (keys.includes(kDef.id)) tags.push(kDef.label);
+    }
+  } else {
+    const feats = Array.isArray(prof.features) ? prof.features : [];
+    // 2º: Idioma(s) original(is) embutido(s)
+    for (const orig of ORIGINAL_LANGUAGES) {
+      if (feats.includes(orig.id)) tags.push(orig.label);
+    }
+    // 3º: Escopo (AT+NT, AT, NT)
+    tags.push(getBibleScopeMeta(prof.scope).label);
+    // 4º: Demais recursos embutidos
+    for (const fDef of BIBLE_FEATURES) {
+      if (VALID_ORIG_IDS.has(fDef.id)) continue;
+      if (feats.includes(fDef.id)) tags.push(fDef.label);
+    }
   }
-}
 
-export function removePriorityItem(keyType, modulePath) {
-  if (!keyType || !modulePath) return;
-  const list = getPriorityListForKey(keyType).filter((p) => p !== modulePath);
-  setPriorityListForKey(keyType, list);
-}
+  if (prof.manual) {
+    tags.push('Manual');
+  }
 
-export function movePriorityItem(keyType, modulePath, delta) {
-  const list = getPriorityListForKey(keyType);
-  const idx = list.indexOf(modulePath);
-  if (idx < 0) return;
-  const nextIdx = Math.max(0, Math.min(list.length - 1, idx + Number(delta || 0)));
-  if (nextIdx === idx) return;
-  const [item] = list.splice(idx, 1);
-  list.splice(nextIdx, 0, item);
-  setPriorityListForKey(keyType, list);
-}
-
-export function sortDictionariesByPriority(dictionaries, keyType, { preferLanguage = '' } = {}) {
-  const list = Array.isArray(dictionaries) ? dictionaries.slice() : [];
-  const prioList = keyType ? getPriorityListForKey(keyType) : [];
-  const prioRank = new Map(prioList.map((p, i) => [p, i]));
-
-  return list.sort((a, b) => {
-    const ra = prioRank.has(a.path) ? prioRank.get(a.path) : 999999;
-    const rb = prioRank.has(b.path) ? prioRank.get(b.path) : 999999;
-    if (ra !== rb) return ra - rb;
-
-    if (preferLanguage) {
-      const pa = getModuleProfile(a);
-      const pb = getModuleProfile(b);
-      const la = pa && pa.language === preferLanguage ? 0 : 1;
-      const lb = pb && pb.language === preferLanguage ? 0 : 1;
-      if (la !== lb) return la - lb;
-    }
-
-    const favDiff = Number(Boolean(b.isFavorite)) - Number(Boolean(a.isFavorite));
-    if (favDiff !== 0) return favDiff;
-    return String(a.abbr || a.title || '').localeCompare(String(b.abbr || b.title || ''), 'pt-BR');
-  });
-}
-
-export function filterCompatibleDictionaries(dictionaries, keyType, { languageFilter = 'all' } = {}) {
-  const list = Array.isArray(dictionaries) ? dictionaries : [];
-  const filtered = list.filter((mod) => {
-    const prof = getModuleProfile(mod);
-    if (!prof) return false;
-    if (languageFilter && languageFilter !== 'all' && prof.language !== languageFilter) {
-      return false;
-    }
-    if (!keyType || keyType === 'all') return true;
-    return Array.isArray(prof.keys) && prof.keys.includes(keyType);
-  });
-  return sortDictionariesByPriority(filtered, keyType);
+  return tags;
 }
 
 // ============================================================================
-// BÍBLIAS DE APOIO LINGUÍSTICO (PONTE PARA BÍBLIAS SEM CÓDIGOS EMBUTIDOS)
+// DICIONÁRIOS PRINCIPAIS E SECUNDÁRIOS POR TIPO (CONFIGURAÇÕES GERAIS)
 // ============================================================================
 
-export function getLinguisticSupportSettings() {
+export function getAllRoutingPreferences() {
   const st = loadStore();
+  const out = {};
+  for (const cat of ROUTING_CATEGORIES) {
+    const rec = st.routing[cat.id];
+    out[cat.id] = {
+      primary: rec && typeof rec.primary === 'string' ? rec.primary : '',
+      secondary: rec && typeof rec.secondary === 'string' ? rec.secondary : ''
+    };
+  }
+  return out;
+}
+
+export function getRoutingPreference(categoryId) {
+  const st = loadStore();
+  const rec = st.routing[categoryId];
   return {
-    supportBibleOtPath: st.settings.supportBibleOtPath || '',
-    supportBibleNtPath: st.settings.supportBibleNtPath || ''
+    primary: rec && typeof rec.primary === 'string' ? rec.primary : '',
+    secondary: rec && typeof rec.secondary === 'string' ? rec.secondary : ''
   };
 }
 
-export function setLinguisticSupportSettings({ supportBibleOtPath, supportBibleNtPath } = {}) {
+export function setRoutingPreference(categoryId, { primary, secondary } = {}) {
+  if (!VALID_ROUTING_IDS.has(categoryId)) return;
   const st = loadStore();
-  if (typeof supportBibleOtPath === 'string') st.settings.supportBibleOtPath = supportBibleOtPath;
-  if (typeof supportBibleNtPath === 'string') st.settings.supportBibleNtPath = supportBibleNtPath;
+  const prev = getRoutingPreference(categoryId);
+  const nextPrimary = typeof primary === 'string' ? primary : prev.primary;
+  let nextSecondary = typeof secondary === 'string' ? secondary : prev.secondary;
+  if (nextSecondary && nextSecondary === nextPrimary) {
+    nextSecondary = '';
+  }
+  st.routing[categoryId] = {
+    primary: nextPrimary,
+    secondary: nextSecondary
+  };
   saveStore();
 }
 
-export function resolveSupportBibleForBook(bookId, bibles = [], excludePath = '') {
-  const list = Array.isArray(bibles) ? bibles : [];
-  if (!list.length) return null;
+export function doesDictionaryMatchRoutingCategory(mod, categoryId) {
+  const cat = ROUTING_CATEGORIES.find((c) => c.id === categoryId);
+  if (!cat || !mod) return false;
+  const prof = getModuleProfile(mod);
+  if (!prof) return false;
 
-  const isOt = Number(bookId) <= 39;
-  const cfg = getLinguisticSupportSettings();
-  const wantedPath = isOt ? cfg.supportBibleOtPath : cfg.supportBibleNtPath;
+  if (Array.isArray(cat.matchKeys) && Array.isArray(prof.keys)) {
+    if (cat.matchKeys.some((k) => prof.keys.includes(k))) {
+      // Para categorias específicas de catálogo (louw_nida, twot, bdb, gk, fs), exige a chave
+      if (['louw_nida', 'twot', 'bdb', 'gk', 'fs'].includes(categoryId)) return true;
+      if (categoryId === 'morphological' && prof.keys.includes('morph')) return true;
+      if (categoryId === 'lexicon') return true;
+    }
+  }
+  if (['louw_nida', 'twot', 'bdb', 'gk', 'fs'].includes(categoryId)) {
+    return false;
+  }
+  return Array.isArray(cat.matchProfiles) && cat.matchProfiles.includes(prof.profile);
+}
 
-  if (wantedPath && wantedPath !== excludePath) {
-    const explicit = list.find((b) => b.path === wantedPath);
-    if (explicit) return explicit;
+/**
+ * Determina a cadeia de categorias de roteamento para um termo clicado na Bíblia.
+ */
+export function resolveRoutingChainForTerm(rawTerm, { moduleHint = '' } = {}) {
+  const term = String(rawTerm || '').trim();
+  const hint = String(moduleHint || '').trim().toLowerCase();
+
+  if (hint === 'fs' || /^FS\d+/i.test(term)) return ['fs', 'bible_dict', 'dictionary'];
+  if (hint === 'morph') return ['morphological', 'lexicon'];
+  if (hint === 'louw' || /^\d{1,3}\.\d{1,3}[a-z]?$/i.test(term)) return ['louw_nida', 'lexicon'];
+  if (hint === 'twot') return ['twot', 'lexicon', 'bible_dict'];
+  if (hint === 'bdb') return ['bdb', 'lexicon'];
+  if (hint === 'gk') return ['gk', 'lexicon'];
+  if (hint === 'strong' || /^[GH]\s*0*\d+[a-z]?$/i.test(term)) return ['lexicon'];
+  if (RE_HEBREW.test(term) || RE_GREEK.test(term) || RE_SYRIAC.test(term)) return ['lexicon'];
+  if (hint === 'person' || hint === 'bible_dict') return ['bible_dict', 'encyclopedia', 'dictionary'];
+  if (hint === 'encyclopedia') return ['encyclopedia', 'bible_dict', 'dictionary'];
+
+  // Palavra comum clicada na Bíblia: Dicionário -> Dicionário Bíblico -> Enciclopédia -> Léxico
+  return ['dictionary', 'bible_dict', 'encyclopedia', 'lexicon'];
+}
+
+/**
+ * Retorna a lista ordenada de caminhos prioritários (Principal -> Secundário)
+ * para tentar antes do fallback geral em qualquer dicionário que possuir o termo.
+ */
+export function getPreferredDictionaryPathsForLookup(dictionaries, rawTerm, { moduleHint = '' } = {}) {
+  const mods = Array.isArray(dictionaries) ? dictionaries : [];
+  if (!mods.length) return [];
+
+  const validPaths = new Set(mods.map((m) => m && m.path).filter(Boolean));
+  const chain = resolveRoutingChainForTerm(rawTerm, { moduleHint });
+  const ordered = [];
+  const seen = new Set();
+
+  const pushIfValid = (p) => {
+    if (!p || seen.has(p) || !validPaths.has(p)) return;
+    seen.add(p);
+    ordered.push(p);
+  };
+
+  for (const catId of chain) {
+    const pref = getRoutingPreference(catId);
+    pushIfValid(pref.primary);
+    pushIfValid(pref.secondary);
   }
 
-  // Fallback inteligente: escolhe automaticamente uma Bíblia compatível com o testamento que tenha Strong/Morfologia
-  const scored = list
-    .filter((b) => b.path !== excludePath)
-    .map((b) => {
-      const p = getModuleProfile(b);
-      if (!p) return { mod: b, score: -1 };
-      if (isOt && p.scope === 'nt') return { mod: b, score: -1 };
-      if (!isOt && p.scope === 'ot') return { mod: b, score: -1 };
-      const feats = new Set(p.features || []);
-      let score = 0;
-      if (isOt && feats.has('strong_h')) score += 40;
-      if (!isOt && feats.has('strong_g')) score += 40;
-      if (feats.has('morph')) score += 20;
-      if (feats.has('interlinear')) score += 15;
-      if (feats.has('lemma')) score += 10;
-      if (b.isFavorite) score += 8;
-      if (p.language === 'pt') score += 5;
-      return { mod: b, score };
-    })
-    .filter((x) => x.score > 0)
-    .sort((a, b) => b.score - a.score);
-
-  return scored.length ? scored[0].mod : null;
+  return ordered;
 }
 
 // ============================================================================
-// CONJUNTOS SALVOS (PRESETS DE EXEGESE)
+// METADADOS AUXILIARES
 // ============================================================================
-
-export function listExegesisPresets() {
-  const st = loadStore();
-  return st.presets.slice().sort((a, b) => (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0));
-}
-
-export function saveExegesisPreset(preset) {
-  if (!preset || !String(preset.name || '').trim()) return null;
-  const st = loadStore();
-  const id = preset.id || `exg_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
-  const record = {
-    id,
-    name: String(preset.name).trim().slice(0, 64),
-    biblePath: String(preset.biblePath || ''),
-    supportBibleOtPath: String(preset.supportBibleOtPath || ''),
-    supportBibleNtPath: String(preset.supportBibleNtPath || ''),
-    dictPaths: Array.from(new Set((Array.isArray(preset.dictPaths) ? preset.dictPaths : []).filter(Boolean))),
-    dictLanguageFilter: String(preset.dictLanguageFilter || 'all'),
-    layoutMode: String(preset.layoutMode || 'auto'),
-    swapped: Boolean(preset.swapped),
-    updatedAt: Date.now()
-  };
-
-  const idx = st.presets.findIndex((p) => p.id === id);
-  if (idx >= 0) st.presets[idx] = record;
-  else st.presets.unshift(record);
-
-  saveStore();
-  return record;
-}
-
-export function deleteExegesisPreset(presetId) {
-  if (!presetId) return;
-  const st = loadStore();
-  st.presets = st.presets.filter((p) => p.id !== presetId);
-  saveStore();
-}
 
 export function getLanguageMeta(langId) {
   return CONTENT_LANGUAGES.find((l) => l.id === langId) || { id: '', label: 'Não definido', shortLabel: '?' };
 }
 
 export function getBibleFeatureMeta(featId) {
-  return BIBLE_FEATURES.find((f) => f.id === featId) || { id: featId, label: featId, shortLabel: featId };
+  return BIBLE_FEATURES.find((f) => f.id === featId) || { id: featId, label: featId };
 }
 
 export function getDictKeyMeta(keyId) {
-  return DICT_KEYS.find((k) => k.id === keyId) || { id: keyId, label: keyId, shortLabel: keyId };
+  return DICT_KEYS.find((k) => k.id === keyId) || { id: keyId, label: keyId };
 }
 
 export function getDictProfileMeta(profileId) {
