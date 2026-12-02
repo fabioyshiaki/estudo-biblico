@@ -43,6 +43,7 @@ import {
   normalizeFsCode
 } from '../formats/fs-internal-lookup.js';
 import { openModalShell, closeModal } from './nav-modal.js';
+import { openStudyNotesModal } from './study-notes-modal.js';
 
 const SHORT_BOOK_ABBR = [
   '',
@@ -74,6 +75,7 @@ let callbacks = {
 };
 
 let currentVerses = [];
+let currentChapterStudyNotes = [];
 let currentCompanionMap = new Map();
 let currentMapMarkers = new Map();
 let currentPeopleMap = new Map();
@@ -155,10 +157,84 @@ function getPreferredBibleLabel(bible) {
     : (bible.abbr || bible.title || bible.fileName || 'Sem Bíblia');
 }
 
+function navigateToVerseRef({ book, chapter, verse = 1 } = {}) {
+  closeWordActionPopover();
+  const curState = store.getState();
+  const targetBook = Number(book) || curState.book;
+  const targetChap = Number(chapter) || 1;
+  const targetVer = Number(verse) || 1;
+
+  if (
+    Number(curState.book) === targetBook &&
+    Number(curState.chapter) === targetChap
+  ) {
+    renderReader({ resetScroll: false, scrollToVerse: targetVer });
+  } else {
+    store.setLocation(targetBook, targetChap, targetVer);
+    renderReader({ resetScroll: false, scrollToVerse: targetVer });
+  }
+}
+
+function buildChapterStudyBarHtml(chapterNotes) {
+  if (!Array.isArray(chapterNotes) || !chapterNotes.length) return '';
+
+  const chipsHtml = chapterNotes.map((note) => (
+    `<button type="button" class="sn-chip sn-chip--chapter" data-sn-chapter-idx="${Number(note.idx)}">` +
+      `${escapeHtml(note.label || 'Recurso')}` +
+    '</button>'
+  )).join('');
+
+  return (
+    '<div class="chapter-study-bar">' +
+      '<div class="chapter-study-label">Recursos do Capítulo</div>' +
+      `<div class="chapter-study-list">${chipsHtml}</div>` +
+    '</div>'
+  );
+}
+
+function buildVerseStudyTrayHtml(verseNum, trayNotes) {
+  if (!Array.isArray(trayNotes) || !trayNotes.length) return '';
+
+  const chipsHtml = trayNotes.map((note) => {
+    const catCls = escapeHtml(note.category || 'note');
+    return (
+      `<button type="button" class="sn-chip sn-chip--${catCls}" ` +
+      `data-sn-verse="${Number(verseNum)}" data-sn-idx="${Number(note.idx)}">` +
+        `${escapeHtml(note.label || 'Nota')}` +
+      '</button>'
+    );
+  }).join('');
+
+  return `<div class="verse-study-tray">${chipsHtml}</div>`;
+}
+
 function extractPlainVerseText(verseObj) {
   if (!verseObj) return '';
   const rawHtml = String(verseObj.html || '').trim();
   if (!rawHtml) return '';
+
+  // Se for módulo multi-versão (.mv-stack), extrai texto limpo da primeira versão exibida
+  if (rawHtml.includes('mv-stack') && typeof document !== 'undefined') {
+    const tpl = document.createElement('template');
+    tpl.innerHTML = rawHtml;
+    const firstBody = tpl.content.querySelector('.mv-body');
+    if (firstBody) {
+      const wsWords = Array.from(firstBody.querySelectorAll('.ws-orig'))
+        .map((el) => String(el.textContent || '').trim())
+        .filter(Boolean);
+      if (wsWords.length) {
+        return wsWords.join(' ').replace(/\s+([,.;:!?])/g, '$1').trim();
+      }
+      const clone = firstBody.cloneNode(true);
+      clone.querySelectorAll('.v-fn-btn, sup, [data-strong], [data-morph], [data-lemma-lookup]')
+        .forEach((el) => el.remove());
+      const cleanMv = String(clone.textContent || '')
+        .replace(/\s+([,.;:!?])/g, '$1')
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (cleanMv) return cleanMv;
+    }
+  }
 
   // Se for Bíblia padrão renderizada em pilhas verticais (.ws-block), extrai somente as palavras base
   if (rawHtml.includes('ws-block')) {
@@ -368,18 +444,60 @@ export function initReaderView(opts = {}) {
 
     const handledIntro = handleBookIntroClick(ev.target, {
       onNavigateChapterVerse: ({ chapter: targetChap, verse: targetVer }) => {
-        closeWordActionPopover();
         const curState = store.getState();
-        if (Number(curState.chapter) === Number(targetChap)) {
-          renderReader({ resetScroll: false, scrollToVerse: targetVer });
-        } else {
-          store.setLocation(curState.book, targetChap, targetVer);
-          renderReader({ resetScroll: false, scrollToVerse: targetVer });
-        }
+        navigateToVerseRef({
+          book: curState.book,
+          chapter: targetChap,
+          verse: targetVer
+        });
       }
     });
     if (handledIntro) {
       ev.stopPropagation();
+      return;
+    }
+
+    // Recursos embutidos da Barra do Capítulo (ÍNDICE, NOTAS INTRODUTÓRIAS, Cadeia Alfabética)
+    const chStudyBtn = ev.target.closest('[data-sn-chapter-idx]');
+    if (chStudyBtn) {
+      ev.stopPropagation();
+      closeWordActionPopover();
+      const chIdx = Number(chStudyBtn.dataset.snChapterIdx);
+      if (currentChapterStudyNotes.length) {
+        const curState = store.getState();
+        const refLabel = formatReference(curState.book, curState.chapter);
+        openStudyNotesModal({
+          title: `Recursos — ${refLabel}`,
+          notes: currentChapterStudyNotes,
+          initialNoteIdx: chIdx,
+          onNavigateRef: navigateToVerseRef,
+          onLookupDictionary: (term, lookupOpts) => callbacks.onLookupDictionary(term, lookupOpts)
+        });
+      }
+      return;
+    }
+
+    // Comentários embutidos da Bandeja do Versículo (BTC, UTSK, TCR, TSKE, CECB, Sermões)
+    const verseStudyBtn = ev.target.closest('[data-sn-verse]');
+    if (verseStudyBtn) {
+      ev.stopPropagation();
+      closeWordActionPopover();
+      const vNum = Number(verseStudyBtn.dataset.snVerse);
+      const noteIdx = Number(verseStudyBtn.dataset.snIdx);
+      const verseObj = currentVerses.find((v) => v.verse === vNum);
+      const trayNotes = Array.isArray(verseObj && verseObj.studyNotes)
+        ? verseObj.studyNotes.filter((n) => n.placement === 'tray')
+        : [];
+      if (trayNotes.length) {
+        const refLabel = formatReference(verseObj.book, verseObj.chapter, verseObj.verse);
+        openStudyNotesModal({
+          title: `Comentários — ${refLabel}`,
+          notes: trayNotes,
+          initialNoteIdx: noteIdx,
+          onNavigateRef: navigateToVerseRef,
+          onLookupDictionary: (term, lookupOpts) => callbacks.onLookupDictionary(term, lookupOpts)
+        });
+      }
       return;
     }
 
@@ -862,6 +980,7 @@ function renderEmptyState({ title, message, primaryLabel, primaryAction, seconda
   if (!container) return;
   container.classList.remove('has-interlinear');
   currentVerses = [];
+  currentChapterStudyNotes = [];
   currentCompanionMap = new Map();
   currentMapMarkers = new Map();
   currentPeopleMap = new Map();
@@ -955,6 +1074,7 @@ export async function renderReader({ resetScroll = true, restoreScrollTop = null
     }
 
     const prefs = store.getPrefs();
+    const showStudyNotes = prefs.showFootnotes !== false;
     const [verses, companionMap, peopleMap, eventsMap, xrefsMap] = await Promise.all([
       adapter.getChapterVerses(bible.path, targetBook, targetChapter, {
         showStrongs: Boolean(prefs.showStrongs),
@@ -963,7 +1083,7 @@ export async function renderReader({ resetScroll = true, restoreScrollTop = null
         showTranslit: prefs.showTranslit !== false,
         showGloss: prefs.showGloss !== false,
         showLexCodes: prefs.showLexCodes !== false,
-        showFootnotes: prefs.showFootnotes !== false
+        showFootnotes: showStudyNotes
       }),
       loadCompanionRefsForChapter(store.getDictionaries(), targetBook, targetChapter)
         .catch(() => new Map()),
@@ -1014,6 +1134,24 @@ export async function renderReader({ resetScroll = true, restoreScrollTop = null
     currentEventsMap = eventsMap || new Map();
     currentXrefsMap = xrefsMap || new Map();
 
+    // Reúne os recursos de capítulo (ÍNDICE, NOTAS INTRODUTÓRIAS, Temas Bíblicos) no topo
+    const chapterStudyNotes = [];
+    if (showStudyNotes) {
+      for (const v of verses) {
+        const list = Array.isArray(v.studyNotes) ? v.studyNotes : [];
+        for (const n of list) {
+          if (n.placement === 'chapter') {
+            chapterStudyNotes.push({
+              ...n,
+              verse: v.verse,
+              idx: chapterStudyNotes.length
+            });
+          }
+        }
+      }
+    }
+    currentChapterStudyNotes = chapterStudyNotes;
+
     const hasInterlinear = verses.some((v) => v.html.includes('il-block'));
     const parts = [];
     parts.push(`
@@ -1021,6 +1159,7 @@ export async function renderReader({ resetScroll = true, restoreScrollTop = null
         <h1 class="chapter-title">${escapeHtml(getBookName(targetBook))} ${targetChapter}</h1>
       </header>
       ${buildBookIntroCardHtml(targetBook, targetChapter)}
+      ${buildChapterStudyBarHtml(currentChapterStudyNotes)}
       <div class="verse-list">
     `);
 
@@ -1032,13 +1171,16 @@ export async function renderReader({ resetScroll = true, restoreScrollTop = null
       }
       const isInterlinear = v.html.includes('il-block');
       const isQInterlinear = v.html.includes('il-q-flow');
+      const hasMultiVersion = v.html.includes('mv-stack');
       const hasBlockContent =
         isInterlinear ||
+        hasMultiVersion ||
         v.html.includes('v-rtl') ||
         v.html.includes('v-parallel-sep') ||
         v.html.includes('ucrt-');
       const hasRtlContent =
         !isInterlinear &&
+        !hasMultiVersion &&
         v.html.includes('v-rtl') &&
         !v.html.includes('v-ltr');
 
@@ -1060,6 +1202,10 @@ export async function renderReader({ resetScroll = true, restoreScrollTop = null
       const peopleBtnHtml = buildVersePeopleBtnHtml(v.verse, versePeople);
       const verseEvents = currentEventsMap.get(v.verse) || [];
       const eventBtnHtml = buildVerseEventsBtnHtml(v.verse, verseEvents);
+      const verseTrayNotes = showStudyNotes && Array.isArray(v.studyNotes)
+        ? v.studyNotes.filter((n) => n.placement === 'tray')
+        : [];
+      const studyTrayHtml = buildVerseStudyTrayHtml(v.verse, verseTrayNotes);
 
       parts.push(
         `<div class="${itemClasses}" data-book="${v.book}" data-chapter="${v.chapter}" data-verse="${v.verse}">` +
@@ -1070,6 +1216,7 @@ export async function renderReader({ resetScroll = true, restoreScrollTop = null
           mapPinHtml +
           peopleBtnHtml +
           eventBtnHtml +
+          studyTrayHtml +
         '</div>'
       );
     }
