@@ -40,6 +40,7 @@ import {
   buildKindTabsHtml,
   buildUnifiedFiltersHtml
 } from './unified-search-config.js';
+import { renderUiIcon } from './ui-icons.js';
 
 const RENDER_CHUNK = 80;
 
@@ -286,6 +287,10 @@ export function openUnifiedSearchModal({
       if (auxDrawerMode) {
         auxDrawerMode = '';
         renderAuxDrawer();
+      } else if (selectionMode) {
+        selectionMode = false;
+        checkedKeys.clear();
+        renderResults({ resetList: true });
       } else if (!docked) {
         cleanupAndClose();
       }
@@ -383,6 +388,48 @@ export function openUnifiedSearchModal({
     return list;
   }
 
+  async function copySelectedOrVisibleItems() {
+    const filtered = getFilteredItems();
+    if (!filtered.length) return;
+
+    const selectedList = checkedKeys.size > 0
+      ? filtered.filter((it) => checkedKeys.has(getItemKey(it)))
+      : filtered.slice(0, 120);
+
+    const meta = SEARCH_KIND_META[activeKind];
+    const showMod = isMultiModuleTarget();
+
+    const text = selectedList.map((it) => {
+      const modTag = showMod && it.module ? ` (${getPreferredLabelForModule(it.module, meta.singular)})` : '';
+      const blockTag = activeKind === 'commentary' && it.badge ? ` [${it.badge}]` : '';
+      const bodyTxt = it.plainText ? ` — ${it.plainText}` : '';
+      return `${it.refLabel}${blockTag}${modTag}${bodyTxt}`;
+    }).join('\n');
+
+    const ok = await copyTextSafe(text);
+    eventBus.emit(
+      EVENTS.TOAST,
+      ok
+        ? `${selectedList.length} item(ns) copiado(s).`
+        : 'Não foi possível copiar os resultados.'
+    );
+  }
+
+  function openSelectedOrFocusedItem() {
+    const filtered = getFilteredItems();
+    if (!filtered.length) return;
+
+    let chosen = null;
+    if (checkedKeys.size > 0) {
+      chosen = filtered.find((it) => checkedKeys.has(getItemKey(it))) || null;
+    }
+    if (!chosen && focusedIdx >= 0 && focusedIdx < filtered.length) {
+      chosen = filtered[focusedIdx];
+    }
+    if (!chosen) chosen = filtered[0];
+    openItem(chosen);
+  }
+
   function switchKind(nextKind) {
     const targetKind = normalizeSearchKind(nextKind);
     if (targetKind === activeKind) return;
@@ -466,16 +513,17 @@ export function openUnifiedSearchModal({
 
   function renderActiveSummaryBar() {
     const bar = document.getElementById('ms-active-summary-bar');
-    if (!bar) return;
+    const countDot = document.getElementById('ms-filter-count-dot');
+    const tags = getActiveFilterSummaryTags(activeKind, opts);
 
-    if (!filtersCollapsed) {
-      bar.classList.add('hidden');
-      bar.innerHTML = '';
-      return;
+    if (countDot) {
+      countDot.textContent = String(tags.length);
+      countDot.classList.toggle('hidden', tags.length === 0);
     }
 
-    const tags = getActiveFilterSummaryTags(activeKind, opts);
-    if (!tags.length) {
+    if (!bar) return;
+
+    if (!filtersCollapsed || !tags.length) {
       bar.classList.add('hidden');
       bar.innerHTML = '';
       return;
@@ -499,15 +547,16 @@ export function openUnifiedSearchModal({
   function renderFiltersPanel() {
     const panel = document.getElementById('ms-filters-panel');
     const collapseBtn = document.getElementById('ms-btn-collapse');
-    const footFilterBtn = document.getElementById('ms-foot-filters');
     const titleEl = document.getElementById('ms-header-title');
 
     const mods = getKindModules();
     if (titleEl) {
       titleEl.textContent = getHeaderTitleForSearch(activeKind, targetVal, mods, getKindActiveModule());
     }
-    if (collapseBtn) collapseBtn.innerHTML = filtersCollapsed ? '+' : '&minus;';
-    if (footFilterBtn) footFilterBtn.classList.toggle('is-active', !filtersCollapsed);
+    if (collapseBtn) {
+      collapseBtn.classList.toggle('is-active', !filtersCollapsed);
+      collapseBtn.setAttribute('aria-expanded', String(!filtersCollapsed));
+    }
     if (!panel) return;
 
     panel.classList.toggle('hidden', filtersCollapsed);
@@ -524,8 +573,13 @@ export function openUnifiedSearchModal({
 
   function renderAuxDrawer() {
     const drawer = document.getElementById('ms-aux-drawer');
-    const refineBtn = document.getElementById('ms-foot-refine');
-    if (refineBtn) refineBtn.classList.toggle('is-active', auxDrawerMode === 'refine' || Boolean(refineQuery));
+    const histBtn = document.getElementById('ms-btn-history');
+    const menuBtn = document.getElementById('ms-btn-menu');
+    const refineActBtn = document.getElementById('ms-act-refine');
+
+    if (histBtn) histBtn.classList.toggle('is-active', auxDrawerMode === 'history');
+    if (menuBtn) menuBtn.classList.toggle('is-active', auxDrawerMode === 'menu');
+    if (refineActBtn) refineActBtn.classList.toggle('is-active', auxDrawerMode === 'refine' || Boolean(refineQuery));
     if (!drawer) return;
 
     if (!auxDrawerMode) {
@@ -539,13 +593,13 @@ export function openUnifiedSearchModal({
     if (auxDrawerMode === 'history') {
       const hist = loadUnifiedHistory(activeKind);
       if (!hist.length) {
-        drawer.innerHTML = `<div class="ms-status-note" style="margin:0;">Nenhuma pesquisa recente em ${escapeHtml(SEARCH_KIND_META[activeKind].plural)}.</div>`;
+        drawer.innerHTML = `<div class="ms-status-note">Nenhuma pesquisa recente em ${escapeHtml(SEARCH_KIND_META[activeKind].plural)}.</div>`;
         return;
       }
       drawer.innerHTML = `
         <div class="ms-aux-row">
           ${hist.map((h) => `<button type="button" class="ms-aux-chip" data-ms-hist="${escapeHtml(h)}">${escapeHtml(h)}</button>`).join('')}
-          <button type="button" class="ms-aux-chip" id="ms-hist-clear" style="color:var(--ms-muted);">Limpar histórico</button>
+          <button type="button" class="ms-aux-chip" id="ms-hist-clear">Limpar histórico</button>
         </div>
       `;
       drawer.querySelectorAll('[data-ms-hist]').forEach((btn) => {
@@ -566,17 +620,18 @@ export function openUnifiedSearchModal({
 
     if (auxDrawerMode === 'refine') {
       drawer.innerHTML = `
-        <div class="ms-field-inline" style="align-items:center;">
-          <span class="ms-field-label" style="padding:0;">Filtrar resultados</span>
+        <div class="ms-aux-row">
           <input
             type="search"
             class="ms-line-input"
             id="ms-refine-input"
             value="${escapeHtml(refineQuery)}"
-            placeholder="Digite para filtrar os resultados listados..."
+            placeholder="Filtrar dentro dos resultados exibidos..."
             autocomplete="off"
+            style="flex:1 1 220px;"
           />
           <button type="button" class="ms-aux-chip" id="ms-refine-clear">Limpar</button>
+          <button type="button" class="ms-aux-chip" id="ms-refine-close">Fechar</button>
         </div>
       `;
       const refInput = drawer.querySelector('#ms-refine-input');
@@ -593,6 +648,10 @@ export function openUnifiedSearchModal({
         persistSessionSnapshot();
         renderResults({ resetList: true });
       });
+      drawer.querySelector('#ms-refine-close')?.addEventListener('click', () => {
+        auxDrawerMode = '';
+        renderAuxDrawer();
+      });
       refInput?.focus();
       return;
     }
@@ -600,10 +659,10 @@ export function openUnifiedSearchModal({
     if (auxDrawerMode === 'menu') {
       drawer.innerHTML = `
         <div class="ms-aux-row">
-          <button type="button" class="ms-aux-chip" id="ms-menu-reset">Restaurar padrões</button>
+          <button type="button" class="ms-aux-chip" id="ms-menu-reset">Restaurar filtros</button>
           <button type="button" class="ms-aux-chip" id="ms-menu-clear-res">Limpar resultados</button>
           <button type="button" class="ms-aux-chip" id="ms-menu-sources">Fontes (${escapeHtml(SEARCH_KIND_META[activeKind].plural)})</button>
-          <button type="button" class="ms-aux-chip" id="ms-menu-logs">Abrir Logs</button>
+          <button type="button" class="ms-aux-chip" id="ms-menu-logs">Logs de diagnóstico</button>
         </div>
       `;
       drawer.querySelector('#ms-menu-reset')?.addEventListener('click', () => {
@@ -619,6 +678,7 @@ export function openUnifiedSearchModal({
         selectedGroupVal = '';
         refineQuery = '';
         focusedIdx = -1;
+        selectionMode = false;
         checkedKeys.clear();
         sessionByKind[activeKind] = createEmptySession();
         persistSessionSnapshot();
@@ -670,7 +730,7 @@ export function openUnifiedSearchModal({
     }
 
     const toggleModeChip = (hasBooks && hasModules)
-      ? `<button type="button" class="ms-book-chip" id="ms-toggle-group-mode" style="border-style:dashed;">${groupMode === 'book' ? 'Por módulo' : 'Por livro'}</button>`
+      ? `<button type="button" class="ms-book-chip" id="ms-toggle-group-mode">${groupMode === 'book' ? 'Agrupar por módulo' : 'Agrupar por livro'}</button>`
       : '';
 
     const chipsHtml = groupMode === 'module'
@@ -713,47 +773,79 @@ export function openUnifiedSearchModal({
     });
   }
 
-  function syncBottomBarState() {
+  function syncSelectionBar() {
+    const bar = document.getElementById('ms-selection-bar');
+    if (!bar) return;
+
+    if (isSearching) {
+      bar.classList.remove('hidden');
+      bar.innerHTML = `
+        <div class="ms-sel-group">
+          <span class="ms-status-note">Pesquisa em andamento...</span>
+        </div>
+        <div class="ms-sel-group">
+          <button type="button" class="ms-res-act-btn" id="ms-sel-stop">Parar pesquisa</button>
+        </div>
+      `;
+      bar.querySelector('#ms-sel-stop')?.addEventListener('click', () => {
+        abortOngoing();
+        isSearching = false;
+        statusText = 'Pesquisa cancelada.';
+        renderGroupBar();
+        renderResults({ resetList: true });
+      });
+      return;
+    }
+
     const filtered = getFilteredItems();
-    const hasItems = filtered.length > 0 && !isSearching;
-
-    const compactBtn = document.getElementById('ms-foot-compact');
-    const selAllBtn = document.getElementById('ms-foot-select-all');
-    const copyBtn = document.getElementById('ms-foot-copy');
-    const openBtn = document.getElementById('ms-foot-open');
-    const upBtn = document.getElementById('ms-foot-up');
-    const downBtn = document.getElementById('ms-foot-down');
-    const selBtn = document.getElementById('ms-foot-selection');
-    const cancelBtn = document.getElementById('ms-foot-cancel');
-
-    if (compactBtn) compactBtn.classList.toggle('is-active', compactView);
-    if (selAllBtn) selAllBtn.disabled = !hasItems;
-    if (copyBtn) copyBtn.disabled = !hasItems;
-
-    const hasChecked = checkedKeys.size > 0;
-    const canOpen = hasItems && (hasChecked || (focusedIdx >= 0 && focusedIdx < filtered.length));
-    if (openBtn) {
-      openBtn.disabled = !canOpen;
-      openBtn.textContent = hasChecked ? `Abrir (${checkedKeys.size})` : 'Abrir Seleção';
+    if (!selectionMode || !filtered.length) {
+      bar.classList.add('hidden');
+      bar.innerHTML = '';
+      return;
     }
-    if (upBtn) upBtn.disabled = !hasItems || focusedIdx <= 0;
-    if (downBtn) downBtn.disabled = !hasItems || focusedIdx >= filtered.length - 1;
-    if (selBtn) {
-      selBtn.classList.toggle('is-active', selectionMode);
-      selBtn.disabled = !hasItems;
-    }
-    if (cancelBtn) {
-      if (isSearching) {
-        cancelBtn.textContent = 'Parar';
-        cancelBtn.disabled = false;
-      } else if (docked) {
-        cancelBtn.textContent = 'Limpar';
-        cancelBtn.disabled = !searchResult && !queryText.trim();
+
+    const allSelected = filtered.every((it) => checkedKeys.has(getItemKey(it)));
+    const selCount = checkedKeys.size;
+
+    bar.classList.remove('hidden');
+    bar.innerHTML = `
+      <div class="ms-sel-group">
+        <button type="button" class="ms-res-act-btn" id="ms-sel-all">${allSelected ? 'Desmarcar' : 'Todos'}</button>
+        <button type="button" class="ms-res-act-btn" id="ms-sel-copy">${selCount > 0 ? `Copiar (${selCount})` : 'Copiar'}</button>
+        <button type="button" class="ms-res-act-btn is-active" id="ms-sel-open">${selCount > 0 ? `Abrir (${selCount})` : 'Abrir'}</button>
+      </div>
+      <div class="ms-sel-group">
+        <button type="button" class="ms-res-act-btn" id="ms-sel-prev"${focusedIdx <= 0 ? ' disabled' : ''}>&lsaquo; Ant.</button>
+        <button type="button" class="ms-res-act-btn" id="ms-sel-next"${focusedIdx >= filtered.length - 1 ? ' disabled' : ''}>Próx. &rsaquo;</button>
+        <button type="button" class="ms-res-act-btn" id="ms-sel-exit">Concluir</button>
+      </div>
+    `;
+
+    bar.querySelector('#ms-sel-all')?.addEventListener('click', () => {
+      if (allSelected) {
+        checkedKeys.clear();
       } else {
-        cancelBtn.textContent = 'Cancelar';
-        cancelBtn.disabled = false;
+        for (const it of filtered) checkedKeys.add(getItemKey(it));
       }
-    }
+      renderResults({ resetList: true });
+    });
+
+    bar.querySelector('#ms-sel-copy')?.addEventListener('click', () => {
+      copySelectedOrVisibleItems();
+    });
+
+    bar.querySelector('#ms-sel-open')?.addEventListener('click', () => {
+      openSelectedOrFocusedItem();
+    });
+
+    bar.querySelector('#ms-sel-prev')?.addEventListener('click', () => moveFocus(-1));
+    bar.querySelector('#ms-sel-next')?.addEventListener('click', () => moveFocus(1));
+
+    bar.querySelector('#ms-sel-exit')?.addEventListener('click', () => {
+      selectionMode = false;
+      checkedKeys.clear();
+      renderResults({ resetList: true });
+    });
   }
 
   function buildRowHtml(item, idx) {
@@ -806,6 +898,30 @@ export function openUnifiedSearchModal({
     );
   }
 
+  function bindResultsToolbarEvents(container) {
+    container.querySelector('#ms-act-refine')?.addEventListener('click', () => {
+      auxDrawerMode = auxDrawerMode === 'refine' ? '' : 'refine';
+      renderAuxDrawer();
+    });
+
+    container.querySelector('#ms-act-compact')?.addEventListener('click', (ev) => {
+      compactView = !compactView;
+      persistSessionSnapshot();
+      document.getElementById('ms-results-list')?.classList.toggle('is-compact', compactView);
+      ev.currentTarget.classList.toggle('is-active', compactView);
+    });
+
+    container.querySelector('#ms-act-copy')?.addEventListener('click', () => {
+      copySelectedOrVisibleItems();
+    });
+
+    container.querySelector('#ms-act-select')?.addEventListener('click', () => {
+      selectionMode = !selectionMode;
+      if (!selectionMode) checkedKeys.clear();
+      renderResults({ resetList: true });
+    });
+  }
+
   function renderResults({ resetList = true } = {}) {
     const container = document.getElementById('ms-results-container');
     if (!container) return;
@@ -815,30 +931,42 @@ export function openUnifiedSearchModal({
 
     if (!mods.length) {
       container.innerHTML = `
-        <div class="ms-status-note"><strong>${escapeHtml(meta.emptyTitle)}.</strong> ${escapeHtml(meta.emptyDesc)}</div>
-        <button type="button" class="primary-btn" id="ms-go-sources">Configurar Fontes</button>
+        <div class="ms-status-card">
+          <div class="ms-status-note"><strong>${escapeHtml(meta.emptyTitle)}.</strong> ${escapeHtml(meta.emptyDesc)}</div>
+          <button type="button" class="primary-btn" id="ms-go-sources">Configurar Fontes</button>
+        </div>
       `;
       container.querySelector('#ms-go-sources')?.addEventListener('click', () => {
         const currentKind = activeKind;
         cleanupAndClose();
         if (typeof onOpenSources === 'function') onOpenSources(currentKind);
       });
-      syncBottomBarState();
+      syncSelectionBar();
       return;
     }
 
     if (isSearching) {
       container.innerHTML = `
-        <div class="ms-status-note" id="ms-progress-text">${escapeHtml(statusText || 'Pesquisando...')}</div>
+        <div class="ms-status-card">
+          <div class="ms-status-note" id="ms-progress-text">${escapeHtml(statusText || 'Pesquisando...')}</div>
+          <button type="button" class="secondary-btn" id="ms-card-stop">Parar pesquisa</button>
+        </div>
       `;
-      syncBottomBarState();
+      container.querySelector('#ms-card-stop')?.addEventListener('click', () => {
+        abortOngoing();
+        isSearching = false;
+        statusText = 'Pesquisa cancelada.';
+        renderGroupBar();
+        renderResults({ resetList: true });
+      });
+      syncSelectionBar();
       return;
     }
 
     if (errorText) {
       container.innerHTML = `
-        <div class="ms-status-note" style="color:var(--text-red-letter, #e05252);">${escapeHtml(errorText)}</div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <div class="ms-status-card">
+          <div class="ms-status-note" style="color:var(--text-red-letter, #c62828);">${escapeHtml(errorText)}</div>
           <button type="button" class="secondary-btn" id="ms-err-logs">Abrir Logs</button>
         </div>
       `;
@@ -846,15 +974,17 @@ export function openUnifiedSearchModal({
         cleanupAndClose();
         if (typeof onOpenLogs === 'function') onOpenLogs();
       });
-      syncBottomBarState();
+      syncSelectionBar();
       return;
     }
 
     if (!searchResult) {
       container.innerHTML = `
-        <div class="ms-status-note">A pesquisa em ${escapeHtml(meta.plural)} é limitada a um resultado de ${escapeHtml(opts.limit)}.</div>
+        <div class="ms-status-card">
+          <div class="ms-status-note">Digite uma palavra, frase ou código Strong acima e toque em <strong>Pesquisar</strong>. Limite atual em ${escapeHtml(meta.plural)}: <strong>${escapeHtml(opts.limit)}</strong>.</div>
+        </div>
       `;
-      syncBottomBarState();
+      syncSelectionBar();
       return;
     }
 
@@ -862,9 +992,19 @@ export function openUnifiedSearchModal({
 
     if (!filtered.length) {
       container.innerHTML = `
-        <div class="ms-status-note">${escapeHtml(statusText || `Nenhum resultado encontrado para "${queryText}".`)}</div>
+        <div class="ms-status-card">
+          <div class="ms-status-note">${escapeHtml(statusText || `Nenhum resultado encontrado para "${queryText}".`)}</div>
+          ${refineQuery ? '<button type="button" class="secondary-btn" id="ms-clear-refine-empty">Limpar filtro interno</button>' : ''}
+        </div>
       `;
-      syncBottomBarState();
+      container.querySelector('#ms-clear-refine-empty')?.addEventListener('click', () => {
+        refineQuery = '';
+        auxDrawerMode = '';
+        persistSessionSnapshot();
+        renderAuxDrawer();
+        renderResults({ resetList: true });
+      });
+      syncSelectionBar();
       return;
     }
 
@@ -890,11 +1030,19 @@ export function openUnifiedSearchModal({
       }
       if (searchResult.autoStrong) extraNotes.push('Strong detectado');
       if (searchResult.truncated) extraNotes.push(`limite ${opts.limit} atingido`);
-      const suffix = extraNotes.length ? ` · ${extraNotes.join(' · ')}` : '';
+      const suffix = extraNotes.length ? ` • ${extraNotes.join(' • ')}` : '';
 
       container.innerHTML = `
-        <div class="ms-status-note">
-          <strong>${filtered.length}</strong> ${escapeHtml(meta.unitLabel)} · ${occ} ocorrência(s)${escapeHtml(suffix)}
+        <div class="ms-results-toolbar">
+          <div class="ms-status-note">
+            <strong>${filtered.length}</strong> ${escapeHtml(meta.unitLabel)} • ${occ} ocorrência(s)${escapeHtml(suffix)}
+          </div>
+          <div class="ms-results-actions">
+            <button type="button" class="ms-res-act-btn${auxDrawerMode === 'refine' || Boolean(refineQuery) ? ' is-active' : ''}" id="ms-act-refine">Filtrar</button>
+            <button type="button" class="ms-res-act-btn${compactView ? ' is-active' : ''}" id="ms-act-compact">Compacto</button>
+            <button type="button" class="ms-res-act-btn" id="ms-act-copy">Copiar</button>
+            <button type="button" class="ms-res-act-btn${selectionMode ? ' is-active' : ''}" id="ms-act-select">Selecionar</button>
+          </div>
         </div>
         <div class="ms-results-list${compactView ? ' is-compact' : ''}" id="ms-results-list">
           ${batch.map((it, idx) => buildRowHtml(it, idx)).join('')}
@@ -902,6 +1050,7 @@ export function openUnifiedSearchModal({
         <div class="ms-more-wrap" id="ms-more-wrap"></div>
       `;
 
+      bindResultsToolbarEvents(container);
       bindResultsListEvents();
       updateMoreButton(filtered);
 
@@ -926,7 +1075,7 @@ export function openUnifiedSearchModal({
       updateMoreButton(filtered);
     }
 
-    syncBottomBarState();
+    syncSelectionBar();
   }
 
   function updateMoreButton(filtered) {
@@ -1017,7 +1166,7 @@ export function openUnifiedSearchModal({
         rowEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
       }
     }
-    syncBottomBarState();
+    syncSelectionBar();
   }
 
   function bindResultsListEvents() {
@@ -1046,7 +1195,7 @@ export function openUnifiedSearchModal({
 
         listEl.querySelectorAll('.ms-result-row.is-focused').forEach((el) => el.classList.remove('is-focused'));
         row.classList.add('is-focused');
-        syncBottomBarState();
+        syncSelectionBar();
         return;
       }
 
@@ -1141,27 +1290,26 @@ export function openUnifiedSearchModal({
     root.innerHTML = `
       <div class="ms-search-backdrop" id="ms-search-backdrop" role="dialog" aria-modal="${docked ? 'false' : 'true'}" aria-label="Pesquisa Unificada" data-bref-skip="1">
         <header class="ms-search-header">
-          <button type="button" class="ms-header-btn" id="ms-btn-close" aria-label="Fechar pesquisa" title="Voltar">
-            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <polyline points="15 18 9 12 15 6"></polyline>
-            </svg>
-          </button>
-          <h1 class="ms-header-title" id="ms-header-title">${escapeHtml(getHeaderTitleForSearch(activeKind, targetVal, getKindModules(), getKindActiveModule()))}</h1>
-          <button type="button" class="ms-header-btn" id="ms-btn-menu" aria-label="Mais opções" title="Mais opções">
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true">
-              <circle cx="12" cy="5" r="1.8"></circle>
-              <circle cx="12" cy="12" r="1.8"></circle>
-              <circle cx="12" cy="19" r="1.8"></circle>
-            </svg>
-          </button>
+          <div class="ms-header-left">
+            <button type="button" class="ms-header-btn" id="ms-btn-close" aria-label="Fechar pesquisa" title="Voltar">
+              ${renderUiIcon('chevronLeft', { size: 18 })}
+            </button>
+            <h1 class="ms-header-title" id="ms-header-title">${escapeHtml(getHeaderTitleForSearch(activeKind, targetVal, getKindModules(), getKindActiveModule()))}</h1>
+          </div>
+          <div class="ms-header-actions">
+            <button type="button" class="ms-header-btn" id="ms-btn-history" aria-label="Pesquisas recentes" title="Pesquisas recentes">
+              ${renderUiIcon('history', { size: 15 })}
+              <span>Recentes</span>
+            </button>
+            <button type="button" class="ms-header-btn" id="ms-btn-menu" aria-label="Mais opções" title="Opções da pesquisa">
+              ${renderUiIcon('more', { size: 16 })}
+            </button>
+          </div>
         </header>
 
         <div class="ms-kind-tabs" id="ms-kind-tabs" role="tablist" aria-label="Escolher onde pesquisar"></div>
 
         <form class="ms-query-bar" id="ms-query-form">
-          <button type="button" class="ms-collapse-btn" id="ms-btn-collapse" aria-label="Recolher ou expandir filtros" title="Recolher/expandir filtros">
-            ${filtersCollapsed ? '+' : '&minus;'}
-          </button>
           <div class="ms-input-wrap">
             <input
               type="search"
@@ -1175,17 +1323,17 @@ export function openUnifiedSearchModal({
             />
             <button type="button" class="ms-clear-x${queryText.length ? '' : ' hidden'}" id="ms-btn-clear-q" aria-label="Limpar texto">&times;</button>
           </div>
-          <button type="button" class="ms-icon-action" id="ms-btn-history" aria-label="Histórico de pesquisas" title="Pesquisas recentes">
-            <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true">
-              <path d="M12 17.5l-6.5-6.5h4.2V5h4.6v6h4.2z"></path>
-            </svg>
-          </button>
-          <button type="submit" class="ms-icon-action" id="ms-btn-run" aria-label="Executar pesquisa" title="Pesquisar">
-            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <circle cx="10.5" cy="10.5" r="6.5"></circle>
-              <line x1="20" y1="20" x2="15.2" y2="15.2"></line>
-            </svg>
-          </button>
+          <div class="ms-query-actions">
+            <button type="button" class="ms-filter-toggle-btn${!filtersCollapsed ? ' is-active' : ''}" id="ms-btn-collapse" aria-label="Mostrar ou ocultar filtros">
+              ${renderUiIcon('settings', { size: 15 })}
+              <span>Filtros</span>
+              <span class="ms-filter-count-dot hidden" id="ms-filter-count-dot">0</span>
+            </button>
+            <button type="submit" class="ms-run-btn" id="ms-btn-run" aria-label="Executar pesquisa">
+              ${renderUiIcon('search', { size: 16 })}
+              <span>Pesquisar</span>
+            </button>
+          </div>
         </form>
 
         <div class="ms-active-summary-bar hidden" id="ms-active-summary-bar"></div>
@@ -1197,61 +1345,7 @@ export function openUnifiedSearchModal({
           <div id="ms-results-container"></div>
         </main>
 
-        <footer class="ms-bottom-bar" id="ms-bottom-bar">
-          <button type="button" class="ms-foot-icon${compactView ? ' is-active' : ''}" id="ms-foot-compact" title="Alternar lista compacta / texto completo" aria-label="Alternar visualização compacta">
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
-              <line x1="4" y1="6" x2="20" y2="6"></line>
-              <line x1="4" y1="12" x2="20" y2="12"></line>
-              <line x1="4" y1="18" x2="15" y2="18"></line>
-            </svg>
-          </button>
-
-          <button type="button" class="ms-foot-icon${!filtersCollapsed ? ' is-active' : ''}" id="ms-foot-filters" title="Mostrar ou ocultar filtros" aria-label="Mostrar ou ocultar filtros">
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <circle cx="12" cy="12" r="3"></circle>
-              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
-            </svg>
-          </button>
-
-          <button type="button" class="ms-foot-icon" id="ms-foot-select-all" title="Selecionar ou desmarcar todos" aria-label="Selecionar todos">
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <rect x="4" y="4" width="12" height="14" rx="2"></rect>
-              <path d="M16 14h4M18 12v4"></path>
-            </svg>
-          </button>
-
-          <button type="button" class="ms-foot-icon" id="ms-foot-copy" title="Copiar resultados selecionados ou encontrados" aria-label="Copiar resultados">
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <rect x="9" y="9" width="11" height="11" rx="2"></rect>
-              <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
-            </svg>
-          </button>
-
-          <button type="button" class="ms-foot-icon" id="ms-foot-refine" title="Filtrar dentro dos resultados" aria-label="Filtrar resultados">
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path>
-              <rect x="8" y="2" width="8" height="4" rx="1"></rect>
-              <circle cx="11.5" cy="13.5" r="2.5"></circle>
-              <line x1="13.5" y1="15.5" x2="16" y2="18"></line>
-            </svg>
-          </button>
-
-          <button type="button" class="ms-foot-text-btn" id="ms-foot-cancel">Cancelar</button>
-          <button type="button" class="ms-foot-text-btn" id="ms-foot-open">Abrir Seleção</button>
-
-          <button type="button" class="ms-foot-arrow" id="ms-foot-up" aria-label="Resultado anterior" title="Resultado anterior">
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true">
-              <path d="M12 6.5l6.5 6.5h-4.2v5.5H9.7V13H5.5z"></path>
-            </svg>
-          </button>
-          <button type="button" class="ms-foot-arrow" id="ms-foot-down" aria-label="Próximo resultado" title="Próximo resultado">
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true">
-              <path d="M12 17.5l-6.5-6.5h4.2V5.5h4.6V11h4.2z"></path>
-            </svg>
-          </button>
-
-          <button type="button" class="ms-foot-text-btn" id="ms-foot-selection">Seleção</button>
-        </footer>
+        <footer class="ms-selection-bar hidden" id="ms-selection-bar"></footer>
       </div>
     `;
 
@@ -1266,6 +1360,11 @@ export function openUnifiedSearchModal({
 
     document.getElementById('ms-btn-menu')?.addEventListener('click', () => {
       auxDrawerMode = auxDrawerMode === 'menu' ? '' : 'menu';
+      renderAuxDrawer();
+    });
+
+    document.getElementById('ms-btn-history')?.addEventListener('click', () => {
+      auxDrawerMode = auxDrawerMode === 'history' ? '' : 'history';
       renderAuxDrawer();
     });
 
@@ -1292,12 +1391,6 @@ export function openUnifiedSearchModal({
       }
       clearX.classList.add('hidden');
       persistSessionSnapshot();
-      syncBottomBarState();
-    });
-
-    document.getElementById('ms-btn-history')?.addEventListener('click', () => {
-      auxDrawerMode = auxDrawerMode === 'history' ? '' : 'history';
-      renderAuxDrawer();
     });
 
     document.getElementById('ms-query-form')?.addEventListener('submit', (ev) => {
@@ -1306,112 +1399,6 @@ export function openUnifiedSearchModal({
       auxDrawerMode = '';
       renderAuxDrawer();
       runSearch();
-    });
-
-    document.getElementById('ms-foot-compact')?.addEventListener('click', () => {
-      compactView = !compactView;
-      persistSessionSnapshot();
-      document.getElementById('ms-results-list')?.classList.toggle('is-compact', compactView);
-      syncBottomBarState();
-    });
-
-    document.getElementById('ms-foot-filters')?.addEventListener('click', () => {
-      filtersCollapsed = !filtersCollapsed;
-      persistSessionSnapshot();
-      renderFiltersPanel();
-    });
-
-    document.getElementById('ms-foot-select-all')?.addEventListener('click', () => {
-      const filtered = getFilteredItems();
-      if (!filtered.length) return;
-      selectionMode = true;
-      const allSelected = filtered.every((it) => checkedKeys.has(getItemKey(it)));
-      if (allSelected) {
-        checkedKeys.clear();
-      } else {
-        for (const it of filtered) checkedKeys.add(getItemKey(it));
-      }
-      renderResults({ resetList: true });
-    });
-
-    document.getElementById('ms-foot-copy')?.addEventListener('click', async () => {
-      const filtered = getFilteredItems();
-      if (!filtered.length) return;
-
-      const selectedList = checkedKeys.size > 0
-        ? filtered.filter((it) => checkedKeys.has(getItemKey(it)))
-        : filtered.slice(0, 120);
-
-      const meta = SEARCH_KIND_META[activeKind];
-      const showMod = isMultiModuleTarget();
-
-      const text = selectedList.map((it) => {
-        const modTag = showMod && it.module ? ` (${getPreferredLabelForModule(it.module, meta.singular)})` : '';
-        const blockTag = activeKind === 'commentary' && it.badge ? ` [${it.badge}]` : '';
-        const bodyTxt = it.plainText ? ` — ${it.plainText}` : '';
-        return `${it.refLabel}${blockTag}${modTag}${bodyTxt}`;
-      }).join('\n');
-
-      const ok = await copyTextSafe(text);
-      eventBus.emit(
-        EVENTS.TOAST,
-        ok
-          ? `${selectedList.length} item(ns) copiado(s).`
-          : 'Não foi possível copiar os resultados.'
-      );
-    });
-
-    document.getElementById('ms-foot-refine')?.addEventListener('click', () => {
-      auxDrawerMode = auxDrawerMode === 'refine' ? '' : 'refine';
-      renderAuxDrawer();
-    });
-
-    document.getElementById('ms-foot-cancel')?.addEventListener('click', () => {
-      if (isSearching) {
-        abortOngoing();
-        isSearching = false;
-        statusText = 'Pesquisa cancelada.';
-        renderGroupBar();
-        renderResults({ resetList: true });
-      } else if (docked) {
-        queryText = '';
-        searchResult = null;
-        selectedGroupVal = '';
-        refineQuery = '';
-        focusedIdx = -1;
-        checkedKeys.clear();
-        sessionByKind[activeKind] = createEmptySession();
-        persistSessionSnapshot();
-        syncQueryBarUi();
-        renderGroupBar();
-        renderResults({ resetList: true });
-      } else {
-        cleanupAndClose();
-      }
-    });
-
-    document.getElementById('ms-foot-open')?.addEventListener('click', () => {
-      const filtered = getFilteredItems();
-      if (!filtered.length) return;
-
-      let chosen = null;
-      if (checkedKeys.size > 0) {
-        chosen = filtered.find((it) => checkedKeys.has(getItemKey(it))) || null;
-      }
-      if (!chosen && focusedIdx >= 0 && focusedIdx < filtered.length) {
-        chosen = filtered[focusedIdx];
-      }
-      if (!chosen) chosen = filtered[0];
-      openItem(chosen);
-    });
-
-    document.getElementById('ms-foot-up')?.addEventListener('click', () => moveFocus(-1));
-    document.getElementById('ms-foot-down')?.addEventListener('click', () => moveFocus(1));
-
-    document.getElementById('ms-foot-selection')?.addEventListener('click', () => {
-      selectionMode = !selectionMode;
-      if (!selectionMode) checkedKeys.clear();
-      renderResults({ resetList: true });
     });
 
     const scrollEl = document.getElementById('ms-results-scroll');
@@ -1464,6 +1451,7 @@ export function openUnifiedSearchModal({
       refineQuery = '';
       pendingRestoreScroll = 0;
     }
+    selectionMode = false;
     checkedKeys.clear();
     focusedIdx = -1;
     errorText = '';
@@ -1517,7 +1505,7 @@ export function openUnifiedSearchModal({
             concurrency: 4,
             signal: controller.signal,
             onProgress: (done, total, found) => {
-              setProgress(`Pesquisando "${clean}" (${done}/${total} Bíblias · ${found} versículo(s))...`);
+              setProgress(`Pesquisando "${clean}" (${done}/${total} Bíblias • ${found} versículo(s))...`);
             }
           });
         } else {
@@ -1528,7 +1516,7 @@ export function openUnifiedSearchModal({
             signal: controller.signal,
             onProgress: (done, total, found) => {
               const pct = Math.round((done / Math.max(1, total)) * 100);
-              setProgress(`Pesquisando "${clean}" em ${chosenLabel} (${pct}% · ${found} versículo(s))...`);
+              setProgress(`Pesquisando "${clean}" em ${chosenLabel} (${pct}% • ${found} versículo(s))...`);
             }
           });
         }
@@ -1543,7 +1531,7 @@ export function openUnifiedSearchModal({
             concurrency: 4,
             signal: controller.signal,
             onProgress: (done, total, found) => {
-              setProgress(`Pesquisando "${clean}" (${done}/${total} Comentários · ${found} bloco(s))...`);
+              setProgress(`Pesquisando "${clean}" (${done}/${total} Comentários • ${found} bloco(s))...`);
             }
           });
         } else {
@@ -1554,7 +1542,7 @@ export function openUnifiedSearchModal({
             signal: controller.signal,
             onProgress: (done, total, found) => {
               const pct = Math.round((done / Math.max(1, total)) * 100);
-              setProgress(`Pesquisando "${clean}" em ${chosenLabel} (${pct}% · ${found} bloco(s))...`);
+              setProgress(`Pesquisando "${clean}" em ${chosenLabel} (${pct}% • ${found} bloco(s))...`);
             }
           });
         }
@@ -1567,7 +1555,7 @@ export function openUnifiedSearchModal({
             concurrency: 4,
             signal: controller.signal,
             onProgress: (done, total, found) => {
-              setProgress(`Pesquisando "${clean}" (${done}/${total} Dicionários · ${found} verbete(s))...`);
+              setProgress(`Pesquisando "${clean}" (${done}/${total} Dicionários • ${found} verbete(s))...`);
             }
           });
         } else {
@@ -1575,7 +1563,7 @@ export function openUnifiedSearchModal({
             maxResults: opts.limit,
             signal: controller.signal,
             onProgress: (pages, found) => {
-              setProgress(`Pesquisando "${clean}" em ${chosenLabel} (lote ${pages} · ${found} verbete(s))...`);
+              setProgress(`Pesquisando "${clean}" em ${chosenLabel} (lote ${pages} • ${found} verbete(s))...`);
             }
           });
         }
@@ -1590,7 +1578,7 @@ export function openUnifiedSearchModal({
         ? ''
         : `Nenhum resultado encontrado para "${clean}" com os filtros selecionados.`;
 
-      if (!preserveFiltersAndScroll && res.items.length > 0 && window.innerHeight < 760) {
+      if (!preserveFiltersAndScroll && res.items.length > 0) {
         filtersCollapsed = true;
       }
 
