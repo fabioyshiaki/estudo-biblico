@@ -20,6 +20,7 @@ import {
   DEFAULT_UNIFIED_DICT_OPTIONS,
   normalizeUnifiedDictOptions
 } from '../formats/dictionary-search.js';
+import { renderUiIcon } from './ui-icons.js';
 
 export const ALL_MODULES_VALUE = '__ALL_MODULES__';
 export const FAV_MODULES_VALUE = '__FAV_MODULES__';
@@ -42,13 +43,12 @@ export const SEARCH_KINDS = Object.freeze(['bible', 'commentary', 'dictionary'])
 export const SEARCH_KIND_META = Object.freeze({
   bible: {
     id: 'bible',
-    tabLabel: 'Bíblia',
+    tabLabel: 'Bíblias',
     singular: 'Bíblia',
     plural: 'Bíblias',
     allLabel: 'Todas as Bíblias',
-    favLabel: 'Só Favoritas ★',
-    badgeHtml: '&#10013;',
-    badgeCls: 'ms-res-badge--bible',
+    favLabel: 'Somente Favoritas',
+    iconName: 'bible',
     placeholder: 'Palavra, frase, Strong (H430, G26), -excluir ou regex...',
     unitLabel: 'versículo(s)',
     maxLimit: 100000,
@@ -58,17 +58,16 @@ export const SEARCH_KIND_META = Object.freeze({
     supportsAltWords: false,
     emptyTitle: 'Nenhuma Bíblia instalada',
     emptyDesc: 'Adicione uma pasta ou arquivo .bbl.mybible em Configurações → Fontes.',
-    tip: 'Dica: use -palavra para excluir (amor -mundo), aspas para frase ("no princípio" Deus) ou códigos Strong (H430, G26).'
+    tip: 'Dica: use -palavra para excluir (amor -mundo), aspas para frase exata ("no princípio") ou códigos Strong (H430, G26).'
   },
   commentary: {
     id: 'commentary',
-    tabLabel: 'Comentário',
+    tabLabel: 'Comentários',
     singular: 'Comentário',
     plural: 'Comentários',
     allLabel: 'Todos os Comentários',
-    favLabel: 'Só Favoritos ★',
-    badgeHtml: 'C',
-    badgeCls: 'ms-res-badge--commentary',
+    favLabel: 'Somente Favoritos',
+    iconName: 'commentary',
     placeholder: 'Termo nos comentários, Strong (H430, G26), referência ou regex...',
     unitLabel: 'bloco(s)',
     maxLimit: 20000,
@@ -82,13 +81,12 @@ export const SEARCH_KIND_META = Object.freeze({
   },
   dictionary: {
     id: 'dictionary',
-    tabLabel: 'Dicionário',
+    tabLabel: 'Dicionários',
     singular: 'Dicionário',
     plural: 'Dicionários',
     allLabel: 'Todos os Dicionários',
-    favLabel: 'Só Favoritos ★',
-    badgeHtml: 'D',
-    badgeCls: 'ms-res-badge--dict',
+    favLabel: 'Somente Favoritos',
+    iconName: 'dictionary',
     placeholder: 'Verbete, parte da palavra, Strong (H430, G976), -excluir ou regex...',
     unitLabel: 'verbete(s)',
     maxLimit: 10000,
@@ -98,7 +96,7 @@ export const SEARCH_KIND_META = Object.freeze({
     supportsAltWords: true,
     emptyTitle: 'Nenhum dicionário instalado',
     emptyDesc: 'Adicione uma pasta ou arquivo .dct.mybible em Configurações → Fontes.',
-    tip: 'Dica: escolha "Títulos e texto" para buscar também nas definições; ative "Acentos" para diferenciar palavras acentuadas.'
+    tip: 'Dica: escolha "Títulos e texto" para buscar também dentro das definições; ative "Acentos" para diferenciar palavras acentuadas.'
   }
 });
 
@@ -161,7 +159,6 @@ export function loadUnifiedHistory(kind) {
         return parsed.filter((s) => typeof s === 'string' && s.trim()).slice(0, MAX_HISTORY);
       }
     }
-    // Reaproveita histórico anterior da Bíblia se existir
     if (k === 'bible') {
       const legacy = window.localStorage.getItem('estudo_biblico_bible_search_hist_v1');
       if (legacy) {
@@ -260,18 +257,18 @@ export function getHeaderTitleForSearch(kind, targetVal, modules, activeMod) {
   const k = normalizeSearchKind(kind);
   const meta = SEARCH_KIND_META[k];
   if (!Array.isArray(modules) || !modules.length) {
-    return `Pesquisar ${meta.singular}`;
+    return meta.tabLabel;
   }
   if (targetVal === ALL_MODULES_VALUE) {
-    return `Pesquisar ${meta.allLabel}`;
+    return meta.allLabel;
   }
   if (targetVal === FAV_MODULES_VALUE) {
-    return `Pesquisar ${meta.plural} (Favoritos)`;
+    return `${meta.plural} (Favoritos)`;
   }
   const chosen = modules.find((m) => m.path === targetVal) || activeMod;
   return chosen
-    ? `Pesquisar ${getPreferredLabelForModule(chosen, meta.singular)}`
-    : `Pesquisar ${meta.singular}`;
+    ? getPreferredLabelForModule(chosen, meta.singular)
+    : meta.tabLabel;
 }
 
 export function getActiveFilterSummaryTags(kind, opts) {
@@ -344,7 +341,7 @@ export function buildKindTabsHtml(activeKind) {
       : '';
     return (
       `<button type="button" class="ms-kind-tab ms-kind-tab--${k}${isActive ? ' is-active' : ''}" data-ms-kind="${k}" role="tab" aria-selected="${isActive ? 'true' : 'false'}">` +
-        `<span class="ms-res-badge ${meta.badgeCls}">${meta.badgeHtml}</span>` +
+        `<span class="ms-kind-ic">${renderUiIcon(meta.iconName, { size: 16 })}</span>` +
         `<span>${escapeHtml(meta.tabLabel)}</span>` +
         cntHtml +
       '</button>'
@@ -381,9 +378,117 @@ export function buildUnifiedFiltersHtml({ kind, modules, targetVal, opts }) {
     `<option value="${t.id}"${opts.searchType === t.id ? ' selected' : ''}>${escapeHtml(t.label)}</option>`
   )).join('');
 
-  const limitInputHtml = `
-    <div class="ms-field-inline">
-      <span class="ms-field-label">Limitar</span>
+  const fields = [];
+
+  fields.push(`
+    <label class="ms-field-group ms-field-group--wide">
+      <span class="ms-field-label">${escapeHtml(meta.singular)}</span>
+      <span class="ms-select-wrap">
+        <select class="ms-select" id="ms-sel-module" aria-label="Selecionar ${escapeHtml(meta.singular)}">
+          ${moduleOptionsHtml}
+        </select>
+      </span>
+    </label>
+  `);
+
+  fields.push(`
+    <label class="ms-field-group">
+      <span class="ms-field-label">Onde buscar</span>
+      <span class="ms-select-wrap">
+        <select class="ms-select" id="ms-sel-target" aria-label="Camada de pesquisa">
+          ${targetOptionsHtml}
+        </select>
+      </span>
+    </label>
+  `);
+
+  fields.push(`
+    <label class="ms-field-group">
+      <span class="ms-field-label">Tipo de busca</span>
+      <span class="ms-select-wrap">
+        <select class="ms-select" id="ms-sel-type" aria-label="Tipo de pesquisa">
+          ${typeOptionsHtml}
+        </select>
+      </span>
+    </label>
+  `);
+
+  if (meta.supportsScope) {
+    const scopeOptionsHtml = Object.values(BIBLE_SCOPE_GROUPS).map((g) => (
+      `<option value="${g.id}"${opts.scope === g.id ? ' selected' : ''}>${escapeHtml(g.label)}</option>`
+    )).join('');
+
+    fields.push(`
+      <label class="ms-field-group">
+        <span class="ms-field-label">Escopo</span>
+        <span class="ms-select-wrap">
+          <select class="ms-select" id="ms-sel-scope" aria-label="Intervalo de livros">
+            ${scopeOptionsHtml}
+          </select>
+        </span>
+      </label>
+    `);
+
+    fields.push(`
+      <label class="ms-field-group">
+        <span class="ms-field-label">De</span>
+        <span class="ms-select-wrap">
+          <select class="ms-select" id="ms-sel-from" aria-label="Livro inicial">
+            ${buildBookOptionsHtml(opts.fromBook)}
+          </select>
+        </span>
+      </label>
+    `);
+
+    fields.push(`
+      <label class="ms-field-group">
+        <span class="ms-field-label">Até</span>
+        <span class="ms-select-wrap">
+          <select class="ms-select" id="ms-sel-to" aria-label="Livro final">
+            ${buildBookOptionsHtml(opts.toBook)}
+          </select>
+        </span>
+      </label>
+    `);
+  }
+
+  if (meta.supportsInterval) {
+    const intervalOptionsHtml = Object.values(BIBLE_INTERVAL_TYPES).map((it) => (
+      `<option value="${it.id}"${opts.intervalType === it.id ? ' selected' : ''}>${escapeHtml(it.label)}</option>`
+    )).join('');
+
+    fields.push(`
+      <label class="ms-field-group">
+        <span class="ms-field-label">Agrupar por</span>
+        <span class="ms-select-wrap">
+          <select class="ms-select" id="ms-sel-interval" aria-label="Tipo de intervalo">
+            ${intervalOptionsHtml}
+          </select>
+        </span>
+      </label>
+    `);
+  }
+
+  if (meta.supportsBlockFilter) {
+    const blockOptionsHtml = Object.values(CMT_BLOCK_FILTERS).map((bf) => (
+      `<option value="${bf.id}"${opts.blockFilter === bf.id ? ' selected' : ''}>${escapeHtml(bf.label)}</option>`
+    )).join('');
+
+    fields.push(`
+      <label class="ms-field-group">
+        <span class="ms-field-label">Tipo de bloco</span>
+        <span class="ms-select-wrap">
+          <select class="ms-select" id="ms-sel-block" aria-label="Tipo de bloco de comentário">
+            ${blockOptionsHtml}
+          </select>
+        </span>
+      </label>
+    `);
+  }
+
+  fields.push(`
+    <label class="ms-field-group ms-field-group--compact">
+      <span class="ms-field-label">Limite</span>
       <input
         type="number"
         class="ms-limit-input"
@@ -394,169 +499,36 @@ export function buildUnifiedFiltersHtml({ kind, modules, targetVal, opts }) {
         value="${escapeHtml(opts.limit)}"
         aria-label="Limite de resultados"
       />
-    </div>
-  `;
-
-  const moduleSelectHtml = `
-    <div class="ms-spinner-wrap">
-      <select class="ms-select" id="ms-sel-module" aria-label="Selecionar ${escapeHtml(meta.singular)}">
-        ${moduleOptionsHtml}
-      </select>
-    </div>
-  `;
-
-  const rows = [];
-
-  if (meta.supportsScope) {
-    const scopeOptionsHtml = Object.values(BIBLE_SCOPE_GROUPS).map((g) => (
-      `<option value="${g.id}"${opts.scope === g.id ? ' selected' : ''}>${escapeHtml(g.label)}</option>`
-    )).join('');
-
-    // Linha 1: Módulo | De
-    rows.push(`
-      <div class="ms-grid-2">
-        ${moduleSelectHtml}
-        <div class="ms-field-inline">
-          <span class="ms-field-label">De</span>
-          <div class="ms-spinner-wrap">
-            <select class="ms-select" id="ms-sel-from" aria-label="Livro inicial">
-              ${buildBookOptionsHtml(opts.fromBook)}
-            </select>
-          </div>
-        </div>
-      </div>
-    `);
-
-    // Linha 2: Escopo | Até
-    rows.push(`
-      <div class="ms-grid-2">
-        <div class="ms-spinner-wrap">
-          <select class="ms-select" id="ms-sel-scope" aria-label="Intervalo de livros">
-            ${scopeOptionsHtml}
-          </select>
-        </div>
-        <div class="ms-field-inline">
-          <span class="ms-field-label">Até</span>
-          <div class="ms-spinner-wrap">
-            <select class="ms-select" id="ms-sel-to" aria-label="Livro final">
-              ${buildBookOptionsHtml(opts.toBook)}
-            </select>
-          </div>
-        </div>
-      </div>
-    `);
-
-    // Linha 3: Onde | Limitar
-    rows.push(`
-      <div class="ms-grid-2">
-        <div class="ms-field-inline">
-          <span class="ms-field-label">Onde</span>
-          <div class="ms-spinner-wrap">
-            <select class="ms-select" id="ms-sel-target" aria-label="Camada de pesquisa">
-              ${targetOptionsHtml}
-            </select>
-          </div>
-        </div>
-        ${limitInputHtml}
-      </div>
-    `);
-  } else {
-    // Dicionário: sem escopo canônico nem De/Até — aproveita o espaço para Módulo | Limitar e Onde em largura total
-    rows.push(`
-      <div class="ms-grid-2">
-        ${moduleSelectHtml}
-        ${limitInputHtml}
-      </div>
-    `);
-
-    rows.push(`
-      <div class="ms-field-inline">
-        <span class="ms-field-label">Onde</span>
-        <div class="ms-spinner-wrap">
-          <select class="ms-select" id="ms-sel-target" aria-label="Camada de pesquisa no dicionário">
-            ${targetOptionsHtml}
-          </select>
-        </div>
-      </div>
-    `);
-  }
-
-  // Linha Tipo (comum a todos os recursos, com opções adaptadas)
-  rows.push(`
-    <div class="ms-field-inline">
-      <span class="ms-field-label">Tipo</span>
-      <div class="ms-spinner-wrap">
-        <select class="ms-select" id="ms-sel-type" aria-label="Tipo de pesquisa">
-          ${typeOptionsHtml}
-        </select>
-      </div>
-    </div>
+    </label>
   `);
 
-  // Linha exclusiva de Bíblia: Tipo de intervalo
-  if (meta.supportsInterval) {
-    const intervalOptionsHtml = Object.values(BIBLE_INTERVAL_TYPES).map((it) => (
-      `<option value="${it.id}"${opts.intervalType === it.id ? ' selected' : ''}>${escapeHtml(it.label)}</option>`
-    )).join('');
-
-    rows.push(`
-      <div class="ms-field-inline">
-        <span class="ms-field-label">Tipo de intervalo</span>
-        <div class="ms-spinner-wrap">
-          <select class="ms-select" id="ms-sel-interval" aria-label="Tipo de intervalo">
-            ${intervalOptionsHtml}
-          </select>
-        </div>
-      </div>
-    `);
-  }
-
-  // Linha exclusiva de Comentário: Tipo de bloco
-  if (meta.supportsBlockFilter) {
-    const blockOptionsHtml = Object.values(CMT_BLOCK_FILTERS).map((bf) => (
-      `<option value="${bf.id}"${opts.blockFilter === bf.id ? ' selected' : ''}>${escapeHtml(bf.label)}</option>`
-    )).join('');
-
-    rows.push(`
-      <div class="ms-field-inline">
-        <span class="ms-field-label">Tipo de bloco</span>
-        <div class="ms-spinner-wrap">
-          <select class="ms-select" id="ms-sel-block" aria-label="Tipo de bloco de comentário">
-            ${blockOptionsHtml}
-          </select>
-        </div>
-      </div>
-    `);
-  }
-
-  // Checkboxes adaptativos
   const showAltCheck = meta.supportsAltWords &&
     (opts.targetField === 'word_alt' || opts.targetField === 'word_body' || opts.targetField === 'raw');
 
-  rows.push(`
+  return `
+    <div class="ms-filter-grid">
+      ${fields.join('')}
+    </div>
     <div class="ms-checks-row">
       <label class="ms-check-label">
-        <input type="checkbox" id="ms-chk-regex" ${opts.useRegex ? 'checked' : ''} />
-        <span>Pesquisa padrão SQLite regexp</span>
-      </label>
-      <label class="ms-check-label">
         <input type="checkbox" id="ms-chk-accent" ${opts.accentSensitive ? 'checked' : ''} />
-        <span>Acentos</span>
+        <span>Diferenciar acentos</span>
       </label>
       <label class="ms-check-label">
         <input type="checkbox" id="ms-chk-case" ${opts.caseSensitive ? 'checked' : ''} />
-        <span>Aa</span>
+        <span>Maiúsculas / minúsculas (Aa)</span>
+      </label>
+      <label class="ms-check-label">
+        <input type="checkbox" id="ms-chk-regex" ${opts.useRegex ? 'checked' : ''} />
+        <span>Expressão regular (Regexp)</span>
       </label>
       ${showAltCheck ? `
         <label class="ms-check-label">
           <input type="checkbox" id="ms-chk-alt" ${opts.searchAltWords !== false ? 'checked' : ''} />
-          <span>Sinônimos</span>
+          <span>Incluir sinônimos</span>
         </label>
       ` : ''}
     </div>
-  `);
-
-  rows.push(`<div class="ms-filter-tip">${escapeHtml(meta.tip)}</div>`);
-
-  return rows.join('');
+    <div class="ms-filter-tip">${escapeHtml(meta.tip)}</div>
+  `;
 }
