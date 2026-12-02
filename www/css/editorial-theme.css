@@ -1,0 +1,535 @@
+/* ============================================================================
+   SISTEMA EDITORIAL UNIFICADO — Calibrado para tablet 8,8" alta densidade
+   Estética tipográfica limpa, sem redundâncias e sem clichês visuais de IA.
+   ============================================================================ */
+
+:root,
+:root[data-theme="paper"] {
+  --font-serif: 'Literata', 'Newsreader', 'Noto Serif', Georgia, 'Times New Roman', serif;
+  --font-ui: 'Inter', 'Roboto', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-sans: var(--font-ui);
+
+  --app-topbar-h: calc(52px + env(safe-area-inset-top, 0px));
+
+  --bg-app: #f5f1e8;
+  --bg-surface: #fbf9f4;
+  --bg-elevated: #fdfcf9;
+  --bg-subtle: #ebe5d8;
+  --text-main: #1f2328;
+  --text-muted: #5d646d;
+  --text-verse-num: #6e757e;
+  --border: rgba(31, 35, 40, 0.11);
+  --accent: #274c77;
+  --accent-soft: rgba(39, 76, 119, 0.10);
+  --accent-text: #ffffff;
+
+  --ms-bar-bg: #f1ece1;
+  --ms-bar-border: rgba(31, 35, 40, 0.11);
+  --ms-bar-fg: #1f2328;
+  --ms-bar-muted: #616770;
+  --ms-arrow-green: #424952;
+  --ms-arrow-blue: #274c77;
+  --ms-active-green: #274c77;
+  --ms-dropdown-bg: #fcfaf5;
+  --ms-dropdown-border: rgba(31, 35, 40, 0.14);
+  --ms-dropdown-sep: rgba(31, 35, 40, 0.07);
+  --ms-dropdown-hover: rgba(39, 76, 119, 0.08);
+  --ms-verse-num-fg: #5c6773;
+  --ms-verse-sel-bg: rgba(39, 76, 119, 0.08);
+  --ms-verse-sep: transparent;
+}
+
+:root[data-theme="light"] {
+  --bg-app: #f8f9fb;
+  --bg-surface: #ffffff;
+  --bg-elevated: #ffffff;
+  --bg-subtle: #eef1f5;
+  --text-main: #161b22;
+  --text-muted: #57606a;
+  --text-verse-num: #6e7781;
+  --border: rgba(22, 27, 34, 0.10);
+  --accent: #1f4b7a;
+  --accent-soft: rgba(31, 75, 122, 0.09);
+
+  --ms-bar-bg: #ffffff;
+  --ms-bar-border: rgba(22, 27, 34, 0.10);
+  --ms-bar-fg: #161b22;
+  --ms-bar-muted: #57606a;
+  --ms-arrow-green: #47505a;
+  --ms-arrow-blue: #1f4b7a;
+  --ms-active-green: #1f4b7a;
+  --ms-dropdown-bg: #ffffff;
+  --ms-dropdown-border: rgba(22, 27, 34, 0.13);
+  --ms-dropdown-sep: rgba(22, 27, 34, 0.07);
+  --ms-dropdown-hover: rgba(31, 75, 122, 0.08);
+  --ms-verse-num-fg: #57606a;
+  --ms-verse-sel-bg: rgba(31, 75, 122, 0.08);
+  --ms-verse-sep: transparent;
+}
+
+:root[data-theme="sepia"] {
+  --bg-app: #efe5d1;
+  --bg-surface: #f6eedf;
+  --bg-elevated: #faf4e8;
+  --bg-subtle: #e3d6bc;
+  --text-main: #2d2318;
+  --text-muted: #6b5b49;
+  --text-verse-num: #7a6854;
+  --border: rgba(45, 35, 24, 0.13);
+  --accent: #6c4420;
+  --accent-soft: rgba(108, 68, 32, 0.11);
+
+  --ms-bar-bg: #eae0ca;
+  --ms-bar-border: rgba(45, 35, 24, 0.13);
+  --ms-bar-fg: #2d2318;
+  --ms-bar-muted: #6b5b49;
+  --ms-arrow-green: #534231;
+  --ms-arrow-blue: #6c4420;
+  --ms-active-green: #6c4420;
+  --ms-dropdown-bg: #f8f1e3;
+  --ms-dropdown-border: rgba(45, 35, 24, 0.16);
+  --ms-dropdown-sep: rgba(45, 35, 24, 0.08);
+  --ms-dropdown-hover: rgba(108, 68, 32, 0.09);
+  --ms-verse-num-fg: #755e47;
+  --ms-verse-sel-bg: rgba(108, 68, 32, 0.10);
+  --ms-verse-sep: transparent;
+}
+
+:root[data-theme="dark"] {
+  --bg-app: #121417;
+  --bg-surface: #181b20;
+  --bg-elevated: #1e2228;
+  --bg-subtle: #232830;
+  --text-main: #e2e6ec;
+  --text-muted: #949da8;
+  --text-verse-num: #828c98;
+  --border: rgba(255, 255, 255, 0.09);
+  --accent: #6da3e2;
+  --accent-soft: rgba(109, 163, 226, 0.14);
+  --accent-text: #0f1318;
+
+  --ms-bar-bg: #16191e;
+  --ms-bar-border: rgba(255, 255, 255, 0.09);
+  --ms-bar-fg: #e6eaf0;
+  --ms-bar-muted: #929ba7;
+  --ms-arrow-green: #a9b2bd;
+  --ms-arrow-blue: #6da3e2;
+  --ms-active-green: #6da3e2;
+  --ms-dropdown-bg: #1b1f25;
+  --ms-dropdown-border: rgba(255, 255, 255, 0.12);
+  --ms-dropdown-sep: rgba(255, 255, 255, 0.07);
+  --ms-dropdown-hover: rgba(109, 163, 226, 0.12);
+  --ms-verse-num-fg: #7e8a98;
+  --ms-verse-sel-bg: rgba(109, 163, 226, 0.12);
+  --ms-verse-sep: transparent;
+}
+
+/* ===========================
+   BARRA SUPERIOR UNIFICADA
+   =========================== */
+.topbar.ms-topbar {
+  position: relative;
+  z-index: 1400;
+  min-height: var(--app-topbar-h);
+  height: var(--app-topbar-h);
+  padding: env(safe-area-inset-top, 0px) 10px 0 8px;
+  gap: 8px;
+  background: var(--ms-bar-bg);
+  border-bottom: 1px solid var(--ms-bar-border);
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.02);
+}
+
+.ms-menu-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 38px;
+  padding: 0 9px 0 7px;
+  border-radius: 9px;
+  color: var(--ms-bar-fg);
+  transition: background 0.14s ease;
+}
+
+.ms-menu-trigger:hover,
+.ms-menu-trigger:active {
+  background: var(--ms-dropdown-hover);
+}
+
+.ms-menu-hamb {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0.78;
+}
+
+.ms-res-badge,
+.ms-res-badge--bible,
+.ms-res-badge--commentary,
+.ms-res-badge--dict,
+.ms-res-badge--map,
+.ms-res-badge--photo {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  background: var(--accent-soft) !important;
+  color: var(--accent) !important;
+  border: 1px solid rgba(39, 76, 119, 0.16) !important;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+[data-theme="dark"] .ms-res-badge {
+  border-color: rgba(109, 163, 226, 0.24) !important;
+}
+
+.ed-nav-cluster {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  height: 36px;
+  padding: 0 2px;
+  border-radius: 9px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  flex: 0 0 auto;
+}
+
+.ms-green-arrow {
+  width: 32px;
+  height: 34px;
+  border-radius: 7px;
+  color: var(--ms-arrow-green);
+}
+
+.ms-ref-btn {
+  height: 34px;
+  padding: 0 10px;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--text-main);
+  max-width: 170px;
+}
+
+.ms-top-spinner {
+  position: relative;
+  height: 36px;
+  min-width: 120px;
+  max-width: 340px;
+  padding: 0 28px 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--bg-surface);
+  color: var(--text-main);
+  font-size: 13.8px;
+  font-weight: 500;
+  flex: 0 1 300px;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.ms-top-spinner::after {
+  content: "";
+  position: absolute;
+  right: 11px;
+  top: 50%;
+  bottom: auto;
+  width: 6px;
+  height: 6px;
+  border: 0;
+  border-right: 1.6px solid var(--text-muted);
+  border-bottom: 1.6px solid var(--text-muted);
+  transform: translateY(-65%) rotate(45deg);
+}
+
+.ms-top-spinner:active {
+  border-color: var(--accent);
+}
+
+.ms-overflow-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+  color: var(--text-muted);
+}
+
+/* Faixa superior para workspaces (Mapas, Fotos, Linha do Tempo, Estúdio, Pesquisa, IA) */
+.ed-ws-title-group {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 auto;
+  padding: 0 4px;
+}
+
+.ed-ws-title {
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--text-main);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ed-ws-subtitle {
+  font-size: 12.2px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ed-ws-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+/* ===========================
+   MENU PRINCIPAL PADRONIZADO
+   =========================== */
+.ms-popover-backdrop {
+  z-index: 1510 !important;
+  background: rgba(15, 18, 24, 0.28);
+  backdrop-filter: blur(2px);
+}
+
+.ms-popover-panel {
+  z-index: 1520 !important;
+  border-radius: 13px !important;
+  border: 1px solid var(--ms-dropdown-border) !important;
+  box-shadow: 0 14px 36px rgba(15, 20, 28, 0.18), 0 2px 6px rgba(15, 20, 28, 0.08) !important;
+}
+
+.ms-popover-list--menu {
+  padding: 6px;
+}
+
+.ms-popover-list--menu .ms-dropdown-row {
+  border-bottom: 0;
+  min-height: 44px;
+  border-radius: 9px;
+  margin-bottom: 1px;
+}
+
+.ms-popover-list--menu .ms-dropdown-btn {
+  min-height: 44px;
+  padding: 6px 10px;
+  border-radius: 9px;
+  gap: 11px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-main);
+}
+
+.ms-popover-list--menu .ms-dropdown-row.is-active {
+  background: var(--accent-soft);
+}
+
+.ms-popover-list--menu .ms-dropdown-row.is-active .ms-dropdown-title {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.ms-menu-ic {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: var(--bg-subtle);
+  color: var(--text-muted);
+  flex: 0 0 30px;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.ms-popover-list--menu .ms-dropdown-row.is-active .ms-menu-ic {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+.ms-popover-list--menu .ms-drawer-sep {
+  height: 1px;
+  background: var(--border);
+  margin: 6px 8px;
+}
+
+.ui-ic {
+  display: block;
+  flex-shrink: 0;
+}
+
+/* ===========================
+   LEITOR EDITORIAL (8,8" TABLET)
+   =========================== */
+.reader-content {
+  max-width: min(70ch, 720px);
+  padding: 24px 28px 88px;
+}
+
+@media (max-width: 600px) {
+  .reader-content {
+    padding: 18px 18px 72px;
+  }
+}
+
+.chapter-header {
+  margin-bottom: 18px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.chapter-title {
+  font-family: var(--font-serif);
+  font-size: clamp(23px, 3vw, 28px);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.22;
+  color: var(--text-main);
+}
+
+.chapter-subtitle {
+  margin-top: 4px;
+  font-family: var(--font-ui);
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+.verse-list {
+  gap: 5px;
+}
+
+.verse-item {
+  padding: 5px 10px;
+  border-radius: 7px;
+  border-bottom: 0;
+  font-family: var(--reader-font-family, var(--font-serif));
+  font-size: var(--reader-font-size, 18.5px);
+  line-height: var(--reader-line-height, 1.74);
+  letter-spacing: -0.003em;
+  text-rendering: optimizeLegibility;
+}
+
+.verse-item.is-selected,
+.verse-item.is-jump-target {
+  background: var(--ms-verse-sel-bg);
+}
+
+.verse-item .verse-num {
+  color: var(--ms-verse-num-fg);
+  text-decoration: none !important;
+  font-family: var(--font-ui);
+  font-size: 0.68em;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  vertical-align: super;
+  margin-right: 6px;
+  opacity: 0.76;
+}
+
+.verse-item.is-selected .verse-num {
+  color: var(--accent);
+  opacity: 1;
+}
+
+/* Selos discretos ao lado do versículo (menos ruído na leitura) */
+.verse-xref-btn,
+.verse-people-btn,
+.verse-events-btn,
+.verse-map-btn {
+  background: transparent !important;
+  border: 1px solid var(--border) !important;
+  color: var(--text-muted) !important;
+  opacity: 0.72;
+  box-shadow: none !important;
+  transition: opacity 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.verse-xref-btn:active,
+.verse-people-btn:active,
+.verse-events-btn:active,
+.verse-map-btn:active,
+.verse-item.is-selected .verse-xref-btn,
+.verse-item.is-selected .verse-people-btn,
+.verse-item.is-selected .verse-events-btn,
+.verse-item.is-selected .verse-map-btn {
+  opacity: 1;
+  border-color: var(--accent) !important;
+  color: var(--accent) !important;
+}
+
+/* Toast sobe suavemente já que não existe mais dock inferior */
+.toast-box {
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 22px) !important;
+  z-index: 1600 !important;
+  border-radius: 10px;
+  font-size: 13.5px;
+  font-weight: 500;
+}
+
+/* ===========================
+   ENCAIXE DE WORKSPACES SOB O TOPBAR
+   =========================== */
+.modal-root {
+  z-index: 1460;
+}
+
+.ws-docked-overlay {
+  position: fixed !important;
+  top: var(--app-topbar-h) !important;
+  left: 0 !important;
+  right: 0 !important;
+  bottom: 0 !important;
+  height: calc(100dvh - var(--app-topbar-h)) !important;
+  z-index: 1200 !important;
+  border-radius: 0 !important;
+}
+
+/* Oculta cabeçalho duplicado de voltar quando o recurso está encaixado no Topbar unificado */
+.ws-docked-overlay > .vs-header,
+.ws-docked-overlay > .ai-header {
+  display: none !important;
+}
+
+/* Refinamento editorial de Estúdio Visual e IA Gemini (menos "cara de app de IA") */
+.vs-overlay,
+.ai-overlay {
+  background: var(--bg-app);
+  color: var(--text-main);
+  font-family: var(--font-ui);
+}
+
+.vs-card,
+.ai-msg--model,
+.ai-shortcut-btn,
+.ai-status-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  box-shadow: none;
+}
+
+.vs-chip-btn {
+  border-radius: 8px !important;
+  border: 1px solid var(--border) !important;
+  font-weight: 600;
+}
+
+.vs-chip-btn.is-active {
+  background: var(--accent) !important;
+  border-color: var(--accent) !important;
+  color: var(--accent-text) !important;
+}
+
+.ai-msg--user {
+  background: var(--accent-soft);
+  border-color: rgba(39, 76, 119, 0.22);
+}
+
+.ai-md {
+  font-family: var(--font-ui);
+  font-size: 14.2px;
+  line-height: 1.62;
+}
