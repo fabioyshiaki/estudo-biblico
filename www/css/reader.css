@@ -1,3 +1,68 @@
+:root,
+:root[data-theme="paper"] {
+  --sn-chapter-fg: #1b6b46;
+  --sn-chapter-bg: rgba(27, 107, 70, 0.10);
+  --sn-commentary-fg: #1d5fa7;
+  --sn-commentary-bg: rgba(29, 95, 167, 0.10);
+  --sn-reference-fg: #6b3fa0;
+  --sn-reference-bg: rgba(107, 63, 160, 0.10);
+  --sn-sermon-fg: #9f520c;
+  --sn-sermon-bg: rgba(159, 82, 12, 0.11);
+  --sn-red: #b42318;
+  --sn-green: #166534;
+  --sn-blue: #1d5fa7;
+  --sn-amber: #9a500d;
+  --sn-purple: #6b3fa0;
+}
+
+:root[data-theme="light"] {
+  --sn-chapter-fg: #157347;
+  --sn-chapter-bg: rgba(21, 115, 71, 0.10);
+  --sn-commentary-fg: #1d5bb8;
+  --sn-commentary-bg: rgba(29, 91, 184, 0.10);
+  --sn-reference-fg: #6d28d9;
+  --sn-reference-bg: rgba(109, 40, 217, 0.10);
+  --sn-sermon-fg: #b45309;
+  --sn-sermon-bg: rgba(180, 83, 9, 0.11);
+  --sn-red: #b91c1c;
+  --sn-green: #15803d;
+  --sn-blue: #1d5bb8;
+  --sn-amber: #b45309;
+  --sn-purple: #6d28d9;
+}
+
+:root[data-theme="sepia"] {
+  --sn-chapter-fg: #1f6b3e;
+  --sn-chapter-bg: rgba(31, 107, 62, 0.11);
+  --sn-commentary-fg: #205791;
+  --sn-commentary-bg: rgba(32, 87, 145, 0.10);
+  --sn-reference-fg: #663d94;
+  --sn-reference-bg: rgba(102, 61, 148, 0.10);
+  --sn-sermon-fg: #8f480e;
+  --sn-sermon-bg: rgba(143, 72, 14, 0.12);
+  --sn-red: #a6261d;
+  --sn-green: #1f6b3e;
+  --sn-blue: #205791;
+  --sn-amber: #8f480e;
+  --sn-purple: #663d94;
+}
+
+:root[data-theme="dark"] {
+  --sn-chapter-fg: #5cd48a;
+  --sn-chapter-bg: rgba(92, 212, 138, 0.14);
+  --sn-commentary-fg: #7ab8ff;
+  --sn-commentary-bg: rgba(122, 184, 255, 0.14);
+  --sn-reference-fg: #c29dff;
+  --sn-reference-bg: rgba(194, 157, 255, 0.14);
+  --sn-sermon-fg: #f4b259;
+  --sn-sermon-bg: rgba(244, 178, 89, 0.15);
+  --sn-red: #fb7185;
+  --sn-green: #5cd48a;
+  --sn-blue: #7ab8ff;
+  --sn-amber: #f4b259;
+  --sn-purple: #c29dff;
+}
+
 .reader-shell {
   flex: 1 1 auto;
   min-height: 0;
@@ -292,4 +357,324 @@
   line-height: 1.35;
   vertical-align: baseline;
 }
+
+/* ============================================================================
+   COMENTÁRIOS E RECURSOS EMBUTIDOS (BARRA DO CAPÍTULO + BANDEJA + MODAL)
+   ============================================================================ */
+
+.chapter-study-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: -6px 0 14px;
+  padding: 9px 11px;
+  border-radius: var(--radius-sm, 8px);
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+}
+
+.chapter-study-label {
+  font-family: var(--font-ui);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.chapter-study-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.verse-study-tray {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin-top: 6px;
+  font-family: var(--font-ui);
+}
+
+.sn-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 3px 9px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  color: var(--text-main);
+  font-family: var(--font-ui);
+  font-size: 0.72em;
+  font-weight: 600;
+  line-height: 1.3;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.chapter-study-bar .sn-chip {
+  font-size: 12px;
+  padding: 4px 10px;
+}
+
+.sn-chip:active {
+  opacity: 0.82;
+}
+
+.sn-chip--chapter {
+  background: var(--sn-chapter-bg);
+  color: var(--sn-chapter-fg);
+}
+
+.sn-chip--commentary {
+  background: var(--sn-commentary-bg);
+  color: var(--sn-commentary-fg);
+}
+
+.sn-chip--reference {
+  background: var(--sn-reference-bg);
+  color: var(--sn-reference-fg);
+}
+
+.sn-chip--sermon {
+  background: var(--sn-sermon-bg);
+  color: var(--sn-sermon-fg);
+}
+
+.sn-chip--note {
+  background: var(--bg-subtle);
+  color: var(--accent);
+  border-color: var(--border);
+}
+
+.sn-modal-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.sn-tabs-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.sn-tabs-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.sn-tab-btn {
+  flex: 0 0 auto;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  color: var(--text-muted);
+  font-family: var(--font-ui);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.sn-tab-btn.is-active[data-sn-cat="chapter"] {
+  background: var(--sn-chapter-bg);
+  border-color: var(--sn-chapter-fg);
+  color: var(--sn-chapter-fg);
+}
+
+.sn-tab-btn.is-active[data-sn-cat="commentary"] {
+  background: var(--sn-commentary-bg);
+  border-color: var(--sn-commentary-fg);
+  color: var(--sn-commentary-fg);
+}
+
+.sn-tab-btn.is-active[data-sn-cat="reference"] {
+  background: var(--sn-reference-bg);
+  border-color: var(--sn-reference-fg);
+  color: var(--sn-reference-fg);
+}
+
+.sn-tab-btn.is-active[data-sn-cat="sermon"] {
+  background: var(--sn-sermon-bg);
+  border-color: var(--sn-sermon-fg);
+  color: var(--sn-sermon-fg);
+}
+
+.sn-tab-btn.is-active[data-sn-cat="note"] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.sn-pane-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.sn-cat-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-family: var(--font-ui);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.sn-cat-pill--chapter {
+  background: var(--sn-chapter-bg);
+  color: var(--sn-chapter-fg);
+}
+
+.sn-cat-pill--commentary {
+  background: var(--sn-commentary-bg);
+  color: var(--sn-commentary-fg);
+}
+
+.sn-cat-pill--reference {
+  background: var(--sn-reference-bg);
+  color: var(--sn-reference-fg);
+}
+
+.sn-cat-pill--sermon {
+  background: var(--sn-sermon-bg);
+  color: var(--sn-sermon-fg);
+}
+
+.sn-cat-pill--note {
+  background: var(--bg-subtle);
+  color: var(--accent);
+}
+
+.sn-pane-title {
+  font-family: var(--font-ui);
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.sn-content {
+  font-family: var(--reader-font-family);
+  font-size: clamp(15px, 2.2vw, 17px);
+  line-height: 1.65;
+  color: var(--text-main);
+  word-wrap: break-word;
+}
+
+.sn-content p,
+.sn-content div {
+  margin: 0 0 8px;
+}
+
+.sn-content p:last-child,
+.sn-content div:last-child {
+  margin-bottom: 0;
+}
+
+.sn-content ul,
+.sn-content ol {
+  margin: 6px 0 10px;
+  padding-left: 20px;
+}
+
+.sn-content li {
+  margin-bottom: 4px;
+}
+
+.sn-content .sn-heading {
+  margin: 12px 0 6px;
+  font-family: var(--font-ui);
+  font-size: 0.96em;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.sn-content .sn-hr {
+  border: 0;
+  border-top: 1px dashed var(--border);
+  margin: 10px 0;
+}
+
+.sn-content .sn-bold {
+  font-weight: 700;
+}
+
+.sn-content .sn-italic {
+  font-style: italic;
+}
+
+.sn-content .sn-underline {
+  text-decoration: underline;
+}
+
+.sn-content .sn-quote {
+  color: var(--text-muted);
+}
+
+.sn-content .sn-c-red {
+  color: var(--sn-red);
+}
+
+.sn-content .sn-c-green {
+  color: var(--sn-green);
+}
+
+.sn-content .sn-c-blue {
+  color: var(--sn-blue);
+}
+
+.sn-content .sn-c-amber {
+  color: var(--sn-amber);
+}
+
+.sn-content .sn-c-purple {
+  color: var(--sn-purple);
+}
+
+.sn-link {
+  display: inline;
+  padding: 1px 5px;
+  margin: 0 1px;
+  border: 0;
+  border-radius: 4px;
+  font-family: var(--font-ui);
+  font-size: 0.88em;
+  font-weight: 600;
+  line-height: 1.35;
+  cursor: pointer;
+  touch-action: manipulation;
+  vertical-align: baseline;
+}
+
+.sn-link--ref {
+  background: var(--sn-commentary-bg);
+  color: var(--sn-commentary-fg);
+}
+
+.sn-link--strong {
+  background: var(--sn-reference-bg);
+  color: var(--sn-reference-fg);
+}
+
+.sn-link--dict {
+  background: var(--sn-sermon-bg);
+  color: var(--sn-sermon-fg);
+}
+
 /* FIM reader.css */
