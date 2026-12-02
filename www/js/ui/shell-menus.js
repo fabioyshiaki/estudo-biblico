@@ -240,7 +240,6 @@ export function getQuickModulesList(kind, modules, activePath = '', maxItems = 8
   return picked;
 }
 
-// Mantida como função vazia para compatibilidade (históricos rápidos foram removidos da barra superior)
 export function renderQuickTabs(containerEl) {
   if (containerEl) containerEl.innerHTML = '';
 }
@@ -333,7 +332,6 @@ export function openViewsDropdown({
   activeWorkspace = '',
   onSelectMode,
   onOpenMaps,
-  onOpenPhotos,
   onOpenTimeline,
   onOpenVisualStudio,
   onOpenGeminiAi,
@@ -361,8 +359,7 @@ export function openViewsDropdown({
 
       <div class="ms-drawer-sep"></div>
 
-      ${menuItem('maps', 'Mapas e Atlas', 'maps', currentWs === 'maps')}
-      ${menuItem('photos', 'Fotos e Ilustrações', 'photos', currentWs === 'photos')}
+      ${menuItem('maps', 'Mapas e Atlas', 'maps', currentWs === 'maps' || currentWs === 'photos')}
       ${typeof onOpenTimeline === 'function' ? menuItem('timeline', 'Linha do Tempo', 'timeline', currentWs === 'timeline') : ''}
       ${typeof onOpenVisualStudio === 'function' ? menuItem('visual-studio', 'Estúdio Visual', 'visualStudio', currentWs === 'visual_studio') : ''}
       ${typeof onOpenGeminiAi === 'function' ? menuItem('gemini-ai', 'IA Gemini', 'geminiAi', currentWs === 'gemini_ai') : ''}
@@ -370,7 +367,7 @@ export function openViewsDropdown({
 
       <div class="ms-drawer-sep"></div>
 
-      ${menuItem('settings', 'Configurações e Fontes', 'settings', false)}
+      ${menuItem('settings', 'Configurações', 'settings', false)}
     </div>
   `;
 
@@ -384,7 +381,6 @@ export function openViewsDropdown({
     else if (act === 'commentary' && onSelectMode) onSelectMode('commentary');
     else if (act === 'dictionary' && onSelectMode) onSelectMode('dictionary');
     else if (act === 'maps' && typeof onOpenMaps === 'function') onOpenMaps();
-    else if (act === 'photos' && typeof onOpenPhotos === 'function') onOpenPhotos();
     else if (act === 'timeline' && typeof onOpenTimeline === 'function') onOpenTimeline();
     else if (act === 'visual-studio' && typeof onOpenVisualStudio === 'function') onOpenVisualStudio();
     else if (act === 'gemini-ai' && typeof onOpenGeminiAi === 'function') onOpenGeminiAi();
@@ -964,7 +960,7 @@ export function openOverflowDropdown({ anchorEl, onOpenSettings, onOpenLogs } = 
         <div class="ms-drawer-sep"></div>
         <div class="ms-dropdown-row">
           <button type="button" class="ms-dropdown-btn" id="ov-open-sources">
-            <span class="ms-dropdown-title">Configurações e Fontes</span>
+            <span class="ms-dropdown-title">Configurações</span>
           </button>
         </div>
         <div class="ms-dropdown-row">
