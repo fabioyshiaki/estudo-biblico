@@ -1,5 +1,5 @@
 /* ============================================================================
-   DESIGN SYSTEM EDITORIAL v3.2 — PADRONIZAÇÃO DE FORMAS, TAMANHOS, TOPBAR E DICIONÁRIO
+   DESIGN SYSTEM EDITORIAL v3.3 — PADRONIZAÇÃO DE FORMAS, TAMANHOS, TOPBAR E DICIONÁRIO
    Geometria única: retângulo com cantos arredondados (6px / 7px / 8px / 10px)
    ============================================================================ */
 
@@ -56,6 +56,11 @@ html[data-theme] body #app-shell #topbar.ms-topbar .ed-nav-cluster .ms-green-arr
   margin: 0 !important;
   padding: 0 !important;
   box-sizing: border-box !important;
+}
+
+html[data-theme] body #app-shell #topbar.ms-topbar .ed-nav-cluster .ms-green-arrow svg {
+  width: 18px !important;
+  height: 18px !important;
 }
 
 html[data-theme] body #app-shell #topbar.ms-topbar .ed-nav-cluster .ms-ref-btn {
@@ -164,7 +169,8 @@ html[data-theme] body .ms-aux-chip,
 html[data-theme] body .ms-summary-pill,
 html[data-theme] body .ms-popover-toggle-btn,
 html[data-theme] body .grid-chip,
-html[data-theme] body .theme-chip {
+html[data-theme] body .theme-chip,
+html[data-theme] body .selection-lookup-btn {
   border-radius: var(--v3-radius-ctrl) !important;
 }
 
@@ -649,14 +655,13 @@ html[data-theme] body .ai-overlay .ai-msg-head .vs-chip-btn {
 }
 
 /* ============================================================================
-   8. DICIONÁRIO — FONTE 100% SINCRONIZADA COM A CONFIGURAÇÃO DO LEITOR
+   8. DICIONÁRIO — 100% DOS MÓDULOS (.dict-entry-* E .dct-entry-*) SINCRONIZADOS
    ============================================================================ */
-html[data-theme] body #app-shell #reader-content .dct-entry-card,
-html[data-theme] body #app-shell #reader-content .dct-entry-body,
-html[data-theme] body #app-shell #reader-content .dct-entry-content,
-html[data-theme] body #app-shell #reader-content .dct-entry-html,
-html[data-theme] body #app-shell #reader-content .dct-definition,
-html[data-theme] body #app-shell #reader-content .dct-entry-card > :not(.dct-entry-head):not(.dct-entry-source):not(.dct-entry-title):not(.dct-pic):not(.dct-info) {
+html[data-theme] body #app-shell #reader-content .dict-entry-card,
+html[data-theme] body #app-shell #reader-content .dct-entry-card {
+  padding: 12px 4px 28px !important;
+  border: 0 !important;
+  background: transparent !important;
   font-family: var(--reader-font-family, var(--font-serif)) !important;
   font-size: var(--reader-font-size, 19px) !important;
   line-height: var(--reader-line-height, 1.72) !important;
@@ -664,38 +669,88 @@ html[data-theme] body #app-shell #reader-content .dct-entry-card > :not(.dct-ent
   color: var(--text-main) !important;
 }
 
-html[data-theme] body #app-shell #reader-content .dct-entry-body p,
-html[data-theme] body #app-shell #reader-content .dct-entry-body div:not(.dct-pic):not(.dct-info):not(.dct-entry-head),
-html[data-theme] body #app-shell #reader-content .dct-entry-body span:not(.dct-link):not(.v-strong):not(.v-morph):not(.v-fn-btn),
-html[data-theme] body #app-shell #reader-content .dct-entry-body li,
-html[data-theme] body #app-shell #reader-content .dct-entry-body blockquote,
-html[data-theme] body #app-shell #reader-content .dct-entry-body font,
-html[data-theme] body #app-shell #reader-content .dct-entry-body td,
-html[data-theme] body #app-shell #reader-content .dct-entry-body th,
-html[data-theme] body #app-shell #reader-content .dct-definition p,
-html[data-theme] body #app-shell #reader-content .dct-definition div:not(.dct-pic):not(.dct-info),
-html[data-theme] body #app-shell #reader-content .dct-definition span:not(.dct-link):not(.v-strong):not(.v-morph):not(.v-fn-btn),
-html[data-theme] body #app-shell #reader-content .dct-definition li,
-html[data-theme] body #app-shell #reader-content .dct-definition font {
-  font-size: inherit !important;
-  line-height: inherit !important;
-  font-family: inherit !important;
+html[data-theme] body #app-shell #reader-content .dict-entry-header,
+html[data-theme] body #app-shell #reader-content .dct-entry-head {
+  margin-bottom: 14px !important;
+  padding-bottom: 10px !important;
+  border-bottom: 1px solid var(--border) !important;
+  text-align: left !important;
 }
 
-html[data-theme] body #app-shell #reader-content .dct-entry-title {
-  font-family: var(--font-serif) !important;
-  font-size: clamp(24px, 3vw, 29px) !important;
-  font-weight: 700 !important;
-  line-height: 1.24 !important;
-  color: var(--text-main) !important;
-}
-
+html[data-theme] body #app-shell #reader-content .dict-entry-mod,
 html[data-theme] body #app-shell #reader-content .dct-entry-source {
+  display: block !important;
+  margin-bottom: 4px !important;
   font-family: var(--font-ui) !important;
   font-size: var(--ui-font-sm, 14px) !important;
   font-weight: 600 !important;
   line-height: 1.35 !important;
   color: var(--text-muted) !important;
+}
+
+html[data-theme] body #app-shell #reader-content .dict-entry-word,
+html[data-theme] body #app-shell #reader-content .dct-entry-title {
+  margin: 0 !important;
+  font-family: var(--font-serif) !important;
+  font-size: clamp(24px, 3vw, 29px) !important;
+  font-weight: 700 !important;
+  line-height: 1.24 !important;
+  letter-spacing: -0.02em !important;
+  color: var(--text-main) !important;
+}
+
+html[data-theme] body #app-shell #reader-content .dict-entry-mapped {
+  font-family: var(--font-ui) !important;
+  font-size: var(--ui-font-xs, 13px) !important;
+  line-height: 1.4 !important;
+  color: var(--text-muted) !important;
+  margin-top: 4px !important;
+}
+
+html[data-theme] body #app-shell #reader-content .dict-entry-body,
+html[data-theme] body #app-shell #reader-content .dct-entry-body,
+html[data-theme] body #app-shell #reader-content .dct-entry-content,
+html[data-theme] body #app-shell #reader-content .dct-entry-html,
+html[data-theme] body #app-shell #reader-content .dct-definition {
+  font-family: var(--reader-font-family, var(--font-serif)) !important;
+  font-size: var(--reader-font-size, 19px) !important;
+  line-height: var(--reader-line-height, 1.72) !important;
+  text-align: var(--reader-align, left) !important;
+  color: var(--text-main) !important;
+  word-wrap: break-word !important;
+}
+
+html[data-theme] body #app-shell #reader-content .dict-entry-body[dir="rtl"],
+html[data-theme] body #app-shell #reader-content .dct-entry-body[dir="rtl"] {
+  text-align: right !important;
+}
+
+/* Todos os nós internos de verbetes (inclusive <p>, <font size>, <grk>, <trn>, <b>, <span>, <td>) acompanham a fonte configurada */
+html[data-theme] body #app-shell #reader-content .dict-entry-body *:not(.dct-link):not(.bref-link):not(.v-strong):not(.v-morph):not(.v-fn-btn):not(.dct-info):not(.dct-subhead):not(sup):not(sub):not(.super):not(heb):not(code):not(pre):not(h1):not(h2):not(h3):not(h4),
+html[data-theme] body #app-shell #reader-content .dct-entry-body *:not(.dct-link):not(.bref-link):not(.v-strong):not(.v-morph):not(.v-fn-btn):not(.dct-info):not(.dct-subhead):not(sup):not(sub):not(.super):not(heb):not(code):not(pre):not(h1):not(h2):not(h3):not(h4),
+html[data-theme] body #app-shell #reader-content .dct-definition *:not(.dct-link):not(.bref-link):not(.v-strong):not(.v-morph):not(.v-fn-btn):not(.dct-info):not(.dct-subhead):not(sup):not(sub):not(.super):not(heb):not(code):not(pre):not(h1):not(h2):not(h3):not(h4) {
+  font-size: inherit !important;
+  line-height: inherit !important;
+  font-family: inherit !important;
+}
+
+html[data-theme] body #app-shell #reader-content .dict-entry-body p,
+html[data-theme] body #app-shell #reader-content .dct-entry-body p {
+  margin: 0 0 10px !important;
+}
+
+html[data-theme] body #app-shell #reader-content .dict-entry-body heb,
+html[data-theme] body #app-shell #reader-content .dct-entry-body heb {
+  font-size: 1.15em !important;
+  line-height: inherit !important;
+}
+
+html[data-theme] body #app-shell #reader-content .dict-entry-body sup,
+html[data-theme] body #app-shell #reader-content .dict-entry-body sub,
+html[data-theme] body #app-shell #reader-content .dict-entry-body .super,
+html[data-theme] body #app-shell #reader-content .dct-entry-body sup,
+html[data-theme] body #app-shell #reader-content .dct-entry-body sub {
+  font-size: 0.72em !important;
 }
 
 html[data-theme] body #app-shell #reader-content .dct-subhead {
@@ -705,7 +760,8 @@ html[data-theme] body #app-shell #reader-content .dct-subhead {
   color: var(--accent) !important;
 }
 
-html[data-theme] body #app-shell #reader-content .dct-link {
+html[data-theme] body #app-shell #reader-content .dct-link,
+html[data-theme] body #app-shell #reader-content .dict-entry-body a.bref-link {
   font-family: var(--font-ui) !important;
   font-size: 0.86em !important;
   line-height: 1.35 !important;
@@ -716,4 +772,53 @@ html[data-theme] body #app-shell #reader-content .dct-info {
   font-size: 0.82em !important;
   line-height: 1.45 !important;
   color: var(--text-muted) !important;
+}
+
+/* Contraste legível no modo noturno para tags <font color="..."> antigas (como TWOT) */
+html[data-theme="dark"] body #app-shell #reader-content .dict-entry-body font[color="#008000"],
+html[data-theme="dark"] body #app-shell #reader-content .dict-entry-body font[color="green"] {
+  color: #6ee7b7 !important;
+}
+
+html[data-theme="dark"] body #app-shell #reader-content .dict-entry-body font[color="#800080"],
+html[data-theme="dark"] body #app-shell #reader-content .dict-entry-body font[color="purple"] {
+  color: #c4b5fd !important;
+}
+
+html[data-theme="dark"] body #app-shell #reader-content .dict-entry-body font[color="#cd5c5c"] {
+  color: #fca5a5 !important;
+}
+
+html[data-theme="dark"] body #app-shell #reader-content .dict-entry-body font[color="#000000"],
+html[data-theme="dark"] body #app-shell #reader-content .dict-entry-body font[color="black"] {
+  color: var(--text-main) !important;
+}
+
+/* Barra flutuante de seleção no texto do dicionário */
+html[data-theme] body .selection-lookup-bar {
+  position: fixed;
+  z-index: 1500;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: var(--v3-radius-card);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  box-shadow: 0 10px 28px rgba(15, 20, 28, 0.22);
+}
+
+html[data-theme] body .selection-lookup-bar.hidden {
+  display: none !important;
+}
+
+html[data-theme] body .selection-lookup-btn {
+  min-height: 34px;
+  padding: 4px 12px;
+  border: 1px solid var(--border);
+  background: var(--bg-app);
+  color: var(--text-main);
+  font-family: var(--font-ui);
+  font-size: 13px;
+  font-weight: 600;
 }
