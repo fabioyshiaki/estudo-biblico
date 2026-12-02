@@ -80,6 +80,10 @@ import { renderMiraclesTab } from './visual-studio-miracles.js';
 import { renderPropheciesTab } from './visual-studio-prophecies.js';
 import { renderTranslationsTab } from './visual-studio-translations.js';
 import { renderAtlasTab } from './visual-studio-atlas.js';
+import {
+  renderInlinePassageBox,
+  parseInlinePassageRefs
+} from './inline-passage-preview.js';
 import { renderUiIcon } from './ui-icons.js';
 
 let activeModalClose = null;
@@ -225,6 +229,7 @@ export function openVisualStudioModal({
   let xrayGenre = savedSub.xrayGenre || 'all';
   let xraySizeMetric = savedSub.xraySizeMetric || 'verses';
   let xraySelectedBook = Number(initialBook) || Number(savedSub.xraySelectedBook) || Number(curState.book) || 0;
+  let xrayActiveSectionKey = '';
   let xrayLoading = false;
   let xrayError = '';
   let currentXrayData = null;
@@ -628,12 +633,12 @@ export function openVisualStudioModal({
       scopeInputHtml = `
         <div class="vs-custom-books-box">
           <div class="vs-seg-row" style="justify-content:space-between;">
-            <span style="font-size:12px;font-weight:700;">Livros selecionados: ${customBooks.size}</span>
+            <span style="font-size:13px;font-weight:700;">Livros selecionados: ${customBooks.size}</span>
             <div class="vs-seg-row">
-              <button type="button" class="vs-chip-btn" data-vs-preset="gospels" style="padding:3px 8px;font-size:11px;">Evangelhos</button>
-              <button type="button" class="vs-chip-btn" data-vs-preset="pauline" style="padding:3px 8px;font-size:11px;">Paulinas</button>
-              <button type="button" class="vs-chip-btn" data-vs-preset="clear" style="padding:3px 8px;font-size:11px;">Limpar</button>
-              <button type="button" class="vs-chip-btn is-active" id="vs-btn-run-custom" ${customBooks.size ? '' : 'disabled'} style="padding:4px 10px;font-size:11.5px;">Analisar (${customBooks.size})</button>
+              <button type="button" class="vs-chip-btn" data-vs-preset="gospels">Evangelhos</button>
+              <button type="button" class="vs-chip-btn" data-vs-preset="pauline">Paulinas</button>
+              <button type="button" class="vs-chip-btn" data-vs-preset="clear">Limpar</button>
+              <button type="button" class="vs-chip-btn is-active" id="vs-btn-run-custom" ${customBooks.size ? '' : 'disabled'}>Analisar (${customBooks.size})</button>
             </div>
           </div>
           ${otBooks.length ? `<div class="vs-custom-group-title">Antigo Testamento</div><div class="vs-book-pills-grid">${otBooks.map((b) => `<button type="button" class="vs-book-pill${customBooks.has(b) ? ' is-picked' : ''}" data-vs-pick-book="${b}">${escapeHtml(getBookShortAbbr(b))}</button>`).join('')}</div>` : ''}
@@ -642,11 +647,11 @@ export function openVisualStudioModal({
     }
 
     const bibleSelectHtml = bibles.length > 1
-      ? `<select class="vs-select vs-select--compact" id="vs-sel-bible" style="max-width:220px;">${bibles.map((b) => `<option value="${escapeHtml(b.path)}" ${b.path === bible.path ? 'selected' : ''}>${escapeHtml(getPreferredBibleLabel(b))}${b.hasStrongs ? ' (Strong)' : ''}</option>`).join('')}</select>`
+      ? `<select class="vs-select vs-select--compact" id="vs-sel-bible" style="max-width:240px;">${bibles.map((b) => `<option value="${escapeHtml(b.path)}" ${b.path === bible.path ? 'selected' : ''}>${escapeHtml(getPreferredBibleLabel(b))}${b.hasStrongs ? ' (Strong)' : ''}</option>`).join('')}</select>`
       : '';
 
     const excludedHtml = customExcluded.length
-      ? `<div class="vs-excluded-bar"><span>Ocultadas:</span>${customExcluded.map((k) => `<button type="button" class="vs-excluded-pill" data-vs-restore-word="${escapeHtml(k)}">&times; ${escapeHtml(k)}</button>`).join('')}<button type="button" class="vs-chip-btn" id="vs-btn-restore-all" style="padding:3px 8px;font-size:11px;">Restaurar todas</button></div>`
+      ? `<div class="vs-excluded-bar"><span>Ocultadas:</span>${customExcluded.map((k) => `<button type="button" class="vs-excluded-pill" data-vs-restore-word="${escapeHtml(k)}">&times; ${escapeHtml(k)}</button>`).join('')}<button type="button" class="vs-chip-btn" id="vs-btn-restore-all">Restaurar todas</button></div>`
       : '';
 
     return `
@@ -673,13 +678,13 @@ export function openVisualStudioModal({
     if (!getSelectedBible()) return '';
     if (isRunning) {
       const pct = Math.max(2, Math.min(100, Number(progressInfo.percent) || 0));
-      return `<section class="vs-progress-box"><div style="font-size:14px;font-weight:700;">Analisando ${escapeHtml(progressInfo.scopeLabel || 'passagem')}...</div><div style="font-size:12px;color:var(--text-muted);">${progressInfo.done} de ${progressInfo.total} capítulo(s) (${pct}%)</div><div class="vs-progress-track"><div class="vs-progress-fill" style="width:${pct}%;"></div></div><button type="button" class="vs-chip-btn" id="vs-btn-cancel-run">Cancelar</button></section>`;
+      return `<section class="vs-progress-box"><div style="font-size:14.5px;font-weight:700;">Analisando ${escapeHtml(progressInfo.scopeLabel || 'passagem')}...</div><div style="font-size:13px;color:var(--text-muted);">${progressInfo.done} de ${progressInfo.total} capítulo(s) (${pct}%)</div><div class="vs-progress-track"><div class="vs-progress-fill" style="width:${pct}%;"></div></div><button type="button" class="vs-chip-btn" id="vs-btn-cancel-run">Cancelar</button></section>`;
     }
-    if (lastError) return `<section class="vs-card"><div style="font-size:13.5px;font-weight:700;color:#c62828;">${escapeHtml(lastError)}</div></section>`;
+    if (lastError) return `<section class="vs-card"><div style="font-size:14px;font-weight:700;color:#c62828;">${escapeHtml(lastError)}</div></section>`;
     if (!currentAnalysis) return '';
 
     if (!currentAnalysis.words.length && currentAnalysis.mode === 'strong') {
-      return `${buildKpiSummaryHtml(currentAnalysis)}<section class="vs-card"><div class="vs-card-title">Sem códigos Strong nesta tradução</div><p style="margin:0;font-size:13px;color:var(--text-muted);">Escolha uma tradução com Strong no seletor acima ou desative o Modo Strong.</p></section>`;
+      return `${buildKpiSummaryHtml(currentAnalysis)}<section class="vs-card"><div class="vs-card-title">Sem códigos Strong nesta tradução</div><p style="margin:0;color:var(--text-muted);">Escolha uma tradução com Strong no seletor acima ou desative o Modo Strong.</p></section>`;
     }
 
     const selectedWordObj = selectedWordKey ? currentAnalysis.words.find((w) => w.key === selectedWordKey) || null : null;
@@ -690,7 +695,7 @@ export function openVisualStudioModal({
           : buildWordCloudHtml(currentAnalysis, { selectedKey: selectedWordKey, layoutMode: cloudLayout, showCounts: showCloudCounts, visibleLimit: maxWords }));
 
     const cloudExtraHtml = viewMode === 'cloud'
-      ? `<div class="vs-seg-row" style="justify-content:space-between;"><div class="vs-seg-row"><span style="font-size:11.5px;color:var(--text-muted);font-weight:700;">Ordem:</span><button type="button" class="vs-chip-btn${cloudLayout === 'center' ? ' is-active' : ''}" data-vs-layout="center" style="padding:4px 9px;font-size:11.5px;">Centro</button><button type="button" class="vs-chip-btn${cloudLayout === 'rank' ? ' is-active' : ''}" data-vs-layout="rank" style="padding:4px 9px;font-size:11.5px;">Frequência</button><button type="button" class="vs-chip-btn${cloudLayout === 'alpha' ? ' is-active' : ''}" data-vs-layout="alpha" style="padding:4px 9px;font-size:11.5px;">A–Z</button></div><label class="vs-toggle-label" style="padding:4px 8px;font-size:11.5px;"><input type="checkbox" id="vs-chk-counts" ${showCloudCounts ? 'checked' : ''} /><span>Números</span></label></div>`
+      ? `<div class="vs-seg-row" style="justify-content:space-between;"><div class="vs-seg-row"><span style="font-size:12.5px;color:var(--text-muted);font-weight:700;">Ordem:</span><button type="button" class="vs-chip-btn${cloudLayout === 'center' ? ' is-active' : ''}" data-vs-layout="center">Centro</button><button type="button" class="vs-chip-btn${cloudLayout === 'rank' ? ' is-active' : ''}" data-vs-layout="rank">Frequência</button><button type="button" class="vs-chip-btn${cloudLayout === 'alpha' ? ' is-active' : ''}" data-vs-layout="alpha">A–Z</button></div><label class="vs-toggle-label"><input type="checkbox" id="vs-chk-counts" ${showCloudCounts ? 'checked' : ''} /><span>Números</span></label></div>`
       : '';
 
     return `
@@ -725,8 +730,8 @@ export function openVisualStudioModal({
         <div class="vs-card-head">
           <span class="vs-cmp-side-label">Lado ${side}</span>
           <div class="vs-seg-row">
-            <button type="button" class="vs-chip-btn${curType === 'book' ? ' is-active' : ''}" data-cmp-side-type="${side}:book" style="padding:3px 9px;font-size:11.5px;">Livro</button>
-            <button type="button" class="vs-chip-btn${curType === 'group' ? ' is-active' : ''}" data-cmp-side-type="${side}:group" style="padding:3px 9px;font-size:11.5px;">Conjunto</button>
+            <button type="button" class="vs-chip-btn${curType === 'book' ? ' is-active' : ''}" data-cmp-side-type="${side}:book">Livro</button>
+            <button type="button" class="vs-chip-btn${curType === 'group' ? ' is-active' : ''}" data-cmp-side-type="${side}:group">Conjunto</button>
           </div>
         </div>
         ${selHtml}
@@ -737,12 +742,12 @@ export function openVisualStudioModal({
     const bible = getSelectedBible();
     if (!bible) return '<div class="vs-card"><div class="vs-card-title">Nenhuma Bíblia disponível</div></div>';
     const bibleSel = bibles.length > 1
-      ? `<select class="vs-select vs-select--compact" id="vs-cmp-sel-bible" style="max-width:220px;">${bibles.map((b) => `<option value="${escapeHtml(b.path)}" ${b.path === bible.path ? 'selected' : ''}>${escapeHtml(getPreferredBibleLabel(b))}${b.hasStrongs ? ' (Strong)' : ''}</option>`).join('')}</select>`
+      ? `<select class="vs-select vs-select--compact" id="vs-cmp-sel-bible" style="max-width:240px;">${bibles.map((b) => `<option value="${escapeHtml(b.path)}" ${b.path === bible.path ? 'selected' : ''}>${escapeHtml(getPreferredBibleLabel(b))}${b.hasStrongs ? ' (Strong)' : ''}</option>`).join('')}</select>`
       : '';
     return `
       <section class="vs-card">
         <div class="vs-card-head"><span class="vs-card-title">Comparador Lexical (Assinatura TF-IDF)</span>${bibleSel}</div>
-        <div class="vs-seg-row">${COMPARE_PRESETS.map((p) => `<button type="button" class="vs-chip-btn${cmpActivePresetId === p.id ? ' is-active' : ''}" data-cmp-preset="${escapeHtml(p.id)}" style="padding:4px 10px;font-size:11.8px;">${escapeHtml(p.label)}</button>`).join('')}</div>
+        <div class="vs-seg-row">${COMPARE_PRESETS.map((p) => `<button type="button" class="vs-chip-btn${cmpActivePresetId === p.id ? ' is-active' : ''}" data-cmp-preset="${escapeHtml(p.id)}">${escapeHtml(p.label)}</button>`).join('')}</div>
         <div class="vs-cmp-sides-grid">${buildCompareSideSelectorHtml('A')}${buildCompareSideSelectorHtml('B')}</div>
         <div class="vs-seg-row" style="justify-content:space-between;">
           <div class="vs-seg-row">
@@ -759,7 +764,7 @@ export function openVisualStudioModal({
     if (!getSelectedBible()) return '';
     if (cmpRunning) {
       const pct = Math.max(2, Math.min(100, Number(cmpProgress.percent) || 0));
-      return `<section class="vs-progress-box"><div style="font-size:14px;font-weight:700;">Comparando Lado ${escapeHtml(cmpProgress.phase || 'A')}...</div><div style="font-size:12px;color:var(--text-muted);">${pct}%</div><div class="vs-progress-track"><div class="vs-progress-fill" style="width:${pct}%;"></div></div><button type="button" class="vs-chip-btn" id="vs-cmp-btn-cancel">Cancelar</button></section>`;
+      return `<section class="vs-progress-box"><div style="font-size:14.5px;font-weight:700;">Comparando Lado ${escapeHtml(cmpProgress.phase || 'A')}...</div><div style="font-size:13px;color:var(--text-muted);">${pct}%</div><div class="vs-progress-track"><div class="vs-progress-fill" style="width:${pct}%;"></div></div><button type="button" class="vs-chip-btn" id="vs-cmp-btn-cancel">Cancelar</button></section>`;
     }
     if (cmpError) return `<section class="vs-card"><div style="color:#c62828;font-weight:700;">${escapeHtml(cmpError)}</div></section>`;
     if (!currentCompareData) return '';
@@ -866,8 +871,8 @@ export function openVisualStudioModal({
         <div class="vs-card-head">
           <span class="vs-card-title">Bíblia como Biblioteca &amp; Divisões Literárias (66 Livros)</span>
           <div class="vs-seg-row">
-            <button type="button" class="vs-chip-btn${xraySizeMetric === 'verses' ? ' is-active' : ''}" data-xray-metric="verses" style="padding:4px 9px;font-size:11.5px;">Versículos</button>
-            <button type="button" class="vs-chip-btn${xraySizeMetric === 'places' ? ' is-active' : ''}" data-xray-metric="places" style="padding:4px 9px;font-size:11.5px;">Locais</button>
+            <button type="button" class="vs-chip-btn${xraySizeMetric === 'verses' ? ' is-active' : ''}" data-xray-metric="verses">Versículos</button>
+            <button type="button" class="vs-chip-btn${xraySizeMetric === 'places' ? ' is-active' : ''}" data-xray-metric="places">Locais</button>
           </div>
         </div>
         <div class="vs-controls-grid">
@@ -912,7 +917,7 @@ export function openVisualStudioModal({
     bodyEl?.querySelectorAll('[data-xray-testament]').forEach((btn) => btn.addEventListener('click', () => {
       const t = btn.getAttribute('data-xray-testament') || 'all';
       if (t === xrayTestament) return;
-      xrayTestament = t; persistStudioState(); renderBody(); runXrayAnalysis();
+      xrayTestament = t; xrayActiveSectionKey = ''; persistStudioState(); renderBody(); runXrayAnalysis();
     }));
     bodyEl?.querySelector('#vs-xray-sel-sort')?.addEventListener('change', (ev) => { xraySortBy = ev.target.value || 'canon'; persistStudioState(); runXrayAnalysis(); });
     bodyEl?.querySelectorAll('[data-xray-metric]').forEach((btn) => btn.addEventListener('click', () => {
@@ -929,6 +934,7 @@ export function openVisualStudioModal({
       if (genreEl) {
         const g = genreEl.getAttribute('data-xray-genre') || 'all';
         xrayGenre = xrayGenre === g ? 'all' : g;
+        xrayActiveSectionKey = '';
         persistStudioState();
         runXrayAnalysis();
         return;
@@ -937,12 +943,14 @@ export function openVisualStudioModal({
       if (bookBtn) {
         const b = Number(bookBtn.getAttribute('data-xray-book')) || 0;
         xraySelectedBook = xraySelectedBook === b ? 0 : b;
+        xrayActiveSectionKey = '';
         persistStudioState();
         renderXrayResultsOnly();
         return;
       }
       if (ev.target.closest('#vs-xray-close-detail')) {
         xraySelectedBook = 0;
+        xrayActiveSectionKey = '';
         persistStudioState();
         renderXrayResultsOnly();
         return;
@@ -954,8 +962,50 @@ export function openVisualStudioModal({
       }
       const jumpBtn = ev.target.closest('[data-xray-jump]');
       if (jumpBtn) {
+        const host = container.querySelector('#vs-xray-inline-host');
+        const key = jumpBtn.getAttribute('data-xray-key') || '';
+        const refText = jumpBtn.getAttribute('data-xray-ref') || '';
+        const title = jumpBtn.getAttribute('data-xray-title') || refText;
+        const subtitle = jumpBtn.getAttribute('data-xray-sub') || '';
         const [book, chapter, verse] = (jumpBtn.getAttribute('data-xray-jump') || '').split(':').map(Number);
-        navigateFromPlugin({ book, chapter, verse });
+
+        if (!host) {
+          navigateFromPlugin({ book, chapter, verse });
+          return;
+        }
+
+        if (xrayActiveSectionKey && xrayActiveSectionKey === key) {
+          xrayActiveSectionKey = '';
+          host.innerHTML = '';
+          container.querySelectorAll('[data-xray-key]').forEach((b) => b.classList.remove('is-active'));
+          return;
+        }
+
+        xrayActiveSectionKey = key;
+        container.querySelectorAll('[data-xray-key]').forEach((b) => {
+          b.classList.toggle('is-active', b.getAttribute('data-xray-key') === xrayActiveSectionKey);
+        });
+
+        const parsed = parseInlinePassageRefs(refText);
+        const refsPayload = parsed.length
+          ? refText
+          : (book > 0 ? [{ book, chapter: chapter || 1, verse: verse || 1, label: refText }] : []);
+
+        renderInlinePassageBox(host, {
+          title,
+          subtitle,
+          refs: refsPayload,
+          preferredBiblePath: selectedBiblePath,
+          onNavigateVerse: navigateFromPlugin,
+          onClose: () => {
+            xrayActiveSectionKey = '';
+            container.querySelectorAll('[data-xray-key]').forEach((b) => b.classList.remove('is-active'));
+          }
+        });
+
+        window.requestAnimationFrame(() => {
+          host.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        });
         return;
       }
       const openWordsBtn = ev.target.closest('[data-xray-open-words]');
@@ -990,7 +1040,7 @@ export function openVisualStudioModal({
     const bible = getSelectedBible();
     if (!bible) return '<div class="vs-card"><div class="vs-card-title">Nenhuma Bíblia disponível</div></div>';
     const bibleSel = bibles.length > 1
-      ? `<select class="vs-select vs-select--compact" id="vs-cooc-sel-bible" style="max-width:220px;">${bibles.map((b) => `<option value="${escapeHtml(b.path)}" ${b.path === bible.path ? 'selected' : ''}>${escapeHtml(getPreferredBibleLabel(b))}${b.hasStrongs ? ' (Strong)' : ''}</option>`).join('')}</select>`
+      ? `<select class="vs-select vs-select--compact" id="vs-cooc-sel-bible" style="max-width:240px;">${bibles.map((b) => `<option value="${escapeHtml(b.path)}" ${b.path === bible.path ? 'selected' : ''}>${escapeHtml(getPreferredBibleLabel(b))}${b.hasStrongs ? ' (Strong)' : ''}</option>`).join('')}</select>`
       : '';
     const isStrongSub = coocSubMode === 'strong';
     const curScopeType = isStrongSub ? strongScopeType : coocScopeType;
@@ -1014,7 +1064,7 @@ export function openVisualStudioModal({
             <input type="text" class="vs-cooc-input" id="vs-strong-input" value="${escapeHtml(strongCode)}" placeholder="Ex.: H7307, G26, G4102..." autocomplete="off" />
             <button type="button" class="vs-chip-btn is-active" id="vs-cooc-btn-run">Analisar</button>
           </div>
-          <div class="vs-seg-row">${STRONG_PRESETS.map((p) => `<button type="button" class="vs-chip-btn${strongCode.toUpperCase() === p.code ? ' is-active' : ''}" data-strong-preset="${escapeHtml(p.code)}" style="padding:3px 9px;font-size:11.5px;">${escapeHtml(p.label)}</button>`).join('')}</div>
+          <div class="vs-seg-row">${STRONG_PRESETS.map((p) => `<button type="button" class="vs-chip-btn${strongCode.toUpperCase() === p.code ? ' is-active' : ''}" data-strong-preset="${escapeHtml(p.code)}">${escapeHtml(p.label)}</button>`).join('')}</div>
         ` : `
           <div class="vs-cooc-input-row">
             <input type="text" class="vs-cooc-input" id="vs-cooc-input" value="${escapeHtml(coocTerm)}" placeholder="Palavra ou grupo (ex: graça, fé ou fé + obras)..." autocomplete="off" />
@@ -1027,12 +1077,12 @@ export function openVisualStudioModal({
             </select>
             <button type="button" class="vs-chip-btn is-active" id="vs-cooc-btn-run">Mapear</button>
           </div>
-          <div class="vs-seg-row">${COOCCURRENCE_PRESETS.map((t) => `<button type="button" class="vs-chip-btn${normalizeWordKey(coocTerm) === normalizeWordKey(t) ? ' is-active' : ''}" data-cooc-preset="${escapeHtml(t)}" style="padding:3px 9px;font-size:11.5px;">${escapeHtml(t)}</button>`).join('')}</div>
+          <div class="vs-seg-row">${COOCCURRENCE_PRESETS.map((t) => `<button type="button" class="vs-chip-btn${normalizeWordKey(coocTerm) === normalizeWordKey(t) ? ' is-active' : ''}" data-cooc-preset="${escapeHtml(t)}">${escapeHtml(t)}</button>`).join('')}</div>
         `}
         <div class="vs-controls-grid">
           <div class="vs-seg-row">
-            <button type="button" class="vs-chip-btn${curScopeType === 'group' ? ' is-active' : ''}" data-cooc-scope-type="group" style="padding:4px 9px;font-size:11.5px;">Conjunto</button>
-            <button type="button" class="vs-chip-btn${curScopeType === 'book' ? ' is-active' : ''}" data-cooc-scope-type="book" style="padding:4px 9px;font-size:11.5px;">Livro</button>
+            <button type="button" class="vs-chip-btn${curScopeType === 'group' ? ' is-active' : ''}" data-cooc-scope-type="group">Conjunto</button>
+            <button type="button" class="vs-chip-btn${curScopeType === 'book' ? ' is-active' : ''}" data-cooc-scope-type="book">Livro</button>
           </div>
           ${scopePicker}
         </div>
@@ -1043,7 +1093,7 @@ export function openVisualStudioModal({
     if (!getSelectedBible()) return '';
     if (coocRunning) {
       const pct = Math.max(2, Math.min(100, Number(coocProgress.percent) || 0));
-      return `<section class="vs-progress-box"><div style="font-weight:700;">Processando...</div><div style="font-size:12px;color:var(--text-muted);">${coocProgress.done} de ${coocProgress.total} caps. (${pct}%)</div><div class="vs-progress-track"><div class="vs-progress-fill" style="width:${pct}%;"></div></div><button type="button" class="vs-chip-btn" id="vs-cooc-btn-cancel">Cancelar</button></section>`;
+      return `<section class="vs-progress-box"><div style="font-weight:700;">Processando...</div><div style="font-size:13px;color:var(--text-muted);">${coocProgress.done} de ${coocProgress.total} caps. (${pct}%)</div><div class="vs-progress-track"><div class="vs-progress-fill" style="width:${pct}%;"></div></div><button type="button" class="vs-chip-btn" id="vs-cooc-btn-cancel">Cancelar</button></section>`;
     }
     if (coocError) return `<section class="vs-card"><div style="color:#c62828;font-weight:700;">${escapeHtml(coocError)}</div></section>`;
     if (coocSubMode === 'strong') {
@@ -1196,7 +1246,7 @@ export function openVisualStudioModal({
     const bible = getSelectedBible();
     if (!bible) return '<div class="vs-card"><div class="vs-card-title">Nenhuma Bíblia disponível</div></div>';
     const bibleSel = bibles.length > 1
-      ? `<select class="vs-select vs-select--compact" id="vs-numq-sel-bible" style="max-width:220px;">${bibles.map((b) => `<option value="${escapeHtml(b.path)}" ${b.path === bible.path ? 'selected' : ''}>${escapeHtml(getPreferredBibleLabel(b))}</option>`).join('')}</select>`
+      ? `<select class="vs-select vs-select--compact" id="vs-numq-sel-bible" style="max-width:240px;">${bibles.map((b) => `<option value="${escapeHtml(b.path)}" ${b.path === bible.path ? 'selected' : ''}>${escapeHtml(getPreferredBibleLabel(b))}</option>`).join('')}</select>`
       : '';
     const scopePicker = numqScopeType === 'book'
       ? `<select class="vs-select" id="vs-numq-sel-book">${availableBooks.map((b) => `<option value="${b}" ${b === numqBook ? 'selected' : ''}>${escapeHtml(getBookName(b))}</option>`).join('')}</select>`
@@ -1225,8 +1275,8 @@ export function openVisualStudioModal({
         </div>
         <div class="vs-controls-grid">
           <div class="vs-seg-row">
-            <button type="button" class="vs-chip-btn${numqScopeType === 'group' ? ' is-active' : ''}" data-numq-scope-type="group" style="padding:4px 9px;font-size:11.5px;">Conjunto</button>
-            <button type="button" class="vs-chip-btn${numqScopeType === 'book' ? ' is-active' : ''}" data-numq-scope-type="book" style="padding:4px 9px;font-size:11.5px;">Livro</button>
+            <button type="button" class="vs-chip-btn${numqScopeType === 'group' ? ' is-active' : ''}" data-numq-scope-type="group">Conjunto</button>
+            <button type="button" class="vs-chip-btn${numqScopeType === 'book' ? ' is-active' : ''}" data-numq-scope-type="book">Livro</button>
           </div>
           ${scopePicker}
         </div>
@@ -1238,7 +1288,7 @@ export function openVisualStudioModal({
     if (!getSelectedBible()) return '';
     if (numqRunning) {
       const pct = Math.max(2, Math.min(100, Number(numqProgress.percent) || 0));
-      return `<section class="vs-progress-box"><div style="font-weight:700;">Processando...</div><div style="font-size:12px;color:var(--text-muted);">${numqProgress.done} de ${numqProgress.total} caps. (${pct}%)</div><div class="vs-progress-track"><div class="vs-progress-fill" style="width:${pct}%;"></div></div><button type="button" class="vs-chip-btn" id="vs-numq-btn-cancel">Cancelar</button></section>`;
+      return `<section class="vs-progress-box"><div style="font-weight:700;">Processando...</div><div style="font-size:13px;color:var(--text-muted);">${numqProgress.done} de ${numqProgress.total} caps. (${pct}%)</div><div class="vs-progress-track"><div class="vs-progress-fill" style="width:${pct}%;"></div></div><button type="button" class="vs-chip-btn" id="vs-numq-btn-cancel">Cancelar</button></section>`;
     }
     if (numqError) return `<section class="vs-card"><div style="color:#c62828;font-weight:700;">${escapeHtml(numqError)}</div></section>`;
     if (numqSubMode === 'questions') {
