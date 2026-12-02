@@ -1,6 +1,10 @@
 import { formatReference } from '../core/canon.js';
 import { appLogger } from '../core/logger.js';
 import {
+  getWorkspaceState,
+  patchWorkspaceState
+} from '../core/workspace-state.js';
+import {
   ensureTheographicEventsLoaded,
   getAllBiblicalEras,
   listEvents,
@@ -145,6 +149,8 @@ export async function openEventsTimelineModal({
   eventsList = [],
   initialEventId = 0,
   initialMode = '',
+  docked = false,
+  restoreMemory = false,
   onNavigateBible = () => {},
   onOpenPerson = () => {},
   onOpenPlace = () => {}
@@ -157,18 +163,34 @@ export async function openEventsTimelineModal({
     ? formatReference(book, chapter, verse > 0 ? verse : 0)
     : '';
 
-  const startEventId = Number(initialEventId) || (verseEvents[0] ? Number(verseEvents[0].id) : 0);
-  const resolvedMode = (initialMode === 'timeline' || initialMode === 'detail')
-    ? initialMode
-    : (startEventId > 0 ? 'detail' : 'timeline');
+  const hasExplicitTarget = Boolean(
+    Number(initialEventId) > 0 ||
+    verseEvents.length > 0
+  );
+  const savedMem = (restoreMemory && !hasExplicitTarget) ? getWorkspaceState('timeline') : null;
+
+  const startEventId = hasExplicitTarget
+    ? (Number(initialEventId) || (verseEvents[0] ? Number(verseEvents[0].id) : 0))
+    : (savedMem ? Number(savedMem.eventId) || 0 : 0);
+
+  let resolvedMode = 'timeline';
+  if (savedMem && (savedMem.mode === 'detail' || savedMem.mode === 'timeline')) {
+    resolvedMode = savedMem.mode === 'detail' && startEventId <= 0 ? 'timeline' : savedMem.mode;
+  } else if (initialMode === 'timeline' || initialMode === 'detail') {
+    resolvedMode = initialMode === 'detail' && startEventId <= 0 ? 'timeline' : initialMode;
+  } else {
+    resolvedMode = startEventId > 0 ? 'detail' : 'timeline';
+  }
+
+  let pendingRestoreScroll = savedMem ? (Number(savedMem.scrollTop) || 0) : 0;
 
   const state = {
     viewMode: resolvedMode,
     activeEventId: startEventId,
     detailContext: null,
     history: [],
-    selectedEra: 'all',
-    searchQuery: '',
+    selectedEra: savedMem && typeof savedMem.era === 'string' ? savedMem.era : 'all',
+    searchQuery: savedMem && typeof savedMem.query === 'string' ? savedMem.query : '',
     timelineItems: [],
     timelineMacroWindow: null,
     showAllRanges: false,
@@ -176,10 +198,20 @@ export async function openEventsTimelineModal({
     timelineBuilt: false
   };
 
+  function persistTimelineState(extra = {}) {
+    patchWorkspaceState('timeline', {
+      mode: state.viewMode,
+      eventId: state.activeEventId,
+      era: state.selectedEra,
+      query: state.searchQuery,
+      ...extra
+    });
+  }
+
   const overlay = document.createElement('div');
-  overlay.className = 'ev-overlay';
+  overlay.className = docked ? 'ev-overlay ws-docked-overlay' : 'ev-overlay';
   overlay.setAttribute('role', 'dialog');
-  overlay.setAttribute('aria-modal', 'true');
+  overlay.setAttribute('aria-modal', docked ? 'false' : 'true');
   overlay.setAttribute('data-bref-skip', '1');
 
   overlay.innerHTML = `
@@ -224,6 +256,13 @@ export async function openEventsTimelineModal({
 
   const onKeyDown = (ev) => {
     if (ev.key === 'Escape') {
+      if (docked) {
+        if (state.history.length > 0) {
+          const prevId = state.history.pop();
+          selectEvent(prevId, { pushHistory: false, switchToDetail: true });
+        }
+        return;
+      }
       closeEventsTimelineModal();
     }
   };
@@ -232,6 +271,10 @@ export async function openEventsTimelineModal({
   let searchDebounce = null;
 
   activeCleanup = () => {
+    const activeScroll = bodyEl && (bodyEl.querySelector('#ev-timeline-scroll') || bodyEl.querySelector('.ev-detail-scroll'));
+    persistTimelineState({
+      scrollTop: activeScroll ? Math.round(activeScroll.scrollTop) : 0
+    });
     window.removeEventListener('keydown', onKeyDown);
     if (searchDebounce) {
       window.clearTimeout(searchDebounce);
@@ -249,10 +292,11 @@ export async function openEventsTimelineModal({
       selectEvent(prevId, { pushHistory: false, switchToDetail: true });
     } else if (state.viewMode === 'timeline' && state.activeEventId > 0) {
       state.viewMode = 'detail';
+      persistTimelineState();
       syncModeButtons();
       updateHeader();
       renderCurrentView();
-    } else {
+    } else if (!docked) {
       closeEventsTimelineModal();
     }
   });
@@ -262,6 +306,7 @@ export async function openEventsTimelineModal({
       const nextMode = btn.getAttribute('data-ev-mode') === 'timeline' ? 'timeline' : 'detail';
       if (state.viewMode === nextMode) return;
       state.viewMode = nextMode;
+      persistTimelineState({ scrollTop: 0 });
       syncModeButtons();
       updateHeader();
       renderCurrentView({ scrollToActive: nextMode === 'timeline' });
@@ -279,6 +324,8 @@ export async function openEventsTimelineModal({
       }
     });
     if (backFabEl) {
+      const showBack = !docked || state.history.length > 0;
+      backFabEl.classList.toggle('hidden', !showBack);
       backFabEl.title = state.history.length > 0 ? 'Evento anterior' : 'Fechar';
     }
   }
@@ -374,6 +421,7 @@ export async function openEventsTimelineModal({
       `;
       bodyEl.querySelector('#ev-go-timeline')?.addEventListener('click', () => {
         state.viewMode = 'timeline';
+        persistTimelineState();
         syncModeButtons();
         updateHeader();
         renderCurrentView({ scrollToActive: true });
@@ -521,10 +569,23 @@ export async function openEventsTimelineModal({
       </div>
     `;
 
+    const detScroll = bodyEl.querySelector('.ev-detail-scroll');
+    if (detScroll) {
+      if (pendingRestoreScroll > 0) {
+        const y = pendingRestoreScroll;
+        pendingRestoreScroll = 0;
+        window.requestAnimationFrame(() => { detScroll.scrollTop = y; });
+      }
+      detScroll.addEventListener('scroll', () => {
+        persistTimelineState({ scrollTop: Math.round(detScroll.scrollTop) });
+      }, { passive: true });
+    }
+
     bodyEl.querySelector('#ev-locate-on-timeline')?.addEventListener('click', () => {
       state.selectedEra = 'all';
       state.searchQuery = '';
       state.viewMode = 'timeline';
+      persistTimelineState({ scrollTop: 0 });
       syncModeButtons();
       updateHeader();
       renderCurrentView({ scrollToActive: true });
@@ -608,7 +669,6 @@ export async function openEventsTimelineModal({
       return;
     }
 
-    // Renderiza TODOS os eventos filtrados na janela fixa travada acima da lista
     const barsResult = renderTimelineEventsBarsHtml(items, {
       activeEventId: state.activeEventId
     });
@@ -677,7 +737,13 @@ export async function openEventsTimelineModal({
 
     listBox.innerHTML = htmlParts.join('');
 
-    if (scrollToActive && state.activeEventId > 0) {
+    if (pendingRestoreScroll > 0) {
+      const y = pendingRestoreScroll;
+      pendingRestoreScroll = 0;
+      window.requestAnimationFrame(() => {
+        listBox.scrollTop = y;
+      });
+    } else if (scrollToActive && state.activeEventId > 0) {
       const actEl = listBox.querySelector(`.ev-rail-item[data-ev-open-id="${state.activeEventId}"]`);
       if (actEl) {
         window.requestAnimationFrame(() => {
@@ -748,6 +814,7 @@ export async function openEventsTimelineModal({
       const searchInput = bodyEl.querySelector('#ev-search-input');
       searchInput?.addEventListener('input', () => {
         state.searchQuery = searchInput.value || '';
+        persistTimelineState({ scrollTop: 0 });
         if (searchDebounce) window.clearTimeout(searchDebounce);
         searchDebounce = window.setTimeout(() => {
           refreshTimelineData({ scrollToTop: true });
@@ -758,6 +825,7 @@ export async function openEventsTimelineModal({
         state.selectedEra = 'all';
         state.searchQuery = '';
         if (searchInput) searchInput.value = '';
+        persistTimelineState({ scrollTop: 0 });
         bodyEl.querySelectorAll('[data-ev-era]').forEach((c) => {
           c.classList.toggle('is-active', c.getAttribute('data-ev-era') === 'all');
         });
@@ -770,6 +838,7 @@ export async function openEventsTimelineModal({
         const nextEra = chip.getAttribute('data-ev-era') || 'all';
         if (state.selectedEra === nextEra) return;
         state.selectedEra = nextEra;
+        persistTimelineState({ scrollTop: 0 });
         bodyEl.querySelectorAll('[data-ev-era]').forEach((c) => {
           c.classList.toggle('is-active', c.getAttribute('data-ev-era') === nextEra);
         });
@@ -785,7 +854,12 @@ export async function openEventsTimelineModal({
         }
       });
 
-      bodyEl.querySelector('#ev-timeline-scroll')?.addEventListener('click', (ev) => {
+      const scrollEl = bodyEl.querySelector('#ev-timeline-scroll');
+      scrollEl?.addEventListener('scroll', () => {
+        persistTimelineState({ scrollTop: Math.round(scrollEl.scrollTop) });
+      }, { passive: true });
+
+      scrollEl?.addEventListener('click', (ev) => {
         const row = ev.target.closest('[data-ev-open-id]');
         if (!row) return;
         const eid = Number(row.getAttribute('data-ev-open-id'));
@@ -820,6 +894,7 @@ export async function openEventsTimelineModal({
     const eid = Number(eventId) || 0;
     if (eid <= 0) {
       state.viewMode = 'timeline';
+      persistTimelineState();
       syncModeButtons();
       updateHeader();
       renderCurrentView({ scrollToTop: true });
@@ -843,6 +918,7 @@ export async function openEventsTimelineModal({
         state.viewMode = 'detail';
       }
 
+      persistTimelineState();
       syncModeButtons();
       renderVerseBar();
       updateHeader();
@@ -871,7 +947,8 @@ export async function openEventsTimelineModal({
     });
   } else {
     state.viewMode = 'timeline';
+    persistTimelineState();
     syncModeButtons();
-    renderCurrentView({ scrollToTop: true });
+    renderCurrentView({ scrollToTop: !pendingRestoreScroll });
   }
 }
