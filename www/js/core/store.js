@@ -10,6 +10,8 @@ const DEFAULT_PREFS = Object.freeze({
   justifyText: false,
   showStrongs: false,
   showMorph: false,
+  showBookIntro: true,
+  showVerseBadges: true,
   bibleSortBy: 'abbr'
 });
 
