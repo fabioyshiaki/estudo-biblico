@@ -384,6 +384,11 @@ export function openSettingsModal({ initialTab = 'sources', initialKind = null }
     const prefs = store.getPrefs();
     const sortBy = prefs.bibleSortBy === 'title' ? 'title' : 'abbr';
     const curLineHeight = Number(prefs.lineHeight) || 1.72;
+    const showLemma = prefs.showLemma !== false;
+    const showTranslit = prefs.showTranslit !== false;
+    const showGloss = prefs.showGloss !== false;
+    const showLexCodes = prefs.showLexCodes !== false;
+    const showFootnotes = prefs.showFootnotes !== false;
     const showBookIntro = prefs.showBookIntro !== false;
     const showVerseBadges = prefs.showVerseBadges !== false;
 
@@ -447,6 +452,38 @@ export function openSettingsModal({ initialTab = 'sources', initialKind = null }
       </div>
 
       <div class="settings-card">
+        <div class="section-label">Informações nas palavras (empilhadas abaixo)</div>
+        <div class="setting-row">
+          <label for="chk-strongs">Códigos Strong</label>
+          <input type="checkbox" id="chk-strongs" ${prefs.showStrongs ? 'checked' : ''} />
+        </div>
+        <div class="setting-row">
+          <label for="chk-morph">Morfologia</label>
+          <input type="checkbox" id="chk-morph" ${prefs.showMorph ? 'checked' : ''} />
+        </div>
+        <div class="setting-row">
+          <label for="chk-lemma">Lema / Raiz</label>
+          <input type="checkbox" id="chk-lemma" ${showLemma ? 'checked' : ''} />
+        </div>
+        <div class="setting-row">
+          <label for="chk-translit">Transliteração / Fonética</label>
+          <input type="checkbox" id="chk-translit" ${showTranslit ? 'checked' : ''} />
+        </div>
+        <div class="setting-row">
+          <label for="chk-gloss">Tradução / Glosa</label>
+          <input type="checkbox" id="chk-gloss" ${showGloss ? 'checked' : ''} />
+        </div>
+        <div class="setting-row">
+          <label for="chk-lex-codes">Outros códigos (LN, BDB, TWOT, GK, Freq.)</label>
+          <input type="checkbox" id="chk-lex-codes" ${showLexCodes ? 'checked' : ''} />
+        </div>
+        <div class="setting-row">
+          <label for="chk-footnotes">Notas de rodapé</label>
+          <input type="checkbox" id="chk-footnotes" ${showFootnotes ? 'checked' : ''} />
+        </div>
+      </div>
+
+      <div class="settings-card">
         <div class="section-label">Estudo e exibição do texto</div>
         <div class="setting-row">
           <span>Organizar módulos por</span>
@@ -454,14 +491,6 @@ export function openSettingsModal({ initialTab = 'sources', initialKind = null }
             <button type="button" class="${sortBy === 'abbr' ? 'primary-btn' : 'secondary-btn'}" data-set-bible-sort="abbr">Abreviação</button>
             <button type="button" class="${sortBy === 'title' ? 'primary-btn' : 'secondary-btn'}" data-set-bible-sort="title">Descrição</button>
           </div>
-        </div>
-        <div class="setting-row">
-          <label for="chk-strongs">Exibir códigos Strong (quando disponível)</label>
-          <input type="checkbox" id="chk-strongs" ${prefs.showStrongs ? 'checked' : ''} />
-        </div>
-        <div class="setting-row">
-          <label for="chk-morph">Exibir morfologia (quando disponível)</label>
-          <input type="checkbox" id="chk-morph" ${prefs.showMorph ? 'checked' : ''} />
         </div>
         <div class="setting-row">
           <label for="chk-book-intro">Exibir Ficha Introdutória do Livro no cap. 1</label>
@@ -523,6 +552,26 @@ export function openSettingsModal({ initialTab = 'sources', initialKind = null }
 
     modal.body.querySelector('#chk-morph')?.addEventListener('change', (ev) => {
       store.updatePrefs({ showMorph: Boolean(ev.target.checked) });
+    });
+
+    modal.body.querySelector('#chk-lemma')?.addEventListener('change', (ev) => {
+      store.updatePrefs({ showLemma: Boolean(ev.target.checked) });
+    });
+
+    modal.body.querySelector('#chk-translit')?.addEventListener('change', (ev) => {
+      store.updatePrefs({ showTranslit: Boolean(ev.target.checked) });
+    });
+
+    modal.body.querySelector('#chk-gloss')?.addEventListener('change', (ev) => {
+      store.updatePrefs({ showGloss: Boolean(ev.target.checked) });
+    });
+
+    modal.body.querySelector('#chk-lex-codes')?.addEventListener('change', (ev) => {
+      store.updatePrefs({ showLexCodes: Boolean(ev.target.checked) });
+    });
+
+    modal.body.querySelector('#chk-footnotes')?.addEventListener('change', (ev) => {
+      store.updatePrefs({ showFootnotes: Boolean(ev.target.checked) });
     });
 
     modal.body.querySelector('#chk-book-intro')?.addEventListener('change', (ev) => {
