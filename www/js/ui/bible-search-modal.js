@@ -238,7 +238,8 @@ export function openUnifiedSearchModal({
   let targetVal = initialLoaded.targetVal;
   let opts = initialLoaded.opts;
   let filtersCollapsed = initialLoaded.filtersCollapsed;
-  let auxDrawerMode = ''; // '' | 'history' | 'refine' | 'menu'
+  let auxDrawerMode = ''; // '' | 'refine' | 'menu'
+  let historyOpen = false;
   let searchResult = initialLoaded.searchResult;
   let groupMode = initialLoaded.groupMode;
   let selectedGroupVal = initialLoaded.selectedGroupVal;
@@ -263,6 +264,7 @@ export function openUnifiedSearchModal({
   }
 
   let keyHandler = null;
+  let outsideClickHandler = null;
 
   function cleanupAndClose() {
     if (closed) return;
@@ -272,6 +274,10 @@ export function openUnifiedSearchModal({
     if (keyHandler) {
       window.removeEventListener('keydown', keyHandler);
       keyHandler = null;
+    }
+    if (outsideClickHandler) {
+      document.removeEventListener('pointerdown', outsideClickHandler);
+      outsideClickHandler = null;
     }
     root.classList.remove('is-ws-docked');
     if (activeSearchModalClose === cleanupAndClose) {
@@ -284,7 +290,10 @@ export function openUnifiedSearchModal({
 
   keyHandler = (ev) => {
     if (ev.key === 'Escape') {
-      if (auxDrawerMode) {
+      if (historyOpen) {
+        historyOpen = false;
+        renderHistoryDropdown();
+      } else if (auxDrawerMode) {
         auxDrawerMode = '';
         renderAuxDrawer();
       } else if (selectionMode) {
@@ -297,6 +306,16 @@ export function openUnifiedSearchModal({
     }
   };
   window.addEventListener('keydown', keyHandler);
+
+  outsideClickHandler = (ev) => {
+    if (!historyOpen) return;
+    const wrap = document.getElementById('ms-input-wrap');
+    if (wrap && !wrap.contains(ev.target)) {
+      historyOpen = false;
+      renderHistoryDropdown();
+    }
+  };
+  document.addEventListener('pointerdown', outsideClickHandler);
 
   function isAlive() {
     return !closed && Boolean(document.getElementById('ms-search-backdrop'));
@@ -430,6 +449,58 @@ export function openUnifiedSearchModal({
     openItem(chosen);
   }
 
+  function renderHistoryDropdown() {
+    const drop = document.getElementById('ms-history-dropdown');
+    if (!drop) return;
+
+    const isEmptyTerm = !String(queryText || '').trim();
+    if (!historyOpen || !isEmptyTerm) {
+      drop.classList.add('hidden');
+      drop.innerHTML = '';
+      return;
+    }
+
+    const hist = loadUnifiedHistory(activeKind);
+    if (!hist.length) {
+      drop.classList.add('hidden');
+      drop.innerHTML = '';
+      return;
+    }
+
+    drop.classList.remove('hidden');
+    drop.innerHTML = `
+      <div class="ms-history-head">
+        <span class="ms-history-title">Pesquisas recentes (${hist.length})</span>
+        <button type="button" class="ms-history-clear-btn" id="ms-hist-clear">Limpar</button>
+      </div>
+      <div class="ms-history-list">
+        ${hist.map((term) => `
+          <button type="button" class="ms-history-item" data-ms-hist="${escapeHtml(term)}">
+            <span class="ms-history-ic">${renderUiIcon('history', { size: 15 })}</span>
+            <span class="ms-history-term">${escapeHtml(term)}</span>
+          </button>
+        `).join('')}
+      </div>
+    `;
+
+    drop.querySelectorAll('[data-ms-hist]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        queryText = btn.getAttribute('data-ms-hist') || '';
+        historyOpen = false;
+        syncQueryBarUi();
+        renderHistoryDropdown();
+        runSearch();
+      });
+    });
+
+    drop.querySelector('#ms-hist-clear')?.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      clearUnifiedHistory(activeKind);
+      historyOpen = false;
+      renderHistoryDropdown();
+    });
+  }
+
   function switchKind(nextKind) {
     const targetKind = normalizeSearchKind(nextKind);
     if (targetKind === activeKind) return;
@@ -462,8 +533,11 @@ export function openUnifiedSearchModal({
     pendingRestoreScroll = loaded.scrollTop || 0;
     focusedIdx = searchResult && searchResult.items && searchResult.items.length ? 0 : -1;
 
+    historyOpen = !queryText.trim() && document.activeElement === qInput;
+
     persistSessionSnapshot();
     syncQueryBarUi();
+    renderHistoryDropdown();
     renderKindTabs();
     renderFiltersPanel();
     renderActiveSummaryBar();
@@ -573,11 +647,9 @@ export function openUnifiedSearchModal({
 
   function renderAuxDrawer() {
     const drawer = document.getElementById('ms-aux-drawer');
-    const histBtn = document.getElementById('ms-btn-history');
     const menuBtn = document.getElementById('ms-btn-menu');
     const refineActBtn = document.getElementById('ms-act-refine');
 
-    if (histBtn) histBtn.classList.toggle('is-active', auxDrawerMode === 'history');
     if (menuBtn) menuBtn.classList.toggle('is-active', auxDrawerMode === 'menu');
     if (refineActBtn) refineActBtn.classList.toggle('is-active', auxDrawerMode === 'refine' || Boolean(refineQuery));
     if (!drawer) return;
@@ -589,34 +661,6 @@ export function openUnifiedSearchModal({
     }
 
     drawer.classList.remove('hidden');
-
-    if (auxDrawerMode === 'history') {
-      const hist = loadUnifiedHistory(activeKind);
-      if (!hist.length) {
-        drawer.innerHTML = `<div class="ms-status-note">Nenhuma pesquisa recente em ${escapeHtml(SEARCH_KIND_META[activeKind].plural)}.</div>`;
-        return;
-      }
-      drawer.innerHTML = `
-        <div class="ms-aux-row">
-          ${hist.map((h) => `<button type="button" class="ms-aux-chip" data-ms-hist="${escapeHtml(h)}">${escapeHtml(h)}</button>`).join('')}
-          <button type="button" class="ms-aux-chip" id="ms-hist-clear">Limpar histórico</button>
-        </div>
-      `;
-      drawer.querySelectorAll('[data-ms-hist]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          queryText = btn.getAttribute('data-ms-hist') || '';
-          syncQueryBarUi();
-          auxDrawerMode = '';
-          renderAuxDrawer();
-          runSearch();
-        });
-      });
-      drawer.querySelector('#ms-hist-clear')?.addEventListener('click', () => {
-        clearUnifiedHistory(activeKind);
-        renderAuxDrawer();
-      });
-      return;
-    }
 
     if (auxDrawerMode === 'refine') {
       drawer.innerHTML = `
@@ -1297,10 +1341,6 @@ export function openUnifiedSearchModal({
             <h1 class="ms-header-title" id="ms-header-title">${escapeHtml(getHeaderTitleForSearch(activeKind, targetVal, getKindModules(), getKindActiveModule()))}</h1>
           </div>
           <div class="ms-header-actions">
-            <button type="button" class="ms-header-btn" id="ms-btn-history" aria-label="Pesquisas recentes" title="Pesquisas recentes">
-              ${renderUiIcon('history', { size: 15 })}
-              <span>Recentes</span>
-            </button>
             <button type="button" class="ms-header-btn" id="ms-btn-menu" aria-label="Mais opções" title="Opções da pesquisa">
               ${renderUiIcon('more', { size: 16 })}
             </button>
@@ -1310,7 +1350,7 @@ export function openUnifiedSearchModal({
         <div class="ms-kind-tabs" id="ms-kind-tabs" role="tablist" aria-label="Escolher onde pesquisar"></div>
 
         <form class="ms-query-bar" id="ms-query-form">
-          <div class="ms-input-wrap">
+          <div class="ms-input-wrap" id="ms-input-wrap">
             <input
               type="search"
               class="ms-line-input"
@@ -1322,6 +1362,7 @@ export function openUnifiedSearchModal({
               spellcheck="false"
             />
             <button type="button" class="ms-clear-x${queryText.length ? '' : ' hidden'}" id="ms-btn-clear-q" aria-label="Limpar texto">&times;</button>
+            <div class="ms-history-dropdown hidden" id="ms-history-dropdown" role="listbox" aria-label="Histórico de pesquisas"></div>
           </div>
           <div class="ms-query-actions">
             <button type="button" class="ms-filter-toggle-btn${!filtersCollapsed ? ' is-active' : ''}" id="ms-btn-collapse" aria-label="Mostrar ou ocultar filtros">
@@ -1363,11 +1404,6 @@ export function openUnifiedSearchModal({
       renderAuxDrawer();
     });
 
-    document.getElementById('ms-btn-history')?.addEventListener('click', () => {
-      auxDrawerMode = auxDrawerMode === 'history' ? '' : 'history';
-      renderAuxDrawer();
-    });
-
     document.getElementById('ms-btn-collapse')?.addEventListener('click', () => {
       filtersCollapsed = !filtersCollapsed;
       persistSessionSnapshot();
@@ -1377,9 +1413,21 @@ export function openUnifiedSearchModal({
     const qInput = document.getElementById('ms-query-input');
     const clearX = document.getElementById('ms-btn-clear-q');
 
+    const openHistoryIfEmpty = () => {
+      if (!String(queryText || '').trim()) {
+        historyOpen = true;
+        renderHistoryDropdown();
+      }
+    };
+
+    qInput?.addEventListener('focus', openHistoryIfEmpty);
+    qInput?.addEventListener('click', openHistoryIfEmpty);
+
     qInput?.addEventListener('input', () => {
       queryText = qInput.value || '';
       clearX?.classList.toggle('hidden', !queryText.length);
+      historyOpen = !queryText.trim();
+      renderHistoryDropdown();
       persistSessionSnapshot();
     });
 
@@ -1390,12 +1438,16 @@ export function openUnifiedSearchModal({
         qInput.focus();
       }
       clearX.classList.add('hidden');
+      historyOpen = true;
+      renderHistoryDropdown();
       persistSessionSnapshot();
     });
 
     document.getElementById('ms-query-form')?.addEventListener('submit', (ev) => {
       ev.preventDefault();
       if (qInput) queryText = qInput.value || '';
+      historyOpen = false;
+      renderHistoryDropdown();
       auxDrawerMode = '';
       renderAuxDrawer();
       runSearch();
@@ -1419,6 +1471,8 @@ export function openUnifiedSearchModal({
   async function runSearch({ preserveFiltersAndScroll = false } = {}) {
     const clean = String(queryText || '').trim();
     if (!clean) {
+      historyOpen = true;
+      renderHistoryDropdown();
       eventBus.emit(EVENTS.TOAST, 'Digite uma palavra, frase ou código Strong.');
       return;
     }
@@ -1451,6 +1505,8 @@ export function openUnifiedSearchModal({
       refineQuery = '';
       pendingRestoreScroll = 0;
     }
+    historyOpen = false;
+    renderHistoryDropdown();
     selectionMode = false;
     checkedKeys.clear();
     focusedIdx = -1;
