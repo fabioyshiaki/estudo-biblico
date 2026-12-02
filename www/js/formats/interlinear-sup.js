@@ -1,7 +1,6 @@
 const RE_HEBREW = /[\u0590-\u05FF\u0700-\u074F]/;
 const RE_ANCIENT = /[\u0590-\u05FF\u0700-\u074F\u0370-\u03FF\u1F00-\u1FFF]/;
 const RE_SUP_FONT = /<sup\b[^>]*>\s*<font\b[^>]*>/i;
-const RE_TOKEN = /[\u0001\u0003\u0004]\d+[\u0001\u0003\u0004]/;
 const RE_PUNCT_ONLY = /^[\u05BE\u05C0\u05C3׃־.,;:!?()[\]{}·•]+$/;
 const RE_GRAY_COLOR = /gray|grey|silver|brown|maroon|olive/i;
 
@@ -17,9 +16,40 @@ function cleanText(str) {
   return String(str || '').replace(/\u00A0/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
+function pushUnique(arr, val) {
+  if (val && !arr.includes(val)) arr.push(val);
+}
+
+function extractControlTokens(str) {
+  const strongs = [];
+  const morphs = [];
+  const lemmas = [];
+  const cleaned = String(str || '')
+    .replace(/\u0003(\d+)\u0003/g, (tok) => {
+      pushUnique(strongs, tok);
+      return ' ';
+    })
+    .replace(/\u0004(\d+)\u0004/g, (tok) => {
+      pushUnique(morphs, tok);
+      return ' ';
+    })
+    .replace(/\u0005(\d+)\u0005/g, (tok) => {
+      pushUnique(lemmas, tok);
+      return ' ';
+    });
+
+  return { cleaned: cleanText(cleaned), strongs, morphs, lemmas };
+}
+
 export function isSupFontInterlinear(rawHtml) {
   const s = String(rawHtml || '');
   return RE_SUP_FONT.test(s) && RE_ANCIENT.test(s);
+}
+
+function absorbTokens(item, ext) {
+  for (const s of ext.strongs) pushUnique(item.strong, s);
+  for (const m of ext.morphs) pushUnique(item.morph, m);
+  for (const l of ext.lemmas) pushUnique(item.lemma, l);
 }
 
 function appendSupData(item, supEl) {
@@ -27,32 +57,38 @@ function appendSupData(item, supEl) {
 
   if (fonts.length) {
     for (const fontEl of fonts) {
-      const txt = cleanText(fontEl.textContent);
-      if (!txt) continue;
+      const ext = extractControlTokens(fontEl.textContent);
+      absorbTokens(item, ext);
+      if (!ext.cleaned) continue;
       const color = String(fontEl.getAttribute('color') || '').trim();
       if (RE_GRAY_COLOR.test(color)) {
-        item.translit.push(txt);
+        item.translit.push(ext.cleaned);
       } else {
-        item.gloss.push(txt);
+        item.gloss.push(ext.cleaned);
       }
     }
     return;
   }
 
-  const rawTxt = cleanText(supEl.textContent);
-  if (!rawTxt) return;
+  const ext = extractControlTokens(supEl.textContent);
+  absorbTokens(item, ext);
+  if (!ext.cleaned) return;
 
-  if (RE_TOKEN.test(rawTxt)) {
-    item.strong.push(rawTxt);
-  } else if (!item.translit.length) {
-    item.translit.push(rawTxt);
+  if (!item.translit.length) {
+    item.translit.push(ext.cleaned);
   } else {
-    item.gloss.push(rawTxt);
+    item.gloss.push(ext.cleaned);
   }
 }
 
-export function formatSupFontInterlinear(rawHtml, verseNum = null) {
+export function formatSupFontInterlinear(rawHtml, verseNum = null, options = {}) {
   if (typeof DOMParser === 'undefined') return '';
+
+  const showStrongs = options.showStrongs !== undefined ? Boolean(options.showStrongs) : true;
+  const showMorph = options.showMorph !== undefined ? Boolean(options.showMorph) : true;
+  const showLemma = options.showLemma !== false;
+  const showTranslit = options.showTranslit !== false;
+  const showGloss = options.showGloss !== false;
 
   const doc = new DOMParser().parseFromString(`<div>${rawHtml}</div>`, 'text/html');
   const root = doc.body && doc.body.firstElementChild;
@@ -61,23 +97,42 @@ export function formatSupFontInterlinear(rawHtml, verseNum = null) {
   const items = [];
   let current = null;
 
+  const createItem = (origText) => ({
+    orig: origText,
+    strong: [],
+    morph: [],
+    lemma: [],
+    translit: [],
+    gloss: []
+  });
+
   for (const node of Array.from(root.childNodes)) {
     if (node.nodeType === 3) {
-      const txt = cleanText(node.textContent);
-      if (!txt) continue;
+      const ext = extractControlTokens(node.textContent);
+      if (!ext.cleaned && !ext.strongs.length && !ext.morphs.length && !ext.lemmas.length) {
+        continue;
+      }
+
+      if (!ext.cleaned && current) {
+        absorbTokens(current, ext);
+        continue;
+      }
 
       if (
         current &&
         !current.strong.length &&
+        !current.morph.length &&
         !current.translit.length &&
         !current.gloss.length &&
-        RE_PUNCT_ONLY.test(txt)
+        RE_PUNCT_ONLY.test(ext.cleaned)
       ) {
-        current.orig = `${current.orig} ${txt}`.trim();
+        current.orig = `${current.orig} ${ext.cleaned}`.trim();
+        absorbTokens(current, ext);
         continue;
       }
 
-      current = { orig: txt, strong: [], translit: [], gloss: [] };
+      current = createItem(ext.cleaned);
+      absorbTokens(current, ext);
       items.push(current);
       continue;
     }
@@ -87,7 +142,7 @@ export function formatSupFontInterlinear(rawHtml, verseNum = null) {
 
     if (tag === 'SUP') {
       if (!current) {
-        current = { orig: '', strong: [], translit: [], gloss: [] };
+        current = createItem('');
         items.push(current);
       }
       appendSupData(current, node);
@@ -95,27 +150,27 @@ export function formatSupFontInterlinear(rawHtml, verseNum = null) {
     }
 
     if (tag === 'FONT' && current) {
-      appendSupData(current, node.parentElement === root ? node : node);
+      appendSupData(current, node);
       continue;
     }
 
-    const txt = cleanText(node.textContent);
-    if (!txt) continue;
-    current = { orig: txt, strong: [], translit: [], gloss: [] };
+    const ext = extractControlTokens(node.textContent);
+    if (!ext.cleaned && !ext.strongs.length && !ext.morphs.length && !ext.lemmas.length) {
+      continue;
+    }
+    current = createItem(ext.cleaned);
+    absorbTokens(current, ext);
     items.push(current);
   }
 
   const validItems = items.filter(
-    (it) => it.orig || it.strong.length || it.translit.length || it.gloss.length
+    (it) => it.orig || it.strong.length || it.morph.length || it.lemma.length || it.translit.length || it.gloss.length
   );
   if (!validItems.length) return '';
 
   const isRtl = validItems.some((it) => RE_HEBREW.test(it.orig));
-  const hasAnyStrong = validItems.some((it) => it.strong.length > 0);
-  const hasAnyTranslit = validItems.some((it) => it.translit.length > 0);
-  const hasAnyGloss = validItems.some((it) => it.gloss.length > 0);
-
   const stacks = [];
+
   if (verseNum) {
     stacks.push(`<span class="il-vnum">${verseNum}</span>`);
   }
@@ -129,22 +184,41 @@ export function formatSupFontInterlinear(rawHtml, verseNum = null) {
         : '<span class="il-orig il-orig-empty">&middot;</span>'
     );
 
-    if (hasAnyTranslit) {
-      const tr = it.translit.join(' ');
-      lines.push(`<span class="il-translit" dir="ltr">${tr ? escapeHtml(tr) : '&nbsp;'}</span>`);
+    const morphList = showMorph ? it.morph : [];
+    const strongList = showStrongs ? it.strong : [];
+    const lemmaList = showLemma ? it.lemma : [];
+    const translitList = showTranslit ? it.translit.filter(Boolean) : [];
+    const glossList = showGloss ? it.gloss.filter(Boolean) : [];
+
+    if (morphList.length) {
+      lines.push(`<span class="il-morph-line" dir="ltr">${morphList.join(' ')}</span>`);
     }
 
-    if (hasAnyGloss) {
-      const gl = it.gloss.join(' ');
-      lines.push(`<span class="il-gloss-ctx" dir="ltr">${gl ? escapeHtml(gl) : '&nbsp;'}</span>`);
+    if (strongList.length) {
+      lines.push(`<span class="il-strong-line" dir="ltr">${strongList.join('')}</span>`);
     }
 
-    if (hasAnyStrong) {
-      const st = it.strong.join(' ');
-      lines.push(`<span class="il-strong-line" dir="ltr">${st ? escapeHtml(st) : '&nbsp;'}</span>`);
+    if (lemmaList.length) {
+      lines.push(`<span class="il-lemma-line">${lemmaList.join(' ')}</span>`);
     }
 
-    stacks.push(`<span class="il-stack il-sup-stack">${lines.join('')}</span>`);
+    if (translitList.length) {
+      lines.push(`<span class="il-translit" dir="ltr">${escapeHtml(translitList.join(' '))}</span>`);
+    }
+
+    if (glossList.length) {
+      lines.push(`<span class="il-gloss-ctx" dir="ltr">${escapeHtml(glossList.join(' '))}</span>`);
+    }
+
+    const extraCount =
+      (morphList.length ? 1 : 0) +
+      (strongList.length ? 1 : 0) +
+      (lemmaList.length ? 1 : 0) +
+      (translitList.length ? 1 : 0) +
+      (glossList.length ? 1 : 0);
+
+    const boxCls = extraCount >= 2 ? 'is-boxed' : (extraCount === 1 ? 'is-unboxed' : 'is-plain');
+    stacks.push(`<span class="il-stack il-sup-stack ${boxCls}">${lines.join('')}</span>`);
   }
 
   return (
