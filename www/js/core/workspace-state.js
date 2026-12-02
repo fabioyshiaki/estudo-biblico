@@ -1,0 +1,220 @@
+/**
+ * Memória persistente unificada para todos os 9 workspaces do aplicativo.
+ * Mantém a última tela ativa, filtros, sub-abas e posições de scroll entre
+ * trocas de módulo e reinícios do aplicativo, preservando o vínculo Bíblia -> Comentário.
+ */
+
+const WORKSPACE_STORAGE_KEY = 'estudo_biblico_workspace_mem_v1';
+
+export const VALID_WORKSPACES = Object.freeze([
+  'bible',
+  'commentary',
+  'dictionary',
+  'maps',
+  'photos',
+  'timeline',
+  'visual_studio',
+  'gemini_ai',
+  'search'
+]);
+
+const DEFAULT_WORKSPACE_DATA = Object.freeze({
+  activeWorkspace: 'bible',
+  lastBibleRefKey: '',
+  scroll: {
+    bible: 0,
+    commentary: 0,
+    dictionary: 0
+  },
+  commentary: {
+    syncedBibleRefKey: '',
+    showIntro: false,
+    explicitSection: null
+  },
+  dictionary: {
+    lastWord: '',
+    lastModulePath: ''
+  },
+  maps: {
+    lat: null,
+    lng: null,
+    zoom: null,
+    drawer: '',
+    routeId: '',
+    placeName: '',
+    scrollTop: 0
+  },
+  photos: {
+    tab: '',
+    region: 'all',
+    query: '',
+    plateId: '',
+    scrollTop: 0
+  },
+  timeline: {
+    mode: 'timeline',
+    era: 'all',
+    query: '',
+    eventId: 0,
+    scrollTop: 0
+  },
+  visual_studio: {
+    tab: 'words',
+    scopeType: 'book',
+    book: 0,
+    chapter: 0,
+    groupId: 'gospels',
+    scrollTop: 0,
+    sub: {}
+  },
+  search: {
+    kind: 'bible',
+    query: '',
+    searchAll: false,
+    scrollTop: 0
+  },
+  gemini_ai: {
+    sessionId: '',
+    view: 'chat',
+    scrollTop: 0
+  }
+});
+
+let saveTimer = null;
+let mem = loadInitialState();
+
+function deepClone(obj) {
+  try {
+    return JSON.parse(JSON.stringify(obj));
+  } catch (err) {
+    return { ...obj };
+  }
+}
+
+function mergeSection(defObj, savedObj) {
+  if (!savedObj || typeof savedObj !== 'object') return deepClone(defObj);
+  return { ...deepClone(defObj), ...savedObj };
+}
+
+function loadInitialState() {
+  const base = deepClone(DEFAULT_WORKSPACE_DATA);
+  try {
+    const raw = window.localStorage.getItem(WORKSPACE_STORAGE_KEY);
+    if (!raw) return base;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return base;
+
+    if (VALID_WORKSPACES.includes(parsed.activeWorkspace)) {
+      base.activeWorkspace = parsed.activeWorkspace;
+    }
+    if (typeof parsed.lastBibleRefKey === 'string') {
+      base.lastBibleRefKey = parsed.lastBibleRefKey;
+    }
+
+    for (const key of [
+      'scroll', 'commentary', 'dictionary', 'maps', 'photos',
+      'timeline', 'visual_studio', 'search', 'gemini_ai'
+    ]) {
+      base[key] = mergeSection(DEFAULT_WORKSPACE_DATA[key], parsed[key]);
+    }
+    return base;
+  } catch (err) {
+    return base;
+  }
+}
+
+export function flushWorkspaceState() {
+  if (saveTimer) {
+    window.clearTimeout(saveTimer);
+    saveTimer = null;
+  }
+  try {
+    window.localStorage.setItem(WORKSPACE_STORAGE_KEY, JSON.stringify(mem));
+  } catch (err) {
+    // Ignora falha de cota no storage
+  }
+}
+
+function scheduleSave() {
+  if (saveTimer) return;
+  saveTimer = window.setTimeout(() => {
+    saveTimer = null;
+    flushWorkspaceState();
+  }, 180);
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('pagehide', flushWorkspaceState);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') flushWorkspaceState();
+  });
+}
+
+export function getActiveWorkspace() {
+  return VALID_WORKSPACES.includes(mem.activeWorkspace) ? mem.activeWorkspace : 'bible';
+}
+
+export function setActiveWorkspace(wsId) {
+  const next = VALID_WORKSPACES.includes(wsId) ? wsId : 'bible';
+  if (mem.activeWorkspace === next) return next;
+  mem.activeWorkspace = next;
+  flushWorkspaceState();
+  return next;
+}
+
+export function getWorkspaceState(section) {
+  if (!section || !Object.prototype.hasOwnProperty.call(mem, section)) return {};
+  return { ...mem[section] };
+}
+
+export function patchWorkspaceState(section, partial = {}, { immediate = false } = {}) {
+  if (!section || !Object.prototype.hasOwnProperty.call(mem, section)) return {};
+  if (!partial || typeof partial !== 'object') return { ...mem[section] };
+  mem[section] = {
+    ...mem[section],
+    ...partial
+  };
+  if (immediate) flushWorkspaceState();
+  else scheduleSave();
+  return { ...mem[section] };
+}
+
+export function getWorkspaceScroll(key) {
+  return Number(mem.scroll && mem.scroll[key]) || 0;
+}
+
+export function setWorkspaceScroll(key, top) {
+  if (!key) return;
+  const val = Math.max(0, Math.round(Number(top) || 0));
+  if (!mem.scroll) mem.scroll = {};
+  if (mem.scroll[key] === val) return;
+  mem.scroll[key] = val;
+  scheduleSave();
+}
+
+export function buildBibleRefKey(book, chapter, verse = 1) {
+  return `${Number(book) || 1}:${Number(chapter) || 1}:${Number(verse) || 1}`;
+}
+
+export function updateLastBibleRef(book, chapter, verse = 1) {
+  const key = buildBibleRefKey(book, chapter, verse);
+  if (mem.lastBibleRefKey === key) return key;
+  mem.lastBibleRefKey = key;
+  scheduleSave();
+  return key;
+}
+
+/**
+ * Regra de vínculo Bíblia -> Comentário:
+ * Retorna true apenas se a passagem da Bíblia mudou desde a última vez que o Comentário sincronizou.
+ */
+export function shouldCommentaryFollowBible(book, chapter, verse = 1) {
+  const curKey = buildBibleRefKey(book, chapter, verse);
+  const syncedKey = (mem.commentary && mem.commentary.syncedBibleRefKey) || '';
+  return curKey !== syncedKey;
+}
+
+export function markCommentarySynced(book, chapter, verse = 1) {
+  const key = buildBibleRefKey(book, chapter, verse);
+  patchWorkspaceState('commentary', { syncedBibleRefKey: key }, { immediate: false });
+}
