@@ -1,6 +1,10 @@
 import { store } from '../core/store.js';
 import { eventBus, EVENTS } from '../core/events.js';
 import { getBookName } from '../core/canon.js';
+import {
+  getWorkspaceState,
+  patchWorkspaceState
+} from '../core/workspace-state.js';
 import { getAdapterForModule } from '../formats/format-registry.js';
 import {
   CANON_BOOK_GROUPS,
@@ -76,6 +80,7 @@ import { renderMiraclesTab } from './visual-studio-miracles.js';
 import { renderPropheciesTab } from './visual-studio-prophecies.js';
 import { renderTranslationsTab } from './visual-studio-translations.js';
 import { renderAtlasTab } from './visual-studio-atlas.js';
+import { renderUiIcon } from './ui-icons.js';
 
 let activeModalClose = null;
 
@@ -126,11 +131,13 @@ export function closeVisualStudioModal() {
 }
 
 export function openVisualStudioModal({
-  initialTab = 'words',
-  initialScopeType = 'book',
+  initialTab = '',
+  initialScopeType = '',
   initialBook = 0,
   initialChapter = 0,
-  initialGroupId = 'gospels',
+  initialGroupId = '',
+  docked = false,
+  restoreMemory = false,
   onNavigateVerse = null,
   onLookupDictionary = null
 } = {}) {
@@ -150,26 +157,41 @@ export function openVisualStudioModal({
     'words', 'translations', 'atlas', 'arcs', 'compare', 'xray', 'cooc', 'numq',
     'harmony', 'parables', 'miracles', 'prophecies', 'feasts', 'converter'
   ];
-  let activeHubTab = VALID_TABS.includes(initialTab) ? initialTab : 'words';
-  let selectedBiblePath = defaultBible ? defaultBible.path : '';
-  let scopeType = ['chapter', 'book', 'group', 'custom'].includes(initialScopeType) ? initialScopeType : 'book';
-  let selectedBook = Number(initialBook) || Number(curState.book) || 1;
-  let selectedChapter = Number(initialChapter) || Number(curState.chapter) || 1;
-  let selectedGroupId = initialGroupId || 'gospels';
+
+  const savedMem = restoreMemory ? getWorkspaceState('visual_studio') : null;
+  const savedSub = (savedMem && savedMem.sub && typeof savedMem.sub === 'object') ? savedMem.sub : {};
+
+  const resolvedTab = VALID_TABS.includes(initialTab)
+    ? initialTab
+    : (savedMem && VALID_TABS.includes(savedMem.tab) ? savedMem.tab : 'words');
+
+  const resolvedScope = ['chapter', 'book', 'group', 'custom'].includes(initialScopeType)
+    ? initialScopeType
+    : (savedMem && ['chapter', 'book', 'group', 'custom'].includes(savedMem.scopeType) ? savedMem.scopeType : 'book');
+
+  let activeHubTab = resolvedTab;
+  let selectedBiblePath = (savedSub.selectedBiblePath && bibles.some((b) => b.path === savedSub.selectedBiblePath))
+    ? savedSub.selectedBiblePath
+    : (defaultBible ? defaultBible.path : '');
+  let scopeType = resolvedScope;
+  let selectedBook = Number(initialBook) || (savedMem && Number(savedMem.book)) || Number(curState.book) || 1;
+  let selectedChapter = Number(initialChapter) || (savedMem && Number(savedMem.chapter)) || Number(curState.chapter) || 1;
+  let selectedGroupId = initialGroupId || (savedMem && savedMem.groupId) || 'gospels';
   let customBooks = new Set([selectedBook]);
+  let pendingRestoreScroll = (savedMem && !initialTab) ? (Number(savedMem.scrollTop) || 0) : 0;
 
   let availableBooks = [];
   let availableChapters = [selectedChapter];
 
   // Estado Palavras & Nuvem
-  let analysisMode = 'words';
-  let filterStopwords = true;
-  let thematicFocus = true;
-  let maxWords = 75;
+  let analysisMode = savedSub.analysisMode === 'strong' ? 'strong' : 'words';
+  let filterStopwords = savedSub.filterStopwords !== undefined ? Boolean(savedSub.filterStopwords) : true;
+  let thematicFocus = savedSub.thematicFocus !== undefined ? Boolean(savedSub.thematicFocus) : true;
+  let maxWords = Number(savedSub.maxWords) || 75;
   let customExcluded = [];
-  let viewMode = 'cloud';
-  let cloudLayout = 'center';
-  let showCloudCounts = true;
+  let viewMode = ['cloud', 'bars', 'table'].includes(savedSub.viewMode) ? savedSub.viewMode : 'cloud';
+  let cloudLayout = ['center', 'rank', 'alpha'].includes(savedSub.cloudLayout) ? savedSub.cloudLayout : 'center';
+  let showCloudCounts = savedSub.showCloudCounts !== undefined ? Boolean(savedSub.showCloudCounts) : true;
   let selectedWordKey = '';
   let isRunning = false;
   let progressInfo = { done: 0, total: 1, percent: 0, scopeLabel: '' };
@@ -178,18 +200,18 @@ export function openVisualStudioModal({
   let abortController = null;
   let runSeq = 0;
 
-  // Estado Arcos (escopo inicial)
-  let arcsFocusBook = Number(initialBook) || Number(curState.book) || 0;
+  // Estado Arcos
+  let arcsFocusBook = Number(initialBook) || (savedSub.arcsFocusBook || 0) || Number(curState.book) || 0;
   let arcsFocusChapter = 0;
 
   // Estado Comparador
-  let cmpScopeAType = 'book';
-  let cmpBookA = 43;
-  let cmpGroupA = 'gospels';
-  let cmpScopeBType = 'group';
-  let cmpBookB = 59;
-  let cmpGroupB = 'synoptics';
-  let cmpActivePresetId = 'john_vs_synoptics';
+  let cmpScopeAType = savedSub.cmpScopeAType || 'book';
+  let cmpBookA = Number(savedSub.cmpBookA) || 43;
+  let cmpGroupA = savedSub.cmpGroupA || 'gospels';
+  let cmpScopeBType = savedSub.cmpScopeBType || 'group';
+  let cmpBookB = Number(savedSub.cmpBookB) || 59;
+  let cmpGroupB = savedSub.cmpGroupB || 'synoptics';
+  let cmpActivePresetId = savedSub.cmpActivePresetId !== undefined ? savedSub.cmpActivePresetId : 'john_vs_synoptics';
   let cmpRunning = false;
   let cmpProgress = { phase: 'A', scopeLabel: '', percent: 0 };
   let cmpError = '';
@@ -198,28 +220,28 @@ export function openVisualStudioModal({
   let cmpRunSeq = 0;
 
   // Estado Biblioteca
-  let xraySortBy = 'canon';
-  let xrayTestament = 'all';
-  let xrayGenre = 'all';
-  let xraySizeMetric = 'verses';
-  let xraySelectedBook = Number(initialBook) || Number(curState.book) || 0;
+  let xraySortBy = savedSub.xraySortBy || 'canon';
+  let xrayTestament = savedSub.xrayTestament || 'all';
+  let xrayGenre = savedSub.xrayGenre || 'all';
+  let xraySizeMetric = savedSub.xraySizeMetric || 'verses';
+  let xraySelectedBook = Number(initialBook) || Number(savedSub.xraySelectedBook) || Number(curState.book) || 0;
   let xrayLoading = false;
   let xrayError = '';
   let currentXrayData = null;
   let xrayRunSeq = 0;
 
   // Estado Conexões
-  let coocSubMode = 'network';
-  let coocTerm = 'graça, fé, amor';
-  let coocWindowRadius = 2;
-  let coocScopeType = 'group';
-  let coocBook = selectedBook;
-  let coocGroup = 'nt';
+  let coocSubMode = savedSub.coocSubMode === 'strong' ? 'strong' : 'network';
+  let coocTerm = savedSub.coocTerm || 'graça, fé, amor';
+  let coocWindowRadius = savedSub.coocWindowRadius !== undefined ? Number(savedSub.coocWindowRadius) : 2;
+  let coocScopeType = savedSub.coocScopeType || 'group';
+  let coocBook = Number(savedSub.coocBook) || selectedBook;
+  let coocGroup = savedSub.coocGroup || 'nt';
   let coocSelectedNodeKey = '';
-  let strongCode = 'G5485';
-  let strongScopeType = 'group';
-  let strongBook = selectedBook;
-  let strongGroup = 'all';
+  let strongCode = savedSub.strongCode || 'G5485';
+  let strongScopeType = savedSub.strongScopeType || 'group';
+  let strongBook = Number(savedSub.strongBook) || selectedBook;
+  let strongGroup = savedSub.strongGroup || 'all';
   let strongSelectedKey = '';
   let coocRunning = false;
   let coocProgress = { done: 0, total: 1, percent: 0, scopeLabel: '' };
@@ -230,12 +252,12 @@ export function openVisualStudioModal({
   let coocRunSeq = 0;
 
   // Estado Números & Perguntas
-  let numqSubMode = 'numbers';
-  let numqScopeType = 'group';
-  let numqBook = selectedBook;
-  let numqGroup = 'gospels';
-  let numqIncludeOrdinals = true;
-  let numqIncludeFractions = true;
+  let numqSubMode = savedSub.numqSubMode === 'questions' ? 'questions' : 'numbers';
+  let numqScopeType = savedSub.numqScopeType || 'group';
+  let numqBook = Number(savedSub.numqBook) || selectedBook;
+  let numqGroup = savedSub.numqGroup || 'gospels';
+  let numqIncludeOrdinals = savedSub.numqIncludeOrdinals !== undefined ? Boolean(savedSub.numqIncludeOrdinals) : true;
+  let numqIncludeFractions = savedSub.numqIncludeFractions !== undefined ? Boolean(savedSub.numqIncludeFractions) : true;
   let numqSelectedNumberId = '';
   let numqActiveQCat = 'all';
   let numqRunning = false;
@@ -251,39 +273,42 @@ export function openVisualStudioModal({
 
   const overlay = document.createElement('div');
   overlay.id = 'visual-studio-overlay';
-  overlay.className = 'vs-overlay';
+  overlay.className = docked ? 'vs-overlay ws-docked-overlay' : 'vs-overlay';
   overlay.setAttribute('role', 'dialog');
-  overlay.setAttribute('aria-modal', 'true');
+  overlay.setAttribute('aria-modal', docked ? 'false' : 'true');
   overlay.setAttribute('aria-label', 'Estúdio Visual Bíblico');
   overlay.setAttribute('data-bref-skip', '1');
 
   overlay.innerHTML = `
     <header class="vs-header">
       <div class="vs-header-left">
-        <button type="button" class="vs-back-btn" id="vs-btn-close" aria-label="Fechar Estúdio Visual">&lsaquo;</button>
+        <button type="button" class="vs-back-btn" id="vs-btn-close" aria-label="Fechar Estúdio Visual">${renderUiIcon('chevronLeft', { size: 18 })}</button>
         <div class="vs-title-wrap">
           <div class="vs-title">Estúdio Visual</div>
           <div class="vs-subtitle" id="vs-header-subtitle">Análise lexical e infográficos bíblicos</div>
         </div>
       </div>
-      <button type="button" class="vs-chip-btn" id="vs-btn-reanalyze" title="Recalcular análise">&#8635; Atualizar</button>
+      <button type="button" class="vs-chip-btn" id="vs-btn-reanalyze" title="Recalcular análise" style="display:inline-flex;align-items:center;gap:5px;">
+        ${renderUiIcon('refresh', { size: 14 })}
+        <span>Atualizar</span>
+      </button>
     </header>
 
     <nav class="vs-hub-tabs" id="vs-hub-tabs" aria-label="Módulos do Estúdio Visual">
-      <button type="button" class="vs-hub-tab is-active" data-vs-tab="words">&#9729;&#65039; Palavras &amp; Nuvem</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="translations">&#128260; Traduções</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="atlas">&#128506;&#65039; Atlas</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="arcs">&#127752; Arcos</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="compare">&#9878;&#65039; Comparar</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="xray">&#128218; Biblioteca</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="cooc">&#128376;&#65039; Conexões</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="numq">&#128290; Números &amp; Perguntas</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="harmony">&#128214; Harmonia</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="parables">&#127806; Parábolas</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="miracles">&#10024; Milagres</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="prophecies">&#128220; Profecias</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="feasts">&#128197; Festas</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="converter">&#128207; Medidas</button>
+      <button type="button" class="vs-hub-tab is-active" data-vs-tab="words">Palavras &amp; Nuvem</button>
+      <button type="button" class="vs-hub-tab" data-vs-tab="translations">Traduções</button>
+      <button type="button" class="vs-hub-tab" data-vs-tab="atlas">Atlas</button>
+      <button type="button" class="vs-hub-tab" data-vs-tab="arcs">Arcos</button>
+      <button type="button" class="vs-hub-tab" data-vs-tab="compare">Comparar</button>
+      <button type="button" class="vs-hub-tab" data-vs-tab="xray">Biblioteca</button>
+      <button type="button" class="vs-hub-tab" data-vs-tab="cooc">Conexões</button>
+      <button type="button" class="vs-hub-tab" data-vs-tab="numq">Números &amp; Perguntas</button>
+      <button type="button" class="vs-hub-tab" data-vs-tab="harmony">Harmonia</button>
+      <button type="button" class="vs-hub-tab" data-vs-tab="parables">Parábolas</button>
+      <button type="button" class="vs-hub-tab" data-vs-tab="miracles">Milagres</button>
+      <button type="button" class="vs-hub-tab" data-vs-tab="prophecies">Profecias</button>
+      <button type="button" class="vs-hub-tab" data-vs-tab="feasts">Festas</button>
+      <button type="button" class="vs-hub-tab" data-vs-tab="converter">Medidas</button>
     </nav>
 
     <main class="vs-body" id="vs-body"></main>
@@ -294,6 +319,70 @@ export function openVisualStudioModal({
   const subtitleEl = overlay.querySelector('#vs-header-subtitle');
   const bodyEl = overlay.querySelector('#vs-body');
   const reanalyzeBtn = overlay.querySelector('#vs-btn-reanalyze');
+
+  function persistStudioState(extra = {}) {
+    patchWorkspaceState('visual_studio', {
+      tab: activeHubTab,
+      scopeType,
+      book: selectedBook,
+      chapter: selectedChapter,
+      groupId: selectedGroupId,
+      scrollTop: bodyEl ? Math.round(bodyEl.scrollTop) : 0,
+      sub: {
+        selectedBiblePath,
+        analysisMode,
+        filterStopwords,
+        thematicFocus,
+        maxWords,
+        viewMode,
+        cloudLayout,
+        showCloudCounts,
+        arcsFocusBook,
+        cmpScopeAType,
+        cmpBookA,
+        cmpGroupA,
+        cmpScopeBType,
+        cmpBookB,
+        cmpGroupB,
+        cmpActivePresetId,
+        xraySortBy,
+        xrayTestament,
+        xrayGenre,
+        xraySizeMetric,
+        xraySelectedBook,
+        coocSubMode,
+        coocTerm,
+        coocWindowRadius,
+        coocScopeType,
+        coocBook,
+        coocGroup,
+        strongCode,
+        strongScopeType,
+        strongBook,
+        strongGroup,
+        numqSubMode,
+        numqScopeType,
+        numqBook,
+        numqGroup,
+        numqIncludeOrdinals,
+        numqIncludeFractions
+      },
+      ...extra
+    });
+  }
+
+  bodyEl?.addEventListener('scroll', () => {
+    if (!destroyed) persistStudioState();
+  }, { passive: true });
+
+  function applyPendingScrollIfAny() {
+    if (!pendingRestoreScroll || !bodyEl) return;
+    const y = pendingRestoreScroll;
+    pendingRestoreScroll = 0;
+    window.requestAnimationFrame(() => {
+      if (bodyEl) bodyEl.scrollTop = y;
+    });
+  }
 
   function getSelectedBible() {
     if (!bibles.length) return null;
@@ -346,6 +435,7 @@ export function openVisualStudioModal({
     scopeType = 'book';
     selectedBook = b;
     selectedWordKey = '';
+    persistStudioState({ scrollTop: 0 });
     syncHubTabs();
     await ensureBookAndChapterOptions();
     if (!destroyed) { renderBody(); runAnalysis(); }
@@ -356,12 +446,14 @@ export function openVisualStudioModal({
     activeHubTab = 'arcs';
     arcsFocusBook = b;
     arcsFocusChapter = 0;
+    persistStudioState({ scrollTop: 0 });
     syncHubTabs();
     renderBody();
   }
 
   function closeModal() {
     if (destroyed) return;
+    persistStudioState();
     destroyed = true;
     runPluginCleanup();
     cancelActiveWordsRun();
@@ -374,7 +466,7 @@ export function openVisualStudioModal({
   }
 
   function onKeyDown(ev) {
-    if (ev.key === 'Escape') closeModal();
+    if (ev.key === 'Escape' && !docked) closeModal();
   }
 
   activeModalClose = closeModal;
@@ -396,6 +488,9 @@ export function openVisualStudioModal({
     const nextTab = tabBtn.getAttribute('data-vs-tab') || 'words';
     if (nextTab === activeHubTab) return;
     activeHubTab = nextTab;
+    pendingRestoreScroll = 0;
+    if (bodyEl) bodyEl.scrollTop = 0;
+    persistStudioState({ scrollTop: 0 });
     syncHubTabs();
     renderBody();
     if (activeHubTab === 'compare' && !currentCompareData && !cmpRunning && getSelectedBible()) runCompareAnalysis();
@@ -411,11 +506,17 @@ export function openVisualStudioModal({
 
   function syncHubTabs() {
     overlay.querySelectorAll('[data-vs-tab]').forEach((btn) => {
-      btn.classList.toggle('is-active', btn.getAttribute('data-vs-tab') === activeHubTab);
+      const isAct = btn.getAttribute('data-vs-tab') === activeHubTab;
+      btn.classList.toggle('is-active', isAct);
+      if (isAct && typeof btn.scrollIntoView === 'function') {
+        window.requestAnimationFrame(() => {
+          btn.scrollIntoView({ behavior: 'auto', inline: 'center', block: 'nearest' });
+        });
+      }
     });
     if (reanalyzeBtn) {
       const staticTabs = ['feasts', 'converter', 'harmony', 'parables', 'miracles', 'prophecies'];
-      reanalyzeBtn.style.display = staticTabs.includes(activeHubTab) ? 'none' : '';
+      reanalyzeBtn.style.display = staticTabs.includes(activeHubTab) ? 'none' : 'inline-flex';
     }
   }
 
@@ -598,9 +699,9 @@ export function openVisualStudioModal({
         <div class="vs-card-head">
           <span class="vs-card-title">${viewMode === 'cloud' ? 'Nuvem de Palavras' : (viewMode === 'bars' ? 'Gráfico de Frequência' : 'Tabela Completa')}</span>
           <div class="vs-seg-row">
-            <button type="button" class="vs-chip-btn${viewMode === 'cloud' ? ' is-active' : ''}" data-vs-view="cloud">&#9729;&#65039; Nuvem</button>
-            <button type="button" class="vs-chip-btn${viewMode === 'bars' ? ' is-active' : ''}" data-vs-view="bars">&#128202; Barras</button>
-            <button type="button" class="vs-chip-btn${viewMode === 'table' ? ' is-active' : ''}" data-vs-view="table">&#128203; Tabela</button>
+            <button type="button" class="vs-chip-btn${viewMode === 'cloud' ? ' is-active' : ''}" data-vs-view="cloud">Nuvem</button>
+            <button type="button" class="vs-chip-btn${viewMode === 'bars' ? ' is-active' : ''}" data-vs-view="bars">Barras</button>
+            <button type="button" class="vs-chip-btn${viewMode === 'table' ? ' is-active' : ''}" data-vs-view="table">Tabela</button>
           </div>
         </div>
         ${cloudExtraHtml}
@@ -649,7 +750,7 @@ export function openVisualStudioModal({
             <label class="vs-toggle-label"><input type="checkbox" id="vs-cmp-chk-thematic" ${thematicFocus ? 'checked' : ''} ${!filterStopwords || analysisMode === 'strong' ? 'disabled' : ''} /><span>Foco temático</span></label>
             <button type="button" class="vs-chip-btn${analysisMode === 'strong' ? ' is-active' : ''}" id="vs-cmp-btn-strong">${analysisMode === 'strong' ? '&#10003; Strong' : 'Strong'}</button>
           </div>
-          <button type="button" class="vs-chip-btn is-active" id="vs-cmp-btn-run">&#9878;&#65039; Comparar</button>
+          <button type="button" class="vs-chip-btn is-active" id="vs-cmp-btn-run">Comparar</button>
         </div>
       </section>`;
   }
@@ -674,10 +775,11 @@ export function openVisualStudioModal({
     slot.innerHTML = buildCompareResultsHtml();
     bindCompareResultsEvents(slot);
     syncHeaderSubtitle();
+    applyPendingScrollIfAny();
   }
 
   function bindCompareControlsEvents() {
-    bodyEl?.querySelector('#vs-cmp-sel-bible')?.addEventListener('change', async (ev) => { selectedBiblePath = ev.target.value || ''; await ensureBookAndChapterOptions(); if (!destroyed) { renderBody(); runCompareAnalysis(); } });
+    bodyEl?.querySelector('#vs-cmp-sel-bible')?.addEventListener('change', async (ev) => { selectedBiblePath = ev.target.value || ''; persistStudioState(); await ensureBookAndChapterOptions(); if (!destroyed) { renderBody(); runCompareAnalysis(); } });
     bodyEl?.querySelectorAll('[data-cmp-preset]').forEach((btn) => btn.addEventListener('click', () => {
       const p = COMPARE_PRESETS.find((x) => x.id === btn.getAttribute('data-cmp-preset'));
       if (!p) return;
@@ -688,20 +790,20 @@ export function openVisualStudioModal({
       cmpScopeBType = p.scopeB.type === 'group' ? 'group' : 'book';
       if (p.scopeB.book) cmpBookB = p.scopeB.book;
       if (p.scopeB.groupId) cmpGroupB = p.scopeB.groupId;
-      renderBody(); runCompareAnalysis();
+      persistStudioState(); renderBody(); runCompareAnalysis();
     }));
     bodyEl?.querySelectorAll('[data-cmp-side-type]').forEach((btn) => btn.addEventListener('click', () => {
       const [side, nextType] = (btn.getAttribute('data-cmp-side-type') || '').split(':');
       if (side === 'A') cmpScopeAType = nextType; else cmpScopeBType = nextType;
-      cmpActivePresetId = ''; renderBody();
+      cmpActivePresetId = ''; persistStudioState(); renderBody();
     }));
-    bodyEl?.querySelector('#vs-cmp-sel-A-book')?.addEventListener('change', (ev) => { cmpBookA = Number(ev.target.value) || 1; cmpActivePresetId = ''; });
-    bodyEl?.querySelector('#vs-cmp-sel-A-group')?.addEventListener('change', (ev) => { cmpGroupA = ev.target.value || 'gospels'; cmpActivePresetId = ''; });
-    bodyEl?.querySelector('#vs-cmp-sel-B-book')?.addEventListener('change', (ev) => { cmpBookB = Number(ev.target.value) || 1; cmpActivePresetId = ''; });
-    bodyEl?.querySelector('#vs-cmp-sel-B-group')?.addEventListener('change', (ev) => { cmpGroupB = ev.target.value || 'synoptics'; cmpActivePresetId = ''; });
-    bodyEl?.querySelector('#vs-cmp-chk-stopwords')?.addEventListener('change', (ev) => { filterStopwords = Boolean(ev.target.checked); renderBody(); runCompareAnalysis(); });
-    bodyEl?.querySelector('#vs-cmp-chk-thematic')?.addEventListener('change', (ev) => { thematicFocus = Boolean(ev.target.checked); renderBody(); runCompareAnalysis(); });
-    bodyEl?.querySelector('#vs-cmp-btn-strong')?.addEventListener('click', () => { analysisMode = analysisMode === 'strong' ? 'words' : 'strong'; renderBody(); runCompareAnalysis(); });
+    bodyEl?.querySelector('#vs-cmp-sel-A-book')?.addEventListener('change', (ev) => { cmpBookA = Number(ev.target.value) || 1; cmpActivePresetId = ''; persistStudioState(); });
+    bodyEl?.querySelector('#vs-cmp-sel-A-group')?.addEventListener('change', (ev) => { cmpGroupA = ev.target.value || 'gospels'; cmpActivePresetId = ''; persistStudioState(); });
+    bodyEl?.querySelector('#vs-cmp-sel-B-book')?.addEventListener('change', (ev) => { cmpBookB = Number(ev.target.value) || 1; cmpActivePresetId = ''; persistStudioState(); });
+    bodyEl?.querySelector('#vs-cmp-sel-B-group')?.addEventListener('change', (ev) => { cmpGroupB = ev.target.value || 'synoptics'; cmpActivePresetId = ''; persistStudioState(); });
+    bodyEl?.querySelector('#vs-cmp-chk-stopwords')?.addEventListener('change', (ev) => { filterStopwords = Boolean(ev.target.checked); persistStudioState(); renderBody(); runCompareAnalysis(); });
+    bodyEl?.querySelector('#vs-cmp-chk-thematic')?.addEventListener('change', (ev) => { thematicFocus = Boolean(ev.target.checked); persistStudioState(); renderBody(); runCompareAnalysis(); });
+    bodyEl?.querySelector('#vs-cmp-btn-strong')?.addEventListener('click', () => { analysisMode = analysisMode === 'strong' ? 'words' : 'strong'; persistStudioState(); renderBody(); runCompareAnalysis(); });
     bodyEl?.querySelector('#vs-cmp-btn-run')?.addEventListener('click', () => runCompareAnalysis());
   }
 
@@ -803,19 +905,20 @@ export function openVisualStudioModal({
     slot.innerHTML = buildXrayResultsHtml();
     bindXrayResultsEvents(slot);
     syncHeaderSubtitle();
+    applyPendingScrollIfAny();
   }
 
   function bindXrayControlsEvents() {
     bodyEl?.querySelectorAll('[data-xray-testament]').forEach((btn) => btn.addEventListener('click', () => {
       const t = btn.getAttribute('data-xray-testament') || 'all';
       if (t === xrayTestament) return;
-      xrayTestament = t; renderBody(); runXrayAnalysis();
+      xrayTestament = t; persistStudioState(); renderBody(); runXrayAnalysis();
     }));
-    bodyEl?.querySelector('#vs-xray-sel-sort')?.addEventListener('change', (ev) => { xraySortBy = ev.target.value || 'canon'; runXrayAnalysis(); });
+    bodyEl?.querySelector('#vs-xray-sel-sort')?.addEventListener('change', (ev) => { xraySortBy = ev.target.value || 'canon'; persistStudioState(); runXrayAnalysis(); });
     bodyEl?.querySelectorAll('[data-xray-metric]').forEach((btn) => btn.addEventListener('click', () => {
       const m = btn.getAttribute('data-xray-metric') || 'verses';
       if (m === xraySizeMetric) return;
-      xraySizeMetric = m; renderBody();
+      xraySizeMetric = m; persistStudioState(); renderBody();
     }));
   }
 
@@ -826,6 +929,7 @@ export function openVisualStudioModal({
       if (genreEl) {
         const g = genreEl.getAttribute('data-xray-genre') || 'all';
         xrayGenre = xrayGenre === g ? 'all' : g;
+        persistStudioState();
         runXrayAnalysis();
         return;
       }
@@ -833,11 +937,13 @@ export function openVisualStudioModal({
       if (bookBtn) {
         const b = Number(bookBtn.getAttribute('data-xray-book')) || 0;
         xraySelectedBook = xraySelectedBook === b ? 0 : b;
+        persistStudioState();
         renderXrayResultsOnly();
         return;
       }
       if (ev.target.closest('#vs-xray-close-detail')) {
         xraySelectedBook = 0;
+        persistStudioState();
         renderXrayResultsOnly();
         return;
       }
@@ -898,8 +1004,8 @@ export function openVisualStudioModal({
       <section class="vs-card">
         <div class="vs-card-head">
           <div class="vs-seg-row">
-            <button type="button" class="vs-chip-btn${!isStrongSub ? ' is-active' : ''}" data-cooc-sub="network">&#128376;&#65039; Rede Semântica</button>
-            <button type="button" class="vs-chip-btn${isStrongSub ? ' is-active' : ''}" data-cooc-sub="strong">&#128292; Traduções Strong</button>
+            <button type="button" class="vs-chip-btn${!isStrongSub ? ' is-active' : ''}" data-cooc-sub="network">Rede Semântica</button>
+            <button type="button" class="vs-chip-btn${isStrongSub ? ' is-active' : ''}" data-cooc-sub="strong">Traduções Strong</button>
           </div>
           ${bibleSel}
         </div>
@@ -956,38 +1062,39 @@ export function openVisualStudioModal({
     slot.innerHTML = buildCoocResultsHtml();
     bindCoocResultsEvents(slot);
     syncHeaderSubtitle();
+    applyPendingScrollIfAny();
   }
 
   function bindCoocControlsEvents() {
-    bodyEl?.querySelector('#vs-cooc-sel-bible')?.addEventListener('change', async (ev) => { selectedBiblePath = ev.target.value || ''; await ensureBookAndChapterOptions(); if (!destroyed) { renderBody(); runCoocOrStrongAnalysis(); } });
+    bodyEl?.querySelector('#vs-cooc-sel-bible')?.addEventListener('change', async (ev) => { selectedBiblePath = ev.target.value || ''; persistStudioState(); await ensureBookAndChapterOptions(); if (!destroyed) { renderBody(); runCoocOrStrongAnalysis(); } });
     bodyEl?.querySelectorAll('[data-cooc-sub]').forEach((btn) => btn.addEventListener('click', () => {
       const s = btn.getAttribute('data-cooc-sub') || 'network';
       if (s === coocSubMode) return;
-      cancelActiveCoocRun(); coocSubMode = s; coocError = ''; renderBody();
+      cancelActiveCoocRun(); coocSubMode = s; coocError = ''; persistStudioState(); renderBody();
       if ((s === 'network' && !currentCoocData) || (s === 'strong' && !currentStrongData)) runCoocOrStrongAnalysis();
     }));
     const coocInput = bodyEl?.querySelector('#vs-cooc-input');
-    coocInput?.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { coocTerm = coocInput.value.trim(); coocSelectedNodeKey = ''; runCoocOrStrongAnalysis(); } });
+    coocInput?.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { coocTerm = coocInput.value.trim(); coocSelectedNodeKey = ''; persistStudioState(); runCoocOrStrongAnalysis(); } });
     const strongInput = bodyEl?.querySelector('#vs-strong-input');
-    strongInput?.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { strongCode = strongInput.value.trim().toUpperCase(); strongSelectedKey = ''; runCoocOrStrongAnalysis(); } });
-    bodyEl?.querySelector('#vs-cooc-sel-radius')?.addEventListener('change', (ev) => { coocWindowRadius = Number(ev.target.value) || 0; coocSelectedNodeKey = ''; runCoocOrStrongAnalysis(); });
-    bodyEl?.querySelectorAll('[data-cooc-preset]').forEach((btn) => btn.addEventListener('click', () => { coocTerm = btn.getAttribute('data-cooc-preset') || 'graça'; coocSelectedNodeKey = ''; renderBody(); runCoocOrStrongAnalysis(); }));
-    bodyEl?.querySelectorAll('[data-strong-preset]').forEach((btn) => btn.addEventListener('click', () => { strongCode = btn.getAttribute('data-strong-preset') || 'G5485'; strongSelectedKey = ''; renderBody(); runCoocOrStrongAnalysis(); }));
+    strongInput?.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { strongCode = strongInput.value.trim().toUpperCase(); strongSelectedKey = ''; persistStudioState(); runCoocOrStrongAnalysis(); } });
+    bodyEl?.querySelector('#vs-cooc-sel-radius')?.addEventListener('change', (ev) => { coocWindowRadius = Number(ev.target.value) || 0; coocSelectedNodeKey = ''; persistStudioState(); runCoocOrStrongAnalysis(); });
+    bodyEl?.querySelectorAll('[data-cooc-preset]').forEach((btn) => btn.addEventListener('click', () => { coocTerm = btn.getAttribute('data-cooc-preset') || 'graça'; coocSelectedNodeKey = ''; persistStudioState(); renderBody(); runCoocOrStrongAnalysis(); }));
+    bodyEl?.querySelectorAll('[data-strong-preset]').forEach((btn) => btn.addEventListener('click', () => { strongCode = btn.getAttribute('data-strong-preset') || 'G5485'; strongSelectedKey = ''; persistStudioState(); renderBody(); runCoocOrStrongAnalysis(); }));
     bodyEl?.querySelectorAll('[data-cooc-scope-type]').forEach((btn) => btn.addEventListener('click', () => {
       const t = btn.getAttribute('data-cooc-scope-type') || 'group';
       if (coocSubMode === 'strong') strongScopeType = t; else coocScopeType = t;
-      renderBody();
+      persistStudioState(); renderBody();
     }));
-    bodyEl?.querySelector('#vs-cooc-sel-book')?.addEventListener('change', (ev) => { const b = Number(ev.target.value) || 1; if (coocSubMode === 'strong') strongBook = b; else coocBook = b; runCoocOrStrongAnalysis(); });
-    bodyEl?.querySelector('#vs-cooc-sel-group')?.addEventListener('change', (ev) => { const g = ev.target.value || 'nt'; if (coocSubMode === 'strong') strongGroup = g; else coocGroup = g; runCoocOrStrongAnalysis(); });
+    bodyEl?.querySelector('#vs-cooc-sel-book')?.addEventListener('change', (ev) => { const b = Number(ev.target.value) || 1; if (coocSubMode === 'strong') strongBook = b; else coocBook = b; persistStudioState(); runCoocOrStrongAnalysis(); });
+    bodyEl?.querySelector('#vs-cooc-sel-group')?.addEventListener('change', (ev) => { const g = ev.target.value || 'nt'; if (coocSubMode === 'strong') strongGroup = g; else coocGroup = g; persistStudioState(); runCoocOrStrongAnalysis(); });
     bodyEl?.querySelector('#vs-cooc-btn-run')?.addEventListener('click', () => {
       if (coocSubMode === 'strong') { if (strongInput) strongCode = strongInput.value.trim().toUpperCase(); strongSelectedKey = ''; }
       else { if (coocInput) coocTerm = coocInput.value.trim(); coocSelectedNodeKey = ''; }
+      persistStudioState();
       runCoocOrStrongAnalysis();
     });
   }
 
-  // Delegação única em #vs-cooc-results-slot: sobrevive à troca dinâmica entre Barras, Órbitas e Teia Radial
   function bindCoocResultsEvents(container) {
     if (!container) return;
     container.onclick = (ev) => {
@@ -1013,6 +1120,7 @@ export function openVisualStudioModal({
       if (recenterBtn) {
         coocTerm = recenterBtn.getAttribute('data-cooc-recenter') || '';
         coocSelectedNodeKey = '';
+        persistStudioState();
         renderBody();
         runCoocOrStrongAnalysis();
         return;
@@ -1110,8 +1218,8 @@ export function openVisualStudioModal({
       <section class="vs-card">
         <div class="vs-card-head">
           <div class="vs-seg-row">
-            <button type="button" class="vs-chip-btn${numqSubMode === 'numbers' ? ' is-active' : ''}" data-numq-sub="numbers">&#128290; Números Bíblicos</button>
-            <button type="button" class="vs-chip-btn${numqSubMode === 'questions' ? ' is-active' : ''}" data-numq-sub="questions">&#10067; Radar de Perguntas</button>
+            <button type="button" class="vs-chip-btn${numqSubMode === 'numbers' ? ' is-active' : ''}" data-numq-sub="numbers">Números Bíblicos</button>
+            <button type="button" class="vs-chip-btn${numqSubMode === 'questions' ? ' is-active' : ''}" data-numq-sub="questions">Radar de Perguntas</button>
           </div>
           ${bibleSel}
         </div>
@@ -1150,28 +1258,28 @@ export function openVisualStudioModal({
     slot.innerHTML = buildNumqResultsHtml();
     bindNumqResultsEvents(slot);
     syncHeaderSubtitle();
+    applyPendingScrollIfAny();
   }
 
   function bindNumqControlsEvents() {
-    bodyEl?.querySelector('#vs-numq-sel-bible')?.addEventListener('change', async (ev) => { selectedBiblePath = ev.target.value || ''; await ensureBookAndChapterOptions(); if (!destroyed) { renderBody(); runNumqAnalysis(); } });
+    bodyEl?.querySelector('#vs-numq-sel-bible')?.addEventListener('change', async (ev) => { selectedBiblePath = ev.target.value || ''; persistStudioState(); await ensureBookAndChapterOptions(); if (!destroyed) { renderBody(); runNumqAnalysis(); } });
     bodyEl?.querySelectorAll('[data-numq-sub]').forEach((btn) => btn.addEventListener('click', () => {
       const s = btn.getAttribute('data-numq-sub') || 'numbers';
       if (s === numqSubMode) return;
-      cancelActiveNumqRun(); numqSubMode = s; numqError = ''; renderBody();
+      cancelActiveNumqRun(); numqSubMode = s; numqError = ''; persistStudioState(); renderBody();
       if ((s === 'numbers' && !currentNumbersData) || (s === 'questions' && !currentQuestionsData)) runNumqAnalysis();
     }));
     bodyEl?.querySelectorAll('[data-numq-scope-type]').forEach((btn) => btn.addEventListener('click', () => {
       const t = btn.getAttribute('data-numq-scope-type') || 'group';
       if (t === numqScopeType) return;
-      numqScopeType = t; renderBody(); runNumqAnalysis();
+      numqScopeType = t; persistStudioState(); renderBody(); runNumqAnalysis();
     }));
-    bodyEl?.querySelector('#vs-numq-sel-book')?.addEventListener('change', (ev) => { numqBook = Number(ev.target.value) || 1; numqSelectedNumberId = ''; numqActiveQCat = 'all'; runNumqAnalysis(); });
-    bodyEl?.querySelector('#vs-numq-sel-group')?.addEventListener('change', (ev) => { numqGroup = ev.target.value || 'gospels'; numqSelectedNumberId = ''; numqActiveQCat = 'all'; runNumqAnalysis(); });
-    bodyEl?.querySelector('#vs-numq-chk-ordinals')?.addEventListener('change', (ev) => { numqIncludeOrdinals = Boolean(ev.target.checked); numqSelectedNumberId = ''; runNumqAnalysis(); });
-    bodyEl?.querySelector('#vs-numq-chk-fractions')?.addEventListener('change', (ev) => { numqIncludeFractions = Boolean(ev.target.checked); numqSelectedNumberId = ''; runNumqAnalysis(); });
+    bodyEl?.querySelector('#vs-numq-sel-book')?.addEventListener('change', (ev) => { numqBook = Number(ev.target.value) || 1; numqSelectedNumberId = ''; numqActiveQCat = 'all'; persistStudioState(); runNumqAnalysis(); });
+    bodyEl?.querySelector('#vs-numq-sel-group')?.addEventListener('change', (ev) => { numqGroup = ev.target.value || 'gospels'; numqSelectedNumberId = ''; numqActiveQCat = 'all'; persistStudioState(); runNumqAnalysis(); });
+    bodyEl?.querySelector('#vs-numq-chk-ordinals')?.addEventListener('change', (ev) => { numqIncludeOrdinals = Boolean(ev.target.checked); numqSelectedNumberId = ''; persistStudioState(); runNumqAnalysis(); });
+    bodyEl?.querySelector('#vs-numq-chk-fractions')?.addEventListener('change', (ev) => { numqIncludeFractions = Boolean(ev.target.checked); numqSelectedNumberId = ''; persistStudioState(); runNumqAnalysis(); });
   }
 
-  // Delegação única em #vs-numq-results-slot: sobrevive à busca ao vivo e troca de Top 10/20/50/Todos
   function bindNumqResultsEvents(container) {
     if (!container) return;
     container.onclick = (ev) => {
@@ -1255,6 +1363,7 @@ export function openVisualStudioModal({
     slot.innerHTML = buildResultsSectionHtml();
     bindResultsEvents(slot);
     syncHeaderSubtitle();
+    applyPendingScrollIfAny();
   }
 
   function renderBody() {
@@ -1268,6 +1377,7 @@ export function openVisualStudioModal({
         initialChapter: arcsFocusChapter,
         onNavigateVerse: navigateFromPlugin
       });
+      applyPendingScrollIfAny();
       return;
     }
     if (activeHubTab === 'translations') {
@@ -1277,6 +1387,7 @@ export function openVisualStudioModal({
         initialChapter: selectedChapter,
         onNavigateVerse: navigateFromPlugin
       });
+      applyPendingScrollIfAny();
       return;
     }
     if (activeHubTab === 'atlas') {
@@ -1286,20 +1397,23 @@ export function openVisualStudioModal({
         initialChapter: selectedChapter,
         onNavigateVerse: navigateFromPlugin
       });
+      applyPendingScrollIfAny();
       return;
     }
     if (activeHubTab === 'prophecies') {
       activePluginCleanup = renderPropheciesTab(bodyEl, { onNavigateVerse: navigateFromPlugin });
+      applyPendingScrollIfAny();
       return;
     }
     if (activeHubTab === 'feasts') {
       activePluginCleanup = renderFeastsTab(bodyEl, { onNavigateVerse: navigateFromPlugin });
+      applyPendingScrollIfAny();
       return;
     }
-    if (activeHubTab === 'converter') { renderConverterTab(bodyEl, { onNavigateVerse: navigateFromPlugin }); return; }
-    if (activeHubTab === 'harmony') { renderHarmonyTab(bodyEl, { onNavigateVerse: navigateFromPlugin }); return; }
-    if (activeHubTab === 'parables') { renderParablesTab(bodyEl, { onNavigateVerse: navigateFromPlugin }); return; }
-    if (activeHubTab === 'miracles') { renderMiraclesTab(bodyEl, { onNavigateVerse: navigateFromPlugin }); return; }
+    if (activeHubTab === 'converter') { renderConverterTab(bodyEl, { onNavigateVerse: navigateFromPlugin }); applyPendingScrollIfAny(); return; }
+    if (activeHubTab === 'harmony') { renderHarmonyTab(bodyEl, { onNavigateVerse: navigateFromPlugin }); applyPendingScrollIfAny(); return; }
+    if (activeHubTab === 'parables') { renderParablesTab(bodyEl, { onNavigateVerse: navigateFromPlugin }); applyPendingScrollIfAny(); return; }
+    if (activeHubTab === 'miracles') { renderMiraclesTab(bodyEl, { onNavigateVerse: navigateFromPlugin }); applyPendingScrollIfAny(); return; }
 
     if (activeHubTab === 'compare') {
       bodyEl.innerHTML = `${buildCompareControlsHtml()}<div id="vs-cmp-results-slot" style="display:flex;flex-direction:column;gap:12px;">${buildCompareResultsHtml()}</div>`;
@@ -1323,20 +1437,20 @@ export function openVisualStudioModal({
   }
 
   function bindControlsEvents() {
-    bodyEl?.querySelector('#vs-sel-bible')?.addEventListener('change', async (ev) => { selectedBiblePath = ev.target.value || ''; selectedWordKey = ''; await ensureBookAndChapterOptions(); if (!destroyed) { renderBody(); runAnalysis(); } });
+    bodyEl?.querySelector('#vs-sel-bible')?.addEventListener('change', async (ev) => { selectedBiblePath = ev.target.value || ''; selectedWordKey = ''; persistStudioState(); await ensureBookAndChapterOptions(); if (!destroyed) { renderBody(); runAnalysis(); } });
     bodyEl?.querySelectorAll('[data-vs-scope]').forEach((btn) => btn.addEventListener('click', async () => {
       const s = btn.getAttribute('data-vs-scope') || 'book';
       if (s === scopeType) return;
-      scopeType = s; selectedWordKey = ''; await ensureBookAndChapterOptions();
+      scopeType = s; selectedWordKey = ''; persistStudioState(); await ensureBookAndChapterOptions();
       if (!destroyed) { renderBody(); if (scopeType !== 'custom' || customBooks.size > 0) runAnalysis(); }
     }));
     bodyEl?.querySelector('#vs-sel-book')?.addEventListener('change', async (ev) => {
-      selectedBook = Number(ev.target.value) || 1; selectedWordKey = '';
+      selectedBook = Number(ev.target.value) || 1; selectedWordKey = ''; persistStudioState();
       if (scopeType === 'chapter') { availableChapters = await loadAvailableChaptersForBook(getSelectedBible(), selectedBook); if (!destroyed) { selectedChapter = availableChapters[0] || 1; renderBody(); } }
       runAnalysis();
     });
-    bodyEl?.querySelector('#vs-sel-chapter')?.addEventListener('change', (ev) => { selectedChapter = Number(ev.target.value) || 1; selectedWordKey = ''; runAnalysis(); });
-    bodyEl?.querySelector('#vs-sel-group')?.addEventListener('change', (ev) => { selectedGroupId = ev.target.value || 'gospels'; selectedWordKey = ''; runAnalysis(); });
+    bodyEl?.querySelector('#vs-sel-chapter')?.addEventListener('change', (ev) => { selectedChapter = Number(ev.target.value) || 1; selectedWordKey = ''; persistStudioState(); runAnalysis(); });
+    bodyEl?.querySelector('#vs-sel-group')?.addEventListener('change', (ev) => { selectedGroupId = ev.target.value || 'gospels'; selectedWordKey = ''; persistStudioState(); runAnalysis(); });
     bodyEl?.querySelectorAll('[data-vs-pick-book]').forEach((btn) => btn.addEventListener('click', () => { const b = Number(btn.getAttribute('data-vs-pick-book')) || 0; if (customBooks.has(b)) customBooks.delete(b); else customBooks.add(b); renderBody(); }));
     bodyEl?.querySelectorAll('[data-vs-preset]').forEach((btn) => btn.addEventListener('click', () => {
       const p = btn.getAttribute('data-vs-preset'); const availSet = new Set(availableBooks);
@@ -1346,19 +1460,19 @@ export function openVisualStudioModal({
       renderBody();
     }));
     bodyEl?.querySelector('#vs-btn-run-custom')?.addEventListener('click', () => { if (!customBooks.size) { eventBus.emit(EVENTS.TOAST, 'Selecione pelo menos um livro.'); return; } selectedWordKey = ''; runAnalysis(); });
-    bodyEl?.querySelector('#vs-chk-stopwords')?.addEventListener('change', (ev) => { filterStopwords = Boolean(ev.target.checked); selectedWordKey = ''; renderBody(); runAnalysis(); });
-    bodyEl?.querySelector('#vs-chk-thematic')?.addEventListener('change', (ev) => { thematicFocus = Boolean(ev.target.checked); selectedWordKey = ''; renderBody(); runAnalysis(); });
-    bodyEl?.querySelector('#vs-btn-toggle-strong')?.addEventListener('click', () => { analysisMode = analysisMode === 'strong' ? 'words' : 'strong'; selectedWordKey = ''; renderBody(); runAnalysis(); });
-    bodyEl?.querySelector('#vs-sel-limit')?.addEventListener('change', (ev) => { maxWords = Number(ev.target.value) || 75; if (currentAnalysis && currentAnalysis.words.length >= maxWords) renderResultsOnly(); else runAnalysis(); });
+    bodyEl?.querySelector('#vs-chk-stopwords')?.addEventListener('change', (ev) => { filterStopwords = Boolean(ev.target.checked); selectedWordKey = ''; persistStudioState(); renderBody(); runAnalysis(); });
+    bodyEl?.querySelector('#vs-chk-thematic')?.addEventListener('change', (ev) => { thematicFocus = Boolean(ev.target.checked); selectedWordKey = ''; persistStudioState(); renderBody(); runAnalysis(); });
+    bodyEl?.querySelector('#vs-btn-toggle-strong')?.addEventListener('click', () => { analysisMode = analysisMode === 'strong' ? 'words' : 'strong'; selectedWordKey = ''; persistStudioState(); renderBody(); runAnalysis(); });
+    bodyEl?.querySelector('#vs-sel-limit')?.addEventListener('change', (ev) => { maxWords = Number(ev.target.value) || 75; persistStudioState(); if (currentAnalysis && currentAnalysis.words.length >= maxWords) renderResultsOnly(); else runAnalysis(); });
     bodyEl?.querySelectorAll('[data-vs-restore-word]').forEach((btn) => btn.addEventListener('click', () => { customExcluded = customExcluded.filter((x) => x !== btn.getAttribute('data-vs-restore-word')); renderBody(); runAnalysis(); }));
     bodyEl?.querySelector('#vs-btn-restore-all')?.addEventListener('click', () => { customExcluded = []; renderBody(); runAnalysis(); });
   }
 
   function bindResultsEvents(container) {
     container?.querySelector('#vs-btn-cancel-run')?.addEventListener('click', () => { cancelActiveWordsRun(); lastError = 'Análise interrompida.'; renderResultsOnly(); });
-    container?.querySelectorAll('[data-vs-view]').forEach((btn) => btn.addEventListener('click', () => { const v = btn.getAttribute('data-vs-view') || 'cloud'; if (v !== viewMode) { viewMode = v; renderResultsOnly(); } }));
-    container?.querySelectorAll('[data-vs-layout]').forEach((btn) => btn.addEventListener('click', () => { const l = btn.getAttribute('data-vs-layout') || 'center'; if (l !== cloudLayout) { cloudLayout = l; renderResultsOnly(); } }));
-    container?.querySelector('#vs-chk-counts')?.addEventListener('change', (ev) => { showCloudCounts = Boolean(ev.target.checked); renderResultsOnly(); });
+    container?.querySelectorAll('[data-vs-view]').forEach((btn) => btn.addEventListener('click', () => { const v = btn.getAttribute('data-vs-view') || 'cloud'; if (v !== viewMode) { viewMode = v; persistStudioState(); renderResultsOnly(); } }));
+    container?.querySelectorAll('[data-vs-layout]').forEach((btn) => btn.addEventListener('click', () => { const l = btn.getAttribute('data-vs-layout') || 'center'; if (l !== cloudLayout) { cloudLayout = l; persistStudioState(); renderResultsOnly(); } }));
+    container?.querySelector('#vs-chk-counts')?.addEventListener('change', (ev) => { showCloudCounts = Boolean(ev.target.checked); persistStudioState(); renderResultsOnly(); });
     container?.querySelector('#vs-viz-stage')?.addEventListener('click', (ev) => {
       const target = ev.target.closest('[data-vs-word]');
       if (!target) return;
@@ -1413,6 +1527,7 @@ export function openVisualStudioModal({
   }
 
   // Inicialização
+  persistStudioState();
   syncHubTabs();
   renderBody();
 
