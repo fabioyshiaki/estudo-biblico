@@ -1,6 +1,10 @@
 import { getBookName } from '../core/canon.js';
 import { getBookShortAbbr, normalizeWordKey } from '../formats/analytics-service.js';
 import { escapeHtml, formatIntBr } from './visual-studio-renderers.js';
+import {
+  renderInlinePassageBox,
+  parseInlinePassageRefs
+} from './inline-passage-preview.js';
 
 let cachedProphecies = null;
 let loadPromise = null;
@@ -105,7 +109,6 @@ function parseEnglishBibleRef(rawRef) {
     const rest = after.replace(/^[\s.:]+/, '').trim();
     if (!rest) continue;
 
-    // Captura capítulo e versículo inicial (ex.: "3:15", "27:35,46", "1:32-33", "1-12", "9")
     const cvMatch = rest.match(/^(\d{1,3})(?:\s*[:.]\s*(\d{1,3}))?/);
     if (!cvMatch) continue;
 
@@ -202,23 +205,22 @@ function buildExtraDetailsHtml(p) {
   if (!hasExtra) return '';
 
   return `
-    <details style="margin-top:4px;border-top:1px solid var(--border,rgba(0,0,0,0.08));padding-top:5px;">
-      <summary style="font-size:11.3px;font-weight:800;color:var(--accent);cursor:pointer;list-style:none;">
-        &#128270; Estudo detalhado${tradEntries.length ? ` (${tradEntries.length} tradições)` : ''}${p.archaeology ? ' • Arqueologia' : ''} &#9662;
+    <details style="margin-top:4px;border-top:1px solid var(--border);padding-top:6px;">
+      <summary style="font-size:13px;font-weight:700;color:var(--accent);cursor:pointer;list-style:none;">
+        Estudo detalhado${tradEntries.length ? ` (${tradEntries.length} tradições)` : ''}${p.archaeology ? ' • Arqueologia' : ''} &#9662;
       </summary>
-      <div style="margin-top:6px;display:flex;flex-direction:column;gap:6px;font-size:11.8px;line-height:1.42;">
-        ${p.text ? `<div style="padding:6px 8px;border-radius:7px;background:var(--bg-surface,#fff);font-style:italic;">"${escapeHtml(p.text)}"</div>` : ''}
-        ${p.hebrewKey ? `<div><strong>Termo original:</strong> ${escapeHtml(p.hebrewKey)}</div>` : ''}
-        ${p.archaeology ? `<div><strong>Arqueologia / História:</strong> ${escapeHtml(p.archaeology)}</div>` : ''}
+      <div style="margin-top:8px;display:flex;flex-direction:column;gap:7px;font-size:13.5px;line-height:1.5;">
+        ${p.text ? `<div style="padding:8px 10px;border-radius:8px;background:var(--bg-surface);border:1px solid var(--border);font-style:italic;">"${escapeHtml(p.text)}"</div>` : ''}
+        ${p.hebrewKey ? `<div><strong>Termo original:</strong> ${escapeHtml(p.hebrewKey)}</div>` : ''} ${p.archaeology ? `<div><strong>Arqueologia / História:</strong> ${escapeHtml(p.archaeology)}</div>` : ''}
         ${p.scholarship ? `<div><strong>Nota acadêmica:</strong> ${escapeHtml(p.scholarship)}</div>` : ''}
         ${fvEntries.length ? `
-          <div style="display:flex;flex-direction:column;gap:3px;">
+          <div style="display:flex;flex-direction:column;gap:4px;">
             <strong>Quatro visões escatológicas:</strong>
             ${fvEntries.map(([k, v]) => `<div>• <strong>${escapeHtml(FOUR_VIEWS_PT[k] || k)}:</strong> ${escapeHtml(String(v))}</div>`).join('')}
           </div>
         ` : ''}
         ${tradEntries.length ? `
-          <div style="display:flex;flex-direction:column;gap:3px;">
+          <div style="display:flex;flex-direction:column;gap:4px;">
             <strong>Leitura nas tradições:</strong>
             ${tradEntries.map(([k, v]) => `<div>• <strong>${escapeHtml(TRADITION_PT[k] || k)}:</strong> ${escapeHtml(String(v))}</div>`).join('')}
           </div>
@@ -228,37 +230,10 @@ function buildExtraDetailsHtml(p) {
   `;
 }
 
-function buildSingleCardHtml(p) {
-  return `
-    <article style="padding:11px;border-radius:11px;border:1px solid var(--border,rgba(0,0,0,0.11));border-left:4px solid ${p.catColor};background:var(--bg-app,#f7f5f0);display:flex;flex-direction:column;gap:5px;">
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;">
-        <span style="font-size:10.5px;font-weight:800;text-transform:uppercase;color:${p.catColor};">
-          ${escapeHtml(p.testament)} • ${escapeHtml(p.catLabel)}${p.sub ? ` (${escapeHtml(p.sub)})` : ''}
-        </span>
-        <span style="padding:2px 7px;border-radius:999px;font-size:10px;font-weight:800;color:#fff;background:${p.statusColor};">${escapeHtml(p.statusLabel)}</span>
-      </div>
-      <div style="font-size:13.5px;font-weight:800;line-height:1.3;">${escapeHtml(p.refPt)}${p.payneRef ? ` <span style="font-size:10.8px;font-weight:600;color:var(--text-muted);">[${escapeHtml(p.payneRef)}]</span>` : ''}</div>
-      <div style="font-size:11.4px;color:var(--text-muted);">
-        <strong>Profeta:</strong> ${escapeHtml(p.prophet)}${p.dateGiven ? ` • <strong>Data:</strong> ${escapeHtml(p.dateGiven)}` : ''}${p.confidence !== null ? ` • <strong>Conf.:</strong> ${p.confidence}%` : ''}
-      </div>
-      ${p.desc ? `<div style="font-size:12px;color:var(--text-main);line-height:1.4;">${escapeHtml(p.desc)}</div>` : ''}
-      <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;padding-top:3px;">
-        ${p.jump ? `<button type="button" class="vs-chip-btn" data-prop-jump="${p.jump.book}:${p.jump.chapter}:${p.jump.verse}" style="padding:3px 8px;font-size:11px;">&#128214; ${escapeHtml(p.refPt)}</button>` : ''}
-        ${p.fulfillmentRefs.length ? '<span style="font-weight:800;color:var(--text-muted);">&rarr;</span>' : ''}
-        ${p.fulfillmentRefs.map((f) => f.isBible
-          ? `<button type="button" class="vs-chip-btn is-active" data-prop-jump="${f.book}:${f.chapter}:${f.verse}" style="padding:3px 8px;font-size:11px;">${escapeHtml(f.ptLabel)}</button>`
-          : `<span class="vs-chip-btn" style="padding:2px 7px;font-size:10.5px;opacity:0.85;cursor:default;">${escapeHtml(f.label)}</span>`
-        ).join('')}
-      </div>
-      ${buildExtraDetailsHtml(p)}
-    </article>
-  `;
-}
-
 export function renderPropheciesTab(containerEl, { onNavigateVerse = null } = {}) {
   if (!containerEl) return () => {};
 
-  let viewMode = 'C'; // 'C' = Individual (todas) | 'B' = Agrupado por Tema
+  let viewMode = 'C'; // 'C' = Individual | 'B' = Agrupado por Tema
   let activeTestament = 'all';
   let activeStatus = 'all';
   let activeCategory = 'all';
@@ -266,11 +241,96 @@ export function renderPropheciesTab(containerEl, { onNavigateVerse = null } = {}
   let activeProphet = 'all';
   let searchQuery = '';
   let visibleLimit = 40;
+  let activePreviewKey = '';
 
   let loading = true;
   let allData = [];
   let loadFailed = false;
   let destroyed = false;
+
+  function openInlineProphecyRef({ key, title, subtitle, refText, fallbackObj }) {
+    const host = containerEl.querySelector('#vs-prop-inline-host');
+    if (!host) return;
+    if (!key) {
+      activePreviewKey = '';
+      host.innerHTML = '';
+      return;
+    }
+
+    activePreviewKey = key;
+    containerEl.querySelectorAll('[data-prop-ref-key]').forEach((b) => {
+      b.classList.toggle('is-active', b.getAttribute('data-prop-ref-key') === activePreviewKey);
+    });
+
+    const parsed = parseInlinePassageRefs(refText);
+    const refsPayload = parsed.length ? refText : (fallbackObj ? [fallbackObj] : []);
+
+    renderInlinePassageBox(host, {
+      title,
+      subtitle,
+      refs: refsPayload,
+      onNavigateVerse,
+      onClose: () => {
+        activePreviewKey = '';
+        containerEl.querySelectorAll('[data-prop-ref-key]').forEach((b) => b.classList.remove('is-active'));
+      }
+    });
+
+    window.requestAnimationFrame(() => {
+      host.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    });
+  }
+
+  function buildSingleCardHtml(p) {
+    const mainKey = `main:${p.uid}:${p.refPt}`;
+    return `
+      <article style="padding:12px;border-radius:10px;border:1px solid var(--border);border-left:4px solid ${p.catColor};background:var(--bg-app);display:flex;flex-direction:column;gap:6px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;">
+          <span style="font-size:12px;font-weight:700;text-transform:uppercase;color:${p.catColor};">
+            ${escapeHtml(p.testament)} • ${escapeHtml(p.catLabel)}${p.sub ? ` (${escapeHtml(p.sub)})` : ''}
+          </span>
+          <span class="vs-q-badge" style="color:#fff;background:${p.statusColor};border:0;">${escapeHtml(p.statusLabel)}</span>
+        </div>
+        <div style="font-weight:700;">
+          ${escapeHtml(p.refPt)}${p.payneRef ? ` <span style="font-size:12px;font-weight:500;color:var(--text-muted);">[${escapeHtml(p.payneRef)}]</span>` : ''}
+        </div>
+        <div style="font-size:12.8px;color:var(--text-muted);">
+          <strong>Profeta:</strong> ${escapeHtml(p.prophet)}${p.dateGiven ? ` • <strong>Data:</strong> ${escapeHtml(p.dateGiven)}` : ''}${p.confidence !== null ? ` • <strong>Conf.:</strong> ${p.confidence}%` : ''}
+        </div>
+        ${p.desc ? `<div style="color:var(--text-main);">${escapeHtml(p.desc)}</div>` : ''}
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding-top:4px;">
+          ${p.jump ? `
+            <button
+              type="button"
+              class="app-open-ref-btn${activePreviewKey === mainKey ? ' is-active' : ''}"
+              data-prop-ref-key="${escapeHtml(mainKey)}"
+              data-prop-ref-txt="${escapeHtml(p.refPt)}"
+              data-prop-ref-fallback="${p.jump.book}:${p.jump.chapter}:${p.jump.verse}"
+              data-prop-title="${escapeHtml(`Profecia — ${p.refPt}`)}"
+              data-prop-sub="${escapeHtml(`${p.catLabel} • ${p.prophet}`)}"
+            >${escapeHtml(p.refPt)}</button>
+          ` : ''}
+          ${p.fulfillmentRefs.length ? '<span style="font-weight:700;color:var(--text-muted);">&rarr;</span>' : ''}
+          ${p.fulfillmentRefs.map((f, fIdx) => {
+            if (!f.isBible) {
+              return `<span class="vs-q-badge" style="background:var(--bg-surface);border:1px solid var(--border);color:var(--text-muted);">${escapeHtml(f.label)}</span>`; } const fKey = `fulf:${p.uid}:${fIdx}:${f.ptLabel}`;
+            return `
+              <button
+                type="button"
+                class="app-open-ref-btn${activePreviewKey === fKey ? ' is-active' : ''}"
+                data-prop-ref-key="${escapeHtml(fKey)}"
+                data-prop-ref-txt="${escapeHtml(f.ptLabel)}"
+                data-prop-ref-fallback="${f.book}:${f.chapter}:${f.verse}"
+                data-prop-title="${escapeHtml(`Cumprimento — ${f.ptLabel}`)}"
+                data-prop-sub="${escapeHtml(`Ligado a ${p.refPt} (${p.catLabel})`)}"
+              >${escapeHtml(f.ptLabel)}</button>
+            `;
+          }).join('')}
+        </div>
+        ${buildExtraDetailsHtml(p)}
+      </article>
+    `;
+  }
 
   function render() {
     if (destroyed || !containerEl) return;
@@ -284,7 +344,7 @@ export function renderPropheciesTab(containerEl, { onNavigateVerse = null } = {}
       containerEl.innerHTML = `
         <section class="vs-card">
           <div class="vs-card-title">Base de Profecias não encontrada</div>
-          <p style="margin:0;font-size:13px;color:var(--text-muted);line-height:1.45;">
+          <p style="margin:0;color:var(--text-muted);line-height:1.5;">
             Envie o arquivo <strong><code>prophecies.json</code></strong> para a pasta <strong><code>www/data/prophecies.json</code></strong> no GitHub e recompile o APK para ativar o catálogo completo nos Modos C (individual) e B (agrupado por tema).
           </p>
         </section>
@@ -313,7 +373,6 @@ export function renderPropheciesTab(containerEl, { onNavigateVerse = null } = {}
 
     let contentHtml = '';
     if (viewMode === 'B') {
-      // Modo B: Agrupado por Categoria + Subtema
       const groupMap = new Map();
       for (const p of filtered) {
         let g = groupMap.get(p.groupKey);
@@ -339,46 +398,57 @@ export function renderPropheciesTab(containerEl, { onNavigateVerse = null } = {}
       contentHtml = `
         <div class="vs-card-head">
           <span class="vs-card-title">Modo B — ${formatIntBr(groups.length)} temas agrupados (${formatIntBr(filtered.length)} profecias)</span>
+          <span style="color:var(--text-muted);">toque na referência para ler aqui</span>
         </div>
         <div style="display:flex;flex-direction:column;gap:9px;">
           ${shownGroups.map((g) => `
-            <details style="padding:10px 11px;border-radius:11px;border:1px solid var(--border,rgba(0,0,0,0.11));border-left:4px solid ${g.catColor};background:var(--bg-app,#f7f5f0);">
-              <summary style="cursor:pointer;list-style:none;display:flex;flex-direction:column;gap:4px;">
+            <details style="padding:12px;border-radius:10px;border:1px solid var(--border);border-left:4px solid ${g.catColor};background:var(--bg-app);">
+              <summary style="cursor:pointer;list-style:none;display:flex;flex-direction:column;gap:5px;">
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-                  <span style="font-size:10.5px;font-weight:800;text-transform:uppercase;color:${g.catColor};">${escapeHtml(g.catLabel)}</span>
-                  <span style="padding:2px 8px;border-radius:999px;font-size:10.8px;font-weight:800;background:${g.catColor};color:#fff;">${formatIntBr(g.items.length)} profecia(s) &#9662;</span>
+                  <span style="font-size:12px;font-weight:700;text-transform:uppercase;color:${g.catColor};">${escapeHtml(g.catLabel)}</span>
+                  <span class="vs-q-badge" style="background:${g.catColor};color:#fff;border:0;">${formatIntBr(g.items.length)} profecia(s) &#9662;</span>
                 </div>
-                <strong style="font-size:14px;">${escapeHtml(g.title)}</strong>
-                <div style="font-size:11.5px;color:var(--text-muted);">
+                <strong style="font-size:15px;">${escapeHtml(g.title)}</strong>
+                <div style="font-size:12.8px;color:var(--text-muted);">
                   <strong>Livros:</strong> ${escapeHtml(Array.from(g.books).slice(0, 5).join(', '))}${g.books.size > 5 ? ` +${g.books.size - 5}` : ''} &nbsp;|&nbsp;
                   <strong>Profetas:</strong> ${escapeHtml(Array.from(g.prophets).slice(0, 3).join(', '))}${g.prophets.size > 3 ? ` +${g.prophets.size - 3}` : ''}
                 </div>
-                <div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:3px;">
-                  ${g.items.slice(0, 8).map((it) => it.jump
-                    ? `<button type="button" class="vs-chip-btn" data-prop-jump="${it.jump.book}:${it.jump.chapter}:${it.jump.verse}" style="padding:2px 7px;font-size:10.8px;">${escapeHtml(it.refPt)}</button>`
-                    : ''
-                  ).join('')}
-                  ${g.items.length > 8 ? `<span style="font-size:11px;color:var(--text-muted);align-self:center;">+${g.items.length - 8} mais</span>` : ''}
+                <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:4px;">
+                  ${g.items.slice(0, 8).map((it) => {
+                    if (!it.jump) return '';
+                    const bKey = `grp:${it.uid}:${it.refPt}`;
+                    return `
+                      <button
+                        type="button"
+                        class="app-open-ref-btn${activePreviewKey === bKey ? ' is-active' : ''}"
+                        data-prop-ref-key="${escapeHtml(bKey)}"
+                        data-prop-ref-txt="${escapeHtml(it.refPt)}"
+                        data-prop-ref-fallback="${it.jump.book}:${it.jump.chapter}:${it.jump.verse}"
+                        data-prop-title="${escapeHtml(`Profecia — ${it.refPt}`)}"
+                        data-prop-sub="${escapeHtml(`${it.catLabel} •${it.prophet}`)}"
+                      >${escapeHtml(it.refPt)}</button>
+                    `;
+                  }).join('')}
+                  ${g.items.length > 8 ? `<span style="font-size:12.5px;color:var(--text-muted);align-self:center;">+${g.items.length - 8} mais</span>` : ''}
                 </div>
               </summary>
-              <div style="margin-top:9px;display:grid;grid-template-columns:repeat(auto-fit,minmax(265px,1fr));gap:8px;">
+              <div style="margin-top:10px;display:grid;grid-template-columns:repeat(auto-fit,minmax(275px,1fr));gap:9px;">
                 ${g.items.map((it) => buildSingleCardHtml(it)).join('')}
               </div>
             </details>
-          `).join('') || '<div style="padding:16px;text-align:center;font-size:12.5px;color:var(--text-muted);">Nenhum tema encontrado para estes filtros.</div>'}
+          `).join('') || '<div style="padding:16px;text-align:center;color:var(--text-muted);">Nenhum tema encontrado para estes filtros.</div>'}
         </div>
         ${groups.length > visibleLimit ? `<button type="button" class="vs-chip-btn is-active" id="vs-prop-more" style="align-self:center;margin-top:6px;">Mostrar mais temas (+40)</button>` : ''}
       `;
     } else {
-      // Modo C: Todas individuais com paginação suave
       const shown = filtered.slice(0, visibleLimit);
       contentHtml = `
         <div class="vs-card-head">
           <span class="vs-card-title">Modo C — Exibindo ${formatIntBr(shown.length)} de ${formatIntBr(filtered.length)} profecia(s)</span>
-          <span style="font-size:11.5px;color:var(--text-muted);">toque nas referências para abrir na Bíblia</span>
+          <span style="color:var(--text-muted);">toque na referência para ler a passagem aqui</span>
         </div>
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(275px,1fr));gap:9px;">
-          ${shown.map((p) => buildSingleCardHtml(p)).join('') || '<div style="padding:16px;text-align:center;font-size:12.5px;color:var(--text-muted);">Nenhuma profecia encontrada para estes filtros.</div>'}
+          ${shown.map((p) => buildSingleCardHtml(p)).join('') || '<div style="padding:16px;text-align:center;color:var(--text-muted);">Nenhuma profecia encontrada para estes filtros.</div>'}
         </div>
         ${filtered.length > visibleLimit ? `<button type="button" class="vs-chip-btn is-active" id="vs-prop-more" style="align-self:center;margin-top:6px;">Carregar mais (+50 de ${formatIntBr(filtered.length - visibleLimit)} restantes)</button>` : ''}
       `;
@@ -396,21 +466,21 @@ export function renderPropheciesTab(containerEl, { onNavigateVerse = null } = {}
         <div class="vs-card-head">
           <span class="vs-card-title">Explorador Completo de Profecias (Base Payne)</span>
           <div class="vs-seg-row">
-            <button type="button" class="vs-chip-btn${viewMode === 'C' ? ' is-active' : ''}" data-prop-mode="C" style="padding:4px 9px;font-size:11.5px;">Modo C: Individuais</button>
-            <button type="button" class="vs-chip-btn${viewMode === 'B' ? ' is-active' : ''}" data-prop-mode="B" style="padding:4px 9px;font-size:11.5px;">Modo B: Por Tema</button>
+            <button type="button" class="vs-chip-btn${viewMode === 'C' ? ' is-active' : ''}" data-prop-mode="C">Modo C: Individuais</button>
+            <button type="button" class="vs-chip-btn${viewMode === 'B' ? ' is-active' : ''}" data-prop-mode="B">Modo B: Por Tema</button>
           </div>
         </div>
 
         <div class="vs-seg-row">
-          <button type="button" class="vs-chip-btn${activeTestament === 'all' ? ' is-active' : ''}" data-prop-test="all" style="padding:3px 9px;font-size:11.2px;">Todos</button>
-          <button type="button" class="vs-chip-btn${activeTestament === 'AT' ? ' is-active' : ''}" data-prop-test="AT" style="padding:3px 9px;font-size:11.2px;">AT</button>
-          <button type="button" class="vs-chip-btn${activeTestament === 'NT' ? ' is-active' : ''}" data-prop-test="NT" style="padding:3px 9px;font-size:11.2px;">NT</button>
+          <button type="button" class="vs-chip-btn${activeTestament === 'all' ? ' is-active' : ''}" data-prop-test="all">Todos</button>
+          <button type="button" class="vs-chip-btn${activeTestament === 'AT' ? ' is-active' : ''}" data-prop-test="AT">AT</button>
+          <button type="button" class="vs-chip-btn${activeTestament === 'NT' ? ' is-active' : ''}" data-prop-test="NT">NT</button>
           <span style="opacity:0.3;">|</span>
-          <button type="button" class="vs-chip-btn${activeStatus === 'all' ? ' is-active' : ''}" data-prop-stat="all" style="padding:3px 9px;font-size:11.2px;">Todos status</button>
-          <button type="button" class="vs-chip-btn${activeStatus === 'fulfilled' ? ' is-active' : ''}" data-prop-stat="fulfilled" style="padding:3px 9px;font-size:11.2px;">Cumpridas</button>
-          <button type="button" class="vs-chip-btn${activeStatus === 'partial' ? ' is-active' : ''}" data-prop-stat="partial" style="padding:3px 9px;font-size:11.2px;">Parciais</button>
-          <button type="button" class="vs-chip-btn${activeStatus === 'future' ? ' is-active' : ''}" data-prop-stat="future" style="padding:3px 9px;font-size:11.2px;">Futuras</button>
-          <button type="button" class="vs-chip-btn${activeStatus === 'disputed' ? ' is-active' : ''}" data-prop-stat="disputed" style="padding:3px 9px;font-size:11.2px;">Debatidas</button>
+          <button type="button" class="vs-chip-btn${activeStatus === 'all' ? ' is-active' : ''}" data-prop-stat="all">Todos status</button>
+          <button type="button" class="vs-chip-btn${activeStatus === 'fulfilled' ? ' is-active' : ''}" data-prop-stat="fulfilled">Cumpridas</button>
+          <button type="button" class="vs-chip-btn${activeStatus === 'partial' ? ' is-active' : ''}" data-prop-stat="partial">Parciais</button>
+          <button type="button" class="vs-chip-btn${activeStatus === 'future' ? ' is-active' : ''}" data-prop-stat="future">Futuras</button>
+          <button type="button" class="vs-chip-btn${activeStatus === 'disputed' ? ' is-active' : ''}" data-prop-stat="disputed">Debatidas</button>
         </div>
 
         <div class="vs-controls-grid">
@@ -433,28 +503,31 @@ export function renderPropheciesTab(containerEl, { onNavigateVerse = null } = {}
         </div>
       </section>
 
+      <div id="vs-prop-inline-host"></div>
+
       <section class="vs-card">
         ${contentHtml}
-        <div style="font-size:10.5px;color:var(--text-muted);text-align:right;margin-top:6px;">
+        <div style="font-size:12px;color:var(--text-muted);text-align:right;margin-top:6px;">
           Fonte dos dados: BibleProphecyExplorer.com (CC BY 4.0 • Catálogo Payne).
         </div>
       </section>
     `;
 
     containerEl.querySelectorAll('[data-prop-mode]').forEach((btn) => {
-      btn.addEventListener('click', () => { viewMode = btn.getAttribute('data-prop-mode') || 'C'; visibleLimit = 40; render(); });
+      btn.addEventListener('click', () => { viewMode = btn.getAttribute('data-prop-mode') || 'C'; activePreviewKey = ''; visibleLimit = 40; render(); });
     });
     containerEl.querySelectorAll('[data-prop-test]').forEach((btn) => {
-      btn.addEventListener('click', () => { activeTestament = btn.getAttribute('data-prop-test') || 'all'; visibleLimit = 40; render(); });
+      btn.addEventListener('click', () => { activeTestament = btn.getAttribute('data-prop-test') || 'all'; activePreviewKey = ''; visibleLimit = 40; render(); });
     });
     containerEl.querySelectorAll('[data-prop-stat]').forEach((btn) => {
-      btn.addEventListener('click', () => { activeStatus = btn.getAttribute('data-prop-stat') || 'all'; visibleLimit = 40; render(); });
+      btn.addEventListener('click', () => { activeStatus = btn.getAttribute('data-prop-stat') || 'all'; activePreviewKey = ''; visibleLimit = 40; render(); });
     });
-    containerEl.querySelector('#vs-prop-cat')?.addEventListener('change', (ev) => { activeCategory = ev.target.value || 'all'; visibleLimit = 40; render(); });
-    containerEl.querySelector('#vs-prop-book')?.addEventListener('change', (ev) => { activeBook = Number(ev.target.value) || 0; visibleLimit = 40; render(); });
-    containerEl.querySelector('#vs-prop-prophet')?.addEventListener('change', (ev) => { activeProphet = ev.target.value || 'all'; visibleLimit = 40; render(); });
+    containerEl.querySelector('#vs-prop-cat')?.addEventListener('change', (ev) => { activeCategory = ev.target.value || 'all'; activePreviewKey = ''; visibleLimit = 40; render(); });
+    containerEl.querySelector('#vs-prop-book')?.addEventListener('change', (ev) => { activeBook = Number(ev.target.value) || 0; activePreviewKey = ''; visibleLimit = 40; render(); });
+    containerEl.querySelector('#vs-prop-prophet')?.addEventListener('change', (ev) => { activeProphet = ev.target.value || 'all'; activePreviewKey = ''; visibleLimit = 40; render(); });
     containerEl.querySelector('#vs-prop-search')?.addEventListener('input', (ev) => {
       searchQuery = ev.target.value || '';
+      activePreviewKey = '';
       visibleLimit = 40;
       render();
       const inp = containerEl.querySelector('#vs-prop-search');
@@ -464,13 +537,30 @@ export function renderPropheciesTab(containerEl, { onNavigateVerse = null } = {}
       visibleLimit += viewMode === 'B' ? 40 : 50;
       render();
     });
-    containerEl.querySelectorAll('[data-prop-jump]').forEach((btn) => {
+
+    containerEl.querySelectorAll('[data-prop-ref-key]').forEach((btn) => {
       btn.addEventListener('click', (ev) => {
+        ev.preventDefault();
         ev.stopPropagation();
-        const [book, chapter, verse] = (btn.getAttribute('data-prop-jump') || '').split(':').map(Number);
-        if (book > 0 && chapter > 0 && typeof onNavigateVerse === 'function') {
-          onNavigateVerse({ book, chapter, verse: verse || 1 });
+        const key = btn.getAttribute('data-prop-ref-key') || '';
+        const refText = btn.getAttribute('data-prop-ref-txt') || '';
+        const title = btn.getAttribute('data-prop-title') || refText;
+        const subtitle = btn.getAttribute('data-prop-sub') || '';
+        const [fbBook, fbCh, fbV] = (btn.getAttribute('data-prop-ref-fallback') || '').split(':').map(Number);
+
+        if (activePreviewKey === key) {
+          openInlineProphecyRef({ key: '' });
+          btn.classList.remove('is-active');
+          return;
         }
+
+        openInlineProphecyRef({
+          key,
+          title,
+          subtitle,
+          refText,
+          fallbackObj: fbBook > 0 ? { book: fbBook, chapter: fbCh || 1, verse: fbV || 1, label: refText } : null
+        });
       });
     });
   }
