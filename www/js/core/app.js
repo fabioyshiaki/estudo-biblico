@@ -113,7 +113,6 @@ import {
   closeExegesisModal,
   ensureExegesisStyles
 } from '../ui/exegesis-modal.js';
-import { clearExegesisInspectorCache } from '../ui/exegesis-token-inspector.js';
 import { registerGeminiAppBridge } from '../ai/gemini-app-bridge.js';
 import {
   openGeminiStudioModal,
@@ -571,10 +570,7 @@ async function openEventsForPlaceTarget({ placeName = '', lat = null, lng = null
 }
 
 function openExegesisDialog({
-  initialSubMode = '',
-  initialBook = 0,
-  initialChapter = 0,
-  initialVerse = 0,
+  initialTab = '',
   restoreMemory = false
 } = {}) {
   saveCurrentReaderScroll();
@@ -585,21 +581,79 @@ function openExegesisDialog({
   markActiveWorkspace('exegesis');
   syncModeChrome();
 
-  const hasExplicit = Boolean(
-    initialSubMode ||
-    Number(initialBook) > 0 ||
-    Number(initialChapter) > 0 ||
-    Number(initialVerse) > 0
-  );
-  const shouldRestore = restoreMemory || !hasExplicit;
+  const shouldRestore = restoreMemory || !initialTab;
 
   openExegesisModal({
-    initialSubMode,
-    initialBook: Number(initialBook) || 0,
-    initialChapter: Number(initialChapter) || 0,
-    initialVerse: Number(initialVerse) || 0,
+    initialTab,
     docked: true,
-    restoreMemory: shouldRestore
+    restoreMemory: shouldRestore,
+    onOpenBible: async (biblePath) => {
+      if (!biblePath) return;
+      saveCurrentReaderScroll();
+      closeAllDockedWorkspaces();
+      recordRecentModule('bible', biblePath);
+      markActiveWorkspace('bible');
+
+      const curBible = store.getActiveBible();
+      const switched = !curBible || curBible.path !== biblePath;
+      const targetMod = store.getBibles().find((m) => m.path === biblePath);
+
+      if (store.getActiveMode() !== 'bible') {
+        suppressModeAutoLoad = true;
+        store.setActiveMode('bible');
+        suppressModeAutoLoad = false;
+      }
+
+      if (switched) {
+        suppressModuleAutoLoad = true;
+        store.setActiveModule(biblePath);
+        suppressModuleAutoLoad = false;
+        setWorkspaceScroll('bible', 0);
+      }
+
+      if (targetMod) {
+        try {
+          const availBooks = await loadBooksForBible(targetMod);
+          const curSt = store.getState();
+          if (availBooks.length && !availBooks.includes(curSt.book)) {
+            suppressLocationAutoLoad = true;
+            store.setLocation(availBooks[0], 1, 1);
+            suppressLocationAutoLoad = false;
+            updateLastBibleRef(availBooks[0], 1, 1);
+            showToast(`${getPreferredModuleLabel(targetMod, 'Bíblia')} aberta em ${getBookName(availBooks[0])} 1.`);
+          }
+        } catch (err) {
+          // Segue para renderReader
+        }
+      }
+
+      syncModeChrome();
+      await renderReader({ resetScroll: switched });
+    },
+    onOpenDictionary: async (dictPath) => {
+      if (!dictPath) return;
+      saveCurrentReaderScroll();
+      closeAllDockedWorkspaces();
+      recordRecentModule('dictionary', dictPath);
+      markActiveWorkspace('dictionary');
+
+      if (store.getActiveMode() !== 'dictionary') {
+        suppressModeAutoLoad = true;
+        store.setActiveMode('dictionary');
+        suppressModeAutoLoad = false;
+      }
+
+      store.setActiveDictionary(dictPath, { silent: true });
+      patchWorkspaceState('dictionary', { lastModulePath: dictPath });
+      setWorkspaceScroll('dictionary', 0);
+      syncModeChrome();
+
+      await setActiveDictionaryModule(dictPath, {
+        keepTerm: false,
+        clearFilter: true,
+        render: true
+      });
+    }
   });
 }
 
@@ -874,37 +928,19 @@ async function openPersonInDictionary(
 
   syncModeChrome();
 
-  const activeDict = store.getActiveDictionary();
   let opened = null;
-
-  if (activeDict && activeDict.path && dicts.length > 1) {
-    for (let i = 0; i < candidates.length; i++) {
-      const hit = await openDictionaryEntry(candidates[i], {
-        modulePath: activeDict.path,
-        pushHistory: true,
-        fallbackAll: false,
-        silentNotFound: true
-      });
-      if (hit) {
-        opened = hit;
-        break;
-      }
-    }
-  }
-
-  if (!opened) {
-    for (let i = 0; i < candidates.length; i++) {
-      const candidate = candidates[i];
-      const isLast = i === candidates.length - 1;
-      const hit = await openDictionaryEntry(candidate, {
-        pushHistory: true,
-        fallbackAll: true,
-        silentNotFound: !isLast
-      });
-      if (hit) {
-        opened = hit;
-        break;
-      }
+  for (let i = 0; i < candidates.length; i++) {
+    const candidate = candidates[i];
+    const isLast = i === candidates.length - 1;
+    const hit = await openDictionaryEntry(candidate, {
+      moduleHint: 'person',
+      pushHistory: true,
+      fallbackAll: true,
+      silentNotFound: !isLast
+    });
+    if (hit) {
+      opened = hit;
+      break;
     }
   }
 
@@ -2262,7 +2298,6 @@ function bindStateEvents() {
     clearCompanionCache();
     clearMediaIndexCache();
     clearDictionaryLookupCache();
-    clearExegesisInspectorCache();
     clearBibleSearchCache();
     clearUnifiedDictSearchCache();
     clearCommentarySearchCache();
