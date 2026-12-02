@@ -15,7 +15,7 @@ const RE_INTERLINEAR_LAYER = /<(?:H|G|X|E)(?:\s+[^>]*)?>/;
 const RE_STRUCTURED_ROW = /<R(?:\s+[^>]*)?>[\s\S]*?<T1(?:\s+[^>]*)?>/;
 const RE_REF_EMBED = /<VT(?:\s+[^>]*)?>[\s\S]*?<\/?VT>|<(?:NT|OT)(?:\s+[^>]*)?>\s*(?:[123]\s*)?[A-Za-zÀ-ÿ]{2,6}\.?\s+\d+[:.]\d+(?:\s*[-–—]\s*\d+)?\s*<\/?(?:NT|OT)>/gi;
 const RE_PAIR_TAG = /<(heb|grk|gk|arm|orig)(?:\s+[^>]*)?>([\s\S]*?)<\/\1>\s*<(hbint|grint|gkint|arint|int|trans)(?:\s+[^>]*)?>([\s\S]*?)<\/\3>/gi;
-const RE_ANCIENT_RUN = /([\u0590-\u05FF\u0700-\u074F\u0370-\u03FF\u1F00-\u1FFF][\u0590-\u05FF\u0700-\u074F\u0370-\u03FF\u1F00-\u1FFF\u0001\u0003\u00040-9\s\u05BE\u05C0\u05C3\u05F3\u05F4׃:־'’·;,.-]*[\u0590-\u05FF\u0700-\u074F\u0370-\u03FF\u1F00-\u1FFF\u05C3:]|[\u0590-\u05FF\u0700-\u074F\u0370-\u03FF\u1F00-\u1FFF]+)/g;
+const RE_ANCIENT_RUN = /([\u0590-\u05FF\u0700-\u074F\u0370-\u03FF\u1F00-\u1FFF][\u0590-\u05FF\u0700-\u074F\u0370-\u03FF\u1F00-\u1FFF\u0001\u0003\u0004\u00050-9\s\u05BE\u05C0\u05C3\u05F3\u05F4׃:־'’·;,.-]*[\u0590-\u05FF\u0700-\u074F\u0370-\u03FF\u1F00-\u1FFF\u05C3:]|[\u0590-\u05FF\u0700-\u074F\u0370-\u03FF\u1F00-\u1FFF]+)/g;
 const RE_STRONG_TAG = /<W([GH])(\d[^<>]*)>/gi;
 const RE_MORPH_TAG = /<WT([^<>]+)>/gi;
 
@@ -53,6 +53,48 @@ function stripAllTagsKeepSpaces(str) {
 
 function pushUnique(arr, val) {
   if (val && !arr.includes(val)) arr.push(val);
+}
+
+function normalizeDisplayOptions(options = {}) {
+  return {
+    showStrongs: options.showStrongs !== undefined ? Boolean(options.showStrongs) : true,
+    showMorph: options.showMorph !== undefined ? Boolean(options.showMorph) : true,
+    showLemma: options.showLemma !== false,
+    showTranslit: options.showTranslit !== false,
+    showGloss: options.showGloss !== false,
+    showLexCodes: options.showLexCodes !== false,
+    showFootnotes: options.showFootnotes !== false
+  };
+}
+
+/**
+ * Extrai tokens de controle de Strong (\u0003), Morfologia (\u0004) e Lema (\u0005)
+ * para fora da linha da palavra base, permitindo empilhá-los abaixo dela.
+ */
+function extractLexControlTokens(rawStr) {
+  const strongs = [];
+  const morphs = [];
+  const lemmas = [];
+  const cleaned = String(rawStr || '')
+    .replace(/\u0003(\d+)\u0003/g, (tok) => {
+      pushUnique(strongs, tok);
+      return ' ';
+    })
+    .replace(/\u0004(\d+)\u0004/g, (tok) => {
+      pushUnique(morphs, tok);
+      return ' ';
+    })
+    .replace(/\u0005(\d+)\u0005/g, (tok) => {
+      pushUnique(lemmas, tok);
+      return ' ';
+    });
+
+  return {
+    cleaned: cleanText(cleaned),
+    strongs,
+    morphs,
+    lemmas
+  };
 }
 
 function formatClauseInlineHtml(raw) {
@@ -95,7 +137,6 @@ export function hasHebrewScript(str) {
 function findMultiSectionBadges(source) {
   const s = String(source || '');
 
-  // Mapeia intervalos de <Q>...<q> para não confundir nada interno com etiqueta de seção
   const qRanges = [];
   const qRe = /<Q(?:\s+[^>]*)?>[\s\S]*?(?:<\/Q>|<q>)/g;
   let qm;
@@ -150,7 +191,8 @@ export function isReverseInterlinearQ(str) {
   return false;
 }
 
-export function formatReverseInterlinearQHtml(rawHtml, verseNum = null) {
+export function formatReverseInterlinearQHtml(rawHtml, verseNum = null, options = {}) {
+  const opts = normalizeDisplayOptions(options);
   const source = String(rawHtml || '')
     .replace(/<KQ>[\s\S]*?<\/?kq>/gi, '')
     .replace(/<RX(?:(?!>|<).)*>/gi, '');
@@ -159,44 +201,51 @@ export function formatReverseInterlinearQHtml(rawHtml, verseNum = null) {
   const items = [];
   let hasStrong = false;
   let hasMorph = false;
+  let hasOrig = false;
   let bm;
 
   while ((bm = blockRe.exec(source)) !== null) {
     const inner = bm[1] || '';
 
     const strongs = [];
-    RE_STRONG_TAG.lastIndex = 0;
-    let sm;
-    while ((sm = RE_STRONG_TAG.exec(inner)) !== null) {
-      const num = String(sm[2] || '').replace(/\uFF0B/g, '+').trim();
-      if (!num || num === '0') continue;
-      pushUnique(strongs, `${sm[1].toUpperCase()}${num}`);
+    if (opts.showStrongs) {
+      RE_STRONG_TAG.lastIndex = 0;
+      let sm;
+      while ((sm = RE_STRONG_TAG.exec(inner)) !== null) {
+        const num = String(sm[2] || '').replace(/\uFF0B/g, '+').trim();
+        if (!num || num === '0') continue;
+        pushUnique(strongs, `${sm[1].toUpperCase()}${num}`);
+      }
     }
 
     const morphs = [];
-    RE_MORPH_TAG.lastIndex = 0;
-    let mm;
-    while ((mm = RE_MORPH_TAG.exec(inner)) !== null) {
-      const cleanMorph = cleanText(String(mm[1] || '').replace(/\s+l="[^"]*"/gi, ''));
-      if (cleanMorph) pushUnique(morphs, cleanMorph);
+    if (opts.showMorph) {
+      RE_MORPH_TAG.lastIndex = 0;
+      let mm;
+      while ((mm = RE_MORPH_TAG.exec(inner)) !== null) {
+        const cleanMorph = cleanText(String(mm[1] || '').replace(/\s+l="[^"]*"/gi, ''));
+        if (cleanMorph) pushUnique(morphs, cleanMorph);
+      }
     }
 
     const origParts = [];
-    const eRe = /<E(?:\s+[^>]*)?>([\s\S]*?)(?:<\/E>|<e>)/g;
-    let em;
-    while ((em = eRe.exec(inner)) !== null) {
-      const eInner = em[1] || '';
-      const ghRe = /<(G|H)(?:\s+[^>]*)?>([\s\S]*?)(?:<\/\1>|<[gh]>)/g;
-      let ghm;
-      let matchedGh = false;
-      while ((ghm = ghRe.exec(eInner)) !== null) {
-        matchedGh = true;
-        const val = stripAllTagsKeepSpaces(ghm[2]);
-        if (val) origParts.push(val);
-      }
-      if (!matchedGh) {
-        const fallbackOrig = stripAllTagsKeepSpaces(eInner);
-        if (fallbackOrig) origParts.push(fallbackOrig);
+    if (opts.showLemma) {
+      const eRe = /<E(?:\s+[^>]*)?>([\s\S]*?)(?:<\/E>|<e>)/g;
+      let em;
+      while ((em = eRe.exec(inner)) !== null) {
+        const eInner = em[1] || '';
+        const ghRe = /<(G|H)(?:\s+[^>]*)?>([\s\S]*?)(?:<\/\1>|<[gh]>)/g;
+        let ghm;
+        let matchedGh = false;
+        while ((ghm = ghRe.exec(eInner)) !== null) {
+          matchedGh = true;
+          const val = stripAllTagsKeepSpaces(ghm[2]);
+          if (val) origParts.push(val);
+        }
+        if (!matchedGh) {
+          const fallbackOrig = stripAllTagsKeepSpaces(eInner);
+          if (fallbackOrig) origParts.push(fallbackOrig);
+        }
       }
     }
 
@@ -211,6 +260,7 @@ export function formatReverseInterlinearQHtml(rawHtml, verseNum = null) {
 
     if (strongs.length) hasStrong = true;
     if (morphs.length) hasMorph = true;
+    if (orig) hasOrig = true;
 
     const isAllCaps = /[A-ZÀ-Ý]/.test(gloss) && !/[a-zà-ÿ]/.test(gloss);
     items.push({ gloss, isAllCaps, orig, strongs, morphs });
@@ -225,49 +275,41 @@ export function formatReverseInterlinearQHtml(rawHtml, verseNum = null) {
 
   for (const it of items) {
     const lines = [];
-
     const capsCls = it.isAllCaps ? ' is-allcaps' : '';
+
+    // Palavra base no topo
     lines.push(
       it.gloss
-        ? `<span class="il-rev-en${capsCls}" dir="ltr">${escapeHtml(it.gloss)}</span>`
-        : '<span class="il-rev-en is-empty" dir="ltr">&nbsp;</span>'
+        ? `<span class="il-rev-en il-base-word${capsCls}" dir="ltr">${escapeHtml(it.gloss)}</span>`
+        : '<span class="il-rev-en il-base-word is-empty" dir="ltr">&nbsp;</span>'
     );
 
-    const origDir = hasHebrewScript(it.orig) ? ' dir="rtl"' : '';
-    lines.push(
-      it.orig
-        ? `<span class="il-orig"${origDir}>${escapeHtml(it.orig)}</span>`
-        : '<span class="il-orig il-orig-empty">&middot;</span>'
-    );
+    const extraCount =
+      (hasMorph && it.morphs.length ? 1 : 0) +
+      (hasStrong && it.strongs.length ? 1 : 0) +
+      (hasOrig && it.orig ? 1 : 0);
 
-    if (hasStrong || hasMorph) {
-      const lexRows = [];
-      if (hasStrong) {
-        if (it.strongs.length) {
-          const sTags = it.strongs
-            .map((code) => `<span class="v-strong il-rev-tag il-rev-strong" data-strong="${escapeHtml(code)}">${escapeHtml(code)}</span>`)
-            .join('');
-          lexRows.push(`<div class="il-rev-lex" dir="ltr">${sTags}</div>`);
-        } else {
-          lexRows.push('<div class="il-rev-lex is-empty" dir="ltr">&nbsp;</div>');
-        }
-      }
-
-      if (hasMorph) {
-        if (it.morphs.length) {
-          const mTags = it.morphs
-            .map((code) => `<span class="v-morph il-rev-tag il-rev-morph" data-morph="${escapeHtml(code)}">${escapeHtml(code)}</span>`)
-            .join('');
-          lexRows.push(`<div class="il-rev-lex" dir="ltr">${mTags}</div>`);
-        } else {
-          lexRows.push('<div class="il-rev-lex is-empty" dir="ltr">&nbsp;</div>');
-        }
-      }
-
-      lines.push(`<div class="il-rev-lex-block">${lexRows.join('')}</div>`);
+    if (hasMorph && it.morphs.length) {
+      const mTags = it.morphs
+        .map((code) => `<span class="v-morph il-rev-tag il-rev-morph" data-morph="${escapeHtml(code)}">${escapeHtml(code)}</span>`)
+        .join('');
+      lines.push(`<div class="il-rev-lex il-morph-line" dir="ltr">${mTags}</div>`);
     }
 
-    cards.push(`<span class="il-stack il-rev-stack">${lines.join('')}</span>`);
+    if (hasStrong && it.strongs.length) {
+      const sTags = it.strongs
+        .map((code) => `<span class="v-strong il-rev-tag il-rev-strong" data-strong="${escapeHtml(code)}">${escapeHtml(code)}</span>`)
+        .join('');
+      lines.push(`<div class="il-rev-lex il-strong-line" dir="ltr">${sTags}</div>`);
+    }
+
+    if (hasOrig && it.orig) {
+      const origDir = hasHebrewScript(it.orig) ? ' dir="rtl"' : '';
+      lines.push(`<span class="il-orig il-rev-orig"${origDir} data-lemma-lookup="${escapeHtml(it.orig)}">${escapeHtml(it.orig)}</span>`);
+    }
+
+    const boxCls = extraCount >= 2 ? 'is-boxed' : (extraCount === 1 ? 'is-unboxed' : 'is-plain');
+    cards.push(`<span class="il-stack il-rev-stack ${boxCls}">${lines.join('')}</span>`);
   }
 
   return (
@@ -296,21 +338,45 @@ export function isBilingualAncientText(str) {
 }
 
 function wordCount(str) {
-  const clean = cleanText(str).replace(/[\u0001\u0003\u0004]\d+[\u0001\u0003\u0004]/g, '');
+  const clean = cleanText(str).replace(/[\u0001\u0003\u0004\u0005]\d+[\u0001\u0003\u0004\u0005]/g, '');
   return clean ? clean.split(/\s+/).filter(Boolean).length : 0;
 }
 
-function renderWordCard(orig, gloss) {
-  const origClean = cleanText(orig);
-  const glossClean = cleanText(gloss);
+function renderWordCard(orig, gloss, options = {}) {
+  const opts = normalizeDisplayOptions(options);
+  const extracted = extractLexControlTokens(orig);
+  const origClean = extracted.cleaned;
+  const glossClean = opts.showGloss ? cleanText(gloss) : '';
+  const morphs = opts.showMorph ? extracted.morphs : [];
+  const strongs = opts.showStrongs ? extracted.strongs : [];
+  const lemmas = opts.showLemma ? extracted.lemmas : [];
+
   const origDir = hasHebrewScript(origClean) ? ' dir="rtl"' : '';
   const origHtml = origClean
     ? `<span class="il-orig"${origDir}>${escapeHtml(origClean)}</span>`
     : '<span class="il-orig il-orig-empty">&middot;</span>';
+
+  const morphHtml = morphs.length
+    ? `<span class="il-morph-line" dir="ltr">${morphs.join(' ')}</span>`
+    : '';
+  const strongHtml = strongs.length
+    ? `<span class="il-strong-line" dir="ltr">${strongs.join('')}</span>`
+    : '';
+  const lemmaHtml = lemmas.length
+    ? `<span class="il-lemma-line">${lemmas.join(' ')}</span>`
+    : '';
   const glossHtml = glossClean
     ? `<span class="il-gloss" dir="ltr">${escapeHtml(glossClean)}</span>`
     : '';
-  return `<span class="il-word">${origHtml}${glossHtml}</span>`;
+
+  const extraCount =
+    (morphs.length ? 1 : 0) +
+    (strongs.length ? 1 : 0) +
+    (lemmas.length ? 1 : 0) +
+    (glossClean ? 1 : 0);
+  const boxCls = extraCount >= 2 ? 'is-boxed' : (extraCount === 1 ? 'is-unboxed' : 'is-plain');
+
+  return `<span class="il-word ${boxCls}">${origHtml}${morphHtml}${strongHtml}${lemmaHtml}${glossHtml}</span>`;
 }
 
 function renderHeaderOrig(text) {
@@ -326,7 +392,16 @@ function renderFlow(cards, isRtl) {
 }
 
 function appendGapTextToQItems(items, gapRaw) {
-  const gap = stripAllTagsKeepSpaces(gapRaw);
+  const extracted = extractLexControlTokens(stripAllTagsKeepSpaces(gapRaw));
+  const gap = extracted.cleaned;
+
+  if (items.length && (extracted.strongs.length || extracted.morphs.length || extracted.lemmas.length)) {
+    const last = items[items.length - 1];
+    for (const s of extracted.strongs) pushUnique(last.strongs, s);
+    for (const m of extracted.morphs) pushUnique(last.morphs, m);
+    for (const l of extracted.lemmas) pushUnique(last.lemmas, l);
+  }
+
   if (!gap) return;
 
   let rest = gap;
@@ -344,18 +419,136 @@ function appendGapTextToQItems(items, gapRaw) {
   }
 
   if (rest) {
-    items.push({ orig: [rest], translit: [], gloss: [], isLoose: true });
+    items.push({
+      orig: [rest],
+      translit: [],
+      gloss: [],
+      strongs: [],
+      morphs: [],
+      lemmas: [],
+      isLoose: true
+    });
   }
 }
 
-function renderMultiSectionQFlow(sectionRaw, badgeLabel, verseNum) {
+function parseQInnerItem(inner) {
+  const fieldRegex = /<H(?:\s+[^>]*)?>([\s\S]*?)(?:<\/H>|<h>)|<G(?:\s+[^>]*)?>([\s\S]*?)(?:<\/G>|<g>)|<X(?:\s+[^>]*)?>([\s\S]*?)(?:<\/X>|<x>)|<E(?:\s+[^>]*)?>([\s\S]*?)(?:<\/E>|<e>)|<T(?:\s+[^>]*)?>([\s\S]*?)(?:<\/T>|<t>)/g;
+  const orig = [];
+  const translit = [];
+  const gloss = [];
+  const strongs = [];
+  const morphs = [];
+  const lemmas = [];
+  let hasH = false;
+
+  const absorbField = (rawVal, targetArr) => {
+    const ext = extractLexControlTokens(stripAllTagsKeepSpaces(rawVal));
+    for (const s of ext.strongs) pushUnique(strongs, s);
+    for (const mp of ext.morphs) pushUnique(morphs, mp);
+    for (const lm of ext.lemmas) pushUnique(lemmas, lm);
+    if (ext.cleaned) targetArr.push(ext.cleaned);
+  };
+
+  fieldRegex.lastIndex = 0;
+  let fm;
+  while ((fm = fieldRegex.exec(inner)) !== null) {
+    if (fm[1] !== undefined) {
+      hasH = true;
+      absorbField(fm[1], orig);
+    } else if (fm[2] !== undefined) {
+      absorbField(fm[2], orig);
+    } else if (fm[3] !== undefined) {
+      absorbField(fm[3], translit);
+    } else if (fm[4] !== undefined) {
+      absorbField(fm[4], gloss);
+    } else if (fm[5] !== undefined) {
+      absorbField(fm[5], gloss);
+    }
+  }
+
+  // Captura texto/tokens fora das subtags (ex.: <Q>palavra\u00030\u0003<X>...<x><q>)
+  fieldRegex.lastIndex = 0;
+  const leftover = inner.replace(fieldRegex, ' ');
+  const extLeft = extractLexControlTokens(stripAllTagsKeepSpaces(leftover));
+  for (const s of extLeft.strongs) pushUnique(strongs, s);
+  for (const mp of extLeft.morphs) pushUnique(morphs, mp);
+  for (const lm of extLeft.lemmas) pushUnique(lemmas, lm);
+  if (!orig.length && extLeft.cleaned) {
+    if (hasHebrewScript(extLeft.cleaned)) hasH = true;
+    orig.push(extLeft.cleaned);
+  }
+
+  return { orig, translit, gloss, strongs, morphs, lemmas, hasH };
+}
+
+function renderQStackCard(it, { maxX, maxE, opts, allowAncientTranslit = false }) {
+  const lines = [];
+  const origText = it.orig.filter(Boolean).join(' ');
+  const origDir = hasHebrewScript(origText) ? ' dir="rtl"' : '';
+
+  lines.push(
+    origText
+      ? `<span class="il-orig"${origDir}>${escapeHtml(origText)}</span>`
+      : '<span class="il-orig il-orig-empty">&middot;</span>'
+  );
+
+  const visibleMorphs = opts.showMorph ? (it.morphs || []) : [];
+  const visibleStrongs = opts.showStrongs ? (it.strongs || []) : [];
+  const visibleLemmas = opts.showLemma ? (it.lemmas || []) : [];
+  const visibleTranslit = opts.showTranslit ? (it.translit || []).filter(Boolean) : [];
+  const visibleGloss = opts.showGloss ? (it.gloss || []).filter(Boolean) : [];
+
+  if (visibleMorphs.length) {
+    lines.push(`<span class="il-morph-line" dir="ltr">${visibleMorphs.join(' ')}</span>`);
+  }
+
+  if (visibleStrongs.length) {
+    lines.push(`<span class="il-strong-line" dir="ltr">${visibleStrongs.join('')}</span>`);
+  }
+
+  if (visibleLemmas.length) {
+    lines.push(`<span class="il-lemma-line">${visibleLemmas.join(' ')}</span>`);
+  }
+
+  if (opts.showTranslit && maxX > 0) {
+    for (let i = 0; i < maxX; i++) {
+      const val = (it.translit && it.translit[i]) || '';
+      if (!val) continue;
+      const ancientCls = allowAncientTranslit && RE_ANCIENT.test(val) ? ' is-ancient' : '';
+      const dirVal = hasHebrewScript(val) ? 'rtl' : 'ltr';
+      const cls = i === 0 ? `il-translit${ancientCls}` : `il-translit il-translit-2${ancientCls}`;
+      lines.push(`<span class="${cls}" dir="${dirVal}">${escapeHtml(val)}</span>`);
+    }
+  }
+
+  if (opts.showGloss && maxE > 0) {
+    for (let i = 0; i < maxE; i++) {
+      const val = (it.gloss && it.gloss[i]) || '';
+      if (!val) continue;
+      const dirVal = hasHebrewScript(val) ? 'rtl' : 'ltr';
+      const cls = i === 0 ? 'il-gloss-lit' : 'il-gloss-ctx';
+      lines.push(`<span class="${cls}" dir="${dirVal}">${escapeHtml(val)}</span>`);
+    }
+  }
+
+  const extraCount =
+    (visibleMorphs.length ? 1 : 0) +
+    (visibleStrongs.length ? 1 : 0) +
+    (visibleLemmas.length ? 1 : 0) +
+    visibleTranslit.length +
+    visibleGloss.length;
+
+  const boxCls = extraCount >= 2 ? 'is-boxed' : (extraCount === 1 ? 'is-unboxed' : 'is-plain');
+  return `<span class="il-stack il-q-card ${boxCls}">${lines.join('')}</span>`;
+}
+
+function renderMultiSectionQFlow(sectionRaw, badgeLabel, verseNum, options = {}) {
+  const opts = normalizeDisplayOptions(options);
   const cleanedRaw = String(sectionRaw || '')
     .replace(/^(?:\s*<br\s*\/?>\s*)+/i, '')
     .replace(/(?:\s*<br\s*\/?>\s*)+$/i, '');
 
   const blockRegex = /<Q(?:\s+[^>]*)?>([\s\S]*?)(?:<\/Q>|<q>)/g;
-  const fieldRegex = /<H(?:\s+[^>]*)?>([\s\S]*?)(?:<\/H>|<h>)|<G(?:\s+[^>]*)?>([\s\S]*?)(?:<\/G>|<g>)|<X(?:\s+[^>]*)?>([\s\S]*?)(?:<\/X>|<x>)|<E(?:\s+[^>]*)?>([\s\S]*?)(?:<\/E>|<e>)|<T(?:\s+[^>]*)?>([\s\S]*?)(?:<\/T>|<t>)/g;
-
   const items = [];
   let hasH = false;
   let lastIndex = 0;
@@ -366,40 +559,18 @@ function renderMultiSectionQFlow(sectionRaw, badgeLabel, verseNum) {
       appendGapTextToQItems(items, cleanedRaw.slice(lastIndex, blockMatch.index));
     }
 
-    const inner = blockMatch[1] || '';
-    const orig = [];
-    const translit = [];
-    const gloss = [];
-    fieldRegex.lastIndex = 0;
-    let fm;
+    const parsed = parseQInnerItem(blockMatch[1] || '');
+    if (parsed.hasH) hasH = true;
 
-    while ((fm = fieldRegex.exec(inner)) !== null) {
-      if (fm[1] !== undefined) {
-        hasH = true;
-        orig.push(stripAllTagsKeepSpaces(fm[1]));
-      } else if (fm[2] !== undefined) {
-        orig.push(stripAllTagsKeepSpaces(fm[2]));
-      } else if (fm[3] !== undefined) {
-        translit.push(stripAllTagsKeepSpaces(fm[3]));
-      } else if (fm[4] !== undefined) {
-        gloss.push(stripAllTagsKeepSpaces(fm[4]));
-      } else if (fm[5] !== undefined) {
-        gloss.push(stripAllTagsKeepSpaces(fm[5]));
-      }
-    }
-
-    if (!orig.length) {
-      fieldRegex.lastIndex = 0;
-      const leftover = inner.replace(fieldRegex, '');
-      const plainOrig = stripAllTagsKeepSpaces(leftover);
-      if (plainOrig) {
-        if (hasHebrewScript(plainOrig)) hasH = true;
-        orig.push(plainOrig);
-      }
-    }
-
-    if (orig.length || translit.length || gloss.length) {
-      items.push({ orig, translit, gloss, isLoose: false });
+    if (
+      parsed.orig.length ||
+      parsed.translit.length ||
+      parsed.gloss.length ||
+      parsed.strongs.length ||
+      parsed.morphs.length ||
+      parsed.lemmas.length
+    ) {
+      items.push({ ...parsed, isLoose: false });
     }
 
     lastIndex = blockRegex.lastIndex;
@@ -411,7 +582,6 @@ function renderMultiSectionQFlow(sectionRaw, badgeLabel, verseNum) {
 
   if (!items.length) return '';
 
-  // Somente o hebraico no texto principal recebe direção RTL
   const isRtl = hasH || items.some((it) => hasHebrewScript(it.orig.join(' ')));
   const maxX = Math.max(0, ...items.map((it) => it.translit.length));
   const maxE = Math.max(0, ...items.map((it) => it.gloss.length));
@@ -425,31 +595,7 @@ function renderMultiSectionQFlow(sectionRaw, badgeLabel, verseNum) {
   }
 
   for (const it of items) {
-    const lines = [];
-    const origText = it.orig.filter(Boolean).join(' ');
-    const origDir = hasHebrewScript(origText) ? ' dir="rtl"' : '';
-    lines.push(
-      origText
-        ? `<span class="il-orig"${origDir}>${escapeHtml(origText)}</span>`
-        : '<span class="il-orig il-orig-empty">&middot;</span>'
-    );
-
-    for (let i = 0; i < maxX; i++) {
-      const val = it.translit[i] || '';
-      const ancientCls = RE_ANCIENT.test(val) ? ' is-ancient' : '';
-      const dirVal = hasHebrewScript(val) ? 'rtl' : 'ltr';
-      const cls = i === 0 ? `il-translit${ancientCls}` : `il-translit il-translit-2${ancientCls}`;
-      lines.push(`<span class="${cls}" dir="${dirVal}">${val ? escapeHtml(val) : '&nbsp;'}</span>`);
-    }
-
-    for (let i = 0; i < maxE; i++) {
-      const val = it.gloss[i] || '';
-      const dirVal = hasHebrewScript(val) ? 'rtl' : 'ltr';
-      const cls = i === 0 ? 'il-gloss-lit' : 'il-gloss-ctx';
-      lines.push(`<span class="${cls}" dir="${dirVal}">${val ? escapeHtml(val) : '&nbsp;'}</span>`);
-    }
-
-    stacks.push(`<span class="il-stack">${lines.join('')}</span>`);
+    stacks.push(renderQStackCard(it, { maxX, maxE, opts, allowAncientTranslit: true }));
   }
 
   const dirStr = isRtl ? 'rtl' : 'ltr';
@@ -461,7 +607,7 @@ function renderMultiSectionQFlow(sectionRaw, badgeLabel, verseNum) {
   );
 }
 
-function parseMultiSectionInterlinear(rawHtml, verseNum) {
+function parseMultiSectionInterlinear(rawHtml, verseNum, options = {}) {
   const source = String(rawHtml || '');
   const matches = findMultiSectionBadges(source);
 
@@ -475,7 +621,7 @@ function parseMultiSectionInterlinear(rawHtml, verseNum) {
     const showVnum = i === 0 ? verseNum : null;
 
     if (RE_INTERLINEAR_Q.test(bodyRaw)) {
-      const qSec = renderMultiSectionQFlow(bodyRaw, cur.label, showVnum);
+      const qSec = renderMultiSectionQFlow(bodyRaw, cur.label, showVnum, options);
       if (qSec) sections.push(qSec);
       continue;
     }
@@ -483,7 +629,6 @@ function parseMultiSectionInterlinear(rawHtml, verseNum) {
     const bodyHtml = formatClauseInlineHtml(bodyRaw);
     if (!bodyHtml) continue;
 
-    // Somente o texto em hebraico fica alinhado à direita (RTL)
     const isRtl = hasHebrewScript(bodyHtml);
     const dirStr = isRtl ? 'rtl' : 'ltr';
     const alignCls = isRtl ? 'is-rtl' : 'is-ltr';
@@ -502,57 +647,38 @@ function parseMultiSectionInterlinear(rawHtml, verseNum) {
   return `<div class="il-block il-q-block il-multi-block">${sections.join('')}</div>`;
 }
 
-function parseInterlinearQBlocks(rawHtml, verseNum) {
+function parseInterlinearQBlocks(rawHtml, verseNum, options = {}) {
+  const opts = normalizeDisplayOptions(options);
   const blockRegex = /<Q(?:\s+[^>]*)?>([\s\S]*?)(?:<\/Q>|<q>)/g;
-  const fieldRegex = /<H(?:\s+[^>]*)?>([\s\S]*?)(?:<\/H>|<h>)|<G(?:\s+[^>]*)?>([\s\S]*?)(?:<\/G>|<g>)|<X(?:\s+[^>]*)?>([\s\S]*?)(?:<\/X>|<x>)|<E(?:\s+[^>]*)?>([\s\S]*?)(?:<\/E>|<e>)|<T(?:\s+[^>]*)?>([\s\S]*?)(?:<\/T>|<t>)/g;
-
   const items = [];
   let hasH = false;
   let blockMatch;
 
   while ((blockMatch = blockRegex.exec(rawHtml)) !== null) {
-    const inner = blockMatch[1] || '';
-    const orig = [];
-    const translit = [];
-    const gloss = [];
-    fieldRegex.lastIndex = 0;
-    let fm;
+    const parsed = parseQInnerItem(blockMatch[1] || '');
+    if (parsed.hasH) hasH = true;
 
-    while ((fm = fieldRegex.exec(inner)) !== null) {
-      if (fm[1] !== undefined) {
-        hasH = true;
-        orig.push(stripAllTagsKeepSpaces(fm[1]));
-      } else if (fm[2] !== undefined) {
-        orig.push(stripAllTagsKeepSpaces(fm[2]));
-      } else if (fm[3] !== undefined) {
-        translit.push(stripAllTagsKeepSpaces(fm[3]));
-      } else if (fm[4] !== undefined) {
-        gloss.push(stripAllTagsKeepSpaces(fm[4]));
-      } else if (fm[5] !== undefined) {
-        gloss.push(stripAllTagsKeepSpaces(fm[5]));
-      }
-    }
-
-    // Fallback para módulos <Q>texto<X>...<x><T>...<t><q> sem <H>/<G>
-    if (!orig.length) {
-      fieldRegex.lastIndex = 0;
-      const leftover = inner.replace(fieldRegex, '');
-      const plainOrig = stripAllTagsKeepSpaces(leftover);
-      if (plainOrig) {
-        if (hasHebrewScript(plainOrig)) hasH = true;
-        orig.push(plainOrig);
-      }
-    }
-
-    if (orig.length || translit.length || gloss.length) {
-      items.push({ orig, translit, gloss });
+    if (
+      parsed.orig.length ||
+      parsed.translit.length ||
+      parsed.gloss.length ||
+      parsed.strongs.length ||
+      parsed.morphs.length ||
+      parsed.lemmas.length
+    ) {
+      items.push(parsed);
     }
   }
 
   if (!items.length) return '';
 
   // Bloco paralelo de versículo inteiro: <Q>Português<E>Hebraico/Grego<e><q> (ex.: IMSo)
-  if (items.length === 1 && !items[0].translit.length) {
+  if (
+    items.length === 1 &&
+    !items[0].translit.length &&
+    !items[0].strongs.length &&
+    !items[0].morphs.length
+  ) {
     const topText = items[0].orig.filter(Boolean).join(' ');
     const bottomText = items[0].gloss.filter(Boolean).join(' ');
     if (
@@ -583,28 +709,7 @@ function parseInterlinearQBlocks(rawHtml, verseNum) {
   }
 
   for (const it of items) {
-    const lines = [];
-    const origText = it.orig.filter(Boolean).join(' ');
-    const origDir = hasHebrewScript(origText) ? ' dir="rtl"' : '';
-    lines.push(
-      origText
-        ? `<span class="il-orig"${origDir}>${escapeHtml(origText)}</span>`
-        : '<span class="il-orig il-orig-empty">&middot;</span>'
-    );
-
-    for (let i = 0; i < maxX; i++) {
-      const val = it.translit[i] || '';
-      const cls = i === 0 ? 'il-translit' : 'il-translit il-translit-2';
-      lines.push(`<span class="${cls}" dir="ltr">${val ? escapeHtml(val) : '&nbsp;'}</span>`);
-    }
-
-    for (let i = 0; i < maxE; i++) {
-      const val = it.gloss[i] || '';
-      const cls = i === 0 ? 'il-gloss-lit' : 'il-gloss-ctx';
-      lines.push(`<span class="${cls}" dir="ltr">${val ? escapeHtml(val) : '&nbsp;'}</span>`);
-    }
-
-    stacks.push(`<span class="il-stack">${lines.join('')}</span>`);
+    stacks.push(renderQStackCard(it, { maxX, maxE, opts, allowAncientTranslit: false }));
   }
 
   const blocks = [];
@@ -618,7 +723,8 @@ function parseInterlinearQBlocks(rawHtml, verseNum) {
   return `<div class="il-block il-q-block">${blocks.join('')}</div>`;
 }
 
-function parseStructuredRows(rawHtml) {
+function parseStructuredRows(rawHtml, options = {}) {
+  const opts = normalizeDisplayOptions(options);
   const firstRowIdx = rawHtml.search(/<R(?:\s+[^>]*)?>/);
   if (firstRowIdx < 0) return '';
 
@@ -653,28 +759,31 @@ function parseStructuredRows(rawHtml) {
         const gloss = stripAllTagsKeepSpaces(pairMatch[4]);
         if (orig || gloss) {
           if (hasHebrewScript(orig)) rtlDetected = true;
-          pairs.push(renderWordCard(orig, gloss));
+          pairs.push(renderWordCard(orig, gloss, opts));
         }
       }
 
       if (pairs.length) {
         cardParts.push(renderFlow(pairs, rtlDetected));
       } else {
-        const fallbackT1 = buildFromTokens(tokenizeInline(t1Raw), false);
+        const fallbackT1 = buildFromTokens(tokenizeInline(t1Raw), false, opts);
         if (fallbackT1) cardParts.push(fallbackT1);
       }
     }
 
-    const transParts = [];
-    for (const key of ['2', '3', '4']) {
-      if (!cells.has(key)) continue;
-      const html = formatClauseInlineHtml(cells.get(key));
-      if (html) transParts.push(`<div class="il-trans il-trans-${key}">${html}</div>`);
+    if (opts.showGloss) {
+      const transParts = [];
+      for (const key of ['2', '3', '4']) {
+        if (!cells.has(key)) continue;
+        const html = formatClauseInlineHtml(cells.get(key));
+        if (html) transParts.push(`<div class="il-trans il-trans-${key}">${html}</div>`);
+      }
+
+      if (transParts.length) {
+        cardParts.push(`<div class="il-trans-list">${transParts.join('')}</div>`);
+      }
     }
 
-    if (transParts.length) {
-      cardParts.push(`<div class="il-trans-list">${transParts.join('')}</div>`);
-    }
     if (cardParts.length) {
       blocks.push(`<div class="il-clause-card">${cardParts.join('')}</div>`);
     }
@@ -732,7 +841,8 @@ function tokenizeInline(rawHtml) {
   return tokens;
 }
 
-function buildFromTokens(tokens, wrapOuter = true) {
+function buildFromTokens(tokens, wrapOuter = true, options = {}) {
+  const opts = normalizeDisplayOptions(options);
   const blocks = [];
   let flowCards = [];
   let flowRtl = false;
@@ -761,19 +871,21 @@ function buildFromTokens(tokens, wrapOuter = true) {
 
     if (cur.kind === 'ancient' && next && next.kind === 'latin' && !isLongLatin(next.text)) {
       if (hasHebrewScript(cur.text)) flowRtl = true;
-      flowCards.push(renderWordCard(cur.text, next.text));
+      flowCards.push(renderWordCard(cur.text, next.text, opts));
       i++;
       continue;
     }
 
     if (cur.kind === 'ancient') {
       if (hasHebrewScript(cur.text)) flowRtl = true;
-      flowCards.push(renderWordCard(cur.text, ''));
+      flowCards.push(renderWordCard(cur.text, '', opts));
       continue;
     }
 
     flushFlow();
-    blocks.push(`<div class="il-clause">${escapeHtml(cur.text)}</div>`);
+    if (opts.showGloss) {
+      blocks.push(`<div class="il-clause">${escapeHtml(cur.text)}</div>`);
+    }
   }
 
   flushFlow();
@@ -781,32 +893,34 @@ function buildFromTokens(tokens, wrapOuter = true) {
   return wrapOuter ? `<div class="il-block">${inner}</div>` : inner;
 }
 
-export function formatInterlinearHtml(rawHtml, verseNum = null) {
+export function formatInterlinearHtml(rawHtml, verseNum = null, options = {}) {
+  const opts = normalizeDisplayOptions(options);
+
   if (isLinguisticClauseHtml(rawHtml)) {
-    const bhHtml = formatLinguisticClauseHtml(rawHtml);
+    const bhHtml = formatLinguisticClauseHtml(rawHtml, opts);
     if (bhHtml) return bhHtml;
   }
 
   if (isReverseInterlinearQ(rawHtml)) {
-    const revHtml = formatReverseInterlinearQHtml(rawHtml, verseNum);
+    const revHtml = formatReverseInterlinearQHtml(rawHtml, verseNum, opts);
     if (revHtml) return revHtml;
   }
 
-  const multiHtml = parseMultiSectionInterlinear(rawHtml, verseNum);
+  const multiHtml = parseMultiSectionInterlinear(rawHtml, verseNum, opts);
   if (multiHtml) return multiHtml;
 
   if (RE_INTERLINEAR_Q.test(rawHtml)) {
-    const qHtml = parseInterlinearQBlocks(rawHtml, verseNum);
+    const qHtml = parseInterlinearQBlocks(rawHtml, verseNum, opts);
     if (qHtml) return qHtml;
   }
 
   if (RE_STRUCTURED_ROW.test(rawHtml)) {
-    const structured = parseStructuredRows(rawHtml);
+    const structured = parseStructuredRows(rawHtml, opts);
     if (structured) return structured;
   }
 
   if (isSupFontInterlinear(rawHtml)) {
-    const supHtml = formatSupFontInterlinear(rawHtml, verseNum);
+    const supHtml = formatSupFontInterlinear(rawHtml, verseNum, opts);
     if (supHtml) return supHtml;
   }
 
@@ -819,12 +933,12 @@ export function formatInterlinearHtml(rawHtml, verseNum = null) {
       const orig = stripAllTagsKeepSpaces(m[2]);
       const gloss = stripAllTagsKeepSpaces(m[4]);
       if (hasHebrewScript(orig)) isRtl = true;
-      if (orig || gloss) cards.push(renderWordCard(orig, gloss));
+      if (orig || gloss) cards.push(renderWordCard(orig, gloss, opts));
     }
     if (cards.length) {
       return `<div class="il-block">${renderFlow(cards, isRtl)}</div>`;
     }
   }
 
-  return buildFromTokens(tokenizeInline(rawHtml), true);
+  return buildFromTokens(tokenizeInline(rawHtml), true, opts);
 }
