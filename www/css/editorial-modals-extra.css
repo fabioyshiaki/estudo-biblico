@@ -1,0 +1,913 @@
+/* ============================================================================
+   DESIGN SYSTEM EDITORIAL — FECHAMENTO TOTAL DOS MÓDULOS INTERNOS (8,8")
+   Cobre: Configurações/Fontes, Comentários, Introdução de Livro, Dicionários,
+   Genealogia/Pessoas, Referências Cruzadas e Menu Flutuante de Palavra.
+   ============================================================================ */
+
+/* ===========================
+   1. CONFIGURAÇÕES, FONTES E SELETOR DE LIVROS (modals-content.css)
+   =========================== */
+html[data-theme] body .section-label {
+  margin: 16px 0 9px !important;
+  font-size: var(--ui-font-xs) !important;
+  font-weight: 700 !important;
+  letter-spacing: 0.05em;
+  color: var(--text-muted) !important;
+}
+
+html[data-theme] body .book-grid {
+  grid-template-columns: repeat(auto-fill, minmax(142px, 1fr)) !important;
+  gap: 9px !important;
+}
+
+html[data-theme] body .chapter-grid {
+  grid-template-columns: repeat(auto-fill, minmax(60px, 1fr)) !important;
+  gap: 9px !important;
+}
+
+html[data-theme] body .grid-chip {
+  min-height: 44px !important;
+  padding: 8px 12px !important;
+  border-radius: var(--ui-radius-md) !important;
+  background: var(--bg-app) !important;
+  border: 1px solid var(--border) !important;
+  color: var(--text-main) !important;
+  font-size: var(--ui-font-md) !important;
+  font-weight: 600 !important;
+}
+
+html[data-theme] body .grid-chip.active {
+  background: var(--accent) !important;
+  border-color: var(--accent) !important;
+  color: var(--accent-text) !important;
+}
+
+html[data-theme] body .module-row,
+html[data-theme] body .source-card,
+html[data-theme] body .browser-item {
+  padding: 13px 15px !important;
+  border-radius: var(--ui-radius-md) !important;
+  background: var(--bg-surface) !important;
+  border: 1px solid var(--border) !important;
+}
+
+html[data-theme] body .module-row.active {
+  border-color: var(--accent) !important;
+  background: var(--accent-soft) !important;
+}
+
+html[data-theme] body .row-title {
+  font-size: 15.5px !important;
+  font-weight: 600 !important;
+}
+
+html[data-theme] body .row-sub {
+  font-size: 13.5px !important;
+  line-height: 1.42 !important;
+}
+
+html[data-theme] body .row-file {
+  font-size: 12.5px !important;
+}
+
+html[data-theme] body .fav-btn {
+  min-width: 40px !important;
+  height: 40px !important;
+  border-radius: var(--ui-radius-md) !important;
+  background: var(--bg-app) !important;
+  border: 1px solid var(--border) !important;
+}
+
+html[data-theme] body .settings-card {
+  padding: 16px 18px !important;
+  border-radius: var(--ui-radius-lg) !important;
+  background: var(--bg-surface) !important;
+  border: 1px solid var(--border) !important;
+  margin-bottom: 14px !important;
+}
+
+html[data-theme] body .setting-row {
+  padding: 12px 0 !important;
+  font-size: var(--ui-font-md) !important;
+}
+
+html[data-theme] body .theme-chip {
+  min-height: 44px !important;
+  border-radius: var(--ui-radius-md) !important;
+  background: var(--bg-app) !important;
+  border: 1px solid var(--border) !important;
+  font-size: var(--ui-font-sm) !important;
+  font-weight: 600 !important;
+}
+
+html[data-theme] body .theme-chip.active {
+  background: var(--accent) !important;
+  border-color: var(--accent) !important;
+  color: var(--accent-text) !important;
+}
+
+html[data-theme] body .browser-path {
+  padding: 10px 13px !important;
+  border-radius: var(--ui-radius-md) !important;
+  background: var(--bg-app) !important;
+  font-size: var(--ui-font-xs) !important;
+}
+
+html[data-theme] body .browser-check {
+  font-size: var(--ui-font-sm) !important;
+}
+
+/* ===========================
+   2. COMENTÁRIOS BÍBLICOS (commentary.css)
+   =========================== */
+html[data-theme] body .cmt-reader {
+  gap: 14px !important;
+}
+
+html[data-theme] body .cmt-context-bar {
+  padding: 12px 15px !important;
+  border-radius: var(--ui-radius-lg) !important;
+  background: var(--bg-surface) !important;
+  border: 1px solid var(--border) !important;
+  gap: 10px !important;
+}
+
+html[data-theme] body .cmt-context-title {
+  font-size: 16.5px !important;
+  font-weight: 700 !important;
+  color: var(--accent) !important;
+}
+
+html[data-theme] body .cmt-context-sub {
+  font-size: 13.5px !important;
+  color: var(--text-muted) !important;
+}
+
+html[data-theme] body .cmt-mini-btn,
+html[data-theme] body .cmt-section-chip {
+  min-height: var(--ui-chip-h) !important;
+  height: auto !important;
+  padding: 6px 13px !important;
+  border-radius: var(--ui-radius-md) !important;
+  border: 1px solid var(--border) !important;
+  background: var(--bg-app) !important;
+  color: var(--text-main) !important;
+  font-size: var(--ui-font-sm) !important;
+  font-weight: 600 !important;
+}
+
+html[data-theme] body .cmt-mini-btn.is-active,
+html[data-theme] body .cmt-section-chip.is-active {
+  background: var(--accent) !important;
+  border-color: var(--accent) !important;
+  color: var(--accent-text) !important;
+}
+
+html[data-theme] body .cmt-sections-strip {
+  gap: 8px !important;
+  padding: 2px 1px 6px !important;
+}
+
+html[data-theme] body .cmt-entry-card,
+html[data-theme] body .cmt-fallback-box {
+  padding: 18px 20px 22px !important;
+  border-radius: var(--ui-radius-lg) !important;
+  background: var(--bg-surface) !important;
+  border: 1px solid var(--border) !important;
+}
+
+html[data-theme] body .cmt-entry-ref {
+  font-size: 18px !important;
+  font-weight: 700 !important;
+  color: var(--text-main) !important;
+}
+
+html[data-theme] body .cmt-scope-badge,
+html[data-theme] body .cmt-scope-badge--chapter,
+html[data-theme] body .cmt-scope-badge--multiChapter,
+html[data-theme] body .cmt-scope-badge--range,
+html[data-theme] body .cmt-scope-badge--verse,
+html[data-theme] body .cmt-scope-badge--bookIntro {
+  padding: 4px 10px !important;
+  border-radius: var(--ui-radius-sm) !important;
+  background: var(--accent-soft) !important;
+  color: var(--accent) !important;
+  border: 1px solid var(--border) !important;
+  font-size: 12.5px !important;
+  font-weight: 600 !important;
+}
+
+html[data-theme] body .cmt-fallback-box h2 {
+  font-size: 18px !important;
+}
+
+html[data-theme] body .cmt-fallback-box p {
+  font-size: var(--ui-font-md) !important;
+  line-height: 1.55 !important;
+}
+
+/* ===========================
+   3. INTRODUÇÃO DE LIVRO (book-intro.css)
+   =========================== */
+html[data-theme] body .book-intro-card {
+  border-radius: var(--ui-radius-lg) !important;
+  border: 1px solid var(--border) !important;
+  border-left: 4px solid var(--accent) !important;
+  background: var(--bg-surface) !important;
+}
+
+html[data-theme] body .book-intro-head {
+  padding: 12px 16px !important;
+  min-height: 48px !important;
+}
+
+html[data-theme] body .book-intro-div-badge {
+  padding: 4px 11px !important;
+  border-radius: var(--ui-radius-sm) !important;
+  background: var(--bg-app) !important;
+  border: 1px solid var(--border) !important;
+  color: var(--text-main) !important;
+  font-size: var(--ui-font-xs) !important;
+}
+
+html[data-theme] body .book-intro-dot {
+  background: var(--accent) !important;
+}
+
+html[data-theme] body .book-intro-stats,
+html[data-theme] body .book-intro-toggle,
+html[data-theme] body .book-intro-testament {
+  font-size: var(--ui-font-xs) !important;
+  color: var(--text-muted) !important;
+}
+
+html[data-theme] body .book-intro-body {
+  padding: 0 16px 16px !important;
+  gap: 12px !important;
+}
+
+html[data-theme] body .book-intro-label {
+  font-size: 12px !important;
+}
+
+html[data-theme] body .book-intro-value,
+html[data-theme] body .book-intro-theme {
+  font-size: 14.5px !important;
+  line-height: 1.5 !important;
+}
+
+html[data-theme] body .book-intro-theme {
+  padding: 11px 14px !important;
+  border-radius: var(--ui-radius-md) !important;
+  background: var(--bg-app) !important;
+  border: 1px solid var(--border) !important;
+}
+
+html[data-theme] body .book-intro-key-btn {
+  min-height: var(--ui-chip-h) !important;
+  padding: 6px 13px !important;
+  border-radius: var(--ui-radius-md) !important;
+  border: 1px solid var(--border) !important;
+  background: var(--accent-soft) !important;
+  color: var(--accent) !important;
+  font-size: var(--ui-font-sm) !important;
+  font-weight: 600 !important;
+}
+
+/* ===========================
+   4. DICIONÁRIOS E BARRA FLUTUANTE (dictionary.css)
+   =========================== */
+html[data-theme] body .dct-toolbar,
+html[data-theme] body .dct-opts-panel {
+  padding: 12px 15px !important;
+  border-radius: var(--ui-radius-lg) !important;
+  background: var(--bg-surface) !important;
+  border: 1px solid var(--border) !important;
+}
+
+html[data-theme] body .dct-search-input {
+  min-height: var(--ui-control-h) !important;
+  height: var(--ui-control-h) !important;
+  padding: 0 14px !important;
+  border-radius: var(--ui-radius-md) !important;
+  border: 1px solid var(--border) !important;
+  background: var(--bg-app) !important;
+  font-size: var(--ui-font-md) !important;
+}
+
+html[data-theme] body .dct-action-btn {
+  min-height: var(--ui-control-h) !important;
+  height: var(--ui-control-h) !important;
+  padding: 0 14px !important;
+  border-radius: var(--ui-radius-md) !important;
+  border: 1px solid var(--border) !important;
+  background: var(--bg-app) !important;
+  color: var(--text-main) !important;
+  font-size: var(--ui-font-sm) !important;
+}
+
+html[data-theme] body .dct-action-btn.is-primary {
+  background: var(--accent) !important;
+  border-color: var(--accent) !important;
+  color: var(--accent-text) !important;
+}
+
+html[data-theme] body .dct-action-btn.is-active {
+  background: var(--accent-soft) !important;
+  border-color: var(--accent) !important;
+  color: var(--accent) !important;
+}
+
+html[data-theme] body .dct-opts-label {
+  font-size: 12.5px !important;
+}
+
+html[data-theme] body .dct-seg-btn,
+html[data-theme] body .dct-opt-chip {
+  min-height: var(--ui-chip-h) !important;
+  padding: 6px 13px !important;
+  border-radius: var(--ui-radius-md) !important;
+  font-size: var(--ui-font-sm) !important;
+}
+
+html[data-theme] body .dct-seg-btn.is-active {
+  background: var(--accent) !important;
+  border-color: var(--accent) !important;
+  color: var(--accent-text) !important;
+}
+
+html[data-theme] body .dct-filter-pill {
+  padding: 4px 11px !important;
+  border-radius: var(--ui-radius-sm) !important;
+  font-size: var(--ui-font-xs) !important;
+}
+
+html[data-theme] body .dct-link {
+  padding: 1px 6px !important;
+  border-radius: 6px !important;
+  background: var(--accent-soft) !important;
+  color: var(--accent) !important;
+  font-weight: 600 !important;
+}
+
+html[data-theme] body .dct-result-item {
+  padding: 13px 15px !important;
+  border-radius: var(--ui-radius-md) !important;
+  background: var(--bg-surface) !important;
+  border: 1px solid var(--border) !important;
+}
+
+html[data-theme] body .dct-result-word {
+  font-size: 16px !important;
+}
+
+html[data-theme] body .dct-result-badge {
+  font-size: 12.5px !important;
+  padding: 3px 9px !important;
+  border-radius: var(--ui-radius-sm) !important;
+}
+
+html[data-theme] body .dct-result-snippet {
+  font-size: 14.5px !important;
+  line-height: 1.5 !important;
+}
+
+html[data-theme] body .lookup-fab {
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 22px) !important;
+  z-index: 1500 !important;
+  border-radius: var(--ui-radius-lg) !important;
+  background: var(--bg-elevated) !important;
+  border: 1px solid var(--border) !important;
+  padding: 8px 12px !important;
+  box-shadow: 0 10px 28px rgba(15, 20, 28, 0.22) !important;
+}
+
+html[data-theme] body .lookup-fab-term {
+  font-size: var(--ui-font-sm) !important;
+}
+
+html[data-theme] body .lookup-fab-btn {
+  min-height: 36px !important;
+  height: 36px !important;
+  padding: 0 13px !important;
+  border-radius: var(--ui-radius-sm) !important;
+  background: var(--accent) !important;
+  color: var(--accent-text) !important;
+  font-size: var(--ui-font-sm) !important;
+}
+
+/* ===========================
+   5. GENEALOGIA E ÁRVORE DE PESSOAS (people-tree.css)
+   =========================== */
+html[data-theme] body .pt-overlay {
+  background: rgba(15, 18, 24, 0.44) !important;
+  backdrop-filter: blur(2px);
+}
+
+html[data-theme] body .pt-modal {
+  background: var(--bg-app) !important;
+  color: var(--text-main) !important;
+  font-family: var(--font-ui) !important;
+}
+
+html[data-theme] body .pt-header {
+  min-height: 56px !important;
+  padding: calc(8px + env(safe-area-inset-top, 0px)) 16px 8px !important;
+  background: var(--bg-surface) !important;
+  border-bottom: 1px solid var(--border) !important;
+  gap: 10px !important;
+}
+
+html[data-theme] body .pt-icon-btn {
+  width: 40px !important;
+  height: 40px !important;
+  border-radius: var(--ui-radius-md) !important;
+  background: var(--bg-app) !important;
+  border: 1px solid var(--border) !important;
+}
+
+html[data-theme] body .pt-title {
+  font-size: var(--ui-font-lg) !important;
+}
+
+html[data-theme] body .pt-subtitle {
+  font-size: var(--ui-font-xs) !important;
+}
+
+html[data-theme] body .pt-mode-switch {
+  padding: 3px !important;
+  border-radius: var(--ui-radius-md) !important;
+  background: var(--bg-app) !important;
+  border: 1px solid var(--border) !important;
+  gap: 3px !important;
+}
+
+html[data-theme] body .pt-mode-btn {
+  min-height: 34px !important;
+  padding: 6px 12px !important;
+  border-radius: var(--ui-radius-sm) !important;
+  font-size: 13.5px !important;
+  color: var(--text-muted) !important;
+}
+
+html[data-theme] body .pt-mode-btn.is-active {
+  background: var(--accent) !important;
+  color: var(--accent-text) !important;
+  box-shadow: none !important;
+}
+
+html[data-theme] body .pt-verse-bar {
+  padding: 9px 16px !important;
+  gap: 8px !important;
+  background: var(--bg-surface) !important;
+  border-bottom: 1px solid var(--border) !important;
+}
+
+html[data-theme] body .pt-verse-pill,
+html[data-theme] body .pt-filter-chip,
+html[data-theme] body .pt-tl-chip {
+  min-height: var(--ui-chip-h) !important;
+  padding: 6px 13px !important;
+  border-radius: var(--ui-radius-md) !important;
+  border: 1px solid var(--border) !important;
+  background: var(--bg-app) !important;
+  color: var(--text-main) !important;
+  font-size: var(--ui-font-sm) !important;
+  font-weight: 600 !important;
+}
+
+html[data-theme] body .pt-verse-pill.is-active,
+html[data-theme] body .pt-filter-chip.is-active,
+html[data-theme] body .pt-tl-chip.is-active {
+  background: var(--accent) !important;
+  border-color: var(--accent) !important;
+  color: var(--accent-text) !important;
+}
+
+html[data-theme] body .pt-body {
+  padding: 16px 18px 84px !important;
+}
+
+html[data-theme] body .pt-section-card,
+html[data-theme] body .pt-tree-tier,
+html[data-theme] body .pt-tl-toolbar,
+html[data-theme] body .pt-tl-chart,
+html[data-theme] body .pt-empty-card {
+  padding: 15px 16px !important;
+  border-radius: var(--ui-radius-lg) !important;
+  border: 1px solid var(--border) !important;
+  background: var(--bg-surface) !important;
+}
+
+html[data-theme] body .pt-focus-card {
+  border-left: 4px solid var(--accent) !important;
+}
+
+html[data-theme] body .pt-section-label,
+html[data-theme] body .pt-tree-tier-label {
+  font-size: 12.5px !important;
+}
+
+html[data-theme] body .pt-focus-name {
+  font-family: var(--font-serif) !important;
+  font-size: 22px !important;
+}
+
+html[data-theme] body .pt-focus-epithet {
+  font-size: 15px !important;
+}
+
+html[data-theme] body .pt-focus-disambig,
+html[data-theme] body .pt-focus-orig,
+html[data-theme] body .pt-also-called,
+html[data-theme] body .pt-section-sub,
+html[data-theme] body .pt-search-meta,
+html[data-theme] body .pt-tl-summary,
+html[data-theme] body .pt-source-foot {
+  font-size: var(--ui-font-xs) !important;
+}
+
+html[data-theme] body .pt-meta-badge {
+  padding: 4px 10px !important;
+  border-radius: var(--ui-radius-sm) !important;
+  font-size: 12.5px !important;
+  background: var(--bg-app) !important;
+  border: 1px solid var(--border) !important;
+  color: var(--text-main) !important;
+}
+
+html[data-theme] body .pt-meta-badge--mentions {
+  background: var(--accent-soft) !important;
+  color: var(--accent) !important;
+}
+
+html[data-theme] body .pt-dict-btn,
+html[data-theme] body .pt-place-chip,
+html[data-theme] body .pt-verse-chip {
+  min-height: var(--ui-chip-h) !important;
+  padding: 6px 13px !important;
+  border-radius: var(--ui-radius-md) !important;
+  border: 1px solid var(--border) !important;
+  background: var(--accent-soft) !important;
+  color: var(--accent) !important;
+  font-size: var(--ui-font-sm) !important;
+  font-weight: 600 !important;
+}
+
+html[data-theme] body .pt-group-chip,
+html[data-theme] body .pt-homonym-pill,
+html[data-theme] body .pt-mini-btn,
+html[data-theme] body .pt-mini-clear-btn {
+  min-height: var(--ui-chip-h) !important;
+  height: auto !important;
+  padding: 6px 12px !important;
+  border-radius: var(--ui-radius-md) !important;
+  border: 1px solid var(--border) !important;
+  background: var(--bg-app) !important;
+  color: var(--text-main) !important;
+  font-size: var(--ui-font-sm) !important;
+}
+
+html[data-theme] body .pt-bio-label {
+  font-size: 12px !important;
+}
+
+html[data-theme] body .pt-bio-val,
+html[data-theme] body .pt-group-detail-desc {
+  font-size: 14.5px !important;
+}
+
+html[data-theme] body .pt-person-card,
+html[data-theme] body .pt-group-card,
+html[data-theme] body .pt-group-event-row,
+html[data-theme] body .pt-book-dist-row {
+  padding: 11px 13px !important;
+  border-radius: var(--ui-radius-md) !important;
+  border: 1px solid var(--border) !important;
+  background: var(--bg-app) !important;
+}
+
+html[data-theme] body .pt-person-card--focus,
+html[data-theme] body .pt-tree-focus-node,
+html[data-theme] body .pt-book-dist-row.is-active,
+html[data-theme] body .pt-tl-row.is-focus {
+  border-color: var(--accent) !important;
+  background: var(--accent-soft) !important;
+}
+
+html[data-theme] body .pt-person-name,
+html[data-theme] body .pt-group-card-title,
+html[data-theme] body .pt-group-event-title {
+  font-size: var(--ui-font-md) !important;
+}
+
+html[data-theme] body .pt-person-sub,
+html[data-theme] body .pt-group-card-meta,
+html[data-theme] body .pt-group-card-desc,
+html[data-theme] body .pt-group-event-meta {
+  font-size: var(--ui-font-xs) !important;
+}
+
+html[data-theme] body .pt-book-dist-name {
+  width: 135px !important;
+  font-size: var(--ui-font-sm) !important;
+}
+
+html[data-theme] body .pt-book-dist-bar,
+html[data-theme] body .pt-tl-bar {
+  background: var(--accent) !important;
+}
+
+html[data-theme] body .pt-book-dist-count {
+  font-size: var(--ui-font-xs) !important;
+}
+
+html[data-theme] body .pt-search-input,
+html[data-theme] body .pt-group-select {
+  min-height: var(--ui-control-h) !important;
+  height: var(--ui-control-h) !important;
+  padding: 0 14px !important;
+  border-radius: var(--ui-radius-md) !important;
+  border: 1px solid var(--border) !important;
+  background: var(--bg-app) !important;
+  font-size: var(--ui-font-md) !important;
+}
+
+html[data-theme] body .pt-tl-name {
+  font-size: var(--ui-font-sm) !important;
+}
+
+html[data-theme] body .pt-tl-years,
+html[data-theme] body .pt-tl-scale-axis {
+  font-size: 12px !important;
+}
+
+html[data-theme] body .pt-back-fab {
+  width: 44px !important;
+  height: 44px !important;
+  border-radius: var(--ui-radius-md) !important;
+  background: var(--bg-surface) !important;
+  border: 1px solid var(--border) !important;
+  color: var(--text-main) !important;
+}
+
+/* ===========================
+   6. REFERÊNCIAS CRUZADAS (xref-modal.css)
+   =========================== */
+html[data-theme] body .xr-overlay {
+  background: rgba(15, 18, 24, 0.44) !important;
+  backdrop-filter: blur(2px);
+}
+
+html[data-theme] body .xr-modal {
+  background: var(--bg-app) !important;
+  color: var(--text-main) !important;
+  font-family: var(--font-ui) !important;
+}
+
+html[data-theme] body .xr-header {
+  min-height: 56px !important;
+  padding: calc(8px + env(safe-area-inset-top, 0px)) 16px 8px !important;
+  background: var(--bg-surface) !important;
+  border-bottom: 1px solid var(--border) !important;
+  gap: 10px !important;
+}
+
+html[data-theme] body .xr-icon-btn {
+  width: 40px !important;
+  height: 40px !important;
+  border-radius: var(--ui-radius-md) !important;
+  background: var(--bg-app) !important;
+  border: 1px solid var(--border) !important;
+}
+
+html[data-theme] body .xr-title {
+  font-size: var(--ui-font-lg) !important;
+}
+
+html[data-theme] body .xr-subtitle {
+  font-size: var(--ui-font-xs) !important;
+}
+
+html[data-theme] body .xr-sort-switch {
+  padding: 3px !important;
+  border-radius: var(--ui-radius-md) !important;
+  background: var(--bg-app) !important;
+  border: 1px solid var(--border) !important;
+  gap: 3px !important;
+}
+
+html[data-theme] body .xr-sort-btn {
+  min-height: 34px !important;
+  padding: 6px 12px !important;
+  border-radius: var(--ui-radius-sm) !important;
+  font-size: 13.5px !important;
+  color: var(--text-muted) !important;
+}
+
+html[data-theme] body .xr-sort-btn.is-active {
+  background: var(--accent) !important;
+  color: var(--accent-text) !important;
+  box-shadow: none !important;
+}
+
+html[data-theme] body .xr-top-fixed {
+  padding: 12px 16px !important;
+  gap: 10px !important;
+  background: var(--bg-surface) !important;
+  border-bottom: 1px solid var(--border) !important;
+}
+
+html[data-theme] body .xr-origin-card {
+  padding: 12px 15px !important;
+  border-radius: var(--ui-radius-md) !important;
+  border: 1px solid var(--border) !important;
+  border-left: 4px solid var(--accent) !important;
+  background: var(--bg-app) !important;
+}
+
+html[data-theme] body .xr-origin-ref {
+  font-size: var(--ui-font-md) !important;
+  color: var(--accent) !important;
+}
+
+html[data-theme] body .xr-origin-bible {
+  font-size: var(--ui-font-xs) !important;
+}
+
+html[data-theme] body .xr-origin-text {
+  font-size: 16px !important;
+  line-height: 1.6 !important;
+  max-height: 108px !important;
+}
+
+html[data-theme] body .xr-filter-chip {
+  min-height: var(--ui-chip-h) !important;
+  padding: 6px 13px !important;
+  border-radius: var(--ui-radius-md) !important;
+  border: 1px solid var(--border) !important;
+  background: var(--bg-app) !important;
+  color: var(--text-main) !important;
+  font-size: var(--ui-font-sm) !important;
+  font-weight: 600 !important;
+}
+
+html[data-theme] body .xr-filter-chip.is-active {
+  background: var(--accent) !important;
+  border-color: var(--accent) !important;
+  color: var(--accent-text) !important;
+}
+
+html[data-theme] body .xr-list-scroll {
+  padding: 14px 16px 84px !important;
+}
+
+html[data-theme] body .xr-card,
+html[data-theme] body .xr-empty-card {
+  padding: 15px 17px !important;
+  border-radius: var(--ui-radius-lg) !important;
+  border: 1px solid var(--border) !important;
+  background: var(--bg-surface) !important;
+  gap: 9px !important;
+}
+
+html[data-theme] body .xr-card-ref-btn {
+  font-size: 16px !important;
+  color: var(--accent) !important;
+}
+
+html[data-theme] body .xr-badge {
+  padding: 3px 9px !important;
+  border-radius: var(--ui-radius-sm) !important;
+  font-size: 12.5px !important;
+  background: var(--bg-app) !important;
+  border: 1px solid var(--border) !important;
+  color: var(--text-muted) !important;
+}
+
+html[data-theme] body .xr-badge--votes {
+  background: var(--accent-soft) !important;
+  color: var(--accent) !important;
+  border-color: var(--border) !important;
+}
+
+html[data-theme] body .xr-card-text {
+  font-size: 16.5px !important;
+  line-height: 1.64 !important;
+}
+
+html[data-theme] body .xr-v-num {
+  font-size: 12px !important;
+}
+
+html[data-theme] body .xr-action-btn {
+  min-height: var(--ui-chip-h) !important;
+  height: auto !important;
+  padding: 6px 13px !important;
+  border-radius: var(--ui-radius-md) !important;
+  border: 1px solid var(--border) !important;
+  background: var(--bg-app) !important;
+  color: var(--text-main) !important;
+  font-size: var(--ui-font-sm) !important;
+}
+
+html[data-theme] body .xr-action-btn--primary {
+  background: var(--accent-soft) !important;
+  border-color: var(--accent) !important;
+  color: var(--accent) !important;
+}
+
+html[data-theme] body .xr-back-fab {
+  width: 44px !important;
+  height: 44px !important;
+  border-radius: var(--ui-radius-md) !important;
+  background: var(--bg-surface) !important;
+  border: 1px solid var(--border) !important;
+  color: var(--text-main) !important;
+}
+
+html[data-theme] body .xr-source-foot {
+  font-size: 12.5px !important;
+}
+
+/* ===========================
+   7. MENU FLUTUANTE DE PALAVRA (word-action-popover.css)
+   =========================== */
+html[data-theme] body .wap-word-highlight {
+  background: var(--accent-soft) !important;
+  outline: 1.5px solid var(--accent) !important;
+}
+
+html[data-theme] body .wap-popover {
+  width: min(380px, calc(100vw - 24px)) !important;
+  border-radius: var(--ui-radius-lg) !important;
+  border: 1px solid var(--border) !important;
+  background: var(--bg-elevated) !important;
+  color: var(--text-main) !important;
+  font-family: var(--font-ui) !important;
+  box-shadow: 0 14px 36px rgba(15, 20, 28, 0.24) !important;
+}
+
+html[data-theme] body .wap-head {
+  padding: 12px 14px !important;
+  background: var(--bg-surface) !important;
+  border-bottom: 1px solid var(--border) !important;
+}
+
+html[data-theme] body .wap-word-title {
+  font-size: 18px !important;
+}
+
+html[data-theme] body .wap-word-clean,
+html[data-theme] body .wap-ref-line {
+  font-size: var(--ui-font-xs) !important;
+}
+
+html[data-theme] body .wap-close-btn {
+  width: 34px !important;
+  height: 34px !important;
+  border-radius: var(--ui-radius-sm) !important;
+  background: var(--bg-app) !important;
+  border: 1px solid var(--border) !important;
+}
+
+html[data-theme] body .wap-context-row {
+  padding: 10px 12px 2px !important;
+  gap: 7px !important;
+}
+
+html[data-theme] body .wap-ctx-chip,
+html[data-theme] body .wap-ctx-chip--strong,
+html[data-theme] body .wap-ctx-chip--person,
+html[data-theme] body .wap-ctx-chip--place {
+  min-height: 34px !important;
+  padding: 5px 11px !important;
+  border-radius: var(--ui-radius-md) !important;
+  border: 1px solid var(--border) !important;
+  background: var(--accent-soft) !important;
+  color: var(--accent) !important;
+  font-size: var(--ui-font-xs) !important;
+  font-weight: 600 !important;
+}
+
+html[data-theme] body .wap-actions-grid {
+  gap: 8px !important;
+  padding: 12px !important;
+}
+
+html[data-theme] body .wap-action-btn {
+  min-height: 42px !important;
+  padding: 8px 12px !important;
+  border-radius: var(--ui-radius-md) !important;
+  border: 1px solid var(--border) !important;
+  background: var(--bg-app) !important;
+  color: var(--text-main) !important;
+  font-size: var(--ui-font-sm) !important;
+  font-weight: 600 !important;
+}
+
+html[data-theme] body .wap-action-btn--primary {
+  background: var(--accent) !important;
+  border-color: var(--accent) !important;
+  color: var(--accent-text) !important;
+}
