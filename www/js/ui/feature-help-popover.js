@@ -1,7 +1,7 @@
 /**
  * Popup explicativo padronizado para funcionalidades do aplicativo.
  * Acionado ao tocar novamente em uma aba/modo já selecionado em:
- * Linha do Tempo, Estúdio Visual (14 abas), IA Gemini (3 modos) e Exegese (2 submodos).
+ * Exegese (Catálogo), Linha do Tempo, Estúdio Visual (14 abas) e IA Gemini (3 modos).
  */
 
 import { renderUiIcon } from './ui-icons.js';
@@ -163,32 +163,19 @@ function ensureFeatureHelpStyles() {
 }
 
 export const FEATURE_HELP_CATALOG = Object.freeze({
-  // ==================== EXEGESE (2 SUBMODOS) ====================
-  exegesis_workbench: {
-    category: 'Exegese',
-    title: 'Bancada Exegética (Bíblia + Dicionários)',
-    summary: 'Mesa de trabalho sincronizada que exibe o texto bíblico e os dicionários juntos na mesma tela, cruzando automaticamente palavras, Strong, morfologia e lemas originais.',
-    features: [
-      'Layout flexível para tablet: alterne entre Automático, Lado a Lado (paisagem) ou Empilhado (retrato), inverta os lados quando quiser e escolha proporções (50/50, 65/35, 35/65, Só Bíblia ou Só Dicionário).',
-      'Filtros rápidos nos seletores: filtre Bíblias por idioma ou recursos embutidos (Strong, morfologia, interlinear, Louw-Nida, TWOT, BDB) e filtre Dicionários por idioma e compatibilidade.',
-      'Raio-X da Palavra: ao tocar em qualquer palavra ou bloco interlinear na Bíblia, extrai todos os códigos embutidos em chips clicáveis e lista somente os dicionários que realmente contêm verbete para a chave escolhida.',
-      'Ponte automática AT/NT: mesmo lendo uma Bíblia comum sem códigos, o botão "Apoio AT/NT" puxa os códigos Strong e morfológicos do versículo a partir da sua Bíblia linguística configurada.',
-      'Links dentro dos verbetes abrem a passagem diretamente no painel da Bíblia ao lado (com botão de retorno rápido) ou consultam outro código no painel de dicionários.'
-    ],
-    tip: 'Configure suas prioridades de dicionários e salve Conjuntos (como "Exegese AT" e "Exegese NT") na aba Catálogo para trocar toda a bancada com um toque.'
-  },
+  // ==================== EXEGESE (CATÁLOGO) ====================
   exegesis_catalog: {
     category: 'Exegese',
     title: 'Catálogo & Etiquetas de Módulos',
-    summary: 'Central de inteligência e organização do seu acervo de Bíblias e Dicionários, separando o idioma em que o texto está escrito das chaves de busca que cada módulo aceita.',
+    summary: 'Central para organizar, filtrar e classificar todas as suas Bíblias e Dicionários, separando idioma do texto, perfil da obra, idiomas originais e sistemas de catalogação.',
     features: [
-      'Análise automática por amostragem (somente leitura SQLite): escaneia seus módulos e identifica idioma, Strong H/G, morfologia, lemas gregos/hebraicos, Louw-Nida, TWOT, BDB, GK/HGK, figuras FS e escopo AT/NT.',
-      'Filtros combinados para localizar exatamente qual Bíblia ou Dicionário possui o recurso que você procura — inclusive filtro "Sem idioma / Sem chave" para encontrar módulos não classificados.',
-      'Edição manual travada: corrija ou marque livremente qualquer módulo; o botão "Ler 5 amostras reais" exibe 5 registros reais do arquivo SQLite para conferência antes de salvar.',
-      'Prioridades por tipo de chave: defina a ordem em que os dicionários devem abrir primeiro para Strong H, Strong G, Grego, Hebraico, Morfologia, TWOT, Louw-Nida ou palavras em português.',
-      'Conjuntos Salvos e Apoio AT/NT: salve combinações prontas de bancada e escolha quais Bíblias servem de ponte linguística para o Antigo e o Novo Testamento.'
+      'Análise automática por amostragem (somente leitura SQLite): escaneia o acervo e detecta idioma principal, escopo (AT+NT, AT ou NT), idiomas originais (Hebraico, Grego, Aramaico, Siríaco), Strong, Morfologia, Louw-Nida, TWOT, BDB, GK/HGK, Figuras FS e SHEBANQ.',
+      'Filtros por caixinhas de marcar agrupadas por categoria, permitindo cruzar múltiplos critérios ao mesmo tempo.',
+      'Etiquetas padronizadas em cor única sempre na mesma ordem: 1º idioma principal do texto, 2º idioma original/lema e, em seguida, perfil/escopo e catalogações.',
+      'Edição manual travada com botão "Ler 5 amostras reais" para conferir registros do banco antes de salvar — suas marcações manuais nunca são apagadas por novas varreduras.',
+      'Botão direto para abrir qualquer Bíblia ou Dicionário encontrado no leitor normal do aplicativo.'
     ],
-    tip: 'Rode "Analisar novos" uma primeira vez para classificar automaticamente todo o acervo instalado; suas marcações manuais nunca serão sobrescritas.'
+    tip: 'Defina seus dicionários Principal e Secundário de cada categoria em Configurações → Prioridades para que cada clique na Bíblia abra automaticamente o seu recurso preferido.'
   },
 
   // ==================== LINHA DO TEMPO ====================
