@@ -27,6 +27,10 @@ import {
   isBibliaUcrt,
   formatUcrtHtml
 } from './biblia-ucrt.js';
+import {
+  classifyStudyNote,
+  formatStudyNoteHtml
+} from './study-notes-formatter.js';
 
 const NAMED_ENTITIES = {
   nbsp: ' ', middot: '·', mdash: '—', ndash: '–', hellip: '…',
@@ -905,19 +909,35 @@ export function formatMySwordScripture(rawText, options = {}) {
   // Remove blocos perigosos antes de qualquer conversão
   text = text.replace(/<(script|style|iframe)[\s\S]*?<\/\1>/gi, '');
 
-  // 1. Extrai notas de rodapé (<RF>...</Rf>) ANTES de <TS>
+  // 1. Extrai notas e comentários embutidos (<RF>...</Rf>) ANTES de <TS>
   const footnotes = [];
   const footnoteLabels = [];
+  const studyNotesByIdx = new Map();
+
   text = text.replace(/<RF(\s+[^>]*)?>([\s\S]*?)<\/?Rf>/gi, (_, attrs, inner) => {
     const clean = stripTagsPlain(inner);
     if (!clean) return '';
     const idx = footnotes.length;
+    const rawLabel = extractAttrLabel(attrs);
+    const meta = classifyStudyNote({ rawLabel, fromHeading: false });
+    const richHtml = formatStudyNoteHtml(decodeCommonEntities(inner));
+
     footnotes.push(clean);
-    footnoteLabels.push(extractAttrLabel(attrs));
+    footnoteLabels.push(meta.label);
+    studyNotesByIdx.set(idx, {
+      idx,
+      label: meta.label,
+      rawLabel,
+      category: meta.category,
+      placement: meta.placement,
+      order: meta.order,
+      html: richHtml || `<p>${escapeHtml(clean)}</p>`,
+      text: clean
+    });
     return `\u0001${idx}\u0001`;
   });
 
-  // 1b. Extrai referências/notas embutidas em <a class="ref" href="r...">a</a> (ex.: NAA)
+  // 1b. Extrai referências/notas curtas embutidas em <a class="ref" href="r...">a</a> (ex.: NAA)
   text = text.replace(
     /(?:<sup>\s*)?(?:<i>\s*)?<a\b[^>]*\bhref\s*=\s*(?:"r([\s\S]*?)"|'r([\s\S]*?)')[^>]*>([\s\S]*?)<\/a>(?:\s*<\/i>)?(?:\s*<\/sup>)?/gi,
     (_, dblContent, sglContent, labelRaw) => {
@@ -937,6 +957,17 @@ export function formatMySwordScripture(rawText, options = {}) {
   text = text.replace(/<TS\d?>([\s\S]*?)<\/?Ts\d?>/gi, (_, inner) => {
     const embeddedTokens = [];
     const withoutTokens = String(inner || '').replace(/\u0001(\d+)\u0001/g, (__, idxStr) => {
+      const idx = Number(idxStr);
+      const note = studyNotesByIdx.get(idx);
+      if (note) {
+        const promoted = classifyStudyNote({ rawLabel: note.rawLabel || note.label, fromHeading: true });
+        note.label = promoted.label;
+        note.category = promoted.category;
+        note.placement = promoted.placement;
+        note.order = promoted.order;
+        footnoteLabels[idx] = promoted.label;
+        return '';
+      }
       embeddedTokens.push(`\u0002${idxStr}\u0002`);
       return '';
     });
@@ -948,6 +979,27 @@ export function formatMySwordScripture(rawText, options = {}) {
     if (clean && /[\p{L}\p{N}]/u.test(clean)) headings.push(clean);
     return embeddedTokens.join('');
   });
+
+  // Remove do corpo do versículo os tokens que foram organizados na Barra do Capítulo ou Bandeja de Comentários
+  if (studyNotesByIdx.size > 0) {
+    text = text.replace(
+      /(?:<sup\b[^>]*>\s*)?\u0001(\d+)\u0001(?:\s*<\/sup>)?/gi,
+      (full, idxStr) => {
+        const note = studyNotesByIdx.get(Number(idxStr));
+        if (note && (note.placement === 'chapter' || note.placement === 'tray')) {
+          return ' ';
+        }
+        return full;
+      }
+    );
+    text = text
+      .replace(/<sup\b[^>]*>\s*<\/sup>/gi, '')
+      .replace(/\t+/g, ' ');
+  }
+
+  const studyNotes = Array.from(studyNotesByIdx.values())
+    .filter((n) => n.placement === 'chapter' || n.placement === 'tray')
+    .sort((a, b) => (a.order - b.order) || (a.idx - b.idx));
 
   // Regra exclusiva para o módulo "Bíblia UCRT"
   if (isBibliaUcrt(options.modulePath)) {
@@ -961,7 +1013,8 @@ export function formatMySwordScripture(rawText, options = {}) {
       return {
         html: restoreFootnotes(ucrtHtml, footnoteLabels, displayOpts.showFootnotes),
         headings,
-        footnotes
+        footnotes,
+        studyNotes
       };
     }
   }
@@ -980,7 +1033,8 @@ export function formatMySwordScripture(rawText, options = {}) {
     return {
       html: restoreFootnotes(tothtHtml, footnoteLabels, displayOpts.showFootnotes),
       headings,
-      footnotes
+      footnotes,
+      studyNotes
     };
   }
 
@@ -994,7 +1048,8 @@ export function formatMySwordScripture(rawText, options = {}) {
     return {
       html: restoreFootnotes(shebanqHtml, footnoteLabels, displayOpts.showFootnotes),
       headings,
-      footnotes
+      footnotes,
+      studyNotes
     };
   }
 
@@ -1009,7 +1064,8 @@ export function formatMySwordScripture(rawText, options = {}) {
       return {
         html: restoreFootnotes(otHtml, footnoteLabels, displayOpts.showFootnotes),
         headings,
-        footnotes
+        footnotes,
+        studyNotes
       };
     }
   }
@@ -1021,12 +1077,13 @@ export function formatMySwordScripture(rawText, options = {}) {
       return {
         html: restoreFootnotes(revHtml, footnoteLabels, displayOpts.showFootnotes),
         headings,
-        footnotes
+        footnotes,
+        studyNotes
       };
     }
   }
 
-  // Remove referências cruzadas, marcadores de versículo e tags customizadas com "="
+  // Remove referências cruzadas, marcadores de versículo (<v=N>) e tags customizadas com "="
   text = text
     .replace(/<RX(?:(?!>|<).)*>/gi, '')
     .replace(/<[A-Za-z0-9]{1,8}[#.]\d+[#.]\d+(?:[#.]\d+)*>/g, '')
@@ -1155,7 +1212,8 @@ export function formatMySwordScripture(rawText, options = {}) {
   return {
     html: safe,
     headings,
-    footnotes
+    footnotes,
+    studyNotes
   };
 }
 
@@ -1213,7 +1271,8 @@ export const myswordBibleAdapter = {
         raw,
         html: parsed.html,
         headings: parsed.headings,
-        footnotes: parsed.footnotes
+        footnotes: parsed.footnotes,
+        studyNotes: parsed.studyNotes
       };
     });
   }
