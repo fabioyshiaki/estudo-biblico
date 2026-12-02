@@ -5,6 +5,7 @@ import {
   normalizeWordKey
 } from '../formats/analytics-service.js';
 import { escapeHtml } from './visual-studio-renderers.js';
+import { renderInlinePassageBox } from './inline-passage-preview.js';
 
 const MIRACLE_DOMAINS = [
   { id: 'all', label: 'Todos os domínios', color: '#2561a0' },
@@ -27,9 +28,8 @@ const PERFORMERS = [
   'Outros'
 ];
 
-// Estrutura: { domain, performer, title, place, refs: [{ book, ch, v, lbl }] }
 const MIRACLES_DATA = [
-  // ==================== ANTIGO TESTAMENTO ====================
+  // ANTIGO TESTAMENTO
   { domain: 'nature', performer: 'Deus Diretamente', title: 'O Dilúvio universal e preservação na Arca', place: 'Terra / Ararate', refs: [{ book: 1, ch: 7, v: 11, lbl: 'Gn 7:11–24' }] },
   { domain: 'deliverance', performer: 'Deus Diretamente', title: 'Destruição de Sodoma e Gomorra', place: 'Vale de Sidim', refs: [{ book: 1, ch: 19, v: 24, lbl: 'Gn 19:24–25' }] },
   { domain: 'nature', performer: 'Deus Diretamente', title: 'A sarça que ardia sem se consumir', place: 'Monte Horebe', refs: [{ book: 2, ch: 3, v: 2, lbl: 'Êx 3:2–4' }] },
@@ -65,8 +65,7 @@ const MIRACLES_DATA = [
   { domain: 'deliverance', performer: 'Deus Diretamente', title: 'Daniel preservado na cova dos leões', place: 'Babilônia', refs: [{ book: 27, ch: 6, v: 22, lbl: 'Dn 6:22' }] },
   { domain: 'nature', performer: 'Deus Diretamente', title: 'Jonas preservado 3 dias no grande peixe', place: 'Mar Mediterrâneo', refs: [{ book: 32, ch: 1, v: 17, lbl: 'Jn 1:17–2:10' }] },
 
-  // ==================== EVANGELHOS — TODOS OS 37 MILAGRES DE JESUS ====================
-  // Natureza (9)
+  // EVANGELHOS — MILAGRES DE JESUS
   { domain: 'nature', performer: 'Jesus Cristo', title: 'Água transformada em vinho', place: 'Caná da Galileia', refs: [{ book: 43, ch: 2, v: 1, lbl: 'Jo 2:1–11' }] },
   { domain: 'nature', performer: 'Jesus Cristo', title: 'Primeira pesca maravilhosa', place: 'Mar da Galileia', refs: [{ book: 42, ch: 5, v: 1, lbl: 'Lc 5:1–11' }] },
   { domain: 'nature', performer: 'Jesus Cristo', title: 'Tempestade acalmada no mar', place: 'Mar da Galileia', refs: [{ book: 40, ch: 8, v: 23, lbl: 'Mt 8:23–27' }, { book: 41, ch: 4, v: 35, lbl: 'Mc 4:35–41' }, { book: 42, ch: 8, v: 22, lbl: 'Lc 8:22–25' }] },
@@ -77,7 +76,6 @@ const MIRACLES_DATA = [
   { domain: 'nature', performer: 'Jesus Cristo', title: 'Figueira sem frutos seca imediatamente', place: 'Betânia / Jerusalém', refs: [{ book: 40, ch: 21, v: 18, lbl: 'Mt 21:18–22' }, { book: 41, ch: 11, v: 12, lbl: 'Mc 11:12–14' }] },
   { domain: 'nature', performer: 'Jesus Cristo', title: 'Segunda pesca maravilhosa (153 peixes)', place: 'Mar de Tiberíades', refs: [{ book: 43, ch: 21, v: 1, lbl: 'Jo 21:1–11' }] },
 
-  // Curas Físicas de Jesus (18)
   { domain: 'healing', performer: 'Jesus Cristo', title: 'Cura à distância do filho do oficial do rei', place: 'Caná / Cafarnaum', refs: [{ book: 43, ch: 4, v: 46, lbl: 'Jo 4:46–54' }] },
   { domain: 'healing', performer: 'Jesus Cristo', title: 'Cura da sogra de Pedro (febre)', place: 'Cafarnaum', refs: [{ book: 40, ch: 8, v: 14, lbl: 'Mt 8:14–15' }, { book: 41, ch: 1, v: 29, lbl: 'Mc 1:29–31' }, { book: 42, ch: 4, v: 38, lbl: 'Lc 4:38–39' }] },
   { domain: 'healing', performer: 'Jesus Cristo', title: 'Purificação de um leproso', place: 'Galileia', refs: [{ book: 40, ch: 8, v: 2, lbl: 'Mt 8:2–4' }, { book: 41, ch: 1, v: 40, lbl: 'Mc 1:40–45' }, { book: 42, ch: 5, v: 12, lbl: 'Lc 5:12–16' }] },
@@ -96,7 +94,6 @@ const MIRACLES_DATA = [
   { domain: 'healing', performer: 'Jesus Cristo', title: 'Cego Bartimeu (e outro cego) em Jericó', place: 'Jericó', refs: [{ book: 40, ch: 20, v: 29, lbl: 'Mt 20:29–34' }, { book: 41, ch: 10, v: 46, lbl: 'Mc 10:46–52' }, { book: 42, ch: 18, v: 35, lbl: 'Lc 18:35–43' }] },
   { domain: 'healing', performer: 'Jesus Cristo', title: 'Orelha de Malco restaurada na prisão', place: 'Getsêmani', refs: [{ book: 42, ch: 22, v: 50, lbl: 'Lc 22:50–51' }] },
 
-  // Libertações de Jesus (7)
   { domain: 'deliverance', performer: 'Jesus Cristo', title: 'Homem com espírito imundo na sinagoga', place: 'Cafarnaum', refs: [{ book: 41, ch: 1, v: 23, lbl: 'Mc 1:23–28' }, { book: 42, ch: 4, v: 33, lbl: 'Lc 4:33–37' }] },
   { domain: 'deliverance', performer: 'Jesus Cristo', title: 'Endemoninhado gadareno (Legião)', place: 'Gadara / Gerasa', refs: [{ book: 40, ch: 8, v: 28, lbl: 'Mt 8:28–34' }, { book: 41, ch: 5, v: 1, lbl: 'Mc 5:1–20' }, { book: 42, ch: 8, v: 26, lbl: 'Lc 8:26–39' }] },
   { domain: 'deliverance', performer: 'Jesus Cristo', title: 'Mudo endemoninhado liberto', place: 'Cafarnaum', refs: [{ book: 40, ch: 9, v: 32, lbl: 'Mt 9:32–33' }] },
@@ -105,12 +102,11 @@ const MIRACLES_DATA = [
   { domain: 'deliverance', performer: 'Jesus Cristo', title: 'Menino com espírito mudo (pós-Transfiguração)', place: 'Monte Hermom / Galileia', refs: [{ book: 40, ch: 17, v: 14, lbl: 'Mt 17:14–21' }, { book: 41, ch: 9, v: 14, lbl: 'Mc 9:14–29' }, { book: 42, ch: 9, v: 37, lbl: 'Lc 9:37–43' }] },
   { domain: 'deliverance', performer: 'Jesus Cristo', title: 'Libertação de Maria Madalena (sete demônios)', place: 'Galileia', refs: [{ book: 42, ch: 8, v: 2, lbl: 'Lc 8:2' }, { book: 41, ch: 16, v: 9, lbl: 'Mc 16:9' }] },
 
-  // Ressurreições de Jesus (3)
   { domain: 'resurrection', performer: 'Jesus Cristo', title: 'Filho da viúva de Naim', place: 'Naim', refs: [{ book: 42, ch: 7, v: 11, lbl: 'Lc 7:11–17' }] },
   { domain: 'resurrection', performer: 'Jesus Cristo', title: 'Filha de Jairo ("Talita cumi")', place: 'Cafarnaum', refs: [{ book: 40, ch: 9, v: 18, lbl: 'Mt 9:18–26' }, { book: 41, ch: 5, v: 21, lbl: 'Mc 5:21–43' }, { book: 42, ch: 8, v: 40, lbl: 'Lc 8:40–56' }] },
   { domain: 'resurrection', performer: 'Jesus Cristo', title: 'Lázaro (quatro dias no sepulcro)', place: 'Betânia', refs: [{ book: 43, ch: 11, v: 1, lbl: 'Jo 11:1–44' }] },
 
-  // ==================== ATOS DOS APÓSTOLOS (NT) ====================
+  // ATOS DOS APÓSTOLOS
   { domain: 'healing', performer: 'Pedro', title: 'Coxo de nascença curado na Porta Formosa', place: 'Templo de Jerusalém', refs: [{ book: 44, ch: 3, v: 1, lbl: 'At 3:1–10' }] },
   { domain: 'deliverance', performer: 'Pedro', title: 'Juízo imediato sobre Ananias e Safira', place: 'Jerusalém', refs: [{ book: 44, ch: 5, v: 1, lbl: 'At 5:1–11' }] },
   { domain: 'healing', performer: 'Pedro', title: 'Enfermos curados até pela sombra de Pedro', place: 'Jerusalém', refs: [{ book: 44, ch: 5, v: 15, lbl: 'At 5:15–16' }] },
@@ -145,12 +141,13 @@ function buildGroupOptgroupsHtml(selectedId) {
 export function renderMiraclesTab(containerEl, { onNavigateVerse = null } = {}) {
   if (!containerEl) return;
 
-  let scopeType = 'all'; // 'all' | 'ot' | 'nt' | 'group' | 'book'
+  let scopeType = 'all';
   let selectedGroupId = 'gospels';
   let selectedBook = 40;
   let activePerformer = 'Todos';
   let activeDomain = 'all';
   let searchQuery = '';
+  let activePreviewKey = '';
 
   const booksWithMiracles = Array.from(
     new Set(MIRACLES_DATA.flatMap((m) => m.refs.map((r) => r.book)))
@@ -168,6 +165,36 @@ export function renderMiraclesTab(containerEl, { onNavigateVerse = null } = {}) 
       return m.refs.some((r) => r.book === selectedBook);
     }
     return true;
+  }
+
+  function openInlineMiracleRef({ title, subtitle, refLbl, key }) {
+    const host = containerEl.querySelector('#vs-mir-inline-host');
+    if (!host) return;
+    if (!refLbl) {
+      activePreviewKey = '';
+      host.innerHTML = '';
+      return;
+    }
+
+    activePreviewKey = key;
+    containerEl.querySelectorAll('[data-mir-ref-key]').forEach((b) => {
+      b.classList.toggle('is-active', b.getAttribute('data-mir-ref-key') === activePreviewKey);
+    });
+
+    renderInlinePassageBox(host, {
+      title,
+      subtitle,
+      refs: refLbl,
+      onNavigateVerse,
+      onClose: () => {
+        activePreviewKey = '';
+        containerEl.querySelectorAll('[data-mir-ref-key]').forEach((b) => b.classList.remove('is-active'));
+      }
+    });
+
+    window.requestAnimationFrame(() => {
+      host.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    });
   }
 
   function render() {
@@ -220,39 +247,48 @@ export function renderMiraclesTab(containerEl, { onNavigateVerse = null } = {}) 
 
         <div class="vs-seg-row">
           ${MIRACLE_DOMAINS.map((d) => `
-            <button type="button" class="vs-chip-btn${activeDomain === d.id ? ' is-active' : ''}" data-mir-dom="${d.id}" style="padding:4px 10px;font-size:11.5px;">
+            <button type="button" class="vs-chip-btn${activeDomain === d.id ? ' is-active' : ''}" data-mir-dom="${d.id}">
               ${escapeHtml(d.label)}
             </button>
           `).join('')}
         </div>
       </section>
 
+      <div id="vs-mir-inline-host"></div>
+
       <section class="vs-card">
         <div class="vs-card-head">
           <span class="vs-card-title">Exibindo ${filtered.length} milagre(s)</span>
-          <span style="font-size:11.5px;color:var(--text-muted);">toque na referência para abrir no leitor</span>
+          <span style="color:var(--text-muted);">toque na referência para ler a passagem aqui</span>
         </div>
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(265px,1fr));gap:9px;">
-          ${filtered.map((m) => {
+          ${filtered.map((m, mIdx) => {
             const dom = domainMap.get(m.domain) || MIRACLE_DOMAINS[0];
             return `
-              <article style="padding:11px;border-radius:11px;border:1px solid var(--border,rgba(0,0,0,0.11));border-left:4px solid ${dom.color};background:var(--bg-app,#f7f5f0);display:flex;flex-direction:column;gap:5px;">
+              <article style="padding:12px;border-radius:10px;border:1px solid var(--border);border-left:4px solid ${dom.color};background:var(--bg-app);display:flex;flex-direction:column;gap:6px;">
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;">
-                  <span style="font-size:10.5px;font-weight:800;text-transform:uppercase;color:${dom.color};">${escapeHtml(dom.label)}</span>
-                  <span style="font-size:11px;font-weight:700;color:var(--text-muted);">&#128100; ${escapeHtml(m.performer)}</span>
+                  <span style="font-size:12px;font-weight:700;text-transform:uppercase;color:${dom.color};">${escapeHtml(dom.label)}</span>
+                  <span style="font-size:12px;font-weight:600;color:var(--text-muted);">${escapeHtml(m.performer)}</span>
                 </div>
-                <div style="font-size:13.8px;font-weight:800;line-height:1.25;">${escapeHtml(m.title)}</div>
-                <div style="font-size:11.5px;color:var(--text-muted);">&#128205; ${escapeHtml(m.place)}</div>
-                <div style="display:flex;flex-wrap:wrap;gap:5px;margin-top:auto;padding-top:4px;">
-                  ${m.refs.map((r) => `
-                    <button type="button" class="vs-chip-btn is-active" data-mir-jump="${r.book}:${r.ch}:${r.v}" style="padding:3px 8px;font-size:11.2px;">
-                      &#128214; ${escapeHtml(r.lbl)}
-                    </button>
-                  `).join('')}
+                <strong>${escapeHtml(m.title)}</strong>
+                <div style="font-size:12.5px;color:var(--text-muted);">${escapeHtml(m.place)}</div>
+                <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:auto;padding-top:4px;">
+                  ${m.refs.map((r, rIdx) => {
+                    const rKey = `${mIdx}:${rIdx}:${r.lbl}`;
+                    return `
+                      <button
+                        type="button"
+                        class="app-open-ref-btn${activePreviewKey === rKey ? ' is-active' : ''}"
+                        data-mir-ref-key="${escapeHtml(rKey)}"
+                        data-mir-idx="${mIdx}"
+                        data-mir-ref-lbl="${escapeHtml(r.lbl)}"
+                      >${escapeHtml(r.lbl)}</button>
+                    `;
+                  }).join('')}
                 </div>
               </article>
             `;
-          }).join('') || '<div style="padding:18px;text-align:center;font-size:12.5px;color:var(--text-muted);">Nenhum milagre encontrado para este filtro.</div>'}
+          }).join('') || '<div style="padding:18px;text-align:center;color:var(--text-muted);">Nenhum milagre encontrado para este filtro.</div>'}
         </div>
       </section>
     `;
@@ -260,27 +296,32 @@ export function renderMiraclesTab(containerEl, { onNavigateVerse = null } = {}) 
     containerEl.querySelectorAll('[data-mir-scope]').forEach((btn) => {
       btn.addEventListener('click', () => {
         scopeType = btn.getAttribute('data-mir-scope') || 'all';
+        activePreviewKey = '';
         render();
       });
     });
 
     containerEl.querySelector('#vs-mir-group')?.addEventListener('change', (ev) => {
       selectedGroupId = ev.target.value || 'gospels';
+      activePreviewKey = '';
       render();
     });
 
     containerEl.querySelector('#vs-mir-book')?.addEventListener('change', (ev) => {
       selectedBook = Number(ev.target.value) || 40;
+      activePreviewKey = '';
       render();
     });
 
     containerEl.querySelector('#vs-mir-perf')?.addEventListener('change', (ev) => {
       activePerformer = ev.target.value || 'Todos';
+      activePreviewKey = '';
       render();
     });
 
     containerEl.querySelector('#vs-mir-search')?.addEventListener('input', (ev) => {
       searchQuery = ev.target.value || '';
+      activePreviewKey = '';
       render();
       const inp = containerEl.querySelector('#vs-mir-search');
       if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
@@ -289,16 +330,31 @@ export function renderMiraclesTab(containerEl, { onNavigateVerse = null } = {}) 
     containerEl.querySelectorAll('[data-mir-dom]').forEach((btn) => {
       btn.addEventListener('click', () => {
         activeDomain = btn.getAttribute('data-mir-dom') || 'all';
+        activePreviewKey = '';
         render();
       });
     });
 
-    containerEl.querySelectorAll('[data-mir-jump]').forEach((btn) => {
+    containerEl.querySelectorAll('[data-mir-ref-key]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const [book, chapter, verse] = (btn.getAttribute('data-mir-jump') || '').split(':').map(Number);
-        if (book > 0 && chapter > 0 && typeof onNavigateVerse === 'function') {
-          onNavigateVerse({ book, chapter, verse: verse || 1 });
+        const key = btn.getAttribute('data-mir-ref-key') || '';
+        const mIdx = Number(btn.getAttribute('data-mir-idx'));
+        const refLbl = btn.getAttribute('data-mir-ref-lbl') || '';
+        const miracle = filtered[mIdx];
+        if (!miracle || !refLbl) return;
+
+        if (activePreviewKey === key) {
+          openInlineMiracleRef({ refLbl: '' });
+          btn.classList.remove('is-active');
+          return;
         }
+
+        openInlineMiracleRef({
+          title: miracle.title,
+          subtitle: `${miracle.performer} • ${miracle.place}`,
+          refLbl,
+          key
+        });
       });
     });
   }
