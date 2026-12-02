@@ -3,6 +3,10 @@ import { store } from '../core/store.js';
 import { eventBus, EVENTS } from '../core/events.js';
 import { appLogger } from '../core/logger.js';
 import {
+  getWorkspaceState,
+  patchWorkspaceState
+} from '../core/workspace-state.js';
+import {
   searchBibleModule,
   searchAcrossBibles
 } from '../formats/bible-search.js';
@@ -39,6 +43,8 @@ import {
 
 const RENDER_CHUNK = 80;
 
+let activeSearchModalClose = null;
+
 function createEmptySession() {
   return {
     query: '',
@@ -48,7 +54,8 @@ function createEmptySession() {
     selectedGroupVal: '',
     refineQuery: '',
     compactView: false,
-    filtersCollapsed: false
+    filtersCollapsed: false,
+    scrollTop: 0
   };
 }
 
@@ -102,6 +109,14 @@ export function clearBibleSearchSession() {
   };
 }
 
+export function closeUnifiedSearchModal() {
+  if (typeof activeSearchModalClose === 'function') {
+    const fn = activeSearchModalClose;
+    activeSearchModalClose = null;
+    fn();
+  }
+}
+
 export function attachBibleSearchToLookupFab({ onSearchBible } = {}) {
   if (typeof document === 'undefined' || typeof onSearchBible !== 'function') return;
   const fab = document.getElementById('lookup-fab');
@@ -135,21 +150,27 @@ export function openUnifiedSearchModal({
   initialQuery = '',
   autoRun = false,
   searchAll = false,
+  docked = false,
+  restoreMemory = false,
   onNavigateVerse = null,
   onNavigateCommentary = null,
   onNavigateDictionary = null,
   onOpenSources = null,
   onOpenLogs = null
 } = {}) {
+  closeUnifiedSearchModal();
   closeModal();
 
   const root = document.getElementById('modal-root');
   if (!root) return;
 
   const curAppState = store.getState();
-  let activeKind = normalizeSearchKind(initialKind || store.getActiveMode());
-
   const cleanInitial = String(initialQuery || '').trim();
+  const savedMem = (restoreMemory && !cleanInitial && !autoRun) ? getWorkspaceState('search') : null;
+
+  let activeKind = initialKind
+    ? normalizeSearchKind(initialKind)
+    : (savedMem && savedMem.kind ? normalizeSearchKind(savedMem.kind) : normalizeSearchKind(store.getActiveMode()));
 
   function resolveTargetValForKind(kind, preferredVal = '', forceAll = false) {
     const mods = getModulesForKind(kind);
@@ -164,7 +185,7 @@ export function openUnifiedSearchModal({
     return activeMod ? activeMod.path : ALL_MODULES_VALUE;
   }
 
-  function loadKindState(kind, { overrideQuery = '', forceAll = false, carryQuery = '' } = {}) {
+  function loadKindState(kind, { overrideQuery = '', forceAll = false, carryQuery = '', persistedMem = null } = {}) {
     const k = normalizeSearchKind(kind);
     const sess = sessionByKind[k] || createEmptySession();
     const mods = getModulesForKind(k);
@@ -178,31 +199,38 @@ export function openUnifiedSearchModal({
         mods.some((m) => m.path === sess.targetVal)
       );
 
+    const useDisk = !canReuse && !overrideQuery && Boolean(persistedMem && persistedMem.kind === k);
     const loadedOpts = syncScopeBooks(loadUnifiedSearchOptions(k), curAppState.book);
-    const nextQuery = overrideQuery || (canReuse ? sess.query : (carryQuery || sess.query || ''));
+    const nextQuery = overrideQuery || (canReuse ? sess.query : (useDisk ? (persistedMem.query || '') : (carryQuery || sess.query || '')));
+    const prefTarget = canReuse ? sess.targetVal : (useDisk ? (persistedMem.targetVal || '') : '');
     const nextTargetVal = resolveTargetValForKind(
       k,
-      canReuse ? sess.targetVal : '',
-      forceAll
+      prefTarget,
+      forceAll || Boolean(useDisk && persistedMem.searchAll)
     );
 
     return {
       queryText: nextQuery,
       targetVal: nextTargetVal,
       opts: loadedOpts,
-      filtersCollapsed: canReuse ? Boolean(sess.filtersCollapsed) : false,
+      filtersCollapsed: canReuse ? Boolean(sess.filtersCollapsed) : (useDisk ? Boolean(persistedMem.filtersCollapsed) : false),
       searchResult: canReuse ? sess.results : null,
-      groupMode: canReuse ? (sess.groupMode || (k === 'dictionary' ? 'module' : 'book')) : (k === 'dictionary' ? 'module' : 'book'),
-      selectedGroupVal: canReuse ? (sess.selectedGroupVal || '') : '',
-      refineQuery: canReuse ? (sess.refineQuery || '') : '',
-      compactView: canReuse ? Boolean(sess.compactView) : false,
-      canReuse
+      groupMode: canReuse
+        ? (sess.groupMode || (k === 'dictionary' ? 'module' : 'book'))
+        : (useDisk && persistedMem.groupMode ? persistedMem.groupMode : (k === 'dictionary' ? 'module' : 'book')),
+      selectedGroupVal: canReuse ? (sess.selectedGroupVal || '') : (useDisk ? (persistedMem.selectedGroupVal || '') : ''),
+      refineQuery: canReuse ? (sess.refineQuery || '') : (useDisk ? (persistedMem.refineQuery || '') : ''),
+      compactView: canReuse ? Boolean(sess.compactView) : (useDisk ? Boolean(persistedMem.compactView) : false),
+      scrollTop: canReuse ? (Number(sess.scrollTop) || 0) : (useDisk ? (Number(persistedMem.scrollTop) || 0) : 0),
+      canReuse,
+      shouldAutoRestoreRun: Boolean(useDisk && nextQuery.trim())
     };
   }
 
-  let initialLoaded = loadKindState(activeKind, {
+  const initialLoaded = loadKindState(activeKind, {
     overrideQuery: cleanInitial,
-    forceAll: Boolean(searchAll)
+    forceAll: Boolean(searchAll),
+    persistedMem: savedMem
   });
 
   let queryText = initialLoaded.queryText;
@@ -215,6 +243,7 @@ export function openUnifiedSearchModal({
   let selectedGroupVal = initialLoaded.selectedGroupVal;
   let refineQuery = initialLoaded.refineQuery;
   let compactView = initialLoaded.compactView;
+  let pendingRestoreScroll = initialLoaded.scrollTop || 0;
   let selectionMode = false;
   const checkedKeys = new Set();
   let focusedIdx = searchResult && searchResult.items && searchResult.items.length ? 0 : -1;
@@ -223,6 +252,7 @@ export function openUnifiedSearchModal({
   let statusText = '';
   let errorText = '';
   let activeController = null;
+  let closed = false;
 
   function abortOngoing() {
     if (activeController) {
@@ -234,24 +264,37 @@ export function openUnifiedSearchModal({
   let keyHandler = null;
 
   function cleanupAndClose() {
+    if (closed) return;
+    closed = true;
     abortOngoing();
     persistSessionSnapshot();
     if (keyHandler) {
       window.removeEventListener('keydown', keyHandler);
       keyHandler = null;
     }
+    root.classList.remove('is-ws-docked');
+    if (activeSearchModalClose === cleanupAndClose) {
+      activeSearchModalClose = null;
+    }
     closeModal();
   }
 
+  activeSearchModalClose = cleanupAndClose;
+
   keyHandler = (ev) => {
     if (ev.key === 'Escape') {
-      cleanupAndClose();
+      if (auxDrawerMode) {
+        auxDrawerMode = '';
+        renderAuxDrawer();
+      } else if (!docked) {
+        cleanupAndClose();
+      }
     }
   };
   window.addEventListener('keydown', keyHandler);
 
   function isAlive() {
-    return Boolean(document.getElementById('ms-search-backdrop'));
+    return !closed && Boolean(document.getElementById('ms-search-backdrop'));
   }
 
   function getKindModules() {
@@ -274,6 +317,8 @@ export function openUnifiedSearchModal({
   }
 
   function persistSessionSnapshot() {
+    const scrollEl = document.getElementById('ms-results-scroll');
+    const curScroll = scrollEl ? Math.round(scrollEl.scrollTop) : pendingRestoreScroll;
     sessionByKind[activeKind] = {
       query: queryText,
       targetVal,
@@ -282,8 +327,21 @@ export function openUnifiedSearchModal({
       selectedGroupVal,
       refineQuery,
       compactView,
-      filtersCollapsed
+      filtersCollapsed,
+      scrollTop: curScroll
     };
+    patchWorkspaceState('search', {
+      kind: activeKind,
+      query: queryText,
+      searchAll: targetVal === ALL_MODULES_VALUE,
+      targetVal,
+      groupMode,
+      selectedGroupVal,
+      refineQuery,
+      compactView,
+      filtersCollapsed,
+      scrollTop: curScroll
+    });
   }
 
   function getItemKey(item) {
@@ -354,8 +412,10 @@ export function openUnifiedSearchModal({
     selectedGroupVal = loaded.selectedGroupVal;
     refineQuery = loaded.refineQuery;
     compactView = loaded.compactView;
+    pendingRestoreScroll = loaded.scrollTop || 0;
     focusedIdx = searchResult && searchResult.items && searchResult.items.length ? 0 : -1;
 
+    persistSessionSnapshot();
     syncQueryBarUi();
     renderKindTabs();
     renderFiltersPanel();
@@ -365,7 +425,8 @@ export function openUnifiedSearchModal({
     renderResults({ resetList: true });
 
     const scrollEl = document.getElementById('ms-results-scroll');
-    if (scrollEl) scrollEl.scrollTop = 0;
+    if (scrollEl) scrollEl.scrollTop = pendingRestoreScroll;
+    pendingRestoreScroll = 0;
   }
 
   function syncQueryBarUi() {
@@ -560,6 +621,7 @@ export function openUnifiedSearchModal({
         focusedIdx = -1;
         checkedKeys.clear();
         sessionByKind[activeKind] = createEmptySession();
+        persistSessionSnapshot();
         auxDrawerMode = '';
         renderAuxDrawer();
         renderGroupBar();
@@ -681,7 +743,16 @@ export function openUnifiedSearchModal({
       selBtn.disabled = !hasItems;
     }
     if (cancelBtn) {
-      cancelBtn.textContent = isSearching ? 'Parar' : 'Cancelar';
+      if (isSearching) {
+        cancelBtn.textContent = 'Parar';
+        cancelBtn.disabled = false;
+      } else if (docked) {
+        cancelBtn.textContent = 'Limpar';
+        cancelBtn.disabled = !searchResult && !queryText.trim();
+      } else {
+        cancelBtn.textContent = 'Cancelar';
+        cancelBtn.disabled = false;
+      }
     }
   }
 
@@ -833,6 +904,15 @@ export function openUnifiedSearchModal({
 
       bindResultsListEvents();
       updateMoreButton(filtered);
+
+      if (pendingRestoreScroll > 0) {
+        const targetY = pendingRestoreScroll;
+        pendingRestoreScroll = 0;
+        window.requestAnimationFrame(() => {
+          const scrollEl = document.getElementById('ms-results-scroll');
+          if (scrollEl) scrollEl.scrollTop = targetY;
+        });
+      }
     } else {
       const listEl = document.getElementById('ms-results-list');
       if (!listEl) return;
@@ -1059,7 +1139,7 @@ export function openUnifiedSearchModal({
     const meta = SEARCH_KIND_META[activeKind];
 
     root.innerHTML = `
-      <div class="ms-search-backdrop" id="ms-search-backdrop" role="dialog" aria-modal="true" aria-label="Pesquisa Unificada" data-bref-skip="1">
+      <div class="ms-search-backdrop" id="ms-search-backdrop" role="dialog" aria-modal="${docked ? 'false' : 'true'}" aria-label="Pesquisa Unificada" data-bref-skip="1">
         <header class="ms-search-header">
           <button type="button" class="ms-header-btn" id="ms-btn-close" aria-label="Fechar pesquisa" title="Voltar">
             <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -1176,6 +1256,7 @@ export function openUnifiedSearchModal({
     `;
 
     root.classList.add('is-open');
+    root.classList.toggle('is-ws-docked', Boolean(docked));
     root.setAttribute('aria-hidden', 'false');
     bindShellEvents();
   }
@@ -1200,6 +1281,7 @@ export function openUnifiedSearchModal({
     qInput?.addEventListener('input', () => {
       queryText = qInput.value || '';
       clearX?.classList.toggle('hidden', !queryText.length);
+      persistSessionSnapshot();
     });
 
     clearX?.addEventListener('click', () => {
@@ -1209,6 +1291,8 @@ export function openUnifiedSearchModal({
         qInput.focus();
       }
       clearX.classList.add('hidden');
+      persistSessionSnapshot();
+      syncBottomBarState();
     });
 
     document.getElementById('ms-btn-history')?.addEventListener('click', () => {
@@ -1289,6 +1373,18 @@ export function openUnifiedSearchModal({
         statusText = 'Pesquisa cancelada.';
         renderGroupBar();
         renderResults({ resetList: true });
+      } else if (docked) {
+        queryText = '';
+        searchResult = null;
+        selectedGroupVal = '';
+        refineQuery = '';
+        focusedIdx = -1;
+        checkedKeys.clear();
+        sessionByKind[activeKind] = createEmptySession();
+        persistSessionSnapshot();
+        syncQueryBarUi();
+        renderGroupBar();
+        renderResults({ resetList: true });
       } else {
         cleanupAndClose();
       }
@@ -1320,17 +1416,20 @@ export function openUnifiedSearchModal({
 
     const scrollEl = document.getElementById('ms-results-scroll');
     scrollEl?.addEventListener('scroll', () => {
-      if (isSearching || !searchResult) return;
-      const filtered = getFilteredItems();
-      if (renderedCount >= filtered.length) return;
-      const rem = scrollEl.scrollHeight - scrollEl.scrollTop - scrollEl.clientHeight;
-      if (rem < 260) {
-        renderResults({ resetList: false });
+      if (!isSearching && searchResult) {
+        persistSessionSnapshot();
+        const filtered = getFilteredItems();
+        if (renderedCount < filtered.length) {
+          const rem = scrollEl.scrollHeight - scrollEl.scrollTop - scrollEl.clientHeight;
+          if (rem < 260) {
+            renderResults({ resetList: false });
+          }
+        }
       }
-    });
+    }, { passive: true });
   }
 
-  async function runSearch() {
+  async function runSearch({ preserveFiltersAndScroll = false } = {}) {
     const clean = String(queryText || '').trim();
     if (!clean) {
       eventBus.emit(EVENTS.TOAST, 'Digite uma palavra, frase ou código Strong.');
@@ -1360,8 +1459,11 @@ export function openUnifiedSearchModal({
     const controller = new AbortController();
     activeController = controller;
 
-    selectedGroupVal = '';
-    refineQuery = '';
+    if (!preserveFiltersAndScroll) {
+      selectedGroupVal = '';
+      refineQuery = '';
+      pendingRestoreScroll = 0;
+    }
     checkedKeys.clear();
     focusedIdx = -1;
     errorText = '';
@@ -1488,7 +1590,7 @@ export function openUnifiedSearchModal({
         ? ''
         : `Nenhum resultado encontrado para "${clean}" com os filtros selecionados.`;
 
-      if (res.items.length > 0 && window.innerHeight < 760) {
+      if (!preserveFiltersAndScroll && res.items.length > 0 && window.innerHeight < 760) {
         filtersCollapsed = true;
       }
 
@@ -1497,8 +1599,10 @@ export function openUnifiedSearchModal({
       renderGroupBar();
       renderResults({ resetList: true });
 
-      const scrollEl = document.getElementById('ms-results-scroll');
-      if (scrollEl) scrollEl.scrollTop = 0;
+      if (!preserveFiltersAndScroll) {
+        const scrollEl = document.getElementById('ms-results-scroll');
+        if (scrollEl) scrollEl.scrollTop = 0;
+      }
     } catch (err) {
       if (controller.signal.aborted || !isAlive()) return;
       const msg = err && err.message ? err.message : 'Erro ao executar pesquisa.';
@@ -1522,10 +1626,13 @@ export function openUnifiedSearchModal({
   renderAuxDrawer();
   renderGroupBar();
   renderResults({ resetList: true });
+  persistSessionSnapshot();
 
   if (autoRun && queryText.trim()) {
     runSearch();
-  } else if (!initialLoaded.canReuse) {
+  } else if (initialLoaded.shouldAutoRestoreRun) {
+    runSearch({ preserveFiltersAndScroll: true });
+  } else if (!initialLoaded.canReuse && !docked) {
     window.requestAnimationFrame(() => {
       document.getElementById('ms-query-input')?.focus();
     });
