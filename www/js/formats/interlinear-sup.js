@@ -1,7 +1,9 @@
 const RE_HEBREW = /[\u0590-\u05FF\u0700-\u074F]/;
 const RE_ANCIENT = /[\u0590-\u05FF\u0700-\u074F\u0370-\u03FF\u1F00-\u1FFF]/;
 const RE_SUP_FONT = /<sup\b[^>]*>\s*<font\b[^>]*>/i;
+const RE_SUP_PLAIN_GLOSS = /<sup\b[^>]*>(?:(?!<\/sup>)[\s\S])*?[A-Za-z\u00C0-\u024F]{2,}(?:(?!<\/sup>)[\s\S])*?<\/sup>/i;
 const RE_PUNCT_ONLY = /^[\u05BE\u05C0\u05C3׃־.,;:!?()[\]{}·•]+$/;
+const RE_TIGHT_PUNCT = /^[.,;:!?·•)\]}]+$/;
 const RE_GRAY_COLOR = /gray|grey|silver|brown|maroon|olive/i;
 
 function escapeHtml(str) {
@@ -24,7 +26,12 @@ function extractControlTokens(str) {
   const strongs = [];
   const morphs = [];
   const lemmas = [];
+  const footnotes = [];
   const cleaned = String(str || '')
+    .replace(/\u0001(\d+)\u0001/g, (tok) => {
+      pushUnique(footnotes, tok);
+      return ' ';
+    })
     .replace(/\u0003(\d+)\u0003/g, (tok) => {
       pushUnique(strongs, tok);
       return ' ';
@@ -38,21 +45,26 @@ function extractControlTokens(str) {
       return ' ';
     });
 
-  return { cleaned: cleanText(cleaned), strongs, morphs, lemmas };
+  return { cleaned: cleanText(cleaned), strongs, morphs, lemmas, footnotes };
 }
 
 export function isSupFontInterlinear(rawHtml) {
   const s = String(rawHtml || '');
-  return RE_SUP_FONT.test(s) && RE_ANCIENT.test(s);
+  if (!RE_ANCIENT.test(s)) return false;
+  if (RE_SUP_FONT.test(s)) return true;
+  return RE_SUP_PLAIN_GLOSS.test(s);
 }
 
 function absorbTokens(item, ext) {
   for (const s of ext.strongs) pushUnique(item.strong, s);
   for (const m of ext.morphs) pushUnique(item.morph, m);
   for (const l of ext.lemmas) pushUnique(item.lemma, l);
+  if (ext.footnotes) {
+    for (const f of ext.footnotes) pushUnique(item.footnotes, f);
+  }
 }
 
-function appendSupData(item, supEl) {
+function appendSupData(item, supEl, isPlainSupMode = false) {
   const fonts = Array.from(supEl.querySelectorAll('font'));
 
   if (fonts.length) {
@@ -74,6 +86,11 @@ function appendSupData(item, supEl) {
   absorbTokens(item, ext);
   if (!ext.cleaned) return;
 
+  if (isPlainSupMode) {
+    item.gloss.push(ext.cleaned);
+    return;
+  }
+
   if (!item.translit.length) {
     item.translit.push(ext.cleaned);
   } else {
@@ -89,6 +106,8 @@ export function formatSupFontInterlinear(rawHtml, verseNum = null, options = {})
   const showLemma = options.showLemma !== false;
   const showTranslit = options.showTranslit !== false;
   const showGloss = options.showGloss !== false;
+  const showFootnotes = options.showFootnotes !== false;
+  const isPlainSupMode = !RE_SUP_FONT.test(String(rawHtml || ''));
 
   const doc = new DOMParser().parseFromString(`<div>${rawHtml}</div>`, 'text/html');
   const root = doc.body && doc.body.firstElementChild;
@@ -102,14 +121,82 @@ export function formatSupFontInterlinear(rawHtml, verseNum = null, options = {})
     strong: [],
     morph: [],
     lemma: [],
+    footnotes: [],
     translit: [],
     gloss: []
   });
 
+  const consumePlainSupTextNode = (rawText) => {
+    const tokenRe = /(\u0001\d+\u0001|\u0003\d+\u0003|\u0004\d+\u0004|\u0005\d+\u0005|[^\s\u0001\u0003\u0004\u0005]+)/g;
+    let m;
+
+    while ((m = tokenRe.exec(rawText)) !== null) {
+      const tok = m[1];
+      if (!tok) continue;
+
+      if (tok.startsWith('\u0003')) {
+        if (!current) {
+          current = createItem('');
+          items.push(current);
+        }
+        pushUnique(current.strong, tok);
+        continue;
+      }
+
+      if (tok.startsWith('\u0004')) {
+        if (!current) {
+          current = createItem('');
+          items.push(current);
+        }
+        pushUnique(current.morph, tok);
+        continue;
+      }
+
+      if (tok.startsWith('\u0005')) {
+        if (!current) {
+          current = createItem('');
+          items.push(current);
+        }
+        pushUnique(current.lemma, tok);
+        continue;
+      }
+
+      if (tok.startsWith('\u0001')) {
+        if (!current) {
+          current = createItem('');
+          items.push(current);
+        }
+        pushUnique(current.footnotes, tok);
+        continue;
+      }
+
+      if (RE_PUNCT_ONLY.test(tok) && current) {
+        current.orig = RE_TIGHT_PUNCT.test(tok)
+          ? `${current.orig}${tok}`
+          : `${current.orig} ${tok}`.trim();
+        continue;
+      }
+
+      current = createItem(tok);
+      items.push(current);
+    }
+  };
+
   for (const node of Array.from(root.childNodes)) {
     if (node.nodeType === 3) {
+      if (isPlainSupMode) {
+        consumePlainSupTextNode(node.textContent || '');
+        continue;
+      }
+
       const ext = extractControlTokens(node.textContent);
-      if (!ext.cleaned && !ext.strongs.length && !ext.morphs.length && !ext.lemmas.length) {
+      if (
+        !ext.cleaned &&
+        !ext.strongs.length &&
+        !ext.morphs.length &&
+        !ext.lemmas.length &&
+        !ext.footnotes.length
+      ) {
         continue;
       }
 
@@ -145,17 +232,28 @@ export function formatSupFontInterlinear(rawHtml, verseNum = null, options = {})
         current = createItem('');
         items.push(current);
       }
-      appendSupData(current, node);
+      appendSupData(current, node, isPlainSupMode);
       continue;
     }
 
     if (tag === 'FONT' && current) {
-      appendSupData(current, node);
+      appendSupData(current, node, isPlainSupMode);
+      continue;
+    }
+
+    if (isPlainSupMode) {
+      consumePlainSupTextNode(node.textContent || '');
       continue;
     }
 
     const ext = extractControlTokens(node.textContent);
-    if (!ext.cleaned && !ext.strongs.length && !ext.morphs.length && !ext.lemmas.length) {
+    if (
+      !ext.cleaned &&
+      !ext.strongs.length &&
+      !ext.morphs.length &&
+      !ext.lemmas.length &&
+      !ext.footnotes.length
+    ) {
       continue;
     }
     current = createItem(ext.cleaned);
@@ -164,7 +262,13 @@ export function formatSupFontInterlinear(rawHtml, verseNum = null, options = {})
   }
 
   const validItems = items.filter(
-    (it) => it.orig || it.strong.length || it.morph.length || it.lemma.length || it.translit.length || it.gloss.length
+    (it) =>
+      it.orig ||
+      it.strong.length ||
+      it.morph.length ||
+      it.lemma.length ||
+      it.translit.length ||
+      it.gloss.length
   );
   if (!validItems.length) return '';
 
@@ -178,10 +282,11 @@ export function formatSupFontInterlinear(rawHtml, verseNum = null, options = {})
   for (const it of validItems) {
     const lines = [];
     const origDir = RE_HEBREW.test(it.orig) ? ' dir="rtl"' : '';
+    const fnHtml = showFootnotes && it.footnotes.length ? it.footnotes.join('') : '';
     lines.push(
       it.orig
-        ? `<span class="il-orig"${origDir}>${escapeHtml(it.orig)}</span>`
-        : '<span class="il-orig il-orig-empty">&middot;</span>'
+        ? `<span class="il-orig"${origDir}>${escapeHtml(it.orig)}${fnHtml}</span>`
+        : `<span class="il-orig il-orig-empty">&middot;${fnHtml}</span>`
     );
 
     const morphList = showMorph ? it.morph : [];
