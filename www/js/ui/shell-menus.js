@@ -905,7 +905,7 @@ export async function openModuleDropdown({
 }
 
 export function openOverflowDropdown({ anchorEl, onOpenSettings, onOpenLogs } = {}) {
-  const pop = createAnchoredPopover({ anchorEl, align: 'right', width: 256 });
+  const pop = createAnchoredPopover({ anchorEl, align: 'right', width: 276 });
 
   function render() {
     const prefs = store.getPrefs();
@@ -916,6 +916,17 @@ export function openOverflowDropdown({ anchorEl, onOpenSettings, onOpenLogs } = 
       { id: 'sepia', label: 'Sépia' },
       { id: 'dark', label: 'Noturno' }
     ];
+
+    const toggleRow = (key, label, defaultTrue = false) => {
+      const active = defaultTrue ? prefs[key] !== false : Boolean(prefs[key]);
+      return `
+        <div class="ms-dropdown-row">
+          <button type="button" class="ms-dropdown-btn" data-ov-toggle="${key}" data-ov-def="${defaultTrue ? '1' : '0'}">
+            <span class="ms-dropdown-title">${active ? '&#10003; ' : ''}${escapeHtml(label)}</span>
+          </button>
+        </div>
+      `;
+    };
 
     pop.panel.innerHTML = `
       <div class="ms-popover-list">
@@ -944,21 +955,18 @@ export function openOverflowDropdown({ anchorEl, onOpenSettings, onOpenLogs } = 
           </div>
         </div>
 
-        <div class="ms-dropdown-row">
-          <button type="button" class="ms-dropdown-btn" data-ov-toggle="showStrongs">
-            <span class="ms-dropdown-title">${prefs.showStrongs ? '&#10003; ' : ''}Códigos Strong</span>
-          </button>
-        </div>
-        <div class="ms-dropdown-row">
-          <button type="button" class="ms-dropdown-btn" data-ov-toggle="showMorph">
-            <span class="ms-dropdown-title">${prefs.showMorph ? '&#10003; ' : ''}Morfologia</span>
-          </button>
-        </div>
-        <div class="ms-dropdown-row">
-          <button type="button" class="ms-dropdown-btn" data-ov-toggle="justifyText">
-            <span class="ms-dropdown-title">${prefs.justifyText ? '&#10003; ' : ''}Texto justificado</span>
-          </button>
-        </div>
+        <div class="ms-drawer-sep"></div>
+        <div class="ms-drawer-section-label">Informações nas palavras</div>
+        ${toggleRow('showStrongs', 'Códigos Strong', false)}
+        ${toggleRow('showMorph', 'Morfologia', false)}
+        ${toggleRow('showLemma', 'Lema / Raiz', true)}
+        ${toggleRow('showTranslit', 'Transliteração / Fonética', true)}
+        ${toggleRow('showGloss', 'Tradução / Glosa', true)}
+        ${toggleRow('showLexCodes', 'Outros códigos (LN, BDB, TWOT, GK, Freq.)', true)}
+        ${toggleRow('showFootnotes', 'Notas de rodapé', true)}
+
+        <div class="ms-drawer-sep"></div>
+        ${toggleRow('justifyText', 'Texto justificado', false)}
 
         <div class="ms-drawer-sep"></div>
         <div class="ms-dropdown-row">
@@ -1001,8 +1009,10 @@ export function openOverflowDropdown({ anchorEl, onOpenSettings, onOpenLogs } = 
     pop.panel.querySelectorAll('[data-ov-toggle]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const key = btn.getAttribute('data-ov-toggle');
+        const defTrue = btn.getAttribute('data-ov-def') === '1';
         const cur = store.getPrefs();
-        store.updatePrefs({ [key]: !cur[key] });
+        const curVal = defTrue ? cur[key] !== false : Boolean(cur[key]);
+        store.updatePrefs({ [key]: !curVal });
         render();
       });
     });
