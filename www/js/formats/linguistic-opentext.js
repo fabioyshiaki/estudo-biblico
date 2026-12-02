@@ -235,7 +235,15 @@ const OPENTEXT_CSS = `
   text-align: center;
 }
 
-.verse-text .ot-word-top {
+.verse-text .ot-word.is-unboxed,
+.verse-text .ot-word.is-plain {
+  min-width: 0;
+  padding: 2px 4px;
+  background: transparent;
+  border-color: transparent;
+}
+
+.verse-text .ot-word-meta {
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
@@ -245,9 +253,9 @@ const OPENTEXT_CSS = `
   line-height: 1.2;
 }
 
-.verse-text .ot-word-top .v-fn-btn,
-.verse-text .ot-word-top .v-fn-btn.v-fn-chip,
-.verse-text .ot-word-top .ot-word-id {
+.verse-text .ot-word-meta .v-fn-btn,
+.verse-text .ot-word-meta .v-fn-btn.v-fn-chip,
+.verse-text .ot-word-meta .ot-word-id {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -270,11 +278,32 @@ const OPENTEXT_CSS = `
 
 .verse-text .ot-greek {
   display: block;
-  margin-top: 1px;
   font-size: 1.02em;
-  font-weight: 500;
+  font-weight: 600;
   line-height: 1.32;
   color: var(--text-main);
+}
+
+.verse-text .ot-word.is-boxed .ot-greek {
+  width: 100%;
+  padding-bottom: 3px;
+  margin-bottom: 1px;
+  border-bottom: 1px dashed var(--ot-word-border);
+}
+
+.verse-text .ot-morph-tag {
+  font-family: var(--font-ui);
+  font-size: 0.66em;
+  font-weight: 600;
+  line-height: 1.22;
+  color: var(--ot-role-comp);
+}
+
+.verse-text .ot-strong-tag {
+  margin: 0;
+  padding: 1px 5px;
+  font-size: 0.64em;
+  line-height: 1.28;
 }
 
 .verse-text .ot-translit {
@@ -329,6 +358,17 @@ function normalizeAscii(str) {
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase();
+}
+
+function normalizeDisplayOptions(options = {}) {
+  return {
+    showStrongs: options.showStrongs !== undefined ? Boolean(options.showStrongs) : true,
+    showMorph: options.showMorph !== undefined ? Boolean(options.showMorph) : true,
+    showTranslit: options.showTranslit !== false,
+    showGloss: options.showGloss !== false,
+    showLexCodes: options.showLexCodes !== false,
+    showFootnotes: options.showFootnotes !== false
+  };
 }
 
 export function isOpenTextLinguisticHtml(rawText) {
@@ -399,7 +439,7 @@ function parseWwMetadata(wwRaw, langPrefix = 'G') {
 function parseWordNode(wordEl, ctx) {
   const inner = getDirectOtContainer(wordEl, 'w');
   const rawFull = String(inner.textContent || '');
-  const fnTokens = rawFull.match(/\u0001\d+\u0001/g) || [];
+  const fnTokens = ctx.opts.showFootnotes ? (rawFull.match(/\u0001\d+\u0001/g) || []) : [];
 
   const hlEl = inner.querySelector('hl');
   let wordLabel = hlEl ? cleanText(hlEl.textContent) : '';
@@ -433,7 +473,6 @@ function parseWordNode(wordEl, ctx) {
   const glossEl = inner.querySelector('pt, t');
   let gloss = glossEl ? cleanText(glossEl.textContent) : '';
 
-  // Extrai eventuais linhas soltas restantes (compatível com variações do módulo)
   const clone = inner.cloneNode(true);
   clone.querySelectorAll('hl, n, a, t, pt, [data-ot="tr"], [data-ot="grk"]').forEach((n) => n.remove());
   const extraLines = extractLinesFromNode(clone);
@@ -450,10 +489,19 @@ function parseWordNode(wordEl, ctx) {
     }
   }
 
-  // Converte <hl>w1</hl> + metadados WW(...) em botão clicável de nota com Strong e Morfologia
-  if (!fnTokens.length && wordLabel && (strongCode || morphCode) && ctx.footnotes && ctx.footnoteLabels) {
+  // Converte <hl>w1</hl> + metadados WW(...) em botão clicável de nota somente quando notas estiverem ativas
+  const visibleStrongForNote = ctx.opts.showStrongs ? strongCode : '';
+  const visibleMorphForNote = ctx.opts.showMorph ? morphCode : '';
+  if (
+    ctx.opts.showFootnotes &&
+    !fnTokens.length &&
+    wordLabel &&
+    (visibleStrongForNote || visibleMorphForNote) &&
+    ctx.footnotes &&
+    ctx.footnoteLabels
+  ) {
     const noteLines = [];
-    const headerLex = [strongCode, morphCode].filter(Boolean).join(' · ');
+    const headerLex = [visibleStrongForNote, visibleMorphForNote].filter(Boolean).join(' · ');
     if (headerLex) noteLines.push(`[ ${headerLex} ]`);
     if (greek) noteLines.push(`Palavra: ${greek}`);
     if (func) noteLines.push(`Função: ${func}`);
@@ -502,7 +550,6 @@ function parseGroupNode(wgEl, ctx) {
     Boolean(getOtNodeType(ch))
   );
 
-  // Grupo somente-rótulo (cabeçalho do grupo pai)
   if (!otChildren.length) {
     return {
       kind: 'label',
@@ -592,59 +639,75 @@ function parseClauseNode(clEl, ctx) {
   };
 }
 
-function renderWord(node) {
-  const topParts = [];
-  if (node.fnTokens.length) {
-    topParts.push(node.fnTokens.join(''));
-  } else if (node.wordLabel) {
-    topParts.push(`<span class="ot-word-id">${escapeHtml(node.wordLabel)}</span>`);
-  }
-  if (node.func) {
-    topParts.push(`<span class="ot-word-func">${escapeHtml(node.func)}</span>`);
-  }
-
-  const topHtml = topParts.length
-    ? `<div class="ot-word-top">${topParts.join('')}</div>`
-    : '';
+function renderWord(node, opts) {
   const greekHtml = node.greek
     ? `<span class="ot-greek">${escapeHtml(node.greek)}</span>`
     : '';
-  const translitHtml = node.translit
-    ? `<span class="ot-translit">${escapeHtml(node.translit)}</span>`
-    : '';
-  const glossHtml = node.gloss
-    ? `<span class="ot-gloss">${escapeHtml(node.gloss)}</span>`
-    : '';
 
-  const attrs = [
-    node.strongCode ? `data-strong="${escapeHtml(node.strongCode)}"` : '',
-    node.morphCode ? `data-morph="${escapeHtml(node.morphCode)}"` : ''
-  ].filter(Boolean).join(' ');
+  const extraLines = [];
 
-  return `<div class="ot-word"${attrs ? ` ${attrs}` : ''}>${topHtml}${greekHtml}${translitHtml}${glossHtml}</div>`;
+  if (opts.showMorph && node.morphCode) {
+    extraLines.push(
+      `<span class="v-morph ot-morph-tag" dir="ltr" data-morph="${escapeHtml(node.morphCode)}">${escapeHtml(node.morphCode)}</span>`
+    );
+  }
+
+  if (opts.showStrongs && node.strongCode) {
+    extraLines.push(
+      `<span class="v-strong ot-strong-tag" dir="ltr" data-strong="${escapeHtml(node.strongCode)}">${escapeHtml(node.strongCode)}</span>`
+    );
+  }
+
+  if (opts.showTranslit && node.translit) {
+    extraLines.push(`<span class="ot-translit" dir="ltr">${escapeHtml(node.translit)}</span>`);
+  }
+
+  if (opts.showGloss && node.gloss) {
+    extraLines.push(`<span class="ot-gloss" dir="ltr">${escapeHtml(node.gloss)}</span>`);
+  }
+
+  const metaParts = [];
+  if (opts.showFootnotes && node.fnTokens.length) {
+    metaParts.push(node.fnTokens.join(''));
+  } else if (opts.showLexCodes && node.wordLabel) {
+    metaParts.push(`<span class="ot-word-id">${escapeHtml(node.wordLabel)}</span>`);
+  }
+  if (opts.showLexCodes && node.func) {
+    metaParts.push(`<span class="ot-word-func">${escapeHtml(node.func)}</span>`);
+  }
+  if (metaParts.length) {
+    extraLines.push(`<div class="ot-word-meta" dir="ltr">${metaParts.join('')}</div>`);
+  }
+
+  const extraCount = extraLines.length;
+  const boxCls = extraCount >= 2 ? 'is-boxed' : (extraCount === 1 ? 'is-unboxed' : 'is-plain');
+
+  return `<div class="ot-word ${boxCls}">${greekHtml}${extraLines.join('')}</div>`;
 }
 
-function renderGroup(node, depth = 0) {
+function renderGroup(node, opts, depth = 0) {
   const roleType = classifyRole(node.role);
   const roleAttr = roleType ? ` data-role="${roleType}"` : '';
   const depthCapped = Math.min(depth, 4);
 
   let headHtml = '';
-  if (node.role || node.spanId) {
+  if (node.role || (opts.showLexCodes && node.spanId)) {
     const roleSpan = node.role
       ? `<span class="ot-group-role">${escapeHtml(node.role)}</span>`
       : '';
-    const idSpan = node.spanId
+    const idSpan = (opts.showLexCodes && node.spanId)
       ? `<span class="ot-group-id">${escapeHtml(node.spanId)}</span>`
       : '';
-    headHtml = `<div class="ot-group-head">${roleSpan}${idSpan}</div>`;
+    if (roleSpan || idSpan) {
+      headHtml = `<div class="ot-group-head">${roleSpan}${idSpan}</div>`;
+    }
   }
 
   const bodyHtml = node.items
     .map((item) => {
-      if (item.kind === 'word') return renderWord(item);
-      if (item.kind === 'group') return renderGroup(item, depth + 1);
-      if (item.kind === 'clause') return renderClause(item);
+      if (item.kind === 'word') return renderWord(item, opts);
+      if (item.kind === 'group') return renderGroup(item, opts, depth + 1);
+      if (item.kind === 'clause') return renderClause(item, opts);
       return '';
     })
     .join('');
@@ -657,12 +720,12 @@ function renderGroup(node, depth = 0) {
   );
 }
 
-function renderClause(node) {
+function renderClause(node, opts) {
   const headParts = [];
   if (node.mark) {
     headParts.push(`<span class="ot-clause-mark">${escapeHtml(node.mark)}</span>`);
   }
-  if (node.clauseId) {
+  if (opts.showLexCodes && node.clauseId) {
     headParts.push(`<span class="ot-clause-id">${escapeHtml(node.clauseId)}</span>`);
   }
   if (node.relation) {
@@ -675,9 +738,9 @@ function renderClause(node) {
 
   const bodyHtml = node.items
     .map((item) => {
-      if (item.kind === 'group') return renderGroup(item, 0);
-      if (item.kind === 'word') return renderWord(item);
-      if (item.kind === 'clause') return renderClause(item);
+      if (item.kind === 'group') return renderGroup(item, opts, 0);
+      if (item.kind === 'word') return renderWord(item, opts);
+      if (item.kind === 'clause') return renderClause(item, opts);
       return '';
     })
     .join('');
@@ -692,7 +755,9 @@ export function formatOpenTextHtml(rawHtml, options = {}) {
 
   ensureOpenTextStyles();
 
+  const opts = normalizeDisplayOptions(options);
   const ctx = {
+    opts,
     footnotes: Array.isArray(options.footnotes) ? options.footnotes : null,
     footnoteLabels: Array.isArray(options.footnoteLabels) ? options.footnoteLabels : null
   };
@@ -719,7 +784,7 @@ export function formatOpenTextHtml(rawHtml, options = {}) {
   for (const ch of tpl.content.children) {
     const otType = getOtNodeType(ch);
     if (otType === 'cl') {
-      rendered.push(renderClause(parseClauseNode(ch, ctx)));
+      rendered.push(renderClause(parseClauseNode(ch, ctx), opts));
     } else if (otType === 'wg') {
       const parsed = parseGroupNode(ch, ctx);
       if (parsed.kind !== 'label') looseItems.push(parsed);
@@ -730,13 +795,16 @@ export function formatOpenTextHtml(rawHtml, options = {}) {
 
   if (looseItems.length) {
     rendered.push(
-      renderClause({
-        kind: 'clause',
-        mark: '',
-        clauseId: '',
-        relation: '',
-        items: looseItems
-      })
+      renderClause(
+        {
+          kind: 'clause',
+          mark: '',
+          clauseId: '',
+          relation: '',
+          items: looseItems
+        },
+        opts
+      )
     );
   }
 
