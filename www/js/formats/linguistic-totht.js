@@ -1,4 +1,5 @@
 const RE_HEBREW = /[\u0590-\u05FF\u0700-\u074F]/;
+const RE_GREEK = /[\u0370-\u03FF\u1F00-\u1FFF]/;
 const RE_TOTHT = /<(?:Hb|Gr|Gk)>[\s\S]*?<\/(?:Hb|Gr|Gk)>[\s\S]*?<T>[\s\S]*?<(?:Lemma|Tr)>/i;
 const RE_WORD_ENTRY = /<(Hb|Gr|Gk)>([\s\S]*?)<\/\1>(?:\s*<W>([^<]*)<\/W>)?((?:\s*<WT[^>]+>)*)\s*<T>([\s\S]*?)<\/T>/gi;
 const RE_PUNCT_TR = /^(?:link|verseend|para|section|separate)$/i;
@@ -14,6 +15,16 @@ function escapeHtml(str) {
 
 function cleanText(str) {
   return String(str || '').replace(/\u00A0/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+function normalizeDisplayOptions(options = {}) {
+  return {
+    showStrongs: options.showStrongs !== undefined ? Boolean(options.showStrongs) : true,
+    showMorph: options.showMorph !== undefined ? Boolean(options.showMorph) : true,
+    showLemma: options.showLemma !== false,
+    showGloss: options.showGloss !== false,
+    showLexCodes: options.showLexCodes !== false
+  };
 }
 
 export function isTothtTaggedText(str) {
@@ -132,10 +143,14 @@ function renderLemmas(tInner, trItems) {
     const isPunct = RE_PUNCT_TR.test(pairedTr) || RE_PUNCT_LEMMA.test(it.text);
     const colorCls = isPunct ? 'is-punct' : `tt-c${((it.idx - 1) % 6) + 1}`;
     const isHeb = RE_HEBREW.test(it.text);
+    const isGrk = RE_GREEK.test(it.text);
     const dirAttr = isHeb ? ' dir="rtl"' : ' dir="ltr"';
     const scriptCls = isHeb ? ' is-hebrew' : '';
+    const lookupAttr = (!isPunct && (isHeb || isGrk))
+      ? ` data-lemma-lookup="${escapeHtml(it.text)}"`
+      : '';
 
-    return `<span class="tt-seg ${colorCls}${scriptCls}"${dirAttr}>${escapeHtml(it.text)}</span>`;
+    return `<span class="tt-seg ${colorCls}${scriptCls}"${dirAttr}${lookupAttr}>${escapeHtml(it.text)}</span>`;
   });
 
   return `<div class="tt-lemmas" dir="ltr">${htmlParts.join('<span class="tt-sep">|</span>')}</div>`;
@@ -154,7 +169,8 @@ function renderTranslations(trItems) {
   return `<div class="tt-glosses" dir="ltr">${htmlParts.join('<span class="tt-sep">|</span>')}</div>`;
 }
 
-export function formatTothtHtml(rawHtml, verseNum = null) {
+export function formatTothtHtml(rawHtml, verseNum = null, options = {}) {
+  const opts = normalizeDisplayOptions(options);
   const source = String(rawHtml || '');
   const cards = [];
   let isRtlVerse = false;
@@ -178,19 +194,28 @@ export function formatTothtHtml(rawHtml, verseNum = null) {
     const trMatch = /<Tr>([\s\S]*?)<\/Tr>/i.exec(tInner);
     const trItems = trMatch ? extractIndexedParts(trMatch[1], 'T') : [];
 
+    const morphHtml = opts.showMorph ? renderMorphology(wtBlock) : '';
+    const strongsHtml = opts.showStrongs ? renderStrongs(tInner) : '';
+    const lemmasHtml = opts.showLemma ? renderLemmas(tInner, trItems) : '';
+    const glossesHtml = opts.showGloss ? renderTranslations(trItems) : '';
+
+    const extraCount =
+      (morphHtml ? 1 : 0) +
+      (strongsHtml ? 1 : 0) +
+      (lemmasHtml ? 1 : 0) +
+      (glossesHtml ? 1 : 0);
+
+    const boxCls = extraCount >= 2 ? 'is-boxed' : (extraCount === 1 ? 'is-unboxed' : 'is-plain');
+    const showWordNum = Boolean(wordNum && opts.showLexCodes && extraCount > 0);
+
     const headHtml =
       '<div class="tt-head">' +
         renderOriginalWord(wordInner, isRtlWord) +
-        (wordNum ? `<span class="tt-wnum" dir="ltr">(${escapeHtml(wordNum)})</span>` : '') +
+        (showWordNum ? `<span class="tt-wnum" dir="ltr">(${escapeHtml(wordNum)})</span>` : '') +
       '</div>';
 
-    const morphHtml = renderMorphology(wtBlock);
-    const strongsHtml = renderStrongs(tInner);
-    const lemmasHtml = renderLemmas(tInner, trItems);
-    const glossesHtml = renderTranslations(trItems);
-
     cards.push(
-      '<div class="tt-card">' +
+      `<div class="tt-card ${boxCls}">` +
         headHtml +
         morphHtml +
         strongsHtml +
