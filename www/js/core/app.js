@@ -119,6 +119,11 @@ import {
   closeGeminiStudioModal
 } from '../ui/gemini-studio-modal.js';
 import {
+  openAiQuickAssistant,
+  closeAiQuickAssistant,
+  initAiQuickAssistantBar
+} from '../ui/ai-quick-assistant.js';
+import {
   openPeopleTreeModal,
   closePeopleTreeModal,
   ensurePeopleStyles
@@ -142,7 +147,8 @@ import {
   openLocationPickerModal,
   openFootnoteModal,
   openModalShell,
-  closeModal
+  closeModal,
+  setModalAiQuickHandler
 } from '../ui/nav-modal.js';
 import { openSettingsModal } from '../ui/sources-modal.js';
 import {
@@ -305,6 +311,7 @@ function saveCurrentReaderScroll() {
 }
 
 function closeAllDockedWorkspaces({ keep = '' } = {}) {
+  closeAiQuickAssistant();
   if (keep !== 'exegesis') closeExegesisModal();
   if (keep !== 'maps') closeMapViewerModal();
   if (keep !== 'photos') closePhotoViewerModal();
@@ -323,6 +330,7 @@ function closeAllDockedWorkspaces({ keep = '' } = {}) {
 function openSettingsSafe(opts = {}) {
   closeShellPopover();
   closeWordActionPopover();
+  closeAiQuickAssistant();
   if (MODAL_ROOT_WORKSPACES.has(currentWorkspace)) {
     closeAllDockedWorkspaces();
     markActiveWorkspace(store.getActiveMode());
@@ -331,6 +339,21 @@ function openSettingsSafe(opts = {}) {
     document.getElementById('modal-root')?.classList.remove('is-ws-docked');
   }
   openSettingsModal(opts);
+}
+
+function openQuickAiDialog({ initialTab = '' } = {}) {
+  closeShellPopover();
+  closeWordActionPopover();
+  openAiQuickAssistant({
+    workspaceHint: currentWorkspace,
+    initialTab,
+    onOpenFullAi: () => {
+      closeModal();
+      openGeminiAiDialog({ restoreMemory: true });
+    },
+    onOpenSettings: (opts) => openSettingsSafe(opts || { initialTab: 'gemini' }),
+    onToast: showToast
+  });
 }
 
 function syncJumpBackButton() {
@@ -2186,6 +2209,14 @@ function bindShellEvents() {
     });
   });
 
+  document.getElementById('btn-ai-quick-top')?.addEventListener('click', () => {
+    openQuickAiDialog();
+  });
+
+  window.addEventListener('app:open-ai-quick-assistant', () => {
+    openQuickAiDialog();
+  });
+
   document.getElementById('btn-overflow-menu')?.addEventListener('click', (ev) => {
     closeWordActionPopover();
     openOverflowDropdown({
@@ -2517,6 +2548,20 @@ async function bootstrap() {
   ensureExegesisStyles();
   ensureAllGeoLayersLoaded().catch(() => {});
   ensureAerialPhotosLoaded().catch(() => {});
+
+  setModalAiQuickHandler(() => {
+    openQuickAiDialog();
+  });
+
+  initAiQuickAssistantBar({
+    getWorkspaceHint: () => currentWorkspace,
+    onOpenFullAi: () => {
+      closeModal();
+      openGeminiAiDialog({ restoreMemory: true });
+    },
+    onOpenSettings: (opts) => openSettingsSafe(opts || { initialTab: 'gemini' }),
+    onToast: showToast
+  });
 
   registerGeminiAppBridge({
     navigateToBible: (parsed) => navigateToBibleReference(parsed, { recordHistory: true }),
