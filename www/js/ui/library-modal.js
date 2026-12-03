@@ -7,9 +7,6 @@ import {
   isLibraryReaderAvailable,
   getLibraryPrefs,
   updateLibraryPrefs,
-  buildGroupTree,
-  getDirectChildGroups,
-  splitGroupBreadcrumbs,
   getLibraryStorageRoots,
   listLibraryDirectory,
   importMoonReaderBackup,
@@ -17,6 +14,7 @@ import {
   addSingleLibraryBook,
   removeLibraryFolder,
   getLibrarySummary,
+  getLibraryFacets,
   queryLibraryBooks,
   updateLibraryBookMeta,
   removeLibraryBook,
@@ -30,6 +28,18 @@ import { mountLibraryReader } from './library-reader-view.js';
 import { renderUiIcon } from './ui-icons.js';
 
 const PAGE_SIZE = 60;
+const UI_REV = 2;
+
+const ICON_FILTER_SVG =
+  '<svg class="ui-ic" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
+  'stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<polygon points="3 5 21 5 14 13 14 19 10 21 10 13 3 5"></polygon></svg>';
+
+const ICON_OPEN_BOOK_SVG =
+  '<svg class="ui-ic" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
+  'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<path d="M2 5.5A2.5 2.5 0 0 1 4.5 3H11v17H4.5A2.5 2.5 0 0 0 2 22z"></path>' +
+  '<path d="M22 5.5A2.5 2.5 0 0 0 19.5 3H13v17h6.5A2.5 2.5 0 0 1 22 22z"></path></svg>';
 
 let activeOverlay = null;
 let activeCleanup = null;
@@ -42,11 +52,28 @@ function escapeHtml(str) {
     .replace(/"/g, '&quot;');
 }
 
+function normalizeText(str) {
+  return String(str || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
 function formatBytes(bytes) {
   const num = Number(bytes) || 0;
   if (num < 1024) return `${num} B`;
   if (num < 1024 * 1024) return `${(num / 1024).toFixed(1)} KB`;
   return `${(num / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function shortFolderLabel(path) {
+  const clean = String(path || '').trim();
+  if (!clean) return '';
+  const stripped = clean
+    .replace(/^\/storage\/[^/]+\//i, '')
+    .replace(/^\/sdcard\//i, '');
+  return stripped || clean;
 }
 
 export function ensureLibraryStyles() {
@@ -83,26 +110,44 @@ export async function openLibraryModal({
   closeLibraryModal();
 
   const savedMem = restoreMemory ? getWorkspaceState('library') : null;
+  const hasNewRev = Boolean(savedMem && Number(savedMem.uiRev) === UI_REV);
   const libPrefs = getLibraryPrefs();
 
+  const resolveViewMode = () => {
+    const candidate = hasNewRev ? savedMem.viewMode : libPrefs.viewMode;
+    if (candidate === 'shelf' || candidate === 'grid' || candidate === 'list') {
+      return hasNewRev ? candidate : 'shelf';
+    }
+    return 'shelf';
+  };
+
   const state = {
-    tab: (savedMem && typeof savedMem.tab === 'string' && savedMem.tab) ? savedMem.tab : 'all',
-    categoryPath: (savedMem && typeof savedMem.categoryPath === 'string') ? savedMem.categoryPath : '',
-    includeSubgroups: (savedMem && typeof savedMem.includeSubgroups === 'boolean')
+    tab: (hasNewRev && typeof savedMem.tab === 'string' && savedMem.tab) ? savedMem.tab : 'all',
+    categoryPath: (hasNewRev && typeof savedMem.categoryPath === 'string') ? savedMem.categoryPath : '',
+    author: (hasNewRev && typeof savedMem.author === 'string') ? savedMem.author : '',
+    series: (hasNewRev && typeof savedMem.series === 'string') ? savedMem.series : '',
+    genre: (hasNewRev && typeof savedMem.genre === 'string') ? savedMem.genre : '',
+    folderPath: (hasNewRev && typeof savedMem.folderPath === 'string') ? savedMem.folderPath : '',
+    rating: (hasNewRev && Number(savedMem.rating) > 0) ? Number(savedMem.rating) : 0,
+    includeSubgroups: (hasNewRev && typeof savedMem.includeSubgroups === 'boolean')
       ? savedMem.includeSubgroups
       : (libPrefs.includeSubgroups !== false),
-    format: (savedMem && typeof savedMem.format === 'string' && savedMem.format)
+    format: (hasNewRev && typeof savedMem.format === 'string' && savedMem.format)
       ? savedMem.format
       : (libPrefs.formatFilter || 'all'),
-    sortBy: (savedMem && typeof savedMem.sortBy === 'string' && savedMem.sortBy)
+    sortBy: (hasNewRev && typeof savedMem.sortBy === 'string' && savedMem.sortBy)
       ? savedMem.sortBy
       : (libPrefs.sortBy || 'shelf'),
-    viewMode: (savedMem && (savedMem.viewMode === 'list' || savedMem.viewMode === 'grid'))
-      ? savedMem.viewMode
-      : (libPrefs.viewMode || 'grid'),
-    query: (savedMem && typeof savedMem.query === 'string') ? savedMem.query : '',
-    sidebarOpen: typeof window !== 'undefined' ? window.innerWidth >= 680 : true,
-    expandedGroups: new Set(),
+    viewMode: resolveViewMode(),
+    query: (hasNewRev && typeof savedMem.query === 'string') ? savedMem.query : '',
+    searchOpen: Boolean(hasNewRev && savedMem.query),
+    activeMenu: '',           // '' | 'nav' | 'filter' | 'more'
+    navSection: (hasNewRev && typeof savedMem.navSection === 'string' && savedMem.navSection)
+      ? savedMem.navSection
+      : 'favorites',
+    navRightFilter: '',
+    facetItems: [],
+    facetLoading: false,
     summary: null,
     books: [],
     totalBooksMatched: 0,
@@ -111,27 +156,73 @@ export async function openLibraryModal({
     querySeq: 0,
     activeReaderBook: null,
     activeReaderHandle: null,
-    pendingRestoreScroll: savedMem ? (Number(savedMem.scrollTop) || 0) : 0
+    pendingRestoreScroll: hasNewRev ? (Number(savedMem.scrollTop) || 0) : 0
   };
-
-  // Expande automaticamente ancestrais do subgrupo restaurado da memória
-  if (state.categoryPath) {
-    for (const crumb of splitGroupBreadcrumbs(state.categoryPath)) {
-      state.expandedGroups.add(crumb.path);
-    }
-  }
 
   function persistState(extra = {}) {
     patchWorkspaceState('library', {
+      uiRev: UI_REV,
       tab: state.tab,
       categoryPath: state.categoryPath,
+      author: state.author,
+      series: state.series,
+      genre: state.genre,
+      folderPath: state.folderPath,
+      rating: state.rating,
       includeSubgroups: state.includeSubgroups,
       format: state.format,
       sortBy: state.sortBy,
       viewMode: state.viewMode,
       query: state.query,
+      navSection: state.navSection,
       ...extra
     });
+  }
+
+  function clearPrimaryScope() {
+    state.tab = 'all';
+    state.categoryPath = '';
+    state.author = '';
+    state.series = '';
+    state.genre = '';
+    state.folderPath = '';
+    state.rating = 0;
+  }
+
+  function getTriggerLabel() {
+    if (state.categoryPath) return state.categoryPath;
+    if (state.series) return `Série: ${state.series}`;
+    if (state.author) return state.author;
+    if (state.genre) return state.genre;
+    if (state.folderPath) return shortFolderLabel(state.folderPath);
+    if (state.rating > 0) return `${state.rating} ${state.rating === 1 ? 'estrela' : 'estrelas'}`;
+    if (state.tab === 'reading') return 'Lendo agora';
+    if (state.tab === 'pinned') return 'Fixados no topo';
+    if (state.tab === 'favorites') return 'Favoritos';
+    if (state.tab === 'uncategorized') return 'Sem grupo';
+    return 'Todos os livros';
+  }
+
+  function hasActiveSecondaryFilter() {
+    return (
+      state.format !== 'all' ||
+      state.sortBy !== 'shelf' ||
+      state.tab !== 'all'
+    );
+  }
+
+  function hasAnyFilterChip() {
+    return Boolean(
+      state.categoryPath ||
+      state.author ||
+      state.series ||
+      state.genre ||
+      state.folderPath ||
+      state.rating > 0 ||
+      state.tab !== 'all' ||
+      state.format !== 'all' ||
+      state.query.trim()
+    );
   }
 
   const overlay = document.createElement('div');
@@ -143,77 +234,54 @@ export async function openLibraryModal({
   overlay.innerHTML = `
     <div class="lib-shell">
       <div class="lib-shell" id="lib-organizer-view" data-bref-skip="1" data-ai-no-translate="1">
-        <div class="lib-toolbar">
-          <div class="lib-toolbar-row">
-            <button type="button" class="lib-btn lib-btn--icon" id="lib-btn-sidebar" title="Mostrar ou ocultar grupos e subgrupos" aria-label="Grupos e subgrupos">
-              ${renderUiIcon('folder', { size: 17 })}
+        <div class="lib-topbar" id="lib-topbar">
+          <button type="button" class="lib-nav-trigger" id="lib-nav-trigger" title="Selecionar grupos, subgrupos ou categorias">
+            <span class="lib-nav-trigger-label" id="lib-nav-trigger-label">Todos os livros</span>
+            <span class="lib-nav-trigger-caret">&#9662;</span>
+          </button>
+
+          <div class="lib-topbar-actions">
+            <button type="button" class="lib-icon-btn" id="lib-btn-search-toggle" title="Buscar livros" aria-label="Buscar livros">
+              ${renderUiIcon('search', { size: 18 })}
             </button>
-
-            <div class="lib-search-wrap">
-              <input
-                type="search"
-                class="lib-search-input"
-                id="lib-search-input"
-                placeholder="Buscar por título, autor, arquivo ou grupo..."
-                value="${escapeHtml(state.query)}"
-                autocomplete="off"
-              />
-            </div>
-
-            <button type="button" class="lib-btn lib-btn--soft" id="lib-btn-import-moon" title="Importar organização do backup Moon+ Reader (.zip)">
-              ${renderUiIcon('exportDoc', { size: 16 })}
-              <span>Importar Moon+</span>
+            <button type="button" class="lib-icon-btn" id="lib-btn-filter-menu" title="Filtrar e ordenar" aria-label="Filtrar e ordenar">
+              ${ICON_FILTER_SVG}
+              <span class="lib-filter-dot hidden" id="lib-filter-dot"></span>
             </button>
-
-            <button type="button" class="lib-btn" id="lib-btn-add-folder" title="Adicionar pasta ou livro PDF/EPUB">
-              ${renderUiIcon('plus', { size: 16 })}
-              <span>Pastas</span>
+            <button type="button" class="lib-icon-btn" id="lib-btn-more-menu" title="Mais opções da Biblioteca" aria-label="Mais opções">
+              ${renderUiIcon('more', { size: 19 })}
             </button>
-
-            <button type="button" class="lib-btn" id="lib-btn-view-mode" title="Alternar Grade / Lista">
-              ${state.viewMode === 'list' ? 'Grade' : 'Lista'}
-            </button>
-          </div>
-
-          <div class="lib-toolbar-row" style="justify-content:space-between;">
-            <div class="lib-tabs-bar" id="lib-tabs-bar"></div>
-            <div style="display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;">
-              <select class="lib-select" id="lib-fmt-select" aria-label="Filtrar formato">
-                <option value="all"${state.format === 'all' ? ' selected' : ''}>PDF e EPUB</option>
-                <option value="pdf"${state.format === 'pdf' ? ' selected' : ''}>Somente PDF</option>
-                <option value="epub"${state.format === 'epub' ? ' selected' : ''}>Somente EPUB</option>
-              </select>
-              <select class="lib-select" id="lib-sort-select" aria-label="Ordenar livros">
-                <option value="shelf"${state.sortBy === 'shelf' ? ' selected' : ''}>Ordem da Estante</option>
-                <option value="recent"${state.sortBy === 'recent' ? ' selected' : ''}>Últimos Lidos</option>
-                <option value="title"${state.sortBy === 'title' ? ' selected' : ''}>Título (A–Z)</option>
-                <option value="author"${state.sortBy === 'author' ? ' selected' : ''}>Autor (A–Z)</option>
-                <option value="added"${state.sortBy === 'added' ? ' selected' : ''}>Mais Recentes</option>
-              </select>
-            </div>
           </div>
         </div>
 
-        <div class="lib-workspace">
-          <aside class="lib-sidebar${state.sidebarOpen ? '' : ' is-collapsed'}" id="lib-sidebar">
-            <div class="lib-sidebar-head">
-              <span class="lib-sidebar-title">Grupos e Subgrupos</span>
-              <button type="button" class="lib-btn lib-btn--sm" id="lib-btn-new-group">+ Novo</button>
-            </div>
-            <div class="lib-tree-scroll" id="lib-tree-scroll"></div>
-          </aside>
-
-          <main class="lib-main">
-            <div class="lib-subbar" id="lib-subbar"></div>
-            <div class="lib-shelf-scroll" id="lib-shelf-scroll">
-              <div class="lib-empty-card"><p>Carregando biblioteca...</p></div>
-            </div>
-          </main>
+        <div class="lib-search-bar${state.searchOpen ? '' : ' hidden'}" id="lib-search-bar">
+          <input
+            type="search"
+            class="lib-search-input"
+            id="lib-search-input"
+            placeholder="Buscar por título, autor, arquivo ou grupo..."
+            value="${escapeHtml(state.query)}"
+            autocomplete="off"
+          />
+          <button type="button" class="lib-btn lib-btn--icon lib-btn--sm" id="lib-search-close" title="Fechar busca" aria-label="Fechar busca">
+            ${renderUiIcon('close', { size: 15 })}
+          </button>
         </div>
+
+        <div class="lib-active-filter-bar hidden" id="lib-active-filter-bar"></div>
+
+        <div class="lib-shelf-scroll" id="lib-shelf-scroll">
+          <div class="lib-empty-card"><p>Carregando biblioteca...</p></div>
+        </div>
+
+        <button type="button" class="lib-fab-resume hidden" id="lib-fab-resume" title="Continuar última leitura" aria-label="Continuar última leitura">
+          ${ICON_OPEN_BOOK_SVG}
+        </button>
       </div>
 
       <div class="lib-shell hidden" id="lib-reader-view"></div>
     </div>
+    <div id="lib-menu-host" data-bref-skip="1" data-ai-no-translate="1"></div>
     <div id="lib-dialog-host" data-bref-skip="1" data-ai-no-translate="1"></div>
   `;
 
@@ -222,16 +290,20 @@ export async function openLibraryModal({
 
   const organizerViewEl = overlay.querySelector('#lib-organizer-view');
   const readerViewEl = overlay.querySelector('#lib-reader-view');
-  const dialogHostEl = overlay.querySelector('#lib-dialog-host');
-  const sidebarEl = overlay.querySelector('#lib-sidebar');
-  const treeScrollEl = overlay.querySelector('#lib-tree-scroll');
-  const tabsBarEl = overlay.querySelector('#lib-tabs-bar');
-  const subbarEl = overlay.querySelector('#lib-subbar');
-  const shelfScrollEl = overlay.querySelector('#lib-shelf-scroll');
+  const topbarEl = overlay.querySelector('#lib-topbar');
+  const navTriggerEl = overlay.querySelector('#lib-nav-trigger');
+  const navTriggerLabelEl = overlay.querySelector('#lib-nav-trigger-label');
+  const searchToggleBtn = overlay.querySelector('#lib-btn-search-toggle');
+  const filterMenuBtn = overlay.querySelector('#lib-btn-filter-menu');
+  const filterDotEl = overlay.querySelector('#lib-filter-dot');
+  const moreMenuBtn = overlay.querySelector('#lib-btn-more-menu');
+  const searchBarEl = overlay.querySelector('#lib-search-bar');
   const searchInpEl = overlay.querySelector('#lib-search-input');
-  const fmtSelectEl = overlay.querySelector('#lib-fmt-select');
-  const sortSelectEl = overlay.querySelector('#lib-sort-select');
-  const viewModeBtnEl = overlay.querySelector('#lib-btn-view-mode');
+  const activeFilterBarEl = overlay.querySelector('#lib-active-filter-bar');
+  const shelfScrollEl = overlay.querySelector('#lib-shelf-scroll');
+  const fabResumeEl = overlay.querySelector('#lib-fab-resume');
+  const menuHostEl = overlay.querySelector('#lib-menu-host');
+  const dialogHostEl = overlay.querySelector('#lib-dialog-host');
 
   let searchDebounce = null;
   let coverObserver = null;
@@ -242,6 +314,14 @@ export async function openLibraryModal({
       try { coverObserver.disconnect(); } catch (err) {}
       coverObserver = null;
     }
+  }
+
+  function closeMenus() {
+    state.activeMenu = '';
+    navTriggerEl?.classList.remove('is-open');
+    filterMenuBtn?.classList.remove('is-active');
+    moreMenuBtn?.classList.remove('is-active');
+    if (menuHostEl) menuHostEl.innerHTML = '';
   }
 
   function closeDialog() {
@@ -269,6 +349,10 @@ export async function openLibraryModal({
         closeDialog();
         return;
       }
+      if (state.activeMenu) {
+        closeMenus();
+        return;
+      }
       if (state.activeReaderBook) {
         closeActiveReader();
         refreshAll({ keepScroll: true });
@@ -279,6 +363,7 @@ export async function openLibraryModal({
 
   activeCleanup = () => {
     destroyed = true;
+    closeMenus();
     closeActiveReader();
     disconnectCoverObserver();
     window.removeEventListener('keydown', onKeyDown);
@@ -296,138 +381,396 @@ export async function openLibraryModal({
   }, { passive: true });
 
   // ==========================================================================
-  // RENDERIZAÇÃO DAS ABAS E ÁRVORE DE GRUPOS / SUBGRUPOS
+  // SINCRONIZAÇÃO DA BARRA SUPERIOR, FAIXA DE FILTRO E BOTÃO FLUTUANTE
   // ==========================================================================
 
-  function renderTabsBar() {
-    if (!tabsBarEl) return;
-    const s = state.summary || {};
-    const tabs = [
-      { id: 'all', label: 'Todos', count: s.totalBooks || 0 },
-      { id: 'reading', label: 'Lendo', count: s.readingCount || 0 },
-      { id: 'pinned', label: 'Fixados', count: s.pinnedCount || 0 },
-      { id: 'favorites', label: 'Favoritos', count: s.favCount || 0 },
-      { id: 'uncategorized', label: 'Sem grupo', count: s.uncategorizedCount || 0 }
+  function syncTopChrome() {
+    if (navTriggerLabelEl) {
+      navTriggerLabelEl.textContent = getTriggerLabel();
+    }
+    searchToggleBtn?.classList.toggle('is-active', state.searchOpen);
+    filterDotEl?.classList.toggle('hidden', !hasActiveSecondaryFilter());
+
+    if (activeFilterBarEl) {
+      const showBar = hasAnyFilterChip();
+      activeFilterBarEl.classList.toggle('hidden', !showBar);
+      if (showBar) {
+        const pills = [];
+        if (state.categoryPath) pills.push(`❤️ ${state.categoryPath}`);
+        if (state.series) pills.push(`Série: ${state.series}`);
+        if (state.author) pills.push(`Autor: ${state.author}`);
+        if (state.genre) pills.push(`Gênero: ${state.genre}`);
+        if (state.folderPath) pills.push(`Pasta: ${shortFolderLabel(state.folderPath)}`);
+        if (state.rating > 0) pills.push(`${state.rating}★`);
+        if (state.tab === 'reading') pills.push('Lendo');
+        else if (state.tab === 'pinned') pills.push('Fixados');
+        else if (state.tab === 'favorites') pills.push('Favoritos');
+        else if (state.tab === 'uncategorized') pills.push('Sem grupo');
+        if (state.format !== 'all') pills.push(state.format.toUpperCase());
+        if (state.query.trim()) pills.push(`"${state.query.trim()}"`);
+
+        activeFilterBarEl.innerHTML = `
+          <div class="lib-active-filter-tags">
+            ${pills.map((p) => `<span class="lib-active-pill">${escapeHtml(p)}</span>`).join('')}
+            <span style="color:var(--text-muted);">${state.totalBooksMatched} ${state.totalBooksMatched === 1 ? 'livro' : 'livros'}</span>
+          </div>
+          <button type="button" class="lib-btn lib-btn--sm" id="lib-clear-all-filters">Limpar</button>
+        `;
+        activeFilterBarEl.querySelector('#lib-clear-all-filters')?.addEventListener('click', () => {
+          clearPrimaryScope();
+          state.format = 'all';
+          state.query = '';
+          if (searchInpEl) searchInpEl.value = '';
+          persistState({ scrollTop: 0 });
+          loadBooks({ append: false, resetScroll: true });
+        });
+      }
+    }
+
+    const lastBook = (state.summary && state.summary.lastBook) || null;
+    if (fabResumeEl) {
+      fabResumeEl.classList.toggle('hidden', !lastBook);
+      if (lastBook) {
+        fabResumeEl.title = `Continuar: ${lastBook.title || lastBook.fileName}`;
+      }
+    }
+  }
+
+  // ==========================================================================
+  // MENU SUSPENSO EM DUAS COLUNAS (TODOS OS LIVROS ▾ — ESTILO IMAGEM 5)
+  // ==========================================================================
+
+  function getMenuAnchorTop() {
+    const rect = topbarEl ? topbarEl.getBoundingClientRect() : null;
+    return Math.max(54, Math.round(rect ? rect.bottom + 4 : 108));
+  }
+
+  async function selectNavSection(sectionId) {
+    state.navSection = sectionId;
+    state.navRightFilter = '';
+    persistState();
+
+    if (sectionId === 'favorites') {
+      state.facetLoading = false;
+      state.facetItems = [];
+      renderNavDropdown();
+      return;
+    }
+
+    state.facetLoading = true;
+    state.facetItems = [];
+    renderNavDropdown();
+    try {
+      const items = await getLibraryFacets(sectionId);
+      if (destroyed || state.activeMenu !== 'nav' || state.navSection !== sectionId) return;
+      state.facetItems = items;
+    } catch (err) {
+      state.facetItems = [];
+    } finally {
+      state.facetLoading = false;
+      if (!destroyed && state.activeMenu === 'nav' && state.navSection === sectionId) {
+        renderNavDropdown();
+      }
+    }
+  }
+
+  function renderNavDropdown() {
+    if (!menuHostEl) return;
+    const topPx = getMenuAnchorTop();
+    const s = state.summary || { totalBooks: 0, groups: [] };
+    const filterNorm = normalizeText(state.navRightFilter);
+
+    const leftSections = [
+      { id: 'all', label: 'Todos os livros', hasArrow: false },
+      { id: 'favorites', label: 'Favoritos', hasArrow: true },
+      { id: 'series', label: 'Séries', hasArrow: true },
+      { id: 'authors', label: 'Por autor', hasArrow: true },
+      { id: 'genres', label: 'Por gêneros', hasArrow: true },
+      { id: 'folders', label: 'Pasta', hasArrow: true },
+      { id: 'ratings', label: 'Avaliações', hasArrow: true }
     ];
 
-    tabsBarEl.innerHTML = tabs.map((t) => `
-      <button type="button" class="lib-chip${state.tab === t.id ? ' is-active' : ''}" data-lib-tab="${t.id}">
-        <span>${t.label}</span>
-        <span class="lib-chip-count">(${t.count})</span>
-      </button>
-    `).join('');
-  }
+    let rightRowsHtml = '';
+    if (state.navSection === 'favorites') {
+      const groups = Array.isArray(s.groups) ? s.groups : [];
+      const filtered = filterNorm
+        ? groups.filter((g) => normalizeText(g.path).includes(filterNorm))
+        : groups;
 
-  function renderGroupTreeSidebar() {
-    if (!treeScrollEl) return;
-    const s = state.summary || { totalBooks: 0, uncategorizedCount: 0, groups: [] };
-    const { roots } = buildGroupTree(s.groups || []);
-
-    const rows = [];
-
-    // Item raiz: Todos os livros
-    const isAllSelected = !state.categoryPath && state.tab !== 'uncategorized';
-    rows.push(`
-      <div class="lib-tree-row${isAllSelected ? ' is-active' : ''}">
-        <span class="lib-tree-toggle lib-tree-toggle--empty">&bull;</span>
-        <button type="button" class="lib-tree-btn" data-tree-cat="">
-          <span class="lib-tree-label">Todos os livros</span>
-          <span class="lib-tree-badge">${s.totalBooks || 0}</span>
-        </button>
-      </div>
-    `);
-
-    const renderNode = (node, depth) => {
-      const hasKids = node.children && node.children.length > 0;
-      const isExpanded = state.expandedGroups.has(node.path);
-      const isActive = state.categoryPath === node.path;
-      const padLeft = 6 + (depth * 14);
-
-      rows.push(`
-        <div class="lib-tree-row${isActive ? ' is-active' : ''}" style="padding-left:${padLeft}px;">
-          <button
-            type="button"
-            class="lib-tree-toggle${hasKids ? '' : ' lib-tree-toggle--empty'}"
-            data-tree-toggle="${escapeHtml(node.path)}"
-            aria-label="${isExpanded ? 'Recolher subgrupos' : 'Expandir subgrupos'}"
-          >${hasKids ? (isExpanded ? '&#9662;' : '&#9656;') : '&bull;'}</button>
-          <button type="button" class="lib-tree-btn" data-tree-cat="${escapeHtml(node.path)}" title="${escapeHtml(node.path)}">
-            <span class="lib-tree-label">${escapeHtml(node.name)}</span>
-            <span class="lib-tree-badge">${node.totalCount}</span>
-          </button>
-          <button type="button" class="lib-tree-more" data-tree-manage="${escapeHtml(node.path)}" title="Opções do grupo" aria-label="Opções do grupo">
-            ${renderUiIcon('more', { size: 15 })}
-          </button>
-        </div>
-      `);
-
-      if (hasKids && isExpanded) {
-        for (const child of node.children) {
-          renderNode(child, depth + 1);
-        }
+      if (!groups.length) {
+        rightRowsHtml = `
+          <div style="padding:16px 14px;font-size:13px;color:var(--text-muted);line-height:1.5;">
+            Nenhum grupo/subgrupo encontrado ainda.<br/><br/>
+            Se você importou antes desta atualização, abra o menu <strong>⋮ → Importar Backup Moon+</strong> com a opção <em>Substituir catálogo atual</em> marcada para trazer os seus grupos reais (Favoritos).
+          </div>
+        `;
+      } else if (!filtered.length) {
+        rightRowsHtml = '<div style="padding:14px;font-size:13px;color:var(--text-muted);">Nenhum grupo encontrado para esse filtro.</div>';
+      } else {
+        rightRowsHtml = filtered.map((g) => {
+          const isAct = state.categoryPath === g.path;
+          return `
+            <div class="lib-dd-right-row${isAct ? ' is-active' : ''}">
+              <button type="button" class="lib-dd-right-btn" data-dd-group="${escapeHtml(g.path)}">
+                <span class="lib-dd-right-label">${escapeHtml(g.path)}</span>
+                <span class="lib-dd-right-count">${g.totalCount}</span>
+              </button>
+              <button type="button" class="lib-dd-right-manage" data-dd-manage-group="${escapeHtml(g.path)}" title="Gerenciar grupo" aria-label="Gerenciar grupo">
+                ${renderUiIcon('more', { size: 15 })}
+              </button>
+            </div>
+          `;
+        }).join('');
       }
-    };
+    } else if (state.facetLoading) {
+      rightRowsHtml = '<div style="padding:16px 14px;font-size:13px;color:var(--text-muted);">Carregando lista...</div>';
+    } else {
+      const filtered = filterNorm
+        ? state.facetItems.filter((it) => normalizeText(it.label).includes(filterNorm))
+        : state.facetItems;
 
-    for (const root of roots) {
-      renderNode(root, 0);
+      if (!filtered.length) {
+        rightRowsHtml = '<div style="padding:16px 14px;font-size:13px;color:var(--text-muted);">Nenhum item encontrado nesta categoria.</div>';
+      } else {
+        rightRowsHtml = filtered.slice(0, 400).map((it) => {
+          const isAct =
+            (state.navSection === 'series' && state.series === it.value) ||
+            (state.navSection === 'authors' && state.author === it.value) ||
+            (state.navSection === 'genres' && state.genre === it.value) ||
+            (state.navSection === 'folders' && state.folderPath === it.value) ||
+            (state.navSection === 'ratings' && String(state.rating) === String(it.value));
+
+          return `
+            <div class="lib-dd-right-row${isAct ? ' is-active' : ''}">
+              <button type="button" class="lib-dd-right-btn" data-dd-facet-val="${escapeHtml(it.value)}">
+                <span class="lib-dd-right-label">${escapeHtml(it.label)}</span>
+                <span class="lib-dd-right-count">${it.count}</span>
+              </button>
+            </div>
+          `;
+        }).join('');
+      }
     }
 
-    if ((s.uncategorizedCount || 0) > 0) {
-      rows.push(`
-        <div class="lib-tree-row${state.tab === 'uncategorized' && !state.categoryPath ? ' is-active' : ''}" style="margin-top:6px;border-top:1px solid var(--border);padding-top:8px;">
-          <span class="lib-tree-toggle lib-tree-toggle--empty">&bull;</span>
-          <button type="button" class="lib-tree-btn" data-tree-uncat="1">
-            <span class="lib-tree-label">Sem grupo</span>
-            <span class="lib-tree-badge">${s.uncategorizedCount}</span>
-          </button>
+    menuHostEl.innerHTML = `
+      <div class="lib-menu-backdrop" id="lib-menu-backdrop"></div>
+      <div class="lib-dropdown-panel" style="top:${topPx}px;left:8px;">
+        <div class="lib-dd-left">
+          ${leftSections.map((sec) => {
+            const isAct = sec.id === 'all'
+              ? (!state.categoryPath && !state.series && !state.author && !state.genre && !state.folderPath && !state.rating && state.tab === 'all')
+              : (state.navSection === sec.id);
+            return `
+              <button type="button" class="lib-dd-left-item${isAct ? ' is-active' : ''}" data-dd-sec="${sec.id}">
+                <span>${sec.label}</span>
+                ${sec.hasArrow ? '<span style="font-size:11px;opacity:0.75;">&#9656;</span>' : ''}
+              </button>
+            `;
+          }).join('')}
         </div>
-      `);
-    }
 
-    treeScrollEl.innerHTML = rows.join('');
-  }
-
-  function renderSubbar() {
-    if (!subbarEl) return;
-    const crumbs = splitGroupBreadcrumbs(state.categoryPath);
-    const hasSubgroups = state.categoryPath
-      ? getDirectChildGroups((state.summary && state.summary.groups) || [], state.categoryPath).length > 0
-      : false;
-
-    const crumbsHtml = [
-      `<button type="button" class="lib-crumb-btn" data-crumb-cat="">Biblioteca</button>`,
-      ...crumbs.map((c) => (
-        `<span class="lib-crumb-sep">&rsaquo;</span>` +
-        `<button type="button" class="lib-crumb-btn" data-crumb-cat="${escapeHtml(c.path)}">${escapeHtml(c.name)}</button>`
-      ))
-    ].join('');
-
-    subbarEl.innerHTML = `
-      <div class="lib-breadcrumbs">${crumbsHtml}</div>
-      <div style="display:inline-flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:12.5px;color:var(--text-muted);">
-        ${hasSubgroups ? `
-          <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;color:var(--text-main);font-weight:600;">
-            <input type="checkbox" id="lib-chk-inc-sub" ${state.includeSubgroups ? 'checked' : ''} />
-            <span>Incluir subgrupos</span>
-          </label>
-        ` : ''}
-        <span><strong>${state.totalBooksMatched}</strong> ${state.totalBooksMatched === 1 ? 'livro' : 'livros'}</span>
+        <div class="lib-dd-right">
+          <div class="lib-dd-right-head">
+            <input
+              type="search"
+              class="lib-dd-right-search"
+              id="lib-dd-right-search"
+              placeholder="Filtrar lista..."
+              value="${escapeHtml(state.navRightFilter)}"
+              autocomplete="off"
+            />
+            ${state.navSection === 'favorites' ? '<button type="button" class="lib-btn lib-btn--sm" id="lib-dd-new-group">+ Novo</button>' : ''}
+          </div>
+          <div class="lib-dd-right-list" id="lib-dd-right-list">
+            ${rightRowsHtml}
+          </div>
+        </div>
       </div>
     `;
 
-    subbarEl.querySelectorAll('[data-crumb-cat]').forEach((btn) => {
+    menuHostEl.querySelector('#lib-menu-backdrop')?.addEventListener('click', closeMenus);
+
+    menuHostEl.querySelectorAll('[data-dd-sec]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const nextCat = btn.getAttribute('data-crumb-cat') || '';
-        state.categoryPath = nextCat;
-        if (nextCat && state.tab === 'uncategorized') state.tab = 'all';
+        const secId = btn.getAttribute('data-dd-sec');
+        if (secId === 'all') {
+          clearPrimaryScope();
+          persistState({ scrollTop: 0 });
+          closeMenus();
+          loadBooks({ append: false, resetScroll: true });
+          return;
+        }
+        selectNavSection(secId);
+      });
+    });
+
+    const rightSearchInp = menuHostEl.querySelector('#lib-dd-right-search');
+    rightSearchInp?.addEventListener('input', () => {
+      state.navRightFilter = rightSearchInp.value || '';
+      const pos = rightSearchInp.selectionStart || state.navRightFilter.length;
+      renderNavDropdown();
+      const restored = menuHostEl.querySelector('#lib-dd-right-search');
+      if (restored) {
+        restored.focus();
+        try { restored.setSelectionRange(pos, pos); } catch (err) {}
+      }
+    });
+
+    menuHostEl.querySelector('#lib-dd-new-group')?.addEventListener('click', () => {
+      closeMenus();
+      openCreateGroupDialog(state.categoryPath || '');
+    });
+
+    menuHostEl.querySelectorAll('[data-dd-group]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const gp = btn.getAttribute('data-dd-group') || '';
+        clearPrimaryScope();
+        state.categoryPath = gp;
         persistState({ scrollTop: 0 });
-        renderTabsBar();
-        renderGroupTreeSidebar();
+        closeMenus();
         loadBooks({ append: false, resetScroll: true });
       });
     });
 
-    subbarEl.querySelector('#lib-chk-inc-sub')?.addEventListener('change', (ev) => {
+    menuHostEl.querySelectorAll('[data-dd-manage-group]').forEach((btn) => {
+      btn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        const gp = btn.getAttribute('data-dd-manage-group') || '';
+        closeMenus();
+        if (gp) openManageGroupDialog(gp);
+      });
+    });
+
+    menuHostEl.querySelectorAll('[data-dd-facet-val]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const val = btn.getAttribute('data-dd-facet-val') || '';
+        clearPrimaryScope();
+        if (state.navSection === 'series') state.series = val;
+        else if (state.navSection === 'authors') state.author = val;
+        else if (state.navSection === 'genres') state.genre = val;
+        else if (state.navSection === 'folders') state.folderPath = val;
+        else if (state.navSection === 'ratings') state.rating = Number(val) || 0;
+        persistState({ scrollTop: 0 });
+        closeMenus();
+        loadBooks({ append: false, resetScroll: true });
+      });
+    });
+  }
+
+  function toggleNavDropdown() {
+    if (state.activeMenu === 'nav') {
+      closeMenus();
+      return;
+    }
+    closeMenus();
+    state.activeMenu = 'nav';
+    navTriggerEl?.classList.add('is-open');
+    selectNavSection(state.navSection || 'favorites');
+  }
+
+  // ==========================================================================
+  // POPOVER DE FILTRO E ORDENAÇÃO (FUNIL ⧩)
+  // ==========================================================================
+
+  function renderFilterPopover() {
+    if (!menuHostEl) return;
+    const topPx = getMenuAnchorTop();
+    const s = state.summary || {};
+
+    const tabs = [
+      { id: 'all', label: `Todos (${s.totalBooks || 0})` },
+      { id: 'reading', label: `Lendo (${s.readingCount || 0})` },
+      { id: 'pinned', label: `Fixados (${s.pinnedCount || 0})` },
+      { id: 'uncategorized', label: `Sem grupo (${s.uncategorizedCount || 0})` }
+    ];
+
+    const formats = [
+      { id: 'all', label: 'PDF e EPUB' },
+      { id: 'pdf', label: `PDF (${s.pdfCount || 0})` },
+      { id: 'epub', label: `EPUB (${s.epubCount || 0})` }
+    ];
+
+    const sorts = [
+      { id: 'shelf', label: 'Ordem da Estante (Moon+)' },
+      { id: 'recent', label: 'Últimos Lidos' },
+      { id: 'title', label: 'Título (A–Z)' },
+      { id: 'author', label: 'Autor (A–Z)' },
+      { id: 'added', label: 'Adicionados recentemente' }
+    ];
+
+    menuHostEl.innerHTML = `
+      <div class="lib-menu-backdrop" id="lib-menu-backdrop"></div>
+      <div class="lib-popover-panel" style="top:${topPx}px;right:8px;">
+        <div class="lib-pop-section">Filtro rápido</div>
+        <div class="lib-pop-chips">
+          ${tabs.map((t) => `
+            <button type="button" class="lib-chip${state.tab === t.id ? ' is-active' : ''}" data-flt-tab="${t.id}">
+              ${t.label}
+            </button>
+          `).join('')}
+        </div>
+
+        <div class="lib-pop-sep"></div>
+        <div class="lib-pop-section">Formato</div>
+        <div class="lib-pop-chips">
+          ${formats.map((f) => `
+            <button type="button" class="lib-chip${state.format === f.id ? ' is-active' : ''}" data-flt-fmt="${f.id}">
+              ${f.label}
+            </button>
+          `).join('')}
+        </div>
+
+        <div class="lib-pop-sep"></div>
+        <div class="lib-pop-section">Ordenar por</div>
+        ${sorts.map((so) => `
+          <button type="button" class="lib-pop-item${state.sortBy === so.id ? ' is-active' : ''}" data-flt-sort="${so.id}">
+            <span>${so.label}</span>
+            <span>${state.sortBy === so.id ? '&#10003;' : ''}</span>
+          </button>
+        `).join('')}
+
+        <div class="lib-pop-sep"></div>
+        <label style="display:flex;align-items:center;gap:8px;padding:10px 14px;font-size:13.2px;cursor:pointer;">
+          <input type="checkbox" id="lib-flt-inc-sub" ${state.includeSubgroups ? 'checked' : ''} />
+          <span>Incluir subgrupos ao selecionar grupo</span>
+        </label>
+      </div>
+    `;
+
+    menuHostEl.querySelector('#lib-menu-backdrop')?.addEventListener('click', closeMenus);
+
+    menuHostEl.querySelectorAll('[data-flt-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextTab = btn.getAttribute('data-flt-tab') || 'all';
+        state.tab = nextTab;
+        if (nextTab === 'uncategorized') state.categoryPath = '';
+        persistState({ scrollTop: 0 });
+        renderFilterPopover();
+        loadBooks({ append: false, resetScroll: true });
+      });
+    });
+
+    menuHostEl.querySelectorAll('[data-flt-fmt]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.format = btn.getAttribute('data-flt-fmt') || 'all';
+        updateLibraryPrefs({ formatFilter: state.format });
+        persistState({ scrollTop: 0 });
+        renderFilterPopover();
+        loadBooks({ append: false, resetScroll: true });
+      });
+    });
+
+    menuHostEl.querySelectorAll('[data-flt-sort]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.sortBy = btn.getAttribute('data-flt-sort') || 'shelf';
+        updateLibraryPrefs({ sortBy: state.sortBy });
+        persistState({ scrollTop: 0 });
+        closeMenus();
+        loadBooks({ append: false, resetScroll: true });
+      });
+    });
+
+    menuHostEl.querySelector('#lib-flt-inc-sub')?.addEventListener('change', (ev) => {
       state.includeSubgroups = Boolean(ev.target.checked);
       updateLibraryPrefs({ includeSubgroups: state.includeSubgroups });
       persistState({ scrollTop: 0 });
@@ -435,8 +778,113 @@ export async function openLibraryModal({
     });
   }
 
+  function toggleFilterPopover() {
+    if (state.activeMenu === 'filter') {
+      closeMenus();
+      return;
+    }
+    closeMenus();
+    state.activeMenu = 'filter';
+    filterMenuBtn?.classList.add('is-active');
+    renderFilterPopover();
+  }
+
   // ==========================================================================
-  // RENDERIZAÇÃO DA ESTANTE (GRADE / LISTA + CAPAS SOB DEMANDA)
+  // MENU SUSPENSO DE OPÇÕES GUARDADAS (⋮)
+  // ==========================================================================
+
+  function renderMorePopover() {
+    if (!menuHostEl) return;
+    const topPx = getMenuAnchorTop();
+
+    const views = [
+      { id: 'shelf', label: 'Estante (2 colunas)' },
+      { id: 'grid', label: 'Grade de capas' },
+      { id: 'list', label: 'Lista compacta' }
+    ];
+
+    menuHostEl.innerHTML = `
+      <div class="lib-menu-backdrop" id="lib-menu-backdrop"></div>
+      <div class="lib-popover-panel" style="top:${topPx}px;right:8px;">
+        <div class="lib-pop-section">Visualização</div>
+        ${views.map((v) => `
+          <button type="button" class="lib-pop-item${state.viewMode === v.id ? ' is-active' : ''}" data-more-view="${v.id}">
+            <span>${v.label}</span>
+            <span>${state.viewMode === v.id ? '&#10003;' : ''}</span>
+          </button>
+        `).join('')}
+
+        <div class="lib-pop-sep"></div>
+        <div class="lib-pop-section">Biblioteca e Organização</div>
+        <button type="button" class="lib-pop-item" id="lib-more-import">
+          <span>Importar Backup Moon+ (.zip)</span>
+          <span>${renderUiIcon('exportDoc', { size: 16 })}</span>
+        </button>
+        <button type="button" class="lib-pop-item" id="lib-more-folders">
+          <span>Pastas / Adicionar Livro</span>
+          <span>${renderUiIcon('folder', { size: 16 })}</span>
+        </button>
+        <button type="button" class="lib-pop-item" id="lib-more-new-group">
+          <span>Criar Grupo / Subgrupo</span>
+          <span>${renderUiIcon('plus', { size: 16 })}</span>
+        </button>
+        ${state.categoryPath ? `
+          <button type="button" class="lib-pop-item" id="lib-more-manage-cur-group">
+            <span>Gerenciar "${escapeHtml(state.categoryPath)}"</span>
+            <span>${renderUiIcon('settings', { size: 16 })}</span>
+          </button>
+        ` : ''}
+      </div>
+    `;
+
+    menuHostEl.querySelector('#lib-menu-backdrop')?.addEventListener('click', closeMenus);
+
+    menuHostEl.querySelectorAll('[data-more-view]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextMode = btn.getAttribute('data-more-view') || 'shelf';
+        state.viewMode = nextMode;
+        updateLibraryPrefs({ viewMode: nextMode });
+        persistState();
+        closeMenus();
+        renderShelfContent({ preserveScrollTop: shelfScrollEl ? shelfScrollEl.scrollTop : 0 });
+      });
+    });
+
+    menuHostEl.querySelector('#lib-more-import')?.addEventListener('click', () => {
+      closeMenus();
+      openImportMoonDialog();
+    });
+
+    menuHostEl.querySelector('#lib-more-folders')?.addEventListener('click', () => {
+      closeMenus();
+      openFoldersAndAddDialog();
+    });
+
+    menuHostEl.querySelector('#lib-more-new-group')?.addEventListener('click', () => {
+      closeMenus();
+      openCreateGroupDialog(state.categoryPath || '');
+    });
+
+    menuHostEl.querySelector('#lib-more-manage-cur-group')?.addEventListener('click', () => {
+      const gp = state.categoryPath;
+      closeMenus();
+      if (gp) openManageGroupDialog(gp);
+    });
+  }
+
+  function toggleMorePopover() {
+    if (state.activeMenu === 'more') {
+      closeMenus();
+      return;
+    }
+    closeMenus();
+    state.activeMenu = 'more';
+    moreMenuBtn?.classList.add('is-active');
+    renderMorePopover();
+  }
+
+  // ==========================================================================
+  // RENDERIZAÇÃO DA ESTANTE LIMPA (SOMENTE LIVROS)
   // ==========================================================================
 
   function attachLazyCovers() {
@@ -452,7 +900,8 @@ export async function openLibraryModal({
       const book = state.books[idx];
       if (!book) return;
 
-      getBookCoverDataUrl(book, { maxWidth: state.viewMode === 'list' ? 140 : 220 }).then((dataUrl) => {
+      const reqWidth = state.viewMode === 'list' ? 140 : 210;
+      getBookCoverDataUrl(book, { maxWidth: reqWidth }).then((dataUrl) => {
         if (destroyed || !dataUrl || !el.isConnected) return;
         const img = document.createElement('img');
         img.className = 'lib-book-cover-img';
@@ -472,7 +921,7 @@ export async function openLibraryModal({
             coverObserver?.unobserve(entry.target);
           }
         }
-      }, { root: shelfScrollEl, rootMargin: '160px 0px' });
+      }, { root: shelfScrollEl, rootMargin: '180px 0px' });
 
       for (const el of targets) coverObserver.observe(el);
     } else {
@@ -480,9 +929,50 @@ export async function openLibraryModal({
     }
   }
 
+  function buildShelfCardHtml(b, idx) {
+    const pct = Math.max(0, Math.min(100, Math.round(Number(b.progressPct) || 0)));
+    const groupText = b.categoryPath || '';
+
+    return `
+      <article class="lib-shelf-card">
+        <button type="button" class="lib-shelf-cover-btn" data-open-book-idx="${idx}" data-cover-book-idx="${idx}" title="Abrir ${escapeHtml(b.title)}">
+          <div class="lib-book-cover-placeholder">
+            <span class="lib-cover-ph-title">${escapeHtml(b.title)}</span>
+            <span class="lib-cover-ph-fmt">${escapeHtml(b.format || '')}</span>
+          </div>
+        </button>
+
+        <div class="lib-shelf-info" data-open-book-idx="${idx}">
+          <div class="lib-shelf-top">
+            <div class="lib-shelf-head">
+              <div class="lib-shelf-title">${escapeHtml(b.title)}</div>
+              <button type="button" class="lib-shelf-more" data-edit-book-idx="${idx}" title="Organizar livro" aria-label="Organizar livro">
+                ${renderUiIcon('more', { size: 16 })}
+              </button>
+            </div>
+            ${b.author ? `<div class="lib-shelf-author">${escapeHtml(b.author)}</div>` : ''}
+            ${groupText ? `
+              <div class="lib-shelf-group">
+                <span class="lib-heart-ic" aria-hidden="true">&#10084;</span>
+                <span>${escapeHtml(groupText)}</span>
+              </div>
+            ` : ''}
+          </div>
+
+          <div class="lib-shelf-progress-row">
+            <div class="lib-shelf-progress-bar">
+              <div class="lib-shelf-progress-fill" style="width:${pct}%;"></div>
+            </div>
+            <span class="lib-shelf-progress-pct">${pct}%</span>
+          </div>
+        </div>
+      </article>
+    `;
+  }
+
   function renderShelfContent({ preserveScrollTop = null } = {}) {
     if (!shelfScrollEl) return;
-    renderSubbar();
+    syncTopChrome();
 
     if (!isLibraryReaderAvailable()) {
       shelfScrollEl.innerHTML = `
@@ -494,13 +984,13 @@ export async function openLibraryModal({
       return;
     }
 
-    const s = state.summary || { totalBooks: 0, groups: [] };
+    const s = state.summary || { totalBooks: 0 };
     if ((s.totalBooks || 0) === 0 && !state.loadingBooks) {
       shelfScrollEl.innerHTML = `
         <div class="lib-empty-card">
           <h3>Sua Biblioteca está pronta</h3>
           <p>
-            Importe toda a organização de <strong>grupos, subgrupos, fixados, favoritos e progresso</strong> direto do arquivo de backup <code>.zip</code> do Moon+ Reader, ou escaneie qualquer pasta de PDFs e EPUBs no cartão SD ou memória interna.
+            Importe toda a organização de <strong>grupos, subgrupos, fixados, favoritos e progresso</strong> direto do backup <code>.zip</code> do Moon+ Reader, ou escaneie qualquer pasta de PDFs e EPUBs no cartão SD ou memória interna.
           </p>
           <div class="lib-toolbar-row" style="justify-content:center;margin-top:4px;">
             <button type="button" class="lib-btn lib-btn--primary" id="lib-empty-import">Importar Backup Moon+ (.zip)</button>
@@ -513,100 +1003,42 @@ export async function openLibraryModal({
       return;
     }
 
-    // Cartões de subgrupos diretos (úteis principalmente no celular ou quando o painel lateral está recolhido)
-    const directSubgroups = (!state.query.trim() && state.tab === 'all')
-      ? getDirectChildGroups(s.groups || [], state.categoryPath)
-      : [];
-
-    const subgroupsStripHtml = directSubgroups.length
-      ? `
-        <div class="lib-subgroups-strip">
-          ${directSubgroups.map((g) => `
-            <button type="button" class="lib-subgroup-card" data-open-subgroup="${escapeHtml(g.path)}">
-              ${renderUiIcon('folder', { size: 15 })}
-              <span>${escapeHtml(g.name)}</span>
-              <span class="lib-tree-badge">(${g.totalCount})</span>
-            </button>
-          `).join('')}
-        </div>
-      `
-      : '';
-
     let booksHtml = '';
     if (!state.books.length) {
       booksHtml = state.loadingBooks
         ? '<div class="lib-empty-card"><p>Carregando livros...</p></div>'
         : '<div class="lib-empty-card"><p>Nenhum livro encontrado com os filtros atuais.</p></div>';
+    } else if (state.viewMode === 'grid') {
+      booksHtml = `
+        <div class="lib-grid">
+          ${state.books.map((b, idx) => `
+            <article class="lib-cover-tile">
+              <button type="button" class="lib-cover-tile-btn" data-open-book-idx="${idx}" data-cover-book-idx="${idx}" title="Abrir ${escapeHtml(b.title)}">
+                <div class="lib-book-cover-placeholder">
+                  <span class="lib-cover-ph-title">${escapeHtml(b.title)}</span>
+                  <span class="lib-cover-ph-fmt">${escapeHtml(b.format || '')}</span>
+                </div>
+              </button>
+              <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:2px;">
+                <span class="lib-cover-tile-title" data-open-book-idx="${idx}" style="cursor:pointer;">${escapeHtml(b.title)}</span>
+                <button type="button" class="lib-shelf-more" data-edit-book-idx="${idx}" title="Organizar livro" aria-label="Organizar livro" style="width:24px;height:24px;margin:0;">
+                  ${renderUiIcon('more', { size: 14 })}
+                </button>
+              </div>
+            </article>
+          `).join('')}
+        </div>
+      `;
     } else if (state.viewMode === 'list') {
       booksHtml = `
         <div class="lib-list">
-          ${state.books.map((b, idx) => {
-            const pct = Math.round(Number(b.progressPct) || 0);
-            const fmtCls = b.format === 'epub' ? ' lib-fmt-badge--epub' : ' lib-fmt-badge--pdf';
-            const metaBits = [
-              b.author || '',
-              pct > 0 ? `${pct}% lido` : '',
-              b.format ? b.format.toUpperCase() : ''
-            ].filter(Boolean).join(' • ');
-            return `
-              <div class="lib-list-row">
-                <button type="button" class="lib-list-thumb" data-open-book-idx="${idx}" data-cover-book-idx="${idx}" title="Abrir ${escapeHtml(b.title)}">
-                  <div class="lib-book-cover-placeholder" style="padding:5px;">
-                    <span class="lib-cover-ph-title" style="font-size:9.5px;-webkit-line-clamp:3;">${escapeHtml(b.title)}</span>
-                  </div>
-                  <span class="lib-fmt-badge${fmtCls}" style="top:3px;left:3px;font-size:8.5px;padding:1px 4px;">${escapeHtml(b.format)}</span>
-                </button>
-                <div class="lib-list-info" data-open-book-idx="${idx}">
-                  <div class="lib-book-title">${b.isPinned ? '&#128204; ' : ''}${b.isFavorite ? '&#9733; ' : ''}${escapeHtml(b.title)}</div>
-                  ${metaBits ? `<div class="lib-book-sub">${escapeHtml(metaBits)}</div>` : ''}
-                  ${b.categoryPath ? `<div><span class="lib-book-cat-tag">${escapeHtml(b.categoryPath)}</span></div>` : ''}
-                </div>
-                <div class="lib-list-actions">
-                  <button type="button" class="lib-btn lib-btn--icon lib-btn--sm" data-edit-book-idx="${idx}" title="Organizar livro" aria-label="Organizar livro">
-                    ${renderUiIcon('more', { size: 15 })}
-                  </button>
-                </div>
-              </div>
-            `;
-          }).join('')}
+          ${state.books.map((b, idx) => buildShelfCardHtml(b, idx)).join('')}
         </div>
       `;
     } else {
       booksHtml = `
-        <div class="lib-grid">
-          ${state.books.map((b, idx) => {
-            const pct = Math.round(Number(b.progressPct) || 0);
-            const fmtCls = b.format === 'epub' ? ' lib-fmt-badge--epub' : ' lib-fmt-badge--pdf';
-            return `
-              <article class="lib-book-card">
-                <button type="button" class="lib-book-cover-btn" data-open-book-idx="${idx}" data-cover-book-idx="${idx}" title="Abrir ${escapeHtml(b.title)}">
-                  <div class="lib-book-cover-placeholder">
-                    <span class="lib-cover-ph-title">${escapeHtml(b.title)}</span>
-                    ${b.author ? `<span class="lib-cover-ph-author">${escapeHtml(b.author)}</span>` : '<span></span>'}
-                  </div>
-                  <span class="lib-fmt-badge${fmtCls}">${escapeHtml(b.format)}</span>
-                  ${(b.isPinned || b.isFavorite) ? `
-                    <span class="lib-pin-badges">
-                      ${b.isPinned ? '<span class="lib-mini-pill" title="Fixado no topo">&#128204;</span>' : ''}
-                      ${b.isFavorite ? '<span class="lib-mini-pill" title="Favorito">&#9733;</span>' : ''}
-                    </span>
-                  ` : ''}
-                  ${pct > 0 ? `<span class="lib-progress-track"><span class="lib-progress-fill" style="width:${Math.min(100, pct)}%;"></span></span>` : ''}
-                </button>
-                <div class="lib-book-meta">
-                  <div class="lib-book-title-row">
-                    <button type="button" class="lib-book-title" data-open-book-idx="${idx}">${escapeHtml(b.title)}</button>
-                    <button type="button" class="lib-tree-more" data-edit-book-idx="${idx}" title="Organizar livro" aria-label="Organizar livro">
-                      ${renderUiIcon('more', { size: 15 })}
-                    </button>
-                  </div>
-                  ${b.author ? `<div class="lib-book-sub">${escapeHtml(b.author)}</div>` : ''}
-                  ${b.categoryPath ? `<div><span class="lib-book-cat-tag" title="${escapeHtml(b.categoryPath)}">${escapeHtml(b.categoryPath)}</span></div>` : ''}
-                  ${pct > 0 ? `<div class="lib-book-sub">${pct}% lido</div>` : ''}
-                </div>
-              </article>
-            `;
-          }).join('')}
+        <div class="lib-shelf-grid">
+          ${state.books.map((b, idx) => buildShelfCardHtml(b, idx)).join('')}
         </div>
       `;
     }
@@ -622,7 +1054,7 @@ export async function openLibraryModal({
       `
       : '';
 
-    shelfScrollEl.innerHTML = `${subgroupsStripHtml}${booksHtml}${loadMoreHtml}`;
+    shelfScrollEl.innerHTML = `${booksHtml}${loadMoreHtml}`;
 
     if (typeof preserveScrollTop === 'number') {
       shelfScrollEl.scrollTop = preserveScrollTop;
@@ -659,6 +1091,11 @@ export async function openLibraryModal({
         format: state.format,
         query: state.query,
         sortBy: state.sortBy,
+        author: state.author,
+        series: state.series,
+        genre: state.genre,
+        folderPath: state.folderPath,
+        rating: state.rating,
         limit: PAGE_SIZE,
         offset: append ? state.books.length : 0
       });
@@ -685,8 +1122,6 @@ export async function openLibraryModal({
     try {
       state.summary = await getLibrarySummary({ force: forceSummary });
       if (destroyed) return;
-      renderTabsBar();
-      renderGroupTreeSidebar();
       await loadBooks({ append: false, resetScroll: !keepScroll });
     } catch (err) {
       appLogger.error('LIBRARY', 'Erro ao atualizar resumo da biblioteca', err);
@@ -700,6 +1135,7 @@ export async function openLibraryModal({
 
   function openBookInReader(book) {
     if (!book || !book.path || !readerViewEl || !organizerViewEl) return;
+    closeMenus();
     closeDialog();
     closeActiveReader();
 
@@ -751,7 +1187,7 @@ export async function openLibraryModal({
     if (!dialogHostEl) return;
     let roots = [];
     let dirData = null;
-    let replaceExisting = false;
+    let replaceExisting = true;
     let busy = false;
     let statusMsg = '';
 
@@ -773,7 +1209,7 @@ export async function openLibraryModal({
 
     async function runImport(zipPath) {
       busy = true;
-      statusMsg = 'Importando catálogo, grupos, subgrupos, fixados e progresso (ignorando notas/marcações)...';
+      statusMsg = 'Importando catálogo, grupos reais (Favoritos), subgrupos, fixados e progresso (ignorando notas)...';
       renderDialog();
       try {
         const res = await importMoonReaderBackup(zipPath, { replaceExisting });
@@ -783,8 +1219,7 @@ export async function openLibraryModal({
           `Importado: ${res.importedBooks} livros (${res.pdfCount} PDF • ${res.epubCount} EPUB), ` +
           `${res.groupsCount} grupos/subgrupos e ${res.pinnedCount} fixados.`
         );
-        state.categoryPath = '';
-        state.tab = 'all';
+        clearPrimaryScope();
         await refreshAll({ keepScroll: false, forceSummary: true });
       } catch (err) {
         busy = false;
@@ -810,12 +1245,12 @@ export async function openLibraryModal({
             </div>
             <div class="lib-dialog-body">
               <p style="margin:0;font-size:13.2px;line-height:1.48;color:var(--text-muted);">
-                Selecione o arquivo de backup (<code>.zip</code> ou <code>.mrpro</code>). O aplicativo lê em modo <strong>somente leitura</strong> e importa grupos, subgrupos, ordenação, fixados, favoritos e progresso — <strong>sem importar notas nem marcações</strong>.
+                Selecione o backup (<code>.zip</code> ou <code>.mrpro</code>). O aplicativo lê em modo <strong>somente leitura</strong> e importa seus grupos/subgrupos (Favoritos), séries, gêneros, autores, fixados e progresso — <strong>sem importar notas nem marcações</strong>.
               </p>
 
               <label style="display:flex;align-items:center;gap:8px;font-size:13.2px;cursor:pointer;">
                 <input type="checkbox" id="lib-imp-replace" ${replaceExisting ? 'checked' : ''} ${busy ? 'disabled' : ''} />
-                <span>Substituir o catálogo atual (desmarcado = mesclar/atualizar)</span>
+                <span>Substituir catálogo atual (recomendado para atualizar os grupos)</span>
               </label>
 
               ${statusMsg ? `<div class="lib-fs-path" style="color:var(--accent);font-weight:700;">${escapeHtml(statusMsg)}</div>` : ''}
@@ -1079,8 +1514,7 @@ export async function openLibraryModal({
           return;
         }
         await clearLibraryCatalog();
-        state.categoryPath = '';
-        state.tab = 'all';
+        clearPrimaryScope();
         closeDialog();
         onToast('Catálogo da biblioteca limpo (arquivos originais preservados).');
         await refreshAll({ keepScroll: false, forceSummary: true });
@@ -1115,7 +1549,7 @@ export async function openLibraryModal({
                 class="lib-search-input"
                 id="lib-new-grp-inp"
                 value="${escapeHtml(prefix)}"
-                placeholder="Ex.: Lições/Adultos ou Teologia/Sistemática"
+                placeholder="Ex.: Lições/Adultos ou Secular/Ed. Vozes"
               />
             </div>
             <div class="lib-toolbar-row" style="justify-content:flex-end;">
@@ -1143,8 +1577,9 @@ export async function openLibraryModal({
       const res = await createLibraryGroup(val);
       closeDialog();
       if (res && res.ok) {
-        for (const c of splitGroupBreadcrumbs(res.path)) state.expandedGroups.add(c.path);
+        clearPrimaryScope();
         state.categoryPath = res.path;
+        persistState({ scrollTop: 0 });
         onToast(`Grupo "${res.path}" criado.`);
         await refreshAll({ keepScroll: false, forceSummary: true });
       }
@@ -1257,7 +1692,7 @@ export async function openLibraryModal({
                 id="lib-eb-cat"
                 list="lib-eb-cat-list"
                 value="${escapeHtml(book.categoryPath || '')}"
-                placeholder="Ex.: Lições/Adultos ou Teologia/Sistemática"
+                placeholder="Ex.: Secular/Ed. Vozes ou Lições/Adultos"
               />
               <datalist id="lib-eb-cat-list">
                 ${allGroups.map((g) => `<option value="${escapeHtml(g.path)}"></option>`).join('')}
@@ -1267,7 +1702,7 @@ export async function openLibraryModal({
             <div class="lib-toolbar-row">
               <label style="display:inline-flex;align-items:center;gap:6px;font-size:13.5px;cursor:pointer;">
                 <input type="checkbox" id="lib-eb-fav" ${book.isFavorite ? 'checked' : ''} />
-                <span>Favorito &#9733;</span>
+                <span>Favorito &#10084;</span>
               </label>
               <label style="display:inline-flex;align-items:center;gap:6px;font-size:13.5px;cursor:pointer;">
                 <input type="checkbox" id="lib-eb-pin" ${book.isPinned ? 'checked' : ''} />
@@ -1335,26 +1770,39 @@ export async function openLibraryModal({
   }
 
   // ==========================================================================
-  // EVENTOS DO ORGANIZADOR
+  // EVENTOS PRINCIPAIS DA ESTANTE
   // ==========================================================================
 
-  overlay.querySelector('#lib-btn-sidebar')?.addEventListener('click', () => {
-    state.sidebarOpen = !state.sidebarOpen;
-    sidebarEl?.classList.toggle('is-collapsed', !state.sidebarOpen);
+  navTriggerEl?.addEventListener('click', toggleNavDropdown);
+  filterMenuBtn?.addEventListener('click', toggleFilterPopover);
+  moreMenuBtn?.addEventListener('click', toggleMorePopover);
+
+  searchToggleBtn?.addEventListener('click', () => {
+    closeMenus();
+    state.searchOpen = !state.searchOpen;
+    searchBarEl?.classList.toggle('hidden', !state.searchOpen);
+    syncTopChrome();
+    if (state.searchOpen && searchInpEl) {
+      searchInpEl.focus();
+    } else if (!state.searchOpen && state.query) {
+      state.query = '';
+      if (searchInpEl) searchInpEl.value = '';
+      persistState({ scrollTop: 0 });
+      loadBooks({ append: false, resetScroll: true });
+    }
   });
 
-  overlay.querySelector('#lib-btn-import-moon')?.addEventListener('click', openImportMoonDialog);
-  overlay.querySelector('#lib-btn-add-folder')?.addEventListener('click', openFoldersAndAddDialog);
-  overlay.querySelector('#lib-btn-new-group')?.addEventListener('click', () => {
-    openCreateGroupDialog(state.categoryPath || '');
-  });
-
-  viewModeBtnEl?.addEventListener('click', () => {
-    state.viewMode = state.viewMode === 'list' ? 'grid' : 'list';
-    updateLibraryPrefs({ viewMode: state.viewMode });
-    persistState();
-    viewModeBtnEl.textContent = state.viewMode === 'list' ? 'Grade' : 'Lista';
-    renderShelfContent({ preserveScrollTop: shelfScrollEl ? shelfScrollEl.scrollTop : 0 });
+  overlay.querySelector('#lib-search-close')?.addEventListener('click', () => {
+    state.searchOpen = false;
+    searchBarEl?.classList.add('hidden');
+    const hadQuery = Boolean(state.query.trim());
+    state.query = '';
+    if (searchInpEl) searchInpEl.value = '';
+    persistState({ scrollTop: 0 });
+    syncTopChrome();
+    if (hadQuery) {
+      loadBooks({ append: false, resetScroll: true });
+    }
   });
 
   searchInpEl?.addEventListener('input', () => {
@@ -1366,102 +1814,15 @@ export async function openLibraryModal({
     }, 180);
   });
 
-  fmtSelectEl?.addEventListener('change', () => {
-    state.format = fmtSelectEl.value || 'all';
-    updateLibraryPrefs({ formatFilter: state.format });
-    persistState({ scrollTop: 0 });
-    loadBooks({ append: false, resetScroll: true });
-  });
-
-  sortSelectEl?.addEventListener('change', () => {
-    state.sortBy = sortSelectEl.value || 'shelf';
-    updateLibraryPrefs({ sortBy: state.sortBy });
-    persistState({ scrollTop: 0 });
-    loadBooks({ append: false, resetScroll: true });
-  });
-
-  tabsBarEl?.addEventListener('click', (ev) => {
-    const btn = ev.target.closest('[data-lib-tab]');
-    if (!btn) return;
-    const nextTab = btn.getAttribute('data-lib-tab') || 'all';
-    if (nextTab === state.tab) return;
-    state.tab = nextTab;
-    if (nextTab === 'uncategorized') state.categoryPath = '';
-    persistState({ scrollTop: 0 });
-    renderTabsBar();
-    renderGroupTreeSidebar();
-    loadBooks({ append: false, resetScroll: true });
-  });
-
-  treeScrollEl?.addEventListener('click', (ev) => {
-    const toggleBtn = ev.target.closest('[data-tree-toggle]');
-    if (toggleBtn) {
-      const gp = toggleBtn.getAttribute('data-tree-toggle') || '';
-      if (gp) {
-        if (state.expandedGroups.has(gp)) state.expandedGroups.delete(gp);
-        else state.expandedGroups.add(gp);
-        renderGroupTreeSidebar();
-      }
-      return;
-    }
-
-    const manageBtn = ev.target.closest('[data-tree-manage]');
-    if (manageBtn) {
-      const gp = manageBtn.getAttribute('data-tree-manage') || '';
-      if (gp) openManageGroupDialog(gp);
-      return;
-    }
-
-    const uncatBtn = ev.target.closest('[data-tree-uncat]');
-    if (uncatBtn) {
-      state.tab = 'uncategorized';
-      state.categoryPath = '';
-      if (window.innerWidth <= 660) {
-        state.sidebarOpen = false;
-        sidebarEl?.classList.add('is-collapsed');
-      }
-      persistState({ scrollTop: 0 });
-      renderTabsBar();
-      renderGroupTreeSidebar();
-      loadBooks({ append: false, resetScroll: true });
-      return;
-    }
-
-    const catBtn = ev.target.closest('[data-tree-cat]');
-    if (catBtn) {
-      const gp = catBtn.getAttribute('data-tree-cat') || '';
-      state.categoryPath = gp;
-      if (state.tab === 'uncategorized') state.tab = 'all';
-      if (gp) {
-        for (const c of splitGroupBreadcrumbs(gp)) state.expandedGroups.add(c.path);
-      }
-      if (window.innerWidth <= 660) {
-        state.sidebarOpen = false;
-        sidebarEl?.classList.add('is-collapsed');
-      }
-      persistState({ scrollTop: 0 });
-      renderTabsBar();
-      renderGroupTreeSidebar();
-      loadBooks({ append: false, resetScroll: true });
-    }
+  fabResumeEl?.addEventListener('click', () => {
+    const lastBook = state.summary && state.summary.lastBook;
+    if (lastBook) openBookInReader(lastBook);
   });
 
   shelfScrollEl?.addEventListener('click', (ev) => {
-    const subBtn = ev.target.closest('[data-open-subgroup]');
-    if (subBtn) {
-      const gp = subBtn.getAttribute('data-open-subgroup') || '';
-      if (gp) {
-        state.categoryPath = gp;
-        for (const c of splitGroupBreadcrumbs(gp)) state.expandedGroups.add(c.path);
-        persistState({ scrollTop: 0 });
-        renderGroupTreeSidebar();
-        loadBooks({ append: false, resetScroll: true });
-      }
-      return;
-    }
-
     const editBtn = ev.target.closest('[data-edit-book-idx]');
     if (editBtn) {
+      ev.stopPropagation();
       const idx = Number(editBtn.getAttribute('data-edit-book-idx'));
       const b = state.books[idx];
       if (b) openEditBookDialog(b);
