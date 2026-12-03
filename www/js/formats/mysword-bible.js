@@ -777,15 +777,17 @@ function renderMultiVersionBlocks(sections, { verseNum = null, footerRef = '', l
           : '<span class="mv-vnum-spacer" aria-hidden="true"></span>')
       : '';
 
-    const colorIdx = rows.length % 4;
+    const colorIdx = rows.length % 7;
+    const colorCls = `mv-c${colorIdx}`;
     const badgeHtml = sec.label
-      ? `<span class="mv-badge mv-badge--c${colorIdx}" dir="ltr">${escapeHtml(sec.label)}</span>`
+      ? `<span class="mv-badge ${colorCls}" dir="ltr">${escapeHtml(sec.label)}</span>`
       : '<span class="mv-badge-spacer" aria-hidden="true"></span>';
 
     const rowCls = [
       'mv-row',
+      colorCls,
       isRtl ? 'is-rtl' : 'is-ltr',
-      hasLex ? 'has-stacked-lex' : ''
+      hasLex ? 'has-stacked-lex has-extra-info' : 'is-text-only'
     ].filter(Boolean).join(' ');
 
     rows.push(
@@ -799,7 +801,11 @@ function renderMultiVersionBlocks(sections, { verseNum = null, footerRef = '', l
 
   if (!rows.length) return '';
 
-  const stackCls = verseNum ? 'mv-stack' : 'mv-stack mv-stack--no-vnum';
+  const stackCls = [
+    'mv-stack',
+    verseNum ? '' : 'mv-stack--no-vnum',
+    rows.length > 1 ? 'is-multi' : ''
+  ].filter(Boolean).join(' ');
   const footerHtml = footerRef
     ? `<div class="mv-footer"><span class="v-ref-tag">${escapeHtml(footerRef)}</span></div>`
     : '';
