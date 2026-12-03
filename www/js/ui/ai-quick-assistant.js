@@ -7,6 +7,9 @@ import {
   SOURCE_LANGUAGES,
   getActiveTranslationSession,
   subscribeTranslationSession,
+  subscribeSavedTranslationsIndex,
+  ensureSavedTranslationsIndexLoaded,
+  isSavedTranslationKeyCached,
   getSavedSourceLangPref,
   saveSourceLangPref,
   setTranslationViewMode,
@@ -18,7 +21,9 @@ import {
   translateCurrentScreen,
   listSavedTranslations,
   deleteSavedTranslation,
-  detectActiveScreenContext
+  detectActiveScreenContext,
+  extractTranslatableNodes,
+  computeScreenContentKey
 } from '../ai/gemini-screen-translator.js';
 import { askContextualScreenAssistant } from '../ai/gemini-screen-guide.js';
 import { renderUiIcon } from './ui-icons.js';
@@ -26,7 +31,12 @@ import { renderUiIcon } from './ui-icons.js';
 let activeAssistantClose = null;
 let floatBarEl = null;
 let floatBarUnsub = null;
+let savedIndexUnsub = null;
 let floatBarObserver = null;
+let badgeDomObservers = [];
+let badgeSyncTimer = null;
+let isSyncingBadge = false;
+let badgeWatcherInstalled = false;
 let floatBarCallbacks = {
   getWorkspaceHint: () => '',
   onOpenFullAi: null,
@@ -419,6 +429,47 @@ function ensureAiQuickAssistantStyles() {
       background: rgba(248, 113, 113, 0.14);
     }
 
+    /* Etiqueta padronizada (Nível 3) para textos com tradução disponível */
+    .ai-tr-badge-bar {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin: 6px 0 4px;
+    }
+    .ai-tr-avail-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      min-height: 0;
+      padding: 2px 8px;
+      border-radius: var(--v3-radius-tag, 6px);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
+      background: var(--accent-soft, rgba(39, 76, 119, 0.11));
+      color: var(--accent, #274c77);
+      font-family: var(--font-ui, system-ui, sans-serif);
+      font-size: 11.8px;
+      font-weight: 600;
+      line-height: 1.3;
+      letter-spacing: 0.005em;
+      cursor: pointer;
+      white-space: nowrap;
+      vertical-align: middle;
+      flex-shrink: 0;
+      transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+    }
+    .ai-tr-avail-badge:active {
+      transform: scale(0.97);
+    }
+    .ai-tr-avail-badge.is-translated {
+      background: var(--accent, #274c77);
+      border-color: var(--accent, #274c77);
+      color: var(--accent-text, #ffffff);
+    }
+    .ai-tr-avail-badge--inline-end {
+      margin-left: auto;
+    }
+
     /* Barra flutuante compacta para alternar Traduzido / Original e Salvar */
     .ai-tr-floatbar {
       position: fixed;
@@ -494,6 +545,271 @@ function ensureAiQuickAssistantStyles() {
   document.head.appendChild(style);
 }
 
+// ============================================================================
+// ETIQUETA AUTOMÁTICA NOS TEXTOS COM TRADUÇÃO DISPONÍVEL
+// ============================================================================
+
+function removeInjectedTranslationBadges() {
+  if (typeof document === 'undefined') return;
+  document.querySelectorAll('[data-ai-tr-badge-host="1"]').forEach((el) => {
+    el.remove();
+  });
+}
+
+function isOwnAiMutation(mutation) {
+  const isOwnNode = (node) => {
+    if (!node || node.nodeType !== 1) return false;
+    return Boolean(
+      node.id === 'ai-quick-overlay' ||
+      node.id === 'toast-box' ||
+      node.getAttribute('data-ai-tr-badge-host') === '1' ||
+      node.classList.contains('ai-tr-floatbar') ||
+      node.classList.contains('ai-tr-avail-badge') ||
+      node.classList.contains('ai-tr-badge-bar') ||
+      node.classList.contains('ai-qa-overlay')
+    );
+  };
+
+  if (isOwnNode(mutation.target)) return true;
+
+  const added = Array.from(mutation.addedNodes || []);
+  const removed = Array.from(mutation.removedNodes || []);
+  if (!added.length && !removed.length) return false;
+
+  const allNodes = [...added, ...removed];
+  return allNodes.every(isOwnNode);
+}
+
+function createTranslationBadgeButton({ isTranslated, workspaceHint }) {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = `ai-tr-avail-badge${isTranslated ? ' is-translated' : ''}`;
+  btn.setAttribute('data-ai-no-translate', '1');
+  btn.setAttribute('data-bref-skip', '1');
+  btn.title = isTranslated
+    ? 'Exibindo tradução em Português do Brasil • toque para voltar ao original'
+    : 'Tradução salva disponível em Português do Brasil • toque para exibir';
+  btn.innerHTML =
+    `${renderUiIcon('geminiAi', { size: 12 })}` +
+    `<span>${isTranslated ? 'Traduzido PT-BR' : 'Tradução PT-BR'}</span>`;
+
+  btn.addEventListener('click', async (ev) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+
+    const live = getLiveTranslationSession();
+    const ctx = detectActiveScreenContext(workspaceHint);
+    if (live && ctx && ctx.rootEl && live.rootEl === ctx.rootEl) {
+      setTranslationViewMode(live.mode === 'translated' ? 'original' : 'translated');
+      return;
+    }
+
+    const sess = await applySavedTranslationToCurrentScreen(workspaceHint);
+    if (sess) {
+      renderTranslationFloatBar();
+      if (typeof floatBarCallbacks.onToast === 'function') {
+        floatBarCallbacks.onToast('Tradução salva exibida (original preservado).');
+      }
+    }
+  });
+
+  return btn;
+}
+
+function mountTranslationBadge(ctx, btn) {
+  const rootEl = ctx && ctx.rootEl;
+  if (!rootEl || !rootEl.isConnected) return;
+
+  // 1. Comentários: encaixa no cabeçalho do cartão ao lado do selo "Versículo" / "Capítulo"
+  if (ctx.screenId === 'commentary') {
+    const cmtHead = rootEl.querySelector('.cmt-entry-head');
+    if (cmtHead) {
+      btn.setAttribute('data-ai-tr-badge-host', '1');
+      btn.classList.add('ai-tr-avail-badge--inline-end');
+      const scopeBadge = cmtHead.querySelector('.cmt-scope-badge');
+      if (scopeBadge) cmtHead.insertBefore(btn, scopeBadge);
+      else cmtHead.appendChild(btn);
+      return;
+    }
+  }
+
+  // 2. Dicionários: logo abaixo do título do verbete
+  if (ctx.screenId === 'dictionary') {
+    const dictHead = rootEl.querySelector('.dict-entry-header, .dct-entry-head');
+    if (dictHead) {
+      const bar = document.createElement('div');
+      bar.className = 'ai-tr-badge-bar';
+      bar.setAttribute('data-ai-tr-badge-host', '1');
+      bar.setAttribute('data-ai-no-translate', '1');
+      bar.appendChild(btn);
+      dictHead.appendChild(bar);
+      return;
+    }
+  }
+
+  // 3. Bíblias: no cabeçalho do capítulo
+  if (ctx.screenId === 'bible') {
+    const chapHead = rootEl.querySelector('.chapter-header');
+    if (chapHead) {
+      const bar = document.createElement('div');
+      bar.className = 'ai-tr-badge-bar';
+      bar.setAttribute('data-ai-tr-badge-host', '1');
+      bar.setAttribute('data-ai-no-translate', '1');
+      bar.appendChild(btn);
+      chapHead.appendChild(bar);
+      return;
+    }
+  }
+
+  // 4. Personagens: dentro da faixa de etiquetas da ficha
+  if (ctx.screenId === 'people') {
+    const badgesRow = rootEl.querySelector('.pt-badges-row');
+    if (badgesRow) {
+      btn.setAttribute('data-ai-tr-badge-host', '1');
+      badgesRow.appendChild(btn);
+      return;
+    }
+  }
+
+  // 5. Linha do Tempo: dentro da faixa de etiquetas do evento
+  if (ctx.screenId === 'timeline') {
+    const evBadges = rootEl.querySelector('.ev-hero-badges');
+    if (evBadges) {
+      btn.setAttribute('data-ai-tr-badge-host', '1');
+      evBadges.appendChild(btn);
+      return;
+    }
+  }
+
+  // 6. Fotos: no topo da caixa de legenda
+  if (ctx.screenId === 'photos') {
+    const captionBox = rootEl.querySelector('.photo-caption-box');
+    if (captionBox) {
+      const bar = document.createElement('div');
+      bar.className = 'ai-tr-badge-bar';
+      bar.setAttribute('data-ai-tr-badge-host', '1');
+      bar.setAttribute('data-ai-no-translate', '1');
+      bar.appendChild(btn);
+      captionBox.prepend(bar);
+      return;
+    }
+  }
+
+  // 7. Demais telas e modais: faixa discreta no topo do conteúdo
+  const bar = document.createElement('div');
+  bar.className = 'ai-tr-badge-bar';
+  bar.setAttribute('data-ai-tr-badge-host', '1');
+  bar.setAttribute('data-ai-no-translate', '1');
+  bar.appendChild(btn);
+  rootEl.prepend(bar);
+}
+
+export function syncTranslationAvailabilityBadge() {
+  if (isSyncingBadge || typeof document === 'undefined') return;
+  isSyncingBadge = true;
+
+  try {
+    const workspaceHint = typeof floatBarCallbacks.getWorkspaceHint === 'function'
+      ? floatBarCallbacks.getWorkspaceHint()
+      : '';
+    const ctx = detectActiveScreenContext(workspaceHint);
+
+    removeInjectedTranslationBadges();
+
+    if (!ctx || !ctx.rootEl) return;
+
+    const liveSess = getLiveTranslationSession();
+    const isLiveHere = Boolean(liveSess && liveSess.rootEl === ctx.rootEl);
+
+    let hasAvailableTranslation = false;
+    let isCurrentlyTranslated = false;
+
+    if (isLiveHere) {
+      hasAvailableTranslation = Boolean(liveSess.isSaved || liveSess.mode === 'translated');
+      isCurrentlyTranslated = liveSess.mode === 'translated';
+    } else {
+      const nodes = extractTranslatableNodes(ctx.rootEl);
+      if (nodes.length) {
+        const key = computeScreenContentKey(ctx, nodes);
+        hasAvailableTranslation = isSavedTranslationKeyCached(key);
+      }
+    }
+
+    if (!hasAvailableTranslation) return;
+
+    ensureAiQuickAssistantStyles();
+    const btn = createTranslationBadgeButton({
+      isTranslated: isCurrentlyTranslated,
+      workspaceHint
+    });
+    mountTranslationBadge(ctx, btn);
+  } finally {
+    isSyncingBadge = false;
+  }
+}
+
+function scheduleTranslationBadgeSync(delayMs = 140) {
+  if (badgeSyncTimer) {
+    window.clearTimeout(badgeSyncTimer);
+  }
+  badgeSyncTimer = window.setTimeout(() => {
+    badgeSyncTimer = null;
+    syncTranslationAvailabilityBadge();
+  }, delayMs);
+}
+
+function installBadgeWatchers() {
+  if (badgeWatcherInstalled || typeof document === 'undefined') return;
+  badgeWatcherInstalled = true;
+
+  if (typeof MutationObserver !== 'undefined') {
+    const handleMutations = (mutations) => {
+      if (isSyncingBadge) return;
+      if (mutations.every(isOwnAiMutation)) return;
+      scheduleTranslationBadgeSync(150);
+    };
+
+    const readerEl = document.getElementById('reader-content');
+    if (readerEl) {
+      const obs = new MutationObserver(handleMutations);
+      obs.observe(readerEl, { childList: true, subtree: true });
+      badgeDomObservers.push(obs);
+    }
+
+    const modalRoot = document.getElementById('modal-root');
+    if (modalRoot) {
+      const obs = new MutationObserver(handleMutations);
+      obs.observe(modalRoot, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ['class']
+      });
+      badgeDomObservers.push(obs);
+    }
+
+    const bodyObs = new MutationObserver(handleMutations);
+    bodyObs.observe(document.body, { childList: true });
+    badgeDomObservers.push(bodyObs);
+  }
+
+  document.addEventListener('click', (ev) => {
+    const target = ev.target;
+    if (target && target.closest && (
+      target.closest('#ai-quick-overlay') ||
+      target.closest('.ai-tr-floatbar') ||
+      target.closest('[data-ai-tr-badge-host="1"]')
+    )) {
+      return;
+    }
+    scheduleTranslationBadgeSync(240);
+  }, { passive: true });
+}
+
+// ============================================================================
+// BARRA FLUTUANTE DE ALTERNÂNCIA (TRADUZIDO / ORIGINAL / SALVAR)
+// ============================================================================
+
 function stopFloatBarObserver() {
   if (floatBarObserver) {
     try { floatBarObserver.disconnect(); } catch (err) { /* noop */ }
@@ -526,7 +842,6 @@ function renderTranslationFloatBar() {
     document.body.appendChild(floatBarEl);
   }
 
-  // Observa se o conteúdo traduzido foi substituído (ex.: mudou capítulo/verbete)
   stopFloatBarObserver();
   if (typeof MutationObserver !== 'undefined' && sess.rootEl) {
     floatBarObserver = new MutationObserver(() => {
@@ -614,6 +929,19 @@ export function initAiQuickAssistantBar({
   }
   floatBarUnsub = subscribeTranslationSession(() => {
     renderTranslationFloatBar();
+    scheduleTranslationBadgeSync(40);
+  });
+
+  if (typeof savedIndexUnsub === 'function') {
+    savedIndexUnsub();
+  }
+  savedIndexUnsub = subscribeSavedTranslationsIndex(() => {
+    scheduleTranslationBadgeSync(60);
+  });
+
+  installBadgeWatchers();
+  ensureSavedTranslationsIndexLoaded().then(() => {
+    scheduleTranslationBadgeSync(80);
   });
 }
 
@@ -642,13 +970,13 @@ export function openAiQuickAssistant({
   if (!floatBarUnsub) {
     floatBarUnsub = subscribeTranslationSession(() => {
       renderTranslationFloatBar();
+      scheduleTranslationBadgeSync(40);
     });
   }
 
   const screenCtx = detectActiveScreenContext(workspaceHint);
   const langPref = getSavedSourceLangPref();
 
-  // Na tela de Configurações, abre por padrão na aba Ajuda; nas demais, abre em Traduzir (se não especificado)
   let activeTab = initialTab === 'guide' || initialTab === 'translate'
     ? initialTab
     : (screenCtx.screenId === 'settings' ? 'guide' : 'translate');
@@ -759,6 +1087,7 @@ export function openAiQuickAssistant({
       trProgressMsg = '';
       trAbort = null;
       renderTranslationFloatBar();
+      scheduleTranslationBadgeSync(40);
       await refreshSavedMetadata();
       notify(sess && sess.isSaved
         ? 'Tradução aplicada (salva neste aparelho).'
@@ -1051,7 +1380,6 @@ export function openAiQuickAssistant({
       });
     });
 
-    // Eventos da aba Traduzir
     overlay.querySelector('#qa-source-lang')?.addEventListener('change', (ev) => {
       sourceLang = ev.target.value || 'auto';
       saveSourceLangPref(sourceLang, customLang);
@@ -1133,7 +1461,6 @@ export function openAiQuickAssistant({
       });
     });
 
-    // Eventos da aba Ajuda desta tela
     overlay.querySelectorAll('[data-qa-preset]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const pid = btn.getAttribute('data-qa-preset') || '';
