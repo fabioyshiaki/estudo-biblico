@@ -42,6 +42,12 @@ export const UI_ICONS = Object.freeze({
     '<circle cx="12" cy="12" r="9"></circle>' +
     '<polyline points="12 7 12 12 15.5 14"></polyline>',
 
+  people:
+    '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path>' +
+    '<circle cx="9" cy="7" r="4"></circle>' +
+    '<path d="M22 21v-2a4 4 0 0 0-3-3.87"></path>' +
+    '<path d="M16 3.13a4 4 0 0 1 0 7.75"></path>',
+
   visualStudio:
     '<line x1="4" y1="20" x2="20" y2="20"></line>' +
     '<rect x="5.5" y="11" width="3" height="9" rx="0.8"></rect>' +
@@ -120,6 +126,7 @@ export const WORKSPACE_META = Object.freeze({
   maps: { id: 'maps', label: 'Mapas e Atlas', icon: 'maps' },
   photos: { id: 'photos', label: 'Fotos e Ilustrações', icon: 'photos' },
   timeline: { id: 'timeline', label: 'Linha do Tempo', icon: 'timeline' },
+  people: { id: 'people', label: 'Personagens', icon: 'people' },
   visual_studio: { id: 'visual_studio', label: 'Estúdio Visual', icon: 'visualStudio' },
   gemini_ai: { id: 'gemini_ai', label: 'IA Gemini', icon: 'geminiAi' },
   search: { id: 'search', label: 'Pesquisa Unificada', icon: 'search' }
