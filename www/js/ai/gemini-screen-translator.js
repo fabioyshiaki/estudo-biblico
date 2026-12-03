@@ -1,5 +1,6 @@
 import { store } from '../core/store.js';
 import { formatReference } from '../core/canon.js';
+import { appLogger } from '../core/logger.js';
 import { callGeminiGenerateContent } from './gemini-client.js';
 import { getGeminiConfig, hasGeminiApiKey } from './gemini-config.js';
 import { resolveGeminiRoute } from './gemini-router.js';
@@ -22,12 +23,15 @@ export const SOURCE_LANGUAGES = Object.freeze([
   { id: 'other', label: 'Outro idioma...' }
 ]);
 
-// Elementos cujo texto nunca deve ser traduzido (originais, Strong, morfologia, badges, controles)
+// Elementos cujo texto nunca deve ser traduzido (originais, Strong, morfologia, badges e barras de UI)
 const SKIP_SELECTOR = [
   'script', 'style', 'noscript', 'svg', 'canvas', 'iframe',
   'input', 'textarea', 'select', 'option', 'code', 'pre',
   '[data-ai-no-translate="1"]',
   '.ai-qa-overlay', '.ai-tr-floatbar',
+  '.cmt-context-bar', '.cmt-sections-strip', '.cmt-entry-head', '.cmt-scope-badge',
+  '.dct-toolbar', '.dct-opts-panel', '.dct-filter-pill', '.dict-entry-mod', '.dct-entry-source',
+  '.chapter-header',
   '.v-strong', '.ws-strong-tag', '.il-rev-strong',
   '.v-morph', '.ws-morph-tag', '.il-rev-morph',
   '.ws-lemma-tag', '.il-lemma-line',
@@ -44,7 +48,7 @@ const SKIP_SELECTOR = [
 const RE_PROTECTED_RUN = /(?:[\u0590-\u05FF\u0700-\u074F\u0370-\u03FF\u1F00-\u1FFF\u0600-\u06FF]+(?:[\s\u05BE\u05F3\u05F4\u0387\u00B7\-’']*[\u0590-\u05FF\u0700-\u074F\u0370-\u03FF\u1F00-\u1FFF\u0600-\u06FF]+)*)|\b[HG]\d{1,5}[a-z]?\b/g;
 
 const RE_HAS_LATIN = /[A-Za-z\u00C0-\u024F]/;
-const RE_ONLY_REF_OR_NUM = /^(?:[123]\s*)?(?:[A-Za-zÀ-ÿ]{1,4}\.?\s*)?\d+(?:[:.,\-–—]\d+)*%?$/;
+const RE_ONLY_REF_OR_NUM = /^(?:[123]\s*)?(?:[A-Za-zÀ-ÿ]{1,4}[._]?\s*)?\d+(?:[:.,\-–—]\d+)*%?$/;
 const RE_STRONG_ONLY = /^[HG]\d{1,5}[a-z]?$/i;
 
 let dbPromise = null;
@@ -542,26 +546,32 @@ export function protectAncientTerms(text) {
   const protectedText = String(text || '').replace(RE_PROTECTED_RUN, (match) => {
     const idx = tokens.length;
     tokens.push(match);
-    return `⟦T${idx}⟧`;
+    return `[[T${idx}]]`;
   });
   return { protectedText, tokens };
 }
 
 export function restoreAncientTerms(translatedText, tokens) {
   if (!Array.isArray(tokens) || !tokens.length) return String(translatedText || '');
-  return String(translatedText || '').replace(/⟦\s*T(\d+)\s*⟧/g, (full, idxStr) => {
+  return String(translatedText || '').replace(/(?:\[\[\s*|⟦\s*)T(\d+)(?:\s*\]\]|\s*⟧)/g, (full, idxStr) => {
     const idx = Number(idxStr);
     return idx >= 0 && idx < tokens.length ? tokens[idx] : full;
   });
 }
 
 // ============================================================================
-// CHAMADA AO GEMINI COM CASCATA GRATUITA ANTI-429 E PROTEÇÃO TEOLÓGICA
+// CHAMADA AO GEMINI COM CASCATA GRATUITA ANTI-429 E PARSER RESILIENTE
 // ============================================================================
 
-async function callGeminiWithCascade({ systemInstruction, promptText, signal, forceTier = 'fast' }) {
+async function callGeminiWithCascade({
+  systemInstruction,
+  promptText,
+  signal,
+  forceTier = 'fast',
+  extraExcluded = []
+}) {
   const cfg = getGeminiConfig();
-  const excluded = [];
+  const excluded = Array.isArray(extraExcluded) ? extraExcluded.slice() : [];
   let lastErr = null;
 
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -572,12 +582,14 @@ async function callGeminiWithCascade({ systemInstruction, promptText, signal, fo
     });
     if (!route || !route.modelId) break;
 
+    const thinking = route.modelId === 'gemini-3.5-flash-lite' ? 'MINIMAL' : 'LOW';
+
     try {
       const res = await callGeminiGenerateContent({
         modelId: route.modelId,
         systemInstruction,
         contents: [{ role: 'user', parts: [{ text: promptText }] }],
-        thinkingLevel: route.thinkingLevel === 'HIGH' ? 'MEDIUM' : 'LOW',
+        thinkingLevel: thinking,
         maxOutputTokens: 8192,
         signal
       });
@@ -598,47 +610,121 @@ async function callGeminiWithCascade({ systemInstruction, promptText, signal, fo
 
 function buildTranslationSystemPrompt(sourceLangId, customLang = '') {
   const srcDesc = sourceLangId === 'auto'
-    ? 'o idioma original detectado automaticamente em cada segmento'
+    ? 'qualquer idioma estrangeiro presente nos blocos (como inglês, espanhol, alemão, francês, latim, italiano)'
     : getSourceLanguageLabel(sourceLangId, customLang);
 
   return [
-    'Você é um tradutor bíblico, teológico e acadêmico especializado em Português do Brasil (pt-BR).',
-    `Tarefa: traduzir fielmente cada segmento numerado de ${srcDesc} para Português do Brasil natural, claro e preciso.`,
+    'Você é um tradutor bíblico, teológico e acadêmico profissional para Português do Brasil (pt-BR).',
+    `Traduza TODOS os textos em ${srcDesc} para Português do Brasil natural, claro e fiel.`,
     '',
-    'REGRAS INVIOLÁVEIS:',
-    '1. SEMPRE traduza o texto corrente para Português do Brasil (pt-BR).',
-    '2. NUNCA traduza, altere ou remova marcadores protegidos como ⟦T0⟧, ⟦T1⟧, ⟦T2⟧. Mantenha-os intactos na posição gramatical correta.',
-    '3. NUNCA traduza palavras, raízes, expressões ou citações em grego, hebraico, aramaico, siríaco, acadiano, ugarítico ou suas transliterações técnicas usadas em textos teológicos (ex.: hesed, ruach, bereshit, logos, agapē, charis, kyrios, hapax legomenon, qal, niphal, hiphil, aoristo/etiquetas morfológicas, Sitz im Leben, sola scriptura, ex nihilo, etc.). Mantenha esses termos exatamente como aparecem no original.',
-    '4. NUNCA altere códigos Strong (H1234, G5678), abreviações morfológicas (N-GSF, V-AAI-3S) nem referências bíblicas.',
-    '5. Se um segmento já estiver em Português do Brasil ou contiver apenas nomes próprios/siglas técnicas, devolva-o exatamente como está.',
-    '6. Responda EXCLUSIVAMENTE no mesmo formato de blocos delimitados:',
-    '<<<0>>>',
-    'texto traduzido do segmento 0',
-    '<<</0>>>',
-    'Sem introduções, sem comentários extras, sem cercas de código markdown.'
+    'REGRAS OBRIGATÓRIAS:',
+    '1. Traduza SEMPRE para Português do Brasil (pt-BR). Não deixe frases em inglês, espanhol, alemão, francês ou outro idioma moderno sem traduzir.',
+    '2. Preserve EXATAMENTE todos os marcadores protegidos [[T0]], [[T1]], [[T2]] etc., sem traduzir nem apagar nenhum deles.',
+    '3. NUNCA traduza palavras, raízes ou citações em grego, hebraico, aramaico, siríaco, acadiano, ugarítico nem transliterações técnicas de textos teológicos (ex.: hesed, ruach, bereshit, logos, agape, charis, kyrios, hapax legomenon, qal, niphal, hiphil, Sitz im Leben, sola scriptura, ex nihilo). Mantenha esses termos exatamente como aparecem no original.',
+    '4. NUNCA altere códigos Strong (H1234, G5678), códigos morfológicos (N-GSF, V-AAI-3S) nem referências bíblicas (ex.: Gen_5:1-32, Mat_1:1, Rom_1:3).',
+    '5. Mantenha o mesmo número de blocos e devolva CADA bloco EXATAMENTE no formato:',
+    '<seg id="0">Texto traduzido do bloco 0</seg>',
+    '<seg id="1">Texto traduzido do bloco 1</seg>',
+    '6. Não escreva introduções, explicações nem blocos de código markdown (```).'
   ].join('\n');
 }
 
-function parseDelimitedBatch(rawText, expectedIndices) {
-  const map = new Map();
-  const re = /<<<(\d+)>>>\s*([\s\S]*?)\s*<<<\/\1>>>/g;
-  let m;
-  while ((m = re.exec(String(rawText || ''))) !== null) {
-    const idx = Number(m[1]);
-    if (Number.isFinite(idx)) {
-      map.set(idx, m[2].trim());
-    }
-  }
-  return expectedIndices.map((idx) => (map.has(idx) ? map.get(idx) : null));
+function stripOuterCodeFences(str) {
+  return String(str || '')
+    .trim()
+    .replace(/^```(?:xml|html|json|text|markdown)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
 }
 
-function splitIntoBatches(items, maxChars = 4800, maxItems = 45) {
+function parseBatchResponse(rawText, expectedIndices) {
+  const cleaned = stripOuterCodeFences(rawText);
+  const expectedSet = new Set(expectedIndices);
+  const map = new Map();
+
+  const tryExtract = (regex) => {
+    map.clear();
+    let m;
+    while ((m = regex.exec(cleaned)) !== null) {
+      const idx = Number(m[1]);
+      if (Number.isFinite(idx) && expectedSet.has(idx)) {
+        const val = String(m[2] || '').replace(/<\/seg>\s*$/i, '').trim();
+        if (val) map.set(idx, val);
+      }
+    }
+    return map.size;
+  };
+
+  // Camada 1A: <seg id="N">...</seg> (fechado corretamente)
+  if (tryExtract(/<seg\b[^>]*\bid\s*=\s*["']?(\d+)["']?[^>]*>([\s\S]*?)<\/seg>/gi) >= expectedIndices.length) {
+    return expectedIndices.map((idx) => (map.has(idx) ? map.get(idx) : null));
+  }
+  const bestSegClosed = new Map(map);
+
+  // Camada 1B: <seg id="N">... (mesmo se alguma tag </seg> tiver sido omitida)
+  tryExtract(/<seg\b[^>]*\bid\s*=\s*["']?(\d+)["']?[^>]*>([\s\S]*?)(?=<seg\b[^>]*\bid\s*=|$)/gi);
+  if (map.size > bestSegClosed.size) {
+    for (const [k, v] of map.entries()) bestSegClosed.set(k, v);
+  }
+  if (bestSegClosed.size > 0) {
+    return expectedIndices.map((idx) => (bestSegClosed.has(idx) ? bestSegClosed.get(idx) : null));
+  }
+
+  // Camada 2: <<<N>>>...<<</N>>> ou <<<N>>> sem fechamento
+  if (tryExtract(/<<<\s*(\d+)\s*>>>\s*([\s\S]*?)\s*<<<\s*\/\s*\1\s*>>>/g) > 0) {
+    return expectedIndices.map((idx) => (map.has(idx) ? map.get(idx) : null));
+  }
+  if (tryExtract(/<<<\s*(\d+)\s*>>>\s*([\s\S]*?)(?=<<<\s*\d+\s*>>>|$)/g) > 0) {
+    return expectedIndices.map((idx) => (map.has(idx) ? map.get(idx) : null));
+  }
+
+  // Camada 3: JSON ({ "0": "..." } ou ["..."])
+  if (cleaned.startsWith('{') || cleaned.startsWith('[')) {
+    try {
+      const parsedJson = JSON.parse(cleaned);
+      if (Array.isArray(parsedJson) && parsedJson.length === expectedIndices.length) {
+        return parsedJson.map((item) => {
+          if (typeof item === 'string') return item.trim() || null;
+          if (item && typeof item === 'object') {
+            const val = item.text || item.translation || item.value || '';
+            return String(val).trim() || null;
+          }
+          return null;
+        });
+      }
+      if (parsedJson && typeof parsedJson === 'object') {
+        const fromObj = expectedIndices.map((idx) => {
+          const val = parsedJson[String(idx)];
+          return typeof val === 'string' && val.trim() ? val.trim() : null;
+        });
+        if (fromObj.some(Boolean)) return fromObj;
+      }
+    } catch (err) {
+      // Segue para próxima camada
+    }
+  }
+
+  // Camada 4: Bloco único devolvido diretamente em texto corrido
+  if (expectedIndices.length === 1 && cleaned.length > 0) {
+    const plain = cleaned.replace(/^<\/?seg[^>]*>/gi, '').replace(/<\/seg>$/gi, '').trim();
+    if (plain) return [plain];
+  }
+
+  // Camada 5: Linhas numeradas [0] texto ou 0: texto
+  if (tryExtract(/(?:^|\n)\s*\[?(\d+)\]?\s*[:.)-]\s*([\s\S]*?)(?=\n\s*\[?\d+\]?\s*[:.)-]|$)/g) >= Math.ceil(expectedIndices.length * 0.6)) {
+    return expectedIndices.map((idx) => (map.has(idx) ? map.get(idx) : null));
+  }
+
+  return expectedIndices.map(() => null);
+}
+
+function splitIntoBatches(items, maxChars = 2600, maxItems = 16) {
   const batches = [];
   let cur = [];
   let curLen = 0;
 
   for (let i = 0; i < items.length; i++) {
-    const itemLen = items[i].protectedText.length + 24;
+    const itemLen = items[i].protectedText.length + 28;
     if (cur.length >= maxItems || (cur.length > 0 && curLen + itemLen > maxChars)) {
       batches.push(cur);
       cur = [];
@@ -720,7 +806,6 @@ export async function findSavedTranslationForCurrentScreen(workspaceHint = '') {
   const ctx = detectActiveScreenContext(workspaceHint);
   if (!ctx || !ctx.rootEl) return { ctx, saved: null, nodes: [], key: '' };
 
-  // Se já existe tradução ativa neste mesmo elemento, garante a chave a partir dos textos originais
   const existingSess = getActiveTranslationSession();
   if (existingSess && existingSess.rootEl === ctx.rootEl) {
     const saved = await getSavedTranslation(existingSess.key);
@@ -798,7 +883,6 @@ export async function translateCurrentScreen({
     throw new Error('Não foi encontrado conteúdo legível nesta tela para traduzir.');
   }
 
-  // Se esta tela já estiver traduzida na tela, restaura o original antes de re-extrair
   const prevSess = getActiveTranslationSession();
   if (prevSess && prevSess.rootEl === ctx.rootEl) {
     setTranslationViewMode('original');
@@ -817,7 +901,6 @@ export async function translateCurrentScreen({
     }
   }
 
-  // Deduplica textos idênticos para economizar tokens e acelerar a tradução
   const uniqueCores = [];
   const coreToUniqueIdx = new Map();
   for (const n of nodes) {
@@ -836,6 +919,7 @@ export async function translateCurrentScreen({
   const translatedByUniqueIdx = new Array(uniqueCores.length);
   const sysPrompt = buildTranslationSystemPrompt(sourceLang, customLang);
   let usedModel = '';
+  let totalParsed = 0;
 
   for (let bIdx = 0; bIdx < batches.length; bIdx++) {
     const batch = batches[bIdx];
@@ -849,17 +933,53 @@ export async function translateCurrentScreen({
       });
     }
 
-    const promptLines = batch.map((item) => `<<<${item.idx}>>>\n${item.protectedText}\n<<</${item.idx}>>>`);
-    const res = await callGeminiWithCascade({
+    const promptText =
+      'Traduza todos os blocos abaixo para Português do Brasil (pt-BR), devolvendo cada bloco no formato <seg id="N">...</seg>:\n\n' +
+      batch.map((item) => `<seg id="${item.idx}">${item.protectedText}</seg>`).join('\n');
+
+    const expected = batch.map((item) => item.idx);
+    let res = await callGeminiWithCascade({
       systemInstruction: sysPrompt,
-      promptText: promptLines.join('\n\n'),
+      promptText,
       signal,
-      forceTier: batch.length > 18 ? 'balanced' : 'fast'
+      forceTier: 'fast'
     });
 
     if (res && res.modelId) usedModel = res.modelId;
-    const expected = batch.map((item) => item.idx);
-    const parsed = parseDelimitedBatch(res && res.text, expected);
+    let parsed = parseBatchResponse(res && res.text, expected);
+    let hitCount = parsed.filter(Boolean).length;
+
+    // Se o modelo rápido falhar no formato das tags ou devolver menos de 60% dos blocos, tenta novamente no modelo equilibrado
+    if (hitCount < Math.ceil(batch.length * 0.6)) {
+      appLogger.warn(
+        'AI_TRANSLATE',
+        `Lote ${bIdx + 1}/${batches.length} retornou formato inesperado (${hitCount}/${batch.length}) em ${usedModel}; tentando modelo alternativo.`,
+        String(res && res.text || '').slice(0, 400)
+      );
+      if (typeof onProgress === 'function') {
+        onProgress({
+          step: bIdx + 1,
+          total: batches.length,
+          message: `Refinando tradução do bloco ${bIdx + 1} de ${batches.length}...`
+        });
+      }
+      const retryRes = await callGeminiWithCascade({
+        systemInstruction: sysPrompt,
+        promptText,
+        signal,
+        forceTier: 'balanced',
+        extraExcluded: usedModel ? [usedModel] : []
+      });
+      if (retryRes && retryRes.modelId) usedModel = retryRes.modelId;
+      const retryParsed = parseBatchResponse(retryRes && retryRes.text, expected);
+      const retryHits = retryParsed.filter(Boolean).length;
+      if (retryHits >= hitCount) {
+        parsed = retryParsed;
+        hitCount = retryHits;
+      }
+    }
+
+    totalParsed += hitCount;
 
     for (let j = 0; j < batch.length; j++) {
       const item = batch[j];
@@ -868,6 +988,10 @@ export async function translateCurrentScreen({
         ? restoreAncientTerms(rawTrans, item.tokens)
         : item.core;
     }
+  }
+
+  if (totalParsed === 0) {
+    throw new Error('A IA respondeu fora do formato esperado e não foi possível aplicar a tradução. Verifique o log em Configurações → Sistema ou troque o motor da IA.');
   }
 
   const entries = nodes.map((n) => {
