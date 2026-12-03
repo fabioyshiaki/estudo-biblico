@@ -1,5 +1,5 @@
 /* ==========================================================================
-   BIBLIOTECA (PDF & EPUB) — ESTANTE LIMPA, MENU SUSPENSO E LEITOR EDITORIAL
+   BIBLIOTECA (PDF & EPUB) — ESTANTE LIMPA, GÊNEROS/SUBGÊNEROS E LEITOR
    ========================================================================== */
 
 .lib-overlay {
@@ -31,7 +31,7 @@
 }
 
 /* ==========================================================================
-   BARRA SUPERIOR ÚNICA E COMPACTA (ESTILO LIMPO)
+   BARRA SUPERIOR ÚNICA E COMPACTA
    ========================================================================== */
 
 .lib-topbar {
@@ -121,7 +121,7 @@
   background: var(--accent, #274c77);
 }
 
-/* BARRA DE BUSCA RETRÁTIL (ABRE APENAS AO TOCAR NA LUPA) */
+/* BARRA DE BUSCA RETRÁTIL */
 .lib-search-bar {
   display: flex;
   align-items: center;
@@ -177,7 +177,7 @@
   font-weight: 600;
 }
 
-/* BOTÕES E CONTROLES REUTILIZÁVEIS (ORGANIZADOR, DIÁLOGOS E LEITOR) */
+/* BOTÕES E CONTROLES REUTILIZÁVEIS */
 .lib-toolbar-row {
   display: flex;
   align-items: center;
@@ -267,7 +267,7 @@
 }
 
 /* ==========================================================================
-   ESTANTE DE LIVROS LIMPA (SEM PASTAS NA TELA)
+   ESTANTE DE LIVROS LIMPA (SOMENTE LIVROS)
    ========================================================================== */
 
 .lib-shelf-scroll {
@@ -410,33 +410,82 @@
   overflow: hidden;
 }
 
-.lib-shelf-group {
-  font-size: 12px;
+.lib-shelf-genre {
+  font-size: 11.9px;
   line-height: 1.32;
   color: var(--text-muted, #5a616a);
   display: flex;
   align-items: flex-start;
-  gap: 4px;
+  gap: 5px;
   word-break: break-word;
 }
 
-.lib-heart-ic {
-  color: #e05252;
-  font-size: 12px;
-  line-height: 1.3;
+.lib-genre-ic {
+  color: var(--accent, #274c77);
+  display: inline-flex;
+  align-items: center;
+  margin-top: 1px;
   flex-shrink: 0;
+  opacity: 0.85;
 }
 
-.lib-shelf-progress-row {
+/* RODAPÉ DO CARD: PIN + ESTRELA + PROGRESSO */
+.lib-shelf-footer-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   margin-top: auto;
   padding-top: 2px;
 }
 
+.lib-quick-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.lib-quick-btn {
+  width: 27px;
+  height: 27px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted, #5a616a);
+  opacity: 0.62;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.12s ease, opacity 0.12s ease, color 0.12s ease;
+}
+
+.lib-quick-btn:hover {
+  opacity: 1;
+  background: var(--accent-soft, rgba(39, 76, 119, 0.1));
+}
+
+.lib-quick-btn--pin.is-active {
+  opacity: 1;
+  color: var(--accent, #274c77);
+  background: var(--accent-soft, rgba(39, 76, 119, 0.14));
+}
+
+.lib-quick-btn--star.is-active {
+  opacity: 1;
+  color: #c98600;
+  background: rgba(217, 154, 15, 0.14);
+}
+
+[data-theme="dark"] .lib-quick-btn--star.is-active {
+  color: #f6c343;
+  background: rgba(246, 195, 67, 0.16);
+}
+
 .lib-shelf-progress-bar {
   flex: 1 1 auto;
+  min-width: 24px;
   height: 2.5px;
   border-radius: 99px;
   background: var(--border, rgba(31, 35, 40, 0.16));
@@ -449,7 +498,7 @@
 }
 
 .lib-shelf-progress-pct {
-  font-size: 11.2px;
+  font-size: 11px;
   font-weight: 600;
   color: var(--text-muted, #5a616a);
   flex-shrink: 0;
@@ -483,6 +532,12 @@
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
 }
 
+.lib-cover-tile-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
 .lib-cover-tile-title {
   font-size: 12.2px;
   font-weight: 600;
@@ -492,6 +547,14 @@
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
+  cursor: pointer;
+}
+
+.lib-cover-tile-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px;
 }
 
 /* MODO LISTA EM 1 COLUNA (OPCIONAL NO MENU ⋮) */
@@ -591,7 +654,7 @@
 }
 
 .lib-dd-left {
-  width: 158px;
+  width: 162px;
   flex-shrink: 0;
   background: var(--bg-surface, #fbf9f4);
   border-right: 1px solid var(--border, rgba(31, 35, 40, 0.14));
@@ -608,12 +671,12 @@
   gap: 6px;
   width: 100%;
   min-height: 44px;
-  padding: 8px 13px;
+  padding: 8px 12px;
   border: 0;
   background: transparent;
   color: var(--text-main, #1f2328);
   font-family: inherit;
-  font-size: 13.8px;
+  font-size: 13.6px;
   font-weight: 600;
   text-align: left;
   cursor: pointer;
@@ -627,6 +690,17 @@
   background: var(--accent-soft, rgba(39, 76, 119, 0.13));
   color: var(--accent, #274c77);
   font-weight: 700;
+}
+
+.lib-dd-left-badge {
+  font-size: 11.4px;
+  font-weight: 700;
+  color: var(--text-muted, #5a616a);
+  flex-shrink: 0;
+}
+
+.lib-dd-left-item.is-active .lib-dd-left-badge {
+  color: var(--accent, #274c77);
 }
 
 .lib-dd-right {
@@ -660,7 +734,7 @@
   font-size: 13px;
 }
 
-/* BARRA DE ALTERNÂNCIA: MOSTRAR / OCULTAR TODOS OS SUBGRUPOS */
+/* BARRA DE ALTERNÂNCIA: MOSTRAR / OCULTAR TODOS OS SUBGÊNEROS */
 .lib-dd-subbar {
   display: flex;
   align-items: center;
@@ -673,7 +747,7 @@
 }
 
 .lib-dd-subbar-hint {
-  font-size: 11.6px;
+  font-size: 11.5px;
   color: var(--text-muted, #5a616a);
   white-space: nowrap;
   overflow: hidden;
@@ -878,7 +952,7 @@
 }
 
 /* ==========================================================================
-   SUB-MODAIS (IMPORTAR BACKUP, NAVEGADOR DE PASTAS, EDITAR LIVRO/GRUPO)
+   SUB-MODAIS (IMPORTAR BACKUP, NAVEGADOR DE PASTAS, EDITAR LIVRO/GÊNERO)
    ========================================================================== */
 
 .lib-dialog-backdrop {
@@ -1263,7 +1337,7 @@
     height: 118px;
   }
   .lib-dd-left {
-    width: 130px;
+    width: 134px;
   }
   .lib-epub-stage {
     padding: 14px 14px 56px;
