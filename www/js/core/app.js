@@ -120,6 +120,7 @@ import {
 } from '../ui/gemini-studio-modal.js';
 import {
   openPeopleTreeModal,
+  closePeopleTreeModal,
   ensurePeopleStyles
 } from '../ui/people-tree-modal.js';
 import {
@@ -308,6 +309,7 @@ function closeAllDockedWorkspaces({ keep = '' } = {}) {
   if (keep !== 'maps') closeMapViewerModal();
   if (keep !== 'photos') closePhotoViewerModal();
   if (keep !== 'timeline') closeEventsTimelineModal();
+  if (keep !== 'people') closePeopleTreeModal();
   if (keep !== 'visual_studio') closeVisualStudioModal();
   if (keep !== 'gemini_ai') closeGeminiStudioModal();
   if (keep !== 'search') closeUnifiedSearchModal();
@@ -1186,11 +1188,30 @@ function openPeopleDialog({
   verse = 0,
   peopleList = [],
   initialPersonId = 0,
-  initialMode = 'family',
-  initialGroupIndex = -1
+  initialMode = '',
+  initialGroupIndex = -1,
+  restoreMemory = false
 } = {}) {
+  saveCurrentReaderScroll();
   closeShellPopover();
   closeWordActionPopover();
+  closeAllDockedWorkspaces({ keep: 'people' });
+
+  markActiveWorkspace('people');
+  syncModeChrome();
+
+  const parsedGroupIdx =
+    initialGroupIndex !== undefined && initialGroupIndex !== null && initialGroupIndex !== ''
+      ? Number(initialGroupIndex)
+      : -1;
+  const hasExplicit = Boolean(
+    Number(initialPersonId) > 0 ||
+    (Array.isArray(peopleList) && peopleList.length > 0) ||
+    (Number.isInteger(parsedGroupIdx) && parsedGroupIdx >= 0) ||
+    Boolean(initialMode)
+  );
+  const shouldRestore = restoreMemory || !hasExplicit;
+
   openPeopleTreeModal({
     book,
     chapter,
@@ -1199,6 +1220,8 @@ function openPeopleDialog({
     initialPersonId,
     initialMode,
     initialGroupIndex,
+    docked: true,
+    restoreMemory: shouldRestore,
     onNavigateBible: (parsed) => {
       navigateToBibleReference(parsed, {
         recordHistory: true,
@@ -2152,6 +2175,7 @@ function bindShellEvents() {
       onOpenExegesis: () => openExegesisDialog({ restoreMemory: true }),
       onOpenMaps: () => openMapsDialog(null, null, { restoreMemory: true }),
       onOpenTimeline: () => openEventsDialog({ restoreMemory: true }),
+      onOpenPeople: () => openPeopleDialog({ restoreMemory: true }),
       onOpenVisualStudio: () => openVisualStudioDialog({ restoreMemory: true }),
       onOpenGeminiAi: () => openGeminiAiDialog({ restoreMemory: true }),
       onOpenUnifiedSearch: () => openUnifiedSearchDialog({ restoreMemory: true }),
@@ -2470,6 +2494,8 @@ async function restoreInitialWorkspace() {
     openPhotosDialog({ restoreMemory: true });
   } else if (savedWs === 'timeline') {
     openEventsDialog({ restoreMemory: true });
+  } else if (savedWs === 'people') {
+    openPeopleDialog({ restoreMemory: true });
   } else if (savedWs === 'visual_studio') {
     openVisualStudioDialog({ restoreMemory: true });
   } else if (savedWs === 'gemini_ai') {
@@ -2669,3 +2695,5 @@ bootstrap().catch((err) => {
   showToast(err && err.message ? err.message : 'Erro ao iniciar aplicativo.');
   console.error('[app] Falha no bootstrap:', err);
 });
+
+// FIM app.js
