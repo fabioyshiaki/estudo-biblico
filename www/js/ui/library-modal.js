@@ -30,7 +30,7 @@ import { mountLibraryReader } from './library-reader-view.js';
 import { renderUiIcon } from './ui-icons.js';
 
 const PAGE_SIZE = 60;
-const UI_REV = 2;
+const UI_REV = 3;
 
 const ICON_FILTER_SVG =
   '<svg class="ui-ic" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
@@ -42,6 +42,33 @@ const ICON_OPEN_BOOK_SVG =
   'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
   '<path d="M2 5.5A2.5 2.5 0 0 1 4.5 3H11v17H4.5A2.5 2.5 0 0 0 2 22z"></path>' +
   '<path d="M22 5.5A2.5 2.5 0 0 0 19.5 3H13v17h6.5A2.5 2.5 0 0 1 22 22z"></path></svg>';
+
+const ICON_TAG_SVG =
+  '<svg class="ui-ic" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
+  'stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<path d="M20.59 13.41 13.42 20.58a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"></path>' +
+  '<line x1="7" y1="7" x2="7.01" y2="7"></line></svg>';
+
+function renderPinSvg(active) {
+  return (
+    '<svg class="ui-ic" width="14" height="14" viewBox="0 0 24 24" ' +
+    `fill="${active ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.85" ` +
+    'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+    '<path d="M12 17v5"></path>' +
+    '<path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16h14v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"></path>' +
+    '</svg>'
+  );
+}
+
+function renderStarSvg(active) {
+  return (
+    '<svg class="ui-ic" width="15" height="15" viewBox="0 0 24 24" ' +
+    `fill="${active ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.8" ` +
+    'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+    '<polygon points="12 2.6 14.9 8.5 21.4 9.4 16.7 14 17.8 20.5 12 17.4 6.2 20.5 7.3 14 2.6 9.4 9.1 8.5 12 2.6"></polygon>' +
+    '</svg>'
+  );
+}
 
 let activeOverlay = null;
 let activeCleanup = null;
@@ -112,19 +139,20 @@ export async function openLibraryModal({
   closeLibraryModal();
 
   const savedMem = restoreMemory ? getWorkspaceState('library') : null;
-  const hasNewRev = Boolean(savedMem && Number(savedMem.uiRev) === UI_REV);
+  const savedRev = savedMem ? (Number(savedMem.uiRev) || 0) : 0;
+  const hasRecentRev = savedRev >= 2;
   const libPrefs = getLibraryPrefs();
 
   const resolveViewMode = () => {
-    const candidate = hasNewRev ? savedMem.viewMode : libPrefs.viewMode;
+    const candidate = hasRecentRev ? savedMem.viewMode : libPrefs.viewMode;
     if (candidate === 'shelf' || candidate === 'grid' || candidate === 'list') {
-      return hasNewRev ? candidate : 'shelf';
+      return hasRecentRev ? candidate : 'shelf';
     }
     return 'shelf';
   };
 
   const resolveShowAllSubgroups = () => {
-    if (hasNewRev && typeof savedMem.showAllSubgroups === 'boolean') {
+    if (hasRecentRev && typeof savedMem.showAllSubgroups === 'boolean') {
       return savedMem.showAllSubgroups;
     }
     if (typeof libPrefs.showAllSubgroups === 'boolean') {
@@ -133,33 +161,38 @@ export async function openLibraryModal({
     return false;
   };
 
+  const resolveInitialNavSection = () => {
+    if (savedRev >= 3 && typeof savedMem.navSection === 'string') {
+      const valid = ['genres', 'series', 'authors', 'folders', 'ratings'];
+      if (valid.includes(savedMem.navSection)) return savedMem.navSection;
+    }
+    return 'genres';
+  };
+
   const state = {
-    tab: (hasNewRev && typeof savedMem.tab === 'string' && savedMem.tab) ? savedMem.tab : 'all',
-    categoryPath: (hasNewRev && typeof savedMem.categoryPath === 'string') ? savedMem.categoryPath : '',
-    author: (hasNewRev && typeof savedMem.author === 'string') ? savedMem.author : '',
-    series: (hasNewRev && typeof savedMem.series === 'string') ? savedMem.series : '',
-    genre: (hasNewRev && typeof savedMem.genre === 'string') ? savedMem.genre : '',
-    folderPath: (hasNewRev && typeof savedMem.folderPath === 'string') ? savedMem.folderPath : '',
-    rating: (hasNewRev && Number(savedMem.rating) > 0) ? Number(savedMem.rating) : 0,
-    includeSubgroups: (hasNewRev && typeof savedMem.includeSubgroups === 'boolean')
+    tab: (hasRecentRev && typeof savedMem.tab === 'string' && savedMem.tab) ? savedMem.tab : 'all',
+    categoryPath: (hasRecentRev && typeof savedMem.categoryPath === 'string') ? savedMem.categoryPath : '',
+    author: (hasRecentRev && typeof savedMem.author === 'string') ? savedMem.author : '',
+    series: (hasRecentRev && typeof savedMem.series === 'string') ? savedMem.series : '',
+    folderPath: (hasRecentRev && typeof savedMem.folderPath === 'string') ? savedMem.folderPath : '',
+    rating: (hasRecentRev && Number(savedMem.rating) > 0) ? Number(savedMem.rating) : 0,
+    includeSubgroups: (hasRecentRev && typeof savedMem.includeSubgroups === 'boolean')
       ? savedMem.includeSubgroups
       : (libPrefs.includeSubgroups !== false),
     showAllSubgroups: resolveShowAllSubgroups(),
     expandedNavGroups: new Set(),
     collapsedNavGroups: new Set(),
-    format: (hasNewRev && typeof savedMem.format === 'string' && savedMem.format)
+    format: (hasRecentRev && typeof savedMem.format === 'string' && savedMem.format)
       ? savedMem.format
       : (libPrefs.formatFilter || 'all'),
-    sortBy: (hasNewRev && typeof savedMem.sortBy === 'string' && savedMem.sortBy)
+    sortBy: (hasRecentRev && typeof savedMem.sortBy === 'string' && savedMem.sortBy)
       ? savedMem.sortBy
       : (libPrefs.sortBy || 'shelf'),
     viewMode: resolveViewMode(),
-    query: (hasNewRev && typeof savedMem.query === 'string') ? savedMem.query : '',
-    searchOpen: Boolean(hasNewRev && savedMem.query),
+    query: (hasRecentRev && typeof savedMem.query === 'string') ? savedMem.query : '',
+    searchOpen: Boolean(hasRecentRev && savedMem.query),
     activeMenu: '',           // '' | 'nav' | 'filter' | 'more'
-    navSection: (hasNewRev && typeof savedMem.navSection === 'string' && savedMem.navSection)
-      ? savedMem.navSection
-      : 'favorites',
+    navSection: resolveInitialNavSection(),
     navRightFilter: '',
     facetItems: [],
     facetLoading: false,
@@ -171,7 +204,7 @@ export async function openLibraryModal({
     querySeq: 0,
     activeReaderBook: null,
     activeReaderHandle: null,
-    pendingRestoreScroll: hasNewRev ? (Number(savedMem.scrollTop) || 0) : 0
+    pendingRestoreScroll: hasRecentRev ? (Number(savedMem.scrollTop) || 0) : 0
   };
 
   function expandAncestorsForPath(catPath) {
@@ -192,7 +225,7 @@ export async function openLibraryModal({
       categoryPath: state.categoryPath,
       author: state.author,
       series: state.series,
-      genre: state.genre,
+      genre: '',
       folderPath: state.folderPath,
       rating: state.rating,
       includeSubgroups: state.includeSubgroups,
@@ -211,7 +244,6 @@ export async function openLibraryModal({
     state.categoryPath = '';
     state.author = '';
     state.series = '';
-    state.genre = '';
     state.folderPath = '';
     state.rating = 0;
   }
@@ -220,13 +252,12 @@ export async function openLibraryModal({
     if (state.categoryPath) return state.categoryPath;
     if (state.series) return `Série: ${state.series}`;
     if (state.author) return state.author;
-    if (state.genre) return state.genre;
     if (state.folderPath) return shortFolderLabel(state.folderPath);
     if (state.rating > 0) return `${state.rating} ${state.rating === 1 ? 'estrela' : 'estrelas'}`;
+    if (state.tab === 'favorites') return 'Favoritos ★';
     if (state.tab === 'reading') return 'Lendo agora';
     if (state.tab === 'pinned') return 'Fixados no topo';
-    if (state.tab === 'favorites') return 'Favoritos';
-    if (state.tab === 'uncategorized') return 'Sem grupo';
+    if (state.tab === 'uncategorized') return 'Sem gênero';
     return 'Todos os livros';
   }
 
@@ -234,7 +265,9 @@ export async function openLibraryModal({
     return (
       state.format !== 'all' ||
       state.sortBy !== 'shelf' ||
-      state.tab !== 'all'
+      state.tab === 'reading' ||
+      state.tab === 'pinned' ||
+      state.tab === 'uncategorized'
     );
   }
 
@@ -243,7 +276,6 @@ export async function openLibraryModal({
       state.categoryPath ||
       state.author ||
       state.series ||
-      state.genre ||
       state.folderPath ||
       state.rating > 0 ||
       state.tab !== 'all' ||
@@ -262,7 +294,7 @@ export async function openLibraryModal({
     <div class="lib-shell">
       <div class="lib-shell" id="lib-organizer-view" data-bref-skip="1" data-ai-no-translate="1">
         <div class="lib-topbar" id="lib-topbar">
-          <button type="button" class="lib-nav-trigger" id="lib-nav-trigger" title="Selecionar grupos, subgrupos ou categorias">
+          <button type="button" class="lib-nav-trigger" id="lib-nav-trigger" title="Selecionar gêneros, subgêneros, favoritos ou categorias">
             <span class="lib-nav-trigger-label" id="lib-nav-trigger-label">Todos os livros</span>
             <span class="lib-nav-trigger-caret">&#9662;</span>
           </button>
@@ -286,7 +318,7 @@ export async function openLibraryModal({
             type="search"
             class="lib-search-input"
             id="lib-search-input"
-            placeholder="Buscar por título, autor, arquivo ou grupo..."
+            placeholder="Buscar por título, autor, arquivo ou gênero..."
             value="${escapeHtml(state.query)}"
             autocomplete="off"
           />
@@ -423,16 +455,15 @@ export async function openLibraryModal({
       activeFilterBarEl.classList.toggle('hidden', !showBar);
       if (showBar) {
         const pills = [];
-        if (state.categoryPath) pills.push(`❤️ ${state.categoryPath}`);
+        if (state.categoryPath) pills.push(`Gênero: ${state.categoryPath}`);
         if (state.series) pills.push(`Série: ${state.series}`);
         if (state.author) pills.push(`Autor: ${state.author}`);
-        if (state.genre) pills.push(`Gênero: ${state.genre}`);
         if (state.folderPath) pills.push(`Pasta: ${shortFolderLabel(state.folderPath)}`);
         if (state.rating > 0) pills.push(`${state.rating}★`);
-        if (state.tab === 'reading') pills.push('Lendo');
+        if (state.tab === 'favorites') pills.push('Favoritos ★');
+        else if (state.tab === 'reading') pills.push('Lendo');
         else if (state.tab === 'pinned') pills.push('Fixados');
-        else if (state.tab === 'favorites') pills.push('Favoritos');
-        else if (state.tab === 'uncategorized') pills.push('Sem grupo');
+        else if (state.tab === 'uncategorized') pills.push('Sem gênero');
         if (state.format !== 'all') pills.push(state.format.toUpperCase());
         if (state.query.trim()) pills.push(`"${state.query.trim()}"`);
 
@@ -465,6 +496,8 @@ export async function openLibraryModal({
 
   // ==========================================================================
   // MENU SUSPENSO EM DUAS COLUNAS (TODOS OS LIVROS ▾)
+  // - Favoritos ★: acesso direto às obras favoritadas com estrela (sem subgrupos)
+  // - Gêneros ▸: árvore hierárquica de Gêneros e Subgêneros + ocultar/mostrar todos
   // ==========================================================================
 
   function getMenuAnchorTop() {
@@ -495,7 +528,7 @@ export async function openLibraryModal({
     state.navRightFilter = '';
     persistState();
 
-    if (sectionId === 'favorites') {
+    if (sectionId === 'genres') {
       state.facetLoading = false;
       state.facetItems = [];
       renderNavDropdown();
@@ -519,21 +552,21 @@ export async function openLibraryModal({
     }
   }
 
-  function buildFavoritesTreeRowsHtml(groups, filterNorm) {
-    if (!groups.length) {
+  function buildGenresTreeRowsHtml(genresList, filterNorm) {
+    if (!genresList.length) {
       return `
         <div style="padding:16px 14px;font-size:13px;color:var(--text-muted);line-height:1.5;">
-          Nenhum grupo/subgrupo encontrado ainda.<br/><br/>
-          Se você importou antes desta atualização, abra o menu <strong>⋮ → Importar Backup Moon+</strong> com a opção <em>Substituir catálogo atual</em> marcada para trazer os seus grupos reais (Favoritos).
+          Nenhum gênero/subgênero cadastrado ainda.<br/><br/>
+          Use <strong>+ Novo</strong> acima para criar um gênero ou importe o backup do Moon+ Reader pelo menu <strong>⋮</strong>.
         </div>
       `;
     }
 
-    // Quando o usuário digita no campo "Filtrar lista...", busca em todos os grupos e subgrupos
+    // Pesquisa direta em todos os gêneros e subgêneros
     if (filterNorm) {
-      const filtered = groups.filter((g) => normalizeText(g.path).includes(filterNorm));
+      const filtered = genresList.filter((g) => normalizeText(g.path).includes(filterNorm));
       if (!filtered.length) {
-        return '<div style="padding:14px;font-size:13px;color:var(--text-muted);">Nenhum grupo ou subgrupo encontrado para esse filtro.</div>';
+        return '<div style="padding:14px;font-size:13px;color:var(--text-muted);">Nenhum gênero ou subgênero encontrado para esse filtro.</div>';
       }
       return filtered.map((g) => {
         const isAct = state.categoryPath === g.path;
@@ -543,7 +576,7 @@ export async function openLibraryModal({
               <span class="lib-dd-right-label">${escapeHtml(g.path)}</span>
               <span class="lib-dd-right-count">${g.totalCount}</span>
             </button>
-            <button type="button" class="lib-dd-right-manage" data-dd-manage-group="${escapeHtml(g.path)}" title="Gerenciar grupo" aria-label="Gerenciar grupo">
+            <button type="button" class="lib-dd-right-manage" data-dd-manage-group="${escapeHtml(g.path)}" title="Gerenciar gênero" aria-label="Gerenciar gênero">
               ${renderUiIcon('more', { size: 15 })}
             </button>
           </div>
@@ -551,8 +584,8 @@ export async function openLibraryModal({
       }).join('');
     }
 
-    // Visualização hierárquica (grupos principais -> clique expande subgrupos)
-    const { roots } = buildGroupTree(groups);
+    // Visualização hierárquica (gêneros principais -> clique expande subgêneros)
+    const { roots } = buildGroupTree(genresList);
     const parts = [];
 
     const renderNode = (node, depth) => {
@@ -568,7 +601,7 @@ export async function openLibraryModal({
       ].filter(Boolean).join(' ');
 
       if (hasKids && state.showAllSubgroups) {
-        // Modo "Todos os subgrupos visíveis": seta recolhe/expande, nome abre o grupo diretamente
+        // Modo "Subgêneros: Visíveis": seta recolhe/expande, nome abre o gênero diretamente
         const caretMargin = Math.max(4, padLeft - 6);
         parts.push(`
           <div class="${rowClasses}">
@@ -577,8 +610,8 @@ export async function openLibraryModal({
               class="lib-dd-caret"
               data-dd-expand-group="${escapeHtml(node.path)}"
               style="border:0;background:transparent;cursor:pointer;width:26px;height:38px;margin-left:${caretMargin}px;padding:0;flex-shrink:0;"
-              title="${expanded ? 'Ocultar subgrupos' : 'Mostrar subgrupos'}"
-              aria-label="${expanded ? 'Ocultar subgrupos' : 'Mostrar subgrupos'}"
+              title="${expanded ? 'Ocultar subgêneros' : 'Mostrar subgêneros'}"
+              aria-label="${expanded ? 'Ocultar subgêneros' : 'Mostrar subgêneros'}"
             >${expanded ? '&#9662;' : '&#9656;'}</button>
             <button
               type="button"
@@ -590,13 +623,13 @@ export async function openLibraryModal({
               <span class="lib-dd-right-label">${escapeHtml(node.name)}</span>
               <span class="lib-dd-right-count">${node.totalCount}</span>
             </button>
-            <button type="button" class="lib-dd-right-manage" data-dd-manage-group="${escapeHtml(node.path)}" title="Gerenciar grupo" aria-label="Gerenciar grupo">
+            <button type="button" class="lib-dd-right-manage" data-dd-manage-group="${escapeHtml(node.path)}" title="Gerenciar gênero" aria-label="Gerenciar gênero">
               ${renderUiIcon('more', { size: 15 })}
             </button>
           </div>
         `);
       } else if (hasKids) {
-        // Modo padrão (subgrupos ocultos): tocar no grupo expande/recolhe seus subgrupos
+        // Modo padrão (subgêneros ocultos): tocar no gênero expande/recolhe seus subgêneros
         parts.push(`
           <div class="${rowClasses}">
             <button
@@ -604,7 +637,7 @@ export async function openLibraryModal({
               class="lib-dd-right-btn"
               style="padding-left:${padLeft}px;"
               data-dd-expand-group="${escapeHtml(node.path)}"
-              title="Toque para ${expanded ? 'ocultar' : 'ver'} subgrupos de ${escapeHtml(node.name)}"
+              title="Toque para ${expanded ? 'ocultar' : 'ver'} subgêneros de ${escapeHtml(node.name)}"
             >
               <span class="lib-dd-label-wrap">
                 <span class="lib-dd-caret" aria-hidden="true">${expanded ? '&#9662;' : '&#9656;'}</span>
@@ -612,13 +645,13 @@ export async function openLibraryModal({
               </span>
               <span class="lib-dd-right-count">${node.totalCount}</span>
             </button>
-            <button type="button" class="lib-dd-right-manage" data-dd-manage-group="${escapeHtml(node.path)}" title="Gerenciar grupo" aria-label="Gerenciar grupo">
+            <button type="button" class="lib-dd-right-manage" data-dd-manage-group="${escapeHtml(node.path)}" title="Gerenciar gênero" aria-label="Gerenciar gênero">
               ${renderUiIcon('more', { size: 15 })}
             </button>
           </div>
         `);
       } else {
-        // Grupo ou subgrupo final (sem filhos): abre os livros diretamente
+        // Gênero ou subgênero final (sem filhos): abre os livros diretamente
         parts.push(`
           <div class="${rowClasses}">
             <button
@@ -634,7 +667,7 @@ export async function openLibraryModal({
               </span>
               <span class="lib-dd-right-count">${node.totalCount}</span>
             </button>
-            <button type="button" class="lib-dd-right-manage" data-dd-manage-group="${escapeHtml(node.path)}" title="Gerenciar grupo" aria-label="Gerenciar grupo">
+            <button type="button" class="lib-dd-right-manage" data-dd-manage-group="${escapeHtml(node.path)}" title="Gerenciar gênero" aria-label="Gerenciar gênero">
               ${renderUiIcon('more', { size: 15 })}
             </button>
           </div>
@@ -642,7 +675,6 @@ export async function openLibraryModal({
       }
 
       if (hasKids && expanded) {
-        // No modo retrátil, oferece linha direta para abrir todos os livros do grupo pai
         if (!state.showAllSubgroups) {
           parts.push(`
             <div class="lib-dd-right-row lib-dd-right-row--viewall${isAct ? ' is-active' : ''}">
@@ -675,24 +707,24 @@ export async function openLibraryModal({
   function renderNavDropdown({ preserveScrollTop = null } = {}) {
     if (!menuHostEl) return;
     const topPx = getMenuAnchorTop();
-    const s = state.summary || { totalBooks: 0, groups: [] };
+    const s = state.summary || { totalBooks: 0, favCount: 0, groups: [] };
     const filterNorm = normalizeText(state.navRightFilter);
-    const groups = Array.isArray(s.groups) ? s.groups : [];
-    const hasAnySubgroup = groups.some((g) => g && Number(g.depth) > 0);
+    const genresList = Array.isArray(s.groups) ? s.groups : [];
+    const hasAnySubgenre = genresList.some((g) => g && Number(g.depth) > 0);
 
     const leftSections = [
-      { id: 'all', label: 'Todos os livros', hasArrow: false },
-      { id: 'favorites', label: 'Favoritos', hasArrow: true },
+      { id: 'all', label: 'Todos os livros', hasArrow: false, badge: s.totalBooks || 0 },
+      { id: 'favorites', label: 'Favoritos ★', hasArrow: false, badge: s.favCount || 0 },
+      { id: 'genres', label: 'Gêneros', hasArrow: true },
       { id: 'series', label: 'Séries', hasArrow: true },
       { id: 'authors', label: 'Por autor', hasArrow: true },
-      { id: 'genres', label: 'Por gêneros', hasArrow: true },
       { id: 'folders', label: 'Pasta', hasArrow: true },
       { id: 'ratings', label: 'Avaliações', hasArrow: true }
     ];
 
     let rightRowsHtml = '';
-    if (state.navSection === 'favorites') {
-      rightRowsHtml = buildFavoritesTreeRowsHtml(groups, filterNorm);
+    if (state.navSection === 'genres') {
+      rightRowsHtml = buildGenresTreeRowsHtml(genresList, filterNorm);
     } else if (state.facetLoading) {
       rightRowsHtml = '<div style="padding:16px 14px;font-size:13px;color:var(--text-muted);">Carregando lista...</div>';
     } else {
@@ -707,7 +739,6 @@ export async function openLibraryModal({
           const isAct =
             (state.navSection === 'series' && state.series === it.value) ||
             (state.navSection === 'authors' && state.author === it.value) ||
-            (state.navSection === 'genres' && state.genre === it.value) ||
             (state.navSection === 'folders' && state.folderPath === it.value) ||
             (state.navSection === 'ratings' && String(state.rating) === String(it.value));
 
@@ -723,19 +754,19 @@ export async function openLibraryModal({
       }
     }
 
-    const favSubbarHtml = (state.navSection === 'favorites' && hasAnySubgroup)
+    const genresSubbarHtml = (state.navSection === 'genres' && hasAnySubgenre)
       ? `
         <div class="lib-dd-subbar">
           <span class="lib-dd-subbar-hint">
-            ${state.showAllSubgroups ? 'Todos os subgrupos visíveis' : 'Toque no grupo p/ subgrupos'}
+            ${state.showAllSubgroups ? 'Todos os subgêneros visíveis' : 'Toque no gênero p/ subgêneros'}
           </span>
           <button
             type="button"
             class="lib-dd-toggle-all${state.showAllSubgroups ? ' is-active' : ''}"
             id="lib-dd-toggle-all-subgroups"
-            title="${state.showAllSubgroups ? 'Ocultar todos os subgrupos' : 'Mostrar todos os subgrupos'}"
+            title="${state.showAllSubgroups ? 'Ocultar todos os subgêneros' : 'Mostrar todos os subgêneros'}"
           >
-            ${state.showAllSubgroups ? '&#9662; Subgrupos: Visíveis' : '&#9656; Subgrupos: Ocultos'}
+            ${state.showAllSubgroups ? '&#9662; Subgêneros: Visíveis' : '&#9656; Subgêneros: Ocultos'}
           </button>
         </div>
       `
@@ -746,13 +777,20 @@ export async function openLibraryModal({
       <div class="lib-dropdown-panel" style="top:${topPx}px;left:8px;">
         <div class="lib-dd-left">
           ${leftSections.map((sec) => {
-            const isAct = sec.id === 'all'
-              ? (!state.categoryPath && !state.series && !state.author && !state.genre && !state.folderPath && !state.rating && state.tab === 'all')
-              : (state.navSection === sec.id);
+            let isAct = false;
+            if (sec.id === 'all') {
+              isAct = !state.categoryPath && !state.series && !state.author && !state.folderPath && !state.rating && state.tab === 'all';
+            } else if (sec.id === 'favorites') {
+              isAct = state.tab === 'favorites';
+            } else {
+              isAct = state.navSection === sec.id;
+            }
             return `
               <button type="button" class="lib-dd-left-item${isAct ? ' is-active' : ''}" data-dd-sec="${sec.id}">
                 <span>${sec.label}</span>
-                ${sec.hasArrow ? '<span style="font-size:11px;opacity:0.75;">&#9656;</span>' : ''}
+                ${sec.hasArrow
+                  ? '<span style="font-size:11px;opacity:0.75;">&#9656;</span>'
+                  : (sec.badge !== undefined ? `<span class="lib-dd-left-badge">${sec.badge}</span>` : '')}
               </button>
             `;
           }).join('')}
@@ -764,13 +802,13 @@ export async function openLibraryModal({
               type="search"
               class="lib-dd-right-search"
               id="lib-dd-right-search"
-              placeholder="Filtrar lista..."
+              placeholder="${state.navSection === 'genres' ? 'Filtrar gêneros e subgêneros...' : 'Filtrar lista...'}"
               value="${escapeHtml(state.navRightFilter)}"
               autocomplete="off"
             />
-            ${state.navSection === 'favorites' ? '<button type="button" class="lib-btn lib-btn--sm" id="lib-dd-new-group">+ Novo</button>' : ''}
+            ${state.navSection === 'genres' ? '<button type="button" class="lib-btn lib-btn--sm" id="lib-dd-new-group">+ Novo</button>' : ''}
           </div>
-          ${favSubbarHtml}
+          ${genresSubbarHtml}
           <div class="lib-dd-right-list" id="lib-dd-right-list">
             ${rightRowsHtml}
           </div>
@@ -790,6 +828,14 @@ export async function openLibraryModal({
         const secId = btn.getAttribute('data-dd-sec');
         if (secId === 'all') {
           clearPrimaryScope();
+          persistState({ scrollTop: 0 });
+          closeMenus();
+          loadBooks({ append: false, resetScroll: true });
+          return;
+        }
+        if (secId === 'favorites') {
+          clearPrimaryScope();
+          state.tab = 'favorites';
           persistState({ scrollTop: 0 });
           closeMenus();
           loadBooks({ append: false, resetScroll: true });
@@ -862,7 +908,6 @@ export async function openLibraryModal({
         clearPrimaryScope();
         if (state.navSection === 'series') state.series = val;
         else if (state.navSection === 'authors') state.author = val;
-        else if (state.navSection === 'genres') state.genre = val;
         else if (state.navSection === 'folders') state.folderPath = val;
         else if (state.navSection === 'ratings') state.rating = Number(val) || 0;
         persistState({ scrollTop: 0 });
@@ -880,7 +925,7 @@ export async function openLibraryModal({
     closeMenus();
     state.activeMenu = 'nav';
     navTriggerEl?.classList.add('is-open');
-    selectNavSection(state.navSection || 'favorites');
+    selectNavSection(state.navSection || 'genres');
   }
 
   // ==========================================================================
@@ -894,9 +939,10 @@ export async function openLibraryModal({
 
     const tabs = [
       { id: 'all', label: `Todos (${s.totalBooks || 0})` },
-      { id: 'reading', label: `Lendo (${s.readingCount || 0})` },
+      { id: 'favorites', label: `Favoritos ★ (${s.favCount || 0})` },
       { id: 'pinned', label: `Fixados (${s.pinnedCount || 0})` },
-      { id: 'uncategorized', label: `Sem grupo (${s.uncategorizedCount || 0})` }
+      { id: 'reading', label: `Lendo (${s.readingCount || 0})` },
+      { id: 'uncategorized', label: `Sem gênero (${s.uncategorizedCount || 0})` }
     ];
 
     const formats = [
@@ -906,7 +952,7 @@ export async function openLibraryModal({
     ];
 
     const sorts = [
-      { id: 'shelf', label: 'Ordem da Estante (Moon+)' },
+      { id: 'shelf', label: 'Ordem da Estante (Fixados no topo)' },
       { id: 'recent', label: 'Últimos Lidos' },
       { id: 'title', label: 'Título (A–Z)' },
       { id: 'author', label: 'Autor (A–Z)' },
@@ -947,7 +993,7 @@ export async function openLibraryModal({
         <div class="lib-pop-sep"></div>
         <label style="display:flex;align-items:center;gap:8px;padding:10px 14px;font-size:13.2px;cursor:pointer;">
           <input type="checkbox" id="lib-flt-inc-sub" ${state.includeSubgroups ? 'checked' : ''} />
-          <span>Incluir subgrupos ao selecionar grupo</span>
+          <span>Incluir subgêneros ao selecionar gênero</span>
         </label>
       </div>
     `;
@@ -1040,7 +1086,7 @@ export async function openLibraryModal({
           <span>${renderUiIcon('folder', { size: 16 })}</span>
         </button>
         <button type="button" class="lib-pop-item" id="lib-more-new-group">
-          <span>Criar Grupo / Subgrupo</span>
+          <span>Criar Gênero / Subgênero</span>
           <span>${renderUiIcon('plus', { size: 16 })}</span>
         </button>
         ${state.categoryPath ? `
@@ -1099,7 +1145,7 @@ export async function openLibraryModal({
   }
 
   // ==========================================================================
-  // RENDERIZAÇÃO DA ESTANTE LIMPA (SOMENTE LIVROS)
+  // RENDERIZAÇÃO DA ESTANTE LIMPA (SOMENTE LIVROS + PIN E ESTRELA RÁPIDOS)
   // ==========================================================================
 
   function attachLazyCovers() {
@@ -1144,9 +1190,30 @@ export async function openLibraryModal({
     }
   }
 
+  function buildQuickActionsHtml(b, idx) {
+    return `
+      <span class="lib-quick-actions">
+        <button
+          type="button"
+          class="lib-quick-btn lib-quick-btn--pin${b.isPinned ? ' is-active' : ''}"
+          data-toggle-pin-idx="${idx}"
+          title="${b.isPinned ? 'Desafixar do topo' : 'Fixar no topo'}"
+          aria-label="${b.isPinned ? 'Desafixar do topo' : 'Fixar no topo'}"
+        >${renderPinSvg(Boolean(b.isPinned))}</button>
+        <button
+          type="button"
+          class="lib-quick-btn lib-quick-btn--star${b.isFavorite ? ' is-active' : ''}"
+          data-toggle-star-idx="${idx}"
+          title="${b.isFavorite ? 'Remover dos favoritos' : 'Marcar como favorito'}"
+          aria-label="${b.isFavorite ? 'Remover dos favoritos' : 'Marcar como favorito'}"
+        >${renderStarSvg(Boolean(b.isFavorite))}</button>
+      </span>
+    `;
+  }
+
   function buildShelfCardHtml(b, idx) {
     const pct = Math.max(0, Math.min(100, Math.round(Number(b.progressPct) || 0)));
-    const groupText = b.categoryPath || '';
+    const genreText = b.categoryPath || '';
 
     return `
       <article class="lib-shelf-card">
@@ -1166,15 +1233,16 @@ export async function openLibraryModal({
               </button>
             </div>
             ${b.author ? `<div class="lib-shelf-author">${escapeHtml(b.author)}</div>` : ''}
-            ${groupText ? `
-              <div class="lib-shelf-group">
-                <span class="lib-heart-ic" aria-hidden="true">&#10084;</span>
-                <span>${escapeHtml(groupText)}</span>
+            ${genreText ? `
+              <div class="lib-shelf-genre">
+                <span class="lib-genre-ic">${ICON_TAG_SVG}</span>
+                <span>${escapeHtml(genreText)}</span>
               </div>
             ` : ''}
           </div>
 
-          <div class="lib-shelf-progress-row">
+          <div class="lib-shelf-footer-row">
+            ${buildQuickActionsHtml(b, idx)}
             <div class="lib-shelf-progress-bar">
               <div class="lib-shelf-progress-fill" style="width:${pct}%;"></div>
             </div>
@@ -1205,7 +1273,7 @@ export async function openLibraryModal({
         <div class="lib-empty-card">
           <h3>Sua Biblioteca está pronta</h3>
           <p>
-            Importe toda a organização de <strong>grupos, subgrupos, fixados, favoritos e progresso</strong> direto do backup <code>.zip</code> do Moon+ Reader, ou escaneie qualquer pasta de PDFs e EPUBs no cartão SD ou memória interna.
+            Importe toda a organização de <strong>gêneros, subgêneros, fixados e progresso</strong> direto do backup <code>.zip</code> do Moon+ Reader, ou escaneie qualquer pasta de PDFs e EPUBs no cartão SD ou memória interna.
           </p>
           <div class="lib-toolbar-row" style="justify-content:center;margin-top:4px;">
             <button type="button" class="lib-btn lib-btn--primary" id="lib-empty-import">Importar Backup Moon+ (.zip)</button>
@@ -1220,9 +1288,18 @@ export async function openLibraryModal({
 
     let booksHtml = '';
     if (!state.books.length) {
-      booksHtml = state.loadingBooks
-        ? '<div class="lib-empty-card"><p>Carregando livros...</p></div>'
-        : '<div class="lib-empty-card"><p>Nenhum livro encontrado com os filtros atuais.</p></div>';
+      if (state.loadingBooks) {
+        booksHtml = '<div class="lib-empty-card"><p>Carregando livros...</p></div>';
+      } else if (state.tab === 'favorites') {
+        booksHtml = `
+          <div class="lib-empty-card">
+            <h3>Nenhum favorito marcado ainda</h3>
+            <p>Toque no ícone de estrela (★) em qualquer obra da estante ou dentro do leitor para guardá-la nos seus Favoritos.</p>
+          </div>
+        `;
+      } else {
+        booksHtml = '<div class="lib-empty-card"><p>Nenhum livro encontrado com os filtros atuais.</p></div>';
+      }
     } else if (state.viewMode === 'grid') {
       booksHtml = `
         <div class="lib-grid">
@@ -1234,11 +1311,14 @@ export async function openLibraryModal({
                   <span class="lib-cover-ph-fmt">${escapeHtml(b.format || '')}</span>
                 </div>
               </button>
-              <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:2px;">
-                <span class="lib-cover-tile-title" data-open-book-idx="${idx}" style="cursor:pointer;">${escapeHtml(b.title)}</span>
-                <button type="button" class="lib-shelf-more" data-edit-book-idx="${idx}" title="Organizar livro" aria-label="Organizar livro" style="width:24px;height:24px;margin:0;">
-                  ${renderUiIcon('more', { size: 14 })}
-                </button>
+              <div class="lib-cover-tile-meta">
+                <span class="lib-cover-tile-title" data-open-book-idx="${idx}">${escapeHtml(b.title)}</span>
+                <div class="lib-cover-tile-bar">
+                  ${buildQuickActionsHtml(b, idx)}
+                  <button type="button" class="lib-shelf-more" data-edit-book-idx="${idx}" title="Organizar livro" aria-label="Organizar livro" style="width:24px;height:24px;margin:0;">
+                    ${renderUiIcon('more', { size: 14 })}
+                  </button>
+                </div>
               </div>
             </article>
           `).join('')}
@@ -1308,7 +1388,7 @@ export async function openLibraryModal({
         sortBy: state.sortBy,
         author: state.author,
         series: state.series,
-        genre: state.genre,
+        genre: '',
         folderPath: state.folderPath,
         rating: state.rating,
         limit: PAGE_SIZE,
@@ -1379,7 +1459,7 @@ export async function openLibraryModal({
         await updateLibraryBookMeta(b.id, { isFavorite: nextFav });
         const found = state.books.find((x) => x.id === b.id);
         if (found) found.isFavorite = nextFav;
-        onToast(nextFav ? 'Adicionado aos favoritos.' : 'Removido dos favoritos.');
+        onToast(nextFav ? 'Adicionado aos favoritos ★' : 'Removido dos favoritos.');
       },
       onTogglePin: async (b, nextPin) => {
         await updateLibraryBookMeta(b.id, { isPinned: nextPin });
@@ -1424,7 +1504,7 @@ export async function openLibraryModal({
 
     async function runImport(zipPath) {
       busy = true;
-      statusMsg = 'Importando catálogo, grupos reais (Favoritos), subgrupos, fixados e progresso (ignorando notas)...';
+      statusMsg = 'Importando catálogo, gêneros/subgêneros, fixados e progresso (preservando suas estrelas e ignorando notas)...';
       renderDialog();
       try {
         const res = await importMoonReaderBackup(zipPath, { replaceExisting });
@@ -1432,7 +1512,7 @@ export async function openLibraryModal({
         closeDialog();
         onToast(
           `Importado: ${res.importedBooks} livros (${res.pdfCount} PDF • ${res.epubCount} EPUB), ` +
-          `${res.groupsCount} grupos/subgrupos e ${res.pinnedCount} fixados.`
+          `${res.groupsCount} gêneros/subgêneros e ${res.pinnedCount} fixados.`
         );
         clearPrimaryScope();
         state.expandedNavGroups.clear();
@@ -1462,12 +1542,12 @@ export async function openLibraryModal({
             </div>
             <div class="lib-dialog-body">
               <p style="margin:0;font-size:13.2px;line-height:1.48;color:var(--text-muted);">
-                Selecione o backup (<code>.zip</code> ou <code>.mrpro</code>). O aplicativo lê em modo <strong>somente leitura</strong> e importa seus grupos/subgrupos (Favoritos), séries, gêneros, autores, fixados e progresso — <strong>sem importar notas nem marcações</strong>.
+                Selecione o backup (<code>.zip</code> ou <code>.mrpro</code>). O aplicativo lê em modo <strong>somente leitura</strong> e traz sua organização para <strong>Gêneros e Subgêneros</strong>, além de séries, autores, fixados e progresso — preservando seus Favoritos ★ e <strong>sem importar notas nem marcações</strong>.
               </p>
 
               <label style="display:flex;align-items:center;gap:8px;font-size:13.2px;cursor:pointer;">
                 <input type="checkbox" id="lib-imp-replace" ${replaceExisting ? 'checked' : ''} ${busy ? 'disabled' : ''} />
-                <span>Substituir catálogo atual (recomendado para atualizar os grupos)</span>
+                <span>Substituir catálogo atual (mantém suas estrelas ★)</span>
               </label>
 
               ${statusMsg ? `<div class="lib-fs-path" style="color:var(--accent);font-weight:700;">${escapeHtml(statusMsg)}</div>` : ''}
@@ -1604,7 +1684,7 @@ export async function openLibraryModal({
             </div>
             <div class="lib-dialog-body">
               <div class="lib-field">
-                <label class="lib-field-label" for="lib-scan-cat">Grupo destino opcional (ex.: Teologia/Sistemática)</label>
+                <label class="lib-field-label" for="lib-scan-cat">Gênero destino opcional (ex.: Teologia/Sistemática)</label>
                 <input type="text" class="lib-search-input" id="lib-scan-cat" value="${escapeHtml(defaultCategory)}" placeholder="Deixe vazio para usar o nome das subpastas" ${busy ? 'disabled' : ''} />
               </div>
 
@@ -1614,7 +1694,7 @@ export async function openLibraryModal({
               </label>
               <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;">
                 <input type="checkbox" id="lib-scan-subgrp" ${deriveSubgroups ? 'checked' : ''} ${busy ? 'disabled' : ''} />
-                <span>Criar grupos/subgrupos automaticamente pelas subpastas</span>
+                <span>Criar gêneros/subgêneros automaticamente pelas subpastas</span>
               </label>
 
               ${statusMsg ? `<div class="lib-fs-path" style="color:var(--accent);font-weight:700;">${escapeHtml(statusMsg)}</div>` : ''}
@@ -1745,7 +1825,7 @@ export async function openLibraryModal({
   }
 
   // ==========================================================================
-  // DIÁLOGOS: GERENCIAR GRUPOS/SUBGRUPOS E EDITAR LIVRO
+  // DIÁLOGOS: GERENCIAR GÊNEROS/SUBGÊNEROS E EDITAR LIVRO
   // ==========================================================================
 
   function openCreateGroupDialog(parentPrefix = '') {
@@ -1755,14 +1835,14 @@ export async function openLibraryModal({
       <div class="lib-dialog-backdrop" id="lib-dlg-bg">
         <div class="lib-dialog-sheet" style="max-width:440px;">
           <div class="lib-dialog-head">
-            <h3 class="lib-dialog-title">${parentPrefix ? 'Novo Subgrupo' : 'Novo Grupo / Subgrupo'}</h3>
+            <h3 class="lib-dialog-title">${parentPrefix ? 'Novo Subgênero' : 'Novo Gênero / Subgênero'}</h3>
             <button type="button" class="lib-btn lib-btn--icon lib-btn--sm" id="lib-dlg-close" aria-label="Fechar">
               ${renderUiIcon('close', { size: 15 })}
             </button>
           </div>
           <form class="lib-dialog-body" id="lib-new-grp-form">
             <div class="lib-field">
-              <label class="lib-field-label" for="lib-new-grp-inp">Caminho do grupo (use "/" para subgrupos)</label>
+              <label class="lib-field-label" for="lib-new-grp-inp">Caminho do gênero (use "/" para subgêneros)</label>
               <input
                 type="text"
                 class="lib-search-input"
@@ -1800,7 +1880,7 @@ export async function openLibraryModal({
         state.categoryPath = res.path;
         expandAncestorsForPath(res.path);
         persistState({ scrollTop: 0 });
-        onToast(`Grupo "${res.path}" criado.`);
+        onToast(`Gênero "${res.path}" criado.`);
         await refreshAll({ keepScroll: false, forceSummary: true });
       }
     });
@@ -1812,7 +1892,7 @@ export async function openLibraryModal({
       <div class="lib-dialog-backdrop" id="lib-dlg-bg">
         <div class="lib-dialog-sheet" style="max-width:460px;">
           <div class="lib-dialog-head">
-            <h3 class="lib-dialog-title">Gerenciar Grupo</h3>
+            <h3 class="lib-dialog-title">Gerenciar Gênero</h3>
             <button type="button" class="lib-btn lib-btn--icon lib-btn--sm" id="lib-dlg-close" aria-label="Fechar">
               ${renderUiIcon('close', { size: 15 })}
             </button>
@@ -1825,13 +1905,13 @@ export async function openLibraryModal({
               </div>
               <div class="lib-toolbar-row">
                 <button type="submit" class="lib-btn lib-btn--primary">Salvar nome</button>
-                <button type="button" class="lib-btn lib-btn--soft" id="lib-grp-add-sub">+ Criar subgrupo dentro</button>
+                <button type="button" class="lib-btn lib-btn--soft" id="lib-grp-add-sub">+ Criar subgênero dentro</button>
               </div>
             </form>
 
             <div style="border-top:1px solid var(--border);padding-top:10px;display:flex;justify-content:space-between;align-items:center;gap:8px;">
-              <span style="font-size:12.5px;color:var(--text-muted);">Excluir o grupo mantém os livros em "Sem grupo".</span>
-              <button type="button" class="lib-btn lib-btn--danger lib-btn--sm" id="lib-grp-del-btn">Excluir grupo</button>
+              <span style="font-size:12.5px;color:var(--text-muted);">Excluir o gênero mantém os livros em "Sem gênero".</span>
+              <button type="button" class="lib-btn lib-btn--danger lib-btn--sm" id="lib-grp-del-btn">Excluir gênero</button>
             </div>
           </div>
         </div>
@@ -1862,13 +1942,13 @@ export async function openLibraryModal({
           state.categoryPath = res.newPath + state.categoryPath.slice(groupPath.length);
           expandAncestorsForPath(state.categoryPath);
         }
-        onToast(`Grupo atualizado para "${res.newPath}".`);
+        onToast(`Gênero atualizado para "${res.newPath}".`);
         await refreshAll({ keepScroll: true, forceSummary: true });
       }
     });
 
     dialogHostEl.querySelector('#lib-grp-del-btn')?.addEventListener('click', async () => {
-      if (!window.confirm(`Excluir o grupo "${groupPath}" e seus subgrupos? Os arquivos dos livros não serão apagados.`)) {
+      if (!window.confirm(`Excluir o gênero "${groupPath}" e seus subgêneros? Os arquivos dos livros não serão apagados.`)) {
         return;
       }
       await deleteLibraryGroup(groupPath);
@@ -1876,14 +1956,14 @@ export async function openLibraryModal({
         state.categoryPath = '';
       }
       closeDialog();
-      onToast('Grupo removido.');
+      onToast('Gênero removido.');
       await refreshAll({ keepScroll: false, forceSummary: true });
     });
   }
 
   function openEditBookDialog(book, onSavedCallback = null) {
     if (!dialogHostEl || !book) return;
-    const allGroups = (state.summary && Array.isArray(state.summary.groups)) ? state.summary.groups : [];
+    const allGenres = (state.summary && Array.isArray(state.summary.groups)) ? state.summary.groups : [];
 
     dialogHostEl.innerHTML = `
       <div class="lib-dialog-backdrop" id="lib-dlg-bg">
@@ -1906,7 +1986,7 @@ export async function openLibraryModal({
             </div>
 
             <div class="lib-field">
-              <label class="lib-field-label" for="lib-eb-cat">Grupo / Subgrupo (separe com "/")</label>
+              <label class="lib-field-label" for="lib-eb-cat">Gênero / Subgênero (separe com "/")</label>
               <input
                 type="text"
                 class="lib-search-input"
@@ -1916,18 +1996,18 @@ export async function openLibraryModal({
                 placeholder="Ex.: Secular/Ed. Vozes ou Lições/Adultos"
               />
               <datalist id="lib-eb-cat-list">
-                ${allGroups.map((g) => `<option value="${escapeHtml(g.path)}"></option>`).join('')}
+                ${allGenres.map((g) => `<option value="${escapeHtml(g.path)}"></option>`).join('')}
               </datalist>
             </div>
 
             <div class="lib-toolbar-row">
               <label style="display:inline-flex;align-items:center;gap:6px;font-size:13.5px;cursor:pointer;">
-                <input type="checkbox" id="lib-eb-fav" ${book.isFavorite ? 'checked' : ''} />
-                <span>Favorito &#10084;</span>
+                <input type="checkbox" id="lib-eb-pin" ${book.isPinned ? 'checked' : ''} />
+                <span>Fixar no topo (Pin)</span>
               </label>
               <label style="display:inline-flex;align-items:center;gap:6px;font-size:13.5px;cursor:pointer;">
-                <input type="checkbox" id="lib-eb-pin" ${book.isPinned ? 'checked' : ''} />
-                <span>Fixar no topo &#128204;</span>
+                <input type="checkbox" id="lib-eb-fav" ${book.isFavorite ? 'checked' : ''} />
+                <span>Favorito ★</span>
               </label>
             </div>
 
@@ -1991,7 +2071,7 @@ export async function openLibraryModal({
   }
 
   // ==========================================================================
-  // EVENTOS PRINCIPAIS DA ESTANTE
+  // EVENTOS PRINCIPAIS DA ESTANTE (INCLUINDO PIN E ESTRELA RÁPIDOS)
   // ==========================================================================
 
   navTriggerEl?.addEventListener('click', toggleNavDropdown);
@@ -2040,7 +2120,69 @@ export async function openLibraryModal({
     if (lastBook) openBookInReader(lastBook);
   });
 
-  shelfScrollEl?.addEventListener('click', (ev) => {
+  shelfScrollEl?.addEventListener('click', async (ev) => {
+    const pinBtn = ev.target.closest('[data-toggle-pin-idx]');
+    if (pinBtn) {
+      ev.stopPropagation();
+      const idx = Number(pinBtn.getAttribute('data-toggle-pin-idx'));
+      const b = state.books[idx];
+      if (!b || pinBtn.dataset.busy === '1') return;
+      pinBtn.dataset.busy = '1';
+      try {
+        const nextPin = !b.isPinned;
+        await updateLibraryBookMeta(b.id, { isPinned: nextPin });
+        if (destroyed) return;
+        b.isPinned = nextPin;
+        onToast(nextPin ? 'Fixado no topo da estante.' : 'Desafixado do topo.');
+
+        if (state.sortBy === 'shelf' || state.sortBy === 'added' || state.tab === 'pinned') {
+          await refreshAll({ keepScroll: true, forceSummary: true });
+        } else {
+          pinBtn.classList.toggle('is-active', nextPin);
+          pinBtn.innerHTML = renderPinSvg(nextPin);
+          pinBtn.title = nextPin ? 'Desafixar do topo' : 'Fixar no topo';
+          state.summary = await getLibrarySummary({ force: true });
+          syncTopChrome();
+        }
+      } catch (err) {
+        onToast((err && err.message) || 'Erro ao fixar livro.');
+      } finally {
+        pinBtn.dataset.busy = '0';
+      }
+      return;
+    }
+
+    const starBtn = ev.target.closest('[data-toggle-star-idx]');
+    if (starBtn) {
+      ev.stopPropagation();
+      const idx = Number(starBtn.getAttribute('data-toggle-star-idx'));
+      const b = state.books[idx];
+      if (!b || starBtn.dataset.busy === '1') return;
+      starBtn.dataset.busy = '1';
+      try {
+        const nextFav = !b.isFavorite;
+        await updateLibraryBookMeta(b.id, { isFavorite: nextFav });
+        if (destroyed) return;
+        b.isFavorite = nextFav;
+        onToast(nextFav ? 'Adicionado aos favoritos ★' : 'Removido dos favoritos.');
+
+        if (state.tab === 'favorites' && !nextFav) {
+          await refreshAll({ keepScroll: true, forceSummary: true });
+        } else {
+          starBtn.classList.toggle('is-active', nextFav);
+          starBtn.innerHTML = renderStarSvg(nextFav);
+          starBtn.title = nextFav ? 'Remover dos favoritos' : 'Marcar como favorito';
+          state.summary = await getLibrarySummary({ force: true });
+          syncTopChrome();
+        }
+      } catch (err) {
+        onToast((err && err.message) || 'Erro ao atualizar favorito.');
+      } finally {
+        starBtn.dataset.busy = '0';
+      }
+      return;
+    }
+
     const editBtn = ev.target.closest('[data-edit-book-idx]');
     if (editBtn) {
       ev.stopPropagation();
