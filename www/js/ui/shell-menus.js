@@ -355,6 +355,7 @@ export function openViewsDropdown({
   anchorEl,
   activeWorkspace = '',
   onSelectMode,
+  onOpenLibrary,
   onOpenExegesis,
   onOpenMaps,
   onOpenTimeline,
@@ -382,6 +383,7 @@ export function openViewsDropdown({
       ${menuItem('bible', 'Bíblias', 'bible', currentWs === 'bible')}
       ${menuItem('commentary', 'Comentários', 'commentary', currentWs === 'commentary')}
       ${menuItem('dictionary', 'Dicionários', 'dictionary', currentWs === 'dictionary')}
+      ${typeof onOpenLibrary === 'function' ? menuItem('library', 'Biblioteca (PDF & EPUB)', 'library', currentWs === 'library') : ''}
 
       <div class="ms-drawer-sep"></div>
 
@@ -408,6 +410,7 @@ export function openViewsDropdown({
     if (act === 'bible' && onSelectMode) onSelectMode('bible');
     else if (act === 'commentary' && onSelectMode) onSelectMode('commentary');
     else if (act === 'dictionary' && onSelectMode) onSelectMode('dictionary');
+    else if (act === 'library' && typeof onOpenLibrary === 'function') onOpenLibrary();
     else if (act === 'exegesis' && typeof onOpenExegesis === 'function') onOpenExegesis();
     else if (act === 'maps' && typeof onOpenMaps === 'function') onOpenMaps();
     else if (act === 'timeline' && typeof onOpenTimeline === 'function') onOpenTimeline();
