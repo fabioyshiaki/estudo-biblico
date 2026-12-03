@@ -18,6 +18,7 @@ const RE_PAIR_TAG = /<(heb|grk|gk|arm|orig)(?:\s+[^>]*)?>([\s\S]*?)<\/\1>\s*<(hb
 const RE_ANCIENT_RUN = /([\u0590-\u05FF\u0700-\u074F\u0370-\u03FF\u1F00-\u1FFF][\u0590-\u05FF\u0700-\u074F\u0370-\u03FF\u1F00-\u1FFF\u0001\u0003\u0004\u00050-9\s\u05BE\u05C0\u05C3\u05F3\u05F4׃:־'’·;,.-]*[\u0590-\u05FF\u0700-\u074F\u0370-\u03FF\u1F00-\u1FFF\u05C3:]|[\u0590-\u05FF\u0700-\u074F\u0370-\u03FF\u1F00-\u1FFF]+)/g;
 const RE_STRONG_TAG = /<W([GH])(\d[^<>]*)>/gi;
 const RE_MORPH_TAG = /<WT([^<>]+)>/gi;
+const RE_ANY_LEX_TOKEN = /[\u0003\u0004\u0005]\d+[\u0003\u0004\u0005]/;
 
 const RESERVED_MULTI_TAGS = new Set([
   'BR', 'HR', 'TR', 'TD', 'TH', 'LI', 'UL', 'OL', 'EM', 'SUP', 'SUB',
@@ -542,7 +543,7 @@ function renderQStackCard(it, { maxX, maxE, opts, allowAncientTranslit = false }
   return `<span class="il-stack il-q-card ${boxCls}">${lines.join('')}</span>`;
 }
 
-function renderMultiSectionQFlow(sectionRaw, badgeLabel, verseNum, options = {}) {
+function renderMultiSectionQFlow(sectionRaw, badgeLabel, verseNum, options = {}, colorIdx = 0) {
   const opts = normalizeDisplayOptions(options);
   const cleanedRaw = String(sectionRaw || '')
     .replace(/^(?:\s*<br\s*\/?>\s*)+/i, '')
@@ -585,13 +586,14 @@ function renderMultiSectionQFlow(sectionRaw, badgeLabel, verseNum, options = {})
   const isRtl = hasH || items.some((it) => hasHebrewScript(it.orig.join(' ')));
   const maxX = Math.max(0, ...items.map((it) => it.translit.length));
   const maxE = Math.max(0, ...items.map((it) => it.gloss.length));
+  const colorCls = `mv-c${colorIdx % 7}`;
   const stacks = [];
 
   if (verseNum) {
     stacks.push(`<span class="il-vnum">${verseNum}</span>`);
   }
   if (badgeLabel) {
-    stacks.push(`<span class="il-multi-badge" dir="ltr">${escapeHtml(badgeLabel)}</span>`);
+    stacks.push(`<span class="il-multi-badge ${colorCls}" dir="ltr">${escapeHtml(badgeLabel)}</span>`);
   }
 
   for (const it of items) {
@@ -601,7 +603,7 @@ function renderMultiSectionQFlow(sectionRaw, badgeLabel, verseNum, options = {})
   const dirStr = isRtl ? 'rtl' : 'ltr';
   const alignCls = isRtl ? 'is-rtl' : 'is-ltr';
   return (
-    `<div class="il-multi-sec ${alignCls}" dir="${dirStr}">` +
+    `<div class="il-multi-sec ${colorCls} has-extra-info ${alignCls}" dir="${dirStr}">` +
       `<div class="il-flow il-q-flow il-multi-q-flow" dir="${dirStr}">${stacks.join('')}</div>` +
     '</div>'
   );
@@ -618,10 +620,12 @@ function parseMultiSectionInterlinear(rawHtml, verseNum, options = {}) {
     const cur = matches[i];
     const nextStart = i + 1 < matches.length ? matches[i + 1].start : source.length;
     const bodyRaw = source.slice(cur.end, nextStart);
-    const showVnum = i === 0 ? verseNum : null;
+    const showVnum = sections.length === 0 ? verseNum : null;
+    const colorIdx = sections.length % 7;
+    const colorCls = `mv-c${colorIdx}`;
 
     if (RE_INTERLINEAR_Q.test(bodyRaw)) {
-      const qSec = renderMultiSectionQFlow(bodyRaw, cur.label, showVnum, options);
+      const qSec = renderMultiSectionQFlow(bodyRaw, cur.label, showVnum, options, colorIdx);
       if (qSec) sections.push(qSec);
       continue;
     }
@@ -629,22 +633,25 @@ function parseMultiSectionInterlinear(rawHtml, verseNum, options = {}) {
     const bodyHtml = formatClauseInlineHtml(bodyRaw);
     if (!bodyHtml) continue;
 
+    const hasExtraInfo = RE_ANY_LEX_TOKEN.test(bodyRaw);
     const isRtl = hasHebrewScript(bodyHtml);
     const dirStr = isRtl ? 'rtl' : 'ltr';
     const alignCls = isRtl ? 'is-rtl' : 'is-ltr';
     const hebrewCls = isRtl ? ' is-hebrew' : '';
+    const textModeCls = hasExtraInfo ? 'has-extra-info' : 'is-text-only';
     const vnumHtml = showVnum ? `<span class="il-vnum">${showVnum}</span>` : '';
-    const badgeHtml = `<span class="il-multi-badge" dir="ltr">${escapeHtml(cur.label)}</span>`;
+    const badgeHtml = `<span class="il-multi-badge ${colorCls}" dir="ltr">${escapeHtml(cur.label)}</span>`;
 
     sections.push(
-      `<div class="il-multi-sec ${alignCls}" dir="${dirStr}">` +
+      `<div class="il-multi-sec ${colorCls} ${textModeCls} ${alignCls}" dir="${dirStr}">` +
         `${vnumHtml}${badgeHtml}<span class="il-multi-text${hebrewCls}" dir="${dirStr}">${bodyHtml}</span>` +
       '</div>'
     );
   }
 
   if (!sections.length) return '';
-  return `<div class="il-block il-q-block il-multi-block">${sections.join('')}</div>`;
+  const multiCls = sections.length > 1 ? ' is-multi' : '';
+  return `<div class="il-block il-q-block il-multi-block${multiCls}">${sections.join('')}</div>`;
 }
 
 function parseInterlinearQBlocks(rawHtml, verseNum, options = {}) {
