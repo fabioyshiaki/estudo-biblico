@@ -397,11 +397,16 @@ html[data-theme] body .lookup-fab-btn {
 }
 
 /* ===========================
-   5. GENEALOGIA E ÁRVORE DE PESSOAS (people-tree.css)
+   5. GENEALOGIA E PERSONAGENS (people-tree.css)
    =========================== */
 html[data-theme] body .pt-overlay {
   background: rgba(15, 18, 24, 0.44) !important;
   backdrop-filter: blur(2px);
+}
+
+html[data-theme] body .pt-overlay.ws-docked-overlay {
+  background: var(--bg-app) !important;
+  backdrop-filter: none !important;
 }
 
 html[data-theme] body .pt-modal {
@@ -410,12 +415,31 @@ html[data-theme] body .pt-modal {
   font-family: var(--font-ui) !important;
 }
 
+html[data-theme] body .pt-overlay.ws-docked-overlay .pt-modal {
+  width: 100% !important;
+  height: 100% !important;
+  max-width: none !important;
+  max-height: none !important;
+  border-radius: 0 !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+
 html[data-theme] body .pt-header {
   min-height: 56px !important;
   padding: calc(8px + env(safe-area-inset-top, 0px)) 16px 8px !important;
   background: var(--bg-surface) !important;
   border-bottom: 1px solid var(--border) !important;
   gap: 10px !important;
+}
+
+html[data-theme] body .pt-overlay.ws-docked-overlay .pt-header {
+  min-height: 50px !important;
+  padding: 8px 16px !important;
+}
+
+html[data-theme] body .pt-overlay.ws-docked-overlay #pt-btn-close {
+  display: none !important;
 }
 
 html[data-theme] body .pt-icon-btn {
@@ -649,6 +673,10 @@ html[data-theme] body .pt-back-fab {
   background: var(--bg-surface) !important;
   border: 1px solid var(--border) !important;
   color: var(--text-main) !important;
+}
+
+html[data-theme] body .pt-back-fab.hidden {
+  display: none !important;
 }
 
 /* ===========================
@@ -911,3 +939,5 @@ html[data-theme] body .wap-action-btn--primary {
   border-color: var(--accent) !important;
   color: var(--accent-text) !important;
 }
+
+/* FIM editorial-modals-extra.css */
