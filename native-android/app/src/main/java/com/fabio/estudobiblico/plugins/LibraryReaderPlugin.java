@@ -23,8 +23,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Plugin Capacitor da Biblioteca.
- * Executa operações de I/O, SQLite, Backup local, Inspeção para IA, PDF e EPUB em fila de fundo.
+ * Plugin Capacitor da Biblioteca (v5).
+ * Executa I/O, SQLite, Backup local, Inspeção progressiva (páginas 1..7) para IA, PDF e EPUB em fila de fundo.
  */
 @CapacitorPlugin(name = "LibraryReader")
 public class LibraryReaderPlugin extends Plugin {
@@ -310,7 +310,7 @@ public class LibraryReaderPlugin extends Plugin {
             if (existingId > 0) {
                 bookId = existingId;
                 if (!normCat.isEmpty()) {
-                    catalogDb.updateBookMeta(bookId, null, null, null, null, null, normCat, null, null, null, null);
+                    catalogDb.updateBookMeta(bookId, null, null, null, null, null, null, normCat, null, null, null, null);
                 }
             } else {
                 long now = System.currentTimeMillis();
@@ -328,6 +328,8 @@ public class LibraryReaderPlugin extends Plugin {
                 cv.put("subgroup_name", sub);
                 cv.put("genres", "");
                 cv.put("series", "");
+                cv.put("book_genre", "");
+                cv.put("subject", "");
                 cv.put("publisher", "");
                 cv.put("pub_year", 0);
                 cv.put("cover_path", "");
@@ -371,7 +373,8 @@ public class LibraryReaderPlugin extends Plugin {
     @PluginMethod
     public void getFacets(PluginCall call) {
         final String kind = call.getString("kind", "");
-        runAsync(call, () -> call.resolve(catalogDb.getFacets(kind)));
+        final String query = call.getString("query", "");
+        runAsync(call, () -> call.resolve(catalogDb.getFacets(kind, query)));
     }
 
     @PluginMethod
@@ -383,8 +386,11 @@ public class LibraryReaderPlugin extends Plugin {
         final String query = call.getString("query", "");
         final String sortBy = call.getString("sortBy", "shelf");
         final String authorFilter = call.getString("author", "");
-        final String seriesFilter = call.getString("series", "");
+        final String bookGenreFilter = call.getString("bookGenre", "");
+        final String subjectFilter = call.getString("subject", "");
+        final String publisherFilter = call.getString("publisher", "");
         final int yearFilter = call.getInt("year", 0);
+        final String titleFilter = call.getString("titleFilter", "");
         final String folderFilter = call.getString("folderPath", "");
         final int ratingFilter = call.getInt("rating", 0);
         final String metaStatus = call.getString("metaStatus", "all");
@@ -394,7 +400,8 @@ public class LibraryReaderPlugin extends Plugin {
         runAsync(call, () -> call.resolve(
             catalogDb.queryBooks(
                 tab, categoryPath, includeSubgroups, formatFilter, query, sortBy,
-                authorFilter, seriesFilter, yearFilter, folderFilter, ratingFilter,
+                authorFilter, bookGenreFilter, subjectFilter, publisherFilter,
+                yearFilter, titleFilter, folderFilter, ratingFilter,
                 metaStatus, limit, offset
             )
         ));
@@ -410,7 +417,8 @@ public class LibraryReaderPlugin extends Plugin {
         }
         final String title = data.has("title") && !data.isNull("title") ? data.getString("title") : null;
         final String author = data.has("author") && !data.isNull("author") ? data.getString("author") : null;
-        final String series = data.has("series") && !data.isNull("series") ? data.getString("series") : null;
+        final String bookGenre = data.has("bookGenre") && !data.isNull("bookGenre") ? data.getString("bookGenre") : null;
+        final String subject = data.has("subject") && !data.isNull("subject") ? data.getString("subject") : null;
         final String publisher = data.has("publisher") && !data.isNull("publisher") ? data.getString("publisher") : null;
         final Integer pubYear = data.has("pubYear") && !data.isNull("pubYear") ? data.optInt("pubYear", 0) : null;
         final String categoryPath = data.has("categoryPath") && !data.isNull("categoryPath") ? data.getString("categoryPath") : null;
@@ -421,7 +429,7 @@ public class LibraryReaderPlugin extends Plugin {
 
         runAsync(call, () -> call.resolve(
             catalogDb.updateBookMeta(
-                id, title, author, series, publisher, pubYear,
+                id, title, author, bookGenre, subject, publisher, pubYear,
                 categoryPath, isFavorite, isPinned, metaSource, metaAiNote
             )
         ));
@@ -508,14 +516,16 @@ public class LibraryReaderPlugin extends Plugin {
     }
 
     // =========================================================================
-    // INSPEÇÃO PARA IA, CAPAS, PDF E EPUB (SOMENTE LEITURA)
+    // INSPEÇÃO PROGRESSIVA PARA IA (1..7), CAPAS, PDF E EPUB (SOMENTE LEITURA)
     // =========================================================================
 
     @PluginMethod
     public void inspectBookForAi(PluginCall call) {
         final String path = call.getString("path", "");
         final String format = call.getString("format", "");
-        final int maxPages = call.getInt("maxPages", 3);
+        final int startPage = call.getInt("startPage", 1);
+        final int fallbackMax = call.getInt("maxPages", 2);
+        final int endPage = call.getInt("endPage", fallbackMax);
 
         if (path == null || path.trim().isEmpty()) {
             call.reject("Informe o caminho do livro para inspeção.");
@@ -523,7 +533,7 @@ public class LibraryReaderPlugin extends Plugin {
         }
         runAsync(call, () -> {
             try {
-                call.resolve(engine.inspectBookForAi(path, format, maxPages));
+                call.resolve(engine.inspectBookForAi(path, format, startPage, endPage));
             } catch (Exception e) {
                 call.reject(e.getMessage() != null ? e.getMessage() : "Falha ao inspecionar documento.");
             }
