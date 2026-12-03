@@ -14,17 +14,18 @@ function escapeHtml(str) {
 
 function ensureTimelineChartStyles() {
   if (typeof document === 'undefined') return;
-  if (document.getElementById('ev-bars-hscroll-styles')) return;
+  const existing = document.getElementById('ev-bars-hscroll-styles');
 
-  const style = document.createElement('style');
-  style.id = 'ev-bars-hscroll-styles';
-  style.textContent = `
+  const cssText = `
     .ev-bars-box {
+      display: flex !important;
+      flex-direction: column !important;
       border-radius: 10px !important;
       border: 1px solid var(--border) !important;
       background: var(--bg-surface) !important;
       color: var(--text-main) !important;
-      overflow: hidden;
+      overflow: hidden !important;
+      box-sizing: border-box;
     }
     .ev-bars-header-note {
       display: flex;
@@ -32,6 +33,7 @@ function ensureTimelineChartStyles() {
       justify-content: space-between;
       gap: 10px;
       flex-wrap: wrap;
+      flex: 0 0 auto;
       padding: 8px 12px !important;
       background: var(--bg-subtle) !important;
       border-bottom: 1px solid var(--border) !important;
@@ -40,22 +42,45 @@ function ensureTimelineChartStyles() {
       color: var(--text-muted) !important;
     }
     .ev-bars-xscroll {
+      flex: 1 1 0% !important;
+      min-height: 0 !important;
       width: 100%;
-      overflow-x: auto;
-      overflow-y: hidden;
+      display: flex !important;
+      flex-direction: column !important;
+      align-items: flex-start !important;
+      overflow-x: auto !important;
+      overflow-y: hidden !important;
       -webkit-overflow-scrolling: touch;
       background: var(--bg-surface) !important;
     }
     .ev-bars-viewport {
       position: relative;
+      flex: 1 1 0% !important;
+      min-height: 0 !important;
+      height: 100% !important;
       min-width: 100%;
+      display: flex !important;
+      flex-direction: column !important;
+      overflow: hidden !important;
       background: var(--bg-surface) !important;
       color: var(--text-main) !important;
+      box-sizing: border-box;
+    }
+    .ev-bars-guide-layer {
+      position: absolute;
+      top: 0;
+      bottom: 28px !important;
+      left: 10px;
+      right: 10px;
+      pointer-events: none;
+      z-index: 1;
     }
     .ev-bars-pinned-focus {
-      padding: 9px 12px 10px !important;
+      flex: 0 0 auto !important;
+      padding: 8px 12px 9px !important;
       border-bottom: 1px solid var(--border) !important;
       background: var(--accent-soft) !important;
+      box-sizing: border-box;
     }
     .ev-bars-era-tag {
       display: inline-block;
@@ -74,16 +99,26 @@ function ensureTimelineChartStyles() {
       color: var(--text-main) !important;
     }
     .ev-bars-scroll {
-      max-height: 245px !important;
-      overflow-y: auto;
-      overflow-x: hidden;
+      position: relative;
+      z-index: 2;
+      flex: 1 1 0% !important;
+      min-height: 0 !important;
+      max-height: none !important;
+      overflow-y: auto !important;
+      overflow-x: hidden !important;
+      overscroll-behavior-y: contain;
+      touch-action: pan-x pan-y;
+      -webkit-overflow-scrolling: touch;
       background: var(--bg-surface) !important;
-      padding: 4px 0 !important;
+      padding: 4px 0 18px !important;
+      gap: 0 !important;
+      box-sizing: border-box;
     }
     .ev-bars-row {
       display: flex;
       flex-direction: column;
       justify-content: center;
+      flex-shrink: 0;
       width: 100%;
       min-height: 32px !important;
       padding: 3px 10px !important;
@@ -93,6 +128,7 @@ function ensureTimelineChartStyles() {
       color: var(--text-main) !important;
       text-align: left;
       cursor: pointer;
+      box-sizing: border-box;
     }
     .ev-bars-row:last-child {
       border-bottom: 0;
@@ -163,9 +199,14 @@ function ensureTimelineChartStyles() {
     }
     .ev-bars-axis {
       position: relative;
+      z-index: 3;
+      flex: 0 0 auto !important;
       height: 28px !important;
+      margin: 0 !important;
+      padding: 0 10px !important;
       border-top: 1px solid var(--border) !important;
       background: var(--bg-app) !important;
+      box-sizing: border-box;
     }
     .ev-bars-tick {
       position: absolute;
@@ -182,6 +223,15 @@ function ensureTimelineChartStyles() {
       color: var(--text-muted);
     }
   `;
+
+  if (existing) {
+    existing.textContent = cssText;
+    return;
+  }
+
+  const style = document.createElement('style');
+  style.id = 'ev-bars-hscroll-styles';
+  style.textContent = cssText;
   document.head.appendChild(style);
 }
 
@@ -493,3 +543,5 @@ export function renderTimelineEventsBarsHtml(items, { activeEventId = 0 } = {}) 
     html
   };
 }
+
+// FIM events-timeline-chart.js
