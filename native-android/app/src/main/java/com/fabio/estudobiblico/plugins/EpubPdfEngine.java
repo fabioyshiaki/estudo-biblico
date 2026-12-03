@@ -35,13 +35,14 @@ import java.util.zip.ZipFile;
 /**
  * Motor nativo SOMENTE LEITURA para renderização de PDF (PdfRenderer),
  * leitura/sumário/busca de EPUB (ZipFile + OPF + NCX/NAV) e extração
- * de metadados + páginas iniciais para organização assistida por IA.
+ * progressiva de metadados + páginas iniciais (até a página 7) para a IA.
  */
 public class EpubPdfEngine {
 
     private static final int MAX_INLINE_IMG_BYTES = 1_500_000;
     private static final int MAX_TOTAL_IMG_BYTES = 4_000_000;
     private static final int MAX_AI_EXCERPT_CHARS = 4200;
+    private static final int MAX_AI_SCAN_PAGE = 7;
 
     private static final Pattern BODY_PATTERN = Pattern.compile("(?is)<body[^>]*>(.*?)</body>");
     private static final Pattern SCRIPT_PATTERN = Pattern.compile("(?is)<script[^>]*>.*?</script>");
@@ -87,7 +88,7 @@ public class EpubPdfEngine {
         String publisher = "";
         String pubDate = "";
         String language = "";
-        String series = "";
+        String subject = "";
         String description = "";
         String coverEntryPath = "";
         List<String> spinePaths = new ArrayList<>();
@@ -199,10 +200,15 @@ public class EpubPdfEngine {
     }
 
     // =========================================================================
-    // INSPEÇÃO PARA ORGANIZADOR IA (METADADOS + TEXTO / PÁGINAS INICIAIS)
+    // INSPEÇÃO PROGRESSIVA PARA ORGANIZADOR IA (METADADOS + PÁGINAS 1..7)
     // =========================================================================
 
     public JSObject inspectBookForAi(String rawPath, String format, int maxPages) throws Exception {
+        int endP = Math.max(1, Math.min(MAX_AI_SCAN_PAGE, maxPages <= 0 ? 2 : maxPages));
+        return inspectBookForAi(rawPath, format, 1, endP);
+    }
+
+    public JSObject inspectBookForAi(String rawPath, String format, int startPage, int endPage) throws Exception {
         File file = LibraryCatalogDb.resolveReadableFile(rawPath);
         if (file == null || !file.exists() || !file.isFile()) {
             throw new IllegalArgumentException("Arquivo não encontrado no aparelho: " + rawPath);
@@ -214,7 +220,8 @@ public class EpubPdfEngine {
             fmt = low.endsWith(".epub") ? "epub" : (low.endsWith(".pdf") ? "pdf" : "");
         }
 
-        int pagesLimit = Math.max(1, Math.min(5, maxPages <= 0 ? 3 : maxPages));
+        int safeStart = Math.max(1, Math.min(MAX_AI_SCAN_PAGE, startPage <= 0 ? 1 : startPage));
+        int safeEnd = Math.max(safeStart, Math.min(MAX_AI_SCAN_PAGE, endPage <= 0 ? safeStart : endPage));
         File parent = file.getParentFile();
 
         JSObject out = new JSObject();
@@ -224,40 +231,52 @@ public class EpubPdfEngine {
         out.put("fileName", file.getName());
         out.put("parentPath", parent != null ? parent.getAbsolutePath() : "");
         out.put("fileSize", file.length());
+        out.put("startPage", safeStart);
 
         if ("epub".equals(fmt)) {
             EpubBookMeta meta = loadEpubMeta(file);
+            int totalSections = meta.spinePaths.size();
+            int idxStart = Math.max(0, safeStart - 1);
+            int idxEndExclusive = Math.min(totalSections, safeEnd);
+
             out.put("metaTitle", meta.title);
             out.put("metaAuthor", meta.author);
             out.put("metaPublisher", meta.publisher);
             out.put("metaDate", meta.pubDate);
             out.put("metaLanguage", meta.language);
-            out.put("metaSeries", meta.series);
+            out.put("metaSubject", meta.subject);
             out.put("metaDescription", meta.description.length() > 600 ? meta.description.substring(0, 600) : meta.description);
-            out.put("pageCount", meta.spinePaths.size());
+            out.put("pageCount", totalSections);
+            out.put("endPage", idxEndExclusive);
+            out.put("hasMorePages", idxEndExclusive < totalSections && idxEndExclusive < MAX_AI_SCAN_PAGE);
 
             StringBuilder excerpt = new StringBuilder();
-            int chLimit = Math.min(meta.spinePaths.size(), Math.max(4, pagesLimit + 2));
-            try (ZipFile zf = new ZipFile(file)) {
-                for (int i = 0; i < chLimit && excerpt.length() < MAX_AI_EXCERPT_CHARS; i++) {
-                    ZipEntry ze = findZipEntryFlexible(zf, meta.spinePaths.get(i));
-                    if (ze == null) continue;
-                    String rawHtml = readZipEntryText(zf, ze);
-                    String body = SCRIPT_PATTERN.matcher(rawHtml).replaceAll(" ");
-                    body = STYLE_TAG_PATTERN.matcher(body).replaceAll(" ");
-                    String plain = HTML_TAG_PATTERN.matcher(body).replaceAll(" ")
-                        .replace("&nbsp;", " ")
-                        .replace("&amp;", "&")
-                        .replace("&quot;", "\"")
-                        .replaceAll("\\s+", " ")
-                        .trim();
-                    if (plain.isEmpty()) continue;
-                    if (excerpt.length() > 0) excerpt.append("\n---\n");
-                    int remaining = MAX_AI_EXCERPT_CHARS - excerpt.length();
-                    if (plain.length() > remaining) {
-                        excerpt.append(plain, 0, remaining);
-                    } else {
-                        excerpt.append(plain);
+            if (idxStart < idxEndExclusive) {
+                try (ZipFile zf = new ZipFile(file)) {
+                    for (int i = idxStart; i < idxEndExclusive && excerpt.length() < MAX_AI_EXCERPT_CHARS; i++) {
+                        ZipEntry ze = findZipEntryFlexible(zf, meta.spinePaths.get(i));
+                        if (ze == null) continue;
+                        String rawHtml = readZipEntryText(zf, ze);
+                        String body = SCRIPT_PATTERN.matcher(rawHtml).replaceAll(" ");
+                        body = STYLE_TAG_PATTERN.matcher(body).replaceAll(" ");
+                        String plain = HTML_TAG_PATTERN.matcher(body).replaceAll(" ")
+                            .replace("&nbsp;", " ")
+                            .replace("&amp;", "&")
+                            .replace("&quot;", "\"")
+                            .replaceAll("\\s+", " ")
+                            .trim();
+                        if (plain.isEmpty()) continue;
+                        if (excerpt.length() > 0) excerpt.append("\n---\n");
+                        String header = "[Seção " + (i + 1) + "] ";
+                        int remaining = MAX_AI_EXCERPT_CHARS - excerpt.length();
+                        if (remaining <= header.length()) break;
+                        excerpt.append(header);
+                        int bodyAvail = remaining - header.length();
+                        if (plain.length() > bodyAvail) {
+                            excerpt.append(plain, 0, bodyAvail);
+                        } else {
+                            excerpt.append(plain);
+                        }
                     }
                 }
             }
@@ -268,18 +287,19 @@ public class EpubPdfEngine {
         }
 
         if ("pdf".equals(fmt)) {
-            Map<String, String> pdfMeta = extractPdfHeaderMetadata(file);
+            Map<String, String> pdfMeta = safeStart == 1 ? extractPdfHeaderMetadata(file) : Collections.emptyMap();
             out.put("metaTitle", pdfMeta.containsKey("title") ? pdfMeta.get("title") : "");
             out.put("metaAuthor", pdfMeta.containsKey("author") ? pdfMeta.get("author") : "");
             out.put("metaPublisher", pdfMeta.containsKey("publisher") ? pdfMeta.get("publisher") : "");
             out.put("metaDate", pdfMeta.containsKey("date") ? pdfMeta.get("date") : "");
             out.put("metaLanguage", "");
-            out.put("metaSeries", pdfMeta.containsKey("subject") ? pdfMeta.get("subject") : "");
+            out.put("metaSubject", pdfMeta.containsKey("subject") ? pdfMeta.get("subject") : "");
             out.put("metaDescription", "");
             out.put("textExcerpt", "");
 
             JSArray pageImages = new JSArray();
             int totalPages = 0;
+            int renderedUpTo = safeStart - 1;
 
             ParcelFileDescriptor pfd = null;
             PdfRenderer renderer = null;
@@ -287,22 +307,24 @@ public class EpubPdfEngine {
                 pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY);
                 renderer = new PdfRenderer(pfd);
                 totalPages = renderer.getPageCount();
-                int toRender = Math.min(totalPages, pagesLimit);
-                for (int i = 0; i < toRender; i++) {
+                int idxStart = Math.max(0, safeStart - 1);
+                int idxEndExclusive = Math.min(totalPages, safeEnd);
+
+                for (int i = idxStart; i < idxEndExclusive; i++) {
                     PdfRenderer.Page page = null;
                     Bitmap bmp = null;
                     try {
                         page = renderer.openPage(i);
                         int ptW = Math.max(1, page.getWidth());
                         int ptH = Math.max(1, page.getHeight());
-                        int targetW = 860;
+                        int targetW = 820;
                         float scale = (float) targetW / (float) ptW;
                         int bmpW = Math.max(1, Math.round(ptW * scale));
                         int bmpH = Math.max(1, Math.round(ptH * scale));
-                        if (bmpH > 1500) {
-                            float down = 1500f / (float) bmpH;
+                        if (bmpH > 1420) {
+                            float down = 1420f / (float) bmpH;
                             bmpW = Math.max(1, Math.round(bmpW * down));
-                            bmpH = 1500;
+                            bmpH = 1420;
                         }
                         bmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888);
                         Canvas c = new Canvas(bmp);
@@ -310,7 +332,7 @@ public class EpubPdfEngine {
                         page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
 
                         ByteArrayOutputStream baos = new ByteArrayOutputStream();
-                        bmp.compress(Bitmap.CompressFormat.JPEG, 74, baos);
+                        bmp.compress(Bitmap.CompressFormat.JPEG, 72, baos);
                         String b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP);
 
                         JSObject imgObj = new JSObject();
@@ -318,6 +340,7 @@ public class EpubPdfEngine {
                         imgObj.put("mimeType", "image/jpeg");
                         imgObj.put("data", b64);
                         pageImages.put(imgObj);
+                        renderedUpTo = i + 1;
                     } finally {
                         if (bmp != null) bmp.recycle();
                         if (page != null) try { page.close(); } catch (Exception ignored) {}
@@ -329,6 +352,8 @@ public class EpubPdfEngine {
             }
 
             out.put("pageCount", totalPages);
+            out.put("endPage", renderedUpTo);
+            out.put("hasMorePages", renderedUpTo < totalPages && renderedUpTo < MAX_AI_SCAN_PAGE);
             out.put("pageImages", pageImages);
             return out;
         }
@@ -358,6 +383,7 @@ public class EpubPdfEngine {
             putIfEmpty(out, "title", extractXmpTag(text, "dc:title"));
             putIfEmpty(out, "author", extractXmpTag(text, "dc:creator"));
             putIfEmpty(out, "publisher", extractXmpTag(text, "dc:publisher"));
+            putIfEmpty(out, "subject", extractXmpTag(text, "dc:subject"));
             putIfEmpty(out, "title", extractPdfInfoField(text, "Title"));
             putIfEmpty(out, "author", extractPdfInfoField(text, "Author"));
             putIfEmpty(out, "subject", extractPdfInfoField(text, "Subject"));
@@ -400,7 +426,6 @@ public class EpubPdfEngine {
 
     private static String unescapePdfLiteral(String raw) {
         if (raw == null || raw.isEmpty()) return "";
-        // Ignora strings binárias UTF-16 com BOM ilegíveis em ISO-8859-1 simples
         if (raw.startsWith("\u00FE\u00FF") || raw.startsWith("\u00FF\u00FE")) return "";
         Matcher m = OCTAL_ESCAPE_PATTERN.matcher(raw);
         StringBuffer sb = new StringBuffer();
@@ -799,6 +824,13 @@ public class EpubPdfEngine {
                             try { meta.pubDate = p.nextText().trim(); } catch (Exception ignored) {}
                         } else if ("language".equals(tag) && meta.language.isEmpty()) {
                             try { meta.language = p.nextText().trim(); } catch (Exception ignored) {}
+                        } else if ("subject".equals(tag)) {
+                            try {
+                                String subj = p.nextText().trim();
+                                if (!subj.isEmpty()) {
+                                    meta.subject = meta.subject.isEmpty() ? subj : (meta.subject + "; " + subj);
+                                }
+                            } catch (Exception ignored) {}
                         } else if ("description".equals(tag) && meta.description.isEmpty()) {
                             try {
                                 String rawDesc = p.nextText().trim();
@@ -807,13 +839,8 @@ public class EpubPdfEngine {
                         } else if ("meta".equals(tag)) {
                             String mName = p.getAttributeValue(null, "name");
                             String mContent = p.getAttributeValue(null, "content");
-                            String mProp = p.getAttributeValue(null, "property");
                             if ("cover".equalsIgnoreCase(mName) && mContent != null) {
                                 coverMetaId = mContent.trim();
-                            } else if ("calibre:series".equalsIgnoreCase(mName) && mContent != null && meta.series.isEmpty()) {
-                                meta.series = mContent.trim();
-                            } else if (mProp != null && mProp.toLowerCase(Locale.ROOT).contains("belongs-to-collection") && meta.series.isEmpty()) {
-                                try { meta.series = p.nextText().trim(); } catch (Exception ignored) {}
                             }
                         } else if ("item".equals(tag)) {
                             String id = p.getAttributeValue(null, "id");
