@@ -316,7 +316,7 @@ public class LibraryReaderPlugin extends Plugin {
                 cv.put("subgroup_name", sub);
                 cv.put("genres", "");
                 cv.put("cover_path", "");
-                cv.put("is_favorite", normCat.isEmpty() ? 0 : 1);
+                cv.put("is_favorite", 0);
                 cv.put("is_pinned", 0);
                 cv.put("pinned_order", 0);
                 cv.put("custom_sort", 0);
