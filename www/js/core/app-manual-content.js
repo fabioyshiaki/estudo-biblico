@@ -1,7 +1,8 @@
 /**
  * Manual Completo do Aplicativo — Estudo Bíblico Digital
  * Exibido na aba "Manual" de Configurações, com busca e índice por área.
- * (O Blueprint Técnico Oculto exclusivo para IA fica em app-ai-blueprint.js.)
+ * Mantido sincronizado a cada atualização junto ao Blueprint Técnico Oculto
+ * exclusivo para IA (app-ai-blueprint.js).
  */
 
 export const APP_MANUAL_SECTIONS = Object.freeze([
@@ -13,7 +14,7 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
     items: [
       {
         name: 'Botão Menu Principal (☰ + ícone da área ativa)',
-        desc: 'Abre a lista com todas as áreas do aplicativo: Bíblias, Comentários, Dicionários, Exegese, Mapas e Atlas, Linha do Tempo, Personagens, Estúdio Visual, IA Gemini, Pesquisa Unificada e Configurações. O item ativo fica destacado e o ícone do botão acompanha a área aberta.'
+        desc: 'Abre a lista com todas as áreas do aplicativo: Bíblias, Comentários, Dicionários, Biblioteca, Exegese, Mapas e Atlas, Linha do Tempo, Personagens, Estúdio Visual, IA Gemini, Pesquisa Unificada e Configurações. O item ativo fica destacado e o ícone do botão acompanha a área aberta.'
       },
       {
         name: 'Setas < > e Seletor de Passagem / Termo',
@@ -122,8 +123,40 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
     ]
   },
   {
+    id: 'library',
+    title: '5. Biblioteca (Estante, Organizador IA e Leitor)',
+    category: 'Leitura',
+    summary: 'Gerenciador e leitor nativo em modo somente leitura para grandes acervos de livros no aparelho e cartão SD, com classificação Pessoal protegida, facetas completas, Organizador IA progressivo e backup local.',
+    items: [
+      {
+        name: 'Estante Limpa, Ações Rápidas e Leitor Integrado',
+        desc: 'Exibe seu acervo nos modos Estante (2 colunas), Grade de capas ou Lista compacta, com miniaturas carregadas sob demanda, botão flutuante para retomar o último livro aberto e botões rápidos de Pin (fixar no topo) e Estrela ★ (Favoritos) direto em cada obra. O leitor integrado suporta PDF (PdfRenderer nativo com zoom e modos Original, Sépia e Noturno) e EPUB (sumário, busca interna, fonte, espaçamento e alinhamento), sem alterar os arquivos originais.'
+      },
+      {
+        name: 'Menu Suspenso de Navegação (Taxonomia v5)',
+        desc: 'Organiza o acervo em duas colunas por: Todos os livros, Favoritos ★ (apenas obras marcadas com estrela), Pessoal (árvore hierárquica própria com grupos/subgrupos e alternância global Subgrupos: Ocultos / Visíveis), Por título (índice A–Z e busca instantânea), Por autor, Gênero, Assunto, Editora, Por ano, Pasta e Avaliações.'
+      },
+      {
+        name: 'Classificação Pessoal Protegida',
+        desc: 'Toda a sua árvore própria de grupos e subgrupos fica guardada em Pessoal, com criação, renomeação e exclusão exclusivas pelo usuário. A classificação Pessoal possui blindagem nativa no banco SQLite e nunca é alterada pela IA.'
+      },
+      {
+        name: 'Organizador IA com Leitura Progressiva (Menu ⋮)',
+        desc: 'Acessível pelos três pontinhos (⋮) da Biblioteca. Permite escolher o limite de livros por lote (controle de tokens para organizar aos poucos) e o modelo gratuito da IA. Para cada livro, lê metadados internos e avança em ondas pelas páginas iniciais (págs. 1–2 → 3–4 → 5–7, com texto em EPUB e leitura visual de capa/folha de rosto/ficha catalográfica em PDF), parando antes assim que encontra os dados. Preenche e padroniza Título, Autor, Gênero, Assunto, Editora e Ano.'
+      },
+      {
+        name: 'Revisão e Etiquetas Exclusivas (IA × Humano)',
+        desc: 'Dentro do Organizador IA, o acervo é separado em abas: Faltam, Organizados, IA e Humano, com busca e filtro pela classificação Pessoal. Somente dentro dessa janela cada livro exibe a etiqueta discreta "IA", "Humano" ou "Pendente", permitindo confirmar um resultado da IA com 1 toque (passando para Humano), editar manualmente, reanalisar ou abrir o documento para conferência.'
+      },
+      {
+        name: 'Backup no Celular e Pastas (Menu ⋮)',
+        desc: 'Permite salvar cópia integral do catálogo da Biblioteca em arquivo .eblib no próprio aparelho (padrão Documents/EstudoBiblico/Backups ou qualquer pasta escolhida) preservando livros, Pessoal, estrelas, pins, metadados, etiquetas do Organizador IA e progresso de leitura, além de restaurar backups salvos, escanear novas pastas ou adicionar livros individuais.'
+      }
+    ]
+  },
+  {
     id: 'exegesis',
-    title: '5. Exegese (Catálogo & Etiquetas)',
+    title: '6. Exegese (Catálogo & Etiquetas)',
     category: 'Ferramentas',
     summary: 'Central de organização, classificação técnica e filtragem de todo o seu acervo de Bíblias e Dicionários.',
     items: [
@@ -147,7 +180,7 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
   },
   {
     id: 'maps_atlas',
-    title: '6. Mapas e Atlas',
+    title: '7. Mapas e Atlas',
     category: 'Ferramentas',
     summary: 'Atlas interativo com coordenadas GPS de localidades bíblicas, rotas históricas, épocas políticas e sobreposição de mapas locais.',
     items: [
@@ -171,13 +204,13 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
   },
   {
     id: 'photos_aerial',
-    title: '7. Fotos e Ilustrações (incl. Fotos Aéreas 1925)',
+    title: '8. Fotos e Ilustrações (incl. Fotos Aéreas 1925)',
     category: 'Ferramentas',
     summary: 'Visualizador de fotografias históricas, ilustrações locais e coleção aérea de Gustaf Dalman (1917–1925).',
     items: [
       {
         name: 'Múltiplas Fontes Visuais',
-        desc: 'Reúne coleções locais (.bok.mybible), fotografias de sítios bíblicos OpenBible/Wikimedia e as 101 pranchas das Fotos Aéreas Históricas da Palestina (Dalman 1925).'
+        desc: 'Reúne coleções locais (.bok.mybible), fotografias históricas da base OpenBible e as 101 pranchas aéreas de Gustaf Dalman (1917–1925), com filtros por região, categoria e busca rápida.'
       },
       {
         name: 'Pranchas Restauradas × Originais e Áreas Clicáveis',
@@ -191,7 +224,7 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
   },
   {
     id: 'timeline',
-    title: '8. Linha do Tempo',
+    title: '9. Linha do Tempo',
     category: 'Ferramentas',
     summary: 'Cronologia completa com ~500 eventos bíblicos (4004 a.C. a 100 d.C.) em português.',
     items: [
@@ -207,7 +240,7 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
   },
   {
     id: 'people',
-    title: '9. Personagens',
+    title: '10. Personagens',
     category: 'Ferramentas',
     summary: 'Estudo completo de mais de 3.000 personagens bíblicos, genealogias e 23 grupos estruturados (tribos, apóstolos, profetas, sacerdotes e povos).',
     items: [
@@ -231,7 +264,7 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
   },
   {
     id: 'visual_studio',
-    title: '10. Estúdio Visual (14 Ferramentas Analíticas)',
+    title: '11. Estúdio Visual (14 Ferramentas Analíticas)',
     category: 'Ferramentas',
     summary: 'Laboratório estatístico, comparativo e temático que opera sobre a sua Bíblia instalada e catálogos estruturados. Toque duas vezes em qualquer aba ativa para abrir a explicação rápida.',
     items: [
@@ -295,7 +328,7 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
   },
   {
     id: 'unified_search',
-    title: '11. Pesquisa Unificada',
+    title: '12. Pesquisa Unificada',
     category: 'Ferramentas',
     summary: 'Buscador central para pesquisar palavras, expressões e temas em Bíblias, Comentários e Dicionários instalados.',
     items: [
@@ -311,7 +344,7 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
   },
   {
     id: 'gemini_studio',
-    title: '12. IA Gemini (Estúdio Completo)',
+    title: '13. IA Gemini (Estúdio Completo)',
     category: 'Inteligência Artificial',
     summary: 'Assistente de pesquisa bíblica profunda operando na camada gratuita (Free Tier) com sua chave pessoal do Google AI Studio, conectado aos bancos locais do aplicativo.',
     items: [
@@ -335,7 +368,7 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
   },
   {
     id: 'ai_quick_assistant',
-    title: '13. Assistente IA Global (Tradutor, Ajuda e Manutenção)',
+    title: '14. Assistente IA Global (Tradutor, Ajuda e Manutenção)',
     category: 'Inteligência Artificial',
     summary: 'Janela rápida da IA acessível pelo botão de estrela na barra superior e no cabeçalho de Configurações e modais, atuando sobre qualquer tela aberta.',
     items: [
@@ -359,7 +392,7 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
   },
   {
     id: 'xrefs_modal',
-    title: '14. Referências Cruzadas',
+    title: '15. Referências Cruzadas',
     category: 'Leitura',
     summary: 'Modal intertextual acionado pelo selo de referências no final dos versículos usando a base OpenBible.info.',
     items: [
@@ -375,7 +408,7 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
   },
   {
     id: 'settings_all',
-    title: '15. Configurações (Todas as Abas)',
+    title: '16. Configurações (Todas as Abas)',
     category: 'Sistema',
     summary: 'Painel unificado para ajustar leitura, gerenciar fontes autorizadas, prioridades, IA, armazenamento offline, diagnóstico e manual.',
     items: [
@@ -405,7 +438,7 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
       },
       {
         name: 'Aba Manual',
-        desc: 'Reúne este guia completo e pesquisável de todas as funcionalidades do aplicativo ponto a ponto para consulta offline a qualquer momento.'
+        desc: 'Reúne este guia completo e pesquisável de todas as funcionalidades do aplicativo ponto a ponto para consulta offline a qualquer momento, sempre sincronizado com as atualizações do aplicativo.'
       }
     ]
   }
