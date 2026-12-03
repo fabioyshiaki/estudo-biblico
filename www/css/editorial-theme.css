@@ -609,7 +609,8 @@ body .bref-link {
   box-sizing: border-box !important;
 }
 
-.ws-docked-overlay .ev-modal {
+.ws-docked-overlay .ev-modal,
+.ws-docked-overlay .pt-modal {
   width: 100% !important;
   height: 100% !important;
   max-width: none !important;
@@ -626,6 +627,7 @@ body .bref-link {
 .modal-root.is-ws-docked #photo-btn-back:not([data-has-map-back="1"]),
 .modal-root.is-ws-docked #ms-btn-close,
 .ws-docked-overlay #ev-btn-close,
+.ws-docked-overlay #pt-btn-close,
 .ws-docked-overlay #vs-btn-close,
 .ws-docked-overlay #ai-btn-close {
   display: none !important;
@@ -637,11 +639,12 @@ body .bref-link {
 }
 
 /* ===========================
-   5. SUB-BARRAS UNIFICADAS DE TODOS OS 6 MÓDULOS
+   5. SUB-BARRAS UNIFICADAS DE TODOS OS MÓDULOS
    =========================== */
 .ws-docked-overlay > .vs-header,
 .ws-docked-overlay > .ai-header,
 .ws-docked-overlay .ev-header,
+.ws-docked-overlay .pt-header,
 .modal-root.is-ws-docked .map-viewer-header,
 .modal-root.is-ws-docked .ms-search-header {
   min-height: 50px !important;
@@ -661,6 +664,7 @@ body .bref-link {
 }
 
 .ws-docked-overlay .ev-title,
+.ws-docked-overlay .pt-title,
 .modal-root.is-ws-docked .map-hdr-title,
 .modal-root.is-ws-docked .ms-header-title {
   font-size: var(--ui-font-lg) !important;
@@ -669,6 +673,7 @@ body .bref-link {
 }
 
 .ws-docked-overlay .ev-subtitle,
+.ws-docked-overlay .pt-subtitle,
 .modal-root.is-ws-docked .map-hdr-sub {
   font-size: var(--ui-font-xs) !important;
   color: var(--text-muted) !important;
@@ -1261,3 +1266,5 @@ body .ms-status-note {
   font-weight: 500 !important;
   padding: 11px 18px !important;
 }
+
+/* FIM editorial-theme.css */
