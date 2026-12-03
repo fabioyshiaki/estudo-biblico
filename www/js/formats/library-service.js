@@ -1,7 +1,7 @@
 /**
  * Serviço da Biblioteca (PDF & EPUB) e Importador Moon+ Reader.
  * Comunica-se com o plugin nativo LibraryReader em modo somente leitura,
- * mantém caches leves de capas/páginas/capítulos e preferências do leitor.
+ * mantém caches leves de capas/páginas/capítulos/facetas e preferências do leitor.
  */
 
 import { appLogger } from '../core/logger.js';
@@ -9,7 +9,7 @@ import { appLogger } from '../core/logger.js';
 const LIBRARY_PREFS_KEY = 'estudo_biblico_library_prefs_v1';
 
 const DEFAULT_LIBRARY_PREFS = Object.freeze({
-  viewMode: 'grid',       // 'grid' | 'list'
+  viewMode: 'shelf',      // 'shelf' (2 col. detalhado) | 'grid' (capas) | 'list' (1 col.)
   sortBy: 'shelf',        // 'shelf' | 'recent' | 'title' | 'author' | 'added'
   formatFilter: 'all',    // 'all' | 'pdf' | 'epub'
   includeSubgroups: true,
@@ -28,6 +28,8 @@ const MAX_EPUB_CHAPTER_CACHE = 10;
 const MAX_CONCURRENT_COVERS = 2;
 
 let summaryCache = null;
+const facetsCache = new Map();
+
 let lastLibraryStats = {
   loaded: false,
   totalBooks: 0,
@@ -80,6 +82,7 @@ export function getLibraryStatsSnapshot() {
 
 export function invalidateLibraryCache({ keepCovers = true } = {}) {
   summaryCache = null;
+  facetsCache.clear();
   if (!keepCovers) {
     coverCache.clear();
   }
@@ -128,7 +131,7 @@ export function updateLibraryPrefs(partial = {}) {
 }
 
 // ============================================================================
-// ÁRVORE DE GRUPOS E SUBGRUPOS
+// UTILITÁRIOS DE GRUPOS E SUBGRUPOS
 // ============================================================================
 
 export function buildGroupTree(flatGroups = []) {
@@ -256,7 +259,7 @@ export async function removeLibraryFolder(folderPath) {
 }
 
 // ============================================================================
-// CATÁLOGO, GRUPOS/SUBGRUPOS E METADADOS DOS LIVROS
+// CATÁLOGO, FACETAS DO MENU SUSPENSO E METADADOS DOS LIVROS
 // ============================================================================
 
 export async function getLibrarySummary({ force = false } = {}) {
@@ -272,6 +275,7 @@ export async function getLibrarySummary({ force = false } = {}) {
       uncategorizedCount: 0,
       groups: [],
       folders: [],
+      lastBook: null,
       lastImportPath: '',
       lastImportAt: 0
     };
@@ -289,6 +293,7 @@ export async function getLibrarySummary({ force = false } = {}) {
     uncategorizedCount: 0,
     groups: [],
     folders: [],
+    lastBook: null,
     lastImportPath: '',
     lastImportAt: 0
   };
@@ -304,6 +309,19 @@ export async function getLibrarySummary({ force = false } = {}) {
   return summaryCache;
 }
 
+export async function getLibraryFacets(kind, { force = false } = {}) {
+  const k = String(kind || '').trim().toLowerCase();
+  if (!k || !isLibraryReaderAvailable()) return [];
+  if (!force && facetsCache.has(k)) {
+    return facetsCache.get(k);
+  }
+  const plugin = requirePlugin();
+  const res = await plugin.getFacets({ kind: k });
+  const items = Array.isArray(res && res.items) ? res.items : [];
+  facetsCache.set(k, items);
+  return items;
+}
+
 export async function queryLibraryBooks({
   tab = 'all',
   categoryPath = '',
@@ -311,6 +329,11 @@ export async function queryLibraryBooks({
   format = 'all',
   query = '',
   sortBy = 'shelf',
+  author = '',
+  series = '',
+  genre = '',
+  folderPath = '',
+  rating = 0,
   limit = 60,
   offset = 0
 } = {}) {
@@ -325,6 +348,11 @@ export async function queryLibraryBooks({
     format: String(format || 'all'),
     query: String(query || ''),
     sortBy: String(sortBy || 'shelf'),
+    author: String(author || ''),
+    series: String(series || ''),
+    genre: String(genre || ''),
+    folderPath: String(folderPath || ''),
+    rating: Math.max(0, Math.trunc(Number(rating) || 0)),
     limit: Number(limit) || 60,
     offset: Math.max(0, Number(offset) || 0)
   });
