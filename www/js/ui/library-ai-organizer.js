@@ -21,6 +21,7 @@ import { renderUiIcon } from './ui-icons.js';
 
 const PAGE_SIZE = 40;
 const BATCH_DELAY_MS = 850;
+const WAVE_DELAY_MS = 350;
 
 let activeModalCleanup = null;
 
@@ -90,10 +91,28 @@ function cleanAiField(val, maxLen = 180) {
   if (val === null || val === undefined) return '';
   const s = String(val).replace(/[\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim();
   if (!s) return '';
-  if (/^(null|none|n\/a|desconhecido|unknown|não informado|nao informado|sem série|sem serie|-|—)$/i.test(s)) {
+  if (/^(null|none|n\/a|desconhecido|unknown|não informado|nao informado|sem gênero|sem genero|sem assunto|sem editora|-|—)$/i.test(s)) {
     return '';
   }
   return s.length > maxLen ? s.slice(0, maxLen).trim() : s;
+}
+
+function cleanAiMultiField(val, maxLen = 180) {
+  const raw = cleanAiField(val, maxLen * 2);
+  if (!raw) return '';
+  const parts = raw.split(/[;\r\n]+/);
+  const unique = [];
+  const seen = new Set();
+  for (const p of parts) {
+    const t = p.replace(/\s+/g, ' ').trim();
+    const low = t.toLowerCase();
+    if (t && !seen.has(low)) {
+      seen.add(low);
+      unique.push(t);
+    }
+  }
+  const joined = unique.slice(0, 3).join('; ');
+  return joined.length > maxLen ? joined.slice(0, maxLen).trim() : joined;
 }
 
 function cleanAiYear(val) {
@@ -116,90 +135,72 @@ function buildModelCascade(selectedModelId, fallbackCascade) {
   return unique;
 }
 
+function buildProgressiveWaves(maxPages) {
+  const cap = Math.max(1, Math.min(7, Math.trunc(Number(maxPages) || 7)));
+  const plan = [
+    { startPage: 1, endPage: 2 },
+    { startPage: 3, endPage: 4 },
+    { startPage: 5, endPage: 7 }
+  ];
+  const out = [];
+  for (const w of plan) {
+    if (w.startPage > cap) break;
+    out.push({
+      startPage: w.startPage,
+      endPage: Math.min(w.endPage, cap)
+    });
+  }
+  return out;
+}
+
+function hasAllCoreFields(acc) {
+  return Boolean(
+    acc.title &&
+    acc.author &&
+    acc.bookGenre &&
+    acc.subject &&
+    acc.publisher &&
+    Number(acc.pubYear) > 0
+  );
+}
+
+function listMissingCoreFields(acc) {
+  const missing = [];
+  if (!acc.author) missing.push('autor');
+  if (!acc.bookGenre) missing.push('gênero');
+  if (!acc.subject) missing.push('assunto');
+  if (!acc.publisher) missing.push('editora');
+  if (!acc.pubYear || Number(acc.pubYear) <= 0) missing.push('ano');
+  return missing;
+}
+
 const SYSTEM_PROMPT = [
   'Você é um catalogador bibliográfico rigoroso especializado em livros teológicos, bíblicos, acadêmicos e gerais.',
-  'Sua tarefa é extrair e padronizar metadados bibliográficos REAIS a partir do nome do arquivo, metadados internos e páginas iniciais (texto ou imagens de capa, folha de rosto e ficha catalográfica).',
+  'Sua tarefa é extrair e padronizar metadados bibliográficos REAIS a partir do nome do arquivo, metadados internos e das páginas iniciais fornecidas (capa, folha de rosto, ficha catalográfica e prefácio).',
   'Regras obrigatórias:',
   '1. Responda APENAS com um objeto JSON válido, sem texto fora do JSON.',
-  '2. Nunca invente autor, série, editora ou ano se não estiverem claros nas evidências ou se não tiver certeza bibliográfica firme.',
-  '3. Padronize o nome do autor na ordem direta (ex.: "C. S. Lewis", "Alister McGrath", "Hernandes Dias Lopes"). Se houver mais de um autor, separe por "; ". Corrija acentuação quebrada.',
-  '4. Só preencha "series" se a obra claramente pertencer a uma série/coleção editorial (ex.: "Comentário Expositivo", "Série Cultura Bíblica"). Para livro avulso, retorne "".',
-  '5. Em "pubYear", retorne apenas o ano inteiro de 4 dígitos (ex.: 2018) ou 0 se não constar.',
-  '6. Em "title", limpe códigos ou extensões do nome do arquivo e preserve subtítulo relevante se existir; se o título atual já estiver limpo e correto, mantenha-o.',
-  '7. Só preencha "suggestedCategory" se o campo "currentGenre" estiver vazio e o pedido permitir sugerir gênero, priorizando os gêneros já existentes fornecidos.',
+  '2. Nunca invente autor, editora ou ano se não aparecerem nas evidências ou se não tiver certeza bibliográfica firme.',
+  '3. "title": informe o título oficial limpo da obra (com subtítulo se houver, removendo códigos, extensões ou lixo do nome de arquivo).',
+  '4. "author": padronize o(s) autor(es) na ordem direta (ex.: "C. S. Lewis", "Alister McGrath", "Hernandes Dias Lopes"). Se houver mais de um, separe por "; ". Corrija acentuação quebrada.',
+  '5. "bookGenre": informe o gênero bibliográfico principal em português de forma concisa (ex.: "Teologia Sistemática", "Comentário Bíblico", "Apologética", "História da Igreja", "Devocional", "Exegese", "Hermenêutica", "Filosofia", "Psicologia", "Tecnologia", "Educação", "Biografia", "Ficção"). Use 1 gênero principal (ou até 2 separados por "; ").',
+  '6. "subject": informe 1 a 3 assuntos temáticos objetivos separados por "; " em português (ex.: "Cristologia; Encarnação", "Pentecostalismo; História do Brasil", "TDAH; Educação Inclusiva").',
+  '7. "publisher": informe o nome limpo da editora quando constar (ex.: "Vida Nova", "CPAD", "Editora Cultura Cristã", "Thomas Nelson Brasil", "Vozes"). Se não aparecer, retorne "".',
+  '8. "pubYear": retorne apenas o ano inteiro de 4 dígitos da edição (ex.: 2019) ou 0 se não constar.',
+  '9. "needMorePages": retorne true APENAS se ainda faltar algum dado importante (como autor, editora ou ano) que possa aparecer nas próximas páginas iniciais (como folha de rosto ou ficha catalográfica); retorne false se os dados essenciais já foram encontrados.',
+  '10. Nunca sugira nem altere a classificação Pessoal do usuário.',
   'Formato exato do JSON:',
-  '{"title":"","author":"","series":"","pubYear":0,"publisher":"","suggestedCategory":"","confidence":"alta|media|baixa","note":"resumo curto de onde obteve os dados"}'
+  '{"title":"","author":"","bookGenre":"","subject":"","publisher":"","pubYear":0,"needMorePages":false,"confidence":"alta|media|baixa","note":"resumo curto de onde obteve os dados"}'
 ].join('\n');
 
-async function analyzeSingleBookWithAi(book, {
-  modelId = 'gemini-3.5-flash-lite',
-  maxPdfPages = 3,
-  fillEmptyGenre = false,
-  existingGenres = [],
-  signal = null
-} = {}) {
-  const inspected = await inspectLibraryBookForAi(book.path, book.format, {
-    maxPages: maxPdfPages
-  });
-
-  if (signal && signal.aborted) {
-    throw new GeminiApiError('Varredura interrompida.', { code: 'ABORTED' });
-  }
-
-  const lines = [
-    `Título atual no catálogo: ${book.title || ''}`,
-    `Nome do arquivo: ${inspected.fileName || book.fileName || ''}`,
-    `Pasta do arquivo: ${inspected.parentPath || ''}`,
-    `Formato: ${(inspected.format || book.format || '').toUpperCase()}`,
-    `Gênero atual (currentGenre): ${book.categoryPath || '(vazio)'}`,
-    `Metadado título interno: ${inspected.metaTitle || ''}`,
-    `Metadado autor interno: ${inspected.metaAuthor || ''}`,
-    `Metadado série/assunto interno: ${inspected.metaSeries || ''}`,
-    `Metadado editora interno: ${inspected.metaPublisher || ''}`,
-    `Metadado data interno: ${inspected.metaDate || ''}`
-  ];
-
-  if (inspected.metaDescription) {
-    lines.push(`Descrição interna: ${inspected.metaDescription}`);
-  }
-
-  if (fillEmptyGenre && !book.categoryPath && Array.isArray(existingGenres) && existingGenres.length) {
-    const topGenres = existingGenres.slice(0, 60).map((g) => g.path).join(', ');
-    lines.push(`Gêneros existentes na biblioteca (escolha um compatível se possível): ${topGenres}`);
-  } else {
-    lines.push('NÃO altere o gênero: retorne "suggestedCategory": "".');
-  }
-
-  if (inspected.textExcerpt) {
-    lines.push('--- TEXTO DAS PÁGINAS INICIAIS ---');
-    lines.push(inspected.textExcerpt);
-  } else if (Array.isArray(inspected.pageImages) && inspected.pageImages.length) {
-    lines.push(`Analise as ${inspected.pageImages.length} imagens anexadas das páginas iniciais do PDF (capa, folha de rosto e ficha catalográfica) para identificar título, autor, série, editora e ano.`);
-  }
-
-  const parts = [{ text: lines.join('\n') }];
-  const pageImages = Array.isArray(inspected.pageImages) ? inspected.pageImages : [];
-  for (const img of pageImages) {
-    if (img && img.data) {
-      parts.push({
-        inlineData: {
-          mimeType: img.mimeType || 'image/jpeg',
-          data: img.data
-        }
-      });
-    }
-  }
-
+async function callAiWave(parts, { modelId, signal }) {
   const cfg = getGeminiConfig();
   const cascade = buildModelCascade(modelId, cfg.fallbackCascade !== false);
-
   let lastErr = null;
-  let aiRes = null;
 
   for (let i = 0; i < cascade.length; i++) {
     const candidateModel = cascade[i];
     try {
-      aiRes = await callGeminiGenerateContent({
+      return await callGeminiGenerateContent({
         modelId: candidateModel,
         systemInstruction: SYSTEM_PROMPT,
         contents: [{ role: 'user', parts }],
@@ -207,7 +208,6 @@ async function analyzeSingleBookWithAi(book, {
         maxOutputTokens: 1024,
         signal
       });
-      break;
     } catch (err) {
       lastErr = err;
       if (err && (err.code === 'ABORTED' || err.code === 'NO_API_KEY' || err.status === 400 || err.status === 403)) {
@@ -220,52 +220,198 @@ async function analyzeSingleBookWithAi(book, {
     }
   }
 
-  if (!aiRes) {
-    throw lastErr || new Error('Sem resposta da IA.');
+  throw lastErr || new Error('Sem resposta da IA.');
+}
+
+async function analyzeSingleBookWithAi(book, {
+  modelId = 'gemini-3.5-flash-lite',
+  maxPages = 7,
+  signal = null,
+  onWaveStatus = null
+} = {}) {
+  const waves = buildProgressiveWaves(maxPages);
+  const acc = {
+    title: '',
+    author: '',
+    bookGenre: '',
+    subject: '',
+    publisher: '',
+    pubYear: 0,
+    confidence: '',
+    note: ''
+  };
+
+  let totalTokensUsed = 0;
+  let lastModelId = modelId;
+  let pagesRead = 0;
+  let gotValidResponse = false;
+
+  for (let wIdx = 0; wIdx < waves.length; wIdx++) {
+    if (signal && signal.aborted) {
+      throw new GeminiApiError('Varredura interrompida.', { code: 'ABORTED' });
+    }
+
+    const wave = waves[wIdx];
+    if (typeof onWaveStatus === 'function') {
+      onWaveStatus(`Lendo págs. ${wave.startPage}–${wave.endPage}...`);
+    }
+
+    const inspected = await inspectLibraryBookForAi(book.path, book.format, {
+      startPage: wave.startPage,
+      endPage: wave.endPage
+    });
+
+    if (signal && signal.aborted) {
+      throw new GeminiApiError('Varredura interrompida.', { code: 'ABORTED' });
+    }
+
+    const waveImages = Array.isArray(inspected.pageImages) ? inspected.pageImages : [];
+    const waveText = String(inspected.textExcerpt || '').trim();
+    const endRead = Number(inspected.endPage) || 0;
+    if (endRead > pagesRead) pagesRead = endRead;
+
+    // Se a onda adicional não trouxe nenhum conteúdo novo (fim do documento), encerra
+    if (wIdx > 0 && !waveText && !waveImages.length) {
+      break;
+    }
+
+    const lines = [
+      `Faixa atual lida: páginas/seções ${wave.startPage} até ${Math.max(wave.startPage, endRead || wave.endPage)} (limite máximo: ${maxPages})`,
+      `Título atual no catálogo: ${book.title || ''}`,
+      `Nome do arquivo: ${inspected.fileName || book.fileName || ''}`,
+      `Pasta do arquivo: ${inspected.parentPath || ''}`,
+      `Formato: ${(inspected.format || book.format || '').toUpperCase()}`
+    ];
+
+    if (wIdx === 0) {
+      lines.push(
+        `Metadado título interno: ${inspected.metaTitle || ''}`,
+        `Metadado autor interno: ${inspected.metaAuthor || ''}`,
+        `Metadado assunto interno: ${inspected.metaSubject || ''}`,
+        `Metadado editora interno: ${inspected.metaPublisher || ''}`,
+        `Metadado data interno: ${inspected.metaDate || ''}`
+      );
+      if (inspected.metaDescription) {
+        lines.push(`Descrição interna: ${inspected.metaDescription}`);
+      }
+    } else {
+      const missingNow = listMissingCoreFields(acc);
+      lines.push(
+        '--- DADOS JÁ ENCONTRADOS NAS PÁGINAS ANTERIORES (mantenha se corretos e complete/corrija o que faltar) ---',
+        `Título parcial: ${acc.title || book.title || ''}`,
+        `Autor parcial: ${acc.author || '(faltando)'}`,
+        `Gênero parcial: ${acc.bookGenre || '(faltando)'}`,
+        `Assunto parcial: ${acc.subject || '(faltando)'}`,
+        `Editora parcial: ${acc.publisher || '(faltando)'}`,
+        `Ano parcial: ${acc.pubYear > 0 ? acc.pubYear : '(faltando)'}`,
+        `Campos prioritários ainda faltando: ${missingNow.join(', ') || 'revisão final'}`
+      );
+    }
+
+    if (waveText) {
+      lines.push('--- TEXTO DESTA FAIXA DE PÁGINAS ---');
+      lines.push(waveText);
+    } else if (waveImages.length) {
+      lines.push(`Analise as ${waveImages.length} imagens anexadas (páginas ${wave.startPage}–${endRead || wave.endPage}) procurando título oficial, autor, gênero, assunto, editora e ano (especialmente folha de rosto e ficha catalográfica).`);
+    }
+
+    const parts = [{ text: lines.join('\n') }];
+    for (const img of waveImages) {
+      if (img && img.data) {
+        parts.push({
+          inlineData: {
+            mimeType: img.mimeType || 'image/jpeg',
+            data: img.data
+          }
+        });
+      }
+    }
+
+    const aiRes = await callAiWave(parts, { modelId, signal });
+    lastModelId = aiRes.modelId || lastModelId;
+
+    const usage = aiRes.usageMetadata || {};
+    totalTokensUsed += Number(usage.totalTokenCount) ||
+      ((Number(usage.promptTokenCount) || 0) + (Number(usage.candidatesTokenCount) || 0));
+
+    const parsed = parseJsonFromAiReply(aiRes.text);
+    if (!parsed || typeof parsed !== 'object') {
+      if (!gotValidResponse && wIdx === waves.length - 1) {
+        throw new Error('A IA não retornou um JSON válido para este livro.');
+      }
+      if (!inspected.hasMorePages) break;
+      continue;
+    }
+
+    gotValidResponse = true;
+
+    const pTitle = cleanAiField(parsed.title, 220);
+    const pAuthor = cleanAiField(parsed.author, 180);
+    const pGenre = cleanAiMultiField(parsed.bookGenre, 140);
+    const pSubject = cleanAiMultiField(parsed.subject, 180);
+    const pPublisher = cleanAiField(parsed.publisher, 140);
+    const pYear = cleanAiYear(parsed.pubYear);
+    const pConf = cleanAiField(parsed.confidence, 20);
+    const pNote = cleanAiField(parsed.note, 160);
+
+    if (pTitle) acc.title = pTitle;
+    if (pAuthor) acc.author = pAuthor;
+    if (pGenre) acc.bookGenre = pGenre;
+    if (pSubject) acc.subject = pSubject;
+    if (pPublisher) acc.publisher = pPublisher;
+    if (pYear > 0) acc.pubYear = pYear;
+    if (pConf) acc.confidence = pConf;
+    if (pNote) acc.note = pNote;
+
+    // Parada antecipada: se encontrou todos os dados OU se a IA indicou que não precisa ler mais páginas
+    const allFound = hasAllCoreFields(acc);
+    const aiWantsMore = parsed.needMorePages === true;
+    const hasCoreWithoutPubYear = Boolean(acc.title && acc.author && acc.bookGenre && acc.subject && !aiWantsMore);
+
+    if (allFound || hasCoreWithoutPubYear || !inspected.hasMorePages) {
+      break;
+    }
+
+    if (wIdx < waves.length - 1 && !signal?.aborted) {
+      await sleep(WAVE_DELAY_MS, signal);
+    }
   }
 
-  const parsed = parseJsonFromAiReply(aiRes.text);
-  if (!parsed || typeof parsed !== 'object') {
-    throw new Error('A IA não retornou um JSON válido para este livro.');
+  if (!gotValidResponse) {
+    throw new Error('A IA não conseguiu extrair metadados válidos deste documento.');
   }
 
-  const nextTitle = cleanAiField(parsed.title, 220) || book.title || '';
-  const nextAuthor = cleanAiField(parsed.author, 180);
-  const nextSeries = cleanAiField(parsed.series, 160);
-  const nextPublisher = cleanAiField(parsed.publisher, 140);
-  const nextYear = cleanAiYear(parsed.pubYear);
-  const nextGenre = (fillEmptyGenre && !book.categoryPath)
-    ? cleanAiField(parsed.suggestedCategory, 140)
-    : undefined;
-  const conf = cleanAiField(parsed.confidence, 20);
-  const noteRaw = cleanAiField(parsed.note, 180);
-  const metaAiNote = [conf ? `Confiança: ${conf}` : '', noteRaw].filter(Boolean).join(' • ');
+  const finalTitle = acc.title || book.title || '';
+  const pageTag = pagesRead > 0 ? `Lido até pág. ${pagesRead}` : 'Metadados';
+  const metaAiNote = [
+    pageTag,
+    acc.confidence ? `Confiança: ${acc.confidence}` : '',
+    acc.note
+  ].filter(Boolean).join(' • ');
 
+  // Grava apenas os 6 campos permitidos (Título, Autor, Gênero, Assunto, Editora, Ano); Pessoal nunca é enviado
   await updateLibraryBookMeta(book.id, {
-    title: nextTitle,
-    author: nextAuthor,
-    series: nextSeries,
-    publisher: nextPublisher,
-    pubYear: nextYear,
-    ...(nextGenre ? { categoryPath: nextGenre } : {}),
+    title: finalTitle,
+    author: acc.author,
+    bookGenre: acc.bookGenre,
+    subject: acc.subject,
+    publisher: acc.publisher,
+    pubYear: acc.pubYear,
     metaSource: 'ai',
     metaAiNote
   });
 
-  const usage = aiRes.usageMetadata || {};
-  const tokensUsed = Number(usage.totalTokenCount) ||
-    ((Number(usage.promptTokenCount) || 0) + (Number(usage.candidatesTokenCount) || 0));
-
   return {
-    modelId: aiRes.modelId || modelId,
-    tokensUsed,
+    modelId: lastModelId,
+    tokensUsed: totalTokensUsed,
+    pagesRead,
     updated: {
-      title: nextTitle,
-      author: nextAuthor,
-      series: nextSeries,
-      publisher: nextPublisher,
-      pubYear: nextYear,
-      ...(nextGenre ? { categoryPath: nextGenre } : {}),
+      title: finalTitle,
+      author: acc.author,
+      bookGenre: acc.bookGenre,
+      subject: acc.subject,
+      publisher: acc.publisher,
+      pubYear: acc.pubYear,
       metaSource: 'ai',
       metaAiNote
     }
@@ -284,7 +430,7 @@ export function closeLibraryAiOrganizerModal() {
 }
 
 export async function openLibraryAiOrganizerModal({
-  initialGenre = '',
+  initialPersonal = '',
   onChanged = () => {},
   onOpenBook = null,
   onToast = () => {}
@@ -294,12 +440,11 @@ export async function openLibraryAiOrganizerModal({
   const prefs = getLibraryPrefs();
   const state = {
     tab: 'pending', // 'pending' | 'organized' | 'ai' | 'human'
-    genreFilter: String(initialGenre || ''),
+    personalFilter: String(initialPersonal || ''),
     searchQuery: '',
     batchLimit: Math.max(1, Math.min(100, Number(prefs.aiBatchLimit) || 10)),
-    pdfPages: Math.max(1, Math.min(5, Number(prefs.aiPdfPages) || 3)),
+    maxPages: Math.max(1, Math.min(7, Number(prefs.aiMaxPages) || 7)),
     modelId: prefs.aiModelId || 'gemini-3.5-flash-lite',
-    fillEmptyGenre: false,
     summary: null,
     books: [],
     totalMatched: 0,
@@ -354,12 +499,12 @@ export async function openLibraryAiOrganizerModal({
             type="search"
             class="lib-search-input"
             id="lib-ai-search"
-            placeholder="Filtrar lista por título, autor, série ou ano..."
+            placeholder="Filtrar lista por título, autor, gênero, assunto, editora ou ano..."
             value=""
             autocomplete="off"
           />
-          <select class="lib-ai-select" id="lib-ai-genre-select" aria-label="Filtrar por gênero">
-            <option value="">Todos os gêneros</option>
+          <select class="lib-ai-select" id="lib-ai-personal-select" aria-label="Filtrar por classificação Pessoal">
+            <option value="">Toda classificação Pessoal</option>
           </select>
         </div>
 
@@ -377,7 +522,7 @@ export async function openLibraryAiOrganizerModal({
   const controlsEl = backdrop.querySelector('#lib-ai-controls');
   const tabsEl = backdrop.querySelector('#lib-ai-tabs');
   const searchInpEl = backdrop.querySelector('#lib-ai-search');
-  const genreSelectEl = backdrop.querySelector('#lib-ai-genre-select');
+  const personalSelectEl = backdrop.querySelector('#lib-ai-personal-select');
   const listEl = backdrop.querySelector('#lib-ai-list');
   const subdialogHostEl = backdrop.querySelector('#lib-ai-subdialog-host');
 
@@ -465,8 +610,8 @@ export async function openLibraryAiOrganizerModal({
       </div>
       <div class="lib-ai-stat-card">
         <span class="lib-ai-stat-label">Campos preenchidos</span>
-        <strong class="lib-ai-stat-val" style="font-size:13.5px;">
-          Autor ${formatNumber(s.withAuthorCount || 0)} • Série ${formatNumber(s.withSeriesCount || 0)} • Ano ${formatNumber(s.withYearCount || 0)}
+        <strong class="lib-ai-stat-val" style="font-size:12.4px;">
+          Autor ${formatNumber(s.withAuthorCount || 0)} • Gên. ${formatNumber(s.withGenreCount || 0)} • Ass. ${formatNumber(s.withSubjectCount || 0)} • Ed. ${formatNumber(s.withPublisherCount || 0)} • Ano ${formatNumber(s.withYearCount || 0)}
         </strong>
         <span class="lib-ai-stat-sub">Tokens hoje: ${formatNumber(daily.totalTokens || 0)}${state.sessionTokens > 0 ? ` • Sessão: ${formatNumber(state.sessionTokens)}` : ''}</span>
       </div>
@@ -512,16 +657,16 @@ export async function openLibraryAiOrganizerModal({
         </div>
 
         <div class="lib-field">
-          <label class="lib-field-label" for="lib-ai-model-sel">Modelo IA e páginas iniciais (PDF)</label>
+          <label class="lib-field-label" for="lib-ai-model-sel">Modelo IA e leitura progressiva (para antes se achar)</label>
           <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-            <select class="lib-ai-select" id="lib-ai-model-sel" style="flex:1 1 180px;" ${state.runningBatch ? 'disabled' : ''}>
+            <select class="lib-ai-select" id="lib-ai-model-sel" style="flex:1 1 170px;" ${state.runningBatch ? 'disabled' : ''}>
               ${FREE_TIER_MODELS.map((m) => `
                 <option value="${escapeHtml(m.id)}"${state.modelId === m.id ? ' selected' : ''}>${escapeHtml(m.label)}</option>
               `).join('')}
             </select>
-            <select class="lib-ai-select" id="lib-ai-pages-sel" style="width:116px;" ${state.runningBatch ? 'disabled' : ''}>
-              ${[1, 2, 3, 4, 5].map((n) => `
-                <option value="${n}"${state.pdfPages === n ? ' selected' : ''}>${n} ${n === 1 ? 'pág. PDF' : 'págs. PDF'}</option>
+            <select class="lib-ai-select" id="lib-ai-pages-sel" style="width:138px;" ${state.runningBatch ? 'disabled' : ''}>
+              ${[2, 3, 4, 5, 6, 7].map((n) => `
+                <option value="${n}"${state.maxPages === n ? ' selected' : ''}>Até pág. ${n}</option>
               `).join('')}
             </select>
           </div>
@@ -529,12 +674,11 @@ export async function openLibraryAiOrganizerModal({
       </div>
 
       <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:8px;">
-        <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.8px;cursor:pointer;">
-          <input type="checkbox" id="lib-ai-fill-genre" ${state.fillEmptyGenre ? 'checked' : ''} ${state.runningBatch ? 'disabled' : ''} />
-          <span>Sugerir gênero pela IA somente se o livro estiver sem gênero</span>
-        </label>
+        <span style="font-size:12.2px;color:var(--text-muted);line-height:1.4;">
+          A IA organiza <strong>Título, Autor, Gênero, Assunto, Editora e Ano</strong> (págs. 1–2 → 3–4 → 5–${state.maxPages}, parando antes se achar). A classificação <strong>Pessoal</strong> nunca é alterada pela IA.
+        </span>
 
-        <div style="display:inline-flex;align-items:center;gap:6px;">
+        <div style="display:inline-flex;align-items:center;gap:6px;flex-shrink:0;">
           ${state.runningBatch ? `
             <button type="button" class="lib-btn lib-btn--danger" id="lib-ai-stop-btn">Parar varredura</button>
           ` : `
@@ -545,7 +689,7 @@ export async function openLibraryAiOrganizerModal({
               ${(!hasKey || pendingTotal <= 0) ? 'disabled' : ''}
             >
               ${renderUiIcon('geminiAi', { size: 15 })}
-              <span>Organizar até ${state.batchLimit} pendentes${state.genreFilter ? ' neste gênero' : ''}</span>
+              <span>Organizar até ${state.batchLimit} pendentes${state.personalFilter ? ' neste Pessoal' : ''}</span>
             </button>
           `}
         </div>
@@ -594,12 +738,9 @@ export async function openLibraryAiOrganizerModal({
     });
 
     controlsEl.querySelector('#lib-ai-pages-sel')?.addEventListener('change', (ev) => {
-      state.pdfPages = Math.max(1, Math.min(5, Number(ev.target.value) || 3));
-      updateLibraryPrefs({ aiPdfPages: state.pdfPages });
-    });
-
-    controlsEl.querySelector('#lib-ai-fill-genre')?.addEventListener('change', (ev) => {
-      state.fillEmptyGenre = Boolean(ev.target.checked);
+      state.maxPages = Math.max(1, Math.min(7, Number(ev.target.value) || 7));
+      updateLibraryPrefs({ aiMaxPages: state.maxPages });
+      renderControls();
     });
 
     controlsEl.querySelector('#lib-ai-start-btn')?.addEventListener('click', runAiBatch);
@@ -639,12 +780,12 @@ export async function openLibraryAiOrganizerModal({
     });
   }
 
-  function syncGenreSelect() {
-    if (!genreSelectEl) return;
+  function syncPersonalSelect() {
+    if (!personalSelectEl) return;
     const groups = (state.summary && Array.isArray(state.summary.groups)) ? state.summary.groups : [];
-    const curVal = state.genreFilter;
-    genreSelectEl.innerHTML = [
-      '<option value="">Todos os gêneros</option>',
+    const curVal = state.personalFilter;
+    personalSelectEl.innerHTML = [
+      '<option value="">Toda classificação Pessoal</option>',
       ...groups.map((g) => `<option value="${escapeHtml(g.path)}"${curVal === g.path ? ' selected' : ''}>${escapeHtml(g.path)} (${g.totalCount})</option>`)
     ].join('');
   }
@@ -683,10 +824,11 @@ export async function openLibraryAiOrganizerModal({
       const isBusy = state.singleBusyId === b.id;
       const metaChips = [
         b.author ? `Autor: ${b.author}` : 'Autor: —',
-        b.series ? `Série: ${b.series}` : '',
-        b.pubYear > 0 ? `Ano: ${b.pubYear}` : '',
+        b.bookGenre ? `Gênero: ${b.bookGenre}` : '',
+        b.subject ? `Assunto: ${b.subject}` : '',
         b.publisher ? `Ed.: ${b.publisher}` : '',
-        b.categoryPath ? `Gênero: ${b.categoryPath}` : ''
+        Number(b.pubYear) > 0 ? `Ano: ${b.pubYear}` : '',
+        b.categoryPath ? `Pessoal: ${b.categoryPath}` : ''
       ].filter(Boolean);
 
       return `
@@ -709,7 +851,7 @@ export async function openLibraryAiOrganizerModal({
                 &#10003; Confirmar
               </button>
             ` : ''}
-            <button type="button" class="lib-btn lib-btn--sm" data-ai-run-one-idx="${idx}" ${(!hasKey || state.runningBatch || isBusy) ? 'disabled' : ''} title="Ler metadados e páginas iniciais com a IA">
+            <button type="button" class="lib-btn lib-btn--sm" data-ai-run-one-idx="${idx}" ${(!hasKey || state.runningBatch || isBusy) ? 'disabled' : ''} title="Ler metadados e páginas iniciais (até pág. ${state.maxPages}) com a IA">
               ${isBusy ? 'Lendo...' : (b.metaSource ? 'Reanalisar IA' : 'Analisar IA')}
             </button>
             <button type="button" class="lib-btn lib-btn--sm" data-ai-edit-idx="${idx}" ${state.runningBatch || isBusy ? 'disabled' : ''}>
@@ -756,7 +898,7 @@ export async function openLibraryAiOrganizerModal({
       const sortBy = state.tab === 'pending' ? 'pending_priority' : 'meta_updated';
       const res = await queryLibraryBooks({
         tab: 'all',
-        categoryPath: state.genreFilter,
+        categoryPath: state.personalFilter,
         includeSubgroups: true,
         query: state.searchQuery,
         sortBy,
@@ -788,7 +930,7 @@ export async function openLibraryAiOrganizerModal({
       renderStats();
       renderControls();
       renderTabs();
-      syncGenreSelect();
+      syncPersonalSelect();
       await loadList({ append: false, resetScroll: !keepScroll });
     } catch (err) {
       appLogger.error('LIBRARY_AI', 'Erro ao atualizar resumo do Organizador IA', err);
@@ -823,7 +965,7 @@ export async function openLibraryAiOrganizerModal({
     try {
       const queueRes = await queryLibraryBooks({
         tab: 'all',
-        categoryPath: state.genreFilter,
+        categoryPath: state.personalFilter,
         includeSubgroups: true,
         query: state.searchQuery,
         sortBy: 'pending_priority',
@@ -841,7 +983,6 @@ export async function openLibraryAiOrganizerModal({
       }
 
       state.batchTarget = queue.length;
-      const existingGenres = (state.summary && Array.isArray(state.summary.groups)) ? state.summary.groups : [];
 
       for (let i = 0; i < queue.length; i++) {
         if (destroyed || signal.aborted) break;
@@ -853,28 +994,32 @@ export async function openLibraryAiOrganizerModal({
         try {
           const r = await analyzeSingleBookWithAi(book, {
             modelId: state.modelId,
-            maxPdfPages: state.pdfPages,
-            fillEmptyGenre: state.fillEmptyGenre,
-            existingGenres,
-            signal
+            maxPages: state.maxPages,
+            signal,
+            onWaveStatus: (waveMsg) => {
+              if (destroyed || signal.aborted) return;
+              state.batchStatusMsg = `Livro ${i + 1}/${queue.length} • ${waveMsg}`;
+              renderControls();
+            }
           });
           state.batchOk++;
           state.sessionTokens += Number(r.tokensUsed) || 0;
           state.dirty = true;
 
           const resumo = [
-            r.updated.author ? `Autor: ${r.updated.author}` : '',
-            r.updated.series ? `Série: ${r.updated.series}` : '',
-            r.updated.pubYear > 0 ? `Ano: ${r.updated.pubYear}` : ''
+            r.pagesRead > 0 ? `pág. ${r.pagesRead}` : '',
+            r.updated.author ? r.updated.author : '',
+            r.updated.bookGenre ? r.updated.bookGenre : '',
+            r.updated.publisher ? r.updated.publisher : '',
+            r.updated.pubYear > 0 ? String(r.updated.pubYear) : ''
           ].filter(Boolean).join(' • ') || 'Revisado pela IA';
-          pushBatchLog(`✓ ${book.title}: ${resumo}`, false);
+          pushBatchLog(`✓ ${r.updated.title || book.title}: ${resumo}`, false);
         } catch (err) {
           if (err && err.code === 'ABORTED') break;
           state.batchErrors++;
           const msg = (err && err.message) || 'Falha ao analisar livro.';
           pushBatchLog(`✗ ${book.title}: ${msg}`, true);
 
-          // Erro fatal de chave/acesso interrompe imediatamente o restante do lote
           if (err && (err.code === 'NO_API_KEY' || err.status === 400 || err.status === 403)) {
             state.batchStatusMsg = `Interrompido: ${msg}`;
             break;
@@ -923,16 +1068,13 @@ export async function openLibraryAiOrganizerModal({
     state.singleBusyId = book.id;
     renderList({ preserveScrollTop: listEl ? listEl.scrollTop : 0 });
     try {
-      const existingGenres = (state.summary && Array.isArray(state.summary.groups)) ? state.summary.groups : [];
       const r = await analyzeSingleBookWithAi(book, {
         modelId: state.modelId,
-        maxPdfPages: state.pdfPages,
-        fillEmptyGenre: state.fillEmptyGenre,
-        existingGenres
+        maxPages: state.maxPages
       });
       state.sessionTokens += Number(r.tokensUsed) || 0;
       state.dirty = true;
-      onToast(`Organizado pela IA: ${r.updated.author || r.updated.title}`);
+      onToast(`Organizado pela IA (até pág. ${r.pagesRead || 1}): ${r.updated.author || r.updated.title}`);
     } catch (err) {
       onToast((err && err.message) || 'Falha ao analisar este livro com a IA.');
     } finally {
@@ -944,16 +1086,16 @@ export async function openLibraryAiOrganizerModal({
   }
 
   // ==========================================================================
-  // EDIÇÃO MANUAL (GRAVA ETIQUETA "HUMANO")
+  // EDIÇÃO MANUAL (GRAVA ETIQUETA "HUMANO" — ÚNICA QUE PODE EDITAR PESSOAL)
   // ==========================================================================
 
   function openManualReviewDialog(book) {
     if (!subdialogHostEl || !book) return;
-    const allGenres = (state.summary && Array.isArray(state.summary.groups)) ? state.summary.groups : [];
+    const allPersonal = (state.summary && Array.isArray(state.summary.groups)) ? state.summary.groups : [];
 
     subdialogHostEl.innerHTML = `
       <div class="lib-dialog-backdrop" id="lib-ai-sub-bg" style="z-index:1560;">
-        <div class="lib-dialog-sheet" style="max-width:500px;">
+        <div class="lib-dialog-sheet" style="max-width:520px;">
           <div class="lib-dialog-head">
             <h3 class="lib-dialog-title">Revisar / Editar (Marca como Humano)</h3>
             <button type="button" class="lib-btn lib-btn--icon lib-btn--sm" id="lib-ai-sub-close" aria-label="Fechar">
@@ -971,27 +1113,33 @@ export async function openLibraryAiOrganizerModal({
               <input type="text" class="lib-search-input" id="lib-ae-author" value="${escapeHtml(book.author || '')}" placeholder="Ex.: Alister McGrath" />
             </div>
 
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+              <div class="lib-field">
+                <label class="lib-field-label" for="lib-ae-genre">Gênero</label>
+                <input type="text" class="lib-search-input" id="lib-ae-genre" value="${escapeHtml(book.bookGenre || '')}" placeholder="Ex.: Teologia Sistemática" />
+              </div>
+              <div class="lib-field">
+                <label class="lib-field-label" for="lib-ae-subject">Assunto</label>
+                <input type="text" class="lib-search-input" id="lib-ae-subject" value="${escapeHtml(book.subject || '')}" placeholder="Ex.: Cristologia; Graça" />
+              </div>
+            </div>
+
             <div style="display:grid;grid-template-columns:1fr 110px;gap:8px;">
               <div class="lib-field">
-                <label class="lib-field-label" for="lib-ae-series">Série / Coleção</label>
-                <input type="text" class="lib-search-input" id="lib-ae-series" value="${escapeHtml(book.series || '')}" placeholder="Opcional" />
+                <label class="lib-field-label" for="lib-ae-pub">Editora</label>
+                <input type="text" class="lib-search-input" id="lib-ae-pub" value="${escapeHtml(book.publisher || '')}" placeholder="Ex.: Vida Nova" />
               </div>
               <div class="lib-field">
                 <label class="lib-field-label" for="lib-ae-year">Ano</label>
-                <input type="number" min="0" max="2100" class="lib-search-input" id="lib-ae-year" value="${book.pubYear > 0 ? book.pubYear : ''}" placeholder="Ex.: 2021" />
+                <input type="number" min="0" max="2100" class="lib-search-input" id="lib-ae-year" value="${Number(book.pubYear) > 0 ? Number(book.pubYear) : ''}" placeholder="Ex.: 2021" />
               </div>
             </div>
 
             <div class="lib-field">
-              <label class="lib-field-label" for="lib-ae-pub">Editora</label>
-              <input type="text" class="lib-search-input" id="lib-ae-pub" value="${escapeHtml(book.publisher || '')}" placeholder="Opcional" />
-            </div>
-
-            <div class="lib-field">
-              <label class="lib-field-label" for="lib-ae-genre">Gênero / Subgênero</label>
-              <input type="text" class="lib-search-input" id="lib-ae-genre" list="lib-ae-genre-list" value="${escapeHtml(book.categoryPath || '')}" placeholder="Ex.: Apologética/Alister McGrath" />
-              <datalist id="lib-ae-genre-list">
-                ${allGenres.map((g) => `<option value="${escapeHtml(g.path)}"></option>`).join('')}
+              <label class="lib-field-label" for="lib-ae-personal">Pessoal (exclusivo seu — a IA não altera)</label>
+              <input type="text" class="lib-search-input" id="lib-ae-personal" list="lib-ae-personal-list" value="${escapeHtml(book.categoryPath || '')}" placeholder="Ex.: Apologética/Alister McGrath" />
+              <datalist id="lib-ae-personal-list">
+                ${allPersonal.map((g) => `<option value="${escapeHtml(g.path)}"></option>`).join('')}
               </datalist>
             </div>
 
@@ -1025,17 +1173,19 @@ export async function openLibraryAiOrganizerModal({
       ev.preventDefault();
       const title = (subdialogHostEl.querySelector('#lib-ae-title')?.value || '').trim();
       const author = (subdialogHostEl.querySelector('#lib-ae-author')?.value || '').trim();
-      const series = (subdialogHostEl.querySelector('#lib-ae-series')?.value || '').trim();
-      const pubYear = Number(subdialogHostEl.querySelector('#lib-ae-year')?.value) || 0;
+      const bookGenre = (subdialogHostEl.querySelector('#lib-ae-genre')?.value || '').trim();
+      const subject = (subdialogHostEl.querySelector('#lib-ae-subject')?.value || '').trim();
       const publisher = (subdialogHostEl.querySelector('#lib-ae-pub')?.value || '').trim();
-      const categoryPath = (subdialogHostEl.querySelector('#lib-ae-genre')?.value || '').trim();
+      const pubYear = Number(subdialogHostEl.querySelector('#lib-ae-year')?.value) || 0;
+      const categoryPath = (subdialogHostEl.querySelector('#lib-ae-personal')?.value || '').trim();
 
       await updateLibraryBookMeta(book.id, {
         title: title || book.title,
         author,
-        series,
-        pubYear,
+        bookGenre,
+        subject,
         publisher,
+        pubYear,
         categoryPath,
         metaSource: 'human',
         metaAiNote: ''
@@ -1059,8 +1209,8 @@ export async function openLibraryAiOrganizerModal({
     }, 180);
   });
 
-  genreSelectEl?.addEventListener('change', () => {
-    state.genreFilter = genreSelectEl.value || '';
+  personalSelectEl?.addEventListener('change', () => {
+    state.personalFilter = personalSelectEl.value || '';
     renderControls();
     loadList({ append: false, resetScroll: true });
   });
