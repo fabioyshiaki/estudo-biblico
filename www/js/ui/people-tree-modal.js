@@ -117,6 +117,27 @@ function getPersonDisplayName(p) {
   return p.name;
 }
 
+function getTimelinePersonLabel(p, duplicateNormNames) {
+  const base = getPersonDisplayName(p);
+  if (!p) return base;
+  const normName = normalizeAscii(p.name);
+  if (duplicateNormNames && duplicateNormNames.has(normName) && p.disambiguation) {
+    const lowBase = base.toLowerCase();
+    const lowDis = p.disambiguation.toLowerCase();
+    if (!lowBase.includes(lowDis)) {
+      return `${base} (${p.disambiguation})`;
+    }
+  }
+  return base;
+}
+
+function hasBothValidLifeYears(p) {
+  if (!p || p.isNonMortal || p.isDivine) return false;
+  const hasBirth = p.birthYear !== null && p.birthYear !== undefined && Number.isFinite(Number(p.birthYear));
+  const hasDeath = p.deathYear !== null && p.deathYear !== undefined && Number.isFinite(Number(p.deathYear));
+  return Boolean(hasBirth && hasDeath && getValidAgeYears(p) !== null);
+}
+
 function formatPersonSubtitle(p) {
   const parts = [];
   if (p.disambiguation && (!p.surname || p.disambiguation.toLowerCase() !== p.surname.toLowerCase())) {
@@ -240,6 +261,10 @@ export async function openPeopleTreeModal({
     searchResults: [],
     searchBuilt: false,
     timelineEra: savedMem && typeof savedMem.timelineEra === 'string' ? savedMem.timelineEra : 'all',
+    timelineCompleteness: savedMem && savedMem.timelineCompleteness === 'both' ? 'both' : 'all',
+    timelineQuery: savedMem && typeof savedMem.timelineQuery === 'string' ? savedMem.timelineQuery : '',
+    timelineBuilt: false,
+    timelinePeopleCache: null,
     selectedBookFilter: 0,
     showAllVerses: false,
     // Estado da aba Grupos
@@ -266,6 +291,8 @@ export async function openPeopleTreeModal({
       filterGender: state.filterGender,
       filterProper: state.filterProper,
       timelineEra: state.timelineEra,
+      timelineCompleteness: state.timelineCompleteness,
+      timelineQuery: state.timelineQuery,
       ...extra
     });
   }
@@ -676,6 +703,7 @@ export async function openPeopleTreeModal({
   function renderFamilyView({ preserveScroll = false } = {}) {
     if (!bodyEl) return;
     state.searchBuilt = false;
+    state.timelineBuilt = false;
 
     const prevScrollTop = preserveScroll ? bodyEl.scrollTop : 0;
     const ctx = state.familyContext;
@@ -1030,6 +1058,7 @@ export async function openPeopleTreeModal({
   function renderGroupDetailView({ preserveScroll = false } = {}) {
     if (!bodyEl) return;
     state.searchBuilt = false;
+    state.timelineBuilt = false;
 
     const prevScrollTop = preserveScroll ? bodyEl.scrollTop : 0;
     const ctx = state.groupDetailContext;
@@ -1216,6 +1245,7 @@ export async function openPeopleTreeModal({
   function renderGroupsIndexView() {
     if (!bodyEl) return;
     state.searchBuilt = false;
+    state.timelineBuilt = false;
 
     const allGroups = getAllPeopleGroups();
     const categories = getPeopleGroupCategories();
@@ -1329,26 +1359,55 @@ export async function openPeopleTreeModal({
     return y < 0 ? `${Math.abs(y)} a.C.` : `${y} d.C.`;
   }
 
-  async function renderTimelineView() {
-    if (!bodyEl) return;
-    state.searchBuilt = false;
+  function updateTimelineChart({ scrollToFocus = false } = {}) {
+    if (!bodyEl || !Array.isArray(state.timelinePeopleCache)) return;
 
-    const seq = ++state.loadSeq;
-    const allDated = await getAllDatedPeople();
-    if (seq !== state.loadSeq || activeOverlay !== overlay) return;
-
+    const allDated = state.timelinePeopleCache;
     const bounds = getTimelineBounds(state.timelineEra);
     const span = Math.max(1, bounds.end - bounds.start);
+    const qNorm = normalizeAscii(state.timelineQuery);
+    const qTokens = qNorm ? qNorm.split(/\s+/).filter(Boolean) : [];
 
-    const filtered = allDated.filter((p) => {
-      if (p.isNonMortal || p.isDivine) return false;
+    // Identifica homônimos para acrescentar a desambiguação na linha do tempo
+    const nameFreq = new Map();
+    for (const p of allDated) {
+      if (!p || p.isNonMortal || p.isDivine) continue;
+      const key = normalizeAscii(p.name);
+      if (key) nameFreq.set(key, (nameFreq.get(key) || 0) + 1);
+    }
+    const dupNormNames = new Set();
+    for (const [k, count] of nameFreq.entries()) {
+      if (count > 1) dupNormNames.add(k);
+    }
+
+    // 1. Filtra por período e busca (antes da completude, para exibir contagens corretas nos dois botões)
+    const eraAndQueryFiltered = allDated.filter((p) => {
+      if (!p || p.isNonMortal || p.isDivine) return false;
       const b = p.birthYear !== null ? p.birthYear : p.deathYear;
       const d = p.deathYear !== null ? p.deathYear : p.birthYear;
       if (b === null && d === null) return false;
       const pStart = Math.min(b ?? d, d ?? b);
       const pEnd = Math.max(b ?? d, d ?? b);
-      return pEnd >= bounds.start && pStart <= bounds.end;
+      if (!(pEnd >= bounds.start && pStart <= bounds.end)) return false;
+
+      if (qTokens.length) {
+        const hay = normalizeAscii(
+          `${p.name} ${p.originalName || ''} ${p.surname || ''} ${p.disambiguation || ''} ${p.lifespanLabel || ''}`
+        );
+        for (const tok of qTokens) {
+          if (!hay.includes(tok)) return false;
+        }
+      }
+      return true;
     });
+
+    const totalInEra = eraAndQueryFiltered.length;
+    const totalBothInEra = eraAndQueryFiltered.filter(hasBothValidLifeYears).length;
+
+    // 2. Aplica filtro de completude (Todos com data vs Nascimento e morte)
+    const filtered = state.timelineCompleteness === 'both'
+      ? eraAndQueryFiltered.filter(hasBothValidLifeYears)
+      : eraAndQueryFiltered;
 
     filtered.sort((a, b) => {
       const aStart = a.birthYear !== null ? a.birthYear : a.deathYear;
@@ -1357,14 +1416,12 @@ export async function openPeopleTreeModal({
       return (b.verseCount - a.verseCount) || a.name.localeCompare(b.name, 'pt');
     });
 
-    const maxRows = 120;
-    const shown = filtered.slice(0, maxRows);
     const ticks = [0, 0.25, 0.5, 0.75, 1].map((frac) => ({
       pct: frac * 100,
       label: formatTimelineYearAxisLabel(bounds.start + span * frac)
     }));
 
-    const rowsHtml = shown.map((p) => {
+    const rowsHtml = filtered.map((p) => {
       const hasBirth = p.birthYear !== null && Number.isFinite(Number(p.birthYear));
       const hasDeath = p.deathYear !== null && Number.isFinite(Number(p.deathYear));
       const validAge = getValidAgeYears(p);
@@ -1392,11 +1449,12 @@ export async function openPeopleTreeModal({
 
       const isFocus = Number(p.id) === Number(state.activePersonId);
       const spanTag = validAge ? `${validAge}a` : '';
+      const displayLabel = getTimelinePersonLabel(p, dupNormNames);
 
       return `
-        <button type="button" class="pt-tl-row${isFocus ? ' is-focus' : ''}" data-pt-open-id="${p.id}" title="${escapeHtml(`${getPersonDisplayName(p)} (${p.lifespanLabel || ''})`)}">
+        <button type="button" class="pt-tl-row${isFocus ? ' is-focus' : ''}" data-pt-open-id="${p.id}" title="${escapeHtml(`${displayLabel} (${p.lifespanLabel || ''})`)}">
           <div class="pt-tl-person-col">
-            <span class="pt-tl-name">${escapeHtml(p.name)}</span>
+            <span class="pt-tl-name">${escapeHtml(displayLabel)}</span>
             <span class="pt-tl-years">${escapeHtml(p.lifespanLabel || '—')}</span>
           </div>
           <div class="pt-tl-track">
@@ -1407,49 +1465,127 @@ export async function openPeopleTreeModal({
       `;
     }).join('');
 
-    bodyEl.innerHTML = `
-      <div class="pt-timeline-wrap">
-        <div class="pt-tl-toolbar">
-          <div class="pt-tl-filter-group">
-            <button type="button" class="pt-tl-chip${state.timelineEra === 'all' ? ' is-active' : ''}" data-pt-tl-era="all">Todas</button>
-            <button type="button" class="pt-tl-chip${state.timelineEra === 'patriarchs' ? ' is-active' : ''}" data-pt-tl-era="patriarchs">Patriarcas</button>
-            <button type="button" class="pt-tl-chip${state.timelineEra === 'exodus_judges' ? ' is-active' : ''}" data-pt-tl-era="exodus_judges">Êxodo/Juízes</button>
-            <button type="button" class="pt-tl-chip${state.timelineEra === 'monarchy' ? ' is-active' : ''}" data-pt-tl-era="monarchy">Reis</button>
-            <button type="button" class="pt-tl-chip${state.timelineEra === 'exile' ? ' is-active' : ''}" data-pt-tl-era="exile">Exílio</button>
-            <button type="button" class="pt-tl-chip${state.timelineEra === 'nt' ? ' is-active' : ''}" data-pt-tl-era="nt">NT</button>
-          </div>
-          <span class="pt-tl-summary">${bounds.label} • ${shown.length}${filtered.length > maxRows ? ` de ${filtered.length}` : ''}</span>
-        </div>
-
-        <div class="pt-tl-chart">
-          <div class="pt-tl-scale-axis">
-            ${ticks.map((t) => `<span class="pt-tl-scale-tick" style="left:${t.pct.toFixed(1)}%;">${escapeHtml(t.label)}</span>`).join('')}
-          </div>
-          ${rowsHtml || '<div class="pt-empty-card"><p>Nenhum personagem com data neste recorte.</p></div>'}
-        </div>
-      </div>
-    `;
-
+    // Sincroniza estado visual dos botões de era e completude
     bodyEl.querySelectorAll('[data-pt-tl-era]').forEach((chip) => {
-      chip.addEventListener('click', () => {
-        state.timelineEra = chip.getAttribute('data-pt-tl-era') || 'all';
-        persistPeopleState({ scrollTop: 0 });
-        renderTimelineView();
-      });
+      chip.classList.toggle('is-active', (chip.getAttribute('data-pt-tl-era') || 'all') === state.timelineEra);
+    });
+    bodyEl.querySelectorAll('[data-pt-tl-comp]').forEach((chip) => {
+      const mode = chip.getAttribute('data-pt-tl-comp') || 'all';
+      chip.classList.toggle('is-active', mode === state.timelineCompleteness);
+      if (mode === 'all') {
+        chip.textContent = `Todos com data (${totalInEra})`;
+      } else if (mode === 'both') {
+        chip.textContent = `Nascimento e morte (${totalBothInEra})`;
+      }
     });
 
-    bindPersonAndVerseClicks(bodyEl);
+    const summaryEl = bodyEl.querySelector('#pt-tl-summary');
+    if (summaryEl) {
+      summaryEl.textContent = `${bounds.label} • ${filtered.length} ${filtered.length === 1 ? 'personagem' : 'personagens'}`;
+    }
 
-    if (!applyPendingScrollIfAny()) {
-      const focusRow = bodyEl.querySelector('.pt-tl-row.is-focus');
-      if (focusRow) {
-        window.requestAnimationFrame(() => {
-          focusRow.scrollIntoView({ behavior: 'auto', block: 'center' });
-        });
-      } else {
-        bodyEl.scrollTop = 0;
+    const chartEl = bodyEl.querySelector('#pt-tl-chart');
+    if (chartEl) {
+      chartEl.innerHTML = `
+        <div class="pt-tl-scale-axis">
+          ${ticks.map((t) => `<span class="pt-tl-scale-tick" style="left:${t.pct.toFixed(1)}%;">${escapeHtml(t.label)}</span>`).join('')}
+        </div>
+        ${rowsHtml || '<div class="pt-empty-card"><p>Nenhum personagem com data neste recorte.</p></div>'}
+      `;
+      bindPersonAndVerseClicks(chartEl);
+    }
+
+    if (scrollToFocus) {
+      if (!applyPendingScrollIfAny()) {
+        const focusRow = bodyEl.querySelector('.pt-tl-row.is-focus');
+        if (focusRow) {
+          window.requestAnimationFrame(() => {
+            focusRow.scrollIntoView({ behavior: 'auto', block: 'center' });
+          });
+        } else {
+          bodyEl.scrollTop = 0;
+        }
       }
     }
+  }
+
+  async function renderTimelineView() {
+    if (!bodyEl) return;
+    state.searchBuilt = false;
+
+    const seq = ++state.loadSeq;
+    if (!Array.isArray(state.timelinePeopleCache)) {
+      const loaded = await getAllDatedPeople();
+      if (seq !== state.loadSeq || activeOverlay !== overlay) return;
+      state.timelinePeopleCache = Array.isArray(loaded) ? loaded : [];
+    }
+
+    if (!state.timelineBuilt) {
+      bodyEl.innerHTML = `
+        <div class="pt-timeline-wrap">
+          <div class="pt-tl-toolbar">
+            <div style="width:100%;">
+              <input
+                type="search"
+                class="pt-search-input"
+                id="pt-tl-search-input"
+                placeholder="Filtrar personagem ou ano na linha do tempo (ex.: Davi, Isaías, Paulo, 600 a.C.)..."
+                value="${escapeHtml(state.timelineQuery)}"
+                autocomplete="off"
+              />
+            </div>
+
+            <div class="pt-tl-filter-group">
+              <button type="button" class="pt-tl-chip${state.timelineEra === 'all' ? ' is-active' : ''}" data-pt-tl-era="all">Todas</button>
+              <button type="button" class="pt-tl-chip${state.timelineEra === 'patriarchs' ? ' is-active' : ''}" data-pt-tl-era="patriarchs">Patriarcas</button>
+              <button type="button" class="pt-tl-chip${state.timelineEra === 'exodus_judges' ? ' is-active' : ''}" data-pt-tl-era="exodus_judges">Êxodo/Juízes</button>
+              <button type="button" class="pt-tl-chip${state.timelineEra === 'monarchy' ? ' is-active' : ''}" data-pt-tl-era="monarchy">Reis</button>
+              <button type="button" class="pt-tl-chip${state.timelineEra === 'exile' ? ' is-active' : ''}" data-pt-tl-era="exile">Exílio</button>
+              <button type="button" class="pt-tl-chip${state.timelineEra === 'nt' ? ' is-active' : ''}" data-pt-tl-era="nt">NT</button>
+            </div>
+
+            <div style="width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+              <div class="pt-tl-filter-group">
+                <button type="button" class="pt-tl-chip${state.timelineCompleteness === 'all' ? ' is-active' : ''}" data-pt-tl-comp="all">Todos com data</button>
+                <button type="button" class="pt-tl-chip${state.timelineCompleteness === 'both' ? ' is-active' : ''}" data-pt-tl-comp="both">Nascimento e morte</button>
+              </div>
+              <span class="pt-tl-summary" id="pt-tl-summary"></span>
+            </div>
+          </div>
+
+          <div class="pt-tl-chart" id="pt-tl-chart"></div>
+        </div>
+      `;
+
+      state.timelineBuilt = true;
+
+      const tlSearchInp = bodyEl.querySelector('#pt-tl-search-input');
+      tlSearchInp?.addEventListener('input', () => {
+        state.timelineQuery = tlSearchInp.value || '';
+        persistPeopleState({ scrollTop: 0 });
+        updateTimelineChart({ scrollToFocus: false });
+      });
+
+      bodyEl.querySelectorAll('[data-pt-tl-era]').forEach((chip) => {
+        chip.addEventListener('click', () => {
+          state.timelineEra = chip.getAttribute('data-pt-tl-era') || 'all';
+          persistPeopleState({ scrollTop: 0 });
+          updateTimelineChart({ scrollToFocus: false });
+          bodyEl.scrollTop = 0;
+        });
+      });
+
+      bodyEl.querySelectorAll('[data-pt-tl-comp]').forEach((chip) => {
+        chip.addEventListener('click', () => {
+          state.timelineCompleteness = chip.getAttribute('data-pt-tl-comp') === 'both' ? 'both' : 'all';
+          persistPeopleState({ scrollTop: 0 });
+          updateTimelineChart({ scrollToFocus: false });
+          bodyEl.scrollTop = 0;
+        });
+      });
+    }
+
+    updateTimelineChart({ scrollToFocus: true });
   }
 
   function hasAnySearchFilter() {
@@ -1515,6 +1651,7 @@ export async function openPeopleTreeModal({
 
   function renderSearchView() {
     if (!bodyEl) return;
+    state.timelineBuilt = false;
 
     if (!state.searchBuilt) {
       const allGroups = getAllPeopleGroups();
@@ -1643,6 +1780,8 @@ export async function openPeopleTreeModal({
 
   function renderCurrentView() {
     if (!isPeopleDbLoaded()) {
+      state.searchBuilt = false;
+      state.timelineBuilt = false;
       bodyEl.innerHTML = `
         <div class="pt-empty-card">
           <h3>Base de personagens e genealogia não encontrada</h3>
