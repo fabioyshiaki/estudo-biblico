@@ -1,5 +1,5 @@
 /**
- * Memória persistente unificada para todos os 9 workspaces do aplicativo.
+ * Memória persistente unificada para todos os 10 workspaces do aplicativo.
  * Mantém a última tela ativa, filtros, sub-abas e posições de scroll entre
  * trocas de módulo e reinícios do aplicativo, preservando o vínculo Bíblia -> Comentário.
  */
@@ -13,6 +13,7 @@ export const VALID_WORKSPACES = Object.freeze([
   'maps',
   'photos',
   'timeline',
+  'people',
   'visual_studio',
   'gemini_ai',
   'search'
@@ -56,6 +57,19 @@ const DEFAULT_WORKSPACE_DATA = Object.freeze({
     era: 'all',
     query: '',
     eventId: 0,
+    scrollTop: 0
+  },
+  people: {
+    mode: 'search',
+    personId: 0,
+    groupIndex: -1,
+    groupCategory: 'all',
+    groupQuery: '',
+    searchQuery: '',
+    selectedGroupIdx: -1,
+    filterGender: '',
+    filterProper: 'all',
+    timelineEra: 'all',
     scrollTop: 0
   },
   visual_studio: {
@@ -113,7 +127,7 @@ function loadInitialState() {
 
     for (const key of [
       'scroll', 'commentary', 'dictionary', 'maps', 'photos',
-      'timeline', 'visual_studio', 'search', 'gemini_ai'
+      'timeline', 'people', 'visual_studio', 'search', 'gemini_ai'
     ]) {
       base[key] = mergeSection(DEFAULT_WORKSPACE_DATA[key], parsed[key]);
     }
