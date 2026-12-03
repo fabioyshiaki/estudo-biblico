@@ -16,6 +16,10 @@ import {
   getCachedCommentariesForPassage,
   queryNativeCommentariesForPassage
 } from '../formats/mysword-commentary.js';
+import {
+  ensureSavedTranslationsIndexLoaded,
+  hasSavedTranslationForModule
+} from '../ai/gemini-screen-translator.js';
 import { renderUiIcon } from './ui-icons.js';
 
 const RECENT_STORAGE_KEY = 'estudo_biblico_recent_mods_v1';
@@ -77,6 +81,26 @@ function ensureActiveFolderStyles() {
     }
     .ms-active-folder-btn:active {
       transform: scale(0.97);
+    }
+    .ms-dropdown-tr-wrap {
+      display: flex;
+      align-items: center;
+      margin-top: 3px;
+    }
+    .ms-dropdown-tr-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 1px 7px;
+      border-radius: var(--v3-radius-tag, 6px);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
+      background: var(--accent-soft, rgba(39, 76, 119, 0.11));
+      color: var(--accent, #274c77);
+      font-family: var(--font-ui, system-ui, sans-serif);
+      font-size: 11.2px;
+      font-weight: 600;
+      line-height: 1.3;
+      white-space: nowrap;
     }
   `;
   document.head.appendChild(style);
@@ -419,15 +443,16 @@ export async function openModuleDropdown({
     ? normalizeDictSearchOptions(searchOptions || {})
     : null;
 
+  const curState = store.getState();
   const hasPassageFilter = Boolean(
     isCmt &&
     passage &&
     Number(passage.book) > 0 &&
     Number(passage.chapter) > 0
   );
-  const pBook = hasPassageFilter ? Number(passage.book) : 1;
-  const pChapter = hasPassageFilter ? Number(passage.chapter) : 1;
-  const pVerse = hasPassageFilter ? (Number(passage.verse) || 1) : 1;
+  const pBook = hasPassageFilter ? Number(passage.book) : (Number(curState.book) || 1);
+  const pChapter = hasPassageFilter ? Number(passage.chapter) : (Number(curState.chapter) || 1);
+  const pVerse = hasPassageFilter ? (Number(passage.verse) || 1) : (Number(curState.verse) || 1);
   const passageLabel = hasPassageFilter ? formatReference(pBook, pChapter, pVerse) : '';
 
   const getAll = () => {
@@ -636,11 +661,25 @@ export async function openModuleDropdown({
         : `<span class="ms-dropdown-hit">Verbete • ${escapeHtml(hitInfo.word)}</span>`;
     }
 
+    const hasSavedTr = hasSavedTranslationForModule({
+      kind: normKind,
+      modulePath: m.path,
+      book: pBook,
+      chapter: pChapter,
+      verse: pVerse,
+      word: isDict ? ((hitInfo && hitInfo.word) || cleanFilter || '') : ''
+    });
+
+    const savedTrHtml = hasSavedTr
+      ? `<span class="ms-dropdown-tr-wrap"><span class="ms-dropdown-tr-badge">${renderUiIcon('geminiAi', { size: 11 })}<span>Tradução PT-BR</span></span></span>`
+      : '';
+
     return `
       <div class="ms-dropdown-row${isAct ? ' is-active' : ''}">
         <button type="button" class="ms-dropdown-btn" data-pop-select="${escapeHtml(m.path)}"${isAct ? ' data-pop-is-active="1"' : ''}>
           <span class="ms-dropdown-text">
             <span class="ms-dropdown-title">${escapeHtml(primary)}</span>
+            ${savedTrHtml}
             ${hitLineHtml}
             ${secondary ? `<span class="ms-dropdown-sub">${escapeHtml(secondary)}</span>` : ''}
             ${extraMeta ? `<span class="ms-dropdown-sub" style="opacity:0.78;">${escapeHtml(extraMeta)}</span>` : ''}
@@ -905,6 +944,16 @@ export async function openModuleDropdown({
   if (!hasContextLookup || !matchedEntries.length || activeInMatches) {
     scrollActiveIntoView();
   }
+
+  ensureSavedTranslationsIndexLoaded()
+    .then(() => {
+      if (openSeq === dropdownOpenSeq && pop && pop.panel && pop.panel.isConnected) {
+        const prevTop = listEl ? listEl.scrollTop : 0;
+        renderRows();
+        if (listEl) listEl.scrollTop = prevTop;
+      }
+    })
+    .catch(() => {});
 }
 
 export function openOverflowDropdown({ anchorEl, onOpenSettings, onOpenLogs } = {}) {
@@ -1033,3 +1082,5 @@ export function openOverflowDropdown({ anchorEl, onOpenSettings, onOpenLogs } = 
 
   render();
 }
+
+// FIM shell-menus.js
