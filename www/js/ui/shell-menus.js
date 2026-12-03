@@ -383,7 +383,7 @@ export function openViewsDropdown({
       ${menuItem('bible', 'Bíblias', 'bible', currentWs === 'bible')}
       ${menuItem('commentary', 'Comentários', 'commentary', currentWs === 'commentary')}
       ${menuItem('dictionary', 'Dicionários', 'dictionary', currentWs === 'dictionary')}
-      ${typeof onOpenLibrary === 'function' ? menuItem('library', 'Biblioteca (PDF & EPUB)', 'library', currentWs === 'library') : ''}
+      ${typeof onOpenLibrary === 'function' ? menuItem('library', 'Biblioteca', 'library', currentWs === 'library') : ''}
 
       <div class="ms-drawer-sep"></div>
 
