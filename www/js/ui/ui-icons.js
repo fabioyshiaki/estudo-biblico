@@ -19,6 +19,12 @@ export const UI_ICONS = Object.freeze({
     '<path d="M9.5 13.5 12 7.5l2.5 6"></path>' +
     '<path d="M10.3 11.7h3.4"></path>',
 
+  library:
+    '<path d="M4 19.5V5a1.5 1.5 0 0 1 1.5-1.5h2A1.5 1.5 0 0 1 9 5v14.5"></path>' +
+    '<path d="M9 19.5V5a1.5 1.5 0 0 1 1.5-1.5h2A1.5 1.5 0 0 1 14 5v14.5"></path>' +
+    '<path d="M14.5 6.2 18.2 5l2.3 13.8-3.7 1.2z"></path>' +
+    '<line x1="3" y1="20" x2="21" y2="20"></line>',
+
   exegesis:
     '<rect x="3" y="4" width="18" height="16" rx="2"></rect>' +
     '<path d="M12 4v16"></path>' +
@@ -122,6 +128,7 @@ export const WORKSPACE_META = Object.freeze({
   bible: { id: 'bible', label: 'Bíblias', icon: 'bible' },
   commentary: { id: 'commentary', label: 'Comentários', icon: 'commentary' },
   dictionary: { id: 'dictionary', label: 'Dicionários', icon: 'dictionary' },
+  library: { id: 'library', label: 'Biblioteca (PDF & EPUB)', icon: 'library' },
   exegesis: { id: 'exegesis', label: 'Exegese', icon: 'exegesis' },
   maps: { id: 'maps', label: 'Mapas e Atlas', icon: 'maps' },
   photos: { id: 'photos', label: 'Fotos e Ilustrações', icon: 'photos' },
@@ -143,3 +150,5 @@ export function renderUiIcon(name, { size = 18, className = '' } = {}) {
     `${body}</svg>`
   );
 }
+
+// FIM ui-icons.js
