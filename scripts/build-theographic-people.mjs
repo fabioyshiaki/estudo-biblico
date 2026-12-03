@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { applySupplementalLifeDates } from './theographic-people-dates.mjs';
 
 const OUT_FILE = path.resolve(process.cwd(), 'www/data/theographic-people.json');
 
@@ -484,12 +485,13 @@ function writeFallbackAndExit(reason) {
 async function buildDataset() {
   console.log('[build-theographic-people] Baixando tabelas do Theographic Bible Metadata...');
 
-  const [rawPeople, rawVerses, rawPlaces, rawGroups, rawPeriods] = await Promise.all([
+  const [rawPeople, rawVerses, rawPlaces, rawGroups, rawPeriods, rawEvents] = await Promise.all([
     fetchJsonFile('people.json'),
     fetchJsonFile('verses.json'),
     fetchJsonFileOptional('places.json'),
     fetchJsonFileOptional('peopleGroups.json'),
-    fetchJsonFileOptional('periods.json')
+    fetchJsonFileOptional('periods.json'),
+    fetchJsonFileOptional('events.json')
   ]);
 
   if (!rawPeople.length || !rawVerses.length) {
@@ -961,9 +963,22 @@ async function buildDataset() {
     ];
   });
 
+  // 8.5. Enriquecimento cronológico suplementar (eventos explícitos + catálogo bíblico-histórico)
+  const dateStats = applySupplementalLifeDates({
+    peopleCompact,
+    personRecords,
+    personVerses,
+    rawEvents,
+    resolvePersonIdx,
+    usesAstronomicalZero,
+    unwrapRecord,
+    asStringArray,
+    isNonMortalName
+  });
+
   const payload = {
     v: 4,
-    source: 'Theographic Bible Metadata (CC BY-SA 4.0)',
+    source: 'Theographic Bible Metadata (CC BY-SA 4.0) + Cronologia Bíblica Suplementar',
     people: peopleCompact,
     places: usedPlaces,
     groups: groupsCompact,
@@ -980,6 +995,11 @@ async function buildDataset() {
     `${peopleCompact.length} pessoas, ${usedPlaces.length} lugares, ` +
     `${groupsCompact.length} grupos (${groupsWithVerses} com passagens), ${totalLinks} ligações.`
   );
+  console.log(
+    `[build-theographic-people] Datas de vida: ${dateStats.beforeDated} originais -> ` +
+    `${dateStats.afterDated} com data (${dateStats.withBoth} com nascimento e morte; ` +
+    `+${dateStats.addedFromEvents} de eventos, +${dateStats.enrichedFromCatalog} do catálogo).`
+  );
   console.log('[build-theographic-people] Categorias de grupos:', JSON.stringify(catStats));
 }
 
@@ -988,3 +1008,5 @@ buildDataset().catch((err) => {
     `Falha ao gerar base Theographic: ${err && err.message ? err.message : String(err)}`
   );
 });
+
+// FIM build-theographic-people.mjs
