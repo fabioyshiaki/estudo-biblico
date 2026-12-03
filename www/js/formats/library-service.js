@@ -1,7 +1,8 @@
 /**
- * Serviço da Biblioteca (PDF & EPUB) e Importador Moon+ Reader.
- * Comunica-se com o plugin nativo LibraryReader em modo somente leitura,
- * mantém caches leves de capas/páginas/capítulos/facetas e preferências do leitor.
+ * Serviço da Biblioteca.
+ * Comunica-se com o plugin nativo LibraryReader em modo somente leitura para livros,
+ * gerencia backup/restauração local no aparelho, inspeção para o Organizador IA,
+ * caches leves de capas/páginas/capítulos/facetas e preferências do leitor.
  */
 
 import { appLogger } from '../core/logger.js';
@@ -9,17 +10,21 @@ import { appLogger } from '../core/logger.js';
 const LIBRARY_PREFS_KEY = 'estudo_biblico_library_prefs_v1';
 
 const DEFAULT_LIBRARY_PREFS = Object.freeze({
-  viewMode: 'shelf',      // 'shelf' (2 col. detalhado) | 'grid' (capas) | 'list' (1 col.)
-  sortBy: 'shelf',        // 'shelf' | 'recent' | 'title' | 'author' | 'added'
-  formatFilter: 'all',    // 'all' | 'pdf' | 'epub'
+  viewMode: 'shelf',        // 'shelf' (2 col. detalhado) | 'grid' (capas) | 'list' (1 col.)
+  sortBy: 'shelf',          // 'shelf' | 'recent' | 'title' | 'author' | 'year' | 'added'
+  formatFilter: 'all',      // 'all' | 'pdf' | 'epub'
   includeSubgroups: true,
-  pdfZoom: 1.0,           // 0.7 a 2.2
-  pdfVisualMode: 'auto',  // 'auto' | 'original' | 'sepia' | 'night'
+  showAllSubgroups: false,
+  pdfZoom: 1.0,             // 0.7 a 2.2
+  pdfVisualMode: 'auto',    // 'auto' | 'original' | 'sepia' | 'night'
   pdfQuality: 85,
   epubFontSize: 19,
   epubLineHeight: 1.72,
   epubFontFamily: 'serif',
-  epubJustify: false
+  epubJustify: false,
+  aiBatchLimit: 10,         // Limite padrão de livros por varredura da IA
+  aiPdfPages: 3,            // Páginas iniciais lidas em PDFs (capa, rosto, ficha catalográfica)
+  aiModelId: 'gemini-3.5-flash-lite'
 });
 
 const MAX_COVER_CACHE = 220;
@@ -35,7 +40,8 @@ let lastLibraryStats = {
   totalBooks: 0,
   pdfCount: 0,
   epubCount: 0,
-  groupsCount: 0
+  groupsCount: 0,
+  organizedCount: 0
 };
 
 const coverCache = new Map();       // key -> string | null
@@ -61,7 +67,7 @@ export function isLibraryReaderAvailable() {
 function requirePlugin() {
   const plugin = getPlugin();
   if (!plugin) {
-    throw new Error('O leitor nativo de PDF/EPUB está disponível apenas no aplicativo Android instalado.');
+    throw new Error('O leitor nativo da Biblioteca está disponível apenas no aplicativo Android instalado.');
   }
   return plugin;
 }
@@ -95,7 +101,7 @@ export function clearLibraryReaderCaches() {
 }
 
 // ============================================================================
-// PREFERÊNCIAS DO ORGANIZADOR E LEITOR (PDF / EPUB)
+// PREFERÊNCIAS DO ORGANIZADOR, LEITOR E ORGANIZADOR IA
 // ============================================================================
 
 export function getLibraryPrefs() {
@@ -121,6 +127,8 @@ export function updateLibraryPrefs(partial = {}) {
   next.pdfZoom = Math.max(0.7, Math.min(2.2, Number(next.pdfZoom) || 1.0));
   next.epubFontSize = Math.max(14, Math.min(32, Math.round(Number(next.epubFontSize) || 19)));
   next.epubLineHeight = Math.max(1.35, Math.min(2.2, Number(next.epubLineHeight) || 1.72));
+  next.aiBatchLimit = Math.max(1, Math.min(100, Math.round(Number(next.aiBatchLimit) || 10)));
+  next.aiPdfPages = Math.max(1, Math.min(5, Math.round(Number(next.aiPdfPages) || 3)));
 
   try {
     window.localStorage.setItem(LIBRARY_PREFS_KEY, JSON.stringify(next));
@@ -131,7 +139,7 @@ export function updateLibraryPrefs(partial = {}) {
 }
 
 // ============================================================================
-// UTILITÁRIOS DE GRUPOS E SUBGRUPOS
+// UTILITÁRIOS DE GÊNEROS E SUBGÊNEROS
 // ============================================================================
 
 export function buildGroupTree(flatGroups = []) {
@@ -201,7 +209,7 @@ export function splitGroupBreadcrumbs(categoryPath = '') {
 }
 
 // ============================================================================
-// NAVEGADOR DE ARMAZENAMENTO, IMPORTAÇÃO MOON+ E PASTAS
+// ARMAZENAMENTO, BACKUP LOCAL NO CELULAR E PASTAS
 // ============================================================================
 
 export async function getLibraryStorageRoots() {
@@ -215,13 +223,23 @@ export async function listLibraryDirectory(path = '', filter = 'all') {
   return plugin.listDirectory({ path: String(path || ''), filter: String(filter || 'all') });
 }
 
-export async function importMoonReaderBackup(zipPath, { replaceExisting = false } = {}) {
+export async function exportLocalLibraryBackup({ dirPath = '', fileName = '' } = {}) {
   const plugin = requirePlugin();
-  const res = await plugin.importMoonBackup({
-    path: String(zipPath || ''),
-    replaceExisting: Boolean(replaceExisting)
+  const res = await plugin.exportLocalBackup({
+    dirPath: String(dirPath || ''),
+    fileName: String(fileName || '')
+  });
+  invalidateLibraryCache({ keepCovers: true });
+  return res;
+}
+
+export async function restoreLocalLibraryBackup(backupPath) {
+  const plugin = requirePlugin();
+  const res = await plugin.restoreLocalBackup({
+    path: String(backupPath || '')
   });
   invalidateLibraryCache({ keepCovers: false });
+  clearLibraryReaderCaches();
   return res;
 }
 
@@ -259,7 +277,7 @@ export async function removeLibraryFolder(folderPath) {
 }
 
 // ============================================================================
-// CATÁLOGO, FACETAS DO MENU SUSPENSO E METADADOS DOS LIVROS
+// CATÁLOGO, FACETAS DO MENU SUSPENSO, INSPEÇÃO IA E METADADOS
 // ============================================================================
 
 export async function getLibrarySummary({ force = false } = {}) {
@@ -273,11 +291,18 @@ export async function getLibrarySummary({ force = false } = {}) {
       pinnedCount: 0,
       readingCount: 0,
       uncategorizedCount: 0,
+      pendingMetaCount: 0,
+      aiOrganizedCount: 0,
+      humanOrganizedCount: 0,
+      organizedCount: 0,
+      withAuthorCount: 0,
+      withSeriesCount: 0,
+      withYearCount: 0,
       groups: [],
       folders: [],
       lastBook: null,
-      lastImportPath: '',
-      lastImportAt: 0
+      lastBackupPath: '',
+      lastBackupAt: 0
     };
   }
 
@@ -291,11 +316,18 @@ export async function getLibrarySummary({ force = false } = {}) {
     pinnedCount: 0,
     readingCount: 0,
     uncategorizedCount: 0,
+    pendingMetaCount: 0,
+    aiOrganizedCount: 0,
+    humanOrganizedCount: 0,
+    organizedCount: 0,
+    withAuthorCount: 0,
+    withSeriesCount: 0,
+    withYearCount: 0,
     groups: [],
     folders: [],
     lastBook: null,
-    lastImportPath: '',
-    lastImportAt: 0
+    lastBackupPath: '',
+    lastBackupAt: 0
   };
 
   lastLibraryStats = {
@@ -303,7 +335,8 @@ export async function getLibrarySummary({ force = false } = {}) {
     totalBooks: Number(summaryCache.totalBooks) || 0,
     pdfCount: Number(summaryCache.pdfCount) || 0,
     epubCount: Number(summaryCache.epubCount) || 0,
-    groupsCount: Array.isArray(summaryCache.groups) ? summaryCache.groups.length : 0
+    groupsCount: Array.isArray(summaryCache.groups) ? summaryCache.groups.length : 0,
+    organizedCount: Number(summaryCache.organizedCount) || 0
   };
 
   return summaryCache;
@@ -331,9 +364,10 @@ export async function queryLibraryBooks({
   sortBy = 'shelf',
   author = '',
   series = '',
-  genre = '',
+  year = 0,
   folderPath = '',
   rating = 0,
+  metaStatus = 'all',
   limit = 60,
   offset = 0
 } = {}) {
@@ -350,9 +384,10 @@ export async function queryLibraryBooks({
     sortBy: String(sortBy || 'shelf'),
     author: String(author || ''),
     series: String(series || ''),
-    genre: String(genre || ''),
+    year: Math.max(0, Math.trunc(Number(year) || 0)),
     folderPath: String(folderPath || ''),
     rating: Math.max(0, Math.trunc(Number(rating) || 0)),
+    metaStatus: String(metaStatus || 'all'),
     limit: Number(limit) || 60,
     offset: Math.max(0, Number(offset) || 0)
   });
@@ -361,21 +396,40 @@ export async function queryLibraryBooks({
 export async function updateLibraryBookMeta(id, {
   title = undefined,
   author = undefined,
+  series = undefined,
+  publisher = undefined,
+  pubYear = undefined,
   categoryPath = undefined,
   isFavorite = undefined,
-  isPinned = undefined
+  isPinned = undefined,
+  metaSource = undefined,
+  metaAiNote = undefined
 } = {}) {
   const plugin = requirePlugin();
   const payload = { id: Number(id) };
   if (title !== undefined) payload.title = String(title);
   if (author !== undefined) payload.author = String(author);
+  if (series !== undefined) payload.series = String(series);
+  if (publisher !== undefined) payload.publisher = String(publisher);
+  if (pubYear !== undefined) payload.pubYear = Math.max(0, Math.trunc(Number(pubYear) || 0));
   if (categoryPath !== undefined) payload.categoryPath = String(categoryPath);
   if (isFavorite !== undefined) payload.isFavorite = Boolean(isFavorite);
   if (isPinned !== undefined) payload.isPinned = Boolean(isPinned);
+  if (metaSource !== undefined) payload.metaSource = String(metaSource);
+  if (metaAiNote !== undefined) payload.metaAiNote = String(metaAiNote);
 
   const res = await plugin.updateBookMeta(payload);
   invalidateLibraryCache({ keepCovers: true });
   return res;
+}
+
+export async function inspectLibraryBookForAi(path, format = '', { maxPages = 3 } = {}) {
+  const plugin = requirePlugin();
+  return plugin.inspectBookForAi({
+    path: String(path || ''),
+    format: String(format || ''),
+    maxPages: Math.max(1, Math.min(5, Math.trunc(Number(maxPages) || 3)))
+  });
 }
 
 export async function saveLibraryReadingProgress(id, {
