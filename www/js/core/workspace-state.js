@@ -1,5 +1,5 @@
 /**
- * Memória persistente unificada para todos os 10 workspaces do aplicativo.
+ * Memória persistente unificada para todos os workspaces do aplicativo.
  * Mantém a última tela ativa, filtros, sub-abas e posições de scroll entre
  * trocas de módulo e reinícios do aplicativo, preservando o vínculo Bíblia -> Comentário.
  */
@@ -10,6 +10,7 @@ export const VALID_WORKSPACES = Object.freeze([
   'bible',
   'commentary',
   'dictionary',
+  'library',
   'maps',
   'photos',
   'timeline',
@@ -35,6 +36,16 @@ const DEFAULT_WORKSPACE_DATA = Object.freeze({
   dictionary: {
     lastWord: '',
     lastModulePath: ''
+  },
+  library: {
+    tab: 'all',
+    categoryPath: '',
+    includeSubgroups: true,
+    format: 'all',
+    sortBy: 'shelf',
+    viewMode: 'grid',
+    query: '',
+    scrollTop: 0
   },
   maps: {
     lat: null,
@@ -126,7 +137,7 @@ function loadInitialState() {
     }
 
     for (const key of [
-      'scroll', 'commentary', 'dictionary', 'maps', 'photos',
+      'scroll', 'commentary', 'dictionary', 'library', 'maps', 'photos',
       'timeline', 'people', 'visual_studio', 'search', 'gemini_ai'
     ]) {
       base[key] = mergeSection(DEFAULT_WORKSPACE_DATA[key], parsed[key]);
@@ -232,3 +243,5 @@ export function markCommentarySynced(book, chapter, verse = 1) {
   const key = buildBibleRefKey(book, chapter, verse);
   patchWorkspaceState('commentary', { syncedBibleRefKey: key }, { immediate: false });
 }
+
+// FIM workspace-state.js
