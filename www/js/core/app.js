@@ -2648,7 +2648,7 @@ async function bootstrap() {
       ? `OpenBible.info (${xrefInfo.totalLinks} refs em ${xrefInfo.totalVerses} vers.)`
       : 'Não carregado';
     const libraryLabel = libraryInfo.loaded
-      ? `${libraryInfo.totalBooks} livro(s) (${libraryInfo.pdfCount} PDF, ${libraryInfo.epubCount} EPUB, ${libraryInfo.groupsCount} grupos)`
+      ? `${libraryInfo.totalBooks} livro(s) (${libraryInfo.groupsCount} gêneros, ${libraryInfo.organizedCount || 0} organizados)`
       : 'Não aberta nesta sessão';
 
     return {
@@ -2657,7 +2657,7 @@ async function bootstrap() {
       'Tela ativa': currentWorkspace,
       'Modo leitor': store.getActiveMode(),
       'Módulos carregados': `${store.getBibles().length} Bíblia(s), ${store.getCommentaries().length} Comentário(s), ${store.getDictionaries().length} Dicionário(s)`,
-      'Biblioteca PDF/EPUB': libraryLabel,
+      'Biblioteca': libraryLabel,
       'Base de locais': placesLabel,
       'Camadas GeoJSON': geoLabel,
       'Fotos aéreas 1925': aerialLabel,
