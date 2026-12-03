@@ -1,0 +1,459 @@
+/**
+ * Manual Completo do Aplicativo — Estudo Bíblico Digital
+ * Exibido na aba "Manual" de Configurações, com busca e índice por área.
+ * (O Blueprint Técnico Oculto exclusivo para IA fica em app-ai-blueprint.js.)
+ */
+
+export const APP_MANUAL_SECTIONS = Object.freeze([
+  {
+    id: 'topbar_menu',
+    title: '1. Barra Superior e Menu Principal',
+    category: 'Navegação',
+    summary: 'Controle central fixo no topo da tela para alternar áreas, trocar passagens/módulos, acionar a IA global e ajustar opções rápidas.',
+    items: [
+      {
+        name: 'Botão Menu Principal (☰ + ícone da área ativa)',
+        desc: 'Abre a lista com todas as áreas do aplicativo: Bíblias, Comentários, Dicionários, Exegese, Mapas e Atlas, Linha do Tempo, Personagens, Estúdio Visual, IA Gemini, Pesquisa Unificada e Configurações. O item ativo fica destacado e o ícone do botão acompanha a área aberta.'
+      },
+      {
+        name: 'Setas < > e Seletor de Passagem / Termo',
+        desc: 'Em Bíblias avança/retrocede capítulos e abre o seletor de Livros e Capítulos (AT, NT, Deuterocanônicos e Outros). Em Comentários avança/retrocede seções comentadas. Em Dicionários avança/retrocede verbetes e abre a lista de termos do dicionário ativo.'
+      },
+      {
+        name: 'Seletor de Módulo (Bíblia / Comentário / Dicionário)',
+        desc: 'Lista os módulos instalados com busca por abreviação, título, idioma ou arquivo e estrela (★) para fixar favoritos no topo. Em Comentários destaca no topo os módulos que cobrem a passagem atual; em Dicionários destaca os módulos que contêm o termo pesquisado. Tocar no módulo já ativo revela o caminho real do arquivo com botões "Abrir pasta" e "Copiar caminho". Quando já existir tradução salva para aquele conteúdo, exibe a etiqueta "Tradução PT-BR".'
+      },
+      {
+        name: 'Botão Estrela da IA (ao lado dos três pontos)',
+        desc: 'Disponível em todas as telas principais, áreas encaixadas e também no cabeçalho de Configurações e demais modais. Abre o Assistente IA global com Tradutor (→ PT-BR), Ajuda contextual da tela e Manutenção técnica.'
+      },
+      {
+        name: 'Menu de Três Pontos (⋮)',
+        desc: 'Acesso rápido sem sair da leitura para trocar o tema (Papel, Claro, Sépia, Noturno), alternar exibição de módulos por Abreviação ou Descrição, ajustar fonte (A-/A+), ligar/desligar camadas nas palavras (Strong, Morfologia, Lema, Transliteração, Glosa, Outros códigos, Notas de rodapé), ativar texto justificado e abrir Configurações ou Logs.'
+      },
+      {
+        name: 'Memória Unificada de Telas e Botão Voltar',
+        desc: 'O aplicativo memoriza automaticamente a última área aberta, abas internas, filtros, busca e posição de rolagem mesmo após fechar e reabrir o app. Ao clicar em referências bíblicas ou saltar para dicionários/comentários, surge o botão flutuante de retorno para voltar exatamente ao ponto de origem.'
+      }
+    ]
+  },
+  {
+    id: 'bible_reader',
+    title: '2. Bíblias e Leitura Avançada',
+    category: 'Leitura',
+    summary: 'Leitor completo para módulos MySword (.bbl.mybible) em modo somente leitura, incluindo traduções comuns, multi-versão, interlineares e bases linguísticas.',
+    items: [
+      {
+        name: 'Suporte a Múltiplos Perfis Bíblicos',
+        desc: 'Renderiza traduções tradicionais, Bíblias com códigos Strong e Morfologia, interlineares diretas e reversas, Bíblias multi-versão (comparadas em blocos coloridos), Bíblia Revelada Ômega, UCRT, notas de estudo integradas e bases linguísticas avançadas (BHS/BH, TOTHT, SHEBANQ e OpenText).'
+      },
+      {
+        name: 'Informações Empilhadas nas Palavras',
+        desc: 'Permite ligar ou desligar separadamente: Códigos Strong (H/G), Morfologia, Lema/Raiz, Transliteração/Fonética, Tradução/Glosa, Outros códigos (Louw-Nida, BDB, TWOT, GK/HGK e Frequência) e Notas de rodapé. Tocar em um código Strong, morfologia ou lema abre automaticamente o dicionário prioritário configurado.'
+      },
+      {
+        name: 'Modal de Frequências SHEBANQ e Notas',
+        desc: 'Em módulos com dados SHEBANQ, tocar no indicador de frequência abre o painel estatístico do lema hebraico com atalhos para o dicionário e pesquisa bíblica. Notas de rodapé e notas de estudo abrem em janela própria sem perder a posição da leitura.'
+      },
+      {
+        name: 'Ficha Introdutória do Livro (Capítulo 1)',
+        desc: 'Cartão recolhível no topo do capítulo 1 exibindo divisão literária, testamento, estatísticas, tema central e atalho de versículo-chave. Pode ser ocultada em Configurações → Leitura.'
+      },
+      {
+        name: '7 Selos Interativos no Final do Versículo',
+        desc: 'Cada categoria usa cor própria e ganha borda destacada quando o versículo é selecionado: Animais (Terracota), Plantas (Verde Folha), Objetos (Violeta), Referências Cruzadas (Petróleo/Teal), Mapa/Locais (Azul Cobalto), Pessoas/Genealogia (Carmesim) e Eventos/Cronologia (Âmbar). Podem ser ocultados em Configurações → Leitura.'
+      },
+      {
+        name: 'Menu Flutuante ao Tocar em Palavra',
+        desc: 'Ao tocar em qualquer palavra sem link direto no texto bíblico, abre um popover com atalhos para: consultar no dicionário ativo, buscar em todos os dicionários, pesquisar na Bíblia, pesquisar em Comentários, copiar palavra/versículo e, quando detectado automaticamente, abrir a ficha do Personagem ou o Local no mapa.'
+      },
+      {
+        name: 'Barra de Seleção de Texto',
+        desc: 'Ao selecionar um trecho ou frase com o dedo no leitor, aparece a barra flutuante para consultar o termo selecionado no dicionário, buscar em todos os dicionários ou pesquisar ocorrências na Bíblia.'
+      }
+    ]
+  },
+  {
+    id: 'commentaries',
+    title: '3. Comentários Bíblicos',
+    category: 'Leitura',
+    summary: 'Consulta comentários MySword (.cmt.mybible) sincronizados com a passagem lida na Bíblia.',
+    items: [
+      {
+        name: 'Sincronia Inteligente Bíblia → Comentário',
+        desc: 'Quando você muda a passagem na Bíblia e vai para Comentários, o comentário acompanha automaticamente a nova passagem. Se você apenas alternar entre telas sem mudar a Bíblia, o comentário mantém exatamente a seção e a rolagem onde você parou.'
+      },
+      {
+        name: 'Filtro Automático de Cobertura',
+        desc: 'Ao abrir a lista de comentários na barra superior, o aplicativo analisa (inclusive via índice rápido nativo) e agrupa no topo todos os comentários que realmente têm entrada para o versículo, intervalo, capítulo ou introdução do livro atual.'
+      },
+      {
+        name: 'Faixa de Seções e Botões de Contexto',
+        desc: 'Exibe chips clicáveis das seções comentadas no capítulo (versículos individuais, intervalos e Introdução do Livro), selo de escopo no cartão, botão "Outros" para trocar de comentarista e botão "Ver na Bíblia".'
+      },
+      {
+        name: 'Referências Bíblicas Clicáveis',
+        desc: 'Qualquer referência bíblica dentro do texto do comentário pode ser tocada para saltar direto para a Bíblia, gravando ponto de retorno para voltar ao comentário.'
+      }
+    ]
+  },
+  {
+    id: 'dictionaries',
+    title: '4. Dicionários e Léxicos',
+    category: 'Leitura',
+    summary: 'Explora dicionários bíblicos, enciclopédias e léxicos Strong/morfologia (.dct.mybible e dicionários internos embutidos em módulos).',
+    items: [
+      {
+        name: 'Busca Avançada e Filtros Combinados',
+        desc: 'Permite buscar por verbete, sinônimos ou dentro do corpo do texto, ajustando correspondência (Contém, Início, Exata), diferenciação de acentos, maiúsculas/minúsculas, frase exata e filtro apenas em dicionários favoritos.'
+      },
+      {
+        name: 'Lista de Dicionários com o Termo',
+        desc: 'Ao trocar de dicionário enquanto consulta um termo ou código Strong, o seletor separa no topo os dicionários que contêm aquele verbete, exibindo o título exato encontrado em cada obra.'
+      },
+      {
+        name: 'Navegação de Verbetes, Links Internos e Tipografia',
+        desc: 'Possui botões Anterior/Próximo verbete, modal de lista completa de termos, links clicáveis entre verbetes relacionados, referências bíblicas clicáveis e sincronia total com tamanho da fonte, família tipográfica e tema noturno do leitor.'
+      },
+      {
+        name: 'Dicionários Internos e Prioridades',
+        desc: 'Descobre automaticamente dicionários embutidos e respeita as escolhas de Principal e Secundário definidas em Configurações → Prioridades para cada categoria (Strong Hebraico, Grego, Morfologia, Pessoas, Geral etc.).'
+      }
+    ]
+  },
+  {
+    id: 'exegesis',
+    title: '5. Exegese (Catálogo & Etiquetas)',
+    category: 'Ferramentas',
+    summary: 'Central de organização, classificação técnica e filtragem de todo o seu acervo de Bíblias e Dicionários.',
+    items: [
+      {
+        name: 'Varredura Automática em Modo Somente Leitura',
+        desc: 'Inspeciona amostras reais dos bancos SQLite sem alterar nenhum arquivo, identificando idioma principal do texto, escopo (AT+NT, AT ou NT), idiomas originais embutidos (Hebraico, Grego, Aramaico, Siríaco) e sistemas de catalogação (Strong, Morfologia, Louw-Nida, TWOT, BDB, GK/HGK, Figuras FS e SHEBANQ).'
+      },
+      {
+        name: 'Filtros Múltiplos Combinados',
+        desc: 'Permite marcar simultaneamente idioma, perfil da obra, escopo e catalogações para localizar rapidamente, por exemplo, apenas léxicos gregos com Louw-Nida ou Bíblias interlineares com Strong.'
+      },
+      {
+        name: 'Edição Manual Travada + Ler 5 Amostras Reais',
+        desc: 'Permite conferir 5 registros reais diretamente do módulo antes de corrigir manualmente qualquer etiqueta. Marcações manuais são preservadas mesmo quando novas varreduras automáticas são executadas.'
+      },
+      {
+        name: 'Abertura Direta no Leitor',
+        desc: 'Cada cartão possui botão direto para abrir a Bíblia ou Dicionário escolhido imediatamente no leitor principal.'
+      }
+    ]
+  },
+  {
+    id: 'maps_atlas',
+    title: '6. Mapas e Atlas',
+    category: 'Ferramentas',
+    summary: 'Atlas interativo com coordenadas GPS de localidades bíblicas, rotas históricas, épocas políticas e sobreposição de mapas locais.',
+    items: [
+      {
+        name: 'Gazetteer Bíblico Offline (OpenBible + Theographic)',
+        desc: 'Localiza cidades, regiões, montes, rios, mares, vales, desertos e marcos bíblicos com nível de confiança geográfica, candidatos alternativos e nome do sítio arqueológico moderno.'
+      },
+      {
+        name: 'Camadas GeoJSON Históricas',
+        desc: 'Inclui 18 rotas bíblicas (9 do AT e 9 do NT, como Êxodo e viagens missionárias de Paulo), 5 épocas políticas, 6 cidades de refúgio, 8 estradas antigas, corpos d’água e integração com Linked Places.'
+      },
+      {
+        name: 'Mapas Locais (.bok.mybible) com Opacidade',
+        desc: 'Carrega mapas de coleções locais configuradas em Configurações → Fontes, com barra flutuante para ligar/desligar e ajustar a transparência da sobreposição.'
+      },
+      {
+        name: 'Integração Cruzada',
+        desc: 'Ao tocar em um local no mapa é possível abrir as Fotos/Fotos Aéreas de 1925 daquela região, listar Eventos cronológicos ligados ao lugar, ver Personagens nascidos/falecidos ali ou saltar para os versículos bíblicos relacionados.'
+      }
+    ]
+  },
+  {
+    id: 'photos_aerial',
+    title: '7. Fotos e Ilustrações (incl. Fotos Aéreas 1925)',
+    category: 'Ferramentas',
+    summary: 'Visualizador de fotografias históricas, ilustrações locais e coleção aérea de Gustaf Dalman (1917–1925).',
+    items: [
+      {
+        name: 'Múltiplas Fontes Visuais',
+        desc: 'Reúne coleções locais (.bok.mybible), fotografias de sítios bíblicos OpenBible/Wikimedia e as 101 pranchas das Fotos Aéreas Históricas da Palestina (Dalman 1925).'
+      },
+      {
+        name: 'Pranchas Restauradas × Originais e Áreas Clicáveis',
+        desc: 'Nas fotos aéreas de 1925 permite alternar entre versão restaurada e digitalização original, salvar imagens em cache offline e inspecionar regiões marcadas sobre o terreno.'
+      },
+      {
+        name: 'Legendas e Conexões',
+        desc: 'Cada imagem traz legenda contextual com botões para centralizar o local no Mapa, abrir Rotas bíblicas, ver Eventos históricos daquele sítio ou abrir as passagens na Bíblia.'
+      }
+    ]
+  },
+  {
+    id: 'timeline',
+    title: '8. Linha do Tempo',
+    category: 'Ferramentas',
+    summary: 'Cronologia completa com ~500 eventos bíblicos (4004 a.C. a 100 d.C.) em português.',
+    items: [
+      {
+        name: 'Modo Linha do Tempo',
+        desc: 'Lista contínua organizada pelas grandes eras bíblicas (Patriarcas, Êxodo, Juízes, Reino Unido, Reino Dividido, Exílio, Vida de Jesus e Igreja Primitiva), com pesquisa instantânea, filtro por era, gráfico proporcional rolável horizontalmente e botão "Ir ao atual".'
+      },
+      {
+        name: 'Modo Detalhes do Evento',
+        desc: 'Exibe ficha completa com ano tradicional, duração, gráfico proporcional comparando o evento fixo no topo com eventos relacionados, passagens bíblicas clicáveis, links para a árvore dos personagens envolvidos, locais no mapa e blocos de Predecessores, Sucessores e Contemporâneos.'
+      }
+    ]
+  },
+  {
+    id: 'people',
+    title: '9. Personagens',
+    category: 'Ferramentas',
+    summary: 'Estudo completo de mais de 3.000 personagens bíblicos, genealogias e 23 grupos estruturados (tribos, apóstolos, profetas, sacerdotes e povos).',
+    items: [
+      {
+        name: 'Aba Árvore (Ficha e Genealogia)',
+        desc: 'Exibe nome, epíteto, desambiguação, outros nomes ("também chamado de"), selos de gênero/tipo/idade/menções, nascimento e morte com botões diretos para o Mapa, botão direto para o Dicionário, árvore familiar hierárquica (Pais/Mães → Em foco & Cônjuges → Filhos/Filhas), Irmãos/Irmãs, Homônimos ("Outros com o mesmo nome"), gráfico de distribuição por livro com filtro clicável e lista de passagens.'
+      },
+      {
+        name: 'Aba Grupos',
+        desc: 'Cataloga tribos de Israel, apóstolos, profetas, sacerdotes, reis, povos e outros agrupamentos com filtros por categoria, busca, ficha detalhada de membros clicáveis, distribuição por livro, passagens e eventos relacionados.'
+      },
+      {
+        name: 'Aba Tempo (Faixas de Vida)',
+        desc: 'Mostra barras horizontais comparando os períodos de vida dos personagens datados, com filtros por período (Todas, Patriarcas, Êxodo/Juízes, Reis, Exílio e NT) e destaque do personagem em foco.'
+      },
+      {
+        name: 'Aba Buscar',
+        desc: 'Pesquisa por nome, epíteto, apelido, local ou grupo, combinando seletor de grupo bíblico com filtros de gênero (Todos/Homens/Mulheres) e tipo (Nomes próprios/Anônimos). Quando aberto a partir de um versículo, exibe também a barra superior com todos os personagens daquele versículo.'
+      }
+    ]
+  },
+  {
+    id: 'visual_studio',
+    title: '10. Estúdio Visual (14 Ferramentas Analíticas)',
+    category: 'Ferramentas',
+    summary: 'Laboratório estatístico, comparativo e temático que opera sobre a sua Bíblia instalada e catálogos estruturados. Toque duas vezes em qualquer aba ativa para abrir a explicação rápida.',
+    items: [
+      {
+        name: '1. Palavras & Nuvem',
+        desc: 'Conta frequências reais de palavras ou códigos Strong por Capítulo, Livro, Coleção ou Seleção Livre, com filtro de palavras vazias, Foco temático, Nuvem, Barras, Tabela, painel de ocorrências e ocultação de termos.'
+      },
+      {
+        name: '2. Traduções',
+        desc: 'Compara até 3 Bíblias instaladas lado a lado no mesmo capítulo ou versículo, destacando divergências lexicais e calculando o percentual médio de diferença.'
+      },
+      {
+        name: '3. Atlas Estatístico',
+        desc: 'Contabiliza menções geográficas em 6 categorias (Cidades, Regiões/Povos, Montes, Águas, Vales/Desertos, Portas/Marcos) e traz Calculadora de Distância GPS real com rota terrestre estimada e dias de caminhada (~30 km/dia).'
+      },
+      {
+        name: '4. Arcos (Referências Cruzadas)',
+        desc: 'Mapeia a rede de conexões OpenBible entre Origem e Destino (toda a Bíblia, coleção, livro ou capítulo), com filtro de ecos AT↔NT, visualização em arcos, matriz de livros e ranking.'
+      },
+      {
+        name: '5. Comparar (Assinatura TF-IDF)',
+        desc: 'Compara estatisticamente dois livros ou coleções (Lado A × Lado B), calculando índice Jaccard, palavras distintivas de cada autor e vocabulário compartilhado (com suporte a Modo Strong).'
+      },
+      {
+        name: '6. Biblioteca (Raio-X Canônico)',
+        desc: 'Estante proporcional dos 66 livros por quantidade de versículos ou locais citados, filtros por Testamento e Gênero Literário e mapa completo das divisões narrativas de cada livro.'
+      },
+      {
+        name: '7. Conexões (Rede Semântica & Strong)',
+        desc: 'Mostra quais palavras caminham juntas ao redor de um conceito (com operador "+" e raio de até ±5 versículos) e mapeia todas as traduções em português usadas para um código Strong.'
+      },
+      {
+        name: '8. Números & Perguntas',
+        desc: 'Levanta numerais bíblicos (cardinais, ordinais e frações/multiplicativos) com explicação simbólica e executa o Radar de Perguntas classificando todas as indagações do texto por categoria e capítulo.'
+      },
+      {
+        name: '9. Harmonia dos Evangelhos',
+        desc: 'Organiza a vida de Jesus em ordem cronológica (Modo Detalhado com 78 eventos e Essencial com 33 marcos), em Fluxo Visual paralelo ou Tabela comparativa entre Mt, Mc, Lc e Jo.'
+      },
+      {
+        name: '10. Parábolas de Jesus',
+        desc: 'Catálogo temático completo com filtros por tema e Evangelho, síntese da lição central e leitura das passagens paralelas dentro da própria página.'
+      },
+      {
+        name: '11. Milagres da Bíblia',
+        desc: 'Matriz estruturada do AT e NT com contadores por categoria (Curas, Natureza/Provisão, Libertação/Juízo, Ressurreições) e filtros por testamento, livro, realizador e local.'
+      },
+      {
+        name: '12. Profecias Bíblicas (Base Payne)',
+        desc: 'Explora profecias individuais (Modo C) ou agrupadas por tema (Modo B), com filtros por status, categoria, livro e profeta, além de painel detalhado com termos originais, arqueologia, 4 visões escatológicas e tradições.'
+      },
+      {
+        name: '13. Calendário & Festas Bíblicas',
+        desc: 'Roda interativa dos 12 meses judaicos (estação, clima, colheita, festas, história e eco no NT), buscador de meses na Bíblia e ciclos sagrados (semanal, mensal, anuais, Sabático e Jubileu).'
+      },
+      {
+        name: '14. Medidas, Moedas & Horários',
+        desc: 'Conversor instantâneo de Comprimento, Área, Pesos, Volumes e Moedas bíblicas para unidades modernas, mais tabela de horas do dia, 3 vigílias hebraicas do AT e 4 vigílias romanas do NT.'
+      }
+    ]
+  },
+  {
+    id: 'unified_search',
+    title: '11. Pesquisa Unificada',
+    category: 'Ferramentas',
+    summary: 'Buscador central para pesquisar palavras, expressões e temas em Bíblias, Comentários e Dicionários instalados.',
+    items: [
+      {
+        name: 'Três Domínios Integrados',
+        desc: 'Alterna entre Bíblias, Comentários e Dicionários com opção de pesquisar apenas no módulo ativo ou em todo o acervo instalado.'
+      },
+      {
+        name: 'Histórico, Filtros e Abertura Direta',
+        desc: 'Guarda histórico recente por categoria (limpável em Configurações → Dados & Offline), permite refinar/filtrar resultados e abre o versículo, comentário ou verbete encontrado com 1 toque.'
+      }
+    ]
+  },
+  {
+    id: 'gemini_studio',
+    title: '12. IA Gemini (Estúdio Completo)',
+    category: 'Inteligência Artificial',
+    summary: 'Assistente de pesquisa bíblica profunda operando na camada gratuita (Free Tier) com sua chave pessoal do Google AI Studio, conectado aos bancos locais do aplicativo.',
+    items: [
+      {
+        name: 'Motores Gratuitos e Cascata Anti-429',
+        desc: 'Permite escolher entre Auto, Forte (gemini-4-hydrogen), Médio (gemini-3.8-flash) e Simples (gemini-3.5-flash-lite). Se um modelo atingir o limite gratuito (429), a cascata automática alterna para o próximo modelo disponível.'
+      },
+      {
+        name: 'Três Modos de Estudo',
+        desc: 'Pesquisa (análise exegética autônoma consultando suas fontes em paralelo), Socrático (tutor indutivo que conduz por perguntas antes de liberar os comentários) e Documentário (roteiro histórico-geográfico integrando mapa, fotos aéreas de 1925 e cronologia mundial). Tocar novamente no modo ativo mostra sua explicação.'
+      },
+      {
+        name: '13 Ferramentas Conectadas ao Acervo Local',
+        desc: 'A IA lê literalmente suas Bíblias (com Strong), Comentários, Dicionários, Pessoas, Cronologia, Referências Cruzadas, motores do Estúdio Visual, Profecias Payne, Mapas/Distâncias GPS, Fotos Aéreas 1925 (com visão multimodal), Wikipedia aberta gratuita e pode renderizar tabelas, quiasmos, grafos, mapas de calor, dossiês e quadros de medidas.'
+      },
+      {
+        name: 'Atalhos Prontos, Voz, Imagem, Salvos e Exportação',
+        desc: 'Inclui 10 atalhos prontos (Mesa Redonda, Dossiê do Capítulo, Raio-X de Traduções, Quiasmo, Profecias, Foto Aérea 1925, Enquanto Isso no Mundo, Linhagens, Ecos Intertextuais e Fact-Checker), anexo de fotos, ditado por voz, leitura em voz alta (TTS), histórico de estudos salvos e exportação em Markdown (.md).'
+      }
+    ]
+  },
+  {
+    id: 'ai_quick_assistant',
+    title: '13. Assistente IA Global (Tradutor, Ajuda e Manutenção)',
+    category: 'Inteligência Artificial',
+    summary: 'Janela rápida da IA acessível pelo botão de estrela na barra superior e no cabeçalho de Configurações e modais, atuando sobre qualquer tela aberta.',
+    items: [
+      {
+        name: 'Aba Traduzir (→ Português do Brasil)',
+        desc: 'Traduz o conteúdo visível de qualquer página (comentários, dicionários, Bíblias estrangeiras, legendas de fotos etc.) escolhendo o idioma de origem ou detecção automática, tendo sempre Português do Brasil como destino. Protege automaticamente palavras em grego, hebraico, aramaico, siríaco, transliterações teológicas, códigos Strong, morfologia e referências bíblicas.'
+      },
+      {
+        name: 'Alternância Original ↔ Traduzido e Salvamento Seguro',
+        desc: 'Nunca altera nenhum módulo original. Exibe barra flutuante compacta na base da tela para alternar com 1 toque entre Traduzido e Original ou tocar em Salvar (guardado localmente em IndexedDB). Textos e módulos que possuem tradução salva exibem a etiqueta padronizada "Tradução PT-BR" / "Traduzido PT-BR" clicável.'
+      },
+      {
+        name: 'Aba Ajuda desta Tela',
+        desc: 'Identifica automaticamente a tela ou aba de Configurações aberta e oferece 3 atalhos rápidos ("O que este recurso disponibiliza?", "O que esta tela faz e como usar?" e "O que a IA pode me entregar aqui?", que funcionam inclusive offline sem chave) além de campo livre para perguntas específicas.'
+      },
+      {
+        name: 'Aba Manutenção (3 Partes — Somente Leitura)',
+        desc: 'Ferramenta de diagnóstico técnico em modo estritamente somente leitura: (1) Relatar problema para coletar contexto da tela, layout/CSS, estado e logs; (2) Instruções de outra IA para executar inspeções e buscas seguras pedidas externamente; (3) Entrega pronta para copiar e colar, com proteção automática da chave de API.'
+      }
+    ]
+  },
+  {
+    id: 'xrefs_modal',
+    title: '14. Referências Cruzadas',
+    category: 'Leitura',
+    summary: 'Modal intertextual acionado pelo selo de referências no final dos versículos usando a base OpenBible.info.',
+    items: [
+      {
+        name: 'Versículo de Origem Fixo e Ordenação',
+        desc: 'Mantém o versículo de origem visível no topo enquanto lista todas as passagens relacionadas com prévia do texto bíblico, ordenáveis por relevância (votos) ou ordem canônica.'
+      },
+      {
+        name: 'Filtros AT/NT e Navegação',
+        desc: 'Filtra ligações por Antigo ou Novo Testamento e permite saltar diretamente para qualquer referência mantendo o botão de retorno à passagem original.'
+      }
+    ]
+  },
+  {
+    id: 'settings_all',
+    title: '15. Configurações (Todas as Abas)',
+    category: 'Sistema',
+    summary: 'Painel unificado para ajustar leitura, gerenciar fontes autorizadas, prioridades, IA, armazenamento offline, diagnóstico e manual.',
+    items: [
+      {
+        name: 'Aba Leitura',
+        desc: 'Define tema visual (Papel, Claro, Sépia, Noturno), tamanho da fonte (14 a 32px), família (Serifa ou Sem serifa), espaçamento entre linhas, texto justificado, todas as 7 camadas de informação nas palavras, ordenação de módulos (Abreviação/Descrição), ficha introdutória do livro e selos no final do versículo.'
+      },
+      {
+        name: 'Aba Fontes',
+        desc: 'Gerencia a permissão de leitura do Android e a Lista Branca somente leitura de arquivos e pastas (.bbl.mybible, .cmt.mybible, .dct.mybible e peopledata.mybible), configura a pasta de Mapas e Fotos (.bok.mybible), reverifica fontes e aciona a reindexação rápida de busca.'
+      },
+      {
+        name: 'Aba Prioridades',
+        desc: 'Define o dicionário Principal e o Secundário para cada categoria de consulta ao tocar na Bíblia, com fallback automático para outros módulos compatíveis caso o verbete não exista nos preferidos.'
+      },
+      {
+        name: 'Aba IA Gemini',
+        desc: 'Armazena localmente sua chave gratuita do Google AI Studio (nunca enviada a terceiros), testa a conexão com modelo leve, acompanha o consumo diário gratuito por modelo e permite limpar conversas salvas.'
+      },
+      {
+        name: 'Aba Dados & Offline',
+        desc: 'Mostra o espaço usado por pacotes geográficos e fotos aéreas de 1925 em cache offline, permite limpar esse cache, apagar históricos da Pesquisa Unificada e restaurar a memória de telas sem apagar fontes, prioridades nem chave de API.'
+      },
+      {
+        name: 'Aba Sistema',
+        desc: 'Exibe a versão compilada instalada, histórico do que mudou em cada versão, resumo quantitativo dos bancos embutidos e registro completo de logs de erro/aviso com verificação automática que limpa erros já resolvidos e botão para copiar relatório.'
+      },
+      {
+        name: 'Aba Manual',
+        desc: 'Reúne este guia completo e pesquisável de todas as funcionalidades do aplicativo ponto a ponto para consulta offline a qualquer momento.'
+      }
+    ]
+  }
+]);
+
+export function searchManualSections(query = '') {
+  const clean = String(query || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+
+  if (!clean) {
+    return APP_MANUAL_SECTIONS.map((sec) => ({
+      ...sec,
+      items: sec.items.slice()
+    }));
+  }
+
+  const terms = clean.split(/\s+/).filter(Boolean);
+  const norm = (s) => String(s || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+
+  const matchesAll = (text) => {
+    const h = norm(text);
+    return terms.every((t) => h.includes(t));
+  };
+
+  const result = [];
+  for (const sec of APP_MANUAL_SECTIONS) {
+    const secMatches = matchesAll(`${sec.title} ${sec.category} ${sec.summary}`);
+    const matchedItems = sec.items.filter((it) => matchesAll(`${sec.title} ${it.name} ${it.desc}`));
+
+    if (secMatches) {
+      result.push({
+        ...sec,
+        items: matchedItems.length ? matchedItems : sec.items.slice()
+      });
+    } else if (matchedItems.length) {
+      result.push({
+        ...sec,
+        items: matchedItems
+      });
+    }
+  }
+  return result;
+}
+
+// FIM app-manual-content.js
