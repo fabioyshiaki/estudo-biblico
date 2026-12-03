@@ -14,6 +14,11 @@ import {
 
 let activeKeyHandler = null;
 let activeCleanup = null;
+let modalAiQuickHandler = null;
+
+export function setModalAiQuickHandler(fn) {
+  modalAiQuickHandler = typeof fn === 'function' ? fn : null;
+}
 
 function escapeHtml(str) {
   return String(str || '')
@@ -93,7 +98,14 @@ export function openModalShell({ title, tabsHtml = '' }) {
       <div class="modal-sheet" role="dialog" aria-modal="true" aria-label="${escapeHtml(title)}">
         <div class="modal-header">
           <h2 class="modal-title">${escapeHtml(title)}</h2>
-          <button type="button" class="modal-close" data-close-modal="true" aria-label="Fechar">&times;</button>
+          <div style="display:inline-flex;align-items:center;gap:6px;flex-shrink:0;">
+            <button type="button" class="modal-close" data-modal-ai-quick="true" aria-label="Assistente IA e Tradutor" title="Assistente IA • Traduzir ou Ajuda desta tela" style="color:var(--accent) !important;display:inline-flex;align-items:center;justify-content:center;">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 3l2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2z"></path>
+              </svg>
+            </button>
+            <button type="button" class="modal-close" data-close-modal="true" aria-label="Fechar">&times;</button>
+          </div>
         </div>
         ${tabsHtml ? `<div class="modal-tabs">${tabsHtml}</div>` : ''}
         <div class="modal-body" id="modal-body"></div>
@@ -110,9 +122,19 @@ export function openModalShell({ title, tabsHtml = '' }) {
     }
   });
   root.querySelector('[data-close-modal]')?.addEventListener('click', closeModal);
+  root.querySelector('[data-modal-ai-quick]')?.addEventListener('click', () => {
+    if (typeof modalAiQuickHandler === 'function') {
+      modalAiQuickHandler();
+    } else if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('app:open-ai-quick-assistant'));
+    }
+  });
 
   activeKeyHandler = (ev) => {
-    if (ev.key === 'Escape') closeModal();
+    if (ev.key === 'Escape') {
+      if (document.getElementById('ai-quick-overlay')) return;
+      closeModal();
+    }
   };
   window.addEventListener('keydown', activeKeyHandler);
 
@@ -824,3 +846,5 @@ export async function openLocationPickerModal() {
 
   renderBooks();
 }
+
+// FIM nav-modal.js
