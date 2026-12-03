@@ -1,0 +1,902 @@
+import { store } from '../core/store.js';
+import { formatReference } from '../core/canon.js';
+import { callGeminiGenerateContent } from './gemini-client.js';
+import { getGeminiConfig, hasGeminiApiKey } from './gemini-config.js';
+import { resolveGeminiRoute } from './gemini-router.js';
+
+const IDB_NAME = 'estudo_biblico_ai_translations_v1';
+const IDB_STORE = 'translations';
+const LS_FALLBACK_KEY = 'estudo_biblico_ai_tr_fallback_v1';
+const LANG_PREF_KEY = 'estudo_biblico_ai_tr_lang_v1';
+
+export const SOURCE_LANGUAGES = Object.freeze([
+  { id: 'auto', label: 'Detectar automaticamente' },
+  { id: 'en', label: 'Inglês' },
+  { id: 'es', label: 'Espanhol' },
+  { id: 'fr', label: 'Francês' },
+  { id: 'de', label: 'Alemão' },
+  { id: 'la', label: 'Latim' },
+  { id: 'it', label: 'Italiano' },
+  { id: 'nl', label: 'Holandês' },
+  { id: 'pt-old', label: 'Português arcaico / europeu' },
+  { id: 'other', label: 'Outro idioma...' }
+]);
+
+// Elementos cujo texto nunca deve ser traduzido (originais, Strong, morfologia, badges, controles)
+const SKIP_SELECTOR = [
+  'script', 'style', 'noscript', 'svg', 'canvas', 'iframe',
+  'input', 'textarea', 'select', 'option', 'code', 'pre',
+  '[data-ai-no-translate="1"]',
+  '.ai-qa-overlay', '.ai-tr-floatbar',
+  '.v-strong', '.ws-strong-tag', '.il-rev-strong',
+  '.v-morph', '.ws-morph-tag', '.il-rev-morph',
+  '.ws-lemma-tag', '.il-lemma-line',
+  '.il-orig', '.il-rev-orig', '.il-header-orig',
+  '.il-translit', '.il-translit-2',
+  '.v-rtl', '[dir="rtl"]', 'heb', 'grk',
+  '.verse-num', '.il-vnum', '.mv-vnum',
+  '.mv-badge', '.il-multi-badge', '.v-ref-tag', '.v-fn-btn',
+  '.verse-xref-btn', '.verse-people-btn', '.verse-event-btn',
+  '.v-map-pin-btn', '.v-companion-btn'
+].join(', ');
+
+// Execução contígua de scripts bíblicos/antigos (Hebraico, Siríaco, Grego, Árabe) ou códigos Strong
+const RE_PROTECTED_RUN = /(?:[\u0590-\u05FF\u0700-\u074F\u0370-\u03FF\u1F00-\u1FFF\u0600-\u06FF]+(?:[\s\u05BE\u05F3\u05F4\u0387\u00B7\-’']*[\u0590-\u05FF\u0700-\u074F\u0370-\u03FF\u1F00-\u1FFF\u0600-\u06FF]+)*)|\b[HG]\d{1,5}[a-z]?\b/g;
+
+const RE_HAS_LATIN = /[A-Za-z\u00C0-\u024F]/;
+const RE_ONLY_REF_OR_NUM = /^(?:[123]\s*)?(?:[A-Za-zÀ-ÿ]{1,4}\.?\s*)?\d+(?:[:.,\-–—]\d+)*%?$/;
+const RE_STRONG_ONLY = /^[HG]\d{1,5}[a-z]?$/i;
+
+let dbPromise = null;
+let activeSession = null;
+const sessionListeners = new Set();
+
+function notifySessionListeners() {
+  for (const fn of sessionListeners) {
+    try { fn(activeSession); } catch (err) { /* noop */ }
+  }
+}
+
+export function subscribeTranslationSession(fn) {
+  if (typeof fn !== 'function') return () => {};
+  sessionListeners.add(fn);
+  return () => sessionListeners.delete(fn);
+}
+
+export function getActiveTranslationSession() {
+  if (activeSession && activeSession.rootEl && !activeSession.rootEl.isConnected) {
+    activeSession = null;
+  }
+  return activeSession;
+}
+
+export function getSavedSourceLangPref() {
+  try {
+    const raw = window.localStorage.getItem(LANG_PREF_KEY);
+    if (!raw) return { langId: 'auto', customLang: '' };
+    const parsed = JSON.parse(raw);
+    return {
+      langId: typeof parsed.langId === 'string' ? parsed.langId : 'auto',
+      customLang: typeof parsed.customLang === 'string' ? parsed.customLang : ''
+    };
+  } catch (err) {
+    return { langId: 'auto', customLang: '' };
+  }
+}
+
+export function saveSourceLangPref(langId, customLang = '') {
+  try {
+    window.localStorage.setItem(LANG_PREF_KEY, JSON.stringify({
+      langId: String(langId || 'auto'),
+      customLang: String(customLang || '').trim()
+    }));
+  } catch (err) { /* noop */ }
+}
+
+export function getSourceLanguageLabel(langId, customLang = '') {
+  if (langId === 'other') {
+    const clean = String(customLang || '').trim();
+    return clean || 'Outro idioma';
+  }
+  const found = SOURCE_LANGUAGES.find((l) => l.id === langId);
+  return found ? found.label : 'Detectar automaticamente';
+}
+
+function hashStringDual(str) {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  const s = String(str || '');
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    h1 ^= c;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= c + i;
+    h2 = Math.imul(h2, 0x85ebca6b);
+  }
+  return `${(h1 >>> 0).toString(36)}_${(h2 >>> 0).toString(36)}`;
+}
+
+// ============================================================================
+// ARMAZENAMENTO PERSISTENTE (IndexedDB com fallback automático em localStorage)
+// ============================================================================
+
+function openTranslationsDb() {
+  if (dbPromise) return dbPromise;
+  if (typeof indexedDB === 'undefined') return Promise.resolve(null);
+
+  dbPromise = new Promise((resolve) => {
+    try {
+      const req = indexedDB.open(IDB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(IDB_STORE)) {
+          db.createObjectStore(IDB_STORE, { keyPath: 'key' });
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+    } catch (err) {
+      resolve(null);
+    }
+  });
+  return dbPromise;
+}
+
+function readLsFallbackMap() {
+  try {
+    const raw = window.localStorage.getItem(LS_FALLBACK_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch (err) {
+    return {};
+  }
+}
+
+function writeLsFallbackMap(map) {
+  try {
+    const entries = Object.values(map || {})
+      .sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0))
+      .slice(0, 20);
+    const trimmed = {};
+    for (const item of entries) {
+      if (item && item.key) trimmed[item.key] = item;
+    }
+    window.localStorage.setItem(LS_FALLBACK_KEY, JSON.stringify(trimmed));
+  } catch (err) { /* noop */ }
+}
+
+export async function getSavedTranslation(key) {
+  if (!key) return null;
+  const db = await openTranslationsDb();
+  if (db) {
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction(IDB_STORE, 'readonly');
+        const req = tx.objectStore(IDB_STORE).get(key);
+        req.onsuccess = () => resolve(req.result || null);
+        req.onerror = () => resolve(null);
+      } catch (err) {
+        resolve(null);
+      }
+    });
+  }
+  const map = readLsFallbackMap();
+  return map[key] || null;
+}
+
+export async function saveTranslationRecord(record) {
+  if (!record || !record.key) return false;
+  const payload = {
+    ...record,
+    savedAt: Date.now()
+  };
+  const db = await openTranslationsDb();
+  if (db) {
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction(IDB_STORE, 'readwrite');
+        tx.objectStore(IDB_STORE).put(payload);
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => resolve(false);
+      } catch (err) {
+        resolve(false);
+      }
+    });
+  }
+  const map = readLsFallbackMap();
+  map[payload.key] = payload;
+  writeLsFallbackMap(map);
+  return true;
+}
+
+export async function deleteSavedTranslation(key) {
+  if (!key) return false;
+  const db = await openTranslationsDb();
+  if (db) {
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction(IDB_STORE, 'readwrite');
+        tx.objectStore(IDB_STORE).delete(key);
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => resolve(false);
+      } catch (err) {
+        resolve(false);
+      }
+    });
+  }
+  const map = readLsFallbackMap();
+  delete map[key];
+  writeLsFallbackMap(map);
+  return true;
+}
+
+export async function listSavedTranslations() {
+  const db = await openTranslationsDb();
+  if (db) {
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction(IDB_STORE, 'readonly');
+        const req = tx.objectStore(IDB_STORE).getAll();
+        req.onsuccess = () => {
+          const arr = Array.isArray(req.result) ? req.result : [];
+          arr.sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0));
+          resolve(arr);
+        };
+        req.onerror = () => resolve([]);
+      } catch (err) {
+        resolve([]);
+      }
+    });
+  }
+  return Object.values(readLsFallbackMap()).sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0));
+}
+
+// ============================================================================
+// DETECÇÃO DA TELA ATIVA E EXTRAÇÃO SEGURA DE TEXTOS
+// ============================================================================
+
+function isElementVisible(el) {
+  if (!el || !el.isConnected) return false;
+  if (el.classList && el.classList.contains('hidden')) return false;
+  const style = window.getComputedStyle(el);
+  if (!style || style.display === 'none' || style.visibility === 'hidden') return false;
+  const rect = el.getBoundingClientRect();
+  return rect.width > 0 && rect.height > 0;
+}
+
+export function detectActiveScreenContext(workspaceHint = '') {
+  const st = store.getState();
+  const refLabel = formatReference(st.book || 1, st.chapter || 1, st.verse || 1);
+
+  // 1. Modal aberto em #modal-root (Configurações, Notas de rodapé, Seleção de livros, etc.)
+  const modalRoot = document.getElementById('modal-root');
+  if (modalRoot && modalRoot.classList.contains('is-open') && !modalRoot.classList.contains('is-ws-docked')) {
+    const titleEl = modalRoot.querySelector('.modal-title');
+    const modalTitle = (titleEl && titleEl.textContent || 'Janela').trim();
+    const bodyEl = modalRoot.querySelector('#modal-body') || modalRoot.querySelector('.modal-sheet') || modalRoot;
+    const activeCfgTab = modalRoot.querySelector('[data-cfg-tab].active');
+
+    if (activeCfgTab || /^Configura[çc][õo]es/i.test(modalTitle)) {
+      const tabId = (activeCfgTab && activeCfgTab.getAttribute('data-cfg-tab')) || 'sources';
+      const tabLabel = (activeCfgTab && activeCfgTab.textContent || '').trim();
+      return {
+        screenId: 'settings',
+        subId: tabId,
+        screenLabel: 'Configurações',
+        subLabel: tabLabel || tabId,
+        title: tabLabel ? `Configurações • ${tabLabel}` : 'Configurações',
+        rootEl: bodyEl,
+        isModal: true
+      };
+    }
+
+    return {
+      screenId: 'modal',
+      subId: modalTitle.toLowerCase().slice(0, 32),
+      screenLabel: modalTitle,
+      subLabel: '',
+      title: modalTitle,
+      rootEl: bodyEl,
+      isModal: true
+    };
+  }
+
+  // 2. Modal de Referências Cruzadas
+  const xrOverlay = document.querySelector('.xr-overlay');
+  if (isElementVisible(xrOverlay)) {
+    const xrTitle = (xrOverlay.querySelector('.xr-title')?.textContent || 'Referências Cruzadas').trim();
+    const xrSub = (xrOverlay.querySelector('.xr-subtitle')?.textContent || refLabel).trim();
+    return {
+      screenId: 'xrefs',
+      subId: 'xrefs',
+      screenLabel: 'Referências Cruzadas',
+      subLabel: xrSub,
+      title: `${xrTitle} • ${xrSub}`,
+      rootEl: xrOverlay.querySelector('.xr-modal') || xrOverlay,
+      isModal: true
+    };
+  }
+
+  // 3. Workspaces encaixados em #modal-root.is-ws-docked (Mapas, Fotos, Pesquisa)
+  if (modalRoot && modalRoot.classList.contains('is-ws-docked')) {
+    const photoView = modalRoot.querySelector('.photo-viewer-backdrop');
+    if (isElementVisible(photoView)) {
+      const actTab = (photoView.querySelector('.pvm-source-tab.is-active')?.textContent || '').trim();
+      return {
+        screenId: 'photos',
+        subId: actTab.toLowerCase(),
+        screenLabel: 'Fotos e Ilustrações',
+        subLabel: actTab,
+        title: actTab ? `Fotos e Ilustrações • ${actTab}` : 'Fotos e Ilustrações',
+        rootEl: photoView,
+        isModal: false
+      };
+    }
+    const mapView = modalRoot.querySelector('.map-viewer-backdrop');
+    if (isElementVisible(mapView)) {
+      const hdrSub = (mapView.querySelector('.map-hdr-sub')?.textContent || refLabel).trim();
+      return {
+        screenId: 'maps',
+        subId: '',
+        screenLabel: 'Mapas e Atlas',
+        subLabel: hdrSub,
+        title: `Mapas e Atlas • ${hdrSub}`,
+        rootEl: mapView,
+        isModal: false
+      };
+    }
+    const searchView = modalRoot.querySelector('.ms-search-backdrop');
+    if (isElementVisible(searchView)) {
+      const actKind = (searchView.querySelector('.ms-kind-tab.is-active')?.textContent || '').trim();
+      return {
+        screenId: 'search',
+        subId: actKind.toLowerCase(),
+        screenLabel: 'Pesquisa Unificada',
+        subLabel: actKind,
+        title: actKind ? `Pesquisa Unificada • ${actKind}` : 'Pesquisa Unificada',
+        rootEl: searchView,
+        isModal: false
+      };
+    }
+  }
+
+  // 4. Workspaces encaixados via .ws-docked-overlay
+  const aiStudio = document.getElementById('gemini-studio-overlay');
+  if (isElementVisible(aiStudio)) {
+    return {
+      screenId: 'gemini_ai',
+      subId: 'chat',
+      screenLabel: 'IA Gemini',
+      subLabel: refLabel,
+      title: `IA Gemini • ${refLabel}`,
+      rootEl: aiStudio.querySelector('#ai-main-scroll') || aiStudio,
+      isModal: false
+    };
+  }
+
+  const vsOverlay = document.querySelector('.vs-overlay');
+  if (isElementVisible(vsOverlay)) {
+    const actTabBtn = vsOverlay.querySelector('.vs-hub-tab.is-active');
+    const vsTabId = (actTabBtn && (actTabBtn.getAttribute('data-vs-tab') || actTabBtn.dataset.vsTab)) || '';
+    const vsTabLabel = (actTabBtn && actTabBtn.textContent || '').trim();
+    return {
+      screenId: 'visual_studio',
+      subId: vsTabId,
+      screenLabel: 'Estúdio Visual',
+      subLabel: vsTabLabel,
+      title: vsTabLabel ? `Estúdio Visual • ${vsTabLabel}` : 'Estúdio Visual',
+      rootEl: vsOverlay.querySelector('#vs-body') || vsOverlay.querySelector('.vs-body') || vsOverlay,
+      isModal: false
+    };
+  }
+
+  const evOverlay = document.querySelector('.ev-overlay');
+  if (isElementVisible(evOverlay)) {
+    const evModeBtn = evOverlay.querySelector('.ev-mode-btn.is-active');
+    const evMode = (evModeBtn && evModeBtn.getAttribute('data-ev-mode')) || 'timeline';
+    const evTitle = (evOverlay.querySelector('#ev-header-title')?.textContent || 'Linha do Tempo').trim();
+    return {
+      screenId: 'timeline',
+      subId: evMode,
+      screenLabel: 'Linha do Tempo',
+      subLabel: evMode === 'detail' ? 'Detalhes' : 'Cronologia',
+      title: `Linha do Tempo • ${evTitle}`,
+      rootEl: evOverlay.querySelector('#ev-body') || evOverlay,
+      isModal: false
+    };
+  }
+
+  const ptOverlay = document.querySelector('.pt-overlay');
+  if (isElementVisible(ptOverlay)) {
+    const ptModeBtn = ptOverlay.querySelector('.pt-mode-btn.is-active');
+    const ptMode = (ptModeBtn && ptModeBtn.getAttribute('data-pt-mode')) || 'search';
+    const ptTitle = (ptOverlay.querySelector('#pt-header-title')?.textContent || 'Personagens').trim();
+    return {
+      screenId: 'people',
+      subId: ptMode,
+      screenLabel: 'Personagens',
+      subLabel: (ptModeBtn && ptModeBtn.textContent || '').trim(),
+      title: `Personagens • ${ptTitle}`,
+      rootEl: ptOverlay.querySelector('#pt-body') || ptOverlay,
+      isModal: false
+    };
+  }
+
+  // Exegese ou qualquer outro .ws-docked-overlay
+  const otherDocked = Array.from(document.querySelectorAll('.ws-docked-overlay'))
+    .find((el) => el.id !== 'ai-quick-overlay' && isElementVisible(el));
+  if (otherDocked) {
+    const wsTitle = (document.getElementById('label-active-workspace')?.textContent || 'Exegese').trim();
+    return {
+      screenId: workspaceHint === 'exegesis' || wsTitle.toLowerCase().includes('exegese') ? 'exegesis' : (workspaceHint || 'exegesis'),
+      subId: '',
+      screenLabel: wsTitle,
+      subLabel: refLabel,
+      title: `${wsTitle} • ${refLabel}`,
+      rootEl: otherDocked,
+      isModal: false
+    };
+  }
+
+  // 5. Leitor principal (Bíblia, Comentário ou Dicionário)
+  const readerEl = document.getElementById('reader-content');
+  const activeMode = store.getActiveMode();
+  if (activeMode === 'commentary') {
+    const cmt = store.getActiveCommentary();
+    const cmtName = (cmt && (cmt.abbr || cmt.title || cmt.fileName)) || 'Comentário';
+    return {
+      screenId: 'commentary',
+      subId: cmt ? cmt.path : '',
+      screenLabel: 'Comentários',
+      subLabel: `${cmtName} • ${refLabel}`,
+      title: `Comentário (${cmtName}) • ${refLabel}`,
+      rootEl: readerEl,
+      isModal: false
+    };
+  }
+  if (activeMode === 'dictionary') {
+    const dict = store.getActiveDictionary();
+    const dictName = (dict && (dict.abbr || dict.title || dict.fileName)) || 'Dicionário';
+    const entryWord = (document.getElementById('label-active-entry')?.textContent || '').trim();
+    return {
+      screenId: 'dictionary',
+      subId: `${dict ? dict.path : ''}::${entryWord}`,
+      screenLabel: 'Dicionários',
+      subLabel: entryWord ? `${dictName} • ${entryWord}` : dictName,
+      title: entryWord ? `Dicionário (${dictName}) • ${entryWord}` : `Dicionário (${dictName})`,
+      rootEl: readerEl,
+      isModal: false
+    };
+  }
+
+  const bible = store.getActiveBible();
+  const bibleName = (bible && (bible.abbr || bible.title || bible.fileName)) || 'Bíblia';
+  return {
+    screenId: 'bible',
+    subId: `${bible ? bible.path : ''}::${st.book || 1}:${st.chapter || 1}`,
+    screenLabel: 'Bíblia',
+    subLabel: `${bibleName} • ${refLabel}`,
+    title: `Bíblia (${bibleName}) • ${refLabel}`,
+    rootEl: readerEl,
+    isModal: false
+  };
+}
+
+function shouldSkipElement(el) {
+  if (!el || el.nodeType !== 1) return true;
+  if (el.closest(SKIP_SELECTOR)) return true;
+  const style = window.getComputedStyle(el);
+  if (style && (style.display === 'none' || style.visibility === 'hidden')) return true;
+  return false;
+}
+
+export function extractTranslatableNodes(rootEl) {
+  if (!rootEl || typeof document === 'undefined') return [];
+
+  const walker = document.createTreeWalker(rootEl, NodeFilter.SHOW_TEXT, {
+    acceptNode(node) {
+      const parent = node.parentElement;
+      if (!parent || shouldSkipElement(parent)) return NodeFilter.FILTER_REJECT;
+
+      const raw = node.nodeValue || '';
+      const trimmed = raw.trim();
+      if (!trimmed || trimmed.length < 2) return NodeFilter.FILTER_REJECT;
+      if (!RE_HAS_LATIN.test(trimmed)) return NodeFilter.FILTER_REJECT;
+      if (RE_ONLY_REF_OR_NUM.test(trimmed)) return NodeFilter.FILTER_REJECT;
+      if (RE_STRONG_ONLY.test(trimmed)) return NodeFilter.FILTER_REJECT;
+
+      return NodeFilter.FILTER_ACCEPT;
+    }
+  });
+
+  const nodes = [];
+  let cur;
+  while ((cur = walker.nextNode())) {
+    const raw = cur.nodeValue || '';
+    const leadMatch = raw.match(/^\s*/);
+    const trailMatch = raw.match(/\s*$/);
+    const lead = leadMatch ? leadMatch[0] : '';
+    const trail = trailMatch ? trailMatch[0] : '';
+    const core = raw.slice(lead.length, raw.length - trail.length);
+    if (!core) continue;
+    nodes.push({
+      node: cur,
+      raw,
+      lead,
+      trail,
+      core
+    });
+  }
+  return nodes;
+}
+
+export function computeScreenContentKey(ctx, items) {
+  const sample = (items || []).map((it) => it.core).join('\n');
+  const h = hashStringDual(sample);
+  return `${ctx.screenId || 'page'}::${ctx.subId || 'default'}::${h}`;
+}
+
+export function protectAncientTerms(text) {
+  const tokens = [];
+  const protectedText = String(text || '').replace(RE_PROTECTED_RUN, (match) => {
+    const idx = tokens.length;
+    tokens.push(match);
+    return `⟦T${idx}⟧`;
+  });
+  return { protectedText, tokens };
+}
+
+export function restoreAncientTerms(translatedText, tokens) {
+  if (!Array.isArray(tokens) || !tokens.length) return String(translatedText || '');
+  return String(translatedText || '').replace(/⟦\s*T(\d+)\s*⟧/g, (full, idxStr) => {
+    const idx = Number(idxStr);
+    return idx >= 0 && idx < tokens.length ? tokens[idx] : full;
+  });
+}
+
+// ============================================================================
+// CHAMADA AO GEMINI COM CASCATA GRATUITA ANTI-429 E PROTEÇÃO TEOLÓGICA
+// ============================================================================
+
+async function callGeminiWithCascade({ systemInstruction, promptText, signal, forceTier = 'fast' }) {
+  const cfg = getGeminiConfig();
+  const excluded = [];
+  let lastErr = null;
+
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const route = resolveGeminiRoute({
+      userText: promptText.slice(0, 120),
+      forceTier,
+      excludedModels: excluded
+    });
+    if (!route || !route.modelId) break;
+
+    try {
+      const res = await callGeminiGenerateContent({
+        modelId: route.modelId,
+        systemInstruction,
+        contents: [{ role: 'user', parts: [{ text: promptText }] }],
+        thinkingLevel: route.thinkingLevel === 'HIGH' ? 'MEDIUM' : 'LOW',
+        maxOutputTokens: 8192,
+        signal
+      });
+      return res;
+    } catch (err) {
+      lastErr = err;
+      if (err && err.code === 'ABORTED') throw err;
+      if (err && err.status === 429 && cfg.fallbackCascade) {
+        excluded.push(route.modelId);
+        continue;
+      }
+      throw err;
+    }
+  }
+
+  throw lastErr || new Error('Não foi possível obter resposta do Gemini.');
+}
+
+function buildTranslationSystemPrompt(sourceLangId, customLang = '') {
+  const srcDesc = sourceLangId === 'auto'
+    ? 'o idioma original detectado automaticamente em cada segmento'
+    : getSourceLanguageLabel(sourceLangId, customLang);
+
+  return [
+    'Você é um tradutor bíblico, teológico e acadêmico especializado em Português do Brasil (pt-BR).',
+    `Tarefa: traduzir fielmente cada segmento numerado de ${srcDesc} para Português do Brasil natural, claro e preciso.`,
+    '',
+    'REGRAS INVIOLÁVEIS:',
+    '1. SEMPRE traduza o texto corrente para Português do Brasil (pt-BR).',
+    '2. NUNCA traduza, altere ou remova marcadores protegidos como ⟦T0⟧, ⟦T1⟧, ⟦T2⟧. Mantenha-os intactos na posição gramatical correta.',
+    '3. NUNCA traduza palavras, raízes, expressões ou citações em grego, hebraico, aramaico, siríaco, acadiano, ugarítico ou suas transliterações técnicas usadas em textos teológicos (ex.: hesed, ruach, bereshit, logos, agapē, charis, kyrios, hapax legomenon, qal, niphal, hiphil, aoristo/etiquetas morfológicas, Sitz im Leben, sola scriptura, ex nihilo, etc.). Mantenha esses termos exatamente como aparecem no original.',
+    '4. NUNCA altere códigos Strong (H1234, G5678), abreviações morfológicas (N-GSF, V-AAI-3S) nem referências bíblicas.',
+    '5. Se um segmento já estiver em Português do Brasil ou contiver apenas nomes próprios/siglas técnicas, devolva-o exatamente como está.',
+    '6. Responda EXCLUSIVAMENTE no mesmo formato de blocos delimitados:',
+    '<<<0>>>',
+    'texto traduzido do segmento 0',
+    '<<</0>>>',
+    'Sem introduções, sem comentários extras, sem cercas de código markdown.'
+  ].join('\n');
+}
+
+function parseDelimitedBatch(rawText, expectedIndices) {
+  const map = new Map();
+  const re = /<<<(\d+)>>>\s*([\s\S]*?)\s*<<<\/\1>>>/g;
+  let m;
+  while ((m = re.exec(String(rawText || ''))) !== null) {
+    const idx = Number(m[1]);
+    if (Number.isFinite(idx)) {
+      map.set(idx, m[2].trim());
+    }
+  }
+  return expectedIndices.map((idx) => (map.has(idx) ? map.get(idx) : null));
+}
+
+function splitIntoBatches(items, maxChars = 4800, maxItems = 45) {
+  const batches = [];
+  let cur = [];
+  let curLen = 0;
+
+  for (let i = 0; i < items.length; i++) {
+    const itemLen = items[i].protectedText.length + 24;
+    if (cur.length >= maxItems || (cur.length > 0 && curLen + itemLen > maxChars)) {
+      batches.push(cur);
+      cur = [];
+      curLen = 0;
+    }
+    cur.push({ idx: i, ...items[i] });
+    curLen += itemLen;
+  }
+  if (cur.length) batches.push(cur);
+  return batches;
+}
+
+// ============================================================================
+// CONTROLE DE SESSÃO ATIVA (APLICAR, ALTERNAR ORIGINAL/TRADUZIDO, SALVAR)
+// ============================================================================
+
+export function setTranslationViewMode(mode) {
+  const sess = getActiveTranslationSession();
+  if (!sess) return false;
+  const next = mode === 'original' ? 'original' : 'translated';
+  for (const entry of sess.entries) {
+    if (!entry.node || !entry.node.isConnected) continue;
+    entry.node.nodeValue = next === 'translated'
+      ? `${entry.lead}${entry.translatedCore}${entry.trail}`
+      : entry.raw;
+  }
+  sess.mode = next;
+  notifySessionListeners();
+  return true;
+}
+
+export function clearActiveTranslationFromDom() {
+  const sess = getActiveTranslationSession();
+  if (sess) {
+    for (const entry of sess.entries) {
+      if (entry.node && entry.node.isConnected) {
+        entry.node.nodeValue = entry.raw;
+      }
+    }
+  }
+  activeSession = null;
+  notifySessionListeners();
+}
+
+export async function saveActiveTranslation() {
+  const sess = getActiveTranslationSession();
+  if (!sess) return false;
+  const record = {
+    key: sess.key,
+    title: sess.title,
+    screenId: sess.screenId,
+    screenLabel: sess.screenLabel,
+    sourceLang: sess.sourceLang,
+    sourceLangLabel: sess.sourceLangLabel,
+    targetLang: 'pt-BR',
+    modelId: sess.modelId || '',
+    segments: sess.entries.map((e) => ({ o: e.core, t: e.translatedCore }))
+  };
+  const ok = await saveTranslationRecord(record);
+  if (ok) {
+    sess.isSaved = true;
+    notifySessionListeners();
+  }
+  return ok;
+}
+
+export async function removeSavedActiveTranslation() {
+  const sess = getActiveTranslationSession();
+  if (!sess) return false;
+  const ok = await deleteSavedTranslation(sess.key);
+  if (ok) {
+    sess.isSaved = false;
+    notifySessionListeners();
+  }
+  return ok;
+}
+
+export async function findSavedTranslationForCurrentScreen(workspaceHint = '') {
+  const ctx = detectActiveScreenContext(workspaceHint);
+  if (!ctx || !ctx.rootEl) return { ctx, saved: null, nodes: [], key: '' };
+
+  // Se já existe tradução ativa neste mesmo elemento, garante a chave a partir dos textos originais
+  const existingSess = getActiveTranslationSession();
+  if (existingSess && existingSess.rootEl === ctx.rootEl) {
+    const saved = await getSavedTranslation(existingSess.key);
+    return { ctx, saved, nodes: existingSess.entries, key: existingSess.key };
+  }
+
+  const nodes = extractTranslatableNodes(ctx.rootEl);
+  if (!nodes.length) return { ctx, saved: null, nodes: [], key: '' };
+
+  const key = computeScreenContentKey(ctx, nodes);
+  const saved = await getSavedTranslation(key);
+  return { ctx, saved, nodes, key };
+}
+
+export async function applySavedTranslationToCurrentScreen(workspaceHint = '') {
+  const { ctx, saved, nodes, key } = await findSavedTranslationForCurrentScreen(workspaceHint);
+  if (!saved || !ctx || !ctx.rootEl) return null;
+
+  const existingSess = getActiveTranslationSession();
+  if (existingSess && existingSess.rootEl === ctx.rootEl && existingSess.key === key) {
+    existingSess.isSaved = true;
+    setTranslationViewMode('translated');
+    return existingSess;
+  }
+
+  const byOrig = new Map();
+  for (const seg of (saved.segments || [])) {
+    if (seg && typeof seg.o === 'string' && typeof seg.t === 'string') {
+      byOrig.set(seg.o, seg.t);
+    }
+  }
+
+  const entries = nodes.map((n, idx) => {
+    const direct = saved.segments && saved.segments[idx] && saved.segments[idx].o === n.core
+      ? saved.segments[idx].t
+      : byOrig.get(n.core);
+    return {
+      ...n,
+      translatedCore: typeof direct === 'string' && direct.length ? direct : n.core
+    };
+  });
+
+  activeSession = {
+    key,
+    title: saved.title || ctx.title,
+    screenId: ctx.screenId,
+    screenLabel: ctx.screenLabel,
+    sourceLang: saved.sourceLang || 'auto',
+    sourceLangLabel: saved.sourceLangLabel || 'Detectar automaticamente',
+    modelId: saved.modelId || '',
+    rootEl: ctx.rootEl,
+    mode: 'original',
+    isSaved: true,
+    entries
+  };
+
+  setTranslationViewMode('translated');
+  return activeSession;
+}
+
+export async function translateCurrentScreen({
+  sourceLang = 'auto',
+  customLang = '',
+  workspaceHint = '',
+  forceRetranslate = false,
+  signal = null,
+  onProgress = null
+} = {}) {
+  if (!hasGeminiApiKey()) {
+    throw new Error('Configure sua chave gratuita da API Gemini em Configurações → IA Gemini antes de traduzir.');
+  }
+
+  const ctx = detectActiveScreenContext(workspaceHint);
+  if (!ctx || !ctx.rootEl) {
+    throw new Error('Não foi encontrado conteúdo legível nesta tela para traduzir.');
+  }
+
+  // Se esta tela já estiver traduzida na tela, restaura o original antes de re-extrair
+  const prevSess = getActiveTranslationSession();
+  if (prevSess && prevSess.rootEl === ctx.rootEl) {
+    setTranslationViewMode('original');
+  }
+
+  const nodes = extractTranslatableNodes(ctx.rootEl);
+  if (!nodes.length) {
+    throw new Error('Nenhum trecho textual traduzível foi encontrado nesta tela.');
+  }
+
+  const key = computeScreenContentKey(ctx, nodes);
+  if (!forceRetranslate) {
+    const saved = await getSavedTranslation(key);
+    if (saved && Array.isArray(saved.segments) && saved.segments.length) {
+      return applySavedTranslationToCurrentScreen(workspaceHint);
+    }
+  }
+
+  // Deduplica textos idênticos para economizar tokens e acelerar a tradução
+  const uniqueCores = [];
+  const coreToUniqueIdx = new Map();
+  for (const n of nodes) {
+    if (!coreToUniqueIdx.has(n.core)) {
+      coreToUniqueIdx.set(n.core, uniqueCores.length);
+      const prot = protectAncientTerms(n.core);
+      uniqueCores.push({
+        core: n.core,
+        protectedText: prot.protectedText,
+        tokens: prot.tokens
+      });
+    }
+  }
+
+  const batches = splitIntoBatches(uniqueCores);
+  const translatedByUniqueIdx = new Array(uniqueCores.length);
+  const sysPrompt = buildTranslationSystemPrompt(sourceLang, customLang);
+  let usedModel = '';
+
+  for (let bIdx = 0; bIdx < batches.length; bIdx++) {
+    const batch = batches[bIdx];
+    if (typeof onProgress === 'function') {
+      onProgress({
+        step: bIdx + 1,
+        total: batches.length,
+        message: batches.length > 1
+          ? `Traduzindo bloco ${bIdx + 1} de ${batches.length} para Português do Brasil...`
+          : 'Traduzindo conteúdo para Português do Brasil...'
+      });
+    }
+
+    const promptLines = batch.map((item) => `<<<${item.idx}>>>\n${item.protectedText}\n<<</${item.idx}>>>`);
+    const res = await callGeminiWithCascade({
+      systemInstruction: sysPrompt,
+      promptText: promptLines.join('\n\n'),
+      signal,
+      forceTier: batch.length > 18 ? 'balanced' : 'fast'
+    });
+
+    if (res && res.modelId) usedModel = res.modelId;
+    const expected = batch.map((item) => item.idx);
+    const parsed = parseDelimitedBatch(res && res.text, expected);
+
+    for (let j = 0; j < batch.length; j++) {
+      const item = batch[j];
+      const rawTrans = parsed[j];
+      translatedByUniqueIdx[item.idx] = rawTrans
+        ? restoreAncientTerms(rawTrans, item.tokens)
+        : item.core;
+    }
+  }
+
+  const entries = nodes.map((n) => {
+    const uIdx = coreToUniqueIdx.get(n.core);
+    const trCore = translatedByUniqueIdx[uIdx];
+    return {
+      ...n,
+      translatedCore: typeof trCore === 'string' && trCore.length ? trCore : n.core
+    };
+  });
+
+  const existingSaved = await getSavedTranslation(key);
+
+  activeSession = {
+    key,
+    title: ctx.title,
+    screenId: ctx.screenId,
+    screenLabel: ctx.screenLabel,
+    sourceLang,
+    sourceLangLabel: getSourceLanguageLabel(sourceLang, customLang),
+    modelId: usedModel,
+    rootEl: ctx.rootEl,
+    mode: 'original',
+    isSaved: Boolean(existingSaved),
+    entries
+  };
+
+  setTranslationViewMode('translated');
+  return activeSession;
+}
+
+// FIM gemini-screen-translator.js
