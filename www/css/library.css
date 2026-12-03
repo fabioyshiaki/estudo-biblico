@@ -278,7 +278,7 @@
   -webkit-overflow-scrolling: touch;
 }
 
-/* MODO ESTANTE DETALHADA EM 2 COLUNAS (PADRÃO — ESTILO IMAGEM 4) */
+/* MODO ESTANTE DETALHADA EM 2 COLUNAS (PADRÃO) */
 .lib-shelf-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -509,7 +509,7 @@
   height: 92px;
 }
 
-/* BOTÃO FLUTUANTE PARA RETOMAR ÚLTIMO LIVRO (ESTILO IMAGEM 4) */
+/* BOTÃO FLUTUANTE PARA RETOMAR ÚLTIMO LIVRO */
 .lib-fab-resume {
   position: absolute;
   right: 16px;
@@ -566,7 +566,7 @@
 }
 
 /* ==========================================================================
-   MENU SUSPENSO EM DUAS COLUNAS (ESTILO IMAGEM 5) E POPOVERS DE FUNIL / ⋮
+   MENU SUSPENSO EM DUAS COLUNAS E POPOVERS DE FUNIL / ⋮
    ========================================================================== */
 
 .lib-menu-backdrop {
@@ -660,6 +660,50 @@
   font-size: 13px;
 }
 
+/* BARRA DE ALTERNÂNCIA: MOSTRAR / OCULTAR TODOS OS SUBGRUPOS */
+.lib-dd-subbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  background: var(--bg-surface, #fbf9f4);
+  border-bottom: 1px solid var(--border, rgba(31, 35, 40, 0.1));
+  flex-shrink: 0;
+}
+
+.lib-dd-subbar-hint {
+  font-size: 11.6px;
+  color: var(--text-muted, #5a616a);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lib-dd-toggle-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 0 9px;
+  border-radius: 7px;
+  border: 1px solid var(--border, rgba(31, 35, 40, 0.16));
+  background: var(--bg-app, #f5f1e8);
+  color: var(--text-main, #1f2328);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.lib-dd-toggle-all.is-active {
+  background: var(--accent-soft, rgba(39, 76, 119, 0.13));
+  border-color: var(--accent, #274c77);
+  color: var(--accent, #274c77);
+}
+
 .lib-dd-right-list {
   flex: 1 1 auto;
   min-height: 0;
@@ -680,11 +724,23 @@
   background: var(--accent-soft, rgba(39, 76, 119, 0.12));
 }
 
+.lib-dd-right-row--child {
+  background: var(--bg-surface, rgba(0, 0, 0, 0.018));
+}
+
+.lib-dd-right-row--child.is-active {
+  background: var(--accent-soft, rgba(39, 76, 119, 0.14));
+}
+
+.lib-dd-right-row--viewall {
+  background: var(--accent-soft, rgba(39, 76, 119, 0.06));
+}
+
 .lib-dd-right-btn {
   flex: 1 1 auto;
   min-width: 0;
   min-height: 42px;
-  padding: 8px 10px 8px 13px;
+  padding: 8px 10px 8px 12px;
   border: 0;
   background: transparent;
   color: var(--text-main, #1f2328);
@@ -699,9 +755,37 @@
   gap: 10px;
 }
 
+.lib-dd-right-btn--viewall {
+  min-height: 36px;
+  font-size: 12.6px;
+  font-weight: 700;
+  color: var(--accent, #274c77);
+}
+
 .lib-dd-right-row.is-active .lib-dd-right-btn {
   color: var(--accent, #274c77);
   font-weight: 700;
+}
+
+.lib-dd-label-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.lib-dd-caret {
+  width: 14px;
+  font-size: 11px;
+  color: var(--accent, #274c77);
+  flex-shrink: 0;
+  text-align: center;
+}
+
+.lib-dd-caret--leaf {
+  color: var(--text-muted, #5a616a);
+  opacity: 0.35;
 }
 
 .lib-dd-right-label {
