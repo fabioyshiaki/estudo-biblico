@@ -4,25 +4,29 @@
  * ============================================================================
  * Este módulo permanece salvo no código-fonte e no APK, mas NÃO é exibido na
  * interface normal da aba Manual em Configurações. Serve como backup completo
- * da arquitetura, convenções, arquivos, storage, CSS e regras de build para
- * qualquer IA que precise diagnosticar, corrigir, expandir ou remover recursos
- * no futuro mesmo sem histórico completo de chat.
+ * da arquitetura, convenções, arquivos, storage, CSS, regras de build e
+ * histórico cumulativo de mudanças para qualquer IA que precise diagnosticar,
+ * corrigir, expandir ou remover recursos no futuro mesmo sem histórico de chat.
  * ============================================================================
  */
 
 export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
-  schemaVersion: '1.0',
+  schemaVersion: '1.1',
   appName: 'Estudo Bíblico Digital',
   repoHint: 'fabioyshiaki/estudo-biblico',
   runtime: 'Android APK via Capacitor WebView + ES Modules vanilla em www/ (sem bundler obrigatório)',
   targetDeviceProfile: 'Tablet Android 8,8" (também responsivo para smartphone), 4 temas (paper, light, sepia, dark)',
 
   invariants: [
-    'NUNCA alterar, sobrescrever ou gravar nos arquivos originais do usuário (.bbl.mybible, .cmt.mybible, .dct.mybible, .bok.mybible, peopledata.mybible). Toda leitura de módulos SQLite é estritamente somente leitura.',
+    'NUNCA alterar, sobrescrever ou gravar nos arquivos originais do usuário (.bbl.mybible, .cmt.mybible, .dct.mybible, .bok.mybible, peopledata.mybible, .pdf, .epub). Toda leitura de módulos SQLite e livros da Biblioteca é estritamente somente leitura.',
+    'Na Biblioteca (SQLite privado v5), a classificação Pessoal (`category_path` / `all_categories` / `library_groups`) é EXCLUSIVA do usuário e possui blindagem nativa em `LibraryCatalogDb.updateBookMeta`: escritas com `metaSource = "ai"` NUNCA podem alterá-la.',
+    'Etiquetas de origem da catalogação (`IA`, `Humano`, `Pendente`) devem aparecer SOMENTE dentro da janela do Organizador IA (`library-ai-organizer.js`), nunca na estante principal (`library-modal.js`).',
+    'O título da área da Biblioteca deve ser exibido sempre apenas como "Biblioteca" (sem "(PDF & EPUB)" ou "PDF/EPUB").',
     'NUNCA expor ou incluir a chave apiKey do Gemini em relatórios copiados, logs ou mensagens de diagnóstico — mascarar sempre.',
     'TODO arquivo .js em www/js/ e .mjs em scripts/ precisa passar em `node --check` (etapa 2.5 obrigatória do workflow build-android-apk.yml).',
     'Na API Gemini (v1beta, modelos Free Tier gemini-4-hydrogen, gemini-3.8-flash, gemini-3.5-flash-lite): NÃO enviar `temperature`; usar `thinkingConfig.thinkingLevel` (MINIMAL|LOW|MEDIUM|HIGH); usar `functionCallingConfig.mode = "VALIDATED"` quando houver ferramentas; preservar `rawContent` intacto (incluindo thoughtSignature) no histórico de sessão.',
     'Manter `freeTierOnly: true` e `allowGoogleSearchGrounding: false` para impedir custos inesperados no Free Tier.',
+    'SEMPRE manter `www/js/core/app-manual-content.js` (Manual visível) e `www/js/core/app-ai-blueprint.js` (este Blueprint oculto + `changelogHistory`) atualizados a cada nova funcionalidade ou alteração estrutural, carregando cumulativamente todas as mudanças.',
     'Dividir código em módulos enxutos e claros para facilitar edição manual via GitHub no tablet.'
   ],
 
@@ -51,7 +55,7 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
     'www/index.html normaliza pathname para "/", instala captura inicial de erros de boot (salvos em estudo_biblico_error_logs_v1), carrega /build-info.js e Leaflet (assíncrono).',
     'Importa /js/core/topbar-sync.js (sincroniza --app-topbar-h com altura real do #topbar).',
     'Importa /js/core/app.js -> instala appLogger.installGlobalHandlers() -> executa bootstrap().',
-    'bootstrap(): aplica prefs visuais, carrega estilos dinâmicos (people, events, xref, word-action, exegesis), dispara pré-carga assíncrona de geo-layers e aerial-photos, registra setModalAiQuickHandler e initAiQuickAssistantBar, registra registerGeminiAppBridge, configura appLogger.setContextProvider, inicializa GlobalBibleRefs, ReaderView, CommentaryView, DictionaryView, SelectionLookupBar e BibleSearchFab, vincula eventos de shell/estado, executa syncPermissionAndData() e restoreInitialWorkspace(), e marca window.__APP_MAIN_LOADED__ = true.'
+    'bootstrap(): aplica prefs visuais, carrega estilos dinâmicos (library, people, events, xref, word-action, exegesis), dispara pré-carga assíncrona de geo-layers e aerial-photos, registra setModalAiQuickHandler e initAiQuickAssistantBar, registra registerGeminiAppBridge (incluindo openLibrary), configura appLogger.setContextProvider, inicializa GlobalBibleRefs, ReaderView, CommentaryView, DictionaryView, SelectionLookupBar e BibleSearchFab, vincula eventos de shell/estado, executa syncPermissionAndData() e restoreInitialWorkspace(), e marca window.__APP_MAIN_LOADED__ = true.'
   ],
 
   directoryMap: {
@@ -66,7 +70,7 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
       'editorial-modals-extra.css (overrides de Configurações, Comentários, Book-intro, Dicionários, Personagens, Xrefs, Word-action)',
       'exegesis.css',
       'editorial-unified-v3.css (v3.4 — geometria única retangular 6/7/8/10px, Níveis 1/2/3, 7 cores dos selos de versículo, sincronia tipográfica do Dicionário)',
-      'Dinâmicos/sob demanda: book-intro.css, events-timeline.css, people-tree.css, word-action-popover.css, xref-modal.css'
+      'Dinâmicos/sob demanda: library.css, book-intro.css, events-timeline.css, people-tree.css, word-action-popover.css, xref-modal.css'
     ],
     'www/js/core/': [
       'app.js (controlador central, roteamento de workspaces, eventos e bootstrap)',
@@ -77,9 +81,9 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
       'module-capabilities.js (perfis de idioma/dicionário e preferências de roteamento/prioridades)',
       'store.js (estado reativo principal e persistência estudo_biblico_v1_state)',
       'topbar-sync.js (atualiza variável CSS --app-topbar-h)',
-      'workspace-state.js (memória persistente dos 10 workspaces e vínculo Bíblia->Comentário)',
+      'workspace-state.js (memória persistente dos 11 workspaces e vínculo Bíblia->Comentário)',
       'app-manual-content.js (manual completo visível na aba Manual)',
-      'app-ai-blueprint.js (este blueprint técnico oculto para IA)'
+      'app-ai-blueprint.js (este blueprint técnico oculto para IA + changelog cumulativo)'
     ],
     'www/js/bridge/': [
       'native-bridge.js (ponte Capacitor/Android para SQLite somente leitura, permissões, fontes, índices nativos, mapas e abrir pasta)'
@@ -106,51 +110,93 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
       'compare-analytics.js', 'cooccurrence-analytics.js', 'dictionary-lookup.js',
       'dictionary-search.js', 'events-pt-translator.js', 'events-service.js',
       'format-registry.js', 'fs-internal-lookup.js', 'geo-layers-service.js',
-      'interlinear-sup.js', 'interlinear.js', 'linguistic-bh.js',
-      'linguistic-opentext.js', 'linguistic-shebanq.js', 'linguistic-totht.js',
-      'map-gazetteer.js', 'map-service.js', 'media-cache.js', 'module-profiler.js',
-      'morph-mapper.js', 'mysword-bible.js', 'mysword-commentary.js',
-      'mysword-dictionary.js', 'numbers-questions-analytics.js', 'offline-cache.js',
-      'people-pt-translator.js', 'people-service.js', 'study-notes-formatter.js',
-      'xref-analytics.js', 'xref-service.js'
+      'interlinear-sup.js', 'interlinear.js', 'library-service.js',
+      'linguistic-bh.js', 'linguistic-opentext.js', 'linguistic-shebanq.js',
+      'linguistic-totht.js', 'map-gazetteer.js', 'map-service.js',
+      'media-cache.js', 'module-profiler.js', 'morph-mapper.js',
+      'mysword-bible.js', 'mysword-commentary.js', 'mysword-dictionary.js',
+      'numbers-questions-analytics.js', 'offline-cache.js', 'people-pt-translator.js',
+      'people-service.js', 'study-notes-formatter.js', 'xref-analytics.js',
+      'xref-service.js'
     ],
     'www/js/ui/ (verificados via imports e listagem)': [
       'ai-quick-assistant.js (assistente global: Traduzir, Ajuda e Manutenção + barra flutuante + etiqueta Tradução PT-BR)',
       'bible-search-modal.js', 'commentary-view.js', 'dictionary-view.js',
       'events-timeline-modal.js', 'exegesis-modal.js', 'feature-help-popover.js',
-      'gemini-studio-modal.js', 'map-viewer-modal.js', 'nav-modal.js',
-      'people-tree-modal.js', 'photo-viewer-modal.js', 'reader-view.js',
-      'shebanq-freq-modal.js', 'shell-menus.js', 'sources-modal.js',
-      'study-notes-modal.js', 'ui-icons.js', 'unified-search-config.js',
-      'visual-studio-arcs.js', 'visual-studio-atlas.js', 'visual-studio-compare.js',
-      'visual-studio-converter.js', 'visual-studio-cooccurrence.js', 'visual-studio-feasts.js',
-      'visual-studio-harmony.js', 'visual-studio-miracles.js', 'visual-studio-modal.js',
-      'visual-studio-numq.js', 'visual-studio-parables.js', 'visual-studio-prophecies.js',
-      'visual-studio-renderers.js', 'visual-studio-translations.js', 'visual-studio-xray.js',
-      'word-action-popover.js', 'xref-modal.js'
+      'gemini-studio-modal.js', 'library-ai-organizer.js (Organizador IA progressivo da Biblioteca com etiquetas IA/Humano)',
+      'library-modal.js (estante v5 da Biblioteca, menu em 2 colunas e Backup no Celular)',
+      'library-reader-view.js (leitor integrado de PDF e EPUB)',
+      'map-viewer-modal.js', 'nav-modal.js', 'people-tree-modal.js',
+      'photo-viewer-modal.js', 'reader-view.js', 'shebanq-freq-modal.js',
+      'shell-menus.js', 'sources-modal.js', 'study-notes-modal.js',
+      'ui-icons.js', 'unified-search-config.js', 'visual-studio-arcs.js',
+      'visual-studio-atlas.js', 'visual-studio-compare.js', 'visual-studio-converter.js',
+      'visual-studio-cooccurrence.js', 'visual-studio-feasts.js', 'visual-studio-harmony.js',
+      'visual-studio-miracles.js', 'visual-studio-modal.js', 'visual-studio-numq.js',
+      'visual-studio-parables.js', 'visual-studio-prophecies.js', 'visual-studio-renderers.js',
+      'visual-studio-translations.js', 'visual-studio-xray.js', 'word-action-popover.js',
+      'xref-modal.js'
+    ],
+    'native-android/app/src/main/java/com/fabio/estudobiblico/plugins/': [
+      'LibraryCatalogDb.java (SQLite privado v5: library_books, library_groups, library_folders, library_meta; backup/restore .eblib)',
+      'LibraryReaderPlugin.java (plugin Capacitor LibraryReader em ExecutorService de 2 threads)',
+      'EpubPdfEngine.java (motor somente leitura PdfRenderer + ZipFile/OPF/NCX/NAV + inspectBookForAi progressivo págs. 1..7)'
     ]
+  },
+
+  libraryArchitectureV5: {
+    dbName: 'estudo_biblico_library.db',
+    dbVersion: 5,
+    upgradeSafetyRule: 'onUpgrade sempre executa createTables(db) primeiro, depois ALTER TABLE (addColumnIfMissing) de cada versão, e SOMENTE no final chama createIndexes(db) para nunca falhar por coluna inexistente.',
+    taxonomy: {
+      personal: 'category_path / all_categories / library_groups — árvore hierárquica própria do usuário (Subgrupos: Ocultos/Visíveis), 100% blindada contra escritas da IA.',
+      favorites: 'is_favorite — acesso direto às obras marcadas com estrela ★ (sem subgrupos).',
+      pinned: 'is_pinned / pinned_order — obras fixadas no topo da estante via botão Pin.',
+      aiManagedFields: ['title', 'author', 'book_genre (bookGenre)', 'subject', 'publisher', 'pub_year (pubYear)'],
+      removedFields: ['series (removida da navegação, edição e prompt da IA em v5)'],
+      navDropdownSections: [
+        'Todos os livros', 'Favoritos ★', 'Pessoal (árvore)', 'Por título (índice INITIAL: A–Z + busca direta)',
+        'Por autor', 'Gênero', 'Assunto', 'Editora', 'Por ano', 'Pasta', 'Avaliações'
+      ]
+    },
+    aiOrganizer: {
+      entryPoint: 'Menu ⋮ da Biblioteca -> Organizador IA (www/js/ui/library-ai-organizer.js)',
+      progressiveScan: 'Ondas 1–2 -> 3–4 -> 5–7 (teto configurável até pág. 7), parando antes assim que todos os dados essenciais são encontrados ou quando a IA retorna needMorePages: false.',
+      pdfInspection: 'Metadados XMP/Info (com decodificação octal) + renderização JPEG leve via PdfRenderer para leitura visual de capa, folha de rosto e ficha catalográfica.',
+      epubInspection: 'Metadados OPF (title, creator, publisher, date, language, subject, description) + texto limpo das seções iniciais.',
+      tokenControl: 'Limite configurável por lote (1 a 100, padrão 10), pausa imediata via AbortController, fallback em cascata anti-429 e contador de tokens da sessão/dia.',
+      originAudit: 'meta_source ("" | "ai" | "human"), meta_updated_at, meta_ai_note. Etiquetas IA/Humano/Pendente exibidas SOMENTE dentro do Organizador IA.'
+    },
+    localBackup: {
+      extension: '.eblib (ou .db)',
+      defaultDir: 'Documents/EstudoBiblico/Backups',
+      methods: ['exportLocalBackup (WAL checkpoint + cópia atômica .tmp)', 'restoreLocalBackup (validação SQLite antes de substituir e limpeza de -wal/-shm/-journal)'],
+      moonReaderImport: 'Removido em v4/v5 em favor do backup/restauração local no aparelho.'
+    }
   },
 
   workspacesAndDocking: {
     readerWorkspaces: ['bible', 'commentary', 'dictionary'],
     modalRootDockedWorkspaces: ['maps', 'photos', 'search'],
-    overlayDockedWorkspaces: ['exegesis', 'timeline', 'people', 'visual_studio', 'gemini_ai'],
+    overlayDockedWorkspaces: ['library', 'exegesis', 'timeline', 'people', 'visual_studio', 'gemini_ai'],
     validWorkspaceStateIds: [
-      'bible', 'commentary', 'dictionary', 'maps', 'photos',
+      'bible', 'commentary', 'dictionary', 'library', 'maps', 'photos',
       'timeline', 'people', 'visual_studio', 'gemini_ai', 'search'
     ],
     exegesisFlagKey: 'estudo_biblico_ws_exegesis_active_v1',
-    dockingRule: 'Workspaces encaixados ocupam top: var(--app-topbar-h), height: calc(100dvh - var(--app-topbar-h)), z-index: 1200. Botões de fechar redundantes (#ev-btn-close, #pt-btn-close, #vs-btn-close, #ai-btn-close, #map-btn-close, #photo-btn-close, #ms-btn-close) são ocultados via CSS quando encaixados.'
+    dockingRule: 'Workspaces encaixados ocupam top: var(--app-topbar-h), height: calc(100dvh - var(--app-topbar-h)), z-index: 1200 (ou 110 em .lib-overlay.ws-docked-overlay). Botões de fechar redundantes (#ev-btn-close, #pt-btn-close, #vs-btn-close, #ai-btn-close, #map-btn-close, #photo-btn-close, #ms-btn-close) são ocultados via CSS quando encaixados.'
   },
 
   zIndexLayers: [
+    '110: .lib-overlay.ws-docked-overlay (estante da Biblioteca abaixo do #topbar)',
     '1200: .ws-docked-overlay e #modal-root.is-ws-docked (workspaces abaixo da barra superior)',
-    '1400: #topbar.ms-topbar (barra superior unificada)',
+    '1400: #topbar.ms-topbar (barra superior unificada) e .lib-menu-backdrop',
+    '1410: .lib-dropdown-panel e .lib-popover-panel (menus internos da Biblioteca)',
     '1460: #modal-root (modais centrais: Configurações, Seletor de Livros, Notas)',
     '1490: .ai-tr-floatbar (barra flutuante Traduzido/Original/Salvar)',
     '1500: .lookup-fab e .selection-lookup-bar',
-    '1510-1520: .ms-popover-backdrop e .ms-popover-panel (Menu principal, seletor de módulos, 3 pontos)',
-    '1560: .fhp-backdrop (popup explicativo de funcionalidades)',
+    '1510-1520: .ms-popover-backdrop, .ms-popover-panel e .lib-dialog-backdrop',
+    '1530-1560: .lib-ai-backdrop (Organizador IA), subdiálogos do Organizador e .fhp-backdrop',
     '1580: .ai-qa-overlay (Assistente IA Global — acima inclusive de Configurações)',
     '1600: .toast-box'
   ],
@@ -160,6 +206,7 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
       'estudo_biblico_v1_state (store.js: modo, módulos ativos, livro/cap/vers, prefs)',
       'estudo_biblico_workspace_mem_v1 (workspace-state.js: memória dos workspaces e scroll)',
       'estudo_biblico_ws_exegesis_active_v1 (app.js: flag de restauração da Exegese)',
+      'estudo_biblico_library_prefs_v1 (library-service.js: visualização, ordenação, leitor PDF/EPUB, limite de lote e teto de páginas da IA)',
       'estudo_biblico_recent_mods_v1 (shell-menus.js: últimos módulos usados)',
       'estudo_biblico_gemini_ai_v1 (gemini-config.js: config da IA e apiKey — SENSÍVEL)',
       'estudo_biblico_gemini_quota_v1 (gemini-config.js: consumo diário por modelo)',
@@ -171,8 +218,34 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
     indexedDB: [
       'estudo_biblico_ai_translations_v1 / store "translations" (traduções PT-BR salvas)',
       'offline-cache.js (pacotes GeoJSON offline e fotos aéreas Dalman 1925)'
+    ],
+    sqliteNative: [
+      'estudo_biblico_library.db (LibraryCatalogDb v5 — catálogo privado da Biblioteca, exportável/restaurável em .eblib)'
     ]
   },
+
+  changelogHistory: [
+    {
+      version: 'v1.0.739 e anteriores',
+      date: '2026-12-03',
+      summary: 'Estabilização do leitor MySword, Exegese, Mapas/GeoJSON, Fotos Aéreas 1925, Linha do Tempo, Personagens, Estúdio Visual (14 abas), IA Gemini (13 ferramentas + Assistente Global Traduzir/Ajuda/Manutenção) e lançamento inicial da Biblioteca com leitor PDF/EPUB e hierarquia de grupos.'
+    },
+    {
+      version: 'v1.0.750 (Biblioteca v4)',
+      date: '2026-12-03',
+      summary: 'Separação limpa de Favoritos ★ (estrela) e Fixados (Pin), limpeza de autores/séries antigos sujos, remoção do importador Moon+ Reader em favor de Backup/Restauração local no celular (.eblib), simplificação do nome para "Biblioteca" (sem PDF & EPUB) e criação do Organizador IA com limite por lote e etiquetas exclusivas IA/Humano.'
+    },
+    {
+      version: 'v1.0.751 (Correção SQLite v4)',
+      date: '2026-12-03',
+      summary: 'Separação de createTables(db) e createIndexes(db) em LibraryCatalogDb.java para garantir que onUpgrade adicione colunas novas antes de criar índices.'
+    },
+    {
+      version: 'Biblioteca v5 + Sincronia Manual/Blueprint',
+      date: '2026-12-03',
+      summary: 'Remoção de Série; transferência integral da árvore hierárquica do usuário para classificação "Pessoal" (intocável pela IA com blindagem nativa); inclusão de Por título (A–Z + busca), Gênero, Assunto, Editora e Por ano; varredura progressiva do Organizador IA em ondas até a página 7 (1–2 -> 3–4 -> 5–7) parando antes ao encontrar os dados; atualização sincronizada do Manual (app-manual-content.js) e deste Blueprint oculto.'
+    }
+  ],
 
   editingRecipesForAi: {
     addNewWorkspace: [
@@ -183,6 +256,9 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
       '5. Integrar close*, open*Dialog, menu e restoreInitialWorkspace em www/js/core/app.js.',
       '6. Ajustar regras de encaixe em editorial-theme.css e, se houver overrides posteriores, em editorial-modals-extra.css.',
       '7. Atualizar detectActiveScreenContext (gemini-screen-translator.js), SCREEN_GUIDE_MAP (gemini-screen-guide.js), app-manual-content.js e app-ai-blueprint.js.'
+    ],
+    updateDocumentationRule: [
+      'Em toda atualização relevante, atualizar obrigatoriamente www/js/core/app-manual-content.js (visível ao usuário) e www/js/core/app-ai-blueprint.js (oculto para IA), acrescentando novo registro em changelogHistory sem apagar entradas anteriores.'
     ],
     cssSpecificityGotchas: [
       'editorial-modals-extra.css e editorial-unified-v3.css carregam DEPOIS de editorial-theme.css e usam seletores com html[data-theme] body ... !important.',
@@ -228,17 +304,23 @@ export function formatAiBlueprintReport({ section = 'all' } = {}) {
     '--- SEQUÊNCIA DE BOOT ---',
     ...bp.bootSequence.map((s, i) => `${i + 1}. ${s}`),
     '',
+    '--- ARQUITETURA DA BIBLIOTECA (v5) ---',
+    JSON.stringify(bp.libraryArchitectureV5, null, 2),
+    '',
     '--- WORKSPACES E ENCAIXE ---',
     JSON.stringify(bp.workspacesAndDocking, null, 2),
     '',
     '--- CAMADAS DE Z-INDEX ---',
     ...bp.zIndexLayers.map((z) => `- ${z}`),
     '',
-    '--- STORAGE (localStorage & IndexedDB) ---',
+    '--- STORAGE (localStorage, IndexedDB & SQLite nativo) ---',
     JSON.stringify(bp.storageKeys, null, 2),
     '',
     '--- MAPA DE DIRETÓRIOS E ARQUIVOS ---',
     JSON.stringify(bp.directoryMap, null, 2),
+    '',
+    '--- HISTÓRICO CUMULATIVO DE MUDANÇAS ---',
+    JSON.stringify(bp.changelogHistory, null, 2),
     '',
     '--- GUIAS DE MANUTENÇÃO E ALTERAÇÃO PARA IA ---',
     JSON.stringify(bp.editingRecipesForAi, null, 2)
