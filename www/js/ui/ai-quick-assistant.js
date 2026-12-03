@@ -26,6 +26,13 @@ import {
   computeScreenContentKey
 } from '../ai/gemini-screen-translator.js';
 import { askContextualScreenAssistant } from '../ai/gemini-screen-guide.js';
+import {
+  buildUserProblemReport,
+  executeExternalAiInstruction,
+  runReadOnlyHealthChecks,
+  redactSensitiveText
+} from '../ai/gemini-maintenance-agent.js';
+import { formatAiBlueprintReport } from '../core/app-ai-blueprint.js';
 import { renderUiIcon } from './ui-icons.js';
 
 let activeAssistantClose = null;
@@ -84,13 +91,24 @@ async function copyTextSafe(text) {
     ta.style.position = 'fixed';
     ta.style.opacity = '0';
     document.body.appendChild(ta);
+    ta.focus();
     ta.select();
+    ta.setSelectionRange(0, text.length);
     const ok = document.execCommand('copy');
     ta.remove();
     return Boolean(ok);
   } catch (err) {
     return false;
   }
+}
+
+async function readClipboardSafe() {
+  try {
+    if (navigator.clipboard && typeof navigator.clipboard.readText === 'function') {
+      return await navigator.clipboard.readText();
+    }
+  } catch (err) { /* indisponível no WebView */ }
+  return null;
 }
 
 function isSessionDomAlive(sess) {
@@ -129,8 +147,8 @@ function ensureAiQuickAssistantStyles() {
       font-family: var(--font-ui, system-ui, sans-serif);
     }
     .ai-qa-sheet {
-      width: min(100%, 620px);
-      max-height: min(88dvh, 760px);
+      width: min(100%, 660px);
+      max-height: min(89dvh, 780px);
       display: flex;
       flex-direction: column;
       border-radius: var(--ui-radius-lg, 14px);
@@ -251,15 +269,18 @@ function ensureAiQuickAssistantStyles() {
     .ai-qa-tab {
       flex: 1;
       min-height: 38px;
-      padding: 6px 12px;
+      padding: 6px 8px;
       border-radius: var(--v3-radius-ctrl, 8px);
       border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
       background: var(--bg-app, #f5f1e8);
       color: var(--text-main, #1f2328);
       font-family: inherit;
-      font-size: 14px;
+      font-size: 13.5px;
       font-weight: 600;
       cursor: pointer;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
     .ai-qa-tab.is-active {
       background: var(--accent, #274c77);
@@ -333,6 +354,74 @@ function ensureAiQuickAssistantStyles() {
       padding: 9px 12px;
       line-height: 1.45;
       resize: vertical;
+    }
+    .ai-qa-textarea--mono {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 12.6px;
+      line-height: 1.45;
+    }
+    .ai-qa-code-out {
+      width: 100%;
+      min-height: 180px;
+      max-height: 320px;
+      box-sizing: border-box;
+      padding: 10px 11px;
+      border-radius: var(--v3-radius-ctrl, 8px);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.18));
+      background: var(--bg-app, #f5f1e8);
+      color: var(--text-main, #1f2328);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 12px;
+      line-height: 1.45;
+      resize: vertical;
+      white-space: pre;
+      overflow: auto;
+    }
+    .ai-qa-part-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .ai-qa-part-tag {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 8px;
+      border-radius: var(--v3-radius-tag, 6px);
+      background: var(--accent, #274c77);
+      color: var(--accent-text, #ffffff);
+      font-size: 11.5px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      text-transform: uppercase;
+    }
+    .ai-qa-ro-banner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      padding: 8px 11px;
+      border-radius: var(--v3-radius-ctrl, 8px);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
+      background: var(--accent-soft, rgba(39, 76, 119, 0.09));
+      color: var(--text-main, #1f2328);
+      font-size: 12.5px;
+      line-height: 1.4;
+    }
+    .ai-qa-check-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13.2px;
+      color: var(--text-main, #1f2328);
+      cursor: pointer;
+    }
+    .ai-qa-check-row input[type="checkbox"] {
+      width: 17px;
+      height: 17px;
+      flex-shrink: 0;
     }
     .ai-qa-row {
       display: flex;
@@ -620,7 +709,6 @@ function mountTranslationBadge(ctx, btn) {
   const rootEl = ctx && ctx.rootEl;
   if (!rootEl || !rootEl.isConnected) return;
 
-  // 1. Comentários: encaixa no cabeçalho do cartão ao lado do selo "Versículo" / "Capítulo"
   if (ctx.screenId === 'commentary') {
     const cmtHead = rootEl.querySelector('.cmt-entry-head');
     if (cmtHead) {
@@ -633,7 +721,6 @@ function mountTranslationBadge(ctx, btn) {
     }
   }
 
-  // 2. Dicionários: logo abaixo do título do verbete
   if (ctx.screenId === 'dictionary') {
     const dictHead = rootEl.querySelector('.dict-entry-header, .dct-entry-head');
     if (dictHead) {
@@ -647,7 +734,6 @@ function mountTranslationBadge(ctx, btn) {
     }
   }
 
-  // 3. Bíblias: no cabeçalho do capítulo
   if (ctx.screenId === 'bible') {
     const chapHead = rootEl.querySelector('.chapter-header');
     if (chapHead) {
@@ -661,7 +747,6 @@ function mountTranslationBadge(ctx, btn) {
     }
   }
 
-  // 4. Personagens: dentro da faixa de etiquetas da ficha
   if (ctx.screenId === 'people') {
     const badgesRow = rootEl.querySelector('.pt-badges-row');
     if (badgesRow) {
@@ -671,7 +756,6 @@ function mountTranslationBadge(ctx, btn) {
     }
   }
 
-  // 5. Linha do Tempo: dentro da faixa de etiquetas do evento
   if (ctx.screenId === 'timeline') {
     const evBadges = rootEl.querySelector('.ev-hero-badges');
     if (evBadges) {
@@ -681,7 +765,6 @@ function mountTranslationBadge(ctx, btn) {
     }
   }
 
-  // 6. Fotos: no topo da caixa de legenda
   if (ctx.screenId === 'photos') {
     const captionBox = rootEl.querySelector('.photo-caption-box');
     if (captionBox) {
@@ -695,7 +778,6 @@ function mountTranslationBadge(ctx, btn) {
     }
   }
 
-  // 7. Demais telas e modais: faixa discreta no topo do conteúdo
   const bar = document.createElement('div');
   bar.className = 'ai-tr-badge-bar';
   bar.setAttribute('data-ai-tr-badge-host', '1');
@@ -977,7 +1059,7 @@ export function openAiQuickAssistant({
   const screenCtx = detectActiveScreenContext(workspaceHint);
   const langPref = getSavedSourceLangPref();
 
-  let activeTab = initialTab === 'guide' || initialTab === 'translate'
+  let activeTab = (initialTab === 'guide' || initialTab === 'translate' || initialTab === 'maintenance')
     ? initialTab
     : (screenCtx.screenId === 'settings' ? 'guide' : 'translate');
 
@@ -998,6 +1080,20 @@ export function openAiQuickAssistant({
   let guideModel = '';
   let guideError = '';
   let guideAbort = null;
+
+  // Estado da aba Manutenção (3 partes — somente leitura)
+  let maintProblemText = '';
+  let maintIncludeAiTriage = true;
+  let maintIncludeBlueprint = false;
+  let maintInstructionText = '';
+  let maintOutputText = '';
+  let maintOutputOrigin = '';
+  let maintOutputModel = '';
+  let maintBusy = false;
+  let maintBusySource = '';
+  let maintProgressMsg = '';
+  let maintError = '';
+  let maintAbort = null;
 
   let destroyed = false;
 
@@ -1025,6 +1121,7 @@ export function openAiQuickAssistant({
     destroyed = true;
     if (trAbort) { try { trAbort.abort(); } catch (err) { /* noop */ } trAbort = null; }
     if (guideAbort) { try { guideAbort.abort(); } catch (err) { /* noop */ } guideAbort = null; }
+    if (maintAbort) { try { maintAbort.abort(); } catch (err) { /* noop */ } maintAbort = null; }
     unsubSession();
     window.removeEventListener('keydown', onKeyDown);
     overlay.remove();
@@ -1041,6 +1138,15 @@ export function openAiQuickAssistant({
   activeAssistantClose = close;
   window.addEventListener('keydown', onKeyDown);
 
+  function scrollToMaintenanceOutput() {
+    window.requestAnimationFrame(() => {
+      const part3 = overlay.querySelector('#qa-maint-part3');
+      if (part3 && typeof part3.scrollIntoView === 'function') {
+        part3.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    });
+  }
+
   async function refreshSavedMetadata() {
     try {
       const [curRes, listRes] = await Promise.all([
@@ -1050,7 +1156,7 @@ export function openAiQuickAssistant({
       if (destroyed) return;
       savedForCurrent = (curRes && curRes.saved) || null;
       allSavedList = Array.isArray(listRes) ? listRes : [];
-      render();
+      if (activeTab === 'translate') render();
     } catch (err) { /* noop */ }
   }
 
@@ -1137,6 +1243,147 @@ export function openAiQuickAssistant({
         : ((err && err.message) || 'Não foi possível consultar a IA agora.');
       render();
     }
+  }
+
+  async function handleBuildUserProblemReport() {
+    if (maintBusy || destroyed) return;
+    maintError = '';
+    maintBusy = true;
+    maintBusySource = 'problem';
+    maintProgressMsg = 'Coletando diagnóstico técnico da tela aberta (somente leitura)...';
+    maintAbort = new AbortController();
+    render();
+
+    try {
+      const res = await buildUserProblemReport({
+        problemDescription: maintProblemText,
+        workspaceHint,
+        includeBlueprint: maintIncludeBlueprint,
+        includeAiTriage: maintIncludeAiTriage,
+        signal: maintAbort.signal,
+        onProgress: (msg) => {
+          if (destroyed) return;
+          maintProgressMsg = msg || 'Coletando informações...';
+          render();
+        }
+      });
+      if (destroyed) return;
+      maintBusy = false;
+      maintBusySource = '';
+      maintProgressMsg = '';
+      maintAbort = null;
+      maintOutputText = (res && res.reportText) || '';
+      maintOutputOrigin = 'Relatório do problema (Parte 1)';
+      maintOutputModel = (res && res.modelId) || 'Coleta local';
+      render();
+      scrollToMaintenanceOutput();
+      notify('Relatório técnico pronto na Parte 3.');
+    } catch (err) {
+      if (destroyed) return;
+      maintBusy = false;
+      maintBusySource = '';
+      maintProgressMsg = '';
+      maintAbort = null;
+      maintError = (err && err.code === 'ABORTED')
+        ? 'Coleta cancelada.'
+        : ((err && err.message) || 'Falha ao montar relatório de diagnóstico.');
+      render();
+    }
+  }
+
+  async function handleExecuteAiInstruction() {
+    if (maintBusy || destroyed) return;
+    const cleanInstr = String(maintInstructionText || '').trim();
+    if (!cleanInstr) {
+      maintError = 'Cole na Parte 2 o comando ou a instrução enviada pela outra IA.';
+      render();
+      return;
+    }
+
+    maintError = '';
+    maintBusy = true;
+    maintBusySource = 'instruction';
+    maintProgressMsg = 'Executando inspeção solicitada pela outra IA (somente leitura)...';
+    maintAbort = new AbortController();
+    render();
+
+    try {
+      const res = await executeExternalAiInstruction({
+        instructionText: cleanInstr,
+        workspaceHint,
+        signal: maintAbort.signal,
+        onProgress: (msg) => {
+          if (destroyed) return;
+          maintProgressMsg = msg || 'Inspecionando aplicativo...';
+          render();
+        }
+      });
+      if (destroyed) return;
+      maintBusy = false;
+      maintBusySource = '';
+      maintProgressMsg = '';
+      maintAbort = null;
+      maintOutputText = (res && res.reportText) || '';
+      maintOutputOrigin = 'Resposta à outra IA (Parte 2)';
+      maintOutputModel = (res && res.modelId) || '';
+      render();
+      scrollToMaintenanceOutput();
+      notify('Informações coletadas e prontas na Parte 3.');
+    } catch (err) {
+      if (destroyed) return;
+      maintBusy = false;
+      maintBusySource = '';
+      maintProgressMsg = '';
+      maintAbort = null;
+      maintError = (err && err.code === 'ABORTED')
+        ? 'Inspeção cancelada.'
+        : ((err && err.message) || 'Falha ao executar instrução de manutenção.');
+      render();
+    }
+  }
+
+  async function handleQuickReadOnlyHealth() {
+    if (maintBusy || destroyed) return;
+    maintError = '';
+    maintBusy = true;
+    maintBusySource = 'quick';
+    maintProgressMsg = 'Verificando módulos internos em modo somente leitura...';
+    render();
+    try {
+      const res = await runReadOnlyHealthChecks();
+      if (destroyed) return;
+      maintBusy = false;
+      maintBusySource = '';
+      maintProgressMsg = '';
+      maintOutputText = redactSensitiveText([
+        '=== VERIFICAÇÃO DE INTEGRIDADE (SOMENTE LEITURA) ===',
+        `Resultado: ${res.passed}/${res.total} módulos OK • ${res.checkedAt}`,
+        '',
+        JSON.stringify(res.checks, null, 2)
+      ].join('\n'));
+      maintOutputOrigin = 'Verificação de integridade';
+      maintOutputModel = 'Somente leitura local';
+      render();
+      scrollToMaintenanceOutput();
+    } catch (err) {
+      if (destroyed) return;
+      maintBusy = false;
+      maintBusySource = '';
+      maintProgressMsg = '';
+      maintError = (err && err.message) || 'Falha na verificação de módulos.';
+      render();
+    }
+  }
+
+  function handleExportHiddenBlueprint() {
+    if (maintBusy || destroyed) return;
+    maintError = '';
+    maintOutputText = redactSensitiveText(formatAiBlueprintReport({ section: 'all' }));
+    maintOutputOrigin = 'Blueprint Técnico Oculto (Backup para IA)';
+    maintOutputModel = 'Código interno';
+    render();
+    scrollToMaintenanceOutput();
+    notify('Blueprint Técnico Oculto carregado na Parte 3.');
   }
 
   function buildTranslateTabHtml() {
@@ -1315,9 +1562,117 @@ export function openAiQuickAssistant({
     `;
   }
 
+  function buildMaintenanceTabHtml() {
+    const outLines = maintOutputText ? maintOutputText.split(/\r?\n/).length : 0;
+    const outChars = maintOutputText ? maintOutputText.length : 0;
+    const hasOut = Boolean(maintOutputText);
+
+    return `
+      <div class="ai-qa-ro-banner">
+        <span><strong>Modo 100% somente leitura:</strong> inspeciona esta tela e todo o app sem alterar dados, arquivos ou configurações.</span>
+        <span style="color:var(--accent);font-weight:700;">Chave API protegida</span>
+      </div>
+
+      ${maintProgressMsg ? `<div class="ai-qa-card ai-qa-card--accent"><div class="ai-qa-muted" style="color:var(--accent);font-weight:700;">${escapeHtml(maintProgressMsg)}</div></div>` : ''}
+      ${maintError ? `<div class="ai-qa-err">${escapeHtml(maintError)}</div>` : ''}
+
+      <!-- PARTE 1: RELATAR PROBLEMA DO USUÁRIO -->
+      <section class="ai-qa-card">
+        <div class="ai-qa-part-head">
+          <span class="ai-qa-card-title">Relatar problema nesta tela</span>
+          <span class="ai-qa-part-tag">Parte 1</span>
+        </div>
+        <div class="ai-qa-muted">
+          Descreva o problema que você viu em <strong>${escapeHtml(screenCtx.title || screenCtx.screenLabel)}</strong>. O app coleta automaticamente layout, DOM, estado, módulos e logs para você enviar para outra IA analisar.
+        </div>
+        <textarea
+          id="qa-maint-problem"
+          class="ai-qa-textarea"
+          placeholder="Ex.: O botão fica cortado no rodapé, o texto não traduziu ou o tema noturno ficou com fundo claro..."
+          ${maintBusy ? 'disabled' : ''}
+        >${escapeHtml(maintProblemText)}</textarea>
+        <label class="ai-qa-check-row">
+          <input type="checkbox" id="qa-maint-chk-triage" ${maintIncludeAiTriage ? 'checked' : ''} ${maintBusy ? 'disabled' : ''} />
+          <span>Incluir triagem preliminar da IA local${hasGeminiApiKey() ? '' : ' (requer chave configurada)'}</span>
+        </label>
+        <label class="ai-qa-check-row">
+          <input type="checkbox" id="qa-maint-chk-bp" ${maintIncludeBlueprint ? 'checked' : ''} ${maintBusy ? 'disabled' : ''} />
+          <span>Anexar Blueprint Técnico Oculto completo (arquitetura do app para chats longos)</span>
+        </label>
+        <div class="ai-qa-row">
+          <button type="button" class="ai-qa-btn ai-qa-btn--primary" id="qa-btn-maint-problem" ${maintBusy ? 'disabled' : ''}>
+            ${maintBusy && maintBusySource === 'problem' ? 'Coletando...' : 'Analisar e preparar relatório'}
+          </button>
+          ${maintBusy && maintBusySource === 'problem' ? '<button type="button" class="ai-qa-btn ai-qa-btn--danger" id="qa-btn-maint-stop">Cancelar</button>' : ''}
+        </div>
+      </section>
+
+      <!-- PARTE 2: RECEBER INSTRUÇÕES DE OUTRA IA -->
+      <section class="ai-qa-card">
+        <div class="ai-qa-part-head">
+          <span class="ai-qa-card-title">Instruções de outra IA</span>
+          <span class="ai-qa-part-tag">Parte 2</span>
+        </div>
+        <div class="ai-qa-muted">
+          Cole aqui o comando estruturado (<code>&lt;&lt;&lt;MAINT_CMD&gt;&gt;&gt;</code>) ou o pedido em texto livre enviado pela outra IA para coletar arquivos, regras CSS, DOM, estado, logs ou consultar bancos em modo somente leitura.
+        </div>
+        <textarea
+          id="qa-maint-instruction"
+          class="ai-qa-textarea ai-qa-textarea--mono"
+          placeholder="Cole aqui o comando ou instrução enviada pela outra IA..."
+          ${maintBusy ? 'disabled' : ''}
+        >${escapeHtml(maintInstructionText)}</textarea>
+        <div class="ai-qa-row">
+          <button type="button" class="ai-qa-btn ai-qa-btn--primary" id="qa-btn-maint-exec" ${maintBusy ? 'disabled' : ''}>
+            ${maintBusy && maintBusySource === 'instruction' ? 'Inspecionando...' : 'Executar inspeção'}
+          </button>
+          <button type="button" class="ai-qa-btn" id="qa-btn-maint-paste" ${maintBusy ? 'disabled' : ''}>Colar</button>
+          <button type="button" class="ai-qa-btn" id="qa-btn-maint-clear-instr" ${maintBusy || !maintInstructionText ? 'disabled' : ''}>Limpar</button>
+          ${maintBusy && maintBusySource === 'instruction' ? '<button type="button" class="ai-qa-btn ai-qa-btn--danger" id="qa-btn-maint-stop-2">Cancelar</button>' : ''}
+        </div>
+        <div class="ai-qa-row" style="padding-top:4px;border-top:1px solid var(--border);">
+          <button type="button" class="ai-qa-btn" id="qa-btn-maint-bp" ${maintBusy ? 'disabled' : ''} title="Carrega o Blueprint Técnico Oculto salvo no código na Parte 3">
+            Exportar Blueprint Oculto
+          </button>
+          <button type="button" class="ai-qa-btn" id="qa-btn-maint-health" ${maintBusy ? 'disabled' : ''} title="Executa checagem somente leitura de todos os módulos">
+            Verificar módulos
+          </button>
+        </div>
+      </section>
+
+      <!-- PARTE 3: ENTREGA DAS INFORMAÇÕES COLETADAS -->
+      <section class="ai-qa-card${hasOut ? ' ai-qa-card--accent' : ''}" id="qa-maint-part3">
+        <div class="ai-qa-part-head">
+          <span class="ai-qa-card-title">Entrega das informações</span>
+          <span class="ai-qa-part-tag">Parte 3</span>
+        </div>
+        <div class="ai-qa-muted">
+          ${hasOut
+            ? `<strong>${escapeHtml(maintOutputOrigin || 'Relatório pronto')}</strong>${maintOutputModel ? ` • ${escapeHtml(maintOutputModel)}` : ''} • ${outLines} linha(s) (${outChars.toLocaleString('pt-BR')} caracteres)`
+            : 'O relatório coletado pela Parte 1 ou pela Parte 2 aparecerá aqui pronto para copiar e enviar no chat.'}
+        </div>
+        <textarea
+          id="qa-maint-output"
+          class="ai-qa-code-out"
+          readonly
+          placeholder="Nenhuma coleta executada ainda..."
+        >${escapeHtml(maintOutputText)}</textarea>
+        <div class="ai-qa-row">
+          <button type="button" class="ai-qa-btn ai-qa-btn--primary" id="qa-btn-maint-copy" ${hasOut ? '' : 'disabled'}>Copiar tudo</button>
+          <button type="button" class="ai-qa-btn" id="qa-btn-maint-clear-out" ${hasOut ? '' : 'disabled'}>Limpar saída</button>
+        </div>
+      </section>
+    `;
+  }
+
   function render() {
     if (destroyed) return;
     const canOpenFull = typeof onOpenFullAi === 'function' && screenCtx.screenId !== 'gemini_ai';
+
+    let tabBodyHtml = '';
+    if (activeTab === 'guide') tabBodyHtml = buildGuideTabHtml();
+    else if (activeTab === 'maintenance') tabBodyHtml = buildMaintenanceTabHtml();
+    else tabBodyHtml = buildTranslateTabHtml();
 
     overlay.innerHTML = `
       <div class="ai-qa-sheet">
@@ -1340,10 +1695,11 @@ export function openAiQuickAssistant({
         <div class="ai-qa-tabs" role="tablist">
           <button type="button" class="ai-qa-tab${activeTab === 'translate' ? ' is-active' : ''}" data-qa-tab="translate">Traduzir (&rarr; PT-BR)</button>
           <button type="button" class="ai-qa-tab${activeTab === 'guide' ? ' is-active' : ''}" data-qa-tab="guide">Ajuda desta tela</button>
+          <button type="button" class="ai-qa-tab${activeTab === 'maintenance' ? ' is-active' : ''}" data-qa-tab="maintenance">Manutenção</button>
         </div>
 
         <div class="ai-qa-body" id="qa-body">
-          ${activeTab === 'translate' ? buildTranslateTabHtml() : buildGuideTabHtml()}
+          ${tabBodyHtml}
         </div>
       </div>
     `;
@@ -1373,13 +1729,14 @@ export function openAiQuickAssistant({
     overlay.querySelectorAll('[data-qa-tab]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const next = btn.getAttribute('data-qa-tab');
-        if (next === 'translate' || next === 'guide') {
+        if (next === 'translate' || next === 'guide' || next === 'maintenance') {
           activeTab = next;
           render();
         }
       });
     });
 
+    // Eventos da aba Traduzir
     overlay.querySelector('#qa-source-lang')?.addEventListener('change', (ev) => {
       sourceLang = ev.target.value || 'auto';
       saveSourceLangPref(sourceLang, customLang);
@@ -1461,6 +1818,7 @@ export function openAiQuickAssistant({
       });
     });
 
+    // Eventos da aba Ajuda desta tela
     overlay.querySelectorAll('[data-qa-preset]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const pid = btn.getAttribute('data-qa-preset') || '';
@@ -1493,6 +1851,79 @@ export function openAiQuickAssistant({
       if (!guideAnswer) return;
       const ok = await copyTextSafe(guideAnswer);
       notify(ok ? 'Resposta copiada.' : 'Não foi possível copiar.');
+    });
+
+    // Eventos da aba Manutenção (Partes 1, 2 e 3)
+    const maintProbInp = overlay.querySelector('#qa-maint-problem');
+    maintProbInp?.addEventListener('input', () => {
+      maintProblemText = maintProbInp.value || '';
+    });
+
+    overlay.querySelector('#qa-maint-chk-triage')?.addEventListener('change', (ev) => {
+      maintIncludeAiTriage = Boolean(ev.target.checked);
+    });
+
+    overlay.querySelector('#qa-maint-chk-bp')?.addEventListener('change', (ev) => {
+      maintIncludeBlueprint = Boolean(ev.target.checked);
+    });
+
+    overlay.querySelector('#qa-btn-maint-problem')?.addEventListener('click', () => {
+      handleBuildUserProblemReport();
+    });
+
+    const maintInstrInp = overlay.querySelector('#qa-maint-instruction');
+    maintInstrInp?.addEventListener('input', () => {
+      maintInstructionText = maintInstrInp.value || '';
+      const clearInstrBtn = overlay.querySelector('#qa-btn-maint-clear-instr');
+      if (clearInstrBtn) clearInstrBtn.disabled = !maintInstructionText.length;
+    });
+
+    overlay.querySelector('#qa-btn-maint-exec')?.addEventListener('click', () => {
+      handleExecuteAiInstruction();
+    });
+
+    overlay.querySelector('#qa-btn-maint-paste')?.addEventListener('click', async () => {
+      const text = await readClipboardSafe();
+      if (text !== null) {
+        maintInstructionText = text;
+        render();
+        notify(text ? 'Instrução colada na Parte 2.' : 'Área de transferência vazia.');
+      } else {
+        maintInstrInp?.focus();
+        notify('Toque e segure no campo da Parte 2 para colar.');
+      }
+    });
+
+    overlay.querySelector('#qa-btn-maint-clear-instr')?.addEventListener('click', () => {
+      maintInstructionText = '';
+      render();
+    });
+
+    const stopMaint = () => {
+      if (maintAbort) { try { maintAbort.abort(); } catch (err) { /* noop */ } }
+    };
+    overlay.querySelector('#qa-btn-maint-stop')?.addEventListener('click', stopMaint);
+    overlay.querySelector('#qa-btn-maint-stop-2')?.addEventListener('click', stopMaint);
+
+    overlay.querySelector('#qa-btn-maint-bp')?.addEventListener('click', () => {
+      handleExportHiddenBlueprint();
+    });
+
+    overlay.querySelector('#qa-btn-maint-health')?.addEventListener('click', () => {
+      handleQuickReadOnlyHealth();
+    });
+
+    overlay.querySelector('#qa-btn-maint-copy')?.addEventListener('click', async () => {
+      if (!maintOutputText) return;
+      const ok = await copyTextSafe(maintOutputText);
+      notify(ok ? 'Informações copiadas! Agora é só colar no chat.' : 'Selecione o texto na Parte 3 para copiar.');
+    });
+
+    overlay.querySelector('#qa-btn-maint-clear-out')?.addEventListener('click', () => {
+      maintOutputText = '';
+      maintOutputOrigin = '';
+      maintOutputModel = '';
+      render();
     });
   }
 
