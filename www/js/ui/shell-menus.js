@@ -334,6 +334,7 @@ export function openViewsDropdown({
   onOpenExegesis,
   onOpenMaps,
   onOpenTimeline,
+  onOpenPeople,
   onOpenVisualStudio,
   onOpenGeminiAi,
   onOpenUnifiedSearch,
@@ -363,6 +364,7 @@ export function openViewsDropdown({
       ${typeof onOpenExegesis === 'function' ? menuItem('exegesis', 'Exegese', 'exegesis', currentWs === 'exegesis') : ''}
       ${menuItem('maps', 'Mapas e Atlas', 'maps', currentWs === 'maps' || currentWs === 'photos')}
       ${typeof onOpenTimeline === 'function' ? menuItem('timeline', 'Linha do Tempo', 'timeline', currentWs === 'timeline') : ''}
+      ${typeof onOpenPeople === 'function' ? menuItem('people', 'Personagens', 'people', currentWs === 'people') : ''}
       ${typeof onOpenVisualStudio === 'function' ? menuItem('visual-studio', 'Estúdio Visual', 'visualStudio', currentWs === 'visual_studio') : ''}
       ${typeof onOpenGeminiAi === 'function' ? menuItem('gemini-ai', 'IA Gemini', 'geminiAi', currentWs === 'gemini_ai') : ''}
       ${menuItem('unified-search', 'Pesquisa Unificada', 'search', currentWs === 'search')}
@@ -385,6 +387,7 @@ export function openViewsDropdown({
     else if (act === 'exegesis' && typeof onOpenExegesis === 'function') onOpenExegesis();
     else if (act === 'maps' && typeof onOpenMaps === 'function') onOpenMaps();
     else if (act === 'timeline' && typeof onOpenTimeline === 'function') onOpenTimeline();
+    else if (act === 'people' && typeof onOpenPeople === 'function') onOpenPeople();
     else if (act === 'visual-studio' && typeof onOpenVisualStudio === 'function') onOpenVisualStudio();
     else if (act === 'gemini-ai' && typeof onOpenGeminiAi === 'function') onOpenGeminiAi();
     else if (act === 'unified-search') {
