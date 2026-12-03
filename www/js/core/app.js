@@ -27,6 +27,7 @@ import { clearUnifiedDictSearchCache } from '../formats/dictionary-search.js';
 import { clearCommentarySearchCache } from '../formats/commentary-search.js';
 import { clearMapServiceCache } from '../formats/map-service.js';
 import { clearAnalyticsCache } from '../formats/analytics-service.js';
+import { getLibraryStatsSnapshot } from '../formats/library-service.js';
 import {
   ensureBiblePlacesLoaded,
   findPlaceByName,
@@ -90,6 +91,11 @@ import {
   getDictionaryViewState,
   openActiveDictionaryTerms
 } from '../ui/dictionary-view.js';
+import {
+  openLibraryModal,
+  closeLibraryModal,
+  ensureLibraryStyles
+} from '../ui/library-modal.js';
 import {
   openUnifiedSearchModal,
   closeUnifiedSearchModal,
@@ -312,6 +318,7 @@ function saveCurrentReaderScroll() {
 
 function closeAllDockedWorkspaces({ keep = '' } = {}) {
   closeAiQuickAssistant();
+  if (keep !== 'library') closeLibraryModal();
   if (keep !== 'exegesis') closeExegesisModal();
   if (keep !== 'maps') closeMapViewerModal();
   if (keep !== 'photos') closePhotoViewerModal();
@@ -592,6 +599,22 @@ async function openEventsForPlaceTarget({ placeName = '', lat = null, lng = null
     showToast(`Nenhum evento específico encontrado para "${cleanName}"; abrindo linha do tempo.`);
   }
   openEventsDialog({ initialMode: 'timeline', restoreMemory: true });
+}
+
+function openLibraryDialog({ restoreMemory = true } = {}) {
+  saveCurrentReaderScroll();
+  closeShellPopover();
+  closeWordActionPopover();
+  closeAllDockedWorkspaces({ keep: 'library' });
+
+  markActiveWorkspace('library');
+  syncModeChrome();
+
+  openLibraryModal({
+    docked: true,
+    restoreMemory,
+    onToast: showToast
+  });
 }
 
 function openExegesisDialog({
@@ -2195,6 +2218,7 @@ function bindShellEvents() {
       onSelectMode: (mode) => {
         enterReaderWorkspace(mode, { resetScroll: false });
       },
+      onOpenLibrary: () => openLibraryDialog({ restoreMemory: true }),
       onOpenExegesis: () => openExegesisDialog({ restoreMemory: true }),
       onOpenMaps: () => openMapsDialog(null, null, { restoreMemory: true }),
       onOpenTimeline: () => openEventsDialog({ restoreMemory: true }),
@@ -2517,7 +2541,9 @@ async function restoreInitialWorkspace() {
 
   await renderActiveMode({ resetScroll: false });
 
-  if (savedWs === 'exegesis') {
+  if (savedWs === 'library') {
+    openLibraryDialog({ restoreMemory: true });
+  } else if (savedWs === 'exegesis') {
     openExegesisDialog({ restoreMemory: true });
   } else if (savedWs === 'maps') {
     openMapsDialog(null, null, { restoreMemory: true });
@@ -2541,6 +2567,7 @@ async function restoreInitialWorkspace() {
 
 async function bootstrap() {
   applyVisualPrefs(store.getPrefs());
+  ensureLibraryStyles();
   ensurePeopleStyles();
   ensureEventsStyles();
   ensureXrefStyles();
@@ -2565,6 +2592,7 @@ async function bootstrap() {
 
   registerGeminiAppBridge({
     navigateToBible: (parsed) => navigateToBibleReference(parsed, { recordHistory: true }),
+    openLibrary: (opts) => openLibraryDialog(opts || {}),
     openExegesis: (opts) => openExegesisDialog(opts || {}),
     openMaps: (markerInfo, initialPlace, opts) => openMapsDialog(markerInfo, initialPlace, opts || {}),
     openPhotos: (opts) => openPhotosDialog(opts || {}),
@@ -2590,6 +2618,7 @@ async function bootstrap() {
     const placesInfo = getBiblePlacesStats();
     const geoInfo = getGeoLayersStats();
     const aerialInfo = getAerialPhotosStats();
+    const libraryInfo = getLibraryStatsSnapshot();
 
     const placesLabel = placesInfo.loaded
       ? `OpenBible v3 + Theographic (${placesInfo.totalPlaces} locais em ${placesInfo.chapterCount} caps. • conf:${placesInfo.withConfidence || 0}, alt:${placesInfo.withCandidates || 0}, sítios:${placesInfo.withModernName || 0})`
@@ -2618,6 +2647,9 @@ async function bootstrap() {
     const xrefLabel = xrefInfo.loaded
       ? `OpenBible.info (${xrefInfo.totalLinks} refs em ${xrefInfo.totalVerses} vers.)`
       : 'Não carregado';
+    const libraryLabel = libraryInfo.loaded
+      ? `${libraryInfo.totalBooks} livro(s) (${libraryInfo.pdfCount} PDF, ${libraryInfo.epubCount} EPUB, ${libraryInfo.groupsCount} grupos)`
+      : 'Não aberta nesta sessão';
 
     return {
       'Ambiente nativo': nativeBridge.isNative() ? 'Android (Capacitor)' : 'Navegador Web',
@@ -2625,6 +2657,7 @@ async function bootstrap() {
       'Tela ativa': currentWorkspace,
       'Modo leitor': store.getActiveMode(),
       'Módulos carregados': `${store.getBibles().length} Bíblia(s), ${store.getCommentaries().length} Comentário(s), ${store.getDictionaries().length} Dicionário(s)`,
+      'Biblioteca PDF/EPUB': libraryLabel,
       'Base de locais': placesLabel,
       'Camadas GeoJSON': geoLabel,
       'Fotos aéreas 1925': aerialLabel,
