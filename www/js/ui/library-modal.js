@@ -7,6 +7,8 @@ import {
   isLibraryReaderAvailable,
   getLibraryPrefs,
   updateLibraryPrefs,
+  buildGroupTree,
+  splitGroupBreadcrumbs,
   getLibraryStorageRoots,
   listLibraryDirectory,
   importMoonReaderBackup,
@@ -121,6 +123,16 @@ export async function openLibraryModal({
     return 'shelf';
   };
 
+  const resolveShowAllSubgroups = () => {
+    if (hasNewRev && typeof savedMem.showAllSubgroups === 'boolean') {
+      return savedMem.showAllSubgroups;
+    }
+    if (typeof libPrefs.showAllSubgroups === 'boolean') {
+      return libPrefs.showAllSubgroups;
+    }
+    return false;
+  };
+
   const state = {
     tab: (hasNewRev && typeof savedMem.tab === 'string' && savedMem.tab) ? savedMem.tab : 'all',
     categoryPath: (hasNewRev && typeof savedMem.categoryPath === 'string') ? savedMem.categoryPath : '',
@@ -132,6 +144,9 @@ export async function openLibraryModal({
     includeSubgroups: (hasNewRev && typeof savedMem.includeSubgroups === 'boolean')
       ? savedMem.includeSubgroups
       : (libPrefs.includeSubgroups !== false),
+    showAllSubgroups: resolveShowAllSubgroups(),
+    expandedNavGroups: new Set(),
+    collapsedNavGroups: new Set(),
     format: (hasNewRev && typeof savedMem.format === 'string' && savedMem.format)
       ? savedMem.format
       : (libPrefs.formatFilter || 'all'),
@@ -159,6 +174,17 @@ export async function openLibraryModal({
     pendingRestoreScroll: hasNewRev ? (Number(savedMem.scrollTop) || 0) : 0
   };
 
+  function expandAncestorsForPath(catPath) {
+    if (!catPath) return;
+    const crumbs = splitGroupBreadcrumbs(catPath);
+    for (let i = 0; i < crumbs.length - 1; i++) {
+      state.expandedNavGroups.add(crumbs[i].path);
+      state.collapsedNavGroups.delete(crumbs[i].path);
+    }
+  }
+
+  expandAncestorsForPath(state.categoryPath);
+
   function persistState(extra = {}) {
     patchWorkspaceState('library', {
       uiRev: UI_REV,
@@ -170,6 +196,7 @@ export async function openLibraryModal({
       folderPath: state.folderPath,
       rating: state.rating,
       includeSubgroups: state.includeSubgroups,
+      showAllSubgroups: state.showAllSubgroups,
       format: state.format,
       sortBy: state.sortBy,
       viewMode: state.viewMode,
@@ -437,12 +464,30 @@ export async function openLibraryModal({
   }
 
   // ==========================================================================
-  // MENU SUSPENSO EM DUAS COLUNAS (TODOS OS LIVROS ▾ — ESTILO IMAGEM 5)
+  // MENU SUSPENSO EM DUAS COLUNAS (TODOS OS LIVROS ▾)
   // ==========================================================================
 
   function getMenuAnchorTop() {
     const rect = topbarEl ? topbarEl.getBoundingClientRect() : null;
     return Math.max(54, Math.round(rect ? rect.bottom + 4 : 108));
+  }
+
+  function isGroupExpanded(groupPath) {
+    if (state.showAllSubgroups) {
+      return !state.collapsedNavGroups.has(groupPath);
+    }
+    return state.expandedNavGroups.has(groupPath);
+  }
+
+  function toggleGroupExpansion(groupPath) {
+    if (!groupPath) return;
+    if (state.showAllSubgroups) {
+      if (state.collapsedNavGroups.has(groupPath)) state.collapsedNavGroups.delete(groupPath);
+      else state.collapsedNavGroups.add(groupPath);
+    } else {
+      if (state.expandedNavGroups.has(groupPath)) state.expandedNavGroups.delete(groupPath);
+      else state.expandedNavGroups.add(groupPath);
+    }
   }
 
   async function selectNavSection(sectionId) {
@@ -474,11 +519,166 @@ export async function openLibraryModal({
     }
   }
 
-  function renderNavDropdown() {
+  function buildFavoritesTreeRowsHtml(groups, filterNorm) {
+    if (!groups.length) {
+      return `
+        <div style="padding:16px 14px;font-size:13px;color:var(--text-muted);line-height:1.5;">
+          Nenhum grupo/subgrupo encontrado ainda.<br/><br/>
+          Se você importou antes desta atualização, abra o menu <strong>⋮ → Importar Backup Moon+</strong> com a opção <em>Substituir catálogo atual</em> marcada para trazer os seus grupos reais (Favoritos).
+        </div>
+      `;
+    }
+
+    // Quando o usuário digita no campo "Filtrar lista...", busca em todos os grupos e subgrupos
+    if (filterNorm) {
+      const filtered = groups.filter((g) => normalizeText(g.path).includes(filterNorm));
+      if (!filtered.length) {
+        return '<div style="padding:14px;font-size:13px;color:var(--text-muted);">Nenhum grupo ou subgrupo encontrado para esse filtro.</div>';
+      }
+      return filtered.map((g) => {
+        const isAct = state.categoryPath === g.path;
+        return `
+          <div class="lib-dd-right-row${isAct ? ' is-active' : ''}">
+            <button type="button" class="lib-dd-right-btn" data-dd-group="${escapeHtml(g.path)}">
+              <span class="lib-dd-right-label">${escapeHtml(g.path)}</span>
+              <span class="lib-dd-right-count">${g.totalCount}</span>
+            </button>
+            <button type="button" class="lib-dd-right-manage" data-dd-manage-group="${escapeHtml(g.path)}" title="Gerenciar grupo" aria-label="Gerenciar grupo">
+              ${renderUiIcon('more', { size: 15 })}
+            </button>
+          </div>
+        `;
+      }).join('');
+    }
+
+    // Visualização hierárquica (grupos principais -> clique expande subgrupos)
+    const { roots } = buildGroupTree(groups);
+    const parts = [];
+
+    const renderNode = (node, depth) => {
+      const hasKids = Array.isArray(node.children) && node.children.length > 0;
+      const expanded = hasKids && isGroupExpanded(node.path);
+      const isAct = state.categoryPath === node.path;
+      const isChild = depth > 0;
+      const padLeft = 12 + (depth * 18);
+      const rowClasses = [
+        'lib-dd-right-row',
+        isChild ? 'lib-dd-right-row--child' : '',
+        isAct ? 'is-active' : ''
+      ].filter(Boolean).join(' ');
+
+      if (hasKids && state.showAllSubgroups) {
+        // Modo "Todos os subgrupos visíveis": seta recolhe/expande, nome abre o grupo diretamente
+        const caretMargin = Math.max(4, padLeft - 6);
+        parts.push(`
+          <div class="${rowClasses}">
+            <button
+              type="button"
+              class="lib-dd-caret"
+              data-dd-expand-group="${escapeHtml(node.path)}"
+              style="border:0;background:transparent;cursor:pointer;width:26px;height:38px;margin-left:${caretMargin}px;padding:0;flex-shrink:0;"
+              title="${expanded ? 'Ocultar subgrupos' : 'Mostrar subgrupos'}"
+              aria-label="${expanded ? 'Ocultar subgrupos' : 'Mostrar subgrupos'}"
+            >${expanded ? '&#9662;' : '&#9656;'}</button>
+            <button
+              type="button"
+              class="lib-dd-right-btn"
+              style="padding-left:2px;"
+              data-dd-group="${escapeHtml(node.path)}"
+              title="${escapeHtml(node.path)}"
+            >
+              <span class="lib-dd-right-label">${escapeHtml(node.name)}</span>
+              <span class="lib-dd-right-count">${node.totalCount}</span>
+            </button>
+            <button type="button" class="lib-dd-right-manage" data-dd-manage-group="${escapeHtml(node.path)}" title="Gerenciar grupo" aria-label="Gerenciar grupo">
+              ${renderUiIcon('more', { size: 15 })}
+            </button>
+          </div>
+        `);
+      } else if (hasKids) {
+        // Modo padrão (subgrupos ocultos): tocar no grupo expande/recolhe seus subgrupos
+        parts.push(`
+          <div class="${rowClasses}">
+            <button
+              type="button"
+              class="lib-dd-right-btn"
+              style="padding-left:${padLeft}px;"
+              data-dd-expand-group="${escapeHtml(node.path)}"
+              title="Toque para ${expanded ? 'ocultar' : 'ver'} subgrupos de ${escapeHtml(node.name)}"
+            >
+              <span class="lib-dd-label-wrap">
+                <span class="lib-dd-caret" aria-hidden="true">${expanded ? '&#9662;' : '&#9656;'}</span>
+                <span class="lib-dd-right-label">${escapeHtml(node.name)}</span>
+              </span>
+              <span class="lib-dd-right-count">${node.totalCount}</span>
+            </button>
+            <button type="button" class="lib-dd-right-manage" data-dd-manage-group="${escapeHtml(node.path)}" title="Gerenciar grupo" aria-label="Gerenciar grupo">
+              ${renderUiIcon('more', { size: 15 })}
+            </button>
+          </div>
+        `);
+      } else {
+        // Grupo ou subgrupo final (sem filhos): abre os livros diretamente
+        parts.push(`
+          <div class="${rowClasses}">
+            <button
+              type="button"
+              class="lib-dd-right-btn"
+              style="padding-left:${padLeft}px;"
+              data-dd-group="${escapeHtml(node.path)}"
+              title="${escapeHtml(node.path)}"
+            >
+              <span class="lib-dd-label-wrap">
+                <span class="lib-dd-caret lib-dd-caret--leaf" aria-hidden="true">&bull;</span>
+                <span class="lib-dd-right-label">${escapeHtml(node.name)}</span>
+              </span>
+              <span class="lib-dd-right-count">${node.totalCount}</span>
+            </button>
+            <button type="button" class="lib-dd-right-manage" data-dd-manage-group="${escapeHtml(node.path)}" title="Gerenciar grupo" aria-label="Gerenciar grupo">
+              ${renderUiIcon('more', { size: 15 })}
+            </button>
+          </div>
+        `);
+      }
+
+      if (hasKids && expanded) {
+        // No modo retrátil, oferece linha direta para abrir todos os livros do grupo pai
+        if (!state.showAllSubgroups) {
+          parts.push(`
+            <div class="lib-dd-right-row lib-dd-right-row--viewall${isAct ? ' is-active' : ''}">
+              <button
+                type="button"
+                class="lib-dd-right-btn lib-dd-right-btn--viewall"
+                style="padding-left:${padLeft + 20}px;"
+                data-dd-group="${escapeHtml(node.path)}"
+              >
+                <span class="lib-dd-right-label">Ver todos em ${escapeHtml(node.name)}</span>
+                <span class="lib-dd-right-count">${node.totalCount}</span>
+              </button>
+            </div>
+          `);
+        }
+
+        for (const child of node.children) {
+          renderNode(child, depth + 1);
+        }
+      }
+    };
+
+    for (const root of roots) {
+      renderNode(root, 0);
+    }
+
+    return parts.join('');
+  }
+
+  function renderNavDropdown({ preserveScrollTop = null } = {}) {
     if (!menuHostEl) return;
     const topPx = getMenuAnchorTop();
     const s = state.summary || { totalBooks: 0, groups: [] };
     const filterNorm = normalizeText(state.navRightFilter);
+    const groups = Array.isArray(s.groups) ? s.groups : [];
+    const hasAnySubgroup = groups.some((g) => g && Number(g.depth) > 0);
 
     const leftSections = [
       { id: 'all', label: 'Todos os livros', hasArrow: false },
@@ -492,36 +692,7 @@ export async function openLibraryModal({
 
     let rightRowsHtml = '';
     if (state.navSection === 'favorites') {
-      const groups = Array.isArray(s.groups) ? s.groups : [];
-      const filtered = filterNorm
-        ? groups.filter((g) => normalizeText(g.path).includes(filterNorm))
-        : groups;
-
-      if (!groups.length) {
-        rightRowsHtml = `
-          <div style="padding:16px 14px;font-size:13px;color:var(--text-muted);line-height:1.5;">
-            Nenhum grupo/subgrupo encontrado ainda.<br/><br/>
-            Se você importou antes desta atualização, abra o menu <strong>⋮ → Importar Backup Moon+</strong> com a opção <em>Substituir catálogo atual</em> marcada para trazer os seus grupos reais (Favoritos).
-          </div>
-        `;
-      } else if (!filtered.length) {
-        rightRowsHtml = '<div style="padding:14px;font-size:13px;color:var(--text-muted);">Nenhum grupo encontrado para esse filtro.</div>';
-      } else {
-        rightRowsHtml = filtered.map((g) => {
-          const isAct = state.categoryPath === g.path;
-          return `
-            <div class="lib-dd-right-row${isAct ? ' is-active' : ''}">
-              <button type="button" class="lib-dd-right-btn" data-dd-group="${escapeHtml(g.path)}">
-                <span class="lib-dd-right-label">${escapeHtml(g.path)}</span>
-                <span class="lib-dd-right-count">${g.totalCount}</span>
-              </button>
-              <button type="button" class="lib-dd-right-manage" data-dd-manage-group="${escapeHtml(g.path)}" title="Gerenciar grupo" aria-label="Gerenciar grupo">
-                ${renderUiIcon('more', { size: 15 })}
-              </button>
-            </div>
-          `;
-        }).join('');
-      }
+      rightRowsHtml = buildFavoritesTreeRowsHtml(groups, filterNorm);
     } else if (state.facetLoading) {
       rightRowsHtml = '<div style="padding:16px 14px;font-size:13px;color:var(--text-muted);">Carregando lista...</div>';
     } else {
@@ -552,6 +723,24 @@ export async function openLibraryModal({
       }
     }
 
+    const favSubbarHtml = (state.navSection === 'favorites' && hasAnySubgroup)
+      ? `
+        <div class="lib-dd-subbar">
+          <span class="lib-dd-subbar-hint">
+            ${state.showAllSubgroups ? 'Todos os subgrupos visíveis' : 'Toque no grupo p/ subgrupos'}
+          </span>
+          <button
+            type="button"
+            class="lib-dd-toggle-all${state.showAllSubgroups ? ' is-active' : ''}"
+            id="lib-dd-toggle-all-subgroups"
+            title="${state.showAllSubgroups ? 'Ocultar todos os subgrupos' : 'Mostrar todos os subgrupos'}"
+          >
+            ${state.showAllSubgroups ? '&#9662; Subgrupos: Visíveis' : '&#9656; Subgrupos: Ocultos'}
+          </button>
+        </div>
+      `
+      : '';
+
     menuHostEl.innerHTML = `
       <div class="lib-menu-backdrop" id="lib-menu-backdrop"></div>
       <div class="lib-dropdown-panel" style="top:${topPx}px;left:8px;">
@@ -581,12 +770,18 @@ export async function openLibraryModal({
             />
             ${state.navSection === 'favorites' ? '<button type="button" class="lib-btn lib-btn--sm" id="lib-dd-new-group">+ Novo</button>' : ''}
           </div>
+          ${favSubbarHtml}
           <div class="lib-dd-right-list" id="lib-dd-right-list">
             ${rightRowsHtml}
           </div>
         </div>
       </div>
     `;
+
+    const rightListEl = menuHostEl.querySelector('#lib-dd-right-list');
+    if (rightListEl && typeof preserveScrollTop === 'number' && preserveScrollTop > 0) {
+      rightListEl.scrollTop = preserveScrollTop;
+    }
 
     menuHostEl.querySelector('#lib-menu-backdrop')?.addEventListener('click', closeMenus);
 
@@ -621,11 +816,31 @@ export async function openLibraryModal({
       openCreateGroupDialog(state.categoryPath || '');
     });
 
+    menuHostEl.querySelector('#lib-dd-toggle-all-subgroups')?.addEventListener('click', () => {
+      state.showAllSubgroups = !state.showAllSubgroups;
+      state.expandedNavGroups.clear();
+      state.collapsedNavGroups.clear();
+      updateLibraryPrefs({ showAllSubgroups: state.showAllSubgroups });
+      persistState();
+      renderNavDropdown({ preserveScrollTop: 0 });
+    });
+
+    menuHostEl.querySelectorAll('[data-dd-expand-group]').forEach((btn) => {
+      btn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        const gp = btn.getAttribute('data-dd-expand-group') || '';
+        const prevScroll = rightListEl ? rightListEl.scrollTop : 0;
+        toggleGroupExpansion(gp);
+        renderNavDropdown({ preserveScrollTop: prevScroll });
+      });
+    });
+
     menuHostEl.querySelectorAll('[data-dd-group]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const gp = btn.getAttribute('data-dd-group') || '';
         clearPrimaryScope();
         state.categoryPath = gp;
+        expandAncestorsForPath(gp);
         persistState({ scrollTop: 0 });
         closeMenus();
         loadBooks({ append: false, resetScroll: true });
@@ -1220,6 +1435,8 @@ export async function openLibraryModal({
           `${res.groupsCount} grupos/subgrupos e ${res.pinnedCount} fixados.`
         );
         clearPrimaryScope();
+        state.expandedNavGroups.clear();
+        state.collapsedNavGroups.clear();
         await refreshAll({ keepScroll: false, forceSummary: true });
       } catch (err) {
         busy = false;
@@ -1515,6 +1732,8 @@ export async function openLibraryModal({
         }
         await clearLibraryCatalog();
         clearPrimaryScope();
+        state.expandedNavGroups.clear();
+        state.collapsedNavGroups.clear();
         closeDialog();
         onToast('Catálogo da biblioteca limpo (arquivos originais preservados).');
         await refreshAll({ keepScroll: false, forceSummary: true });
@@ -1579,6 +1798,7 @@ export async function openLibraryModal({
       if (res && res.ok) {
         clearPrimaryScope();
         state.categoryPath = res.path;
+        expandAncestorsForPath(res.path);
         persistState({ scrollTop: 0 });
         onToast(`Grupo "${res.path}" criado.`);
         await refreshAll({ keepScroll: false, forceSummary: true });
@@ -1640,6 +1860,7 @@ export async function openLibraryModal({
       if (res && res.ok) {
         if (state.categoryPath === groupPath || state.categoryPath.startsWith(`${groupPath}/`)) {
           state.categoryPath = res.newPath + state.categoryPath.slice(groupPath.length);
+          expandAncestorsForPath(state.categoryPath);
         }
         onToast(`Grupo atualizado para "${res.newPath}".`);
         await refreshAll({ keepScroll: true, forceSummary: true });
