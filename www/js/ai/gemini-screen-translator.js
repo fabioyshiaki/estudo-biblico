@@ -28,7 +28,7 @@ const SKIP_SELECTOR = [
   'script', 'style', 'noscript', 'svg', 'canvas', 'iframe',
   'input', 'textarea', 'select', 'option', 'code', 'pre',
   '[data-ai-no-translate="1"]',
-  '.ai-qa-overlay', '.ai-tr-floatbar',
+  '.ai-qa-overlay', '.ai-tr-floatbar', '.ai-tr-badge-bar', '.ai-tr-avail-badge',
   '.cmt-context-bar', '.cmt-sections-strip', '.cmt-entry-head', '.cmt-scope-badge',
   '.dct-toolbar', '.dct-opts-panel', '.dct-filter-pill', '.dict-entry-mod', '.dct-entry-source',
   '.chapter-header',
@@ -55,9 +55,21 @@ let dbPromise = null;
 let activeSession = null;
 const sessionListeners = new Set();
 
+// Índice rápido em memória das traduções salvas para exibir etiquetas sem atraso
+let savedIndexMap = new Map();
+let savedIndexLoaded = false;
+let savedIndexLoadPromise = null;
+const savedIndexListeners = new Set();
+
 function notifySessionListeners() {
   for (const fn of sessionListeners) {
     try { fn(activeSession); } catch (err) { /* noop */ }
+  }
+}
+
+function notifySavedIndexListeners() {
+  for (const fn of savedIndexListeners) {
+    try { fn(savedIndexMap); } catch (err) { /* noop */ }
   }
 }
 
@@ -65,6 +77,12 @@ export function subscribeTranslationSession(fn) {
   if (typeof fn !== 'function') return () => {};
   sessionListeners.add(fn);
   return () => sessionListeners.delete(fn);
+}
+
+export function subscribeSavedTranslationsIndex(fn) {
+  if (typeof fn !== 'function') return () => {};
+  savedIndexListeners.add(fn);
+  return () => savedIndexListeners.delete(fn);
 }
 
 export function getActiveTranslationSession() {
@@ -106,6 +124,14 @@ export function getSourceLanguageLabel(langId, customLang = '') {
   return found ? found.label : 'Detectar automaticamente';
 }
 
+function normalizeMatchWord(str) {
+  return String(str || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
 function hashStringDual(str) {
   let h1 = 0x811c9dc5;
   let h2 = 0x9e3779b9;
@@ -118,6 +144,49 @@ function hashStringDual(str) {
     h2 = Math.imul(h2, 0x85ebca6b);
   }
   return `${(h1 >>> 0).toString(36)}_${(h2 >>> 0).toString(36)}`;
+}
+
+function extractRecordSummary(rec) {
+  if (!rec || !rec.key) return null;
+  let screenId = String(rec.screenId || '');
+  let modulePath = String(rec.modulePath || '');
+  let book = Number(rec.book) || 0;
+  let chapter = Number(rec.chapter) || 0;
+  let verse = Number(rec.verse) || 0;
+  let entryWord = String(rec.entryWord || '').trim();
+
+  // Compatibilidade com traduções salvas antes dos metadados explícitos
+  const keyParts = String(rec.key).split('::');
+  if (!screenId && keyParts.length >= 1) {
+    screenId = keyParts[0];
+  }
+  if (!modulePath && (screenId === 'bible' || screenId === 'commentary' || screenId === 'dictionary')) {
+    if (keyParts.length >= 3) {
+      modulePath = keyParts[1] || '';
+    }
+  }
+  if (screenId === 'bible' && (!book || !chapter) && keyParts.length >= 4) {
+    const bc = String(keyParts[2] || '').split(':');
+    if (bc.length >= 2) {
+      book = Number(bc[0]) || book;
+      chapter = Number(bc[1]) || chapter;
+    }
+  }
+  if (screenId === 'dictionary' && !entryWord && keyParts.length >= 4) {
+    entryWord = String(keyParts[2] || '').trim();
+  }
+
+  return {
+    key: String(rec.key),
+    screenId,
+    modulePath,
+    book,
+    chapter,
+    verse,
+    entryWord,
+    entryWordNorm: normalizeMatchWord(entryWord),
+    savedAt: Number(rec.savedAt) || 0
+  };
 }
 
 // ============================================================================
@@ -170,8 +239,108 @@ function writeLsFallbackMap(map) {
   } catch (err) { /* noop */ }
 }
 
+export async function listSavedTranslations() {
+  const db = await openTranslationsDb();
+  if (db) {
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction(IDB_STORE, 'readonly');
+        const req = tx.objectStore(IDB_STORE).getAll();
+        req.onsuccess = () => {
+          const arr = Array.isArray(req.result) ? req.result : [];
+          arr.sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0));
+          resolve(arr);
+        };
+        req.onerror = () => resolve([]);
+      } catch (err) {
+        resolve([]);
+      }
+    });
+  }
+  return Object.values(readLsFallbackMap()).sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0));
+}
+
+export async function ensureSavedTranslationsIndexLoaded(force = false) {
+  if (savedIndexLoaded && !force) return savedIndexMap;
+  if (savedIndexLoadPromise && !force) return savedIndexLoadPromise;
+
+  savedIndexLoadPromise = listSavedTranslations()
+    .then((all) => {
+      const next = new Map();
+      for (const rec of (Array.isArray(all) ? all : [])) {
+        const summary = extractRecordSummary(rec);
+        if (summary) next.set(summary.key, summary);
+      }
+      savedIndexMap = next;
+      savedIndexLoaded = true;
+      savedIndexLoadPromise = null;
+      notifySavedIndexListeners();
+      return savedIndexMap;
+    })
+    .catch(() => {
+      savedIndexLoaded = true;
+      savedIndexLoadPromise = null;
+      return savedIndexMap;
+    });
+
+  return savedIndexLoadPromise;
+}
+
+export function isSavedTranslationKeyCached(key) {
+  if (!key || !savedIndexLoaded) return false;
+  return savedIndexMap.has(String(key));
+}
+
+export function hasSavedTranslationForModule({
+  kind = 'bible',
+  modulePath = '',
+  book = 0,
+  chapter = 0,
+  verse = 0,
+  word = ''
+} = {}) {
+  const cleanPath = String(modulePath || '').trim();
+  if (!cleanPath) return false;
+
+  if (!savedIndexLoaded) {
+    ensureSavedTranslationsIndexLoaded();
+    return false;
+  }
+
+  const targetKind = kind === 'dictionary' || kind === 'commentary' ? kind : 'bible';
+  const normWord = normalizeMatchWord(word);
+  const bNum = Number(book) || 0;
+  const cNum = Number(chapter) || 0;
+  const vNum = Number(verse) || 0;
+
+  for (const item of savedIndexMap.values()) {
+    if (item.screenId !== targetKind) continue;
+    if (item.modulePath !== cleanPath) continue;
+
+    if (targetKind === 'bible') {
+      if (bNum > 0 && cNum > 0 && item.book === bNum && item.chapter === cNum) {
+        return true;
+      }
+    } else if (targetKind === 'commentary') {
+      if (bNum > 0 && cNum > 0 && item.book === bNum && item.chapter === cNum) {
+        if (!vNum || !item.verse || item.verse === vNum) {
+          return true;
+        }
+      }
+    } else if (targetKind === 'dictionary') {
+      if (normWord && item.entryWordNorm && item.entryWordNorm === normWord) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 export async function getSavedTranslation(key) {
   if (!key) return null;
+  if (savedIndexLoaded && !savedIndexMap.has(String(key))) {
+    return null;
+  }
   const db = await openTranslationsDb();
   if (db) {
     return new Promise((resolve) => {
@@ -195,9 +364,11 @@ export async function saveTranslationRecord(record) {
     ...record,
     savedAt: Date.now()
   };
+
+  let ok = false;
   const db = await openTranslationsDb();
   if (db) {
-    return new Promise((resolve) => {
+    ok = await new Promise((resolve) => {
       try {
         const tx = db.transaction(IDB_STORE, 'readwrite');
         tx.objectStore(IDB_STORE).put(payload);
@@ -207,18 +378,29 @@ export async function saveTranslationRecord(record) {
         resolve(false);
       }
     });
+  } else {
+    const map = readLsFallbackMap();
+    map[payload.key] = payload;
+    writeLsFallbackMap(map);
+    ok = true;
   }
-  const map = readLsFallbackMap();
-  map[payload.key] = payload;
-  writeLsFallbackMap(map);
-  return true;
+
+  if (ok) {
+    const summary = extractRecordSummary(payload);
+    if (summary) {
+      savedIndexMap.set(summary.key, summary);
+      notifySavedIndexListeners();
+    }
+  }
+  return ok;
 }
 
 export async function deleteSavedTranslation(key) {
   if (!key) return false;
+  let ok = false;
   const db = await openTranslationsDb();
   if (db) {
-    return new Promise((resolve) => {
+    ok = await new Promise((resolve) => {
       try {
         const tx = db.transaction(IDB_STORE, 'readwrite');
         tx.objectStore(IDB_STORE).delete(key);
@@ -228,32 +410,18 @@ export async function deleteSavedTranslation(key) {
         resolve(false);
       }
     });
+  } else {
+    const map = readLsFallbackMap();
+    delete map[key];
+    writeLsFallbackMap(map);
+    ok = true;
   }
-  const map = readLsFallbackMap();
-  delete map[key];
-  writeLsFallbackMap(map);
-  return true;
-}
 
-export async function listSavedTranslations() {
-  const db = await openTranslationsDb();
-  if (db) {
-    return new Promise((resolve) => {
-      try {
-        const tx = db.transaction(IDB_STORE, 'readonly');
-        const req = tx.objectStore(IDB_STORE).getAll();
-        req.onsuccess = () => {
-          const arr = Array.isArray(req.result) ? req.result : [];
-          arr.sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0));
-          resolve(arr);
-        };
-        req.onerror = () => resolve([]);
-      } catch (err) {
-        resolve([]);
-      }
-    });
+  if (ok) {
+    savedIndexMap.delete(String(key));
+    notifySavedIndexListeners();
   }
-  return Object.values(readLsFallbackMap()).sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0));
+  return ok;
 }
 
 // ============================================================================
@@ -269,9 +437,25 @@ function isElementVisible(el) {
   return rect.width > 0 && rect.height > 0;
 }
 
+function readActiveDictionaryWordFromDom(readerEl) {
+  const domWord = readerEl && (
+    readerEl.querySelector('.dict-entry-word')?.textContent ||
+    readerEl.querySelector('.dct-entry-title')?.textContent
+  );
+  const cleanDom = String(domWord || '').trim();
+  if (cleanDom) return cleanDom;
+
+  const topWord = String(document.getElementById('label-active-entry')?.textContent || '').trim();
+  if (topWord && topWord !== 'Termos' && topWord !== '—') return topWord;
+  return '';
+}
+
 export function detectActiveScreenContext(workspaceHint = '') {
   const st = store.getState();
-  const refLabel = formatReference(st.book || 1, st.chapter || 1, st.verse || 1);
+  const book = Number(st.book) || 1;
+  const chapter = Number(st.chapter) || 1;
+  const verse = Number(st.verse) || 1;
+  const refLabel = formatReference(book, chapter, verse);
 
   // 1. Modal aberto em #modal-root (Configurações, Notas de rodapé, Seleção de livros, etc.)
   const modalRoot = document.getElementById('modal-root');
@@ -291,7 +475,12 @@ export function detectActiveScreenContext(workspaceHint = '') {
         subLabel: tabLabel || tabId,
         title: tabLabel ? `Configurações • ${tabLabel}` : 'Configurações',
         rootEl: bodyEl,
-        isModal: true
+        isModal: true,
+        modulePath: '',
+        book,
+        chapter,
+        verse,
+        entryWord: ''
       };
     }
 
@@ -302,7 +491,12 @@ export function detectActiveScreenContext(workspaceHint = '') {
       subLabel: '',
       title: modalTitle,
       rootEl: bodyEl,
-      isModal: true
+      isModal: true,
+      modulePath: '',
+      book,
+      chapter,
+      verse,
+      entryWord: ''
     };
   }
 
@@ -318,7 +512,12 @@ export function detectActiveScreenContext(workspaceHint = '') {
       subLabel: xrSub,
       title: `${xrTitle} • ${xrSub}`,
       rootEl: xrOverlay.querySelector('.xr-modal') || xrOverlay,
-      isModal: true
+      isModal: true,
+      modulePath: '',
+      book,
+      chapter,
+      verse,
+      entryWord: ''
     };
   }
 
@@ -334,7 +533,12 @@ export function detectActiveScreenContext(workspaceHint = '') {
         subLabel: actTab,
         title: actTab ? `Fotos e Ilustrações • ${actTab}` : 'Fotos e Ilustrações',
         rootEl: photoView,
-        isModal: false
+        isModal: false,
+        modulePath: '',
+        book,
+        chapter,
+        verse,
+        entryWord: ''
       };
     }
     const mapView = modalRoot.querySelector('.map-viewer-backdrop');
@@ -347,7 +551,12 @@ export function detectActiveScreenContext(workspaceHint = '') {
         subLabel: hdrSub,
         title: `Mapas e Atlas • ${hdrSub}`,
         rootEl: mapView,
-        isModal: false
+        isModal: false,
+        modulePath: '',
+        book,
+        chapter,
+        verse,
+        entryWord: ''
       };
     }
     const searchView = modalRoot.querySelector('.ms-search-backdrop');
@@ -360,7 +569,12 @@ export function detectActiveScreenContext(workspaceHint = '') {
         subLabel: actKind,
         title: actKind ? `Pesquisa Unificada • ${actKind}` : 'Pesquisa Unificada',
         rootEl: searchView,
-        isModal: false
+        isModal: false,
+        modulePath: '',
+        book,
+        chapter,
+        verse,
+        entryWord: ''
       };
     }
   }
@@ -375,7 +589,12 @@ export function detectActiveScreenContext(workspaceHint = '') {
       subLabel: refLabel,
       title: `IA Gemini • ${refLabel}`,
       rootEl: aiStudio.querySelector('#ai-main-scroll') || aiStudio,
-      isModal: false
+      isModal: false,
+      modulePath: '',
+      book,
+      chapter,
+      verse,
+      entryWord: ''
     };
   }
 
@@ -391,7 +610,12 @@ export function detectActiveScreenContext(workspaceHint = '') {
       subLabel: vsTabLabel,
       title: vsTabLabel ? `Estúdio Visual • ${vsTabLabel}` : 'Estúdio Visual',
       rootEl: vsOverlay.querySelector('#vs-body') || vsOverlay.querySelector('.vs-body') || vsOverlay,
-      isModal: false
+      isModal: false,
+      modulePath: '',
+      book,
+      chapter,
+      verse,
+      entryWord: ''
     };
   }
 
@@ -407,7 +631,12 @@ export function detectActiveScreenContext(workspaceHint = '') {
       subLabel: evMode === 'detail' ? 'Detalhes' : 'Cronologia',
       title: `Linha do Tempo • ${evTitle}`,
       rootEl: evOverlay.querySelector('#ev-body') || evOverlay,
-      isModal: false
+      isModal: false,
+      modulePath: '',
+      book,
+      chapter,
+      verse,
+      entryWord: ''
     };
   }
 
@@ -423,7 +652,12 @@ export function detectActiveScreenContext(workspaceHint = '') {
       subLabel: (ptModeBtn && ptModeBtn.textContent || '').trim(),
       title: `Personagens • ${ptTitle}`,
       rootEl: ptOverlay.querySelector('#pt-body') || ptOverlay,
-      isModal: false
+      isModal: false,
+      modulePath: '',
+      book,
+      chapter,
+      verse,
+      entryWord: ''
     };
   }
 
@@ -439,7 +673,12 @@ export function detectActiveScreenContext(workspaceHint = '') {
       subLabel: refLabel,
       title: `${wsTitle} • ${refLabel}`,
       rootEl: otherDocked,
-      isModal: false
+      isModal: false,
+      modulePath: '',
+      book,
+      chapter,
+      verse,
+      entryWord: ''
     };
   }
 
@@ -456,13 +695,18 @@ export function detectActiveScreenContext(workspaceHint = '') {
       subLabel: `${cmtName} • ${refLabel}`,
       title: `Comentário (${cmtName}) • ${refLabel}`,
       rootEl: readerEl,
-      isModal: false
+      isModal: false,
+      modulePath: cmt ? cmt.path : '',
+      book,
+      chapter,
+      verse,
+      entryWord: ''
     };
   }
   if (activeMode === 'dictionary') {
     const dict = store.getActiveDictionary();
     const dictName = (dict && (dict.abbr || dict.title || dict.fileName)) || 'Dicionário';
-    const entryWord = (document.getElementById('label-active-entry')?.textContent || '').trim();
+    const entryWord = readActiveDictionaryWordFromDom(readerEl);
     return {
       screenId: 'dictionary',
       subId: `${dict ? dict.path : ''}::${entryWord}`,
@@ -470,7 +714,12 @@ export function detectActiveScreenContext(workspaceHint = '') {
       subLabel: entryWord ? `${dictName} • ${entryWord}` : dictName,
       title: entryWord ? `Dicionário (${dictName}) • ${entryWord}` : `Dicionário (${dictName})`,
       rootEl: readerEl,
-      isModal: false
+      isModal: false,
+      modulePath: dict ? dict.path : '',
+      book,
+      chapter,
+      verse,
+      entryWord
     };
   }
 
@@ -478,12 +727,17 @@ export function detectActiveScreenContext(workspaceHint = '') {
   const bibleName = (bible && (bible.abbr || bible.title || bible.fileName)) || 'Bíblia';
   return {
     screenId: 'bible',
-    subId: `${bible ? bible.path : ''}::${st.book || 1}:${st.chapter || 1}`,
+    subId: `${bible ? bible.path : ''}::${book}:${chapter}`,
     screenLabel: 'Bíblia',
     subLabel: `${bibleName} • ${refLabel}`,
     title: `Bíblia (${bibleName}) • ${refLabel}`,
     rootEl: readerEl,
-    isModal: false
+    isModal: false,
+    modulePath: bible ? bible.path : '',
+    book,
+    chapter,
+    verse,
+    entryWord: ''
   };
 }
 
@@ -776,7 +1030,13 @@ export async function saveActiveTranslation() {
     key: sess.key,
     title: sess.title,
     screenId: sess.screenId,
+    subId: sess.subId || '',
     screenLabel: sess.screenLabel,
+    modulePath: sess.modulePath || '',
+    book: Number(sess.book) || 0,
+    chapter: Number(sess.chapter) || 0,
+    verse: Number(sess.verse) || 0,
+    entryWord: sess.entryWord || '',
     sourceLang: sess.sourceLang,
     sourceLangLabel: sess.sourceLangLabel,
     targetLang: 'pt-BR',
@@ -803,6 +1063,7 @@ export async function removeSavedActiveTranslation() {
 }
 
 export async function findSavedTranslationForCurrentScreen(workspaceHint = '') {
+  await ensureSavedTranslationsIndexLoaded();
   const ctx = detectActiveScreenContext(workspaceHint);
   if (!ctx || !ctx.rootEl) return { ctx, saved: null, nodes: [], key: '' };
 
@@ -816,6 +1077,9 @@ export async function findSavedTranslationForCurrentScreen(workspaceHint = '') {
   if (!nodes.length) return { ctx, saved: null, nodes: [], key: '' };
 
   const key = computeScreenContentKey(ctx, nodes);
+  if (!isSavedTranslationKeyCached(key)) {
+    return { ctx, saved: null, nodes, key };
+  }
   const saved = await getSavedTranslation(key);
   return { ctx, saved, nodes, key };
 }
@@ -852,7 +1116,13 @@ export async function applySavedTranslationToCurrentScreen(workspaceHint = '') {
     key,
     title: saved.title || ctx.title,
     screenId: ctx.screenId,
+    subId: ctx.subId || '',
     screenLabel: ctx.screenLabel,
+    modulePath: ctx.modulePath || saved.modulePath || '',
+    book: ctx.book || saved.book || 0,
+    chapter: ctx.chapter || saved.chapter || 0,
+    verse: ctx.verse || saved.verse || 0,
+    entryWord: ctx.entryWord || saved.entryWord || '',
     sourceLang: saved.sourceLang || 'auto',
     sourceLangLabel: saved.sourceLangLabel || 'Detectar automaticamente',
     modelId: saved.modelId || '',
@@ -878,6 +1148,7 @@ export async function translateCurrentScreen({
     throw new Error('Configure sua chave gratuita da API Gemini em Configurações → IA Gemini antes de traduzir.');
   }
 
+  await ensureSavedTranslationsIndexLoaded();
   const ctx = detectActiveScreenContext(workspaceHint);
   if (!ctx || !ctx.rootEl) {
     throw new Error('Não foi encontrado conteúdo legível nesta tela para traduzir.');
@@ -1009,7 +1280,13 @@ export async function translateCurrentScreen({
     key,
     title: ctx.title,
     screenId: ctx.screenId,
+    subId: ctx.subId || '',
     screenLabel: ctx.screenLabel,
+    modulePath: ctx.modulePath || '',
+    book: ctx.book || 0,
+    chapter: ctx.chapter || 0,
+    verse: ctx.verse || 0,
+    entryWord: ctx.entryWord || '',
     sourceLang,
     sourceLangLabel: getSourceLanguageLabel(sourceLang, customLang),
     modelId: usedModel,
