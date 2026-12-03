@@ -14,7 +14,6 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 
 import java.io.File;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -85,7 +84,6 @@ public class LibraryReaderPlugin extends Plugin {
                 roots.put(primary.getAbsolutePath(), "Armazenamento Interno");
             }
 
-            // Descobre cartões SD externos via getExternalFilesDirs
             File[] extDirs = getContext().getExternalFilesDirs(null);
             if (extDirs != null) {
                 for (File ext : extDirs) {
@@ -104,7 +102,6 @@ public class LibraryReaderPlugin extends Plugin {
                 }
             }
 
-            // Varredura complementar de /storage para volumes montados
             File storageDir = new File("/storage");
             File[] mounted = storageDir.listFiles();
             if (mounted != null) {
@@ -314,10 +311,12 @@ public class LibraryReaderPlugin extends Plugin {
                 cv.put("description", "");
                 cv.put("format", fmt);
                 cv.put("category_path", normCat);
+                cv.put("all_categories", normCat.isEmpty() ? "" : ("\n" + normCat + "\n"));
                 cv.put("group_name", grp);
                 cv.put("subgroup_name", sub);
+                cv.put("genres", "");
                 cv.put("cover_path", "");
-                cv.put("is_favorite", 0);
+                cv.put("is_favorite", normCat.isEmpty() ? 0 : 1);
                 cv.put("is_pinned", 0);
                 cv.put("pinned_order", 0);
                 cv.put("custom_sort", 0);
@@ -352,6 +351,12 @@ public class LibraryReaderPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void getFacets(PluginCall call) {
+        final String kind = call.getString("kind", "");
+        runAsync(call, () -> call.resolve(catalogDb.getFacets(kind)));
+    }
+
+    @PluginMethod
     public void queryBooks(PluginCall call) {
         final String tab = call.getString("tab", "all");
         final String categoryPath = call.getString("categoryPath", "");
@@ -359,11 +364,20 @@ public class LibraryReaderPlugin extends Plugin {
         final String formatFilter = call.getString("format", "all");
         final String query = call.getString("query", "");
         final String sortBy = call.getString("sortBy", "shelf");
+        final String authorFilter = call.getString("author", "");
+        final String seriesFilter = call.getString("series", "");
+        final String genreFilter = call.getString("genre", "");
+        final String folderFilter = call.getString("folderPath", "");
+        final int ratingFilter = call.getInt("rating", 0);
         final int limit = call.getInt("limit", 60);
         final int offset = call.getInt("offset", 0);
 
         runAsync(call, () -> call.resolve(
-            catalogDb.queryBooks(tab, categoryPath, includeSubgroups, formatFilter, query, sortBy, limit, offset)
+            catalogDb.queryBooks(
+                tab, categoryPath, includeSubgroups, formatFilter, query, sortBy,
+                authorFilter, seriesFilter, genreFilter, folderFilter, ratingFilter,
+                limit, offset
+            )
         ));
     }
 
