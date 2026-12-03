@@ -11,7 +11,8 @@ import {
   splitGroupBreadcrumbs,
   getLibraryStorageRoots,
   listLibraryDirectory,
-  importMoonReaderBackup,
+  exportLocalLibraryBackup,
+  restoreLocalLibraryBackup,
   scanLibraryFolder,
   addSingleLibraryBook,
   removeLibraryFolder,
@@ -26,11 +27,15 @@ import {
   clearLibraryCatalog,
   getBookCoverDataUrl
 } from '../formats/library-service.js';
+import {
+  openLibraryAiOrganizerModal,
+  closeLibraryAiOrganizerModal
+} from './library-ai-organizer.js';
 import { mountLibraryReader } from './library-reader-view.js';
 import { renderUiIcon } from './ui-icons.js';
 
 const PAGE_SIZE = 60;
-const UI_REV = 3;
+const UI_REV = 4;
 
 const ICON_FILTER_SVG =
   '<svg class="ui-ic" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
@@ -96,6 +101,16 @@ function formatBytes(bytes) {
   return `${(num / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+function formatTimestamp(ms) {
+  const n = Number(ms) || 0;
+  if (n <= 0) return '';
+  try {
+    return new Date(n).toLocaleString('pt-BR');
+  } catch (err) {
+    return '';
+  }
+}
+
 function shortFolderLabel(path) {
   const clean = String(path || '').trim();
   if (!clean) return '';
@@ -103,6 +118,12 @@ function shortFolderLabel(path) {
     .replace(/^\/storage\/[^/]+\//i, '')
     .replace(/^\/sdcard\//i, '');
   return stripped || clean;
+}
+
+function getParentDirectoryPath(filePath) {
+  const clean = String(filePath || '').replace(/\\/g, '/').trim();
+  const idx = clean.lastIndexOf('/');
+  return idx > 0 ? clean.slice(0, idx) : '';
 }
 
 export function ensureLibraryStyles() {
@@ -116,6 +137,7 @@ export function ensureLibraryStyles() {
 }
 
 export function closeLibraryModal() {
+  closeLibraryAiOrganizerModal();
   if (typeof activeCleanup === 'function') {
     try {
       activeCleanup();
@@ -141,6 +163,7 @@ export async function openLibraryModal({
   const savedMem = restoreMemory ? getWorkspaceState('library') : null;
   const savedRev = savedMem ? (Number(savedMem.uiRev) || 0) : 0;
   const hasRecentRev = savedRev >= 2;
+  const hasV4Rev = savedRev >= 4;
   const libPrefs = getLibraryPrefs();
 
   const resolveViewMode = () => {
@@ -163,7 +186,7 @@ export async function openLibraryModal({
 
   const resolveInitialNavSection = () => {
     if (savedRev >= 3 && typeof savedMem.navSection === 'string') {
-      const valid = ['genres', 'series', 'authors', 'folders', 'ratings'];
+      const valid = ['genres', 'series', 'authors', 'years', 'folders', 'ratings'];
       if (valid.includes(savedMem.navSection)) return savedMem.navSection;
     }
     return 'genres';
@@ -172,8 +195,9 @@ export async function openLibraryModal({
   const state = {
     tab: (hasRecentRev && typeof savedMem.tab === 'string' && savedMem.tab) ? savedMem.tab : 'all',
     categoryPath: (hasRecentRev && typeof savedMem.categoryPath === 'string') ? savedMem.categoryPath : '',
-    author: (hasRecentRev && typeof savedMem.author === 'string') ? savedMem.author : '',
-    series: (hasRecentRev && typeof savedMem.series === 'string') ? savedMem.series : '',
+    author: (hasV4Rev && typeof savedMem.author === 'string') ? savedMem.author : '',
+    series: (hasV4Rev && typeof savedMem.series === 'string') ? savedMem.series : '',
+    year: (hasV4Rev && Number(savedMem.year) > 0) ? Number(savedMem.year) : 0,
     folderPath: (hasRecentRev && typeof savedMem.folderPath === 'string') ? savedMem.folderPath : '',
     rating: (hasRecentRev && Number(savedMem.rating) > 0) ? Number(savedMem.rating) : 0,
     includeSubgroups: (hasRecentRev && typeof savedMem.includeSubgroups === 'boolean')
@@ -225,6 +249,7 @@ export async function openLibraryModal({
       categoryPath: state.categoryPath,
       author: state.author,
       series: state.series,
+      year: state.year,
       genre: '',
       folderPath: state.folderPath,
       rating: state.rating,
@@ -244,6 +269,7 @@ export async function openLibraryModal({
     state.categoryPath = '';
     state.author = '';
     state.series = '';
+    state.year = 0;
     state.folderPath = '';
     state.rating = 0;
   }
@@ -252,6 +278,7 @@ export async function openLibraryModal({
     if (state.categoryPath) return state.categoryPath;
     if (state.series) return `Série: ${state.series}`;
     if (state.author) return state.author;
+    if (state.year > 0) return `Ano: ${state.year}`;
     if (state.folderPath) return shortFolderLabel(state.folderPath);
     if (state.rating > 0) return `${state.rating} ${state.rating === 1 ? 'estrela' : 'estrelas'}`;
     if (state.tab === 'favorites') return 'Favoritos ★';
@@ -276,6 +303,7 @@ export async function openLibraryModal({
       state.categoryPath ||
       state.author ||
       state.series ||
+      state.year > 0 ||
       state.folderPath ||
       state.rating > 0 ||
       state.tab !== 'all' ||
@@ -288,13 +316,13 @@ export async function openLibraryModal({
   overlay.className = docked ? 'lib-overlay ws-docked-overlay' : 'lib-overlay';
   overlay.setAttribute('role', 'dialog');
   overlay.setAttribute('aria-modal', docked ? 'false' : 'true');
-  overlay.setAttribute('aria-label', 'Biblioteca PDF e EPUB');
+  overlay.setAttribute('aria-label', 'Biblioteca');
 
   overlay.innerHTML = `
     <div class="lib-shell">
       <div class="lib-shell" id="lib-organizer-view" data-bref-skip="1" data-ai-no-translate="1">
         <div class="lib-topbar" id="lib-topbar">
-          <button type="button" class="lib-nav-trigger" id="lib-nav-trigger" title="Selecionar gêneros, subgêneros, favoritos ou categorias">
+          <button type="button" class="lib-nav-trigger" id="lib-nav-trigger" title="Selecionar gêneros, subgêneros, favoritos, séries, autor ou ano">
             <span class="lib-nav-trigger-label" id="lib-nav-trigger-label">Todos os livros</span>
             <span class="lib-nav-trigger-caret">&#9662;</span>
           </button>
@@ -318,7 +346,7 @@ export async function openLibraryModal({
             type="search"
             class="lib-search-input"
             id="lib-search-input"
-            placeholder="Buscar por título, autor, arquivo ou gênero..."
+            placeholder="Buscar por título, autor, série, ano, arquivo ou gênero..."
             value="${escapeHtml(state.query)}"
             autocomplete="off"
           />
@@ -422,6 +450,7 @@ export async function openLibraryModal({
 
   activeCleanup = () => {
     destroyed = true;
+    closeLibraryAiOrganizerModal();
     closeMenus();
     closeActiveReader();
     disconnectCoverObserver();
@@ -458,6 +487,7 @@ export async function openLibraryModal({
         if (state.categoryPath) pills.push(`Gênero: ${state.categoryPath}`);
         if (state.series) pills.push(`Série: ${state.series}`);
         if (state.author) pills.push(`Autor: ${state.author}`);
+        if (state.year > 0) pills.push(`Ano: ${state.year}`);
         if (state.folderPath) pills.push(`Pasta: ${shortFolderLabel(state.folderPath)}`);
         if (state.rating > 0) pills.push(`${state.rating}★`);
         if (state.tab === 'favorites') pills.push('Favoritos ★');
@@ -496,8 +526,6 @@ export async function openLibraryModal({
 
   // ==========================================================================
   // MENU SUSPENSO EM DUAS COLUNAS (TODOS OS LIVROS ▾)
-  // - Favoritos ★: acesso direto às obras favoritadas com estrela (sem subgrupos)
-  // - Gêneros ▸: árvore hierárquica de Gêneros e Subgêneros + ocultar/mostrar todos
   // ==========================================================================
 
   function getMenuAnchorTop() {
@@ -557,12 +585,11 @@ export async function openLibraryModal({
       return `
         <div style="padding:16px 14px;font-size:13px;color:var(--text-muted);line-height:1.5;">
           Nenhum gênero/subgênero cadastrado ainda.<br/><br/>
-          Use <strong>+ Novo</strong> acima para criar um gênero ou importe o backup do Moon+ Reader pelo menu <strong>⋮</strong>.
+          Use <strong>+ Novo</strong> acima para criar um gênero ou restaure um backup salvo pelo menu <strong>⋮</strong>.
         </div>
       `;
     }
 
-    // Pesquisa direta em todos os gêneros e subgêneros
     if (filterNorm) {
       const filtered = genresList.filter((g) => normalizeText(g.path).includes(filterNorm));
       if (!filtered.length) {
@@ -584,7 +611,6 @@ export async function openLibraryModal({
       }).join('');
     }
 
-    // Visualização hierárquica (gêneros principais -> clique expande subgêneros)
     const { roots } = buildGroupTree(genresList);
     const parts = [];
 
@@ -601,7 +627,6 @@ export async function openLibraryModal({
       ].filter(Boolean).join(' ');
 
       if (hasKids && state.showAllSubgroups) {
-        // Modo "Subgêneros: Visíveis": seta recolhe/expande, nome abre o gênero diretamente
         const caretMargin = Math.max(4, padLeft - 6);
         parts.push(`
           <div class="${rowClasses}">
@@ -629,7 +654,6 @@ export async function openLibraryModal({
           </div>
         `);
       } else if (hasKids) {
-        // Modo padrão (subgêneros ocultos): tocar no gênero expande/recolhe seus subgêneros
         parts.push(`
           <div class="${rowClasses}">
             <button
@@ -651,7 +675,6 @@ export async function openLibraryModal({
           </div>
         `);
       } else {
-        // Gênero ou subgênero final (sem filhos): abre os livros diretamente
         parts.push(`
           <div class="${rowClasses}">
             <button
@@ -718,6 +741,7 @@ export async function openLibraryModal({
       { id: 'genres', label: 'Gêneros', hasArrow: true },
       { id: 'series', label: 'Séries', hasArrow: true },
       { id: 'authors', label: 'Por autor', hasArrow: true },
+      { id: 'years', label: 'Por ano', hasArrow: true },
       { id: 'folders', label: 'Pasta', hasArrow: true },
       { id: 'ratings', label: 'Avaliações', hasArrow: true }
     ];
@@ -733,12 +757,16 @@ export async function openLibraryModal({
         : state.facetItems;
 
       if (!filtered.length) {
-        rightRowsHtml = '<div style="padding:16px 14px;font-size:13px;color:var(--text-muted);">Nenhum item encontrado nesta categoria.</div>';
+        const emptyHint = (state.navSection === 'authors' || state.navSection === 'series' || state.navSection === 'years')
+          ? 'Nenhum valor preenchido ainda.<br/><br/>Use o <strong>Organizador IA</strong> no menu <strong>⋮</strong> para preencher autores, séries e anos aos poucos.'
+          : 'Nenhum item encontrado nesta categoria.';
+        rightRowsHtml = `<div style="padding:16px 14px;font-size:13px;color:var(--text-muted);line-height:1.5;">${emptyHint}</div>`;
       } else {
         rightRowsHtml = filtered.slice(0, 400).map((it) => {
           const isAct =
             (state.navSection === 'series' && state.series === it.value) ||
             (state.navSection === 'authors' && state.author === it.value) ||
+            (state.navSection === 'years' && String(state.year) === String(it.value)) ||
             (state.navSection === 'folders' && state.folderPath === it.value) ||
             (state.navSection === 'ratings' && String(state.rating) === String(it.value));
 
@@ -779,7 +807,7 @@ export async function openLibraryModal({
           ${leftSections.map((sec) => {
             let isAct = false;
             if (sec.id === 'all') {
-              isAct = !state.categoryPath && !state.series && !state.author && !state.folderPath && !state.rating && state.tab === 'all';
+              isAct = !state.categoryPath && !state.series && !state.author && !state.year && !state.folderPath && !state.rating && state.tab === 'all';
             } else if (sec.id === 'favorites') {
               isAct = state.tab === 'favorites';
             } else {
@@ -908,6 +936,7 @@ export async function openLibraryModal({
         clearPrimaryScope();
         if (state.navSection === 'series') state.series = val;
         else if (state.navSection === 'authors') state.author = val;
+        else if (state.navSection === 'years') state.year = Number(val) || 0;
         else if (state.navSection === 'folders') state.folderPath = val;
         else if (state.navSection === 'ratings') state.rating = Number(val) || 0;
         persistState({ scrollTop: 0 });
@@ -946,7 +975,7 @@ export async function openLibraryModal({
     ];
 
     const formats = [
-      { id: 'all', label: 'PDF e EPUB' },
+      { id: 'all', label: 'Todos os formatos' },
       { id: 'pdf', label: `PDF (${s.pdfCount || 0})` },
       { id: 'epub', label: `EPUB (${s.epubCount || 0})` }
     ];
@@ -956,6 +985,7 @@ export async function openLibraryModal({
       { id: 'recent', label: 'Últimos Lidos' },
       { id: 'title', label: 'Título (A–Z)' },
       { id: 'author', label: 'Autor (A–Z)' },
+      { id: 'year', label: 'Ano de publicação' },
       { id: 'added', label: 'Adicionados recentemente' }
     ];
 
@@ -1057,6 +1087,7 @@ export async function openLibraryModal({
   function renderMorePopover() {
     if (!menuHostEl) return;
     const topPx = getMenuAnchorTop();
+    const pendingCount = Number((state.summary && state.summary.pendingMetaCount) || 0);
 
     const views = [
       { id: 'shelf', label: 'Estante (2 colunas)' },
@@ -1077,8 +1108,12 @@ export async function openLibraryModal({
 
         <div class="lib-pop-sep"></div>
         <div class="lib-pop-section">Biblioteca e Organização</div>
-        <button type="button" class="lib-pop-item" id="lib-more-import">
-          <span>Importar Backup Moon+ (.zip)</span>
+        <button type="button" class="lib-pop-item" id="lib-more-ai-organizer">
+          <span>Organizador IA${pendingCount > 0 ? ` (${pendingCount})` : ''}</span>
+          <span style="color:var(--accent);">${renderUiIcon('geminiAi', { size: 16 })}</span>
+        </button>
+        <button type="button" class="lib-pop-item" id="lib-more-backup">
+          <span>Backup no Celular</span>
           <span>${renderUiIcon('exportDoc', { size: 16 })}</span>
         </button>
         <button type="button" class="lib-pop-item" id="lib-more-folders">
@@ -1111,9 +1146,23 @@ export async function openLibraryModal({
       });
     });
 
-    menuHostEl.querySelector('#lib-more-import')?.addEventListener('click', () => {
+    menuHostEl.querySelector('#lib-more-ai-organizer')?.addEventListener('click', () => {
       closeMenus();
-      openImportMoonDialog();
+      openLibraryAiOrganizerModal({
+        initialGenre: state.categoryPath || '',
+        onChanged: () => {
+          refreshAll({ keepScroll: true, forceSummary: true });
+        },
+        onOpenBook: (book) => {
+          openBookInReader(book);
+        },
+        onToast
+      });
+    });
+
+    menuHostEl.querySelector('#lib-more-backup')?.addEventListener('click', () => {
+      closeMenus();
+      openLocalBackupDialog();
     });
 
     menuHostEl.querySelector('#lib-more-folders')?.addEventListener('click', () => {
@@ -1214,6 +1263,10 @@ export async function openLibraryModal({
   function buildShelfCardHtml(b, idx) {
     const pct = Math.max(0, Math.min(100, Math.round(Number(b.progressPct) || 0)));
     const genreText = b.categoryPath || '';
+    const subMetaParts = [];
+    if (b.series) subMetaParts.push(b.series);
+    if (Number(b.pubYear) > 0) subMetaParts.push(String(b.pubYear));
+    const subMetaLine = subMetaParts.join(' • ');
 
     return `
       <article class="lib-shelf-card">
@@ -1233,6 +1286,7 @@ export async function openLibraryModal({
               </button>
             </div>
             ${b.author ? `<div class="lib-shelf-author">${escapeHtml(b.author)}</div>` : ''}
+            ${subMetaLine ? `<div class="lib-shelf-submeta">${escapeHtml(subMetaLine)}</div>` : ''}
             ${genreText ? `
               <div class="lib-shelf-genre">
                 <span class="lib-genre-ic">${ICON_TAG_SVG}</span>
@@ -1261,7 +1315,7 @@ export async function openLibraryModal({
       shelfScrollEl.innerHTML = `
         <div class="lib-empty-card">
           <h3>Leitor nativo disponível no aplicativo Android</h3>
-          <p>A Biblioteca de PDF e EPUB com importação do backup do Moon+ Reader usa o motor nativo Android (PdfRenderer + SQLite somente leitura) quando executada no APK instalado.</p>
+          <p>A Biblioteca utiliza o motor nativo Android em modo somente leitura quando executada no APK instalado.</p>
         </div>
       `;
       return;
@@ -1273,16 +1327,16 @@ export async function openLibraryModal({
         <div class="lib-empty-card">
           <h3>Sua Biblioteca está pronta</h3>
           <p>
-            Importe toda a organização de <strong>gêneros, subgêneros, fixados e progresso</strong> direto do backup <code>.zip</code> do Moon+ Reader, ou escaneie qualquer pasta de PDFs e EPUBs no cartão SD ou memória interna.
+            Escaneie qualquer pasta de livros no cartão SD ou memória interna, ou restaure um backup salvo no seu celular.
           </p>
           <div class="lib-toolbar-row" style="justify-content:center;margin-top:4px;">
-            <button type="button" class="lib-btn lib-btn--primary" id="lib-empty-import">Importar Backup Moon+ (.zip)</button>
-            <button type="button" class="lib-btn" id="lib-empty-scan">Escanear Pasta PDF/EPUB</button>
+            <button type="button" class="lib-btn lib-btn--primary" id="lib-empty-scan">Escanear Pasta</button>
+            <button type="button" class="lib-btn" id="lib-empty-backup">Restaurar Backup Salvo</button>
           </div>
         </div>
       `;
-      shelfScrollEl.querySelector('#lib-empty-import')?.addEventListener('click', openImportMoonDialog);
       shelfScrollEl.querySelector('#lib-empty-scan')?.addEventListener('click', openFoldersAndAddDialog);
+      shelfScrollEl.querySelector('#lib-empty-backup')?.addEventListener('click', openLocalBackupDialog);
       return;
     }
 
@@ -1388,7 +1442,7 @@ export async function openLibraryModal({
         sortBy: state.sortBy,
         author: state.author,
         series: state.series,
-        genre: '',
+        year: state.year,
         folderPath: state.folderPath,
         rating: state.rating,
         limit: PAGE_SIZE,
@@ -1425,7 +1479,7 @@ export async function openLibraryModal({
   }
 
   // ==========================================================================
-  // ABERTURA DO LEITOR DE PDF / EPUB
+  // ABERTURA DO LEITOR INTEGRADO
   // ==========================================================================
 
   function openBookInReader(book) {
@@ -1475,14 +1529,14 @@ export async function openLibraryModal({
   }
 
   // ==========================================================================
-  // DIÁLOGO: IMPORTAR BACKUP MOON+ READER (.zip / .mrpro)
+  // DIÁLOGO: BACKUP E RESTAURAÇÃO LOCAL NO CELULAR (.eblib / .db)
   // ==========================================================================
 
-  async function openImportMoonDialog() {
+  async function openLocalBackupDialog() {
     if (!dialogHostEl) return;
     let roots = [];
     let dirData = null;
-    let replaceExisting = true;
+    let customFileName = '';
     let busy = false;
     let statusMsg = '';
 
@@ -1491,8 +1545,17 @@ export async function openLibraryModal({
       renderDialog();
       try {
         if (!roots.length) roots = await getLibraryStorageRoots();
-        const startPath = targetPath || (roots[0] && roots[0].path) || '/storage/emulated/0';
-        dirData = await listLibraryDirectory(startPath, 'backup');
+        let startPath = targetPath;
+        if (!startPath) {
+          const lastDir = getParentDirectoryPath(state.summary && state.summary.lastBackupPath);
+          startPath = lastDir || (roots[0] && roots[0].path) || '/storage/emulated/0';
+        }
+        try {
+          dirData = await listLibraryDirectory(startPath, 'backup');
+        } catch (firstErr) {
+          const fallbackRoot = (roots[0] && roots[0].path) || '/storage/emulated/0';
+          dirData = await listLibraryDirectory(fallbackRoot, 'backup');
+        }
         statusMsg = '';
       } catch (err) {
         statusMsg = (err && err.message) || 'Não foi possível abrir esta pasta.';
@@ -1502,25 +1565,53 @@ export async function openLibraryModal({
       }
     }
 
-    async function runImport(zipPath) {
+    async function runExport(targetDirPath = '') {
       busy = true;
-      statusMsg = 'Importando catálogo, gêneros/subgêneros, fixados e progresso (preservando suas estrelas e ignorando notas)...';
+      statusMsg = 'Salvando cópia completa da Biblioteca no celular...';
       renderDialog();
       try {
-        const res = await importMoonReaderBackup(zipPath, { replaceExisting });
+        const res = await exportLocalLibraryBackup({
+          dirPath: targetDirPath,
+          fileName: customFileName
+        });
+        if (destroyed) return;
+        state.summary = await getLibrarySummary({ force: true });
+        customFileName = '';
+        statusMsg = `Backup salvo (${formatBytes(res.sizeBytes)}): ${res.path}`;
+        onToast(`Backup salvo: ${res.fileName}`);
+        const savedDir = getParentDirectoryPath(res.path);
+        if (savedDir) {
+          dirData = await listLibraryDirectory(savedDir, 'backup').catch(() => dirData);
+        }
+      } catch (err) {
+        statusMsg = `Erro ao salvar: ${(err && err.message) || 'Falha ao gravar backup.'}`;
+      } finally {
+        busy = false;
+        if (!destroyed && dialogHostEl.children.length) renderDialog();
+      }
+    }
+
+    async function runRestore(filePath) {
+      if (!window.confirm('Restaurar este backup? O catálogo atual da Biblioteca será substituído pelos dados salvos neste arquivo (seus arquivos de livros no aparelho não serão apagados).')) {
+        return;
+      }
+      busy = true;
+      statusMsg = 'Validando e restaurando backup salvo...';
+      renderDialog();
+      try {
+        const res = await restoreLocalLibraryBackup(filePath);
         if (destroyed) return;
         closeDialog();
-        onToast(
-          `Importado: ${res.importedBooks} livros (${res.pdfCount} PDF • ${res.epubCount} EPUB), ` +
-          `${res.groupsCount} gêneros/subgêneros e ${res.pinnedCount} fixados.`
-        );
         clearPrimaryScope();
         state.expandedNavGroups.clear();
         state.collapsedNavGroups.clear();
+        onToast(
+          `Backup restaurado: ${res.totalBooks} livros, ${res.groupsCount} gêneros/subgêneros e ${res.favCount} favorito(s).`
+        );
         await refreshAll({ keepScroll: false, forceSummary: true });
       } catch (err) {
         busy = false;
-        statusMsg = `Erro: ${(err && err.message) || 'Falha ao importar backup.'}`;
+        statusMsg = `Erro ao restaurar: ${(err && err.message) || 'Arquivo de backup inválido.'}`;
         renderDialog();
       }
     }
@@ -1530,44 +1621,73 @@ export async function openLibraryModal({
       const parentPath = (dirData && dirData.parentPath) || '';
       const dirs = (dirData && dirData.directories) || [];
       const files = (dirData && dirData.files) || [];
+      const lastBackupPath = (state.summary && state.summary.lastBackupPath) || '';
+      const lastBackupAt = formatTimestamp(state.summary && state.summary.lastBackupAt);
 
       dialogHostEl.innerHTML = `
         <div class="lib-dialog-backdrop" id="lib-dlg-bg">
           <div class="lib-dialog-sheet">
             <div class="lib-dialog-head">
-              <h3 class="lib-dialog-title">Importar Backup do Moon+ Reader (.zip)</h3>
+              <h3 class="lib-dialog-title">Backup da Biblioteca no Celular</h3>
               <button type="button" class="lib-btn lib-btn--icon lib-btn--sm" id="lib-dlg-close" aria-label="Fechar">
                 ${renderUiIcon('close', { size: 15 })}
               </button>
             </div>
             <div class="lib-dialog-body">
-              <p style="margin:0;font-size:13.2px;line-height:1.48;color:var(--text-muted);">
-                Selecione o backup (<code>.zip</code> ou <code>.mrpro</code>). O aplicativo lê em modo <strong>somente leitura</strong> e traz sua organização para <strong>Gêneros e Subgêneros</strong>, além de séries, autores, fixados e progresso — preservando seus Favoritos ★ e <strong>sem importar notas nem marcações</strong>.
-              </p>
-
-              <label style="display:flex;align-items:center;gap:8px;font-size:13.2px;cursor:pointer;">
-                <input type="checkbox" id="lib-imp-replace" ${replaceExisting ? 'checked' : ''} ${busy ? 'disabled' : ''} />
-                <span>Substituir catálogo atual (mantém suas estrelas ★)</span>
-              </label>
+              <div class="lib-backup-card">
+                <span class="lib-field-label">Salvar organização atual</span>
+                <p style="margin:0;font-size:12.8px;line-height:1.45;color:var(--text-muted);">
+                  Salva todos os livros catalogados, gêneros/subgêneros, favoritos ★, fixados, autores, séries, anos, etiquetas do Organizador IA e progresso de leitura em um arquivo <code>.eblib</code> no seu aparelho.
+                </p>
+                <div class="lib-field">
+                  <input
+                    type="text"
+                    class="lib-search-input"
+                    id="lib-bk-filename"
+                    value="${escapeHtml(customFileName)}"
+                    placeholder="Nome opcional (deixe vazio para usar data e hora)"
+                    style="min-height:34px;font-size:13.2px;"
+                    ${busy ? 'disabled' : ''}
+                  />
+                </div>
+                <div class="lib-toolbar-row">
+                  <button type="button" class="lib-btn lib-btn--primary lib-btn--sm" id="lib-bk-save-default" ${busy ? 'disabled' : ''}>
+                    Salvar em Documents/EstudoBiblico/Backups
+                  </button>
+                  ${curPath ? `
+                    <button type="button" class="lib-btn lib-btn--soft lib-btn--sm" id="lib-bk-save-here" ${busy ? 'disabled' : ''}>
+                      Salvar na pasta aberta abaixo
+                    </button>
+                  ` : ''}
+                </div>
+                ${lastBackupPath ? `
+                  <div style="font-size:11.6px;color:var(--text-muted);word-break:break-all;">
+                    Último backup${lastBackupAt ? ` (${escapeHtml(lastBackupAt)})` : ''}: ${escapeHtml(lastBackupPath)}
+                  </div>
+                ` : ''}
+              </div>
 
               ${statusMsg ? `<div class="lib-fs-path" style="color:var(--accent);font-weight:700;">${escapeHtml(statusMsg)}</div>` : ''}
 
-              <div class="lib-toolbar-row">
-                ${roots.map((r) => `
-                  <button type="button" class="lib-btn lib-btn--sm" data-imp-root="${escapeHtml(r.path)}" ${busy ? 'disabled' : ''}>
-                    ${escapeHtml(r.name)}
-                  </button>
-                `).join('')}
-                ${parentPath && parentPath !== curPath ? `
-                  <button type="button" class="lib-btn lib-btn--sm" id="lib-imp-up" ${busy ? 'disabled' : ''}>&uarr; Subir</button>
-                ` : ''}
+              <div class="lib-field">
+                <span class="lib-field-label">Restaurar backup salvo (.eblib / .db) ou escolher pasta</span>
+                <div class="lib-toolbar-row">
+                  ${roots.map((r) => `
+                    <button type="button" class="lib-btn lib-btn--sm" data-bk-root="${escapeHtml(r.path)}" ${busy ? 'disabled' : ''}>
+                      ${escapeHtml(r.name)}
+                    </button>
+                  `).join('')}
+                  ${parentPath && parentPath !== curPath ? `
+                    <button type="button" class="lib-btn lib-btn--sm" id="lib-bk-up" ${busy ? 'disabled' : ''}>&uarr; Subir</button>
+                  ` : ''}
+                </div>
               </div>
 
               ${curPath ? `<div class="lib-fs-path">${escapeHtml(curPath)}</div>` : ''}
 
               <div class="lib-fs-list">
                 ${dirs.map((d) => `
-                  <button type="button" class="lib-fs-item" data-imp-dir="${escapeHtml(d.path)}" ${busy ? 'disabled' : ''}>
+                  <button type="button" class="lib-fs-item" data-bk-dir="${escapeHtml(d.path)}" ${busy ? 'disabled' : ''}>
                     <span>&#128193; ${escapeHtml(d.name)}</span>
                     <span style="color:var(--text-muted);font-size:12px;">Abrir &rsaquo;</span>
                   </button>
@@ -1575,13 +1695,13 @@ export async function openLibraryModal({
                 ${files.map((f) => `
                   <div class="lib-fs-item">
                     <div style="min-width:0;flex:1;">
-                      <div style="font-weight:700;font-size:13.5px;word-break:break-word;">&#128230; ${escapeHtml(f.name)}</div>
-                      <div style="font-size:11.8px;color:var(--text-muted);">${formatBytes(f.sizeBytes)}</div>
+                      <div style="font-weight:700;font-size:13.2px;word-break:break-word;">&#128190; ${escapeHtml(f.name)}</div>
+                      <div style="font-size:11.6px;color:var(--text-muted);">${formatBytes(f.sizeBytes)}</div>
                     </div>
-                    <button type="button" class="lib-btn lib-btn--primary lib-btn--sm" data-imp-file="${escapeHtml(f.path)}" ${busy ? 'disabled' : ''}>Importar</button>
+                    <button type="button" class="lib-btn lib-btn--primary lib-btn--sm" data-bk-restore="${escapeHtml(f.path)}" ${busy ? 'disabled' : ''}>Restaurar</button>
                   </div>
                 `).join('')}
-                ${!busy && !dirs.length && !files.length ? '<p style="font-size:13px;color:var(--text-muted);margin:6px 0;">Nenhum arquivo .zip ou .mrpro nesta pasta.</p>' : ''}
+                ${!busy && !dirs.length && !files.length ? '<p style="font-size:13px;color:var(--text-muted);margin:6px 0;">Nenhum arquivo .eblib ou .db nesta pasta.</p>' : ''}
               </div>
             </div>
           </div>
@@ -1594,20 +1714,24 @@ export async function openLibraryModal({
       dialogHostEl.querySelector('#lib-dlg-close')?.addEventListener('click', () => {
         if (!busy) closeDialog();
       });
-      dialogHostEl.querySelector('#lib-imp-replace')?.addEventListener('change', (ev) => {
-        replaceExisting = Boolean(ev.target.checked);
+      dialogHostEl.querySelector('#lib-bk-filename')?.addEventListener('input', (ev) => {
+        customFileName = ev.target.value || '';
       });
-      dialogHostEl.querySelectorAll('[data-imp-root]').forEach((btn) => {
-        btn.addEventListener('click', () => loadDir(btn.getAttribute('data-imp-root')));
+      dialogHostEl.querySelector('#lib-bk-save-default')?.addEventListener('click', () => runExport(''));
+      dialogHostEl.querySelector('#lib-bk-save-here')?.addEventListener('click', () => {
+        if (curPath) runExport(curPath);
       });
-      dialogHostEl.querySelector('#lib-imp-up')?.addEventListener('click', () => {
+      dialogHostEl.querySelectorAll('[data-bk-root]').forEach((btn) => {
+        btn.addEventListener('click', () => loadDir(btn.getAttribute('data-bk-root')));
+      });
+      dialogHostEl.querySelector('#lib-bk-up')?.addEventListener('click', () => {
         if (parentPath) loadDir(parentPath);
       });
-      dialogHostEl.querySelectorAll('[data-imp-dir]').forEach((btn) => {
-        btn.addEventListener('click', () => loadDir(btn.getAttribute('data-imp-dir')));
+      dialogHostEl.querySelectorAll('[data-bk-dir]').forEach((btn) => {
+        btn.addEventListener('click', () => loadDir(btn.getAttribute('data-bk-dir')));
       });
-      dialogHostEl.querySelectorAll('[data-imp-file]').forEach((btn) => {
-        btn.addEventListener('click', () => runImport(btn.getAttribute('data-imp-file')));
+      dialogHostEl.querySelectorAll('[data-bk-restore]').forEach((btn) => {
+        btn.addEventListener('click', () => runRestore(btn.getAttribute('data-bk-restore')));
       });
     }
 
@@ -1647,7 +1771,7 @@ export async function openLibraryModal({
 
     async function runScan(folderPath) {
       busy = true;
-      statusMsg = 'Escaneando PDFs e EPUBs em modo somente leitura...';
+      statusMsg = 'Escaneando livros em modo somente leitura...';
       renderDialog();
       try {
         const res = await scanLibraryFolder(folderPath, {
@@ -1677,7 +1801,7 @@ export async function openLibraryModal({
         <div class="lib-dialog-backdrop" id="lib-dlg-bg">
           <div class="lib-dialog-sheet">
             <div class="lib-dialog-head">
-              <h3 class="lib-dialog-title">Pastas e Livros (PDF &amp; EPUB)</h3>
+              <h3 class="lib-dialog-title">Pastas e Livros</h3>
               <button type="button" class="lib-btn lib-btn--icon lib-btn--sm" id="lib-dlg-close" aria-label="Fechar">
                 ${renderUiIcon('close', { size: 15 })}
               </button>
@@ -1807,7 +1931,7 @@ export async function openLibraryModal({
         });
       });
       dialogHostEl.querySelector('#lib-sc-clear-all')?.addEventListener('click', async () => {
-        if (!window.confirm('Limpar todo o catálogo importado da Biblioteca? Seus arquivos PDF e EPUB no aparelho NÃO serão apagados.')) {
+        if (!window.confirm('Limpar todo o catálogo da Biblioteca? Seus arquivos no aparelho NÃO serão apagados.')) {
           return;
         }
         await clearLibraryCatalog();
@@ -1985,6 +2109,22 @@ export async function openLibraryModal({
               <input type="text" class="lib-search-input" id="lib-eb-author" value="${escapeHtml(book.author || '')}" placeholder="Opcional" />
             </div>
 
+            <div style="display:grid;grid-template-columns:1fr 110px;gap:8px;">
+              <div class="lib-field">
+                <label class="lib-field-label" for="lib-eb-series">Série / Coleção</label>
+                <input type="text" class="lib-search-input" id="lib-eb-series" value="${escapeHtml(book.series || '')}" placeholder="Opcional" />
+              </div>
+              <div class="lib-field">
+                <label class="lib-field-label" for="lib-eb-year">Ano</label>
+                <input type="number" min="0" max="2100" class="lib-search-input" id="lib-eb-year" value="${Number(book.pubYear) > 0 ? Number(book.pubYear) : ''}" placeholder="Ex.: 2021" />
+              </div>
+            </div>
+
+            <div class="lib-field">
+              <label class="lib-field-label" for="lib-eb-pub">Editora</label>
+              <input type="text" class="lib-search-input" id="lib-eb-pub" value="${escapeHtml(book.publisher || '')}" placeholder="Opcional" />
+            </div>
+
             <div class="lib-field">
               <label class="lib-field-label" for="lib-eb-cat">Gênero / Subgênero (separe com "/")</label>
               <input
@@ -2035,20 +2175,46 @@ export async function openLibraryModal({
       ev.preventDefault();
       const title = (dialogHostEl.querySelector('#lib-eb-title')?.value || '').trim();
       const author = (dialogHostEl.querySelector('#lib-eb-author')?.value || '').trim();
+      const series = (dialogHostEl.querySelector('#lib-eb-series')?.value || '').trim();
+      const pubYear = Number(dialogHostEl.querySelector('#lib-eb-year')?.value) || 0;
+      const publisher = (dialogHostEl.querySelector('#lib-eb-pub')?.value || '').trim();
       const categoryPath = (dialogHostEl.querySelector('#lib-eb-cat')?.value || '').trim();
       const isFavorite = Boolean(dialogHostEl.querySelector('#lib-eb-fav')?.checked);
       const isPinned = Boolean(dialogHostEl.querySelector('#lib-eb-pin')?.checked);
 
+      const finalTitle = title || book.title;
+      const touchedMeta =
+        finalTitle !== (book.title || '') ||
+        author !== (book.author || '') ||
+        series !== (book.series || '') ||
+        pubYear !== (Number(book.pubYear) || 0) ||
+        publisher !== (book.publisher || '') ||
+        categoryPath !== (book.categoryPath || '');
+
       await updateLibraryBookMeta(book.id, {
-        title: title || book.title,
+        title: finalTitle,
         author,
+        series,
+        pubYear,
+        publisher,
         categoryPath,
         isFavorite,
-        isPinned
+        isPinned,
+        ...(touchedMeta ? { metaSource: 'human', metaAiNote: '' } : {})
       });
       closeDialog();
       if (typeof onSavedCallback === 'function') {
-        onSavedCallback({ title: title || book.title, author, categoryPath, isFavorite, isPinned });
+        onSavedCallback({
+          title: finalTitle,
+          author,
+          series,
+          pubYear,
+          publisher,
+          categoryPath,
+          isFavorite,
+          isPinned,
+          ...(touchedMeta ? { metaSource: 'human', metaAiNote: '' } : {})
+        });
       }
       onToast('Organização do livro atualizada.');
       if (!state.activeReaderBook) {
