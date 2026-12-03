@@ -57,8 +57,7 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
         this.appContext = context.getApplicationContext();
     }
 
-    @Override
-    public void onCreate(SQLiteDatabase db) {
+    private void createTables(SQLiteDatabase db) {
         db.execSQL(
             "CREATE TABLE IF NOT EXISTS library_books (" +
             "id INTEGER PRIMARY KEY AUTOINCREMENT," +
@@ -96,7 +95,6 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
             "meta_ai_note TEXT DEFAULT ''" +
             ")"
         );
-        createIndexes(db);
 
         db.execSQL(
             "CREATE TABLE IF NOT EXISTS library_groups (" +
@@ -122,6 +120,12 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
         );
     }
 
+    @Override
+    public void onCreate(SQLiteDatabase db) {
+        createTables(db);
+        createIndexes(db);
+    }
+
     private void createIndexes(SQLiteDatabase db) {
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_lib_lower_path ON library_books(lower_path)");
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_lib_category ON library_books(category_path)");
@@ -137,7 +141,7 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
 
     @Override
     public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
-        onCreate(db);
+        createTables(db);
         if (oldVersion < 2) {
             addColumnIfMissing(db, "library_books", "all_categories", "TEXT DEFAULT ''");
             addColumnIfMissing(db, "library_books", "genres", "TEXT DEFAULT ''");
