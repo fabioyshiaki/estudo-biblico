@@ -10,6 +10,13 @@
   --il-strong-color: #1a5499;
   --il-morph-color: #16794b;
   --il-lemma-color: #6b6257;
+  --mv-c0: #1a5499;
+  --mv-c1: #15656c;
+  --mv-c2: #964532;
+  --mv-c3: #6b3fa0;
+  --mv-c4: #2b6b38;
+  --mv-c5: #875912;
+  --mv-c6: #8c2f5b;
 }
 
 :root[data-theme="light"] {
@@ -23,6 +30,13 @@
   --il-strong-color: #1552a3;
   --il-morph-color: #147a4c;
   --il-lemma-color: #5a6678;
+  --mv-c0: #1552a3;
+  --mv-c1: #0f6b70;
+  --mv-c2: #9c3b28;
+  --mv-c3: #6d28d9;
+  --mv-c4: #1d703b;
+  --mv-c5: #945408;
+  --mv-c6: #99215b;
 }
 
 :root[data-theme="sepia"] {
@@ -36,6 +50,13 @@
   --il-strong-color: #254f85;
   --il-morph-color: #1f6f46;
   --il-lemma-color: #685844;
+  --mv-c0: #214d85;
+  --mv-c1: #1d5e61;
+  --mv-c2: #8c3f26;
+  --mv-c3: #643b91;
+  --mv-c4: #2b6335;
+  --mv-c5: #7a4c0e;
+  --mv-c6: #802d54;
 }
 
 :root[data-theme="dark"] {
@@ -49,6 +70,13 @@
   --il-strong-color: #8ac2ff;
   --il-morph-color: #4bd18c;
   --il-lemma-color: #a6b0c2;
+  --mv-c0: #84bfff;
+  --mv-c1: #62cbd4;
+  --mv-c2: #e08972;
+  --mv-c3: #c29dff;
+  --mv-c4: #72d68a;
+  --mv-c5: #e6b86a;
+  --mv-c6: #e88db8;
 }
 
 .reader-content.has-interlinear {
@@ -79,6 +107,14 @@
   font-variant: small-caps;
   letter-spacing: 0.02em;
 }
+
+.verse-text .mv-c0 { --mv-color: var(--mv-c0); }
+.verse-text .mv-c1 { --mv-color: var(--mv-c1); }
+.verse-text .mv-c2 { --mv-color: var(--mv-c2); }
+.verse-text .mv-c3 { --mv-color: var(--mv-c3); }
+.verse-text .mv-c4 { --mv-color: var(--mv-c4); }
+.verse-text .mv-c5 { --mv-color: var(--mv-c5); }
+.verse-text .mv-c6 { --mv-color: var(--mv-c6); }
 
 .verse-text .il-block {
   display: flex;
@@ -124,17 +160,19 @@
   align-items: center;
   justify-content: center;
   margin-inline-end: 6px;
-  padding: 1px 6px;
+  padding: 2px 6px;
   border-radius: 5px;
   background: var(--bg-subtle);
   border: 1px solid var(--border);
-  color: var(--text-muted);
+  color: var(--mv-color, var(--text-muted));
   font-family: var(--font-ui);
   font-size: 0.68em;
   font-weight: 700;
-  line-height: 1.35;
+  line-height: 1.25;
+  letter-spacing: 0.02em;
   vertical-align: middle;
   white-space: nowrap;
+  user-select: none;
 }
 
 .verse-text .il-multi-q-flow {
@@ -168,6 +206,14 @@
 .verse-text .il-multi-text.is-hebrew {
   font-size: 1.12em;
   line-height: 1.65;
+}
+
+.verse-text .il-multi-block.is-multi .il-multi-sec.is-text-only .il-multi-text {
+  color: var(--mv-color, var(--text-main));
+}
+
+.verse-text .il-multi-block.is-multi .il-multi-sec.is-text-only .il-multi-text .v-red {
+  color: var(--text-red-letter);
 }
 
 .verse-text .il-header-orig {
@@ -495,7 +541,10 @@
 }
 
 /* ============================================================================
-   MULTI-VERSÃO UNIFICADO (2FIEL, NOVO TESTAMENTO ACF+/NAA/TM, PARALELAS)
+   MULTI-VERSÃO UNIFICADO (2FIEL, 2KJ, 5CATOLICAS, 7ALMEIDAS, 7VERSOES, NT)
+   - Todas as etiquetas com o mesmo fundo neutro + borda e letras de cores distintas
+   - Versão somente texto acompanha a cor da etiqueta; versão com dados extras
+     mantém o texto na cor padrão (--text-main)
    ============================================================================ */
 
 .verse-text .mv-stack {
@@ -543,7 +592,7 @@
   border-radius: 5px;
   border: 1px solid var(--border);
   background: var(--bg-subtle);
-  color: var(--text-main);
+  color: var(--mv-color, var(--text-main));
   font-family: var(--font-ui);
   font-size: 0.68em;
   font-weight: 700;
@@ -554,30 +603,6 @@
   user-select: none;
 }
 
-.verse-text .mv-badge--c0 {
-  background: var(--il-strong-bg);
-  border-color: transparent;
-  color: var(--il-strong-color);
-}
-
-.verse-text .mv-badge--c1 {
-  background: var(--bg-subtle);
-  border-color: var(--border);
-  color: var(--il-t2-color);
-}
-
-.verse-text .mv-badge--c2 {
-  background: var(--bg-subtle);
-  border-color: var(--border);
-  color: var(--il-translit-color);
-}
-
-.verse-text .mv-badge--c3 {
-  background: var(--bg-subtle);
-  border-color: var(--border);
-  color: var(--il-t3-color);
-}
-
 .verse-text .mv-body {
   min-width: 0;
   line-height: var(--reader-line-height, 1.6);
@@ -586,6 +611,15 @@
 
 .verse-text .mv-text {
   display: block;
+  color: var(--text-main);
+}
+
+.verse-text .mv-stack.is-multi .mv-row.is-text-only .mv-text {
+  color: var(--mv-color, var(--text-main));
+}
+
+.verse-text .mv-stack.is-multi .mv-row.is-text-only .mv-text .v-red {
+  color: var(--text-red-letter);
 }
 
 .verse-text .mv-text.is-rtl {
