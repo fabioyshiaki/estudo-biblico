@@ -1,6 +1,10 @@
 import { getBookName, formatReference } from '../core/canon.js';
 import { appLogger } from '../core/logger.js';
 import {
+  getWorkspaceState,
+  patchWorkspaceState
+} from '../core/workspace-state.js';
+import {
   ensureTheographicPeopleLoaded,
   getPeopleForVerse,
   getPersonFamilyContext,
@@ -28,6 +32,7 @@ const SHORT_BOOK_ABBR = [
 const INITIAL_VERSES_LIMIT = 24;
 const INITIAL_GROUP_MEMBERS_LIMIT = 30;
 const MAX_HUMAN_LIFESPAN = 969; // Matusalém (Gênesis 5:27)
+const VALID_PEOPLE_MODES = new Set(['family', 'groups', 'timeline', 'search']);
 
 let activeOverlay = null;
 let activeCleanup = null;
@@ -161,8 +166,10 @@ export async function openPeopleTreeModal({
   verse = 0,
   peopleList = [],
   initialPersonId = 0,
-  initialMode = 'family',
+  initialMode = '',
   initialGroupIndex = -1,
+  docked = false,
+  restoreMemory = false,
   onNavigateBible = () => {},
   onLookupDictionary = () => {},
   onOpenPlace = () => {},
@@ -176,47 +183,97 @@ export async function openPeopleTreeModal({
     ? formatReference(book, chapter, verse > 0 ? verse : 0)
     : '';
 
-  const startPersonId = Number(initialPersonId) || (versePeople[0] ? Number(versePeople[0].id) : 0);
-  const startGroupIdx = Number.isInteger(Number(initialGroupIndex)) ? Number(initialGroupIndex) : -1;
-  const resolvedInitialMode = (
-    initialMode === 'timeline' ||
-    initialMode === 'search' ||
-    initialMode === 'groups' ||
-    initialMode === 'family'
-  )
-    ? initialMode
-    : (startGroupIdx >= 0 ? 'groups' : (startPersonId > 0 ? 'family' : 'search'));
+  const parsedGroupIdx =
+    initialGroupIndex !== undefined && initialGroupIndex !== null && initialGroupIndex !== ''
+      ? Number(initialGroupIndex)
+      : -1;
+  const hasExplicitGroup = Number.isInteger(parsedGroupIdx) && parsedGroupIdx >= 0;
+  const hasExplicitMode = VALID_PEOPLE_MODES.has(initialMode);
+  const hasExplicitTarget = Boolean(
+    Number(initialPersonId) > 0 ||
+    versePeople.length > 0 ||
+    hasExplicitGroup ||
+    hasExplicitMode
+  );
+
+  const savedMem = (restoreMemory && !hasExplicitTarget) ? getWorkspaceState('people') : null;
+
+  const startPersonId = hasExplicitTarget
+    ? (Number(initialPersonId) || (versePeople[0] ? Number(versePeople[0].id) : 0))
+    : (savedMem ? Number(savedMem.personId) || 0 : 0);
+
+  const savedGroupIdx = savedMem && Number.isInteger(Number(savedMem.groupIndex))
+    ? Number(savedMem.groupIndex)
+    : -1;
+  const startGroupIdx = hasExplicitTarget
+    ? (hasExplicitGroup ? parsedGroupIdx : -1)
+    : savedGroupIdx;
+
+  let resolvedInitialMode = 'search';
+  if (savedMem && VALID_PEOPLE_MODES.has(savedMem.mode)) {
+    resolvedInitialMode = savedMem.mode === 'family' && startPersonId <= 0
+      ? 'search'
+      : savedMem.mode;
+  } else if (hasExplicitMode) {
+    resolvedInitialMode = initialMode === 'family' && startPersonId <= 0
+      ? 'search'
+      : initialMode;
+  } else if (startGroupIdx >= 0) {
+    resolvedInitialMode = 'groups';
+  } else if (startPersonId > 0) {
+    resolvedInitialMode = 'family';
+  }
+
+  let pendingRestoreScroll = savedMem ? (Number(savedMem.scrollTop) || 0) : 0;
 
   const state = {
     viewMode: resolvedInitialMode,
     activePersonId: startPersonId,
     familyContext: null,
     history: [],
-    searchQuery: '',
-    selectedGroupIdx: -1,
-    filterGender: '', // '' | 'M' | 'F'
-    filterProper: 'all', // 'all' | 'proper' | 'anonymous'
+    searchQuery: savedMem && typeof savedMem.searchQuery === 'string' ? savedMem.searchQuery : '',
+    selectedGroupIdx: savedMem && Number.isFinite(Number(savedMem.selectedGroupIdx))
+      ? Number(savedMem.selectedGroupIdx)
+      : -1,
+    filterGender: savedMem && typeof savedMem.filterGender === 'string' ? savedMem.filterGender : '',
+    filterProper: savedMem && typeof savedMem.filterProper === 'string' ? savedMem.filterProper : 'all',
     searchResults: [],
     searchBuilt: false,
-    timelineEra: 'all',
+    timelineEra: savedMem && typeof savedMem.timelineEra === 'string' ? savedMem.timelineEra : 'all',
     selectedBookFilter: 0,
     showAllVerses: false,
     // Estado da aba Grupos
     activeGroupIndex: startGroupIdx,
     groupDetailContext: null,
     groupRelatedEvents: [],
-    groupCategoryFilter: 'all',
-    groupSearchQuery: '',
+    groupCategoryFilter: savedMem && typeof savedMem.groupCategory === 'string' ? savedMem.groupCategory : 'all',
+    groupSearchQuery: savedMem && typeof savedMem.groupQuery === 'string' ? savedMem.groupQuery : '',
     groupBookFilter: 0,
     showAllGroupMembers: false,
     showAllGroupVerses: false,
     loadSeq: 0
   };
 
+  function persistPeopleState(extra = {}) {
+    patchWorkspaceState('people', {
+      mode: state.viewMode,
+      personId: state.activePersonId,
+      groupIndex: state.activeGroupIndex,
+      groupCategory: state.groupCategoryFilter,
+      groupQuery: state.groupSearchQuery,
+      searchQuery: state.searchQuery,
+      selectedGroupIdx: state.selectedGroupIdx,
+      filterGender: state.filterGender,
+      filterProper: state.filterProper,
+      timelineEra: state.timelineEra,
+      ...extra
+    });
+  }
+
   const overlay = document.createElement('div');
-  overlay.className = 'pt-overlay';
+  overlay.className = docked ? 'pt-overlay ws-docked-overlay' : 'pt-overlay';
   overlay.setAttribute('role', 'dialog');
-  overlay.setAttribute('aria-modal', 'true');
+  overlay.setAttribute('aria-modal', docked ? 'false' : 'true');
   overlay.setAttribute('data-bref-skip', '1');
 
   overlay.innerHTML = `
@@ -228,8 +285,8 @@ export async function openPeopleTreeModal({
           </svg>
         </button>
         <div class="pt-title-wrap">
-          <span class="pt-title" id="pt-header-title">Pessoas e Genealogia</span>
-          <span class="pt-subtitle" id="pt-header-sub">${escapeHtml(verseRefLabel || 'Árvore familiar bíblica')}</span>
+          <span class="pt-title" id="pt-header-title">Personagens</span>
+          <span class="pt-subtitle" id="pt-header-sub">${escapeHtml(verseRefLabel || 'Personagens, genealogia e grupos bíblicos')}</span>
         </div>
         <div class="pt-mode-switch" role="tablist" aria-label="Modo de visualização">
           <button type="button" class="pt-mode-btn${state.viewMode === 'family' ? ' is-active' : ''}" data-pt-mode="family">Árvore</button>
@@ -241,7 +298,7 @@ export async function openPeopleTreeModal({
 
       <div class="pt-verse-bar${versePeople.length ? '' : ' hidden'}" id="pt-verse-bar"></div>
       <div class="pt-body" id="pt-body">
-        <div class="pt-empty-card"><p>Carregando dados genealógicos...</p></div>
+        <div class="pt-empty-card"><p>Carregando personagens e genealogia...</p></div>
       </div>
 
       <button type="button" class="pt-back-fab" id="pt-back-fab" title="Voltar" aria-label="Voltar">
@@ -261,8 +318,38 @@ export async function openPeopleTreeModal({
   const bodyEl = overlay.querySelector('#pt-body');
   const backFabEl = overlay.querySelector('#pt-back-fab');
 
+  function applyPendingScrollIfAny() {
+    if (!bodyEl || pendingRestoreScroll <= 0) return false;
+    const targetTop = pendingRestoreScroll;
+    pendingRestoreScroll = 0;
+    window.requestAnimationFrame(() => {
+      bodyEl.scrollTop = targetTop;
+    });
+    return true;
+  }
+
+  bodyEl?.addEventListener('scroll', () => {
+    persistPeopleState({ scrollTop: Math.round(bodyEl.scrollTop) });
+  }, { passive: true });
+
   const onKeyDown = (ev) => {
     if (ev.key === 'Escape') {
+      if (docked) {
+        if (state.viewMode === 'groups' && state.activeGroupIndex >= 0) {
+          state.activeGroupIndex = -1;
+          state.groupDetailContext = null;
+          state.groupRelatedEvents = [];
+          state.groupBookFilter = 0;
+          persistPeopleState({ scrollTop: 0 });
+          syncModeButtons();
+          updateHeader();
+          renderCurrentView();
+        } else if (state.history.length > 0) {
+          const prevId = state.history.pop();
+          selectPerson(prevId, { pushHistory: false, switchToFamily: true });
+        }
+        return;
+      }
       closePeopleTreeModal();
     }
   };
@@ -270,6 +357,9 @@ export async function openPeopleTreeModal({
 
   let searchDebounce = null;
   activeCleanup = () => {
+    persistPeopleState({
+      scrollTop: bodyEl ? Math.round(bodyEl.scrollTop) : 0
+    });
     window.removeEventListener('keydown', onKeyDown);
     if (searchDebounce) {
       window.clearTimeout(searchDebounce);
@@ -287,6 +377,7 @@ export async function openPeopleTreeModal({
       state.groupDetailContext = null;
       state.groupRelatedEvents = [];
       state.groupBookFilter = 0;
+      persistPeopleState({ scrollTop: 0 });
       syncModeButtons();
       updateHeader();
       renderCurrentView();
@@ -297,10 +388,11 @@ export async function openPeopleTreeModal({
       selectPerson(prevId, { pushHistory: false, switchToFamily: true });
     } else if (state.viewMode !== 'family' && state.activePersonId > 0) {
       state.viewMode = 'family';
+      persistPeopleState({ scrollTop: 0 });
       syncModeButtons();
       updateHeader();
       renderCurrentView();
-    } else {
+    } else if (!docked) {
       closePeopleTreeModal();
     }
   });
@@ -314,6 +406,7 @@ export async function openPeopleTreeModal({
           state.activeGroupIndex = -1;
           state.groupDetailContext = null;
           state.groupRelatedEvents = [];
+          persistPeopleState({ scrollTop: 0 });
           syncModeButtons();
           updateHeader();
           renderCurrentView();
@@ -321,6 +414,7 @@ export async function openPeopleTreeModal({
         return;
       }
       state.viewMode = nextMode;
+      persistPeopleState({ scrollTop: 0 });
       syncModeButtons();
       updateHeader();
       renderCurrentView();
@@ -338,8 +432,12 @@ export async function openPeopleTreeModal({
       }
     });
     if (backFabEl) {
-      if (state.viewMode === 'groups' && state.activeGroupIndex >= 0) backFabEl.title = 'Lista de grupos';
-      else if (state.history.length > 0) backFabEl.title = 'Pessoa anterior';
+      const hasGroupBack = state.viewMode === 'groups' && state.activeGroupIndex >= 0;
+      const showBack = !docked || hasGroupBack || state.history.length > 0;
+      backFabEl.classList.toggle('hidden', !showBack);
+
+      if (hasGroupBack) backFabEl.title = 'Lista de grupos';
+      else if (state.history.length > 0) backFabEl.title = 'Personagem anterior';
       else if (state.viewMode !== 'family' && state.activePersonId > 0) backFabEl.title = 'Voltar à ficha';
       else backFabEl.title = 'Fechar';
     }
@@ -414,16 +512,16 @@ export async function openPeopleTreeModal({
         if (subEl) subEl.textContent = `${allGroups.length} agrupamentos (tribos, apóstolos, profetas, sacerdotes, povos...)`;
       }
     } else if (state.viewMode === 'timeline') {
-      if (titleEl) titleEl.textContent = 'Linha do Tempo de Pessoas';
+      if (titleEl) titleEl.textContent = 'Linha do Tempo de Personagens';
       if (subEl) subEl.textContent = 'Faixas de vida por período bíblico (toque para abrir a ficha)';
     } else {
-      if (titleEl) titleEl.textContent = 'Explorar Pessoas e Grupos';
+      if (titleEl) titleEl.textContent = 'Personagens';
       if (subEl) {
         const info = getPeopleDatasetInfo();
         const grpCount = info.groupCount || getAllPeopleGroups().length;
         subEl.textContent = verseRefLabel
-          ? `${verseRefLabel} • ${info.count || 0} pessoas • ${grpCount} grupos`
-          : `${info.count || 0} pessoas • ${grpCount} grupos`;
+          ? `${verseRefLabel} • ${info.count || 0} personagens • ${grpCount} grupos`
+          : `${info.count || 0} personagens • ${grpCount} grupos`;
       }
     }
   }
@@ -541,7 +639,7 @@ export async function openPeopleTreeModal({
 
     tiers.push(`
       <div class="pt-tree-tier">
-        <span class="pt-tree-tier-label">${spouses.length ? `Em foco e Cônjuge${spouses.length > 1 ? 's' : ''} (${spouses.length})` : 'Pessoa em foco'}</span>
+        <span class="pt-tree-tier-label">${spouses.length ? `Em foco e Cônjuge${spouses.length > 1 ? 's' : ''} (${spouses.length})` : 'Personagem em foco'}</span>
         <div class="pt-tree-center-row">
           <div class="pt-tree-focus-node" style="--pt-gender-accent:${escapeHtml(accent)};">
             <span class="pt-person-name">${escapeHtml(getPersonDisplayName(p))}</span>
@@ -585,7 +683,7 @@ export async function openPeopleTreeModal({
     if (!ctx || !ctx.person) {
       bodyEl.innerHTML = `
         <div class="pt-empty-card">
-          <h3>Selecione uma pessoa</h3>
+          <h3>Selecione um personagem</h3>
           <p>Use a aba <strong>Buscar</strong> ou <strong>Grupos</strong> para explorar personagens, tribos, apóstolos e profetas, ou abra um versículo com pessoas.</p>
         </div>
       `;
@@ -803,7 +901,11 @@ export async function openPeopleTreeModal({
       </div>
     `;
 
-    bodyEl.scrollTop = preserveScroll ? prevScrollTop : 0;
+    if (preserveScroll) {
+      bodyEl.scrollTop = prevScrollTop;
+    } else if (!applyPendingScrollIfAny()) {
+      bodyEl.scrollTop = 0;
+    }
 
     bodyEl.querySelector('#pt-btn-lookup-dict')?.addEventListener('click', () => {
       const fallbacks = [];
@@ -897,6 +999,7 @@ export async function openPeopleTreeModal({
     state.showAllGroupMembers = false;
     state.showAllGroupVerses = false;
     state.groupRelatedEvents = [];
+    persistPeopleState({ scrollTop: 0 });
     syncModeButtons();
 
     const ctx = await getGroupDetailContext(gIdx);
@@ -1063,13 +1166,18 @@ export async function openPeopleTreeModal({
       </div>
     `;
 
-    bodyEl.scrollTop = preserveScroll ? prevScrollTop : 0;
+    if (preserveScroll) {
+      bodyEl.scrollTop = prevScrollTop;
+    } else if (!applyPendingScrollIfAny()) {
+      bodyEl.scrollTop = 0;
+    }
 
     bodyEl.querySelector('#pt-grp-back-list')?.addEventListener('click', () => {
       state.activeGroupIndex = -1;
       state.groupDetailContext = null;
       state.groupRelatedEvents = [];
       state.groupBookFilter = 0;
+      persistPeopleState({ scrollTop: 0 });
       syncModeButtons();
       updateHeader();
       renderGroupsIndexView();
@@ -1172,7 +1280,9 @@ export async function openPeopleTreeModal({
       </div>
     `;
 
-    bodyEl.scrollTop = 0;
+    if (!applyPendingScrollIfAny()) {
+      bodyEl.scrollTop = 0;
+    }
 
     const searchInp = bodyEl.querySelector('#pt-group-search-input');
     const gridEl = bodyEl.querySelector('#pt-group-list-grid');
@@ -1180,6 +1290,7 @@ export async function openPeopleTreeModal({
 
     searchInp?.addEventListener('input', () => {
       state.groupSearchQuery = searchInp.value || '';
+      persistPeopleState({ scrollTop: 0 });
       const next = filterGroups();
       if (metaEl) metaEl.textContent = `${next.length} ${next.length === 1 ? 'grupo' : 'grupos'}`;
       if (gridEl) gridEl.innerHTML = buildCardsHtml(next);
@@ -1189,6 +1300,7 @@ export async function openPeopleTreeModal({
       const chip = ev.target.closest('[data-pt-gcat]');
       if (!chip) return;
       state.groupCategoryFilter = chip.getAttribute('data-pt-gcat') || 'all';
+      persistPeopleState({ scrollTop: 0 });
       renderGroupsIndexView();
     });
 
@@ -1313,7 +1425,7 @@ export async function openPeopleTreeModal({
           <div class="pt-tl-scale-axis">
             ${ticks.map((t) => `<span class="pt-tl-scale-tick" style="left:${t.pct.toFixed(1)}%;">${escapeHtml(t.label)}</span>`).join('')}
           </div>
-          ${rowsHtml || '<div class="pt-empty-card"><p>Nenhuma pessoa com data neste recorte.</p></div>'}
+          ${rowsHtml || '<div class="pt-empty-card"><p>Nenhum personagem com data neste recorte.</p></div>'}
         </div>
       </div>
     `;
@@ -1321,19 +1433,22 @@ export async function openPeopleTreeModal({
     bodyEl.querySelectorAll('[data-pt-tl-era]').forEach((chip) => {
       chip.addEventListener('click', () => {
         state.timelineEra = chip.getAttribute('data-pt-tl-era') || 'all';
+        persistPeopleState({ scrollTop: 0 });
         renderTimelineView();
       });
     });
 
     bindPersonAndVerseClicks(bodyEl);
 
-    const focusRow = bodyEl.querySelector('.pt-tl-row.is-focus');
-    if (focusRow) {
-      window.requestAnimationFrame(() => {
-        focusRow.scrollIntoView({ behavior: 'auto', block: 'center' });
-      });
-    } else {
-      bodyEl.scrollTop = 0;
+    if (!applyPendingScrollIfAny()) {
+      const focusRow = bodyEl.querySelector('.pt-tl-row.is-focus');
+      if (focusRow) {
+        window.requestAnimationFrame(() => {
+          focusRow.scrollIntoView({ behavior: 'auto', block: 'center' });
+        });
+      } else {
+        bodyEl.scrollTop = 0;
+      }
     }
   }
 
@@ -1382,12 +1497,12 @@ export async function openPeopleTreeModal({
         metaBox.textContent = 'Nenhum resultado para os filtros atuais.';
       } else {
         const suffix = rows.length >= 90 ? ' (exibindo os 90 mais citados)' : '';
-        metaBox.textContent = `${rows.length} ${rows.length === 1 ? 'pessoa encontrada' : 'pessoas encontradas'}${suffix}`;
+        metaBox.textContent = `${rows.length} ${rows.length === 1 ? 'personagem encontrado' : 'personagens encontrados'}${suffix}`;
       }
     }
 
     if (!rows.length) {
-      listBox.innerHTML = '<div class="pt-empty-card"><p>Nenhuma pessoa encontrada com esse filtro.</p></div>';
+      listBox.innerHTML = '<div class="pt-empty-card"><p>Nenhum personagem encontrado com esse filtro.</p></div>';
       return;
     }
 
@@ -1395,6 +1510,7 @@ export async function openPeopleTreeModal({
       isFocus: Number(p.id) === Number(state.activePersonId)
     })).join('');
     bindPersonAndVerseClicks(listBox);
+    applyPendingScrollIfAny();
   }
 
   function renderSearchView() {
@@ -1446,13 +1562,16 @@ export async function openPeopleTreeModal({
       `;
 
       state.searchBuilt = true;
-      bodyEl.scrollTop = 0;
+      if (pendingRestoreScroll <= 0) {
+        bodyEl.scrollTop = 0;
+      }
 
       const input = bodyEl.querySelector('#pt-search-input');
       const groupSelect = bodyEl.querySelector('#pt-group-select');
 
       input?.addEventListener('input', () => {
         state.searchQuery = input.value || '';
+        persistPeopleState({ scrollTop: 0 });
         if (searchDebounce) window.clearTimeout(searchDebounce);
         searchDebounce = window.setTimeout(() => {
           runSearchAndRender();
@@ -1462,6 +1581,7 @@ export async function openPeopleTreeModal({
       groupSelect?.addEventListener('change', () => {
         const val = Number(groupSelect.value);
         state.selectedGroupIdx = Number.isFinite(val) ? val : -1;
+        persistPeopleState({ scrollTop: 0 });
         runSearchAndRender();
       });
 
@@ -1469,12 +1589,14 @@ export async function openPeopleTreeModal({
         const gBtn = ev.target.closest('[data-pt-fgender]');
         if (gBtn) {
           state.filterGender = gBtn.getAttribute('data-pt-fgender') || '';
+          persistPeopleState({ scrollTop: 0 });
           runSearchAndRender();
           return;
         }
         const pBtn = ev.target.closest('[data-pt-fproper]');
         if (pBtn) {
           state.filterProper = pBtn.getAttribute('data-pt-fproper') || 'all';
+          persistPeopleState({ scrollTop: 0 });
           runSearchAndRender();
         }
       });
@@ -1486,6 +1608,7 @@ export async function openPeopleTreeModal({
         state.filterProper = 'all';
         if (input) input.value = '';
         if (groupSelect) groupSelect.value = '-1';
+        persistPeopleState({ scrollTop: 0 });
         runSearchAndRender();
       });
     }
@@ -1522,7 +1645,7 @@ export async function openPeopleTreeModal({
     if (!isPeopleDbLoaded()) {
       bodyEl.innerHTML = `
         <div class="pt-empty-card">
-          <h3>Base de pessoas e genealogia não encontrada</h3>
+          <h3>Base de personagens e genealogia não encontrada</h3>
           <p>A base offline do Theographic não está disponível neste build.</p>
           <div style="margin-top:12px;">
             <button type="button" class="primary-btn" id="pt-open-sources">Configurar fontes</button>
@@ -1575,12 +1698,13 @@ export async function openPeopleTreeModal({
         state.viewMode = 'family';
       }
 
+      persistPeopleState({ scrollTop: pendingRestoreScroll > 0 ? pendingRestoreScroll : 0 });
       syncModeButtons();
       renderVerseBar();
       updateHeader();
       renderCurrentView();
     } catch (err) {
-      appLogger.error('PEOPLE_TREE', `Erro ao carregar pessoa #${pid}`, err);
+      appLogger.error('PEOPLE_TREE', `Erro ao carregar personagem #${pid}`, err);
     }
   }
 
@@ -1606,14 +1730,18 @@ export async function openPeopleTreeModal({
       pushHistory: false,
       switchToFamily: state.viewMode === 'family'
     });
-  } else if (state.viewMode === 'groups') {
+  } else if (state.viewMode === 'groups' || state.viewMode === 'timeline') {
+    persistPeopleState();
     syncModeButtons();
     updateHeader();
     renderCurrentView();
   } else {
     state.viewMode = 'search';
+    persistPeopleState();
     syncModeButtons();
     updateHeader();
     renderCurrentView();
   }
 }
+
+// FIM people-tree-modal.js
