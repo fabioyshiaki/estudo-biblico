@@ -5,21 +5,20 @@ import android.content.Context;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteOpenHelper;
-import android.util.Xml;
+import android.os.Environment;
 
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 
-import org.xmlpull.v1.XmlPullParser;
-
-import java.io.BufferedReader;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
-import java.io.InputStreamReader;
-import java.nio.charset.StandardCharsets;
+import java.io.OutputStream;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
@@ -28,36 +27,30 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipFile;
 
 /**
- * Banco SQLite privado da Biblioteca (PDF e EPUB).
- * Taxonomia v3:
- * - Gêneros e Subgêneros (category_path / all_categories / library_groups):
- *   importados da árvore real criada pelo usuário na coluna `favorite` do Moon+ Reader.
- * - Gêneros sujos antigos da coluna `category` do Moon+ são ignorados/apagados (mantendo apenas tags <Série>).
- * - Favoritos (is_favorite): exclusivamente obras marcadas com estrela pelo usuário.
- * - Fixados (is_pinned / pinned_order): obras presas no topo da estante com pin.
+ * Banco SQLite privado da Biblioteca.
+ * Taxonomia v4:
+ * - Gêneros e Subgêneros: category_path / all_categories / library_groups
+ * - Favoritos: is_favorite (apenas obras marcadas com estrela)
+ * - Fixados: is_pinned / pinned_order (obras presas no topo com pin)
+ * - Metadados limpos: author, series, publisher, pub_year
+ * - Auditoria do Organizador IA: meta_source ('' | 'ai' | 'human'), meta_updated_at, meta_ai_note
+ * - Backup e restauração local no armazenamento do celular (.eblib / .db)
  */
 public class LibraryCatalogDb extends SQLiteOpenHelper {
 
     private static final String DB_NAME = "estudo_biblico_library.db";
-    private static final int DB_VERSION = 3;
-
-    private static final Pattern PCT_PATTERN = Pattern.compile("(\\d{1,3}(?:[.,]\\d+)?)\\s*%");
-    private static final Pattern LEAD_INT_PATTERN = Pattern.compile("^\\s*(\\d{1,6})");
-    private static final Pattern SERIES_TAG_PATTERN = Pattern.compile("<([^<>]+)>");
-    private static final Pattern JUNK_TITLE_PATTERN = Pattern.compile(
-        "^(?:untitled|sem\\s*t[ií]tulo.*|documento\\s*\\d*|novo\\s+documento.*|novo_a_\\s+documento.*|" +
-        "impress[aã]o\\s+de\\s+(?:fax|foto).*|foto\\s+de\\s+p[aá]gina.*|apresenta[cç][aã]o\\s+do\\s+powerpoint.*|" +
-        "scanned\\s+document.*|digitalizado.*|upload|.*\\.(?:indd|cdr|pdf|epub)|[a-z]:\\\\.*)$",
-        Pattern.CASE_INSENSITIVE
-    );
+    private static final int DB_VERSION = 4;
 
     private final Context appContext;
+    private final Object dbFileLock = new Object();
+
+    private static final String BOOK_SELECT_COLS =
+        "id, path, file_name, title, author, description, format, category_path, group_name, subgroup_name, " +
+        "series, publisher, pub_year, cover_path, is_favorite, is_pinned, pinned_order, custom_sort, rating, " +
+        "added_at, last_opened_at, current_page, total_pages, current_chapter, progress_pct, " +
+        "meta_source, meta_updated_at, meta_ai_note";
 
     public LibraryCatalogDb(Context context) {
         super(context.getApplicationContext(), DB_NAME, null, DB_VERSION);
@@ -81,6 +74,9 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
             "group_name TEXT DEFAULT ''," +
             "subgroup_name TEXT DEFAULT ''," +
             "genres TEXT DEFAULT ''," +
+            "series TEXT DEFAULT ''," +
+            "publisher TEXT DEFAULT ''," +
+            "pub_year INTEGER DEFAULT 0," +
             "cover_path TEXT DEFAULT ''," +
             "is_favorite INTEGER DEFAULT 0," +
             "is_pinned INTEGER DEFAULT 0," +
@@ -94,7 +90,10 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
             "current_chapter INTEGER DEFAULT 0," +
             "progress_pct REAL DEFAULT 0," +
             "raw_position TEXT DEFAULT ''," +
-            "used_time_ms INTEGER DEFAULT 0" +
+            "used_time_ms INTEGER DEFAULT 0," +
+            "meta_source TEXT DEFAULT ''," +
+            "meta_updated_at INTEGER DEFAULT 0," +
+            "meta_ai_note TEXT DEFAULT ''" +
             ")"
         );
         createIndexes(db);
@@ -128,6 +127,9 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_lib_category ON library_books(category_path)");
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_lib_group ON library_books(group_name)");
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_lib_author ON library_books(author)");
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_lib_series ON library_books(series)");
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_lib_year ON library_books(pub_year)");
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_lib_meta_src ON library_books(meta_source)");
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_lib_fav ON library_books(is_favorite)");
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_lib_pinned ON library_books(is_pinned, pinned_order)");
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_lib_recent ON library_books(last_opened_at DESC)");
@@ -141,38 +143,29 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
             addColumnIfMissing(db, "library_books", "genres", "TEXT DEFAULT ''");
         }
         if (oldVersion < 3) {
-            migrateFavoritesToGenresV3(db);
+            try {
+                db.execSQL("UPDATE library_books SET is_favorite = 0");
+            } catch (Exception ignored) {
+            }
+        }
+        if (oldVersion < 4) {
+            addColumnIfMissing(db, "library_books", "series", "TEXT DEFAULT ''");
+            addColumnIfMissing(db, "library_books", "publisher", "TEXT DEFAULT ''");
+            addColumnIfMissing(db, "library_books", "pub_year", "INTEGER DEFAULT 0");
+            addColumnIfMissing(db, "library_books", "meta_source", "TEXT DEFAULT ''");
+            addColumnIfMissing(db, "library_books", "meta_updated_at", "INTEGER DEFAULT 0");
+            addColumnIfMissing(db, "library_books", "meta_ai_note", "TEXT DEFAULT ''");
+            // Limpa autores e séries sujos antigos preservando gêneros, estrelas, pins e progresso
+            try {
+                db.execSQL(
+                    "UPDATE library_books SET " +
+                    "author = '', genres = '', series = '', publisher = '', pub_year = 0, " +
+                    "meta_source = '', meta_updated_at = 0, meta_ai_note = ''"
+                );
+            } catch (Exception ignored) {
+            }
         }
         createIndexes(db);
-    }
-
-    /**
-     * Migração v3:
-     * - Mantém intacta toda a árvore de grupos/subgrupos (agora Gêneros/Subgêneros).
-     * - Zera is_favorite para começar limpo (apenas obras marcadas com estrela).
-     * - Apaga os gêneros sujos antigos da coluna `genres`, preservando apenas tags <Série>.
-     */
-    private void migrateFavoritesToGenresV3(SQLiteDatabase db) {
-        try {
-            db.execSQL("UPDATE library_books SET is_favorite = 0");
-        } catch (Exception ignored) {
-        }
-
-        List<Long> ids = new ArrayList<>();
-        List<String> cleanedSeries = new ArrayList<>();
-        try (Cursor c = db.rawQuery("SELECT id, genres FROM library_books WHERE genres IS NOT NULL AND genres != ''", null)) {
-            while (c.moveToNext()) {
-                ids.add(c.getLong(0));
-                cleanedSeries.add(extractSeriesOnly(c.getString(1)));
-            }
-        } catch (Exception ignored) {
-        }
-
-        for (int i = 0; i < ids.size(); i++) {
-            ContentValues cv = new ContentValues();
-            cv.put("genres", cleanedSeries.get(i));
-            db.update("library_books", cv, "id=?", new String[] { String.valueOf(ids.get(i)) });
-        }
     }
 
     private void addColumnIfMissing(SQLiteDatabase db, String table, String col, String defSql) {
@@ -238,49 +231,6 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
         return sb.toString();
     }
 
-    /**
-     * Extrai os caminhos de gênero/subgênero salvos na coluna `favorite` do Moon+ Reader.
-     */
-    private static List<String> parseMoonFavoriteGroups(String rawFavorite) {
-        List<String> out = new ArrayList<>();
-        if (rawFavorite == null) return out;
-        String clean = rawFavorite.trim();
-        if (clean.isEmpty() || "0".equals(clean) || "false".equalsIgnoreCase(clean)) {
-            return out;
-        }
-        if ("1".equals(clean) || "true".equalsIgnoreCase(clean)) {
-            return out;
-        }
-        Set<String> seen = new LinkedHashSet<>();
-        String[] lines = clean.split("[\\r\\n;]+");
-        for (String ln : lines) {
-            String norm = normalizeCategoryPath(ln);
-            if (!norm.isEmpty() && !seen.contains(norm.toLowerCase(Locale.ROOT))) {
-                seen.add(norm.toLowerCase(Locale.ROOT));
-                out.add(norm);
-            }
-        }
-        return out;
-    }
-
-    /**
-     * Mantém apenas marcadores <Série> para a aba Séries e descarta todos os gêneros antigos sujos (#1#, (PDF), etc.).
-     */
-    private static String extractSeriesOnly(String rawCategory) {
-        if (rawCategory == null || rawCategory.trim().isEmpty()) return "";
-        Matcher m = SERIES_TAG_PATTERN.matcher(rawCategory);
-        StringBuilder sb = new StringBuilder();
-        Set<String> seen = new HashSet<>();
-        while (m.find()) {
-            String sName = m.group(1).trim();
-            if (!sName.isEmpty() && seen.add(sName.toLowerCase(Locale.ROOT))) {
-                if (sb.length() > 0) sb.append('\n');
-                sb.append('<').append(sName).append('>');
-            }
-        }
-        return sb.toString();
-    }
-
     private static String encodeAllCategories(List<String> cats) {
         if (cats == null || cats.isEmpty()) return "";
         StringBuilder sb = new StringBuilder("\n");
@@ -324,13 +274,6 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
         };
     }
 
-    private static String extractFileName(String path) {
-        if (path == null) return "";
-        String clean = path.replace('\\', '/');
-        int idx = clean.lastIndexOf('/');
-        return idx >= 0 ? clean.substring(idx + 1) : clean;
-    }
-
     private static String extractParentFolder(String path) {
         if (path == null) return "";
         String clean = path.replace('\\', '/').trim();
@@ -352,14 +295,6 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
         return "";
     }
 
-    private static String chooseCleanTitle(String rawTitle, String fileName) {
-        String baseName = stripExtension(fileName);
-        String t = rawTitle == null ? "" : rawTitle.replace('\r', ' ').replace('\n', ' ').trim();
-        if (t.isEmpty() || t.length() < 2) return baseName;
-        if (JUNK_TITLE_PATTERN.matcher(t).matches()) return baseName;
-        return t;
-    }
-
     private static String canonicalKey(String path) {
         if (path == null) return "";
         String p = path.trim();
@@ -374,472 +309,8 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
         try {
             return Long.parseLong(raw.trim());
         } catch (Exception e) {
-            try {
-                return (long) Double.parseDouble(raw.trim());
-            } catch (Exception ignored) {
-                return fallback;
-            }
-        }
-    }
-
-    private static double parseDoubleSafe(String raw, double fallback) {
-        if (raw == null || raw.trim().isEmpty()) return fallback;
-        try {
-            return Double.parseDouble(raw.trim().replace(',', '.'));
-        } catch (Exception e) {
             return fallback;
         }
-    }
-
-    private static class PositionInfo {
-        int pageOrChapter = 0;
-        double pct = 0.0;
-        String raw = "";
-    }
-
-    private static String readZipEntryAsString(ZipFile zf, String entryName) {
-        if (zf == null || entryName == null) return "";
-        ZipEntry entry = zf.getEntry(entryName);
-        if (entry == null) return "";
-        StringBuilder sb = new StringBuilder();
-        try (InputStream is = zf.getInputStream(entry);
-             BufferedReader br = new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8))) {
-            String line;
-            while ((line = br.readLine()) != null) {
-                sb.append(line).append('\n');
-            }
-        } catch (Exception ignored) {
-        }
-        return sb.toString();
-    }
-
-    private static Map<String, PositionInfo> parsePositionsXml(ZipFile zf, String entryName) {
-        Map<String, PositionInfo> result = new HashMap<>();
-        if (zf == null || entryName == null) return result;
-        ZipEntry entry = zf.getEntry(entryName);
-        if (entry == null) return result;
-
-        try (InputStream is = zf.getInputStream(entry)) {
-            XmlPullParser parser = Xml.newPullParser();
-            parser.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false);
-            parser.setInput(is, "UTF-8");
-
-            int event = parser.getEventType();
-            while (event != XmlPullParser.END_DOCUMENT) {
-                if (event == XmlPullParser.START_TAG) {
-                    String tag = parser.getName();
-                    if ("string".equals(tag)) {
-                        String keyName = parser.getAttributeValue(null, "name");
-                        String val = "";
-                        try {
-                            val = parser.nextText();
-                        } catch (Exception ignored) {
-                        }
-                        if (keyName != null && !keyName.trim().isEmpty() && val != null && !val.trim().isEmpty()) {
-                            String lowKey = keyName.toLowerCase(Locale.ROOT);
-                            if (lowKey.endsWith(".pdf") || lowKey.endsWith(".epub")) {
-                                PositionInfo info = new PositionInfo();
-                                info.raw = val.trim();
-                                Matcher mPct = PCT_PATTERN.matcher(info.raw);
-                                if (mPct.find()) {
-                                    double p = parseDoubleSafe(mPct.group(1), 0.0);
-                                    if (p >= 0.0 && p <= 100.0) info.pct = p;
-                                }
-                                Matcher mInt = LEAD_INT_PATTERN.matcher(info.raw);
-                                if (mInt.find()) {
-                                    info.pageOrChapter = (int) parseLongSafe(mInt.group(1), 0);
-                                }
-                                result.put(canonicalKey(keyName), info);
-                            }
-                        }
-                    }
-                }
-                event = parser.next();
-            }
-        } catch (Exception ignored) {
-        }
-        return result;
-    }
-
-    private static Map<String, Integer> parseSortFile(String text) {
-        Map<String, Integer> map = new HashMap<>();
-        if (text == null || text.isEmpty()) return map;
-        String[] lines = text.split("\\r?\\n");
-        int seq = 1;
-        for (String rawLine : lines) {
-            String line = rawLine.trim();
-            if (line.isEmpty()) continue;
-            int sep = line.lastIndexOf("**");
-            String path = sep > 0 ? line.substring(0, sep).trim() : line;
-            if (path.isEmpty()) continue;
-            int weight = seq;
-            if (sep > 0 && sep + 2 < line.length()) {
-                int parsed = (int) parseLongSafe(line.substring(sep + 2), seq);
-                if (parsed >= 0) weight = parsed;
-            }
-            map.put(canonicalKey(path), weight);
-            seq++;
-        }
-        return map;
-    }
-
-    /**
-     * Importa organização completa do backup .zip / .mrpro do Moon+ Reader Pro.
-     * - Coluna `favorite` do Moon+ vira Gêneros e Subgêneros (category_path / all_categories / library_groups).
-     * - Coluna `category` do Moon+ é descartada para gêneros (mantendo apenas tags <Série>).
-     * - `is_favorite` inicia como 0 (reservado às obras marcadas com estrela pelo usuário).
-     * - `is_pinned` preserva os livros fixados no topo (shelf_top_books).
-     * - Ignora completamente a tabela `notes`.
-     */
-    public JSObject importMoonReaderBackup(String zipPath, boolean replaceExisting) throws Exception {
-        File zipFileObj = resolveReadableFile(zipPath);
-        if (zipFileObj == null || !zipFileObj.exists() || !zipFileObj.isFile()) {
-            throw new IllegalArgumentException("Arquivo de backup não encontrado: " + zipPath);
-        }
-
-        File tmpDbFile = new File(appContext.getCacheDir(), "moon_import_readonly.db");
-        if (tmpDbFile.exists()) tmpDbFile.delete();
-
-        int importedBooks = 0;
-        int pdfCount = 0;
-        int epubCount = 0;
-        int pinnedCount = 0;
-        int foldersCount = 0;
-        Set<String> allCategoryPaths = new LinkedHashSet<>();
-
-        try (ZipFile zf = new ZipFile(zipFileObj)) {
-            String namesContent = readZipEntryAsString(zf, "_names.list");
-            if (namesContent.trim().isEmpty()) {
-                throw new IllegalArgumentException("Arquivo _names.list não encontrado dentro do backup .zip.");
-            }
-
-            String dbTag = null;
-            String topBooksTag = null;
-            String favFoldersTag = null;
-            String positionsTag = null;
-            String historyTag = null;
-            String mainSortTag = null;
-            List<String> favSortTags = new ArrayList<>();
-
-            String[] nameLines = namesContent.split("\\r?\\n");
-            for (int i = 0; i < nameLines.length; i++) {
-                String logical = nameLines[i].trim();
-                if (logical.isEmpty()) continue;
-                String tagName = (i + 1) + ".tag";
-                String low = logical.toLowerCase(Locale.ROOT);
-
-                if (low.endsWith("/databases/mrbooks.db") || low.equals("mrbooks.db")) {
-                    dbTag = tagName;
-                } else if (low.endsWith("/shared_prefs/shelf_top_books")) {
-                    topBooksTag = tagName;
-                } else if (low.endsWith("/shared_prefs/favfolders6")) {
-                    favFoldersTag = tagName;
-                } else if (low.endsWith("/shared_prefs/positions10.xml")) {
-                    positionsTag = tagName;
-                } else if (low.endsWith("/shared_prefs/history.txt")) {
-                    historyTag = tagName;
-                } else if (low.endsWith("/shared_prefs/sorts/shelf_sort_2_")) {
-                    mainSortTag = tagName;
-                } else if (low.contains("/shared_prefs/sorts/shelf_sort_2_fav_")) {
-                    favSortTags.add(tagName);
-                }
-            }
-
-            if (dbTag == null) {
-                throw new IllegalArgumentException("Banco mrbooks.db não encontrado neste backup.");
-            }
-
-            ZipEntry dbEntry = zf.getEntry(dbTag);
-            if (dbEntry == null) {
-                throw new IllegalArgumentException("Entrada " + dbTag + " ausente no arquivo .zip.");
-            }
-            try (InputStream in = zf.getInputStream(dbEntry);
-                 FileOutputStream out = new FileOutputStream(tmpDbFile)) {
-                byte[] buf = new byte[16384];
-                int n;
-                while ((n = in.read(buf)) > 0) {
-                    out.write(buf, 0, n);
-                }
-            }
-
-            Map<String, Integer> pinnedOrderMap = new HashMap<>();
-            if (topBooksTag != null) {
-                String topText = readZipEntryAsString(zf, topBooksTag);
-                int order = 1;
-                for (String ln : topText.split("\\r?\\n")) {
-                    String p = ln.trim();
-                    if (!p.isEmpty()) {
-                        pinnedOrderMap.put(canonicalKey(p), order++);
-                    }
-                }
-            }
-
-            Map<String, Integer> customSortMap = parseSortFile(readZipEntryAsString(zf, mainSortTag));
-            for (String fTag : favSortTags) {
-                Map<String, Integer> subSort = parseSortFile(readZipEntryAsString(zf, fTag));
-                for (Map.Entry<String, Integer> e : subSort.entrySet()) {
-                    if (!customSortMap.containsKey(e.getKey())) {
-                        customSortMap.put(e.getKey(), e.getValue());
-                    }
-                }
-            }
-
-            Map<String, PositionInfo> positionsMap = parsePositionsXml(zf, positionsTag);
-
-            Map<String, Long> historyOrderMap = new HashMap<>();
-            if (historyTag != null) {
-                String histText = readZipEntryAsString(zf, historyTag);
-                String[] hLines = histText.split("\\r?\\n");
-                long baseTs = System.currentTimeMillis();
-                int idx = 0;
-                for (String rawLn : hLines) {
-                    String ln = rawLn.trim();
-                    if (ln.isEmpty()) continue;
-                    int cut = ln.indexOf("##");
-                    if (cut > 0) ln = ln.substring(0, cut).trim();
-                    int cut2 = ln.indexOf('*');
-                    if (cut2 > 0) ln = ln.substring(0, cut2).trim();
-                    if (!detectFormat(ln).isEmpty()) {
-                        String ck = canonicalKey(ln);
-                        if (!historyOrderMap.containsKey(ck)) {
-                            historyOrderMap.put(ck, baseTs - (idx * 60000L));
-                            idx++;
-                        }
-                    }
-                }
-            }
-
-            Set<String> folderPaths = new LinkedHashSet<>();
-            if (favFoldersTag != null) {
-                for (String ln : readZipEntryAsString(zf, favFoldersTag).split("\\r?\\n")) {
-                    String fp = ln.trim();
-                    if (!fp.isEmpty()) folderPaths.add(fp);
-                }
-            }
-
-            Map<String, String> covers2Map = new HashMap<>();
-            Map<String, Long> statsUsedTime = new HashMap<>();
-            List<ContentValues> rowsToInsert = new ArrayList<>();
-            Set<String> seenKeys = new HashSet<>();
-
-            SQLiteDatabase moonDb = SQLiteDatabase.openDatabase(
-                tmpDbFile.getAbsolutePath(),
-                null,
-                SQLiteDatabase.OPEN_READONLY
-            );
-            try {
-                if (tableExists(moonDb, "covers2")) {
-                    try (Cursor c = moonDb.rawQuery("SELECT filename, cover FROM covers2", null)) {
-                        while (c.moveToNext()) {
-                            String fn = c.getString(0);
-                            String cov = c.getString(1);
-                            if (fn != null && cov != null && !cov.trim().isEmpty()) {
-                                covers2Map.put(fn.trim().toLowerCase(Locale.ROOT), cov.trim());
-                            }
-                        }
-                    } catch (Exception ignored) {
-                    }
-                }
-
-                if (tableExists(moonDb, "statistics")) {
-                    try (Cursor c = moonDb.rawQuery("SELECT filename, usedTime FROM statistics", null)) {
-                        while (c.moveToNext()) {
-                            String fn = c.getString(0);
-                            long used = c.isNull(1) ? 0L : c.getLong(1);
-                            if (fn != null && used > 0) {
-                                statsUsedTime.put(canonicalKey(fn), used);
-                            }
-                        }
-                    } catch (Exception ignored) {
-                    }
-                }
-
-                if (!tableExists(moonDb, "books")) {
-                    throw new IllegalArgumentException("Tabela 'books' não encontrada em mrbooks.db.");
-                }
-
-                try (Cursor c = moonDb.rawQuery(
-                    "SELECT book, filename, author, description, category, thumbFile, coverFile, addTime, favorite, rate FROM books",
-                    null
-                )) {
-                    while (c.moveToNext()) {
-                        String rawTitle = c.isNull(0) ? "" : c.getString(0);
-                        String filePath = c.isNull(1) ? "" : c.getString(1).trim();
-                        if (filePath.isEmpty()) continue;
-
-                        String fmt = detectFormat(filePath);
-                        if (fmt.isEmpty()) continue;
-
-                        String cKey = canonicalKey(filePath);
-                        if (seenKeys.contains(cKey)) continue;
-                        seenKeys.add(cKey);
-
-                        String fileName = extractFileName(filePath);
-                        String cleanTitle = chooseCleanTitle(rawTitle, fileName);
-                        String author = c.isNull(2) ? "" : c.getString(2).trim();
-                        if ("(PDF)".equalsIgnoreCase(author) || "Unknown".equalsIgnoreCase(author)) {
-                            author = "";
-                        }
-                        String desc = c.isNull(3) ? "" : c.getString(3).trim();
-                        if ("PDF".equalsIgnoreCase(desc) || "EPUB".equalsIgnoreCase(desc)) {
-                            desc = "";
-                        }
-
-                        // Ignora os gêneros sujos antigos da coluna `category`, mantendo apenas <Série>
-                        String seriesMeta = extractSeriesOnly(c.isNull(4) ? "" : c.getString(4));
-
-                        // Coluna `favorite` do Moon+ vira oficialmente Gêneros e Subgêneros
-                        String rawFav = c.isNull(8) ? "" : c.getString(8).trim();
-                        List<String> genrePaths = parseMoonFavoriteGroups(rawFav);
-                        String catPath = genrePaths.isEmpty() ? "" : genrePaths.get(0);
-                        String allCatsEncoded = encodeAllCategories(genrePaths);
-                        String[] grpParts = splitGroupAndSubgroup(catPath);
-
-                        for (String gp : genrePaths) {
-                            registerHierarchyPrefixes(gp, allCategoryPaths);
-                        }
-
-                        String thumbFile = c.isNull(5) ? "" : c.getString(5).trim();
-                        String coverFile = c.isNull(6) ? "" : c.getString(6).trim();
-                        String cov = !coverFile.isEmpty() ? coverFile : thumbFile;
-                        if (cov.isEmpty()) {
-                            String byName = covers2Map.get(fileName.toLowerCase(Locale.ROOT));
-                            if (byName != null) cov = byName;
-                        }
-
-                        long addTime = parseLongSafe(c.isNull(7) ? "" : c.getString(7), System.currentTimeMillis());
-                        double rating = parseDoubleSafe(c.isNull(9) ? "" : c.getString(9), 0.0);
-
-                        Integer pinOrder = pinnedOrderMap.get(cKey);
-                        int isPinned = pinOrder != null ? 1 : 0;
-                        if (isPinned == 1) pinnedCount++;
-
-                        Integer sortVal = customSortMap.get(cKey);
-                        int customSort = sortVal != null ? sortVal : 0;
-
-                        PositionInfo pos = positionsMap.get(cKey);
-                        int curPage = 0;
-                        int curChapter = 0;
-                        double pct = 0.0;
-                        String rawPos = "";
-                        if (pos != null) {
-                            pct = pos.pct;
-                            rawPos = pos.raw;
-                            if ("pdf".equals(fmt)) {
-                                curPage = Math.max(0, pos.pageOrChapter);
-                            } else {
-                                curChapter = Math.max(0, pos.pageOrChapter);
-                            }
-                        }
-
-                        Long histTs = historyOrderMap.get(cKey);
-                        long lastOpened = histTs != null ? histTs : (pct > 0.0 ? addTime : 0L);
-                        Long usedMs = statsUsedTime.get(cKey);
-
-                        ContentValues cv = new ContentValues();
-                        cv.put("path", filePath);
-                        cv.put("lower_path", cKey);
-                        cv.put("file_name", fileName);
-                        cv.put("title", cleanTitle);
-                        cv.put("author", author);
-                        cv.put("description", desc);
-                        cv.put("format", fmt);
-                        cv.put("category_path", catPath);
-                        cv.put("all_categories", allCatsEncoded);
-                        cv.put("group_name", grpParts[0]);
-                        cv.put("subgroup_name", grpParts[1]);
-                        cv.put("genres", seriesMeta);
-                        cv.put("cover_path", cov);
-                        cv.put("is_favorite", 0);
-                        cv.put("is_pinned", isPinned);
-                        cv.put("pinned_order", pinOrder != null ? pinOrder : 0);
-                        cv.put("custom_sort", customSort);
-                        cv.put("rating", rating);
-                        cv.put("added_at", addTime);
-                        cv.put("last_opened_at", lastOpened);
-                        cv.put("current_page", curPage);
-                        cv.put("total_pages", 0);
-                        cv.put("current_chapter", curChapter);
-                        cv.put("progress_pct", pct);
-                        cv.put("raw_position", rawPos);
-                        cv.put("used_time_ms", usedMs != null ? usedMs : 0L);
-                        rowsToInsert.add(cv);
-
-                        importedBooks++;
-                        if ("pdf".equals(fmt)) pdfCount++;
-                        else epubCount++;
-                    }
-                }
-            } finally {
-                moonDb.close();
-            }
-
-            SQLiteDatabase db = getWritableDatabase();
-            db.beginTransaction();
-            try {
-                // Preserva estrelas já marcadas pelo usuário caso seja uma reimportação por cima
-                Set<String> preservedFavorites = new HashSet<>();
-                try (Cursor fc = db.rawQuery("SELECT lower_path FROM library_books WHERE is_favorite = 1", null)) {
-                    while (fc.moveToNext()) {
-                        String lp = fc.getString(0);
-                        if (lp != null && !lp.isEmpty()) preservedFavorites.add(lp);
-                    }
-                } catch (Exception ignored) {
-                }
-
-                if (replaceExisting) {
-                    db.delete("library_books", null, null);
-                    db.delete("library_groups", null, null);
-                }
-
-                for (ContentValues cv : rowsToInsert) {
-                    String lp = cv.getAsString("lower_path");
-                    if (lp != null && preservedFavorites.contains(lp)) {
-                        cv.put("is_favorite", 1);
-                    }
-                    db.insertWithOnConflict("library_books", null, cv, SQLiteDatabase.CONFLICT_REPLACE);
-                }
-
-                long now = System.currentTimeMillis();
-                int grpOrd = 1;
-                for (String gp : allCategoryPaths) {
-                    ContentValues gcv = new ContentValues();
-                    gcv.put("path", gp);
-                    gcv.put("sort_order", grpOrd++);
-                    gcv.put("created_at", now);
-                    db.insertWithOnConflict("library_groups", null, gcv, SQLiteDatabase.CONFLICT_IGNORE);
-                }
-
-                for (String fp : folderPaths) {
-                    ContentValues fcv = new ContentValues();
-                    fcv.put("path", fp);
-                    fcv.put("recursive", 1);
-                    fcv.put("added_at", now);
-                    db.insertWithOnConflict("library_folders", null, fcv, SQLiteDatabase.CONFLICT_IGNORE);
-                    foldersCount++;
-                }
-
-                setMeta(db, "last_import_path", zipFileObj.getAbsolutePath());
-                setMeta(db, "last_import_at", String.valueOf(now));
-                setMeta(db, "last_import_source", "Moon+ Reader Pro (.zip)");
-
-                db.setTransactionSuccessful();
-            } finally {
-                db.endTransaction();
-            }
-        } finally {
-            if (tmpDbFile.exists()) tmpDbFile.delete();
-        }
-
-        JSObject out = new JSObject();
-        out.put("ok", true);
-        out.put("importedBooks", importedBooks);
-        out.put("pdfCount", pdfCount);
-        out.put("epubCount", epubCount);
-        out.put("groupsCount", allCategoryPaths.size());
-        out.put("pinnedCount", pinnedCount);
-        out.put("foldersCount", foldersCount);
-        return out;
     }
 
     private static void registerHierarchyPrefixes(String catPath, Set<String> outSet) {
@@ -875,6 +346,151 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
             return c.moveToFirst() ? c.getString(0) : "";
         }
     }
+
+    private static void copyFileStream(File src, File dst) throws Exception {
+        try (InputStream in = new FileInputStream(src);
+             OutputStream out = new FileOutputStream(dst)) {
+            byte[] buf = new byte[32768];
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                out.write(buf, 0, n);
+            }
+            out.flush();
+        }
+    }
+
+    // =========================================================================
+    // BACKUP E RESTAURAÇÃO LOCAL NO CELULAR (.eblib / .db)
+    // =========================================================================
+
+    public JSObject exportLocalBackup(String targetDirPath, String customFileName) throws Exception {
+        synchronized (dbFileLock) {
+            SQLiteDatabase db = getWritableDatabase();
+            int totalBooks = 0;
+            try (Cursor c = db.rawQuery("SELECT COUNT(*) FROM library_books", null)) {
+                if (c.moveToFirst()) totalBooks = c.getInt(0);
+            }
+
+            // Garante que qualquer transação em WAL seja gravada no arquivo principal .db
+            try (Cursor c = db.rawQuery("PRAGMA wal_checkpoint(FULL)", null)) {
+                c.moveToFirst();
+            } catch (Exception ignored) {
+            }
+
+            File dir;
+            if (targetDirPath != null && !targetDirPath.trim().isEmpty()) {
+                dir = resolveReadableFile(targetDirPath);
+            } else {
+                File primary = Environment.getExternalStorageDirectory();
+                dir = new File(primary, "Documents/EstudoBiblico/Backups");
+                if (!dir.exists() && !dir.mkdirs()) {
+                    dir = new File(primary, "Download");
+                }
+            }
+
+            if (dir == null) {
+                throw new IllegalArgumentException("Pasta de destino inválida para salvar o backup.");
+            }
+            if (!dir.exists() && !dir.mkdirs()) {
+                throw new IllegalStateException("Não foi possível criar a pasta: " + dir.getAbsolutePath());
+            }
+
+            String stamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date());
+            String cleanName = customFileName == null ? "" : customFileName.trim().replaceAll("[\\\\/:*?\"<>|]", "_");
+            if (cleanName.isEmpty()) {
+                cleanName = "biblioteca_backup_" + stamp + ".eblib";
+            } else if (!cleanName.toLowerCase(Locale.ROOT).endsWith(".eblib") && !cleanName.toLowerCase(Locale.ROOT).endsWith(".db")) {
+                cleanName += ".eblib";
+            }
+
+            File internalDbFile = appContext.getDatabasePath(DB_NAME);
+            if (internalDbFile == null || !internalDbFile.exists()) {
+                throw new IllegalStateException("Banco interno da biblioteca não encontrado.");
+            }
+
+            File outFile = new File(dir, cleanName);
+            File tmpFile = new File(dir, cleanName + ".tmp");
+
+            copyFileStream(internalDbFile, tmpFile);
+            if (outFile.exists()) outFile.delete();
+            if (!tmpFile.renameTo(outFile)) {
+                copyFileStream(tmpFile, outFile);
+                tmpFile.delete();
+            }
+
+            long now = System.currentTimeMillis();
+            setMeta(db, "last_backup_path", outFile.getAbsolutePath());
+            setMeta(db, "last_backup_at", String.valueOf(now));
+
+            JSObject out = new JSObject();
+            out.put("ok", true);
+            out.put("path", outFile.getAbsolutePath());
+            out.put("fileName", outFile.getName());
+            out.put("sizeBytes", outFile.length());
+            out.put("totalBooks", totalBooks);
+            out.put("savedAt", now);
+            return out;
+        }
+    }
+
+    public JSObject restoreLocalBackup(String backupFilePath) throws Exception {
+        synchronized (dbFileLock) {
+            File srcFile = resolveReadableFile(backupFilePath);
+            if (srcFile == null || !srcFile.exists() || !srcFile.isFile()) {
+                throw new IllegalArgumentException("Arquivo de backup não encontrado: " + backupFilePath);
+            }
+
+            // Valida integridade do SQLite antes de substituir o banco ativo
+            SQLiteDatabase testDb = null;
+            try {
+                testDb = SQLiteDatabase.openDatabase(srcFile.getAbsolutePath(), null, SQLiteDatabase.OPEN_READONLY);
+                if (!tableExists(testDb, "library_books")) {
+                    throw new IllegalArgumentException("Este arquivo não é um backup válido da Biblioteca.");
+                }
+                try (Cursor c = testDb.rawQuery("SELECT COUNT(*) FROM library_books", null)) {
+                    c.moveToFirst();
+                }
+            } finally {
+                if (testDb != null) {
+                    try { testDb.close(); } catch (Exception ignored) {}
+                }
+            }
+
+            // Fecha conexão atual e limpa arquivos auxiliares WAL/SHM/journal
+            close();
+            File internalDbFile = appContext.getDatabasePath(DB_NAME);
+            File parentDir = internalDbFile.getParentFile();
+            if (parentDir != null && !parentDir.exists()) parentDir.mkdirs();
+
+            new File(internalDbFile.getAbsolutePath() + "-wal").delete();
+            new File(internalDbFile.getAbsolutePath() + "-shm").delete();
+            new File(internalDbFile.getAbsolutePath() + "-journal").delete();
+
+            copyFileStream(srcFile, internalDbFile);
+
+            // Reabre aplicando onUpgrade se o backup for de versão anterior
+            SQLiteDatabase reopened = getWritableDatabase();
+            long now = System.currentTimeMillis();
+            setMeta(reopened, "last_restore_path", srcFile.getAbsolutePath());
+            setMeta(reopened, "last_restore_at", String.valueOf(now));
+
+            JSObject summary = getSummaryAndGroups();
+            JSObject out = new JSObject();
+            out.put("ok", true);
+            out.put("restoredPath", srcFile.getAbsolutePath());
+            out.put("totalBooks", summary.optInt("totalBooks", 0));
+            out.put("pdfCount", summary.optInt("pdfCount", 0));
+            out.put("epubCount", summary.optInt("epubCount", 0));
+            out.put("favCount", summary.optInt("favCount", 0));
+            out.put("pinnedCount", summary.optInt("pinnedCount", 0));
+            out.put("groupsCount", summary.optJSONArray("groups") != null ? summary.optJSONArray("groups").length() : 0);
+            return out;
+        }
+    }
+
+    // =========================================================================
+    // VARREDURA DE PASTAS
+    // =========================================================================
 
     public JSObject scanFolder(String folderPath, boolean recursive, String defaultCategory, boolean deriveSubgroupsFromFolders) throws Exception {
         File root = resolveReadableFile(folderPath);
@@ -947,6 +563,9 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
                 cv.put("group_name", parts[0]);
                 cv.put("subgroup_name", parts[1]);
                 cv.put("genres", "");
+                cv.put("series", "");
+                cv.put("publisher", "");
+                cv.put("pub_year", 0);
                 cv.put("cover_path", "");
                 cv.put("is_favorite", 0);
                 cv.put("is_pinned", 0);
@@ -961,6 +580,9 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
                 cv.put("progress_pct", 0);
                 cv.put("raw_position", "");
                 cv.put("used_time_ms", 0);
+                cv.put("meta_source", "");
+                cv.put("meta_updated_at", 0);
+                cv.put("meta_ai_note", "");
                 db.insertWithOnConflict("library_books", null, cv, SQLiteDatabase.CONFLICT_IGNORE);
                 added++;
             }
@@ -1005,44 +627,50 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
         }
     }
 
+    // =========================================================================
+    // LEITURA DE LIVROS, RESUMO E FACETAS
+    // =========================================================================
+
     private JSObject readBookRow(Cursor c) {
         JSObject row = new JSObject();
         row.put("id", c.getLong(0));
         row.put("path", c.getString(1));
         row.put("fileName", c.getString(2));
         row.put("title", c.getString(3));
-        row.put("author", c.getString(4));
-        row.put("description", c.getString(5));
+        row.put("author", c.isNull(4) ? "" : c.getString(4));
+        row.put("description", c.isNull(5) ? "" : c.getString(5));
         row.put("format", c.getString(6));
-        row.put("categoryPath", c.getString(7));
-        row.put("groupName", c.getString(8));
-        row.put("subgroupName", c.getString(9));
-        row.put("genres", c.isNull(10) ? "" : c.getString(10));
-        row.put("coverPath", c.getString(11));
-        row.put("isFavorite", c.getInt(12) == 1);
-        row.put("isPinned", c.getInt(13) == 1);
-        row.put("pinnedOrder", c.getInt(14));
-        row.put("customSort", c.getInt(15));
-        row.put("rating", c.getDouble(16));
-        row.put("addedAt", c.getLong(17));
-        row.put("lastOpenedAt", c.getLong(18));
-        row.put("currentPage", c.getInt(19));
-        row.put("totalPages", c.getInt(20));
-        row.put("currentChapter", c.getInt(21));
-        row.put("progressPct", c.getDouble(22));
+        row.put("categoryPath", c.isNull(7) ? "" : c.getString(7));
+        row.put("groupName", c.isNull(8) ? "" : c.getString(8));
+        row.put("subgroupName", c.isNull(9) ? "" : c.getString(9));
+        row.put("series", c.isNull(10) ? "" : c.getString(10));
+        row.put("publisher", c.isNull(11) ? "" : c.getString(11));
+        row.put("pubYear", c.isNull(12) ? 0 : c.getInt(12));
+        row.put("coverPath", c.isNull(13) ? "" : c.getString(13));
+        row.put("isFavorite", c.getInt(14) == 1);
+        row.put("isPinned", c.getInt(15) == 1);
+        row.put("pinnedOrder", c.getInt(16));
+        row.put("customSort", c.getInt(17));
+        row.put("rating", c.getDouble(18));
+        row.put("addedAt", c.getLong(19));
+        row.put("lastOpenedAt", c.getLong(20));
+        row.put("currentPage", c.getInt(21));
+        row.put("totalPages", c.getInt(22));
+        row.put("currentChapter", c.getInt(23));
+        row.put("progressPct", c.getDouble(24));
+        row.put("metaSource", c.isNull(25) ? "" : c.getString(25));
+        row.put("metaUpdatedAt", c.isNull(26) ? 0L : c.getLong(26));
+        row.put("metaAiNote", c.isNull(27) ? "" : c.getString(27));
         return row;
     }
-
-    private static final String BOOK_SELECT_COLS =
-        "id, path, file_name, title, author, description, format, category_path, group_name, subgroup_name, " +
-        "genres, cover_path, is_favorite, is_pinned, pinned_order, custom_sort, rating, added_at, last_opened_at, " +
-        "current_page, total_pages, current_chapter, progress_pct";
 
     public JSObject getSummaryAndGroups() {
         SQLiteDatabase db = getReadableDatabase();
         JSObject out = new JSObject();
 
         int totalBooks = 0, pdfCount = 0, epubCount = 0, favCount = 0, pinnedCount = 0, readingCount = 0, uncategorizedCount = 0;
+        int pendingMetaCount = 0, aiOrganizedCount = 0, humanOrganizedCount = 0;
+        int withAuthorCount = 0, withSeriesCount = 0, withYearCount = 0;
 
         try (Cursor c = db.rawQuery(
             "SELECT COUNT(*), " +
@@ -1051,7 +679,13 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
             "SUM(CASE WHEN is_favorite=1 THEN 1 ELSE 0 END), " +
             "SUM(CASE WHEN is_pinned=1 THEN 1 ELSE 0 END), " +
             "SUM(CASE WHEN last_opened_at>0 OR progress_pct>0 THEN 1 ELSE 0 END), " +
-            "SUM(CASE WHEN category_path='' OR category_path IS NULL THEN 1 ELSE 0 END) " +
+            "SUM(CASE WHEN category_path='' OR category_path IS NULL THEN 1 ELSE 0 END), " +
+            "SUM(CASE WHEN meta_source='' OR meta_source IS NULL THEN 1 ELSE 0 END), " +
+            "SUM(CASE WHEN meta_source='ai' THEN 1 ELSE 0 END), " +
+            "SUM(CASE WHEN meta_source='human' THEN 1 ELSE 0 END), " +
+            "SUM(CASE WHEN author!='' AND author IS NOT NULL THEN 1 ELSE 0 END), " +
+            "SUM(CASE WHEN series!='' AND series IS NOT NULL THEN 1 ELSE 0 END), " +
+            "SUM(CASE WHEN pub_year>0 THEN 1 ELSE 0 END) " +
             "FROM library_books",
             null
         )) {
@@ -1063,10 +697,15 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
                 pinnedCount = c.getInt(4);
                 readingCount = c.getInt(5);
                 uncategorizedCount = c.getInt(6);
+                pendingMetaCount = c.getInt(7);
+                aiOrganizedCount = c.getInt(8);
+                humanOrganizedCount = c.getInt(9);
+                withAuthorCount = c.getInt(10);
+                withSeriesCount = c.getInt(11);
+                withYearCount = c.getInt(12);
             }
         }
 
-        // Contagem exata e acumulada para Gêneros e Subgêneros hierárquicos
         Map<String, Integer> directCounts = new HashMap<>();
         Map<String, Integer> treeCounts = new HashMap<>();
         Set<String> allPaths = new LinkedHashSet<>();
@@ -1147,17 +786,24 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
         out.put("pinnedCount", pinnedCount);
         out.put("readingCount", readingCount);
         out.put("uncategorizedCount", uncategorizedCount);
+        out.put("pendingMetaCount", pendingMetaCount);
+        out.put("aiOrganizedCount", aiOrganizedCount);
+        out.put("humanOrganizedCount", humanOrganizedCount);
+        out.put("organizedCount", aiOrganizedCount + humanOrganizedCount);
+        out.put("withAuthorCount", withAuthorCount);
+        out.put("withSeriesCount", withSeriesCount);
+        out.put("withYearCount", withYearCount);
         out.put("groups", groupsArr);
         out.put("folders", foldersArr);
         if (lastBook != null) out.put("lastBook", lastBook);
-        out.put("lastImportPath", getMeta(db, "last_import_path"));
-        out.put("lastImportAt", parseLongSafe(getMeta(db, "last_import_at"), 0L));
+        out.put("lastBackupPath", getMeta(db, "last_backup_path"));
+        out.put("lastBackupAt", parseLongSafe(getMeta(db, "last_backup_at"), 0L));
         return out;
     }
 
     /**
-     * Retorna listas de facetas para a coluna direita do menu suspenso:
-     * series | authors | folders | ratings (Gêneros/Subgêneros usam diretamente summary.groups em árvore)
+     * Retorna listas de facetas para o menu suspenso:
+     * series | authors | years | folders | ratings
      */
     public JSObject getFacets(String kind) {
         SQLiteDatabase db = getReadableDatabase();
@@ -1166,7 +812,8 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
 
         if ("authors".equals(k)) {
             try (Cursor c = db.rawQuery(
-                "SELECT author, COUNT(*) AS cnt FROM library_books WHERE author != '' GROUP BY author COLLATE NOCASE ORDER BY author COLLATE NOCASE ASC",
+                "SELECT author, COUNT(*) AS cnt FROM library_books WHERE author != '' AND author IS NOT NULL " +
+                "GROUP BY author COLLATE NOCASE ORDER BY author COLLATE NOCASE ASC",
                 null
             )) {
                 while (c.moveToNext()) {
@@ -1179,27 +826,34 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
                 }
             }
         } else if ("series".equals(k)) {
-            TreeMap<String, Integer> counts = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
-            try (Cursor c = db.rawQuery("SELECT genres FROM library_books WHERE genres LIKE '%<%>%'", null)) {
+            try (Cursor c = db.rawQuery(
+                "SELECT series, COUNT(*) AS cnt FROM library_books WHERE series != '' AND series IS NOT NULL " +
+                "GROUP BY series COLLATE NOCASE ORDER BY series COLLATE NOCASE ASC",
+                null
+            )) {
                 while (c.moveToNext()) {
-                    String g = c.getString(0);
-                    if (g == null) continue;
-                    Matcher m = SERIES_TAG_PATTERN.matcher(g);
-                    Set<String> seenInBook = new HashSet<>();
-                    while (m.find()) {
-                        String sName = m.group(1).trim();
-                        if (!sName.isEmpty() && seenInBook.add(sName.toLowerCase(Locale.ROOT))) {
-                            counts.put(sName, (counts.containsKey(sName) ? counts.get(sName) : 0) + 1);
-                        }
-                    }
+                    JSObject obj = new JSObject();
+                    String val = c.getString(0);
+                    obj.put("value", val);
+                    obj.put("label", val);
+                    obj.put("count", c.getInt(1));
+                    items.put(obj);
                 }
             }
-            for (Map.Entry<String, Integer> e : counts.entrySet()) {
-                JSObject obj = new JSObject();
-                obj.put("value", e.getKey());
-                obj.put("label", e.getKey());
-                obj.put("count", e.getValue());
-                items.put(obj);
+        } else if ("years".equals(k)) {
+            try (Cursor c = db.rawQuery(
+                "SELECT pub_year, COUNT(*) AS cnt FROM library_books WHERE pub_year > 0 " +
+                "GROUP BY pub_year ORDER BY pub_year DESC",
+                null
+            )) {
+                while (c.moveToNext()) {
+                    int yr = c.getInt(0);
+                    JSObject obj = new JSObject();
+                    obj.put("value", String.valueOf(yr));
+                    obj.put("label", String.valueOf(yr));
+                    obj.put("count", c.getInt(1));
+                    items.put(obj);
+                }
             }
         } else if ("folders".equals(k)) {
             TreeMap<String, Integer> counts = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
@@ -1254,9 +908,10 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
         String sortBy,
         String authorFilter,
         String seriesFilter,
-        String genreFilter,
+        int yearFilter,
         String folderFilter,
         int ratingFilter,
+        String metaStatusFilter,
         int limit,
         int offset
     ) {
@@ -1275,21 +930,18 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
             where.append(" AND (category_path = '' OR category_path IS NULL) ");
         }
 
-        String effectiveGenrePath = !normalizeCategoryPath(categoryPath).isEmpty()
-            ? normalizeCategoryPath(categoryPath)
-            : normalizeCategoryPath(genreFilter);
-
-        if (!effectiveGenrePath.isEmpty()) {
+        String normCat = normalizeCategoryPath(categoryPath);
+        if (!normCat.isEmpty()) {
             if (includeSubgroups) {
                 where.append(" AND (category_path = ? OR category_path LIKE ? OR all_categories LIKE ? OR all_categories LIKE ?) ");
-                args.add(effectiveGenrePath);
-                args.add(effectiveGenrePath + "/%");
-                args.add("%\n" + effectiveGenrePath + "\n%");
-                args.add("%\n" + effectiveGenrePath + "/%");
+                args.add(normCat);
+                args.add(normCat + "/%");
+                args.add("%\n" + normCat + "\n%");
+                args.add("%\n" + normCat + "/%");
             } else {
                 where.append(" AND (category_path = ? OR all_categories LIKE ?) ");
-                args.add(effectiveGenrePath);
-                args.add("%\n" + effectiveGenrePath + "\n%");
+                args.add(normCat);
+                args.add("%\n" + normCat + "\n%");
             }
         }
 
@@ -1299,8 +951,13 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
         }
 
         if (seriesFilter != null && !seriesFilter.trim().isEmpty()) {
-            where.append(" AND genres LIKE ? ");
-            args.add("%<" + seriesFilter.trim() + ">%");
+            where.append(" AND series = ? COLLATE NOCASE ");
+            args.add(seriesFilter.trim());
+        }
+
+        if (yearFilter > 0) {
+            where.append(" AND pub_year = ? ");
+            args.add(String.valueOf(yearFilter));
         }
 
         if (folderFilter != null && !folderFilter.trim().isEmpty()) {
@@ -1318,6 +975,17 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
             args.add(String.valueOf(ratingFilter));
         }
 
+        String cleanMeta = metaStatusFilter == null ? "all" : metaStatusFilter.trim().toLowerCase(Locale.ROOT);
+        if ("pending".equals(cleanMeta)) {
+            where.append(" AND (meta_source = '' OR meta_source IS NULL) ");
+        } else if ("organized".equals(cleanMeta)) {
+            where.append(" AND meta_source IN ('ai', 'human') ");
+        } else if ("ai".equals(cleanMeta)) {
+            where.append(" AND meta_source = 'ai' ");
+        } else if ("human".equals(cleanMeta)) {
+            where.append(" AND meta_source = 'human' ");
+        }
+
         String cleanFmt = formatFilter == null ? "all" : formatFilter.trim().toLowerCase(Locale.ROOT);
         if ("pdf".equals(cleanFmt) || "epub".equals(cleanFmt)) {
             where.append(" AND format = ? ");
@@ -1330,7 +998,12 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
             for (String tok : tokens) {
                 if (tok.isEmpty()) continue;
                 String like = "%" + tok + "%";
-                where.append(" AND (title LIKE ? OR author LIKE ? OR file_name LIKE ? OR category_path LIKE ? OR genres LIKE ?) ");
+                where.append(
+                    " AND (title LIKE ? OR author LIKE ? OR series LIKE ? OR publisher LIKE ? " +
+                    "OR CAST(pub_year AS TEXT) LIKE ? OR file_name LIKE ? OR category_path LIKE ?) "
+                );
+                args.add(like);
+                args.add(like);
                 args.add(like);
                 args.add(like);
                 args.add(like);
@@ -1341,12 +1014,18 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
 
         String orderClause;
         String cleanSort = sortBy == null ? "shelf" : sortBy.trim().toLowerCase(Locale.ROOT);
-        if ("recent".equals(cleanSort) || "reading".equals(cleanTab)) {
+        if ("meta_updated".equals(cleanSort)) {
+            orderClause = " ORDER BY meta_updated_at DESC, title COLLATE NOCASE ASC ";
+        } else if ("pending_priority".equals(cleanSort)) {
+            orderClause = " ORDER BY is_pinned DESC, is_favorite DESC, last_opened_at DESC, title COLLATE NOCASE ASC ";
+        } else if ("recent".equals(cleanSort) || "reading".equals(cleanTab)) {
             orderClause = " ORDER BY last_opened_at DESC, is_pinned DESC, title COLLATE NOCASE ASC ";
         } else if ("title".equals(cleanSort)) {
             orderClause = " ORDER BY title COLLATE NOCASE ASC ";
         } else if ("author".equals(cleanSort)) {
             orderClause = " ORDER BY CASE WHEN author='' THEN 1 ELSE 0 END, author COLLATE NOCASE ASC, title COLLATE NOCASE ASC ";
+        } else if ("year".equals(cleanSort)) {
+            orderClause = " ORDER BY CASE WHEN pub_year>0 THEN 0 ELSE 1 END ASC, pub_year DESC, title COLLATE NOCASE ASC ";
         } else if ("added".equals(cleanSort)) {
             orderClause = " ORDER BY is_pinned DESC, CASE WHEN is_pinned=1 THEN pinned_order ELSE 999999 END ASC, added_at DESC, title COLLATE NOCASE ASC ";
         } else {
@@ -1383,11 +1062,29 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
         return out;
     }
 
-    public JSObject updateBookMeta(long id, String title, String author, String categoryPath, Boolean isFavorite, Boolean isPinned) {
+    public JSObject updateBookMeta(
+        long id,
+        String title,
+        String author,
+        String series,
+        String publisher,
+        Integer pubYear,
+        String categoryPath,
+        Boolean isFavorite,
+        Boolean isPinned,
+        String metaSource,
+        String metaAiNote
+    ) {
         SQLiteDatabase db = getWritableDatabase();
         ContentValues cv = new ContentValues();
         if (title != null && !title.trim().isEmpty()) cv.put("title", title.trim());
         if (author != null) cv.put("author", author.trim());
+        if (series != null) cv.put("series", series.trim());
+        if (publisher != null) cv.put("publisher", publisher.trim());
+        if (pubYear != null) {
+            int y = pubYear;
+            cv.put("pub_year", (y >= 1000 && y <= 2100) ? y : 0);
+        }
         if (categoryPath != null) {
             String norm = normalizeCategoryPath(categoryPath);
             String[] parts = splitGroupAndSubgroup(norm);
@@ -1422,6 +1119,15 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
             } else {
                 cv.put("pinned_order", 0);
             }
+        }
+        if (metaSource != null) {
+            String ms = metaSource.trim().toLowerCase(Locale.ROOT);
+            if (!"ai".equals(ms) && !"human".equals(ms)) ms = "";
+            cv.put("meta_source", ms);
+            cv.put("meta_updated_at", ms.isEmpty() ? 0L : System.currentTimeMillis());
+        }
+        if (metaAiNote != null) {
+            cv.put("meta_ai_note", metaAiNote.trim());
         }
 
         int updated = cv.size() > 0 ? db.update("library_books", cv, "id=?", new String[] { String.valueOf(id) }) : 0;
