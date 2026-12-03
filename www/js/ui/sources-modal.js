@@ -18,6 +18,10 @@ import {
   getDictProfileMeta
 } from '../core/module-capabilities.js';
 import {
+  APP_MANUAL_SECTIONS,
+  searchManualSections
+} from '../core/app-manual-content.js';
+import {
   resolvePeopleDbPath,
   setPeopleDbPath,
   clearPeopleCache,
@@ -56,6 +60,15 @@ import {
   clearUnifiedHistory
 } from './unified-search-config.js';
 import { openModalShell } from './nav-modal.js';
+
+const MANUAL_CATEGORIES = Object.freeze([
+  'Todas',
+  'Navegação',
+  'Leitura',
+  'Ferramentas',
+  'Inteligência Artificial',
+  'Sistema'
+]);
 
 function escapeHtml(str) {
   return String(str || '')
@@ -202,7 +215,8 @@ function normalizeSettingsTab(rawTab) {
     rawTab === 'sources' ||
     rawTab === 'priorities' ||
     rawTab === 'gemini' ||
-    rawTab === 'data'
+    rawTab === 'data' ||
+    rawTab === 'manual'
   ) {
     return rawTab;
   }
@@ -240,6 +254,11 @@ export function openSettingsModal({ initialTab = 'sources', initialKind = null }
   let showVersionHistory = false;
   let peopleDbPath = resolvePeopleDbPath();
 
+  // Estado da aba Manual
+  let manualQuery = '';
+  let manualCategory = 'Todas';
+  const manualExpanded = new Set(['topbar_menu', 'bible_reader']);
+
   const initStats = appLogger.getStats();
   const errLabel = initStats.errors > 0 ? ` (${initStats.errors})` : '';
 
@@ -252,6 +271,7 @@ export function openSettingsModal({ initialTab = 'sources', initialKind = null }
       <button type="button" class="modal-tab ${activeTab === 'gemini' ? 'active' : ''}" data-cfg-tab="gemini">IA Gemini</button>
       <button type="button" class="modal-tab ${activeTab === 'data' ? 'active' : ''}" data-cfg-tab="data">Dados &amp; Offline</button>
       <button type="button" class="modal-tab ${activeTab === 'system' ? 'active' : ''}" data-cfg-tab="system" id="cfg-tab-system">Sistema${errLabel}</button>
+      <button type="button" class="modal-tab ${activeTab === 'manual' ? 'active' : ''}" data-cfg-tab="manual">Manual</button>
     `
   });
   if (!modal || !modal.body) return;
@@ -1243,7 +1263,7 @@ export function openSettingsModal({ initialTab = 'sources', initialKind = null }
       <div class="settings-card">
         <div class="row-title">Memória de telas e posição de rolagem</div>
         <p class="row-sub" style="margin: 4px 0 10px;">
-          Restaura a memória das telas abertas (Exegese, Mapas, Fotos, Linha do Tempo, Estúdio Visual, Pesquisa e IA) sem apagar suas fontes, prioridades, favoritos nem chave de API.
+          Restaura a memória das telas abertas (Exegese, Mapas, Fotos, Linha do Tempo, Personagens, Estúdio Visual, Pesquisa e IA) sem apagar suas fontes, prioridades, favoritos nem chave de API.
         </p>
         <div class="browser-actions" style="margin:0;">
           <button type="button" class="secondary-btn" id="cfg-reset-workspace">Restaurar memória de telas</button>
@@ -1287,6 +1307,7 @@ export function openSettingsModal({ initialTab = 'sources', initialKind = null }
       patchWorkspaceState('maps', { lat: null, lng: null, zoom: null, placeName: '', pinScopeMode: 'verse', viewMode: 'geo', overlayCleared: false, overlayRowid: 0 });
       patchWorkspaceState('photos', { tab: 'local', query: '', plateId: '', entryRowid: 0 });
       patchWorkspaceState('timeline', { mode: 'timeline', eventId: 0, era: 'all', query: '', scrollTop: 0 });
+      patchWorkspaceState('people', { mode: 'search', personId: 0, groupIndex: -1, groupCategory: 'all', groupQuery: '', searchQuery: '', selectedGroupIdx: -1, filterGender: '', filterProper: 'all', timelineEra: 'all', scrollTop: 0 });
       patchWorkspaceState('visual_studio', { tab: 'words', scrollTop: 0, sub: {} });
       patchWorkspaceState('gemini_ai', { view: 'chat', scrollTop: 0 });
       patchWorkspaceState('search', { query: '', refineQuery: '', selectedGroupVal: '', scrollTop: 0 });
@@ -1594,6 +1615,182 @@ export function openSettingsModal({ initialTab = 'sources', initialKind = null }
     });
   }
 
+  // ==========================================================================
+  // ABA 7: MANUAL COMPLETO (Offline • Blueprint Técnico Oculto fica em app-ai-blueprint.js)
+  // ==========================================================================
+  function renderManualTab() {
+    const totalTopicsAll = APP_MANUAL_SECTIONS.reduce((acc, s) => acc + (s.items ? s.items.length : 0), 0);
+
+    modal.body.innerHTML = `
+      <div class="settings-card">
+        <div class="row-title">Manual Completo do Aplicativo</div>
+        <p class="row-sub" style="margin: 4px 0 10px;">
+          Guia ponto a ponto de todas as funcionalidades (${APP_MANUAL_SECTIONS.length} seções • ${totalTopicsAll} tópicos • consulta 100% offline).
+        </p>
+
+        <div style="display:flex;gap:8px;align-items:center;margin-bottom:10px;">
+          <input
+            type="search"
+            id="cfg-manual-search"
+            class="map-text-input"
+            value="${escapeHtml(manualQuery)}"
+            placeholder="Buscar recurso, aba, botão ou dúvida (ex.: Strong, tradução, mapa, Payne)..."
+            autocomplete="off"
+            spellcheck="false"
+            style="flex:1;min-width:0;"
+          />
+          <button type="button" class="secondary-btn${manualQuery ? '' : ' hidden'}" id="cfg-manual-clear">Limpar</button>
+        </div>
+
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;" id="cfg-manual-cats">
+          ${MANUAL_CATEGORIES.map((cat) => `
+            <button type="button" class="${manualCategory === cat ? 'primary-btn' : 'secondary-btn'}" data-manual-cat="${escapeHtml(cat)}">
+              ${escapeHtml(cat)}
+            </button>
+          `).join('')}
+        </div>
+
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+          <span class="row-sub" id="cfg-manual-meta"></span>
+          <div style="display:inline-flex;gap:6px;">
+            <button type="button" class="secondary-btn" id="cfg-manual-expand-all">Expandir tudo</button>
+            <button type="button" class="secondary-btn" id="cfg-manual-collapse-all">Recolher tudo</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="cfg-manual-list"></div>
+    `;
+
+    const searchInput = modal.body.querySelector('#cfg-manual-search');
+    const clearBtn = modal.body.querySelector('#cfg-manual-clear');
+    const metaEl = modal.body.querySelector('#cfg-manual-meta');
+    const catsWrap = modal.body.querySelector('#cfg-manual-cats');
+    const listBox = modal.body.querySelector('#cfg-manual-list');
+
+    function syncCatButtons() {
+      catsWrap?.querySelectorAll('[data-manual-cat]').forEach((btn) => {
+        const isAct = btn.getAttribute('data-manual-cat') === manualCategory;
+        btn.className = isAct ? 'primary-btn' : 'secondary-btn';
+      });
+    }
+
+    function renderManualListOnly() {
+      const hasQuery = Boolean(manualQuery.trim());
+      clearBtn?.classList.toggle('hidden', !manualQuery.length);
+
+      let matched = searchManualSections(manualQuery);
+      if (manualCategory !== 'Todas') {
+        matched = matched.filter((sec) => sec.category === manualCategory);
+      }
+
+      const shownTopics = matched.reduce((acc, s) => acc + (s.items ? s.items.length : 0), 0);
+      if (metaEl) {
+        metaEl.textContent = hasQuery || manualCategory !== 'Todas'
+          ? `Exibindo ${matched.length} seção(ões) • ${shownTopics} tópico(s) encontrado(s)`
+          : `${matched.length} seções • ${shownTopics} tópicos detalhados`;
+      }
+
+      if (!listBox) return;
+      if (!matched.length) {
+        listBox.innerHTML = `
+          <div class="settings-card">
+            <p class="row-sub" style="margin:0;">Nenhum tópico encontrado para "${escapeHtml(manualQuery.trim())}" nesta categoria.</p>
+          </div>
+        `;
+        return;
+      }
+
+      listBox.innerHTML = matched.map((sec) => {
+        const isOpen = hasQuery || manualExpanded.has(sec.id);
+        return `
+          <div class="settings-card" style="padding:13px 15px;">
+            <button
+              type="button"
+              data-manual-toggle="${escapeHtml(sec.id)}"
+              style="width:100%;display:flex;align-items:flex-start;justify-content:space-between;gap:10px;border:0;background:transparent;padding:0;text-align:left;cursor:pointer;color:var(--text-main);"
+            >
+              <span style="display:flex;flex-direction:column;gap:4px;min-width:0;flex:1;">
+                <span style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
+                  <span class="row-title">${escapeHtml(sec.title)}</span>
+                  <span style="display:inline-flex;align-items:center;padding:2px 7px;border-radius:var(--v3-radius-tag, 6px);background:var(--accent-soft);color:var(--accent);border:1px solid var(--border);font-size:11.5px;font-weight:600;">
+                    ${escapeHtml(sec.category)}
+                  </span>
+                  <span style="font-size:12px;color:var(--text-muted);font-weight:600;">
+                    (${sec.items.length})
+                  </span>
+                </span>
+                <span class="row-sub">${escapeHtml(sec.summary)}</span>
+              </span>
+              <span style="font-size:16px;color:var(--text-muted);line-height:1.2;flex-shrink:0;padding-top:2px;" aria-hidden="true">
+                ${isOpen ? '&#9662;' : '&#9656;'}
+              </span>
+            </button>
+
+            ${isOpen ? `
+              <div style="margin-top:11px;padding-top:11px;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:8px;">
+                ${sec.items.map((item) => `
+                  <div style="padding:10px 12px;border-radius:var(--v3-radius-ctrl, 8px);border:1px solid var(--border);background:var(--bg-app);">
+                    <div style="font-size:14px;font-weight:700;color:var(--accent);margin-bottom:4px;">
+                      ${escapeHtml(item.name)}
+                    </div>
+                    <div style="font-size:13.8px;line-height:1.52;color:var(--text-main);">
+                      ${escapeHtml(item.desc)}
+                    </div>
+                  </div>
+                `).join('')}
+              </div>
+            ` : ''}
+          </div>
+        `;
+      }).join('');
+    }
+
+    searchInput?.addEventListener('input', () => {
+      manualQuery = searchInput.value || '';
+      renderManualListOnly();
+    });
+
+    clearBtn?.addEventListener('click', () => {
+      manualQuery = '';
+      if (searchInput) {
+        searchInput.value = '';
+        searchInput.focus();
+      }
+      renderManualListOnly();
+    });
+
+    catsWrap?.addEventListener('click', (ev) => {
+      const btn = ev.target.closest('[data-manual-cat]');
+      if (!btn) return;
+      manualCategory = btn.getAttribute('data-manual-cat') || 'Todas';
+      syncCatButtons();
+      renderManualListOnly();
+    });
+
+    modal.body.querySelector('#cfg-manual-expand-all')?.addEventListener('click', () => {
+      for (const sec of APP_MANUAL_SECTIONS) manualExpanded.add(sec.id);
+      renderManualListOnly();
+    });
+
+    modal.body.querySelector('#cfg-manual-collapse-all')?.addEventListener('click', () => {
+      manualExpanded.clear();
+      renderManualListOnly();
+    });
+
+    listBox?.addEventListener('click', (ev) => {
+      const toggleBtn = ev.target.closest('[data-manual-toggle]');
+      if (!toggleBtn) return;
+      const sid = toggleBtn.getAttribute('data-manual-toggle');
+      if (!sid) return;
+      if (manualExpanded.has(sid)) manualExpanded.delete(sid);
+      else manualExpanded.add(sid);
+      renderManualListOnly();
+    });
+
+    renderManualListOnly();
+  }
+
   function renderCurrentTab() {
     syncTabs();
     if (activeTab === 'reading') renderReadingTab();
@@ -1601,6 +1798,7 @@ export function openSettingsModal({ initialTab = 'sources', initialKind = null }
     else if (activeTab === 'priorities') renderPrioritiesTab();
     else if (activeTab === 'gemini') renderGeminiTab();
     else if (activeTab === 'data') renderDataTab();
+    else if (activeTab === 'manual') renderManualTab();
     else renderSystemTab();
   }
 
@@ -1634,3 +1832,5 @@ export function openSettingsModal({ initialTab = 'sources', initialKind = null }
     openBrowserAt('', 'people');
   }
 }
+
+// FIM sources-modal.js
