@@ -23,8 +23,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Plugin Capacitor da Biblioteca (PDF & EPUB) e Importador Moon+ Reader.
- * Executa operações de I/O, SQLite, PDF e EPUB em fila de fundo dedicada.
+ * Plugin Capacitor da Biblioteca.
+ * Executa operações de I/O, SQLite, Backup local, Inspeção para IA, PDF e EPUB em fila de fundo.
  */
 @CapacitorPlugin(name = "LibraryReader")
 public class LibraryReaderPlugin extends Plugin {
@@ -157,13 +157,13 @@ public class LibraryReaderPlugin extends Plugin {
                     } else if (f.isFile()) {
                         String low = f.getName().toLowerCase(Locale.ROOT);
                         if ("backup".equals(filterMode)) {
-                            if (low.endsWith(".zip") || low.endsWith(".mrpro")) matchedFiles.add(f);
+                            if (low.endsWith(".eblib") || low.endsWith(".db")) matchedFiles.add(f);
                         } else if ("books".equals(filterMode)) {
                             if (low.endsWith(".pdf") || low.endsWith(".epub")) matchedFiles.add(f);
                         } else if ("folders".equals(filterMode)) {
                             // Apenas pastas
                         } else {
-                            if (low.endsWith(".pdf") || low.endsWith(".epub") || low.endsWith(".zip") || low.endsWith(".mrpro")) {
+                            if (low.endsWith(".pdf") || low.endsWith(".epub") || low.endsWith(".eblib") || low.endsWith(".db")) {
                                 matchedFiles.add(f);
                             }
                         }
@@ -208,23 +208,35 @@ public class LibraryReaderPlugin extends Plugin {
     }
 
     // =========================================================================
-    // IMPORTAÇÃO MOON+ READER, VARREDURA DE PASTAS E CATÁLOGO
+    // BACKUP LOCAL NO CELULAR, VARREDURA DE PASTAS E CATÁLOGO
     // =========================================================================
 
     @PluginMethod
-    public void importMoonBackup(PluginCall call) {
-        final String zipPath = call.getString("path", "");
-        final boolean replaceExisting = Boolean.TRUE.equals(call.getBoolean("replaceExisting", false));
-        if (zipPath == null || zipPath.trim().isEmpty()) {
-            call.reject("Informe o caminho do arquivo de backup (.zip ou .mrpro).");
+    public void exportLocalBackup(PluginCall call) {
+        final String dirPath = call.getString("dirPath", "");
+        final String fileName = call.getString("fileName", "");
+        runAsync(call, () -> {
+            try {
+                call.resolve(catalogDb.exportLocalBackup(dirPath, fileName));
+            } catch (Exception e) {
+                call.reject(e.getMessage() != null ? e.getMessage() : "Falha ao salvar backup no celular.");
+            }
+        });
+    }
+
+    @PluginMethod
+    public void restoreLocalBackup(PluginCall call) {
+        final String backupPath = call.getString("path", "");
+        if (backupPath == null || backupPath.trim().isEmpty()) {
+            call.reject("Informe o caminho do backup salvo (.eblib ou .db).");
             return;
         }
         runAsync(call, () -> {
             try {
-                JSObject res = catalogDb.importMoonReaderBackup(zipPath, replaceExisting);
-                call.resolve(res);
+                engine.closeActivePdf();
+                call.resolve(catalogDb.restoreLocalBackup(backupPath));
             } catch (Exception e) {
-                call.reject(e.getMessage() != null ? e.getMessage() : "Falha ao importar backup.");
+                call.reject(e.getMessage() != null ? e.getMessage() : "Falha ao restaurar backup salvo.");
             }
         });
     }
@@ -257,7 +269,7 @@ public class LibraryReaderPlugin extends Plugin {
         final String categoryPath = call.getString("categoryPath", "");
 
         if (rawPath == null || rawPath.trim().isEmpty()) {
-            call.reject("Informe o caminho do arquivo PDF ou EPUB.");
+            call.reject("Informe o caminho do arquivo.");
             return;
         }
 
@@ -298,7 +310,7 @@ public class LibraryReaderPlugin extends Plugin {
             if (existingId > 0) {
                 bookId = existingId;
                 if (!normCat.isEmpty()) {
-                    catalogDb.updateBookMeta(bookId, null, null, normCat, null, null);
+                    catalogDb.updateBookMeta(bookId, null, null, null, null, null, normCat, null, null, null, null);
                 }
             } else {
                 long now = System.currentTimeMillis();
@@ -315,6 +327,9 @@ public class LibraryReaderPlugin extends Plugin {
                 cv.put("group_name", grp);
                 cv.put("subgroup_name", sub);
                 cv.put("genres", "");
+                cv.put("series", "");
+                cv.put("publisher", "");
+                cv.put("pub_year", 0);
                 cv.put("cover_path", "");
                 cv.put("is_favorite", 0);
                 cv.put("is_pinned", 0);
@@ -329,6 +344,9 @@ public class LibraryReaderPlugin extends Plugin {
                 cv.put("progress_pct", 0);
                 cv.put("raw_position", "");
                 cv.put("used_time_ms", 0);
+                cv.put("meta_source", "");
+                cv.put("meta_updated_at", 0);
+                cv.put("meta_ai_note", "");
                 bookId = db.insertWithOnConflict("library_books", null, cv, SQLiteDatabase.CONFLICT_REPLACE);
                 if (!normCat.isEmpty()) {
                     catalogDb.createGroup(normCat);
@@ -366,17 +384,18 @@ public class LibraryReaderPlugin extends Plugin {
         final String sortBy = call.getString("sortBy", "shelf");
         final String authorFilter = call.getString("author", "");
         final String seriesFilter = call.getString("series", "");
-        final String genreFilter = call.getString("genre", "");
+        final int yearFilter = call.getInt("year", 0);
         final String folderFilter = call.getString("folderPath", "");
         final int ratingFilter = call.getInt("rating", 0);
+        final String metaStatus = call.getString("metaStatus", "all");
         final int limit = call.getInt("limit", 60);
         final int offset = call.getInt("offset", 0);
 
         runAsync(call, () -> call.resolve(
             catalogDb.queryBooks(
                 tab, categoryPath, includeSubgroups, formatFilter, query, sortBy,
-                authorFilter, seriesFilter, genreFilter, folderFilter, ratingFilter,
-                limit, offset
+                authorFilter, seriesFilter, yearFilter, folderFilter, ratingFilter,
+                metaStatus, limit, offset
             )
         ));
     }
@@ -391,12 +410,20 @@ public class LibraryReaderPlugin extends Plugin {
         }
         final String title = data.has("title") && !data.isNull("title") ? data.getString("title") : null;
         final String author = data.has("author") && !data.isNull("author") ? data.getString("author") : null;
+        final String series = data.has("series") && !data.isNull("series") ? data.getString("series") : null;
+        final String publisher = data.has("publisher") && !data.isNull("publisher") ? data.getString("publisher") : null;
+        final Integer pubYear = data.has("pubYear") && !data.isNull("pubYear") ? data.optInt("pubYear", 0) : null;
         final String categoryPath = data.has("categoryPath") && !data.isNull("categoryPath") ? data.getString("categoryPath") : null;
         final Boolean isFavorite = data.has("isFavorite") && !data.isNull("isFavorite") ? data.getBool("isFavorite") : null;
         final Boolean isPinned = data.has("isPinned") && !data.isNull("isPinned") ? data.getBool("isPinned") : null;
+        final String metaSource = data.has("metaSource") && !data.isNull("metaSource") ? data.getString("metaSource") : null;
+        final String metaAiNote = data.has("metaAiNote") && !data.isNull("metaAiNote") ? data.getString("metaAiNote") : null;
 
         runAsync(call, () -> call.resolve(
-            catalogDb.updateBookMeta(id, title, author, categoryPath, isFavorite, isPinned)
+            catalogDb.updateBookMeta(
+                id, title, author, series, publisher, pubYear,
+                categoryPath, isFavorite, isPinned, metaSource, metaAiNote
+            )
         ));
     }
 
@@ -481,8 +508,27 @@ public class LibraryReaderPlugin extends Plugin {
     }
 
     // =========================================================================
-    // CAPAS, PDF E EPUB (SOMENTE LEITURA)
+    // INSPEÇÃO PARA IA, CAPAS, PDF E EPUB (SOMENTE LEITURA)
     // =========================================================================
+
+    @PluginMethod
+    public void inspectBookForAi(PluginCall call) {
+        final String path = call.getString("path", "");
+        final String format = call.getString("format", "");
+        final int maxPages = call.getInt("maxPages", 3);
+
+        if (path == null || path.trim().isEmpty()) {
+            call.reject("Informe o caminho do livro para inspeção.");
+            return;
+        }
+        runAsync(call, () -> {
+            try {
+                call.resolve(engine.inspectBookForAi(path, format, maxPages));
+            } catch (Exception e) {
+                call.reject(e.getMessage() != null ? e.getMessage() : "Falha ao inspecionar documento.");
+            }
+        });
+    }
 
     @PluginMethod
     public void getCover(PluginCall call) {
