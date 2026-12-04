@@ -2,6 +2,7 @@ package com.fabio.estudobiblico;
 
 import android.os.Bundle;
 import com.getcapacitor.BridgeActivity;
+import com.fabio.estudobiblico.plugins.AiBackgroundPlugin;
 import com.fabio.estudobiblico.plugins.BibleCorePlugin;
 import com.fabio.estudobiblico.plugins.LibraryReaderPlugin;
 import com.fabio.estudobiblico.plugins.MapReaderPlugin;
@@ -12,6 +13,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(BibleCorePlugin.class);
         registerPlugin(MapReaderPlugin.class);
         registerPlugin(LibraryReaderPlugin.class);
+        registerPlugin(AiBackgroundPlugin.class);
         super.onCreate(savedInstanceState);
     }
 }
