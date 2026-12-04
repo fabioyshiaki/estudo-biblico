@@ -1,12 +1,16 @@
-import { getGeminiConfig, getModelMeta } from './gemini-config.js';
+import {
+  getGeminiConfig,
+  getModelMeta,
+  resolveExecutionInstanceOrder
+} from './gemini-config.js';
 
 const DEEP_TASK_REGEX = /\b(dossi[eê]|mesa\s+redonda|tribunal|coment[áa]rios|compare\s+coment|fact[\s-]*check|verifique\s+se|etimologi|exeges|teolog|tradi[çc][õo]es|profecia|escatolog|harmonia\s+sin[óo]tica|reda[çc][ãa]o|diverg[êe]ncia|variante\s+textual|contradi[çc][ãa]o|esbo[çc]o\s+completo|audite|auditoria)\b/i;
 
 const FAST_UI_REGEX = /^(abra|abrir|v[áa]\s+para|ir\s+para|mostre|mostrar|navegue|navegar|mude|mudar|ative|ativar|calcule|converter|converta|quanto\s+[ée]|quais\s+s[ãa]o\s+os\s+locais|mapa\s+de|foto\s+a[ée]rea)\b/i;
 
 /**
- * Seleciona o modelo gratuito ideal e a lista de fallback em cascata (para erro 429)
- * respeitando a regra de manter o mesmo thinkingLevel quando em uma sessão ativa.
+ * Seleciona o modelo ideal, a cascata de fallback (para erro 429) e a instância
+ * prioritária (Pro Créditos ou Free Tier), preservando o thinkingLevel na sessão ativa.
  */
 export function resolveGeminiRoute({
   userText = '',
@@ -14,11 +18,16 @@ export function resolveGeminiRoute({
   studyMode = 'research',
   forceTier = '',
   preferredSessionModel = '',
-  excludedModels = []
+  excludedModels = [],
+  taskKind = 'interactive'
 } = {}) {
   const cfg = getGeminiConfig();
   const excluded = new Set(Array.isArray(excludedModels) ? excludedModels : []);
   const text = String(userText || '').trim();
+
+  const instRes = resolveExecutionInstanceOrder({ taskKind });
+  const activeInstance = instRes.order[0] || 'free';
+  const instTag = activeInstance === 'pro' ? 'Pro' : 'Free';
 
   // 1. Escolha manual fixa nas configurações
   if (cfg.routingMode && cfg.routingMode !== 'auto') {
@@ -26,10 +35,17 @@ export function resolveGeminiRoute({
     const candidates = cfg.fallbackCascade
       ? [primary, 'gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-4-hydrogen']
       : [primary];
-    return pickAvailableCandidate(candidates, excluded, 'MEDIUM', 'Seleção manual');
+    return pickAvailableCandidate(
+      candidates,
+      excluded,
+      'MEDIUM',
+      `Seleção manual (${instTag})`,
+      activeInstance,
+      instRes.usedFailover
+    );
   }
 
-  // 2. Classificação automática exclusivamente entre os 3 modelos Free Tier
+  // 2. Classificação automática entre os 3 modelos da família Gemini
   let tier = forceTier || '';
   if (!tier) {
     if (hasImages || DEEP_TASK_REGEX.test(text) || text.length > 260) {
@@ -45,7 +61,14 @@ export function resolveGeminiRoute({
   if (preferredSessionModel && !excluded.has(preferredSessionModel) && tier !== 'fast') {
     const meta = getModelMeta(preferredSessionModel);
     const chain = buildCascadeForTier(tier, preferredSessionModel);
-    return pickAvailableCandidate(chain, excluded, meta.defaultThinking, `Continuidade de sessão (${tier})`);
+    return pickAvailableCandidate(
+      chain,
+      excluded,
+      meta.defaultThinking,
+      `Continuidade de sessão (${tier} • ${instTag})`,
+      activeInstance,
+      instRes.usedFailover
+    );
   }
 
   const thinkingByTier = {
@@ -60,8 +83,10 @@ export function resolveGeminiRoute({
     excluded,
     thinkingByTier[tier] || 'MEDIUM',
     tier === 'deep'
-      ? 'Raciocínio profundo gratuito'
-      : (tier === 'fast' ? 'Comando rápido gratuito' : 'Orquestração equilibrada gratuita')
+      ? `Raciocínio profundo (${instTag})`
+      : (tier === 'fast' ? `Comando rápido (${instTag})` : `Orquestração equilibrada (${instTag})`),
+    activeInstance,
+    instRes.usedFailover
   );
 }
 
@@ -76,7 +101,7 @@ function buildCascadeForTier(tier, stickyModel = '') {
   return [stickyModel, ...base.filter((m) => m !== stickyModel)];
 }
 
-function pickAvailableCandidate(chain, excluded, thinkingLevel, reason) {
+function pickAvailableCandidate(chain, excluded, thinkingLevel, reason, instance, usedFailover) {
   const unique = [];
   for (const id of chain) {
     if (!unique.includes(id)) unique.push(id);
@@ -88,8 +113,12 @@ function pickAvailableCandidate(chain, excluded, thinkingLevel, reason) {
   return {
     modelId: chosen,
     modelLabel: meta.label,
+    instance,
+    usedFailover: Boolean(usedFailover),
     thinkingLevel: chosen === 'gemini-3.5-flash-lite' && thinkingLevel === 'HIGH' ? 'MEDIUM' : thinkingLevel,
     fallbackChain: available.slice(1),
     reason
   };
 }
+
+// FIM gemini-router.js
