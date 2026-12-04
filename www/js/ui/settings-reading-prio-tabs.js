@@ -1,6 +1,7 @@
 /**
  * Abas "Leitura", "Prioridades" e "Dados & Offline" de Configurações.
  * Extraídas de sources-modal.js para manter módulos enxutos e seguros para manutenção.
+ * Inclui o painel de Backup Incremental no Google Drive (Fase 5 — OAuth 2.0 drive.file).
  */
 
 import { store } from '../core/store.js';
@@ -25,6 +26,13 @@ import {
   clearAllOfflineGeoData
 } from '../formats/geo-layers-service.js';
 import {
+  getGoogleDriveStatus,
+  connectGoogleDrive,
+  disconnectGoogleDrive,
+  runGoogleDriveBackup,
+  runGoogleDriveRestore
+} from '../formats/google-drive-backup-service.js';
+import {
   loadUnifiedHistory,
   clearUnifiedHistory
 } from './unified-search-config.js';
@@ -35,6 +43,16 @@ function escapeHtml(str) {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
+}
+
+function formatDateBr(ts) {
+  const n = Number(ts) || 0;
+  if (!n) return '';
+  try {
+    return new Date(n).toLocaleString('pt-BR');
+  } catch (err) {
+    return '';
+  }
 }
 
 function getDictSelectLabel(mod) {
@@ -60,6 +78,13 @@ export function createReadingPrioDataTabs({
   let offlineStatusLoaded = false;
   let clearingOffline = false;
 
+  let driveStatus = null;
+  let driveStatusLoaded = false;
+  let driveBusy = false;
+  let driveBusyLabel = '';
+  let driveError = '';
+  let showDriveCreds = false;
+
   async function ensureOfflineStatusLoaded(force = false) {
     if (offlineStatusLoaded && !force) return;
     offlineStatusLoaded = true;
@@ -72,6 +97,21 @@ export function createReadingPrioDataTabs({
       }
     } catch (err) {
       offlineStatus = null;
+    }
+  }
+
+  async function ensureDriveStatusLoaded(force = false) {
+    if (driveStatusLoaded && !force) return;
+    driveStatusLoaded = true;
+    try {
+      const res = await getGoogleDriveStatus();
+      if (!isModalOpen()) return;
+      driveStatus = res || null;
+      if (isTabActive('data')) {
+        renderDataTab();
+      }
+    } catch (err) {
+      driveStatus = { supported: false, connected: false };
     }
   }
 
@@ -396,10 +436,124 @@ export function createReadingPrioDataTabs({
   }
 
   // ==========================================================================
-  // ABA 5: DADOS & OFFLINE (Cache de Mapas/Fotos, Históricos, Memória)
+  // ABA 5: DADOS & OFFLINE (Google Drive, Cache Offline, Históricos, Memória)
   // ==========================================================================
+  function renderGoogleDriveCardHtml() {
+    if (!driveStatus) {
+      return `
+        <div class="settings-card">
+          <div class="row-title">Backup na Nuvem (Google Drive)</div>
+          <p class="row-sub" style="margin:6px 0 0;">Verificando status do Google Drive...</p>
+        </div>
+      `;
+    }
+
+    if (!driveStatus.supported) {
+      return `
+        <div class="settings-card">
+          <div class="row-title">Backup na Nuvem (Google Drive)</div>
+          <p class="row-sub" style="margin:6px 0 0;">
+            Disponível apenas no aplicativo Android instalado.
+          </p>
+        </div>
+      `;
+    }
+
+    const connected = Boolean(driveStatus.connected);
+    const lastBkpStr = formatDateBr(driveStatus.lastBackupAt);
+    const lastResStr = formatDateBr(driveStatus.lastRestoreAt);
+    const needCredForm = !connected || showDriveCreds;
+
+    return `
+      <div class="settings-card">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+          <div class="row-title">Backup na Nuvem (Google Drive)</div>
+          <span style="font-size:11.5px;font-weight:700;padding:2px 8px;border-radius:6px;border:1px solid var(--border);background:${connected ? 'rgba(21,128,61,0.14)' : 'var(--bg-app)'};color:${connected ? '#15803d' : 'var(--text-muted)'};">
+            ${connected ? 'Conectado' : 'Não conectado'}
+          </span>
+        </div>
+
+        <p class="row-sub" style="margin:5px 0 8px;">
+          Salva incrementalmente (envia só o que mudou) na pasta <strong>EstudoBiblicoDigital/</strong> usando escopo mínimo <code>drive.file</code>: Biblioteca v6 (.eblib com Pessoal, sumários e marcações), Cadernos do Notebook, Traduções PT-BR e Preferências. <strong>Chaves de API nunca são enviadas.</strong>
+        </p>
+
+        ${lastBkpStr || lastResStr ? `
+          <div class="browser-path" style="margin:0 0 9px;">
+            ${lastBkpStr ? `<div><strong>Último backup:</strong> ${escapeHtml(lastBkpStr)}${driveStatus.lastBackupSummary ? ` (${escapeHtml(driveStatus.lastBackupSummary)})` : ''}</div>` : ''}
+            ${lastResStr ? `<div><strong>Última restauração:</strong> ${escapeHtml(lastResStr)}</div>` : ''}
+          </div>
+        ` : ''}
+
+        ${driveBusy ? `
+          <div class="browser-path" style="margin:0 0 9px;color:var(--accent);font-weight:600;">
+            ${escapeHtml(driveBusyLabel || 'Sincronizando com o Google Drive...')}
+          </div>
+        ` : ''}
+
+        ${driveError ? `
+          <div class="browser-path" style="margin:0 0 9px;border-color:#b91c1c;color:#b91c1c;font-weight:600;">
+            ${escapeHtml(driveError)}
+          </div>
+        ` : ''}
+
+        ${connected ? `
+          <div class="browser-actions" style="margin:0 0 8px;flex-wrap:wrap;">
+            <button type="button" class="primary-btn" id="cfg-gd-backup-inc" ${driveBusy ? 'disabled' : ''}>
+              Fazer Backup Agora
+            </button>
+            <button type="button" class="secondary-btn" id="cfg-gd-backup-full" ${driveBusy ? 'disabled' : ''}>
+              Forçar Completo
+            </button>
+            <button type="button" class="secondary-btn" id="cfg-gd-restore" ${driveBusy ? 'disabled' : ''}>
+              Restaurar do Drive
+            </button>
+            <button type="button" class="secondary-btn" id="cfg-gd-toggle-creds" ${driveBusy ? 'disabled' : ''}>
+              ${showDriveCreds ? 'Ocultar Client ID' : 'Trocar Client ID'}
+            </button>
+            <button type="button" class="danger-btn" id="cfg-gd-disconnect" ${driveBusy ? 'disabled' : ''}>
+              Desconectar
+            </button>
+          </div>
+        ` : ''}
+
+        ${needCredForm ? `
+          <form id="cfg-gd-login-form" style="display:flex;flex-direction:column;gap:8px;margin-top:6px;">
+            <label style="display:flex;flex-direction:column;gap:4px;">
+              <span class="section-label" style="margin:0;">
+                Client ID OAuth 2.0 (App para computador)${driveStatus.clientIdSaved ? ` — salvo: ${escapeHtml(driveStatus.clientIdHint)}` : ''}
+              </span>
+              <input
+                type="text"
+                class="map-select"
+                id="cfg-gd-client-id"
+                placeholder="${driveStatus.clientIdSaved ? 'Deixe vazio para reutilizar o Client ID salvo' : 'xxxxxxxxxxxx.apps.googleusercontent.com'}"
+                autocomplete="off"
+              />
+            </label>
+            <label style="display:flex;flex-direction:column;gap:4px;">
+              <span class="section-label" style="margin:0;">Client Secret (opcional se o Google exigir no seu projeto)</span>
+              <input
+                type="password"
+                class="map-select"
+                id="cfg-gd-client-secret"
+                placeholder="GOCSPX-... (opcional)"
+                autocomplete="off"
+              />
+            </label>
+            <div class="browser-actions" style="margin:0;">
+              <button type="submit" class="primary-btn" ${driveBusy ? 'disabled' : ''}>
+                ${connected ? 'Reconectar Google Drive' : 'Conectar Google Drive'}
+              </button>
+            </div>
+          </form>
+        ` : ''}
+      </div>
+    `;
+  }
+
   function renderDataTab() {
     ensureOfflineStatusLoaded(false);
+    ensureDriveStatusLoaded(false);
 
     const histBible = loadUnifiedHistory('bible').length;
     const histCmt = loadUnifiedHistory('commentary').length;
@@ -433,6 +587,8 @@ export function createReadingPrioDataTabs({
     }
 
     modal.body.innerHTML = `
+      ${renderGoogleDriveCardHtml()}
+
       <div class="settings-card">
         <div class="row-title">Armazenamento offline (Mapas e Fotos Aéreas)</div>
         <p class="row-sub" style="margin: 4px 0 6px;">
@@ -464,6 +620,109 @@ export function createReadingPrioDataTabs({
       </div>
     `;
 
+    // --- Eventos Google Drive ---
+    modal.body.querySelector('#cfg-gd-toggle-creds')?.addEventListener('click', () => {
+      showDriveCreds = !showDriveCreds;
+      renderDataTab();
+    });
+
+    modal.body.querySelector('#cfg-gd-login-form')?.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      if (driveBusy) return;
+      const clientId = (modal.body.querySelector('#cfg-gd-client-id')?.value || '').trim();
+      const clientSecret = (modal.body.querySelector('#cfg-gd-client-secret')?.value || '').trim();
+      driveBusy = true;
+      driveError = '';
+      driveBusyLabel = 'Abrindo navegador para autorizar sua conta Google...';
+      renderDataTab();
+      try {
+        await connectGoogleDrive({ clientId, clientSecret });
+        showDriveCreds = false;
+        eventBus.emit(EVENTS.TOAST, 'Google Drive conectado com sucesso!');
+        await ensureDriveStatusLoaded(true);
+      } catch (err) {
+        driveError = (err && err.message) || 'Falha ao conectar com o Google Drive.';
+      } finally {
+        driveBusy = false;
+        driveBusyLabel = '';
+        if (isModalOpen() && isTabActive('data')) renderDataTab();
+      }
+    });
+
+    const handleDriveBackup = async (forceFull) => {
+      if (driveBusy) return;
+      driveBusy = true;
+      driveError = '';
+      driveBusyLabel = forceFull
+        ? 'Enviando backup completo para EstudoBiblicoDigital/...'
+        : 'Verificando alterações (SHA-256) e enviando backup incremental...';
+      renderDataTab();
+      try {
+        const res = await runGoogleDriveBackup({ forceFull });
+        eventBus.emit(EVENTS.TOAST, `Backup no Google Drive concluído: ${(res && res.summary) || 'OK'}.`);
+        await ensureDriveStatusLoaded(true);
+      } catch (err) {
+        driveError = (err && err.message) || 'Erro ao enviar backup para o Google Drive.';
+      } finally {
+        driveBusy = false;
+        driveBusyLabel = '';
+        if (isModalOpen() && isTabActive('data')) renderDataTab();
+      }
+    };
+
+    modal.body.querySelector('#cfg-gd-backup-inc')?.addEventListener('click', () => handleDriveBackup(false));
+    modal.body.querySelector('#cfg-gd-backup-full')?.addEventListener('click', () => handleDriveBackup(true));
+
+    modal.body.querySelector('#cfg-gd-restore')?.addEventListener('click', async () => {
+      if (driveBusy) return;
+      if (!window.confirm('Restaurar o backup salvo no Google Drive (Biblioteca, Cadernos do Notebook, Traduções PT-BR e Preferências)?')) {
+        return;
+      }
+      driveBusy = true;
+      driveError = '';
+      driveBusyLabel = 'Baixando e validando backup do Google Drive...';
+      renderDataTab();
+      try {
+        const res = await runGoogleDriveRestore();
+        await ensureDriveStatusLoaded(true);
+        const parts = [];
+        if (res.libraryRestored) parts.push('Biblioteca');
+        if (res.notebooksCount > 0) parts.push(`${res.notebooksCount} caderno(s)`);
+        if (res.translationsCount > 0) parts.push(`${res.translationsCount} tradução(ões)`);
+        if (res.prefsCount > 0) parts.push('Preferências');
+        const msg = parts.length
+          ? `Restaurado do Google Drive: ${parts.join(', ')}.`
+          : 'Backup restaurado do Google Drive.';
+        eventBus.emit(EVENTS.TOAST, msg);
+        if (res.prefsCount > 0 && window.confirm('Preferências e dados restaurados! Deseja recarregar o aplicativo agora para aplicar tudo?')) {
+          window.location.reload();
+        }
+      } catch (err) {
+        driveError = (err && err.message) || 'Erro ao restaurar backup do Google Drive.';
+      } finally {
+        driveBusy = false;
+        driveBusyLabel = '';
+        if (isModalOpen() && isTabActive('data')) renderDataTab();
+      }
+    });
+
+    modal.body.querySelector('#cfg-gd-disconnect')?.addEventListener('click', async () => {
+      if (driveBusy) return;
+      if (!window.confirm('Desconectar a conta Google Drive deste aplicativo? Os arquivos já salvos na nuvem não serão apagados.')) {
+        return;
+      }
+      try {
+        await disconnectGoogleDrive();
+        driveError = '';
+        eventBus.emit(EVENTS.TOAST, 'Google Drive desconectado.');
+        await ensureDriveStatusLoaded(true);
+      } catch (err) {
+        driveError = (err && err.message) || 'Erro ao desconectar.';
+      }
+      if (isModalOpen() && isTabActive('data')) renderDataTab();
+    });
+
+    // --- Eventos Offline / Históricos / Memória ---
     modal.body.querySelector('#cfg-refresh-offline')?.addEventListener('click', () => {
       ensureOfflineStatusLoaded(true);
     });
