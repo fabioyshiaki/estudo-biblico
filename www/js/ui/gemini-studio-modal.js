@@ -28,6 +28,7 @@ import {
   openFeatureHelpPopup,
   closeFeatureHelpPopup
 } from './feature-help-popover.js';
+import { mountGeminiNotebookView } from './gemini-notebook-view.js';
 import { renderUiIcon } from './ui-icons.js';
 
 let activeAiModalClose = null;
@@ -412,6 +413,7 @@ export function closeGeminiStudioModal() {
 export function openGeminiStudioModal({
   initialPrompt = '',
   initialMode = '',
+  initialView = '',
   docked = false,
   restoreMemory = false,
   onNavigateVerse = null,
@@ -433,9 +435,16 @@ export function openGeminiStudioModal({
   }
   lastActiveSessionId = orchestrator.session.id;
 
-  let activeView = (savedMem && ['chat', 'settings', 'history'].includes(savedMem.view))
-    ? savedMem.view
-    : 'chat';
+  const validViews = ['chat', 'notebook', 'settings', 'history'];
+  let activeView = 'chat';
+  if (initialPrompt || initialMode) {
+    activeView = 'chat';
+  } else if (initialView && validViews.includes(initialView)) {
+    activeView = initialView;
+  } else if (savedMem && validViews.includes(savedMem.view)) {
+    activeView = savedMem.view;
+  }
+
   let pendingRestoreScroll = (savedMem && activeView === 'chat') ? (Number(savedMem.scrollTop) || 0) : 0;
 
   let draftText = String(initialPrompt || '');
@@ -446,6 +455,7 @@ export function openGeminiStudioModal({
   let activeAbort = null;
   let voiceListening = false;
   let recognitionRef = null;
+  let notebookHandle = null;
   let destroyed = false;
 
   const overlay = document.createElement('div');
@@ -453,13 +463,20 @@ export function openGeminiStudioModal({
   overlay.className = docked ? 'ai-overlay ws-docked-overlay' : 'ai-overlay';
   overlay.setAttribute('role', 'dialog');
   overlay.setAttribute('aria-modal', docked ? 'false' : 'true');
-  overlay.setAttribute('aria-label', 'IA Gemini');
+  overlay.setAttribute('aria-label', 'IA');
   overlay.setAttribute('data-bref-skip', '1');
   document.body.appendChild(overlay);
 
   const notify = (msg) => {
     if (typeof onToast === 'function' && msg) onToast(msg);
   };
+
+  function unmountNotebook() {
+    if (notebookHandle) {
+      try { notebookHandle.destroy(); } catch (err) { /* noop */ }
+      notebookHandle = null;
+    }
+  }
 
   function openAppGeminiSettings() {
     if (typeof onOpenSettings === 'function') {
@@ -501,6 +518,7 @@ export function openGeminiStudioModal({
     closeFeatureHelpPopup();
     persistAiWorkspaceState();
     destroyed = true;
+    unmountNotebook();
     stopVoice();
     stopRequest();
     if (typeof window.speechSynthesis !== 'undefined') {
@@ -578,7 +596,7 @@ export function openGeminiStudioModal({
   async function handleSendPrompt(overrideText = null) {
     if (isBusy || destroyed) return;
     if (!hasGeminiApiKey()) {
-      errorBanner = 'Nenhuma chave da API Gemini configurada. Configure sua chave gratuita em Configurações Gerais.';
+      errorBanner = 'Nenhuma chave da API Gemini configurada. Configure sua chave gratuita em Configurações → IA.';
       render();
       return;
     }
@@ -629,7 +647,7 @@ export function openGeminiStudioModal({
       activeAbort = null;
       errorBanner = (err && err.code === 'ABORTED')
         ? 'Consulta cancelada.'
-        : ((err && err.message) || 'Erro inesperado ao consultar o Gemini.');
+        : ((err && err.message) || 'Erro inesperado ao consultar a IA.');
       render();
       scrollMessagesToBottom();
     }
@@ -651,10 +669,10 @@ export function openGeminiStudioModal({
         <section class="vs-card" style="max-width:780px;width:100%;margin:0 auto;border-color:var(--accent);">
           <div class="vs-card-title">Chave gratuita do Gemini não configurada</div>
           <p style="margin:0;font-size:13.5px;color:var(--text-muted);line-height:1.5;">
-            Gere uma chave gratuita (Free Tier) em <strong>aistudio.google.com</strong> (sem cadastrar cartão) e guarde-a nas Configurações Gerais do aplicativo.
+            Gere uma chave gratuita (Free Tier) em <strong>aistudio.google.com</strong> (sem cadastrar cartão) e guarde-a em <strong>Configurações → IA</strong>.
           </p>
           <div>
-            <button type="button" class="vs-chip-btn is-active" data-ai-open-app-settings="1">Configurar Chave nas Configurações Gerais</button>
+            <button type="button" class="vs-chip-btn is-active" data-ai-open-app-settings="1">Configurar Chave em Configurações → IA</button>
           </div>
         </section>
       `
@@ -690,7 +708,7 @@ export function openGeminiStudioModal({
       return `
         <article class="ai-msg ${isUser ? 'ai-msg--user' : 'ai-msg--model'}">
           <div class="ai-msg-head">
-            <span class="ai-msg-role">${isUser ? 'Você' : `Gemini${m.modelId ? ` • ${escapeHtml(m.modelId)}` : ''}`}</span>
+            <span class="ai-msg-role">${isUser ? 'Você' : `IA${m.modelId ? ` • ${escapeHtml(m.modelId)}` : ''}`}</span>
             <div class="vs-seg-row">
               ${!isUser ? `<button type="button" class="vs-chip-btn" data-ai-copy-msg="${idx}" style="padding:2px 8px;font-size:11px;">Copiar</button>` : ''}
               ${!isUser ? `<button type="button" class="vs-chip-btn" data-ai-speak-msg="${idx}" style="padding:2px 8px;font-size:11px;">Ouvir</button>` : ''}
@@ -725,9 +743,9 @@ export function openGeminiStudioModal({
       if (statusInfo.phase === 'tools' && Array.isArray(statusInfo.tools)) {
         detailLine = `Consultando fontes (passo ${statusInfo.step}): ${statusInfo.tools.join(' • ')}`;
       } else if (statusInfo.phase === 'synthesizing') {
-        detailLine = `Consolidando dados com ${statusInfo.modelId || 'Gemini'}...`;
+        detailLine = `Consolidando dados com ${statusInfo.modelId || 'IA'}...`;
       } else if (statusInfo.phase === 'thinking') {
-        detailLine = `Analisando pedido com ${statusInfo.modelLabel || 'Gemini'}...`;
+        detailLine = `Analisando pedido com ${statusInfo.modelLabel || 'IA'}...`;
       }
       statusHtml = `
         <div class="ai-status-card">
@@ -744,7 +762,7 @@ export function openGeminiStudioModal({
       ? `
         <div class="vs-card" style="max-width:780px;width:100%;margin:0 auto;border-color:#b91c1c;color:#b91c1c;font-size:13.5px;font-weight:600;">
           <div>${escapeHtml(errorBanner)}</div>
-          ${!hasGeminiApiKey() ? '<div><button type="button" class="vs-chip-btn is-active" data-ai-open-app-settings="1">Abrir Configurações Gerais</button></div>' : ''}
+          ${!hasGeminiApiKey() ? '<div><button type="button" class="vs-chip-btn is-active" data-ai-open-app-settings="1">Abrir Configurações → IA</button></div>' : ''}
         </div>
       `
       : '';
@@ -791,7 +809,7 @@ export function openGeminiStudioModal({
           </div>
           <div style="margin-top:6px;padding-top:10px;border-top:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
             <span style="font-size:13px;color:var(--text-muted);">
-              Chave de API: <strong>${hasGeminiApiKey() ? 'Configurada' : 'Não configurada'}</strong> (gerenciada nas Configurações Gerais).
+              Chave de API: <strong>${hasGeminiApiKey() ? 'Configurada' : 'Não configurada'}</strong> (gerenciada em Configurações → IA).
             </span>
             <button type="button" class="vs-chip-btn" data-ai-open-app-settings="1">Gerenciar Chave nas Configurações</button>
           </div>
@@ -853,32 +871,49 @@ export function openGeminiStudioModal({
 
   function render() {
     if (destroyed) return;
+    unmountNotebook();
+
     const cfg = getGeminiConfig();
     const passage = getCurrentPassageMeta();
     const curMotor = MOTOR_BUTTONS.find((m) => m.id === cfg.routingMode) || MOTOR_BUTTONS[0];
+    const isNotebook = activeView === 'notebook';
 
     let bodyHtml = '';
-    if (activeView === 'settings') bodyHtml = buildSettingsBodyHtml();
-    else if (activeView === 'history') bodyHtml = buildHistoryBodyHtml();
-    else bodyHtml = buildChatBodyHtml();
+    if (!isNotebook) {
+      if (activeView === 'settings') bodyHtml = buildSettingsBodyHtml();
+      else if (activeView === 'history') bodyHtml = buildHistoryBodyHtml();
+      else bodyHtml = buildChatBodyHtml();
+    }
+
+    const subtitleText = isNotebook
+      ? `${passage.verseRef} • Cadernos de Fontes`
+      : `${passage.verseRef} • Motor: ${curMotor.label}`;
 
     overlay.innerHTML = `
       <header class="ai-header">
         <div class="ai-header-left">
-          <button type="button" class="vs-back-btn" id="ai-btn-close" aria-label="Fechar IA Gemini">${renderUiIcon('chevronLeft', { size: 18 })}</button>
+          <button type="button" class="vs-back-btn" id="ai-btn-close" aria-label="Fechar IA">${renderUiIcon('chevronLeft', { size: 18 })}</button>
           <div class="vs-title-wrap">
-            <div class="vs-title">IA Gemini</div>
-            <div class="vs-subtitle">${escapeHtml(passage.verseRef)} • Motor: ${escapeHtml(curMotor.label)}</div>
+            <div class="vs-title">IA</div>
+            <div class="vs-subtitle">${escapeHtml(subtitleText)}</div>
           </div>
         </div>
         <div class="ai-header-actions">
-          <button type="button" class="vs-chip-btn ai-icon-chip" id="ai-btn-new">
-            ${renderUiIcon('plus', { size: 14 })}<span>Novo</span>
+          <button type="button" class="vs-chip-btn ai-icon-chip${activeView === 'chat' ? ' is-active' : ''}" data-ai-view="chat">
+            ${renderUiIcon('geminiAi', { size: 14 })}<span>Chat</span>
           </button>
+          <button type="button" class="vs-chip-btn ai-icon-chip${isNotebook ? ' is-active' : ''}" data-ai-view="notebook" title="Cadernos de estudo com fontes do acervo e atalho Gemini Notebook">
+            ${renderUiIcon('notebook', { size: 14 })}<span>Notebook</span>
+          </button>
+          ${!isNotebook ? `
+            <button type="button" class="vs-chip-btn ai-icon-chip" id="ai-btn-new">
+              ${renderUiIcon('plus', { size: 14 })}<span>Novo</span>
+            </button>
+          ` : ''}
           <button type="button" class="vs-chip-btn ai-icon-chip${activeView === 'history' ? ' is-active' : ''}" data-ai-view="${activeView === 'history' ? 'chat' : 'history'}">
             ${renderUiIcon('history', { size: 14 })}<span>Salvos</span>
           </button>
-          ${orchestrator.session.messages.length ? `
+          ${activeView === 'chat' && orchestrator.session.messages.length ? `
             <button type="button" class="vs-chip-btn ai-icon-chip" id="ai-btn-export" title="Exportar estudo em Markdown">
               ${renderUiIcon('exportDoc', { size: 14 })}<span>.MD</span>
             </button>
@@ -910,7 +945,9 @@ export function openGeminiStudioModal({
         </div>
       ` : ''}
 
-      <main class="ai-main" id="ai-main-scroll">${bodyHtml}</main>
+      ${isNotebook
+        ? '<div class="nb-mount" id="ai-notebook-mount"></div>'
+        : `<main class="ai-main" id="ai-main-scroll">${bodyHtml}</main>`}
 
       ${activeView === 'chat' ? `
         <footer class="ai-composer">
@@ -944,6 +981,27 @@ export function openGeminiStudioModal({
     `;
 
     bindEvents();
+
+    if (isNotebook) {
+      const nbMount = overlay.querySelector('#ai-notebook-mount');
+      if (nbMount) {
+        notebookHandle = mountGeminiNotebookView({
+          containerEl: nbMount,
+          onOpenSettings: openAppGeminiSettings,
+          onToast: notify
+        });
+
+        nbMount.addEventListener('click', (ev) => {
+          const jumpBtn = ev.target.closest('[data-ai-jump]');
+          if (!jumpBtn) return;
+          const [book, chapter, verse] = (jumpBtn.getAttribute('data-ai-jump') || '').split(':').map(Number);
+          if (book > 0 && chapter > 0 && typeof onNavigateVerse === 'function') {
+            closeModal();
+            onNavigateVerse({ book, chapter, verse: verse || 1 });
+          }
+        });
+      }
+    }
   }
 
   function bindEvents() {
@@ -962,7 +1020,7 @@ export function openGeminiStudioModal({
     overlay.querySelector('#ai-btn-export')?.addEventListener('click', async () => {
       const md = exportSessionToMarkdown(orchestrator.session);
       if (!md) return;
-      const slug = (orchestrator.session.title || 'estudo-gemini').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 32);
+      const slug = (orchestrator.session.title || 'estudo-ia').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 32);
       const copied = await copyTextSafe(md);
       downloadMarkdownFile(`${slug || 'estudo'}.md`, md);
       notify(copied ? 'Estudo exportado em .md e copiado.' : 'Estudo exportado em .md.');
@@ -970,7 +1028,9 @@ export function openGeminiStudioModal({
 
     overlay.querySelectorAll('[data-ai-view]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        activeView = btn.getAttribute('data-ai-view') || 'chat';
+        const nextView = btn.getAttribute('data-ai-view') || 'chat';
+        if (nextView === activeView) return;
+        activeView = nextView;
         persistAiWorkspaceState();
         render();
       });
@@ -1145,3 +1205,5 @@ export function openGeminiStudioModal({
     }
   }
 }
+
+// FIM gemini-studio-modal.js
