@@ -2,14 +2,15 @@
  * Controlador global de tarefas de IA em segundo plano.
  * - Gerencia ciclo de vida: idle | running | cooldown | paused | stopping
  * - Anima o ícone da estrela da IA na barra superior (#btn-ai-quick-top)
- *   com brilho pulsante enquanto trabalha (azul/dourado = Pro, verde = Free,
+ *   com brilho pulsante enquanto trabalha (dourado = Pro, verde = Free,
  *   pulso lento = espera de cota/RPM, ponto âmbar = pausado).
- * - Fornece painel rápido de controle (Pausar, Retomar, Parar e abrir Assistente IA)
- *   sem tirar o usuário da leitura atual.
- * - Expõe `waitIfPaused` e `sleepWithControls` para qualquer motor (Organizador,
- *   Notebook, OCR/PDF por partes ou fila automática) liberar CPU imediatamente ao pausar.
+ * - Intercepta automaticamente o toque em #btn-ai-quick-top SOMENTE quando
+ *   há tarefa ativa ou pausada, abrindo o painel Pausar / Retomar / Parar
+ *   com atalho de 1 toque para abrir o Assistente IA Global normalmente.
+ * - Expõe `waitIfPaused` e `sleepWithControls` para liberar CPU imediatamente ao pausar.
  */
 
+import { eventBus, EVENTS } from '../core/events.js';
 import { renderUiIcon } from '../ui/ui-icons.js';
 
 const ICON_PAUSE_SVG =
@@ -30,6 +31,8 @@ let lastFinishedSummary = null;
 let pauseResolvers = [];
 let cooldownTimer = null;
 let activeSheetCleanup = null;
+let topbarHookInstalled = false;
+let bypassTopbarHookOnce = false;
 const listeners = new Set();
 
 function escapeHtml(str) {
@@ -64,8 +67,51 @@ function createAbortError(msg = 'Tarefa interrompida pelo usuário.') {
   return err;
 }
 
+function emitToast(msg, onToast = null) {
+  if (!msg) return;
+  if (typeof onToast === 'function') {
+    onToast(msg);
+  } else {
+    eventBus.emit(EVENTS.TOAST, msg);
+  }
+}
+
+function installTopbarClickHook() {
+  if (topbarHookInstalled || typeof document === 'undefined') return;
+  topbarHookInstalled = true;
+
+  document.addEventListener('click', (ev) => {
+    const target = ev.target && typeof ev.target.closest === 'function'
+      ? ev.target.closest('#btn-ai-quick-top')
+      : null;
+    if (!target) return;
+
+    if (bypassTopbarHookOnce) {
+      bypassTopbarHookOnce = false;
+      return;
+    }
+
+    if (!hasActiveOrPausedBackgroundTask()) return;
+
+    ev.preventDefault();
+    ev.stopPropagation();
+    ev.stopImmediatePropagation();
+
+    openAiBackgroundControlSheet({
+      onOpenAssistant: () => {
+        const btn = document.getElementById('btn-ai-quick-top');
+        if (btn) {
+          bypassTopbarHookOnce = true;
+          btn.click();
+        }
+      }
+    });
+  }, true);
+}
+
 export function ensureBackgroundIndicatorStyles() {
   if (typeof document === 'undefined') return;
+  installTopbarClickHook();
   if (document.getElementById('ai-bg-indicator-styles')) return;
 
   const style = document.createElement('style');
@@ -697,7 +743,7 @@ export function closeAiBackgroundControlSheet() {
 
 export function openAiBackgroundControlSheet({
   onOpenAssistant = null,
-  onToast = () => {}
+  onToast = null
 } = {}) {
   ensureBackgroundIndicatorStyles();
   closeAiBackgroundControlSheet();
@@ -818,22 +864,30 @@ export function openAiBackgroundControlSheet({
     backdrop.querySelector('#ai-bg-close')?.addEventListener('click', closeAiBackgroundControlSheet);
     backdrop.querySelector('#ai-bg-pause')?.addEventListener('click', () => {
       if (pauseBackgroundTask()) {
-        onToast('Tarefa da IA pausada. O tablet está livre; toque no ícone para retomar depois.');
+        emitToast('Tarefa da IA pausada. O tablet está livre; toque no ícone para retomar depois.', onToast);
       }
     });
     backdrop.querySelector('#ai-bg-resume')?.addEventListener('click', () => {
       if (resumeBackgroundTask()) {
-        onToast('Tarefa da IA retomada.');
+        emitToast('Tarefa da IA retomada.', onToast);
       }
     });
     backdrop.querySelector('#ai-bg-stop')?.addEventListener('click', () => {
       if (stopBackgroundTask()) {
-        onToast('Tarefa da IA interrompida.');
+        emitToast('Tarefa da IA interrompida.', onToast);
       }
     });
     backdrop.querySelector('#ai-bg-open-qa')?.addEventListener('click', () => {
       closeAiBackgroundControlSheet();
-      if (typeof onOpenAssistant === 'function') onOpenAssistant();
+      if (typeof onOpenAssistant === 'function') {
+        onOpenAssistant();
+      } else {
+        const btn = document.getElementById('btn-ai-quick-top');
+        if (btn) {
+          bypassTopbarHookOnce = true;
+          btn.click();
+        }
+      }
     });
   }
 
