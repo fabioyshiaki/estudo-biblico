@@ -1119,7 +1119,7 @@ export function openSettingsModal({ initialTab = 'sources', initialKind = null }
       <div class="settings-card">
         <div class="row-title">Consumo Hoje no Free Tier (${escapeHtml(usage.date)})</div>
         <p class="row-sub" style="margin: 4px 0 10px;">
-          Referência local aproximada das requisições enviadas hoje. As preferências de motor e comportamento continuam acessíveis dentro da tela da IA Gemini.
+          Referência local aproximada das requisições enviadas hoje. As preferências de motor e comportamento continuam acessíveis dentro da tela da IA.
         </p>
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:8px;">
           ${FREE_TIER_MODELS.map((m) => {
@@ -1138,7 +1138,7 @@ export function openSettingsModal({ initialTab = 'sources', initialKind = null }
       <div class="settings-card">
         <div class="setting-row" style="padding:0;">
           <div>
-            <div class="row-title">Estudos salvos da IA Gemini</div>
+            <div class="row-title">Estudos salvos da IA</div>
             <div class="row-sub">${sessions.length} conversa(s) salva(s) neste aparelho</div>
           </div>
           <button type="button" class="danger-btn" id="cfg-ai-clear-sessions" ${sessions.length ? '' : 'disabled'}>
