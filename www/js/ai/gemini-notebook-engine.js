@@ -1,10 +1,11 @@
 /**
- * Motor do Notebook da área IA (Opção C — Híbrida).
+ * Motor do Notebook da área IA (v2 — Híbrido + Dual-Instance + OCR Off-line).
  * - Importa fontes do acervo local (Bíblias, Comentários, Dicionários e livros PDF/EPUB da Biblioteca)
  *   em modo estritamente somente leitura.
+ * - Para PDFs: prioriza extração local off-line (PdfBox + ML Kit OCR v2 com 0 tokens) e
+ *   suporta Leitura Integral por partes (Map-Reduce cumulativo) via gemini-notebook-book-pipeline.js.
  * - Executa chat ancorado apenas nas fontes marcadas, exigindo citações explícitas [Fonte N].
- * - Gera artefatos no estilo NotebookLM (Resumo Executivo, Guia de Estudo, FAQ, Linha do Tempo e Comparação).
- * - Opera exclusivamente nos modelos gratuitos (Free Tier) com cascata anti-429 e sem `temperature`.
+ * - Gera 9 artefatos de estudo (5 clássicos + Mapa Mental, Flashcards, Quiz e Podcast 2 Vozes).
  */
 
 import { store } from '../core/store.js';
@@ -22,6 +23,8 @@ import {
   execConsultarComentarios,
   execConsultarDicionario
 } from './gemini-tools-exegesis.js';
+import { NOTEBOOK_STUDIO_V2_PRESETS } from './gemini-notebook-studio-v2.js';
+import { processFullBookForNotebookAndLibrary } from './gemini-notebook-book-pipeline.js';
 import {
   isLibraryReaderAvailable,
   queryLibraryBooks,
@@ -31,14 +34,21 @@ import {
   renderPdfBookPage,
   closePdfBook
 } from '../formats/library-service.js';
+import {
+  isPdfOfflineOcrAvailable,
+  extractPdfTextPages,
+  extractPdfOutline,
+  analyzePdfForChunking
+} from '../formats/library-pdf-ocr-service.js';
 
 export const EXTERNAL_GEMINI_NOTEBOOK_URL = 'https://notebooklm.google.com/';
 
-const MAX_CONTEXT_CHARS = 140000;
-const MAX_PDF_IMPORT_PAGES = 6;
-const MAX_EPUB_IMPORT_CHAPTERS = 12;
+const MAX_CONTEXT_CHARS = 160000;
+const MAX_PDF_IMPORT_PAGES_OFFLINE = 25;
+const MAX_PDF_IMPORT_PAGES_VISION = 6;
+const MAX_EPUB_IMPORT_CHAPTERS = 16;
 
-export const NOTEBOOK_STUDIO_PRESETS = Object.freeze([
+const BASE_STUDIO_PRESETS = Object.freeze([
   {
     id: 'briefing',
     title: 'Resumo Executivo',
@@ -90,6 +100,11 @@ export const NOTEBOOK_STUDIO_PRESETS = Object.freeze([
   }
 ]);
 
+export const NOTEBOOK_STUDIO_PRESETS = Object.freeze([
+  ...BASE_STUDIO_PRESETS,
+  ...NOTEBOOK_STUDIO_V2_PRESETS
+]);
+
 function buildModelCascade(preferredModelId = '') {
   const cfg = getGeminiConfig();
   const validIds = FREE_TIER_MODELS.map((m) => m.id);
@@ -119,7 +134,7 @@ async function callNotebookGemini({
 }) {
   if (!hasGeminiApiKey()) {
     throw new GeminiApiError(
-      'Nenhuma chave da API Gemini configurada. Cadastre sua chave gratuita em Configurações → IA.',
+      'Nenhuma chave da API Gemini configurada. Cadastre sua chave Pro ou Free Tier em Configurações → IA.',
       { code: 'NO_API_KEY' }
     );
   }
@@ -210,7 +225,7 @@ function buildNotebookSystemInstruction(notebook, contextText, usedSources) {
     '=== REGRAS RÍGIDAS DE ANCORAGEM NAS FONTES (ESTILO NOTEBOOK) ===',
     '1. Responda ESTRITAMENTE com base nas fontes numeradas abaixo ([Fonte 1], [Fonte 2], ...).',
     '2. NUNCA invente citações, datas, autores ou argumentos que não estejam nas fontes fornecidas.',
-    '3. Sempre cite a fonte usando a marcação explícita [Fonte N] (ou [Fonte 1, Fonte 3]) ao final das afirmações ou tópicos sustentados por elas.',
+    '3. Sempre cite a fonte usando a marcação explícita [Fonte N] ou [Fonte N, pág. X] quando o número da página constar na fonte.',
     '4. Se o usuário perguntar algo que NÃO consta nas fontes marcadas, diga claramente: "Esta informação não consta nas fontes marcadas deste caderno" e, se ajudar, indique o que as fontes realmente trazem de mais próximo.',
     '5. Quando mencionar referências bíblicas, use o padrão canônico em português (ex.: Rm 8:28, Jo 1:1-5, Sl 23:1) para que fiquem clicáveis no aplicativo.',
     '6. Ao final de respostas analíticas ou artefatos de estudo, inclua uma linha curta listando as fontes efetivamente citadas da mais usada para a menos usada.',
@@ -240,7 +255,6 @@ export async function askNotebookSources({
   const { contextText, usedSources } = buildSourcesContextBlock(activeSources);
   const systemInstruction = buildNotebookSystemInstruction(notebook, contextText, usedSources);
 
-  // Envia até as últimas 8 mensagens do caderno como memória curta de conversa
   const recentHistory = (Array.isArray(notebook && notebook.messages) ? notebook.messages : [])
     .slice(-8)
     .filter((m) => m && m.text)
@@ -469,16 +483,41 @@ export async function inspectLibraryBookStructure(book) {
       format: 'epub',
       totalUnits: Number(info && info.chapterCount) || 0,
       unitLabel: 'capítulo(s)',
-      toc: Array.isArray(info && info.toc) ? info.toc : []
+      toc: Array.isArray(info && info.toc) ? info.toc : [],
+      supportsOfflineOcr: true,
+      likelyScanned: false,
+      recommendedParts: 1
     };
   }
   if (fmt === 'pdf') {
+    if (isPdfOfflineOcrAvailable()) {
+      try {
+        const [analysis, outline] = await Promise.all([
+          analyzePdfForChunking(book.path),
+          extractPdfOutline(book.path).catch(() => null)
+        ]);
+        return {
+          format: 'pdf',
+          totalUnits: Number(analysis && analysis.pageCount) || 0,
+          unitLabel: 'página(s)',
+          toc: Array.isArray(outline && outline.items) ? outline.items : [],
+          supportsOfflineOcr: true,
+          likelyScanned: Boolean(analysis && analysis.likelyScanned),
+          recommendedParts: Number(analysis && analysis.recommendedParts) || 1
+        };
+      } catch (err) {
+        // fallback para openPdfBook abaixo
+      }
+    }
     const info = await openPdfBook(book.path);
     return {
       format: 'pdf',
       totalUnits: Number(info && info.pageCount) || 0,
       unitLabel: 'página(s)',
-      toc: []
+      toc: [],
+      supportsOfflineOcr: false,
+      likelyScanned: false,
+      recommendedParts: 1
     };
   }
   throw new Error(`Formato não suportado para importação: ${fmt}`);
@@ -544,8 +583,45 @@ export async function buildLibraryBookSource({
   }
 
   if (fmt === 'pdf') {
+    // 1. Prioriza motor local off-line (PdfBox + ML Kit OCR v2) com 0 tokens de IA
+    if (isPdfOfflineOcrAvailable()) {
+      const clampedStart = sIdx;
+      const clampedEnd = Math.min(rawEnd, clampedStart + MAX_PDF_IMPORT_PAGES_OFFLINE - 1);
+      if (typeof onProgress === 'function') {
+        onProgress(`Extraindo págs. ${clampedStart}–${clampedEnd} localmente (PdfBox + OCR off-line, 0 tokens)...`);
+      }
+      const extracted = await extractPdfTextPages(book.path, {
+        startPage: clampedStart,
+        endPage: clampedEnd,
+        useOcrFallback: true
+      });
+      const text = String((extracted && extracted.text) || '').trim();
+      if (text.length >= 20) {
+        const realEnd = Number(extracted.endPage) || clampedEnd;
+        const rangeLabel = clampedStart === realEnd
+          ? `Pág. ${clampedStart}`
+          : `Págs. ${clampedStart}–${realEnd}`;
+        const ocrTag = (Number(extracted.ocrPages) || 0) > 0
+          ? `OCR off-line (${extracted.ocrPages} pág.)`
+          : 'Texto digital off-line';
+        return {
+          type: 'library',
+          title: `${book.title || book.fileName} (${rangeLabel})`,
+          subtitle: [book.author, `PDF • ${ocrTag}`].filter(Boolean).join(' • '),
+          content: text,
+          meta: {
+            bookId: book.id,
+            path: book.path,
+            format: 'pdf',
+            range: rangeLabel
+          }
+        };
+      }
+    }
+
+    // 2. Fallback: transcrição visual via Gemini se motor off-line indisponível ou página ilegível
     if (!hasGeminiApiKey()) {
-      throw new Error('Para extrair texto de páginas de PDF no Notebook, configure sua chave gratuita do Gemini em Configurações → IA.');
+      throw new Error('Configure sua chave em Configurações → IA para transcrever visualmente estas páginas do PDF.');
     }
 
     const pdfInfo = await openPdfBook(book.path);
@@ -553,7 +629,7 @@ export async function buildLibraryBookSource({
     if (total <= 0) throw new Error('Este PDF não possui páginas legíveis.');
 
     const clampedStart = Math.min(total, sIdx);
-    const clampedEnd = Math.min(total, Math.min(rawEnd, clampedStart + MAX_PDF_IMPORT_PAGES - 1));
+    const clampedEnd = Math.min(total, Math.min(rawEnd, clampedStart + MAX_PDF_IMPORT_PAGES_VISION - 1));
     const pageParts = [];
 
     try {
@@ -633,6 +709,14 @@ export async function buildLibraryBookSource({
   }
 
   throw new Error(`Formato não suportado: ${fmt}`);
+}
+
+/**
+ * Leitura integral de livro inteiro por partes (Map-Reduce) + gravação automática
+ * de Sumário completo, Metadados Enriquecidos e Destaques IA na Biblioteca v6.
+ */
+export async function buildFullLibraryBookSource(book, options = {}) {
+  return processFullBookForNotebookAndLibrary(book, options);
 }
 
 export function buildClipboardBundleForExternalNotebook(notebook) {
