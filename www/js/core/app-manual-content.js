@@ -26,7 +26,7 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
       },
       {
         name: 'Botão Estrela da IA (Assistente Global + Monitor Pulsante)',
-        desc: 'Disponível na barra superior e no cabeçalho de Configurações e modais. Em repouso abre o Assistente IA global (Tradutor → PT-BR, Ajuda contextual e Manutenção). Quando há uma tarefa da IA rodando em segundo plano, a estrela pulsa e brilha (dourado na Instância Pro, verde na Free Tier, pulso lento em espera de cota/RPM ou ponto âmbar quando pausada); tocar nela abre o painel imediato de Pausar, Retomar ou Parar sem sair da leitura atual.'
+        desc: 'Disponível na barra superior e no cabeçalho de Configurações e modais. Em repouso abre o Assistente IA global (Tradutor → PT-BR, Ajuda contextual e Manutenção). Quando há uma tarefa rodando em segundo plano (como Organizador IA ou OCR off-line de PDF), a estrela pulsa e brilha (dourado na Instância Pro, verde na Free Tier, pulso lento em espera de cota/RPM ou ponto âmbar quando pausada); tocar nela abre o painel imediato de Pausar, Retomar ou Parar sem sair da leitura atual.'
       },
       {
         name: 'Menu de Três Pontos (⋮)',
@@ -124,13 +124,17 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
   },
   {
     id: 'library',
-    title: '5. Biblioteca (Estante, Organizador IA e Leitor)',
+    title: '5. Biblioteca (Estante, OCR Off-line, Organizador IA e Leitor)',
     category: 'Leitura',
-    summary: 'Gerenciador e leitor nativo em modo somente leitura para grandes acervos de livros no aparelho e cartão SD, com classificação Pessoal protegida, facetas completas, Organizador IA em segundo plano e backup local.',
+    summary: 'Gerenciador e leitor nativo em modo somente leitura para grandes acervos de livros no aparelho e cartão SD, com classificação Pessoal protegida, motor off-line de OCR/divisão temporária de PDFs, Organizador IA em segundo plano e backup local.',
     items: [
       {
         name: 'Estante Limpa, Ações Rápidas e Leitor Integrado',
         desc: 'Exibe seu acervo nos modos Estante (2 colunas), Grade de capas ou Lista compacta, com miniaturas carregadas sob demanda, botão flutuante para retomar o último livro aberto e botões rápidos de Pin (fixar no topo) e Estrela ★ (Favoritos) direto em cada obra. O leitor integrado suporta PDF (PdfRenderer nativo com zoom e modos Original, Sépia e Noturno) e EPUB (sumário, busca interna, fonte, espaçamento e alinhamento), sem alterar os arquivos originais.'
+      },
+      {
+        name: 'Motor Nativo de Texto Digital, OCR Local Off-line e Divisão Temporária de PDFs',
+        desc: 'O aplicativo possui motor nativo 100% off-line e somente leitura que extrai texto digital de PDFs em segundos (PdfBox-Android), aciona automaticamente reconhecimento óptico de texto off-line (ML Kit OCR v2 Latin) nas páginas escaneadas/imagem, lê o sumário nativo (Outline) e calcula o tamanho ideal para dividir livros extensos em partes temporárias na pasta de cache privada (apagadas automaticamente após o uso, mantendo o arquivo original intacto) com suporte a Pausar, Retomar e Parar.'
       },
       {
         name: 'Menu Suspenso de Navegação (Taxonomia v5)',
@@ -142,7 +146,7 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
       },
       {
         name: 'Organizador IA em Segundo Plano com Pausa e Ritmo Anti-429 (Menu ⋮)',
-        desc: 'Acessível pelos três pontinhos (⋮) da Biblioteca. Permite escolher o limite de livros por lote, o modelo e o teto de páginas (ondas 1–2 → 3–4 → 5–7, parando antes assim que encontra os dados). Agora roda em segundo plano: você pode tocar em "Continuar em 2º plano" e seguir lendo a Bíblia enquanto a estrela no topo pulsa, respeitando o ritmo de RPM configurado, alternando automaticamente de Pro para Free em caso de limite e permitindo Pausar, Retomar ou Parar a qualquer momento.'
+        desc: 'Acessível pelos três pontinhos (⋮) da Biblioteca. Permite escolher o limite de livros por lote, o modelo e o teto de páginas (ondas 1–2 → 3–4 → 5–7, parando antes assim que encontra os dados). Roda em segundo plano: você pode tocar em "Continuar em 2º plano" e seguir lendo a Bíblia enquanto a estrela no topo pulsa, respeitando o ritmo de RPM configurado, alternando automaticamente de Pro para Free em caso de limite e permitindo Pausar, Retomar ou Parar a qualquer momento.'
       },
       {
         name: 'Revisão e Etiquetas Exclusivas (IA × Humano)',
@@ -362,7 +366,7 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
       },
       {
         name: 'Aba Notebook — Cadernos com Fontes do Acervo Local',
-        desc: 'Cria múltiplos cadernos temáticos salvos localmente em IndexedDB com backup .json e exportação .md. Permite importar fontes em modo somente leitura direto de: Texto/Nota (ou arquivos .txt/.md), Passagens/Capítulos da Bíblia, Comentários instalados, Verbetes de Dicionário e livros da Biblioteca (capítulos EPUB extraídos localmente com 0 tokens ou páginas PDF transcritas pela IA), marcando com checkbox quais fontes entram em cada consulta.'
+        desc: 'Cria múltiplos cadernos temáticos salvos localmente em IndexedDB com backup .json e exportação .md. Permite importar fontes em modo somente leitura direto de: Texto/Nota (ou arquivos .txt/.md), Passagens/Capítulos da Bíblia, Comentários instalados, Verbetes de Dicionário e livros da Biblioteca (EPUB e PDF apoiados pelo motor nativo de texto/OCR off-line e divisão temporária), marcando com checkbox quais fontes entram em cada consulta.'
       },
       {
         name: 'Notebook — Chat Ancorado [Fonte N], Estúdio & Notas e Gemini Notebook Web',
@@ -378,7 +382,7 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
     items: [
       {
         name: 'Estrela Pulsante e Painel Pausar / Retomar / Parar',
-        desc: 'Sempre que a IA estiver executando uma tarefa em segundo plano (como o Organizador IA da Biblioteca), a estrela na barra superior pulsa com brilho (dourado = Pro, verde = Free) ou exibe ponto âmbar quando pausada. Tocar na estrela abre o painel rápido de progresso com botões Pausar (libera CPU do tablet imediatamente), Retomar, Parar e atalho para o Assistente Global.'
+        desc: 'Sempre que houver tarefa rodando em segundo plano (como o Organizador IA da Biblioteca ou a extração/OCR off-line de um PDF extenso), a estrela na barra superior pulsa com brilho (dourado = Pro, verde = Free) ou exibe ponto âmbar quando pausada. Tocar na estrela abre o painel rápido de progresso com botões Pausar (libera CPU do tablet imediatamente), Retomar, Parar e atalho para o Assistente Global.'
       },
       {
         name: 'Aba Traduzir (→ Português do Brasil)',
