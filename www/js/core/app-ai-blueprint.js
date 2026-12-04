@@ -11,7 +11,7 @@
  */
 
 export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
-  schemaVersion: '1.1',
+  schemaVersion: '1.2',
   appName: 'Estudo Bíblico Digital',
   repoHint: 'fabioyshiaki/estudo-biblico',
   runtime: 'Android APK via Capacitor WebView + ES Modules vanilla em www/ (sem bundler obrigatório)',
@@ -22,6 +22,7 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
     'Na Biblioteca (SQLite privado v5), a classificação Pessoal (`category_path` / `all_categories` / `library_groups`) é EXCLUSIVA do usuário e possui blindagem nativa em `LibraryCatalogDb.updateBookMeta`: escritas com `metaSource = "ai"` NUNCA podem alterá-la.',
     'Etiquetas de origem da catalogação (`IA`, `Humano`, `Pendente`) devem aparecer SOMENTE dentro da janela do Organizador IA (`library-ai-organizer.js`), nunca na estante principal (`library-modal.js`).',
     'O título da área da Biblioteca deve ser exibido sempre apenas como "Biblioteca" (sem "(PDF & EPUB)" ou "PDF/EPUB").',
+    'O título da área de inteligência artificial (`gemini_ai`) deve ser exibido sempre apenas como "IA" (substituindo o antigo "IA Gemini"), reunindo as abas internas "Chat" e "Notebook".',
     'NUNCA expor ou incluir a chave apiKey do Gemini em relatórios copiados, logs ou mensagens de diagnóstico — mascarar sempre.',
     'TODO arquivo .js em www/js/ e .mjs em scripts/ precisa passar em `node --check` (etapa 2.5 obrigatória do workflow build-android-apk.yml).',
     'Na API Gemini (v1beta, modelos Free Tier gemini-4-hydrogen, gemini-3.8-flash, gemini-3.5-flash-lite): NÃO enviar `temperature`; usar `thinkingConfig.thinkingLevel` (MINIMAL|LOW|MEDIUM|HIGH); usar `functionCallingConfig.mode = "VALIDATED"` quando houver ferramentas; preservar `rawContent` intacto (incluindo thoughtSignature) no histórico de sessão.',
@@ -70,7 +71,7 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
       'editorial-modals-extra.css (overrides de Configurações, Comentários, Book-intro, Dicionários, Personagens, Xrefs, Word-action)',
       'exegesis.css',
       'editorial-unified-v3.css (v3.4 — geometria única retangular 6/7/8/10px, Níveis 1/2/3, 7 cores dos selos de versículo, sincronia tipográfica do Dicionário)',
-      'Dinâmicos/sob demanda: library.css, book-intro.css, events-timeline.css, people-tree.css, word-action-popover.css, xref-modal.css'
+      'Dinâmicos/sob demanda: gemini-notebook.css, library.css, book-intro.css, events-timeline.css, people-tree.css, word-action-popover.css, xref-modal.css'
     ],
     'www/js/core/': [
       'app.js (controlador central, roteamento de workspaces, eventos e bootstrap)',
@@ -92,6 +93,8 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
       'gemini-app-bridge.js (handlers de controle do app e buildAppContextSnapshot)',
       'gemini-client.js (callGeminiGenerateContent, GeminiApiError, testGeminiConnection)',
       'gemini-config.js (FREE_TIER_MODELS, DEFAULT_AI_CONFIG, get/updateGeminiConfig, cota diária)',
+      'gemini-notebook-store.js (persistência IndexedDB + fallback de cadernos, fontes, notas, mensagens e exportação .md/.json)',
+      'gemini-notebook-engine.js (chat ancorado com citações [Fonte N], 5 geradores do Estúdio e importadores somente leitura do acervo)',
       'gemini-orchestrator.js (sessões, loop de function calling, histórico salvo e exportação .md)',
       'gemini-router.js (resolveGeminiRoute e cascata anti-429)',
       'gemini-system-prompt.js (instruções de sistema para Pesquisa, Socrático e Documentário)',
@@ -123,7 +126,9 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
       'ai-quick-assistant.js (assistente global: Traduzir, Ajuda e Manutenção + barra flutuante + etiqueta Tradução PT-BR)',
       'bible-search-modal.js', 'commentary-view.js', 'dictionary-view.js',
       'events-timeline-modal.js', 'exegesis-modal.js', 'feature-help-popover.js',
-      'gemini-studio-modal.js', 'library-ai-organizer.js (Organizador IA progressivo da Biblioteca com etiquetas IA/Humano)',
+      'gemini-notebook-view.js (interface da aba Notebook dentro da área IA: Fontes, Chat ancorado, Estúdio & Notas e ponte externa)',
+      'gemini-studio-modal.js (tela principal da área IA com abas Chat, Notebook, Salvos e Configurações)',
+      'library-ai-organizer.js (Organizador IA progressivo da Biblioteca com etiquetas IA/Humano)',
       'library-modal.js (estante v5 da Biblioteca, menu em 2 colunas e Backup no Celular)',
       'library-reader-view.js (leitor integrado de PDF e EPUB)',
       'map-viewer-modal.js', 'nav-modal.js', 'people-tree-modal.js',
@@ -142,6 +147,26 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
       'LibraryReaderPlugin.java (plugin Capacitor LibraryReader em ExecutorService de 2 threads)',
       'EpubPdfEngine.java (motor somente leitura PdfRenderer + ZipFile/OPF/NCX/NAV + inspectBookForAi progressivo págs. 1..7)'
     ]
+  },
+
+  aiNotebookArchitectureV1: {
+    approach: 'Opção C (Híbrida): Notebook nativo integrado ao acervo local via Gemini API Free Tier + atalho externo seguro para o Gemini Notebook oficial (https://notebooklm.google.com/).',
+    technicalRationale: [
+      'Não usa iframe porque o Google bloqueia incorporação via X-Frame-Options/CSP frame-ancestors.',
+      'Não usa API Preview OAuth 2.0 do Gemini Notebook para evitar dependência de projeto Google Cloud/SHA-1 no Capacitor e manter funcionamento direto com a chave gratuita do Google AI Studio.'
+    ],
+    mountPoint: 'Aba "Notebook" em www/js/ui/gemini-studio-modal.js (activeView = "notebook" -> #ai-notebook-mount -> mountGeminiNotebookView).',
+    subTabs: ['sources (Fontes com checkboxes)', 'chat (Chat ancorado com citações [Fonte N])', 'studio (Estúdio & Notas)'],
+    readOnlyImporters: {
+      text: 'Colagem direta ou carregamento local de arquivos .txt / .md.',
+      bible: 'execBuscarPassagem (passagem ou capítulo, com opções de Strong e comparação de traduções).',
+      commentary: 'execConsultarComentarios (1 a 6 comentários locais + introdução do livro opcional).',
+      dictionary: 'execConsultarDicionario (1 a 6 verbetes/Strong locais).',
+      library: 'EPUB (até 12 capítulos extraídos localmente via openEpubBook/loadEpubChapter com 0 tokens) e PDF (até 6 páginas via openPdfBook/renderPdfBookPage transcritas pela visão do Gemini).'
+    },
+    studioPresets: ['briefing (Resumo Executivo)', 'study_guide (Guia de Estudo)', 'faq (FAQ)', 'timeline (Linha do Tempo / Estrutura)', 'cross_compare (Comparar Fontes)'],
+    externalBridge: 'Botão "Gemini Notebook ↗" permite copiar o pacote Markdown das fontes marcadas e abrir o site oficial fora do WebView.',
+    backupAndExport: 'Exportação em Markdown (.md), backup completo em JSON (.json) e importação de backups .json.'
   },
 
   libraryArchitectureV5: {
@@ -196,7 +221,7 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
     '1490: .ai-tr-floatbar (barra flutuante Traduzido/Original/Salvar)',
     '1500: .lookup-fab e .selection-lookup-bar',
     '1510-1520: .ms-popover-backdrop, .ms-popover-panel e .lib-dialog-backdrop',
-    '1530-1560: .lib-ai-backdrop (Organizador IA), subdiálogos do Organizador e .fhp-backdrop',
+    '1530-1560: .lib-ai-backdrop (Organizador IA), .nb-dialog-backdrop (diálogos do Notebook IA em 1540), subdiálogos do Organizador e .fhp-backdrop',
     '1580: .ai-qa-overlay (Assistente IA Global — acima inclusive de Configurações)',
     '1600: .toast-box'
   ],
@@ -210,12 +235,15 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
       'estudo_biblico_recent_mods_v1 (shell-menus.js: últimos módulos usados)',
       'estudo_biblico_gemini_ai_v1 (gemini-config.js: config da IA e apiKey — SENSÍVEL)',
       'estudo_biblico_gemini_quota_v1 (gemini-config.js: consumo diário por modelo)',
+      'estudo_biblico_ai_active_notebook_v1 (gemini-notebook-store.js: último caderno aberto)',
+      'estudo_biblico_ai_notebooks_fallback_v1 (gemini-notebook-store.js: fallback de cadernos se IndexedDB indisponível)',
       'estudo_biblico_ai_tr_lang_v1 (gemini-screen-translator.js: idioma de origem escolhido)',
       'estudo_biblico_ai_tr_fallback_v1 (gemini-screen-translator.js: fallback de traduções)',
       'estudo_biblico_error_logs_v1 (logger.js: até 220 logs com versão e sessionId)',
       'estudo_biblico_version_history_v1 (logger.js: até 15 versões instaladas)'
     ],
     indexedDB: [
+      'estudo_biblico_ai_notebooks_v1 / store "notebooks" (cadernos, fontes, notas e histórico do Notebook da área IA)',
       'estudo_biblico_ai_translations_v1 / store "translations" (traduções PT-BR salvas)',
       'offline-cache.js (pacotes GeoJSON offline e fotos aéreas Dalman 1925)'
     ],
@@ -228,7 +256,7 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
     {
       version: 'v1.0.739 e anteriores',
       date: '2026-12-03',
-      summary: 'Estabilização do leitor MySword, Exegese, Mapas/GeoJSON, Fotos Aéreas 1925, Linha do Tempo, Personagens, Estúdio Visual (14 abas), IA Gemini (13 ferramentas + Assistente Global Traduzir/Ajuda/Manutenção) e lançamento inicial da Biblioteca com leitor PDF/EPUB e hierarquia de grupos.'
+      summary: 'Estabilização do leitor MySword, Exegese, Mapas/GeoJSON, Fotos Aéreas 1925, Linha do Tempo, Personagens, Estúdio Visual (14 abas), IA (13 ferramentas + Assistente Global Traduzir/Ajuda/Manutenção) e lançamento inicial da Biblioteca com leitor PDF/EPUB e hierarquia de grupos.'
     },
     {
       version: 'v1.0.750 (Biblioteca v4)',
@@ -241,9 +269,14 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
       summary: 'Separação de createTables(db) e createIndexes(db) em LibraryCatalogDb.java para garantir que onUpgrade adicione colunas novas antes de criar índices.'
     },
     {
-      version: 'Biblioteca v5 + Sincronia Manual/Blueprint',
+      version: 'v1.0.760 (Biblioteca v5 + Sincronia Manual/Blueprint)',
       date: '2026-12-03',
-      summary: 'Remoção de Série; transferência integral da árvore hierárquica do usuário para classificação "Pessoal" (intocável pela IA com blindagem nativa); inclusão de Por título (A–Z + busca), Gênero, Assunto, Editora e Por ano; varredura progressiva do Organizador IA em ondas até a página 7 (1–2 -> 3–4 -> 5–7) parando antes ao encontrar os dados; atualização sincronizada do Manual (app-manual-content.js) e deste Blueprint oculto.'
+      summary: 'Remoção de Série; transferência integral da árvore hierárquica do usuário para classificação "Pessoal" (intocável pela IA com blindagem nativa); inclusão de Por título (A–Z + busca), Gênero, Assunto, Editora e Por ano; varredura progressiva do Organizador IA em ondas até a página 7 (1–2 -> 3–4 -> 5–7) parando antes ao encontrar os dados; correção do import java.util.Collections em EpubPdfEngine.java; atualização sincronizada do Manual e Blueprint v1.1.'
+    },
+    {
+      version: 'Área IA + Aba Notebook v1 (Opção C Híbrida)',
+      date: '2026-12-03',
+      summary: 'Renomeação de "IA Gemini" para "IA" na interface, menus e documentação; criação da aba "Notebook" dentro da área IA com cadernos salvos em IndexedDB (gemini-notebook-store.js), importadores somente leitura de Texto/.txt/.md, Bíblia, Comentários, Dicionários e livros da Biblioteca PDF/EPUB (gemini-notebook-engine.js), chat estritamente ancorado com citações [Fonte N], 5 geradores do Estúdio & Notas, exportação .md/.json e ponte externa "Gemini Notebook ↗" (gemini-notebook-view.js + gemini-notebook.css); atualização do Manual e Blueprint v1.2.'
     }
   ],
 
@@ -303,6 +336,9 @@ export function formatAiBlueprintReport({ section = 'all' } = {}) {
     '',
     '--- SEQUÊNCIA DE BOOT ---',
     ...bp.bootSequence.map((s, i) => `${i + 1}. ${s}`),
+    '',
+    '--- ARQUITETURA DO NOTEBOOK DA ÁREA IA (v1) ---',
+    JSON.stringify(bp.aiNotebookArchitectureV1, null, 2),
     '',
     '--- ARQUITETURA DA BIBLIOTECA (v5) ---',
     JSON.stringify(bp.libraryArchitectureV5, null, 2),
