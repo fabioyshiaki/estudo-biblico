@@ -268,7 +268,7 @@ export function openSettingsModal({ initialTab = 'sources', initialKind = null }
       <button type="button" class="modal-tab ${activeTab === 'reading' ? 'active' : ''}" data-cfg-tab="reading">Leitura</button>
       <button type="button" class="modal-tab ${activeTab === 'sources' ? 'active' : ''}" data-cfg-tab="sources">Fontes</button>
       <button type="button" class="modal-tab ${activeTab === 'priorities' ? 'active' : ''}" data-cfg-tab="priorities">Prioridades</button>
-      <button type="button" class="modal-tab ${activeTab === 'gemini' ? 'active' : ''}" data-cfg-tab="gemini">IA Gemini</button>
+      <button type="button" class="modal-tab ${activeTab === 'gemini' ? 'active' : ''}" data-cfg-tab="gemini">IA</button>
       <button type="button" class="modal-tab ${activeTab === 'data' ? 'active' : ''}" data-cfg-tab="data">Dados &amp; Offline</button>
       <button type="button" class="modal-tab ${activeTab === 'system' ? 'active' : ''}" data-cfg-tab="system" id="cfg-tab-system">Sistema${errLabel}</button>
       <button type="button" class="modal-tab ${activeTab === 'manual' ? 'active' : ''}" data-cfg-tab="manual">Manual</button>
@@ -1077,7 +1077,7 @@ export function openSettingsModal({ initialTab = 'sources', initialKind = null }
   }
 
   // ==========================================================================
-  // ABA 4: IA GEMINI (Chave de API, Teste de Conexão, Consumo e Sessões)
+  // ABA 4: IA (Chave de API, Teste de Conexão, Consumo e Sessões)
   // ==========================================================================
   function renderGeminiTab() {
     const cfg = getGeminiConfig();
