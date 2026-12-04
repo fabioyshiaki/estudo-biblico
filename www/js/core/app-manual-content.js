@@ -14,7 +14,7 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
     items: [
       {
         name: 'Botão Menu Principal (☰ + ícone da área ativa)',
-        desc: 'Abre a lista com todas as áreas do aplicativo: Bíblias, Comentários, Dicionários, Biblioteca, Exegese, Mapas e Atlas, Linha do Tempo, Personagens, Estúdio Visual, IA Gemini, Pesquisa Unificada e Configurações. O item ativo fica destacado e o ícone do botão acompanha a área aberta.'
+        desc: 'Abre a lista com todas as áreas do aplicativo: Bíblias, Comentários, Dicionários, Biblioteca, Exegese, Mapas e Atlas, Linha do Tempo, Personagens, Estúdio Visual, IA, Pesquisa Unificada e Configurações. O item ativo fica destacado e o ícone do botão acompanha a área aberta.'
       },
       {
         name: 'Setas < > e Seletor de Passagem / Termo',
@@ -344,25 +344,25 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
   },
   {
     id: 'gemini_studio',
-    title: '13. IA Gemini (Estúdio Completo)',
+    title: '13. IA (Chat de Pesquisa e Notebook)',
     category: 'Inteligência Artificial',
-    summary: 'Assistente de pesquisa bíblica profunda operando na camada gratuita (Free Tier) com sua chave pessoal do Google AI Studio, conectado aos bancos locais do aplicativo.',
+    summary: 'Central de inteligência artificial gratuita (Free Tier) usando sua chave pessoal do Google AI Studio, reunindo o Chat de pesquisa bíblica profunda e a aba Notebook (cadernos ancorados em fontes locais + ponte para o Gemini Notebook oficial).',
     items: [
       {
         name: 'Motores Gratuitos e Cascata Anti-429',
         desc: 'Permite escolher entre Auto, Forte (gemini-4-hydrogen), Médio (gemini-3.8-flash) e Simples (gemini-3.5-flash-lite). Se um modelo atingir o limite gratuito (429), a cascata automática alterna para o próximo modelo disponível.'
       },
       {
-        name: 'Três Modos de Estudo',
-        desc: 'Pesquisa (análise exegética autônoma consultando suas fontes em paralelo), Socrático (tutor indutivo que conduz por perguntas antes de liberar os comentários) e Documentário (roteiro histórico-geográfico integrando mapa, fotos aéreas de 1925 e cronologia mundial). Tocar novamente no modo ativo mostra sua explicação.'
+        name: 'Chat de Pesquisa (3 Modos e 13 Ferramentas)',
+        desc: 'Alterna entre Pesquisa (análise exegética autônoma consultando suas fontes em paralelo), Socrático (tutor indutivo que conduz por perguntas antes de liberar os comentários) e Documentário (roteiro histórico-geográfico integrando mapa, fotos aéreas de 1925 e cronologia mundial). Lê literalmente suas Bíblias (com Strong), Comentários, Dicionários, Pessoas, Cronologia, Referências Cruzadas, Estúdio Visual, Profecias Payne, Mapas/GPS, Fotos Aéreas 1925 e Wikipedia aberta, com widgets visuais, voz, imagem, histórico e exportação .md.'
       },
       {
-        name: '13 Ferramentas Conectadas ao Acervo Local',
-        desc: 'A IA lê literalmente suas Bíblias (com Strong), Comentários, Dicionários, Pessoas, Cronologia, Referências Cruzadas, motores do Estúdio Visual, Profecias Payne, Mapas/Distâncias GPS, Fotos Aéreas 1925 (com visão multimodal), Wikipedia aberta gratuita e pode renderizar tabelas, quiasmos, grafos, mapas de calor, dossiês e quadros de medidas.'
+        name: 'Aba Notebook — Cadernos com Fontes do Acervo Local',
+        desc: 'Cria múltiplos cadernos temáticos salvos localmente em IndexedDB com backup .json e exportação .md. Permite importar fontes em modo somente leitura direto de: Texto/Nota (ou arquivos .txt/.md), Passagens/Capítulos da Bíblia, Comentários instalados, Verbetes de Dicionário e livros da Biblioteca (capítulos EPUB extraídos localmente com 0 tokens ou páginas PDF transcritas pela IA), marcando com checkbox quais fontes entram em cada consulta.'
       },
       {
-        name: 'Atalhos Prontos, Voz, Imagem, Salvos e Exportação',
-        desc: 'Inclui 10 atalhos prontos (Mesa Redonda, Dossiê do Capítulo, Raio-X de Traduções, Quiasmo, Profecias, Foto Aérea 1925, Enquanto Isso no Mundo, Linhagens, Ecos Intertextuais e Fact-Checker), anexo de fotos, ditado por voz, leitura em voz alta (TTS), histórico de estudos salvos e exportação em Markdown (.md).'
+        name: 'Notebook — Chat Ancorado [Fonte N], Estúdio & Notas e Gemini Notebook Web',
+        desc: 'O chat do caderno responde estritamente com base nas fontes marcadas, citando [Fonte 1], [Fonte 2] etc. sem inventar informações externas. A sub-aba Estúdio & Notas gera em 1 toque Resumo Executivo, Guia de Estudo, Perguntas Frequentes (FAQ), Linha do Tempo/Estrutura e Comparação Cruzada das Fontes, salvando cada artefato como nota permanente. O botão "Gemini Notebook ↗" copia as fontes ativas e abre o serviço oficial da Google no navegador externo.'
       }
     ]
   },
@@ -425,7 +425,7 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
         desc: 'Define o dicionário Principal e o Secundário para cada categoria de consulta ao tocar na Bíblia, com fallback automático para outros módulos compatíveis caso o verbete não exista nos preferidos.'
       },
       {
-        name: 'Aba IA Gemini',
+        name: 'Aba IA',
         desc: 'Armazena localmente sua chave gratuita do Google AI Studio (nunca enviada a terceiros), testa a conexão com modelo leve, acompanha o consumo diário gratuito por modelo e permite limpar conversas salvas.'
       },
       {
