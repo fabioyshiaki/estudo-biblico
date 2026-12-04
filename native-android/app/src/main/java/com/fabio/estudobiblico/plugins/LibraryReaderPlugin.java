@@ -12,6 +12,8 @@ import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
+import org.json.JSONArray;
+
 import java.io.File;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -23,10 +25,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Plugin Capacitor da Biblioteca (v5 + Fase 1 OCR Offline / PdfBox / Divisão Temporária).
- * Executa I/O, SQLite, Backup local, Inspeção progressiva (páginas 1..7) para IA,
- * extração híbrida de texto/OCR off-line, sumário nativo, divisão temporária de PDFs,
- * renderização de PDF e leitura de EPUB em fila de fundo.
+ * Plugin Capacitor da Biblioteca (v6: OCR Offline / PdfBox / Divisão Temporária +
+ * Sumário Completo, Marcações Separadas e Enriquecimento FTS5/FTS4).
  */
 @CapacitorPlugin(name = "LibraryReader")
 public class LibraryReaderPlugin extends Plugin {
@@ -508,6 +508,7 @@ public class LibraryReaderPlugin extends Plugin {
             SQLiteDatabase db = catalogDb.getWritableDatabase();
             db.beginTransaction();
             try {
+                LibraryStudyStore.clearAllStudyData(db);
                 db.delete("library_books", null, null);
                 db.delete("library_groups", null, null);
                 db.delete("library_folders", null, null);
@@ -723,6 +724,170 @@ public class LibraryReaderPlugin extends Plugin {
     public void cleanupTempPdfChunks(PluginCall call) {
         final String sessionId = call.getString("sessionId", "");
         runAsync(call, () -> call.resolve(pdfOcrEngine.cleanupTempPdfChunks(sessionId)));
+    }
+
+    // =========================================================================
+    // FASE 2 (v6): SUMÁRIO COMPLETO, MARCAÇÕES SEPARADAS E ENRIQUECIMENTO FTS
+    // =========================================================================
+
+    @PluginMethod
+    public void getBookToc(PluginCall call) {
+        final long bookId = call.getData().optLong("bookId", 0L);
+        if (bookId <= 0) {
+            call.reject("ID de livro inválido.");
+            return;
+        }
+        runAsync(call, () -> call.resolve(
+            LibraryStudyStore.getBookToc(catalogDb.getReadableDatabase(), bookId)
+        ));
+    }
+
+    @PluginMethod
+    public void replaceBookToc(PluginCall call) {
+        final JSObject data = call.getData();
+        final long bookId = data.optLong("bookId", 0L);
+        if (bookId <= 0) {
+            call.reject("ID de livro inválido.");
+            return;
+        }
+        final JSONArray items = data.optJSONArray("items");
+        final String source = call.getString("source", "native");
+        final boolean preserveUser = Boolean.TRUE.equals(call.getBoolean("preserveUserEntries", true));
+
+        runAsync(call, () -> call.resolve(
+            LibraryStudyStore.replaceBookToc(catalogDb.getWritableDatabase(), bookId, items, source, preserveUser)
+        ));
+    }
+
+    @PluginMethod
+    public void upsertTocEntry(PluginCall call) {
+        final JSObject data = call.getData();
+        final long bookId = data.optLong("bookId", 0L);
+        if (bookId <= 0) {
+            call.reject("ID de livro inválido.");
+            return;
+        }
+        final long entryId = data.optLong("id", 0L);
+        final int level = call.getInt("level", 0);
+        final String title = call.getString("title", "");
+        final int pageNumber = call.getInt("pageNumber", 0);
+        final int chapterIndex = call.getInt("chapterIndex", -1);
+        final String fragment = call.getString("fragment", "");
+        final String chapterSummary = call.getString("chapterSummary", "");
+        final String source = call.getString("source", "user");
+
+        runAsync(call, () -> call.resolve(
+            LibraryStudyStore.upsertTocEntry(
+                catalogDb.getWritableDatabase(),
+                bookId, entryId, level, title, pageNumber, chapterIndex, fragment, chapterSummary, source
+            )
+        ));
+    }
+
+    @PluginMethod
+    public void deleteTocEntry(PluginCall call) {
+        final long entryId = call.getData().optLong("id", 0L);
+        if (entryId <= 0) {
+            call.reject("ID de entrada do sumário inválido.");
+            return;
+        }
+        runAsync(call, () -> call.resolve(
+            LibraryStudyStore.deleteTocEntry(catalogDb.getWritableDatabase(), entryId)
+        ));
+    }
+
+    @PluginMethod
+    public void getBookBookmarks(PluginCall call) {
+        final long bookId = call.getData().optLong("bookId", 0L);
+        if (bookId <= 0) {
+            call.reject("ID de livro inválido.");
+            return;
+        }
+        final String kind = call.getString("kind", "");
+        final String color = call.getString("color", "");
+        runAsync(call, () -> call.resolve(
+            LibraryStudyStore.getBookBookmarks(catalogDb.getReadableDatabase(), bookId, kind, color)
+        ));
+    }
+
+    @PluginMethod
+    public void saveBookBookmark(PluginCall call) {
+        final JSObject data = call.getData();
+        final long bookId = data.optLong("bookId", 0L);
+        if (bookId <= 0) {
+            call.reject("ID de livro inválido.");
+            return;
+        }
+        final long bookmarkId = data.optLong("id", 0L);
+        final int pageNumber = call.getInt("pageNumber", 0);
+        final int chapterIndex = call.getInt("chapterIndex", -1);
+        final String label = call.getString("label", "");
+        final String note = call.getString("note", "");
+        final String color = call.getString("color", "study");
+        final String kind = call.getString("kind", "user");
+
+        runAsync(call, () -> call.resolve(
+            LibraryStudyStore.saveBookBookmark(
+                catalogDb.getWritableDatabase(),
+                bookId, bookmarkId, pageNumber, chapterIndex, label, note, color, kind
+            )
+        ));
+    }
+
+    @PluginMethod
+    public void deleteBookBookmark(PluginCall call) {
+        final long bookmarkId = call.getData().optLong("id", 0L);
+        if (bookmarkId <= 0) {
+            call.reject("ID de marcação inválido.");
+            return;
+        }
+        runAsync(call, () -> call.resolve(
+            LibraryStudyStore.deleteBookBookmark(catalogDb.getWritableDatabase(), bookmarkId)
+        ));
+    }
+
+    @PluginMethod
+    public void getBookEnrichment(PluginCall call) {
+        final long bookId = call.getData().optLong("bookId", 0L);
+        if (bookId <= 0) {
+            call.reject("ID de livro inválido.");
+            return;
+        }
+        runAsync(call, () -> call.resolve(
+            LibraryStudyStore.getBookEnrichment(catalogDb.getReadableDatabase(), bookId)
+        ));
+    }
+
+    @PluginMethod
+    public void saveBookEnrichment(PluginCall call) {
+        final JSObject data = call.getData();
+        final long bookId = data.optLong("bookId", 0L);
+        if (bookId <= 0) {
+            call.reject("ID de livro inválido.");
+            return;
+        }
+        runAsync(call, () -> call.resolve(
+            LibraryStudyStore.saveBookEnrichment(catalogDb.getWritableDatabase(), bookId, data)
+        ));
+    }
+
+    @PluginMethod
+    public void searchEnrichedBooks(PluginCall call) {
+        final String query = call.getString("query", "");
+        final String bibleScope = call.getString("bibleScope", "");
+        final String language = call.getString("language", "");
+        final String depthLevel = call.getString("depthLevel", "");
+        final String perspective = call.getString("perspective", "");
+        final String tag = call.getString("tag", "");
+        final boolean onlyEnriched = Boolean.TRUE.equals(call.getBoolean("onlyEnriched", false));
+        final int limit = call.getInt("limit", 15);
+
+        runAsync(call, () -> call.resolve(
+            LibraryStudyStore.searchEnrichedBooks(
+                catalogDb.getReadableDatabase(),
+                query, bibleScope, language, depthLevel, perspective, tag, onlyEnriched, limit
+            )
+        ));
     }
 }
 
