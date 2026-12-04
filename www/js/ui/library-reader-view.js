@@ -1,3 +1,11 @@
+/**
+ * Leitor interno da Biblioteca (v6 — PDF e EPUB em modo somente leitura).
+ * - Botões adjacentes e separados na barra superior para:
+ *   1. Capítulos / Sumário (PDF Outline / EPUB TOC / Sumário IA / Manual)
+ *   2. Marcações (notas pessoais, cores Estudo/Sermão/Dúvida/Citação e Destaques IA)
+ * - Delega os painéis de Sumário e Marcações para `library-reader-panels.js`.
+ */
+
 import {
   getLibraryPrefs,
   updateLibraryPrefs,
@@ -10,7 +18,21 @@ import {
   loadEpubChapter,
   searchInEpubBook
 } from '../formats/library-service.js';
+import {
+  getBookToc,
+  ensurePdfNativeTocSynced,
+  getBookBookmarks
+} from '../formats/library-study-service.js';
+import {
+  findActiveTocIndex,
+  renderReaderTocDrawer,
+  renderReaderBookmarksDrawer
+} from './library-reader-panels.js';
 import { renderUiIcon } from './ui-icons.js';
+
+const ICON_BOOKMARK_SVG =
+  '<svg class="ui-ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path></svg>';
 
 function escapeHtml(str) {
   return String(str || '')
@@ -50,8 +72,20 @@ export function mountLibraryReader({
   let prefs = getLibraryPrefs();
 
   // Estado comum do leitor
-  let activeDrawer = ''; // '' | 'toc' | 'search' | 'display'
+  let activeDrawer = ''; // '' | 'toc' | 'bookmarks' | 'search' | 'display'
   let bookState = { ...book };
+
+  // Estado de Sumário e Marcações (v6)
+  let dbTocItems = [];
+  let bookBookmarks = [];
+  const studyPanelState = {
+    tocFilter: '',
+    tocShowAddForm: false,
+    bmFilterKind: 'all',
+    bmFilterColor: 'all',
+    bmEditing: null,
+    bmSelectedColor: 'study'
+  };
 
   // Estado PDF
   let pdfPageCount = Math.max(0, Number(book.totalPages) || 0);
@@ -79,10 +113,13 @@ export function mountLibraryReader({
         </div>
 
         <div class="lib-reader-actions">
+          <button type="button" class="lib-btn lib-btn--icon" id="lib-rd-toc" title="Capítulos / Sumário" aria-label="Capítulos / Sumário">
+            ${renderUiIcon('menu', { size: 17 })}
+          </button>
+          <button type="button" class="lib-btn lib-btn--icon" id="lib-rd-bookmarks" title="Marcações e Anotações" aria-label="Marcações e Anotações">
+            ${ICON_BOOKMARK_SVG}
+          </button>
           ${!isPdf ? `
-            <button type="button" class="lib-btn lib-btn--icon" id="lib-rd-toc" title="Sumário" aria-label="Sumário">
-              ${renderUiIcon('menu', { size: 17 })}
-            </button>
             <button type="button" class="lib-btn lib-btn--icon" id="lib-rd-search" title="Buscar no livro" aria-label="Buscar no livro">
               ${renderUiIcon('search', { size: 17 })}
             </button>
@@ -141,18 +178,66 @@ export function mountLibraryReader({
   const nextBtnEl = containerEl.querySelector('#lib-rd-next');
   const favStarEl = containerEl.querySelector('#lib-rd-fav-star');
 
+  function getEffectiveTocItems() {
+    if (dbTocItems.length > 0) return dbTocItems;
+    if (!isPdf && epubMeta && Array.isArray(epubMeta.toc)) {
+      return epubMeta.toc.map((t) => ({
+        id: 0,
+        title: t.label || '',
+        level: Number(t.level) || 0,
+        pageNumber: 0,
+        chapterIndex: Number(t.chapterIndex) || 0,
+        fragment: t.fragment || '',
+        source: 'native'
+      }));
+    }
+    return [];
+  }
+
+  function getActivePdfChapterTitle() {
+    if (!isPdf) return '';
+    const items = getEffectiveTocItems();
+    const idx = findActiveTocIndex(items, { isPdf: true, currentPage: pdfPageIndex + 1 });
+    return idx >= 0 && items[idx] ? String(items[idx].title || '') : '';
+  }
+
+  async function refreshStudyData({ syncPdfOutline = false } = {}) {
+    if (!bookState.id || destroyed) return;
+    try {
+      const [tocRes, bmRes] = await Promise.all([
+        syncPdfOutline && isPdf
+          ? ensurePdfNativeTocSynced(bookState.id, bookState.path).then((items) => ({ items }))
+          : getBookToc(bookState.id),
+        getBookBookmarks(bookState.id)
+      ]);
+      if (destroyed) return;
+      dbTocItems = Array.isArray(tocRes && tocRes.items) ? tocRes.items : [];
+      bookBookmarks = Array.isArray(bmRes && bmRes.items) ? bmRes.items : [];
+      syncNavControls();
+      if (activeDrawer === 'toc' || activeDrawer === 'bookmarks') {
+        renderDrawer();
+      }
+    } catch (err) {
+      // ignora em ambiente sem plugin v6
+    }
+  }
+
   function syncNavControls() {
     if (isPdf) {
       const total = Math.max(1, pdfPageCount);
       const cur = Math.min(total, pdfPageIndex + 1);
       const pct = total > 1 ? Math.round((pdfPageIndex / (total - 1)) * 100) : 100;
+      const chTitle = getActivePdfChapterTitle();
       if (sliderEl) {
         sliderEl.min = '1';
         sliderEl.max = String(total);
         sliderEl.value = String(cur);
       }
       if (posBtnEl) posBtnEl.textContent = `Pág. ${cur} / ${total}`;
-      if (subEl) subEl.textContent = `PDF • Página ${cur} de ${total} (${pct}%) • Zoom ${Math.round(prefs.pdfZoom * 100)}%`;
+      if (subEl) {
+        const chPrefix = chTitle ? `${chTitle} • ` : '';
+        subEl.textContent = `${chPrefix}Pág. ${cur}/${total} (${pct}%) • Zoom ${Math.round(prefs.pdfZoom * 100)}%`;
+      }
       if (prevBtnEl) prevBtnEl.disabled = pdfPageIndex <= 0;
       if (nextBtnEl) nextBtnEl.disabled = pdfPageIndex >= total - 1;
     } else {
@@ -218,17 +303,6 @@ export function mountLibraryReader({
   // RENDERIZAÇÃO PDF
   // ==========================================================================
 
-  function computePdfRenderWidth() {
-    const baseW = Math.max(360, (stageEl ? stageEl.clientWidth : window.innerWidth) - 24);
-    const dpr = Math.min(2.2, window.devicePixelRatio || 1.5);
-    return Math.max(520, Math.min(2000, Math.round(baseW * dpr * Math.min(1.5, prefs.pdfZoom))));
-  }
-
-  function computePdfDisplayWidth() {
-    const baseW = Math.max(300, (stageEl ? stageEl.clientWidth : window.innerWidth) - 24);
-    return Math.round(baseW * prefs.pdfZoom);
-  }
-
   async function renderPdfPageAt(targetIdx) {
     if (destroyed || !stageEl) return;
     const total = Math.max(1, pdfPageCount);
@@ -236,13 +310,11 @@ export function mountLibraryReader({
     syncNavControls();
 
     const seq = ++loadSeq;
-    const renderW = computePdfRenderWidth();
-    const displayW = computePdfDisplayWidth();
-    const visualMode = resolveEffectivePdfMode(prefs.pdfVisualMode);
+    const baseW = Math.max(360, stageEl.clientWidth || window.innerWidth || 860);
+    const renderW = Math.min(2200, Math.max(680, Math.round(baseW * prefs.pdfZoom * 1.45)));
+    const effMode = resolveEffectivePdfMode(prefs.pdfVisualMode);
 
-    if (!stageEl.querySelector('.lib-pdf-page-img')) {
-      stageEl.innerHTML = '<div class="lib-empty-card"><p>Renderizando página...</p></div>';
-    }
+    stageEl.innerHTML = '<div class="lib-empty-card"><p>Renderizando página...</p></div>';
 
     try {
       const res = await renderPdfBookPage(bookState.path, pdfPageIndex, {
@@ -250,14 +322,11 @@ export function mountLibraryReader({
         quality: prefs.pdfQuality || 85
       });
       if (destroyed || seq !== loadSeq) return;
-
-      if (res && res.pageCount) {
-        pdfPageCount = Number(res.pageCount) || pdfPageCount;
-      }
+      if (res && Number(res.pageCount) > 0) pdfPageCount = Number(res.pageCount);
 
       stageEl.innerHTML = `
         <div class="lib-pdf-stage">
-          <div class="lib-pdf-page-frame" data-pdf-mode="${escapeHtml(visualMode)}" style="width:${displayW}px;">
+          <div class="lib-pdf-page-frame" data-pdf-mode="${effMode}" style="width:${Math.round(prefs.pdfZoom * 100)}%;">
             <img
               class="lib-pdf-page-img"
               src="${res.dataUrl}"
@@ -269,8 +338,8 @@ export function mountLibraryReader({
       stageEl.scrollTop = 0;
       syncNavControls();
       persistProgress();
+      if (activeDrawer === 'toc' || activeDrawer === 'bookmarks') renderDrawer();
 
-      // Pré-carrega página seguinte e anterior para navegação instantânea
       if (pdfPageIndex + 1 < pdfPageCount) {
         prefetchPdfBookPage(bookState.path, pdfPageIndex + 1, { maxWidth: renderW, quality: prefs.pdfQuality || 85 });
       }
@@ -299,6 +368,7 @@ export function mountLibraryReader({
       }
       pdfPageIndex = Math.max(0, Math.min(pdfPageCount - 1, pdfPageIndex));
       await renderPdfPageAt(pdfPageIndex);
+      refreshStudyData({ syncPdfOutline: true });
     } catch (err) {
       if (destroyed) return;
       stageEl.innerHTML = `
@@ -343,7 +413,6 @@ export function mountLibraryReader({
       epubChapterTitle = (ch && ch.title) || `Capítulo ${epubChapterIndex + 1}`;
       epubChapterCount = Number(ch && ch.chapterCount) || epubChapterCount;
 
-      // Sem data-bref-skip no artigo para permitir referências bíblicas clicáveis, dicionário por seleção e Tradução IA
       stageEl.innerHTML = `
         <div class="lib-epub-stage">
           <article class="lib-epub-article" id="lib-epub-article">
@@ -383,7 +452,7 @@ export function mountLibraryReader({
         stageEl.scrollTop = 0;
       }
 
-      if (activeDrawer === 'toc') renderDrawer();
+      if (activeDrawer === 'toc' || activeDrawer === 'bookmarks') renderDrawer();
     } catch (err) {
       if (destroyed || seq !== loadSeq) return;
       stageEl.innerHTML = `
@@ -410,6 +479,7 @@ export function mountLibraryReader({
       }
       epubChapterIndex = Math.max(0, Math.min(epubChapterCount - 1, epubChapterIndex));
       await renderEpubChapterAt(epubChapterIndex);
+      refreshStudyData({ syncPdfOutline: false });
     } catch (err) {
       if (destroyed) return;
       stageEl.innerHTML = `
@@ -423,8 +493,13 @@ export function mountLibraryReader({
   }
 
   // ==========================================================================
-  // PAINÉIS FLUTUANTES DO LEITOR (SUMÁRIO, BUSCA NO EPUB E AJUSTES DE LEITURA)
+  // PAINÉIS FLUTUANTES (CAPÍTULOS, MARCAÇÕES, BUSCA EPUB E AJUSTES)
   // ==========================================================================
+
+  function closeDrawer() {
+    activeDrawer = '';
+    renderDrawer();
+  }
 
   function renderDrawer() {
     if (!drawerHostEl) return;
@@ -433,48 +508,52 @@ export function mountLibraryReader({
       return;
     }
 
-    if (activeDrawer === 'toc' && !isPdf) {
-      const tocList = (epubMeta && Array.isArray(epubMeta.toc)) ? epubMeta.toc : [];
-      drawerHostEl.innerHTML = `
-        <aside class="lib-reader-drawer">
-          <div class="lib-reader-drawer-head">
-            <strong>Sumário (${tocList.length})</strong>
-            <button type="button" class="lib-btn lib-btn--icon lib-btn--sm" id="lib-drw-close" aria-label="Fechar sumário">
-              ${renderUiIcon('close', { size: 15 })}
-            </button>
-          </div>
-          <div class="lib-reader-drawer-body">
-            ${tocList.length
-              ? tocList.map((item) => {
-                  const padLeft = 10 + (Math.min(3, Number(item.level) || 0) * 14);
-                  const isAct = Number(item.chapterIndex) === epubChapterIndex;
-                  return `
-                    <button
-                      type="button"
-                      class="lib-toc-item${isAct ? ' is-active' : ''}"
-                      style="padding-left:${padLeft}px;"
-                      data-toc-ch="${item.chapterIndex}"
-                      data-toc-frag="${escapeHtml(item.fragment || '')}"
-                    >${escapeHtml(item.label)}</button>
-                  `;
-                }).join('')
-              : '<p style="font-size:13px;color:var(--text-muted);">Este EPUB não possui sumário detalhado.</p>'}
-          </div>
-        </aside>
-      `;
-
-      drawerHostEl.querySelector('#lib-drw-close')?.addEventListener('click', () => {
-        activeDrawer = '';
-        renderDrawer();
-      });
-      drawerHostEl.querySelectorAll('[data-toc-ch]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          const idx = Number(btn.getAttribute('data-toc-ch'));
-          const frag = btn.getAttribute('data-toc-frag') || '';
-          activeDrawer = '';
+    if (activeDrawer === 'toc') {
+      renderReaderTocDrawer({
+        hostEl: drawerHostEl,
+        book: bookState,
+        isPdf,
+        tocItems: getEffectiveTocItems(),
+        currentPage: pdfPageIndex + 1,
+        currentChapter: epubChapterIndex,
+        panelState: studyPanelState,
+        onJumpPdfPage: (pageIdx) => renderPdfPageAt(pageIdx),
+        onJumpEpubChapter: (chIdx, frag) => renderEpubChapterAt(chIdx, frag),
+        onSyncPdfOutline: isPdf && bookState.id ? async () => {
+          const items = await ensurePdfNativeTocSynced(bookState.id, bookState.path, { forceExtract: true });
+          dbTocItems = Array.isArray(items) ? items : [];
+          onToast(dbTocItems.length
+            ? `Sumário nativo carregado (${dbTocItems.length} itens).`
+            : 'Este PDF não possui sumário embutido. Use "+ Cap." ou o Notebook IA.');
+          syncNavControls();
           renderDrawer();
-          renderEpubChapterAt(idx, frag);
-        });
+        } : null,
+        onTocChanged: async () => {
+          await refreshStudyData({ syncPdfOutline: false });
+        },
+        onClose: closeDrawer,
+        onToast
+      });
+      return;
+    }
+
+    if (activeDrawer === 'bookmarks') {
+      renderReaderBookmarksDrawer({
+        hostEl: drawerHostEl,
+        book: bookState,
+        isPdf,
+        bookmarks: bookBookmarks,
+        currentPage: pdfPageIndex + 1,
+        currentChapter: epubChapterIndex,
+        currentChapterLabel: epubChapterTitle,
+        panelState: studyPanelState,
+        onJumpPdfPage: (pageIdx) => renderPdfPageAt(pageIdx),
+        onJumpEpubChapter: (chIdx, frag) => renderEpubChapterAt(chIdx, frag),
+        onBookmarksChanged: async () => {
+          await refreshStudyData({ syncPdfOutline: false });
+        },
+        onClose: closeDrawer,
+        onToast
       });
       return;
     }
@@ -518,11 +597,7 @@ export function mountLibraryReader({
         </aside>
       `;
 
-      drawerHostEl.querySelector('#lib-drw-close')?.addEventListener('click', () => {
-        activeDrawer = '';
-        renderDrawer();
-      });
-
+      drawerHostEl.querySelector('#lib-drw-close')?.addEventListener('click', closeDrawer);
       drawerHostEl.querySelector('#lib-epub-search-form')?.addEventListener('submit', async (ev) => {
         ev.preventDefault();
         const inp = drawerHostEl.querySelector('#lib-epub-search-inp');
@@ -549,8 +624,7 @@ export function mountLibraryReader({
       drawerHostEl.querySelectorAll('[data-hit-ch]').forEach((btn) => {
         btn.addEventListener('click', () => {
           const idx = Number(btn.getAttribute('data-hit-ch'));
-          activeDrawer = '';
-          renderDrawer();
+          closeDrawer();
           renderEpubChapterAt(idx);
         });
       });
@@ -614,11 +688,7 @@ export function mountLibraryReader({
         </aside>
       `;
 
-      drawerHostEl.querySelector('#lib-drw-close')?.addEventListener('click', () => {
-        activeDrawer = '';
-        renderDrawer();
-      });
-
+      drawerHostEl.querySelector('#lib-drw-close')?.addEventListener('click', closeDrawer);
       const applyZoom = (nextZoom) => {
         prefs = updateLibraryPrefs({ pdfZoom: nextZoom });
         renderDrawer();
@@ -642,8 +712,7 @@ export function mountLibraryReader({
         const inp = drawerHostEl.querySelector('#lib-pdf-jump-inp');
         const num = Number(inp ? inp.value : 1);
         if (Number.isFinite(num) && num >= 1) {
-          activeDrawer = '';
-          renderDrawer();
+          closeDrawer();
           renderPdfPageAt(num - 1);
         }
       });
@@ -714,10 +783,7 @@ export function mountLibraryReader({
         </aside>
       `;
 
-      drawerHostEl.querySelector('#lib-drw-close')?.addEventListener('click', () => {
-        activeDrawer = '';
-        renderDrawer();
-      });
+      drawerHostEl.querySelector('#lib-drw-close')?.addEventListener('click', closeDrawer);
       drawerHostEl.querySelector('#lib-ep-f-dec')?.addEventListener('click', () => {
         prefs = updateLibraryPrefs({ epubFontSize: prefs.epubFontSize - 1 });
         applyEpubVisualPrefs();
@@ -767,6 +833,11 @@ export function mountLibraryReader({
 
   containerEl.querySelector('#lib-rd-toc')?.addEventListener('click', () => {
     activeDrawer = activeDrawer === 'toc' ? '' : 'toc';
+    renderDrawer();
+  });
+
+  containerEl.querySelector('#lib-rd-bookmarks')?.addEventListener('click', () => {
+    activeDrawer = activeDrawer === 'bookmarks' ? '' : 'bookmarks';
     renderDrawer();
   });
 
@@ -823,15 +894,21 @@ export function mountLibraryReader({
     if (destroyed) return;
     const tag = (ev.target && ev.target.tagName) ? ev.target.tagName.toLowerCase() : '';
     if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+    if (ev.key === 'Escape') {
+      if (activeDrawer) {
+        closeDrawer();
+      } else {
+        destroy();
+        onClose();
+      }
+      return;
+    }
     if (ev.key === 'ArrowLeft') {
-      if (isPdf && pdfPageIndex > 0) renderPdfPageAt(pdfPageIndex - 1);
-      else if (!isPdf && epubChapterIndex > 0) renderEpubChapterAt(epubChapterIndex - 1);
+      if (isPdf) renderPdfPageAt(pdfPageIndex - 1);
+      else renderEpubChapterAt(epubChapterIndex - 1);
     } else if (ev.key === 'ArrowRight') {
-      if (isPdf && pdfPageIndex < pdfPageCount - 1) renderPdfPageAt(pdfPageIndex + 1);
-      else if (!isPdf && epubChapterIndex < epubChapterCount - 1) renderEpubChapterAt(epubChapterIndex + 1);
-    } else if (ev.key === 'Escape' && activeDrawer) {
-      activeDrawer = '';
-      renderDrawer();
+      if (isPdf) renderPdfPageAt(pdfPageIndex + 1);
+      else renderEpubChapterAt(epubChapterIndex + 1);
     }
   };
   window.addEventListener('keydown', onKeyDown);
@@ -841,8 +918,9 @@ export function mountLibraryReader({
     destroyed = true;
     window.removeEventListener('keydown', onKeyDown);
     if (isPdf) {
-      closePdfBook();
+      closePdfBook().catch(() => {});
     }
+    if (containerEl) containerEl.innerHTML = '';
   }
 
   if (isPdf) initPdfReader();
