@@ -11,7 +11,7 @@
  */
 
 export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
-  schemaVersion: '1.5',
+  schemaVersion: '1.6',
   appName: 'Estudo Bíblico Digital',
   repoHint: 'fabioyshiaki/estudo-biblico',
   runtime: 'Android APK via Capacitor WebView + ES Modules vanilla em www/ (sem bundler obrigatório)',
@@ -97,8 +97,10 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
       'gemini-app-bridge.js (handlers de controle do app e buildAppContextSnapshot)',
       'gemini-client.js (callGeminiGenerateContent Dual-Instance com failover automático Pro -> Free em 402/Spend Cap/teto/429, GeminiApiError, testGeminiConnection por instância)',
       'gemini-config.js (Dual-Instance Pro + Free Tier, MODEL_PRICING_USD, INSTANCE_PRIORITY_MODES, trava mensal USD, ritmo RPM e cota diária por instância)',
+      'gemini-notebook-book-pipeline.js (Fase 3: leitura integral Map-Reduce para PDF off-line/OCR e EPUB + gravação automática de Sumário, Enriquecimento FTS e Destaques na Biblioteca v6)',
+      'gemini-notebook-engine.js (Fase 3: motor Notebook v2 com 9 geradores, extração off-line de PDF com 0 tokens e ponte para leitura integral)',
       'gemini-notebook-store.js (persistência IndexedDB + fallback de cadernos, fontes, notas, mensagens e exportação .md/.json)',
-      'gemini-notebook-engine.js (chat ancorado com citações [Fonte N], 5 geradores do Estúdio e importadores somente leitura do acervo)',
+      'gemini-notebook-studio-v2.js (Fase 3: 4 novos presets do Estúdio, linkifyNotebookCitations para [Fonte N] e createPodcastTtsPlayer em 2 vozes)',
       'gemini-orchestrator.js (sessões, loop de function calling, histórico salvo e exportação .md)',
       'gemini-router.js (resolveGeminiRoute integrado ao estado Pro/Free e cascata anti-429)',
       'gemini-system-prompt.js (instruções de sistema para Pesquisa, Socrático e Documentário)',
@@ -134,7 +136,9 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
       'ai-quick-assistant.js (assistente global: Traduzir, Ajuda e Manutenção + barra flutuante + etiqueta Tradução PT-BR)',
       'bible-search-modal.js', 'commentary-view.js', 'dictionary-view.js',
       'events-timeline-modal.js', 'exegesis-modal.js', 'feature-help-popover.js',
-      'gemini-notebook-view.js (interface da aba Notebook dentro da área IA: Fontes, Chat ancorado, Estúdio & Notas e ponte externa)',
+      'gemini-notebook-dialogs.js (Fase 3: diálogos de caderno e importadores do Notebook v2, incl. Livro Inteiro Map-Reduce e foco na página citada)',
+      'gemini-notebook-studio-view.js (Fase 3: sub-aba Estúdio & Notas com 9 geradores, citações clicáveis e player TTS 2 vozes)',
+      'gemini-notebook-view.js (orquestrador enxuto da aba Notebook v2 com Fontes e Chat ancorado com citações clicáveis)',
       'gemini-studio-modal.js (tela principal da área IA com abas Chat, Notebook, Salvos e Configurações)',
       'library-ai-dialogs.js (subdiálogo de edição manual Humano/Pessoal do Organizador IA)',
       'library-ai-organizer.js (interface enxuta do Organizador IA conectada ao motor em 2º plano)',
@@ -163,6 +167,28 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
       'EpubPdfEngine.java (motor somente leitura PdfRenderer + ZipFile/OPF/NCX/NAV + inspectBookForAi progressivo págs. 1..7)',
       'PdfOfflineOcrEngine.java (Fase 1: PdfBox-Android digital + ML Kit OCR v2 Latin off-line + PDDocumentOutline + análise de tokens + Splitter temporário em cacheDir/pdf_chunks/)'
     ]
+  },
+
+  aiNotebookArchitectureV2: {
+    approach: 'Opção C (Híbrida v2): Notebook nativo integrado ao acervo local via Dual-Instance Gemini API + OCR off-line + leitura integral Map-Reduce + atalho externo seguro para o Gemini Notebook oficial.',
+    mountPoint: 'Aba "Notebook" em www/js/ui/gemini-studio-modal.js (activeView = "notebook" -> #ai-notebook-mount -> mountGeminiNotebookView).',
+    modularSplit: [
+      'gemini-notebook-store.js (persistência IndexedDB + backup .json/.md)',
+      'gemini-notebook-engine.js (chat ancorado, 9 presets, importação off-line de PDF com 0 tokens + fallback visão)',
+      'gemini-notebook-book-pipeline.js (leitura integral Map-Reduce em 2º plano com pausa + alimentação automática da Biblioteca v6)',
+      'gemini-notebook-studio-v2.js (4 novos presets + citações clicáveis + player TTS 2 vozes)',
+      'gemini-notebook-studio-view.js (sub-aba Estúdio & Notas com player TTS integrado)',
+      'gemini-notebook-dialogs.js (diálogos de caderno e importadores com modo Trecho Rápido e Livro Inteiro)',
+      'gemini-notebook-view.js (orquestrador enxuto com Fontes e Chat)'
+    ],
+    studioPresets: [
+      'briefing (Resumo Executivo)', 'study_guide (Guia de Estudo)', 'faq (FAQ)',
+      'timeline (Linha do Tempo / Estrutura)', 'cross_compare (Comparar Fontes)',
+      'mindmap (Mapa Mental)', 'flashcards (Flashcards de Revisão)',
+      'quiz (Quiz de Fixação)', 'podcast_script (Podcast 2 Vozes TTS)'
+    ],
+    clickableCitations: 'Regex [Fonte N] e [Fonte N, pág. X] convertidos em botões .nb-cite-chip que abrem openViewSourceDialog focado próximo à página citada.',
+    libraryV6FeedbackLoop: 'processFullBookForNotebookAndLibrary grava automaticamente Sumário completo (library_book_toc), Metadados Enriquecidos + FTS (library_book_enrichment) e Destaques IA (library_book_bookmarks kind="ai_highlight"), mantendo Pessoal intocado.'
   },
 
   libraryArchitectureV6: {
@@ -219,17 +245,9 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
       visualStates: ['idle', 'running (dourado=Pro, verde=Free)', 'cooldown (pulso lento)', 'paused (ponto fixo âmbar)']
     },
     roadmapNextPhases: [
-      'Fase 3: Notebook v2 (leitura integral por partes Map-Reduce + File Search com fallback local no failover + extração automática de sumário/metadados/enriquecimento + citações clicáveis + Mapa Mental/Flashcards/Quiz + Podcast 2 vozes TTS)',
-      'Fase 4: Segundo plano nativo com tela desligada (Android WorkManager + Foreground Service + ações na notificação + Batch API Tier 1)',
+      'Fase 4: Segundo plano nativo com tela desligada (Android Foreground Service + WakeLock leve + Notificação persistente com Pausar/Retomar/Parar)',
       'Fase 5: Backup incremental organizado no Google Drive via OAuth 2.0 (drive.file)'
     ]
-  },
-
-  aiNotebookArchitectureV1: {
-    approach: 'Opção C (Híbrida): Notebook nativo integrado ao acervo local via Gemini API + atalho externo seguro para o Gemini Notebook oficial (https://notebooklm.google.com/).',
-    mountPoint: 'Aba "Notebook" em www/js/ui/gemini-studio-modal.js (activeView = "notebook" -> #ai-notebook-mount -> mountGeminiNotebookView).',
-    subTabs: ['sources (Fontes com checkboxes)', 'chat (Chat ancorado com citações [Fonte N])', 'studio (Estúdio & Notas)'],
-    studioPresets: ['briefing (Resumo Executivo)', 'study_guide (Guia de Estudo)', 'faq (FAQ)', 'timeline (Linha do Tempo / Estrutura)', 'cross_compare (Comparar Fontes)']
   },
 
   workspacesAndDocking: {
@@ -317,7 +335,12 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
     {
       version: 'Fase 2 — Biblioteca v6 (Sumário Completo, Marcações Separadas, Enriquecimento FTS e 14ª Ferramenta IA)',
       date: '2026-12-04',
-      summary: 'Evolução de LibraryCatalogDb para v6 com módulo dedicado LibraryStudyStore.java (library_book_toc, library_book_bookmarks, library_book_enrichment e índice virtual FTS5/FTS4); exposição de 10 novos métodos em LibraryReaderPlugin.java; criação de library-study-service.js e library-reader-panels.js; atualização de library-reader-view.js com dois botões adjacentes separados (Capítulos/Sumário + Marcações com cores e notas) em PDF e EPUB; criação da 14ª ferramenta da IA `consultar_biblioteca_local` (gemini-tools-library.js) integrada ao schema e executor; sincronia do Manual e Blueprint v1.5.'
+      summary: 'Evolução de LibraryCatalogDb para v6 com módulo dedicado LibraryStudyStore.java (library_book_toc, library_book_bookmarks, library_book_enrichment e índice virtual FTS5/FTS4); exposição de 10 novos métodos em LibraryReaderPlugin.java; criação de library-study-service.js e library-reader-panels.js; atualização de library-reader-view.js com dois botões adjacentes separados (Capítulos/Sumário + Marcações com cores e notas) em PDF e EPUB; criação da 14ª ferramenta da IA `consultar_biblioteca_local` (gemini-tools-library.js) integrada ao schema e executor.'
+    },
+    {
+      version: 'Fase 3 — Notebook v2 (Leitura Integral Map-Reduce, 9 Geradores, Podcast TTS 2 Vozes e Citações Clicáveis)',
+      date: '2026-12-04',
+      summary: 'Criação de gemini-notebook-book-pipeline.js (leitura integral por partes Map-Reduce para PDF off-line/OCR e EPUB com pausa pela estrela no topo e gravação automática de Sumário, Metadados Enriquecidos FTS e Destaques IA na Biblioteca v6); criação de gemini-notebook-studio-v2.js (Mapa Mental, Flashcards, Quiz, Podcast 2 Vozes, citações clicáveis [Fonte N] e player TTS 2 vozes); atualização de gemini-notebook-engine.js para extração off-line de PDF com 0 tokens; modularização de gemini-notebook-view.js em 3 arquivos (gemini-notebook-studio-view.js, gemini-notebook-dialogs.js e gemini-notebook-view.js enxuto); sincronia do Manual e Blueprint v1.6.'
     }
   ],
 
@@ -359,6 +382,9 @@ export function formatAiBlueprintReport({ section = 'all' } = {}) {
     '--- SEQUÊNCIA DE BOOT ---',
     ...bp.bootSequence.map((s, i) => `${i + 1}. ${s}`),
     '',
+    '--- NOTEBOOK v2 (MAP-REDUCE, 9 GERADORES, TTS 2 VOZES E CITAÇÕES CLICÁVEIS) ---',
+    JSON.stringify(bp.aiNotebookArchitectureV2, null, 2),
+    '',
     '--- BIBLIOTECA v6 (SUMÁRIO, MARCAÇÕES E ENRIQUECIMENTO FTS) ---',
     JSON.stringify(bp.libraryArchitectureV6, null, 2),
     '',
@@ -367,9 +393,6 @@ export function formatAiBlueprintReport({ section = 'all' } = {}) {
     '',
     '--- DUAL-INSTANCE (PRO + FREE) E SEGUNDO PLANO (v1) ---',
     JSON.stringify(bp.dualInstanceAndBackgroundV1, null, 2),
-    '',
-    '--- ARQUITETURA DO NOTEBOOK DA ÁREA IA (v1) ---',
-    JSON.stringify(bp.aiNotebookArchitectureV1, null, 2),
     '',
     '--- WORKSPACES E ENCAIXE ---',
     JSON.stringify(bp.workspacesAndDocking, null, 2),
