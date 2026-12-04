@@ -5,6 +5,7 @@
  * - Roda em segundo plano contínuo mesmo após fechar a janela do Organizador IA,
  *   animando a estrela da barra superior (#btn-ai-quick-top) com Pausar / Retomar / Parar.
  * - Aplica espaçamento automático de RPM por instância e espera inteligente em erro 429.
+ * - Falha pontual em 1 livro registra o erro e segue para o próximo sem abortar o lote.
  */
 
 import { appLogger } from '../core/logger.js';
@@ -98,8 +99,16 @@ export function subscribeLibraryAiBatch(fn) {
   return () => batchListeners.delete(fn);
 }
 
-function pushBatchLog(entry) {
-  batchState.recentLogs.unshift(entry);
+function pushBatchLog({ ok = true, title = '', detail = '' } = {}) {
+  const prefix = ok ? '✓' : '✗';
+  const text = `${prefix} ${title}${detail ? `: ${detail}` : ''}`;
+  batchState.recentLogs.unshift({
+    ok: Boolean(ok),
+    err: !ok,
+    title: String(title || ''),
+    detail: String(detail || ''),
+    text
+  });
   if (batchState.recentLogs.length > 25) {
     batchState.recentLogs.length = 25;
   }
@@ -504,17 +513,18 @@ export async function startLibraryAiBatch({
   const batchSize = Math.max(1, Math.min(100, Number(limit) || 10));
   const queryRes = await queryLibraryBooks({
     tab: 'all',
-    query: String(searchQuery || '').trim(),
     categoryPath: String(personalFilter || '').trim(),
-    metaFilter: 'pending',
-    sortBy: 'title',
+    includeSubgroups: true,
+    query: String(searchQuery || '').trim(),
+    sortBy: 'pending_priority',
+    metaStatus: 'pending',
     limit: batchSize,
     offset: 0
   });
 
   const queue = Array.isArray(queryRes && queryRes.items) ? queryRes.items : [];
   if (!queue.length) {
-    eventBus.emit(EVENTS.TOAST, 'Nenhum livro pendente encontrado com os filtros atuais.');
+    eventBus.emit(EVENTS.TOAST, 'Nenhum livro pendente encontrado para este filtro.');
     return false;
   }
 
@@ -540,7 +550,7 @@ export async function startLibraryAiBatch({
     instance: initInst,
     modelId,
     total: queue.length,
-    detail: 'Você pode fechar a janela e continuar lendo enquanto a IA organiza.',
+    detail: 'Você pode fechar esta janela e continuar lendo enquanto a IA organiza.',
     canPause: true,
     onPause: () => {
       batchState.paused = true;
@@ -555,7 +565,8 @@ export async function startLibraryAiBatch({
     onStop: () => {
       batchState.running = false;
       batchState.paused = false;
-      batchState.statusMsg = 'Varredura interrompida pelo usuário.';
+      batchState.statusMsg = `Parado em ${batchState.done}/${batchState.target} (${batchState.ok} organizado(s)).`;
+      batchState.currentTitle = '';
       activeBgTask = null;
       notifyBatchListeners();
     }
@@ -565,6 +576,7 @@ export async function startLibraryAiBatch({
   notifyBatchListeners();
 
   let failoverNotified = false;
+  let fatalStopMsg = '';
 
   (async () => {
     try {
@@ -574,7 +586,7 @@ export async function startLibraryAiBatch({
 
         const book = queue[i];
         batchState.currentTitle = book.title || book.fileName || `Livro ${i + 1}`;
-        batchState.statusMsg = `Analisando ${i + 1}/${queue.length}...`;
+        batchState.statusMsg = `Analisando livro ${i + 1} de ${queue.length}...`;
         bgTask.update({
           done: i,
           total: queue.length,
@@ -586,67 +598,101 @@ export async function startLibraryAiBatch({
         let result = null;
         let attempt = 0;
 
-        while (attempt < 2) {
-          attempt += 1;
-          try {
-            result = await analyzeSingleBookWithAi(book, {
-              modelId,
-              maxPages,
-              signal: bgTask.signal,
-              waitIfPaused: () => bgTask.waitIfPaused(),
-              onWaveStatus: (msg) => {
-                batchState.statusMsg = msg;
-                bgTask.update({ detail: msg });
-                notifyBatchListeners();
-              }
-            });
-            break;
-          } catch (err) {
-            if (err && err.code === 'ABORTED') throw err;
-            if (err && err.status === 429 && attempt < 2) {
-              const waitSec = Math.max(25, Math.min(90, Number(err.retryAfterSec) || 35));
-              batchState.statusMsg = `Limite 429 — aguardando ${waitSec}s antes de continuar...`;
-              notifyBatchListeners();
-              await bgTask.sleepWithControls(waitSec * 1000, {
-                cooldownReason: `Limite temporário da API (429). Retomando automaticamente em ${waitSec}s.`
+        try {
+          while (attempt < 2) {
+            attempt += 1;
+            try {
+              result = await analyzeSingleBookWithAi(book, {
+                modelId,
+                maxPages,
+                signal: bgTask.signal,
+                waitIfPaused: () => bgTask.waitIfPaused(),
+                onWaveStatus: (waveMsg) => {
+                  batchState.statusMsg = `Livro ${i + 1}/${queue.length} • ${waveMsg}`;
+                  bgTask.update({ detail: batchState.statusMsg });
+                  notifyBatchListeners();
+                }
               });
-              continue;
+              break;
+            } catch (err) {
+              if (err && err.code === 'ABORTED') throw err;
+              if (err && err.status === 429 && attempt < 2) {
+                const waitSec = Math.max(25, Math.min(90, Number(err.retryAfterSec) || 35));
+                batchState.statusMsg = `Limite 429 — aguardando ${waitSec}s antes de continuar...`;
+                notifyBatchListeners();
+                await bgTask.sleepWithControls(waitSec * 1000, {
+                  cooldownReason: `Limite temporário da API (429). Retomando automaticamente em ${waitSec}s.`
+                });
+                continue;
+              }
+              throw err;
             }
-            throw err;
-          }
-        }
-
-        if (result) {
-          batchState.ok += 1;
-          batchState.done = i + 1;
-          batchState.sessionTokens += Number(result.tokensUsed) || 0;
-          batchState.activeInstance = result.instance || batchState.activeInstance;
-          batchState.activeModelId = result.modelId || batchState.activeModelId;
-
-          if (result.usedFailover && !failoverNotified) {
-            failoverNotified = true;
-            eventBus.emit(EVENTS.TOAST, result.failoverReason || 'Failover automático: continuando na Instância Free Tier.');
           }
 
+          if (result) {
+            batchState.ok += 1;
+            batchState.sessionTokens += Number(result.tokensUsed) || 0;
+            batchState.activeInstance = result.instance || batchState.activeInstance;
+            batchState.activeModelId = result.modelId || batchState.activeModelId;
+
+            if (result.usedFailover && !failoverNotified) {
+              failoverNotified = true;
+              eventBus.emit(EVENTS.TOAST, result.failoverReason || 'Failover automático: continuando na Instância Free Tier.');
+            }
+
+            const resumo = [
+              result.instance === 'pro' ? 'Pro' : 'Free',
+              result.pagesRead > 0 ? `pág. ${result.pagesRead}` : '',
+              result.updated.author || '',
+              result.updated.bookGenre || '',
+              result.updated.publisher || '',
+              result.updated.pubYear > 0 ? String(result.updated.pubYear) : ''
+            ].filter(Boolean).join(' • ') || 'Revisado pela IA';
+
+            pushBatchLog({
+              ok: true,
+              title: result.updated.title || book.title,
+              detail: resumo
+            });
+
+            if (typeof onBookProcessed === 'function') {
+              try { onBookProcessed(book, result); } catch (e) { /* noop */ }
+            }
+          }
+        } catch (bookErr) {
+          if (bookErr && bookErr.code === 'ABORTED') throw bookErr;
+          batchState.errors += 1;
+          const msg = (bookErr && bookErr.message) || 'Falha ao analisar livro.';
+          appLogger.warn('library-ai', `${book.title || book.fileName}: ${msg}`);
           pushBatchLog({
-            ok: true,
-            title: result.updated.title || book.title,
-            detail: `${result.instance === 'pro' ? 'Pro' : 'Free'} • pág. ${result.pagesRead || 1} • ${[result.updated.author, result.updated.bookGenre, result.updated.publisher, result.updated.pubYear || ''].filter(Boolean).join(' • ') || 'Atualizado'}`
+            ok: false,
+            title: book.title || book.fileName || `Livro ${i + 1}`,
+            detail: msg
           });
 
-          bgTask.update({
-            done: batchState.done,
-            instance: batchState.activeInstance,
-            modelId: batchState.activeModelId,
-            addTokens: result.tokensUsed || 0,
-            detail: `${batchState.ok} organizado(s) • ${batchState.errors} erro(s)`
-          });
-
-          if (typeof onBookProcessed === 'function') {
-            try { onBookProcessed(book, result); } catch (e) { /* noop */ }
+          const isFatal = Boolean(
+            bookErr && (
+              bookErr.code === 'NO_API_KEY' ||
+              bookErr.code === 'PRO_BUDGET_REACHED' ||
+              bookErr.status === 400 ||
+              bookErr.status === 403
+            )
+          );
+          if (isFatal) {
+            fatalStopMsg = `Interrompido: ${msg}`;
+            batchState.done = i + 1;
+            break;
           }
         }
 
+        batchState.done = i + 1;
+        bgTask.update({
+          done: batchState.done,
+          instance: batchState.activeInstance,
+          modelId: batchState.activeModelId,
+          addTokens: result ? (result.tokensUsed || 0) : 0,
+          detail: `${batchState.ok} organizado(s) • ${batchState.errors} erro(s)`
+        });
         notifyBatchListeners();
 
         // Respeita o limite de RPM configurado para a instância ativa entre livros
@@ -660,12 +706,15 @@ export async function startLibraryAiBatch({
       }
 
       if (!bgTask.isStopped()) {
-        const finalMsg = `Varredura concluída: ${batchState.ok} livro(s) organizado(s)${batchState.errors ? ` • ${batchState.errors} erro(s)` : ''}.`;
+        const finalMsg = fatalStopMsg ||
+          `Lote concluído: ${batchState.ok} organizado(s), ${batchState.errors} erro(s).`;
         batchState.running = false;
         batchState.paused = false;
+        batchState.currentTitle = '';
         batchState.statusMsg = finalMsg;
         activeBgTask = null;
-        bgTask.finish(finalMsg);
+        if (fatalStopMsg) bgTask.fail(finalMsg);
+        else bgTask.finish(finalMsg);
         eventBus.emit(EVENTS.TOAST, finalMsg);
         notifyBatchListeners();
       }
@@ -673,20 +722,19 @@ export async function startLibraryAiBatch({
       if (err && err.code === 'ABORTED') {
         batchState.running = false;
         batchState.paused = false;
-        batchState.statusMsg = `Parado em ${batchState.done}/${batchState.target} (${batchState.ok} salvo(s)).`;
+        batchState.currentTitle = '';
+        batchState.statusMsg = `Parado em ${batchState.done}/${batchState.target} (${batchState.ok} organizado(s)).`;
         activeBgTask = null;
         notifyBatchListeners();
         return;
       }
 
-      batchState.errors += 1;
-      batchState.done += 1;
-      const msg = (err && err.message) || 'Erro na varredura da IA.';
+      const msg = (err && err.message) || 'Erro inesperado no lote da IA.';
       appLogger.warn('library-ai', msg);
-      pushBatchLog({ ok: false, title: batchState.currentTitle || 'Lote', detail: msg });
       batchState.running = false;
       batchState.paused = false;
-      batchState.statusMsg = msg;
+      batchState.currentTitle = '';
+      batchState.statusMsg = `Erro no lote: ${msg}`;
       activeBgTask = null;
       bgTask.fail(msg);
       eventBus.emit(EVENTS.TOAST, msg);
