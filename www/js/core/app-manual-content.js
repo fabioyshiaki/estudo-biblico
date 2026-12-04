@@ -10,7 +10,7 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
     id: 'topbar_menu',
     title: '1. Barra Superior e Menu Principal',
     category: 'Navegação',
-    summary: 'Controle central fixo no topo da tela para alternar áreas, trocar passagens/módulos, acompanhar tarefas da IA em segundo plano e ajustar opções rápidas.',
+    summary: 'Controle central fixo no topo da tela para alternar áreas, trocar passagens/módulos, acompanhar tarefas da IA em segundo plano (inclusive com a tela desligada) e ajustar opções rápidas.',
     items: [
       {
         name: 'Botão Menu Principal (☰ + ícone da área ativa)',
@@ -25,8 +25,8 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
         desc: 'Lista os módulos instalados com busca por abreviação, título, idioma ou arquivo e estrela (★) para fixar favoritos no topo. Em Comentários destaca no topo os módulos que cobrem a passagem atual; em Dicionários destaca os módulos que contêm o termo pesquisado. Tocar no módulo já ativo revela o caminho real do arquivo com botões "Abrir pasta" e "Copiar caminho". Quando já existir tradução salva para aquele conteúdo, exibe a etiqueta "Tradução PT-BR".'
       },
       {
-        name: 'Botão Estrela da IA (Assistente Global + Monitor Pulsante)',
-        desc: 'Disponível na barra superior e no cabeçalho de Configurações e modais. Em repouso abre o Assistente IA global (Tradutor → PT-BR, Ajuda contextual e Manutenção). Quando há uma tarefa rodando em segundo plano (como Organizador IA, OCR off-line de PDF ou Leitura Integral de Livro no Notebook), a estrela pulsa e brilha (dourado na Instância Pro, verde na Free Tier, pulso lento em espera de cota/RPM ou ponto âmbar quando pausada); tocar nela abre o painel imediato de Pausar, Retomar ou Parar sem sair da leitura atual.'
+        name: 'Botão Estrela da IA (Assistente Global + Monitor Pulsante + Notificação Android)',
+        desc: 'Disponível na barra superior e no cabeçalho de Configurações e modais. Em repouso abre o Assistente IA global (Tradutor → PT-BR, Ajuda contextual e Manutenção). Quando há uma tarefa rodando em segundo plano (como Organizador IA, OCR off-line de PDF ou Leitura Integral de Livro no Notebook), a estrela pulsa e brilha (dourado na Instância Pro, verde na Free Tier, pulso lento em espera de cota/RPM ou ponto âmbar quando pausada) e uma notificação persistente do Android mantém o processo ativo mesmo com a tela apagada, permitindo Pausar, Retomar ou Parar tanto pela estrela quanto pela barra de notificações.'
       },
       {
         name: 'Menu de Três Pontos (⋮)',
@@ -138,7 +138,7 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
       },
       {
         name: 'Motor Nativo de Texto Digital, OCR Local Off-line e Divisão Temporária de PDFs',
-        desc: 'O aplicativo possui motor nativo 100% off-line e somente leitura que extrai texto digital de PDFs em segundos (PdfBox-Android), aciona automaticamente reconhecimento óptico de texto off-line (ML Kit OCR v2 Latin) nas páginas escaneadas/imagem, lê o sumário nativo (Outline) e calcula o tamanho ideal para dividir livros extensos em partes temporárias na pasta de cache privada (apagadas automaticamente após o uso, mantendo o arquivo original intacto) com suporte a Pausar, Retomar e Parar.'
+        desc: 'O aplicativo possui motor nativo 100% off-line e somente leitura que extrai texto digital de PDFs em segundos (PdfBox-Android), aciona automaticamente reconhecimento óptico de texto off-line (ML Kit OCR v2 Latin) nas páginas escaneadas/imagem, lê o sumário nativo (Outline) e calcula o tamanho ideal para dividir livros extensos em partes temporárias na pasta de cache privada (apagadas automaticamente após o uso, mantendo o arquivo original intacto) com suporte a Pausar, Retomar e Parar inclusive com a tela desligada.'
       },
       {
         name: 'Menu Suspenso de Navegação (Taxonomia v6)',
@@ -149,8 +149,8 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
         desc: 'Toda a sua árvore própria de grupos e subgrupos fica guardada em Pessoal, com criação, renomeação e exclusão exclusivas pelo usuário. A classificação Pessoal possui blindagem nativa no banco SQLite e nunca é alterada pela IA.'
       },
       {
-        name: 'Organizador IA em Segundo Plano com Pausa e Ritmo Anti-429 (Menu ⋮)',
-        desc: 'Acessível pelos três pontinhos (⋮) da Biblioteca. Permite escolher o limite de livros por lote, o modelo e o teto de páginas (ondas 1–2 → 3–4 → 5–7, parando antes assim que encontra os dados). Roda em segundo plano: você pode tocar em "Continuar em 2º plano" e seguir lendo a Bíblia enquanto a estrela no topo pulsa, respeitando o ritmo de RPM configurado, alternando automaticamente de Pro para Free em caso de limite e permitindo Pausar, Retomar ou Parar a qualquer momento.'
+        name: 'Organizador IA em Segundo Plano com Tela Desligada e Ritmo Anti-429 (Menu ⋮)',
+        desc: 'Acessível pelos três pontinhos (⋮) da Biblioteca. Permite escolher o limite de livros por lote, o modelo e o teto de páginas (ondas 1–2 → 3–4 → 5–7, parando antes assim que encontra os dados). Roda em segundo plano contínuo (inclusive com a tela desligada via serviço nativo Android): você pode tocar em "Continuar em 2º plano", ler a Bíblia ou apagar a tela enquanto a estrela pulsa e a notificação acompanha o progresso com Pausar, Retomar e Parar.'
       },
       {
         name: 'Revisão e Etiquetas Exclusivas (IA × Humano)',
@@ -370,7 +370,7 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
       },
       {
         name: 'Notebook v2 — Importação Off-line e Leitura Integral de Livros (Map-Reduce)',
-        desc: 'Cria múltiplos cadernos temáticos em IndexedDB com backup .json e exportação .md. Importa fontes em modo somente leitura de Texto/.txt/.md, Bíblia, Comentários, Dicionários e livros da Biblioteca em dois modos: (1) Trecho rápido (PDF extraído off-line via PdfBox + ML Kit OCR com 0 tokens ou capítulos EPUB); (2) Livro Inteiro (Map-Reduce cumulativo em segundo plano com pausa pela estrela no topo, alimentando automaticamente o Sumário completo, Metadados Enriquecidos FTS e Destaques IA na Biblioteca v6 sem tocar na classificação Pessoal).'
+        desc: 'Cria múltiplos cadernos temáticos em IndexedDB com backup .json e exportação .md. Importa fontes em modo somente leitura de Texto/.txt/.md, Bíblia, Comentários, Dicionários e livros da Biblioteca em dois modos: (1) Trecho rápido (PDF extraído off-line via PdfBox + ML Kit OCR com 0 tokens ou capítulos EPUB); (2) Livro Inteiro (Map-Reduce cumulativo em segundo plano — continua funcionando mesmo com a tela desligada — alimentando automaticamente o Sumário completo, Metadados Enriquecidos FTS e Destaques IA na Biblioteca v6 sem tocar na classificação Pessoal).'
       },
       {
         name: 'Notebook v2 — Citações Clicáveis, 9 Geradores do Estúdio e Podcast 2 Vozes (TTS)',
@@ -380,13 +380,13 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
   },
   {
     id: 'ai_quick_assistant',
-    title: '14. Assistente IA Global e Controle de Segundo Plano',
+    title: '14. Assistente IA Global e Controle Nativo de Segundo Plano',
     category: 'Inteligência Artificial',
-    summary: 'Janela rápida da IA acessível pelo botão de estrela na barra superior e no cabeçalho de Configurações e modais, atuando sobre qualquer tela aberta e controlando tarefas em segundo plano.',
+    summary: 'Janela rápida da IA acessível pelo botão de estrela na barra superior e no cabeçalho de Configurações e modais, atuando sobre qualquer tela aberta e controlando tarefas em segundo plano inclusive com a tela desligada.',
     items: [
       {
-        name: 'Estrela Pulsante e Painel Pausar / Retomar / Parar',
-        desc: 'Sempre que houver tarefa rodando em segundo plano (Organizador IA da Biblioteca, extração/OCR off-line ou Leitura Integral de Livro no Notebook), a estrela na barra superior pulsa com brilho (dourado = Pro, verde = Free) ou exibe ponto âmbar quando pausada. Tocar na estrela abre o painel rápido de progresso com botões Pausar (libera CPU do tablet imediatamente), Retomar, Parar e atalho para o Assistente Global.'
+        name: 'Estrela Pulsante, Tela Desligada (Foreground Service) e Notificação Android',
+        desc: 'Sempre que houver tarefa rodando em segundo plano (Organizador IA da Biblioteca, extração/OCR off-line ou Leitura Integral de Livro no Notebook), a estrela na barra superior pulsa com brilho (dourado = Pro, verde = Free) ou exibe ponto âmbar quando pausada, e o Android exibe uma notificação persistente com barra de progresso mantendo o processo ativo mesmo com a tela apagada ou em outro aplicativo. Ao tocar em Pausar (na estrela ou na notificação), o aplicativo libera CPU e WakeLock imediatamente para poupar bateria até você tocar em Retomar.'
       },
       {
         name: 'Aba Traduzir (→ Português do Brasil)',
