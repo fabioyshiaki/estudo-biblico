@@ -26,7 +26,7 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
       },
       {
         name: 'Botão Estrela da IA (Assistente Global + Monitor Pulsante)',
-        desc: 'Disponível na barra superior e no cabeçalho de Configurações e modais. Em repouso abre o Assistente IA global (Tradutor → PT-BR, Ajuda contextual e Manutenção). Quando há uma tarefa rodando em segundo plano (como Organizador IA ou OCR off-line de PDF), a estrela pulsa e brilha (dourado na Instância Pro, verde na Free Tier, pulso lento em espera de cota/RPM ou ponto âmbar quando pausada); tocar nela abre o painel imediato de Pausar, Retomar ou Parar sem sair da leitura atual.'
+        desc: 'Disponível na barra superior e no cabeçalho de Configurações e modais. Em repouso abre o Assistente IA global (Tradutor → PT-BR, Ajuda contextual e Manutenção). Quando há uma tarefa rodando em segundo plano (como Organizador IA, OCR off-line de PDF ou Leitura Integral de Livro no Notebook), a estrela pulsa e brilha (dourado na Instância Pro, verde na Free Tier, pulso lento em espera de cota/RPM ou ponto âmbar quando pausada); tocar nela abre o painel imediato de Pausar, Retomar ou Parar sem sair da leitura atual.'
       },
       {
         name: 'Menu de Três Pontos (⋮)',
@@ -134,7 +134,7 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
       },
       {
         name: 'Dois Painéis Separados no Leitor: Capítulos / Sumário e Marcações (v6)',
-        desc: 'Tanto em PDF quanto em EPUB, a barra do leitor traz dois botões adjacentes independentes: (1) Capítulos / Sumário — sincroniza automaticamente o sumário embutido do PDF (Outline) ou do EPUB, destaca o capítulo atual, filtra por título e permite adicionar/remover divisões manualmente; (2) Marcações — painel separado para marcar páginas ou capítulos com cores (Estudo, Sermão, Dúvida, Citação), escrever anotações pessoais, filtrar por cor ou tipo (Minhas / Destaques IA) e saltar direto ao trecho marcado.'
+        desc: 'Tanto em PDF quanto em EPUB, a barra do leitor traz dois botões adjacentes independentes: (1) Capítulos / Sumário — sincroniza automaticamente o sumário embutido do PDF (Outline) ou do EPUB, recebe também sumários gerados pela Leitura Integral do Notebook, destaca o capítulo atual, filtra por título e permite adicionar/remover divisões manualmente; (2) Marcações — painel separado para marcar páginas ou capítulos com cores (Estudo, Sermão, Dúvida, Citação), escrever anotações pessoais, filtrar por cor ou tipo (Minhas / Destaques IA) e saltar direto ao trecho marcado.'
       },
       {
         name: 'Motor Nativo de Texto Digital, OCR Local Off-line e Divisão Temporária de PDFs',
@@ -352,9 +352,9 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
   },
   {
     id: 'gemini_studio',
-    title: '13. IA (Chat de Pesquisa, Notebook e Duas Instâncias)',
+    title: '13. IA (Chat de Pesquisa, Notebook v2 e Duas Instâncias)',
     category: 'Inteligência Artificial',
-    summary: 'Central de inteligência artificial com arquitetura de duas instâncias simultâneas (Instância Pro com créditos de US$ 10/mês + Instância Free Tier com failover automático), reunindo o Chat de pesquisa bíblica profunda (14 ferramentas) e a aba Notebook.',
+    summary: 'Central de inteligência artificial com arquitetura de duas instâncias simultâneas (Instância Pro com créditos de US$ 10/mês + Instância Free Tier com failover automático), reunindo o Chat de pesquisa bíblica profunda (14 ferramentas) e o Notebook v2.',
     items: [
       {
         name: 'Duas Instâncias Simultâneas (Pro + Free Tier com Failover Automático)',
@@ -366,15 +366,15 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
       },
       {
         name: 'Chat de Pesquisa (3 Modos e 14 Ferramentas — incl. Indicação de Livros da Biblioteca)',
-        desc: 'Alterna entre Pesquisa (análise exegética autônoma consultando suas fontes em paralelo), Socrático (tutor indutivo que conduz por perguntas antes de liberar os comentários) e Documentário (roteiro histórico-geográfico integrando mapa, fotos aéreas de 1925 e cronologia mundial). Lê literalmente suas Bíblias (com Strong), Comentários, Dicionários, Pessoas, Cronologia, Referências Cruzadas, Estúdio Visual, Profecias Payne, Mapas/GPS, Fotos Aéreas 1925, Wikipedia aberta e agora também consulta a sua Biblioteca local enriquecida (FTS, tags, escopo bíblico, profundidade, tradição e sumário) para indicar obras e capítulos exatos que você já possui no aparelho.'
+        desc: 'Alterna entre Pesquisa (análise exegética autônoma consultando suas fontes em paralelo), Socrático (tutor indutivo que conduz por perguntas antes de liberar os comentários) e Documentário (roteiro histórico-geográfico integrando mapa, fotos aéreas de 1925 e cronologia mundial). Lê literalmente suas Bíblias (com Strong), Comentários, Dicionários, Pessoas, Cronologia, Referências Cruzadas, Estúdio Visual, Profecias Payne, Mapas/GPS, Fotos Aéreas 1925, Wikipedia aberta e consulta a sua Biblioteca local enriquecida (FTS, tags, escopo bíblico, profundidade, tradição e sumário) para indicar obras e capítulos exatos que você já possui no aparelho.'
       },
       {
-        name: 'Aba Notebook — Cadernos com Fontes do Acervo Local',
-        desc: 'Cria múltiplos cadernos temáticos salvos localmente em IndexedDB com backup .json e exportação .md. Permite importar fontes em modo somente leitura direto de: Texto/Nota (ou arquivos .txt/.md), Passagens/Capítulos da Bíblia, Comentários instalados, Verbetes de Dicionário e livros da Biblioteca (EPUB e PDF apoiados pelo motor nativo de texto/OCR off-line e divisão temporária), marcando com checkbox quais fontes entram em cada consulta.'
+        name: 'Notebook v2 — Importação Off-line e Leitura Integral de Livros (Map-Reduce)',
+        desc: 'Cria múltiplos cadernos temáticos em IndexedDB com backup .json e exportação .md. Importa fontes em modo somente leitura de Texto/.txt/.md, Bíblia, Comentários, Dicionários e livros da Biblioteca em dois modos: (1) Trecho rápido (PDF extraído off-line via PdfBox + ML Kit OCR com 0 tokens ou capítulos EPUB); (2) Livro Inteiro (Map-Reduce cumulativo em segundo plano com pausa pela estrela no topo, alimentando automaticamente o Sumário completo, Metadados Enriquecidos FTS e Destaques IA na Biblioteca v6 sem tocar na classificação Pessoal).'
       },
       {
-        name: 'Notebook — Chat Ancorado [Fonte N], Estúdio & Notas e Gemini Notebook Web',
-        desc: 'O chat do caderno responde estritamente com base nas fontes marcadas, citando [Fonte 1], [Fonte 2] etc. sem inventar informações externas. A sub-aba Estúdio & Notas gera em 1 toque Resumo Executivo, Guia de Estudo, Perguntas Frequentes (FAQ), Linha do Tempo/Estrutura e Comparação Cruzada das Fontes, salvando cada artefato como nota permanente. O botão "Gemini Notebook ↗" copia as fontes ativas e abre o serviço oficial da Google no navegador externo.'
+        name: 'Notebook v2 — Citações Clicáveis, 9 Geradores do Estúdio e Podcast 2 Vozes (TTS)',
+        desc: 'Todas as citações [Fonte N] e [Fonte N, pág. X] no Chat e nas Notas são botões clicáveis que abrem o texto original da fonte focado na página citada. O Estúdio traz 9 geradores em 1 toque: Resumo Executivo, Guia de Estudo, FAQ, Linha do Tempo/Estrutura, Comparar Fontes, Mapa Mental, Flashcards de Revisão, Quiz com Gabarito e Roteiro de Podcast 2 Vozes, com reprodutor de áudio TTS local em 2 vozes (Play, Pausar, Retomar, Parar e controle de velocidade). Mantém também o botão "Gemini Notebook ↗" para o serviço externo oficial.'
       }
     ]
   },
@@ -386,7 +386,7 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
     items: [
       {
         name: 'Estrela Pulsante e Painel Pausar / Retomar / Parar',
-        desc: 'Sempre que houver tarefa rodando em segundo plano (como o Organizador IA da Biblioteca ou a extração/OCR off-line de um PDF extenso), a estrela na barra superior pulsa com brilho (dourado = Pro, verde = Free) ou exibe ponto âmbar quando pausada. Tocar na estrela abre o painel rápido de progresso com botões Pausar (libera CPU do tablet imediatamente), Retomar, Parar e atalho para o Assistente Global.'
+        desc: 'Sempre que houver tarefa rodando em segundo plano (Organizador IA da Biblioteca, extração/OCR off-line ou Leitura Integral de Livro no Notebook), a estrela na barra superior pulsa com brilho (dourado = Pro, verde = Free) ou exibe ponto âmbar quando pausada. Tocar na estrela abre o painel rápido de progresso com botões Pausar (libera CPU do tablet imediatamente), Retomar, Parar e atalho para o Assistente Global.'
       },
       {
         name: 'Aba Traduzir (→ Português do Brasil)',
