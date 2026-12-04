@@ -126,7 +126,7 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
     id: 'library',
     title: '5. Biblioteca (Estante, Leitor v6, OCR Off-line e Organizador IA)',
     category: 'Leitura',
-    summary: 'Gerenciador e leitor nativo em modo somente leitura para grandes acervos de livros no aparelho e cartão SD, com classificação Pessoal protegida, Sumário Completo e Marcações separadas no leitor, motor off-line de OCR/divisão temporária de PDFs, busca enriquecida FTS e backup local.',
+    summary: 'Gerenciador e leitor nativo em modo somente leitura para grandes acervos de livros no aparelho e cartão SD, com classificação Pessoal protegida, Sumário Completo e Marcações separadas no leitor, motor off-line de OCR/divisão temporária de PDFs, busca enriquecida FTS e backup local/nuvem.',
     items: [
       {
         name: 'Estante Limpa, Ações Rápidas e Leitor Integrado',
@@ -157,8 +157,8 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
         desc: 'Dentro do Organizador IA, o acervo é separado em abas: Faltam, Organizados, IA e Humano, com busca e filtro pela classificação Pessoal. Somente dentro dessa janela cada livro exibe a etiqueta discreta "IA", "Humano" ou "Pendente", permitindo confirmar um resultado da IA com 1 toque (passando para Humano), editar manualmente, reanalisar ou abrir o documento para conferência.'
       },
       {
-        name: 'Backup no Celular e Pastas (Menu ⋮)',
-        desc: 'Permite salvar cópia integral do catálogo da Biblioteca em arquivo .eblib no próprio aparelho (padrão Documents/EstudoBiblico/Backups ou qualquer pasta escolhida) preservando livros, Pessoal, estrelas, pins, metadados, sumários, marcações pessoais, enriquecimento FTS e progresso de leitura, além de restaurar backups salvos, escanear novas pastas ou adicionar livros individuais.'
+        name: 'Backup no Celular (.eblib) e no Google Drive',
+        desc: 'Pelo menu ⋮ da Biblioteca você salva ou restaura o catálogo completo em arquivo .eblib no aparelho (Documents/EstudoBiblico/Backups). Em Configurações → Dados & Offline você também pode conectar seu Google Drive (escopo mínimo drive.file) para backup incremental automático na nuvem preservando livros, Pessoal, estrelas, pins, sumários, marcações pessoais, enriquecimento FTS e progresso de leitura.'
       }
     ]
   },
@@ -426,7 +426,7 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
     id: 'settings_all',
     title: '16. Configurações (Todas as Abas)',
     category: 'Sistema',
-    summary: 'Painel unificado para ajustar leitura, gerenciar fontes autorizadas, prioridades, duas instâncias de IA, armazenamento offline, diagnóstico e manual.',
+    summary: 'Painel unificado para ajustar leitura, gerenciar fontes autorizadas, prioridades, duas instâncias de IA, backup no Google Drive, armazenamento offline, diagnóstico e manual.',
     items: [
       {
         name: 'Aba Leitura',
@@ -445,8 +445,8 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
         desc: 'Configura os dois slots de chave de API (Projeto A Pro com trava mensal de segurança em US$ e Projeto B Free Tier sem billing), escolhe o modo de prioridade (Pro → Free automático, Economia inteligente, Somente Pro ou Somente Free), ajusta o ritmo máximo de RPM em segundo plano, testa cada chave separadamente, acompanha o consumo diário por instância e limpa estudos salvos.'
       },
       {
-        name: 'Aba Dados & Offline',
-        desc: 'Mostra o espaço usado por pacotes geográficos e fotos aéreas de 1925 em cache offline, permite limpar esse cache, apagar históricos da Pesquisa Unificada e restaurar a memória de telas sem apagar fontes, prioridades nem chaves de API.'
+        name: 'Aba Dados & Offline (incl. Backup Incremental no Google Drive)',
+        desc: 'Conecta sua conta Google via OAuth 2.0 (escopo mínimo drive.file) para backup incremental por hash SHA-256 na pasta EstudoBiblicoDigital/ (Biblioteca v6 .eblib, Cadernos do Notebook, Traduções PT-BR e Preferências — nunca enviando chaves de API) e restauração com validação SQLite. Também mostra o espaço usado por pacotes geográficos e fotos aéreas de 1925 em cache offline, limpa históricos da Pesquisa Unificada e restaura a memória de telas.'
       },
       {
         name: 'Aba Sistema',
