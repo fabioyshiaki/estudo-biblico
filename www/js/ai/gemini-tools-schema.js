@@ -1,8 +1,11 @@
 /**
- * Declarações JSON Schema das 13 ferramentas atômicas expostas ao Gemini.
+ * Declarações JSON Schema das 14 ferramentas atômicas expostas ao Gemini.
  * Todos os parâmetros seguem estritamente os tipos aceitos pelo modo VALIDATED
  * (evitando OBJECT sem properties, que causa erro 400 na API).
  */
+
+import { LIBRARY_TOOL_DECLARATION } from './gemini-tools-library.js';
+
 export function getGeminiFunctionDeclarations({
   studyMode = 'research',
   allowOpenWebLookup = true,
@@ -308,7 +311,8 @@ export function getGeminiFunctionDeclarations({
         },
         required: ['tipo', 'titulo', 'dados_json']
       }
-    }
+    },
+    LIBRARY_TOOL_DECLARATION
   ];
 
   if (autoControlUi) {
@@ -384,3 +388,5 @@ export function getGeminiFunctionDeclarations({
   // reforçado pelo prompt de sistema (não removemos a declaração para não invalidar o cache de ferramentas).
   return declarations;
 }
+
+// FIM gemini-tools-schema.js
