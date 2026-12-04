@@ -10,7 +10,7 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
     id: 'topbar_menu',
     title: '1. Barra Superior e Menu Principal',
     category: 'Navegação',
-    summary: 'Controle central fixo no topo da tela para alternar áreas, trocar passagens/módulos, acionar a IA global e ajustar opções rápidas.',
+    summary: 'Controle central fixo no topo da tela para alternar áreas, trocar passagens/módulos, acompanhar tarefas da IA em segundo plano e ajustar opções rápidas.',
     items: [
       {
         name: 'Botão Menu Principal (☰ + ícone da área ativa)',
@@ -25,8 +25,8 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
         desc: 'Lista os módulos instalados com busca por abreviação, título, idioma ou arquivo e estrela (★) para fixar favoritos no topo. Em Comentários destaca no topo os módulos que cobrem a passagem atual; em Dicionários destaca os módulos que contêm o termo pesquisado. Tocar no módulo já ativo revela o caminho real do arquivo com botões "Abrir pasta" e "Copiar caminho". Quando já existir tradução salva para aquele conteúdo, exibe a etiqueta "Tradução PT-BR".'
       },
       {
-        name: 'Botão Estrela da IA (ao lado dos três pontos)',
-        desc: 'Disponível em todas as telas principais, áreas encaixadas e também no cabeçalho de Configurações e demais modais. Abre o Assistente IA global com Tradutor (→ PT-BR), Ajuda contextual da tela e Manutenção técnica.'
+        name: 'Botão Estrela da IA (Assistente Global + Monitor Pulsante)',
+        desc: 'Disponível na barra superior e no cabeçalho de Configurações e modais. Em repouso abre o Assistente IA global (Tradutor → PT-BR, Ajuda contextual e Manutenção). Quando há uma tarefa da IA rodando em segundo plano, a estrela pulsa e brilha (dourado na Instância Pro, verde na Free Tier, pulso lento em espera de cota/RPM ou ponto âmbar quando pausada); tocar nela abre o painel imediato de Pausar, Retomar ou Parar sem sair da leitura atual.'
       },
       {
         name: 'Menu de Três Pontos (⋮)',
@@ -126,7 +126,7 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
     id: 'library',
     title: '5. Biblioteca (Estante, Organizador IA e Leitor)',
     category: 'Leitura',
-    summary: 'Gerenciador e leitor nativo em modo somente leitura para grandes acervos de livros no aparelho e cartão SD, com classificação Pessoal protegida, facetas completas, Organizador IA progressivo e backup local.',
+    summary: 'Gerenciador e leitor nativo em modo somente leitura para grandes acervos de livros no aparelho e cartão SD, com classificação Pessoal protegida, facetas completas, Organizador IA em segundo plano e backup local.',
     items: [
       {
         name: 'Estante Limpa, Ações Rápidas e Leitor Integrado',
@@ -141,8 +141,8 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
         desc: 'Toda a sua árvore própria de grupos e subgrupos fica guardada em Pessoal, com criação, renomeação e exclusão exclusivas pelo usuário. A classificação Pessoal possui blindagem nativa no banco SQLite e nunca é alterada pela IA.'
       },
       {
-        name: 'Organizador IA com Leitura Progressiva (Menu ⋮)',
-        desc: 'Acessível pelos três pontinhos (⋮) da Biblioteca. Permite escolher o limite de livros por lote (controle de tokens para organizar aos poucos) e o modelo gratuito da IA. Para cada livro, lê metadados internos e avança em ondas pelas páginas iniciais (págs. 1–2 → 3–4 → 5–7, com texto em EPUB e leitura visual de capa/folha de rosto/ficha catalográfica em PDF), parando antes assim que encontra os dados. Preenche e padroniza Título, Autor, Gênero, Assunto, Editora e Ano.'
+        name: 'Organizador IA em Segundo Plano com Pausa e Ritmo Anti-429 (Menu ⋮)',
+        desc: 'Acessível pelos três pontinhos (⋮) da Biblioteca. Permite escolher o limite de livros por lote, o modelo e o teto de páginas (ondas 1–2 → 3–4 → 5–7, parando antes assim que encontra os dados). Agora roda em segundo plano: você pode tocar em "Continuar em 2º plano" e seguir lendo a Bíblia enquanto a estrela no topo pulsa, respeitando o ritmo de RPM configurado, alternando automaticamente de Pro para Free em caso de limite e permitindo Pausar, Retomar ou Parar a qualquer momento.'
       },
       {
         name: 'Revisão e Etiquetas Exclusivas (IA × Humano)',
@@ -344,13 +344,17 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
   },
   {
     id: 'gemini_studio',
-    title: '13. IA (Chat de Pesquisa e Notebook)',
+    title: '13. IA (Chat de Pesquisa, Notebook e Duas Instâncias)',
     category: 'Inteligência Artificial',
-    summary: 'Central de inteligência artificial gratuita (Free Tier) usando sua chave pessoal do Google AI Studio, reunindo o Chat de pesquisa bíblica profunda e a aba Notebook (cadernos ancorados em fontes locais + ponte para o Gemini Notebook oficial).',
+    summary: 'Central de inteligência artificial com arquitetura de duas instâncias simultâneas (Instância Pro com créditos de US$ 10/mês + Instância Free Tier com failover automático), reunindo o Chat de pesquisa bíblica profunda e a aba Notebook.',
     items: [
       {
-        name: 'Motores Gratuitos e Cascata Anti-429',
-        desc: 'Permite escolher entre Auto, Forte (gemini-4-hydrogen), Médio (gemini-3.8-flash) e Simples (gemini-3.5-flash-lite). Se um modelo atingir o limite gratuito (429), a cascata automática alterna para o próximo modelo disponível.'
+        name: 'Duas Instâncias Simultâneas (Pro + Free Tier com Failover Automático)',
+        desc: 'Permite cadastrar simultaneamente uma chave Pro (Projeto A com seus US$ 10/mês de crédito e teto local mensal de segurança) e uma chave Free Tier (Projeto B sem faturamento). Se a Instância Pro atingir o teto configurado ou esgotar créditos (402), o app alterna automaticamente para a Free Tier sem precisar reconfigurar.'
+      },
+      {
+        name: 'Motores e Cascata Anti-429',
+        desc: 'Permite escolher entre Auto, Forte (gemini-4-hydrogen), Médio (gemini-3.8-flash) e Simples (gemini-3.5-flash-lite). Se um modelo atingir o limite temporário (429), a cascata automática alterna para o próximo modelo disponível.'
       },
       {
         name: 'Chat de Pesquisa (3 Modos e 13 Ferramentas)',
@@ -368,10 +372,14 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
   },
   {
     id: 'ai_quick_assistant',
-    title: '14. Assistente IA Global (Tradutor, Ajuda e Manutenção)',
+    title: '14. Assistente IA Global e Controle de Segundo Plano',
     category: 'Inteligência Artificial',
-    summary: 'Janela rápida da IA acessível pelo botão de estrela na barra superior e no cabeçalho de Configurações e modais, atuando sobre qualquer tela aberta.',
+    summary: 'Janela rápida da IA acessível pelo botão de estrela na barra superior e no cabeçalho de Configurações e modais, atuando sobre qualquer tela aberta e controlando tarefas em segundo plano.',
     items: [
+      {
+        name: 'Estrela Pulsante e Painel Pausar / Retomar / Parar',
+        desc: 'Sempre que a IA estiver executando uma tarefa em segundo plano (como o Organizador IA da Biblioteca), a estrela na barra superior pulsa com brilho (dourado = Pro, verde = Free) ou exibe ponto âmbar quando pausada. Tocar na estrela abre o painel rápido de progresso com botões Pausar (libera CPU do tablet imediatamente), Retomar, Parar e atalho para o Assistente Global.'
+      },
       {
         name: 'Aba Traduzir (→ Português do Brasil)',
         desc: 'Traduz o conteúdo visível de qualquer página (comentários, dicionários, Bíblias estrangeiras, legendas de fotos etc.) escolhendo o idioma de origem ou detecção automática, tendo sempre Português do Brasil como destino. Protege automaticamente palavras em grego, hebraico, aramaico, siríaco, transliterações teológicas, códigos Strong, morfologia e referências bíblicas.'
@@ -386,7 +394,7 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
       },
       {
         name: 'Aba Manutenção (3 Partes — Somente Leitura)',
-        desc: 'Ferramenta de diagnóstico técnico em modo estritamente somente leitura: (1) Relatar problema para coletar contexto da tela, layout/CSS, estado e logs; (2) Instruções de outra IA para executar inspeções e buscas seguras pedidas externamente; (3) Entrega pronta para copiar e colar, com proteção automática da chave de API.'
+        desc: 'Ferramenta de diagnóstico técnico em modo estritamente somente leitura: (1) Relatar problema para coletar contexto da tela, layout/CSS, estado e logs; (2) Instruções de outra IA para executar inspeções e buscas seguras pedidas externamente; (3) Entrega pronta para copiar e colar, com proteção automática das chaves de API.'
       }
     ]
   },
@@ -410,7 +418,7 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
     id: 'settings_all',
     title: '16. Configurações (Todas as Abas)',
     category: 'Sistema',
-    summary: 'Painel unificado para ajustar leitura, gerenciar fontes autorizadas, prioridades, IA, armazenamento offline, diagnóstico e manual.',
+    summary: 'Painel unificado para ajustar leitura, gerenciar fontes autorizadas, prioridades, duas instâncias de IA, armazenamento offline, diagnóstico e manual.',
     items: [
       {
         name: 'Aba Leitura',
@@ -425,12 +433,12 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
         desc: 'Define o dicionário Principal e o Secundário para cada categoria de consulta ao tocar na Bíblia, com fallback automático para outros módulos compatíveis caso o verbete não exista nos preferidos.'
       },
       {
-        name: 'Aba IA',
-        desc: 'Armazena localmente sua chave gratuita do Google AI Studio (nunca enviada a terceiros), testa a conexão com modelo leve, acompanha o consumo diário gratuito por modelo e permite limpar conversas salvas.'
+        name: 'Aba IA (Instância Pro + Instância Free Tier)',
+        desc: 'Configura os dois slots de chave de API (Projeto A Pro com trava mensal de segurança em US$ e Projeto B Free Tier sem billing), escolhe o modo de prioridade (Pro → Free automático, Economia inteligente, Somente Pro ou Somente Free), ajusta o ritmo máximo de RPM em segundo plano, testa cada chave separadamente, acompanha o consumo diário por instância e limpa estudos salvos.'
       },
       {
         name: 'Aba Dados & Offline',
-        desc: 'Mostra o espaço usado por pacotes geográficos e fotos aéreas de 1925 em cache offline, permite limpar esse cache, apagar históricos da Pesquisa Unificada e restaurar a memória de telas sem apagar fontes, prioridades nem chave de API.'
+        desc: 'Mostra o espaço usado por pacotes geográficos e fotos aéreas de 1925 em cache offline, permite limpar esse cache, apagar históricos da Pesquisa Unificada e restaurar a memória de telas sem apagar fontes, prioridades nem chaves de API.'
       },
       {
         name: 'Aba Sistema',
