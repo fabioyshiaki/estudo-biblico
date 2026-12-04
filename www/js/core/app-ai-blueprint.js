@@ -11,7 +11,7 @@
  */
 
 export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
-  schemaVersion: '1.2',
+  schemaVersion: '1.3',
   appName: 'Estudo Bíblico Digital',
   repoHint: 'fabioyshiaki/estudo-biblico',
   runtime: 'Android APK via Capacitor WebView + ES Modules vanilla em www/ (sem bundler obrigatório)',
@@ -23,12 +23,12 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
     'Etiquetas de origem da catalogação (`IA`, `Humano`, `Pendente`) devem aparecer SOMENTE dentro da janela do Organizador IA (`library-ai-organizer.js`), nunca na estante principal (`library-modal.js`).',
     'O título da área da Biblioteca deve ser exibido sempre apenas como "Biblioteca" (sem "(PDF & EPUB)" ou "PDF/EPUB").',
     'O título da área de inteligência artificial (`gemini_ai`) deve ser exibido sempre apenas como "IA" (substituindo o antigo "IA Gemini"), reunindo as abas internas "Chat" e "Notebook".',
-    'NUNCA expor ou incluir a chave apiKey do Gemini em relatórios copiados, logs ou mensagens de diagnóstico — mascarar sempre.',
+    'NUNCA expor ou incluir nenhuma chave de API (`proApiKey`, `freeApiKey`, `apiKey`) em relatórios copiados, logs ou mensagens de diagnóstico — mascarar sempre.',
     'TODO arquivo .js em www/js/ e .mjs em scripts/ precisa passar em `node --check` (etapa 2.5 obrigatória do workflow build-android-apk.yml).',
-    'Na API Gemini (v1beta, modelos Free Tier gemini-4-hydrogen, gemini-3.8-flash, gemini-3.5-flash-lite): NÃO enviar `temperature`; usar `thinkingConfig.thinkingLevel` (MINIMAL|LOW|MEDIUM|HIGH); usar `functionCallingConfig.mode = "VALIDATED"` quando houver ferramentas; preservar `rawContent` intacto (incluindo thoughtSignature) no histórico de sessão.',
-    'Manter `freeTierOnly: true` e `allowGoogleSearchGrounding: false` para impedir custos inesperados no Free Tier.',
+    'Na API Gemini (v1beta, modelos gemini-4-hydrogen, gemini-3.8-flash, gemini-3.5-flash-lite): NÃO enviar `temperature`; usar `thinkingConfig.thinkingLevel` (MINIMAL|LOW|MEDIUM|HIGH); usar `functionCallingConfig.mode = "VALIDATED"` quando houver ferramentas; preservar `rawContent` intacto (incluindo thoughtSignature) no histórico de sessão.',
+    'Manter `allowGoogleSearchGrounding: false` por padrão e respeitar a trava mensal local de segurança (`proMonthlyBudgetUsd` <= US$ 10,00) na Instância Pro para impedir cobranças fora dos créditos mensais do plano Google AI Pro.',
     'SEMPRE manter `www/js/core/app-manual-content.js` (Manual visível) e `www/js/core/app-ai-blueprint.js` (este Blueprint oculto + `changelogHistory`) atualizados a cada nova funcionalidade ou alteração estrutural, carregando cumulativamente todas as mudanças.',
-    'Dividir código em módulos enxutos e claros para facilitar edição manual via GitHub no tablet.'
+    'MODULARIZAÇÃO OBRIGATÓRIA: evitar arquivos únicos gigantescos. Sempre que alterar um módulo extenso, dividi-lo em arquivos menores e independentes e entregar códigos 100% completos para edição segura no tablet (nunca pedir inserção manual no meio de arquivos longos).'
   ],
 
   buildPipeline: {
@@ -90,13 +90,14 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
       'native-bridge.js (ponte Capacitor/Android para SQLite somente leitura, permissões, fontes, índices nativos, mapas e abrir pasta)'
     ],
     'www/js/ai/': [
+      'ai-background-controller.js (controlador global de 2º plano: estrela pulsante #btn-ai-quick-top, Pausar/Retomar/Parar, espera de cota e interceptação condicional do botão no topo)',
       'gemini-app-bridge.js (handlers de controle do app e buildAppContextSnapshot)',
-      'gemini-client.js (callGeminiGenerateContent, GeminiApiError, testGeminiConnection)',
-      'gemini-config.js (FREE_TIER_MODELS, DEFAULT_AI_CONFIG, get/updateGeminiConfig, cota diária)',
+      'gemini-client.js (callGeminiGenerateContent Dual-Instance com failover automático Pro -> Free em 402/Spend Cap/teto/429, GeminiApiError, testGeminiConnection por instância)',
+      'gemini-config.js (Dual-Instance Pro + Free Tier, MODEL_PRICING_USD, INSTANCE_PRIORITY_MODES, trava mensal USD, ritmo RPM e cota diária por instância)',
       'gemini-notebook-store.js (persistência IndexedDB + fallback de cadernos, fontes, notas, mensagens e exportação .md/.json)',
       'gemini-notebook-engine.js (chat ancorado com citações [Fonte N], 5 geradores do Estúdio e importadores somente leitura do acervo)',
       'gemini-orchestrator.js (sessões, loop de function calling, histórico salvo e exportação .md)',
-      'gemini-router.js (resolveGeminiRoute e cascata anti-429)',
+      'gemini-router.js (resolveGeminiRoute integrado ao estado Pro/Free e cascata anti-429)',
       'gemini-system-prompt.js (instruções de sistema para Pesquisa, Socrático e Documentário)',
       'gemini-tools-exegesis.js (ferramentas de leitura exegética, comentários, dicionário, xrefs, estúdio, profecias e Wikipedia)',
       'gemini-tools-executor.js (despachante central executeGeminiToolCall das 13 ferramentas)',
@@ -104,7 +105,8 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
       'gemini-ui-renderer.js (Markdown seguro e widgets generativos: tabela, quiasmo, grafo, mapa_calor, dossie, medidas)',
       'gemini-screen-translator.js (tradução de tela -> PT-BR, proteção [[T0]] de línguas bíblicas/Strong, parser 5 camadas, índice e IndexedDB)',
       'gemini-screen-guide.js (guia contextual de todas as telas e abas de Configurações, com fallback offline)',
-      'gemini-maintenance-agent.js (motor de manutenção somente leitura — diagnóstico de problemas e executor de comandos de IA)'
+      'gemini-maintenance-agent.js (motor de manutenção somente leitura — diagnóstico de problemas e executor de comandos de IA)',
+      'library-ai-engine.js (motor de catalogação progressiva da Biblioteca com Dual-Instance, ritmo anti-429 e segundo plano com pausa real)'
     ],
     'www/js/formats/': [
       'aerial-photos-service.js', 'analytics-service.js', 'bible-search.js',
@@ -122,25 +124,30 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
       'people-service.js', 'study-notes-formatter.js', 'xref-analytics.js',
       'xref-service.js'
     ],
-    'www/js/ui/ (verificados via imports e listagem)': [
+    'www/js/ui/ (verificados via imports e modularização)': [
       'ai-quick-assistant.js (assistente global: Traduzir, Ajuda e Manutenção + barra flutuante + etiqueta Tradução PT-BR)',
       'bible-search-modal.js', 'commentary-view.js', 'dictionary-view.js',
       'events-timeline-modal.js', 'exegesis-modal.js', 'feature-help-popover.js',
       'gemini-notebook-view.js (interface da aba Notebook dentro da área IA: Fontes, Chat ancorado, Estúdio & Notas e ponte externa)',
       'gemini-studio-modal.js (tela principal da área IA com abas Chat, Notebook, Salvos e Configurações)',
-      'library-ai-organizer.js (Organizador IA progressivo da Biblioteca com etiquetas IA/Humano)',
+      'library-ai-dialogs.js (subdiálogo de edição manual Humano/Pessoal do Organizador IA)',
+      'library-ai-organizer.js (interface enxuta do Organizador IA conectada ao motor em 2º plano)',
       'library-modal.js (estante v5 da Biblioteca, menu em 2 colunas e Backup no Celular)',
       'library-reader-view.js (leitor integrado de PDF e EPUB)',
       'map-viewer-modal.js', 'nav-modal.js', 'people-tree-modal.js',
       'photo-viewer-modal.js', 'reader-view.js', 'shebanq-freq-modal.js',
-      'shell-menus.js', 'sources-modal.js', 'study-notes-modal.js',
-      'ui-icons.js', 'unified-search-config.js', 'visual-studio-arcs.js',
-      'visual-studio-atlas.js', 'visual-studio-compare.js', 'visual-studio-converter.js',
-      'visual-studio-cooccurrence.js', 'visual-studio-feasts.js', 'visual-studio-harmony.js',
-      'visual-studio-miracles.js', 'visual-studio-modal.js', 'visual-studio-numq.js',
-      'visual-studio-parables.js', 'visual-studio-prophecies.js', 'visual-studio-renderers.js',
-      'visual-studio-translations.js', 'visual-studio-xray.js', 'word-action-popover.js',
-      'xref-modal.js'
+      'settings-ai-tab.js (aba IA Dual-Instance de Configurações)',
+      'settings-reading-prio-tabs.js (abas Leitura, Prioridades e Dados & Offline de Configurações)',
+      'settings-sources-tab.js (aba Fontes de Configurações)',
+      'settings-system-manual-tabs.js (abas Sistema/Logs e Manual de Configurações)',
+      'shell-menus.js', 'sources-modal.js (orquestrador enxuto das 7 abas de Configurações)',
+      'study-notes-modal.js', 'ui-icons.js', 'unified-search-config.js',
+      'visual-studio-arcs.js', 'visual-studio-atlas.js', 'visual-studio-compare.js',
+      'visual-studio-converter.js', 'visual-studio-cooccurrence.js', 'visual-studio-feasts.js',
+      'visual-studio-harmony.js', 'visual-studio-miracles.js', 'visual-studio-modal.js',
+      'visual-studio-numq.js', 'visual-studio-parables.js', 'visual-studio-prophecies.js',
+      'visual-studio-renderers.js', 'visual-studio-translations.js', 'visual-studio-xray.js',
+      'word-action-popover.js', 'xref-modal.js'
     ],
     'native-android/app/src/main/java/com/fabio/estudobiblico/plugins/': [
       'LibraryCatalogDb.java (SQLite privado v5: library_books, library_groups, library_folders, library_meta; backup/restore .eblib)',
@@ -149,11 +156,34 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
     ]
   },
 
+  dualInstanceAndBackgroundV1: {
+    instances: {
+      pro: 'Projeto A (Google Cloud com Billing Prepay + US$ 10/mês Google AI Pro / Tier 1). Chave em `proApiKey`. Protegida por `proMonthlyBudgetUsd` (padrão US$ 9,50, máx. US$ 10,00) + estacionamento mensal automático (`proPausedMonth`) em teto local ou erro 402/Spend Cap.',
+      free: 'Projeto B (Google AI Studio sem billing vinculado / Free Tier). Chave em `freeApiKey`. Recebe migração automática da antiga `apiKey` e atua como failover imediato sem reconfiguração.'
+    },
+    priorityModes: ['pro_first (padrão)', 'smart_economy', 'pro_only', 'free_only'],
+    failoverTriggers: ['Teto local mensal em USD atingido', 'HTTP 402 / Spend Cap / créditos esgotados (estaciona Pro até próximo mês)', 'HTTP 429 (cooldown temporário + troca imediata para Free)', 'HTTP 400/403/5xx quando houver instância alternativa'],
+    backgroundController: {
+      module: 'www/js/ai/ai-background-controller.js',
+      topbarTarget: '#btn-ai-quick-top',
+      visualStates: ['idle (estático)', 'running (estrela pulsante/brilhante: dourado=Pro, verde=Free)', 'cooldown (pulso lento em espera de RPM/429)', 'paused (sem brilho + ponto fixo âmbar)'],
+      interceptionRule: 'Intercepta clique em #btn-ai-quick-top em fase de captura APENAS quando há tarefa ativa ou pausada, exibindo painel Pausar/Retomar/Parar + atalho "Abrir Assistente IA". Sem tarefa ativa, não altera o fluxo normal.',
+      pacingConfig: 'bgMaxRpmPro (padrão 12), bgMaxRpmFree (padrão 4), bgReserveFreePct (padrão 30%).'
+    },
+    roadmapNextPhases: [
+      'Fase 1: OCR local off-line (ML Kit Text Recognition v2 Latin) + PdfBox-Android (extração direta + Outline + Splitter temporário em cache privada)',
+      'Fase 2: SQLite Biblioteca v6 (library_book_toc, library_book_bookmarks separados no leitor, library_book_enrichment + FTS5 + indicação inteligente na IA)',
+      'Fase 3: Notebook v2 (leitura integral por partes Map-Reduce + File Search com fallback local no failover + citações clicáveis + Mapa Mental/Flashcards/Quiz + Podcast 2 vozes TTS)',
+      'Fase 4: Segundo plano nativo com tela desligada (Android WorkManager + Foreground Service + ações na notificação + Batch API Tier 1)',
+      'Fase 5: Backup incremental organizado no Google Drive via OAuth 2.0 (drive.file)'
+    ]
+  },
+
   aiNotebookArchitectureV1: {
-    approach: 'Opção C (Híbrida): Notebook nativo integrado ao acervo local via Gemini API Free Tier + atalho externo seguro para o Gemini Notebook oficial (https://notebooklm.google.com/).',
+    approach: 'Opção C (Híbrida): Notebook nativo integrado ao acervo local via Gemini API + atalho externo seguro para o Gemini Notebook oficial (https://notebooklm.google.com/).',
     technicalRationale: [
       'Não usa iframe porque o Google bloqueia incorporação via X-Frame-Options/CSP frame-ancestors.',
-      'Não usa API Preview OAuth 2.0 do Gemini Notebook para evitar dependência de projeto Google Cloud/SHA-1 no Capacitor e manter funcionamento direto com a chave gratuita do Google AI Studio.'
+      'Não usa API Preview OAuth 2.0 do Gemini Notebook Enterprise porque exige licença corporativa.'
     ],
     mountPoint: 'Aba "Notebook" em www/js/ui/gemini-studio-modal.js (activeView = "notebook" -> #ai-notebook-mount -> mountGeminiNotebookView).',
     subTabs: ['sources (Fontes com checkboxes)', 'chat (Chat ancorado com citações [Fonte N])', 'studio (Estúdio & Notas)'],
@@ -185,11 +215,11 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
       ]
     },
     aiOrganizer: {
-      entryPoint: 'Menu ⋮ da Biblioteca -> Organizador IA (www/js/ui/library-ai-organizer.js)',
+      entryPoint: 'Menu ⋮ da Biblioteca -> Organizador IA (library-ai-organizer.js + library-ai-engine.js + library-ai-dialogs.js)',
       progressiveScan: 'Ondas 1–2 -> 3–4 -> 5–7 (teto configurável até pág. 7), parando antes assim que todos os dados essenciais são encontrados ou quando a IA retorna needMorePages: false.',
       pdfInspection: 'Metadados XMP/Info (com decodificação octal) + renderização JPEG leve via PdfRenderer para leitura visual de capa, folha de rosto e ficha catalográfica.',
       epubInspection: 'Metadados OPF (title, creator, publisher, date, language, subject, description) + texto limpo das seções iniciais.',
-      tokenControl: 'Limite configurável por lote (1 a 100, padrão 10), pausa imediata via AbortController, fallback em cascata anti-429 e contador de tokens da sessão/dia.',
+      tokenControl: 'Limite configurável por lote (1 a 100, padrão 10), pausa real com liberação de CPU, ritmo anti-429 por instância, failover automático Pro -> Free e execução em 2º plano mantendo a leitura livre.',
       originAudit: 'meta_source ("" | "ai" | "human"), meta_updated_at, meta_ai_note. Etiquetas IA/Humano/Pendente exibidas SOMENTE dentro do Organizador IA.'
     },
     localBackup: {
@@ -221,7 +251,8 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
     '1490: .ai-tr-floatbar (barra flutuante Traduzido/Original/Salvar)',
     '1500: .lookup-fab e .selection-lookup-bar',
     '1510-1520: .ms-popover-backdrop, .ms-popover-panel e .lib-dialog-backdrop',
-    '1530-1560: .lib-ai-backdrop (Organizador IA), .nb-dialog-backdrop (diálogos do Notebook IA em 1540), subdiálogos do Organizador e .fhp-backdrop',
+    '1530-1560: .lib-ai-backdrop (Organizador IA), .nb-dialog-backdrop (diálogos do Notebook IA em 1540), subdiálogos do Organizador (1560) e .fhp-backdrop',
+    '1570: .ai-bg-backdrop (painel de controle Pausar/Retomar/Parar da IA em segundo plano)',
     '1580: .ai-qa-overlay (Assistente IA Global — acima inclusive de Configurações)',
     '1600: .toast-box'
   ],
@@ -233,8 +264,9 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
       'estudo_biblico_ws_exegesis_active_v1 (app.js: flag de restauração da Exegese)',
       'estudo_biblico_library_prefs_v1 (library-service.js: visualização, ordenação, leitor PDF/EPUB, limite de lote e teto de páginas da IA)',
       'estudo_biblico_recent_mods_v1 (shell-menus.js: últimos módulos usados)',
-      'estudo_biblico_gemini_ai_v1 (gemini-config.js: config da IA e apiKey — SENSÍVEL)',
-      'estudo_biblico_gemini_quota_v1 (gemini-config.js: consumo diário por modelo)',
+      'estudo_biblico_gemini_ai_v1 (gemini-config.js: config Dual-Instance, proApiKey e freeApiKey — SENSÍVEL)',
+      'estudo_biblico_gemini_quota_v1 (gemini-config.js: consumo diário total e separado por instância pro/free)',
+      'estudo_biblico_gemini_pro_monthly_v1 (gemini-config.js: consumo estimado mensal em USD da Instância Pro para trava de segurança)',
       'estudo_biblico_ai_active_notebook_v1 (gemini-notebook-store.js: último caderno aberto)',
       'estudo_biblico_ai_notebooks_fallback_v1 (gemini-notebook-store.js: fallback de cadernos se IndexedDB indisponível)',
       'estudo_biblico_ai_tr_lang_v1 (gemini-screen-translator.js: idioma de origem escolhido)',
@@ -274,9 +306,14 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
       summary: 'Remoção de Série; transferência integral da árvore hierárquica do usuário para classificação "Pessoal" (intocável pela IA com blindagem nativa); inclusão de Por título (A–Z + busca), Gênero, Assunto, Editora e Por ano; varredura progressiva do Organizador IA em ondas até a página 7 (1–2 -> 3–4 -> 5–7) parando antes ao encontrar os dados; correção do import java.util.Collections em EpubPdfEngine.java; atualização sincronizada do Manual e Blueprint v1.1.'
     },
     {
-      version: 'Área IA + Aba Notebook v1 (Opção C Híbrida)',
+      version: 'v1.0.775 (Área IA + Aba Notebook v1)',
       date: '2026-12-03',
       summary: 'Renomeação de "IA Gemini" para "IA" na interface, menus e documentação; criação da aba "Notebook" dentro da área IA com cadernos salvos em IndexedDB (gemini-notebook-store.js), importadores somente leitura de Texto/.txt/.md, Bíblia, Comentários, Dicionários e livros da Biblioteca PDF/EPUB (gemini-notebook-engine.js), chat estritamente ancorado com citações [Fonte N], 5 geradores do Estúdio & Notas, exportação .md/.json e ponte externa "Gemini Notebook ↗" (gemini-notebook-view.js + gemini-notebook.css); atualização do Manual e Blueprint v1.2.'
+    },
+    {
+      version: 'Fase 0 — Dual-Instance (Pro + Free), Monitor Pulsante e Modularização',
+      date: '2026-12-04',
+      summary: 'Implementação de duas instâncias simultâneas de IA (Pro com trava mensal local em USD + Free Tier sem billing) com failover automático em teto/402/429 e 4 modos de prioridade (gemini-config.js, gemini-client.js, gemini-router.js); criação do controlador global de 2º plano (ai-background-controller.js) com estrela pulsante/brilhante na barra superior (#btn-ai-quick-top) e painel Pausar/Retomar/Parar; modularização completa de sources-modal.js em 4 arquivos independentes (settings-ai-tab.js, settings-reading-prio-tabs.js, settings-sources-tab.js, settings-system-manual-tabs.js) e do Organizador IA em 3 arquivos (library-ai-engine.js, library-ai-dialogs.js, library-ai-organizer.js) com execução contínua em 2º plano e ritmo anti-429; sincronia do Manual e Blueprint v1.3.'
     }
   ],
 
@@ -336,6 +373,9 @@ export function formatAiBlueprintReport({ section = 'all' } = {}) {
     '',
     '--- SEQUÊNCIA DE BOOT ---',
     ...bp.bootSequence.map((s, i) => `${i + 1}. ${s}`),
+    '',
+    '--- DUAL-INSTANCE (PRO + FREE) E SEGUNDO PLANO (v1) ---',
+    JSON.stringify(bp.dualInstanceAndBackgroundV1, null, 2),
     '',
     '--- ARQUITETURA DO NOTEBOOK DA ÁREA IA (v1) ---',
     JSON.stringify(bp.aiNotebookArchitectureV1, null, 2),
