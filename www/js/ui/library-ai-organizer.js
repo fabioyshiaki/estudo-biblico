@@ -1,28 +1,39 @@
+/**
+ * Interface enxuta do Organizador IA da Biblioteca.
+ * - Delega todo o motor de ondas progressivas, Dual-Instance (Pro + Free),
+ *   ritmo RPM e segundo plano para `library-ai-engine.js` + `ai-background-controller.js`.
+ * - Permite minimizar/fechar a janela mantendo a varredura rodando em segundo plano
+ *   com o ícone da IA pulsando na barra superior (#btn-ai-quick-top).
+ * - Exibe etiquetas exclusivas "IA", "Humano" e "Pendente" somente dentro desta tela.
+ */
+
 import { appLogger } from '../core/logger.js';
 import {
-  callGeminiGenerateContent,
-  GeminiApiError
-} from '../ai/gemini-client.js';
-import {
   FREE_TIER_MODELS,
-  getGeminiConfig,
   hasGeminiApiKey,
-  getDailyUsageSnapshot
+  getDailyUsageSnapshot,
+  getDualInstanceStatusSnapshot
 } from '../ai/gemini-config.js';
+import {
+  analyzeSingleBookWithAi,
+  getLibraryAiBatchState,
+  subscribeLibraryAiBatch,
+  startLibraryAiBatch,
+  pauseLibraryAiBatch,
+  resumeLibraryAiBatch,
+  stopLibraryAiBatch
+} from '../ai/library-ai-engine.js';
 import {
   getLibraryPrefs,
   updateLibraryPrefs,
   getLibrarySummary,
   queryLibraryBooks,
-  updateLibraryBookMeta,
-  inspectLibraryBookForAi
+  updateLibraryBookMeta
 } from '../formats/library-service.js';
+import { openLibraryManualReviewDialog } from './library-ai-dialogs.js';
 import { renderUiIcon } from './ui-icons.js';
 
 const PAGE_SIZE = 40;
-const BATCH_DELAY_MS = 850;
-const WAVE_DELAY_MS = 350;
-
 let activeModalCleanup = null;
 
 function escapeHtml(str) {
@@ -42,380 +53,14 @@ function formatNumber(n) {
   }
 }
 
-function sleep(ms, signal) {
-  return new Promise((resolve) => {
-    if (signal && signal.aborted) {
-      resolve();
-      return;
-    }
-    const timer = window.setTimeout(() => {
-      if (signal) signal.removeEventListener('abort', onAbort);
-      resolve();
-    }, ms);
-    const onAbort = () => {
-      window.clearTimeout(timer);
-      resolve();
-    };
-    if (signal) signal.addEventListener('abort', onAbort, { once: true });
-  });
-}
-
-function parseJsonFromAiReply(rawText) {
-  const text = String(rawText || '').trim();
-  if (!text) return null;
-
-  const stripped = text
-    .replace(/^```(?:json)?\s*/i, '')
-    .replace(/\s*```$/i, '')
-    .trim();
-
-  try {
-    return JSON.parse(stripped);
-  } catch (err) {
-    // Tenta extrair o primeiro objeto JSON balanceado da resposta
+function renderOriginBadge(metaSource) {
+  if (metaSource === 'ai') {
+    return '<span class="lib-src-badge lib-src-badge--ai" title="Organizado pela IA — revise e confirme se estiver correto">IA</span>';
   }
-
-  const start = stripped.indexOf('{');
-  const end = stripped.lastIndexOf('}');
-  if (start >= 0 && end > start) {
-    try {
-      return JSON.parse(stripped.slice(start, end + 1));
-    } catch (err) {
-      return null;
-    }
+  if (metaSource === 'human') {
+    return '<span class="lib-src-badge lib-src-badge--human" title="Organizado ou conferido manualmente por você">Humano</span>';
   }
-  return null;
-}
-
-function cleanAiField(val, maxLen = 180) {
-  if (val === null || val === undefined) return '';
-  const s = String(val).replace(/[\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim();
-  if (!s) return '';
-  if (/^(null|none|n\/a|desconhecido|unknown|não informado|nao informado|sem gênero|sem genero|sem assunto|sem editora|-|—)$/i.test(s)) {
-    return '';
-  }
-  return s.length > maxLen ? s.slice(0, maxLen).trim() : s;
-}
-
-function cleanAiMultiField(val, maxLen = 180) {
-  const raw = cleanAiField(val, maxLen * 2);
-  if (!raw) return '';
-  const parts = raw.split(/[;\r\n]+/);
-  const unique = [];
-  const seen = new Set();
-  for (const p of parts) {
-    const t = p.replace(/\s+/g, ' ').trim();
-    const low = t.toLowerCase();
-    if (t && !seen.has(low)) {
-      seen.add(low);
-      unique.push(t);
-    }
-  }
-  const joined = unique.slice(0, 3).join('; ');
-  return joined.length > maxLen ? joined.slice(0, maxLen).trim() : joined;
-}
-
-function cleanAiYear(val) {
-  if (val === null || val === undefined) return 0;
-  const match = String(val).match(/\b(1[4-9]\d{2}|20[0-3]\d)\b/);
-  if (!match) return 0;
-  const yr = Number(match[1]);
-  return (yr >= 1450 && yr <= 2035) ? yr : 0;
-}
-
-function buildModelCascade(selectedModelId, fallbackCascade) {
-  const validIds = FREE_TIER_MODELS.map((m) => m.id);
-  const primary = validIds.includes(selectedModelId) ? selectedModelId : 'gemini-3.5-flash-lite';
-  if (!fallbackCascade) return [primary];
-  const order = [primary, 'gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-4-hydrogen'];
-  const unique = [];
-  for (const id of order) {
-    if (validIds.includes(id) && !unique.includes(id)) unique.push(id);
-  }
-  return unique;
-}
-
-function buildProgressiveWaves(maxPages) {
-  const cap = Math.max(1, Math.min(7, Math.trunc(Number(maxPages) || 7)));
-  const plan = [
-    { startPage: 1, endPage: 2 },
-    { startPage: 3, endPage: 4 },
-    { startPage: 5, endPage: 7 }
-  ];
-  const out = [];
-  for (const w of plan) {
-    if (w.startPage > cap) break;
-    out.push({
-      startPage: w.startPage,
-      endPage: Math.min(w.endPage, cap)
-    });
-  }
-  return out;
-}
-
-function hasAllCoreFields(acc) {
-  return Boolean(
-    acc.title &&
-    acc.author &&
-    acc.bookGenre &&
-    acc.subject &&
-    acc.publisher &&
-    Number(acc.pubYear) > 0
-  );
-}
-
-function listMissingCoreFields(acc) {
-  const missing = [];
-  if (!acc.author) missing.push('autor');
-  if (!acc.bookGenre) missing.push('gênero');
-  if (!acc.subject) missing.push('assunto');
-  if (!acc.publisher) missing.push('editora');
-  if (!acc.pubYear || Number(acc.pubYear) <= 0) missing.push('ano');
-  return missing;
-}
-
-const SYSTEM_PROMPT = [
-  'Você é um catalogador bibliográfico rigoroso especializado em livros teológicos, bíblicos, acadêmicos e gerais.',
-  'Sua tarefa é extrair e padronizar metadados bibliográficos REAIS a partir do nome do arquivo, metadados internos e das páginas iniciais fornecidas (capa, folha de rosto, ficha catalográfica e prefácio).',
-  'Regras obrigatórias:',
-  '1. Responda APENAS com um objeto JSON válido, sem texto fora do JSON.',
-  '2. Nunca invente autor, editora ou ano se não aparecerem nas evidências ou se não tiver certeza bibliográfica firme.',
-  '3. "title": informe o título oficial limpo da obra (com subtítulo se houver, removendo códigos, extensões ou lixo do nome de arquivo).',
-  '4. "author": padronize o(s) autor(es) na ordem direta (ex.: "C. S. Lewis", "Alister McGrath", "Hernandes Dias Lopes"). Se houver mais de um, separe por "; ". Corrija acentuação quebrada.',
-  '5. "bookGenre": informe o gênero bibliográfico principal em português de forma concisa (ex.: "Teologia Sistemática", "Comentário Bíblico", "Apologética", "História da Igreja", "Devocional", "Exegese", "Hermenêutica", "Filosofia", "Psicologia", "Tecnologia", "Educação", "Biografia", "Ficção"). Use 1 gênero principal (ou até 2 separados por "; ").',
-  '6. "subject": informe 1 a 3 assuntos temáticos objetivos separados por "; " em português (ex.: "Cristologia; Encarnação", "Pentecostalismo; História do Brasil", "TDAH; Educação Inclusiva").',
-  '7. "publisher": informe o nome limpo da editora quando constar (ex.: "Vida Nova", "CPAD", "Editora Cultura Cristã", "Thomas Nelson Brasil", "Vozes"). Se não aparecer, retorne "".',
-  '8. "pubYear": retorne apenas o ano inteiro de 4 dígitos da edição (ex.: 2019) ou 0 se não constar.',
-  '9. "needMorePages": retorne true APENAS se ainda faltar algum dado importante (como autor, editora ou ano) que possa aparecer nas próximas páginas iniciais (como folha de rosto ou ficha catalográfica); retorne false se os dados essenciais já foram encontrados.',
-  '10. Nunca sugira nem altere a classificação Pessoal do usuário.',
-  'Formato exato do JSON:',
-  '{"title":"","author":"","bookGenre":"","subject":"","publisher":"","pubYear":0,"needMorePages":false,"confidence":"alta|media|baixa","note":"resumo curto de onde obteve os dados"}'
-].join('\n');
-
-async function callAiWave(parts, { modelId, signal }) {
-  const cfg = getGeminiConfig();
-  const cascade = buildModelCascade(modelId, cfg.fallbackCascade !== false);
-  let lastErr = null;
-
-  for (let i = 0; i < cascade.length; i++) {
-    const candidateModel = cascade[i];
-    try {
-      return await callGeminiGenerateContent({
-        modelId: candidateModel,
-        systemInstruction: SYSTEM_PROMPT,
-        contents: [{ role: 'user', parts }],
-        thinkingLevel: 'LOW',
-        maxOutputTokens: 1024,
-        signal
-      });
-    } catch (err) {
-      lastErr = err;
-      if (err && (err.code === 'ABORTED' || err.code === 'NO_API_KEY' || err.status === 400 || err.status === 403)) {
-        throw err;
-      }
-      const canFallback = err && (err.status === 429 || err.status === 404 || err.status >= 500);
-      if (!canFallback || i === cascade.length - 1) {
-        throw err;
-      }
-    }
-  }
-
-  throw lastErr || new Error('Sem resposta da IA.');
-}
-
-async function analyzeSingleBookWithAi(book, {
-  modelId = 'gemini-3.5-flash-lite',
-  maxPages = 7,
-  signal = null,
-  onWaveStatus = null
-} = {}) {
-  const waves = buildProgressiveWaves(maxPages);
-  const acc = {
-    title: '',
-    author: '',
-    bookGenre: '',
-    subject: '',
-    publisher: '',
-    pubYear: 0,
-    confidence: '',
-    note: ''
-  };
-
-  let totalTokensUsed = 0;
-  let lastModelId = modelId;
-  let pagesRead = 0;
-  let gotValidResponse = false;
-
-  for (let wIdx = 0; wIdx < waves.length; wIdx++) {
-    if (signal && signal.aborted) {
-      throw new GeminiApiError('Varredura interrompida.', { code: 'ABORTED' });
-    }
-
-    const wave = waves[wIdx];
-    if (typeof onWaveStatus === 'function') {
-      onWaveStatus(`Lendo págs. ${wave.startPage}–${wave.endPage}...`);
-    }
-
-    const inspected = await inspectLibraryBookForAi(book.path, book.format, {
-      startPage: wave.startPage,
-      endPage: wave.endPage
-    });
-
-    if (signal && signal.aborted) {
-      throw new GeminiApiError('Varredura interrompida.', { code: 'ABORTED' });
-    }
-
-    const waveImages = Array.isArray(inspected.pageImages) ? inspected.pageImages : [];
-    const waveText = String(inspected.textExcerpt || '').trim();
-    const endRead = Number(inspected.endPage) || 0;
-    if (endRead > pagesRead) pagesRead = endRead;
-
-    // Se a onda adicional não trouxe nenhum conteúdo novo (fim do documento), encerra
-    if (wIdx > 0 && !waveText && !waveImages.length) {
-      break;
-    }
-
-    const lines = [
-      `Faixa atual lida: páginas/seções ${wave.startPage} até ${Math.max(wave.startPage, endRead || wave.endPage)} (limite máximo: ${maxPages})`,
-      `Título atual no catálogo: ${book.title || ''}`,
-      `Nome do arquivo: ${inspected.fileName || book.fileName || ''}`,
-      `Pasta do arquivo: ${inspected.parentPath || ''}`,
-      `Formato: ${(inspected.format || book.format || '').toUpperCase()}`
-    ];
-
-    if (wIdx === 0) {
-      lines.push(
-        `Metadado título interno: ${inspected.metaTitle || ''}`,
-        `Metadado autor interno: ${inspected.metaAuthor || ''}`,
-        `Metadado assunto interno: ${inspected.metaSubject || ''}`,
-        `Metadado editora interno: ${inspected.metaPublisher || ''}`,
-        `Metadado data interno: ${inspected.metaDate || ''}`
-      );
-      if (inspected.metaDescription) {
-        lines.push(`Descrição interna: ${inspected.metaDescription}`);
-      }
-    } else {
-      const missingNow = listMissingCoreFields(acc);
-      lines.push(
-        '--- DADOS JÁ ENCONTRADOS NAS PÁGINAS ANTERIORES (mantenha se corretos e complete/corrija o que faltar) ---',
-        `Título parcial: ${acc.title || book.title || ''}`,
-        `Autor parcial: ${acc.author || '(faltando)'}`,
-        `Gênero parcial: ${acc.bookGenre || '(faltando)'}`,
-        `Assunto parcial: ${acc.subject || '(faltando)'}`,
-        `Editora parcial: ${acc.publisher || '(faltando)'}`,
-        `Ano parcial: ${acc.pubYear > 0 ? acc.pubYear : '(faltando)'}`,
-        `Campos prioritários ainda faltando: ${missingNow.join(', ') || 'revisão final'}`
-      );
-    }
-
-    if (waveText) {
-      lines.push('--- TEXTO DESTA FAIXA DE PÁGINAS ---');
-      lines.push(waveText);
-    } else if (waveImages.length) {
-      lines.push(`Analise as ${waveImages.length} imagens anexadas (páginas ${wave.startPage}–${endRead || wave.endPage}) procurando título oficial, autor, gênero, assunto, editora e ano (especialmente folha de rosto e ficha catalográfica).`);
-    }
-
-    const parts = [{ text: lines.join('\n') }];
-    for (const img of waveImages) {
-      if (img && img.data) {
-        parts.push({
-          inlineData: {
-            mimeType: img.mimeType || 'image/jpeg',
-            data: img.data
-          }
-        });
-      }
-    }
-
-    const aiRes = await callAiWave(parts, { modelId, signal });
-    lastModelId = aiRes.modelId || lastModelId;
-
-    const usage = aiRes.usageMetadata || {};
-    totalTokensUsed += Number(usage.totalTokenCount) ||
-      ((Number(usage.promptTokenCount) || 0) + (Number(usage.candidatesTokenCount) || 0));
-
-    const parsed = parseJsonFromAiReply(aiRes.text);
-    if (!parsed || typeof parsed !== 'object') {
-      if (!gotValidResponse && wIdx === waves.length - 1) {
-        throw new Error('A IA não retornou um JSON válido para este livro.');
-      }
-      if (!inspected.hasMorePages) break;
-      continue;
-    }
-
-    gotValidResponse = true;
-
-    const pTitle = cleanAiField(parsed.title, 220);
-    const pAuthor = cleanAiField(parsed.author, 180);
-    const pGenre = cleanAiMultiField(parsed.bookGenre, 140);
-    const pSubject = cleanAiMultiField(parsed.subject, 180);
-    const pPublisher = cleanAiField(parsed.publisher, 140);
-    const pYear = cleanAiYear(parsed.pubYear);
-    const pConf = cleanAiField(parsed.confidence, 20);
-    const pNote = cleanAiField(parsed.note, 160);
-
-    if (pTitle) acc.title = pTitle;
-    if (pAuthor) acc.author = pAuthor;
-    if (pGenre) acc.bookGenre = pGenre;
-    if (pSubject) acc.subject = pSubject;
-    if (pPublisher) acc.publisher = pPublisher;
-    if (pYear > 0) acc.pubYear = pYear;
-    if (pConf) acc.confidence = pConf;
-    if (pNote) acc.note = pNote;
-
-    // Parada antecipada: se encontrou todos os dados OU se a IA indicou que não precisa ler mais páginas
-    const allFound = hasAllCoreFields(acc);
-    const aiWantsMore = parsed.needMorePages === true;
-    const hasCoreWithoutPubYear = Boolean(acc.title && acc.author && acc.bookGenre && acc.subject && !aiWantsMore);
-
-    if (allFound || hasCoreWithoutPubYear || !inspected.hasMorePages) {
-      break;
-    }
-
-    if (wIdx < waves.length - 1 && !signal?.aborted) {
-      await sleep(WAVE_DELAY_MS, signal);
-    }
-  }
-
-  if (!gotValidResponse) {
-    throw new Error('A IA não conseguiu extrair metadados válidos deste documento.');
-  }
-
-  const finalTitle = acc.title || book.title || '';
-  const pageTag = pagesRead > 0 ? `Lido até pág. ${pagesRead}` : 'Metadados';
-  const metaAiNote = [
-    pageTag,
-    acc.confidence ? `Confiança: ${acc.confidence}` : '',
-    acc.note
-  ].filter(Boolean).join(' • ');
-
-  // Grava apenas os 6 campos permitidos (Título, Autor, Gênero, Assunto, Editora, Ano); Pessoal nunca é enviado
-  await updateLibraryBookMeta(book.id, {
-    title: finalTitle,
-    author: acc.author,
-    bookGenre: acc.bookGenre,
-    subject: acc.subject,
-    publisher: acc.publisher,
-    pubYear: acc.pubYear,
-    metaSource: 'ai',
-    metaAiNote
-  });
-
-  return {
-    modelId: lastModelId,
-    tokensUsed: totalTokensUsed,
-    pagesRead,
-    updated: {
-      title: finalTitle,
-      author: acc.author,
-      bookGenre: acc.bookGenre,
-      subject: acc.subject,
-      publisher: acc.publisher,
-      pubYear: acc.pubYear,
-      metaSource: 'ai',
-      metaAiNote
-    }
-  };
+  return '<span class="lib-src-badge lib-src-badge--pending">Pendente</span>';
 }
 
 export function closeLibraryAiOrganizerModal() {
@@ -450,22 +95,17 @@ export async function openLibraryAiOrganizerModal({
     totalMatched: 0,
     loadingList: false,
     listSeq: 0,
-    runningBatch: false,
     singleBusyId: 0,
-    abortController: null,
-    batchDone: 0,
-    batchTarget: 0,
-    batchOk: 0,
-    batchErrors: 0,
-    batchCurrentTitle: '',
-    batchStatusMsg: '',
-    sessionTokens: 0,
-    recentLogs: [],
+    singleSessionTokens: 0,
+    batch: getLibraryAiBatchState(),
     dirty: false
   };
 
   let destroyed = false;
   let searchTimer = null;
+  let lastBatchDone = state.batch.done;
+  let wasBatchRunning = state.batch.running;
+  let unsubBatch = null;
 
   const backdrop = document.createElement('div');
   backdrop.className = 'lib-dialog-backdrop lib-ai-backdrop';
@@ -489,9 +129,7 @@ export async function openLibraryAiOrganizerModal({
 
       <div class="lib-ai-body" id="lib-ai-body">
         <div class="lib-ai-stats-grid" id="lib-ai-stats"></div>
-
         <section class="lib-ai-panel" id="lib-ai-controls"></section>
-
         <div class="lib-ai-tabs-row" id="lib-ai-tabs"></div>
 
         <div class="lib-ai-filter-row">
@@ -530,30 +168,30 @@ export async function openLibraryAiOrganizerModal({
     if (subdialogHostEl) subdialogHostEl.innerHTML = '';
   }
 
-  function stopBatchIfRunning() {
-    if (state.abortController) {
-      try { state.abortController.abort(); } catch (err) {}
-      state.abortController = null;
+  function closeKeepingBackground() {
+    const runningNow = Boolean(state.batch && state.batch.running);
+    closeLibraryAiOrganizerModal();
+    if (runningNow) {
+      onToast('Organizador IA continua em segundo plano. Toque na estrela pulsante no topo para pausar ou parar.');
     }
-    state.runningBatch = false;
   }
 
   const onKeyDown = (ev) => {
-    if (ev.key === 'Escape') {
-      if (subdialogHostEl && subdialogHostEl.children.length) {
-        closeSubdialog();
-        return;
-      }
-      if (!state.runningBatch) {
-        closeLibraryAiOrganizerModal();
-      }
+    if (ev.key !== 'Escape') return;
+    if (subdialogHostEl && subdialogHostEl.children.length) {
+      closeSubdialog();
+      return;
     }
+    closeKeepingBackground();
   };
   window.addEventListener('keydown', onKeyDown);
 
   activeModalCleanup = () => {
     destroyed = true;
-    stopBatchIfRunning();
+    if (typeof unsubBatch === 'function') {
+      unsubBatch();
+      unsubBatch = null;
+    }
     window.removeEventListener('keydown', onKeyDown);
     if (searchTimer) {
       window.clearTimeout(searchTimer);
@@ -566,21 +204,13 @@ export async function openLibraryAiOrganizerModal({
   };
 
   backdrop.addEventListener('click', (ev) => {
-    if (ev.target === backdrop && !state.runningBatch) {
-      closeLibraryAiOrganizerModal();
-    }
+    if (ev.target === backdrop) closeKeepingBackground();
   });
 
-  backdrop.querySelector('#lib-ai-close')?.addEventListener('click', () => {
-    if (state.runningBatch) {
-      if (!window.confirm('Há uma varredura da IA em andamento. Deseja interromper e fechar?')) return;
-      stopBatchIfRunning();
-    }
-    closeLibraryAiOrganizerModal();
-  });
+  backdrop.querySelector('#lib-ai-close')?.addEventListener('click', closeKeepingBackground);
 
   // ==========================================================================
-  // RENDERIZAÇÃO DO RESUMO, CONTROLES DE LOTE E ABAS
+  // RENDERIZAÇÃO: ESTATÍSTICAS, CONTROLES DE LOTE/SEGUNDO PLANO E ABAS
   // ==========================================================================
 
   function renderStats() {
@@ -593,12 +223,19 @@ export async function openLibraryAiOrganizerModal({
     const humanCnt = Number(s.humanOrganizedCount) || 0;
     const pct = total > 0 ? Math.min(100, Math.round((organized / total) * 100)) : 0;
     const daily = getDailyUsageSnapshot();
+    const dual = getDualInstanceStatusSnapshot();
+    const sessionTok = (Number(state.batch.sessionTokens) || 0) + state.singleSessionTokens;
+    const instBadge = dual.activePrimary === 'pro'
+      ? `Instância Pro (US$ ${dual.proSpentUsd.toFixed(2)}/${dual.proBudgetUsd.toFixed(2)})`
+      : (dual.activePrimary === 'free'
+          ? (dual.isUsingFailoverToFree ? 'Free Tier (failover)' : 'Instância Free Tier')
+          : 'Sem chave IA');
 
     statsEl.innerHTML = `
       <div class="lib-ai-stat-card">
         <span class="lib-ai-stat-label">Faltam preencher</span>
         <strong class="lib-ai-stat-val">${formatNumber(pending)}</strong>
-        <span class="lib-ai-stat-sub">de ${formatNumber(total)} livros</span>
+        <span class="lib-ai-stat-sub">de ${formatNumber(total)} livros • ${escapeHtml(instBadge)}</span>
       </div>
       <div class="lib-ai-stat-card">
         <span class="lib-ai-stat-label">Organizados (${pct}%)</span>
@@ -613,7 +250,7 @@ export async function openLibraryAiOrganizerModal({
         <strong class="lib-ai-stat-val" style="font-size:12.4px;">
           Autor ${formatNumber(s.withAuthorCount || 0)} • Gên. ${formatNumber(s.withGenreCount || 0)} • Ass. ${formatNumber(s.withSubjectCount || 0)} • Ed. ${formatNumber(s.withPublisherCount || 0)} • Ano ${formatNumber(s.withYearCount || 0)}
         </strong>
-        <span class="lib-ai-stat-sub">Tokens hoje: ${formatNumber(daily.totalTokens || 0)}${state.sessionTokens > 0 ? ` • Sessão: ${formatNumber(state.sessionTokens)}` : ''}</span>
+        <span class="lib-ai-stat-sub">Tokens hoje: ${formatNumber(daily.totalTokens || 0)}${sessionTok > 0 ? ` • Lote: ${formatNumber(sessionTok)}` : ''}</span>
       </div>
     `;
   }
@@ -624,15 +261,18 @@ export async function openLibraryAiOrganizerModal({
     const s = state.summary || {};
     const pendingTotal = Number(s.pendingMetaCount) || 0;
     const presets = [5, 10, 20, 30, 50];
+    const b = state.batch || getLibraryAiBatchState();
+    const isRunning = Boolean(b.running);
+    const isPaused = Boolean(b.paused);
 
-    const batchProgressPct = state.batchTarget > 0
-      ? Math.min(100, Math.round((state.batchDone / state.batchTarget) * 100))
+    const progressPct = b.target > 0
+      ? Math.min(100, Math.round((b.done / b.target) * 100))
       : 0;
 
     controlsEl.innerHTML = `
       ${!hasKey ? `
         <div class="lib-ai-alert">
-          Nenhuma chave de API do Gemini configurada. Cadastre sua chave gratuita em <strong>Configurações → IA</strong> para usar a varredura automática. Você ainda pode editar manualmente abaixo (etiqueta <strong>Humano</strong>).
+          Nenhuma chave de API configurada. Cadastre sua chave Pro e/ou Free Tier em <strong>Configurações → IA</strong> para usar a varredura automática. Você ainda pode editar manualmente abaixo (etiqueta <strong>Humano</strong>).
         </div>
       ` : ''}
 
@@ -648,10 +288,10 @@ export async function openLibraryAiOrganizerModal({
               id="lib-ai-limit-inp"
               value="${state.batchLimit}"
               style="width:78px;min-height:32px;"
-              ${state.runningBatch ? 'disabled' : ''}
+              ${isRunning ? 'disabled' : ''}
             />
             ${presets.map((p) => `
-              <button type="button" class="lib-chip${state.batchLimit === p ? ' is-active' : ''}" data-ai-preset="${p}" ${state.runningBatch ? 'disabled' : ''}>${p}</button>
+              <button type="button" class="lib-chip${state.batchLimit === p ? ' is-active' : ''}" data-ai-preset="${p}" ${isRunning ? 'disabled' : ''}>${p}</button>
             `).join('')}
           </div>
         </div>
@@ -659,12 +299,12 @@ export async function openLibraryAiOrganizerModal({
         <div class="lib-field">
           <label class="lib-field-label" for="lib-ai-model-sel">Modelo IA e leitura progressiva (para antes se achar)</label>
           <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-            <select class="lib-ai-select" id="lib-ai-model-sel" style="flex:1 1 170px;" ${state.runningBatch ? 'disabled' : ''}>
+            <select class="lib-ai-select" id="lib-ai-model-sel" style="flex:1 1 170px;" ${isRunning ? 'disabled' : ''}>
               ${FREE_TIER_MODELS.map((m) => `
                 <option value="${escapeHtml(m.id)}"${state.modelId === m.id ? ' selected' : ''}>${escapeHtml(m.label)}</option>
               `).join('')}
             </select>
-            <select class="lib-ai-select" id="lib-ai-pages-sel" style="width:138px;" ${state.runningBatch ? 'disabled' : ''}>
+            <select class="lib-ai-select" id="lib-ai-pages-sel" style="width:138px;" ${isRunning ? 'disabled' : ''}>
               ${[2, 3, 4, 5, 6, 7].map((n) => `
                 <option value="${n}"${state.maxPages === n ? ' selected' : ''}>Até pág. ${n}</option>
               `).join('')}
@@ -675,12 +315,20 @@ export async function openLibraryAiOrganizerModal({
 
       <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:8px;">
         <span style="font-size:12.2px;color:var(--text-muted);line-height:1.4;">
-          A IA organiza <strong>Título, Autor, Gênero, Assunto, Editora e Ano</strong> (págs. 1–2 → 3–4 → 5–${state.maxPages}, parando antes se achar). A classificação <strong>Pessoal</strong> nunca é alterada pela IA.
+          A IA organiza <strong>Título, Autor, Gênero, Assunto, Editora e Ano</strong> (págs. 1–2 → 3–4 → 5–${state.maxPages}) em <strong>segundo plano</strong> com ritmo anti-429. A classificação <strong>Pessoal</strong> nunca é alterada.
         </span>
 
-        <div style="display:inline-flex;align-items:center;gap:6px;flex-shrink:0;">
-          ${state.runningBatch ? `
-            <button type="button" class="lib-btn lib-btn--danger" id="lib-ai-stop-btn">Parar varredura</button>
+        <div style="display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;flex-shrink:0;">
+          ${isRunning ? `
+            <button type="button" class="lib-btn lib-btn--soft" id="lib-ai-minimize-btn" title="Fecha esta janela e mantém a estrela da IA trabalhando no topo">
+              Continuar em 2º plano
+            </button>
+            ${isPaused ? `
+              <button type="button" class="lib-btn lib-btn--primary" id="lib-ai-resume-btn">Retomar</button>
+            ` : `
+              <button type="button" class="lib-btn" id="lib-ai-pause-btn">Pausar</button>
+            `}
+            <button type="button" class="lib-btn lib-btn--danger" id="lib-ai-stop-btn">Parar</button>
           ` : `
             <button
               type="button"
@@ -695,21 +343,23 @@ export async function openLibraryAiOrganizerModal({
         </div>
       </div>
 
-      ${(state.runningBatch || state.batchStatusMsg) ? `
+      ${(isRunning || b.statusMsg) ? `
         <div class="lib-ai-progress-box">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12.5px;">
-            <strong style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(state.batchStatusMsg || '')}</strong>
-            ${state.batchTarget > 0 ? `<span style="flex-shrink:0;">${state.batchDone}/${state.batchTarget} (${batchProgressPct}%)</span>` : ''}
+            <strong style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+              ${isRunning ? `[${b.activeInstance === 'pro' ? 'Pro' : 'Free'}] ` : ''}${escapeHtml(b.statusMsg || '')}
+            </strong>
+            ${b.target > 0 ? `<span style="flex-shrink:0;">${b.done}/${b.target} (${progressPct}%)</span>` : ''}
           </div>
-          ${state.batchTarget > 0 ? `
+          ${b.target > 0 ? `
             <div class="lib-shelf-progress-bar" style="height:5px;margin-top:6px;">
-              <div class="lib-shelf-progress-fill" style="width:${batchProgressPct}%;"></div>
+              <div class="lib-shelf-progress-fill" style="width:${progressPct}%;"></div>
             </div>
           ` : ''}
-          ${state.batchCurrentTitle ? `<div style="font-size:12px;color:var(--text-muted);margin-top:5px;">Atual: ${escapeHtml(state.batchCurrentTitle)}</div>` : ''}
-          ${state.recentLogs.length ? `
+          ${b.currentTitle ? `<div style="font-size:12px;color:var(--text-muted);margin-top:5px;">Atual: ${escapeHtml(b.currentTitle)}</div>` : ''}
+          ${b.recentLogs && b.recentLogs.length ? `
             <div class="lib-ai-log-strip">
-              ${state.recentLogs.slice(0, 4).map((lg) => `<div class="lib-ai-log-line${lg.err ? ' is-err' : ''}">${escapeHtml(lg.text)}</div>`).join('')}
+              ${b.recentLogs.slice(0, 4).map((lg) => `<div class="lib-ai-log-line${lg.err ? ' is-err' : ''}">${escapeHtml(lg.text)}</div>`).join('')}
             </div>
           ` : ''}
         </div>
@@ -743,12 +393,31 @@ export async function openLibraryAiOrganizerModal({
       renderControls();
     });
 
-    controlsEl.querySelector('#lib-ai-start-btn')?.addEventListener('click', runAiBatch);
+    controlsEl.querySelector('#lib-ai-start-btn')?.addEventListener('click', async () => {
+      if (!hasGeminiApiKey()) {
+        onToast('Configure sua chave em Configurações → IA antes de iniciar.');
+        return;
+      }
+      await startLibraryAiBatch({
+        limit: state.batchLimit,
+        maxPages: state.maxPages,
+        modelId: state.modelId,
+        personalFilter: state.personalFilter,
+        searchQuery: state.searchQuery
+      });
+    });
+
+    controlsEl.querySelector('#lib-ai-minimize-btn')?.addEventListener('click', closeKeepingBackground);
+    controlsEl.querySelector('#lib-ai-pause-btn')?.addEventListener('click', () => {
+      pauseLibraryAiBatch();
+      onToast('Varredura pausada. Você pode retomar aqui ou pelo ícone da IA no topo.');
+    });
+    controlsEl.querySelector('#lib-ai-resume-btn')?.addEventListener('click', () => {
+      resumeLibraryAiBatch();
+      onToast('Varredura retomada.');
+    });
     controlsEl.querySelector('#lib-ai-stop-btn')?.addEventListener('click', () => {
-      stopBatchIfRunning();
-      state.batchStatusMsg = `Varredura pausada (${state.batchOk} organizado(s), ${state.batchErrors} erro(s)).`;
-      state.batchCurrentTitle = '';
-      renderControls();
+      stopLibraryAiBatch();
       refreshOrganizer({ keepScroll: true });
     });
   }
@@ -790,20 +459,6 @@ export async function openLibraryAiOrganizerModal({
     ].join('');
   }
 
-  // ==========================================================================
-  // LISTA DE LIVROS (COM ETIQUETAS DISCRETAS "IA" E "HUMANO" SOMENTE AQUI)
-  // ==========================================================================
-
-  function renderOriginBadge(metaSource) {
-    if (metaSource === 'ai') {
-      return '<span class="lib-src-badge lib-src-badge--ai" title="Organizado pela IA — revise e confirme se estiver correto">IA</span>';
-    }
-    if (metaSource === 'human') {
-      return '<span class="lib-src-badge lib-src-badge--human" title="Organizado ou conferido manualmente por você">Humano</span>';
-    }
-    return '<span class="lib-src-badge lib-src-badge--pending">Pendente</span>';
-  }
-
   function renderList({ preserveScrollTop = null } = {}) {
     if (!listEl) return;
 
@@ -819,6 +474,7 @@ export async function openLibraryAiOrganizerModal({
     }
 
     const hasKey = hasGeminiApiKey();
+    const batchRunning = Boolean(state.batch && state.batch.running);
 
     const rowsHtml = state.books.map((b, idx) => {
       const isBusy = state.singleBusyId === b.id;
@@ -847,14 +503,14 @@ export async function openLibraryAiOrganizerModal({
 
           <div class="lib-ai-row-actions">
             ${b.metaSource === 'ai' ? `
-              <button type="button" class="lib-btn lib-btn--sm lib-btn--soft" data-ai-confirm-idx="${idx}" ${state.runningBatch || isBusy ? 'disabled' : ''} title="Confirmar que os dados estão corretos (marca como Humano)">
+              <button type="button" class="lib-btn lib-btn--sm lib-btn--soft" data-ai-confirm-idx="${idx}" ${batchRunning || isBusy ? 'disabled' : ''} title="Confirmar que os dados estão corretos (marca como Humano)">
                 &#10003; Confirmar
               </button>
             ` : ''}
-            <button type="button" class="lib-btn lib-btn--sm" data-ai-run-one-idx="${idx}" ${(!hasKey || state.runningBatch || isBusy) ? 'disabled' : ''} title="Ler metadados e páginas iniciais (até pág. ${state.maxPages}) com a IA">
+            <button type="button" class="lib-btn lib-btn--sm" data-ai-run-one-idx="${idx}" ${(!hasKey || batchRunning || isBusy) ? 'disabled' : ''} title="Ler metadados e páginas iniciais (até pág. ${state.maxPages}) com a IA">
               ${isBusy ? 'Lendo...' : (b.metaSource ? 'Reanalisar IA' : 'Analisar IA')}
             </button>
-            <button type="button" class="lib-btn lib-btn--sm" data-ai-edit-idx="${idx}" ${state.runningBatch || isBusy ? 'disabled' : ''}>
+            <button type="button" class="lib-btn lib-btn--sm" data-ai-edit-idx="${idx}" ${batchRunning || isBusy ? 'disabled' : ''}>
               Editar
             </button>
             ${typeof onOpenBook === 'function' ? `
@@ -885,7 +541,7 @@ export async function openLibraryAiOrganizerModal({
   }
 
   // ==========================================================================
-  // CONSULTA DE DADOS E EXECUÇÃO DO LOTE DA IA
+  // CONSULTAS E SINCRONIA AO VIVO COM O MOTOR DE SEGUNDO PLANO
   // ==========================================================================
 
   async function loadList({ append = false, resetScroll = false } = {}) {
@@ -937,131 +593,10 @@ export async function openLibraryAiOrganizerModal({
     }
   }
 
-  function pushBatchLog(text, err = false) {
-    state.recentLogs = [{ text, err }, ...state.recentLogs].slice(0, 8);
-  }
-
-  async function runAiBatch() {
-    if (state.runningBatch) return;
-    if (!hasGeminiApiKey()) {
-      onToast('Configure sua chave da API do Gemini antes de iniciar.');
-      return;
-    }
-
-    const limit = Math.max(1, Math.min(100, Number(state.batchLimit) || 10));
-    state.runningBatch = true;
-    state.abortController = new AbortController();
-    const signal = state.abortController.signal;
-
-    state.batchDone = 0;
-    state.batchTarget = 0;
-    state.batchOk = 0;
-    state.batchErrors = 0;
-    state.batchCurrentTitle = '';
-    state.batchStatusMsg = 'Selecionando livros pendentes...';
-    state.recentLogs = [];
-    renderControls();
-
-    try {
-      const queueRes = await queryLibraryBooks({
-        tab: 'all',
-        categoryPath: state.personalFilter,
-        includeSubgroups: true,
-        query: state.searchQuery,
-        sortBy: 'pending_priority',
-        metaStatus: 'pending',
-        limit,
-        offset: 0
-      });
-
-      const queue = Array.isArray(queueRes && queueRes.items) ? queueRes.items : [];
-      if (!queue.length) {
-        state.runningBatch = false;
-        state.batchStatusMsg = 'Nenhum livro pendente encontrado para este filtro.';
-        renderControls();
-        return;
-      }
-
-      state.batchTarget = queue.length;
-
-      for (let i = 0; i < queue.length; i++) {
-        if (destroyed || signal.aborted) break;
-        const book = queue[i];
-        state.batchCurrentTitle = book.title || book.fileName || '';
-        state.batchStatusMsg = `Analisando livro ${i + 1} de ${queue.length}...`;
-        renderControls();
-
-        try {
-          const r = await analyzeSingleBookWithAi(book, {
-            modelId: state.modelId,
-            maxPages: state.maxPages,
-            signal,
-            onWaveStatus: (waveMsg) => {
-              if (destroyed || signal.aborted) return;
-              state.batchStatusMsg = `Livro ${i + 1}/${queue.length} • ${waveMsg}`;
-              renderControls();
-            }
-          });
-          state.batchOk++;
-          state.sessionTokens += Number(r.tokensUsed) || 0;
-          state.dirty = true;
-
-          const resumo = [
-            r.pagesRead > 0 ? `pág. ${r.pagesRead}` : '',
-            r.updated.author ? r.updated.author : '',
-            r.updated.bookGenre ? r.updated.bookGenre : '',
-            r.updated.publisher ? r.updated.publisher : '',
-            r.updated.pubYear > 0 ? String(r.updated.pubYear) : ''
-          ].filter(Boolean).join(' • ') || 'Revisado pela IA';
-          pushBatchLog(`✓ ${r.updated.title || book.title}: ${resumo}`, false);
-        } catch (err) {
-          if (err && err.code === 'ABORTED') break;
-          state.batchErrors++;
-          const msg = (err && err.message) || 'Falha ao analisar livro.';
-          pushBatchLog(`✗ ${book.title}: ${msg}`, true);
-
-          if (err && (err.code === 'NO_API_KEY' || err.status === 400 || err.status === 403)) {
-            state.batchStatusMsg = `Interrompido: ${msg}`;
-            break;
-          }
-        }
-
-        state.batchDone = i + 1;
-        state.summary = await getLibrarySummary({ force: true }).catch(() => state.summary);
-        renderStats();
-        renderControls();
-        renderTabs();
-
-        if (i < queue.length - 1 && !signal.aborted && !destroyed) {
-          await sleep(BATCH_DELAY_MS, signal);
-        }
-      }
-
-      if (!destroyed) {
-        if (signal.aborted) {
-          state.batchStatusMsg = `Pausado em ${state.batchDone}/${state.batchTarget} (${state.batchOk} organizado(s)).`;
-        } else {
-          state.batchStatusMsg = `Lote concluído: ${state.batchOk} organizado(s), ${state.batchErrors} erro(s).`;
-        }
-      }
-    } catch (err) {
-      if (!destroyed) {
-        state.batchStatusMsg = `Erro no lote: ${(err && err.message) || 'Falha inesperada.'}`;
-      }
-    } finally {
-      state.runningBatch = false;
-      state.abortController = null;
-      state.batchCurrentTitle = '';
-      if (!destroyed) {
-        await refreshOrganizer({ keepScroll: true });
-      }
-    }
-  }
-
   async function runSingleBookAi(book) {
-    if (!book || state.runningBatch || state.singleBusyId) return;
+    if (!book || (state.batch && state.batch.running) || state.singleBusyId) return;
     if (!hasGeminiApiKey()) {
-      onToast('Configure sua chave da API do Gemini antes de usar a IA.');
+      onToast('Configure sua chave em Configurações → IA antes de usar a IA.');
       return;
     }
 
@@ -1072,9 +607,10 @@ export async function openLibraryAiOrganizerModal({
         modelId: state.modelId,
         maxPages: state.maxPages
       });
-      state.sessionTokens += Number(r.tokensUsed) || 0;
+      state.singleSessionTokens += Number(r.tokensUsed) || 0;
       state.dirty = true;
-      onToast(`Organizado pela IA (até pág. ${r.pagesRead || 1}): ${r.updated.author || r.updated.title}`);
+      const instTag = r.instance === 'pro' ? 'Pro' : 'Free';
+      onToast(`Organizado [${instTag}] (até pág. ${r.pagesRead || 1}): ${r.updated.author || r.updated.title}`);
     } catch (err) {
       onToast((err && err.message) || 'Falha ao analisar este livro com a IA.');
     } finally {
@@ -1085,117 +621,34 @@ export async function openLibraryAiOrganizerModal({
     }
   }
 
-  // ==========================================================================
-  // EDIÇÃO MANUAL (GRAVA ETIQUETA "HUMANO" — ÚNICA QUE PODE EDITAR PESSOAL)
-  // ==========================================================================
+  unsubBatch = subscribeLibraryAiBatch((nextBatch) => {
+    if (destroyed) return;
+    const prevRunning = wasBatchRunning;
+    const doneAdvanced = nextBatch.done !== lastBatchDone;
+    state.batch = nextBatch;
+    lastBatchDone = nextBatch.done;
+    wasBatchRunning = Boolean(nextBatch.running);
 
-  function openManualReviewDialog(book) {
-    if (!subdialogHostEl || !book) return;
-    const allPersonal = (state.summary && Array.isArray(state.summary.groups)) ? state.summary.groups : [];
-
-    subdialogHostEl.innerHTML = `
-      <div class="lib-dialog-backdrop" id="lib-ai-sub-bg" style="z-index:1560;">
-        <div class="lib-dialog-sheet" style="max-width:520px;">
-          <div class="lib-dialog-head">
-            <h3 class="lib-dialog-title">Revisar / Editar (Marca como Humano)</h3>
-            <button type="button" class="lib-btn lib-btn--icon lib-btn--sm" id="lib-ai-sub-close" aria-label="Fechar">
-              ${renderUiIcon('close', { size: 15 })}
-            </button>
-          </div>
-          <form class="lib-dialog-body" id="lib-ai-edit-form">
-            <div class="lib-field">
-              <label class="lib-field-label" for="lib-ae-title">Título</label>
-              <input type="text" class="lib-search-input" id="lib-ae-title" value="${escapeHtml(book.title || '')}" />
-            </div>
-
-            <div class="lib-field">
-              <label class="lib-field-label" for="lib-ae-author">Autor</label>
-              <input type="text" class="lib-search-input" id="lib-ae-author" value="${escapeHtml(book.author || '')}" placeholder="Ex.: Alister McGrath" />
-            </div>
-
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-              <div class="lib-field">
-                <label class="lib-field-label" for="lib-ae-genre">Gênero</label>
-                <input type="text" class="lib-search-input" id="lib-ae-genre" value="${escapeHtml(book.bookGenre || '')}" placeholder="Ex.: Teologia Sistemática" />
-              </div>
-              <div class="lib-field">
-                <label class="lib-field-label" for="lib-ae-subject">Assunto</label>
-                <input type="text" class="lib-search-input" id="lib-ae-subject" value="${escapeHtml(book.subject || '')}" placeholder="Ex.: Cristologia; Graça" />
-              </div>
-            </div>
-
-            <div style="display:grid;grid-template-columns:1fr 110px;gap:8px;">
-              <div class="lib-field">
-                <label class="lib-field-label" for="lib-ae-pub">Editora</label>
-                <input type="text" class="lib-search-input" id="lib-ae-pub" value="${escapeHtml(book.publisher || '')}" placeholder="Ex.: Vida Nova" />
-              </div>
-              <div class="lib-field">
-                <label class="lib-field-label" for="lib-ae-year">Ano</label>
-                <input type="number" min="0" max="2100" class="lib-search-input" id="lib-ae-year" value="${Number(book.pubYear) > 0 ? Number(book.pubYear) : ''}" placeholder="Ex.: 2021" />
-              </div>
-            </div>
-
-            <div class="lib-field">
-              <label class="lib-field-label" for="lib-ae-personal">Pessoal (exclusivo seu — a IA não altera)</label>
-              <input type="text" class="lib-search-input" id="lib-ae-personal" list="lib-ae-personal-list" value="${escapeHtml(book.categoryPath || '')}" placeholder="Ex.: Apologética/Alister McGrath" />
-              <datalist id="lib-ae-personal-list">
-                ${allPersonal.map((g) => `<option value="${escapeHtml(g.path)}"></option>`).join('')}
-              </datalist>
-            </div>
-
-            <div class="lib-toolbar-row" style="justify-content:space-between;border-top:1px solid var(--border);padding-top:10px;">
-              ${book.metaSource ? '<button type="button" class="lib-btn lib-btn--sm" id="lib-ae-reset-pending">Voltar p/ pendente</button>' : '<span></span>'}
-              <div style="display:inline-flex;gap:6px;">
-                <button type="button" class="lib-btn" id="lib-ae-cancel">Cancelar</button>
-                <button type="submit" class="lib-btn lib-btn--primary">Salvar (Humano)</button>
-              </div>
-            </div>
-          </form>
-        </div>
-      </div>
-    `;
-
-    subdialogHostEl.querySelector('#lib-ai-sub-bg')?.addEventListener('click', (ev) => {
-      if (ev.target.id === 'lib-ai-sub-bg') closeSubdialog();
-    });
-    subdialogHostEl.querySelector('#lib-ai-sub-close')?.addEventListener('click', closeSubdialog);
-    subdialogHostEl.querySelector('#lib-ae-cancel')?.addEventListener('click', closeSubdialog);
-
-    subdialogHostEl.querySelector('#lib-ae-reset-pending')?.addEventListener('click', async () => {
-      await updateLibraryBookMeta(book.id, { metaSource: '', metaAiNote: '' });
+    if (doneAdvanced && nextBatch.done > 0) {
       state.dirty = true;
-      closeSubdialog();
-      onToast('Livro devolvido para a fila de pendentes.');
-      await refreshOrganizer({ keepScroll: true });
-    });
+      getLibrarySummary({ force: true })
+        .then((sum) => {
+          if (destroyed) return;
+          state.summary = sum;
+          renderStats();
+          renderTabs();
+        })
+        .catch(() => {});
+    }
 
-    subdialogHostEl.querySelector('#lib-ai-edit-form')?.addEventListener('submit', async (ev) => {
-      ev.preventDefault();
-      const title = (subdialogHostEl.querySelector('#lib-ae-title')?.value || '').trim();
-      const author = (subdialogHostEl.querySelector('#lib-ae-author')?.value || '').trim();
-      const bookGenre = (subdialogHostEl.querySelector('#lib-ae-genre')?.value || '').trim();
-      const subject = (subdialogHostEl.querySelector('#lib-ae-subject')?.value || '').trim();
-      const publisher = (subdialogHostEl.querySelector('#lib-ae-pub')?.value || '').trim();
-      const pubYear = Number(subdialogHostEl.querySelector('#lib-ae-year')?.value) || 0;
-      const categoryPath = (subdialogHostEl.querySelector('#lib-ae-personal')?.value || '').trim();
+    renderControls();
 
-      await updateLibraryBookMeta(book.id, {
-        title: title || book.title,
-        author,
-        bookGenre,
-        subject,
-        publisher,
-        pubYear,
-        categoryPath,
-        metaSource: 'human',
-        metaAiNote: ''
-      });
-      state.dirty = true;
-      closeSubdialog();
-      onToast('Salvo e marcado como organizado por Humano.');
-      await refreshOrganizer({ keepScroll: true });
-    });
-  }
+    if (prevRunning && !nextBatch.running) {
+      refreshOrganizer({ keepScroll: true });
+    } else if (prevRunning !== Boolean(nextBatch.running)) {
+      renderList({ preserveScrollTop: listEl ? listEl.scrollTop : 0 });
+    }
+  });
 
   // ==========================================================================
   // EVENTOS DA LISTA E FILTROS
@@ -1240,7 +693,18 @@ export async function openLibraryAiOrganizerModal({
     if (editBtn) {
       const idx = Number(editBtn.getAttribute('data-ai-edit-idx'));
       const b = state.books[idx];
-      if (b) openManualReviewDialog(b);
+      if (b) {
+        openLibraryManualReviewDialog({
+          hostEl: subdialogHostEl,
+          book: b,
+          allPersonalGroups: (state.summary && state.summary.groups) || [],
+          onToast,
+          onSaved: async () => {
+            state.dirty = true;
+            await refreshOrganizer({ keepScroll: true });
+          }
+        });
+      }
       return;
     }
 
@@ -1249,7 +713,7 @@ export async function openLibraryAiOrganizerModal({
       const idx = Number(openBtn.getAttribute('data-ai-open-idx'));
       const b = state.books[idx];
       if (b && typeof onOpenBook === 'function') {
-        closeLibraryAiOrganizerModal();
+        closeKeepingBackground();
         onOpenBook(b);
       }
       return;
