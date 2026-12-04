@@ -124,20 +124,24 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
   },
   {
     id: 'library',
-    title: '5. Biblioteca (Estante, OCR Off-line, Organizador IA e Leitor)',
+    title: '5. Biblioteca (Estante, Leitor v6, OCR Off-line e Organizador IA)',
     category: 'Leitura',
-    summary: 'Gerenciador e leitor nativo em modo somente leitura para grandes acervos de livros no aparelho e cartão SD, com classificação Pessoal protegida, motor off-line de OCR/divisão temporária de PDFs, Organizador IA em segundo plano e backup local.',
+    summary: 'Gerenciador e leitor nativo em modo somente leitura para grandes acervos de livros no aparelho e cartão SD, com classificação Pessoal protegida, Sumário Completo e Marcações separadas no leitor, motor off-line de OCR/divisão temporária de PDFs, busca enriquecida FTS e backup local.',
     items: [
       {
         name: 'Estante Limpa, Ações Rápidas e Leitor Integrado',
-        desc: 'Exibe seu acervo nos modos Estante (2 colunas), Grade de capas ou Lista compacta, com miniaturas carregadas sob demanda, botão flutuante para retomar o último livro aberto e botões rápidos de Pin (fixar no topo) e Estrela ★ (Favoritos) direto em cada obra. O leitor integrado suporta PDF (PdfRenderer nativo com zoom e modos Original, Sépia e Noturno) e EPUB (sumário, busca interna, fonte, espaçamento e alinhamento), sem alterar os arquivos originais.'
+        desc: 'Exibe seu acervo nos modos Estante (2 colunas), Grade de capas ou Lista compacta, com miniaturas carregadas sob demanda, botão flutuante para retomar o último livro aberto e botões rápidos de Pin (fixar no topo) e Estrela ★ (Favoritos) direto em cada obra. O leitor integrado suporta PDF (PdfRenderer nativo com zoom e modos Original, Sépia e Noturno) e EPUB (busca interna, fonte, espaçamento e alinhamento), sem alterar os arquivos originais.'
+      },
+      {
+        name: 'Dois Painéis Separados no Leitor: Capítulos / Sumário e Marcações (v6)',
+        desc: 'Tanto em PDF quanto em EPUB, a barra do leitor traz dois botões adjacentes independentes: (1) Capítulos / Sumário — sincroniza automaticamente o sumário embutido do PDF (Outline) ou do EPUB, destaca o capítulo atual, filtra por título e permite adicionar/remover divisões manualmente; (2) Marcações — painel separado para marcar páginas ou capítulos com cores (Estudo, Sermão, Dúvida, Citação), escrever anotações pessoais, filtrar por cor ou tipo (Minhas / Destaques IA) e saltar direto ao trecho marcado.'
       },
       {
         name: 'Motor Nativo de Texto Digital, OCR Local Off-line e Divisão Temporária de PDFs',
         desc: 'O aplicativo possui motor nativo 100% off-line e somente leitura que extrai texto digital de PDFs em segundos (PdfBox-Android), aciona automaticamente reconhecimento óptico de texto off-line (ML Kit OCR v2 Latin) nas páginas escaneadas/imagem, lê o sumário nativo (Outline) e calcula o tamanho ideal para dividir livros extensos em partes temporárias na pasta de cache privada (apagadas automaticamente após o uso, mantendo o arquivo original intacto) com suporte a Pausar, Retomar e Parar.'
       },
       {
-        name: 'Menu Suspenso de Navegação (Taxonomia v5)',
+        name: 'Menu Suspenso de Navegação (Taxonomia v6)',
         desc: 'Organiza o acervo em duas colunas por: Todos os livros, Favoritos ★ (apenas obras marcadas com estrela), Pessoal (árvore hierárquica própria com grupos/subgrupos e alternância global Subgrupos: Ocultos / Visíveis), Por título (índice A–Z e busca instantânea), Por autor, Gênero, Assunto, Editora, Por ano, Pasta e Avaliações.'
       },
       {
@@ -154,7 +158,7 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
       },
       {
         name: 'Backup no Celular e Pastas (Menu ⋮)',
-        desc: 'Permite salvar cópia integral do catálogo da Biblioteca em arquivo .eblib no próprio aparelho (padrão Documents/EstudoBiblico/Backups ou qualquer pasta escolhida) preservando livros, Pessoal, estrelas, pins, metadados, etiquetas do Organizador IA e progresso de leitura, além de restaurar backups salvos, escanear novas pastas ou adicionar livros individuais.'
+        desc: 'Permite salvar cópia integral do catálogo da Biblioteca em arquivo .eblib no próprio aparelho (padrão Documents/EstudoBiblico/Backups ou qualquer pasta escolhida) preservando livros, Pessoal, estrelas, pins, metadados, sumários, marcações pessoais, enriquecimento FTS e progresso de leitura, além de restaurar backups salvos, escanear novas pastas ou adicionar livros individuais.'
       }
     ]
   },
@@ -350,7 +354,7 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
     id: 'gemini_studio',
     title: '13. IA (Chat de Pesquisa, Notebook e Duas Instâncias)',
     category: 'Inteligência Artificial',
-    summary: 'Central de inteligência artificial com arquitetura de duas instâncias simultâneas (Instância Pro com créditos de US$ 10/mês + Instância Free Tier com failover automático), reunindo o Chat de pesquisa bíblica profunda e a aba Notebook.',
+    summary: 'Central de inteligência artificial com arquitetura de duas instâncias simultâneas (Instância Pro com créditos de US$ 10/mês + Instância Free Tier com failover automático), reunindo o Chat de pesquisa bíblica profunda (14 ferramentas) e a aba Notebook.',
     items: [
       {
         name: 'Duas Instâncias Simultâneas (Pro + Free Tier com Failover Automático)',
@@ -361,8 +365,8 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
         desc: 'Permite escolher entre Auto, Forte (gemini-4-hydrogen), Médio (gemini-3.8-flash) e Simples (gemini-3.5-flash-lite). Se um modelo atingir o limite temporário (429), a cascata automática alterna para o próximo modelo disponível.'
       },
       {
-        name: 'Chat de Pesquisa (3 Modos e 13 Ferramentas)',
-        desc: 'Alterna entre Pesquisa (análise exegética autônoma consultando suas fontes em paralelo), Socrático (tutor indutivo que conduz por perguntas antes de liberar os comentários) e Documentário (roteiro histórico-geográfico integrando mapa, fotos aéreas de 1925 e cronologia mundial). Lê literalmente suas Bíblias (com Strong), Comentários, Dicionários, Pessoas, Cronologia, Referências Cruzadas, Estúdio Visual, Profecias Payne, Mapas/GPS, Fotos Aéreas 1925 e Wikipedia aberta, com widgets visuais, voz, imagem, histórico e exportação .md.'
+        name: 'Chat de Pesquisa (3 Modos e 14 Ferramentas — incl. Indicação de Livros da Biblioteca)',
+        desc: 'Alterna entre Pesquisa (análise exegética autônoma consultando suas fontes em paralelo), Socrático (tutor indutivo que conduz por perguntas antes de liberar os comentários) e Documentário (roteiro histórico-geográfico integrando mapa, fotos aéreas de 1925 e cronologia mundial). Lê literalmente suas Bíblias (com Strong), Comentários, Dicionários, Pessoas, Cronologia, Referências Cruzadas, Estúdio Visual, Profecias Payne, Mapas/GPS, Fotos Aéreas 1925, Wikipedia aberta e agora também consulta a sua Biblioteca local enriquecida (FTS, tags, escopo bíblico, profundidade, tradição e sumário) para indicar obras e capítulos exatos que você já possui no aparelho.'
       },
       {
         name: 'Aba Notebook — Cadernos com Fontes do Acervo Local',
