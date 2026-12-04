@@ -169,12 +169,12 @@ const SCREEN_GUIDE_MAP = Object.freeze({
   },
   settings: {
     name: 'Configurações',
-    whatItDoes: 'Central de ajustes gerais do aplicativo, organizada em 6 abas: Leitura, Fontes, Prioridades, IA Gemini, Dados & Offline e Sistema.',
+    whatItDoes: 'Central de ajustes gerais do aplicativo, organizada em 7 abas: Leitura, Fontes, Prioridades, IA, Dados & Offline, Sistema e Manual.',
     offers: [
       'Aba Leitura: tema visual (Papel, Claro, Sépia, Noturno), tamanho/família da fonte, espaçamento, justificação, exibição de Strong/Morfologia/Lema/Transliteração/Glosa/Notas, ficha do livro e selos nos versículos.',
       'Aba Fontes: permissão de arquivos do Android, adição/remoção em lista branca somente leitura de Bíblias (.bbl), Comentários (.cmt), Dicionários (.dct), banco de Pessoas (peopledata) e pasta de Mapas/Fotos (.bok), além de reindexação de busca.',
       'Aba Prioridades: escolha do dicionário Principal e Secundário para cada categoria (Strong Hebraico, Grego, Morfologia, Pessoas, Geral etc.) ao tocar na Bíblia.',
-      'Aba IA Gemini: cadastro local da chave gratuita do Google AI Studio, teste de conexão, monitoramento de consumo diário gratuito e limpeza de estudos salvos.',
+      'Aba IA: cadastro local da chave gratuita do Google AI Studio, teste de conexão, monitoramento de consumo diário gratuito e limpeza de estudos salvos.',
       'Aba Dados & Offline: controle e limpeza do cache offline de mapas/fotos aéreas, limpeza de históricos de pesquisa e restauração da memória de telas.',
       'Aba Sistema: versão instalada, histórico do que mudou em cada compilação, resumo dos bancos embutidos e logs de diagnóstico com verificação automática.'
     ],
@@ -186,7 +186,7 @@ const SCREEN_GUIDE_MAP = Object.freeze({
       reading: 'Aba Leitura: controla aparência (Papel, Claro, Sépia, Noturno), tipografia (tamanho 14–32px, Serifa/Sem serifa, espaçamento, justificação), camadas lexicais empilhadas sob as palavras (Strong, Morfologia, Lema, Transliteração, Glosa, outros códigos e notas de rodapé), ordenação dos módulos e exibição da ficha do livro e selos nos versículos.',
       sources: 'Aba Fontes: gerencia permissões de leitura do Android, lista branca somente leitura de pastas/arquivos (.bbl, .cmt, .dct, peopledata), pasta de mapas/fotos (.bok.mybible), reverificação de fontes e reindexação rápida da busca.',
       priorities: 'Aba Prioridades: define o dicionário Principal e o Secundário para cada categoria de consulta ao tocar em palavras ou códigos na Bíblia (com fallback automático para outros módulos compatíveis).',
-      gemini: 'Aba IA Gemini: guarda localmente sua chave gratuita do Google AI Studio (Free Tier), testa a conexão com o modelo leve, acompanha o consumo diário aproximado de requisições/tokens e limpa conversas salvas da IA.',
+      gemini: 'Aba IA: guarda localmente sua chave gratuita do Google AI Studio (Free Tier), testa a conexão com o modelo leve, acompanha o consumo diário aproximado de requisições/tokens e limpa conversas salvas da IA.',
       data: 'Aba Dados & Offline: mostra o espaço usado pelos pacotes geográficos offline e fotos aéreas de 1925 em cache, permite limpar esse cache, limpar históricos da Pesquisa Unificada e restaurar a memória de telas sem apagar fontes nem chave de API.',
       system: 'Aba Sistema: mostra a versão/compilação instalada, histórico de mudanças, contagem dos bancos embutidos e registro de logs de diagnóstico (copiar, verificar erros já resolvidos e limpar).'
     }
