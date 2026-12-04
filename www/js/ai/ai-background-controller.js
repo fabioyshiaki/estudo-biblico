@@ -1,17 +1,25 @@
 /**
- * Controlador global de tarefas de IA em segundo plano.
+ * Controlador global de tarefas de IA em segundo plano (Fase 0 + Fase 4 Nativa).
  * - Gerencia ciclo de vida: idle | running | cooldown | paused | stopping
+ * - Sincroniza automaticamente com o Android Foreground Service (`ai-background-native.js`)
+ *   para manter a tarefa rodando mesmo com a tela desligada e responder aos botões
+ *   Pausar / Retomar / Parar diretamente da barra de notificações do Android.
  * - Anima o ícone da estrela da IA na barra superior (#btn-ai-quick-top)
  *   com brilho pulsante enquanto trabalha (dourado = Pro, verde = Free,
  *   pulso lento = espera de cota/RPM, ponto âmbar = pausado).
  * - Intercepta automaticamente o toque em #btn-ai-quick-top SOMENTE quando
  *   há tarefa ativa ou pausada, abrindo o painel Pausar / Retomar / Parar
  *   com atalho de 1 toque para abrir o Assistente IA Global normalmente.
- * - Expõe `waitIfPaused` e `sleepWithControls` para liberar CPU imediatamente ao pausar.
  */
 
 import { eventBus, EVENTS } from '../core/events.js';
 import { renderUiIcon } from '../ui/ui-icons.js';
+import {
+  bindNativeBackgroundControlListener,
+  startNativeBackgroundService,
+  updateNativeBackgroundService,
+  stopNativeBackgroundService
+} from './ai-background-native.js';
 
 const ICON_PAUSE_SVG =
   '<svg class="ui-ic" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" stroke="none" aria-hidden="true">' +
@@ -76,6 +84,26 @@ function emitToast(msg, onToast = null) {
   }
 }
 
+function ensureNativeControlBridge() {
+  bindNativeBackgroundControlListener({
+    onPause: () => {
+      if (pauseBackgroundTask()) {
+        emitToast('Tarefa da IA pausada pela notificação.');
+      }
+    },
+    onResume: () => {
+      if (resumeBackgroundTask()) {
+        emitToast('Tarefa da IA retomada pela notificação.');
+      }
+    },
+    onStop: () => {
+      if (stopBackgroundTask()) {
+        emitToast('Tarefa da IA interrompida pela notificação.');
+      }
+    }
+  });
+}
+
 function installTopbarClickHook() {
   if (topbarHookInstalled || typeof document === 'undefined') return;
   topbarHookInstalled = true;
@@ -112,6 +140,7 @@ function installTopbarClickHook() {
 export function ensureBackgroundIndicatorStyles() {
   if (typeof document === 'undefined') return;
   installTopbarClickHook();
+  ensureNativeControlBridge();
   if (document.getElementById('ai-bg-indicator-styles')) return;
 
   const style = document.createElement('style');
@@ -478,8 +507,11 @@ export function syncTopbarAiButton() {
   btn.setAttribute('aria-label', tip);
 }
 
-function notifyListeners() {
+function notifyListeners({ forceNative = false } = {}) {
   syncTopbarAiButton();
+  if (activeTask) {
+    updateNativeBackgroundService(activeTask, { force: forceNative });
+  }
   const snap = getBackgroundSnapshot();
   for (const fn of listeners) {
     try {
@@ -513,7 +545,7 @@ export function pauseBackgroundTask() {
   if (typeof activeTask.onPause === 'function') {
     try { activeTask.onPause(); } catch (err) { /* noop */ }
   }
-  notifyListeners();
+  notifyListeners({ forceNative: true });
   return true;
 }
 
@@ -527,7 +559,7 @@ export function resumeBackgroundTask() {
   if (typeof activeTask.onResume === 'function') {
     try { activeTask.onResume(); } catch (err) { /* noop */ }
   }
-  notifyListeners();
+  notifyListeners({ forceNative: true });
   return true;
 }
 
@@ -556,6 +588,7 @@ export function stopBackgroundTask() {
     finishedAt: Date.now()
   };
   activeTask = null;
+  stopNativeBackgroundService();
   notifyListeners();
   return true;
 }
@@ -603,6 +636,7 @@ export function startBackgroundTask({
     onStop
   };
 
+  startNativeBackgroundService(activeTask);
   notifyListeners();
 
   const isCurrent = () => Boolean(activeTask && activeTask.id === id);
@@ -643,7 +677,7 @@ export function startBackgroundTask({
       activeTask.status = 'cooldown';
       activeTask.cooldownUntil = Date.now() + waitMs;
       activeTask.cooldownReason = cooldownReason;
-      notifyListeners();
+      notifyListeners({ forceNative: true });
     }
 
     await new Promise((resolve, reject) => {
@@ -679,7 +713,7 @@ export function startBackgroundTask({
       if (activeTask.status === 'cooldown') {
         activeTask.status = 'running';
       }
-      notifyListeners();
+      notifyListeners({ forceNative: true });
     }
     await waitIfPaused(externalSignal);
   };
@@ -714,6 +748,7 @@ export function startBackgroundTask({
       };
       activeTask = null;
       flushPauseResolvers(false);
+      stopNativeBackgroundService();
       notifyListeners();
     },
     fail(errMsg = '') {
@@ -728,6 +763,7 @@ export function startBackgroundTask({
       };
       activeTask = null;
       flushPauseResolvers(true);
+      stopNativeBackgroundService();
       notifyListeners();
     }
   };
@@ -864,7 +900,7 @@ export function openAiBackgroundControlSheet({
     backdrop.querySelector('#ai-bg-close')?.addEventListener('click', closeAiBackgroundControlSheet);
     backdrop.querySelector('#ai-bg-pause')?.addEventListener('click', () => {
       if (pauseBackgroundTask()) {
-        emitToast('Tarefa da IA pausada. O tablet está livre; toque no ícone para retomar depois.', onToast);
+        emitToast('Tarefa da IA pausada. O tablet está livre; toque no ícone ou na notificação para retomar.', onToast);
       }
     });
     backdrop.querySelector('#ai-bg-resume')?.addEventListener('click', () => {
