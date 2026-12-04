@@ -30,19 +30,19 @@ import java.util.Set;
 import java.util.TreeMap;
 
 /**
- * Banco SQLite privado da Biblioteca.
- * Taxonomia v5:
+ * Banco SQLite privado da Biblioteca (v6).
  * - Classificação Pessoal (hierárquica): category_path / all_categories / library_groups (intocável pela IA)
- * - Favoritos: is_favorite (obras marcadas com estrela)
- * - Fixados: is_pinned / pinned_order (obras presas no topo com pin)
- * - Metadados bibliográficos (editáveis por IA e Humano): title, author, book_genre, subject, publisher, pub_year
+ * - Favoritos: is_favorite | Fixados: is_pinned / pinned_order
+ * - Metadados bibliográficos: title, author, book_genre, subject, publisher, pub_year
  * - Auditoria do Organizador IA: meta_source ('' | 'ai' | 'human'), meta_updated_at, meta_ai_note
- * - Backup e restauração local no armazenamento do celular (.eblib / .db)
+ * - Camada de Estudo v6 (delegada a LibraryStudyStore): library_book_toc (sumário completo),
+ *   library_book_bookmarks (marcações separadas), library_book_enrichment + FTS5/FTS4 (indicação inteligente)
+ * - Backup e restauração local no armazenamento do celular (.eblib / .db) preservando todas as tabelas
  */
 public class LibraryCatalogDb extends SQLiteOpenHelper {
 
     private static final String DB_NAME = "estudo_biblico_library.db";
-    private static final int DB_VERSION = 5;
+    private static final int DB_VERSION = 6;
 
     private final Context appContext;
     private final Object dbFileLock = new Object();
@@ -121,6 +121,9 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
             "v TEXT DEFAULT ''" +
             ")"
         );
+
+        // Tabelas v6: Sumário completo, Marcações separadas e Enriquecimento + FTS
+        LibraryStudyStore.createTables(db);
     }
 
     @Override
@@ -143,6 +146,8 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_lib_fav ON library_books(is_favorite)");
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_lib_pinned ON library_books(is_pinned, pinned_order)");
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_lib_recent ON library_books(last_opened_at DESC)");
+
+        LibraryStudyStore.createIndexes(db);
     }
 
     @Override
@@ -177,12 +182,12 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
         if (oldVersion < 5) {
             addColumnIfMissing(db, "library_books", "book_genre", "TEXT DEFAULT ''");
             addColumnIfMissing(db, "library_books", "subject", "TEXT DEFAULT ''");
-            // Remove série antiga e preserva 100% da árvore em category_path / library_groups (agora Pessoal)
             try {
                 db.execSQL("UPDATE library_books SET series = ''");
             } catch (Exception ignored) {
             }
         }
+        // v6 cria library_book_toc, library_book_bookmarks, library_book_enrichment e FTS via createTables/createIndexes
         createIndexes(db);
     }
 
@@ -798,7 +803,8 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
             }
         }
 
-        // Árvore hierárquica da classificação Pessoal
+        int[] studyCounts = LibraryStudyStore.getStudySummaryCounts(db);
+
         Map<String, Integer> directCounts = new HashMap<>();
         Map<String, Integer> treeCounts = new HashMap<>();
         Set<String> allPaths = new LinkedHashSet<>();
@@ -888,6 +894,9 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
         out.put("withSubjectCount", withSubjectCount);
         out.put("withPublisherCount", withPublisherCount);
         out.put("withYearCount", withYearCount);
+        out.put("enrichedCount", studyCounts[0]);
+        out.put("tocBooksCount", studyCounts[1]);
+        out.put("bookmarksCount", studyCounts[2]);
         out.put("groups", groupsArr);
         out.put("folders", foldersArr);
         if (lastBook != null) out.put("lastBook", lastBook);
@@ -896,10 +905,6 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
         return out;
     }
 
-    /**
-     * Retorna listas de facetas para o menu suspenso:
-     * titles | authors | genres | subjects | publishers | years | folders | ratings
-     */
     public JSObject getFacets(String kind, String query) {
         SQLiteDatabase db = getReadableDatabase();
         String k = kind == null ? "" : kind.trim().toLowerCase(Locale.ROOT);
@@ -1335,6 +1340,9 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
         }
 
         int updated = cv.size() > 0 ? db.update("library_books", cv, "id=?", new String[] { String.valueOf(id) }) : 0;
+        if (updated > 0) {
+            LibraryStudyStore.rebuildSearchBlobForBook(db, id);
+        }
         JSObject out = new JSObject();
         out.put("ok", updated > 0);
         return out;
@@ -1356,7 +1364,15 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
 
     public JSObject removeBookFromCatalog(long id) {
         SQLiteDatabase db = getWritableDatabase();
-        int del = db.delete("library_books", "id=?", new String[] { String.valueOf(id) });
+        db.beginTransaction();
+        int del = 0;
+        try {
+            LibraryStudyStore.deleteBookStudyData(db, id);
+            del = db.delete("library_books", "id=?", new String[] { String.valueOf(id) });
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
         JSObject out = new JSObject();
         out.put("ok", del > 0);
         return out;
