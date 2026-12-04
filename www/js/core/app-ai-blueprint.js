@@ -11,7 +11,7 @@
  */
 
 export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
-  schemaVersion: '1.6',
+  schemaVersion: '1.7',
   appName: 'Estudo Bíblico Digital',
   repoHint: 'fabioyshiaki/estudo-biblico',
   runtime: 'Android APK via Capacitor WebView + ES Modules vanilla em www/ (sem bundler obrigatório)',
@@ -28,6 +28,7 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
     'TODO arquivo .js em www/js/ e .mjs em scripts/ precisa passar em `node --check` (etapa 2.5 obrigatória do workflow build-android-apk.yml).',
     'Na API Gemini (v1beta, modelos gemini-4-hydrogen, gemini-3.8-flash, gemini-3.5-flash-lite): NÃO enviar `temperature`; usar `thinkingConfig.thinkingLevel` (MINIMAL|LOW|MEDIUM|HIGH); usar `functionCallingConfig.mode = "VALIDATED"` quando houver ferramentas; preservar `rawContent` intacto (incluindo thoughtSignature) no histórico de sessão.',
     'Manter `allowGoogleSearchGrounding: false` por padrão e respeitar a trava mensal local de segurança (`proMonthlyBudgetUsd` <= US$ 10,00) na Instância Pro para impedir cobranças fora dos créditos mensais do plano Google AI Pro.',
+    'No segundo plano nativo (`AiBackgroundService.java`), liberar `PARTIAL_WAKE_LOCK` imediatamente ao pausar ou encerrar a tarefa para poupar bateria do tablet.',
     'SEMPRE manter `www/js/core/app-manual-content.js` (Manual visível) e `www/js/core/app-ai-blueprint.js` (este Blueprint oculto + `changelogHistory`) atualizados a cada nova funcionalidade ou alteração estrutural, carregando cumulativamente todas as mudanças.',
     'MODULARIZAÇÃO OBRIGATÓRIA: evitar arquivos únicos gigantescos. Sempre que alterar um módulo extenso, dividi-lo em arquivos menores e independentes e entregar códigos 100% completos para edição segura no tablet (nunca pedir inserção manual no meio de arquivos longos).'
   ],
@@ -93,7 +94,8 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
       'native-bridge.js (ponte Capacitor/Android para SQLite somente leitura, permissões, fontes, índices nativos, mapas e abrir pasta)'
     ],
     'www/js/ai/': [
-      'ai-background-controller.js (controlador global de 2º plano: estrela pulsante #btn-ai-quick-top, Pausar/Retomar/Parar, espera de cota e interceptação condicional do botão no topo)',
+      'ai-background-native.js (Fase 4: ponte JS com throttle de 850ms para o plugin nativo AiBackground e escuta de ações da notificação Android)',
+      'ai-background-controller.js (controlador global de 2º plano sincronizado com Foreground Service nativo + estrela pulsante #btn-ai-quick-top + painel Pausar/Retomar/Parar)',
       'gemini-app-bridge.js (handlers de controle do app e buildAppContextSnapshot)',
       'gemini-client.js (callGeminiGenerateContent Dual-Instance com failover automático Pro -> Free em 402/Spend Cap/teto/429, GeminiApiError, testGeminiConnection por instância)',
       'gemini-config.js (Dual-Instance Pro + Free Tier, MODEL_PRICING_USD, INSTANCE_PRIORITY_MODES, trava mensal USD, ritmo RPM e cota diária por instância)',
@@ -160,12 +162,35 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
       'visual-studio-renderers.js', 'visual-studio-translations.js', 'visual-studio-xray.js',
       'word-action-popover.js', 'xref-modal.js'
     ],
-    'native-android/app/src/main/java/com/fabio/estudobiblico/plugins/': [
-      'LibraryCatalogDb.java (SQLite privado v6: library_books, library_groups, library_folders, library_meta + integração LibraryStudyStore; backup/restore .eblib)',
-      'LibraryStudyStore.java (Fase 2: tabelas v6 library_book_toc, library_book_bookmarks, library_book_enrichment + índice virtual FTS5/FTS4 com fallback search_blob)',
-      'LibraryReaderPlugin.java (plugin Capacitor LibraryReader em ExecutorService de 2 threads — 40 métodos incluindo Fase 1 e Fase 2)',
-      'EpubPdfEngine.java (motor somente leitura PdfRenderer + ZipFile/OPF/NCX/NAV + inspectBookForAi progressivo págs. 1..7)',
-      'PdfOfflineOcrEngine.java (Fase 1: PdfBox-Android digital + ML Kit OCR v2 Latin off-line + PDDocumentOutline + análise de tokens + Splitter temporário em cacheDir/pdf_chunks/)'
+    'native-android/app/src/main/': [
+      'AndroidManifest.xml (permissões de leitura + FOREGROUND_SERVICE, FOREGROUND_SERVICE_DATA_SYNC, WAKE_LOCK, POST_NOTIFICATIONS + AiBackgroundService dataSync)',
+      'java/com/fabio/estudobiblico/MainActivity.java (registra BibleCorePlugin, MapReaderPlugin, LibraryReaderPlugin e AiBackgroundPlugin)',
+      'java/com/fabio/estudobiblico/plugins/AiBackgroundService.java (Fase 4: Foreground Service dataSync com PARTIAL_WAKE_LOCK e notificação com Pausar/Retomar/Parar)',
+      'java/com/fabio/estudobiblico/plugins/AiBackgroundPlugin.java (Fase 4: plugin Capacitor AiBackground com evento controlAction para o JS)',
+      'java/com/fabio/estudobiblico/plugins/LibraryCatalogDb.java (SQLite privado v6: library_books, library_groups, library_folders, library_meta + integração LibraryStudyStore; backup/restore .eblib)',
+      'java/com/fabio/estudobiblico/plugins/LibraryStudyStore.java (Fase 2: tabelas v6 library_book_toc, library_book_bookmarks, library_book_enrichment + índice virtual FTS5/FTS4 com fallback search_blob)',
+      'java/com/fabio/estudobiblico/plugins/LibraryReaderPlugin.java (plugin Capacitor LibraryReader em ExecutorService de 2 threads — 40 métodos incluindo Fase 1 e Fase 2)',
+      'java/com/fabio/estudobiblico/plugins/EpubPdfEngine.java (motor somente leitura PdfRenderer + ZipFile/OPF/NCX/NAV + inspectBookForAi progressivo págs. 1..7)',
+      'java/com/fabio/estudobiblico/plugins/PdfOfflineOcrEngine.java (Fase 1: PdfBox-Android digital + ML Kit OCR v2 Latin off-line + PDDocumentOutline + análise de tokens + Splitter temporário em cacheDir/pdf_chunks/)'
+    ]
+  },
+
+  nativeBackgroundServiceV1: {
+    androidService: 'com.fabio.estudobiblico.plugins.AiBackgroundService (foregroundServiceType="dataSync")',
+    capacitorPlugin: 'AiBackground (AiBackgroundPlugin.java, registrado em MainActivity.java)',
+    jsBridge: 'www/js/ai/ai-background-native.js (acoplado automaticamente em ai-background-controller.js)',
+    notificationChannel: 'estudo_biblico_ai_bg_channel (IMPORTANCE_LOW, ID 4107)',
+    permissions: [
+      'android.permission.FOREGROUND_SERVICE',
+      'android.permission.FOREGROUND_SERVICE_DATA_SYNC',
+      'android.permission.WAKE_LOCK',
+      'android.permission.POST_NOTIFICATIONS'
+    ],
+    behaviors: [
+      'Mantém PARTIAL_WAKE_LOCK (teto de segurança 3h) somente durante execução ativa ou cooldown.',
+      'Libera o WakeLock imediatamente ao pausar ou encerrar a tarefa.',
+      'Throttle de 850ms nas atualizações de progresso (com bypass imediato em mudanças de status).',
+      'Botões nativos Pausar / Retomar / Parar na notificação disparam `controlAction` sincronizando o JS e a estrela do topo.'
     ]
   },
 
@@ -241,12 +266,12 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
     priorityModes: ['pro_first (padrão)', 'smart_economy', 'pro_only', 'free_only'],
     backgroundController: {
       module: 'www/js/ai/ai-background-controller.js',
+      nativeBridge: 'www/js/ai/ai-background-native.js',
       topbarTarget: '#btn-ai-quick-top',
       visualStates: ['idle', 'running (dourado=Pro, verde=Free)', 'cooldown (pulso lento)', 'paused (ponto fixo âmbar)']
     },
     roadmapNextPhases: [
-      'Fase 4: Segundo plano nativo com tela desligada (Android Foreground Service + WakeLock leve + Notificação persistente com Pausar/Retomar/Parar)',
-      'Fase 5: Backup incremental organizado no Google Drive via OAuth 2.0 (drive.file)'
+      'Fase 5: Backup incremental organizado no Google Drive via OAuth 2.0 (escopo drive.file)'
     ]
   },
 
@@ -340,7 +365,12 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
     {
       version: 'Fase 3 — Notebook v2 (Leitura Integral Map-Reduce, 9 Geradores, Podcast TTS 2 Vozes e Citações Clicáveis)',
       date: '2026-12-04',
-      summary: 'Criação de gemini-notebook-book-pipeline.js (leitura integral por partes Map-Reduce para PDF off-line/OCR e EPUB com pausa pela estrela no topo e gravação automática de Sumário, Metadados Enriquecidos FTS e Destaques IA na Biblioteca v6); criação de gemini-notebook-studio-v2.js (Mapa Mental, Flashcards, Quiz, Podcast 2 Vozes, citações clicáveis [Fonte N] e player TTS 2 vozes); atualização de gemini-notebook-engine.js para extração off-line de PDF com 0 tokens; modularização de gemini-notebook-view.js em 3 arquivos (gemini-notebook-studio-view.js, gemini-notebook-dialogs.js e gemini-notebook-view.js enxuto); sincronia do Manual e Blueprint v1.6.'
+      summary: 'Criação de gemini-notebook-book-pipeline.js (leitura integral por partes Map-Reduce para PDF off-line/OCR e EPUB com pausa pela estrela no topo e gravação automática de Sumário, Metadados Enriquecidos FTS e Destaques IA na Biblioteca v6); criação de gemini-notebook-studio-v2.js (Mapa Mental, Flashcards, Quiz, Podcast 2 Vozes, citações clicáveis [Fonte N] e player TTS 2 vozes); atualização de gemini-notebook-engine.js para extração off-line de PDF com 0 tokens; modularização de gemini-notebook-view.js em 3 arquivos (gemini-notebook-studio-view.js, gemini-notebook-dialogs.js e gemini-notebook-view.js enxuto).'
+    },
+    {
+      version: 'Fase 4 — Segundo Plano Nativo com Tela Desligada (Foreground Service + Notificação Android)',
+      date: '2026-12-04',
+      summary: 'Atualização de AndroidManifest.xml com FOREGROUND_SERVICE, FOREGROUND_SERVICE_DATA_SYNC, WAKE_LOCK e POST_NOTIFICATIONS; criação de AiBackgroundService.java (serviço dataSync com PARTIAL_WAKE_LOCK liberado ao pausar e notificação com Pausar/Retomar/Parar) e AiBackgroundPlugin.java registrado em MainActivity.java; criação da ponte ai-background-native.js com throttle de 850ms integrada a ai-background-controller.js; sincronia do Manual e Blueprint v1.7.'
     }
   ],
 
@@ -381,6 +411,9 @@ export function formatAiBlueprintReport({ section = 'all' } = {}) {
     '',
     '--- SEQUÊNCIA DE BOOT ---',
     ...bp.bootSequence.map((s, i) => `${i + 1}. ${s}`),
+    '',
+    '--- SEGUNDO PLANO NATIVO ANDROID (FASE 4 — FOREGROUND SERVICE) ---',
+    JSON.stringify(bp.nativeBackgroundServiceV1, null, 2),
     '',
     '--- NOTEBOOK v2 (MAP-REDUCE, 9 GERADORES, TTS 2 VOZES E CITAÇÕES CLICÁVEIS) ---',
     JSON.stringify(bp.aiNotebookArchitectureV2, null, 2),
