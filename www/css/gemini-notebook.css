@@ -1,0 +1,551 @@
+/* ==========================================================================
+   NOTEBOOK DA ÁREA IA — CADERNOS, FONTES DO ACERVO, CHAT ANCORADO E ESTÚDIO
+   ========================================================================== */
+
+.nb-mount {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--bg-app, #f5f1e8);
+  color: var(--text-main, #1f2328);
+  font-family: var(--font-ui, system-ui, sans-serif);
+}
+
+.nb-shell {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* BARRA DO CADERNO ATIVO + ATALHO EXTERNO GEMINI NOTEBOOK */
+.nb-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  background: var(--bg-surface, #fbf9f4);
+  border-bottom: 1px solid var(--border, rgba(31, 35, 40, 0.11));
+  flex-shrink: 0;
+}
+
+.nb-selector-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 230px;
+  min-width: 0;
+}
+
+.nb-select {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 34px;
+  padding: 0 10px;
+  border-radius: var(--v3-radius-ctrl, 8px);
+  border: 1px solid var(--border, rgba(31, 35, 40, 0.16));
+  background: var(--bg-app, #f5f1e8);
+  color: var(--text-main, #1f2328);
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 700;
+}
+
+.nb-topbar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+.nb-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 32px;
+  padding: 0 10px;
+  border-radius: var(--v3-radius-ctrl, 8px);
+  border: 1px solid var(--border, rgba(31, 35, 40, 0.16));
+  background: var(--bg-app, #f5f1e8);
+  color: var(--text-main, #1f2328);
+  font-family: inherit;
+  font-size: 12.6px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.nb-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.nb-btn--primary {
+  background: var(--accent, #274c77);
+  border-color: var(--accent, #274c77);
+  color: var(--accent-text, #ffffff);
+}
+
+.nb-btn--soft {
+  background: var(--accent-soft, rgba(39, 76, 119, 0.11));
+  border-color: var(--accent, #274c77);
+  color: var(--accent, #274c77);
+}
+
+.nb-btn--danger {
+  background: rgba(185, 28, 28, 0.1);
+  border-color: rgba(185, 28, 28, 0.32);
+  color: #b91c1c;
+}
+
+[data-theme="dark"] .nb-btn--danger {
+  background: rgba(248, 113, 113, 0.14);
+  border-color: rgba(248, 113, 113, 0.34);
+  color: #fca5a5;
+}
+
+.nb-btn--sm {
+  min-height: 28px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+
+.nb-btn--icon {
+  width: 32px;
+  padding: 0;
+}
+
+/* SUB-ABAS INTERNAS DO NOTEBOOK (FONTES / CHAT / ESTÚDIO & NOTAS) */
+.nb-subtabs {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 12px;
+  background: var(--bg-surface, #fbf9f4);
+  border-bottom: 1px solid var(--border, rgba(31, 35, 40, 0.11));
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+
+.nb-subtab-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.nb-subtab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 31px;
+  padding: 0 11px;
+  border-radius: var(--v3-radius-ctrl, 8px);
+  border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
+  background: var(--bg-app, #f5f1e8);
+  color: var(--text-main, #1f2328);
+  font-family: inherit;
+  font-size: 12.8px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.nb-subtab-btn.is-active {
+  background: var(--accent, #274c77);
+  border-color: var(--accent, #274c77);
+  color: var(--accent-text, #ffffff);
+}
+
+.nb-active-sources-pill {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted, #5d646d);
+  white-space: nowrap;
+}
+
+/* ÁREA PRINCIPAL ROLÁVEL */
+.nb-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px 12px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  -webkit-overflow-scrolling: touch;
+}
+
+.nb-wrap {
+  max-width: 780px;
+  width: 100%;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.nb-card {
+  padding: 12px 13px;
+  border-radius: var(--v3-radius-card, 10px);
+  border: 1px solid var(--border, rgba(31, 35, 40, 0.13));
+  background: var(--bg-surface, #fbf9f4);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.nb-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.nb-card-title {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--text-main, #1f2328);
+}
+
+.nb-muted {
+  font-size: 12.8px;
+  line-height: 1.48;
+  color: var(--text-muted, #5d646d);
+}
+
+/* LISTA DE FONTES COM CHECKBOX */
+.nb-add-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.nb-source-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.nb-source-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 9px 11px;
+  border-radius: var(--v3-radius-ctrl, 8px);
+  border: 1px solid var(--border, rgba(31, 35, 40, 0.12));
+  background: var(--bg-app, #f5f1e8);
+}
+
+.nb-source-item.is-disabled {
+  opacity: 0.62;
+}
+
+.nb-source-check {
+  margin-top: 3px;
+  width: 17px;
+  height: 17px;
+  accent-color: var(--accent, #274c77);
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.nb-source-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.nb-source-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.nb-source-title {
+  font-size: 13.6px;
+  font-weight: 700;
+  color: var(--text-main, #1f2328);
+  word-break: break-word;
+}
+
+.nb-source-meta {
+  font-size: 11.8px;
+  color: var(--text-muted, #5d646d);
+}
+
+.nb-source-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.nb-type-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: var(--v3-radius-tag, 6px);
+  font-size: 10.6px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  border: 1px solid var(--border, rgba(31, 35, 40, 0.16));
+  background: var(--bg-surface, #fbf9f4);
+  color: var(--accent, #274c77);
+}
+
+.nb-type-tag--bible { color: #1d4ed8; border-color: rgba(29, 78, 216, 0.3); }
+.nb-type-tag--commentary { color: #0f766e; border-color: rgba(15, 118, 110, 0.3); }
+.nb-type-tag--dictionary { color: #7c3aed; border-color: rgba(124, 58, 237, 0.3); }
+.nb-type-tag--library { color: #b45309; border-color: rgba(180, 83, 9, 0.32); }
+.nb-type-tag--text { color: var(--text-muted, #5d646d); }
+
+[data-theme="dark"] .nb-type-tag--bible { color: #93c5fd; }
+[data-theme="dark"] .nb-type-tag--commentary { color: #5eead4; }
+[data-theme="dark"] .nb-type-tag--dictionary { color: #c4b5fd; }
+[data-theme="dark"] .nb-type-tag--library { color: #fcd34d; }
+
+/* GERADORES ESTILO NOTEBOOKLM + NOTAS SALVAS */
+.nb-studio-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 8px;
+}
+
+.nb-studio-btn {
+  padding: 11px 12px;
+  border-radius: var(--v3-radius-card, 10px);
+  border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
+  background: var(--bg-app, #f5f1e8);
+  color: var(--text-main, #1f2328);
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.nb-studio-btn:hover {
+  border-color: var(--accent, #274c77);
+}
+
+.nb-studio-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.nb-studio-btn-title {
+  font-size: 13.6px;
+  font-weight: 700;
+  color: var(--accent, #274c77);
+}
+
+.nb-studio-btn-sub {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-muted, #5d646d);
+}
+
+.nb-note-card {
+  padding: 11px 12px;
+  border-radius: var(--v3-radius-card, 10px);
+  border: 1px solid var(--border, rgba(31, 35, 40, 0.13));
+  background: var(--bg-app, #f5f1e8);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.nb-note-body {
+  font-size: 13.8px;
+  line-height: 1.55;
+  max-height: 360px;
+  overflow-y: auto;
+}
+
+/* CHAT ANCORADO NAS FONTES */
+.nb-chat-footer {
+  flex-shrink: 0;
+  padding: 8px 12px calc(10px + env(safe-area-inset-bottom, 0px));
+  background: var(--bg-surface, #fbf9f4);
+  border-top: 1px solid var(--border, rgba(31, 35, 40, 0.12));
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.nb-chat-row {
+  max-width: 780px;
+  width: 100%;
+  margin: 0 auto;
+  display: flex;
+  align-items: flex-end;
+  gap: 7px;
+}
+
+.nb-input {
+  width: 100%;
+  min-height: 36px;
+  padding: 7px 10px;
+  border-radius: var(--v3-radius-ctrl, 8px);
+  border: 1px solid var(--border, rgba(31, 35, 40, 0.16));
+  background: var(--bg-app, #f5f1e8);
+  color: var(--text-main, #1f2328);
+  font-family: inherit;
+  font-size: 13.8px;
+  box-sizing: border-box;
+}
+
+.nb-textarea {
+  flex: 1 1 auto;
+  min-height: 42px;
+  max-height: 124px;
+  padding: 9px 11px;
+  border-radius: var(--v3-radius-card, 10px);
+  border: 1px solid var(--border, rgba(31, 35, 40, 0.16));
+  background: var(--bg-app, #f5f1e8);
+  color: var(--text-main, #1f2328);
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.4;
+  resize: none;
+  box-sizing: border-box;
+}
+
+/* DIÁLOGOS DO NOTEBOOK (ADICIONAR FONTE, VISUALIZAR, EDITAR CADERNO) */
+.nb-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1540;
+  background: rgba(15, 18, 24, 0.54);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+}
+
+.nb-dialog-sheet {
+  width: min(100%, 620px);
+  max-height: min(88dvh, 760px);
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--ui-radius-lg, 14px);
+  border: 1px solid var(--border, rgba(31, 35, 40, 0.16));
+  background: var(--bg-elevated, #fdfcf9);
+  color: var(--text-main, #1f2328);
+  box-shadow: 0 18px 46px rgba(15, 20, 28, 0.34);
+  overflow: hidden;
+}
+
+.nb-dialog-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 11px 14px;
+  background: var(--bg-surface, #fbf9f4);
+  border-bottom: 1px solid var(--border, rgba(31, 35, 40, 0.12));
+  flex-shrink: 0;
+}
+
+.nb-dialog-title {
+  margin: 0;
+  font-size: 15.5px;
+  font-weight: 700;
+}
+
+.nb-dialog-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 13px 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  -webkit-overflow-scrolling: touch;
+}
+
+.nb-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.nb-field-lbl {
+  font-size: 11.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--text-muted, #5d646d);
+}
+
+.nb-pick-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.nb-pick-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--v3-radius-ctrl, 8px);
+  border: 1px solid var(--border, rgba(31, 35, 40, 0.12));
+  background: var(--bg-app, #f5f1e8);
+  color: var(--text-main, #1f2328);
+  text-align: left;
+  cursor: pointer;
+}
+
+.nb-pick-row.is-active {
+  border-color: var(--accent, #274c77);
+  background: var(--accent-soft, rgba(39, 76, 119, 0.1));
+}
+
+.nb-preview-pre {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--v3-radius-ctrl, 8px);
+  border: 1px solid var(--border, rgba(31, 35, 40, 0.12));
+  background: var(--bg-app, #f5f1e8);
+  font-family: inherit;
+  font-size: 13.4px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 440px;
+  overflow-y: auto;
+}
+
+@media (max-width: 560px) {
+  .nb-source-item {
+    flex-direction: column;
+  }
+  .nb-source-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+  .nb-studio-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* FIM gemini-notebook.css */
