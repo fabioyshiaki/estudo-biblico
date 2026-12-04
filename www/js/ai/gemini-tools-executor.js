@@ -45,6 +45,7 @@ import {
   execConsultarProfeciasPayne,
   execPesquisarWebAberta
 } from './gemini-tools-exegesis.js';
+import { execConsultarBibliotecaLocal } from './gemini-tools-library.js';
 
 function haversineKm(lat1, lon1, lat2, lon2) {
   const R = 6371;
@@ -331,7 +332,7 @@ async function execControlarMapa(args = {}) {
   const place = args.local ? findPlaceByName(args.local) : null;
   if (acao === 'abrir_mapa') {
     if (typeof bridge.openMaps === 'function') {
-      bridge.openMaps(null, place || null);
+      bridge.openMaps(null, place || null, {});
       return {
         ok: true,
         acao_interface: place ? `Mapa aberto centralizado em ${place.name}.` : 'Mapa interativo aberto.',
@@ -582,6 +583,9 @@ export async function executeGeminiToolCall(toolCall, context = {}) {
       case 'renderizar_visual':
         rawResult = execRenderizarVisual(args, context);
         break;
+      case 'consultar_biblioteca_local':
+        rawResult = await execConsultarBibliotecaLocal(args);
+        break;
       case 'pesquisar_web_aberta':
         rawResult = await execPesquisarWebAberta(args, context);
         break;
@@ -621,3 +625,5 @@ export async function executeGeminiToolCall(toolCall, context = {}) {
     part: { functionResponse }
   };
 }
+
+// FIM gemini-tools-executor.js
