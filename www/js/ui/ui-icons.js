@@ -63,6 +63,13 @@ export const UI_ICONS = Object.freeze({
   geminiAi:
     '<path d="M12 3l2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2z"></path>',
 
+  notebook:
+    '<path d="M5 4.5A2.5 2.5 0 0 1 7.5 2H19a1 1 0 0 1 1 1v17a1 1 0 0 1-1 1H7.5A2.5 2.5 0 0 1 5 18.5z"></path>' +
+    '<path d="M9 2v19"></path>' +
+    '<path d="M12.5 7h4.5"></path>' +
+    '<path d="M12.5 11h4.5"></path>' +
+    '<path d="M12.5 15h3"></path>',
+
   search:
     '<circle cx="11" cy="11" r="7"></circle>' +
     '<line x1="20" y1="20" x2="16.2" y2="16.2"></line>',
@@ -135,7 +142,7 @@ export const WORKSPACE_META = Object.freeze({
   timeline: { id: 'timeline', label: 'Linha do Tempo', icon: 'timeline' },
   people: { id: 'people', label: 'Personagens', icon: 'people' },
   visual_studio: { id: 'visual_studio', label: 'Estúdio Visual', icon: 'visualStudio' },
-  gemini_ai: { id: 'gemini_ai', label: 'IA Gemini', icon: 'geminiAi' },
+  gemini_ai: { id: 'gemini_ai', label: 'IA', icon: 'geminiAi' },
   search: { id: 'search', label: 'Pesquisa Unificada', icon: 'search' }
 });
 
