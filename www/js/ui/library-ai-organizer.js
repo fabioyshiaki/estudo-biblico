@@ -632,7 +632,7 @@ export async function openLibraryAiOrganizerModal({
     controlsEl.innerHTML = `
       ${!hasKey ? `
         <div class="lib-ai-alert">
-          Nenhuma chave de API do Gemini configurada. Cadastre sua chave gratuita em <strong>Configurações → IA Gemini</strong> para usar a varredura automática. Você ainda pode editar manualmente abaixo (etiqueta <strong>Humano</strong>).
+          Nenhuma chave de API do Gemini configurada. Cadastre sua chave gratuita em <strong>Configurações → IA</strong> para usar a varredura automática. Você ainda pode editar manualmente abaixo (etiqueta <strong>Humano</strong>).
         </div>
       ` : ''}
 
