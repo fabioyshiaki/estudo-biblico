@@ -392,7 +392,7 @@ export function openViewsDropdown({
       ${typeof onOpenTimeline === 'function' ? menuItem('timeline', 'Linha do Tempo', 'timeline', currentWs === 'timeline') : ''}
       ${typeof onOpenPeople === 'function' ? menuItem('people', 'Personagens', 'people', currentWs === 'people') : ''}
       ${typeof onOpenVisualStudio === 'function' ? menuItem('visual-studio', 'Estúdio Visual', 'visualStudio', currentWs === 'visual_studio') : ''}
-      ${typeof onOpenGeminiAi === 'function' ? menuItem('gemini-ai', 'IA Gemini', 'geminiAi', currentWs === 'gemini_ai') : ''}
+      ${typeof onOpenGeminiAi === 'function' ? menuItem('gemini-ai', 'IA', 'geminiAi', currentWs === 'gemini_ai') : ''}
       ${menuItem('unified-search', 'Pesquisa Unificada', 'search', currentWs === 'search')}
 
       <div class="ms-drawer-sep"></div>
