@@ -179,6 +179,16 @@ jobs:
           distribution: temurin
           java-version: 17
 
+      - name: 3.5. Cache do Gradle (acelera builds e evita erro 429 do Maven)
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gradle-v1-${{ hashFiles('package-lock.json', '.github/workflows/build-android-apk.yml') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-v1-
+
       - name: 4. Instalar dependências do Capacitor
         run: npm install
 
@@ -225,11 +235,38 @@ jobs:
             console.log("Versão aplicada: versionCode=" + code + " | versionName=" + name);
           '
 
+      - name: 7.7. Injetar bibliotecas nativas (PdfBox-Android + ML Kit OCR v2 offline)
+        run: |
+          node -e '
+            const fs = require("fs");
+            const file = "android/app/build.gradle";
+            let content = fs.readFileSync(file, "utf8");
+            const deps = [
+              "implementation \"com.tom-roush:pdfbox-android:2.0.27.0\"",
+              "implementation \"com.google.mlkit:text-recognition:16.0.1\""
+            ];
+            const missing = deps.filter((line) => !content.includes(line));
+            if (missing.length) {
+              const marker = "dependencies {";
+              const pos = content.indexOf(marker);
+              if (pos === -1) {
+                throw new Error("Bloco dependencies { não encontrado em " + file);
+              }
+              const insertAt = pos + marker.length;
+              const block = "\n    // Fase 1: Extração de texto/sumário/divisão temporária (PdfBox) + OCR offline (ML Kit)\n    " + missing.join("\n    ") + "\n";
+              content = content.slice(0, insertAt) + block + content.slice(insertAt);
+              fs.writeFileSync(file, content, "utf8");
+              console.log("Dependências injetadas: " + missing.join(" | "));
+            } else {
+              console.log("Dependências PdfBox + ML Kit já presentes.");
+            }
+          '
+
       - name: 8. Compilar APK Debug instalável
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew assembleDebug
+          ./gradlew assembleDebug --no-daemon
 
       - name: 9. Publicar APK para download
         uses: actions/upload-artifact@v4
