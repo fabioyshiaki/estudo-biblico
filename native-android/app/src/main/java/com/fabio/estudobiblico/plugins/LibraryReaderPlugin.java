@@ -23,14 +23,17 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Plugin Capacitor da Biblioteca (v5).
- * Executa I/O, SQLite, Backup local, Inspeção progressiva (páginas 1..7) para IA, PDF e EPUB em fila de fundo.
+ * Plugin Capacitor da Biblioteca (v5 + Fase 1 OCR Offline / PdfBox / Divisão Temporária).
+ * Executa I/O, SQLite, Backup local, Inspeção progressiva (páginas 1..7) para IA,
+ * extração híbrida de texto/OCR off-line, sumário nativo, divisão temporária de PDFs,
+ * renderização de PDF e leitura de EPUB em fila de fundo.
  */
 @CapacitorPlugin(name = "LibraryReader")
 public class LibraryReaderPlugin extends Plugin {
 
     private LibraryCatalogDb catalogDb;
     private EpubPdfEngine engine;
+    private PdfOfflineOcrEngine pdfOcrEngine;
     private ExecutorService ioExecutor;
 
     @Override
@@ -38,6 +41,7 @@ public class LibraryReaderPlugin extends Plugin {
         super.load();
         this.catalogDb = new LibraryCatalogDb(getContext());
         this.engine = new EpubPdfEngine();
+        this.pdfOcrEngine = new PdfOfflineOcrEngine(getContext());
         this.ioExecutor = Executors.newFixedThreadPool(2);
     }
 
@@ -45,6 +49,9 @@ public class LibraryReaderPlugin extends Plugin {
     protected void handleOnDestroy() {
         if (engine != null) {
             engine.closeActivePdf();
+        }
+        if (pdfOcrEngine != null) {
+            pdfOcrEngine.close();
         }
         if (ioExecutor != null) {
             ioExecutor.shutdownNow();
@@ -629,6 +636,93 @@ public class LibraryReaderPlugin extends Plugin {
                 call.reject(e.getMessage() != null ? e.getMessage() : "Falha ao pesquisar no EPUB.");
             }
         });
+    }
+
+    // =========================================================================
+    // FASE 1: OCR LOCAL OFF-LINE (ML KIT) + PDFBOX + SUMÁRIO + DIVISÃO TEMPORÁRIA
+    // =========================================================================
+
+    @PluginMethod
+    public void extractPdfOutline(PluginCall call) {
+        final String path = call.getString("path", "");
+        if (path == null || path.trim().isEmpty()) {
+            call.reject("Informe o caminho do PDF para extrair o sumário nativo.");
+            return;
+        }
+        runAsync(call, () -> {
+            try {
+                call.resolve(pdfOcrEngine.extractPdfOutline(path));
+            } catch (Exception e) {
+                call.reject(e.getMessage() != null ? e.getMessage() : "Falha ao ler sumário nativo do PDF.");
+            }
+        });
+    }
+
+    @PluginMethod
+    public void extractPdfTextPages(PluginCall call) {
+        final String path = call.getString("path", "");
+        final int startPage = call.getInt("startPage", 1);
+        final int endPage = call.getInt("endPage", 20);
+        final boolean useOcrFallback = Boolean.TRUE.equals(call.getBoolean("useOcrFallback", true));
+        final int ocrMaxWidth = call.getInt("ocrMaxWidth", 1280);
+
+        if (path == null || path.trim().isEmpty()) {
+            call.reject("Informe o caminho do PDF para extrair texto/OCR.");
+            return;
+        }
+        runAsync(call, () -> {
+            try {
+                call.resolve(pdfOcrEngine.extractPdfTextPages(path, startPage, endPage, useOcrFallback, ocrMaxWidth));
+            } catch (Exception e) {
+                call.reject(e.getMessage() != null ? e.getMessage() : "Falha ao extrair texto/OCR do PDF.");
+            }
+        });
+    }
+
+    @PluginMethod
+    public void analyzePdfForChunking(PluginCall call) {
+        final String path = call.getString("path", "");
+        final int targetChunkTokens = call.getInt("targetChunkTokens", 45000);
+        final int maxPartBytes = call.getInt("maxPartBytes", 15_000_000);
+
+        if (path == null || path.trim().isEmpty()) {
+            call.reject("Informe o caminho do PDF para análise de divisão.");
+            return;
+        }
+        runAsync(call, () -> {
+            try {
+                call.resolve(pdfOcrEngine.analyzePdfForChunking(path, targetChunkTokens, maxPartBytes));
+            } catch (Exception e) {
+                call.reject(e.getMessage() != null ? e.getMessage() : "Falha ao analisar tamanho e divisão do PDF.");
+            }
+        });
+    }
+
+    @PluginMethod
+    public void splitPdfToTempParts(PluginCall call) {
+        final String path = call.getString("path", "");
+        final int pagesPerPart = call.getInt("pagesPerPart", 40);
+        final int maxPartBytes = call.getInt("maxPartBytes", 15_000_000);
+        final int startPage = call.getInt("startPage", 1);
+        final int endPage = call.getInt("endPage", 0);
+
+        if (path == null || path.trim().isEmpty()) {
+            call.reject("Informe o caminho do PDF para divisão temporária.");
+            return;
+        }
+        runAsync(call, () -> {
+            try {
+                call.resolve(pdfOcrEngine.splitPdfToTempParts(path, pagesPerPart, maxPartBytes, startPage, endPage));
+            } catch (Exception e) {
+                call.reject(e.getMessage() != null ? e.getMessage() : "Falha ao dividir PDF em partes temporárias.");
+            }
+        });
+    }
+
+    @PluginMethod
+    public void cleanupTempPdfChunks(PluginCall call) {
+        final String sessionId = call.getString("sessionId", "");
+        runAsync(call, () -> call.resolve(pdfOcrEngine.cleanupTempPdfChunks(sessionId)));
     }
 }
 
