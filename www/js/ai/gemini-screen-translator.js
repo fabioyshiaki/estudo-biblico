@@ -582,13 +582,19 @@ export function detectActiveScreenContext(workspaceHint = '') {
   // 4. Workspaces encaixados via .ws-docked-overlay
   const aiStudio = document.getElementById('gemini-studio-overlay');
   if (isElementVisible(aiStudio)) {
+    const nbMount = aiStudio.querySelector('#ai-notebook-mount');
+    const isNotebook = Boolean(nbMount && isElementVisible(nbMount));
+    const subId = isNotebook ? 'notebook' : 'chat';
+    const subLabel = isNotebook ? 'Notebook' : refLabel;
     return {
       screenId: 'gemini_ai',
-      subId: 'chat',
-      screenLabel: 'IA Gemini',
-      subLabel: refLabel,
-      title: `IA Gemini • ${refLabel}`,
-      rootEl: aiStudio.querySelector('#ai-main-scroll') || aiStudio,
+      subId,
+      screenLabel: 'IA',
+      subLabel,
+      title: `IA • ${subLabel}`,
+      rootEl: isNotebook
+        ? (aiStudio.querySelector('#nb-scroll') || nbMount || aiStudio)
+        : (aiStudio.querySelector('#ai-main-scroll') || aiStudio),
       isModal: false,
       modulePath: '',
       book,
