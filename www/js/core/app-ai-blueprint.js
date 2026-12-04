@@ -11,14 +11,14 @@
  */
 
 export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
-  schemaVersion: '1.3',
+  schemaVersion: '1.4',
   appName: 'Estudo Bíblico Digital',
   repoHint: 'fabioyshiaki/estudo-biblico',
   runtime: 'Android APK via Capacitor WebView + ES Modules vanilla em www/ (sem bundler obrigatório)',
   targetDeviceProfile: 'Tablet Android 8,8" (também responsivo para smartphone), 4 temas (paper, light, sepia, dark)',
 
   invariants: [
-    'NUNCA alterar, sobrescrever ou gravar nos arquivos originais do usuário (.bbl.mybible, .cmt.mybible, .dct.mybible, .bok.mybible, peopledata.mybible, .pdf, .epub). Toda leitura de módulos SQLite e livros da Biblioteca é estritamente somente leitura.',
+    'NUNCA alterar, sobrescrever ou gravar nos arquivos originais do usuário (.bbl.mybible, .cmt.mybible, .dct.mybible, .bok.mybible, peopledata.mybible, .pdf, .epub). Toda leitura de módulos SQLite e livros da Biblioteca é estritamente somente leitura; partes temporárias de PDF ficam exclusivamente em context.getCacheDir()/pdf_chunks/ e são apagadas após o uso.',
     'Na Biblioteca (SQLite privado v5), a classificação Pessoal (`category_path` / `all_categories` / `library_groups`) é EXCLUSIVA do usuário e possui blindagem nativa em `LibraryCatalogDb.updateBookMeta`: escritas com `metaSource = "ai"` NUNCA podem alterá-la.',
     'Etiquetas de origem da catalogação (`IA`, `Humano`, `Pendente`) devem aparecer SOMENTE dentro da janela do Organizador IA (`library-ai-organizer.js`), nunca na estante principal (`library-modal.js`).',
     'O título da área da Biblioteca deve ser exibido sempre apenas como "Biblioteca" (sem "(PDF & EPUB)" ou "PDF/EPUB").',
@@ -46,9 +46,11 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
       '2.8.5: scripts/translate-theographic-events.mjs (tradução PT-BR, continue-on-error: true)',
       '2.9: scripts/build-bible-xrefs.mjs (referências cruzadas OpenBible)',
       '2.9.5: Gera www/build-info.js com window.__APP_BUILD_INFO__ (version 1.0.<GITHUB_RUN_NUMBER>, buildDate, commitSha, changes, lastFiles)',
+      '3.5: Cache do Gradle (`actions/cache@v4` em ~/.gradle/caches e ~/.gradle/wrapper) para acelerar builds e evitar HTTP 429 do Maven Central',
       '4-7: npm install -> npx cap add android (se ausente) -> cp -rf native-android/. android/ -> npx cap sync android',
       '7.5-7.6: Restaura keystore debug via secret ANDROID_DEBUG_KEYSTORE_B64 e injeta versionCode/versionName em android/app/build.gradle',
-      '8-9: ./gradlew assembleDebug -> publica artifact estudo-biblico-debug-apk'
+      '7.7: Injeta `com.tom-roush:pdfbox-android:2.0.27.0` e `com.google.mlkit:text-recognition:16.0.1` no bloco dependencies de android/app/build.gradle',
+      '8-9: ./gradlew assembleDebug --no-daemon -> publica artifact estudo-biblico-debug-apk'
     ]
   },
 
@@ -115,10 +117,10 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
       'compare-analytics.js', 'cooccurrence-analytics.js', 'dictionary-lookup.js',
       'dictionary-search.js', 'events-pt-translator.js', 'events-service.js',
       'format-registry.js', 'fs-internal-lookup.js', 'geo-layers-service.js',
-      'interlinear-sup.js', 'interlinear.js', 'library-service.js',
-      'linguistic-bh.js', 'linguistic-opentext.js', 'linguistic-shebanq.js',
-      'linguistic-totht.js', 'map-gazetteer.js', 'map-service.js',
-      'media-cache.js', 'module-profiler.js', 'morph-mapper.js',
+      'interlinear-sup.js', 'interlinear.js', 'library-pdf-ocr-service.js (Fase 1: ponte JS para PdfBox/ML Kit OCR off-line, sumário nativo, divisão temporária e leitura pausável)',
+      'library-service.js', 'linguistic-bh.js', 'linguistic-opentext.js',
+      'linguistic-shebanq.js', 'linguistic-totht.js', 'map-gazetteer.js',
+      'map-service.js', 'media-cache.js', 'module-profiler.js', 'morph-mapper.js',
       'mysword-bible.js', 'mysword-commentary.js', 'mysword-dictionary.js',
       'numbers-questions-analytics.js', 'offline-cache.js', 'people-pt-translator.js',
       'people-service.js', 'study-notes-formatter.js', 'xref-analytics.js',
@@ -151,9 +153,32 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
     ],
     'native-android/app/src/main/java/com/fabio/estudobiblico/plugins/': [
       'LibraryCatalogDb.java (SQLite privado v5: library_books, library_groups, library_folders, library_meta; backup/restore .eblib)',
-      'LibraryReaderPlugin.java (plugin Capacitor LibraryReader em ExecutorService de 2 threads)',
-      'EpubPdfEngine.java (motor somente leitura PdfRenderer + ZipFile/OPF/NCX/NAV + inspectBookForAi progressivo págs. 1..7)'
+      'LibraryReaderPlugin.java (plugin Capacitor LibraryReader em ExecutorService de 2 threads — 30 métodos incluindo os 5 métodos da Fase 1)',
+      'EpubPdfEngine.java (motor somente leitura PdfRenderer + ZipFile/OPF/NCX/NAV + inspectBookForAi progressivo págs. 1..7)',
+      'PdfOfflineOcrEngine.java (Fase 1: PdfBox-Android digital + ML Kit OCR v2 Latin off-line + PDDocumentOutline + análise de tokens + Splitter temporário em cacheDir/pdf_chunks/)'
     ]
+  },
+
+  pdfOfflineOcrArchitectureV1: {
+    nativeModule: 'native-android/app/src/main/java/com/fabio/estudobiblico/plugins/PdfOfflineOcrEngine.java',
+    jsService: 'www/js/formats/library-pdf-ocr-service.js',
+    dependenciesInjectedAtBuild: [
+      'com.tom-roush:pdfbox-android:2.0.27.0',
+      'com.google.mlkit:text-recognition:16.0.1'
+    ],
+    pluginMethods: [
+      'extractPdfOutline(path) -> sumário nativo PDDocumentOutline com pageNumber e metadados PDDocumentInformation',
+      'extractPdfTextPages(path, startPage, endPage, useOcrFallback, ocrMaxWidth) -> texto digital via PDFTextStripper + fallback automático ML Kit OCR v2 quando página tiver < 35 caracteres úteis',
+      'analyzePdfForChunking(path, targetChunkTokens, maxPartBytes) -> amostra 5 páginas, detecta likelyScanned, estima chars/tokens e calcula faixas ideais',
+      'splitPdfToTempParts(path, pagesPerPart, maxPartBytes, startPage, endPage) -> divide com PdfBox Splitter gravando SOMENTE em context.getCacheDir()/pdf_chunks/<sessionId>/, subdividindo recursivamente se algum pedaço exceder maxPartBytes',
+      'cleanupTempPdfChunks(sessionId) -> apaga os arquivos temporários da sessão (ou toda a pasta pdf_chunks)'
+    ],
+    safetyAndPerformance: [
+      'Todo processamento pesado roda em Process.THREAD_PRIORITY_BACKGROUND e abre PDFs em MemoryUsageSetting.setupTempFileOnly() (modo somente leitura).',
+      'withTempPdfParts() garante limpeza das partes temporárias em bloco finally.',
+      'extractPdfRangeWithControls() integra-se ao ai-background-controller.js (estrela pulsante + Pausar/Retomar/Parar), usando blocos menores (4 págs.) em PDFs escaneados para pausa rápida.'
+    ],
+    knownLimitation: 'ML Kit Text Recognition v2 (Latin) não reconhece grego politônico nem hebraico com vogais; páginas escaneadas nesses alfabetos devem usar fallback visual via Gemini quando necessário.'
   },
 
   dualInstanceAndBackgroundV1: {
@@ -171,9 +196,8 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
       pacingConfig: 'bgMaxRpmPro (padrão 12), bgMaxRpmFree (padrão 4), bgReserveFreePct (padrão 30%).'
     },
     roadmapNextPhases: [
-      'Fase 1: OCR local off-line (ML Kit Text Recognition v2 Latin) + PdfBox-Android (extração direta + Outline + Splitter temporário em cache privada)',
       'Fase 2: SQLite Biblioteca v6 (library_book_toc, library_book_bookmarks separados no leitor, library_book_enrichment + FTS5 + indicação inteligente na IA)',
-      'Fase 3: Notebook v2 (leitura integral por partes Map-Reduce + File Search com fallback local no failover + citações clicáveis + Mapa Mental/Flashcards/Quiz + Podcast 2 vozes TTS)',
+      'Fase 3: Notebook v2 (leitura integral por partes Map-Reduce + File Search com fallback local no failover + extração automática de sumário/metadados/enriquecimento + citações clicáveis + Mapa Mental/Flashcards/Quiz + Podcast 2 vozes TTS)',
       'Fase 4: Segundo plano nativo com tela desligada (Android WorkManager + Foreground Service + ações na notificação + Batch API Tier 1)',
       'Fase 5: Backup incremental organizado no Google Drive via OAuth 2.0 (drive.file)'
     ]
@@ -192,7 +216,7 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
       bible: 'execBuscarPassagem (passagem ou capítulo, com opções de Strong e comparação de traduções).',
       commentary: 'execConsultarComentarios (1 a 6 comentários locais + introdução do livro opcional).',
       dictionary: 'execConsultarDicionario (1 a 6 verbetes/Strong locais).',
-      library: 'EPUB (até 12 capítulos extraídos localmente via openEpubBook/loadEpubChapter com 0 tokens) e PDF (até 6 páginas via openPdfBook/renderPdfBookPage transcritas pela visão do Gemini).'
+      library: 'EPUB (até 12 capítulos extraídos localmente via openEpubBook/loadEpubChapter com 0 tokens) e PDF (em evolução na Fase 3 para usar PdfOfflineOcrEngine + Map-Reduce / File Search).'
     },
     studioPresets: ['briefing (Resumo Executivo)', 'study_guide (Guia de Estudo)', 'faq (FAQ)', 'timeline (Linha do Tempo / Estrutura)', 'cross_compare (Comparar Fontes)'],
     externalBridge: 'Botão "Gemini Notebook ↗" permite copiar o pacote Markdown das fontes marcadas e abrir o site oficial fora do WebView.',
@@ -281,6 +305,9 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
     ],
     sqliteNative: [
       'estudo_biblico_library.db (LibraryCatalogDb v5 — catálogo privado da Biblioteca, exportável/restaurável em .eblib)'
+    ],
+    tempCache: [
+      'context.getCacheDir()/pdf_chunks/<sessionId>/ (partes temporárias de PDFs grandes geradas pelo PdfOfflineOcrEngine e apagadas em finally)'
     ]
   },
 
@@ -314,6 +341,11 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
       version: 'Fase 0 — Dual-Instance (Pro + Free), Monitor Pulsante e Modularização',
       date: '2026-12-04',
       summary: 'Implementação de duas instâncias simultâneas de IA (Pro com trava mensal local em USD + Free Tier sem billing) com failover automático em teto/402/429 e 4 modos de prioridade (gemini-config.js, gemini-client.js, gemini-router.js); criação do controlador global de 2º plano (ai-background-controller.js) com estrela pulsante/brilhante na barra superior (#btn-ai-quick-top) e painel Pausar/Retomar/Parar; modularização completa de sources-modal.js em 4 arquivos independentes (settings-ai-tab.js, settings-reading-prio-tabs.js, settings-sources-tab.js, settings-system-manual-tabs.js) e do Organizador IA em 3 arquivos (library-ai-engine.js, library-ai-dialogs.js, library-ai-organizer.js) com execução contínua em 2º plano e ritmo anti-429; sincronia do Manual e Blueprint v1.3.'
+    },
+    {
+      version: 'Fase 1 — Motor Off-line de PDF, ML Kit OCR v2, Divisão Temporária e Cache Gradle',
+      date: '2026-12-04',
+      summary: 'Adição de cache do Gradle (etapa 3.5) e injeção automática de PdfBox-Android 2.0.27.0 + ML Kit Text Recognition v2 16.0.1 (etapa 7.7) em build-android-apk.yml; criação de PdfOfflineOcrEngine.java (extração digital rápida + OCR off-line automático em páginas escaneadas + leitura de Outline + análise de tokens + divisão temporária segura em cacheDir/pdf_chunks/ em prioridade THREAD_PRIORITY_BACKGROUND); exposição dos 5 métodos em LibraryReaderPlugin.java; criação do serviço JS dedicado library-pdf-ocr-service.js integrado ao controle pulsante Pausar/Retomar/Parar; sincronia do Manual e Blueprint v1.4.'
     }
   ],
 
@@ -374,6 +406,9 @@ export function formatAiBlueprintReport({ section = 'all' } = {}) {
     '--- SEQUÊNCIA DE BOOT ---',
     ...bp.bootSequence.map((s, i) => `${i + 1}. ${s}`),
     '',
+    '--- MOTOR PDF OFF-LINE, OCR LOCAL E DIVISÃO TEMPORÁRIA (v1) ---',
+    JSON.stringify(bp.pdfOfflineOcrArchitectureV1, null, 2),
+    '',
     '--- DUAL-INSTANCE (PRO + FREE) E SEGUNDO PLANO (v1) ---',
     JSON.stringify(bp.dualInstanceAndBackgroundV1, null, 2),
     '',
@@ -389,7 +424,7 @@ export function formatAiBlueprintReport({ section = 'all' } = {}) {
     '--- CAMADAS DE Z-INDEX ---',
     ...bp.zIndexLayers.map((z) => `- ${z}`),
     '',
-    '--- STORAGE (localStorage, IndexedDB & SQLite nativo) ---',
+    '--- STORAGE (localStorage, IndexedDB, SQLite nativo & Cache Temporário) ---',
     JSON.stringify(bp.storageKeys, null, 2),
     '',
     '--- MAPA DE DIRETÓRIOS E ARQUIVOS ---',
