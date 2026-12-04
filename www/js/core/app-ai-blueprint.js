@@ -11,7 +11,7 @@
  */
 
 export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
-  schemaVersion: '1.7',
+  schemaVersion: '1.8',
   appName: 'Estudo Bíblico Digital',
   repoHint: 'fabioyshiaki/estudo-biblico',
   runtime: 'Android APK via Capacitor WebView + ES Modules vanilla em www/ (sem bundler obrigatório)',
@@ -24,7 +24,8 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
     'No leitor da Biblioteca (`library-reader-view.js`), Capítulos/Sumário (`library_book_toc`) e Marcações (`library_book_bookmarks`) são SEMPRE painéis separados com botões adjacentes próprios, tanto em PDF quanto em EPUB.',
     'O título da área da Biblioteca deve ser exibido sempre apenas como "Biblioteca" (sem "(PDF & EPUB)" ou "PDF/EPUB").',
     'O título da área de inteligência artificial (`gemini_ai`) deve ser exibido sempre apenas como "IA" (substituindo o antigo "IA Gemini"), reunindo as abas internas "Chat" e "Notebook".',
-    'NUNCA expor ou incluir nenhuma chave de API (`proApiKey`, `freeApiKey`, `apiKey`) em relatórios copiados, logs ou mensagens de diagnóstico — mascarar sempre.',
+    'NUNCA expor ou incluir nenhuma chave de API (`proApiKey`, `freeApiKey`, `apiKey`) em relatórios copiados, logs, backups do Google Drive (`SAFE_LOCALSTORAGE_KEYS` exclui `estudo_biblico_gemini_ai_v1`) ou mensagens de diagnóstico — mascarar sempre.',
+    'No Backup do Google Drive (`GoogleDriveBackupPlugin.java`), usar exclusivamente escopo mínimo `https://www.googleapis.com/auth/drive.file` com OAuth 2.0 PKCE no navegador do sistema (nunca WebView) e validar integridade SQLite antes de substituir o banco local na restauração.',
     'TODO arquivo .js em www/js/ e .mjs em scripts/ precisa passar em `node --check` (etapa 2.5 obrigatória do workflow build-android-apk.yml).',
     'Na API Gemini (v1beta, modelos gemini-4-hydrogen, gemini-3.8-flash, gemini-3.5-flash-lite): NÃO enviar `temperature`; usar `thinkingConfig.thinkingLevel` (MINIMAL|LOW|MEDIUM|HIGH); usar `functionCallingConfig.mode = "VALIDATED"` quando houver ferramentas; preservar `rawContent` intacto (incluindo thoughtSignature) no histórico de sessão.',
     'Manter `allowGoogleSearchGrounding: false` por padrão e respeitar a trava mensal local de segurança (`proMonthlyBudgetUsd` <= US$ 10,00) na Instância Pro para impedir cobranças fora dos créditos mensais do plano Google AI Pro.',
@@ -123,6 +124,7 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
       'compare-analytics.js', 'cooccurrence-analytics.js', 'dictionary-lookup.js',
       'dictionary-search.js', 'events-pt-translator.js', 'events-service.js',
       'format-registry.js', 'fs-internal-lookup.js', 'geo-layers-service.js',
+      'google-drive-backup-service.js (Fase 5: ponte JS OAuth 2.0 + backup incremental SHA-256 e restauração segura de Biblioteca, Cadernos, Traduções e Preferências sem chaves de API)',
       'interlinear-sup.js', 'interlinear.js',
       'library-pdf-ocr-service.js (Fase 1: ponte JS para PdfBox/ML Kit OCR off-line, sumário nativo, divisão temporária e leitura pausável)',
       'library-study-service.js (Fase 2: ponte JS v6 para library_book_toc, library_book_bookmarks, library_book_enrichment e searchEnrichedBooks)',
@@ -150,7 +152,7 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
       'map-viewer-modal.js', 'nav-modal.js', 'people-tree-modal.js',
       'photo-viewer-modal.js', 'reader-view.js', 'shebanq-freq-modal.js',
       'settings-ai-tab.js (aba IA Dual-Instance de Configurações)',
-      'settings-reading-prio-tabs.js (abas Leitura, Prioridades e Dados & Offline de Configurações)',
+      'settings-reading-prio-tabs.js (abas Leitura, Prioridades e Dados & Offline de Configurações — inclui cartão Backup Incremental no Google Drive)',
       'settings-sources-tab.js (aba Fontes de Configurações)',
       'settings-system-manual-tabs.js (abas Sistema/Logs e Manual de Configurações)',
       'shell-menus.js', 'sources-modal.js (orquestrador enxuto das 7 abas de Configurações)',
@@ -164,7 +166,8 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
     ],
     'native-android/app/src/main/': [
       'AndroidManifest.xml (permissões de leitura + FOREGROUND_SERVICE, FOREGROUND_SERVICE_DATA_SYNC, WAKE_LOCK, POST_NOTIFICATIONS + AiBackgroundService dataSync)',
-      'java/com/fabio/estudobiblico/MainActivity.java (registra BibleCorePlugin, MapReaderPlugin, LibraryReaderPlugin e AiBackgroundPlugin)',
+      'java/com/fabio/estudobiblico/MainActivity.java (registra 5 plugins: BibleCorePlugin, MapReaderPlugin, LibraryReaderPlugin, AiBackgroundPlugin e GoogleDriveBackupPlugin)',
+      'java/com/fabio/estudobiblico/plugins/GoogleDriveBackupPlugin.java (Fase 5: OAuth 2.0 PKCE via navegador + loopback 127.0.0.1, Drive API v3 drive.file, backup incremental SHA-256 e restauração com validação SQLite)',
       'java/com/fabio/estudobiblico/plugins/AiBackgroundService.java (Fase 4: Foreground Service dataSync com PARTIAL_WAKE_LOCK e notificação com Pausar/Retomar/Parar)',
       'java/com/fabio/estudobiblico/plugins/AiBackgroundPlugin.java (Fase 4: plugin Capacitor AiBackground com evento controlAction para o JS)',
       'java/com/fabio/estudobiblico/plugins/LibraryCatalogDb.java (SQLite privado v6: library_books, library_groups, library_folders, library_meta + integração LibraryStudyStore; backup/restore .eblib)',
@@ -173,6 +176,21 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
       'java/com/fabio/estudobiblico/plugins/EpubPdfEngine.java (motor somente leitura PdfRenderer + ZipFile/OPF/NCX/NAV + inspectBookForAi progressivo págs. 1..7)',
       'java/com/fabio/estudobiblico/plugins/PdfOfflineOcrEngine.java (Fase 1: PdfBox-Android digital + ML Kit OCR v2 Latin off-line + PDDocumentOutline + análise de tokens + Splitter temporário em cacheDir/pdf_chunks/)'
     ]
+  },
+
+  googleDriveBackupV1: {
+    capacitorPlugin: 'GoogleDriveBackup (GoogleDriveBackupPlugin.java, registrado em MainActivity.java)',
+    jsService: 'www/js/formats/google-drive-backup-service.js',
+    uiLocation: 'Configurações -> Dados & Offline (settings-reading-prio-tabs.js)',
+    oauthFlow: 'OAuth 2.0 com PKCE via navegador do sistema + callback loopback http://127.0.0.1:<porta>/callback; escopo mínimo https://www.googleapis.com/auth/drive.file; refresh_token persistido em SharedPreferences privadas (estudo_biblico_gdrive_oauth_v1).',
+    folderStructure: [
+      'EstudoBiblicoDigital/Biblioteca/biblioteca_catalogo.eblib (snapshot SQLite v6 com PRAGMA wal_checkpoint(FULL))',
+      'EstudoBiblicoDigital/Cadernos/cadernos_notebook.json (IndexedDB estudo_biblico_ai_notebooks_v1)',
+      'EstudoBiblicoDigital/Traducoes/traducoes_ptbr.json (IndexedDB estudo_biblico_ai_translations_v1)',
+      'EstudoBiblicoDigital/Preferencias/preferencias_app.json (SAFE_LOCALSTORAGE_KEYS sem chaves de API)'
+    ],
+    incrementalSync: 'Compara SHA-256 de cada pacote antes do upload; pula arquivos inalterados e atualiza modificados in-place via POST + X-HTTP-Method-Override: PATCH.',
+    restoreSafety: 'Valida presença da tabela library_books em banco temporário antes de substituir estudo_biblico_library.db e limpa -wal/-shm/-journal + caches JS.'
   },
 
   nativeBackgroundServiceV1: {
@@ -271,7 +289,7 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
       visualStates: ['idle', 'running (dourado=Pro, verde=Free)', 'cooldown (pulso lento)', 'paused (ponto fixo âmbar)']
     },
     roadmapNextPhases: [
-      'Fase 5: Backup incremental organizado no Google Drive via OAuth 2.0 (escopo drive.file)'
+      'Todas as 5 fases do plano (Fases 0 a 5) concluídas.'
     ]
   },
 
@@ -308,7 +326,7 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
       'estudo_biblico_ws_exegesis_active_v1 (app.js)',
       'estudo_biblico_library_prefs_v1 (library-service.js)',
       'estudo_biblico_recent_mods_v1 (shell-menus.js)',
-      'estudo_biblico_gemini_ai_v1 (gemini-config.js: Dual-Instance proApiKey/freeApiKey — SENSÍVEL)',
+      'estudo_biblico_gemini_ai_v1 (gemini-config.js: Dual-Instance proApiKey/freeApiKey — SENSÍVEL, excluído do backup Drive)',
       'estudo_biblico_gemini_quota_v1 (gemini-config.js: cota diária por instância)',
       'estudo_biblico_gemini_pro_monthly_v1 (gemini-config.js: consumo mensal estimado USD Pro)',
       'estudo_biblico_ai_active_notebook_v1 (gemini-notebook-store.js)',
@@ -324,7 +342,10 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
       'offline-cache.js (GeoJSON e Dalman 1925)'
     ],
     sqliteNative: [
-      'estudo_biblico_library.db (LibraryCatalogDb v6 + LibraryStudyStore — exportável/restaurável em .eblib)'
+      'estudo_biblico_library.db (LibraryCatalogDb v6 + LibraryStudyStore — exportável/restaurável em .eblib e no Google Drive)'
+    ],
+    sharedPreferencesNative: [
+      'estudo_biblico_gdrive_oauth_v1 (GoogleDriveBackupPlugin: tokens OAuth, Client ID e hashes SHA-256 de backup incremental)'
     ],
     tempCache: [
       'context.getCacheDir()/pdf_chunks/<sessionId>/ (partes temporárias de PDFs grandes apagadas em finally)'
@@ -370,7 +391,12 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
     {
       version: 'Fase 4 — Segundo Plano Nativo com Tela Desligada (Foreground Service + Notificação Android)',
       date: '2026-12-04',
-      summary: 'Atualização de AndroidManifest.xml com FOREGROUND_SERVICE, FOREGROUND_SERVICE_DATA_SYNC, WAKE_LOCK e POST_NOTIFICATIONS; criação de AiBackgroundService.java (serviço dataSync com PARTIAL_WAKE_LOCK liberado ao pausar e notificação com Pausar/Retomar/Parar) e AiBackgroundPlugin.java registrado em MainActivity.java; criação da ponte ai-background-native.js com throttle de 850ms integrada a ai-background-controller.js; sincronia do Manual e Blueprint v1.7.'
+      summary: 'Atualização de AndroidManifest.xml com FOREGROUND_SERVICE, FOREGROUND_SERVICE_DATA_SYNC, WAKE_LOCK e POST_NOTIFICATIONS; criação de AiBackgroundService.java (serviço dataSync com PARTIAL_WAKE_LOCK liberado ao pausar e notificação com Pausar/Retomar/Parar) e AiBackgroundPlugin.java registrado em MainActivity.java; criação da ponte ai-background-native.js com throttle de 850ms integrada a ai-background-controller.js.'
+    },
+    {
+      version: 'Fase 5 — Backup Incremental Organizado no Google Drive (OAuth 2.0 PKCE + drive.file)',
+      date: '2026-12-04',
+      summary: 'Criação de GoogleDriveBackupPlugin.java (OAuth 2.0 PKCE loopback 127.0.0.1 no navegador do sistema, escopo mínimo drive.file, sincronização incremental por SHA-256 em EstudoBiblicoDigital/{Biblioteca,Cadernos,Traducoes,Preferencias} e restauração com validação SQLite) registrado em MainActivity.java; criação de google-drive-backup-service.js (excluindo chaves de API); integração do cartão Google Drive em Configurações -> Dados & Offline (settings-reading-prio-tabs.js); sincronia final do Manual e Blueprint v1.8.'
     }
   ],
 
@@ -411,6 +437,9 @@ export function formatAiBlueprintReport({ section = 'all' } = {}) {
     '',
     '--- SEQUÊNCIA DE BOOT ---',
     ...bp.bootSequence.map((s, i) => `${i + 1}. ${s}`),
+    '',
+    '--- BACKUP INCREMENTAL NO GOOGLE DRIVE (FASE 5 — OAUTH 2.0) ---',
+    JSON.stringify(bp.googleDriveBackupV1, null, 2),
     '',
     '--- SEGUNDO PLANO NATIVO ANDROID (FASE 4 — FOREGROUND SERVICE) ---',
     JSON.stringify(bp.nativeBackgroundServiceV1, null, 2),
