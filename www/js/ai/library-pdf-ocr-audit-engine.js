@@ -1,12 +1,14 @@
 /**
- * Motor de Auditoria Off-line de OCR, OCR em Lote (0 tokens) e Recuperação OCR via IA
- * para os PDFs da Biblioteca (v6.1.1 — suporte a acervos acima de 8.000 PDFs).
+ * Motor de Auditoria Off-line de OCR, OCR em Lote (0 tokens), Separação de Páginas Duplas em Lote
+ * e Recuperação OCR via IA para os PDFs da Biblioteca (v6.1.2).
  * - Nunca altera arquivos .pdf originais do usuário.
+ * - Suporta acervos acima de 8.000 PDFs (até 200.000 itens).
  * - Usa o controlador global de segundo plano (`ai-background-controller.js`) com
  *   Pausar / Retomar / Parar e notificação Android nativa (tela desligada).
- * - Pula automaticamente livros que já possuem texto digital ou OCR local concluído.
- * - Isola na fila `needs_ai` os PDFs cujas páginas não puderam ser lidas pelo OCR off-line
- *   e permite enviar somente as páginas com falha para a IA (Dual-Instance Pro/Free).
+ * - Pula automaticamente livros que já possuem texto digital ou OCR local concluído e,
+ *   opcionalmente, pula PDFs de páginas duplas no lote de OCR para evitar trabalho dobrado.
+ * - Encaminha automaticamente para `needs_ai` ("Enviar p/ IA") qualquer PDF com >= 1 página
+ *   com tinta visual ilegível no OCR off-line ou que apresente erro de leitura durante o lote.
  */
 
 import { appLogger } from '../core/logger.js';
@@ -33,10 +35,12 @@ import {
 import {
   isPdfGeometryAvailable,
   auditPdfOffline,
+  markPdfAuditStatus,
   listPdfAuditStatuses,
   indexPdfBookForSearchWithControls,
   getPdfFailedPages,
-  saveAiOcrPageText
+  saveAiOcrPageText,
+  splitDoublePagesToNewPdf
 } from '../formats/library-pdf-ocr-service.js';
 
 const AI_OCR_SYSTEM_PROMPT = [
@@ -55,7 +59,7 @@ const MAX_FETCH_BATCHES = 1000; // Cobre até 200.000 PDFs no catálogo
 const jobState = {
   running: false,
   paused: false,
-  mode: '',          // '' | 'audit' | 'ocr_batch' | 'ai_ocr'
+  mode: '',          // '' | 'audit' | 'ocr_batch' | 'split_batch' | 'ai_ocr'
   done: 0,
   target: 0,
   ok: 0,
@@ -68,7 +72,8 @@ const jobState = {
   sessionTokens: 0,
   recentLogs: [],
   lastAuditUpdateSeq: 0,
-  lastAuditUpdate: null
+  lastAuditUpdate: null,
+  catalogMutatedSeq: 0
 };
 
 let activeBgTask = null;
@@ -394,10 +399,22 @@ export async function startOfflinePdfAuditScan({
           });
         } catch (err) {
           jobState.errors++;
+          jobState.needsAiCount++;
+          const errMsg = (err && err.message) || 'Falha na verificação off-line';
+          const errNote = `Erro na verificação off-line: ${errMsg}`;
+          await markPdfAuditStatus(book.path, { ocrStatus: 'needs_ai', note: errNote }).catch(() => null);
+          recordLiveAuditUpdate(book.path, {
+            ocrStatus: 'needs_ai',
+            hasSpreadPages: false,
+            spreadPagesCount: 0,
+            failedPages: 0,
+            pageCount: book.auditPageCount || 0,
+            note: errNote
+          });
           pushJobLog({
             ok: false,
             title,
-            detail: (err && err.message) || 'Falha na verificação'
+            detail: `Encaminhado p/ IA (erro): ${errMsg}`
           });
         }
 
@@ -411,7 +428,7 @@ export async function startOfflinePdfAuditScan({
       }
 
       if (!bgTask.isStopped()) {
-        const msg = `Auditoria off-line concluída: ${jobState.ok} PDF(s) analisados (0 tokens IA).`;
+        const msg = `Auditoria off-line concluída: ${jobState.ok} PDF(s) analisados, ${jobState.needsAiCount} p/ IA (0 tokens IA).`;
         jobState.running = false;
         jobState.paused = false;
         jobState.currentTitle = '';
@@ -454,7 +471,8 @@ export async function startOfflineOcrBatch({
   books = [],
   personalFilter = '',
   searchQuery = '',
-  limit = 10
+  limit = 10,
+  skipDoublePages = true
 } = {}) {
   if (jobState.running) return false;
   if (!isPdfGeometryAvailable()) {
@@ -462,12 +480,24 @@ export async function startOfflineOcrBatch({
     return false;
   }
 
-  let queue = Array.isArray(books) && books.length ? books.slice() : [];
+  const isExplicitBooks = Array.isArray(books) && books.length > 0;
+  let queue = isExplicitBooks ? books.slice() : [];
   if (!queue.length) {
     const loaded = await loadPdfBooksWithAudit({ personalFilter, searchQuery });
-    queue = loaded.items
-      .filter((b) => b.ocrStatus === 'needs_ocr')
-      .slice(0, Math.max(1, Math.min(50, Number(limit) || 10)));
+    const allNeedsOcr = loaded.items.filter((b) => b.ocrStatus === 'needs_ocr');
+    const eligible = skipDoublePages
+      ? allNeedsOcr.filter((b) => !b.hasSpreadPages)
+      : allNeedsOcr;
+
+    if (!eligible.length && allNeedsOcr.length > 0 && skipDoublePages) {
+      eventBus.emit(
+        EVENTS.TOAST,
+        `Os ${allNeedsOcr.length} PDF(s) pendentes neste filtro têm páginas duplas. Separe-as primeiro ou desmarque "Pular págs. duplas".`
+      );
+      return false;
+    }
+
+    queue = eligible.slice(0, Math.max(1, Math.min(50, Number(limit) || 10)));
   }
 
   if (!queue.length) {
@@ -532,7 +562,7 @@ export async function startOfflineOcrBatch({
 
         // Confirma novamente se já não possui texto digital pronto para não desperdiçar tempo
         const preAudit = await auditPdfOffline(book.path, { forceRefresh: false }).catch(() => null);
-        if (preAudit && (preAudit.ocrStatus === 'digital' || preAudit.ocrStatus === 'ocr_cached')) {
+        if (!isExplicitBooks && preAudit && (preAudit.ocrStatus === 'digital' || preAudit.ocrStatus === 'ocr_cached')) {
           jobState.skipped++;
           jobState.done = i + 1;
           recordLiveAuditUpdate(book.path, {
@@ -575,14 +605,18 @@ export async function startOfflineOcrBatch({
             }
           });
 
-          const nextStatus = (res && res.ocrStatus) || 'ocr_cached';
+          const totalFailed = Number(res && res.failedPages) || 0;
+          const nextStatus = totalFailed > 0
+            ? 'needs_ai'
+            : ((res && res.ocrStatus) || 'ocr_cached');
+
           recordLiveAuditUpdate(book.path, {
             ocrStatus: nextStatus,
             hasSpreadPages: Boolean((preAudit && preAudit.hasSpreadPages) || book.hasSpreadPages),
             spreadPagesCount: Number((preAudit && preAudit.spreadPagesCount) || book.spreadPagesCount) || 0,
-            failedPages: Number(res && res.failedPages) || 0,
+            failedPages: totalFailed,
             pageCount: Number(res && res.pageCount) || book.auditPageCount || 0,
-            note: String((res && res.summary) || '')
+            note: String((res && (res.note || res.summary)) || '')
           });
 
           if (nextStatus === 'needs_ai') {
@@ -590,7 +624,7 @@ export async function startOfflineOcrBatch({
             pushJobLog({
               ok: false,
               title,
-              detail: `Movido para "Enviar para IA" (${res.failedPages} pág. sem leitura off-line)`
+              detail: `Movido para "Enviar p/ IA" (${totalFailed || 1} pág. sem leitura off-line)`
             });
           } else {
             jobState.ok++;
@@ -603,11 +637,24 @@ export async function startOfflineOcrBatch({
         } catch (err) {
           if (err && err.code === 'ABORTED') throw err;
           jobState.errors++;
-          appLogger.warn('PDF_OCR_BATCH', `${title}: ${(err && err.message) || err}`);
+          jobState.needsAiCount++;
+          const msg = (err && err.message) || 'Falha no OCR off-line';
+          const errNote = `Erro no OCR off-line: ${msg}`;
+          appLogger.warn('PDF_OCR_BATCH', `${title}: ${msg}`);
+
+          await markPdfAuditStatus(book.path, { ocrStatus: 'needs_ai', note: errNote }).catch(() => null);
+          recordLiveAuditUpdate(book.path, {
+            ocrStatus: 'needs_ai',
+            hasSpreadPages: Boolean((preAudit && preAudit.hasSpreadPages) || book.hasSpreadPages),
+            spreadPagesCount: Number((preAudit && preAudit.spreadPagesCount) || book.spreadPagesCount) || 0,
+            failedPages: Math.max(1, Number(book.failedPages) || 0),
+            pageCount: Number((preAudit && preAudit.pageCount) || book.auditPageCount) || 0,
+            note: errNote
+          });
           pushJobLog({
             ok: false,
             title,
-            detail: (err && err.message) || 'Falha no OCR off-line'
+            detail: `Movido para "Enviar p/ IA" (erro): ${msg}`
           });
         }
 
@@ -621,7 +668,8 @@ export async function startOfflineOcrBatch({
       }
 
       if (!bgTask.isStopped()) {
-        const msg = `OCR off-line concluído: ${jobState.ok} pronto(s), ${jobState.needsAiCount} encaminhado(s) para IA, ${jobState.skipped} pulado(s).`;
+        const errTag = jobState.errors > 0 ? ` (${jobState.errors} erro(s))` : '';
+        const msg = `OCR off-line concluído: ${jobState.ok} pronto(s), ${jobState.needsAiCount} encaminhado(s) p/ IA${errTag}, ${jobState.skipped} pulado(s).`;
         jobState.running = false;
         jobState.paused = false;
         jobState.currentTitle = '';
@@ -657,7 +705,197 @@ export async function startOfflineOcrBatch({
 }
 
 // ============================================================================
-// 3. RECUPERAÇÃO OCR VIA IA (SOMENTE PARA PÁGINAS/LIVROS DA ÁREA "ENVIAR PARA IA")
+// 3. SEPARAÇÃO DE PÁGINAS DUPLAS EM LOTE (0 TOKENS — ORIGINAIS INTACTOS)
+// ============================================================================
+
+export async function startSplitDoublePagesBatch({
+  books = [],
+  personalFilter = '',
+  searchQuery = '',
+  limit = 10,
+  rightToLeft = false
+} = {}) {
+  if (jobState.running) return false;
+  if (!isPdfGeometryAvailable()) {
+    eventBus.emit(EVENTS.TOAST, 'O separador de páginas duplas está disponível apenas no APK Android instalado.');
+    return false;
+  }
+
+  let queue = Array.isArray(books) && books.length ? books.slice() : [];
+  if (!queue.length) {
+    const loaded = await loadPdfBooksWithAudit({ personalFilter, searchQuery });
+    queue = loaded.items
+      .filter((b) => Boolean(b.hasSpreadPages))
+      .slice(0, Math.max(1, Math.min(50, Number(limit) || 10)));
+  }
+
+  if (!queue.length) {
+    eventBus.emit(EVENTS.TOAST, 'Nenhum PDF com páginas duplas pendente neste filtro.');
+    return false;
+  }
+
+  jobState.running = true;
+  jobState.paused = false;
+  jobState.mode = 'split_batch';
+  jobState.done = 0;
+  jobState.target = queue.length;
+  jobState.ok = 0;
+  jobState.skipped = 0;
+  jobState.needsAiCount = 0;
+  jobState.errors = 0;
+  jobState.currentTitle = '';
+  jobState.statusMsg = 'Preparando separação de páginas duplas (originais preservados)...';
+  jobState.activeInstance = 'free';
+  jobState.sessionTokens = 0;
+  jobState.recentLogs = [];
+
+  const bgTask = startBackgroundTask({
+    title: 'Separar Páginas Duplas (PDFs)',
+    kind: 'pdf_split_spreads',
+    instance: 'free',
+    total: queue.length,
+    detail: 'Gerando novos PDFs verticais na ordem correta (originais intactos)...',
+    canPause: true,
+    onPause: () => {
+      jobState.paused = true;
+      jobState.statusMsg = 'Separação de páginas duplas pausada.';
+      notifyJobListeners();
+    },
+    onResume: () => {
+      jobState.paused = false;
+      jobState.statusMsg = 'Retomando separação de páginas duplas...';
+      notifyJobListeners();
+    },
+    onStop: () => {
+      jobState.running = false;
+      jobState.paused = false;
+      jobState.statusMsg = `Separação parada em ${jobState.done}/${jobState.target} (${jobState.ok} criado(s)).`;
+      jobState.currentTitle = '';
+      activeBgTask = null;
+      notifyJobListeners();
+    }
+  });
+
+  activeBgTask = bgTask;
+  notifyJobListeners();
+
+  (async () => {
+    try {
+      for (let i = 0; i < queue.length; i++) {
+        await bgTask.waitIfPaused();
+        if (bgTask.isStopped()) break;
+
+        const book = queue[i];
+        const title = book.title || book.fileName || `PDF ${i + 1}`;
+        jobState.currentTitle = title;
+        jobState.statusMsg = `Separando páginas duplas ${i + 1}/${queue.length}...`;
+        bgTask.update({
+          done: i,
+          total: queue.length,
+          currentItem: title,
+          detail: jobState.statusMsg
+        });
+        notifyJobListeners();
+
+        try {
+          const res = await splitDoublePagesToNewPdf(book.path, {
+            rightToLeft: Boolean(rightToLeft),
+            registerInCatalog: true,
+            categoryPath: book.categoryPath || ''
+          });
+
+          if (res && res.created) {
+            jobState.ok++;
+            jobState.catalogMutatedSeq += 1;
+            const note = `Páginas duplas já separadas em: ${res.fileName} (${res.outputPages} págs.).`;
+            recordLiveAuditUpdate(book.path, {
+              ocrStatus: book.ocrStatus || 'unchecked',
+              hasSpreadPages: false,
+              spreadPagesCount: 0,
+              failedPages: Number(book.failedPages) || 0,
+              pageCount: Number(res.originalPages) || book.auditPageCount || 0,
+              note
+            });
+            pushJobLog({
+              ok: true,
+              title,
+              detail: `Salvo (${res.originalPages} → ${res.outputPages} págs.) em PDFs_Separados`
+            });
+          } else {
+            jobState.skipped++;
+            recordLiveAuditUpdate(book.path, {
+              ocrStatus: book.ocrStatus || 'unchecked',
+              hasSpreadPages: false,
+              spreadPagesCount: 0,
+              failedPages: Number(book.failedPages) || 0,
+              pageCount: book.auditPageCount || 0,
+              note: (res && res.message) || 'Nenhuma página dupla detectada.'
+            });
+            pushJobLog({
+              ok: true,
+              title,
+              detail: 'Sem folhas duplas (removido da fila)'
+            });
+          }
+        } catch (err) {
+          if (err && err.code === 'ABORTED') throw err;
+          jobState.errors++;
+          const msg = (err && err.message) || 'Falha ao separar páginas duplas.';
+          appLogger.warn('PDF_SPLIT_BATCH', `${title}: ${msg}`);
+          pushJobLog({
+            ok: false,
+            title,
+            detail: msg
+          });
+        }
+
+        jobState.done = i + 1;
+        bgTask.update({
+          done: jobState.done,
+          total: queue.length,
+          detail: `${jobState.ok} novo(s) PDF(s) • ${jobState.errors} erro(s)`
+        });
+        notifyJobListeners();
+      }
+
+      if (!bgTask.isStopped()) {
+        const msg = `Páginas duplas concluídas: ${jobState.ok} novo(s) PDF(s) salvos na Biblioteca, ${jobState.skipped} sem duplas, ${jobState.errors} erro(s).`;
+        jobState.running = false;
+        jobState.paused = false;
+        jobState.currentTitle = '';
+        jobState.statusMsg = msg;
+        activeBgTask = null;
+        bgTask.finish(msg);
+        eventBus.emit(EVENTS.TOAST, msg);
+        notifyJobListeners();
+      }
+    } catch (err) {
+      if (err && err.code === 'ABORTED') {
+        jobState.running = false;
+        jobState.paused = false;
+        jobState.currentTitle = '';
+        jobState.statusMsg = `Separação parada em ${jobState.done}/${jobState.target}.`;
+        activeBgTask = null;
+        notifyJobListeners();
+        return;
+      }
+      const msg = (err && err.message) || 'Erro ao separar páginas duplas em lote.';
+      jobState.running = false;
+      jobState.paused = false;
+      jobState.currentTitle = '';
+      jobState.statusMsg = msg;
+      activeBgTask = null;
+      bgTask.fail(msg);
+      eventBus.emit(EVENTS.TOAST, msg);
+      notifyJobListeners();
+    }
+  })();
+
+  return true;
+}
+
+// ============================================================================
+// 4. RECUPERAÇÃO OCR VIA IA (SOMENTE PARA PÁGINAS/LIVROS DA ÁREA "ENVIAR PARA IA")
 // ============================================================================
 
 export async function startAiOcrRecoveryForBook(book, {
@@ -689,7 +927,7 @@ export async function startAiOcrRecoveryForBook(book, {
     targetPages = [];
   }
 
-  // Se o PDF falhou ainda na auditoria inicial (sem páginas individuais marcadas), abre via PdfRenderer
+  // Se o PDF falhou ainda na auditoria/abertura (sem páginas individuais marcadas), abre via PdfRenderer
   if (!targetPages.length) {
     try {
       const pdfInfo = await openPdfBook(book.path);
