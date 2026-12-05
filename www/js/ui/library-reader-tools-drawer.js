@@ -1,0 +1,745 @@
+/**
+ * Painéis auxiliares do leitor da Biblioteca (v6.1):
+ * - Busca interna em PDF (cache SQLite off-line + indexação em 2º plano com 0 tokens IA)
+ * - Busca interna em EPUB
+ * - Ajustes de leitura de PDF (Paginado/Contínuo, Zoom, Filtro de cor, Camada selecionável,
+ *   Ir para página e Separador de Páginas Duplas "livro aberto" sem alterar o PDF original)
+ * - Ajustes de aparência do EPUB (Paginado/Contínuo, Fonte, Família, Espaçamento, Justificado)
+ */
+
+import {
+  updateLibraryPrefs,
+  searchInEpubBook
+} from '../formats/library-service.js';
+import {
+  isPdfGeometryAvailable,
+  searchPdfText,
+  getPdfTextCacheStats,
+  auditPdfOffline,
+  splitDoublePagesToNewPdf,
+  indexPdfBookForSearchWithControls
+} from '../formats/library-pdf-ocr-service.js';
+import { renderUiIcon } from './ui-icons.js';
+
+function escapeHtml(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function formatNumberPt(n) {
+  const num = Number(n) || 0;
+  try {
+    return num.toLocaleString('pt-BR');
+  } catch (err) {
+    return String(num);
+  }
+}
+
+// ============================================================================
+// 1. PAINEL DE BUSCA EM PDF (OFF-LINE + INDEXAÇÃO LOCAL 0 TOKENS)
+// ============================================================================
+
+export function renderPdfSearchDrawer({
+  hostEl,
+  book,
+  pdfPageCount,
+  searchState,
+  onJumpToHit,
+  onClearHighlights,
+  onIndexCompleted,
+  onRerenderDrawer,
+  onClose,
+  onToast
+}) {
+  if (!hostEl || !book) return;
+  const geomOk = isPdfGeometryAvailable();
+  const totalPages = Math.max(1, Number(pdfPageCount) || 1);
+  const cachedPages = Number(searchState.cachedPages) || 0;
+  const failedPages = Number(searchState.failedPages) || 0;
+  const hits = Array.isArray(searchState.hits) ? searchState.hits : [];
+  const pctIdx = Math.min(100, Math.round((cachedPages / totalPages) * 100));
+
+  hostEl.innerHTML = `
+    <aside class="lib-reader-drawer">
+      <div class="lib-reader-drawer-head">
+        <strong>Buscar neste PDF</strong>
+        <button type="button" class="lib-btn lib-btn--icon lib-btn--sm" id="lib-drw-close" aria-label="Fechar busca">
+          ${renderUiIcon('close', { size: 15 })}
+        </button>
+      </div>
+      <div class="lib-reader-drawer-body">
+        ${!geomOk ? `
+          <div class="lib-ai-alert">
+            A busca e seleção de texto em PDF está disponível apenas no aplicativo Android compilado.
+          </div>
+        ` : `
+          <form id="lib-pdf-search-form" style="display:flex;gap:6px;">
+            <input
+              type="search"
+              class="lib-search-input"
+              id="lib-pdf-search-inp"
+              placeholder="Palavra ou trecho..."
+              value="${escapeHtml(searchState.query || '')}"
+              autocomplete="off"
+              style="min-height:36px;"
+            />
+            <button type="submit" class="lib-btn lib-btn--primary" ${searchState.busy ? 'disabled' : ''}>
+              ${searchState.busy ? '...' : 'Ir'}
+            </button>
+          </form>
+
+          <div class="lib-backup-card" style="padding:9px 10px;gap:6px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:12.2px;">
+              <strong>Índice local off-line (0 tokens IA)</strong>
+              <span>${formatNumberPt(cachedPages)} / ${formatNumberPt(totalPages)} págs. (${pctIdx}%)</span>
+            </div>
+            <div class="lib-shelf-progress-bar" style="height:5px;">
+              <div class="lib-shelf-progress-fill" style="width:${pctIdx}%;"></div>
+            </div>
+            ${searchState.indexing ? `
+              <div style="font-size:12px;color:var(--accent);font-weight:600;">
+                ${escapeHtml(searchState.indexStatus || 'Indexando páginas em 2º plano...')}
+              </div>
+            ` : `
+              <div style="font-size:11.8px;color:var(--text-muted);line-height:1.4;">
+                ${cachedPages >= totalPages
+                  ? 'Todas as páginas já estão prontas para pesquisa e seleção.'
+                  : 'Páginas abertas são indexadas automaticamente. Para pesquisar no livro inteiro, toque abaixo.'}
+                ${failedPages > 0 ? `<br/><strong style="color:#b45309;">${failedPages} pág. sem leitura off-line</strong> (marcadas para a área de IA no Organizador).` : ''}
+              </div>
+            `}
+            <div class="lib-toolbar-row" style="gap:6px;">
+              <button
+                type="button"
+                class="lib-btn lib-btn--soft lib-btn--sm"
+                id="lib-pdf-index-all"
+                ${searchState.indexing ? 'disabled' : ''}
+              >
+                ${searchState.indexing
+                  ? 'Indexando em 2º plano...'
+                  : (cachedPages >= totalPages ? 'Reverificar índice off-line' : 'Indexar PDF inteiro (OCR off-line)')}
+              </button>
+              ${searchState.activeHighlightQuery ? `
+                <button type="button" class="lib-btn lib-btn--sm" id="lib-pdf-clear-hl">Limpar destaque</button>
+              ` : ''}
+            </div>
+          </div>
+
+          <div style="display:flex;flex-direction:column;gap:7px;">
+            ${searchState.busy
+              ? '<p style="font-size:13px;color:var(--text-muted);">Pesquisando páginas indexadas...</p>'
+              : (hits.length
+                ? `
+                  <div style="font-size:12px;font-weight:700;color:var(--text-muted);">
+                    ${hits.length} página(s) encontrada(s) para "${escapeHtml(searchState.query)}"
+                  </div>
+                  ${hits.map((h, idx) => `
+                    <button type="button" class="lib-search-hit${searchState.activeHitIdx === idx ? ' is-active' : ''}" data-pdf-hit-idx="${idx}">
+                      <span class="lib-search-hit-ch">
+                        Página ${h.pageNumber} • ${h.matchCount || 1} ocorrência(s)
+                        ${h.method === 'ocr' ? ' (OCR local)' : (h.method === 'ai' ? ' (OCR IA)' : '')}
+                      </span>
+                      <span class="lib-search-hit-snip">${escapeHtml(h.snippet || '')}</span>
+                    </button>
+                  `).join('')}
+                `
+                : (searchState.query
+                  ? `<p style="font-size:13px;color:var(--text-muted);">Nenhuma ocorrência nas ${formatNumberPt(cachedPages)} página(s) indexadas.${cachedPages < totalPages ? ' Toque em "Indexar PDF inteiro" para varrer o livro completo.' : ''}</p>`
+                  : '<p style="font-size:13px;color:var(--text-muted);">Digite pelo menos 2 letras para pesquisar no texto digital e no OCR local deste PDF.</p>'))}
+          </div>
+        `}
+      </div>
+    </aside>
+  `;
+
+  hostEl.querySelector('#lib-drw-close')?.addEventListener('click', onClose);
+
+  // Atualiza contagem de páginas em cache silenciosamente na primeira abertura
+  if (geomOk && !searchState.statsLoaded && !searchState.indexing) {
+    searchState.statsLoaded = true;
+    getPdfTextCacheStats(book.path)
+      .then((st) => {
+        if (!st || !st.ok) return;
+        searchState.cachedPages = Number(st.totalCachedPages) || 0;
+        searchState.failedPages = Number(st.failedPages) || 0;
+        onRerenderDrawer();
+      })
+      .catch(() => {});
+  }
+
+  hostEl.querySelector('#lib-pdf-search-form')?.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const inp = hostEl.querySelector('#lib-pdf-search-inp');
+    const q = inp ? inp.value.trim() : '';
+    searchState.query = q;
+    if (q.length < 2) {
+      onToast('Digite pelo menos 2 letras para pesquisar.');
+      return;
+    }
+
+    searchState.busy = true;
+    searchState.activeHitIdx = -1;
+    onRerenderDrawer();
+
+    try {
+      const res = await searchPdfText(book.path, q, { maxResults: 80 });
+      searchState.hits = Array.isArray(res && res.hits) ? res.hits : [];
+      searchState.cachedPages = Number(res && res.totalCachedPages) || searchState.cachedPages;
+      searchState.failedPages = Number(res && res.failedPages) || 0;
+      searchState.activeHighlightQuery = q;
+    } catch (err) {
+      searchState.hits = [];
+      onToast((err && err.message) || 'Falha ao pesquisar neste PDF.');
+    } finally {
+      searchState.busy = false;
+      onRerenderDrawer();
+    }
+  });
+
+  hostEl.querySelector('#lib-pdf-clear-hl')?.addEventListener('click', () => {
+    searchState.activeHighlightQuery = '';
+    searchState.activeHitIdx = -1;
+    if (typeof onClearHighlights === 'function') onClearHighlights();
+    onRerenderDrawer();
+  });
+
+  hostEl.querySelector('#lib-pdf-index-all')?.addEventListener('click', async () => {
+    if (searchState.indexing) return;
+    searchState.indexing = true;
+    searchState.indexStatus = 'Preparando leitura digital e OCR local off-line...';
+    onRerenderDrawer();
+    onToast('Indexação off-line iniciada (0 tokens IA). Acompanhe aqui ou pela estrela no topo.');
+
+    try {
+      const res = await indexPdfBookForSearchWithControls(book.path, {
+        bookTitle: book.title || book.fileName || 'PDF',
+        totalPages,
+        useOcrFallback: true,
+        onStep: (st) => {
+          searchState.cachedPages = Math.max(searchState.cachedPages, Number(st.donePages) || 0);
+          searchState.failedPages = Number(st.failedPages) || 0;
+          searchState.indexStatus = `Págs. ${st.startPage}–${st.endPage} de ${st.pageCount} (Dig: ${st.digitalPages} • OCR: ${st.ocrPages})`;
+          onRerenderDrawer();
+        }
+      });
+      searchState.cachedPages = Number(res && res.pageCount) || totalPages;
+      searchState.failedPages = Number(res && res.failedPages) || 0;
+      searchState.indexStatus = '';
+      onToast((res && res.summary) || 'PDF indexado off-line com sucesso.');
+      if (typeof onIndexCompleted === 'function') onIndexCompleted(res);
+
+      // Se já havia consulta digitada, refaz a busca automaticamente no índice completo
+      if (searchState.query && searchState.query.length >= 2) {
+        const sr = await searchPdfText(book.path, searchState.query, { maxResults: 80 }).catch(() => null);
+        if (sr && Array.isArray(sr.hits)) {
+          searchState.hits = sr.hits;
+          searchState.activeHighlightQuery = searchState.query;
+        }
+      }
+    } catch (err) {
+      if (err && err.code === 'ABORTED') {
+        onToast('Indexação off-line interrompida. As páginas já lidas ficaram salvas.');
+      } else {
+        onToast((err && err.message) || 'Falha na indexação off-line do PDF.');
+      }
+    } finally {
+      searchState.indexing = false;
+      searchState.indexStatus = '';
+      onRerenderDrawer();
+    }
+  });
+
+  hostEl.querySelectorAll('[data-pdf-hit-idx]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const idx = Number(btn.getAttribute('data-pdf-hit-idx'));
+      const hit = hits[idx];
+      if (!hit) return;
+      searchState.activeHitIdx = idx;
+      searchState.activeHighlightQuery = searchState.query;
+      if (typeof onJumpToHit === 'function') {
+        onJumpToHit(hit, idx);
+      }
+    });
+  });
+}
+
+// ============================================================================
+// 2. PAINEL DE BUSCA EM EPUB
+// ============================================================================
+
+export function renderEpubSearchDrawer({
+  hostEl,
+  book,
+  searchState,
+  onJumpChapter,
+  onRerenderDrawer,
+  onClose,
+  onToast
+}) {
+  if (!hostEl || !book) return;
+  const hits = Array.isArray(searchState.hits) ? searchState.hits : [];
+
+  hostEl.innerHTML = `
+    <aside class="lib-reader-drawer">
+      <div class="lib-reader-drawer-head">
+        <strong>Buscar neste EPUB</strong>
+        <button type="button" class="lib-btn lib-btn--icon lib-btn--sm" id="lib-drw-close" aria-label="Fechar busca">
+          ${renderUiIcon('close', { size: 15 })}
+        </button>
+      </div>
+      <div class="lib-reader-drawer-body">
+        <form id="lib-epub-search-form" style="display:flex;gap:6px;">
+          <input
+            type="search"
+            class="lib-search-input"
+            id="lib-epub-search-inp"
+            placeholder="Palavra ou trecho..."
+            value="${escapeHtml(searchState.query || '')}"
+            autocomplete="off"
+            style="min-height:36px;"
+          />
+          <button type="submit" class="lib-btn lib-btn--primary" ${searchState.busy ? 'disabled' : ''}>
+            ${searchState.busy ? '...' : 'Ir'}
+          </button>
+        </form>
+        <div style="display:flex;flex-direction:column;gap:7px;">
+          ${searchState.busy
+            ? '<p style="font-size:13px;color:var(--text-muted);">Pesquisando capítulos...</p>'
+            : (hits.length
+              ? hits.map((h) => `
+                  <button type="button" class="lib-search-hit" data-hit-ch="${h.chapterIndex}">
+                    <span class="lib-search-hit-ch">${escapeHtml(h.chapterTitle || `Capítulo ${h.chapterIndex + 1}`)}</span>
+                    <span class="lib-search-hit-snip">${escapeHtml(h.snippet || '')}</span>
+                  </button>
+                `).join('')
+              : (searchState.query
+                ? '<p style="font-size:13px;color:var(--text-muted);">Nenhuma ocorrência encontrada.</p>'
+                : '<p style="font-size:13px;color:var(--text-muted);">Digite pelo menos 2 letras para procurar em todos os capítulos.</p>'))}
+        </div>
+      </div>
+    </aside>
+  `;
+
+  hostEl.querySelector('#lib-drw-close')?.addEventListener('click', onClose);
+  hostEl.querySelector('#lib-epub-search-form')?.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const inp = hostEl.querySelector('#lib-epub-search-inp');
+    searchState.query = inp ? inp.value.trim() : '';
+    if (searchState.query.length < 2) {
+      onToast('Digite pelo menos 2 letras.');
+      return;
+    }
+    searchState.busy = true;
+    onRerenderDrawer();
+    try {
+      const res = await searchInEpubBook(book.path, searchState.query, { maxResults: 50 });
+      searchState.hits = Array.isArray(res && res.hits) ? res.hits : [];
+    } catch (err) {
+      searchState.hits = [];
+      onToast((err && err.message) || 'Erro na busca interna.');
+    } finally {
+      searchState.busy = false;
+      onRerenderDrawer();
+    }
+  });
+
+  hostEl.querySelectorAll('[data-hit-ch]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const idx = Number(btn.getAttribute('data-hit-ch'));
+      onClose();
+      if (typeof onJumpChapter === 'function') onJumpChapter(idx);
+    });
+  });
+}
+
+// ============================================================================
+// 3. PAINEL DE AJUSTES DE LEITURA (PDF & EPUB + SEPARADOR DE PÁGINAS DUPLAS)
+// ============================================================================
+
+export function renderReaderDisplayDrawer({
+  hostEl,
+  isPdf,
+  book,
+  prefs,
+  pdfPageCount,
+  pdfPageIndex,
+  spreadState,
+  onPrefsChanged,
+  onApplyPdfZoom,
+  onApplyPdfVisualMode,
+  onChangeScrollMode,
+  onTogglePdfTextLayer,
+  onJumpPdfPage,
+  onApplyEpubVisuals,
+  onTogglePin,
+  onOpenNewSplitBook,
+  onRerenderDrawer,
+  onClose,
+  onToast
+}) {
+  if (!hostEl) return;
+
+  if (isPdf) {
+    const modes = [
+      { id: 'auto', label: 'Auto (tema)' },
+      { id: 'original', label: 'Original' },
+      { id: 'sepia', label: 'Sépia' },
+      { id: 'night', label: 'Noturno' }
+    ];
+    const geomOk = isPdfGeometryAvailable();
+    const audit = spreadState.audit;
+    const splitRes = spreadState.lastSplitResult;
+
+    hostEl.innerHTML = `
+      <aside class="lib-reader-drawer">
+        <div class="lib-reader-drawer-head">
+          <strong>Ajustes do PDF</strong>
+          <button type="button" class="lib-btn lib-btn--icon lib-btn--sm" id="lib-drw-close" aria-label="Fechar ajustes">
+            ${renderUiIcon('close', { size: 15 })}
+          </button>
+        </div>
+        <div class="lib-reader-drawer-body">
+          <div class="lib-field">
+            <span class="lib-field-label">Modo de navegação</span>
+            <div class="lib-toolbar-row">
+              <button type="button" class="lib-chip${prefs.pdfScrollMode !== 'continuous' ? ' is-active' : ''}" data-pdf-smode="paged">
+                Paginado (arrastar)
+              </button>
+              <button type="button" class="lib-chip${prefs.pdfScrollMode === 'continuous' ? ' is-active' : ''}" data-pdf-smode="continuous">
+                Contínuo (rolar)
+              </button>
+            </div>
+            <span style="font-size:11.6px;color:var(--text-muted);line-height:1.35;">
+              Use 2 dedos em pinça na tela para dar ou tirar zoom a qualquer momento.
+            </span>
+          </div>
+
+          <div class="lib-field">
+            <span class="lib-field-label">Zoom (${Math.round(prefs.pdfZoom * 100)}%)</span>
+            <div class="lib-toolbar-row">
+              <button type="button" class="lib-btn" id="lib-pdf-z-out">-</button>
+              <button type="button" class="lib-btn" id="lib-pdf-z-fit">100%</button>
+              <button type="button" class="lib-btn" id="lib-pdf-z-in">+</button>
+            </div>
+          </div>
+
+          <div class="lib-field">
+            <span class="lib-field-label">Filtro de cor da página</span>
+            <div class="lib-toolbar-row">
+              ${modes.map((m) => `
+                <button type="button" class="lib-chip${prefs.pdfVisualMode === m.id ? ' is-active' : ''}" data-pdf-vmode="${m.id}">
+                  ${m.label}
+                </button>
+              `).join('')}
+            </div>
+          </div>
+
+          <label style="display:flex;align-items:center;gap:8px;font-size:13.2px;cursor:pointer;">
+            <input type="checkbox" id="lib-pdf-textlayer-chk" ${prefs.pdfTextLayerEnabled !== false ? 'checked' : ''} />
+            <span>Texto selecionável e pesquisável (PDF/OCR off-line)</span>
+          </label>
+
+          <div class="lib-field">
+            <span class="lib-field-label">Ir para página (1 a ${Math.max(1, pdfPageCount)})</span>
+            <form id="lib-pdf-jump-form" style="display:flex;gap:6px;">
+              <input type="number" min="1" max="${Math.max(1, pdfPageCount)}" value="${pdfPageIndex + 1}" class="lib-search-input" id="lib-pdf-jump-inp" style="min-height:36px;" />
+              <button type="submit" class="lib-btn lib-btn--primary">Ir</button>
+            </form>
+          </div>
+
+          ${geomOk ? `
+            <div class="lib-backup-card" style="padding:10px;gap:7px;">
+              <div style="font-size:12.6px;font-weight:700;">Páginas Duplas ("Livro Aberto")</div>
+              <div style="font-size:12px;color:var(--text-muted);line-height:1.4;">
+                ${spreadState.checking
+                  ? 'Analisando proporção das páginas...'
+                  : (audit
+                    ? (audit.hasSpreadPages
+                      ? `<strong style="color:var(--accent);">${audit.spreadPagesCount} página(s) dupla(s) detectadas</strong> em ${audit.pageCount} folhas. Separa em páginas verticais uma abaixo da outra na ordem correta e salva um <strong>novo arquivo</strong> sem alterar o original.`
+                      : 'Nenhuma página dupla detectada automaticamente. Ainda assim você pode executar o verificador se houver folhas escaneadas lado a lado.')
+                    : 'Detecta folhas escaneadas com 2 páginas lado a lado e gera um novo PDF vertical na ordem correta.')}
+              </div>
+
+              <label style="display:flex;align-items:center;gap:7px;font-size:12.4px;cursor:pointer;">
+                <input type="checkbox" id="lib-pdf-spread-rtl" ${spreadState.rightToLeft ? 'checked' : ''} ${spreadState.splitting ? 'disabled' : ''} />
+                <span>Ordem direita → esquerda (ex.: livros em hebraico)</span>
+              </label>
+
+              <div class="lib-toolbar-row" style="gap:6px;">
+                <button type="button" class="lib-btn lib-btn--soft lib-btn--sm" id="lib-pdf-split-btn" ${spreadState.splitting ? 'disabled' : ''}>
+                  ${spreadState.splitting ? 'Separando e salvando PDF...' : 'Separar páginas duplas e salvar'}
+                </button>
+              </div>
+
+              ${splitRes && splitRes.created ? `
+                <div style="padding:8px;border-radius:7px;border:1px solid var(--accent);background:var(--accent-soft);font-size:12px;line-height:1.4;display:flex;flex-direction:column;gap:6px;">
+                  <div>
+                    <strong>Novo PDF salvo:</strong> ${escapeHtml(splitRes.fileName)}<br/>
+                    ${splitRes.originalPages} → <strong>${splitRes.outputPages} páginas</strong> (${splitRes.splitSourcePages} folha(s) separadas).
+                  </div>
+                  ${splitRes.registeredBook && typeof onOpenNewSplitBook === 'function' ? `
+                    <div>
+                      <button type="button" class="lib-btn lib-btn--primary lib-btn--sm" id="lib-pdf-open-split">
+                        Abrir novo PDF agora
+                      </button>
+                    </div>
+                  ` : ''}
+                </div>
+              ` : ''}
+            </div>
+          ` : ''}
+
+          <div class="lib-field">
+            <span class="lib-field-label">Ações rápidas</span>
+            <div class="lib-toolbar-row">
+              <button type="button" class="lib-btn${book.isPinned ? ' lib-btn--soft' : ''}" id="lib-rd-pin-btn">
+                ${book.isPinned ? 'Desafixar do topo' : 'Fixar no topo'}
+              </button>
+            </div>
+          </div>
+        </div>
+      </aside>
+    `;
+
+    hostEl.querySelector('#lib-drw-close')?.addEventListener('click', onClose);
+
+    // Audita páginas duplas automaticamente na primeira abertura dos Ajustes
+    if (geomOk && !spreadState.audit && !spreadState.checking) {
+      spreadState.checking = true;
+      onRerenderDrawer();
+      auditPdfOffline(book.path, { forceRefresh: false })
+        .then((res) => { spreadState.audit = res || null; })
+        .catch(() => { spreadState.audit = null; })
+        .finally(() => {
+          spreadState.checking = false;
+          onRerenderDrawer();
+        });
+    }
+
+    hostEl.querySelectorAll('[data-pdf-smode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const mode = btn.getAttribute('data-pdf-smode') === 'continuous' ? 'continuous' : 'paged';
+        if (mode === prefs.pdfScrollMode) return;
+        const nextPrefs = updateLibraryPrefs({ pdfScrollMode: mode });
+        onPrefsChanged(nextPrefs);
+        onChangeScrollMode(mode);
+        onRerenderDrawer();
+      });
+    });
+
+    hostEl.querySelector('#lib-pdf-z-out')?.addEventListener('click', () => {
+      onApplyPdfZoom(Number((prefs.pdfZoom - 0.15).toFixed(2)));
+    });
+    hostEl.querySelector('#lib-pdf-z-fit')?.addEventListener('click', () => onApplyPdfZoom(1.0));
+    hostEl.querySelector('#lib-pdf-z-in')?.addEventListener('click', () => {
+      onApplyPdfZoom(Number((prefs.pdfZoom + 0.15).toFixed(2)));
+    });
+
+    hostEl.querySelectorAll('[data-pdf-vmode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const vmode = btn.getAttribute('data-pdf-vmode') || 'auto';
+        const nextPrefs = updateLibraryPrefs({ pdfVisualMode: vmode });
+        onPrefsChanged(nextPrefs);
+        onApplyPdfVisualMode(vmode);
+        onRerenderDrawer();
+      });
+    });
+
+    hostEl.querySelector('#lib-pdf-textlayer-chk')?.addEventListener('change', (ev) => {
+      const enabled = Boolean(ev.target.checked);
+      const nextPrefs = updateLibraryPrefs({ pdfTextLayerEnabled: enabled });
+      onPrefsChanged(nextPrefs);
+      onTogglePdfTextLayer(enabled);
+    });
+
+    hostEl.querySelector('#lib-pdf-jump-form')?.addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      const inp = hostEl.querySelector('#lib-pdf-jump-inp');
+      const num = Number(inp ? inp.value : 1);
+      if (Number.isFinite(num) && num >= 1) {
+        onClose();
+        onJumpPdfPage(num - 1);
+      }
+    });
+
+    hostEl.querySelector('#lib-pdf-spread-rtl')?.addEventListener('change', (ev) => {
+      spreadState.rightToLeft = Boolean(ev.target.checked);
+    });
+
+    hostEl.querySelector('#lib-pdf-split-btn')?.addEventListener('click', async () => {
+      if (spreadState.splitting) return;
+      spreadState.splitting = true;
+      spreadState.lastSplitResult = null;
+      onRerenderDrawer();
+      onToast('Separando páginas duplas e salvando novo PDF...');
+      try {
+        const res = await splitDoublePagesToNewPdf(book.path, {
+          rightToLeft: Boolean(spreadState.rightToLeft),
+          registerInCatalog: true,
+          categoryPath: book.categoryPath || ''
+        });
+        spreadState.lastSplitResult = res || null;
+        if (res && res.created) {
+          onToast(`Novo PDF salvo (${res.outputPages} págs.) e adicionado à Biblioteca!`);
+        } else {
+          onToast((res && res.message) || 'Nenhuma página dupla encontrada neste PDF.');
+        }
+      } catch (err) {
+        onToast((err && err.message) || 'Falha ao separar páginas duplas.');
+      } finally {
+        spreadState.splitting = false;
+        onRerenderDrawer();
+      }
+    });
+
+    hostEl.querySelector('#lib-pdf-open-split')?.addEventListener('click', () => {
+      const reg = spreadState.lastSplitResult && spreadState.lastSplitResult.registeredBook;
+      if (reg && typeof onOpenNewSplitBook === 'function') {
+        onClose();
+        onOpenNewSplitBook({
+          id: Number(reg.id) || 0,
+          path: reg.path,
+          title: reg.title,
+          fileName: reg.fileName,
+          format: 'pdf',
+          categoryPath: reg.categoryPath || book.categoryPath || '',
+          currentPage: 0,
+          totalPages: Number(spreadState.lastSplitResult.outputPages) || 0,
+          isFavorite: false,
+          isPinned: false
+        });
+      }
+    });
+
+    hostEl.querySelector('#lib-rd-pin-btn')?.addEventListener('click', onTogglePin);
+    return;
+  }
+
+  // AJUSTES DO EPUB
+  const lhs = [
+    { val: 1.5, label: 'Compacto' },
+    { val: 1.72, label: 'Confortável' },
+    { val: 1.98, label: 'Amplo' }
+  ];
+
+  hostEl.innerHTML = `
+    <aside class="lib-reader-drawer">
+      <div class="lib-reader-drawer-head">
+        <strong>Aparência do EPUB</strong>
+        <button type="button" class="lib-btn lib-btn--icon lib-btn--sm" id="lib-drw-close" aria-label="Fechar ajustes">
+          ${renderUiIcon('close', { size: 15 })}
+        </button>
+      </div>
+      <div class="lib-reader-drawer-body">
+        <div class="lib-field">
+          <span class="lib-field-label">Modo de leitura</span>
+          <div class="lib-toolbar-row">
+            <button type="button" class="lib-chip${prefs.epubScrollMode !== 'continuous' ? ' is-active' : ''}" data-ep-smode="paged">
+              Capítulo (arrastar)
+            </button>
+            <button type="button" class="lib-chip${prefs.epubScrollMode === 'continuous' ? ' is-active' : ''}" data-ep-smode="continuous">
+              Contínuo (rolar)
+            </button>
+          </div>
+          <span style="font-size:11.6px;color:var(--text-muted);line-height:1.35;">
+            Use 2 dedos em pinça na tela para aumentar ou diminuir o tamanho da letra.
+          </span>
+        </div>
+
+        <div class="lib-field">
+          <span class="lib-field-label">Tamanho da fonte (${prefs.epubFontSize}px)</span>
+          <div class="lib-toolbar-row">
+            <button type="button" class="lib-btn" id="lib-ep-f-dec">A-</button>
+            <button type="button" class="lib-btn" id="lib-ep-f-inc">A+</button>
+          </div>
+        </div>
+
+        <div class="lib-field">
+          <span class="lib-field-label">Família tipográfica</span>
+          <div class="lib-toolbar-row">
+            <button type="button" class="lib-chip${prefs.epubFontFamily === 'serif' ? ' is-active' : ''}" data-ep-font="serif">Serifa</button>
+            <button type="button" class="lib-chip${prefs.epubFontFamily === 'sans' ? ' is-active' : ''}" data-ep-font="sans">Sem serifa</button>
+          </div>
+        </div>
+
+        <div class="lib-field">
+          <span class="lib-field-label">Espaçamento entre linhas</span>
+          <div class="lib-toolbar-row">
+            ${lhs.map((item) => `
+              <button type="button" class="lib-chip${Math.abs(prefs.epubLineHeight - item.val) < 0.09 ? ' is-active' : ''}" data-ep-lh="${item.val}">
+                ${item.label}
+              </button>
+            `).join('')}
+          </div>
+        </div>
+
+        <label style="display:flex;align-items:center;gap:8px;font-size:13.5px;cursor:pointer;">
+          <input type="checkbox" id="lib-ep-justify" ${prefs.epubJustify ? 'checked' : ''} />
+          <span>Texto justificado</span>
+        </label>
+
+        <div class="lib-field" style="margin-top:4px;">
+          <span class="lib-field-label">Ações rápidas</span>
+          <div class="lib-toolbar-row">
+            <button type="button" class="lib-btn${book.isPinned ? ' lib-btn--soft' : ''}" id="lib-rd-pin-btn">
+              ${book.isPinned ? 'Desafixar do topo' : 'Fixar no topo'}
+            </button>
+          </div>
+        </div>
+      </div>
+    </aside>
+  `;
+
+  hostEl.querySelector('#lib-drw-close')?.addEventListener('click', onClose);
+
+  hostEl.querySelectorAll('[data-ep-smode]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const mode = btn.getAttribute('data-ep-smode') === 'continuous' ? 'continuous' : 'paged';
+      if (mode === prefs.epubScrollMode) return;
+      const nextPrefs = updateLibraryPrefs({ epubScrollMode: mode });
+      onPrefsChanged(nextPrefs);
+      onChangeScrollMode(mode);
+      onRerenderDrawer();
+    });
+  });
+
+  hostEl.querySelector('#lib-ep-f-dec')?.addEventListener('click', () => {
+    const nextPrefs = updateLibraryPrefs({ epubFontSize: prefs.epubFontSize - 1 });
+    onPrefsChanged(nextPrefs);
+    onApplyEpubVisuals();
+    onRerenderDrawer();
+  });
+  hostEl.querySelector('#lib-ep-f-inc')?.addEventListener('click', () => {
+    const nextPrefs = updateLibraryPrefs({ epubFontSize: prefs.epubFontSize + 1 });
+    onPrefsChanged(nextPrefs);
+    onApplyEpubVisuals();
+    onRerenderDrawer();
+  });
+  hostEl.querySelectorAll('[data-ep-font]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const nextPrefs = updateLibraryPrefs({ epubFontFamily: btn.getAttribute('data-ep-font') || 'serif' });
+      onPrefsChanged(nextPrefs);
+      onApplyEpubVisuals();
+      onRerenderDrawer();
+    });
+  });
+  hostEl.querySelectorAll('[data-ep-lh]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const nextPrefs = updateLibraryPrefs({ epubLineHeight: Number(btn.getAttribute('data-ep-lh')) || 1.72 });
+      onPrefsChanged(nextPrefs);
+      onApplyEpubVisuals();
+      onRerenderDrawer();
+    });
+  });
+  hostEl.querySelector('#lib-ep-justify')?.addEventListener('change', (ev) => {
+    const nextPrefs = updateLibraryPrefs({ epubJustify: Boolean(ev.target.checked) });
+    onPrefsChanged(nextPrefs);
+    onApplyEpubVisuals();
+  });
+  hostEl.querySelector('#lib-rd-pin-btn')?.addEventListener('click', onTogglePin);
+}
+
+// FIM library-reader-tools-drawer.js
