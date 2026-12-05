@@ -1,11 +1,11 @@
 /**
- * Mesa de Trabalho Exegética Remodelada (Exegese v3).
- * - Oculta por padrão todas as opções antigas de Catálogo & Etiquetas atrás do botão "Catálogo".
+ * Mesa de Trabalho Exegética Remodelada (Exegese v3.1).
+ * - Substitui o botão "Catálogo" e "?" por um menu suspenso nos 3 pontos (⋮) organizado por seções.
+ * - Mantém o cabeçalho em 1 linha compacta e corrige a divisão 50%/50% no modo 2 Painéis.
  * - Abriga réplicas independentes e editáveis de Bíblia, Comentário, Dicionário e Biblioteca
- *   (em modo 1 Painel ou 2 Painéis simultâneos) sem NUNCA alterar os leitores padrão do app
- *   nem modificar nenhum arquivo original do usuário.
- * - Integra a barra flutuante de 4 estilos simultâneos (Realce, Cor da letra, Caixa e Linha
- *   abaixo) e o sistema completo de Notas Multi-Âncora com o 8º selo Magenta Editorial.
+ *   sem NUNCA alterar os leitores padrão do app nem modificar arquivos originais.
+ * - Integra o seletor tátil próprio (sem caixa Android), as 4 camadas simultâneas de marcação
+ *   (com consulta direta "Dic." na própria Exegese) e o sistema de Notas Multi-Âncora.
  */
 
 import { store } from '../core/store.js';
@@ -100,19 +100,164 @@ function persistExegesisState(payload) {
   }
 }
 
+function ensureExegesisV31LayoutStyles() {
+  if (typeof document === 'undefined') return;
+  if (document.getElementById('exg-v31-layout-styles')) return;
+  const st = document.createElement('style');
+  st.id = 'exg-v31-layout-styles';
+  st.textContent = `
+    #exegesis-overlay .exg-header {
+      flex-wrap: nowrap !important;
+      gap: 6px !important;
+      padding: 6px 10px !important;
+      min-height: 46px !important;
+    }
+    #exegesis-overlay .exg-header-left {
+      flex: 0 1 auto !important;
+      max-width: 150px !important;
+    }
+    #exegesis-overlay .exg-subtitle {
+      max-width: 135px !important;
+    }
+    #exegesis-overlay .exg-resource-tabs {
+      flex: 1 1 auto !important;
+      min-width: 0 !important;
+      justify-content: center !important;
+      gap: 4px !important;
+    }
+    #exegesis-overlay .exg-resource-tabs .vs-chip-btn {
+      padding: 4px 9px !important;
+      font-size: 13px !important;
+      min-height: 32px !important;
+      flex-shrink: 0 !important;
+    }
+    #exegesis-overlay .exg-header-right {
+      flex-wrap: nowrap !important;
+      gap: 4px !important;
+      flex-shrink: 0 !important;
+    }
+    #exegesis-overlay .exg-header-right .vs-chip-btn {
+      padding: 4px 9px !important;
+      font-size: 13px !important;
+      min-height: 32px !important;
+    }
+    #exegesis-overlay .exg-more-btn {
+      width: 34px !important;
+      min-width: 34px !important;
+      padding: 0 !important;
+      display: inline-flex !important;
+      align-items: center !important;
+      justify-content: center !important;
+    }
+    #exegesis-overlay .exg-panes-stage.is-split {
+      display: flex !important;
+      flex-direction: column !important;
+    }
+    #exegesis-overlay .exg-panes-stage.is-split > .exg-pane {
+      flex: 1 1 50% !important;
+      height: 50% !important;
+      min-height: 0 !important;
+      min-width: 0 !important;
+      overflow: hidden !important;
+    }
+    @media (min-width: 901px) {
+      #exegesis-overlay .exg-panes-stage.is-split {
+        flex-direction: row !important;
+      }
+      #exegesis-overlay .exg-panes-stage.is-split > .exg-pane {
+        height: 100% !important;
+        width: 50% !important;
+      }
+    }
+    @media (max-width: 640px) {
+      #exegesis-overlay .exg-title-wrap {
+        display: none !important;
+      }
+    }
+    .exg-menu-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 1535;
+      background: rgba(12, 16, 22, 0.34);
+    }
+    .exg-menu-panel {
+      position: fixed;
+      top: 106px;
+      right: 10px;
+      z-index: 1540;
+      width: min(296px, calc(100vw - 20px));
+      max-height: min(78vh, 520px);
+      overflow-y: auto;
+      border-radius: var(--v3-radius-card, 10px);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.18));
+      background: var(--bg-elevated, var(--bg-surface, #fbf9f4));
+      color: var(--text-main, #1f2328);
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.34);
+      padding: 6px 0;
+      font-family: var(--font-ui, system-ui, sans-serif);
+    }
+    .exg-menu-sec {
+      padding: 8px 14px 4px;
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-muted, #5a616a);
+    }
+    .exg-menu-sep {
+      height: 1px;
+      background: var(--border, rgba(31, 35, 40, 0.12));
+      margin: 5px 0;
+    }
+    .exg-menu-item {
+      width: 100%;
+      min-height: 42px;
+      padding: 8px 14px;
+      border: 0;
+      background: transparent;
+      color: var(--text-main, #1f2328);
+      font-family: inherit;
+      font-size: 13.8px;
+      font-weight: 600;
+      text-align: left;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .exg-menu-item:hover {
+      background: var(--bg-app, #f5f1e8);
+    }
+    .exg-menu-item.is-active {
+      color: var(--accent, #274c77);
+      background: var(--accent-soft, rgba(39, 76, 119, 0.1));
+    }
+    .exg-menu-badge {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--text-muted, #5a616a);
+    }
+    .exg-menu-item.is-active .exg-menu-badge {
+      color: var(--accent, #274c77);
+    }
+  `;
+  document.head.appendChild(st);
+}
+
 export function ensureExegesisStyles() {
   if (typeof document === 'undefined') return;
   if (
-    document.getElementById('exegesis-stylesheet') ||
-    document.querySelector('link[href*="exegesis.css"]')
+    !document.getElementById('exegesis-stylesheet') &&
+    !document.querySelector('link[href*="exegesis.css"]')
   ) {
-    return;
+    const link = document.createElement('link');
+    link.id = 'exegesis-stylesheet';
+    link.rel = 'stylesheet';
+    link.href = 'css/exegesis.css';
+    document.head.appendChild(link);
   }
-  const link = document.createElement('link');
-  link.id = 'exegesis-stylesheet';
-  link.rel = 'stylesheet';
-  link.href = 'css/exegesis.css';
-  document.head.appendChild(link);
+  ensureExegesisV31LayoutStyles();
 }
 
 export function closeExegesisModal() {
@@ -137,7 +282,7 @@ export function openExegesisModal({
   const globalCmt = store.getActiveCommentary();
   const globalDict = store.getActiveDictionary();
 
-  // Estado 100% isolado da Mesa Exegética (nunca grava de volta no store global!)
+  // Estado 100% isolado da Mesa Exegética (nunca grava de volta no store global)
   const exgState = {
     activeResource: VALID_RESOURCES.has(savedMem && savedMem.activeResource)
       ? savedMem.activeResource
@@ -146,7 +291,7 @@ export function openExegesisModal({
     secondaryResource: VALID_RESOURCES.has(savedMem && savedMem.secondaryResource)
       ? savedMem.secondaryResource
       : 'commentary',
-    catalogOpen: false, // SEMPRE oculto por padrão conforme solicitado
+    catalogOpen: false,
     catalogTab: (initialTab === 'bibles' || initialTab === 'commentaries' || initialTab === 'dictionaries')
       ? initialTab
       : ((savedMem && savedMem.catalogTab) || 'bibles'),
@@ -175,6 +320,7 @@ export function openExegesisModal({
   let notesCtrl = null;
   let markupCtrl = null;
   let verseNotesPopup = null;
+  let overflowMenuOpen = false;
 
   const toast = (msg) => eventBus.emit(EVENTS.TOAST, msg);
 
@@ -207,7 +353,7 @@ export function openExegesisModal({
   overlay.setAttribute('data-bref-skip', '1');
 
   overlay.innerHTML = `
-    <header class="exg-header">
+    <header class="exg-header" id="exg-header">
       <div class="exg-header-left">
         ${!docked ? `
           <button type="button" class="vs-back-btn" id="exg-btn-close" aria-label="Fechar Exegese">
@@ -216,7 +362,7 @@ export function openExegesisModal({
         ` : ''}
         <div class="exg-title-wrap">
           <div class="exg-title">Exegese</div>
-          <div class="exg-subtitle" id="exg-hdr-sub">Mesa isolada • 4 recursos</div>
+          <div class="exg-subtitle" id="exg-hdr-sub">Mesa isolada</div>
         </div>
       </div>
 
@@ -225,8 +371,9 @@ export function openExegesisModal({
       <div class="exg-header-right">
         <button type="button" class="vs-chip-btn" id="exg-btn-split" title="Alternar entre 1 painel ou 2 painéis simultâneos">2 Painéis</button>
         <button type="button" class="vs-chip-btn" id="exg-btn-notes" title="Abrir Notas Multi-Âncora e Marcações da Exegese">Notas</button>
-        <button type="button" class="vs-chip-btn" id="exg-btn-catalog" title="Mostrar ou ocultar Catálogo de Módulos e Etiquetas (Transliteração, etc.)">Catálogo</button>
-        <button type="button" class="vs-chip-btn" id="exg-btn-help" title="Ajuda da Exegese">?</button>
+        <button type="button" class="vs-chip-btn exg-more-btn" id="exg-btn-menu" title="Menu da Exegese (Catálogo, Etiquetas e Opções)" aria-label="Menu da Exegese">
+          ${renderUiIcon('more', { size: 18 })}
+        </button>
       </div>
     </header>
 
@@ -249,15 +396,18 @@ export function openExegesisModal({
       </div>
       <div id="exg-catalog-host" style="flex:1 1 auto;min-height:0;display:flex;flex-direction:column;overflow:hidden;"></div>
     </div>
+
+    <div id="exg-menu-host" data-bref-skip="1" data-ai-no-translate="1"></div>
   `;
 
   document.body.appendChild(overlay);
 
+  const headerEl = overlay.querySelector('#exg-header');
   const subEl = overlay.querySelector('#exg-hdr-sub');
   const resTabsEl = overlay.querySelector('#exg-res-tabs');
   const btnSplit = overlay.querySelector('#exg-btn-split');
   const btnNotes = overlay.querySelector('#exg-btn-notes');
-  const btnCatalog = overlay.querySelector('#exg-btn-catalog');
+  const btnMenu = overlay.querySelector('#exg-btn-menu');
   const panesStageEl = overlay.querySelector('#exg-panes-stage');
   const primaryPaneEl = overlay.querySelector('#exg-pane-primary');
   const secondaryPaneEl = overlay.querySelector('#exg-pane-secondary');
@@ -266,15 +416,94 @@ export function openExegesisModal({
   const notesDrawerEl = overlay.querySelector('#exg-notes-drawer');
   const catalogLayerEl = overlay.querySelector('#exg-catalog-layer');
   const catalogHostEl = overlay.querySelector('#exg-catalog-host');
+  const menuHostEl = overlay.querySelector('#exg-menu-host');
+
+  function closeOverflowMenu() {
+    overflowMenuOpen = false;
+    btnMenu?.classList.remove('is-active');
+    if (menuHostEl) menuHostEl.innerHTML = '';
+  }
+
+  function openOverflowMenu() {
+    if (!menuHostEl) return;
+    overflowMenuOpen = true;
+    btnMenu?.classList.add('is-active');
+
+    const rect = headerEl ? headerEl.getBoundingClientRect() : null;
+    const topPx = Math.max(54, Math.round(rect ? rect.bottom + 4 : 104));
+    const bCount = store.getBibles().length;
+    const cCount = store.getCommentaries().length;
+    const dCount = store.getDictionaries().length;
+
+    menuHostEl.innerHTML = `
+      <div class="exg-menu-backdrop" id="exg-menu-bg"></div>
+      <div class="exg-menu-panel" style="top:${topPx}px;">
+        <div class="exg-menu-sec">Catálogo &amp; Etiquetas</div>
+        <button type="button" class="exg-menu-item${exgState.catalogOpen && exgState.catalogTab === 'bibles' ? ' is-active' : ''}" data-exg-menu-cat="bibles">
+          <span>Bíblias (Transliteração e recursos)</span>
+          <span class="exg-menu-badge">${bCount}</span>
+        </button>
+        <button type="button" class="exg-menu-item${exgState.catalogOpen && exgState.catalogTab === 'commentaries' ? ' is-active' : ''}" data-exg-menu-cat="commentaries">
+          <span>Comentários</span>
+          <span class="exg-menu-badge">${cCount}</span>
+        </button>
+        <button type="button" class="exg-menu-item${exgState.catalogOpen && exgState.catalogTab === 'dictionaries' ? ' is-active' : ''}" data-exg-menu-cat="dictionaries">
+          <span>Dicionários &amp; Léxicos</span>
+          <span class="exg-menu-badge">${dCount}</span>
+        </button>
+
+        <div class="exg-menu-sep"></div>
+        <div class="exg-menu-sec">Mesa Exegética</div>
+        <button type="button" class="exg-menu-item${exgState.splitEnabled ? ' is-active' : ''}" id="exg-menu-split">
+          <span>Modo 2 Painéis</span>
+          <span class="exg-menu-badge">${exgState.splitEnabled ? '&#10003;' : ''}</span>
+        </button>
+        <button type="button" class="exg-menu-item${exgState.notesOpen ? ' is-active' : ''}" id="exg-menu-notes">
+          <span>Painel Notas &amp; Marcações</span>
+          <span class="exg-menu-badge">${exgState.notesOpen ? '&#10003;' : ''}</span>
+        </button>
+
+        <div class="exg-menu-sep"></div>
+        <div class="exg-menu-sec">Informações</div>
+        <button type="button" class="exg-menu-item" id="exg-menu-help">
+          <span>Ajuda da Exegese</span>
+          <span class="exg-menu-badge">?</span>
+        </button>
+      </div>
+    `;
+
+    menuHostEl.querySelector('#exg-menu-bg')?.addEventListener('click', closeOverflowMenu);
+
+    menuHostEl.querySelectorAll('[data-exg-menu-cat]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const targetTab = btn.getAttribute('data-exg-menu-cat') || 'bibles';
+        closeOverflowMenu();
+        exgState.catalogTab = targetTab;
+        saveMem();
+        setCatalogOpen(true);
+      });
+    });
+
+    menuHostEl.querySelector('#exg-menu-split')?.addEventListener('click', () => {
+      closeOverflowMenu();
+      setSplitEnabled(!exgState.splitEnabled);
+    });
+
+    menuHostEl.querySelector('#exg-menu-notes')?.addEventListener('click', () => {
+      closeOverflowMenu();
+      setNotesOpen(!exgState.notesOpen);
+    });
+
+    menuHostEl.querySelector('#exg-menu-help')?.addEventListener('click', () => {
+      closeOverflowMenu();
+      openFeatureHelpPopup('exegesis_catalog');
+    });
+  }
 
   function updateSubtitle() {
     if (!subEl) return;
     const refStr = formatReference(exgState.book, exgState.chapter, exgState.verse);
-    const activeLbl = (RESOURCE_TABS.find((t) => t.id === exgState.activeResource) || RESOURCE_TABS[0]).label;
-    const secLbl = exgState.splitEnabled
-      ? ` + ${(RESOURCE_TABS.find((t) => t.id === exgState.secondaryResource) || RESOURCE_TABS[1]).label}`
-      : '';
-    subEl.textContent = `${activeLbl}${secLbl} • ${refStr}`;
+    subEl.textContent = refStr;
   }
 
   function renderTopTabs() {
@@ -287,6 +516,7 @@ export function openExegesisModal({
 
     resTabsEl.querySelectorAll('[data-exg-res]').forEach((btn) => {
       btn.addEventListener('click', () => {
+        closeOverflowMenu();
         const next = btn.getAttribute('data-exg-res') || 'bible';
         if (exgState.catalogOpen) setCatalogOpen(false);
         if (next === exgState.activeResource) return;
@@ -304,7 +534,7 @@ export function openExegesisModal({
 
     btnSplit?.classList.toggle('is-active', exgState.splitEnabled);
     btnNotes?.classList.toggle('is-active', exgState.notesOpen);
-    btnCatalog?.classList.toggle('is-active', exgState.catalogOpen);
+    btnMenu?.classList.toggle('is-active', overflowMenuOpen || exgState.catalogOpen);
     updateSubtitle();
   }
 
@@ -683,6 +913,7 @@ export function openExegesisModal({
 
   function setSplitEnabled(enabled) {
     exgState.splitEnabled = Boolean(enabled);
+    if (markupCtrl) markupCtrl.hide();
     saveMem();
     renderTopTabs();
     mountSecondaryReplica();
@@ -769,10 +1000,11 @@ export function openExegesisModal({
     renderTopTabs();
   }
 
-  // Motor global das 4 camadas simultâneas restrito estritamente ao palco da Exegese
+  // Motor global das 4 camadas simultâneas + seletor tátil próprio restrito ao palco da Exegese
   markupCtrl = createExegesisMarkupController({
     scopeEl: panesStageEl,
     onMarksChanged: () => refreshAllReplicas(),
+    onLookupTerm: (term) => openDictTermInsideExegesis(term),
     onCreateNoteFromSelection: (sel) => {
       const anc = buildAnchorFromSelection(sel);
       openExegesisNoteEditor({
@@ -800,6 +1032,10 @@ export function openExegesisModal({
 
   const onKeyDown = (ev) => {
     if (ev.key !== 'Escape') return;
+    if (overflowMenuOpen) {
+      closeOverflowMenu();
+      return;
+    }
     if (verseNotesPopup) {
       closeVerseNotesPopup();
       return;
@@ -814,6 +1050,7 @@ export function openExegesisModal({
   function closeModal() {
     if (destroyed) return;
     destroyed = true;
+    closeOverflowMenu();
     closeFeatureHelpPopup();
     closeVerseNotesPopup();
     saveMem();
@@ -845,13 +1082,19 @@ export function openExegesisModal({
   window.addEventListener('keydown', onKeyDown);
 
   overlay.querySelector('#exg-btn-close')?.addEventListener('click', closeModal);
-  btnSplit?.addEventListener('click', () => setSplitEnabled(!exgState.splitEnabled));
-  btnNotes?.addEventListener('click', () => setNotesOpen(!exgState.notesOpen));
-  btnCatalog?.addEventListener('click', () => setCatalogOpen(!exgState.catalogOpen));
-  overlay.querySelector('#exg-cat-layer-close')?.addEventListener('click', () => setCatalogOpen(false));
-  overlay.querySelector('#exg-btn-help')?.addEventListener('click', () => {
-    openFeatureHelpPopup('exegesis_catalog');
+  btnSplit?.addEventListener('click', () => {
+    closeOverflowMenu();
+    setSplitEnabled(!exgState.splitEnabled);
   });
+  btnNotes?.addEventListener('click', () => {
+    closeOverflowMenu();
+    setNotesOpen(!exgState.notesOpen);
+  });
+  btnMenu?.addEventListener('click', () => {
+    if (overflowMenuOpen) closeOverflowMenu();
+    else openOverflowMenu();
+  });
+  overlay.querySelector('#exg-cat-layer-close')?.addEventListener('click', () => setCatalogOpen(false));
 
   renderTopTabs();
   mountPrimaryReplica();
