@@ -1,5 +1,6 @@
 /* ============================================================================
-   MÓDULO EXEGESE — Catálogo & Etiquetas (Design System Editorial v3)
+   MÓDULO EXEGESE v3 — Mesa de Estudo Isolada, 4 Réplicas Editáveis,
+   4 Camadas Simultâneas de Marcação (HTML + PDF), Notas Multi-Âncora e Catálogo
    Geometria padronizada: 6px (tags), 7px (checkboxes), 8px (controles), 10px (cards)
    ============================================================================ */
 
@@ -15,16 +16,21 @@
   overflow: hidden;
 }
 
+.exg-overlay.ws-docked-overlay {
+  top: var(--app-topbar-h, 56px);
+  z-index: 1200;
+}
+
 /* ============================================================================
-   1. CABEÇALHO DO MÓDULO
+   1. CABEÇALHO DA MESA EXEGÉTICA
    ============================================================================ */
 .exg-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  min-height: 50px;
-  padding: 7px 14px;
+  gap: 8px;
+  min-height: 48px;
+  padding: 6px 12px;
   background: var(--bg-surface, #fbf9f4);
   border-bottom: 1px solid var(--border, rgba(31, 35, 40, 0.12));
   flex-shrink: 0;
@@ -36,7 +42,7 @@
   align-items: center;
   gap: 8px;
   min-width: 0;
-  flex: 1 1 auto;
+  flex: 0 1 auto;
 }
 
 .exg-title-wrap {
@@ -46,7 +52,7 @@
 }
 
 .exg-title {
-  font-size: 16.5px;
+  font-size: 15.5px;
   font-weight: 700;
   line-height: 1.2;
   color: var(--text-main, #1f2328);
@@ -56,18 +62,35 @@
 }
 
 .exg-subtitle {
-  font-size: 12.5px;
+  font-size: 12px;
   color: var(--text-muted, #5a616a);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  max-width: 240px;
+}
+
+.exg-resource-tabs {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  flex: 1 1 auto;
+  justify-content: center;
+}
+
+.exg-resource-tabs::-webkit-scrollbar {
+  display: none;
 }
 
 .exg-header-right {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   flex-shrink: 0;
+  flex-wrap: wrap;
 }
 
 .exg-help-pill {
@@ -88,7 +111,1144 @@
 }
 
 /* ============================================================================
-   2. ÁREA DE ROLAGEM DO CATÁLOGO E ABAS (DICIONÁRIOS / BÍBLIAS)
+   2. PALCO PRINCIPAL (1 PAINEL OU 2 PAINÉIS) + GAVETA DE NOTAS + CATÁLOGO OCULTO
+   ============================================================================ */
+.exg-workspace-shell {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: row;
+  overflow: hidden;
+}
+
+.exg-panes-stage {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.exg-pane {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--bg-app, #f5f1e8);
+}
+
+.exg-panes-stage.is-split .exg-pane--secondary {
+  border-top: 2px solid var(--border, rgba(31, 35, 40, 0.16));
+}
+
+@media (min-width: 901px) {
+  .exg-panes-stage.is-split {
+    flex-direction: row;
+  }
+  .exg-panes-stage.is-split .exg-pane--secondary {
+    border-top: 0;
+    border-left: 2px solid var(--border, rgba(31, 35, 40, 0.16));
+  }
+}
+
+.exg-sec-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 10px;
+  background: var(--bg-surface, #fbf9f4);
+  border-bottom: 1px solid var(--border, rgba(31, 35, 40, 0.12));
+  flex-shrink: 0;
+}
+
+.exg-sec-host {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.exg-side-drawer {
+  width: min(390px, 92vw);
+  max-width: 100%;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-surface, #fbf9f4);
+  border-left: 1px solid var(--border, rgba(31, 35, 40, 0.14));
+  overflow: hidden;
+  z-index: 20;
+}
+
+@media (max-width: 820px) {
+  .exg-side-drawer {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    box-shadow: -8px 0 28px rgba(0, 0, 0, 0.25);
+  }
+}
+
+.exg-catalog-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-app, #f5f1e8);
+  overflow: hidden;
+}
+
+.exg-catalog-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 14px;
+  background: var(--bg-surface, #fbf9f4);
+  border-bottom: 1px solid var(--border, rgba(31, 35, 40, 0.14));
+  flex-shrink: 0;
+  font-size: 14px;
+}
+
+/* ============================================================================
+   3. RÉPLICAS INTERNAS (BÍBLIA, COMENTÁRIO, DICIONÁRIO E BIBLIOTECA)
+   ============================================================================ */
+.exg-rep-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 7px 10px;
+  background: var(--bg-surface, #fbf9f4);
+  border-bottom: 1px solid var(--border, rgba(31, 35, 40, 0.12));
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+.exg-rep-nav-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.exg-rep-sel {
+  min-height: 34px;
+  height: 34px;
+  max-width: 190px;
+  padding: 0 8px;
+  border-radius: var(--v3-radius-ctrl, 8px);
+  border: 1px solid var(--border, rgba(31, 35, 40, 0.16));
+  background: var(--bg-app, #f5f1e8);
+  color: var(--text-main, #1f2328);
+  font-family: var(--font-ui, system-ui, sans-serif);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.exg-rep-sel--num {
+  width: 64px;
+  max-width: 64px;
+  text-align: center;
+}
+
+.exg-rep-mod-btn {
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.exg-rep-ref-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: var(--v3-radius-tag, 6px);
+  background: var(--accent-soft, rgba(39, 76, 119, 0.1));
+  color: var(--accent, #274c77);
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.exg-rep-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 14px 16px 86px;
+  -webkit-overflow-scrolling: touch;
+}
+
+.exg-reader-surface {
+  font-family: var(--reader-font-family, var(--font-serif, Georgia, serif));
+  font-size: var(--reader-font-size, 19px);
+  line-height: var(--reader-line-height, 1.72);
+  text-align: var(--reader-align, left);
+  color: var(--text-main, #1f2328);
+}
+
+.exg-reader-surface .dict-entry-body,
+.exg-reader-surface .cmt-entry-body,
+.exg-reader-surface .exg-epub-body {
+  font-family: var(--reader-font-family, var(--font-serif, Georgia, serif));
+  font-size: var(--reader-font-size, 19px);
+  line-height: var(--reader-line-height, 1.72);
+  text-align: var(--reader-align, left);
+  color: var(--text-main, #1f2328);
+  word-wrap: break-word;
+}
+
+.exg-epub-body img {
+  max-width: 100%;
+  height: auto;
+}
+
+.exg-top-notes-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+  padding: 8px 10px;
+  border-radius: var(--v3-radius-ctrl, 8px);
+  background: rgba(190, 24, 93, 0.08);
+  border: 1px solid rgba(190, 24, 93, 0.24);
+  font-family: var(--font-ui, system-ui, sans-serif);
+}
+
+html[data-theme="dark"] .exg-top-notes-bar {
+  background: rgba(244, 114, 182, 0.12);
+  border-color: rgba(244, 114, 182, 0.3);
+}
+
+.exg-note-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: var(--v3-radius-tag, 6px);
+  border: 1px solid rgba(190, 24, 93, 0.35);
+  background: var(--bg-surface, #fbf9f4);
+  color: #be185d;
+  font-size: 12.2px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+html[data-theme="dark"] .exg-note-pill {
+  border-color: rgba(244, 114, 182, 0.45);
+  color: #f472b6;
+}
+
+.exg-verse-quickbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--border, rgba(31, 35, 40, 0.14));
+  font-family: var(--font-ui, system-ui, sans-serif);
+}
+
+.exg-replica-edit-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  margin-left: 5px;
+  border-radius: var(--v3-radius-tag, 6px);
+  border: 1px solid rgba(217, 119, 6, 0.38);
+  background: rgba(217, 119, 6, 0.12);
+  color: #b45309;
+  font-family: var(--font-ui, system-ui, sans-serif);
+  font-size: 11px;
+  font-weight: 700;
+  vertical-align: middle;
+  cursor: pointer;
+}
+
+html[data-theme="dark"] .exg-replica-edit-badge {
+  color: #fbbf24;
+  border-color: rgba(251, 191, 36, 0.4);
+  background: rgba(251, 191, 36, 0.15);
+}
+
+.exg-d-hits-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 6px 10px;
+  background: var(--bg-surface, #fbf9f4);
+  border-bottom: 1px solid var(--border, rgba(31, 35, 40, 0.12));
+  flex-shrink: 0;
+}
+
+.exg-empty-box {
+  padding: 18px 16px;
+  border-radius: var(--v3-radius-card, 10px);
+  border: 1px dashed var(--border, rgba(31, 35, 40, 0.18));
+  background: var(--bg-surface, #fbf9f4);
+  color: var(--text-muted, #5a616a);
+  font-family: var(--font-ui, system-ui, sans-serif);
+  font-size: 13.5px;
+  line-height: 1.5;
+  text-align: center;
+}
+
+/* Estante e Leitor isolados da Biblioteca */
+.exg-lib-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 13px;
+  margin-bottom: 8px;
+  border-radius: var(--v3-radius-card, 10px);
+  border: 1px solid var(--border, rgba(31, 35, 40, 0.12));
+  background: var(--bg-surface, #fbf9f4);
+  font-family: var(--font-ui, system-ui, sans-serif);
+}
+
+.exg-lib-row-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  margin-bottom: 2px;
+}
+
+.exg-lib-row-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-main, #1f2328);
+  line-height: 1.3;
+}
+
+.exg-lib-book-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 12px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border, rgba(31, 35, 40, 0.12));
+  font-family: var(--font-ui, system-ui, sans-serif);
+}
+
+.exg-pdf-stage {
+  width: 100%;
+  overflow-x: auto;
+  display: flex;
+  justify-content: center;
+  padding-bottom: 16px;
+}
+
+.exg-pdf-page-box {
+  position: relative;
+  display: inline-block;
+  max-width: none;
+  background: #ffffff;
+  border-radius: 6px;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.16);
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.exg-pdf-img {
+  display: block;
+  width: 100%;
+  height: auto;
+  user-select: none;
+  pointer-events: none;
+}
+
+html[data-theme="dark"] .exg-pdf-page-box {
+  background: #14171c;
+}
+
+html[data-theme="dark"] .exg-pdf-img {
+  filter: invert(0.92) hue-rotate(180deg) contrast(1.04);
+}
+
+html[data-theme="sepia"] .exg-pdf-img {
+  filter: sepia(0.28) contrast(0.98);
+}
+
+.exg-pdf-marks-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.exg-pdf-page-box .lib-pdf-text-layer {
+  z-index: 3;
+}
+
+/* ============================================================================
+   4. SISTEMA DE 4 CAMADAS SIMULTÂNEAS DE MARCAÇÃO (.exg-mk E PDF)
+   Propriedades 100% independentes:
+     1) Realce       -> background-color
+     2) Cor da letra -> color
+     3) Caixa        -> border (box-s / box-e fecham apenas as pontas do trecho)
+     4) Linha abaixo -> text-decoration (solid / double / dotted / wavy)
+   ============================================================================ */
+.exg-mk {
+  display: inline;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+  border-radius: 2px;
+}
+
+/* Camada 1: Realce (Marca-texto) — Temas claros */
+.exg-mk[data-mk-hl="yellow"] { background-color: rgba(250, 204, 21, 0.36); }
+.exg-mk[data-mk-hl="green"]  { background-color: rgba(74, 222, 128, 0.32); }
+.exg-mk[data-mk-hl="blue"]   { background-color: rgba(96, 165, 250, 0.30); }
+.exg-mk[data-mk-hl="pink"]   { background-color: rgba(244, 114, 182, 0.30); }
+.exg-mk[data-mk-hl="orange"] { background-color: rgba(251, 146, 60, 0.32); }
+.exg-mk[data-mk-hl="purple"] { background-color: rgba(192, 132, 252, 0.30); }
+.exg-mk[data-mk-hl="cyan"]   { background-color: rgba(34, 211, 238, 0.30); }
+.exg-mk[data-mk-hl="gray"]   { background-color: rgba(148, 163, 184, 0.32); }
+
+/* Camada 1: Realce — Tema noturno */
+html[data-theme="dark"] .exg-mk[data-mk-hl="yellow"] { background-color: rgba(250, 204, 21, 0.26); }
+html[data-theme="dark"] .exg-mk[data-mk-hl="green"]  { background-color: rgba(74, 222, 128, 0.24); }
+html[data-theme="dark"] .exg-mk[data-mk-hl="blue"]   { background-color: rgba(96, 165, 250, 0.26); }
+html[data-theme="dark"] .exg-mk[data-mk-hl="pink"]   { background-color: rgba(244, 114, 182, 0.26); }
+html[data-theme="dark"] .exg-mk[data-mk-hl="orange"] { background-color: rgba(251, 146, 60, 0.26); }
+html[data-theme="dark"] .exg-mk[data-mk-hl="purple"] { background-color: rgba(192, 132, 252, 0.26); }
+html[data-theme="dark"] .exg-mk[data-mk-hl="cyan"]   { background-color: rgba(34, 211, 238, 0.24); }
+html[data-theme="dark"] .exg-mk[data-mk-hl="gray"]   { background-color: rgba(148, 163, 184, 0.26); }
+
+/* Camada 2: Cor da letra — Temas claros */
+.exg-mk[data-mk-txt="red"]     { color: #b91c1c; }
+.exg-mk[data-mk-txt="blue"]    { color: #1d4ed8; }
+.exg-mk[data-mk-txt="green"]   { color: #15803d; }
+.exg-mk[data-mk-txt="amber"]   { color: #b45309; }
+.exg-mk[data-mk-txt="purple"]  { color: #6d28d9; }
+.exg-mk[data-mk-txt="magenta"] { color: #be185d; }
+.exg-mk[data-mk-txt="teal"]    { color: #0f766e; }
+.exg-mk[data-mk-txt="gray"]    { color: #475569; }
+
+/* Camada 2: Cor da letra — Tema noturno (contraste elevado) */
+html[data-theme="dark"] .exg-mk[data-mk-txt="red"]     { color: #f87171; }
+html[data-theme="dark"] .exg-mk[data-mk-txt="blue"]    { color: #60a5fa; }
+html[data-theme="dark"] .exg-mk[data-mk-txt="green"]   { color: #4ade80; }
+html[data-theme="dark"] .exg-mk[data-mk-txt="amber"]   { color: #fbbf24; }
+html[data-theme="dark"] .exg-mk[data-mk-txt="purple"]  { color: #c084fc; }
+html[data-theme="dark"] .exg-mk[data-mk-txt="magenta"] { color: #f472b6; }
+html[data-theme="dark"] .exg-mk[data-mk-txt="teal"]    { color: #2dd4bf; }
+html[data-theme="dark"] .exg-mk[data-mk-txt="gray"]    { color: #cbd5e1; }
+
+/* Camada 3: Caixa em torno do texto */
+.exg-mk[data-mk-box] {
+  border-top: 1.8px solid var(--exg-box-c, #2563eb);
+  border-bottom: 1.8px solid var(--exg-box-c, #2563eb);
+  padding-top: 1px;
+  padding-bottom: 1px;
+}
+
+.exg-mk[data-mk-box][data-mk-box-s="1"] {
+  border-left: 1.8px solid var(--exg-box-c, #2563eb);
+  padding-left: 3px;
+  border-top-left-radius: 4px;
+  border-bottom-left-radius: 4px;
+}
+
+.exg-mk[data-mk-box][data-mk-box-e="1"] {
+  border-right: 1.8px solid var(--exg-box-c, #2563eb);
+  padding-right: 3px;
+  border-top-right-radius: 4px;
+  border-bottom-right-radius: 4px;
+}
+
+.exg-mk[data-mk-box-st="dashed"] { border-style: dashed; }
+.exg-mk[data-mk-box-st="double"] { border-style: double; border-width: 3px; }
+
+.exg-mk[data-mk-box="red"]     { --exg-box-c: #dc2626; }
+.exg-mk[data-mk-box="blue"]    { --exg-box-c: #2563eb; }
+.exg-mk[data-mk-box="green"]   { --exg-box-c: #16a34a; }
+.exg-mk[data-mk-box="amber"]   { --exg-box-c: #d97706; }
+.exg-mk[data-mk-box="purple"]  { --exg-box-c: #7c3aed; }
+.exg-mk[data-mk-box="magenta"] { --exg-box-c: #be185d; }
+.exg-mk[data-mk-box="teal"]    { --exg-box-c: #0d9488; }
+.exg-mk[data-mk-box="gray"]    { --exg-box-c: #64748b; }
+
+html[data-theme="dark"] .exg-mk[data-mk-box="red"]     { --exg-box-c: #f87171; }
+html[data-theme="dark"] .exg-mk[data-mk-box="blue"]    { --exg-box-c: #60a5fa; }
+html[data-theme="dark"] .exg-mk[data-mk-box="green"]   { --exg-box-c: #4ade80; }
+html[data-theme="dark"] .exg-mk[data-mk-box="amber"]   { --exg-box-c: #fbbf24; }
+html[data-theme="dark"] .exg-mk[data-mk-box="purple"]  { --exg-box-c: #c084fc; }
+html[data-theme="dark"] .exg-mk[data-mk-box="magenta"] { --exg-box-c: #f472b6; }
+html[data-theme="dark"] .exg-mk[data-mk-box="teal"]    { --exg-box-c: #2dd4bf; }
+html[data-theme="dark"] .exg-mk[data-mk-box="gray"]    { --exg-box-c: #94a3b8; }
+
+/* Camada 4: Linha abaixo do texto */
+.exg-mk[data-mk-und] {
+  text-decoration-line: underline;
+  text-decoration-color: var(--exg-und-c, #dc2626);
+  text-decoration-style: solid;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+  text-decoration-skip-ink: none;
+}
+
+.exg-mk[data-mk-und-st="double"] { text-decoration-style: double; }
+.exg-mk[data-mk-und-st="dotted"] { text-decoration-style: dotted; text-decoration-thickness: 2.4px; }
+.exg-mk[data-mk-und-st="wavy"]   { text-decoration-style: wavy; text-decoration-thickness: 1.7px; }
+
+.exg-mk[data-mk-und="red"]     { --exg-und-c: #dc2626; }
+.exg-mk[data-mk-und="blue"]    { --exg-und-c: #2563eb; }
+.exg-mk[data-mk-und="green"]   { --exg-und-c: #16a34a; }
+.exg-mk[data-mk-und="amber"]   { --exg-und-c: #d97706; }
+.exg-mk[data-mk-und="purple"]  { --exg-und-c: #7c3aed; }
+.exg-mk[data-mk-und="magenta"] { --exg-und-c: #be185d; }
+.exg-mk[data-mk-und="teal"]    { --exg-und-c: #0d9488; }
+.exg-mk[data-mk-und="gray"]    { --exg-und-c: #64748b; }
+
+html[data-theme="dark"] .exg-mk[data-mk-und="red"]     { --exg-und-c: #f87171; }
+html[data-theme="dark"] .exg-mk[data-mk-und="blue"]    { --exg-und-c: #60a5fa; }
+html[data-theme="dark"] .exg-mk[data-mk-und="green"]   { --exg-und-c: #4ade80; }
+html[data-theme="dark"] .exg-mk[data-mk-und="amber"]   { --exg-und-c: #fbbf24; }
+html[data-theme="dark"] .exg-mk[data-mk-und="purple"]  { --exg-und-c: #c084fc; }
+html[data-theme="dark"] .exg-mk[data-mk-und="magenta"] { --exg-und-c: #f472b6; }
+html[data-theme="dark"] .exg-mk[data-mk-und="teal"]    { --exg-und-c: #2dd4bf; }
+html[data-theme="dark"] .exg-mk[data-mk-und="gray"]    { --exg-und-c: #94a3b8; }
+
+/* ---- 4 Camadas Vetoriais sobre PDF (com mix-blend-mode adaptativo) ---- */
+.exg-pdf-mk-hl,
+.exg-pdf-mk-txt,
+.exg-pdf-mk-deco {
+  position: absolute;
+  pointer-events: none;
+  box-sizing: border-box;
+  border-radius: 2px;
+}
+
+.exg-pdf-mk-hl {
+  mix-blend-mode: multiply;
+}
+html[data-theme="dark"] .exg-pdf-mk-hl {
+  mix-blend-mode: screen;
+}
+
+.exg-pdf-mk-hl[data-mk-hl="yellow"] { background: rgba(250, 204, 21, 0.42); }
+.exg-pdf-mk-hl[data-mk-hl="green"]  { background: rgba(74, 222, 128, 0.36); }
+.exg-pdf-mk-hl[data-mk-hl="blue"]   { background: rgba(96, 165, 250, 0.36); }
+.exg-pdf-mk-hl[data-mk-hl="pink"]   { background: rgba(244, 114, 182, 0.36); }
+.exg-pdf-mk-hl[data-mk-hl="orange"] { background: rgba(251, 146, 60, 0.38); }
+.exg-pdf-mk-hl[data-mk-hl="purple"] { background: rgba(192, 132, 252, 0.36); }
+.exg-pdf-mk-hl[data-mk-hl="cyan"]   { background: rgba(34, 211, 238, 0.36); }
+.exg-pdf-mk-hl[data-mk-hl="gray"]   { background: rgba(148, 163, 184, 0.36); }
+
+/* Cor da letra sobre PDF: screen tinge tinta preta no papel branco; multiply tinge tinta clara no fundo escuro */
+.exg-pdf-mk-txt {
+  mix-blend-mode: screen;
+}
+html[data-theme="dark"] .exg-pdf-mk-txt {
+  mix-blend-mode: multiply;
+}
+
+.exg-pdf-mk-txt[data-mk-txt="red"]     { background: #dc2626; }
+.exg-pdf-mk-txt[data-mk-txt="blue"]    { background: #2563eb; }
+.exg-pdf-mk-txt[data-mk-txt="green"]   { background: #16a34a; }
+.exg-pdf-mk-txt[data-mk-txt="amber"]   { background: #d97706; }
+.exg-pdf-mk-txt[data-mk-txt="purple"]  { background: #7c3aed; }
+.exg-pdf-mk-txt[data-mk-txt="magenta"] { background: #be185d; }
+.exg-pdf-mk-txt[data-mk-txt="teal"]    { background: #0d9488; }
+.exg-pdf-mk-txt[data-mk-txt="gray"]    { background: #64748b; }
+
+html[data-theme="dark"] .exg-pdf-mk-txt[data-mk-txt="red"]     { background: #ff6b6b; }
+html[data-theme="dark"] .exg-pdf-mk-txt[data-mk-txt="blue"]    { background: #60a5fa; }
+html[data-theme="dark"] .exg-pdf-mk-txt[data-mk-txt="green"]   { background: #4ade80; }
+html[data-theme="dark"] .exg-pdf-mk-txt[data-mk-txt="amber"]   { background: #fbbf24; }
+html[data-theme="dark"] .exg-pdf-mk-txt[data-mk-txt="purple"]  { background: #c084fc; }
+html[data-theme="dark"] .exg-pdf-mk-txt[data-mk-txt="magenta"] { background: #f472b6; }
+html[data-theme="dark"] .exg-pdf-mk-txt[data-mk-txt="teal"]    { background: #2dd4bf; }
+html[data-theme="dark"] .exg-pdf-mk-txt[data-mk-txt="gray"]    { background: #cbd5e1; }
+
+/* Caixa + Linha abaixo sobre PDF (independentes via border + ::after) */
+.exg-pdf-mk-deco[data-mk-box] {
+  border: 2px solid var(--exg-pdf-box-c, #2563eb);
+  border-radius: 3px;
+}
+.exg-pdf-mk-deco[data-mk-box-st="dashed"] { border-style: dashed; }
+.exg-pdf-mk-deco[data-mk-box-st="double"] { border-style: double; border-width: 3px; }
+
+.exg-pdf-mk-deco[data-mk-box="red"]     { --exg-pdf-box-c: #dc2626; }
+.exg-pdf-mk-deco[data-mk-box="blue"]    { --exg-pdf-box-c: #2563eb; }
+.exg-pdf-mk-deco[data-mk-box="green"]   { --exg-pdf-box-c: #16a34a; }
+.exg-pdf-mk-deco[data-mk-box="amber"]   { --exg-pdf-box-c: #d97706; }
+.exg-pdf-mk-deco[data-mk-box="purple"]  { --exg-pdf-box-c: #7c3aed; }
+.exg-pdf-mk-deco[data-mk-box="magenta"] { --exg-pdf-box-c: #be185d; }
+.exg-pdf-mk-deco[data-mk-box="teal"]    { --exg-pdf-box-c: #0d9488; }
+.exg-pdf-mk-deco[data-mk-box="gray"]    { --exg-pdf-box-c: #64748b; }
+
+.exg-pdf-mk-deco[data-mk-und]::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -3px;
+  height: 0;
+  border-bottom: 2.2px solid var(--exg-pdf-und-c, #dc2626);
+}
+.exg-pdf-mk-deco[data-mk-und-st="double"]::after {
+  border-bottom-style: double;
+  border-bottom-width: 4px;
+  bottom: -4px;
+}
+.exg-pdf-mk-deco[data-mk-und-st="dotted"]::after {
+  border-bottom-style: dotted;
+  border-bottom-width: 2.6px;
+}
+.exg-pdf-mk-deco[data-mk-und-st="wavy"]::after {
+  border-bottom: 0;
+  height: 4px;
+  bottom: -4px;
+  background-image: radial-gradient(circle at 2px 2px, var(--exg-pdf-und-c, #dc2626) 1.4px, transparent 1.6px);
+  background-size: 6px 4px;
+  background-repeat: repeat-x;
+}
+
+.exg-pdf-mk-deco[data-mk-und="red"]     { --exg-pdf-und-c: #dc2626; }
+.exg-pdf-mk-deco[data-mk-und="blue"]    { --exg-pdf-und-c: #2563eb; }
+.exg-pdf-mk-deco[data-mk-und="green"]   { --exg-pdf-und-c: #16a34a; }
+.exg-pdf-mk-deco[data-mk-und="amber"]   { --exg-pdf-und-c: #d97706; }
+.exg-pdf-mk-deco[data-mk-und="purple"]  { --exg-pdf-und-c: #7c3aed; }
+.exg-pdf-mk-deco[data-mk-und="magenta"] { --exg-pdf-und-c: #be185d; }
+.exg-pdf-mk-deco[data-mk-und="teal"]    { --exg-pdf-und-c: #0d9488; }
+.exg-pdf-mk-deco[data-mk-und="gray"]    { --exg-pdf-und-c: #64748b; }
+
+/* ============================================================================
+   5. BARRA FLUTUANTE DE MARCAÇÃO SIMULTÂNEA (.exg-mk-dock)
+   ============================================================================ */
+.exg-mk-dock {
+  position: fixed;
+  left: 50%;
+  bottom: 10px;
+  transform: translateX(-50%);
+  width: min(680px, calc(100vw - 16px));
+  max-height: 70vh;
+  overflow-y: auto;
+  z-index: 1525;
+  padding: 10px 12px;
+  border-radius: var(--v3-radius-card, 10px);
+  background: var(--bg-elevated, var(--bg-surface, #fbf9f4));
+  border: 1.5px solid var(--accent, #274c77);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-family: var(--font-ui, system-ui, sans-serif);
+}
+
+.exg-mk-dock.hidden {
+  display: none !important;
+}
+
+.exg-mk-dock-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.exg-mk-preview-wrap {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-main, #1f2328);
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.exg-mk-dock-quick {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.exg-mk-btn {
+  min-height: 30px;
+  padding: 4px 10px;
+  border-radius: var(--v3-radius-sub, 7px);
+  border: 1px solid var(--border, rgba(31, 35, 40, 0.16));
+  background: var(--bg-app, #f5f1e8);
+  color: var(--text-main, #1f2328);
+  font-family: var(--font-ui, system-ui, sans-serif);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.exg-mk-btn--primary {
+  background: var(--accent, #274c77);
+  border-color: var(--accent, #274c77);
+  color: var(--accent-text, #ffffff);
+}
+
+.exg-mk-btn--note {
+  background: rgba(190, 24, 93, 0.14);
+  border-color: rgba(190, 24, 93, 0.45);
+  color: #be185d;
+}
+
+html[data-theme="dark"] .exg-mk-btn--note {
+  background: rgba(244, 114, 182, 0.18);
+  border-color: rgba(244, 114, 182, 0.5);
+  color: #f472b6;
+}
+
+.exg-mk-btn--icon {
+  min-width: 30px;
+  padding: 4px 8px;
+  font-size: 15px;
+}
+
+.exg-mk-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.exg-mk-presets-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-bottom: 2px;
+}
+
+.exg-mk-presets-row::-webkit-scrollbar {
+  display: none;
+}
+
+.exg-mk-preset-chip {
+  flex: 0 0 auto;
+  min-height: 26px;
+  padding: 2px 9px;
+  border-radius: var(--v3-radius-tag, 6px);
+  border: 1px solid var(--border, rgba(31, 35, 40, 0.16));
+  background: var(--bg-app, #f5f1e8);
+  color: var(--text-main, #1f2328);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.exg-mk-preset-chip--save {
+  border-style: dashed;
+  color: var(--accent, #274c77);
+}
+
+.exg-mk-layers {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border, rgba(31, 35, 40, 0.12));
+}
+
+.exg-mk-layer-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.exg-mk-layer-lbl {
+  width: 96px;
+  flex-shrink: 0;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-muted, #5a616a);
+  padding-top: 4px;
+}
+
+.exg-mk-layer-body {
+  flex: 1 1 200px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.exg-mk-swatches {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.exg-mk-swatch {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  border: 2px solid transparent;
+  background: var(--sw, #facc15);
+  cursor: pointer;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.exg-mk-swatch--none {
+  background: var(--bg-app, #f5f1e8);
+  border-color: var(--border, rgba(31, 35, 40, 0.25));
+  color: var(--text-muted, #5a616a);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.exg-mk-swatch.is-active {
+  border-color: var(--text-main, #1f2328);
+  box-shadow: 0 0 0 2px var(--accent, #274c77);
+}
+
+.exg-mk-styles-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.exg-mk-style-btn {
+  min-height: 25px;
+  padding: 2px 8px;
+  border-radius: var(--v3-radius-tag, 6px);
+  border: 1px solid var(--border, rgba(31, 35, 40, 0.16));
+  background: var(--bg-app, #f5f1e8);
+  color: var(--text-main, #1f2328);
+  font-size: 11.8px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.exg-mk-style-btn.is-active {
+  background: var(--accent, #274c77);
+  border-color: var(--accent, #274c77);
+  color: var(--accent-text, #ffffff);
+}
+
+/* ============================================================================
+   6. PAINEL DE NOTAS & MARCAÇÕES + EDITOR MODAL MULTI-ÂNCORA + SELETOR DE MÓDULOS
+   ============================================================================ */
+.exg-drawer-head,
+.exg-drawer-tabs,
+.exg-drawer-filters,
+.exg-drawer-foot {
+  padding: 8px 10px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+.exg-drawer-head {
+  justify-content: space-between;
+  border-bottom: 1px solid var(--border, rgba(31, 35, 40, 0.12));
+}
+
+.exg-drawer-tabs {
+  border-bottom: 1px solid var(--border, rgba(31, 35, 40, 0.1));
+}
+
+.exg-drawer-filters {
+  flex-direction: column;
+  align-items: stretch;
+  border-bottom: 1px solid var(--border, rgba(31, 35, 40, 0.1));
+}
+
+.exg-drawer-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.exg-drawer-foot {
+  justify-content: space-between;
+  border-top: 1px solid var(--border, rgba(31, 35, 40, 0.12));
+}
+
+.exg-note-card {
+  padding: 10px 12px;
+  border-radius: var(--v3-radius-card, 10px);
+  border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
+  background: var(--bg-app, #f5f1e8);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.exg-note-card-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.exg-note-card-title {
+  font-size: 13.8px;
+  font-weight: 700;
+  color: var(--text-main, #1f2328);
+}
+
+.exg-note-card-body {
+  font-size: 13px;
+  line-height: 1.48;
+  color: var(--text-main, #1f2328);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.exg-note-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.exg-note-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1545;
+  background: rgba(12, 16, 22, 0.56);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+}
+
+.exg-note-sheet {
+  width: min(640px, 100%);
+  max-height: 88vh;
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--v3-radius-card, 10px);
+  background: var(--bg-surface, #fbf9f4);
+  border: 1px solid var(--border, rgba(31, 35, 40, 0.18));
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.34);
+  overflow: hidden;
+  font-family: var(--font-ui, system-ui, sans-serif);
+}
+
+.exg-note-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border, rgba(31, 35, 40, 0.12));
+  flex-shrink: 0;
+}
+
+.exg-note-title {
+  margin: 0;
+  font-size: 15.5px;
+  font-weight: 700;
+  color: var(--text-main, #1f2328);
+}
+
+.exg-note-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.exg-note-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+  border-top: 1px solid var(--border, rgba(31, 35, 40, 0.12));
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+
+.exg-ne-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.exg-inp {
+  width: 100%;
+  min-height: 38px;
+  height: 38px;
+  padding: 0 10px;
+  border-radius: var(--v3-radius-ctrl, 8px);
+  border: 1px solid var(--border, rgba(31, 35, 40, 0.18));
+  background: var(--bg-app, #f5f1e8);
+  color: var(--text-main, #1f2328);
+  font-family: var(--font-ui, system-ui, sans-serif);
+  font-size: 14px;
+  box-sizing: border-box;
+}
+
+.exg-textarea {
+  width: 100%;
+  padding: 10px;
+  border-radius: var(--v3-radius-ctrl, 8px);
+  border: 1px solid var(--border, rgba(31, 35, 40, 0.18));
+  background: var(--bg-app, #f5f1e8);
+  color: var(--text-main, #1f2328);
+  font-family: var(--font-ui, system-ui, sans-serif);
+  font-size: 14px;
+  line-height: 1.55;
+  resize: vertical;
+  box-sizing: border-box;
+}
+
+.exg-btn-danger {
+  border-color: rgba(220, 38, 38, 0.45) !important;
+  color: #dc2626 !important;
+}
+
+html[data-theme="dark"] .exg-btn-danger {
+  color: #f87171 !important;
+}
+
+.exg-anc-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.exg-anc-chip {
+  display: inline-flex;
+  align-items: center;
+  border-radius: var(--v3-radius-tag, 6px);
+  border: 1px solid rgba(190, 24, 93, 0.35);
+  background: rgba(190, 24, 93, 0.1);
+  overflow: hidden;
+}
+
+.exg-anc-chip-go,
+.exg-anc-chip-rm {
+  border: 0;
+  background: transparent;
+  color: #be185d;
+  font-family: var(--font-ui, system-ui, sans-serif);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 3px 7px;
+  cursor: pointer;
+}
+
+.exg-anc-chip-rm {
+  border-left: 1px solid rgba(190, 24, 93, 0.25);
+  padding: 3px 6px;
+}
+
+.exg-anc-chip-btn {
+  padding: 3px 8px;
+  border-radius: var(--v3-radius-tag, 6px);
+  border: 1px solid rgba(190, 24, 93, 0.35);
+  background: rgba(190, 24, 93, 0.1);
+  color: #be185d;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+html[data-theme="dark"] .exg-anc-chip,
+html[data-theme="dark"] .exg-anc-chip-btn {
+  border-color: rgba(244, 114, 182, 0.42);
+  background: rgba(244, 114, 182, 0.14);
+}
+
+html[data-theme="dark"] .exg-anc-chip-go,
+html[data-theme="dark"] .exg-anc-chip-rm,
+html[data-theme="dark"] .exg-anc-chip-btn {
+  color: #f472b6;
+}
+
+.exg-anc-builder {
+  margin-top: 6px;
+  padding: 10px;
+  border-radius: var(--v3-radius-ctrl, 8px);
+  border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
+  background: var(--bg-app, #f5f1e8);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.exg-anc-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  align-items: center;
+}
+
+.exg-pk-filters {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: var(--v3-radius-ctrl, 8px);
+  border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
+  background: var(--bg-app, #f5f1e8);
+}
+
+.exg-pk-grp {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.exg-pk-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.exg-pk-item {
+  width: 100%;
+  text-align: left;
+  padding: 10px 12px;
+  border-radius: var(--v3-radius-ctrl, 8px);
+  border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
+  background: var(--bg-app, #f5f1e8);
+  color: var(--text-main, #1f2328);
+  font-family: var(--font-ui, system-ui, sans-serif);
+  cursor: pointer;
+}
+
+.exg-pk-item.is-active {
+  border-color: var(--accent, #274c77);
+  background: var(--accent-soft, rgba(39, 76, 119, 0.1));
+}
+
+.exg-pk-item-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+/* ============================================================================
+   7. CATÁLOGO & ETIQUETAS (OCULTO POR PADRÃO ATÉ TOCAR EM "CATÁLOGO")
    ============================================================================ */
 .exg-cat-scroll {
   flex: 1 1 auto;
@@ -108,9 +1268,6 @@
   flex-wrap: wrap;
 }
 
-/* ============================================================================
-   3. FILTROS POR CAIXINHAS DE MARCAR AGRUPADAS POR CATEGORIA
-   ============================================================================ */
 .exg-filter-groups {
   display: flex;
   flex-direction: column;
@@ -174,9 +1331,6 @@
   flex-shrink: 0;
 }
 
-/* ============================================================================
-   4. GRADE DE MÓDULOS E ETIQUETAS DE COR ÚNICA
-   ============================================================================ */
 .exg-mod-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
@@ -212,7 +1366,7 @@
 }
 
 .exg-mod-sub {
-  font-size: 12.5px;
+  font-size: 12.2px;
   color: var(--text-muted, #5a616a);
   word-break: break-word;
 }
@@ -223,7 +1377,6 @@
   gap: 5px;
 }
 
-/* Etiquetas padronizadas em uma única cor em todos os 4 temas */
 .exg-cap-tag {
   display: inline-flex;
   align-items: center;
@@ -246,9 +1399,6 @@
   padding-top: 4px;
 }
 
-/* ============================================================================
-   5. EDITOR MANUAL DE ETIQUETAS E AMOSTRA REAL
-   ============================================================================ */
 .exg-editor-card {
   padding: 15px 16px;
   border-radius: var(--v3-radius-card, 10px);
@@ -291,3 +1441,5 @@
   padding-bottom: 0;
   border-bottom: 0;
 }
+
+/* FIM exegesis.css */
