@@ -1,11 +1,11 @@
 /**
- * Diálogos do Notebook da área IA (v2):
+ * Diálogos do Notebook da área IA (v2.1):
  * - Novo Caderno, Gerenciar/Exportar (.md/.json)/Importar (.json), Ponte Externa Gemini Notebook
  * - Visualizador de Fonte (com destaque de página citada quando aberto por [Fonte N, pág. X])
  * - Nova Nota Manual e Importadores (Texto/.txt/.md, Bíblia, Comentários, Dicionários)
- * - Importador da Biblioteca v2 com 2 modos:
+ * - Importador da Biblioteca v2.1 com 2 modos:
  *   1. Trecho rápido (PDF off-line PdfBox+OCR ou capítulos EPUB)
- *   2. Livro Inteiro (OCR off-line + Map-Reduce em 2º plano + gravação de Sumário e Enriquecimento v6)
+ *   2. Livro Inteiro (OCR off-line + blocos otimizados + checkpoint atômico + retomada direta)
  */
 
 import {
@@ -27,9 +27,14 @@ import {
   searchLibraryBooksForNotebook,
   inspectLibraryBookStructure,
   buildLibraryBookSource,
-  buildFullLibraryBookSource,
   buildClipboardBundleForExternalNotebook
 } from '../ai/gemini-notebook-engine.js';
+import { processFullBookForNotebookAndLibrary } from '../ai/gemini-notebook-book-pipeline.js';
+import {
+  buildBookJobId,
+  getBookJob,
+  summarizeBookJob
+} from '../ai/gemini-notebook-job-store.js';
 import { isLibraryReaderAvailable } from '../formats/library-service.js';
 import { renderUiIcon } from './ui-icons.js';
 
@@ -67,6 +72,17 @@ function downloadTextFile(filename, content, mimeType = 'text/plain;charset=utf-
   } catch (err) {
     return false;
   }
+}
+
+function formatCheckpointProgress(cp) {
+  if (!cp) return '';
+  if (cp.extractionDone && cp.totalParts > 0) {
+    return `${cp.completedCount} de ${cp.totalParts} parte(s) salvas (extração/OCR já concluída)`;
+  }
+  if (cp.extractionDone) {
+    return `Extração/OCR concluída (${cp.unitsCount} unidade(s) salvas)`;
+  }
+  return 'Interrompida durante a preparação inicial';
 }
 
 export function createNotebookDialogs({
@@ -573,6 +589,7 @@ export function createNotebookDialogs({
     let books = [];
     let selectedBook = null;
     let bookStruct = null;
+    let existingCheckpoint = null;
     let importMode = 'range'; // 'range' | 'full'
     let startUnit = 1;
     let endUnit = 5;
@@ -606,6 +623,7 @@ export function createNotebookDialogs({
     async function selectBook(book) {
       selectedBook = book;
       bookStruct = null;
+      existingCheckpoint = null;
       busy = true;
       statusMsg = `Analisando "${book.title}"...`;
       renderDlg();
@@ -614,9 +632,19 @@ export function createNotebookDialogs({
         const total = Math.max(1, Number(bookStruct.totalUnits) || 1);
         startUnit = 1;
         endUnit = Math.min(total, bookStruct.format === 'epub' ? 5 : (bookStruct.supportsOfflineOcr ? 10 : 3));
+        try {
+          const jobId = buildBookJobId(nb.id, book.path, 1, 0);
+          const savedJob = await getBookJob(jobId);
+          if (savedJob && savedJob.status !== 'completed') {
+            existingCheckpoint = summarizeBookJob(savedJob);
+          }
+        } catch (cpErr) {
+          existingCheckpoint = null;
+        }
         statusMsg = '';
       } catch (err) {
         selectedBook = null;
+        existingCheckpoint = null;
         statusMsg = (err && err.message) || 'Não foi possível abrir este livro.';
       } finally {
         busy = false;
@@ -624,29 +652,45 @@ export function createNotebookDialogs({
       }
     }
 
-    async function runImport() {
+    async function runImport({ forceRestart = false } = {}) {
       if (!selectedBook || !bookStruct || busy) return;
 
       if (importMode === 'full') {
         const targetBook = selectedBook;
         const targetNbId = nb.id;
+        const resuming = Boolean(existingCheckpoint && !forceRestart);
         closeDialog();
-        onNotify(`Leitura integral iniciada em 2º plano para "${targetBook.title}". Toque na estrela pulsante no topo para pausar ou acompanhar.`);
+        onNotify(
+          resuming
+            ? `Retomando leitura integral de "${targetBook.title}" a partir do checkpoint salvo. Acompanhe na estrela do topo ou na aba Fontes.`
+            : `Leitura integral iniciada em 2º plano para "${targetBook.title}" com salvamento automático por parte.`
+        );
 
-        buildFullLibraryBookSource(targetBook, {
+        processFullBookForNotebookAndLibrary(targetBook, {
           startPage: 1,
           endPage: 0,
           saveToLibrary,
-          saveHighlights
+          saveHighlights,
+          notebookId: targetNbId,
+          forceRestart
         }).then(async (res) => {
           if (!res || !res.source) return;
+          if (res.savedToNotebook) {
+            if (!isDestroyed()) {
+              await onRefreshActiveNotebook();
+            }
+            return;
+          }
           const updated = await addSourceToNotebook(targetNbId, res.source);
           if (!isDestroyed()) {
             await onRefreshActiveNotebook(updated);
           }
         }).catch((err) => {
-          if (err && err.code === 'ABORTED') return;
-          onNotify((err && err.message) || 'Falha na leitura integral do livro.');
+          if (err && err.code === 'ABORTED') {
+            onNotify('Leitura integral interrompida. O progresso salvo pode ser retomado na aba Fontes.');
+            return;
+          }
+          onNotify((err && err.message) || 'Falha na leitura integral. O progresso salvo pode ser retomado na aba Fontes.');
         });
         return;
       }
@@ -735,7 +779,7 @@ export function createNotebookDialogs({
                       Trecho rápido (até ${maxSpan} ${isPdf ? 'págs.' : 'caps.'})
                     </button>
                     <button type="button" class="nb-btn nb-btn--sm${importMode === 'full' ? ' nb-btn--primary' : ''}" data-nb-lib-mode="full" ${busy ? 'disabled' : ''}>
-                      Livro Inteiro (Map-Reduce + Sumário)
+                      Livro Inteiro (Blocos Otimizados + Checkpoint)
                     </button>
                   </div>
 
@@ -756,8 +800,17 @@ export function createNotebookDialogs({
                         : 'Extração local direta sem alterar o livro original.'}
                     </div>
                   ` : `
+                    ${existingCheckpoint ? `
+                      <div class="nb-card" style="padding:10px 12px;border-color:rgba(217,119,6,0.55);background:rgba(245,158,11,0.1);">
+                        <div style="font-size:13px;font-weight:700;margin-bottom:4px;">Progresso salvo encontrado neste caderno</div>
+                        <div class="nb-muted" style="line-height:1.45;">
+                          ${escapeHtml(formatCheckpointProgress(existingCheckpoint))}
+                          ${existingCheckpoint.lastError ? `<br/><strong>Último aviso:</strong> ${escapeHtml(existingCheckpoint.lastError)}` : ''}
+                        </div>
+                      </div>
+                    ` : ''}
                     <div class="nb-muted" style="line-height:1.45;">
-                      Lê o livro inteiro por partes em <strong>segundo plano</strong> (com OCR local off-line se escaneado, ritmo anti-429 e pausa pela estrela no topo), adiciona o dossiê integral ao caderno e alimenta automaticamente o banco da Biblioteca v6.
+                      Lê o livro inteiro em <strong>segundo plano</strong> com divisão otimizada (passagem única para obras compactas ou blocos maiores calibrados para economizar cota), retentativa automática em oscilações de rede e <strong>checkpoint salvo no aparelho</strong> após o OCR e após cada parte.
                     </div>
                     <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;">
                       <input type="checkbox" id="nb-lib-save-v6" ${saveToLibrary ? 'checked' : ''} />
@@ -769,10 +822,17 @@ export function createNotebookDialogs({
                     </label>
                   `}
 
-                  <div style="display:flex;justify-content:flex-end;gap:6px;">
+                  <div style="display:flex;justify-content:flex-end;gap:6px;flex-wrap:wrap;">
                     ${busy ? '<button type="button" class="nb-btn nb-btn--danger" id="nb-lib-abort">Cancelar</button>' : ''}
+                    ${importMode === 'full' && existingCheckpoint ? `
+                      <button type="button" class="nb-btn" id="nb-lib-restart" ${busy ? 'disabled' : ''}>
+                        Reiniciar do zero
+                      </button>
+                    ` : ''}
                     <button type="button" class="nb-btn nb-btn--primary" id="nb-lib-import" ${busy ? 'disabled' : ''}>
-                      ${importMode === 'full' ? 'Iniciar Leitura Integral em 2º Plano' : 'Importar Trecho'}
+                      ${importMode === 'full'
+                        ? (existingCheckpoint ? 'Retomar de onde parou' : 'Iniciar Leitura Integral em 2º Plano')
+                        : 'Importar Trecho'}
                     </button>
                   </div>
                 ` : ''}
@@ -797,6 +857,7 @@ export function createNotebookDialogs({
         searchQ = qInp.value || '';
         selectedBook = null;
         bookStruct = null;
+        existingCheckpoint = null;
         if (debounceTimer) window.clearTimeout(debounceTimer);
         debounceTimer = window.setTimeout(runSearch, 240);
       });
@@ -831,13 +892,18 @@ export function createNotebookDialogs({
       dialogHostEl.querySelector('#nb-lib-change')?.addEventListener('click', () => {
         selectedBook = null;
         bookStruct = null;
+        existingCheckpoint = null;
         statusMsg = '';
         renderDlg();
       });
       dialogHostEl.querySelector('#nb-lib-abort')?.addEventListener('click', () => {
         if (importAbort) importAbort.abort();
       });
-      dialogHostEl.querySelector('#nb-lib-import')?.addEventListener('click', runImport);
+      dialogHostEl.querySelector('#nb-lib-restart')?.addEventListener('click', () => {
+        if (!window.confirm('Descartar o checkpoint anterior e recomeçar a leitura integral deste livro do zero?')) return;
+        runImport({ forceRestart: true });
+      });
+      dialogHostEl.querySelector('#nb-lib-import')?.addEventListener('click', () => runImport({ forceRestart: false }));
     }
 
     runSearch();
