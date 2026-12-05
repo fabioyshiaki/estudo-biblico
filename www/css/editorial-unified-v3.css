@@ -1,5 +1,6 @@
 /* ============================================================================
-   DESIGN SYSTEM EDITORIAL v3.4 — PADRONIZAÇÃO DE FORMAS, TAMANHOS, TOPBAR E DICIONÁRIO
+   DESIGN SYSTEM EDITORIAL v3.5 — PADRONIZAÇÃO DE FORMAS, TAMANHOS, TOPBAR,
+   DICIONÁRIO E 8º SELO DE NOTAS DE EXEGESE (MAGENTA EDITORIAL)
    Geometria única: retângulo com cantos arredondados (6px / 7px / 8px / 10px)
    ============================================================================ */
 
@@ -348,13 +349,14 @@ html[data-theme] body .photo-viewer-backdrop .map-drawer .secondary-btn {
 }
 
 /* ============================================================================
-   5. LINKS NO FINAL DO VERSÍCULO — 7 CORES DISTINTAS + BORDA BRILHANTE AO SELECIONAR
+   5. LINKS NO FINAL DO VERSÍCULO — 8 CORES DISTINTAS + BORDA BRILHANTE AO SELECIONAR
    ============================================================================ */
 html[data-theme] body .v-companion-btn,
 html[data-theme] body .verse-xref-btn,
 html[data-theme] body .v-map-pin-btn,
 html[data-theme] body .verse-people-btn,
-html[data-theme] body .verse-event-btn {
+html[data-theme] body .verse-event-btn,
+html[data-theme] body .verse-note-btn {
   display: inline-flex !important;
   align-items: center !important;
   justify-content: center !important;
@@ -373,6 +375,7 @@ html[data-theme] body .verse-event-btn {
   opacity: 0.94 !important;
   box-shadow: none !important;
   vertical-align: middle !important;
+  cursor: pointer !important;
   transition: box-shadow 0.14s ease, border-color 0.14s ease, opacity 0.14s ease !important;
 }
 
@@ -384,7 +387,8 @@ html[data-theme] body .v-companion-btn svg,
 html[data-theme] body .verse-xref-btn svg,
 html[data-theme] body .v-map-pin-btn svg,
 html[data-theme] body .verse-people-btn svg,
-html[data-theme] body .verse-event-btn svg {
+html[data-theme] body .verse-event-btn svg,
+html[data-theme] body .verse-note-btn svg {
   width: 13px !important;
   height: 13px !important;
   fill: currentColor !important;
@@ -461,17 +465,29 @@ html[data-theme="dark"] body .verse-event-btn {
   color: #f0b86c !important;
 }
 
-/* Versículo selecionado: borda brilhante padronizada em TODOS os 7 links */
+/* 8. Notas de Exegese — Magenta Editorial (cor exclusiva) */
+html[data-theme] body .verse-note-btn {
+  background: rgba(190, 24, 93, 0.12) !important;
+  color: #be185d !important;
+}
+html[data-theme="dark"] body .verse-note-btn {
+  background: rgba(244, 114, 182, 0.18) !important;
+  color: #f472b6 !important;
+}
+
+/* Versículo selecionado: borda brilhante padronizada em TODOS os 8 links */
 html[data-theme] body .verse-item.is-selected .v-companion-btn,
 html[data-theme] body .verse-item.is-selected .verse-xref-btn,
 html[data-theme] body .verse-item.is-selected .v-map-pin-btn,
 html[data-theme] body .verse-item.is-selected .verse-people-btn,
 html[data-theme] body .verse-item.is-selected .verse-event-btn,
+html[data-theme] body .verse-item.is-selected .verse-note-btn,
 html[data-theme] body .verse-item.is-jump-target .v-companion-btn,
 html[data-theme] body .verse-item.is-jump-target .verse-xref-btn,
 html[data-theme] body .verse-item.is-jump-target .v-map-pin-btn,
 html[data-theme] body .verse-item.is-jump-target .verse-people-btn,
-html[data-theme] body .verse-item.is-jump-target .verse-event-btn {
+html[data-theme] body .verse-item.is-jump-target .verse-event-btn,
+html[data-theme] body .verse-item.is-jump-target .verse-note-btn {
   opacity: 1 !important;
   border-color: currentColor !important;
   box-shadow: 0 0 0 1px currentColor !important;
@@ -847,6 +863,9 @@ html.hide-verse-badges body .v-companion-bar,
 html.hide-verse-badges body .verse-xref-btn,
 html.hide-verse-badges body .v-map-pin-btn,
 html.hide-verse-badges body .verse-people-btn,
-html.hide-verse-badges body .verse-event-btn {
+html.hide-verse-badges body .verse-event-btn,
+html.hide-verse-badges body .verse-note-btn {
   display: none !important;
 }
+
+/* FIM editorial-unified-v3.css */
