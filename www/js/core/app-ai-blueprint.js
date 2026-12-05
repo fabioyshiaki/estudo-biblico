@@ -11,7 +11,7 @@
  */
 
 export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
-  schemaVersion: '1.8',
+  schemaVersion: '1.9',
   appName: 'Estudo Bíblico Digital',
   repoHint: 'fabioyshiaki/estudo-biblico',
   runtime: 'Android APK via Capacitor WebView + ES Modules vanilla em www/ (sem bundler obrigatório)',
@@ -96,11 +96,12 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
     ],
     'www/js/ai/': [
       'ai-background-native.js (Fase 4: ponte JS com throttle de 850ms para o plugin nativo AiBackground e escuta de ações da notificação Android)',
-      'ai-background-controller.js (controlador global de 2º plano sincronizado com Foreground Service nativo + estrela pulsante #btn-ai-quick-top + painel Pausar/Retomar/Parar)',
+      'ai-background-controller.js (controlador global de 2º plano sincronizado com Foreground Service nativo + estrela pulsante #btn-ai-quick-top + painel Pausar/Retomar/Parar + histórico persistente da última tarefa, detecção de recarga do WebView com alerta vermelho, ressincronização visibilitychange e logs de erro/aviso)',
       'gemini-app-bridge.js (handlers de controle do app e buildAppContextSnapshot)',
       'gemini-client.js (callGeminiGenerateContent Dual-Instance com failover automático Pro -> Free em 402/Spend Cap/teto/429, GeminiApiError, testGeminiConnection por instância)',
       'gemini-config.js (Dual-Instance Pro + Free Tier, MODEL_PRICING_USD, INSTANCE_PRIORITY_MODES, trava mensal USD, ritmo RPM e cota diária por instância)',
-      'gemini-notebook-book-pipeline.js (Fase 3: leitura integral Map-Reduce para PDF off-line/OCR e EPUB + gravação automática de Sumário, Enriquecimento FTS e Destaques na Biblioteca v6)',
+      'gemini-notebook-job-store.js (Notebook v2.1: IndexedDB dedicado estudo_biblico_ai_book_jobs_v1 para checkpoints atômicos de Leitura Integral, isolado do backup do Google Drive)',
+      'gemini-notebook-book-pipeline.js (Notebook v2.1: leitura integral otimizada com passagem única para obras compactas <= 85k/125k chars ou blocos calibrados 75k/110k chars, maxOutputTokens 4096, até 3 retentativas automáticas, checkpoint após extração/OCR e por parte, gravação direta no caderno, resumeBookImportJob e alimentação da Biblioteca v6)',
       'gemini-notebook-engine.js (Fase 3: motor Notebook v2 com 9 geradores, extração off-line de PDF com 0 tokens e ponte para leitura integral)',
       'gemini-notebook-store.js (persistência IndexedDB + fallback de cadernos, fontes, notas, mensagens e exportação .md/.json)',
       'gemini-notebook-studio-v2.js (Fase 3: 4 novos presets do Estúdio, linkifyNotebookCitations para [Fonte N] e createPodcastTtsPlayer em 2 vozes)',
@@ -140,9 +141,9 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
       'ai-quick-assistant.js (assistente global: Traduzir, Ajuda e Manutenção + barra flutuante + etiqueta Tradução PT-BR)',
       'bible-search-modal.js', 'commentary-view.js', 'dictionary-view.js',
       'events-timeline-modal.js', 'exegesis-modal.js', 'feature-help-popover.js',
-      'gemini-notebook-dialogs.js (Fase 3: diálogos de caderno e importadores do Notebook v2, incl. Livro Inteiro Map-Reduce e foco na página citada)',
+      'gemini-notebook-dialogs.js (Notebook v2.1: diálogos de caderno e importadores com detecção de checkpoint salvo, botões Retomar/Reiniciar, integração direta com o pipeline e foco na página citada)',
       'gemini-notebook-studio-view.js (Fase 3: sub-aba Estúdio & Notas com 9 geradores, citações clicáveis e player TTS 2 vozes)',
-      'gemini-notebook-view.js (orquestrador enxuto da aba Notebook v2 com Fontes e Chat ancorado com citações clicáveis)',
+      'gemini-notebook-view.js (Notebook v2.1: orquestrador enxuto com card ao vivo de leitura integral, banner de retomada/descarte de checkpoints na aba Fontes, atualização via eb-notebook-source-added e Chat ancorado)',
       'gemini-studio-modal.js (tela principal da área IA com abas Chat, Notebook, Salvos e Configurações)',
       'library-ai-dialogs.js (subdiálogo de edição manual Humano/Pessoal do Organizador IA)',
       'library-ai-organizer.js (interface enxuta do Organizador IA conectada ao motor em 2º plano)',
@@ -208,22 +209,33 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
       'Mantém PARTIAL_WAKE_LOCK (teto de segurança 3h) somente durante execução ativa ou cooldown.',
       'Libera o WakeLock imediatamente ao pausar ou encerrar a tarefa.',
       'Throttle de 850ms nas atualizações de progresso (com bypass imediato em mudanças de status).',
-      'Botões nativos Pausar / Retomar / Parar na notificação disparam `controlAction` sincronizando o JS e a estrela do topo.'
+      'Botões nativos Pausar / Retomar / Parar na notificação disparam `controlAction` sincronizando o JS e a estrela do topo.',
+      'Controlador JS persiste resumo da última tarefa (`estudo_biblico_ai_bg_last_v1`) e marcador inflight (`estudo_biblico_ai_bg_inflight_v1`) para detectar recarga do WebView pelo Android, registrar log de erro/aviso e sinalizar ponto vermelho na estrela.'
     ]
   },
 
   aiNotebookArchitectureV2: {
-    approach: 'Opção C (Híbrida v2): Notebook nativo integrado ao acervo local via Dual-Instance Gemini API + OCR off-line + leitura integral Map-Reduce + atalho externo seguro para o Gemini Notebook oficial.',
+    approach: 'Opção C (Híbrida v2.1): Notebook nativo integrado ao acervo local via Dual-Instance Gemini API + OCR off-line + leitura integral com blocos otimizados e checkpoint atômico retomável + atalho externo seguro para o Gemini Notebook oficial.',
     mountPoint: 'Aba "Notebook" em www/js/ui/gemini-studio-modal.js (activeView = "notebook" -> #ai-notebook-mount -> mountGeminiNotebookView).',
     modularSplit: [
       'gemini-notebook-store.js (persistência IndexedDB + backup .json/.md)',
+      'gemini-notebook-job-store.js (IndexedDB dedicado estudo_biblico_ai_book_jobs_v1 para checkpoints de leitura integral, isolado do backup do Google Drive)',
       'gemini-notebook-engine.js (chat ancorado, 9 presets, importação off-line de PDF com 0 tokens + fallback visão)',
-      'gemini-notebook-book-pipeline.js (leitura integral Map-Reduce em 2º plano com pausa + alimentação automática da Biblioteca v6)',
+      'gemini-notebook-book-pipeline.js (leitura integral otimizada com passagem única ou Map-Reduce calibrado, retentativas automáticas, checkpoint atômico, gravação direta no caderno e alimentação da Biblioteca v6)',
       'gemini-notebook-studio-v2.js (4 novos presets + citações clicáveis + player TTS 2 vozes)',
       'gemini-notebook-studio-view.js (sub-aba Estúdio & Notas com player TTS integrado)',
-      'gemini-notebook-dialogs.js (diálogos de caderno e importadores com modo Trecho Rápido e Livro Inteiro)',
-      'gemini-notebook-view.js (orquestrador enxuto com Fontes e Chat)'
+      'gemini-notebook-dialogs.js (diálogos de caderno e importadores com Trecho Rápido, Livro Inteiro e detecção de checkpoint)',
+      'gemini-notebook-view.js (orquestrador enxuto com card ao vivo + retomada de checkpoints na aba Fontes e Chat ancorado)'
     ],
+    bookPipelineResilienceV21: {
+      singlePassMaxChars: { free: 85000, pro: 125000 },
+      mapBlockTargetChars: { free: 75000, pro: 110000 },
+      maxOutputTokens: 4096,
+      retriesPerStep: 3,
+      retryDelaysMs: [12000, 25000, 45000],
+      checkpointStore: 'IndexedDB estudo_biblico_ai_book_jobs_v1 (store "book_jobs", retenção 7 dias) salvo após extração/OCR e após cada parte Map concluída; isolado de estudo_biblico_ai_notebooks_v1 para nunca inflar cadernos_notebook.json no Drive.',
+      directPersistence: 'Quando `notebookId` é informado, grava a fonte diretamente no caderno ao finalizar e dispara evento `eb-notebook-source-added`.'
+    },
     studioPresets: [
       'briefing (Resumo Executivo)', 'study_guide (Guia de Estudo)', 'faq (FAQ)',
       'timeline (Linha do Tempo / Estrutura)', 'cross_compare (Comparar Fontes)',
@@ -286,10 +298,16 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
       module: 'www/js/ai/ai-background-controller.js',
       nativeBridge: 'www/js/ai/ai-background-native.js',
       topbarTarget: '#btn-ai-quick-top',
-      visualStates: ['idle', 'running (dourado=Pro, verde=Free)', 'cooldown (pulso lento)', 'paused (ponto fixo âmbar)']
+      visualStates: [
+        'idle',
+        'running (dourado=Pro, verde=Free)',
+        'cooldown (pulso lento)',
+        'paused (ponto fixo âmbar)',
+        'alert (ponto fixo vermelho = erro ou recarga do WebView não visto)'
+      ]
     },
     roadmapNextPhases: [
-      'Todas as 5 fases do plano (Fases 0 a 5) concluídas.'
+      'Todas as 5 fases do plano (Fases 0 a 5) concluídas; resiliência v2.1 de checkpoints e blocos otimizados concluída.'
     ]
   },
 
@@ -331,6 +349,9 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
       'estudo_biblico_gemini_pro_monthly_v1 (gemini-config.js: consumo mensal estimado USD Pro)',
       'estudo_biblico_ai_active_notebook_v1 (gemini-notebook-store.js)',
       'estudo_biblico_ai_notebooks_fallback_v1 (gemini-notebook-store.js)',
+      'estudo_biblico_ai_book_job_last_v1 (gemini-notebook-job-store.js: resumo leve do último checkpoint de Leitura Integral)',
+      'estudo_biblico_ai_bg_last_v1 (ai-background-controller.js: resumo persistente da última tarefa em 2º plano e alerta não visto)',
+      'estudo_biblico_ai_bg_inflight_v1 (ai-background-controller.js: marcador temporário para detectar recarga do WebView em 2º plano)',
       'estudo_biblico_ai_tr_lang_v1 (gemini-screen-translator.js)',
       'estudo_biblico_ai_tr_fallback_v1 (gemini-screen-translator.js)',
       'estudo_biblico_error_logs_v1 (logger.js)',
@@ -338,6 +359,7 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
     ],
     indexedDB: [
       'estudo_biblico_ai_notebooks_v1 / store "notebooks"',
+      'estudo_biblico_ai_book_jobs_v1 / store "book_jobs" (checkpoints temporários de Leitura Integral — isolado do backup do Google Drive)',
       'estudo_biblico_ai_translations_v1 / store "translations"',
       'offline-cache.js (GeoJSON e Dalman 1925)'
     ],
@@ -397,6 +419,11 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
       version: 'Fase 5 — Backup Incremental Organizado no Google Drive (OAuth 2.0 PKCE + drive.file)',
       date: '2026-12-04',
       summary: 'Criação de GoogleDriveBackupPlugin.java (OAuth 2.0 PKCE loopback 127.0.0.1 no navegador do sistema, escopo mínimo drive.file, sincronização incremental por SHA-256 em EstudoBiblicoDigital/{Biblioteca,Cadernos,Traducoes,Preferencias} e restauração com validação SQLite) registrado em MainActivity.java; criação de google-drive-backup-service.js (excluindo chaves de API); integração do cartão Google Drive em Configurações -> Dados & Offline (settings-reading-prio-tabs.js); sincronia final do Manual e Blueprint v1.8.'
+    },
+    {
+      version: 'Notebook v2.1 + Segundo Plano Resiliente (Blocos Otimizados, Checkpoints Atômicos e Alerta de Recarga)',
+      date: '2026-12-05',
+      summary: 'Criação de gemini-notebook-job-store.js (IndexedDB dedicado estudo_biblico_ai_book_jobs_v1 isolado do backup do Google Drive); evolução de gemini-notebook-book-pipeline.js com passagem única para obras compactas (<= 85k Free / <= 125k Pro), blocos calibrados (75k Free / 110k Pro, maxOutputTokens 4096), até 3 retentativas automáticas em oscilações de rede/429, checkpoint atômico após extração/OCR e após cada parte, gravação direta da fonte no caderno e resumeBookImportJob; atualização de gemini-notebook-dialogs.js (detecção de checkpoint com Retomar/Reiniciar e prevenção de duplicidade) e gemini-notebook-view.js (card ao vivo na aba Fontes, banner de retomada/descarte e atualização automática via eb-notebook-source-added); atualização de ai-background-controller.js com histórico persistente da última execução (estudo_biblico_ai_bg_last_v1), detecção de recarga do WebView (estudo_biblico_ai_bg_inflight_v1), ponto vermelho de alerta não visto na estrela #btn-ai-quick-top, ressincronização em visibilitychange e registro de falhas no console; sincronia do Manual e Blueprint v1.9.'
     }
   ],
 
@@ -444,7 +471,7 @@ export function formatAiBlueprintReport({ section = 'all' } = {}) {
     '--- SEGUNDO PLANO NATIVO ANDROID (FASE 4 — FOREGROUND SERVICE) ---',
     JSON.stringify(bp.nativeBackgroundServiceV1, null, 2),
     '',
-    '--- NOTEBOOK v2 (MAP-REDUCE, 9 GERADORES, TTS 2 VOZES E CITAÇÕES CLICÁVEIS) ---',
+    '--- NOTEBOOK v2.1 (BLOCOS OTIMIZADOS, CHECKPOINTS, 9 GERADORES, TTS 2 VOZES E CITAÇÕES CLICÁVEIS) ---',
     JSON.stringify(bp.aiNotebookArchitectureV2, null, 2),
     '',
     '--- BIBLIOTECA v6 (SUMÁRIO, MARCAÇÕES E ENRIQUECIMENTO FTS) ---',
