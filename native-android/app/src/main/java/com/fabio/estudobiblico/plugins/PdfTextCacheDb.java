@@ -1,0 +1,519 @@
+package com.fabio.estudobiblico.plugins;
+
+import android.content.ContentValues;
+import android.content.Context;
+import android.database.Cursor;
+import android.database.sqlite.SQLiteDatabase;
+import android.database.sqlite.SQLiteOpenHelper;
+
+import com.getcapacitor.JSArray;
+import com.getcapacitor.JSObject;
+
+import org.json.JSONArray;
+
+import java.io.File;
+import java.text.Normalizer;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * Banco SQLite dedicado exclusivamente ao cache local de texto/coordenadas de PDF
+ * e ao status da auditoria off-line de OCR / páginas duplas.
+ * - Separado de `estudo_biblico_library.db` para nunca inflar backups locais (.eblib)
+ *   nem o backup incremental do Google Drive.
+ * - Valida automaticamente o `file_mtime` do PDF para invalidar entradas se o arquivo mudar.
+ */
+public class PdfTextCacheDb extends SQLiteOpenHelper {
+
+    public static final String DB_NAME = "estudo_biblico_pdf_text_cache.db";
+    public static final int DB_VERSION = 1;
+
+    private final Context appContext;
+
+    public PdfTextCacheDb(Context context) {
+        super(context.getApplicationContext(), DB_NAME, null, DB_VERSION);
+        this.appContext = context.getApplicationContext();
+    }
+
+    @Override
+    public void onCreate(SQLiteDatabase db) {
+        createTables(db);
+        createIndexes(db);
+    }
+
+    @Override
+    public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
+        createTables(db);
+        createIndexes(db);
+    }
+
+    private void createTables(SQLiteDatabase db) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS pdf_page_text (" +
+            "  lower_path TEXT NOT NULL," +
+            "  page_number INTEGER NOT NULL," +
+            "  file_mtime INTEGER NOT NULL DEFAULT 0," +
+            "  method TEXT NOT NULL DEFAULT 'empty'," +
+            "  plain_text TEXT NOT NULL DEFAULT ''," +
+            "  norm_text TEXT NOT NULL DEFAULT ''," +
+            "  boxes_json TEXT NOT NULL DEFAULT '[]'," +
+            "  char_count INTEGER NOT NULL DEFAULT 0," +
+            "  updated_at INTEGER NOT NULL DEFAULT 0," +
+            "  PRIMARY KEY (lower_path, page_number)" +
+            ")"
+        );
+
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS pdf_audit_status (" +
+            "  lower_path TEXT PRIMARY KEY," +
+            "  path TEXT NOT NULL DEFAULT ''," +
+            "  file_size INTEGER NOT NULL DEFAULT 0," +
+            "  file_mtime INTEGER NOT NULL DEFAULT 0," +
+            "  page_count INTEGER NOT NULL DEFAULT 0," +
+            "  ocr_status TEXT NOT NULL DEFAULT 'unknown'," +
+            "  digital_pages INTEGER NOT NULL DEFAULT 0," +
+            "  ocr_pages INTEGER NOT NULL DEFAULT 0," +
+            "  failed_pages INTEGER NOT NULL DEFAULT 0," +
+            "  sample_checked INTEGER NOT NULL DEFAULT 0," +
+            "  has_spread_pages INTEGER NOT NULL DEFAULT 0," +
+            "  spread_pages_count INTEGER NOT NULL DEFAULT 0," +
+            "  note TEXT NOT NULL DEFAULT ''," +
+            "  updated_at INTEGER NOT NULL DEFAULT 0" +
+            ")"
+        );
+    }
+
+    private void createIndexes(SQLiteDatabase db) {
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_pdf_page_path_mtime ON pdf_page_text(lower_path, file_mtime)");
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_pdf_page_method ON pdf_page_text(lower_path, method)");
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_pdf_audit_status ON pdf_audit_status(ocr_status)");
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_pdf_audit_spread ON pdf_audit_status(has_spread_pages)");
+    }
+
+    public static String normalizePathKey(String absPath) {
+        String p = absPath == null ? "" : absPath.trim();
+        if (p.startsWith("/storage/emulated/0/")) {
+            p = "/sdcard/" + p.substring("/storage/emulated/0/".length());
+        }
+        return p.toLowerCase(Locale.ROOT);
+    }
+
+    public static String normalizeSearchText(String raw) {
+        if (raw == null || raw.isEmpty()) return "";
+        return Normalizer.normalize(raw, Normalizer.Form.NFD)
+            .replaceAll("\\p{InCombiningDiacriticalMarks}+", "")
+            .toLowerCase(Locale.ROOT)
+            .replaceAll("\\s+", " ")
+            .trim();
+    }
+
+    // =========================================================================
+    // CACHE POR PÁGINA (TEXTO + COORDENADAS NORMALIZADAS)
+    // =========================================================================
+
+    public JSObject getCachedPage(String absPath, long fileMtime, int pageNumber) {
+        String key = normalizePathKey(absPath);
+        SQLiteDatabase db = getReadableDatabase();
+        try (Cursor c = db.rawQuery(
+            "SELECT method, plain_text, boxes_json, char_count, file_mtime " +
+            "FROM pdf_page_text WHERE lower_path=? AND page_number=? LIMIT 1",
+            new String[] { key, String.valueOf(pageNumber) }
+        )) {
+            if (!c.moveToFirst()) return null;
+            long savedMtime = c.getLong(4);
+            if (fileMtime > 0 && savedMtime > 0 && savedMtime != fileMtime) {
+                return null;
+            }
+            JSObject obj = new JSObject();
+            obj.put("hit", true);
+            obj.put("pageNumber", pageNumber);
+            obj.put("method", c.getString(0));
+            obj.put("text", c.getString(1));
+            obj.put("charCount", c.getInt(3));
+            String boxesRaw = c.getString(2);
+            try {
+                obj.put("boxes", new JSArray(boxesRaw != null && !boxesRaw.isEmpty() ? boxesRaw : "[]"));
+            } catch (Exception e) {
+                obj.put("boxes", new JSArray());
+            }
+            return obj;
+        }
+    }
+
+    public void putCachedPage(
+        String absPath,
+        long fileMtime,
+        int pageNumber,
+        String method,
+        String plainText,
+        String boxesJson
+    ) {
+        String key = normalizePathKey(absPath);
+        String safeText = plainText == null ? "" : plainText;
+        String safeBoxes = (boxesJson == null || boxesJson.isEmpty()) ? "[]" : boxesJson;
+        String safeMethod = (method == null || method.isEmpty()) ? "empty" : method;
+
+        ContentValues cv = new ContentValues();
+        cv.put("lower_path", key);
+        cv.put("page_number", pageNumber);
+        cv.put("file_mtime", fileMtime);
+        cv.put("method", safeMethod);
+        cv.put("plain_text", safeText);
+        cv.put("norm_text", normalizeSearchText(safeText));
+        cv.put("boxes_json", safeBoxes);
+        cv.put("char_count", safeText.length());
+        cv.put("updated_at", System.currentTimeMillis());
+
+        SQLiteDatabase db = getWritableDatabase();
+        db.insertWithOnConflict("pdf_page_text", null, cv, SQLiteDatabase.CONFLICT_REPLACE);
+    }
+
+    public JSObject getBookCacheStats(String absPath, long fileMtime) {
+        String key = normalizePathKey(absPath);
+        SQLiteDatabase db = getReadableDatabase();
+        int totalCached = 0;
+        int digitalPages = 0;
+        int ocrPages = 0;
+        int failedPages = 0;
+        int emptyPages = 0;
+
+        String sql = fileMtime > 0
+            ? "SELECT method, COUNT(*) FROM pdf_page_text WHERE lower_path=? AND file_mtime=? GROUP BY method"
+            : "SELECT method, COUNT(*) FROM pdf_page_text WHERE lower_path=? GROUP BY method";
+        String[] args = fileMtime > 0
+            ? new String[] { key, String.valueOf(fileMtime) }
+            : new String[] { key };
+
+        try (Cursor c = db.rawQuery(sql, args)) {
+            while (c.moveToNext()) {
+                String m = c.getString(0);
+                int cnt = c.getInt(1);
+                totalCached += cnt;
+                if ("digital".equals(m)) digitalPages += cnt;
+                else if ("ocr".equals(m) || "ai".equals(m)) ocrPages += cnt;
+                else if ("failed".equals(m)) failedPages += cnt;
+                else emptyPages += cnt;
+            }
+        }
+
+        JSObject out = new JSObject();
+        out.put("totalCachedPages", totalCached);
+        out.put("digitalPages", digitalPages);
+        out.put("ocrPages", ocrPages);
+        out.put("failedPages", failedPages);
+        out.put("emptyPages", emptyPages);
+        return out;
+    }
+
+    public List<Integer> getFailedPageNumbers(String absPath, long fileMtime) {
+        String key = normalizePathKey(absPath);
+        List<Integer> pages = new ArrayList<>();
+        SQLiteDatabase db = getReadableDatabase();
+        String sql = fileMtime > 0
+            ? "SELECT page_number FROM pdf_page_text WHERE lower_path=? AND file_mtime=? AND method='failed' ORDER BY page_number ASC"
+            : "SELECT page_number FROM pdf_page_text WHERE lower_path=? AND method='failed' ORDER BY page_number ASC";
+        String[] args = fileMtime > 0
+            ? new String[] { key, String.valueOf(fileMtime) }
+            : new String[] { key };
+
+        try (Cursor c = db.rawQuery(sql, args)) {
+            while (c.moveToNext()) {
+                pages.add(c.getInt(0));
+            }
+        }
+        return pages;
+    }
+
+    // =========================================================================
+    // BUSCA INTERNA NO PDF (SEM ACENTOS, COM TRECHO E CONTAGEM)
+    // =========================================================================
+
+    public JSObject searchBookPages(String absPath, long fileMtime, String rawQuery, int maxResults) {
+        String key = normalizePathKey(absPath);
+        String cleanQ = normalizeSearchText(rawQuery);
+        int limit = Math.max(5, Math.min(120, maxResults <= 0 ? 60 : maxResults));
+
+        JSArray hits = new JSArray();
+        JSObject stats = getBookCacheStats(absPath, fileMtime);
+
+        if (cleanQ.length() < 2) {
+            JSObject out = new JSObject();
+            out.put("ok", true);
+            out.put("query", rawQuery == null ? "" : rawQuery);
+            out.put("hits", hits);
+            out.put("totalCachedPages", stats.optInt("totalCachedPages", 0));
+            return out;
+        }
+
+        String[] terms = cleanQ.split("\\s+");
+        StringBuilder where = new StringBuilder("lower_path=?");
+        List<String> args = new ArrayList<>();
+        args.add(key);
+        if (fileMtime > 0) {
+            where.append(" AND file_mtime=?");
+            args.add(String.valueOf(fileMtime));
+        }
+        for (String term : terms) {
+            if (term.isEmpty()) continue;
+            where.append(" AND norm_text LIKE ?");
+            args.add("%" + term + "%");
+        }
+
+        SQLiteDatabase db = getReadableDatabase();
+        try (Cursor c = db.rawQuery(
+            "SELECT page_number, method, plain_text, norm_text FROM pdf_page_text " +
+            "WHERE " + where + " ORDER BY page_number ASC LIMIT " + limit,
+            args.toArray(new String[0])
+        )) {
+            String primaryTerm = terms.length > 0 ? terms[0] : cleanQ;
+            while (c.moveToNext()) {
+                int pageNum = c.getInt(0);
+                String method = c.getString(1);
+                String plain = c.getString(2);
+                String norm = c.getString(3);
+
+                int matchCount = countOccurrences(norm, cleanQ);
+                if (matchCount <= 0) matchCount = Math.max(1, countOccurrences(norm, primaryTerm));
+
+                String snippet = buildSnippet(plain, norm, cleanQ, primaryTerm);
+                JSObject item = new JSObject();
+                item.put("pageNumber", pageNum);
+                item.put("method", method);
+                item.put("matchCount", matchCount);
+                item.put("snippet", snippet);
+                hits.put(item);
+            }
+        }
+
+        JSObject out = new JSObject();
+        out.put("ok", true);
+        out.put("query", rawQuery == null ? "" : rawQuery);
+        out.put("hits", hits);
+        out.put("totalCachedPages", stats.optInt("totalCachedPages", 0));
+        out.put("digitalPages", stats.optInt("digitalPages", 0));
+        out.put("ocrPages", stats.optInt("ocrPages", 0));
+        out.put("failedPages", stats.optInt("failedPages", 0));
+        return out;
+    }
+
+    private static int countOccurrences(String haystack, String needle) {
+        if (haystack == null || needle == null || needle.isEmpty()) return 0;
+        int count = 0;
+        int idx = 0;
+        while ((idx = haystack.indexOf(needle, idx)) >= 0) {
+            count++;
+            idx += needle.length();
+            if (count >= 99) break;
+        }
+        return count;
+    }
+
+    private static String buildSnippet(String plain, String norm, String fullTerm, String firstTerm) {
+        String safePlain = plain == null ? "" : plain.replaceAll("\\s+", " ").trim();
+        if (safePlain.isEmpty()) return "";
+        String normPlain = normalizeSearchText(safePlain);
+        int pos = normPlain.indexOf(fullTerm);
+        if (pos < 0 && firstTerm != null && !firstTerm.isEmpty()) {
+            pos = normPlain.indexOf(firstTerm);
+        }
+        if (pos < 0) {
+            return safePlain.length() > 160 ? safePlain.substring(0, 160).trim() + "…" : safePlain;
+        }
+        int start = Math.max(0, pos - 60);
+        int end = Math.min(safePlain.length(), pos + Math.max(fullTerm.length(), 10) + 95);
+        return (start > 0 ? "…" : "") + safePlain.substring(start, end).trim() + (end < safePlain.length() ? "…" : "");
+    }
+
+    // =========================================================================
+    // AUDITORIA OFF-LINE DE OCR & PÁGINAS DUPLAS (PARA O ORGANIZADOR DA BIBLIOTECA)
+    // =========================================================================
+
+    public void saveAuditStatus(
+        String absPath,
+        long fileSize,
+        long fileMtime,
+        int pageCount,
+        String ocrStatus,
+        int digitalPages,
+        int ocrPages,
+        int failedPages,
+        int sampleChecked,
+        boolean hasSpreadPages,
+        int spreadPagesCount,
+        String note
+    ) {
+        String key = normalizePathKey(absPath);
+        ContentValues cv = new ContentValues();
+        cv.put("lower_path", key);
+        cv.put("path", absPath == null ? "" : absPath);
+        cv.put("file_size", fileSize);
+        cv.put("file_mtime", fileMtime);
+        cv.put("page_count", pageCount);
+        cv.put("ocr_status", ocrStatus == null ? "unknown" : ocrStatus);
+        cv.put("digital_pages", digitalPages);
+        cv.put("ocr_pages", ocrPages);
+        cv.put("failed_pages", failedPages);
+        cv.put("sample_checked", sampleChecked);
+        cv.put("has_spread_pages", hasSpreadPages ? 1 : 0);
+        cv.put("spread_pages_count", spreadPagesCount);
+        cv.put("note", note == null ? "" : note);
+        cv.put("updated_at", System.currentTimeMillis());
+
+        SQLiteDatabase db = getWritableDatabase();
+        db.insertWithOnConflict("pdf_audit_status", null, cv, SQLiteDatabase.CONFLICT_REPLACE);
+    }
+
+    public JSObject getAuditStatus(String absPath, long fileMtime) {
+        String key = normalizePathKey(absPath);
+        SQLiteDatabase db = getReadableDatabase();
+        try (Cursor c = db.rawQuery(
+            "SELECT path, file_size, file_mtime, page_count, ocr_status, digital_pages, " +
+            "ocr_pages, failed_pages, sample_checked, has_spread_pages, spread_pages_count, note, updated_at " +
+            "FROM pdf_audit_status WHERE lower_path=? LIMIT 1",
+            new String[] { key }
+        )) {
+            if (!c.moveToFirst()) return null;
+            long savedMtime = c.getLong(2);
+            if (fileMtime > 0 && savedMtime > 0 && savedMtime != fileMtime) {
+                return null;
+            }
+            return cursorToAuditJson(c);
+        }
+    }
+
+    public JSObject listAuditStatuses(String statusFilter) {
+        String f = statusFilter == null ? "all" : statusFilter.trim().toLowerCase(Locale.ROOT);
+        SQLiteDatabase db = getReadableDatabase();
+        String where = "";
+        String[] args = null;
+
+        if ("has_spread".equals(f)) {
+            where = " WHERE has_spread_pages=1";
+        } else if (!f.isEmpty() && !"all".equals(f)) {
+            where = " WHERE ocr_status=?";
+            args = new String[] { f };
+        }
+
+        JSArray items = new JSArray();
+        try (Cursor c = db.rawQuery(
+            "SELECT path, file_size, file_mtime, page_count, ocr_status, digital_pages, " +
+            "ocr_pages, failed_pages, sample_checked, has_spread_pages, spread_pages_count, note, updated_at " +
+            "FROM pdf_audit_status" + where + " ORDER BY updated_at DESC",
+            args
+        )) {
+            while (c.moveToNext()) {
+                items.put(cursorToAuditJson(c));
+            }
+        }
+
+        JSObject counts = new JSObject();
+        int total = 0;
+        int digital = 0;
+        int ocrCached = 0;
+        int needsOcr = 0;
+        int needsAi = 0;
+        int spreads = 0;
+
+        try (Cursor c = db.rawQuery(
+            "SELECT ocr_status, has_spread_pages, COUNT(*) FROM pdf_audit_status GROUP BY ocr_status, has_spread_pages",
+            null
+        )) {
+            while (c.moveToNext()) {
+                String st = c.getString(0);
+                int sp = c.getInt(1);
+                int cnt = c.getInt(2);
+                total += cnt;
+                if (sp == 1) spreads += cnt;
+                if ("digital".equals(st)) digital += cnt;
+                else if ("ocr_cached".equals(st)) ocrCached += cnt;
+                else if ("needs_ocr".equals(st)) needsOcr += cnt;
+                else if ("needs_ai".equals(st)) needsAi += cnt;
+            }
+        }
+
+        counts.put("total", total);
+        counts.put("digital", digital);
+        counts.put("ocr_cached", ocrCached);
+        counts.put("needs_ocr", needsOcr);
+        counts.put("needs_ai", needsAi);
+        counts.put("has_spread", spreads);
+
+        JSObject out = new JSObject();
+        out.put("ok", true);
+        out.put("counts", counts);
+        out.put("items", items);
+        return out;
+    }
+
+    private static JSObject cursorToAuditJson(Cursor c) {
+        JSObject obj = new JSObject();
+        obj.put("path", c.getString(0));
+        obj.put("fileSize", c.getLong(1));
+        obj.put("fileMtime", c.getLong(2));
+        obj.put("pageCount", c.getInt(3));
+        obj.put("ocrStatus", c.getString(4));
+        obj.put("digitalPages", c.getInt(5));
+        obj.put("ocrPages", c.getInt(6));
+        obj.put("failedPages", c.getInt(7));
+        obj.put("sampleChecked", c.getInt(8));
+        obj.put("hasSpreadPages", c.getInt(9) == 1);
+        obj.put("spreadPagesCount", c.getInt(10));
+        obj.put("note", c.getString(11));
+        obj.put("updatedAt", c.getLong(12));
+        return obj;
+    }
+
+    // =========================================================================
+    // MANUTENÇÃO E LIMPEZA DO CACHE
+    // =========================================================================
+
+    public JSObject getGlobalCacheSummary() {
+        SQLiteDatabase db = getReadableDatabase();
+        int cachedPages = 0;
+        int cachedBooks = 0;
+        int auditedBooks = 0;
+
+        try (Cursor c = db.rawQuery("SELECT COUNT(*), COUNT(DISTINCT lower_path) FROM pdf_page_text", null)) {
+            if (c.moveToFirst()) {
+                cachedPages = c.getInt(0);
+                cachedBooks = c.getInt(1);
+            }
+        }
+        try (Cursor c = db.rawQuery("SELECT COUNT(*) FROM pdf_audit_status", null)) {
+            if (c.moveToFirst()) auditedBooks = c.getInt(0);
+        }
+
+        File dbFile = appContext.getDatabasePath(DB_NAME);
+        long dbBytes = (dbFile != null && dbFile.exists()) ? dbFile.length() : 0L;
+
+        JSObject out = new JSObject();
+        out.put("ok", true);
+        out.put("cachedPages", cachedPages);
+        out.put("cachedBooks", cachedBooks);
+        out.put("auditedBooks", auditedBooks);
+        out.put("sizeBytes", dbBytes);
+        return out;
+    }
+
+    public JSObject clearCache(String rawPathOrEmpty) {
+        SQLiteDatabase db = getWritableDatabase();
+        int deletedPages;
+        if (rawPathOrEmpty != null && !rawPathOrEmpty.trim().isEmpty()) {
+            File f = LibraryCatalogDb.resolveReadableFile(rawPathOrEmpty);
+            String key = normalizePathKey(f != null ? f.getAbsolutePath() : rawPathOrEmpty);
+            deletedPages = db.delete("pdf_page_text", "lower_path=?", new String[] { key });
+            db.delete("pdf_audit_status", "lower_path=?", new String[] { key });
+        } else {
+            deletedPages = db.delete("pdf_page_text", null, null);
+            db.delete("pdf_audit_status", null, null);
+            try { db.execSQL("VACUUM"); } catch (Exception ignored) {}
+        }
+        JSObject out = new JSObject();
+        out.put("ok", true);
+        out.put("deletedPages", deletedPages);
+        return out;
+    }
+}
+
+// FIM PdfTextCacheDb.java
