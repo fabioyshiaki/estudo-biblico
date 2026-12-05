@@ -1,3 +1,11 @@
+/**
+ * Catálogo de Capacidades & Etiquetas da Exegese (v3).
+ * - Abrange Bíblias, Comentários e Dicionários (somente leitura SQLite).
+ * - Inclui filtro e editor manual para Transliteração e todos os 11 novos recursos embutidos.
+ * - Busca com atualização parcial da lista (nunca fecha o teclado no tablet ao digitar).
+ * - Preserva 100% as marcações manuais ao atualizar perfis antigos para o esquema v3.
+ */
+
 import { store } from '../core/store.js';
 import { eventBus, EVENTS } from '../core/events.js';
 import {
@@ -5,11 +13,13 @@ import {
   ORIGINAL_LANGUAGES,
   DICT_PROFILES,
   BIBLE_PROFILES,
+  COMMENTARY_PROFILES,
   DICT_KEYS,
   BIBLE_SCOPES,
   BIBLE_FEATURES,
+  COMMENTARY_FEATURES,
   getModuleProfile,
-  hasScannedProfile,
+  hasLatestFeatureScan,
   saveManualModuleProfile,
   clearManualOverride,
   buildOrderedModuleTagLabels
@@ -22,8 +32,13 @@ import {
 const PAGE_LIMIT = 80;
 
 const DICT_CODE_KEYS = DICT_KEYS.filter((k) => k.group === 'code');
+const DICT_EMBED_KEYS = DICT_KEYS.filter((k) => k.group === 'feat');
 const DICT_MODERN_KEYS = DICT_KEYS.filter((k) => k.group === 'lang');
+
 const BIBLE_CODE_FEATURES = BIBLE_FEATURES.filter((f) => f.group === 'code');
+const BIBLE_EMBED_FEATURES = BIBLE_FEATURES.filter((f) => f.group === 'embed');
+
+const CMT_EMBED_FEATURES = COMMENTARY_FEATURES.filter((f) => f.group === 'embed');
 
 function escapeHtml(str) {
   return String(str || '')
@@ -57,16 +72,25 @@ function getModuleSecondaryName(mod) {
   return sec && sec !== primary ? sec : '';
 }
 
+function normalizeCatalogTab(rawTab) {
+  if (rawTab === 'bibles' || rawTab === 'commentaries' || rawTab === 'dictionaries') {
+    return rawTab;
+  }
+  return 'bibles';
+}
+
 export function renderExegesisCatalogView(containerEl, {
-  initialTab = 'dictionaries',
+  initialTab = 'bibles',
+  openLabelPrefix = 'Abrir',
   onTabChange = null,
   onOpenBible = null,
+  onOpenCommentary = null,
   onOpenDictionary = null,
   onCatalogUpdated = null
 } = {}) {
   if (!containerEl) return () => {};
 
-  let subTab = initialTab === 'bibles' ? 'bibles' : 'dictionaries';
+  let subTab = normalizeCatalogTab(initialTab);
   let searchQuery = '';
   let filtersExpanded = true;
   let visibleLimit = PAGE_LIMIT;
@@ -77,6 +101,7 @@ export function renderExegesisCatalogView(containerEl, {
   const selectedScopes = new Set();
   const selectedOrigs = new Set();
   const selectedCodes = new Set();
+  const selectedEmbeds = new Set();
   const selectedModernKeys = new Set();
   let onlyManual = false;
 
@@ -93,6 +118,12 @@ export function renderExegesisCatalogView(containerEl, {
 
   let destroyed = false;
 
+  function getPoolForTab(tab = subTab) {
+    if (tab === 'bibles') return store.getBibles();
+    if (tab === 'commentaries') return store.getCommentaries();
+    return store.getDictionaries();
+  }
+
   function clearAllFilters() {
     searchQuery = '';
     selectedLangs.clear();
@@ -100,6 +131,7 @@ export function renderExegesisCatalogView(containerEl, {
     selectedScopes.clear();
     selectedOrigs.clear();
     selectedCodes.clear();
+    selectedEmbeds.clear();
     selectedModernKeys.clear();
     onlyManual = false;
     visibleLimit = PAGE_LIMIT;
@@ -112,6 +144,7 @@ export function renderExegesisCatalogView(containerEl, {
       (subTab === 'dictionaries' ? selectedModernKeys.size : selectedScopes.size) +
       selectedOrigs.size +
       selectedCodes.size +
+      selectedEmbeds.size +
       (onlyManual ? 1 : 0) +
       (searchQuery.trim() ? 1 : 0)
     );
@@ -138,6 +171,14 @@ export function renderExegesisCatalogView(containerEl, {
         language: prof.language || '',
         profile: prof.profile || 'bible_dict',
         keys: new Set(prof.keys || [])
+      };
+    } else if (prof && prof.kind === 'commentary') {
+      editorDraft = {
+        kind: 'commentary',
+        language: prof.language || '',
+        profile: prof.profile || 'commentary',
+        scope: prof.scope || 'at_nt',
+        features: new Set(prof.features || [])
       };
     } else {
       editorDraft = {
@@ -168,9 +209,13 @@ export function renderExegesisCatalogView(containerEl, {
     }
   }
 
-  async function runBatchScan({ onlyUnscanned = true } = {}) {
+  async function runBatchScan({ onlyUnscanned = true, includeLegacySchema = true } = {}) {
     if (isScanning) return;
-    const allMods = [...store.getBibles(), ...store.getDictionaries()];
+    const allMods = [
+      ...store.getBibles(),
+      ...store.getCommentaries(),
+      ...store.getDictionaries()
+    ];
     if (!allMods.length) {
       eventBus.emit(EVENTS.TOAST, 'Nenhum módulo instalado para analisar.');
       return;
@@ -184,6 +229,7 @@ export function renderExegesisCatalogView(containerEl, {
     try {
       const res = await scanModulesCapabilities(allMods, {
         onlyUnscanned,
+        includeLegacySchema,
         concurrency: 3,
         signal: scanAbort.signal,
         onProgress: (prog) => {
@@ -199,8 +245,8 @@ export function renderExegesisCatalogView(containerEl, {
       eventBus.emit(
         EVENTS.TOAST,
         res.updated > 0
-          ? `${res.updated} módulo(s) analisado(s) e classificado(s).`
-          : 'Todos os módulos já estavam analisados.'
+          ? `${res.updated} módulo(s) analisado(s) e atualizado(s) (incl. Transliteração e recursos v3).`
+          : 'Todos os módulos já estavam atualizados no catálogo v3.'
       );
       render();
     } catch (err) {
@@ -235,33 +281,58 @@ export function renderExegesisCatalogView(containerEl, {
     `;
   }
 
-  function buildFiltersBoxHtml(isDict, filteredCount, totalCount) {
+  function getTabPluralLabel(tab = subTab) {
+    if (tab === 'bibles') return 'Bíblias';
+    if (tab === 'commentaries') return 'Comentários';
+    return 'Dicionários';
+  }
+
+  function getTabSingularLabel(tab = subTab) {
+    if (tab === 'bibles') return 'Bíblia';
+    if (tab === 'commentaries') return 'Comentário';
+    return 'Dicionário';
+  }
+
+  function buildFiltersBoxHtml(filteredCount, totalCount) {
     const activeCount = countActiveFilters();
     const langItems = [
       ...CONTENT_LANGUAGES.map((l) => ({ id: l.id, label: l.label })),
       { id: 'unclassified', label: 'Sem idioma' }
     ];
 
-    const groupsHtml = isDict
-      ? [
-          buildCheckboxGroupHtml('1. Idioma Principal do Texto', 'lang', langItems, selectedLangs),
-          buildCheckboxGroupHtml('2. Perfil da Obra', 'profile', DICT_PROFILES, selectedProfiles),
-          buildCheckboxGroupHtml('3. Idioma do Lema', 'orig', ORIGINAL_LANGUAGES, selectedOrigs),
-          buildCheckboxGroupHtml('4. Sistemas de Catalogação', 'code', DICT_CODE_KEYS, selectedCodes),
-          buildCheckboxGroupHtml('5. Chaves em Idiomas Modernos', 'modern', DICT_MODERN_KEYS, selectedModernKeys)
-        ].join('')
-      : [
-          buildCheckboxGroupHtml('1. Idioma Principal do Texto', 'lang', langItems, selectedLangs),
-          buildCheckboxGroupHtml('2. Perfil da Obra', 'profile', BIBLE_PROFILES, selectedProfiles),
-          buildCheckboxGroupHtml('3. Escopo', 'scope', BIBLE_SCOPES, selectedScopes),
-          buildCheckboxGroupHtml('4. Idioma Original Embutido', 'orig', ORIGINAL_LANGUAGES, selectedOrigs),
-          buildCheckboxGroupHtml('5. Recursos Embutidos', 'code', BIBLE_CODE_FEATURES, selectedCodes)
-        ].join('');
+    let groupsHtml = '';
+    if (subTab === 'dictionaries') {
+      groupsHtml = [
+        buildCheckboxGroupHtml('1. Idioma Principal do Texto', 'lang', langItems, selectedLangs),
+        buildCheckboxGroupHtml('2. Perfil da Obra', 'profile', DICT_PROFILES, selectedProfiles),
+        buildCheckboxGroupHtml('3. Idioma do Lema', 'orig', ORIGINAL_LANGUAGES, selectedOrigs),
+        buildCheckboxGroupHtml('4. Sistemas de Catalogação', 'code', DICT_CODE_KEYS, selectedCodes),
+        buildCheckboxGroupHtml('5. Recursos Embutidos nos Verbetes', 'embed', DICT_EMBED_KEYS, selectedEmbeds),
+        buildCheckboxGroupHtml('6. Chaves em Idiomas Modernos', 'modern', DICT_MODERN_KEYS, selectedModernKeys)
+      ].join('');
+    } else if (subTab === 'commentaries') {
+      groupsHtml = [
+        buildCheckboxGroupHtml('1. Idioma Principal do Texto', 'lang', langItems, selectedLangs),
+        buildCheckboxGroupHtml('2. Perfil da Obra', 'profile', COMMENTARY_PROFILES, selectedProfiles),
+        buildCheckboxGroupHtml('3. Escopo', 'scope', BIBLE_SCOPES, selectedScopes),
+        buildCheckboxGroupHtml('4. Idiomas Originais Citados', 'orig', ORIGINAL_LANGUAGES, selectedOrigs),
+        buildCheckboxGroupHtml('5. Recursos Embutidos', 'embed', CMT_EMBED_FEATURES, selectedEmbeds)
+      ].join('');
+    } else {
+      groupsHtml = [
+        buildCheckboxGroupHtml('1. Idioma Principal do Texto', 'lang', langItems, selectedLangs),
+        buildCheckboxGroupHtml('2. Perfil da Obra', 'profile', BIBLE_PROFILES, selectedProfiles),
+        buildCheckboxGroupHtml('3. Escopo', 'scope', BIBLE_SCOPES, selectedScopes),
+        buildCheckboxGroupHtml('4. Idioma Original Embutido', 'orig', ORIGINAL_LANGUAGES, selectedOrigs),
+        buildCheckboxGroupHtml('5. Sistemas de Catalogação', 'code', BIBLE_CODE_FEATURES, selectedCodes),
+        buildCheckboxGroupHtml('6. Recursos Embutidos (Transliteração, Notas, Sintaxe...)', 'embed', BIBLE_EMBED_FEATURES, selectedEmbeds)
+      ].join('');
+    }
 
     return `
       <section class="vs-card">
         <div class="vs-card-head">
-          <span class="vs-card-title">Filtrar ${isDict ? 'Dicionários' : 'Bíblias'} (${filteredCount} de ${totalCount})</span>
+          <span class="vs-card-title" id="exg-cat-filter-title">Filtrar ${getTabPluralLabel()} (${filteredCount} de ${totalCount})</span>
           <div class="vs-seg-row">
             ${activeCount > 0 ? `<button type="button" class="vs-chip-btn" id="exg-flt-clear">Limpar (${activeCount})</button>` : ''}
             <button type="button" class="vs-chip-btn${filtersExpanded ? ' is-active' : ''}" id="exg-flt-toggle">
@@ -276,7 +347,7 @@ export function renderExegesisCatalogView(containerEl, {
             class="vs-select"
             id="exg-cat-search"
             value="${escapeHtml(searchQuery)}"
-            placeholder="Buscar ${isDict ? 'dicionário' : 'Bíblia'} por nome, sigla ou arquivo..."
+            placeholder="Buscar ${getTabSingularLabel().toLowerCase()} por nome, sigla ou arquivo..."
             autocomplete="off"
           />
           <label class="exg-chk-pill${onlyManual ? ' is-checked' : ''}" style="justify-content:center;">
@@ -293,6 +364,7 @@ export function renderExegesisCatalogView(containerEl, {
   function buildEditorCardHtml(mod) {
     if (!mod || !editorDraft) return '';
     const isDict = editorDraft.kind === 'dictionary';
+    const isCmt = editorDraft.kind === 'commentary';
 
     const langBtns = [
       `<button type="button" class="vs-chip-btn${editorDraft.language === '' ? ' is-active' : ''}" data-ed-lang="">Não definido</button>`,
@@ -305,8 +377,9 @@ export function renderExegesisCatalogView(containerEl, {
       ? DICT_MODERN_KEYS.filter((k) => k.id !== 'word_pt')
       : DICT_MODERN_KEYS;
 
-    const specificFieldsHtml = isDict
-      ? `
+    let specificFieldsHtml = '';
+    if (isDict) {
+      specificFieldsHtml = `
         <div>
           <div class="exg-editor-sec-lbl">Perfil da Obra</div>
           <div class="vs-seg-row">
@@ -334,6 +407,15 @@ export function renderExegesisCatalogView(containerEl, {
           </div>
         </div>
         <div>
+          <div class="exg-editor-sec-lbl">Recursos Embutidos nos Verbetes</div>
+          <div class="vs-seg-row">
+            ${DICT_EMBED_KEYS.map((k) => {
+              const active = editorDraft.keys.has(k.id);
+              return `<button type="button" class="vs-chip-btn${active ? ' is-active' : ''}" data-ed-key="${k.id}">${active ? '&#10003; ' : ''}${escapeHtml(k.label)}</button>`;
+            }).join('')}
+          </div>
+        </div>
+        <div>
           <div class="exg-editor-sec-lbl">Chaves em Idiomas Modernos${editorDraft.language === 'pt' ? ' (PT-BR dispensado por o texto já ser Português)' : ''}</div>
           <div class="vs-seg-row">
             ${visibleModernKeys.map((k) => {
@@ -342,8 +424,46 @@ export function renderExegesisCatalogView(containerEl, {
             }).join('')}
           </div>
         </div>
-      `
-      : `
+      `;
+    } else if (isCmt) {
+      specificFieldsHtml = `
+        <div>
+          <div class="exg-editor-sec-lbl">Perfil do Comentário</div>
+          <div class="vs-seg-row">
+            ${COMMENTARY_PROFILES.map((p) => (
+              `<button type="button" class="vs-chip-btn${editorDraft.profile === p.id ? ' is-active' : ''}" data-ed-profile="${p.id}">${escapeHtml(p.label)}</button>`
+            )).join('')}
+          </div>
+        </div>
+        <div>
+          <div class="exg-editor-sec-lbl">Escopo</div>
+          <div class="vs-seg-row">
+            ${BIBLE_SCOPES.map((s) => (
+              `<button type="button" class="vs-chip-btn${editorDraft.scope === s.id ? ' is-active' : ''}" data-ed-scope="${s.id}">${escapeHtml(s.label)}</button>`
+            )).join('')}
+          </div>
+        </div>
+        <div>
+          <div class="exg-editor-sec-lbl">Idiomas Originais Citados</div>
+          <div class="vs-seg-row">
+            ${ORIGINAL_LANGUAGES.map((o) => {
+              const active = editorDraft.features.has(o.id);
+              return `<button type="button" class="vs-chip-btn${active ? ' is-active' : ''}" data-ed-feat="${o.id}">${active ? '&#10003; ' : ''}${escapeHtml(o.label)}</button>`;
+            }).join('')}
+          </div>
+        </div>
+        <div>
+          <div class="exg-editor-sec-lbl">Recursos Embutidos no Comentário</div>
+          <div class="vs-seg-row">
+            ${CMT_EMBED_FEATURES.map((f) => {
+              const active = editorDraft.features.has(f.id);
+              return `<button type="button" class="vs-chip-btn${active ? ' is-active' : ''}" data-ed-feat="${f.id}">${active ? '&#10003; ' : ''}${escapeHtml(f.label)}</button>`;
+            }).join('')}
+          </div>
+        </div>
+      `;
+    } else {
+      specificFieldsHtml = `
         <div>
           <div class="exg-editor-sec-lbl">Perfil da Obra</div>
           <div class="vs-seg-row">
@@ -370,7 +490,7 @@ export function renderExegesisCatalogView(containerEl, {
           </div>
         </div>
         <div>
-          <div class="exg-editor-sec-lbl">Recursos Embutidos por Palavra</div>
+          <div class="exg-editor-sec-lbl">Sistemas de Catalogação por Palavra</div>
           <div class="vs-seg-row">
             ${BIBLE_CODE_FEATURES.map((f) => {
               const active = editorDraft.features.has(f.id);
@@ -378,7 +498,17 @@ export function renderExegesisCatalogView(containerEl, {
             }).join('')}
           </div>
         </div>
+        <div>
+          <div class="exg-editor-sec-lbl">Recursos Embutidos (Transliteração, Lema, Glosa, Notas, Sintaxe...)</div>
+          <div class="vs-seg-row">
+            ${BIBLE_EMBED_FEATURES.map((f) => {
+              const active = editorDraft.features.has(f.id);
+              return `<button type="button" class="vs-chip-btn${active ? ' is-active' : ''}" data-ed-feat="${f.id}">${active ? '&#10003; ' : ''}${escapeHtml(f.label)}</button>`;
+            }).join('')}
+          </div>
+        </div>
       `;
+    }
 
     const samplesHtml = loadingSamples
       ? '<div class="exg-samples-box">Lendo 5 registros reais do banco SQLite...</div>'
@@ -428,7 +558,7 @@ export function renderExegesisCatalogView(containerEl, {
     `;
   }
 
-  function filterModulesList(isDict, rawList) {
+  function filterModulesList(rawList) {
     const qNorm = normalizeAscii(searchQuery);
 
     return rawList
@@ -448,13 +578,16 @@ export function renderExegesisCatalogView(containerEl, {
           return false;
         }
 
-        if (isDict) {
+        if (subTab === 'dictionaries') {
           const keys = Array.isArray(prof.keys) ? prof.keys : [];
           for (const orig of selectedOrigs) {
             if (!keys.includes(orig)) return false;
           }
           for (const code of selectedCodes) {
             if (!keys.includes(code)) return false;
+          }
+          for (const emb of selectedEmbeds) {
+            if (!keys.includes(emb)) return false;
           }
           for (const mk of selectedModernKeys) {
             if (!keys.includes(mk)) return false;
@@ -469,6 +602,9 @@ export function renderExegesisCatalogView(containerEl, {
           for (const code of selectedCodes) {
             if (!feats.includes(code)) return false;
           }
+          for (const emb of selectedEmbeds) {
+            if (!feats.includes(emb)) return false;
+          }
         }
 
         if (qNorm) {
@@ -480,25 +616,13 @@ export function renderExegesisCatalogView(containerEl, {
       });
   }
 
-  function render() {
-    if (destroyed || !containerEl) return;
-    const bibles = store.getBibles();
-    const dicts = store.getDictionaries();
-    const isDict = subTab === 'dictionaries';
-    const rawList = isDict ? dicts : bibles;
+  function buildModuleCardsHtml(shown) {
+    if (!shown.length) {
+      return '<div style="padding:14px;color:var(--text-muted);">Nenhum módulo encontrado com estes filtros.</div>';
+    }
+    const openBtnLabel = `${openLabelPrefix} ${getTabSingularLabel()}`;
 
-    const allCount = bibles.length + dicts.length;
-    const scannedCount = [...bibles, ...dicts].filter((m) => hasScannedProfile(m.path)).length;
-
-    const filtered = filterModulesList(isDict, rawList);
-    const shown = filtered.slice(0, visibleLimit);
-    const rem = Math.max(0, filtered.length - shown.length);
-
-    const editingMod = editingModulePath
-      ? rawList.find((m) => m.path === editingModulePath) || null
-      : null;
-
-    const cardsHtml = shown.map(({ mod, prof }) => {
+    return shown.map(({ mod, prof }) => {
       const secName = getModuleSecondaryName(mod);
       const isEditing = editingModulePath === mod.path;
       const orderedTags = buildOrderedModuleTagLabels(prof);
@@ -517,7 +641,7 @@ export function renderExegesisCatalogView(containerEl, {
           </div>
           <div class="exg-mod-actions">
             <button type="button" class="vs-chip-btn is-active" data-exg-open-mod="${escapeHtml(mod.path)}">
-              ${isDict ? 'Abrir Dicionário' : 'Abrir Bíblia'}
+              ${escapeHtml(openBtnLabel)}
             </button>
             <button type="button" class="vs-chip-btn${isEditing ? ' is-active' : ''}" data-exg-edit-mod="${escapeHtml(mod.path)}">
               Configurar etiquetas
@@ -526,20 +650,70 @@ export function renderExegesisCatalogView(containerEl, {
         </article>
       `;
     }).join('');
+  }
+
+  function updateFilteredListOnly() {
+    if (destroyed || !containerEl) return;
+    const rawList = getPoolForTab();
+    const filtered = filterModulesList(rawList);
+    const shown = filtered.slice(0, visibleLimit);
+    const rem = Math.max(0, filtered.length - shown.length);
+
+    const filterTitle = containerEl.querySelector('#exg-cat-filter-title');
+    if (filterTitle) {
+      filterTitle.textContent = `Filtrar ${getTabPluralLabel()} (${filtered.length} de ${rawList.length})`;
+    }
+    const listCountEl = containerEl.querySelector('#exg-cat-found-title');
+    if (listCountEl) {
+      listCountEl.textContent = `Módulos Encontrados (${filtered.length})`;
+    }
+    const gridEl = containerEl.querySelector('#exg-cat-mod-grid');
+    if (gridEl) {
+      gridEl.innerHTML = buildModuleCardsHtml(shown);
+    }
+    const moreWrapEl = containerEl.querySelector('#exg-cat-more-wrap');
+    if (moreWrapEl) {
+      moreWrapEl.innerHTML = rem > 0
+        ? `<button type="button" class="vs-chip-btn is-active" id="exg-cat-more" style="align-self:center;margin-top:6px;">Carregar mais (${rem} restantes)</button>`
+        : '';
+    }
+  }
+
+  function render() {
+    if (destroyed || !containerEl) return;
+    const bibles = store.getBibles();
+    const cmts = store.getCommentaries();
+    const dicts = store.getDictionaries();
+    const rawList = getPoolForTab();
+
+    const allMods = [...bibles, ...cmts, ...dicts];
+    const allCount = allMods.length;
+    const updatedCount = allMods.filter((m) => hasLatestFeatureScan(m.path)).length;
+    const pendingV3Count = Math.max(0, allCount - updatedCount);
+
+    const filtered = filterModulesList(rawList);
+    const shown = filtered.slice(0, visibleLimit);
+    const rem = Math.max(0, filtered.length - shown.length);
+
+    const editingMod = editingModulePath
+      ? rawList.find((m) => m.path === editingModulePath) || null
+      : null;
 
     containerEl.innerHTML = `
       <div class="exg-cat-scroll">
         <section class="vs-card">
           <div class="vs-card-head">
             <div>
-              <div class="vs-card-title">Catálogo de Capacidades &amp; Etiquetas</div>
-              <div class="exg-mod-sub">${scannedCount} de ${allCount} módulo(s) perfilados (amostragem SQLite + marcações manuais)</div>
+              <div class="vs-card-title">Catálogo de Capacidades &amp; Etiquetas (v3)</div>
+              <div class="exg-mod-sub">${updatedCount} de ${allCount} módulo(s) atualizados com Transliteração e recursos embutidos (somente leitura)</div>
             </div>
             <div class="vs-seg-row">
               ${isScanning ? `
                 <button type="button" class="vs-chip-btn" id="exg-scan-cancel">Cancelar (${scanProgress.percent}%)</button>
               ` : `
-                <button type="button" class="vs-chip-btn is-active" id="exg-scan-new">Analisar novos (${Math.max(0, allCount - scannedCount)})</button>
+                <button type="button" class="vs-chip-btn is-active" id="exg-scan-new">
+                  ${pendingV3Count > 0 ? `Analisar / Atualizar (${pendingV3Count})` : 'Tudo atualizado'}
+                </button>
                 <button type="button" class="vs-chip-btn" id="exg-scan-all">Reescanear tudo</button>
               `}
             </div>
@@ -553,24 +727,27 @@ export function renderExegesisCatalogView(containerEl, {
           ` : ''}
 
           <div class="exg-cat-subtabs">
-            <button type="button" class="vs-chip-btn${isDict ? ' is-active' : ''}" data-exg-cattab="dictionaries">Dicionários (${dicts.length})</button>
-            <button type="button" class="vs-chip-btn${!isDict ? ' is-active' : ''}" data-exg-cattab="bibles">Bíblias (${bibles.length})</button>
+            <button type="button" class="vs-chip-btn${subTab === 'bibles' ? ' is-active' : ''}" data-exg-cattab="bibles">Bíblias (${bibles.length})</button>
+            <button type="button" class="vs-chip-btn${subTab === 'commentaries' ? ' is-active' : ''}" data-exg-cattab="commentaries">Comentários (${cmts.length})</button>
+            <button type="button" class="vs-chip-btn${subTab === 'dictionaries' ? ' is-active' : ''}" data-exg-cattab="dictionaries">Dicionários (${dicts.length})</button>
           </div>
         </section>
 
-        ${buildFiltersBoxHtml(isDict, filtered.length, rawList.length)}
+        ${buildFiltersBoxHtml(filtered.length, rawList.length)}
 
         ${editingMod ? buildEditorCardHtml(editingMod) : ''}
 
         <section class="vs-card">
           <div class="vs-card-head">
-            <span class="vs-card-title">Módulos Encontrados (${filtered.length})</span>
-            <span style="font-size:12.5px;color:var(--text-muted);">toque para abrir no leitor ou configurar etiquetas</span>
+            <span class="vs-card-title" id="exg-cat-found-title">Módulos Encontrados (${filtered.length})</span>
+            <span style="font-size:12.5px;color:var(--text-muted);">toque para abrir na Exegese ou configurar etiquetas</span>
           </div>
-          <div class="exg-mod-grid">
-            ${cardsHtml || '<div style="padding:14px;color:var(--text-muted);">Nenhum módulo encontrado com estes filtros.</div>'}
+          <div class="exg-mod-grid" id="exg-cat-mod-grid">
+            ${buildModuleCardsHtml(shown)}
           </div>
-          ${rem > 0 ? `<button type="button" class="vs-chip-btn is-active" id="exg-cat-more" style="align-self:center;margin-top:6px;">Carregar mais (${rem} restantes)</button>` : ''}
+          <div id="exg-cat-more-wrap" style="display:flex;justify-content:center;">
+            ${rem > 0 ? `<button type="button" class="vs-chip-btn is-active" id="exg-cat-more" style="margin-top:6px;">Carregar mais (${rem} restantes)</button>` : ''}
+          </div>
         </section>
       </div>
     `;
@@ -579,13 +756,20 @@ export function renderExegesisCatalogView(containerEl, {
   }
 
   function bindEvents() {
-    containerEl.querySelector('#exg-scan-new')?.addEventListener('click', () => runBatchScan({ onlyUnscanned: true }));
-    containerEl.querySelector('#exg-scan-all')?.addEventListener('click', () => runBatchScan({ onlyUnscanned: false }));
-    containerEl.querySelector('#exg-scan-cancel')?.addEventListener('click', () => { cancelScan(); render(); });
+    containerEl.querySelector('#exg-scan-new')?.addEventListener('click', () => {
+      runBatchScan({ onlyUnscanned: true, includeLegacySchema: true });
+    });
+    containerEl.querySelector('#exg-scan-all')?.addEventListener('click', () => {
+      runBatchScan({ onlyUnscanned: false, includeLegacySchema: true });
+    });
+    containerEl.querySelector('#exg-scan-cancel')?.addEventListener('click', () => {
+      cancelScan();
+      render();
+    });
 
     containerEl.querySelectorAll('[data-exg-cattab]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const nextTab = btn.getAttribute('data-exg-cattab') === 'bibles' ? 'bibles' : 'dictionaries';
+        const nextTab = normalizeCatalogTab(btn.getAttribute('data-exg-cattab'));
         if (nextTab === subTab) return;
         subTab = nextTab;
         editingModulePath = '';
@@ -615,9 +799,7 @@ export function renderExegesisCatalogView(containerEl, {
     containerEl.querySelector('#exg-cat-search')?.addEventListener('input', (ev) => {
       searchQuery = ev.target.value || '';
       visibleLimit = PAGE_LIMIT;
-      render();
-      const inp = containerEl.querySelector('#exg-cat-search');
-      if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
+      updateFilteredListOnly();
     });
 
     containerEl.querySelectorAll('[data-flt-group]').forEach((chk) => {
@@ -631,6 +813,7 @@ export function renderExegesisCatalogView(containerEl, {
         else if (grp === 'scope') targetSet = selectedScopes;
         else if (grp === 'orig') targetSet = selectedOrigs;
         else if (grp === 'code') targetSet = selectedCodes;
+        else if (grp === 'embed') targetSet = selectedEmbeds;
         else if (grp === 'modern') targetSet = selectedModernKeys;
 
         if (targetSet && val) {
@@ -642,42 +825,46 @@ export function renderExegesisCatalogView(containerEl, {
       });
     });
 
-    containerEl.querySelector('#exg-cat-more')?.addEventListener('click', () => {
-      visibleLimit += PAGE_LIMIT;
-      render();
-    });
-
-    containerEl.querySelectorAll('[data-exg-open-mod]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const path = btn.getAttribute('data-exg-open-mod') || '';
+    // Delegação na grade para funcionar tanto no render completo quanto no updateFilteredListOnly
+    containerEl.querySelector('#exg-cat-mod-grid')?.addEventListener('click', (ev) => {
+      const openBtn = ev.target.closest('[data-exg-open-mod]');
+      if (openBtn) {
+        const path = openBtn.getAttribute('data-exg-open-mod') || '';
         if (!path) return;
         if (subTab === 'bibles' && typeof onOpenBible === 'function') {
           onOpenBible(path);
+        } else if (subTab === 'commentaries' && typeof onOpenCommentary === 'function') {
+          onOpenCommentary(path);
         } else if (subTab === 'dictionaries' && typeof onOpenDictionary === 'function') {
           onOpenDictionary(path);
         }
-      });
-    });
+        return;
+      }
 
-    containerEl.querySelectorAll('[data-exg-edit-mod]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const path = btn.getAttribute('data-exg-edit-mod') || '';
+      const editBtn = ev.target.closest('[data-exg-edit-mod]');
+      if (editBtn) {
+        const path = editBtn.getAttribute('data-exg-edit-mod') || '';
         if (editingModulePath === path) {
           editingModulePath = '';
           editorDraft = null;
           render();
           return;
         }
-        const pool = subTab === 'bibles' ? store.getBibles() : store.getDictionaries();
-        const mod = pool.find((m) => m.path === path);
+        const mod = getPoolForTab().find((m) => m.path === path);
         if (mod) startEditorForModule(mod);
-      });
+      }
+    });
+
+    containerEl.querySelector('#exg-cat-more-wrap')?.addEventListener('click', (ev) => {
+      if (ev.target.closest('#exg-cat-more')) {
+        visibleLimit += PAGE_LIMIT;
+        updateFilteredListOnly();
+      }
     });
 
     // Eventos do Editor Manual
     if (editingModulePath && editorDraft) {
-      const pool = subTab === 'bibles' ? store.getBibles() : store.getDictionaries();
-      const mod = pool.find((m) => m.path === editingModulePath);
+      const mod = getPoolForTab().find((m) => m.path === editingModulePath);
 
       containerEl.querySelector('#exg-ed-close')?.addEventListener('click', () => {
         editingModulePath = '';
@@ -704,7 +891,9 @@ export function renderExegesisCatalogView(containerEl, {
 
       containerEl.querySelectorAll('[data-ed-profile]').forEach((btn) => {
         btn.addEventListener('click', () => {
-          const fallbackProfile = editorDraft.kind === 'bible' ? 'bible_text' : 'bible_dict';
+          const fallbackProfile = editorDraft.kind === 'bible'
+            ? 'bible_text'
+            : (editorDraft.kind === 'commentary' ? 'commentary' : 'bible_dict');
           editorDraft.profile = btn.getAttribute('data-ed-profile') || fallbackProfile;
           render();
         });
@@ -777,3 +966,5 @@ export function renderExegesisCatalogView(containerEl, {
     cancelScan();
   };
 }
+
+// FIM exegesis-catalog-view.js
