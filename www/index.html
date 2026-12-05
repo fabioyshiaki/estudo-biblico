@@ -124,13 +124,31 @@
         </button>
       </div>
 
-      <!-- Barra superior unificada para Exegese, Mapas, Fotos, Linha do Tempo, Personagens, Estúdio Visual, Pesquisa e IA -->
+      <!-- Barra superior unificada (mesmo padrão 2 caixas para Biblioteca, Exegese, Mapas, Fotos, Linha do Tempo, Personagens, Estúdio Visual, Pesquisa e IA) -->
       <div class="ms-top-strip hidden" id="strip-workspace">
-        <div class="ed-ws-title-group">
-          <span class="ed-ws-title" id="label-active-workspace">Recurso</span>
-          <span class="ed-ws-subtitle" id="label-active-workspace-sub"></span>
+        <div class="ed-nav-cluster" id="ws-top-box1">
+          <button type="button" class="ms-green-arrow hidden" id="btn-ws-top-prev" aria-label="Anterior" title="Anterior">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m15 6-6 6 6 6"></path>
+            </svg>
+          </button>
+
+          <button type="button" class="ms-ref-btn" id="btn-ws-top-primary" aria-label="Seletor principal do recurso" title="Seletor principal">
+            <span id="label-active-workspace">Recurso</span>
+          </button>
+
+          <button type="button" class="ms-green-arrow hidden" id="btn-ws-top-next" aria-label="Próximo" title="Próximo">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m9 6 6 6-6 6"></path>
+            </svg>
+          </button>
         </div>
-        <div class="ed-ws-actions" id="workspace-top-actions"></div>
+
+        <button type="button" class="ms-top-spinner hidden" id="btn-ws-top-secondary" aria-label="Filtros e opções do recurso" title="Filtros e opções">
+          <span id="label-active-workspace-sub"></span>
+        </button>
+
+        <div class="ed-ws-actions hidden" id="workspace-top-actions"></div>
       </div>
 
       <button type="button" class="ms-overflow-btn" id="btn-ai-quick-top" aria-label="Assistente IA e Tradutor" title="Assistente IA • Traduzir ou Ajuda desta tela" style="color:var(--accent) !important;">
