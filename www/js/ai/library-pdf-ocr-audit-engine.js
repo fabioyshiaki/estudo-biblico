@@ -1,6 +1,6 @@
 /**
  * Motor de Auditoria Off-line de OCR, OCR em Lote (0 tokens) e Recuperação OCR via IA
- * para os PDFs da Biblioteca (v6.1).
+ * para os PDFs da Biblioteca (v6.1.1 — suporte a acervos acima de 8.000 PDFs).
  * - Nunca altera arquivos .pdf originais do usuário.
  * - Usa o controlador global de segundo plano (`ai-background-controller.js`) com
  *   Pausar / Retomar / Parar e notificação Android nativa (tela desligada).
@@ -49,6 +49,9 @@ const AI_OCR_SYSTEM_PROMPT = [
   '4. Se a página for puramente em branco ou tiver apenas uma ilustração sem texto legível, responda exatamente: [PAGINA_SEM_TEXTO]'
 ].join('\n');
 
+const FETCH_PAGE_SIZE = 200;
+const MAX_FETCH_BATCHES = 1000; // Cobre até 200.000 PDFs no catálogo
+
 const jobState = {
   running: false,
   paused: false,
@@ -63,7 +66,9 @@ const jobState = {
   statusMsg: '',
   activeInstance: 'free',
   sessionTokens: 0,
-  recentLogs: []
+  recentLogs: [],
+  lastAuditUpdateSeq: 0,
+  lastAuditUpdate: null
 };
 
 let activeBgTask = null;
@@ -80,7 +85,8 @@ export function normalizePdfPathKey(rawPath) {
 export function getPdfOcrAuditJobState() {
   return {
     ...jobState,
-    recentLogs: jobState.recentLogs.slice()
+    recentLogs: jobState.recentLogs.slice(),
+    lastAuditUpdate: jobState.lastAuditUpdate ? { ...jobState.lastAuditUpdate } : null
   };
 }
 
@@ -104,6 +110,19 @@ function notifyJobListeners() {
       // ignora
     }
   }
+}
+
+function recordLiveAuditUpdate(path, patch = {}) {
+  jobState.lastAuditUpdateSeq += 1;
+  jobState.lastAuditUpdate = {
+    path: String(path || ''),
+    ocrStatus: String(patch.ocrStatus || 'unchecked'),
+    hasSpreadPages: Boolean(patch.hasSpreadPages),
+    spreadPagesCount: Number(patch.spreadPagesCount) || 0,
+    failedPages: Number(patch.failedPages) || 0,
+    pageCount: Number(patch.pageCount) || 0,
+    note: String(patch.note || '')
+  };
 }
 
 function pushJobLog({ ok = true, title = '', detail = '' } = {}) {
@@ -138,11 +157,10 @@ export function stopPdfOcrAuditJob() {
 
 async function fetchAllLibraryPdfs({ personalFilter = '', searchQuery = '' } = {}) {
   const all = [];
-  const pageSize = 200;
   let offset = 0;
   let guard = 0;
 
-  while (guard++ < 40) {
+  while (guard++ < MAX_FETCH_BATCHES) {
     const res = await queryLibraryBooks({
       tab: 'all',
       categoryPath: String(personalFilter || '').trim(),
@@ -151,14 +169,15 @@ async function fetchAllLibraryPdfs({ personalFilter = '', searchQuery = '' } = {
       query: String(searchQuery || '').trim(),
       sortBy: 'title',
       metaStatus: 'all',
-      limit: pageSize,
+      limit: FETCH_PAGE_SIZE,
       offset
     });
     const items = Array.isArray(res && res.items) ? res.items : [];
+    if (!items.length) break;
     for (const it of items) all.push(it);
-    const total = Number(res && res.total) || all.length;
-    if (items.length < pageSize || all.length >= total) break;
     offset += items.length;
+    const total = Number(res && res.total) || 0;
+    if (total > 0 && all.length >= total) break;
   }
   return all;
 }
@@ -352,6 +371,15 @@ export async function startOfflinePdfAuditScan({
           jobState.ok++;
           if (st === 'needs_ai') jobState.needsAiCount++;
 
+          recordLiveAuditUpdate(book.path, {
+            ocrStatus: st,
+            hasSpreadPages: Boolean(res && res.hasSpreadPages),
+            spreadPagesCount: Number(res && res.spreadPagesCount) || 0,
+            failedPages: Number(res && res.failedPages) || 0,
+            pageCount: Number(res && res.pageCount) || book.auditPageCount || 0,
+            note: String((res && res.note) || '')
+          });
+
           const labelMap = {
             digital: 'Texto digital pronto',
             ocr_cached: 'OCR local pronto',
@@ -507,6 +535,14 @@ export async function startOfflineOcrBatch({
         if (preAudit && (preAudit.ocrStatus === 'digital' || preAudit.ocrStatus === 'ocr_cached')) {
           jobState.skipped++;
           jobState.done = i + 1;
+          recordLiveAuditUpdate(book.path, {
+            ocrStatus: preAudit.ocrStatus,
+            hasSpreadPages: Boolean(preAudit.hasSpreadPages),
+            spreadPagesCount: Number(preAudit.spreadPagesCount) || 0,
+            failedPages: Number(preAudit.failedPages) || 0,
+            pageCount: Number(preAudit.pageCount) || book.auditPageCount || 0,
+            note: String(preAudit.note || '')
+          });
           pushJobLog({
             ok: true,
             title,
@@ -539,7 +575,17 @@ export async function startOfflineOcrBatch({
             }
           });
 
-          if (res && res.ocrStatus === 'needs_ai') {
+          const nextStatus = (res && res.ocrStatus) || 'ocr_cached';
+          recordLiveAuditUpdate(book.path, {
+            ocrStatus: nextStatus,
+            hasSpreadPages: Boolean((preAudit && preAudit.hasSpreadPages) || book.hasSpreadPages),
+            spreadPagesCount: Number((preAudit && preAudit.spreadPagesCount) || book.spreadPagesCount) || 0,
+            failedPages: Number(res && res.failedPages) || 0,
+            pageCount: Number(res && res.pageCount) || book.auditPageCount || 0,
+            note: String((res && res.summary) || '')
+          });
+
+          if (nextStatus === 'needs_ai') {
             jobState.needsAiCount++;
             pushJobLog({
               ok: false,
