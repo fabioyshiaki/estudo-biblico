@@ -26,7 +26,7 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
       },
       {
         name: 'Botão Estrela da IA (Assistente Global + Monitor Pulsante + Notificação Android)',
-        desc: 'Disponível na barra superior e no cabeçalho de Configurações e modais. Em repouso abre o Assistente IA global (Tradutor → PT-BR, Ajuda contextual e Manutenção). Quando há uma tarefa rodando em segundo plano (Organizador IA, Auditoria/OCR off-line de PDF ou Leitura Integral de Livro no Notebook), a estrela pulsa e brilha (dourado na Instância Pro, verde na Free Tier, pulso lento em espera de cota/RPM ou ponto âmbar quando pausada) e uma notificação persistente do Android mantém o processo ativo mesmo com a tela apagada, permitindo Pausar, Retomar ou Parar tanto pela estrela quanto pela barra de notificações. Se ocorrer uma falha ou recarga do WebView em segundo plano, a estrela exibe um ponto vermelho discreto e o primeiro toque mostra o motivo exato antes de abrir o Assistente IA.'
+        desc: 'Disponível na barra superior e no cabeçalho de Configurações e modais. Em repouso abre o Assistente IA global (Tradutor → PT-BR, Ajuda contextual e Manutenção). Quando há uma tarefa rodando em segundo plano (Organizador IA, Auditoria/OCR off-line de PDF, Corretor de Orientação/Duplas ou Leitura Integral de Livro no Notebook), a estrela pulsa e brilha (dourado na Instância Pro, verde na Free Tier, pulso lento em espera de cota/RPM ou ponto âmbar quando pausada) e uma notificação persistente do Android mantém o processo ativo mesmo com a tela apagada, permitindo Pausar, Retomar ou Parar tanto pela estrela quanto pela barra de notificações. Se ocorrer uma falha ou recarga do WebView em segundo plano, a estrela exibe um ponto vermelho discreto e o primeiro toque mostra o motivo exato antes de abrir o Assistente IA.'
       },
       {
         name: 'Menu de Três Pontos (⋮)',
@@ -61,8 +61,8 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
         desc: 'Cartão recolhível no topo do capítulo 1 exibindo divisão literária, testamento, estatísticas, tema central e atalho de versículo-chave. Pode ser ocultada em Configurações → Leitura.'
       },
       {
-        name: '7 Selos Interativos no Final do Versículo',
-        desc: 'Cada categoria usa cor própria e ganha borda destacada quando o versículo é selecionado: Animais (Terracota), Plantas (Verde Folha), Objetos (Violeta), Referências Cruzadas (Petróleo/Teal), Mapa/Locais (Azul Cobalto), Pessoas/Genealogia (Carmesim) e Eventos/Cronologia (Âmbar). Podem ser ocultados em Configurações → Leitura.'
+        name: 'Selos Interativos no Final do Versículo (7 no Leitor + 8º Selo Magenta na Exegese)',
+        desc: 'Cada categoria usa cor própria e ganha borda destacada quando o versículo é selecionado: Animais (Terracota), Plantas (Verde Folha), Objetos (Violeta), Referências Cruzadas (Petróleo/Teal), Mapa/Locais (Azul Cobalto), Pessoas/Genealogia (Carmesim), Eventos/Cronologia (Âmbar) e, dentro da réplica da Exegese, Notas de Exegese (Magenta Editorial). Podem ser ocultados em Configurações → Leitura.'
       },
       {
         name: 'Menu Flutuante ao Tocar em Palavra',
@@ -124,25 +124,25 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
   },
   {
     id: 'library',
-    title: '5. Biblioteca (Estante, Leitor v6.1, OCR Off-line e Organizador)',
+    title: '5. Biblioteca (Estante, Leitor v6.2, Orientação, OCR Off-line e Organizador)',
     category: 'Leitura',
-    summary: 'Gerenciador e leitor nativo em modo somente leitura para grandes acervos de livros no aparelho e cartão SD, com gestos táteis (arrasto + pinça), modo Contínuo ou Paginado, texto selecionável/pesquisável em PDF (100% off-line), separador de páginas duplas, auditoria off-line de OCR com fila para IA, Sumário e Marcações separados e backup local/nuvem.',
+    summary: 'Gerenciador e leitor nativo em modo somente leitura para grandes acervos de livros (suporta dezenas de milhares de PDFs e EPUBs), com gestos táteis, modo Contínuo ou Paginado, texto selecionável em 2 colunas, correção automática de orientação + separação de páginas duplas em lote, auditoria off-line de OCR com fila Enviar p/ IA e backup local/nuvem.',
     items: [
       {
-        name: 'Estante Limpa, Ações Rápidas e Leitor Integrado com Gestos e Modo Contínuo (v6.1)',
-        desc: 'Exibe seu acervo nos modos Estante (2 colunas), Grade de capas ou Lista compacta, com miniaturas sob demanda, botão flutuante para retomar o último livro aberto e ações rápidas de Pin (fixar no topo) e Estrela ★ (Favoritos). No leitor integrado (PDF e EPUB), você pode alternar em Ajustes entre Modo Paginado (arrastando com 1 dedo para a esquerda/direita para avançar ou voltar) e Modo Contínuo vertical (rolando continuamente para baixo página após página ou capítulo após capítulo), além de usar pinça com 2 dedos na tela a qualquer momento para aproximar/afastar o zoom do PDF (70% a 250%) ou ajustar o tamanho da fonte no EPUB.'
+        name: 'Estante Limpa, Ações Rápidas e Leitor Integrado com Gestos e Modo Contínuo',
+        desc: 'Exibe seu acervo nos modos Estante (2 colunas), Grade de capas ou Lista compacta, com miniaturas sob demanda, botão flutuante para retomar o último livro aberto e ações rápidas de Pin (fixar no topo) e Estrela ★ (Favoritos). No leitor integrado (PDF e EPUB), alterne em Ajustes entre Modo Paginado (arrastando com 1 dedo para os lados) e Modo Contínuo vertical (rolando continuamente para baixo), além de usar pinça com 2 dedos na tela para aproximar/afastar o zoom do PDF (70% a 250%) ou ajustar a fonte no EPUB.'
       },
       {
-        name: 'PDF Selecionável e Pesquisável 100% Off-line (0 Tokens IA)',
-        desc: 'Cada página de PDF recebe uma camada transparente de texto alinhada sobre a imagem (extraída via PdfBox quando digital ou via ML Kit OCR local off-line quando escaneada), permitindo selecionar e copiar texto com o dedo diretamente sobre o PDF. O botão de Lupa no leitor de PDF pesquisa termos em todas as páginas indexadas, lista trechos de contexto e pinta destaques amarelos exatamente sobre a palavra encontrada (preservados inclusive nos filtros Sépia e Noturno). Para pesquisar em livros escaneados inteiros, basta tocar em "Indexar PDF inteiro (OCR off-line)" dentro da busca — roda em segundo plano com pausa/retomada e salva em cache SQLite local dedicado sem alterar o PDF original nem inflar backups.'
+        name: 'PDF Selecionável em 2 Colunas, Deshifenização ao Copiar e Busca Off-line (0 Tokens IA)',
+        desc: 'Cada página de PDF recebe uma camada transparente de texto alinhada de ponta a ponta da linha com ordenação automática de páginas em 2 colunas (Coluna 1 inteira seguida da Coluna 2) e deshifenização limpa ao copiar palavras quebradas no fim da linha. O botão de Lupa pesquisa termos em todas as páginas indexadas, lista trechos de contexto e pinta destaques amarelos exatamente sobre a palavra encontrada (inclusive nos filtros Sépia e Noturno). Em livros escaneados, toque em "Indexar PDF inteiro (OCR off-line)" dentro da busca para processar em 2º plano sem alterar o PDF original.'
       },
       {
-        name: 'Separador de Páginas Duplas ("Livro Aberto") sem Alterar o Original',
-        desc: 'Dentro dos Ajustes do leitor de PDF (ou na aba "OCR & PDFs Off-line" do Organizador), o aplicativo identifica automaticamente PDFs escaneados como livro aberto (duas páginas lado a lado), separa cada folha dupla em duas páginas verticais na ordem correta (esquerda → direita ou direita → esquerda para hebraico) e salva um NOVO arquivo definitivo em Documents/EstudoBiblico/PDFs_Separados/ já cadastrado na Biblioteca herdando sua classificação Pessoal, preservando o PDF original 100% intacto.'
+        name: 'Corretor de Orientação (Páginas Deitadas) + Separador de Páginas Duplas sem Alterar o Original',
+        desc: 'Detecta automaticamente páginas na orientação incorreta (90°/180°/270°), tanto em páginas simples quanto em folhas duplas escaneadas deitadas ("livro aberto"). Primeiro gira cada página para ficar em pé, depois separa folhas duplas em duas páginas verticais na ordem correta (esquerda → direita ou direita → esquerda para hebraico) e salva um NOVO arquivo definitivo em Documents/EstudoBiblico/PDFs_Separados/ já cadastrado na Biblioteca herdando sua classificação Pessoal, preservando o PDF original 100% intacto.'
       },
       {
         name: 'Dois Painéis Separados no Leitor: Capítulos / Sumário e Marcações (v6)',
-        desc: 'Tanto em PDF quanto em EPUB, a barra do leitor traz botões adjacentes independentes: (1) Capítulos / Sumário — sincroniza automaticamente o sumário embutido do PDF (Outline) ou do EPUB, recebe também sumários gerados pela Leitura Integral do Notebook, destaca o capítulo atual, filtra por título e permite adicionar/remover divisões manualmente; (2) Marcações — painel separado para marcar páginas ou capítulos com cores (Estudo, Sermão, Dúvida, Citação), escrever anotações pessoais, filtrar por cor ou tipo (Minhas / Destaques IA) e saltar direto ao trecho marcado.'
+        desc: 'Tanto em PDF quanto em EPUB, a barra do leitor traz botões adjacentes independentes: (1) Capítulos / Sumário — sincroniza automaticamente o sumário embutido do PDF (Outline) ou do EPUB, recebe também sumários gerados pela Leitura Integral do Notebook, destaca o capítulo atual e permite adicionar/remover divisões manualmente; (2) Marcações — painel separado para marcar páginas ou capítulos com cores (Estudo, Sermão, Dúvida, Citação), escrever anotações pessoais e saltar direto ao trecho marcado.'
       },
       {
         name: 'Menu Suspenso de Navegação e Classificação Pessoal Protegida',
@@ -150,39 +150,43 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
       },
       {
         name: 'Organizador da Biblioteca — Modo 1: Metadados IA em Segundo Plano (Menu ⋮)',
-        desc: 'Acessível pelos três pontinhos (⋮) da Biblioteca. Organiza Título, Autor, Gênero, Assunto, Editora e Ano em ondas progressivas (págs. 1–2 → 3–4 → 5–7, parando antes assim que encontra os dados) com ritmo anti-429 e execução em segundo plano (inclusive com tela desligada). Separa o acervo em Faltam, Organizados, IA e Humano, exibindo etiquetas "IA", "Humano" e "Pendente" exclusivamente dentro dessa janela.'
+        desc: 'Acessível pelos três pontinhos (⋮) da Biblioteca. Organiza Título, Autor, Gênero, Assunto, Editora e Ano em ondas progressivas (págs. 1–2 → 3–4 → 5–7) com ritmo anti-429 e execução em segundo plano (inclusive com tela desligada), mantendo as etiquetas "IA", "Humano" e "Pendente" exclusivamente dentro dessa janela.'
       },
       {
-        name: 'Organizador da Biblioteca — Modo 2: Auditoria OCR & PDFs Off-line + Fila "Enviar p/ IA"',
-        desc: 'Na mesma janela do Organizador, alterne no topo para "OCR & PDFs Off-line". Execute a Varredura Off-line (0 tokens IA) para descobrir quais PDFs já estão prontos (Digital OK / OCR Local OK), quais realmente precisam de OCR e quais têm páginas duplas — evitando perder tempo reprocessando arquivos que já têm texto selecionável. Aplique OCR Local Off-line em lote somente nos pendentes (com Pausar/Retomar/Parar). Quando o OCR off-line não conseguir ler páginas com texto visual (como grego politônico, hebraico com vogais ou digitalizações degradadas), o livro vai automaticamente para a aba "Enviar p/ IA", permitindo transcrever via visão da IA somente as páginas que falharam e salvá-las no índice local.'
+        name: 'Organizador da Biblioteca — Modo 2: Auditoria OCR, Orientação & Páginas Duplas + Fila "Enviar p/ IA"',
+        desc: 'Na janela do Organizador, alterne no topo para "OCR & PDFs Off-line". Suporta acervos acima de 8.000 PDFs (paginação visual de 60 por vez). Execute "Varrer PDFs Off-line" (0 tokens IA) ou "Rever Orientação (N já feitos)" para inspecionar OCR, páginas deitadas e folhas duplas em todo o acervo. Use "Corrigir Orient. & Duplas" em lote na aba Orient. / Duplas antes de aplicar "OCR Off-line" em lote (que pula automaticamente arquivos com orientação/duplas pendentes para evitar retrabalho). Qualquer página com tinta visual que falhar no OCR off-line (ou erro de leitura) é encaminhada automaticamente para a aba "Enviar p/ IA".'
       },
       {
         name: 'Backup no Celular (.eblib) e no Google Drive',
-        desc: 'Pelo menu ⋮ da Biblioteca você salva ou restaura o catálogo completo em arquivo .eblib no aparelho (Documents/EstudoBiblico/Backups). Em Configurações → Dados & Offline você também pode conectar seu Google Drive (escopo mínimo drive.file) para backup incremental automático na nuvem preservando livros, Pessoal, estrelas, pins, sumários, marcações pessoais, enriquecimento FTS e progresso de leitura (sem incluir o cache local de OCR para manter o backup leve).'
+        desc: 'Pelo menu ⋮ da Biblioteca você salva ou restaura o catálogo completo em arquivo .eblib no aparelho (Documents/EstudoBiblico/Backups). Em Configurações → Dados & Offline você também pode conectar seu Google Drive (escopo mínimo drive.file) para backup incremental automático na nuvem (sem incluir o cache local de OCR para manter o backup leve).'
       }
     ]
   },
   {
     id: 'exegesis',
-    title: '6. Exegese (Catálogo & Etiquetas)',
+    title: '6. Exegese (Mesa de Estudo Isolada v3, 4 Camadas, Notas Multi-Âncora e Catálogo)',
     category: 'Ferramentas',
-    summary: 'Central de organização, classificação técnica e filtragem de todo o seu acervo de Bíblias e Dicionários.',
+    summary: 'Mesa de trabalho exegética 100% isolada com réplicas editáveis de Bíblia, Comentário, Dicionário e Biblioteca, marcações simultâneas em 4 camadas (HTML e PDF), notas multi-âncora com o 8º selo Magenta Editorial e Catálogo de Etiquetas (com Transliteração e novos recursos embutidos) oculto por padrão.',
     items: [
       {
-        name: 'Varredura Automática em Modo Somente Leitura',
-        desc: 'Inspeciona amostras reais dos bancos SQLite sem alterar nenhum arquivo, identificando idioma principal do texto, escopo (AT+NT, AT ou NT), idiomas originais embutidos (Hebraico, Grego, Aramaico, Siríaco) e sistemas de catalogação (Strong, Morfologia, Louw-Nida, TWOT, BDB, GK/HGK, Figuras FS e SHEBANQ).'
+        name: '4 Réplicas Independentes e Editáveis (Sem Alterar as Telas Padrão)',
+        desc: 'Ao abrir Exegese, todas as opções antigas de catálogo ficam ocultas por padrão e você entra direto na Mesa Exegética com réplicas próprias de Bíblia, Comentário, Dicionário e Biblioteca (em modo 1 Painel ou 2 Painéis simultâneos). Tudo o que você trocar, filtrar, marcar, anotar ou editar na réplica (com botão "Editar texto" e "Restaurar original") fica 100% isolado dentro da Exegese, sem nunca alterar as telas padrão nem os arquivos originais do usuário.'
       },
       {
-        name: 'Filtros Múltiplos Combinados',
-        desc: 'Permite marcar simultaneamente idioma, perfil da obra, escopo e catalogações para localizar rapidamente, por exemplo, apenas léxicos gregos com Louw-Nida ou Bíblias interlineares com Strong.'
+        name: 'Seletor Filtrável pelas Etiquetas Anotadas (incl. Transliteração)',
+        desc: 'Dentro de cada réplica (Bíblia, Comentário ou Dicionário), toque no nome do módulo para filtrar rapidamente por Idioma, Perfil, Escopo, Idioma Original, Sistemas de Catalogação e Recursos Embutidos já anotados — incluindo Transliteração, Lema/Raiz, Glosa, Notas de Rodapé, Referências Cruzadas, Aparato/Variantes, Vogais/Cantilação, Sintaxe/Cláusulas, Títulos/Perícopes, Palavras de Jesus, Multi-versão e Imagens/Tabelas.'
       },
       {
-        name: 'Edição Manual Travada + Ler 5 Amostras Reais',
-        desc: 'Permite conferir 5 registros reais diretamente do módulo antes de corrigir manualmente qualquer etiqueta. Marcações manuais são preservadas mesmo quando novas varreduras automáticas são executadas.'
+        name: 'Marcações Simultâneas em 4 Camadas Combináveis (HTML + PDF)',
+        desc: 'Ao selecionar qualquer trecho em Bíblia, Comentário, Dicionário ou Livro da Biblioteca (EPUB e PDF) dentro da Exegese, surge a barra flutuante com 4 camadas que podem ser usadas todas ao mesmo tempo sobre o mesmo trecho: (1) Realce marca-texto (8 cores), (2) Cor da letra (8 cores, inclusive sobre PDF via composição adaptativa), (3) Caixa em torno do texto (Contínua, Tracejada ou Dupla) e (4) Linha abaixo do texto (Simples, Dupla, Pontilhada ou Ondulada). Inclui 5 estilos rápidos prontos e permite salvar novas combinações personalizadas.'
       },
       {
-        name: 'Abertura Direta no Leitor',
-        desc: 'Cada cartão possui botão direto para abrir a Bíblia ou Dicionário escolhido imediatamente no leitor principal.'
+        name: 'Notas Multi-Âncora e 8º Selo Magenta Editorial no Versículo',
+        desc: 'Crie notas ricas vinculadas simultaneamente a quantos locais quiser: versículo inteiro, intervalo de versículos, porção exata de versículo, capítulo inteiro, livro inteiro, termo de dicionário, código Strong/Lema, qualquer palavra/trecho no texto, seção de comentário, livro/página/capítulo da Biblioteca e vínculo entre notas (Nota ↔ Nota). Os versículos com nota exibem o 8º selo no final do versículo na cor exclusiva Magenta Editorial (com contagem quando houver mais de uma nota). O painel "Notas" reúne busca, filtros por tipo de vínculo, exportação em Markdown (.md) e backup/importação JSON.'
+      },
+      {
+        name: 'Catálogo & Etiquetas v3 (Oculto por Padrão no Botão "Catálogo")',
+        desc: 'Toque no botão "Catálogo" no topo da Exegese quando quiser gerenciar etiquetas de Bíblias, Comentários e Dicionários, executar varredura automática somente leitura (atualizando módulos antigos para detectar Transliteração e os novos recursos embutidos sem sobrescrever marcações manuais) ou ler 5 amostras reais antes de travar etiquetas manuais.'
       }
     ]
   },
@@ -386,7 +390,7 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
     items: [
       {
         name: 'Estrela Pulsante, Tela Desligada (Foreground Service), Notificação e Detecção de Recarga',
-        desc: 'Sempre que houver tarefa rodando em segundo plano (Organizador IA da Biblioteca, Auditoria/OCR off-line de PDFs ou Leitura Integral de Livro no Notebook), a estrela na barra superior pulsa com brilho (dourado = Pro, verde = Free) ou exibe ponto âmbar quando pausada, e o Android exibe uma notificação persistente com barra de progresso mantendo o processo ativo mesmo com a tela apagada ou em outro aplicativo. Ao tocar em Pausar (na estrela ou na notificação), o aplicativo libera CPU e WakeLock imediatamente para poupar bateria até você tocar em Retomar. Caso ocorra falha de rede ou o Android recarregue o WebView em segundo plano, o controlador registra o motivo nos logs, guarda o resumo da última execução e exibe um ponto vermelho na estrela para avisar no retorno. Para tarefas longas em segundo plano, recomenda-se deixar o app em Configurações do Android → Apps → Estudo Bíblico Digital → Bateria → Sem restrições.'
+        desc: 'Sempre que houver tarefa rodando em segundo plano (Organizador IA da Biblioteca, Auditoria/OCR off-line de PDFs, Corretor de Orientação/Duplas ou Leitura Integral de Livro no Notebook), a estrela na barra superior pulsa com brilho (dourado = Pro, verde = Free) ou exibe ponto âmbar quando pausada, e o Android exibe uma notificação persistente com barra de progresso mantendo o processo ativo mesmo com a tela apagada ou em outro aplicativo. Ao tocar em Pausar (na estrela ou na notificação), o aplicativo libera CPU e WakeLock imediatamente para poupar bateria até você tocar em Retomar. Caso ocorra falha de rede ou o Android recarregue o WebView em segundo plano, o controlador registra o motivo nos logs, guarda o resumo da última execução e exibe um ponto vermelho na estrela para avisar no retorno. Para tarefas longas em segundo plano, recomenda-se deixar o app em Configurações do Android → Apps → Estudo Bíblico Digital → Bateria → Sem restrições.'
       },
       {
         name: 'Aba Traduzir (→ Português do Brasil)',
@@ -446,7 +450,7 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
       },
       {
         name: 'Aba Dados & Offline (incl. Backup Incremental no Google Drive)',
-        desc: 'Conecta sua conta Google via OAuth 2.0 (escopo mínimo drive.file) para backup incremental por hash SHA-256 na pasta EstudoBiblicoDigital/ (Biblioteca v6 .eblib, Cadernos do Notebook, Traduções PT-BR e Preferências — nunca enviando chaves de API nem o cache local de OCR) e restauração com validação SQLite. Também mostra o espaço usado por pacotes geográficos e fotos aéreas de 1925 em cache offline, limpa históricos da Pesquisa Unificada e restaura a memória de telas.'
+        desc: 'Conecta sua conta Google via OAuth 2.0 (escopo mínimo drive.file) para backup incremental por hash SHA-256 na pasta EstudoBiblicoDigital/ cobrindo Biblioteca v6 (.eblib), Cadernos do Notebook, Traduções PT-BR, Preferências, Etiquetas manuais do Catálogo v3 e todas as anotações isoladas da Exegese v3 (marcações nas 4 camadas, notas multi-âncora, presets e edições da réplica) — nunca enviando chaves de API nem o cache local de OCR. Também mostra o espaço usado por pacotes geográficos e fotos aéreas de 1925 em cache offline, limpa históricos da Pesquisa Unificada e restaura a memória de telas.'
       },
       {
         name: 'Aba Sistema',
