@@ -1,11 +1,11 @@
 /**
- * Serviço dedicado de PDF Off-line (Fase 1 + Fase 6 / v6.1.2):
+ * Serviço dedicado de PDF Off-line (Fase 1 + Fase 6 / v6.2):
  * - Extração rápida de texto digital (PdfBox-Android) + OCR local off-line (ML Kit v2 Latin)
- * - Camada de texto com coordenadas normalizadas (0..1) para seleção e destaque de pesquisa no leitor
+ * - Camada de texto com coordenadas normalizadas (0..1) em 2 colunas para seleção e destaque de busca
  * - Indexação off-line em segundo plano (0 tokens, Pausar / Retomar / Parar) no cache SQLite dedicado
- * - Auditoria off-line de OCR (pronto vs precisa OCR vs falha encaminhada para IA) e páginas duplas
- * - Marcação persistente de status (`markPdfAuditStatus`) para falhas de leitura e originais já separados
- * - Separador de páginas duplas ("livro aberto") salvando novo PDF vertical sem alterar o original
+ * - Auditoria off-line de OCR, orientação incorreta e páginas duplas (inclusive releitura dos já feitos)
+ * - Marcação persistente de status (`markPdfAuditStatus`) para falhas de leitura e originais corrigidos
+ * - Corretor de orientação + separador de páginas duplas ("livro aberto") salvando novo PDF sem alterar o original
  * - Leitura de sumário nativo (Outline) e divisão temporária em cache privada
  */
 
@@ -251,7 +251,7 @@ export async function extractPdfRangeWithControls(path, {
 }
 
 // ============================================================================
-// FASE 6 (v6.1.2): CAMADA SELECIONÁVEL, PESQUISA PDF, AUDITORIA OFF-LINE E SPREADS
+// FASE 6 (v6.2): CAMADA SELECIONÁVEL, PESQUISA PDF, ORIENTAÇÃO, AUDITORIA E SPREADS
 // ============================================================================
 
 export async function getPdfPageTextLayout(path, pageNumber, {
@@ -327,7 +327,8 @@ export async function auditPdfOffline(path, { forceRefresh = false } = {}) {
 export async function markPdfAuditStatus(path, {
   ocrStatus = 'needs_ai',
   note = '',
-  clearSpread = false
+  clearSpread = false,
+  clearRotation = false
 } = {}) {
   const plugin = getPlugin();
   if (!plugin || typeof plugin.markPdfAuditStatus !== 'function') {
@@ -337,7 +338,8 @@ export async function markPdfAuditStatus(path, {
     path: String(path || ''),
     ocrStatus: String(ocrStatus || ''),
     note: String(note || ''),
-    clearSpread: Boolean(clearSpread)
+    clearSpread: Boolean(clearSpread),
+    clearRotation: Boolean(clearRotation)
   });
 }
 
@@ -346,7 +348,16 @@ export async function listPdfAuditStatuses(status = 'all') {
   if (!plugin || typeof plugin.listPdfAuditStatuses !== 'function') {
     return {
       ok: false,
-      counts: { total: 0, digital: 0, ocr_cached: 0, needs_ocr: 0, needs_ai: 0, has_spread: 0 },
+      counts: {
+        total: 0,
+        digital: 0,
+        ocr_cached: 0,
+        needs_ocr: 0,
+        needs_ai: 0,
+        has_spread: 0,
+        needs_rotation: 0,
+        pending_rotation_check: 0
+      },
       items: []
     };
   }
@@ -370,7 +381,14 @@ export async function saveAiOcrPageText(path, pageNumber, text, { boxesJson = '[
   });
 }
 
-export async function splitDoublePagesToNewPdf(path, {
+/**
+ * Corrige a orientação de páginas deitadas/invertidas (simples ou duplas) e separa
+ * páginas duplas ("livro aberto") em páginas verticais na ordem correta, gravando um
+ * NOVO PDF sem alterar o original e cadastrando-o automaticamente na Biblioteca.
+ */
+export async function fixPdfOrientationAndSpreads(path, {
+  fixOrientation = true,
+  splitDoublePages = true,
   minAspectRatio = 1.18,
   rightToLeft = false,
   overlapPct = 0.01,
@@ -379,19 +397,47 @@ export async function splitDoublePagesToNewPdf(path, {
   categoryPath = ''
 } = {}) {
   const plugin = requirePlugin();
-  const res = await plugin.splitDoublePagesToNewPdf({
+  const payload = {
     path: String(path || ''),
+    fixOrientation: fixOrientation !== false,
+    splitDoublePages: splitDoublePages !== false,
     minAspectRatio: Number(minAspectRatio) || 1.18,
     rightToLeft: Boolean(rightToLeft),
     overlapPct: Number(overlapPct) || 0.01,
     outputDir: String(outputDir || ''),
     registerInCatalog: registerInCatalog !== false,
     categoryPath: String(categoryPath || '')
-  });
+  };
+
+  const res = typeof plugin.fixPdfOrientationAndSpreads === 'function'
+    ? await plugin.fixPdfOrientationAndSpreads(payload)
+    : await plugin.splitDoublePagesToNewPdf(payload);
+
   if (res && res.created && registerInCatalog !== false) {
     invalidateLibraryCache({ keepCovers: true });
   }
   return res;
+}
+
+export async function splitDoublePagesToNewPdf(path, {
+  fixOrientation = true,
+  minAspectRatio = 1.18,
+  rightToLeft = false,
+  overlapPct = 0.01,
+  outputDir = '',
+  registerInCatalog = true,
+  categoryPath = ''
+} = {}) {
+  return fixPdfOrientationAndSpreads(path, {
+    fixOrientation: fixOrientation !== false,
+    splitDoublePages: true,
+    minAspectRatio,
+    rightToLeft,
+    overlapPct,
+    outputDir,
+    registerInCatalog,
+    categoryPath
+  });
 }
 
 /**
@@ -469,9 +515,15 @@ export async function indexPdfBookForSearchWithControls(path, {
         ocrMaxWidth
       });
 
-      digitalPages = Number(res && res.totalDigitalPages) || (digitalPages + (Number(res && res.digitalPages) || 0));
-      ocrPages = Number(res && res.totalOcrPages) || (ocrPages + (Number(res && res.ocrPages) || 0));
-      failedPages = Number(res && res.totalFailedPages) ?? (failedPages + (Number(res && res.failedPages) || 0));
+      digitalPages = (res && res.totalDigitalPages !== undefined)
+        ? (Number(res.totalDigitalPages) || 0)
+        : (digitalPages + (Number(res && res.digitalPages) || 0));
+      ocrPages = (res && res.totalOcrPages !== undefined)
+        ? (Number(res.totalOcrPages) || 0)
+        : (ocrPages + (Number(res && res.ocrPages) || 0));
+      failedPages = (res && res.totalFailedPages !== undefined)
+        ? (Number(res.totalFailedPages) || 0)
+        : (failedPages + (Number(res && res.failedPages) || 0));
       emptyPages += Number(res && res.emptyPages) || 0;
       skippedCached += Number(res && res.skippedCached) || 0;
       if (res && res.ocrStatus) lastStatus = String(res.ocrStatus);
