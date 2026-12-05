@@ -1,9 +1,10 @@
 /**
- * Interface principal enxuta da aba Notebook dentro da área IA (v2).
+ * Interface principal enxuta da aba Notebook dentro da área IA (v2.1).
  * Delega:
  * - Estúdio & Notas (9 geradores + player TTS 2 vozes) -> `gemini-notebook-studio-view.js`
- * - Diálogos de caderno e importação (incl. Livro Inteiro Map-Reduce) -> `gemini-notebook-dialogs.js`
- * Mantém aqui: seletor de caderno, aba Fontes, Chat ancorado com citações clicáveis [Fonte N].
+ * - Diálogos de caderno e importação (incl. Livro Inteiro com Checkpoint) -> `gemini-notebook-dialogs.js`
+ * Mantém aqui: seletor de caderno, aba Fontes (com card ao vivo + retomada de checkpoints),
+ * e Chat ancorado com citações clicáveis [Fonte N].
  */
 
 import { hasGeminiApiKey } from '../ai/gemini-config.js';
@@ -18,6 +19,7 @@ import {
   getNotebook,
   createNotebook,
   updateNotebook,
+  addSourceToNotebook,
   toggleNotebookSource,
   removeNotebookSource,
   appendNotebookMessages,
@@ -32,6 +34,18 @@ import {
   generateNotebookStudioArtifact
 } from '../ai/gemini-notebook-engine.js';
 import { linkifyNotebookCitations } from '../ai/gemini-notebook-studio-v2.js';
+import { resumeBookImportJob } from '../ai/gemini-notebook-book-pipeline.js';
+import {
+  listPendingBookJobs,
+  deleteBookJob
+} from '../ai/gemini-notebook-job-store.js';
+import {
+  subscribeBackgroundState,
+  getBackgroundSnapshot,
+  pauseBackgroundTask,
+  resumeBackgroundTask,
+  stopBackgroundTask
+} from '../ai/ai-background-controller.js';
 import { isLibraryReaderAvailable } from '../formats/library-service.js';
 import {
   createNotebookStudioController,
@@ -60,6 +74,50 @@ function formatChars(n) {
   const num = Number(n) || 0;
   if (num >= 1000) return `${(num / 1000).toFixed(1)}k caracteres`;
   return `${num} caracteres`;
+}
+
+function formatNumberPt(n) {
+  const num = Number(n) || 0;
+  try {
+    return num.toLocaleString('pt-BR');
+  } catch (err) {
+    return String(num);
+  }
+}
+
+function formatCheckpointDate(ts) {
+  const num = Number(ts) || 0;
+  if (!num) return '';
+  try {
+    return new Date(num).toLocaleString('pt-BR', {
+      day: '2-digit',
+      month: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit'
+    });
+  } catch (err) {
+    return '';
+  }
+}
+
+function formatPendingJobProgress(job) {
+  if (!job) return '';
+  if (job.extractionDone && job.totalParts > 0) {
+    return `${job.completedCount} de ${job.totalParts} parte(s) salvas (extração/OCR já concluída)`;
+  }
+  if (job.extractionDone) {
+    return `Extração/OCR concluída (${job.unitsCount} unidade(s) salvas — pronta para análise IA)`;
+  }
+  return 'Interrompida durante a extração inicial (0 tokens gastos)';
+}
+
+function formatCountdownShort(targetTs) {
+  const diffSec = Math.max(0, Math.ceil((Number(targetTs) - Date.now()) / 1000));
+  if (diffSec <= 0) return 'retomando...';
+  if (diffSec < 60) return `${diffSec}s`;
+  const mins = Math.floor(diffSec / 60);
+  const secs = diffSec % 60;
+  return `${mins}m ${secs}s`;
 }
 
 async function copyTextSafe(text) {
@@ -112,6 +170,8 @@ export function mountGeminiNotebookView({
     notebooks: [],
     activeId: '',
     activeNotebook: null,
+    pendingJobs: [],
+    bgSnap: getBackgroundSnapshot(),
     subTab: 'sources', // 'sources' | 'chat' | 'studio'
     loading: true,
     busyAction: '',    // '' | 'chat' | 'studio'
@@ -122,6 +182,8 @@ export function mountGeminiNotebookView({
   };
 
   let destroyed = false;
+  let unsubBg = null;
+  let cooldownTickTimer = null;
 
   containerEl.innerHTML = `
     <div class="nb-shell" id="nb-shell"></div>
@@ -151,6 +213,26 @@ export function mountGeminiNotebookView({
     });
   }
 
+  function getActiveBookBgTask() {
+    const t = state.bgSnap && state.bgSnap.task;
+    if (t && t.kind === 'notebook_full_book') return t;
+    return null;
+  }
+
+  async function refreshPendingJobs({ rerenderSlotOnly = true } = {}) {
+    if (destroyed) return;
+    try {
+      const list = await listPendingBookJobs({ notebookId: state.activeId || '' });
+      if (destroyed) return;
+      state.pendingJobs = Array.isArray(list) ? list : [];
+      if (rerenderSlotOnly) {
+        updateJobsSlotInPlace();
+      }
+    } catch (err) {
+      // ignora falha de leitura do store de checkpoints
+    }
+  }
+
   async function loadNotebooksData({ preferredId = '' } = {}) {
     if (destroyed) return;
     state.loading = true;
@@ -174,6 +256,12 @@ export function mountGeminiNotebookView({
       state.activeId = found ? found.id : '';
       state.activeNotebook = found || null;
       if (state.activeId) setActiveNotebookId(state.activeId);
+
+      try {
+        state.pendingJobs = await listPendingBookJobs({ notebookId: state.activeId || '' });
+      } catch (cpErr) {
+        state.pendingJobs = [];
+      }
     } catch (err) {
       if (!destroyed) {
         state.errorMsg = (err && err.message) || 'Falha ao carregar cadernos locais.';
@@ -196,7 +284,52 @@ export function mountGeminiNotebookView({
     state.activeNotebook = found;
     state.activeId = found ? found.id : '';
     if (state.activeId) setActiveNotebookId(state.activeId);
+    try {
+      state.pendingJobs = await listPendingBookJobs({ notebookId: state.activeId || '' });
+    } catch (cpErr) {
+      state.pendingJobs = [];
+    }
     render();
+  }
+
+  function handleResumePendingJob(jobId) {
+    const targetJob = state.pendingJobs.find((j) => j.id === jobId);
+    if (!targetJob) return;
+    if (getActiveBookBgTask()) {
+      notify('Já existe uma leitura integral em andamento. Pause ou finalize antes de retomar outro livro.');
+      return;
+    }
+
+    const fallbackNbId = state.activeId;
+    notify(`Retomando leitura integral de "${targetJob.bookTitle}" a partir do checkpoint salvo...`);
+
+    resumeBookImportJob(jobId).then(async (res) => {
+      if (!res || !res.source) return;
+      if (!res.savedToNotebook && fallbackNbId) {
+        await addSourceToNotebook(fallbackNbId, res.source);
+      }
+      if (!destroyed) {
+        await refreshActiveNotebook();
+      }
+    }).catch((err) => {
+      if (err && err.code === 'ABORTED') {
+        notify('Leitura integral interrompida. O progresso permanece salvo.');
+      } else {
+        notify((err && err.message) || 'Falha ao retomar leitura integral. O checkpoint foi mantido.');
+      }
+      if (!destroyed) {
+        refreshPendingJobs({ rerenderSlotOnly: true });
+      }
+    });
+  }
+
+  async function handleDiscardPendingJob(jobId) {
+    const targetJob = state.pendingJobs.find((j) => j.id === jobId);
+    if (!targetJob) return;
+    if (!window.confirm(`Descartar o progresso salvo da leitura integral de "${targetJob.bookTitle}"?`)) return;
+    await deleteBookJob(jobId);
+    notify('Checkpoint descartado.');
+    await refreshPendingJobs({ rerenderSlotOnly: true });
   }
 
   const studioCtrl = createNotebookStudioController({
@@ -217,6 +350,144 @@ export function mountGeminiNotebookView({
   });
 
   // ==========================================================================
+  // CARDS DE LEITURA INTEGRAL AO VIVO E CHECKPOINTS PENDENTES (ABA FONTES)
+  // ==========================================================================
+
+  function renderBookJobsHtml() {
+    const activeTask = getActiveBookBgTask();
+    const parts = [];
+
+    if (activeTask) {
+      const isPaused = activeTask.status === 'paused';
+      const isCooldown = activeTask.status === 'cooldown';
+      const instLbl = activeTask.instance === 'pro' ? 'Instância Pro' : 'Instância Free Tier';
+      const statusLbl = isPaused
+        ? 'Pausada'
+        : (isCooldown
+            ? `Aguardando cota (${formatCountdownShort(activeTask.cooldownUntil)})`
+            : 'Em andamento');
+
+      parts.push(`
+        <section class="nb-card" style="border-color:var(--accent);">
+          <div class="nb-card-head">
+            <span class="nb-card-title">${escapeHtml(activeTask.title)}</span>
+            <span class="nb-muted" style="font-weight:700;color:var(--accent);">${escapeHtml(instLbl)} • ${escapeHtml(statusLbl)}</span>
+          </div>
+          ${activeTask.total > 0 ? `
+            <div>
+              <div style="display:flex;justify-content:space-between;font-size:12.2px;font-weight:700;margin-bottom:4px;">
+                <span>${escapeHtml(activeTask.currentItem || 'Processando...')}</span>
+                <span>${activeTask.pct}%</span>
+              </div>
+              <div style="width:100%;height:7px;border-radius:99px;background:var(--border);overflow:hidden;">
+                <div style="height:100%;width:${activeTask.pct}%;background:var(--accent);border-radius:99px;transition:width 0.25s ease;"></div>
+              </div>
+            </div>
+          ` : ''}
+          <div class="nb-muted" style="line-height:1.45;">
+            ${activeTask.detail ? `<div>${escapeHtml(activeTask.detail)}</div>` : ''}
+            ${isCooldown && activeTask.cooldownReason ? `<div style="color:var(--accent);">${escapeHtml(activeTask.cooldownReason)}</div>` : ''}
+            ${activeTask.tokensUsed > 0 ? `<div>Tokens acumulados: <strong>${formatNumberPt(activeTask.tokensUsed)}</strong> • Progresso salvo por parte</div>` : ''}
+          </div>
+          <div class="nb-add-bar">
+            ${activeTask.canPause ? (isPaused ? `
+              <button type="button" class="nb-btn nb-btn--primary nb-btn--sm" id="nb-live-resume">Retomar</button>
+            ` : `
+              <button type="button" class="nb-btn nb-btn--soft nb-btn--sm" id="nb-live-pause">Pausar</button>
+            `) : ''}
+            <button type="button" class="nb-btn nb-btn--danger nb-btn--sm" id="nb-live-stop">Parar (salva progresso)</button>
+          </div>
+        </section>
+      `);
+    }
+
+    // Filtra checkpoints que não correspondem à tarefa atualmente em execução
+    const visiblePending = (state.pendingJobs || []).filter((job) => {
+      if (!activeTask) return true;
+      const activeTitle = String(activeTask.title || '');
+      return !(job.bookTitle && activeTitle.includes(job.bookTitle));
+    });
+
+    if (visiblePending.length) {
+      for (const job of visiblePending) {
+        const wasKilledMidRun = !job.lastError && (
+          job.status === 'extracting' ||
+          job.status === 'mapping' ||
+          job.status === 'reducing'
+        );
+        const reasonText = job.lastError
+          ? job.lastError
+          : (wasKilledMidRun
+              ? 'O sistema encerrou ou recarregou o app em segundo plano. Seu progresso até este ponto foi preservado.'
+              : 'Tarefa pausada ou interrompida anteriormente.');
+        const savedAt = formatCheckpointDate(job.updatedAt);
+
+        parts.push(`
+          <section class="nb-card" style="border-color:rgba(217,119,6,0.55);background:rgba(245,158,11,0.08);">
+            <div class="nb-card-head">
+              <span class="nb-card-title">Leitura Integral Salva: ${escapeHtml(job.bookTitle)}</span>
+              ${savedAt ? `<span class="nb-muted">${escapeHtml(savedAt)}</span>` : ''}
+            </div>
+            <div class="nb-muted" style="line-height:1.45;">
+              <div><strong>Progresso:</strong> ${escapeHtml(formatPendingJobProgress(job))}${job.spanLabel ? ` • ${escapeHtml(job.spanLabel)}` : ''}</div>
+              ${job.tokensUsed > 0 ? `<div>Tokens já investidos (preservados): <strong>${formatNumberPt(job.tokensUsed)}</strong></div>` : ''}
+              <div style="margin-top:3px;"><strong>Motivo:</strong> ${escapeHtml(reasonText)}</div>
+            </div>
+            <div class="nb-add-bar">
+              <button
+                type="button"
+                class="nb-btn nb-btn--primary nb-btn--sm"
+                data-nb-resume-job="${escapeHtml(job.id)}"
+                ${activeTask ? 'disabled title="Aguarde ou pause a leitura atual"' : ''}
+              >Retomar de onde parou</button>
+              <button
+                type="button"
+                class="nb-btn nb-btn--danger nb-btn--sm"
+                data-nb-discard-job="${escapeHtml(job.id)}"
+              >Descartar</button>
+            </div>
+          </section>
+        `);
+      }
+    }
+
+    return parts.join('');
+  }
+
+  function bindJobSlotEvents(slotEl) {
+    if (!slotEl) return;
+    slotEl.querySelector('#nb-live-pause')?.addEventListener('click', () => {
+      if (pauseBackgroundTask()) {
+        notify('Leitura integral pausada. Toque em Retomar ou na estrela do topo quando quiser continuar.');
+      }
+    });
+    slotEl.querySelector('#nb-live-resume')?.addEventListener('click', () => {
+      if (resumeBackgroundTask()) {
+        notify('Leitura integral retomada.');
+      }
+    });
+    slotEl.querySelector('#nb-live-stop')?.addEventListener('click', () => {
+      if (stopBackgroundTask()) {
+        notify('Leitura integral parada. As partes já concluídas permanecem salvas no checkpoint.');
+      }
+    });
+    slotEl.querySelectorAll('[data-nb-resume-job]').forEach((btn) => {
+      btn.addEventListener('click', () => handleResumePendingJob(btn.getAttribute('data-nb-resume-job')));
+    });
+    slotEl.querySelectorAll('[data-nb-discard-job]').forEach((btn) => {
+      btn.addEventListener('click', () => handleDiscardPendingJob(btn.getAttribute('data-nb-discard-job')));
+    });
+  }
+
+  function updateJobsSlotInPlace() {
+    if (destroyed || !shellEl || state.subTab !== 'sources') return;
+    const slotEl = shellEl.querySelector('#nb-live-job-slot');
+    if (!slotEl) return;
+    slotEl.innerHTML = renderBookJobsHtml();
+    bindJobSlotEvents(slotEl);
+  }
+
+  // ==========================================================================
   // RENDERIZAÇÃO DAS ABAS FONTES E CHAT (ESTÚDIO DELEGADO)
   // ==========================================================================
 
@@ -226,9 +497,12 @@ export function mountGeminiNotebookView({
     const activeCount = activeSources.length;
     const activeIndexById = new Map(activeSources.map((s, i) => [s.id, i + 1]));
     const libReady = isLibraryReaderAvailable();
+    const jobsHtml = renderBookJobsHtml();
 
     return `
       <div class="nb-wrap">
+        <div id="nb-live-job-slot" style="display:flex;flex-direction:column;gap:10px;">${jobsHtml}</div>
+
         <section class="nb-card">
           <div class="nb-card-head">
             <span class="nb-card-title">Adicionar Fontes ao Caderno</span>
@@ -583,6 +857,8 @@ export function mountGeminiNotebookView({
     if (!shellEl || !state.activeNotebook) return;
     const nb = state.activeNotebook;
 
+    bindJobSlotEvents(shellEl.querySelector('#nb-live-job-slot'));
+
     shellEl.querySelector('#nb-select-book')?.addEventListener('change', async (ev) => {
       const nextId = ev.target.value || '';
       if (!nextId || nextId === state.activeId) return;
@@ -593,6 +869,11 @@ export function mountGeminiNotebookView({
         state.activeId = loaded.id;
         state.activeNotebook = loaded;
         setActiveNotebookId(loaded.id);
+        try {
+          state.pendingJobs = await listPendingBookJobs({ notebookId: loaded.id });
+        } catch (cpErr) {
+          state.pendingJobs = [];
+        }
         render();
       }
     });
@@ -708,7 +989,7 @@ export function mountGeminiNotebookView({
         const title = prevUser && prevUser.role === 'user'
           ? prevUser.text.slice(0, 72)
           : 'Nota salva do Chat';
-        const updated = await addNotebookNote(nb.id, {
+        const updated = await addNotebookNote(state.activeNotebook.id, {
           title,
           kind: 'chat_pin',
           content: msg.text,
@@ -755,11 +1036,61 @@ export function mountGeminiNotebookView({
     shellEl.querySelector('#nb-chat-send')?.addEventListener('click', () => handleAskNotebook());
   }
 
+  // ==========================================================================
+  // ASSINATURAS DE SEGUNDO PLANO E EVENTOS DE CHECKPOINT
+  // ==========================================================================
+
+  const onBookJobUpdated = () => {
+    if (!destroyed) refreshPendingJobs({ rerenderSlotOnly: true });
+  };
+
+  const onNotebookSourceAdded = (ev) => {
+    if (destroyed) return;
+    const targetNbId = ev && ev.detail ? String(ev.detail.notebookId || '') : '';
+    if (!targetNbId || targetNbId === state.activeId) {
+      refreshActiveNotebook();
+    }
+  };
+
+  window.addEventListener('eb-notebook-book-job-updated', onBookJobUpdated);
+  window.addEventListener('eb-notebook-source-added', onNotebookSourceAdded);
+
+  unsubBg = subscribeBackgroundState((snap) => {
+    if (destroyed) return;
+    const prevWasBook = Boolean(state.bgSnap && state.bgSnap.task && state.bgSnap.task.kind === 'notebook_full_book');
+    state.bgSnap = snap;
+    const nowIsBook = Boolean(snap && snap.task && snap.task.kind === 'notebook_full_book');
+
+    if (prevWasBook && !nowIsBook) {
+      refreshPendingJobs({ rerenderSlotOnly: true });
+    } else if (nowIsBook || prevWasBook) {
+      updateJobsSlotInPlace();
+    }
+  });
+
+  cooldownTickTimer = window.setInterval(() => {
+    if (destroyed || state.subTab !== 'sources') return;
+    const activeTask = getActiveBookBgTask();
+    if (activeTask && activeTask.status === 'cooldown') {
+      updateJobsSlotInPlace();
+    }
+  }, 1000);
+
   loadNotebooksData();
 
   return {
     destroy() {
       destroyed = true;
+      if (unsubBg) {
+        try { unsubBg(); } catch (err) { /* noop */ }
+        unsubBg = null;
+      }
+      if (cooldownTickTimer) {
+        window.clearInterval(cooldownTickTimer);
+        cooldownTickTimer = null;
+      }
+      window.removeEventListener('eb-notebook-book-job-updated', onBookJobUpdated);
+      window.removeEventListener('eb-notebook-source-added', onNotebookSourceAdded);
       stopBusyRequest();
       studioCtrl.destroy();
       dialogs.closeDialog();
