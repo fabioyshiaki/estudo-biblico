@@ -1,16 +1,24 @@
 /**
- * Serviço de Backup Incremental no Google Drive (Fase 5 — OAuth 2.0 + escopo drive.file).
+ * Serviço de Backup Incremental no Google Drive (Fase 5 + Exegese v3 — OAuth 2.0 + escopo drive.file).
  * Empacota e restaura de forma segura:
  * - Biblioteca SQLite v6 (.eblib) via plugin nativo GoogleDriveBackup
  * - Cadernos do Notebook v2 (IndexedDB estudo_biblico_ai_notebooks_v1)
  * - Traduções PT-BR salvas (IndexedDB estudo_biblico_ai_translations_v1)
- * - Preferências do aplicativo (NUNCA inclui chaves de API nem logs de erro)
+ * - Preferências do aplicativo, etiquetas manuais do Catálogo (`estudo_biblico_module_caps_v2`),
+ *   memória da Mesa Exegética (`estudo_biblico_exegesis_mem_v3`) e anotações isoladas da Exegese
+ *   (IndexedDB `estudo_biblico_exegesis_annotations_v1`: marcações 4 camadas, notas multi-âncora,
+ *   estilos rápidos e edições isoladas da réplica)
+ * - NUNCA inclui chaves de API (`estudo_biblico_gemini_ai_v1`), cache local de OCR nem logs de erro
  */
 
 import {
   invalidateLibraryCache,
   clearLibraryReaderCaches
 } from './library-service.js';
+import {
+  exportExegesisAnnotationsSnapshot,
+  importExegesisAnnotationsSnapshot
+} from './exegesis-annotations-store.js';
 
 const NOTEBOOKS_DB = 'estudo_biblico_ai_notebooks_v1';
 const NOTEBOOKS_STORE = 'notebooks';
@@ -27,7 +35,9 @@ const SAFE_LOCALSTORAGE_KEYS = Object.freeze([
   'estudo_biblico_library_prefs_v1',
   'estudo_biblico_recent_mods_v1',
   'estudo_biblico_ai_active_notebook_v1',
-  'estudo_biblico_ai_tr_lang_v1'
+  'estudo_biblico_ai_tr_lang_v1',
+  'estudo_biblico_module_caps_v2',
+  'estudo_biblico_exegesis_mem_v3'
 ]);
 
 function getPlugin() {
@@ -182,7 +192,7 @@ function writeAllToIndexedDb(dbName, storeName, fallbackKey, items = []) {
   });
 }
 
-function collectSafePreferencesPayload() {
+async function collectSafePreferencesAndExegesisPayload({ includeExegesis = true } = {}) {
   const entries = {};
   for (const key of SAFE_LOCALSTORAGE_KEYS) {
     try {
@@ -194,37 +204,69 @@ function collectSafePreferencesPayload() {
       // ignora
     }
   }
+
+  let exegesisAnnotations = null;
+  if (includeExegesis) {
+    try {
+      const snap = await exportExegesisAnnotationsSnapshot();
+      if (snap && typeof snap === 'object') {
+        exegesisAnnotations = {
+          schema: snap.schema || 'estudo_biblico_exegesis_annotations_v1',
+          marks: Array.isArray(snap.marks) ? snap.marks : [],
+          notes: Array.isArray(snap.notes) ? snap.notes : [],
+          presets: Array.isArray(snap.presets) ? snap.presets : [],
+          edits: Array.isArray(snap.edits) ? snap.edits : []
+        };
+      }
+    } catch (err) {
+      exegesisAnnotations = null;
+    }
+  }
+
   return {
-    schema: 'estudo_biblico_prefs_backup_v1',
-    exportedAt: Date.now(),
+    schema: 'estudo_biblico_prefs_backup_v2',
     excludesApiKeys: true,
-    entries
+    entries,
+    exegesisAnnotations
   };
 }
 
-function restoreSafePreferencesPayload(jsonStr) {
-  if (!jsonStr || !String(jsonStr).trim()) return 0;
+async function restoreSafePreferencesAndExegesisPayload(jsonStr, { restoreExegesis = true } = {}) {
+  if (!jsonStr || !String(jsonStr).trim()) {
+    return { prefsCount: 0, exegesisRestored: null };
+  }
   try {
     const parsed = JSON.parse(jsonStr);
     const entries = parsed && parsed.entries && typeof parsed.entries === 'object'
       ? parsed.entries
       : null;
-    if (!entries) return 0;
 
-    let count = 0;
-    for (const key of SAFE_LOCALSTORAGE_KEYS) {
-      if (Object.prototype.hasOwnProperty.call(entries, key) && typeof entries[key] === 'string') {
-        try {
-          window.localStorage.setItem(key, entries[key]);
-          count++;
-        } catch (err) {
-          // ignora
+    let prefsCount = 0;
+    if (entries) {
+      for (const key of SAFE_LOCALSTORAGE_KEYS) {
+        if (Object.prototype.hasOwnProperty.call(entries, key) && typeof entries[key] === 'string') {
+          try {
+            window.localStorage.setItem(key, entries[key]);
+            prefsCount++;
+          } catch (err) {
+            // ignora
+          }
         }
       }
     }
-    return count;
+
+    let exegesisRestored = null;
+    if (restoreExegesis && parsed && parsed.exegesisAnnotations && typeof parsed.exegesisAnnotations === 'object') {
+      try {
+        exegesisRestored = await importExegesisAnnotationsSnapshot(parsed.exegesisAnnotations, { merge: true });
+      } catch (err) {
+        exegesisRestored = null;
+      }
+    }
+
+    return { prefsCount, exegesisRestored };
   } catch (err) {
-    return 0;
+    return { prefsCount: 0, exegesisRestored: null };
   }
 }
 
@@ -267,6 +309,7 @@ export async function runGoogleDriveBackup({
   includeNotebooks = true,
   includeTranslations = true,
   includePrefs = true,
+  includeExegesis = true,
   forceFull = false
 } = {}) {
   const p = requirePlugin();
@@ -297,8 +340,14 @@ export async function runGoogleDriveBackup({
     }
   }
 
-  if (includePrefs) {
-    prefsJson = JSON.stringify(collectSafePreferencesPayload());
+  if (includePrefs || includeExegesis) {
+    const payload = await collectSafePreferencesAndExegesisPayload({
+      includeExegesis: Boolean(includeExegesis)
+    });
+    if (!includePrefs) {
+      payload.entries = {};
+    }
+    prefsJson = JSON.stringify(payload);
   }
 
   return p.backupToDrive({
@@ -314,19 +363,21 @@ export async function runGoogleDriveRestore({
   restoreLibrary = true,
   restoreNotebooks = true,
   restoreTranslations = true,
-  restorePrefs = true
+  restorePrefs = true,
+  restoreExegesis = true
 } = {}) {
   const p = requirePlugin();
   const res = await p.restoreFromDrive({
     restoreLibrary: Boolean(restoreLibrary),
     restoreNotebooks: Boolean(restoreNotebooks),
     restoreTranslations: Boolean(restoreTranslations),
-    restorePrefs: Boolean(restorePrefs)
+    restorePrefs: Boolean(restorePrefs || restoreExegesis)
   });
 
   let notebooksCount = 0;
   let translationsCount = 0;
   let prefsCount = 0;
+  let exegesisRestored = null;
 
   if (res && res.libraryRestored) {
     invalidateLibraryCache({ keepCovers: false });
@@ -353,8 +404,12 @@ export async function runGoogleDriveRestore({
     }
   }
 
-  if (restorePrefs && res && res.prefsJson) {
-    prefsCount = restoreSafePreferencesPayload(res.prefsJson);
+  if ((restorePrefs || restoreExegesis) && res && res.prefsJson) {
+    const outPrefs = await restoreSafePreferencesAndExegesisPayload(res.prefsJson, {
+      restoreExegesis: Boolean(restoreExegesis)
+    });
+    prefsCount = restorePrefs ? outPrefs.prefsCount : 0;
+    exegesisRestored = outPrefs.exegesisRestored;
   }
 
   return {
@@ -363,7 +418,8 @@ export async function runGoogleDriveRestore({
     libraryRestored: Boolean(res && res.libraryRestored),
     notebooksCount,
     translationsCount,
-    prefsCount
+    prefsCount,
+    exegesisRestored
   };
 }
 
