@@ -1,15 +1,17 @@
 /**
- * Controlador global de tarefas de IA em segundo plano (Fase 0 + Fase 4 Nativa).
+ * Controlador global de tarefas de IA em segundo plano (Fase 0 + Fase 4 Nativa + Persistência de Diagnóstico).
  * - Gerencia ciclo de vida: idle | running | cooldown | paused | stopping
  * - Sincroniza automaticamente com o Android Foreground Service (`ai-background-native.js`)
  *   para manter a tarefa rodando mesmo com a tela desligada e responder aos botões
  *   Pausar / Retomar / Parar diretamente da barra de notificações do Android.
  * - Anima o ícone da estrela da IA na barra superior (#btn-ai-quick-top)
  *   com brilho pulsante enquanto trabalha (dourado = Pro, verde = Free,
- *   pulso lento = espera de cota/RPM, ponto âmbar = pausado).
- * - Intercepta automaticamente o toque em #btn-ai-quick-top SOMENTE quando
- *   há tarefa ativa ou pausada, abrindo o painel Pausar / Retomar / Parar
- *   com atalho de 1 toque para abrir o Assistente IA Global normalmente.
+ *   pulso lento = espera de cota/RPM, ponto âmbar = pausado, ponto vermelho = alerta não visto).
+ * - Persiste no localStorage o resumo da última execução e detecta se o Android encerrou
+ *   ou recarregou o WebView enquanto uma tarefa estava em andamento.
+ * - Intercepta automaticamente o toque em #btn-ai-quick-top SOMENTE quando há tarefa ativa,
+ *   pausada ou alerta não visto de falha/interrupção em 2º plano, oferecendo sempre
+ *   atalho de 1 toque para abrir o Assistente IA Global normalmente.
  */
 
 import { eventBus, EVENTS } from '../core/events.js';
@@ -20,6 +22,9 @@ import {
   updateNativeBackgroundService,
   stopNativeBackgroundService
 } from './ai-background-native.js';
+
+const LAST_SUMMARY_KEY = 'estudo_biblico_ai_bg_last_v1';
+const INFLIGHT_KEY = 'estudo_biblico_ai_bg_inflight_v1';
 
 const ICON_PAUSE_SVG =
   '<svg class="ui-ic" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" stroke="none" aria-hidden="true">' +
@@ -40,7 +45,9 @@ let pauseResolvers = [];
 let cooldownTimer = null;
 let activeSheetCleanup = null;
 let topbarHookInstalled = false;
+let visibilityHookInstalled = false;
 let bypassTopbarHookOnce = false;
+let storageInitialized = false;
 const listeners = new Set();
 
 function escapeHtml(str) {
@@ -60,6 +67,21 @@ function formatNumber(n) {
   }
 }
 
+function formatTimestampPt(ts) {
+  const num = Number(ts) || 0;
+  if (!num) return '';
+  try {
+    return new Date(num).toLocaleString('pt-BR', {
+      day: '2-digit',
+      month: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit'
+    });
+  } catch (err) {
+    return '';
+  }
+}
+
 function formatCountdown(targetTs) {
   const diffSec = Math.max(0, Math.ceil((Number(targetTs) - Date.now()) / 1000));
   if (diffSec <= 0) return 'retomando...';
@@ -67,6 +89,95 @@ function formatCountdown(targetTs) {
   const mins = Math.floor(diffSec / 60);
   const secs = diffSec % 60;
   return `${mins}m ${secs}s`;
+}
+
+function readJsonStorage(key) {
+  if (typeof localStorage === 'undefined') return null;
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : null;
+  } catch (err) {
+    return null;
+  }
+}
+
+function writeJsonStorage(key, value) {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    if (value === null || value === undefined) {
+      localStorage.removeItem(key);
+    } else {
+      localStorage.setItem(key, JSON.stringify(value));
+    }
+  } catch (err) {
+    // ignora cota de localStorage
+  }
+}
+
+function persistLastSummary(summary) {
+  lastFinishedSummary = summary || null;
+  writeJsonStorage(LAST_SUMMARY_KEY, lastFinishedSummary);
+}
+
+function persistInflightMarker(task) {
+  if (!task) {
+    writeJsonStorage(INFLIGHT_KEY, null);
+    return;
+  }
+  writeJsonStorage(INFLIGHT_KEY, {
+    id: task.id,
+    title: task.title,
+    kind: task.kind,
+    instance: task.instance,
+    modelId: task.modelId,
+    done: task.done,
+    total: task.total,
+    currentItem: task.currentItem,
+    tokensUsed: task.tokensUsed,
+    updatedAt: Date.now()
+  });
+}
+
+function initStorageStateOnce() {
+  if (storageInitialized) return;
+  storageInitialized = true;
+
+  const savedLast = readJsonStorage(LAST_SUMMARY_KEY);
+  if (savedLast && typeof savedLast === 'object') {
+    lastFinishedSummary = savedLast;
+  }
+
+  // Se existir marcador inflight sem activeTask, o Android encerrou/recarregou o WebView no meio da tarefa
+  const inflight = readJsonStorage(INFLIGHT_KEY);
+  if (inflight && typeof inflight === 'object' && !activeTask) {
+    const isNotebookBook = inflight.kind === 'notebook_full_book';
+    const detail = isNotebookBook
+      ? 'O Android encerrou ou recarregou o WebView enquanto a leitura rodava em 2º plano. Abra IA → Notebook → Fontes para retomar do checkpoint salvo.'
+      : 'O Android encerrou ou recarregou o WebView enquanto a tarefa rodava em 2º plano. Confira em Bateria do Android se o app está como "Sem restrições".';
+
+    console.warn('[AiBackgroundController] Tarefa interrompida por recarga do WebView em 2º plano:', {
+      title: inflight.title,
+      kind: inflight.kind,
+      done: inflight.done,
+      total: inflight.total,
+      currentItem: inflight.currentItem
+    });
+
+    persistLastSummary({
+      title: String(inflight.title || 'Tarefa da IA'),
+      kind: String(inflight.kind || 'generic'),
+      instance: inflight.instance === 'pro' ? 'pro' : 'free',
+      modelId: String(inflight.modelId || ''),
+      status: 'interrupted_webview',
+      done: Math.max(0, Number(inflight.done) || 0),
+      total: Math.max(0, Number(inflight.total) || 0),
+      tokensUsed: Math.max(0, Number(inflight.tokensUsed) || 0),
+      detail,
+      unseenAlert: true,
+      finishedAt: Date.now()
+    });
+    persistInflightMarker(null);
+  }
 }
 
 function createAbortError(msg = 'Tarefa interrompida pelo usuário.') {
@@ -104,6 +215,45 @@ function ensureNativeControlBridge() {
   });
 }
 
+function installVisibilityResyncHook() {
+  if (visibilityHookInstalled || typeof document === 'undefined') return;
+  visibilityHookInstalled = true;
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return;
+    syncTopbarAiButton();
+    if (activeTask) {
+      updateNativeBackgroundService(activeTask, { force: true });
+    }
+  });
+}
+
+function hasUnseenBackgroundAlert() {
+  initStorageStateOnce();
+  return Boolean(
+    !activeTask &&
+    lastFinishedSummary &&
+    lastFinishedSummary.unseenAlert &&
+    (lastFinishedSummary.status === 'error' || lastFinishedSummary.status === 'interrupted_webview')
+  );
+}
+
+export function acknowledgeBackgroundAlert() {
+  initStorageStateOnce();
+  if (lastFinishedSummary && lastFinishedSummary.unseenAlert) {
+    persistLastSummary({
+      ...lastFinishedSummary,
+      unseenAlert: false
+    });
+    syncTopbarAiButton();
+  }
+}
+
+export function getLastFinishedBackgroundTask() {
+  initStorageStateOnce();
+  return lastFinishedSummary ? { ...lastFinishedSummary } : null;
+}
+
 function installTopbarClickHook() {
   if (topbarHookInstalled || typeof document === 'undefined') return;
   topbarHookInstalled = true;
@@ -119,7 +269,7 @@ function installTopbarClickHook() {
       return;
     }
 
-    if (!hasActiveOrPausedBackgroundTask()) return;
+    if (!hasActiveOrPausedBackgroundTask() && !hasUnseenBackgroundAlert()) return;
 
     ev.preventDefault();
     ev.stopPropagation();
@@ -138,8 +288,10 @@ function installTopbarClickHook() {
 }
 
 export function ensureBackgroundIndicatorStyles() {
+  initStorageStateOnce();
   if (typeof document === 'undefined') return;
   installTopbarClickHook();
+  installVisibilityResyncHook();
   ensureNativeControlBridge();
   if (document.getElementById('ai-bg-indicator-styles')) return;
 
@@ -215,9 +367,15 @@ export function ensureBackgroundIndicatorStyles() {
       border-color: rgba(217, 119, 6, 0.55) !important;
     }
 
+    #btn-ai-quick-top.is-ai-bg-alert {
+      --ai-bg-dot-color: #dc2626;
+      border-color: rgba(220, 38, 38, 0.55) !important;
+    }
+
     #btn-ai-quick-top.is-ai-bg-running::after,
     #btn-ai-quick-top.is-ai-bg-cooldown::after,
-    #btn-ai-quick-top.is-ai-bg-paused::after {
+    #btn-ai-quick-top.is-ai-bg-paused::after,
+    #btn-ai-quick-top.is-ai-bg-alert::after {
       content: '';
       position: absolute;
       top: 4px;
@@ -335,6 +493,15 @@ export function ensureBackgroundIndicatorStyles() {
       color: #fbbf24;
     }
 
+    .ai-bg-pill--error {
+      border-color: rgba(185, 28, 28, 0.45);
+      background: rgba(220, 38, 38, 0.14);
+      color: #b91c1c;
+    }
+    [data-theme="dark"] .ai-bg-pill--error {
+      color: #fca5a5;
+    }
+
     .ai-bg-prog-track {
       width: 100%;
       height: 7px;
@@ -432,6 +599,7 @@ function flushPauseResolvers(aborted = false) {
 }
 
 export function getBackgroundSnapshot() {
+  initStorageStateOnce();
   if (!activeTask) {
     return {
       status: 'idle',
@@ -468,6 +636,7 @@ export function getBackgroundSnapshot() {
 }
 
 export function syncTopbarAiButton() {
+  initStorageStateOnce();
   if (typeof document === 'undefined') return;
   const btn = document.getElementById('btn-ai-quick-top');
   if (!btn) return;
@@ -476,11 +645,19 @@ export function syncTopbarAiButton() {
     'is-ai-bg-running',
     'is-ai-bg-cooldown',
     'is-ai-bg-paused',
+    'is-ai-bg-alert',
     'is-ai-bg-inst-pro',
     'is-ai-bg-inst-free'
   );
 
   if (!activeTask) {
+    if (hasUnseenBackgroundAlert()) {
+      btn.classList.add('is-ai-bg-alert');
+      const alertTip = `Aviso da última tarefa em 2º plano: ${lastFinishedSummary.title} — Toque para ver o motivo`;
+      btn.title = alertTip;
+      btn.setAttribute('aria-label', alertTip);
+      return;
+    }
     btn.title = 'Assistente IA (Traduzir, Ajuda e Manutenção)';
     btn.setAttribute('aria-label', 'Assistente IA');
     return;
@@ -510,6 +687,7 @@ export function syncTopbarAiButton() {
 function notifyListeners({ forceNative = false } = {}) {
   syncTopbarAiButton();
   if (activeTask) {
+    persistInflightMarker(activeTask);
     updateNativeBackgroundService(activeTask, { force: forceNative });
   }
   const snap = getBackgroundSnapshot();
@@ -523,6 +701,7 @@ function notifyListeners({ forceNative = false } = {}) {
 }
 
 export function subscribeBackgroundState(fn) {
+  initStorageStateOnce();
   if (typeof fn !== 'function') return () => {};
   listeners.add(fn);
   try {
@@ -580,14 +759,29 @@ export function stopBackgroundTask() {
   if (typeof target.onStop === 'function') {
     try { target.onStop(); } catch (err) { /* noop */ }
   }
-  lastFinishedSummary = {
+
+  console.info('[AiBackgroundController] Tarefa interrompida pelo usuário:', {
     title: target.title,
+    kind: target.kind,
+    done: target.done,
+    total: target.total
+  });
+
+  persistLastSummary({
+    title: target.title,
+    kind: target.kind,
+    instance: target.instance,
+    modelId: target.modelId,
     status: 'stopped',
     done: target.done,
     total: target.total,
+    tokensUsed: target.tokensUsed,
+    detail: 'Interrompida manualmente pelo usuário.',
+    unseenAlert: false,
     finishedAt: Date.now()
-  };
+  });
   activeTask = null;
+  persistInflightMarker(null);
   stopNativeBackgroundService();
   notifyListeners();
   return true;
@@ -636,6 +830,7 @@ export function startBackgroundTask({
     onStop
   };
 
+  persistInflightMarker(activeTask);
   startNativeBackgroundService(activeTask);
   notifyListeners();
 
@@ -738,30 +933,51 @@ export function startBackgroundTask({
     sleepWithControls,
     finish(summaryText = '') {
       if (!isCurrent()) return;
-      lastFinishedSummary = {
+      persistLastSummary({
         title: activeTask.title,
+        kind: activeTask.kind,
+        instance: activeTask.instance,
+        modelId: activeTask.modelId,
         status: 'completed',
         done: activeTask.done,
         total: activeTask.total,
+        tokensUsed: activeTask.tokensUsed,
         detail: String(summaryText || activeTask.detail || ''),
+        unseenAlert: false,
         finishedAt: Date.now()
-      };
+      });
       activeTask = null;
+      persistInflightMarker(null);
       flushPauseResolvers(false);
       stopNativeBackgroundService();
       notifyListeners();
     },
     fail(errMsg = '') {
       if (!isCurrent()) return;
-      lastFinishedSummary = {
+      const reason = String(errMsg || 'Falha na tarefa em segundo plano.');
+      console.error('[AiBackgroundController] Tarefa encerrada com erro:', {
         title: activeTask.title,
+        kind: activeTask.kind,
+        done: activeTask.done,
+        total: activeTask.total,
+        currentItem: activeTask.currentItem,
+        reason
+      });
+      persistLastSummary({
+        title: activeTask.title,
+        kind: activeTask.kind,
+        instance: activeTask.instance,
+        modelId: activeTask.modelId,
         status: 'error',
         done: activeTask.done,
         total: activeTask.total,
-        detail: String(errMsg || 'Falha na tarefa em segundo plano.'),
+        tokensUsed: activeTask.tokensUsed,
+        detail: reason,
+        unseenAlert: true,
         finishedAt: Date.now()
-      };
+      });
       activeTask = null;
+      persistInflightMarker(null);
       flushPauseResolvers(true);
       stopNativeBackgroundService();
       notifyListeners();
@@ -777,12 +993,29 @@ export function closeAiBackgroundControlSheet() {
   }
 }
 
+function getLastStatusBadgeHtml(status) {
+  if (status === 'completed') {
+    return '<span class="ai-bg-pill ai-bg-pill--free">Concluída</span>';
+  }
+  if (status === 'stopped') {
+    return '<span class="ai-bg-pill ai-bg-pill--paused">Interrompida</span>';
+  }
+  if (status === 'interrupted_webview') {
+    return '<span class="ai-bg-pill ai-bg-pill--error">Recarga do WebView</span>';
+  }
+  return '<span class="ai-bg-pill ai-bg-pill--error">Interrompida com erro</span>';
+}
+
 export function openAiBackgroundControlSheet({
   onOpenAssistant = null,
   onToast = null
 } = {}) {
   ensureBackgroundIndicatorStyles();
   closeAiBackgroundControlSheet();
+
+  if (!activeTask && hasUnseenBackgroundAlert()) {
+    acknowledgeBackgroundAlert();
+  }
 
   const backdrop = document.createElement('div');
   backdrop.className = 'ai-bg-backdrop';
@@ -799,6 +1032,8 @@ export function openAiBackgroundControlSheet({
   function renderSheet(snap) {
     const t = snap && snap.task;
     if (!t) {
+      const lf = snap && snap.lastFinished;
+      const when = lf ? formatTimestampPt(lf.finishedAt) : '';
       backdrop.innerHTML = `
         <div class="ai-bg-sheet">
           <div class="ai-bg-head">
@@ -809,10 +1044,22 @@ export function openAiBackgroundControlSheet({
             <button type="button" class="ai-bg-btn" id="ai-bg-close" style="min-height:30px;padding:0 8px;">${renderUiIcon('close', { size: 14 })}</button>
           </div>
           <div class="ai-bg-body">
-            <div class="ai-bg-meta">
-              Nenhuma tarefa de IA está rodando em segundo plano agora.
-              ${snap.lastFinished ? `<br/><br/><strong>Última execução:</strong> ${escapeHtml(snap.lastFinished.title)} (${snap.lastFinished.status === 'completed' ? 'Concluída' : (snap.lastFinished.status === 'stopped' ? 'Interrompida' : 'Com erro')}).` : ''}
-            </div>
+            ${lf ? `
+              <div class="ai-bg-pill-row">
+                ${getLastStatusBadgeHtml(lf.status)}
+                ${lf.instance ? `<span class="ai-bg-pill">${lf.instance === 'pro' ? 'Pro' : 'Free Tier'}</span>` : ''}
+                ${when ? `<span class="ai-bg-pill">${escapeHtml(when)}</span>` : ''}
+              </div>
+              <div class="ai-bg-meta">
+                <div><strong>Última execução:</strong> ${escapeHtml(lf.title)}</div>
+                ${lf.total > 0 ? `<div><strong>Progresso alcançado:</strong> ${formatNumber(lf.done)} / ${formatNumber(lf.total)}</div>` : ''}
+                ${lf.detail ? `<div style="margin-top:4px;">${escapeHtml(lf.detail)}</div>` : ''}
+              </div>
+            ` : `
+              <div class="ai-bg-meta">
+                Nenhuma tarefa de IA está rodando em segundo plano agora.
+              </div>
+            `}
           </div>
           <div class="ai-bg-footer">
             <span class="ai-bg-meta">Assistente Global</span>
