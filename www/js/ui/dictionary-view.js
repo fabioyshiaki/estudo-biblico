@@ -583,7 +583,6 @@ export async function openDictionaryEntry(
     activePath: preferredActivePath
   };
 
-  // 1. Códigos FS: respeita Principal -> Secundário configurados em Prioridades antes da tabela interna
   if (fsCode) {
     if (modulePath && !fallbackAll) {
       const modObj = modulesList.find((m) => m.path === modulePath);
@@ -642,7 +641,6 @@ export async function openDictionaryEntry(
     }
   }
 
-  // 2. Consulta direta em módulo escolhido, depois cadeia Principal -> Secundário e por fim qualquer módulo compatível
   if (!entry && modulesList.length > 0) {
     if (modulePath) {
       const modObj = modulesList.find((m) => m.path === modulePath);
@@ -658,7 +656,6 @@ export async function openDictionaryEntry(
       }
     }
 
-    // 2A. Prioridades das Configurações Gerais (Principal -> Secundário da categoria correspondente)
     if (!entry && !fsCode && (fallbackAll || !modulePath)) {
       const preferredPaths = getPreferredDictionaryPathsForLookup(modulesList, term, {
         moduleHint: effectiveModuleHint
@@ -687,7 +684,6 @@ export async function openDictionaryEntry(
       }
     }
 
-    // 2B. Fallback geral: qualquer outro dicionário externo que possua o termo
     if (!entry && !fsCode && (fallbackAll || !modulePath)) {
       const remainingExternalDicts = modulesList.filter(
         (m) => !isInternalDictModule(m) && !triedPaths.has(m.path)
@@ -716,7 +712,6 @@ export async function openDictionaryEntry(
 
   clearPendingLoadingTimer();
 
-  // 3A. Fallback informativo caso seja código FS sem entrada no banco
   if (!entry && fsCode && !silentNotFound) {
     entry = {
       word: fsCode,
@@ -727,7 +722,6 @@ export async function openDictionaryEntry(
     };
   }
 
-  // 3B. Fallback analítico em português caso seja código UGNT raro ausente nos dicionários .dct
   if (!entry && isUgnt && !silentNotFound) {
     const morphHtml = buildUgntMorphFallbackHtml(term, expandMorphologyLookupCandidates(term));
     if (morphHtml) {
@@ -1084,8 +1078,20 @@ export function initSelectionLookupBar(opts = {}) {
       hideSelectionBar();
       return;
     }
-    currentSelectedText = txt;
+
     const range = sel.rangeCount > 0 ? sel.getRangeAt(0) : null;
+    const commonNode = range ? range.commonAncestorContainer : sel.anchorNode;
+    const commonEl = commonNode && commonNode.nodeType === 1
+      ? commonNode
+      : (commonNode && commonNode.parentElement);
+
+    // Nunca sobrepõe a Mesa Exegética nem áreas que possuam seletor próprio
+    if (commonEl && commonEl.closest('#exegesis-overlay, [data-no-lookup-bar="1"]')) {
+      hideSelectionBar();
+      return;
+    }
+
+    currentSelectedText = txt;
     const rect = range ? range.getBoundingClientRect() : null;
     if (!rect || (!rect.width && !rect.height)) {
       hideSelectionBar();
@@ -1281,3 +1287,5 @@ export function initDictionaryView(opts = {}) {
   bindReaderEvents();
   syncDictionaryModules(store.getDictionaries());
 }
+
+// FIM dictionary-view.js
