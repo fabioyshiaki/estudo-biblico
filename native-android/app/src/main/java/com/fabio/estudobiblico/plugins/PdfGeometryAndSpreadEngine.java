@@ -37,15 +37,17 @@ import java.util.Locale;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Motor nativo complementar 100% OFF-LINE (0 tokens) para PDFs da Biblioteca:
+ * Motor nativo complementar 100% OFF-LINE (0 tokens) para PDFs da Biblioteca (v6.1.2):
  * 1. Extração de texto com coordenadas normalizadas (0..1) por linha/coluna
  *    via PdfBox (`TextPosition`) ou ML Kit OCR v2 (`boundingBox`), permitindo
  *    camada de seleção transparente e destaque visual de busca sobre o PDF.
- * 2. Detecção inteligente de páginas com conteúdo visual onde o OCR off-line falhou
- *    (ex.: grego politônico, hebraico com vogais ou scan degradado) para envio à fila da IA.
+ * 2. Encaminhamento rigoroso para a fila "Enviar p/ IA" (`needs_ai`) sempre que
+ *    >= 1 página com tinta visual falhar no OCR off-line ou ocorrer erro de leitura
+ *    (mantendo páginas realmente em branco em `Já Prontos`).
  * 3. Auditoria rápida off-line de OCR e de páginas duplas ("livro aberto").
  * 4. Separação de páginas duplas lado a lado em páginas verticais na ordem correta,
- *    gravando um NOVO arquivo PDF sem nunca alterar o arquivo original do usuário.
+ *    gravando um NOVO arquivo PDF sem nunca alterar o arquivo original do usuário
+ *    e marcando o original como já separado no cache de auditoria.
  */
 public class PdfGeometryAndSpreadEngine {
 
@@ -129,7 +131,6 @@ public class PdfGeometryAndSpreadEngine {
             JSObject cached = cacheDb.getCachedPage(absPath, mtime, safePage);
             if (cached != null) {
                 String cachedMethod = cached.optString("method", "empty");
-                // Se estava vazio sem OCR e agora o usuário pediu OCR, reprocessa
                 boolean canReuse = !("empty".equals(cachedMethod) && useOcrFallback);
                 if (canReuse) {
                     cached.put("ok", true);
@@ -142,8 +143,6 @@ public class PdfGeometryAndSpreadEngine {
         int targetOcrW = Math.max(900, Math.min(1800, ocrMaxWidth <= 0 ? DEFAULT_OCR_WIDTH : ocrMaxWidth));
         int prevPrio = setLowPriority();
         PDDocument doc = null;
-        ParcelFileDescriptor pfd = null;
-        PdfRenderer renderer = null;
 
         try {
             doc = PDDocument.load(file, MemoryUsageSetting.setupTempFileOnly());
@@ -165,8 +164,6 @@ public class PdfGeometryAndSpreadEngine {
             out.put("boxes", new JSArray(boxesStr));
             return out;
         } finally {
-            if (renderer != null) try { renderer.close(); } catch (Exception ignored) {}
-            if (pfd != null) try { pfd.close(); } catch (Exception ignored) {}
             closeQuietly(doc);
             restorePriority(prevPrio);
         }
@@ -214,10 +211,8 @@ public class PdfGeometryAndSpreadEngine {
                     }
                 }
 
-                // Abre PdfRenderer sob demanda apenas se alguma página precisar de OCR
                 PageExtraction res = extractSinglePageLayout(doc, file, p, useOcrFallback, targetOcrW, renderer);
                 if (useOcrFallback && renderer == null && ("ocr".equals(res.method) || "failed".equals(res.method))) {
-                    // Mantém renderer aberto para as próximas páginas escaneadas do bloco
                     try {
                         pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY);
                         renderer = new PdfRenderer(pfd);
@@ -232,12 +227,12 @@ public class PdfGeometryAndSpreadEngine {
                 else emptyCount++;
             }
 
-            // Atualiza status de auditoria consolidado com base no cache real do livro
             JSObject stats = cacheDb.getBookCacheStats(absPath, mtime);
             int totCached = stats.optInt("totalCachedPages", 0);
             int totDig = stats.optInt("digitalPages", 0);
             int totOcr = stats.optInt("ocrPages", 0);
             int totFail = stats.optInt("failedPages", 0);
+            int totEmpty = stats.optInt("emptyPages", 0);
 
             JSObject prevAudit = cacheDb.getAuditStatus(absPath, mtime);
             boolean hasSpread = prevAudit != null && prevAudit.optBoolean("hasSpreadPages", false);
@@ -245,18 +240,19 @@ public class PdfGeometryAndSpreadEngine {
 
             String nextStatus;
             String note;
-            if (totFail > 0 && (totFail >= 3 || (totFail * 5 >= Math.max(1, totCached)))) {
+            if (totFail > 0) {
+                // Qualquer página com tinta visual que falhou no OCR off-line vai para "Enviar p/ IA"
                 nextStatus = "needs_ai";
-                note = "OCR off-line falhou em " + totFail + " página(s) com texto visual (possível grego/hebraico ou baixa nitidez). Recomendado enviar para IA.";
+                note = "OCR off-line falhou em " + totFail + " página(s) com texto visual (" +
+                    (totDig + totOcr) + "/" + totalPages + " págs. lidas). Encaminhado para Enviar p/ IA.";
             } else if (totDig > 0 && totDig * 2 >= Math.max(1, totCached)) {
                 nextStatus = "digital";
                 note = "Texto digital nativo pronto para seleção e busca.";
-            } else if ((totDig + totOcr) >= Math.max(1, Math.round(totalPages * 0.8f))) {
+            } else if (totCached >= totalPages) {
                 nextStatus = "ocr_cached";
-                note = "OCR local off-line concluído (" + (totDig + totOcr) + "/" + totalPages + " págs.).";
-            } else if (totFail > 0) {
-                nextStatus = "needs_ai";
-                note = "OCR off-line encontrou " + totFail + " página(s) ilegíveis.";
+                note = totEmpty > 0
+                    ? ("OCR local off-line concluído (" + (totDig + totOcr) + "/" + totalPages + " págs. com texto • " + totEmpty + " em branco).")
+                    : ("OCR local off-line concluído (" + (totDig + totOcr) + "/" + totalPages + " págs.).");
             } else {
                 nextStatus = "needs_ocr";
                 note = "Indexação parcial (" + totCached + "/" + totalPages + " págs. no cache).";
@@ -280,8 +276,18 @@ public class PdfGeometryAndSpreadEngine {
             out.put("emptyPages", emptyCount);
             out.put("skippedCached", skippedCached);
             out.put("totalCachedPages", totCached);
+            out.put("totalDigitalPages", totDig);
+            out.put("totalOcrPages", totOcr);
+            out.put("totalFailedPages", totFail);
             out.put("ocrStatus", nextStatus);
+            out.put("note", note);
             return out;
+        } catch (Exception e) {
+            String errMsg = e.getMessage() != null && !e.getMessage().trim().isEmpty()
+                ? e.getMessage().trim()
+                : "Erro de leitura durante o OCR off-line.";
+            markPdfAuditStatus(absPath, "needs_ai", "Erro no OCR off-line: " + errMsg, false);
+            throw e;
         } finally {
             if (renderer != null) try { renderer.close(); } catch (Exception ignored) {}
             if (pfd != null) try { pfd.close(); } catch (Exception ignored) {}
@@ -298,7 +304,6 @@ public class PdfGeometryAndSpreadEngine {
         int targetOcrW,
         PdfRenderer reusableRenderer
     ) {
-        // 1. Tenta extração digital com geometria via PdfBox
         PageExtraction digital = extractDigitalLayout(doc, pageNum1Based);
         if (countNonSpace(digital.text) >= MIN_DIGITAL_CHARS && digital.boxes.length() > 0) {
             return digital;
@@ -308,7 +313,6 @@ public class PdfGeometryAndSpreadEngine {
             return countNonSpace(digital.text) > 0 ? digital : makeEmptyExtraction();
         }
 
-        // 2. Fallback: OCR local off-line (ML Kit v2 Latin) com boundingBox
         ParcelFileDescriptor localPfd = null;
         PdfRenderer localRenderer = reusableRenderer;
         try {
@@ -538,7 +542,6 @@ public class PdfGeometryAndSpreadEngine {
                 out.boxes = serializeBoxes(boxes);
             } else if (hasInk) {
                 // Página possui conteúdo visual, mas ML Kit Latin não conseguiu ler
-                // (ex.: grego politônico, hebraico com vogais ou digitalização muito degradada)
                 out.method = "failed";
                 out.text = clean;
                 out.boxes = serializeBoxes(boxes);
@@ -585,12 +588,64 @@ public class PdfGeometryAndSpreadEngine {
     }
 
     // =========================================================================
-    // 2. AUDITORIA OFF-LINE RÁPIDA (OCR PRONTO vs PRECISA OCR vs PÁGINAS DUPLAS)
+    // 2. AUDITORIA OFF-LINE RÁPIDA + MARCAÇÃO DE STATUS NO CACHE
     // =========================================================================
+
+    public JSObject markPdfAuditStatus(
+        String rawPath,
+        String ocrStatus,
+        String note,
+        boolean clearSpread
+    ) {
+        File file = LibraryCatalogDb.resolveReadableFile(rawPath);
+        String absPath = (file != null && file.exists()) ? file.getAbsolutePath() : (rawPath == null ? "" : rawPath.trim());
+        long fileSize = (file != null && file.exists()) ? file.length() : 0L;
+        long mtime = (file != null && file.exists()) ? file.lastModified() : 0L;
+
+        JSObject prev = cacheDb.getAuditStatus(absPath, mtime);
+        JSObject stats = cacheDb.getBookCacheStats(absPath, mtime);
+
+        int pageCount = prev != null ? prev.optInt("pageCount", 0) : 0;
+        int digPages = Math.max(stats.optInt("digitalPages", 0), prev != null ? prev.optInt("digitalPages", 0) : 0);
+        int ocrPages = Math.max(stats.optInt("ocrPages", 0), prev != null ? prev.optInt("ocrPages", 0) : 0);
+        int failPages = Math.max(stats.optInt("failedPages", 0), prev != null ? prev.optInt("failedPages", 0) : 0);
+        int sampleChecked = Math.max(stats.optInt("totalCachedPages", 0), prev != null ? prev.optInt("sampleChecked", 0) : 0);
+        boolean hasSpread = !clearSpread && prev != null && prev.optBoolean("hasSpreadPages", false);
+        int spreadCount = clearSpread ? 0 : (prev != null ? prev.optInt("spreadPagesCount", 0) : 0);
+
+        String finalStatus = (ocrStatus != null && !ocrStatus.trim().isEmpty())
+            ? ocrStatus.trim()
+            : (prev != null ? prev.optString("ocrStatus", "needs_ai") : "needs_ai");
+        String finalNote = (note != null && !note.trim().isEmpty())
+            ? note.trim()
+            : (prev != null ? prev.optString("note", "") : "");
+
+        cacheDb.saveAuditStatus(
+            absPath, fileSize, mtime, pageCount,
+            finalStatus, digPages, ocrPages, failPages, sampleChecked,
+            hasSpread, spreadCount, finalNote
+        );
+
+        JSObject out = new JSObject();
+        out.put("ok", true);
+        out.put("path", absPath);
+        out.put("pageCount", pageCount);
+        out.put("ocrStatus", finalStatus);
+        out.put("digitalPages", digPages);
+        out.put("ocrPages", ocrPages);
+        out.put("failedPages", failPages);
+        out.put("hasSpreadPages", hasSpread);
+        out.put("spreadPagesCount", spreadCount);
+        out.put("note", finalNote);
+        return out;
+    }
 
     public JSObject auditPdfOffline(String rawPath, boolean forceRefresh) throws Exception {
         ensurePdfBoxReady();
-        File file = requirePdfFile(rawPath);
+        File file = LibraryCatalogDb.resolveReadableFile(rawPath);
+        if (file == null || !file.exists() || !file.isFile()) {
+            return markPdfAuditStatus(rawPath, "needs_ai", "Arquivo PDF não encontrado no aparelho.", false);
+        }
         String absPath = file.getAbsolutePath();
         long fileSize = file.length();
         long mtime = file.lastModified();
@@ -610,7 +665,6 @@ public class PdfGeometryAndSpreadEngine {
             doc = PDDocument.load(file, MemoryUsageSetting.setupTempFileOnly());
             int totalPages = Math.max(1, doc.getNumberOfPages());
 
-            // 1. Verifica páginas duplas (proporção paisagem) em todo o PDF (só metadados, muito rápido)
             int spreadPagesCount = 0;
             for (int i = 0; i < totalPages; i++) {
                 if (isSpreadPage(doc.getPage(i), DEFAULT_SPREAD_RATIO)) {
@@ -619,7 +673,6 @@ public class PdfGeometryAndSpreadEngine {
             }
             boolean hasSpread = spreadPagesCount >= 2 || (totalPages <= 3 && spreadPagesCount >= 1);
 
-            // 2. Amostra páginas distribuídas para checar presença de texto digital selecionável
             List<Integer> samplePages = pickAuditSamplePages(totalPages);
             PDFTextStripper stripper = new PDFTextStripper();
             stripper.setSortByPosition(true);
@@ -647,20 +700,22 @@ public class PdfGeometryAndSpreadEngine {
             String note;
             boolean mostlyDigital = !samplePages.isEmpty() && (sampleDigital * 2 >= samplePages.size());
 
-            if (mostlyDigital) {
+            if (cachedFail > 0) {
+                ocrStatus = "needs_ai";
+                note = "OCR off-line falhou em " + cachedFail + " página(s) com texto visual. Encaminhado para Enviar p/ IA.";
+            } else if (mostlyDigital) {
                 ocrStatus = "digital";
                 note = "Texto selecionável/OCR já presente no arquivo (" + sampleDigital + "/" + samplePages.size() + " amostras).";
-            } else if (cachedFail > 0 && (cachedFail >= 3 || cachedFail * 4 >= Math.max(1, cachedTotal))) {
-                ocrStatus = "needs_ai";
-                note = "OCR off-line falhou em " + cachedFail + " página(s). Encaminhado para a área de IA.";
-            } else if ((cachedDig + cachedOcr) >= Math.max(1, Math.round(totalPages * 0.8f))) {
+            } else if (cachedTotal >= totalPages) {
                 ocrStatus = "ocr_cached";
                 note = "OCR local off-line já aplicado (" + (cachedDig + cachedOcr) + "/" + totalPages + " págs.).";
             } else {
                 ocrStatus = "needs_ocr";
                 note = sampleDigital > 0
                     ? "Texto parcial (" + sampleDigital + "/" + samplePages.size() + " amostras). Precisa de OCR off-line."
-                    : "PDF escaneado sem texto selecionável. Pronto para OCR local off-line.";
+                    : (cachedTotal > 0
+                        ? "Indexação parcial (" + cachedTotal + "/" + totalPages + " págs. no cache)."
+                        : "PDF escaneado sem texto selecionável. Pronto para OCR local off-line.");
             }
 
             cacheDb.saveAuditStatus(
@@ -696,7 +751,7 @@ public class PdfGeometryAndSpreadEngine {
             String errMsg = e.getMessage() != null ? e.getMessage() : "PDF protegido ou ilegível off-line.";
             cacheDb.saveAuditStatus(
                 absPath, fileSize, mtime, 0,
-                "needs_ai", 0, 0, 1, 0, false, 0,
+                "needs_ai", 0, 0, 0, 0, false, 0,
                 "Falha na leitura off-line: " + errMsg
             );
             JSObject out = new JSObject();
@@ -750,6 +805,7 @@ public class PdfGeometryAndSpreadEngine {
             }
 
             if (spreadCount == 0) {
+                markPdfAuditStatus(srcFile.getAbsolutePath(), null, null, true);
                 JSObject noOp = new JSObject();
                 noOp.put("ok", true);
                 noOp.put("created", false);
@@ -795,6 +851,14 @@ public class PdfGeometryAndSpreadEngine {
             outDoc.save(outFile);
             int outputPages = outDoc.getNumberOfPages();
 
+            // Remove o original da fila "Págs. Duplas" sem tocar no arquivo original
+            markPdfAuditStatus(
+                srcFile.getAbsolutePath(),
+                null,
+                "Páginas duplas já separadas em: " + outFile.getName() + " (" + outputPages + " págs.).",
+                true
+            );
+
             JSObject out = new JSObject();
             out.put("ok", true);
             out.put("created", true);
@@ -809,7 +873,6 @@ public class PdfGeometryAndSpreadEngine {
             out.put("rightToLeft", rightToLeft);
             return out;
         } finally {
-            // Ordem crítica no PdfBox 2.0: fecha outDoc antes de srcDoc
             closeQuietly(outDoc);
             closeQuietly(srcDoc);
             restorePriority(prevPrio);
@@ -841,9 +904,6 @@ public class PdfGeometryAndSpreadEngine {
         return (effW / effH) >= ratioThreshold;
     }
 
-    /**
-     * Calcula os retângulos [visualLeft, visualRight] respeitando a rotação nativa da página PDF.
-     */
     private static PDRectangle[] computeVisualLeftRightRects(PDRectangle box, int rot, float overlap) {
         float llx = box.getLowerLeftX();
         float lly = box.getLowerLeftY();
@@ -873,7 +933,6 @@ public class PdfGeometryAndSpreadEngine {
             PDRectangle right = makeRect(llx, Math.max(lly, midY - pad), urx, ury);
             return new PDRectangle[] { left, right };
         }
-        // rot == 270
         float midY = lly + (h * 0.5f);
         float pad = h * overlap;
         PDRectangle left = makeRect(llx, Math.max(lly, midY - pad), urx, ury);
