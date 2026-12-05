@@ -26,7 +26,7 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
       },
       {
         name: 'Botão Estrela da IA (Assistente Global + Monitor Pulsante + Notificação Android)',
-        desc: 'Disponível na barra superior e no cabeçalho de Configurações e modais. Em repouso abre o Assistente IA global (Tradutor → PT-BR, Ajuda contextual e Manutenção). Quando há uma tarefa rodando em segundo plano (como Organizador IA, OCR off-line de PDF ou Leitura Integral de Livro no Notebook), a estrela pulsa e brilha (dourado na Instância Pro, verde na Free Tier, pulso lento em espera de cota/RPM ou ponto âmbar quando pausada) e uma notificação persistente do Android mantém o processo ativo mesmo com a tela apagada, permitindo Pausar, Retomar ou Parar tanto pela estrela quanto pela barra de notificações. Se ocorrer uma falha ou recarga do WebView em segundo plano, a estrela exibe um ponto vermelho discreto e o primeiro toque mostra o motivo exato antes de abrir o Assistente IA.'
+        desc: 'Disponível na barra superior e no cabeçalho de Configurações e modais. Em repouso abre o Assistente IA global (Tradutor → PT-BR, Ajuda contextual e Manutenção). Quando há uma tarefa rodando em segundo plano (Organizador IA, Auditoria/OCR off-line de PDF ou Leitura Integral de Livro no Notebook), a estrela pulsa e brilha (dourado na Instância Pro, verde na Free Tier, pulso lento em espera de cota/RPM ou ponto âmbar quando pausada) e uma notificação persistente do Android mantém o processo ativo mesmo com a tela apagada, permitindo Pausar, Retomar ou Parar tanto pela estrela quanto pela barra de notificações. Se ocorrer uma falha ou recarga do WebView em segundo plano, a estrela exibe um ponto vermelho discreto e o primeiro toque mostra o motivo exato antes de abrir o Assistente IA.'
       },
       {
         name: 'Menu de Três Pontos (⋮)',
@@ -124,41 +124,41 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
   },
   {
     id: 'library',
-    title: '5. Biblioteca (Estante, Leitor v6, OCR Off-line e Organizador IA)',
+    title: '5. Biblioteca (Estante, Leitor v6.1, OCR Off-line e Organizador)',
     category: 'Leitura',
-    summary: 'Gerenciador e leitor nativo em modo somente leitura para grandes acervos de livros no aparelho e cartão SD, com classificação Pessoal protegida, Sumário Completo e Marcações separadas no leitor, motor off-line de OCR/divisão temporária de PDFs, busca enriquecida FTS e backup local/nuvem.',
+    summary: 'Gerenciador e leitor nativo em modo somente leitura para grandes acervos de livros no aparelho e cartão SD, com gestos táteis (arrasto + pinça), modo Contínuo ou Paginado, texto selecionável/pesquisável em PDF (100% off-line), separador de páginas duplas, auditoria off-line de OCR com fila para IA, Sumário e Marcações separados e backup local/nuvem.',
     items: [
       {
-        name: 'Estante Limpa, Ações Rápidas e Leitor Integrado',
-        desc: 'Exibe seu acervo nos modos Estante (2 colunas), Grade de capas ou Lista compacta, com miniaturas carregadas sob demanda, botão flutuante para retomar o último livro aberto e botões rápidos de Pin (fixar no topo) e Estrela ★ (Favoritos) direto em cada obra. O leitor integrado suporta PDF (PdfRenderer nativo com zoom e modos Original, Sépia e Noturno) e EPUB (busca interna, fonte, espaçamento e alinhamento), sem alterar os arquivos originais.'
+        name: 'Estante Limpa, Ações Rápidas e Leitor Integrado com Gestos e Modo Contínuo (v6.1)',
+        desc: 'Exibe seu acervo nos modos Estante (2 colunas), Grade de capas ou Lista compacta, com miniaturas sob demanda, botão flutuante para retomar o último livro aberto e ações rápidas de Pin (fixar no topo) e Estrela ★ (Favoritos). No leitor integrado (PDF e EPUB), você pode alternar em Ajustes entre Modo Paginado (arrastando com 1 dedo para a esquerda/direita para avançar ou voltar) e Modo Contínuo vertical (rolando continuamente para baixo página após página ou capítulo após capítulo), além de usar pinça com 2 dedos na tela a qualquer momento para aproximar/afastar o zoom do PDF (70% a 250%) ou ajustar o tamanho da fonte no EPUB.'
+      },
+      {
+        name: 'PDF Selecionável e Pesquisável 100% Off-line (0 Tokens IA)',
+        desc: 'Cada página de PDF recebe uma camada transparente de texto alinhada sobre a imagem (extraída via PdfBox quando digital ou via ML Kit OCR local off-line quando escaneada), permitindo selecionar e copiar texto com o dedo diretamente sobre o PDF. O botão de Lupa no leitor de PDF pesquisa termos em todas as páginas indexadas, lista trechos de contexto e pinta destaques amarelos exatamente sobre a palavra encontrada (preservados inclusive nos filtros Sépia e Noturno). Para pesquisar em livros escaneados inteiros, basta tocar em "Indexar PDF inteiro (OCR off-line)" dentro da busca — roda em segundo plano com pausa/retomada e salva em cache SQLite local dedicado sem alterar o PDF original nem inflar backups.'
+      },
+      {
+        name: 'Separador de Páginas Duplas ("Livro Aberto") sem Alterar o Original',
+        desc: 'Dentro dos Ajustes do leitor de PDF (ou na aba "OCR & PDFs Off-line" do Organizador), o aplicativo identifica automaticamente PDFs escaneados como livro aberto (duas páginas lado a lado), separa cada folha dupla em duas páginas verticais na ordem correta (esquerda → direita ou direita → esquerda para hebraico) e salva um NOVO arquivo definitivo em Documents/EstudoBiblico/PDFs_Separados/ já cadastrado na Biblioteca herdando sua classificação Pessoal, preservando o PDF original 100% intacto.'
       },
       {
         name: 'Dois Painéis Separados no Leitor: Capítulos / Sumário e Marcações (v6)',
-        desc: 'Tanto em PDF quanto em EPUB, a barra do leitor traz dois botões adjacentes independentes: (1) Capítulos / Sumário — sincroniza automaticamente o sumário embutido do PDF (Outline) ou do EPUB, recebe também sumários gerados pela Leitura Integral do Notebook, destaca o capítulo atual, filtra por título e permite adicionar/remover divisões manualmente; (2) Marcações — painel separado para marcar páginas ou capítulos com cores (Estudo, Sermão, Dúvida, Citação), escrever anotações pessoais, filtrar por cor ou tipo (Minhas / Destaques IA) e saltar direto ao trecho marcado.'
+        desc: 'Tanto em PDF quanto em EPUB, a barra do leitor traz botões adjacentes independentes: (1) Capítulos / Sumário — sincroniza automaticamente o sumário embutido do PDF (Outline) ou do EPUB, recebe também sumários gerados pela Leitura Integral do Notebook, destaca o capítulo atual, filtra por título e permite adicionar/remover divisões manualmente; (2) Marcações — painel separado para marcar páginas ou capítulos com cores (Estudo, Sermão, Dúvida, Citação), escrever anotações pessoais, filtrar por cor ou tipo (Minhas / Destaques IA) e saltar direto ao trecho marcado.'
       },
       {
-        name: 'Motor Nativo de Texto Digital, OCR Local Off-line e Divisão Temporária de PDFs',
-        desc: 'O aplicativo possui motor nativo 100% off-line e somente leitura que extrai texto digital de PDFs em segundos (PdfBox-Android), aciona automaticamente reconhecimento óptico de texto off-line (ML Kit OCR v2 Latin) nas páginas escaneadas/imagem, lê o sumário nativo (Outline) e calcula o tamanho ideal para dividir livros extensos em partes temporárias na pasta de cache privada (apagadas automaticamente após o uso, mantendo o arquivo original intacto) com suporte a Pausar, Retomar e Parar inclusive com a tela desligada.'
+        name: 'Menu Suspenso de Navegação e Classificação Pessoal Protegida',
+        desc: 'Organiza o acervo em duas colunas por: Todos os livros, Favoritos ★, Pessoal (árvore hierárquica própria com grupos/subgrupos e alternância Subgrupos: Ocultos / Visíveis), Por título (A–Z), Por autor, Gênero, Assunto, Editora, Por ano, Pasta e Avaliações. A classificação Pessoal possui blindagem nativa no SQLite e nunca é alterada pela IA.'
       },
       {
-        name: 'Menu Suspenso de Navegação (Taxonomia v6)',
-        desc: 'Organiza o acervo em duas colunas por: Todos os livros, Favoritos ★ (apenas obras marcadas com estrela), Pessoal (árvore hierárquica própria com grupos/subgrupos e alternância global Subgrupos: Ocultos / Visíveis), Por título (índice A–Z e busca instantânea), Por autor, Gênero, Assunto, Editora, Por ano, Pasta e Avaliações.'
+        name: 'Organizador da Biblioteca — Modo 1: Metadados IA em Segundo Plano (Menu ⋮)',
+        desc: 'Acessível pelos três pontinhos (⋮) da Biblioteca. Organiza Título, Autor, Gênero, Assunto, Editora e Ano em ondas progressivas (págs. 1–2 → 3–4 → 5–7, parando antes assim que encontra os dados) com ritmo anti-429 e execução em segundo plano (inclusive com tela desligada). Separa o acervo em Faltam, Organizados, IA e Humano, exibindo etiquetas "IA", "Humano" e "Pendente" exclusivamente dentro dessa janela.'
       },
       {
-        name: 'Classificação Pessoal Protegida',
-        desc: 'Toda a sua árvore própria de grupos e subgrupos fica guardada em Pessoal, com criação, renomeação e exclusão exclusivas pelo usuário. A classificação Pessoal possui blindagem nativa no banco SQLite e nunca é alterada pela IA.'
-      },
-      {
-        name: 'Organizador IA em Segundo Plano com Tela Desligada e Ritmo Anti-429 (Menu ⋮)',
-        desc: 'Acessível pelos três pontinhos (⋮) da Biblioteca. Permite escolher o limite de livros por lote, o modelo e o teto de páginas (ondas 1–2 → 3–4 → 5–7, parando antes assim que encontra os dados). Roda em segundo plano contínuo (inclusive com a tela desligada via serviço nativo Android): você pode tocar em "Continuar em 2º plano", ler a Bíblia ou apagar a tela enquanto a estrela pulsa e a notificação acompanha o progresso com Pausar, Retomar e Parar.'
-      },
-      {
-        name: 'Revisão e Etiquetas Exclusivas (IA × Humano)',
-        desc: 'Dentro do Organizador IA, o acervo é separado em abas: Faltam, Organizados, IA e Humano, com busca e filtro pela classificação Pessoal. Somente dentro dessa janela cada livro exibe a etiqueta discreta "IA", "Humano" ou "Pendente", permitindo confirmar um resultado da IA com 1 toque (passando para Humano), editar manualmente, reanalisar ou abrir o documento para conferência.'
+        name: 'Organizador da Biblioteca — Modo 2: Auditoria OCR & PDFs Off-line + Fila "Enviar p/ IA"',
+        desc: 'Na mesma janela do Organizador, alterne no topo para "OCR & PDFs Off-line". Execute a Varredura Off-line (0 tokens IA) para descobrir quais PDFs já estão prontos (Digital OK / OCR Local OK), quais realmente precisam de OCR e quais têm páginas duplas — evitando perder tempo reprocessando arquivos que já têm texto selecionável. Aplique OCR Local Off-line em lote somente nos pendentes (com Pausar/Retomar/Parar). Quando o OCR off-line não conseguir ler páginas com texto visual (como grego politônico, hebraico com vogais ou digitalizações degradadas), o livro vai automaticamente para a aba "Enviar p/ IA", permitindo transcrever via visão da IA somente as páginas que falharam e salvá-las no índice local.'
       },
       {
         name: 'Backup no Celular (.eblib) e no Google Drive',
-        desc: 'Pelo menu ⋮ da Biblioteca você salva ou restaura o catálogo completo em arquivo .eblib no aparelho (Documents/EstudoBiblico/Backups). Em Configurações → Dados & Offline você também pode conectar seu Google Drive (escopo mínimo drive.file) para backup incremental automático na nuvem preservando livros, Pessoal, estrelas, pins, sumários, marcações pessoais, enriquecimento FTS e progresso de leitura.'
+        desc: 'Pelo menu ⋮ da Biblioteca você salva ou restaura o catálogo completo em arquivo .eblib no aparelho (Documents/EstudoBiblico/Backups). Em Configurações → Dados & Offline você também pode conectar seu Google Drive (escopo mínimo drive.file) para backup incremental automático na nuvem preservando livros, Pessoal, estrelas, pins, sumários, marcações pessoais, enriquecimento FTS e progresso de leitura (sem incluir o cache local de OCR para manter o backup leve).'
       }
     ]
   },
@@ -352,13 +352,13 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
   },
   {
     id: 'gemini_studio',
-    title: '13. IA (Chat de Pesquisa, Notebook v2.1 e Duas Instâncias)',
+    title: '13. IA (Chat de Pesquisa, Notebook v2.2 e Duas Instâncias)',
     category: 'Inteligência Artificial',
-    summary: 'Central de inteligência artificial com arquitetura de duas instâncias simultâneas (Instância Pro com créditos de US$ 10/mês + Instância Free Tier com failover automático), reunindo o Chat de pesquisa bíblica profunda (14 ferramentas) e o Notebook v2.1 com checkpoints retomáveis.',
+    summary: 'Central de inteligência artificial com arquitetura de duas instâncias simultâneas (Instância Pro com créditos GCP/Prepay + Instância Free Tier com failover automático), reunindo o Chat de pesquisa bíblica profunda (14 ferramentas) e o Notebook v2.2 com checkpoints retomáveis e blindagem contra sobrecarga.',
     items: [
       {
         name: 'Duas Instâncias Simultâneas (Pro + Free Tier com Failover Automático)',
-        desc: 'Permite cadastrar simultaneamente uma chave Pro (Projeto A com seus US$ 10/mês de crédito e teto local mensal de segurança) e uma chave Free Tier (Projeto B sem faturamento). Se a Instância Pro atingir o teto configurado ou esgotar créditos (402), o app alterna automaticamente para a Free Tier sem precisar reconfigurar.'
+        desc: 'Permite cadastrar simultaneamente uma chave Pro (Projeto A com seus créditos e teto local mensal de segurança) e uma chave Free Tier (Projeto B sem faturamento). Se a Instância Pro atingir o teto configurado ou retornar HTTP 402 (saldo pré-pago esgotado), o app alterna automaticamente para a Free Tier sem precisar reconfigurar.'
       },
       {
         name: 'Motores e Cascata Anti-429',
@@ -369,8 +369,8 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
         desc: 'Alterna entre Pesquisa (análise exegética autônoma consultando suas fontes em paralelo), Socrático (tutor indutivo que conduz por perguntas antes de liberar os comentários) e Documentário (roteiro histórico-geográfico integrando mapa, fotos aéreas de 1925 e cronologia mundial). Lê literalmente suas Bíblias (com Strong), Comentários, Dicionários, Pessoas, Cronologia, Referências Cruzadas, Estúdio Visual, Profecias Payne, Mapas/GPS, Fotos Aéreas 1925, Wikipedia aberta e consulta a sua Biblioteca local enriquecida (FTS, tags, escopo bíblico, profundidade, tradição e sumário) para indicar obras e capítulos exatos que você já possui no aparelho.'
       },
       {
-        name: 'Notebook v2.1 — Importação Off-line, Blocos Otimizados e Leitura Integral com Checkpoint',
-        desc: 'Cria múltiplos cadernos temáticos em IndexedDB com backup .json e exportação .md. Importa fontes em modo somente leitura de Texto/.txt/.md, Bíblia, Comentários, Dicionários e livros da Biblioteca em dois modos: (1) Trecho rápido (PDF extraído off-line via PdfBox + ML Kit OCR com 0 tokens ou capítulos EPUB); (2) Livro Inteiro — usa passagem única direta para obras compactas e blocos maiores calibrados (Free Tier e Pro) para obras longas, reduzindo drasticamente o número de requisições e o tempo de espera, com até 3 retentativas automáticas em oscilações de rede/cota, checkpoint atômico salvo no aparelho após o OCR e após cada parte, acompanhamento ao vivo na aba Fontes e gravação direta da fonte no caderno ao finalizar (além de alimentar Sumário, Metadados Enriquecidos FTS e Destaques IA na Biblioteca v6 sem tocar na classificação Pessoal). Se o Android encerrar o app ou você interromper no meio, basta tocar em "Retomar de onde parou" na aba Fontes sem refazer OCR nem perder as partes já concluídas.'
+        name: 'Notebook v2.2 — Importação Off-line, Blocos Otimizados, Checkpoint e Blindagem 503',
+        desc: 'Cria múltiplos cadernos temáticos em IndexedDB com backup .json e exportação .md. Importa fontes em modo somente leitura de Texto/.txt/.md, Bíblia, Comentários, Dicionários e livros da Biblioteca em dois modos: (1) Trecho rápido (PDF extraído off-line via PdfBox + ML Kit OCR com 0 tokens ou capítulos EPUB); (2) Livro Inteiro — usa passagem única direta para obras compactas e blocos maiores calibrados (Free Tier e Pro) para obras longas, com até 3 retentativas automáticas em oscilações de rede, limite 429 ou sobrecarga do servidor (HTTP 503 / high demand), checkpoint atômico salvo no aparelho após o OCR e após cada parte, acompanhamento ao vivo na aba Fontes e gravação direta da fonte no caderno ao finalizar (além de alimentar Sumário, Metadados Enriquecidos FTS e Destaques IA na Biblioteca v6 sem tocar na classificação Pessoal). Se o Android encerrar o app ou você interromper no meio, basta tocar em "Retomar de onde parou" na aba Fontes sem refazer OCR nem perder as partes já concluídas.'
       },
       {
         name: 'Notebook v2 — Citações Clicáveis, 9 Geradores do Estúdio e Podcast 2 Vozes (TTS)',
@@ -386,7 +386,7 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
     items: [
       {
         name: 'Estrela Pulsante, Tela Desligada (Foreground Service), Notificação e Detecção de Recarga',
-        desc: 'Sempre que houver tarefa rodando em segundo plano (Organizador IA da Biblioteca, extração/OCR off-line ou Leitura Integral de Livro no Notebook), a estrela na barra superior pulsa com brilho (dourado = Pro, verde = Free) ou exibe ponto âmbar quando pausada, e o Android exibe uma notificação persistente com barra de progresso mantendo o processo ativo mesmo com a tela apagada ou em outro aplicativo. Ao tocar em Pausar (na estrela ou na notificação), o aplicativo libera CPU e WakeLock imediatamente para poupar bateria até você tocar em Retomar. Caso ocorra falha de rede ou o Android recarregue o WebView em segundo plano, o controlador registra o motivo nos logs, guarda o resumo da última execução e exibe um ponto vermelho na estrela para avisar no retorno. Para leituras longas em segundo plano, recomenda-se deixar o app em Configurações do Android → Apps → Estudo Bíblico Digital → Bateria → Sem restrições.'
+        desc: 'Sempre que houver tarefa rodando em segundo plano (Organizador IA da Biblioteca, Auditoria/OCR off-line de PDFs ou Leitura Integral de Livro no Notebook), a estrela na barra superior pulsa com brilho (dourado = Pro, verde = Free) ou exibe ponto âmbar quando pausada, e o Android exibe uma notificação persistente com barra de progresso mantendo o processo ativo mesmo com a tela apagada ou em outro aplicativo. Ao tocar em Pausar (na estrela ou na notificação), o aplicativo libera CPU e WakeLock imediatamente para poupar bateria até você tocar em Retomar. Caso ocorra falha de rede ou o Android recarregue o WebView em segundo plano, o controlador registra o motivo nos logs, guarda o resumo da última execução e exibe um ponto vermelho na estrela para avisar no retorno. Para tarefas longas em segundo plano, recomenda-se deixar o app em Configurações do Android → Apps → Estudo Bíblico Digital → Bateria → Sem restrições.'
       },
       {
         name: 'Aba Traduzir (→ Português do Brasil)',
@@ -442,11 +442,11 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
       },
       {
         name: 'Aba IA (Instância Pro + Instância Free Tier)',
-        desc: 'Configura os dois slots de chave de API (Projeto A Pro com trava mensal de segurança em US$ e Projeto B Free Tier sem billing), escolhe o modo de prioridade (Pro → Free automático, Economia inteligente, Somente Pro ou Somente Free), ajusta o ritmo máximo de RPM em segundo plano, testa cada chave separadamente, acompanha o consumo diário por instância e limpa estudos salvos.'
+        desc: 'Configura os dois slots de chave de API (Projeto A Pro com trava mensal de segurança em US$ e Projeto B Free Tier sem billing), escolhe o modo de prioridade (Pro → Free automático, Economia inteligente, Somente Pro ou Somente Free), ajusta o ritmo máximo de RPM em segundo plano, testa cada chave separadamente exibindo o código HTTP e detalhe real em caso de falha (reativando a Pro automaticamente quando o teste passa), acompanha o consumo diário por instância e limpa estudos salvos.'
       },
       {
         name: 'Aba Dados & Offline (incl. Backup Incremental no Google Drive)',
-        desc: 'Conecta sua conta Google via OAuth 2.0 (escopo mínimo drive.file) para backup incremental por hash SHA-256 na pasta EstudoBiblicoDigital/ (Biblioteca v6 .eblib, Cadernos do Notebook, Traduções PT-BR e Preferências — nunca enviando chaves de API) e restauração com validação SQLite. Também mostra o espaço usado por pacotes geográficos e fotos aéreas de 1925 em cache offline, limpa históricos da Pesquisa Unificada e restaura a memória de telas.'
+        desc: 'Conecta sua conta Google via OAuth 2.0 (escopo mínimo drive.file) para backup incremental por hash SHA-256 na pasta EstudoBiblicoDigital/ (Biblioteca v6 .eblib, Cadernos do Notebook, Traduções PT-BR e Preferências — nunca enviando chaves de API nem o cache local de OCR) e restauração com validação SQLite. Também mostra o espaço usado por pacotes geográficos e fotos aéreas de 1925 em cache offline, limpa históricos da Pesquisa Unificada e restaura a memória de telas.'
       },
       {
         name: 'Aba Sistema',
