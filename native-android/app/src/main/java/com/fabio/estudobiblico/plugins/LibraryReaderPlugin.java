@@ -25,10 +25,10 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Plugin Capacitor da Biblioteca (v6.1.2: OCR Offline / PdfBox / Divisão Temporária +
+ * Plugin Capacitor da Biblioteca (v6.2: OCR Offline / PdfBox / Divisão Temporária +
  * Sumário Completo, Marcações Separadas, Enriquecimento FTS5/FTS4 +
- * Camada de Texto Selecionável/Pesquisável em PDF, Auditoria Off-line de OCR com
- * marcação persistente de falhas para IA e Separador de Páginas Duplas sem alterar originais).
+ * Camada de Texto Selecionável/Pesquisável em 2 Colunas, Auditoria Off-line de OCR/Orientação
+ * e Corretor de Orientação + Separador de Páginas Duplas sem alterar os originais).
  */
 @CapacitorPlugin(name = "LibraryReader")
 public class LibraryReaderPlugin extends Plugin {
@@ -744,8 +744,8 @@ public class LibraryReaderPlugin extends Plugin {
     }
 
     // =========================================================================
-    // FASE 6 (v6.1.2): TEXTO SELECIONÁVEL/PESQUISÁVEL EM PDF, AUDITORIA OFF-LINE
-    // E SEPARADOR DE PÁGINAS DUPLAS ("LIVRO ABERTO")
+    // FASE 6 (v6.2): TEXTO SELECIONÁVEL EM 2 COLUNAS, AUDITORIA OFF-LINE DE
+    // OCR/ORIENTAÇÃO E CORREÇÃO DE ORIENTAÇÃO + SEPARADOR DE PÁGINAS DUPLAS
     // =========================================================================
 
     @PluginMethod
@@ -874,6 +874,7 @@ public class LibraryReaderPlugin extends Plugin {
         final String ocrStatus = call.getString("ocrStatus", "");
         final String note = call.getString("note", "");
         final boolean clearSpread = Boolean.TRUE.equals(call.getBoolean("clearSpread", false));
+        final boolean clearRotation = Boolean.TRUE.equals(call.getBoolean("clearRotation", false));
 
         if (path == null || path.trim().isEmpty()) {
             call.reject("Informe o caminho do PDF para atualizar o status de auditoria.");
@@ -881,7 +882,7 @@ public class LibraryReaderPlugin extends Plugin {
         }
         runAsync(call, () -> {
             try {
-                call.resolve(pdfGeoEngine.markPdfAuditStatus(path, ocrStatus, note, clearSpread));
+                call.resolve(pdfGeoEngine.markPdfAuditStatus(path, ocrStatus, note, clearSpread, clearRotation));
             } catch (Exception e) {
                 call.reject(e.getMessage() != null ? e.getMessage() : "Falha ao atualizar status de auditoria do PDF.");
             }
@@ -951,6 +952,9 @@ public class LibraryReaderPlugin extends Plugin {
                 int totFail = stats.optInt("failedPages", 0);
                 boolean hasSpread = prevAudit.optBoolean("hasSpreadPages", false);
                 int spreadCnt = prevAudit.optInt("spreadPagesCount", 0);
+                boolean needsRot = prevAudit.optBoolean("needsRotation", false);
+                int rotCnt = prevAudit.optInt("rotatedPagesCount", 0);
+                boolean rotChecked = prevAudit.optBoolean("rotationChecked", false);
                 String nextStatus = totFail > 0 ? "needs_ai" : "ocr_cached";
                 String note = totFail > 0
                     ? ("OCR via IA salvo; ainda restam " + totFail + " página(s) com falha.")
@@ -958,7 +962,7 @@ public class LibraryReaderPlugin extends Plugin {
                 pdfTextCacheDb.saveAuditStatus(
                     abs, f.length(), mtime, totPages,
                     nextStatus, totDig, totOcr, totFail, stats.optInt("totalCachedPages", 0),
-                    hasSpread, spreadCnt, note
+                    hasSpread, spreadCnt, needsRot, rotCnt, rotChecked, note
                 );
             }
 
@@ -971,8 +975,48 @@ public class LibraryReaderPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void fixPdfOrientationAndSpreads(PluginCall call) {
+        final String path = call.getString("path", "");
+        final boolean fixOrientation = Boolean.TRUE.equals(call.getBoolean("fixOrientation", true));
+        final boolean splitDoublePages = Boolean.TRUE.equals(call.getBoolean("splitDoublePages", true));
+        final double minAspectRatio = call.getDouble("minAspectRatio", 1.18d);
+        final boolean rightToLeft = Boolean.TRUE.equals(call.getBoolean("rightToLeft", false));
+        final double overlapPct = call.getDouble("overlapPct", 0.01d);
+        final String customOutputDir = call.getString("outputDir", "");
+        final boolean registerInCatalog = Boolean.TRUE.equals(call.getBoolean("registerInCatalog", true));
+        final String categoryPath = call.getString("categoryPath", "");
+
+        if (path == null || path.trim().isEmpty()) {
+            call.reject("Informe o caminho do PDF para corrigir orientação/páginas duplas.");
+            return;
+        }
+
+        runAsync(call, () -> {
+            try {
+                JSObject res = pdfGeoEngine.fixOrientationAndSplitPdf(
+                    path, fixOrientation, splitDoublePages, minAspectRatio, rightToLeft, overlapPct, customOutputDir
+                );
+                if (registerInCatalog && res.optBoolean("created", false)) {
+                    String outPath = res.optString("outputPath", "");
+                    if (!outPath.isEmpty()) {
+                        File outFile = new File(outPath);
+                        if (outFile.exists() && outFile.isFile()) {
+                            JSObject reg = registerBookFileInCatalog(outFile, categoryPath);
+                            res.put("registeredBook", reg);
+                        }
+                    }
+                }
+                call.resolve(res);
+            } catch (Exception e) {
+                call.reject(e.getMessage() != null ? e.getMessage() : "Falha ao corrigir orientação/páginas duplas do PDF.");
+            }
+        });
+    }
+
+    @PluginMethod
     public void splitDoublePagesToNewPdf(PluginCall call) {
         final String path = call.getString("path", "");
+        final boolean fixOrientation = Boolean.TRUE.equals(call.getBoolean("fixOrientation", true));
         final double minAspectRatio = call.getDouble("minAspectRatio", 1.18d);
         final boolean rightToLeft = Boolean.TRUE.equals(call.getBoolean("rightToLeft", false));
         final double overlapPct = call.getDouble("overlapPct", 0.01d);
@@ -987,8 +1031,8 @@ public class LibraryReaderPlugin extends Plugin {
 
         runAsync(call, () -> {
             try {
-                JSObject res = pdfGeoEngine.splitDoublePagesToNewPdf(
-                    path, minAspectRatio, rightToLeft, overlapPct, customOutputDir
+                JSObject res = pdfGeoEngine.fixOrientationAndSplitPdf(
+                    path, fixOrientation, true, minAspectRatio, rightToLeft, overlapPct, customOutputDir
                 );
                 if (registerInCatalog && res.optBoolean("created", false)) {
                     String outPath = res.optString("outputPath", "");
