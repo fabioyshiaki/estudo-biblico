@@ -1,8 +1,11 @@
 /**
- * Perfilador Híbrido de Módulos (somente leitura SQLite).
- * Inspeciona amostras leves de Bíblias (.bbl.mybible) e Dicionários (.dct.mybible e internos)
- * para detectar idioma real do texto, perfil da obra (incl. Gramática), escopo,
- * idiomas originais embutidos e sistemas de catalogação.
+ * Perfilador Híbrido de Módulos (somente leitura SQLite — v3).
+ * Inspeciona amostras leves de Bíblias (.bbl.mybible), Comentários (.cmt.mybible) e
+ * Dicionários (.dct.mybible e internos) para detectar idioma real do texto, perfil da obra,
+ * escopo canônico, idiomas originais embutidos, sistemas de catalogação e os novos recursos
+ * embutidos (Transliteração, Lema/Raiz, Glosa, Notas de Rodapé, Referências Cruzadas,
+ * Aparato/Variantes, Vogais/Cantilação, Sintaxe/Cláusulas, Títulos/Perícopes, Palavras de
+ * Jesus, Multi-versão e Imagens/Tabelas).
  */
 
 import { nativeBridge } from '../bridge/native-bridge.js';
@@ -13,11 +16,13 @@ import {
   inferQuickProfile,
   normalizeLangCode,
   hasScannedProfile,
+  hasLatestFeatureScan,
   saveAutoModuleProfile
 } from '../core/module-capabilities.js';
 
 const RE_GREEK = /[\u0370-\u03FF\u1F00-\u1FFF]/;
 const RE_HEBREW = /[\u0590-\u05FF\uFB1D-\uFB4F]/;
+const RE_HEBREW_NIQQUD_CANT = /[\u0591-\u05C7]/;
 const RE_SYRIAC = /[\u0700-\u074F]/;
 
 const RE_PT_WORDS = /\b(nao|não|para|com|que|uma|seu|sua|seus|suas|tambem|também|porque|sobre|entre|pelo|pela|como|mais|quando|onde|esta|este|isso|sao|são|definicao|definição|referencia|referência|senhor|deus)\b/gi;
@@ -30,6 +35,18 @@ const RE_INTERNAL_CHAPTER_KEY = /^[A-Z0-9À-ÿ]{2,18}_\d{1,3}$/;
 // Marcadores de Bíblias de análise sintática / gramatical (ex.: AT hebraico ASo, OpenText.org)
 const RE_GRAMMAR_BHC = /<div\s+class=['"]bhc['"]\s*>|<pfunction\b|<ckind\b|<ptyp\b/i;
 const RE_GRAMMAR_OPENTEXT = /<cl\b[^>]*>\s*<div\b[^>]*class=['"][^'"]*\bc\b|(?:<wg\b[^>]*>\s*)?<div\b[^>]*class=['"][^'"]*\b(?:d|p)\b[\s\S]*?<div\b[^>]*class=['"][^'"]*\bw\b/i;
+
+// Marcadores de recursos embutidos em Bíblias, Comentários e Dicionários MySword
+const RE_TRANSLIT_MARKUP = /<(?:T|TR|WTN|TRANSLIT)(?:\s+[^>]*)?>[\s\S]*?(?:<\/?(?:T|TR|WTN|TRANSLIT)>)|data-translit=|class=["'][^"']*il-translit/i;
+const RE_TRANSLIT_META = /\b(translit|transliterad|fonetic|phonetic)\b|\(tn\)|\(tr\)/i;
+const RE_TRANSLIT_DICT_TEXT = /\b(translit(?:era[cç][aã]o|eration)?|pron[uú]ncia|pronunciation|phonetic|fon[eé]tica)\b/i;
+const RE_FOOTNOTE_MARKUP = /<RF(?:\s+[^>]*)?>[\s\S]*?(?:<Rf>|<\/RF>)|<FN\b[^>]*>|<BOX>[\s\S]*?<\/?box>|class=["'][^"']*footnote/i;
+const RE_XREF_MARKUP = /<RX\b[^>]*>|<CR\b[^>]*>|href=["']#b\d+/i;
+const RE_HEADINGS_MARKUP = /<TS\d?(?:\s+[^>]*)?>[\s\S]*?(?:<Ts>|<\/TS\d?>)/i;
+const RE_RED_LETTER_MARKUP = /<FR>[\s\S]*?(?:<Fr>|<\/FR>)/i;
+const RE_MEDIA_MARKUP = /<img\b|<table\b|<svg\b/i;
+const RE_APPARATUS_MARKUP = /<(?:VAR|APP|AV)\b[^>]*>|class=["'][^"']*(?:apparatus|variant)/i;
+const RE_MULTIVERSION_BODY = /(?:<b>|<strong>)\s*[A-Z0-9]{2,10}\s*[:\-–]\s*(?:<\/b>|<\/strong>)[\s\S]{10,450}(?:<b>|<strong>)\s*[A-Z0-9]{2,10}\s*[:\-–]\s*(?:<\/b>|<\/strong>)/;
 
 function extractRows(res) {
   if (Array.isArray(res)) return res;
@@ -114,7 +131,7 @@ async function listTableNamesSafe(modulePath) {
 }
 
 // ============================================================================
-// PERFILADOR DE BÍBLIAS (.bbl.mybible)
+// 1. PERFILADOR DE BÍBLIAS (.bbl.mybible)
 // ============================================================================
 
 async function sampleBibleRawRows(mod) {
@@ -192,7 +209,7 @@ export async function profileBibleModule(mod) {
 
   const rows = sampled.rows || [];
   const rawBlob = rows.map((r) => String(getFieldCI(r, 'scripture') || '')).join('\n');
-  const metaHay = `${mod.abbr || ''} ${mod.title || ''} ${mod.fileName || ''} ${details ? String(getFieldCI(details, 'title') || '') : ''}`;
+  const metaHay = `${mod.abbr || ''} ${mod.title || ''} ${mod.fileName || ''} ${details ? String(getFieldCI(details, 'title') || '') : ''} ${details ? String(getFieldCI(details, 'description') || '') : ''}`;
   const features = new Set();
 
   const isGrammarSyntax =
@@ -261,6 +278,66 @@ export async function profileBibleModule(mod) {
   if (RE_SYRIAC.test(rawBlob) || /\b(peshitta|syriac|siriaco)\b/i.test(metaHay)) features.add('syriac');
   if (/\b(aramaic|aramaico|targum)\b/i.test(metaHay)) features.add('aramaic');
 
+  // Novos recursos embutidos (v3)
+  if (
+    isTotht ||
+    RE_TRANSLIT_MARKUP.test(rawBlob) ||
+    RE_TRANSLIT_META.test(metaHay) ||
+    (isSupInterlinear && /[A-Za-z][ˈ’'ʾʿāēīōūăĕŏḥṭṣš]/i.test(rawBlob))
+  ) {
+    features.add('translit');
+  }
+  if (
+    isTotht ||
+    isShebanqLike ||
+    /<WL[^>]+>|data-lemma=|class=["'][^"']*il-lemma/i.test(rawBlob)
+  ) {
+    features.add('lemma');
+  }
+  if (
+    isTotht ||
+    isShebanqLike ||
+    isQInterlinear ||
+    isSupInterlinear ||
+    /data-gloss=|class=["'][^"']*il-gloss/i.test(rawBlob)
+  ) {
+    features.add('gloss');
+  }
+  if (RE_FOOTNOTE_MARKUP.test(rawBlob)) {
+    features.add('footnotes');
+  }
+  if (RE_XREF_MARKUP.test(rawBlob)) {
+    features.add('xrefs');
+  }
+  if (
+    RE_APPARATUS_MARKUP.test(rawBlob) ||
+    /\b(ucrt|apparatus|aparato|critico|critical|variantes?)\b/i.test(metaHay) ||
+    (/(?:𝔓|\bP\d{1,3}\b)/.test(rawBlob) && /\b(NA2[78]|UBS[45]|TR|Byz|WH|LXX)\b/.test(rawBlob))
+  ) {
+    features.add('apparatus');
+  }
+  if (RE_HEBREW.test(rawBlob) && RE_HEBREW_NIQQUD_CANT.test(rawBlob)) {
+    features.add('cantillation');
+  }
+  if (isGrammarSyntax || /shb-clause|data-syntax=|class=["'][^"']*clause/i.test(rawBlob)) {
+    features.add('syntax');
+  }
+  if (RE_HEADINGS_MARKUP.test(rawBlob)) {
+    features.add('headings');
+  }
+  if (RE_RED_LETTER_MARKUP.test(rawBlob)) {
+    features.add('red_letter');
+  }
+  if (
+    RE_MULTIVERSION_BODY.test(rawBlob) ||
+    /\b(\d+\s*(?:vers[oõ]es|almeidas?|cat[oó]licas?|tradu[cç][oõ]es|kj|fiel)|multi[\s_-]*vers|paralel[oa])\b/i.test(metaHay)
+  ) {
+    features.add('multiversion');
+  }
+  if (RE_MEDIA_MARKUP.test(rawBlob)) {
+    features.add('media');
+  }
+
   // Perfil da obra da Bíblia (Gramática tem prioridade para módulos sintáticos como ASo e OpenText)
   let profile = 'bible_text';
   if (isGrammarSyntax) {
@@ -304,7 +381,133 @@ export async function profileBibleModule(mod) {
 }
 
 // ============================================================================
-// PERFILADOR DE DICIONÁRIOS (.dct.mybible e internos)
+// 2. PERFILADOR DE COMENTÁRIOS (.cmt.mybible)
+// ============================================================================
+
+async function sampleCommentaryRows(modulePath) {
+  const tables = await listTableNamesSafe(modulePath);
+  const tableName = tables.includes('commentary')
+    ? 'commentary'
+    : (tables.includes('comments') ? 'comments' : '');
+  if (!tableName) {
+    return { rows: [], minBook: 0, maxBook: 0, hasBookIntro: false };
+  }
+
+  let minBook = 0;
+  let maxBook = 0;
+  let hasBookIntro = false;
+  let rows = [];
+
+  try {
+    const rangeRes = await nativeBridge.queryModule(
+      modulePath,
+      `SELECT MIN(Book) AS minb, MAX(Book) AS maxb, SUM(CASE WHEN Chapter = 0 THEN 1 ELSE 0 END) AS intros FROM ${tableName} WHERE Book > 0`,
+      []
+    );
+    const r0 = extractRows(rangeRes)[0];
+    if (r0) {
+      minBook = Number(getFieldCI(r0, 'minb')) || 0;
+      maxBook = Number(getFieldCI(r0, 'maxb')) || 0;
+      hasBookIntro = (Number(getFieldCI(r0, 'intros')) || 0) > 0;
+    }
+
+    const sampleRes = await nativeBridge.queryModule(
+      modulePath,
+      `SELECT Book, Chapter, FromVerse, ToVerse, Data FROM ${tableName} WHERE LENGTH(Data) > 30 LIMIT 14`,
+      []
+    );
+    rows = extractRows(sampleRes);
+    if (!rows.length) {
+      const fbRes = await nativeBridge.queryModule(
+        modulePath,
+        `SELECT Book, Chapter, FromVerse, ToVerse, Data FROM ${tableName} LIMIT 10`,
+        []
+      );
+      rows = extractRows(fbRes);
+    }
+  } catch (err) {
+    return { rows: [], minBook, maxBook, hasBookIntro };
+  }
+
+  return { rows, minBook, maxBook, hasBookIntro };
+}
+
+export async function profileCommentaryModule(mod) {
+  const quick = inferQuickProfile(mod);
+  const path = mod && mod.path;
+  if (!path) return quick;
+
+  const [details, sampled] = await Promise.all([
+    readDetailsRowSafe(path),
+    sampleCommentaryRows(path)
+  ]);
+
+  const rows = sampled.rows || [];
+  const rawBlob = rows.map((r) => String(getFieldCI(r, 'data') || '').slice(0, 900)).join('\n');
+  const metaHay = [
+    mod.abbr || '',
+    mod.title || '',
+    mod.fileName || '',
+    mod.description || '',
+    details ? String(getFieldCI(details, 'title') || '') : '',
+    details ? String(getFieldCI(details, 'description') || '') : ''
+  ].join(' ');
+
+  const features = new Set();
+  if (RE_HEBREW.test(rawBlob)) features.add('hebrew');
+  if (RE_GREEK.test(rawBlob)) features.add('greek');
+  if (/\b(aramaic|aramaico)\b/i.test(metaHay)) features.add('aramaic');
+  if (RE_SYRIAC.test(rawBlob) || /\b(syriac|siriaco|peshitta)\b/i.test(metaHay)) features.add('syriac');
+  if (RE_TRANSLIT_MARKUP.test(rawBlob) || RE_TRANSLIT_DICT_TEXT.test(rawBlob)) features.add('translit');
+  if (/<W[HG]\s*0*\d+|\b[HG]\d{3,4}\b/i.test(rawBlob)) features.add('strong');
+  if (RE_XREF_MARKUP.test(rawBlob) || /\b(?:Gn|Ex|Êx|Sl|Is|Mt|Mc|Lc|Jo|At|Rm|1Co|Ap|Gen|Matt|Rom)\s*\.?\s*\d{1,3}:\d{1,3}/i.test(rawBlob)) {
+    features.add('xrefs');
+  }
+  if (sampled.hasBookIntro) features.add('book_intro');
+  if (RE_APPARATUS_MARKUP.test(rawBlob) || /\b(manuscrito|manuscript|variante|texto critico|NA2[78]|UBS[45]|LXX)\b/i.test(rawBlob)) {
+    features.add('apparatus');
+  }
+  if (RE_MEDIA_MARKUP.test(rawBlob)) features.add('media');
+
+  let scope = quick.scope || 'at_nt';
+  if (sampled.minBook > 0 && sampled.maxBook > 0) {
+    if (sampled.minBook <= 39 && sampled.maxBook >= 40) scope = 'at_nt';
+    else if (sampled.maxBook <= 39) scope = 'at';
+    else if (sampled.minBook >= 40) scope = 'nt';
+  }
+
+  const detLang = details ? String(getFieldCI(details, 'language') || '') : '';
+  const fallbackLang = normalizeLangCode(detLang || mod.language, metaHay);
+  const language = detectLanguageFromText(rawBlob, fallbackLang);
+
+  let profile = quick.profile || 'commentary';
+  if (profile === 'commentary' && (features.has('greek') || features.has('hebrew') || features.has('apparatus'))) {
+    profile = 'exegetical';
+  }
+
+  const samples = rows.slice(0, 5).map((r) => {
+    const b = Number(getFieldCI(r, 'book')) || 0;
+    const c = Number(getFieldCI(r, 'chapter')) || 0;
+    const v1 = Number(getFieldCI(r, 'fromverse')) || 0;
+    const plain = stripTagsToPlain(getFieldCI(r, 'data') || '');
+    const shortPlain = plain.length > 96 ? `${plain.slice(0, 94).trim()}…` : plain;
+    const refLbl = c === 0 ? `Livro ${b} (Intro)` : `Livro ${b} ${c}:${v1 || 1}`;
+    return `${refLbl} — ${shortPlain}`;
+  });
+
+  return {
+    kind: 'commentary',
+    path,
+    language,
+    profile,
+    scope,
+    features: Array.from(features),
+    samples
+  };
+}
+
+// ============================================================================
+// 3. PERFILADOR DE DICIONÁRIOS (.dct.mybible e internos)
 // ============================================================================
 
 async function sampleDictionaryRows(modulePath) {
@@ -352,7 +555,6 @@ function classifyDictionaryWordKey(word, { metaHay = '', dataBlob = '', contentL
   const w = String(word || '').trim();
   if (!w) return '';
 
-  // Ignora chaves de capítulos/suplementos internos como TOBIAS_1, JUDITE_3
   if (RE_INTERNAL_CHAPTER_KEY.test(w)) return '';
 
   if (/^[HG]0*\d+[a-z]?$/i.test(w)) return 'strong';
@@ -361,7 +563,6 @@ function classifyDictionaryWordKey(word, { metaHay = '', dataBlob = '', contentL
   if (/^(?:TWOT)\s*\d+/i.test(w)) return 'twot';
   if (/^(?:BDB)\s*\d+/i.test(w)) return 'bdb';
 
-  // Morfologia Grega ou Hebraica -> unificada em 'morph'
   if (
     /^(?:V|N|A|P|R|D|T|C|I|X)-[A-Z0-9-]{2,12}$/.test(w) ||
     /^(?:V|N|A|P|R|D|T)\.[A-Z0-9.]{2,12}$/.test(w) ||
@@ -370,12 +571,10 @@ function classifyDictionaryWordKey(word, { metaHay = '', dataBlob = '', contentL
     return 'morph';
   }
 
-  // Idioma do lema (Unicode)
   if (RE_SYRIAC.test(w)) return 'syriac';
   if (RE_HEBREW.test(w)) return 'hebrew';
   if (RE_GREEK.test(w)) return 'greek';
 
-  // Domínio decimal (Louw-Nida ou TWOT/BDB)
   if (/^\d{1,4}\.\d{1,3}[a-z]?$/i.test(w)) {
     if (/\blouw|nida\b/i.test(metaHay)) return 'louw_nida';
     if (/\btwot\b/i.test(metaHay) || /\btwot\b/i.test(dataBlob)) return 'twot';
@@ -383,7 +582,6 @@ function classifyDictionaryWordKey(word, { metaHay = '', dataBlob = '', contentL
     return 'louw_nida';
   }
 
-  // Números inteiros puros (ex.: TWOT 1, 2, 3...)
   if (/^\d{1,5}[a-z]?$/i.test(w)) {
     if (/\btwot\b/i.test(metaHay) || /N[úu]mero TWOT|TWOT derivado/i.test(dataBlob)) return 'twot';
     if (/\bbdb\b/i.test(metaHay)) return 'bdb';
@@ -392,7 +590,6 @@ function classifyDictionaryWordKey(word, { metaHay = '', dataBlob = '', contentL
     return '';
   }
 
-  // Palavras em alfabeto latino: omite PT-BR quando o texto principal já é Português
   if (/[A-Za-zÀ-ÿ]{2,}/.test(w)) {
     if (contentLang === 'pt') return '';
     if (contentLang === 'en') return 'word_en';
@@ -415,7 +612,7 @@ export async function profileDictionaryModule(mod) {
   ]);
 
   const rows = sampled.rows || [];
-  const dataBlob = rows.slice(0, 16).map((r) => r.data.slice(0, 500)).join('\n');
+  const dataBlob = rows.slice(0, 16).map((r) => r.data.slice(0, 600)).join('\n');
   const metaHay = [
     mod.abbr || '',
     mod.title || '',
@@ -449,18 +646,20 @@ export async function profileDictionaryModule(mod) {
     }
   }
 
-  // Detecta idioma do lema original associado a léxicos Strong/TWOT/BDB/Louw-Nida
   if (strongHebCount >= 2 || keys.has('twot') || keys.has('bdb')) keys.add('hebrew');
   if (strongGrkCount >= 2 || keys.has('louw_nida')) keys.add('greek');
   if (/\b(aramaic|aramaico)\b/i.test(metaHay)) keys.add('aramaic');
   if (/\b(syriac|siriaco|peshitta)\b/i.test(metaHay) || RE_SYRIAC.test(dataBlob)) keys.add('syriac');
 
-  // Se o idioma principal já é Português, não duplica PT-BR nas chaves
+  // Recursos embutidos nos verbetes de dicionário (v3)
+  if (RE_TRANSLIT_MARKUP.test(dataBlob) || RE_TRANSLIT_DICT_TEXT.test(dataBlob)) keys.add('translit');
+  if (RE_XREF_MARKUP.test(dataBlob)) keys.add('xrefs');
+  if (RE_MEDIA_MARKUP.test(dataBlob)) keys.add('media');
+
   if (language === 'pt') {
     keys.delete('word_pt');
   }
 
-  // Enquadra nos 5 perfis oficiais (inclusive dicionários internos e ilustrados)
   const hasVerseTable = tables.includes('verse');
   let profile = 'bible_dict';
 
@@ -501,15 +700,16 @@ export async function profileDictionaryModule(mod) {
 }
 
 /**
- * Busca 5 amostras reais sob demanda de qualquer módulo (para conferência no editor manual).
+ * Busca 5 amostras reais sob demanda de qualquer módulo (Bíblia, Comentário ou Dicionário).
  */
 export async function fetchModuleQuickSamples(mod) {
   if (!mod || !mod.path) return [];
   try {
     const isDict = mod.resourceKind === 'dictionary' || Boolean(mod.isInternalDictionary);
+    const isCmt = mod.resourceKind === 'commentary';
     const profiled = isDict
       ? await profileDictionaryModule(mod)
-      : await profileBibleModule(mod);
+      : (isCmt ? await profileCommentaryModule(mod) : await profileBibleModule(mod));
     return Array.isArray(profiled && profiled.samples) ? profiled.samples.slice(0, 5) : [];
   } catch (err) {
     appLogger.warn('MOD_PROFILER', `Falha ao ler amostra de ${mod.fileName || mod.path}`, err);
@@ -518,19 +718,27 @@ export async function fetchModuleQuickSamples(mod) {
 }
 
 /**
- * Executa o escaneamento em lote de uma lista de Bíblias e/ou Dicionários com progresso e cancelamento.
+ * Executa o escaneamento em lote de Bíblias, Comentários e/ou Dicionários com progresso e cancelamento.
  * Nunca sobrescreve marcações manuais salvas pelo usuário.
+ * Quando `includeLegacySchema = true`, reescaneia também módulos já verificados antes da v3
+ * para detectar Transliteração e os novos recursos embutidos.
  */
 export async function scanModulesCapabilities(modules, {
   onlyUnscanned = true,
+  includeLegacySchema = false,
   concurrency = 3,
   signal = null,
   onProgress = null
 } = {}) {
   const all = Array.isArray(modules) ? modules.filter((m) => m && m.path) : [];
-  const queue = onlyUnscanned
-    ? all.filter((m) => !hasScannedProfile(m.path))
-    : all.slice();
+  let queue;
+  if (!onlyUnscanned) {
+    queue = all.slice();
+  } else if (includeLegacySchema) {
+    queue = all.filter((m) => !hasLatestFeatureScan(m.path));
+  } else {
+    queue = all.filter((m) => !hasScannedProfile(m.path));
+  }
 
   const total = queue.length;
   let done = 0;
@@ -554,9 +762,10 @@ export async function scanModulesCapabilities(modules, {
       const label = mod.abbr || mod.title || mod.fileName || '';
       try {
         const isDict = mod.resourceKind === 'dictionary' || Boolean(mod.isInternalDictionary);
+        const isCmt = mod.resourceKind === 'commentary';
         const detected = isDict
           ? await profileDictionaryModule(mod)
-          : await profileBibleModule(mod);
+          : (isCmt ? await profileCommentaryModule(mod) : await profileBibleModule(mod));
         if (signal && signal.aborted) return;
         if (detected) {
           saveAutoModuleProfile(mod.path, detected, { forceOverwriteManual: false });
@@ -581,3 +790,5 @@ export async function scanModulesCapabilities(modules, {
   await Promise.all(Array.from({ length: workerCount }, () => worker()));
   return { total, done, updated };
 }
+
+// FIM module-profiler.js
