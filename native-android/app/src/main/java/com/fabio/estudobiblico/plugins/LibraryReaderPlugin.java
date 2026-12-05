@@ -25,10 +25,10 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Plugin Capacitor da Biblioteca (v6.1: OCR Offline / PdfBox / Divisão Temporária +
+ * Plugin Capacitor da Biblioteca (v6.1.2: OCR Offline / PdfBox / Divisão Temporária +
  * Sumário Completo, Marcações Separadas, Enriquecimento FTS5/FTS4 +
- * Camada de Texto Selecionável/Pesquisável em PDF, Auditoria Off-line de OCR e
- * Separador de Páginas Duplas ("livro aberto") sem alterar os arquivos originais).
+ * Camada de Texto Selecionável/Pesquisável em PDF, Auditoria Off-line de OCR com
+ * marcação persistente de falhas para IA e Separador de Páginas Duplas sem alterar originais).
  */
 @CapacitorPlugin(name = "LibraryReader")
 public class LibraryReaderPlugin extends Plugin {
@@ -744,7 +744,7 @@ public class LibraryReaderPlugin extends Plugin {
     }
 
     // =========================================================================
-    // FASE 6 (v6.1): TEXTO SELECIONÁVEL/PESQUISÁVEL EM PDF, AUDITORIA OFF-LINE
+    // FASE 6 (v6.1.2): TEXTO SELECIONÁVEL/PESQUISÁVEL EM PDF, AUDITORIA OFF-LINE
     // E SEPARADOR DE PÁGINAS DUPLAS ("LIVRO ABERTO")
     // =========================================================================
 
@@ -864,6 +864,26 @@ public class LibraryReaderPlugin extends Plugin {
                 call.resolve(pdfGeoEngine.auditPdfOffline(path, forceRefresh));
             } catch (Exception e) {
                 call.reject(e.getMessage() != null ? e.getMessage() : "Falha na auditoria off-line do PDF.");
+            }
+        });
+    }
+
+    @PluginMethod
+    public void markPdfAuditStatus(PluginCall call) {
+        final String path = call.getString("path", "");
+        final String ocrStatus = call.getString("ocrStatus", "");
+        final String note = call.getString("note", "");
+        final boolean clearSpread = Boolean.TRUE.equals(call.getBoolean("clearSpread", false));
+
+        if (path == null || path.trim().isEmpty()) {
+            call.reject("Informe o caminho do PDF para atualizar o status de auditoria.");
+            return;
+        }
+        runAsync(call, () -> {
+            try {
+                call.resolve(pdfGeoEngine.markPdfAuditStatus(path, ocrStatus, note, clearSpread));
+            } catch (Exception e) {
+                call.reject(e.getMessage() != null ? e.getMessage() : "Falha ao atualizar status de auditoria do PDF.");
             }
         });
     }
