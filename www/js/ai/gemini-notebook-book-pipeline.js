@@ -1,16 +1,16 @@
 /**
- * Pipeline de Leitura Integral de Livros por Partes (Map-Reduce Cumulativo + Checkpoint) — Notebook v2.1.
+ * Pipeline de Leitura Integral de Livros por Partes (Map-Reduce Cumulativo + Checkpoint) — Notebook v2.2.
+ * - Delega constantes, prompts, divisão de blocos e regras de erro para `gemini-notebook-book-helpers.js`.
  * - PDF: usa PdfOfflineOcrEngine (texto digital + OCR local off-line) sem alterar o arquivo original.
  * - EPUB: extrai texto limpo de todos os capítulos localmente (0 tokens na extração).
  * - Otimização custo-benefício:
  *   • Obras curtas/médias (<= 85k chars Free / <= 125k Pro): passagem única direta (1 chamada só).
- *   • Obras longas: blocos calibrados (75k chars na Free Tier / 110k chars na Pro), reduzindo
- *     ~60% a 70% das chamadas e pausas de ritmo sem ultrapassar limites de TPM/timeout.
+ *   • Obras longas: blocos calibrados (75k chars na Free Tier / 110k chars na Pro).
  * - Blindagem contra perda em 2º plano:
- *   • Salva checkpoint atômico no IndexedDB após extração/OCR e após cada parte Map concluída.
- *   • Retentativa automática (até 3x) com backoff seguro em quedas de rede ou 429/503 em 2º plano.
- *   • Grava a fonte diretamente no caderno ao concluir (mesmo se a aba Notebook não estiver aberta).
- *   • Grava Sumário completo + Metadados Enriquecidos na Biblioteca v6 sem nunca alterar Pessoal.
+ *   • Checkpoint atômico no IndexedDB após extração/OCR e após cada parte Map concluída.
+ *   • Retentativa automática (até 3 retentativas com backoff + `retryAfterSec`) em quedas de rede,
+ *     429 e 503 / High Demand, sem repetir erros definitivos como HTTP 402.
+ *   • Grava a fonte diretamente no caderno ao concluir e enriquece a Biblioteca v6 sem alterar Pessoal.
  */
 
 import { eventBus, EVENTS } from '../core/events.js';
@@ -31,6 +31,26 @@ import {
   pruneExpiredBookJobs
 } from './gemini-notebook-job-store.js';
 import {
+  MAP_MAX_OUTPUT_TOKENS,
+  REDUCE_MAX_OUTPUT_TOKENS,
+  MAX_SOURCE_DIGEST_CHARS,
+  MAX_RETRIES_PER_STEP,
+  RETRY_DELAYS_MS,
+  MAP_SYSTEM_PROMPT,
+  REDUCE_SYSTEM_PROMPT,
+  SINGLE_PASS_SYSTEM_PROMPT,
+  stripHtmlPlain,
+  parseJsonSafe,
+  buildBlockDescriptor,
+  splitUnitsIntoMapBlocks,
+  getBlockTargetCharsForInstance,
+  getSinglePassLimitForInstance,
+  isRetryableBackgroundError,
+  formatFriendlyError,
+  sanitizeBookForCheckpoint,
+  notifyNotebookSourceAdded
+} from './gemini-notebook-book-helpers.js';
+import {
   openEpubBook,
   loadEpubChapter,
   updateLibraryBookMeta
@@ -46,248 +66,6 @@ import {
   saveBookEnrichment,
   saveBookBookmark
 } from '../formats/library-study-service.js';
-
-const MAP_BLOCK_CHARS_FREE = 75000;
-const MAP_BLOCK_CHARS_PRO = 110000;
-const SINGLE_PASS_MAX_CHARS_FREE = 85000;
-const SINGLE_PASS_MAX_CHARS_PRO = 125000;
-const MAP_MAX_OUTPUT_TOKENS = 4096;
-const REDUCE_MAX_OUTPUT_TOKENS = 4096;
-const MAX_SOURCE_DIGEST_CHARS = 240000;
-const MAX_RETRIES_PER_STEP = 3;
-const RETRY_DELAYS_MS = [12000, 25000, 45000];
-
-function stripHtmlPlain(rawHtml) {
-  return String(rawHtml || '')
-    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
-    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/&nbsp;/gi, ' ')
-    .replace(/&amp;/gi, '&')
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;|&apos;/gi, "'")
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-function parseJsonSafe(rawText) {
-  const clean = String(rawText || '')
-    .trim()
-    .replace(/^```(?:json)?\s*/i, '')
-    .replace(/\s*```$/i, '')
-    .trim();
-  if (!clean) return null;
-  try {
-    return JSON.parse(clean);
-  } catch (err) {
-    const start = clean.indexOf('{');
-    const end = clean.lastIndexOf('}');
-    if (start >= 0 && end > start) {
-      try {
-        return JSON.parse(clean.slice(start, end + 1));
-      } catch (e2) {
-        return null;
-      }
-    }
-    return null;
-  }
-}
-
-function splitLongTextCleanly(text, targetChars) {
-  const pieces = [];
-  let cursor = 0;
-  const total = text.length;
-
-  while (cursor < total) {
-    if (total - cursor <= targetChars * 1.15) {
-      pieces.push(text.slice(cursor).trim());
-      break;
-    }
-
-    let cut = cursor + targetChars;
-    const minCut = cursor + Math.floor(targetChars * 0.65);
-    const paraBreak = text.lastIndexOf('\n\n', cut);
-    const lineBreak = text.lastIndexOf('\n', cut);
-    const sentBreak = text.lastIndexOf('. ', cut);
-
-    if (paraBreak >= minCut) cut = paraBreak;
-    else if (lineBreak >= minCut) cut = lineBreak;
-    else if (sentBreak >= minCut) cut = sentBreak + 1;
-
-    const slice = text.slice(cursor, cut).trim();
-    if (slice) pieces.push(slice);
-    cursor = cut;
-    while (cursor < total && /\s/.test(text[cursor])) cursor++;
-  }
-
-  return pieces.filter(Boolean);
-}
-
-function buildBlockDescriptor(units, index) {
-  const first = units[0];
-  const last = units[units.length - 1];
-  const label = first.kind === 'pdf'
-    ? `Págs. ${first.pageNumber}–${last.pageNumber}`
-    : `Caps. ${first.chapterIndex + 1}–${last.chapterIndex + 1}`;
-  const text = units
-    .map((u) => (u.kind === 'pdf'
-      ? `[Página ${u.pageNumber}]\n${u.text}`
-      : `[Capítulo ${u.chapterIndex + 1}: ${u.title || ''}]\n${u.text}`))
-    .join('\n\n');
-
-  return {
-    partIndex: index,
-    label,
-    startPage: first.pageNumber || 0,
-    endPage: last.pageNumber || 0,
-    startChapter: first.chapterIndex ?? -1,
-    endChapter: last.chapterIndex ?? -1,
-    text
-  };
-}
-
-function splitUnitsIntoMapBlocks(units, targetChars = MAP_BLOCK_CHARS_FREE) {
-  const blocks = [];
-  let curUnits = [];
-  let curChars = 0;
-  const softLimit = Math.round(targetChars * 1.12);
-
-  for (const u of units) {
-    const txt = String(u.text || '').trim();
-    if (!txt) continue;
-    const len = txt.length;
-
-    if (curUnits.length > 0 && curChars + len > softLimit) {
-      blocks.push(buildBlockDescriptor(curUnits, blocks.length + 1));
-      curUnits = [];
-      curChars = 0;
-    }
-
-    if (len > targetChars * 1.35) {
-      const slices = splitLongTextCleanly(txt, targetChars);
-      for (const piece of slices) {
-        blocks.push(buildBlockDescriptor([{ ...u, text: piece }], blocks.length + 1));
-      }
-    } else {
-      curUnits.push({ ...u, text: txt });
-      curChars += len;
-    }
-  }
-
-  if (curUnits.length > 0) {
-    blocks.push(buildBlockDescriptor(curUnits, blocks.length + 1));
-  }
-  return blocks;
-}
-
-function getBlockTargetCharsForInstance(instance) {
-  return instance === 'pro' ? MAP_BLOCK_CHARS_PRO : MAP_BLOCK_CHARS_FREE;
-}
-
-function getSinglePassLimitForInstance(instance) {
-  return instance === 'pro' ? SINGLE_PASS_MAX_CHARS_PRO : SINGLE_PASS_MAX_CHARS_FREE;
-}
-
-function isRetryableBackgroundError(err) {
-  if (!err) return false;
-  if (err.code === 'ABORTED' || err.name === 'AbortError') return false;
-  const msg = String(err.message || err || '').toLowerCase();
-
-  // Erros definitivos de configuração/autenticação/crédito não devem ficar repetindo
-  if (
-    msg.includes('api_key_invalid') ||
-    msg.includes('chave de api') ||
-    msg.includes('spend cap') ||
-    msg.includes('teto mensal') ||
-    msg.includes('invalid argument') ||
-    msg.includes('401') ||
-    msg.includes('403')
-  ) {
-    return false;
-  }
-
-  return (
-    msg.includes('failed to fetch') ||
-    msg.includes('network') ||
-    msg.includes('load failed') ||
-    msg.includes('timeout') ||
-    msg.includes('timed out') ||
-    msg.includes('429') ||
-    msg.includes('rate') ||
-    msg.includes('quota') ||
-    msg.includes('resource_exhausted') ||
-    msg.includes('500') ||
-    msg.includes('502') ||
-    msg.includes('503') ||
-    msg.includes('504') ||
-    msg.includes('unavailable') ||
-    msg.includes('overloaded') ||
-    msg.includes('econn') ||
-    msg.includes('socket') ||
-    (typeof navigator !== 'undefined' && navigator.onLine === false)
-  );
-}
-
-function formatFriendlyError(err) {
-  const raw = String((err && err.message) || err || 'Falha na leitura integral do livro.').trim();
-  const low = raw.toLowerCase();
-  if (low.includes('failed to fetch') || low.includes('network') || low.includes('load failed')) {
-    return 'Oscilação de rede ou suspensão de conexão em 2º plano. O progresso foi salvo e pode ser retomado.';
-  }
-  if (low.includes('429') || low.includes('resource_exhausted') || low.includes('rate')) {
-    return 'Limite temporário de cota/RPM atingido. O progresso foi salvo; aguarde um pouco e retome.';
-  }
-  return raw;
-}
-
-function sanitizeBookForCheckpoint(book, fmt) {
-  return {
-    id: Number(book.id) || 0,
-    path: String(book.path || ''),
-    title: String(book.title || ''),
-    fileName: String(book.fileName || ''),
-    author: String(book.author || ''),
-    bookGenre: String(book.bookGenre || ''),
-    subject: String(book.subject || ''),
-    publisher: String(book.publisher || ''),
-    pubYear: Number(book.pubYear) || 0,
-    metaSource: String(book.metaSource || ''),
-    format: fmt
-  };
-}
-
-function notifyNotebookSourceAdded(notebookId, title) {
-  if (typeof window === 'undefined') return;
-  try {
-    window.dispatchEvent(new CustomEvent('eb-notebook-source-added', {
-      detail: { notebookId: String(notebookId || ''), title: String(title || '') }
-    }));
-  } catch (err) {
-    // ignora
-  }
-}
-
-const MAP_SYSTEM_PROMPT = [
-  'Você é um analista bibliográfico e pesquisador teológico/acadêmico rigoroso.',
-  'Sua tarefa é ler UMA PARTE de um livro e extrair conhecimento estruturado fiel ao texto fornecido, em português do Brasil.',
-  'Responda APENAS com JSON válido neste formato exato:',
-  '{"partSummary":"resumo denso e fiel desta parte em 3 a 5 parágrafos citando páginas ou capítulos","keyArguments":["argumento ou conceito central com [pág. X] ou [cap. X]"],"chaptersDetected":[{"title":"título do capítulo ou divisão encontrado nesta parte","level":0,"pageNumber":0,"chapterIndex":-1,"chapterSummary":"resumo de 1 frase"}],"highlights":[{"label":"título curto do trecho marcante","note":"síntese ou citação importante","pageNumber":0,"chapterIndex":-1,"color":"study|quote|sermon"}],"bibleRefs":["passagens bíblicas centrais tratadas nesta parte"]}',
-  'Regras: nunca invente páginas ou capítulos que não estejam no texto; se não detectar novos capítulos nesta parte, retorne "chaptersDetected": [].'
-].join('\n');
-
-const REDUCE_SYSTEM_PROMPT = [
-  'Você é um catalogador acadêmico e pesquisador teológico. Receberá os resumos parciais de TODAS as partes de um livro e produzirá a ficha enriquecida consolidada em português do Brasil.',
-  'Responda APENAS com JSON válido neste formato exato:',
-  '{"title":"","author":"","bookGenre":"","subject":"","publisher":"","pubYear":0,"language":"PT|EN|ES|Outro","edition":"","translator":"","isbn":"","depthLevel":"Devocional|Introdutório|Intermediário|Acadêmico|Referência","perspective":"tradição/abordagem ex.: Reformada; Evangélica; Acadêmica","bibleScope":"livros ou seções bíblicas cobertas ex.: Hebreus; Novo Testamento","tags":"5 a 10 tags temáticas separadas por ; ","aiSummary":"resumo executivo completo da obra em 3 a 5 parágrafos","keyTakeaways":"principais teses e conclusões em tópicos separados por quebra de linha","consolidatedToc":[{"title":"","level":0,"pageNumber":0,"chapterIndex":-1,"chapterSummary":""}]}',
-  'Regras: preserve os números de página/capítulo reais; nunca invente ISBN, editora ou tradutor se não aparecerem nas evidências; nunca altere a classificação Pessoal do usuário.'
-].join('\n');
-
-const SINGLE_PASS_SYSTEM_PROMPT = [
-  'Você é um catalogador acadêmico e pesquisador teológico rigoroso. Receberá o texto integral de uma obra curta/média e produzirá em UMA ÚNICA RESPOSTA a ficha consolidada, síntese estruturada, sumário e destaques em português do Brasil.',
-  'Responda APENAS com JSON válido neste formato exato:',
-  '{"title":"","author":"","bookGenre":"","subject":"","publisher":"","pubYear":0,"language":"PT|EN|ES|Outro","edition":"","translator":"","isbn":"","depthLevel":"Devocional|Introdutório|Intermediário|Acadêmico|Referência","perspective":"tradição/abordagem ex.: Reformada; Evangélica; Acadêmica","bibleScope":"livros ou seções bíblicas cobertas","tags":"5 a 10 tags temáticas separadas por ; ","aiSummary":"resumo executivo completo da obra em 3 a 5 parágrafos citando páginas ou capítulos","keyTakeaways":"principais teses e conclusões em tópicos separados por quebra de linha","keyArguments":["argumento central com [pág. X] ou [cap. X]"],"bibleRefs":["passagens bíblicas centrais"],"consolidatedToc":[{"title":"","level":0,"pageNumber":0,"chapterIndex":-1,"chapterSummary":""}],"highlights":[{"label":"título curto","note":"síntese ou citação","pageNumber":0,"chapterIndex":-1,"color":"study|quote|sermon"}]}',
-  'Regras: preserve números reais de página/capítulo; nunca invente ISBN, editora ou tradutor; nunca altere a classificação Pessoal do usuário.'
-].join('\n');
 
 async function callGeminiWithRetry({
   bgTask,
@@ -314,22 +92,36 @@ async function callGeminiWithRetry({
         throw err;
       }
 
+      const status = Number(err && err.status) || 0;
+      const retryAfterSec = Math.max(0, Number(err && err.retryAfterSec) || 0);
       const rawMsg = String((err && err.message) || err || '');
-      const isQuota = /429|quota|rate|resource_exhausted/i.test(rawMsg);
-      const baseDelay = RETRY_DELAYS_MS[attempt] || 30000;
-      const waitMs = isQuota ? Math.max(baseDelay, 30000) : baseDelay;
+      const isQuota = status === 429 || /429|quota|rate|resource_exhausted/i.test(rawMsg);
+      const isHighDemand = status === 503 || /503|high\s*demand|spikes?\s*in\s*demand|overloaded|sobrecarregado|unavailable/i.test(rawMsg);
+
+      const baseDelay = RETRY_DELAYS_MS[attempt] || 45000;
+      let waitMs = baseDelay;
+      if (isQuota) waitMs = Math.max(waitMs, 30000);
+      if (isHighDemand) waitMs = Math.max(waitMs, 20000);
+      if (retryAfterSec > 0) {
+        waitMs = Math.min(90000, Math.max(waitMs, retryAfterSec * 1000));
+      }
+
+      const waitSec = Math.max(1, Math.round(waitMs / 1000));
+      const causeLabel = isHighDemand
+        ? 'Servidor sobrecarregado (503 / alta demanda)'
+        : (isQuota ? 'Limite temporário de cota (429)' : 'Oscilação de rede');
 
       console.warn(
-        `[NotebookBookPipeline] Falha transitória em ${stepLabel} (tentativa ${attempt + 1}/${MAX_RETRIES_PER_STEP}):`,
+        `[NotebookBookPipeline] ${causeLabel} em ${stepLabel} (tentativa ${attempt + 1}/${MAX_RETRIES_PER_STEP}, aguardando ${waitSec}s):`,
         rawMsg
       );
 
       bgTask.update({
-        detail: `Oscilação de rede/cota em ${stepLabel}. Nova tentativa (${attempt + 2}/${MAX_RETRIES_PER_STEP}) em ${Math.round(waitMs / 1000)}s...`
+        detail: `${causeLabel} em ${stepLabel}. Nova tentativa (${attempt + 2}/${MAX_RETRIES_PER_STEP}) em ${waitSec}s...`
       });
 
       await bgTask.sleepWithControls(waitMs, {
-        cooldownReason: `Reconectando (${attempt + 2}/${MAX_RETRIES_PER_STEP}) após oscilação em ${stepLabel}...`
+        cooldownReason: `${causeLabel} — retomando (${attempt + 2}/${MAX_RETRIES_PER_STEP}) em ${waitSec}s...`
       });
     }
   }
