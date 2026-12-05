@@ -9,8 +9,6 @@ import android.database.sqlite.SQLiteOpenHelper;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 
-import org.json.JSONArray;
-
 import java.io.File;
 import java.text.Normalizer;
 import java.util.ArrayList;
@@ -19,15 +17,17 @@ import java.util.Locale;
 
 /**
  * Banco SQLite dedicado exclusivamente ao cache local de texto/coordenadas de PDF
- * e ao status da auditoria off-line de OCR / páginas duplas.
+ * e ao status da auditoria off-line de OCR / páginas duplas (v2).
  * - Separado de `estudo_biblico_library.db` para nunca inflar backups locais (.eblib)
  *   nem o backup incremental do Google Drive.
  * - Valida automaticamente o `file_mtime` do PDF para invalidar entradas se o arquivo mudar.
+ * - Na migração v1 -> v2, limpa apenas `pdf_page_text` para regenerar caixas na ordem
+ *   correta de colunas, preservando integralmente `pdf_audit_status`.
  */
 public class PdfTextCacheDb extends SQLiteOpenHelper {
 
     public static final String DB_NAME = "estudo_biblico_pdf_text_cache.db";
-    public static final int DB_VERSION = 1;
+    public static final int DB_VERSION = 2;
 
     private final Context appContext;
 
@@ -46,6 +46,11 @@ public class PdfTextCacheDb extends SQLiteOpenHelper {
     public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
         createTables(db);
         createIndexes(db);
+        if (oldVersion < 2) {
+            // Regenera apenas o cache de texto por página com ordenação correta de colunas,
+            // mantendo intacto todo o progresso de auditoria em `pdf_audit_status`.
+            db.delete("pdf_page_text", null, null);
+        }
     }
 
     private void createTables(SQLiteDatabase db) {
