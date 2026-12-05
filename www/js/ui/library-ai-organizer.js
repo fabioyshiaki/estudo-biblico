@@ -1,8 +1,10 @@
 /**
- * Interface enxuta do Organizador IA da Biblioteca.
- * - Delega todo o motor de ondas progressivas, Dual-Instance (Pro + Free),
+ * Interface do Organizador da Biblioteca (v6.1 — Metadados IA + Auditoria OCR & PDFs Off-line).
+ * - Modo 1 ("Metadados IA"): delega varredura em ondas progressivas, Dual-Instance (Pro + Free),
  *   ritmo RPM e segundo plano para `library-ai-engine.js` + `ai-background-controller.js`.
- * - Permite minimizar/fechar a janela mantendo a varredura rodando em segundo plano
+ * - Modo 2 ("Auditoria OCR & PDFs"): delega varredura off-line (0 tokens IA), OCR local em lote,
+ *   separação de páginas duplas e fila "Enviar para IA" para `library-ocr-audit-view.js`.
+ * - Permite minimizar/fechar a janela mantendo qualquer tarefa ativa rodando em segundo plano
  *   com o ícone da IA pulsando na barra superior (#btn-ai-quick-top).
  * - Exibe etiquetas exclusivas "IA", "Humano" e "Pendente" somente dentro desta tela.
  */
@@ -24,6 +26,10 @@ import {
   stopLibraryAiBatch
 } from '../ai/library-ai-engine.js';
 import {
+  getPdfOcrAuditJobState,
+  subscribePdfOcrAuditJob
+} from '../ai/library-pdf-ocr-audit-engine.js';
+import {
   getLibraryPrefs,
   updateLibraryPrefs,
   getLibrarySummary,
@@ -31,6 +37,7 @@ import {
   updateLibraryBookMeta
 } from '../formats/library-service.js';
 import { openLibraryManualReviewDialog } from './library-ai-dialogs.js';
+import { mountLibraryOcrAuditView } from './library-ocr-audit-view.js';
 import { renderUiIcon } from './ui-icons.js';
 
 const PAGE_SIZE = 40;
@@ -76,6 +83,7 @@ export function closeLibraryAiOrganizerModal() {
 
 export async function openLibraryAiOrganizerModal({
   initialPersonal = '',
+  initialMode = '',
   onChanged = () => {},
   onOpenBook = null,
   onToast = () => {}
@@ -83,8 +91,19 @@ export async function openLibraryAiOrganizerModal({
   closeLibraryAiOrganizerModal();
 
   const prefs = getLibraryPrefs();
+  const initialBatch = getLibraryAiBatchState();
+  const initialOcrJob = getPdfOcrAuditJobState();
+
+  let resolvedMode = 'metadata';
+  if (initialMode === 'ocr_audit' || initialMode === 'metadata') {
+    resolvedMode = initialMode;
+  } else if (initialOcrJob.running && !initialBatch.running) {
+    resolvedMode = 'ocr_audit';
+  }
+
   const state = {
-    tab: 'pending', // 'pending' | 'organized' | 'ai' | 'human'
+    mode: resolvedMode, // 'metadata' | 'ocr_audit'
+    tab: 'pending',     // 'pending' | 'organized' | 'ai' | 'human'
     personalFilter: String(initialPersonal || ''),
     searchQuery: '',
     batchLimit: Math.max(1, Math.min(100, Number(prefs.aiBatchLimit) || 10)),
@@ -97,7 +116,8 @@ export async function openLibraryAiOrganizerModal({
     listSeq: 0,
     singleBusyId: 0,
     singleSessionTokens: 0,
-    batch: getLibraryAiBatchState(),
+    batch: initialBatch,
+    ocrJob: initialOcrJob,
     dirty: false
   };
 
@@ -106,6 +126,9 @@ export async function openLibraryAiOrganizerModal({
   let lastBatchDone = state.batch.done;
   let wasBatchRunning = state.batch.running;
   let unsubBatch = null;
+  let unsubOcrJob = null;
+  let ocrAuditCtrl = null;
+  let ocrMountedModelId = '';
 
   const backdrop = document.createElement('div');
   backdrop.className = 'lib-dialog-backdrop lib-ai-backdrop';
@@ -113,14 +136,14 @@ export async function openLibraryAiOrganizerModal({
   backdrop.setAttribute('data-ai-no-translate', '1');
   backdrop.setAttribute('role', 'dialog');
   backdrop.setAttribute('aria-modal', 'true');
-  backdrop.setAttribute('aria-label', 'Organizador IA da Biblioteca');
+  backdrop.setAttribute('aria-label', 'Organizador da Biblioteca');
 
   backdrop.innerHTML = `
     <div class="lib-dialog-sheet lib-ai-sheet">
       <div class="lib-dialog-head">
         <div style="display:flex;align-items:center;gap:8px;min-width:0;">
           <span style="color:var(--accent);display:inline-flex;">${renderUiIcon('geminiAi', { size: 19 })}</span>
-          <h3 class="lib-dialog-title">Organizador IA da Biblioteca</h3>
+          <h3 class="lib-dialog-title">Organizador da Biblioteca</h3>
         </div>
         <button type="button" class="lib-btn lib-btn--icon lib-btn--sm" id="lib-ai-close" aria-label="Fechar">
           ${renderUiIcon('close', { size: 16 })}
@@ -128,27 +151,33 @@ export async function openLibraryAiOrganizerModal({
       </div>
 
       <div class="lib-ai-body" id="lib-ai-body">
-        <div class="lib-ai-stats-grid" id="lib-ai-stats"></div>
-        <section class="lib-ai-panel" id="lib-ai-controls"></section>
-        <div class="lib-ai-tabs-row" id="lib-ai-tabs"></div>
+        <div class="lib-ai-mode-bar" id="lib-ai-mode-bar"></div>
 
-        <div class="lib-ai-filter-row">
-          <input
-            type="search"
-            class="lib-search-input"
-            id="lib-ai-search"
-            placeholder="Filtrar lista por título, autor, gênero, assunto, editora ou ano..."
-            value=""
-            autocomplete="off"
-          />
-          <select class="lib-ai-select" id="lib-ai-personal-select" aria-label="Filtrar por classificação Pessoal">
-            <option value="">Toda classificação Pessoal</option>
-          </select>
+        <div id="lib-ai-meta-pane" style="display:flex;flex-direction:column;gap:10px;flex:1 1 auto;min-height:0;overflow:hidden;">
+          <div class="lib-ai-stats-grid" id="lib-ai-stats"></div>
+          <section class="lib-ai-panel" id="lib-ai-controls"></section>
+          <div class="lib-ai-tabs-row" id="lib-ai-tabs"></div>
+
+          <div class="lib-ai-filter-row">
+            <input
+              type="search"
+              class="lib-search-input"
+              id="lib-ai-search"
+              placeholder="Filtrar lista por título, autor, gênero, assunto, editora ou ano..."
+              value=""
+              autocomplete="off"
+            />
+            <select class="lib-ai-select" id="lib-ai-personal-select" aria-label="Filtrar por classificação Pessoal">
+              <option value="">Toda classificação Pessoal</option>
+            </select>
+          </div>
+
+          <div class="lib-ai-list" id="lib-ai-list">
+            <div class="lib-empty-card"><p>Carregando livros...</p></div>
+          </div>
         </div>
 
-        <div class="lib-ai-list" id="lib-ai-list">
-          <div class="lib-empty-card"><p>Carregando livros...</p></div>
-        </div>
+        <div id="lib-ai-ocr-pane" style="display:none;flex-direction:column;gap:10px;flex:1 1 auto;min-height:0;overflow:hidden;"></div>
       </div>
     </div>
     <div id="lib-ai-subdialog-host"></div>
@@ -156,6 +185,9 @@ export async function openLibraryAiOrganizerModal({
 
   document.body.appendChild(backdrop);
 
+  const modeBarEl = backdrop.querySelector('#lib-ai-mode-bar');
+  const metaPaneEl = backdrop.querySelector('#lib-ai-meta-pane');
+  const ocrPaneEl = backdrop.querySelector('#lib-ai-ocr-pane');
   const statsEl = backdrop.querySelector('#lib-ai-stats');
   const controlsEl = backdrop.querySelector('#lib-ai-controls');
   const tabsEl = backdrop.querySelector('#lib-ai-tabs');
@@ -169,10 +201,13 @@ export async function openLibraryAiOrganizerModal({
   }
 
   function closeKeepingBackground() {
-    const runningNow = Boolean(state.batch && state.batch.running);
+    const metaRunning = Boolean(state.batch && state.batch.running);
+    const ocrRunning = Boolean(state.ocrJob && state.ocrJob.running);
     closeLibraryAiOrganizerModal();
-    if (runningNow) {
+    if (metaRunning) {
       onToast('Organizador IA continua em segundo plano. Toque na estrela pulsante no topo para pausar ou parar.');
+    } else if (ocrRunning) {
+      onToast('Auditoria/OCR de PDFs continua em segundo plano. Acompanhe na estrela do topo ou na notificação.');
     }
   }
 
@@ -188,9 +223,17 @@ export async function openLibraryAiOrganizerModal({
 
   activeModalCleanup = () => {
     destroyed = true;
+    if (ocrAuditCtrl) {
+      try { ocrAuditCtrl.destroy(); } catch (err) { /* noop */ }
+      ocrAuditCtrl = null;
+    }
     if (typeof unsubBatch === 'function') {
       unsubBatch();
       unsubBatch = null;
+    }
+    if (typeof unsubOcrJob === 'function') {
+      unsubOcrJob();
+      unsubOcrJob = null;
     }
     window.removeEventListener('keydown', onKeyDown);
     if (searchTimer) {
@@ -210,7 +253,89 @@ export async function openLibraryAiOrganizerModal({
   backdrop.querySelector('#lib-ai-close')?.addEventListener('click', closeKeepingBackground);
 
   // ==========================================================================
-  // RENDERIZAÇÃO: ESTATÍSTICAS, CONTROLES DE LOTE/SEGUNDO PLANO E ABAS
+  // SELETOR DE MODO (METADADOS IA × AUDITORIA OCR & PDFs OFF-LINE)
+  // ==========================================================================
+
+  function ensureOcrAuditMounted() {
+    if (!ocrPaneEl || destroyed) return;
+    if (ocrAuditCtrl && ocrMountedModelId === state.modelId) {
+      ocrAuditCtrl.refresh();
+      return;
+    }
+    if (ocrAuditCtrl) {
+      try { ocrAuditCtrl.destroy(); } catch (err) { /* noop */ }
+      ocrAuditCtrl = null;
+    }
+    ocrMountedModelId = state.modelId;
+    ocrAuditCtrl = mountLibraryOcrAuditView({
+      containerEl: ocrPaneEl,
+      personalGroups: (state.summary && Array.isArray(state.summary.groups)) ? state.summary.groups : [],
+      initialPersonal: state.personalFilter,
+      modelId: state.modelId,
+      onOpenBook: typeof onOpenBook === 'function'
+        ? (book) => {
+            closeKeepingBackground();
+            onOpenBook(book);
+          }
+        : null,
+      onCatalogMutated: () => {
+        state.dirty = true;
+        getLibrarySummary({ force: true })
+          .then((sum) => {
+            if (destroyed) return;
+            state.summary = sum;
+            renderStats();
+            renderTabs();
+            syncPersonalSelect();
+          })
+          .catch(() => {});
+      },
+      onMinimize: closeKeepingBackground,
+      onToast
+    });
+  }
+
+  function applyActiveMode() {
+    if (!metaPaneEl || !ocrPaneEl) return;
+    if (state.mode === 'ocr_audit') {
+      metaPaneEl.style.display = 'none';
+      ocrPaneEl.style.display = 'flex';
+      ensureOcrAuditMounted();
+    } else {
+      ocrPaneEl.style.display = 'none';
+      metaPaneEl.style.display = 'flex';
+    }
+    renderModeBar();
+  }
+
+  function renderModeBar() {
+    if (!modeBarEl) return;
+    const metaBusyTag = state.batch && state.batch.running ? ' • rodando' : '';
+    const ocrBusyTag = state.ocrJob && state.ocrJob.running ? ' • rodando' : '';
+
+    modeBarEl.innerHTML = `
+      <button type="button" class="lib-ai-mode-btn${state.mode === 'metadata' ? ' is-active' : ''}" data-org-mode="metadata">
+        ${renderUiIcon('geminiAi', { size: 14 })}
+        <span>Metadados IA${metaBusyTag}</span>
+      </button>
+      <button type="button" class="lib-ai-mode-btn${state.mode === 'ocr_audit' ? ' is-active' : ''}" data-org-mode="ocr_audit">
+        ${renderUiIcon('search', { size: 14 })}
+        <span>OCR &amp; PDFs Off-line${ocrBusyTag}</span>
+      </button>
+    `;
+
+    modeBarEl.querySelectorAll('[data-org-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextMode = btn.getAttribute('data-org-mode') === 'ocr_audit' ? 'ocr_audit' : 'metadata';
+        if (nextMode === state.mode) return;
+        state.mode = nextMode;
+        applyActiveMode();
+      });
+    });
+  }
+
+  // ==========================================================================
+  // RENDERIZAÇÃO: ESTATÍSTICAS, CONTROLES DE LOTE/SEGUNDO PLANO E ABAS (METADADOS IA)
   // ==========================================================================
 
   function renderStats() {
@@ -272,7 +397,7 @@ export async function openLibraryAiOrganizerModal({
     controlsEl.innerHTML = `
       ${!hasKey ? `
         <div class="lib-ai-alert">
-          Nenhuma chave de API configurada. Cadastre sua chave Pro e/ou Free Tier em <strong>Configurações → IA</strong> para usar a varredura automática. Você ainda pode editar manualmente abaixo (etiqueta <strong>Humano</strong>).
+          Nenhuma chave de API configurada. Cadastre sua chave Pro e/ou Free Tier em <strong>Configurações → IA</strong> para usar a varredura automática. Você ainda pode editar manualmente abaixo (etiqueta <strong>Humano</strong>) ou usar a aba <strong>OCR &amp; PDFs Off-line</strong> sem gastar tokens.
         </div>
       ` : ''}
 
@@ -541,7 +666,7 @@ export async function openLibraryAiOrganizerModal({
   }
 
   // ==========================================================================
-  // CONSULTAS E SINCRONIA AO VIVO COM O MOTOR DE SEGUNDO PLANO
+  // CONSULTAS E SINCRONIA AO VIVO COM OS MOTORES DE SEGUNDO PLANO
   // ==========================================================================
 
   async function loadList({ append = false, resetScroll = false } = {}) {
@@ -641,6 +766,7 @@ export async function openLibraryAiOrganizerModal({
         .catch(() => {});
     }
 
+    renderModeBar();
     renderControls();
 
     if (prevRunning && !nextBatch.running) {
@@ -648,6 +774,12 @@ export async function openLibraryAiOrganizerModal({
     } else if (prevRunning !== Boolean(nextBatch.running)) {
       renderList({ preserveScrollTop: listEl ? listEl.scrollTop : 0 });
     }
+  });
+
+  unsubOcrJob = subscribePdfOcrAuditJob((nextJob) => {
+    if (destroyed) return;
+    state.ocrJob = nextJob;
+    renderModeBar();
   });
 
   // ==========================================================================
@@ -726,6 +858,7 @@ export async function openLibraryAiOrganizerModal({
   });
 
   await refreshOrganizer({ keepScroll: false });
+  applyActiveMode();
 }
 
 // FIM library-ai-organizer.js
