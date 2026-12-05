@@ -1,7 +1,9 @@
 /**
- * Réplicas Isoladas e Editáveis de Bíblia, Comentário e Dicionário para a Mesa Exegética (v3).
+ * Réplicas Isoladas e Editáveis de Bíblia, Comentário e Dicionário para a Mesa Exegética (v3.1).
  * - NUNCA altera o estado global (`store`) de Bíblia, Comentário ou Dicionário padrão.
  * - NUNCA escreve em nenhum arquivo `.bbl.mybible`, `.cmt.mybible` ou `.dct.mybible`.
+ * - No Dicionário da Exegese, substitui o campo de digitação na barra superior por um botão
+ *   seletor (`Termo ▾`) que abre diretamente a lista navegável de verbetes do dicionário ativo.
  * - Aplica em todos os 3 recursos:
  *   • Filtro de módulos pelas etiquetas anotadas (incl. Transliteração e recursos v3).
  *   • Marcações simultâneas nas 4 camadas (`applyExegesisMarksToElement`).
@@ -37,6 +39,8 @@ import {
   openExegesisModulePicker,
   openExegesisReplicaTextEditor
 } from './exegesis-replica-filter.js';
+
+const DICT_TERMS_PAGE_SIZE = 100;
 
 function escapeHtml(str) {
   return String(str || '')
@@ -115,7 +119,6 @@ export function mountExegesisBibleReplica({
   let verses = [];
   let selectedVerse = Number(state.verse) || 0;
   let chapterNotesState = { bookNotes: [], chapterNotes: [], byVerse: new Map() };
-  let lastEditsMap = new Map();
 
   function resolveBibleMod() {
     const list = store.getBibles();
@@ -206,7 +209,6 @@ export function mountExegesisBibleReplica({
       ]);
       if (destroyed || mySeq !== seq) return;
 
-      lastEditsMap = editsMap;
       const modLabel = getReplicaModuleLabel(mod, 'Bíblia');
       const bookIdx = availBooks.indexOf(state.book);
       const chapIdx = availChapters.indexOf(state.chapter);
@@ -296,7 +298,6 @@ export function mountExegesisBibleReplica({
         </div>
       `;
 
-      // Aplica as 4 camadas simultâneas de marcação sobre cada versículo
       containerEl.querySelectorAll('.verse-text.exg-markup-root').forEach((el) => {
         const tk = el.getAttribute('data-exg-target-key') || '';
         const list = marksMap.get(tk);
@@ -508,7 +509,6 @@ export function mountExegesisBibleReplica({
         return;
       }
 
-      // Cliques em Strong, Morfologia, Lema ou códigos léxicos abrem na réplica de Dicionário da Exegese
       const strongEl = ev.target.closest('[data-strong]');
       if (strongEl && strongEl.dataset.strong) {
         ev.stopPropagation();
@@ -534,7 +534,6 @@ export function mountExegesisBibleReplica({
         return;
       }
 
-      // Não alterna seleção de versículo se o usuário acabou de arrastar para marcar texto
       const sel = window.getSelection && window.getSelection();
       if (sel && !sel.isCollapsed && String(sel.toString() || '').trim()) return;
       if (ev.target.closest('.exg-mk[data-mk-ids]')) return;
@@ -869,8 +868,202 @@ export function mountExegesisCommentaryReplica({
 }
 
 // ============================================================================
-// 3. RÉPLICA DE DICIONÁRIO NA EXEGESE
+// 3. RÉPLICA DE DICIONÁRIO NA EXEGESE (LISTA NAVEGÁVEL DE TERMOS)
 // ============================================================================
+
+async function fetchDictionaryTermsList(mod, { query = '', limit = DICT_TERMS_PAGE_SIZE, offset = 0 } = {}) {
+  if (!mod || !mod.path) return [];
+  const cleanQ = String(query || '').trim();
+  const safeLimit = Math.max(20, Math.min(250, Number(limit) || DICT_TERMS_PAGE_SIZE));
+  const safeOffset = Math.max(0, Number(offset) || 0);
+
+  try {
+    const upperQ = cleanQ.toUpperCase();
+    const sql = cleanQ
+      ? 'SELECT word FROM dictionary WHERE UPPER(TRIM(word)) LIKE ? ORDER BY CASE WHEN UPPER(TRIM(word)) LIKE ? THEN 0 ELSE 1 END, LENGTH(word) ASC, UPPER(TRIM(word)) ASC, word ASC LIMIT ? OFFSET ?'
+      : 'SELECT word FROM dictionary ORDER BY UPPER(TRIM(word)) ASC, word ASC LIMIT ? OFFSET ?';
+    const params = cleanQ
+      ? [`%${upperQ}%`, `${upperQ}%`, safeLimit, safeOffset]
+      : [safeLimit, safeOffset];
+    const rows = extractRows(await nativeBridge.queryModule(mod.path, sql, params));
+    if (rows.length > 0 || safeOffset > 0) {
+      return rows.map((r) => String(r.word || r.WORD || '').trim()).filter(Boolean);
+    }
+  } catch (err) {
+    // Segue para fallback do adaptador caso a tabela tenha estrutura diferente
+  }
+
+  if (!isInternalDict(mod) && safeOffset === 0) {
+    try {
+      const items = await myswordDictionaryAdapter.searchEntries(mod.path, cleanQ || 'a', { limit: safeLimit });
+      return (Array.isArray(items) ? items : [])
+        .map((it) => (typeof it === 'string' ? it : String((it && it.word) || '')).trim())
+        .filter(Boolean);
+    } catch (err) {
+      return [];
+    }
+  }
+
+  return [];
+}
+
+function openExegesisDictTermsModal({
+  mod,
+  modLabel = 'Dicionário',
+  currentWord = '',
+  onSelectWord = () => {}
+} = {}) {
+  if (!mod || !mod.path) return;
+
+  let query = '';
+  let items = [];
+  let offset = 0;
+  let hasMore = false;
+  let loading = false;
+  let filterTimer = null;
+  let closed = false;
+
+  const backdrop = document.createElement('div');
+  backdrop.className = 'exg-note-backdrop';
+  backdrop.setAttribute('data-bref-skip', '1');
+  backdrop.setAttribute('data-ai-no-translate', '1');
+  backdrop.setAttribute('role', 'dialog');
+  backdrop.setAttribute('aria-modal', 'true');
+  backdrop.setAttribute('aria-label', `Termos — ${modLabel}`);
+
+  backdrop.innerHTML = `
+    <div class="exg-note-sheet">
+      <div class="exg-note-head">
+        <div>
+          <h3 class="exg-note-title">Termos — ${escapeHtml(modLabel)}</h3>
+          <div class="exg-mod-sub">Toque em um verbete da lista para abrir na Exegese</div>
+        </div>
+        <button type="button" class="vs-chip-btn" id="exg-dt-close">&times;</button>
+      </div>
+
+      <div class="exg-note-body" style="gap:10px;">
+        <input type="search" class="exg-inp" id="exg-dt-filter" placeholder="Filtrar lista de termos (opcional)..." autocomplete="off" />
+        <div class="exg-pk-list" id="exg-dt-list">
+          <div class="exg-empty-box">Carregando lista de termos...</div>
+        </div>
+      </div>
+
+      <div class="exg-note-foot">
+        <span class="exg-mod-sub" id="exg-dt-count"></span>
+        <button type="button" class="vs-chip-btn" id="exg-dt-cancel">Fechar</button>
+      </div>
+    </div>
+  `;
+
+  document.body.appendChild(backdrop);
+
+  const listEl = backdrop.querySelector('#exg-dt-list');
+  const filterInp = backdrop.querySelector('#exg-dt-filter');
+  const countEl = backdrop.querySelector('#exg-dt-count');
+
+  function close() {
+    if (closed) return;
+    closed = true;
+    if (filterTimer) window.clearTimeout(filterTimer);
+    window.removeEventListener('keydown', onKeyDown);
+    backdrop.remove();
+  }
+
+  const onKeyDown = (ev) => {
+    if (ev.key === 'Escape') close();
+  };
+  window.addEventListener('keydown', onKeyDown);
+
+  function renderList() {
+    if (closed || !listEl) return;
+    if (countEl) {
+      countEl.textContent = items.length ? `${items.length} termo(s) listado(s)` : '';
+    }
+    if (loading && !items.length) {
+      listEl.innerHTML = '<div class="exg-empty-box">Carregando lista de termos...</div>';
+      return;
+    }
+    if (!items.length) {
+      listEl.innerHTML = '<div class="exg-empty-box">Nenhum termo encontrado neste dicionário.</div>';
+      return;
+    }
+
+    const curLow = String(currentWord || '').trim().toLowerCase();
+    const rowsHtml = items.map((w) => {
+      const isCur = curLow && w.toLowerCase() === curLow;
+      return `
+        <button type="button" class="exg-pk-item${isCur ? ' is-active' : ''}" data-exg-dt-word="${escapeHtml(w)}">
+          <div class="exg-pk-item-head">
+            <strong>${escapeHtml(w)}</strong>
+            ${isCur ? '<span class="exg-cap-tag">Atual</span>' : ''}
+          </div>
+        </button>
+      `;
+    }).join('');
+
+    const moreHtml = hasMore
+      ? `<div style="display:flex;justify-content:center;padding:6px 0;">
+           <button type="button" class="vs-chip-btn is-active" id="exg-dt-more" ${loading ? 'disabled' : ''}>
+             ${loading ? 'Carregando...' : 'Carregar mais termos'}
+           </button>
+         </div>`
+      : '';
+
+    listEl.innerHTML = `${rowsHtml}${moreHtml}`;
+  }
+
+  async function loadTerms({ append = false } = {}) {
+    if (closed || loading) return;
+    loading = true;
+    if (!append) {
+      items = [];
+      offset = 0;
+    }
+    renderList();
+
+    try {
+      const batch = await fetchDictionaryTermsList(mod, {
+        query,
+        limit: DICT_TERMS_PAGE_SIZE,
+        offset
+      });
+      if (closed) return;
+      items = append ? [...items, ...batch] : batch;
+      offset = items.length;
+      hasMore = batch.length >= DICT_TERMS_PAGE_SIZE;
+    } finally {
+      loading = false;
+      renderList();
+    }
+  }
+
+  backdrop.addEventListener('click', (ev) => {
+    if (ev.target === backdrop) close();
+  });
+  backdrop.querySelector('#exg-dt-close')?.addEventListener('click', close);
+  backdrop.querySelector('#exg-dt-cancel')?.addEventListener('click', close);
+
+  filterInp?.addEventListener('input', () => {
+    query = filterInp.value || '';
+    if (filterTimer) window.clearTimeout(filterTimer);
+    filterTimer = window.setTimeout(() => loadTerms({ append: false }), 200);
+  });
+
+  listEl?.addEventListener('click', (ev) => {
+    if (ev.target.closest('#exg-dt-more')) {
+      loadTerms({ append: true });
+      return;
+    }
+    const btn = ev.target.closest('[data-exg-dt-word]');
+    if (!btn) return;
+    const chosen = btn.getAttribute('data-exg-dt-word') || '';
+    if (!chosen) return;
+    close();
+    onSelectWord(chosen);
+  });
+
+  loadTerms({ append: false });
+}
 
 export function mountExegesisDictionaryReplica({
   containerEl,
@@ -888,8 +1081,6 @@ export function mountExegesisDictionaryReplica({
   let seq = 0;
   let currentEntry = null;
   let linkedNotes = [];
-  let searchHits = [];
-  let searchTimer = null;
 
   function resolveDictMod() {
     const list = store.getDictionaries();
@@ -957,7 +1148,6 @@ export function mountExegesisDictionaryReplica({
       let entry = await loadEntryInModule(mod, queryWord, delta);
       if (destroyed || mySeq !== seq) return;
 
-      // Se pesquisou um termo que não existe no dicionário atual da réplica, tenta nos demais dicionários
       if (!entry && term) {
         const allDicts = store.getDictionaries().filter((d) => d.path !== mod.path && !isInternalDict(d));
         for (const cand of allDicts.slice(0, 18)) {
@@ -1007,22 +1197,24 @@ export function mountExegesisDictionaryReplica({
         ? (customEdit ? formatCustomTextHtml(customEdit.customText) : (entry.html || ''))
         : '';
 
+      const curTermLabel = (entry && entry.word) || state.dictWord || 'Termos';
+
       containerEl.innerHTML = `
         <div class="exg-rep-toolbar">
           <div class="exg-rep-nav-row">
             <button type="button" class="vs-chip-btn" id="exg-d-prev" aria-label="Verbete anterior">&lsaquo;</button>
-            <button type="button" class="vs-chip-btn is-active exg-rep-mod-btn" id="exg-d-mod" title="Trocar dicionário (filtrando por etiquetas)">
-              ${escapeHtml(modLabel)} &#9662;
+            <button type="button" class="vs-chip-btn exg-rep-mod-btn" id="exg-d-terms-btn" title="Abrir lista de termos deste dicionário">
+              ${escapeHtml(curTermLabel)} &#9662;
             </button>
             <button type="button" class="vs-chip-btn" id="exg-d-next" aria-label="Próximo verbete">&rsaquo;</button>
           </div>
-          <div class="exg-rep-nav-row" style="flex:1 1 200px;">
-            <input type="search" class="exg-inp" id="exg-d-search" value="${escapeHtml(state.dictWord || '')}" placeholder="Buscar verbete ou Strong..." style="flex:1;min-width:120px;height:34px;min-height:34px;" autocomplete="off" />
+          <div class="exg-rep-nav-row">
+            <button type="button" class="vs-chip-btn is-active exg-rep-mod-btn" id="exg-d-mod" title="Trocar dicionário (filtrando por etiquetas)">
+              ${escapeHtml(modLabel)} &#9662;
+            </button>
             <button type="button" class="vs-chip-btn" id="exg-d-note">+ Nota</button>
           </div>
         </div>
-
-        <div id="exg-d-hits" class="exg-d-hits-strip" style="display:none;"></div>
 
         <div class="exg-rep-scroll exg-reader-surface">
           ${notesChipsHtml}
@@ -1046,7 +1238,7 @@ export function mountExegesisDictionaryReplica({
                 data-exg-mod-label="${escapeHtml(modLabel)}"
                 data-exg-word="${escapeHtml(entry.word || '')}">${bodyHtml}</div>
             </article>
-          ` : '<div class="exg-empty-box">Nenhum verbete encontrado para esta busca.</div>'}
+          ` : '<div class="exg-empty-box">Nenhum verbete encontrado neste dicionário. Toque na lista de termos acima para escolher.</div>'}
         </div>
       `;
 
@@ -1073,6 +1265,17 @@ export function mountExegesisDictionaryReplica({
     });
     containerEl.querySelector('#exg-d-next')?.addEventListener('click', () => {
       render({ term: state.dictWord || '', delta: 1 });
+    });
+    containerEl.querySelector('#exg-d-terms-btn')?.addEventListener('click', () => {
+      openExegesisDictTermsModal({
+        mod,
+        modLabel,
+        currentWord: state.dictWord || '',
+        onSelectWord: (chosen) => {
+          state.dictWord = chosen;
+          render({ term: chosen });
+        }
+      });
     });
     containerEl.querySelector('#exg-d-mod')?.addEventListener('click', () => {
       openExegesisModulePicker({
@@ -1135,61 +1338,6 @@ export function mountExegesisDictionaryReplica({
       });
     });
 
-    const searchInp = containerEl.querySelector('#exg-d-search');
-    const hitsStrip = containerEl.querySelector('#exg-d-hits');
-
-    searchInp?.addEventListener('keydown', (ev) => {
-      if (ev.key === 'Enter') {
-        ev.preventDefault();
-        const q = String(searchInp.value || '').trim();
-        if (q) render({ term: q });
-      }
-    });
-
-    searchInp?.addEventListener('input', () => {
-      const q = String(searchInp.value || '').trim();
-      if (searchTimer) window.clearTimeout(searchTimer);
-      if (q.length < 2) {
-        if (hitsStrip) hitsStrip.style.display = 'none';
-        return;
-      }
-      searchTimer = window.setTimeout(async () => {
-        try {
-          if (isInternalDict(mod)) {
-            const up = q.toUpperCase();
-            const rows = extractRows(await nativeBridge.queryModule(
-              mod.path,
-              'SELECT word FROM dictionary WHERE UPPER(TRIM(word)) LIKE ? ORDER BY LENGTH(word) ASC LIMIT 16',
-              [`%${up}%`]
-            ));
-            searchHits = rows.map((r) => String(r.word || r.WORD || '').trim()).filter(Boolean);
-          } else {
-            const list = await myswordDictionaryAdapter.searchEntries(mod.path, q, { limit: 16 });
-            searchHits = (Array.isArray(list) ? list : []).map((x) => (typeof x === 'string' ? x : (x.word || ''))).filter(Boolean);
-          }
-          if (!destroyed && hitsStrip) {
-            if (!searchHits.length) {
-              hitsStrip.style.display = 'none';
-            } else {
-              hitsStrip.innerHTML = searchHits.map((w) => (
-                `<button type="button" class="vs-chip-btn" data-exg-d-pick="${escapeHtml(w)}">${escapeHtml(w)}</button>`
-              )).join('');
-              hitsStrip.style.display = 'flex';
-            }
-          }
-        } catch (err) {
-          // ignora erro de sugestão
-        }
-      }, 220);
-    });
-
-    hitsStrip?.addEventListener('click', (ev) => {
-      const btn = ev.target.closest('[data-exg-d-pick]');
-      if (!btn) return;
-      const w = btn.getAttribute('data-exg-d-pick') || '';
-      if (w) render({ term: w });
-    });
-
     containerEl.querySelector('#exg-d-body')?.addEventListener('click', (ev) => {
       const bibleLink = ev.target.closest('[data-bible-ref]');
       if (bibleLink) {
@@ -1225,7 +1373,6 @@ export function mountExegesisDictionaryReplica({
     },
     destroy() {
       destroyed = true;
-      if (searchTimer) window.clearTimeout(searchTimer);
       containerEl.innerHTML = '';
     }
   };
