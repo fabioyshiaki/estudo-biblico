@@ -36,6 +36,16 @@ function escapeHtml(str) {
     .replace(/"/g, '&quot;');
 }
 
+function logInstanceTestError(instance, err) {
+  const rawMsg = (err && err.raw && err.raw.error && err.raw.error.message) || '';
+  console.error(`[SettingsAI] Falha ao testar instância ${instance}:`, {
+    status: (err && err.status) || 0,
+    code: (err && err.code) || '',
+    message: (err && err.message) || String(err || ''),
+    rawMessage: rawMsg
+  });
+}
+
 export function createAiSettingsTab({ modal, isModalOpen, isTabActive }) {
   let showProKeyPlain = false;
   let showFreeKeyPlain = false;
@@ -156,7 +166,7 @@ export function createAiSettingsTab({ modal, isModalOpen, isTabActive }) {
           ${cfg.proApiKey ? '<button type="button" class="danger-btn" id="cfg-ai-pro-remove">Remover</button>' : ''}
         </div>
         ${proTestMsg ? `
-          <div style="margin-top:8px;font-size:12.8px;font-weight:600;color:${proTestMsg.startsWith('Erro') ? '#c62828' : 'var(--accent)'};">
+          <div style="margin-top:8px;font-size:12.8px;font-weight:600;line-height:1.45;word-break:break-word;color:${proTestMsg.startsWith('Erro') ? '#c62828' : 'var(--accent)'};">
             ${escapeHtml(proTestMsg)}
           </div>
         ` : ''}
@@ -196,7 +206,7 @@ export function createAiSettingsTab({ modal, isModalOpen, isTabActive }) {
           ${cfg.freeApiKey ? '<button type="button" class="danger-btn" id="cfg-ai-free-remove">Remover</button>' : ''}
         </div>
         ${freeTestMsg ? `
-          <div style="margin-top:8px;font-size:12.8px;font-weight:600;color:${freeTestMsg.startsWith('Erro') ? '#c62828' : 'var(--accent)'};">
+          <div style="margin-top:8px;font-size:12.8px;font-weight:600;line-height:1.45;word-break:break-word;color:${freeTestMsg.startsWith('Erro') ? '#c62828' : 'var(--accent)'};">
             ${escapeHtml(freeTestMsg)}
           </div>
         ` : ''}
@@ -337,10 +347,12 @@ export function createAiSettingsTab({ modal, isModalOpen, isTabActive }) {
       render();
       try {
         const res = await testGeminiConnection({ instance: 'pro' });
+        resetMonthlyProPause();
         if (!isModalOpen()) return;
         testingInstance = '';
         proTestMsg = `Instância Pro OK (${res.modelId}): resposta "${res.reply}".`;
       } catch (err) {
+        logInstanceTestError('pro', err);
         if (!isModalOpen()) return;
         testingInstance = '';
         proTestMsg = `Erro na Pro: ${(err && err.message) || 'Falha na conexão.'}`;
@@ -376,6 +388,7 @@ export function createAiSettingsTab({ modal, isModalOpen, isTabActive }) {
         testingInstance = '';
         freeTestMsg = `Instância Free OK (${res.modelId}): resposta "${res.reply}".`;
       } catch (err) {
+        logInstanceTestError('free', err);
         if (!isModalOpen()) return;
         testingInstance = '';
         freeTestMsg = `Erro na Free: ${(err && err.message) || 'Falha na conexão.'}`;
