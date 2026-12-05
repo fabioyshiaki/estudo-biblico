@@ -1,8 +1,9 @@
 /**
- * Serviço da Biblioteca (v5).
+ * Serviço da Biblioteca (v6.1).
  * Comunica-se com o plugin nativo LibraryReader em modo somente leitura para livros,
  * gerencia backup/restauração local no aparelho, inspeção progressiva (páginas 1..7)
- * para o Organizador IA, caches leves de capas/páginas/capítulos/facetas e preferências.
+ * para o Organizador IA, caches leves de capas/páginas/capítulos/facetas e preferências
+ * do leitor (modo paginado/contínuo, zoom, camada de texto PDF e tipografia EPUB).
  */
 
 import { appLogger } from '../core/logger.js';
@@ -10,26 +11,29 @@ import { appLogger } from '../core/logger.js';
 const LIBRARY_PREFS_KEY = 'estudo_biblico_library_prefs_v1';
 
 const DEFAULT_LIBRARY_PREFS = Object.freeze({
-  viewMode: 'shelf',        // 'shelf' (2 col. detalhado) | 'grid' (capas) | 'list' (1 col.)
-  sortBy: 'shelf',          // 'shelf' | 'recent' | 'title' | 'author' | 'publisher' | 'year' | 'added'
-  formatFilter: 'all',      // 'all' | 'pdf' | 'epub'
+  viewMode: 'shelf',          // 'shelf' (2 col. detalhado) | 'grid' (capas) | 'list' (1 col.)
+  sortBy: 'shelf',            // 'shelf' | 'recent' | 'title' | 'author' | 'publisher' | 'year' | 'added'
+  formatFilter: 'all',        // 'all' | 'pdf' | 'epub'
   includeSubgroups: true,
   showAllSubgroups: false,
-  pdfZoom: 1.0,             // 0.7 a 2.2
-  pdfVisualMode: 'auto',    // 'auto' | 'original' | 'sepia' | 'night'
+  pdfZoom: 1.0,               // 0.7 a 2.5
+  pdfVisualMode: 'auto',      // 'auto' | 'original' | 'sepia' | 'night'
   pdfQuality: 85,
+  pdfScrollMode: 'paged',     // 'paged' | 'continuous'
+  pdfTextLayerEnabled: true,  // camada transparente selecionável/pesquisável sobre o PDF
+  epubScrollMode: 'paged',    // 'paged' | 'continuous'
   epubFontSize: 19,
   epubLineHeight: 1.72,
   epubFontFamily: 'serif',
   epubJustify: false,
-  aiBatchLimit: 10,         // Limite padrão de livros por varredura da IA
-  aiMaxPages: 7,            // Limite máximo de páginas iniciais (para antes se achar os dados)
+  aiBatchLimit: 10,           // Limite padrão de livros por varredura da IA
+  aiMaxPages: 7,              // Limite máximo de páginas iniciais (para antes se achar os dados)
   aiModelId: 'gemini-3.5-flash-lite'
 });
 
 const MAX_COVER_CACHE = 220;
-const MAX_PDF_PAGE_CACHE = 12;
-const MAX_EPUB_CHAPTER_CACHE = 10;
+const MAX_PDF_PAGE_CACHE = 18;
+const MAX_EPUB_CHAPTER_CACHE = 12;
 const MAX_CONCURRENT_COVERS = 2;
 
 let summaryCache = null;
@@ -124,7 +128,10 @@ export function updateLibraryPrefs(partial = {}) {
     ...getLibraryPrefs(),
     ...(partial && typeof partial === 'object' ? partial : {})
   };
-  next.pdfZoom = Math.max(0.7, Math.min(2.2, Number(next.pdfZoom) || 1.0));
+  next.pdfZoom = Math.max(0.7, Math.min(2.5, Number(next.pdfZoom) || 1.0));
+  next.pdfScrollMode = next.pdfScrollMode === 'continuous' ? 'continuous' : 'paged';
+  next.pdfTextLayerEnabled = next.pdfTextLayerEnabled !== false;
+  next.epubScrollMode = next.epubScrollMode === 'continuous' ? 'continuous' : 'paged';
   next.epubFontSize = Math.max(14, Math.min(32, Math.round(Number(next.epubFontSize) || 19)));
   next.epubLineHeight = Math.max(1.35, Math.min(2.2, Number(next.epubLineHeight) || 1.72));
   next.aiBatchLimit = Math.max(1, Math.min(100, Math.round(Number(next.aiBatchLimit) || 10)));
