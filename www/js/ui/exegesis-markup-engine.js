@@ -1,11 +1,13 @@
 /**
- * Motor de Marcações Simultâneas em 4 Camadas + Barra Flutuante da Exegese (v1).
+ * Motor de Marcações Simultâneas em 4 Camadas + Seletor Tátil Próprio (sem caixa do Android) (v2).
  * - Opera EXCLUSIVAMENTE dentro de contêineres da réplica de Exegese (`.exg-markup-root`
  *   e `.exg-pdf-marks-layer`), nunca interferindo nas telas padrão nem nos arquivos originais.
- * - Combina simultaneamente até 4 estilos independentes no mesmo trecho (inclusive em
- *   intervalos sobrepostos):
+ * - Usa seleção tátil própria (`user-select: none` + toque longo ~270ms + arraste ou toque
+ *   na palavra final para estender), evitando o popup do sistema Android (`Copy / Select all /
+ *   Compartilhar / Ler em voz alta`) que cobria a interface do aplicativo.
+ * - Combina simultaneamente até 4 estilos independentes no mesmo trecho (HTML e PDF):
  *   1. Realce (Marca-texto)
- *   2. Cor da letra (em HTML direto e em PDF via composição `mix-blend-mode`)
+ *   2. Cor da letra (HTML direto e PDF via composição `mix-blend-mode`)
  *   3. Caixa em torno do texto (Contínua / Tracejada / Dupla)
  *   4. Linha abaixo do texto (Simples / Dupla / Pontilhada / Ondulada)
  */
@@ -39,12 +41,51 @@ const SKIP_SELECTOR = [
   '.exg-replica-edit-badge'
 ].join(', ');
 
+const LONG_PRESS_MS = 270;
+const MOVE_CANCEL_PX = 12;
+
 function escapeHtml(str) {
   return String(str || '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
+}
+
+function ensureCustomSelectionStyles() {
+  if (typeof document === 'undefined') return;
+  if (document.getElementById('exg-custom-sel-styles')) return;
+  const st = document.createElement('style');
+  st.id = 'exg-custom-sel-styles';
+  st.textContent = `
+    .exg-custom-sel-mode .exg-markup-root,
+    .exg-custom-sel-mode .exg-markup-root * {
+      -webkit-user-select: none !important;
+      user-select: none !important;
+      -webkit-touch-callout: none !important;
+    }
+    .exg-sel-overlay {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 6;
+    }
+    .exg-sel-box {
+      position: absolute;
+      background: rgba(56, 189, 248, 0.34);
+      border-bottom: 2px solid #38bdf8;
+      border-radius: 3px;
+      pointer-events: none;
+      box-sizing: border-box;
+    }
+    html[data-theme="paper"] .exg-sel-box,
+    html[data-theme="light"] .exg-sel-box,
+    html[data-theme="sepia"] .exg-sel-box {
+      background: rgba(37, 99, 235, 0.24);
+      border-bottom-color: #2563eb;
+    }
+  `;
+  document.head.appendChild(st);
 }
 
 function isSkippedElement(el) {
@@ -84,15 +125,159 @@ function collectValidTextNodes(rootEl) {
   return { nodes, totalLength: offset };
 }
 
+function buildRangeFromFlatOffsets(nodes, startOff, endOff) {
+  if (!Array.isArray(nodes) || !nodes.length || endOff <= startOff) return null;
+  let startNode = null;
+  let startLocal = 0;
+  let endNode = null;
+  let endLocal = 0;
+
+  for (let i = 0; i < nodes.length; i++) {
+    const n = nodes[i];
+    if (!startNode && startOff >= n.start && startOff < n.end) {
+      startNode = n.node;
+      startLocal = startOff - n.start;
+    }
+    if (endOff > n.start && endOff <= n.end) {
+      endNode = n.node;
+      endLocal = endOff - n.start;
+    }
+    if (startNode && endNode) break;
+  }
+
+  if (!startNode || !endNode) return null;
+  try {
+    const r = document.createRange();
+    r.setStart(startNode, startLocal);
+    r.setEnd(endNode, endLocal);
+    return r;
+  } catch (err) {
+    return null;
+  }
+}
+
+function findFlatOffsetAtPoint(rootEl, nodes, clientX, clientY) {
+  if (!rootEl || !nodes.length) return -1;
+
+  try {
+    let hitNode = null;
+    let hitOffset = 0;
+    if (typeof document.caretRangeFromPoint === 'function') {
+      const r = document.caretRangeFromPoint(clientX, clientY);
+      if (r && r.startContainer) {
+        hitNode = r.startContainer;
+        hitOffset = r.startOffset;
+      }
+    } else if (typeof document.caretPositionFromPoint === 'function') {
+      const p = document.caretPositionFromPoint(clientX, clientY);
+      if (p && p.offsetNode) {
+        hitNode = p.offsetNode;
+        hitOffset = p.offset;
+      }
+    }
+
+    if (hitNode && hitNode.nodeType === 3) {
+      const found = nodes.find((n) => n.node === hitNode);
+      if (found) {
+        const len = (found.node.nodeValue || '').length;
+        return found.start + Math.max(0, Math.min(len - 1, hitOffset));
+      }
+    }
+  } catch (err) {
+    // Segue para hit-test geométrico exato
+  }
+
+  let bestEntry = null;
+  let bestDist = Infinity;
+  const probe = document.createRange();
+
+  for (let i = 0; i < nodes.length; i++) {
+    const entry = nodes[i];
+    try {
+      probe.selectNodeContents(entry.node);
+      const rects = probe.getClientRects();
+      for (let j = 0; j < rects.length; j++) {
+        const rc = rects[j];
+        if (!rc || (rc.width < 1 && rc.height < 1)) continue;
+        const dx = clientX < rc.left ? (rc.left - clientX) : (clientX > rc.right ? (clientX - rc.right) : 0);
+        const dy = clientY < rc.top ? (rc.top - clientY) : (clientY > rc.bottom ? (clientY - rc.bottom) : 0);
+        const dist = (dy * 4) + dx;
+        if (dist < bestDist) {
+          bestDist = dist;
+          bestEntry = entry;
+          if (dist === 0) break;
+        }
+      }
+      if (bestDist === 0) break;
+    } catch (err) {
+      // continua
+    }
+  }
+
+  if (!bestEntry || bestDist > 42) return -1;
+
+  const txt = bestEntry.node.nodeValue || '';
+  const len = txt.length;
+  if (len <= 1) return bestEntry.start;
+
+  let chosen = 0;
+  let minCharDist = Infinity;
+  for (let idx = 0; idx < len; idx++) {
+    try {
+      probe.setStart(bestEntry.node, idx);
+      probe.setEnd(bestEntry.node, idx + 1);
+      const rc = probe.getBoundingClientRect();
+      if (!rc || (!rc.width && !rc.height)) continue;
+      const cx = (rc.left + rc.right) * 0.5;
+      const cy = (rc.top + rc.bottom) * 0.5;
+      const d = (Math.abs(clientY - cy) * 3) + Math.abs(clientX - cx);
+      if (d < minCharDist) {
+        minCharDist = d;
+        chosen = idx;
+      }
+    } catch (err) {
+      // ignora
+    }
+  }
+
+  return bestEntry.start + chosen;
+}
+
+function expandToWordBounds(flatText, flatOffset) {
+  const len = flatText.length;
+  if (!len || flatOffset < 0) return null;
+
+  let idx = Math.max(0, Math.min(len - 1, flatOffset));
+  if (/\s/.test(flatText[idx])) {
+    if (idx > 0 && !/\s/.test(flatText[idx - 1])) idx -= 1;
+    else if (idx + 1 < len && !/\s/.test(flatText[idx + 1])) idx += 1;
+    else return null;
+  }
+
+  let s = idx;
+  let e = idx + 1;
+  while (s > 0 && !/\s/.test(flatText[s - 1])) s--;
+  while (e < len && !/\s/.test(flatText[e])) e++;
+
+  const rawToken = flatText.slice(s, e);
+  const leadMatch = /^[,;:"'“”‘’()[\]{}«»¡¿!?]+/.exec(rawToken);
+  const trailMatch = /[,;:"'“”‘’()[\]{}«»¡¿!?.]+$/.exec(rawToken);
+  if (leadMatch && leadMatch[0].length < (e - s)) s += leadMatch[0].length;
+  if (trailMatch && trailMatch[0].length < (e - s)) e -= trailMatch[0].length;
+
+  if (e <= s || !flatText.slice(s, e).trim()) {
+    return { start: idx, end: idx + 1 };
+  }
+  return { start: s, end: e };
+}
+
 function computeFlatOffset(rootEl, targetContainer, targetOffset) {
   let acc = 0;
   let found = -1;
 
   function walk(node) {
     if (found >= 0 || !node) return;
-    if (node.nodeType === 1 && node !== rootEl && isSkippedElement(node)) {
-      return;
-    }
+    if (node.nodeType === 1 && node !== rootEl && isSkippedElement(node)) return;
     if (node === targetContainer) {
       if (node.nodeType === 3) {
         const len = (node.nodeValue || '').length;
@@ -123,9 +308,6 @@ function computeFlatOffset(rootEl, targetContainer, targetOffset) {
   return found >= 0 ? found : acc;
 }
 
-/**
- * Remove todos os spans `.exg-mk` preservando intacto o texto e os elementos internos do módulo.
- */
 export function unwrapExegesisMarks(rootEl) {
   if (!rootEl) return;
   const spans = Array.from(rootEl.querySelectorAll('span.exg-mk'));
@@ -188,10 +370,6 @@ function mergeCoveringMarks(coveringMarks, segStart, segEnd) {
   };
 }
 
-/**
- * Aplica todas as marcações simultâneas (até 4 camadas combinadas + sobreposição livre)
- * sobre um contêiner HTML da réplica da Exegese.
- */
 export function applyExegesisMarksToElement(rootEl, marks = []) {
   if (!rootEl) return 0;
   unwrapExegesisMarks(rootEl);
@@ -269,10 +447,6 @@ export function applyExegesisMarksToElement(rootEl, marks = []) {
   return wrappedCount;
 }
 
-/**
- * Extrai retângulos normalizados (0..1) de uma seleção feita sobre `.lib-pdf-text-layer`
- * dentro da réplica da Biblioteca na Exegese.
- */
 export function extractPdfSelectionRects(range, textLayerEl) {
   if (!range || !textLayerEl) return [];
   const layerRect = textLayerEl.getBoundingClientRect();
@@ -298,7 +472,6 @@ export function extractPdfSelectionRects(range, textLayerEl) {
     });
   }
 
-  // Mescla fragmentos horizontais contíguos na mesma linha para deixar caixas e sublinhados limpos
   norm.sort((a, b) => (Math.abs(a.y - b.y) <= 0.008 ? a.x - b.x : a.y - b.y));
   const merged = [];
   for (const r of norm) {
@@ -321,10 +494,6 @@ export function extractPdfSelectionRects(range, textLayerEl) {
   return merged;
 }
 
-/**
- * Renderiza marcações simultâneas (Realce, Cor da letra com mix-blend-mode, Caixa e Linha abaixo)
- * sobre uma página de PDF dentro da réplica da Exegese.
- */
 export function renderPdfExegesisMarks(layerEl, marks = []) {
   if (!layerEl) return 0;
   layerEl.innerHTML = '';
@@ -395,16 +564,30 @@ export function renderPdfExegesisMarks(layerEl, marks = []) {
   return count;
 }
 
-/**
- * Lê a seleção atual do usuário se ela pertencer a um `.exg-markup-root` dentro de `scopeEl`.
- */
+function readRootMeta(rootEl) {
+  const chapterIndexRaw = rootEl.getAttribute('data-exg-ch-idx');
+  return {
+    rootEl,
+    targetKey: rootEl.getAttribute('data-exg-target-key') || '',
+    resourceKind: rootEl.getAttribute('data-exg-kind') || 'bible',
+    modulePath: rootEl.getAttribute('data-exg-mod-path') || '',
+    moduleLabel: rootEl.getAttribute('data-exg-mod-label') || '',
+    book: Number(rootEl.getAttribute('data-exg-book')) || 0,
+    chapter: Number(rootEl.getAttribute('data-exg-chapter')) || 0,
+    verse: Number(rootEl.getAttribute('data-exg-verse')) || 0,
+    entryWord: rootEl.getAttribute('data-exg-word') || '',
+    pageNumber: Number(rootEl.getAttribute('data-exg-page')) || 0,
+    chapterIndex: chapterIndexRaw !== null && chapterIndexRaw !== '' ? Number(chapterIndexRaw) : -1
+  };
+}
+
 export function readSelectionInsideExegesis(scopeEl) {
   if (!scopeEl || typeof window === 'undefined' || !window.getSelection) return null;
   const sel = window.getSelection();
   if (!sel || sel.isCollapsed || sel.rangeCount <= 0) return null;
 
   const quote = String(sel.toString() || '').replace(/\s+/g, ' ').trim();
-  if (!quote || quote.length < 1) return null;
+  if (!quote) return null;
 
   const range = sel.getRangeAt(0);
   const common = range.commonAncestorContainer;
@@ -414,21 +597,10 @@ export function readSelectionInsideExegesis(scopeEl) {
   const rootEl = commonEl.closest('.exg-markup-root');
   if (!rootEl || !scopeEl.contains(rootEl)) return null;
 
-  const targetKey = rootEl.getAttribute('data-exg-target-key') || '';
-  if (!targetKey) return null;
+  const meta = readRootMeta(rootEl);
+  if (!meta.targetKey) return null;
 
-  const resourceKind = rootEl.getAttribute('data-exg-kind') || 'bible';
-  const modulePath = rootEl.getAttribute('data-exg-mod-path') || '';
-  const moduleLabel = rootEl.getAttribute('data-exg-mod-label') || '';
-  const book = Number(rootEl.getAttribute('data-exg-book')) || 0;
-  const chapter = Number(rootEl.getAttribute('data-exg-chapter')) || 0;
-  const verse = Number(rootEl.getAttribute('data-exg-verse')) || 0;
-  const entryWord = rootEl.getAttribute('data-exg-word') || '';
-  const pageNumber = Number(rootEl.getAttribute('data-exg-page')) || 0;
-  const chapterIndexRaw = rootEl.getAttribute('data-exg-ch-idx');
-  const chapterIndex = chapterIndexRaw !== null && chapterIndexRaw !== '' ? Number(chapterIndexRaw) : -1;
-
-  const isPdfLayer = resourceKind === 'library_pdf' || rootEl.classList.contains('lib-pdf-text-layer');
+  const isPdfLayer = meta.resourceKind === 'library_pdf' || rootEl.classList.contains('lib-pdf-text-layer');
   let startOffset = 0;
   let endOffset = quote.length;
   let pdfRects = [];
@@ -444,45 +616,65 @@ export function readSelectionInsideExegesis(scopeEl) {
     if (endOffset <= startOffset) return null;
   }
 
-  const rect = range.getBoundingClientRect();
-
   return {
-    rootEl,
-    targetKey,
-    resourceKind,
-    modulePath,
-    moduleLabel,
-    book,
-    chapter,
-    verse,
-    entryWord,
-    pageNumber,
-    chapterIndex,
+    ...meta,
     startOffset,
     endOffset,
     quote,
     pdfRects,
-    rect
+    rect: range.getBoundingClientRect()
   };
 }
 
-// ============================================================================
-// BARRA FLUTUANTE DE MARCAÇÃO SIMULTÂNEA (4 CAMADAS + PRESETS + +NOTA)
-// ============================================================================
+async function copyTextSafely(text) {
+  const clean = String(text || '').trim();
+  if (!clean) return false;
+  try {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      await navigator.clipboard.writeText(clean);
+      return true;
+    }
+  } catch (err) {
+    // usa fallback abaixo
+  }
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = clean;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    const ok = document.execCommand('copy');
+    ta.remove();
+    return Boolean(ok);
+  } catch (err) {
+    return false;
+  }
+}
 
 export function createExegesisMarkupController({
   scopeEl,
   onMarksChanged = () => {},
   onCreateNoteFromSelection = () => {},
+  onLookupTerm = null,
   onToast = () => {}
 } = {}) {
   if (!scopeEl) return { destroy() {}, hide() {}, openForSelection() {} };
 
+  ensureCustomSelectionStyles();
+  scopeEl.classList.add('exg-custom-sel-mode');
+
   let destroyed = false;
   let activeSel = null;
-  let selectionDebounce = null;
+  let activeVisualOverlay = null;
   let presets = [];
   let expanded = false;
+
+  let pressTimer = null;
+  let pressInfo = null;
+  let isDraggingSel = false;
+  let suppressNextClick = false;
 
   const draft = {
     highlightColor: 'yellow',
@@ -499,10 +691,45 @@ export function createExegesisMarkupController({
   dock.setAttribute('data-ai-no-translate', '1');
   document.body.appendChild(dock);
 
-  function hide() {
-    activeSel = null;
-    expanded = false;
-    dock.classList.add('hidden');
+  function clearVisualHighlight() {
+    if (activeVisualOverlay) {
+      activeVisualOverlay.remove();
+      activeVisualOverlay = null;
+    }
+  }
+
+  function paintSelectionHighlight(rootEl, range) {
+    clearVisualHighlight();
+    if (!rootEl || !range) return;
+
+    const host = rootEl.closest('.exg-pdf-page-box') || rootEl.closest('.exg-rep-scroll');
+    if (!host) return;
+    if (window.getComputedStyle(host).position === 'static') {
+      host.style.position = 'relative';
+    }
+
+    const hostRect = host.getBoundingClientRect();
+    const clientRects = Array.from(range.getClientRects ? range.getClientRects() : []);
+    if (!clientRects.length) return;
+
+    const ov = document.createElement('div');
+    ov.className = 'exg-sel-overlay';
+    const scrollL = host.scrollLeft || 0;
+    const scrollT = host.scrollTop || 0;
+
+    for (const rc of clientRects) {
+      if (!rc || rc.width < 1.5 || rc.height < 2) continue;
+      const box = document.createElement('div');
+      box.className = 'exg-sel-box';
+      box.style.left = `${(rc.left - hostRect.left + scrollL).toFixed(1)}px`;
+      box.style.top = `${(rc.top - hostRect.top + scrollT).toFixed(1)}px`;
+      box.style.width = `${rc.width.toFixed(1)}px`;
+      box.style.height = `${rc.height.toFixed(1)}px`;
+      ov.appendChild(box);
+    }
+
+    host.appendChild(ov);
+    activeVisualOverlay = ov;
   }
 
   function clearBrowserSelection() {
@@ -514,8 +741,61 @@ export function createExegesisMarkupController({
     }
   }
 
+  function cancelPendingPress() {
+    if (pressTimer) {
+      window.clearTimeout(pressTimer);
+      pressTimer = null;
+    }
+    pressInfo = null;
+    isDraggingSel = false;
+  }
+
+  function hide() {
+    cancelPendingPress();
+    clearVisualHighlight();
+    clearBrowserSelection();
+    activeSel = null;
+    expanded = false;
+    dock.classList.add('hidden');
+  }
+
   async function refreshPresets() {
     presets = await listStylePresets().catch(() => []);
+  }
+
+  function setCustomSelectionBounds(rootEl, nodes, flatText, startOff, endOff, anchorBounds = null) {
+    const s = Math.max(0, Math.min(flatText.length, Math.min(startOff, endOff)));
+    const e = Math.max(s, Math.min(flatText.length, Math.max(startOff, endOff)));
+    if (e <= s) return false;
+
+    const range = buildRangeFromFlatOffsets(nodes, s, e);
+    if (!range) return false;
+
+    const meta = readRootMeta(rootEl);
+    if (!meta.targetKey) return false;
+
+    const quote = flatText.slice(s, e).replace(/\s+/g, ' ').trim();
+    if (!quote) return false;
+
+    const isPdfLayer = meta.resourceKind === 'library_pdf' || rootEl.classList.contains('lib-pdf-text-layer');
+    const pdfRects = isPdfLayer ? extractPdfSelectionRects(range, rootEl) : [];
+    if (isPdfLayer && !pdfRects.length) return false;
+
+    paintSelectionHighlight(rootEl, range);
+
+    activeSel = {
+      ...meta,
+      nodes,
+      flatText,
+      anchorBounds: anchorBounds || { start: s, end: e },
+      startOffset: s,
+      endOffset: e,
+      quote,
+      pdfRects,
+      rect: range.getBoundingClientRect()
+    };
+    renderDock();
+    return true;
   }
 
   function buildSwatchRow(layerKey, palette, selectedId) {
@@ -560,20 +840,26 @@ export function createExegesisMarkupController({
       return;
     }
 
-    const previewTxt = activeSel.quote.length > 42
-      ? `${activeSel.quote.slice(0, 40).trim()}…`
+    const previewTxt = activeSel.quote.length > 34
+      ? `${activeSel.quote.slice(0, 32).trim()}…`
       : activeSel.quote;
     const canApply = hasAnyMarkStyle(draft);
+    const canLookup = typeof onLookupTerm === 'function' && activeSel.quote.length <= 42;
 
     dock.innerHTML = `
       <div class="exg-mk-dock-head">
-        <span class="exg-mk-preview-wrap">
-          <span class="exg-mk" ${buildPreviewStyleAttrs()}>${escapeHtml(previewTxt)}</span>
-        </span>
+        <div style="display:flex;flex-direction:column;min-width:0;max-width:210px;">
+          <span class="exg-mk-preview-wrap">
+            <span class="exg-mk" ${buildPreviewStyleAttrs()}>${escapeHtml(previewTxt)}</span>
+          </span>
+          <span style="font-size:10.5px;color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Toque em outra palavra p/ estender</span>
+        </div>
         <div class="exg-mk-dock-quick">
           <button type="button" class="exg-mk-btn exg-mk-btn--primary" id="exg-mk-apply" ${canApply ? '' : 'disabled'}>Aplicar</button>
           <button type="button" class="exg-mk-btn exg-mk-btn--note" id="exg-mk-note" title="Criar nota ancorada neste trecho">+ Nota</button>
           <button type="button" class="exg-mk-btn" id="exg-mk-toggle">${expanded ? 'Recolher' : '4 Estilos'}</button>
+          <button type="button" class="exg-mk-btn" id="exg-mk-copy" title="Copiar trecho selecionado">Copiar</button>
+          ${canLookup ? '<button type="button" class="exg-mk-btn" id="exg-mk-dict" title="Consultar no Dicionário da Exegese">Dic.</button>' : ''}
           <button type="button" class="exg-mk-btn" id="exg-mk-clear" title="Remover marcações deste trecho">Limpar</button>
           <button type="button" class="exg-mk-btn exg-mk-btn--icon" id="exg-mk-close" aria-label="Fechar">&times;</button>
         </div>
@@ -594,12 +880,10 @@ export function createExegesisMarkupController({
             <span class="exg-mk-layer-lbl">1. Realce</span>
             ${buildSwatchRow('highlightColor', MARK_HIGHLIGHT_COLORS, draft.highlightColor)}
           </div>
-
           <div class="exg-mk-layer-row">
             <span class="exg-mk-layer-lbl">2. Cor da letra</span>
             ${buildSwatchRow('textColor', MARK_ACCENT_COLORS, draft.textColor)}
           </div>
-
           <div class="exg-mk-layer-row">
             <span class="exg-mk-layer-lbl">3. Caixa</span>
             <div class="exg-mk-layer-body">
@@ -611,7 +895,6 @@ export function createExegesisMarkupController({
               </div>
             </div>
           </div>
-
           <div class="exg-mk-layer-row">
             <span class="exg-mk-layer-lbl">4. Linha abaixo</span>
             <div class="exg-mk-layer-body">
@@ -658,7 +941,6 @@ export function createExegesisMarkupController({
         styles,
         mergeStyles
       });
-      clearBrowserSelection();
       hide();
       onMarksChanged(selSnap.targetKey);
       onToast('Marcação salva na Exegese.');
@@ -667,10 +949,7 @@ export function createExegesisMarkupController({
     }
   }
 
-  dock.addEventListener('mousedown', (ev) => {
-    // Impede que o toque na barra limpe a seleção de texto antes da ação
-    ev.preventDefault();
-  });
+  dock.addEventListener('mousedown', (ev) => ev.preventDefault());
 
   dock.addEventListener('click', async (ev) => {
     const pickBtn = ev.target.closest('[data-mk-pick]');
@@ -722,9 +1001,24 @@ export function createExegesisMarkupController({
       return;
     }
 
+    if (ev.target.closest('#exg-mk-copy')) {
+      const quote = activeSel ? activeSel.quote : '';
+      const ok = await copyTextSafely(quote);
+      onToast(ok ? 'Trecho copiado.' : 'Não foi possível copiar o trecho.');
+      return;
+    }
+
+    if (ev.target.closest('#exg-mk-dict')) {
+      const term = activeSel ? activeSel.quote : '';
+      hide();
+      if (term && typeof onLookupTerm === 'function') {
+        onLookupTerm(term);
+      }
+      return;
+    }
+
     if (ev.target.closest('#exg-mk-note')) {
       const selSnap = activeSel;
-      clearBrowserSelection();
       hide();
       if (selSnap) onCreateNoteFromSelection(selSnap);
       return;
@@ -734,7 +1028,6 @@ export function createExegesisMarkupController({
       const selSnap = activeSel;
       if (!selSnap) return;
       const removed = await clearMarksInRange(selSnap.targetKey, selSnap.startOffset, selSnap.endOffset);
-      clearBrowserSelection();
       hide();
       onMarksChanged(selSnap.targetKey);
       onToast(removed > 0 ? `${removed} marcação(ões) removida(s).` : 'Nenhuma marcação encontrada neste trecho.');
@@ -760,76 +1053,156 @@ export function createExegesisMarkupController({
     }
 
     if (ev.target.closest('#exg-mk-close')) {
-      clearBrowserSelection();
       hide();
     }
   });
 
-  async function syncFromCurrentSelection() {
-    if (destroyed) return;
-    const found = readSelectionInsideExegesis(scopeEl);
-    if (!found) {
-      if (!expanded && activeSel) hide();
-      return;
+  // --- Eventos táteis próprios (sem disparar menu nativo do Android) ---
+  function getPoint(ev) {
+    if (ev.touches && ev.touches.length) {
+      return { x: ev.touches[0].clientX, y: ev.touches[0].clientY };
     }
-    if (!presets.length) await refreshPresets();
-    activeSel = found;
-    renderDock();
+    if (ev.changedTouches && ev.changedTouches.length) {
+      return { x: ev.changedTouches[0].clientX, y: ev.changedTouches[0].clientY };
+    }
+    return { x: ev.clientX, y: ev.clientY };
   }
 
-  const onSelectionChange = () => {
+  const onPointerStart = (ev) => {
     if (destroyed) return;
-    if (selectionDebounce) window.clearTimeout(selectionDebounce);
-    selectionDebounce = window.setTimeout(() => {
-      syncFromCurrentSelection();
-    }, 180);
+    if (ev.type === 'mousedown' && ev.button !== 0) return;
+    const rootEl = ev.target && ev.target.closest ? ev.target.closest('.exg-markup-root') : null;
+    if (!rootEl || !scopeEl.contains(rootEl)) return;
+    if (ev.target.closest('button, a, input, select, textarea, [data-exg-skip-markup="1"]')) return;
+
+    const pt = getPoint(ev);
+    cancelPendingPress();
+
+    pressTimer = window.setTimeout(async () => {
+      pressTimer = null;
+      if (destroyed || !rootEl.isConnected) return;
+      const { nodes } = collectValidTextNodes(rootEl);
+      if (!nodes.length) return;
+      const flatText = nodes.map((n) => n.node.nodeValue || '').join('');
+      const hitOff = findFlatOffsetAtPoint(rootEl, nodes, pt.x, pt.y);
+      const wordBounds = expandToWordBounds(flatText, hitOff);
+      if (!wordBounds) return;
+
+      if (!presets.length) await refreshPresets();
+      clearBrowserSelection();
+
+      pressInfo = {
+        rootEl,
+        nodes,
+        flatText,
+        startX: pt.x,
+        startY: pt.y,
+        anchorBounds: wordBounds
+      };
+      isDraggingSel = true;
+      suppressNextClick = true;
+
+      if (navigator.vibrate) {
+        try { navigator.vibrate(14); } catch (e) { /* noop */ }
+      }
+      setCustomSelectionBounds(rootEl, nodes, flatText, wordBounds.start, wordBounds.end, wordBounds);
+    }, LONG_PRESS_MS);
+
+    pressInfo = {
+      rootEl,
+      nodes: null,
+      flatText: '',
+      startX: pt.x,
+      startY: pt.y,
+      anchorBounds: null
+    };
   };
 
-  // Permite clicar em uma marcação já aplicada para removê-la rapidamente se não houver nova seleção
+  const onPointerMove = (ev) => {
+    if (destroyed || !pressInfo) return;
+    const pt = getPoint(ev);
+
+    if (!isDraggingSel) {
+      if (Math.hypot(pt.x - pressInfo.startX, pt.y - pressInfo.startY) > MOVE_CANCEL_PX) {
+        cancelPendingPress();
+      }
+      return;
+    }
+
+    if (ev.cancelable) ev.preventDefault();
+    const hitOff = findFlatOffsetAtPoint(pressInfo.rootEl, pressInfo.nodes, pt.x, pt.y);
+    const curWord = expandToWordBounds(pressInfo.flatText, hitOff);
+    if (!curWord) return;
+
+    const s = Math.min(pressInfo.anchorBounds.start, curWord.start);
+    const e = Math.max(pressInfo.anchorBounds.end, curWord.end);
+    setCustomSelectionBounds(pressInfo.rootEl, pressInfo.nodes, pressInfo.flatText, s, e, pressInfo.anchorBounds);
+  };
+
+  const onPointerEnd = () => {
+    if (pressTimer) {
+      window.clearTimeout(pressTimer);
+      pressTimer = null;
+    }
+    if (isDraggingSel) {
+      isDraggingSel = false;
+      pressInfo = null;
+      window.setTimeout(() => { suppressNextClick = false; }, 120);
+      return;
+    }
+    pressInfo = null;
+  };
+
+  const onContextMenu = (ev) => {
+    if (ev.target && ev.target.closest && ev.target.closest('.exg-markup-root')) {
+      ev.preventDefault();
+    }
+  };
+
   const onScopeClick = async (ev) => {
     if (destroyed) return;
-    const mkSpan = ev.target.closest('.exg-mk[data-mk-ids]');
-    if (!mkSpan) return;
-    const sel = window.getSelection && window.getSelection();
-    if (sel && !sel.isCollapsed && String(sel.toString() || '').trim()) return;
+    if (suppressNextClick) {
+      suppressNextClick = false;
+      ev.preventDefault();
+      ev.stopPropagation();
+      return;
+    }
 
-    // Se o usuário clicou em um link interno (Strong/Morf/Ref), deixa o link funcionar normalmente
+    // Se já existe uma palavra selecionada e o usuário tocou em outra palavra no mesmo bloco, estende o trecho!
+    if (activeSel && activeSel.rootEl && activeSel.rootEl.isConnected) {
+      const sameRoot = ev.target && ev.target.closest ? ev.target.closest('.exg-markup-root') : null;
+      if (sameRoot === activeSel.rootEl && !ev.target.closest('button, a, [data-exg-skip-markup="1"]')) {
+        const pt = getPoint(ev);
+        const hitOff = findFlatOffsetAtPoint(activeSel.rootEl, activeSel.nodes, pt.x, pt.y);
+        const wordBounds = expandToWordBounds(activeSel.flatText, hitOff);
+        if (wordBounds) {
+          ev.stopPropagation();
+          const anc = activeSel.anchorBounds || { start: activeSel.startOffset, end: activeSel.endOffset };
+          const s = Math.min(anc.start, wordBounds.start);
+          const e = Math.max(anc.end, wordBounds.end);
+          setCustomSelectionBounds(activeSel.rootEl, activeSel.nodes, activeSel.flatText, s, e, anc);
+          return;
+        }
+      }
+    }
+
+    // Toque em uma marcação já aplicada abre a barra pronta para editar ou remover
+    const mkSpan = ev.target && ev.target.closest ? ev.target.closest('.exg-mk[data-mk-ids]') : null;
+    if (!mkSpan) return;
     if (ev.target.closest('a, button, [data-strong], [data-morph], [data-lemma-lookup], [data-bible-ref], [data-dct-lookup]')) {
       return;
     }
 
     const rootEl = mkSpan.closest('.exg-markup-root');
     if (!rootEl) return;
-    const ids = String(mkSpan.getAttribute('data-mk-ids') || '').split(',').filter(Boolean);
-    if (!ids.length) return;
-
-    // Carrega os estilos da marcação clicada na barra para facilitar edição ou remoção
-    const targetKey = rootEl.getAttribute('data-exg-target-key') || '';
     if (!presets.length) await refreshPresets();
+
     const { nodes } = collectValidTextNodes(rootEl);
+    const flatText = nodes.map((n) => n.node.nodeValue || '').join('');
     const firstText = mkSpan.firstChild && mkSpan.firstChild.nodeType === 3 ? mkSpan.firstChild : null;
     const hitNode = firstText ? nodes.find((n) => n.node === firstText) : null;
     const sOff = hitNode ? hitNode.start : 0;
     const eOff = hitNode ? hitNode.end : (mkSpan.textContent || '').length;
-
-    activeSel = {
-      rootEl,
-      targetKey,
-      resourceKind: rootEl.getAttribute('data-exg-kind') || 'bible',
-      modulePath: rootEl.getAttribute('data-exg-mod-path') || '',
-      moduleLabel: rootEl.getAttribute('data-exg-mod-label') || '',
-      book: Number(rootEl.getAttribute('data-exg-book')) || 0,
-      chapter: Number(rootEl.getAttribute('data-exg-chapter')) || 0,
-      verse: Number(rootEl.getAttribute('data-exg-verse')) || 0,
-      entryWord: rootEl.getAttribute('data-exg-word') || '',
-      pageNumber: Number(rootEl.getAttribute('data-exg-page')) || 0,
-      chapterIndex: Number(rootEl.getAttribute('data-exg-ch-idx')) || -1,
-      startOffset: sOff,
-      endOffset: eOff,
-      quote: String(mkSpan.textContent || '').trim(),
-      pdfRects: [],
-      rect: mkSpan.getBoundingClientRect()
-    };
 
     draft.highlightColor = mkSpan.getAttribute('data-mk-hl') || '';
     draft.textColor = mkSpan.getAttribute('data-mk-txt') || '';
@@ -838,16 +1211,24 @@ export function createExegesisMarkupController({
     draft.underlineColor = mkSpan.getAttribute('data-mk-und') || '';
     draft.underlineStyle = mkSpan.getAttribute('data-mk-und-st') || 'solid';
     expanded = true;
-    renderDock();
+
+    setCustomSelectionBounds(rootEl, nodes, flatText, sOff, eOff, { start: sOff, end: eOff });
   };
 
-  document.addEventListener('selectionchange', onSelectionChange);
+  scopeEl.addEventListener('touchstart', onPointerStart, { passive: true });
+  scopeEl.addEventListener('touchmove', onPointerMove, { passive: false });
+  scopeEl.addEventListener('touchend', onPointerEnd, { passive: true });
+  scopeEl.addEventListener('touchcancel', onPointerEnd, { passive: true });
+  scopeEl.addEventListener('mousedown', onPointerStart);
+  window.addEventListener('mousemove', onPointerMove);
+  window.addEventListener('mouseup', onPointerEnd);
+  scopeEl.addEventListener('contextmenu', onContextMenu);
   scopeEl.addEventListener('click', onScopeClick);
   refreshPresets();
 
   return {
     hide,
-    openForSelection: syncFromCurrentSelection,
+    openForSelection: () => {},
     async removeMarkById(markId, targetKey = '') {
       await deleteExegesisMark(markId);
       onMarksChanged(targetKey);
@@ -859,8 +1240,17 @@ export function createExegesisMarkupController({
     },
     destroy() {
       destroyed = true;
-      if (selectionDebounce) window.clearTimeout(selectionDebounce);
-      document.removeEventListener('selectionchange', onSelectionChange);
+      cancelPendingPress();
+      clearVisualHighlight();
+      scopeEl.classList.remove('exg-custom-sel-mode');
+      scopeEl.removeEventListener('touchstart', onPointerStart);
+      scopeEl.removeEventListener('touchmove', onPointerMove);
+      scopeEl.removeEventListener('touchend', onPointerEnd);
+      scopeEl.removeEventListener('touchcancel', onPointerEnd);
+      scopeEl.removeEventListener('mousedown', onPointerStart);
+      window.removeEventListener('mousemove', onPointerMove);
+      window.removeEventListener('mouseup', onPointerEnd);
+      scopeEl.removeEventListener('contextmenu', onContextMenu);
       scopeEl.removeEventListener('click', onScopeClick);
       dock.remove();
     }
