@@ -1,12 +1,9 @@
 /**
- * Interface da ferramenta "Auditoria OCR & PDFs" dentro do Organizador da Biblioteca (v6.1.1).
- * - Suporta acervos gigantes (acima de 8.000 PDFs) com paginação visual na lista (60 por página)
- *   e atualização de contadores em memória a cada PDF verificado (zero sobrecarga no SQLite).
- * - 100% off-line na varredura e no OCR local (0 tokens IA): identifica quais PDFs já têm
- *   texto selecionável/OCR pronto para não desperdiçar tempo reprocessando.
- * - Mostra também quais PDFs foram escaneados como "livro aberto" (páginas duplas) com botão
- *   direto para separar em novo PDF vertical sem alterar o original.
- * - Isola na aba "Enviar para IA" os arquivos em que o OCR local off-line não conseguiu ler.
+ * Interface da ferramenta "Auditoria OCR & PDFs" dentro do Organizador da Biblioteca (v6.1.2).
+ * - Suporta acervos acima de 8.000 PDFs com paginação visual (60 por vez) e contadores em memória.
+ * - Varredura off-line (0 tokens IA), OCR local em lote (com opção de pular páginas duplas),
+ *   Separação de Páginas Duplas em lote (originais intactos) e aba dedicada "Enviar p/ IA"
+ *   para qualquer PDF com falha no OCR off-line ou erro de leitura.
  */
 
 import { hasGeminiApiKey } from '../ai/gemini-config.js';
@@ -20,6 +17,7 @@ import {
   loadPdfBooksWithAudit,
   startOfflinePdfAuditScan,
   startOfflineOcrBatch,
+  startSplitDoublePagesBatch,
   startAiOcrRecoveryForBook
 } from '../ai/library-pdf-ocr-audit-engine.js';
 import {
@@ -66,7 +64,8 @@ function renderOcrStatusBadge(item) {
   } else if (item.ocrStatus === 'needs_ocr') {
     badges.push('<span class="lib-ocr-badge lib-ocr-badge--needs-ocr" title="PDF escaneado sem texto selecionável — pronto para OCR off-line">Precisa OCR</span>');
   } else if (item.ocrStatus === 'needs_ai') {
-    badges.push('<span class="lib-ocr-badge lib-ocr-badge--needs-ai" title="OCR off-line não conseguiu ler algumas páginas — pronto para enviar à IA">Enviar p/ IA</span>');
+    const failSuffix = Number(item.failedPages) > 0 ? ` (${item.failedPages} pág.)` : '';
+    badges.push(`<span class="lib-ocr-badge lib-ocr-badge--needs-ai" title="OCR off-line falhou ou encontrou erro — encaminhado para IA">Enviar p/ IA${failSuffix}</span>`);
   } else {
     badges.push('<span class="lib-src-badge lib-src-badge--pending">Não verificado</span>');
   }
@@ -95,6 +94,8 @@ export function mountLibraryOcrAuditView({
     personalFilter: String(initialPersonal || ''),
     searchQuery: '',
     ocrBatchLimit: 10,
+    skipDoublePagesInOcr: true,
+    splitRightToLeft: false,
     visibleLimit: RENDER_PAGE_SIZE,
     items: [],
     counts: {
@@ -118,6 +119,7 @@ export function mountLibraryOcrAuditView({
   let unsubJob = null;
   let wasRunning = Boolean(initJob.running);
   let lastAuditUpdateSeq = Number(initJob.lastAuditUpdateSeq) || 0;
+  let lastCatalogMutatedSeq = Number(initJob.catalogMutatedSeq) || 0;
   let itemsByKey = new Map();
 
   containerEl.innerHTML = `
@@ -257,8 +259,8 @@ export function mountLibraryOcrAuditView({
       ` : ''}
 
       <div style="font-size:12.4px;color:var(--text-muted);line-height:1.45;">
-        <strong>1.</strong> Faça a <strong>Varredura Off-line (0 tokens IA)</strong> para descobrir quais PDFs já têm texto selecionável/OCR e quais têm páginas duplas.<br/>
-        <strong>2.</strong> Aplique <strong>OCR Local Off-line</strong> apenas nos arquivos marcados como <em>Precisa OCR</em>. Se o motor off-line não conseguir ler alguma página (ex.: grego, hebraico ou scan ruim), o arquivo vai automaticamente para a aba <strong>Enviar para IA</strong>.
+        <strong>1.</strong> Faça a <strong>Varredura Off-line (0 tokens IA)</strong> para identificar PDFs prontos, escaneados e de páginas duplas.<br/>
+        <strong>2.</strong> Separe primeiro os PDFs de <strong>Págs. Duplas</strong> (gera novos PDFs verticais sem alterar os originais) e aplique <strong>OCR Off-line</strong> nos pendentes. Qualquer falha ou página ilegível vai automaticamente para <strong>Enviar p/ IA</strong>.
       </div>
 
       <div class="lib-toolbar-row" style="justify-content:space-between;margin-top:4px;">
@@ -278,9 +280,14 @@ export function mountLibraryOcrAuditView({
               Varrer PDFs Off-line (${c.unchecked > 0 ? `${formatNumber(c.unchecked)} novos` : 'reverificar'})
             </button>
             <button type="button" class="lib-btn lib-btn--soft lib-btn--sm" id="lib-ocr-run-batch" ${(!geomOk || c.needsOcr <= 0) ? 'disabled' : ''}>
-              OCR Off-line em até ${state.ocrBatchLimit} pendentes (0 tokens)
+              OCR Off-line (até ${state.ocrBatchLimit})
             </button>
-            <select class="lib-ai-select" id="lib-ocr-limit-sel" style="width:94px;min-height:30px;font-size:12px;" aria-label="Limite do lote de OCR">
+            ${c.hasSpread > 0 ? `
+              <button type="button" class="lib-btn lib-btn--soft lib-btn--sm" id="lib-ocr-split-batch" ${!geomOk ? 'disabled' : ''} title="Separa páginas duplas lado a lado em novos PDFs verticais na ordem correta sem alterar os originais">
+                Separar Duplas (até ${Math.min(state.ocrBatchLimit, c.hasSpread)})
+              </button>
+            ` : ''}
+            <select class="lib-ai-select" id="lib-ocr-limit-sel" style="width:94px;min-height:30px;font-size:12px;" aria-label="Limite do lote">
               ${[3, 5, 10, 20, 40].map((n) => `<option value="${n}"${state.ocrBatchLimit === n ? ' selected' : ''}>Lote: ${n}</option>`).join('')}
             </select>
           `}
@@ -292,6 +299,21 @@ export function mountLibraryOcrAuditView({
           </button>
         ` : ''}
       </div>
+
+      ${!isRunning && geomOk ? `
+        <div class="lib-toolbar-row" style="gap:12px;margin-top:2px;font-size:12px;color:var(--text-muted);">
+          <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;">
+            <input type="checkbox" id="lib-ocr-skip-spread-chk" ${state.skipDoublePagesInOcr ? 'checked' : ''} />
+            <span>Pular págs. duplas no OCR em lote (evita OCR dobrado)</span>
+          </label>
+          ${c.hasSpread > 0 ? `
+            <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;">
+              <input type="checkbox" id="lib-ocr-split-rtl-chk" ${state.splitRightToLeft ? 'checked' : ''} />
+              <span>Separar duplas direita → esquerda (hebraico)</span>
+            </label>
+          ` : ''}
+        </div>
+      ` : ''}
 
       ${(isRunning || j.statusMsg) ? `
         <div class="lib-ai-progress-box">
@@ -319,6 +341,14 @@ export function mountLibraryOcrAuditView({
       renderControls();
     });
 
+    controlsEl.querySelector('#lib-ocr-skip-spread-chk')?.addEventListener('change', (ev) => {
+      state.skipDoublePagesInOcr = Boolean(ev.target.checked);
+    });
+
+    controlsEl.querySelector('#lib-ocr-split-rtl-chk')?.addEventListener('change', (ev) => {
+      state.splitRightToLeft = Boolean(ev.target.checked);
+    });
+
     controlsEl.querySelector('#lib-ocr-scan-new')?.addEventListener('click', () => {
       startOfflinePdfAuditScan({
         personalFilter: state.personalFilter,
@@ -331,7 +361,17 @@ export function mountLibraryOcrAuditView({
       startOfflineOcrBatch({
         personalFilter: state.personalFilter,
         searchQuery: state.searchQuery,
-        limit: state.ocrBatchLimit
+        limit: state.ocrBatchLimit,
+        skipDoublePages: state.skipDoublePagesInOcr
+      });
+    });
+
+    controlsEl.querySelector('#lib-ocr-split-batch')?.addEventListener('click', () => {
+      startSplitDoublePagesBatch({
+        personalFilter: state.personalFilter,
+        searchQuery: state.searchQuery,
+        limit: state.ocrBatchLimit,
+        rightToLeft: state.splitRightToLeft
       });
     });
 
@@ -401,8 +441,10 @@ export function mountLibraryOcrAuditView({
       const hint = state.subTab === 'needs_ocr' && state.counts.unchecked > 0
         ? 'Toque em "Varrer PDFs Off-line" acima para identificar automaticamente quais arquivos precisam de OCR.'
         : (state.subTab === 'needs_ai'
-          ? 'Nenhum PDF com falha no OCR off-line. Quando o OCR local não conseguir ler alguma página, o livro aparecerá aqui.'
-          : 'Nenhum PDF encontrado nesta aba com os filtros atuais.');
+          ? 'Nenhum PDF com falha no OCR off-line. Quando o OCR local não conseguir ler alguma página ou der erro, o livro aparecerá aqui.'
+          : (state.subTab === 'spread'
+            ? 'Nenhum PDF com páginas duplas pendente neste filtro.'
+            : 'Nenhum PDF encontrado nesta aba com os filtros atuais.'));
       listEl.innerHTML = `<div class="lib-empty-card"><p>${escapeHtml(hint)}</p></div>`;
       return;
     }
@@ -442,6 +484,9 @@ export function mountLibraryOcrAuditView({
               <button type="button" class="lib-btn lib-btn--sm lib-btn--primary" data-ocr-ai="${idx}" ${(!hasKey || jobBusy || isRowBusy) ? 'disabled' : ''} title="${hasKey ? 'Enviar somente as páginas que falharam para a IA' : 'Configure sua chave em Configurações → IA'}">
                 ${renderUiIcon('geminiAi', { size: 13 })}
                 <span>Enviar p/ IA</span>
+              </button>
+              <button type="button" class="lib-btn lib-btn--sm" data-ocr-one="${idx}" ${jobBusy || isRowBusy ? 'disabled' : ''} title="Tentar novamente o OCR local off-line (0 tokens)">
+                Tentar OCR
               </button>
             ` : ''}
 
@@ -543,7 +588,7 @@ export function mountLibraryOcrAuditView({
     const oneBtn = ev.target.closest('[data-ocr-one]');
     if (oneBtn) {
       const item = filtered[Number(oneBtn.getAttribute('data-ocr-one'))];
-      if (item) startOfflineOcrBatch({ books: [item], limit: 1 });
+      if (item) startOfflineOcrBatch({ books: [item], limit: 1, skipDoublePages: false });
       return;
     }
 
@@ -565,6 +610,7 @@ export function mountLibraryOcrAuditView({
       onToast(`Separando páginas duplas de "${item.title || item.fileName}"...`);
       try {
         const res = await splitDoublePagesToNewPdf(item.path, {
+          rightToLeft: Boolean(state.splitRightToLeft),
           registerInCatalog: true,
           categoryPath: item.categoryPath || ''
         });
@@ -615,6 +661,11 @@ export function mountLibraryOcrAuditView({
     const prevRun = wasRunning;
     state.job = nextJob;
     wasRunning = Boolean(nextJob.running);
+
+    if (nextJob.catalogMutatedSeq && nextJob.catalogMutatedSeq !== lastCatalogMutatedSeq) {
+      lastCatalogMutatedSeq = nextJob.catalogMutatedSeq;
+      onCatalogMutated();
+    }
 
     if (nextJob.lastAuditUpdateSeq && nextJob.lastAuditUpdateSeq !== lastAuditUpdateSeq) {
       lastAuditUpdateSeq = nextJob.lastAuditUpdateSeq;
