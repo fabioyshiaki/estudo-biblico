@@ -26,6 +26,10 @@ export class GeminiApiError extends Error {
   }
 }
 
+function getRawApiErrorMessage(errorJson) {
+  return String((errorJson && errorJson.error && errorJson.error.message) || '').trim();
+}
+
 function parseRetrySeconds(errorJson) {
   const details = errorJson && errorJson.error && Array.isArray(errorJson.error.details)
     ? errorJson.error.details
@@ -41,34 +45,48 @@ function parseRetrySeconds(errorJson) {
 
 function isBillingOrCreditExhausted(status, errorJson) {
   if (status === 402) return true;
-  const apiMsg = String((errorJson && errorJson.error && errorJson.error.message) || '');
+  const apiMsg = getRawApiErrorMessage(errorJson);
   if (!apiMsg) return false;
-  return /spend\s*cap|billing|credit|prepay|payment\s*required|budget\s*exceeded|insufficient\s*funds/i.test(apiMsg);
+
+  // Mensagens padrão de 429 do Google dizem "please check your plan and billing details"
+  // mesmo quando o motivo é limite por minuto (RPM) ou cota de modelo — não é fim de créditos.
+  if (status === 429 && /check your plan and billing details|rate.?limit|quota/i.test(apiMsg)) {
+    return false;
+  }
+
+  return /spend\s*cap|budget\s*exceeded|payment\s*required|insufficient\s*funds|billing\s*account\s*(?:is\s*)?(?:closed|disabled|delinquent|suspended|not\s*open|not\s*enabled)|enable\s*billing|prepay\s*(?:balance|credit)/i.test(apiMsg);
 }
 
 function formatFriendlyApiError(status, errorJson, modelId, instance) {
-  const apiMsg = (errorJson && errorJson.error && errorJson.error.message) || '';
+  const apiMsg = getRawApiErrorMessage(errorJson);
   const instTag = instance === 'pro' ? 'Instância Pro' : 'Instância Free';
+  const detailSuffix = apiMsg ? ` Detalhe Google (HTTP ${status}): ${apiMsg}` : ` (HTTP ${status}).`;
 
   if (status === 402 || (instance === 'pro' && isBillingOrCreditExhausted(status, errorJson))) {
-    return `Créditos ou limite de gasto (Spend Cap) atingidos na ${instTag}. Configure a chave Free Tier para fallback automático ou aguarde o próximo ciclo.`;
+    return `Créditos, faturamento ou limite de gasto (Spend Cap) atingidos na ${instTag}.${detailSuffix}`;
   }
   if (status === 400 && /API_KEY_INVALID|API key not valid/i.test(apiMsg)) {
-    return `Chave de API inválida na ${instTag}. Verifique a chave em Configurações → IA.`;
+    return `Chave de API inválida na ${instTag}. Verifique a chave em Configurações → IA.${detailSuffix}`;
   }
   if (status === 403) {
-    return `Acesso bloqueado (403) para ${modelId} na ${instTag}. Verifique permissões/verificação de idade no Google AI Studio. Detalhe: ${apiMsg}`;
+    return `Acesso bloqueado (403) para ${modelId} na ${instTag}. Verifique permissões, API ativada ou faturamento no Google Cloud/AI Studio.${detailSuffix}`;
   }
   if (status === 404) {
-    return `Modelo ${modelId} indisponível neste endpoint (404).`;
+    return `Modelo ${modelId} indisponível neste endpoint (404).${detailSuffix}`;
   }
   if (status === 429) {
     const secs = parseRetrySeconds(errorJson);
-    return secs > 0
-      ? `Limite temporário atingido em ${modelId} (${instTag}; aguarde ~${secs}s ou deixe a cascata alternar).`
-      : `Limite de requisições atingido em ${modelId} (${instTag}).`;
+    const base = secs > 0
+      ? `Limite temporário/cota atingida em ${modelId} (${instTag}; aguarde ~${secs}s ou deixe a cascata alternar).`
+      : `Limite de requisições ou cota atingida em ${modelId} (${instTag}).`;
+    return `${base}${detailSuffix}`;
   }
-  return apiMsg || `Erro HTTP ${status} ao chamar a API do Gemini (${instTag}).`;
+  if (status === 503 || /high\s*demand|overloaded|unavailable/i.test(apiMsg)) {
+    return `Servidor do modelo ${modelId} temporariamente sobrecarregado (${instTag}).${detailSuffix}`;
+  }
+  return apiMsg
+    ? `Erro HTTP ${status} na ${instTag}: ${apiMsg}`
+    : `Erro HTTP ${status} ao chamar a API do Gemini (${instTag}).`;
 }
 
 async function executeSingleInstanceCall({
@@ -265,7 +283,10 @@ export async function callGeminiGenerateContent({
 
       const billingHit = err && isBillingOrCreditExhausted(err.status, err.raw);
       if (inst === 'pro' && billingHit) {
-        failoverReason = 'Créditos ou limite de gasto da Instância Pro atingidos. Alternado automaticamente para Free Tier.';
+        const rawReason = getRawApiErrorMessage(err.raw);
+        failoverReason = rawReason
+          ? `Créditos ou faturamento da Instância Pro atingidos (${rawReason}). Alternado automaticamente para Free Tier.`
+          : 'Créditos ou limite de gasto da Instância Pro atingidos. Alternado automaticamente para Free Tier.';
         markInstancePaused('pro', {
           untilMonth: true,
           reason: failoverReason
