@@ -37,17 +37,15 @@ import java.util.Locale;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Motor nativo complementar 100% OFF-LINE (0 tokens) para PDFs da Biblioteca (v6.1.2):
- * 1. Extração de texto com coordenadas normalizadas (0..1) por linha/coluna
- *    via PdfBox (`TextPosition`) ou ML Kit OCR v2 (`boundingBox`), permitindo
- *    camada de seleção transparente e destaque visual de busca sobre o PDF.
- * 2. Encaminhamento rigoroso para a fila "Enviar p/ IA" (`needs_ai`) sempre que
- *    >= 1 página com tinta visual falhar no OCR off-line ou ocorrer erro de leitura
- *    (mantendo páginas realmente em branco em `Já Prontos`).
- * 3. Auditoria rápida off-line de OCR e de páginas duplas ("livro aberto").
- * 4. Separação de páginas duplas lado a lado em páginas verticais na ordem correta,
- *    gravando um NOVO arquivo PDF sem nunca alterar o arquivo original do usuário
- *    e marcando o original como já separado no cache de auditoria.
+ * Motor nativo complementar 100% OFF-LINE (0 tokens) para PDFs da Biblioteca (v6.2):
+ * 1. Extração de texto com coordenadas normalizadas (0..1) e ordenação automática de 2 colunas
+ *    via PdfBox (`TextPosition`) ou ML Kit OCR v2 (`boundingBox`), permitindo seleção e busca limpas.
+ * 2. Encaminhamento automático para "Enviar p/ IA" (`needs_ai`) quando >= 1 página com tinta
+ *    visual falhar no OCR off-line ou ocorrer erro de leitura.
+ * 3. Auditoria off-line completa de OCR, orientação incorreta (páginas simples ou duplas deitadas)
+ *    e páginas duplas ("livro aberto") avaliadas já com a orientação corrigida.
+ * 4. Correção de orientação + divisão de páginas duplas na ordem correta em 1 passo, salvando
+ *    um NOVO PDF em Documents/EstudoBiblico/PDFs_Separados/ sem nunca alterar o arquivo original.
  */
 public class PdfGeometryAndSpreadEngine {
 
@@ -57,6 +55,7 @@ public class PdfGeometryAndSpreadEngine {
     private static final int DEFAULT_OCR_WIDTH = 1360;
     private static final int MAX_OCR_HEIGHT = 2400;
     private static final long OCR_TIMEOUT_SEC = 28L;
+    private static final int MAX_AUDIT_SCANNED_ORIENT_SAMPLES = 4;
 
     private final Context appContext;
     private final PdfTextCacheDb cacheDb;
@@ -96,14 +95,6 @@ public class PdfGeometryAndSpreadEngine {
         }
     }
 
-    private static class TextBox {
-        String text;
-        float x;
-        float y;
-        float w;
-        float h;
-    }
-
     private static class PageExtraction {
         String method;
         String text;
@@ -111,7 +102,7 @@ public class PdfGeometryAndSpreadEngine {
     }
 
     // =========================================================================
-    // 1. EXTRAÇÃO DE LAYOUT DE TEXTO (DIGITAL PDFBOX + FALLBACK OCR OFF-LINE)
+    // 1. EXTRAÇÃO DE LAYOUT DE TEXTO (2 COLUNAS + DIGITAL PDFBOX + ML KIT OCR)
     // =========================================================================
 
     public JSObject getPageTextLayout(
@@ -237,11 +228,13 @@ public class PdfGeometryAndSpreadEngine {
             JSObject prevAudit = cacheDb.getAuditStatus(absPath, mtime);
             boolean hasSpread = prevAudit != null && prevAudit.optBoolean("hasSpreadPages", false);
             int spreadCnt = prevAudit != null ? prevAudit.optInt("spreadPagesCount", 0) : 0;
+            boolean needsRot = prevAudit != null && prevAudit.optBoolean("needsRotation", false);
+            int rotCnt = prevAudit != null ? prevAudit.optInt("rotatedPagesCount", 0) : 0;
+            boolean rotChecked = prevAudit != null && prevAudit.optBoolean("rotationChecked", false);
 
             String nextStatus;
             String note;
             if (totFail > 0) {
-                // Qualquer página com tinta visual que falhou no OCR off-line vai para "Enviar p/ IA"
                 nextStatus = "needs_ai";
                 note = "OCR off-line falhou em " + totFail + " página(s) com texto visual (" +
                     (totDig + totOcr) + "/" + totalPages + " págs. lidas). Encaminhado para Enviar p/ IA.";
@@ -261,7 +254,7 @@ public class PdfGeometryAndSpreadEngine {
             cacheDb.saveAuditStatus(
                 absPath, file.length(), mtime, totalPages,
                 nextStatus, totDig, totOcr, totFail, totCached,
-                hasSpread, spreadCnt, note
+                hasSpread, spreadCnt, needsRot, rotCnt, rotChecked, note
             );
 
             JSObject out = new JSObject();
@@ -286,7 +279,7 @@ public class PdfGeometryAndSpreadEngine {
             String errMsg = e.getMessage() != null && !e.getMessage().trim().isEmpty()
                 ? e.getMessage().trim()
                 : "Erro de leitura durante o OCR off-line.";
-            markPdfAuditStatus(absPath, "needs_ai", "Erro no OCR off-line: " + errMsg, false);
+            markPdfAuditStatus(absPath, "needs_ai", "Erro no OCR off-line: " + errMsg, false, false);
             throw e;
         } finally {
             if (renderer != null) try { renderer.close(); } catch (Exception ignored) {}
@@ -343,19 +336,23 @@ public class PdfGeometryAndSpreadEngine {
     }
 
     private PageExtraction extractDigitalLayout(PDDocument doc, int pageNum1Based) {
-        PageExtraction out = new PageExtraction();
-        out.method = "empty";
-        out.text = "";
-        out.boxes = new JSONArray();
+        PageExtraction out = makeEmptyExtraction();
         try {
             BoxCapturingStripper stripper = new BoxCapturingStripper();
             stripper.setStartPage(pageNum1Based);
             stripper.setEndPage(pageNum1Based);
             String rawText = stripper.getText(doc);
-            String clean = normalizeText(rawText);
-            out.text = clean;
-            out.boxes = serializeBoxes(stripper.boxes);
-            if (countNonSpace(clean) > 0) {
+
+            List<PdfOrientationAndLayoutHelper.TextBox> ordered =
+                PdfOrientationAndLayoutHelper.reorderBoxesInReadingOrder(stripper.boxes);
+            String orderedText = normalizeText(PdfOrientationAndLayoutHelper.joinBoxesToPlainText(ordered));
+            String finalText = countNonSpace(orderedText) >= Math.max(10, countNonSpace(rawText) / 2)
+                ? orderedText
+                : normalizeText(rawText);
+
+            out.text = finalText;
+            out.boxes = serializeBoxes(ordered);
+            if (countNonSpace(finalText) > 0) {
                 out.method = "digital";
             }
         } catch (Exception ignored) {
@@ -364,7 +361,7 @@ public class PdfGeometryAndSpreadEngine {
     }
 
     private static class BoxCapturingStripper extends PDFTextStripper {
-        final List<TextBox> boxes = new ArrayList<>();
+        final List<PdfOrientationAndLayoutHelper.TextBox> boxes = new ArrayList<>();
 
         BoxCapturingStripper() throws IOException {
             super();
@@ -380,7 +377,10 @@ public class PdfGeometryAndSpreadEngine {
         }
     }
 
-    private static void splitAndAppendBoxes(List<TextPosition> positions, List<TextBox> out) {
+    private static void splitAndAppendBoxes(
+        List<TextPosition> positions,
+        List<PdfOrientationAndLayoutHelper.TextBox> out
+    ) {
         StringBuilder segText = new StringBuilder();
         float minX = Float.MAX_VALUE;
         float minY = Float.MAX_VALUE;
@@ -411,8 +411,10 @@ public class PdfGeometryAndSpreadEngine {
             float yBot = yBase + (h * 0.24f);
 
             float avgW = charCount > 0 ? (sumCharW / charCount) : w;
-            boolean bigHorizontalGap = prevRight >= 0f && (x - prevRight) > Math.max(avgW * 4.5f, pw * 0.045f);
-            boolean bigVerticalJump = prevY >= 0f && Math.abs(yBase - prevY) > Math.max(h * 0.85f, 7f);
+            boolean bigHorizontalGap = prevRight >= 0f && (x - prevRight) > Math.max(avgW * 4.2f, pw * 0.04f);
+            // Tolera sobrescritos de notas de rodapé (1, 2, 3...) na mesma linha sem quebrar a caixa
+            boolean isTinySuperscript = uni.trim().length() <= 2 && Character.isDigit(uni.trim().charAt(0)) && h < 8.5f;
+            boolean bigVerticalJump = !isTinySuperscript && prevY >= 0f && Math.abs(yBase - prevY) > Math.max(h * 0.88f, 7.5f);
 
             if ((bigHorizontalGap || bigVerticalJump) && segText.length() > 0) {
                 pushBox(out, segText.toString(), minX, minY, maxX, maxY, pageW, pageH);
@@ -439,7 +441,7 @@ public class PdfGeometryAndSpreadEngine {
                 if (yBot > maxY) maxY = yBot;
             }
             prevRight = x + w;
-            prevY = yBase;
+            if (!isTinySuperscript) prevY = yBase;
             sumCharW += w;
             charCount++;
         }
@@ -450,7 +452,7 @@ public class PdfGeometryAndSpreadEngine {
     }
 
     private static void pushBox(
-        List<TextBox> out,
+        List<PdfOrientationAndLayoutHelper.TextBox> out,
         String rawText,
         float minX,
         float minY,
@@ -461,7 +463,7 @@ public class PdfGeometryAndSpreadEngine {
     ) {
         String clean = rawText.replaceAll("\\s+", " ").trim();
         if (clean.isEmpty() || minX >= maxX || minY >= maxY) return;
-        TextBox b = new TextBox();
+        PdfOrientationAndLayoutHelper.TextBox b = new PdfOrientationAndLayoutHelper.TextBox();
         b.text = clean;
         b.x = clamp01(minX / pageW);
         b.y = clamp01(minY / pageH);
@@ -506,45 +508,40 @@ public class PdfGeometryAndSpreadEngine {
                 result = Tasks.await(rec.process(image), OCR_TIMEOUT_SEC, TimeUnit.SECONDS);
             }
 
-            List<TextBox> boxes = new ArrayList<>();
-            StringBuilder fullText = new StringBuilder();
+            List<PdfOrientationAndLayoutHelper.TextBox> rawBoxes = new ArrayList<>();
             if (result != null) {
                 for (Text.TextBlock block : result.getTextBlocks()) {
-                    if (fullText.length() > 0) fullText.append("\n\n");
-                    boolean firstLine = true;
                     for (Text.Line line : block.getLines()) {
                         String lt = line.getText() != null ? line.getText().replaceAll("\\s+", " ").trim() : "";
                         if (lt.isEmpty()) continue;
-                        if (!firstLine) fullText.append('\n');
-                        fullText.append(lt);
-                        firstLine = false;
 
                         Rect rect = line.getBoundingBox();
                         if (rect != null && rect.width() > 0 && rect.height() > 0) {
-                            TextBox tb = new TextBox();
+                            PdfOrientationAndLayoutHelper.TextBox tb = new PdfOrientationAndLayoutHelper.TextBox();
                             tb.text = lt;
                             tb.x = clamp01(rect.left / (float) bmpW);
                             tb.y = clamp01(rect.top / (float) bmpH);
                             tb.w = clamp01(rect.width() / (float) bmpW);
                             tb.h = clamp01(rect.height() / (float) bmpH);
-                            boxes.add(tb);
+                            rawBoxes.add(tb);
                         }
                     }
                 }
             }
 
-            String clean = normalizeText(fullText.toString());
+            List<PdfOrientationAndLayoutHelper.TextBox> ordered =
+                PdfOrientationAndLayoutHelper.reorderBoxesInReadingOrder(rawBoxes);
+            String clean = normalizeText(PdfOrientationAndLayoutHelper.joinBoxesToPlainText(ordered));
             int alnumCount = countLettersAndDigits(clean);
 
             if (alnumCount >= MIN_VALID_OCR_ALNUM || (!hasInk && alnumCount > 0)) {
                 out.method = "ocr";
                 out.text = clean;
-                out.boxes = serializeBoxes(boxes);
+                out.boxes = serializeBoxes(ordered);
             } else if (hasInk) {
-                // Página possui conteúdo visual, mas ML Kit Latin não conseguiu ler
                 out.method = "failed";
                 out.text = clean;
-                out.boxes = serializeBoxes(boxes);
+                out.boxes = serializeBoxes(ordered);
             } else {
                 out.method = "empty";
                 out.text = "";
@@ -588,14 +585,103 @@ public class PdfGeometryAndSpreadEngine {
     }
 
     // =========================================================================
-    // 2. AUDITORIA OFF-LINE RÁPIDA + MARCAÇÃO DE STATUS NO CACHE
+    // 2. DETECTOR GEOMÉTRICO DE ORIENTAÇÃO EM PDF DIGITAL (VIA getX()/getY() NA TELA)
+    // =========================================================================
+
+    private static class DisplayVectorOrientationStripper extends PDFTextStripper {
+        final int[] votes = new int[4]; // 0->0°(L->R), 1->90°CW(B->T), 2->180°(R->L), 3->270°CW(T->B)
+        int totalPairs = 0;
+
+        DisplayVectorOrientationStripper() throws IOException {
+            super();
+            setSortByPosition(false);
+        }
+
+        @Override
+        protected void writeString(String text, List<TextPosition> textPositions) throws IOException {
+            if (textPositions != null && textPositions.size() >= 2) {
+                TextPosition prev = null;
+                for (TextPosition cur : textPositions) {
+                    if (cur == null) continue;
+                    String u = cur.getUnicode();
+                    if (u == null || u.isEmpty() || !isLtrLetterOrDigit(u.charAt(0))) {
+                        prev = null;
+                        continue;
+                    }
+                    if (prev != null) {
+                        float dx = cur.getX() - prev.getX();
+                        float dy = cur.getY() - prev.getY();
+                        float dist = (float) Math.hypot(dx, dy);
+                        float maxStep = Math.max(18f, Math.max(cur.getFontSizeInPt(), 10f) * 3.5f);
+                        if (dist >= 1.2f && dist <= maxStep) {
+                            if (Math.abs(dx) >= Math.abs(dy) * 1.4f) {
+                                // dx > 0: normal (add 0°); dx < 0: invertido (add 180°)
+                                votes[dx > 0f ? 0 : 2]++;
+                                totalPairs++;
+                            } else if (Math.abs(dy) >= Math.abs(dx) * 1.4f) {
+                                // dy > 0: texto desce (girado +90°CW -> precisa +270°CW)
+                                // dy < 0: texto sobe  (girado -90°CW -> precisa +90°CW)
+                                votes[dy > 0f ? 3 : 1]++;
+                                totalPairs++;
+                            }
+                        }
+                    }
+                    prev = cur;
+                }
+            }
+            super.writeString(text, textPositions);
+        }
+    }
+
+    private static boolean isLtrLetterOrDigit(char ch) {
+        if (!Character.isLetterOrDigit(ch)) return false;
+        byte dir = Character.getDirectionality(ch);
+        return dir == Character.DIRECTIONALITY_LEFT_TO_RIGHT || dir == Character.DIRECTIONALITY_EUROPEAN_NUMBER;
+    }
+
+    private static PdfOrientationAndLayoutHelper.OrientationResult detectDigitalPageOrientationSafe(
+        PDDocument doc,
+        int pageNum1Based
+    ) {
+        try {
+            DisplayVectorOrientationStripper stripper = new DisplayVectorOrientationStripper();
+            stripper.setStartPage(pageNum1Based);
+            stripper.setEndPage(pageNum1Based);
+            stripper.getText(doc);
+
+            if (stripper.totalPairs < 14) {
+                return new PdfOrientationAndLayoutHelper.OrientationResult(0, stripper.totalPairs, false);
+            }
+
+            int bestIdx = 0;
+            int bestVotes = stripper.votes[0];
+            for (int i = 1; i < 4; i++) {
+                if (stripper.votes[i] > bestVotes) {
+                    bestVotes = stripper.votes[i];
+                    bestIdx = i;
+                }
+            }
+
+            float ratio = (float) bestVotes / (float) stripper.totalPairs;
+            if (bestIdx != 0 && ratio >= 0.72f) {
+                return new PdfOrientationAndLayoutHelper.OrientationResult(bestIdx * 90, stripper.totalPairs, true);
+            }
+            return new PdfOrientationAndLayoutHelper.OrientationResult(0, stripper.totalPairs, ratio >= 0.65f);
+        } catch (Exception ignored) {
+            return new PdfOrientationAndLayoutHelper.OrientationResult(0, 0, false);
+        }
+    }
+
+    // =========================================================================
+    // 3. AUDITORIA OFF-LINE COMPLETA (OCR + ORIENTAÇÃO + PÁGINAS DUPLAS PÓS-ROTAÇÃO)
     // =========================================================================
 
     public JSObject markPdfAuditStatus(
         String rawPath,
         String ocrStatus,
         String note,
-        boolean clearSpread
+        boolean clearSpread,
+        boolean clearRotation
     ) {
         File file = LibraryCatalogDb.resolveReadableFile(rawPath);
         String absPath = (file != null && file.exists()) ? file.getAbsolutePath() : (rawPath == null ? "" : rawPath.trim());
@@ -612,6 +698,9 @@ public class PdfGeometryAndSpreadEngine {
         int sampleChecked = Math.max(stats.optInt("totalCachedPages", 0), prev != null ? prev.optInt("sampleChecked", 0) : 0);
         boolean hasSpread = !clearSpread && prev != null && prev.optBoolean("hasSpreadPages", false);
         int spreadCount = clearSpread ? 0 : (prev != null ? prev.optInt("spreadPagesCount", 0) : 0);
+        boolean needsRot = !clearRotation && prev != null && prev.optBoolean("needsRotation", false);
+        int rotCount = clearRotation ? 0 : (prev != null ? prev.optInt("rotatedPagesCount", 0) : 0);
+        boolean rotChecked = clearRotation || (prev != null && prev.optBoolean("rotationChecked", false));
 
         String finalStatus = (ocrStatus != null && !ocrStatus.trim().isEmpty())
             ? ocrStatus.trim()
@@ -623,7 +712,7 @@ public class PdfGeometryAndSpreadEngine {
         cacheDb.saveAuditStatus(
             absPath, fileSize, mtime, pageCount,
             finalStatus, digPages, ocrPages, failPages, sampleChecked,
-            hasSpread, spreadCount, finalNote
+            hasSpread, spreadCount, needsRot, rotCount, rotChecked, finalNote
         );
 
         JSObject out = new JSObject();
@@ -636,6 +725,9 @@ public class PdfGeometryAndSpreadEngine {
         out.put("failedPages", failPages);
         out.put("hasSpreadPages", hasSpread);
         out.put("spreadPagesCount", spreadCount);
+        out.put("needsRotation", needsRot);
+        out.put("rotatedPagesCount", rotCount);
+        out.put("rotationChecked", rotChecked);
         out.put("note", finalNote);
         return out;
     }
@@ -644,7 +736,7 @@ public class PdfGeometryAndSpreadEngine {
         ensurePdfBoxReady();
         File file = LibraryCatalogDb.resolveReadableFile(rawPath);
         if (file == null || !file.exists() || !file.isFile()) {
-            return markPdfAuditStatus(rawPath, "needs_ai", "Arquivo PDF não encontrado no aparelho.", false);
+            return markPdfAuditStatus(rawPath, "needs_ai", "Arquivo PDF não encontrado no aparelho.", false, false);
         }
         String absPath = file.getAbsolutePath();
         long fileSize = file.length();
@@ -652,7 +744,8 @@ public class PdfGeometryAndSpreadEngine {
 
         if (!forceRefresh) {
             JSObject saved = cacheDb.getAuditStatus(absPath, mtime);
-            if (saved != null) {
+            // Só reaproveita cache se a orientação também já tiver sido verificada (v6.2)
+            if (saved != null && saved.optBoolean("rotationChecked", false)) {
                 saved.put("ok", true);
                 saved.put("fromCache", true);
                 return saved;
@@ -661,34 +754,107 @@ public class PdfGeometryAndSpreadEngine {
 
         int prevPrio = setLowPriority();
         PDDocument doc = null;
+        ParcelFileDescriptor pfd = null;
+        PdfRenderer renderer = null;
+
         try {
             doc = PDDocument.load(file, MemoryUsageSetting.setupTempFileOnly());
             int totalPages = Math.max(1, doc.getNumberOfPages());
-
-            int spreadPagesCount = 0;
-            for (int i = 0; i < totalPages; i++) {
-                if (isSpreadPage(doc.getPage(i), DEFAULT_SPREAD_RATIO)) {
-                    spreadPagesCount++;
-                }
-            }
-            boolean hasSpread = spreadPagesCount >= 2 || (totalPages <= 3 && spreadPagesCount >= 1);
 
             List<Integer> samplePages = pickAuditSamplePages(totalPages);
             PDFTextStripper stripper = new PDFTextStripper();
             stripper.setSortByPosition(true);
 
             int sampleDigital = 0;
+            int orientCheckedCount = 0;
+            int sampleRotatedCount = 0;
+            int scannedOrientChecks = 0;
+            int[] rotVotes = new int[4]; // 0, 90, 180, 270
+            int preferredAddCW = 0;
+
             for (int p : samplePages) {
+                String txt = "";
                 try {
                     stripper.setStartPage(p);
                     stripper.setEndPage(p);
-                    String txt = normalizeText(stripper.getText(doc));
-                    if (countNonSpace(txt) >= MIN_DIGITAL_CHARS) {
-                        sampleDigital++;
-                    }
+                    txt = normalizeText(stripper.getText(doc));
                 } catch (Exception ignored) {
                 }
+
+                boolean isDigitalSample = countNonSpace(txt) >= MIN_DIGITAL_CHARS;
+                if (isDigitalSample) {
+                    sampleDigital++;
+                    PdfOrientationAndLayoutHelper.OrientationResult digOrient = detectDigitalPageOrientationSafe(doc, p);
+                    if (digOrient.confident) {
+                        orientCheckedCount++;
+                        rotVotes[digOrient.addClockwiseDeg / 90]++;
+                        if (digOrient.addClockwiseDeg != 0) {
+                            sampleRotatedCount++;
+                            preferredAddCW = digOrient.addClockwiseDeg;
+                        }
+                    }
+                } else if (scannedOrientChecks < MAX_AUDIT_SCANNED_ORIENT_SAMPLES) {
+                    if (renderer == null) {
+                        pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY);
+                        renderer = new PdfRenderer(pfd);
+                    }
+                    TextRecognizer rec;
+                    synchronized (ocrLock) {
+                        rec = getRecognizerLocked();
+                    }
+                    PdfOrientationAndLayoutHelper.OrientationResult scanOrient =
+                        PdfOrientationAndLayoutHelper.detectScannedPageOrientation(renderer, p - 1, rec, ocrLock, preferredAddCW);
+                    scannedOrientChecks++;
+                    if (scanOrient.confident) {
+                        orientCheckedCount++;
+                        rotVotes[scanOrient.addClockwiseDeg / 90]++;
+                        if (scanOrient.addClockwiseDeg != 0) {
+                            sampleRotatedCount++;
+                            preferredAddCW = scanOrient.addClockwiseDeg;
+                        }
+                    }
+                }
             }
+
+            // Calcula ângulo dominante de correção para estimar orientação e páginas duplas já em pé
+            int dominantNonZeroCW = 0;
+            int dominantNonZeroVotes = 0;
+            for (int i = 1; i < 4; i++) {
+                if (rotVotes[i] > dominantNonZeroVotes) {
+                    dominantNonZeroVotes = rotVotes[i];
+                    dominantNonZeroCW = i * 90;
+                }
+            }
+
+            boolean needsRotation = sampleRotatedCount > 0;
+            int estRotatedPages = 0;
+            if (needsRotation) {
+                if (orientCheckedCount > 0 && sampleRotatedCount == orientCheckedCount) {
+                    estRotatedPages = totalPages;
+                } else if (orientCheckedCount > 0) {
+                    estRotatedPages = Math.max(
+                        sampleRotatedCount,
+                        Math.round(((float) sampleRotatedCount / (float) orientCheckedCount) * totalPages)
+                    );
+                } else {
+                    estRotatedPages = sampleRotatedCount;
+                }
+            }
+
+            // Se a maioria das amostras está girada pelo mesmo ângulo, projeta a rotação antes de checar páginas duplas
+            int projectedAddCW = (dominantNonZeroVotes > 0 && dominantNonZeroVotes * 2 >= Math.max(1, orientCheckedCount))
+                ? dominantNonZeroCW
+                : 0;
+
+            int spreadPagesCount = 0;
+            for (int i = 0; i < totalPages; i++) {
+                PDPage pg = doc.getPage(i);
+                int effRot = PdfOrientationAndLayoutHelper.normalizeRotation(pg.getRotation() + projectedAddCW);
+                if (PdfOrientationAndLayoutHelper.isSpreadPageWithRotation(pg, effRot, DEFAULT_SPREAD_RATIO)) {
+                    spreadPagesCount++;
+                }
+            }
+            boolean hasSpread = spreadPagesCount >= 2 || (totalPages <= 3 && spreadPagesCount >= 1);
 
             JSObject cacheStats = cacheDb.getBookCacheStats(absPath, mtime);
             int cachedOcr = cacheStats.optInt("ocrPages", 0);
@@ -697,26 +863,38 @@ public class PdfGeometryAndSpreadEngine {
             int cachedTotal = cacheStats.optInt("totalCachedPages", 0);
 
             String ocrStatus;
-            String note;
+            String baseNote;
             boolean mostlyDigital = !samplePages.isEmpty() && (sampleDigital * 2 >= samplePages.size());
 
             if (cachedFail > 0) {
                 ocrStatus = "needs_ai";
-                note = "OCR off-line falhou em " + cachedFail + " página(s) com texto visual. Encaminhado para Enviar p/ IA.";
+                baseNote = "OCR off-line falhou em " + cachedFail + " página(s) com texto visual. Encaminhado para Enviar p/ IA.";
             } else if (mostlyDigital) {
                 ocrStatus = "digital";
-                note = "Texto selecionável/OCR já presente no arquivo (" + sampleDigital + "/" + samplePages.size() + " amostras).";
+                baseNote = "Texto selecionável/OCR já presente no arquivo (" + sampleDigital + "/" + samplePages.size() + " amostras).";
             } else if (cachedTotal >= totalPages) {
                 ocrStatus = "ocr_cached";
-                note = "OCR local off-line já aplicado (" + (cachedDig + cachedOcr) + "/" + totalPages + " págs.).";
+                baseNote = "OCR local off-line já aplicado (" + (cachedDig + cachedOcr) + "/" + totalPages + " págs.).";
             } else {
                 ocrStatus = "needs_ocr";
-                note = sampleDigital > 0
+                baseNote = sampleDigital > 0
                     ? "Texto parcial (" + sampleDigital + "/" + samplePages.size() + " amostras). Precisa de OCR off-line."
                     : (cachedTotal > 0
                         ? "Indexação parcial (" + cachedTotal + "/" + totalPages + " págs. no cache)."
                         : "PDF escaneado sem texto selecionável. Pronto para OCR local off-line.");
             }
+
+            StringBuilder noteSb = new StringBuilder();
+            if (needsRotation) {
+                noteSb.append("Orientação incorreta detectada (~").append(estRotatedPages).append(" pág.");
+                if (dominantNonZeroCW != 0) noteSb.append(", girar ").append(dominantNonZeroCW).append("°");
+                noteSb.append("). ");
+            }
+            if (hasSpread) {
+                noteSb.append(spreadPagesCount).append(" folha(s) em página dupla. ");
+            }
+            noteSb.append(baseNote);
+            String finalNote = noteSb.toString().trim();
 
             cacheDb.saveAuditStatus(
                 absPath, fileSize, mtime, totalPages,
@@ -727,7 +905,10 @@ public class PdfGeometryAndSpreadEngine {
                 samplePages.size(),
                 hasSpread,
                 spreadPagesCount,
-                note
+                needsRotation,
+                estRotatedPages,
+                true,
+                finalNote
             );
 
             JSObject out = new JSObject();
@@ -745,13 +926,17 @@ public class PdfGeometryAndSpreadEngine {
             out.put("sampleDigitalPages", sampleDigital);
             out.put("hasSpreadPages", hasSpread);
             out.put("spreadPagesCount", spreadPagesCount);
-            out.put("note", note);
+            out.put("needsRotation", needsRotation);
+            out.put("rotatedPagesCount", estRotatedPages);
+            out.put("rotationChecked", true);
+            out.put("note", finalNote);
             return out;
         } catch (Exception e) {
             String errMsg = e.getMessage() != null ? e.getMessage() : "PDF protegido ou ilegível off-line.";
             cacheDb.saveAuditStatus(
                 absPath, fileSize, mtime, 0,
-                "needs_ai", 0, 0, 0, 0, false, 0,
+                "needs_ai", 0, 0, 0, 0,
+                false, 0, false, 0, true,
                 "Falha na leitura off-line: " + errMsg
             );
             JSObject out = new JSObject();
@@ -762,20 +947,37 @@ public class PdfGeometryAndSpreadEngine {
             out.put("ocrStatus", "needs_ai");
             out.put("hasSpreadPages", false);
             out.put("spreadPagesCount", 0);
+            out.put("needsRotation", false);
+            out.put("rotatedPagesCount", 0);
+            out.put("rotationChecked", true);
             out.put("note", "Falha na leitura off-line: " + errMsg);
             return out;
         } finally {
+            if (renderer != null) try { renderer.close(); } catch (Exception ignored) {}
+            if (pfd != null) try { pfd.close(); } catch (Exception ignored) {}
             closeQuietly(doc);
             restorePriority(prevPrio);
         }
     }
 
     // =========================================================================
-    // 3. SEPARADOR DE PÁGINAS DUPLAS ("LIVRO ABERTO") -> NOVO PDF VERTICAL
+    // 4. CORRIGIR ORIENTAÇÃO + SEPARAR PÁGINAS DUPLAS -> NOVO PDF VERTICAL
     // =========================================================================
 
     public JSObject splitDoublePagesToNewPdf(
         String rawPath,
+        double minAspectRatio,
+        boolean rightToLeft,
+        double overlapPct,
+        String customOutputDir
+    ) throws Exception {
+        return fixOrientationAndSplitPdf(rawPath, true, true, minAspectRatio, rightToLeft, overlapPct, customOutputDir);
+    }
+
+    public JSObject fixOrientationAndSplitPdf(
+        String rawPath,
+        boolean fixOrientation,
+        boolean splitDoublePages,
         double minAspectRatio,
         boolean rightToLeft,
         double overlapPct,
@@ -789,6 +991,8 @@ public class PdfGeometryAndSpreadEngine {
         int prevPrio = setLowPriority();
         PDDocument srcDoc = null;
         PDDocument outDoc = null;
+        ParcelFileDescriptor pfd = null;
+        PdfRenderer renderer = null;
 
         try {
             srcDoc = PDDocument.load(srcFile, MemoryUsageSetting.setupTempFileOnly());
@@ -797,66 +1001,149 @@ public class PdfGeometryAndSpreadEngine {
                 throw new IllegalStateException("PDF sem páginas legíveis.");
             }
 
-            int spreadCount = 0;
-            for (int i = 0; i < totalPages; i++) {
-                if (isSpreadPage(srcDoc.getPage(i), ratioThreshold)) {
-                    spreadCount++;
+            int[] addCWPerPage = new int[totalPages];
+            boolean[] spreadPerPage = new boolean[totalPages];
+            int rotatedPagesCount = 0;
+            int spreadSourceCount = 0;
+
+            // 1. Pré-amostra para descobrir se o livro tem rotação uniforme (acelera muito livros escaneados)
+            int preferredAddCW = 0;
+            int uniformFallbackCW = 0;
+            if (fixOrientation) {
+                List<Integer> probePages = pickAuditSamplePages(totalPages);
+                int[] probeVotes = new int[4];
+                int probeConfident = 0;
+                for (int p : probePages) {
+                    PdfOrientationAndLayoutHelper.OrientationResult r = detectDigitalPageOrientationSafe(srcDoc, p);
+                    if (!r.confident) {
+                        if (renderer == null) {
+                            pfd = ParcelFileDescriptor.open(srcFile, ParcelFileDescriptor.MODE_READ_ONLY);
+                            renderer = new PdfRenderer(pfd);
+                        }
+                        TextRecognizer rec;
+                        synchronized (ocrLock) {
+                            rec = getRecognizerLocked();
+                        }
+                        r = PdfOrientationAndLayoutHelper.detectScannedPageOrientation(renderer, p - 1, rec, ocrLock, preferredAddCW);
+                    }
+                    if (r.confident) {
+                        probeConfident++;
+                        probeVotes[r.addClockwiseDeg / 90]++;
+                        if (r.addClockwiseDeg != 0) preferredAddCW = r.addClockwiseDeg;
+                    }
+                }
+                for (int k = 1; k < 4; k++) {
+                    if (probeConfident >= 2 && probeVotes[k] * 2 >= probeConfident && probeVotes[k] >= 2) {
+                        uniformFallbackCW = k * 90;
+                        preferredAddCW = uniformFallbackCW;
+                        break;
+                    }
                 }
             }
 
-            if (spreadCount == 0) {
-                markPdfAuditStatus(srcFile.getAbsolutePath(), null, null, true);
+            // 2. Determina orientação final + detecção de página dupla (pós-rotação) para cada página
+            for (int i = 0; i < totalPages; i++) {
+                PDPage srcPage = srcDoc.getPage(i);
+                int addCW = 0;
+
+                if (fixOrientation) {
+                    PdfOrientationAndLayoutHelper.OrientationResult res = detectDigitalPageOrientationSafe(srcDoc, i + 1);
+                    if (!res.confident) {
+                        if (renderer == null) {
+                            pfd = ParcelFileDescriptor.open(srcFile, ParcelFileDescriptor.MODE_READ_ONLY);
+                            renderer = new PdfRenderer(pfd);
+                        }
+                        TextRecognizer rec;
+                        synchronized (ocrLock) {
+                            rec = getRecognizerLocked();
+                        }
+                        res = PdfOrientationAndLayoutHelper.detectScannedPageOrientation(renderer, i, rec, ocrLock, preferredAddCW);
+                    }
+                    if (res.confident) {
+                        addCW = res.addClockwiseDeg;
+                        if (addCW != 0) preferredAddCW = addCW;
+                    } else if (uniformFallbackCW != 0) {
+                        // Páginas em branco ou ilustrações dentro de um livro uniformemente deitado acompanham a rotação
+                        addCW = uniformFallbackCW;
+                    }
+                }
+
+                addCWPerPage[i] = PdfOrientationAndLayoutHelper.normalizeRotation(addCW);
+                if (addCWPerPage[i] != 0) rotatedPagesCount++;
+
+                int finalRot = PdfOrientationAndLayoutHelper.normalizeRotation(srcPage.getRotation() + addCWPerPage[i]);
+                boolean isSpread = splitDoublePages &&
+                    PdfOrientationAndLayoutHelper.isSpreadPageWithRotation(srcPage, finalRot, ratioThreshold);
+                spreadPerPage[i] = isSpread;
+                if (isSpread) spreadSourceCount++;
+            }
+
+            if (rotatedPagesCount == 0 && spreadSourceCount == 0) {
+                markPdfAuditStatus(
+                    srcFile.getAbsolutePath(),
+                    null,
+                    "Orientação e páginas já estão corretas (nenhum ajuste necessário).",
+                    splitDoublePages,
+                    fixOrientation
+                );
                 JSObject noOp = new JSObject();
                 noOp.put("ok", true);
                 noOp.put("created", false);
                 noOp.put("originalPath", srcFile.getAbsolutePath());
                 noOp.put("originalPages", totalPages);
+                noOp.put("rotatedPages", 0);
                 noOp.put("splitSourcePages", 0);
-                noOp.put("message", "Nenhuma página dupla (livro aberto) foi detectada neste PDF.");
+                noOp.put("message", "Nenhuma página rotacionada ou página dupla foi detectada neste PDF.");
                 return noOp;
             }
 
             File outDir = resolveSafeOutputDir(customOutputDir);
-            File outFile = buildUniqueOutputFile(outDir, srcFile.getName());
+            String suffix = buildOutputSuffix(rotatedPagesCount > 0, spreadSourceCount > 0);
+            File outFile = buildUniqueOutputFile(outDir, srcFile.getName(), suffix);
 
             outDoc = new PDDocument();
             int keptSinglePages = 0;
-            int splitSourcePages = 0;
 
             for (int i = 0; i < totalPages; i++) {
                 PDPage srcPage = srcDoc.getPage(i);
-                if (!isSpreadPage(srcPage, ratioThreshold)) {
-                    outDoc.importPage(srcPage);
+                int finalRot = PdfOrientationAndLayoutHelper.normalizeRotation(srcPage.getRotation() + addCWPerPage[i]);
+
+                if (!spreadPerPage[i]) {
+                    PDPage single = outDoc.importPage(srcPage);
+                    if (addCWPerPage[i] != 0) {
+                        single.setRotation(finalRot);
+                    }
                     keptSinglePages++;
                     continue;
                 }
 
-                PDRectangle box = getEffectiveBox(srcPage);
-                int rot = normalizeRotation(srcPage.getRotation());
-                PDRectangle[] halves = computeVisualLeftRightRects(box, rot, overlap);
+                PDRectangle box = PdfOrientationAndLayoutHelper.getEffectiveBox(srcPage);
+                PDRectangle[] halves = PdfOrientationAndLayoutHelper.computeVisualLeftRightRects(box, finalRot, overlap);
                 PDRectangle firstRect = rightToLeft ? halves[1] : halves[0];
                 PDRectangle secondRect = rightToLeft ? halves[0] : halves[1];
 
                 PDPage p1 = outDoc.importPage(srcPage);
+                p1.setRotation(finalRot);
                 p1.setMediaBox(firstRect);
                 p1.setCropBox(firstRect);
 
                 PDPage p2 = outDoc.importPage(srcPage);
+                p2.setRotation(finalRot);
                 p2.setMediaBox(secondRect);
                 p2.setCropBox(secondRect);
-
-                splitSourcePages++;
             }
 
             outDoc.save(outFile);
             int outputPages = outDoc.getNumberOfPages();
 
-            // Remove o original da fila "Págs. Duplas" sem tocar no arquivo original
+            // Remove o original das filas de orientação e páginas duplas sem tocar no arquivo original
             markPdfAuditStatus(
                 srcFile.getAbsolutePath(),
                 null,
-                "Páginas duplas já separadas em: " + outFile.getName() + " (" + outputPages + " págs.).",
-                true
+                "PDF corrigido salvo em: " + outFile.getName() + " (" + outputPages + " págs. • " +
+                    rotatedPagesCount + " girada(s) • " + spreadSourceCount + " dupla(s)).",
+                splitDoublePages,
+                fixOrientation
             );
 
             JSObject out = new JSObject();
@@ -868,85 +1155,25 @@ public class PdfGeometryAndSpreadEngine {
             out.put("sizeBytes", outFile.length());
             out.put("originalPages", totalPages);
             out.put("outputPages", outputPages);
-            out.put("splitSourcePages", splitSourcePages);
+            out.put("rotatedPages", rotatedPagesCount);
+            out.put("splitSourcePages", spreadSourceCount);
             out.put("keptSinglePages", keptSinglePages);
             out.put("rightToLeft", rightToLeft);
             return out;
         } finally {
+            if (renderer != null) try { renderer.close(); } catch (Exception ignored) {}
+            if (pfd != null) try { pfd.close(); } catch (Exception ignored) {}
+            // Ordem crítica no PdfBox 2.0: fechar outDoc antes de srcDoc
             closeQuietly(outDoc);
             closeQuietly(srcDoc);
             restorePriority(prevPrio);
         }
     }
 
-    private static PDRectangle getEffectiveBox(PDPage page) {
-        PDRectangle cb = page.getCropBox();
-        if (cb != null && cb.getWidth() > 1f && cb.getHeight() > 1f) return cb;
-        PDRectangle mb = page.getMediaBox();
-        return mb != null ? mb : PDRectangle.A4;
-    }
-
-    private static int normalizeRotation(int rawRot) {
-        int r = rawRot % 360;
-        return r < 0 ? r + 360 : r;
-    }
-
-    private static boolean isSpreadPage(PDPage page, float ratioThreshold) {
-        if (page == null) return false;
-        PDRectangle box = getEffectiveBox(page);
-        float w = box.getWidth();
-        float h = box.getHeight();
-        if (w <= 1f || h <= 1f) return false;
-        int rot = normalizeRotation(page.getRotation());
-        boolean swapped = (rot == 90 || rot == 270);
-        float effW = swapped ? h : w;
-        float effH = swapped ? w : h;
-        return (effW / effH) >= ratioThreshold;
-    }
-
-    private static PDRectangle[] computeVisualLeftRightRects(PDRectangle box, int rot, float overlap) {
-        float llx = box.getLowerLeftX();
-        float lly = box.getLowerLeftY();
-        float urx = box.getUpperRightX();
-        float ury = box.getUpperRightY();
-        float w = urx - llx;
-        float h = ury - lly;
-
-        if (rot == 0) {
-            float midX = llx + (w * 0.5f);
-            float pad = w * overlap;
-            PDRectangle left = makeRect(llx, lly, Math.min(urx, midX + pad), ury);
-            PDRectangle right = makeRect(Math.max(llx, midX - pad), lly, urx, ury);
-            return new PDRectangle[] { left, right };
-        }
-        if (rot == 180) {
-            float midX = llx + (w * 0.5f);
-            float pad = w * overlap;
-            PDRectangle left = makeRect(Math.max(llx, midX - pad), lly, urx, ury);
-            PDRectangle right = makeRect(llx, lly, Math.min(urx, midX + pad), ury);
-            return new PDRectangle[] { left, right };
-        }
-        if (rot == 90) {
-            float midY = lly + (h * 0.5f);
-            float pad = h * overlap;
-            PDRectangle left = makeRect(llx, lly, urx, Math.min(ury, midY + pad));
-            PDRectangle right = makeRect(llx, Math.max(lly, midY - pad), urx, ury);
-            return new PDRectangle[] { left, right };
-        }
-        float midY = lly + (h * 0.5f);
-        float pad = h * overlap;
-        PDRectangle left = makeRect(llx, Math.max(lly, midY - pad), urx, ury);
-        PDRectangle right = makeRect(llx, lly, urx, Math.min(ury, midY + pad));
-        return new PDRectangle[] { left, right };
-    }
-
-    private static PDRectangle makeRect(float llx, float lly, float urx, float ury) {
-        PDRectangle r = new PDRectangle();
-        r.setLowerLeftX(llx);
-        r.setLowerLeftY(lly);
-        r.setUpperRightX(urx);
-        r.setUpperRightY(ury);
-        return r;
+    private static String buildOutputSuffix(boolean hadRotations, boolean hadSpreads) {
+        if (hadRotations && hadSpreads) return " (Corrigido e Separado)";
+        if (hadSpreads) return " (Páginas Separadas)";
+        return " (Orientação Corrigida)";
     }
 
     private static File resolveSafeOutputDir(String customDir) {
@@ -965,18 +1192,19 @@ public class PdfGeometryAndSpreadEngine {
         return dir;
     }
 
-    private static File buildUniqueOutputFile(File outDir, String originalFileName) {
+    private static File buildUniqueOutputFile(File outDir, String originalFileName, String suffix) {
         String name = originalFileName == null ? "livro.pdf" : originalFileName.trim();
         String base = name.toLowerCase(Locale.ROOT).endsWith(".pdf")
             ? name.substring(0, name.length() - 4)
             : name;
         base = base.replaceAll("[\\\\/:*?\"<>|]+", "_").trim();
         if (base.isEmpty()) base = "livro";
+        String safeSuffix = (suffix == null || suffix.trim().isEmpty()) ? " (Corrigido)" : suffix;
 
-        File cand = new File(outDir, base + " (Páginas Separadas).pdf");
+        File cand = new File(outDir, base + safeSuffix + ".pdf");
         int seq = 2;
         while (cand.exists() && seq < 999) {
-            cand = new File(outDir, base + " (Páginas Separadas " + seq + ").pdf");
+            cand = new File(outDir, base + safeSuffix + " " + seq + ".pdf");
             seq++;
         }
         return cand;
@@ -1022,10 +1250,10 @@ public class PdfGeometryAndSpreadEngine {
         return e;
     }
 
-    private static JSONArray serializeBoxes(List<TextBox> list) {
+    private static JSONArray serializeBoxes(List<PdfOrientationAndLayoutHelper.TextBox> list) {
         JSONArray arr = new JSONArray();
         if (list == null) return arr;
-        for (TextBox b : list) {
+        for (PdfOrientationAndLayoutHelper.TextBox b : list) {
             try {
                 JSONObject o = new JSONObject();
                 o.put("t", b.text);
