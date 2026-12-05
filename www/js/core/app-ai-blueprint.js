@@ -11,14 +11,15 @@
  */
 
 export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
-  schemaVersion: '2.0',
+  schemaVersion: '2.1',
   appName: 'Estudo Bíblico Digital',
   repoHint: 'fabioyshiaki/estudo-biblico',
   runtime: 'Android APK via Capacitor WebView + ES Modules vanilla em www/ (sem bundler obrigatório)',
   targetDeviceProfile: 'Tablet Android 8,8" (também responsivo para smartphone), 4 temas (paper, light, sepia, dark)',
 
   invariants: [
-    'NUNCA alterar, sobrescrever ou gravar nos arquivos originais do usuário (.bbl.mybible, .cmt.mybible, .dct.mybible, .bok.mybible, peopledata.mybible, .pdf, .epub). Toda leitura de módulos SQLite e livros da Biblioteca é estritamente somente leitura; partes temporárias de PDF ficam exclusivamente em context.getCacheDir()/pdf_chunks/ e são apagadas após o uso; separação de páginas duplas salva sempre um NOVO PDF em Documents/EstudoBiblico/PDFs_Separados/ sem tocar no original.',
+    'NUNCA alterar, sobrescrever ou gravar nos arquivos originais do usuário (.bbl.mybible, .cmt.mybible, .dct.mybible, .bok.mybible, peopledata.mybible, .pdf, .epub). Toda leitura de módulos SQLite e livros da Biblioteca é estritamente somente leitura; partes temporárias de PDF ficam exclusivamente em context.getCacheDir()/pdf_chunks/ e são apagadas após o uso; correção de orientação e separação de páginas duplas salvam sempre um NOVO PDF em Documents/EstudoBiblico/PDFs_Separados/ sem tocar no original.',
+    'Na área Exegese v3 (`exegesis-modal.js`), as réplicas de Bíblia, Comentário, Dicionário e Biblioteca são 100% ISOLADAS das telas padrão (`store` global e progresso padrão da Biblioteca nunca são alterados pelo que se faz dentro da Exegese). Todas as opções antigas de Catálogo & Etiquetas ficam ocultas por padrão atrás do botão "Catálogo".',
     'Na Biblioteca (SQLite privado v6), a classificação Pessoal (`category_path` / `all_categories` / `library_groups`) é EXCLUSIVA do usuário e possui blindagem nativa em `LibraryCatalogDb.updateBookMeta`: escritas com `metaSource = "ai"` NUNCA podem alterá-la.',
     'Etiquetas de origem da catalogação (`IA`, `Humano`, `Pendente`) devem aparecer SOMENTE dentro da janela do Organizador (`library-ai-organizer.js`), nunca na estante principal (`library-modal.js`).',
     'No leitor da Biblioteca (`library-reader-view.js`), Capítulos/Sumário (`library_book_toc`) e Marcações (`library_book_bookmarks`) são SEMPRE painéis separados com botões adjacentes próprios, tanto em PDF quanto em EPUB.',
@@ -74,8 +75,8 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
       'editorial-theme.css (v2.1 — tokens de 4 temas, #topbar, .ws-docked-overlay)',
       'editorial-overlays.css (modais base, widgets IA, Estúdio Visual)',
       'editorial-modals-extra.css (overrides de Configurações, Comentários, Book-intro, Dicionários, Personagens, Xrefs, Word-action)',
-      'exegesis.css',
-      'editorial-unified-v3.css (v3.4 — geometria única retangular 6/7/8/10px, Níveis 1/2/3, 7 cores dos selos de versículo, sincronia tipográfica do Dicionário)',
+      'exegesis.css (v3 — Mesa Exegética isolada, 4 réplicas, 4 camadas simultâneas em HTML e PDF com mix-blend-mode, barra flutuante, painel de notas e catálogo ocultável)',
+      'editorial-unified-v3.css (v3.5 — geometria única retangular 6/7/8/10px, Níveis 1/2/3, 8 cores dos selos de versículo incluindo 8º selo Magenta Editorial .verse-note-btn, sincronia tipográfica do Dicionário)',
       'Dinâmicos/sob demanda: gemini-notebook.css, library.css (v6.1 — camada selecionável PDF, destaques de busca, modo contínuo, pinça e selos OCR), book-intro.css, events-timeline.css, people-tree.css, word-action-popover.css, xref-modal.css'
     ],
     'www/js/core/': [
@@ -84,7 +85,7 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
       'canon.js (nomes/metadados dos livros e formatReference)',
       'events.js (eventBus e constantes EVENTS)',
       'logger.js (appLogger, histórico de versões, health checks e exportação de logs)',
-      'module-capabilities.js (perfis de idioma/dicionário e preferências de roteamento/prioridades)',
+      'module-capabilities.js (v3 — perfis e recursos embutidos de Bíblias, Comentários e Dicionários, incl. Transliteração + 11 novos recursos embutidos e CURRENT_FEATURE_SCHEMA = 3)',
       'store.js (estado reativo principal e persistência estudo_biblico_v1_state)',
       'topbar-sync.js (atualiza variável CSS --app-topbar-h)',
       'workspace-state.js (memória persistente dos 11 workspaces e vínculo Bíblia->Comentário)',
@@ -118,7 +119,7 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
       'gemini-screen-guide.js (guia contextual de todas as telas e abas de Configurações, com fallback offline)',
       'gemini-maintenance-agent.js (motor de manutenção somente leitura — diagnóstico de problemas e executor de comandos de IA)',
       'library-ai-engine.js (motor de catalogação progressiva da Biblioteca com Dual-Instance, ritmo anti-429 e segundo plano com pausa real)',
-      'library-pdf-ocr-audit-engine.js (Fase 6 / v6.1: varredura off-line 0 tokens para auditar PDFs prontos/pendentes/páginas duplas, OCR local off-line em lote pulando arquivos prontos e recuperação OCR via IA apenas nas páginas que falharam)'
+      'library-pdf-ocr-audit-engine.js (v6.2: suporta até 200.000 PDFs, varredura off-line 0 tokens com releitura priorizada de orientação nos já analisados, lote `startFixOrientationAndSpreadsBatch`, lote OCR pulando orient./duplas e encaminhamento automático de falhas/erros para Enviar p/ IA)'
     ],
     'www/js/formats/': [
       'aerial-photos-service.js', 'analytics-service.js', 'bible-search.js',
@@ -126,35 +127,46 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
       'canon-xray-analytics.js', 'commentary-search.js', 'companion-dicts.js',
       'compare-analytics.js', 'cooccurrence-analytics.js', 'dictionary-lookup.js',
       'dictionary-search.js', 'events-pt-translator.js', 'events-service.js',
+      'exegesis-annotations-store.js (Exegese v3: banco IndexedDB isolado estudo_biblico_exegesis_annotations_v1 para marcações 4 camadas, notas multi-âncora, presets e edições isoladas da réplica + export/import JSON)',
       'format-registry.js', 'fs-internal-lookup.js', 'geo-layers-service.js',
-      'google-drive-backup-service.js (Fase 5: ponte JS OAuth 2.0 + backup incremental SHA-256 e restauração segura de Biblioteca, Cadernos, Traduções e Preferências sem chaves de API)',
+      'google-drive-backup-service.js (Fase 5 + Exegese v3: ponte JS OAuth 2.0 + backup incremental SHA-256 de Biblioteca, Cadernos, Traduções, Preferências, Etiquetas v2 e Anotações/Notas/Edições da Exegese sem chaves de API)',
       'interlinear-sup.js', 'interlinear.js',
-      'library-pdf-ocr-service.js (Fases 1 e 6 / v6.1: ponte JS para PdfBox/ML Kit OCR off-line, layout selecionável por página, busca interna PDF, auditoria off-line, separador de páginas duplas, indexação off-line pausável e divisão temporária)',
+      'library-pdf-ocr-service.js (v6.2: ponte JS para PdfBox/ML Kit OCR off-line, layout em 2 colunas, busca interna PDF, auditoria + orientação, `markPdfAuditStatus`, `fixPdfOrientationAndSpreads`, indexação pausável e divisão temporária)',
       'library-study-service.js (Fase 2: ponte JS v6 para library_book_toc, library_book_bookmarks, library_book_enrichment e searchEnrichedBooks)',
       'library-service.js (v6.1: catálogo, backup local, caches ampliados e preferências do leitor incl. pdfScrollMode, epubScrollMode, pdfTextLayerEnabled e pdfZoom até 2.5)',
       'linguistic-bh.js', 'linguistic-opentext.js',
       'linguistic-shebanq.js', 'linguistic-totht.js', 'map-gazetteer.js',
-      'map-service.js', 'media-cache.js', 'module-profiler.js', 'morph-mapper.js',
+      'map-service.js', 'media-cache.js',
+      'module-profiler.js (v3: perfilador somente leitura de Bíblias, Comentários e Dicionários com Transliteração + 11 novos recursos embutidos e reescaneamento v3 preservando manuais)',
+      'morph-mapper.js',
       'mysword-bible.js', 'mysword-commentary.js', 'mysword-dictionary.js',
       'numbers-questions-analytics.js', 'offline-cache.js', 'people-pt-translator.js',
       'people-service.js', 'study-notes-formatter.js', 'xref-analytics.js',
       'xref-service.js'
     ],
-    'www/js/ui/ (verificados via imports e modularização)': [
+    'www/js/ui/': [
       'ai-quick-assistant.js (assistente global: Traduzir, Ajuda e Manutenção + barra flutuante + etiqueta Tradução PT-BR)',
       'bible-search-modal.js', 'commentary-view.js', 'dictionary-view.js',
-      'events-timeline-modal.js', 'exegesis-modal.js', 'feature-help-popover.js',
+      'events-timeline-modal.js',
+      'exegesis-catalog-view.js (v3: Catálogo ocultável de Bíblias, Comentários e Dicionários com Transliteração + novos recursos embutidos e busca sem perder foco)',
+      'exegesis-markup-engine.js (Exegese v3: motor de pintura simultânea nas 4 camadas para HTML e PDF + barra flutuante .exg-mk-dock + presets)',
+      'exegesis-notes-panel.js (Exegese v3: 8º selo Magenta .verse-note-btn + editor modal de Notas Multi-Âncora + painel lateral Notas/Marcações + export .md/.json)',
+      'exegesis-replica-filter.js (Exegese v3: seletor isolado de módulos filtrável por etiquetas anotadas + editor isolado de texto na réplica)',
+      'exegesis-replica-readers.js (Exegese v3: réplicas independentes e editáveis de Bíblia, Comentário e Dicionário dentro da Exegese)',
+      'exegesis-replica-library.js (Exegese v3: réplica independente e editável da Biblioteca PDF/EPUB com 4 camadas sobre PDF sem alterar progresso padrão)',
+      'exegesis-modal.js (Exegese v3: Mesa Exegética isolada com 4 réplicas, modo 1 ou 2 painéis, barra de marcação, painel de notas e Catálogo oculto por padrão)',
+      'feature-help-popover.js',
       'gemini-notebook-dialogs.js (Notebook v2.1: diálogos de caderno e importadores com atualização parcial da lista da Biblioteca mantendo teclado/foco intactos, detecção de checkpoint com Retomar/Reiniciar e foco na página citada)',
       'gemini-notebook-studio-view.js (Fase 3: sub-aba Estúdio & Notas com 9 geradores, citações clicáveis e player TTS 2 vozes)',
       'gemini-notebook-view.js (Notebook v2.1: orquestrador enxuto com card ao vivo de leitura integral, banner de retomada/descarte de checkpoints na aba Fontes, atualização via eb-notebook-source-added e Chat ancorado)',
       'gemini-studio-modal.js (tela principal da área IA com abas Chat, Notebook, Salvos e Configurações)',
       'library-ai-dialogs.js (subdiálogo de edição manual Humano/Pessoal do Organizador IA)',
-      'library-ocr-audit-view.js (Fase 6 / v6.1: aba "OCR & PDFs Off-line" no Organizador com varredura 0 tokens, lote de OCR local, filtro Págs. Duplas e fila "Enviar p/ IA")',
+      'library-ocr-audit-view.js (v6.2: aba "OCR & PDFs Off-line" com paginação visual 60/pág., botão "Rever Orientação (N já feitos)", aba "Orient. / Duplas", lote "Corrigir Orient. & Duplas" e fila "Enviar p/ IA")',
       'library-ai-organizer.js (v6.1: interface unificada do Organizador com seletor entre "Metadados IA" e "OCR & PDFs Off-line", sincronizada em 2º plano)',
       'library-modal.js (estante da Biblioteca, menu em 2 colunas e Backup no Celular)',
-      'library-reader-gestures.js (Fase 6 / v6.1: arrasto horizontal 1 dedo paginado + pinça 2 dedos para zoom no PDF e tamanho de fonte no EPUB)',
-      'library-reader-pdf-layer.js (Fase 6 / v6.1: camada transparente de texto selecionável e destaques coloridos de busca alinhados sobre páginas PDF)',
-      'library-reader-tools-drawer.js (Fase 6 / v6.1: painéis de Busca PDF off-line + indexação 0 tokens, Busca EPUB, Ajustes Paginado/Contínuo e Separador de Páginas Duplas)',
+      'library-reader-gestures.js (v6.1: arrasto horizontal 1 dedo paginado + pinça 2 dedos para zoom no PDF e tamanho de fonte no EPUB)',
+      'library-reader-pdf-layer.js (v6.2: camada transparente selecionável com medição real Range.getBoundingClientRect(), ResizeObserver, destaques de busca e deshifenização automática no copy)',
+      'library-reader-tools-drawer.js (v6.1: painéis de Busca PDF off-line + indexação 0 tokens, Busca EPUB, Ajustes Paginado/Contínuo e Separador de Páginas Duplas)',
       'library-reader-panels.js (Fase 2: painéis separados de Capítulos/Sumário e Marcações com cores/notas para PDF e EPUB)',
       'library-reader-view.js (v6.1: leitor integrado PDF e EPUB com modos Paginado e Contínuo vertical, gestos de arrasto/pinça, camada selecionável/pesquisável no PDF e botões separados de Capítulos, Marcações e Busca)',
       'map-viewer-modal.js', 'nav-modal.js', 'people-tree-modal.js',
@@ -180,33 +192,71 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
       'java/com/fabio/estudobiblico/plugins/AiBackgroundPlugin.java (Fase 4: plugin Capacitor AiBackground com evento controlAction para o JS)',
       'java/com/fabio/estudobiblico/plugins/LibraryCatalogDb.java (SQLite privado v6: library_books, library_groups, library_folders, library_meta + integração LibraryStudyStore; backup/restore .eblib)',
       'java/com/fabio/estudobiblico/plugins/LibraryStudyStore.java (Fase 2: tabelas v6 library_book_toc, library_book_bookmarks, library_book_enrichment + índice virtual FTS5/FTS4 com fallback search_blob)',
-      'java/com/fabio/estudobiblico/plugins/PdfTextCacheDb.java (Fase 6 / v6.1: banco SQLite dedicado estudo_biblico_pdf_text_cache.db com tabelas pdf_page_text e pdf_audit_status, validação por file_mtime, isolado do .eblib e do Google Drive)',
-      'java/com/fabio/estudobiblico/plugins/PdfGeometryAndSpreadEngine.java (Fase 6 / v6.1: PdfBox TextPosition + ML Kit OCR boundingBox em coordenadas 0..1, detecção visual de páginas com falha para fila IA, auditoria off-line e separador de páginas duplas clonando MediaBox/CropBox sem perda)',
-      'java/com/fabio/estudobiblico/plugins/LibraryReaderPlugin.java (plugin Capacitor LibraryReader em ExecutorService de 2 threads — 51 métodos incluindo Fases 1, 2 e 6)',
+      'java/com/fabio/estudobiblico/plugins/PdfTextCacheDb.java (v3: banco SQLite dedicado estudo_biblico_pdf_text_cache.db com colunas needs_rotation, rotated_pages_count e rotation_checked em pdf_audit_status preservando auditorias anteriores; isolado do .eblib e do Google Drive)',
+      'java/com/fabio/estudobiblico/plugins/PdfOrientationAndLayoutHelper.java (v6.2: detector de orientação 0/90/180/270° via PdfBox/ML Kit v2 getAngle(), cálculo de folha dupla pós-rotação e ordenador automático de 2 colunas Col. 1 -> Col. 2)',
+      'java/com/fabio/estudobiblico/plugins/PdfGeometryAndSpreadEngine.java (v6.2: extração em 2 colunas, encaminhamento de >=1 página falha ou erro para needs_ai, auditoria com orientação e fixOrientationAndSplitPdf corrigindo orientação + dividindo duplas em novo PDF)',
+      'java/com/fabio/estudobiblico/plugins/LibraryReaderPlugin.java (plugin Capacitor LibraryReader em ExecutorService de 2 threads — inclui fixPdfOrientationAndSpreads e markPdfAuditStatus)',
       'java/com/fabio/estudobiblico/plugins/EpubPdfEngine.java (motor somente leitura PdfRenderer + ZipFile/OPF/NCX/NAV + inspectBookForAi progressivo págs. 1..7)',
       'java/com/fabio/estudobiblico/plugins/PdfOfflineOcrEngine.java (Fase 1: PdfBox-Android digital + ML Kit OCR v2 Latin off-line + PDDocumentOutline + análise de tokens + Splitter temporário em cacheDir/pdf_chunks/)'
     ]
   },
 
-  libraryReaderAndPdfOcrV61: {
-    dedicatedCacheDb: 'estudo_biblico_pdf_text_cache.db (PdfTextCacheDb.java — isolado de estudo_biblico_library.db para não inflar backups .eblib nem Google Drive; invalidação automática via file_mtime).',
+  exegesisWorkspaceV3: {
+    isolationRule: 'Todas as 4 réplicas (Bíblia, Comentário, Dicionário e Biblioteca) mantêm estado próprio em `estudo_biblico_exegesis_mem_v3` e dados em IndexedDB dedicado `estudo_biblico_exegesis_annotations_v1`. Nenhuma seleção de módulo, navegação, marcação, nota ou edição na Exegese altera o `store` global das telas padrão nem os arquivos originais.',
+    hiddenCatalogV3: {
+      defaultHidden: true,
+      toggleButton: '#exg-btn-catalog (Catálogo)',
+      featureSchemaVersion: 3,
+      resourcesCovered: ['Bíblias', 'Comentários', 'Dicionários'],
+      newEmbeddedResources: [
+        'translit (Transliteração)', 'lemma (Lema / Raiz)', 'gloss (Glosa / Tradução)',
+        'footnotes (Notas de Rodapé)', 'xrefs (Referências Cruzadas)', 'apparatus (Aparato / Variantes)',
+        'cantillation (Vogais / Cantilação)', 'syntax (Sintaxe / Cláusulas)', 'headings (Títulos / Perícopes)',
+        'red_letter (Palavras de Jesus)', 'multiversion (Multi-versão)', 'media (Imagens / Tabelas)',
+        'book_intro (Introdução de Livros em Comentários)'
+      ]
+    },
+    simultaneous4LayerMarkup: {
+      engine: 'www/js/ui/exegesis-markup-engine.js',
+      layers: [
+        '1. Realce (Marca-texto): 8 cores em background-color (HTML) e mix-blend-mode multiply/screen (PDF)',
+        '2. Cor da letra: 8 cores em color (HTML) e mix-blend-mode screen/multiply adaptativo sobre tinta preta/clara (PDF)',
+        '3. Caixa em torno do texto: 8 cores + 3 estilos (Contínua, Tracejada, Dupla) via border',
+        '4. Linha abaixo do texto: 8 cores + 4 estilos (Simples, Dupla, Pontilhada, Ondulada) via text-decoration (HTML) e ::after (PDF)'
+      ],
+      presets: '5 combinações prontas + criação de estilos rápidos personalizados pelo usuário.'
+    },
+    multiAnchorNotesAnd8thBadge: {
+      panelModule: 'www/js/ui/exegesis-notes-panel.js',
+      eighthVerseBadge: '.verse-note-btn — Magenta Editorial (#be185d claro / #f472b6 noturno) em editorial-unified-v3.css v3.5',
+      anchorTypes: [
+        'verse', 'verse_range', 'verse_portion', 'chapter', 'book',
+        'dictionary_term', 'strong', 'word', 'commentary', 'library_book', 'note_link'
+      ],
+      editableReplicas: 'Permite editar/anotar texto em qualquer réplica (versículo, comentário, verbete, capítulo EPUB ou texto de página PDF com alternância Imagem ↔ Texto Editado) e restaurar o original a qualquer momento.'
+    },
+    backupIntegration: 'Exportação/importação JSON e .md no painel de Notas + inclusão automática de `exegesisAnnotations`, `estudo_biblico_module_caps_v2` e `estudo_biblico_exegesis_mem_v3` em `google-drive-backup-service.js` (`Preferencias/preferencias_app.json`, sem chaves de API).'
+  },
+
+  libraryReaderAndPdfOcrV62: {
+    dedicatedCacheDb: 'estudo_biblico_pdf_text_cache.db v3 (PdfTextCacheDb.java — isolado de estudo_biblico_library.db; preserva pdf_audit_status e marca antigos com rotation_checked=0 para releitura de orientação).',
     selectableSearchablePdf: {
-      nativeEngine: 'PdfGeometryAndSpreadEngine.java (extração digital PdfBox TextPosition com quebra automática de colunas + fallback ML Kit OCR v2 boundingBox em coordenadas normalizadas 0..1).',
-      jsOverlay: 'library-reader-pdf-layer.js (camada transparente .lib-pdf-text-layer escalada por fontSize/scaleX + destaques .lib-pdf-hl-mark preservados no modo noturno porque o filtro CSS atua somente na .lib-pdf-page-img).',
-      backgroundIndexing: 'indexPdfBookForSearchWithControls em library-pdf-ocr-service.js (0 tokens IA, pula páginas em cache, controla Pausar/Retomar/Parar via ai-background-controller.js).'
+      nativeEngine: 'PdfGeometryAndSpreadEngine.java + PdfOrientationAndLayoutHelper.java (PdfBox TextPosition + ML Kit OCR v2 boundingBox em coordenadas 0..1 com ordenação automática de 2 colunas Col. 1 -> Col. 2).',
+      jsOverlay: 'library-reader-pdf-layer.js (camada transparente .lib-pdf-text-layer com medição real Range.getBoundingClientRect(), ResizeObserver, deshifenização automática no copy e destaques .lib-pdf-hl-mark preservados no modo noturno).',
+      backgroundIndexing: 'indexPdfBookForSearchWithControls em library-pdf-ocr-service.js (0 tokens IA, pula páginas em cache, encaminha qualquer falha >=1 pág. ou erro para Enviar p/ IA).'
     },
     readerModesAndGestures: {
       gesturesModule: 'library-reader-gestures.js (arrasto horizontal com 1 dedo no modo paginado respeitando seleção de texto e bordas de zoom + pinça com 2 dedos para zoom PDF 70%–250% ou fonte EPUB 14–32px com pílula visual).',
       scrollModes: 'Paginado (arrastar) e Contínuo vertical (rolar para baixo) para PDF (IntersectionObserver com descarregamento de páginas distantes para proteger RAM) e EPUB (carregamento contínuo de capítulos anteriores/próximos).'
     },
-    doublePageSpreadSplitter: {
-      detection: 'Detecta páginas em paisagem (largura/altura >= 1,18 considerando rotação nativa 0/90/180/270°).',
-      outputRule: 'Clona páginas via MediaBox/CropBox sem perda na ordem esquerda->direita (ou direita->esquerda para hebraico), salva NOVO PDF em Documents/EstudoBiblico/PDFs_Separados/ com sufixo " (Páginas Separadas).pdf" e registra automaticamente na Biblioteca herdando a classificação Pessoal (original 100% intocado).'
+    orientationAndDoublePageFix: {
+      detection: 'Detecta orientação incorreta (90°/180°/270°) via vetor de tela digital ou ML Kit v2 getAngle() em escaneados e avalia páginas duplas (largura/altura >= 1,18) já com a orientação corrigida.',
+      outputRule: 'Corrige orientação + divide páginas duplas na ordem esquerda->direita (ou direita->esquerda para hebraico), salva NOVO PDF em Documents/EstudoBiblico/PDFs_Separados/ e registra automaticamente na Biblioteca herdando Pessoal (original 100% intocado).'
     },
     offlineOcrAuditAndAiQueue: {
-      location: 'Organizador da Biblioteca (library-ai-organizer.js -> seletor "OCR & PDFs Off-line" -> library-ocr-audit-view.js + library-pdf-ocr-audit-engine.js).',
-      statuses: ['digital (pronto)', 'ocr_cached (OCR local pronto)', 'needs_ocr (escaneado pendente)', 'needs_ai (falha no OCR off-line com tinta visual -> fila Enviar p/ IA)', 'unchecked'],
-      aiRecovery: 'startAiOcrRecoveryForBook envia somente as páginas listadas em getPdfFailedPages para a API Gemini (Dual-Instance Pro/Free + ritmo anti-429 + retentativa 503/429) e grava via saveAiOcrPageText no cache local.'
+      location: 'Organizador da Biblioteca (library-ai-organizer.js -> seletor "OCR & PDFs Off-line" -> library-ocr-audit-view.js + library-pdf-ocr-audit-engine.js, suportando até 200.000 PDFs com paginação visual 60/pág.).',
+      statuses: ['digital (pronto)', 'ocr_cached (OCR local pronto)', 'needs_ocr (escaneado pendente)', 'needs_ai (>=1 página falha ou erro -> fila Enviar p/ IA)', 'unchecked / pendingRotationCheck'],
+      batches: 'Varrer PDFs Off-line (priorizando releitura dos já analisados), Rever Orientação (já feitos), Corrigir Orient. & Duplas em lote, OCR Off-line em lote (pulando orient./duplas pendentes) e recuperação pontual via IA.'
     }
   },
 
@@ -219,7 +269,7 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
       'EstudoBiblicoDigital/Biblioteca/biblioteca_catalogo.eblib (snapshot SQLite v6 com PRAGMA wal_checkpoint(FULL))',
       'EstudoBiblicoDigital/Cadernos/cadernos_notebook.json (IndexedDB estudo_biblico_ai_notebooks_v1)',
       'EstudoBiblicoDigital/Traducoes/traducoes_ptbr.json (IndexedDB estudo_biblico_ai_translations_v1)',
-      'EstudoBiblicoDigital/Preferencias/preferencias_app.json (SAFE_LOCALSTORAGE_KEYS sem chaves de API)'
+      'EstudoBiblicoDigital/Preferencias/preferencias_app.json (SAFE_LOCALSTORAGE_KEYS incl. etiquetas v2 e memória Exegese v3 + snapshot exegesisAnnotations sem chaves de API)'
     ],
     incrementalSync: 'Compara SHA-256 de cada pacote antes do upload; pula arquivos inalterados e atualiza modificados in-place via POST + X-HTTP-Method-Override: PATCH.',
     restoreSafety: 'Valida presença da tabela library_books em banco temporário antes de substituir estudo_biblico_library.db e limpa -wal/-shm/-journal + caches JS.'
@@ -305,7 +355,7 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
   },
 
   pdfOfflineOcrArchitectureV1: {
-    nativeModule: 'native-android/app/src/main/java/com/fabio/estudobiblico/plugins/PdfOfflineOcrEngine.java + PdfGeometryAndSpreadEngine.java + PdfTextCacheDb.java',
+    nativeModule: 'PdfOfflineOcrEngine.java + PdfOrientationAndLayoutHelper.java + PdfGeometryAndSpreadEngine.java + PdfTextCacheDb.java (v3)',
     jsService: 'www/js/formats/library-pdf-ocr-service.js',
     dependenciesInjectedAtBuild: [
       'com.tom-roush:pdfbox-android:2.0.27.0',
@@ -324,12 +374,14 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
       'getPdfGlobalCacheSummary()',
       'clearPdfTextCache(path)',
       'auditPdfOffline(path, forceRefresh)',
+      'markPdfAuditStatus(path, ocrStatus, note, clearSpread, clearRotation)',
       'listPdfAuditStatuses(status)',
       'getPdfFailedPages(path)',
       'saveAiOcrPageText(path, pageNumber, text, boxesJson)',
-      'splitDoublePagesToNewPdf(path, minAspectRatio, rightToLeft, overlapPct, outputDir, registerInCatalog, categoryPath)'
+      'fixPdfOrientationAndSpreads(path, fixOrientation, splitDoublePages, minAspectRatio, rightToLeft, overlapPct, outputDir, registerInCatalog, categoryPath)',
+      'splitDoublePagesToNewPdf(path, fixOrientation, minAspectRatio, rightToLeft, overlapPct, outputDir, registerInCatalog, categoryPath)'
     ],
-    knownLimitation: 'ML Kit Text Recognition v2 (Latin) não reconhece grego politônico nem hebraico com vogais em páginas escaneadas; páginas com tinta visual que falham no OCR off-line são marcadas automaticamente como `failed` e agrupadas na aba "Enviar p/ IA" do Organizador para recuperação pontual via visão Gemini.'
+    knownLimitation: 'ML Kit Text Recognition v2 (Latin) não reconhece grego politônico nem hebraico com vogais em páginas escaneadas; qualquer página com tinta visual que falhe no OCR off-line (ou erro de leitura) é encaminhada automaticamente para a aba "Enviar p/ IA" do Organizador para recuperação pontual via visão Gemini.'
   },
 
   dualInstanceAndBackgroundV1: {
@@ -349,10 +401,7 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
         'paused (ponto fixo âmbar)',
         'alert (ponto fixo vermelho = erro ou recarga do WebView não visto)'
       ]
-    },
-    roadmapNextPhases: [
-      'Fases 0 a 6 concluídas (Dual-Instance, PDF/OCR Off-line, Biblioteca v6.1 com leitor selecionável/contínuo/pinça/páginas duplas/auditoria OCR, Notebook v2.2 com checkpoints e blindagem 503, Segundo Plano Nativo e Backup Incremental Google Drive).'
-    ]
+    }
   },
 
   workspacesAndDocking: {
@@ -374,8 +423,8 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
     '1460: #modal-root (modais centrais: Configurações, Seletor de Livros, Notas)',
     '1490: .ai-tr-floatbar (barra flutuante Traduzido/Original/Salvar)',
     '1500: .lookup-fab e .selection-lookup-bar',
-    '1510-1520: .ms-popover-backdrop, .ms-popover-panel e .lib-dialog-backdrop',
-    '1530-1560: .lib-ai-backdrop (Organizador IA / Auditoria OCR), .nb-dialog-backdrop (diálogos do Notebook IA em 1540), subdiálogos do Organizador (1560) e .fhp-backdrop',
+    '1510-1525: .ms-popover-backdrop, .ms-popover-panel, .lib-dialog-backdrop e .exg-mk-dock (barra flutuante 4 camadas Exegese)',
+    '1530-1560: .lib-ai-backdrop, .nb-dialog-backdrop (1540), .exg-note-backdrop (1545 — Editor de Notas/Seletor/Editor de Texto Exegese), subdiálogos do Organizador (1560) e .fhp-backdrop',
     '1570: .ai-bg-backdrop (painel de controle Pausar/Retomar/Parar da IA em segundo plano)',
     '1580: .ai-qa-overlay (Assistente IA Global — acima inclusive de Configurações)',
     '1600: .toast-box'
@@ -386,6 +435,9 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
       'estudo_biblico_v1_state (store.js)',
       'estudo_biblico_workspace_mem_v1 (workspace-state.js)',
       'estudo_biblico_ws_exegesis_active_v1 (app.js)',
+      'estudo_biblico_module_caps_v2 (module-capabilities.js v3 — etiquetas manuais e auto)',
+      'estudo_biblico_exegesis_mem_v3 (exegesis-modal.js — estado isolado das 4 réplicas da Exegese)',
+      'estudo_biblico_exegesis_annotations_fb_v1 (exegesis-annotations-store.js — fallback)',
       'estudo_biblico_library_prefs_v1 (library-service.js)',
       'estudo_biblico_recent_mods_v1 (shell-menus.js)',
       'estudo_biblico_gemini_ai_v1 (gemini-config.js: Dual-Instance proApiKey/freeApiKey — SENSÍVEL, excluído do backup Drive)',
@@ -402,6 +454,7 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
       'estudo_biblico_version_history_v1 (logger.js)'
     ],
     indexedDB: [
+      'estudo_biblico_exegesis_annotations_v1 / stores "marks", "notes", "presets", "edits" (anotações e edições 100% isoladas da Exegese — incluídas no Backup Drive)',
       'estudo_biblico_ai_notebooks_v1 / store "notebooks"',
       'estudo_biblico_ai_book_jobs_v1 / store "book_jobs" (checkpoints temporários de Leitura Integral — isolado do backup do Google Drive)',
       'estudo_biblico_ai_translations_v1 / store "translations"',
@@ -409,7 +462,7 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
     ],
     sqliteNative: [
       'estudo_biblico_library.db (LibraryCatalogDb v6 + LibraryStudyStore — exportável/restaurável em .eblib e no Google Drive)',
-      'estudo_biblico_pdf_text_cache.db (PdfTextCacheDb v1 — cache local de texto/coordenadas PDF e auditoria off-line OCR/páginas duplas, isolado do backup .eblib e do Google Drive)'
+      'estudo_biblico_pdf_text_cache.db (PdfTextCacheDb v3 — cache local de texto/coordenadas em 2 colunas e auditoria off-line OCR/orientação/páginas duplas, isolado do .eblib e do Google Drive)'
     ],
     sharedPreferencesNative: [
       'estudo_biblico_gdrive_oauth_v1 (GoogleDriveBackupPlugin: tokens OAuth, Client ID e hashes SHA-256 de backup incremental)'
@@ -419,7 +472,7 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
     ],
     generatedUserFiles: [
       'Documents/EstudoBiblico/Backups/*.eblib (backups locais manuais da Biblioteca)',
-      'Documents/EstudoBiblico/PDFs_Separados/* (Páginas Separadas).pdf (novos PDFs verticais gerados pelo separador de páginas duplas sem alterar os originais)'
+      'Documents/EstudoBiblico/PDFs_Separados/*.pdf (novos PDFs verticais gerados pelo corretor de orientação/separador de páginas duplas sem alterar os originais)'
     ]
   },
 
@@ -457,7 +510,7 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
     {
       version: 'Fase 3 — Notebook v2 (Leitura Integral Map-Reduce, 9 Geradores, Podcast TTS 2 Vozes e Citações Clicáveis)',
       date: '2026-12-04',
-      summary: 'Criação de gemini-notebook-book-pipeline.js (leitura integral por partes Map-Reduce para PDF off-line/OCR e EPUB com pausa pela estrela no topo e gravação automática de Sumário, Metadados Enriquecidos FTS e Destaques IA na Biblioteca v6); criação de gemini-notebook-studio-v2.js (Mapa Mental, Flashcards, Quiz, Podcast 2 Vozes, citações clicáveis [Fonte N] e player TTS 2 vozes); atualização de gemini-notebook-engine.js para extração off-line de PDF com 0 tokens; modularização de gemini-notebook-view.js em 3 arquivos (gemini-notebook-studio-view.js, gemini-notebook-dialogs.js e gemini-notebook-view.js enxuto).'
+      summary: 'Criação de gemini-notebook-book-pipeline.js (leitura integral por partes Map-Reduce para PDF off-line/OCR e EPUB com pausa pela estrela no topo e gravação automática de Sumário, Metadados Enriquecidos FTS e Destaques IA na Biblioteca v6); criação de gemini-notebook-studio-v2.js (Mapa Mental, Flashcards, Quiz, Podcast 2 Vozes, citações clicáveis [Fonte N] e player TTS 2 vozes); atualização de gemini-notebook-engine.js para extração off-line de PDF com 0 tokens; modularização de gemini-notebook-view.js em 3 arquivos.'
     },
     {
       version: 'Fase 4 — Segundo Plano Nativo com Tela Desligada (Foreground Service + Notificação Android)',
@@ -467,17 +520,22 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
     {
       version: 'Fase 5 — Backup Incremental Organizado no Google Drive (OAuth 2.0 PKCE + drive.file)',
       date: '2026-12-04',
-      summary: 'Criação de GoogleDriveBackupPlugin.java (OAuth 2.0 PKCE loopback 127.0.0.1 no navegador do sistema, escopo mínimo drive.file, sincronização incremental por SHA-256 em EstudoBiblicoDigital/{Biblioteca,Cadernos,Traducoes,Preferencias} e restauração com validação SQLite) registrado em MainActivity.java; criação de google-drive-backup-service.js (excluindo chaves de API); integração do cartão Google Drive em Configurações -> Dados & Offline (settings-reading-prio-tabs.js); sincronia final do Manual e Blueprint v1.8.'
+      summary: 'Criação de GoogleDriveBackupPlugin.java (OAuth 2.0 PKCE loopback 127.0.0.1 no navegador do sistema, escopo mínimo drive.file, sincronização incremental por SHA-256 em EstudoBiblicoDigital/{Biblioteca,Cadernos,Traducoes,Preferencias} e restauração com validação SQLite) registrado em MainActivity.java; criação de google-drive-backup-service.js (excluindo chaves de API); integração do cartão Google Drive em Configurações -> Dados & Offline.'
     },
     {
       version: 'Notebook v2.1 + Segundo Plano Resiliente (Blocos Otimizados, Checkpoints Atômicos e Alerta de Recarga)',
       date: '2026-12-05',
-      summary: 'Criação de gemini-notebook-job-store.js (IndexedDB dedicado estudo_biblico_ai_book_jobs_v1 isolado do backup do Google Drive); evolução de gemini-notebook-book-pipeline.js com passagem única para obras compactas (<= 85k Free / <= 125k Pro), blocos calibrados (75k Free / 110k Pro, maxOutputTokens 4096), checkpoint atômico após extração/OCR e após cada parte, gravação direta da fonte no caderno e resumeBookImportJob; atualização de gemini-notebook-dialogs.js (detecção de checkpoint com Retomar/Reiniciar e correção da perda de foco/teclado na busca da Biblioteca) e gemini-notebook-view.js; atualização de ai-background-controller.js com histórico persistente, detecção de recarga do WebView, alerta vermelho na estrela e ressincronização em visibilitychange.'
+      summary: 'Criação de gemini-notebook-job-store.js (IndexedDB dedicado estudo_biblico_ai_book_jobs_v1 isolado do backup do Google Drive); evolução de gemini-notebook-book-pipeline.js com passagem única para obras compactas, blocos calibrados, checkpoint atômico, gravação direta e resumeBookImportJob; atualização de gemini-notebook-dialogs.js, gemini-notebook-view.js e ai-background-controller.js.'
     },
     {
-      version: 'Fase 6 — Biblioteca v6.1 (PDF Selecionável/Pesquisável Off-line, Gestos, Modo Contínuo, Páginas Duplas, Auditoria OCR) + Notebook v2.2 + Diagnóstico Dual-Instance',
+      version: 'Fase 6 — Biblioteca v6.1 + v6.2 (PDF Selecionável em 2 Colunas, Orientação Automática, Páginas Duplas em Lote e Acervos >8.000)',
       date: '2026-12-05',
-      summary: 'Diagnóstico HTTP real e filtro anti-falso-positivo 429 vs 402/Prepay em gemini-client.js + log de falhas e reativação automática Pro em settings-ai-tab.js; criação de PdfTextCacheDb.java (SQLite dedicado estudo_biblico_pdf_text_cache.db) e PdfGeometryAndSpreadEngine.java (PdfBox TextPosition + ML Kit OCR boundingBox 0..1, detecção visual de falha para fila IA, auditoria off-line e separador de páginas duplas sem alterar originais) expostos em LibraryReaderPlugin.java (11 novos métodos) e library-pdf-ocr-service.js; atualização do leitor (library-service.js, library-reader-gestures.js, library-reader-pdf-layer.js, library-reader-tools-drawer.js, library-reader-view.js e library.css) com arrasto lateral, pinça de 2 dedos, modo Contínuo vertical em PDF e EPUB, camada de texto selecionável e busca com destaque no PDF; criação da aba "OCR & PDFs Off-line" com fila "Enviar p/ IA" no Organizador (library-pdf-ocr-audit-engine.js, library-ocr-audit-view.js e library-ai-organizer.js); modularização de gemini-notebook-book-pipeline.js + gemini-notebook-book-helpers.js com blindagem HTTP 503 / high demand e retryAfterSec; sincronia final do Manual e Blueprint v2.0.'
+      summary: 'Diagnóstico HTTP real em gemini-client.js e settings-ai-tab.js; criação de PdfTextCacheDb.java (v3), PdfOrientationAndLayoutHelper.java e PdfGeometryAndSpreadEngine.java (2 colunas, orientação 0/90/180/270° digital/ML Kit, fixOrientationAndSplitPdf sem alterar originais, >=1 pág. falha ou erro encaminhado para Enviar p/ IA); atualização de library-reader-pdf-layer.js (Range.getBoundingClientRect() + deshifenização copy), library-pdf-ocr-service.js, library-pdf-ocr-audit-engine.js (até 200k PDFs, releitura de orientação nos já feitos e lote Corrigir Orient. & Duplas) e library-ocr-audit-view.js (paginação 60/pág. e aba Orient./Duplas).'
+    },
+    {
+      version: 'Exegese v3 — Mesa de Estudo Isolada (4 Réplicas Editáveis, 4 Camadas Simultâneas, Notas Multi-Âncora, 8º Selo Magenta e Catálogo v3)',
+      date: '2026-12-05',
+      summary: 'Adição de Transliteração + 11 novos recursos embutidos e perfilador de Comentários em module-capabilities.js (v3), module-profiler.js (v3) e exegesis-catalog-view.js (oculto por padrão atrás do botão Catálogo); criação do banco isolado estudo_biblico_exegesis_annotations_v1 (exegesis-annotations-store.js), motor de 4 camadas simultâneas em HTML e PDF com mix-blend-mode (exegesis-markup-engine.js), sistema de Notas Multi-Âncora + 8º selo Magenta Editorial .verse-note-btn (exegesis-notes-panel.js + editorial-unified-v3.css v3.5), 4 réplicas independentes e editáveis sem alterar telas padrão (exegesis-replica-filter.js, exegesis-replica-readers.js, exegesis-replica-library.js, exegesis-modal.js, exegesis.css) e integração automática no Backup Incremental do Google Drive (google-drive-backup-service.js).'
     }
   ],
 
@@ -519,10 +577,13 @@ export function formatAiBlueprintReport({ section = 'all' } = {}) {
     '--- SEQUÊNCIA DE BOOT ---',
     ...bp.bootSequence.map((s, i) => `${i + 1}. ${s}`),
     '',
-    '--- LEITOR v6.1 (PDF SELECIONÁVEL/PESQUISÁVEL, GESTOS, CONTÍNUO, PÁGS. DUPLAS E AUDITORIA OCR) ---',
-    JSON.stringify(bp.libraryReaderAndPdfOcrV61, null, 2),
+    '--- EXEGESE v3 (MESA ISOLADA, 4 RÉPLICAS EDITÁVEIS, 4 CAMADAS SIMULTÂNEAS, NOTAS MULTI-ÂNCORA E CATÁLOGO v3) ---',
+    JSON.stringify(bp.exegesisWorkspaceV3, null, 2),
     '',
-    '--- BACKUP INCREMENTAL NO GOOGLE DRIVE (FASE 5 — OAUTH 2.0) ---',
+    '--- LEITOR v6.2 (PDF SELECIONÁVEL EM 2 COLUNAS, ORIENTAÇÃO, CONTÍNUO, PÁGS. DUPLAS EM LOTE E AUDITORIA OCR) ---',
+    JSON.stringify(bp.libraryReaderAndPdfOcrV62, null, 2),
+    '',
+    '--- BACKUP INCREMENTAL NO GOOGLE DRIVE (FASE 5 + EXEGESE v3 — OAUTH 2.0) ---',
     JSON.stringify(bp.googleDriveBackupV1, null, 2),
     '',
     '--- SEGUNDO PLANO NATIVO ANDROID (FASE 4 — FOREGROUND SERVICE) ---',
@@ -534,7 +595,7 @@ export function formatAiBlueprintReport({ section = 'all' } = {}) {
     '--- BIBLIOTECA v6 (SUMÁRIO, MARCAÇÕES E ENRIQUECIMENTO FTS) ---',
     JSON.stringify(bp.libraryArchitectureV6, null, 2),
     '',
-    '--- MOTOR PDF OFF-LINE, OCR LOCAL E DIVISÃO TEMPORÁRIA (v1/v6.1) ---',
+    '--- MOTOR PDF OFF-LINE, OCR LOCAL E DIVISÃO TEMPORÁRIA (v6.2) ---',
     JSON.stringify(bp.pdfOfflineOcrArchitectureV1, null, 2),
     '',
     '--- DUAL-INSTANCE (PRO + FREE) E SEGUNDO PLANO (v1) ---',
