@@ -1,10 +1,14 @@
 /**
- * Camada transparente de texto selecionável e destaque de busca sobre páginas de PDF.
+ * Camada transparente de texto selecionável e destaque de busca sobre páginas de PDF (v6.1.3).
  * - Consome as caixas normalizadas (0..1) retornadas por `getPdfPageTextLayout`
  *   (PdfBox digital + ML Kit OCR local off-line, 0 tokens de IA).
- * - Mantém cache LRU leve em memória por sessão para troca rápida de páginas e modo contínuo.
- * - Ajusta `fontSize` e `scaleX` de cada linha proporcionalmente ao quadro da página
- *   para manter seleção com o dedo e marcação de busca alinhadas em qualquer nível de zoom.
+ * - Usa `width: auto` + medição real das letras via `Range.getBoundingClientRect()`
+ *   para calcular `scaleX` com precisão até a borda direita de cada linha (evitando
+ *   seleção cortada na metade do texto e deslocamento das alças).
+ * - Mantém `ResizeObserver` por camada para realinhar automaticamente ao carregar imagem
+ *   ou alterar zoom/rotação.
+ * - Intercepta `copy` dentro da camada de PDF para remover soft-hyphens (\u00AD) e unir
+ *   palavras hifenizadas no fim da linha sem afetar hífens reais (ex.: apresenta-se).
  */
 
 import {
@@ -15,6 +19,8 @@ import {
 const MAX_LAYOUT_CACHE = 45;
 const pageLayoutCache = new Map();     // key -> layoutRes
 const pageLayoutInFlight = new Map();  // key -> Promise<layoutRes>
+
+const PT_ENCLITICS_RE = /^(?:se|me|te|nos|vos|lo|la|los|las|no|na|lhe|lhes|o|a|os|as)\b/i;
 
 function setBounded(map, key, val, limit) {
   if (map.has(key)) map.delete(key);
@@ -32,6 +38,30 @@ export function normalizePdfSearchQuery(raw) {
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
     .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function cleanCopiedPdfText(rawText) {
+  let txt = String(rawText || '');
+  if (!txt) return '';
+
+  // Remove soft-hyphens (\u00AD) usados em quebras de linha de PDFs/OCR antigos
+  txt = txt.replace(/\u00AD[\s]*/g, '');
+
+  // Une palavras quebradas por hífen no fim de uma caixa ("evange- lho" -> "evangelho"),
+  // preservando hífens internos sem espaço ("apresenta-se") e pronomes enclíticos ("apresenta- se")
+  txt = txt.replace(/([A-Za-zÀ-ÖØ-öø-ÿ])-\s+([a-zà-öø-ÿ]+)/g, (match, leftChar, rightWord) => {
+    if (PT_ENCLITICS_RE.test(rightWord)) {
+      return `${leftChar}-${rightWord}`;
+    }
+    return `${leftChar}${rightWord}`;
+  });
+
+  // Limpa espaços redundantes preservando eventuais quebras de parágrafo
+  return txt
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/ *\n */g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
     .trim();
 }
 
@@ -82,9 +112,79 @@ export async function fetchPdfPageLayoutCached(path, pageNumber, {
   return prom;
 }
 
+function measureIntrinsicTextWidth(span, textLen) {
+  const textNode = span.firstChild;
+  if (
+    textNode &&
+    textNode.nodeType === 3 &&
+    textLen > 0 &&
+    typeof document !== 'undefined' &&
+    typeof document.createRange === 'function'
+  ) {
+    try {
+      const range = document.createRange();
+      const maxEnd = textNode.nodeValue ? textNode.nodeValue.length : textLen;
+      range.setStart(textNode, 0);
+      range.setEnd(textNode, Math.min(textLen, maxEnd));
+      const rect = range.getBoundingClientRect();
+      if (rect && rect.width > 0.5) {
+        return rect.width;
+      }
+    } catch (err) {
+      // usa fallback abaixo
+    }
+  }
+  const boxRect = span.getBoundingClientRect();
+  return (boxRect && boxRect.width) || span.scrollWidth || span.offsetWidth || 0;
+}
+
+function bindPdfLayerCopySanitizer(layerEl) {
+  if (!layerEl || layerEl.getAttribute('data-copy-bound') === '1') return;
+  layerEl.setAttribute('data-copy-bound', '1');
+
+  layerEl.addEventListener('copy', (ev) => {
+    if (!ev || !ev.clipboardData || typeof window === 'undefined' || !window.getSelection) return;
+    const sel = window.getSelection();
+    if (!sel || sel.isCollapsed) return;
+    const raw = String(sel.toString() || '');
+    if (!raw.trim()) return;
+    const cleaned = cleanCopiedPdfText(raw);
+    if (!cleaned) return;
+    ev.clipboardData.setData('text/plain', cleaned);
+    ev.preventDefault();
+  });
+}
+
+function bindPdfLayerResizeObserver(layerEl) {
+  if (!layerEl || typeof ResizeObserver !== 'function') return;
+  if (layerEl._ebPdfRo) {
+    try { layerEl._ebPdfRo.disconnect(); } catch (err) { /* noop */ }
+    layerEl._ebPdfRo = null;
+  }
+  let lastW = 0;
+  let lastH = 0;
+  const ro = new ResizeObserver(() => {
+    if (!layerEl.isConnected) {
+      ro.disconnect();
+      layerEl._ebPdfRo = null;
+      return;
+    }
+    const w = layerEl.clientWidth || 0;
+    const h = layerEl.clientHeight || 0;
+    if (w >= 40 && h >= 40 && (Math.abs(w - lastW) >= 2 || Math.abs(h - lastH) >= 2)) {
+      lastW = w;
+      lastH = h;
+      syncPdfTextLayerMetrics(layerEl);
+    }
+  });
+  ro.observe(layerEl);
+  layerEl._ebPdfRo = ro;
+}
+
 /**
- * Escala o tamanho da fonte e a largura horizontal (scaleX) de cada caixa de texto
- * transparente para coincidir com a tinta real da imagem em qualquer nível de zoom.
+ * Escala o tamanho da fonte e o fator horizontal (scaleX) de cada caixa transparente
+ * medindo a largura real dos caracteres (sem width fixo), mantendo seleção e alças
+ * perfeitamente alinhadas do início ao fim de cada linha em qualquer nível de zoom.
  */
 export function syncPdfTextLayerMetrics(layerEl) {
   if (!layerEl) return;
@@ -97,16 +197,18 @@ export function syncPdfTextLayerMetrics(layerEl) {
     const sp = spans[i];
     const normH = Number(sp.getAttribute('data-bh')) || 0;
     const normW = Number(sp.getAttribute('data-bw')) || 0;
+    const rawLen = Number(sp.getAttribute('data-tlen')) || 0;
     const targetH = Math.max(8, normH * containerH);
-    const targetW = Math.max(4, normW * containerW);
+    const targetW = Math.max(3, normW * containerW);
 
-    sp.style.fontSize = `${Math.max(7, targetH * 0.84).toFixed(2)}px`;
+    sp.style.width = 'auto';
+    sp.style.fontSize = `${Math.max(7, targetH * 0.88).toFixed(2)}px`;
     sp.style.lineHeight = `${targetH.toFixed(2)}px`;
     sp.style.transform = 'none';
 
-    const naturalW = sp.scrollWidth || sp.offsetWidth || 0;
-    if (naturalW > 2 && targetW > 2) {
-      const ratio = Math.max(0.45, Math.min(2.2, targetW / naturalW));
+    const naturalW = measureIntrinsicTextWidth(sp, rawLen);
+    if (naturalW > 0.8 && targetW > 1.5) {
+      const ratio = Math.max(0.35, Math.min(3.2, targetW / naturalW));
       sp.style.transform = `scaleX(${ratio.toFixed(4)})`;
     }
   }
@@ -118,6 +220,8 @@ export function syncPdfTextLayerMetrics(layerEl) {
 export function renderPdfTextLayer(layerEl, boxes = []) {
   if (!layerEl) return 0;
   layerEl.innerHTML = '';
+  bindPdfLayerCopySanitizer(layerEl);
+
   if (!Array.isArray(boxes) || !boxes.length) return 0;
 
   const frag = document.createDocumentFragment();
@@ -139,15 +243,17 @@ export function renderPdfTextLayer(layerEl, boxes = []) {
     span.textContent = `${text} `;
     span.style.left = `${(x * 100).toFixed(3)}%`;
     span.style.top = `${(y * 100).toFixed(3)}%`;
-    span.style.width = `${(w * 100).toFixed(3)}%`;
+    span.style.width = 'auto';
     span.style.height = `${(h * 100).toFixed(3)}%`;
     span.setAttribute('data-bw', w.toFixed(4));
     span.setAttribute('data-bh', h.toFixed(4));
+    span.setAttribute('data-tlen', String(text.length));
     frag.appendChild(span);
     rendered++;
   }
 
   layerEl.appendChild(frag);
+  bindPdfLayerResizeObserver(layerEl);
   window.requestAnimationFrame(() => syncPdfTextLayerMetrics(layerEl));
   return rendered;
 }
@@ -210,7 +316,6 @@ export function renderPdfSearchHighlights(hlLayerEl, boxes = [], searchQuery = '
         matchedOnLine = true;
         pos += needle.length;
       }
-      // Se encontrou a frase completa na linha, não duplica destacando cada termo solto
       if (pIdx === 0 && matchedOnLine && probes.length > 1) break;
     }
   }
