@@ -1,15 +1,17 @@
 /**
- * Interface da ferramenta "Auditoria OCR & PDFs" dentro do Organizador da Biblioteca (v6.1).
+ * Interface da ferramenta "Auditoria OCR & PDFs" dentro do Organizador da Biblioteca (v6.1.1).
+ * - Suporta acervos gigantes (acima de 8.000 PDFs) com paginação visual na lista (60 por página)
+ *   e atualização de contadores em memória a cada PDF verificado (zero sobrecarga no SQLite).
  * - 100% off-line na varredura e no OCR local (0 tokens IA): identifica quais PDFs já têm
  *   texto selecionável/OCR pronto para não desperdiçar tempo reprocessando.
  * - Mostra também quais PDFs foram escaneados como "livro aberto" (páginas duplas) com botão
  *   direto para separar em novo PDF vertical sem alterar o original.
- * - Isola na aba "Enviar para IA" os arquivos em que o OCR local off-line não conseguiu ler,
- *   permitindo acionar a recuperação OCR via IA somente nas páginas que falharam.
+ * - Isola na aba "Enviar para IA" os arquivos em que o OCR local off-line não conseguiu ler.
  */
 
 import { hasGeminiApiKey } from '../ai/gemini-config.js';
 import {
+  normalizePdfPathKey,
   getPdfOcrAuditJobState,
   subscribePdfOcrAuditJob,
   pausePdfOcrAuditJob,
@@ -28,6 +30,8 @@ import {
   clearPdfTextCache
 } from '../formats/library-pdf-ocr-service.js';
 import { renderUiIcon } from './ui-icons.js';
+
+const RENDER_PAGE_SIZE = 60;
 
 function escapeHtml(str) {
   return String(str || '')
@@ -85,11 +89,13 @@ export function mountLibraryOcrAuditView({
 } = {}) {
   if (!containerEl) return { destroy() {}, refresh() {} };
 
+  const initJob = getPdfOcrAuditJobState();
   const state = {
     subTab: 'needs_ocr', // 'needs_ocr' | 'needs_ai' | 'ready' | 'spread' | 'unchecked' | 'all'
     personalFilter: String(initialPersonal || ''),
     searchQuery: '',
     ocrBatchLimit: 10,
+    visibleLimit: RENDER_PAGE_SIZE,
     items: [],
     counts: {
       totalPdfs: 0,
@@ -104,14 +110,15 @@ export function mountLibraryOcrAuditView({
     globalCache: { cachedPages: 0, cachedBooks: 0, sizeBytes: 0 },
     loading: true,
     singleBusyPath: '',
-    job: getPdfOcrAuditJobState()
+    job: initJob
   };
 
   let destroyed = false;
   let searchTimer = null;
   let unsubJob = null;
-  let wasRunning = state.job.running;
-  let lastDone = state.job.done;
+  let wasRunning = Boolean(initJob.running);
+  let lastAuditUpdateSeq = Number(initJob.lastAuditUpdateSeq) || 0;
+  let itemsByKey = new Map();
 
   containerEl.innerHTML = `
     <div class="lib-ai-stats-grid" id="lib-ocr-stats"></div>
@@ -143,6 +150,45 @@ export function mountLibraryOcrAuditView({
   const searchInpEl = containerEl.querySelector('#lib-ocr-search');
   const personalSelEl = containerEl.querySelector('#lib-ocr-personal-sel');
   const listEl = containerEl.querySelector('#lib-ocr-list');
+
+  function rebuildItemsIndex() {
+    itemsByKey = new Map();
+    for (const it of state.items) {
+      if (it && it.path) {
+        itemsByKey.set(normalizePdfPathKey(it.path), it);
+      }
+    }
+  }
+
+  function recomputeCountsFromItems() {
+    const c = {
+      totalPdfs: state.items.length,
+      ready: 0,
+      digital: 0,
+      ocrCached: 0,
+      needsOcr: 0,
+      needsAi: 0,
+      unchecked: 0,
+      hasSpread: 0
+    };
+    for (const it of state.items) {
+      if (it.ocrStatus === 'digital') {
+        c.digital++;
+        c.ready++;
+      } else if (it.ocrStatus === 'ocr_cached') {
+        c.ocrCached++;
+        c.ready++;
+      } else if (it.ocrStatus === 'needs_ocr') {
+        c.needsOcr++;
+      } else if (it.ocrStatus === 'needs_ai') {
+        c.needsAi++;
+      } else {
+        c.unchecked++;
+      }
+      if (it.hasSpreadPages) c.hasSpread++;
+    }
+    state.counts = c;
+  }
 
   function syncPersonalSelect() {
     if (!personalSelEl) return;
@@ -251,7 +297,7 @@ export function mountLibraryOcrAuditView({
         <div class="lib-ai-progress-box">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12.4px;">
             <strong style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(j.statusMsg || '')}</strong>
-            ${j.target > 0 ? `<span style="flex-shrink:0;">${j.done}/${j.target} (${pct}%)</span>` : ''}
+            ${j.target > 0 ? `<span style="flex-shrink:0;">${formatNumber(j.done)}/${formatNumber(j.target)} (${pct}%)</span>` : ''}
           </div>
           ${j.target > 0 ? `
             <div class="lib-shelf-progress-bar" style="height:5px;margin-top:6px;">
@@ -336,13 +382,14 @@ export function mountLibraryOcrAuditView({
         const next = btn.getAttribute('data-ocr-tab') || 'needs_ocr';
         if (next === state.subTab) return;
         state.subTab = next;
+        state.visibleLimit = RENDER_PAGE_SIZE;
         renderTabs();
-        renderList();
+        renderList({ preserveScrollTop: 0 });
       });
     });
   }
 
-  function renderList() {
+  function renderList({ preserveScrollTop = null } = {}) {
     if (!listEl) return;
     if (state.loading) {
       listEl.innerHTML = '<div class="lib-empty-card"><p>Carregando auditoria dos PDFs...</p></div>';
@@ -360,10 +407,12 @@ export function mountLibraryOcrAuditView({
       return;
     }
 
+    const visibleItems = filtered.slice(0, state.visibleLimit);
+    const remaining = Math.max(0, filtered.length - visibleItems.length);
     const jobBusy = Boolean(state.job && state.job.running);
     const hasKey = hasGeminiApiKey();
 
-    listEl.innerHTML = filtered.map((item, idx) => {
+    const rowsHtml = visibleItems.map((item, idx) => {
       const isRowBusy = state.singleBusyPath === item.path;
       const metaBits = [
         item.auditPageCount > 0 ? `${item.auditPageCount} págs.` : '',
@@ -413,11 +462,27 @@ export function mountLibraryOcrAuditView({
         </div>
       `;
     }).join('');
+
+    const loadMoreHtml = remaining > 0
+      ? `
+        <div class="lib-load-more-wrap">
+          <button type="button" class="lib-btn lib-btn--soft lib-btn--sm" id="lib-ocr-load-more">
+            Carregar mais (+${formatNumber(remaining)} de ${formatNumber(filtered.length)})
+          </button>
+        </div>
+      `
+      : '';
+
+    listEl.innerHTML = `${rowsHtml}${loadMoreHtml}`;
+    if (typeof preserveScrollTop === 'number') {
+      listEl.scrollTop = preserveScrollTop;
+    }
   }
 
   async function refreshData() {
     if (destroyed) return;
     state.loading = true;
+    state.visibleLimit = RENDER_PAGE_SIZE;
     renderList();
 
     try {
@@ -432,6 +497,7 @@ export function mountLibraryOcrAuditView({
       state.items = loaded.items;
       state.counts = loaded.counts;
       state.globalCache = gc || { cachedPages: 0, cachedBooks: 0, sizeBytes: 0 };
+      rebuildItemsIndex();
 
       // Se a aba inicial estiver vazia mas houver itens não verificados, facilita a primeira visualização
       if (state.subTab === 'needs_ocr' && state.counts.needsOcr === 0 && state.counts.unchecked > 0) {
@@ -446,7 +512,7 @@ export function mountLibraryOcrAuditView({
         renderStats();
         renderControls();
         renderTabs();
-        renderList();
+        renderList({ preserveScrollTop: 0 });
       }
     }
   }
@@ -464,6 +530,14 @@ export function mountLibraryOcrAuditView({
   });
 
   listEl?.addEventListener('click', async (ev) => {
+    const moreBtn = ev.target.closest('#lib-ocr-load-more');
+    if (moreBtn) {
+      const prevTop = listEl.scrollTop;
+      state.visibleLimit += RENDER_PAGE_SIZE;
+      renderList({ preserveScrollTop: prevTop });
+      return;
+    }
+
     const filtered = getFilteredItems();
 
     const oneBtn = ev.target.closest('[data-ocr-one]');
@@ -487,7 +561,7 @@ export function mountLibraryOcrAuditView({
       const item = filtered[Number(splitBtn.getAttribute('data-ocr-split'))];
       if (!item || state.singleBusyPath) return;
       state.singleBusyPath = item.path;
-      renderList();
+      renderList({ preserveScrollTop: listEl.scrollTop });
       onToast(`Separando páginas duplas de "${item.title || item.fileName}"...`);
       try {
         const res = await splitDoublePagesToNewPdf(item.path, {
@@ -514,7 +588,7 @@ export function mountLibraryOcrAuditView({
       const item = filtered[Number(recheckBtn.getAttribute('data-ocr-recheck'))];
       if (!item || state.singleBusyPath) return;
       state.singleBusyPath = item.path;
-      renderList();
+      renderList({ preserveScrollTop: listEl.scrollTop });
       try {
         const res = await auditPdfOffline(item.path, { forceRefresh: true });
         onToast((res && res.note) || 'PDF verificado off-line.');
@@ -539,26 +613,37 @@ export function mountLibraryOcrAuditView({
   unsubJob = subscribePdfOcrAuditJob((nextJob) => {
     if (destroyed) return;
     const prevRun = wasRunning;
-    const advanced = nextJob.done !== lastDone;
     state.job = nextJob;
     wasRunning = Boolean(nextJob.running);
-    lastDone = nextJob.done;
+
+    if (nextJob.lastAuditUpdateSeq && nextJob.lastAuditUpdateSeq !== lastAuditUpdateSeq) {
+      lastAuditUpdateSeq = nextJob.lastAuditUpdateSeq;
+      const upd = nextJob.lastAuditUpdate;
+      if (upd && upd.path) {
+        const existing = itemsByKey.get(normalizePdfPathKey(upd.path));
+        if (existing) {
+          existing.ocrStatus = upd.ocrStatus || existing.ocrStatus;
+          existing.hasSpreadPages = Boolean(upd.hasSpreadPages);
+          existing.spreadPagesCount = Number(upd.spreadPagesCount) || 0;
+          existing.failedPages = Number(upd.failedPages) || 0;
+          if (upd.pageCount > 0) existing.auditPageCount = upd.pageCount;
+          if (upd.note) existing.auditNote = upd.note;
+          existing.audit = existing.audit
+            ? { ...existing.audit, ...upd }
+            : { ...upd };
+          recomputeCountsFromItems();
+          renderStats();
+          renderTabs();
+        }
+      }
+    }
 
     renderControls();
 
     if (prevRun && !nextJob.running) {
       refreshData();
-    } else if (advanced && nextJob.done > 0 && (nextJob.done % 4 === 0)) {
-      loadPdfBooksWithAudit({
-        personalFilter: state.personalFilter,
-        searchQuery: state.searchQuery
-      }).then((loaded) => {
-        if (destroyed) return;
-        state.items = loaded.items;
-        state.counts = loaded.counts;
-        renderStats();
-        renderTabs();
-      }).catch(() => {});
+    } else if (prevRun !== Boolean(nextJob.running)) {
+      renderList({ preserveScrollTop: listEl ? listEl.scrollTop : 0 });
     }
   });
 
