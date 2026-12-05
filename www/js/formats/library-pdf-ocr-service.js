@@ -1,12 +1,15 @@
 /**
- * Serviço dedicado de PDF Off-line (Fase 1):
+ * Serviço dedicado de PDF Off-line (Fase 1 + Fase 6 / v6.1):
  * - Extração rápida de texto digital (PdfBox-Android) + OCR local off-line (ML Kit v2 Latin)
- * - Leitura de sumário nativo (Outline)
- * - Análise de tamanho/tokens e divisão temporária em cache privada (sem alterar o PDF original)
- * - Extração paginada pausável integrada ao controlador de segundo plano (estrela pulsante)
+ * - Camada de texto com coordenadas normalizadas (0..1) para seleção e destaque de pesquisa no leitor
+ * - Indexação off-line em segundo plano (0 tokens, Pausar / Retomar / Parar) no cache SQLite dedicado
+ * - Auditoria off-line de OCR (pronto vs precisa OCR vs falha encaminhada para IA) e páginas duplas
+ * - Separador de páginas duplas ("livro aberto") salvando novo PDF vertical sem alterar o original
+ * - Leitura de sumário nativo (Outline) e divisão temporária em cache privada
  */
 
 import { startBackgroundTask } from '../ai/ai-background-controller.js';
+import { invalidateLibraryCache } from './library-service.js';
 
 function getPlugin() {
   if (typeof window === 'undefined') return null;
@@ -27,6 +30,15 @@ export function isPdfOfflineOcrAvailable() {
   const p = getPlugin();
   return Boolean(p && typeof p.extractPdfTextPages === 'function');
 }
+
+export function isPdfGeometryAvailable() {
+  const p = getPlugin();
+  return Boolean(p && typeof p.getPdfPageTextLayout === 'function');
+}
+
+// ============================================================================
+// FASE 1: OUTLINE, EXTRAÇÃO DE TEXTO E DIVISÃO TEMPORÁRIA
+// ============================================================================
 
 export async function extractPdfOutline(path) {
   const plugin = requirePlugin();
@@ -113,7 +125,6 @@ export async function withTempPdfParts(path, options = {}, onPartsReady = null) 
 /**
  * Extrai texto (digital + OCR local off-line) de um intervalo ou do livro inteiro em blocos,
  * respeitando Pausar / Retomar / Parar no controlador global da barra superior.
- * Se o chamador já gerencia um `externalBgTask`, reutiliza esse indicador sem sobrescrevê-lo.
  */
 export async function extractPdfRangeWithControls(path, {
   startPage = 1,
@@ -132,7 +143,6 @@ export async function extractPdfRangeWithControls(path, {
     ? Math.max(safeStart, Math.min(totalBookPages, Math.trunc(Number(endPage))))
     : totalBookPages;
 
-  // Para PDFs escaneados, blocos menores mantêm a resposta rápida ao clicar em Pausar
   const defaultStep = analysis && analysis.likelyScanned ? 4 : 12;
   const step = Math.max(1, Math.min(30, Math.trunc(Number(pagesPerStep) || defaultStep)));
   const totalToRead = safeEnd - safeStart + 1;
@@ -234,6 +244,265 @@ export async function extractPdfRangeWithControls(path, {
   } catch (err) {
     if (ownsBgTask && (!err || err.code !== 'ABORTED')) {
       bgTask.fail((err && err.message) || 'Falha na extração/OCR off-line do PDF.');
+    }
+    throw err;
+  }
+}
+
+// ============================================================================
+// FASE 6 (v6.1): CAMADA SELECIONÁVEL, PESQUISA PDF, AUDITORIA OFF-LINE E SPREADS
+// ============================================================================
+
+export async function getPdfPageTextLayout(path, pageNumber, {
+  useOcrFallback = true,
+  ocrMaxWidth = 1360,
+  forceRefresh = false
+} = {}) {
+  const plugin = requirePlugin();
+  return plugin.getPdfPageTextLayout({
+    path: String(path || ''),
+    pageNumber: Math.max(1, Math.trunc(Number(pageNumber) || 1)),
+    useOcrFallback: useOcrFallback !== false,
+    ocrMaxWidth: Math.max(900, Math.min(1800, Math.trunc(Number(ocrMaxWidth) || 1360))),
+    forceRefresh: Boolean(forceRefresh)
+  });
+}
+
+export async function indexPdfPagesRange(path, {
+  startPage = 1,
+  endPage = 10,
+  useOcrFallback = true,
+  ocrMaxWidth = 1360
+} = {}) {
+  const plugin = requirePlugin();
+  return plugin.indexPdfPagesRange({
+    path: String(path || ''),
+    startPage: Math.max(1, Math.trunc(Number(startPage) || 1)),
+    endPage: Math.max(1, Math.trunc(Number(endPage) || 10)),
+    useOcrFallback: useOcrFallback !== false,
+    ocrMaxWidth: Math.max(900, Math.min(1800, Math.trunc(Number(ocrMaxWidth) || 1360)))
+  });
+}
+
+export async function searchPdfText(path, query, { maxResults = 60 } = {}) {
+  const plugin = requirePlugin();
+  return plugin.searchPdfText({
+    path: String(path || ''),
+    query: String(query || ''),
+    maxResults: Math.max(5, Math.min(120, Math.trunc(Number(maxResults) || 60)))
+  });
+}
+
+export async function getPdfTextCacheStats(path) {
+  const plugin = requirePlugin();
+  return plugin.getPdfTextCacheStats({
+    path: String(path || '')
+  });
+}
+
+export async function getPdfGlobalCacheSummary() {
+  const plugin = getPlugin();
+  if (!plugin || typeof plugin.getPdfGlobalCacheSummary !== 'function') {
+    return { ok: false, cachedPages: 0, cachedBooks: 0, auditedBooks: 0, sizeBytes: 0 };
+  }
+  return plugin.getPdfGlobalCacheSummary();
+}
+
+export async function clearPdfTextCache(path = '') {
+  const plugin = requirePlugin();
+  return plugin.clearPdfTextCache({
+    path: String(path || '')
+  });
+}
+
+export async function auditPdfOffline(path, { forceRefresh = false } = {}) {
+  const plugin = requirePlugin();
+  return plugin.auditPdfOffline({
+    path: String(path || ''),
+    forceRefresh: Boolean(forceRefresh)
+  });
+}
+
+export async function listPdfAuditStatuses(status = 'all') {
+  const plugin = getPlugin();
+  if (!plugin || typeof plugin.listPdfAuditStatuses !== 'function') {
+    return {
+      ok: false,
+      counts: { total: 0, digital: 0, ocr_cached: 0, needs_ocr: 0, needs_ai: 0, has_spread: 0 },
+      items: []
+    };
+  }
+  return plugin.listPdfAuditStatuses({ status: String(status || 'all') });
+}
+
+export async function getPdfFailedPages(path) {
+  const plugin = requirePlugin();
+  return plugin.getPdfFailedPages({
+    path: String(path || '')
+  });
+}
+
+export async function saveAiOcrPageText(path, pageNumber, text, { boxesJson = '[]' } = {}) {
+  const plugin = requirePlugin();
+  return plugin.saveAiOcrPageText({
+    path: String(path || ''),
+    pageNumber: Math.max(1, Math.trunc(Number(pageNumber) || 1)),
+    text: String(text || ''),
+    boxesJson: String(boxesJson || '[]')
+  });
+}
+
+export async function splitDoublePagesToNewPdf(path, {
+  minAspectRatio = 1.18,
+  rightToLeft = false,
+  overlapPct = 0.01,
+  outputDir = '',
+  registerInCatalog = true,
+  categoryPath = ''
+} = {}) {
+  const plugin = requirePlugin();
+  const res = await plugin.splitDoublePagesToNewPdf({
+    path: String(path || ''),
+    minAspectRatio: Number(minAspectRatio) || 1.18,
+    rightToLeft: Boolean(rightToLeft),
+    overlapPct: Number(overlapPct) || 0.01,
+    outputDir: String(outputDir || ''),
+    registerInCatalog: registerInCatalog !== false,
+    categoryPath: String(categoryPath || '')
+  });
+  if (res && res.created && registerInCatalog !== false) {
+    invalidateLibraryCache({ keepCovers: true });
+  }
+  return res;
+}
+
+/**
+ * Indexa todas as páginas de um PDF no cache SQLite local (texto digital + OCR local off-line)
+ * com 0 tokens de IA e suporte completo a Pausar / Retomar / Parar no topo e na notificação Android.
+ * Pula automaticamente páginas que já estão no cache.
+ */
+export async function indexPdfBookForSearchWithControls(path, {
+  bookTitle = 'PDF',
+  totalPages = 0,
+  useOcrFallback = true,
+  ocrMaxWidth = 1360,
+  pagesPerStep = 0,
+  externalBgTask = null,
+  onStep = null
+} = {}) {
+  let pageCount = Math.max(0, Math.trunc(Number(totalPages) || 0));
+  let isScanned = false;
+
+  try {
+    const audit = await auditPdfOffline(path, { forceRefresh: false });
+    if (audit && Number(audit.pageCount) > 0) {
+      pageCount = Number(audit.pageCount);
+    }
+    if (audit && audit.ocrStatus && audit.ocrStatus !== 'digital') {
+      isScanned = true;
+    }
+  } catch (err) {
+    // tenta fallback via analyzePdfForChunking
+  }
+
+  if (pageCount <= 0) {
+    const analysis = await analyzePdfForChunking(path);
+    pageCount = Math.max(1, Number(analysis && analysis.pageCount) || 1);
+    isScanned = Boolean(analysis && analysis.likelyScanned);
+  }
+
+  const defaultStep = isScanned ? 4 : 18;
+  const step = Math.max(1, Math.min(30, Math.trunc(Number(pagesPerStep) || defaultStep)));
+  const ownsBgTask = !externalBgTask;
+
+  const bgTask = externalBgTask || startBackgroundTask({
+    title: `OCR & Índice Off-line: ${bookTitle}`,
+    kind: 'pdf_ocr_index',
+    instance: 'free',
+    total: pageCount,
+    detail: isScanned
+      ? 'Aplicando OCR local off-line (0 tokens IA) para liberar busca e seleção...'
+      : 'Indexando texto digital localmente (0 tokens IA)...',
+    canPause: true
+  });
+
+  let digitalPages = 0;
+  let ocrPages = 0;
+  let failedPages = 0;
+  let emptyPages = 0;
+  let skippedCached = 0;
+  let lastStatus = 'unknown';
+
+  try {
+    for (let s = 1; s <= pageCount; s += step) {
+      await bgTask.waitIfPaused();
+      if (bgTask.isStopped()) {
+        const ab = new Error('Indexação off-line interrompida pelo usuário.');
+        ab.code = 'ABORTED';
+        throw ab;
+      }
+
+      const e = Math.min(pageCount, s + step - 1);
+      const res = await indexPdfPagesRange(path, {
+        startPage: s,
+        endPage: e,
+        useOcrFallback,
+        ocrMaxWidth
+      });
+
+      digitalPages += Number(res && res.digitalPages) || 0;
+      ocrPages += Number(res && res.ocrPages) || 0;
+      failedPages += Number(res && res.failedPages) || 0;
+      emptyPages += Number(res && res.emptyPages) || 0;
+      skippedCached += Number(res && res.skippedCached) || 0;
+      if (res && res.ocrStatus) lastStatus = String(res.ocrStatus);
+
+      if (ownsBgTask) {
+        bgTask.update({
+          done: e,
+          total: pageCount,
+          currentItem: `Páginas ${s}–${e} de ${pageCount}`,
+          detail: `Digital: ${digitalPages} • OCR: ${ocrPages}${failedPages ? ` • Falhas (IA): ${failedPages}` : ''}`
+        });
+      }
+
+      if (typeof onStep === 'function') {
+        onStep({
+          startPage: s,
+          endPage: e,
+          donePages: e,
+          pageCount,
+          digitalPages,
+          ocrPages,
+          failedPages,
+          emptyPages,
+          skippedCached,
+          ocrStatus: lastStatus
+        });
+      }
+    }
+
+    const summary = failedPages > 0
+      ? `Indexação off-line concluída (${digitalPages} dig., ${ocrPages} OCR, ${failedPages} pág. encaminhadas para IA).`
+      : `PDF indexado off-line com sucesso (${digitalPages} digitais, ${ocrPages} OCR • 0 tokens IA).`;
+
+    if (ownsBgTask) bgTask.finish(summary);
+
+    return {
+      ok: true,
+      path: String(path || ''),
+      pageCount,
+      digitalPages,
+      ocrPages,
+      failedPages,
+      emptyPages,
+      skippedCached,
+      ocrStatus: lastStatus,
+      summary
+    };
+  } catch (err) {
+    if (ownsBgTask && (!err || err.code !== 'ABORTED')) {
+      bgTask.fail((err && err.message) || 'Falha na indexação off-line do PDF.');
     }
     throw err;
   }
