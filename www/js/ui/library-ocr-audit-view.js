@@ -1,9 +1,12 @@
 /**
- * Interface da ferramenta "Auditoria OCR & PDFs" dentro do Organizador da Biblioteca (v6.1.2).
+ * Interface da ferramenta "Auditoria OCR & PDFs" dentro do Organizador da Biblioteca (v6.2).
  * - Suporta acervos acima de 8.000 PDFs com paginação visual (60 por vez) e contadores em memória.
- * - Varredura off-line (0 tokens IA), OCR local em lote (com opção de pular páginas duplas),
- *   Separação de Páginas Duplas em lote (originais intactos) e aba dedicada "Enviar p/ IA"
- *   para qualquer PDF com falha no OCR off-line ou erro de leitura.
+ * - Varredura off-line (0 tokens IA) com checagem de OCR, orientação incorreta (90°/180°/270°)
+ *   e páginas duplas ("livro aberto"), com botão dedicado para reverificar os PDFs já feitos
+ *   antes da v6.2.
+ * - Lote unificado "Corrigir Orient. & Duplas" (coloca páginas em pé, divide folhas duplas
+ *   na ordem correta e salva novo PDF sem alterar o original), lote de OCR off-line pulando
+ *   arquivos com orientação/duplas pendentes e aba dedicada "Enviar p/ IA".
  */
 
 import { hasGeminiApiKey } from '../ai/gemini-config.js';
@@ -17,13 +20,13 @@ import {
   loadPdfBooksWithAudit,
   startOfflinePdfAuditScan,
   startOfflineOcrBatch,
-  startSplitDoublePagesBatch,
+  startFixOrientationAndSpreadsBatch,
   startAiOcrRecoveryForBook
 } from '../ai/library-pdf-ocr-audit-engine.js';
 import {
   isPdfGeometryAvailable,
   auditPdfOffline,
-  splitDoublePagesToNewPdf,
+  fixPdfOrientationAndSpreads,
   getPdfGlobalCacheSummary,
   clearPdfTextCache
 } from '../formats/library-pdf-ocr-service.js';
@@ -70,10 +73,26 @@ function renderOcrStatusBadge(item) {
     badges.push('<span class="lib-src-badge lib-src-badge--pending">Não verificado</span>');
   }
 
+  if (item.needsRotation) {
+    const rotSuffix = Number(item.rotatedPagesCount) > 0 ? ` (~${item.rotatedPagesCount} pág.)` : '';
+    badges.push(`<span class="lib-ocr-badge lib-ocr-badge--needs-ocr" title="Detectadas páginas deitadas ou invertidas que precisam girar para ficar em pé">Orient. Incorreta${rotSuffix}</span>`);
+  }
+
   if (item.hasSpreadPages) {
     badges.push(`<span class="lib-ocr-badge lib-ocr-badge--spread" title="Detectadas folhas escaneadas em página dupla (livro aberto)">Págs. Duplas (${item.spreadPagesCount})</span>`);
   }
+
+  if (item.audit && item.ocrStatus !== 'unchecked' && !item.rotationChecked) {
+    badges.push('<span class="lib-src-badge lib-src-badge--pending" title="Analisado antes da detecção de orientação — aguardando releitura">Rever orient.</span>');
+  }
+
   return badges.join(' ');
+}
+
+function getLayoutFixButtonLabel(item) {
+  if (item.needsRotation && item.hasSpreadPages) return 'Corrigir & Separar';
+  if (item.needsRotation) return 'Corrigir Orient.';
+  return 'Separar Duplas';
 }
 
 export function mountLibraryOcrAuditView({
@@ -90,11 +109,11 @@ export function mountLibraryOcrAuditView({
 
   const initJob = getPdfOcrAuditJobState();
   const state = {
-    subTab: 'needs_ocr', // 'needs_ocr' | 'needs_ai' | 'ready' | 'spread' | 'unchecked' | 'all'
+    subTab: 'needs_ocr', // 'needs_ocr' | 'layout_fix' | 'needs_ai' | 'ready' | 'unchecked' | 'all'
     personalFilter: String(initialPersonal || ''),
     searchQuery: '',
     ocrBatchLimit: 10,
-    skipDoublePagesInOcr: true,
+    skipLayoutIssuesInOcr: true,
     splitRightToLeft: false,
     visibleLimit: RENDER_PAGE_SIZE,
     items: [],
@@ -106,7 +125,11 @@ export function mountLibraryOcrAuditView({
       needsOcr: 0,
       needsAi: 0,
       unchecked: 0,
-      hasSpread: 0
+      pendingRotationCheck: 0,
+      pendingAuditTotal: 0,
+      hasSpread: 0,
+      needsRotation: 0,
+      needsLayoutFix: 0
     },
     globalCache: { cachedPages: 0, cachedBooks: 0, sizeBytes: 0 },
     loading: true,
@@ -171,7 +194,11 @@ export function mountLibraryOcrAuditView({
       needsOcr: 0,
       needsAi: 0,
       unchecked: 0,
-      hasSpread: 0
+      pendingRotationCheck: 0,
+      pendingAuditTotal: 0,
+      hasSpread: 0,
+      needsRotation: 0,
+      needsLayoutFix: 0
     };
     for (const it of state.items) {
       if (it.ocrStatus === 'digital') {
@@ -187,8 +214,15 @@ export function mountLibraryOcrAuditView({
       } else {
         c.unchecked++;
       }
+
+      if (it.audit && it.ocrStatus !== 'unchecked' && !it.rotationChecked) {
+        c.pendingRotationCheck++;
+      }
       if (it.hasSpreadPages) c.hasSpread++;
+      if (it.needsRotation) c.needsRotation++;
+      if (it.needsRotation || it.hasSpreadPages) c.needsLayoutFix++;
     }
+    c.pendingAuditTotal = c.unchecked + c.pendingRotationCheck;
     state.counts = c;
   }
 
@@ -206,8 +240,8 @@ export function mountLibraryOcrAuditView({
       if (state.subTab === 'ready') return it.ocrStatus === 'digital' || it.ocrStatus === 'ocr_cached';
       if (state.subTab === 'needs_ocr') return it.ocrStatus === 'needs_ocr';
       if (state.subTab === 'needs_ai') return it.ocrStatus === 'needs_ai';
-      if (state.subTab === 'spread') return Boolean(it.hasSpreadPages);
-      if (state.subTab === 'unchecked') return it.ocrStatus === 'unchecked';
+      if (state.subTab === 'layout_fix') return Boolean(it.needsRotation || it.hasSpreadPages);
+      if (state.subTab === 'unchecked') return it.ocrStatus === 'unchecked' || !it.rotationChecked;
       return true;
     });
   }
@@ -226,10 +260,10 @@ export function mountLibraryOcrAuditView({
         </span>
       </div>
       <div class="lib-ai-stat-card">
-        <span class="lib-ai-stat-label">Precisam OCR / IA</span>
-        <strong class="lib-ai-stat-val">${formatNumber(c.needsOcr)} / ${formatNumber(c.needsAi)}</strong>
+        <span class="lib-ai-stat-label">OCR / IA / Orient.+Duplas</span>
+        <strong class="lib-ai-stat-val">${formatNumber(c.needsOcr)} / ${formatNumber(c.needsAi)} / ${formatNumber(c.needsLayoutFix)}</strong>
         <span class="lib-ai-stat-sub">
-          Sem verificar: ${formatNumber(c.unchecked)} • Duplas: ${formatNumber(c.hasSpread)}
+          Girados: ${formatNumber(c.needsRotation)} • Duplas: ${formatNumber(c.hasSpread)} • Pendentes: ${formatNumber(c.pendingAuditTotal)}
         </span>
       </div>
       <div class="lib-ai-stat-card">
@@ -254,13 +288,13 @@ export function mountLibraryOcrAuditView({
     controlsEl.innerHTML = `
       ${!geomOk ? `
         <div class="lib-ai-alert">
-          A auditoria off-line de OCR e a separação de páginas duplas exigem o APK Android instalado.
+          A auditoria off-line de OCR, detecção de orientação e separação de páginas duplas exigem o APK Android instalado.
         </div>
       ` : ''}
 
       <div style="font-size:12.4px;color:var(--text-muted);line-height:1.45;">
-        <strong>1.</strong> Faça a <strong>Varredura Off-line (0 tokens IA)</strong> para identificar PDFs prontos, escaneados e de páginas duplas.<br/>
-        <strong>2.</strong> Separe primeiro os PDFs de <strong>Págs. Duplas</strong> (gera novos PDFs verticais sem alterar os originais) e aplique <strong>OCR Off-line</strong> nos pendentes. Qualquer falha ou página ilegível vai automaticamente para <strong>Enviar p/ IA</strong>.
+        <strong>1.</strong> Faça a <strong>Varredura Off-line (0 tokens IA)</strong> para verificar OCR, páginas deitadas/invertidas (simples ou duplas) e folhas de livro aberto — inclusive reverificando os já analisados.<br/>
+        <strong>2.</strong> Use <strong>Corrigir Orient. &amp; Duplas</strong> primeiro (coloca em pé, divide na ordem correta e salva um novo PDF sem alterar o original) e depois aplique <strong>OCR Off-line</strong>. Qualquer falha vai automaticamente para <strong>Enviar p/ IA</strong>.
       </div>
 
       <div class="lib-toolbar-row" style="justify-content:space-between;margin-top:4px;">
@@ -277,16 +311,21 @@ export function mountLibraryOcrAuditView({
             <button type="button" class="lib-btn lib-btn--danger lib-btn--sm" id="lib-ocr-stop">Parar</button>
           ` : `
             <button type="button" class="lib-btn lib-btn--primary lib-btn--sm" id="lib-ocr-scan-new" ${(!geomOk || c.totalPdfs <= 0) ? 'disabled' : ''}>
-              Varrer PDFs Off-line (${c.unchecked > 0 ? `${formatNumber(c.unchecked)} novos` : 'reverificar'})
+              Varrer PDFs Off-line (${c.pendingAuditTotal > 0 ? `${formatNumber(c.pendingAuditTotal)} pendentes` : 'reverificar todos'})
             </button>
+            ${c.pendingRotationCheck > 0 ? `
+              <button type="button" class="lib-btn lib-btn--soft lib-btn--sm" id="lib-ocr-recheck-old" ${!geomOk ? 'disabled' : ''} title="Reanalisa apenas os PDFs já verificados antes da v6.2 para detectar páginas deitadas e duplas rotacionadas">
+                Rever Orientação (${formatNumber(c.pendingRotationCheck)} já feitos)
+              </button>
+            ` : ''}
+            ${c.needsLayoutFix > 0 ? `
+              <button type="button" class="lib-btn lib-btn--soft lib-btn--sm" id="lib-ocr-fix-layout-batch" ${!geomOk ? 'disabled' : ''} title="Coloca páginas deitadas em pé, divide folhas duplas na ordem correta e salva novos PDFs sem alterar os originais">
+                Corrigir Orient. &amp; Duplas (até ${Math.min(state.ocrBatchLimit, c.needsLayoutFix)})
+              </button>
+            ` : ''}
             <button type="button" class="lib-btn lib-btn--soft lib-btn--sm" id="lib-ocr-run-batch" ${(!geomOk || c.needsOcr <= 0) ? 'disabled' : ''}>
               OCR Off-line (até ${state.ocrBatchLimit})
             </button>
-            ${c.hasSpread > 0 ? `
-              <button type="button" class="lib-btn lib-btn--soft lib-btn--sm" id="lib-ocr-split-batch" ${!geomOk ? 'disabled' : ''} title="Separa páginas duplas lado a lado em novos PDFs verticais na ordem correta sem alterar os originais">
-                Separar Duplas (até ${Math.min(state.ocrBatchLimit, c.hasSpread)})
-              </button>
-            ` : ''}
             <select class="lib-ai-select" id="lib-ocr-limit-sel" style="width:94px;min-height:30px;font-size:12px;" aria-label="Limite do lote">
               ${[3, 5, 10, 20, 40].map((n) => `<option value="${n}"${state.ocrBatchLimit === n ? ' selected' : ''}>Lote: ${n}</option>`).join('')}
             </select>
@@ -303,10 +342,10 @@ export function mountLibraryOcrAuditView({
       ${!isRunning && geomOk ? `
         <div class="lib-toolbar-row" style="gap:12px;margin-top:2px;font-size:12px;color:var(--text-muted);">
           <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;">
-            <input type="checkbox" id="lib-ocr-skip-spread-chk" ${state.skipDoublePagesInOcr ? 'checked' : ''} />
-            <span>Pular págs. duplas no OCR em lote (evita OCR dobrado)</span>
+            <input type="checkbox" id="lib-ocr-skip-layout-chk" ${state.skipLayoutIssuesInOcr ? 'checked' : ''} />
+            <span>Pular orient. incorreta/duplas no OCR em lote (evita retrabalho)</span>
           </label>
-          ${c.hasSpread > 0 ? `
+          ${c.needsLayoutFix > 0 ? `
             <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;">
               <input type="checkbox" id="lib-ocr-split-rtl-chk" ${state.splitRightToLeft ? 'checked' : ''} />
               <span>Separar duplas direita → esquerda (hebraico)</span>
@@ -341,8 +380,8 @@ export function mountLibraryOcrAuditView({
       renderControls();
     });
 
-    controlsEl.querySelector('#lib-ocr-skip-spread-chk')?.addEventListener('change', (ev) => {
-      state.skipDoublePagesInOcr = Boolean(ev.target.checked);
+    controlsEl.querySelector('#lib-ocr-skip-layout-chk')?.addEventListener('change', (ev) => {
+      state.skipLayoutIssuesInOcr = Boolean(ev.target.checked);
     });
 
     controlsEl.querySelector('#lib-ocr-split-rtl-chk')?.addEventListener('change', (ev) => {
@@ -353,7 +392,26 @@ export function mountLibraryOcrAuditView({
       startOfflinePdfAuditScan({
         personalFilter: state.personalFilter,
         searchQuery: state.searchQuery,
-        forceRefresh: state.counts.unchecked === 0
+        forceRefresh: state.counts.pendingAuditTotal === 0
+      });
+    });
+
+    controlsEl.querySelector('#lib-ocr-recheck-old')?.addEventListener('click', () => {
+      startOfflinePdfAuditScan({
+        personalFilter: state.personalFilter,
+        searchQuery: state.searchQuery,
+        onlyRecheckOld: true
+      });
+    });
+
+    controlsEl.querySelector('#lib-ocr-fix-layout-batch')?.addEventListener('click', () => {
+      startFixOrientationAndSpreadsBatch({
+        personalFilter: state.personalFilter,
+        searchQuery: state.searchQuery,
+        limit: state.ocrBatchLimit,
+        rightToLeft: state.splitRightToLeft,
+        fixOrientation: true,
+        splitDoublePages: true
       });
     });
 
@@ -362,16 +420,7 @@ export function mountLibraryOcrAuditView({
         personalFilter: state.personalFilter,
         searchQuery: state.searchQuery,
         limit: state.ocrBatchLimit,
-        skipDoublePages: state.skipDoublePagesInOcr
-      });
-    });
-
-    controlsEl.querySelector('#lib-ocr-split-batch')?.addEventListener('click', () => {
-      startSplitDoublePagesBatch({
-        personalFilter: state.personalFilter,
-        searchQuery: state.searchQuery,
-        limit: state.ocrBatchLimit,
-        rightToLeft: state.splitRightToLeft
+        skipLayoutIssues: state.skipLayoutIssuesInOcr
       });
     });
 
@@ -403,11 +452,11 @@ export function mountLibraryOcrAuditView({
     if (!tabsEl) return;
     const c = state.counts;
     const tabs = [
+      { id: 'layout_fix', label: `Orient. / Duplas (${formatNumber(c.needsLayoutFix)})` },
       { id: 'needs_ocr', label: `Precisam OCR (${formatNumber(c.needsOcr)})` },
       { id: 'needs_ai', label: `Enviar p/ IA (${formatNumber(c.needsAi)})` },
       { id: 'ready', label: `Já Prontos (${formatNumber(c.ready)})` },
-      { id: 'spread', label: `Págs. Duplas (${formatNumber(c.hasSpread)})` },
-      { id: 'unchecked', label: `Não Verificados (${formatNumber(c.unchecked)})` },
+      { id: 'unchecked', label: `A Verificar (${formatNumber(c.pendingAuditTotal)})` },
       { id: 'all', label: `Todos PDFs (${formatNumber(c.totalPdfs)})` }
     ];
 
@@ -419,7 +468,7 @@ export function mountLibraryOcrAuditView({
 
     tabsEl.querySelectorAll('[data-ocr-tab]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const next = btn.getAttribute('data-ocr-tab') || 'needs_ocr';
+        const next = btn.getAttribute('data-ocr-tab') || 'layout_fix';
         if (next === state.subTab) return;
         state.subTab = next;
         state.visibleLimit = RENDER_PAGE_SIZE;
@@ -438,12 +487,14 @@ export function mountLibraryOcrAuditView({
 
     const filtered = getFilteredItems();
     if (!filtered.length) {
-      const hint = state.subTab === 'needs_ocr' && state.counts.unchecked > 0
-        ? 'Toque em "Varrer PDFs Off-line" acima para identificar automaticamente quais arquivos precisam de OCR.'
-        : (state.subTab === 'needs_ai'
-          ? 'Nenhum PDF com falha no OCR off-line. Quando o OCR local não conseguir ler alguma página ou der erro, o livro aparecerá aqui.'
-          : (state.subTab === 'spread'
-            ? 'Nenhum PDF com páginas duplas pendente neste filtro.'
+      const hint = state.subTab === 'layout_fix'
+        ? (state.counts.pendingRotationCheck > 0
+          ? 'Toque em "Rever Orientação" acima para reanalisar os PDFs já verificados e encontrar páginas deitadas ou duplas rotacionadas.'
+          : 'Nenhum PDF com orientação incorreta ou páginas duplas pendente neste filtro.')
+        : (state.subTab === 'needs_ocr' && state.counts.pendingAuditTotal > 0
+          ? 'Toque em "Varrer PDFs Off-line" acima para identificar automaticamente quais arquivos precisam de OCR.'
+          : (state.subTab === 'needs_ai'
+            ? 'Nenhum PDF com falha no OCR off-line. Quando o OCR local não conseguir ler alguma página ou der erro, o livro aparecerá aqui.'
             : 'Nenhum PDF encontrado nesta aba com os filtros atuais.'));
       listEl.innerHTML = `<div class="lib-empty-card"><p>${escapeHtml(hint)}</p></div>`;
       return;
@@ -456,6 +507,7 @@ export function mountLibraryOcrAuditView({
 
     const rowsHtml = visibleItems.map((item, idx) => {
       const isRowBusy = state.singleBusyPath === item.path;
+      const needsFix = Boolean(item.needsRotation || item.hasSpreadPages);
       const metaBits = [
         item.auditPageCount > 0 ? `${item.auditPageCount} págs.` : '',
         item.author ? item.author : '',
@@ -474,6 +526,12 @@ export function mountLibraryOcrAuditView({
           </div>
 
           <div class="lib-ai-row-actions">
+            ${needsFix ? `
+              <button type="button" class="lib-btn lib-btn--sm lib-btn--soft" data-ocr-fix-layout="${idx}" ${jobBusy || isRowBusy ? 'disabled' : ''} title="Coloca páginas deitadas em pé, separa folhas duplas na ordem correta e salva um novo PDF sem alterar o original">
+                ${isRowBusy ? 'Corrigindo...' : getLayoutFixButtonLabel(item)}
+              </button>
+            ` : ''}
+
             ${item.ocrStatus === 'needs_ocr' || item.ocrStatus === 'unchecked' ? `
               <button type="button" class="lib-btn lib-btn--sm lib-btn--soft" data-ocr-one="${idx}" ${jobBusy || isRowBusy ? 'disabled' : ''}>
                 ${isRowBusy ? 'Rodando...' : 'OCR Off-line'}
@@ -490,13 +548,7 @@ export function mountLibraryOcrAuditView({
               </button>
             ` : ''}
 
-            ${item.hasSpreadPages ? `
-              <button type="button" class="lib-btn lib-btn--sm" data-ocr-split="${idx}" ${jobBusy || isRowBusy ? 'disabled' : ''} title="Separar páginas duplas lado a lado em um novo PDF vertical">
-                Separar Duplas
-              </button>
-            ` : ''}
-
-            <button type="button" class="lib-btn lib-btn--sm" data-ocr-recheck="${idx}" ${jobBusy || isRowBusy ? 'disabled' : ''} title="Reverificar arquivo off-line">
+            <button type="button" class="lib-btn lib-btn--sm" data-ocr-recheck="${idx}" ${jobBusy || isRowBusy ? 'disabled' : ''} title="Reverificar OCR, orientação e páginas duplas off-line">
               Checar
             </button>
 
@@ -544,9 +596,10 @@ export function mountLibraryOcrAuditView({
       state.globalCache = gc || { cachedPages: 0, cachedBooks: 0, sizeBytes: 0 };
       rebuildItemsIndex();
 
-      // Se a aba inicial estiver vazia mas houver itens não verificados, facilita a primeira visualização
-      if (state.subTab === 'needs_ocr' && state.counts.needsOcr === 0 && state.counts.unchecked > 0) {
-        state.subTab = 'unchecked';
+      // Escolhe a aba inicial mais útil se a atual estiver vazia
+      if (state.subTab === 'needs_ocr' && state.counts.needsOcr === 0) {
+        if (state.counts.needsLayoutFix > 0) state.subTab = 'layout_fix';
+        else if (state.counts.pendingAuditTotal > 0) state.subTab = 'unchecked';
       }
     } catch (err) {
       if (!destroyed) onToast((err && err.message) || 'Erro ao carregar auditoria de PDFs.');
@@ -588,7 +641,7 @@ export function mountLibraryOcrAuditView({
     const oneBtn = ev.target.closest('[data-ocr-one]');
     if (oneBtn) {
       const item = filtered[Number(oneBtn.getAttribute('data-ocr-one'))];
-      if (item) startOfflineOcrBatch({ books: [item], limit: 1, skipDoublePages: false });
+      if (item) startOfflineOcrBatch({ books: [item], limit: 1, skipLayoutIssues: false });
       return;
     }
 
@@ -601,27 +654,34 @@ export function mountLibraryOcrAuditView({
       return;
     }
 
-    const splitBtn = ev.target.closest('[data-ocr-split]');
-    if (splitBtn) {
-      const item = filtered[Number(splitBtn.getAttribute('data-ocr-split'))];
+    const fixBtn = ev.target.closest('[data-ocr-fix-layout]');
+    if (fixBtn) {
+      const item = filtered[Number(fixBtn.getAttribute('data-ocr-fix-layout'))];
       if (!item || state.singleBusyPath) return;
       state.singleBusyPath = item.path;
       renderList({ preserveScrollTop: listEl.scrollTop });
-      onToast(`Separando páginas duplas de "${item.title || item.fileName}"...`);
+      onToast(`Corrigindo orientação/páginas duplas de "${item.title || item.fileName}"...`);
       try {
-        const res = await splitDoublePagesToNewPdf(item.path, {
+        const res = await fixPdfOrientationAndSpreads(item.path, {
+          fixOrientation: true,
+          splitDoublePages: true,
           rightToLeft: Boolean(state.splitRightToLeft),
           registerInCatalog: true,
           categoryPath: item.categoryPath || ''
         });
         if (res && res.created) {
-          onToast(`Novo PDF salvo (${res.outputPages} págs.) e adicionado à Biblioteca!`);
+          if (res.outputPath) {
+            await auditPdfOffline(res.outputPath, { forceRefresh: true }).catch(() => null);
+          }
+          const rotCnt = Number(res.rotatedPages) || 0;
+          const splitCnt = Number(res.splitSourcePages) || 0;
+          onToast(`Novo PDF salvo (${res.outputPages} págs. • ${rotCnt} girada(s) • ${splitCnt} dupla(s)) e adicionado à Biblioteca!`);
           onCatalogMutated();
         } else {
-          onToast((res && res.message) || 'Nenhuma página dupla detectada.');
+          onToast((res && res.message) || 'Orientação e páginas já estão corretas.');
         }
       } catch (err) {
-        onToast((err && err.message) || 'Falha ao separar páginas duplas.');
+        onToast((err && err.message) || 'Falha ao corrigir orientação/páginas duplas.');
       } finally {
         state.singleBusyPath = '';
         if (!destroyed) await refreshData();
@@ -676,6 +736,10 @@ export function mountLibraryOcrAuditView({
           existing.ocrStatus = upd.ocrStatus || existing.ocrStatus;
           existing.hasSpreadPages = Boolean(upd.hasSpreadPages);
           existing.spreadPagesCount = Number(upd.spreadPagesCount) || 0;
+          existing.needsRotation = Boolean(upd.needsRotation);
+          existing.rotatedPagesCount = Number(upd.rotatedPagesCount) || 0;
+          existing.rotationChecked = upd.rotationChecked !== undefined ? Boolean(upd.rotationChecked) : true;
+          existing.needsLayoutFix = Boolean(existing.needsRotation || existing.hasSpreadPages);
           existing.failedPages = Number(upd.failedPages) || 0;
           if (upd.pageCount > 0) existing.auditPageCount = upd.pageCount;
           if (upd.note) existing.auditNote = upd.note;
