@@ -25,8 +25,10 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Plugin Capacitor da Biblioteca (v6: OCR Offline / PdfBox / Divisão Temporária +
- * Sumário Completo, Marcações Separadas e Enriquecimento FTS5/FTS4).
+ * Plugin Capacitor da Biblioteca (v6.1: OCR Offline / PdfBox / Divisão Temporária +
+ * Sumário Completo, Marcações Separadas, Enriquecimento FTS5/FTS4 +
+ * Camada de Texto Selecionável/Pesquisável em PDF, Auditoria Off-line de OCR e
+ * Separador de Páginas Duplas ("livro aberto") sem alterar os arquivos originais).
  */
 @CapacitorPlugin(name = "LibraryReader")
 public class LibraryReaderPlugin extends Plugin {
@@ -34,6 +36,8 @@ public class LibraryReaderPlugin extends Plugin {
     private LibraryCatalogDb catalogDb;
     private EpubPdfEngine engine;
     private PdfOfflineOcrEngine pdfOcrEngine;
+    private PdfTextCacheDb pdfTextCacheDb;
+    private PdfGeometryAndSpreadEngine pdfGeoEngine;
     private ExecutorService ioExecutor;
 
     @Override
@@ -42,6 +46,8 @@ public class LibraryReaderPlugin extends Plugin {
         this.catalogDb = new LibraryCatalogDb(getContext());
         this.engine = new EpubPdfEngine();
         this.pdfOcrEngine = new PdfOfflineOcrEngine(getContext());
+        this.pdfTextCacheDb = new PdfTextCacheDb(getContext());
+        this.pdfGeoEngine = new PdfGeometryAndSpreadEngine(getContext(), this.pdfTextCacheDb);
         this.ioExecutor = Executors.newFixedThreadPool(2);
     }
 
@@ -53,9 +59,15 @@ public class LibraryReaderPlugin extends Plugin {
         if (pdfOcrEngine != null) {
             pdfOcrEngine.close();
         }
+        if (pdfGeoEngine != null) {
+            pdfGeoEngine.close();
+        }
         if (ioExecutor != null) {
             ioExecutor.shutdownNow();
             ioExecutor = null;
+        }
+        if (pdfTextCacheDb != null) {
+            try { pdfTextCacheDb.close(); } catch (Exception ignored) {}
         }
         if (catalogDb != null) {
             try { catalogDb.close(); } catch (Exception ignored) {}
@@ -75,6 +87,93 @@ public class LibraryReaderPlugin extends Plugin {
                 call.reject(msg != null && !msg.trim().isEmpty() ? msg : "Erro interno na biblioteca.");
             }
         });
+    }
+
+    private JSObject registerBookFileInCatalog(File f, String categoryPath) {
+        String low = f.getName().toLowerCase(Locale.ROOT);
+        String fmt = low.endsWith(".pdf") ? "pdf" : (low.endsWith(".epub") ? "epub" : "");
+        if (fmt.isEmpty()) {
+            throw new IllegalArgumentException("Apenas arquivos .pdf e .epub são suportados.");
+        }
+
+        String abs = f.getAbsolutePath();
+        String lowerKey = abs.startsWith("/storage/emulated/0/")
+            ? ("/sdcard/" + abs.substring("/storage/emulated/0/".length())).toLowerCase(Locale.ROOT)
+            : abs.toLowerCase(Locale.ROOT);
+
+        String normCat = LibraryCatalogDb.normalizeCategoryPath(categoryPath);
+        int slash = normCat.indexOf('/');
+        String grp = slash >= 0 ? normCat.substring(0, slash).trim() : normCat;
+        String sub = slash >= 0 ? normCat.substring(slash + 1).trim() : "";
+
+        String fileName = f.getName();
+        int dot = fileName.lastIndexOf('.');
+        String title = dot > 0 ? fileName.substring(0, dot).trim() : fileName;
+
+        SQLiteDatabase db = catalogDb.getWritableDatabase();
+        long existingId = -1;
+        try (Cursor c = db.rawQuery("SELECT id FROM library_books WHERE lower_path=?", new String[] { lowerKey })) {
+            if (c.moveToFirst()) existingId = c.getLong(0);
+        }
+
+        long bookId;
+        if (existingId > 0) {
+            bookId = existingId;
+            if (!normCat.isEmpty()) {
+                catalogDb.updateBookMeta(bookId, null, null, null, null, null, null, normCat, null, null, null, null);
+            }
+        } else {
+            long now = System.currentTimeMillis();
+            ContentValues cv = new ContentValues();
+            cv.put("path", abs);
+            cv.put("lower_path", lowerKey);
+            cv.put("file_name", fileName);
+            cv.put("title", title);
+            cv.put("author", "");
+            cv.put("description", "");
+            cv.put("format", fmt);
+            cv.put("category_path", normCat);
+            cv.put("all_categories", normCat.isEmpty() ? "" : ("\n" + normCat + "\n"));
+            cv.put("group_name", grp);
+            cv.put("subgroup_name", sub);
+            cv.put("genres", "");
+            cv.put("series", "");
+            cv.put("book_genre", "");
+            cv.put("subject", "");
+            cv.put("publisher", "");
+            cv.put("pub_year", 0);
+            cv.put("cover_path", "");
+            cv.put("is_favorite", 0);
+            cv.put("is_pinned", 0);
+            cv.put("pinned_order", 0);
+            cv.put("custom_sort", 0);
+            cv.put("rating", 0);
+            cv.put("added_at", now);
+            cv.put("last_opened_at", 0);
+            cv.put("current_page", 0);
+            cv.put("total_pages", 0);
+            cv.put("current_chapter", 0);
+            cv.put("progress_pct", 0);
+            cv.put("raw_position", "");
+            cv.put("used_time_ms", 0);
+            cv.put("meta_source", "");
+            cv.put("meta_updated_at", 0);
+            cv.put("meta_ai_note", "");
+            bookId = db.insertWithOnConflict("library_books", null, cv, SQLiteDatabase.CONFLICT_REPLACE);
+            if (!normCat.isEmpty()) {
+                catalogDb.createGroup(normCat);
+            }
+        }
+
+        JSObject out = new JSObject();
+        out.put("ok", bookId > 0);
+        out.put("id", bookId);
+        out.put("title", title);
+        out.put("format", fmt);
+        out.put("path", abs);
+        out.put("fileName", fileName);
+        out.put("categoryPath", normCat);
+        return out;
     }
 
     // =========================================================================
@@ -286,89 +385,7 @@ public class LibraryReaderPlugin extends Plugin {
                 call.reject("Arquivo não encontrado: " + rawPath);
                 return;
             }
-            String low = f.getName().toLowerCase(Locale.ROOT);
-            String fmt = low.endsWith(".pdf") ? "pdf" : (low.endsWith(".epub") ? "epub" : "");
-            if (fmt.isEmpty()) {
-                call.reject("Apenas arquivos .pdf e .epub são suportados.");
-                return;
-            }
-
-            String abs = f.getAbsolutePath();
-            String lowerKey = abs.startsWith("/storage/emulated/0/")
-                ? ("/sdcard/" + abs.substring("/storage/emulated/0/".length())).toLowerCase(Locale.ROOT)
-                : abs.toLowerCase(Locale.ROOT);
-
-            String normCat = LibraryCatalogDb.normalizeCategoryPath(categoryPath);
-            int slash = normCat.indexOf('/');
-            String grp = slash >= 0 ? normCat.substring(0, slash).trim() : normCat;
-            String sub = slash >= 0 ? normCat.substring(slash + 1).trim() : "";
-
-            String fileName = f.getName();
-            int dot = fileName.lastIndexOf('.');
-            String title = dot > 0 ? fileName.substring(0, dot).trim() : fileName;
-
-            SQLiteDatabase db = catalogDb.getWritableDatabase();
-            long existingId = -1;
-            try (Cursor c = db.rawQuery("SELECT id FROM library_books WHERE lower_path=?", new String[] { lowerKey })) {
-                if (c.moveToFirst()) existingId = c.getLong(0);
-            }
-
-            long bookId;
-            if (existingId > 0) {
-                bookId = existingId;
-                if (!normCat.isEmpty()) {
-                    catalogDb.updateBookMeta(bookId, null, null, null, null, null, null, normCat, null, null, null, null);
-                }
-            } else {
-                long now = System.currentTimeMillis();
-                ContentValues cv = new ContentValues();
-                cv.put("path", abs);
-                cv.put("lower_path", lowerKey);
-                cv.put("file_name", fileName);
-                cv.put("title", title);
-                cv.put("author", "");
-                cv.put("description", "");
-                cv.put("format", fmt);
-                cv.put("category_path", normCat);
-                cv.put("all_categories", normCat.isEmpty() ? "" : ("\n" + normCat + "\n"));
-                cv.put("group_name", grp);
-                cv.put("subgroup_name", sub);
-                cv.put("genres", "");
-                cv.put("series", "");
-                cv.put("book_genre", "");
-                cv.put("subject", "");
-                cv.put("publisher", "");
-                cv.put("pub_year", 0);
-                cv.put("cover_path", "");
-                cv.put("is_favorite", 0);
-                cv.put("is_pinned", 0);
-                cv.put("pinned_order", 0);
-                cv.put("custom_sort", 0);
-                cv.put("rating", 0);
-                cv.put("added_at", now);
-                cv.put("last_opened_at", 0);
-                cv.put("current_page", 0);
-                cv.put("total_pages", 0);
-                cv.put("current_chapter", 0);
-                cv.put("progress_pct", 0);
-                cv.put("raw_position", "");
-                cv.put("used_time_ms", 0);
-                cv.put("meta_source", "");
-                cv.put("meta_updated_at", 0);
-                cv.put("meta_ai_note", "");
-                bookId = db.insertWithOnConflict("library_books", null, cv, SQLiteDatabase.CONFLICT_REPLACE);
-                if (!normCat.isEmpty()) {
-                    catalogDb.createGroup(normCat);
-                }
-            }
-
-            JSObject out = new JSObject();
-            out.put("ok", bookId > 0);
-            out.put("id", bookId);
-            out.put("title", title);
-            out.put("format", fmt);
-            out.put("path", abs);
-            call.resolve(out);
+            call.resolve(registerBookFileInCatalog(f, categoryPath));
         });
     }
 
@@ -724,6 +741,250 @@ public class LibraryReaderPlugin extends Plugin {
     public void cleanupTempPdfChunks(PluginCall call) {
         final String sessionId = call.getString("sessionId", "");
         runAsync(call, () -> call.resolve(pdfOcrEngine.cleanupTempPdfChunks(sessionId)));
+    }
+
+    // =========================================================================
+    // FASE 6 (v6.1): TEXTO SELECIONÁVEL/PESQUISÁVEL EM PDF, AUDITORIA OFF-LINE
+    // E SEPARADOR DE PÁGINAS DUPLAS ("LIVRO ABERTO")
+    // =========================================================================
+
+    @PluginMethod
+    public void getPdfPageTextLayout(PluginCall call) {
+        final String path = call.getString("path", "");
+        final int pageNumber = call.getInt("pageNumber", 1);
+        final boolean useOcrFallback = Boolean.TRUE.equals(call.getBoolean("useOcrFallback", true));
+        final int ocrMaxWidth = call.getInt("ocrMaxWidth", 1360);
+        final boolean forceRefresh = Boolean.TRUE.equals(call.getBoolean("forceRefresh", false));
+
+        if (path == null || path.trim().isEmpty()) {
+            call.reject("Informe o caminho do PDF.");
+            return;
+        }
+        runAsync(call, () -> {
+            try {
+                call.resolve(pdfGeoEngine.getPageTextLayout(path, pageNumber, useOcrFallback, ocrMaxWidth, forceRefresh));
+            } catch (Exception e) {
+                call.reject(e.getMessage() != null ? e.getMessage() : "Falha ao extrair camada de texto da página.");
+            }
+        });
+    }
+
+    @PluginMethod
+    public void indexPdfPagesRange(PluginCall call) {
+        final String path = call.getString("path", "");
+        final int startPage = call.getInt("startPage", 1);
+        final int endPage = call.getInt("endPage", 10);
+        final boolean useOcrFallback = Boolean.TRUE.equals(call.getBoolean("useOcrFallback", true));
+        final int ocrMaxWidth = call.getInt("ocrMaxWidth", 1360);
+
+        if (path == null || path.trim().isEmpty()) {
+            call.reject("Informe o caminho do PDF para indexação off-line.");
+            return;
+        }
+        runAsync(call, () -> {
+            try {
+                call.resolve(pdfGeoEngine.indexPdfPagesRange(path, startPage, endPage, useOcrFallback, ocrMaxWidth));
+            } catch (Exception e) {
+                call.reject(e.getMessage() != null ? e.getMessage() : "Falha ao indexar páginas do PDF.");
+            }
+        });
+    }
+
+    @PluginMethod
+    public void searchPdfText(PluginCall call) {
+        final String path = call.getString("path", "");
+        final String query = call.getString("query", "");
+        final int maxResults = call.getInt("maxResults", 60);
+
+        if (path == null || path.trim().isEmpty()) {
+            call.reject("Informe o caminho do PDF para pesquisa.");
+            return;
+        }
+        runAsync(call, () -> {
+            File f = LibraryCatalogDb.resolveReadableFile(path);
+            if (f == null || !f.exists() || !f.isFile()) {
+                call.reject("Arquivo PDF não encontrado: " + path);
+                return;
+            }
+            JSObject res = pdfTextCacheDb.searchBookPages(f.getAbsolutePath(), f.lastModified(), query, maxResults);
+            JSObject audit = pdfTextCacheDb.getAuditStatus(f.getAbsolutePath(), f.lastModified());
+            if (audit != null) {
+                res.put("pageCount", audit.optInt("pageCount", 0));
+                res.put("ocrStatus", audit.optString("ocrStatus", "unknown"));
+            }
+            call.resolve(res);
+        });
+    }
+
+    @PluginMethod
+    public void getPdfTextCacheStats(PluginCall call) {
+        final String path = call.getString("path", "");
+        if (path == null || path.trim().isEmpty()) {
+            call.reject("Informe o caminho do PDF.");
+            return;
+        }
+        runAsync(call, () -> {
+            File f = LibraryCatalogDb.resolveReadableFile(path);
+            if (f == null || !f.exists() || !f.isFile()) {
+                call.reject("Arquivo PDF não encontrado: " + path);
+                return;
+            }
+            JSObject out = pdfTextCacheDb.getBookCacheStats(f.getAbsolutePath(), f.lastModified());
+            out.put("ok", true);
+            out.put("path", f.getAbsolutePath());
+            JSObject audit = pdfTextCacheDb.getAuditStatus(f.getAbsolutePath(), f.lastModified());
+            if (audit != null) {
+                out.put("audit", audit);
+            }
+            call.resolve(out);
+        });
+    }
+
+    @PluginMethod
+    public void getPdfGlobalCacheSummary(PluginCall call) {
+        runAsync(call, () -> call.resolve(pdfTextCacheDb.getGlobalCacheSummary()));
+    }
+
+    @PluginMethod
+    public void clearPdfTextCache(PluginCall call) {
+        final String path = call.getString("path", "");
+        runAsync(call, () -> call.resolve(pdfTextCacheDb.clearCache(path)));
+    }
+
+    @PluginMethod
+    public void auditPdfOffline(PluginCall call) {
+        final String path = call.getString("path", "");
+        final boolean forceRefresh = Boolean.TRUE.equals(call.getBoolean("forceRefresh", false));
+        if (path == null || path.trim().isEmpty()) {
+            call.reject("Informe o caminho do PDF para auditoria off-line.");
+            return;
+        }
+        runAsync(call, () -> {
+            try {
+                call.resolve(pdfGeoEngine.auditPdfOffline(path, forceRefresh));
+            } catch (Exception e) {
+                call.reject(e.getMessage() != null ? e.getMessage() : "Falha na auditoria off-line do PDF.");
+            }
+        });
+    }
+
+    @PluginMethod
+    public void listPdfAuditStatuses(PluginCall call) {
+        final String statusFilter = call.getString("status", "all");
+        runAsync(call, () -> call.resolve(pdfTextCacheDb.listAuditStatuses(statusFilter)));
+    }
+
+    @PluginMethod
+    public void getPdfFailedPages(PluginCall call) {
+        final String path = call.getString("path", "");
+        if (path == null || path.trim().isEmpty()) {
+            call.reject("Informe o caminho do PDF.");
+            return;
+        }
+        runAsync(call, () -> {
+            File f = LibraryCatalogDb.resolveReadableFile(path);
+            if (f == null || !f.exists() || !f.isFile()) {
+                call.reject("Arquivo PDF não encontrado: " + path);
+                return;
+            }
+            List<Integer> failed = pdfTextCacheDb.getFailedPageNumbers(f.getAbsolutePath(), f.lastModified());
+            JSArray arr = new JSArray();
+            for (Integer p : failed) {
+                arr.put(p);
+            }
+            JSObject out = pdfTextCacheDb.getBookCacheStats(f.getAbsolutePath(), f.lastModified());
+            out.put("ok", true);
+            out.put("path", f.getAbsolutePath());
+            out.put("failedPageNumbers", arr);
+            call.resolve(out);
+        });
+    }
+
+    @PluginMethod
+    public void saveAiOcrPageText(PluginCall call) {
+        final String path = call.getString("path", "");
+        final int pageNumber = call.getInt("pageNumber", 1);
+        final String text = call.getString("text", "");
+        final String boxesJson = call.getString("boxesJson", "[]");
+
+        if (path == null || path.trim().isEmpty()) {
+            call.reject("Informe o caminho do PDF.");
+            return;
+        }
+        runAsync(call, () -> {
+            File f = LibraryCatalogDb.resolveReadableFile(path);
+            if (f == null || !f.exists() || !f.isFile()) {
+                call.reject("Arquivo PDF não encontrado: " + path);
+                return;
+            }
+            String abs = f.getAbsolutePath();
+            long mtime = f.lastModified();
+            String safeBoxes = (boxesJson == null || boxesJson.trim().isEmpty()) ? "[]" : boxesJson.trim();
+            pdfTextCacheDb.putCachedPage(abs, mtime, Math.max(1, pageNumber), "ai", text, safeBoxes);
+
+            JSObject stats = pdfTextCacheDb.getBookCacheStats(abs, mtime);
+            JSObject prevAudit = pdfTextCacheDb.getAuditStatus(abs, mtime);
+            if (prevAudit != null) {
+                int totPages = Math.max(1, prevAudit.optInt("pageCount", 1));
+                int totDig = stats.optInt("digitalPages", 0);
+                int totOcr = stats.optInt("ocrPages", 0);
+                int totFail = stats.optInt("failedPages", 0);
+                boolean hasSpread = prevAudit.optBoolean("hasSpreadPages", false);
+                int spreadCnt = prevAudit.optInt("spreadPagesCount", 0);
+                String nextStatus = totFail > 0 ? "needs_ai" : "ocr_cached";
+                String note = totFail > 0
+                    ? ("OCR via IA salvo; ainda restam " + totFail + " página(s) com falha.")
+                    : ("Texto/OCR pronto (" + (totDig + totOcr) + "/" + totPages + " págs., incl. recuperação IA).");
+                pdfTextCacheDb.saveAuditStatus(
+                    abs, f.length(), mtime, totPages,
+                    nextStatus, totDig, totOcr, totFail, stats.optInt("totalCachedPages", 0),
+                    hasSpread, spreadCnt, note
+                );
+            }
+
+            JSObject out = new JSObject();
+            out.put("ok", true);
+            out.put("pageNumber", Math.max(1, pageNumber));
+            out.put("stats", stats);
+            call.resolve(out);
+        });
+    }
+
+    @PluginMethod
+    public void splitDoublePagesToNewPdf(PluginCall call) {
+        final String path = call.getString("path", "");
+        final double minAspectRatio = call.getDouble("minAspectRatio", 1.18d);
+        final boolean rightToLeft = Boolean.TRUE.equals(call.getBoolean("rightToLeft", false));
+        final double overlapPct = call.getDouble("overlapPct", 0.01d);
+        final String customOutputDir = call.getString("outputDir", "");
+        final boolean registerInCatalog = Boolean.TRUE.equals(call.getBoolean("registerInCatalog", true));
+        final String categoryPath = call.getString("categoryPath", "");
+
+        if (path == null || path.trim().isEmpty()) {
+            call.reject("Informe o caminho do PDF para separar páginas duplas.");
+            return;
+        }
+
+        runAsync(call, () -> {
+            try {
+                JSObject res = pdfGeoEngine.splitDoublePagesToNewPdf(
+                    path, minAspectRatio, rightToLeft, overlapPct, customOutputDir
+                );
+                if (registerInCatalog && res.optBoolean("created", false)) {
+                    String outPath = res.optString("outputPath", "");
+                    if (!outPath.isEmpty()) {
+                        File outFile = new File(outPath);
+                        if (outFile.exists() && outFile.isFile()) {
+                            JSObject reg = registerBookFileInCatalog(outFile, categoryPath);
+                            res.put("registeredBook", reg);
+                        }
+                    }
+                }
+                call.resolve(res);
+            } catch (Exception e) {
+                call.reject(e.getMessage() != null ? e.getMessage() : "Falha ao separar páginas duplas do PDF.");
+            }
+        });
     }
 
     // =========================================================================
