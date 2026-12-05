@@ -6,6 +6,8 @@
  * - Importador da Biblioteca v2.1 com 2 modos:
  *   1. Trecho rápido (PDF off-line PdfBox+OCR ou capítulos EPUB)
  *   2. Livro Inteiro (OCR off-line + blocos otimizados + checkpoint atômico + retomada direta)
+ *   • Correção de foco/teclado na busca da Biblioteca: atualiza apenas `#nb-lib-results` e `#nb-lib-status`
+ *     sem recriar o input `#nb-lib-q` durante a digitação.
  */
 
 import {
@@ -599,28 +601,87 @@ export function createNotebookDialogs({
     let statusMsg = '';
     let importAbort = null;
     let debounceTimer = null;
+    let searchSeq = 0;
+
+    function clearSearchDebounce() {
+      if (debounceTimer) {
+        window.clearTimeout(debounceTimer);
+        debounceTimer = null;
+      }
+    }
+
+    function renderBookResultsHtml() {
+      return books.map((b, i) => `
+        <button type="button" class="nb-btn" style="justify-content:space-between;text-align:left;padding:8px 10px;" data-nb-pick-book="${i}">
+          <span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+            <strong>${escapeHtml(b.title || b.fileName)}</strong>
+            ${b.author ? `<span class="nb-muted"> — ${escapeHtml(b.author)}</span>` : ''}
+          </span>
+          <span class="nb-type-tag nb-type-tag--library">${escapeHtml((b.format || '').toUpperCase())}</span>
+        </button>
+      `).join('');
+    }
+
+    function bindBookResultButtons(rootEl) {
+      if (!rootEl) return;
+      rootEl.querySelectorAll('[data-nb-pick-book]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const b = books[Number(btn.getAttribute('data-nb-pick-book'))];
+          if (b) selectBook(b);
+        });
+      });
+    }
+
+    // Atualiza somente a lista de resultados e o status sem destruir o campo #nb-lib-q nem fechar o teclado
+    function updateSearchListUi() {
+      if (!dialogHostEl || selectedBook) return;
+      const listEl = dialogHostEl.querySelector('#nb-lib-results');
+      const stEl = dialogHostEl.querySelector('#nb-lib-status');
+      if (listEl) {
+        listEl.innerHTML = renderBookResultsHtml();
+        bindBookResultButtons(listEl);
+      }
+      if (stEl) {
+        stEl.textContent = statusMsg;
+      }
+    }
 
     async function runSearch() {
+      clearSearchDebounce();
+      const mySeq = ++searchSeq;
+
       if (!isLibraryReaderAvailable()) {
+        books = [];
         statusMsg = 'A Biblioteca nativa está disponível apenas no aplicativo Android instalado.';
-        renderDlg();
+        updateSearchListUi();
         return;
       }
-      busy = true;
+
       statusMsg = 'Buscando na Biblioteca...';
-      renderDlg();
+      updateSearchListUi();
+
       try {
-        books = await searchLibraryBooksForNotebook(searchQ, 30);
+        const res = await searchLibraryBooksForNotebook(searchQ, 30);
+        if (isDestroyed() || selectedBook || mySeq !== searchSeq || !dialogHostEl || !dialogHostEl.children.length) {
+          return;
+        }
+        books = Array.isArray(res) ? res : [];
         statusMsg = books.length ? '' : 'Nenhum livro encontrado com esse filtro.';
       } catch (err) {
+        if (isDestroyed() || selectedBook || mySeq !== searchSeq || !dialogHostEl || !dialogHostEl.children.length) {
+          return;
+        }
         statusMsg = (err && err.message) || 'Erro ao buscar na Biblioteca.';
       } finally {
-        busy = false;
-        if (!isDestroyed() && dialogHostEl.children.length) renderDlg();
+        if (!isDestroyed() && !selectedBook && mySeq === searchSeq && dialogHostEl && dialogHostEl.children.length) {
+          updateSearchListUi();
+        }
       }
     }
 
     async function selectBook(book) {
+      clearSearchDebounce();
+      searchSeq++;
       selectedBook = book;
       bookStruct = null;
       existingCheckpoint = null;
@@ -659,6 +720,8 @@ export function createNotebookDialogs({
         const targetBook = selectedBook;
         const targetNbId = nb.id;
         const resuming = Boolean(existingCheckpoint && !forceRestart);
+        clearSearchDebounce();
+        searchSeq++;
         closeDialog();
         onNotify(
           resuming
@@ -746,17 +809,10 @@ export function createNotebookDialogs({
                   id="nb-lib-q"
                   value="${escapeHtml(searchQ)}"
                   placeholder="Buscar livro por título, autor, assunto..."
+                  autocomplete="off"
                 />
-                <div style="display:flex;flex-direction:column;gap:6px;max-height:46dvh;overflow:auto;">
-                  ${books.map((b, i) => `
-                    <button type="button" class="nb-btn" style="justify-content:space-between;text-align:left;padding:8px 10px;" data-nb-pick-book="${i}">
-                      <span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
-                        <strong>${escapeHtml(b.title || b.fileName)}</strong>
-                        ${b.author ? `<span class="nb-muted"> — ${escapeHtml(b.author)}</span>` : ''}
-                      </span>
-                      <span class="nb-type-tag nb-type-tag--library">${escapeHtml((b.format || '').toUpperCase())}</span>
-                    </button>
-                  `).join('')}
+                <div id="nb-lib-results" style="display:flex;flex-direction:column;gap:6px;max-height:46dvh;overflow:auto;">
+                  ${renderBookResultsHtml()}
                 </div>
               ` : `
                 <div class="nb-card" style="padding:10px 12px;">
@@ -845,9 +901,15 @@ export function createNotebookDialogs({
       `;
 
       dialogHostEl.querySelector('#nb-dlg-bg')?.addEventListener('click', (ev) => {
-        if (ev.target.id === 'nb-dlg-bg' && !busy) closeDialog();
+        if (ev.target.id === 'nb-dlg-bg' && !busy) {
+          clearSearchDebounce();
+          searchSeq++;
+          closeDialog();
+        }
       });
       dialogHostEl.querySelector('#nb-dlg-close')?.addEventListener('click', () => {
+        clearSearchDebounce();
+        searchSeq++;
         if (importAbort) importAbort.abort();
         closeDialog();
       });
@@ -855,19 +917,17 @@ export function createNotebookDialogs({
       const qInp = dialogHostEl.querySelector('#nb-lib-q');
       qInp?.addEventListener('input', () => {
         searchQ = qInp.value || '';
-        selectedBook = null;
-        bookStruct = null;
-        existingCheckpoint = null;
-        if (debounceTimer) window.clearTimeout(debounceTimer);
-        debounceTimer = window.setTimeout(runSearch, 240);
+        clearSearchDebounce();
+        debounceTimer = window.setTimeout(runSearch, 280);
+      });
+      qInp?.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter') {
+          ev.preventDefault();
+          runSearch();
+        }
       });
 
-      dialogHostEl.querySelectorAll('[data-nb-pick-book]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          const b = books[Number(btn.getAttribute('data-nb-pick-book'))];
-          if (b) selectBook(b);
-        });
-      });
+      bindBookResultButtons(dialogHostEl.querySelector('#nb-lib-results'));
 
       dialogHostEl.querySelectorAll('[data-nb-lib-mode]').forEach((btn) => {
         btn.addEventListener('click', () => {
@@ -895,6 +955,7 @@ export function createNotebookDialogs({
         existingCheckpoint = null;
         statusMsg = '';
         renderDlg();
+        if (!books.length) runSearch();
       });
       dialogHostEl.querySelector('#nb-lib-abort')?.addEventListener('click', () => {
         if (importAbort) importAbort.abort();
@@ -906,6 +967,7 @@ export function createNotebookDialogs({
       dialogHostEl.querySelector('#nb-lib-import')?.addEventListener('click', () => runImport({ forceRestart: false }));
     }
 
+    renderDlg();
     runSearch();
   }
 
