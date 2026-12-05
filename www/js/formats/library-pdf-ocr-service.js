@@ -1,9 +1,10 @@
 /**
- * Serviço dedicado de PDF Off-line (Fase 1 + Fase 6 / v6.1):
+ * Serviço dedicado de PDF Off-line (Fase 1 + Fase 6 / v6.1.2):
  * - Extração rápida de texto digital (PdfBox-Android) + OCR local off-line (ML Kit v2 Latin)
  * - Camada de texto com coordenadas normalizadas (0..1) para seleção e destaque de pesquisa no leitor
  * - Indexação off-line em segundo plano (0 tokens, Pausar / Retomar / Parar) no cache SQLite dedicado
  * - Auditoria off-line de OCR (pronto vs precisa OCR vs falha encaminhada para IA) e páginas duplas
+ * - Marcação persistente de status (`markPdfAuditStatus`) para falhas de leitura e originais já separados
  * - Separador de páginas duplas ("livro aberto") salvando novo PDF vertical sem alterar o original
  * - Leitura de sumário nativo (Outline) e divisão temporária em cache privada
  */
@@ -250,7 +251,7 @@ export async function extractPdfRangeWithControls(path, {
 }
 
 // ============================================================================
-// FASE 6 (v6.1): CAMADA SELECIONÁVEL, PESQUISA PDF, AUDITORIA OFF-LINE E SPREADS
+// FASE 6 (v6.1.2): CAMADA SELECIONÁVEL, PESQUISA PDF, AUDITORIA OFF-LINE E SPREADS
 // ============================================================================
 
 export async function getPdfPageTextLayout(path, pageNumber, {
@@ -323,6 +324,23 @@ export async function auditPdfOffline(path, { forceRefresh = false } = {}) {
   });
 }
 
+export async function markPdfAuditStatus(path, {
+  ocrStatus = 'needs_ai',
+  note = '',
+  clearSpread = false
+} = {}) {
+  const plugin = getPlugin();
+  if (!plugin || typeof plugin.markPdfAuditStatus !== 'function') {
+    return { ok: false, path: String(path || ''), ocrStatus: String(ocrStatus || 'needs_ai'), note: String(note || '') };
+  }
+  return plugin.markPdfAuditStatus({
+    path: String(path || ''),
+    ocrStatus: String(ocrStatus || ''),
+    note: String(note || ''),
+    clearSpread: Boolean(clearSpread)
+  });
+}
+
 export async function listPdfAuditStatuses(status = 'all') {
   const plugin = getPlugin();
   if (!plugin || typeof plugin.listPdfAuditStatuses !== 'function') {
@@ -379,7 +397,7 @@ export async function splitDoublePagesToNewPdf(path, {
 /**
  * Indexa todas as páginas de um PDF no cache SQLite local (texto digital + OCR local off-line)
  * com 0 tokens de IA e suporte completo a Pausar / Retomar / Parar no topo e na notificação Android.
- * Pula automaticamente páginas que já estão no cache.
+ * Pula automaticamente páginas que já estão no cache e encaminha para `needs_ai` se >= 1 página falhar.
  */
 export async function indexPdfBookForSearchWithControls(path, {
   bookTitle = 'PDF',
@@ -432,6 +450,7 @@ export async function indexPdfBookForSearchWithControls(path, {
   let emptyPages = 0;
   let skippedCached = 0;
   let lastStatus = 'unknown';
+  let lastNote = '';
 
   try {
     for (let s = 1; s <= pageCount; s += step) {
@@ -450,12 +469,13 @@ export async function indexPdfBookForSearchWithControls(path, {
         ocrMaxWidth
       });
 
-      digitalPages += Number(res && res.digitalPages) || 0;
-      ocrPages += Number(res && res.ocrPages) || 0;
-      failedPages += Number(res && res.failedPages) || 0;
+      digitalPages = Number(res && res.totalDigitalPages) || (digitalPages + (Number(res && res.digitalPages) || 0));
+      ocrPages = Number(res && res.totalOcrPages) || (ocrPages + (Number(res && res.ocrPages) || 0));
+      failedPages = Number(res && res.totalFailedPages) ?? (failedPages + (Number(res && res.failedPages) || 0));
       emptyPages += Number(res && res.emptyPages) || 0;
       skippedCached += Number(res && res.skippedCached) || 0;
       if (res && res.ocrStatus) lastStatus = String(res.ocrStatus);
+      if (res && res.note) lastNote = String(res.note);
 
       if (ownsBgTask) {
         bgTask.update({
@@ -477,13 +497,18 @@ export async function indexPdfBookForSearchWithControls(path, {
           failedPages,
           emptyPages,
           skippedCached,
-          ocrStatus: lastStatus
+          ocrStatus: lastStatus,
+          note: lastNote
         });
       }
     }
 
+    if (failedPages > 0) {
+      lastStatus = 'needs_ai';
+    }
+
     const summary = failedPages > 0
-      ? `Indexação off-line concluída (${digitalPages} dig., ${ocrPages} OCR, ${failedPages} pág. encaminhadas para IA).`
+      ? `Encaminhado para IA: ${failedPages} pág. sem leitura off-line (${digitalPages} dig., ${ocrPages} OCR).`
       : `PDF indexado off-line com sucesso (${digitalPages} digitais, ${ocrPages} OCR • 0 tokens IA).`;
 
     if (ownsBgTask) bgTask.finish(summary);
@@ -498,6 +523,7 @@ export async function indexPdfBookForSearchWithControls(path, {
       emptyPages,
       skippedCached,
       ocrStatus: lastStatus,
+      note: lastNote || summary,
       summary
     };
   } catch (err) {
