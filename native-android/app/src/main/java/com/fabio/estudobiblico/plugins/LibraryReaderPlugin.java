@@ -25,10 +25,10 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Plugin Capacitor da Biblioteca (v6.2: OCR Offline / PdfBox / Divisão Temporária +
- * Sumário Completo, Marcações Separadas, Enriquecimento FTS5/FTS4 +
- * Camada de Texto Selecionável/Pesquisável em 2 Colunas, Auditoria Off-line de OCR/Orientação
- * e Corretor de Orientação + Separador de Páginas Duplas sem alterar os originais).
+ * Plugin Capacitor da Biblioteca (v6.3: Detecção de Duplicados e Ocultação no Catálogo +
+ * OCR Offline / PdfBox / Divisão Temporária + Sumário Completo, Marcações Separadas,
+ * Enriquecimento FTS5/FTS4 + Camada de Texto Selecionável/Pesquisável em 2 Colunas,
+ * Auditoria Off-line de OCR/Orientação e Corretor de Orientação + Separador de Páginas Duplas).
  */
 @CapacitorPlugin(name = "LibraryReader")
 public class LibraryReaderPlugin extends Plugin {
@@ -119,6 +119,10 @@ public class LibraryReaderPlugin extends Plugin {
         long bookId;
         if (existingId > 0) {
             bookId = existingId;
+            ContentValues upd = new ContentValues();
+            upd.put("file_size", f.length());
+            upd.put("is_hidden", 0);
+            db.update("library_books", upd, "id=?", new String[] { String.valueOf(bookId) });
             if (!normCat.isEmpty()) {
                 catalogDb.updateBookMeta(bookId, null, null, null, null, null, null, normCat, null, null, null, null);
             }
@@ -159,6 +163,8 @@ public class LibraryReaderPlugin extends Plugin {
             cv.put("meta_source", "");
             cv.put("meta_updated_at", 0);
             cv.put("meta_ai_note", "");
+            cv.put("file_size", f.length());
+            cv.put("is_hidden", 0);
             bookId = db.insertWithOnConflict("library_books", null, cv, SQLiteDatabase.CONFLICT_REPLACE);
             if (!normCat.isEmpty()) {
                 catalogDb.createGroup(normCat);
@@ -172,6 +178,7 @@ public class LibraryReaderPlugin extends Plugin {
         out.put("format", fmt);
         out.put("path", abs);
         out.put("fileName", fileName);
+        out.put("fileSize", f.length());
         out.put("categoryPath", normCat);
         return out;
     }
@@ -314,7 +321,7 @@ public class LibraryReaderPlugin extends Plugin {
     }
 
     // =========================================================================
-    // BACKUP LOCAL NO CELULAR, VARREDURA DE PASTAS E CATÁLOGO
+    // BACKUP LOCAL NO CELULAR, VARREDURA DE PASTAS, DUPLICADOS E CATÁLOGO
     // =========================================================================
 
     @PluginMethod
@@ -429,6 +436,28 @@ public class LibraryReaderPlugin extends Plugin {
                 metaStatus, limit, offset
             )
         ));
+    }
+
+    @PluginMethod
+    public void findDuplicateBooks(PluginCall call) {
+        runAsync(call, () -> call.resolve(catalogDb.findDuplicateBooks()));
+    }
+
+    @PluginMethod
+    public void setBookHidden(PluginCall call) {
+        final JSObject data = call.getData();
+        final long id = data.optLong("id", 0L);
+        if (id <= 0) {
+            call.reject("ID de livro inválido.");
+            return;
+        }
+        final boolean hidden = Boolean.TRUE.equals(call.getBoolean("hidden", true));
+        runAsync(call, () -> call.resolve(catalogDb.setBookHidden(id, hidden)));
+    }
+
+    @PluginMethod
+    public void listHiddenBooks(PluginCall call) {
+        runAsync(call, () -> call.resolve(catalogDb.listHiddenBooks()));
     }
 
     @PluginMethod
