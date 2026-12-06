@@ -138,8 +138,13 @@ function buildGroupOptgroupsHtml(selectedId) {
   `).join('');
 }
 
-export function renderMiraclesTab(containerEl, { onNavigateVerse = null } = {}) {
-  if (!containerEl) return;
+export function renderMiraclesTab(containerEl, {
+  onNavigateVerse = null,
+  docked = false,
+  registerTopControls = null,
+  syncTopControls = null
+} = {}) {
+  if (!containerEl) return () => {};
 
   let scopeType = 'all';
   let selectedGroupId = 'gospels';
@@ -148,10 +153,34 @@ export function renderMiraclesTab(containerEl, { onNavigateVerse = null } = {}) 
   let activeDomain = 'all';
   let searchQuery = '';
   let activePreviewKey = '';
+  let destroyed = false;
 
   const booksWithMiracles = Array.from(
     new Set(MIRACLES_DATA.flatMap((m) => m.refs.map((r) => r.book)))
   ).sort((a, b) => a - b);
+
+  function notifyTopControls(rebuildDropdown = true) {
+    if (docked && typeof syncTopControls === 'function') {
+      syncTopControls({ rebuildDropdown });
+    }
+  }
+
+  function hasActiveFilters() {
+    return Boolean(
+      scopeType !== 'all' ||
+      activePerformer !== 'Todos' ||
+      activeDomain !== 'all' ||
+      searchQuery.trim()
+    );
+  }
+
+  function resetFilters() {
+    scopeType = 'all';
+    activePerformer = 'Todos';
+    activeDomain = 'all';
+    searchQuery = '';
+    activePreviewKey = '';
+  }
 
   function matchesScope(m) {
     if (scopeType === 'all') return true;
@@ -165,6 +194,123 @@ export function renderMiraclesTab(containerEl, { onNavigateVerse = null } = {}) 
       return m.refs.some((r) => r.book === selectedBook);
     }
     return true;
+  }
+
+  function buildControlsHtml() {
+    return `
+      <section class="vs-card">
+        <div class="vs-card-title">Milagres da Bíblia — AT &amp; NT (${MIRACLES_DATA.length} registros)</div>
+        <div class="vs-seg-row">
+          <button type="button" class="vs-chip-btn${scopeType === 'all' ? ' is-active' : ''}" data-mir-scope="all">Toda a Bíblia</button>
+          <button type="button" class="vs-chip-btn${scopeType === 'ot' ? ' is-active' : ''}" data-mir-scope="ot">AT</button>
+          <button type="button" class="vs-chip-btn${scopeType === 'nt' ? ' is-active' : ''}" data-mir-scope="nt">NT</button>
+          <button type="button" class="vs-chip-btn${scopeType === 'group' ? ' is-active' : ''}" data-mir-scope="group">Coleção</button>
+          <button type="button" class="vs-chip-btn${scopeType === 'book' ? ' is-active' : ''}" data-mir-scope="book">Livro</button>
+        </div>
+
+        <div class="vs-controls-grid">
+          ${scopeType === 'group' ? `<select class="vs-select" id="vs-mir-group">${buildGroupOptgroupsHtml(selectedGroupId)}</select>` : ''}
+          ${scopeType === 'book' ? `<select class="vs-select" id="vs-mir-book">${booksWithMiracles.map((b) => `<option value="${b}" ${b === selectedBook ? 'selected' : ''}>${escapeHtml(getBookName(b))}</option>`).join('')}</select>` : ''}
+          <select class="vs-select" id="vs-mir-perf" aria-label="Quem realizou o milagre">
+            ${PERFORMERS.map((p) => `<option value="${escapeHtml(p)}" ${p === activePerformer ? 'selected' : ''}>Realizador: ${escapeHtml(p)}</option>`).join('')}
+          </select>
+          <input type="search" class="vs-select" id="vs-mir-search" value="${escapeHtml(searchQuery)}" placeholder="Buscar milagre ou local..." autocomplete="off" />
+          ${hasActiveFilters() ? '<button type="button" class="vs-chip-btn" id="vs-mir-clear-flt">Limpar</button>' : ''}
+        </div>
+
+        <div class="vs-seg-row">
+          ${MIRACLE_DOMAINS.map((d) => `
+            <button type="button" class="vs-chip-btn${activeDomain === d.id ? ' is-active' : ''}" data-mir-dom="${d.id}">
+              ${escapeHtml(d.label)}
+            </button>
+          `).join('')}
+        </div>
+      </section>
+    `;
+  }
+
+  function bindControls(scopeRoot, { isDropdown = false } = {}) {
+    if (!scopeRoot) return;
+    scopeRoot.querySelectorAll('[data-mir-scope]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        scopeType = btn.getAttribute('data-mir-scope') || 'all';
+        activePreviewKey = '';
+        notifyTopControls(true);
+        render();
+      });
+    });
+
+    scopeRoot.querySelector('#vs-mir-group')?.addEventListener('change', (ev) => {
+      selectedGroupId = ev.target.value || 'gospels';
+      activePreviewKey = '';
+      notifyTopControls(false);
+      render();
+    });
+
+    scopeRoot.querySelector('#vs-mir-book')?.addEventListener('change', (ev) => {
+      selectedBook = Number(ev.target.value) || 40;
+      activePreviewKey = '';
+      notifyTopControls(false);
+      render();
+    });
+
+    scopeRoot.querySelector('#vs-mir-perf')?.addEventListener('change', (ev) => {
+      activePerformer = ev.target.value || 'Todos';
+      activePreviewKey = '';
+      notifyTopControls(true);
+      render();
+    });
+
+    scopeRoot.querySelector('#vs-mir-clear-flt')?.addEventListener('click', () => {
+      resetFilters();
+      notifyTopControls(true);
+      render();
+    });
+
+    scopeRoot.querySelector('#vs-mir-search')?.addEventListener('input', (ev) => {
+      searchQuery = ev.target.value || '';
+      activePreviewKey = '';
+      if (isDropdown) {
+        notifyTopControls(false);
+        render();
+      } else {
+        render();
+        const inp = containerEl.querySelector('#vs-mir-search');
+        if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
+      }
+    });
+
+    scopeRoot.querySelectorAll('[data-mir-dom]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        activeDomain = btn.getAttribute('data-mir-dom') || 'all';
+        activePreviewKey = '';
+        notifyTopControls(true);
+        render();
+      });
+    });
+  }
+
+  if (docked && typeof registerTopControls === 'function') {
+    registerTopControls({
+      getLabel: () => {
+        const parts = [];
+        if (scopeType === 'ot') parts.push('AT');
+        else if (scopeType === 'nt') parts.push('NT');
+        else if (scopeType === 'group') parts.push(getBookGroupById(selectedGroupId).label);
+        else if (scopeType === 'book') parts.push(getBookName(selectedBook));
+
+        if (activePerformer !== 'Todos') parts.push(activePerformer);
+        if (activeDomain !== 'all') {
+          const dObj = MIRACLE_DOMAINS.find((d) => d.id === activeDomain);
+          if (dObj) parts.push(dObj.label);
+        }
+        if (searchQuery.trim()) parts.push(`"${searchQuery.trim()}"`);
+        return parts.length ? parts.join(' • ') : `Todos (${MIRACLES_DATA.length})`;
+      },
+      hasDot: hasActiveFilters,
+      buildHtml: buildControlsHtml,
+      bind: (slotEl) => bindControls(slotEl, { isDropdown: true })
+    });
   }
 
   function openInlineMiracleRef({ title, subtitle, refLbl, key }) {
@@ -198,6 +344,8 @@ export function renderMiraclesTab(containerEl, { onNavigateVerse = null } = {}) 
   }
 
   function render() {
+    if (destroyed || !containerEl) return;
+
     const qNorm = normalizeWordKey(searchQuery);
     const filtered = MIRACLES_DATA.filter((m) => {
       if (!matchesScope(m)) return false;
@@ -226,40 +374,16 @@ export function renderMiraclesTab(containerEl, { onNavigateVerse = null } = {}) 
         <div class="vs-kpi-card"><span class="vs-kpi-label">Ressurreições</span><span class="vs-kpi-value" style="color:#e11d48;">${counts.resurrection}</span></div>
       </div>
 
-      <section class="vs-card">
-        <div class="vs-card-title">Milagres da Bíblia — AT &amp; NT (${MIRACLES_DATA.length} registros)</div>
-        <div class="vs-seg-row">
-          <button type="button" class="vs-chip-btn${scopeType === 'all' ? ' is-active' : ''}" data-mir-scope="all">Toda a Bíblia</button>
-          <button type="button" class="vs-chip-btn${scopeType === 'ot' ? ' is-active' : ''}" data-mir-scope="ot">AT</button>
-          <button type="button" class="vs-chip-btn${scopeType === 'nt' ? ' is-active' : ''}" data-mir-scope="nt">NT</button>
-          <button type="button" class="vs-chip-btn${scopeType === 'group' ? ' is-active' : ''}" data-mir-scope="group">Coleção</button>
-          <button type="button" class="vs-chip-btn${scopeType === 'book' ? ' is-active' : ''}" data-mir-scope="book">Livro</button>
-        </div>
-
-        <div class="vs-controls-grid">
-          ${scopeType === 'group' ? `<select class="vs-select" id="vs-mir-group">${buildGroupOptgroupsHtml(selectedGroupId)}</select>` : ''}
-          ${scopeType === 'book' ? `<select class="vs-select" id="vs-mir-book">${booksWithMiracles.map((b) => `<option value="${b}" ${b === selectedBook ? 'selected' : ''}>${escapeHtml(getBookName(b))}</option>`).join('')}</select>` : ''}
-          <select class="vs-select" id="vs-mir-perf" aria-label="Quem realizou o milagre">
-            ${PERFORMERS.map((p) => `<option value="${escapeHtml(p)}" ${p === activePerformer ? 'selected' : ''}>Realizador: ${escapeHtml(p)}</option>`).join('')}
-          </select>
-          <input type="text" class="vs-select" id="vs-mir-search" value="${escapeHtml(searchQuery)}" placeholder="Buscar milagre ou local..." />
-        </div>
-
-        <div class="vs-seg-row">
-          ${MIRACLE_DOMAINS.map((d) => `
-            <button type="button" class="vs-chip-btn${activeDomain === d.id ? ' is-active' : ''}" data-mir-dom="${d.id}">
-              ${escapeHtml(d.label)}
-            </button>
-          `).join('')}
-        </div>
-      </section>
+      ${docked ? '' : buildControlsHtml()}
 
       <div id="vs-mir-inline-host"></div>
 
       <section class="vs-card">
         <div class="vs-card-head">
           <span class="vs-card-title">Exibindo ${filtered.length} milagre(s)</span>
-          <span style="color:var(--text-muted);">toque na referência para ler a passagem aqui</span>
+          ${docked && hasActiveFilters()
+            ? '<button type="button" class="vs-chip-btn" id="vs-mir-clear-inline">Limpar filtro</button>'
+            : '<span style="color:var(--text-muted);">toque na referência para ler a passagem aqui</span>'}
         </div>
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(265px,1fr));gap:9px;">
           ${filtered.map((m, mIdx) => {
@@ -293,47 +417,15 @@ export function renderMiraclesTab(containerEl, { onNavigateVerse = null } = {}) 
       </section>
     `;
 
-    containerEl.querySelectorAll('[data-mir-scope]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        scopeType = btn.getAttribute('data-mir-scope') || 'all';
-        activePreviewKey = '';
+    if (!docked) {
+      bindControls(containerEl, { isDropdown: false });
+    } else {
+      containerEl.querySelector('#vs-mir-clear-inline')?.addEventListener('click', () => {
+        resetFilters();
+        notifyTopControls(true);
         render();
       });
-    });
-
-    containerEl.querySelector('#vs-mir-group')?.addEventListener('change', (ev) => {
-      selectedGroupId = ev.target.value || 'gospels';
-      activePreviewKey = '';
-      render();
-    });
-
-    containerEl.querySelector('#vs-mir-book')?.addEventListener('change', (ev) => {
-      selectedBook = Number(ev.target.value) || 40;
-      activePreviewKey = '';
-      render();
-    });
-
-    containerEl.querySelector('#vs-mir-perf')?.addEventListener('change', (ev) => {
-      activePerformer = ev.target.value || 'Todos';
-      activePreviewKey = '';
-      render();
-    });
-
-    containerEl.querySelector('#vs-mir-search')?.addEventListener('input', (ev) => {
-      searchQuery = ev.target.value || '';
-      activePreviewKey = '';
-      render();
-      const inp = containerEl.querySelector('#vs-mir-search');
-      if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
-    });
-
-    containerEl.querySelectorAll('[data-mir-dom]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        activeDomain = btn.getAttribute('data-mir-dom') || 'all';
-        activePreviewKey = '';
-        render();
-      });
-    });
+    }
 
     containerEl.querySelectorAll('[data-mir-ref-key]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -360,4 +452,7 @@ export function renderMiraclesTab(containerEl, { onNavigateVerse = null } = {}) 
   }
 
   render();
+  return () => { destroyed = true; };
 }
+
+// FIM visual-studio-miracles.js
