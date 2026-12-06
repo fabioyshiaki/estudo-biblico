@@ -204,8 +204,8 @@ export async function openLibraryModal({
       : (libPrefs.sortBy || 'shelf'),
     viewMode: resolveViewMode(),
     query: (hasRecentRev && typeof savedMem.query === 'string') ? savedMem.query : '',
-    searchOpen: Boolean(hasRecentRev && savedMem.query),
-    activeMenu: '',           // '' | 'nav' | 'filter' | 'more'
+    searchOpen: Boolean(!docked && hasRecentRev && savedMem.query),
+    activeMenu: '',           // '' | 'nav' | 'filter'
     navSection: resolveInitialNavSection(),
     navRightFilter: '',
     facetItems: [],
@@ -292,6 +292,9 @@ export async function openLibraryModal({
   function getFilterBoxLabel() {
     const viewMap = { shelf: 'Estante', grid: 'Grade', list: 'Lista' };
     const viewLbl = viewMap[state.viewMode] || 'Estante';
+    if (state.query.trim()) {
+      return `Busca: "${state.query.trim()}" • ${viewLbl}`;
+    }
     const tags = [];
     if (state.format !== 'all') tags.push(state.format.toUpperCase());
     if (state.tab === 'reading') tags.push('Lendo');
@@ -303,6 +306,7 @@ export async function openLibraryModal({
 
   function hasActiveSecondaryFilter() {
     return (
+      Boolean(state.query.trim()) ||
       state.format !== 'all' ||
       state.sortBy !== 'shelf' ||
       state.tab === 'reading' ||
@@ -347,12 +351,9 @@ export async function openLibraryModal({
             <button type="button" class="lib-icon-btn" id="lib-btn-search-toggle" title="Buscar livros" aria-label="Buscar livros">
               ${renderUiIcon('search', { size: 18 })}
             </button>
-            <button type="button" class="lib-icon-btn" id="lib-btn-filter-menu" title="Filtrar e ordenar" aria-label="Filtrar e ordenar">
+            <button type="button" class="lib-icon-btn" id="lib-btn-filter-menu" title="Filtros e opções da Biblioteca" aria-label="Filtros e opções">
               ${ICON_FILTER_SVG}
               <span class="lib-filter-dot hidden" id="lib-filter-dot"></span>
-            </button>
-            <button type="button" class="lib-icon-btn" id="lib-btn-more-menu" title="Mais opções da Biblioteca" aria-label="Mais opções">
-              ${renderUiIcon('more', { size: 19 })}
             </button>
           </div>
         </div>
@@ -399,7 +400,6 @@ export async function openLibraryModal({
   const searchToggleBtn = overlay.querySelector('#lib-btn-search-toggle');
   const filterMenuBtn = overlay.querySelector('#lib-btn-filter-menu');
   const filterDotEl = overlay.querySelector('#lib-filter-dot');
-  const moreMenuBtn = overlay.querySelector('#lib-btn-more-menu');
   const searchBarEl = overlay.querySelector('#lib-search-bar');
   const searchInpEl = overlay.querySelector('#lib-search-input');
   const activeFilterBarEl = overlay.querySelector('#lib-active-filter-bar');
@@ -428,7 +428,6 @@ export async function openLibraryModal({
     state.activeMenu = '';
     navTriggerEl?.classList.remove('is-open');
     filterMenuBtn?.classList.remove('is-active');
-    moreMenuBtn?.classList.remove('is-active');
     if (menuHostEl) menuHostEl.innerHTML = '';
     syncTopChrome();
   }
@@ -512,7 +511,7 @@ export async function openLibraryModal({
   }, { passive: true });
 
   // ==========================================================================
-  // SINCRONIZAÇÃO DA BARRA SUPERIOR UNIFICADA (2 CAIXAS), FILTROS E FAB
+  // SINCRONIZAÇÃO DA BARRA SUPERIOR UNIFICADA (EXATAMENTE 2 CAIXAS, SEM EXTRAS)
   // ==========================================================================
 
   function syncUnifiedTopbar() {
@@ -539,26 +538,11 @@ export async function openLibraryModal({
       onPrimaryClick: toggleNavDropdown,
       showPrevNext: false,
       secondaryLabel: getFilterBoxLabel(),
-      secondaryTitle: 'Filtrar formato, ordenação e visualização da Biblioteca',
+      secondaryTitle: 'Buscar, filtrar, ordenar, visualização, Organizador IA, Backup e Pastas',
       secondaryActive: state.activeMenu === 'filter',
       secondaryHasDot: hasActiveSecondaryFilter(),
       onSecondaryClick: toggleFilterPopover,
-      extraButtons: [
-        {
-          id: 'ws-lib-btn-search',
-          title: 'Buscar livros',
-          active: state.searchOpen,
-          iconHtml: renderUiIcon('search', { size: 17 }),
-          onClick: toggleSearchBar
-        },
-        {
-          id: 'ws-lib-btn-more',
-          title: 'Opções da Biblioteca (Visualização, Organizador IA, Backup, Pastas)',
-          active: state.activeMenu === 'more',
-          iconHtml: renderUiIcon('more', { size: 18 }),
-          onClick: toggleMorePopover
-        }
-      ]
+      extraButtons: []
     });
   }
 
@@ -962,7 +946,7 @@ export async function openLibraryModal({
     if (!filtered.length) {
       const aiManaged = ['authors', 'genres', 'subjects', 'publishers', 'years'].includes(state.navSection);
       const emptyHint = aiManaged
-        ? 'Nenhum valor preenchido ainda.<br/><br/>Use o <strong>Organizador IA</strong> no menu <strong>⋮</strong> para preencher títulos, autores, gêneros, assuntos, editoras e anos aos poucos.'
+        ? 'Nenhum valor preenchido ainda.<br/><br/>Use o <strong>Organizador IA</strong> na 2ª caixa da barra superior para preencher títulos, autores, gêneros, assuntos, editoras e anos aos poucos.'
         : 'Nenhum item encontrado nesta categoria.';
       return `<div style="padding:16px 14px;font-size:13px;color:var(--text-muted);line-height:1.5;">${emptyHint}</div>`;
     }
@@ -1206,13 +1190,20 @@ export async function openLibraryModal({
   }
 
   // ==========================================================================
-  // POPOVER DE FILTROS, ORDENAÇÃO E VISUALIZAÇÃO (CAIXA 2 — FILTROS ▾)
+  // MENU UNIFICADO DA CAIXA 2: BUSCA + FILTROS + VISUALIZAÇÃO + ORDENAÇÃO +
+  // BIBLIOTECA E ORGANIZAÇÃO (CONTEÚDO DA LUPA E DOS 3 PONTOS DENTRO DA CAIXA)
   // ==========================================================================
 
   function renderFilterPopover() {
     if (!menuHostEl) return;
     const topPx = getMenuAnchorTop();
+    const secRect = docked ? document.getElementById('btn-ws-top-secondary')?.getBoundingClientRect() : null;
+    const posStyle = secRect && window.innerWidth > 540
+      ? `top:${topPx}px;left:${Math.max(8, Math.min(window.innerWidth - 336, Math.round(secRect.left)))}px;width:min(328px, calc(100vw - 16px));max-height:min(80dvh, 620px);`
+      : `top:${topPx}px;right:8px;width:min(328px, calc(100vw - 16px));max-height:min(80dvh, 620px);`;
+
     const s = state.summary || {};
+    const pendingCount = Number(s.pendingMetaCount || 0);
 
     const tabs = [
       { id: 'all', label: `Todos (${s.totalBooks || 0})` },
@@ -1223,7 +1214,7 @@ export async function openLibraryModal({
     ];
 
     const formats = [
-      { id: 'all', label: 'Todos os formatos' },
+      { id: 'all', label: 'Todos' },
       { id: 'pdf', label: `PDF (${s.pdfCount || 0})` },
       { id: 'epub', label: `EPUB (${s.epubCount || 0})` }
     ];
@@ -1246,7 +1237,22 @@ export async function openLibraryModal({
 
     menuHostEl.innerHTML = `
       <div class="lib-menu-backdrop" id="lib-menu-backdrop"></div>
-      <div class="lib-popover-panel" style="top:${topPx}px;right:8px;">
+      <div class="lib-popover-panel" style="${posStyle}">
+        <div class="lib-pop-section">Buscar na Biblioteca</div>
+        <div style="display:flex;align-items:center;gap:6px;padding:4px 13px 10px;">
+          <input
+            type="search"
+            class="lib-search-input"
+            id="lib-pop-search-input"
+            placeholder="Título, autor, gênero, assunto, editora..."
+            value="${escapeHtml(state.query)}"
+            autocomplete="off"
+            style="min-height:34px;font-size:13.5px;"
+          />
+          ${state.query.trim() ? '<button type="button" class="lib-btn lib-btn--sm" id="lib-pop-search-clear" title="Limpar busca">&times;</button>' : ''}
+        </div>
+
+        <div class="lib-pop-sep"></div>
         <div class="lib-pop-section">Filtro rápido</div>
         <div class="lib-pop-chips">
           ${tabs.map((t) => `
@@ -1285,15 +1291,72 @@ export async function openLibraryModal({
           </button>
         `).join('')}
 
-        <div class="lib-pop-sep"></div>
-        <label style="display:flex;align-items:center;gap:8px;padding:10px 14px;font-size:13.2px;cursor:pointer;">
+        <label style="display:flex;align-items:center;gap:8px;padding:8px 14px;font-size:13px;cursor:pointer;">
           <input type="checkbox" id="lib-flt-inc-sub" ${state.includeSubgroups ? 'checked' : ''} />
           <span>Incluir subgrupos ao selecionar Pessoal</span>
         </label>
+
+        <div class="lib-pop-sep"></div>
+        <div class="lib-pop-section">Biblioteca e Organização</div>
+        <button type="button" class="lib-pop-item" id="lib-more-ai-organizer">
+          <span>Organizador IA${pendingCount > 0 ? ` (${pendingCount})` : ''}</span>
+          <span style="color:var(--accent);">${renderUiIcon('geminiAi', { size: 16 })}</span>
+        </button>
+        <button type="button" class="lib-pop-item" id="lib-more-backup">
+          <span>Backup no Celular</span>
+          <span>${renderUiIcon('exportDoc', { size: 16 })}</span>
+        </button>
+        <button type="button" class="lib-pop-item" id="lib-more-folders">
+          <span>Pastas / Adicionar Livro</span>
+          <span>${renderUiIcon('folder', { size: 16 })}</span>
+        </button>
+        <button type="button" class="lib-pop-item" id="lib-more-new-group">
+          <span>Criar grupo Pessoal</span>
+          <span>${renderUiIcon('plus', { size: 16 })}</span>
+        </button>
+        ${state.categoryPath ? `
+          <button type="button" class="lib-pop-item" id="lib-more-manage-cur-group">
+            <span>Gerenciar "${escapeHtml(state.categoryPath)}"</span>
+            <span>${renderUiIcon('settings', { size: 16 })}</span>
+          </button>
+        ` : ''}
       </div>
     `;
 
     menuHostEl.querySelector('#lib-menu-backdrop')?.addEventListener('click', closeMenus);
+
+    const popSearchInp = menuHostEl.querySelector('#lib-pop-search-input');
+    popSearchInp?.addEventListener('input', () => {
+      state.query = popSearchInp.value || '';
+      if (searchInpEl) searchInpEl.value = state.query;
+      persistState({ scrollTop: 0 });
+      if (searchDebounce) window.clearTimeout(searchDebounce);
+      searchDebounce = window.setTimeout(() => {
+        loadBooks({ append: false, resetScroll: true });
+      }, 180);
+    });
+    popSearchInp?.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter') {
+        ev.preventDefault();
+        if (searchDebounce) {
+          window.clearTimeout(searchDebounce);
+          searchDebounce = null;
+        }
+        state.query = popSearchInp.value || '';
+        if (searchInpEl) searchInpEl.value = state.query;
+        persistState({ scrollTop: 0 });
+        closeMenus();
+        loadBooks({ append: false, resetScroll: true });
+      }
+    });
+
+    menuHostEl.querySelector('#lib-pop-search-clear')?.addEventListener('click', () => {
+      state.query = '';
+      if (searchInpEl) searchInpEl.value = '';
+      persistState({ scrollTop: 0 });
+      renderFilterPopover();
+      loadBooks({ append: false, resetScroll: true });
+    });
 
     menuHostEl.querySelectorAll('[data-flt-tab]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -1343,85 +1406,6 @@ export async function openLibraryModal({
       persistState({ scrollTop: 0 });
       loadBooks({ append: false, resetScroll: true });
     });
-  }
-
-  function toggleFilterPopover() {
-    if (state.activeMenu === 'filter') {
-      closeMenus();
-      return;
-    }
-    closeMenus();
-    state.activeMenu = 'filter';
-    filterMenuBtn?.classList.add('is-active');
-    syncTopChrome();
-    renderFilterPopover();
-  }
-
-  // ==========================================================================
-  // MENU SUSPENSO DE OPÇÕES DA BIBLIOTECA (⋮)
-  // ==========================================================================
-
-  function renderMorePopover() {
-    if (!menuHostEl) return;
-    const topPx = getMenuAnchorTop();
-    const pendingCount = Number((state.summary && state.summary.pendingMetaCount) || 0);
-
-    const views = [
-      { id: 'shelf', label: 'Estante (2 colunas)' },
-      { id: 'grid', label: 'Grade de capas' },
-      { id: 'list', label: 'Lista compacta' }
-    ];
-
-    menuHostEl.innerHTML = `
-      <div class="lib-menu-backdrop" id="lib-menu-backdrop"></div>
-      <div class="lib-popover-panel" style="top:${topPx}px;right:8px;">
-        <div class="lib-pop-section">Visualização</div>
-        ${views.map((v) => `
-          <button type="button" class="lib-pop-item${state.viewMode === v.id ? ' is-active' : ''}" data-more-view="${v.id}">
-            <span>${v.label}</span>
-            <span>${state.viewMode === v.id ? '&#10003;' : ''}</span>
-          </button>
-        `).join('')}
-
-        <div class="lib-pop-sep"></div>
-        <div class="lib-pop-section">Biblioteca e Organização</div>
-        <button type="button" class="lib-pop-item" id="lib-more-ai-organizer">
-          <span>Organizador IA${pendingCount > 0 ? ` (${pendingCount})` : ''}</span>
-          <span style="color:var(--accent);">${renderUiIcon('geminiAi', { size: 16 })}</span>
-        </button>
-        <button type="button" class="lib-pop-item" id="lib-more-backup">
-          <span>Backup no Celular</span>
-          <span>${renderUiIcon('exportDoc', { size: 16 })}</span>
-        </button>
-        <button type="button" class="lib-pop-item" id="lib-more-folders">
-          <span>Pastas / Adicionar Livro</span>
-          <span>${renderUiIcon('folder', { size: 16 })}</span>
-        </button>
-        <button type="button" class="lib-pop-item" id="lib-more-new-group">
-          <span>Criar grupo Pessoal</span>
-          <span>${renderUiIcon('plus', { size: 16 })}</span>
-        </button>
-        ${state.categoryPath ? `
-          <button type="button" class="lib-pop-item" id="lib-more-manage-cur-group">
-            <span>Gerenciar "${escapeHtml(state.categoryPath)}"</span>
-            <span>${renderUiIcon('settings', { size: 16 })}</span>
-          </button>
-        ` : ''}
-      </div>
-    `;
-
-    menuHostEl.querySelector('#lib-menu-backdrop')?.addEventListener('click', closeMenus);
-
-    menuHostEl.querySelectorAll('[data-more-view]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const nextMode = btn.getAttribute('data-more-view') || 'shelf';
-        state.viewMode = nextMode;
-        updateLibraryPrefs({ viewMode: nextMode });
-        persistState();
-        closeMenus();
-        renderShelfContent({ preserveScrollTop: shelfScrollEl ? shelfScrollEl.scrollTop : 0 });
-      });
-    });
 
     menuHostEl.querySelector('#lib-more-ai-organizer')?.addEventListener('click', () => {
       closeMenus();
@@ -1459,16 +1443,16 @@ export async function openLibraryModal({
     });
   }
 
-  function toggleMorePopover() {
-    if (state.activeMenu === 'more') {
+  function toggleFilterPopover() {
+    if (state.activeMenu === 'filter') {
       closeMenus();
       return;
     }
     closeMenus();
-    state.activeMenu = 'more';
-    moreMenuBtn?.classList.add('is-active');
+    state.activeMenu = 'filter';
+    filterMenuBtn?.classList.add('is-active');
     syncTopChrome();
-    renderMorePopover();
+    renderFilterPopover();
   }
 
   // ==========================================================================
@@ -1813,7 +1797,6 @@ export async function openLibraryModal({
 
   navTriggerEl?.addEventListener('click', toggleNavDropdown);
   filterMenuBtn?.addEventListener('click', toggleFilterPopover);
-  moreMenuBtn?.addEventListener('click', toggleMorePopover);
   searchToggleBtn?.addEventListener('click', toggleSearchBar);
 
   overlay.querySelector('#lib-search-close')?.addEventListener('click', () => {
