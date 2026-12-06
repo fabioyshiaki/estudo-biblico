@@ -2,9 +2,11 @@
  * Controlador de Menus Suspensos da Barra Superior Unificada (2 Caixas Exatas)
  * e estilos compartilhados de Mapas e Fotos.
  * - Caixa 1: escolhe entre a área "Mapas" e a área "Fotos".
- * - Caixa 2 (Mapas): Rotas, Locais, Mapas + seção "Configurações de Mapas" (Pasta e Camadas).
- * - Caixa 2 (Fotos): Coleções Locais, Aéreas 1917–1925 + Opções da Fonte (Galeria, Legenda)
- *   + seção "Configurações de Fotos" (Pasta).
+ * - Caixa 2 (Mapas): Ferramentas (Rotas, Locais, Mapas), Camada (Local/Capítulo/Por Livro),
+ *   Locais ativos, Sobreposição e Configurações de Mapas (Pasta e Camadas).
+ * - Caixa 2 (Fotos): Fontes (Coleções Locais, Aéreas 1917–1925), Opções da Fonte (Galeria,
+ *   Legenda, Restaurada/Original 1925, Salvar/Remover Offline, Ver no Mapa), Múltiplas
+ *   imagens, Fotos/Aéreas relacionadas e Configurações de Fotos (Pasta).
  */
 
 import { getWorkspaceTopbarAnchorTop } from '../core/workspace-topbar-bridge.js';
@@ -26,7 +28,10 @@ export function ensureMapPhotosMenuStyles() {
   style.id = 'map-photos-topbar-menu-styles';
   style.textContent = `
     .map-viewer-header.hidden,
-    .pvm-source-bar.hidden {
+    .pvm-source-bar.hidden,
+    .map-verse-strip.hidden,
+    .photo-multi-bar.hidden,
+    .apv-toolbar.hidden {
       display: none !important;
     }
     .mp-menu-backdrop {
@@ -39,8 +44,8 @@ export function ensureMapPhotosMenuStyles() {
       position: fixed;
       top: 60px;
       z-index: 1540;
-      width: min(312px, calc(100vw - 20px));
-      max-height: min(80vh, 560px);
+      width: min(344px, calc(100vw - 16px));
+      max-height: min(82dvh, 620px);
       overflow-y: auto;
       border-radius: var(--v3-radius-card, 10px);
       border: 1px solid var(--border, rgba(31, 35, 40, 0.18));
@@ -49,6 +54,7 @@ export function ensureMapPhotosMenuStyles() {
       box-shadow: 0 16px 40px rgba(0, 0, 0, 0.34);
       padding: 6px 0;
       font-family: var(--font-ui, system-ui, sans-serif);
+      -webkit-overflow-scrolling: touch;
     }
     .mp-menu-sec {
       padding: 8px 14px 4px;
@@ -65,13 +71,13 @@ export function ensureMapPhotosMenuStyles() {
     }
     .mp-menu-item {
       width: 100%;
-      min-height: 42px;
+      min-height: 41px;
       padding: 8px 14px;
       border: 0;
       background: transparent;
       color: var(--text-main, #1f2328);
       font-family: inherit;
-      font-size: 13.8px;
+      font-size: 13.6px;
       font-weight: 600;
       text-align: left;
       cursor: pointer;
@@ -80,12 +86,22 @@ export function ensureMapPhotosMenuStyles() {
       justify-content: space-between;
       gap: 10px;
     }
-    .mp-menu-item:hover {
+    .mp-menu-item:hover:not(:disabled) {
       background: var(--bg-app, #f5f1e8);
+    }
+    .mp-menu-item:disabled {
+      opacity: 0.52;
+      cursor: default;
     }
     .mp-menu-item.is-active {
       color: var(--accent, #274c77);
       background: var(--accent-soft, rgba(39, 76, 119, 0.1));
+    }
+    .mp-menu-item.is-saved {
+      color: #186349;
+    }
+    [data-theme="dark"] .mp-menu-item.is-saved {
+      color: #7bd8b4;
     }
     .mp-menu-item-left {
       display: inline-flex;
@@ -94,10 +110,10 @@ export function ensureMapPhotosMenuStyles() {
       min-width: 0;
     }
     .mp-menu-badge {
-      font-size: 12px;
+      font-size: 11.8px;
       font-weight: 700;
       color: var(--text-muted, #5a616a);
-      max-width: 130px;
+      max-width: 132px;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
@@ -105,6 +121,63 @@ export function ensureMapPhotosMenuStyles() {
     }
     .mp-menu-item.is-active .mp-menu-badge {
       color: var(--accent, #274c77);
+    }
+    .mp-menu-block {
+      padding: 4px 12px 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+    .mp-menu-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      max-height: 152px;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+    }
+    .mp-menu-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      min-height: 30px;
+      max-width: 100%;
+      padding: 4px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.16));
+      background: var(--bg-app, #f5f1e8);
+      color: var(--text-main, #1f2328);
+      font-family: inherit;
+      font-size: 12.4px;
+      font-weight: 600;
+      line-height: 1.25;
+      cursor: pointer;
+      text-align: left;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .mp-menu-chip.is-active {
+      border-color: var(--accent, #274c77);
+      background: var(--accent, #274c77);
+      color: var(--accent-text, #ffffff);
+    }
+    .mp-menu-select {
+      width: 100%;
+      min-height: 35px;
+      padding: 5px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.18));
+      background: var(--bg-app, #f5f1e8);
+      color: var(--text-main, #1f2328);
+      font-family: inherit;
+      font-size: 12.8px;
+      font-weight: 600;
+    }
+    .mp-menu-subhint {
+      font-size: 11.5px;
+      color: var(--text-muted, #5a616a);
+      padding: 0 2px;
     }
   `;
   document.head.appendChild(style);
@@ -531,10 +604,10 @@ function getBox2PositionStyle() {
   const topPx = getWorkspaceTopbarAnchorTop();
   const rect = document.getElementById('btn-ws-top-secondary')?.getBoundingClientRect();
   if (rect && window.innerWidth > 540) {
-    const leftPx = Math.max(8, Math.min(window.innerWidth - 324, Math.round(rect.left)));
+    const leftPx = Math.max(8, Math.min(window.innerWidth - 356, Math.round(rect.left)));
     return `top:${topPx}px;left:${leftPx}px;`;
   }
-  return `top:${topPx}px;right:10px;`;
+  return `top:${topPx}px;right:8px;`;
 }
 
 /**
@@ -553,7 +626,7 @@ export function openMapPhotosAreaDropdown({
 
   hostEl.innerHTML = `
     <div class="mp-menu-backdrop" id="mp-menu-bg" data-bref-skip="1" data-ai-no-translate="1"></div>
-    <div class="mp-menu-panel" style="${getBox1PositionStyle()}" data-bref-skip="1" data-ai-no-translate="1">
+    <div class="mp-menu-panel" style="${getBox1PositionStyle()}width:min(288px, calc(100vw - 20px));" data-bref-skip="1" data-ai-no-translate="1">
       <div class="mp-menu-sec">Mapas e Fotos</div>
       <button type="button" class="mp-menu-item${activeArea === 'maps' ? ' is-active' : ''}" data-mp-area="maps">
         <span class="mp-menu-item-left">
@@ -589,8 +662,11 @@ export function openMapPhotosAreaDropdown({
 
 /**
  * Dropdown da Caixa 2 na área Mapas:
- * - Seção principal: Rotas, Locais e Mapas
- * - Seção de configuração: Pasta dos módulos (+ Camadas e Remover sobreposição)
+ * - Ferramentas: Rotas, Locais e Mapas
+ * - Camada (Local/Versículo, Capítulo, Por Livro + seletor de livro)
+ * - Locais ativos na camada
+ * - Sobreposição (Nenhuma + mapas recomendados)
+ * - Configurações de Mapas (Pasta dos módulos, Camadas do mapa e Remover sobreposição)
  */
 export function openMapSecondaryDropdown({
   hostEl,
@@ -601,7 +677,24 @@ export function openMapSecondaryDropdown({
   overlayTitle = '',
   folderHint = '',
   layersOpen = false,
+  // Dados migrados de #map-verse-strip:
+  pinScopeMode = 'verse',
+  verseScopeLabel = 'Local',
+  hasChapterScope = false,
+  chapterNumber = 1,
+  scopeBook = 1,
+  bookOptions = [],       // [{ book, label }]
+  pinsSectionLabel = 'Locais',
+  pinsList = [],          // [{ index, name, isActive }]
+  extraPinsCount = 0,
+  recommendedOverlays = [], // [{ index, title, tooltip, isActive }]
+  hasActiveOverlay = false,
+  preserveScrollTop = 0,
   onToggleDrawer = () => {},
+  onSelectScopeMode = () => {},
+  onSelectScopeBook = () => {},
+  onSelectPin = () => {},
+  onSelectOverlay = () => {},
   onToggleLayers = () => {},
   onClearOverlay = null,
   onClose = () => {}
@@ -611,9 +704,49 @@ export function openMapSecondaryDropdown({
 
   const drawerBadge = (id, fallback) => (openDrawer === id ? 'Aberto ✓' : fallback);
 
+  const bookSelectHtml = pinScopeMode === 'book' && Array.isArray(bookOptions) && bookOptions.length
+    ? `
+      <select class="mp-menu-select" id="mp-scope-book-sel" aria-label="Escolher livro bíblico">
+        ${bookOptions.map((b) => (
+          `<option value="${b.book}"${Number(b.book) === Number(scopeBook) ? ' selected' : ''}>${escapeHtml(b.label)}</option>`
+        )).join('')}
+      </select>
+    `
+    : '';
+
+  const pinsBlockHtml = Array.isArray(pinsList) && pinsList.length
+    ? `
+      <div class="mp-menu-sep"></div>
+      <div class="mp-menu-sec">${escapeHtml(pinsSectionLabel)} (${pinsList.length}${extraPinsCount > 0 ? `+${extraPinsCount}` : ''})</div>
+      <div class="mp-menu-block">
+        <div class="mp-menu-chips">
+          ${pinsList.map((p) => (
+            `<button type="button" class="mp-menu-chip${p.isActive ? ' is-active' : ''}" data-mp-pin-idx="${p.index}">${escapeHtml(p.name)}</button>`
+          )).join('')}
+        </div>
+        ${extraPinsCount > 0 ? `<div class="mp-menu-subhint">+${extraPinsCount} outro(s) local(is) visíveis no mapa</div>` : ''}
+      </div>
+    `
+    : '';
+
+  const overlaysBlockHtml = Array.isArray(recommendedOverlays) && recommendedOverlays.length
+    ? `
+      <div class="mp-menu-sep"></div>
+      <div class="mp-menu-sec">Sobreposição</div>
+      <div class="mp-menu-block">
+        <div class="mp-menu-chips">
+          <button type="button" class="mp-menu-chip${!hasActiveOverlay ? ' is-active' : ''}" data-mp-ov-clear="1">Nenhuma</button>
+          ${recommendedOverlays.map((ov) => (
+            `<button type="button" class="mp-menu-chip${ov.isActive ? ' is-active' : ''}" data-mp-ov-idx="${ov.index}" title="${escapeHtml(ov.tooltip || ov.title)}">${escapeHtml(ov.title)}</button>`
+          )).join('')}
+        </div>
+      </div>
+    `
+    : '';
+
   hostEl.innerHTML = `
     <div class="mp-menu-backdrop" id="mp-menu-bg" data-bref-skip="1" data-ai-no-translate="1"></div>
-    <div class="mp-menu-panel" style="${getBox2PositionStyle()}" data-bref-skip="1" data-ai-no-translate="1">
+    <div class="mp-menu-panel" id="mp-menu-panel" style="${getBox2PositionStyle()}" data-bref-skip="1" data-ai-no-translate="1">
       <div class="mp-menu-sec">Ferramentas de Mapas</div>
       <button type="button" class="mp-menu-item${openDrawer === 'routes' ? ' is-active' : ''}" data-mp-drawer="routes">
         <span class="mp-menu-item-left">
@@ -638,6 +771,22 @@ export function openMapSecondaryDropdown({
         </span>
         <span class="mp-menu-badge">${escapeHtml(drawerBadge('maps', overlayTitle || (mapsCount > 0 ? `${mapsCount} atlas` : 'Atlas')))}</span>
       </button>
+
+      <div class="mp-menu-sep"></div>
+      <div class="mp-menu-sec">Camada</div>
+      <div class="mp-menu-block">
+        <div class="mp-menu-chips">
+          <button type="button" class="mp-menu-chip${pinScopeMode === 'verse' ? ' is-active' : ''}" data-mp-scope="verse">${escapeHtml(verseScopeLabel || 'Local')}</button>
+          ${hasChapterScope ? `
+            <button type="button" class="mp-menu-chip${pinScopeMode === 'chapter' ? ' is-active' : ''}" data-mp-scope="chapter">Capítulo ${escapeHtml(String(chapterNumber))}</button>
+          ` : ''}
+          <button type="button" class="mp-menu-chip${pinScopeMode === 'book' ? ' is-active' : ''}" data-mp-scope="book">Por Livro</button>
+        </div>
+        ${bookSelectHtml}
+      </div>
+
+      ${pinsBlockHtml}
+      ${overlaysBlockHtml}
 
       <div class="mp-menu-sep"></div>
       <div class="mp-menu-sec">Configurações de Mapas</div>
@@ -668,6 +817,12 @@ export function openMapSecondaryDropdown({
     </div>
   `;
 
+  const panelEl = hostEl.querySelector('#mp-menu-panel');
+  if (panelEl && preserveScrollTop > 0) {
+    panelEl.scrollTop = preserveScrollTop;
+  }
+  const getScroll = () => (panelEl ? panelEl.scrollTop : 0);
+
   hostEl.querySelector('#mp-menu-bg')?.addEventListener('click', () => {
     closeMapPhotosDropdown(hostEl);
     onClose();
@@ -679,6 +834,42 @@ export function openMapSecondaryDropdown({
       closeMapPhotosDropdown(hostEl);
       onClose();
       onToggleDrawer(target);
+    });
+  });
+
+  hostEl.querySelectorAll('[data-mp-scope]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const nextScope = btn.getAttribute('data-mp-scope') || 'verse';
+      onSelectScopeMode(nextScope, getScroll());
+    });
+  });
+
+  hostEl.querySelector('#mp-scope-book-sel')?.addEventListener('change', (ev) => {
+    const bNum = Number(ev.target.value) || 1;
+    onSelectScopeBook(bNum, getScroll());
+  });
+
+  hostEl.querySelectorAll('[data-mp-pin-idx]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const idx = Number(btn.getAttribute('data-mp-pin-idx'));
+      closeMapPhotosDropdown(hostEl);
+      onClose();
+      onSelectPin(idx);
+    });
+  });
+
+  hostEl.querySelector('[data-mp-ov-clear]')?.addEventListener('click', () => {
+    closeMapPhotosDropdown(hostEl);
+    onClose();
+    if (typeof onClearOverlay === 'function') onClearOverlay();
+  });
+
+  hostEl.querySelectorAll('[data-mp-ov-idx]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const idx = Number(btn.getAttribute('data-mp-ov-idx'));
+      closeMapPhotosDropdown(hostEl);
+      onClose();
+      onSelectOverlay(idx);
     });
   });
 
@@ -698,7 +889,10 @@ export function openMapSecondaryDropdown({
 /**
  * Dropdown da Caixa 2 na área Fotos:
  * - Fontes: Coleções Locais e Aéreas 1917–1925
- * - Opções da fonte ativa: Galeria / Pranchas e Legenda
+ * - Opções da fonte ativa: Galeria / Pranchas, Legenda e (em Aéreas) Restaurada/Original 1925,
+ *   Salvar/Remover offline e Ver no Mapa
+ * - Múltiplas imagens da entrada atual (modo local)
+ * - Fotos/Pranchas relacionadas ao local ou versículo atual
  * - Configurações de Fotos: Pasta das coleções locais
  */
 export function openPhotoSecondaryDropdown({
@@ -710,9 +904,23 @@ export function openPhotoSecondaryDropdown({
   folderHint = '',
   hasCaption = false,
   showCaption = true,
+  // Opções da barra das Fotos Aéreas (ex-.apv-toolbar):
+  aerialActions = null,
+  // Múltiplas imagens da entrada local (ex-.photo-multi-bar):
+  multiImages = [],        // [{ index, label, isActive }]
+  // Fotos / pranchas relacionadas (ex-#photo-context-strip):
+  relatedSectionLabel = '',
+  relatedItems = [],       // [{ index, label, tooltip, isActive }]
+  preserveScrollTop = 0,
   onSelectTab = () => {},
   onToggleGallery = () => {},
   onToggleCaption = () => {},
+  onToggleAerialVariant = () => {},
+  onSaveAerialOffline = () => {},
+  onRemoveAerialOffline = () => {},
+  onOpenAerialInMap = () => {},
+  onSelectMultiImage = () => {},
+  onSelectRelatedItem = () => {},
   onToggleFolder = () => {},
   onClose = () => {}
 } = {}) {
@@ -723,9 +931,76 @@ export function openPhotoSecondaryDropdown({
     ? 'Galeria Aérea, Filtros & Offline'
     : 'Galeria, Coleções e Busca';
 
+  const aerialToolbarItemsHtml = (activeTab === 'aerial' && aerialActions && aerialActions.hasPlate)
+    ? `
+      ${aerialActions.hasDistinctOriginal ? `
+        <button type="button" class="mp-menu-item${aerialActions.activeVariant === 'original' ? ' is-active' : ''}" id="mp-aerial-variant">
+          <span class="mp-menu-item-left">
+            ${renderUiIcon('photos', { size: 16 })}
+            <span>${aerialActions.activeVariant === 'original' ? 'Versão: Original 1925' : 'Versão: Restaurada'}</span>
+          </span>
+          <span class="mp-menu-badge">${aerialActions.activeVariant === 'original' ? 'Ver Restaurada' : 'Ver 1925'}</span>
+        </button>
+      ` : ''}
+
+      <button type="button" class="mp-menu-item${aerialActions.isCached ? ' is-saved' : ''}" id="mp-aerial-save"${aerialActions.saving || !aerialActions.canSave ? ' disabled' : ''}>
+        <span class="mp-menu-item-left">
+          ${renderUiIcon('exportDoc', { size: 16 })}
+          <span>${aerialActions.saving ? 'Baixando para offline...' : (aerialActions.isCached ? 'Salva offline ✓' : 'Salvar foto offline')}</span>
+        </span>
+        <span class="mp-menu-badge">${aerialActions.isCached ? 'No tablet' : ''}</span>
+      </button>
+
+      ${aerialActions.isCached ? `
+        <button type="button" class="mp-menu-item" id="mp-aerial-rm-offline">
+          <span class="mp-menu-item-left">
+            ${renderUiIcon('close', { size: 15 })}
+            <span>Remover do offline</span>
+          </span>
+        </button>
+      ` : ''}
+
+      <button type="button" class="mp-menu-item" id="mp-aerial-open-map">
+        <span class="mp-menu-item-left">
+          ${renderUiIcon('maps', { size: 16 })}
+          <span>Ver no Mapa</span>
+        </span>
+        <span class="mp-menu-badge">&rsaquo;</span>
+      </button>
+    `
+    : '';
+
+  const multiImagesHtml = (activeTab === 'local' && Array.isArray(multiImages) && multiImages.length > 1)
+    ? `
+      <div class="mp-menu-sep"></div>
+      <div class="mp-menu-sec">Imagens deste registro (${multiImages.length})</div>
+      <div class="mp-menu-block">
+        <div class="mp-menu-chips">
+          ${multiImages.map((im) => (
+            `<button type="button" class="mp-menu-chip${im.isActive ? ' is-active' : ''}" data-mp-multi-idx="${im.index}">${escapeHtml(im.label)}</button>`
+          )).join('')}
+        </div>
+      </div>
+    `
+    : '';
+
+  const relatedHtml = Array.isArray(relatedItems) && relatedItems.length
+    ? `
+      <div class="mp-menu-sep"></div>
+      <div class="mp-menu-sec">${escapeHtml(relatedSectionLabel || 'Relacionadas')} (${relatedItems.length})</div>
+      <div class="mp-menu-block">
+        <div class="mp-menu-chips">
+          ${relatedItems.map((it) => (
+            `<button type="button" class="mp-menu-chip${it.isActive ? ' is-active' : ''}" data-mp-rel-idx="${it.index}" title="${escapeHtml(it.tooltip || it.label)}">${escapeHtml(it.label)}</button>`
+          )).join('')}
+        </div>
+      </div>
+    `
+    : '';
+
   hostEl.innerHTML = `
     <div class="mp-menu-backdrop" id="mp-menu-bg" data-bref-skip="1" data-ai-no-translate="1"></div>
-    <div class="mp-menu-panel" style="${getBox2PositionStyle()}" data-bref-skip="1" data-ai-no-translate="1">
+    <div class="mp-menu-panel" id="mp-menu-panel" style="${getBox2PositionStyle()}" data-bref-skip="1" data-ai-no-translate="1">
       <div class="mp-menu-sec">Fontes de Fotos</div>
       <button type="button" class="mp-menu-item${activeTab === 'local' ? ' is-active' : ''}" data-mp-photo-tab="local">
         <span class="mp-menu-item-left">
@@ -763,6 +1038,10 @@ export function openPhotoSecondaryDropdown({
         </button>
       ` : ''}
 
+      ${aerialToolbarItemsHtml}
+      ${multiImagesHtml}
+      ${relatedHtml}
+
       <div class="mp-menu-sep"></div>
       <div class="mp-menu-sec">Configurações de Fotos</div>
       <button type="button" class="mp-menu-item${openDrawer === 'folder' ? ' is-active' : ''}" id="mp-photo-folder">
@@ -774,6 +1053,11 @@ export function openPhotoSecondaryDropdown({
       </button>
     </div>
   `;
+
+  const panelEl = hostEl.querySelector('#mp-menu-panel');
+  if (panelEl && preserveScrollTop > 0) {
+    panelEl.scrollTop = preserveScrollTop;
+  }
 
   hostEl.querySelector('#mp-menu-bg')?.addEventListener('click', () => {
     closeMapPhotosDropdown(hostEl);
@@ -799,6 +1083,48 @@ export function openPhotoSecondaryDropdown({
     closeMapPhotosDropdown(hostEl);
     onClose();
     onToggleCaption();
+  });
+
+  hostEl.querySelector('#mp-aerial-variant')?.addEventListener('click', () => {
+    closeMapPhotosDropdown(hostEl);
+    onClose();
+    onToggleAerialVariant();
+  });
+
+  hostEl.querySelector('#mp-aerial-save')?.addEventListener('click', () => {
+    closeMapPhotosDropdown(hostEl);
+    onClose();
+    onSaveAerialOffline();
+  });
+
+  hostEl.querySelector('#mp-aerial-rm-offline')?.addEventListener('click', () => {
+    closeMapPhotosDropdown(hostEl);
+    onClose();
+    onRemoveAerialOffline();
+  });
+
+  hostEl.querySelector('#mp-aerial-open-map')?.addEventListener('click', () => {
+    closeMapPhotosDropdown(hostEl);
+    onClose();
+    onOpenAerialInMap();
+  });
+
+  hostEl.querySelectorAll('[data-mp-multi-idx]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const idx = Number(btn.getAttribute('data-mp-multi-idx'));
+      closeMapPhotosDropdown(hostEl);
+      onClose();
+      onSelectMultiImage(idx);
+    });
+  });
+
+  hostEl.querySelectorAll('[data-mp-rel-idx]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const idx = Number(btn.getAttribute('data-mp-rel-idx'));
+      closeMapPhotosDropdown(hostEl);
+      onClose();
+      onSelectRelatedItem(idx);
+    });
   });
 
   hostEl.querySelector('#mp-photo-folder')?.addEventListener('click', () => {
