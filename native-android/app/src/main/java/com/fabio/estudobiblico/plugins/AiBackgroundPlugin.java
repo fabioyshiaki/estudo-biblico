@@ -3,7 +3,10 @@ package com.fabio.estudobiblico.plugins;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.net.Uri;
 import android.os.Build;
+import android.os.PowerManager;
+import android.provider.Settings;
 
 import androidx.core.content.ContextCompat;
 
@@ -16,12 +19,17 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
 
+import org.json.JSONArray;
+
 import java.lang.ref.WeakReference;
+import java.util.List;
 
 /**
- * Plugin Capacitor `AiBackground` — Fase 4.
- * Controla o AiBackgroundService (Foreground Service + WakeLock + Notificação persistente)
- * e repassa toques nos botões Pausar / Retomar / Parar da notificação para o JavaScript.
+ * Plugin Capacitor `AiBackground` — Segundo Plano Nativo (v2).
+ * - Controla o AiBackgroundService (Foreground Service + WakeLock + Notificação persistente).
+ * - Repassa toques nos botões Pausar / Retomar / Parar da notificação para o JavaScript.
+ * - Inicia e controla a Auditoria Off-line de PDFs diretamente em thread nativa Java
+ *   (independente do WebView) e expõe verificação/pedido de isenção de otimização de bateria.
  */
 @CapacitorPlugin(
     name = "AiBackground",
@@ -59,13 +67,67 @@ public class AiBackgroundPlugin extends Plugin {
         plugin.notifyListeners("controlAction", payload);
     }
 
+    public static void dispatchNativeAuditUpdate(JSObject snapshot) {
+        AiBackgroundPlugin plugin = activeInstance.get();
+        if (plugin == null || snapshot == null) return;
+        plugin.notifyListeners("nativeAuditUpdate", snapshot);
+    }
+
     @PluginMethod
     public void isSupported(PluginCall call) {
         JSObject out = new JSObject();
         out.put("supported", true);
+        out.put("nativePdfAuditSupported", true);
         out.put("sdkInt", Build.VERSION.SDK_INT);
         out.put("hasNotificationPermission", hasNotificationPermission());
+        out.put("ignoringBatteryOptimizations", isIgnoringBatteryOptimizationsInternal());
         call.resolve(out);
+    }
+
+    @PluginMethod
+    public void isBatteryOptimizationIgnored(PluginCall call) {
+        JSObject out = new JSObject();
+        out.put("ignored", isIgnoringBatteryOptimizationsInternal());
+        out.put("sdkInt", Build.VERSION.SDK_INT);
+        call.resolve(out);
+    }
+
+    @PluginMethod
+    public void requestIgnoreBatteryOptimizations(PluginCall call) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || isIgnoringBatteryOptimizationsInternal()) {
+            JSObject out = new JSObject();
+            out.put("opened", false);
+            out.put("ignored", true);
+            call.resolve(out);
+            return;
+        }
+        Context ctx = getContext();
+        try {
+            Intent intent = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
+            intent.setData(Uri.parse("package:" + ctx.getPackageName()));
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            ctx.startActivity(intent);
+            JSObject out = new JSObject();
+            out.put("opened", true);
+            out.put("ignored", false);
+            call.resolve(out);
+        } catch (Exception e) {
+            try {
+                Intent fallback = new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS);
+                fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                ctx.startActivity(fallback);
+                JSObject out = new JSObject();
+                out.put("opened", true);
+                out.put("ignored", false);
+                call.resolve(out);
+            } catch (Exception e2) {
+                JSObject out = new JSObject();
+                out.put("opened", false);
+                out.put("ignored", false);
+                out.put("error", e2.getMessage());
+                call.resolve(out);
+            }
+        }
     }
 
     @PluginMethod
@@ -86,10 +148,111 @@ public class AiBackgroundPlugin extends Plugin {
         call.resolve(out);
     }
 
+    // =========================================================================
+    // AUDITORIA OFF-LINE DE PDFs 100% NATIVA (INDEPENDENTE DO WEBVIEW)
+    // =========================================================================
+
+    @PluginMethod
+    public void startNativePdfAudit(PluginCall call) {
+        if (AiBackgroundService.isNativeAuditRunning()) {
+            JSObject out = new JSObject();
+            out.put("ok", false);
+            out.put("started", false);
+            out.put("alreadyRunning", true);
+            out.put("snapshot", AiBackgroundService.getNativeAuditSnapshot());
+            call.resolve(out);
+            return;
+        }
+
+        String title = call.getString("title", "Auditoria Off-line (OCR & Orientação)");
+        JSONArray rawItems = call.getData() != null ? call.getData().optJSONArray("items") : null;
+        List<NativePdfAuditWorker.AuditItem> items = NativePdfAuditWorker.parseItemsFromJson(rawItems);
+
+        if (items.isEmpty()) {
+            JSObject out = new JSObject();
+            out.put("ok", false);
+            out.put("started", false);
+            out.put("error", "Nenhum PDF enviado para a fila nativa.");
+            call.resolve(out);
+            return;
+        }
+
+        AiBackgroundService.stageNativeAuditQueue(title, items);
+
+        if (Build.VERSION.SDK_INT >= 33 && !hasNotificationPermission()) {
+            try {
+                requestPermissionForAlias("notifications", call, "onStartNativeAuditAfterPerm");
+                return;
+            } catch (Exception ignored) {
+            }
+        }
+        launchNativeAuditService(call, items.size());
+    }
+
+    @PermissionCallback
+    private void onStartNativeAuditAfterPerm(PluginCall call) {
+        JSONArray rawItems = call.getData() != null ? call.getData().optJSONArray("items") : null;
+        int count = rawItems != null ? rawItems.length() : 0;
+        launchNativeAuditService(call, count);
+    }
+
+    private void launchNativeAuditService(PluginCall call, int queuedCount) {
+        try {
+            Context ctx = getContext();
+            Intent intent = new Intent(ctx, AiBackgroundService.class);
+            intent.setAction(AiBackgroundService.ACTION_START_NATIVE_AUDIT);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                ContextCompat.startForegroundService(ctx, intent);
+            } else {
+                ctx.startService(intent);
+            }
+            JSObject out = new JSObject();
+            out.put("ok", true);
+            out.put("started", true);
+            out.put("total", queuedCount);
+            call.resolve(out);
+        } catch (Exception e) {
+            JSObject out = new JSObject();
+            out.put("ok", false);
+            out.put("started", false);
+            out.put("error", e.getMessage());
+            call.resolve(out);
+        }
+    }
+
+    @PluginMethod
+    public void pauseNativePdfAudit(PluginCall call) {
+        JSObject out = new JSObject();
+        out.put("ok", AiBackgroundService.pauseNativeAudit());
+        call.resolve(out);
+    }
+
+    @PluginMethod
+    public void resumeNativePdfAudit(PluginCall call) {
+        JSObject out = new JSObject();
+        out.put("ok", AiBackgroundService.resumeNativeAudit());
+        call.resolve(out);
+    }
+
+    @PluginMethod
+    public void stopNativePdfAudit(PluginCall call) {
+        JSObject out = new JSObject();
+        out.put("ok", AiBackgroundService.stopNativeAudit());
+        call.resolve(out);
+    }
+
+    @PluginMethod
+    public void getNativePdfAuditStatus(PluginCall call) {
+        call.resolve(AiBackgroundService.getNativeAuditSnapshot());
+    }
+
+    // =========================================================================
+    // SERVIÇO GENÉRICO DE NOTIFICAÇÃO E WAKELOCK (TAREFAS JS)
+    // =========================================================================
+
     @PluginMethod
     public void startService(PluginCall call) {
         if (Build.VERSION.SDK_INT >= 33 && !hasNotificationPermission()) {
-            // Solicita permissão de forma não bloqueante se ainda não foi concedida
             try {
                 requestPermissionForAlias("notifications", call, "onStartAfterPerm");
                 return;
@@ -101,7 +264,6 @@ public class AiBackgroundPlugin extends Plugin {
 
     @PermissionCallback
     private void onStartAfterPerm(PluginCall call) {
-        // Inicia o serviço mesmo que o usuário recuse a notificação (não quebra o fluxo)
         launchOrUpdateService(call, true);
     }
 
@@ -161,6 +323,12 @@ public class AiBackgroundPlugin extends Plugin {
         if (Build.VERSION.SDK_INT < 33) return true;
         return ContextCompat.checkSelfPermission(getContext(), "android.permission.POST_NOTIFICATIONS")
             == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private boolean isIgnoringBatteryOptimizationsInternal() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true;
+        PowerManager pm = (PowerManager) getContext().getSystemService(Context.POWER_SERVICE);
+        return pm == null || pm.isIgnoringBatteryOptimizations(getContext().getPackageName());
     }
 }
 
