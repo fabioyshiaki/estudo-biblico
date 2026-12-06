@@ -1,7 +1,8 @@
 /**
- * Interface do Organizador da Biblioteca (v6.1 — Metadados IA + Auditoria OCR & PDFs Off-line).
+ * Interface do Organizador da Biblioteca (v6.2 — Metadados IA + Auditoria OCR & PDFs Off-line).
  * - Modo 1 ("Metadados IA"): delega varredura em ondas progressivas, Dual-Instance (Pro + Free),
- *   ritmo RPM e segundo plano para `library-ai-engine.js` + `ai-background-controller.js`.
+ *   ritmo RPM, segundo plano e regras automáticas (Anônimo, Sem editora, Sem data e título
+ *   pelo conteúdo para nomes genéricos) para `library-ai-engine.js` + `ai-background-controller.js`.
  * - Modo 2 ("Auditoria OCR & PDFs"): delega varredura off-line (0 tokens IA), OCR local em lote,
  *   separação de páginas duplas e fila "Enviar para IA" para `library-ocr-audit-view.js`.
  * - Permite minimizar/fechar a janela mantendo qualquer tarefa ativa rodando em segundo plano
@@ -34,7 +35,8 @@ import {
   updateLibraryPrefs,
   getLibrarySummary,
   queryLibraryBooks,
-  updateLibraryBookMeta
+  updateLibraryBookMeta,
+  formatLibraryPubYear
 } from '../formats/library-service.js';
 import { openLibraryManualReviewDialog } from './library-ai-dialogs.js';
 import { mountLibraryOcrAuditView } from './library-ocr-audit-view.js';
@@ -440,7 +442,7 @@ export async function openLibraryAiOrganizerModal({
 
       <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:8px;">
         <span style="font-size:12.2px;color:var(--text-muted);line-height:1.4;">
-          A IA organiza <strong>Título, Autor, Gênero, Assunto, Editora e Ano</strong> (págs. 1–2 → 3–4 → 5–${state.maxPages}) em <strong>segundo plano</strong> com ritmo anti-429. A classificação <strong>Pessoal</strong> nunca é alterada.
+          A IA organiza <strong>Título, Autor, Gênero, Assunto, Editora e Ano</strong> (págs. 1–2 → 3–4 → 5–${state.maxPages}) em <strong>segundo plano</strong> com ritmo anti-429. Campos ausentes recebem <strong>Anônimo</strong>, <strong>Sem editora</strong> e <strong>Sem data</strong>; títulos genéricos são recriados pelo conteúdo. A classificação <strong>Pessoal</strong> nunca é alterada.
         </span>
 
         <div style="display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;flex-shrink:0;">
@@ -603,12 +605,13 @@ export async function openLibraryAiOrganizerModal({
 
     const rowsHtml = state.books.map((b, idx) => {
       const isBusy = state.singleBusyId === b.id;
+      const yearLabel = formatLibraryPubYear(b.pubYear);
       const metaChips = [
         b.author ? `Autor: ${b.author}` : 'Autor: —',
         b.bookGenre ? `Gênero: ${b.bookGenre}` : '',
         b.subject ? `Assunto: ${b.subject}` : '',
         b.publisher ? `Ed.: ${b.publisher}` : '',
-        Number(b.pubYear) > 0 ? `Ano: ${b.pubYear}` : '',
+        yearLabel ? `Ano: ${yearLabel}` : '',
         b.categoryPath ? `Pessoal: ${b.categoryPath}` : ''
       ].filter(Boolean);
 
@@ -735,7 +738,9 @@ export async function openLibraryAiOrganizerModal({
       state.singleSessionTokens += Number(r.tokensUsed) || 0;
       state.dirty = true;
       const instTag = r.instance === 'pro' ? 'Pro' : 'Free';
-      onToast(`Organizado [${instTag}] (até pág. ${r.pagesRead || 1}): ${r.updated.author || r.updated.title}`);
+      const yearToast = formatLibraryPubYear(r.updated.pubYear);
+      const detailToast = [r.updated.author || r.updated.title, yearToast].filter(Boolean).join(' • ');
+      onToast(`Organizado [${instTag}] (até pág. ${r.pagesRead || 1}): ${detailToast}`);
     } catch (err) {
       onToast((err && err.message) || 'Falha ao analisar este livro com a IA.');
     } finally {
