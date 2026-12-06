@@ -30,19 +30,20 @@ import java.util.Set;
 import java.util.TreeMap;
 
 /**
- * Banco SQLite privado da Biblioteca (v6).
+ * Banco SQLite privado da Biblioteca (v7).
  * - Classificação Pessoal (hierárquica): category_path / all_categories / library_groups (intocável pela IA)
- * - Favoritos: is_favorite | Fixados: is_pinned / pinned_order
- * - Metadados bibliográficos: title, author, book_genre, subject, publisher, pub_year
+ * - Favoritos: is_favorite | Fixados: is_pinned / pinned_order | Ocultos: is_hidden | Tamanho: file_size
+ * - Metadados bibliográficos: title, author, book_genre, subject, publisher, pub_year (-1 = Sem data)
  * - Auditoria do Organizador IA: meta_source ('' | 'ai' | 'human'), meta_updated_at, meta_ai_note
- * - Camada de Estudo v6 (delegada a LibraryStudyStore): library_book_toc (sumário completo),
- *   library_book_bookmarks (marcações separadas), library_book_enrichment + FTS5/FTS4 (indicação inteligente)
+ * - Camada de Estudo v6 (delegada a LibraryStudyStore): library_book_toc, library_book_bookmarks,
+ *   library_book_enrichment + FTS5/FTS4
+ * - Detecção de duplicados delegada a LibraryDuplicatesHelper (1º por tamanho exato, 2º por nome igual)
  * - Backup e restauração local no armazenamento do celular (.eblib / .db) preservando todas as tabelas
  */
 public class LibraryCatalogDb extends SQLiteOpenHelper {
 
     private static final String DB_NAME = "estudo_biblico_library.db";
-    private static final int DB_VERSION = 6;
+    private static final int DB_VERSION = 7;
 
     private final Context appContext;
     private final Object dbFileLock = new Object();
@@ -51,7 +52,7 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
         "id, path, file_name, title, author, description, format, category_path, group_name, subgroup_name, " +
         "book_genre, subject, publisher, pub_year, cover_path, is_favorite, is_pinned, pinned_order, custom_sort, rating, " +
         "added_at, last_opened_at, current_page, total_pages, current_chapter, progress_pct, " +
-        "meta_source, meta_updated_at, meta_ai_note";
+        "meta_source, meta_updated_at, meta_ai_note, IFNULL(file_size, 0), IFNULL(is_hidden, 0)";
 
     public LibraryCatalogDb(Context context) {
         super(context.getApplicationContext(), DB_NAME, null, DB_VERSION);
@@ -95,7 +96,9 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
             "used_time_ms INTEGER DEFAULT 0," +
             "meta_source TEXT DEFAULT ''," +
             "meta_updated_at INTEGER DEFAULT 0," +
-            "meta_ai_note TEXT DEFAULT ''" +
+            "meta_ai_note TEXT DEFAULT ''," +
+            "file_size INTEGER DEFAULT 0," +
+            "is_hidden INTEGER DEFAULT 0" +
             ")"
         );
 
@@ -146,6 +149,8 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_lib_fav ON library_books(is_favorite)");
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_lib_pinned ON library_books(is_pinned, pinned_order)");
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_lib_recent ON library_books(last_opened_at DESC)");
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_lib_hidden ON library_books(is_hidden)");
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_lib_file_size ON library_books(file_size)");
 
         LibraryStudyStore.createIndexes(db);
     }
@@ -187,7 +192,10 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
             } catch (Exception ignored) {
             }
         }
-        // v6 cria library_book_toc, library_book_bookmarks, library_book_enrichment e FTS via createTables/createIndexes
+        if (oldVersion < 7) {
+            addColumnIfMissing(db, "library_books", "file_size", "INTEGER DEFAULT 0");
+            addColumnIfMissing(db, "library_books", "is_hidden", "INTEGER DEFAULT 0");
+        }
         createIndexes(db);
     }
 
@@ -459,7 +467,7 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
         synchronized (dbFileLock) {
             SQLiteDatabase db = getWritableDatabase();
             int totalBooks = 0;
-            try (Cursor c = db.rawQuery("SELECT COUNT(*) FROM library_books", null)) {
+            try (Cursor c = db.rawQuery("SELECT COUNT(*) FROM library_books WHERE IFNULL(is_hidden, 0) = 0", null)) {
                 if (c.moveToFirst()) totalBooks = c.getInt(0);
             }
 
@@ -613,11 +621,21 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
                 if (fmt.isEmpty()) continue;
 
                 String cKey = canonicalKey(fp);
-                boolean exists;
-                try (Cursor c = db.rawQuery("SELECT id FROM library_books WHERE lower_path=?", new String[] { cKey })) {
-                    exists = c.moveToFirst();
+                long existingId = -1;
+                long existingSize = 0;
+                try (Cursor c = db.rawQuery("SELECT id, IFNULL(file_size, 0) FROM library_books WHERE lower_path=?", new String[] { cKey })) {
+                    if (c.moveToFirst()) {
+                        existingId = c.getLong(0);
+                        existingSize = c.getLong(1);
+                    }
                 }
-                if (exists) {
+                if (existingId > 0) {
+                    long diskSize = f.length();
+                    if (diskSize > 0 && diskSize != existingSize) {
+                        ContentValues szCv = new ContentValues();
+                        szCv.put("file_size", diskSize);
+                        db.update("library_books", szCv, "id=?", new String[] { String.valueOf(existingId) });
+                    }
                     skipped++;
                     continue;
                 }
@@ -673,6 +691,8 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
                 cv.put("meta_source", "");
                 cv.put("meta_updated_at", 0);
                 cv.put("meta_ai_note", "");
+                cv.put("file_size", f.length());
+                cv.put("is_hidden", 0);
                 db.insertWithOnConflict("library_books", null, cv, SQLiteDatabase.CONFLICT_IGNORE);
                 added++;
             }
@@ -718,7 +738,7 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
     }
 
     // =========================================================================
-    // LEITURA DE LIVROS, RESUMO E FACETAS
+    // LEITURA DE LIVROS, RESUMO, DUPLICADOS, OCULTAÇÃO E FACETAS
     // =========================================================================
 
     private JSObject readBookRow(Cursor c) {
@@ -754,14 +774,49 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
         row.put("metaSource", c.isNull(26) ? "" : c.getString(26));
         row.put("metaUpdatedAt", c.isNull(27) ? 0L : c.getLong(27));
         row.put("metaAiNote", c.isNull(28) ? "" : c.getString(28));
+        row.put("fileSize", c.isNull(29) ? 0L : c.getLong(29));
+        row.put("isHidden", !c.isNull(30) && c.getInt(30) == 1);
         return row;
+    }
+
+    public JSObject findDuplicateBooks() {
+        return LibraryDuplicatesHelper.findDuplicateBooks(getWritableDatabase());
+    }
+
+    public JSObject setBookHidden(long id, boolean hidden) {
+        SQLiteDatabase db = getWritableDatabase();
+        ContentValues cv = new ContentValues();
+        cv.put("is_hidden", hidden ? 1 : 0);
+        int updated = db.update("library_books", cv, "id=?", new String[] { String.valueOf(id) });
+        JSObject out = new JSObject();
+        out.put("ok", updated > 0);
+        out.put("id", id);
+        out.put("hidden", hidden);
+        return out;
+    }
+
+    public JSObject listHiddenBooks() {
+        SQLiteDatabase db = getReadableDatabase();
+        JSArray items = new JSArray();
+        try (Cursor c = db.rawQuery(
+            "SELECT " + BOOK_SELECT_COLS + " FROM library_books WHERE IFNULL(is_hidden, 0) = 1 ORDER BY title COLLATE NOCASE ASC",
+            null
+        )) {
+            while (c.moveToNext()) {
+                items.put(readBookRow(c));
+            }
+        }
+        JSObject out = new JSObject();
+        out.put("ok", true);
+        out.put("items", items);
+        return out;
     }
 
     public JSObject getSummaryAndGroups() {
         SQLiteDatabase db = getReadableDatabase();
         JSObject out = new JSObject();
 
-        int totalBooks = 0, pdfCount = 0, epubCount = 0, favCount = 0, pinnedCount = 0, readingCount = 0, uncategorizedCount = 0;
+        int totalBooks = 0, hiddenCount = 0, pdfCount = 0, epubCount = 0, favCount = 0, pinnedCount = 0, readingCount = 0, uncategorizedCount = 0;
         int pendingMetaCount = 0, aiOrganizedCount = 0, humanOrganizedCount = 0;
         int withAuthorCount = 0, withGenreCount = 0, withSubjectCount = 0, withPublisherCount = 0, withYearCount = 0;
 
@@ -780,8 +835,8 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
             "SUM(CASE WHEN book_genre!='' AND book_genre IS NOT NULL THEN 1 ELSE 0 END), " +
             "SUM(CASE WHEN subject!='' AND subject IS NOT NULL THEN 1 ELSE 0 END), " +
             "SUM(CASE WHEN publisher!='' AND publisher IS NOT NULL THEN 1 ELSE 0 END), " +
-            "SUM(CASE WHEN pub_year>0 THEN 1 ELSE 0 END) " +
-            "FROM library_books",
+            "SUM(CASE WHEN pub_year!=0 THEN 1 ELSE 0 END) " +
+            "FROM library_books WHERE IFNULL(is_hidden, 0) = 0",
             null
         )) {
             if (c.moveToFirst()) {
@@ -803,6 +858,10 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
             }
         }
 
+        try (Cursor c = db.rawQuery("SELECT COUNT(*) FROM library_books WHERE IFNULL(is_hidden, 0) = 1", null)) {
+            if (c.moveToFirst()) hiddenCount = c.getInt(0);
+        }
+
         int[] studyCounts = LibraryStudyStore.getStudySummaryCounts(db);
 
         Map<String, Integer> directCounts = new HashMap<>();
@@ -816,7 +875,7 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
             }
         }
 
-        try (Cursor c = db.rawQuery("SELECT category_path, all_categories FROM library_books WHERE category_path != ''", null)) {
+        try (Cursor c = db.rawQuery("SELECT category_path, all_categories FROM library_books WHERE IFNULL(is_hidden, 0) = 0 AND category_path != ''", null)) {
             while (c.moveToNext()) {
                 List<String> cats = decodeAllCategories(c.isNull(1) ? "" : c.getString(1), c.getString(0));
                 Set<String> countedPrefixesForBook = new HashSet<>();
@@ -870,7 +929,7 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
 
         JSObject lastBook = null;
         try (Cursor c = db.rawQuery(
-            "SELECT " + BOOK_SELECT_COLS + " FROM library_books WHERE last_opened_at > 0 ORDER BY last_opened_at DESC LIMIT 1",
+            "SELECT " + BOOK_SELECT_COLS + " FROM library_books WHERE IFNULL(is_hidden, 0) = 0 AND last_opened_at > 0 ORDER BY last_opened_at DESC LIMIT 1",
             null
         )) {
             if (c.moveToFirst()) {
@@ -879,6 +938,7 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
         }
 
         out.put("totalBooks", totalBooks);
+        out.put("hiddenCount", hiddenCount);
         out.put("pdfCount", pdfCount);
         out.put("epubCount", epubCount);
         out.put("favCount", favCount);
@@ -914,7 +974,7 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
         if ("titles".equals(k)) {
             if (q.isEmpty()) {
                 TreeMap<String, Integer> letterCounts = new TreeMap<>();
-                try (Cursor c = db.rawQuery("SELECT title FROM library_books WHERE title != ''", null)) {
+                try (Cursor c = db.rawQuery("SELECT title FROM library_books WHERE IFNULL(is_hidden, 0) = 0 AND title != ''", null)) {
                     while (c.moveToNext()) {
                         String key = normalizeInitialLetter(c.getString(0));
                         letterCounts.put(key, (letterCounts.containsKey(key) ? letterCounts.get(key) : 0) + 1);
@@ -931,7 +991,7 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
             } else {
                 String like = "%" + q + "%";
                 try (Cursor c = db.rawQuery(
-                    "SELECT title, COUNT(*) AS cnt FROM library_books WHERE title LIKE ? " +
+                    "SELECT title, COUNT(*) AS cnt FROM library_books WHERE IFNULL(is_hidden, 0) = 0 AND title LIKE ? " +
                     "GROUP BY title COLLATE NOCASE ORDER BY title COLLATE NOCASE ASC LIMIT 250",
                     new String[] { like }
                 )) {
@@ -947,7 +1007,7 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
             }
         } else if ("authors".equals(k)) {
             try (Cursor c = db.rawQuery(
-                "SELECT author, COUNT(*) AS cnt FROM library_books WHERE author != '' AND author IS NOT NULL " +
+                "SELECT author, COUNT(*) AS cnt FROM library_books WHERE IFNULL(is_hidden, 0) = 0 AND author != '' AND author IS NOT NULL " +
                 "GROUP BY author COLLATE NOCASE ORDER BY author COLLATE NOCASE ASC",
                 null
             )) {
@@ -962,7 +1022,7 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
             }
         } else if ("genres".equals(k)) {
             TreeMap<String, Integer> counts = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
-            try (Cursor c = db.rawQuery("SELECT book_genre FROM library_books WHERE book_genre != '' AND book_genre IS NOT NULL", null)) {
+            try (Cursor c = db.rawQuery("SELECT book_genre FROM library_books WHERE IFNULL(is_hidden, 0) = 0 AND book_genre != '' AND book_genre IS NOT NULL", null)) {
                 while (c.moveToNext()) {
                     for (String tok : splitMultiValueField(c.getString(0))) {
                         counts.put(tok, (counts.containsKey(tok) ? counts.get(tok) : 0) + 1);
@@ -978,7 +1038,7 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
             }
         } else if ("subjects".equals(k)) {
             TreeMap<String, Integer> counts = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
-            try (Cursor c = db.rawQuery("SELECT subject FROM library_books WHERE subject != '' AND subject IS NOT NULL", null)) {
+            try (Cursor c = db.rawQuery("SELECT subject FROM library_books WHERE IFNULL(is_hidden, 0) = 0 AND subject != '' AND subject IS NOT NULL", null)) {
                 while (c.moveToNext()) {
                     for (String tok : splitMultiValueField(c.getString(0))) {
                         counts.put(tok, (counts.containsKey(tok) ? counts.get(tok) : 0) + 1);
@@ -994,7 +1054,7 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
             }
         } else if ("publishers".equals(k)) {
             try (Cursor c = db.rawQuery(
-                "SELECT publisher, COUNT(*) AS cnt FROM library_books WHERE publisher != '' AND publisher IS NOT NULL " +
+                "SELECT publisher, COUNT(*) AS cnt FROM library_books WHERE IFNULL(is_hidden, 0) = 0 AND publisher != '' AND publisher IS NOT NULL " +
                 "GROUP BY publisher COLLATE NOCASE ORDER BY publisher COLLATE NOCASE ASC",
                 null
             )) {
@@ -1009,22 +1069,22 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
             }
         } else if ("years".equals(k)) {
             try (Cursor c = db.rawQuery(
-                "SELECT pub_year, COUNT(*) AS cnt FROM library_books WHERE pub_year > 0 " +
-                "GROUP BY pub_year ORDER BY pub_year DESC",
+                "SELECT pub_year, COUNT(*) AS cnt FROM library_books WHERE IFNULL(is_hidden, 0) = 0 AND (pub_year > 0 OR pub_year = -1) " +
+                "GROUP BY pub_year ORDER BY CASE WHEN pub_year = -1 THEN 1 ELSE 0 END ASC, pub_year DESC",
                 null
             )) {
                 while (c.moveToNext()) {
                     int yr = c.getInt(0);
                     JSObject obj = new JSObject();
                     obj.put("value", String.valueOf(yr));
-                    obj.put("label", String.valueOf(yr));
+                    obj.put("label", yr == -1 ? "Sem data" : String.valueOf(yr));
                     obj.put("count", c.getInt(1));
                     items.put(obj);
                 }
             }
         } else if ("folders".equals(k)) {
             TreeMap<String, Integer> counts = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
-            try (Cursor c = db.rawQuery("SELECT path FROM library_books", null)) {
+            try (Cursor c = db.rawQuery("SELECT path FROM library_books WHERE IFNULL(is_hidden, 0) = 0", null)) {
                 while (c.moveToNext()) {
                     String dir = extractParentFolder(c.getString(0));
                     if (!dir.isEmpty()) {
@@ -1045,7 +1105,7 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
             }
         } else if ("ratings".equals(k)) {
             try (Cursor c = db.rawQuery(
-                "SELECT CAST(ROUND(rating) AS INTEGER) AS stars, COUNT(*) FROM library_books WHERE rating > 0 GROUP BY stars ORDER BY stars DESC",
+                "SELECT CAST(ROUND(rating) AS INTEGER) AS stars, COUNT(*) FROM library_books WHERE IFNULL(is_hidden, 0) = 0 AND rating > 0 GROUP BY stars ORDER BY stars DESC",
                 null
             )) {
                 while (c.moveToNext()) {
@@ -1086,7 +1146,7 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
         int offset
     ) {
         SQLiteDatabase db = getReadableDatabase();
-        StringBuilder where = new StringBuilder(" WHERE 1=1 ");
+        StringBuilder where = new StringBuilder(" WHERE IFNULL(is_hidden, 0) = 0 ");
         List<String> args = new ArrayList<>();
 
         String cleanTab = tab == null ? "all" : tab.trim().toLowerCase(Locale.ROOT);
@@ -1139,7 +1199,9 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
             args.add(publisherFilter.trim());
         }
 
-        if (yearFilter > 0) {
+        if (yearFilter == -1) {
+            where.append(" AND pub_year = -1 ");
+        } else if (yearFilter > 0) {
             where.append(" AND pub_year = ? ");
             args.add(String.valueOf(yearFilter));
         }
@@ -1199,8 +1261,9 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
                 String like = "%" + tok + "%";
                 where.append(
                     " AND (title LIKE ? OR author LIKE ? OR book_genre LIKE ? OR subject LIKE ? OR publisher LIKE ? " +
-                    "OR CAST(pub_year AS TEXT) LIKE ? OR file_name LIKE ? OR category_path LIKE ?) "
+                    "OR CAST(pub_year AS TEXT) LIKE ? OR (pub_year = -1 AND 'sem data' LIKE ?) OR file_name LIKE ? OR category_path LIKE ?) "
                 );
+                args.add(like);
                 args.add(like);
                 args.add(like);
                 args.add(like);
@@ -1227,7 +1290,7 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
         } else if ("publisher".equals(cleanSort)) {
             orderClause = " ORDER BY CASE WHEN publisher='' THEN 1 ELSE 0 END, publisher COLLATE NOCASE ASC, title COLLATE NOCASE ASC ";
         } else if ("year".equals(cleanSort)) {
-            orderClause = " ORDER BY CASE WHEN pub_year>0 THEN 0 ELSE 1 END ASC, pub_year DESC, title COLLATE NOCASE ASC ";
+            orderClause = " ORDER BY CASE WHEN pub_year>0 THEN 0 WHEN pub_year=-1 THEN 1 ELSE 2 END ASC, pub_year DESC, title COLLATE NOCASE ASC ";
         } else if ("added".equals(cleanSort)) {
             orderClause = " ORDER BY is_pinned DESC, CASE WHEN is_pinned=1 THEN pinned_order ELSE 999999 END ASC, added_at DESC, title COLLATE NOCASE ASC ";
         } else {
@@ -1289,7 +1352,11 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
         if (publisher != null) cv.put("publisher", publisher.trim());
         if (pubYear != null) {
             int y = pubYear;
-            cv.put("pub_year", (y >= 1000 && y <= 2100) ? y : 0);
+            if (y == -1) {
+                cv.put("pub_year", -1);
+            } else {
+                cv.put("pub_year", (y >= 1000 && y <= 2100) ? y : 0);
+            }
         }
 
         // Blindagem nativa: a IA nunca pode alterar a classificação Pessoal (category_path)
