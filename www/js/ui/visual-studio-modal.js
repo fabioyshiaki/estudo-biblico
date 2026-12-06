@@ -126,6 +126,18 @@ function getCanonGroupLabel(groupId) {
   return g ? g.label : 'Conjunto';
 }
 
+function getResolvedToolMeta(tabId) {
+  const base = getVisualStudioToolMeta(tabId) || { id: tabId, label: 'Estúdio Visual', hint: '' };
+  if (tabId === 'xray') {
+    return {
+      ...base,
+      label: 'Literário',
+      hint: base.hint || 'Arquitetura literária e extensão proporcional dos 66 livros'
+    };
+  }
+  return base;
+}
+
 async function loadAvailableBooksForBible(bible) {
   if (!bible) return [];
   const cached = store.getCachedBooks(bible.path);
@@ -255,11 +267,13 @@ export function openVisualStudioModal({
   let cmpAbortController = null;
   let cmpRunSeq = 0;
 
-  // Estado Biblioteca (Raio-X)
+  // Estado Literário (Raio-X Canônico)
   let xraySortBy = savedSub.xraySortBy || 'canon';
   let xrayTestament = savedSub.xrayTestament || 'all';
   let xrayGenre = savedSub.xrayGenre || 'all';
-  let xraySizeMetric = savedSub.xraySizeMetric || 'verses';
+  let xraySizeMetric = ['chars', 'verses', 'places'].includes(savedSub.xraySizeMetric)
+    ? savedSub.xraySizeMetric
+    : 'chars';
   let xraySelectedBook = Number(initialBook) || Number(savedSub.xraySelectedBook) || Number(curState.book) || 0;
   let xrayActiveSectionKey = '';
   let xrayLoading = false;
@@ -306,6 +320,7 @@ export function openVisualStudioModal({
   let numqRunSeq = 0;
 
   let activePluginCleanup = null;
+  let activePluginControls = null;
   let destroyed = false;
 
   const overlay = document.createElement('div');
@@ -339,7 +354,7 @@ export function openVisualStudioModal({
       <button type="button" class="vs-hub-tab" data-vs-tab="atlas" title="${tabHint}">Atlas</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="arcs" title="${tabHint}">Arcos</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="compare" title="${tabHint}">Comparar</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="xray" title="${tabHint}">Biblioteca</button>
+      <button type="button" class="vs-hub-tab" data-vs-tab="xray" title="${tabHint}">Literário</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="cooc" title="${tabHint}">Conexões</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="numq" title="${tabHint}">Números &amp; Perguntas</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="harmony" title="${tabHint}">Harmonia</button>
@@ -431,6 +446,7 @@ export function openVisualStudioModal({
   }
 
   function runPluginCleanup() {
+    activePluginControls = null;
     if (typeof activePluginCleanup === 'function') {
       try { activePluginCleanup(); } catch (err) { /* noop */ }
       activePluginCleanup = null;
@@ -460,7 +476,35 @@ export function openVisualStudioModal({
     syncUnifiedTopbar();
   }
 
+  function createPluginTopControlsBridge(tabId) {
+    return {
+      docked: Boolean(docked),
+      registerTopControls: (provider) => {
+        if (destroyed || activeHubTab !== tabId) return;
+        activePluginControls = provider || null;
+        syncUnifiedTopbar();
+        if (docked && activeTopMenu === 'controls') {
+          refreshActiveControlsUi();
+        }
+      },
+      syncTopControls: ({ rebuildDropdown = true } = {}) => {
+        if (destroyed || activeHubTab !== tabId) return;
+        syncUnifiedTopbar();
+        if (docked && activeTopMenu === 'controls' && rebuildDropdown) {
+          refreshActiveControlsUi();
+        }
+      },
+      closeTopControls: () => {
+        if (activeTopMenu === 'controls') closeTopMenus();
+      }
+    };
+  }
+
   function reanalyzeActiveTab() {
+    if (activePluginControls && typeof activePluginControls.onRefresh === 'function') {
+      activePluginControls.onRefresh();
+      return;
+    }
     if (activeHubTab === 'words') runAnalysis();
     else if (activeHubTab === 'compare') runCompareAnalysis();
     else if (activeHubTab === 'xray') runXrayAnalysis();
@@ -470,6 +514,10 @@ export function openVisualStudioModal({
   }
 
   function getSecondaryBoxLabel() {
+    if (activePluginControls && typeof activePluginControls.getLabel === 'function') {
+      const customLbl = String(activePluginControls.getLabel() || '').trim();
+      if (customLbl) return customLbl;
+    }
     if (activeHubTab === 'words') {
       const modeTag = analysisMode === 'strong' ? 'Strong' : (viewMode === 'bars' ? 'Barras' : (viewMode === 'table' ? 'Tabela' : 'Nuvem'));
       if (scopeType === 'chapter') return `${getBookShortAbbr(selectedBook)} ${selectedChapter} • ${modeTag}`;
@@ -487,7 +535,7 @@ export function openVisualStudioModal({
     }
     if (activeHubTab === 'xray') {
       const testLbl = xrayTestament === 'all' ? '66 livros' : xrayTestament;
-      const metricLbl = xraySizeMetric === 'places' ? 'Locais' : 'Versículos';
+      const metricLbl = xraySizeMetric === 'chars' ? 'Caracteres' : (xraySizeMetric === 'places' ? 'Locais' : 'Versículos');
       return `${testLbl} • ${metricLbl}`;
     }
     if (activeHubTab === 'cooc') {
@@ -509,8 +557,11 @@ export function openVisualStudioModal({
   }
 
   function hasSecondaryDot() {
+    if (activePluginControls && typeof activePluginControls.hasDot === 'function') {
+      return Boolean(activePluginControls.hasDot());
+    }
     if (activeHubTab === 'words') return analysisMode === 'strong' || customExcluded.length > 0;
-    if (activeHubTab === 'xray') return xrayTestament !== 'all' || xrayGenre !== 'all' || xraySortBy !== 'canon';
+    if (activeHubTab === 'xray') return xrayTestament !== 'all' || xrayGenre !== 'all' || xraySortBy !== 'canon' || xraySizeMetric !== 'chars';
     if (activeHubTab === 'cooc') return coocSubMode === 'strong';
     if (activeHubTab === 'numq') return numqSubMode === 'questions';
     if (activeHubTab === 'arcs') return arcsFocusBook > 0;
@@ -581,6 +632,9 @@ export function openVisualStudioModal({
   }
 
   function buildControlsHtmlForActiveTab() {
+    if (activePluginControls && typeof activePluginControls.buildHtml === 'function') {
+      return activePluginControls.buildHtml();
+    }
     if (activeHubTab === 'words') return buildScopeControlsHtml();
     if (activeHubTab === 'compare') return buildCompareControlsHtml();
     if (activeHubTab === 'xray') return buildXrayControlsHtml();
@@ -589,11 +643,15 @@ export function openVisualStudioModal({
     if (activeHubTab === 'translations') return buildPassagePluginControlsHtml('Comparador de Traduções');
     if (activeHubTab === 'atlas') return buildPassagePluginControlsHtml('Atlas Estatístico');
     if (activeHubTab === 'arcs') return buildArcsControlsHtml();
-    return buildCuratedPluginControlsHtml(getVisualStudioToolMeta(activeHubTab));
+    return buildCuratedPluginControlsHtml(getResolvedToolMeta(activeHubTab));
   }
 
   function bindControlsForActiveTab(scopeRoot) {
     if (!scopeRoot) return;
+    if (activePluginControls && typeof activePluginControls.bind === 'function') {
+      activePluginControls.bind(scopeRoot);
+      return;
+    }
     if (activeHubTab === 'words') { bindControlsEvents(scopeRoot); return; }
     if (activeHubTab === 'compare') { bindCompareControlsEvents(scopeRoot); return; }
     if (activeHubTab === 'xray') { bindXrayControlsEvents(scopeRoot); return; }
@@ -706,12 +764,13 @@ export function openVisualStudioModal({
     closeTopMenus();
     activeTopMenu = 'controls';
     syncUnifiedTopbar();
-    const meta = getVisualStudioToolMeta(activeHubTab);
+    const meta = getResolvedToolMeta(activeHubTab);
+    const hasCustomRefresh = Boolean(activePluginControls && typeof activePluginControls.onRefresh === 'function');
     openVisualStudioControlsDropdown({
       hostEl: menuHostEl,
       toolLabel: meta.label,
       controlsHtml: buildControlsHtmlForActiveTab(),
-      showRefresh: !STATIC_CURATED_TABS.has(activeHubTab),
+      showRefresh: hasCustomRefresh || !STATIC_CURATED_TABS.has(activeHubTab),
       onBindControls: (slotEl) => bindControlsForActiveTab(slotEl),
       onRefresh: () => reanalyzeActiveTab(),
       onOpenHelp: () => openFeatureHelpPopup(`vs_${activeHubTab}`),
@@ -724,7 +783,7 @@ export function openVisualStudioModal({
 
   function syncUnifiedTopbar() {
     if (!docked || destroyed) return;
-    const toolMeta = getVisualStudioToolMeta(activeHubTab);
+    const toolMeta = getResolvedToolMeta(activeHubTab);
     setWorkspaceTopbarConfig('visual_studio', {
       primaryLabel: toolMeta.label,
       primaryTitle: 'Escolher ferramenta do Estúdio Visual',
@@ -887,7 +946,7 @@ export function openVisualStudioModal({
     }
     if (activeHubTab === 'xray') {
       const testDesc = xrayTestament === 'all' ? '66 livros' : (xrayTestament === 'AT' ? 'Antigo Testamento' : 'Novo Testamento');
-      subtitleEl.textContent = `Raio-X Canônico & Divisões Literárias • ${testDesc}`;
+      subtitleEl.textContent = `Literário & Divisões dos Livros • ${testDesc}`;
       return;
     }
 
@@ -1224,14 +1283,15 @@ export function openVisualStudioModal({
     }
   }
 
-  // ==================== BIBLIOTECA (RAIO-X CANÔNICO) ====================
+  // ==================== LITERÁRIO (RAIO-X CANÔNICO) ====================
 
   function buildXrayControlsHtml() {
     return `
       <section class="vs-card">
         <div class="vs-card-head">
-          <span class="vs-card-title">Bíblia como Biblioteca &amp; Divisões Literárias (66 Livros)</span>
+          <span class="vs-card-title">Literário &amp; Divisões dos Livros (66 Livros)</span>
           <div class="vs-seg-row">
+            <button type="button" class="vs-chip-btn${xraySizeMetric === 'chars' ? ' is-active' : ''}" data-xray-metric="chars">Caracteres</button>
             <button type="button" class="vs-chip-btn${xraySizeMetric === 'verses' ? ' is-active' : ''}" data-xray-metric="verses">Versículos</button>
             <button type="button" class="vs-chip-btn${xraySizeMetric === 'places' ? ' is-active' : ''}" data-xray-metric="places">Locais</button>
           </div>
@@ -1244,6 +1304,7 @@ export function openVisualStudioModal({
           </div>
           <select class="vs-select vs-select--compact" id="vs-xray-sel-sort">
             <option value="canon" ${xraySortBy === 'canon' ? 'selected' : ''}>Ordem Canônica</option>
+            <option value="chars" ${xraySortBy === 'chars' ? 'selected' : ''}>Mais Caracteres</option>
             <option value="verses" ${xraySortBy === 'verses' ? 'selected' : ''}>Mais Versículos</option>
             <option value="chapters" ${xraySortBy === 'chapters' ? 'selected' : ''}>Mais Capítulos</option>
             <option value="places" ${xraySortBy === 'places' ? 'selected' : ''}>Mais Locais</option>
@@ -1254,14 +1315,21 @@ export function openVisualStudioModal({
   }
 
   function buildXrayResultsHtml() {
-    if (xrayLoading) return '<section class="vs-progress-box"><div style="font-weight:700;">Montando Raio-X Canônico...</div></section>';
+    if (xrayLoading) return '<section class="vs-progress-box"><div style="font-weight:700;">Montando estante literária...</div></section>';
     if (xrayError) return `<section class="vs-card"><div style="color:#c62828;font-weight:700;">${escapeHtml(xrayError)}</div></section>`;
     if (!currentXrayData) return '';
     const selObj = xraySelectedBook ? (currentXrayData.allBooks || []).find((b) => b.book === xraySelectedBook) || null : null;
+    const metricHint = xraySizeMetric === 'chars' ? 'por caracteres' : (xraySizeMetric === 'places' ? 'por locais' : 'por versículos');
     return `
       ${buildXraySummaryCardsHtml(currentXrayData)}
-      <section class="vs-card"><div class="vs-card-title">Distribuição por Gênero Literário</div>${buildXrayGenreBarHtml(currentXrayData, { activeGenre: xrayGenre })}</section>
-      <section class="vs-card"><div class="vs-card-title">Estante Proporcional (${currentXrayData.books.length})</div>${buildXrayShelfHtml(currentXrayData, { selectedBook: xraySelectedBook, sizeMetric: xraySizeMetric })}</section>
+      <section class="vs-card"><div class="vs-card-title">Distribuição por Gênero Literário</div>${buildXrayGenreBarHtml(currentXrayData, { activeGenre: xrayGenre, sizeMetric: xraySizeMetric })}</section>
+      <section class="vs-card">
+        <div class="vs-card-head">
+          <span class="vs-card-title">Estante Proporcional (${currentXrayData.books.length})</span>
+          <span style="font-size:12.5px;color:var(--text-muted);">${metricHint}</span>
+        </div>
+        ${buildXrayShelfHtml(currentXrayData, { selectedBook: xraySelectedBook, sizeMetric: xraySizeMetric })}
+      </section>
       <div id="vs-xray-detail-slot">${selObj ? buildXrayBookDetailHtml(selObj) : ''}</div>`;
   }
 
@@ -1292,7 +1360,7 @@ export function openVisualStudioModal({
       runXrayAnalysis();
     });
     scopeRoot.querySelectorAll('[data-xray-metric]').forEach((btn) => btn.addEventListener('click', () => {
-      const m = btn.getAttribute('data-xray-metric') || 'verses';
+      const m = btn.getAttribute('data-xray-metric') || 'chars';
       if (m === xraySizeMetric) return;
       xraySizeMetric = m;
       persistStudioState();
@@ -1404,7 +1472,7 @@ export function openVisualStudioModal({
       xrayLoading = false; currentXrayData = data; renderXrayResultsOnly();
     } catch (err) {
       if (destroyed || seq !== xrayRunSeq) return;
-      xrayLoading = false; xrayError = err && err.message ? err.message : 'Erro ao montar Biblioteca.'; renderXrayResultsOnly();
+      xrayLoading = false; xrayError = err && err.message ? err.message : 'Erro ao montar estante literária.'; renderXrayResultsOnly();
     }
   }
 
@@ -1901,7 +1969,8 @@ export function openVisualStudioModal({
       activePluginCleanup = renderArcsTab(bodyEl, {
         initialBook: arcsFocusBook,
         initialChapter: arcsFocusChapter,
-        onNavigateVerse: navigateFromPlugin
+        onNavigateVerse: navigateFromPlugin,
+        ...createPluginTopControlsBridge('arcs')
       });
       applyPendingScrollIfAny();
       return;
@@ -1911,7 +1980,8 @@ export function openVisualStudioModal({
         selectedBiblePath,
         initialBook: selectedBook,
         initialChapter: selectedChapter,
-        onNavigateVerse: navigateFromPlugin
+        onNavigateVerse: navigateFromPlugin,
+        ...createPluginTopControlsBridge('translations')
       });
       applyPendingScrollIfAny();
       return;
@@ -1921,25 +1991,60 @@ export function openVisualStudioModal({
         selectedBiblePath,
         initialBook: selectedBook,
         initialChapter: selectedChapter,
-        onNavigateVerse: navigateFromPlugin
+        onNavigateVerse: navigateFromPlugin,
+        ...createPluginTopControlsBridge('atlas')
       });
       applyPendingScrollIfAny();
       return;
     }
     if (activeHubTab === 'prophecies') {
-      activePluginCleanup = renderPropheciesTab(bodyEl, { onNavigateVerse: navigateFromPlugin });
+      activePluginCleanup = renderPropheciesTab(bodyEl, {
+        onNavigateVerse: navigateFromPlugin,
+        ...createPluginTopControlsBridge('prophecies')
+      });
       applyPendingScrollIfAny();
       return;
     }
     if (activeHubTab === 'feasts') {
-      activePluginCleanup = renderFeastsTab(bodyEl, { onNavigateVerse: navigateFromPlugin });
+      activePluginCleanup = renderFeastsTab(bodyEl, {
+        onNavigateVerse: navigateFromPlugin,
+        ...createPluginTopControlsBridge('feasts')
+      });
       applyPendingScrollIfAny();
       return;
     }
-    if (activeHubTab === 'converter') { renderConverterTab(bodyEl, { onNavigateVerse: navigateFromPlugin }); applyPendingScrollIfAny(); return; }
-    if (activeHubTab === 'harmony') { renderHarmonyTab(bodyEl, { onNavigateVerse: navigateFromPlugin }); applyPendingScrollIfAny(); return; }
-    if (activeHubTab === 'parables') { renderParablesTab(bodyEl, { onNavigateVerse: navigateFromPlugin }); applyPendingScrollIfAny(); return; }
-    if (activeHubTab === 'miracles') { renderMiraclesTab(bodyEl, { onNavigateVerse: navigateFromPlugin }); applyPendingScrollIfAny(); return; }
+    if (activeHubTab === 'converter') {
+      activePluginCleanup = renderConverterTab(bodyEl, {
+        onNavigateVerse: navigateFromPlugin,
+        ...createPluginTopControlsBridge('converter')
+      }) || null;
+      applyPendingScrollIfAny();
+      return;
+    }
+    if (activeHubTab === 'harmony') {
+      activePluginCleanup = renderHarmonyTab(bodyEl, {
+        onNavigateVerse: navigateFromPlugin,
+        ...createPluginTopControlsBridge('harmony')
+      }) || null;
+      applyPendingScrollIfAny();
+      return;
+    }
+    if (activeHubTab === 'parables') {
+      activePluginCleanup = renderParablesTab(bodyEl, {
+        onNavigateVerse: navigateFromPlugin,
+        ...createPluginTopControlsBridge('parables')
+      }) || null;
+      applyPendingScrollIfAny();
+      return;
+    }
+    if (activeHubTab === 'miracles') {
+      activePluginCleanup = renderMiraclesTab(bodyEl, {
+        onNavigateVerse: navigateFromPlugin,
+        ...createPluginTopControlsBridge('miracles')
+      }) || null;
+      applyPendingScrollIfAny();
+      return;
+    }
 
     if (activeHubTab === 'compare') {
       bodyEl.innerHTML = `${docked ? '' : buildCompareControlsHtml()}<div id="vs-cmp-results-slot" style="display:flex;flex-direction:column;gap:12px;">${buildCompareResultsHtml()}</div>`;
