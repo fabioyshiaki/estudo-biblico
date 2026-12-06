@@ -1,12 +1,12 @@
 /**
- * Mesa de Trabalho Exegética Remodelada (Exegese v3.2 — Barra Superior Unificada).
- * - Quando encaixada (`docked: true`), oculta o cabeçalho interno duplicado e utiliza as
- *   2 caixas oficiais da barra superior (`workspace-topbar-bridge.js`):
+ * Mesa de Trabalho Exegética (Exegese v3.3 — Barra Superior Unificada 2 Caixas Exatas).
+ * - Quando encaixada (`docked: true`), utiliza EXCLUSIVAMENTE as 2 caixas oficiais da barra
+ *   superior (sem botões extras laterais), ficando com exatamente o mesmo tamanho e alinhamento
+ *   de Bíblia, Comentário e Dicionário:
  *   • Caixa 1: seletor dos 4 recursos isolados (Bíblia, Comentário, Dicionário, Biblioteca)
- *   • Caixa 2: controle da mesa (1/2 Painéis, 2º painel e Notas & Marcações)
- *   • Botão compacto (⋮): menu de Catálogo & Etiquetas (Bíblias, Comentários, Dicionários) e Ajuda
- * - Mantém todas as 4 réplicas 100% isoladas das telas padrão e dos arquivos originais,
- *   com seletor tátil próprio (sem caixa Android), 4 camadas simultâneas e Notas Multi-Âncora.
+ *   • Caixa 2: menu unificado com Disposição (1/2 Painéis + 2º Painel), Notas & Marcações,
+ *     Catálogo & Etiquetas (Bíblias, Comentários, Dicionários) e Ajuda da Exegese
+ * - Mantém as 4 réplicas 100% isoladas das telas padrão e dos arquivos originais.
  */
 
 import { store } from '../core/store.js';
@@ -111,11 +111,11 @@ function persistExegesisState(payload) {
   }
 }
 
-function ensureExegesisV32LayoutStyles() {
+function ensureExegesisV33LayoutStyles() {
   if (typeof document === 'undefined') return;
-  if (document.getElementById('exg-v32-layout-styles')) return;
+  if (document.getElementById('exg-v33-layout-styles')) return;
   const st = document.createElement('style');
-  st.id = 'exg-v32-layout-styles';
+  st.id = 'exg-v33-layout-styles';
   st.textContent = `
     #exegesis-overlay .exg-header.hidden {
       display: none !important;
@@ -193,8 +193,8 @@ function ensureExegesisV32LayoutStyles() {
       position: fixed;
       top: 60px;
       z-index: 1540;
-      width: min(296px, calc(100vw - 20px));
-      max-height: min(78vh, 520px);
+      width: min(312px, calc(100vw - 20px));
+      max-height: min(80vh, 560px);
       overflow-y: auto;
       border-radius: var(--v3-radius-card, 10px);
       border: 1px solid var(--border, rgba(31, 35, 40, 0.18));
@@ -219,7 +219,7 @@ function ensureExegesisV32LayoutStyles() {
     }
     .exg-menu-item {
       width: 100%;
-      min-height: 42px;
+      min-height: 41px;
       padding: 8px 14px;
       border: 0;
       background: transparent;
@@ -275,7 +275,7 @@ export function ensureExegesisStyles() {
     link.href = 'css/exegesis.css';
     document.head.appendChild(link);
   }
-  ensureExegesisV32LayoutStyles();
+  ensureExegesisV33LayoutStyles();
 }
 
 export function closeExegesisModal() {
@@ -338,7 +338,7 @@ export function openExegesisModal({
   let notesCtrl = null;
   let markupCtrl = null;
   let verseNotesPopup = null;
-  let activeDropdown = ''; // '' | 'resource' | 'workspace' | 'more'
+  let activeDropdown = ''; // '' | 'resource' | 'workspace'
 
   const toast = (msg) => eventBus.emit(EVENTS.TOAST, msg);
 
@@ -389,7 +389,7 @@ export function openExegesisModal({
       <div class="exg-header-right">
         <button type="button" class="vs-chip-btn" id="exg-btn-split" title="Alternar entre 1 painel ou 2 painéis simultâneos">2 Painéis</button>
         <button type="button" class="vs-chip-btn" id="exg-btn-notes" title="Abrir Notas Multi-Âncora e Marcações da Exegese">Notas</button>
-        <button type="button" class="vs-chip-btn exg-more-btn" id="exg-btn-menu" title="Menu da Exegese (Catálogo, Etiquetas e Opções)" aria-label="Menu da Exegese">
+        <button type="button" class="vs-chip-btn exg-more-btn" id="exg-btn-menu" title="Opções da Exegese (Catálogo, Etiquetas e Ajuda)" aria-label="Opções da Exegese">
           ${renderUiIcon('more', { size: 18 })}
         </button>
       </div>
@@ -451,7 +451,8 @@ export function openExegesisModal({
 
   function getSecondaryBoxLabel() {
     if (exgState.catalogOpen) {
-      return 'Voltar à Mesa Exegética';
+      const catNames = { bibles: 'Bíblias', commentaries: 'Comentários', dictionaries: 'Dicionários' };
+      return `Catálogo: ${catNames[exgState.catalogTab] || 'Bíblias'}`;
     }
     const modeLbl = exgState.splitEnabled
       ? `2 Painéis (+${getResourceLabel(exgState.secondaryResource)})`
@@ -474,28 +475,11 @@ export function openExegesisModal({
       onPrimaryClick: toggleResourceDropdown,
       showPrevNext: false,
       secondaryLabel: getSecondaryBoxLabel(),
-      secondaryTitle: exgState.catalogOpen
-        ? 'Fechar o Catálogo e voltar para a Mesa Exegética'
-        : 'Alternar 1/2 Painéis, trocar segundo painel ou abrir Notas & Marcações',
+      secondaryTitle: 'Painéis, Notas, Catálogo de Etiquetas (Transliteração) e Ajuda da Exegese',
       secondaryActive: activeDropdown === 'workspace' || exgState.catalogOpen,
-      secondaryHasDot: !exgState.catalogOpen && (exgState.splitEnabled || exgState.notesOpen),
-      onSecondaryClick: () => {
-        if (exgState.catalogOpen) {
-          closeDropdowns();
-          setCatalogOpen(false);
-        } else {
-          toggleWorkspaceDropdown();
-        }
-      },
-      extraButtons: [
-        {
-          id: 'ws-exg-btn-more',
-          title: 'Menu da Exegese (Catálogo & Etiquetas, Transliteração e Ajuda)',
-          active: activeDropdown === 'more' || exgState.catalogOpen,
-          iconHtml: renderUiIcon('more', { size: 18 }),
-          onClick: toggleMoreMenu
-        }
-      ]
+      secondaryHasDot: exgState.splitEnabled || exgState.notesOpen || exgState.catalogOpen,
+      onSecondaryClick: toggleWorkspaceDropdown,
+      extraButtons: []
     });
   }
 
@@ -567,21 +551,34 @@ export function openExegesisModal({
     else openResourceDropdown();
   }
 
-  // Dropdown 2 — Caixa 2: Layout (1/2 Painéis), Segundo Painel e Notas & Marcações
+  // Dropdown 2 — Caixa 2 (UNIFICADA): Mesa (1/2 Painéis) + Notas + Catálogo & Etiquetas + Ajuda
   function openWorkspaceDropdown() {
     if (!menuHostEl) return;
     activeDropdown = 'workspace';
+    btnMenu?.classList.add('is-active');
     syncUnifiedTopbar();
 
     const topPx = getMenuAnchorTop();
     const secRect = document.getElementById('btn-ws-top-secondary')?.getBoundingClientRect();
     const leftStyle = secRect && window.innerWidth > 540
-      ? `left:${Math.max(8, Math.min(window.innerWidth - 310, Math.round(secRect.left)))}px;`
+      ? `left:${Math.max(8, Math.min(window.innerWidth - 324, Math.round(secRect.left)))}px;`
       : 'right:10px;';
+
+    const bCount = store.getBibles().length;
+    const cCount = store.getCommentaries().length;
+    const dCount = store.getDictionaries().length;
 
     menuHostEl.innerHTML = `
       <div class="exg-menu-backdrop" id="exg-menu-bg"></div>
       <div class="exg-menu-panel" style="top:${topPx}px;${leftStyle}">
+        ${exgState.catalogOpen ? `
+          <button type="button" class="exg-menu-item is-active" id="exg-ws-back-mesa">
+            <span>&lsaquo; Voltar à Mesa Exegética</span>
+            <span class="exg-menu-badge">${escapeHtml(getResourceLabel(exgState.activeResource))}</span>
+          </button>
+          <div class="exg-menu-sep"></div>
+        ` : ''}
+
         <div class="exg-menu-sec">Disposição da Mesa</div>
         <button type="button" class="exg-menu-item${!exgState.splitEnabled ? ' is-active' : ''}" id="exg-ws-1pane">
           <span>1 Painel (Tela cheia)</span>
@@ -593,8 +590,7 @@ export function openExegesisModal({
         </button>
 
         ${exgState.splitEnabled ? `
-          <div class="exg-menu-sep"></div>
-          <div class="exg-menu-sec">Segundo Painel</div>
+          <div class="exg-menu-sec" style="padding-top:4px;">Segundo Painel</div>
           <div class="exg-menu-chips">
             ${RESOURCE_TABS.filter((t) => t.id !== exgState.activeResource).map((t) => `
               <button type="button" class="vs-chip-btn${exgState.secondaryResource === t.id ? ' is-active' : ''}" data-exg-pick-sec="${t.id}">
@@ -610,56 +606,8 @@ export function openExegesisModal({
           <span>Painel Notas &amp; Marcações</span>
           <span class="exg-menu-badge">${exgState.notesOpen ? 'Aberto' : 'Abrir'}</span>
         </button>
-      </div>
-    `;
 
-    menuHostEl.querySelector('#exg-menu-bg')?.addEventListener('click', closeDropdowns);
-    menuHostEl.querySelector('#exg-ws-1pane')?.addEventListener('click', () => {
-      closeDropdowns();
-      setSplitEnabled(false);
-    });
-    menuHostEl.querySelector('#exg-ws-2panes')?.addEventListener('click', () => {
-      closeDropdowns();
-      setSplitEnabled(true);
-    });
-    menuHostEl.querySelectorAll('[data-exg-pick-sec]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const nextSec = btn.getAttribute('data-exg-pick-sec') || 'commentary';
-        closeDropdowns();
-        if (nextSec !== exgState.secondaryResource) {
-          exgState.secondaryResource = nextSec;
-          saveMem();
-          renderTopTabs();
-          mountSecondaryReplica();
-        }
-      });
-    });
-    menuHostEl.querySelector('#exg-ws-notes')?.addEventListener('click', () => {
-      closeDropdowns();
-      setNotesOpen(!exgState.notesOpen);
-    });
-  }
-
-  function toggleWorkspaceDropdown() {
-    if (activeDropdown === 'workspace') closeDropdowns();
-    else openWorkspaceDropdown();
-  }
-
-  // Dropdown 3 — Botão ⋮: Catálogo & Etiquetas + Opções + Ajuda
-  function openMoreMenu() {
-    if (!menuHostEl) return;
-    activeDropdown = 'more';
-    btnMenu?.classList.add('is-active');
-    syncUnifiedTopbar();
-
-    const topPx = getMenuAnchorTop();
-    const bCount = store.getBibles().length;
-    const cCount = store.getCommentaries().length;
-    const dCount = store.getDictionaries().length;
-
-    menuHostEl.innerHTML = `
-      <div class="exg-menu-backdrop" id="exg-menu-bg"></div>
-      <div class="exg-menu-panel" style="top:${topPx}px;right:10px;">
+        <div class="exg-menu-sep"></div>
         <div class="exg-menu-sec">Catálogo &amp; Etiquetas</div>
         <button type="button" class="exg-menu-item${exgState.catalogOpen && exgState.catalogTab === 'bibles' ? ' is-active' : ''}" data-exg-menu-cat="bibles">
           <span>Bíblias (Transliteração e recursos)</span>
@@ -675,17 +623,6 @@ export function openExegesisModal({
         </button>
 
         <div class="exg-menu-sep"></div>
-        <div class="exg-menu-sec">Mesa Exegética</div>
-        <button type="button" class="exg-menu-item${exgState.splitEnabled ? ' is-active' : ''}" id="exg-menu-split">
-          <span>Modo 2 Painéis</span>
-          <span class="exg-menu-badge">${exgState.splitEnabled ? '&#10003;' : ''}</span>
-        </button>
-        <button type="button" class="exg-menu-item${exgState.notesOpen ? ' is-active' : ''}" id="exg-menu-notes">
-          <span>Painel Notas &amp; Marcações</span>
-          <span class="exg-menu-badge">${exgState.notesOpen ? '&#10003;' : ''}</span>
-        </button>
-
-        <div class="exg-menu-sep"></div>
         <div class="exg-menu-sec">Informações</div>
         <button type="button" class="exg-menu-item" id="exg-menu-help">
           <span>Ajuda da Exegese</span>
@@ -695,6 +632,43 @@ export function openExegesisModal({
     `;
 
     menuHostEl.querySelector('#exg-menu-bg')?.addEventListener('click', closeDropdowns);
+
+    menuHostEl.querySelector('#exg-ws-back-mesa')?.addEventListener('click', () => {
+      closeDropdowns();
+      setCatalogOpen(false);
+    });
+
+    menuHostEl.querySelector('#exg-ws-1pane')?.addEventListener('click', () => {
+      closeDropdowns();
+      if (exgState.catalogOpen) setCatalogOpen(false);
+      setSplitEnabled(false);
+    });
+
+    menuHostEl.querySelector('#exg-ws-2panes')?.addEventListener('click', () => {
+      closeDropdowns();
+      if (exgState.catalogOpen) setCatalogOpen(false);
+      setSplitEnabled(true);
+    });
+
+    menuHostEl.querySelectorAll('[data-exg-pick-sec]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextSec = btn.getAttribute('data-exg-pick-sec') || 'commentary';
+        closeDropdowns();
+        if (exgState.catalogOpen) setCatalogOpen(false);
+        if (nextSec !== exgState.secondaryResource) {
+          exgState.secondaryResource = nextSec;
+          saveMem();
+          renderTopTabs();
+          mountSecondaryReplica();
+        }
+      });
+    });
+
+    menuHostEl.querySelector('#exg-ws-notes')?.addEventListener('click', () => {
+      closeDropdowns();
+      if (exgState.catalogOpen) setCatalogOpen(false);
+      setNotesOpen(!exgState.notesOpen);
+    });
 
     menuHostEl.querySelectorAll('[data-exg-menu-cat]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -706,25 +680,15 @@ export function openExegesisModal({
       });
     });
 
-    menuHostEl.querySelector('#exg-menu-split')?.addEventListener('click', () => {
-      closeDropdowns();
-      setSplitEnabled(!exgState.splitEnabled);
-    });
-
-    menuHostEl.querySelector('#exg-menu-notes')?.addEventListener('click', () => {
-      closeDropdowns();
-      setNotesOpen(!exgState.notesOpen);
-    });
-
     menuHostEl.querySelector('#exg-menu-help')?.addEventListener('click', () => {
       closeDropdowns();
       openFeatureHelpPopup('exegesis_catalog');
     });
   }
 
-  function toggleMoreMenu() {
-    if (activeDropdown === 'more') closeDropdowns();
-    else openMoreMenu();
+  function toggleWorkspaceDropdown() {
+    if (activeDropdown === 'workspace') closeDropdowns();
+    else openWorkspaceDropdown();
   }
 
   function updateSubtitle() {
@@ -749,7 +713,7 @@ export function openExegesisModal({
 
     btnSplit?.classList.toggle('is-active', exgState.splitEnabled);
     btnNotes?.classList.toggle('is-active', exgState.notesOpen);
-    btnMenu?.classList.toggle('is-active', activeDropdown === 'more' || exgState.catalogOpen);
+    btnMenu?.classList.toggle('is-active', activeDropdown === 'workspace' || exgState.catalogOpen);
     updateSubtitle();
     syncUnifiedTopbar();
   }
@@ -1180,6 +1144,7 @@ export function openExegesisModal({
         onTabChange: (nextTab) => {
           exgState.catalogTab = nextTab;
           saveMem();
+          syncUnifiedTopbar();
         },
         onOpenBible: (biblePath) => {
           if (!biblePath) return;
@@ -1308,7 +1273,7 @@ export function openExegesisModal({
     setNotesOpen(!exgState.notesOpen);
   });
   btnMenu?.addEventListener('click', () => {
-    toggleMoreMenu();
+    toggleWorkspaceDropdown();
   });
   overlay.querySelector('#exg-cat-layer-close')?.addEventListener('click', () => setCatalogOpen(false));
 
