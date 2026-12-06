@@ -7,6 +7,10 @@ import {
   patchWorkspaceState
 } from '../core/workspace-state.js';
 import {
+  setWorkspaceTopbarConfig,
+  clearWorkspaceTopbarOwner
+} from '../core/workspace-topbar-bridge.js';
+import {
   searchBibleModule,
   searchAcrossBibles
 } from '../formats/bible-search.js';
@@ -40,6 +44,14 @@ import {
   buildKindTabsHtml,
   buildUnifiedFiltersHtml
 } from './unified-search-config.js';
+import {
+  getUnifiedSearchKindMeta,
+  ensureUnifiedSearchTopbarStyles,
+  closeUnifiedSearchDropdown,
+  openUnifiedSearchKindDropdown,
+  openUnifiedSearchFiltersDropdown,
+  updateUnifiedSearchFiltersSlot
+} from './unified-search-topbar.js';
 import { renderUiIcon } from './ui-icons.js';
 
 const RENDER_CHUNK = 80;
@@ -161,6 +173,7 @@ export function openUnifiedSearchModal({
 } = {}) {
   closeUnifiedSearchModal();
   closeModal();
+  ensureUnifiedSearchTopbarStyles();
 
   const root = document.getElementById('modal-root');
   if (!root) return;
@@ -239,6 +252,7 @@ export function openUnifiedSearchModal({
   let opts = initialLoaded.opts;
   let filtersCollapsed = initialLoaded.filtersCollapsed;
   let auxDrawerMode = ''; // '' | 'refine' | 'menu'
+  let activeTopMenu = ''; // '' | 'kind' | 'filters'
   let historyOpen = false;
   let searchResult = initialLoaded.searchResult;
   let groupMode = initialLoaded.groupMode;
@@ -263,6 +277,16 @@ export function openUnifiedSearchModal({
     }
   }
 
+  function getTopMenuHost() {
+    return document.getElementById('us-menu-host');
+  }
+
+  function closeTopMenus() {
+    activeTopMenu = '';
+    closeUnifiedSearchDropdown(getTopMenuHost());
+    syncUnifiedTopbar();
+  }
+
   let keyHandler = null;
   let outsideClickHandler = null;
 
@@ -270,6 +294,8 @@ export function openUnifiedSearchModal({
     if (closed) return;
     closed = true;
     abortOngoing();
+    closeUnifiedSearchDropdown(getTopMenuHost());
+    if (docked) clearWorkspaceTopbarOwner('search');
     persistSessionSnapshot();
     if (keyHandler) {
       window.removeEventListener('keydown', keyHandler);
@@ -290,7 +316,9 @@ export function openUnifiedSearchModal({
 
   keyHandler = (ev) => {
     if (ev.key === 'Escape') {
-      if (historyOpen) {
+      if (activeTopMenu) {
+        closeTopMenus();
+      } else if (historyOpen) {
         historyOpen = false;
         renderHistoryDropdown();
       } else if (auxDrawerMode) {
@@ -338,6 +366,142 @@ export function openUnifiedSearchModal({
 
   function isMultiModuleTarget() {
     return targetVal === ALL_MODULES_VALUE || targetVal === FAV_MODULES_VALUE;
+  }
+
+  function buildCurrentFiltersHtml() {
+    return buildUnifiedFiltersHtml({
+      kind: activeKind,
+      modules: getKindModules(),
+      targetVal,
+      opts
+    });
+  }
+
+  function getSecondaryBoxLabel() {
+    const meta = SEARCH_KIND_META[activeKind];
+    const tags = getActiveFilterSummaryTags(activeKind, opts);
+    let targetShort = '';
+    if (targetVal === ALL_MODULES_VALUE) {
+      targetShort = activeKind === 'bible'
+        ? 'Todas Bíblias'
+        : (activeKind === 'commentary' ? 'Todos Com.' : 'Todos Dic.');
+    } else if (targetVal === FAV_MODULES_VALUE) {
+      targetShort = 'Favoritos ★';
+    } else {
+      targetShort = getPreferredLabelForModule(getSelectedModuleObj(), meta.singular);
+    }
+    const prefix = tags.length > 0 ? `Filtros (${tags.length})` : 'Filtros';
+    return targetShort ? `${prefix} • ${targetShort}` : prefix;
+  }
+
+  function clearCurrentResults() {
+    searchResult = null;
+    selectedGroupVal = '';
+    refineQuery = '';
+    focusedIdx = -1;
+    selectionMode = false;
+    checkedKeys.clear();
+    sessionByKind[activeKind] = createEmptySession();
+    persistSessionSnapshot();
+    auxDrawerMode = '';
+    renderAuxDrawer();
+    renderGroupBar();
+    renderResults({ resetList: true });
+    syncUnifiedTopbar();
+  }
+
+  function resetCurrentFilters() {
+    opts = syncScopeBooks(getDefaultOptionsForKind(activeKind), curAppState.book);
+    saveUnifiedSearchOptions(activeKind, opts);
+    auxDrawerMode = '';
+    renderFiltersPanel();
+    renderAuxDrawer();
+    if (!searchResult) renderResults({ resetList: true });
+  }
+
+  function openKindDropdown() {
+    closeTopMenus();
+    activeTopMenu = 'kind';
+    syncUnifiedTopbar();
+
+    openUnifiedSearchKindDropdown({
+      hostEl: getTopMenuHost(),
+      activeKind,
+      counts: {
+        bible: getModulesForKind('bible').length,
+        commentary: getModulesForKind('commentary').length,
+        dictionary: getModulesForKind('dictionary').length
+      },
+      onSelectKind: (nextKind) => {
+        switchKind(nextKind);
+      },
+      onClose: () => {
+        activeTopMenu = '';
+        syncUnifiedTopbar();
+      }
+    });
+  }
+
+  function toggleKindDropdown() {
+    if (activeTopMenu === 'kind') closeTopMenus();
+    else openKindDropdown();
+  }
+
+  function openFiltersDropdown() {
+    closeTopMenus();
+    activeTopMenu = 'filters';
+    syncUnifiedTopbar();
+
+    openUnifiedSearchFiltersDropdown({
+      hostEl: getTopMenuHost(),
+      activeKind,
+      filtersHtml: buildCurrentFiltersHtml(),
+      hasQuery: Boolean(String(queryText || '').trim()),
+      hasResults: Boolean(searchResult),
+      onBindFilters: (slotEl) => bindFilterEvents(slotEl),
+      onRunSearch: () => runSearch(),
+      onResetFilters: () => resetCurrentFilters(),
+      onClearResults: () => clearCurrentResults(),
+      onOpenSources: () => {
+        const currentKind = activeKind;
+        cleanupAndClose();
+        if (typeof onOpenSources === 'function') onOpenSources(currentKind);
+      },
+      onOpenLogs: () => {
+        cleanupAndClose();
+        if (typeof onOpenLogs === 'function') onOpenLogs();
+      },
+      onClose: () => {
+        activeTopMenu = '';
+        syncUnifiedTopbar();
+      }
+    });
+  }
+
+  function toggleFiltersDropdown() {
+    if (activeTopMenu === 'filters') closeTopMenus();
+    else openFiltersDropdown();
+  }
+
+  function syncUnifiedTopbar() {
+    if (!docked || closed) return;
+    const kindMeta = getUnifiedSearchKindMeta(activeKind);
+    const tags = getActiveFilterSummaryTags(activeKind, opts);
+
+    setWorkspaceTopbarConfig('search', {
+      primaryLabel: kindMeta.label,
+      primaryTitle: 'Escolher onde pesquisar (Bíblia, Comentário ou Dicionário)',
+      primaryHasCaret: true,
+      primaryActive: activeTopMenu === 'kind',
+      onPrimaryClick: toggleKindDropdown,
+      showPrevNext: false,
+      secondaryLabel: getSecondaryBoxLabel(),
+      secondaryTitle: `Filtros de pesquisa em ${kindMeta.label}`,
+      secondaryActive: activeTopMenu === 'filters',
+      secondaryHasDot: tags.length > 0 || isMultiModuleTarget(),
+      onSecondaryClick: toggleFiltersDropdown,
+      extraButtons: []
+    });
   }
 
   function persistSessionSnapshot() {
@@ -509,6 +673,7 @@ export function openUnifiedSearchModal({
     if (qInput) queryText = qInput.value || '';
 
     abortOngoing();
+    closeTopMenus();
     isSearching = false;
     errorText = '';
     statusText = '';
@@ -544,6 +709,7 @@ export function openUnifiedSearchModal({
     renderAuxDrawer();
     renderGroupBar();
     renderResults({ resetList: true });
+    syncUnifiedTopbar();
 
     const scrollEl = document.getElementById('ms-results-scroll');
     if (scrollEl) scrollEl.scrollTop = pendingRestoreScroll;
@@ -575,7 +741,7 @@ export function openUnifiedSearchModal({
 
   function renderKindTabs() {
     const tabsEl = document.getElementById('ms-kind-tabs');
-    if (!tabsEl) return;
+    if (!tabsEl || docked) return;
     tabsEl.innerHTML = buildKindTabsHtml(activeKind);
     tabsEl.querySelectorAll('[data-ms-kind]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -597,7 +763,8 @@ export function openUnifiedSearchModal({
 
     if (!bar) return;
 
-    if (!filtersCollapsed || !tags.length) {
+    const shouldShowBar = (docked || filtersCollapsed) && tags.length > 0;
+    if (!shouldShowBar) {
       bar.classList.add('hidden');
       bar.innerHTML = '';
       return;
@@ -610,6 +777,10 @@ export function openUnifiedSearchModal({
 
     bar.querySelectorAll('[data-ms-expand-filters]').forEach((btn) => {
       btn.addEventListener('click', () => {
+        if (docked) {
+          openFiltersDropdown();
+          return;
+        }
         filtersCollapsed = false;
         persistSessionSnapshot();
         renderFiltersPanel();
@@ -627,6 +798,24 @@ export function openUnifiedSearchModal({
     if (titleEl) {
       titleEl.textContent = getHeaderTitleForSearch(activeKind, targetVal, mods, getKindActiveModule());
     }
+
+    if (docked) {
+      if (panel) {
+        panel.classList.add('hidden');
+        panel.innerHTML = '';
+      }
+      if (activeTopMenu === 'filters') {
+        updateUnifiedSearchFiltersSlot(
+          getTopMenuHost(),
+          buildCurrentFiltersHtml(),
+          (slotEl) => bindFilterEvents(slotEl)
+        );
+      }
+      renderActiveSummaryBar();
+      syncUnifiedTopbar();
+      return;
+    }
+
     if (collapseBtn) {
       collapseBtn.classList.toggle('is-active', !filtersCollapsed);
       collapseBtn.setAttribute('aria-expanded', String(!filtersCollapsed));
@@ -634,12 +823,7 @@ export function openUnifiedSearchModal({
     if (!panel) return;
 
     panel.classList.toggle('hidden', filtersCollapsed);
-    panel.innerHTML = buildUnifiedFiltersHtml({
-      kind: activeKind,
-      modules: mods,
-      targetVal,
-      opts
-    });
+    panel.innerHTML = buildCurrentFiltersHtml();
 
     bindFilterEvents(panel);
     renderActiveSummaryBar();
@@ -710,26 +894,10 @@ export function openUnifiedSearchModal({
         </div>
       `;
       drawer.querySelector('#ms-menu-reset')?.addEventListener('click', () => {
-        opts = syncScopeBooks(getDefaultOptionsForKind(activeKind), curAppState.book);
-        saveUnifiedSearchOptions(activeKind, opts);
-        auxDrawerMode = '';
-        renderFiltersPanel();
-        renderAuxDrawer();
-        if (!searchResult) renderResults({ resetList: true });
+        resetCurrentFilters();
       });
       drawer.querySelector('#ms-menu-clear-res')?.addEventListener('click', () => {
-        searchResult = null;
-        selectedGroupVal = '';
-        refineQuery = '';
-        focusedIdx = -1;
-        selectionMode = false;
-        checkedKeys.clear();
-        sessionByKind[activeKind] = createEmptySession();
-        persistSessionSnapshot();
-        auxDrawerMode = '';
-        renderAuxDrawer();
-        renderGroupBar();
-        renderResults({ resetList: true });
+        clearCurrentResults();
       });
       drawer.querySelector('#ms-menu-sources')?.addEventListener('click', () => {
         const currentKind = activeKind;
@@ -1255,10 +1423,13 @@ export function openUnifiedSearchModal({
       renderFiltersPanel();
     } else {
       renderActiveSummaryBar();
+      syncUnifiedTopbar();
     }
   }
 
   function bindFilterEvents(panel) {
+    if (!panel) return;
+
     panel.querySelector('#ms-sel-module')?.addEventListener('change', (ev) => {
       targetVal = ev.target.value;
       const titleEl = document.getElementById('ms-header-title');
@@ -1266,6 +1437,7 @@ export function openUnifiedSearchModal({
         titleEl.textContent = getHeaderTitleForSearch(activeKind, targetVal, getKindModules(), getKindActiveModule());
       }
       persistSessionSnapshot();
+      syncUnifiedTopbar();
     });
 
     panel.querySelector('#ms-sel-scope')?.addEventListener('change', (ev) => {
@@ -1333,7 +1505,7 @@ export function openUnifiedSearchModal({
 
     root.innerHTML = `
       <div class="ms-search-backdrop" id="ms-search-backdrop" role="dialog" aria-modal="${docked ? 'false' : 'true'}" aria-label="Pesquisa Unificada" data-bref-skip="1">
-        <header class="ms-search-header">
+        <header class="ms-search-header${docked ? ' hidden' : ''}">
           <div class="ms-header-left">
             <button type="button" class="ms-header-btn" id="ms-btn-close" aria-label="Fechar pesquisa" title="Voltar">
               ${renderUiIcon('chevronLeft', { size: 18 })}
@@ -1347,7 +1519,7 @@ export function openUnifiedSearchModal({
           </div>
         </header>
 
-        <div class="ms-kind-tabs" id="ms-kind-tabs" role="tablist" aria-label="Escolher onde pesquisar"></div>
+        <div class="ms-kind-tabs${docked ? ' hidden' : ''}" id="ms-kind-tabs" role="tablist" aria-label="Escolher onde pesquisar"></div>
 
         <form class="ms-query-bar" id="ms-query-form">
           <div class="ms-input-wrap" id="ms-input-wrap">
@@ -1365,7 +1537,7 @@ export function openUnifiedSearchModal({
             <div class="ms-history-dropdown hidden" id="ms-history-dropdown" role="listbox" aria-label="Histórico de pesquisas"></div>
           </div>
           <div class="ms-query-actions">
-            <button type="button" class="ms-filter-toggle-btn${!filtersCollapsed ? ' is-active' : ''}" id="ms-btn-collapse" aria-label="Mostrar ou ocultar filtros">
+            <button type="button" class="ms-filter-toggle-btn${!filtersCollapsed ? ' is-active' : ''}${docked ? ' hidden' : ''}" id="ms-btn-collapse" aria-label="Mostrar ou ocultar filtros">
               ${renderUiIcon('settings', { size: 15 })}
               <span>Filtros</span>
               <span class="ms-filter-count-dot hidden" id="ms-filter-count-dot">0</span>
@@ -1378,7 +1550,7 @@ export function openUnifiedSearchModal({
         </form>
 
         <div class="ms-active-summary-bar hidden" id="ms-active-summary-bar"></div>
-        <section class="ms-filters-panel${filtersCollapsed ? ' hidden' : ''}" id="ms-filters-panel"></section>
+        <section class="ms-filters-panel${(docked || filtersCollapsed) ? ' hidden' : ''}" id="ms-filters-panel"></section>
         <section class="ms-aux-drawer hidden" id="ms-aux-drawer"></section>
         <div class="ms-book-bar hidden" id="ms-book-bar"></div>
 
@@ -1387,6 +1559,7 @@ export function openUnifiedSearchModal({
         </main>
 
         <footer class="ms-selection-bar hidden" id="ms-selection-bar"></footer>
+        <div id="us-menu-host" data-bref-skip="1" data-ai-no-translate="1"></div>
       </div>
     `;
 
@@ -1450,6 +1623,7 @@ export function openUnifiedSearchModal({
       renderHistoryDropdown();
       auxDrawerMode = '';
       renderAuxDrawer();
+      closeTopMenus();
       runSearch();
     });
 
@@ -1670,6 +1844,7 @@ export function openUnifiedSearchModal({
   renderAuxDrawer();
   renderGroupBar();
   renderResults({ resetList: true });
+  syncUnifiedTopbar();
   persistSessionSnapshot();
 
   if (autoRun && queryText.trim()) {
@@ -1685,3 +1860,5 @@ export function openUnifiedSearchModal({
 
 // Alias mantido para compatibilidade direta com importações existentes
 export const openBibleSearchModal = openUnifiedSearchModal;
+
+// FIM bible-search-modal.js
