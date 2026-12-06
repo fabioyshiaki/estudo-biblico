@@ -14,6 +14,7 @@ import {
   updateLibraryPrefs,
   buildGroupTree,
   splitGroupBreadcrumbs,
+  formatLibraryPubYear,
   getLibrarySummary,
   getLibraryFacets,
   queryLibraryBooks,
@@ -31,6 +32,7 @@ import {
   openManageGroupDialog,
   openEditBookDialog
 } from './library-dialogs.js';
+import { openDuplicatesLibraryDialog } from './library-duplicates-dialog.js';
 import { mountLibraryReader } from './library-reader-view.js';
 import { renderUiIcon } from './ui-icons.js';
 
@@ -53,6 +55,12 @@ const ICON_TAG_SVG =
   'stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
   '<path d="M20.59 13.41 13.42 20.58a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"></path>' +
   '<line x1="7" y1="7" x2="7.01" y2="7"></line></svg>';
+
+const ICON_DUPLICATES_SVG =
+  '<svg class="ui-ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
+  'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>' +
+  '<path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>';
 
 function renderPinSvg(active) {
   return (
@@ -142,6 +150,7 @@ export function closeLibraryModal() {
 export async function openLibraryModal({
   docked = false,
   restoreMemory = false,
+  onNavigateBible = null,
   onToast = () => {}
 } = {}) {
   ensureLibraryStyles();
@@ -179,6 +188,12 @@ export async function openLibraryModal({
     return 'personal';
   };
 
+  const resolveInitialYear = () => {
+    if (!hasV5Rev) return 0;
+    const raw = Math.trunc(Number(savedMem.year) || 0);
+    return raw === -1 ? -1 : Math.max(0, raw);
+  };
+
   const state = {
     tab: (hasRecentRev && typeof savedMem.tab === 'string' && savedMem.tab) ? savedMem.tab : 'all',
     categoryPath: (hasRecentRev && typeof savedMem.categoryPath === 'string') ? savedMem.categoryPath : '',
@@ -187,15 +202,19 @@ export async function openLibraryModal({
     bookGenre: (hasV5Rev && typeof savedMem.bookGenre === 'string') ? savedMem.bookGenre : '',
     subject: (hasV5Rev && typeof savedMem.subject === 'string') ? savedMem.subject : '',
     publisher: (hasV5Rev && typeof savedMem.publisher === 'string') ? savedMem.publisher : '',
-    year: (hasV5Rev && Number(savedMem.year) > 0) ? Number(savedMem.year) : 0,
+    year: resolveInitialYear(),
     folderPath: (hasRecentRev && typeof savedMem.folderPath === 'string') ? savedMem.folderPath : '',
     rating: (hasRecentRev && Number(savedMem.rating) > 0) ? Number(savedMem.rating) : 0,
     includeSubgroups: (hasRecentRev && typeof savedMem.includeSubgroups === 'boolean')
       ? savedMem.includeSubgroups
       : (libPrefs.includeSubgroups !== false),
     showAllSubgroups: resolveShowAllSubgroups(),
-    expandedNavGroups: new Set(),
-    collapsedNavGroups: new Set(),
+    expandedNavGroups: new Set(
+      hasV5Rev && Array.isArray(savedMem.expandedNavGroups) ? savedMem.expandedNavGroups : []
+    ),
+    collapsedNavGroups: new Set(
+      hasV5Rev && Array.isArray(savedMem.collapsedNavGroups) ? savedMem.collapsedNavGroups : []
+    ),
     format: (hasRecentRev && typeof savedMem.format === 'string' && savedMem.format)
       ? savedMem.format
       : (libPrefs.formatFilter || 'all'),
@@ -208,6 +227,16 @@ export async function openLibraryModal({
     activeMenu: '',           // '' | 'nav' | 'filter'
     navSection: resolveInitialNavSection(),
     navRightFilter: '',
+    navLeftScrollTop: (hasV5Rev && Number(savedMem.navLeftScrollTop) > 0)
+      ? Number(savedMem.navLeftScrollTop)
+      : 0,
+    navRightScrollBySection: (
+      hasV5Rev &&
+      savedMem.navRightScrollBySection &&
+      typeof savedMem.navRightScrollBySection === 'object'
+    )
+      ? { ...savedMem.navRightScrollBySection }
+      : {},
     facetItems: [],
     facetLoading: false,
     facetSeq: 0,
@@ -250,11 +279,15 @@ export async function openLibraryModal({
       rating: state.rating,
       includeSubgroups: state.includeSubgroups,
       showAllSubgroups: state.showAllSubgroups,
+      expandedNavGroups: Array.from(state.expandedNavGroups),
+      collapsedNavGroups: Array.from(state.collapsedNavGroups),
       format: state.format,
       sortBy: state.sortBy,
       viewMode: state.viewMode,
       query: state.query,
       navSection: state.navSection,
+      navLeftScrollTop: state.navLeftScrollTop,
+      navRightScrollBySection: { ...state.navRightScrollBySection },
       ...extra
     });
   }
@@ -279,6 +312,7 @@ export async function openLibraryModal({
     if (state.subject) return `Assunto: ${state.subject}`;
     if (state.publisher) return `Editora: ${state.publisher}`;
     if (state.author) return state.author;
+    if (state.year === -1) return 'Ano: Sem data';
     if (state.year > 0) return `Ano: ${state.year}`;
     if (state.folderPath) return shortFolderLabel(state.folderPath);
     if (state.rating > 0) return `${state.rating} ${state.rating === 1 ? 'estrela' : 'estrelas'}`;
@@ -323,7 +357,7 @@ export async function openLibraryModal({
       state.bookGenre ||
       state.subject ||
       state.publisher ||
-      state.year > 0 ||
+      state.year !== 0 ||
       state.folderPath ||
       state.rating > 0 ||
       state.tab !== 'all' ||
@@ -420,7 +454,23 @@ export async function openLibraryModal({
     }
   }
 
+  function captureNavScrollPositions() {
+    if (!menuHostEl) return;
+    const leftEl = menuHostEl.querySelector('#lib-dd-left-col');
+    const rightEl = menuHostEl.querySelector('#lib-dd-right-list');
+    if (leftEl) {
+      state.navLeftScrollTop = Math.max(0, Math.round(leftEl.scrollTop));
+    }
+    if (rightEl && state.navSection && !state.facetLoading && !state.navRightFilter.trim()) {
+      state.navRightScrollBySection[state.navSection] = Math.max(0, Math.round(rightEl.scrollTop));
+    }
+  }
+
   function closeMenus() {
+    if (state.activeMenu === 'nav') {
+      captureNavScrollPositions();
+      persistState();
+    }
     if (navTitleDebounce) {
       window.clearTimeout(navTitleDebounce);
       navTitleDebounce = null;
@@ -538,7 +588,7 @@ export async function openLibraryModal({
       onPrimaryClick: toggleNavDropdown,
       showPrevNext: false,
       secondaryLabel: getFilterBoxLabel(),
-      secondaryTitle: 'Buscar, filtrar, ordenar, visualização, Organizador IA, Backup e Pastas',
+      secondaryTitle: 'Buscar, filtrar, ordenar, visualização, Duplicados, Organizador IA, Backup e Pastas',
       secondaryActive: state.activeMenu === 'filter',
       secondaryHasDot: hasActiveSecondaryFilter(),
       onSecondaryClick: toggleFilterPopover,
@@ -565,7 +615,8 @@ export async function openLibraryModal({
         if (state.bookGenre) pills.push(`Gênero: ${state.bookGenre}`);
         if (state.subject) pills.push(`Assunto: ${state.subject}`);
         if (state.publisher) pills.push(`Editora: ${state.publisher}`);
-        if (state.year > 0) pills.push(`Ano: ${state.year}`);
+        if (state.year === -1) pills.push('Ano: Sem data');
+        else if (state.year > 0) pills.push(`Ano: ${state.year}`);
         if (state.folderPath) pills.push(`Pasta: ${shortFolderLabel(state.folderPath)}`);
         if (state.rating > 0) pills.push(`${state.rating}★`);
         if (state.tab === 'favorites') pills.push('Favoritos ★');
@@ -603,8 +654,23 @@ export async function openLibraryModal({
   }
 
   // ==========================================================================
-  // WRAPPERS DOS SUBDIÁLOGOS (DELEGADOS A library-dialogs.js)
+  // WRAPPERS DOS SUBDIÁLOGOS (DELEGADOS A library-dialogs.js / duplicates)
   // ==========================================================================
+
+  function openDuplicatesModal() {
+    openDuplicatesLibraryDialog({
+      dialogHostEl,
+      isDestroyed: () => destroyed,
+      onClose: closeDialog,
+      onOpenBook: (book) => {
+        openBookInReader(book);
+      },
+      onCatalogChanged: async () => {
+        await refreshAll({ keepScroll: true, forceSummary: true });
+      },
+      onToast
+    });
+  }
 
   function openLocalBackupModal() {
     openLocalBackupDialog({
@@ -712,7 +778,7 @@ export async function openLibraryModal({
   }
 
   // ==========================================================================
-  // MENU SUSPENSO EM DUAS COLUNAS (CAIXA 1 — TODOS OS LIVROS ▾)
+  // MENU SUSPENSO EM DUAS COLUNAS (CAIXA 1 — COM POSIÇÃO DE ROLAGEM SALVA)
   // ==========================================================================
 
   function getMenuAnchorTop() {
@@ -737,13 +803,22 @@ export async function openLibraryModal({
       if (state.expandedNavGroups.has(groupPath)) state.expandedNavGroups.delete(groupPath);
       else state.expandedNavGroups.add(groupPath);
     }
+    persistState();
   }
 
-  async function loadFacetsForNavSection(sectionId, { query = '', onlyList = false } = {}) {
+  async function loadFacetsForNavSection(sectionId, {
+    query = '',
+    onlyList = false,
+    preserveScrollTop = null
+  } = {}) {
     const seq = ++state.facetSeq;
     state.facetLoading = true;
-    if (onlyList) updateNavRightListOnly();
-    else renderNavDropdown();
+    const savedSectionScroll = typeof preserveScrollTop === 'number'
+      ? preserveScrollTop
+      : (query ? 0 : (Number(state.navRightScrollBySection[sectionId]) || 0));
+
+    if (onlyList) updateNavRightListOnly({ preserveScrollTop: 0 });
+    else renderNavDropdown({ preserveScrollTop: 0, preserveLeftScrollTop: state.navLeftScrollTop });
 
     try {
       const items = await getLibraryFacets(sectionId, { query });
@@ -755,29 +830,47 @@ export async function openLibraryModal({
     } finally {
       if (!destroyed && state.activeMenu === 'nav' && state.navSection === sectionId && seq === state.facetSeq) {
         state.facetLoading = false;
-        if (onlyList) updateNavRightListOnly();
-        else renderNavDropdown();
+        if (onlyList) {
+          updateNavRightListOnly({ preserveScrollTop: savedSectionScroll });
+        } else {
+          renderNavDropdown({
+            preserveScrollTop: savedSectionScroll,
+            preserveLeftScrollTop: state.navLeftScrollTop
+          });
+        }
       }
     }
   }
 
-  async function selectNavSection(sectionId) {
+  async function selectNavSection(sectionId, { preserveScroll = true } = {}) {
     if (navTitleDebounce) {
       window.clearTimeout(navTitleDebounce);
       navTitleDebounce = null;
     }
+    captureNavScrollPositions();
     state.navSection = sectionId;
     state.navRightFilter = '';
     persistState();
 
+    const savedRightScroll = preserveScroll
+      ? (Number(state.navRightScrollBySection[sectionId]) || 0)
+      : 0;
+
     if (sectionId === 'personal') {
       state.facetLoading = false;
       state.facetItems = [];
-      renderNavDropdown();
+      renderNavDropdown({
+        preserveScrollTop: savedRightScroll,
+        preserveLeftScrollTop: state.navLeftScrollTop
+      });
       return;
     }
 
-    await loadFacetsForNavSection(sectionId, { query: '', onlyList: false });
+    await loadFacetsForNavSection(sectionId, {
+      query: '',
+      onlyList: false,
+      preserveScrollTop: savedRightScroll
+    });
   }
 
   function buildPersonalTreeRowsHtml(personalList, filterNorm) {
@@ -978,17 +1071,30 @@ export async function openLibraryModal({
     const rightListEl = menuHostEl.querySelector('#lib-dd-right-list');
     if (!rightListEl) return;
     rightListEl.innerHTML = buildNavRightRowsHtml();
-    if (typeof preserveScrollTop === 'number') {
-      rightListEl.scrollTop = preserveScrollTop;
+    const targetTop = typeof preserveScrollTop === 'number'
+      ? preserveScrollTop
+      : (state.navRightFilter.trim() ? 0 : (Number(state.navRightScrollBySection[state.navSection]) || 0));
+    rightListEl.scrollTop = targetTop;
+    if (targetTop > 0) {
+      window.requestAnimationFrame(() => {
+        if (rightListEl.isConnected) rightListEl.scrollTop = targetTop;
+      });
     }
   }
 
-  function renderNavDropdown({ preserveScrollTop = null } = {}) {
+  function renderNavDropdown({ preserveScrollTop = null, preserveLeftScrollTop = null } = {}) {
     if (!menuHostEl) return;
     const topPx = getMenuAnchorTop();
     const s = state.summary || { totalBooks: 0, favCount: 0, groups: [] };
     const personalList = Array.isArray(s.groups) ? s.groups : [];
     const hasAnySubgroup = personalList.some((g) => g && Number(g.depth) > 0);
+
+    const targetLeftScroll = typeof preserveLeftScrollTop === 'number'
+      ? preserveLeftScrollTop
+      : state.navLeftScrollTop;
+    const targetRightScroll = typeof preserveScrollTop === 'number'
+      ? preserveScrollTop
+      : (state.navRightFilter.trim() ? 0 : (Number(state.navRightScrollBySection[state.navSection]) || 0));
 
     const leftSections = [
       { id: 'all', label: 'Todos os livros', hasArrow: false, badge: s.totalBooks || 0 },
@@ -1029,7 +1135,7 @@ export async function openLibraryModal({
     menuHostEl.innerHTML = `
       <div class="lib-menu-backdrop" id="lib-menu-backdrop"></div>
       <div class="lib-dropdown-panel" style="top:${topPx}px;left:8px;">
-        <div class="lib-dd-left">
+        <div class="lib-dd-left" id="lib-dd-left-col">
           ${leftSections.map((sec) => {
             let isAct = false;
             if (sec.id === 'all') {
@@ -1070,10 +1176,35 @@ export async function openLibraryModal({
       </div>
     `;
 
+    const leftColEl = menuHostEl.querySelector('#lib-dd-left-col');
     const rightListEl = menuHostEl.querySelector('#lib-dd-right-list');
-    if (rightListEl && typeof preserveScrollTop === 'number' && preserveScrollTop > 0) {
-      rightListEl.scrollTop = preserveScrollTop;
+
+    if (leftColEl && targetLeftScroll > 0) {
+      leftColEl.scrollTop = targetLeftScroll;
     }
+    if (rightListEl && targetRightScroll > 0) {
+      rightListEl.scrollTop = targetRightScroll;
+    }
+    if (targetLeftScroll > 0 || targetRightScroll > 0) {
+      window.requestAnimationFrame(() => {
+        if (leftColEl && leftColEl.isConnected && targetLeftScroll > 0) {
+          leftColEl.scrollTop = targetLeftScroll;
+        }
+        if (rightListEl && rightListEl.isConnected && targetRightScroll > 0 && !state.facetLoading) {
+          rightListEl.scrollTop = targetRightScroll;
+        }
+      });
+    }
+
+    leftColEl?.addEventListener('scroll', () => {
+      state.navLeftScrollTop = Math.max(0, Math.round(leftColEl.scrollTop));
+    }, { passive: true });
+
+    rightListEl?.addEventListener('scroll', () => {
+      if (!state.facetLoading && !state.navRightFilter.trim() && state.navSection) {
+        state.navRightScrollBySection[state.navSection] = Math.max(0, Math.round(rightListEl.scrollTop));
+      }
+    }, { passive: true });
 
     menuHostEl.querySelector('#lib-menu-backdrop')?.addEventListener('click', closeMenus);
 
@@ -1081,6 +1212,7 @@ export async function openLibraryModal({
       btn.addEventListener('click', () => {
         const secId = btn.getAttribute('data-dd-sec');
         if (secId === 'all') {
+          captureNavScrollPositions();
           clearPrimaryScope();
           persistState({ scrollTop: 0 });
           closeMenus();
@@ -1088,6 +1220,7 @@ export async function openLibraryModal({
           return;
         }
         if (secId === 'favorites') {
+          captureNavScrollPositions();
           clearPrimaryScope();
           state.tab = 'favorites';
           persistState({ scrollTop: 0 });
@@ -1095,20 +1228,33 @@ export async function openLibraryModal({
           loadBooks({ append: false, resetScroll: true });
           return;
         }
-        selectNavSection(secId);
+        selectNavSection(secId, { preserveScroll: true });
       });
     });
 
     const rightSearchInp = menuHostEl.querySelector('#lib-dd-right-search');
     rightSearchInp?.addEventListener('input', () => {
-      state.navRightFilter = rightSearchInp.value || '';
+      const nextFilter = rightSearchInp.value || '';
+      const wasEmpty = !state.navRightFilter.trim();
+      if (wasEmpty && nextFilter.trim()) {
+        captureNavScrollPositions();
+      }
+      state.navRightFilter = nextFilter;
+
       if (state.navSection === 'titles') {
         if (navTitleDebounce) window.clearTimeout(navTitleDebounce);
         navTitleDebounce = window.setTimeout(() => {
-          loadFacetsForNavSection('titles', { query: state.navRightFilter, onlyList: true });
+          loadFacetsForNavSection('titles', {
+            query: state.navRightFilter,
+            onlyList: true,
+            preserveScrollTop: state.navRightFilter.trim() ? 0 : (Number(state.navRightScrollBySection.titles) || 0)
+          });
         }, 200);
       } else {
-        updateNavRightListOnly({ preserveScrollTop: 0 });
+        const restoreY = nextFilter.trim()
+          ? 0
+          : (Number(state.navRightScrollBySection[state.navSection]) || 0);
+        updateNavRightListOnly({ preserveScrollTop: restoreY });
       }
     });
 
@@ -1118,12 +1264,14 @@ export async function openLibraryModal({
     });
 
     menuHostEl.querySelector('#lib-dd-toggle-all-subgroups')?.addEventListener('click', () => {
+      captureNavScrollPositions();
       state.showAllSubgroups = !state.showAllSubgroups;
       state.expandedNavGroups.clear();
       state.collapsedNavGroups.clear();
+      state.navRightScrollBySection.personal = 0;
       updateLibraryPrefs({ showAllSubgroups: state.showAllSubgroups });
       persistState();
-      renderNavDropdown({ preserveScrollTop: 0 });
+      renderNavDropdown({ preserveScrollTop: 0, preserveLeftScrollTop: state.navLeftScrollTop });
     });
 
     rightListEl?.addEventListener('click', (ev) => {
@@ -1142,12 +1290,14 @@ export async function openLibraryModal({
         const gp = expandBtn.getAttribute('data-dd-expand-group') || '';
         const prevScroll = rightListEl ? rightListEl.scrollTop : 0;
         toggleGroupExpansion(gp);
+        state.navRightScrollBySection.personal = Math.max(0, Math.round(prevScroll));
         updateNavRightListOnly({ preserveScrollTop: prevScroll });
         return;
       }
 
       const groupBtn = ev.target.closest('[data-dd-group]');
       if (groupBtn) {
+        captureNavScrollPositions();
         const gp = groupBtn.getAttribute('data-dd-group') || '';
         clearPrimaryScope();
         state.categoryPath = gp;
@@ -1160,6 +1310,7 @@ export async function openLibraryModal({
 
       const facetBtn = ev.target.closest('[data-dd-facet-val]');
       if (facetBtn) {
+        captureNavScrollPositions();
         const val = facetBtn.getAttribute('data-dd-facet-val') || '';
         clearPrimaryScope();
         if (state.navSection === 'titles') state.titleFilter = val;
@@ -1167,7 +1318,7 @@ export async function openLibraryModal({
         else if (state.navSection === 'genres') state.bookGenre = val;
         else if (state.navSection === 'subjects') state.subject = val;
         else if (state.navSection === 'publishers') state.publisher = val;
-        else if (state.navSection === 'years') state.year = Number(val) || 0;
+        else if (state.navSection === 'years') state.year = Number(val) === -1 ? -1 : (Number(val) || 0);
         else if (state.navSection === 'folders') state.folderPath = val;
         else if (state.navSection === 'ratings') state.rating = Number(val) || 0;
         persistState({ scrollTop: 0 });
@@ -1186,12 +1337,12 @@ export async function openLibraryModal({
     state.activeMenu = 'nav';
     navTriggerEl?.classList.add('is-open');
     syncTopChrome();
-    selectNavSection(state.navSection || 'personal');
+    selectNavSection(state.navSection || 'personal', { preserveScroll: true });
   }
 
   // ==========================================================================
   // MENU UNIFICADO DA CAIXA 2: BUSCA + FILTROS + VISUALIZAÇÃO + ORDENAÇÃO +
-  // BIBLIOTECA E ORGANIZAÇÃO (CONTEÚDO DA LUPA E DOS 3 PONTOS DENTRO DA CAIXA)
+  // BIBLIOTECA E ORGANIZAÇÃO (INCLUINDO VERIFICAR DUPLICADOS)
   // ==========================================================================
 
   function renderFilterPopover() {
@@ -1204,6 +1355,7 @@ export async function openLibraryModal({
 
     const s = state.summary || {};
     const pendingCount = Number(s.pendingMetaCount || 0);
+    const hiddenCount = Number(s.hiddenCount || 0);
 
     const tabs = [
       { id: 'all', label: `Todos (${s.totalBooks || 0})` },
@@ -1301,6 +1453,10 @@ export async function openLibraryModal({
         <button type="button" class="lib-pop-item" id="lib-more-ai-organizer">
           <span>Organizador IA${pendingCount > 0 ? ` (${pendingCount})` : ''}</span>
           <span style="color:var(--accent);">${renderUiIcon('geminiAi', { size: 16 })}</span>
+        </button>
+        <button type="button" class="lib-pop-item" id="lib-more-duplicates">
+          <span>Verificar livros duplicados${hiddenCount > 0 ? ` (${hiddenCount} oculto${hiddenCount === 1 ? '' : 's'})` : ''}</span>
+          <span>${ICON_DUPLICATES_SVG}</span>
         </button>
         <button type="button" class="lib-pop-item" id="lib-more-backup">
           <span>Backup no Celular</span>
@@ -1421,6 +1577,11 @@ export async function openLibraryModal({
       });
     });
 
+    menuHostEl.querySelector('#lib-more-duplicates')?.addEventListener('click', () => {
+      closeMenus();
+      openDuplicatesModal();
+    });
+
     menuHostEl.querySelector('#lib-more-backup')?.addEventListener('click', () => {
       closeMenus();
       openLocalBackupModal();
@@ -1525,10 +1686,11 @@ export async function openLibraryModal({
   function buildShelfCardHtml(b, idx) {
     const pct = Math.max(0, Math.min(100, Math.round(Number(b.progressPct) || 0)));
     const personalText = b.categoryPath || '';
+    const yearTxt = formatLibraryPubYear(b.pubYear);
     const subMetaParts = [];
     if (b.bookGenre) subMetaParts.push(b.bookGenre);
     if (b.publisher) subMetaParts.push(b.publisher);
-    if (Number(b.pubYear) > 0) subMetaParts.push(String(b.pubYear));
+    if (yearTxt) subMetaParts.push(yearTxt);
     const subMetaLine = subMetaParts.join(' • ');
 
     return `
@@ -1762,6 +1924,7 @@ export async function openLibraryModal({
         closeActiveReader();
         refreshAll({ keepScroll: true, forceSummary: true });
       },
+      onNavigateBible: typeof onNavigateBible === 'function' ? onNavigateBible : null,
       onProgressSaved: (info) => {
         if (!info || !info.id) return;
         const found = state.books.find((b) => b.id === info.id);
