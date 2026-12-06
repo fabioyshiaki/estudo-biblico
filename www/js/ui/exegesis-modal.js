@@ -1,11 +1,12 @@
 /**
- * Mesa de Trabalho Exegética Remodelada (Exegese v3.1).
- * - Substitui o botão "Catálogo" e "?" por um menu suspenso nos 3 pontos (⋮) organizado por seções.
- * - Mantém o cabeçalho em 1 linha compacta e corrige a divisão 50%/50% no modo 2 Painéis.
- * - Abriga réplicas independentes e editáveis de Bíblia, Comentário, Dicionário e Biblioteca
- *   sem NUNCA alterar os leitores padrão do app nem modificar arquivos originais.
- * - Integra o seletor tátil próprio (sem caixa Android), as 4 camadas simultâneas de marcação
- *   (com consulta direta "Dic." na própria Exegese) e o sistema de Notas Multi-Âncora.
+ * Mesa de Trabalho Exegética Remodelada (Exegese v3.2 — Barra Superior Unificada).
+ * - Quando encaixada (`docked: true`), oculta o cabeçalho interno duplicado e utiliza as
+ *   2 caixas oficiais da barra superior (`workspace-topbar-bridge.js`):
+ *   • Caixa 1: seletor dos 4 recursos isolados (Bíblia, Comentário, Dicionário, Biblioteca)
+ *   • Caixa 2: controle da mesa (1/2 Painéis, 2º painel e Notas & Marcações)
+ *   • Botão compacto (⋮): menu de Catálogo & Etiquetas (Bíblias, Comentários, Dicionários) e Ajuda
+ * - Mantém todas as 4 réplicas 100% isoladas das telas padrão e dos arquivos originais,
+ *   com seletor tátil próprio (sem caixa Android), 4 camadas simultâneas e Notas Multi-Âncora.
  */
 
 import { store } from '../core/store.js';
@@ -15,6 +16,11 @@ import {
   getWorkspaceState,
   patchWorkspaceState
 } from '../core/workspace-state.js';
+import {
+  setWorkspaceTopbarConfig,
+  clearWorkspaceTopbarOwner,
+  getWorkspaceTopbarAnchorTop
+} from '../core/workspace-topbar-bridge.js';
 import {
   getExegesisNoteById,
   onExegesisAnnotationsChanged
@@ -56,6 +62,11 @@ function escapeHtml(str) {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
+}
+
+function getResourceLabel(resourceId) {
+  const found = RESOURCE_TABS.find((t) => t.id === resourceId);
+  return found ? found.label : 'Bíblia';
 }
 
 function readLocalExegesisMem() {
@@ -100,12 +111,15 @@ function persistExegesisState(payload) {
   }
 }
 
-function ensureExegesisV31LayoutStyles() {
+function ensureExegesisV32LayoutStyles() {
   if (typeof document === 'undefined') return;
-  if (document.getElementById('exg-v31-layout-styles')) return;
+  if (document.getElementById('exg-v32-layout-styles')) return;
   const st = document.createElement('style');
-  st.id = 'exg-v31-layout-styles';
+  st.id = 'exg-v32-layout-styles';
   st.textContent = `
+    #exegesis-overlay .exg-header.hidden {
+      display: none !important;
+    }
     #exegesis-overlay .exg-header {
       flex-wrap: nowrap !important;
       gap: 6px !important;
@@ -169,11 +183,6 @@ function ensureExegesisV31LayoutStyles() {
         width: 50% !important;
       }
     }
-    @media (max-width: 640px) {
-      #exegesis-overlay .exg-title-wrap {
-        display: none !important;
-      }
-    }
     .exg-menu-backdrop {
       position: fixed;
       inset: 0;
@@ -182,8 +191,7 @@ function ensureExegesisV31LayoutStyles() {
     }
     .exg-menu-panel {
       position: fixed;
-      top: 106px;
-      right: 10px;
+      top: 60px;
       z-index: 1540;
       width: min(296px, calc(100vw - 20px));
       max-height: min(78vh, 520px);
@@ -237,9 +245,19 @@ function ensureExegesisV31LayoutStyles() {
       font-size: 12px;
       font-weight: 700;
       color: var(--text-muted, #5a616a);
+      max-width: 125px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
     .exg-menu-item.is-active .exg-menu-badge {
       color: var(--accent, #274c77);
+    }
+    .exg-menu-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      padding: 4px 14px 10px;
     }
   `;
   document.head.appendChild(st);
@@ -257,7 +275,7 @@ export function ensureExegesisStyles() {
     link.href = 'css/exegesis.css';
     document.head.appendChild(link);
   }
-  ensureExegesisV31LayoutStyles();
+  ensureExegesisV32LayoutStyles();
 }
 
 export function closeExegesisModal() {
@@ -320,7 +338,7 @@ export function openExegesisModal({
   let notesCtrl = null;
   let markupCtrl = null;
   let verseNotesPopup = null;
-  let overflowMenuOpen = false;
+  let activeDropdown = ''; // '' | 'resource' | 'workspace' | 'more'
 
   const toast = (msg) => eventBus.emit(EVENTS.TOAST, msg);
 
@@ -353,7 +371,7 @@ export function openExegesisModal({
   overlay.setAttribute('data-bref-skip', '1');
 
   overlay.innerHTML = `
-    <header class="exg-header" id="exg-header">
+    <header class="exg-header${docked ? ' hidden' : ''}" id="exg-header">
       <div class="exg-header-left">
         ${!docked ? `
           <button type="button" class="vs-back-btn" id="exg-btn-close" aria-label="Fechar Exegese">
@@ -418,26 +436,230 @@ export function openExegesisModal({
   const catalogHostEl = overlay.querySelector('#exg-catalog-host');
   const menuHostEl = overlay.querySelector('#exg-menu-host');
 
-  function closeOverflowMenu() {
-    overflowMenuOpen = false;
-    btnMenu?.classList.remove('is-active');
-    if (menuHostEl) menuHostEl.innerHTML = '';
+  function getMenuAnchorTop() {
+    if (docked) return getWorkspaceTopbarAnchorTop();
+    const rect = headerEl ? headerEl.getBoundingClientRect() : null;
+    return Math.max(54, Math.round(rect ? rect.bottom + 4 : 104));
   }
 
-  function openOverflowMenu() {
-    if (!menuHostEl) return;
-    overflowMenuOpen = true;
-    btnMenu?.classList.add('is-active');
+  function closeDropdowns() {
+    activeDropdown = '';
+    btnMenu?.classList.remove('is-active');
+    if (menuHostEl) menuHostEl.innerHTML = '';
+    syncUnifiedTopbar();
+  }
 
-    const rect = headerEl ? headerEl.getBoundingClientRect() : null;
-    const topPx = Math.max(54, Math.round(rect ? rect.bottom + 4 : 104));
+  function getSecondaryBoxLabel() {
+    if (exgState.catalogOpen) {
+      return 'Voltar à Mesa Exegética';
+    }
+    const modeLbl = exgState.splitEnabled
+      ? `2 Painéis (+${getResourceLabel(exgState.secondaryResource)})`
+      : '1 Painel';
+    return exgState.notesOpen ? `${modeLbl} • Notas (Ativo)` : `${modeLbl} • Notas`;
+  }
+
+  function syncUnifiedTopbar() {
+    if (!docked || destroyed) return;
+
+    const primaryLbl = exgState.catalogOpen
+      ? 'Catálogo'
+      : getResourceLabel(exgState.activeResource);
+
+    setWorkspaceTopbarConfig('exegesis', {
+      primaryLabel: primaryLbl,
+      primaryTitle: 'Escolher recurso na Mesa Exegética (Bíblia, Comentário, Dicionário ou Biblioteca)',
+      primaryHasCaret: true,
+      primaryActive: activeDropdown === 'resource',
+      onPrimaryClick: toggleResourceDropdown,
+      showPrevNext: false,
+      secondaryLabel: getSecondaryBoxLabel(),
+      secondaryTitle: exgState.catalogOpen
+        ? 'Fechar o Catálogo e voltar para a Mesa Exegética'
+        : 'Alternar 1/2 Painéis, trocar segundo painel ou abrir Notas & Marcações',
+      secondaryActive: activeDropdown === 'workspace' || exgState.catalogOpen,
+      secondaryHasDot: !exgState.catalogOpen && (exgState.splitEnabled || exgState.notesOpen),
+      onSecondaryClick: () => {
+        if (exgState.catalogOpen) {
+          closeDropdowns();
+          setCatalogOpen(false);
+        } else {
+          toggleWorkspaceDropdown();
+        }
+      },
+      extraButtons: [
+        {
+          id: 'ws-exg-btn-more',
+          title: 'Menu da Exegese (Catálogo & Etiquetas, Transliteração e Ajuda)',
+          active: activeDropdown === 'more' || exgState.catalogOpen,
+          iconHtml: renderUiIcon('more', { size: 18 }),
+          onClick: toggleMoreMenu
+        }
+      ]
+    });
+  }
+
+  function selectPrimaryResource(nextRes) {
+    if (!VALID_RESOURCES.has(nextRes)) return;
+    closeDropdowns();
+    if (exgState.catalogOpen) setCatalogOpen(false);
+    if (nextRes === exgState.activeResource) {
+      renderTopTabs();
+      return;
+    }
+    exgState.activeResource = nextRes;
+    if (exgState.splitEnabled && exgState.secondaryResource === nextRes) {
+      exgState.secondaryResource = nextRes === 'bible' ? 'commentary' : 'bible';
+    }
+    saveMem();
+    renderTopTabs();
+    mountPrimaryReplica();
+    if (exgState.splitEnabled) mountSecondaryReplica();
+    if (notesCtrl) notesCtrl.refresh();
+  }
+
+  // Dropdown 1 — Caixa 1: Seletor dos 4 recursos isolados
+  function openResourceDropdown() {
+    if (!menuHostEl) return;
+    activeDropdown = 'resource';
+    syncUnifiedTopbar();
+
+    const topPx = getMenuAnchorTop();
+    const box1Rect = document.getElementById('ws-top-box1')?.getBoundingClientRect();
+    const leftPx = box1Rect
+      ? Math.max(8, Math.min(window.innerWidth - 260, Math.round(box1Rect.left)))
+      : 10;
+
+    const refShort = formatReference(exgState.book, exgState.chapter, exgState.verse);
+    const hints = {
+      bible: refShort,
+      commentary: refShort,
+      dictionary: exgState.dictWord || 'Verbetes',
+      library: exgState.libraryBook ? (exgState.libraryBook.title || 'Livro aberto') : 'Estante'
+    };
+
+    menuHostEl.innerHTML = `
+      <div class="exg-menu-backdrop" id="exg-menu-bg"></div>
+      <div class="exg-menu-panel" style="top:${topPx}px;left:${leftPx}px;">
+        <div class="exg-menu-sec">Recurso da Mesa Exegética</div>
+        ${RESOURCE_TABS.map((t) => {
+          const isAct = !exgState.catalogOpen && exgState.activeResource === t.id;
+          return `
+            <button type="button" class="exg-menu-item${isAct ? ' is-active' : ''}" data-exg-pick-res="${t.id}">
+              <span>${escapeHtml(t.label)}</span>
+              <span class="exg-menu-badge">${escapeHtml(hints[t.id] || '')}</span>
+            </button>
+          `;
+        }).join('')}
+      </div>
+    `;
+
+    menuHostEl.querySelector('#exg-menu-bg')?.addEventListener('click', closeDropdowns);
+    menuHostEl.querySelectorAll('[data-exg-pick-res]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        selectPrimaryResource(btn.getAttribute('data-exg-pick-res') || 'bible');
+      });
+    });
+  }
+
+  function toggleResourceDropdown() {
+    if (activeDropdown === 'resource') closeDropdowns();
+    else openResourceDropdown();
+  }
+
+  // Dropdown 2 — Caixa 2: Layout (1/2 Painéis), Segundo Painel e Notas & Marcações
+  function openWorkspaceDropdown() {
+    if (!menuHostEl) return;
+    activeDropdown = 'workspace';
+    syncUnifiedTopbar();
+
+    const topPx = getMenuAnchorTop();
+    const secRect = document.getElementById('btn-ws-top-secondary')?.getBoundingClientRect();
+    const leftStyle = secRect && window.innerWidth > 540
+      ? `left:${Math.max(8, Math.min(window.innerWidth - 310, Math.round(secRect.left)))}px;`
+      : 'right:10px;';
+
+    menuHostEl.innerHTML = `
+      <div class="exg-menu-backdrop" id="exg-menu-bg"></div>
+      <div class="exg-menu-panel" style="top:${topPx}px;${leftStyle}">
+        <div class="exg-menu-sec">Disposição da Mesa</div>
+        <button type="button" class="exg-menu-item${!exgState.splitEnabled ? ' is-active' : ''}" id="exg-ws-1pane">
+          <span>1 Painel (Tela cheia)</span>
+          <span class="exg-menu-badge">${!exgState.splitEnabled ? '&#10003;' : ''}</span>
+        </button>
+        <button type="button" class="exg-menu-item${exgState.splitEnabled ? ' is-active' : ''}" id="exg-ws-2panes">
+          <span>2 Painéis simultâneos</span>
+          <span class="exg-menu-badge">${exgState.splitEnabled ? '&#10003;' : ''}</span>
+        </button>
+
+        ${exgState.splitEnabled ? `
+          <div class="exg-menu-sep"></div>
+          <div class="exg-menu-sec">Segundo Painel</div>
+          <div class="exg-menu-chips">
+            ${RESOURCE_TABS.filter((t) => t.id !== exgState.activeResource).map((t) => `
+              <button type="button" class="vs-chip-btn${exgState.secondaryResource === t.id ? ' is-active' : ''}" data-exg-pick-sec="${t.id}">
+                ${escapeHtml(t.label)}
+              </button>
+            `).join('')}
+          </div>
+        ` : ''}
+
+        <div class="exg-menu-sep"></div>
+        <div class="exg-menu-sec">Anotações Isoladas</div>
+        <button type="button" class="exg-menu-item${exgState.notesOpen ? ' is-active' : ''}" id="exg-ws-notes">
+          <span>Painel Notas &amp; Marcações</span>
+          <span class="exg-menu-badge">${exgState.notesOpen ? 'Aberto' : 'Abrir'}</span>
+        </button>
+      </div>
+    `;
+
+    menuHostEl.querySelector('#exg-menu-bg')?.addEventListener('click', closeDropdowns);
+    menuHostEl.querySelector('#exg-ws-1pane')?.addEventListener('click', () => {
+      closeDropdowns();
+      setSplitEnabled(false);
+    });
+    menuHostEl.querySelector('#exg-ws-2panes')?.addEventListener('click', () => {
+      closeDropdowns();
+      setSplitEnabled(true);
+    });
+    menuHostEl.querySelectorAll('[data-exg-pick-sec]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextSec = btn.getAttribute('data-exg-pick-sec') || 'commentary';
+        closeDropdowns();
+        if (nextSec !== exgState.secondaryResource) {
+          exgState.secondaryResource = nextSec;
+          saveMem();
+          renderTopTabs();
+          mountSecondaryReplica();
+        }
+      });
+    });
+    menuHostEl.querySelector('#exg-ws-notes')?.addEventListener('click', () => {
+      closeDropdowns();
+      setNotesOpen(!exgState.notesOpen);
+    });
+  }
+
+  function toggleWorkspaceDropdown() {
+    if (activeDropdown === 'workspace') closeDropdowns();
+    else openWorkspaceDropdown();
+  }
+
+  // Dropdown 3 — Botão ⋮: Catálogo & Etiquetas + Opções + Ajuda
+  function openMoreMenu() {
+    if (!menuHostEl) return;
+    activeDropdown = 'more';
+    btnMenu?.classList.add('is-active');
+    syncUnifiedTopbar();
+
+    const topPx = getMenuAnchorTop();
     const bCount = store.getBibles().length;
     const cCount = store.getCommentaries().length;
     const dCount = store.getDictionaries().length;
 
     menuHostEl.innerHTML = `
       <div class="exg-menu-backdrop" id="exg-menu-bg"></div>
-      <div class="exg-menu-panel" style="top:${topPx}px;">
+      <div class="exg-menu-panel" style="top:${topPx}px;right:10px;">
         <div class="exg-menu-sec">Catálogo &amp; Etiquetas</div>
         <button type="button" class="exg-menu-item${exgState.catalogOpen && exgState.catalogTab === 'bibles' ? ' is-active' : ''}" data-exg-menu-cat="bibles">
           <span>Bíblias (Transliteração e recursos)</span>
@@ -472,12 +694,12 @@ export function openExegesisModal({
       </div>
     `;
 
-    menuHostEl.querySelector('#exg-menu-bg')?.addEventListener('click', closeOverflowMenu);
+    menuHostEl.querySelector('#exg-menu-bg')?.addEventListener('click', closeDropdowns);
 
     menuHostEl.querySelectorAll('[data-exg-menu-cat]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const targetTab = btn.getAttribute('data-exg-menu-cat') || 'bibles';
-        closeOverflowMenu();
+        closeDropdowns();
         exgState.catalogTab = targetTab;
         saveMem();
         setCatalogOpen(true);
@@ -485,57 +707,51 @@ export function openExegesisModal({
     });
 
     menuHostEl.querySelector('#exg-menu-split')?.addEventListener('click', () => {
-      closeOverflowMenu();
+      closeDropdowns();
       setSplitEnabled(!exgState.splitEnabled);
     });
 
     menuHostEl.querySelector('#exg-menu-notes')?.addEventListener('click', () => {
-      closeOverflowMenu();
+      closeDropdowns();
       setNotesOpen(!exgState.notesOpen);
     });
 
     menuHostEl.querySelector('#exg-menu-help')?.addEventListener('click', () => {
-      closeOverflowMenu();
+      closeDropdowns();
       openFeatureHelpPopup('exegesis_catalog');
     });
   }
 
+  function toggleMoreMenu() {
+    if (activeDropdown === 'more') closeDropdowns();
+    else openMoreMenu();
+  }
+
   function updateSubtitle() {
     if (!subEl) return;
-    const refStr = formatReference(exgState.book, exgState.chapter, exgState.verse);
-    subEl.textContent = refStr;
+    subEl.textContent = formatReference(exgState.book, exgState.chapter, exgState.verse);
   }
 
   function renderTopTabs() {
-    if (!resTabsEl) return;
-    resTabsEl.innerHTML = RESOURCE_TABS.map((t) => `
-      <button type="button" class="vs-chip-btn${exgState.activeResource === t.id && !exgState.catalogOpen ? ' is-active' : ''}" data-exg-res="${t.id}">
-        ${escapeHtml(t.label)}
-      </button>
-    `).join('');
+    if (resTabsEl && !docked) {
+      resTabsEl.innerHTML = RESOURCE_TABS.map((t) => `
+        <button type="button" class="vs-chip-btn${exgState.activeResource === t.id && !exgState.catalogOpen ? ' is-active' : ''}" data-exg-res="${t.id}">
+          ${escapeHtml(t.label)}
+        </button>
+      `).join('');
 
-    resTabsEl.querySelectorAll('[data-exg-res]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        closeOverflowMenu();
-        const next = btn.getAttribute('data-exg-res') || 'bible';
-        if (exgState.catalogOpen) setCatalogOpen(false);
-        if (next === exgState.activeResource) return;
-        exgState.activeResource = next;
-        if (exgState.splitEnabled && exgState.secondaryResource === next) {
-          exgState.secondaryResource = next === 'bible' ? 'commentary' : 'bible';
-        }
-        saveMem();
-        renderTopTabs();
-        mountPrimaryReplica();
-        if (exgState.splitEnabled) mountSecondaryReplica();
-        if (notesCtrl) notesCtrl.refresh();
+      resTabsEl.querySelectorAll('[data-exg-res]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          selectPrimaryResource(btn.getAttribute('data-exg-res') || 'bible');
+        });
       });
-    });
+    }
 
     btnSplit?.classList.toggle('is-active', exgState.splitEnabled);
     btnNotes?.classList.toggle('is-active', exgState.notesOpen);
-    btnMenu?.classList.toggle('is-active', overflowMenuOpen || exgState.catalogOpen);
+    btnMenu?.classList.toggle('is-active', activeDropdown === 'more' || exgState.catalogOpen);
     updateSubtitle();
+    syncUnifiedTopbar();
   }
 
   function buildContextSnapshot() {
@@ -882,7 +1098,7 @@ export function openExegesisModal({
         if (next === exgState.secondaryResource) return;
         exgState.secondaryResource = next;
         saveMem();
-        updateSubtitle();
+        renderTopTabs();
         mountSecondaryReplica();
       });
     });
@@ -1032,8 +1248,8 @@ export function openExegesisModal({
 
   const onKeyDown = (ev) => {
     if (ev.key !== 'Escape') return;
-    if (overflowMenuOpen) {
-      closeOverflowMenu();
+    if (activeDropdown) {
+      closeDropdowns();
       return;
     }
     if (verseNotesPopup) {
@@ -1050,10 +1266,11 @@ export function openExegesisModal({
   function closeModal() {
     if (destroyed) return;
     destroyed = true;
-    closeOverflowMenu();
+    closeDropdowns();
     closeFeatureHelpPopup();
     closeVerseNotesPopup();
     saveMem();
+    if (docked) clearWorkspaceTopbarOwner('exegesis');
     if (markupCtrl) {
       try { markupCtrl.destroy(); } catch (err) { /* noop */ }
       markupCtrl = null;
@@ -1083,16 +1300,15 @@ export function openExegesisModal({
 
   overlay.querySelector('#exg-btn-close')?.addEventListener('click', closeModal);
   btnSplit?.addEventListener('click', () => {
-    closeOverflowMenu();
+    closeDropdowns();
     setSplitEnabled(!exgState.splitEnabled);
   });
   btnNotes?.addEventListener('click', () => {
-    closeOverflowMenu();
+    closeDropdowns();
     setNotesOpen(!exgState.notesOpen);
   });
   btnMenu?.addEventListener('click', () => {
-    if (overflowMenuOpen) closeOverflowMenu();
-    else openOverflowMenu();
+    toggleMoreMenu();
   });
   overlay.querySelector('#exg-cat-layer-close')?.addEventListener('click', () => setCatalogOpen(false));
 
