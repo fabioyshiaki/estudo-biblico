@@ -1,22 +1,27 @@
 /**
- * Camada transparente de texto selecionável e destaque de busca sobre páginas de PDF (v6.1.3).
+ * Camada transparente de texto selecionável, destaque de busca e links clicáveis
+ * de passagens bíblicas (PT/EN/ES) sobre páginas de PDF (v6.2).
  * - Consome as caixas normalizadas (0..1) retornadas por `getPdfPageTextLayout`
  *   (PdfBox digital + ML Kit OCR local off-line, 0 tokens de IA).
  * - Usa `width: auto` + medição real das letras via `Range.getBoundingClientRect()`
- *   para calcular `scaleX` com precisão até a borda direita de cada linha (evitando
- *   seleção cortada na metade do texto e deslocamento das alças).
+ *   para calcular `scaleX` com precisão até a borda direita de cada linha.
  * - Mantém `ResizeObserver` por camada para realinhar automaticamente ao carregar imagem
  *   ou alterar zoom/rotação.
  * - Intercepta `copy` dentro da camada de PDF para remover soft-hyphens (\u00AD) e unir
  *   palavras hifenizadas no fim da linha sem afetar hífens reais (ex.: apresenta-se).
+ * - Sobrepõe botões discretos clicáveis (`data-bible-ref`) exatamente sobre cada passagem
+ *   bíblica reconhecida na página (inclusive em caixas adjacentes ou quebra de linha).
  */
 
 import {
   isPdfGeometryAvailable,
   getPdfPageTextLayout
 } from '../formats/library-pdf-ocr-service.js';
+import { findBibleReferencesInText } from '../core/bible-refs.js';
 
 const MAX_LAYOUT_CACHE = 45;
+const PDF_BREF_STYLE_ID = 'lib-pdf-bref-layer-styles';
+
 const pageLayoutCache = new Map();     // key -> layoutRes
 const pageLayoutInFlight = new Map();  // key -> Promise<layoutRes>
 
@@ -30,6 +35,48 @@ function setBounded(map, key, val, limit) {
     if (oldest === undefined) break;
     map.delete(oldest);
   }
+}
+
+export function ensurePdfBibleRefLayerStyles() {
+  if (typeof document === 'undefined') return;
+  if (document.getElementById(PDF_BREF_STYLE_ID)) return;
+
+  const st = document.createElement('style');
+  st.id = PDF_BREF_STYLE_ID;
+  st.textContent = `
+    .lib-pdf-bref-layer {
+      position: absolute;
+      inset: 0;
+      z-index: 4;
+      pointer-events: none;
+      overflow: hidden;
+    }
+    .lib-pdf-bref-hit {
+      position: absolute;
+      pointer-events: auto;
+      margin: 0;
+      padding: 0;
+      border: 0;
+      border-bottom: 1.5px solid rgba(27, 107, 62, 0.72);
+      border-radius: 3px;
+      background: rgba(27, 107, 62, 0.13);
+      cursor: pointer;
+      touch-action: manipulation;
+      -webkit-tap-highlight-color: rgba(27, 107, 62, 0.28);
+      transition: background 0.12s ease;
+    }
+    .lib-pdf-bref-hit:active {
+      background: rgba(27, 107, 62, 0.30);
+    }
+    .lib-pdf-page-frame[data-pdf-mode="night"] .lib-pdf-bref-hit {
+      border-bottom-color: rgba(92, 212, 138, 0.78);
+      background: rgba(92, 212, 138, 0.16);
+    }
+    .lib-pdf-page-frame[data-pdf-mode="night"] .lib-pdf-bref-hit:active {
+      background: rgba(92, 212, 138, 0.34);
+    }
+  `;
+  document.head.appendChild(st);
 }
 
 export function normalizePdfSearchQuery(raw) {
@@ -322,6 +369,215 @@ export function renderPdfSearchHighlights(hlLayerEl, boxes = [], searchQuery = '
 
   hlLayerEl.appendChild(frag);
   return { count, firstEl };
+}
+
+// ============================================================================
+// CAMADA CLICÁVEL DE PASSAGENS BÍBLICAS SOBRE A PÁGINA DO PDF (PT / EN / ES)
+// ============================================================================
+
+function groupPdfBoxesIntoLines(boxes) {
+  const lines = [];
+  for (let i = 0; i < boxes.length; i++) {
+    const raw = boxes[i];
+    if (!raw || !raw.t) continue;
+    const text = String(raw.t).replace(/\s+/g, ' ').trim();
+    if (!text) continue;
+
+    const x = Math.max(0, Math.min(1, Number(raw.x) || 0));
+    const y = Math.max(0, Math.min(1, Number(raw.y) || 0));
+    const w = Math.max(0.003, Math.min(1 - x, Number(raw.w) || 0.02));
+    const h = Math.max(0.005, Math.min(1 - y, Number(raw.h) || 0.02));
+    const box = { text, x, y, w, h, right: x + w, bottom: y + h, cy: y + (h * 0.5) };
+
+    const prevLine = lines.length ? lines[lines.length - 1] : null;
+    const prevSeg = prevLine ? prevLine.segments[prevLine.segments.length - 1] : null;
+
+    let sameLine = false;
+    if (prevSeg) {
+      const yTol = Math.max(0.007, Math.min(box.h, prevSeg.box.h) * 0.62);
+      const horizGap = box.x - prevSeg.box.right;
+      sameLine = (
+        Math.abs(box.cy - prevSeg.box.cy) <= yTol &&
+        horizGap >= -0.015 &&
+        horizGap <= 0.048
+      );
+    }
+
+    if (sameLine && prevLine) {
+      const sep = prevLine.text.endsWith('-') ? '' : ' ';
+      const startChar = prevLine.text.length + sep.length;
+      prevLine.text += sep + text;
+      prevLine.segments.push({
+        box,
+        startChar,
+        endChar: startChar + text.length,
+        textLen: text.length
+      });
+      prevLine.minX = Math.min(prevLine.minX, box.x);
+      prevLine.minY = Math.min(prevLine.minY, box.y);
+      prevLine.maxRight = Math.max(prevLine.maxRight, box.right);
+      prevLine.maxBottom = Math.max(prevLine.maxBottom, box.bottom);
+    } else {
+      lines.push({
+        text,
+        minX: box.x,
+        minY: box.y,
+        maxRight: box.right,
+        maxBottom: box.bottom,
+        segments: [{
+          box,
+          startChar: 0,
+          endChar: text.length,
+          textLen: text.length
+        }]
+      });
+    }
+  }
+  return lines;
+}
+
+function computeRectForLineRange(line, rangeStart, rangeEnd) {
+  let minX = 1;
+  let minY = 1;
+  let maxRight = 0;
+  let maxBottom = 0;
+  let found = false;
+
+  for (let i = 0; i < line.segments.length; i++) {
+    const seg = line.segments[i];
+    const ovStart = Math.max(rangeStart, seg.startChar);
+    const ovEnd = Math.min(rangeEnd, seg.endChar);
+    if (ovEnd <= ovStart) continue;
+
+    const len = Math.max(1, seg.textLen);
+    const relStart = (ovStart - seg.startChar) / len;
+    const relEnd = (ovEnd - seg.startChar) / len;
+    const sx = seg.box.x + (seg.box.w * relStart);
+    const sr = seg.box.x + (seg.box.w * relEnd);
+
+    minX = Math.min(minX, sx);
+    minY = Math.min(minY, seg.box.y);
+    maxRight = Math.max(maxRight, sr);
+    maxBottom = Math.max(maxBottom, seg.box.bottom);
+    found = true;
+  }
+
+  if (!found) return null;
+
+  const padX = 0.0025;
+  const padY = 0.0015;
+  const left = Math.max(0, minX - padX);
+  const top = Math.max(0, minY - padY);
+  const width = Math.min(1 - left, Math.max(0.022, (maxRight - minX) + (padX * 2)));
+  const height = Math.min(1 - top, Math.max(0.011, (maxBottom - minY) + (padY * 2)));
+  return { left, top, width, height };
+}
+
+function createPdfBrefButton(rect, hit) {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'lib-pdf-bref-hit';
+  btn.style.left = `${(rect.left * 100).toFixed(3)}%`;
+  btn.style.top = `${(rect.top * 100).toFixed(3)}%`;
+  btn.style.width = `${(rect.width * 100).toFixed(3)}%`;
+  btn.style.height = `${(rect.height * 100).toFixed(3)}%`;
+  btn.setAttribute('data-bible-ref', `${hit.book}.${hit.chapter}.${hit.verse}`);
+  btn.setAttribute('data-bref-label', hit.label);
+  btn.setAttribute('data-bref-processed', '1');
+  btn.setAttribute('title', `Abrir ${hit.label} na Bíblia`);
+  btn.setAttribute('aria-label', `Abrir ${hit.label} na Bíblia`);
+  return btn;
+}
+
+/**
+ * Desenha botões discretos clicáveis sobre todas as passagens bíblicas encontradas
+ * nas caixas de texto da página do PDF (em PT, EN e ES), inclusive referências
+ * divididas entre caixas na mesma linha ou quebradas para a linha seguinte.
+ */
+export function renderPdfBibleRefLinks(brefLayerEl, boxes = []) {
+  if (!brefLayerEl) return { count: 0, refs: [] };
+  ensurePdfBibleRefLayerStyles();
+  brefLayerEl.innerHTML = '';
+
+  if (!Array.isArray(boxes) || !boxes.length) {
+    return { count: 0, refs: [] };
+  }
+
+  const lines = groupPdfBoxesIntoLines(boxes);
+  if (!lines.length) {
+    return { count: 0, refs: [] };
+  }
+
+  const frag = document.createDocumentFragment();
+  const refs = [];
+  const usedLineRanges = lines.map(() => []);
+  let count = 0;
+
+  // 1. Referências contidas na mesma linha visual
+  for (let li = 0; li < lines.length; li++) {
+    const line = lines[li];
+    const hits = findBibleReferencesInText(line.text, { includeChapterOnly: true });
+    for (let hi = 0; hi < hits.length; hi++) {
+      const hit = hits[hi];
+      const rect = computeRectForLineRange(line, hit.start, hit.end);
+      if (!rect) continue;
+      frag.appendChild(createPdfBrefButton(rect, hit));
+      usedLineRanges[li].push([hit.start, hit.end]);
+      refs.push(hit);
+      count++;
+    }
+  }
+
+  // 2. Referências quebradas entre o fim de uma linha e o início da linha seguinte (ex.: "1 Coríntios\n13:4")
+  for (let li = 0; li < lines.length - 1; li++) {
+    const curLine = lines[li];
+    const nextLine = lines[li + 1];
+
+    const vGap = nextLine.minY - curLine.maxBottom;
+    const sameCol = Math.abs(nextLine.minX - curLine.minX) <= 0.18;
+    if (!sameCol || vGap < -0.008 || vGap > 0.036) continue;
+
+    const tailLen = Math.min(curLine.text.length, 30);
+    const tailOffset = curLine.text.length - tailLen;
+    const tailStr = curLine.text.slice(tailOffset);
+    const headStr = nextLine.text.slice(0, Math.min(nextLine.text.length, 26));
+    const joined = `${tailStr} ${headStr}`;
+    const boundaryPos = tailStr.length;
+
+    const crossHits = findBibleReferencesInText(joined, { includeChapterOnly: true });
+    for (let hi = 0; hi < crossHits.length; hi++) {
+      const hit = crossHits[hi];
+      if (!(hit.start < boundaryPos && hit.end > boundaryPos + 1)) continue;
+
+      const curStart = tailOffset + hit.start;
+      const curEnd = curLine.text.length;
+      const nextStart = 0;
+      const nextEnd = hit.end - (boundaryPos + 1);
+
+      const overlapsCur = usedLineRanges[li].some(([s, e]) => curStart < e && curEnd > s);
+      const overlapsNext = usedLineRanges[li + 1].some(([s, e]) => nextStart < e && nextEnd > s);
+      if (overlapsCur || overlapsNext) continue;
+
+      const rectCur = computeRectForLineRange(curLine, curStart, curEnd);
+      const rectNext = computeRectForLineRange(nextLine, nextStart, nextEnd);
+      if (rectCur) {
+        frag.appendChild(createPdfBrefButton(rectCur, hit));
+        usedLineRanges[li].push([curStart, curEnd]);
+        count++;
+      }
+      if (rectNext) {
+        frag.appendChild(createPdfBrefButton(rectNext, hit));
+        usedLineRanges[li + 1].push([nextStart, nextEnd]);
+        count++;
+      }
+      if (rectCur || rectNext) {
+        refs.push(hit);
+      }
+    }
+  }
+
+  brefLayerEl.appendChild(frag);
+  return { count, refs };
 }
 
 // FIM library-reader-pdf-layer.js
