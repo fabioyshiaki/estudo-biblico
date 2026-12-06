@@ -323,6 +323,7 @@ export function createAerialPhotoController({
   initialPlace = null,
   initialPlateId = '',
   initialQuery = '',
+  docked = false,
   onOpenMapPlace = null,
   onOpenMapRoute = null,
   onOpenBibleRef = null,
@@ -446,6 +447,120 @@ export function createAerialPhotoController({
     }
     onStateChange();
     await resolveAndLoadCurrentImage();
+  }
+
+  function getToolbarState() {
+    const hasPlate = Boolean(currentPlate);
+    const hasDistinctOrig = Boolean(currentPlate && hasDistinctOriginalVariant(currentPlate));
+    const isCached = Boolean(currentPlate && (currentImgState.isOffline || cachedSet.has(currentPlate.id)));
+    const remoteUrl = currentPlate ? getAerialVariantRemoteUrl(currentPlate, activeVariant) : '';
+    return {
+      hasPlate,
+      hasDistinctOriginal: hasDistinctOrig,
+      activeVariant,
+      isCached,
+      saving: Boolean(currentImgState.saving),
+      canSave: Boolean(remoteUrl)
+    };
+  }
+
+  function toggleVariant() {
+    if (!currentPlate || !hasDistinctOriginalVariant(currentPlate)) return;
+    activeVariant = activeVariant === 'original' ? 'restored' : 'original';
+    onStateChange();
+    resolveAndLoadCurrentImage();
+  }
+
+  async function saveCurrentOffline() {
+    if (currentImgState.saving || !currentPlate) return;
+    const remoteUrl = getAerialVariantRemoteUrl(currentPlate, activeVariant);
+    if (!remoteUrl) return;
+
+    currentImgState.saving = true;
+    if (lastMainEl) renderMainArea(lastMainEl);
+    onStateChange();
+
+    try {
+      const res = await saveAerialPlateOffline(currentPlate, {
+        variant: activeVariant,
+        includeOriginal: hasDistinctOriginalVariant(currentPlate)
+      });
+      if (destroyed) return;
+      cachedSet.add(currentPlate.id);
+      currentImgState = {
+        loading: false,
+        src: res.localUrl || currentImgState.src,
+        isOffline: true,
+        error: false,
+        saving: false
+      };
+      offlineStatus = await getAerialOfflineStatus().catch(() => offlineStatus);
+      eventBus.emit(
+        EVENTS.TOAST,
+        `Prancha ${currentPlate.plate} salva offline (${formatBytes(res.sizeBytes)}).`
+      );
+      if (lastMainEl) renderMainArea(lastMainEl);
+      if (lastDrawerEl && !lastDrawerEl.classList.contains('hidden')) {
+        renderGalleryDrawer(lastDrawerEl);
+      }
+      onStateChange();
+    } catch (err) {
+      if (destroyed) return;
+      currentImgState.saving = false;
+      eventBus.emit(EVENTS.TOAST, err && err.message ? err.message : 'Falha ao salvar foto aérea offline.');
+      if (lastMainEl) renderMainArea(lastMainEl);
+      onStateChange();
+    }
+  }
+
+  async function removeCurrentOffline() {
+    if (!currentPlate) return;
+    await removeAerialPlateOffline(currentPlate);
+    if (destroyed) return;
+    cachedSet.delete(currentPlate.id);
+    offlineStatus = await getAerialOfflineStatus().catch(() => offlineStatus);
+    eventBus.emit(EVENTS.TOAST, `Prancha ${currentPlate.plate} removida do armazenamento offline.`);
+    await resolveAndLoadCurrentImage();
+    if (lastDrawerEl && !lastDrawerEl.classList.contains('hidden')) {
+      renderGalleryDrawer(lastDrawerEl);
+    }
+  }
+
+  function openCurrentInMap() {
+    if (!currentPlate || typeof onOpenMapPlace !== 'function') return;
+    onOpenMapPlace({
+      name: (currentPlate.places && currentPlate.places[0]) || currentPlate.titlePt,
+      lat: currentPlate.lat,
+      lng: currentPlate.lng
+    });
+  }
+
+  function getRelatedPlatesInfo() {
+    if (!recommendedPlates.length) {
+      return { sectionLabel: '', items: [] };
+    }
+    const sectionLabel = (initialPlace && initialPlace.name)
+      ? `Aéreas de ${initialPlace.name}`
+      : (markerInfo && markerInfo.book)
+        ? `Aéreas (${formatReference(markerInfo.book, markerInfo.chapter, markerInfo.verse)})`
+        : 'Aéreas relacionadas';
+
+    return {
+      sectionLabel,
+      items: recommendedPlates.map((pl, idx) => ({
+        index: idx,
+        label: `Pr. ${pl.plate} • ${pl.titlePt.slice(0, 28)}${pl.titlePt.length > 28 ? '…' : ''}`,
+        tooltip: pl.titlePt,
+        isActive: Boolean(currentPlate && currentPlate.id === pl.id)
+      }))
+    };
+  }
+
+  function selectRelatedPlateAt(idx) {
+    const pl = recommendedPlates[idx];
+    if (!pl) return;
+    onCloseDrawer();
+    selectPlate(pl, { resetView: true });
   }
 
   async function init() {
@@ -692,7 +807,9 @@ export function createAerialPhotoController({
 
   function renderContextStrip(stripEl) {
     if (!stripEl) return;
-    if (!recommendedPlates.length) {
+
+    // No modo encaixado, as pranchas relacionadas ficam dentro da 2ª caixa da barra superior
+    if (docked || !recommendedPlates.length) {
       stripEl.classList.add('hidden');
       stripEl.innerHTML = '';
       return;
@@ -722,10 +839,7 @@ export function createAerialPhotoController({
     stripEl.querySelectorAll('[data-apv-rec-idx]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const idx = Number(btn.getAttribute('data-apv-rec-idx'));
-        const pl = recommendedPlates[idx];
-        if (!pl) return;
-        onCloseDrawer();
-        selectPlate(pl, { resetView: true });
+        selectRelatedPlateAt(idx);
       });
     });
   }
@@ -744,7 +858,9 @@ export function createAerialPhotoController({
       mainEl.innerHTML = `
         <div class="photo-empty-box">
           <h2>Fotos Aéreas da Palestina (1917–1925)</h2>
-          <p>Toque em <strong>&#9776; Galeria</strong> no topo para escolher uma das 101 pranchas de Gustaf Dalman.</p>
+          <p>${docked
+            ? 'Toque na segunda caixa da barra superior para abrir a <strong>Galeria</strong> e escolher uma das 101 pranchas de Gustaf Dalman.'
+            : 'Toque em <strong>&#9776; Galeria</strong> no topo para escolher uma das 101 pranchas de Gustaf Dalman.'}</p>
         </div>
       `;
       return;
@@ -754,20 +870,23 @@ export function createAerialPhotoController({
     const isCached = currentImgState.isOffline || cachedSet.has(currentPlate.id);
     const remoteUrl = getAerialVariantRemoteUrl(currentPlate, activeVariant);
 
-    const toolbarHtml = `
-      <div class="apv-toolbar">
-        ${hasOrig ? `
-          <button type="button" class="apv-tool-btn${activeVariant === 'original' ? ' is-active' : ''}" id="apv-btn-variant">
-            ${activeVariant === 'original' ? '&#128247; Original 1925' : '&#10024; Restaurada (ver 1925)'}
+    // No modo encaixado, os botões da barra ficam integrados na 2ª caixa da barra superior
+    const toolbarHtml = docked
+      ? ''
+      : `
+        <div class="apv-toolbar">
+          ${hasOrig ? `
+            <button type="button" class="apv-tool-btn${activeVariant === 'original' ? ' is-active' : ''}" id="apv-btn-variant">
+              ${activeVariant === 'original' ? '&#128247; Original 1925' : '&#10024; Restaurada (ver 1925)'}
+            </button>
+          ` : ''}
+          <button type="button" class="apv-tool-btn${isCached ? ' is-saved' : ''}" id="apv-btn-save-offline"${currentImgState.saving || !remoteUrl ? ' disabled' : ''}>
+            ${currentImgState.saving ? 'Baixando...' : (isCached ? '&#10003; Salva offline' : '&#11015; Salvar offline')}
           </button>
-        ` : ''}
-        <button type="button" class="apv-tool-btn${isCached ? ' is-saved' : ''}" id="apv-btn-save-offline"${currentImgState.saving || !remoteUrl ? ' disabled' : ''}>
-          ${currentImgState.saving ? 'Baixando...' : (isCached ? '&#10003; Salva offline' : '&#11015; Salvar offline')}
-        </button>
-        ${isCached ? '<button type="button" class="apv-tool-btn" id="apv-btn-rm-offline" title="Remover esta prancha do armazenamento offline">&#128465; Remover</button>' : ''}
-        <button type="button" class="apv-tool-btn" id="apv-btn-open-map">&#128506; Ver no Mapa</button>
-      </div>
-    `;
+          ${isCached ? '<button type="button" class="apv-tool-btn" id="apv-btn-rm-offline" title="Remover esta prancha do armazenamento offline">&#128465; Remover</button>' : ''}
+          <button type="button" class="apv-tool-btn" id="apv-btn-open-map">&#128506; Ver no Mapa</button>
+        </div>
+      `;
 
     let stageInnerHtml = '';
     if (currentImgState.loading) {
@@ -778,7 +897,7 @@ export function createAerialPhotoController({
           <strong style="font-size:15px;">Prancha ${escapeHtml(currentPlate.plate)} — ${escapeHtml(currentPlate.titlePt)}</strong>
           <div>
             ${remoteUrl
-              ? 'Imagem indisponível offline no momento. Conecte-se à internet para visualizar ou clique em <strong>Salvar offline</strong>.'
+              ? 'Imagem indisponível offline no momento. Conecte-se à internet para visualizar ou clique em <strong>Salvar foto offline</strong> na barra superior.'
               : 'URL da imagem ainda não indexada neste build. Você pode abrir a prancha original no site da OpenBible.info.'}
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;">
@@ -860,69 +979,11 @@ export function createAerialPhotoController({
       ${captionHtml}
     `;
 
-    // Bindings da barra de ferramentas
-    mainEl.querySelector('#apv-btn-variant')?.addEventListener('click', () => {
-      activeVariant = activeVariant === 'original' ? 'restored' : 'original';
-      resolveAndLoadCurrentImage();
-    });
-
-    mainEl.querySelector('#apv-btn-save-offline')?.addEventListener('click', async () => {
-      if (currentImgState.saving || !currentPlate) return;
-      currentImgState.saving = true;
-      renderMainArea(mainEl);
-      try {
-        const res = await saveAerialPlateOffline(currentPlate, {
-          variant: activeVariant,
-          includeOriginal: hasDistinctOriginalVariant(currentPlate)
-        });
-        if (destroyed) return;
-        cachedSet.add(currentPlate.id);
-        currentImgState = {
-          loading: false,
-          src: res.localUrl || currentImgState.src,
-          isOffline: true,
-          error: false,
-          saving: false
-        };
-        offlineStatus = await getAerialOfflineStatus().catch(() => offlineStatus);
-        eventBus.emit(
-          EVENTS.TOAST,
-          `Prancha ${currentPlate.plate} salva offline (${formatBytes(res.sizeBytes)}).`
-        );
-        renderMainArea(mainEl);
-        if (lastDrawerEl && !lastDrawerEl.classList.contains('hidden')) {
-          renderGalleryDrawer(lastDrawerEl);
-        }
-        onStateChange();
-      } catch (err) {
-        if (destroyed) return;
-        currentImgState.saving = false;
-        eventBus.emit(EVENTS.TOAST, err && err.message ? err.message : 'Falha ao salvar foto aérea offline.');
-        renderMainArea(mainEl);
-      }
-    });
-
-    mainEl.querySelector('#apv-btn-rm-offline')?.addEventListener('click', async () => {
-      if (!currentPlate) return;
-      await removeAerialPlateOffline(currentPlate);
-      if (destroyed) return;
-      cachedSet.delete(currentPlate.id);
-      offlineStatus = await getAerialOfflineStatus().catch(() => offlineStatus);
-      eventBus.emit(EVENTS.TOAST, `Prancha ${currentPlate.plate} removida do armazenamento offline.`);
-      await resolveAndLoadCurrentImage();
-      if (lastDrawerEl && !lastDrawerEl.classList.contains('hidden')) {
-        renderGalleryDrawer(lastDrawerEl);
-      }
-    });
-
-    mainEl.querySelector('#apv-btn-open-map')?.addEventListener('click', () => {
-      if (!currentPlate || typeof onOpenMapPlace !== 'function') return;
-      onOpenMapPlace({
-        name: (currentPlate.places && currentPlate.places[0]) || currentPlate.titlePt,
-        lat: currentPlate.lat,
-        lng: currentPlate.lng
-      });
-    });
+    // Bindings da barra de ferramentas (modo não encaixado)
+    mainEl.querySelector('#apv-btn-variant')?.addEventListener('click', toggleVariant);
+    mainEl.querySelector('#apv-btn-save-offline')?.addEventListener('click', saveCurrentOffline);
+    mainEl.querySelector('#apv-btn-rm-offline')?.addEventListener('click', removeCurrentOffline);
+    mainEl.querySelector('#apv-btn-open-map')?.addEventListener('click', openCurrentInMap);
 
     mainEl.querySelector('#apv-btn-retry')?.addEventListener('click', () => {
       resolveAndLoadCurrentImage();
@@ -1265,6 +1326,13 @@ export function createAerialPhotoController({
     getHeaderInfo,
     getNavInfo,
     getCurrentPlate: () => currentPlate,
+    getToolbarState,
+    toggleVariant,
+    saveCurrentOffline,
+    removeCurrentOffline,
+    openCurrentInMap,
+    getRelatedPlatesInfo,
+    selectRelatedPlateAt,
     selectPlate,
     step,
     setZoom,
@@ -1276,3 +1344,5 @@ export function createAerialPhotoController({
     destroy
   };
 }
+
+// FIM aerial-photo-view.js
