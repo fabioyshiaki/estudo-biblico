@@ -388,7 +388,7 @@ export function openViewsDropdown({
       <div class="ms-drawer-sep"></div>
 
       ${typeof onOpenExegesis === 'function' ? menuItem('exegesis', 'Exegese', 'exegesis', currentWs === 'exegesis') : ''}
-      ${menuItem('maps', 'Mapas e Atlas', 'maps', currentWs === 'maps' || currentWs === 'photos')}
+      ${menuItem('maps', 'Mapas e Fotos', 'maps', currentWs === 'maps' || currentWs === 'photos')}
       ${typeof onOpenTimeline === 'function' ? menuItem('timeline', 'Linha do Tempo', 'timeline', currentWs === 'timeline') : ''}
       ${typeof onOpenPeople === 'function' ? menuItem('people', 'Personagens', 'people', currentWs === 'people') : ''}
       ${typeof onOpenVisualStudio === 'function' ? menuItem('visual-studio', 'Estúdio Visual', 'visualStudio', currentWs === 'visual_studio') : ''}
