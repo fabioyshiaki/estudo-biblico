@@ -1,7 +1,10 @@
 import { store } from '../core/store.js';
 import { getBookName } from '../core/canon.js';
 import { getAdapterForModule } from '../formats/format-registry.js';
-import { normalizeWordKey } from '../formats/analytics-service.js';
+import {
+  getBookShortAbbr,
+  normalizeWordKey
+} from '../formats/analytics-service.js';
 import { escapeHtml } from './visual-studio-renderers.js';
 
 function getPreferredBibleLabel(bible) {
@@ -87,6 +90,17 @@ function ensureTranslationsStyles() {
       grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
       gap: 8px;
     }
+    .vs-tr-field {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .vs-tr-field-lbl {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      color: var(--text-muted, #5a616a);
+    }
     .vs-tr-verse-card {
       padding: 10px 11px;
       border-radius: 11px;
@@ -135,13 +149,31 @@ export function renderTranslationsTab(containerEl, {
   selectedBiblePath = '',
   initialBook = 43,
   initialChapter = 1,
-  onNavigateVerse = null
+  onNavigateVerse = null,
+  docked = false,
+  registerTopControls = null,
+  syncTopControls = null
 } = {}) {
   if (!containerEl) return () => {};
   ensureTranslationsStyles();
 
   const bibles = store.getBibles();
   if (bibles.length < 2) {
+    if (docked && typeof registerTopControls === 'function') {
+      registerTopControls({
+        getLabel: () => 'Mínimo 2 Bíblias',
+        hasDot: () => false,
+        buildHtml: () => `
+          <section class="vs-card">
+            <div class="vs-card-title">Comparador de Traduções</div>
+            <p style="margin:0;font-size:13px;color:var(--text-muted);line-height:1.45;">
+              Adicione pelo menos <strong>2 Bíblias</strong> em Configurações &rarr; Fontes para comparar traduções versículo a versículo.
+            </p>
+          </section>
+        `,
+        bind: () => {}
+      });
+    }
     containerEl.innerHTML = `
       <section class="vs-card">
         <div class="vs-card-title">Comparador de Traduções</div>
@@ -174,6 +206,126 @@ export function renderTranslationsTab(containerEl, {
 
   function findBible(p) {
     return bibles.find((b) => b.path === p) || null;
+  }
+
+  function notifyTopControls(rebuildDropdown = true) {
+    if (docked && typeof syncTopControls === 'function') {
+      syncTopControls({ rebuildDropdown });
+    }
+  }
+
+  function buildControlsHtml() {
+    const bibleOpts = (selPath, allowEmpty = false) =>
+      (allowEmpty ? `<option value="" ${!selPath ? 'selected' : ''}>— Nenhuma (2 colunas) —</option>` : '') +
+      bibles.map((b) => `<option value="${escapeHtml(b.path)}" ${b.path === selPath ? 'selected' : ''}>${escapeHtml(getPreferredBibleLabel(b))}</option>`).join('');
+
+    const booksList = availableBooks.length ? availableBooks : [bookId];
+    const chList = availableChapters.length ? availableChapters : [chapterNum];
+
+    return `
+      <section class="vs-card">
+        <div class="vs-card-head">
+          <span class="vs-card-title">Comparador de Traduções</span>
+          <label class="vs-toggle-label" style="padding:4px 8px;font-size:11.5px;">
+            <input type="checkbox" id="vs-tr-chk-diff" ${highlightDiffs ? 'checked' : ''} />
+            <span>Destacar diferenças</span>
+          </label>
+        </div>
+
+        <div class="vs-tr-pickers">
+          <div class="vs-tr-field">
+            <span class="vs-tr-field-lbl">Tradução Base (A)</span>
+            <select class="vs-select" id="vs-tr-a" aria-label="Tradução Base (A)">${bibleOpts(pathA)}</select>
+          </div>
+          <div class="vs-tr-field">
+            <span class="vs-tr-field-lbl">Tradução B</span>
+            <select class="vs-select" id="vs-tr-b" aria-label="Tradução B">${bibleOpts(pathB)}</select>
+          </div>
+          <div class="vs-tr-field">
+            <span class="vs-tr-field-lbl">Tradução C (opcional)</span>
+            <select class="vs-select" id="vs-tr-c" aria-label="Tradução C (opcional)">${bibleOpts(pathC, true)}</select>
+          </div>
+        </div>
+
+        <div class="vs-controls-grid">
+          <select class="vs-select" id="vs-tr-book" aria-label="Livro">
+            ${booksList.map((b) => `<option value="${b}" ${b === bookId ? 'selected' : ''}>${escapeHtml(getBookName(b))}</option>`).join('')}
+          </select>
+          <select class="vs-select vs-select--compact" id="vs-tr-ch" aria-label="Capítulo">
+            ${chList.map((c) => `<option value="${c}" ${c === chapterNum ? 'selected' : ''}>Cap. ${c}</option>`).join('')}
+          </select>
+          <select class="vs-select vs-select--compact" id="vs-tr-v" aria-label="Filtrar versículo">
+            <option value="0" ${verseFilter === 0 ? 'selected' : ''}>Todos (${verseRows.length} v.)</option>
+            ${verseRows.map((r) => `<option value="${r.verse}" ${r.verse === verseFilter ? 'selected' : ''}>Vers. ${r.verse}</option>`).join('')}
+          </select>
+        </div>
+      </section>
+    `;
+  }
+
+  function bindControls(scopeRoot) {
+    if (!scopeRoot) return;
+    scopeRoot.querySelector('#vs-tr-chk-diff')?.addEventListener('change', (ev) => {
+      highlightDiffs = Boolean(ev.target.checked);
+      notifyTopControls(false);
+      render();
+    });
+    scopeRoot.querySelector('#vs-tr-a')?.addEventListener('change', async (ev) => {
+      pathA = ev.target.value;
+      await loadBookOptions();
+      if (!destroyed) {
+        notifyTopControls(true);
+        runCompare();
+      }
+    });
+    scopeRoot.querySelector('#vs-tr-b')?.addEventListener('change', (ev) => {
+      pathB = ev.target.value;
+      notifyTopControls(false);
+      runCompare();
+    });
+    scopeRoot.querySelector('#vs-tr-c')?.addEventListener('change', (ev) => {
+      pathC = ev.target.value;
+      notifyTopControls(false);
+      runCompare();
+    });
+    scopeRoot.querySelector('#vs-tr-book')?.addEventListener('change', async (ev) => {
+      bookId = Number(ev.target.value) || 1;
+      verseFilter = 0;
+      await loadBookOptions();
+      if (!destroyed) {
+        notifyTopControls(true);
+        runCompare();
+      }
+    });
+    scopeRoot.querySelector('#vs-tr-ch')?.addEventListener('change', (ev) => {
+      chapterNum = Number(ev.target.value) || 1;
+      verseFilter = 0;
+      notifyTopControls(false);
+      runCompare();
+    });
+    scopeRoot.querySelector('#vs-tr-v')?.addEventListener('change', (ev) => {
+      verseFilter = Number(ev.target.value) || 0;
+      notifyTopControls(false);
+      render();
+    });
+  }
+
+  if (docked && typeof registerTopControls === 'function') {
+    registerTopControls({
+      getLabel: () => {
+        const bA = findBible(pathA);
+        const bB = findBible(pathB);
+        const bC = pathC ? findBible(pathC) : null;
+        const abbr = getBookShortAbbr(bookId) || getBookName(bookId);
+        const refTag = `${abbr} ${chapterNum}${verseFilter > 0 ? `:${verseFilter}` : ''}`;
+        const pairTag = `${getPreferredBibleLabel(bA)}×${getPreferredBibleLabel(bB)}${bC ? `×${getPreferredBibleLabel(bC)}` : ''}`;
+        return `${refTag} • ${pairTag}`;
+      },
+      hasDot: () => Boolean(pathC || verseFilter > 0 || !highlightDiffs),
+      buildHtml: buildControlsHtml,
+      bind: bindControls,
+      onRefresh: () => runCompare()
+    });
   }
 
   async function loadBookOptions() {
@@ -270,6 +422,7 @@ export function renderTranslationsTab(containerEl, {
       avgDivAC = mapC && rows.length ? Math.round(sumAC / rows.length) : null;
       if (verseFilter > 0 && !rows.some((r) => r.verse === verseFilter)) verseFilter = 0;
       loading = false;
+      notifyTopControls(true);
       render();
     } catch (err) {
       if (destroyed || seq !== reqSeq) return;
@@ -292,39 +445,8 @@ export function renderTranslationsTab(containerEl, {
       ? verseRows.filter((r) => r.verse === verseFilter)
       : verseRows;
 
-    const bibleOpts = (selPath, allowEmpty = false) =>
-      (allowEmpty ? `<option value="" ${!selPath ? 'selected' : ''}>— Nenhuma (2 colunas) —</option>` : '') +
-      bibles.map((b) => `<option value="${escapeHtml(b.path)}" ${b.path === selPath ? 'selected' : ''}>${escapeHtml(getPreferredBibleLabel(b))}</option>`).join('');
-
     containerEl.innerHTML = `
-      <section class="vs-card">
-        <div class="vs-card-head">
-          <span class="vs-card-title">Comparador de Traduções (Versículo a Versículo)</span>
-          <label class="vs-toggle-label" style="padding:4px 8px;font-size:11.5px;">
-            <input type="checkbox" id="vs-tr-chk-diff" ${highlightDiffs ? 'checked' : ''} />
-            <span>Destacar diferenças</span>
-          </label>
-        </div>
-
-        <div class="vs-tr-pickers">
-          <select class="vs-select" id="vs-tr-a" aria-label="Tradução Base (A)">${bibleOpts(pathA)}</select>
-          <select class="vs-select" id="vs-tr-b" aria-label="Tradução B">${bibleOpts(pathB)}</select>
-          <select class="vs-select" id="vs-tr-c" aria-label="Tradução C (opcional)">${bibleOpts(pathC, true)}</select>
-        </div>
-
-        <div class="vs-controls-grid">
-          <select class="vs-select" id="vs-tr-book" aria-label="Livro">
-            ${availableBooks.map((b) => `<option value="${b}" ${b === bookId ? 'selected' : ''}>${escapeHtml(getBookName(b))}</option>`).join('')}
-          </select>
-          <select class="vs-select vs-select--compact" id="vs-tr-ch" aria-label="Capítulo">
-            ${availableChapters.map((c) => `<option value="${c}" ${c === chapterNum ? 'selected' : ''}>Cap. ${c}</option>`).join('')}
-          </select>
-          <select class="vs-select vs-select--compact" id="vs-tr-v" aria-label="Filtrar versículo">
-            <option value="0" ${verseFilter === 0 ? 'selected' : ''}>Todos (${verseRows.length} v.)</option>
-            ${verseRows.map((r) => `<option value="${r.verse}" ${r.verse === verseFilter ? 'selected' : ''}>Vers. ${r.verse}</option>`).join('')}
-          </select>
-        </div>
-      </section>
+      ${docked ? '' : buildControlsHtml()}
 
       ${loading ? '<section class="vs-progress-box"><div style="font-weight:700;">Carregando traduções...</div></section>' : ''}
       ${errorMsg ? `<section class="vs-card"><div style="color:#c62828;font-weight:700;">${escapeHtml(errorMsg)}</div></section>` : ''}
@@ -382,38 +504,10 @@ export function renderTranslationsTab(containerEl, {
       ` : ''}
     `;
 
-    containerEl.querySelector('#vs-tr-chk-diff')?.addEventListener('change', (ev) => {
-      highlightDiffs = Boolean(ev.target.checked);
-      render();
-    });
-    containerEl.querySelector('#vs-tr-a')?.addEventListener('change', async (ev) => {
-      pathA = ev.target.value;
-      await loadBookOptions();
-      runCompare();
-    });
-    containerEl.querySelector('#vs-tr-b')?.addEventListener('change', (ev) => {
-      pathB = ev.target.value;
-      runCompare();
-    });
-    containerEl.querySelector('#vs-tr-c')?.addEventListener('change', (ev) => {
-      pathC = ev.target.value;
-      runCompare();
-    });
-    containerEl.querySelector('#vs-tr-book')?.addEventListener('change', async (ev) => {
-      bookId = Number(ev.target.value) || 1;
-      verseFilter = 0;
-      await loadBookOptions();
-      runCompare();
-    });
-    containerEl.querySelector('#vs-tr-ch')?.addEventListener('change', (ev) => {
-      chapterNum = Number(ev.target.value) || 1;
-      verseFilter = 0;
-      runCompare();
-    });
-    containerEl.querySelector('#vs-tr-v')?.addEventListener('change', (ev) => {
-      verseFilter = Number(ev.target.value) || 0;
-      render();
-    });
+    if (!docked) {
+      bindControls(containerEl);
+    }
+
     containerEl.querySelectorAll('[data-tr-jump]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const [b, c, v] = (btn.getAttribute('data-tr-jump') || '').split(':').map(Number);
@@ -425,8 +519,13 @@ export function renderTranslationsTab(containerEl, {
   }
 
   loadBookOptions().then(() => {
-    if (!destroyed) runCompare();
+    if (!destroyed) {
+      notifyTopControls(true);
+      runCompare();
+    }
   });
 
   return () => { destroyed = true; };
 }
+
+// FIM visual-studio-translations.js
