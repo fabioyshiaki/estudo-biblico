@@ -208,7 +208,6 @@ function buildParallelsFlowSvgHtml(events, selectedIdx) {
   const CONVERGE_X = 137;
   const LABEL_X = 248;
 
-  // Calcula posição (x, y) de cada Evangelho em cada linha onde está presente
   const trackPaths = { mt: [], mc: [], lc: [], jo: [] };
   const nodesHtml = [];
 
@@ -218,14 +217,12 @@ function buildParallelsFlowSvgHtml(events, selectedIdx) {
     const isShared = presentKeys.length >= 2;
     const isSel = idx === selectedIdx;
 
-    // Se compartilhado (2+), converge para o eixo central (CONVERGE_X); se exclusivo, ramifica na própria trilha
     for (const g of GOSPEL_META) {
       if (!ev[g.key]) continue;
       const x = isShared ? CONVERGE_X : LANE_X[g.key];
       trackPaths[g.key].push({ x, y });
     }
 
-    // Linha horizontal guia suave até o rótulo
     const startGuideX = isShared ? CONVERGE_X : LANE_X[presentKeys[0]];
     nodesHtml.push(`
       <g data-harm-sel="${idx}" style="cursor:pointer;">
@@ -241,7 +238,6 @@ function buildParallelsFlowSvgHtml(events, selectedIdx) {
     `);
   });
 
-  // Constrói curvas cúbicas suaves conectando os pontos de cada Evangelho
   const curvesHtml = GOSPEL_META.map((g) => {
     const pts = trackPaths[g.key];
     if (pts.length < 2) return '';
@@ -273,8 +269,13 @@ function buildParallelsFlowSvgHtml(events, selectedIdx) {
   `;
 }
 
-export function renderHarmonyTab(containerEl, { onNavigateVerse = null } = {}) {
-  if (!containerEl) return;
+export function renderHarmonyTab(containerEl, {
+  onNavigateVerse = null,
+  docked = false,
+  registerTopControls = null,
+  syncTopControls = null
+} = {}) {
+  if (!containerEl) return () => {};
   ensureHarmonyStyles();
 
   let listMode = 'detailed'; // 'detailed' | 'essential'
@@ -283,8 +284,146 @@ export function renderHarmonyTab(containerEl, { onNavigateVerse = null } = {}) {
   let activeCoverage = 'all';
   let searchQuery = '';
   let selectedIdx = 0;
+  let destroyed = false;
+
+  function notifyTopControls(rebuildDropdown = true) {
+    if (docked && typeof syncTopControls === 'function') {
+      syncTopControls({ rebuildDropdown });
+    }
+  }
+
+  function hasActiveFilters() {
+    return Boolean(activePeriod !== 'all' || activeCoverage !== 'all' || searchQuery.trim());
+  }
+
+  function buildControlsHtml() {
+    const coreCount = HARMONY_EVENTS.filter((e) => e.core).length;
+    return `
+      <section class="vs-card">
+        <div class="vs-card-head">
+          <span class="vs-card-title">Harmonia Sinótica &amp; Paralelos</span>
+          <div class="vs-seg-row">
+            <button type="button" class="vs-chip-btn${listMode === 'detailed' ? ' is-active' : ''}" data-harm-list="detailed" style="padding:3px 9px;font-size:11.2px;">Detalhada (${HARMONY_EVENTS.length})</button>
+            <button type="button" class="vs-chip-btn${listMode === 'essential' ? ' is-active' : ''}" data-harm-list="essential" style="padding:3px 9px;font-size:11.2px;">Essencial (${coreCount})</button>
+          </div>
+        </div>
+
+        <div class="vs-controls-grid">
+          <select class="vs-select" id="vs-harm-period" aria-label="Filtrar por período">
+            ${HARMONY_PERIODS.map((p) => `<option value="${p.id}" ${p.id === activePeriod ? 'selected' : ''}>${escapeHtml(p.label)}</option>`).join('')}
+          </select>
+          <input type="search" class="vs-select" id="vs-harm-search" value="${escapeHtml(searchQuery)}" placeholder="Buscar evento..." autocomplete="off" />
+        </div>
+
+        <div class="vs-seg-row" style="justify-content:space-between;">
+          <div class="vs-seg-row">
+            <button type="button" class="vs-chip-btn${activeCoverage === 'all' ? ' is-active' : ''}" data-harm-cov="all" style="padding:3px 9px;font-size:11.5px;">Todos</button>
+            <button type="button" class="vs-chip-btn${activeCoverage === 'all4' ? ' is-active' : ''}" data-harm-cov="all4" style="padding:3px 9px;font-size:11.5px;">4 Evangelhos</button>
+            <button type="button" class="vs-chip-btn${activeCoverage === 'synoptic' ? ' is-active' : ''}" data-harm-cov="synoptic" style="padding:3px 9px;font-size:11.5px;">Sinóticos</button>
+            <button type="button" class="vs-chip-btn${activeCoverage === 'unique' ? ' is-active' : ''}" data-harm-cov="unique" style="padding:3px 9px;font-size:11.5px;">Exclusivos</button>
+          </div>
+          <div class="vs-seg-row">
+            <button type="button" class="vs-chip-btn${viewMode === 'flow' ? ' is-active' : ''}" data-harm-view="flow" style="padding:4px 9px;font-size:11.5px;">&#128256; Fluxo Visual</button>
+            <button type="button" class="vs-chip-btn${viewMode === 'table' ? ' is-active' : ''}" data-harm-view="table" style="padding:4px 9px;font-size:11.5px;">&#128203; Tabela</button>
+            ${hasActiveFilters() ? '<button type="button" class="vs-chip-btn" id="vs-harm-clear-flt" style="padding:4px 9px;font-size:11.5px;">Limpar</button>' : ''}
+          </div>
+        </div>
+      </section>
+    `;
+  }
+
+  function bindControls(scopeRoot, { isDropdown = false } = {}) {
+    if (!scopeRoot) return;
+    scopeRoot.querySelectorAll('[data-harm-list]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        listMode = btn.getAttribute('data-harm-list') || 'detailed';
+        selectedIdx = 0;
+        notifyTopControls(true);
+        render();
+      });
+    });
+
+    scopeRoot.querySelector('#vs-harm-period')?.addEventListener('change', (ev) => {
+      activePeriod = ev.target.value || 'all';
+      selectedIdx = 0;
+      notifyTopControls(true);
+      render();
+    });
+
+    scopeRoot.querySelector('#vs-harm-search')?.addEventListener('input', (ev) => {
+      searchQuery = ev.target.value || '';
+      selectedIdx = 0;
+      if (isDropdown) {
+        notifyTopControls(false);
+        render();
+      } else {
+        render();
+        const inp = containerEl.querySelector('#vs-harm-search');
+        if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
+      }
+    });
+
+    scopeRoot.querySelectorAll('[data-harm-cov]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        activeCoverage = btn.getAttribute('data-harm-cov') || 'all';
+        selectedIdx = 0;
+        notifyTopControls(true);
+        render();
+      });
+    });
+
+    scopeRoot.querySelectorAll('[data-harm-view]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        viewMode = btn.getAttribute('data-harm-view') || 'flow';
+        notifyTopControls(true);
+        render();
+      });
+    });
+
+    scopeRoot.querySelector('#vs-harm-clear-flt')?.addEventListener('click', () => {
+      activePeriod = 'all';
+      activeCoverage = 'all';
+      searchQuery = '';
+      selectedIdx = 0;
+      notifyTopControls(true);
+      render();
+    });
+  }
+
+  if (docked && typeof registerTopControls === 'function') {
+    registerTopControls({
+      getLabel: () => {
+        const viewLbl = viewMode === 'table' ? 'Tabela' : 'Fluxo';
+        if (searchQuery.trim()) return `Busca: "${searchQuery.trim()}" • ${viewLbl}`;
+        const covLabels = { all4: '4 Ev.', synoptic: 'Sinóticos', unique: 'Exclusivos' };
+        const parts = [];
+        if (activePeriod !== 'all') {
+          const pObj = HARMONY_PERIODS.find((p) => p.id === activePeriod);
+          parts.push(pObj ? pObj.label.split(' ')[0] : activePeriod);
+        } else {
+          parts.push(listMode === 'essential' ? 'Essencial' : 'Detalhada');
+        }
+        if (activeCoverage !== 'all' && covLabels[activeCoverage]) {
+          parts.push(covLabels[activeCoverage]);
+        }
+        parts.push(viewLbl);
+        return parts.join(' • ');
+      },
+      hasDot: () => Boolean(
+        listMode !== 'detailed' ||
+        viewMode !== 'flow' ||
+        activePeriod !== 'all' ||
+        activeCoverage !== 'all' ||
+        searchQuery.trim()
+      ),
+      buildHtml: buildControlsHtml,
+      bind: (slotEl) => bindControls(slotEl, { isDropdown: true })
+    });
+  }
 
   function render() {
+    if (destroyed || !containerEl) return;
+
     const baseList = listMode === 'essential'
       ? HARMONY_EVENTS.filter((e) => e.core)
       : HARMONY_EVENTS;
@@ -305,35 +444,7 @@ export function renderHarmonyTab(containerEl, { onNavigateVerse = null } = {}) {
       : '<span class="vs-harm-empty">—</span>';
 
     containerEl.innerHTML = `
-      <section class="vs-card">
-        <div class="vs-card-head">
-          <span class="vs-card-title">Harmonia Sinótica &amp; Paralelos dos Evangelhos</span>
-          <div class="vs-seg-row">
-            <button type="button" class="vs-chip-btn${listMode === 'detailed' ? ' is-active' : ''}" data-harm-list="detailed" style="padding:3px 9px;font-size:11.2px;">Detalhada (${HARMONY_EVENTS.length})</button>
-            <button type="button" class="vs-chip-btn${listMode === 'essential' ? ' is-active' : ''}" data-harm-list="essential" style="padding:3px 9px;font-size:11.2px;">Essencial (${HARMONY_EVENTS.filter((e) => e.core).length})</button>
-          </div>
-        </div>
-
-        <div class="vs-controls-grid">
-          <select class="vs-select" id="vs-harm-period" aria-label="Filtrar por período">
-            ${HARMONY_PERIODS.map((p) => `<option value="${p.id}" ${p.id === activePeriod ? 'selected' : ''}>${escapeHtml(p.label)}</option>`).join('')}
-          </select>
-          <input type="text" class="vs-select" id="vs-harm-search" value="${escapeHtml(searchQuery)}" placeholder="Buscar evento..." />
-        </div>
-
-        <div class="vs-seg-row" style="justify-content:space-between;">
-          <div class="vs-seg-row">
-            <button type="button" class="vs-chip-btn${activeCoverage === 'all' ? ' is-active' : ''}" data-harm-cov="all" style="padding:3px 9px;font-size:11.5px;">Todos</button>
-            <button type="button" class="vs-chip-btn${activeCoverage === 'all4' ? ' is-active' : ''}" data-harm-cov="all4" style="padding:3px 9px;font-size:11.5px;">4 Evangelhos</button>
-            <button type="button" class="vs-chip-btn${activeCoverage === 'synoptic' ? ' is-active' : ''}" data-harm-cov="synoptic" style="padding:3px 9px;font-size:11.5px;">Sinóticos</button>
-            <button type="button" class="vs-chip-btn${activeCoverage === 'unique' ? ' is-active' : ''}" data-harm-cov="unique" style="padding:3px 9px;font-size:11.5px;">Exclusivos</button>
-          </div>
-          <div class="vs-seg-row">
-            <button type="button" class="vs-chip-btn${viewMode === 'flow' ? ' is-active' : ''}" data-harm-view="flow" style="padding:4px 9px;font-size:11.5px;">&#128256; Fluxo Visual</button>
-            <button type="button" class="vs-chip-btn${viewMode === 'table' ? ' is-active' : ''}" data-harm-view="table" style="padding:4px 9px;font-size:11.5px;">&#128203; Tabela</button>
-          </div>
-        </div>
-      </section>
+      ${docked ? '' : buildControlsHtml()}
 
       ${viewMode === 'flow' && selEv ? `
         <section class="vs-card" style="border:1.5px solid var(--accent,#2561a0);">
@@ -355,6 +466,7 @@ export function renderHarmonyTab(containerEl, { onNavigateVerse = null } = {}) {
       <section class="vs-card">
         <div class="vs-card-head">
           <span class="vs-card-title">${viewMode === 'flow' ? 'Fluxo Paralelo dos Evangelhos' : 'Matriz Comparativa'} (${filtered.length} evento(s))</span>
+          ${docked && hasActiveFilters() ? '<button type="button" class="vs-chip-btn" id="vs-harm-clear-inline">Limpar filtro</button>' : ''}
         </div>
         ${viewMode === 'flow'
           ? buildParallelsFlowSvgHtml(filtered, selectedIdx)
@@ -393,42 +505,18 @@ export function renderHarmonyTab(containerEl, { onNavigateVerse = null } = {}) {
       </section>
     `;
 
-    containerEl.querySelectorAll('[data-harm-list]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        listMode = btn.getAttribute('data-harm-list') || 'detailed';
+    if (!docked) {
+      bindControls(containerEl, { isDropdown: false });
+    } else {
+      containerEl.querySelector('#vs-harm-clear-inline')?.addEventListener('click', () => {
+        activePeriod = 'all';
+        activeCoverage = 'all';
+        searchQuery = '';
         selectedIdx = 0;
+        notifyTopControls(true);
         render();
       });
-    });
-
-    containerEl.querySelector('#vs-harm-period')?.addEventListener('change', (ev) => {
-      activePeriod = ev.target.value || 'all';
-      selectedIdx = 0;
-      render();
-    });
-
-    containerEl.querySelector('#vs-harm-search')?.addEventListener('input', (ev) => {
-      searchQuery = ev.target.value || '';
-      selectedIdx = 0;
-      render();
-      const inp = containerEl.querySelector('#vs-harm-search');
-      if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
-    });
-
-    containerEl.querySelectorAll('[data-harm-cov]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        activeCoverage = btn.getAttribute('data-harm-cov') || 'all';
-        selectedIdx = 0;
-        render();
-      });
-    });
-
-    containerEl.querySelectorAll('[data-harm-view]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        viewMode = btn.getAttribute('data-harm-view') || 'flow';
-        render();
-      });
-    });
+    }
 
     containerEl.querySelectorAll('[data-harm-sel]').forEach((el) => {
       el.addEventListener('click', () => {
@@ -448,4 +536,7 @@ export function renderHarmonyTab(containerEl, { onNavigateVerse = null } = {}) {
   }
 
   render();
+  return () => { destroyed = true; };
 }
+
+// FIM visual-studio-harmony.js
