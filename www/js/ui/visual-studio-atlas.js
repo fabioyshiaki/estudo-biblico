@@ -122,7 +122,10 @@ export function renderAtlasTab(containerEl, {
   selectedBiblePath = '',
   initialBook = 1,
   initialChapter = 1,
-  onNavigateVerse = null
+  onNavigateVerse = null,
+  docked = false,
+  registerTopControls = null,
+  syncTopControls = null
 } = {}) {
   if (!containerEl) return () => {};
 
@@ -147,6 +150,150 @@ export function renderAtlasTab(containerEl, {
   function getActiveBible() {
     const bibles = store.getBibles();
     return bibles.find((b) => b.path === selectedBiblePath) || store.getActiveBible() || bibles[0] || null;
+  }
+
+  function notifyTopControls(rebuildDropdown = true) {
+    if (docked && typeof syncTopControls === 'function') {
+      syncTopControls({ rebuildDropdown });
+    }
+  }
+
+  function getCategoryCounts() {
+    const catCounts = new Map(GEO_CATEGORIES.map((c) => [c.id, 0]));
+    for (const p of places) {
+      catCounts.set(p.category, (catCounts.get(p.category) || 0) + 1);
+    }
+    return catCounts;
+  }
+
+  function buildScopeInputsHtml() {
+    const maxChap = CANON_CHAPTER_COUNTS[selectedBook] || 1;
+    if (scopeType === 'group') {
+      return `<div class="vs-controls-grid"><select class="vs-select" id="vs-atl-group">${buildGroupOptgroupsHtml(selectedGroupId)}</select></div>`;
+    }
+    if (scopeType === 'book' || scopeType === 'chapter') {
+      const bookOpts = Array.from({ length: 66 }, (_, i) => {
+        const b = i + 1;
+        return `<option value="${b}" ${b === selectedBook ? 'selected' : ''}>${escapeHtml(getBookName(b))}</option>`;
+      }).join('');
+      const chOpts = scopeType === 'chapter'
+        ? `<select class="vs-select vs-select--compact" id="vs-atl-ch">${Array.from({ length: maxChap }, (_, i) => `<option value="${i + 1}" ${i + 1 === selectedChapter ? 'selected' : ''}>Capítulo ${i + 1}</option>`).join('')}</select>`
+        : '';
+      return `<div class="vs-controls-grid"><select class="vs-select" id="vs-atl-book">${bookOpts}</select>${chOpts}</div>`;
+    }
+    return '';
+  }
+
+  function buildTopControlsHtml() {
+    const catCounts = getCategoryCounts();
+    return `
+      <section class="vs-card">
+        <div class="vs-card-title">Escopo Geográfico</div>
+        <div class="vs-seg-row">
+          <button type="button" class="vs-chip-btn${scopeType === 'all' ? ' is-active' : ''}" data-atl-scope="all">Toda a Bíblia</button>
+          <button type="button" class="vs-chip-btn${scopeType === 'group' ? ' is-active' : ''}" data-atl-scope="group">Coleção</button>
+          <button type="button" class="vs-chip-btn${scopeType === 'book' ? ' is-active' : ''}" data-atl-scope="book">Livro</button>
+          <button type="button" class="vs-chip-btn${scopeType === 'chapter' ? ' is-active' : ''}" data-atl-scope="chapter">Capítulo</button>
+        </div>
+        ${buildScopeInputsHtml()}
+
+        <div class="vs-card-title" style="margin-top:6px;">Filtrar Locais</div>
+        <div class="vs-controls-grid">
+          <input
+            type="search"
+            class="vs-select"
+            id="vs-atl-search"
+            value="${escapeHtml(searchQuery)}"
+            placeholder="Filtrar por nome do local..."
+            autocomplete="off"
+          />
+          ${(activeCategory !== 'all' || searchQuery.trim()) ? '<button type="button" class="vs-chip-btn" id="vs-atl-clear-flt">Limpar</button>' : ''}
+        </div>
+
+        <div class="vs-seg-row">
+          ${GEO_CATEGORIES.map((c) => {
+            const cnt = c.id === 'all' ? places.length : (catCounts.get(c.id) || 0);
+            return `<button type="button" class="vs-chip-btn${activeCategory === c.id ? ' is-active' : ''}" data-atl-cat="${c.id}">${escapeHtml(c.label)} (${cnt})</button>`;
+          }).join('')}
+        </div>
+      </section>
+    `;
+  }
+
+  function bindControls(scopeRoot, { isDropdown = false } = {}) {
+    if (!scopeRoot) return;
+    scopeRoot.querySelectorAll('[data-atl-scope]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        scopeType = btn.getAttribute('data-atl-scope') || 'book';
+        activeCategory = 'all';
+        notifyTopControls(true);
+        loadPlacesForScope();
+      });
+    });
+    scopeRoot.querySelector('#vs-atl-group')?.addEventListener('change', (ev) => {
+      selectedGroupId = ev.target.value || 'gospels';
+      notifyTopControls(false);
+      loadPlacesForScope();
+    });
+    scopeRoot.querySelector('#vs-atl-book')?.addEventListener('change', (ev) => {
+      selectedBook = Number(ev.target.value) || 1;
+      selectedChapter = 1;
+      notifyTopControls(true);
+      loadPlacesForScope();
+    });
+    scopeRoot.querySelector('#vs-atl-ch')?.addEventListener('change', (ev) => {
+      selectedChapter = Number(ev.target.value) || 1;
+      notifyTopControls(false);
+      loadPlacesForScope();
+    });
+    scopeRoot.querySelectorAll('[data-atl-cat]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        activeCategory = btn.getAttribute('data-atl-cat') || 'all';
+        notifyTopControls(true);
+        render();
+      });
+    });
+    scopeRoot.querySelector('#vs-atl-clear-flt')?.addEventListener('click', () => {
+      activeCategory = 'all';
+      searchQuery = '';
+      notifyTopControls(true);
+      render();
+    });
+    scopeRoot.querySelector('#vs-atl-search')?.addEventListener('input', (ev) => {
+      searchQuery = ev.target.value || '';
+      if (isDropdown) {
+        notifyTopControls(false);
+        render();
+      } else {
+        render();
+        const inp = containerEl.querySelector('#vs-atl-search');
+        if (inp) {
+          inp.focus();
+          inp.setSelectionRange(inp.value.length, inp.value.length);
+        }
+      }
+    });
+  }
+
+  if (docked && typeof registerTopControls === 'function') {
+    registerTopControls({
+      getLabel: () => {
+        let scopeLbl = getBookName(selectedBook);
+        if (scopeType === 'all') scopeLbl = 'Toda a Bíblia';
+        else if (scopeType === 'group') scopeLbl = getBookGroupById(selectedGroupId).label;
+        else if (scopeType === 'chapter') scopeLbl = `${getBookShortAbbr(selectedBook)} ${selectedChapter}`;
+
+        const catObj = activeCategory !== 'all' ? GEO_CATEGORIES.find((c) => c.id === activeCategory) : null;
+        const extras = [];
+        if (catObj) extras.push(catObj.label);
+        if (searchQuery.trim()) extras.push(`"${searchQuery.trim()}"`);
+        return extras.length ? `${scopeLbl} • ${extras.join(' • ')}` : scopeLbl;
+      },
+      hasDot: () => Boolean(scopeType !== 'book' || activeCategory !== 'all' || searchQuery.trim()),
+      buildHtml: buildTopControlsHtml,
+      bind: (slotEl) => bindControls(slotEl, { isDropdown: true }),
+      onRefresh: () => loadPlacesForScope()
+    });
   }
 
   function cancelLoad() {
@@ -350,6 +497,7 @@ export function renderAtlasTab(containerEl, {
 
     loading = false;
     abortCtrl = null;
+    notifyTopControls(true);
     render();
   }
 
@@ -357,10 +505,7 @@ export function renderAtlasTab(containerEl, {
     if (destroyed || !containerEl) return;
 
     const catMap = new Map(GEO_CATEGORIES.map((c) => [c.id, c]));
-    const catCounts = new Map(GEO_CATEGORIES.map((c) => [c.id, 0]));
-    for (const p of places) {
-      catCounts.set(p.category, (catCounts.get(p.category) || 0) + 1);
-    }
+    const catCounts = getCategoryCounts();
 
     const normSearch = normalizeWordKey(searchQuery);
     const filtered = places.filter((p) => {
@@ -393,21 +538,6 @@ export function renderAtlasTab(containerEl, {
           </div>
         </div>
       `;
-    }
-
-    const maxChap = CANON_CHAPTER_COUNTS[selectedBook] || 1;
-    let scopeInputsHtml = '';
-    if (scopeType === 'group') {
-      scopeInputsHtml = `<div class="vs-controls-grid"><select class="vs-select" id="vs-atl-group">${buildGroupOptgroupsHtml(selectedGroupId)}</select></div>`;
-    } else if (scopeType === 'book' || scopeType === 'chapter') {
-      const bookOpts = Array.from({ length: 66 }, (_, i) => {
-        const b = i + 1;
-        return `<option value="${b}" ${b === selectedBook ? 'selected' : ''}>${escapeHtml(getBookName(b))}</option>`;
-      }).join('');
-      const chOpts = scopeType === 'chapter'
-        ? `<select class="vs-select vs-select--compact" id="vs-atl-ch">${Array.from({ length: maxChap }, (_, i) => `<option value="${i + 1}" ${i + 1 === selectedChapter ? 'selected' : ''}>Capítulo ${i + 1}</option>`).join('')}</select>`
-        : '';
-      scopeInputsHtml = `<div class="vs-controls-grid"><select class="vs-select" id="vs-atl-book">${bookOpts}</select>${chOpts}</div>`;
     }
 
     const detailHtml = selectedPlace
@@ -465,17 +595,21 @@ export function renderAtlasTab(containerEl, {
       `
       : '';
 
+    const hasInlineFilter = activeCategory !== 'all' || Boolean(searchQuery.trim());
+
     containerEl.innerHTML = `
-      <section class="vs-card">
-        <div class="vs-card-title">Atlas Estatístico &amp; Geografia Bíblica</div>
-        <div class="vs-seg-row">
-          <button type="button" class="vs-chip-btn${scopeType === 'all' ? ' is-active' : ''}" data-atl-scope="all">Toda a Bíblia</button>
-          <button type="button" class="vs-chip-btn${scopeType === 'group' ? ' is-active' : ''}" data-atl-scope="group">Coleção</button>
-          <button type="button" class="vs-chip-btn${scopeType === 'book' ? ' is-active' : ''}" data-atl-scope="book">Livro</button>
-          <button type="button" class="vs-chip-btn${scopeType === 'chapter' ? ' is-active' : ''}" data-atl-scope="chapter">Capítulo</button>
-        </div>
-        ${scopeInputsHtml}
-      </section>
+      ${docked ? '' : `
+        <section class="vs-card">
+          <div class="vs-card-title">Atlas Estatístico &amp; Geografia Bíblica</div>
+          <div class="vs-seg-row">
+            <button type="button" class="vs-chip-btn${scopeType === 'all' ? ' is-active' : ''}" data-atl-scope="all">Toda a Bíblia</button>
+            <button type="button" class="vs-chip-btn${scopeType === 'group' ? ' is-active' : ''}" data-atl-scope="group">Coleção</button>
+            <button type="button" class="vs-chip-btn${scopeType === 'book' ? ' is-active' : ''}" data-atl-scope="book">Livro</button>
+            <button type="button" class="vs-chip-btn${scopeType === 'chapter' ? ' is-active' : ''}" data-atl-scope="chapter">Capítulo</button>
+          </div>
+          ${buildScopeInputsHtml()}
+        </section>
+      `}
 
       ${loading ? `
         <section class="vs-progress-box">
@@ -514,14 +648,18 @@ export function renderAtlasTab(containerEl, {
         <section class="vs-card">
           <div class="vs-card-head">
             <span class="vs-card-title">Locais Encontrados (${formatIntBr(filtered.length)})</span>
-            <input type="text" class="vs-select vs-select--compact" id="vs-atl-search" value="${escapeHtml(searchQuery)}" placeholder="Filtrar nome..." style="max-width:240px;" />
+            ${docked
+              ? (hasInlineFilter ? '<button type="button" class="vs-chip-btn" id="vs-atl-clear-inline">Limpar filtro</button>' : '')
+              : `<input type="text" class="vs-select vs-select--compact" id="vs-atl-search" value="${escapeHtml(searchQuery)}" placeholder="Filtrar nome..." style="max-width:240px;" />`}
           </div>
-          <div class="vs-seg-row">
-            ${GEO_CATEGORIES.map((c) => {
-              const cnt = c.id === 'all' ? places.length : (catCounts.get(c.id) || 0);
-              return `<button type="button" class="vs-chip-btn${activeCategory === c.id ? ' is-active' : ''}" data-atl-cat="${c.id}">${escapeHtml(c.label)} (${cnt})</button>`;
-            }).join('')}
-          </div>
+          ${docked ? '' : `
+            <div class="vs-seg-row">
+              ${GEO_CATEGORIES.map((c) => {
+                const cnt = c.id === 'all' ? places.length : (catCounts.get(c.id) || 0);
+                return `<button type="button" class="vs-chip-btn${activeCategory === c.id ? ' is-active' : ''}" data-atl-cat="${c.id}">${escapeHtml(c.label)} (${cnt})</button>`;
+              }).join('')}
+            </div>
+          `}
 
           <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(245px,1fr));gap:9px;max-height:440px;overflow-y:auto;">
             ${filtered.slice(0, 140).map((p) => {
@@ -546,27 +684,20 @@ export function renderAtlasTab(containerEl, {
     `;
 
     containerEl.querySelector('#vs-atl-cancel')?.addEventListener('click', () => { cancelLoad(); render(); });
-    containerEl.querySelectorAll('[data-atl-scope]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        scopeType = btn.getAttribute('data-atl-scope') || 'book';
+
+    if (!docked) {
+      bindControls(containerEl, { isDropdown: false });
+    } else {
+      containerEl.querySelector('#vs-atl-clear-inline')?.addEventListener('click', () => {
         activeCategory = 'all';
-        loadPlacesForScope();
+        searchQuery = '';
+        notifyTopControls(true);
+        render();
       });
-    });
-    containerEl.querySelector('#vs-atl-group')?.addEventListener('change', (ev) => { selectedGroupId = ev.target.value || 'gospels'; loadPlacesForScope(); });
-    containerEl.querySelector('#vs-atl-book')?.addEventListener('change', (ev) => { selectedBook = Number(ev.target.value) || 1; selectedChapter = 1; loadPlacesForScope(); });
-    containerEl.querySelector('#vs-atl-ch')?.addEventListener('change', (ev) => { selectedChapter = Number(ev.target.value) || 1; loadPlacesForScope(); });
+    }
+
     containerEl.querySelector('#vs-atl-from')?.addEventListener('change', (ev) => { calcFromKey = ev.target.value || ''; render(); });
     containerEl.querySelector('#vs-atl-to')?.addEventListener('change', (ev) => { calcToKey = ev.target.value || ''; render(); });
-    containerEl.querySelectorAll('[data-atl-cat]').forEach((btn) => {
-      btn.addEventListener('click', () => { activeCategory = btn.getAttribute('data-atl-cat') || 'all'; render(); });
-    });
-    containerEl.querySelector('#vs-atl-search')?.addEventListener('input', (ev) => {
-      searchQuery = ev.target.value || '';
-      render();
-      const inp = containerEl.querySelector('#vs-atl-search');
-      if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
-    });
     containerEl.querySelectorAll('[data-atl-inspect]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const k = btn.getAttribute('data-atl-inspect') || '';
@@ -612,3 +743,5 @@ export function renderAtlasTab(containerEl, {
   loadPlacesForScope();
   return () => { destroyed = true; cancelLoad(); };
 }
+
+// FIM visual-studio-atlas.js
