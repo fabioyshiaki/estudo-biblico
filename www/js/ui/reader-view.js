@@ -29,6 +29,12 @@ import {
 } from '../formats/xref-service.js';
 import { ensureXrefStyles } from './xref-modal.js';
 import {
+  detectMeasuresInChapter,
+  ensureBibleMeasuresStyles,
+  buildVerseMeasureBtnHtml,
+  openVerseMeasuresModal
+} from '../formats/bible-measures.js';
+import {
   ensureWordActionStyles,
   closeWordActionPopover,
   extractUnlinkedWordAtEvent
@@ -81,6 +87,7 @@ let currentMapMarkers = new Map();
 let currentPeopleMap = new Map();
 let currentEventsMap = new Map();
 let currentXrefsMap = new Map();
+let currentMeasuresMap = new Map();
 let selectedVerseNum = null;
 let renderSeq = 0;
 
@@ -432,6 +439,7 @@ export function initReaderView(opts = {}) {
   ensurePeopleStyles();
   ensureEventsStyles();
   ensureXrefStyles();
+  ensureBibleMeasuresStyles();
   ensureWordActionStyles();
   ensureBookIntroStyles();
   ensureShebanqActionStyles();
@@ -512,6 +520,21 @@ export function initReaderView(opts = {}) {
       if (verseObj && verseObj.footnotes && verseObj.footnotes[fnIdx]) {
         const ref = formatReference(verseObj.book, verseObj.chapter, verseObj.verse);
         callbacks.onOpenFootnote(ref, verseObj.footnotes[fnIdx]);
+      }
+      return;
+    }
+
+    // 0. Medidas bíblicas — abre o valor correspondente nas medidas atuais
+    const measureBtn = ev.target.closest('.verse-measure-btn');
+    if (measureBtn) {
+      ev.stopPropagation();
+      closeWordActionPopover();
+      const vNum = Number(measureBtn.dataset.measureVerse);
+      const hits = currentMeasuresMap.get(vNum) || [];
+      if (hits.length) {
+        const curState = store.getState();
+        const refLabel = formatReference(curState.book, curState.chapter, vNum);
+        openVerseMeasuresModal({ refLabel, hits });
       }
       return;
     }
@@ -986,6 +1009,7 @@ function renderEmptyState({ title, message, primaryLabel, primaryAction, seconda
   currentPeopleMap = new Map();
   currentEventsMap = new Map();
   currentXrefsMap = new Map();
+  currentMeasuresMap = new Map();
   selectedVerseNum = null;
 
   container.innerHTML = `
@@ -1133,6 +1157,7 @@ export async function renderReader({ resetScroll = true, restoreScrollTop = null
     currentPeopleMap = peopleMap || new Map();
     currentEventsMap = eventsMap || new Map();
     currentXrefsMap = xrefsMap || new Map();
+    currentMeasuresMap = detectMeasuresInChapter(verses, targetBook, targetChapter);
 
     // Reúne os recursos de capítulo (ÍNDICE, NOTAS INTRODUTÓRIAS, Temas Bíblicos) no topo
     const chapterStudyNotes = [];
@@ -1194,6 +1219,8 @@ export async function renderReader({ resetScroll = true, restoreScrollTop = null
 
       const companionGroups = currentCompanionMap.get(v.verse) || [];
       const companionHtml = buildCompanionBarHtml(v.verse, companionGroups);
+      const verseMeasures = currentMeasuresMap.get(v.verse) || [];
+      const measureBtnHtml = buildVerseMeasureBtnHtml(v.verse, verseMeasures);
       const verseXrefs = currentXrefsMap.get(v.verse) || [];
       const xrefBtnHtml = buildVerseXrefBtnHtml(v.verse, verseXrefs);
       const mapMarker = currentMapMarkers.get(v.verse) || null;
@@ -1212,6 +1239,7 @@ export async function renderReader({ resetScroll = true, restoreScrollTop = null
           `<span class="verse-num">${v.verse}</span>` +
           `<span class="verse-text">${v.html}</span>` +
           companionHtml +
+          measureBtnHtml +
           xrefBtnHtml +
           mapPinHtml +
           peopleBtnHtml +
@@ -1340,3 +1368,5 @@ export async function stepChapter(delta) {
     }
   }
 }
+
+// FIM reader-view.js
