@@ -1,14 +1,16 @@
 /**
- * Motor do Organizador IA da Biblioteca — Dual-Instance (Pro + Free), Segundo Plano
- * e Catalogação Inteligente de Obras Divididas (v2).
+ * Motor do Organizador IA da Biblioteca — Dual-Instance (Pro + Free), Segundo Plano,
+ * Catalogação Inteligente de Obras Divididas e Normalização Automática (v3).
  * - Executa varredura progressiva em ondas (págs. 1-2 -> 3-4 -> 5-7) com parada antecipada.
- * - Detecta obras divididas em vários arquivos (ex.: Bíblia em 66 livros, dicionários/
- *   enciclopédias em letras A, B, C..., comentários em volumes) na mesma pasta e no mesmo
- *   grupo/subgrupo Pessoal, propagando metadados do arquivo principal para os irmãos e
- *   adicionando no título o indicativo exato da parte + dedução pelo nome do arquivo.
+ * - Detecta obras divididas em vários arquivos na mesma pasta e no mesmo grupo Pessoal,
+ *   propagando metadados reais do arquivo principal para os irmãos.
+ * - Aplica regras finais de catalogação:
+ *   • Sem autor -> "Anônimo"
+ *   • Sem editora -> "Sem editora"
+ *   • Sem data -> -1 ("Sem data")
+ *   • Título genérico (ex.: "Documento 1", "Scan 02", "Sem título") -> cria título segundo o conteúdo.
  * - Respeita a blindagem da classificação Pessoal (envia apenas os 6 campos bibliográficos).
- * - Roda em segundo plano contínuo mesmo após fechar a janela do Organizador IA,
- *   animando a estrela da barra superior (#btn-ai-quick-top) com Pausar / Retomar / Parar.
+ * - Roda em segundo plano contínuo mesmo após fechar a janela do Organizador IA.
  */
 
 import { appLogger } from '../core/logger.js';
@@ -37,6 +39,11 @@ import {
 
 const WAVE_DELAY_MS = 350;
 
+const GENERIC_TITLE_BASE_RE = /^(?:microsoft\s+word\s*[-–—:]\s*)?(?:documento|document|doc|arquivo|file|livro|book|pdf|epub|scan(?:ned)?|digitaliza[cç][aã]o|camscanner|adobe\s+scan|img|image|imagem|foto|photo|p[aá]gina|page|sem\s+t[ií]tulo|untitled|noname|unnamed|download|whatsapp(?:\s+document)?|c[oó]pia|copy|novo(?:\s+documento)?|new(?:\s+document)?|texto|text|material|apostila|estudo|volume|vol|parte|part|anexo|attachment)\b[\s._\-–—#()[\]0-9]*$/i;
+
+const PLACEHOLDER_AUTHOR_RE = /^(?:an[oô]nimo|anonymous|desconhecido|unknown|sem\s+autor|n[aã]o\s+informado|n\/a|none|null|-|—)$/i;
+const PLACEHOLDER_PUBLISHER_RE = /^(?:sem\s+editora|desconhecida?|unknown|n[aã]o\s+informada?|n\/a|none|null|-|—)$/i;
+
 const SYSTEM_PROMPT = [
   'Você é um catalogador bibliográfico rigoroso especializado em livros teológicos, bíblicos, acadêmicos e gerais.',
   'Sua tarefa é extrair e padronizar metadados bibliográficos REAIS a partir do nome do arquivo, caminho da pasta, metadados internos, páginas iniciais fornecidas e eventuais arquivos irmãos já catalogados na mesma pasta/coleção.',
@@ -44,13 +51,13 @@ const SYSTEM_PROMPT = [
   '1. Responda APENAS com um objeto JSON válido, sem texto fora do JSON.',
   '2. OBRAS DIVIDIDAS EM VÁRIOS ARQUIVOS: muitos livros/coleções foram divididos em múltiplos arquivos na mesma pasta e no mesmo grupo Pessoal (ex.: Bíblia dividida nos 66 livros como Gênesis, Êxodo, Marcos; dicionários ou enciclopédias divididos por letras A, B, C...; comentários ou obras em volumes/partes). Quando o arquivo atual não tiver ficha catalográfica própria mas houver arquivos irmãos da mesma obra listados no contexto, HERDE deles o título-base da obra, autor, gênero, assunto, editora e ano, e coloque no campo "title" o título da obra seguido do indicativo exato da parte (ex.: "Bíblia de Estudo Ecumênica — Marcos", "Enciclopédia Bíblica Champlin — Letra A", "Comentário Bíblico — Vol. 2").',
   '3. DEDUÇÃO POR PISTAS: aproveite cuidadosamente o nome do arquivo, o nome da pasta, o grupo Pessoal e os dados dos arquivos irmãos para deduzir e preencher o que faltar (como livro bíblico, letra, volume, autor ou editora conhecidos), evitando deixar volumes/partes incompletos.',
-  '4. "title": informe o título oficial limpo da obra (com subtítulo ou indicativo da parte se for obra dividida, removendo códigos numéricos soltos, extensões ou lixo do nome de arquivo).',
-  '5. "author": padronize o(s) autor(es) na ordem direta (ex.: "C. S. Lewis", "Alister McGrath", "Hernandes Dias Lopes"). Se houver mais de um, separe por "; ". Corrija acentuação quebrada.',
+  '4. "title": informe o título oficial limpo da obra (com subtítulo ou indicativo da parte se for obra dividida, removendo códigos numéricos soltos, extensões ou lixo do nome de arquivo). REGRA CRÍTICA PARA TÍTULOS GENÉRICOS: se o título atual ou nome do arquivo for genérico (ex.: "Documento 1", "Doc 02", "Scan_001", "Livro 3", "Sem título", "PDF 1", "CamScanner", códigos ou datas soltas) e não houver título oficial explícito na capa, CRIE um título claro, fiel e objetivo em português baseado diretamente no conteúdo lido das páginas. Nunca devolva títulos genéricos como "Documento 1".',
+  '5. "author": padronize o(s) autor(es) na ordem direta (ex.: "C. S. Lewis", "Alister McGrath", "Hernandes Dias Lopes"). Se houver mais de um, separe por "; ". Corrija acentuação quebrada. Se realmente não houver autor identificável nas páginas nem nos irmãos, retorne "".',
   '6. "bookGenre": informe o gênero bibliográfico principal em português de forma concisa (ex.: "Teologia Sistemática", "Comentário Bíblico", "Bíblia de Estudo", "Dicionário Bíblico", "Enciclopédia", "Apologética", "História da Igreja", "Devocional", "Exegese", "Hermenêutica", "Filosofia", "Psicologia", "Tecnologia", "Educação", "Biografia", "Ficção"). Use 1 gênero principal (ou até 2 separados por "; ").',
   '7. "subject": informe 1 a 3 assuntos temáticos objetivos separados por "; " em português (ex.: "Cristologia; Encarnação", "Pentecostalismo; História do Brasil", "Evangelho de Marcos; Novo Testamento").',
   '8. "publisher": informe o nome limpo da editora quando constar ou quando for herdável com segurança do arquivo irmão da mesma coleção (ex.: "Vida Nova", "CPAD", "Editora Cultura Cristã", "Thomas Nelson Brasil", "Vozes"). Se não constar, retorne "".',
   '9. "pubYear": retorne apenas o ano inteiro de 4 dígitos da edição (ex.: 2019) ou 0 se não constar.',
-  '10. "needMorePages": retorne true APENAS se ainda faltar algum dado importante que possa aparecer nas próximas páginas iniciais e não puder ser herdado dos arquivos irmãos; retorne false se os dados essenciais já foram encontrados ou herdados.',
+  '10. "needMorePages": retorne true APENAS se ainda faltar algum dado importante (ou se o título ainda não pôde ser definido pelo conteúdo) e puder aparecer nas próximas páginas iniciais sem ser herdável dos arquivos irmãos; retorne false se os dados essenciais já foram encontrados ou herdados.',
   '11. "inheritedFromSibling": retorne true se você aproveitou/herdou metadados de um arquivo irmão da mesma pasta/coleção; caso contrário false.',
   '12. Nunca sugira nem altere a classificação Pessoal do usuário.',
   'Formato exato do JSON:',
@@ -147,11 +154,57 @@ function buildSiblingBucketKey(folderPath, categoryPath) {
   return `${String(folderPath || '').toLowerCase()}||${String(categoryPath || '').trim().toLowerCase()}`;
 }
 
+function isRealAuthor(val) {
+  const s = String(val || '').trim();
+  return Boolean(s && !PLACEHOLDER_AUTHOR_RE.test(s));
+}
+
+function isRealPublisher(val) {
+  const s = String(val || '').trim();
+  return Boolean(s && !PLACEHOLDER_PUBLISHER_RE.test(s));
+}
+
+function isGenericTitle(raw) {
+  const cleaned = String(raw || '')
+    .replace(/\.(?:pdf|epub|docx?|txt)$/i, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!cleaned || cleaned.length <= 2) return true;
+  if (/^[\d\s._\-–—/()[\]#]+$/.test(cleaned)) return true;
+  if (/^[0-9a-f]{8,}$/i.test(cleaned.replace(/[-_\s]/g, ''))) return true;
+  if (GENERIC_TITLE_BASE_RE.test(cleaned)) return true;
+  if (/^(?:camscanner|adobe\s+scan|img|dsc|screenshot|scan)[\s._\-0-9]+$/i.test(cleaned)) return true;
+  return false;
+}
+
+function buildContentFallbackTitle(book, acc, excerpts = []) {
+  for (const chunk of excerpts) {
+    const lines = String(chunk || '').split(/\r?\n/);
+    for (const rawLine of lines) {
+      const line = rawLine.replace(/\s+/g, ' ').trim();
+      if (line.length < 8 || line.length > 105) continue;
+      if (!/[A-Za-zÀ-ÖØ-öø-ÿ]{3,}/.test(line)) continue;
+      if (/^(?:p[aá]gina|page|cap[ií]tulo|chapter|sum[aá]rio|contents?|indice|[ií]ndice|\d+)\b/i.test(line)) continue;
+      if (isGenericTitle(line)) continue;
+      return line.replace(/[.:;,\s]+$/, '').trim();
+    }
+  }
+
+  const subjectFirst = String(acc.subject || '').split(';')[0].trim();
+  const genreFirst = String(acc.bookGenre || '').split(';')[0].trim();
+  if (subjectFirst && genreFirst && subjectFirst.toLowerCase() !== genreFirst.toLowerCase()) {
+    return `${genreFirst} — ${subjectFirst}`;
+  }
+  if (subjectFirst) return `Estudo sobre ${subjectFirst}`;
+  if (genreFirst) return genreFirst;
+  return String((book && book.title) || (book && book.fileName) || 'Documento catalogado').trim();
+}
+
 function scoreMetadataRichness(b) {
   if (!b || typeof b !== 'object') return 0;
   let score = 0;
-  if (b.author) score += 3;
-  if (b.publisher) score += 2;
+  if (isRealAuthor(b.author)) score += 3;
+  if (isRealPublisher(b.publisher)) score += 2;
   if (Number(b.pubYear) > 0) score += 2;
   if (b.bookGenre) score += 1;
   if (b.subject) score += 1;
@@ -217,10 +270,10 @@ function buildSiblingsContextLines(siblings, categoryPath) {
     const parts = [
       `Arquivo: ${s.fileName || ''}`,
       `Título: ${s.title || ''}`,
-      s.author ? `Autor: ${s.author}` : '',
+      isRealAuthor(s.author) ? `Autor: ${s.author}` : '',
       s.bookGenre ? `Gênero: ${s.bookGenre}` : '',
       s.subject ? `Assunto: ${s.subject}` : '',
-      s.publisher ? `Editora: ${s.publisher}` : '',
+      isRealPublisher(s.publisher) ? `Editora: ${s.publisher}` : '',
       Number(s.pubYear) > 0 ? `Ano: ${s.pubYear}` : ''
     ].filter(Boolean);
     lines.push(`${i + 1}. ${parts.join(' | ')}`);
@@ -259,7 +312,7 @@ function cleanAiField(val, maxLen = 180) {
   if (val === null || val === undefined) return '';
   const s = String(val).replace(/[\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim();
   if (!s) return '';
-  if (/^(null|none|n\/a|desconhecido|unknown|não informado|nao informado|sem gênero|sem genero|sem assunto|sem editora|-|—)$/i.test(s)) {
+  if (/^(null|none|n\/a|desconhecido|unknown|n[aã]o\s+informad[oa]|sem\s+g[eê]nero|sem\s+assunto|sem\s+editora|sem\s+data|sem\s+autor|an[oô]nimo|anonymous|-|—)$/i.test(s)) {
     return '';
   }
   return s.length > maxLen ? s.slice(0, maxLen).trim() : s;
@@ -324,20 +377,22 @@ function buildProgressiveWaves(maxPages) {
 function hasAllCoreFields(acc) {
   return Boolean(
     acc.title &&
-    acc.author &&
+    !isGenericTitle(acc.title) &&
+    isRealAuthor(acc.author) &&
     acc.bookGenre &&
     acc.subject &&
-    acc.publisher &&
+    isRealPublisher(acc.publisher) &&
     Number(acc.pubYear) > 0
   );
 }
 
 function listMissingCoreFields(acc) {
   const missing = [];
-  if (!acc.author) missing.push('autor');
+  if (!acc.title || isGenericTitle(acc.title)) missing.push('título descritivo pelo conteúdo');
+  if (!isRealAuthor(acc.author)) missing.push('autor');
   if (!acc.bookGenre) missing.push('gênero');
   if (!acc.subject) missing.push('assunto');
-  if (!acc.publisher) missing.push('editora');
+  if (!isRealPublisher(acc.publisher)) missing.push('editora');
   if (!acc.pubYear || Number(acc.pubYear) <= 0) missing.push('ano');
   return missing;
 }
@@ -385,6 +440,7 @@ export async function analyzeSingleBookWithAi(book, {
   const waves = buildProgressiveWaves(maxPages);
   const siblings = await fetchCatalogedSiblings(book, sessionSiblingsMap);
   const siblingLines = buildSiblingsContextLines(siblings, book.categoryPath || '');
+  const origTitleIsGeneric = isGenericTitle(book.title) || isGenericTitle(book.fileName);
 
   const acc = {
     title: '',
@@ -398,6 +454,7 @@ export async function analyzeSingleBookWithAi(book, {
     note: ''
   };
 
+  const collectedExcerpts = [];
   let totalTokensUsed = 0;
   let lastModelId = modelId;
   let lastInstance = 'free';
@@ -429,6 +486,8 @@ export async function analyzeSingleBookWithAi(book, {
 
     const waveImages = Array.isArray(inspected.pageImages) ? inspected.pageImages : [];
     const waveText = String(inspected.textExcerpt || '').trim();
+    if (waveText) collectedExcerpts.push(waveText);
+
     const endRead = Number(inspected.endPage) || 0;
     if (endRead > pagesRead) pagesRead = endRead;
 
@@ -439,6 +498,9 @@ export async function analyzeSingleBookWithAi(book, {
     const lines = [
       `Faixa atual lida: páginas/seções ${wave.startPage} até ${Math.max(wave.startPage, endRead || wave.endPage)} (limite máximo: ${maxPages})`,
       `Título atual no catálogo: ${book.title || ''}`,
+      origTitleIsGeneric
+        ? 'ATENÇÃO: O título/nome do arquivo atual é GENÉRICO. Crie obrigatoriamente um título claro e fiel ao conteúdo real das páginas (nunca repita "Documento 1", "Scan" ou similares).'
+        : '',
       `Nome do arquivo: ${inspected.fileName || book.fileName || ''}`,
       `Pasta do arquivo: ${inspected.parentPath || getParentFolderPath(book.path)}`,
       book.categoryPath ? `Classificação Pessoal (somente referência/pista, NUNCA alterar): ${book.categoryPath}` : '',
@@ -477,7 +539,7 @@ export async function analyzeSingleBookWithAi(book, {
       lines.push('--- TEXTO DESTA FAIXA DE PÁGINAS ---');
       lines.push(waveText);
     } else if (waveImages.length) {
-      lines.push(`Analise as ${waveImages.length} imagens anexadas (páginas ${wave.startPage}–${endRead || wave.endPage}) procurando título oficial, autor, gênero, assunto, editora e ano (e, se for parte de obra dividida, combine com os arquivos irmãos).`);
+      lines.push(`Analise as ${waveImages.length} imagens anexadas (páginas ${wave.startPage}–${endRead || wave.endPage}) procurando título oficial (ou criando um título fiel pelo conteúdo se o nome for genérico), autor, gênero, assunto, editora e ano.`);
     }
 
     const parts = [{ text: lines.join('\n') }];
@@ -524,19 +586,28 @@ export async function analyzeSingleBookWithAi(book, {
     const pConf = cleanAiField(parsed.confidence, 20);
     const pNote = cleanAiField(parsed.note, 160);
 
-    if (pTitle) acc.title = pTitle;
-    if (pAuthor) acc.author = pAuthor;
+    if (pTitle && (!isGenericTitle(pTitle) || !acc.title)) {
+      acc.title = pTitle;
+    }
+    if (isRealAuthor(pAuthor)) acc.author = pAuthor;
     if (pGenre) acc.bookGenre = pGenre;
     if (pSubject) acc.subject = pSubject;
-    if (pPublisher) acc.publisher = pPublisher;
+    if (isRealPublisher(pPublisher)) acc.publisher = pPublisher;
     if (pYear > 0) acc.pubYear = pYear;
     if (parsed.inheritedFromSibling === true) acc.inheritedFromSibling = true;
     if (pConf) acc.confidence = pConf;
     if (pNote) acc.note = pNote;
 
+    const titleResolved = Boolean(acc.title && !isGenericTitle(acc.title));
     const allFound = hasAllCoreFields(acc);
     const aiWantsMore = parsed.needMorePages === true;
-    const hasCoreWithoutPubYear = Boolean(acc.title && acc.author && acc.bookGenre && acc.subject && !aiWantsMore);
+    const hasCoreWithoutPubYear = Boolean(
+      titleResolved &&
+      isRealAuthor(acc.author) &&
+      acc.bookGenre &&
+      acc.subject &&
+      !aiWantsMore
+    );
 
     if (allFound || hasCoreWithoutPubYear || !inspected.hasMorePages) {
       break;
@@ -554,17 +625,35 @@ export async function analyzeSingleBookWithAi(book, {
   // Fallback de herança determinística quando a IA sinalizou obra dividida e deixou algum campo vazio
   if (acc.inheritedFromSibling && siblings.length) {
     const bestSib = siblings[0];
-    if (!acc.author && bestSib.author) acc.author = bestSib.author;
+    if (!isRealAuthor(acc.author) && isRealAuthor(bestSib.author)) acc.author = bestSib.author;
     if (!acc.bookGenre && bestSib.bookGenre) acc.bookGenre = bestSib.bookGenre;
     if (!acc.subject && bestSib.subject) acc.subject = bestSib.subject;
-    if (!acc.publisher && bestSib.publisher) acc.publisher = bestSib.publisher;
+    if (!isRealPublisher(acc.publisher) && isRealPublisher(bestSib.publisher)) acc.publisher = bestSib.publisher;
     if ((!acc.pubYear || acc.pubYear <= 0) && Number(bestSib.pubYear) > 0) acc.pubYear = Number(bestSib.pubYear);
   }
 
-  const finalTitle = acc.title || book.title || '';
+  // Regras finais obrigatórias da Biblioteca:
+  // • Título genérico -> gera pelo conteúdo real
+  // • Sem autor -> "Anônimo"
+  // • Sem editora -> "Sem editora"
+  // • Sem data -> -1 ("Sem data")
+  let finalTitle = acc.title || book.title || '';
+  let generatedTitleFromContent = false;
+  if (!finalTitle || isGenericTitle(finalTitle)) {
+    finalTitle = buildContentFallbackTitle(book, acc, collectedExcerpts);
+    generatedTitleFromContent = true;
+  } else if (origTitleIsGeneric && finalTitle !== (book.title || '')) {
+    generatedTitleFromContent = true;
+  }
+
+  const finalAuthor = isRealAuthor(acc.author) ? acc.author : 'Anônimo';
+  const finalPublisher = isRealPublisher(acc.publisher) ? acc.publisher : 'Sem editora';
+  const finalPubYear = Number(acc.pubYear) > 0 ? Number(acc.pubYear) : -1;
+
   const pageTag = pagesRead > 0 ? `Lido até pág. ${pagesRead}` : 'Metadados';
   const metaAiNote = [
     pageTag,
+    generatedTitleFromContent ? 'Título pelo conteúdo' : '',
     acc.inheritedFromSibling ? 'Obra dividida (irmão)' : '',
     acc.confidence ? `Confiança: ${acc.confidence}` : '',
     acc.note
@@ -573,11 +662,11 @@ export async function analyzeSingleBookWithAi(book, {
   // Grava apenas os 6 campos permitidos (Título, Autor, Gênero, Assunto, Editora, Ano); Pessoal nunca é enviado
   await updateLibraryBookMeta(book.id, {
     title: finalTitle,
-    author: acc.author,
+    author: finalAuthor,
     bookGenre: acc.bookGenre,
     subject: acc.subject,
-    publisher: acc.publisher,
-    pubYear: acc.pubYear,
+    publisher: finalPublisher,
+    pubYear: finalPubYear,
     metaSource: 'ai',
     metaAiNote
   });
@@ -585,11 +674,11 @@ export async function analyzeSingleBookWithAi(book, {
   const updatedRecord = {
     ...book,
     title: finalTitle,
-    author: acc.author,
+    author: finalAuthor,
     bookGenre: acc.bookGenre,
     subject: acc.subject,
-    publisher: acc.publisher,
-    pubYear: acc.pubYear,
+    publisher: finalPublisher,
+    pubYear: finalPubYear,
     metaSource: 'ai',
     metaAiNote
   };
@@ -611,11 +700,11 @@ export async function analyzeSingleBookWithAi(book, {
     pagesRead,
     updated: {
       title: finalTitle,
-      author: acc.author,
+      author: finalAuthor,
       bookGenre: acc.bookGenre,
       subject: acc.subject,
-      publisher: acc.publisher,
-      pubYear: acc.pubYear,
+      publisher: finalPublisher,
+      pubYear: finalPubYear,
       metaSource: 'ai',
       metaAiNote
     }
@@ -779,13 +868,17 @@ export async function startLibraryAiBatch({
               eventBus.emit(EVENTS.TOAST, result.failoverReason || 'Failover automático: continuando na Instância Free Tier.');
             }
 
+            const yearTxt = result.updated.pubYear > 0
+              ? String(result.updated.pubYear)
+              : (result.updated.pubYear === -1 ? 'Sem data' : '');
+
             const resumo = [
               result.instance === 'pro' ? 'Pro' : 'Free',
               result.pagesRead > 0 ? `pág. ${result.pagesRead}` : '',
               result.updated.author || '',
               result.updated.bookGenre || '',
               result.updated.publisher || '',
-              result.updated.pubYear > 0 ? String(result.updated.pubYear) : ''
+              yearTxt
             ].filter(Boolean).join(' • ') || 'Revisado pela IA';
 
             pushBatchLog({
