@@ -19,6 +19,11 @@ import {
   markCommentarySynced,
   flushWorkspaceState
 } from './workspace-state.js';
+import {
+  initWorkspaceTopbarBridge,
+  ensureWorkspaceTopbarDefault,
+  clearWorkspaceTopbarOwner
+} from './workspace-topbar-bridge.js';
 import { clearCompanionCache } from '../formats/companion-dicts.js';
 import { clearMediaIndexCache } from '../formats/media-cache.js';
 import { clearDictionaryLookupCache } from '../formats/dictionary-lookup.js';
@@ -216,6 +221,9 @@ let isSyncingInternalDicts = false;
 const jumpHistory = [];
 
 function markActiveWorkspace(ws) {
+  if (currentWorkspace && currentWorkspace !== ws) {
+    clearWorkspaceTopbarOwner(currentWorkspace);
+  }
   currentWorkspace = ws;
   setActiveWorkspace(ws);
   try {
@@ -327,6 +335,10 @@ function closeAllDockedWorkspaces({ keep = '' } = {}) {
   if (keep !== 'visual_studio') closeVisualStudioModal();
   if (keep !== 'gemini_ai') closeGeminiStudioModal();
   if (keep !== 'search') closeUnifiedSearchModal();
+
+  if (!keep) {
+    clearWorkspaceTopbarOwner();
+  }
 
   if (!keep || !MODAL_ROOT_WORKSPACES.has(keep)) {
     const root = document.getElementById('modal-root');
@@ -481,15 +493,15 @@ function syncModeChrome() {
   }
 
   if (isDockedWs) {
-    const st = store.getState();
-    const titleEl = document.getElementById('label-active-workspace');
-    const subEl = document.getElementById('label-active-workspace-sub');
-    if (titleEl) titleEl.textContent = meta.label;
-    if (subEl) subEl.textContent = formatCompactRef(st.book, st.chapter, st.verse || 1);
+    ensureWorkspaceTopbarDefault(ws, meta.label);
   } else if (isDict) {
+    clearWorkspaceTopbarOwner();
     updateDictionaryChrome(getDictionaryViewState());
   } else if (isCmt) {
+    clearWorkspaceTopbarOwner();
     updateCommentaryChrome(getCommentaryViewState());
+  } else {
+    clearWorkspaceTopbarOwner();
   }
 }
 
@@ -2567,6 +2579,7 @@ async function restoreInitialWorkspace() {
 
 async function bootstrap() {
   applyVisualPrefs(store.getPrefs());
+  initWorkspaceTopbarBridge();
   ensureLibraryStyles();
   ensurePeopleStyles();
   ensureEventsStyles();
