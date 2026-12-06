@@ -1,14 +1,16 @@
 /**
- * Leitor interno da Biblioteca (v6.1 — PDF e EPUB em modo somente leitura).
+ * Leitor interno da Biblioteca (v6.2 — PDF e EPUB em modo somente leitura).
  * - Botões adjacentes e separados na barra superior para Capítulos/Sumário, Marcações e Busca (PDF & EPUB).
  * - Gestos táteis: arrasto horizontal (1 dedo) para mudar página/capítulo no modo paginado e
  *   pinça com 2 dedos para zoom no PDF ou ajuste de fonte no EPUB.
  * - Modo Contínuo vertical (rolar para baixo) e Modo Paginado tanto para PDF quanto para EPUB.
- * - Camada transparente de texto selecionável e destaque de busca sobre PDFs (PdfBox + ML Kit OCR off-line).
+ * - Camada transparente de texto selecionável, destaque de busca e links clicáveis de passagens
+ *   bíblicas (PT/EN/ES) sobre PDFs (PdfBox + ML Kit OCR off-line) e capítulos EPUB.
  * - Delega painéis de Sumário/Marcações para `library-reader-panels.js` e Busca/Ajustes/Separador
  *   de Páginas Duplas para `library-reader-tools-drawer.js`.
  */
 
+import { enhanceBibleReferences } from '../core/bible-refs.js';
 import {
   getLibraryPrefs,
   updateLibraryPrefs,
@@ -41,7 +43,8 @@ import {
   fetchPdfPageLayoutCached,
   syncPdfTextLayerMetrics,
   renderPdfTextLayer,
-  renderPdfSearchHighlights
+  renderPdfSearchHighlights,
+  renderPdfBibleRefLinks
 } from './library-reader-pdf-layer.js';
 import { renderUiIcon } from './ui-icons.js';
 
@@ -73,6 +76,7 @@ export function mountLibraryReader({
   containerEl,
   book,
   onClose = () => {},
+  onNavigateBible = null,
   onProgressSaved = () => {},
   onToggleFavorite = null,
   onTogglePin = null,
@@ -396,21 +400,16 @@ export function mountLibraryReader({
   }
 
   // ==========================================================================
-  // CAMADA DE TEXTO SELECIONÁVEL + DESTAQUES DE BUSCA NO PDF
+  // CAMADA DE TEXTO SELECIONÁVEL + DESTAQUES DE BUSCA + PASSAGENS BÍBLICAS NO PDF
   // ==========================================================================
 
   async function hydratePdfFrameTextLayer(frameEl, pageIdx, { scrollToHighlight = false } = {}) {
     if (!frameEl || destroyed || !isPdf) return;
     const textLayerEl = frameEl.querySelector('.lib-pdf-text-layer');
     const hlLayerEl = frameEl.querySelector('.lib-pdf-hl-layer');
+    const brefLayerEl = frameEl.querySelector('.lib-pdf-bref-layer');
     const wantText = prefs.pdfTextLayerEnabled !== false;
     const activeQ = pdfSearchState.activeHighlightQuery || '';
-
-    if (!wantText && !activeQ) {
-      if (textLayerEl) textLayerEl.innerHTML = '';
-      if (hlLayerEl) hlLayerEl.innerHTML = '';
-      return;
-    }
 
     const layout = await fetchPdfPageLayoutCached(bookState.path, pageIdx + 1, {
       useOcrFallback: true,
@@ -424,6 +423,10 @@ export function mountLibraryReader({
       frameEl.setAttribute('data-text-method', (layout && layout.method) || 'empty');
     } else if (textLayerEl) {
       textLayerEl.innerHTML = '';
+    }
+
+    if (brefLayerEl) {
+      renderPdfBibleRefLinks(brefLayerEl, boxes);
     }
 
     if (hlLayerEl) {
@@ -498,6 +501,7 @@ export function mountLibraryReader({
             />
             <div class="lib-pdf-hl-layer" aria-hidden="true"></div>
             <div class="lib-pdf-text-layer"></div>
+            <div class="lib-pdf-bref-layer"></div>
           </div>
         </div>
       `;
@@ -589,6 +593,7 @@ export function mountLibraryReader({
           />
           <div class="lib-pdf-hl-layer" aria-hidden="true"></div>
           <div class="lib-pdf-text-layer"></div>
+          <div class="lib-pdf-bref-layer"></div>
           <span class="lib-pdf-page-num-badge">${pageIdx + 1}</span>
         </div>
       `;
@@ -794,6 +799,7 @@ export function mountLibraryReader({
 
       const artEl = stageEl.querySelector('#lib-epub-article');
       bindEpubInternalLinks(artEl);
+      enhanceBibleReferences(artEl, { includeChapterOnly: true });
 
       window.requestAnimationFrame(() => {
         if (!scrollToEpubFragment(stageEl, fragmentId)) {
@@ -819,7 +825,7 @@ export function mountLibraryReader({
     sec.setAttribute('data-ch-idx', String(chIdx));
     sec.setAttribute('data-ch-title', (chData && chData.title) || `Capítulo ${chIdx + 1}`);
     sec.innerHTML = `
-      <div class="lib-epub-cont-divider">
+      <div class="lib-epub-cont-divider" data-bref-skip="1">
         <span>${escapeHtml((chData && chData.title) || `Capítulo ${chIdx + 1}`)} (${chIdx + 1}/${Math.max(1, epubChapterCount)})</span>
       </div>
       <article class="lib-epub-article">
@@ -827,6 +833,8 @@ export function mountLibraryReader({
       </article>
     `;
     bindEpubInternalLinks(sec);
+    const artEl = sec.querySelector('.lib-epub-article');
+    if (artEl) enhanceBibleReferences(artEl, { includeChapterOnly: true });
     return sec;
   }
 
