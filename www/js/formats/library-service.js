@@ -1,9 +1,9 @@
 /**
- * Serviço da Biblioteca (v6.1).
+ * Serviço da Biblioteca (v6.2).
  * Comunica-se com o plugin nativo LibraryReader em modo somente leitura para livros,
- * gerencia backup/restauração local no aparelho, inspeção progressiva (páginas 1..7)
- * para o Organizador IA, caches leves de capas/páginas/capítulos/facetas e preferências
- * do leitor (modo paginado/contínuo, zoom, camada de texto PDF e tipografia EPUB).
+ * gerencia backup/restauração local no aparelho, detecção de livros duplicados e
+ * ocultação no catálogo, inspeção progressiva (páginas 1..7) para o Organizador IA,
+ * caches leves de capas/páginas/capítulos/facetas e preferências do leitor.
  */
 
 import { appLogger } from '../core/logger.js';
@@ -215,6 +215,13 @@ export function splitGroupBreadcrumbs(categoryPath = '') {
   return out;
 }
 
+export function formatLibraryPubYear(pubYear) {
+  const y = Math.trunc(Number(pubYear) || 0);
+  if (y === -1) return 'Sem data';
+  if (y > 0) return String(y);
+  return '';
+}
+
 // ============================================================================
 // ARMAZENAMENTO, BACKUP LOCAL NO CELULAR E PASTAS
 // ============================================================================
@@ -284,12 +291,13 @@ export async function removeLibraryFolder(folderPath) {
 }
 
 // ============================================================================
-// CATÁLOGO, FACETAS DO MENU SUSPENSO, INSPEÇÃO PROGRESSIVA IA E METADADOS
+// CATÁLOGO, DUPLICADOS, OCULTAÇÃO, FACETAS, INSPEÇÃO IA E METADADOS
 // ============================================================================
 
 function createEmptySummary() {
   return {
     totalBooks: 0,
+    hiddenCount: 0,
     pdfCount: 0,
     epubCount: 0,
     favCount: 0,
@@ -374,6 +382,9 @@ export async function queryLibraryBooks({
     return { total: 0, offset: 0, limit, items: [] };
   }
   const plugin = requirePlugin();
+  const parsedYear = Math.trunc(Number(year) || 0);
+  const safeYear = parsedYear === -1 ? -1 : Math.max(0, parsedYear);
+
   return plugin.queryBooks({
     tab: String(tab || 'all'),
     categoryPath: String(categoryPath || ''),
@@ -385,7 +396,7 @@ export async function queryLibraryBooks({
     bookGenre: String(bookGenre || ''),
     subject: String(subject || ''),
     publisher: String(publisher || ''),
-    year: Math.max(0, Math.trunc(Number(year) || 0)),
+    year: safeYear,
     titleFilter: String(titleFilter || ''),
     folderPath: String(folderPath || ''),
     rating: Math.max(0, Math.trunc(Number(rating) || 0)),
@@ -393,6 +404,35 @@ export async function queryLibraryBooks({
     limit: Number(limit) || 60,
     offset: Math.max(0, Number(offset) || 0)
   });
+}
+
+export async function findDuplicateLibraryBooks() {
+  const plugin = requirePlugin();
+  if (typeof plugin.findDuplicateBooks !== 'function') {
+    throw new Error('Atualize o APK para habilitar o verificador de livros duplicados.');
+  }
+  return plugin.findDuplicateBooks();
+}
+
+export async function setLibraryBookHidden(id, hidden = true) {
+  const plugin = requirePlugin();
+  if (typeof plugin.setBookHidden !== 'function') {
+    throw new Error('Atualize o APK para ocultar/restaurar livros na biblioteca.');
+  }
+  const res = await plugin.setBookHidden({
+    id: Number(id),
+    hidden: Boolean(hidden)
+  });
+  invalidateLibraryCache({ keepCovers: true });
+  return res;
+}
+
+export async function listHiddenLibraryBooks() {
+  const plugin = requirePlugin();
+  if (typeof plugin.listHiddenBooks !== 'function') {
+    return { ok: true, items: [] };
+  }
+  return plugin.listHiddenBooks();
 }
 
 export async function updateLibraryBookMeta(id, {
@@ -415,7 +455,10 @@ export async function updateLibraryBookMeta(id, {
   if (bookGenre !== undefined) payload.bookGenre = String(bookGenre);
   if (subject !== undefined) payload.subject = String(subject);
   if (publisher !== undefined) payload.publisher = String(publisher);
-  if (pubYear !== undefined) payload.pubYear = Math.max(0, Math.trunc(Number(pubYear) || 0));
+  if (pubYear !== undefined) {
+    const rawY = Math.trunc(Number(pubYear) || 0);
+    payload.pubYear = rawY === -1 ? -1 : Math.max(0, rawY);
+  }
   if (categoryPath !== undefined) payload.categoryPath = String(categoryPath);
   if (isFavorite !== undefined) payload.isFavorite = Boolean(isFavorite);
   if (isPinned !== undefined) payload.isPinned = Boolean(isPinned);
