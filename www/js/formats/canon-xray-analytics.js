@@ -25,6 +25,18 @@ const BOOK_VERSES = [
   105, 61, 105, 13, 14, 25, 404
 ];
 
+// Extensão canônica aproximada em caracteres por livro (base padrão PT-BR, ~3,45M caracteres)
+const BOOK_CHARS = [
+  0,
+  160200, 134800, 103100, 135900, 116400, 79500, 78200, 10600, 103400, 86900,
+  102600, 96400, 88700, 110900, 32600, 46800, 25400, 78900, 177400, 63900,
+  24500, 11800, 152800, 168900, 14900, 156400, 47600, 21800, 8600, 17400,
+  2700, 5600, 12800, 5400, 6500, 6800, 4700, 26900, 7600,
+  96400, 61800, 101200, 77900, 99600, 41200, 40100, 25800, 14200, 14100,
+  9600, 9100, 8400, 4600, 10800, 7800, 4400, 1950, 30400, 10300,
+  10600, 6800, 10200, 1260, 1290, 2850, 47900
+];
+
 export const LITERARY_GENRES = [
   { id: 'pentateuch', label: 'Pentateuco (Lei)', shortLabel: 'Lei', color: '#2563eb', testament: 'AT', books: [1, 2, 3, 4, 5] },
   { id: 'historical', label: 'Narrativas Históricas', shortLabel: 'Históricos', color: '#0d9488', testament: 'AT', books: [6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17] },
@@ -44,12 +56,14 @@ const GENRE_BY_BOOK = (() => {
   return map;
 })();
 
+const TOTAL_CANON_CHARS = BOOK_CHARS.reduce((acc, n) => acc + n, 0) || 1;
+
 /**
- * Monta o dataset completo do Raio-X Canônico (66 livros) cruzando:
- * tamanho canônico (capítulos e versículos), gênero literário e densidade geográfica (OpenBible).
+ * Monta o dataset completo da aba Literário (66 livros) cruzando:
+ * tamanho canônico (caracteres, capítulos e versículos), gênero literário e densidade geográfica (OpenBible).
  */
 export async function buildCanonXrayData({
-  sortBy = 'canon', // 'canon' | 'verses' | 'chapters' | 'places' | 'genre'
+  sortBy = 'canon', // 'canon' | 'chars' | 'verses' | 'chapters' | 'places' | 'genre'
   filterTestament = 'all', // 'all' | 'AT' | 'NT'
   filterGenre = 'all'
 } = {}) {
@@ -64,25 +78,37 @@ export async function buildCanonXrayData({
 
   let totalChapters = 0;
   let totalVerses = 0;
+  let totalChars = 0;
   let otVerses = 0;
   let ntVerses = 0;
+  let otChars = 0;
+  let ntChars = 0;
   let maxVerses = 1;
+  let maxChars = 1;
   let maxPlaces = 1;
 
   const allBooks = [];
   for (let b = 1; b <= 66; b++) {
     const chapters = BOOK_CHAPTERS[b] || 1;
     const verses = BOOK_VERSES[b] || 1;
+    const chars = BOOK_CHARS[b] || (verses * 110);
     const placesCount = placesByBook.get(b) || 0;
     const genre = GENRE_BY_BOOK.get(b) || LITERARY_GENRES[0];
     const testament = b <= 39 ? 'AT' : 'NT';
 
     totalChapters += chapters;
     totalVerses += verses;
-    if (testament === 'AT') otVerses += verses;
-    else ntVerses += verses;
+    totalChars += chars;
+    if (testament === 'AT') {
+      otVerses += verses;
+      otChars += chars;
+    } else {
+      ntVerses += verses;
+      ntChars += chars;
+    }
 
     if (verses > maxVerses) maxVerses = verses;
+    if (chars > maxChars) maxChars = chars;
     if (placesCount > maxPlaces) maxPlaces = placesCount;
 
     allBooks.push({
@@ -96,16 +122,19 @@ export async function buildCanonXrayData({
       genreColor: genre.color,
       chapters,
       verses,
+      chars,
       placesCount,
       avgVersesPerChapter: Number((verses / chapters).toFixed(1)),
-      canonSharePct: Number(((verses / 31102) * 100).toFixed(2))
+      canonSharePct: Number(((verses / 31102) * 100).toFixed(2)),
+      canonCharSharePct: Number(((chars / TOTAL_CANON_CHARS) * 100).toFixed(2))
     });
   }
 
-  // Distribuição por gênero literário (item 1.3)
+  // Distribuição por gênero literário
   const genreBreakdown = LITERARY_GENRES.map((g) => {
     const gBooks = allBooks.filter((bk) => bk.genreId === g.id);
     const gVerses = gBooks.reduce((acc, bk) => acc + bk.verses, 0);
+    const gChars = gBooks.reduce((acc, bk) => acc + bk.chars, 0);
     const gChapters = gBooks.reduce((acc, bk) => acc + bk.chapters, 0);
     const gPlaces = gBooks.reduce((acc, bk) => acc + bk.placesCount, 0);
     return {
@@ -117,8 +146,10 @@ export async function buildCanonXrayData({
       bookCount: gBooks.length,
       chapters: gChapters,
       verses: gVerses,
+      chars: gChars,
       placesCount: gPlaces,
-      sharePct: totalVerses > 0 ? Number(((gVerses / totalVerses) * 100).toFixed(1)) : 0
+      sharePct: totalVerses > 0 ? Number(((gVerses / totalVerses) * 100).toFixed(1)) : 0,
+      charSharePct: totalChars > 0 ? Number(((gChars / totalChars) * 100).toFixed(1)) : 0
     };
   });
 
@@ -131,7 +162,9 @@ export async function buildCanonXrayData({
     filtered = filtered.filter((bk) => bk.genreId === filterGenre);
   }
 
-  if (sortBy === 'verses') {
+  if (sortBy === 'chars') {
+    filtered.sort((a, b) => (b.chars - a.chars) || (a.book - b.book));
+  } else if (sortBy === 'verses') {
     filtered.sort((a, b) => (b.verses - a.verses) || (a.book - b.book));
   } else if (sortBy === 'chapters') {
     filtered.sort((a, b) => (b.chapters - a.chapters) || (b.verses - a.verses));
@@ -150,11 +183,15 @@ export async function buildCanonXrayData({
     totalBooks: allBooks.length,
     totalChapters,
     totalVerses,
+    totalChars,
     otVerses,
     ntVerses,
+    otChars,
+    ntChars,
     otPct: Number(((otVerses / totalVerses) * 100).toFixed(1)),
     ntPct: Number(((ntVerses / totalVerses) * 100).toFixed(1)),
     maxVerses,
+    maxChars,
     maxPlaces,
     topPlaceBook,
     genreBreakdown,
@@ -162,3 +199,5 @@ export async function buildCanonXrayData({
     allBooks
   };
 }
+
+// FIM canon-xray-analytics.js
