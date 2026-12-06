@@ -1,9 +1,12 @@
 /**
  * Motor de Auditoria Off-line de OCR, Orientação, Correção de Páginas Duplas em Lote
- * e Recuperação OCR via IA para os PDFs da Biblioteca (v6.2).
+ * e Recuperação OCR via IA para os PDFs da Biblioteca (v6.3 — Auditoria 100% Nativa em 2º Plano).
  * - Nunca altera arquivos .pdf originais do usuário.
  * - Suporta acervos acima de 8.000 PDFs (até 200.000 itens).
- * - Na migração v6.2, reanalisa automaticamente todos os PDFs já verificados antes da
+ * - No APK Android, a Auditoria Off-line (`startOfflinePdfAuditScan`) roda em thread Java nativa
+ *   dentro do `AiBackgroundService`, continuando sem pausar ao sair do app ou desligar a tela,
+ *   com ressincronização automática ao voltar ao aplicativo.
+ * - Na migração v6.2+, reanalisa automaticamente todos os PDFs já verificados antes da
  *   detecção de orientação (`rotationChecked === false`), priorizando-os no início da fila.
  * - Corrige orientação (90°/180°/270°) + separa páginas duplas ("livro aberto") em 1 passo
  *   salvando o novo PDF vertical na Biblioteca e auditando o novo arquivo automaticamente.
@@ -28,6 +31,17 @@ import {
   resumeBackgroundTask,
   stopBackgroundTask
 } from './ai-background-controller.js';
+import {
+  isNativePdfAuditAvailable,
+  bindNativeAuditUpdateListener,
+  startNativePdfAudit,
+  pauseNativePdfAudit,
+  resumeNativePdfAudit,
+  stopNativePdfAudit,
+  getNativePdfAuditStatus,
+  isBatteryOptimizationIgnored,
+  requestIgnoreBatteryOptimizations
+} from './ai-background-native.js';
 import {
   queryLibraryBooks,
   openPdfBook,
@@ -55,6 +69,8 @@ const AI_OCR_SYSTEM_PROMPT = [
   '4. Se a página for puramente em branco ou tiver apenas uma ilustração sem texto legível, responda exatamente: [PAGINA_SEM_TEXTO]'
 ].join('\n');
 
+const BATTERY_OPT_PROMPT_KEY = 'estudo_biblico_battery_opt_prompted_v1';
+const NATIVE_AUDIT_BG_KIND = 'pdf_ocr_audit_native';
 const FETCH_PAGE_SIZE = 200;
 const MAX_FETCH_BATCHES = 1000; // Cobre até 200.000 PDFs no catálogo
 
@@ -79,6 +95,11 @@ const jobState = {
 };
 
 let activeBgTask = null;
+let nativeAuditActive = false;
+let nativeHooksInstalled = false;
+let syncingFromNative = false;
+let lastNativeUpdateSeqSeen = 0;
+let lastNativeFinishedAtHandled = 0;
 const jobListeners = new Set();
 
 export function normalizePdfPathKey(rawPath) {
@@ -98,6 +119,7 @@ export function getPdfOcrAuditJobState() {
 }
 
 export function subscribePdfOcrAuditJob(fn) {
+  ensureNativeAuditHooks();
   if (typeof fn !== 'function') return () => {};
   jobListeners.add(fn);
   try {
@@ -150,6 +172,209 @@ function pushJobLog({ ok = true, title = '', detail = '' } = {}) {
   }
 }
 
+// ============================================================================
+// SINCRONIZAÇÃO COM O WORKER NATIVO DA AUDITORIA OFF-LINE (FOREGROUND SERVICE)
+// ============================================================================
+
+function ensureNativeAuditBgTaskAttached(title, total) {
+  if (activeBgTask && nativeAuditActive) return activeBgTask;
+
+  nativeAuditActive = true;
+  const bgTask = startBackgroundTask({
+    title: String(title || 'Auditoria Off-line (OCR & Orientação)'),
+    kind: NATIVE_AUDIT_BG_KIND,
+    instance: 'free',
+    total: Math.max(0, Number(total) || 0),
+    detail: 'Executando nativamente em 2º plano (continua com a tela desligada • 0 tokens IA).',
+    canPause: true,
+    onPause: () => {
+      jobState.paused = true;
+      jobState.statusMsg = 'Auditoria off-line pausada.';
+      if (!syncingFromNative && nativeAuditActive) {
+        pauseNativePdfAudit().catch(() => {});
+      }
+      notifyJobListeners();
+    },
+    onResume: () => {
+      jobState.paused = false;
+      jobState.statusMsg = 'Retomando auditoria off-line...';
+      if (!syncingFromNative && nativeAuditActive) {
+        resumeNativePdfAudit().catch(() => {});
+      }
+      notifyJobListeners();
+    },
+    onStop: () => {
+      const wasNative = nativeAuditActive;
+      nativeAuditActive = false;
+      jobState.running = false;
+      jobState.paused = false;
+      jobState.statusMsg = `Auditoria parada em ${jobState.done}/${jobState.target}.`;
+      jobState.currentTitle = '';
+      activeBgTask = null;
+      if (!syncingFromNative && wasNative) {
+        stopNativePdfAudit().catch(() => {});
+      }
+      notifyJobListeners();
+    }
+  });
+
+  activeBgTask = bgTask;
+  return bgTask;
+}
+
+function applyNativeAuditSnapshot(snap, { fromManualSync = false } = {}) {
+  if (!snap || typeof snap !== 'object') return;
+
+  const isRunning = Boolean(snap.running);
+  const isPaused = Boolean(snap.paused);
+  const total = Math.max(0, Number(snap.total ?? snap.target) || 0);
+  const done = Math.max(0, Number(snap.done) || 0);
+  const finishedAt = Number(snap.finishedAt) || 0;
+
+  if (!isRunning && !nativeAuditActive) {
+    if (!fromManualSync || finishedAt <= 0 || finishedAt === lastNativeFinishedAtHandled) {
+      return;
+    }
+    lastNativeFinishedAtHandled = finishedAt;
+    jobState.done = done;
+    jobState.target = total;
+    jobState.ok = Math.max(0, Number(snap.ok) || 0);
+    jobState.needsAiCount = Math.max(0, Number(snap.needsAiCount) || 0);
+    jobState.errors = Math.max(0, Number(snap.errors) || 0);
+    jobState.statusMsg = String(snap.statusMsg || '');
+    if (Array.isArray(snap.recentLogs)) {
+      jobState.recentLogs = snap.recentLogs.slice(0, 30);
+    }
+    notifyJobListeners();
+    return;
+  }
+
+  const prevPaused = jobState.paused;
+
+  jobState.mode = isRunning ? 'audit' : jobState.mode;
+  jobState.running = isRunning;
+  jobState.paused = isRunning && isPaused;
+  jobState.done = done;
+  jobState.target = total;
+  jobState.ok = Math.max(0, Number(snap.ok) || 0);
+  jobState.needsAiCount = Math.max(0, Number(snap.needsAiCount) || 0);
+  jobState.errors = Math.max(0, Number(snap.errors) || 0);
+  jobState.currentTitle = isRunning ? String(snap.currentTitle || '') : '';
+  jobState.statusMsg = String(snap.statusMsg || '');
+  jobState.activeInstance = 'free';
+
+  if (Array.isArray(snap.recentLogs)) {
+    jobState.recentLogs = snap.recentLogs.slice(0, 30);
+  }
+
+  const nativeUpdSeq = Number(snap.lastAuditUpdateSeq) || 0;
+  if (snap.lastAuditUpdate && snap.lastAuditUpdate.path && nativeUpdSeq > lastNativeUpdateSeqSeen) {
+    lastNativeUpdateSeqSeen = nativeUpdSeq;
+    recordLiveAuditUpdate(snap.lastAuditUpdate.path, snap.lastAuditUpdate);
+  }
+
+  if (isRunning) {
+    const bgTask = ensureNativeAuditBgTaskAttached(snap.title, total);
+    syncingFromNative = true;
+    try {
+      bgTask.update({
+        done,
+        total,
+        currentItem: jobState.currentTitle,
+        detail: jobState.statusMsg
+      });
+      if (isPaused && !prevPaused) {
+        pauseBackgroundTask();
+      } else if (!isPaused && prevPaused) {
+        resumeBackgroundTask();
+      }
+    } finally {
+      syncingFromNative = false;
+    }
+    notifyJobListeners();
+    return;
+  }
+
+  const bgToClose = activeBgTask;
+  const finishReason = String(snap.finishReason || 'completed');
+  const finalMsg = String(snap.statusMsg || `Auditoria off-line concluída (${done}/${total}).`);
+  if (finishedAt > 0) {
+    lastNativeFinishedAtHandled = finishedAt;
+  }
+
+  nativeAuditActive = false;
+  activeBgTask = null;
+  jobState.running = false;
+  jobState.paused = false;
+  jobState.currentTitle = '';
+
+  if (bgToClose) {
+    syncingFromNative = true;
+    try {
+      if (finishReason === 'stopped') {
+        stopBackgroundTask();
+      } else if (finishReason === 'error') {
+        bgToClose.fail(finalMsg);
+      } else {
+        bgToClose.finish(finalMsg);
+      }
+    } finally {
+      syncingFromNative = false;
+    }
+  }
+
+  if (finishReason !== 'stopped' && finalMsg) {
+    eventBus.emit(EVENTS.TOAST, finalMsg);
+  }
+  notifyJobListeners();
+}
+
+export async function syncNativePdfAuditStatus() {
+  if (!isNativePdfAuditAvailable()) return null;
+  const snap = await getNativePdfAuditStatus();
+  if (snap) {
+    applyNativeAuditSnapshot(snap, { fromManualSync: true });
+  }
+  return snap;
+}
+
+function ensureNativeAuditHooks() {
+  if (nativeHooksInstalled) return;
+  nativeHooksInstalled = true;
+
+  if (!isNativePdfAuditAvailable()) return;
+
+  bindNativeAuditUpdateListener((snap) => {
+    applyNativeAuditSnapshot(snap, { fromManualSync: false });
+  });
+
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        syncNativePdfAuditStatus().catch(() => {});
+      }
+    });
+  }
+
+  syncNativePdfAuditStatus().catch(() => {});
+}
+
+async function promptBatteryExemptionOnceIfNeeded(queueLength) {
+  if (queueLength < 10 || typeof localStorage === 'undefined') return;
+  try {
+    if (localStorage.getItem(BATTERY_OPT_PROMPT_KEY) === '1') return;
+    const ignored = await isBatteryOptimizationIgnored();
+    if (ignored) {
+      localStorage.setItem(BATTERY_OPT_PROMPT_KEY, '1');
+      return;
+    }
+    localStorage.setItem(BATTERY_OPT_PROMPT_KEY, '1');
+    await requestIgnoreBatteryOptimizations();
+  } catch (err) {
+    // ignora caso o sistema bloqueie a tela de bateria
+  }
+}
+
 export function pausePdfOcrAuditJob() {
   if (!jobState.running || !activeBgTask) return false;
   return pauseBackgroundTask();
@@ -161,7 +386,14 @@ export function resumePdfOcrAuditJob() {
 }
 
 export function stopPdfOcrAuditJob() {
-  if (!activeBgTask) return false;
+  if (!activeBgTask) {
+    if (nativeAuditActive) {
+      nativeAuditActive = false;
+      stopNativePdfAudit().catch(() => {});
+      return true;
+    }
+    return false;
+  }
   return stopBackgroundTask();
 }
 
@@ -199,6 +431,7 @@ export async function loadPdfBooksWithAudit({
   personalFilter = '',
   searchQuery = ''
 } = {}) {
+  ensureNativeAuditHooks();
   const [books, auditRes] = await Promise.all([
     fetchAllLibraryPdfs({ personalFilter, searchQuery }),
     listPdfAuditStatuses('all').catch(() => ({ ok: false, items: [] }))
@@ -306,7 +539,7 @@ function extractBase64FromDataUrl(dataUrl) {
 }
 
 // ============================================================================
-// 1. VARREDURA OFF-LINE DE AUDITORIA + ORIENTAÇÃO (0 TOKENS IA)
+// 1. VARREDURA OFF-LINE DE AUDITORIA + ORIENTAÇÃO (NATIVA EM 2º PLANO • 0 TOKENS IA)
 // ============================================================================
 
 export async function startOfflinePdfAuditScan({
@@ -315,6 +548,7 @@ export async function startOfflinePdfAuditScan({
   forceRefresh = false,
   onlyRecheckOld = false
 } = {}) {
+  ensureNativeAuditHooks();
   if (jobState.running) return false;
   if (!isPdfGeometryAvailable()) {
     eventBus.emit(EVENTS.TOAST, 'A auditoria off-line de PDFs está disponível apenas no APK Android instalado.');
@@ -331,8 +565,6 @@ export async function startOfflinePdfAuditScan({
   } else if (forceRefresh) {
     queue = items.slice();
   } else {
-    // Prioriza primeiro os PDFs já analisados antes da v6.2 (para revisar orientação/duplas neles imediatamente)
-    // e em seguida continua nos novos ainda não verificados.
     const oldPending = items.filter((b) => b.audit && b.ocrStatus !== 'unchecked' && !b.rotationChecked);
     const brandNew = items.filter((b) => !b.audit || b.ocrStatus === 'unchecked');
     queue = [...oldPending, ...brandNew];
@@ -343,6 +575,59 @@ export async function startOfflinePdfAuditScan({
     return false;
   }
 
+  const taskTitle = onlyRecheckOld
+    ? 'Reverificar Orientação (PDFs)'
+    : 'Auditoria Off-line (OCR & Orientação)';
+
+  if (isNativePdfAuditAvailable()) {
+    const nativeItems = queue.map((book, idx) => ({
+      path: String(book.path || ''),
+      title: String(book.title || book.fileName || `PDF ${idx + 1}`),
+      forceRefresh: Boolean(forceFlag || !book.rotationChecked),
+      pageCount: Number(book.auditPageCount) || 0
+    }));
+
+    try {
+      const startRes = await startNativePdfAudit({
+        title: taskTitle,
+        items: nativeItems
+      });
+
+      if (startRes && startRes.alreadyRunning && startRes.snapshot) {
+        applyNativeAuditSnapshot(startRes.snapshot, { fromManualSync: true });
+        return true;
+      }
+
+      if (startRes && startRes.started) {
+        lastNativeUpdateSeqSeen = 0;
+        jobState.running = true;
+        jobState.paused = false;
+        jobState.mode = 'audit';
+        jobState.done = 0;
+        jobState.target = queue.length;
+        jobState.ok = 0;
+        jobState.skipped = 0;
+        jobState.needsAiCount = 0;
+        jobState.errors = 0;
+        jobState.currentTitle = '';
+        jobState.statusMsg = onlyRecheckOld
+          ? 'Reverificando orientação e duplas nativamente em 2º plano (0 tokens IA)...'
+          : 'Iniciando auditoria off-line nativa em 2º plano (continua com tela desligada)...';
+        jobState.activeInstance = 'free';
+        jobState.sessionTokens = 0;
+        jobState.recentLogs = [];
+
+        ensureNativeAuditBgTaskAttached(taskTitle, queue.length);
+        notifyJobListeners();
+        promptBatteryExemptionOnceIfNeeded(queue.length);
+        return true;
+      }
+    } catch (nativeErr) {
+      appLogger.warn('PDF_AUDIT', 'Fallback para auditoria JS após falha ao iniciar worker nativo', nativeErr);
+    }
+  }
+
+  // Fallback JS (para builds antigos sem startNativePdfAudit)
   jobState.running = true;
   jobState.paused = false;
   jobState.mode = 'audit';
@@ -361,7 +646,7 @@ export async function startOfflinePdfAuditScan({
   jobState.recentLogs = [];
 
   const bgTask = startBackgroundTask({
-    title: onlyRecheckOld ? 'Reverificar Orientação (PDFs)' : 'Auditoria Off-line (OCR & Orientação)',
+    title: taskTitle,
     kind: 'pdf_ocr_audit',
     instance: 'free',
     total: queue.length,
@@ -879,7 +1164,6 @@ export async function startFixOrientationAndSpreadsBatch({
             jobState.ok++;
             jobState.catalogMutatedSeq += 1;
 
-            // Audita rapidamente o novo PDF já corrigido para entrar pronto na aba correta
             if (res.outputPath) {
               await auditPdfOffline(res.outputPath, { forceRefresh: true }).catch(() => null);
             }
