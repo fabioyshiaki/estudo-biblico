@@ -5,6 +5,10 @@ import {
   patchWorkspaceState
 } from '../core/workspace-state.js';
 import {
+  setWorkspaceTopbarConfig,
+  clearWorkspaceTopbarOwner
+} from '../core/workspace-topbar-bridge.js';
+import {
   FREE_TIER_MODELS,
   getGeminiConfig,
   updateGeminiConfig,
@@ -29,25 +33,21 @@ import {
   closeFeatureHelpPopup
 } from './feature-help-popover.js';
 import { mountGeminiNotebookView } from './gemini-notebook-view.js';
+import {
+  MOTOR_BUTTONS,
+  MODE_BUTTONS,
+  ensureGeminiTopbarMenuStyles,
+  closeGeminiDropdown,
+  openGeminiSectionDropdown,
+  openGeminiControlsDropdown
+} from './gemini-studio-topbar.js';
 import { renderUiIcon } from './ui-icons.js';
 
 let activeAiModalClose = null;
 let lastActiveSessionId = '';
 
-const MOTOR_BUTTONS = [
-  { id: 'auto', label: 'Auto', title: 'Escolhe automaticamente entre Forte, Médio e Simples' },
-  { id: 'gemini-4-hydrogen', label: 'Forte', title: 'Gemini 4 Hydrogen (Gratuito • Raciocínio profundo)' },
-  { id: 'gemini-3.8-flash', label: 'Médio', title: 'Gemini 3.8 Flash (Gratuito • Equilibrado para ferramentas)' },
-  { id: 'gemini-3.5-flash-lite', label: 'Simples', title: 'Gemini 3.5 Flash-Lite (Gratuito • Rápido e cota ampla)' }
-];
-
-const MODE_BUTTONS = [
-  { id: 'research', label: 'Pesquisa' },
-  { id: 'socratic', label: 'Socrático' },
-  { id: 'documentary', label: 'Documentário' }
-];
-
 function ensureGeminiModalStyles() {
+  ensureGeminiTopbarMenuStyles();
   if (typeof document === 'undefined') return;
   if (document.getElementById('gemini-studio-modal-styles')) return;
 
@@ -445,6 +445,10 @@ export function openGeminiStudioModal({
     activeView = savedMem.view;
   }
 
+  let primarySection = activeView === 'notebook'
+    ? 'notebook'
+    : ((savedMem && savedMem.primarySection === 'notebook' && activeView !== 'chat') ? 'notebook' : 'chat');
+
   let pendingRestoreScroll = (savedMem && activeView === 'chat') ? (Number(savedMem.scrollTop) || 0) : 0;
 
   let draftText = String(initialPrompt || '');
@@ -456,6 +460,7 @@ export function openGeminiStudioModal({
   let voiceListening = false;
   let recognitionRef = null;
   let notebookHandle = null;
+  let activeTopMenu = ''; // '' | 'section' | 'controls'
   let destroyed = false;
 
   const overlay = document.createElement('div');
@@ -465,7 +470,14 @@ export function openGeminiStudioModal({
   overlay.setAttribute('aria-modal', docked ? 'false' : 'true');
   overlay.setAttribute('aria-label', 'IA');
   overlay.setAttribute('data-bref-skip', '1');
+  overlay.innerHTML = `
+    <div class="ai-shell-root" id="ai-shell-root"></div>
+    <div id="ai-menu-host" data-bref-skip="1" data-ai-no-translate="1"></div>
+  `;
   document.body.appendChild(overlay);
+
+  const shellRootEl = overlay.querySelector('#ai-shell-root');
+  const menuHostEl = overlay.querySelector('#ai-menu-host');
 
   const notify = (msg) => {
     if (typeof onToast === 'function' && msg) onToast(msg);
@@ -487,12 +499,193 @@ export function openGeminiStudioModal({
   }
 
   function persistAiWorkspaceState(extra = {}) {
-    const mainEl = overlay.querySelector('#ai-main-scroll');
+    const mainEl = shellRootEl && shellRootEl.querySelector('#ai-main-scroll');
     patchWorkspaceState('gemini_ai', {
       sessionId: orchestrator.session.id,
       view: activeView,
+      primarySection,
       scrollTop: mainEl ? Math.round(mainEl.scrollTop) : 0,
       ...extra
+    });
+  }
+
+  function closeTopMenus() {
+    activeTopMenu = '';
+    closeGeminiDropdown(menuHostEl);
+    syncUnifiedTopbar();
+  }
+
+  function getSecondaryBoxLabel() {
+    const cfg = getGeminiConfig();
+    const curMotor = MOTOR_BUTTONS.find((m) => m.id === cfg.routingMode) || MOTOR_BUTTONS[0];
+    if (activeView === 'settings') return 'Configurações da IA';
+    if (activeView === 'history') return 'Estudos Salvos';
+    if (primarySection === 'notebook') {
+      return `Cadernos • ${curMotor.label}`;
+    }
+    const curMode = MODE_BUTTONS.find((md) => md.id === orchestrator.session.studyMode) || MODE_BUTTONS[0];
+    return `${curMode.label} • ${curMotor.label}`;
+  }
+
+  function switchPrimarySection(nextSec) {
+    const target = nextSec === 'notebook' ? 'notebook' : 'chat';
+    primarySection = target;
+    activeView = target;
+    persistAiWorkspaceState();
+    render();
+  }
+
+  function startNewChatSession() {
+    stopRequest();
+    orchestrator = createGeminiOrchestratorSession(null);
+    lastActiveSessionId = orchestrator.session.id;
+    errorBanner = '';
+    primarySection = 'chat';
+    activeView = 'chat';
+    persistAiWorkspaceState({ scrollTop: 0 });
+    render();
+  }
+
+  async function exportCurrentChatMarkdown() {
+    const md = exportSessionToMarkdown(orchestrator.session);
+    if (!md) return;
+    const slug = (orchestrator.session.title || 'estudo-ia').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 32);
+    const copied = await copyTextSafe(md);
+    downloadMarkdownFile(`${slug || 'estudo'}.md`, md);
+    notify(copied ? 'Estudo exportado em .md e copiado.' : 'Estudo exportado em .md.');
+  }
+
+  function openControlsMenu(preserveScrollTop = 0) {
+    activeTopMenu = 'controls';
+    syncUnifiedTopbar();
+
+    openGeminiControlsDropdown({
+      hostEl: menuHostEl,
+      primarySection,
+      activeView,
+      studyMode: orchestrator.session.studyMode || 'research',
+      hasMessages: Boolean(orchestrator.session.messages && orchestrator.session.messages.length),
+      preserveScrollTop,
+      onBackToPrimary: () => {
+        activeView = primarySection;
+        persistAiWorkspaceState();
+        render();
+      },
+      onSelectMotor: (nextMotor, scrollY) => {
+        updateGeminiConfig({ routingMode: nextMotor });
+        orchestrator.session.lastModelId = '';
+        if (activeView === 'settings') render();
+        else syncUnifiedTopbar();
+        openControlsMenu(scrollY);
+      },
+      onSelectMode: (nextMode, scrollY) => {
+        orchestrator.setStudyMode(nextMode);
+        updateGeminiConfig({ studyMode: nextMode });
+        syncUnifiedTopbar();
+        openControlsMenu(scrollY);
+      },
+      onOpenModeHelp: () => {
+        openFeatureHelpPopup(`ai_mode_${orchestrator.session.studyMode || 'research'}`);
+      },
+      onNewChat: startNewChatSession,
+      onToggleHistory: () => {
+        activeView = activeView === 'history' ? primarySection : 'history';
+        persistAiWorkspaceState();
+        render();
+      },
+      onExportMd: exportCurrentChatMarkdown,
+      onNotebookTop: () => {
+        if (activeView !== 'notebook') {
+          activeView = 'notebook';
+          persistAiWorkspaceState();
+          render();
+          return;
+        }
+        const nbMount = shellRootEl && shellRootEl.querySelector('#ai-notebook-mount');
+        if (nbMount) {
+          nbMount.scrollTop = 0;
+          nbMount.querySelectorAll('*').forEach((el) => {
+            if (el.scrollTop > 0) el.scrollTop = 0;
+          });
+        }
+      },
+      onNotebookReload: () => {
+        activeView = 'notebook';
+        persistAiWorkspaceState();
+        render();
+      },
+      onToggleConfig: (patch) => {
+        updateGeminiConfig(patch);
+        if (activeView === 'settings') render();
+      },
+      onToggleSettingsView: () => {
+        activeView = activeView === 'settings' ? primarySection : 'settings';
+        persistAiWorkspaceState();
+        render();
+      },
+      onOpenAppKeySettings: openAppGeminiSettings,
+      onClose: () => {
+        activeTopMenu = '';
+        syncUnifiedTopbar();
+      }
+    });
+  }
+
+  function toggleSectionDropdown() {
+    if (activeTopMenu === 'section') {
+      closeTopMenus();
+      return;
+    }
+    closeTopMenus();
+    activeTopMenu = 'section';
+    syncUnifiedTopbar();
+
+    openGeminiSectionDropdown({
+      hostEl: menuHostEl,
+      primarySection,
+      msgCount: (orchestrator.session.messages || []).length,
+      onSelectSection: switchPrimarySection,
+      onClose: () => {
+        activeTopMenu = '';
+        syncUnifiedTopbar();
+      }
+    });
+  }
+
+  function toggleControlsDropdown() {
+    if (activeTopMenu === 'controls') {
+      closeTopMenus();
+      return;
+    }
+    closeTopMenus();
+    openControlsMenu(0);
+  }
+
+  function syncUnifiedTopbar() {
+    if (!docked || destroyed) return;
+    const cfg = getGeminiConfig();
+    const hasCustom =
+      !hasGeminiApiKey() ||
+      activeView === 'settings' ||
+      activeView === 'history' ||
+      cfg.routingMode !== 'auto' ||
+      (primarySection === 'chat' && orchestrator.session.studyMode !== 'research');
+
+    setWorkspaceTopbarConfig('gemini_ai', {
+      primaryLabel: primarySection === 'notebook' ? 'Notebook' : 'Chat',
+      primaryTitle: 'Escolher entre Chat e Notebook',
+      primaryHasCaret: true,
+      primaryActive: activeTopMenu === 'section',
+      onPrimaryClick: toggleSectionDropdown,
+      showPrevNext: false,
+      secondaryLabel: getSecondaryBoxLabel(),
+      secondaryTitle: primarySection === 'notebook'
+        ? 'Controles do Notebook, Motor e Configurações internas da IA'
+        : 'Motor, Modo de Estudo, Sessão e Configurações internas da IA',
+      secondaryActive: activeTopMenu === 'controls' || activeView === 'settings' || activeView === 'history',
+      secondaryHasDot: hasCustom,
+      onSecondaryClick: toggleControlsDropdown,
+      extraButtons: []
     });
   }
 
@@ -516,8 +709,10 @@ export function openGeminiStudioModal({
   function closeModal() {
     if (destroyed) return;
     closeFeatureHelpPopup();
+    closeGeminiDropdown(menuHostEl);
     persistAiWorkspaceState();
     destroyed = true;
+    if (docked) clearWorkspaceTopbarOwner('gemini_ai');
     unmountNotebook();
     stopVoice();
     stopRequest();
@@ -530,7 +725,12 @@ export function openGeminiStudioModal({
   }
 
   function onKeyDown(ev) {
-    if (ev.key === 'Escape' && !docked) closeModal();
+    if (ev.key !== 'Escape') return;
+    if (activeTopMenu) {
+      closeTopMenus();
+      return;
+    }
+    if (!docked) closeModal();
   }
 
   activeAiModalClose = closeModal;
@@ -608,6 +808,7 @@ export function openGeminiStudioModal({
     draftText = '';
     pendingImage = null;
     errorBanner = '';
+    primarySection = 'chat';
     activeView = 'chat';
     isBusy = true;
     statusInfo = { phase: 'thinking', modelLabel: 'Selecionando motor gratuito...' };
@@ -655,7 +856,7 @@ export function openGeminiStudioModal({
 
   function scrollMessagesToBottom() {
     window.requestAnimationFrame(() => {
-      const main = overlay.querySelector('#ai-main-scroll');
+      const main = shellRootEl && shellRootEl.querySelector('#ai-main-scroll');
       if (main) main.scrollTop = main.scrollHeight;
     });
   }
@@ -773,15 +974,17 @@ export function openGeminiStudioModal({
   function buildSettingsBodyHtml() {
     const cfg = getGeminiConfig();
     const usage = getDailyUsageSnapshot();
+    const backTarget = primarySection === 'notebook' ? 'notebook' : 'chat';
+    const backLabel = primarySection === 'notebook' ? 'Voltar ao Notebook' : 'Voltar ao Chat';
 
     return `
       <div class="ai-panel-wrap">
         <section class="vs-card">
           <div class="vs-card-head">
             <span class="vs-card-title">Motor Gratuito e Comportamento</span>
-            <button type="button" class="vs-chip-btn" data-ai-view="chat">Voltar ao Chat</button>
+            <button type="button" class="vs-chip-btn" data-ai-view="${backTarget}">${escapeHtml(backLabel)}</button>
           </div>
-          <div style="font-size:13px;color:var(--text-muted);">Escolha o motor padrão (também trocável no topo do chat):</div>
+          <div style="font-size:13px;color:var(--text-muted);">Escolha o motor padrão (também trocável na segunda caixa do topo):</div>
           <div class="vs-seg-row">
             ${MOTOR_BUTTONS.map((m) => `
               <button type="button" class="vs-chip-btn${cfg.routingMode === m.id ? ' is-active' : ''}" data-ai-cfg-motor="${m.id}" title="${escapeHtml(m.title)}">
@@ -839,12 +1042,15 @@ export function openGeminiStudioModal({
   function buildHistoryBodyHtml() {
     const sessions = listSavedAiSessions();
     const modeLbl = { research: 'Pesquisa', socratic: 'Socrático', documentary: 'Documentário' };
+    const backTarget = primarySection === 'notebook' ? 'notebook' : 'chat';
+    const backLabel = primarySection === 'notebook' ? 'Voltar ao Notebook' : 'Voltar ao Chat';
+
     return `
       <div class="ai-panel-wrap">
         <section class="vs-card">
           <div class="vs-card-head">
             <span class="vs-card-title">Estudos Salvos (${sessions.length})</span>
-            <button type="button" class="vs-chip-btn" data-ai-view="chat">Voltar ao Chat</button>
+            <button type="button" class="vs-chip-btn" data-ai-view="${backTarget}">${escapeHtml(backLabel)}</button>
           </div>
           ${sessions.length ? `
             <div style="display:flex;flex-direction:column;gap:8px;">
@@ -870,7 +1076,7 @@ export function openGeminiStudioModal({
   }
 
   function render() {
-    if (destroyed) return;
+    if (destroyed || !shellRootEl) return;
     unmountNotebook();
 
     const cfg = getGeminiConfig();
@@ -889,8 +1095,8 @@ export function openGeminiStudioModal({
       ? `${passage.verseRef} • Cadernos de Fontes`
       : `${passage.verseRef} • Motor: ${curMotor.label}`;
 
-    overlay.innerHTML = `
-      <header class="ai-header">
+    shellRootEl.innerHTML = `
+      <header class="ai-header${docked ? ' hidden' : ''}">
         <div class="ai-header-left">
           <button type="button" class="vs-back-btn" id="ai-btn-close" aria-label="Fechar IA">${renderUiIcon('chevronLeft', { size: 18 })}</button>
           <div class="vs-title-wrap">
@@ -925,7 +1131,7 @@ export function openGeminiStudioModal({
       </header>
 
       ${activeView === 'chat' ? `
-        <div class="ai-toolbar">
+        <div class="ai-toolbar${docked ? ' hidden' : ''}">
           <div class="ai-pill-group">
             <span class="ai-pill-lbl">Motor</span>
             ${MOTOR_BUTTONS.map((m) => `
@@ -981,9 +1187,10 @@ export function openGeminiStudioModal({
     `;
 
     bindEvents();
+    syncUnifiedTopbar();
 
     if (isNotebook) {
-      const nbMount = overlay.querySelector('#ai-notebook-mount');
+      const nbMount = shellRootEl.querySelector('#ai-notebook-mount');
       if (nbMount) {
         notebookHandle = mountGeminiNotebookView({
           containerEl: nbMount,
@@ -1005,44 +1212,32 @@ export function openGeminiStudioModal({
   }
 
   function bindEvents() {
-    overlay.querySelector('#ai-btn-close')?.addEventListener('click', closeModal);
+    if (!shellRootEl) return;
 
-    overlay.querySelector('#ai-btn-new')?.addEventListener('click', () => {
-      stopRequest();
-      orchestrator = createGeminiOrchestratorSession(null);
-      lastActiveSessionId = orchestrator.session.id;
-      errorBanner = '';
-      activeView = 'chat';
-      persistAiWorkspaceState({ scrollTop: 0 });
-      render();
-    });
+    shellRootEl.querySelector('#ai-btn-close')?.addEventListener('click', closeModal);
+    shellRootEl.querySelector('#ai-btn-new')?.addEventListener('click', startNewChatSession);
+    shellRootEl.querySelector('#ai-btn-export')?.addEventListener('click', exportCurrentChatMarkdown);
 
-    overlay.querySelector('#ai-btn-export')?.addEventListener('click', async () => {
-      const md = exportSessionToMarkdown(orchestrator.session);
-      if (!md) return;
-      const slug = (orchestrator.session.title || 'estudo-ia').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 32);
-      const copied = await copyTextSafe(md);
-      downloadMarkdownFile(`${slug || 'estudo'}.md`, md);
-      notify(copied ? 'Estudo exportado em .md e copiado.' : 'Estudo exportado em .md.');
-    });
-
-    overlay.querySelectorAll('[data-ai-view]').forEach((btn) => {
+    shellRootEl.querySelectorAll('[data-ai-view]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const nextView = btn.getAttribute('data-ai-view') || 'chat';
         if (nextView === activeView) return;
+        if (nextView === 'chat' || nextView === 'notebook') {
+          primarySection = nextView;
+        }
         activeView = nextView;
         persistAiWorkspaceState();
         render();
       });
     });
 
-    overlay.querySelectorAll('[data-ai-open-app-settings]').forEach((btn) => {
+    shellRootEl.querySelectorAll('[data-ai-open-app-settings]').forEach((btn) => {
       btn.addEventListener('click', () => {
         openAppGeminiSettings();
       });
     });
 
-    overlay.querySelectorAll('[data-ai-motor]').forEach((btn) => {
+    shellRootEl.querySelectorAll('[data-ai-motor]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const nextMotor = btn.getAttribute('data-ai-motor') || 'auto';
         updateGeminiConfig({ routingMode: nextMotor });
@@ -1051,7 +1246,7 @@ export function openGeminiStudioModal({
       });
     });
 
-    overlay.querySelectorAll('[data-ai-mode]').forEach((btn) => {
+    shellRootEl.querySelectorAll('[data-ai-mode]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const nextMode = btn.getAttribute('data-ai-mode') || 'research';
         if (nextMode === orchestrator.session.studyMode) {
@@ -1065,7 +1260,7 @@ export function openGeminiStudioModal({
     });
 
     const prompts = buildQuickPrompts(getCurrentPassageMeta());
-    overlay.querySelectorAll('[data-ai-shortcut]').forEach((btn) => {
+    shellRootEl.querySelectorAll('[data-ai-shortcut]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const idx = Number(btn.getAttribute('data-ai-shortcut'));
         const item = prompts[idx];
@@ -1073,7 +1268,7 @@ export function openGeminiStudioModal({
         if (item.fillOnly) {
           draftText = item.prompt;
           render();
-          const inp = overlay.querySelector('#ai-input-box');
+          const inp = shellRootEl.querySelector('#ai-input-box');
           if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
         } else {
           handleSendPrompt(item.prompt);
@@ -1081,7 +1276,7 @@ export function openGeminiStudioModal({
       });
     });
 
-    const mainScroll = overlay.querySelector('#ai-main-scroll');
+    const mainScroll = shellRootEl.querySelector('#ai-main-scroll');
     if (mainScroll) {
       mainScroll.addEventListener('scroll', () => {
         if (!destroyed && activeView === 'chat') {
@@ -1129,6 +1324,7 @@ export function openGeminiStudioModal({
             stopRequest();
             orchestrator = createGeminiOrchestratorSession(rec);
             lastActiveSessionId = rec.id;
+            primarySection = 'chat';
             activeView = 'chat';
             persistAiWorkspaceState({ scrollTop: 0 });
             render();
@@ -1150,7 +1346,7 @@ export function openGeminiStudioModal({
       };
     }
 
-    const inputEl = overlay.querySelector('#ai-input-box');
+    const inputEl = shellRootEl.querySelector('#ai-input-box');
     inputEl?.addEventListener('input', () => { draftText = inputEl.value || ''; });
     inputEl?.addEventListener('keydown', (ev) => {
       if (ev.key === 'Enter' && !ev.shiftKey) {
@@ -1158,11 +1354,11 @@ export function openGeminiStudioModal({
         handleSendPrompt();
       }
     });
-    overlay.querySelector('#ai-btn-send')?.addEventListener('click', () => handleSendPrompt());
-    overlay.querySelector('#ai-btn-voice')?.addEventListener('click', toggleVoiceInput);
+    shellRootEl.querySelector('#ai-btn-send')?.addEventListener('click', () => handleSendPrompt());
+    shellRootEl.querySelector('#ai-btn-voice')?.addEventListener('click', toggleVoiceInput);
 
-    const fileInput = overlay.querySelector('#ai-file-input');
-    overlay.querySelector('#ai-btn-img')?.addEventListener('click', () => fileInput?.click());
+    const fileInput = shellRootEl.querySelector('#ai-file-input');
+    shellRootEl.querySelector('#ai-btn-img')?.addEventListener('click', () => fileInput?.click());
     fileInput?.addEventListener('change', async (ev) => {
       const f = ev.target.files && ev.target.files[0];
       if (!f) return;
@@ -1173,21 +1369,21 @@ export function openGeminiStudioModal({
         notify(err && err.message ? err.message : 'Erro ao carregar imagem.');
       }
     });
-    overlay.querySelector('#ai-btn-clear-img')?.addEventListener('click', () => {
+    shellRootEl.querySelector('#ai-btn-clear-img')?.addEventListener('click', () => {
       pendingImage = null;
       render();
     });
 
-    overlay.querySelectorAll('[data-ai-cfg-motor]').forEach((btn) => {
+    shellRootEl.querySelectorAll('[data-ai-cfg-motor]').forEach((btn) => {
       btn.addEventListener('click', () => {
         updateGeminiConfig({ routingMode: btn.getAttribute('data-ai-cfg-motor') || 'auto' });
         render();
       });
     });
-    overlay.querySelector('#ai-cfg-cascade')?.addEventListener('change', (ev) => updateGeminiConfig({ fallbackCascade: Boolean(ev.target.checked) }));
-    overlay.querySelector('#ai-cfg-web')?.addEventListener('change', (ev) => updateGeminiConfig({ allowOpenWebLookup: Boolean(ev.target.checked) }));
-    overlay.querySelector('#ai-cfg-ui')?.addEventListener('change', (ev) => updateGeminiConfig({ autoControlUi: Boolean(ev.target.checked) }));
-    overlay.querySelector('#ai-cfg-speak')?.addEventListener('change', (ev) => updateGeminiConfig({ speakResponses: Boolean(ev.target.checked) }));
+    shellRootEl.querySelector('#ai-cfg-cascade')?.addEventListener('change', (ev) => updateGeminiConfig({ fallbackCascade: Boolean(ev.target.checked) }));
+    shellRootEl.querySelector('#ai-cfg-web')?.addEventListener('change', (ev) => updateGeminiConfig({ allowOpenWebLookup: Boolean(ev.target.checked) }));
+    shellRootEl.querySelector('#ai-cfg-ui')?.addEventListener('change', (ev) => updateGeminiConfig({ autoControlUi: Boolean(ev.target.checked) }));
+    shellRootEl.querySelector('#ai-cfg-speak')?.addEventListener('change', (ev) => updateGeminiConfig({ speakResponses: Boolean(ev.target.checked) }));
   }
 
   persistAiWorkspaceState();
@@ -1197,7 +1393,7 @@ export function openGeminiStudioModal({
       const y = pendingRestoreScroll;
       pendingRestoreScroll = 0;
       window.requestAnimationFrame(() => {
-        const main = overlay.querySelector('#ai-main-scroll');
+        const main = shellRootEl && shellRootEl.querySelector('#ai-main-scroll');
         if (main) main.scrollTop = y;
       });
     } else if (orchestrator.session.messages.length) {
