@@ -450,6 +450,8 @@ export function openMapViewerModal({
     if (openDrawer === 'maps') return 'Mapas (Aberto)';
     if (openDrawer === 'folder') return 'Configurações • Pasta';
     if (cleanOverlay) return cleanOverlay;
+    if (pinScopeMode === 'book') return `${getBookName(scopeBook)} (${activePins.length} locais)`;
+    if (pinScopeMode === 'chapter') return `Cap. ${scopeChapter} (${activePins.length} locais)`;
     const badgeCount = getActiveRoutesBadgeCount();
     if (badgeCount > 0) return `Rotas (${badgeCount}) • Locais • Mapas`;
     return 'Rotas • Locais • Mapas';
@@ -482,17 +484,55 @@ export function openMapViewerModal({
     });
   }
 
-  function toggleSecondaryDropdown() {
-    if (activeTopMenu === 'secondary') {
-      closeTopDropdowns();
-      return;
-    }
-    closeTopDropdowns();
+  function openSecondaryDropdown(preserveScrollTop = 0) {
     activeTopMenu = 'secondary';
     syncUnifiedTopbar();
 
     const badgeCount = getActiveRoutesBadgeCount();
     const cleanOverlay = currentOverlayEntry ? stripHtmlToPlainText(currentOverlayEntry.title) : '';
+    const hasMarkerBook = Boolean(markerInfo && markerInfo.book);
+    const verseScopeLabel = hasMarkerBook
+      ? formatReference(markerInfo.book, markerInfo.chapter, markerInfo.verse)
+      : 'Local';
+
+    const bookOptions = pinScopeMode === 'book'
+      ? getBooksWithPlaceCounts().map((bItem) => {
+          const bName = getBookName(bItem.book) || `Livro ${bItem.book}`;
+          const countTxt = bItem.count > 0 ? ` (${bItem.count})` : ' (sem locais)';
+          return { book: bItem.book, label: `${bName}${countTxt}` };
+        })
+      : [];
+
+    const shownPins = activePins.slice(0, 18);
+    const extraPinsCount = Math.max(0, activePins.length - shownPins.length);
+    const pinsSectionLabel = pinScopeMode === 'book'
+      ? `Locais — ${getBookName(scopeBook)}`
+      : (pinScopeMode === 'chapter' ? `Locais — Cap. ${scopeChapter}` : 'Locais');
+
+    const pinsList = shownPins.map((loc, idx) => ({
+      index: idx,
+      name: loc.name,
+      isActive: Boolean(focusedPin && normalizeAscii(focusedPin.name) === normalizeAscii(loc.name))
+    }));
+
+    const recommendedOverlays = recommendedMaps.map((m, idx) => {
+      const isCur = Boolean(
+        currentOverlayEntry &&
+        currentOverlayEntry.modulePath === m.modulePath &&
+        (
+          (Number(m.rowid) > 0 && Number(currentOverlayEntry.rowid) === Number(m.rowid)) ||
+          (m.title && currentOverlayEntry.title && m.title.toLowerCase() === currentOverlayEntry.title.toLowerCase())
+        )
+      );
+      const cleanTitle = stripHtmlToPlainText(m.title);
+      const cleanModTitle = stripHtmlToPlainText(m.moduleTitle);
+      return {
+        index: idx,
+        title: cleanTitle,
+        tooltip: cleanModTitle ? `${cleanTitle} (${cleanModTitle})` : cleanTitle,
+        isActive: isCur
+      };
+    });
 
     openMapSecondaryDropdown({
       hostEl: getTopMenuHost(),
@@ -503,22 +543,70 @@ export function openMapViewerModal({
       overlayTitle: cleanOverlay,
       folderHint: shortFolderHint(dirPath),
       layersOpen: showLayersPopover,
+      pinScopeMode,
+      verseScopeLabel,
+      hasChapterScope: hasMarkerBook,
+      chapterNumber: hasMarkerBook ? markerInfo.chapter : scopeChapter,
+      scopeBook,
+      bookOptions,
+      pinsSectionLabel,
+      pinsList,
+      extraPinsCount,
+      recommendedOverlays,
+      hasActiveOverlay: Boolean(currentOverlayEntry),
+      preserveScrollTop,
       onToggleDrawer: (target) => {
         showLayersPopover = false;
         openDrawer = openDrawer === target ? '' : target;
         renderDrawersAndResize();
+      },
+      onSelectScopeMode: (nextScope, scrollY) => {
+        applyPinScope(nextScope, { book: scopeBook, chapter: scopeChapter, fitBounds: true });
+        openSecondaryDropdown(scrollY);
+      },
+      onSelectScopeBook: (bNum, scrollY) => {
+        applyPinScope('book', { book: bNum, chapter: 1, fitBounds: true });
+        openSecondaryDropdown(scrollY);
+      },
+      onSelectPin: (idx) => {
+        const loc = shownPins[idx];
+        if (!loc) return;
+        focusPlaceOnMap(loc, {
+          openCard: true,
+          resolveOverlays: false,
+          replacePinsIfMissing: false
+        });
+      },
+      onSelectOverlay: (idx) => {
+        const item = recommendedMaps[idx];
+        if (!item) return;
+        loadOverlayEntry({
+          modulePath: item.modulePath,
+          id: item.id,
+          rowid: item.rowid,
+          title: item.title
+        });
       },
       onToggleLayers: () => {
         openDrawer = '';
         showLayersPopover = !showLayersPopover;
         renderDrawersAndResize();
       },
-      onClearOverlay: currentOverlayEntry ? () => clearOverlay() : null,
+      onClearOverlay: () => clearOverlay(),
       onClose: () => {
         activeTopMenu = '';
         syncUnifiedTopbar();
       }
     });
+  }
+
+  function toggleSecondaryDropdown() {
+    if (activeTopMenu === 'secondary') {
+      closeTopDropdowns();
+      return;
+    }
+    closeTopDropdowns();
+    openSecondaryDropdown(0);
   }
 
   function syncUnifiedTopbar() {
@@ -532,9 +620,15 @@ export function openMapViewerModal({
       onPrimaryClick: toggleAreaDropdown,
       showPrevNext: false,
       secondaryLabel: getSecondaryBoxLabel(),
-      secondaryTitle: 'Rotas, Locais, Mapas e Configurações de Pasta',
+      secondaryTitle: 'Rotas, Locais, Mapas, Camada, Sobreposição e Configurações de Pasta',
       secondaryActive: activeTopMenu === 'secondary' || Boolean(openDrawer),
-      secondaryHasDot: Boolean(openDrawer || showLayersPopover || currentOverlayEntry || badgeCount > 0),
+      secondaryHasDot: Boolean(
+        openDrawer ||
+        showLayersPopover ||
+        currentOverlayEntry ||
+        badgeCount > 0 ||
+        pinScopeMode !== 'verse'
+      ),
       onSecondaryClick: toggleSecondaryDropdown,
       extraButtons: []
     });
@@ -1191,6 +1285,14 @@ export function openMapViewerModal({
   function renderVerseStrip() {
     const strip = document.getElementById('map-verse-strip');
     if (!strip) return;
+
+    // No modo encaixado, Camada / Locais / Sobreposição ficam dentro da 2ª caixa da barra superior
+    if (docked) {
+      strip.classList.add('hidden');
+      strip.innerHTML = '';
+      syncUnifiedTopbar();
+      return;
+    }
 
     const hasMarkerBook = Boolean(markerInfo && markerInfo.book);
     const booksStats = getBooksWithPlaceCounts();
