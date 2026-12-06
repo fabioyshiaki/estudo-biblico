@@ -1,5 +1,15 @@
 import { closeModal } from './nav-modal.js';
 import { createAerialPhotoController } from './aerial-photo-view.js';
+import {
+  ensureMapPhotosMenuStyles,
+  closeMapPhotosDropdown,
+  openMapPhotosAreaDropdown,
+  openPhotoSecondaryDropdown
+} from './map-photos-topbar.js';
+import {
+  setWorkspaceTopbarConfig,
+  clearWorkspaceTopbarOwner
+} from '../core/workspace-topbar-bridge.js';
 import { eventBus, EVENTS } from '../core/events.js';
 import { formatReference } from '../core/canon.js';
 import { appLogger } from '../core/logger.js';
@@ -54,6 +64,13 @@ function getModuleDisplayName(mod) {
   return mod.title || mod.name || mod.abbreviation || mod.fileName || 'Fotos e Ilustrações';
 }
 
+function shortFolderHint(path) {
+  const clean = String(path || '').trim().replace(/[\\/]+$/, '');
+  if (!clean) return '';
+  const parts = clean.split(/[\\/]/).filter(Boolean);
+  return parts.length ? parts[parts.length - 1] : clean;
+}
+
 function sanitizeCaptionHtml(rawHtml) {
   const cleaned = String(rawHtml || '')
     .replace(/<script[\s\S]*?<\/script>/gi, '')
@@ -72,6 +89,7 @@ function sanitizeCaptionHtml(rawHtml) {
 }
 
 function ensurePhotoViewerTabsStyles() {
+  ensureMapPhotosMenuStyles();
   if (typeof document === 'undefined') return;
   if (document.getElementById('photo-viewer-tabs-styles')) return;
 
@@ -196,6 +214,7 @@ export function openPhotoViewerModal({
   let currentEntry = null;
   let activeImageIdx = 0;
   let openDrawer = ''; // '' | 'gallery' | 'folder'
+  let activeTopMenu = ''; // '' | 'area' | 'secondary'
   let filterText = resolvedQuery;
   let globalSearchResults = null;
   let visibleListLimit = GALLERY_PAGE_SIZE;
@@ -211,6 +230,16 @@ export function openPhotoViewerModal({
   let aerialContextCount = 0;
   let isClosed = false;
   let keyHandler = null;
+
+  function getTopMenuHost() {
+    return document.getElementById('photo-top-menu-host');
+  }
+
+  function closeTopDropdowns() {
+    activeTopMenu = '';
+    closeMapPhotosDropdown(getTopMenuHost());
+    syncUnifiedTopbar();
+  }
 
   function readAerialPlateIdSafe() {
     try {
@@ -292,6 +321,8 @@ export function openPhotoViewerModal({
       updateSourceTabs();
       if (activeTab === 'aerial') {
         renderHeaderAndDrawers();
+      } else {
+        syncUnifiedTopbar();
       }
     },
     onCloseDrawer: () => {
@@ -306,6 +337,8 @@ export function openPhotoViewerModal({
     if (isClosed) return;
     persistPhotoState();
     isClosed = true;
+    closeMapPhotosDropdown(getTopMenuHost());
+    if (docked) clearWorkspaceTopbarOwner('photos');
     aerialCtrl.destroy();
     if (keyHandler) {
       window.removeEventListener('keydown', keyHandler);
@@ -324,6 +357,18 @@ export function openPhotoViewerModal({
 
   activePhotoViewerClose = cleanupAndClose;
 
+  function goToMapsArea() {
+    if (typeof onBackToMap === 'function') {
+      cleanupOnly();
+      onBackToMap();
+      return;
+    }
+    if (typeof onOpenMapPlace === 'function') {
+      cleanupAndClose();
+      onOpenMapPlace(initialPlace || null);
+    }
+  }
+
   function handleHeaderBack() {
     if (typeof onBackToMap === 'function') {
       cleanupOnly();
@@ -337,7 +382,9 @@ export function openPhotoViewerModal({
 
   keyHandler = (ev) => {
     if (ev.key === 'Escape') {
-      if (openDrawer) {
+      if (activeTopMenu) {
+        closeTopDropdowns();
+      } else if (openDrawer) {
         openDrawer = '';
         renderHeaderAndDrawers();
       } else if (!docked || typeof onBackToMap === 'function') {
@@ -360,10 +407,13 @@ export function openPhotoViewerModal({
   function switchSourceTab(nextTab, { byUser = true } = {}) {
     const valid = nextTab === 'aerial' ? 'aerial' : 'local';
     if (byUser) userSwitchedTab = true;
-    if (activeTab === valid) return;
+    if (activeTab === valid) {
+      syncUnifiedTopbar();
+      return;
+    }
 
     activeTab = valid;
-    if (activeTab === 'aerial' && openDrawer === 'folder') {
+    if (openDrawer === 'folder' && activeTab === 'aerial') {
       openDrawer = '';
     }
     persistPhotoState();
@@ -374,6 +424,124 @@ export function openPhotoViewerModal({
   function getActiveModule() {
     if (!modules.length) return null;
     return modules.find((m) => m.path === activeModulePath) || modules[0];
+  }
+
+  function getSecondaryBoxLabel() {
+    if (openDrawer === 'folder') return 'Configurações • Pasta';
+    if (activeTab === 'aerial') {
+      return openDrawer === 'gallery' ? 'Aéreas 1917–1925 • Galeria' : 'Aéreas 1917–1925';
+    }
+    if (openDrawer === 'gallery') return 'Coleções Locais • Galeria';
+    const activeMod = getActiveModule();
+    return activeMod ? `Coleções • ${getModuleDisplayName(activeMod)}` : 'Coleções Locais';
+  }
+
+  function toggleAreaDropdown() {
+    if (activeTopMenu === 'area') {
+      closeTopDropdowns();
+      return;
+    }
+    closeTopDropdowns();
+    activeTopMenu = 'area';
+    syncUnifiedTopbar();
+
+    openMapPhotosAreaDropdown({
+      hostEl: getTopMenuHost(),
+      activeArea: 'photos',
+      mapHint: (initialPlace && initialPlace.name) ? initialPlace.name : 'Atlas e Rotas',
+      photoHint: activeTab === 'aerial' ? 'Aéreas 1917–1925' : 'Coleções Locais',
+      onSelectArea: (nextArea) => {
+        if (nextArea === 'maps') {
+          goToMapsArea();
+        }
+      },
+      onClose: () => {
+        activeTopMenu = '';
+        syncUnifiedTopbar();
+      }
+    });
+  }
+
+  function toggleSecondaryDropdown() {
+    if (activeTopMenu === 'secondary') {
+      closeTopDropdowns();
+      return;
+    }
+    closeTopDropdowns();
+    activeTopMenu = 'secondary';
+    syncUnifiedTopbar();
+
+    const stats = getAerialPhotosStats();
+    const totalPlates = stats.totalPlates || 101;
+    const localBadge = recommendedPhotos.length > 0
+      ? `${recommendedPhotos.length} aqui`
+      : (modules.length > 0 ? `${modules.length} col.` : 'Sem pasta');
+    const aerialBadge = aerialContextCount > 0
+      ? `${aerialContextCount} aqui`
+      : `${totalPlates} pranchas`;
+
+    let hasCaption = false;
+    let showCaptionNow = showCaption;
+    if (activeTab === 'aerial') {
+      const nav = aerialCtrl.getNavInfo();
+      hasCaption = Boolean(nav && nav.hasCaption);
+      showCaptionNow = Boolean(nav && nav.showCaption);
+    } else {
+      hasCaption = Boolean(currentEntry && sanitizeCaptionHtml(currentEntry.content));
+      showCaptionNow = showCaption;
+    }
+
+    openPhotoSecondaryDropdown({
+      hostEl: getTopMenuHost(),
+      activeTab,
+      openDrawer,
+      localBadge,
+      aerialBadge,
+      folderHint: shortFolderHint(dirPath),
+      hasCaption,
+      showCaption: showCaptionNow,
+      onSelectTab: (nextTab) => {
+        switchSourceTab(nextTab, { byUser: true });
+      },
+      onToggleGallery: () => {
+        openDrawer = openDrawer === 'gallery' ? '' : 'gallery';
+        renderHeaderAndDrawers();
+      },
+      onToggleCaption: () => {
+        if (activeTab === 'aerial') {
+          aerialCtrl.toggleCaption();
+        } else {
+          showCaption = !showCaption;
+          renderMainArea();
+        }
+      },
+      onToggleFolder: () => {
+        openDrawer = openDrawer === 'folder' ? '' : 'folder';
+        renderHeaderAndDrawers();
+      },
+      onClose: () => {
+        activeTopMenu = '';
+        syncUnifiedTopbar();
+      }
+    });
+  }
+
+  function syncUnifiedTopbar() {
+    if (!docked || isClosed) return;
+    setWorkspaceTopbarConfig('photos', {
+      primaryLabel: 'Fotos',
+      primaryTitle: 'Alternar entre Mapas e Fotos',
+      primaryHasCaret: true,
+      primaryActive: activeTopMenu === 'area',
+      onPrimaryClick: toggleAreaDropdown,
+      showPrevNext: false,
+      secondaryLabel: getSecondaryBoxLabel(),
+      secondaryTitle: 'Coleções Locais, Aéreas 1917–1925, Galeria, Legenda e Pasta',
+      secondaryActive: activeTopMenu === 'secondary' || Boolean(openDrawer),
+      secondaryHasDot: Boolean(openDrawer),
+      onSecondaryClick: toggleSecondaryDropdown,
+      extraButtons: []
+    });
   }
 
   function getNavigableList() {
@@ -436,8 +604,8 @@ export function openPhotoViewerModal({
     const hasMapBack = typeof onBackToMap === 'function';
     const backLabel = hasMapBack ? 'Voltar ao mapa' : 'Fechar fotos';
     root.innerHTML = `
-      <div class="photo-viewer-backdrop" id="photo-viewer-backdrop" role="dialog" aria-modal="${docked ? 'false' : 'true'}" aria-label="Fotos e Ilustrações Bíblicas" data-bref-skip="1">
-        <header class="map-viewer-header">
+      <div class="photo-viewer-backdrop" id="photo-viewer-backdrop" role="dialog" aria-modal="${docked ? 'false' : 'true'}" aria-label="Mapas e Fotos" data-bref-skip="1">
+        <header class="map-viewer-header${docked ? ' hidden' : ''}">
           <button type="button" class="map-hdr-btn" id="photo-btn-back"${hasMapBack ? ' data-has-map-back="1"' : ''} aria-label="${escapeHtml(backLabel)}" title="${escapeHtml(backLabel)}">
             ${renderUiIcon('chevronLeft', { size: 20 })}
           </button>
@@ -458,7 +626,7 @@ export function openPhotoViewerModal({
           </button>
         </header>
 
-        <nav class="pvm-source-bar" id="pvm-source-bar" aria-label="Fonte de fotografias">
+        <nav class="pvm-source-bar${docked ? ' hidden' : ''}" id="pvm-source-bar" aria-label="Fonte de fotografias">
           <button type="button" class="pvm-source-tab" id="pvm-tab-local" data-pvm-tab="local">
             Coleções Locais
           </button>
@@ -487,9 +655,10 @@ export function openPhotoViewerModal({
 
           <div class="map-bar-group">
             <button type="button" class="map-ctrl-btn hidden" id="photo-btn-caption" title="Mostrar ou ocultar legenda">Legenda</button>
-            <button type="button" class="map-ctrl-btn" id="photo-btn-close">Fechar</button>
+            <button type="button" class="map-ctrl-btn${docked ? ' hidden' : ''}" id="photo-btn-close">Fechar</button>
           </div>
         </footer>
+        <div id="photo-top-menu-host" data-bref-skip="1" data-ai-no-translate="1"></div>
       </div>
     `;
 
@@ -514,11 +683,7 @@ export function openPhotoViewerModal({
     });
 
     document.getElementById('photo-btn-folder')?.addEventListener('click', () => {
-      if (activeTab === 'aerial') {
-        openDrawer = openDrawer === 'gallery' ? '' : 'gallery';
-      } else {
-        openDrawer = openDrawer === 'folder' ? '' : 'folder';
-      }
+      openDrawer = openDrawer === 'folder' ? '' : 'folder';
       renderHeaderAndDrawers();
     });
 
@@ -597,8 +762,9 @@ export function openPhotoViewerModal({
       if (titleEl) titleEl.textContent = info.title;
       if (subEl) subEl.textContent = info.subtitle;
       if (galBtn) galBtn.classList.toggle('is-active', openDrawer === 'gallery');
-      if (dirBtn) dirBtn.classList.add('hidden');
+      if (dirBtn) dirBtn.classList.toggle('is-active', openDrawer === 'folder');
       updateSourceTabs();
+      syncUnifiedTopbar();
       return;
     }
 
@@ -632,6 +798,7 @@ export function openPhotoViewerModal({
       dirBtn.classList.toggle('is-active', openDrawer === 'folder');
     }
     updateSourceTabs();
+    syncUnifiedTopbar();
   }
 
   function renderContextStrip() {
@@ -703,14 +870,9 @@ export function openPhotoViewerModal({
 
     drawer.classList.remove('hidden');
 
-    if (activeTab === 'aerial') {
-      aerialCtrl.renderGalleryDrawer(drawer);
-      return;
-    }
-
     if (openDrawer === 'folder') {
       drawer.innerHTML = `
-        <div class="map-verse-tag">Pasta dos arquivos de mapas, fotos e ilustrações:</div>
+        <div class="map-verse-tag">Configurações de Fotos — Pasta dos módulos de mapas, fotos e ilustrações:</div>
         <div class="map-path-box">${escapeHtml(dirPath || 'Nenhuma pasta configurada')}</div>
         <div class="map-drawer-row">
           <button type="button" class="primary-btn" id="photo-pick-dir-btn">Escolher pasta (Android)</button>
@@ -762,6 +924,11 @@ export function openPhotoViewerModal({
           eventBus.emit(EVENTS.TOAST, err && err.message ? err.message : 'Caminho inválido.');
         }
       });
+      return;
+    }
+
+    if (activeTab === 'aerial') {
+      aerialCtrl.renderGalleryDrawer(drawer);
       return;
     }
 
@@ -878,6 +1045,7 @@ export function openPhotoViewerModal({
       activeIndex = await getMapModuleIndex(nextPath);
       if (isClosed) return;
       persistPhotoState();
+      updateHeader();
       renderDrawer();
       const firstImg = activeIndex.find((it) => it.hasImage !== false && !isTocTitle(it.title));
       if (firstImg) {
@@ -1159,7 +1327,7 @@ export function openPhotoViewerModal({
       main.innerHTML = `
         <div class="photo-empty-box">
           <h2>Selecione uma foto ou ilustração</h2>
-          <p>Toque em <strong>Galeria</strong> no topo para explorar suas coleções.</p>
+          <p>Toque na segunda caixa da barra superior para abrir a <strong>Galeria</strong> e explorar suas coleções.</p>
         </div>
       `;
       syncBottomButtons();
@@ -1259,6 +1427,7 @@ export function openPhotoViewerModal({
         renderMainArea();
       } else {
         updateSourceTabs();
+        syncUnifiedTopbar();
       }
     } catch (err) {
       if (isClosed) return;
@@ -1393,3 +1562,5 @@ export function openPhotoViewerModal({
     });
   }
 }
+
+// FIM photo-viewer-modal.js
