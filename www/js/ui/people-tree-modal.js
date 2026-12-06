@@ -6,8 +6,7 @@ import {
 } from '../core/workspace-state.js';
 import {
   setWorkspaceTopbarConfig,
-  clearWorkspaceTopbarOwner,
-  getWorkspaceTopbarAnchorTop
+  clearWorkspaceTopbarOwner
 } from '../core/workspace-topbar-bridge.js';
 import {
   ensureTheographicPeopleLoaded,
@@ -22,6 +21,15 @@ import {
   getPeopleDatasetInfo
 } from '../formats/people-service.js';
 import { listEvents } from '../formats/events-service.js';
+import {
+  ensurePeopleTopbarMenuStyles,
+  closePeopleDropdown,
+  openPeoplePrimaryDropdown,
+  openPeopleTreeSearchDropdown,
+  openPeopleGroupsSelectorDropdown,
+  openPeopleTimelineFilterDropdown,
+  syncPeopleTimelineDropdownUi
+} from './people-tree-topbar.js';
 
 const SHORT_BOOK_ABBR = [
   '',
@@ -38,6 +46,15 @@ const INITIAL_VERSES_LIMIT = 24;
 const INITIAL_GROUP_MEMBERS_LIMIT = 30;
 const MAX_HUMAN_LIFESPAN = 969; // Matusalém (Gênesis 5:27)
 const VALID_PEOPLE_MODES = new Set(['family', 'groups', 'timeline', 'search']);
+
+const TIMELINE_ERA_SHORT = {
+  all: 'Todas',
+  patriarchs: 'Patriarcas',
+  exodus_judges: 'Êxodo/Juízes',
+  monarchy: 'Reis',
+  exile: 'Exílio',
+  nt: 'NT'
+};
 
 let activeOverlay = null;
 let activeCleanup = null;
@@ -56,136 +73,6 @@ function normalizeAscii(str) {
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
     .trim();
-}
-
-function ensurePeopleTopbarMenuStyles() {
-  if (typeof document === 'undefined') return;
-  if (document.getElementById('pt-topbar-menu-styles')) return;
-
-  const st = document.createElement('style');
-  st.id = 'pt-topbar-menu-styles';
-  st.textContent = `
-    .pt-header.hidden {
-      display: none !important;
-    }
-    .pt-menu-backdrop {
-      position: fixed;
-      inset: 0;
-      z-index: 1535;
-      background: rgba(12, 16, 22, 0.34);
-    }
-    .pt-menu-panel {
-      position: fixed;
-      top: 60px;
-      z-index: 1540;
-      width: min(304px, calc(100vw - 20px));
-      max-height: min(80vh, 580px);
-      overflow-y: auto;
-      border-radius: var(--v3-radius-card, 10px);
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.18));
-      background: var(--bg-elevated, var(--bg-surface, #fbf9f4));
-      color: var(--text-main, #1f2328);
-      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.34);
-      padding: 6px 0;
-      font-family: var(--font-ui, system-ui, sans-serif);
-    }
-    .pt-menu-panel--search {
-      width: min(356px, calc(100vw - 16px));
-      display: flex;
-      flex-direction: column;
-      overflow: hidden;
-      padding: 0;
-    }
-    .pt-menu-sec {
-      padding: 8px 14px 4px;
-      font-size: 11px;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
-      color: var(--text-muted, #5a616a);
-    }
-    .pt-menu-sep {
-      height: 1px;
-      background: var(--border, rgba(31, 35, 40, 0.12));
-      margin: 5px 0;
-    }
-    .pt-menu-item {
-      width: 100%;
-      min-height: 42px;
-      padding: 8px 14px;
-      border: 0;
-      background: transparent;
-      color: var(--text-main, #1f2328);
-      font-family: inherit;
-      font-size: 13.8px;
-      font-weight: 600;
-      text-align: left;
-      cursor: pointer;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-    }
-    .pt-menu-item:hover {
-      background: var(--bg-app, #f5f1e8);
-    }
-    .pt-menu-item.is-active {
-      color: var(--accent, #274c77);
-      background: var(--accent-soft, rgba(39, 76, 119, 0.1));
-    }
-    .pt-menu-badge {
-      font-size: 12px;
-      font-weight: 700;
-      color: var(--text-muted, #5a616a);
-      max-width: 136px;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-      flex-shrink: 0;
-    }
-    .pt-menu-item.is-active .pt-menu-badge {
-      color: var(--accent, #274c77);
-    }
-    .pt-menu-search-head {
-      padding: 10px 12px 8px;
-      display: flex;
-      flex-direction: column;
-      gap: 7px;
-      border-bottom: 1px solid var(--border, rgba(31, 35, 40, 0.12));
-      background: var(--bg-surface, #fbf9f4);
-      flex-shrink: 0;
-    }
-    .pt-menu-search-head .pt-search-input {
-      min-height: 36px;
-      font-size: 13.8px;
-    }
-    .pt-menu-search-head .pt-group-select {
-      min-height: 34px;
-      font-size: 12.8px;
-    }
-    .pt-menu-search-results {
-      flex: 1 1 auto;
-      min-height: 120px;
-      max-height: min(46vh, 320px);
-      overflow-y: auto;
-      padding: 8px 10px;
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-      -webkit-overflow-scrolling: touch;
-    }
-    .pt-menu-search-foot {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      padding: 8px 12px;
-      border-top: 1px solid var(--border, rgba(31, 35, 40, 0.12));
-      background: var(--bg-surface, #fbf9f4);
-      flex-shrink: 0;
-    }
-  `;
-  document.head.appendChild(st);
 }
 
 export function ensurePeopleStyles() {
@@ -402,6 +289,11 @@ export async function openPeopleTreeModal({
     timelineQuery: savedMem && typeof savedMem.timelineQuery === 'string' ? savedMem.timelineQuery : '',
     timelineBuilt: false,
     timelinePeopleCache: null,
+    timelineStats: {
+      totalInEra: 0,
+      totalBothInEra: 0,
+      summaryText: ''
+    },
     selectedBookFilter: 0,
     showAllVerses: false,
     // Estado da aba Grupos
@@ -413,7 +305,7 @@ export async function openPeopleTreeModal({
     groupBookFilter: 0,
     showAllGroupMembers: false,
     showAllGroupVerses: false,
-    activeTopMenu: '', // '' | 'view' | 'search'
+    activeTopMenu: '', // '' | 'view' | 'secondary'
     loadSeq: 0
   };
 
@@ -486,8 +378,6 @@ export async function openPeopleTreeModal({
   const menuHostEl = overlay.querySelector('#pt-menu-host');
 
   let searchDebounce = null;
-  let popupSearchDebounce = null;
-  let popupSearchSeq = 0;
 
   function hasAnySearchFilter() {
     return Boolean(
@@ -498,33 +388,18 @@ export async function openPeopleTreeModal({
     );
   }
 
+  function hasTimelineFilter() {
+    return Boolean(
+      state.timelineQuery.trim() ||
+      state.timelineEra !== 'all' ||
+      state.timelineCompleteness === 'both'
+    );
+  }
+
   function closeTopMenus() {
-    if (popupSearchDebounce) {
-      window.clearTimeout(popupSearchDebounce);
-      popupSearchDebounce = null;
-    }
     state.activeTopMenu = '';
-    if (menuHostEl) menuHostEl.innerHTML = '';
+    closePeopleDropdown(menuHostEl);
     syncUnifiedTopbar();
-  }
-
-  function getBox1PositionStyle() {
-    const topPx = getWorkspaceTopbarAnchorTop();
-    const rect = document.getElementById('ws-top-box1')?.getBoundingClientRect();
-    const leftPx = rect
-      ? Math.max(8, Math.min(window.innerWidth - 280, Math.round(rect.left)))
-      : 10;
-    return `top:${topPx}px;left:${leftPx}px;`;
-  }
-
-  function getBox2PositionStyle() {
-    const topPx = getWorkspaceTopbarAnchorTop();
-    const rect = document.getElementById('btn-ws-top-secondary')?.getBoundingClientRect();
-    if (rect && window.innerWidth > 540) {
-      const leftPx = Math.max(8, Math.min(window.innerWidth - 368, Math.round(rect.left)));
-      return `top:${topPx}px;left:${leftPx}px;`;
-    }
-    return `top:${topPx}px;right:8px;`;
   }
 
   function getPrimaryBoxLabel() {
@@ -535,17 +410,43 @@ export async function openPeopleTreeModal({
   }
 
   function getSecondaryBoxLabel() {
+    if (state.viewMode === 'groups') {
+      if (state.activeGroupIndex >= 0) {
+        const gCtx = state.groupDetailContext && state.groupDetailContext.group;
+        if (gCtx && gCtx.name) return gCtx.name;
+        const found = getAllPeopleGroups().find((g) => Number(g.index) === Number(state.activeGroupIndex));
+        if (found) return found.name;
+      }
+      return 'Escolher grupo';
+    }
+
+    if (state.viewMode === 'timeline') {
+      const q = state.timelineQuery.trim();
+      if (q) return `Filtro: "${q}"`;
+      const eraLbl = TIMELINE_ERA_SHORT[state.timelineEra] || 'Todas';
+      if (state.timelineCompleteness === 'both') {
+        return `${eraLbl} • Nasc. e morte`;
+      }
+      return eraLbl === 'Todas' ? 'Filtrar tempo • Todas' : `Período: ${eraLbl}`;
+    }
+
     const q = state.searchQuery.trim();
     if (q) return `Buscar: "${q}"`;
-    if (state.selectedGroupIdx >= 0) {
-      const grp = getAllPeopleGroups().find((g) => g.index === state.selectedGroupIdx);
-      if (grp) return `Buscar • ${grp.name}`;
-    }
     if (state.filterGender === 'M') return 'Buscar • Homens';
     if (state.filterGender === 'F') return 'Buscar • Mulheres';
-    if (state.filterProper === 'proper') return 'Buscar • Próprios';
-    if (state.filterProper === 'anonymous') return 'Buscar • Anônimos';
     return 'Buscar';
+  }
+
+  function getSecondaryBoxTitle() {
+    if (state.viewMode === 'groups') return 'Escolher grupo bíblico';
+    if (state.viewMode === 'timeline') return 'Filtrar linha do tempo por personagem, período e datas';
+    return 'Buscar personagens por nome ou gênero';
+  }
+
+  function hasSecondaryBoxDot() {
+    if (state.viewMode === 'groups') return state.activeGroupIndex >= 0;
+    if (state.viewMode === 'timeline') return hasTimelineFilter();
+    return Boolean(state.searchQuery.trim() || state.filterGender);
   }
 
   function switchPeopleViewMode(nextMode) {
@@ -570,245 +471,170 @@ export async function openPeopleTreeModal({
     renderCurrentView();
   }
 
-  // Dropdown da Caixa 1: Árvore, Grupos e Tempo
-  function openPrimaryViewDropdown() {
-    if (!menuHostEl) return;
+  function togglePrimaryViewDropdown() {
+    if (state.activeTopMenu === 'view') {
+      closeTopMenus();
+      return;
+    }
+    closeTopMenus();
     state.activeTopMenu = 'view';
     syncUnifiedTopbar();
 
     const focusPerson = state.familyContext && state.familyContext.person;
     const allGroups = getAllPeopleGroups();
-    const eraLabels = {
-      all: 'Todas',
-      patriarchs: 'Patriarcas',
-      exodus_judges: 'Êxodo/Juízes',
-      monarchy: 'Reis',
-      exile: 'Exílio',
-      nt: 'NT'
-    };
-
     const treeHint = focusPerson ? getPersonDisplayName(focusPerson) : 'Genealogia';
     const grpHint = (state.activeGroupIndex >= 0 && state.groupDetailContext && state.groupDetailContext.group)
       ? state.groupDetailContext.group.name
       : `${allGroups.length} grupos`;
-    const timeHint = eraLabels[state.timelineEra] || 'Cronologia';
+    const timeHint = TIMELINE_ERA_SHORT[state.timelineEra] || 'Cronologia';
 
-    menuHostEl.innerHTML = `
-      <div class="pt-menu-backdrop" id="pt-menu-bg"></div>
-      <div class="pt-menu-panel" style="${getBox1PositionStyle()}">
-        <div class="pt-menu-sec">Personagens</div>
-        <button type="button" class="pt-menu-item${state.viewMode === 'family' ? ' is-active' : ''}" data-pt-pick-view="family">
-          <span>Árvore</span>
-          <span class="pt-menu-badge">${escapeHtml(treeHint)}</span>
-        </button>
-        <button type="button" class="pt-menu-item${state.viewMode === 'groups' ? ' is-active' : ''}" data-pt-pick-view="groups">
-          <span>Grupos</span>
-          <span class="pt-menu-badge">${escapeHtml(grpHint)}</span>
-        </button>
-        <button type="button" class="pt-menu-item${state.viewMode === 'timeline' ? ' is-active' : ''}" data-pt-pick-view="timeline">
-          <span>Tempo</span>
-          <span class="pt-menu-badge">${escapeHtml(timeHint)}</span>
-        </button>
-      </div>
-    `;
-
-    menuHostEl.querySelector('#pt-menu-bg')?.addEventListener('click', closeTopMenus);
-    menuHostEl.querySelectorAll('[data-pt-pick-view]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        switchPeopleViewMode(btn.getAttribute('data-pt-pick-view') || 'family');
-      });
+    openPeoplePrimaryDropdown({
+      hostEl: menuHostEl,
+      activeMode: state.viewMode,
+      treeHint,
+      groupHint: grpHint,
+      timeHint,
+      onSelectMode: (nextMode) => switchPeopleViewMode(nextMode),
+      onClose: () => {
+        state.activeTopMenu = '';
+        syncUnifiedTopbar();
+      }
     });
   }
 
-  function togglePrimaryViewDropdown() {
-    if (state.activeTopMenu === 'view') closeTopMenus();
-    else openPrimaryViewDropdown();
-  }
-
-  // Dropdown da Caixa 2: Buscar (pesquisa + filtros + resultados clicáveis dentro da caixa)
-  function openSearchDropdown() {
-    if (!menuHostEl) return;
-    state.activeTopMenu = 'search';
+  function toggleSecondaryDropdown() {
+    if (state.activeTopMenu === 'secondary') {
+      closeTopMenus();
+      return;
+    }
+    closeTopMenus();
+    state.activeTopMenu = 'secondary';
     syncUnifiedTopbar();
 
-    const allGroups = getAllPeopleGroups();
-    const groupOptionsHtml = allGroups.map((g) => {
-      const countTag = g.memberCount > 0 ? ` (${g.memberCount})` : '';
-      return `<option value="${g.index}"${state.selectedGroupIdx === g.index ? ' selected' : ''}>${escapeHtml(g.name)}${escapeHtml(countTag)}</option>`;
-    }).join('');
+    if (state.viewMode === 'groups') {
+      openPeopleGroupsSelectorDropdown({
+        hostEl: menuHostEl,
+        groups: getAllPeopleGroups(),
+        activeGroupIndex: state.activeGroupIndex,
+        onSelectGroup: (chosenIdx) => {
+          if (chosenIdx >= 0) {
+            openGroupDetail(chosenIdx);
+          } else {
+            state.activeGroupIndex = -1;
+            state.groupDetailContext = null;
+            state.groupRelatedEvents = [];
+            state.groupBookFilter = 0;
+            persistPeopleState({ scrollTop: 0 });
+            syncModeButtons();
+            updateHeader();
+            renderGroupsIndexView();
+          }
+        },
+        onClose: () => {
+          state.activeTopMenu = '';
+          syncUnifiedTopbar();
+        }
+      });
+      return;
+    }
 
-    menuHostEl.innerHTML = `
-      <div class="pt-menu-backdrop" id="pt-menu-bg"></div>
-      <div class="pt-menu-panel pt-menu-panel--search" style="${getBox2PositionStyle()}">
-        <div class="pt-menu-search-head">
-          <input
-            type="search"
-            class="pt-search-input"
-            id="pt-pop-search-inp"
-            placeholder="Nome, epíteto, apelido, local ou grupo..."
-            value="${escapeHtml(state.searchQuery)}"
-            autocomplete="off"
-          />
+    if (state.viewMode === 'timeline') {
+      openPeopleTimelineFilterDropdown({
+        hostEl: menuHostEl,
+        timelineQuery: state.timelineQuery,
+        timelineEra: state.timelineEra,
+        timelineCompleteness: state.timelineCompleteness,
+        totalInEra: state.timelineStats.totalInEra,
+        totalBothInEra: state.timelineStats.totalBothInEra,
+        summaryText: state.timelineStats.summaryText,
+        onChangeQuery: (q) => {
+          state.timelineQuery = q;
+          const inlineInp = bodyEl && bodyEl.querySelector('#pt-tl-search-input');
+          if (inlineInp && inlineInp.value !== q) inlineInp.value = q;
+          persistPeopleState({ scrollTop: 0 });
+          updateTimelineChart({ scrollToFocus: false });
+        },
+        onSelectEra: (era) => {
+          state.timelineEra = era || 'all';
+          persistPeopleState({ scrollTop: 0 });
+          updateTimelineChart({ scrollToFocus: false });
+          if (bodyEl) bodyEl.scrollTop = 0;
+        },
+        onSelectCompleteness: (comp) => {
+          state.timelineCompleteness = comp === 'both' ? 'both' : 'all';
+          persistPeopleState({ scrollTop: 0 });
+          updateTimelineChart({ scrollToFocus: false });
+          if (bodyEl) bodyEl.scrollTop = 0;
+        },
+        onClear: () => {
+          state.timelineQuery = '';
+          state.timelineEra = 'all';
+          state.timelineCompleteness = 'all';
+          const inlineInp = bodyEl && bodyEl.querySelector('#pt-tl-search-input');
+          if (inlineInp) inlineInp.value = '';
+          persistPeopleState({ scrollTop: 0 });
+          updateTimelineChart({ scrollToFocus: false });
+          if (bodyEl) bodyEl.scrollTop = 0;
+        },
+        onClose: () => {
+          state.activeTopMenu = '';
+          syncUnifiedTopbar();
+        }
+      });
+      return;
+    }
 
-          <div class="pt-group-filter-row" style="margin:0;">
-            ${allGroups.length ? `
-              <select class="pt-group-select" id="pt-pop-group-sel" aria-label="Filtrar por grupo bíblico">
-                <option value="-1">Todos os grupos (${allGroups.length})</option>
-                ${groupOptionsHtml}
-              </select>
-            ` : ''}
-            <button type="button" class="pt-mini-clear-btn" id="pt-pop-clear" style="${hasAnySearchFilter() ? '' : 'display:none;'}">Limpar</button>
-          </div>
-
-          <div class="pt-filter-chips-bar" id="pt-pop-chips" style="margin:0;">
-            <button type="button" class="pt-filter-chip${state.filterGender === '' ? ' is-active' : ''}" data-pt-pop-g="">Todos</button>
-            <button type="button" class="pt-filter-chip${state.filterGender === 'M' ? ' is-active' : ''}" data-pt-pop-g="M">Homens</button>
-            <button type="button" class="pt-filter-chip${state.filterGender === 'F' ? ' is-active' : ''}" data-pt-pop-g="F">Mulheres</button>
-            <span class="pt-filter-sep" aria-hidden="true"></span>
-            <button type="button" class="pt-filter-chip${state.filterProper === 'all' ? ' is-active' : ''}" data-pt-pop-p="all">Todos</button>
-            <button type="button" class="pt-filter-chip${state.filterProper === 'proper' ? ' is-active' : ''}" data-pt-pop-p="proper">Próprios</button>
-            <button type="button" class="pt-filter-chip${state.filterProper === 'anonymous' ? ' is-active' : ''}" data-pt-pop-p="anonymous">Anônimos</button>
-          </div>
-        </div>
-
-        <div class="pt-menu-search-results" id="pt-pop-results">
-          <div style="padding:10px;font-size:13px;color:var(--text-muted);">Carregando personagens...</div>
-        </div>
-
-        <div class="pt-menu-search-foot">
-          <span class="pt-search-meta" id="pt-pop-meta" style="margin:0;"></span>
-          <button type="button" class="pt-mini-btn" id="pt-pop-open-full">Abrir em tela cheia</button>
-        </div>
-      </div>
-    `;
-
-    const popInp = menuHostEl.querySelector('#pt-pop-search-inp');
-    const popGrp = menuHostEl.querySelector('#pt-pop-group-sel');
-    const popClear = menuHostEl.querySelector('#pt-pop-clear');
-    const popResults = menuHostEl.querySelector('#pt-pop-results');
-    const popMeta = menuHostEl.querySelector('#pt-pop-meta');
-
-    const syncInlineSearchViewIfVisible = () => {
+    // Árvore / Buscar: 2ª caixa sem grupos e sem filtro de anônimos/próprios
+    const syncInlineSearchIfVisible = () => {
       if (state.viewMode === 'search' && state.searchBuilt && bodyEl) {
         const mainInp = bodyEl.querySelector('#pt-search-input');
-        const mainGrp = bodyEl.querySelector('#pt-group-select');
         if (mainInp && mainInp.value !== state.searchQuery) mainInp.value = state.searchQuery;
-        if (mainGrp) mainGrp.value = String(state.selectedGroupIdx);
         runSearchAndRender();
       }
     };
 
-    const syncPopChips = () => {
-      menuHostEl.querySelectorAll('[data-pt-pop-g]').forEach((b) => {
-        b.classList.toggle('is-active', (b.getAttribute('data-pt-pop-g') || '') === state.filterGender);
-      });
-      menuHostEl.querySelectorAll('[data-pt-pop-p]').forEach((b) => {
-        b.classList.toggle('is-active', (b.getAttribute('data-pt-pop-p') || 'all') === state.filterProper);
-      });
-      if (popClear) popClear.style.display = hasAnySearchFilter() ? '' : 'none';
-      syncUnifiedTopbar();
-    };
-
-    const runPopupSearch = async () => {
-      if (!popResults || state.activeTopMenu !== 'search') return;
-      const mySeq = ++popupSearchSeq;
-      const rows = await searchPeople(state.searchQuery, {
+    openPeopleTreeSearchDropdown({
+      hostEl: menuHostEl,
+      searchQuery: state.searchQuery,
+      filterGender: state.filterGender,
+      activePersonId: state.activePersonId,
+      buildPersonCardHtml,
+      runQuery: ({ query, gender }) => searchPeople(query, {
         limit: 45,
-        groupIndex: state.selectedGroupIdx,
-        gender: state.filterGender,
-        properFilter: state.filterProper
-      });
-      if (mySeq !== popupSearchSeq || state.activeTopMenu !== 'search' || activeOverlay !== overlay) return;
-
-      syncPopChips();
-      if (popMeta) {
-        popMeta.textContent = rows.length
-          ? `${rows.length}${rows.length >= 45 ? '+' : ''} encontrado(s)`
-          : 'Nenhum encontrado';
-      }
-
-      if (!rows.length) {
-        popResults.innerHTML = '<div style="padding:12px;font-size:13px;color:var(--text-muted);text-align:center;">Nenhum personagem encontrado com este filtro.</div>';
-        return;
-      }
-
-      popResults.innerHTML = rows.map((p) => buildPersonCardHtml(p, {
-        isFocus: Number(p.id) === Number(state.activePersonId)
-      })).join('');
-    };
-
-    menuHostEl.querySelector('#pt-menu-bg')?.addEventListener('click', closeTopMenus);
-
-    popInp?.addEventListener('input', () => {
-      state.searchQuery = popInp.value || '';
-      persistPeopleState({ scrollTop: 0 });
-      syncPopChips();
-      if (popupSearchDebounce) window.clearTimeout(popupSearchDebounce);
-      popupSearchDebounce = window.setTimeout(() => {
-        runPopupSearch();
-        syncInlineSearchViewIfVisible();
-      }, 150);
-    });
-
-    popGrp?.addEventListener('change', () => {
-      const val = Number(popGrp.value);
-      state.selectedGroupIdx = Number.isFinite(val) ? val : -1;
-      persistPeopleState({ scrollTop: 0 });
-      runPopupSearch();
-      syncInlineSearchViewIfVisible();
-    });
-
-    menuHostEl.querySelector('#pt-pop-chips')?.addEventListener('click', (ev) => {
-      const gBtn = ev.target.closest('[data-pt-pop-g]');
-      if (gBtn) {
-        state.filterGender = gBtn.getAttribute('data-pt-pop-g') || '';
+        groupIndex: -1,
+        gender,
+        properFilter: 'all'
+      }),
+      onChangeQuery: (q) => {
+        state.searchQuery = q;
         persistPeopleState({ scrollTop: 0 });
-        runPopupSearch();
-        syncInlineSearchViewIfVisible();
-        return;
-      }
-      const pBtn = ev.target.closest('[data-pt-pop-p]');
-      if (pBtn) {
-        state.filterProper = pBtn.getAttribute('data-pt-pop-p') || 'all';
+        syncUnifiedTopbar();
+        syncInlineSearchIfVisible();
+      },
+      onChangeGender: (g) => {
+        state.filterGender = g;
         persistPeopleState({ scrollTop: 0 });
-        runPopupSearch();
-        syncInlineSearchViewIfVisible();
-      }
-    });
-
-    popClear?.addEventListener('click', () => {
-      state.searchQuery = '';
-      state.selectedGroupIdx = -1;
-      state.filterGender = '';
-      state.filterProper = 'all';
-      if (popInp) popInp.value = '';
-      if (popGrp) popGrp.value = '-1';
-      persistPeopleState({ scrollTop: 0 });
-      runPopupSearch();
-      syncInlineSearchViewIfVisible();
-    });
-
-    popResults?.addEventListener('click', (ev) => {
-      const card = ev.target.closest('[data-pt-open-id]');
-      if (!card) return;
-      const pid = Number(card.getAttribute('data-pt-open-id'));
-      if (pid > 0) {
-        closeTopMenus();
+        syncUnifiedTopbar();
+        syncInlineSearchIfVisible();
+      },
+      onClear: () => {
+        state.searchQuery = '';
+        state.filterGender = '';
+        persistPeopleState({ scrollTop: 0 });
+        syncUnifiedTopbar();
+        syncInlineSearchIfVisible();
+      },
+      onSelectPerson: (pid) => {
         selectPerson(pid, { pushHistory: true, switchToFamily: true });
+      },
+      onOpenFullSearch: () => {
+        switchPeopleViewMode('search');
+      },
+      onClose: () => {
+        state.activeTopMenu = '';
+        syncUnifiedTopbar();
       }
     });
-
-    menuHostEl.querySelector('#pt-pop-open-full')?.addEventListener('click', () => {
-      switchPeopleViewMode('search');
-    });
-
-    runPopupSearch();
-    window.requestAnimationFrame(() => popInp?.focus());
-  }
-
-  function toggleSearchDropdown() {
-    if (state.activeTopMenu === 'search') closeTopMenus();
-    else openSearchDropdown();
   }
 
   function syncUnifiedTopbar() {
@@ -821,10 +647,10 @@ export async function openPeopleTreeModal({
       onPrimaryClick: togglePrimaryViewDropdown,
       showPrevNext: false,
       secondaryLabel: getSecondaryBoxLabel(),
-      secondaryTitle: 'Buscar personagens e filtrar por grupo, gênero ou tipo',
-      secondaryActive: state.activeTopMenu === 'search' || state.viewMode === 'search',
-      secondaryHasDot: hasAnySearchFilter(),
-      onSecondaryClick: toggleSearchDropdown,
+      secondaryTitle: getSecondaryBoxTitle(),
+      secondaryActive: state.activeTopMenu === 'secondary' || (state.viewMode === 'search'),
+      secondaryHasDot: hasSecondaryBoxDot(),
+      onSecondaryClick: toggleSecondaryDropdown,
       extraButtons: []
     });
   }
@@ -874,15 +700,12 @@ export async function openPeopleTreeModal({
     persistPeopleState({
       scrollTop: bodyEl ? Math.round(bodyEl.scrollTop) : 0
     });
+    closePeopleDropdown(menuHostEl);
     if (docked) clearWorkspaceTopbarOwner('people');
     window.removeEventListener('keydown', onKeyDown);
     if (searchDebounce) {
       window.clearTimeout(searchDebounce);
       searchDebounce = null;
-    }
-    if (popupSearchDebounce) {
-      window.clearTimeout(popupSearchDebounce);
-      popupSearchDebounce = null;
     }
   };
 
@@ -1196,7 +1019,7 @@ export async function openPeopleTreeModal({
         </div>
       `;
       bodyEl.querySelector('#pt-empty-open-search')?.addEventListener('click', () => {
-        if (docked) openSearchDropdown();
+        if (docked) toggleSecondaryDropdown();
         else switchPeopleViewMode('search');
       });
       return;
@@ -1735,6 +1558,7 @@ export async function openPeopleTreeModal({
     const categories = getPeopleGroupCategories();
 
     const filterGroups = () => {
+      if (docked) return allGroups;
       const q = normalizeAscii(state.groupSearchQuery);
       return allGroups.filter((g) => {
         if (state.groupCategoryFilter !== 'all' && g.category !== state.groupCategoryFilter) return false;
@@ -1774,18 +1598,20 @@ export async function openPeopleTreeModal({
 
     bodyEl.innerHTML = `
       <div class="pt-groups-wrap">
-        <div class="pt-search-box">
-          <input
-            type="search"
-            class="pt-search-input"
-            id="pt-group-search-input"
-            placeholder="Buscar tribo, apóstolos, profetas, sacerdotes, reis, povos..."
-            value="${escapeHtml(state.groupSearchQuery)}"
-            autocomplete="off"
-          />
-        </div>
-        <div class="pt-group-cat-bar" id="pt-group-cat-bar">
-          ${catChipsHtml}
+        <div class="pt-groups-top-controls${docked ? ' hidden' : ''}">
+          <div class="pt-search-box">
+            <input
+              type="search"
+              class="pt-search-input"
+              id="pt-group-search-input"
+              placeholder="Buscar tribo, apóstolos, profetas, sacerdotes, reis, povos..."
+              value="${escapeHtml(state.groupSearchQuery)}"
+              autocomplete="off"
+            />
+          </div>
+          <div class="pt-group-cat-bar" id="pt-group-cat-bar">
+            ${catChipsHtml}
+          </div>
         </div>
         <div class="pt-search-meta" id="pt-group-meta">${filtered.length} ${filtered.length === 1 ? 'grupo' : 'grupos'}</div>
         <div class="pt-group-list-grid" id="pt-group-list-grid">
@@ -1897,6 +1723,9 @@ export async function openPeopleTreeModal({
       return (b.verseCount - a.verseCount) || a.name.localeCompare(b.name, 'pt');
     });
 
+    const summaryText = `${bounds.label} • ${filtered.length} ${filtered.length === 1 ? 'personagem' : 'personagens'}`;
+    state.timelineStats = { totalInEra, totalBothInEra, summaryText };
+
     const ticks = [0, 0.25, 0.5, 0.75, 1].map((frac) => ({
       pct: frac * 100,
       label: formatTimelineYearAxisLabel(bounds.start + span * frac)
@@ -1961,8 +1790,20 @@ export async function openPeopleTreeModal({
 
     const summaryEl = bodyEl.querySelector('#pt-tl-summary');
     if (summaryEl) {
-      summaryEl.textContent = `${bounds.label} • ${filtered.length} ${filtered.length === 1 ? 'personagem' : 'personagens'}`;
+      summaryEl.textContent = summaryText;
     }
+
+    if (state.activeTopMenu === 'secondary' && state.viewMode === 'timeline') {
+      syncPeopleTimelineDropdownUi(menuHostEl, {
+        timelineEra: state.timelineEra,
+        timelineCompleteness: state.timelineCompleteness,
+        totalInEra,
+        totalBothInEra,
+        summaryText,
+        hasFilter: hasTimelineFilter()
+      });
+    }
+    syncUnifiedTopbar();
 
     const chartEl = bodyEl.querySelector('#pt-tl-chart');
     if (chartEl) {
@@ -2003,7 +1844,7 @@ export async function openPeopleTreeModal({
     if (!state.timelineBuilt) {
       bodyEl.innerHTML = `
         <div class="pt-timeline-wrap">
-          <div class="pt-tl-toolbar">
+          <div class="pt-tl-toolbar${docked ? ' hidden' : ''}">
             <div style="width:100%;">
               <input
                 type="search"
