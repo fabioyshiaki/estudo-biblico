@@ -49,30 +49,66 @@ export function ensureVisualXrayStyles() {
       background: var(--accent-soft);
       color: var(--accent);
     }
-    .vs-xray-shelf {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
-      align-items: stretch;
-    }
-    .vs-xray-spine {
-      min-width: 54px;
-      padding: 8px 9px;
-      border-radius: 8px;
-      border: 1px solid rgba(255, 255, 255, 0.22);
-      color: #ffffff;
+    .vs-xray-vlist {
       display: flex;
       flex-direction: column;
-      justify-content: space-between;
-      gap: 4px;
+      gap: 5px;
+      width: 100%;
+    }
+    .vs-xray-vrow {
+      display: grid;
+      grid-template-columns: minmax(96px, 126px) minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 8px;
+      width: 100%;
+      min-height: 32px;
+      padding: 5px 9px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--bg-app);
+      color: var(--text-main);
       text-align: left;
       cursor: pointer;
-      transition: transform 0.12s ease, box-shadow 0.12s ease;
+      transition: border-color 0.12s ease, background 0.12s ease;
     }
-    .vs-xray-spine:active { transform: scale(0.96); }
-    .vs-xray-spine.is-selected {
-      box-shadow: 0 0 0 2.5px var(--accent);
-      transform: translateY(-2px);
+    .vs-xray-vrow:active {
+      transform: scale(0.99);
+    }
+    .vs-xray-vrow.is-selected {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      box-shadow: 0 0 0 1.5px var(--accent);
+    }
+    .vs-xray-vrow-name {
+      font-size: 12.8px;
+      font-weight: 700;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      color: var(--text-main);
+    }
+    .vs-xray-vrow-track {
+      width: 100%;
+      height: 14px;
+      border-radius: 999px;
+      background: rgba(128, 128, 128, 0.14);
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+    }
+    .vs-xray-vrow-fill {
+      height: 100%;
+      border-radius: 999px;
+      min-width: 4px;
+      transition: width 0.2s ease;
+    }
+    .vs-xray-vrow-val {
+      font-size: 11.8px;
+      font-weight: 700;
+      color: var(--text-muted);
+      white-space: nowrap;
+      text-align: right;
+      min-width: 74px;
     }
     .vs-xray-div-list {
       display: flex;
@@ -99,7 +135,7 @@ export function buildXraySummaryCardsHtml(data) {
   const totalBooks = books.length;
   const totalChapters = books.reduce((s, b) => s + (Number(b.chapters) || 0), 0);
   const totalVerses = books.reduce((s, b) => s + (Number(b.verses) || 0), 0);
-  const totalPlaces = books.reduce((s, b) => s + (Number(b.placesCount) || 0), 0);
+  const totalChars = books.reduce((s, b) => s + (Number(b.chars) || 0), 0);
 
   return `
     <div class="vs-kpi-grid">
@@ -116,12 +152,12 @@ export function buildXraySummaryCardsHtml(data) {
       <div class="vs-kpi-card">
         <span class="vs-kpi-label">Versículos</span>
         <span class="vs-kpi-value">${formatIntBr(totalVerses)}</span>
-        <span class="vs-kpi-sub">extensão textual</span>
+        <span class="vs-kpi-sub">extensão em versos</span>
       </div>
       <div class="vs-kpi-card">
-        <span class="vs-kpi-label">Locais Citados</span>
-        <span class="vs-kpi-value">${formatIntBr(totalPlaces)}</span>
-        <span class="vs-kpi-sub">topônimos mapeados</span>
+        <span class="vs-kpi-label">Caracteres</span>
+        <span class="vs-kpi-value">${formatIntBr(totalChars)}</span>
+        <span class="vs-kpi-sub">extensão textual</span>
       </div>
     </div>
   `;
@@ -135,8 +171,9 @@ function resolveGenresList(data) {
       id: g.id || g.key || g.genre || g.genreId || g.label,
       label: g.label || g.name || g.genreLabel || g.id,
       color: g.color || g.genreColor || '#2561a0',
-      booksCount: Number(g.booksCount ?? g.count ?? g.books ?? 0),
-      versesCount: Number(g.versesCount ?? g.verses ?? g.totalVerses ?? 1)
+      booksCount: Number(g.booksCount ?? g.bookCount ?? g.count ?? g.books ?? 0),
+      versesCount: Number(g.versesCount ?? g.verses ?? g.totalVerses ?? 1),
+      charsCount: Number(g.charsCount ?? g.chars ?? g.totalChars ?? 1)
     }));
   }
 
@@ -154,28 +191,35 @@ function resolveGenresList(data) {
         label: b.genreLabel || b.genreName || id,
         color: b.genreColor || '#2561a0',
         booksCount: 0,
-        versesCount: 0
+        versesCount: 0,
+        charsCount: 0
       };
       map.set(id, rec);
     }
     rec.booksCount += 1;
     rec.versesCount += Math.max(1, Number(b.verses) || 0);
+    rec.charsCount += Math.max(1, Number(b.chars) || 0);
   }
   return Array.from(map.values());
 }
 
-export function buildXrayGenreBarHtml(data, { activeGenre = 'all' } = {}) {
+export function buildXrayGenreBarHtml(data, { activeGenre = 'all', sizeMetric = 'chars' } = {}) {
   const genres = resolveGenresList(data);
   if (!genres.length) {
     return '<div style="font-size:13px;color:var(--text-muted);">Sem gêneros literários disponíveis.</div>';
   }
-  const totalV = Math.max(1, genres.reduce((s, g) => s + (Number(g.versesCount) || 0), 0));
+  const useChars = sizeMetric === 'chars';
+  const totalMeasure = Math.max(
+    1,
+    genres.reduce((s, g) => s + (useChars ? (Number(g.charsCount) || 0) : (Number(g.versesCount) || 0)), 0)
+  );
 
   return `
     <div>
       <div class="vs-xray-genre-bar">
         ${genres.map((g) => {
-          const pct = Math.max(2, ((Number(g.versesCount) || 0) / totalV) * 100);
+          const val = useChars ? (Number(g.charsCount) || 0) : (Number(g.versesCount) || 0);
+          const pct = Math.max(2, (val / totalMeasure) * 100);
           const dim = activeGenre !== 'all' && activeGenre !== g.id ? '0.32' : '1';
           return `<span class="vs-xray-genre-seg" data-xray-genre="${escapeHtml(g.id)}" style="width:${pct.toFixed(1)}%;background:${escapeHtml(g.color)};opacity:${dim};" title="${escapeHtml(g.label)}: ${formatIntBr(g.booksCount)} livro(s)"></span>`;
         }).join('')}
@@ -198,40 +242,52 @@ export function buildXrayGenreBarHtml(data, { activeGenre = 'all' } = {}) {
   `;
 }
 
-export function buildXrayShelfHtml(data, { selectedBook = 0, sizeMetric = 'verses' } = {}) {
+function getBookMetricValue(b, sizeMetric) {
+  if (sizeMetric === 'chars') return Number(b.chars) || 0;
+  if (sizeMetric === 'places') return Number(b.placesCount) || 0;
+  return Number(b.verses) || 0;
+}
+
+function formatBookMetricLabel(b, sizeMetric) {
+  if (sizeMetric === 'chars') return `${formatIntBr(Number(b.chars) || 0)} car.`;
+  if (sizeMetric === 'places') return `${formatIntBr(Number(b.placesCount) || 0)} loc.`;
+  return `${formatIntBr(Number(b.verses) || 0)} v.`;
+}
+
+export function buildXrayShelfHtml(data, { selectedBook = 0, sizeMetric = 'chars' } = {}) {
   const books = Array.isArray(data && data.books) ? data.books : [];
   if (!books.length) {
     return '<div style="padding:16px;text-align:center;color:var(--text-muted);">Nenhum livro encontrado para este filtro.</div>';
   }
 
-  const maxVal = Math.max(
-    1,
-    ...books.map((b) => (sizeMetric === 'places' ? (Number(b.placesCount) || 0) : (Number(b.verses) || 0)))
-  );
+  const maxVal = Math.max(1, ...books.map((b) => getBookMetricValue(b, sizeMetric)));
 
   return `
-    <div class="vs-xray-shelf">
+    <div class="vs-xray-vlist">
       ${books.map((b) => {
-        const val = sizeMetric === 'places' ? (Number(b.placesCount) || 0) : (Number(b.verses) || 0);
-        const ratio = Math.sqrt(Math.max(0, val) / maxVal);
-        const flexGrow = Math.max(1, Math.round(ratio * 8));
+        const val = getBookMetricValue(b, sizeMetric);
+        const pct = Math.max(1.2, Math.min(100, (val / maxVal) * 100));
         const isSel = selectedBook === b.book;
+        const metricTxt = formatBookMetricLabel(b, sizeMetric);
+        const tooltip = `${b.name} — ${formatIntBr(b.chapters)} caps., ${formatIntBr(b.verses)} vers., ${formatIntBr(b.chars || 0)} caracteres`;
         return `
           <button
             type="button"
-            class="vs-xray-spine${isSel ? ' is-selected' : ''}"
+            class="vs-xray-vrow${isSel ? ' is-selected' : ''}"
             data-xray-book="${b.book}"
-            style="flex:${flexGrow} 1 ${Math.round(58 + ratio * 56)}px;background:${escapeHtml(b.genreColor || '#2563eb')};"
-            title="${escapeHtml(b.name)} — ${formatIntBr(b.chapters)} caps., ${formatIntBr(b.verses)} vers."
+            title="${escapeHtml(tooltip)}"
           >
-            <span style="font-size:13px;font-weight:800;">${escapeHtml(b.abbr || b.name)}</span>
-            <span style="font-size:11px;opacity:0.92;">${sizeMetric === 'places' ? `${formatIntBr(val)} loc.` : `${formatIntBr(b.chapters)}c • ${formatIntBr(val)}v`}</span>
+            <span class="vs-xray-vrow-name">${escapeHtml(b.name)}</span>
+            <span class="vs-xray-vrow-track" aria-hidden="true">
+              <span class="vs-xray-vrow-fill" style="width:${pct.toFixed(1)}%;background:${escapeHtml(b.genreColor || '#2563eb')};"></span>
+            </span>
+            <span class="vs-xray-vrow-val">${escapeHtml(metricTxt)}</span>
           </button>
         `;
       }).join('')}
     </div>
     <div style="font-size:12.5px;color:var(--text-muted);margin-top:6px;">
-      Toque em qualquer livro da estante para abrir sua estrutura literária, divisões narrativas e atalhos.
+      Toque em qualquer livro para abrir sua arquitetura literária, divisões narrativas e atalhos.
     </div>
   `;
 }
@@ -249,7 +305,7 @@ export function buildXrayBookDetailHtml(bookObj) {
             ${escapeHtml(bookObj.name)} <span style="font-size:13px;font-weight:600;color:var(--text-muted);">(${escapeHtml(bookObj.testament)} • ${escapeHtml(bookObj.genreLabel || '')})</span>
           </div>
           <div style="font-size:13px;color:var(--text-muted);margin-top:3px;">
-            <strong>${formatIntBr(bookObj.chapters)}</strong> capítulo(s) • <strong>${formatIntBr(bookObj.verses)}</strong> versículo(s) • <strong>${formatIntBr(bookObj.placesCount || 0)}</strong> local(is) geográfico(s)
+            <strong>${formatIntBr(bookObj.chapters)}</strong> capítulo(s) • <strong>${formatIntBr(bookObj.verses)}</strong> versículo(s) • <strong>${formatIntBr(bookObj.chars || 0)}</strong> caracteres • <strong>${formatIntBr(bookObj.placesCount || 0)}</strong> local(is)
           </div>
         </div>
         <button type="button" class="vs-chip-btn" id="vs-xray-close-detail">&times;</button>
@@ -304,3 +360,5 @@ export function buildXrayBookDetailHtml(bookObj) {
     </section>
   `;
 }
+
+// FIM visual-studio-xray.js
