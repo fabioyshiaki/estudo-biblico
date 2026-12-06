@@ -42,6 +42,13 @@ const STATUS_MAP = {
   'Disputed': { id: 'disputed', label: 'Debatida', color: '#0284c7' }
 };
 
+const STATUS_SHORT_LABELS = {
+  fulfilled: 'Cumpridas',
+  partial: 'Parciais',
+  future: 'Futuras',
+  disputed: 'Debatidas'
+};
+
 const CATEGORY_MAP = {
   'Messianic': { label: 'Messiânica', color: '#2563eb' },
   'Judgment': { label: 'Juízo & Advertência', color: '#e11d48' },
@@ -231,7 +238,12 @@ function buildExtraDetailsHtml(p) {
   `;
 }
 
-export function renderPropheciesTab(containerEl, { onNavigateVerse = null } = {}) {
+export function renderPropheciesTab(containerEl, {
+  onNavigateVerse = null,
+  docked = false,
+  registerTopControls = null,
+  syncTopControls = null
+} = {}) {
   if (!containerEl) return () => {};
 
   let viewMode = 'C'; // 'C' = Individual | 'B' = Agrupado por Tema
@@ -244,10 +256,196 @@ export function renderPropheciesTab(containerEl, { onNavigateVerse = null } = {}
   let visibleLimit = 40;
   let activePreviewKey = '';
 
-  let loading = true;
-  let allData = [];
+  let loading = !cachedProphecies;
+  let allData = Array.isArray(cachedProphecies) ? cachedProphecies : [];
   let loadFailed = false;
+  let allCats = [];
+  let allBooks = [];
+  let allProphets = [];
   let destroyed = false;
+
+  function rebuildFilterFacets() {
+    allCats = Array.from(new Set(allData.map((p) => p.catLabel))).sort((a, b) => a.localeCompare(b));
+    allBooks = Array.from(new Set(allData.map((p) => p.bookId).filter((b) => b > 0))).sort((a, b) => a - b);
+    allProphets = Array.from(new Set(allData.map((p) => p.prophet))).sort((a, b) => a.localeCompare(b));
+  }
+
+  if (allData.length) {
+    rebuildFilterFacets();
+  }
+
+  function notifyTopControls(rebuildDropdown = true) {
+    if (docked && typeof syncTopControls === 'function') {
+      syncTopControls({ rebuildDropdown });
+    }
+  }
+
+  function hasActiveFilters() {
+    return Boolean(
+      activeTestament !== 'all' ||
+      activeStatus !== 'all' ||
+      activeCategory !== 'all' ||
+      activeBook > 0 ||
+      activeProphet !== 'all' ||
+      searchQuery.trim()
+    );
+  }
+
+  function resetFilters() {
+    activeTestament = 'all';
+    activeStatus = 'all';
+    activeCategory = 'all';
+    activeBook = 0;
+    activeProphet = 'all';
+    searchQuery = '';
+    activePreviewKey = '';
+    visibleLimit = 40;
+  }
+
+  function buildControlsHtml() {
+    if (loading) {
+      return '<section class="vs-card"><div class="vs-card-title">Explorador de Profecias</div><div style="font-size:13px;color:var(--text-muted);">Carregando base de profecias...</div></section>';
+    }
+    if (loadFailed || !allData.length) {
+      return '<section class="vs-card"><div class="vs-card-title">Base de Profecias indisponível</div><div style="font-size:13px;color:var(--text-muted);">Envie <code>www/data/prophecies.json</code> para ativar os filtros.</div></section>';
+    }
+
+    return `
+      <section class="vs-card">
+        <div class="vs-card-head">
+          <span class="vs-card-title">Explorador de Profecias (Base Payne)</span>
+          <div class="vs-seg-row">
+            <button type="button" class="vs-chip-btn${viewMode === 'C' ? ' is-active' : ''}" data-prop-mode="C">Modo C: Individuais</button>
+            <button type="button" class="vs-chip-btn${viewMode === 'B' ? ' is-active' : ''}" data-prop-mode="B">Modo B: Por Tema</button>
+          </div>
+        </div>
+
+        <div class="vs-seg-row">
+          <button type="button" class="vs-chip-btn${activeTestament === 'all' ? ' is-active' : ''}" data-prop-test="all">Todos</button>
+          <button type="button" class="vs-chip-btn${activeTestament === 'AT' ? ' is-active' : ''}" data-prop-test="AT">AT</button>
+          <button type="button" class="vs-chip-btn${activeTestament === 'NT' ? ' is-active' : ''}" data-prop-test="NT">NT</button>
+          <span style="opacity:0.3;">|</span>
+          <button type="button" class="vs-chip-btn${activeStatus === 'all' ? ' is-active' : ''}" data-prop-stat="all">Todos status</button>
+          <button type="button" class="vs-chip-btn${activeStatus === 'fulfilled' ? ' is-active' : ''}" data-prop-stat="fulfilled">Cumpridas</button>
+          <button type="button" class="vs-chip-btn${activeStatus === 'partial' ? ' is-active' : ''}" data-prop-stat="partial">Parciais</button>
+          <button type="button" class="vs-chip-btn${activeStatus === 'future' ? ' is-active' : ''}" data-prop-stat="future">Futuras</button>
+          <button type="button" class="vs-chip-btn${activeStatus === 'disputed' ? ' is-active' : ''}" data-prop-stat="disputed">Debatidas</button>
+        </div>
+
+        <div class="vs-controls-grid">
+          <select class="vs-select" id="vs-prop-cat" aria-label="Categoria">
+            <option value="all" ${activeCategory === 'all' ? 'selected' : ''}>Categoria: Todas (${allCats.length})</option>
+            ${allCats.map((c) => `<option value="${escapeHtml(c)}" ${activeCategory === c ? 'selected' : ''}>${escapeHtml(c)}</option>`).join('')}
+          </select>
+          <select class="vs-select" id="vs-prop-book" aria-label="Livro">
+            <option value="0" ${activeBook === 0 ? 'selected' : ''}>Livro: Todos (${allBooks.length})</option>
+            ${allBooks.map((b) => `<option value="${b}" ${activeBook === b ? 'selected' : ''}>${escapeHtml(getBookName(b))}</option>`).join('')}
+          </select>
+          <select class="vs-select" id="vs-prop-prophet" aria-label="Quem profetizou">
+            <option value="all" ${activeProphet === 'all' ? 'selected' : ''}>Profeta: Todos (${allProphets.length})</option>
+            ${allProphets.map((pr) => `<option value="${escapeHtml(pr)}" ${activeProphet === pr ? 'selected' : ''}>${escapeHtml(pr)}</option>`).join('')}
+          </select>
+        </div>
+
+        <div class="vs-controls-grid">
+          <input type="search" class="vs-select" id="vs-prop-search" value="${escapeHtml(searchQuery)}" placeholder="Buscar por referência, palavra-chave, tema ou código Payne..." autocomplete="off" />
+          ${hasActiveFilters() ? '<button type="button" class="vs-chip-btn" id="vs-prop-clear-flt">Limpar</button>' : ''}
+        </div>
+      </section>
+    `;
+  }
+
+  function bindControls(scopeRoot, { isDropdown = false } = {}) {
+    if (!scopeRoot) return;
+    scopeRoot.querySelectorAll('[data-prop-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        viewMode = btn.getAttribute('data-prop-mode') || 'C';
+        activePreviewKey = '';
+        visibleLimit = 40;
+        notifyTopControls(true);
+        render();
+      });
+    });
+    scopeRoot.querySelectorAll('[data-prop-test]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        activeTestament = btn.getAttribute('data-prop-test') || 'all';
+        activePreviewKey = '';
+        visibleLimit = 40;
+        notifyTopControls(true);
+        render();
+      });
+    });
+    scopeRoot.querySelectorAll('[data-prop-stat]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        activeStatus = btn.getAttribute('data-prop-stat') || 'all';
+        activePreviewKey = '';
+        visibleLimit = 40;
+        notifyTopControls(true);
+        render();
+      });
+    });
+    scopeRoot.querySelector('#vs-prop-cat')?.addEventListener('change', (ev) => {
+      activeCategory = ev.target.value || 'all';
+      activePreviewKey = '';
+      visibleLimit = 40;
+      notifyTopControls(true);
+      render();
+    });
+    scopeRoot.querySelector('#vs-prop-book')?.addEventListener('change', (ev) => {
+      activeBook = Number(ev.target.value) || 0;
+      activePreviewKey = '';
+      visibleLimit = 40;
+      notifyTopControls(true);
+      render();
+    });
+    scopeRoot.querySelector('#vs-prop-prophet')?.addEventListener('change', (ev) => {
+      activeProphet = ev.target.value || 'all';
+      activePreviewKey = '';
+      visibleLimit = 40;
+      notifyTopControls(true);
+      render();
+    });
+    scopeRoot.querySelector('#vs-prop-clear-flt')?.addEventListener('click', () => {
+      resetFilters();
+      notifyTopControls(true);
+      render();
+    });
+    scopeRoot.querySelector('#vs-prop-search')?.addEventListener('input', (ev) => {
+      searchQuery = ev.target.value || '';
+      activePreviewKey = '';
+      visibleLimit = 40;
+      if (isDropdown) {
+        notifyTopControls(false);
+        render();
+      } else {
+        render();
+        const inp = containerEl.querySelector('#vs-prop-search');
+        if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
+      }
+    });
+  }
+
+  if (docked && typeof registerTopControls === 'function') {
+    registerTopControls({
+      getLabel: () => {
+        if (loading) return 'Carregando base...';
+        if (loadFailed || !allData.length) return 'Base ausente';
+        const modeLbl = viewMode === 'B' ? 'Por Tema' : 'Individuais';
+        const parts = [];
+        if (activeTestament !== 'all') parts.push(activeTestament);
+        if (activeStatus !== 'all' && STATUS_SHORT_LABELS[activeStatus]) parts.push(STATUS_SHORT_LABELS[activeStatus]);
+        if (activeCategory !== 'all') parts.push(activeCategory);
+        if (activeBook > 0) parts.push(getBookShortAbbr(activeBook) || getBookName(activeBook));
+        if (activeProphet !== 'all') parts.push(activeProphet);
+        if (searchQuery.trim()) parts.push(`"${searchQuery.trim()}"`);
+        if (!parts.length) return `${modeLbl} (${formatIntBr(allData.length)})`;
+        return `${parts.slice(0, 2).join(' • ')}${parts.length > 2 ? ` +${parts.length - 2}` : ''} • ${modeLbl}`;
+      },
+      hasDot: () => Boolean(hasActiveFilters() || viewMode !== 'C'),
+      buildHtml: buildControlsHtml,
+      bind: (slotEl) => bindControls(slotEl, { isDropdown: true })
+    });
+  }
 
   function openInlineProphecyRef({ key, title, subtitle, refText, fallbackObj }) {
     const host = containerEl.querySelector('#vs-prop-inline-host');
@@ -355,10 +553,6 @@ export function renderPropheciesTab(containerEl, { onNavigateVerse = null } = {}
       return;
     }
 
-    const allCats = Array.from(new Set(allData.map((p) => p.catLabel))).sort((a, b) => a.localeCompare(b));
-    const allBooks = Array.from(new Set(allData.map((p) => p.bookId).filter((b) => b > 0))).sort((a, b) => a - b);
-    const allProphets = Array.from(new Set(allData.map((p) => p.prophet))).sort((a, b) => a.localeCompare(b));
-
     const qNorm = normalizeWordKey(searchQuery);
     const filtered = allData.filter((p) => {
       if (activeTestament !== 'all' && p.testament !== activeTestament) return false;
@@ -373,6 +567,10 @@ export function renderPropheciesTab(containerEl, { onNavigateVerse = null } = {}
     const cntFulfilled = filtered.filter((p) => p.statusId === 'fulfilled').length;
     const cntPartial = filtered.filter((p) => p.statusId === 'partial').length;
     const cntFuture = filtered.filter((p) => p.statusId === 'future').length;
+
+    const inlineHeaderRight = docked && hasActiveFilters()
+      ? '<button type="button" class="vs-chip-btn" id="vs-prop-clear-inline">Limpar filtro</button>'
+      : '<span style="color:var(--text-muted);">toque na referência para ler a passagem aqui</span>';
 
     let contentHtml = '';
     if (viewMode === 'B') {
@@ -401,7 +599,7 @@ export function renderPropheciesTab(containerEl, { onNavigateVerse = null } = {}
       contentHtml = `
         <div class="vs-card-head">
           <span class="vs-card-title">Modo B — ${formatIntBr(groups.length)} temas agrupados (${formatIntBr(filtered.length)} profecias)</span>
-          <span style="color:var(--text-muted);">toque na referência para ler aqui</span>
+          ${inlineHeaderRight}
         </div>
         <div style="display:flex;flex-direction:column;gap:9px;">
           ${shownGroups.map((g) => `
@@ -441,14 +639,14 @@ export function renderPropheciesTab(containerEl, { onNavigateVerse = null } = {}
             </details>
           `).join('') || '<div style="padding:16px;text-align:center;color:var(--text-muted);">Nenhum tema encontrado para estes filtros.</div>'}
         </div>
-        ${groups.length > visibleLimit ? `<button type="button" class="vs-chip-btn is-active" id="vs-prop-more" style="align-self:center;margin-top:6px;">Mostrar mais temas (+40)</button>` : ''}
+        ${groups.length > visibleLimit ? '<button type="button" class="vs-chip-btn is-active" id="vs-prop-more" style="align-self:center;margin-top:6px;">Mostrar mais temas (+40)</button>' : ''}
       `;
     } else {
       const shown = filtered.slice(0, visibleLimit);
       contentHtml = `
         <div class="vs-card-head">
           <span class="vs-card-title">Modo C — Exibindo ${formatIntBr(shown.length)} de ${formatIntBr(filtered.length)} profecia(s)</span>
-          <span style="color:var(--text-muted);">toque na referência para ler a passagem aqui</span>
+          ${inlineHeaderRight}
         </div>
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(275px,1fr));gap:9px;">
           ${shown.map((p) => buildSingleCardHtml(p)).join('') || '<div style="padding:16px;text-align:center;color:var(--text-muted);">Nenhuma profecia encontrada para estes filtros.</div>'}
@@ -465,46 +663,7 @@ export function renderPropheciesTab(containerEl, { onNavigateVerse = null } = {}
         <div class="vs-kpi-card"><span class="vs-kpi-label">Futuras</span><span class="vs-kpi-value" style="color:#7c3aed;">${formatIntBr(cntFuture)}</span></div>
       </div>
 
-      <section class="vs-card">
-        <div class="vs-card-head">
-          <span class="vs-card-title">Explorador Completo de Profecias (Base Payne)</span>
-          <div class="vs-seg-row">
-            <button type="button" class="vs-chip-btn${viewMode === 'C' ? ' is-active' : ''}" data-prop-mode="C">Modo C: Individuais</button>
-            <button type="button" class="vs-chip-btn${viewMode === 'B' ? ' is-active' : ''}" data-prop-mode="B">Modo B: Por Tema</button>
-          </div>
-        </div>
-
-        <div class="vs-seg-row">
-          <button type="button" class="vs-chip-btn${activeTestament === 'all' ? ' is-active' : ''}" data-prop-test="all">Todos</button>
-          <button type="button" class="vs-chip-btn${activeTestament === 'AT' ? ' is-active' : ''}" data-prop-test="AT">AT</button>
-          <button type="button" class="vs-chip-btn${activeTestament === 'NT' ? ' is-active' : ''}" data-prop-test="NT">NT</button>
-          <span style="opacity:0.3;">|</span>
-          <button type="button" class="vs-chip-btn${activeStatus === 'all' ? ' is-active' : ''}" data-prop-stat="all">Todos status</button>
-          <button type="button" class="vs-chip-btn${activeStatus === 'fulfilled' ? ' is-active' : ''}" data-prop-stat="fulfilled">Cumpridas</button>
-          <button type="button" class="vs-chip-btn${activeStatus === 'partial' ? ' is-active' : ''}" data-prop-stat="partial">Parciais</button>
-          <button type="button" class="vs-chip-btn${activeStatus === 'future' ? ' is-active' : ''}" data-prop-stat="future">Futuras</button>
-          <button type="button" class="vs-chip-btn${activeStatus === 'disputed' ? ' is-active' : ''}" data-prop-stat="disputed">Debatidas</button>
-        </div>
-
-        <div class="vs-controls-grid">
-          <select class="vs-select" id="vs-prop-cat" aria-label="Categoria">
-            <option value="all" ${activeCategory === 'all' ? 'selected' : ''}>Categoria: Todas (${allCats.length})</option>
-            ${allCats.map((c) => `<option value="${escapeHtml(c)}" ${activeCategory === c ? 'selected' : ''}>${escapeHtml(c)}</option>`).join('')}
-          </select>
-          <select class="vs-select" id="vs-prop-book" aria-label="Livro">
-            <option value="0" ${activeBook === 0 ? 'selected' : ''}>Livro: Todos (${allBooks.length})</option>
-            ${allBooks.map((b) => `<option value="${b}" ${activeBook === b ? 'selected' : ''}>${escapeHtml(getBookName(b))}</option>`).join('')}
-          </select>
-          <select class="vs-select" id="vs-prop-prophet" aria-label="Quem profetizou">
-            <option value="all" ${activeProphet === 'all' ? 'selected' : ''}>Profeta: Todos (${allProphets.length})</option>
-            ${allProphets.map((pr) => `<option value="${escapeHtml(pr)}" ${activeProphet === pr ? 'selected' : ''}>${escapeHtml(pr)}</option>`).join('')}
-          </select>
-        </div>
-
-        <div class="vs-controls-grid">
-          <input type="text" class="vs-select" id="vs-prop-search" value="${escapeHtml(searchQuery)}" placeholder="Buscar por referência, palavra-chave, tema ou código Payne..." />
-        </div>
-      </section>
+      ${docked ? '' : buildControlsHtml()}
 
       <div id="vs-prop-inline-host"></div>
 
@@ -516,26 +675,16 @@ export function renderPropheciesTab(containerEl, { onNavigateVerse = null } = {}
       </section>
     `;
 
-    containerEl.querySelectorAll('[data-prop-mode]').forEach((btn) => {
-      btn.addEventListener('click', () => { viewMode = btn.getAttribute('data-prop-mode') || 'C'; activePreviewKey = ''; visibleLimit = 40; render(); });
-    });
-    containerEl.querySelectorAll('[data-prop-test]').forEach((btn) => {
-      btn.addEventListener('click', () => { activeTestament = btn.getAttribute('data-prop-test') || 'all'; activePreviewKey = ''; visibleLimit = 40; render(); });
-    });
-    containerEl.querySelectorAll('[data-prop-stat]').forEach((btn) => {
-      btn.addEventListener('click', () => { activeStatus = btn.getAttribute('data-prop-stat') || 'all'; activePreviewKey = ''; visibleLimit = 40; render(); });
-    });
-    containerEl.querySelector('#vs-prop-cat')?.addEventListener('change', (ev) => { activeCategory = ev.target.value || 'all'; activePreviewKey = ''; visibleLimit = 40; render(); });
-    containerEl.querySelector('#vs-prop-book')?.addEventListener('change', (ev) => { activeBook = Number(ev.target.value) || 0; activePreviewKey = ''; visibleLimit = 40; render(); });
-    containerEl.querySelector('#vs-prop-prophet')?.addEventListener('change', (ev) => { activeProphet = ev.target.value || 'all'; activePreviewKey = ''; visibleLimit = 40; render(); });
-    containerEl.querySelector('#vs-prop-search')?.addEventListener('input', (ev) => {
-      searchQuery = ev.target.value || '';
-      activePreviewKey = '';
-      visibleLimit = 40;
-      render();
-      const inp = containerEl.querySelector('#vs-prop-search');
-      if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
-    });
+    if (!docked) {
+      bindControls(containerEl, { isDropdown: false });
+    } else {
+      containerEl.querySelector('#vs-prop-clear-inline')?.addEventListener('click', () => {
+        resetFilters();
+        notifyTopControls(true);
+        render();
+      });
+    }
+
     containerEl.querySelector('#vs-prop-more')?.addEventListener('click', () => {
       visibleLimit += viewMode === 'B' ? 40 : 50;
       render();
@@ -569,17 +718,24 @@ export function renderPropheciesTab(containerEl, { onNavigateVerse = null } = {}
   }
 
   render();
-  loadPropheciesDataset().then((res) => {
-    if (destroyed) return;
-    loading = false;
-    if (res && res.length) {
-      allData = res;
-      loadFailed = false;
-    } else {
-      loadFailed = true;
-    }
-    render();
-  });
+
+  if (loading) {
+    loadPropheciesDataset().then((res) => {
+      if (destroyed) return;
+      loading = false;
+      if (res && res.length) {
+        allData = res;
+        loadFailed = false;
+        rebuildFilterFacets();
+      } else {
+        loadFailed = true;
+      }
+      notifyTopControls(true);
+      render();
+    });
+  }
 
   return () => { destroyed = true; };
 }
+
+// FIM visual-studio-prophecies.js
