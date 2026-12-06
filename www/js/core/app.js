@@ -625,6 +625,10 @@ function openLibraryDialog({ restoreMemory = true } = {}) {
   openLibraryModal({
     docked: true,
     restoreMemory,
+    onNavigateBible: (parsed) => {
+      if (!parsed || !parsed.book) return;
+      navigateToBibleReference(parsed, { recordHistory: true });
+    },
     onToast: showToast
   });
 }
@@ -1802,6 +1806,7 @@ async function findBibleContainingBook(bookId, preferredModulePath = '') {
 }
 
 async function navigateToBibleReference({ book, chapter, verse, preferredModulePath = '' }, options = {}) {
+  const originWorkspace = currentWorkspace;
   saveCurrentReaderScroll();
   closeShellPopover();
   closeWordActionPopover();
@@ -1832,7 +1837,13 @@ async function navigateToBibleReference({ book, chapter, verse, preferredModuleP
 
   if (options.recordHistory !== false) {
     const activeMode = store.getActiveMode();
-    if (activeMode === 'dictionary') {
+    if (originWorkspace === 'library') {
+      jumpHistory.push({
+        mode: 'library',
+        label: 'Biblioteca'
+      });
+      if (jumpHistory.length > 25) jumpHistory.shift();
+    } else if (activeMode === 'dictionary') {
       const dState = getDictionaryViewState();
       const word = dState.currentEntry ? dState.currentEntry.word : '';
       jumpHistory.push({
@@ -1935,6 +1946,11 @@ async function goBackFromBibleJump() {
   const prev = jumpHistory.pop();
   syncJumpBackButton();
   if (!prev) return;
+
+  if (prev.mode === 'library') {
+    openLibraryDialog({ restoreMemory: true });
+    return;
+  }
 
   saveCurrentReaderScroll();
   closeAllDockedWorkspaces();
