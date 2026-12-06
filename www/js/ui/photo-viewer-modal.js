@@ -284,6 +284,7 @@ export function openPhotoViewerModal({
     initialPlace,
     initialPlateId: resolvedPlateId,
     initialQuery: resolvedQuery,
+    docked,
     onOpenMapPlace: (placePayload) => {
       if (typeof onOpenMapPlace === 'function') {
         cleanupAndClose();
@@ -482,13 +483,54 @@ export function openPhotoViewerModal({
 
     let hasCaption = false;
     let showCaptionNow = showCaption;
+    let aerialActions = null;
+    let multiImages = [];
+    let relatedSectionLabel = '';
+    let relatedItems = [];
+
     if (activeTab === 'aerial') {
       const nav = aerialCtrl.getNavInfo();
       hasCaption = Boolean(nav && nav.hasCaption);
       showCaptionNow = Boolean(nav && nav.showCaption);
+      aerialActions = typeof aerialCtrl.getToolbarState === 'function'
+        ? aerialCtrl.getToolbarState()
+        : null;
+      const relInfo = typeof aerialCtrl.getRelatedPlatesInfo === 'function'
+        ? aerialCtrl.getRelatedPlatesInfo()
+        : { sectionLabel: '', items: [] };
+      relatedSectionLabel = relInfo.sectionLabel || '';
+      relatedItems = Array.isArray(relInfo.items) ? relInfo.items : [];
     } else {
       hasCaption = Boolean(currentEntry && sanitizeCaptionHtml(currentEntry.content));
       showCaptionNow = showCaption;
+
+      if (currentEntry && Array.isArray(currentEntry.images) && currentEntry.images.length > 1) {
+        const safeIdx = Math.max(0, Math.min(activeImageIdx, currentEntry.images.length - 1));
+        multiImages = currentEntry.images.map((im, idx) => ({
+          index: idx,
+          label: im.fileName || `Foto ${idx + 1}`,
+          isActive: idx === safeIdx
+        }));
+      }
+
+      if (recommendedPhotos.length > 0) {
+        relatedSectionLabel = (initialPlace && initialPlace.name)
+          ? `Fotos de ${initialPlace.name}`
+          : (markerInfo && markerInfo.book)
+            ? `Fotos (${formatReference(markerInfo.book, markerInfo.chapter, markerInfo.verse)})`
+            : 'Fotos relacionadas';
+
+        relatedItems = recommendedPhotos.map((item, idx) => ({
+          index: idx,
+          label: item.title,
+          tooltip: item.moduleTitle ? `${item.title} (${item.moduleTitle})` : item.title,
+          isActive: Boolean(
+            currentEntry &&
+            currentEntry.modulePath === item.modulePath &&
+            Number(currentEntry.rowid) === Number(item.rowid)
+          )
+        }));
+      }
     }
 
     openPhotoSecondaryDropdown({
@@ -500,6 +542,10 @@ export function openPhotoViewerModal({
       folderHint: shortFolderHint(dirPath),
       hasCaption,
       showCaption: showCaptionNow,
+      aerialActions,
+      multiImages,
+      relatedSectionLabel,
+      relatedItems,
       onSelectTab: (nextTab) => {
         switchSourceTab(nextTab, { byUser: true });
       },
@@ -515,6 +561,49 @@ export function openPhotoViewerModal({
           renderMainArea();
         }
       },
+      onToggleAerialVariant: () => {
+        if (typeof aerialCtrl.toggleVariant === 'function') {
+          aerialCtrl.toggleVariant();
+        }
+      },
+      onSaveAerialOffline: () => {
+        if (typeof aerialCtrl.saveCurrentOffline === 'function') {
+          aerialCtrl.saveCurrentOffline();
+        }
+      },
+      onRemoveAerialOffline: () => {
+        if (typeof aerialCtrl.removeCurrentOffline === 'function') {
+          aerialCtrl.removeCurrentOffline();
+        }
+      },
+      onOpenAerialInMap: () => {
+        if (typeof aerialCtrl.openCurrentInMap === 'function') {
+          aerialCtrl.openCurrentInMap();
+        }
+      },
+      onSelectMultiImage: (idx) => {
+        activeImageIdx = Number(idx) || 0;
+        resetTransform();
+        renderMainArea();
+        syncUnifiedTopbar();
+      },
+      onSelectRelatedItem: (idx) => {
+        if (activeTab === 'aerial') {
+          if (typeof aerialCtrl.selectRelatedPlateAt === 'function') {
+            aerialCtrl.selectRelatedPlateAt(idx);
+          }
+          return;
+        }
+        const item = recommendedPhotos[idx];
+        if (!item) return;
+        openDrawer = '';
+        loadPhotoEntry({
+          modulePath: item.modulePath,
+          id: item.id,
+          rowid: item.rowid,
+          title: item.title
+        });
+      },
       onToggleFolder: () => {
         openDrawer = openDrawer === 'folder' ? '' : 'folder';
         renderHeaderAndDrawers();
@@ -528,6 +617,14 @@ export function openPhotoViewerModal({
 
   function syncUnifiedTopbar() {
     if (!docked || isClosed) return;
+    const aerialToolbar = (activeTab === 'aerial' && typeof aerialCtrl.getToolbarState === 'function')
+      ? aerialCtrl.getToolbarState()
+      : null;
+    const hasDot = Boolean(
+      openDrawer ||
+      (aerialToolbar && aerialToolbar.activeVariant === 'original')
+    );
+
     setWorkspaceTopbarConfig('photos', {
       primaryLabel: 'Fotos',
       primaryTitle: 'Alternar entre Mapas e Fotos',
@@ -536,9 +633,9 @@ export function openPhotoViewerModal({
       onPrimaryClick: toggleAreaDropdown,
       showPrevNext: false,
       secondaryLabel: getSecondaryBoxLabel(),
-      secondaryTitle: 'Coleções Locais, Aéreas 1917–1925, Galeria, Legenda e Pasta',
+      secondaryTitle: 'Coleções Locais, Aéreas 1917–1925, Galeria, Opções, Relacionadas e Pasta',
       secondaryActive: activeTopMenu === 'secondary' || Boolean(openDrawer),
-      secondaryHasDot: Boolean(openDrawer),
+      secondaryHasDot: hasDot,
       onSecondaryClick: toggleSecondaryDropdown,
       extraButtons: []
     });
@@ -804,6 +901,14 @@ export function openPhotoViewerModal({
   function renderContextStrip() {
     const strip = document.getElementById('photo-context-strip');
     if (!strip) return;
+
+    // No modo encaixado, todas as fotos/aéreas relacionadas ficam dentro da 2ª caixa da barra superior
+    if (docked) {
+      strip.classList.add('hidden');
+      strip.innerHTML = '';
+      syncUnifiedTopbar();
+      return;
+    }
 
     if (activeTab === 'aerial') {
       aerialCtrl.renderContextStrip(strip);
@@ -1339,7 +1444,8 @@ export function openPhotoViewerModal({
     const activeImg = images[safeIdx];
     const captionHtml = sanitizeCaptionHtml(currentEntry.content);
 
-    const multiBarHtml = images.length > 1
+    // No modo encaixado, o seletor de múltiplas imagens fica na 2ª caixa da barra superior
+    const multiBarHtml = (!docked && images.length > 1)
       ? (
         '<div class="photo-multi-bar">' +
           images.map((im, idx) => (
