@@ -15,7 +15,7 @@ export const VS_TOOLS = Object.freeze([
   { id: 'atlas', label: 'Atlas', hint: 'Estatísticas e distâncias' },
   { id: 'arcs', label: 'Arcos', hint: 'Referências cruzadas' },
   { id: 'compare', label: 'Comparar', hint: 'Assinatura lexical TF-IDF' },
-  { id: 'xray', label: 'Biblioteca', hint: 'Raio-X dos 66 livros' },
+  { id: 'xray', label: 'Literário', hint: 'Estante proporcional e divisões' },
   { id: 'cooc', label: 'Conexões', hint: 'Rede semântica e Strong' },
   { id: 'numq', label: 'Números & Perguntas', hint: 'Numerais e retórica' },
   { id: 'harmony', label: 'Harmonia', hint: 'Sinótica dos Evangelhos' },
