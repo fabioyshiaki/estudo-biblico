@@ -4,6 +4,16 @@ import { createMapRoutesController } from './map-routes-panel.js';
 import { createMapToolsController } from './map-tools-overlay.js';
 import { renderLocationInfoCard } from './map-place-card.js';
 import { renderUiIcon } from './ui-icons.js';
+import {
+  ensureRichMapPlaceStyles,
+  closeMapPhotosDropdown,
+  openMapPhotosAreaDropdown,
+  openMapSecondaryDropdown
+} from './map-photos-topbar.js';
+import {
+  setWorkspaceTopbarConfig,
+  clearWorkspaceTopbarOwner
+} from '../core/workspace-topbar-bridge.js';
 import { eventBus, EVENTS } from '../core/events.js';
 import { formatReference, getBookName } from '../core/canon.js';
 import { appLogger } from '../core/logger.js';
@@ -113,407 +123,11 @@ function formatCoord(lat, lng) {
   return `${Math.abs(la).toFixed(4)}°${ns}, ${Math.abs(ln).toFixed(4)}°${ew}`;
 }
 
-function ensureRichMapPlaceStyles() {
-  if (typeof document === 'undefined') return;
-  if (document.getElementById('map-rich-place-styles')) return;
-
-  const style = document.createElement('style');
-  style.id = 'map-rich-place-styles';
-  style.textContent = `
-    .map-hdr-ic {
-      display: inline-flex;
-      align-items: center;
-      gap: 5px;
-    }
-    .map-info-card {
-      max-height: min(64vh, 500px);
-      overflow-y: auto;
-      -webkit-overflow-scrolling: touch;
-    }
-    .map-layers-popover {
-      max-height: calc(100% - 76px);
-      overflow-y: auto;
-      -webkit-overflow-scrolling: touch;
-    }
-    .map-water-sublist {
-      display: flex;
-      flex-direction: column;
-      gap: 2px;
-      margin: 2px 0 4px 10px;
-      padding-left: 8px;
-      border-left: 2px solid rgba(39, 76, 119, 0.28);
-    }
-    .map-layer-subopt {
-      font-size: 12px !important;
-      padding: 5px 8px !important;
-      min-height: 28px !important;
-    }
-    .map-water-dot {
-      display: inline-block;
-      width: 8px;
-      height: 8px;
-      border-radius: 50%;
-      flex-shrink: 0;
-    }
-    .map-float-right {
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
-    .map-float-single.is-active {
-      background: var(--accent, #274c77) !important;
-      color: var(--accent-text, #ffffff) !important;
-      border-color: var(--accent, #274c77) !important;
-    }
-    .map-drawer .map-drawer-row {
-      flex-shrink: 0;
-    }
-    .map-drawer .map-index-list {
-      min-height: 0;
-    }
-    .map-type-filter-bar {
-      display: flex;
-      align-items: center;
-      flex-wrap: nowrap;
-      flex-shrink: 0;
-      gap: 6px;
-      min-height: 40px;
-      overflow-x: auto;
-      overflow-y: hidden;
-      padding: 4px 2px 4px;
-      box-sizing: border-box;
-      -webkit-overflow-scrolling: touch;
-      scrollbar-width: none;
-    }
-    .map-type-filter-bar::-webkit-scrollbar {
-      display: none;
-    }
-    .map-type-chip {
-      display: inline-flex;
-      align-items: center;
-      flex-shrink: 0;
-      gap: 4px;
-      min-height: 30px;
-      padding: 5px 11px;
-      border-radius: 8px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
-      background: var(--bg-surface, #fbf9f4);
-      color: var(--text-main, #1f2328);
-      font-size: 12.5px;
-      font-weight: 600;
-      line-height: 1.2;
-      box-sizing: border-box;
-      white-space: nowrap;
-      cursor: pointer;
-    }
-    .map-type-chip.is-active {
-      border-color: var(--accent, #274c77);
-      background: var(--accent, #274c77);
-      color: var(--accent-text, #ffffff);
-    }
-    .map-alpha-bar {
-      display: flex;
-      align-items: center;
-      flex-wrap: nowrap;
-      flex-shrink: 0;
-      gap: 4px;
-      min-height: 34px;
-      overflow-x: auto;
-      overflow-y: hidden;
-      padding: 2px 2px 4px;
-      box-sizing: border-box;
-      -webkit-overflow-scrolling: touch;
-      scrollbar-width: none;
-    }
-    .map-alpha-bar::-webkit-scrollbar {
-      display: none;
-    }
-    .map-alpha-chip {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      flex-shrink: 0;
-      min-width: 26px;
-      min-height: 26px;
-      padding: 2px 7px;
-      border-radius: 7px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
-      background: var(--bg-surface, #fbf9f4);
-      color: var(--text-main, #1f2328);
-      font-size: 11.5px;
-      font-weight: 700;
-      line-height: 1;
-      white-space: nowrap;
-      cursor: pointer;
-    }
-    .map-alpha-chip.is-active {
-      border-color: var(--accent, #274c77);
-      background: var(--accent, #274c77);
-      color: var(--accent-text, #ffffff);
-    }
-    .map-scope-select {
-      height: 28px;
-      max-width: 190px;
-      padding: 0 8px;
-      border-radius: 8px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.16));
-      background: var(--bg-surface, #fbf9f4);
-      color: var(--text-main, #1f2328);
-      font-size: 12px;
-      font-weight: 600;
-      flex-shrink: 0;
-    }
-    .map-place-title-row {
-      display: flex;
-      align-items: baseline;
-      gap: 6px;
-      flex-wrap: wrap;
-      min-width: 0;
-    }
-    .map-place-en {
-      font-size: 12px;
-      font-weight: 500;
-      color: var(--text-muted, #5d646d);
-    }
-    .map-place-badges {
-      display: flex;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 5px;
-      margin: 6px 0;
-    }
-    .map-ft-badge {
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-      padding: 2px 8px;
-      border-radius: 7px;
-      font-size: 11.5px;
-      font-weight: 600;
-      border: 1px solid rgba(39, 76, 119, 0.25);
-      background: var(--accent-soft, rgba(39, 76, 119, 0.1));
-      color: var(--accent, #274c77);
-    }
-    .map-prec-badge {
-      display: inline-flex;
-      align-items: center;
-      padding: 2px 8px;
-      border-radius: 7px;
-      font-size: 11px;
-      font-weight: 600;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
-      background: var(--bg-subtle, #ebe5d8);
-      color: var(--text-main, #1f2328);
-    }
-    .map-coord-row {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      flex-wrap: wrap;
-      margin-top: 6px;
-      padding: 6px 8px;
-      border-radius: 8px;
-      background: var(--bg-subtle, rgba(0, 0, 0, 0.04));
-      font-size: 12px;
-      color: var(--text-muted, #5d646d);
-    }
-    .map-mini-action {
-      padding: 3px 8px;
-      border-radius: 6px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.16));
-      background: var(--bg-surface, #fbf9f4);
-      color: var(--text-main, #1f2328);
-      font-size: 11.5px;
-      font-weight: 600;
-      cursor: pointer;
-    }
-    .map-mini-action:active {
-      opacity: 0.78;
-    }
-    .map-place-section {
-      margin-top: 10px;
-      padding-top: 8px;
-      border-top: 1px solid var(--border, rgba(31, 35, 40, 0.1));
-      display: flex;
-      flex-direction: column;
-      gap: 5px;
-    }
-    .map-place-sec-label {
-      font-size: 10.5px;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
-      color: var(--text-muted, #5d646d);
-    }
-    .map-aliases-text {
-      font-size: 12px;
-      line-height: 1.4;
-      color: var(--text-main, #1f2328);
-    }
-    .map-variant-chip {
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-      padding: 2px 7px;
-      border-radius: 6px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.12));
-      background: var(--bg-subtle, rgba(0, 0, 0, 0.03));
-      font-size: 11.5px;
-      color: var(--text-main, #1f2328);
-    }
-    .map-variant-meta {
-      font-size: 10px;
-      color: var(--text-muted, #5d646d);
-    }
-    .map-journey-chip {
-      display: inline-flex;
-      align-items: center;
-      gap: 5px;
-      padding: 4px 9px;
-      border-radius: 8px;
-      border: 1px solid var(--mj-color, var(--accent, #274c77));
-      background: var(--bg-surface, #fbf9f4);
-      color: var(--mj-color, var(--accent, #274c77));
-      font-size: 12px;
-      font-weight: 700;
-      cursor: pointer;
-    }
-    .map-journey-chip:active {
-      opacity: 0.8;
-    }
-    .map-hier-trail {
-      display: flex;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 4px;
-      font-size: 12px;
-    }
-    .map-hier-sep {
-      color: var(--text-muted, #5d646d);
-      font-weight: 700;
-    }
-    .map-hier-current {
-      font-weight: 700;
-      color: var(--text-main, #1f2328);
-    }
-    .map-chips-wrap {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 5px;
-    }
-    .map-place-rel-chip {
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-      padding: 3px 8px;
-      border-radius: 7px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
-      background: var(--bg-surface, #fbf9f4);
-      color: var(--accent, #274c77);
-      font-size: 12px;
-      font-weight: 600;
-      cursor: pointer;
-    }
-    .map-place-rel-chip:active {
-      transform: scale(0.97);
-    }
-    .map-ext-link {
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-      padding: 4px 9px;
-      border-radius: 7px;
-      border: 1px solid rgba(39, 76, 119, 0.25);
-      background: var(--accent-soft, rgba(39, 76, 119, 0.08));
-      color: var(--accent, #274c77);
-      font-size: 11.5px;
-      font-weight: 600;
-      text-decoration: none;
-    }
-    .map-linked-list {
-      display: flex;
-      flex-direction: column;
-      gap: 5px;
-    }
-    .map-linked-event {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      width: 100%;
-      padding: 6px 8px;
-      border-radius: 8px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.12));
-      background: var(--bg-surface, #fbf9f4);
-      color: var(--text-main, #1f2328);
-      text-align: left;
-      cursor: pointer;
-    }
-    .map-linked-event:active {
-      opacity: 0.8;
-    }
-    .map-linked-ev-left {
-      display: flex;
-      align-items: flex-start;
-      gap: 7px;
-      min-width: 0;
-      flex: 1;
-    }
-    .map-linked-ev-dot {
-      width: 8px;
-      height: 8px;
-      border-radius: 50%;
-      margin-top: 5px;
-      flex-shrink: 0;
-    }
-    .map-linked-ev-text {
-      display: flex;
-      flex-direction: column;
-      gap: 1px;
-      min-width: 0;
-    }
-    .map-linked-ev-title {
-      font-size: 12.5px;
-      font-weight: 600;
-      line-height: 1.3;
-    }
-    .map-linked-ev-meta {
-      font-size: 11px;
-      color: var(--text-muted, #5d646d);
-    }
-    .map-person-chip {
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-      padding: 4px 8px;
-      border-radius: 8px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
-      background: var(--bg-surface, #fbf9f4);
-      color: var(--text-main, #1f2328);
-      font-size: 12px;
-      font-weight: 600;
-      cursor: pointer;
-    }
-    .map-person-chip--born {
-      border-color: rgba(31, 122, 90, 0.34);
-      background: rgba(31, 122, 90, 0.08);
-    }
-    .map-person-chip--died {
-      border-color: rgba(161, 41, 34, 0.32);
-      background: rgba(161, 41, 34, 0.07);
-    }
-    .map-person-chip-sub {
-      font-size: 10.5px;
-      font-weight: 400;
-      color: var(--text-muted, #5d646d);
-    }
-    .map-place-loading {
-      font-size: 12px;
-      color: var(--text-muted, #5d646d);
-    }
-  `;
-  document.head.appendChild(style);
+function shortFolderHint(path) {
+  const clean = String(path || '').trim().replace(/[\\/]+$/, '');
+  if (!clean) return '';
+  const parts = clean.split(/[\\/]/).filter(Boolean);
+  return parts.length ? parts[parts.length - 1] : clean;
 }
 
 function ensureLeafletLoaded(timeoutMs = 4500) {
@@ -676,7 +290,6 @@ export function openMapViewerModal({
   let activePins = verseBasePins.slice();
   let focusedPin = enrichedInitial || activePins[0] || defaultJerusalem;
 
-  // Escopo de visualização de pinos: 'verse' | 'chapter' | 'book'
   let pinScopeMode = (savedMem && ['verse', 'chapter', 'book'].includes(savedMem.pinScopeMode))
     ? savedMem.pinScopeMode
     : 'verse';
@@ -684,6 +297,7 @@ export function openMapViewerModal({
   let scopeChapter = (markerInfo && Number(markerInfo.chapter)) || (savedMem && Number(savedMem.scopeChapter)) || 1;
 
   let openDrawer = initialDrawer || ''; // '' | 'routes' | 'places' | 'maps' | 'folder'
+  let activeTopMenu = ''; // '' | 'area' | 'secondary'
   let showLayersPopover = false;
   let infoCardMode = initialPlace && !initialRouteId ? 'location' : ''; // '' | 'map' | 'location'
   let viewMode = (savedMem && savedMem.viewMode === 'image') ? 'image' : 'geo'; // 'geo' | 'image'
@@ -725,6 +339,16 @@ export function openMapViewerModal({
 
   let isClosed = false;
   let keyHandler = null;
+
+  function getTopMenuHost() {
+    return document.getElementById('map-top-menu-host');
+  }
+
+  function closeTopDropdowns() {
+    activeTopMenu = '';
+    closeMapPhotosDropdown(getTopMenuHost());
+    syncUnifiedTopbar();
+  }
 
   function persistMapState(extra = {}) {
     let lat = savedLat;
@@ -810,6 +434,112 @@ export function openMapViewerModal({
     }
   });
 
+  function getActiveRoutesBadgeCount() {
+    const rSum = routesCtrl.getActiveSummary();
+    return rSum.activeJourneyCount +
+      (rSum.activeEpochId ? 1 : 0) +
+      (rSum.showRefugeCities ? 1 : 0) +
+      (rSum.showRoads ? 1 : 0) +
+      rSum.customCount;
+  }
+
+  function getSecondaryBoxLabel() {
+    const cleanOverlay = currentOverlayEntry ? stripHtmlToPlainText(currentOverlayEntry.title) : '';
+    if (openDrawer === 'routes') return 'Rotas (Aberto)';
+    if (openDrawer === 'places') return 'Locais (Aberto)';
+    if (openDrawer === 'maps') return 'Mapas (Aberto)';
+    if (openDrawer === 'folder') return 'Configurações • Pasta';
+    if (cleanOverlay) return cleanOverlay;
+    const badgeCount = getActiveRoutesBadgeCount();
+    if (badgeCount > 0) return `Rotas (${badgeCount}) • Locais • Mapas`;
+    return 'Rotas • Locais • Mapas';
+  }
+
+  function toggleAreaDropdown() {
+    if (activeTopMenu === 'area') {
+      closeTopDropdowns();
+      return;
+    }
+    closeTopDropdowns();
+    activeTopMenu = 'area';
+    syncUnifiedTopbar();
+
+    const totalPhotosHere = focusedPlacePhotoCount + focusedPlaceAerialCount;
+    openMapPhotosAreaDropdown({
+      hostEl: getTopMenuHost(),
+      activeArea: 'maps',
+      mapHint: (focusedPin && focusedPin.name) ? focusedPin.name : 'Atlas',
+      photoHint: totalPhotosHere > 0 ? `${totalPhotosHere} foto(s)` : 'Fotos e Aéreas',
+      onSelectArea: (nextArea) => {
+        if (nextArea === 'photos') {
+          openPhotosForFocusedPin();
+        }
+      },
+      onClose: () => {
+        activeTopMenu = '';
+        syncUnifiedTopbar();
+      }
+    });
+  }
+
+  function toggleSecondaryDropdown() {
+    if (activeTopMenu === 'secondary') {
+      closeTopDropdowns();
+      return;
+    }
+    closeTopDropdowns();
+    activeTopMenu = 'secondary';
+    syncUnifiedTopbar();
+
+    const badgeCount = getActiveRoutesBadgeCount();
+    const cleanOverlay = currentOverlayEntry ? stripHtmlToPlainText(currentOverlayEntry.title) : '';
+
+    openMapSecondaryDropdown({
+      hostEl: getTopMenuHost(),
+      openDrawer,
+      routesBadge: badgeCount > 0 ? `${badgeCount} ativa(s)` : 'Rotas e Épocas',
+      placesCount: allPlaces.length,
+      mapsCount: modules.length,
+      overlayTitle: cleanOverlay,
+      folderHint: shortFolderHint(dirPath),
+      layersOpen: showLayersPopover,
+      onToggleDrawer: (target) => {
+        showLayersPopover = false;
+        openDrawer = openDrawer === target ? '' : target;
+        renderDrawersAndResize();
+      },
+      onToggleLayers: () => {
+        openDrawer = '';
+        showLayersPopover = !showLayersPopover;
+        renderDrawersAndResize();
+      },
+      onClearOverlay: currentOverlayEntry ? () => clearOverlay() : null,
+      onClose: () => {
+        activeTopMenu = '';
+        syncUnifiedTopbar();
+      }
+    });
+  }
+
+  function syncUnifiedTopbar() {
+    if (!docked || isClosed) return;
+    const badgeCount = getActiveRoutesBadgeCount();
+    setWorkspaceTopbarConfig('maps', {
+      primaryLabel: 'Mapas',
+      primaryTitle: 'Alternar entre Mapas e Fotos',
+      primaryHasCaret: true,
+      primaryActive: activeTopMenu === 'area',
+      onPrimaryClick: toggleAreaDropdown,
+      showPrevNext: false,
+      secondaryLabel: getSecondaryBoxLabel(),
+      secondaryTitle: 'Rotas, Locais, Mapas e Configurações de Pasta',
+      secondaryActive: activeTopMenu === 'secondary' || Boolean(openDrawer),
+      secondaryHasDot: Boolean(openDrawer || showLayersPopover || currentOverlayEntry || badgeCount > 0),
+      onSecondaryClick: toggleSecondaryDropdown,
+      extraButtons: []
+    });
+  }
+
   function syncRulerButtonState() {
     const rulerBtn = document.getElementById('map-ruler-btn');
     if (rulerBtn) {
@@ -821,6 +551,8 @@ export function openMapViewerModal({
     if (isClosed) return;
     persistMapState();
     isClosed = true;
+    closeMapPhotosDropdown(getTopMenuHost());
+    if (docked) clearWorkspaceTopbarOwner('maps');
     routesCtrl.destroy();
     toolsCtrl.destroy();
     if (keyHandler) {
@@ -1123,7 +855,9 @@ export function openMapViewerModal({
 
   keyHandler = (ev) => {
     if (ev.key === 'Escape') {
-      if (toolsCtrl.isRulerActive()) {
+      if (activeTopMenu) {
+        closeTopDropdowns();
+      } else if (toolsCtrl.isRulerActive()) {
         toolsCtrl.setRulerActive(false);
       } else if (infoCardMode) {
         infoCardMode = '';
@@ -1147,8 +881,8 @@ export function openMapViewerModal({
 
   function renderShell() {
     root.innerHTML = `
-      <div class="map-viewer-backdrop" id="map-viewer-backdrop" role="dialog" aria-modal="${docked ? 'false' : 'true'}" aria-label="Mapas e Atlas Bíblico" data-bref-skip="1">
-        <header class="map-viewer-header">
+      <div class="map-viewer-backdrop" id="map-viewer-backdrop" role="dialog" aria-modal="${docked ? 'false' : 'true'}" aria-label="Mapas e Fotos" data-bref-skip="1">
+        <header class="map-viewer-header${docked ? ' hidden' : ''}">
           <button type="button" class="map-hdr-btn" id="map-btn-close" aria-label="Voltar para a Bíblia" title="Voltar">
             ${renderUiIcon('chevronLeft', { size: 20 })}
           </button>
@@ -1243,17 +977,20 @@ export function openMapViewerModal({
         </main>
 
         <footer class="map-bottom-bar" id="map-bottom-bar">
-          <button type="button" class="map-bottom-back" id="map-bottom-back" aria-label="Voltar" title="Voltar">
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <line x1="19" y1="12" x2="5" y2="12"></line>
-              <polyline points="12 19 5 12 12 5"></polyline>
-            </svg>
-          </button>
+          ${!docked ? `
+            <button type="button" class="map-bottom-back" id="map-bottom-back" aria-label="Voltar" title="Voltar">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="19" y1="12" x2="5" y2="12"></line>
+                <polyline points="12 19 5 12 12 5"></polyline>
+              </svg>
+            </button>
+          ` : ''}
 
           <div class="map-attrib-text" id="map-attrib-text">OpenStreetMap</div>
 
           <button type="button" class="map-ctrl-btn hidden" id="map-mode-toggle" title="Alternar entre Mapa Interativo e Imagem Pura">Imagem</button>
         </footer>
+        <div id="map-top-menu-host" data-bref-skip="1" data-ai-no-translate="1"></div>
       </div>
     `;
 
@@ -1290,6 +1027,7 @@ export function openMapViewerModal({
     });
 
     document.getElementById('map-layers-btn')?.addEventListener('click', () => {
+      closeTopDropdowns();
       showLayersPopover = !showLayersPopover;
       renderLayersPopover();
     });
@@ -1299,6 +1037,7 @@ export function openMapViewerModal({
         eventBus.emit(EVENTS.TOAST, 'Volte para o modo Mapa para usar a Régua Bíblica.');
         return;
       }
+      closeTopDropdowns();
       showLayersPopover = false;
       renderLayersPopover();
       if (!toolsCtrl.isRulerActive() && infoCardMode) {
@@ -1395,6 +1134,7 @@ export function openMapViewerModal({
     const dirBtn = document.getElementById('map-btn-folder');
     const cleanOverlayTitle = currentOverlayEntry ? stripHtmlToPlainText(currentOverlayEntry.title) : '';
     const rSum = routesCtrl.getActiveSummary();
+    const activeBadgeCount = getActiveRoutesBadgeCount();
 
     if (titleEl) {
       if (pinScopeMode === 'book') {
@@ -1438,11 +1178,6 @@ export function openMapViewerModal({
       photosBtn.innerHTML = `${renderUiIcon('photos', { size: 15 })}<span>${totalPhotosHere > 0 ? `Fotos (${totalPhotosHere})` : 'Fotos'}</span>`;
     }
     if (routesBtn) {
-      const activeBadgeCount = rSum.activeJourneyCount +
-        (rSum.activeEpochId ? 1 : 0) +
-        (rSum.showRefugeCities ? 1 : 0) +
-        (rSum.showRoads ? 1 : 0) +
-        rSum.customCount;
       routesBtn.innerHTML = `${renderUiIcon('maps', { size: 15 })}<span>${activeBadgeCount > 0 ? `Rotas (${activeBadgeCount})` : 'Rotas'}</span>`;
       routesBtn.classList.toggle('is-active', openDrawer === 'routes');
     }
@@ -1450,6 +1185,7 @@ export function openMapViewerModal({
     if (idxBtn) idxBtn.classList.toggle('is-active', openDrawer === 'maps');
     if (dirBtn) dirBtn.classList.toggle('is-active', openDrawer === 'folder');
     syncRulerButtonState();
+    syncUnifiedTopbar();
   }
 
   function renderVerseStrip() {
@@ -1598,7 +1334,7 @@ export function openMapViewerModal({
 
     if (openDrawer === 'folder') {
       drawer.innerHTML = `
-        <div class="map-verse-tag">Pasta dos módulos visuais (mapas e fotos são separados automaticamente):</div>
+        <div class="map-verse-tag">Configurações de Mapas — Pasta dos módulos visuais (mapas e fotos são separados automaticamente):</div>
         <div class="map-path-box">${escapeHtml(dirPath || 'Nenhuma pasta configurada')}</div>
         <div class="map-drawer-row">
           <button type="button" class="primary-btn" id="map-pick-dir-btn">Escolher pasta (Android)</button>
@@ -1941,6 +1677,7 @@ export function openMapViewerModal({
     const pop = document.getElementById('map-layers-popover');
     const btn = document.getElementById('map-layers-btn');
     if (btn) btn.classList.toggle('is-active', showLayersPopover);
+    syncUnifiedTopbar();
     if (!pop) return;
 
     if (!showLayersPopover) {
@@ -2432,7 +2169,7 @@ export function openMapViewerModal({
     if (!rawStage) return;
     const img = currentOverlayEntry && currentOverlayEntry.images && currentOverlayEntry.images[0];
     if (!img || !img.url) {
-      rawStage.innerHTML = '<div style="padding:20px;text-align:center;font-size:15px;color:var(--text-muted);">Selecione um mapa no botão <strong>Mapas</strong>.</div>';
+      rawStage.innerHTML = '<div style="padding:20px;text-align:center;font-size:15px;color:var(--text-muted);">Selecione um mapa na segunda caixa da barra superior (<strong>Mapas</strong>).</div>';
       return;
     }
     const cleanTitle = stripHtmlToPlainText(currentOverlayEntry.title) || 'Mapa';
@@ -2601,6 +2338,10 @@ export function openMapViewerModal({
     });
 
     leafletMap.on('click', (ev) => {
+      if (activeTopMenu) {
+        closeTopDropdowns();
+        return;
+      }
       if (toolsCtrl.handleMapClick(ev && ev.latlng)) {
         return;
       }
@@ -2803,3 +2544,5 @@ export function openMapViewerModal({
     eventBus.emit(EVENTS.TOAST, err && err.message ? err.message : 'Erro ao inicializar mapas.');
   });
 }
+
+// FIM map-viewer-modal.js
