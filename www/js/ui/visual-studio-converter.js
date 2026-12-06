@@ -158,14 +158,101 @@ function ensureConverterStyles() {
   document.head.appendChild(style);
 }
 
-export function renderConverterTab(containerEl, { onNavigateVerse = null } = {}) {
-  if (!containerEl) return;
+export function renderConverterTab(containerEl, {
+  onNavigateVerse = null,
+  docked = false,
+  registerTopControls = null,
+  syncTopControls = null
+} = {}) {
+  if (!containerEl) return () => {};
   ensureConverterStyles();
 
   let activeCat = 'length';
   let activeUnitId = 'cubit';
   let inputQty = 1;
   let activeRefKey = '';
+  let destroyed = false;
+
+  function notifyTopControls(rebuildDropdown = true) {
+    if (docked && typeof syncTopControls === 'function') {
+      syncTopControls({ rebuildDropdown });
+    }
+  }
+
+  function getActiveCatAndUnit() {
+    const isTime = activeCat === 'time';
+    const cat = CONVERTER_DATA[activeCat] || CONVERTER_DATA.length;
+    const unit = !isTime ? (cat.units.find((u) => u.id === activeUnitId) || cat.units[0]) : null;
+    return { isTime, cat, unit };
+  }
+
+  function buildCategoryChipsHtml() {
+    const isTime = activeCat === 'time';
+    return `
+      <div class="vs-seg-row">
+        ${Object.entries(CONVERTER_DATA).map(([key, c]) => `
+          <button type="button" class="vs-chip-btn${activeCat === key ? ' is-active' : ''}" data-conv-cat="${key}">
+            ${escapeHtml(c.label)}
+          </button>
+        `).join('')}
+        <button type="button" class="vs-chip-btn${isTime ? ' is-active' : ''}" data-conv-cat="time">Horários &amp; Vigílias</button>
+      </div>
+    `;
+  }
+
+  function buildTopControlsHtml() {
+    const { isTime, cat, unit } = getActiveCatAndUnit();
+    return `
+      <section class="vs-card">
+        <div class="vs-card-title">Categoria de Medidas Bíblicas</div>
+        ${buildCategoryChipsHtml()}
+        ${!isTime && unit ? `
+          <div class="vs-card-title" style="margin-top:6px;">Unidade na Calculadora</div>
+          <div class="vs-controls-grid">
+            <select class="vs-select" id="vs-conv-top-unit" aria-label="Unidade bíblica">
+              ${cat.units.map((u) => `<option value="${u.id}" ${u.id === unit.id ? 'selected' : ''}>${escapeHtml(u.name)} (${escapeHtml(u.modern)})</option>`).join('')}
+            </select>
+          </div>
+        ` : ''}
+      </section>
+    `;
+  }
+
+  function bindTopControls(scopeRoot) {
+    if (!scopeRoot) return;
+    scopeRoot.querySelectorAll('[data-conv-cat]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        activeCat = btn.getAttribute('data-conv-cat') || 'length';
+        activeRefKey = '';
+        if (activeCat !== 'time') {
+          activeUnitId = CONVERTER_DATA[activeCat].units[0].id;
+          inputQty = 1;
+        }
+        notifyTopControls(true);
+        render();
+      });
+    });
+
+    scopeRoot.querySelector('#vs-conv-top-unit')?.addEventListener('change', (ev) => {
+      activeUnitId = ev.target.value;
+      notifyTopControls(false);
+      render();
+    });
+  }
+
+  if (docked && typeof registerTopControls === 'function') {
+    registerTopControls({
+      getLabel: () => {
+        const { isTime, cat, unit } = getActiveCatAndUnit();
+        if (isTime) return 'Horários & Vigílias';
+        const shortUnit = unit ? unit.name.split(' (')[0] : '';
+        return shortUnit ? `${cat.label} • ${shortUnit}` : cat.label;
+      },
+      hasDot: () => Boolean(activeCat !== 'length' || activeUnitId !== 'cubit'),
+      buildHtml: buildTopControlsHtml,
+      bind: bindTopControls
+    });
+  }
 
   function openInlineConverterRef({ key, title, subtitle, refLbl }) {
     const host = containerEl.querySelector('#vs-conv-inline-host');
@@ -198,41 +285,40 @@ export function renderConverterTab(containerEl, { onNavigateVerse = null } = {})
   }
 
   function render() {
-    const isTime = activeCat === 'time';
-    const cat = CONVERTER_DATA[activeCat] || CONVERTER_DATA.length;
-    const unit = !isTime ? (cat.units.find((u) => u.id === activeUnitId) || cat.units[0]) : null;
+    if (destroyed || !containerEl) return;
+
+    const { isTime, cat, unit } = getActiveCatAndUnit();
     const safeQty = Math.max(0, Number(inputQty) || 0);
     const convertedText = unit ? cat.formatModern(safeQty * unit.factor) : '';
 
+    const calculatorSectionHtml = (!docked || !isTime)
+      ? `
+        <section class="vs-card">
+          <div class="vs-card-head">
+            <span class="vs-card-title">${docked ? `Calculadora — ${escapeHtml(cat.label)}` : 'Conversor de Pesos, Medidas, Área, Moedas e Horários'}</span>
+          </div>
+          ${docked ? '' : buildCategoryChipsHtml()}
+
+          ${!isTime && unit ? `
+            <div class="vs-controls-grid">
+              <input type="number" min="0" step="any" class="vs-select vs-select--compact" id="vs-conv-qty" value="${safeQty}" style="max-width:120px;" aria-label="Quantidade" />
+              <select class="vs-select" id="vs-conv-unit" aria-label="Unidade bíblica">
+                ${cat.units.map((u) => `<option value="${u.id}" ${u.id === unit.id ? 'selected' : ''}>${escapeHtml(u.name)} (${escapeHtml(u.modern)})</option>`).join('')}
+              </select>
+            </div>
+
+            <div class="vs-conv-result-box">
+              <span id="vs-conv-result-desc" style="font-size:13px;font-weight:600;color:var(--text-muted);">${safeQty.toLocaleString('pt-BR')} × ${escapeHtml(unit.name)} equivale aproximadamente a:</span>
+              <span class="vs-conv-result-val">${escapeHtml(convertedText)}</span>
+              <span style="font-size:13.5px;color:var(--text-muted);margin-top:2px;">${escapeHtml(unit.note)}</span>
+            </div>
+          ` : ''}
+        </section>
+      `
+      : '';
+
     containerEl.innerHTML = `
-      <section class="vs-card">
-        <div class="vs-card-head">
-          <span class="vs-card-title">Conversor de Pesos, Medidas, Área, Moedas e Horários</span>
-        </div>
-        <div class="vs-seg-row">
-          ${Object.entries(CONVERTER_DATA).map(([key, c]) => `
-            <button type="button" class="vs-chip-btn${activeCat === key ? ' is-active' : ''}" data-conv-cat="${key}">
-              ${escapeHtml(c.label)}
-            </button>
-          `).join('')}
-          <button type="button" class="vs-chip-btn${isTime ? ' is-active' : ''}" data-conv-cat="time">Horários &amp; Vigílias</button>
-        </div>
-
-        ${!isTime ? `
-          <div class="vs-controls-grid">
-            <input type="number" min="0" step="any" class="vs-select vs-select--compact" id="vs-conv-qty" value="${safeQty}" style="max-width:120px;" aria-label="Quantidade" />
-            <select class="vs-select" id="vs-conv-unit" aria-label="Unidade bíblica">
-              ${cat.units.map((u) => `<option value="${u.id}" ${u.id === unit.id ? 'selected' : ''}>${escapeHtml(u.name)} (${escapeHtml(u.modern)})</option>`).join('')}
-            </select>
-          </div>
-
-          <div class="vs-conv-result-box">
-            <span style="font-size:13px;font-weight:600;color:var(--text-muted);">${safeQty.toLocaleString('pt-BR')} × ${escapeHtml(unit.name)} equivale aproximadamente a:</span>
-            <span class="vs-conv-result-val">${escapeHtml(convertedText)}</span>
-            <span style="font-size:13.5px;color:var(--text-muted);margin-top:2px;">${escapeHtml(unit.note)}</span>
-          </div>
-        ` : ''}
-      </section>
+      ${calculatorSectionHtml}
 
       <div id="vs-conv-inline-host"></div>
 
@@ -287,28 +373,36 @@ export function renderConverterTab(containerEl, { onNavigateVerse = null } = {})
       </section>
     `;
 
-    containerEl.querySelectorAll('[data-conv-cat]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        activeCat = btn.getAttribute('data-conv-cat') || 'length';
-        activeRefKey = '';
-        if (activeCat !== 'time') {
-          activeUnitId = CONVERTER_DATA[activeCat].units[0].id;
-          inputQty = 1;
-        }
-        render();
+    if (!docked) {
+      containerEl.querySelectorAll('[data-conv-cat]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          activeCat = btn.getAttribute('data-conv-cat') || 'length';
+          activeRefKey = '';
+          if (activeCat !== 'time') {
+            activeUnitId = CONVERTER_DATA[activeCat].units[0].id;
+            inputQty = 1;
+          }
+          render();
+        });
       });
-    });
+    }
 
     containerEl.querySelector('#vs-conv-qty')?.addEventListener('input', (ev) => {
       inputQty = ev.target.value;
+      const nextSafe = Math.max(0, Number(inputQty) || 0);
       const valEl = containerEl.querySelector('.vs-conv-result-val');
+      const descEl = containerEl.querySelector('#vs-conv-result-desc');
       if (valEl && unit) {
-        valEl.textContent = cat.formatModern(Math.max(0, Number(inputQty) || 0) * unit.factor);
+        valEl.textContent = cat.formatModern(nextSafe * unit.factor);
+      }
+      if (descEl && unit) {
+        descEl.textContent = `${nextSafe.toLocaleString('pt-BR')} × ${unit.name} equivale aproximadamente a:`;
       }
     });
 
     containerEl.querySelector('#vs-conv-unit')?.addEventListener('change', (ev) => {
       activeUnitId = ev.target.value;
+      notifyTopControls(true);
       render();
     });
 
@@ -331,4 +425,7 @@ export function renderConverterTab(containerEl, { onNavigateVerse = null } = {})
   }
 
   render();
+  return () => { destroyed = true; };
 }
+
+// FIM visual-studio-converter.js
