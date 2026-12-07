@@ -1,11 +1,11 @@
 /**
  * Motor de consultas SQLite off-line para o banco unificado `macula_bible.db`
- * (Clear-Bible: macula-hebrew + macula-greek + nt-conditionals + speaker-quotations).
+ * (Base do Texto Original: WLC + SBLGNT + Nestle 1904 + Condicionais NT + Falantes/Citações).
  *
  * Responsabilidades:
  * - Gerenciar status, metadados e cache LRU de consultas somente leitura via `nativeBridge`.
- * - Integrar automaticamente o cache permanente PT-BR (`macula-pt-cache.js`) em 0 ms para
- *   falantes, glosas interlineares, notas de condicionais e participantes.
+ * - Integrar automaticamente o cache permanente PT-BR (`macula-pt-cache.js`) e os 3 modos
+ *   independentes de exibição (`pt` | `both` | `orig`) para Falantes, Glosas e Notas Condicionais.
  * - Traduzir off-line todos os rótulos técnicos fixos (morfologia, domínios SDBH/Louw-Nida,
  *   crítica textual `diffKindPt`, tempos/forças das condicionais e tipos de discurso).
  * - Tratar códigos sentinela de referente implícito (`n00000000000` / `o00000000000`) sem
@@ -16,10 +16,15 @@
 
 import { nativeBridge } from '../bridge/native-bridge.js';
 import { getBookName, formatReference } from '../core/canon.js';
-import { initMaculaPtCache } from './macula-pt-cache.js';
+import {
+  initMaculaPtCache,
+  getAllMaculaPtDisplayModes
+} from './macula-pt-cache.js';
 import {
   formatTokenMorphPt,
   formatSenseLabelPt,
+  formatGlossByDisplayMode,
+  formatConditionalNoteByDisplayMode,
   getParticipantColor,
   cleanClauseJsonText,
   inferConditionalClassFromGreek,
@@ -38,8 +43,6 @@ import {
   translateDiffKindPt,
   translateConditionalTimePt,
   translateConditionalIllocutionPt,
-  translateGlossPt,
-  translateConditionalNotePt,
   parseSemanticFramePt,
   getConditionalMetaPt,
   getSpeakerKindMetaPt
@@ -96,7 +99,7 @@ function resolveDefaultEdition(book, requestedEdition = '') {
 }
 
 /**
- * Identifica códigos sentinela do MACULA para referente implícito ou não especificado
+ * Identifica códigos sentinela para referente implícito ou não especificado
  * (ex.: `n00000000000`, `o00000000000`, `00000000000`).
  */
 function isUnspecifiedSentinelRef(rawId) {
@@ -153,7 +156,7 @@ function expandIdLookupCandidates(rawId, testament) {
 }
 
 /**
- * Limpa todo o cache em memória do serviço MACULA (chamar após vincular, trocar o .db ou traduzir em lote).
+ * Limpa todo o cache em memória do serviço (chamar após vincular, trocar o .db, traduzir em lote ou alterar modo de exibição).
  */
 export function clearMaculaCache() {
   cachedStatus = null;
@@ -255,7 +258,7 @@ export async function getMaculaMetadata({ forceRefresh = false } = {}) {
 }
 
 // =============================================================================
-// ENRIQUECIMENTO DE REGISTROS EM PORTUGUÊS + RESOLUÇÃO DE REFERENTES
+// ENRIQUECIMENTO DE REGISTROS + MODOS DE EXIBIÇÃO (PT-BR | AMBOS | ORIGINAL)
 // =============================================================================
 
 function enrichToken(row) {
@@ -273,9 +276,7 @@ function enrichToken(row) {
   const displaySurface = rawSurface
     || (lemma ? `(${lemma})` : (normalized ? `(${normalized})` : '—'));
 
-  const glossEn = String(row.gloss_en || '').trim();
-  const glossPt = translateGlossPt(glossEn, { fallbackOriginal: false });
-  const glossDisplay = glossPt || glossEn;
+  const glossInfo = formatGlossByDisplayMode(row.gloss_en);
 
   return {
     id: String(row.id || ''),
@@ -312,9 +313,12 @@ function enrichToken(row) {
     person: String(row.person || ''),
     number: String(row.number || ''),
     gender: String(row.gender || ''),
-    glossEn,
-    glossPt,
-    glossDisplay,
+    glossEn: glossInfo.orig,
+    glossPt: glossInfo.pt,
+    glossDisplay: glossInfo.display,
+    glossSecondary: glossInfo.secondary,
+    glossCombined: glossInfo.combined,
+    glossDisplayMode: glossInfo.mode,
     senseId: String(row.sense_id || ''),
     senseNum: String(row.sense_num || ''),
     senseLabelPt,
@@ -348,7 +352,7 @@ function enrichConditional(row) {
   const clsMeta = getConditionalMetaPt(resolvedClass);
   const rawTime = String(row.time_orientation || '');
   const rawForce = String(row.illocutionary_force || '');
-  const rawNotes = String(row.notes || '');
+  const noteInfo = formatConditionalNoteByDisplayMode(row.notes);
 
   return {
     id: Number(row.id) || 0,
@@ -376,14 +380,18 @@ function enrichConditional(row) {
     apodosisTokenIds: safeJsonParse(row.apodosis_token_ids, []),
     protasisText,
     apodosisText,
-    notes: rawNotes,
-    notesPt: translateConditionalNotePt(rawNotes)
+    notes: noteInfo.orig,
+    notesPurePt: noteInfo.pt,
+    notesPt: noteInfo.display,
+    notesSecondary: noteInfo.secondary,
+    notesCombined: noteInfo.combined,
+    notesDisplayMode: noteInfo.mode
   };
 }
 
 function enrichNonConditional(row) {
-  const rawCat = String(row.category || '');
-  const rawNotes = String(row.notes || '');
+  const catInfo = formatConditionalNoteByDisplayMode(row.category);
+  const noteInfo = formatConditionalNoteByDisplayMode(row.notes);
   return {
     id: Number(row.id) || 0,
     sourceId: String(row.source_id || ''),
@@ -392,12 +400,18 @@ function enrichNonConditional(row) {
     verseStart: Number(row.verse_start) || 0,
     verseEnd: Number(row.verse_end) || 0,
     refPt: formatReference(row.book, row.chapter, row.verse_start),
-    category: rawCat,
-    categoryPt: translateConditionalNotePt(rawCat),
+    category: catInfo.orig,
+    categoryPrimary: catInfo.display,
+    categorySecondary: catInfo.secondary,
+    categoryPt: catInfo.combined,
     tokenIds: safeJsonParse(row.token_ids, []),
     greekText: cleanClauseJsonText(row.greek_text),
-    notes: rawNotes,
-    notesPt: translateConditionalNotePt(rawNotes)
+    notes: noteInfo.orig,
+    notesPurePt: noteInfo.pt,
+    notesPt: noteInfo.display,
+    notesSecondary: noteInfo.secondary,
+    notesCombined: noteInfo.combined,
+    notesDisplayMode: noteInfo.mode
   };
 }
 
@@ -422,7 +436,11 @@ function enrichSpeakerQuotation(row) {
     endTokenId: String(row.end_token_id || ''),
     speakerId: clean.speakerId,
     speakerLabel: clean.speakerLabel,
+    speakerLabelPurePt: clean.speakerLabelPurePt,
+    speakerLabelPrimary: clean.speakerLabelPrimary,
+    speakerLabelSecondary: clean.speakerLabelSecondary,
     speakerLabelPt: clean.speakerLabelPt,
+    speakerDisplayMode: clean.speakerDisplayMode,
     speakerKind: kindMeta.id,
     speakerKindLabelPt: kindMeta.label,
     speakerKindShortPt: kindMeta.shortLabel,
@@ -435,7 +453,7 @@ function enrichSpeakerQuotation(row) {
 
 /**
  * Normaliza lista de falantes de um versículo/capítulo:
- * - Remove duplicatas idênticas no mesmo intervalo e falante;
+ * - Remove duplicatas idênticas no mesmo intervalo e falante (independentemente do modo de exibição);
  * - Evita promover falas paralelas no mesmo versículo para "Nível 2" artificialmente.
  */
 function normalizeSpeakerQuotationsList(list) {
@@ -444,9 +462,10 @@ function normalizeSpeakerQuotationsList(list) {
   const deduped = [];
   const seen = new Set();
   for (const s of list) {
+    const canonicalSpeaker = String(s.speakerLabel || s.speakerLabelPurePt || s.speakerLabelPt || '').toLowerCase();
     const key = [
       s.book, s.chapterStart, s.verseStart, s.chapterEnd, s.verseEnd,
-      s.speakerLabelPt.toLowerCase(), s.deliveryType.toLowerCase()
+      canonicalSpeaker, s.deliveryType.toLowerCase()
     ].join('|');
     if (seen.has(key)) continue;
     seen.add(key);
@@ -500,7 +519,7 @@ async function resolveVerseReferencesMap(tokens, edition, testament) {
       surface: tok.surface,
       lemma: tok.lemma,
       glossEn: tok.glossEn,
-      glossDisplay: tok.glossDisplay,
+      glossDisplay: tok.glossCombined || tok.glossDisplay,
       refPt: formatReference(tok.book, tok.chapter, tok.verse)
     };
     refLookup.set(tok.id, rec);
@@ -560,8 +579,7 @@ async function resolveVerseReferencesMap(tokens, edition, testament) {
         const lem = String(r.lemma || '').trim();
         const norm = String(r.normalized || '').trim();
         const surf = rawSurf || (lem ? `(${lem})` : (norm ? `(${norm})` : ''));
-        const gEn = String(r.gloss_en || '').trim();
-        const gDisp = translateGlossPt(gEn, { fallbackOriginal: true });
+        const gInfo = formatGlossByDisplayMode(r.gloss_en);
         const rec = {
           id: String(r.id || ''),
           canonicalKey: canonicalRefKey(r.id),
@@ -570,8 +588,8 @@ async function resolveVerseReferencesMap(tokens, edition, testament) {
           verse: Number(r.verse) || 0,
           surface: surf,
           lemma: lem,
-          glossEn: gEn,
-          glossDisplay: gDisp,
+          glossEn: gInfo.orig,
+          glossDisplay: gInfo.combined,
           refPt: formatReference(r.book, r.chapter, r.verse)
         };
         refLookup.set(rec.id, rec);
@@ -612,7 +630,7 @@ function describeResolvedRef(rawId, refLookup, currentBcv) {
   if (hit) {
     const sameVerse = hit.book === currentBcv.book && hit.chapter === currentBcv.chapter && hit.verse === currentBcv.verse;
     const wordPart = hit.surface || hit.lemma || '';
-    const gDisp = hit.glossDisplay || translateGlossPt(hit.glossEn, { fallbackOriginal: true });
+    const gDisp = hit.glossDisplay || formatGlossByDisplayMode(hit.glossEn).combined;
     const glossPart = gDisp ? `"${gDisp}"` : '';
     const displayName = [wordPart, glossPart].filter(Boolean).join(' ') || hit.refPt;
     return {
@@ -712,14 +730,16 @@ function buildColoredParticipantsAndFrames(tokens, refLookup, currentBcv) {
       ...(tok.subjRef ? tok.subjRef.split(/[\s,;|]+/) : [])
     ].map((s) => s.trim()).filter(Boolean);
 
+    const tokGlossText = tok.glossCombined || tok.glossDisplay;
+
     for (const r of refs) {
       const grp = ensureParticipant(r);
       if (!grp) continue;
       if (!grp.tokenIds.includes(tok.id)) {
         grp.tokenIds.push(tok.id);
         if (tok.surface) grp.surfaces.push(tok.surface);
-        if (tok.glossDisplay && !grp.glosses.includes(tok.glossDisplay)) {
-          grp.glosses.push(tok.glossDisplay);
+        if (tokGlossText && !grp.glosses.includes(tokGlossText)) {
+          grp.glosses.push(tokGlossText);
         }
       }
       if (grp.sameVerse) {
@@ -901,7 +921,7 @@ function buildColoredParticipantsAndFrames(tokens, refLookup, currentBcv) {
       predicateSurface: tok.surface,
       predicateLemma: tok.lemma,
       predicateGlossEn: tok.glossEn,
-      predicateGlossDisplay: tok.glossDisplay,
+      predicateGlossDisplay: tok.glossCombined || tok.glossDisplay,
       predicateMorphPt: tok.morphPt,
       arguments: args
     });
@@ -921,6 +941,7 @@ export async function getMaculaVerseBundle(book, chapter, verse, { edition = '' 
   if (!b) return { available: false, book: 0, chapter: 0, verse: 0, tokens: [] };
 
   await initMaculaPtCache();
+  const displayModes = getAllMaculaPtDisplayModes();
   const st = await getMaculaStatus();
   if (!st || !st.available) {
     return {
@@ -929,6 +950,7 @@ export async function getMaculaVerseBundle(book, chapter, verse, { edition = '' 
       chapter: c,
       verse: v,
       refPt: formatReference(b, c, v),
+      displayModes,
       tokens: [],
       syntaxTree: null,
       conditionals: [],
@@ -941,7 +963,7 @@ export async function getMaculaVerseBundle(book, chapter, verse, { edition = '' 
   }
 
   let targetEdition = resolveDefaultEdition(b, edition);
-  const cacheKey = `${targetEdition}:${b}:${c}:${v}`;
+  const cacheKey = `${displayModes.speaker}:${displayModes.gloss}:${displayModes.note}:${targetEdition}:${b}:${c}:${v}`;
   if (verseCache.has(cacheKey)) {
     return verseCache.get(cacheKey);
   }
@@ -1054,6 +1076,7 @@ export async function getMaculaVerseBundle(book, chapter, verse, { edition = '' 
     testament: isNT ? 'NT' : 'OT',
     edition: targetEdition,
     isRtl: !isNT,
+    displayModes,
     originalText: tokens.filter((t) => !t.isImplicit).map((t) => t.surface).join(' '),
     tokens,
     syntaxTree,
@@ -1079,10 +1102,11 @@ export async function getMaculaChapterMarkers(book, chapter) {
   if (!b) return { available: false, byVerse: {} };
 
   await initMaculaPtCache();
+  const displayModes = getAllMaculaPtDisplayModes();
   const st = await getMaculaStatus();
   if (!st || !st.available) return { available: false, byVerse: {} };
 
-  const cacheKey = `ch_markers:${b}:${c}`;
+  const cacheKey = `ch_markers:${displayModes.speaker}:${displayModes.note}:${b}:${c}`;
   if (chapterCache.has(cacheKey)) {
     return chapterCache.get(cacheKey);
   }
@@ -1189,7 +1213,7 @@ export async function getChapterParticipants(book, chapter, { edition = '' } = {
       .map((s) => canonicalRefKey(s))
       .filter(Boolean);
 
-    const gDisp = translateGlossPt(r.gloss_en, { fallbackOriginal: true });
+    const gDisp = formatGlossByDisplayMode(r.gloss_en).combined;
     for (const refId of refs) {
       let item = map.get(refId);
       if (!item) {
@@ -1332,13 +1356,13 @@ export async function getGreekSynonymsForLemma(lemma) {
     lemma: clean,
     groups: groupIds,
     members: memberRows.map((m) => {
-      const gEn = String(m.gloss_en || '');
+      const gInfo = formatGlossByDisplayMode(m.gloss_en);
       return {
         groupId: String(m.group_id || ''),
         lemma: String(m.lemma || ''),
         strong: String(m.strong || ''),
-        glossEn: gEn,
-        glossDisplay: translateGlossPt(gEn, { fallbackOriginal: true }),
+        glossEn: gInfo.orig,
+        glossDisplay: gInfo.combined,
         notes: String(m.notes || ''),
         ntCount: freqByLemma.get(String(m.lemma)) || 0
       };
@@ -1535,7 +1559,7 @@ export async function getNtConditionalsInScope({ books = [], condClass = 'all', 
 }
 
 /**
- * Ranking de falantes — reagrupa em JS pelo nome limpo e traduzido (`speakerLabelPt`).
+ * Ranking de falantes — reagrupa pela chave canônica do falante e exibe conforme o modo ativo (`pt` | `both` | `orig`).
  */
 export async function getSpeakerStatsInScope({ books = [], limit = 40 } = {}) {
   await initMaculaPtCache();
@@ -1558,13 +1582,16 @@ export async function getSpeakerStatsInScope({ books = [], limit = 40 } = {}) {
       r.delivery_type,
       r.speaker_kind
     );
-    const key = clean.speakerLabelPt.toLowerCase();
+    const key = String(clean.speakerLabelPurePt || clean.speakerLabel || clean.speakerLabelPt || '').toLowerCase();
     let entry = agg.get(key);
     if (!entry) {
       const kindMeta = getSpeakerKindMetaPt(clean.speakerKind);
       entry = {
         speakerId: clean.speakerId,
         speakerLabel: clean.speakerLabel,
+        speakerLabelPurePt: clean.speakerLabelPurePt,
+        speakerLabelPrimary: clean.speakerLabelPrimary,
+        speakerLabelSecondary: clean.speakerLabelSecondary,
         speakerLabelPt: clean.speakerLabelPt,
         speakerKind: kindMeta.id,
         speakerKindLabelPt: kindMeta.label,
@@ -1586,6 +1613,9 @@ export async function getSpeakerStatsInScope({ books = [], limit = 40 } = {}) {
     .map((e) => ({
       speakerId: e.speakerId,
       speakerLabel: e.speakerLabel,
+      speakerLabelPurePt: e.speakerLabelPurePt,
+      speakerLabelPrimary: e.speakerLabelPrimary,
+      speakerLabelSecondary: e.speakerLabelSecondary,
       speakerLabelPt: e.speakerLabelPt,
       speakerKind: e.speakerKind,
       speakerKindLabelPt: e.speakerKindLabelPt,
@@ -1650,8 +1680,8 @@ function flattenSyntaxTreeSummary(node, depth = 0, out = [], maxLines = 24) {
     const pieces = [node.s || ''];
     if (node.r) pieces.push(`[${translateSyntaxRolePt(node.r)}]`);
     if (node.g) {
-      const gDisp = translateGlossPt(node.g, { fallbackOriginal: true });
-      pieces.push(`"${gDisp}"`);
+      const gDisp = formatGlossByDisplayMode(node.g).combined;
+      if (gDisp) pieces.push(`"${gDisp}"`);
     }
     out.push(`${indent}- ${pieces.filter(Boolean).join(' ')}`);
     return out;
@@ -1685,7 +1715,7 @@ export async function buildMaculaAiGroundingText(
 
   const lines = [];
   lines.push(
-    `[DADOS ACADÊMICOS VERIFICADOS — MACULA (${bundle.edition}) | ${bundle.refPt}]`
+    `[DADOS ACADÊMICOS VERIFICADOS — TEXTO ORIGINAL (${bundle.edition}) | ${bundle.refPt}]`
   );
   lines.push(`Texto original: ${bundle.originalText}`);
 
@@ -1700,20 +1730,22 @@ export async function buildMaculaAiGroundingText(
 
   if (bundle.conditionals.length) {
     for (const c of bundle.conditionals) {
+      const noteOut = c.notesCombined || c.notesPt;
       lines.push(
         `Oração Condicional NT: ${c.classLabelPt} (${c.translationHintPt})` +
         (c.protasisText ? ` | Prótase: ${c.protasisText}` : '') +
         (c.apodosisText ? ` | Apódose: ${c.apodosisText}` : '') +
-        (c.notesPt ? ` | Nota: ${c.notesPt}` : '')
+        (noteOut ? ` | Nota: ${noteOut}` : '')
       );
     }
   }
 
   if (bundle.nonConditionals.length) {
     for (const nc of bundle.nonConditionals) {
+      const noteOut = nc.notesCombined || nc.notesPt;
       lines.push(
         `Alerta Não-Condicional NT (${nc.categoryPt || nc.category}): ${nc.greekText || nc.refPt}` +
-        (nc.notesPt ? ` | Nota: ${nc.notesPt}` : '')
+        (noteOut ? ` | Nota: ${noteOut}` : '')
       );
     }
   }
@@ -1732,7 +1764,8 @@ export async function buildMaculaAiGroundingText(
     if (t.lemma) metaParts.push(`lema:${t.lemma}`);
     if (t.strong) metaParts.push(t.strong);
     if (t.morphPt) metaParts.push(t.morphPt);
-    if (t.glossDisplay) metaParts.push(`glosa:"${t.glossDisplay}"`);
+    const gOut = t.glossCombined || t.glossDisplay;
+    if (gOut) metaParts.push(`glosa:"${gOut}"`);
     if (t.domainPt) metaParts.push(`domínio:${t.domainPt}`);
     if (t.senseLabelPt) metaParts.push(`sentido:${t.senseLabelPt}`);
     if (t.adjunctPt) metaParts.push(`adjunto:${t.adjunctPt}`);
