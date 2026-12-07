@@ -5,6 +5,7 @@
  * - Falantes e Citações Diretas/Aninhadas (Clear-Bible/speaker-quotations)
  * - 93 Domínios Semânticos de Louw-Nida + ramos principais do SDBH
  * - Papéis Sintáticos (Lowfat), Papéis Semânticos (frame) e Adjuntos Circunstanciais (adjunct-types)
+ * - Paletas de cores de alto contraste para Participantes (P1..P10) e Camadas da Árvore Sintática (N1..N6)
  */
 
 function normKey(raw) {
@@ -12,6 +13,42 @@ function normKey(raw) {
     .trim()
     .toLowerCase()
     .replace(/[\s_-]+/g, '');
+}
+
+// =============================================================================
+// 0. PALETAS VISUAIS (PARTICIPANTES & CAMADAS DA ÁRVORE SINTÁTICA)
+// =============================================================================
+
+export const PARTICIPANT_PALETTE = Object.freeze([
+  { color: '#2563eb', soft: 'rgba(37, 99, 235, 0.14)', border: 'rgba(37, 99, 235, 0.58)' },  // Azul
+  { color: '#059669', soft: 'rgba(5, 150, 105, 0.14)', border: 'rgba(5, 150, 105, 0.58)' },  // Esmeralda
+  { color: '#d97706', soft: 'rgba(217, 119, 6, 0.15)', border: 'rgba(217, 119, 6, 0.60)' },  // Âmbar
+  { color: '#7c3aed', soft: 'rgba(124, 58, 237, 0.14)', border: 'rgba(124, 58, 237, 0.58)' },// Violeta
+  { color: '#dc2626', soft: 'rgba(220, 38, 38, 0.13)', border: 'rgba(220, 38, 38, 0.58)' },  // Carmim
+  { color: '#0891b2', soft: 'rgba(8, 145, 178, 0.14)', border: 'rgba(8, 145, 178, 0.58)' },  // Ciano
+  { color: '#db2777', soft: 'rgba(219, 39, 119, 0.13)', border: 'rgba(219, 39, 119, 0.58)' },// Rosa
+  { color: '#4f46e5', soft: 'rgba(79, 70, 229, 0.14)', border: 'rgba(79, 70, 229, 0.58)' },  // Índigo
+  { color: '#65a30d', soft: 'rgba(101, 163, 13, 0.14)', border: 'rgba(101, 163, 13, 0.58)' },// Oliva
+  { color: '#ea580c', soft: 'rgba(234, 88, 12, 0.14)', border: 'rgba(234, 88, 12, 0.58)' }   // Laranja
+]);
+
+export const SYNTAX_DEPTH_COLORS = Object.freeze([
+  { color: '#2563eb', bg: 'rgba(37, 99, 235, 0.06)', label: 'Camada 1' },   // Azul Royal
+  { color: '#059669', bg: 'rgba(5, 150, 105, 0.06)', label: 'Camada 2' },   // Esmeralda
+  { color: '#d97706', bg: 'rgba(217, 119, 6, 0.07)', label: 'Camada 3' },   // Âmbar
+  { color: '#7c3aed', bg: 'rgba(124, 58, 237, 0.06)', label: 'Camada 4' },  // Violeta
+  { color: '#db2777', bg: 'rgba(219, 39, 119, 0.06)', label: 'Camada 5' },  // Rosa
+  { color: '#0891b2', bg: 'rgba(8, 145, 178, 0.06)', label: 'Camada 6' }    // Ciano
+]);
+
+export function getParticipantColor(index) {
+  const safeIdx = Math.abs(Number(index) || 0) % PARTICIPANT_PALETTE.length;
+  return PARTICIPANT_PALETTE[safeIdx];
+}
+
+export function getSyntaxDepthColor(depth) {
+  const safeIdx = Math.abs(Number(depth) || 0) % SYNTAX_DEPTH_COLORS.length;
+  return SYNTAX_DEPTH_COLORS[safeIdx];
 }
 
 // =============================================================================
@@ -158,7 +195,11 @@ export const MOOD_PT = Object.freeze({
   participleactive: 'Particípio ativo',
   participlepassive: 'Particípio passivo',
   cohortative: 'Coortativo',
-  jussive: 'Jussivo'
+  jussive: 'Jussivo',
+  qatal: 'Perfeito (Qatal)',
+  yiqtol: 'Imperfeito (Yiqtol)',
+  wayyiqtol: 'Narrativo (Wayyiqtol)',
+  weqatal: 'Sequencial (Weqatal)'
 });
 
 export const CASE_OR_STATE_PT = Object.freeze({
@@ -173,7 +214,7 @@ export const CASE_OR_STATE_PT = Object.freeze({
   acc: 'Acusativo',
   vocative: 'Vocativo',
   voc: 'Vocativo',
-  // Estados hebraicos/aramaicos (AT)
+  // Estados e subtipos hebraicos/aramaicos (AT)
   absolute: 'Estado absoluto',
   abs: 'Estado absoluto',
   construct: 'Estado construto',
@@ -181,7 +222,28 @@ export const CASE_OR_STATE_PT = Object.freeze({
   cstr: 'Estado construto',
   determined: 'Estado determinado',
   det: 'Estado determinado',
-  emphatic: 'Estado enfático'
+  emphatic: 'Estado enfático',
+  definitearticle: 'Artigo definido',
+  common: 'Comum',
+  proper: 'Próprio',
+  gentilic: 'Gentílico',
+  cardinal: 'Cardinal',
+  ordinal: 'Ordinal',
+  cardinalnumber: 'Numeral cardinal',
+  ordinalnumber: 'Numeral ordinal',
+  pronominalsuffix: 'Sufixo pronominal',
+  directionalhe: 'He direcional',
+  paragogicnun: 'Nun paragógico',
+  paragogiche: 'He paragógico',
+  directobjectmarker: 'Marcador de objeto direto',
+  affirmation: 'Afirmação',
+  exhortation: 'Exortação',
+  interrogative: 'Interrogativo',
+  negative: 'Negação',
+  demonstrative: 'Demonstrativo',
+  personal: 'Pessoal',
+  relative: 'Relativo',
+  indefinite: 'Indefinido'
 });
 
 export const PERSON_PT = Object.freeze({
@@ -322,6 +384,9 @@ export const COMMON_SPEAKERS_PT = Object.freeze({
   jacob: 'Jacó',
   joseph: 'José',
   joshua: 'Josué',
+  balaam: 'Balaão',
+  balak: 'Balaque',
+  donkey: 'Jumenta de Balaão',
   samuel: 'Samuel',
   saul: 'Saul',
   david: 'Davi',
@@ -404,6 +469,7 @@ export const SEMANTIC_FRAME_ROLE_PT = Object.freeze({
   a2: 'Destinatário / Instrumento / Atributo',
   a3: 'Origem / Beneficiário',
   a4: 'Destino / Alvo',
+  v: 'Ação / Verbo',
   agent: 'Agente',
   patient: 'Paciente',
   theme: 'Tema',
@@ -457,6 +523,11 @@ export const ADJUNCT_TYPE_PT = Object.freeze({
   content: 'Conteúdo',
   circumstance: 'Circunstância'
 });
+
+// Códigos sintáticos curtos que NÃO são tipos de adjunto (filtrados caso um banco antigo os contenha)
+const NON_ADJUNCT_ROLE_CODES = new Set([
+  'v', 'vc', 's', 'o', 'o2', 'io', 'p', 'c', 'cl', 'adv', 'adj', 'cc', 'cs', 'aux', 'neg', 'voc'
+]);
 
 // =============================================================================
 // 7. OS 93 DOMÍNIOS SEMÂNTICOS OFICIAIS DE LOUW-NIDA (NT)
@@ -625,7 +696,7 @@ export function translateSyntaxRolePt(rawRole) {
 
 export function translateAdjunctPt(rawAdjunct) {
   const k = normKey(rawAdjunct);
-  if (!k) return '';
+  if (!k || NON_ADJUNCT_ROLE_CODES.has(k)) return '';
   return ADJUNCT_TYPE_PT[k] || String(rawAdjunct).trim();
 }
 
@@ -645,7 +716,6 @@ export function translateSpeakerNamePt(rawName) {
   const exact = COMMON_SPEAKERS_PT[normKey(clean)];
   if (exact) return exact;
 
-  // Caso haja múltiplos falantes separados por vírgula ou barra vertical
   if (clean.includes('|') || clean.includes(',')) {
     const sep = clean.includes('|') ? '|' : ',';
     return clean
@@ -666,25 +736,49 @@ export function translateSpeakerNamePt(rawName) {
 export function translateLouwNidaDomainPt(lnOrDomain) {
   const s = String(lnOrDomain || '').trim();
   if (!s) return '';
-  const m = s.match(/^0*(\d{1,3})/);
-  if (!m) return s;
-  const num = Number(m[1]);
-  const pt = LOUW_NIDA_DOMAINS_PT[num];
-  return pt ? `${num}. ${pt}` : s;
+  const codes = s.split(/[\s,;|]+/).filter(Boolean);
+  const labels = [];
+  const seen = new Set();
+
+  for (const part of codes) {
+    const m = part.match(/^0*(\d{1,3})/);
+    if (!m) continue;
+    const num = Number(m[1]);
+    if (seen.has(num)) continue;
+    seen.add(num);
+    const pt = LOUW_NIDA_DOMAINS_PT[num];
+    if (pt) labels.push(`${num}. ${pt}`);
+  }
+  return labels.length ? labels.join(' • ') : s;
 }
 
 /**
- * Traduz um código `lexdomain` do SDBH (AT) quando reconhecido, mantendo o código como referência.
+ * Traduz um código `lexdomain` do SDBH (AT) para rótulo em português sem exibir números longos crus.
  */
 export function translateSdbhDomainPt(lexDomain) {
   const s = String(lexDomain || '').trim();
   if (!s) return '';
-  const firstCode = s.split(/[\s,;|]+/)[0];
-  if (!/^\d{3,}$/.test(firstCode)) return s;
-  const branch6 = firstCode.length >= 6 ? SDBH_ROOT_BRANCH_PT[firstCode.slice(0, 6)] : '';
-  const branch3 = SDBH_ROOT_BRANCH_PT[firstCode.slice(0, 3)] || '';
-  const lbl = branch6 || branch3;
-  return lbl ? `${lbl} (${firstCode})` : firstCode;
+  const parts = s.split(/[\s,;|]+/).filter(Boolean);
+  const labels = [];
+  const seen = new Set();
+
+  for (const code of parts) {
+    if (!/^\d{3,}$/.test(code)) {
+      if (!seen.has(code)) {
+        seen.add(code);
+        labels.push(code);
+      }
+      continue;
+    }
+    const branch6 = code.length >= 6 ? SDBH_ROOT_BRANCH_PT[code.slice(0, 6)] : '';
+    const branch3 = SDBH_ROOT_BRANCH_PT[code.slice(0, 3)] || '';
+    const lbl = branch6 || branch3;
+    if (lbl && !seen.has(lbl)) {
+      seen.add(lbl);
+      labels.push(lbl);
+    }
+  }
+  return labels.length ? labels.join(' • ') : '';
 }
 
 /**
@@ -702,25 +796,64 @@ export function translateSemanticDomainPt(token) {
 }
 
 /**
- * Traduz rótulos dentro de `semantic_frame` (ex.: "A0:o010010010031; A1:o010010010052").
+ * Gera rótulo legível para o sentido SDBH (AT) ou wordsense (NT),
+ * evitando expor códigos numéricos longos crus de 12–18 dígitos na interface.
+ */
+export function formatSenseLabelPt(token) {
+  if (!token || typeof token !== 'object') return '';
+  const rawSense = String(token.sense_id || token.senseId || '').trim();
+  const senseNum = String(token.sense_num || token.senseNum || '').trim();
+  if (!rawSense) return '';
+
+  const isLongNumericCode = /^\d{7,}$/.test(rawSense);
+  if (isLongNumericCode) {
+    const dom = translateSemanticDomainPt(token);
+    if (senseNum && dom) return `${dom} (sentido #${senseNum})`;
+    if (senseNum) return `Sentido SDBH #${senseNum}`;
+    if (dom) return `${dom} (sentido SDBH)`;
+    return 'Sentido SDBH indexado';
+  }
+
+  return senseNum ? `${rawSense} (sentido #${senseNum})` : rawSense;
+}
+
+/**
+ * Analisa `semantic_frame` suportando tanto separação por `;` / `|` quanto separação por espaço
+ * entre papéis (ex.: "A0:n55001001001 A1:n55001006006" ou "A0:040010010021; A1:040010010042").
+ * Cada entrada devolve `targetRefs` (array de IDs individuais) para resolução de nomes e cores.
  */
 export function parseSemanticFramePt(frameRaw) {
   const s = String(frameRaw || '').trim();
   if (!s) return [];
+
   const entries = [];
+  const roleRegex = /(?:^|[\s;|]+)([A-Za-z][A-Za-z0-9_-]*)\s*:\s*([^\s;|]+(?:\s+(?![A-Za-z][A-Za-z0-9_-]*\s*:)[^\s;|]+)*)/g;
+  let match;
+
+  while ((match = roleRegex.exec(s)) !== null) {
+    const roleKey = String(match[1] || '').trim();
+    const rawTarget = String(match[2] || '').trim();
+    const targetRefs = rawTarget
+      .split(/[\s,]+/)
+      .map((x) => x.trim())
+      .filter(Boolean);
+    const rolePt = SEMANTIC_FRAME_ROLE_PT[normKey(roleKey)] || roleKey;
+    entries.push({
+      roleKey,
+      rolePt,
+      targetRef: targetRefs[0] || rawTarget,
+      targetRefs
+    });
+  }
+
+  if (entries.length) return entries;
+
+  // Fallback para entradas sem dois-pontos
   for (const part of s.split(/[;|]+/)) {
     const clean = part.trim();
     if (!clean) continue;
-    const colon = clean.indexOf(':');
-    if (colon > 0) {
-      const roleKey = clean.slice(0, colon).trim();
-      const targetRef = clean.slice(colon + 1).trim();
-      const rolePt = SEMANTIC_FRAME_ROLE_PT[normKey(roleKey)] || roleKey;
-      entries.push({ roleKey, rolePt, targetRef });
-    } else {
-      const rolePt = SEMANTIC_FRAME_ROLE_PT[normKey(clean)] || clean;
-      entries.push({ roleKey: clean, rolePt, targetRef: '' });
-    }
+    const rolePt = SEMANTIC_FRAME_ROLE_PT[normKey(clean)] || clean;
+    entries.push({ roleKey: clean, rolePt, targetRef: '', targetRefs: [] });
   }
   return entries;
 }
@@ -751,7 +884,9 @@ export function formatTokenMorphPt(token) {
   }
 
   const casePt = translateCaseOrStatePt(token.gram_case);
-  if (casePt) parts.push(casePt);
+  if (casePt && casePt.toLowerCase() !== posPt.toLowerCase()) {
+    parts.push(casePt);
+  }
 
   const pPt = PERSON_PT[normKey(token.person)] || '';
   const nPt = NUMBER_PT[normKey(token.number)] || '';
