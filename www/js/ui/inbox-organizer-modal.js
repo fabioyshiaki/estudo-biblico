@@ -1,22 +1,28 @@
 /**
  * Popup interativo e controlador automático da caixa de entrada pública:
- * `/storage/emulated/0/EstudoBiblico/Download`
+ * `/storage/emulated/0/EstudoBiblico/Download` (v2 — Agrupamento + IA em Lote + Execução Nativa em Massa).
  * - Varre automaticamente a pasta ao iniciar o app e ao retornar do gerenciador de arquivos.
- * - Exibe toast informativo quando módulos, bancos ou repositórios Clear-Bible (-main) são
- *   organizados automaticamente e notifica o app para recarregar fontes/Pessoas/MACULA.
- * - Abre popup de atenção sempre que restar qualquer arquivo não reconhecido em Download/,
- *   permitindo definir a pasta de destino, mover ou excluir com confirmação em 2 toques.
- * - No modo manual (ou no rodapé expansível), exibe a conferência em tempo real dos arquivos
- *   essenciais dos 4 repositórios Clear-Bible e do banco `macula_bible.db`.
+ * - Agrupa arquivos pendentes por (subpasta + extensão) com paginação para suportar milhares de itens.
+ * - Permite delegar a decisão de todos os grupos pendentes à IA Gemini em lote (até 150 grupos por
+ *   requisição), revisar/ajustar qualquer grupo e aplicar tudo de uma vez via `applyDownloadInboxBatch`.
+ * - Mantém o painel de conferência Clear-Bible e o status do banco `macula_bible.db`.
  */
 
 import { nativeBridge } from '../bridge/native-bridge.js';
 import { eventBus, EVENTS } from '../core/events.js';
 import { appLogger } from '../core/logger.js';
+import { hasGeminiApiKey } from '../ai/gemini-config.js';
+import {
+  MAX_GROUPS_PER_AI_REQUEST,
+  buildInboxFileGroups,
+  classifyInboxWithGeminiBatch
+} from '../ai/inbox-ai-classifier.js';
 import { renderUiIcon } from './ui-icons.js';
 
 const AUTO_SCAN_MIN_INTERVAL_MS = 2500;
-const DELETE_ARM_TIMEOUT_MS = 5000;
+const CONFIRM_ARM_TIMEOUT_MS = 6000;
+const GROUPS_PAGE_SIZE = 40;
+const NATIVE_BATCH_CHUNK_SIZE = 800;
 
 let activeModalClose = null;
 let scanInFlight = null;
@@ -42,26 +48,26 @@ function formatFileSize(bytes) {
 
 function buildUnrecognizedFingerprint(list) {
   if (!Array.isArray(list) || !list.length) return '';
-  return list
-    .map((u) => `${String(u.path || '')}|${Number(u.sizeBytes) || 0}`)
-    .sort()
-    .join('||');
+  const sample = list.slice(0, 60).map((u) => `${String(u.path || '')}|${Number(u.sizeBytes) || 0}`).sort().join('||');
+  return `${list.length}::${sample}`;
 }
 
-function suggestDestinationKey(item) {
-  const name = String((item && item.name) || '').toLowerCase();
-  const ext = String((item && item.extension) || '').toLowerCase();
-
-  // Arquivos compactados ficam sem sugestão fixa para evitar mover .zip antes de extrair
+function suggestDestinationKeyForGroup(grp) {
+  if (!grp || !Array.isArray(grp.items) || !grp.items.length) return '';
+  const ext = String(grp.extension || '').toLowerCase();
   if (ext === '.zip' || ext === '.rar' || ext === '.7z') return '';
 
-  if (name.includes('macula-hebrew')) return 'clearMaculaHebrew';
-  if (name.includes('macula-greek')) return 'clearMaculaGreek';
-  if (name.includes('conditional')) return 'clearNtConditionals';
-  if (name.includes('speaker') || name.includes('quotation')) return 'clearSpeakerQuotations';
-  if (name.includes('macula') && (ext === '.db' || ext === '.sqlite' || ext === '.sqlite3')) return 'maculaDbDir';
-  if ((name.includes('people') || name.includes('pessoa')) && (ext === '.mybible' || ext === '.db' || ext === '.sqlite')) return 'peopleDbDir';
-  if (name.includes('backup') && ext === '.json') return 'backups';
+  const folderLow = String(grp.folder || '').toLowerCase();
+  const sampleLow = String(grp.samples && grp.samples[0] ? grp.samples[0] : '').toLowerCase();
+  const combined = `${folderLow}/${sampleLow}`;
+
+  if (combined.includes('macula-hebrew')) return 'clearMaculaHebrew';
+  if (combined.includes('macula-greek')) return 'clearMaculaGreek';
+  if (combined.includes('conditional')) return 'clearNtConditionals';
+  if (combined.includes('speaker') || combined.includes('quotation')) return 'clearSpeakerQuotations';
+  if (sampleLow.includes('macula') && (ext === '.db' || ext === '.sqlite' || ext === '.sqlite3')) return 'maculaDbDir';
+  if ((sampleLow.includes('people') || sampleLow.includes('pessoa')) && (ext === '.mybible' || ext === '.db' || ext === '.sqlite')) return 'peopleDbDir';
+  if (sampleLow.includes('backup') && ext === '.json') return 'backups';
   if (ext === '.db' || ext === '.sqlite' || ext === '.sqlite3') return 'indicesDbDir';
   return '';
 }
@@ -77,16 +83,16 @@ function ensureInboxModalStyles() {
       position: fixed;
       inset: 0;
       z-index: 1680;
-      background: rgba(12, 16, 22, 0.56);
+      background: rgba(12, 16, 22, 0.58);
       display: flex;
       align-items: center;
       justify-content: center;
-      padding: 12px;
+      padding: 10px;
       font-family: var(--font-ui, system-ui, -apple-system, sans-serif);
     }
     .ibox-sheet {
-      width: min(640px, 100%);
-      max-height: min(88dvh, 760px);
+      width: min(720px, 100%);
+      max-height: min(90dvh, 820px);
       display: flex;
       flex-direction: column;
       overflow: hidden;
@@ -94,14 +100,14 @@ function ensureInboxModalStyles() {
       border: 1px solid var(--border, rgba(31, 35, 40, 0.18));
       background: var(--bg-elevated, var(--bg-surface, #fbf9f4));
       color: var(--text-main, #1f2328);
-      box-shadow: 0 20px 52px rgba(0, 0, 0, 0.42);
+      box-shadow: 0 20px 54px rgba(0, 0, 0, 0.44);
     }
     .ibox-head {
       display: flex;
       align-items: flex-start;
       justify-content: space-between;
       gap: 10px;
-      padding: 14px 16px 12px;
+      padding: 13px 16px 11px;
       border-bottom: 1px solid var(--border, rgba(31, 35, 40, 0.12));
       background: var(--bg-surface, #fbf9f4);
       flex-shrink: 0;
@@ -115,7 +121,7 @@ function ensureInboxModalStyles() {
     }
     .ibox-sub {
       margin-top: 3px;
-      font-size: 12.2px;
+      font-size: 12.1px;
       color: var(--text-muted, #5a616a);
       word-break: break-all;
     }
@@ -123,17 +129,17 @@ function ensureInboxModalStyles() {
       flex: 1 1 auto;
       min-height: 0;
       overflow-y: auto;
-      padding: 14px 16px;
+      padding: 13px 16px;
       display: flex;
       flex-direction: column;
-      gap: 12px;
+      gap: 11px;
       -webkit-overflow-scrolling: touch;
     }
     .ibox-banner {
       padding: 10px 12px;
       border-radius: 10px;
       border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
-      font-size: 13px;
+      font-size: 12.9px;
       line-height: 1.45;
       display: flex;
       flex-direction: column;
@@ -147,13 +153,51 @@ function ensureInboxModalStyles() {
       background: rgba(217, 119, 6, 0.11);
       border-color: rgba(217, 119, 6, 0.38);
     }
-    .ibox-sec-title {
-      font-size: 12.2px;
-      font-weight: 800;
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
-      color: var(--text-muted, #5a616a);
-      margin: 2px 0 0;
+    .ibox-banner--ai {
+      background: var(--accent-soft, rgba(39, 76, 119, 0.1));
+      border-color: var(--accent, #274c77);
+    }
+    .ibox-ai-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--accent, #274c77);
+      background: var(--bg-surface, #fbf9f4);
+    }
+    .ibox-filter-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .ibox-seg-row {
+      display: inline-flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 5px;
+    }
+    .ibox-chip {
+      min-height: 29px;
+      padding: 3px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.18));
+      background: var(--bg-app, #f5f1e8);
+      color: var(--text-main, #1f2328);
+      font-family: inherit;
+      font-size: 11.8px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .ibox-chip.is-active {
+      background: var(--accent, #274c77);
+      border-color: var(--accent, #274c77);
+      color: #ffffff;
     }
     .ibox-list {
       display: flex;
@@ -170,6 +214,15 @@ function ensureInboxModalStyles() {
       flex-direction: column;
       gap: 7px;
     }
+    .ibox-item-card--move {
+      border-left-color: #059669;
+    }
+    .ibox-item-card--delete {
+      border-left-color: #c62828;
+    }
+    .ibox-item-card--keep {
+      border-left-color: #64748b;
+    }
     .ibox-item-head {
       display: flex;
       align-items: baseline;
@@ -178,50 +231,55 @@ function ensureInboxModalStyles() {
       flex-wrap: wrap;
     }
     .ibox-item-name {
-      font-size: 14px;
+      font-size: 13.8px;
       font-weight: 800;
       color: var(--text-main, #1f2328);
       word-break: break-word;
     }
     .ibox-item-meta {
-      font-size: 11.8px;
+      font-size: 11.6px;
       font-weight: 700;
       color: var(--text-muted, #5a616a);
       white-space: nowrap;
     }
-    .ibox-item-reason {
-      font-size: 12.6px;
+    .ibox-item-samples {
+      font-size: 11.6px;
       color: var(--text-muted, #5a616a);
+      word-break: break-word;
+    }
+    .ibox-item-reason {
+      font-size: 12.2px;
+      color: var(--text-main, #1f2328);
       line-height: 1.4;
     }
     .ibox-item-controls {
       display: flex;
       flex-wrap: wrap;
-      gap: 7px;
+      gap: 6px;
       align-items: center;
     }
     .ibox-select {
-      flex: 1 1 220px;
+      flex: 1 1 200px;
       min-width: 0;
-      min-height: 36px;
-      padding: 6px 10px;
+      min-height: 35px;
+      padding: 5px 9px;
       border-radius: 8px;
       border: 1px solid var(--border, rgba(31, 35, 40, 0.2));
       background: var(--bg-surface, #ffffff);
       color: var(--text-main, #1f2328);
       font-family: inherit;
-      font-size: 13px;
+      font-size: 12.6px;
       font-weight: 600;
     }
     .ibox-btn {
-      min-height: 36px;
-      padding: 6px 12px;
+      min-height: 35px;
+      padding: 5px 11px;
       border-radius: 8px;
       border: 1px solid var(--border, rgba(31, 35, 40, 0.2));
       background: var(--bg-surface, #ffffff);
       color: var(--text-main, #1f2328);
       font-family: inherit;
-      font-size: 12.8px;
+      font-size: 12.5px;
       font-weight: 700;
       cursor: pointer;
       display: inline-flex;
@@ -239,6 +297,11 @@ function ensureInboxModalStyles() {
       border-color: var(--accent, #274c77);
       color: #ffffff;
     }
+    .ibox-btn--ok {
+      background: #059669;
+      border-color: #059669;
+      color: #ffffff;
+    }
     .ibox-btn--danger {
       border-color: rgba(198, 40, 40, 0.45);
       color: #c62828;
@@ -251,7 +314,7 @@ function ensureInboxModalStyles() {
     .ibox-moved-ul {
       margin: 0;
       padding-left: 18px;
-      font-size: 12.4px;
+      font-size: 12.3px;
       display: flex;
       flex-direction: column;
       gap: 3px;
@@ -273,7 +336,7 @@ function ensureInboxModalStyles() {
       border-radius: 8px;
       border: 1px solid var(--border, rgba(31, 35, 40, 0.12));
       background: var(--bg-app, #f5f1e8);
-      font-size: 12.4px;
+      font-size: 12.3px;
     }
     .ibox-pill {
       padding: 2px 7px;
@@ -290,6 +353,14 @@ function ensureInboxModalStyles() {
     .ibox-pill--miss {
       background: rgba(217, 119, 6, 0.16);
       color: #b45309;
+    }
+    .ibox-pill--del {
+      background: rgba(198, 40, 40, 0.15);
+      color: #c62828;
+    }
+    .ibox-pill--keep {
+      background: rgba(100, 116, 139, 0.16);
+      color: #475569;
     }
     .ibox-foot {
       display: flex;
@@ -347,7 +418,7 @@ function buildMovedToastSummary(res) {
   const parts = [];
   if (moved > 0) parts.push(`${moved} item(ns) organizado(s) de EstudoBiblico/Download`);
   if (repos.length > 0) parts.push(`Clear-Bible: ${repos.join(', ')}`);
-  if (deleted > 0) parts.push(`${deleted} sobra(s) de repositório apagada(s)`);
+  if (deleted > 0) parts.push(`${deleted} sobra(s) removida(s) automaticamente`);
   if (res.sourcesUpdated) parts.push('módulos atualizados');
   if (res.maculaUpdated) parts.push('banco MACULA vinculado');
   if (res.peopleUpdated) parts.push('banco de Pessoas vinculado');
@@ -364,8 +435,8 @@ export function closeDownloadInboxModal() {
 
 /**
  * Abre o popup da Caixa de Entrada `EstudoBiblico/Download`.
- * Exibe os arquivos que merecem atenção do usuário (para definir destino ou excluir),
- * o resumo dos itens organizados automaticamente e o status do ecossistema Clear-Bible.
+ * Agrupa arquivos por (subpasta + extensão), permite classificar tudo em lote pela IA Gemini
+ * e aplicar todas as movimentações/exclusões de uma vez.
  */
 export function openDownloadInboxModal({
   initialResult = null,
@@ -383,55 +454,122 @@ export function openDownloadInboxModal({
     movedCount: 0,
     deletedRepoFilesCount: 0,
     unrecognizedCount: 0,
+    unrecognizedTruncated: false,
     reposProcessed: [],
     moved: [],
     unrecognized: [],
     destinations: []
   };
 
+  let groups = [];
+  const decisionByGroupId = new Map();
+
   let clearStatus = null;
+  let filterMode = 'all'; // 'all' | 'move' | 'delete' | 'keep'
+  let visibleGroupLimit = GROUPS_PAGE_SIZE;
+
   let loadingScan = false;
-  let busyPath = '';
-  let armedDeletePath = '';
-  let armedDeleteTimer = null;
+  let aiBusy = false;
+  let aiProgressText = '';
+  let aiSummaryText = '';
+  let aiErrorText = '';
+  let aiAbort = null;
+
+  let batchBusy = false;
+  let batchProgressText = '';
+  let armedApplyAll = false;
+  let armedApplyTimer = null;
+  let armedSingleGroupId = '';
+  let armedSingleTimer = null;
   let destroyed = false;
 
-  const selectedDestByPath = new Map();
+  function rebuildGroupsFromResult() {
+    const unrecognized = Array.isArray(currentResult && currentResult.unrecognized)
+      ? currentResult.unrecognized
+      : [];
+    groups = buildInboxFileGroups(unrecognized);
+    decisionByGroupId.clear();
 
-  function hydrateSuggestions(result) {
-    const items = Array.isArray(result && result.unrecognized) ? result.unrecognized : [];
-    for (const item of items) {
-      if (item && item.path && !selectedDestByPath.has(item.path)) {
-        selectedDestByPath.set(item.path, suggestDestinationKey(item));
-      }
+    for (const grp of groups) {
+      const suggestedDest = suggestDestinationKeyForGroup(grp);
+      decisionByGroupId.set(grp.groupId, {
+        action: 'keep',
+        destinationKey: suggestedDest,
+        reason: (grp.items[0] && grp.items[0].reason) || 'Formato não reconhecido automaticamente.',
+        source: 'local'
+      });
+    }
+    visibleGroupLimit = GROUPS_PAGE_SIZE;
+    filterMode = 'all';
+    clearArmedTimers();
+  }
+
+  function clearArmedTimers() {
+    armedApplyAll = false;
+    armedSingleGroupId = '';
+    if (armedApplyTimer) {
+      window.clearTimeout(armedApplyTimer);
+      armedApplyTimer = null;
+    }
+    if (armedSingleTimer) {
+      window.clearTimeout(armedSingleTimer);
+      armedSingleTimer = null;
     }
   }
 
-  hydrateSuggestions(currentResult);
+  function computeDecisionCounts() {
+    let moveGroups = 0;
+    let moveFiles = 0;
+    let deleteGroups = 0;
+    let deleteFiles = 0;
+    let keepGroups = 0;
+    let keepFiles = 0;
+
+    for (const grp of groups) {
+      const dec = decisionByGroupId.get(grp.groupId) || { action: 'keep', destinationKey: '' };
+      if (dec.action === 'move' && dec.destinationKey) {
+        moveGroups++;
+        moveFiles += grp.count;
+      } else if (dec.action === 'delete') {
+        deleteGroups++;
+        deleteFiles += grp.count;
+      } else {
+        keepGroups++;
+        keepFiles += grp.count;
+      }
+    }
+
+    return {
+      moveGroups,
+      moveFiles,
+      deleteGroups,
+      deleteFiles,
+      keepGroups,
+      keepFiles,
+      actionableFiles: moveFiles + deleteFiles
+    };
+  }
+
+  rebuildGroupsFromResult();
 
   const backdrop = document.createElement('div');
   backdrop.id = 'download-inbox-organizer-backdrop';
   backdrop.className = 'ibox-backdrop';
   backdrop.setAttribute('role', 'dialog');
   backdrop.setAttribute('aria-modal', 'true');
-  backdrop.setAttribute('aria-label', 'Atenção: Arquivos em EstudoBiblico/Download');
+  backdrop.setAttribute('aria-label', 'Organizador de EstudoBiblico/Download');
   backdrop.setAttribute('data-bref-skip', '1');
   backdrop.setAttribute('data-ai-no-translate', '1');
-
   document.body.appendChild(backdrop);
-
-  function clearArmedDelete() {
-    armedDeletePath = '';
-    if (armedDeleteTimer) {
-      window.clearTimeout(armedDeleteTimer);
-      armedDeleteTimer = null;
-    }
-  }
 
   function closeModal({ rememberDismissed = true } = {}) {
     if (destroyed) return;
     destroyed = true;
-    clearArmedDelete();
+    clearArmedTimers();
+    if (aiAbort) {
+      try { aiAbort.abort(); } catch (err) { /* noop */ }
+      aiAbort = null;
+    }
     if (rememberDismissed) {
       const rem = Array.isArray(currentResult && currentResult.unrecognized)
         ? currentResult.unrecognized
@@ -465,22 +603,26 @@ export function openDownloadInboxModal({
     }
   }
 
-  async function rescanInbox() {
+  async function rescanInbox({ silentToast = false } = {}) {
     if (loadingScan || destroyed) return;
     loadingScan = true;
-    clearArmedDelete();
+    clearArmedTimers();
     render();
     try {
       const res = await nativeBridge.processDownloadInbox();
       if (destroyed) return;
       currentResult = res || currentResult;
-      hydrateSuggestions(currentResult);
+      aiSummaryText = '';
+      aiErrorText = '';
+      rebuildGroupsFromResult();
       notifyPostActionHooks(currentResult, { onSourcesUpdated, onPeopleUpdated, onMaculaUpdated });
-      const msg = buildMovedToastSummary(currentResult);
-      if (msg) {
-        eventBus.emit(EVENTS.TOAST, msg);
-      } else if (manual && (!currentResult.unrecognized || !currentResult.unrecognized.length)) {
-        eventBus.emit(EVENTS.TOAST, 'Nenhum arquivo pendente em EstudoBiblico/Download.');
+      if (!silentToast) {
+        const msg = buildMovedToastSummary(currentResult);
+        if (msg) {
+          eventBus.emit(EVENTS.TOAST, msg);
+        } else if (manual && (!currentResult.unrecognized || !currentResult.unrecognized.length)) {
+          eventBus.emit(EVENTS.TOAST, 'Nenhum arquivo pendente em EstudoBiblico/Download.');
+        }
       }
       await loadClearBibleStatus();
     } catch (err) {
@@ -493,93 +635,280 @@ export function openDownloadInboxModal({
     }
   }
 
-  async function handleMoveItem(itemPath) {
-    const destKey = selectedDestByPath.get(itemPath) || '';
-    if (!destKey) {
-      eventBus.emit(EVENTS.TOAST, 'Selecione primeiro a pasta de destino para este arquivo.');
+  async function runAiBatchClassification() {
+    if (aiBusy || batchBusy || !groups.length || destroyed) return;
+    if (!hasGeminiApiKey()) {
+      aiErrorText = 'Configure sua chave gratuita da API Gemini em Configurações → IA para classificar tudo em lote.';
+      render();
       return;
     }
-    busyPath = itemPath;
-    clearArmedDelete();
+
+    clearArmedTimers();
+    aiBusy = true;
+    aiErrorText = '';
+    aiSummaryText = '';
+    const estReqs = Math.max(1, Math.ceil(groups.length / MAX_GROUPS_PER_AI_REQUEST));
+    aiProgressText = `Enviando ${groups.length} grupo(s) em ${estReqs} requisição(ões) para a IA...`;
+    aiAbort = new AbortController();
     render();
 
     try {
-      const res = await nativeBridge.moveDownloadInboxItem(itemPath, destKey);
+      const res = await classifyInboxWithGeminiBatch({
+        unrecognized: currentResult.unrecognized || [],
+        destinations: currentResult.destinations || [],
+        signal: aiAbort.signal,
+        onProgress: (p) => {
+          if (destroyed) return;
+          aiProgressText = `Consultando IA (lote ${p.batchIndex}/${p.totalBatches} • ${p.groupsInBatch} grupos nesta requisição)...`;
+          render();
+        }
+      });
       if (destroyed) return;
 
-      const list = Array.isArray(currentResult.unrecognized) ? currentResult.unrecognized : [];
-      currentResult.unrecognized = list.filter((x) => x.path !== itemPath);
-      currentResult.unrecognizedCount = currentResult.unrecognized.length;
-      currentResult.moved = Array.isArray(currentResult.moved) ? currentResult.moved.slice() : [];
-      currentResult.moved.push({
-        name: res.name,
-        fromPath: res.fromPath,
-        toPath: res.toPath,
-        destinationKey: res.destinationKey,
-        destinationLabel: res.destinationLabel,
-        category: 'Movido manualmente'
-      });
-      currentResult.movedCount = currentResult.moved.length;
-      selectedDestByPath.delete(itemPath);
-
-      notifyPostActionHooks(res, { onSourcesUpdated, onPeopleUpdated, onMaculaUpdated });
-      eventBus.emit(EVENTS.TOAST, `"${res.name}" movido para ${res.destinationLabel}.`);
-      loadClearBibleStatus();
-
-      if (!manual && currentResult.unrecognized.length === 0) {
-        dismissedFingerprint = '';
-        closeModal({ rememberDismissed: false });
-        return;
+      groups = res.groups;
+      decisionByGroupId.clear();
+      for (const grp of groups) {
+        const dec = res.decisionsByGroupId.get(grp.groupId) || {
+          action: 'keep',
+          destinationKey: '',
+          reason: 'Mantido por segurança.'
+        };
+        decisionByGroupId.set(grp.groupId, {
+          action: dec.action,
+          destinationKey: dec.destinationKey || '',
+          reason: dec.reason || '',
+          source: 'ai'
+        });
       }
+
+      aiSummaryText =
+        `IA (${res.modelId || 'Gemini'}) analisou ${res.counts.totalFiles} arquivo(s) em ${res.requestsUsed} requisição(ões): ` +
+        `${res.counts.move} para mover • ${res.counts.delete} para excluir • ${res.counts.keep} para manter. ` +
+        `Revise se desejar e toque em "Aplicar decisões".`;
+      eventBus.emit(EVENTS.TOAST, `IA concluiu em ${res.requestsUsed} requisição(ões).`);
     } catch (err) {
-      eventBus.emit(EVENTS.TOAST, (err && err.message) || 'Falha ao mover arquivo.');
+      if (destroyed) return;
+      aiErrorText = (err && err.code === 'ABORTED')
+        ? 'Classificação pela IA cancelada.'
+        : ((err && err.message) || 'Falha ao consultar a IA em lote.');
     } finally {
       if (!destroyed) {
-        busyPath = '';
+        aiBusy = false;
+        aiProgressText = '';
+        aiAbort = null;
         render();
       }
     }
   }
 
-  async function handleDeleteItem(itemPath, itemName) {
-    if (armedDeletePath !== itemPath) {
-      clearArmedDelete();
-      armedDeletePath = itemPath;
-      armedDeleteTimer = window.setTimeout(() => {
-        if (!destroyed && armedDeletePath === itemPath) {
-          armedDeletePath = '';
+  async function executeActionsList(actions) {
+    if (!Array.isArray(actions) || !actions.length) {
+      return { movedCount: 0, deletedCount: 0, failedCount: 0 };
+    }
+
+    let totalMoved = 0;
+    let totalDeleted = 0;
+    let totalFailed = 0;
+    let mergedHooks = { sourcesUpdated: false, peopleUpdated: false, maculaUpdated: false };
+
+    if (nativeBridge.isWorkspaceBatchSupported()) {
+      const totalChunks = Math.ceil(actions.length / NATIVE_BATCH_CHUNK_SIZE);
+      for (let i = 0; i < totalChunks; i++) {
+        if (destroyed) break;
+        const slice = actions.slice(i * NATIVE_BATCH_CHUNK_SIZE, (i + 1) * NATIVE_BATCH_CHUNK_SIZE);
+        batchProgressText = totalChunks > 1
+          ? `Aplicando lote ${i + 1}/${totalChunks} (${slice.length} arquivos)...`
+          : `Aplicando ${slice.length} arquivo(s) no armazenamento...`;
+        render();
+
+        const res = await nativeBridge.applyDownloadInboxBatch(slice);
+        if (res) {
+          totalMoved += Number(res.movedCount) || 0;
+          totalDeleted += Number(res.deletedCount) || 0;
+          totalFailed += Number(res.failedCount) || 0;
+          if (res.sourcesUpdated) {
+            mergedHooks.sourcesUpdated = true;
+            mergedHooks.sources = res.sources || mergedHooks.sources;
+            mergedHooks.modules = res.modules || mergedHooks.modules;
+          }
+          if (res.peopleUpdated) mergedHooks.peopleUpdated = true;
+          if (res.maculaUpdated) mergedHooks.maculaUpdated = true;
+        }
+      }
+    } else {
+      // Fallback para APK anterior sem applyDownloadInboxBatch
+      for (let i = 0; i < actions.length; i++) {
+        if (destroyed) break;
+        const act = actions[i];
+        if (i % 10 === 0) {
+          batchProgressText = `Processando ${i + 1}/${actions.length}...`;
           render();
         }
-      }, DELETE_ARM_TIMEOUT_MS);
+        try {
+          if (act.action === 'move' && act.destinationKey) {
+            const r = await nativeBridge.moveDownloadInboxItem(act.path, act.destinationKey);
+            totalMoved++;
+            if (r && r.sourcesUpdated) mergedHooks.sourcesUpdated = true;
+            if (r && r.peopleUpdated) mergedHooks.peopleUpdated = true;
+            if (r && r.maculaUpdated) mergedHooks.maculaUpdated = true;
+          } else if (act.action === 'delete') {
+            await nativeBridge.deleteDownloadInboxItem(act.path);
+            totalDeleted++;
+          }
+        } catch (err) {
+          totalFailed++;
+        }
+      }
+    }
+
+    notifyPostActionHooks(mergedHooks, { onSourcesUpdated, onPeopleUpdated, onMaculaUpdated });
+    return { movedCount: totalMoved, deletedCount: totalDeleted, failedCount: totalFailed };
+  }
+
+  async function handleApplyAllDecisions() {
+    if (batchBusy || aiBusy || destroyed) return;
+    const counts = computeDecisionCounts();
+    if (counts.actionableFiles <= 0) {
+      eventBus.emit(EVENTS.TOAST, 'Nenhuma ação de Mover ou Excluir definida. Use a IA em lote ou escolha os destinos.');
+      return;
+    }
+
+    // Confirmação em 2 toques sempre que o lote incluir exclusões
+    if (counts.deleteFiles > 0 && !armedApplyAll) {
+      clearArmedTimers();
+      armedApplyAll = true;
+      armedApplyTimer = window.setTimeout(() => {
+        if (!destroyed && armedApplyAll) {
+          armedApplyAll = false;
+          render();
+        }
+      }, CONFIRM_ARM_TIMEOUT_MS);
       render();
       return;
     }
 
-    clearArmedDelete();
-    busyPath = itemPath;
+    clearArmedTimers();
+    const actions = [];
+    for (const grp of groups) {
+      const dec = decisionByGroupId.get(grp.groupId);
+      if (!dec) continue;
+      if (dec.action === 'move' && dec.destinationKey) {
+        for (const it of grp.items) {
+          actions.push({ path: it.path, action: 'move', destinationKey: dec.destinationKey });
+        }
+      } else if (dec.action === 'delete') {
+        for (const it of grp.items) {
+          actions.push({ path: it.path, action: 'delete' });
+        }
+      }
+    }
+
+    batchBusy = true;
+    batchProgressText = `Aplicando ${actions.length} ação(ões)...`;
     render();
 
     try {
-      await nativeBridge.deleteDownloadInboxItem(itemPath);
+      const summary = await executeActionsList(actions);
       if (destroyed) return;
 
-      const list = Array.isArray(currentResult.unrecognized) ? currentResult.unrecognized : [];
-      currentResult.unrecognized = list.filter((x) => x.path !== itemPath);
-      currentResult.unrecognizedCount = currentResult.unrecognized.length;
-      selectedDestByPath.delete(itemPath);
+      const parts = [];
+      if (summary.movedCount > 0) parts.push(`${summary.movedCount} movido(s)`);
+      if (summary.deletedCount > 0) parts.push(`${summary.deletedCount} excluído(s)`);
+      if (summary.failedCount > 0) parts.push(`${summary.failedCount} falha(s)`);
+      eventBus.emit(EVENTS.TOAST, `Lote concluído: ${parts.join(' • ') || 'sem alterações'}.`);
 
-      eventBus.emit(EVENTS.TOAST, `"${itemName}" excluído de EstudoBiblico/Download.`);
+      batchBusy = false;
+      batchProgressText = '';
+      await rescanInbox({ silentToast: true });
 
-      if (!manual && currentResult.unrecognized.length === 0) {
+      if (!manual && (!currentResult.unrecognized || !currentResult.unrecognized.length)) {
+        dismissedFingerprint = '';
+        closeModal({ rememberDismissed: false });
+      }
+    } catch (err) {
+      if (!destroyed) {
+        batchBusy = false;
+        batchProgressText = '';
+        eventBus.emit(EVENTS.TOAST, (err && err.message) || 'Falha ao aplicar decisões em lote.');
+        render();
+      }
+    }
+  }
+
+  async function handleApplySingleGroup(groupId) {
+    if (batchBusy || aiBusy || destroyed) return;
+    const grp = groups.find((g) => g.groupId === groupId);
+    const dec = decisionByGroupId.get(groupId);
+    if (!grp || !dec) return;
+
+    if (dec.action === 'keep') {
+      eventBus.emit(EVENTS.TOAST, 'Este grupo está marcado como "Manter em Download".');
+      return;
+    }
+    if (dec.action === 'move' && !dec.destinationKey) {
+      eventBus.emit(EVENTS.TOAST, 'Selecione primeiro a pasta de destino para este grupo.');
+      return;
+    }
+
+    if (dec.action === 'delete' && armedSingleGroupId !== groupId) {
+      clearArmedTimers();
+      armedSingleGroupId = groupId;
+      armedSingleTimer = window.setTimeout(() => {
+        if (!destroyed && armedSingleGroupId === groupId) {
+          armedSingleGroupId = '';
+          render();
+        }
+      }, CONFIRM_ARM_TIMEOUT_MS);
+      render();
+      return;
+    }
+
+    clearArmedTimers();
+    const actions = grp.items.map((it) => ({
+      path: it.path,
+      action: dec.action,
+      destinationKey: dec.action === 'move' ? dec.destinationKey : ''
+    }));
+
+    batchBusy = true;
+    batchProgressText = dec.action === 'delete'
+      ? `Excluindo ${grp.count} arquivo(s)...`
+      : `Movendo ${grp.count} arquivo(s)...`;
+    render();
+
+    try {
+      const summary = await executeActionsList(actions);
+      if (destroyed) return;
+
+      const removedPaths = new Set(grp.items.map((it) => it.path));
+      currentResult.unrecognized = (currentResult.unrecognized || []).filter((x) => !removedPaths.has(x.path));
+      currentResult.unrecognizedCount = Math.max(0, (Number(currentResult.unrecognizedCount) || 0) - grp.count);
+      groups = groups.filter((g) => g.groupId !== groupId);
+      decisionByGroupId.delete(groupId);
+
+      const actionLbl = dec.action === 'delete'
+        ? `${summary.deletedCount} excluído(s)`
+        : `${summary.movedCount} movido(s)`;
+      eventBus.emit(EVENTS.TOAST, `Grupo aplicado: ${actionLbl}.`);
+      loadClearBibleStatus();
+
+      if (!manual && groups.length === 0 && !currentResult.unrecognizedTruncated) {
         dismissedFingerprint = '';
         closeModal({ rememberDismissed: false });
         return;
       }
+      if (groups.length === 0 && currentResult.unrecognizedTruncated) {
+        batchBusy = false;
+        batchProgressText = '';
+        await rescanInbox({ silentToast: true });
+        return;
+      }
     } catch (err) {
-      eventBus.emit(EVENTS.TOAST, (err && err.message) || 'Falha ao excluir arquivo.');
+      eventBus.emit(EVENTS.TOAST, (err && err.message) || 'Falha ao aplicar grupo.');
     } finally {
       if (!destroyed) {
-        busyPath = '';
+        batchBusy = false;
+        batchProgressText = '';
         render();
       }
     }
@@ -594,7 +923,7 @@ export function openDownloadInboxModal({
     const dbReady = Boolean(clearStatus.maculaDbExists);
 
     return `
-      <details style="border-top:1px solid var(--border);padding-top:10px;" ${manual ? 'open' : ''}>
+      <details style="border-top:1px solid var(--border);padding-top:10px;" ${manual && !groups.length ? 'open' : ''}>
         <summary style="font-size:13px;font-weight:800;color:var(--accent);cursor:pointer;list-style:none;">
           Status Clear-Bible (${foundEss}/${totalEss} essenciais) &amp; Banco MACULA (${dbReady ? 'Pronto' : 'Pendente'}) &#9662;
         </summary>
@@ -629,21 +958,32 @@ export function openDownloadInboxModal({
   function render() {
     if (destroyed) return;
 
-    const unrecognized = Array.isArray(currentResult && currentResult.unrecognized)
-      ? currentResult.unrecognized
-      : [];
-    const moved = Array.isArray(currentResult && currentResult.moved)
-      ? currentResult.moved
-      : [];
-    const destinations = Array.isArray(currentResult && currentResult.destinations)
-      ? currentResult.destinations
-      : [];
-    const deletedCount = Number(currentResult && currentResult.deletedRepoFilesCount) || 0;
+    const totalUnrec = Number(currentResult && currentResult.unrecognizedCount) || groups.reduce((s, g) => s + g.count, 0);
+    const moved = Array.isArray(currentResult && currentResult.moved) ? currentResult.moved : [];
+    const destinations = Array.isArray(currentResult && currentResult.destinations) ? currentResult.destinations : [];
+    const deletedAutoCount = Number(currentResult && currentResult.deletedRepoFilesCount) || 0;
     const inboxPath = String((currentResult && currentResult.inboxPath) || '/storage/emulated/0/EstudoBiblico/Download');
+    const counts = computeDecisionCounts();
 
-    const titleText = unrecognized.length > 0
-      ? `Atenção: ${unrecognized.length} arquivo(s) em Download`
+    const filteredGroups = groups.filter((grp) => {
+      const dec = decisionByGroupId.get(grp.groupId) || { action: 'keep', destinationKey: '' };
+      if (filterMode === 'move') return dec.action === 'move' && Boolean(dec.destinationKey);
+      if (filterMode === 'delete') return dec.action === 'delete';
+      if (filterMode === 'keep') return dec.action === 'keep' || (dec.action === 'move' && !dec.destinationKey);
+      return true;
+    });
+
+    const visibleGroups = filteredGroups.slice(0, visibleGroupLimit);
+    const estReqs = Math.max(1, Math.ceil(groups.length / MAX_GROUPS_PER_AI_REQUEST));
+    const isLocked = aiBusy || batchBusy || loadingScan;
+
+    const titleText = totalUnrec > 0
+      ? `Download: ${totalUnrec} arquivo(s) em ${groups.length} grupo(s)`
       : 'Pasta EstudoBiblico/Download organizada';
+
+    const applyAllLabel = armedApplyAll
+      ? `Confirmar: mover ${counts.moveFiles} e excluir ${counts.deleteFiles} arq.?`
+      : `Aplicar decisões (${counts.actionableFiles} arq.)`;
 
     backdrop.innerHTML = `
       <div class="ibox-sheet">
@@ -656,16 +996,16 @@ export function openDownloadInboxModal({
         </div>
 
         <div class="ibox-body">
-          ${moved.length > 0 || deletedCount > 0 ? `
+          ${moved.length > 0 || deletedAutoCount > 0 ? `
             <div class="ibox-banner ibox-banner--ok">
               <strong>Organização automática concluída:</strong>
               <div>
-                ${moved.length > 0 ? `${moved.length} item(ns) movido(s) automaticamente para o destino correto.` : ''}
-                ${deletedCount > 0 ? ` ${deletedCount} arquivo(s) desnecessário(s) dos repositórios GitHub removido(s).` : ''}
+                ${moved.length > 0 ? `${Number(currentResult.movedCount) || moved.length} item(ns) movido(s) automaticamente.` : ''}
+                ${deletedAutoCount > 0 ? ` ${deletedAutoCount} sobra(s) de repositório/build removida(s) automaticamente.` : ''}
               </div>
               ${moved.length > 0 ? `
                 <details>
-                  <summary style="font-size:12.4px;font-weight:700;cursor:pointer;">Ver itens movidos (${moved.length})</summary>
+                  <summary style="font-size:12.2px;font-weight:700;cursor:pointer;">Ver últimos itens movidos (${moved.length})</summary>
                   <ul class="ibox-moved-ul" style="margin-top:6px;">
                     ${moved.map((m) => `
                       <li><strong>${escapeHtml(m.name)}</strong> &rarr; ${escapeHtml(m.destinationLabel || m.destinationKey)}</li>
@@ -676,56 +1016,118 @@ export function openDownloadInboxModal({
             </div>
           ` : ''}
 
-          ${unrecognized.length > 0 ? `
-            <div class="ibox-banner ibox-banner--warn">
-              <strong>Estes arquivos merecem sua atenção:</strong>
-              <span>O aplicativo não apagou nenhum arquivo desconhecido. Escolha em qual pasta deseja guardar cada item ou exclua manualmente.</span>
+          ${groups.length > 0 ? `
+            <div class="ibox-ai-bar">
+              <div style="min-width:0;flex:1 1 260px;">
+                <div style="font-size:13.2px;font-weight:800;color:var(--accent);">Classificação automática em lote com IA Gemini</div>
+                <div style="font-size:12px;color:var(--text-muted);">
+                  Os ${totalUnrec} arquivo(s) foram agrupados em <strong>${groups.length} grupo(s)</strong> por pasta e extensão — a IA analisa tudo de uma vez em apenas <strong>${estReqs} requisição(ões)</strong>.
+                </div>
+              </div>
+              <div class="ibox-seg-row">
+                ${aiBusy
+                  ? '<button type="button" class="ibox-btn ibox-btn--danger" id="ibox-btn-ai-cancel">Cancelar IA</button>'
+                  : `<button type="button" class="ibox-btn ibox-btn--primary" id="ibox-btn-ai-batch" ${isLocked ? 'disabled' : ''}>Decidir tudo com IA (${estReqs} req.)</button>`}
+              </div>
             </div>
 
-            <div class="ibox-sec-title">Pendentes de definição (${unrecognized.length})</div>
+            ${aiProgressText ? `<div class="ibox-banner ibox-banner--ai"><strong>${escapeHtml(aiProgressText)}</strong></div>` : ''}
+            ${batchProgressText ? `<div class="ibox-banner ibox-banner--ai"><strong>${escapeHtml(batchProgressText)}</strong></div>` : ''}
+            ${aiSummaryText ? `<div class="ibox-banner ibox-banner--ok">${escapeHtml(aiSummaryText)}</div>` : ''}
+            ${aiErrorText ? `<div class="ibox-banner ibox-banner--warn" style="color:#b91c1c;font-weight:700;">${escapeHtml(aiErrorText)}</div>` : ''}
+            ${currentResult.unrecognizedTruncated ? `
+              <div class="ibox-banner ibox-banner--warn">
+                Exibindo os primeiros ${currentResult.unrecognized.length} de ${totalUnrec} arquivo(s). Ao aplicar este lote, o aplicativo carregará automaticamente os restantes.
+              </div>
+            ` : ''}
+
+            <div class="ibox-filter-row">
+              <div class="ibox-seg-row">
+                <button type="button" class="ibox-chip${filterMode === 'all' ? ' is-active' : ''}" data-ibox-filter="all">Todos (${groups.length})</button>
+                <button type="button" class="ibox-chip${filterMode === 'move' ? ' is-active' : ''}" data-ibox-filter="move">Mover (${counts.moveFiles})</button>
+                <button type="button" class="ibox-chip${filterMode === 'delete' ? ' is-active' : ''}" data-ibox-filter="delete">Excluir (${counts.deleteFiles})</button>
+                <button type="button" class="ibox-chip${filterMode === 'keep' ? ' is-active' : ''}" data-ibox-filter="keep">Manter (${counts.keepFiles})</button>
+              </div>
+              ${counts.actionableFiles > 0 ? `
+                <button type="button" class="ibox-btn ${armedApplyAll ? 'ibox-btn--danger-armed' : 'ibox-btn--ok'}" id="ibox-btn-apply-all" ${isLocked ? 'disabled' : ''}>
+                  ${escapeHtml(applyAllLabel)}
+                </button>
+              ` : ''}
+            </div>
+
             <div class="ibox-list">
-              ${unrecognized.map((item, idx) => {
-                const chosen = selectedDestByPath.get(item.path) || '';
-                const isBusy = busyPath === item.path;
-                const isArmed = armedDeletePath === item.path;
+              ${visibleGroups.map((grp) => {
+                const dec = decisionByGroupId.get(grp.groupId) || { action: 'keep', destinationKey: '', reason: '', source: 'local' };
+                const isSingleArmed = armedSingleGroupId === grp.groupId;
+                const cardMod = dec.action === 'move' && dec.destinationKey
+                  ? 'ibox-item-card--move'
+                  : (dec.action === 'delete' ? 'ibox-item-card--delete' : 'ibox-item-card--keep');
+                const badgeHtml = dec.action === 'move' && dec.destinationKey
+                  ? '<span class="ibox-pill ibox-pill--ok">Mover</span>'
+                  : (dec.action === 'delete'
+                      ? '<span class="ibox-pill ibox-pill--del">Excluir</span>'
+                      : '<span class="ibox-pill ibox-pill--keep">Manter</span>');
+
                 return `
-                  <article class="ibox-item-card" data-ibox-idx="${idx}">
+                  <article class="ibox-item-card ${cardMod}" data-ibox-gid="${escapeHtml(grp.groupId)}">
                     <div class="ibox-item-head">
-                      <span class="ibox-item-name">${escapeHtml(item.name)}</span>
-                      <span class="ibox-item-meta">${escapeHtml(formatFileSize(item.sizeBytes))}</span>
+                      <span class="ibox-item-name">${escapeHtml(grp.title)}</span>
+                      <span class="ibox-seg-row">
+                        ${badgeHtml}
+                        ${dec.source === 'ai' ? '<span class="ibox-pill ibox-pill--miss">IA</span>' : ''}
+                        <span class="ibox-item-meta">${escapeHtml(formatFileSize(grp.totalBytes))}</span>
+                      </span>
                     </div>
-                    ${item.relativePath && item.relativePath !== item.name ? `
-                      <div style="font-size:11.6px;color:var(--text-muted);">Download/${escapeHtml(item.relativePath)}</div>
-                    ` : ''}
-                    <div class="ibox-item-reason">${escapeHtml(item.reason || 'Formato não reconhecido automaticamente.')}</div>
+                    ${grp.count > 1 ? `
+                      <div class="ibox-item-samples">Exemplos: ${escapeHtml(grp.samples.join(', '))}${grp.count > grp.samples.length ? ` (+${grp.count - grp.samples.length})` : ''}</div>
+                    ` : (grp.folder !== '(raiz de Download)' ? `<div class="ibox-item-samples">Download/${escapeHtml(grp.folder)}</div>` : '')}
+                    ${dec.reason ? `<div class="ibox-item-reason">${escapeHtml(dec.reason)}</div>` : ''}
+
                     <div class="ibox-item-controls">
-                      <select class="ibox-select" data-ibox-dest-idx="${idx}" ${isBusy ? 'disabled' : ''} aria-label="Pasta de destino para ${escapeHtml(item.name)}">
-                        <option value="" ${!chosen ? 'selected' : ''}>— Escolher pasta de destino —</option>
-                        ${destinations.map((d) => `
-                          <option value="${escapeHtml(d.key)}" ${d.key === chosen ? 'selected' : ''}>${escapeHtml(d.label)}</option>
-                        `).join('')}
+                      <select class="ibox-select" style="flex:0 1 132px;" data-ibox-act-gid="${escapeHtml(grp.groupId)}" ${isLocked ? 'disabled' : ''} aria-label="Ação para ${escapeHtml(grp.title)}">
+                        <option value="keep" ${dec.action === 'keep' ? 'selected' : ''}>Manter</option>
+                        <option value="move" ${dec.action === 'move' ? 'selected' : ''}>Mover para…</option>
+                        <option value="delete" ${dec.action === 'delete' ? 'selected' : ''}>Excluir</option>
                       </select>
-                      <button
-                        type="button"
-                        class="ibox-btn ibox-btn--primary"
-                        data-ibox-move-idx="${idx}"
-                        ${(!chosen || isBusy) ? 'disabled' : ''}
-                      >${isBusy ? 'Movendo...' : 'Mover'}</button>
-                      <button
-                        type="button"
-                        class="ibox-btn ${isArmed ? 'ibox-btn--danger-armed' : 'ibox-btn--danger'}"
-                        data-ibox-del-idx="${idx}"
-                        ${isBusy ? 'disabled' : ''}
-                      >${isArmed ? 'Confirmar exclusão?' : 'Excluir'}</button>
+
+                      ${dec.action === 'move' ? `
+                        <select class="ibox-select" data-ibox-dest-gid="${escapeHtml(grp.groupId)}" ${isLocked ? 'disabled' : ''} aria-label="Pasta de destino">
+                          <option value="" ${!dec.destinationKey ? 'selected' : ''}>— Escolher destino —</option>
+                          ${destinations.map((d) => `
+                            <option value="${escapeHtml(d.key)}" ${d.key === dec.destinationKey ? 'selected' : ''}>${escapeHtml(d.label)}</option>
+                          `).join('')}
+                        </select>
+                      ` : ''}
+
+                      ${dec.action !== 'keep' ? `
+                        <button
+                          type="button"
+                          class="ibox-btn ${dec.action === 'delete' ? (isSingleArmed ? 'ibox-btn--danger-armed' : 'ibox-btn--danger') : 'ibox-btn--primary'}"
+                          data-ibox-exec-gid="${escapeHtml(grp.groupId)}"
+                          ${isLocked || (dec.action === 'move' && !dec.destinationKey) ? 'disabled' : ''}
+                        >
+                          ${dec.action === 'delete'
+                            ? (isSingleArmed ? `Confirmar excluir (${grp.count})?` : `Excluir (${grp.count})`)
+                            : `Mover (${grp.count})`}
+                        </button>
+                      ` : ''}
                     </div>
                   </article>
                 `;
               }).join('')}
             </div>
+
+            ${filteredGroups.length > visibleGroupLimit ? `
+              <div style="display:flex;justify-content:center;gap:8px;padding-top:4px;">
+                <button type="button" class="ibox-btn" id="ibox-btn-more-groups">
+                  Mostrar mais (+${Math.min(GROUPS_PAGE_SIZE, filteredGroups.length - visibleGroupLimit)} de ${filteredGroups.length - visibleGroupLimit} restantes)
+                </button>
+              </div>
+            ` : ''}
           ` : `
             <div class="ibox-banner ibox-banner--ok">
               <strong>Nenhum arquivo pendente em EstudoBiblico/Download.</strong>
-              <span>Solte arquivos de módulos, bancos de dados, PDFs, EPUBs, backups ou pastas extraídas do GitHub (<code>-main</code>) nesta pasta e o aplicativo organizará tudo automaticamente.</span>
+              <span>Solte módulos bíblicos, bancos SQLite, PDFs, EPUBs, backups ou pastas extraídas do GitHub nesta pasta e o aplicativo organizará tudo automaticamente.</span>
             </div>
           `}
 
@@ -734,28 +1136,65 @@ export function openDownloadInboxModal({
 
         <div class="ibox-foot">
           <div class="ibox-foot-group">
-            <button type="button" class="ibox-btn" id="ibox-btn-open-folder">Abrir pasta Download</button>
-            <button type="button" class="ibox-btn" id="ibox-btn-rescan" ${loadingScan ? 'disabled' : ''}>
+            <button type="button" class="ibox-btn" id="ibox-btn-open-folder" ${isLocked ? 'disabled' : ''}>Abrir Download</button>
+            <button type="button" class="ibox-btn" id="ibox-btn-rescan" ${isLocked ? 'disabled' : ''}>
               ${renderUiIcon('refresh', { size: 14 })}
               <span>${loadingScan ? 'Verificando...' : 'Reescanear'}</span>
             </button>
           </div>
-          <button type="button" class="ibox-btn ibox-btn--primary" id="ibox-btn-done">
-            ${unrecognized.length > 0 ? 'Decidir depois' : 'Fechar'}
-          </button>
+          <div class="ibox-foot-group">
+            ${counts.actionableFiles > 0 ? `
+              <button type="button" class="ibox-btn ${armedApplyAll ? 'ibox-btn--danger-armed' : 'ibox-btn--ok'}" id="ibox-btn-apply-all-foot" ${isLocked ? 'disabled' : ''}>
+                ${escapeHtml(applyAllLabel)}
+              </button>
+            ` : ''}
+            <button type="button" class="ibox-btn ibox-btn--primary" id="ibox-btn-done">
+              ${groups.length > 0 ? 'Decidir depois' : 'Fechar'}
+            </button>
+          </div>
         </div>
       </div>
     `;
 
+    bindEvents();
+  }
+
+  function bindEvents() {
     backdrop.onclick = (ev) => {
-      if (ev.target === backdrop) closeModal({ rememberDismissed: true });
+      if (ev.target === backdrop && !batchBusy && !aiBusy) {
+        closeModal({ rememberDismissed: true });
+      }
     };
 
     backdrop.querySelector('#ibox-btn-close-x')?.addEventListener('click', () => closeModal({ rememberDismissed: true }));
     backdrop.querySelector('#ibox-btn-done')?.addEventListener('click', () => closeModal({ rememberDismissed: true }));
-    backdrop.querySelector('#ibox-btn-rescan')?.addEventListener('click', rescanInbox);
+    backdrop.querySelector('#ibox-btn-rescan')?.addEventListener('click', () => rescanInbox());
+
+    backdrop.querySelector('#ibox-btn-ai-batch')?.addEventListener('click', runAiBatchClassification);
+    backdrop.querySelector('#ibox-btn-ai-cancel')?.addEventListener('click', () => {
+      if (aiAbort) {
+        try { aiAbort.abort(); } catch (err) { /* noop */ }
+      }
+    });
+
+    backdrop.querySelector('#ibox-btn-apply-all')?.addEventListener('click', handleApplyAllDecisions);
+    backdrop.querySelector('#ibox-btn-apply-all-foot')?.addEventListener('click', handleApplyAllDecisions);
+
+    backdrop.querySelector('#ibox-btn-more-groups')?.addEventListener('click', () => {
+      visibleGroupLimit += GROUPS_PAGE_SIZE;
+      render();
+    });
+
+    backdrop.querySelectorAll('[data-ibox-filter]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        filterMode = btn.getAttribute('data-ibox-filter') || 'all';
+        visibleGroupLimit = GROUPS_PAGE_SIZE;
+        render();
+      });
+    });
 
     backdrop.querySelector('#ibox-btn-open-folder')?.addEventListener('click', async () => {
+      const inboxPath = String((currentResult && currentResult.inboxPath) || '/storage/emulated/0/EstudoBiblico/Download');
       try {
         const openRes = await nativeBridge.openWorkspaceFolder('downloadInbox');
         if (!openRes || !openRes.opened) {
@@ -766,30 +1205,41 @@ export function openDownloadInboxModal({
       }
     });
 
-    backdrop.querySelectorAll('[data-ibox-dest-idx]').forEach((sel) => {
+    backdrop.querySelectorAll('[data-ibox-act-gid]').forEach((sel) => {
       sel.addEventListener('change', () => {
-        const idx = Number(sel.getAttribute('data-ibox-dest-idx'));
-        const item = unrecognized[idx];
-        if (!item) return;
-        selectedDestByPath.set(item.path, sel.value || '');
-        const moveBtn = backdrop.querySelector(`[data-ibox-move-idx="${idx}"]`);
-        if (moveBtn) moveBtn.disabled = !sel.value;
+        const gid = sel.getAttribute('data-ibox-act-gid') || '';
+        const prev = decisionByGroupId.get(gid) || { action: 'keep', destinationKey: '', reason: '', source: 'user' };
+        const nextAction = sel.value || 'keep';
+        clearArmedTimers();
+        decisionByGroupId.set(gid, {
+          ...prev,
+          action: nextAction,
+          destinationKey: nextAction === 'move' ? (prev.destinationKey || '') : '',
+          source: 'user'
+        });
+        render();
       });
     });
 
-    backdrop.querySelectorAll('[data-ibox-move-idx]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const idx = Number(btn.getAttribute('data-ibox-move-idx'));
-        const item = unrecognized[idx];
-        if (item) handleMoveItem(item.path);
+    backdrop.querySelectorAll('[data-ibox-dest-gid]').forEach((sel) => {
+      sel.addEventListener('change', () => {
+        const gid = sel.getAttribute('data-ibox-dest-gid') || '';
+        const prev = decisionByGroupId.get(gid) || { action: 'move', destinationKey: '', reason: '', source: 'user' };
+        clearArmedTimers();
+        decisionByGroupId.set(gid, {
+          ...prev,
+          action: 'move',
+          destinationKey: sel.value || '',
+          source: 'user'
+        });
+        render();
       });
     });
 
-    backdrop.querySelectorAll('[data-ibox-del-idx]').forEach((btn) => {
+    backdrop.querySelectorAll('[data-ibox-exec-gid]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const idx = Number(btn.getAttribute('data-ibox-del-idx'));
-        const item = unrecognized[idx];
-        if (item) handleDeleteItem(item.path, item.name);
+        const gid = btn.getAttribute('data-ibox-exec-gid') || '';
+        if (gid) handleApplySingleGroup(gid);
       });
     });
   }
@@ -905,7 +1355,6 @@ export function setupDownloadInboxAutoSync({
     }).catch(() => {});
   };
 
-  // Primeira verificação logo após a inicialização do app
   window.setTimeout(trigger, 900);
 
   if (typeof document !== 'undefined') {
