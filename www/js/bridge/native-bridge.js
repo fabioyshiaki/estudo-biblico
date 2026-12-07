@@ -145,6 +145,7 @@ function createWebFallback() {
         movedCount: 0,
         deletedRepoFilesCount: 0,
         unrecognizedCount: 0,
+        unrecognizedTruncated: false,
         hasChanges: false,
         needsUserAttention: false,
         reposProcessed: [],
@@ -177,6 +178,33 @@ function createWebFallback() {
         deleted: true,
         deletedCount: 1,
         deletedPath: String(path || '')
+      };
+    },
+    async applyDownloadInboxBatch({ actions = [] } = {}) {
+      const list = Array.isArray(actions) ? actions : [];
+      let movedCount = 0;
+      let deletedCount = 0;
+      let skippedCount = 0;
+      for (const a of list) {
+        if (!a || !a.path) {
+          skippedCount++;
+          continue;
+        }
+        if (a.action === 'move' && a.destinationKey) movedCount++;
+        else if (a.action === 'delete') deletedCount++;
+        else skippedCount++;
+      }
+      return {
+        ok: true,
+        movedCount,
+        deletedCount,
+        skippedCount,
+        failedCount: 0,
+        moved: [],
+        errors: [],
+        sourcesUpdated: false,
+        peopleUpdated: false,
+        maculaUpdated: false
       };
     },
     async openWorkspaceFolder({ folderKey = 'root' } = {}) {
@@ -386,6 +414,11 @@ export const nativeBridge = {
     return Boolean(p && typeof p.processDownloadInbox === 'function');
   },
 
+  isWorkspaceBatchSupported() {
+    const p = getNativePlugin();
+    return Boolean(p && typeof p.applyDownloadInboxBatch === 'function');
+  },
+
   isMaculaDbSupported() {
     const p = getNativePlugin();
     return Boolean(p && typeof p.queryMaculaDb === 'function');
@@ -436,6 +469,13 @@ export const nativeBridge = {
     const cleanPath = String(path || '').trim();
     return runLogged('INBOX', 'deleteDownloadInboxItem', { file: shortFileName(cleanPath) }, () =>
       invokeMethod('deleteDownloadInboxItem', { path: cleanPath })
+    );
+  },
+
+  applyDownloadInboxBatch(actions = []) {
+    const list = Array.isArray(actions) ? actions : [];
+    return runLogged('INBOX', 'applyDownloadInboxBatch', { count: list.length }, () =>
+      invokeMethod('applyDownloadInboxBatch', { actions: list })
     );
   },
 
