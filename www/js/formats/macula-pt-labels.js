@@ -1,8 +1,8 @@
 /**
  * Dicionário 100% off-line em português para todas as camadas linguísticas do banco `macula_bible.db`:
  * - Morfologia Hebraica/Aramaica (WLC / OSHB) e Grega (SBLGNT / Nestle 1904)
- * - Classes de Orações Condicionais do NT Grego (Clear-Bible/nt-conditionals)
- * - Falantes e Citações Diretas/Aninhadas (Clear-Bible/speaker-quotations)
+ * - Classes de Orações Condicionais do NT Grego (Clear-Bible/nt-conditionals) + inferência normalizada
+ * - Falantes, Citações e Tipos de Discurso (Clear-Bible/speaker-quotations) + extrator de JSON cru
  * - 93 Domínios Semânticos de Louw-Nida + ramos principais do SDBH
  * - Papéis Sintáticos (Lowfat), Papéis Semânticos (frame) e Adjuntos Circunstanciais (adjunct-types)
  * - Paletas de cores de alto contraste para Participantes (P1..P10) e Camadas da Árvore Sintática (N1..N6)
@@ -13,6 +13,14 @@ function normKey(raw) {
     .trim()
     .toLowerCase()
     .replace(/[\s_-]+/g, '');
+}
+
+function stripGreekDiacritics(raw) {
+  return String(raw || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
 }
 
 // =============================================================================
@@ -119,7 +127,6 @@ export const BINYAN_PT = Object.freeze({
   polpal: { label: 'Polpal', summary: 'Passiva do Pilpel' },
   hithpalpel: { label: 'Hitpalpel', summary: 'Reflexiva do Pilpel' },
   nitpael: { label: 'Nitpael', summary: 'Passiva/reflexiva tardia' },
-  // Aramaico bíblico (Daniel / Esdras)
   peal: { label: 'Peal (Aramaico)', summary: 'Ação simples ativa no aramaico' },
   peil: { label: 'Peil (Aramaico)', summary: 'Ação simples passiva no aramaico' },
   pael: { label: 'Pael (Aramaico)', summary: 'Ação intensiva ativa no aramaico' },
@@ -150,7 +157,6 @@ export const TENSE_PT = Object.freeze({
   perf: 'Perfeito',
   pluperfect: 'Mais-que-perfeito',
   plup: 'Mais-que-perfeito',
-  // Conjugações / aspectos hebraicos
   qatal: 'Perfeito (Qatal)',
   yiqtol: 'Imperfeito (Yiqtol)',
   wayyiqtol: 'Narrativo (Wayyiqtol)',
@@ -203,7 +209,6 @@ export const MOOD_PT = Object.freeze({
 });
 
 export const CASE_OR_STATE_PT = Object.freeze({
-  // Casos gregos (NT)
   nominative: 'Nominativo',
   nom: 'Nominativo',
   genitive: 'Genitivo',
@@ -214,7 +219,6 @@ export const CASE_OR_STATE_PT = Object.freeze({
   acc: 'Acusativo',
   vocative: 'Vocativo',
   voc: 'Vocativo',
-  // Estados e subtipos hebraicos/aramaicos (AT)
   absolute: 'Estado absoluto',
   abs: 'Estado absoluto',
   construct: 'Estado construto',
@@ -349,8 +353,33 @@ export const CONDITIONAL_CLASS_PT = Object.freeze({
   }
 });
 
+/**
+ * Infere a classe condicional a partir da prótase e apódose gregas (ignorando acentos/espíritos)
+ * quando o registro veio salvo como `other` no banco.
+ */
+export function inferConditionalClassFromGreek(currentClass, protasisText, apodosisText) {
+  const cls = String(currentClass || 'other').trim().toLowerCase();
+  if (cls && cls !== 'other' && CONDITIONAL_CLASS_PT[cls]) {
+    return cls;
+  }
+  const prot = stripGreekDiacritics(protasisText);
+  const apod = stripGreekDiacritics(apodosisText);
+  if (!prot) return 'other';
+
+  if (/(?:^|[\s,.;·(])(?:εαν|καν)(?:$|[\s,.;·)])/.test(prot)) {
+    return '3rd';
+  }
+  if (/(?:^|[\s,.;·(])(?:ει|ειπερ|ειγε)(?:$|[\s,.;·)])/.test(prot)) {
+    if (/(?:^|[\s,.;·(])αν(?:$|[\s,.;·)])/.test(apod)) {
+      return '2nd';
+    }
+    return '1st';
+  }
+  return 'other';
+}
+
 // =============================================================================
-// 5. FALANTES E CITAÇÕES (SPEAKER-QUOTATIONS)
+// 5. FALANTES, CITAÇÕES E TIPOS DE DISCURSO (SPEAKER-QUOTATIONS)
 // =============================================================================
 
 export const SPEAKER_KIND_PT = Object.freeze({
@@ -363,69 +392,215 @@ export const SPEAKER_KIND_PT = Object.freeze({
   other: { id: 'other', label: 'Outro Falante', shortLabel: 'Falante', color: '#64748b' }
 });
 
+export const QUOTE_TYPE_PT = Object.freeze({
+  hypothetical: 'Fala hipotética',
+  dialogue: 'Diálogo',
+  direct: 'Discurso direto',
+  indirect: 'Discurso indireto',
+  implicit: 'Fala implícita',
+  implied: 'Fala implícita',
+  oldtestament: 'Citação do AT',
+  quotation: 'Citação',
+  quote: 'Citação',
+  embedded: 'Citação embutida',
+  proverb: 'Provérbio / Ditado',
+  rhetorical: 'Fala retórica',
+  prayer: 'Oração',
+  singing: 'Cântico',
+  song: 'Cântico',
+  shouting: 'Clamor / Brado',
+  loud: 'Em alta voz',
+  whispering: 'Sussurro',
+  thought: 'Pensamento interior',
+  internal: 'Pensamento interior',
+  letter: 'Carta / Escrito',
+  written: 'Texto escrito',
+  prophecy: 'Profecia',
+  normal: ''
+});
+
 export const COMMON_SPEAKERS_PT = Object.freeze({
   god: 'Deus',
-  yhwh: 'SENHOR (YHWH)',
-  yahweh: 'SENHOR (YHWH)',
+  yhwh: 'YHWH',
+  yahweh: 'YHWH',
   lord: 'Senhor',
+  thelord: 'SENHOR',
   jesus: 'Jesus',
   christ: 'Cristo',
+  jesuschrist: 'Jesus Cristo',
   holyspirit: 'Espírito Santo',
   spiritofgod: 'Espírito de Deus',
   angel: 'Anjo',
   angelofthelord: 'Anjo do SENHOR',
   gabriel: 'Gabriel',
   michael: 'Miguel',
+  adam: 'Adão',
+  eve: 'Eva',
+  cain: 'Caim',
+  noah: 'Noé',
+  abraham: 'Abraão',
+  abram: 'Abrão',
+  sarah: 'Sara',
+  sarai: 'Sarai',
+  hagar: 'Agar',
+  lot: 'Ló',
+  isaac: 'Isaque',
+  rebekah: 'Rebeca',
+  jacob: 'Jacó',
+  esau: 'Esaú',
+  laban: 'Labão',
+  rachel: 'Raquel',
+  leah: 'Lia',
+  joseph: 'José',
+  judah: 'Judá',
+  pharaoh: 'Faraó',
   moses: 'Moisés',
   aaron: 'Arão',
-  abraham: 'Abraão',
-  sarah: 'Sara',
-  isaac: 'Isaque',
-  jacob: 'Jacó',
-  joseph: 'José',
+  miriam: 'Miriã',
+  jethro: 'Jetro',
   joshua: 'Josué',
+  caleb: 'Calebe',
   balaam: 'Balaão',
   balak: 'Balaque',
   donkey: 'Jumenta de Balaão',
+  gideon: 'Gideão',
+  samson: 'Sansão',
+  delilah: 'Dalila',
+  ruth: 'Rute',
+  naomi: 'Noemi',
+  boaz: 'Boaz',
+  hannah: 'Ana',
+  eli: 'Eli',
   samuel: 'Samuel',
   saul: 'Saul',
+  jonathan: 'Jônatas',
   david: 'Davi',
+  goliath: 'Golias',
+  nathan: 'Natã',
+  bathsheba: 'Bate-Seba',
+  absalom: 'Absalão',
+  joab: 'Joabe',
   solomon: 'Salomão',
   elijah: 'Elias',
   elisha: 'Eliseu',
-  isaiah: 'Isaías',
-  jeremiah: 'Jeremias',
-  ezekiel: 'Ezequiel',
-  daniel: 'Daniel',
+  ahab: 'Acabe',
+  jezebel: 'Jezabel',
+  hezekiah: 'Ezequias',
+  josiah: 'Josias',
+  nebuchadnezzar: 'Nabucodonosor',
+  cyrus: 'Ciro',
+  darius: 'Dario',
+  ezra: 'Esdras',
+  nehemiah: 'Neemias',
+  esther: 'Ester',
+  mordecai: 'Mardoqueu',
+  haman: 'Hamã',
   job: 'Jó',
   eliphaz: 'Elifaz',
   bildad: 'Bildade',
   zophar: 'Zofar',
   elihu: 'Eliú',
   psalmist: 'Salmista',
-  peter: 'Pedro',
-  simonpeter: 'Simão Pedro',
-  paul: 'Paulo',
-  john: 'João',
-  johnthebaptist: 'João Batista',
-  james: 'Tiago',
+  isaiah: 'Isaías',
+  jeremiah: 'Jeremias',
+  ezekiel: 'Ezequiel',
+  daniel: 'Daniel',
+  hosea: 'Oséias',
+  joel: 'Joel',
+  amos: 'Amós',
+  jonah: 'Jonas',
+  micah: 'Miqueias',
+  habakkuk: 'Habacuque',
+  haggai: 'Ageu',
+  zechariah: 'Zacarias',
+  malachi: 'Malaquias',
+  elizabeth: 'Isabel',
   mary: 'Maria',
   martha: 'Marta',
+  lazarus: 'Lázaro',
+  johnthebaptist: 'João Batista',
+  peter: 'Pedro',
+  simonpeter: 'Simão Pedro',
+  andrew: 'André',
+  james: 'Tiago',
+  john: 'João',
+  philip: 'Filipe',
+  thomas: 'Tomé',
+  matthew: 'Mateus',
+  judas: 'Judas',
+  judasiscariot: 'Judas Iscariotes',
+  nicodemus: 'Nicodemos',
   pilate: 'Pilatos',
   herod: 'Herodes',
+  caiaphas: 'Caifás',
+  stephen: 'Estêvão',
+  paul: 'Paulo',
+  apollos: 'Apolo',
+  cephas: 'Cefas',
+  barnabas: 'Barnabé',
+  silas: 'Silas',
+  timothy: 'Timóteo',
+  titus: 'Tito',
+  cornelius: 'Cornélio',
+  felix: 'Félix',
+  festus: 'Festo',
+  agrippa: 'Agripa',
   pharisees: 'Fariseus',
   sadducees: 'Saduceus',
   scribes: 'Escribas',
   disciples: 'Discípulos',
+  apostles: 'Apóstolos',
   crowd: 'Multidão',
   multitude: 'Multidão',
   people: 'Povo',
+  israel: 'Israel',
   israelites: 'Israelitas',
+  jews: 'Judeus',
+  jewishleaders: 'Líderes judeus',
+  chiefpriests: 'Sumos sacerdotes',
+  elders: 'Anciãos',
+  soldiers: 'Soldados',
+  servants: 'Servos',
   satan: 'Satanás',
   devil: 'Diabo',
   serpent: 'Serpente',
-  narrator: 'Narrador'
+  demon: 'Demônio',
+  demons: 'Demônios',
+  unclean: 'Espírito imundo',
+  uncleanspirit: 'Espírito imundo',
+  evilspirit: 'Espírito maligno',
+  narrator: 'Narrador',
+  voicefromheaven: 'Voz do céu',
+  scripture: 'Escritura'
 });
+
+const SPEAKER_PREFIX_PATTERNS = [
+  { re: /^follower\s+of\s+(.+)$/i, pt: 'Seguidor de' },
+  { re: /^followers\s+of\s+(.+)$/i, pt: 'Seguidores de' },
+  { re: /^people\s+of\s+(.+)$/i, pt: 'Povo de' },
+  { re: /^king\s+of\s+(.+)$/i, pt: 'Rei de' },
+  { re: /^queen\s+of\s+(.+)$/i, pt: 'Rainha de' },
+  { re: /^men\s+of\s+(.+)$/i, pt: 'Homens de' },
+  { re: /^women\s+of\s+(.+)$/i, pt: 'Mulheres de' },
+  { re: /^sons\s+of\s+(.+)$/i, pt: 'Filhos de' },
+  { re: /^children\s+of\s+(.+)$/i, pt: 'Filhos de' },
+  { re: /^elders\s+of\s+(.+)$/i, pt: 'Anciãos de' },
+  { re: /^servants\s+of\s+(.+)$/i, pt: 'Servos de' },
+  { re: /^servant\s+of\s+(.+)$/i, pt: 'Servo de' },
+  { re: /^disciples\s+of\s+(.+)$/i, pt: 'Discípulos de' },
+  { re: /^angel\s+of\s+(.+)$/i, pt: 'Anjo de' },
+  { re: /^spirit\s+of\s+(.+)$/i, pt: 'Espírito de' },
+  { re: /^messenger\s+of\s+(.+)$/i, pt: 'Mensageiro de' },
+  { re: /^messengers\s+of\s+(.+)$/i, pt: 'Mensageiros de' },
+  { re: /^prophet\s+of\s+(.+)$/i, pt: 'Profeta de' },
+  { re: /^prophets\s+of\s+(.+)$/i, pt: 'Profetas de' },
+  { re: /^wife\s+of\s+(.+)$/i, pt: 'Esposa de' },
+  { re: /^mother\s+of\s+(.+)$/i, pt: 'Mãe de' },
+  { re: /^father\s+of\s+(.+)$/i, pt: 'Pai de' },
+  { re: /^brother\s+of\s+(.+)$/i, pt: 'Irmão de' },
+  { re: /^brothers\s+of\s+(.+)$/i, pt: 'Irmãos de' },
+  { re: /^daughter\s+of\s+(.+)$/i, pt: 'Filha de' }
+];
 
 // =============================================================================
 // 6. PAPÉIS SINTÁTICOS (LOWFAT), PAPÉIS SEMÂNTICOS (FRAME) E ADJUNTOS
@@ -524,7 +699,6 @@ export const ADJUNCT_TYPE_PT = Object.freeze({
   circumstance: 'Circunstância'
 });
 
-// Códigos sintáticos curtos que NÃO são tipos de adjunto (filtrados caso um banco antigo os contenha)
 const NON_ADJUNCT_ROLE_CODES = new Set([
   'v', 'vc', 's', 'o', 'o2', 'io', 'p', 'c', 'cl', 'adv', 'adj', 'cc', 'cs', 'aux', 'neg', 'voc'
 ]);
@@ -629,7 +803,6 @@ export const LOUW_NIDA_DOMAINS_PT = Object.freeze({
   93: 'Nomes de Pessoas e Lugares'
 });
 
-// Ramos principais hierárquicos do SDBH (`lexdomain` no Antigo Testamento)
 export const SDBH_ROOT_BRANCH_PT = Object.freeze({
   '001': 'Entidades e Objetos',
   '001001': 'Seres Vivos e Sobrenaturais',
@@ -649,7 +822,7 @@ export const SDBH_ROOT_BRANCH_PT = Object.freeze({
 });
 
 // =============================================================================
-// 8. FUNÇÕES UTILITÁRIAS DE TRADUÇÃO E FORMATAÇÃO PARA A UI E IA GEMINI
+// 8. FUNÇÕES UTILITÁRIAS DE TRADUÇÃO E SANITIZAÇÃO PARA UI E IA GEMINI
 // =============================================================================
 
 export function translatePosPt(rawPos) {
@@ -710,24 +883,163 @@ export function getSpeakerKindMetaPt(kind) {
   return SPEAKER_KIND_PT[k] || SPEAKER_KIND_PT.other;
 }
 
-export function translateSpeakerNamePt(rawName) {
-  const clean = String(rawName || '').trim();
+export function classifySpeakerKindFromName(speakerLabel, fallbackKind = 'other') {
+  const low = String(speakerLabel || '').trim().toLowerCase();
+  if (!low) return fallbackKind || 'other';
+  if (/(?:jesus|christ|cristo|messiah|messias|son of man|filho do homem|lamb|cordeiro)/.test(low)) {
+    return 'jesus';
+  }
+  if (/(?:^|\b)(?:god|deus|yhwh|yahweh|senhor|lord|holy spirit|espírito santo|spirit of god|father|almighty)(?:\b|$)/.test(low)) {
+    if (/(?:angel|anjo)/.test(low)) return 'angel';
+    return 'divine';
+  }
+  if (/(?:angel|anjo|gabriel|michael|miguel|cherub|seraph)/.test(low)) {
+    return 'angel';
+  }
+  if (/(?:satan|satanás|devil|diabo|serpent|serpente|demon|demônio|unclean spirit|evil spirit|pharisee|fariseu|sadducee|saduceu|scribe|escriba)/.test(low)) {
+    return 'adversary';
+  }
+  if (/(?:crowd|multidão|multitude|people|povo|disciples|discípulos|israelites|israelitas|soldiers|soldados|elders|anciãos|leaders|líderes|men of|women of|followers|seguidores|servants|servos|sons of|filhos de)/.test(low)) {
+    return 'group';
+  }
+  return 'human';
+}
+
+export function translateQuoteDeliveryPt(rawDelivery) {
+  const clean = String(rawDelivery || '').trim();
   if (!clean) return '';
+  const parts = clean.split(/[•|,;/]+/).map((p) => p.trim()).filter(Boolean);
+  const out = [];
+  const seen = new Set();
+
+  for (const part of parts) {
+    const k = normKey(part);
+    if (!k || k === 'normal') continue;
+    const translated = Object.prototype.hasOwnProperty.call(QUOTE_TYPE_PT, k)
+      ? QUOTE_TYPE_PT[k]
+      : part;
+    if (translated && !seen.has(translated.toLowerCase())) {
+      seen.add(translated.toLowerCase());
+      out.push(translated);
+    }
+  }
+  return out.join(' • ');
+}
+
+function translateSingleSpeakerPhrasePt(rawPhrase) {
+  const clean = String(rawPhrase || '').trim();
+  if (!clean) return '';
+
+  // Trata formato com parênteses, ex.: "God (Yahweh)" -> "Deus (YHWH)"
+  const parenMatch = /^(.+?)\s*\(([^()]+)\)$/.exec(clean);
+  if (parenMatch) {
+    const left = translateSingleSpeakerPhrasePt(parenMatch[1]);
+    const right = translateSingleSpeakerPhrasePt(parenMatch[2]);
+    if (left && right && left.toLowerCase() !== right.toLowerCase()) {
+      return `${left} (${right})`;
+    }
+    return left || right || clean;
+  }
+
   const exact = COMMON_SPEAKERS_PT[normKey(clean)];
   if (exact) return exact;
 
-  if (clean.includes('|') || clean.includes(',')) {
-    const sep = clean.includes('|') ? '|' : ',';
+  for (const pat of SPEAKER_PREFIX_PATTERNS) {
+    const m = pat.re.exec(clean);
+    if (m && m[1]) {
+      const target = translateSingleSpeakerPhrasePt(m[1]);
+      return `${pat.pt} ${target}`;
+    }
+  }
+
+  return clean;
+}
+
+/**
+ * Decodifica qualquer payload de falante (inclusive strings JSON cruas gravadas por versões
+ * anteriores do compilador, como `{"StartVerse": "GEN 1:3", "Alias": "God (Yahweh)", ...}`)
+ * devolvendo `{ speakerId, speakerLabel, speakerLabelPt, speakerKind, deliveryType }`.
+ */
+export function parseRawSpeakerPayload(rawLabel, rawId = '', rawDelivery = '', rawKind = 'other') {
+  const candStrings = [String(rawLabel || '').trim(), String(rawId || '').trim()];
+  let parsedObj = null;
+
+  for (const s of candStrings) {
+    if (s.startsWith('{') && s.endsWith('}')) {
+      try {
+        const obj = JSON.parse(s);
+        if (obj && typeof obj === 'object' && !Array.isArray(obj)) {
+          parsedObj = obj;
+          break;
+        }
+      } catch (err) {
+        // segue para texto normal
+      }
+    }
+  }
+
+  let cleanId = String(rawId || '').trim();
+  let cleanLabel = String(rawLabel || '').trim();
+  let deliveryRaw = String(rawDelivery || '').trim();
+
+  if (parsedObj) {
+    const alias = typeof parsedObj.Alias === 'string' ? parsedObj.Alias.trim() : '';
+    const defId = typeof parsedObj.DefaultCharacterId === 'string' ? parsedObj.DefaultCharacterId.trim() : '';
+    const charIds = Array.isArray(parsedObj.CharacterIds)
+      ? parsedObj.CharacterIds.map((x) => String(x || '').trim()).filter(Boolean)
+      : [];
+    const qType = typeof parsedObj.QuoteType === 'string' ? parsedObj.QuoteType.trim() : '';
+    const qDeliv = typeof parsedObj.QuoteDelivery === 'string' ? parsedObj.QuoteDelivery.trim() : '';
+
+    cleanId = defId || charIds[0] || alias || '';
+    if (alias) {
+      cleanLabel = alias;
+    } else if (charIds.length > 1) {
+      cleanLabel = charIds.join(', ');
+    } else {
+      cleanLabel = defId || charIds[0] || '';
+    }
+
+    const extraDeliv = [deliveryRaw, qType, qDeliv].filter(Boolean).join(' • ');
+    deliveryRaw = extraDeliv;
+  } else {
+    if (cleanId.startsWith('{')) cleanId = '';
+    if (cleanLabel.startsWith('{')) cleanLabel = '';
+  }
+
+  const finalRaw = cleanLabel || cleanId || '';
+  const speakerLabelPt = translateSpeakerNamePt(finalRaw);
+  const deliveryType = translateQuoteDeliveryPt(deliveryRaw);
+  const speakerKind = classifySpeakerKindFromName(finalRaw || speakerLabelPt, rawKind);
+
+  return {
+    speakerId: cleanId || finalRaw,
+    speakerLabel: finalRaw,
+    speakerLabelPt: speakerLabelPt || 'Falante',
+    speakerKind,
+    deliveryType
+  };
+}
+
+export function translateSpeakerNamePt(rawName) {
+  const clean = String(rawName || '').trim();
+  if (!clean) return '';
+
+  if (clean.startsWith('{') && clean.endsWith('}')) {
+    return parseRawSpeakerPayload(clean).speakerLabelPt;
+  }
+
+  const exact = COMMON_SPEAKERS_PT[normKey(clean)];
+  if (exact) return exact;
+
+  if (clean.includes('|') || clean.includes(',') || clean.includes(';')) {
     return clean
-      .split(sep)
-      .map((part) => {
-        const trimmed = part.trim();
-        return COMMON_SPEAKERS_PT[normKey(trimmed)] || trimmed;
-      })
+      .split(/[|,;]+/)
+      .map((part) => translateSingleSpeakerPhrasePt(part))
       .filter(Boolean)
       .join(', ');
   }
-  return clean;
+  return translateSingleSpeakerPhrasePt(clean);
 }
 
 /**
@@ -781,9 +1093,6 @@ export function translateSdbhDomainPt(lexDomain) {
   return labels.length ? labels.join(' • ') : '';
 }
 
-/**
- * Traduz um domínio semântico unificado (AT SDBH ou NT Louw-Nida).
- */
 export function translateSemanticDomainPt(token) {
   if (!token || typeof token !== 'object') return '';
   if (token.testament === 'NT') {
@@ -795,10 +1104,6 @@ export function translateSemanticDomainPt(token) {
   return '';
 }
 
-/**
- * Gera rótulo legível para o sentido SDBH (AT) ou wordsense (NT),
- * evitando expor códigos numéricos longos crus de 12–18 dígitos na interface.
- */
 export function formatSenseLabelPt(token) {
   if (!token || typeof token !== 'object') return '';
   const rawSense = String(token.sense_id || token.senseId || '').trim();
@@ -817,11 +1122,6 @@ export function formatSenseLabelPt(token) {
   return senseNum ? `${rawSense} (sentido #${senseNum})` : rawSense;
 }
 
-/**
- * Analisa `semantic_frame` suportando tanto separação por `;` / `|` quanto separação por espaço
- * entre papéis (ex.: "A0:n55001001001 A1:n55001006006" ou "A0:040010010021; A1:040010010042").
- * Cada entrada devolve `targetRefs` (array de IDs individuais) para resolução de nomes e cores.
- */
 export function parseSemanticFramePt(frameRaw) {
   const s = String(frameRaw || '').trim();
   if (!s) return [];
@@ -848,7 +1148,6 @@ export function parseSemanticFramePt(frameRaw) {
 
   if (entries.length) return entries;
 
-  // Fallback para entradas sem dois-pontos
   for (const part of s.split(/[;|]+/)) {
     const clean = part.trim();
     if (!clean) continue;
@@ -858,9 +1157,6 @@ export function parseSemanticFramePt(frameRaw) {
   return entries;
 }
 
-/**
- * Gera a linha morfológica legível em português para qualquer token (AT ou NT).
- */
 export function formatTokenMorphPt(token) {
   if (!token || typeof token !== 'object') return '';
   const parts = [];
