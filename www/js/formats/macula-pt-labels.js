@@ -2,7 +2,7 @@
  * Dicionário 100% off-line em português + integração com o cache permanente PT-BR (`macula-pt-cache.js`)
  * para todas as camadas linguísticas do banco `macula_bible.db`:
  * - Morfologia Hebraica/Aramaica (WLC / OSHB) e Grega (SBLGNT / Nestle 1904)
- * - Classes, Tempos e Forças Ilocucionárias de Orações Condicionais do NT Grego
+ * - Classes, Tempos, Forças Ilocucionárias e limpeza de cláusulas JSON de Orações Condicionais do NT
  * - Falantes, Citações, Vozes Celestes e Tipos de Discurso (Clear-Bible/speaker-quotations)
  * - Crítica Textual SBLGNT × Nestle 1904 (`diff_kind`) e Tipos de Nós Sintáticos Lowfat (`node.t`)
  * - 93 Domínios Semânticos de Louw-Nida + ramos principais do SDBH
@@ -374,30 +374,50 @@ export const CONDITIONAL_TIME_PT = Object.freeze({
 });
 
 export const CONDITIONAL_ILLOCUTION_PT = Object.freeze({
-  statement: 'Declaração',
+  argue: 'Argumentação',
+  argument: 'Argumentação',
+  assert: 'Afirmação',
   assertion: 'Afirmação',
+  statement: 'Declaração',
+  declare: 'Declaração',
   command: 'Mandamento / Ordem',
   directive: 'Diretiva / Exortação',
+  exhort: 'Exortação',
   exhortation: 'Exortação',
+  prohibit: 'Proibição',
   prohibition: 'Proibição',
   question: 'Pergunta',
+  ask: 'Pergunta',
   rhetoricalquestion: 'Pergunta retórica',
   rhetorical: 'Retórica',
+  warn: 'Advertência',
   warning: 'Advertência',
   promise: 'Promessa',
   threat: 'Ameaça',
+  threaten: 'Ameaça',
   request: 'Pedido / Súplica',
   wish: 'Desejo',
   oath: 'Juramento',
   curse: 'Maldição',
+  bless: 'Bênção',
   blessing: 'Bênção',
+  concede: 'Concessão',
   concession: 'Concessão',
+  explain: 'Explicação',
   explanation: 'Explicação',
+  infer: 'Inferência / Conclusão',
   inference: 'Inferência / Conclusão',
   rebuke: 'Repreensão',
+  encourage: 'Encorajamento',
   encouragement: 'Encorajamento',
   challenge: 'Desafio',
-  offer: 'Oferta'
+  offer: 'Oferta',
+  inform: 'Informação',
+  instruct: 'Instrução',
+  instruction: 'Instrução',
+  persuade: 'Persuasão',
+  justify: 'Justificação',
+  defend: 'Defesa'
 });
 
 // =============================================================================
@@ -464,16 +484,45 @@ export const CONDITIONAL_CLASS_PT = Object.freeze({
 });
 
 /**
- * Infere a classe condicional a partir da prótase e apódose gregas (ignorando acentos/espíritos)
- * quando o registro veio salvo como `other` no banco.
+ * Remove envelopes JSON de cláusulas gregas (ex.: `{"p1": "εἰ γὰρ..."}` ou `{"q1": "πῶς..."}`)
+ * deixando apenas o texto grego limpo.
  */
+export function cleanClauseJsonText(rawText) {
+  const s = String(rawText || '').trim();
+  if (!s) return '';
+  if (!s.includes('{')) return s;
+
+  const extractObjValues = (piece) => {
+    const trimmed = String(piece || '').trim();
+    if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+      try {
+        const obj = JSON.parse(trimmed);
+        if (obj && typeof obj === 'object' && !Array.isArray(obj)) {
+          const vals = Object.values(obj)
+            .map((v) => String(v || '').trim())
+            .filter(Boolean);
+          if (vals.length) return vals.join(' ; ');
+        }
+      } catch (err) {
+        // segue
+      }
+    }
+    return trimmed;
+  };
+
+  if (s.includes(' ; ')) {
+    return s.split(' ; ').map(extractObjValues).filter(Boolean).join(' ; ');
+  }
+  return extractObjValues(s);
+}
+
 export function inferConditionalClassFromGreek(currentClass, protasisText, apodosisText) {
   const cls = String(currentClass || 'other').trim().toLowerCase();
   if (cls && cls !== 'other' && CONDITIONAL_CLASS_PT[cls]) {
     return cls;
   }
-  const prot = stripGreekDiacritics(protasisText);
-  const apod = stripGreekDiacritics(apodosisText);
+  const prot = stripGreekDiacritics(cleanClauseJsonText(protasisText));
+  const apod = stripGreekDiacritics(cleanClauseJsonText(apodosisText));
   if (!prot) return 'other';
 
   if (/(?:^|[\s,.;·(])(?:εαν|καν)(?:$|[\s,.;·)])/.test(prot)) {
@@ -530,7 +579,6 @@ export const QUOTE_TYPE_PT = Object.freeze({
 });
 
 export const COMMON_SPEAKERS_PT = Object.freeze({
-  // Pessoas divinas, títulos e vozes celestes
   god: 'Deus',
   yhwh: 'YHWH',
   yahweh: 'YHWH',
@@ -572,7 +620,6 @@ export const COMMON_SPEAKERS_PT = Object.freeze({
   fourlivingcreatures: 'Quatro seres viventes',
   livingcreatures: 'Seres viventes',
   twentyfourelders: 'Vinte e quatro anciãos',
-  // Personagens bíblicos principais (AT + NT)
   adam: 'Adão',
   eve: 'Eva',
   cain: 'Caim',
@@ -691,7 +738,6 @@ export const COMMON_SPEAKERS_PT = Object.freeze({
   felix: 'Félix',
   festus: 'Festo',
   agrippa: 'Agripa',
-  // Grupos, povos e lugares frequentes em composições ("king of Egypt", etc.)
   pharisees: 'Fariseus',
   sadducees: 'Saduceus',
   scribes: 'Escribas',
@@ -734,7 +780,6 @@ export const COMMON_SPEAKERS_PT = Object.freeze({
   canaan: 'Canaã',
   heaven: 'Céu',
   earth: 'Terra',
-  // Adversários e figuras discursivas
   satan: 'Satanás',
   devil: 'Diabo',
   serpent: 'Serpente',
@@ -1096,9 +1141,6 @@ export function getSpeakerKindMetaPt(kind) {
   return SPEAKER_KIND_PT[k] || SPEAKER_KIND_PT.other;
 }
 
-/**
- * Consulta síncrona da glosa traduzida no cache PT-BR (0 ms).
- */
 export function translateGlossPt(rawGloss, { fallbackOriginal = false } = {}) {
   const clean = String(rawGloss || '').replace(/\s+/g, ' ').trim();
   if (!clean) return '';
@@ -1107,9 +1149,6 @@ export function translateGlossPt(rawGloss, { fallbackOriginal = false } = {}) {
   return fallbackOriginal ? clean : '';
 }
 
-/**
- * Consulta síncrona da nota/categoria de condicional traduzida no cache PT-BR (0 ms).
- */
 export function translateConditionalNotePt(rawNote) {
   const clean = String(rawNote || '').replace(/\s+/g, ' ').trim();
   if (!clean) return '';
@@ -1183,10 +1222,6 @@ function isSingleSpeakerPhraseStaticallyCovered(rawPhrase) {
   return false;
 }
 
-/**
- * Indica se um nome/descrição de falante já está 100% coberto pelo dicionário estático em PT-BR
- * (evitando gastar cota da IA Gemini em nomes já resolvidos off-line).
- */
 export function isSpeakerStaticallyTranslatedPt(rawName) {
   const clean = String(rawName || '').trim();
   if (!clean) return true;
@@ -1228,11 +1263,6 @@ function translateSingleSpeakerPhraseStaticPt(rawPhrase) {
   return clean;
 }
 
-/**
- * Decodifica qualquer payload de falante (inclusive strings JSON cruas gravadas por versões
- * anteriores do compilador, como `{"StartVerse": "GEN 1:3", "Alias": "God (Yahweh)", ...}`)
- * devolvendo `{ speakerId, speakerLabel, speakerLabelPt, speakerKind, deliveryType }`.
- */
 export function parseRawSpeakerPayload(rawLabel, rawId = '', rawDelivery = '', rawKind = 'other') {
   const candStrings = [String(rawLabel || '').trim(), String(rawId || '').trim()];
   let parsedObj = null;
@@ -1301,11 +1331,9 @@ export function translateSpeakerNamePt(rawName) {
     return parseRawSpeakerPayload(clean).speakerLabelPt;
   }
 
-  // 1. Prioriza cache permanente traduzido em lote pela IA dentro do aplicativo
   const cached = getCachedMaculaPt('speaker', clean);
   if (cached) return cached;
 
-  // 2. Dicionário estático off-line
   const exact = COMMON_SPEAKERS_PT[normKey(clean)];
   if (exact) return exact;
 
@@ -1319,9 +1347,6 @@ export function translateSpeakerNamePt(rawName) {
   return translateSingleSpeakerPhraseStaticPt(clean);
 }
 
-/**
- * Traduz um código Louw-Nida (ex.: "25.43", "33.69", "025") para o domínio em português.
- */
 export function translateLouwNidaDomainPt(lnOrDomain) {
   const s = String(lnOrDomain || '').trim();
   if (!s) return '';
@@ -1341,9 +1366,6 @@ export function translateLouwNidaDomainPt(lnOrDomain) {
   return labels.length ? labels.join(' • ') : s;
 }
 
-/**
- * Traduz um código `lexdomain` do SDBH (AT) para rótulo em português sem exibir números longos crus.
- */
 export function translateSdbhDomainPt(lexDomain) {
   const s = String(lexDomain || '').trim();
   if (!s) return '';
