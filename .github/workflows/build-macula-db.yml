@@ -1,0 +1,73 @@
+name: Compilar Banco MACULA (macula_bible.db)
+
+on:
+  workflow_dispatch:
+    inputs:
+      skip_lowfat:
+        description: "Pular árvores sintáticas Lowfat (gera um arquivo menor e mais rápido)"
+        required: false
+        default: false
+        type: boolean
+      skip_n1904:
+        description: "Pular edição Nestle 1904 (mantém apenas WLC + SBLGNT)"
+        required: false
+        default: false
+        type: boolean
+
+jobs:
+  build-macula-db:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Baixar código do repositório (scripts/build_macula_db.py)
+        uses: actions/checkout@v4
+
+      - name: Configurar Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Baixar os 4 repositórios oficiais Clear-Bible
+        run: |
+          mkdir -p _clear_raw
+          git clone --depth 1 https://github.com/Clear-Bible/macula-hebrew.git _clear_raw/macula-hebrew
+          git clone --depth 1 https://github.com/Clear-Bible/macula-greek.git _clear_raw/macula-greek
+          git clone --depth 1 https://github.com/Clear-Bible/nt-conditionals.git _clear_raw/nt-conditionals
+          git clone --depth 1 https://github.com/Clear-Bible/speaker-quotations.git _clear_raw/speaker-quotations
+
+      - name: Conferir arquivos detectados
+        run: |
+          python3 scripts/build_macula_db.py --raw-dir "_clear_raw" --check-only
+
+      - name: Compilar macula_bible.db
+        env:
+          SKIP_LOWFAT: ${{ inputs.skip_lowfat }}
+          SKIP_N1904: ${{ inputs.skip_n1904 }}
+        run: |
+          mkdir -p _dist
+          EXTRA_FLAGS=""
+          if [ "$SKIP_LOWFAT" = "true" ]; then
+            EXTRA_FLAGS="$EXTRA_FLAGS --skip-lowfat"
+          fi
+          if [ "$SKIP_N1904" = "true" ]; then
+            EXTRA_FLAGS="$EXTRA_FLAGS --skip-n1904"
+          fi
+          python3 scripts/build_macula_db.py \
+            --raw-dir "_clear_raw" \
+            --out "_dist/macula_bible.db" \
+            $EXTRA_FLAGS
+          ls -lh _dist/macula_bible.db
+          sha256sum _dist/macula_bible.db > _dist/macula_bible.db.sha256
+
+      - name: Publicar macula_bible.db para download
+        uses: actions/upload-artifact@v4
+        with:
+          name: macula-bible-db
+          path: |
+            _dist/macula_bible.db
+            _dist/macula_bible.db.sha256
+          retention-days: 30
+          compression-level: 6
+
+# FIM build-macula-db.yml
