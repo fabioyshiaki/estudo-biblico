@@ -29,6 +29,14 @@ const MOCK_WORKSPACE_FOLDERS = {
   backupsSettings: `${MOCK_WORKSPACE_ROOT}/Backups/Configuracoes`,
   databases: `${MOCK_WORKSPACE_ROOT}/Bancos`,
   maculaDbDir: `${MOCK_WORKSPACE_ROOT}/Bancos/MACULA`,
+  centerBlcDbDir: `${MOCK_WORKSPACE_ROOT}/Bancos/CenterBLC`,
+  stepBibleDbDir: `${MOCK_WORKSPACE_ROOT}/Bancos/STEPBible`,
+  etcbcDbDir: `${MOCK_WORKSPACE_ROOT}/Bancos/ETCBC`,
+  bibCritDbDir: `${MOCK_WORKSPACE_ROOT}/Bancos/BibCrit`,
+  openTextDbDir: `${MOCK_WORKSPACE_ROOT}/Bancos/OpenText`,
+  openScripturesDbDir: `${MOCK_WORKSPACE_ROOT}/Bancos/OpenScriptures`,
+  chJensenDbDir: `${MOCK_WORKSPACE_ROOT}/Bancos/CHJensen`,
+  nuBereaDbDir: `${MOCK_WORKSPACE_ROOT}/Bancos/NuBerea`,
   peopleDbDir: `${MOCK_WORKSPACE_ROOT}/Bancos/Pessoas`,
   indicesDbDir: `${MOCK_WORKSPACE_ROOT}/Bancos/Indices`,
   modules: `${MOCK_WORKSPACE_ROOT}/Modulos`,
@@ -54,7 +62,15 @@ const MOCK_DESTINATIONS = [
   { key: 'modulesLibrary', label: 'Módulos → Biblioteca (PDF / EPUB)', relativePath: 'EstudoBiblico/Modulos/Biblioteca', path: MOCK_WORKSPACE_FOLDERS.modulesLibrary },
   { key: 'modulesMaps', label: 'Módulos → Mapas e Geografia', relativePath: 'EstudoBiblico/Modulos/Mapas', path: MOCK_WORKSPACE_FOLDERS.modulesMaps },
   { key: 'modulesExegesis', label: 'Módulos → Exegese e Livros', relativePath: 'EstudoBiblico/Modulos/Exegese', path: MOCK_WORKSPACE_FOLDERS.modulesExegesis },
-  { key: 'maculaDbDir', label: 'Bancos → MACULA (AT + NT)', relativePath: 'EstudoBiblico/Bancos/MACULA', path: MOCK_WORKSPACE_FOLDERS.maculaDbDir },
+  { key: 'maculaDbDir', label: 'Bancos → Texto Original (Clear-Bible)', relativePath: 'EstudoBiblico/Bancos/MACULA', path: MOCK_WORKSPACE_FOLDERS.maculaDbDir },
+  { key: 'centerBlcDbDir', label: 'Bancos → CenterBLC (Septuaginta / N1904)', relativePath: 'EstudoBiblico/Bancos/CenterBLC', path: MOCK_WORKSPACE_FOLDERS.centerBlcDbDir },
+  { key: 'stepBibleDbDir', label: 'Bancos → STEPBible (Tyndale House)', relativePath: 'EstudoBiblico/Bancos/STEPBible', path: MOCK_WORKSPACE_FOLDERS.stepBibleDbDir },
+  { key: 'etcbcDbDir', label: 'Bancos → ETCBC (BHSA / Peshitta)', relativePath: 'EstudoBiblico/Bancos/ETCBC', path: MOCK_WORKSPACE_FOLDERS.etcbcDbDir },
+  { key: 'bibCritDbDir', label: 'Bancos → BibCrit (Crítica Textual)', relativePath: 'EstudoBiblico/Bancos/BibCrit', path: MOCK_WORKSPACE_FOLDERS.bibCritDbDir },
+  { key: 'openTextDbDir', label: 'Bancos → OpenText.org (SFL NT)', relativePath: 'EstudoBiblico/Bancos/OpenText', path: MOCK_WORKSPACE_FOLDERS.openTextDbDir },
+  { key: 'openScripturesDbDir', label: 'Bancos → Open Scriptures (BDB Raízes)', relativePath: 'EstudoBiblico/Bancos/OpenScriptures', path: MOCK_WORKSPACE_FOLDERS.openScripturesDbDir },
+  { key: 'chJensenDbDir', label: 'Bancos → C. H. Jensen (Papéis Semânticos)', relativePath: 'EstudoBiblico/Bancos/CHJensen', path: MOCK_WORKSPACE_FOLDERS.chJensenDbDir },
+  { key: 'nuBereaDbDir', label: 'Bancos → NuBerea (Datasets Tabulares)', relativePath: 'EstudoBiblico/Bancos/NuBerea', path: MOCK_WORKSPACE_FOLDERS.nuBereaDbDir },
   { key: 'peopleDbDir', label: 'Bancos → Pessoas / Genealogia', relativePath: 'EstudoBiblico/Bancos/Pessoas', path: MOCK_WORKSPACE_FOLDERS.peopleDbDir },
   { key: 'indicesDbDir', label: 'Bancos → Índices Auxiliares', relativePath: 'EstudoBiblico/Bancos/Indices', path: MOCK_WORKSPACE_FOLDERS.indicesDbDir },
   { key: 'backups', label: 'Backups (Geral)', relativePath: 'EstudoBiblico/Backups', path: MOCK_WORKSPACE_FOLDERS.backups },
@@ -153,6 +169,7 @@ function createWebFallback() {
         unrecognized: [],
         destinations: MOCK_DESTINATIONS.map((d) => ({ ...d })),
         sourcesUpdated: false,
+        externalDbsUpdated: false,
         peopleUpdated: false,
         maculaUpdated: false
       };
@@ -168,6 +185,7 @@ function createWebFallback() {
         destinationKey: String(destinationKey || ''),
         destinationLabel: dest ? dest.label : String(destinationKey || ''),
         sourcesUpdated: false,
+        externalDbsUpdated: false,
         peopleUpdated: false,
         maculaUpdated: false
       };
@@ -203,6 +221,7 @@ function createWebFallback() {
         moved: [],
         errors: [],
         sourcesUpdated: false,
+        externalDbsUpdated: false,
         peopleUpdated: false,
         maculaUpdated: false
       };
@@ -244,6 +263,17 @@ function createWebFallback() {
       };
     },
     async queryMaculaDb() {
+      return { rows: [] };
+    },
+    async listExternalLinguisticDbs() {
+      return {
+        ok: true,
+        permissionRequired: false,
+        bancosDir: MOCK_WORKSPACE_FOLDERS.databases,
+        databases: []
+      };
+    },
+    async queryExternalLinguisticDb() {
       return { rows: [] };
     },
     async getStorageRoots() {
@@ -424,6 +454,15 @@ export const nativeBridge = {
     return Boolean(p && typeof p.queryMaculaDb === 'function');
   },
 
+  isExternalLinguisticDbSupported() {
+    const p = getNativePlugin();
+    return Boolean(
+      p &&
+      typeof p.listExternalLinguisticDbs === 'function' &&
+      typeof p.queryExternalLinguisticDb === 'function'
+    );
+  },
+
   checkStoragePermission() {
     return runLogged('NATIVE', 'checkStoragePermission', '', () =>
       invokeMethod('checkStoragePermission')
@@ -509,6 +548,29 @@ export const nativeBridge = {
     };
     return runLogged('MACULA_SQL', `queryMaculaDb (${meta.file})`, meta, () =>
       invokeMethod('queryMaculaDb', {
+        path: cleanPath,
+        sql,
+        params: strParams
+      })
+    );
+  },
+
+  listExternalLinguisticDbs() {
+    return runLogged('EXT_DB', 'listExternalLinguisticDbs', '', () =>
+      invokeMethod('listExternalLinguisticDbs')
+    );
+  },
+
+  queryExternalLinguisticDb(path, sql, params = []) {
+    const cleanPath = String(path || '').trim();
+    const strParams = Array.isArray(params) ? params.map(String) : [];
+    const meta = {
+      file: shortFileName(cleanPath),
+      sql: String(sql || '').slice(0, 480),
+      params: strParams.slice(0, 12)
+    };
+    return runLogged('EXT_DB_SQL', `queryExternalLinguisticDb (${meta.file})`, meta, () =>
+      invokeMethod('queryExternalLinguisticDb', {
         path: cleanPath,
         sql,
         params: strParams
