@@ -1,6 +1,9 @@
 import { store } from '../core/store.js';
 import { getBookName, formatReference } from '../core/canon.js';
-import { normalizeWordKey } from '../formats/analytics-service.js';
+import {
+  CANON_BOOK_GROUPS,
+  normalizeWordKey
+} from '../formats/analytics-service.js';
 import {
   ensureTheographicPeopleLoaded,
   searchPeople,
@@ -33,6 +36,18 @@ import {
   getAllAerialPlates,
   getAerialImageSrc
 } from '../formats/aerial-photos-service.js';
+import {
+  getMaculaStatus,
+  getMaculaVerseBundle,
+  buildMaculaAiGroundingText,
+  searchMaculaOccurrences,
+  getGreekSynonymsForLemma,
+  getSemanticDomainProfile,
+  getGrammarProfile,
+  getNtConditionalsInScope,
+  getSpeakerStatsInScope,
+  getEditionDiffsInScope
+} from '../formats/macula-service.js';
 import { getGeminiConfig } from './gemini-config.js';
 import { getGeminiAppBridge } from './gemini-app-bridge.js';
 import {
@@ -103,6 +118,303 @@ async function loadImageAsCompactBase64(srcUrl, maxDim = 1024) {
   } catch (err) {
     return null;
   }
+}
+
+// ==================== 7B. CONSULTAR MACULA (CLEAR-BIBLE 66 LIVROS) ====================
+
+function normalizeStrongQuery(raw) {
+  const m = /^([HhGg])\s*0*(\d+)([a-zA-Z]?)$/.exec(String(raw || '').trim());
+  if (!m) return '';
+  return `${m[1].toUpperCase()}${m[2].padStart(4, '0')}${(m[3] || '').toLowerCase()}`;
+}
+
+function resolveMaculaBooksScope(rawRef) {
+  const clean = String(rawRef || '').trim();
+  if (!clean) return [];
+
+  const norm = normalizeWordKey(clean);
+  if (norm === 'all' || norm === 'todos' || norm === 'todaabiblia' || norm === 'biblia') {
+    return [];
+  }
+  if (norm === 'at' || norm === 'ot' || norm === 'antigotestamento') {
+    return Array.from({ length: 39 }, (_, i) => i + 1);
+  }
+  if (norm === 'nt' || norm === 'novotestamento') {
+    return Array.from({ length: 27 }, (_, i) => 40 + i);
+  }
+
+  const groupHit = CANON_BOOK_GROUPS.find((g) =>
+    normalizeWordKey(g.id) === norm ||
+    normalizeWordKey(g.label) === norm ||
+    normalizeWordKey(g.label).includes(norm)
+  );
+  if (groupHit && Array.isArray(groupHit.books) && groupHit.books.length) {
+    return groupHit.books.slice();
+  }
+
+  const parsed = parseFlexibleReference(clean);
+  if (parsed && parsed.book >= 1 && parsed.book <= 66) {
+    return [parsed.book];
+  }
+
+  return [];
+}
+
+async function execConsultarMacula(args = {}) {
+  const st = await getMaculaStatus();
+  if (!st || !st.available) {
+    return {
+      disponivel: false,
+      aviso: 'Banco macula_bible.db ainda não instalado em EstudoBiblico/Bancos/MACULA/. Execute o workflow "Compilar Banco MACULA" na aba Actions do GitHub e copie o arquivo gerado para EstudoBiblico/Download/.'
+    };
+  }
+
+  const acao = String(args.acao || 'analisar_versiculo');
+  const rawRef = String(args.referencia || '').trim();
+  const rawTerm = String(args.termo || '').trim();
+  const edition = args.edicao && args.edicao !== 'auto'
+    ? String(args.edicao).trim().toUpperCase()
+    : '';
+  const limit = Math.max(1, Math.min(50, Number(args.limite) || 20));
+  const curState = store.getState();
+
+  // 1. Análise completa de versículo (morfologia, domínios, participantes, falantes, condicionais, árvore)
+  if (acao === 'analisar_versiculo') {
+    const parsed = rawRef ? parseFlexibleReference(rawRef) : null;
+    const book = parsed ? parsed.book : (Number(curState.book) || 1);
+    const chapter = parsed ? parsed.chapter : (Number(curState.chapter) || 1);
+    const verse = parsed ? (parsed.verse || 1) : (Number(curState.verse) || 1);
+    const includeTree = args.incluir_arvore !== false;
+
+    const [bundle, groundingText] = await Promise.all([
+      getMaculaVerseBundle(book, chapter, verse, { edition }),
+      buildMaculaAiGroundingText(book, chapter, verse, {
+        edition,
+        includeTree,
+        maxTokens: 45
+      })
+    ]);
+
+    if (!bundle || !bundle.available || !bundle.tokens.length) {
+      return {
+        referencia: formatReference(book, chapter, verse),
+        aviso: 'Nenhum token MACULA encontrado para este versículo na edição solicitada.'
+      };
+    }
+
+    return {
+      fonte: `Clear-Bible MACULA (${bundle.edition})`,
+      referencia: bundle.refPt,
+      testamento: bundle.testament,
+      texto_original: bundle.originalText,
+      total_tokens: bundle.tokens.length,
+      falantes: bundle.speakers.map((s) => ({
+        nivel: s.nestingLevel,
+        falante: s.speakerLabelPt,
+        tipo: s.speakerKindLabelPt,
+        entrega: s.deliveryType || ''
+      })),
+      condicionais_nt: bundle.conditionals.map((c) => ({
+        classe: c.classLabelPt,
+        dica_traducao: c.translationHintPt,
+        protase: c.protasisText,
+        apodose: c.apodosisText,
+        notas: c.notes || ''
+      })),
+      nao_condicionais_nt: bundle.nonConditionals.map((nc) => ({
+        categoria: nc.category,
+        texto_grego: nc.greekText,
+        notas: nc.notes || ''
+      })),
+      variante_sblgnt_n1904: bundle.editionDiff
+        ? {
+            tipo: bundle.editionDiff.diffKind,
+            sblgnt: bundle.editionDiff.sblgntText,
+            nestle1904: bundle.editionDiff.n1904Text
+          }
+        : null,
+      participantes: bundle.participants.slice(0, 12),
+      papeis_semanticos: bundle.frameRelations.slice(0, 10),
+      grounding_academico: groundingText
+    };
+  }
+
+  // 2. Busca de ocorrências por código Strong, Louw-Nida, sentido SDBH ou lema original
+  if (acao === 'buscar_ocorrencias') {
+    if (!rawTerm) {
+      return { erro: 'Informe o termo para buscar ocorrências (código Strong, código Louw-Nida, sentido SDBH ou lema original).' };
+    }
+
+    const parsedRef = rawRef ? parseFlexibleReference(rawRef) : null;
+    const filterBook = parsedRef && parsedRef.book ? parsedRef.book : 0;
+    const normStrong = normalizeStrongQuery(rawTerm);
+    const isLnCode = /^\d{1,2}\.\d+/.test(rawTerm);
+    const isNumericSdbh = /^\d{6,}/.test(rawTerm);
+
+    const queryOpts = {
+      book: filterBook,
+      edition,
+      limit
+    };
+
+    let modeUsed = 'lemma';
+    if (normStrong) {
+      queryOpts.strong = normStrong;
+      queryOpts.testament = normStrong.startsWith('H') ? 'OT' : 'NT';
+      modeUsed = 'strong';
+    } else if (isLnCode) {
+      queryOpts.lnCode = rawTerm;
+      queryOpts.testament = 'NT';
+      modeUsed = 'louw_nida';
+    } else if (isNumericSdbh) {
+      queryOpts.senseId = rawTerm;
+      queryOpts.testament = 'OT';
+      modeUsed = 'sdbh_sense';
+    } else {
+      queryOpts.lemma = rawTerm;
+    }
+
+    let items = await searchMaculaOccurrences(queryOpts);
+    if (!items.length && modeUsed === 'sdbh_sense') {
+      items = await searchMaculaOccurrences({
+        domainCode: rawTerm,
+        book: filterBook,
+        testament: 'OT',
+        edition,
+        limit
+      });
+      if (items.length) modeUsed = 'sdbh_domain';
+    }
+
+    return {
+      termo: rawTerm,
+      criterio: modeUsed,
+      livro_filtro: filterBook ? getBookName(filterBook) : 'Todos',
+      total_retornados: items.length,
+      ocorrencias: items.map((it) => ({
+        ref: it.refPt,
+        forma: it.surface,
+        lema: it.lemma,
+        strong: it.strong,
+        morfologia: it.morphPt,
+        glosa_en: it.glossEn,
+        dominio: it.domainPt || it.lnCode || it.domainCode || ''
+      }))
+    };
+  }
+
+  // 3. Sinônimos gregos (sources/Clear/synonyms)
+  if (acao === 'sinonimos_gregos') {
+    if (!rawTerm) {
+      return { erro: 'Informe um lema grego (ex.: "ἀγαπάω") ou código Strong do NT (ex.: "G25") para consultar sinônimos.' };
+    }
+    let targetLemma = rawTerm;
+    const normStrong = normalizeStrongQuery(rawTerm);
+    if (normStrong && normStrong.startsWith('G')) {
+      const sample = await searchMaculaOccurrences({ strong: normStrong, testament: 'NT', limit: 1 });
+      if (sample.length && sample[0].lemma) {
+        targetLemma = sample[0].lemma;
+      }
+    }
+    const syn = await getGreekSynonymsForLemma(targetLemma);
+    return {
+      consulta: rawTerm,
+      lema_resolvido: syn.lemma || targetLemma,
+      grupos: syn.groups,
+      membros: syn.members.slice(0, limit)
+    };
+  }
+
+  // 4. DNA de Domínios Semânticos (SDBH no AT / Louw-Nida no NT)
+  if (acao === 'perfil_dominios') {
+    let books = resolveMaculaBooksScope(rawRef);
+    if (!books.length) {
+      books = [Number(curState.book) || 45];
+    }
+    const items = await getSemanticDomainProfile({ books, limit });
+    return {
+      escopo: rawRef || getBookName(books[0]),
+      total_livros: books.length,
+      dominios: items
+    };
+  }
+
+  // 5. Perfil Gramatical (Binyanim no AT / Indicativo × Imperativo, Tempos e Vozes no NT)
+  if (acao === 'perfil_gramatical') {
+    const parsed = rawRef ? parseFlexibleReference(rawRef) : null;
+    const book = parsed && parsed.book ? parsed.book : (Number(curState.book) || 45);
+    const profile = await getGrammarProfile({ book });
+    return {
+      livro: profile.bookName,
+      testamento: profile.testament,
+      modos_ou_binyanim: profile.items,
+      ...(profile.tenses ? { tempos: profile.tenses } : {}),
+      ...(profile.voices ? { vozes: profile.voices } : {}),
+      ...(profile.indicativeVsImperative && profile.indicativeVsImperative.length
+        ? { indicativo_vs_imperativo_por_capitulo: profile.indicativeVsImperative }
+        : {})
+    };
+  }
+
+  // 6. Orações Condicionais do Novo Testamento Grego
+  if (acao === 'condicionais_nt') {
+    const books = resolveMaculaBooksScope(rawRef).filter((b) => b >= 40);
+    const condClass = String(args.classe_condicional || 'all');
+    const items = await getNtConditionalsInScope({ books, condClass, limit });
+    return {
+      escopo: rawRef || 'Todo o Novo Testamento',
+      classe_filtro: condClass,
+      total_retornadas: items.length,
+      condicionais: items.map((c) => ({
+        ref: c.refPt,
+        classe: c.classLabelPt,
+        dica_traducao: c.translationHintPt,
+        protase: c.protasisText,
+        apodose: c.apodosisText,
+        forca_ilocucionaria: c.illocutionaryForce || '',
+        notas: c.notes || ''
+      }))
+    };
+  }
+
+  // 7. Ranking de Falantes & Citações Aninhadas (AT + NT)
+  if (acao === 'falantes') {
+    const books = resolveMaculaBooksScope(rawRef);
+    const items = await getSpeakerStatsInScope({ books, limit });
+    return {
+      escopo: rawRef || 'Toda a Bíblia (66 livros)',
+      total_falantes_listados: items.length,
+      falantes: items.map((s) => ({
+        falante: s.speakerLabelPt,
+        tipo: s.speakerKindLabelPt,
+        citacoes: s.quoteCount,
+        livros: s.booksCount,
+        aninhamento_maximo: s.maxNesting
+      }))
+    };
+  }
+
+  // 8. Crítica Textual: Diferenças SBLGNT × Nestle 1904
+  if (acao === 'variantes_nt') {
+    const parsed = rawRef ? parseFlexibleReference(rawRef) : null;
+    const book = parsed && parsed.book >= 40 ? parsed.book : 0;
+    const chapter = parsed && parsed.book >= 40 && !parsed.isWholeBook ? (parsed.chapter || 0) : 0;
+    const items = await getEditionDiffsInScope({ book, chapter, limit });
+    return {
+      escopo: book ? (chapter ? `${getBookName(book)} ${chapter}` : getBookName(book)) : 'Todo o Novo Testamento',
+      total_retornadas: items.length,
+      variantes: items.map((d) => ({
+        ref: d.refPt,
+        tipo: d.diffKind,
+        sblgnt: d.sblgntText,
+        nestle1904: d.n1904Text,
+        exclusivo_sblgnt: d.sblgntOnly,
+        exclusivo_nestle1904: d.n1904Only
+      }))
+    };
+  }
+
+  return { erro: `Ação MACULA desconhecida: "${acao}".` };
 }
 
 // ==================== 8. CONSULTAR PESSOAS (THEOGRAPHIC) ====================
@@ -450,6 +762,24 @@ async function execControlarInterface(args = {}) {
     return { ok: true, acao_interface: `Estúdio Visual aberto na aba "${args.aba_estudio || 'words'}".` };
   }
 
+  if (acao === 'abrir_painel_macula') {
+    if (typeof bridge.openMaculaPanel !== 'function') return { erro: 'Painel linguístico MACULA não disponível.' };
+    const st = store.getState();
+    const targetBook = parsed ? parsed.book : (Number(st.book) || 1);
+    const targetChapter = parsed ? parsed.chapter : (Number(st.chapter) || 1);
+    const targetVerse = parsed ? (parsed.verse || 1) : (Number(st.verse) || 1);
+    bridge.openMaculaPanel({
+      book: targetBook,
+      chapter: targetChapter,
+      verse: targetVerse,
+      initialTab: 'interlinear'
+    });
+    return {
+      ok: true,
+      acao_interface: `Painel linguístico MACULA aberto em ${formatReference(targetBook, targetChapter, targetVerse)}.`
+    };
+  }
+
   if (acao === 'abrir_dicionario') {
     if (!args.termo_ou_nome) return { erro: 'Informe o termo para abrir no dicionário.' };
     if (typeof bridge.openDictionaryTerm !== 'function') return { erro: 'Dicionário não disponível.' };
@@ -549,6 +879,9 @@ export async function executeGeminiToolCall(toolCall, context = {}) {
     switch (name) {
       case 'buscar_passagem':
         rawResult = await execBuscarPassagem(args);
+        break;
+      case 'consultar_macula':
+        rawResult = await execConsultarMacula(args);
         break;
       case 'consultar_comentarios':
         rawResult = await execConsultarComentarios(args, context);
