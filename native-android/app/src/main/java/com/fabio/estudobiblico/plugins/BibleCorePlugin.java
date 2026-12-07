@@ -301,6 +301,38 @@ public class BibleCorePlugin extends Plugin {
     }
 
     @PluginMethod
+    public void applyDownloadInboxBatch(PluginCall call) {
+        JSArray actions = call.getArray("actions");
+        if (actions == null || actions.length() == 0) {
+            JSObject empty = new JSObject();
+            empty.put("ok", true);
+            empty.put("movedCount", 0);
+            empty.put("deletedCount", 0);
+            empty.put("skippedCount", 0);
+            empty.put("failedCount", 0);
+            empty.put("sourcesUpdated", false);
+            empty.put("peopleUpdated", false);
+            empty.put("maculaUpdated", false);
+            call.resolve(empty);
+            return;
+        }
+
+        executor.execute(() -> {
+            try {
+                if (!hasStorageAccess()) {
+                    call.reject("Permissão de acesso aos arquivos não concedida.");
+                    return;
+                }
+                JSObject result = DownloadInboxOrganizer.applyBatchActions(actions);
+                applyPostInboxHooks(result);
+                call.resolve(result);
+            } catch (Exception e) {
+                call.reject("Falha ao aplicar lote em EstudoBiblico/Download: " + e.getMessage());
+            }
+        });
+    }
+
+    @PluginMethod
     public void openWorkspaceFolder(PluginCall call) {
         String folderKey = call.getString("folderKey", "root");
         executor.execute(() -> {
@@ -1227,11 +1259,11 @@ public class BibleCorePlugin extends Plugin {
 
     private void applyPostInboxHooks(JSObject result) {
         if (result == null) return;
-        JSONArray movedArr = result.optJSONArray("moved");
-        boolean touchedModules = false;
-        String movedPeoplePath = "";
-        String movedMaculaPath = "";
+        boolean touchedModules = result.optBoolean("touchedModules", false);
+        String movedPeoplePath = result.optString("movedPeoplePath", "");
+        String movedMaculaPath = result.optString("movedMaculaPath", "");
 
+        JSONArray movedArr = result.optJSONArray("moved");
         if (movedArr != null) {
             for (int i = 0; i < movedArr.length(); i++) {
                 JSONObject item = movedArr.optJSONObject(i);
