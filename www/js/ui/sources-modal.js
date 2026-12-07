@@ -5,7 +5,7 @@
  * - settings-sources-tab.js (Fontes)
  * - settings-ai-tab.js (IA Dual-Instance: Pro Créditos + Free Tier)
  * - settings-system-manual-tabs.js (Sistema/Logs e Manual)
- * - Inclui atalho rápido para a pasta pública `EstudoBiblico/Download` e status Clear-Bible
+ * - Inclui atalho rápido para a pasta pública `EstudoBiblico/Download` e status do Texto Original
  *   nas abas Fontes e Dados & Offline.
  */
 
@@ -54,7 +54,7 @@ export function openSettingsModal({ initialTab = 'sources', initialKind = null }
   });
   if (!modal || !modal.body) return;
 
-  // Faixa compacta de acesso rápido à pasta pública EstudoBiblico/Download e status Clear-Bible
+  // Faixa compacta de acesso rápido à pasta pública EstudoBiblico/Download e status do Texto Original
   const workspaceStrip = document.createElement('div');
   workspaceStrip.id = 'cfg-workspace-inbox-strip';
   workspaceStrip.style.cssText = [
@@ -75,7 +75,7 @@ export function openSettingsModal({ initialTab = 'sources', initialKind = null }
     </span>
     <span style="display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;">
       <button type="button" class="vs-chip-btn is-active" id="cfg-btn-check-inbox" style="min-height:30px;padding:4px 10px;font-size:12.2px;">
-        Organizar Download &amp; Clear-Bible
+        Organizar Download &amp; Texto Original
       </button>
       <button type="button" class="vs-chip-btn" id="cfg-btn-open-workspace" style="min-height:30px;padding:4px 10px;font-size:12.2px;">
         Abrir pasta
