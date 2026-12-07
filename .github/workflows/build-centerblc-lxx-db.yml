@@ -1,0 +1,61 @@
+name: Compilar Banco CenterBLC LXX (Septuaginta)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-centerblc-lxx:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout do repositório do app
+        uses: actions/checkout@v4
+
+      - name: Configurar Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Instalar dependência Text-Fabric
+        run: |
+          python -m pip install --upgrade pip
+          pip install text-fabric
+
+      - name: Clonar repositório oficial CenterBLC/LXX
+        run: |
+          git clone --depth 1 https://github.com/CenterBLC/LXX.git /tmp/centerblc-lxx
+
+      - name: Compilar centerblc_lxx.db (100% isolado)
+        run: |
+          mkdir -p dist_db
+          python scripts/build_centerblc_lxx.py \
+            --repo-dir /tmp/centerblc-lxx \
+            --output dist_db/centerblc_lxx.db
+
+      - name: Validar integridade SQLite do banco gerado
+        run: |
+          python - << 'EOF'
+          import sqlite3, sys
+          conn = sqlite3.connect("dist_db/centerblc_lxx.db")
+          cur = conn.cursor()
+          meta = dict(cur.execute("SELECT key, value FROM source_meta").fetchall())
+          toks = cur.execute("SELECT COUNT(*) FROM lxx_tokens").fetchone()[0]
+          verses = cur.execute("SELECT COUNT(*) FROM lxx_verses").fetchone()[0]
+          books = cur.execute("SELECT COUNT(*) FROM lxx_books").fetchone()[0]
+          sample = cur.execute("SELECT book_code, chapter, verse, text_greek FROM lxx_verses WHERE book=1 AND chapter=1 AND verse=1 LIMIT 1").fetchone()
+          print("META:", meta)
+          print(f"VALIDAÇÃO OK -> livros/recensões={books}, versículos={verses}, tokens={toks}")
+          print("AMOSTRA Gn 1:1 LXX:", sample)
+          if toks < 100000 or verses < 10000:
+              sys.stderr.write("ERRO: Contagem inesperadamente baixa no banco LXX.\n")
+              sys.exit(1)
+          conn.close()
+          EOF
+
+      - name: Publicar centerblc_lxx.db nos Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: centerblc-lxx-db
+          path: dist_db/centerblc_lxx.db
+          retention-days: 30
