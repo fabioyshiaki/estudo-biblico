@@ -1,12 +1,14 @@
 """
-Importadores complementares do ecossistema Clear-Bible para `macula_bible.db`:
-1. `nt-conditionals` (`nt-conditionals-sblgnt.json` e `nt-non-conditionals-sblgnt.json`);
+Importadores complementares do ecossistema Clear-Bible para `macula_bible.db` (v3):
+1. `nt-conditionals` (`nt-conditionals-sblgnt.json` e `nt-non-conditionals-sblgnt.json`)
+   com detecção ampliada de classes condicionais (1.ª–4.ª, mistas e implícitas);
 2. `speaker-quotations` (`character_detail.semantic_data`, `SpeakerProjections-clear.json`
-   com os campos oficiais `START VS`, `END VS`, `SPEAKER (FCBH)`, `ALT SPEAKER (FCBH)`,
-   `SPEAKER REFERENT (CLEAR)`, `SPEAKER REFERENT LABEL (CLEAR)`, `QUOTE TYPE`, `QUOTE DELIVERY`,
-   `CLEAR START`, `CLEAR END` e `alignment-quotations-clear.tsv` com atualização de `tokens.quote_depth`);
+   e `alignment-quotations-clear.tsv`) com travessia recursiva multi-nível, detecção
+   heurística de campos, aglutinação automática de registros por palavra em spans de fala
+   e log de diagnóstico da estrutura real encontrada no repositório;
 3. Árvores sintáticas `lowfat` (`WLC/lowfat/`, `SBLGNT/lowfat/` e `Nestle1904/lowfat/`)
-   compactadas em JSON minificado na tabela `syntax_trees`.
+   indexando TODOS os versículos abrangidos por cada `<sentence>` (incluindo períodos
+   contínuos multi-versículo como 1Tm 1:5–7, Ef 1:3–14 e Rm 1:1–7).
 """
 
 from __future__ import annotations
@@ -19,7 +21,7 @@ import sys
 import xml.etree.ElementTree as ET
 from collections import defaultdict
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 from .schema import parse_bcv_from_id_or_ref, resolve_book_id
 
@@ -32,10 +34,13 @@ BATCH_SIZE = 4000
 XML_NS_ID = "{http://www.w3.org/XML/1998/namespace}id"
 
 RE_REF_RANGE = re.compile(
-    r"([1-3]?\s*[A-Za-z]{2,7})[\s.:]+(\d{1,3})[\s.:]+(\d{1,3})"
-    r"(?:\s*[-–—]\s*(?:([1-3]?\s*[A-Za-z]{2,7})[\s.:]+)?(?:(\d{1,3})[\s.:]+)?(\d{1,3}))?"
+    r"([1-3]?\s*[A-Za-z]{2,7})[\s.:_]+(\d{1,3})[\s.:_]+(\d{1,3})"
+    r"(?:\s*[-–—]\s*(?:([1-3]?\s*[A-Za-z]{2,7})[\s.:_]+)?(?:(\d{1,3})[\s.:_]+)?(\d{1,3}))?"
 )
 RE_PURE_NUMERIC_ID = re.compile(r"^(\d{2})(\d{3})(\d{3})(\d{3,4})$")
+RE_TOKEN_ID_FLEX = re.compile(r"^[onON]?(\d{2})(\d{3})(\d{3})(\d{3,4})$")
+RE_BBCCCVVV = re.compile(r"^(\d{2})(\d{3})(\d{3})$")
+RE_RAW_NUMERIC_LABEL = re.compile(r"^[onON]?\d{7,16}$")
 
 
 def _norm_key(name: str) -> str:
@@ -73,7 +78,7 @@ def _as_str(val: Any) -> str:
         parts = [_as_str(x) for x in val]
         return " | ".join(p for p in parts if p)
     if isinstance(val, dict):
-        for k in ("text", "greek", "surface", "label", "name", "value", "ref"):
+        for k in ("label", "name", "displayName", "text", "greek", "surface", "value", "ref", "id"):
             if k in val and val[k]:
                 return _as_str(val[k])
         return json.dumps(val, ensure_ascii=False)
@@ -85,7 +90,7 @@ def _extract_token_ids(val: Any) -> List[str]:
     if val is None:
         return []
     out: List[str] = []
-    seen = set()
+    seen: Set[str] = set()
 
     def push(raw: str) -> None:
         for part in re.split(r"[\s,;|]+", str(raw or "").strip()):
@@ -103,7 +108,10 @@ def _extract_token_ids(val: Any) -> List[str]:
                 push(item)
             elif isinstance(item, dict):
                 cm = _dict_ci_map(item)
-                tid = _as_str(_pick_any(cm, ("xml:id", "id", "wordid", "tokenid", "clearid", "maculaid", "ref")))
+                tid = _as_str(_pick_any(cm, (
+                    "xml:id", "id", "wordid", "tokenid", "clearid", "maculaid",
+                    "sourceid", "targetid", "ref", "start", "end"
+                )))
                 if tid:
                     push(tid)
             elif isinstance(item, list):
@@ -138,16 +146,43 @@ def _extract_clause_text(val: Any) -> str:
     return str(val).strip()
 
 
-def _parse_ref_span(ref_str: str) -> Tuple[int, int, int, int, int]:
+def _parse_ref_span(ref_val: Any) -> Tuple[int, int, int, int, int]:
     """
-    Decodifica intervalo de referência bíblica retornando:
+    Decodifica intervalo de referência bíblica a partir de string ou objeto dict, retornando:
     (book, chapter_start, verse_start, chapter_end, verse_end).
     """
-    if not ref_str:
+    if not ref_val:
         return 0, 0, 0, 0, 0
-    s = str(ref_str).strip()
 
-    m = RE_REF_RANGE.search(s)
+    if isinstance(ref_val, dict):
+        cm = _dict_ci_map(ref_val)
+        b_raw = _as_str(_pick_any(cm, ("book", "bookid", "bookcode", "bk", "usfmbook")))
+        ch_raw = _as_str(_pick_any(cm, ("chapter", "chap", "ch", "startchapter")))
+        v_raw = _as_str(_pick_any(cm, ("verse", "vs", "v", "startverse")))
+        if b_raw and ch_raw.isdigit() and v_raw.isdigit():
+            b = int(b_raw) if b_raw.isdigit() else resolve_book_id(b_raw)
+            ch1 = int(ch_raw)
+            v1 = int(v_raw)
+            ch2_raw = _as_str(_pick_any(cm, ("endchapter", "chapterend")))
+            v2_raw = _as_str(_pick_any(cm, ("endverse", "verseend")))
+            ch2 = int(ch2_raw) if ch2_raw.isdigit() else ch1
+            v2 = int(v2_raw) if v2_raw.isdigit() else v1
+            if 1 <= b <= 66 and ch1 >= 1 and v1 >= 1:
+                return b, ch1, v1, max(ch1, ch2), max(v1, v2) if ch2 == ch1 else v2
+        ref_str = _as_str(_pick_any(cm, ("usfm", "osis", "ref", "reference", "bcv", "id", "clearid")))
+        if ref_str:
+            return _parse_ref_span(ref_str)
+        return 0, 0, 0, 0, 0
+
+    s = str(ref_val).strip()
+    if not s:
+        return 0, 0, 0, 0, 0
+
+    # Remove sufixo de posição de palavra como "GEN 1:3!5" ou "MAT 5:3#2"
+    s_clean = re.sub(r"[!#@]\d+.*$", "", s).strip()
+
+    # Padrão textual (ex.: "MAT 4:3", "ROM 8:10-11", "GEN.1.26-2.3", "1TI 1:6")
+    m = RE_REF_RANGE.search(s_clean)
     if m:
         b = resolve_book_id(m.group(1))
         ch1 = int(m.group(2))
@@ -157,7 +192,20 @@ def _parse_ref_span(ref_str: str) -> Tuple[int, int, int, int, int]:
         if 1 <= b <= 66 and ch1 >= 1 and v1 >= 1:
             return b, ch1, v1, max(ch1, ch2), max(v1, v2) if ch2 == ch1 else v2
 
-    b, ch, v, _ = parse_bcv_from_id_or_ref("", s, 0)
+    # Padrão numérico BBCCCVVV (8 dígitos) ou token ID completo (11-12 dígitos)
+    m_bcv = RE_BBCCCVVV.match(s_clean)
+    if m_bcv:
+        b, ch, v = int(m_bcv.group(1)), int(m_bcv.group(2)), int(m_bcv.group(3))
+        if 1 <= b <= 66 and ch >= 1 and v >= 1:
+            return b, ch, v, ch, v
+
+    m_tok = RE_TOKEN_ID_FLEX.match(s_clean)
+    if m_tok:
+        b, ch, v = int(m_tok.group(1)), int(m_tok.group(2)), int(m_tok.group(3))
+        if 1 <= b <= 66 and ch >= 1 and v >= 1:
+            return b, ch, v, ch, v
+
+    b, ch, v, _ = parse_bcv_from_id_or_ref(s_clean, s_clean, 0)
     if b > 0 and ch > 0 and v > 0:
         return b, ch, v, ch, v
     return 0, 0, 0, 0, 0
@@ -167,7 +215,7 @@ def _span_from_token_ids(token_ids: Sequence[str]) -> Tuple[int, int, int, int, 
     """Deduz (book, ch_start, v_start, ch_end, v_end) a partir de uma lista de `xml:id` MACULA."""
     coords: List[Tuple[int, int, int]] = []
     for tid in token_ids:
-        b, ch, v, _ = parse_bcv_from_id_or_ref(tid, "", 0)
+        b, ch, v, _, _ = _parse_ref_span(tid)
         if 1 <= b <= 66 and ch >= 1 and v >= 1:
             coords.append((b, ch, v))
     if not coords:
@@ -217,9 +265,14 @@ def _expand_token_id_variants(raw_id: str) -> List[str]:
         book_num = int(m.group(1))
         pref = "o" if book_num <= 39 else "n"
         out.append(f"{pref}{tid}")
+        if pref == "o" and len(tid) == 11:
+            out.append(f"o{tid}1")
     elif tid[0] in ("o", "n", "O", "N") and len(tid) >= 11:
-        out.append(tid[0].lower() + tid[1:])
+        low_tid = tid[0].lower() + tid[1:]
+        out.append(low_tid)
         out.append(tid[1:])
+        if low_tid.startswith("o") and len(low_tid) == 12:
+            out.append(low_tid + "1")
     return list(dict.fromkeys(out))
 
 
@@ -227,7 +280,13 @@ def _expand_token_id_variants(raw_id: str) -> List[str]:
 # 1. CLEAR-BIBLE / NT-CONDITIONALS
 # =============================================================================
 
-def _classify_conditional(raw_class: str, probability: str, notes: str) -> str:
+def _classify_conditional(
+    raw_class: str,
+    probability: str,
+    notes: str,
+    prot_text: str = "",
+    apod_text: str = "",
+) -> str:
     """Normaliza a classificação para: '1st' | '2nd' | '3rd' | '4th' | 'mixed' | 'implied' | 'other'."""
     combined = f"{raw_class} {probability} {notes}".lower()
 
@@ -245,14 +304,24 @@ def _classify_conditional(raw_class: str, probability: str, notes: str) -> str:
         return "4th"
 
     p_low = probability.lower().strip()
-    if p_low in ("true", "factual", "real", "assumed", "high"):
+    if p_low in ("true", "factual", "real", "assumed", "high", "realis"):
         return "1st"
-    if p_low in ("false", "contrary", "counterfactual", "impossible"):
+    if p_low in ("false", "contrary", "counterfactual", "impossible", "irrealis"):
         return "2nd"
-    if p_low in ("potential", "possible", "hypothetical", "general", "open"):
+    if p_low in ("potential", "possible", "hypothetical", "general", "open", "generic", "predictive"):
         return "3rd"
     if p_low in ("unlikely", "remote", "low"):
         return "4th"
+
+    # Heurística gramatical grega quando o JSON não traz o rótulo de classe explícito
+    prot_low = (prot_text or "").lower()
+    apod_low = (apod_text or "").lower()
+    if re.search(r"(?:^|\s)(ἐάν|ἐὰν|κἄν|κἂν)(?:\s|$)", prot_low):
+        return "3rd"
+    if re.search(r"(?:^|\s)(εἰ|εἴ)(?:\s|$)", prot_low):
+        if re.search(r"(?:^|\s)(ἄν|ἂν)(?:\s|$)", apod_low):
+            return "2nd"
+        return "1st"
 
     return "other"
 
@@ -291,8 +360,11 @@ def import_nt_conditionals(
                 "greek_apodoses", "greek_apodosis", "apodosis_text", "apodosis", "apodoses"
             )))
 
-            raw_class = _as_str(_pick_any(cm, ("cond_class", "class", "conditional_class", "type", "form", "category")))
-            probability = _as_str(_pick_any(cm, ("probability", "semantic_type", "reality", "epistemic")))
+            raw_class = _as_str(_pick_any(cm, (
+                "cond_class", "class", "conditional_class", "conditional_type",
+                "type", "form", "category", "semantic_categories"
+            )))
+            probability = _as_str(_pick_any(cm, ("probability", "semantic_type", "reality", "epistemic", "modality")))
             time_orient = _as_str(_pick_any(cm, ("time_orientation", "time", "temporal", "tense_relation")))
             illoc_force = _as_str(_pick_any(cm, ("illocutionary_force", "illocutionary", "function", "pragmatic_function")))
             notes = _as_str(_pick_any(cm, ("notes", "note", "comment", "comments", "explanation", "translation_notes")))
@@ -314,7 +386,7 @@ def import_nt_conditionals(
                 stats["skipped"] += 1
                 continue
 
-            cond_class = _classify_conditional(raw_class, probability, notes)
+            cond_class = _classify_conditional(raw_class, probability, notes, prot_text, apod_text)
             if not ref_label:
                 ref_label = f"{book}:{ch1}:{v1}" if v2 == v1 else f"{book}:{ch1}:{v1}-{v2}"
 
@@ -405,7 +477,7 @@ def import_nt_conditionals(
 
 
 # =============================================================================
-# 2. CLEAR-BIBLE / SPEAKER-QUOTATIONS
+# 2. CLEAR-BIBLE / SPEAKER-QUOTATIONS (RECURSIVO + HEURÍSTICO + FALLBACK TSV)
 # =============================================================================
 
 def _classify_speaker_kind(
@@ -444,6 +516,284 @@ def _load_character_rows(path: Path) -> List[Dict[str, Any]]:
         return [dict(r) for r in csv.DictReader(fh, delimiter=delim)]
 
 
+def _looks_like_speaker_record(obj: Dict[str, Any]) -> bool:
+    """Identifica se um dict JSON é um registro folha de fala/projeção (e não um container de livro/capítulo)."""
+    if not isinstance(obj, dict) or not obj:
+        return False
+    nkeys = [_norm_key(k) for k in obj.keys()]
+    has_speaker_key = any(
+        ("speaker" in nk) or ("character" in nk) or (nk in ("who", "actor", "quoter"))
+        for nk in nkeys
+    )
+    if has_speaker_key:
+        return True
+    has_quote_key = any(
+        ("quote" in nk) or ("quotation" in nk) or ("delivery" in nk)
+        for nk in nkeys
+    )
+    has_loc_key = any(
+        nk in ("startvs", "endvs", "clearstart", "clearend", "clearid", "usfm", "ref", "reference", "bcv", "verse", "start", "end")
+        for nk in nkeys
+    )
+    return has_quote_key and has_loc_key
+
+
+def _collect_speaker_records_recursive(
+    node: Any,
+    path_keys: Tuple[str, ...],
+    out: List[Tuple[Dict[str, Any], Tuple[str, ...]]],
+    depth: int = 0,
+) -> None:
+    """
+    Percorre recursivamente qualquer estrutura JSON de `SpeakerProjections-clear.json`
+    (lista plana, wrapper multi-nível, dicionário por livro/capítulo/versículo ou mapa `token_id -> info`).
+    """
+    if depth > 8:
+        return
+    if isinstance(node, list):
+        for item in node:
+            if isinstance(item, dict):
+                if _looks_like_speaker_record(item):
+                    out.append((item, path_keys))
+                else:
+                    _collect_speaker_records_recursive(item, path_keys, out, depth + 1)
+            elif isinstance(item, list):
+                _collect_speaker_records_recursive(item, path_keys, out, depth + 1)
+    elif isinstance(node, dict):
+        if depth > 0 and _looks_like_speaker_record(node):
+            out.append((node, path_keys))
+            return
+        for k, v in node.items():
+            if isinstance(v, (dict, list)):
+                _collect_speaker_records_recursive(v, path_keys + (str(k),), out, depth + 1)
+
+
+def _describe_json_sample(data: Any) -> str:
+    """Gera um resumo compacto da estrutura do JSON para diagnóstico nos logs do GitHub Actions."""
+    if isinstance(data, list):
+        first = data[0] if data else None
+        if isinstance(first, dict):
+            return f"list[{len(data):,}] • keys={list(first.keys())[:14]} • sample={str(first)[:260]}"
+        return f"list[{len(data):,}] • first_type={type(first).__name__}"
+    if isinstance(data, dict):
+        top_keys = list(data.keys())[:10]
+        first_v = data[top_keys[0]] if top_keys else None
+        sub_info = ""
+        if isinstance(first_v, list) and first_v:
+            sub_info = f" -> list[{len(first_v)}] sample={str(first_v[0])[:220]}"
+        elif isinstance(first_v, dict):
+            sub_keys = list(first_v.keys())[:10]
+            sub_info = f" -> dict[{len(first_v)}] keys={sub_keys} sample={str(first_v)[:220]}"
+        return f"dict[{len(data):,}] • top_keys={top_keys}{sub_info}"
+    return f"type={type(data).__name__}"
+
+
+def _extract_speaker_from_record(
+    cm: Dict[str, Any],
+    char_meta: Dict[str, Dict[str, Any]],
+) -> Tuple[str, str]:
+    """
+    Extrai `(speaker_id, speaker_label)` combinando aliases oficiais e busca heurística,
+    sempre resolvendo IDs pelo dicionário `char_meta` quando disponível.
+    """
+    explicit_label_keys = (
+        "speakerreferentlabelclear", "speaker_referent_label_clear", "speakerreferentlabel",
+        "speakerfcbh", "speaker_fcbh", "speakerlabel", "speakername", "charactername",
+        "characterlabel", "altspeakerfcbh", "alt_speaker_fcbh", "altspeaker",
+        "speaker", "character", "who", "quoter", "actor"
+    )
+    explicit_id_keys = (
+        "characterid", "character_id", "speakerid", "speaker_id",
+        "speakerreferentclear", "speaker_referent_clear", "speakerfcbh", "speaker"
+    )
+
+    candidates: List[str] = []
+    for k in explicit_label_keys:
+        val = _as_str(_pick_any(cm, (k,)))
+        if val:
+            candidates.append(val)
+
+    # Busca heurística em qualquer chave que contenha speaker/character caso as explícitas venham vazias
+    if not candidates:
+        for nk, raw_v in cm.items():
+            if ("speaker" in nk or "character" in nk) and "count" not in nk and "max" not in nk:
+                val = _as_str(raw_v)
+                if val:
+                    candidates.append(val)
+
+    raw_id = _as_str(_pick_any(cm, explicit_id_keys))
+
+    # Tenta resolver qualquer candidato via char_meta primeiro
+    chosen_label = ""
+    for cand in candidates:
+        low = cand.lower()
+        if low in ("narrator", "narration", "none", "null", "na", "n/a", "-", "0"):
+            continue
+        if low in char_meta and char_meta[low].get("name"):
+            chosen_label = char_meta[low]["name"]
+            if not raw_id:
+                raw_id = cand
+            break
+        if not RE_RAW_NUMERIC_LABEL.match(cand):
+            chosen_label = cand
+            break
+
+    if not chosen_label and raw_id:
+        cinfo = char_meta.get(raw_id.lower())
+        if cinfo and cinfo.get("name"):
+            chosen_label = cinfo["name"]
+        elif not RE_RAW_NUMERIC_LABEL.match(raw_id):
+            chosen_label = raw_id
+
+    if not chosen_label and candidates:
+        first_valid = next((c for c in candidates if c.lower() not in ("narrator", "narration", "none", "null", "-")), "")
+        chosen_label = first_valid
+
+    if not chosen_label or chosen_label.lower() in ("narrator", "narration", "none", "null", "na", "n/a", "-"):
+        return "", ""
+
+    speaker_id = (raw_id or chosen_label).split("|")[0].strip()
+    return speaker_id, chosen_label
+
+
+def _extract_span_from_speaker_record(
+    rec: Dict[str, Any],
+    cm: Dict[str, Any],
+    path_keys: Tuple[str, ...],
+) -> Tuple[int, int, int, int, int, str, str, str]:
+    """
+    Extrai `(book, ch1, v1, ch2, v2, start_tid, end_tid, ref_lbl)` de um registro de fala,
+    combinando IDs de token, campos de referência, campos separados e chaves ancestrais do JSON.
+    """
+    start_tid = _as_str(_pick_any(cm, (
+        "clearstart", "clear_start", "starttokenid", "start_token_id",
+        "startclearid", "start_id", "firsttoken", "projectionstart", "projection_start",
+        "maculastart", "tokenstart", "clearid", "xml:id", "wordid", "tokenid", "maculaid", "sourceid"
+    )))
+    end_tid = _as_str(_pick_any(cm, (
+        "clearend", "clear_end", "endtokenid", "end_token_id",
+        "endclearid", "end_id", "lasttoken", "projectionend", "projection_end",
+        "maculaend", "tokenend"
+    )))
+
+    all_tids = _extract_token_ids(_pick_any(cm, (
+        "clearids", "tokenids", "wordids", "tokens", "words", "maculaids", "projection", "projections", "spans"
+    )))
+    if not start_tid and all_tids:
+        start_tid = all_tids[0]
+    if not end_tid and all_tids:
+        end_tid = all_tids[-1]
+    if start_tid and not end_tid:
+        end_tid = start_tid
+
+    start_ref_val = _pick_any(cm, (
+        "startvs", "start_vs", "startref", "start_ref", "startverse", "start",
+        "usfm", "osis", "bcv", "ref", "reference", "verse", "verseref", "passage", "key"
+    ))
+    end_ref_val = _pick_any(cm, (
+        "endvs", "end_vs", "endref", "end_ref", "endverse", "end"
+    ))
+
+    # 1. Tenta via token IDs (mais preciso)
+    book, ch1, v1, ch2, v2 = _span_from_token_ids([x for x in (start_tid, end_tid) if x])
+
+    # 2. Tenta via start_ref / end_ref
+    if book <= 0 and start_ref_val:
+        book, ch1, v1, ch2, v2 = _parse_ref_span(start_ref_val)
+        if end_ref_val:
+            b_end, ce, ve, _, _ = _parse_ref_span(end_ref_val)
+            if b_end == book and ce >= ch1:
+                ch2, v2 = ce, ve
+
+    if book <= 0 and end_ref_val:
+        book, ch1, v1, ch2, v2 = _parse_ref_span(end_ref_val)
+
+    # 3. Tenta via campos separados (book / chapter / verse)
+    if book <= 0:
+        b_raw = _as_str(_pick_any(cm, ("book", "bookid", "bookcode", "bk")))
+        ch_raw = _as_str(_pick_any(cm, ("chapter", "chapterstart", "startchapter", "ch")))
+        v_raw = _as_str(_pick_any(cm, ("verse", "versestart", "startverse", "vs")))
+        if b_raw and ch_raw.isdigit() and v_raw.isdigit():
+            book = int(b_raw) if b_raw.isdigit() else resolve_book_id(b_raw)
+            ch1 = int(ch_raw)
+            v1 = int(v_raw)
+            ch2_raw = _as_str(_pick_any(cm, ("chapterend", "endchapter")))
+            v2_raw = _as_str(_pick_any(cm, ("verseend", "endverse")))
+            ch2 = int(ch2_raw) if ch2_raw.isdigit() else ch1
+            v2 = int(v2_raw) if v2_raw.isdigit() else v1
+
+    # 4. Tenta via chaves ancestrais do JSON (`path_keys`, ex.: `("GEN", "1", "3")` ou `("o010010030051",)`)
+    if book <= 0 and path_keys:
+        for pk in reversed(path_keys):
+            pb, pc1, pv1, pc2, pv2 = _parse_ref_span(pk)
+            if pb > 0 and pc1 > 0 and pv1 > 0:
+                book, ch1, v1, ch2, v2 = pb, pc1, pv1, pc2, pv2
+                if not start_tid and RE_TOKEN_ID_FLEX.match(pk.strip()):
+                    start_tid = pk.strip()
+                    end_tid = pk.strip()
+                break
+        if book <= 0 and len(path_keys) >= 3:
+            b_try = resolve_book_id(path_keys[-3])
+            if 1 <= b_try <= 66 and path_keys[-2].isdigit() and path_keys[-1].isdigit():
+                book, ch1, v1 = b_try, int(path_keys[-2]), int(path_keys[-1])
+                ch2, v2 = ch1, v1
+
+    # 5. Último recurso: varre valores string do próprio dict procurando uma referência ou token ID
+    if book <= 0:
+        for raw_v in rec.values():
+            if isinstance(raw_v, str) and len(raw_v) <= 40:
+                pb, pc1, pv1, pc2, pv2 = _parse_ref_span(raw_v)
+                if pb > 0 and pc1 > 0 and pv1 > 0:
+                    book, ch1, v1, ch2, v2 = pb, pc1, pv1, pc2, pv2
+                    break
+
+    start_ref_str = _as_str(start_ref_val)
+    end_ref_str = _as_str(end_ref_val)
+    ref_lbl = (
+        start_ref_str
+        if (start_ref_str and (not end_ref_str or end_ref_str == start_ref_str))
+        else (f"{start_ref_str}-{end_ref_str}" if start_ref_str and end_ref_str else f"{book}:{ch1}:{v1}")
+    )
+    return book, ch1, v1, max(ch1, ch2), (max(v1, v2) if ch2 == ch1 else v2), start_tid, end_tid, ref_lbl
+
+
+def _merge_adjacent_single_verse_quotes(parsed_quots: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """
+    Se o arquivo JSON contiver entradas por palavra/versículo (centenas de milhares de registros),
+    aglutina entradas consecutivas do mesmo livro + mesmo falante + mesmo nível de aninhamento
+    para evitar explosão de linhas repetidas em `speaker_quotations`.
+    """
+    if len(parsed_quots) <= 30000:
+        return parsed_quots
+
+    sorted_items = sorted(
+        parsed_quots,
+        key=lambda q: (q["book"], q["ch1"], q["v1"], q["nesting"], q["idx"]),
+    )
+    merged: List[Dict[str, Any]] = []
+    for item in sorted_items:
+        if merged:
+            prev = merged[-1]
+            same_spk = (
+                prev["book"] == item["book"]
+                and prev["speaker_label"].lower() == item["speaker_label"].lower()
+                and prev["nesting"] == item["nesting"]
+            )
+            contiguous = (
+                (item["ch1"] == prev["ch2"] and item["v1"] <= prev["v2"] + 1)
+                or (item["ch1"] == prev["ch2"] + 1 and item["v1"] == 1)
+            )
+            if same_spk and contiguous:
+                if item["ch2"] > prev["ch2"] or (item["ch2"] == prev["ch2"] and item["v2"] > prev["v2"]):
+                    prev["ch2"] = item["ch2"]
+                    prev["v2"] = item["v2"]
+                if item["end_tid"]:
+                    prev["end_tid"] = item["end_tid"]
+                continue
+        merged.append(dict(item))
+    return merged
+
+
 def _infer_nesting_levels(quot_items: List[Dict[str, Any]]) -> None:
     """
     Quando `SpeakerProjections-clear.json` não informa `depth` explicitamente,
@@ -461,10 +811,8 @@ def _infer_nesting_levels(quot_items: List[Dict[str, Any]]) -> None:
         for item in book_items:
             s_pos = item["ch1"] * 1000 + item["v1"]
             e_pos = item["ch2"] * 1000 + item["v2"]
-            # Remove citações anteriores já encerradas antes do início atual
             active_stack = [rng for rng in active_stack if rng[1] >= s_pos]
             if item["nesting"] <= 0:
-                # Conta quantas citações ativas englobam esta (intervalo estritamente maior ou igual anterior)
                 enclosing = sum(1 for rng in active_stack if rng[0] <= s_pos and rng[1] >= e_pos)
                 item["nesting"] = max(1, min(4, enclosing + 1))
             active_stack.append((s_pos, e_pos))
@@ -479,11 +827,8 @@ def import_speaker_quotations(
     """
     Importa:
     - Ficha de falantes (`speaker_characters`)
-    - Projeções de falas e citações aninhadas (`speaker_quotations`) suportando todos os
-      campos oficiais de `SpeakerProjections-clear.json`:
-      KEY, START VS, END VS, SPEAKER (FCBH), ALT SPEAKER (FCBH), SPEAKER REFERENT (CLEAR),
-      SPEAKER REFERENT LABEL (CLEAR), QUOTE TYPE, QUOTE DELIVERY, CLEAR START, CLEAR END.
-    - Profundidade de citação por palavra (`tokens.quote_depth`) via `alignment-quotations-clear.tsv`.
+    - Projeções de falas e citações aninhadas (`speaker_quotations`)
+    - Profundidade de citação por palavra (`tokens.quote_depth`) via `alignment-quotations-clear.tsv`
     """
     stats = {"characters": 0, "quotations": 0, "tokens_depth_updated": 0, "skipped": 0}
     char_meta: Dict[str, Dict[str, Any]] = {}
@@ -510,12 +855,18 @@ def import_speaker_quotations(
             aliases_raw = _pick_any(cm, ("aliases", "alias", "alternatenames"))
             aliases_list = aliases_raw if isinstance(aliases_raw, list) else ([_as_str(aliases_raw)] if aliases_raw else [])
 
-            char_meta[cid.lower()] = {
+            meta_obj = {
                 "name": name,
                 "divinity": divinity,
                 "max_speakers": max_spk,
             }
-            char_meta[name.lower()] = char_meta[cid.lower()]
+            char_meta[cid.lower()] = meta_obj
+            char_meta[name.lower()] = meta_obj
+            for al in aliases_list:
+                al_s = _as_str(al).lower()
+                if al_s:
+                    char_meta.setdefault(al_s, meta_obj)
+
             char_rows.append((
                 cid,
                 name,
@@ -540,96 +891,39 @@ def import_speaker_quotations(
             conn.commit()
             stats["characters"] = len(char_rows)
 
-    # B. Projeções Clear (`SpeakerProjections-clear.json`)
+    # B. Projeções Clear (`SpeakerProjections-clear.json`) — extrator recursivo multi-nível
     parsed_quots: List[Dict[str, Any]] = []
     if projections_path and projections_path.is_file():
         data = json.loads(projections_path.read_text(encoding="utf-8-sig"))
-        records = _unpack_json_records(data, ("quotations", "projections", "quotes", "data", "items"))
-        if records:
-            sample_keys = list(records[0].keys())[:16]
-            print(f"  [SpeakerProjections] {len(records):,} registro(s) • chaves: {', '.join(sample_keys)}")
+        print(f"  [SpeakerProjections] Estrutura: {_describe_json_sample(data)}")
 
-        for idx, rec in enumerate(records):
+        collected: List[Tuple[Dict[str, Any], Tuple[str, ...]]] = []
+        _collect_speaker_records_recursive(data, (), collected, 0)
+        if not collected:
+            # Fallback para o desempacotador plano caso nenhum dict tenha batido na heurística
+            for rec in _unpack_json_records(data, ("quotations", "projections", "quotes", "data", "items")):
+                pk = (str(rec.get("_parent_key", "")),) if rec.get("_parent_key") else ()
+                collected.append((rec, pk))
+
+        print(f"  [SpeakerProjections] {len(collected):,} registro(s) candidato(s) coletado(s)")
+        if collected:
+            print(f"  [SpeakerProjections] 1.º candidato: keys={list(collected[0][0].keys())[:16]} path={collected[0][1]}")
+
+        for idx, (rec, path_keys) in enumerate(collected):
             cm = _dict_ci_map(rec)
-
-            # Ordem oficial dos campos Clear-Bible/speaker-quotations
-            spk_label_clear = _as_str(_pick_any(cm, (
-                "speakerreferentlabelclear", "speaker_referent_label_clear", "speakerreferentlabel"
-            )))
-            spk_fcbh = _as_str(_pick_any(cm, (
-                "speakerfcbh", "speaker_fcbh", "speaker"
-            )))
-            spk_alt = _as_str(_pick_any(cm, (
-                "altspeakerfcbh", "alt_speaker_fcbh", "altspeaker"
-            )))
-            spk_ref_clear = _as_str(_pick_any(cm, (
-                "speakerreferentclear", "speaker_referent_clear", "characterid", "character_id", "speakerid", "character", "who"
-            )))
-
-            # Evita usar um ID numérico cru como rótulo visível quando houver nome legível
-            def _is_raw_numeric_ref(val: str) -> bool:
-                return bool(re.match(r"^[onON]?\d{8,14}$", val.strip()))
-
-            chosen_label = ""
-            for cand in (spk_label_clear, spk_fcbh, spk_alt, spk_ref_clear):
-                if cand and not _is_raw_numeric_ref(cand):
-                    chosen_label = cand
-                    break
+            speaker_id, chosen_label = _extract_speaker_from_record(cm, char_meta)
             if not chosen_label:
-                chosen_label = spk_label_clear or spk_fcbh or spk_alt or spk_ref_clear
-
-            if not chosen_label or chosen_label.lower() in ("narrator", "narration", "none", "null", "-"):
                 stats["skipped"] += 1
                 continue
 
-            speaker_id = (spk_fcbh or spk_label_clear or spk_ref_clear or chosen_label).split("|")[0].strip()
-
-            start_tid = _as_str(_pick_any(cm, (
-                "clearstart", "clear_start", "starttokenid", "start_token_id",
-                "startclearid", "start_id", "firsttoken", "projectionstart", "projection_start"
-            )))
-            end_tid = _as_str(_pick_any(cm, (
-                "clearend", "clear_end", "endtokenid", "end_token_id",
-                "endclearid", "end_id", "lasttoken", "projectionend", "projection_end"
-            )))
-            all_tids = _extract_token_ids(_pick_any(cm, ("clearids", "tokenids", "wordids", "tokens")))
-            if not start_tid and all_tids:
-                start_tid = all_tids[0]
-            if not end_tid and all_tids:
-                end_tid = all_tids[-1]
-
-            start_ref = _as_str(_pick_any(cm, (
-                "startvs", "start_vs", "startref", "start_ref", "usfm", "ref", "reference", "startverse", "verse"
-            )))
-            end_ref = _as_str(_pick_any(cm, (
-                "endvs", "end_vs", "endref", "end_ref", "endverse"
-            )))
-
-            book, ch1, v1, ch2, v2 = _span_from_token_ids([x for x in (start_tid, end_tid) if x])
-            if book <= 0 and start_ref:
-                book, ch1, v1, ch2, v2 = _parse_ref_span(start_ref)
-                if end_ref:
-                    b_end, ce, ve, _, _ = _parse_ref_span(end_ref)
-                    if b_end == book and ce >= ch1:
-                        ch2, v2 = ce, ve
-            if book <= 0 and end_ref:
-                book, ch1, v1, ch2, v2 = _parse_ref_span(end_ref)
-            if book <= 0:
-                b_raw = _as_str(_pick_any(cm, ("book", "_parent_key")))
-                ch_raw = _as_str(_pick_any(cm, ("chapter", "chapter_start")))
-                v_raw = _as_str(_pick_any(cm, ("verse", "verse_start")))
-                if b_raw and ch_raw.isdigit() and v_raw.isdigit():
-                    book = resolve_book_id(b_raw)
-                    ch1 = int(ch_raw)
-                    v1 = int(v_raw)
-                    ch2 = int(_as_str(_pick_any(cm, ("chapter_end",))) or ch1)
-                    v2 = int(_as_str(_pick_any(cm, ("verse_end",))) or v1)
-
+            book, ch1, v1, ch2, v2, start_tid, end_tid, ref_lbl = _extract_span_from_speaker_record(
+                rec, cm, path_keys
+            )
             if book <= 0 or ch1 <= 0 or v1 <= 0:
                 stats["skipped"] += 1
                 continue
 
-            depth_raw = _as_str(_pick_any(cm, ("depth", "nestinglevel", "nesting_level", "level", "quotelevel")))
+            depth_raw = _as_str(_pick_any(cm, ("depth", "nestinglevel", "nesting_level", "level", "quotelevel", "quotedepth")))
             explicit_depth = int(depth_raw) if depth_raw.isdigit() and int(depth_raw) >= 1 else 0
 
             quote_type = _as_str(_pick_any(cm, ("quotetype", "quote_type", "type")))
@@ -644,18 +938,14 @@ def import_speaker_quotations(
                 cinfo.get("max_speakers"),
             )
 
-            ref_lbl = start_ref if (start_ref and (not end_ref or end_ref == start_ref)) else (
-                f"{start_ref}-{end_ref}" if start_ref and end_ref else f"{book}:{ch1}:{v1}"
-            )
-
             parsed_quots.append({
                 "idx": idx,
                 "testament": "OT" if book <= 39 else "NT",
                 "book": book,
                 "ch1": ch1,
                 "v1": v1,
-                "ch2": max(ch1, ch2),
-                "v2": max(v1, v2) if ch2 == ch1 else v2,
+                "ch2": ch2,
+                "v2": v2,
                 "start_tid": start_tid,
                 "end_tid": end_tid,
                 "speaker_id": speaker_id,
@@ -667,6 +957,7 @@ def import_speaker_quotations(
             })
 
     if parsed_quots:
+        parsed_quots = _merge_adjacent_single_verse_quotes(parsed_quots)
         _infer_nesting_levels(parsed_quots)
 
     quot_rows: List[Tuple] = [
@@ -699,17 +990,30 @@ def import_speaker_quotations(
         with alignment_tsv_path.open("r", encoding="utf-8-sig", newline="") as fh:
             reader = csv.DictReader(fh, delimiter="\t")
             if reader.fieldnames:
-                print(f"  [alignment-quotations] Cabeçalhos: {', '.join(reader.fieldnames[:12])}")
+                print(f"  [alignment-quotations] Cabeçalhos ({len(reader.fieldnames)}): {', '.join(reader.fieldnames[:14])}")
                 cmap = _dict_ci_map({c: c for c in reader.fieldnames})
-                col_clear_id = _pick_any(cmap, ("clearid", "xml:id", "id", "tokenid", "wordid", "maculaid"))
-                col_depth = _pick_any(cmap, ("depth", "quotedepth", "nestinglevel", "level"))
-                col_speaker = _pick_any(cmap, (
-                    "speakerreferentlabelclear", "speakerfcbh", "speaker", "characterid", "character", "who"
+                col_clear_id = _pick_any(cmap, (
+                    "clearid", "xml:id", "id", "tokenid", "wordid", "maculaid", "sourceid", "targetid"
                 ))
+                col_depth = _pick_any(cmap, ("depth", "quotedepth", "nestinglevel", "level", "quotelevel"))
+                col_speaker = _pick_any(cmap, (
+                    "speakerreferentlabelclear", "speakerfcbh", "speaker", "speakername",
+                    "charactername", "characterid", "character", "who", "speakerid"
+                ))
+                if not col_speaker:
+                    for nk, orig_col in cmap.items():
+                        if ("speaker" in nk or "character" in nk) and "count" not in nk:
+                            col_speaker = orig_col
+                            break
                 col_delivery = _pick_any(cmap, ("quotedelivery", "delivery", "quotetype", "type"))
-                col_ref = _pick_any(cmap, ("usfm", "ref", "reference", "bcv"))
+                col_ref = _pick_any(cmap, ("usfm", "osis", "ref", "reference", "bcv", "verse", "startvs"))
 
+                sample_printed = 0
                 for row in reader:
+                    if sample_printed < 2:
+                        print(f"  [alignment-quotations] Amostra {sample_printed + 1}: {dict(list(row.items())[:10])}")
+                        sample_printed += 1
+
                     tid = str(row.get(col_clear_id, "") or "").strip() if col_clear_id else ""
                     depth_s = str(row.get(col_depth, "") or "").strip() if col_depth else ""
                     depth = int(depth_s) if depth_s.isdigit() else 0
@@ -723,19 +1027,28 @@ def import_speaker_quotations(
                             depth_batch.clear()
 
                     if need_fallback_quotations and col_speaker:
-                        spk = str(row.get(col_speaker, "") or "").strip()
-                        if spk and spk.lower() not in ("none", "null", "narrator", "na", "-"):
+                        raw_spk = str(row.get(col_speaker, "") or "").strip()
+                        if raw_spk and raw_spk.lower() not in ("none", "null", "narrator", "narration", "na", "n/a", "-", "0"):
+                            cinfo = char_meta.get(raw_spk.lower()) or {}
+                            spk = cinfo.get("name") or raw_spk
                             ref_s = str(row.get(col_ref, "") or "").strip() if col_ref else ""
-                            b, ch, v, _ = parse_bcv_from_id_or_ref(tid, ref_s, 0)
+                            b, ch, v, _, _ = _parse_ref_span(tid or ref_s)
+                            if b <= 0 and ref_s:
+                                b, ch, v, _, _ = _parse_ref_span(ref_s)
                             if b > 0 and ch > 0 and v > 0:
                                 lvl = max(1, depth)
                                 delivery = str(row.get(col_delivery, "") or "").strip() if col_delivery else ""
-                                if (
+                                contiguous = bool(
                                     cur_span
                                     and cur_span["book"] == b
                                     and cur_span["speaker"] == spk
                                     and cur_span["nesting"] == lvl
-                                ):
+                                    and (
+                                        (ch == cur_span["ch2"] and v <= cur_span["v2"] + 1)
+                                        or (ch == cur_span["ch2"] + 1 and v == 1)
+                                    )
+                                )
+                                if contiguous:
                                     cur_span["ch2"] = ch
                                     cur_span["v2"] = v
                                     cur_span["end_tid"] = tid
@@ -776,6 +1089,8 @@ def import_speaker_quotations(
         )
         conn.commit()
         stats["quotations"] = len(quot_rows)
+    else:
+        print("  [AVISO] Nenhuma citação inserida em speaker_quotations — verifique os logs [SpeakerProjections] e [alignment-quotations] acima.")
 
     return stats
 
@@ -805,7 +1120,7 @@ def _finalize_fallback_span(span: Dict[str, Any], char_meta: Dict[str, Dict[str,
 
 
 # =============================================================================
-# 3. ÁRVORES SINTÁTICAS LOWFAT (WLC / SBLGNT / NESTLE 1904)
+# 3. ÁRVORES SINTÁTICAS LOWFAT (WLC / SBLGNT / NESTLE 1904 — MULTI-VERSÍCULO)
 # =============================================================================
 
 def _local_tag(tag: str) -> str:
@@ -896,14 +1211,12 @@ def _compress_lowfat_node(elem: ET.Element) -> Tuple[Optional[Dict[str, Any]], i
     return node_out, max_child_depth + 1, total_clauses
 
 
-def _find_bcv_in_sentence(sent_elem: ET.Element) -> Tuple[int, int, int]:
-    """Localiza (book, chapter, verse) de uma `<sentence>` Lowfat pelo atributo ou primeira `<w>`."""
-    for attr in ("osisId", "ref", "id", XML_NS_ID):
-        val = (sent_elem.attrib.get(attr) or "").strip()
-        if val:
-            b, ch, v, _ = parse_bcv_from_id_or_ref(val, val, 0)
-            if 1 <= b <= 66 and ch >= 1 and v >= 1:
-                return b, ch, v
+def _find_all_bcvs_in_sentence(sent_elem: ET.Element) -> List[Tuple[int, int, int]]:
+    """
+    Localiza TODOS os (book, chapter, verse) abrangidos por uma `<sentence>` Lowfat.
+    Essencial para períodos contínuos multi-versículo (ex.: 1Tm 1:5–7, Ef 1:3–14, Rm 1:1–7).
+    """
+    found: Set[Tuple[int, int, int]] = set()
 
     for desc in sent_elem.iter():
         dtag = _local_tag(desc.tag)
@@ -912,8 +1225,18 @@ def _find_bcv_in_sentence(sent_elem: ET.Element) -> Tuple[int, int, int]:
             ref = (desc.attrib.get("ref") or "").strip()
             b, ch, v, _ = parse_bcv_from_id_or_ref(tid, ref, 0)
             if 1 <= b <= 66 and ch >= 1 and v >= 1:
-                return b, ch, v
-    return 0, 0, 0
+                found.add((b, ch, v))
+
+    if not found:
+        for attr in ("osisId", "ref", "id", XML_NS_ID):
+            val = (sent_elem.attrib.get(attr) or "").strip()
+            if val:
+                b, ch, v, _ = parse_bcv_from_id_or_ref(val, val, 0)
+                if 1 <= b <= 66 and ch >= 1 and v >= 1:
+                    found.add((b, ch, v))
+                    break
+
+    return sorted(found)
 
 
 def import_lowfat_trees(
@@ -922,8 +1245,8 @@ def import_lowfat_trees(
     *,
     edition: str,
 ) -> Dict[str, int]:
-    """Importa todos os arquivos XML Lowfat de um diretório para `syntax_trees`."""
-    stats = {"files": 0, "verses": 0, "skipped_sentences": 0}
+    """Importa todos os arquivos XML Lowfat de um diretório para `syntax_trees` cobrindo 100% dos versículos."""
+    stats = {"files": 0, "verses": 0, "multi_verse_sentences": 0, "skipped_sentences": 0}
     if not lowfat_dir or not lowfat_dir.is_dir():
         return stats
 
@@ -939,11 +1262,15 @@ def import_lowfat_trees(
             for event, elem in ET.iterparse(str(xml_path), events=("end",)):
                 if _local_tag(elem.tag) != "sentence":
                     continue
-                b, ch, v = _find_bcv_in_sentence(elem)
-                if b > 0 and ch > 0 and v > 0:
+                bcvs = _find_all_bcvs_in_sentence(elem)
+                if bcvs:
                     tree_obj, depth, clauses = _compress_lowfat_node(elem)
                     if tree_obj:
-                        verse_buckets[(b, ch, v)].append((tree_obj, depth, max(1, clauses)))
+                        if len(bcvs) > 1:
+                            stats["multi_verse_sentences"] += 1
+                            tree_obj["span"] = [bcvs[0][1], bcvs[0][2], bcvs[-1][1], bcvs[-1][2]]
+                        for bcv in bcvs:
+                            verse_buckets[bcv].append((tree_obj, depth, max(1, clauses)))
                 else:
                     stats["skipped_sentences"] += 1
                 elem.clear()
@@ -993,6 +1320,8 @@ def import_lowfat_trees(
         rows.clear()
 
     conn.commit()
+    if stats["multi_verse_sentences"] > 0:
+        print(f"  [{edition} Lowfat] {stats['multi_verse_sentences']:,} sentença(s) multi-versículo indexada(s) em todos os seus versículos.")
     return stats
 
 
