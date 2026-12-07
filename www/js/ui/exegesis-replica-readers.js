@@ -1,9 +1,11 @@
 /**
- * Réplicas Isoladas e Editáveis de Bíblia, Comentário e Dicionário para a Mesa Exegética (v3.1).
+ * Réplicas Isoladas e Editáveis de Bíblia, Comentário e Dicionário para a Mesa Exegética (v3.2 — MACULA).
  * - NUNCA altera o estado global (`store`) de Bíblia, Comentário ou Dicionário padrão.
  * - NUNCA escreve em nenhum arquivo `.bbl.mybible`, `.cmt.mybible` ou `.dct.mybible`.
  * - No Dicionário da Exegese, substitui o campo de digitação na barra superior por um botão
  *   seletor (`Termo ▾`) que abre diretamente a lista navegável de verbetes do dicionário ativo.
+ * - Integra o Painel Linguístico MACULA (66 livros off-line: AT/NT, Lowfat, Participantes,
+ *   Papéis Semânticos, Falantes e Condicionais do NT) de forma 100% isolada na Mesa Exegética.
  * - Aplica em todos os 3 recursos:
  *   • Filtro de módulos pelas etiquetas anotadas (incl. Transliteração e recursos v3).
  *   • Marcações simultâneas nas 4 camadas (`applyExegesisMarksToElement`).
@@ -29,6 +31,10 @@ import {
   getReplicaEditsByTargetKeys,
   getReplicaTextEdit
 } from '../formats/exegesis-annotations-store.js';
+import {
+  isMaculaReady,
+  getMaculaChapterMarkers
+} from '../formats/macula-service.js';
 import { applyExegesisMarksToElement } from './exegesis-markup-engine.js';
 import {
   buildVerseExegesisNoteBtnHtml,
@@ -39,6 +45,11 @@ import {
   openExegesisModulePicker,
   openExegesisReplicaTextEditor
 } from './exegesis-replica-filter.js';
+import {
+  ensureMaculaPanelStyles,
+  buildVerseMaculaBadgeHtml,
+  openMaculaVersePanel
+} from './macula-verse-panel.js';
 
 const DICT_TERMS_PAGE_SIZE = 100;
 
@@ -74,6 +85,21 @@ function formatCustomTextHtml(customText) {
 
 function isInternalDict(mod) {
   return Boolean(mod && (mod.isInternalDictionary || mod.resourceKind !== 'dictionary'));
+}
+
+function ensureExegesisMaculaVerseStyles() {
+  if (typeof document === 'undefined') return;
+  if (document.getElementById('exg-macula-verse-styles')) return;
+  const st = document.createElement('style');
+  st.id = 'exg-macula-verse-styles';
+  st.textContent = `
+    .exg-verse-item .verse-num.has-macula {
+      cursor: pointer;
+      text-decoration: underline dotted rgba(39, 76, 119, 0.45);
+      text-underline-offset: 2px;
+    }
+  `;
+  document.head.appendChild(st);
 }
 
 async function hydrateReplicaImages(rootEl, modulePath) {
@@ -112,6 +138,9 @@ export function mountExegesisBibleReplica({
 } = {}) {
   if (!containerEl) return { refresh() {}, destroy() {} };
 
+  ensureMaculaPanelStyles();
+  ensureExegesisMaculaVerseStyles();
+
   let destroyed = false;
   let seq = 0;
   let availBooks = [];
@@ -119,6 +148,7 @@ export function mountExegesisBibleReplica({
   let verses = [];
   let selectedVerse = Number(state.verse) || 0;
   let chapterNotesState = { bookNotes: [], chapterNotes: [], byVerse: new Map() };
+  let chapterMaculaMarkers = null;
 
   function resolveBibleMod() {
     const list = store.getBibles();
@@ -130,6 +160,32 @@ export function mountExegesisBibleReplica({
     const fallback = store.getActiveBible() || list[0];
     if (fallback) state.biblePath = fallback.path;
     return fallback;
+  }
+
+  function openMaculaInExegesis(vNum, initialTab = 'interlinear') {
+    openMaculaVersePanel({
+      book: state.book,
+      chapter: state.chapter,
+      verse: Number(vNum) || 1,
+      initialTab,
+      onLookupDictionary: (term, opts) => {
+        onOpenDictTerm(term, (opts && opts.moduleHint) || '');
+      },
+      onNavigateVerse: (parsed) => {
+        if (!parsed || !parsed.book) return;
+        state.book = Number(parsed.book) || state.book;
+        state.chapter = Number(parsed.chapter) || 1;
+        state.verse = Number(parsed.verse) || 1;
+        selectedVerse = state.verse;
+        render({ scrollToVerse: state.verse });
+      },
+      onAskAiWithGrounding: (prompt) => {
+        window.dispatchEvent(new CustomEvent('app:open-gemini-with-prompt', { detail: { prompt } }));
+      },
+      onOpenInboxSetup: () => {
+        window.dispatchEvent(new CustomEvent('app:open-download-inbox', { detail: {} }));
+      }
+    });
   }
 
   async function render({ scrollToVerse = 0, preserveScroll = false } = {}) {
@@ -177,7 +233,7 @@ export function mountExegesisBibleReplica({
       }
 
       const prefs = store.getPrefs();
-      const [loadedVerses, notesInfo] = await Promise.all([
+      const [loadedVerses, notesInfo, macMarkers] = await Promise.all([
         adapter.getChapterVerses(mod.path, state.book, state.chapter, {
           showStrongs: Boolean(prefs.showStrongs),
           showMorph: Boolean(prefs.showMorph),
@@ -187,13 +243,18 @@ export function mountExegesisBibleReplica({
           showLexCodes: prefs.showLexCodes !== false,
           showFootnotes: prefs.showFootnotes !== false
         }),
-        getNotesForBibleChapter(state.book, state.chapter).catch(() => ({ bookNotes: [], chapterNotes: [], byVerse: new Map() }))
+        getNotesForBibleChapter(state.book, state.chapter).catch(() => ({ bookNotes: [], chapterNotes: [], byVerse: new Map() })),
+        isMaculaReady()
+          .then((ready) => (ready ? getMaculaChapterMarkers(state.book, state.chapter) : null))
+          .catch(() => null)
       ]);
 
       if (destroyed || mySeq !== seq) return;
 
       verses = Array.isArray(loadedVerses) ? loadedVerses : [];
       chapterNotesState = notesInfo || { bookNotes: [], chapterNotes: [], byVerse: new Map() };
+      chapterMaculaMarkers = (macMarkers && macMarkers.available) ? macMarkers : null;
+      const hasMacula = Boolean(chapterMaculaMarkers && chapterMaculaMarkers.available);
 
       const targetKeys = verses.map((v) => buildExegesisTargetKey({
         resourceKind: 'bible',
@@ -238,14 +299,33 @@ export function mountExegesisBibleReplica({
         const noteBtnHtml = buildVerseExegesisNoteBtnHtml(v.verse, vNotes);
         const isSel = selectedVerse === v.verse;
 
+        let maculaBadgesHtml = '';
+        if (hasMacula) {
+          const vSpeakers = chapterMaculaMarkers.getSpeakersForVerse(v.verse);
+          const vSlot = (chapterMaculaMarkers.byVerse && chapterMaculaMarkers.byVerse[v.verse]) || null;
+          const rawBadges = buildVerseMaculaBadgeHtml(v.verse, {
+            speakers: vSpeakers,
+            conditionals: vSlot ? (vSlot.conditionals || []) : [],
+            diffKind: vSlot ? (vSlot.diffKind || '') : '',
+            showAlwaysOpen: false
+          });
+          if (rawBadges) {
+            maculaBadgesHtml = `<span data-exg-skip-markup="1">${rawBadges}</span>`;
+          }
+        }
+
         const headingHtml = Array.isArray(v.headings) && v.headings.length
           ? v.headings.map((h) => `<h2 class="section-heading">${escapeHtml(h)}</h2>`).join('')
+          : '';
+
+        const verseNumTitle = hasMacula
+          ? ' title="Toque no número para abrir análise original MACULA"'
           : '';
 
         return (
           headingHtml +
           `<div class="verse-item exg-verse-item${isSel ? ' is-selected' : ''}" data-book="${v.book}" data-chapter="${v.chapter}" data-verse="${v.verse}">` +
-            `<span class="verse-num">${v.verse}</span>` +
+            `<span class="verse-num${hasMacula ? ' has-macula' : ''}"${verseNumTitle}>${v.verse}</span>` +
             `<span class="verse-text exg-markup-root" ` +
               `data-exg-target-key="${escapeHtml(tk)}" ` +
               `data-exg-kind="bible" ` +
@@ -255,9 +335,11 @@ export function mountExegesisBibleReplica({
               `data-exg-chapter="${v.chapter}" ` +
               `data-exg-verse="${v.verse}">${bodyHtml}</span>` +
             (customEdit ? '<span class="exg-replica-edit-badge" data-exg-skip-markup="1" data-exg-edit-verse="' + v.verse + '" title="Editado somente na Exegese">Editado</span>' : '') +
+            maculaBadgesHtml +
             noteBtnHtml +
             (isSel ? `
               <div class="exg-verse-quickbar" data-exg-skip-markup="1">
+                <button type="button" class="vs-chip-btn is-active" data-exg-macula-verse="${v.verse}">MACULA (Original)</button>
                 <button type="button" class="vs-chip-btn" data-exg-add-vnote="${v.verse}">+ Nota neste versículo</button>
                 <button type="button" class="vs-chip-btn" data-exg-edit-verse="${v.verse}">${customEdit ? 'Editar / Restaurar' : 'Editar texto'}</button>
                 <button type="button" class="vs-chip-btn" data-exg-open-cmt-verse="${v.verse}">Comentário aqui</button>
@@ -435,6 +517,37 @@ export function mountExegesisBibleReplica({
 
     const listEl = containerEl.querySelector('#exg-b-verses');
     listEl?.addEventListener('click', (ev) => {
+      // Botão MACULA na barra rápida do versículo selecionado
+      const maculaQuickBtn = ev.target.closest('[data-exg-macula-verse]');
+      if (maculaQuickBtn) {
+        ev.stopPropagation();
+        const vNum = Number(maculaQuickBtn.getAttribute('data-exg-macula-verse')) || 1;
+        openMaculaInExegesis(vNum, 'interlinear');
+        return;
+      }
+
+      // Selos MACULA (Falante, Condicional NT, Variante SBL/N1904)
+      const maculaPillBtn = ev.target.closest('[data-macula-verse]');
+      if (maculaPillBtn) {
+        ev.stopPropagation();
+        const vNum = Number(maculaPillBtn.getAttribute('data-macula-verse')) || 1;
+        const tab = maculaPillBtn.getAttribute('data-macula-tab') || 'interlinear';
+        openMaculaInExegesis(vNum, tab);
+        return;
+      }
+
+      // Toque direto no número do versículo quando MACULA está ativo
+      const verseNumMacula = ev.target.closest('.verse-num.has-macula');
+      if (verseNumMacula && chapterMaculaMarkers && chapterMaculaMarkers.available) {
+        const parentVerse = verseNumMacula.closest('.exg-verse-item');
+        const vNum = Number(parentVerse && parentVerse.getAttribute('data-verse')) || 0;
+        if (vNum > 0) {
+          ev.stopPropagation();
+          openMaculaInExegesis(vNum, 'interlinear');
+          return;
+        }
+      }
+
       const noteBadge = ev.target.closest('.verse-note-btn[data-exg-note-verse]');
       if (noteBadge) {
         ev.stopPropagation();
@@ -581,6 +694,7 @@ export function mountExegesisCommentaryReplica({
 } = {}) {
   if (!containerEl) return { refresh() {}, destroy() {} };
   ensureCompanionStyles();
+  ensureMaculaPanelStyles();
 
   let destroyed = false;
   let seq = 0;
@@ -713,6 +827,7 @@ export function mountExegesisCommentaryReplica({
             <span class="exg-rep-ref-tag">${escapeHtml(formatReference(book, chapter, verse))}</span>
           </div>
           <div class="exg-rep-nav-row">
+            <button type="button" class="vs-chip-btn" id="exg-c-macula" title="Abrir análise original MACULA para esta passagem">MACULA</button>
             ${hasIntro ? `<button type="button" class="vs-chip-btn${showingIntro ? ' is-active' : ''}" id="exg-c-intro">Intro</button>` : ''}
             <button type="button" class="vs-chip-btn" id="exg-c-note">+ Nota</button>
           </div>
@@ -755,6 +870,27 @@ export function mountExegesisCommentaryReplica({
           render();
         },
         onOpenCatalog
+      });
+    });
+
+    containerEl.querySelector('#exg-c-macula')?.addEventListener('click', () => {
+      openMaculaVersePanel({
+        book,
+        chapter,
+        verse,
+        initialTab: 'interlinear',
+        onLookupDictionary: (term, opts) => {
+          onOpenDictTerm(term, (opts && opts.moduleHint) || '');
+        },
+        onNavigateVerse: (parsed) => {
+          if (parsed && parsed.book) onNavigateBibleRef(parsed);
+        },
+        onAskAiWithGrounding: (prompt) => {
+          window.dispatchEvent(new CustomEvent('app:open-gemini-with-prompt', { detail: { prompt } }));
+        },
+        onOpenInboxSetup: () => {
+          window.dispatchEvent(new CustomEvent('app:open-download-inbox', { detail: {} }));
+        }
       });
     });
 
