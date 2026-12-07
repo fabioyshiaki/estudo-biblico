@@ -1,12 +1,16 @@
 /**
- * Dicionário 100% off-line em português para todas as camadas linguísticas do banco `macula_bible.db`:
+ * Dicionário 100% off-line em português + integração com o cache permanente PT-BR (`macula-pt-cache.js`)
+ * para todas as camadas linguísticas do banco `macula_bible.db`:
  * - Morfologia Hebraica/Aramaica (WLC / OSHB) e Grega (SBLGNT / Nestle 1904)
- * - Classes de Orações Condicionais do NT Grego (Clear-Bible/nt-conditionals) + inferência normalizada
- * - Falantes, Citações e Tipos de Discurso (Clear-Bible/speaker-quotations) + extrator de JSON cru
+ * - Classes, Tempos e Forças Ilocucionárias de Orações Condicionais do NT Grego
+ * - Falantes, Citações, Vozes Celestes e Tipos de Discurso (Clear-Bible/speaker-quotations)
+ * - Crítica Textual SBLGNT × Nestle 1904 (`diff_kind`) e Tipos de Nós Sintáticos Lowfat (`node.t`)
  * - 93 Domínios Semânticos de Louw-Nida + ramos principais do SDBH
  * - Papéis Sintáticos (Lowfat), Papéis Semânticos (frame) e Adjuntos Circunstanciais (adjunct-types)
  * - Paletas de cores de alto contraste para Participantes (P1..P10) e Camadas da Árvore Sintática (N1..N6)
  */
+
+import { getCachedMaculaPt } from './macula-pt-cache.js';
 
 function normKey(raw) {
   return String(raw || '')
@@ -291,7 +295,113 @@ export const GENDER_PT = Object.freeze({
 });
 
 // =============================================================================
-// 4. CLASSES DE ORAÇÕES CONDICIONAIS DO NT GREGO (NT-CONDITIONALS)
+// 4. RÓTULOS TÉCNICOS FIXOS (CRÍTICA TEXTUAL, NÓS SINTÁTICOS, CONDICIONAIS)
+// =============================================================================
+
+export const DIFF_KIND_PT = Object.freeze({
+  wording: 'Diferença de texto / palavras',
+  order: 'Ordem das palavras',
+  missinginn1904: 'Ausente no Nestle 1904',
+  missinginsblgnt: 'Ausente no SBLGNT',
+  omission: 'Omissão',
+  addition: 'Acréscimo',
+  substitution: 'Substituição',
+  spelling: 'Grafia / ortografia',
+  punctuation: 'Pontuação'
+});
+
+export const SYNTAX_NODE_TYPE_PT = Object.freeze({
+  apposition: 'Aposto',
+  appos: 'Aposto',
+  coordinate: 'Coordenado',
+  coord: 'Coordenado',
+  coordination: 'Coordenação',
+  subordinate: 'Subordinado',
+  subord: 'Subordinado',
+  subordination: 'Subordinação',
+  relative: 'Relativa',
+  participial: 'Participial',
+  participle: 'Particípio',
+  infinitival: 'Infinitiva',
+  infinitive: 'Infinitivo',
+  conditional: 'Condicional',
+  temporal: 'Temporal',
+  causal: 'Causal',
+  purpose: 'Final / Propósito',
+  result: 'Consecutiva / Resultado',
+  concessive: 'Concessiva',
+  comparative: 'Comparativa',
+  interrogative: 'Interrogativa',
+  imperative: 'Imperativa',
+  vocative: 'Vocativo',
+  nominal: 'Nominal',
+  verbal: 'Verbal',
+  verbless: 'Sem verbo explícito',
+  genitiveabsolute: 'Genitivo absoluto',
+  directspeech: 'Discurso direto',
+  indirectspeech: 'Discurso indireto',
+  complement: 'Complemento',
+  modifier: 'Modificador',
+  predicative: 'Predicativo',
+  attributive: 'Atributivo',
+  compound: 'Composto',
+  complex: 'Complexo',
+  simple: 'Simples',
+  main: 'Principal',
+  dependent: 'Dependente',
+  independent: 'Independente',
+  parenthetical: 'Parentético',
+  elliptical: 'Elíptico',
+  clause: 'Oração',
+  group: 'Grupo',
+  phrase: 'Sintagma',
+  construct: 'Cadeia construta',
+  constructchain: 'Cadeia construta'
+});
+
+export const CONDITIONAL_TIME_PT = Object.freeze({
+  present: 'Presente',
+  past: 'Passado',
+  future: 'Futuro',
+  gnomic: 'Gnômico / Atemporal',
+  timeless: 'Atemporal',
+  general: 'Geral',
+  omnitemporal: 'Atemporal / Geral',
+  presentfuture: 'Presente / Futuro',
+  pastpresent: 'Passado / Presente',
+  pastfuture: 'Passado / Futuro',
+  mixed: 'Misto'
+});
+
+export const CONDITIONAL_ILLOCUTION_PT = Object.freeze({
+  statement: 'Declaração',
+  assertion: 'Afirmação',
+  command: 'Mandamento / Ordem',
+  directive: 'Diretiva / Exortação',
+  exhortation: 'Exortação',
+  prohibition: 'Proibição',
+  question: 'Pergunta',
+  rhetoricalquestion: 'Pergunta retórica',
+  rhetorical: 'Retórica',
+  warning: 'Advertência',
+  promise: 'Promessa',
+  threat: 'Ameaça',
+  request: 'Pedido / Súplica',
+  wish: 'Desejo',
+  oath: 'Juramento',
+  curse: 'Maldição',
+  blessing: 'Bênção',
+  concession: 'Concessão',
+  explanation: 'Explicação',
+  inference: 'Inferência / Conclusão',
+  rebuke: 'Repreensão',
+  encouragement: 'Encorajamento',
+  challenge: 'Desafio',
+  offer: 'Oferta'
+});
+
+// =============================================================================
+// 5. CLASSES DE ORAÇÕES CONDICIONAIS DO NT GREGO (NT-CONDITIONALS)
 // =============================================================================
 
 export const CONDITIONAL_CLASS_PT = Object.freeze({
@@ -379,7 +489,7 @@ export function inferConditionalClassFromGreek(currentClass, protasisText, apodo
 }
 
 // =============================================================================
-// 5. FALANTES, CITAÇÕES E TIPOS DE DISCURSO (SPEAKER-QUOTATIONS)
+// 6. FALANTES, CITAÇÕES E TIPOS DE DISCURSO (SPEAKER-QUOTATIONS)
 // =============================================================================
 
 export const SPEAKER_KIND_PT = Object.freeze({
@@ -420,23 +530,53 @@ export const QUOTE_TYPE_PT = Object.freeze({
 });
 
 export const COMMON_SPEAKERS_PT = Object.freeze({
+  // Pessoas divinas, títulos e vozes celestes
   god: 'Deus',
   yhwh: 'YHWH',
   yahweh: 'YHWH',
   lord: 'Senhor',
   thelord: 'SENHOR',
+  almighty: 'Todo-Poderoso',
+  lordgod: 'Senhor Deus',
+  lordgodalmighty: 'Senhor Deus Todo-Poderoso',
   jesus: 'Jesus',
   christ: 'Cristo',
   jesuschrist: 'Jesus Cristo',
+  sonofman: 'Filho do Homem',
+  someonelikeasonofman: 'Alguém semelhante a um filho de homem',
+  onelikeasonofman: 'Alguém semelhante a um filho de homem',
+  lamb: 'Cordeiro',
+  thelamb: 'O Cordeiro',
+  alphaandomega: 'Alfa e Ômega',
+  firstandlast: 'Primeiro e Último',
   holyspirit: 'Espírito Santo',
+  spirit: 'Espírito',
+  thespirit: 'O Espírito',
   spiritofgod: 'Espírito de Deus',
+  bride: 'A Noiva',
+  thebride: 'A Noiva',
+  spiritandbride: 'O Espírito e a Noiva',
+  voicelikeatrumpet: 'Voz como de trombeta',
+  voicefromheaven: 'Voz do céu',
+  voicefromthethrone: 'Voz vinda do trono',
+  voicefromthealtar: 'Voz vinda do altar',
+  loudvoice: 'Grande voz',
+  loudvoicefromheaven: 'Grande voz do céu',
+  loudvoicefromthethrone: 'Grande voz do trono',
   angel: 'Anjo',
   angelofthelord: 'Anjo do SENHOR',
+  mightyangel: 'Anjo forte',
+  strongangel: 'Anjo forte',
   gabriel: 'Gabriel',
   michael: 'Miguel',
+  fourlivingcreatures: 'Quatro seres viventes',
+  livingcreatures: 'Seres viventes',
+  twentyfourelders: 'Vinte e quatro anciãos',
+  // Personagens bíblicos principais (AT + NT)
   adam: 'Adão',
   eve: 'Eva',
   cain: 'Caim',
+  abel: 'Abel',
   noah: 'Noé',
   abraham: 'Abraão',
   abram: 'Abrão',
@@ -453,6 +593,7 @@ export const COMMON_SPEAKERS_PT = Object.freeze({
   leah: 'Lia',
   joseph: 'José',
   judah: 'Judá',
+  benjamin: 'Benjamim',
   pharaoh: 'Faraó',
   moses: 'Moisés',
   aaron: 'Arão',
@@ -463,6 +604,7 @@ export const COMMON_SPEAKERS_PT = Object.freeze({
   balaam: 'Balaão',
   balak: 'Balaque',
   donkey: 'Jumenta de Balaão',
+  deborah: 'Débora',
   gideon: 'Gideão',
   samson: 'Sansão',
   delilah: 'Dalila',
@@ -481,10 +623,14 @@ export const COMMON_SPEAKERS_PT = Object.freeze({
   absalom: 'Absalão',
   joab: 'Joabe',
   solomon: 'Salomão',
+  rehoboam: 'Roboão',
+  jeroboam: 'Jeroboão',
   elijah: 'Elias',
   elisha: 'Eliseu',
   ahab: 'Acabe',
   jezebel: 'Jezabel',
+  jehoshaphat: 'Josafá',
+  naaman: 'Naamã',
   hezekiah: 'Ezequias',
   josiah: 'Josias',
   nebuchadnezzar: 'Nabucodonosor',
@@ -545,6 +691,7 @@ export const COMMON_SPEAKERS_PT = Object.freeze({
   felix: 'Félix',
   festus: 'Festo',
   agrippa: 'Agripa',
+  // Grupos, povos e lugares frequentes em composições ("king of Egypt", etc.)
   pharisees: 'Fariseus',
   sadducees: 'Saduceus',
   scribes: 'Escribas',
@@ -561,6 +708,33 @@ export const COMMON_SPEAKERS_PT = Object.freeze({
   elders: 'Anciãos',
   soldiers: 'Soldados',
   servants: 'Servos',
+  babylon: 'Babilônia',
+  egypt: 'Egito',
+  egyptians: 'Egípcios',
+  tyre: 'Tiro',
+  sidon: 'Sidom',
+  syria: 'Síria',
+  aram: 'Arã',
+  assyria: 'Assíria',
+  moab: 'Moabe',
+  edom: 'Edom',
+  ammon: 'Amom',
+  philistines: 'Filisteus',
+  jerusalem: 'Jerusalém',
+  samaria: 'Samaria',
+  galilee: 'Galileia',
+  nazareth: 'Nazaré',
+  rome: 'Roma',
+  ephesus: 'Éfeso',
+  corinth: 'Corinto',
+  nineveh: 'Nínive',
+  damascus: 'Damasco',
+  sodom: 'Sodoma',
+  midian: 'Midiã',
+  canaan: 'Canaã',
+  heaven: 'Céu',
+  earth: 'Terra',
+  // Adversários e figuras discursivas
   satan: 'Satanás',
   devil: 'Diabo',
   serpent: 'Serpente',
@@ -570,7 +744,6 @@ export const COMMON_SPEAKERS_PT = Object.freeze({
   uncleanspirit: 'Espírito imundo',
   evilspirit: 'Espírito maligno',
   narrator: 'Narrador',
-  voicefromheaven: 'Voz do céu',
   scripture: 'Escritura'
 });
 
@@ -603,7 +776,7 @@ const SPEAKER_PREFIX_PATTERNS = [
 ];
 
 // =============================================================================
-// 6. PAPÉIS SINTÁTICOS (LOWFAT), PAPÉIS SEMÂNTICOS (FRAME) E ADJUNTOS
+// 7. PAPÉIS SINTÁTICOS (LOWFAT), PAPÉIS SEMÂNTICOS (FRAME) E ADJUNTOS
 // =============================================================================
 
 export const SYNTAX_ROLE_PT = Object.freeze({
@@ -704,7 +877,7 @@ const NON_ADJUNCT_ROLE_CODES = new Set([
 ]);
 
 // =============================================================================
-// 7. OS 93 DOMÍNIOS SEMÂNTICOS OFICIAIS DE LOUW-NIDA (NT)
+// 8. OS 93 DOMÍNIOS SEMÂNTICOS OFICIAIS DE LOUW-NIDA (NT) + SDBH (AT)
 // =============================================================================
 
 export const LOUW_NIDA_DOMAINS_PT = Object.freeze({
@@ -822,7 +995,7 @@ export const SDBH_ROOT_BRANCH_PT = Object.freeze({
 });
 
 // =============================================================================
-// 8. FUNÇÕES UTILITÁRIAS DE TRADUÇÃO E SANITIZAÇÃO PARA UI E IA GEMINI
+// 9. FUNÇÕES UTILITÁRIAS DE TRADUÇÃO, CACHE PT-BR E SANITIZAÇÃO
 // =============================================================================
 
 export function translatePosPt(rawPos) {
@@ -867,6 +1040,46 @@ export function translateSyntaxRolePt(rawRole) {
   return SYNTAX_ROLE_PT[k] || String(rawRole).trim();
 }
 
+export function translateSyntaxNodeTypePt(rawType) {
+  const clean = String(rawType || '').trim();
+  if (!clean) return '';
+  const k = normKey(clean);
+  if (SYNTAX_NODE_TYPE_PT[k]) return SYNTAX_NODE_TYPE_PT[k];
+  if (SYNTAX_ROLE_PT[k]) return SYNTAX_ROLE_PT[k];
+  return clean;
+}
+
+export function translateDiffKindPt(rawKind) {
+  const clean = String(rawKind || '').trim();
+  if (!clean) return 'Diferença de texto / palavras';
+  const k = normKey(clean);
+  return DIFF_KIND_PT[k] || clean;
+}
+
+export function translateConditionalTimePt(rawTime) {
+  const clean = String(rawTime || '').trim();
+  if (!clean) return '';
+  const k = normKey(clean);
+  if (CONDITIONAL_TIME_PT[k]) return CONDITIONAL_TIME_PT[k];
+  return clean
+    .split(/[\/|,;]+/)
+    .map((p) => CONDITIONAL_TIME_PT[normKey(p)] || p.trim())
+    .filter(Boolean)
+    .join(' / ');
+}
+
+export function translateConditionalIllocutionPt(rawForce) {
+  const clean = String(rawForce || '').trim();
+  if (!clean) return '';
+  const k = normKey(clean);
+  if (CONDITIONAL_ILLOCUTION_PT[k]) return CONDITIONAL_ILLOCUTION_PT[k];
+  return clean
+    .split(/[\/|,;]+/)
+    .map((p) => CONDITIONAL_ILLOCUTION_PT[normKey(p)] || p.trim())
+    .filter(Boolean)
+    .join(' / ');
+}
+
 export function translateAdjunctPt(rawAdjunct) {
   const k = normKey(rawAdjunct);
   if (!k || NON_ADJUNCT_ROLE_CODES.has(k)) return '';
@@ -883,20 +1096,40 @@ export function getSpeakerKindMetaPt(kind) {
   return SPEAKER_KIND_PT[k] || SPEAKER_KIND_PT.other;
 }
 
+/**
+ * Consulta síncrona da glosa traduzida no cache PT-BR (0 ms).
+ */
+export function translateGlossPt(rawGloss, { fallbackOriginal = false } = {}) {
+  const clean = String(rawGloss || '').replace(/\s+/g, ' ').trim();
+  if (!clean) return '';
+  const cached = getCachedMaculaPt('gloss', clean);
+  if (cached) return cached;
+  return fallbackOriginal ? clean : '';
+}
+
+/**
+ * Consulta síncrona da nota/categoria de condicional traduzida no cache PT-BR (0 ms).
+ */
+export function translateConditionalNotePt(rawNote) {
+  const clean = String(rawNote || '').replace(/\s+/g, ' ').trim();
+  if (!clean) return '';
+  const cached = getCachedMaculaPt('note', clean);
+  return cached || clean;
+}
+
 export function classifySpeakerKindFromName(speakerLabel, fallbackKind = 'other') {
   const low = String(speakerLabel || '').trim().toLowerCase();
   if (!low) return fallbackKind || 'other';
-  if (/(?:jesus|christ|cristo|messiah|messias|son of man|filho do homem|lamb|cordeiro)/.test(low)) {
+  if (/(?:jesus|christ|cristo|messiah|messias|son of man|filho do homem|filho de homem|lamb|cordeiro|alpha and omega|alfa e ômega|first and last|primeiro e último)/.test(low)) {
     return 'jesus';
   }
-  if (/(?:^|\b)(?:god|deus|yhwh|yahweh|senhor|lord|holy spirit|espírito santo|spirit of god|father|almighty)(?:\b|$)/.test(low)) {
-    if (/(?:angel|anjo)/.test(low)) return 'angel';
-    return 'divine';
-  }
-  if (/(?:angel|anjo|gabriel|michael|miguel|cherub|seraph)/.test(low)) {
+  if (/(?:angel|anjo|gabriel|michael|miguel|cherub|querubim|seraph|serafim|living creatures|seres viventes)/.test(low)) {
     return 'angel';
   }
-  if (/(?:satan|satanás|devil|diabo|serpent|serpente|demon|demônio|unclean spirit|evil spirit|pharisee|fariseu|sadducee|saduceu|scribe|escriba)/.test(low)) {
+  if (/(?:^|\b)(?:god|deus|yhwh|yahweh|senhor|lord|holy spirit|espírito santo|spirit of god|father|almighty|todo-poderoso)(?:\b|$)|(?:voice like a trumpet|voz como de trombeta|voice from heaven|voz do céu|voice from the throne|voz vinda do trono|loud voice from heaven|grande voz do céu)/.test(low)) {
+    return 'divine';
+  }
+  if (/(?:satan|satanás|devil|diabo|serpent|serpente|demon|demônio|unclean spirit|evil spirit|espírito imundo|espírito maligno|pharisee|fariseu|sadducee|saduceu|scribe|escriba)/.test(low)) {
     return 'adversary';
   }
   if (/(?:crowd|multidão|multitude|people|povo|disciples|discípulos|israelites|israelitas|soldiers|soldados|elders|anciãos|leaders|líderes|men of|women of|followers|seguidores|servants|servos|sons of|filhos de)/.test(low)) {
@@ -926,15 +1159,55 @@ export function translateQuoteDeliveryPt(rawDelivery) {
   return out.join(' • ');
 }
 
-function translateSingleSpeakerPhrasePt(rawPhrase) {
+function isSingleSpeakerPhraseStaticallyCovered(rawPhrase) {
+  const clean = String(rawPhrase || '').trim();
+  if (!clean) return true;
+
+  const parenMatch = /^(.+?)\s*\(([^()]+)\)$/.exec(clean);
+  if (parenMatch) {
+    return isSingleSpeakerPhraseStaticallyCovered(parenMatch[1])
+      && isSingleSpeakerPhraseStaticallyCovered(parenMatch[2]);
+  }
+
+  if (Object.prototype.hasOwnProperty.call(COMMON_SPEAKERS_PT, normKey(clean))) {
+    return true;
+  }
+
+  for (const pat of SPEAKER_PREFIX_PATTERNS) {
+    const m = pat.re.exec(clean);
+    if (m && m[1]) {
+      return isSingleSpeakerPhraseStaticallyCovered(m[1]);
+    }
+  }
+
+  return false;
+}
+
+/**
+ * Indica se um nome/descrição de falante já está 100% coberto pelo dicionário estático em PT-BR
+ * (evitando gastar cota da IA Gemini em nomes já resolvidos off-line).
+ */
+export function isSpeakerStaticallyTranslatedPt(rawName) {
+  const clean = String(rawName || '').trim();
+  if (!clean) return true;
+  if (clean.includes('|') || clean.includes(',') || clean.includes(';')) {
+    const parts = clean.split(/[|,;]+/).map((p) => p.trim()).filter(Boolean);
+    return parts.length > 0 && parts.every((p) => isSingleSpeakerPhraseStaticallyCovered(p));
+  }
+  return isSingleSpeakerPhraseStaticallyCovered(clean);
+}
+
+function translateSingleSpeakerPhraseStaticPt(rawPhrase) {
   const clean = String(rawPhrase || '').trim();
   if (!clean) return '';
 
-  // Trata formato com parênteses, ex.: "God (Yahweh)" -> "Deus (YHWH)"
+  const cached = getCachedMaculaPt('speaker', clean);
+  if (cached) return cached;
+
   const parenMatch = /^(.+?)\s*\(([^()]+)\)$/.exec(clean);
   if (parenMatch) {
-    const left = translateSingleSpeakerPhrasePt(parenMatch[1]);
-    const right = translateSingleSpeakerPhrasePt(parenMatch[2]);
+    const left = translateSingleSpeakerPhraseStaticPt(parenMatch[1]);
+    const right = translateSingleSpeakerPhraseStaticPt(parenMatch[2]);
     if (left && right && left.toLowerCase() !== right.toLowerCase()) {
       return `${left} (${right})`;
     }
@@ -947,7 +1220,7 @@ function translateSingleSpeakerPhrasePt(rawPhrase) {
   for (const pat of SPEAKER_PREFIX_PATTERNS) {
     const m = pat.re.exec(clean);
     if (m && m[1]) {
-      const target = translateSingleSpeakerPhrasePt(m[1]);
+      const target = translateSingleSpeakerPhraseStaticPt(m[1]);
       return `${pat.pt} ${target}`;
     }
   }
@@ -1000,8 +1273,7 @@ export function parseRawSpeakerPayload(rawLabel, rawId = '', rawDelivery = '', r
       cleanLabel = defId || charIds[0] || '';
     }
 
-    const extraDeliv = [deliveryRaw, qType, qDeliv].filter(Boolean).join(' • ');
-    deliveryRaw = extraDeliv;
+    deliveryRaw = [deliveryRaw, qType, qDeliv].filter(Boolean).join(' • ');
   } else {
     if (cleanId.startsWith('{')) cleanId = '';
     if (cleanLabel.startsWith('{')) cleanLabel = '';
@@ -1029,17 +1301,22 @@ export function translateSpeakerNamePt(rawName) {
     return parseRawSpeakerPayload(clean).speakerLabelPt;
   }
 
+  // 1. Prioriza cache permanente traduzido em lote pela IA dentro do aplicativo
+  const cached = getCachedMaculaPt('speaker', clean);
+  if (cached) return cached;
+
+  // 2. Dicionário estático off-line
   const exact = COMMON_SPEAKERS_PT[normKey(clean)];
   if (exact) return exact;
 
   if (clean.includes('|') || clean.includes(',') || clean.includes(';')) {
     return clean
       .split(/[|,;]+/)
-      .map((part) => translateSingleSpeakerPhrasePt(part))
+      .map((part) => translateSingleSpeakerPhraseStaticPt(part))
       .filter(Boolean)
       .join(', ');
   }
-  return translateSingleSpeakerPhrasePt(clean);
+  return translateSingleSpeakerPhraseStaticPt(clean);
 }
 
 /**
