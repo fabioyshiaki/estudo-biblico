@@ -1,11 +1,11 @@
 /**
- * Réplicas Isoladas e Editáveis de Bíblia, Comentário e Dicionário para a Mesa Exegética (v3.2 — MACULA).
+ * Réplicas Isoladas e Editáveis de Bíblia, Comentário e Dicionário para a Mesa Exegética (v3.3 — Texto Original).
  * - NUNCA altera o estado global (`store`) de Bíblia, Comentário ou Dicionário padrão.
  * - NUNCA escreve em nenhum arquivo `.bbl.mybible`, `.cmt.mybible` ou `.dct.mybible`.
  * - No Dicionário da Exegese, substitui o campo de digitação na barra superior por um botão
  *   seletor (`Termo ▾`) que abre diretamente a lista navegável de verbetes do dicionário ativo.
- * - Integra o Painel Linguístico MACULA (66 livros off-line: AT/NT, Lowfat, Participantes,
- *   Papéis Semânticos, Falantes e Condicionais do NT) de forma 100% isolada na Mesa Exegética.
+ * - Integra o Painel Linguístico do Texto Original (66 livros off-line: AT/NT, Árvore Sintática,
+ *   Participantes, Papéis Semânticos, Falantes e Condicionais do NT) de forma 100% isolada na Mesa Exegética.
  * - Aplica em todos os 3 recursos:
  *   • Filtro de módulos pelas etiquetas anotadas (incl. Transliteração e recursos v3).
  *   • Marcações simultâneas nas 4 camadas (`applyExegesisMarksToElement`).
@@ -319,7 +319,7 @@ export function mountExegesisBibleReplica({
           : '';
 
         const verseNumTitle = hasMacula
-          ? ' title="Toque no número para abrir análise original MACULA"'
+          ? ' title="Toque no número para abrir o Texto Original"'
           : '';
 
         return (
@@ -339,7 +339,7 @@ export function mountExegesisBibleReplica({
             noteBtnHtml +
             (isSel ? `
               <div class="exg-verse-quickbar" data-exg-skip-markup="1">
-                <button type="button" class="vs-chip-btn is-active" data-exg-macula-verse="${v.verse}">MACULA (Original)</button>
+                <button type="button" class="vs-chip-btn is-active" data-exg-macula-verse="${v.verse}">Texto Original</button>
                 <button type="button" class="vs-chip-btn" data-exg-add-vnote="${v.verse}">+ Nota neste versículo</button>
                 <button type="button" class="vs-chip-btn" data-exg-edit-verse="${v.verse}">${customEdit ? 'Editar / Restaurar' : 'Editar texto'}</button>
                 <button type="button" class="vs-chip-btn" data-exg-open-cmt-verse="${v.verse}">Comentário aqui</button>
@@ -517,7 +517,7 @@ export function mountExegesisBibleReplica({
 
     const listEl = containerEl.querySelector('#exg-b-verses');
     listEl?.addEventListener('click', (ev) => {
-      // Botão MACULA na barra rápida do versículo selecionado
+      // Botão Texto Original na barra rápida do versículo selecionado
       const maculaQuickBtn = ev.target.closest('[data-exg-macula-verse]');
       if (maculaQuickBtn) {
         ev.stopPropagation();
@@ -526,7 +526,7 @@ export function mountExegesisBibleReplica({
         return;
       }
 
-      // Selos MACULA (Falante, Condicional NT, Variante SBL/N1904)
+      // Selos do Texto Original (Falante, Condicional NT, Variante SBL/N1904)
       const maculaPillBtn = ev.target.closest('[data-macula-verse]');
       if (maculaPillBtn) {
         ev.stopPropagation();
@@ -536,7 +536,7 @@ export function mountExegesisBibleReplica({
         return;
       }
 
-      // Toque direto no número do versículo quando MACULA está ativo
+      // Toque direto no número do versículo quando a base do Texto Original está ativa
       const verseNumMacula = ev.target.closest('.verse-num.has-macula');
       if (verseNumMacula && chapterMaculaMarkers && chapterMaculaMarkers.available) {
         const parentVerse = verseNumMacula.closest('.exg-verse-item');
@@ -827,7 +827,7 @@ export function mountExegesisCommentaryReplica({
             <span class="exg-rep-ref-tag">${escapeHtml(formatReference(book, chapter, verse))}</span>
           </div>
           <div class="exg-rep-nav-row">
-            <button type="button" class="vs-chip-btn" id="exg-c-macula" title="Abrir análise original MACULA para esta passagem">MACULA</button>
+            <button type="button" class="vs-chip-btn" id="exg-c-macula" title="Abrir análise do Texto Original para esta passagem">Texto Original</button>
             ${hasIntro ? `<button type="button" class="vs-chip-btn${showingIntro ? ' is-active' : ''}" id="exg-c-intro">Intro</button>` : ''}
             <button type="button" class="vs-chip-btn" id="exg-c-note">+ Nota</button>
           </div>
