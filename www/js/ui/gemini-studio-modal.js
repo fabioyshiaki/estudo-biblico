@@ -27,6 +27,10 @@ import {
   renderGeminiMarkdown,
   renderVisualWidgetHtml
 } from '../ai/gemini-ui-renderer.js';
+import {
+  isMaculaReady,
+  buildMaculaAiGroundingText
+} from '../formats/macula-service.js';
 import { escapeHtml, ensureVisualStudioStyles } from './visual-studio-renderers.js';
 import {
   openFeatureHelpPopup,
@@ -45,6 +49,8 @@ import { renderUiIcon } from './ui-icons.js';
 
 let activeAiModalClose = null;
 let lastActiveSessionId = '';
+
+const MACULA_GROUNDING_MARKER = '[DADOS ACADÊMICOS VERIFICADOS — MACULA';
 
 function ensureGeminiModalStyles() {
   ensureGeminiTopbarMenuStyles();
@@ -186,6 +192,25 @@ function ensureGeminiModalStyles() {
       font-size: 11.5px;
       color: var(--text-muted, #5d646d);
     }
+    .ai-grounding-details {
+      margin-top: 4px;
+      padding: 6px 10px;
+      border-radius: 8px;
+      border: 1px solid rgba(39, 76, 119, 0.25);
+      background: var(--bg-surface, #fbf9f4);
+      font-size: 12px;
+      color: var(--text-muted, #5d646d);
+    }
+    .ai-grounding-pre {
+      margin: 6px 0 0;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 11.2px;
+      line-height: 1.45;
+      white-space: pre-wrap;
+      max-height: 220px;
+      overflow-y: auto;
+      color: var(--text-main, #1f2328);
+    }
     .ai-status-card {
       max-width: 780px;
       width: 100%;
@@ -277,8 +302,32 @@ function getCurrentPassageMeta() {
   };
 }
 
+function renderUserMessageBodyHtml(rawText) {
+  const text = String(rawText || '');
+  const idx = text.indexOf(MACULA_GROUNDING_MARKER);
+  if (idx < 0) {
+    return `<div style="font-size:15px;line-height:1.55;white-space:pre-wrap;">${escapeHtml(text)}</div>`;
+  }
+  const head = text.slice(0, idx).trim();
+  const grounding = text.slice(idx).trim();
+  const firstLine = grounding.split(/\r?\n/)[0] || 'Dados acadêmicos MACULA anexados';
+  return `
+    ${head ? `<div style="font-size:15px;line-height:1.55;white-space:pre-wrap;">${escapeHtml(head)}</div>` : ''}
+    <details class="ai-grounding-details">
+      <summary style="cursor:pointer;font-weight:700;color:var(--accent);">${escapeHtml(firstLine)} (toque para inspecionar)</summary>
+      <pre class="ai-grounding-pre">${escapeHtml(grounding)}</pre>
+    </details>
+  `;
+}
+
 function buildQuickPrompts(p) {
   return [
+    {
+      title: 'Exegese MACULA (AT/NT)',
+      sub: `Envia para a IA os dados verificados do banco MACULA de ${p.verseRef} (morfologia, sentidos SDBH/Louw-Nida, árvore sintática Lowfat, participantes, falantes e condicionais do NT) sem alucinação gramatical.`,
+      maculaGrounding: true,
+      prompt: `Faça uma análise exegética clara e fiel em português de ${p.verseRef} usando exclusivamente os dados linguísticos acadêmicos verificados abaixo (sem inventar morfologia ou raízes). Destaque palavras-chave no original, estrutura sintática, falante/participantes e condicionais ou variantes textuais se presentes.`
+    },
     {
       title: 'Mesa Redonda (Comentários)',
       sub: `Lê todos os comentários instalados sobre ${p.verseRef}, identifica onde os autores concordam ou divergem e monta uma tabela comparativa com citações literais.`,
@@ -414,6 +463,7 @@ export function openGeminiStudioModal({
   initialPrompt = '',
   initialMode = '',
   initialView = '',
+  autoSend = false,
   docked = false,
   restoreMemory = false,
   onNavigateVerse = null,
@@ -453,6 +503,8 @@ export function openGeminiStudioModal({
 
   let draftText = String(initialPrompt || '');
   let pendingImage = null;
+  let maculaAvailable = false;
+  let attachMaculaNextTurn = false;
   let isBusy = false;
   let statusInfo = null;
   let errorBanner = '';
@@ -793,7 +845,7 @@ export function openGeminiStudioModal({
     }
   }
 
-  async function handleSendPrompt(overrideText = null) {
+  async function handleSendPrompt(overrideText = null, { forceMaculaGrounding = false } = {}) {
     if (isBusy || destroyed) return;
     if (!hasGeminiApiKey()) {
       errorBanner = 'Nenhuma chave da API Gemini configurada. Configure sua chave gratuita em Configurações → IA.';
@@ -801,9 +853,25 @@ export function openGeminiStudioModal({
       return;
     }
 
-    const textToSend = overrideText !== null ? String(overrideText).trim() : draftText.trim();
+    let textToSend = overrideText !== null ? String(overrideText).trim() : draftText.trim();
     const imgToSend = pendingImage;
     if (!textToSend && !imgToSend) return;
+
+    const shouldAttachMacula = (forceMaculaGrounding || attachMaculaNextTurn)
+      && !textToSend.includes(MACULA_GROUNDING_MARKER);
+
+    if (shouldAttachMacula) {
+      const p = getCurrentPassageMeta();
+      const grounding = await buildMaculaAiGroundingText(p.book, p.chapter, p.verse).catch(() => '');
+      if (destroyed) return;
+      if (grounding) {
+        textToSend = `${textToSend}\n\n${grounding}`;
+      } else if (forceMaculaGrounding) {
+        notify('Banco macula_bible.db ainda não encontrado em EstudoBiblico/Bancos/MACULA/.');
+        return;
+      }
+      attachMaculaNextTurn = false;
+    }
 
     draftText = '';
     pendingImage = null;
@@ -884,10 +952,10 @@ export function openGeminiStudioModal({
         <section class="vs-card" style="max-width:780px;width:100%;margin:0 auto;">
           <div class="vs-card-head">
             <span class="vs-card-title">Pesquisa assistida • ${escapeHtml(passage.verseRef)}</span>
-            <span style="font-size:12px;color:var(--text-muted);">Free Tier • Acervo Local</span>
+            <span style="font-size:12px;color:var(--text-muted);">Free Tier • Acervo Local${maculaAvailable ? ' + MACULA' : ''}</span>
           </div>
           <div style="font-size:13.5px;color:var(--text-muted);line-height:1.5;">
-            Consulta suas Bíblias, comentários, dicionários Strong, genealogias, mapas, fotos aéreas de 1925, cronologia, referências cruzadas e profecias. Escolha um ponto de partida ou digite abaixo:
+            Consulta suas Bíblias, banco MACULA (AT/NT, sintaxe, falantes e condicionais), comentários, dicionários Strong, genealogias, mapas, fotos aéreas de 1925, cronologia, referências cruzadas e profecias. Escolha um ponto de partida ou digite abaixo:
           </div>
           <div class="ai-shortcuts-grid">
             ${buildQuickPrompts(passage).map((q, idx) => `
@@ -930,7 +998,7 @@ export function openGeminiStudioModal({
           ` : ''}
 
           ${isUser
-            ? `<div style="font-size:15px;line-height:1.55;white-space:pre-wrap;">${escapeHtml(m.text)}</div>`
+            ? renderUserMessageBodyHtml(m.text)
             : renderGeminiMarkdown(m.text)}
 
           ${widgets.map((w) => renderVisualWidgetHtml(w)).join('')}
@@ -1163,6 +1231,12 @@ export function openGeminiStudioModal({
               <button type="button" class="vs-chip-btn" id="ai-btn-clear-img">Remover</button>
             </div>
           ` : ''}
+          ${maculaAvailable && attachMaculaNextTurn ? `
+            <div class="ai-attach-preview">
+              <span>Grounding MACULA ativo para ${escapeHtml(passage.verseRef)} (morfologia, sintaxe, falantes e condicionais)</span>
+              <button type="button" class="vs-chip-btn" id="ai-btn-clear-macula">Remover</button>
+            </div>
+          ` : ''}
           <div class="ai-composer-row">
             <input type="file" id="ai-file-input" accept="image/*" style="display:none;" />
             <button type="button" class="vs-chip-btn ai-icon-chip" id="ai-btn-img" title="Fotografar livro ou anexar imagem" ${isBusy ? 'disabled' : ''}>
@@ -1171,6 +1245,11 @@ export function openGeminiStudioModal({
             <button type="button" class="vs-chip-btn ai-icon-chip${voiceListening ? ' ai-voice-active' : ''}" id="ai-btn-voice" title="Ditar pergunta por voz" ${isBusy ? 'disabled' : ''}>
               ${renderUiIcon('mic', { size: 17 })}
             </button>
+            ${maculaAvailable ? `
+              <button type="button" class="vs-chip-btn${attachMaculaNextTurn ? ' is-active' : ''}" id="ai-btn-macula-toggle" title="Anexar dados verificados do banco MACULA (${escapeHtml(passage.verseRef)}) à próxima pergunta" ${isBusy ? 'disabled' : ''} style="padding:0 9px;font-size:11.8px;min-height:36px;">
+                MACULA
+              </button>
+            ` : ''}
             <textarea
               class="ai-textarea"
               id="ai-input-box"
@@ -1270,6 +1349,8 @@ export function openGeminiStudioModal({
           render();
           const inp = shellRootEl.querySelector('#ai-input-box');
           if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
+        } else if (item.maculaGrounding) {
+          handleSendPrompt(item.prompt, { forceMaculaGrounding: true });
         } else {
           handleSendPrompt(item.prompt);
         }
@@ -1357,6 +1438,15 @@ export function openGeminiStudioModal({
     shellRootEl.querySelector('#ai-btn-send')?.addEventListener('click', () => handleSendPrompt());
     shellRootEl.querySelector('#ai-btn-voice')?.addEventListener('click', toggleVoiceInput);
 
+    shellRootEl.querySelector('#ai-btn-macula-toggle')?.addEventListener('click', () => {
+      attachMaculaNextTurn = !attachMaculaNextTurn;
+      render();
+    });
+    shellRootEl.querySelector('#ai-btn-clear-macula')?.addEventListener('click', () => {
+      attachMaculaNextTurn = false;
+      render();
+    });
+
     const fileInput = shellRootEl.querySelector('#ai-file-input');
     shellRootEl.querySelector('#ai-btn-img')?.addEventListener('click', () => fileInput?.click());
     fileInput?.addEventListener('change', async (ev) => {
@@ -1388,8 +1478,21 @@ export function openGeminiStudioModal({
 
   persistAiWorkspaceState();
   render();
+
+  isMaculaReady()
+    .then((ready) => {
+      if (destroyed) return;
+      if (maculaAvailable !== Boolean(ready)) {
+        maculaAvailable = Boolean(ready);
+        if (activeView === 'chat') render();
+      }
+    })
+    .catch(() => {});
+
   if (activeView === 'chat') {
-    if (pendingRestoreScroll > 0) {
+    if (autoSend && initialPrompt && hasGeminiApiKey()) {
+      handleSendPrompt(initialPrompt);
+    } else if (pendingRestoreScroll > 0) {
       const y = pendingRestoreScroll;
       pendingRestoreScroll = 0;
       window.requestAnimationFrame(() => {
