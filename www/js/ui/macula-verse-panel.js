@@ -1,20 +1,16 @@
 /**
- * Painel Linguístico Unificado do Texto Original (AT + NT — 66 livros, 100% off-line + Tradutor PT-BR em Lote).
+ * Painel Linguístico Unificado do Texto Original (AT + NT — 66 livros, 100% off-line + Tradutor PT-BR em Lote
+ * + Seletor Modular de Fontes/Escolas Independentes por Autor).
  * Reutilizável no Leitor Bíblico (`reader-view.js`), na Mesa Exegética
  * (`exegesis-replica-readers.js`) e na ponte com a IA Gemini (`gemini-studio-modal.js`).
  *
- * Camadas exibidas:
- * 1. Interlinear & Morfologia (WLC Hebraico/Aramaico RTL com morfemas implícitos `(ה)` visíveis
- *    + SBLGNT/Nestle 1904 Grego LTR, glosas em PT-BR / Ambos / Original, domínios SDBH/Louw-Nida
- *    legíveis, referentes resolvidos com cores, adjuntos circunstanciais reais e sinônimos gregos).
- * 2. Árvore Sintática Lowfat multicor por camada (`N1` a `N6`), tipos de nós em PT-BR e suporte
- *    completo a períodos contínuos multi-versículo (destaque do versículo atual + filtro "Somente v. X").
- * 3. Participantes & Papéis Semânticos com identificação por cor (`P1`, `P2`, `P3`…), nomes reais
- *    e tratamento limpo para referentes implícitos/não especificados (sem códigos de zeros).
- * 4. Discurso & Crítica (Falantes/Citações e Orações Condicionais do NT com troca independente
- *    entre PT-BR, Ambos e Original, mais Crítica Textual SBLGNT × N1904).
- * 5. Central "Traduzir PT-BR" embutida com placar real (`traduzidos / total (%)`), barras de
- *    progresso, seletores individuais (`PT-BR | Ambos | Original`) por tipo e backup `.json`.
+ * Isolamento por autor:
+ * - Mantém a base Clear-Bible (`macula_bible.db`) 100% separada de qualquer banco externo
+ *   instalado em `EstudoBiblico/Bancos/<Autor>/` (como `CenterBLC/centerblc_lxx.db`).
+ * - Quando há 1 ou mais bancos externos compatíveis com o livro aberto, exibe no topo a barra
+ *   `Fonte:` para alternar com 1 toque entre cada escola/projeto preservando autoria e licença.
+ * - Os seletores independentes (`PT-BR | Ambos | Original`) de glosas atuam tanto na base
+ *   Clear-Bible quanto na Septuaginta (`CenterBLC/LXX`) sem apagar o cache traduzido.
  */
 
 import { store } from '../core/store.js';
@@ -50,6 +46,15 @@ import {
   translateMaculaChapterGlosses
 } from '../ai/macula-ai-translator.js';
 import { hasGeminiApiKey } from '../ai/gemini-config.js';
+import {
+  getExternalDbsForBook,
+  clearExternalDbsCache
+} from '../formats/external-dbs-service.js';
+import {
+  ensureExternalDbsPanelStyles,
+  buildSourceSwitcherBarHtml,
+  createExternalDbPanelController
+} from './external-dbs-panel-view.js';
 
 const RE_LOWFAT_NODE_ID = /^[onON]?(\d{2})(\d{3})(\d{3})(\d{3,4})$/;
 
@@ -246,6 +251,7 @@ function triggerJsonDownload(fileName, jsonContent) {
 
 export function ensureMaculaPanelStyles() {
   if (typeof document === 'undefined') return;
+  ensureExternalDbsPanelStyles();
   if (document.getElementById('macula-verse-panel-styles')) return;
 
   const st = document.createElement('style');
@@ -1063,14 +1069,18 @@ export function closeMaculaVersePanel() {
   }
 }
 
+// CONTINUA NA PARTE 2B (cole o Bloco 20E Parte 2B imediatamente abaixo desta linha)
 /**
- * Abre o Painel do Texto Original para qualquer versículo dos 66 livros.
+ * Abre o Painel do Texto Original para qualquer versículo dos 66 livros, com suporte
+ * nativo à alternância isolada entre a base Clear-Bible e bancos independentes por autor
+ * instalados em `EstudoBiblico/Bancos/<Autor>/`.
  */
 export function openMaculaVersePanel({
   book = 1,
   chapter = 1,
   verse = 1,
   initialTab = 'interlinear', // 'interlinear' | 'syntax' | 'participants' | 'discourse'
+  initialSourceId = 'clear_bible',
   onLookupDictionary = null,
   onNavigateVerse = null,
   onAskAiWithGrounding = null,
@@ -1084,6 +1094,8 @@ export function openMaculaVersePanel({
   const v = Number(verse) || 1;
   const isNT = b >= 40;
 
+  let activeSourceId = String(initialSourceId || 'clear_bible').trim() || 'clear_bible';
+  let externalDbs = [];
   let activeTab = ['interlinear', 'syntax', 'participants', 'discourse'].includes(initialTab)
     ? initialTab
     : 'interlinear';
@@ -1136,6 +1148,18 @@ export function openMaculaVersePanel({
   activeMaculaPanelClose = close;
   window.addEventListener('keydown', onKeyDown);
 
+  const extCtrl = createExternalDbPanelController({
+    book: b,
+    chapter: c,
+    verse: v,
+    onRender: () => {
+      if (!destroyed) render();
+    },
+    onLookupDictionary,
+    onNavigateVerse,
+    onClosePanel: close
+  });
+
   function notifyReaderBadgesRefresh() {
     try {
       if (store && typeof store.getPrefs === 'function') {
@@ -1146,21 +1170,50 @@ export function openMaculaVersePanel({
     }
   }
 
-  async function loadBundle({ preserveSelection = false } = {}) {
+  function findExternalDbById(sourceId) {
+    return externalDbs.find((d) => d && d.projectId === sourceId) || null;
+  }
+
+  async function selectSource(nextSourceId) {
+    const cleanId = String(nextSourceId || 'clear_bible').trim() || 'clear_bible';
+    if (cleanId === activeSourceId || destroyed) return;
+
+    if (cleanId === 'clear_bible') {
+      activeSourceId = 'clear_bible';
+      render();
+      return;
+    }
+
+    const dbInfo = findExternalDbById(cleanId);
+    if (!dbInfo) return;
+
+    activeSourceId = dbInfo.projectId;
+    await extCtrl.loadSource(dbInfo, {
+      targetBook: b,
+      targetChapter: c,
+      targetVerse: v,
+      preserveSelection: false
+    });
+  }
+
+  async function loadBundle({ preserveSelection = false, forceRefreshExternal = false } = {}) {
     const prevIdx = selectedTokenIdx;
     loading = true;
     synonymState = { lemma: '', loading: false, data: null };
     occState = { label: '', loading: false, items: null };
     render();
 
-    const [st, res] = await Promise.all([
+    const [st, res, extList] = await Promise.all([
       getMaculaStatus(),
-      getMaculaVerseBundle(b, c, v, { edition: activeEdition })
+      getMaculaVerseBundle(b, c, v, { edition: activeEdition }),
+      getExternalDbsForBook(b, { forceRefresh: forceRefreshExternal }).catch(() => [])
     ]);
     if (destroyed) return;
 
     dbStatus = st;
     bundle = res;
+    externalDbs = Array.isArray(extList) ? extList : [];
+
     if (bundle && bundle.edition) activeEdition = bundle.edition;
     selectedTokenIdx = preserveSelection && bundle && bundle.tokens && prevIdx < bundle.tokens.length
       ? prevIdx
@@ -1168,11 +1221,33 @@ export function openMaculaVersePanel({
     highlightedParticipantRef = '';
     if (!preserveSelection) syntaxVerseOnly = false;
     loading = false;
+
+    // Se foi solicitada uma fonte externa instalada — ou se Clear-Bible não estiver instalada
+    // mas existir uma fonte externa para o livro — abre diretamente a fonte externa correspondente.
+    if (activeSourceId !== 'clear_bible') {
+      const targetExt = findExternalDbById(activeSourceId);
+      if (targetExt) {
+        await extCtrl.loadSource(targetExt, { preserveSelection });
+        return;
+      }
+      activeSourceId = 'clear_bible';
+    } else if ((!bundle || !bundle.available) && externalDbs.length > 0) {
+      activeSourceId = externalDbs[0].projectId;
+      await extCtrl.loadSource(externalDbs[0], { preserveSelection: false });
+      return;
+    }
+
     render();
   }
 
   async function refreshTranslationInspection() {
     if (destroyed) return;
+    if (!bundle || !bundle.available) {
+      trInspect = null;
+      trInspectLoading = false;
+      render();
+      return;
+    }
     trInspectLoading = true;
     render();
     try {
@@ -1210,7 +1285,21 @@ export function openMaculaVersePanel({
       : (bucket === 'speaker' ? 'Falantes' : (bucket === 'gloss' ? 'Glosas' : 'Notas Condicionais'));
 
     clearMaculaCache();
-    await loadBundle({ preserveSelection: true });
+    clearExternalDbsCache();
+
+    if (activeSourceId === 'clear_bible') {
+      await loadBundle({ preserveSelection: true });
+    } else {
+      await extCtrl.reloadCurrent({ preserveSelection: true });
+      if (bundle && bundle.available) {
+        getMaculaVerseBundle(b, c, v, { edition: activeEdition })
+          .then((fresh) => {
+            if (!destroyed && fresh) bundle = fresh;
+          })
+          .catch(() => {});
+      }
+    }
+
     if (applyAll || bucket === 'speaker') {
       notifyReaderBadgesRefresh();
     }
@@ -1275,13 +1364,23 @@ export function openMaculaVersePanel({
         trStatusText = `Parcialmente concluído: ${translated} termo(s) traduzido(s) e salvo(s); ${missing} ainda pendente(s) (${reqs} req. • ${modelLbl}). Toque novamente para concluir os restantes.`;
         eventBus.emit(EVENTS.TOAST, `${translated} tradução(ões) salva(s) (${missing} restante(s)).`);
         clearMaculaCache();
-        await loadBundle({ preserveSelection: true });
+        clearExternalDbsCache();
+        if (activeSourceId === 'clear_bible') {
+          await loadBundle({ preserveSelection: true });
+        } else {
+          await extCtrl.reloadCurrent({ preserveSelection: true });
+        }
         if (kind === 'all_speakers') notifyReaderBadgesRefresh();
       } else if (translated > 0) {
         trStatusText = `Concluído: ${translated} termo(s) traduzido(s) e salvo(s) permanentemente (${reqs} req. • ${modelLbl}).`;
         eventBus.emit(EVENTS.TOAST, `${translated} tradução(ões) PT-BR salva(s) no cache.`);
         clearMaculaCache();
-        await loadBundle({ preserveSelection: true });
+        clearExternalDbsCache();
+        if (activeSourceId === 'clear_bible') {
+          await loadBundle({ preserveSelection: true });
+        } else {
+          await extCtrl.reloadCurrent({ preserveSelection: true });
+        }
         if (kind === 'all_speakers') notifyReaderBadgesRefresh();
       } else {
         trStatusText = '';
@@ -1295,7 +1394,12 @@ export function openMaculaVersePanel({
         : ((err && err.message) || 'Falha ao traduzir em lote.');
       trStatusText = '';
       clearMaculaCache();
-      await loadBundle({ preserveSelection: true });
+      clearExternalDbsCache();
+      if (activeSourceId === 'clear_bible') {
+        await loadBundle({ preserveSelection: true });
+      } else {
+        await extCtrl.reloadCurrent({ preserveSelection: true });
+      }
       await refreshTranslationInspection();
     } finally {
       if (!destroyed) {
@@ -1331,8 +1435,13 @@ export function openMaculaVersePanel({
         const text = await file.text();
         const res = await importMaculaPtCacheJson(text);
         clearMaculaCache();
+        clearExternalDbsCache();
         eventBus.emit(EVENTS.TOAST, `Backup importado: ${res.totalImported} tradução(ões) PT-BR restaurada(s).`);
-        await loadBundle({ preserveSelection: true });
+        if (activeSourceId === 'clear_bible') {
+          await loadBundle({ preserveSelection: true });
+        } else {
+          await extCtrl.reloadCurrent({ preserveSelection: true });
+        }
         notifyReaderBadgesRefresh();
         await refreshTranslationInspection();
       } catch (err) {
@@ -1397,7 +1506,9 @@ export function openMaculaVersePanel({
   }
 
   function buildTranslationDrawerHtml() {
-    if (!showTrDrawer || !bundle || !bundle.available) return '';
+    const hasAnyDb = Boolean((bundle && bundle.available) || externalDbs.length > 0);
+    if (!showTrDrawer || !hasAnyDb) return '';
+    const hasMacula = Boolean(bundle && bundle.available);
     const stats = (trInspect && trInspect.cacheStats) || getMaculaPtCacheStats();
     const modes = getAllMaculaPtDisplayModes();
     const chLabel = `${getBookName(b)} ${c}`;
@@ -1425,7 +1536,7 @@ export function openMaculaVersePanel({
     const chMetrics = formatProgressMetrics(chDone, chTotal);
     const glossSubline = trInspect
       ? `${chLabel}: ${formatIntPt(chMetrics.done)} / ${formatIntPt(chMetrics.total)} (${chMetrics.pctLabel})${bibleGlossPend > 0 ? ` • Faltam ${formatIntPt(bibleGlossPend)} na Bíblia inteira` : ' • Bíblia inteira concluída'}`
-      : `Salvos no cache IA: ${formatIntPt(stats.glossCount)}`;
+      : `Salvos no cache IA: ${formatIntPt(stats.glossCount)} (compartilhado com a Septuaginta LXX)`;
 
     // 3. Métricas de Notas Condicionais (NT)
     const noteTotal = trInspect ? trInspect.totalNotesCount : 0;
@@ -1478,18 +1589,20 @@ export function openMaculaVersePanel({
             <div class="mac-tr-subline">${escapeHtml(spkSubline)}</div>
             <div class="mac-tr-row-foot">
               ${buildModeSegmentedHtml('speaker', modes.speaker)}
-              <button type="button" class="mac-btn mac-btn--primary mac-btn--sm" id="mac-tr-all-speakers" ${trBusy || spkPend === 0 ? 'disabled' : ''}>
-                ${spkPend === 0
-                  ? 'Falantes 100% ✓'
-                  : `Traduzir pendentes${spkPend !== null ? ` (${formatIntPt(spkPend)} • ~${spkReqs} req.)` : ''}`}
-              </button>
+              ${hasMacula ? `
+                <button type="button" class="mac-btn mac-btn--primary mac-btn--sm" id="mac-tr-all-speakers" ${trBusy || spkPend === 0 ? 'disabled' : ''}>
+                  ${spkPend === 0
+                    ? 'Falantes 100% ✓'
+                    : `Traduzir pendentes${spkPend !== null ? ` (${formatIntPt(spkPend)} • ~${spkReqs} req.)` : ''}`}
+                </button>
+              ` : ''}
             </div>
           </div>
 
           <!-- 2. GLOSAS (INTERLINEAR & ÁRVORE) -->
           <div class="mac-tr-row">
             <div class="mac-tr-row-top">
-              <span class="mac-tr-cat">2. Glosas — Interlinear &amp; Árvore (66 livros)</span>
+              <span class="mac-tr-cat">2. Glosas — Interlinear, Árvore &amp; LXX</span>
               <span class="mac-tr-meta${bibleGlossTotal > 0 && bibleGlossPend === 0 ? ' is-complete' : ''}">
                 ${bibleGlossTotal > 0
                   ? `${formatIntPt(bibleGlossMetrics.done)} / ${formatIntPt(bibleGlossMetrics.total)} (${bibleGlossMetrics.pctLabel})`
@@ -1504,11 +1617,13 @@ export function openMaculaVersePanel({
             <div class="mac-tr-subline">${escapeHtml(glossSubline)}</div>
             <div class="mac-tr-row-foot">
               ${buildModeSegmentedHtml('gloss', modes.gloss)}
-              <button type="button" class="mac-btn mac-btn--ok mac-btn--sm" id="mac-tr-chapter-glosses" ${trBusy || chPend === 0 ? 'disabled' : ''}>
-                ${chPend === 0
-                  ? `${escapeHtml(chLabel)} 100% ✓`
-                  : `Traduzir ${escapeHtml(chLabel)}${chPend !== null ? ` (${formatIntPt(chPend)} • ${chReqs} req.)` : ''}`}
-              </button>
+              ${hasMacula ? `
+                <button type="button" class="mac-btn mac-btn--ok mac-btn--sm" id="mac-tr-chapter-glosses" ${trBusy || chPend === 0 ? 'disabled' : ''}>
+                  ${chPend === 0
+                    ? `${escapeHtml(chLabel)} 100% ✓`
+                    : `Traduzir ${escapeHtml(chLabel)}${chPend !== null ? ` (${formatIntPt(chPend)} • ${chReqs} req.)` : ''}`}
+                </button>
+              ` : ''}
             </div>
           </div>
 
@@ -1530,11 +1645,13 @@ export function openMaculaVersePanel({
             <div class="mac-tr-subline">${escapeHtml(noteSubline)}</div>
             <div class="mac-tr-row-foot">
               ${buildModeSegmentedHtml('note', modes.note)}
-              <button type="button" class="mac-btn mac-btn--sm" id="mac-tr-all-notes" ${trBusy || notePend === 0 ? 'disabled' : ''}>
-                ${notePend === 0
-                  ? 'Notas NT 100% ✓'
-                  : `Traduzir pendentes${notePend !== null ? ` (${formatIntPt(notePend)} • ~${noteReqs} req.)` : ''}`}
-              </button>
+              ${hasMacula ? `
+                <button type="button" class="mac-btn mac-btn--sm" id="mac-tr-all-notes" ${trBusy || notePend === 0 ? 'disabled' : ''}>
+                  ${notePend === 0
+                    ? 'Notas NT 100% ✓'
+                    : `Traduzir pendentes${notePend !== null ? ` (${formatIntPt(notePend)} • ~${noteReqs} req.)` : ''}`}
+                </button>
+              ` : ''}
             </div>
           </div>
         </div>
@@ -2021,23 +2138,42 @@ export function openMaculaVersePanel({
 
   function render() {
     if (destroyed) return;
-    const refTitle = formatReference(b, c, v);
+    const isExternalActive = activeSourceId !== 'clear_bible';
+    const hasClearBible = Boolean(bundle && bundle.available);
+    const hasAnyDb = hasClearBible || externalDbs.length > 0;
+    const refTitle = isExternalActive ? extCtrl.getActiveRefLabel() : formatReference(b, c, v);
 
+    const headerSub = isExternalActive
+      ? extCtrl.getHeaderSubtitle()
+      : (hasClearBible
+          ? `${bundle.testament === 'OT' ? 'Antigo Testamento (Hebraico/Aramaico • WLC)' : `Novo Testamento (Grego • ${bundle.edition})`} • ${bundle.tokens.length} unidade(s)`
+          : 'Análise do Texto Original (66 livros off-line)');
+
+    const sourceBarHtml = buildSourceSwitcherBarHtml({
+      activeSourceId,
+      hasClearBible,
+      isNT,
+      externalDbs
+    });
+
+    const trHtml = buildTranslationDrawerHtml();
     let bodyHtml = '';
+
     if (loading) {
       bodyHtml = '<div class="mac-card" style="text-align:center;padding:24px;">Consultando base do Texto Original off-line...</div>';
-    } else if (!bundle || !bundle.available) {
+    } else if (isExternalActive) {
+      bodyHtml = `${trHtml}${extCtrl.renderBodyHtml()}`;
+    } else if (!hasClearBible) {
       bodyHtml = `
         <div class="mac-card mac-card--accent">
           <div class="mac-card-title">Base do Texto Original (<code>macula_bible.db</code>) ainda não instalada</div>
           <div style="color:var(--text-muted);">
-            Para ativar análise interlinear dos 66 livros, árvores sintáticas, rastreador de participantes, condicionais do NT e citações de falantes, copie o arquivo <strong><code>macula_bible.db</code></strong> para <code>EstudoBiblico/Download/</code> ou <code>${escapeHtml((dbStatus && dbStatus.expectedPath) || 'EstudoBiblico/Bancos/MACULA/macula_bible.db')}</code>.
+            Para ativar análise interlinear dos 66 livros, árvores sintáticas, rastreador de participantes, condicionais do NT e citações de falantes, copie o arquivo <strong><code>macula_bible.db</code></strong> (ou bancos independentes como <code>centerblc_lxx.db</code>) para <code>EstudoBiblico/Download/</code> ou <code>${escapeHtml((dbStatus && dbStatus.expectedPath) || 'EstudoBiblico/Bancos/MACULA/macula_bible.db')}</code>.
           </div>
           ${typeof onOpenInboxSetup === 'function' ? '<div><button type="button" class="mac-btn mac-btn--primary" id="mac-open-inbox">Verificar pasta Download</button></div>' : ''}
         </div>
       `;
     } else {
-      const trHtml = buildTranslationDrawerHtml();
       let tabHtml = '';
       if (activeTab === 'syntax') tabHtml = buildSyntaxTabHtml();
       else if (activeTab === 'participants') tabHtml = buildParticipantsTabHtml();
@@ -2046,26 +2182,26 @@ export function openMaculaVersePanel({
       bodyHtml = `${trHtml}${tabHtml}`;
     }
 
-    const discourseCount = bundle && bundle.available
+    const discourseCount = hasClearBible
       ? (bundle.speakers.length + bundle.conditionals.length + (bundle.editionDiff ? 1 : 0))
       : 0;
+
+    const canUseAiFoot = isExternalActive
+      ? extCtrl.hasDataForAi()
+      : hasClearBible;
 
     backdrop.innerHTML = `
       <div class="mac-sheet">
         <div class="mac-head">
           <div style="min-width:0;">
             <h2 class="mac-title">Texto Original — ${escapeHtml(refTitle)}</h2>
-            <div class="mac-sub">
-              ${bundle && bundle.available
-                ? `${bundle.testament === 'OT' ? 'Antigo Testamento (Hebraico/Aramaico • WLC)' : `Novo Testamento (Grego • ${bundle.edition})`} • ${bundle.tokens.length} unidade(s)`
-                : 'Análise do Texto Original (66 livros off-line)'}
-            </div>
+            <div class="mac-sub">${escapeHtml(headerSub)}</div>
           </div>
           <div class="mac-btn-row">
-            ${bundle && bundle.available ? `
+            ${hasAnyDb ? `
               <button type="button" class="mac-btn${showTrDrawer ? ' mac-btn--ok' : ''}" id="mac-btn-toggle-tr" title="Traduzir e alternar exibição (PT-BR / Ambos / Original)">Traduzir PT-BR</button>
             ` : ''}
-            ${isNT && bundle && bundle.available ? `
+            ${!isExternalActive && isNT && hasClearBible ? `
               <button type="button" class="mac-btn${activeEdition === 'SBLGNT' ? ' mac-btn--primary' : ''}" data-mac-ed="SBLGNT">SBLGNT</button>
               <button type="button" class="mac-btn${activeEdition === 'N1904' ? ' mac-btn--primary' : ''}" data-mac-ed="N1904">N1904</button>
             ` : ''}
@@ -2073,7 +2209,9 @@ export function openMaculaVersePanel({
           </div>
         </div>
 
-        ${bundle && bundle.available ? `
+        ${sourceBarHtml}
+
+        ${!isExternalActive && hasClearBible ? `
           <div class="mac-tabs" role="tablist">
             <button type="button" class="mac-tab${activeTab === 'interlinear' ? ' is-active' : ''}" data-mac-tab="interlinear">Interlinear &amp; Sentido</button>
             <button type="button" class="mac-tab${activeTab === 'syntax' ? ' is-active' : ''}" data-mac-tab="syntax">Árvore Sintática</button>
@@ -2086,7 +2224,7 @@ export function openMaculaVersePanel({
 
         <div class="mac-foot">
           <div class="mac-btn-row">
-            ${bundle && bundle.available ? `
+            ${canUseAiFoot ? `
               <button type="button" class="mac-btn mac-btn--primary" id="mac-btn-send-ai">Explicar na IA (com Grounding)</button>
               <button type="button" class="mac-btn" id="mac-btn-copy-grounding">Copiar dados</button>
             ` : ''}
@@ -2105,6 +2243,13 @@ export function openMaculaVersePanel({
     };
     backdrop.querySelector('#mac-btn-close')?.addEventListener('click', close);
     backdrop.querySelector('#mac-btn-done')?.addEventListener('click', close);
+
+    backdrop.querySelectorAll('[data-mac-source-id]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const sid = btn.getAttribute('data-mac-source-id') || 'clear_bible';
+        selectSource(sid);
+      });
+    });
 
     backdrop.querySelector('#mac-btn-toggle-tr')?.addEventListener('click', () => {
       showTrDrawer = !showTrDrawer;
@@ -2148,6 +2293,51 @@ export function openMaculaVersePanel({
       close();
       if (typeof onOpenInboxSetup === 'function') onOpenInboxSetup();
     });
+
+    // Botões de rodapé (IA com Grounding e Copiar Dados) sensíveis à Fonte/Autor ativo
+    backdrop.querySelector('#mac-btn-copy-grounding')?.addEventListener('click', async () => {
+      const txt = activeSourceId !== 'clear_bible'
+        ? await extCtrl.buildAiGrounding()
+        : await buildMaculaAiGroundingText(b, c, v, { edition: activeEdition });
+      if (!txt) return;
+      const ok = await copyTextSafe(txt);
+      eventBus.emit(EVENTS.TOAST, ok ? 'Dados do Texto Original copiados.' : 'Não foi possível copiar.');
+    });
+
+    backdrop.querySelector('#mac-btn-send-ai')?.addEventListener('click', async () => {
+      const isExt = activeSourceId !== 'clear_bible';
+      const grounding = isExt
+        ? await extCtrl.buildAiGrounding()
+        : await buildMaculaAiGroundingText(b, c, v, { edition: activeEdition });
+      if (!grounding) return;
+
+      const refLbl = isExt ? extCtrl.getActiveRefLabel() : formatReference(b, c, v);
+      const prompt = isExt && activeSourceId === 'centerblc_lxx'
+        ? [
+            `Faça uma análise exegética clara e fiel em português de ${refLbl} na Septuaginta (LXX — Rahlfs 1935 / CenterBLC) usando exclusivamente os dados linguísticos verificados abaixo (sem inventar morfologia ou lemas).`,
+            'Destaque: (1) escolhas lexicais gregas relevantes da LXX, (2) morfologia verbal/nominal decisiva para o sentido, (3) eventuais nuances interpretativas características da Septuaginta frente ao Antigo Testamento hebraico e (4) importância para citações no Novo Testamento quando aplicável.',
+            '',
+            grounding
+          ].join('\n')
+        : [
+            `Faça uma análise exegética clara e fiel em português de ${refLbl} usando exclusivamente os dados linguísticos acadêmicos verificados abaixo (sem inventar morfologia ou raízes).`,
+            'Destaque: (1) palavras-chave no original e seus sentidos exatos, (2) estrutura sintática/oração principal, (3) quem está falando e cadeia de participantes, e (4) condicionais ou variantes textuais se presentes.',
+            '',
+            grounding
+          ].join('\n');
+
+      close();
+      if (typeof onAskAiWithGrounding === 'function') {
+        onAskAiWithGrounding(prompt);
+      } else {
+        window.dispatchEvent(new CustomEvent('app:open-gemini-with-prompt', { detail: { prompt } }));
+      }
+    });
+
+    if (activeSourceId !== 'clear_bible') {
+      extCtrl.bindEvents(backdrop);
+      return;
+    }
 
     backdrop.querySelectorAll('[data-mac-ed]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -2267,31 +2457,6 @@ export function openMaculaVersePanel({
     backdrop.querySelector('#mac-clear-part')?.addEventListener('click', () => {
       highlightedParticipantRef = '';
       render();
-    });
-
-    backdrop.querySelector('#mac-btn-copy-grounding')?.addEventListener('click', async () => {
-      const txt = await buildMaculaAiGroundingText(b, c, v, { edition: activeEdition });
-      if (!txt) return;
-      const ok = await copyTextSafe(txt);
-      eventBus.emit(EVENTS.TOAST, ok ? 'Dados do Texto Original copiados.' : 'Não foi possível copiar.');
-    });
-
-    backdrop.querySelector('#mac-btn-send-ai')?.addEventListener('click', async () => {
-      const grounding = await buildMaculaAiGroundingText(b, c, v, { edition: activeEdition });
-      if (!grounding) return;
-      const prompt = [
-        `Faça uma análise exegética clara e fiel em português de ${formatReference(b, c, v)} usando exclusivamente os dados linguísticos acadêmicos verificados abaixo (sem inventar morfologia ou raízes).`,
-        'Destaque: (1) palavras-chave no original e seus sentidos exatos, (2) estrutura sintática/oração principal, (3) quem está falando e cadeia de participantes, e (4) condicionais ou variantes textuais se presentes.',
-        '',
-        grounding
-      ].join('\n');
-
-      close();
-      if (typeof onAskAiWithGrounding === 'function') {
-        onAskAiWithGrounding(prompt);
-      } else {
-        window.dispatchEvent(new CustomEvent('app:open-gemini-with-prompt', { detail: { prompt } }));
-      }
     });
   }
 
