@@ -5,14 +5,19 @@
  * - settings-sources-tab.js (Fontes)
  * - settings-ai-tab.js (IA Dual-Instance: Pro Créditos + Free Tier)
  * - settings-system-manual-tabs.js (Sistema/Logs e Manual)
+ * - Inclui atalho rápido para a pasta pública `EstudoBiblico/Download` e status Clear-Bible
+ *   nas abas Fontes e Dados & Offline.
  */
 
+import { nativeBridge } from '../bridge/native-bridge.js';
+import { eventBus, EVENTS } from '../core/events.js';
 import { appLogger } from '../core/logger.js';
 import { openModalShell } from './nav-modal.js';
 import { createReadingPrioDataTabs } from './settings-reading-prio-tabs.js';
 import { createSourcesSettingsTab } from './settings-sources-tab.js';
 import { createAiSettingsTab } from './settings-ai-tab.js';
 import { createSystemManualTabs } from './settings-system-manual-tabs.js';
+import { runDownloadInboxCheck } from './inbox-organizer-modal.js';
 
 function normalizeSettingsTab(rawTab) {
   if (rawTab === 'logs' || rawTab === 'system') return 'system';
@@ -49,6 +54,58 @@ export function openSettingsModal({ initialTab = 'sources', initialKind = null }
   });
   if (!modal || !modal.body) return;
 
+  // Faixa compacta de acesso rápido à pasta pública EstudoBiblico/Download e status Clear-Bible
+  const workspaceStrip = document.createElement('div');
+  workspaceStrip.id = 'cfg-workspace-inbox-strip';
+  workspaceStrip.style.cssText = [
+    'display:flex',
+    'align-items:center',
+    'justify-content:space-between',
+    'gap:8px',
+    'flex-wrap:wrap',
+    'padding:8px 14px',
+    'border-bottom:1px solid var(--border, rgba(31, 35, 40, 0.12))',
+    'background:var(--bg-app, #f5f1e8)',
+    'font-size:12.4px',
+    'flex-shrink:0'
+  ].join(';');
+  workspaceStrip.innerHTML = `
+    <span style="color:var(--text-muted, #5a616a);font-weight:700;">
+      Pasta pública: <strong style="color:var(--text-main, #1f2328);">EstudoBiblico/Download</strong>
+    </span>
+    <span style="display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;">
+      <button type="button" class="vs-chip-btn is-active" id="cfg-btn-check-inbox" style="min-height:30px;padding:4px 10px;font-size:12.2px;">
+        Organizar Download &amp; Clear-Bible
+      </button>
+      <button type="button" class="vs-chip-btn" id="cfg-btn-open-workspace" style="min-height:30px;padding:4px 10px;font-size:12.2px;">
+        Abrir pasta
+      </button>
+    </span>
+  `;
+
+  if (modal.body.parentNode) {
+    modal.body.parentNode.insertBefore(workspaceStrip, modal.body);
+  }
+
+  workspaceStrip.querySelector('#cfg-btn-check-inbox')?.addEventListener('click', () => {
+    const detail = { handled: false };
+    window.dispatchEvent(new CustomEvent('app:open-download-inbox', { detail }));
+    if (!detail.handled) {
+      runDownloadInboxCheck({ manual: true }).catch(() => {});
+    }
+  });
+
+  workspaceStrip.querySelector('#cfg-btn-open-workspace')?.addEventListener('click', async () => {
+    try {
+      const res = await nativeBridge.openWorkspaceFolder('root');
+      if (!res || !res.opened) {
+        eventBus.emit(EVENTS.TOAST, `Pasta pública: ${(res && res.folderPath) || '/storage/emulated/0/EstudoBiblico'}`);
+      }
+    } catch (err) {
+      eventBus.emit(EVENTS.TOAST, 'Pasta pública: /storage/emulated/0/EstudoBiblico');
+    }
+  });
+
   function isModalOpen() {
     return Boolean(modal && modal.sheet && modal.sheet.isConnected);
   }
@@ -72,6 +129,7 @@ export function openSettingsModal({ initialTab = 'sources', initialKind = null }
       const st = appLogger.getStats();
       sysTabBtn.textContent = st.errors > 0 ? `Sistema (${st.errors})` : 'Sistema';
     }
+    workspaceStrip.style.display = (activeTab === 'sources' || activeTab === 'data') ? 'flex' : 'none';
   }
 
   function switchToTab(nextTab) {
