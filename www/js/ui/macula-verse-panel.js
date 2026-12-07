@@ -5,17 +5,19 @@
  *
  * Camadas exibidas:
  * 1. Interlinear & Morfologia (WLC Hebraico/Aramaico RTL com morfemas implícitos `(ה)` visíveis
- *    + SBLGNT/Nestle 1904 Grego LTR, glosas em PT-BR quando em cache, domínios SDBH/Louw-Nida
+ *    + SBLGNT/Nestle 1904 Grego LTR, glosas em PT-BR / Ambos / Original, domínios SDBH/Louw-Nida
  *    legíveis, referentes resolvidos com cores, adjuntos circunstanciais reais e sinônimos gregos).
  * 2. Árvore Sintática Lowfat multicor por camada (`N1` a `N6`), tipos de nós em PT-BR e suporte
  *    completo a períodos contínuos multi-versículo (destaque do versículo atual + filtro "Somente v. X").
  * 3. Participantes & Papéis Semânticos com identificação por cor (`P1`, `P2`, `P3`…), nomes reais
  *    e tratamento limpo para referentes implícitos/não especificados (sem códigos de zeros).
- * 4. Discurso & Crítica (Falantes/Citações em PT-BR, Orações Condicionais do NT e SBLGNT × N1904).
- * 5. Central "Traduzir PT-BR" embutida (glosas do capítulo, todos os falantes dos 66 livros,
- *    notas de condicionais e backup/restauração em JSON).
+ * 4. Discurso & Crítica (Falantes/Citações e Orações Condicionais do NT com troca independente
+ *    entre PT-BR, Ambos e Original, mais Crítica Textual SBLGNT × N1904).
+ * 5. Central "Traduzir PT-BR" embutida com placar real (`traduzidos / total (%)`), barras de
+ *    progresso, seletores individuais (`PT-BR | Ambos | Original`) por tipo e backup `.json`.
  */
 
+import { store } from '../core/store.js';
 import { eventBus, EVENTS } from '../core/events.js';
 import { formatReference, getBookName } from '../core/canon.js';
 import {
@@ -29,12 +31,15 @@ import {
 import {
   translateSyntaxRolePt,
   translateSyntaxNodeTypePt,
-  translateGlossPt,
+  formatGlossByDisplayMode,
   getSyntaxDepthColor,
   SYNTAX_DEPTH_COLORS
 } from '../formats/macula-pt-labels.js';
 import {
   getMaculaPtCacheStats,
+  getAllMaculaPtDisplayModes,
+  setMaculaPtDisplayMode,
+  setAllMaculaPtDisplayModes,
   exportMaculaPtCacheJson,
   importMaculaPtCacheJson
 } from '../formats/macula-pt-cache.js';
@@ -56,6 +61,32 @@ function escapeHtml(str) {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
+}
+
+function formatIntPt(num) {
+  const n = Math.max(0, Math.floor(Number(num) || 0));
+  try {
+    return n.toLocaleString('pt-BR');
+  } catch (err) {
+    return String(n);
+  }
+}
+
+function formatProgressMetrics(done, total) {
+  const safeTotal = Math.max(0, Math.floor(Number(total) || 0));
+  const safeDone = Math.max(0, Math.min(safeTotal || Infinity, Math.floor(Number(done) || 0)));
+  if (safeTotal <= 0) {
+    return { done: safeDone, total: 0, pctNum: 0, pctLabel: '0%' };
+  }
+  if (safeDone >= safeTotal) {
+    return { done: safeTotal, total: safeTotal, pctNum: 100, pctLabel: '100%' };
+  }
+  const rawPct = (safeDone / safeTotal) * 100;
+  const pctNum = Math.min(99.9, Math.max(0, rawPct));
+  const pctLabel = pctNum >= 99.9
+    ? '99,9%'
+    : `${pctNum.toFixed(1).replace('.', ',')}%`;
+  return { done: safeDone, total: safeTotal, pctNum, pctLabel };
 }
 
 function isRawNumericIdentifier(val) {
@@ -462,10 +493,16 @@ export function ensureMaculaPanelStyles() {
       font-size: 11px;
       font-weight: 600;
       color: var(--text-muted, #5a616a);
-      max-width: 122px;
+      max-width: 132px;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
+    }
+    .mac-tok-gloss--orig {
+      font-size: 10px;
+      font-weight: 500;
+      opacity: 0.78;
+      font-style: italic;
     }
     .mac-card {
       padding: 12px 13px;
@@ -497,6 +534,102 @@ export function ensureMaculaPanelStyles() {
       font-weight: 800;
       color: var(--text-main, #1f2328);
     }
+
+    /* Placar de cobertura + seletores independentes PT-BR | Ambos | Original */
+    .mac-tr-grid {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .mac-tr-row {
+      padding: 9px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
+      background: var(--bg-surface, #ffffff);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .mac-tr-row-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .mac-tr-cat {
+      font-size: 12.6px;
+      font-weight: 800;
+      color: var(--text-main, #1f2328);
+    }
+    .mac-tr-meta {
+      font-size: 11.4px;
+      font-weight: 700;
+      color: var(--text-muted, #5a616a);
+    }
+    .mac-tr-meta.is-complete {
+      color: #047857;
+    }
+    .mac-tr-bar-track {
+      width: 100%;
+      height: 6px;
+      border-radius: 999px;
+      background: var(--bg-app, #e8e3d8);
+      overflow: hidden;
+    }
+    .mac-tr-bar-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: #059669;
+      transition: width 0.2s ease;
+    }
+    .mac-tr-bar-fill--partial {
+      background: #2563eb;
+    }
+    .mac-tr-row-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .mac-seg {
+      display: inline-flex;
+      align-items: center;
+      border-radius: 8px;
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.18));
+      background: var(--bg-app, #f5f1e8);
+      padding: 2px;
+      gap: 2px;
+    }
+    .mac-seg-btn {
+      min-height: 25px;
+      padding: 2px 8px;
+      border: none;
+      border-radius: 6px;
+      background: transparent;
+      color: var(--text-muted, #5a616a);
+      font-family: inherit;
+      font-size: 11.2px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .mac-seg-btn.is-active {
+      background: var(--accent, #274c77);
+      color: #ffffff;
+    }
+    .mac-tr-subline {
+      font-size: 11.2px;
+      color: var(--text-muted, #5a616a);
+    }
+    .mac-orig-sub {
+      font-size: 11.8px;
+      color: var(--text-muted, #5a616a);
+      font-style: italic;
+      margin-top: 2px;
+    }
+
     .mac-kv-grid {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
@@ -786,8 +919,9 @@ export function buildVerseMaculaBadgeHtml(
   if (Array.isArray(speakers) && speakers.length) {
     const deepest = speakers[speakers.length - 1];
     const trail = speakers.map((s) => s.speakerLabelPt).join(' → ');
-    const shortName = deepest.speakerLabelPt.length > 18
-      ? `${deepest.speakerLabelPt.slice(0, 16)}…`
+    const maxLen = deepest.speakerDisplayMode === 'both' ? 28 : 18;
+    const shortName = deepest.speakerLabelPt.length > maxLen
+      ? `${deepest.speakerLabelPt.slice(0, maxLen - 2)}…`
       : deepest.speakerLabelPt;
     const nestTag = deepest.nestingLevel > 1 ? ` N${deepest.nestingLevel}` : '';
     const title = `Falante no versículo: ${trail} (toque para abrir o Texto Original)`;
@@ -854,7 +988,8 @@ function renderLowfatNodeHtml(node, depth = 0, ctx = null) {
   if (node.k === 'w') {
     const surf = String(node.s || '').trim() || '(impl.)';
     const rolePt = node.r ? translateSyntaxRolePt(node.r) : '';
-    const glossDisp = node.g ? translateGlossPt(node.g, { fallbackOriginal: true }) : '';
+    const glossInfo = node.g ? formatGlossByDisplayMode(node.g) : null;
+    const glossDisp = glossInfo ? glossInfo.combined : '';
     const coords = ctx && ctx.isMultiVerse ? parseNodeIdBcv(node.id) : null;
     const isOtherVerse = Boolean(
       coords && (coords.chapter !== ctx.chapter || coords.verse !== ctx.verse)
@@ -962,7 +1097,7 @@ export function openMaculaVersePanel({
   let synonymState = { lemma: '', loading: false, data: null };
   let occState = { label: '', loading: false, items: null };
 
-  // Estado da Central de Tradução PT-BR em Lote
+  // Estado da Central de Tradução PT-BR em Lote + Modos de Exibição
   let showTrDrawer = false;
   let trInspect = null;
   let trInspectLoading = false;
@@ -1000,6 +1135,16 @@ export function openMaculaVersePanel({
 
   activeMaculaPanelClose = close;
   window.addEventListener('keydown', onKeyDown);
+
+  function notifyReaderBadgesRefresh() {
+    try {
+      if (store && typeof store.getPrefs === 'function') {
+        eventBus.emit(EVENTS.PREFS_CHANGED, store.getPrefs());
+      }
+    } catch (err) {
+      // ignora caso store não esteja disponível
+    }
+  }
 
   async function loadBundle({ preserveSelection = false } = {}) {
     const prevIdx = selectedTokenIdx;
@@ -1045,6 +1190,31 @@ export function openMaculaVersePanel({
         render();
       }
     }
+  }
+
+  async function applyDisplayModeChange({ bucket = '', mode = 'pt', applyAll = false } = {}) {
+    if (trBusy || destroyed) return;
+    if (applyAll) {
+      setAllMaculaPtDisplayModes(mode);
+    } else if (bucket) {
+      setMaculaPtDisplayMode(bucket, mode);
+    } else {
+      return;
+    }
+
+    const modeName = mode === 'orig'
+      ? 'Original (EN)'
+      : (mode === 'both' ? 'PT-BR + Original' : 'Somente PT-BR');
+    const targetName = applyAll
+      ? 'todos os 3 tipos'
+      : (bucket === 'speaker' ? 'Falantes' : (bucket === 'gloss' ? 'Glosas' : 'Notas Condicionais'));
+
+    clearMaculaCache();
+    await loadBundle({ preserveSelection: true });
+    if (applyAll || bucket === 'speaker') {
+      notifyReaderBadgesRefresh();
+    }
+    eventBus.emit(EVENTS.TOAST, `Exibição de ${targetName}: ${modeName}.`);
   }
 
   async function runTranslationTask(kind) {
@@ -1106,11 +1276,13 @@ export function openMaculaVersePanel({
         eventBus.emit(EVENTS.TOAST, `${translated} tradução(ões) salva(s) (${missing} restante(s)).`);
         clearMaculaCache();
         await loadBundle({ preserveSelection: true });
+        if (kind === 'all_speakers') notifyReaderBadgesRefresh();
       } else if (translated > 0) {
         trStatusText = `Concluído: ${translated} termo(s) traduzido(s) e salvo(s) permanentemente (${reqs} req. • ${modelLbl}).`;
         eventBus.emit(EVENTS.TOAST, `${translated} tradução(ões) PT-BR salva(s) no cache.`);
         clearMaculaCache();
         await loadBundle({ preserveSelection: true });
+        if (kind === 'all_speakers') notifyReaderBadgesRefresh();
       } else {
         trStatusText = '';
         trErrorText = `A IA não retornou traduções válidas para os ${totalPend} termo(s) pendente(s) (${reqs} req.). Tente novamente em instantes.`;
@@ -1161,6 +1333,7 @@ export function openMaculaVersePanel({
         clearMaculaCache();
         eventBus.emit(EVENTS.TOAST, `Backup importado: ${res.totalImported} tradução(ões) PT-BR restaurada(s).`);
         await loadBundle({ preserveSelection: true });
+        notifyReaderBadgesRefresh();
         await refreshTranslationInspection();
       } catch (err) {
         trErrorText = (err && err.message) || 'Arquivo JSON inválido.';
@@ -1202,24 +1375,81 @@ export function openMaculaVersePanel({
     }
   }
 
+  function buildModeSegmentedHtml(bucket, activeMode) {
+    const options = [
+      { id: 'pt', label: 'PT-BR' },
+      { id: 'both', label: 'Ambos' },
+      { id: 'orig', label: 'Original' }
+    ];
+    return `
+      <div class="mac-seg" role="group" aria-label="Modo de exibição de ${escapeHtml(bucket)}">
+        ${options.map((opt) => `
+          <button type="button"
+            class="mac-seg-btn${activeMode === opt.id ? ' is-active' : ''}"
+            data-mac-mode-bucket="${escapeHtml(bucket)}"
+            data-mac-mode-val="${opt.id}"
+            ${trBusy ? 'disabled' : ''}>
+            ${opt.label}
+          </button>
+        `).join('')}
+      </div>
+    `;
+  }
+
   function buildTranslationDrawerHtml() {
     if (!showTrDrawer || !bundle || !bundle.available) return '';
     const stats = (trInspect && trInspect.cacheStats) || getMaculaPtCacheStats();
-    const chPend = trInspect ? trInspect.pendingChapterGlossesCount : null;
-    const chReqs = trInspect ? trInspect.estChapterGlossRequests : 1;
+    const modes = getAllMaculaPtDisplayModes();
+    const chLabel = `${getBookName(b)} ${c}`;
+
+    // 1. Métricas de Falantes (66 livros)
+    const spkTotal = trInspect ? trInspect.totalSpeakersCount : 0;
+    const spkDone = trInspect ? trInspect.translatedSpeakersCount : stats.speakerCount;
     const spkPend = trInspect ? trInspect.pendingSpeakersCount : null;
     const spkReqs = trInspect ? trInspect.estSpeakerRequests : 0;
+    const spkMetrics = formatProgressMetrics(spkDone, spkTotal);
+    const spkSubline = trInspect
+      ? `Cache IA: ${formatIntPt(trInspect.cachedSpeakersCount)} • Dicionário fixo: ${formatIntPt(trInspect.staticSpeakersCount)}${spkPend > 0 ? ` • Faltam ${formatIntPt(spkPend)}` : ' • Cobertura completa nos 66 livros'}`
+      : `Salvos no cache IA: ${formatIntPt(stats.speakerCount)}`;
+
+    // 2. Métricas de Glosas (Bíblia inteira + Capítulo atual)
+    const bibleGlossTotal = trInspect ? trInspect.totalBibleGlossesCount : 0;
+    const bibleGlossDone = trInspect ? trInspect.translatedBibleGlossesCount : stats.glossCount;
+    const bibleGlossPend = trInspect ? trInspect.pendingBibleGlossesCount : null;
+    const bibleGlossMetrics = formatProgressMetrics(bibleGlossDone, bibleGlossTotal);
+
+    const chTotal = trInspect ? trInspect.totalChapterGlossesCount : 0;
+    const chDone = trInspect ? trInspect.translatedChapterGlossesCount : 0;
+    const chPend = trInspect ? trInspect.pendingChapterGlossesCount : null;
+    const chReqs = trInspect ? trInspect.estChapterGlossRequests : 1;
+    const chMetrics = formatProgressMetrics(chDone, chTotal);
+    const glossSubline = trInspect
+      ? `${chLabel}: ${formatIntPt(chMetrics.done)} / ${formatIntPt(chMetrics.total)} (${chMetrics.pctLabel})${bibleGlossPend > 0 ? ` • Faltam ${formatIntPt(bibleGlossPend)} na Bíblia inteira` : ' • Bíblia inteira concluída'}`
+      : `Salvos no cache IA: ${formatIntPt(stats.glossCount)}`;
+
+    // 3. Métricas de Notas Condicionais (NT)
+    const noteTotal = trInspect ? trInspect.totalNotesCount : 0;
+    const noteDone = trInspect ? trInspect.translatedNotesCount : stats.noteCount;
     const notePend = trInspect ? trInspect.pendingNotesCount : null;
     const noteReqs = trInspect ? trInspect.estNoteRequests : 0;
-    const chLabel = `${getBookName(b)} ${c}`;
+    const noteMetrics = formatProgressMetrics(noteDone, noteTotal);
+    const noteSubline = trInspect
+      ? (notePend > 0
+          ? `Faltam ${formatIntPt(notePend)} nota(s) (~${noteReqs} req.)`
+          : 'Todas as notas e categorias condicionais do NT traduzidas')
+      : `Salvas no cache IA: ${formatIntPt(stats.noteCount)}`;
+
+    const allSamePt = modes.speaker === 'pt' && modes.gloss === 'pt' && modes.note === 'pt';
+    const allSameBoth = modes.speaker === 'both' && modes.gloss === 'both' && modes.note === 'both';
+    const allSameOrig = modes.speaker === 'orig' && modes.gloss === 'orig' && modes.note === 'orig';
 
     return `
       <section class="mac-card mac-card--tr">
         <div class="mac-card-head">
           <div>
-            <div class="mac-card-title" style="color:#047857;">Tradução PT-BR em Lote (Cache Permanente no Aparelho)</div>
+            <div class="mac-card-title" style="color:#047857;">Tradução PT-BR &amp; Controle de Idioma (Off-line)</div>
             <div style="font-size:11.6px;color:var(--text-muted);">
-              Salvos off-line: <strong>${stats.speakerCount}</strong> falante(s) • <strong>${stats.glossCount}</strong> glosa(s) • <strong>${stats.noteCount}</strong> nota(s).
+              Escolha separadamente se cada tipo exibe <strong>PT-BR</strong>, <strong>Ambos</strong> ou volta ao <strong>Original</strong> (sem apagar o cache).
             </div>
           </div>
           <button type="button" class="mac-btn mac-btn--sm" id="mac-tr-close" ${trBusy ? 'disabled' : ''}>Fechar</button>
@@ -1227,31 +1457,99 @@ export function openMaculaVersePanel({
 
         ${trStatusText ? `<div style="font-size:12.4px;font-weight:700;color:#047857;">${escapeHtml(trStatusText)}</div>` : ''}
         ${trErrorText ? `<div style="font-size:12.4px;font-weight:700;color:#b91c1c;">${escapeHtml(trErrorText)}</div>` : ''}
-        ${trInspectLoading ? '<div style="font-size:12px;color:var(--text-muted);">Calculando termos pendentes...</div>' : ''}
+        ${trInspectLoading ? '<div style="font-size:12px;color:var(--text-muted);">Calculando totais reais no banco local...</div>' : ''}
 
-        <div class="mac-btn-row">
-          <button type="button" class="mac-btn mac-btn--ok mac-btn--sm" id="mac-tr-chapter-glosses" ${trBusy || chPend === 0 ? 'disabled' : ''}>
-            ${chPend === 0
-              ? `Glosas de ${escapeHtml(chLabel)} ✓`
-              : `Traduzir glosas de ${escapeHtml(chLabel)}${chPend !== null ? ` (${chPend} • ${chReqs} req.)` : ''}`}
-          </button>
+        <div class="mac-tr-grid">
+          <!-- 1. FALANTES -->
+          <div class="mac-tr-row">
+            <div class="mac-tr-row-top">
+              <span class="mac-tr-cat">1. Falantes (66 livros)</span>
+              <span class="mac-tr-meta${spkTotal > 0 && spkPend === 0 ? ' is-complete' : ''}">
+                ${spkTotal > 0
+                  ? `${formatIntPt(spkMetrics.done)} / ${formatIntPt(spkMetrics.total)} (${spkMetrics.pctLabel})`
+                  : `${formatIntPt(stats.speakerCount)} salvos`}
+              </span>
+            </div>
+            ${spkTotal > 0 ? `
+              <div class="mac-tr-bar-track">
+                <div class="mac-tr-bar-fill${spkMetrics.pctNum < 100 ? ' mac-tr-bar-fill--partial' : ''}" style="width:${spkMetrics.pctNum}%;"></div>
+              </div>
+            ` : ''}
+            <div class="mac-tr-subline">${escapeHtml(spkSubline)}</div>
+            <div class="mac-tr-row-foot">
+              ${buildModeSegmentedHtml('speaker', modes.speaker)}
+              <button type="button" class="mac-btn mac-btn--primary mac-btn--sm" id="mac-tr-all-speakers" ${trBusy || spkPend === 0 ? 'disabled' : ''}>
+                ${spkPend === 0
+                  ? 'Falantes 100% ✓'
+                  : `Traduzir pendentes${spkPend !== null ? ` (${formatIntPt(spkPend)} • ~${spkReqs} req.)` : ''}`}
+              </button>
+            </div>
+          </div>
 
-          <button type="button" class="mac-btn mac-btn--primary mac-btn--sm" id="mac-tr-all-speakers" ${trBusy || spkPend === 0 ? 'disabled' : ''}>
-            ${spkPend === 0
-              ? 'Todos os Falantes (66 livros) ✓'
-              : `Traduzir Falantes (66 livros)${spkPend !== null ? ` (${spkPend} • ~${spkReqs} req.)` : ''}`}
-          </button>
+          <!-- 2. GLOSAS (INTERLINEAR & ÁRVORE) -->
+          <div class="mac-tr-row">
+            <div class="mac-tr-row-top">
+              <span class="mac-tr-cat">2. Glosas — Interlinear &amp; Árvore (66 livros)</span>
+              <span class="mac-tr-meta${bibleGlossTotal > 0 && bibleGlossPend === 0 ? ' is-complete' : ''}">
+                ${bibleGlossTotal > 0
+                  ? `${formatIntPt(bibleGlossMetrics.done)} / ${formatIntPt(bibleGlossMetrics.total)} (${bibleGlossMetrics.pctLabel})`
+                  : `${formatIntPt(stats.glossCount)} salvas`}
+              </span>
+            </div>
+            ${bibleGlossTotal > 0 ? `
+              <div class="mac-tr-bar-track">
+                <div class="mac-tr-bar-fill${bibleGlossMetrics.pctNum < 100 ? ' mac-tr-bar-fill--partial' : ''}" style="width:${bibleGlossMetrics.pctNum}%;"></div>
+              </div>
+            ` : ''}
+            <div class="mac-tr-subline">${escapeHtml(glossSubline)}</div>
+            <div class="mac-tr-row-foot">
+              ${buildModeSegmentedHtml('gloss', modes.gloss)}
+              <button type="button" class="mac-btn mac-btn--ok mac-btn--sm" id="mac-tr-chapter-glosses" ${trBusy || chPend === 0 ? 'disabled' : ''}>
+                ${chPend === 0
+                  ? `${escapeHtml(chLabel)} 100% ✓`
+                  : `Traduzir ${escapeHtml(chLabel)}${chPend !== null ? ` (${formatIntPt(chPend)} • ${chReqs} req.)` : ''}`}
+              </button>
+            </div>
+          </div>
 
-          <button type="button" class="mac-btn mac-btn--sm" id="mac-tr-all-notes" ${trBusy || notePend === 0 ? 'disabled' : ''}>
-            ${notePend === 0
-              ? 'Notas Condicionais NT ✓'
-              : `Traduzir Notas NT${notePend !== null ? ` (${notePend} • ~${noteReqs} req.)` : ''}`}
-          </button>
+          <!-- 3. NOTAS CONDICIONAIS (NT) -->
+          <div class="mac-tr-row">
+            <div class="mac-tr-row-top">
+              <span class="mac-tr-cat">3. Notas Condicionais (NT)</span>
+              <span class="mac-tr-meta${noteTotal > 0 && notePend === 0 ? ' is-complete' : ''}">
+                ${noteTotal > 0
+                  ? `${formatIntPt(noteMetrics.done)} / ${formatIntPt(noteMetrics.total)} (${noteMetrics.pctLabel})`
+                  : `${formatIntPt(stats.noteCount)} salvas`}
+              </span>
+            </div>
+            ${noteTotal > 0 ? `
+              <div class="mac-tr-bar-track">
+                <div class="mac-tr-bar-fill${noteMetrics.pctNum < 100 ? ' mac-tr-bar-fill--partial' : ''}" style="width:${noteMetrics.pctNum}%;"></div>
+              </div>
+            ` : ''}
+            <div class="mac-tr-subline">${escapeHtml(noteSubline)}</div>
+            <div class="mac-tr-row-foot">
+              ${buildModeSegmentedHtml('note', modes.note)}
+              <button type="button" class="mac-btn mac-btn--sm" id="mac-tr-all-notes" ${trBusy || notePend === 0 ? 'disabled' : ''}>
+                ${notePend === 0
+                  ? 'Notas NT 100% ✓'
+                  : `Traduzir pendentes${notePend !== null ? ` (${formatIntPt(notePend)} • ~${noteReqs} req.)` : ''}`}
+              </button>
+            </div>
+          </div>
+        </div>
 
+        <div class="mac-btn-row" style="border-top:1px solid var(--border);padding-top:7px;justify-content:space-between;">
+          <div class="mac-btn-row">
+            <span style="font-size:11.4px;font-weight:700;color:var(--text-muted);">Atalho rápido:</span>
+            <button type="button" class="mac-btn mac-btn--sm${allSamePt ? ' mac-btn--primary' : ''}" data-mac-mode-all="pt" ${trBusy ? 'disabled' : ''}>Tudo PT-BR</button>
+            <button type="button" class="mac-btn mac-btn--sm${allSameBoth ? ' mac-btn--primary' : ''}" data-mac-mode-all="both" ${trBusy ? 'disabled' : ''}>Tudo Ambos</button>
+            <button type="button" class="mac-btn mac-btn--sm${allSameOrig ? ' mac-btn--primary' : ''}" data-mac-mode-all="orig" ${trBusy ? 'disabled' : ''}>Tudo Original</button>
+          </div>
           ${trBusy ? '<button type="button" class="mac-btn mac-btn--danger mac-btn--sm" id="mac-tr-cancel">Cancelar</button>' : ''}
         </div>
 
-        <div class="mac-btn-row" style="border-top:1px solid var(--border);padding-top:7px;">
+        <div class="mac-btn-row">
           <button type="button" class="mac-btn mac-btn--sm" id="mac-tr-export" ${trBusy ? 'disabled' : ''}>Exportar backup (.json)</button>
           <button type="button" class="mac-btn mac-btn--sm" id="mac-tr-import" ${trBusy ? 'disabled' : ''}>Importar backup (.json)</button>
         </div>
@@ -1302,16 +1600,19 @@ export function openMaculaVersePanel({
             apodSet.has(t.id) ? 'is-apodosis' : ''
           ].filter(Boolean).join(' ');
 
-          const gLabel = t.glossDisplay || t.glossEn;
+          const gPrimary = t.glossDisplay || t.glossEn;
+          const gSecondary = t.glossSecondary || '';
+          const gTooltip = t.glossCombined || gPrimary;
           const chipTitle = t.isImplicit
             ? `Morfema implícito/assimilado (${t.lemma || t.surface})`
-            : (gLabel ? `${t.surface} — ${gLabel}` : t.surface);
+            : (gTooltip ? `${t.surface} — ${gTooltip}` : t.surface);
 
           return `
             <button type="button" class="${cls}"${styleVars} data-mac-tok-idx="${idx}" title="${escapeHtml(chipTitle)}">
               ${(hasPart || isPartHl) && effBadge ? `<span class="mac-tok-pbadge">${escapeHtml(effBadge)}</span>` : ''}
               <span class="mac-tok-surf">${escapeHtml(t.surface)}</span>
-              ${gLabel ? `<span class="mac-tok-gloss">${escapeHtml(gLabel)}</span>` : ''}
+              ${gPrimary ? `<span class="mac-tok-gloss">${escapeHtml(gPrimary)}</span>` : ''}
+              ${gSecondary ? `<span class="mac-tok-gloss mac-tok-gloss--orig">${escapeHtml(gSecondary)}</span>` : ''}
             </button>
           `;
         }).join('')}
@@ -1330,17 +1631,27 @@ export function openMaculaVersePanel({
       || (tok.domainCode && !isRawNumericIdentifier(tok.domainCode) ? tok.domainCode : '')
       || '—';
 
+    let glossFieldLabel = 'Glosa base (EN)';
+    let glossFieldValue = tok.glossEn || '—';
+    if (tok.glossDisplayMode === 'orig') {
+      glossFieldLabel = 'Glosa (Original EN)';
+      glossFieldValue = tok.glossEn || '—';
+    } else if (tok.glossDisplayMode === 'both' && tok.glossPt) {
+      glossFieldLabel = 'Glosa (PT-BR + Original)';
+      glossFieldValue = tok.glossSecondary
+        ? `${tok.glossDisplay} / ${tok.glossSecondary}`
+        : tok.glossDisplay;
+    } else if (tok.glossPt) {
+      glossFieldLabel = 'Glosa (PT-BR)';
+      glossFieldValue = tok.glossDisplay;
+    }
+
     const kvItems = [
       { k: 'Lema original', v: tok.lemma || '—' },
       { k: 'Transliteração', v: tok.translit || '—' },
       { k: 'Código Strong', v: tok.strong || tok.strongExt || '—' },
       { k: 'Morfologia (PT-BR)', v: tok.morphPt || tok.morph || '—' },
-      {
-        k: tok.glossPt ? 'Glosa (PT-BR)' : 'Glosa base (EN)',
-        v: tok.glossPt
-          ? `${tok.glossPt}${tok.glossEn && tok.glossEn.toLowerCase() !== tok.glossPt.toLowerCase() ? ` (${tok.glossEn})` : ''}`
-          : (tok.glossEn || '—')
-      },
+      { k: glossFieldLabel, v: glossFieldValue },
       { k: tok.testament === 'NT' ? 'Domínio Louw-Nida' : 'Domínio SDBH', v: safeDomainVal }
     ];
 
@@ -1411,12 +1722,15 @@ export function openMaculaVersePanel({
           ${occState.loading
             ? '<div style="color:var(--text-muted);">Buscando ocorrências no Texto Original...</div>'
             : (occState.items && occState.items.length
-                ? `<div class="mac-occ-list">${occState.items.map((it) => `
-                    <button type="button" class="mac-occ-item" data-mac-jump="${it.book}:${it.chapter}:${it.verse}">
-                      <span><strong>${escapeHtml(it.refPt)}</strong> • ${escapeHtml(it.surface)}${(it.glossDisplay || it.glossEn) ? ` ("${escapeHtml(it.glossDisplay || it.glossEn)}")` : ''}</span>
-                      <span style="color:var(--text-muted);font-size:11.5px;">${escapeHtml(it.morphPt || '')}</span>
-                    </button>
-                  `).join('')}</div>`
+                ? `<div class="mac-occ-list">${occState.items.map((it) => {
+                    const gTxt = it.glossCombined || it.glossDisplay || it.glossEn;
+                    return `
+                      <button type="button" class="mac-occ-item" data-mac-jump="${it.book}:${it.chapter}:${it.verse}">
+                        <span><strong>${escapeHtml(it.refPt)}</strong> • ${escapeHtml(it.surface)}${gTxt ? ` ("${escapeHtml(gTxt)}")` : ''}</span>
+                        <span style="color:var(--text-muted);font-size:11.5px;">${escapeHtml(it.morphPt || '')}</span>
+                      </button>
+                    `;
+                  }).join('')}</div>`
                 : '<div style="color:var(--text-muted);">Nenhuma outra ocorrência encontrada.</div>')}
         </div>
       `
@@ -1622,14 +1936,19 @@ export function openMaculaVersePanel({
       <section class="mac-card">
         <div class="mac-card-title">Falantes &amp; Citações Aninhadas</div>
         ${speakers.length
-          ? speakers.map((s) => `
-              <div style="padding:9px 11px;border-radius:8px;border:1px solid var(--border);border-left:4px solid ${escapeHtml(s.speakerColor)};background:var(--bg-app);margin-left:${Math.min(3, s.nestingLevel - 1) * 14}px;">
-                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-                  <strong style="color:${escapeHtml(s.speakerColor)};">Nível ${s.nestingLevel}: ${escapeHtml(s.speakerLabelPt)}</strong>
-                  <span style="font-size:11.5px;color:var(--text-muted);font-weight:700;">${escapeHtml(s.speakerKindLabelPt)}${s.deliveryType ? ` • ${escapeHtml(s.deliveryType)}` : ''}</span>
+          ? speakers.map((s) => {
+              const spkPrimary = s.speakerLabelPrimary || s.speakerLabelPt;
+              const spkSecondary = s.speakerLabelSecondary || '';
+              return `
+                <div style="padding:9px 11px;border-radius:8px;border:1px solid var(--border);border-left:4px solid ${escapeHtml(s.speakerColor)};background:var(--bg-app);margin-left:${Math.min(3, s.nestingLevel - 1) * 14}px;">
+                  <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                    <strong style="color:${escapeHtml(s.speakerColor)};">Nível ${s.nestingLevel}: ${escapeHtml(spkPrimary)}</strong>
+                    <span style="font-size:11.5px;color:var(--text-muted);font-weight:700;">${escapeHtml(s.speakerKindLabelPt)}${s.deliveryType ? ` • ${escapeHtml(s.deliveryType)}` : ''}</span>
+                  </div>
+                  ${spkSecondary ? `<div class="mac-orig-sub">Original: ${escapeHtml(spkSecondary)}</div>` : ''}
                 </div>
-              </div>
-            `).join('')
+              `;
+            }).join('')
           : (totalSpeakersInDb === 0
               ? '<div style="color:#b45309;font-size:12.6px;"><strong>Tabela de falantes vazia neste arquivo <code>macula_bible.db</code>.</strong> Recompile o banco do Texto Original no GitHub Actions e substitua o arquivo em <code>EstudoBiblico/Download/</code>.</div>'
               : '<div style="color:var(--text-muted);">Trecho de narração direta (nenhuma citação direta registrada para este versículo).</div>')}
@@ -1643,6 +1962,8 @@ export function openMaculaVersePanel({
                 const timeTxt = cd.timeOrientationPt || cd.timeOrientation;
                 const forceTxt = cd.illocutionaryForcePt || cd.illocutionaryForce;
                 const noteTxt = cd.notesPt || cd.notes;
+                const noteSec = cd.notesSecondary || '';
+                const notePrefix = cd.notesDisplayMode === 'orig' ? 'Nota (Original):' : 'Nota:';
                 return `
                   <div style="padding:10px 12px;border-radius:9px;border:1px solid var(--border);border-left:4px solid ${escapeHtml(cd.classColor)};background:var(--bg-app);display:flex;flex-direction:column;gap:5px;">
                     <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
@@ -1654,7 +1975,8 @@ export function openMaculaVersePanel({
                     ${cd.protasisText ? `<div><strong style="color:#2563eb;">Prótase ("se..."):</strong> ${escapeHtml(cd.protasisText)}</div>` : ''}
                     ${cd.apodosisText ? `<div><strong style="color:#059669;">Apódose ("então..."):</strong> ${escapeHtml(cd.apodosisText)}</div>` : ''}
                     ${timeTxt || forceTxt ? `<div style="font-size:12px;color:var(--text-muted);">${[timeTxt ? `Tempo: ${timeTxt}` : '', forceTxt ? `Força ilocucionária: ${forceTxt}` : ''].filter(Boolean).join(' • ')}</div>` : ''}
-                    ${noteTxt ? `<div style="font-size:12.2px;color:var(--text-muted);"><strong>Nota:</strong> ${escapeHtml(noteTxt)}</div>` : ''}
+                    ${noteTxt ? `<div style="font-size:12.2px;color:var(--text-muted);"><strong>${notePrefix}</strong> ${escapeHtml(noteTxt)}</div>` : ''}
+                    ${noteSec ? `<div class="mac-orig-sub">Original: ${escapeHtml(noteSec)}</div>` : ''}
                   </div>
                 `;
               }).join('')
@@ -1663,10 +1985,12 @@ export function openMaculaVersePanel({
             ? nonConds.map((nc) => {
                 const catTxt = nc.categoryPt || nc.category;
                 const noteTxt = nc.notesPt || nc.notes;
+                const noteSec = nc.notesSecondary || '';
                 return `
                   <div style="padding:9px 11px;border-radius:8px;border:1px solid rgba(217,119,6,0.35);background:rgba(217,119,6,0.08);">
                     <strong>Alerta Não-Condicional (${escapeHtml(catTxt)}):</strong> ${escapeHtml(nc.greekText || nc.refPt)}
                     ${noteTxt ? `<div style="font-size:12px;color:var(--text-muted);margin-top:3px;">${escapeHtml(noteTxt)}</div>` : ''}
+                    ${noteSec ? `<div class="mac-orig-sub">Original: ${escapeHtml(noteSec)}</div>` : ''}
                   </div>
                 `;
               }).join('')
@@ -1739,7 +2063,7 @@ export function openMaculaVersePanel({
           </div>
           <div class="mac-btn-row">
             ${bundle && bundle.available ? `
-              <button type="button" class="mac-btn${showTrDrawer ? ' mac-btn--ok' : ''}" id="mac-btn-toggle-tr" title="Traduzir falantes, glosas e notas do Texto Original para PT-BR em lote">Traduzir PT-BR</button>
+              <button type="button" class="mac-btn${showTrDrawer ? ' mac-btn--ok' : ''}" id="mac-btn-toggle-tr" title="Traduzir e alternar exibição (PT-BR / Ambos / Original)">Traduzir PT-BR</button>
             ` : ''}
             ${isNT && bundle && bundle.available ? `
               <button type="button" class="mac-btn${activeEdition === 'SBLGNT' ? ' mac-btn--primary' : ''}" data-mac-ed="SBLGNT">SBLGNT</button>
@@ -1805,6 +2129,21 @@ export function openMaculaVersePanel({
     backdrop.querySelector('#mac-tr-export')?.addEventListener('click', handleExportTranslationsBackup);
     backdrop.querySelector('#mac-tr-import')?.addEventListener('click', handleImportTranslationsBackup);
 
+    backdrop.querySelectorAll('[data-mac-mode-bucket]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const bucket = btn.getAttribute('data-mac-mode-bucket') || '';
+        const val = btn.getAttribute('data-mac-mode-val') || 'pt';
+        applyDisplayModeChange({ bucket, mode: val, applyAll: false });
+      });
+    });
+
+    backdrop.querySelectorAll('[data-mac-mode-all]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const val = btn.getAttribute('data-mac-mode-all') || 'pt';
+        applyDisplayModeChange({ mode: val, applyAll: true });
+      });
+    });
+
     backdrop.querySelector('#mac-open-inbox')?.addEventListener('click', () => {
       close();
       if (typeof onOpenInboxSetup === 'function') onOpenInboxSetup();
@@ -1815,6 +2154,7 @@ export function openMaculaVersePanel({
         const nextEd = btn.getAttribute('data-mac-ed') || 'SBLGNT';
         if (nextEd === activeEdition) return;
         activeEdition = nextEd;
+        trInspect = null;
         loadBundle();
       });
     });
