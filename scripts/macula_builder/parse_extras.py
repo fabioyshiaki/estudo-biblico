@@ -2,7 +2,9 @@
 Importadores complementares do ecossistema Clear-Bible para `macula_bible.db`:
 1. `nt-conditionals` (`nt-conditionals-sblgnt.json` e `nt-non-conditionals-sblgnt.json`);
 2. `speaker-quotations` (`character_detail.semantic_data`, `SpeakerProjections-clear.json`
-   e `alignment-quotations-clear.tsv` com atualização de `tokens.quote_depth`);
+   com os campos oficiais `START VS`, `END VS`, `SPEAKER (FCBH)`, `ALT SPEAKER (FCBH)`,
+   `SPEAKER REFERENT (CLEAR)`, `SPEAKER REFERENT LABEL (CLEAR)`, `QUOTE TYPE`, `QUOTE DELIVERY`,
+   `CLEAR START`, `CLEAR END` e `alignment-quotations-clear.tsv` com atualização de `tokens.quote_depth`);
 3. Árvores sintáticas `lowfat` (`WLC/lowfat/`, `SBLGNT/lowfat/` e `Nestle1904/lowfat/`)
    compactadas em JSON minificado na tabela `syntax_trees`.
 """
@@ -17,7 +19,7 @@ import sys
 import xml.etree.ElementTree as ET
 from collections import defaultdict
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from .schema import parse_bcv_from_id_or_ref, resolve_book_id
 
@@ -33,6 +35,7 @@ RE_REF_RANGE = re.compile(
     r"([1-3]?\s*[A-Za-z]{2,7})[\s.:]+(\d{1,3})[\s.:]+(\d{1,3})"
     r"(?:\s*[-–—]\s*(?:([1-3]?\s*[A-Za-z]{2,7})[\s.:]+)?(?:(\d{1,3})[\s.:]+)?(\d{1,3}))?"
 )
+RE_PURE_NUMERIC_ID = re.compile(r"^(\d{2})(\d{3})(\d{3})(\d{3,4})$")
 
 
 def _norm_key(name: str) -> str:
@@ -63,7 +66,7 @@ def _as_str(val: Any) -> str:
         return ""
     if isinstance(val, str):
         s = val.strip()
-        return "" if s.lower() in ("none", "null", "na", "n/a") else s
+        return "" if s.lower() in ("none", "null", "na", "n/a", "nan") else s
     if isinstance(val, (int, float, bool)):
         return str(val)
     if isinstance(val, list):
@@ -144,7 +147,6 @@ def _parse_ref_span(ref_str: str) -> Tuple[int, int, int, int, int]:
         return 0, 0, 0, 0, 0
     s = str(ref_str).strip()
 
-    # Tenta padrão textual (ex.: "MAT 4:3", "ROM 8:10-11", "GEN 1:26-2:3")
     m = RE_REF_RANGE.search(s)
     if m:
         b = resolve_book_id(m.group(1))
@@ -155,7 +157,6 @@ def _parse_ref_span(ref_str: str) -> Tuple[int, int, int, int, int]:
         if 1 <= b <= 66 and ch1 >= 1 and v1 >= 1:
             return b, ch1, v1, max(ch1, ch2), max(v1, v2) if ch2 == ch1 else v2
 
-    # Fallback para formato simples / numérico BBCCCVVV
     b, ch, v, _ = parse_bcv_from_id_or_ref("", s, 0)
     if b > 0 and ch > 0 and v > 0:
         return b, ch, v, ch, v
@@ -186,7 +187,6 @@ def _unpack_json_records(data: Any, preferred_keys: Sequence[str]) -> List[Dict[
         for k in preferred_keys:
             if k in data and isinstance(data[k], list):
                 return [x for x in data[k] if isinstance(x, dict)]
-        # Se for dicionário mapeando chave -> registro dict
         dict_vals = []
         for k, v in data.items():
             if isinstance(v, dict):
@@ -201,6 +201,26 @@ def _unpack_json_records(data: Any, preferred_keys: Sequence[str]) -> List[Dict[
                         dict_vals.append(merged)
         return dict_vals
     return []
+
+
+def _expand_token_id_variants(raw_id: str) -> List[str]:
+    """
+    Gera variantes de ID para casar `alignment-quotations-clear.tsv` com `tokens.id`,
+    cobrindo IDs numéricos puros (`010010030051` -> `o010010030051`, `40005003001` -> `n40005003001`).
+    """
+    tid = str(raw_id or "").strip()
+    if not tid:
+        return []
+    out = [tid]
+    m = RE_PURE_NUMERIC_ID.match(tid)
+    if m:
+        book_num = int(m.group(1))
+        pref = "o" if book_num <= 39 else "n"
+        out.append(f"{pref}{tid}")
+    elif tid[0] in ("o", "n", "O", "N") and len(tid) >= 11:
+        out.append(tid[0].lower() + tid[1:])
+        out.append(tid[1:])
+    return list(dict.fromkeys(out))
 
 
 # =============================================================================
@@ -224,7 +244,6 @@ def _classify_conditional(raw_class: str, probability: str, notes: str) -> str:
     if re.search(r"\b(4th|fourth|class\s*4|4ª)\b", combined) or "less probable" in combined or "remote" in combined or "optative" in combined:
         return "4th"
 
-    # Mapeamento das categorias de probabilidade do banco CanIL / Steve Nicolle
     p_low = probability.lower().strip()
     if p_low in ("true", "factual", "real", "assumed", "high"):
         return "1st"
@@ -425,6 +444,32 @@ def _load_character_rows(path: Path) -> List[Dict[str, Any]]:
         return [dict(r) for r in csv.DictReader(fh, delimiter=delim)]
 
 
+def _infer_nesting_levels(quot_items: List[Dict[str, Any]]) -> None:
+    """
+    Quando `SpeakerProjections-clear.json` não informa `depth` explicitamente,
+    deduz o nível de citação aninhada (1, 2, 3...) pela contenção de intervalos no mesmo livro.
+    """
+    by_book: Dict[int, List[Dict[str, Any]]] = defaultdict(list)
+    for item in quot_items:
+        by_book[item["book"]].append(item)
+
+    for book_items in by_book.values():
+        book_items.sort(key=lambda x: (
+            x["ch1"], x["v1"], -(x["ch2"] * 1000 + x["v2"]), x["idx"]
+        ))
+        active_stack: List[Tuple[int, int]] = []
+        for item in book_items:
+            s_pos = item["ch1"] * 1000 + item["v1"]
+            e_pos = item["ch2"] * 1000 + item["v2"]
+            # Remove citações anteriores já encerradas antes do início atual
+            active_stack = [rng for rng in active_stack if rng[1] >= s_pos]
+            if item["nesting"] <= 0:
+                # Conta quantas citações ativas englobam esta (intervalo estritamente maior ou igual anterior)
+                enclosing = sum(1 for rng in active_stack if rng[0] <= s_pos and rng[1] >= e_pos)
+                item["nesting"] = max(1, min(4, enclosing + 1))
+            active_stack.append((s_pos, e_pos))
+
+
 def import_speaker_quotations(
     conn: sqlite3.Connection,
     characters_path: Optional[Path],
@@ -434,8 +479,11 @@ def import_speaker_quotations(
     """
     Importa:
     - Ficha de falantes (`speaker_characters`)
-    - Projeções de falas e citações aninhadas (`speaker_quotations`)
-    - Profundidade de citação por palavra (`tokens.quote_depth`) via `alignment-quotations-clear.tsv`
+    - Projeções de falas e citações aninhadas (`speaker_quotations`) suportando todos os
+      campos oficiais de `SpeakerProjections-clear.json`:
+      KEY, START VS, END VS, SPEAKER (FCBH), ALT SPEAKER (FCBH), SPEAKER REFERENT (CLEAR),
+      SPEAKER REFERENT LABEL (CLEAR), QUOTE TYPE, QUOTE DELIVERY, CLEAR START, CLEAR END.
+    - Profundidade de citação por palavra (`tokens.quote_depth`) via `alignment-quotations-clear.tsv`.
     """
     stats = {"characters": 0, "quotations": 0, "tokens_depth_updated": 0, "skipped": 0}
     char_meta: Dict[str, Dict[str, Any]] = {}
@@ -467,6 +515,7 @@ def import_speaker_quotations(
                 "divinity": divinity,
                 "max_speakers": max_spk,
             }
+            char_meta[name.lower()] = char_meta[cid.lower()]
             char_rows.append((
                 cid,
                 name,
@@ -492,32 +541,69 @@ def import_speaker_quotations(
             stats["characters"] = len(char_rows)
 
     # B. Projeções Clear (`SpeakerProjections-clear.json`)
-    quot_rows: List[Tuple] = []
+    parsed_quots: List[Dict[str, Any]] = []
     if projections_path and projections_path.is_file():
         data = json.loads(projections_path.read_text(encoding="utf-8-sig"))
         records = _unpack_json_records(data, ("quotations", "projections", "quotes", "data", "items"))
+        if records:
+            sample_keys = list(records[0].keys())[:16]
+            print(f"  [SpeakerProjections] {len(records):,} registro(s) • chaves: {', '.join(sample_keys)}")
 
-        for rec in records:
+        for idx, rec in enumerate(records):
             cm = _dict_ci_map(rec)
-            speaker_raw = _pick_any(cm, (
-                "characterid", "character_id", "speaker", "speakers", "speakerid", "character", "who"
-            ))
-            speaker_label = _as_str(speaker_raw)
-            if not speaker_label:
+
+            # Ordem oficial dos campos Clear-Bible/speaker-quotations
+            spk_label_clear = _as_str(_pick_any(cm, (
+                "speakerreferentlabelclear", "speaker_referent_label_clear", "speakerreferentlabel"
+            )))
+            spk_fcbh = _as_str(_pick_any(cm, (
+                "speakerfcbh", "speaker_fcbh", "speaker"
+            )))
+            spk_alt = _as_str(_pick_any(cm, (
+                "altspeakerfcbh", "alt_speaker_fcbh", "altspeaker"
+            )))
+            spk_ref_clear = _as_str(_pick_any(cm, (
+                "speakerreferentclear", "speaker_referent_clear", "characterid", "character_id", "speakerid", "character", "who"
+            )))
+
+            # Evita usar um ID numérico cru como rótulo visível quando houver nome legível
+            def _is_raw_numeric_ref(val: str) -> bool:
+                return bool(re.match(r"^[onON]?\d{8,14}$", val.strip()))
+
+            chosen_label = ""
+            for cand in (spk_label_clear, spk_fcbh, spk_alt, spk_ref_clear):
+                if cand and not _is_raw_numeric_ref(cand):
+                    chosen_label = cand
+                    break
+            if not chosen_label:
+                chosen_label = spk_label_clear or spk_fcbh or spk_alt or spk_ref_clear
+
+            if not chosen_label or chosen_label.lower() in ("narrator", "narration", "none", "null", "-"):
                 stats["skipped"] += 1
                 continue
-            speaker_id = speaker_label.split("|")[0].strip()
 
-            start_tid = _as_str(_pick_any(cm, ("starttokenid", "start_token_id", "startclearid", "start_id", "firsttoken")))
-            end_tid = _as_str(_pick_any(cm, ("endtokenid", "end_token_id", "endclearid", "end_id", "lasttoken")))
+            speaker_id = (spk_fcbh or spk_label_clear or spk_ref_clear or chosen_label).split("|")[0].strip()
+
+            start_tid = _as_str(_pick_any(cm, (
+                "clearstart", "clear_start", "starttokenid", "start_token_id",
+                "startclearid", "start_id", "firsttoken", "projectionstart", "projection_start"
+            )))
+            end_tid = _as_str(_pick_any(cm, (
+                "clearend", "clear_end", "endtokenid", "end_token_id",
+                "endclearid", "end_id", "lasttoken", "projectionend", "projection_end"
+            )))
             all_tids = _extract_token_ids(_pick_any(cm, ("clearids", "tokenids", "wordids", "tokens")))
             if not start_tid and all_tids:
                 start_tid = all_tids[0]
             if not end_tid and all_tids:
                 end_tid = all_tids[-1]
 
-            start_ref = _as_str(_pick_any(cm, ("startref", "start_ref", "usfm", "ref", "reference", "startverse", "verse")))
-            end_ref = _as_str(_pick_any(cm, ("endref", "end_ref", "endverse")))
+            start_ref = _as_str(_pick_any(cm, (
+                "startvs", "start_vs", "startref", "start_ref", "usfm", "ref", "reference", "startverse", "verse"
+            )))
+            end_ref = _as_str(_pick_any(cm, (
+                "endvs", "end_vs", "endref", "end_ref", "endverse"
+            )))
 
             book, ch1, v1, ch2, v2 = _span_from_token_ids([x for x in (start_tid, end_tid) if x])
             if book <= 0 and start_ref:
@@ -526,6 +612,8 @@ def import_speaker_quotations(
                     b_end, ce, ve, _, _ = _parse_ref_span(end_ref)
                     if b_end == book and ce >= ch1:
                         ch2, v2 = ce, ve
+            if book <= 0 and end_ref:
+                book, ch1, v1, ch2, v2 = _parse_ref_span(end_ref)
             if book <= 0:
                 b_raw = _as_str(_pick_any(cm, ("book", "_parent_key")))
                 ch_raw = _as_str(_pick_any(cm, ("chapter", "chapter_start")))
@@ -542,34 +630,64 @@ def import_speaker_quotations(
                 continue
 
             depth_raw = _as_str(_pick_any(cm, ("depth", "nestinglevel", "nesting_level", "level", "quotelevel")))
-            nesting = int(depth_raw) if depth_raw.isdigit() and int(depth_raw) >= 1 else 1
-            delivery = _as_str(_pick_any(cm, ("delivery", "deliverytype", "delivery_type", "type", "quotetype")))
+            explicit_depth = int(depth_raw) if depth_raw.isdigit() and int(depth_raw) >= 1 else 0
 
-            cinfo = char_meta.get(speaker_id.lower(), {})
+            quote_type = _as_str(_pick_any(cm, ("quotetype", "quote_type", "type")))
+            quote_delivery = _as_str(_pick_any(cm, ("quotedelivery", "quote_delivery", "delivery", "deliverytype", "delivery_type")))
+            delivery = " • ".join(p for p in (quote_type, quote_delivery) if p and p.lower() != "normal")
+
+            cinfo = char_meta.get(speaker_id.lower()) or char_meta.get(chosen_label.lower()) or {}
+            final_label = cinfo.get("name") or chosen_label
             spk_kind = _classify_speaker_kind(
-                cinfo.get("name") or speaker_label,
+                final_label,
                 cinfo.get("divinity", ""),
                 cinfo.get("max_speakers"),
             )
-            testament = "OT" if book <= 39 else "NT"
-            ref_lbl = start_ref if (start_ref and not end_ref) else (f"{start_ref}-{end_ref}" if start_ref and end_ref else f"{book}:{ch1}:{v1}")
 
-            quot_rows.append((
-                testament,
-                book,
-                ch1,
-                v1,
-                max(ch1, ch2),
-                max(v1, v2) if ch2 == ch1 else v2,
-                start_tid,
-                end_tid,
-                speaker_id,
-                cinfo.get("name") or speaker_label,
-                spk_kind,
-                nesting,
-                delivery,
-                ref_lbl,
-            ))
+            ref_lbl = start_ref if (start_ref and (not end_ref or end_ref == start_ref)) else (
+                f"{start_ref}-{end_ref}" if start_ref and end_ref else f"{book}:{ch1}:{v1}"
+            )
+
+            parsed_quots.append({
+                "idx": idx,
+                "testament": "OT" if book <= 39 else "NT",
+                "book": book,
+                "ch1": ch1,
+                "v1": v1,
+                "ch2": max(ch1, ch2),
+                "v2": max(v1, v2) if ch2 == ch1 else v2,
+                "start_tid": start_tid,
+                "end_tid": end_tid,
+                "speaker_id": speaker_id,
+                "speaker_label": final_label,
+                "speaker_kind": spk_kind,
+                "nesting": explicit_depth,
+                "delivery": delivery,
+                "ref_lbl": ref_lbl,
+            })
+
+    if parsed_quots:
+        _infer_nesting_levels(parsed_quots)
+
+    quot_rows: List[Tuple] = [
+        (
+            q["testament"],
+            q["book"],
+            q["ch1"],
+            q["v1"],
+            q["ch2"],
+            q["v2"],
+            q["start_tid"],
+            q["end_tid"],
+            q["speaker_id"],
+            q["speaker_label"],
+            q["speaker_kind"],
+            max(1, q["nesting"]),
+            q["delivery"],
+            q["ref_lbl"],
+        )
+        for q in parsed_quots
+    ]
 
     # C. Fluxo palavra a palavra (`alignment-quotations-clear.tsv`)
     if alignment_tsv_path and alignment_tsv_path.is_file():
@@ -581,11 +699,14 @@ def import_speaker_quotations(
         with alignment_tsv_path.open("r", encoding="utf-8-sig", newline="") as fh:
             reader = csv.DictReader(fh, delimiter="\t")
             if reader.fieldnames:
+                print(f"  [alignment-quotations] Cabeçalhos: {', '.join(reader.fieldnames[:12])}")
                 cmap = _dict_ci_map({c: c for c in reader.fieldnames})
                 col_clear_id = _pick_any(cmap, ("clearid", "xml:id", "id", "tokenid", "wordid", "maculaid"))
                 col_depth = _pick_any(cmap, ("depth", "quotedepth", "nestinglevel", "level"))
-                col_speaker = _pick_any(cmap, ("speaker", "characterid", "character", "who"))
-                col_delivery = _pick_any(cmap, ("delivery", "type", "quotetype"))
+                col_speaker = _pick_any(cmap, (
+                    "speakerreferentlabelclear", "speakerfcbh", "speaker", "characterid", "character", "who"
+                ))
+                col_delivery = _pick_any(cmap, ("quotedelivery", "delivery", "quotetype", "type"))
                 col_ref = _pick_any(cmap, ("usfm", "ref", "reference", "bcv"))
 
                 for row in reader:
@@ -594,13 +715,13 @@ def import_speaker_quotations(
                     depth = int(depth_s) if depth_s.isdigit() else 0
 
                     if tid and depth > 0:
-                        depth_batch.append((depth, tid))
+                        for variant_id in _expand_token_id_variants(tid):
+                            depth_batch.append((depth, variant_id))
                         if len(depth_batch) >= BATCH_SIZE:
-                            conn.executemany("UPDATE tokens SET quote_depth = ? WHERE id = ?", depth_batch)
-                            stats["tokens_depth_updated"] += len(depth_batch)
+                            cur = conn.executemany("UPDATE tokens SET quote_depth = ? WHERE id = ?", depth_batch)
+                            stats["tokens_depth_updated"] += max(0, cur.rowcount)
                             depth_batch.clear()
 
-                    # Fallback automático se o JSON de projeções não trouxe registros
                     if need_fallback_quotations and col_speaker:
                         spk = str(row.get(col_speaker, "") or "").strip()
                         if spk and spk.lower() not in ("none", "null", "narrator", "na", "-"):
@@ -632,8 +753,8 @@ def import_speaker_quotations(
                             cur_span = None
 
         if depth_batch:
-            conn.executemany("UPDATE tokens SET quote_depth = ? WHERE id = ?", depth_batch)
-            stats["tokens_depth_updated"] += len(depth_batch)
+            cur = conn.executemany("UPDATE tokens SET quote_depth = ? WHERE id = ?", depth_batch)
+            stats["tokens_depth_updated"] += max(0, cur.rowcount)
             depth_batch.clear()
 
         if cur_span:
@@ -711,6 +832,10 @@ def _compress_lowfat_node(elem: ET.Element) -> Tuple[Optional[Dict[str, Any]], i
 
     if tag in ("w", "m"):
         surface = (elem.text or "").strip()
+        if not surface:
+            lemma = (elem.attrib.get("lemma") or "").strip()
+            if lemma:
+                surface = f"({lemma})"
         node: Dict[str, Any] = {"k": "w"}
         tid = _xml_id(elem)
         if tid:
@@ -755,7 +880,6 @@ def _compress_lowfat_node(elem: ET.Element) -> Tuple[Optional[Dict[str, Any]], i
     if is_clause:
         total_clauses += 1
 
-    # Achata wrappers sem atributos relevantes e com apenas 1 filho
     if tag not in ("wg", "clause") and not cls and not role and len(children_nodes) == 1:
         return children_nodes[0], max_child_depth, total_clauses
 
