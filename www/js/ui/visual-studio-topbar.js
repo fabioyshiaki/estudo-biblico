@@ -1,7 +1,7 @@
 /**
  * Controlador de Menus Suspensos da Barra Superior Unificada (2 Caixas Exatas)
  * para o Estúdio Visual Bíblico.
- * - Caixa 1: seletor das 14 ferramentas do Estúdio Visual.
+ * - Caixa 1: seletor das 15 ferramentas do Estúdio Visual (incl. MACULA AT/NT).
  * - Caixa 2: painel dinâmico com os controles específicos da ferramenta escolhida
  *   na Caixa 1 (atualizável no lugar sem fechar o menu ao trocar subopções).
  */
@@ -11,6 +11,7 @@ import { renderUiIcon } from './ui-icons.js';
 
 export const VS_TOOLS = Object.freeze([
   { id: 'words', label: 'Palavras & Nuvem', hint: 'Frequência e nuvem' },
+  { id: 'macula', label: 'MACULA (AT/NT)', hint: 'Originais, sintaxe, falantes e condicionais' },
   { id: 'translations', label: 'Traduções', hint: 'Comparador versículo a versículo' },
   { id: 'atlas', label: 'Atlas', hint: 'Estatísticas e distâncias' },
   { id: 'arcs', label: 'Arcos', hint: 'Referências cruzadas' },
@@ -184,7 +185,7 @@ function getBox2PositionStyle() {
 }
 
 /**
- * Dropdown da Caixa 1: escolhe uma das 14 ferramentas do Estúdio Visual.
+ * Dropdown da Caixa 1: escolhe uma das 15 ferramentas do Estúdio Visual.
  */
 export function openVisualStudioToolsDropdown({
   hostEl,
