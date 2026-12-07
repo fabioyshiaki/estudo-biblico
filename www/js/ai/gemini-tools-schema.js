@@ -1,5 +1,5 @@
 /**
- * Declarações JSON Schema das 14 ferramentas atômicas expostas ao Gemini.
+ * Declarações JSON Schema das 15 ferramentas atômicas expostas ao Gemini.
  * Todos os parâmetros seguem estritamente os tipos aceitos pelo modo VALIDATED
  * (evitando OBJECT sem properties, que causa erro 400 na API).
  */
@@ -37,6 +37,56 @@ export function getGeminiFunctionDeclarations({
           }
         },
         required: ['referencia']
+      }
+    },
+    {
+      name: 'consultar_macula',
+      description: 'Consulta o banco linguístico acadêmico off-line MACULA (Clear-Bible: 66 livros — WLC Hebraico/Aramaico + SBLGNT/Nestle 1904 Grego + Condicionais do NT + Falantes/Citações Aninhadas + Árvores Sintáticas Lowfat). Use SEMPRE que precisar de morfologia exata, domínios semânticos SDBH/Louw-Nida, quem está falando no trecho, orações condicionais gregas (1.ª–4.ª classes), sinônimos gregos, variantes textuais SBLGNT × Nestle 1904 ou perfil gramatical (Binyanim no AT / Indicativo × Imperativo no NT), evitando qualquer alucinação gramatical.',
+      parameters: {
+        type: 'OBJECT',
+        properties: {
+          acao: {
+            type: 'STRING',
+            enum: [
+              'analisar_versiculo',
+              'buscar_ocorrencias',
+              'sinonimos_gregos',
+              'perfil_dominios',
+              'perfil_gramatical',
+              'condicionais_nt',
+              'falantes',
+              'variantes_nt'
+            ],
+            description: 'Tipo de consulta no banco MACULA.'
+          },
+          referencia: {
+            type: 'STRING',
+            description: 'Referência bíblica ou livro (ex.: "Jo 1:1", "Rm 8:1", "Gn 1:1", "Ef", "Rm"). Obrigatório em analisar_versiculo e perfil_gramatical; opcional como filtro de livro em condicionais_nt, falantes, variantes_nt e perfil_dominios.'
+          },
+          termo: {
+            type: 'STRING',
+            description: 'Código Strong (ex.: "G5485", "H2617"), código Louw-Nida (ex.: "25.43"), lema original (ex.: "ἀγαπάω") ou sentido SDBH — usado em buscar_ocorrencias e sinonimos_gregos.'
+          },
+          classe_condicional: {
+            type: 'STRING',
+            enum: ['all', '1st', '2nd', '3rd', '4th', 'mixed', 'implied'],
+            description: 'Filtro opcional de classe condicional grega quando acao = "condicionais_nt".'
+          },
+          edicao: {
+            type: 'STRING',
+            enum: ['auto', 'WLC', 'SBLGNT', 'N1904'],
+            description: 'Edição do texto original (padrão "auto": WLC no AT, SBLGNT no NT).'
+          },
+          incluir_arvore: {
+            type: 'BOOLEAN',
+            description: 'Se true (padrão), inclui a árvore sintática Lowfat resumida quando acao = "analisar_versiculo".'
+          },
+          limite: {
+            type: 'INTEGER',
+            description: 'Limite máximo de itens retornados (padrão 20, máximo 50).'
+          }
+        },
+        required: ['acao']
       }
     },
     {
@@ -318,7 +368,7 @@ export function getGeminiFunctionDeclarations({
   if (autoControlUi) {
     declarations.push({
       name: 'controlar_interface_app',
-      description: 'Controla diretamente a tela do aplicativo: navega o leitor bíblico para uma referência, abre um módulo do Estúdio Visual, abre a árvore genealógica de uma pessoa, abre a linha do tempo, abre um verbete no dicionário ou abre o painel de comentários.',
+      description: 'Controla diretamente a tela do aplicativo: navega o leitor bíblico para uma referência, abre um módulo do Estúdio Visual (incl. MACULA), abre o painel linguístico MACULA de um versículo, abre a árvore genealógica de uma pessoa, abre a linha do tempo, abre um verbete no dicionário ou abre o painel de comentários.',
       parameters: {
         type: 'OBJECT',
         properties: {
@@ -327,6 +377,7 @@ export function getGeminiFunctionDeclarations({
             enum: [
               'ir_para_versiculo',
               'abrir_estudio_visual',
+              'abrir_painel_macula',
               'abrir_dicionario',
               'abrir_comentario',
               'abrir_arvore_pessoa',
@@ -345,7 +396,7 @@ export function getGeminiFunctionDeclarations({
           },
           aba_estudio: {
             type: 'STRING',
-            enum: ['words', 'translations', 'atlas', 'arcs', 'compare', 'xray', 'cooc', 'numq', 'harmony', 'parables', 'miracles', 'prophecies', 'feasts', 'converter'],
+            enum: ['words', 'macula', 'translations', 'atlas', 'arcs', 'compare', 'xray', 'cooc', 'numq', 'harmony', 'parables', 'miracles', 'prophecies', 'feasts', 'converter'],
             description: 'Aba específica quando acao = "abrir_estudio_visual".'
           },
           versao_biblia: {
