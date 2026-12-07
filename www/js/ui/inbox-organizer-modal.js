@@ -1,11 +1,11 @@
 /**
  * Popup interativo e controlador automático da caixa de entrada pública:
- * `/storage/emulated/0/EstudoBiblico/Download` (v2 — Agrupamento + IA em Lote + Execução Nativa em Massa).
+ * `/storage/emulated/0/EstudoBiblico/Download` (v2.1 — Agrupamento + IA em Lote + Execução Nativa em Massa).
  * - Varre automaticamente a pasta ao iniciar o app e ao retornar do gerenciador de arquivos.
  * - Agrupa arquivos pendentes por (subpasta + extensão) com paginação para suportar milhares de itens.
  * - Permite delegar a decisão de todos os grupos pendentes à IA Gemini em lote (até 150 grupos por
  *   requisição), revisar/ajustar qualquer grupo e aplicar tudo de uma vez via `applyDownloadInboxBatch`.
- * - Mantém o painel de conferência Clear-Bible e o status do banco `macula_bible.db`.
+ * - Mantém o painel de conferência dos arquivos do Texto Original e o status do banco `macula_bible.db`.
  */
 
 import { nativeBridge } from '../bridge/native-bridge.js';
@@ -44,6 +44,11 @@ function formatFileSize(bytes) {
   if (n < 1024 * 1024) return `${(n / 1024).toFixed(1).replace('.', ',')} KB`;
   if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1).replace('.', ',')} MB`;
   return `${(n / (1024 * 1024 * 1024)).toFixed(2).replace('.', ',')} GB`;
+}
+
+function formatDestinationLabel(destKey, fallbackLabel = '') {
+  if (destKey === 'maculaDbDir') return 'Bancos → Texto Original (AT + NT)';
+  return String(fallbackLabel || destKey || '');
 }
 
 function buildUnrecognizedFingerprint(list) {
@@ -417,10 +422,10 @@ function buildMovedToastSummary(res) {
 
   const parts = [];
   if (moved > 0) parts.push(`${moved} item(ns) organizado(s) de EstudoBiblico/Download`);
-  if (repos.length > 0) parts.push(`Clear-Bible: ${repos.join(', ')}`);
+  if (repos.length > 0) parts.push(`Texto Original: ${repos.join(', ')}`);
   if (deleted > 0) parts.push(`${deleted} sobra(s) removida(s) automaticamente`);
   if (res.sourcesUpdated) parts.push('módulos atualizados');
-  if (res.maculaUpdated) parts.push('banco MACULA vinculado');
+  if (res.maculaUpdated) parts.push('base do Texto Original vinculada');
   if (res.peopleUpdated) parts.push('banco de Pessoas vinculado');
   return parts.join(' • ');
 }
@@ -925,12 +930,12 @@ export function openDownloadInboxModal({
     return `
       <details style="border-top:1px solid var(--border);padding-top:10px;" ${manual && !groups.length ? 'open' : ''}>
         <summary style="font-size:13px;font-weight:800;color:var(--accent);cursor:pointer;list-style:none;">
-          Status Clear-Bible (${foundEss}/${totalEss} essenciais) &amp; Banco MACULA (${dbReady ? 'Pronto' : 'Pendente'}) &#9662;
+          Status do Texto Original (${foundEss}/${totalEss} essenciais) &amp; Banco (${dbReady ? 'Pronto' : 'Pendente'}) &#9662;
         </summary>
         <div class="ibox-status-grid">
           <div class="ibox-status-row">
             <div>
-              <strong>Banco SQLite Unificado (macula_bible.db)</strong>
+              <strong>Base do Texto Original (macula_bible.db)</strong>
               <div style="font-size:11.5px;color:var(--text-muted);">EstudoBiblico/Bancos/MACULA/</div>
             </div>
             <span class="ibox-pill ${dbReady ? 'ibox-pill--ok' : 'ibox-pill--miss'}">
@@ -1008,7 +1013,7 @@ export function openDownloadInboxModal({
                   <summary style="font-size:12.2px;font-weight:700;cursor:pointer;">Ver últimos itens movidos (${moved.length})</summary>
                   <ul class="ibox-moved-ul" style="margin-top:6px;">
                     ${moved.map((m) => `
-                      <li><strong>${escapeHtml(m.name)}</strong> &rarr; ${escapeHtml(m.destinationLabel || m.destinationKey)}</li>
+                      <li><strong>${escapeHtml(m.name)}</strong> &rarr; ${escapeHtml(formatDestinationLabel(m.destinationKey, m.destinationLabel))}</li>
                     `).join('')}
                   </ul>
                 </details>
@@ -1094,7 +1099,7 @@ export function openDownloadInboxModal({
                         <select class="ibox-select" data-ibox-dest-gid="${escapeHtml(grp.groupId)}" ${isLocked ? 'disabled' : ''} aria-label="Pasta de destino">
                           <option value="" ${!dec.destinationKey ? 'selected' : ''}>— Escolher destino —</option>
                           ${destinations.map((d) => `
-                            <option value="${escapeHtml(d.key)}" ${d.key === dec.destinationKey ? 'selected' : ''}>${escapeHtml(d.label)}</option>
+                            <option value="${escapeHtml(d.key)}" ${d.key === dec.destinationKey ? 'selected' : ''}>${escapeHtml(formatDestinationLabel(d.key, d.label))}</option>
                           `).join('')}
                         </select>
                       ` : ''}
