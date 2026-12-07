@@ -8,6 +8,9 @@
  *   falantes, glosas interlineares, notas de condicionais e participantes.
  * - Traduzir off-line todos os rótulos técnicos fixos (morfologia, domínios SDBH/Louw-Nida,
  *   crítica textual `diffKindPt`, tempos/forças das condicionais e tipos de discurso).
+ * - Tratar códigos sentinela de referente implícito (`n00000000000` / `o00000000000`) sem
+ *   exibir zeros nem criar participantes fantasma no rastreador.
+ * - Limpar envelopes JSON em prótase/apódose (`{"p1":"..."}`, `{"q1":"..."}`).
  * - Entregar agregações para o Estúdio Visual e bloco estruturado de *grounding* para a IA Gemini.
  */
 
@@ -18,6 +21,7 @@ import {
   formatTokenMorphPt,
   formatSenseLabelPt,
   getParticipantColor,
+  cleanClauseJsonText,
   inferConditionalClassFromGreek,
   parseRawSpeakerPayload,
   translatePosPt,
@@ -46,6 +50,7 @@ const MAX_CHAPTER_CACHE = 40;
 const STATUS_CACHE_TTL_MS = 15000;
 
 const RE_MACULA_REF_ID = /^[onON]?(\d{2})(\d{3})(\d{3})(\d{3})(\d?)$/;
+const RE_ZERO_SENTINEL_ID = /^[onON]?0{6,}$/;
 
 let cachedStatus = null;
 let cachedStatusAt = 0;
@@ -90,9 +95,20 @@ function resolveDefaultEdition(book, requestedEdition = '') {
   return 'SBLGNT';
 }
 
+/**
+ * Identifica códigos sentinela do MACULA para referente implícito ou não especificado
+ * (ex.: `n00000000000`, `o00000000000`, `00000000000`).
+ */
+function isUnspecifiedSentinelRef(rawId) {
+  const clean = String(rawId || '').trim();
+  if (!clean) return false;
+  return RE_ZERO_SENTINEL_ID.test(clean);
+}
+
 function canonicalRefKey(rawId) {
   const clean = String(rawId || '').trim();
   if (!clean) return '';
+  if (isUnspecifiedSentinelRef(clean)) return '';
   if (RE_MACULA_REF_ID.test(clean)) {
     return clean.replace(/^[onON]/, '');
   }
@@ -101,6 +117,7 @@ function canonicalRefKey(rawId) {
 
 function parseMaculaIdCoords(rawId) {
   const clean = String(rawId || '').trim();
+  if (isUnspecifiedSentinelRef(clean)) return null;
   const m = RE_MACULA_REF_ID.exec(clean);
   if (!m) return null;
   const book = Number(m[1]);
@@ -113,14 +130,15 @@ function parseMaculaIdCoords(rawId) {
 
 function expandIdLookupCandidates(rawId, testament) {
   const clean = String(rawId || '').trim();
-  if (!clean) return [];
+  if (!clean || isUnspecifiedSentinelRef(clean)) return [];
   const out = new Set([clean]);
   const digits = canonicalRefKey(clean);
   if (digits && digits !== clean) out.add(digits);
 
   if (RE_MACULA_REF_ID.test(clean)) {
     const coords = parseMaculaIdCoords(clean);
-    const pref = coords ? (coords.book <= 39 ? 'o' : 'n') : (testament === 'OT' ? 'o' : 'n');
+    if (!coords) return [];
+    const pref = coords.book <= 39 ? 'o' : 'n';
     out.add(`${pref}${digits}`);
     if (pref === 'o' && digits.length === 11) {
       out.add(`o${digits}1`);
@@ -324,8 +342,8 @@ function enrichToken(row) {
 }
 
 function enrichConditional(row) {
-  const protasisText = String(row.protasis_text || '');
-  const apodosisText = String(row.apodosis_text || '');
+  const protasisText = cleanClauseJsonText(row.protasis_text);
+  const apodosisText = cleanClauseJsonText(row.apodosis_text);
   const resolvedClass = inferConditionalClassFromGreek(row.cond_class, protasisText, apodosisText);
   const clsMeta = getConditionalMetaPt(resolvedClass);
   const rawTime = String(row.time_orientation || '');
@@ -377,7 +395,7 @@ function enrichNonConditional(row) {
     category: rawCat,
     categoryPt: translateConditionalNotePt(rawCat),
     tokenIds: safeJsonParse(row.token_ids, []),
-    greekText: String(row.greek_text || ''),
+    greekText: cleanClauseJsonText(row.greek_text),
     notes: rawNotes,
     notesPt: translateConditionalNotePt(rawNotes)
   };
@@ -511,8 +529,9 @@ async function resolveVerseReferencesMap(tokens, edition, testament) {
     }
     for (const r of rawList) {
       const clean = String(r || '').trim();
-      if (!clean) continue;
+      if (!clean || isUnspecifiedSentinelRef(clean)) continue;
       const ck = canonicalRefKey(clean);
+      if (!ck) continue;
       if (!refLookup.has(clean) && !refLookup.has(ck)) {
         missingRawIds.add(clean);
       }
@@ -569,6 +588,24 @@ async function resolveVerseReferencesMap(tokens, edition, testament) {
 
 function describeResolvedRef(rawId, refLookup, currentBcv) {
   const clean = String(rawId || '').trim();
+  if (isUnspecifiedSentinelRef(clean)) {
+    return {
+      rawId: clean,
+      canonicalKey: '',
+      resolved: true,
+      isUnspecified: true,
+      surface: '',
+      glossEn: '',
+      glossDisplay: '',
+      book: 0,
+      chapter: 0,
+      verse: 0,
+      refPt: '',
+      sameVerse: true,
+      displayName: 'Implícito / Não especificado'
+    };
+  }
+
   const ck = canonicalRefKey(clean);
   const hit = refLookup.get(clean) || refLookup.get(ck) || (ck.length === 12 ? refLookup.get(ck.slice(0, 11)) : null);
 
@@ -582,6 +619,7 @@ function describeResolvedRef(rawId, refLookup, currentBcv) {
       rawId: clean,
       canonicalKey: ck || clean,
       resolved: true,
+      isUnspecified: false,
       surface: wordPart,
       glossEn: hit.glossEn,
       glossDisplay: gDisp,
@@ -602,6 +640,7 @@ function describeResolvedRef(rawId, refLookup, currentBcv) {
       rawId: clean,
       canonicalKey: ck || clean,
       resolved: false,
+      isUnspecified: false,
       surface: '',
       glossEn: '',
       glossDisplay: '',
@@ -618,6 +657,7 @@ function describeResolvedRef(rawId, refLookup, currentBcv) {
     rawId: clean,
     canonicalKey: ck || clean,
     resolved: false,
+    isUnspecified: false,
     surface: clean,
     glossEn: '',
     glossDisplay: '',
@@ -634,11 +674,13 @@ function buildColoredParticipantsAndFrames(tokens, refLookup, currentBcv) {
   const participantMap = new Map();
 
   const ensureParticipant = (rawId) => {
+    if (isUnspecifiedSentinelRef(rawId)) return null;
     const ck = canonicalRefKey(rawId);
     if (!ck) return null;
     let grp = participantMap.get(ck);
     if (!grp) {
       const info = describeResolvedRef(rawId, refLookup, currentBcv);
+      if (info.isUnspecified) return null;
       grp = {
         refId: ck,
         rawId: String(rawId || '').trim(),
@@ -726,6 +768,27 @@ function buildColoredParticipantsAndFrames(tokens, refLookup, currentBcv) {
     const resolvedRefs = [];
 
     for (const r of rawRefs) {
+      if (isUnspecifiedSentinelRef(r)) {
+        if (!seenKeys.has('__unspecified__')) {
+          seenKeys.add('__unspecified__');
+          resolvedRefs.push({
+            refKey: '',
+            badgeTag: '',
+            isUnspecified: true,
+            color: '#64748b',
+            softColor: 'rgba(100, 116, 139, 0.12)',
+            borderColor: 'rgba(100, 116, 139, 0.42)',
+            displayName: 'Implícito / Não especificado',
+            originRefPt: '',
+            sameVerse: true,
+            book: 0,
+            chapter: 0,
+            verse: 0
+          });
+        }
+        continue;
+      }
+
       const ck = canonicalRefKey(r);
       if (!ck || seenKeys.has(ck)) continue;
       seenKeys.add(ck);
@@ -734,6 +797,7 @@ function buildColoredParticipantsAndFrames(tokens, refLookup, currentBcv) {
         resolvedRefs.push({
           refKey: grp.refId,
           badgeTag: grp.badgeTag,
+          isUnspecified: false,
           color: grp.color,
           softColor: grp.softColor,
           borderColor: grp.borderColor,
@@ -768,12 +832,30 @@ function buildColoredParticipantsAndFrames(tokens, refLookup, currentBcv) {
         : (fe.targetRef ? [fe.targetRef] : []);
 
       const targets = tRefs.map((r) => {
+        if (isUnspecifiedSentinelRef(r)) {
+          return {
+            refKey: '',
+            badgeTag: '',
+            isUnspecified: true,
+            color: '#64748b',
+            softColor: 'rgba(100, 116, 139, 0.12)',
+            borderColor: 'rgba(100, 116, 139, 0.42)',
+            displayName: 'Implícito / Não especificado',
+            surface: '',
+            glossEn: '',
+            glossDisplay: '',
+            originRefPt: '',
+            sameVerse: true
+          };
+        }
+
         const ck = canonicalRefKey(r);
         const grp = participantMap.get(ck);
         if (grp) {
           return {
             refKey: grp.refId,
             badgeTag: grp.badgeTag,
+            isUnspecified: false,
             color: grp.color,
             softColor: grp.softColor,
             borderColor: grp.borderColor,
@@ -789,6 +871,7 @@ function buildColoredParticipantsAndFrames(tokens, refLookup, currentBcv) {
         return {
           refKey: info.canonicalKey,
           badgeTag: '',
+          isUnspecified: Boolean(info.isUnspecified),
           color: '#64748b',
           softColor: 'rgba(100, 116, 139, 0.12)',
           borderColor: 'rgba(100, 116, 139, 0.45)',
@@ -805,7 +888,7 @@ function buildColoredParticipantsAndFrames(tokens, refLookup, currentBcv) {
       args.push({
         roleKey: fe.roleKey,
         rolePt: fe.rolePt,
-        targetRef: fe.targetRef,
+        targetRef: isUnspecifiedSentinelRef(fe.targetRef) ? '' : fe.targetRef,
         targetSurface: primary ? primary.surface : '',
         targetGlossEn: primary ? primary.glossEn : '',
         targetGlossDisplay: primary ? primary.glossDisplay : '',
@@ -1102,6 +1185,7 @@ export async function getChapterParticipants(book, chapter, { edition = '' } = {
     const refs = [r.participant_ref, r.subj_ref]
       .filter(Boolean)
       .flatMap((s) => String(s).split(/[\s,;|]+/))
+      .filter((s) => !isUnspecifiedSentinelRef(s))
       .map((s) => canonicalRefKey(s))
       .filter(Boolean);
 
@@ -1673,7 +1757,7 @@ export async function buildMaculaAiGroundingText(
           const names = (a.targets || [])
             .map((tg) => `${tg.displayName}${tg.originRefPt && !tg.sameVerse ? ` (${tg.originRefPt})` : ''}`)
             .join(', ');
-          return `${a.rolePt}=${names || a.targetRef}`;
+          return `${a.rolePt}=${names || a.targetRef || 'Implícito / Não especificado'}`;
         })
         .join('; ');
       lines.push(`- ${rel.predicateSurface} ("${rel.predicateGlossDisplay || rel.predicateGlossEn}"): ${argsTxt}`);
