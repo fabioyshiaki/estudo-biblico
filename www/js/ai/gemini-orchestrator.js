@@ -12,6 +12,7 @@ const MAX_PERSISTED_MESSAGES = 40;
 
 const TOOL_LABELS_PT = {
   buscar_passagem: 'Lendo passagem bíblica local',
+  consultar_macula: 'Consultando banco linguístico MACULA (AT/NT)',
   consultar_comentarios: 'Consultando comentários SQLite',
   consultar_dicionario: 'Consultando dicionários / léxicos Strong',
   consultar_pessoas: 'Consultando genealogias (Theographic)',
@@ -23,6 +24,7 @@ const TOOL_LABELS_PT = {
   abrir_foto_aerea: 'Carregando foto aérea histórica (1925)',
   controlar_interface_app: 'Controlando interface do aplicativo',
   renderizar_visual: 'Gerando componente visual interativo',
+  consultar_biblioteca_local: 'Consultando biblioteca local (PDF/EPUB)',
   pesquisar_web_aberta: 'Pesquisando fontes abertas (Wikipedia)'
 };
 
@@ -152,7 +154,7 @@ export function exportSessionToMarkdown(session) {
 
 export function getFriendlyToolLabel(toolName, args = {}) {
   const base = TOOL_LABELS_PT[toolName] || `Executando ${toolName}`;
-  const detail = args.referencia || args.termo || args.consulta || args.local || args.nome || args.escopo_a || args.titulo || '';
+  const detail = args.referencia || args.termo || args.consulta || args.local || args.nome || args.escopo_a || args.titulo || args.acao || '';
   return detail ? `${base} (${String(detail).slice(0, 42)})` : base;
 }
 
@@ -416,3 +418,5 @@ export function createGeminiOrchestratorSession(savedRecord = null) {
     sendTurn
   };
 }
+
+// FIM gemini-orchestrator.js
