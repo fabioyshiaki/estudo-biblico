@@ -7,7 +7,8 @@
  * 1. Interlinear & Morfologia (WLC Hebraico/Aramaico RTL com morfemas implícitos `(ה)` visíveis
  *    + SBLGNT/Nestle 1904 Grego LTR, domínios SDBH/Louw-Nida legíveis, referentes resolvidos
  *    com cores, adjuntos circunstanciais reais, sinônimos gregos e busca por sentido).
- * 2. Árvore Sintática Lowfat multicor por camada (`N1` a `N6`) com papéis em português.
+ * 2. Árvore Sintática Lowfat multicor por camada (`N1` a `N6`) com suporte completo a períodos
+ *    contínuos multi-versículo (destaque do versículo atual + filtro "Somente v. X").
  * 3. Participantes & Papéis Semânticos com identificação por cor (`P1`, `P2`, `P3`…) e nomes reais
  *    resolvidos no banco (sem IDs numéricos crus).
  * 4. Discurso & Crítica (Falantes/Citações aninhadas, Orações Condicionais do NT e SBLGNT × N1904).
@@ -28,6 +29,8 @@ import {
   SYNTAX_DEPTH_COLORS
 } from '../formats/macula-pt-labels.js';
 
+const RE_LOWFAT_NODE_ID = /^[onON]?(\d{2})(\d{3})(\d{3})(\d{3,4})$/;
+
 let activeMaculaPanelClose = null;
 
 function escapeHtml(str) {
@@ -46,6 +49,110 @@ function extractFirstLnCode(lnRaw) {
   const clean = String(lnRaw || '').trim();
   if (!clean) return '';
   return clean.split(/[\s,;|]+/)[0] || clean;
+}
+
+function parseNodeIdBcv(rawId) {
+  const m = RE_LOWFAT_NODE_ID.exec(String(rawId || '').trim());
+  if (!m) return null;
+  const book = Number(m[1]);
+  const chapter = Number(m[2]);
+  const verse = Number(m[3]);
+  if (book < 1 || book > 66 || chapter < 1 || verse < 1) return null;
+  return { book, chapter, verse };
+}
+
+function formatSentenceSpanPt(book, ch1, v1, ch2, v2) {
+  const start = formatReference(book, ch1, v1);
+  if (ch1 === ch2 && v1 === v2) return start;
+  if (ch1 === ch2) return `${start}–${v2}`;
+  return `${start}–${ch2}:${v2}`;
+}
+
+function detectSyntaxTreeVerseSpan(rootNode, book, chapter, verse) {
+  if (!rootNode || typeof rootNode !== 'object') {
+    return { isMultiVerse: false, label: '' };
+  }
+
+  let minScore = Infinity;
+  let maxScore = -Infinity;
+  let minPair = null;
+  let maxPair = null;
+
+  const consider = (c, v) => {
+    const chNum = Number(c) || 0;
+    const vNum = Number(v) || 0;
+    if (chNum <= 0 || vNum <= 0) return;
+    const score = chNum * 1000 + vNum;
+    if (score < minScore) {
+      minScore = score;
+      minPair = [chNum, vNum];
+    }
+    if (score > maxScore) {
+      maxScore = score;
+      maxPair = [chNum, vNum];
+    }
+  };
+
+  const visit = (node) => {
+    if (!node || typeof node !== 'object') return;
+    if (Array.isArray(node.span) && node.span.length >= 4) {
+      consider(node.span[0], node.span[1]);
+      consider(node.span[2], node.span[3]);
+    }
+    if (node.k === 'w' && node.id) {
+      const coords = parseNodeIdBcv(node.id);
+      if (coords && coords.book === book) {
+        consider(coords.chapter, coords.verse);
+      }
+      return;
+    }
+    if (Array.isArray(node.ch)) {
+      for (const ch of node.ch) visit(ch);
+    }
+  };
+
+  visit(rootNode);
+
+  if (!minPair || !maxPair) {
+    return { isMultiVerse: false, label: '' };
+  }
+
+  const isMulti = minPair[0] !== maxPair[0] || minPair[1] !== maxPair[1]
+    || minPair[0] !== chapter || minPair[1] !== verse;
+
+  if (!isMulti) {
+    return { isMultiVerse: false, label: '' };
+  }
+
+  return {
+    isMultiVerse: true,
+    startChapter: minPair[0],
+    startVerse: minPair[1],
+    endChapter: maxPair[0],
+    endVerse: maxPair[1],
+    label: formatSentenceSpanPt(book, minPair[0], minPair[1], maxPair[0], maxPair[1])
+  };
+}
+
+function pruneTreeToVerse(node, targetBook, targetChapter, targetVerse) {
+  if (!node || typeof node !== 'object') return null;
+
+  if (node.k === 'w') {
+    const coords = parseNodeIdBcv(node.id);
+    if (!coords) return node;
+    return (coords.book === targetBook && coords.chapter === targetChapter && coords.verse === targetVerse)
+      ? node
+      : null;
+  }
+
+  const children = Array.isArray(node.ch) ? node.ch : [];
+  const kept = [];
+  for (const ch of children) {
+    const pruned = pruneTreeToVerse(ch, targetBook, targetChapter, targetVerse);
+    if (pruned) kept.push(pruned);
+  }
+  if (!kept.length) return null;
+  return { ...node, ch: kept };
 }
 
 async function copyTextSafe(text) {
@@ -383,6 +490,11 @@ export function ensureMaculaPanelStyles() {
       border-color: var(--accent, #274c77);
       color: var(--accent-text, #ffffff);
     }
+    .mac-btn--sm {
+      min-height: 27px;
+      padding: 2px 9px;
+      font-size: 11.4px;
+    }
     .mac-part-pill {
       display: inline-flex;
       align-items: center;
@@ -434,7 +546,21 @@ export function ensureMaculaPanelStyles() {
       color: var(--text-muted, #5a616a);
     }
 
-    /* Árvore Sintática Multicor por Camada */
+    /* Árvore Sintática Multicor por Camada + Suporte Multi-Versículo */
+    .mac-tree-span-banner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      padding: 7px 10px;
+      border-radius: 8px;
+      border: 1px solid rgba(37, 99, 235, 0.34);
+      background: rgba(37, 99, 235, 0.08);
+      font-size: 12px;
+      line-height: 1.4;
+      color: var(--text-main, #1f2328);
+    }
     .mac-tree-legend {
       display: flex;
       flex-wrap: wrap;
@@ -504,6 +630,24 @@ export function ensureMaculaPanelStyles() {
       border-left: 2.5px solid var(--d-col, var(--accent, #274c77));
       background: var(--bg-surface, #ffffff);
       font-size: 13px;
+    }
+    .mac-tree-leaf.is-current-verse {
+      border-color: var(--accent, #274c77);
+      box-shadow: 0 0 0 1px rgba(39, 76, 119, 0.28);
+      background: var(--bg-surface, #ffffff);
+    }
+    .mac-tree-leaf.is-other-verse {
+      opacity: 0.56;
+      border-style: dashed;
+    }
+    .mac-tree-vtag {
+      font-size: 9.8px;
+      font-weight: 800;
+      padding: 0 4px;
+      border-radius: 4px;
+      background: var(--bg-app, #f5f1e8);
+      color: var(--text-muted, #5a616a);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.16));
     }
     .mac-occ-list {
       display: flex;
@@ -605,15 +749,31 @@ export function buildVerseMaculaBadgeHtml(
   return `<span class="v-macula-bar">${pills.join('')}</span>`;
 }
 
-function renderLowfatNodeHtml(node, depth = 0) {
+function renderLowfatNodeHtml(node, depth = 0, ctx = null) {
   if (!node || typeof node !== 'object') return '';
   const pal = getSyntaxDepthColor(depth);
 
   if (node.k === 'w') {
     const surf = String(node.s || '').trim() || '(impl.)';
     const rolePt = node.r ? translateSyntaxRolePt(node.r) : '';
+    const coords = ctx && ctx.isMultiVerse ? parseNodeIdBcv(node.id) : null;
+    const isOtherVerse = Boolean(
+      coords && (coords.chapter !== ctx.chapter || coords.verse !== ctx.verse)
+    );
+    const isCurrentInMulti = Boolean(ctx && ctx.isMultiVerse && !isOtherVerse);
+    const leafCls = [
+      'mac-tree-leaf',
+      isCurrentInMulti ? 'is-current-verse' : '',
+      isOtherVerse ? 'is-other-verse' : ''
+    ].filter(Boolean).join(' ');
+
+    const vTag = isOtherVerse
+      ? `<span class="mac-tree-vtag">${coords.chapter !== ctx.chapter ? `${coords.chapter}:${coords.verse}` : `v.${coords.verse}`}</span>`
+      : '';
+
     return `
-      <span class="mac-tree-leaf" style="--d-col:${escapeHtml(pal.color)};">
+      <span class="${leafCls}" style="--d-col:${escapeHtml(pal.color)};">
+        ${vTag}
         <strong>${escapeHtml(surf)}</strong>
         ${rolePt ? `<span style="font-size:10.5px;font-weight:800;color:${escapeHtml(pal.color)};">${escapeHtml(rolePt)}</span>` : ''}
         ${node.g ? `<span style="font-size:11.5px;color:var(--text-muted);">"${escapeHtml(node.g)}"</span>` : ''}
@@ -625,7 +785,7 @@ function renderLowfatNodeHtml(node, depth = 0) {
   if (!children.length) return '';
 
   if (node.k === 'v') {
-    return `<div>${children.map((ch) => renderLowfatNodeHtml(ch, depth)).join('')}</div>`;
+    return `<div>${children.map((ch) => renderLowfatNodeHtml(ch, depth, ctx)).join('')}</div>`;
   }
 
   const clsPt = node.c ? translateSyntaxRolePt(node.c) : '';
@@ -640,14 +800,19 @@ function renderLowfatNodeHtml(node, depth = 0) {
     || String(node.c || '').toLowerCase() === 'clause'
     || String(node.ru || '').toLowerCase().includes('cl');
 
+  const spanBadge = (depth === 0 && Array.isArray(node.span) && node.span.length >= 4 && ctx && ctx.book)
+    ? `<span class="mac-tree-vtag" style="text-transform:none;">${escapeHtml(formatSentenceSpanPt(ctx.book, node.span[0], node.span[1], node.span[2], node.span[3]))}</span>`
+    : '';
+
   const labelText = uniqueLabels.join(' • ') || (depth === 0 ? 'Período / Oração' : 'Sintagma');
-  const innerHtml = children.map((ch) => renderLowfatNodeHtml(ch, depth + 1)).join('');
+  const innerHtml = children.map((ch) => renderLowfatNodeHtml(ch, depth + 1, ctx)).join('');
 
   return `
     <div class="mac-tree-node${isClause ? ' mac-tree-node--clause' : ''}" style="--d-col:${escapeHtml(pal.color)};--d-bg:${escapeHtml(pal.bg)};">
       <div class="mac-tree-lbl">
         <span class="mac-tree-depth-tag">N${depth + 1}</span>
         <span>${escapeHtml(labelText)}${node.t ? ` <span style="opacity:0.72;">(${escapeHtml(node.t)})</span>` : ''}</span>
+        ${spanBadge}
       </div>
       <div>${innerHtml}</div>
     </div>
@@ -692,6 +857,7 @@ export function openMaculaVersePanel({
   let loading = true;
   let selectedTokenIdx = 0;
   let highlightedParticipantRef = '';
+  let syntaxVerseOnly = false;
   let synonymState = { lemma: '', loading: false, data: null };
   let occState = { label: '', loading: false, items: null };
   let destroyed = false;
@@ -738,6 +904,7 @@ export function openMaculaVersePanel({
     if (bundle && bundle.edition) activeEdition = bundle.edition;
     selectedTokenIdx = 0;
     highlightedParticipantRef = '';
+    syntaxVerseOnly = false;
     loading = false;
     render();
   }
@@ -974,21 +1141,52 @@ export function openMaculaVersePanel({
         <div class="mac-card">
           <div class="mac-card-title">Árvore Sintática Lowfat não disponível neste versículo</div>
           <div style="color:var(--text-muted);">
-            Para habilitar árvores sintáticas nos 66 livros, mantenha as pastas <code>WLC/lowfat/</code> e <code>SBLGNT/lowfat/</code> ao compilar <code>macula_bible.db</code> (sem a opção <code>--skip-lowfat</code>).
+            Em períodos contínuos multi-versículo (como 1Tm 1:5–7 ou Ef 1:3–14), é necessário compilar <code>macula_bible.db</code> com a versão atualizada do workflow <em>Compilar Banco MACULA</em> no GitHub Actions (que indexa todos os versículos cobertos por cada sentença Lowfat).
           </div>
         </div>
       `;
     }
 
+    const spanInfo = detectSyntaxTreeVerseSpan(bundle.syntaxTree.root, b, c, v);
+    const prunedRoot = spanInfo.isMultiVerse && syntaxVerseOnly
+      ? (pruneTreeToVerse(bundle.syntaxTree.root, b, c, v) || bundle.syntaxTree.root)
+      : bundle.syntaxTree.root;
+
     const depthMax = Math.max(1, Math.min(SYNTAX_DEPTH_COLORS.length, Number(bundle.syntaxTree.clauseDepth) || 4));
     const legendHtml = `
       <div class="mac-tree-legend">
         <span>Camadas:</span>
-        ${SYNTAX_DEPTH_COLORS.slice(0, Math.max(4, depthMax)).map((c, idx) => `
-          <span class="mac-tree-legend-item" style="--d-col:${escapeHtml(c.color)};--d-bg:${escapeHtml(c.bg)};">N${idx + 1}</span>
+        ${SYNTAX_DEPTH_COLORS.slice(0, Math.max(4, depthMax)).map((col, idx) => `
+          <span class="mac-tree-legend-item" style="--d-col:${escapeHtml(col.color)};--d-bg:${escapeHtml(col.bg)};">N${idx + 1}</span>
         `).join('')}
       </div>
     `;
+
+    const spanBannerHtml = spanInfo.isMultiVerse
+      ? `
+        <div class="mac-tree-span-banner">
+          <div>
+            <strong>Período sintático contínuo: ${escapeHtml(spanInfo.label)}</strong>
+            <div style="font-size:11.4px;color:var(--text-muted);">
+              ${syntaxVerseOnly
+                ? `Mostrando apenas os ramos com palavras do v. ${v}.`
+                : `Palavras deste versículo (v. ${v}) em destaque; trechos de versículos vizinhos suavizados.`}
+            </div>
+          </div>
+          <div class="mac-btn-row">
+            <button type="button" class="mac-btn mac-btn--sm${!syntaxVerseOnly ? ' mac-btn--primary' : ''}" data-mac-tree-scope="full">Período completo</button>
+            <button type="button" class="mac-btn mac-btn--sm${syntaxVerseOnly ? ' mac-btn--primary' : ''}" data-mac-tree-scope="verse">Somente v. ${v}</button>
+          </div>
+        </div>
+      `
+      : '';
+
+    const renderCtx = {
+      book: b,
+      chapter: c,
+      verse: v,
+      isMultiVerse: spanInfo.isMultiVerse && !syntaxVerseOnly
+    };
 
     return `
       <div class="mac-card">
@@ -998,9 +1196,10 @@ export function openMaculaVersePanel({
             ${bundle.syntaxTree.clauseCount} oração(ões) • profundidade ${bundle.syntaxTree.clauseDepth}
           </span>
         </div>
+        ${spanBannerHtml}
         ${legendHtml}
         <div style="overflow-x:auto;">
-          ${renderLowfatNodeHtml(bundle.syntaxTree.root, 0)}
+          ${renderLowfatNodeHtml(prunedRoot, 0, renderCtx)}
         </div>
       </div>
     `;
@@ -1100,7 +1299,7 @@ export function openMaculaVersePanel({
               </div>
             `).join('')
           : (totalSpeakersInDb === 0
-              ? '<div style="color:#b45309;font-size:12.6px;"><strong>Tabela de falantes vazia neste arquivo <code>macula_bible.db</code>.</strong> Execute novamente o workflow <em>Compilar Banco MACULA</em> no GitHub Actions (já corrigido) e substitua o banco para exibir todos os falantes do AT e do NT.</div>'
+              ? '<div style="color:#b45309;font-size:12.6px;"><strong>Tabela de falantes vazia neste arquivo <code>macula_bible.db</code>.</strong> Execute novamente o workflow <em>Compilar Banco MACULA</em> no GitHub Actions (com o novo <code>parse_extras.py</code>) e substitua o banco em <code>EstudoBiblico/Download/</code>.</div>'
               : '<div style="color:var(--text-muted);">Trecho de narração direta (nenhuma citação direta registrada para este versículo).</div>')}
       </section>
 
@@ -1253,6 +1452,13 @@ export function openMaculaVersePanel({
     backdrop.querySelectorAll('[data-mac-tab]').forEach((btn) => {
       btn.addEventListener('click', () => {
         activeTab = btn.getAttribute('data-mac-tab') || 'interlinear';
+        render();
+      });
+    });
+
+    backdrop.querySelectorAll('[data-mac-tree-scope]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        syntaxVerseOnly = btn.getAttribute('data-mac-tree-scope') === 'verse';
         render();
       });
     });
