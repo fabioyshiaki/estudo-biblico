@@ -1,22 +1,24 @@
 /**
- * Cache permanente em português (PT-BR) para dados dinâmicos do banco MACULA:
+ * Cache permanente em português (PT-BR) + preferências independentes de idioma por categoria
+ * para os dados dinâmicos do banco `macula_bible.db`:
  * - Bucket `speaker`: falantes e descrições de `speaker_quotations` (AT + NT)
  * - Bucket `gloss`: glosas interlineares e folhas da Árvore Sintática (`gloss_en -> gloss_pt`)
  * - Bucket `note`: notas explicativas e categorias de `nt_conditionals` / `nt_non_conditionals`
  *
- * Arquitetura:
- * - Persistência durável em IndexedDB (`estudo_biblico_macula_pt_v1`) com fallback seguro.
- * - Espelho síncrono em RAM (`Map`) para leitura instantânea (0 ms) durante a renderização
- *   do Leitor Bíblico, Painel MACULA, Árvore Sintática e Estúdio Visual.
- * - Suporte a exportação e importação em arquivo JSON para backup definitivo do usuário.
+ * Modos de exibição independentes por bucket (`pt` | `both` | `orig`):
+ * - `pt`: exibe somente a tradução em PT-BR (com fallback para o original se ainda não traduzido).
+ * - `both`: exibe tradução em PT-BR + texto original em inglês.
+ * - `orig`: volta ao texto original em inglês sem apagar o cache traduzido.
  */
 
 const IDB_NAME = 'estudo_biblico_macula_pt_v1';
 const IDB_VERSION = 1;
 const IDB_STORE = 'entries';
 const FALLBACK_LS_KEY = 'estudo_biblico_macula_pt_fallback_v1';
+const DISPLAY_MODES_LS_KEY = 'estudo_biblico_macula_pt_display_v1';
 
 const VALID_BUCKETS = Object.freeze(['speaker', 'gloss', 'note']);
+export const VALID_DISPLAY_MODES = Object.freeze(['pt', 'both', 'orig']);
 
 const ramStore = {
   speaker: new Map(), // normKey -> { src, pt }
@@ -24,17 +26,102 @@ const ramStore = {
   note: new Map()
 };
 
+const displayModes = {
+  speaker: 'pt',
+  gloss: 'pt',
+  note: 'pt'
+};
+
 let dbPromise = null;
 let initPromise = null;
 let cacheLoaded = false;
 
+function sanitizeDisplayMode(rawMode) {
+  const m = String(rawMode || '').trim().toLowerCase();
+  return VALID_DISPLAY_MODES.includes(m) ? m : 'pt';
+}
+
+function loadDisplayModesSync() {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    const raw = window.localStorage.getItem(DISPLAY_MODES_LS_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return;
+    for (const b of VALID_BUCKETS) {
+      if (parsed[b]) {
+        displayModes[b] = sanitizeDisplayMode(parsed[b]);
+      }
+    }
+  } catch (err) {
+    // mantém padrão 'pt' se localStorage estiver indisponível
+  }
+}
+
+function persistDisplayModesSync() {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    window.localStorage.setItem(DISPLAY_MODES_LS_KEY, JSON.stringify(displayModes));
+  } catch (err) {
+    // ignora falha de escrita no localStorage
+  }
+}
+
+// Carrega as preferências de exibição imediatamente ao importar o módulo (0 ms)
+loadDisplayModesSync();
+
+/**
+ * Retorna o modo de exibição ativo para um dos 3 tipos (`speaker` | `gloss` | `note`):
+ * `'pt'` | `'both'` | `'orig'`.
+ */
+export function getMaculaPtDisplayMode(bucket) {
+  if (!VALID_BUCKETS.includes(bucket)) return 'pt';
+  return displayModes[bucket] || 'pt';
+}
+
+/**
+ * Retorna cópia do estado atual dos 3 modos de exibição independentes.
+ */
+export function getAllMaculaPtDisplayModes() {
+  return {
+    speaker: displayModes.speaker || 'pt',
+    gloss: displayModes.gloss || 'pt',
+    note: displayModes.note || 'pt'
+  };
+}
+
+/**
+ * Altera o modo de exibição de uma categoria específica (`speaker` | `gloss` | `note`)
+ * sem apagar nenhuma tradução salva no IndexedDB.
+ */
+export function setMaculaPtDisplayMode(bucket, mode) {
+  if (!VALID_BUCKETS.includes(bucket)) return 'pt';
+  const next = sanitizeDisplayMode(mode);
+  displayModes[bucket] = next;
+  persistDisplayModesSync();
+  return next;
+}
+
+/**
+ * Define o modo de exibição de todas as 3 categorias de uma vez
+ * (aceita uma string `'pt' | 'both' | 'orig'` ou objeto `{ speaker, gloss, note }`).
+ */
+export function setAllMaculaPtDisplayModes(modeOrMap) {
+  if (typeof modeOrMap === 'string') {
+    const next = sanitizeDisplayMode(modeOrMap);
+    for (const b of VALID_BUCKETS) displayModes[b] = next;
+  } else if (modeOrMap && typeof modeOrMap === 'object') {
+    for (const b of VALID_BUCKETS) {
+      if (modeOrMap[b]) displayModes[b] = sanitizeDisplayMode(modeOrMap[b]);
+    }
+  }
+  persistDisplayModesSync();
+  return getAllMaculaPtDisplayModes();
+}
+
 export function normalizeMaculaPtKey(bucket, rawText) {
-  const b = VALID_BUCKETS.includes(bucket) ? bucket : 'gloss';
   const clean = String(rawText || '').replace(/\s+/g, ' ').trim();
   if (!clean) return '';
-  if (b === 'note') {
-    return clean.toLowerCase();
-  }
   return clean.toLowerCase();
 }
 
@@ -110,13 +197,13 @@ function persistToLocalStorageFallback() {
 
 /**
  * Carrega todas as traduções salvas no IndexedDB para a memória RAM (idempotente).
- * Deve ser chamado uma vez no `bootstrap()` do app e antes de operações de tradução.
  */
 export async function initMaculaPtCache() {
   if (cacheLoaded) return true;
   if (initPromise) return initPromise;
 
   initPromise = (async () => {
+    loadDisplayModesSync();
     const db = await openIdb();
     if (!db) {
       loadFromLocalStorageFallback();
@@ -246,13 +333,14 @@ export function getMaculaPtCacheStats() {
 }
 
 /**
- * Serializa todo o dicionário traduzido para backup em arquivo `.json`.
+ * Serializa todo o dicionário traduzido e as preferências de exibição para backup em `.json`.
  */
 export function exportMaculaPtCacheJson() {
   const out = {
     format: 'estudo_biblico_macula_pt_cache',
-    version: 1,
+    version: 2,
     exportedAt: new Date().toISOString(),
+    displayModes: getAllMaculaPtDisplayModes(),
     speakers: {},
     glosses: {},
     notes: {}
@@ -277,7 +365,11 @@ export function exportMaculaPtCacheJson() {
 export async function importMaculaPtCacheJson(jsonText) {
   const parsed = typeof jsonText === 'string' ? JSON.parse(jsonText) : jsonText;
   if (!parsed || typeof parsed !== 'object') {
-    throw new Error('Arquivo JSON de traduções MACULA inválido.');
+    throw new Error('Arquivo JSON de traduções inválido.');
+  }
+
+  if (parsed.displayModes && typeof parsed.displayModes === 'object') {
+    setAllMaculaPtDisplayModes(parsed.displayModes);
   }
 
   const speakersObj = parsed.speakers || parsed.speaker || {};
