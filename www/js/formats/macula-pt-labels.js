@@ -1,16 +1,19 @@
 /**
  * Dicionário 100% off-line em português + integração com o cache permanente PT-BR (`macula-pt-cache.js`)
- * para todas as camadas linguísticas do banco `macula_bible.db`:
- * - Morfologia Hebraica/Aramaica (WLC / OSHB) e Grega (SBLGNT / Nestle 1904)
- * - Classes, Tempos, Forças Ilocucionárias e limpeza de cláusulas JSON de Orações Condicionais do NT
- * - Falantes, Citações, Vozes Celestes e Tipos de Discurso (Clear-Bible/speaker-quotations)
- * - Crítica Textual SBLGNT × Nestle 1904 (`diff_kind`) e Tipos de Nós Sintáticos Lowfat (`node.t`)
- * - 93 Domínios Semânticos de Louw-Nida + ramos principais do SDBH
- * - Papéis Sintáticos (Lowfat), Papéis Semânticos (frame) e Adjuntos Circunstanciais (adjunct-types)
- * - Paletas de cores de alto contraste para Participantes (P1..P10) e Camadas da Árvore Sintática (N1..N6)
+ * e com os 3 modos independentes de exibição (`pt` | `both` | `orig`) para:
+ * - Falantes (`speaker`), Glosas (`gloss`) e Notas Condicionais (`note`).
+ * - Morfologia Hebraica/Aramaica (WLC / OSHB) e Grega (SBLGNT / Nestle 1904).
+ * - Classes, Tempos, Forças Ilocucionárias e limpeza de cláusulas JSON de Orações Condicionais do NT.
+ * - Crítica Textual SBLGNT × Nestle 1904 (`diff_kind`) e Tipos de Nós Sintáticos Lowfat (`node.t`).
+ * - 93 Domínios Semânticos de Louw-Nida + ramos principais do SDBH.
+ * - Papéis Sintáticos (Lowfat), Papéis Semânticos (frame) e Adjuntos Circunstanciais (adjunct-types).
+ * - Paletas de cores de alto contraste para Participantes (P1..P10) e Camadas da Árvore Sintática (N1..N6).
  */
 
-import { getCachedMaculaPt } from './macula-pt-cache.js';
+import {
+  getCachedMaculaPt,
+  getMaculaPtDisplayMode
+} from './macula-pt-cache.js';
 
 function normKey(raw) {
   return String(raw || '')
@@ -1040,7 +1043,7 @@ export const SDBH_ROOT_BRANCH_PT = Object.freeze({
 });
 
 // =============================================================================
-// 9. FUNÇÕES UTILITÁRIAS DE TRADUÇÃO, CACHE PT-BR E SANITIZAÇÃO
+// 9. FUNÇÕES UTILITÁRIAS DE TRADUÇÃO, MODOS DE EXIBIÇÃO E SANITIZAÇÃO
 // =============================================================================
 
 export function translatePosPt(rawPos) {
@@ -1141,19 +1144,126 @@ export function getSpeakerKindMetaPt(kind) {
   return SPEAKER_KIND_PT[k] || SPEAKER_KIND_PT.other;
 }
 
-export function translateGlossPt(rawGloss, { fallbackOriginal = false } = {}) {
-  const clean = String(rawGloss || '').replace(/\s+/g, ' ').trim();
-  if (!clean) return '';
-  const cached = getCachedMaculaPt('gloss', clean);
-  if (cached) return cached;
-  return fallbackOriginal ? clean : '';
+/**
+ * Formata uma glosa respeitando o modo de exibição escolhido para `gloss` (`pt` | `both` | `orig`).
+ */
+export function formatGlossByDisplayMode(rawGloss) {
+  const orig = String(rawGloss || '').replace(/\s+/g, ' ').trim();
+  const mode = getMaculaPtDisplayMode('gloss');
+  if (!orig) {
+    return { mode, orig: '', pt: '', display: '', secondary: '', combined: '', isTranslated: false };
+  }
+
+  const pt = getCachedMaculaPt('gloss', orig);
+  const hasDiff = Boolean(pt && pt.toLowerCase() !== orig.toLowerCase());
+
+  if (mode === 'orig' || !pt) {
+    return {
+      mode,
+      orig,
+      pt,
+      display: orig,
+      secondary: '',
+      combined: orig,
+      isTranslated: Boolean(pt)
+    };
+  }
+
+  if (mode === 'both') {
+    return {
+      mode,
+      orig,
+      pt,
+      display: pt,
+      secondary: hasDiff ? orig : '',
+      combined: hasDiff ? `${pt} / ${orig}` : pt,
+      isTranslated: true
+    };
+  }
+
+  return {
+    mode,
+    orig,
+    pt,
+    display: pt,
+    secondary: '',
+    combined: pt,
+    isTranslated: true
+  };
 }
 
-export function translateConditionalNotePt(rawNote) {
+export function translateGlossPt(rawGloss, { fallbackOriginal = false, ignoreDisplayMode = false } = {}) {
+  const clean = String(rawGloss || '').replace(/\s+/g, ' ').trim();
+  if (!clean) return '';
+  if (ignoreDisplayMode) {
+    const cached = getCachedMaculaPt('gloss', clean);
+    return cached || (fallbackOriginal ? clean : '');
+  }
+  const info = formatGlossByDisplayMode(clean);
+  if (info.mode === 'orig') {
+    return fallbackOriginal ? info.orig : '';
+  }
+  if (!info.pt) {
+    return fallbackOriginal ? info.orig : '';
+  }
+  return info.combined;
+}
+
+/**
+ * Formata uma nota/categoria de condicional respeitando o modo escolhido para `note` (`pt` | `both` | `orig`).
+ */
+export function formatConditionalNoteByDisplayMode(rawNote) {
+  const orig = String(rawNote || '').replace(/\s+/g, ' ').trim();
+  const mode = getMaculaPtDisplayMode('note');
+  if (!orig) {
+    return { mode, orig: '', pt: '', display: '', secondary: '', combined: '', isTranslated: false };
+  }
+
+  const pt = getCachedMaculaPt('note', orig);
+  const hasDiff = Boolean(pt && pt.toLowerCase() !== orig.toLowerCase());
+
+  if (mode === 'orig' || !pt) {
+    return {
+      mode,
+      orig,
+      pt,
+      display: orig,
+      secondary: '',
+      combined: orig,
+      isTranslated: Boolean(pt)
+    };
+  }
+
+  if (mode === 'both') {
+    return {
+      mode,
+      orig,
+      pt,
+      display: pt,
+      secondary: hasDiff ? orig : '',
+      combined: hasDiff ? `${pt} (${orig})` : pt,
+      isTranslated: true
+    };
+  }
+
+  return {
+    mode,
+    orig,
+    pt,
+    display: pt,
+    secondary: '',
+    combined: pt,
+    isTranslated: true
+  };
+}
+
+export function translateConditionalNotePt(rawNote, { ignoreDisplayMode = false } = {}) {
   const clean = String(rawNote || '').replace(/\s+/g, ' ').trim();
   if (!clean) return '';
-  const cached = getCachedMaculaPt('note', clean);
-  return cached || clean;
+  if (ignoreDisplayMode) {
+    return getCachedMaculaPt('note', clean) || clean;
+  }
+  return formatConditionalNoteByDisplayMode(clean).combined;
 }
 
 export function classifySpeakerKindFromName(speakerLabel, fallbackKind = 'other') {
@@ -1263,6 +1373,24 @@ function translateSingleSpeakerPhraseStaticPt(rawPhrase) {
   return clean;
 }
 
+function computePureSpeakerPt(clean) {
+  if (!clean) return '';
+  const cached = getCachedMaculaPt('speaker', clean);
+  if (cached) return cached;
+
+  const exact = COMMON_SPEAKERS_PT[normKey(clean)];
+  if (exact) return exact;
+
+  if (clean.includes('|') || clean.includes(',') || clean.includes(';')) {
+    return clean
+      .split(/[|,;]+/)
+      .map((part) => translateSingleSpeakerPhraseStaticPt(part))
+      .filter(Boolean)
+      .join(', ');
+  }
+  return translateSingleSpeakerPhraseStaticPt(clean);
+}
+
 export function parseRawSpeakerPayload(rawLabel, rawId = '', rawDelivery = '', rawKind = 'other') {
   const candStrings = [String(rawLabel || '').trim(), String(rawId || '').trim()];
   let parsedObj = null;
@@ -1310,41 +1438,62 @@ export function parseRawSpeakerPayload(rawLabel, rawId = '', rawDelivery = '', r
   }
 
   const finalRaw = cleanLabel || cleanId || '';
-  const speakerLabelPt = translateSpeakerNamePt(finalRaw);
+  const speakerLabelPurePt = computePureSpeakerPt(finalRaw) || finalRaw || 'Falante';
+  const displayMode = getMaculaPtDisplayMode('speaker');
+  const hasDiff = Boolean(
+    finalRaw &&
+    speakerLabelPurePt &&
+    speakerLabelPurePt.toLowerCase() !== finalRaw.toLowerCase()
+  );
+
+  let speakerLabelPrimary = speakerLabelPurePt;
+  let speakerLabelSecondary = '';
+  let speakerLabelPt = speakerLabelPurePt;
+
+  if (displayMode === 'orig') {
+    speakerLabelPrimary = finalRaw || speakerLabelPurePt;
+    speakerLabelSecondary = '';
+    speakerLabelPt = speakerLabelPrimary;
+  } else if (displayMode === 'both') {
+    speakerLabelPrimary = speakerLabelPurePt;
+    speakerLabelSecondary = hasDiff ? finalRaw : '';
+    speakerLabelPt = hasDiff ? `${speakerLabelPurePt} / ${finalRaw}` : speakerLabelPurePt;
+  }
+
   const deliveryType = translateQuoteDeliveryPt(deliveryRaw);
-  const speakerKind = classifySpeakerKindFromName(finalRaw || speakerLabelPt, rawKind);
+  const speakerKind = classifySpeakerKindFromName(finalRaw || speakerLabelPurePt, rawKind);
 
   return {
     speakerId: cleanId || finalRaw,
     speakerLabel: finalRaw,
+    speakerLabelPurePt,
+    speakerLabelPrimary: speakerLabelPrimary || 'Falante',
+    speakerLabelSecondary,
     speakerLabelPt: speakerLabelPt || 'Falante',
+    speakerDisplayMode: displayMode,
     speakerKind,
     deliveryType
   };
 }
 
-export function translateSpeakerNamePt(rawName) {
+export function translateSpeakerNamePt(rawName, { ignoreDisplayMode = false } = {}) {
   const clean = String(rawName || '').trim();
   if (!clean) return '';
 
   if (clean.startsWith('{') && clean.endsWith('}')) {
-    return parseRawSpeakerPayload(clean).speakerLabelPt;
+    const parsed = parseRawSpeakerPayload(clean);
+    return ignoreDisplayMode ? parsed.speakerLabelPurePt : parsed.speakerLabelPt;
   }
 
-  const cached = getCachedMaculaPt('speaker', clean);
-  if (cached) return cached;
+  const purePt = computePureSpeakerPt(clean) || clean;
+  if (ignoreDisplayMode) return purePt;
 
-  const exact = COMMON_SPEAKERS_PT[normKey(clean)];
-  if (exact) return exact;
-
-  if (clean.includes('|') || clean.includes(',') || clean.includes(';')) {
-    return clean
-      .split(/[|,;]+/)
-      .map((part) => translateSingleSpeakerPhraseStaticPt(part))
-      .filter(Boolean)
-      .join(', ');
+  const mode = getMaculaPtDisplayMode('speaker');
+  if (mode === 'orig') return clean;
+  if (mode === 'both' && purePt.toLowerCase() !== clean.toLowerCase()) {
+    return `${purePt} / ${clean}`;
   }
-  return translateSingleSpeakerPhraseStaticPt(clean);
+  return purePt;
 }
 
 export function translateLouwNidaDomainPt(lnOrDomain) {
