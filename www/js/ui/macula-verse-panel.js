@@ -4,10 +4,12 @@
  * (`exegesis-replica-readers.js`) e na ponte com a IA Gemini (`gemini-studio-modal.js`).
  *
  * Camadas exibidas:
- * 1. Interlinear & Morfologia (WLC Hebraico/Aramaico RTL + SBLGNT/Nestle 1904 Grego LTR,
- *    domínios SDBH/Louw-Nida, adjuntos circunstanciais, sinônimos gregos e busca por sentido).
- * 2. Árvore Sintática Lowfat (blocos hierárquicos indentados com papéis em português).
- * 3. Participantes (correferência `referent`/`subjref`) & Papéis Semânticos (`frame`).
+ * 1. Interlinear & Morfologia (WLC Hebraico/Aramaico RTL com morfemas implícitos `(ה)` visíveis
+ *    + SBLGNT/Nestle 1904 Grego LTR, domínios SDBH/Louw-Nida legíveis, referentes resolvidos
+ *    com cores, adjuntos circunstanciais reais, sinônimos gregos e busca por sentido).
+ * 2. Árvore Sintática Lowfat multicor por camada (`N1` a `N6`) com papéis em português.
+ * 3. Participantes & Papéis Semânticos com identificação por cor (`P1`, `P2`, `P3`…) e nomes reais
+ *    resolvidos no banco (sem IDs numéricos crus).
  * 4. Discurso & Crítica (Falantes/Citações aninhadas, Orações Condicionais do NT e SBLGNT × N1904).
  */
 
@@ -20,7 +22,11 @@ import {
   searchMaculaOccurrences,
   buildMaculaAiGroundingText
 } from '../formats/macula-service.js';
-import { translateSyntaxRolePt } from '../formats/macula-pt-labels.js';
+import {
+  translateSyntaxRolePt,
+  getSyntaxDepthColor,
+  SYNTAX_DEPTH_COLORS
+} from '../formats/macula-pt-labels.js';
 
 let activeMaculaPanelClose = null;
 
@@ -30,6 +36,16 @@ function escapeHtml(str) {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
+}
+
+function isRawNumericIdentifier(val) {
+  return /^[onON]?\d{7,18}$/.test(String(val || '').trim());
+}
+
+function extractFirstLnCode(lnRaw) {
+  const clean = String(lnRaw || '').trim();
+  if (!clean) return '';
+  return clean.split(/[\s,;|]+/)[0] || clean;
 }
 
 async function copyTextSafe(text) {
@@ -202,8 +218,8 @@ export function ensureMaculaPanelStyles() {
       line-height: 1.85;
       display: flex;
       flex-wrap: wrap;
-      gap: 6px 8px;
-      align-items: baseline;
+      gap: 7px 8px;
+      align-items: stretch;
     }
     .mac-orig-box.is-rtl {
       direction: rtl;
@@ -211,32 +227,65 @@ export function ensureMaculaPanelStyles() {
       font-size: 23px;
     }
     .mac-tok-chip {
+      position: relative;
       display: inline-flex;
       flex-direction: column;
       align-items: center;
-      padding: 4px 7px;
+      justify-content: center;
+      padding: 5px 8px 4px;
       border-radius: 8px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
+      border: 1.5px solid var(--border, rgba(31, 35, 40, 0.14));
       background: var(--bg-surface, #ffffff);
       color: var(--text-main, #1f2328);
       cursor: pointer;
       line-height: 1.25;
-      transition: border-color 0.12s ease, background 0.12s ease;
+      transition: border-color 0.12s ease, background 0.12s ease, opacity 0.12s ease, box-shadow 0.12s ease;
+    }
+    .mac-tok-chip.is-implicit {
+      border-style: dashed;
+      background: var(--bg-app, #f5f1e8);
+    }
+    .mac-tok-chip.is-implicit .mac-tok-surf {
+      opacity: 0.78;
+      font-weight: 600;
     }
     .mac-tok-chip.is-selected {
       border-color: var(--accent, #274c77);
       background: var(--accent-soft, rgba(39, 76, 119, 0.13));
-      box-shadow: 0 0 0 1px var(--accent, #274c77);
+      box-shadow: 0 0 0 1.5px var(--accent, #274c77);
+    }
+    .mac-tok-chip.has-part-color {
+      border-color: var(--p-border, var(--border));
+      background: var(--p-soft, var(--bg-surface));
     }
     .mac-tok-chip.is-part-hl {
-      border-color: #d97706;
-      background: rgba(217, 119, 6, 0.16);
+      border-color: var(--p-col, #d97706);
+      background: var(--p-soft, rgba(217, 119, 6, 0.18));
+      box-shadow: 0 0 0 2px var(--p-col, #d97706);
+    }
+    .mac-tok-chip.is-part-dim {
+      opacity: 0.42;
     }
     .mac-tok-chip.is-protasis {
       border-bottom: 3px solid #2563eb;
     }
     .mac-tok-chip.is-apodosis {
       border-bottom: 3px solid #059669;
+    }
+    .mac-tok-pbadge {
+      direction: ltr;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0 5px;
+      margin-bottom: 2px;
+      border-radius: 999px;
+      background: var(--p-col, #2563eb);
+      color: #ffffff;
+      font-size: 9.5px;
+      font-weight: 800;
+      line-height: 1.45;
+      letter-spacing: 0.02em;
     }
     .mac-tok-surf {
       font-size: 19px;
@@ -250,7 +299,7 @@ export function ensureMaculaPanelStyles() {
       font-size: 11px;
       font-weight: 600;
       color: var(--text-muted, #5a616a);
-      max-width: 110px;
+      max-width: 116px;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
@@ -293,7 +342,7 @@ export function ensureMaculaPanelStyles() {
       background: var(--bg-app, #f5f1e8);
       display: flex;
       flex-direction: column;
-      gap: 2px;
+      gap: 3px;
     }
     .mac-kv-k {
       font-size: 10.6px;
@@ -326,7 +375,7 @@ export function ensureMaculaPanelStyles() {
       cursor: pointer;
       display: inline-flex;
       align-items: center;
-      gap: 5px;
+      gap: 6px;
       white-space: nowrap;
     }
     .mac-btn--primary {
@@ -334,32 +383,125 @@ export function ensureMaculaPanelStyles() {
       border-color: var(--accent, #274c77);
       color: var(--accent-text, #ffffff);
     }
-    .mac-tree-node {
-      border-left: 2.5px solid var(--accent, #274c77);
-      padding: 4px 0 4px 10px;
-      margin: 4px 0 4px 6px;
+    .mac-part-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      min-height: 32px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      border: 1.5px solid var(--p-border, rgba(37, 99, 235, 0.55));
+      background: var(--p-soft, rgba(37, 99, 235, 0.12));
+      color: var(--text-main, #1f2328);
+      font-family: inherit;
+      font-size: 12.4px;
+      font-weight: 700;
+      cursor: pointer;
+      text-align: left;
     }
-    .mac-tree-node--clause {
-      border-left-color: #059669;
-      background: rgba(5, 150, 105, 0.05);
+    .mac-part-pill.is-active {
+      background: var(--p-col, #2563eb);
+      border-color: var(--p-col, #2563eb);
+      color: #ffffff;
+    }
+    .mac-part-pill.is-active .mac-part-tag {
+      background: rgba(255, 255, 255, 0.24);
+      color: #ffffff;
+    }
+    .mac-part-pill.is-active .mac-part-sub {
+      color: rgba(255, 255, 255, 0.9);
+    }
+    .mac-part-pill--inline {
+      min-height: 25px;
+      padding: 2px 8px;
+      font-size: 12px;
+    }
+    .mac-part-tag {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 1px 6px;
+      border-radius: 999px;
+      background: var(--p-col, #2563eb);
+      color: #ffffff;
+      font-size: 10.6px;
+      font-weight: 800;
+      flex-shrink: 0;
+    }
+    .mac-part-sub {
+      font-size: 11.4px;
+      font-weight: 600;
+      color: var(--text-muted, #5a616a);
+    }
+
+    /* Árvore Sintática Multicor por Camada */
+    .mac-tree-legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+      padding: 6px 9px;
+      border-radius: 8px;
+      background: var(--bg-app, #f5f1e8);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.1));
+      font-size: 11.2px;
+      font-weight: 700;
+      color: var(--text-muted, #5a616a);
+    }
+    .mac-tree-legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 1px 7px;
+      border-radius: 999px;
+      border: 1px solid var(--d-col, #2563eb);
+      background: var(--d-bg, rgba(37, 99, 235, 0.08));
+      color: var(--d-col, #2563eb);
+      font-size: 10.8px;
+      font-weight: 800;
+    }
+    .mac-tree-node {
+      border-left: 3.5px solid var(--d-col, #2563eb);
+      background: var(--d-bg, rgba(37, 99, 235, 0.05));
       border-radius: 0 8px 8px 0;
       padding: 6px 8px 6px 10px;
+      margin: 5px 0 5px 6px;
+    }
+    .mac-tree-node--clause {
+      box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.05);
     }
     .mac-tree-lbl {
-      font-size: 11.4px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      font-size: 11.3px;
       font-weight: 800;
       text-transform: uppercase;
-      color: var(--accent, #274c77);
-      margin-bottom: 3px;
+      color: var(--d-col, #2563eb);
+      margin-bottom: 4px;
+    }
+    .mac-tree-depth-tag {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0 5px;
+      border-radius: 4px;
+      background: var(--d-col, #2563eb);
+      color: #ffffff;
+      font-size: 9.8px;
+      font-weight: 800;
+      line-height: 1.5;
     }
     .mac-tree-leaf {
       display: inline-flex;
       align-items: baseline;
       gap: 5px;
       margin: 2px 6px 2px 0;
-      padding: 3px 7px;
+      padding: 3px 8px;
       border-radius: 6px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.12));
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
+      border-left: 2.5px solid var(--d-col, var(--accent, #274c77));
       background: var(--bg-surface, #ffffff);
       font-size: 13px;
     }
@@ -403,8 +545,6 @@ export function ensureMaculaPanelStyles() {
 
 /**
  * Gera os selos compactos MACULA para exibição no final de um versículo no Leitor Bíblico.
- * Só mostra selos de Falante / Condicional / Variante quando existirem no versículo
- * (evitando poluição visual em versículos sem marcadores especiais).
  */
 export function buildVerseMaculaBadgeHtml(
   verseNum,
@@ -467,13 +607,15 @@ export function buildVerseMaculaBadgeHtml(
 
 function renderLowfatNodeHtml(node, depth = 0) {
   if (!node || typeof node !== 'object') return '';
+  const pal = getSyntaxDepthColor(depth);
 
   if (node.k === 'w') {
+    const surf = String(node.s || '').trim() || '(impl.)';
     const rolePt = node.r ? translateSyntaxRolePt(node.r) : '';
     return `
-      <span class="mac-tree-leaf">
-        <strong>${escapeHtml(node.s || '')}</strong>
-        ${rolePt ? `<span style="font-size:10.5px;font-weight:800;color:var(--accent);">${escapeHtml(rolePt)}</span>` : ''}
+      <span class="mac-tree-leaf" style="--d-col:${escapeHtml(pal.color)};">
+        <strong>${escapeHtml(surf)}</strong>
+        ${rolePt ? `<span style="font-size:10.5px;font-weight:800;color:${escapeHtml(pal.color)};">${escapeHtml(rolePt)}</span>` : ''}
         ${node.g ? `<span style="font-size:11.5px;color:var(--text-muted);">"${escapeHtml(node.g)}"</span>` : ''}
       </span>
     `;
@@ -482,22 +624,31 @@ function renderLowfatNodeHtml(node, depth = 0) {
   const children = Array.isArray(node.ch) ? node.ch : [];
   if (!children.length) return '';
 
+  if (node.k === 'v') {
+    return `<div>${children.map((ch) => renderLowfatNodeHtml(ch, depth)).join('')}</div>`;
+  }
+
   const clsPt = node.c ? translateSyntaxRolePt(node.c) : '';
   const rolePt = node.r ? translateSyntaxRolePt(node.r) : '';
+  const uniqueLabels = [];
+  if (clsPt) uniqueLabels.push(clsPt);
+  if (rolePt && rolePt.toLowerCase() !== clsPt.toLowerCase()) {
+    uniqueLabels.push(rolePt);
+  }
+
   const isClause = String(node.c || '').toLowerCase() === 'cl'
     || String(node.c || '').toLowerCase() === 'clause'
     || String(node.ru || '').toLowerCase().includes('cl');
 
-  const labelText = [clsPt, rolePt].filter(Boolean).join(' • ') || (depth === 0 ? 'Período / Oração' : 'Sintagma');
+  const labelText = uniqueLabels.join(' • ') || (depth === 0 ? 'Período / Oração' : 'Sintagma');
   const innerHtml = children.map((ch) => renderLowfatNodeHtml(ch, depth + 1)).join('');
 
-  if (node.k === 'v') {
-    return `<div>${innerHtml}</div>`;
-  }
-
   return `
-    <div class="mac-tree-node${isClause ? ' mac-tree-node--clause' : ''}">
-      <div class="mac-tree-lbl">${escapeHtml(labelText)}${node.t ? ` <span style="opacity:0.7;">(${escapeHtml(node.t)})</span>` : ''}</div>
+    <div class="mac-tree-node${isClause ? ' mac-tree-node--clause' : ''}" style="--d-col:${escapeHtml(pal.color)};--d-bg:${escapeHtml(pal.bg)};">
+      <div class="mac-tree-lbl">
+        <span class="mac-tree-depth-tag">N${depth + 1}</span>
+        <span>${escapeHtml(labelText)}${node.t ? ` <span style="opacity:0.72;">(${escapeHtml(node.t)})</span>` : ''}</span>
+      </div>
       <div>${innerHtml}</div>
     </div>
   `;
@@ -623,7 +774,7 @@ export function openMaculaVersePanel({
     }
   }
 
-  function buildTokensRibbonHtml(tokens) {
+  function buildTokensRibbonHtml(tokens, { colorParticipants = false } = {}) {
     const protSet = new Set();
     const apodSet = new Set();
     if (bundle && Array.isArray(bundle.conditionals)) {
@@ -633,24 +784,46 @@ export function openMaculaVersePanel({
       }
     }
 
+    const activePartObj = highlightedParticipantRef && bundle && Array.isArray(bundle.participants)
+      ? bundle.participants.find((p) => p.refId === highlightedParticipantRef) || null
+      : null;
+
     return `
       <div class="mac-orig-box${bundle && bundle.isRtl ? ' is-rtl' : ''}">
         ${tokens.map((t, idx) => {
-          const isSel = idx === selectedTokenIdx;
-          const isPartHl = Boolean(
-            highlightedParticipantRef &&
-            (String(t.participantRef || '').includes(highlightedParticipantRef) ||
-              String(t.subjRef || '').includes(highlightedParticipantRef))
-          );
+          const isSel = !colorParticipants && idx === selectedTokenIdx;
+          const pKeys = Array.isArray(t.participantKeys) ? t.participantKeys : [];
+          const hasPart = colorParticipants && Boolean(t.participantColor);
+          const isPartHl = Boolean(highlightedParticipantRef && pKeys.includes(highlightedParticipantRef));
+          const isPartDim = Boolean(colorParticipants && highlightedParticipantRef && !isPartHl);
+
+          const effCol = isPartHl && activePartObj ? activePartObj.color : t.participantColor;
+          const effSoft = isPartHl && activePartObj ? activePartObj.softColor : t.participantSoft;
+          const effBorder = isPartHl && activePartObj ? activePartObj.borderColor : t.participantBorder;
+          const effBadge = isPartHl && activePartObj ? activePartObj.badgeTag : t.participantBadge;
+
+          const styleVars = (hasPart || isPartHl) && effCol
+            ? ` style="--p-col:${escapeHtml(effCol)};--p-soft:${escapeHtml(effSoft)};--p-border:${escapeHtml(effBorder)};"`
+            : '';
+
           const cls = [
             'mac-tok-chip',
+            t.isImplicit ? 'is-implicit' : '',
             isSel ? 'is-selected' : '',
+            hasPart ? 'has-part-color' : '',
             isPartHl ? 'is-part-hl' : '',
+            isPartDim ? 'is-part-dim' : '',
             protSet.has(t.id) ? 'is-protasis' : '',
             apodSet.has(t.id) ? 'is-apodosis' : ''
           ].filter(Boolean).join(' ');
+
+          const chipTitle = t.isImplicit
+            ? `Morfema implícito/assimilado (${t.lemma || t.surface})`
+            : (t.glossEn ? `${t.surface} — ${t.glossEn}` : t.surface);
+
           return `
-            <button type="button" class="${cls}" data-mac-tok-idx="${idx}">
+            <button type="button" class="${cls}"${styleVars} data-mac-tok-idx="${idx}" title="${escapeHtml(chipTitle)}">
+              ${(hasPart || isPartHl) && effBadge ? `<span class="mac-tok-pbadge">${escapeHtml(effBadge)}</span>` : ''}
               <span class="mac-tok-surf">${escapeHtml(t.surface)}</span>
               ${t.glossEn ? `<span class="mac-tok-gloss">${escapeHtml(t.glossEn)}</span>` : ''}
             </button>
@@ -666,6 +839,10 @@ export function openMaculaVersePanel({
       return '<div class="mac-card">Nenhum token encontrado para este versículo na edição selecionada.</div>';
     }
     const tok = tokens[selectedTokenIdx] || tokens[0];
+    const safeDomainVal = tok.domainPt
+      || tok.lnCode
+      || (tok.domainCode && !isRawNumericIdentifier(tok.domainCode) ? tok.domainCode : '')
+      || '—';
 
     const kvItems = [
       { k: 'Lema original', v: tok.lemma || '—' },
@@ -673,10 +850,14 @@ export function openMaculaVersePanel({
       { k: 'Código Strong', v: tok.strong || tok.strongExt || '—' },
       { k: 'Morfologia (PT-BR)', v: tok.morphPt || tok.morph || '—' },
       { k: 'Glosa base (EN)', v: tok.glossEn || '—' },
-      { k: tok.testament === 'NT' ? 'Domínio Louw-Nida' : 'Domínio SDBH', v: tok.domainPt || tok.lnCode || tok.domainCode || '—' }
+      { k: tok.testament === 'NT' ? 'Domínio Louw-Nida' : 'Domínio SDBH', v: safeDomainVal }
     ];
-    if (tok.senseId) {
-      kvItems.push({ k: tok.testament === 'NT' ? 'Sentido Clear' : 'Verbete SDBH', v: tok.senseNum ? `${tok.senseId} (sentido ${tok.senseNum})` : tok.senseId });
+
+    if (tok.senseLabelPt) {
+      kvItems.push({
+        k: tok.testament === 'NT' ? 'Sentido Clear' : 'Sentido SDBH',
+        v: tok.senseLabelPt
+      });
     }
     if (tok.adjunctPt) {
       kvItems.push({ k: 'Tipo de Adjunto (NT)', v: tok.adjunctPt });
@@ -684,9 +865,28 @@ export function openMaculaVersePanel({
     if (tok.ketivQere) {
       kvItems.push({ k: 'Ketiv / Qere (AT)', v: tok.ketivQere });
     }
-    if (tok.participantRef || tok.subjRef) {
-      kvItems.push({ k: 'Referente / Sujeito', v: [tok.participantRef, tok.subjRef].filter(Boolean).join(' • ') });
-    }
+
+    const resolvedRefsHtml = Array.isArray(tok.resolvedRefs) && tok.resolvedRefs.length
+      ? `
+        <div class="mac-kv" style="grid-column: 1 / -1;">
+          <span class="mac-kv-k">Referente / Sujeito</span>
+          <div class="mac-btn-row" style="margin-top:2px;">
+            ${tok.resolvedRefs.map((r) => `
+              <button type="button" class="mac-part-pill mac-part-pill--inline"
+                style="--p-col:${escapeHtml(r.color)};--p-soft:${escapeHtml(r.softColor)};--p-border:${escapeHtml(r.borderColor)};"
+                data-mac-open-part="${escapeHtml(r.refKey)}"
+                title="Abrir em Participantes & Ações e destacar este participante">
+                <span class="mac-part-tag">${escapeHtml(r.badgeTag)}</span>
+                <span>${escapeHtml(r.displayName)}</span>
+                ${r.originRefPt && !r.sameVerse ? `<span class="mac-part-sub">(${escapeHtml(r.originRefPt)})</span>` : ''}
+              </button>
+            `).join('')}
+          </div>
+        </div>
+      `
+      : '';
+
+    const firstLn = extractFirstLnCode(tok.lnCode);
 
     const synHtml = synonymState.lemma === tok.lemma && (synonymState.loading || synonymState.data)
       ? `
@@ -728,13 +928,16 @@ export function openMaculaVersePanel({
       : '';
 
     return `
-      ${buildTokensRibbonHtml(tokens)}
-      ${bundle.conditionals.length ? '<div style="font-size:11.5px;color:var(--text-muted);">Sublinhado azul = Prótase ("se...") • Sublinhado verde = Apódose ("então..."). Toque em qualquer palavra acima.</div>' : '<div style="font-size:11.5px;color:var(--text-muted);">Toque em qualquer palavra/morfema acima para inspecionar gramática, sentido e ocorrências.</div>'}
+      ${buildTokensRibbonHtml(tokens, { colorParticipants: false })}
+      ${bundle.conditionals.length
+        ? '<div style="font-size:11.5px;color:var(--text-muted);">Sublinhado azul = Prótase ("se...") • Sublinhado verde = Apódose ("então..."). Toque em qualquer palavra acima.</div>'
+        : '<div style="font-size:11.5px;color:var(--text-muted);">Toque em qualquer palavra/morfema acima para inspecionar gramática, sentido e ocorrências. Morfemas entre parênteses como <strong>(ה)</strong> são implícitos/assimilados no texto hebraico.</div>'}
 
       <section class="mac-card mac-card--accent">
         <div class="mac-card-head">
           <div>
             <span class="mac-card-title" style="font-size:18px;">${escapeHtml(tok.surface)}</span>
+            ${tok.isImplicit ? '<div style="font-size:11.6px;color:var(--text-muted);font-weight:700;">Morfema implícito (assimilado na preposição/vogal do texto hebraico)</div>' : ''}
             ${tok.binyanSummary ? `<div style="font-size:12px;color:var(--accent);font-weight:700;">${escapeHtml(tok.stemOrTensePt)}: ${escapeHtml(tok.binyanSummary)}</div>` : ''}
           </div>
           <span style="font-size:11.5px;color:var(--text-muted);font-weight:700;">Token ${selectedTokenIdx + 1}/${tokens.length}</span>
@@ -747,13 +950,14 @@ export function openMaculaVersePanel({
               <span class="mac-kv-v">${escapeHtml(kv.v)}</span>
             </div>
           `).join('')}
+          ${resolvedRefsHtml}
         </div>
 
         <div class="mac-btn-row">
           ${tok.strong && typeof onLookupDictionary === 'function' ? `<button type="button" class="mac-btn mac-btn--primary" data-mac-dict="${escapeHtml(tok.strong)}" data-mac-dict-hint="strong">Dicionário (${escapeHtml(tok.strong)})</button>` : ''}
-          ${tok.lnCode && typeof onLookupDictionary === 'function' ? `<button type="button" class="mac-btn" data-mac-dict="${escapeHtml(tok.lnCode)}" data-mac-dict-hint="louw">Louw-Nida (${escapeHtml(tok.lnCode)})</button>` : ''}
+          ${firstLn && typeof onLookupDictionary === 'function' ? `<button type="button" class="mac-btn" data-mac-dict="${escapeHtml(firstLn)}" data-mac-dict-hint="louw">Louw-Nida (${escapeHtml(firstLn)})</button>` : ''}
           ${tok.senseId ? `<button type="button" class="mac-btn" id="mac-btn-occ-sense">Outras passagens (mesmo sentido)</button>` : ''}
-          ${tok.lnCode ? `<button type="button" class="mac-btn" id="mac-btn-occ-ln">Ocorrências LN ${escapeHtml(tok.lnCode)}</button>` : ''}
+          ${tok.lnCode ? `<button type="button" class="mac-btn" id="mac-btn-occ-ln">Ocorrências LN ${escapeHtml(firstLn)}</button>` : ''}
           ${tok.strong ? `<button type="button" class="mac-btn" id="mac-btn-occ-strong">Ocorrências ${escapeHtml(tok.strong)}</button>` : ''}
           ${tok.testament === 'NT' && tok.lemma ? `<button type="button" class="mac-btn" id="mac-btn-synonyms">Sinônimos Gregos</button>` : ''}
         </div>
@@ -775,6 +979,17 @@ export function openMaculaVersePanel({
         </div>
       `;
     }
+
+    const depthMax = Math.max(1, Math.min(SYNTAX_DEPTH_COLORS.length, Number(bundle.syntaxTree.clauseDepth) || 4));
+    const legendHtml = `
+      <div class="mac-tree-legend">
+        <span>Camadas:</span>
+        ${SYNTAX_DEPTH_COLORS.slice(0, Math.max(4, depthMax)).map((c, idx) => `
+          <span class="mac-tree-legend-item" style="--d-col:${escapeHtml(c.color)};--d-bg:${escapeHtml(c.bg)};">N${idx + 1}</span>
+        `).join('')}
+      </div>
+    `;
+
     return `
       <div class="mac-card">
         <div class="mac-card-head">
@@ -783,6 +998,7 @@ export function openMaculaVersePanel({
             ${bundle.syntaxTree.clauseCount} oração(ões) • profundidade ${bundle.syntaxTree.clauseDepth}
           </span>
         </div>
+        ${legendHtml}
         <div style="overflow-x:auto;">
           ${renderLowfatNodeHtml(bundle.syntaxTree.root, 0)}
         </div>
@@ -796,23 +1012,33 @@ export function openMaculaVersePanel({
     const frames = (bundle && bundle.frameRelations) || [];
 
     return `
-      ${tokens.length ? buildTokensRibbonHtml(tokens) : ''}
+      ${tokens.length ? buildTokensRibbonHtml(tokens, { colorParticipants: true }) : ''}
 
       <section class="mac-card">
         <div class="mac-card-head">
           <span class="mac-card-title">Rastreador de Participantes ("Quem é 'ele' no versículo?")</span>
-          ${highlightedParticipantRef ? '<button type="button" class="mac-btn" id="mac-clear-part">Limpar destaque</button>' : ''}
+          ${highlightedParticipantRef ? '<button type="button" class="mac-btn" id="mac-clear-part">Mostrar todos</button>' : ''}
         </div>
         ${parts.length
-          ? `<div class="mac-btn-row">${parts.map((p) => {
+          ? `
+            <div style="font-size:11.8px;color:var(--text-muted);">
+              Cada cor (<strong>P1, P2, P3…</strong>) identifica um participante distinto no texto acima. Toque em um chip para destacar somente as palavras ligadas a ele.
+            </div>
+            <div class="mac-btn-row">${parts.map((p) => {
               const isAct = highlightedParticipantRef === p.refId;
+              const originNote = p.originRefPt && !p.sameVerse ? ` • ${p.originRefPt}` : '';
+              const occNote = p.tokenIds.length > 0 ? ` • ${p.tokenIds.length}×` : '';
               return `
-                <button type="button" class="mac-btn${isAct ? ' mac-btn--primary' : ''}" data-mac-part-ref="${escapeHtml(p.refId)}">
-                  <span>${escapeHtml(p.refId)}</span>
-                  <span style="opacity:0.8;">(${p.tokenIds.length}×${p.glosses.length ? `: ${escapeHtml(p.glosses.slice(0, 2).join(', '))}` : ''})</span>
+                <button type="button" class="mac-part-pill${isAct ? ' is-active' : ''}"
+                  style="--p-col:${escapeHtml(p.color)};--p-soft:${escapeHtml(p.softColor)};--p-border:${escapeHtml(p.borderColor)};"
+                  data-mac-part-ref="${escapeHtml(p.refId)}">
+                  <span class="mac-part-tag">${escapeHtml(p.badgeTag)}</span>
+                  <span>${escapeHtml(p.displayName)}</span>
+                  <span class="mac-part-sub">${escapeHtml(`${occNote}${originNote}`.replace(/^\s*•\s*/, ''))}</span>
                 </button>
               `;
-            }).join('')}</div>`
+            }).join('')}</div>
+          `
           : '<div style="color:var(--text-muted);">Nenhuma cadeia de correferência registrada neste versículo.</div>'}
       </section>
 
@@ -820,16 +1046,33 @@ export function openMaculaVersePanel({
         <div class="mac-card-title">Papéis Semânticos ("Quem faz o quê a quem")</div>
         ${frames.length
           ? frames.map((rel) => `
-              <div style="padding:9px 11px;border-radius:8px;border:1px solid var(--border);background:var(--bg-app);display:flex;flex-direction:column;gap:5px;">
+              <div style="padding:10px 11px;border-radius:8px;border:1px solid var(--border);background:var(--bg-app);display:flex;flex-direction:column;gap:6px;">
                 <div><strong>${escapeHtml(rel.predicateSurface)}</strong>${rel.predicateGlossEn ? ` — "${escapeHtml(rel.predicateGlossEn)}"` : ''} <span style="font-size:11.8px;color:var(--text-muted);">(${escapeHtml(rel.predicateMorphPt || rel.predicateLemma)})</span></div>
-                <div style="display:flex;flex-direction:column;gap:3px;padding-left:8px;">
-                  ${rel.arguments.map((a) => `
-                    <div>&bull; <strong>${escapeHtml(a.rolePt)}:</strong> ${escapeHtml(a.targetSurface || a.targetRef)}${a.targetGlossEn ? ` <span style="color:var(--text-muted);">("${escapeHtml(a.targetGlossEn)}")</span>` : ''}</div>
-                  `).join('')}
+                <div style="display:flex;flex-direction:column;gap:5px;padding-left:6px;">
+                  ${rel.arguments.map((a) => {
+                    const targets = Array.isArray(a.targets) ? a.targets : [];
+                    const targetsHtml = targets.length
+                      ? targets.map((tg) => `
+                          <button type="button" class="mac-part-pill mac-part-pill--inline${highlightedParticipantRef === tg.refKey ? ' is-active' : ''}"
+                            style="--p-col:${escapeHtml(tg.color)};--p-soft:${escapeHtml(tg.softColor)};--p-border:${escapeHtml(tg.borderColor)};"
+                            data-mac-part-ref="${escapeHtml(tg.refKey)}">
+                            ${tg.badgeTag ? `<span class="mac-part-tag">${escapeHtml(tg.badgeTag)}</span>` : ''}
+                            <span>${escapeHtml(tg.displayName)}</span>
+                            ${tg.originRefPt && !tg.sameVerse ? `<span class="mac-part-sub">(${escapeHtml(tg.originRefPt)})</span>` : ''}
+                          </button>
+                        `).join(' ')
+                      : `<span>${escapeHtml(a.targetSurface || a.targetRef)}</span>`;
+                    return `
+                      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                        <strong style="font-size:12.4px;">&bull; ${escapeHtml(a.rolePt)}:</strong>
+                        ${targetsHtml}
+                      </div>
+                    `;
+                  }).join('')}
                 </div>
               </div>
             `).join('')
-          : '<div style="color:var(--text-muted);">Nenhum quadro semântico (`frame`) anotado neste versículo.</div>'}
+          : '<div style="color:var(--text-muted);">Nenhum quadro semântico anotado neste versículo.</div>'}
       </section>
     `;
   }
@@ -839,6 +1082,7 @@ export function openMaculaVersePanel({
     const conds = (bundle && bundle.conditionals) || [];
     const nonConds = (bundle && bundle.nonConditionals) || [];
     const diff = bundle && bundle.editionDiff;
+    const totalSpeakersInDb = Number((dbStatus && dbStatus.speakersCount) || 0);
 
     return `
       <section class="mac-card">
@@ -850,10 +1094,14 @@ export function openMaculaVersePanel({
                   <strong style="color:${escapeHtml(s.speakerColor)};">Nível ${s.nestingLevel}: ${escapeHtml(s.speakerLabelPt)}</strong>
                   <span style="font-size:11.5px;color:var(--text-muted);font-weight:700;">${escapeHtml(s.speakerKindLabelPt)}${s.deliveryType ? ` • ${escapeHtml(s.deliveryType)}` : ''}</span>
                 </div>
-                ${s.speakerLabel && s.speakerLabel !== s.speakerLabelPt ? `<div style="font-size:11.8px;color:var(--text-muted);">Identificador original: ${escapeHtml(s.speakerLabel)}</div>` : ''}
+                ${s.speakerLabel && s.speakerLabel !== s.speakerLabelPt && !isRawNumericIdentifier(s.speakerLabel)
+                  ? `<div style="font-size:11.8px;color:var(--text-muted);">Identificador original: ${escapeHtml(s.speakerLabel)}</div>`
+                  : ''}
               </div>
             `).join('')
-          : '<div style="color:var(--text-muted);">Trecho de narração direta (nenhuma citação direta registrada para este versículo).</div>'}
+          : (totalSpeakersInDb === 0
+              ? '<div style="color:#b45309;font-size:12.6px;"><strong>Tabela de falantes vazia neste arquivo <code>macula_bible.db</code>.</strong> Execute novamente o workflow <em>Compilar Banco MACULA</em> no GitHub Actions (já corrigido) e substitua o banco para exibir todos os falantes do AT e do NT.</div>'
+              : '<div style="color:var(--text-muted);">Trecho de narração direta (nenhuma citação direta registrada para este versículo).</div>')}
       </section>
 
       ${isNT ? `
@@ -1011,8 +1259,29 @@ export function openMaculaVersePanel({
 
     backdrop.querySelectorAll('[data-mac-tok-idx]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        selectedTokenIdx = Number(btn.getAttribute('data-mac-tok-idx')) || 0;
+        const idx = Number(btn.getAttribute('data-mac-tok-idx')) || 0;
+        if (activeTab === 'participants') {
+          const clickedTok = bundle && bundle.tokens ? bundle.tokens[idx] : null;
+          const pKey = clickedTok && Array.isArray(clickedTok.participantKeys) && clickedTok.participantKeys[0]
+            ? clickedTok.participantKeys[0]
+            : '';
+          if (pKey) {
+            highlightedParticipantRef = highlightedParticipantRef === pKey ? '' : pKey;
+            render();
+            return;
+          }
+        }
+        selectedTokenIdx = idx;
         occState = { label: '', loading: false, items: null };
+        render();
+      });
+    });
+
+    backdrop.querySelectorAll('[data-mac-open-part]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const refKey = btn.getAttribute('data-mac-open-part') || '';
+        activeTab = 'participants';
+        highlightedParticipantRef = refKey;
         render();
       });
     });
@@ -1030,12 +1299,16 @@ export function openMaculaVersePanel({
     const curTok = bundle && bundle.tokens ? bundle.tokens[selectedTokenIdx] : null;
     backdrop.querySelector('#mac-btn-occ-sense')?.addEventListener('click', () => {
       if (curTok && curTok.senseId) {
-        loadOccurrencesFor({ senseId: curTok.senseId, testament: curTok.testament }, `Sentido ${curTok.senseId}`);
+        loadOccurrencesFor(
+          { senseId: curTok.senseId, testament: curTok.testament },
+          curTok.senseLabelPt || 'Mesmo sentido'
+        );
       }
     });
     backdrop.querySelector('#mac-btn-occ-ln')?.addEventListener('click', () => {
       if (curTok && curTok.lnCode) {
-        loadOccurrencesFor({ lnCode: curTok.lnCode, testament: 'NT' }, `Louw-Nida ${curTok.lnCode}`);
+        const firstLn = extractFirstLnCode(curTok.lnCode);
+        loadOccurrencesFor({ lnCode: curTok.lnCode, testament: 'NT' }, `Louw-Nida ${firstLn}`);
       }
     });
     backdrop.querySelector('#mac-btn-occ-strong')?.addEventListener('click', () => {
