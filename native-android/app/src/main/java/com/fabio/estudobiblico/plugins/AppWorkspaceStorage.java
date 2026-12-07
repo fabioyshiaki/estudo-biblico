@@ -9,13 +9,14 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
 
 /**
  * Gerenciador da pasta pública de trabalho do aplicativo no armazenamento interno do Android
  * (/storage/emulated/0/EstudoBiblico — mesmo nível de Documents e Download).
  * - Cria automaticamente a pasta de entrada `Download/` e todas as subpastas de destino
- *   para Backups, Bancos de Dados, Módulos, Dados Brutos (Clear-Bible) e Exportações.
+ *   para Backups, Bancos de Dados (isolados por autor/projeto), Módulos, Dados Brutos e Exportações.
  * - Fornece o catálogo de pastas de destino exibido no popup quando algum arquivo em
  *   `EstudoBiblico/Download` não é reconhecido automaticamente.
  * - Detecta os arquivos do ecossistema Clear-Bible e localiza `macula_bible.db`.
@@ -35,7 +36,15 @@ public final class AppWorkspaceStorage {
         addFolder("backupsSettings", "Backups/Configuracoes", "Backups → Configurações");
 
         addFolder("databases", "Bancos", "Bancos de Dados (Geral)");
-        addFolder("maculaDbDir", "Bancos/MACULA", "Bancos → MACULA (AT + NT)");
+        addFolder("maculaDbDir", "Bancos/MACULA", "Bancos → Texto Original (Clear-Bible)");
+        addFolder("centerBlcDbDir", "Bancos/CenterBLC", "Bancos → CenterBLC (Septuaginta / N1904)");
+        addFolder("stepBibleDbDir", "Bancos/STEPBible", "Bancos → STEPBible (Tyndale House)");
+        addFolder("etcbcDbDir", "Bancos/ETCBC", "Bancos → ETCBC (BHSA / Peshitta)");
+        addFolder("bibCritDbDir", "Bancos/BibCrit", "Bancos → BibCrit (Crítica Textual)");
+        addFolder("openTextDbDir", "Bancos/OpenText", "Bancos → OpenText.org (SFL NT)");
+        addFolder("openScripturesDbDir", "Bancos/OpenScriptures", "Bancos → Open Scriptures (BDB Raízes)");
+        addFolder("chJensenDbDir", "Bancos/CHJensen", "Bancos → C. H. Jensen (Papéis Semânticos)");
+        addFolder("nuBereaDbDir", "Bancos/NuBerea", "Bancos → NuBerea (Datasets Tabulares)");
         addFolder("peopleDbDir", "Bancos/Pessoas", "Bancos → Pessoas / Genealogia");
         addFolder("indicesDbDir", "Bancos/Indices", "Bancos → Índices Auxiliares");
 
@@ -94,6 +103,53 @@ public final class AppWorkspaceStorage {
         return key != null && SUBFOLDERS.containsKey(key) && !"downloadInbox".equals(key);
     }
 
+    public static boolean isExternalDbDestinationKey(String key) {
+        return "centerBlcDbDir".equals(key)
+                || "stepBibleDbDir".equals(key)
+                || "etcbcDbDir".equals(key)
+                || "bibCritDbDir".equals(key)
+                || "openTextDbDir".equals(key)
+                || "openScripturesDbDir".equals(key)
+                || "chJensenDbDir".equals(key)
+                || "nuBereaDbDir".equals(key);
+    }
+
+    /**
+     * Determina a subpasta isolada de autor dentro de `EstudoBiblico/Bancos/` a partir do
+     * `project_id` gravado em `source_meta` (ou do nome do arquivo como fallback).
+     */
+    public static String resolveExternalDbDestinationKey(String projectId, String fileName) {
+        String pid = projectId != null ? projectId.trim().toLowerCase(Locale.ROOT) : "";
+        String fname = fileName != null ? fileName.trim().toLowerCase(Locale.ROOT) : "";
+        String combined = pid + " " + fname;
+
+        if (pid.startsWith("centerblc") || combined.contains("centerblc")) {
+            return "centerBlcDbDir";
+        }
+        if (pid.startsWith("stepbible") || combined.contains("stepbible")) {
+            return "stepBibleDbDir";
+        }
+        if (pid.startsWith("etcbc") || combined.contains("etcbc") || combined.contains("bhsa") || combined.contains("peshitta")) {
+            return "etcbcDbDir";
+        }
+        if (pid.startsWith("bibcrit") || combined.contains("bibcrit")) {
+            return "bibCritDbDir";
+        }
+        if (pid.startsWith("opentext") || combined.contains("opentext")) {
+            return "openTextDbDir";
+        }
+        if (pid.startsWith("openscriptures") || pid.contains("hebrew_lexicon") || combined.contains("hebrew_lexicon")) {
+            return "openScripturesDbDir";
+        }
+        if (pid.startsWith("chjensen") || pid.contains("semantic_roles") || combined.contains("semantic_roles")) {
+            return "chJensenDbDir";
+        }
+        if (pid.startsWith("nuberea") || combined.contains("nuberea")) {
+            return "nuBereaDbDir";
+        }
+        return "databases";
+    }
+
     public static File getDefaultMaculaDbFile() {
         return new File(getSubfolder("maculaDbDir"), "macula_bible.db");
     }
@@ -129,6 +185,14 @@ public final class AppWorkspaceStorage {
                 "modulesMaps",
                 "modulesExegesis",
                 "maculaDbDir",
+                "centerBlcDbDir",
+                "stepBibleDbDir",
+                "etcbcDbDir",
+                "bibCritDbDir",
+                "openTextDbDir",
+                "openScripturesDbDir",
+                "chJensenDbDir",
+                "nuBereaDbDir",
                 "peopleDbDir",
                 "indicesDbDir",
                 "backups",
@@ -566,15 +630,21 @@ public final class AppWorkspaceStorage {
                 + "Esta pasta fica na raiz do armazenamento interno (no mesmo nivel de Documents e Download)\n"
                 + "para que voce possa acessar, organizar e fazer backup dos seus arquivos facilmente.\n\n"
                 + "CAIXA DE ENTRADA AUTOMATICA:\n"
-                + "- Download/                    : solte aqui pastas extraidas do GitHub (macula-hebrew-main,\n"
-                + "                                 macula-greek-main, nt-conditionals-main, speaker-quotations-main),\n"
-                + "                                 modulos, bancos SQLite, PDFs, EPUBs, mapas ou backups.\n"
-                + "                                 O aplicativo move cada item para a pasta correta, apaga sobras\n"
-                + "                                 desnecessarias dos repositorios GitHub e abre um popup para\n"
-                + "                                 qualquer arquivo nao reconhecido.\n\n"
+                + "- Download/                    : solte aqui bancos SQLite compilados (macula_bible.db,\n"
+                + "                                 centerblc_lxx.db, stepbible_data.db, etc.), modulos,\n"
+                + "                                 PDFs, EPUBs, mapas ou backups. O aplicativo move cada\n"
+                + "                                 item automaticamente para a pasta correta por autor.\n\n"
                 + "PASTAS DE DESTINO:\n"
                 + "- Backups/                     : backups de notas, marcacoes e configuracoes.\n"
-                + "- Bancos/MACULA/               : banco SQLite unificado macula_bible.db (AT + NT + Condicionais + Falantes).\n"
+                + "- Bancos/MACULA/               : base Clear-Bible (macula_bible.db).\n"
+                + "- Bancos/CenterBLC/            : bases CenterBLC (centerblc_lxx.db, centerblc_n1904.db).\n"
+                + "- Bancos/STEPBible/            : base Tyndale House (stepbible_data.db).\n"
+                + "- Bancos/ETCBC/                : bases ETCBC (etcbc_bhsa.db, etcbc_peshitta.db).\n"
+                + "- Bancos/BibCrit/              : base BibCrit (bibcrit.db).\n"
+                + "- Bancos/OpenText/             : base OpenText.org (opentext_nt.db).\n"
+                + "- Bancos/OpenScriptures/       : base Open Scriptures (hebrew_lexicon.db).\n"
+                + "- Bancos/CHJensen/             : base C. H. Jensen (semantic_roles_bh.db).\n"
+                + "- Bancos/NuBerea/              : bases NuBerea (nuberea_lxx.db, nuberea_unified_grammar.db).\n"
                 + "- Bancos/Pessoas/              : banco de genealogia/pessoas (peopleData.mybible).\n"
                 + "- Bancos/Indices/              : bancos auxiliares e indices locais.\n"
                 + "- Modulos/Biblias/             : modulos biblicos (.bbl.mybible, .ont, .nt, .ot, .bblx).\n"
