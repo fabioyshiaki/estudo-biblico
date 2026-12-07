@@ -20,14 +20,19 @@ import java.util.Locale;
 import java.util.Set;
 
 /**
- * Organizador automático da pasta pública EstudoBiblico/Download (v2 — Autolimpeza + Lote Nativo).
+ * Organizador automático da pasta pública EstudoBiblico/Download (v3 — Bancos por Autor + Lote Nativo).
  * - Fase 1 (profundidade decrescente): reconhece pastas dos 4 repositórios Clear-Bible
- *   (`macula-hebrew*`, `macula-greek*`, `nt-conditionals*`, `speaker-quotations*`), inclusive
- *   extrações aninhadas (`pasta-main/pasta-main/`) e restos parciais; extrai arquivos úteis
- *   e apaga todo o restante desnecessário (`mappings/`, `.xsl`, `nodes/`, `tei/`, etc.).
+ *   (`macula-hebrew*`, `macula-greek*`, `nt-conditionals*`, `speaker-quotations*`), extrai
+ *   arquivos úteis e apaga sobras desnecessárias.
  * - Fase 2: remove artefatos de build/verificação (`.sha256`, `.md5`, `.xsl`, `LICENSE`, etc.)
- *   e classifica automaticamente módulos MySword, theWord, e-Sword, MyBible (.SQLite3 via
- *   `sqlite_master`), PDFs/EPUBs, mapas, backups e arquivos Clear-Bible soltos.
+ *   e classifica automaticamente:
+ *   • Bancos linguísticos independentes com tabela `source_meta` (`centerblc_lxx.db`,
+ *     `stepbible_data.db`, `etcbc_bhsa.db`, `etcbc_peshitta.db`, `bibcrit.db`, `opentext_nt.db`,
+ *     `hebrew_lexicon.db`, `semantic_roles_bh.db`, `centerblc_n1904.db`, `nuberea_*.db`),
+ *     roteando cada arquivo para `EstudoBiblico/Bancos/<Autor>/` sem misturar projetos.
+ *   • Banco `macula_bible.db` (Clear-Bible) e banco de Pessoas/Genealogia.
+ *   • Módulos MySword, theWord, e-Sword, MyBible (.SQLite3 via `sqlite_master`), PDFs/EPUBs,
+ *     mapas, backups e arquivos Clear-Bible soltos.
  * - Fase 3: devolve somente o que realmente não foi reconhecido para classificação em lote
  *   pela IA Gemini ou decisão em massa via `applyBatchActions()`.
  */
@@ -49,6 +54,7 @@ public final class DownloadInboxOrganizer {
         int deletedRepoFilesCount = 0;
         int unrecognizedCount = 0;
         boolean touchedModules = false;
+        boolean externalDbsUpdated = false;
         String movedPeoplePath = "";
         String movedMaculaPath = "";
 
@@ -68,6 +74,8 @@ public final class DownloadInboxOrganizer {
                 movedPeoplePath = toPath;
             } else if ("maculaDbDir".equals(destKey) && toPath != null && !toPath.isEmpty()) {
                 movedMaculaPath = toPath;
+            } else if (AppWorkspaceStorage.isExternalDbDestinationKey(destKey) || "databases".equals(destKey)) {
+                externalDbsUpdated = true;
             }
 
             if (moved.length() < MAX_MOVED_ITEMS_IN_PAYLOAD) {
@@ -117,8 +125,6 @@ public final class DownloadInboxOrganizer {
         }
 
         // Fase 1: localizar e limpar pastas dos 4 repositórios Clear-Bible (da mais interna para a mais externa)
-        // A ordem de profundidade decrescente garante extrair primeiro de `pasta-main/pasta-main/`
-        // antes de remover a pasta externa.
         List<File> allDirs = new ArrayList<>();
         collectDirectories(inboxDir, 0, 6, allDirs);
         allDirs.sort((a, b) -> Integer.compare(pathDepth(b), pathDepth(a)));
@@ -165,6 +171,7 @@ public final class DownloadInboxOrganizer {
         ret.put("unrecognized", acc.unrecognized);
         ret.put("destinations", AppWorkspaceStorage.getDestinationChoices());
         ret.put("touchedModules", acc.touchedModules);
+        ret.put("externalDbsUpdated", acc.externalDbsUpdated);
         ret.put("movedPeoplePath", acc.movedPeoplePath);
         ret.put("movedMaculaPath", acc.movedMaculaPath);
         return ret;
@@ -193,7 +200,8 @@ public final class DownloadInboxOrganizer {
         }
 
         boolean shouldOverwrite = "maculaDbDir".equals(destinationKey)
-                || destinationKey.startsWith("clear");
+                || destinationKey.startsWith("clear")
+                || AppWorkspaceStorage.isExternalDbDestinationKey(destinationKey);
         File finalDest = moveFileSafe(src, new File(destDir, src.getName()), shouldOverwrite);
         pruneEmptyDirectories(AppWorkspaceStorage.getDownloadInboxDir(), false);
 
@@ -204,6 +212,7 @@ public final class DownloadInboxOrganizer {
         ret.put("toPath", finalDest.getAbsolutePath());
         ret.put("destinationKey", destinationKey);
         ret.put("destinationLabel", AppWorkspaceStorage.getFolderLabel(destinationKey));
+        ret.put("externalDbsUpdated", AppWorkspaceStorage.isExternalDbDestinationKey(destinationKey));
         return ret;
     }
 
@@ -246,6 +255,7 @@ public final class DownloadInboxOrganizer {
         int skippedCount = 0;
         int failedCount = 0;
         boolean touchedModules = false;
+        boolean externalDbsUpdated = false;
         String movedPeoplePath = "";
         String movedMaculaPath = "";
 
@@ -301,7 +311,8 @@ public final class DownloadInboxOrganizer {
                             destDir.mkdirs();
                         }
                         boolean shouldOverwrite = "maculaDbDir".equals(destKey)
-                                || destKey.startsWith("clear");
+                                || destKey.startsWith("clear")
+                                || AppWorkspaceStorage.isExternalDbDestinationKey(destKey);
                         File finalDest = moveFileSafe(src, new File(destDir, src.getName()), shouldOverwrite);
                         movedCount++;
 
@@ -313,6 +324,8 @@ public final class DownloadInboxOrganizer {
                             movedPeoplePath = finalDest.getAbsolutePath();
                         } else if ("maculaDbDir".equals(destKey)) {
                             movedMaculaPath = finalDest.getAbsolutePath();
+                        } else if (AppWorkspaceStorage.isExternalDbDestinationKey(destKey) || "databases".equals(destKey)) {
+                            externalDbsUpdated = true;
                         }
 
                         if (movedSummary.length() < MAX_MOVED_ITEMS_IN_PAYLOAD) {
@@ -346,6 +359,7 @@ public final class DownloadInboxOrganizer {
         ret.put("moved", movedSummary);
         ret.put("errors", errors);
         ret.put("touchedModules", touchedModules);
+        ret.put("externalDbsUpdated", externalDbsUpdated);
         ret.put("movedPeoplePath", movedPeoplePath);
         ret.put("movedMaculaPath", movedMaculaPath);
         return ret;
@@ -372,7 +386,6 @@ public final class DownloadInboxOrganizer {
             return "speaker-quotations";
         }
 
-        // Reconhece também restos parciais / subpastas duplicadas de repositórios Clear-Bible
         String low = dir.getName().toLowerCase(Locale.ROOT);
         if (low.startsWith("macula-hebrew")
                 || new File(dir, "WLC/nodes").isDirectory()
@@ -390,7 +403,7 @@ public final class DownloadInboxOrganizer {
         }
         if (low.startsWith("nt-conditionals")
                 || new File(dir, "data/na27").isDirectory()
-                || new File(dir, "data/json").isDirectory() && low.contains("conditional")) {
+                || (new File(dir, "data/json").isDirectory() && low.contains("conditional"))) {
             return "nt-conditionals";
         }
         if (low.startsWith("speaker-quotations")
@@ -427,8 +440,6 @@ public final class DownloadInboxOrganizer {
         }
 
         acc.recordRepo(repoId);
-        // Apaga sempre todo o restante desnecessário do repositório extraído dentro de Download/
-        // (mappings, nodes, tei, scripts, xsl, etc.), mesmo que os TSVs já tenham sido movidos antes.
         acc.deletedRepoFilesCount += deleteRecursivelyCountFiles(repoDir);
     }
 
@@ -479,7 +490,6 @@ public final class DownloadInboxOrganizer {
     private static boolean isAutoDeletableBuildOrRepoJunk(File inboxDir, File file) {
         String low = file.getName().toLowerCase(Locale.ROOT);
 
-        // Somas de verificação de artefatos do GitHub Actions (ex.: macula_bible.db.sha256)
         if (low.endsWith(".sha256")
                 || low.endsWith(".sha512")
                 || low.endsWith(".sha1")
@@ -489,7 +499,6 @@ public final class DownloadInboxOrganizer {
             return true;
         }
 
-        // Transformações XSLT / esquemas XML / sobras conhecidas de mapeamento Clear-Bible
         if (low.endsWith(".xsl")
                 || low.endsWith(".xslt")
                 || low.endsWith(".rng")
@@ -505,7 +514,6 @@ public final class DownloadInboxOrganizer {
             return true;
         }
 
-        // Qualquer arquivo solto dentro de pastas residuais com nomes conhecidos de build Clear-Bible
         String relLow = buildRelativePath(inboxDir, file).toLowerCase(Locale.ROOT).replace('\\', '/');
         if (relLow.contains("/mappings/")
                 || relLow.contains("/.github/")
@@ -703,6 +711,8 @@ public final class DownloadInboxOrganizer {
         if (sqlPool == null) return false;
         String path = file.getAbsolutePath();
         Set<String> tables = new HashSet<>();
+        String extProjectId = "";
+        String extDisplayName = "";
 
         try {
             JSArray rows = sqlPool.query(
@@ -717,6 +727,25 @@ public final class DownloadInboxOrganizer {
                     if (!t.isEmpty()) tables.add(t);
                 }
             }
+
+            if (tables.contains("source_meta")) {
+                JSArray metaRows = sqlPool.query(
+                        path,
+                        "SELECT key, value FROM source_meta WHERE key IN ('project_id', 'display_name')",
+                        null
+                );
+                for (int i = 0; i < metaRows.length(); i++) {
+                    JSONObject m = metaRows.optJSONObject(i);
+                    if (m == null) continue;
+                    String k = m.optString("key", "").trim();
+                    String v = m.optString("value", "").trim();
+                    if ("project_id".equals(k)) {
+                        extProjectId = v;
+                    } else if ("display_name".equals(k)) {
+                        extDisplayName = v;
+                    }
+                }
+            }
         } catch (Exception ignored) {
             return false;
         } finally {
@@ -725,23 +754,33 @@ public final class DownloadInboxOrganizer {
 
         if (tables.isEmpty()) return false;
 
-        // Banco unificado MACULA (AT + NT + Condicionais + Falantes)
+        // 1. Bancos linguísticos independentes por autor (CenterBLC, STEPBible, ETCBC, BibCrit, OpenText, OpenScriptures, CHJensen, NuBerea)
+        if (!extProjectId.isEmpty()) {
+            String extDestKey = AppWorkspaceStorage.resolveExternalDbDestinationKey(extProjectId, low);
+            String categoryLabel = !extDisplayName.isEmpty()
+                    ? extDisplayName
+                    : AppWorkspaceStorage.getFolderLabel(extDestKey);
+            routeToFolder(file, extDestKey, categoryLabel, true, acc);
+            return true;
+        }
+
+        // 2. Banco unificado Clear-Bible (macula_bible.db)
         if (tables.contains("tokens")
                 && (tables.contains("syntax_trees")
                 || tables.contains("nt_conditionals")
                 || tables.contains("speaker_quotations")
                 || tables.contains("macula_meta"))) {
-            routeToFolder(file, "maculaDbDir", "Banco MACULA", true, acc);
+            routeToFolder(file, "maculaDbDir", "Base do Texto Original (Clear-Bible)", true, acc);
             return true;
         }
 
-        // Banco de Pessoas / Genealogia
+        // 3. Banco de Pessoas / Genealogia
         if (tables.contains("people") && tables.contains("verse") && tables.contains("family_tree")) {
             routeToFolder(file, "peopleDbDir", "Banco de Pessoas", true, acc);
             return true;
         }
 
-        // Módulos MySword / MyBible / SQLite
+        // 4. Módulos MySword / MyBible / SQLite
         if (tables.contains("bible")
                 || (tables.contains("verses") && (tables.contains("books") || tables.contains("books_all") || tables.contains("info")))) {
             routeToFolder(file, "modulesBibles", "Bíblia (SQLite)", false, acc);
