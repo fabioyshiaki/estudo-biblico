@@ -1594,6 +1594,7 @@ function openXrefsDialog({
   });
 }
 
+// CONTINUA NA PARTE 2 (cole o Bloco 18C Parte 2 imediatamente abaixo desta linha)
 function openCommentaryPickerFrom(anchorEl = null) {
   const st = store.getState();
   const targetAnchor = anchorEl || document.getElementById('btn-cmt-picker');
@@ -2315,7 +2316,7 @@ async function handleInboxPeopleUpdated() {
 async function handleInboxMaculaUpdated() {
   clearMaculaCache();
   await syncMaculaDbFromNative(true);
-  appLogger.info('MACULA', 'Banco MACULA atualizado pela organização de EstudoBiblico/Download.');
+  appLogger.info('ORIGINAL', 'Base do Texto Original atualizada pela organização de EstudoBiblico/Download.');
   if (currentWorkspace === 'bible' && store.getActiveMode() === 'bible') {
     renderReader({ resetScroll: false });
   }
@@ -2831,7 +2832,7 @@ async function bootstrap() {
       'Tela ativa': currentWorkspace,
       'Modo leitor': store.getActiveMode(),
       'Módulos carregados': `${store.getBibles().length} Bíblia(s), ${store.getCommentaries().length} Comentário(s), ${store.getDictionaries().length} Dicionário(s)`,
-      'Banco MACULA': maculaLabel,
+      'Base do Texto Original': maculaLabel,
       'Biblioteca': libraryLabel,
       'Base de locais': placesLabel,
       'Camadas GeoJSON': geoLabel,
