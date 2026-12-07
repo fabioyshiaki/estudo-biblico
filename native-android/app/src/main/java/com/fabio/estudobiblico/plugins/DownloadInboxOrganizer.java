@@ -3,6 +3,7 @@ package com.fabio.estudobiblico.plugins;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.File;
@@ -19,18 +20,22 @@ import java.util.Locale;
 import java.util.Set;
 
 /**
- * Organizador automático da pasta pública EstudoBiblico/Download.
- * - Fase 1: reconhece repositórios extraídos do GitHub (macula-hebrew-main, macula-greek-main,
- *   nt-conditionals-main e speaker-quotations-main), move somente os arquivos/pastas úteis
- *   para EstudoBiblico/DadosBrutos/ClearBible/... e apaga todo o restante desnecessário do repo.
- * - Fase 2: classifica arquivos soltos e subpastas (módulos MySword/theWord/e-Sword, bancos SQLite
- *   inspecionados via sqlite_master, livros PDF/EPUB, mapas, backups e arquivos individuais Clear-Bible).
- * - Fase 3: nunca apaga arquivos não reconhecidos; devolve a lista exata para o popup no aplicativo
- *   permitir que o usuário escolha o destino ou exclua manualmente.
+ * Organizador automático da pasta pública EstudoBiblico/Download (v2 — Autolimpeza + Lote Nativo).
+ * - Fase 1 (profundidade decrescente): reconhece pastas dos 4 repositórios Clear-Bible
+ *   (`macula-hebrew*`, `macula-greek*`, `nt-conditionals*`, `speaker-quotations*`), inclusive
+ *   extrações aninhadas (`pasta-main/pasta-main/`) e restos parciais; extrai arquivos úteis
+ *   e apaga todo o restante desnecessário (`mappings/`, `.xsl`, `nodes/`, `tei/`, etc.).
+ * - Fase 2: remove artefatos de build/verificação (`.sha256`, `.md5`, `.xsl`, `LICENSE`, etc.)
+ *   e classifica automaticamente módulos MySword, theWord, e-Sword, MyBible (.SQLite3 via
+ *   `sqlite_master`), PDFs/EPUBs, mapas, backups e arquivos Clear-Bible soltos.
+ * - Fase 3: devolve somente o que realmente não foi reconhecido para classificação em lote
+ *   pela IA Gemini ou decisão em massa via `applyBatchActions()`.
  */
 public final class DownloadInboxOrganizer {
 
     private static final int COPY_BUFFER_SIZE = 32768;
+    private static final int MAX_MOVED_ITEMS_IN_PAYLOAD = 160;
+    private static final int MAX_UNRECOGNIZED_ITEMS_IN_PAYLOAD = 2500;
 
     private DownloadInboxOrganizer() {
     }
@@ -39,40 +44,64 @@ public final class DownloadInboxOrganizer {
         final JSArray moved = new JSArray();
         final JSArray unrecognized = new JSArray();
         final JSArray reposProcessed = new JSArray();
+        final Set<String> reposSet = new HashSet<>();
         int movedCount = 0;
         int deletedRepoFilesCount = 0;
         int unrecognizedCount = 0;
+        boolean touchedModules = false;
+        String movedPeoplePath = "";
+        String movedMaculaPath = "";
+
+        void recordRepo(String repoId) {
+            if (repoId != null && !repoId.isEmpty() && reposSet.add(repoId)) {
+                reposProcessed.put(repoId);
+            }
+        }
 
         void recordMoved(String name, String fromPath, String toPath, String destKey, String category) {
             movedCount++;
-            JSObject obj = new JSObject();
-            obj.put("name", name != null ? name : "");
-            obj.put("fromPath", fromPath != null ? fromPath : "");
-            obj.put("toPath", toPath != null ? toPath : "");
-            obj.put("destinationKey", destKey != null ? destKey : "");
-            obj.put("destinationLabel", AppWorkspaceStorage.getFolderLabel(destKey));
-            obj.put("category", category != null ? category : "arquivo");
-            moved.put(obj);
+            if ("modulesBibles".equals(destKey)
+                    || "modulesCommentaries".equals(destKey)
+                    || "modulesDictionaries".equals(destKey)) {
+                touchedModules = true;
+            } else if ("peopleDbDir".equals(destKey) && toPath != null && !toPath.isEmpty()) {
+                movedPeoplePath = toPath;
+            } else if ("maculaDbDir".equals(destKey) && toPath != null && !toPath.isEmpty()) {
+                movedMaculaPath = toPath;
+            }
+
+            if (moved.length() < MAX_MOVED_ITEMS_IN_PAYLOAD) {
+                JSObject obj = new JSObject();
+                obj.put("name", name != null ? name : "");
+                obj.put("fromPath", fromPath != null ? fromPath : "");
+                obj.put("toPath", toPath != null ? toPath : "");
+                obj.put("destinationKey", destKey != null ? destKey : "");
+                obj.put("destinationLabel", AppWorkspaceStorage.getFolderLabel(destKey));
+                obj.put("category", category != null ? category : "arquivo");
+                moved.put(obj);
+            }
         }
 
         void recordUnrecognized(File inboxDir, File file, String reason) {
             unrecognizedCount++;
-            String abs = file.getAbsolutePath();
-            String rel = buildRelativePath(inboxDir, file);
-            JSObject obj = new JSObject();
-            obj.put("name", file.getName());
-            obj.put("path", abs);
-            obj.put("relativePath", rel);
-            obj.put("sizeBytes", file.length());
-            obj.put("extension", extractExtension(file.getName()));
-            obj.put("reason", reason != null ? reason : "Formato não reconhecido automaticamente.");
-            unrecognized.put(obj);
+            if (unrecognized.length() < MAX_UNRECOGNIZED_ITEMS_IN_PAYLOAD) {
+                String abs = file.getAbsolutePath();
+                String rel = buildRelativePath(inboxDir, file);
+                JSObject obj = new JSObject();
+                obj.put("name", file.getName());
+                obj.put("path", abs);
+                obj.put("relativePath", rel);
+                obj.put("sizeBytes", file.length());
+                obj.put("extension", extractExtension(file.getName()));
+                obj.put("reason", reason != null ? reason : "Formato não reconhecido automaticamente.");
+                unrecognized.put(obj);
+            }
         }
     }
 
     /**
      * Varre EstudoBiblico/Download, move arquivos reconhecidos, limpa sobras dos repositórios
-     * Clear-Bible e retorna os arquivos pendentes que exigem atenção do usuário.
+     * Clear-Bible e artefatos de build, e retorna os itens pendentes que exigem atenção.
      */
     public static JSObject processInbox(SqlReadOnlyPool sqlPool) {
         AppWorkspaceStorage.ensureWorkspaceTree();
@@ -87,10 +116,12 @@ public final class DownloadInboxOrganizer {
             return err;
         }
 
-        // Fase 1: localizar e processar pastas extraídas dos 4 repositórios Clear-Bible
+        // Fase 1: localizar e limpar pastas dos 4 repositórios Clear-Bible (da mais interna para a mais externa)
+        // A ordem de profundidade decrescente garante extrair primeiro de `pasta-main/pasta-main/`
+        // antes de remover a pasta externa.
         List<File> allDirs = new ArrayList<>();
-        collectDirectories(inboxDir, 0, 5, allDirs);
-        allDirs.sort(Comparator.comparingInt(DownloadInboxOrganizer::pathDepth));
+        collectDirectories(inboxDir, 0, 6, allDirs);
+        allDirs.sort((a, b) -> Integer.compare(pathDepth(b), pathDepth(a)));
 
         for (File dir : allDirs) {
             if (!dir.exists() || !dir.isDirectory()) continue;
@@ -108,6 +139,12 @@ public final class DownloadInboxOrganizer {
         for (File file : remainingFiles) {
             if (!file.exists() || !file.isFile()) continue;
             if (isIgnorableTempOrSystemFile(file.getName())) continue;
+            if (isAutoDeletableBuildOrRepoJunk(inboxDir, file)) {
+                if (file.delete()) {
+                    acc.deletedRepoFilesCount++;
+                }
+                continue;
+            }
             classifyAndRouteFile(inboxDir, file, sqlPool, acc);
         }
 
@@ -120,17 +157,21 @@ public final class DownloadInboxOrganizer {
         ret.put("movedCount", acc.movedCount);
         ret.put("deletedRepoFilesCount", acc.deletedRepoFilesCount);
         ret.put("unrecognizedCount", acc.unrecognizedCount);
+        ret.put("unrecognizedTruncated", acc.unrecognizedCount > acc.unrecognized.length());
         ret.put("hasChanges", acc.movedCount > 0 || acc.deletedRepoFilesCount > 0);
         ret.put("needsUserAttention", acc.unrecognizedCount > 0);
         ret.put("reposProcessed", acc.reposProcessed);
         ret.put("moved", acc.moved);
         ret.put("unrecognized", acc.unrecognized);
         ret.put("destinations", AppWorkspaceStorage.getDestinationChoices());
+        ret.put("touchedModules", acc.touchedModules);
+        ret.put("movedPeoplePath", acc.movedPeoplePath);
+        ret.put("movedMaculaPath", acc.movedMaculaPath);
         return ret;
     }
 
     /**
-     * Move manualmente um arquivo pendente de EstudoBiblico/Download para a pasta escolhida no popup.
+     * Move manualmente um arquivo pendente de EstudoBiblico/Download para a pasta escolhida.
      */
     public static JSObject moveInboxItem(String sourcePath, String destinationKey) {
         if (!AppWorkspaceStorage.isInsideDownloadInbox(sourcePath)) {
@@ -167,7 +208,7 @@ public final class DownloadInboxOrganizer {
     }
 
     /**
-     * Exclui manualmente um arquivo pendente de EstudoBiblico/Download escolhido pelo usuário no popup.
+     * Exclui manualmente um arquivo pendente de EstudoBiblico/Download escolhido pelo usuário.
      */
     public static JSObject deleteInboxItem(String sourcePath) {
         if (!AppWorkspaceStorage.isInsideDownloadInbox(sourcePath)) {
@@ -193,6 +234,123 @@ public final class DownloadInboxOrganizer {
         return ret;
     }
 
+    /**
+     * Aplica em lote uma lista de ações (`move` ou `delete`) sobre arquivos dentro de
+     * EstudoBiblico/Download (usado pela classificação em lote da IA Gemini e ações por pasta).
+     */
+    public static JSObject applyBatchActions(JSONArray actions) {
+        AppWorkspaceStorage.ensureWorkspaceTree();
+
+        int movedCount = 0;
+        int deletedCount = 0;
+        int skippedCount = 0;
+        int failedCount = 0;
+        boolean touchedModules = false;
+        String movedPeoplePath = "";
+        String movedMaculaPath = "";
+
+        JSArray movedSummary = new JSArray();
+        JSArray errors = new JSArray();
+
+        if (actions != null) {
+            for (int i = 0; i < actions.length(); i++) {
+                JSONObject item = actions.optJSONObject(i);
+                if (item == null) {
+                    skippedCount++;
+                    continue;
+                }
+                String path = item.optString("path", "").trim();
+                String action = item.optString("action", "").trim().toLowerCase(Locale.ROOT);
+                String destKey = item.optString("destinationKey", "").trim();
+
+                if (path.isEmpty() || "keep".equals(action) || action.isEmpty()) {
+                    skippedCount++;
+                    continue;
+                }
+                if (!AppWorkspaceStorage.isInsideDownloadInbox(path)) {
+                    failedCount++;
+                    if (errors.length() < 20) {
+                        errors.put("Caminho fora de Download bloqueado: " + path);
+                    }
+                    continue;
+                }
+
+                File src = new File(path);
+                if (!src.exists()) {
+                    skippedCount++;
+                    continue;
+                }
+
+                try {
+                    if ("delete".equals(action)) {
+                        deletedCount += deleteRecursivelyCountFiles(src);
+                    } else if ("move".equals(action)) {
+                        if (!AppWorkspaceStorage.isValidDestinationKey(destKey)) {
+                            failedCount++;
+                            if (errors.length() < 20) {
+                                errors.put("Destino inválido (" + destKey + ") para " + src.getName());
+                            }
+                            continue;
+                        }
+                        if (!src.isFile()) {
+                            skippedCount++;
+                            continue;
+                        }
+                        File destDir = AppWorkspaceStorage.getSubfolder(destKey);
+                        if (!destDir.exists()) {
+                            destDir.mkdirs();
+                        }
+                        boolean shouldOverwrite = "maculaDbDir".equals(destKey)
+                                || destKey.startsWith("clear");
+                        File finalDest = moveFileSafe(src, new File(destDir, src.getName()), shouldOverwrite);
+                        movedCount++;
+
+                        if ("modulesBibles".equals(destKey)
+                                || "modulesCommentaries".equals(destKey)
+                                || "modulesDictionaries".equals(destKey)) {
+                            touchedModules = true;
+                        } else if ("peopleDbDir".equals(destKey)) {
+                            movedPeoplePath = finalDest.getAbsolutePath();
+                        } else if ("maculaDbDir".equals(destKey)) {
+                            movedMaculaPath = finalDest.getAbsolutePath();
+                        }
+
+                        if (movedSummary.length() < MAX_MOVED_ITEMS_IN_PAYLOAD) {
+                            JSObject rec = new JSObject();
+                            rec.put("name", finalDest.getName());
+                            rec.put("toPath", finalDest.getAbsolutePath());
+                            rec.put("destinationKey", destKey);
+                            rec.put("destinationLabel", AppWorkspaceStorage.getFolderLabel(destKey));
+                            movedSummary.put(rec);
+                        }
+                    } else {
+                        skippedCount++;
+                    }
+                } catch (Exception e) {
+                    failedCount++;
+                    if (errors.length() < 20) {
+                        errors.put(src.getName() + ": " + e.getMessage());
+                    }
+                }
+            }
+        }
+
+        pruneEmptyDirectories(AppWorkspaceStorage.getDownloadInboxDir(), false);
+
+        JSObject ret = new JSObject();
+        ret.put("ok", true);
+        ret.put("movedCount", movedCount);
+        ret.put("deletedCount", deletedCount);
+        ret.put("skippedCount", skippedCount);
+        ret.put("failedCount", failedCount);
+        ret.put("moved", movedSummary);
+        ret.put("errors", errors);
+        ret.put("touchedModules", touchedModules);
+        ret.put("movedPeoplePath", movedPeoplePath);
+        ret.put("movedMaculaPath", movedMaculaPath);
+        return ret;
+    }
+
     // =========================================================================
     // FASE 1 — REPOSITÓRIOS EXTRAÍDOS DO GITHUB (CLEAR-BIBLE)
     // =========================================================================
@@ -214,50 +372,64 @@ public final class DownloadInboxOrganizer {
             return "speaker-quotations";
         }
 
-        // Fallbacks por nome da pasta + subpastas oficiais
+        // Reconhece também restos parciais / subpastas duplicadas de repositórios Clear-Bible
         String low = dir.getName().toLowerCase(Locale.ROOT);
-        if (low.contains("macula-hebrew") && new File(dir, "WLC/lowfat").isDirectory()) {
+        if (low.startsWith("macula-hebrew")
+                || new File(dir, "WLC/nodes").isDirectory()
+                || new File(dir, "WLC/lowfat").isDirectory()
+                || new File(dir, "mappings/add-quotation-depth-to-nodes.xsl").isFile()
+                || new File(dir, "mappings/json/macula_to_marble_map.json").isFile()) {
             return "macula-hebrew";
         }
-        if (low.contains("macula-greek")
-                && (new File(dir, "sources/Clear").isDirectory()
-                || new File(dir, "SBLGNT/lowfat").isDirectory())) {
+        if (low.startsWith("macula-greek")
+                || new File(dir, "SBLGNT/nodes").isDirectory()
+                || new File(dir, "Nestle1904/nodes").isDirectory()
+                || new File(dir, "sources/Clear").isDirectory()
+                || new File(dir, "SBLGNT/lowfat").isDirectory()) {
             return "macula-greek";
         }
+        if (low.startsWith("nt-conditionals")
+                || new File(dir, "data/na27").isDirectory()
+                || new File(dir, "data/json").isDirectory() && low.contains("conditional")) {
+            return "nt-conditionals";
+        }
+        if (low.startsWith("speaker-quotations")
+                || new File(dir, "json/character_detail.semantic_data.json").isFile()
+                || new File(dir, "tsv/character_detail.semantic_data.tsv").isFile()) {
+            return "speaker-quotations";
+        }
+
         return null;
     }
 
     private static void processClearBibleRepoDir(File repoDir, String repoId, ScanAccumulator acc) {
-        int movedInRepo = 0;
-
         if ("macula-hebrew".equals(repoId)) {
             File targetRoot = AppWorkspaceStorage.getSubfolder("clearMaculaHebrew");
-            movedInRepo += moveRelativeFileIfExists(repoDir, "WLC/tsv/macula-hebrew.tsv", targetRoot, "clearMaculaHebrew", "Clear-Bible (AT)", acc);
-            movedInRepo += moveRelativeDirIfExists(repoDir, "WLC/lowfat", targetRoot, "clearMaculaHebrew", "Clear-Bible (AT Lowfat)", acc);
+            moveRelativeFileIfExists(repoDir, "WLC/tsv/macula-hebrew.tsv", targetRoot, "clearMaculaHebrew", "Clear-Bible (AT)", acc);
+            moveRelativeDirIfExists(repoDir, "WLC/lowfat", targetRoot, "clearMaculaHebrew", "Clear-Bible (AT Lowfat)", acc);
         } else if ("macula-greek".equals(repoId)) {
             File targetRoot = AppWorkspaceStorage.getSubfolder("clearMaculaGreek");
-            movedInRepo += moveRelativeFileIfExists(repoDir, "SBLGNT/tsv/macula-greek-SBLGNT.tsv", targetRoot, "clearMaculaGreek", "Clear-Bible (NT SBLGNT)", acc);
-            movedInRepo += moveRelativeFileIfExists(repoDir, "Nestle1904/tsv/macula-greek-Nestle1904.tsv", targetRoot, "clearMaculaGreek", "Clear-Bible (NT Nestle 1904)", acc);
-            movedInRepo += moveRelativeDirIfExists(repoDir, "sources/Clear", targetRoot, "clearMaculaGreek", "Clear-Bible (NT Sinônimos/Adjuntos)", acc);
-            movedInRepo += moveRelativeDirIfExists(repoDir, "SBLGNT/lowfat", targetRoot, "clearMaculaGreek", "Clear-Bible (NT Lowfat SBLGNT)", acc);
-            movedInRepo += moveRelativeDirIfExists(repoDir, "Nestle1904/lowfat", targetRoot, "clearMaculaGreek", "Clear-Bible (NT Lowfat Nestle 1904)", acc);
+            moveRelativeFileIfExists(repoDir, "SBLGNT/tsv/macula-greek-SBLGNT.tsv", targetRoot, "clearMaculaGreek", "Clear-Bible (NT SBLGNT)", acc);
+            moveRelativeFileIfExists(repoDir, "Nestle1904/tsv/macula-greek-Nestle1904.tsv", targetRoot, "clearMaculaGreek", "Clear-Bible (NT Nestle 1904)", acc);
+            moveRelativeDirIfExists(repoDir, "sources/Clear", targetRoot, "clearMaculaGreek", "Clear-Bible (NT Sinônimos/Adjuntos)", acc);
+            moveRelativeDirIfExists(repoDir, "SBLGNT/lowfat", targetRoot, "clearMaculaGreek", "Clear-Bible (NT Lowfat SBLGNT)", acc);
+            moveRelativeDirIfExists(repoDir, "Nestle1904/lowfat", targetRoot, "clearMaculaGreek", "Clear-Bible (NT Lowfat Nestle 1904)", acc);
         } else if ("nt-conditionals".equals(repoId)) {
             File targetRoot = AppWorkspaceStorage.getSubfolder("clearNtConditionals");
-            movedInRepo += moveRelativeFileIfExists(repoDir, "data/json/nt-conditionals-sblgnt.json", targetRoot, "clearNtConditionals", "Clear-Bible (Condicionais NT)", acc);
-            movedInRepo += moveRelativeFileIfExists(repoDir, "data/json/nt-non-conditionals-sblgnt.json", targetRoot, "clearNtConditionals", "Clear-Bible (Não-Condicionais NT)", acc);
+            moveRelativeFileIfExists(repoDir, "data/json/nt-conditionals-sblgnt.json", targetRoot, "clearNtConditionals", "Clear-Bible (Condicionais NT)", acc);
+            moveRelativeFileIfExists(repoDir, "data/json/nt-non-conditionals-sblgnt.json", targetRoot, "clearNtConditionals", "Clear-Bible (Não-Condicionais NT)", acc);
         } else if ("speaker-quotations".equals(repoId)) {
             File targetRoot = AppWorkspaceStorage.getSubfolder("clearSpeakerQuotations");
-            movedInRepo += moveRelativeFileIfExists(repoDir, "json/character_detail.semantic_data.json", targetRoot, "clearSpeakerQuotations", "Clear-Bible (Falantes)", acc);
-            movedInRepo += moveRelativeFileIfExists(repoDir, "tsv/character_detail.semantic_data.tsv", targetRoot, "clearSpeakerQuotations", "Clear-Bible (Falantes TSV)", acc);
-            movedInRepo += moveRelativeFileIfExists(repoDir, "json/SpeakerProjections-clear.json", targetRoot, "clearSpeakerQuotations", "Clear-Bible (Projeções Falantes)", acc);
-            movedInRepo += moveRelativeFileIfExists(repoDir, "tsv/alignment-quotations-clear.tsv", targetRoot, "clearSpeakerQuotations", "Clear-Bible (Citações Palavra a Palavra)", acc);
+            moveRelativeFileIfExists(repoDir, "json/character_detail.semantic_data.json", targetRoot, "clearSpeakerQuotations", "Clear-Bible (Falantes)", acc);
+            moveRelativeFileIfExists(repoDir, "tsv/character_detail.semantic_data.tsv", targetRoot, "clearSpeakerQuotations", "Clear-Bible (Falantes TSV)", acc);
+            moveRelativeFileIfExists(repoDir, "json/SpeakerProjections-clear.json", targetRoot, "clearSpeakerQuotations", "Clear-Bible (Projeções Falantes)", acc);
+            moveRelativeFileIfExists(repoDir, "tsv/alignment-quotations-clear.tsv", targetRoot, "clearSpeakerQuotations", "Clear-Bible (Citações Palavra a Palavra)", acc);
         }
 
-        if (movedInRepo > 0) {
-            acc.reposProcessed.put(repoId);
-            // Apaga todo o restante desnecessário do repositório extraído dentro de Download/
-            acc.deletedRepoFilesCount += deleteRecursivelyCountFiles(repoDir);
-        }
+        acc.recordRepo(repoId);
+        // Apaga sempre todo o restante desnecessário do repositório extraído dentro de Download/
+        // (mappings, nodes, tei, scripts, xsl, etc.), mesmo que os TSVs já tenham sido movidos antes.
+        acc.deletedRepoFilesCount += deleteRecursivelyCountFiles(repoDir);
     }
 
     private static int moveRelativeFileIfExists(
@@ -304,6 +476,49 @@ public final class DownloadInboxOrganizer {
     // FASE 2 — CLASSIFICAÇÃO DE ARQUIVOS INDIVIDUAIS (MÓDULOS, BANCOS, ETC.)
     // =========================================================================
 
+    private static boolean isAutoDeletableBuildOrRepoJunk(File inboxDir, File file) {
+        String low = file.getName().toLowerCase(Locale.ROOT);
+
+        // Somas de verificação de artefatos do GitHub Actions (ex.: macula_bible.db.sha256)
+        if (low.endsWith(".sha256")
+                || low.endsWith(".sha512")
+                || low.endsWith(".sha1")
+                || low.endsWith(".md5")
+                || low.endsWith(".asc")
+                || low.endsWith(".sig")) {
+            return true;
+        }
+
+        // Transformações XSLT / esquemas XML / sobras conhecidas de mapeamento Clear-Bible
+        if (low.endsWith(".xsl")
+                || low.endsWith(".xslt")
+                || low.endsWith(".rng")
+                || low.endsWith(".xsd")
+                || low.endsWith(".dtd")
+                || "macula_to_marble_map.json".equals(low)
+                || "license".equals(low)
+                || "license.txt".equals(low)
+                || "license.md".equals(low)
+                || "copying".equals(low)
+                || ".gitignore".equals(low)
+                || ".gitattributes".equals(low)) {
+            return true;
+        }
+
+        // Qualquer arquivo solto dentro de pastas residuais com nomes conhecidos de build Clear-Bible
+        String relLow = buildRelativePath(inboxDir, file).toLowerCase(Locale.ROOT).replace('\\', '/');
+        if (relLow.contains("/mappings/")
+                || relLow.contains("/.github/")
+                || relLow.startsWith("macula-hebrew")
+                || relLow.startsWith("macula-greek")
+                || relLow.startsWith("nt-conditionals")
+                || relLow.startsWith("speaker-quotations")) {
+            return true;
+        }
+
+        return false;
+    }
+
     private static void classifyAndRouteFile(
             File inboxDir,
             File file,
@@ -320,6 +535,7 @@ public final class DownloadInboxOrganizer {
 
         // 2. Módulos bíblicos conhecidos
         if (low.endsWith(".bbl.mybible")
+                || low.endsWith(".bbl.twm")
                 || low.endsWith(".ont") || low.endsWith(".nt") || low.endsWith(".ot")
                 || low.endsWith(".ontx") || low.endsWith(".ntx") || low.endsWith(".otx")
                 || low.endsWith(".bblx") || low.endsWith(".bbli")) {
@@ -330,7 +546,8 @@ public final class DownloadInboxOrganizer {
         // 3. Comentários
         if (low.endsWith(".cmt.mybible")
                 || low.endsWith(".cmt.twm")
-                || low.endsWith(".cmtx") || low.endsWith(".cmti")) {
+                || low.endsWith(".cmtx") || low.endsWith(".cmti")
+                || low.endsWith(".commentaries.sqlite3")) {
             routeToFolder(file, "modulesCommentaries", "Comentário", false, acc);
             return;
         }
@@ -338,14 +555,20 @@ public final class DownloadInboxOrganizer {
         // 4. Dicionários / Léxicos
         if (low.endsWith(".dct.mybible")
                 || low.endsWith(".dct.twm")
-                || low.endsWith(".dctx") || low.endsWith(".dcti")) {
+                || low.endsWith(".dctx") || low.endsWith(".dcti")
+                || low.endsWith(".dictionary.sqlite3")) {
             routeToFolder(file, "modulesDictionaries", "Dicionário", false, acc);
             return;
         }
 
-        // 5. Livros da Biblioteca (PDF e EPUB)
-        if (low.endsWith(".pdf") || low.endsWith(".epub")) {
-            routeToFolder(file, "modulesLibrary", low.endsWith(".pdf") ? "Livro PDF" : "Livro EPUB", false, acc);
+        // 5. Livros da Biblioteca (PDF, EPUB e demais e-books)
+        if (low.endsWith(".pdf")
+                || low.endsWith(".epub")
+                || low.endsWith(".mobi")
+                || low.endsWith(".azw3")
+                || low.endsWith(".fb2")
+                || low.endsWith(".djvu")) {
+            routeToFolder(file, "modulesLibrary", low.endsWith(".pdf") ? "Livro PDF" : "Livro Digital", false, acc);
             return;
         }
 
@@ -353,13 +576,20 @@ public final class DownloadInboxOrganizer {
         if (low.endsWith(".map.mybible")
                 || low.endsWith(".mbtiles")
                 || low.endsWith(".geojson")
-                || low.endsWith(".kml")) {
+                || low.endsWith(".kml")
+                || low.endsWith(".kmz")
+                || low.endsWith(".gpx")) {
             routeToFolder(file, "modulesMaps", "Mapa / Geografia", false, acc);
             return;
         }
 
-        // 7. Livros/devocionais MySword e módulos de estudo
-        if (low.endsWith(".bok.mybible") || low.endsWith(".dev.mybible") || low.endsWith(".gbk.twm")) {
+        // 7. Livros/devocionais MySword, theWord e e-Sword
+        if (low.endsWith(".bok.mybible")
+                || low.endsWith(".dev.mybible")
+                || low.endsWith(".gbk.twm")
+                || low.endsWith(".refx")
+                || low.endsWith(".topx")
+                || low.endsWith(".notx")) {
             routeToFolder(file, "modulesExegesis", "Módulo de Estudo", false, acc);
             return;
         }
@@ -376,7 +606,7 @@ public final class DownloadInboxOrganizer {
             acc.recordUnrecognized(
                     inboxDir,
                     file,
-                    "Banco SQLite não reconhecido automaticamente. Escolha a pasta de destino."
+                    "Banco SQLite não reconhecido automaticamente. Use a IA em lote ou escolha a pasta."
             );
             return;
         }
@@ -391,26 +621,26 @@ public final class DownloadInboxOrganizer {
             acc.recordUnrecognized(
                     inboxDir,
                     file,
-                    "Arquivo JSON não reconhecido automaticamente. Escolha a pasta de destino."
+                    "Arquivo JSON não reconhecido automaticamente. Use a IA em lote ou escolha a pasta."
             );
             return;
         }
 
-        // 10. Arquivos compactados (aviso específico para o usuário no popup)
+        // 10. Arquivos compactados
         if (low.endsWith(".zip") || low.endsWith(".rar") || low.endsWith(".7z")) {
             acc.recordUnrecognized(
                     inboxDir,
                     file,
-                    "Arquivo compactado. Extraia o conteúdo em EstudoBiblico/Download para organização automática ou defina o destino manualmente."
+                    "Arquivo compactado. Extraia em EstudoBiblico/Download para organização automática ou exclua se já extraiu."
             );
             return;
         }
 
-        // 11. Qualquer outro arquivo — nunca apaga, notifica no popup
+        // 11. Qualquer outro arquivo — nunca apaga automaticamente, entrega para a IA em lote / usuário
         acc.recordUnrecognized(
                 inboxDir,
                 file,
-                "Tipo de arquivo não reconhecido automaticamente. Defina em qual pasta deseja guardar ou exclua."
+                "Tipo de arquivo não reconhecido automaticamente. Use a classificação em lote pela IA ou defina o destino."
         );
     }
 
@@ -490,7 +720,6 @@ public final class DownloadInboxOrganizer {
         } catch (Exception ignored) {
             return false;
         } finally {
-            // Libera o descritor SQLite imediatamente antes de mover o arquivo
             sqlPool.closePath(path);
         }
 
@@ -512,17 +741,26 @@ public final class DownloadInboxOrganizer {
             return true;
         }
 
-        // Módulos MySword / SQLite genéricos
-        if (tables.contains("bible")) {
+        // Módulos MySword / MyBible / SQLite
+        if (tables.contains("bible")
+                || (tables.contains("verses") && (tables.contains("books") || tables.contains("books_all") || tables.contains("info")))) {
             routeToFolder(file, "modulesBibles", "Bíblia (SQLite)", false, acc);
             return true;
         }
-        if (tables.contains("commentary")) {
+        if (tables.contains("commentary") || tables.contains("commentaries")) {
             routeToFolder(file, "modulesCommentaries", "Comentário (SQLite)", false, acc);
             return true;
         }
         if (tables.contains("dictionary")) {
             routeToFolder(file, "modulesDictionaries", "Dicionário (SQLite)", false, acc);
+            return true;
+        }
+        if (tables.contains("cross_references")) {
+            routeToFolder(file, "indicesDbDir", "Referências Cruzadas (SQLite)", false, acc);
+            return true;
+        }
+        if (tables.contains("stories") || tables.contains("subheadings")) {
+            routeToFolder(file, "modulesExegesis", "Módulo Auxiliar (SQLite)", false, acc);
             return true;
         }
         if (tables.contains("topics") && tables.contains("content")) {
@@ -599,7 +837,6 @@ public final class DownloadInboxOrganizer {
                     deleteRecursivelyCountFiles(target);
                 }
             } else if (target.isFile() && src.isFile() && target.length() == src.length()) {
-                // Arquivo idêntico (mesmo nome e tamanho) já existe no destino — remove duplicata da caixa de entrada
                 src.delete();
                 return target;
             } else {
@@ -611,7 +848,6 @@ public final class DownloadInboxOrganizer {
             return target;
         }
 
-        // Fallback via cópia + exclusão caso o renameTo falhe entre volumes/partições
         try (InputStream in = new FileInputStream(src);
              OutputStream out = new FileOutputStream(target)) {
             byte[] buf = new byte[COPY_BUFFER_SIZE];
