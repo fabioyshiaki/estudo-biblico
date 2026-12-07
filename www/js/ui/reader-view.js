@@ -163,11 +163,6 @@ function ensureReaderMaculaStyles() {
       border-color: var(--accent, #274c77);
       color: var(--accent-text, #ffffff);
     }
-    .macula-ch-hint {
-      font-size: 11.4px;
-      color: var(--text-muted, #5a616a);
-      margin-left: auto;
-    }
     .verse-num.has-macula {
       cursor: pointer;
       text-decoration: underline dotted rgba(39, 76, 119, 0.45);
@@ -306,6 +301,11 @@ function buildMaculaChapterStripHtml(markers) {
   const diffKeys = markers.diffsByVerse ? Object.keys(markers.diffsByVerse) : [];
   const diffCount = diffKeys.length;
 
+  // Não exibe faixa vazia nem etiqueta "MACULA ativo" quando o capítulo não tem botões ativos
+  if (spkCount === 0 && condCount === 0 && diffCount === 0) {
+    return '';
+  }
+
   const firstCondVerse = condCount > 0 ? markers.conditionals[0].verseStart : 0;
   const firstDiffVerse = diffCount > 0 ? Number(diffKeys[0]) : 0;
 
@@ -326,7 +326,6 @@ function buildMaculaChapterStripHtml(markers) {
           &Delta; SBL/N1904 (${diffCount})
         </button>
       ` : ''}
-      <span class="macula-ch-hint">MACULA ativo • toque no n.º do versículo</span>
     </div>
   `;
 }
