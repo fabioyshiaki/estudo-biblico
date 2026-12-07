@@ -207,7 +207,13 @@ function buildGroupOptgroupsHtml(selectedId) {
   `).join('');
 }
 
-export function renderFeastsTab(containerEl, { onNavigateVerse = null } = {}) {
+export function renderFeastsTab(containerEl, {
+  onNavigateVerse = null,
+  docked = false,
+  registerTopControls = null,
+  syncTopControls = null,
+  closeTopControls = null
+} = {}) {
   if (!containerEl) return () => {};
 
   let selectedMonthNum = 1;
@@ -224,6 +230,161 @@ export function renderFeastsTab(containerEl, { onNavigateVerse = null } = {}) {
   let searchAbort = null;
   let searchSeq = 0;
   let destroyed = false;
+
+  function notifyTopControls(rebuildDropdown = true) {
+    if (docked && typeof syncTopControls === 'function') {
+      syncTopControls({ rebuildDropdown });
+    }
+  }
+
+  function buildBookOptionsHtml() {
+    return Array.from({ length: 66 }, (_, i) => {
+      const b = i + 1;
+      return `<option value="${b}" ${b === searchBook ? 'selected' : ''}>${escapeHtml(getBookName(b))}</option>`;
+    }).join('');
+  }
+
+  function buildPeriodChipsHtml() {
+    return `
+      <div class="vs-seg-row">
+        ${FEAST_PERIOD_FILTERS.map((f) => {
+          const cnt = f.id === 'all' ? ALL_SACRED_TIMES.length : ALL_SACRED_TIMES.filter((x) => x.period === f.id).length;
+          return `<button type="button" class="vs-chip-btn${activePeriodFilter === f.id ? ' is-active' : ''}" data-feast-pfilter="${f.id}">${escapeHtml(f.label)} (${cnt})</button>`;
+        }).join('')}
+      </div>
+    `;
+  }
+
+  function buildSearchControlsInnerHtml() {
+    const bookOpts = buildBookOptionsHtml();
+    return `
+      <div class="vs-controls-grid">
+        <select class="vs-select" id="vs-feast-s-month" aria-label="Escolher mês">
+          <option value="0" ${searchMonthFilter === 0 ? 'selected' : ''}>Todos os 12 meses</option>
+          ${JEWISH_MONTHS.map((m) => `<option value="${m.num}" ${m.num === searchMonthFilter ? 'selected' : ''}>${m.num}º Mês — ${escapeHtml(m.name)} (${escapeHtml(m.modern)})</option>`).join('')}
+        </select>
+        <div class="vs-seg-row">
+          <button type="button" class="vs-chip-btn${searchScopeType === 'book' ? ' is-active' : ''}" data-feast-stype="book">Livro</button>
+          <button type="button" class="vs-chip-btn${searchScopeType === 'group' ? ' is-active' : ''}" data-feast-stype="group">Coleção</button>
+          <button type="button" class="vs-chip-btn${searchScopeType === 'all' ? ' is-active' : ''}" data-feast-stype="all">Toda a Bíblia</button>
+        </div>
+      </div>
+      <div class="vs-controls-grid">
+        ${searchScopeType === 'book' ? `<select class="vs-select" id="vs-feast-s-book">${bookOpts}</select>` : ''}
+        ${searchScopeType === 'group' ? `<select class="vs-select" id="vs-feast-s-group">${buildGroupOptgroupsHtml(searchGroupId)}</select>` : ''}
+        <button type="button" class="vs-chip-btn is-active" id="vs-feast-s-run" ${searching ? 'disabled' : ''}>Pesquisar no Texto</button>
+        ${Array.isArray(searchResults) && !searching ? '<button type="button" class="vs-chip-btn" id="vs-feast-s-clear">Limpar busca</button>' : ''}
+      </div>
+    `;
+  }
+
+  function buildTopControlsHtml() {
+    return `
+      <section class="vs-card">
+        <div class="vs-card-title">Mês na Roda do Calendário</div>
+        <div class="vs-controls-grid">
+          <select class="vs-select" id="vs-feast-top-month" aria-label="Selecionar mês na roda">
+            ${JEWISH_MONTHS.map((m) => `<option value="${m.num}" ${m.num === selectedMonthNum ? 'selected' : ''}>${m.num}º Mês — ${escapeHtml(m.name)} (${escapeHtml(m.modern)})</option>`).join('')}
+          </select>
+        </div>
+
+        <div class="vs-card-title" style="margin-top:6px;">Filtrar Datas Festivas e Ciclos</div>
+        ${buildPeriodChipsHtml()}
+
+        <div class="vs-card-title" style="margin-top:6px;">Buscar Eventos por Mês na Bíblia</div>
+        ${buildSearchControlsInnerHtml()}
+      </section>
+    `;
+  }
+
+  function bindControls(scopeRoot, { isDropdown = false } = {}) {
+    if (!scopeRoot) return;
+
+    scopeRoot.querySelector('#vs-feast-top-month')?.addEventListener('change', (ev) => {
+      selectedMonthNum = Number(ev.target.value) || 1;
+      searchMonthFilter = selectedMonthNum;
+      activePreviewKey = '';
+      notifyTopControls(true);
+      render();
+    });
+
+    scopeRoot.querySelectorAll('[data-feast-pfilter]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        activePeriodFilter = btn.getAttribute('data-feast-pfilter') || 'all';
+        activePreviewKey = '';
+        notifyTopControls(true);
+        render();
+      });
+    });
+
+    scopeRoot.querySelector('#vs-feast-s-month')?.addEventListener('change', (ev) => {
+      searchMonthFilter = Number(ev.target.value) || 0;
+      notifyTopControls(false);
+    });
+
+    scopeRoot.querySelectorAll('[data-feast-stype]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        searchScopeType = btn.getAttribute('data-feast-stype') || 'book';
+        if (isDropdown) {
+          notifyTopControls(true);
+        } else {
+          render();
+        }
+      });
+    });
+
+    scopeRoot.querySelector('#vs-feast-s-book')?.addEventListener('change', (ev) => {
+      searchBook = Number(ev.target.value) || 1;
+    });
+
+    scopeRoot.querySelector('#vs-feast-s-group')?.addEventListener('change', (ev) => {
+      searchGroupId = ev.target.value || 'pentateuch';
+    });
+
+    scopeRoot.querySelector('#vs-feast-s-clear')?.addEventListener('click', () => {
+      cancelSearch();
+      searchResults = null;
+      activePreviewKey = '';
+      notifyTopControls(true);
+      render();
+    });
+
+    scopeRoot.querySelector('#vs-feast-s-run')?.addEventListener('click', () => {
+      if (isDropdown && typeof closeTopControls === 'function') {
+        closeTopControls();
+      }
+      runCalendarSearch({ scrollToResults: isDropdown });
+    });
+  }
+
+  if (docked && typeof registerTopControls === 'function') {
+    registerTopControls({
+      getLabel: () => {
+        const sel = JEWISH_MONTHS.find((m) => m.num === selectedMonthNum) || JEWISH_MONTHS[0];
+        const shortMonth = `${sel.num}º ${sel.name.split(' ')[0]}`;
+        if (searching) return `Buscando... ${searchProgress.percent}%`;
+        if (Array.isArray(searchResults)) {
+          const mTag = searchMonthFilter > 0
+            ? (JEWISH_MONTHS.find((m) => m.num === searchMonthFilter)?.name.split(' ')[0] || 'Mês')
+            : '12 meses';
+          return `Busca: ${mTag} (${searchResults.length})`;
+        }
+        if (activePeriodFilter !== 'all') {
+          const pObj = FEAST_PERIOD_FILTERS.find((f) => f.id === activePeriodFilter);
+          return `${shortMonth} • ${pObj ? pObj.label.split(' ')[0] : activePeriodFilter}`;
+        }
+        return `${shortMonth} • ${sel.modern}`;
+      },
+      hasDot: () => Boolean(
+        selectedMonthNum !== 1 ||
+        activePeriodFilter !== 'all' ||
+        searching ||
+        Array.isArray(searchResults)
+      ),
+      buildHtml: buildTopControlsHtml,
+      bind: (slotEl) => bindControls(slotEl, { isDropdown: true })
+    });
+  }
 
   function clearAllInlineHosts() {
     ['#vs-feast-month-inline-host', '#vs-feast-search-inline-host', '#vs-feast-list-inline-host'].forEach((sel) => {
@@ -275,7 +436,7 @@ export function renderFeastsTab(containerEl, { onNavigateVerse = null } = {}) {
     searching = false;
   }
 
-  async function runCalendarSearch() {
+  async function runCalendarSearch({ scrollToResults = false } = {}) {
     const bible = store.getActiveBible() || store.getBibles()[0] || null;
     if (!bible || destroyed) return;
     const adapter = getAdapterForModule(bible);
@@ -288,7 +449,15 @@ export function renderFeastsTab(containerEl, { onNavigateVerse = null } = {}) {
     searching = true;
     searchResults = [];
     searchProgress = { done: 0, total: 1, percent: 0 };
+    notifyTopControls(false);
     render();
+
+    if (scrollToResults) {
+      window.requestAnimationFrame(() => {
+        const card = containerEl.querySelector('#vs-feast-search-card');
+        if (card) card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      });
+    }
 
     let books = [];
     if (searchScopeType === 'all') {
@@ -362,13 +531,17 @@ export function renderFeastsTab(containerEl, { onNavigateVerse = null } = {}) {
 
       const done = Math.min(tasks.length, i + batch.length);
       searchProgress = { done, total, percent: Math.round((done / total) * 100) };
-      if (tasks.length > 16) render();
+      if (tasks.length > 16) {
+        notifyTopControls(false);
+        render();
+      }
     }
 
     if (destroyed || seq !== searchSeq || signal.aborted) return;
     searching = false;
     searchAbort = null;
     searchResults = found;
+    notifyTopControls(true);
     render();
   }
 
@@ -397,14 +570,14 @@ export function renderFeastsTab(containerEl, { onNavigateVerse = null } = {}) {
       `;
     }).join('');
 
-    const bookOpts = Array.from({ length: 66 }, (_, i) => {
-      const b = i + 1;
-      return `<option value="${b}" ${b === searchBook ? 'selected' : ''}>${escapeHtml(getBookName(b))}</option>`;
-    }).join('');
-
     const filteredTimes = ALL_SACRED_TIMES.filter(
       (item) => activePeriodFilter === 'all' || item.period === activePeriodFilter
     );
+
+    const showSearchSection = !docked || searching || Array.isArray(searchResults);
+    const searchMonthLabel = searchMonthFilter > 0
+      ? (JEWISH_MONTHS.find((m) => m.num === searchMonthFilter)?.name || 'Mês selecionado')
+      : 'Todos os 12 meses';
 
     containerEl.innerHTML = `
       <section class="vs-card">
@@ -451,74 +624,62 @@ export function renderFeastsTab(containerEl, { onNavigateVerse = null } = {}) {
         <div id="vs-feast-month-inline-host"></div>
       </section>
 
-      <section class="vs-card">
-        <div class="vs-card-title">Buscar Eventos por Mês e Escopo na Bíblia</div>
-        <div class="vs-controls-grid">
-          <select class="vs-select" id="vs-feast-s-month" aria-label="Escolher mês">
-            <option value="0" ${searchMonthFilter === 0 ? 'selected' : ''}>Todos os 12 meses</option>
-            ${JEWISH_MONTHS.map((m) => `<option value="${m.num}" ${m.num === searchMonthFilter ? 'selected' : ''}>${m.num}º Mês — ${escapeHtml(m.name)} (${escapeHtml(m.modern)})</option>`).join('')}
-          </select>
-          <div class="vs-seg-row">
-            <button type="button" class="vs-chip-btn${searchScopeType === 'book' ? ' is-active' : ''}" data-feast-stype="book">Livro</button>
-            <button type="button" class="vs-chip-btn${searchScopeType === 'group' ? ' is-active' : ''}" data-feast-stype="group">Coleção</button>
-            <button type="button" class="vs-chip-btn${searchScopeType === 'all' ? ' is-active' : ''}" data-feast-stype="all">Toda a Bíblia</button>
+      ${showSearchSection ? `
+        <section class="vs-card" id="vs-feast-search-card">
+          <div class="vs-card-head">
+            <span class="vs-card-title">${docked ? `Busca no Texto Bíblico — ${escapeHtml(searchMonthLabel)}` : 'Buscar Eventos por Mês e Escopo na Bíblia'}</span>
+            ${docked && !searching && Array.isArray(searchResults) ? '<button type="button" class="vs-chip-btn" id="vs-feast-s-clear-inline">Fechar busca</button>' : ''}
           </div>
-        </div>
-        <div class="vs-controls-grid">
-          ${searchScopeType === 'book' ? `<select class="vs-select" id="vs-feast-s-book">${bookOpts}</select>` : ''}
-          ${searchScopeType === 'group' ? `<select class="vs-select" id="vs-feast-s-group">${buildGroupOptgroupsHtml(searchGroupId)}</select>` : ''}
-          <button type="button" class="vs-chip-btn is-active" id="vs-feast-s-run" ${searching ? 'disabled' : ''}>Pesquisar no Texto</button>
-        </div>
 
-        ${searching ? `
-          <div class="vs-progress-box">
-            <div style="font-weight:700;">Buscando referências de calendário... (${searchProgress.percent}%)</div>
-            <div class="vs-progress-track"><div class="vs-progress-fill" style="width:${Math.max(4, searchProgress.percent)}%;"></div></div>
-            <button type="button" class="vs-chip-btn" id="vs-feast-s-cancel">Cancelar</button>
-          </div>
-        ` : ''}
+          ${docked ? '' : buildSearchControlsInnerHtml()}
 
-        <div id="vs-feast-search-inline-host"></div>
-
-        ${!searching && Array.isArray(searchResults) ? `
-          <div style="font-size:13px;font-weight:700;color:var(--text-muted);">${formatIntBr(searchResults.length)} passagem(ns) encontrada(s) — toque para ler a passagem aqui:</div>
-          ${searchResults.length ? `
-            <div class="vs-occ-list">
-              ${searchResults.map((r, rIdx) => {
-                const sKey = `srch:${rIdx}:${r.book}:${r.chapter}:${r.verse}`;
-                return `
-                  <button
-                    type="button"
-                    class="vs-occ-item"
-                    data-feast-ref-key="${escapeHtml(sKey)}"
-                    data-feast-host="#vs-feast-search-inline-host"
-                    data-feast-ref-txt="${escapeHtml(r.ref)}"
-                    data-feast-fallback="${r.book}:${r.chapter}:${r.verse}"
-                    data-feast-title="${escapeHtml(r.ref)}"
-                    data-feast-sub="${escapeHtml(`Calendário • ${r.monthName}`)}"
-                    style="border-left:4px solid ${r.color};"
-                  >
-                    <span class="vs-occ-ref">${escapeHtml(r.ref)} <span style="font-weight:600;color:${r.color};">• ${escapeHtml(r.monthName)}</span></span>
-                    <span class="vs-occ-snippet">${escapeHtml(r.snippet)}</span>
-                  </button>
-                `;
-              }).join('')}
+          ${searching ? `
+            <div class="vs-progress-box">
+              <div style="font-weight:700;">Buscando referências de calendário... (${searchProgress.percent}%)</div>
+              <div class="vs-progress-track"><div class="vs-progress-fill" style="width:${Math.max(4, searchProgress.percent)}%;"></div></div>
+              <button type="button" class="vs-chip-btn" id="vs-feast-s-cancel">Cancelar</button>
             </div>
-          ` : '<div style="color:var(--text-muted);padding:10px 0;">Nenhuma menção a este mês/festa encontrada no escopo escolhido.</div>'}
-        ` : ''}
-      </section>
+          ` : ''}
+
+          <div id="vs-feast-search-inline-host"></div>
+
+          ${!searching && Array.isArray(searchResults) ? `
+            <div style="font-size:13px;font-weight:700;color:var(--text-muted);">${formatIntBr(searchResults.length)} passagem(ns) encontrada(s) — toque para ler a passagem aqui:</div>
+            ${searchResults.length ? `
+              <div class="vs-occ-list">
+                ${searchResults.map((r, rIdx) => {
+                  const sKey = `srch:${rIdx}:${r.book}:${r.chapter}:${r.verse}`;
+                  return `
+                    <button
+                      type="button"
+                      class="vs-occ-item"
+                      data-feast-ref-key="${escapeHtml(sKey)}"
+                      data-feast-host="#vs-feast-search-inline-host"
+                      data-feast-ref-txt="${escapeHtml(r.ref)}"
+                      data-feast-fallback="${r.book}:${r.chapter}:${r.verse}"
+                      data-feast-title="${escapeHtml(r.ref)}"
+                      data-feast-sub="${escapeHtml(`Calendário • ${r.monthName}`)}"
+                      style="border-left:4px solid ${r.color};"
+                    >
+                      <span class="vs-occ-ref">${escapeHtml(r.ref)} <span style="font-weight:600;color:${r.color};">• ${escapeHtml(r.monthName)}</span></span>
+                      <span class="vs-occ-snippet">${escapeHtml(r.snippet)}</span>
+                    </button>
+                  `;
+                }).join('')}
+              </div>
+            ` : '<div style="color:var(--text-muted);padding:10px 0;">Nenhuma menção a este mês/festa encontrada no escopo escolhido.</div>'}
+          ` : ''}
+        </section>
+      ` : ''}
 
       <section class="vs-card">
         <div class="vs-card-head">
-          <span class="vs-card-title">Todas as Datas Festivas e Ciclos Sagrados (${ALL_SACRED_TIMES.length})</span>
-          <span style="color:var(--text-muted);">toque na referência para ler aqui</span>
+          <span class="vs-card-title">Todas as Datas Festivas e Ciclos Sagrados (${filteredTimes.length}${filteredTimes.length !== ALL_SACRED_TIMES.length ? ` de ${ALL_SACRED_TIMES.length}` : ''})</span>
+          ${docked && activePeriodFilter !== 'all'
+            ? '<button type="button" class="vs-chip-btn" id="vs-feast-clear-pfilter">Limpar filtro</button>'
+            : '<span style="color:var(--text-muted);">toque na referência para ler aqui</span>'}
         </div>
-        <div class="vs-seg-row">
-          ${FEAST_PERIOD_FILTERS.map((f) => {
-            const cnt = f.id === 'all' ? ALL_SACRED_TIMES.length : ALL_SACRED_TIMES.filter((x) => x.period === f.id).length;
-            return `<button type="button" class="vs-chip-btn${activePeriodFilter === f.id ? ' is-active' : ''}" data-feast-pfilter="${f.id}">${escapeHtml(f.label)} (${cnt})</button>`;
-          }).join('')}
-        </div>
+        ${docked ? '' : buildPeriodChipsHtml()}
 
         <div id="vs-feast-list-inline-host"></div>
 
@@ -555,26 +716,34 @@ export function renderFeastsTab(containerEl, { onNavigateVerse = null } = {}) {
         selectedMonthNum = Number(el.getAttribute('data-feast-month')) || 1;
         searchMonthFilter = selectedMonthNum;
         activePreviewKey = '';
+        notifyTopControls(true);
         render();
       });
     });
 
-    containerEl.querySelectorAll('[data-feast-pfilter]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        activePeriodFilter = btn.getAttribute('data-feast-pfilter') || 'all';
+    if (!docked) {
+      bindControls(containerEl, { isDropdown: false });
+    } else {
+      containerEl.querySelector('#vs-feast-clear-pfilter')?.addEventListener('click', () => {
+        activePeriodFilter = 'all';
         activePreviewKey = '';
+        notifyTopControls(true);
         render();
       });
-    });
+      containerEl.querySelector('#vs-feast-s-clear-inline')?.addEventListener('click', () => {
+        cancelSearch();
+        searchResults = null;
+        activePreviewKey = '';
+        notifyTopControls(true);
+        render();
+      });
+    }
 
-    containerEl.querySelector('#vs-feast-s-month')?.addEventListener('change', (ev) => { searchMonthFilter = Number(ev.target.value) || 0; });
-    containerEl.querySelectorAll('[data-feast-stype]').forEach((btn) => {
-      btn.addEventListener('click', () => { searchScopeType = btn.getAttribute('data-feast-stype') || 'book'; render(); });
+    containerEl.querySelector('#vs-feast-s-cancel')?.addEventListener('click', () => {
+      cancelSearch();
+      notifyTopControls(true);
+      render();
     });
-    containerEl.querySelector('#vs-feast-s-book')?.addEventListener('change', (ev) => { searchBook = Number(ev.target.value) || 1; });
-    containerEl.querySelector('#vs-feast-s-group')?.addEventListener('change', (ev) => { searchGroupId = ev.target.value || 'pentateuch'; });
-    containerEl.querySelector('#vs-feast-s-run')?.addEventListener('click', () => runCalendarSearch());
-    containerEl.querySelector('#vs-feast-s-cancel')?.addEventListener('click', () => { cancelSearch(); render(); });
 
     containerEl.querySelectorAll('[data-feast-ref-key]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -605,3 +774,5 @@ export function renderFeastsTab(containerEl, { onNavigateVerse = null } = {}) {
   render();
   return () => { destroyed = true; cancelSearch(); };
 }
+
+// FIM visual-studio-feasts.js
