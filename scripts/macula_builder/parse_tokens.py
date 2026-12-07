@@ -18,7 +18,6 @@ from typing import Dict, List, Optional, Sequence, Tuple
 
 from .schema import normalize_strong, parse_bcv_from_id_or_ref
 
-# Aumenta o limite de tamanho de campo CSV/TSV com segurança
 try:
     csv.field_size_limit(min(sys.maxsize, 16 * 1024 * 1024))
 except OverflowError:
@@ -77,7 +76,6 @@ def _strip_greek_diacritics_for_diff(text: str) -> str:
     nfd = unicodedata.normalize("NFD", text or "")
     stripped = "".join(ch for ch in nfd if not unicodedata.combining(ch))
     cleaned = re.sub(r"[^\w\u0370-\u03FF\u1F00-\u1FFF]+", "", stripped).lower()
-    # Unifica sigma final (ς -> σ)
     return cleaned.replace("ς", "σ")
 
 
@@ -111,9 +109,20 @@ def import_macula_tsv(
             raw_id = _pick(row, col_map, ("xml:id", "xmlid", "id", "clearid", "wordid"))
             raw_ref = _pick(row, col_map, ("ref", "reference", "bcv", "verse"))
             surface = _pick(row, col_map, ("text", "surface", "word", "greek", "hebrew", "unicode"))
-            if not surface and not raw_id:
+            lemma = _pick(row, col_map, ("lemma", "stronglemma", "lex", "dictform"))
+            normalized = _pick(row, col_map, ("normalized", "norm", "unpointed", "consonantal"))
+
+            if not surface and not lemma and not raw_id:
                 stats["rows_skipped"] += 1
                 continue
+
+            # Em hebraico WLC, artigos/morfemas assimilados (ex.: ה em בַּ) vêm sem `text`;
+            # guardamos "(lema)" para nunca renderizar um chip em branco acima da glosa.
+            if not surface:
+                if lemma:
+                    surface = f"({lemma})"
+                elif normalized:
+                    surface = f"({normalized})"
 
             book, chapter, verse, pos_idx = parse_bcv_from_id_or_ref(raw_id, raw_ref, 0)
             if book <= 0 or chapter <= 0 or verse <= 0:
@@ -127,8 +136,6 @@ def import_macula_tsv(
 
             token_id = raw_id or f"{'o' if testament == 'OT' else 'n'}{book:02d}{chapter:03d}{verse:03d}{pos_idx:04d}"
 
-            normalized = _pick(row, col_map, ("normalized", "norm", "unpointed", "consonantal", "after"))
-            lemma = _pick(row, col_map, ("lemma", "stronglemma", "lex", "dictform"))
             translit = _pick(row, col_map, ("transliteration", "translit", "beta"))
 
             raw_strong_ext = _pick(row, col_map, ("strongnumberx", "strongx"))
@@ -165,7 +172,9 @@ def import_macula_tsv(
             subj_ref = _pick(row, col_map, ("subjref", "subjectref"))
             participant_ref = _pick(row, col_map, ("referent", "participantref", "participant"))
             ketiv_qere = _pick(row, col_map, ("qere", "ketiv", "ketivqere", "variant"))
-            adjunct_type = _pick(row, col_map, ("adjuncttype", "adjunct", "role"))
+
+            # Não misturar `role` sintático ('v','s','o') com `adjunct_type`
+            adjunct_type = _pick(row, col_map, ("adjuncttype", "adjunct"))
             synonym_group = _pick(row, col_map, ("synonym", "synonymgroup"))
 
             batch.append((
@@ -206,7 +215,6 @@ def import_greek_clear_extras(
     if not clear_sources_dir or not clear_sources_dir.is_dir():
         return stats
 
-    # 1. Sinônimos (`sources/Clear/synonyms`)
     syn_dir = clear_sources_dir / "synonyms"
     if syn_dir.is_dir():
         syn_rows: List[Tuple[str, str, str, str, str]] = []
@@ -271,7 +279,6 @@ def import_greek_clear_extras(
                 )
             conn.commit()
 
-    # 2. Tipos de Adjuntos (`sources/Clear/adjunct-types`)
     adj_dir = clear_sources_dir / "adjunct-types"
     if adj_dir.is_dir():
         adj_rows: List[Tuple[str, str, str]] = []
@@ -288,7 +295,7 @@ def import_greek_clear_extras(
                 cmap = _build_col_index(reader.fieldnames)
                 for row in reader:
                     tid = _pick(row, cmap, ("xml:id", "id", "tokenid", "wordid", "nodeid", "sourceid", "clearid"))
-                    atype = _pick(row, cmap, ("adjuncttype", "type", "category", "label", "semanticrole", "role"))
+                    atype = _pick(row, cmap, ("adjuncttype", "type", "category", "label", "semanticrole"))
                     subtype = _pick(row, cmap, ("subtype", "subcategory", "detail"))
                     if tid and atype:
                         adj_rows.append((tid, atype, subtype))
@@ -306,7 +313,6 @@ def import_greek_clear_extras(
             )
             conn.commit()
 
-    # 3. Sentidos Léxicos Clear (`sources/Clear/wordsense`)
     ws_dir = clear_sources_dir / "wordsense"
     if ws_dir.is_dir():
         ws_updates: List[Tuple[str, str]] = []
