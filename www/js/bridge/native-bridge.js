@@ -19,9 +19,58 @@ function parentFolderPath(path) {
   return idx > 0 ? s.slice(0, idx) : s;
 }
 
+const MOCK_WORKSPACE_ROOT = '/storage/emulated/0/EstudoBiblico';
+
+const MOCK_WORKSPACE_FOLDERS = {
+  root: MOCK_WORKSPACE_ROOT,
+  downloadInbox: `${MOCK_WORKSPACE_ROOT}/Download`,
+  backups: `${MOCK_WORKSPACE_ROOT}/Backups`,
+  backupsExegesis: `${MOCK_WORKSPACE_ROOT}/Backups/Exegese`,
+  backupsSettings: `${MOCK_WORKSPACE_ROOT}/Backups/Configuracoes`,
+  databases: `${MOCK_WORKSPACE_ROOT}/Bancos`,
+  maculaDbDir: `${MOCK_WORKSPACE_ROOT}/Bancos/MACULA`,
+  peopleDbDir: `${MOCK_WORKSPACE_ROOT}/Bancos/Pessoas`,
+  indicesDbDir: `${MOCK_WORKSPACE_ROOT}/Bancos/Indices`,
+  modules: `${MOCK_WORKSPACE_ROOT}/Modulos`,
+  modulesBibles: `${MOCK_WORKSPACE_ROOT}/Modulos/Biblias`,
+  modulesCommentaries: `${MOCK_WORKSPACE_ROOT}/Modulos/Comentarios`,
+  modulesDictionaries: `${MOCK_WORKSPACE_ROOT}/Modulos/Dicionarios`,
+  modulesLibrary: `${MOCK_WORKSPACE_ROOT}/Modulos/Biblioteca`,
+  modulesMaps: `${MOCK_WORKSPACE_ROOT}/Modulos/Mapas`,
+  modulesExegesis: `${MOCK_WORKSPACE_ROOT}/Modulos/Exegese`,
+  rawData: `${MOCK_WORKSPACE_ROOT}/DadosBrutos`,
+  clearBibleRoot: `${MOCK_WORKSPACE_ROOT}/DadosBrutos/ClearBible`,
+  clearMaculaHebrew: `${MOCK_WORKSPACE_ROOT}/DadosBrutos/ClearBible/macula-hebrew`,
+  clearMaculaGreek: `${MOCK_WORKSPACE_ROOT}/DadosBrutos/ClearBible/macula-greek`,
+  clearNtConditionals: `${MOCK_WORKSPACE_ROOT}/DadosBrutos/ClearBible/nt-conditionals`,
+  clearSpeakerQuotations: `${MOCK_WORKSPACE_ROOT}/DadosBrutos/ClearBible/speaker-quotations`,
+  exports: `${MOCK_WORKSPACE_ROOT}/Exportacoes`
+};
+
+const MOCK_DESTINATIONS = [
+  { key: 'modulesBibles', label: 'Módulos → Bíblias', relativePath: 'EstudoBiblico/Modulos/Biblias', path: MOCK_WORKSPACE_FOLDERS.modulesBibles },
+  { key: 'modulesCommentaries', label: 'Módulos → Comentários', relativePath: 'EstudoBiblico/Modulos/Comentarios', path: MOCK_WORKSPACE_FOLDERS.modulesCommentaries },
+  { key: 'modulesDictionaries', label: 'Módulos → Dicionários e Léxicos', relativePath: 'EstudoBiblico/Modulos/Dicionarios', path: MOCK_WORKSPACE_FOLDERS.modulesDictionaries },
+  { key: 'modulesLibrary', label: 'Módulos → Biblioteca (PDF / EPUB)', relativePath: 'EstudoBiblico/Modulos/Biblioteca', path: MOCK_WORKSPACE_FOLDERS.modulesLibrary },
+  { key: 'modulesMaps', label: 'Módulos → Mapas e Geografia', relativePath: 'EstudoBiblico/Modulos/Mapas', path: MOCK_WORKSPACE_FOLDERS.modulesMaps },
+  { key: 'modulesExegesis', label: 'Módulos → Exegese e Livros', relativePath: 'EstudoBiblico/Modulos/Exegese', path: MOCK_WORKSPACE_FOLDERS.modulesExegesis },
+  { key: 'maculaDbDir', label: 'Bancos → MACULA (AT + NT)', relativePath: 'EstudoBiblico/Bancos/MACULA', path: MOCK_WORKSPACE_FOLDERS.maculaDbDir },
+  { key: 'peopleDbDir', label: 'Bancos → Pessoas / Genealogia', relativePath: 'EstudoBiblico/Bancos/Pessoas', path: MOCK_WORKSPACE_FOLDERS.peopleDbDir },
+  { key: 'indicesDbDir', label: 'Bancos → Índices Auxiliares', relativePath: 'EstudoBiblico/Bancos/Indices', path: MOCK_WORKSPACE_FOLDERS.indicesDbDir },
+  { key: 'backups', label: 'Backups (Geral)', relativePath: 'EstudoBiblico/Backups', path: MOCK_WORKSPACE_FOLDERS.backups },
+  { key: 'backupsExegesis', label: 'Backups → Exegese', relativePath: 'EstudoBiblico/Backups/Exegese', path: MOCK_WORKSPACE_FOLDERS.backupsExegesis },
+  { key: 'backupsSettings', label: 'Backups → Configurações', relativePath: 'EstudoBiblico/Backups/Configuracoes', path: MOCK_WORKSPACE_FOLDERS.backupsSettings },
+  { key: 'clearMaculaHebrew', label: 'Dados Brutos → MACULA Hebrew', relativePath: 'EstudoBiblico/DadosBrutos/ClearBible/macula-hebrew', path: MOCK_WORKSPACE_FOLDERS.clearMaculaHebrew },
+  { key: 'clearMaculaGreek', label: 'Dados Brutos → MACULA Greek', relativePath: 'EstudoBiblico/DadosBrutos/ClearBible/macula-greek', path: MOCK_WORKSPACE_FOLDERS.clearMaculaGreek },
+  { key: 'clearNtConditionals', label: 'Dados Brutos → NT Conditionals', relativePath: 'EstudoBiblico/DadosBrutos/ClearBible/nt-conditionals', path: MOCK_WORKSPACE_FOLDERS.clearNtConditionals },
+  { key: 'clearSpeakerQuotations', label: 'Dados Brutos → Speaker Quotations', relativePath: 'EstudoBiblico/DadosBrutos/ClearBible/speaker-quotations', path: MOCK_WORKSPACE_FOLDERS.clearSpeakerQuotations },
+  { key: 'exports', label: 'Exportações', relativePath: 'EstudoBiblico/Exportacoes', path: MOCK_WORKSPACE_FOLDERS.exports }
+];
+
 const mockState = {
   sources: [],
   peopleDbPath: '',
+  maculaDbPath: '',
   modules: [
     {
       id: 1,
@@ -55,6 +104,119 @@ function createWebFallback() {
     },
     async requestStoragePermission() {
       return { granted: true };
+    },
+    async ensureWorkspaceFolders() {
+      return {
+        ok: true,
+        rootPath: MOCK_WORKSPACE_ROOT,
+        downloadInboxPath: MOCK_WORKSPACE_FOLDERS.downloadInbox,
+        canWrite: true,
+        createdCount: 0,
+        existingCount: Object.keys(MOCK_WORKSPACE_FOLDERS).length,
+        failedCount: 0,
+        folders: { ...MOCK_WORKSPACE_FOLDERS },
+        destinations: MOCK_DESTINATIONS.map((d) => ({ ...d })),
+        createdPaths: [],
+        failedPaths: []
+      };
+    },
+    async inspectClearBibleWorkspace() {
+      const expected = `${MOCK_WORKSPACE_FOLDERS.maculaDbDir}/macula_bible.db`;
+      return {
+        ok: true,
+        rootPath: MOCK_WORKSPACE_ROOT,
+        downloadInboxPath: MOCK_WORKSPACE_FOLDERS.downloadInbox,
+        folders: { ...MOCK_WORKSPACE_FOLDERS },
+        maculaDbDir: MOCK_WORKSPACE_FOLDERS.maculaDbDir,
+        maculaDbExpectedPath: expected,
+        maculaDbPath: mockState.maculaDbPath,
+        maculaDbExists: Boolean(mockState.maculaDbPath),
+        maculaDbSizeBytes: 0,
+        foundEssentialCount: 0,
+        totalEssentialCount: 8,
+        allEssentialRawPresent: false,
+        items: []
+      };
+    },
+    async processDownloadInbox() {
+      return {
+        ok: true,
+        inboxPath: MOCK_WORKSPACE_FOLDERS.downloadInbox,
+        movedCount: 0,
+        deletedRepoFilesCount: 0,
+        unrecognizedCount: 0,
+        hasChanges: false,
+        needsUserAttention: false,
+        reposProcessed: [],
+        moved: [],
+        unrecognized: [],
+        destinations: MOCK_DESTINATIONS.map((d) => ({ ...d })),
+        sourcesUpdated: false,
+        peopleUpdated: false,
+        maculaUpdated: false
+      };
+    },
+    async moveDownloadInboxItem({ path, destinationKey }) {
+      const dest = MOCK_DESTINATIONS.find((d) => d.key === destinationKey);
+      const name = shortFileName(path);
+      return {
+        ok: true,
+        name,
+        fromPath: String(path || ''),
+        toPath: `${dest ? dest.path : MOCK_WORKSPACE_ROOT}/${name}`,
+        destinationKey: String(destinationKey || ''),
+        destinationLabel: dest ? dest.label : String(destinationKey || ''),
+        sourcesUpdated: false,
+        peopleUpdated: false,
+        maculaUpdated: false
+      };
+    },
+    async deleteDownloadInboxItem({ path }) {
+      return {
+        ok: true,
+        deleted: true,
+        deletedCount: 1,
+        deletedPath: String(path || '')
+      };
+    },
+    async openWorkspaceFolder({ folderKey = 'root' } = {}) {
+      const key = String(folderKey || 'root');
+      return {
+        opened: false,
+        method: 'web_fallback',
+        folderPath: MOCK_WORKSPACE_FOLDERS[key] || MOCK_WORKSPACE_ROOT,
+        folderKey: key
+      };
+    },
+    async getMaculaDb() {
+      const expected = `${MOCK_WORKSPACE_FOLDERS.maculaDbDir}/macula_bible.db`;
+      return {
+        path: mockState.maculaDbPath,
+        savedPath: mockState.maculaDbPath,
+        expectedPath: expected,
+        exists: Boolean(mockState.maculaDbPath),
+        valid: Boolean(mockState.maculaDbPath),
+        sizeBytes: 0,
+        tokensCount: 0,
+        conditionalsCount: 0,
+        speakersCount: 0,
+        treesCount: 0
+      };
+    },
+    async setMaculaDb({ path }) {
+      mockState.maculaDbPath = String(path || '').trim();
+      return {
+        path: mockState.maculaDbPath,
+        valid: Boolean(mockState.maculaDbPath),
+        sizeBytes: 0,
+        tokensCount: 0,
+        conditionalsCount: 0,
+        speakersCount: 0,
+        treesCount: 0
+      };
+    },
+    async queryMaculaDb() {
+      return { rows: [] };
     },
     async getStorageRoots() {
       return {
@@ -190,8 +352,18 @@ function createWebFallback() {
 
 const fallback = createWebFallback();
 
-function pluginOrFallback() {
-  return getNativePlugin() || fallback;
+function invokeMethod(methodName, payload) {
+  const nativePlugin = getNativePlugin();
+  if (nativePlugin && typeof nativePlugin[methodName] === 'function') {
+    return payload === undefined
+      ? nativePlugin[methodName]()
+      : nativePlugin[methodName](payload);
+  }
+  const fn = fallback[methodName];
+  if (typeof fn !== 'function') {
+    return Promise.reject(new Error(`Método nativo indisponível: ${methodName}`));
+  }
+  return payload === undefined ? fn() : fn(payload);
 }
 
 async function runLogged(scope, label, detailMeta, callFn) {
@@ -209,45 +381,128 @@ export const nativeBridge = {
     return Boolean(getNativePlugin());
   },
 
+  isWorkspaceInboxSupported() {
+    const p = getNativePlugin();
+    return Boolean(p && typeof p.processDownloadInbox === 'function');
+  },
+
+  isMaculaDbSupported() {
+    const p = getNativePlugin();
+    return Boolean(p && typeof p.queryMaculaDb === 'function');
+  },
+
   checkStoragePermission() {
     return runLogged('NATIVE', 'checkStoragePermission', '', () =>
-      pluginOrFallback().checkStoragePermission()
+      invokeMethod('checkStoragePermission')
     );
   },
 
   requestStoragePermission() {
     return runLogged('NATIVE', 'requestStoragePermission', '', () =>
-      pluginOrFallback().requestStoragePermission()
+      invokeMethod('requestStoragePermission')
+    );
+  },
+
+  ensureWorkspaceFolders() {
+    return runLogged('WORKSPACE', 'ensureWorkspaceFolders', '', () =>
+      invokeMethod('ensureWorkspaceFolders')
+    );
+  },
+
+  inspectClearBibleWorkspace() {
+    return runLogged('WORKSPACE', 'inspectClearBibleWorkspace', '', () =>
+      invokeMethod('inspectClearBibleWorkspace')
+    );
+  },
+
+  processDownloadInbox() {
+    return runLogged('INBOX', 'processDownloadInbox', '', () =>
+      invokeMethod('processDownloadInbox')
+    );
+  },
+
+  moveDownloadInboxItem(path, destinationKey) {
+    const cleanPath = String(path || '').trim();
+    const cleanDest = String(destinationKey || '').trim();
+    return runLogged('INBOX', 'moveDownloadInboxItem', { file: shortFileName(cleanPath), destinationKey: cleanDest }, () =>
+      invokeMethod('moveDownloadInboxItem', {
+        path: cleanPath,
+        destinationKey: cleanDest
+      })
+    );
+  },
+
+  deleteDownloadInboxItem(path) {
+    const cleanPath = String(path || '').trim();
+    return runLogged('INBOX', 'deleteDownloadInboxItem', { file: shortFileName(cleanPath) }, () =>
+      invokeMethod('deleteDownloadInboxItem', { path: cleanPath })
+    );
+  },
+
+  openWorkspaceFolder(folderKey = 'root') {
+    const cleanKey = String(folderKey || 'root').trim() || 'root';
+    return runLogged('WORKSPACE', 'openWorkspaceFolder', { folderKey: cleanKey }, () =>
+      invokeMethod('openWorkspaceFolder', { folderKey: cleanKey })
+    );
+  },
+
+  getMaculaDb() {
+    return runLogged('MACULA', 'getMaculaDb', '', () =>
+      invokeMethod('getMaculaDb')
+    );
+  },
+
+  setMaculaDb(path) {
+    const cleanPath = String(path || '').trim();
+    return runLogged('MACULA', 'setMaculaDb', { file: shortFileName(cleanPath) }, () =>
+      invokeMethod('setMaculaDb', { path: cleanPath })
+    );
+  },
+
+  queryMaculaDb(path, sql, params = []) {
+    const cleanPath = String(path || '').trim();
+    const strParams = Array.isArray(params) ? params.map(String) : [];
+    const meta = {
+      file: cleanPath ? shortFileName(cleanPath) : 'macula_bible.db',
+      sql: String(sql || '').slice(0, 480),
+      params: strParams.slice(0, 12)
+    };
+    return runLogged('MACULA_SQL', `queryMaculaDb (${meta.file})`, meta, () =>
+      invokeMethod('queryMaculaDb', {
+        path: cleanPath,
+        sql,
+        params: strParams
+      })
     );
   },
 
   getStorageRoots() {
     return runLogged('NATIVE', 'getStorageRoots', '', () =>
-      pluginOrFallback().getStorageRoots()
+      invokeMethod('getStorageRoots')
     );
   },
 
   listDirectory(path, formatId = 'mysword_bbl') {
     return runLogged('NATIVE', 'listDirectory', { path, formatId }, () =>
-      pluginOrFallback().listDirectory({ path, formatId })
+      invokeMethod('listDirectory', { path, formatId })
     );
   },
 
   listPeopleDirectory(path) {
     return runLogged('NATIVE', 'listPeopleDirectory', { path }, () =>
-      pluginOrFallback().listPeopleDirectory({ path })
+      invokeMethod('listPeopleDirectory', { path })
     );
   },
 
   getPeopleDb() {
     return runLogged('PEOPLE', 'getPeopleDb', '', () =>
-      pluginOrFallback().getPeopleDb()
+      invokeMethod('getPeopleDb')
     );
   },
 
   setPeopleDb(path) {
     return runLogged('PEOPLE', 'setPeopleDb', { file: shortFileName(path) }, () =>
-      pluginOrFallback().setPeopleDb({ path: String(path || '').trim() })
+      invokeMethod('setPeopleDb', { path: String(path || '').trim() })
     );
   },
 
@@ -259,7 +514,7 @@ export const nativeBridge = {
       params: strParams.slice(0, 12)
     };
     return runLogged('PEOPLE_SQL', `queryPeopleDb (${meta.file})`, meta, () =>
-      pluginOrFallback().queryPeopleDb({
+      invokeMethod('queryPeopleDb', {
         path: String(path || '').trim(),
         sql,
         params: strParams
@@ -275,7 +530,7 @@ export const nativeBridge = {
     formatId = 'mysword_bbl'
   }) {
     return runLogged('NATIVE', 'addSource', { path, mode, recursive, resourceKind, formatId }, () =>
-      pluginOrFallback().addSource({
+      invokeMethod('addSource', {
         path,
         mode,
         recursive: Boolean(recursive),
@@ -287,32 +542,32 @@ export const nativeBridge = {
 
   removeSource(sourceId) {
     return runLogged('NATIVE', 'removeSource', { sourceId }, () =>
-      pluginOrFallback().removeSource({ sourceId: Number(sourceId) })
+      invokeMethod('removeSource', { sourceId: Number(sourceId) })
     );
   },
 
   listSources() {
     return runLogged('NATIVE', 'listSources', '', () =>
-      pluginOrFallback().listSources()
+      invokeMethod('listSources')
     );
   },
 
   listModules(resourceKind = null) {
     const payload = resourceKind ? { resourceKind } : {};
     return runLogged('NATIVE', 'listModules', payload, () =>
-      pluginOrFallback().listModules(payload)
+      invokeMethod('listModules', payload)
     );
   },
 
   refreshSources() {
     return runLogged('NATIVE', 'refreshSources', '', () =>
-      pluginOrFallback().refreshSources()
+      invokeMethod('refreshSources')
     );
   },
 
   setModuleFavorite(moduleId, favorite) {
     return runLogged('NATIVE', 'setModuleFavorite', { moduleId, favorite }, () =>
-      pluginOrFallback().setModuleFavorite({
+      invokeMethod('setModuleFavorite', {
         moduleId: Number(moduleId),
         favorite: Boolean(favorite)
       })
@@ -322,7 +577,7 @@ export const nativeBridge = {
   openModuleFolder(path) {
     const cleanPath = String(path || '').trim();
     return runLogged('NATIVE', 'openModuleFolder', { file: shortFileName(cleanPath) }, () =>
-      pluginOrFallback().openModuleFolder({ path: cleanPath })
+      invokeMethod('openModuleFolder', { path: cleanPath })
     );
   },
 
@@ -334,7 +589,7 @@ export const nativeBridge = {
       params: strParams.slice(0, 12)
     };
     return runLogged('SQL', `queryModule (${meta.file})`, meta, () =>
-      pluginOrFallback().queryModule({
+      invokeMethod('queryModule', {
         path,
         sql,
         params: strParams
@@ -344,7 +599,7 @@ export const nativeBridge = {
 
   syncCommentaryIndex() {
     return runLogged('INDEX', 'syncCommentaryIndex', '', () =>
-      pluginOrFallback().syncCommentaryIndex()
+      invokeMethod('syncCommentaryIndex')
     );
   },
 
@@ -355,13 +610,13 @@ export const nativeBridge = {
       verse: Math.max(1, Number(verse) || 1)
     };
     return runLogged('INDEX', 'queryCommentaryCoverage', payload, () =>
-      pluginOrFallback().queryCommentaryCoverage(payload)
+      invokeMethod('queryCommentaryCoverage', payload)
     );
   },
 
   syncDictionaryIndex() {
     return runLogged('INDEX', 'syncDictionaryIndex', '', () =>
-      pluginOrFallback().syncDictionaryIndex()
+      invokeMethod('syncDictionaryIndex')
     );
   },
 
@@ -372,13 +627,15 @@ export const nativeBridge = {
       : [];
     const payload = { term: cleanTerm, candidates: list };
     return runLogged('INDEX', 'queryDictionaryTerm', { term: cleanTerm, count: list.length }, () =>
-      pluginOrFallback().queryDictionaryTerm(payload)
+      invokeMethod('queryDictionaryTerm', payload)
     );
   },
 
   closeAllModules() {
     return runLogged('NATIVE', 'closeAllModules', '', () =>
-      pluginOrFallback().closeAllModules()
+      invokeMethod('closeAllModules')
     );
   }
 };
+
+// FIM native-bridge.js
