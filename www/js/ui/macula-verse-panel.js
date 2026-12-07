@@ -1,5 +1,5 @@
 /**
- * Painel Linguístico Unificado MACULA (AT + NT — 66 livros, 100% off-line + Tradutor PT-BR em Lote).
+ * Painel Linguístico Unificado do Texto Original (AT + NT — 66 livros, 100% off-line + Tradutor PT-BR em Lote).
  * Reutilizável no Leitor Bíblico (`reader-view.js`), na Mesa Exegética
  * (`exegesis-replica-readers.js`) e na ponte com a IA Gemini (`gemini-studio-modal.js`).
  *
@@ -9,7 +9,8 @@
  *    legíveis, referentes resolvidos com cores, adjuntos circunstanciais reais e sinônimos gregos).
  * 2. Árvore Sintática Lowfat multicor por camada (`N1` a `N6`), tipos de nós em PT-BR e suporte
  *    completo a períodos contínuos multi-versículo (destaque do versículo atual + filtro "Somente v. X").
- * 3. Participantes & Papéis Semânticos com identificação por cor (`P1`, `P2`, `P3`…) e nomes reais.
+ * 3. Participantes & Papéis Semânticos com identificação por cor (`P1`, `P2`, `P3`…), nomes reais
+ *    e tratamento limpo para referentes implícitos/não especificados (sem códigos de zeros).
  * 4. Discurso & Crítica (Falantes/Citações em PT-BR, Orações Condicionais do NT e SBLGNT × N1904).
  * 5. Central "Traduzir PT-BR" embutida (glosas do capítulo, todos os falantes dos 66 livros,
  *    notas de condicionais e backup/restauração em JSON).
@@ -219,7 +220,7 @@ export function ensureMaculaPanelStyles() {
   const st = document.createElement('style');
   st.id = 'macula-verse-panel-styles';
   st.textContent = `
-    /* Selos discretos no Leitor Bíblico */
+    /* Etiquetas padronizadas ao lado dos versículos: fundo colorido sólido, letra branca e sem borda */
     .v-macula-bar {
       display: inline-flex;
       align-items: center;
@@ -232,40 +233,62 @@ export function ensureMaculaPanelStyles() {
       display: inline-flex;
       align-items: center;
       gap: 3px;
-      padding: 1px 6px;
+      padding: 2px 8px;
       border-radius: 999px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.16));
-      background: var(--bg-surface, #fbf9f4);
-      color: var(--text-main, #1f2328);
+      border: none;
+      background: var(--pill-bg, var(--accent, #274c77));
+      color: #ffffff;
       font-family: var(--font-ui, system-ui, sans-serif);
       font-size: 10.6px;
       font-weight: 700;
       line-height: 1.35;
       cursor: pointer;
       white-space: nowrap;
+      text-decoration: none;
     }
     .v-macula-pill--spk {
-      border-color: var(--spk-col, #2563eb);
-      color: var(--spk-col, #2563eb);
-      background: var(--bg-surface, #fbf9f4);
+      background: var(--spk-col, #2563eb);
+      color: #ffffff;
+      border: none;
     }
     .v-macula-pill--cond {
-      border-color: var(--cond-col, #059669);
-      color: #ffffff;
       background: var(--cond-col, #059669);
+      color: #ffffff;
+      border: none;
     }
     .v-macula-pill--diff {
-      border-color: #d97706;
-      color: #b45309;
-      background: rgba(217, 119, 6, 0.12);
+      background: #c2410c;
+      color: #ffffff;
+      border: none;
     }
     .v-macula-pill--open {
-      border-color: var(--accent, #274c77);
-      color: var(--accent, #274c77);
-      background: var(--accent-soft, rgba(39, 76, 119, 0.1));
+      background: var(--accent, #274c77);
+      color: #ffffff;
+      border: none;
+    }
+    /* Padrão pronto para futuras etiquetas sintáticas, gramaticais, discursivas e semânticas */
+    .v-macula-pill--syntax {
+      background: var(--syn-col, #7c3aed);
+      color: #ffffff;
+      border: none;
+    }
+    .v-macula-pill--grammar {
+      background: var(--gram-col, #0d9488);
+      color: #ffffff;
+      border: none;
+    }
+    .v-macula-pill--discourse {
+      background: var(--disc-col, #0284c7);
+      color: #ffffff;
+      border: none;
+    }
+    .v-macula-pill--semantic {
+      background: var(--sem-col, #db2777);
+      color: #ffffff;
+      border: none;
     }
 
-    /* Modal do Painel Linguístico MACULA */
+    /* Modal do Painel Linguístico do Texto Original */
     .mac-backdrop {
       position: fixed;
       inset: 0;
@@ -578,6 +601,13 @@ export function ensureMaculaPanelStyles() {
       padding: 2px 8px;
       font-size: 12px;
     }
+    .mac-part-pill--muted {
+      border: 1px dashed var(--border, rgba(31, 35, 40, 0.28));
+      background: var(--bg-surface, #ffffff);
+      color: var(--text-muted, #5a616a);
+      cursor: default;
+      font-weight: 600;
+    }
     .mac-part-tag {
       display: inline-flex;
       align-items: center;
@@ -738,7 +768,8 @@ export function ensureMaculaPanelStyles() {
 }
 
 /**
- * Gera os selos compactos MACULA para exibição no final de um versículo no Leitor Bíblico.
+ * Gera os selos padronizados do Texto Original para exibição ao lado de um versículo no Leitor Bíblico.
+ * Todos seguem o padrão visual unificado: fundo colorido sólido, letra branca e sem borda.
  */
 export function buildVerseMaculaBadgeHtml(
   verseNum,
@@ -746,7 +777,8 @@ export function buildVerseMaculaBadgeHtml(
     speakers = [],
     conditionals = [],
     diffKind = '',
-    showAlwaysOpen = false
+    showAlwaysOpen = false,
+    extraPills = []
   } = {}
 ) {
   const pills = [];
@@ -758,7 +790,7 @@ export function buildVerseMaculaBadgeHtml(
       ? `${deepest.speakerLabelPt.slice(0, 16)}…`
       : deepest.speakerLabelPt;
     const nestTag = deepest.nestingLevel > 1 ? ` N${deepest.nestingLevel}` : '';
-    const title = `Falante no versículo: ${trail} (toque para abrir análise MACULA)`;
+    const title = `Falante no versículo: ${trail} (toque para abrir o Texto Original)`;
     pills.push(
       `<button type="button" class="v-macula-pill v-macula-pill--spk" ` +
         `style="--spk-col:${escapeHtml(deepest.speakerColor || '#2563eb')};" ` +
@@ -787,11 +819,27 @@ export function buildVerseMaculaBadgeHtml(
     );
   }
 
+  if (Array.isArray(extraPills) && extraPills.length) {
+    const allowedVariants = new Set(['syntax', 'grammar', 'discourse', 'semantic']);
+    for (const ep of extraPills) {
+      if (!ep || !ep.label) continue;
+      const variant = allowedVariants.has(ep.variant) ? ep.variant : 'grammar';
+      const customBg = ep.color ? ` style="--pill-bg:${escapeHtml(ep.color)};background:${escapeHtml(ep.color)};"` : '';
+      const tab = ep.tab || 'interlinear';
+      const title = ep.title || ep.label;
+      pills.push(
+        `<button type="button" class="v-macula-pill v-macula-pill--${variant}"${customBg} ` +
+          `data-macula-verse="${Number(verseNum)}" data-macula-tab="${escapeHtml(tab)}" ` +
+          `title="${escapeHtml(title)}">${escapeHtml(ep.label)}</button>`
+      );
+    }
+  }
+
   if (showAlwaysOpen && !pills.length) {
     pills.push(
       `<button type="button" class="v-macula-pill v-macula-pill--open" ` +
         `data-macula-verse="${Number(verseNum)}" data-macula-tab="interlinear" ` +
-        `title="Abrir análise linguística original MACULA (AT/NT)">Original</button>`
+        `title="Abrir análise do Texto Original (AT/NT)">Original</button>`
     );
   }
 
@@ -881,7 +929,7 @@ export function closeMaculaVersePanel() {
 }
 
 /**
- * Abre o Painel Linguístico MACULA para qualquer versículo dos 66 livros.
+ * Abre o Painel do Texto Original para qualquer versículo dos 66 livros.
  */
 export function openMaculaVersePanel({
   book = 1,
@@ -929,7 +977,7 @@ export function openMaculaVersePanel({
   backdrop.className = 'mac-backdrop';
   backdrop.setAttribute('role', 'dialog');
   backdrop.setAttribute('aria-modal', 'true');
-  backdrop.setAttribute('aria-label', `Análise MACULA — ${formatReference(b, c, v)}`);
+  backdrop.setAttribute('aria-label', `Texto Original — ${formatReference(b, c, v)}`);
   backdrop.setAttribute('data-bref-skip', '1');
   backdrop.setAttribute('data-ai-no-translate', '1');
   document.body.appendChild(backdrop);
@@ -1045,13 +1093,27 @@ export function openMaculaVersePanel({
       }
 
       if (destroyed) return;
-      if (res && res.translatedCount > 0) {
-        trStatusText = `Concluído: ${res.translatedCount} termo(s) traduzido(s) e salvo(s) permanentemente (${res.requestsUsed} req. • ${res.modelId || 'Gemini'}).`;
-        eventBus.emit(EVENTS.TOAST, `${res.translatedCount} tradução(ões) PT-BR salva(s) no cache.`);
+      const totalPend = Number((res && res.totalPending) || 0);
+      const translated = Number((res && res.translatedCount) || 0);
+      const missing = Number((res && res.missingCount) || 0);
+      const reqs = Number((res && res.requestsUsed) || 0);
+      const modelLbl = (res && res.modelId) || 'Gemini';
+
+      if (totalPend === 0) {
+        trStatusText = 'Todos os termos deste conjunto já estão traduzidos em PT-BR.';
+      } else if (translated > 0 && missing > 0) {
+        trStatusText = `Parcialmente concluído: ${translated} termo(s) traduzido(s) e salvo(s); ${missing} ainda pendente(s) (${reqs} req. • ${modelLbl}). Toque novamente para concluir os restantes.`;
+        eventBus.emit(EVENTS.TOAST, `${translated} tradução(ões) salva(s) (${missing} restante(s)).`);
+        clearMaculaCache();
+        await loadBundle({ preserveSelection: true });
+      } else if (translated > 0) {
+        trStatusText = `Concluído: ${translated} termo(s) traduzido(s) e salvo(s) permanentemente (${reqs} req. • ${modelLbl}).`;
+        eventBus.emit(EVENTS.TOAST, `${translated} tradução(ões) PT-BR salva(s) no cache.`);
         clearMaculaCache();
         await loadBundle({ preserveSelection: true });
       } else {
-        trStatusText = 'Todos os termos deste conjunto já estão traduzidos em PT-BR.';
+        trStatusText = '';
+        trErrorText = `A IA não retornou traduções válidas para os ${totalPend} termo(s) pendente(s) (${reqs} req.). Tente novamente em instantes.`;
       }
       await refreshTranslationInspection();
     } catch (err) {
@@ -1079,7 +1141,7 @@ export function openMaculaVersePanel({
       return;
     }
     const json = exportMaculaPtCacheJson();
-    const ok = triggerJsonDownload('macula-traducoes-ptbr.json', json);
+    const ok = triggerJsonDownload('texto-original-traducoes-ptbr.json', json);
     eventBus.emit(
       EVENTS.TOAST,
       ok ? `Backup exportado (${stats.totalCount} traduções PT-BR).` : 'Não foi possível exportar o arquivo JSON.'
@@ -1284,7 +1346,7 @@ export function openMaculaVersePanel({
 
     if (tok.senseLabelPt) {
       kvItems.push({
-        k: tok.testament === 'NT' ? 'Sentido Clear' : 'Sentido SDBH',
+        k: tok.testament === 'NT' ? 'Sentido Contextual' : 'Sentido SDBH',
         v: tok.senseLabelPt
       });
     }
@@ -1300,16 +1362,20 @@ export function openMaculaVersePanel({
         <div class="mac-kv" style="grid-column: 1 / -1;">
           <span class="mac-kv-k">Referente / Sujeito</span>
           <div class="mac-btn-row" style="margin-top:2px;">
-            ${tok.resolvedRefs.map((r) => `
-              <button type="button" class="mac-part-pill mac-part-pill--inline"
-                style="--p-col:${escapeHtml(r.color)};--p-soft:${escapeHtml(r.softColor)};--p-border:${escapeHtml(r.borderColor)};"
-                data-mac-open-part="${escapeHtml(r.refKey)}"
-                title="Abrir em Participantes & Ações e destacar este participante">
-                <span class="mac-part-tag">${escapeHtml(r.badgeTag)}</span>
-                <span>${escapeHtml(r.displayName)}</span>
-                ${r.originRefPt && !r.sameVerse ? `<span class="mac-part-sub">(${escapeHtml(r.originRefPt)})</span>` : ''}
-              </button>
-            `).join('')}
+            ${tok.resolvedRefs.map((r) => (
+              r.isUnspecified || !r.refKey
+                ? `<span class="mac-part-pill mac-part-pill--inline mac-part-pill--muted">${escapeHtml(r.displayName || 'Implícito / Não especificado')}</span>`
+                : `
+                  <button type="button" class="mac-part-pill mac-part-pill--inline"
+                    style="--p-col:${escapeHtml(r.color)};--p-soft:${escapeHtml(r.softColor)};--p-border:${escapeHtml(r.borderColor)};"
+                    data-mac-open-part="${escapeHtml(r.refKey)}"
+                    title="Abrir em Participantes & Ações e destacar este participante">
+                    <span class="mac-part-tag">${escapeHtml(r.badgeTag)}</span>
+                    <span>${escapeHtml(r.displayName)}</span>
+                    ${r.originRefPt && !r.sameVerse ? `<span class="mac-part-sub">(${escapeHtml(r.originRefPt)})</span>` : ''}
+                  </button>
+                `
+            )).join('')}
           </div>
         </div>
       `
@@ -1343,7 +1409,7 @@ export function openMaculaVersePanel({
             <button type="button" class="mac-btn" id="mac-close-occ">&times;</button>
           </div>
           ${occState.loading
-            ? '<div style="color:var(--text-muted);">Buscando ocorrências no banco MACULA...</div>'
+            ? '<div style="color:var(--text-muted);">Buscando ocorrências no Texto Original...</div>'
             : (occState.items && occState.items.length
                 ? `<div class="mac-occ-list">${occState.items.map((it) => `
                     <button type="button" class="mac-occ-item" data-mac-jump="${it.book}:${it.chapter}:${it.verse}">
@@ -1401,9 +1467,9 @@ export function openMaculaVersePanel({
     if (!bundle || !bundle.syntaxTree || !bundle.syntaxTree.root) {
       return `
         <div class="mac-card">
-          <div class="mac-card-title">Árvore Sintática Lowfat não disponível neste versículo</div>
+          <div class="mac-card-title">Árvore Sintática não disponível neste versículo</div>
           <div style="color:var(--text-muted);">
-            Em períodos contínuos multi-versículo (como 1Tm 1:5–7 ou Ef 1:3–14), é necessário compilar <code>macula_bible.db</code> com a versão atualizada do workflow <em>Compilar Banco MACULA</em> no GitHub Actions (que indexa todos os versículos cobertos por cada sentença Lowfat).
+            Em períodos contínuos multi-versículo (como 1Tm 1:5–7 ou Ef 1:3–14), é necessário atualizar o banco <code>macula_bible.db</code> com a versão mais recente do compilador de árvores sintáticas.
           </div>
         </div>
       `;
@@ -1515,16 +1581,20 @@ export function openMaculaVersePanel({
                     ${rel.arguments.map((a) => {
                       const targets = Array.isArray(a.targets) ? a.targets : [];
                       const targetsHtml = targets.length
-                        ? targets.map((tg) => `
-                            <button type="button" class="mac-part-pill mac-part-pill--inline${highlightedParticipantRef === tg.refKey ? ' is-active' : ''}"
-                              style="--p-col:${escapeHtml(tg.color)};--p-soft:${escapeHtml(tg.softColor)};--p-border:${escapeHtml(tg.borderColor)};"
-                              data-mac-part-ref="${escapeHtml(tg.refKey)}">
-                              ${tg.badgeTag ? `<span class="mac-part-tag">${escapeHtml(tg.badgeTag)}</span>` : ''}
-                              <span>${escapeHtml(tg.displayName)}</span>
-                              ${tg.originRefPt && !tg.sameVerse ? `<span class="mac-part-sub">(${escapeHtml(tg.originRefPt)})</span>` : ''}
-                            </button>
-                          `).join(' ')
-                        : `<span>${escapeHtml(a.targetSurface || a.targetRef)}</span>`;
+                        ? targets.map((tg) => (
+                            tg.isUnspecified || !tg.refKey
+                              ? `<span class="mac-part-pill mac-part-pill--inline mac-part-pill--muted">${escapeHtml(tg.displayName || 'Implícito / Não especificado')}</span>`
+                              : `
+                                <button type="button" class="mac-part-pill mac-part-pill--inline${highlightedParticipantRef === tg.refKey ? ' is-active' : ''}"
+                                  style="--p-col:${escapeHtml(tg.color)};--p-soft:${escapeHtml(tg.softColor)};--p-border:${escapeHtml(tg.borderColor)};"
+                                  data-mac-part-ref="${escapeHtml(tg.refKey)}">
+                                  ${tg.badgeTag ? `<span class="mac-part-tag">${escapeHtml(tg.badgeTag)}</span>` : ''}
+                                  <span>${escapeHtml(tg.displayName)}</span>
+                                  ${tg.originRefPt && !tg.sameVerse ? `<span class="mac-part-sub">(${escapeHtml(tg.originRefPt)})</span>` : ''}
+                                </button>
+                              `
+                          )).join(' ')
+                        : `<span class="mac-part-pill mac-part-pill--inline mac-part-pill--muted">${escapeHtml(a.targetSurface || a.targetRef || 'Implícito / Não especificado')}</span>`;
                       return `
                         <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
                           <strong style="font-size:12.4px;">&bull; ${escapeHtml(a.rolePt)}:</strong>
@@ -1550,7 +1620,7 @@ export function openMaculaVersePanel({
 
     return `
       <section class="mac-card">
-        <div class="mac-card-title">Falantes &amp; Citações Aninhadas (Speaker-Quotations)</div>
+        <div class="mac-card-title">Falantes &amp; Citações Aninhadas</div>
         ${speakers.length
           ? speakers.map((s) => `
               <div style="padding:9px 11px;border-radius:8px;border:1px solid var(--border);border-left:4px solid ${escapeHtml(s.speakerColor)};background:var(--bg-app);margin-left:${Math.min(3, s.nestingLevel - 1) * 14}px;">
@@ -1561,13 +1631,13 @@ export function openMaculaVersePanel({
               </div>
             `).join('')
           : (totalSpeakersInDb === 0
-              ? '<div style="color:#b45309;font-size:12.6px;"><strong>Tabela de falantes vazia neste arquivo <code>macula_bible.db</code>.</strong> Execute novamente o workflow <em>Compilar Banco MACULA</em> no GitHub Actions (com o novo <code>parse_extras.py</code>) e substitua o banco em <code>EstudoBiblico/Download/</code>.</div>'
+              ? '<div style="color:#b45309;font-size:12.6px;"><strong>Tabela de falantes vazia neste arquivo <code>macula_bible.db</code>.</strong> Recompile o banco do Texto Original no GitHub Actions e substitua o arquivo em <code>EstudoBiblico/Download/</code>.</div>'
               : '<div style="color:var(--text-muted);">Trecho de narração direta (nenhuma citação direta registrada para este versículo).</div>')}
       </section>
 
       ${isNT ? `
         <section class="mac-card">
-          <div class="mac-card-title">Orações Condicionais do NT Grego (NT-Conditionals)</div>
+          <div class="mac-card-title">Orações Condicionais do NT Grego</div>
           ${conds.length
             ? conds.map((cd) => {
                 const timeTxt = cd.timeOrientationPt || cd.timeOrientation;
@@ -1631,15 +1701,15 @@ export function openMaculaVersePanel({
 
     let bodyHtml = '';
     if (loading) {
-      bodyHtml = '<div class="mac-card" style="text-align:center;padding:24px;">Consultando banco MACULA off-line...</div>';
+      bodyHtml = '<div class="mac-card" style="text-align:center;padding:24px;">Consultando base do Texto Original off-line...</div>';
     } else if (!bundle || !bundle.available) {
       bodyHtml = `
         <div class="mac-card mac-card--accent">
-          <div class="mac-card-title">Banco <code>macula_bible.db</code> ainda não instalado</div>
+          <div class="mac-card-title">Base do Texto Original (<code>macula_bible.db</code>) ainda não instalada</div>
           <div style="color:var(--text-muted);">
-            Para ativar análise interlinear dos 66 livros, árvores sintáticas Lowfat, rastreador de participantes, condicionais do NT e citações de falantes, copie o arquivo <strong><code>macula_bible.db</code></strong> para <code>EstudoBiblico/Download/</code> ou <code>${escapeHtml((dbStatus && dbStatus.expectedPath) || 'EstudoBiblico/Bancos/MACULA/macula_bible.db')}</code>.
+            Para ativar análise interlinear dos 66 livros, árvores sintáticas, rastreador de participantes, condicionais do NT e citações de falantes, copie o arquivo <strong><code>macula_bible.db</code></strong> para <code>EstudoBiblico/Download/</code> ou <code>${escapeHtml((dbStatus && dbStatus.expectedPath) || 'EstudoBiblico/Bancos/MACULA/macula_bible.db')}</code>.
           </div>
-          ${typeof onOpenInboxSetup === 'function' ? '<div><button type="button" class="mac-btn mac-btn--primary" id="mac-open-inbox">Verificar pasta Download &amp; Clear-Bible</button></div>' : ''}
+          ${typeof onOpenInboxSetup === 'function' ? '<div><button type="button" class="mac-btn mac-btn--primary" id="mac-open-inbox">Verificar pasta Download</button></div>' : ''}
         </div>
       `;
     } else {
@@ -1660,16 +1730,16 @@ export function openMaculaVersePanel({
       <div class="mac-sheet">
         <div class="mac-head">
           <div style="min-width:0;">
-            <h2 class="mac-title">MACULA Exegético — ${escapeHtml(refTitle)}</h2>
+            <h2 class="mac-title">Texto Original — ${escapeHtml(refTitle)}</h2>
             <div class="mac-sub">
               ${bundle && bundle.available
                 ? `${bundle.testament === 'OT' ? 'Antigo Testamento (Hebraico/Aramaico • WLC)' : `Novo Testamento (Grego • ${bundle.edition})`} • ${bundle.tokens.length} unidade(s)`
-                : 'Motor linguístico Clear-Bible (66 livros off-line)'}
+                : 'Análise do Texto Original (66 livros off-line)'}
             </div>
           </div>
           <div class="mac-btn-row">
             ${bundle && bundle.available ? `
-              <button type="button" class="mac-btn${showTrDrawer ? ' mac-btn--ok' : ''}" id="mac-btn-toggle-tr" title="Traduzir falantes, glosas e notas para PT-BR em lote">Traduzir PT-BR</button>
+              <button type="button" class="mac-btn${showTrDrawer ? ' mac-btn--ok' : ''}" id="mac-btn-toggle-tr" title="Traduzir falantes, glosas e notas do Texto Original para PT-BR em lote">Traduzir PT-BR</button>
             ` : ''}
             ${isNT && bundle && bundle.available ? `
               <button type="button" class="mac-btn${activeEdition === 'SBLGNT' ? ' mac-btn--primary' : ''}" data-mac-ed="SBLGNT">SBLGNT</button>
@@ -1786,6 +1856,7 @@ export function openMaculaVersePanel({
     backdrop.querySelectorAll('[data-mac-open-part]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const refKey = btn.getAttribute('data-mac-open-part') || '';
+        if (!refKey) return;
         activeTab = 'participants';
         highlightedParticipantRef = refKey;
         render();
@@ -1848,6 +1919,7 @@ export function openMaculaVersePanel({
     backdrop.querySelectorAll('[data-mac-part-ref]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const refId = btn.getAttribute('data-mac-part-ref') || '';
+        if (!refId) return;
         highlightedParticipantRef = highlightedParticipantRef === refId ? '' : refId;
         render();
       });
@@ -1861,7 +1933,7 @@ export function openMaculaVersePanel({
       const txt = await buildMaculaAiGroundingText(b, c, v, { edition: activeEdition });
       if (!txt) return;
       const ok = await copyTextSafe(txt);
-      eventBus.emit(EVENTS.TOAST, ok ? 'Dados MACULA copiados.' : 'Não foi possível copiar.');
+      eventBus.emit(EVENTS.TOAST, ok ? 'Dados do Texto Original copiados.' : 'Não foi possível copiar.');
     });
 
     backdrop.querySelector('#mac-btn-send-ai')?.addEventListener('click', async () => {
