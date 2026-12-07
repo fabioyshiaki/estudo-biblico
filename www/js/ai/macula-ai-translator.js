@@ -1,5 +1,5 @@
 /**
- * Motor de Tradução em Lote (EN -> PT-BR) para o banco `macula_bible.db` dentro do próprio app (v2).
+ * Motor de Tradução em Lote (EN -> PT-BR) para o banco `macula_bible.db` dentro do próprio app (v3).
  * - Usa a chave gratuita do Gemini já configurada em Configurações -> IA, com cascata automática
  *   de fallback entre os modelos gratuitos (`resolveGeminiRoute` + `callGeminiGenerateContent`).
  * - Lotes calibrados para resposta JSON 100% confiável sem truncamento:
@@ -8,7 +8,8 @@
  *   • Notas das Condicionais do NT: até 25 notas por requisição.
  * - Recuperação automática de JSON parcialmente truncado + 1 re-tentativa automática para
  *   itens eventualmente omitidos pela IA no lote.
- * - Salva no IndexedDB (`macula-pt-cache.js`) após CADA lote concluído.
+ * - Calcula totais reais (traduzidos / total / pendentes) para Falantes (66 livros), Notas (NT),
+ *   Glosas do capítulo atual e Glosas totais de toda a Bíblia (AT + NT).
  */
 
 import { nativeBridge } from '../bridge/native-bridge.js';
@@ -35,6 +36,9 @@ export const MAX_GLOSSES_PER_REQUEST = 80;
 export const MAX_NOTES_PER_REQUEST = 25;
 
 const INTER_BATCH_DELAY_MS = 1000;
+
+let cachedTotalBibleGlosses = null;
+let cachedTotalBibleGlossesDbPath = '';
 
 function sleepAbortable(ms, signal) {
   return new Promise((resolve, reject) => {
@@ -233,7 +237,7 @@ async function runBatchedTranslation({
   onProgress = null
 }) {
   if (!hasGeminiApiKey()) {
-    throw new Error('Configure sua chave gratuita em Configurações → IA para traduzir os termos do MACULA.');
+    throw new Error('Configure sua chave gratuita em Configurações → IA para traduzir os termos do Texto Original.');
   }
 
   await initMaculaPtCache();
@@ -361,18 +365,22 @@ async function runBatchedTranslation({
 }
 
 // =============================================================================
-// COLETORES DE TERMOS PENDENTES NO BANCO `macula_bible.db`
+// ANALISADORES DE TOTAIS E PENDÊNCIAS NO BANCO `macula_bible.db`
 // =============================================================================
 
-async function collectPendingSpeakers() {
+async function analyzeSpeakersProgress() {
   await initMaculaPtCache();
   const rows = await runMaculaQuery(
     'SELECT DISTINCT speaker_label, speaker_id FROM speaker_quotations',
     []
   );
 
+  let total = 0;
+  let cachedCount = 0;
+  let staticCount = 0;
   const pending = [];
   const seen = new Set();
+
   for (const r of rows) {
     const parsed = parseRawSpeakerPayload(r.speaker_label, r.speaker_id);
     const rawName = String(parsed.speakerLabel || '').replace(/\s+/g, ' ').trim();
@@ -380,15 +388,27 @@ async function collectPendingSpeakers() {
     const low = rawName.toLowerCase();
     if (seen.has(low)) continue;
     seen.add(low);
+    total++;
 
-    if (hasCachedMaculaPt('speaker', rawName)) continue;
-    if (isSpeakerStaticallyTranslatedPt(rawName)) continue;
-    pending.push(rawName);
+    if (hasCachedMaculaPt('speaker', rawName)) {
+      cachedCount++;
+    } else if (isSpeakerStaticallyTranslatedPt(rawName)) {
+      staticCount++;
+    } else {
+      pending.push(rawName);
+    }
   }
-  return pending;
+
+  return {
+    total,
+    cachedCount,
+    staticCount,
+    translatedCount: cachedCount + staticCount,
+    pending
+  };
 }
 
-async function collectPendingConditionalNotes() {
+async function analyzeConditionalNotesProgress() {
   await initMaculaPtCache();
   const [condRows, nonCondRows] = await Promise.all([
     runMaculaQuery(
@@ -401,49 +421,64 @@ async function collectPendingConditionalNotes() {
     )
   ]);
 
+  let total = 0;
+  let translatedCount = 0;
   const pending = [];
   const seen = new Set();
 
-  const pushIfPending = (raw) => {
+  const inspectItem = (raw) => {
     const clean = String(raw || '').replace(/\s+/g, ' ').trim();
     if (!clean || clean.length < 3) return;
     const low = clean.toLowerCase();
     if (seen.has(low)) return;
     seen.add(low);
-    if (hasCachedMaculaPt('note', clean)) return;
-    pending.push(clean);
+    total++;
+    if (hasCachedMaculaPt('note', clean)) {
+      translatedCount++;
+    } else {
+      pending.push(clean);
+    }
   };
 
-  for (const r of condRows) pushIfPending(r.notes);
+  for (const r of condRows) inspectItem(r.notes);
   for (const r of nonCondRows) {
-    pushIfPending(r.notes);
-    pushIfPending(r.category);
+    inspectItem(r.notes);
+    inspectItem(r.category);
   }
 
-  return pending;
+  return {
+    total,
+    translatedCount,
+    pending
+  };
 }
 
-function collectGlossesFromSyntaxNode(node, outSet) {
+function collectGlossesFromSyntaxNode(node, outMap) {
   if (!node || typeof node !== 'object') return;
   if (node.k === 'w') {
     const g = String(node.g || '').replace(/\s+/g, ' ').trim();
-    if (g && g !== '-' && g !== '—') outSet.add(g);
+    if (g && g !== '-' && g !== '—') {
+      const low = g.toLowerCase();
+      if (!outMap.has(low)) outMap.set(low, g);
+    }
     return;
   }
   if (Array.isArray(node.ch)) {
-    for (const ch of node.ch) collectGlossesFromSyntaxNode(ch, outSet);
+    for (const ch of node.ch) collectGlossesFromSyntaxNode(ch, outMap);
   }
 }
 
-async function collectPendingGlossesForScope({ book, chapter, verse = 0, edition = '' }) {
+async function analyzeGlossesForScope({ book, chapter, verse = 0, edition = '' }) {
   await initMaculaPtCache();
   const b = Number(book) || 0;
   const c = Number(chapter) || 0;
   const v = Number(verse) || 0;
-  if (!b || !c) return [];
+  if (!b || !c) {
+    return { total: 0, translatedCount: 0, pending: [] };
+  }
 
   const targetEd = edition || (b <= 39 ? 'WLC' : 'SBLGNT');
-  const rawSet = new Set();
+  const uniqueMap = new Map();
 
   const tokenSql = v > 0
     ? "SELECT DISTINCT gloss_en FROM tokens WHERE edition = ? AND book = ? AND chapter = ? AND verse = ? AND gloss_en IS NOT NULL AND gloss_en != ''"
@@ -462,25 +497,67 @@ async function collectPendingGlossesForScope({ book, chapter, verse = 0, edition
 
   for (const r of tokRows) {
     const g = String(r.gloss_en || '').replace(/\s+/g, ' ').trim();
-    if (g && g !== '-' && g !== '—') rawSet.add(g);
+    if (g && g !== '-' && g !== '—') {
+      const low = g.toLowerCase();
+      if (!uniqueMap.has(low)) uniqueMap.set(low, g);
+    }
   }
   for (const r of treeRows) {
     if (!r || !r.tree_json) continue;
     try {
       const parsed = JSON.parse(String(r.tree_json));
-      collectGlossesFromSyntaxNode(parsed, rawSet);
+      collectGlossesFromSyntaxNode(parsed, uniqueMap);
     } catch (err) {
       // ignora árvore malformada
     }
   }
 
+  let translatedCount = 0;
   const pending = [];
-  for (const g of rawSet) {
-    if (!hasCachedMaculaPt('gloss', g)) {
+  for (const g of uniqueMap.values()) {
+    if (hasCachedMaculaPt('gloss', g)) {
+      translatedCount++;
+    } else {
       pending.push(g);
     }
   }
-  return pending;
+
+  return {
+    total: uniqueMap.size,
+    translatedCount,
+    pending
+  };
+}
+
+/**
+ * Conta quantas glosas únicas existem em toda a Bíblia (AT WLC + NT SBLGNT) no banco `macula_bible.db`.
+ * Resultado mantido em cache de sessão para abertura instantânea do painel.
+ */
+async function getTotalBibleGlossesCount() {
+  const st = await getMaculaStatus();
+  if (!st || !st.available || !st.path) return 0;
+
+  if (cachedTotalBibleGlosses !== null && cachedTotalBibleGlossesDbPath === st.path) {
+    return cachedTotalBibleGlosses;
+  }
+
+  try {
+    const rows = await runMaculaQuery(
+      `SELECT COUNT(DISTINCT LOWER(TRIM(gloss_en))) AS cnt
+       FROM tokens
+       WHERE edition IN ('WLC', 'SBLGNT')
+         AND gloss_en IS NOT NULL
+         AND TRIM(gloss_en) != ''
+         AND TRIM(gloss_en) NOT IN ('-', '—')`,
+      []
+    );
+    const cnt = rows.length && rows[0] ? (Number(rows[0].cnt) || 0) : 0;
+    cachedTotalBibleGlosses = cnt;
+    cachedTotalBibleGlossesDbPath = st.path;
+    return cnt;
+  } catch (err) {
+    return 0;
+  }
 }
 
 // =============================================================================
@@ -489,31 +566,52 @@ async function collectPendingGlossesForScope({ book, chapter, verse = 0, edition
 
 export async function inspectPendingMaculaTranslations({ book = 0, chapter = 0, edition = '' } = {}) {
   await initMaculaPtCache();
-  const [pendingSpeakers, pendingNotes, pendingChapterGlosses] = await Promise.all([
-    collectPendingSpeakers(),
-    collectPendingConditionalNotes(),
+  const [spkInfo, noteInfo, chGlossInfo, totalBibleGlossesCount] = await Promise.all([
+    analyzeSpeakersProgress(),
+    analyzeConditionalNotesProgress(),
     book > 0 && chapter > 0
-      ? collectPendingGlossesForScope({ book, chapter, edition })
-      : Promise.resolve([])
+      ? analyzeGlossesForScope({ book, chapter, edition })
+      : Promise.resolve({ total: 0, translatedCount: 0, pending: [] }),
+    getTotalBibleGlossesCount()
   ]);
 
   const stats = getMaculaPtCacheStats();
+  const translatedBibleGlossesCount = totalBibleGlossesCount > 0
+    ? Math.min(totalBibleGlossesCount, stats.glossCount)
+    : stats.glossCount;
+  const pendingBibleGlossesCount = Math.max(0, totalBibleGlossesCount - translatedBibleGlossesCount);
+
   return {
     cacheStats: stats,
-    pendingSpeakersCount: pendingSpeakers.length,
-    estSpeakerRequests: pendingSpeakers.length ? Math.ceil(pendingSpeakers.length / MAX_SPEAKERS_PER_REQUEST) : 0,
-    pendingNotesCount: pendingNotes.length,
-    estNoteRequests: pendingNotes.length ? Math.ceil(pendingNotes.length / MAX_NOTES_PER_REQUEST) : 0,
-    pendingChapterGlossesCount: pendingChapterGlosses.length,
-    estChapterGlossRequests: pendingChapterGlosses.length ? Math.ceil(pendingChapterGlosses.length / MAX_GLOSSES_PER_REQUEST) : 0
+    // Falantes (66 livros)
+    totalSpeakersCount: spkInfo.total,
+    translatedSpeakersCount: spkInfo.translatedCount,
+    cachedSpeakersCount: spkInfo.cachedCount,
+    staticSpeakersCount: spkInfo.staticCount,
+    pendingSpeakersCount: spkInfo.pending.length,
+    estSpeakerRequests: spkInfo.pending.length ? Math.ceil(spkInfo.pending.length / MAX_SPEAKERS_PER_REQUEST) : 0,
+    // Notas Condicionais (NT)
+    totalNotesCount: noteInfo.total,
+    translatedNotesCount: noteInfo.translatedCount,
+    pendingNotesCount: noteInfo.pending.length,
+    estNoteRequests: noteInfo.pending.length ? Math.ceil(noteInfo.pending.length / MAX_NOTES_PER_REQUEST) : 0,
+    // Glosas do capítulo atual
+    totalChapterGlossesCount: chGlossInfo.total,
+    translatedChapterGlossesCount: chGlossInfo.translatedCount,
+    pendingChapterGlossesCount: chGlossInfo.pending.length,
+    estChapterGlossRequests: chGlossInfo.pending.length ? Math.ceil(chGlossInfo.pending.length / MAX_GLOSSES_PER_REQUEST) : 0,
+    // Glosas da Bíblia inteira (AT + NT)
+    totalBibleGlossesCount,
+    translatedBibleGlossesCount,
+    pendingBibleGlossesCount
   };
 }
 
 export async function translateAllMaculaSpeakersBatch({ signal = null, onProgress = null } = {}) {
-  const pending = await collectPendingSpeakers();
+  const spkInfo = await analyzeSpeakersProgress();
   return runBatchedTranslation({
     bucket: 'speaker',
-    uniqueTerms: pending,
+    uniqueTerms: spkInfo.pending,
     batchSize: MAX_SPEAKERS_PER_REQUEST,
     signal,
     onProgress
@@ -521,10 +619,10 @@ export async function translateAllMaculaSpeakersBatch({ signal = null, onProgres
 }
 
 export async function translateAllMaculaConditionalsNotesBatch({ signal = null, onProgress = null } = {}) {
-  const pending = await collectPendingConditionalNotes();
+  const noteInfo = await analyzeConditionalNotesProgress();
   return runBatchedTranslation({
     bucket: 'note',
-    uniqueTerms: pending,
+    uniqueTerms: noteInfo.pending,
     batchSize: MAX_NOTES_PER_REQUEST,
     signal,
     onProgress
@@ -538,10 +636,10 @@ export async function translateMaculaChapterGlosses({
   signal = null,
   onProgress = null
 } = {}) {
-  const pending = await collectPendingGlossesForScope({ book, chapter, verse: 0, edition });
+  const chInfo = await analyzeGlossesForScope({ book, chapter, verse: 0, edition });
   return runBatchedTranslation({
     bucket: 'gloss',
-    uniqueTerms: pending,
+    uniqueTerms: chInfo.pending,
     batchSize: MAX_GLOSSES_PER_REQUEST,
     signal,
     onProgress
@@ -556,10 +654,10 @@ export async function translateMaculaVerseGlosses({
   signal = null,
   onProgress = null
 } = {}) {
-  const pending = await collectPendingGlossesForScope({ book, chapter, verse, edition });
+  const vInfo = await analyzeGlossesForScope({ book, chapter, verse, edition });
   return runBatchedTranslation({
     bucket: 'gloss',
-    uniqueTerms: pending,
+    uniqueTerms: vInfo.pending,
     batchSize: MAX_GLOSSES_PER_REQUEST,
     signal,
     onProgress
