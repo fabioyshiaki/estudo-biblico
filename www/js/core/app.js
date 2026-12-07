@@ -2963,4 +2963,4 @@ bootstrap().catch((err) => {
   console.error('[app] Falha no bootstrap:', err);
 });
 
-// FIM app.js
+// FIM app.js 
