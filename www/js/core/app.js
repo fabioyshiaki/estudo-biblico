@@ -163,6 +163,10 @@ import {
 } from '../ui/nav-modal.js';
 import { openSettingsModal } from '../ui/sources-modal.js';
 import {
+  setupDownloadInboxAutoSync,
+  runDownloadInboxCheck
+} from '../ui/inbox-organizer-modal.js';
+import {
   recordRecentModule,
   closeShellPopover,
   openViewsDropdown,
@@ -218,6 +222,7 @@ let suppressModuleAutoLoad = false;
 let suppressLocationAutoLoad = false;
 let suppressSourcesUpdated = false;
 let isSyncingInternalDicts = false;
+let maculaDbSnapshot = null;
 const jumpHistory = [];
 
 function markActiveWorkspace(ws) {
@@ -2213,6 +2218,41 @@ async function syncPeopleDbFromNative(hasPermission) {
   }
 }
 
+async function syncMaculaDbFromNative(hasPermission) {
+  if (!hasPermission || typeof nativeBridge.getMaculaDb !== 'function') return;
+  try {
+    const res = await nativeBridge.getMaculaDb();
+    if (res && typeof res === 'object') {
+      maculaDbSnapshot = res;
+    }
+  } catch (err) {
+    // Mantém snapshot anterior se a consulta falhar
+  }
+}
+
+function handleInboxSourcesUpdated(res) {
+  if (res && Array.isArray(res.sources) && Array.isArray(res.modules)) {
+    suppressSourcesUpdated = true;
+    try {
+      store.setSourcesAndModules(res.sources, res.modules);
+    } finally {
+      suppressSourcesUpdated = false;
+    }
+    return;
+  }
+  syncPermissionAndData().catch(() => {});
+}
+
+async function handleInboxPeopleUpdated() {
+  clearPeopleCache();
+  await syncPeopleDbFromNative(true);
+}
+
+async function handleInboxMaculaUpdated() {
+  await syncMaculaDbFromNative(true);
+  appLogger.info('MACULA', 'Banco MACULA atualizado pela organização de EstudoBiblico/Download.');
+}
+
 async function syncPermissionAndData() {
   const perm = await nativeBridge.checkStoragePermission();
   const granted = Boolean(perm && perm.granted);
@@ -2221,7 +2261,8 @@ async function syncPermissionAndData() {
   const [srcRes, modRes] = await Promise.all([
     nativeBridge.listSources(),
     nativeBridge.listModules(),
-    syncPeopleDbFromNative(granted)
+    syncPeopleDbFromNative(granted),
+    syncMaculaDbFromNative(granted)
   ]);
 
   const rawSources = (srcRes && srcRes.sources) || [];
@@ -2267,6 +2308,18 @@ function bindShellEvents() {
 
   window.addEventListener('app:open-ai-quick-assistant', () => {
     openQuickAiDialog();
+  });
+
+  window.addEventListener('app:open-download-inbox', (ev) => {
+    if (ev && ev.detail && typeof ev.detail === 'object') {
+      ev.detail.handled = true;
+    }
+    runDownloadInboxCheck({
+      manual: true,
+      onSourcesUpdated: handleInboxSourcesUpdated,
+      onPeopleUpdated: handleInboxPeopleUpdated,
+      onMaculaUpdated: handleInboxMaculaUpdated
+    }).catch(() => {});
   });
 
   document.getElementById('btn-overflow-menu')?.addEventListener('click', (ev) => {
@@ -2531,13 +2584,22 @@ function bindStateEvents() {
     if (next !== prev) {
       store.setPermission(next);
       if (next) {
-        await syncPeopleDbFromNative(true);
+        await Promise.all([
+          syncPeopleDbFromNative(true),
+          syncMaculaDbFromNative(true)
+        ]);
         if (typeof nativeBridge.syncCommentaryIndex === 'function') {
           nativeBridge.syncCommentaryIndex().catch(() => {});
         }
         if (typeof nativeBridge.syncDictionaryIndex === 'function') {
           nativeBridge.syncDictionaryIndex().catch(() => {});
         }
+        runDownloadInboxCheck({
+          manual: false,
+          onSourcesUpdated: handleInboxSourcesUpdated,
+          onPeopleUpdated: handleInboxPeopleUpdated,
+          onMaculaUpdated: handleInboxMaculaUpdated
+        }).catch(() => {});
       }
       if (READER_WORKSPACES.has(currentWorkspace)) {
         renderActiveMode({ resetScroll: false });
@@ -2679,6 +2741,9 @@ async function bootstrap() {
     const libraryLabel = libraryInfo.loaded
       ? `${libraryInfo.totalBooks} livro(s) (${libraryInfo.groupsCount} gêneros, ${libraryInfo.organizedCount || 0} organizados)`
       : 'Não aberta nesta sessão';
+    const maculaLabel = maculaDbSnapshot && maculaDbSnapshot.valid
+      ? `${getFileNameFromPath(maculaDbSnapshot.path)} (${maculaDbSnapshot.tokensCount || 0} tokens • cond:${maculaDbSnapshot.conditionalsCount || 0} • falantes:${maculaDbSnapshot.speakersCount || 0} • árvores:${maculaDbSnapshot.treesCount || 0})`
+      : 'Aguardando macula_bible.db em EstudoBiblico/Bancos/MACULA';
 
     return {
       'Ambiente nativo': nativeBridge.isNative() ? 'Android (Capacitor)' : 'Navegador Web',
@@ -2686,6 +2751,7 @@ async function bootstrap() {
       'Tela ativa': currentWorkspace,
       'Modo leitor': store.getActiveMode(),
       'Módulos carregados': `${store.getBibles().length} Bíblia(s), ${store.getCommentaries().length} Comentário(s), ${store.getDictionaries().length} Dicionário(s)`,
+      'Banco MACULA': maculaLabel,
       'Biblioteca': libraryLabel,
       'Base de locais': placesLabel,
       'Camadas GeoJSON': geoLabel,
@@ -2794,6 +2860,13 @@ async function bootstrap() {
 
   await syncPermissionAndData();
   await restoreInitialWorkspace();
+
+  setupDownloadInboxAutoSync({
+    onSourcesUpdated: handleInboxSourcesUpdated,
+    onPeopleUpdated: handleInboxPeopleUpdated,
+    onMaculaUpdated: handleInboxMaculaUpdated
+  });
+
   window.__APP_MAIN_LOADED__ = true;
 }
 
