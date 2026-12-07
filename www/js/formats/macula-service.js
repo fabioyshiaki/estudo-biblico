@@ -1,0 +1,1213 @@
+/**
+ * Motor de consultas SQLite off-line para o banco unificado `macula_bible.db`
+ * (Clear-Bible: macula-hebrew + macula-greek + nt-conditionals + speaker-quotations).
+ *
+ * Responsabilidades:
+ * - Gerenciar status, metadados e cache LRU de consultas somente leitura via `nativeBridge`.
+ * - Fornecer o pacote exegético completo de qualquer versículo ou capítulo dos 66 livros
+ *   já traduzido para português via `macula-pt-labels.js`.
+ * - Entregar agregações rápidas para o Estúdio Visual (domínios SDBH/Louw-Nida, Binyanim,
+ *   Indicativo × Imperativo, condicionais do NT, falantes/citações e diferenças SBLGNT×N1904).
+ * - Gerar bloco estruturado de *grounding* gramatical e discursivo para a IA Gemini.
+ */
+
+import { nativeBridge } from '../bridge/native-bridge.js';
+import { getBookName, formatReference } from '../core/canon.js';
+import {
+  formatTokenMorphPt,
+  translatePosPt,
+  translateBinyanPt,
+  translateTensePt,
+  translateVoicePt,
+  translateMoodPt,
+  translateCaseOrStatePt,
+  translateSyntaxRolePt,
+  translateAdjunctPt,
+  translateSemanticDomainPt,
+  translateLouwNidaDomainPt,
+  translateSdbhDomainPt,
+  parseSemanticFramePt,
+  getConditionalMetaPt,
+  getSpeakerKindMetaPt,
+  translateSpeakerNamePt
+} from './macula-pt-labels.js';
+
+const MAX_VERSE_CACHE = 160;
+const MAX_CHAPTER_CACHE = 40;
+const STATUS_CACHE_TTL_MS = 15000;
+
+let cachedStatus = null;
+let cachedStatusAt = 0;
+let cachedMeta = null;
+
+const verseCache = new Map();
+const chapterCache = new Map();
+
+function lruSet(map, key, value, maxSize) {
+  if (map.has(key)) map.delete(key);
+  map.set(key, value);
+  while (map.size > maxSize) {
+    const oldestKey = map.keys().next().value;
+    if (oldestKey === undefined) break;
+    map.delete(oldestKey);
+  }
+}
+
+function safeJsonParse(raw, fallback = null) {
+  if (!raw || typeof raw !== 'string') return fallback;
+  try {
+    return JSON.parse(raw);
+  } catch (err) {
+    return fallback;
+  }
+}
+
+function sanitizeBook(book) {
+  const b = Number(book) || 0;
+  return b >= 1 && b <= 66 ? b : 0;
+}
+
+function sanitizePosInt(val, fallback = 1) {
+  const n = Number(val) || 0;
+  return n >= 1 ? Math.floor(n) : fallback;
+}
+
+function resolveDefaultEdition(book, requestedEdition = '') {
+  const req = String(requestedEdition || '').trim().toUpperCase();
+  if (book <= 39) return 'WLC';
+  if (req === 'N1904' || req === 'NESTLE1904') return 'N1904';
+  return 'SBLGNT';
+}
+
+/**
+ * Limpa todo o cache em memória do serviço MACULA (chamar após vincular ou trocar o .db).
+ */
+export function clearMaculaCache() {
+  cachedStatus = null;
+  cachedStatusAt = 0;
+  cachedMeta = null;
+  verseCache.clear();
+  chapterCache.clear();
+}
+
+/**
+ * Retorna o status atual do banco `macula_bible.db` no dispositivo.
+ */
+export async function getMaculaStatus({ forceRefresh = false } = {}) {
+  const now = Date.now();
+  if (!forceRefresh && cachedStatus && (now - cachedStatusAt) < STATUS_CACHE_TTL_MS) {
+    return cachedStatus;
+  }
+
+  if (typeof nativeBridge.getMaculaDb !== 'function') {
+    cachedStatus = {
+      supported: false,
+      available: false,
+      valid: false,
+      exists: false,
+      path: '',
+      expectedPath: '/storage/emulated/0/EstudoBiblico/Bancos/MACULA/macula_bible.db',
+      tokensCount: 0,
+      conditionalsCount: 0,
+      speakersCount: 0,
+      treesCount: 0
+    };
+    cachedStatusAt = now;
+    return cachedStatus;
+  }
+
+  try {
+    const res = await nativeBridge.getMaculaDb();
+    const valid = Boolean(res && res.valid && res.path);
+    cachedStatus = {
+      supported: nativeBridge.isMaculaDbSupported(),
+      available: valid,
+      valid,
+      exists: Boolean(res && res.exists),
+      path: valid ? String(res.path) : '',
+      savedPath: String((res && res.savedPath) || ''),
+      expectedPath: String((res && res.expectedPath) || ''),
+      sizeBytes: Number((res && res.sizeBytes) || 0),
+      tokensCount: Number((res && res.tokensCount) || 0),
+      conditionalsCount: Number((res && res.conditionalsCount) || 0),
+      speakersCount: Number((res && res.speakersCount) || 0),
+      treesCount: Number((res && res.treesCount) || 0)
+    };
+    cachedStatusAt = now;
+    return cachedStatus;
+  } catch (err) {
+    cachedStatus = {
+      supported: nativeBridge.isMaculaDbSupported(),
+      available: false,
+      valid: false,
+      exists: false,
+      path: '',
+      error: err && err.message ? err.message : String(err),
+      tokensCount: 0,
+      conditionalsCount: 0,
+      speakersCount: 0,
+      treesCount: 0
+    };
+    cachedStatusAt = now;
+    return cachedStatus;
+  }
+}
+
+export async function isMaculaReady() {
+  const st = await getMaculaStatus();
+  return Boolean(st && st.available);
+}
+
+async function runQuery(sql, params = []) {
+  const st = await getMaculaStatus();
+  if (!st || !st.available || !st.path) {
+    return [];
+  }
+  const res = await nativeBridge.queryMaculaDb(st.path, sql, params);
+  return Array.isArray(res && res.rows) ? res.rows : [];
+}
+
+/**
+ * Lê a tabela `macula_meta` (versão do esquema, data de compilação, contagens e atribuição).
+ */
+export async function getMaculaMetadata({ forceRefresh = false } = {}) {
+  if (!forceRefresh && cachedMeta) return cachedMeta;
+  const rows = await runQuery('SELECT key, value FROM macula_meta', []);
+  const map = {};
+  for (const r of rows) {
+    if (r && r.key) map[String(r.key)] = String(r.value ?? '');
+  }
+  cachedMeta = map;
+  return map;
+}
+
+// =============================================================================
+// ENRIQUECIMENTO DE REGISTROS EM PORTUGUÊS
+// =============================================================================
+
+function enrichToken(row) {
+  const isOT = row.testament === 'OT';
+  const binyanMeta = isOT ? translateBinyanPt(row.stem_or_tense) : null;
+  const frameEntries = parseSemanticFramePt(row.semantic_frame);
+  const domainPt = translateSemanticDomainPt(row);
+  const adjunctPt = translateAdjunctPt(row.adjunct_type);
+
+  return {
+    id: String(row.id || ''),
+    testament: String(row.testament || (isOT ? 'OT' : 'NT')),
+    edition: String(row.edition || ''),
+    book: Number(row.book) || 0,
+    chapter: Number(row.chapter) || 0,
+    verse: Number(row.verse) || 0,
+    posIdx: Number(row.pos_idx) || 0,
+    surface: String(row.surface || ''),
+    normalized: String(row.normalized || ''),
+    lemma: String(row.lemma || ''),
+    translit: String(row.translit || ''),
+    strong: String(row.strong || ''),
+    strongExt: String(row.strong_ext || ''),
+    pos: String(row.pos || ''),
+    posPt: translatePosPt(row.pos),
+    morph: String(row.morph || ''),
+    morphPt: formatTokenMorphPt(row),
+    stemOrTense: String(row.stem_or_tense || ''),
+    stemOrTensePt: isOT
+      ? (binyanMeta ? binyanMeta.label : '')
+      : translateTensePt(row.stem_or_tense),
+    binyanSummary: binyanMeta ? binyanMeta.summary : '',
+    voice: String(row.voice || ''),
+    voicePt: translateVoicePt(row.voice),
+    mood: String(row.mood || ''),
+    moodPt: translateMoodPt(row.mood),
+    gramCase: String(row.gram_case || ''),
+    gramCasePt: translateCaseOrStatePt(row.gram_case),
+    person: String(row.person || ''),
+    number: String(row.number || ''),
+    gender: String(row.gender || ''),
+    glossEn: String(row.gloss_en || ''),
+    senseId: String(row.sense_id || ''),
+    senseNum: String(row.sense_num || ''),
+    lnCode: String(row.ln_code || ''),
+    domainCode: String(row.domain_code || ''),
+    domainPt,
+    coreDomain: String(row.core_domain || ''),
+    contextualDomain: String(row.contextual_domain || ''),
+    semanticFrame: String(row.semantic_frame || ''),
+    frameEntries,
+    subjRef: String(row.subj_ref || ''),
+    participantRef: String(row.participant_ref || ''),
+    ketivQere: String(row.ketiv_qere || ''),
+    adjunctType: String(row.adjunct_type || ''),
+    adjunctPt,
+    synonymGroup: String(row.synonym_group || ''),
+    quoteDepth: Number(row.quote_depth) || 0
+  };
+}
+
+function enrichConditional(row) {
+  const clsMeta = getConditionalMetaPt(row.cond_class);
+  return {
+    id: Number(row.id) || 0,
+    sourceId: String(row.source_id || ''),
+    book: Number(row.book) || 0,
+    chapter: Number(row.chapter) || 0,
+    verseStart: Number(row.verse_start) || 0,
+    verseEnd: Number(row.verse_end) || 0,
+    refPt: row.verse_end > row.verse_start
+      ? `${formatReference(row.book, row.chapter, row.verse_start)}–${row.verse_end}`
+      : formatReference(row.book, row.chapter, row.verse_start),
+    refLabel: String(row.ref_label || ''),
+    condClass: clsMeta.id,
+    classLabelPt: clsMeta.label,
+    classShortPt: clsMeta.shortLabel,
+    classColor: clsMeta.color,
+    translationHintPt: clsMeta.translationHint,
+    explanationPt: clsMeta.explanation,
+    probability: String(row.probability || ''),
+    timeOrientation: String(row.time_orientation || ''),
+    illocutionaryForce: String(row.illocutionary_force || ''),
+    protasisTokenIds: safeJsonParse(row.protasis_token_ids, []),
+    apodosisTokenIds: safeJsonParse(row.apodosis_token_ids, []),
+    protasisText: String(row.protasis_text || ''),
+    apodosisText: String(row.apodosis_text || ''),
+    notes: String(row.notes || '')
+  };
+}
+
+function enrichNonConditional(row) {
+  return {
+    id: Number(row.id) || 0,
+    sourceId: String(row.source_id || ''),
+    book: Number(row.book) || 0,
+    chapter: Number(row.chapter) || 0,
+    verseStart: Number(row.verse_start) || 0,
+    verseEnd: Number(row.verse_end) || 0,
+    refPt: formatReference(row.book, row.chapter, row.verse_start),
+    category: String(row.category || ''),
+    tokenIds: safeJsonParse(row.token_ids, []),
+    greekText: String(row.greek_text || ''),
+    notes: String(row.notes || '')
+  };
+}
+
+function enrichSpeakerQuotation(row) {
+  const kindMeta = getSpeakerKindMetaPt(row.speaker_kind);
+  const labelPt = translateSpeakerNamePt(row.speaker_label || row.speaker_id);
+  return {
+    id: Number(row.id) || 0,
+    testament: String(row.testament || ''),
+    book: Number(row.book) || 0,
+    chapterStart: Number(row.chapter_start) || 0,
+    verseStart: Number(row.verse_start) || 0,
+    chapterEnd: Number(row.chapter_end) || 0,
+    verseEnd: Number(row.verse_end) || 0,
+    startTokenId: String(row.start_token_id || ''),
+    endTokenId: String(row.end_token_id || ''),
+    speakerId: String(row.speaker_id || ''),
+    speakerLabel: String(row.speaker_label || ''),
+    speakerLabelPt: labelPt,
+    speakerKind: kindMeta.id,
+    speakerKindLabelPt: kindMeta.label,
+    speakerKindShortPt: kindMeta.shortLabel,
+    speakerColor: kindMeta.color,
+    nestingLevel: Math.max(1, Number(row.nesting_level) || 1),
+    deliveryType: String(row.delivery_type || ''),
+    refLabel: String(row.ref_label || '')
+  };
+}
+
+function buildParticipantClusters(tokens) {
+  const map = new Map();
+  for (const tok of tokens) {
+    const refs = [tok.participantRef, tok.subjRef]
+      .filter(Boolean)
+      .flatMap((s) => String(s).split(/[\s,;|]+/))
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    for (const refId of refs) {
+      let group = map.get(refId);
+      if (!group) {
+        group = {
+          refId,
+          tokenIds: [],
+          surfaces: [],
+          glosses: []
+        };
+        map.set(refId, group);
+      }
+      if (!group.tokenIds.includes(tok.id)) {
+        group.tokenIds.push(tok.id);
+        if (tok.surface) group.surfaces.push(tok.surface);
+        if (tok.glossEn && !group.glosses.includes(tok.glossEn)) {
+          group.glosses.push(tok.glossEn);
+        }
+      }
+    }
+  }
+  return Array.from(map.values()).sort((a, b) => b.tokenIds.length - a.tokenIds.length);
+}
+
+function buildFrameRelations(tokens) {
+  const byId = new Map(tokens.map((t) => [t.id, t]));
+  const relations = [];
+
+  for (const tok of tokens) {
+    if (!tok.frameEntries || !tok.frameEntries.length) continue;
+    const args = tok.frameEntries.map((entry) => {
+      const targetTok = entry.targetRef ? byId.get(entry.targetRef) : null;
+      return {
+        roleKey: entry.roleKey,
+        rolePt: entry.rolePt,
+        targetRef: entry.targetRef,
+        targetSurface: targetTok ? targetTok.surface : '',
+        targetGlossEn: targetTok ? targetTok.glossEn : ''
+      };
+    });
+    relations.push({
+      predicateTokenId: tok.id,
+      predicateSurface: tok.surface,
+      predicateLemma: tok.lemma,
+      predicateGlossEn: tok.glossEn,
+      predicateMorphPt: tok.morphPt,
+      arguments: args
+    });
+  }
+  return relations;
+}
+
+// =============================================================================
+// 1. CONSULTA COMPLETA POR VERSÍCULO (EXEGESE, LEITOR E IA GEMINI)
+// =============================================================================
+
+/**
+ * Carrega o pacote exegético completo de um versículo (AT ou NT).
+ */
+export async function getMaculaVerseBundle(book, chapter, verse, { edition = '' } = {}) {
+  const b = sanitizeBook(book);
+  const c = sanitizePosInt(chapter, 1);
+  const v = sanitizePosInt(verse, 1);
+  if (!b) return { available: false, book: 0, chapter: 0, verse: 0, tokens: [] };
+
+  const st = await getMaculaStatus();
+  if (!st || !st.available) {
+    return {
+      available: false,
+      book: b,
+      chapter: c,
+      verse: v,
+      refPt: formatReference(b, c, v),
+      tokens: [],
+      syntaxTree: null,
+      conditionals: [],
+      nonConditionals: [],
+      speakers: [],
+      editionDiff: null,
+      participants: [],
+      frameRelations: []
+    };
+  }
+
+  let targetEdition = resolveDefaultEdition(b, edition);
+  const cacheKey = `${targetEdition}:${b}:${c}:${v}`;
+  if (verseCache.has(cacheKey)) {
+    return verseCache.get(cacheKey);
+  }
+
+  let tokenRows = await runQuery(
+    `SELECT * FROM tokens
+     WHERE edition = ? AND book = ? AND chapter = ? AND verse = ?
+     ORDER BY pos_idx ASC`,
+    [targetEdition, b, c, v]
+  );
+
+  // Fallback automático NT (se SBLGNT não foi importado mas Nestle 1904 foi)
+  if (!tokenRows.length && b >= 40 && targetEdition === 'SBLGNT') {
+    const altRows = await runQuery(
+      `SELECT * FROM tokens
+       WHERE edition = 'N1904' AND book = ? AND chapter = ? AND verse = ?
+       ORDER BY pos_idx ASC`,
+      [b, c, v]
+    );
+    if (altRows.length) {
+      targetEdition = 'N1904';
+      tokenRows = altRows;
+    }
+  }
+
+  const isNT = b >= 40;
+  const [treeRows, speakerRows, condRows, nonCondRows, diffRows] = await Promise.all([
+    runQuery(
+      `SELECT tree_json, clause_depth, clause_count FROM syntax_trees
+       WHERE edition = ? AND book = ? AND chapter = ? AND verse = ?
+       LIMIT 1`,
+      [targetEdition, b, c, v]
+    ),
+    runQuery(
+      `SELECT * FROM speaker_quotations
+       WHERE book = ?
+         AND (chapter_start < ? OR (chapter_start = ? AND verse_start <= ?))
+         AND (chapter_end > ? OR (chapter_end = ? AND verse_end >= ?))
+       ORDER BY nesting_level ASC, id ASC`,
+      [b, c, c, v, c, c, v]
+    ),
+    isNT
+      ? runQuery(
+          `SELECT * FROM nt_conditionals
+           WHERE book = ? AND chapter = ? AND verse_start <= ? AND verse_end >= ?
+           ORDER BY verse_start ASC, id ASC`,
+          [b, c, v, v]
+        )
+      : Promise.resolve([]),
+    isNT
+      ? runQuery(
+          `SELECT * FROM nt_non_conditionals
+           WHERE book = ? AND chapter = ? AND verse_start <= ? AND verse_end >= ?
+           ORDER BY verse_start ASC, id ASC`,
+          [b, c, v, v]
+        )
+      : Promise.resolve([]),
+    isNT
+      ? runQuery(
+          `SELECT * FROM edition_diffs
+           WHERE book = ? AND chapter = ? AND verse = ?
+           LIMIT 1`,
+          [b, c, v]
+        )
+      : Promise.resolve([])
+  ]);
+
+  const tokens = tokenRows.map(enrichToken);
+  const treeRow = treeRows[0] || null;
+  const syntaxTree = treeRow
+    ? {
+        edition: targetEdition,
+        root: safeJsonParse(treeRow.tree_json, null),
+        clauseDepth: Number(treeRow.clause_depth) || 1,
+        clauseCount: Number(treeRow.clause_count) || 1
+      }
+    : null;
+
+  const diffRow = diffRows[0] || null;
+  const editionDiff = diffRow
+    ? {
+        book: b,
+        chapter: c,
+        verse: v,
+        sblgntText: String(diffRow.sblgnt_text || ''),
+        n1904Text: String(diffRow.n1904_text || ''),
+        sblgntOnly: safeJsonParse(diffRow.sblgnt_only, []),
+        n1904Only: safeJsonParse(diffRow.n1904_only, []),
+        diffKind: String(diffRow.diff_kind || 'wording')
+      }
+    : null;
+
+  const bundle = {
+    available: true,
+    book: b,
+    bookName: getBookName(b),
+    chapter: c,
+    verse: v,
+    refPt: formatReference(b, c, v),
+    testament: isNT ? 'NT' : 'OT',
+    edition: targetEdition,
+    isRtl: !isNT,
+    originalText: tokens.map((t) => t.surface).join(' '),
+    tokens,
+    syntaxTree,
+    conditionals: condRows.map(enrichConditional),
+    nonConditionals: nonCondRows.map(enrichNonConditional),
+    speakers: speakerRows.map(enrichSpeakerQuotation),
+    editionDiff,
+    participants: buildParticipantClusters(tokens),
+    frameRelations: buildFrameRelations(tokens)
+  };
+
+  lruSet(verseCache, cacheKey, bundle, MAX_VERSE_CACHE);
+  return bundle;
+}
+
+// =============================================================================
+// 2. RESUMO POR CAPÍTULO (BADGES NO LEITOR, VOZES DOS FALANTES E PARTICIPANTES)
+// =============================================================================
+
+/**
+ * Carrega o mapa leve de um capítulo inteiro para o Leitor Bíblico:
+ * - Falantes por versículo (modo "Vozes dos Falantes" e escudo anti-fora-de-contexto)
+ * - Condicionais por versículo (alerta de condicional no NT)
+ * - Diferenças textuais SBLGNT × Nestle 1904 por versículo
+ */
+export async function getMaculaChapterMarkers(book, chapter) {
+  const b = sanitizeBook(book);
+  const c = sanitizePosInt(chapter, 1);
+  if (!b) return { available: false, byVerse: {} };
+
+  const st = await getMaculaStatus();
+  if (!st || !st.available) return { available: false, byVerse: {} };
+
+  const cacheKey = `ch_markers:${b}:${c}`;
+  if (chapterCache.has(cacheKey)) {
+    return chapterCache.get(cacheKey);
+  }
+
+  const isNT = b >= 40;
+  const [spkRows, condRows, diffRows] = await Promise.all([
+    runQuery(
+      `SELECT * FROM speaker_quotations
+       WHERE book = ? AND chapter_start <= ? AND chapter_end >= ?
+       ORDER BY chapter_start ASC, verse_start ASC, nesting_level ASC`,
+      [b, c, c]
+    ),
+    isNT
+      ? runQuery(
+          `SELECT * FROM nt_conditionals
+           WHERE book = ? AND chapter = ?
+           ORDER BY verse_start ASC, id ASC`,
+          [b, c]
+        )
+      : Promise.resolve([]),
+    isNT
+      ? runQuery(
+          `SELECT verse, diff_kind FROM edition_diffs
+           WHERE book = ? AND chapter = ?
+           ORDER BY verse ASC`,
+          [b, c]
+        )
+      : Promise.resolve([])
+  ]);
+
+  const speakers = spkRows.map(enrichSpeakerQuotation);
+  const conditionals = condRows.map(enrichConditional);
+  const diffsByVerse = {};
+  for (const d of diffRows) {
+    diffsByVerse[Number(d.verse)] = String(d.diff_kind || 'wording');
+  }
+
+  const byVerse = {};
+  const ensureSlot = (vNum) => {
+    if (!byVerse[vNum]) {
+      byVerse[vNum] = { speakers: [], conditionals: [], diffKind: '' };
+    }
+    return byVerse[vNum];
+  };
+
+  for (const cond of conditionals) {
+    for (let v = cond.verseStart; v <= Math.min(cond.verseEnd, cond.verseStart + 20); v++) {
+      ensureSlot(v).conditionals.push(cond);
+    }
+  }
+
+  for (const [vKey, kind] of Object.entries(diffsByVerse)) {
+    ensureSlot(Number(vKey)).diffKind = kind;
+  }
+
+  const result = {
+    available: true,
+    book: b,
+    chapter: c,
+    speakers,
+    conditionals,
+    diffsByVerse,
+    byVerse,
+    getSpeakersForVerse(verseNum) {
+      const vn = Number(verseNum) || 0;
+      if (!vn) return [];
+      return speakers.filter((s) =>
+        (s.chapterStart < c || (s.chapterStart === c && s.verseStart <= vn)) &&
+        (s.chapterEnd > c || (s.chapterEnd === c && s.verseEnd >= vn))
+      );
+    }
+  };
+
+  lruSet(chapterCache, cacheKey, result, MAX_CHAPTER_CACHE);
+  return result;
+}
+
+/**
+ * Retorna os participantes (correferência `participant_ref` / `subj_ref`) de um capítulo inteiro.
+ */
+export async function getChapterParticipants(book, chapter, { edition = '' } = {}) {
+  const b = sanitizeBook(book);
+  const c = sanitizePosInt(chapter, 1);
+  if (!b) return [];
+  const ed = resolveDefaultEdition(b, edition);
+
+  const rows = await runQuery(
+    `SELECT id, verse, pos_idx, surface, gloss_en, pos, subj_ref, participant_ref
+     FROM tokens
+     WHERE edition = ? AND book = ? AND chapter = ?
+       AND (
+         (participant_ref IS NOT NULL AND participant_ref != '')
+         OR (subj_ref IS NOT NULL AND subj_ref != '')
+       )
+     ORDER BY verse ASC, pos_idx ASC`,
+    [ed, b, c]
+  );
+
+  const map = new Map();
+  for (const r of rows) {
+    const refs = [r.participant_ref, r.subj_ref]
+      .filter(Boolean)
+      .flatMap((s) => String(s).split(/[\s,;|]+/))
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    for (const refId of refs) {
+      let item = map.get(refId);
+      if (!item) {
+        item = { refId, occurrences: 0, verses: new Set(), sampleGlosses: [] };
+        map.set(refId, item);
+      }
+      item.occurrences++;
+      item.verses.add(Number(r.verse) || 1);
+      if (r.gloss_en && item.sampleGlosses.length < 4 && !item.sampleGlosses.includes(r.gloss_en)) {
+        item.sampleGlosses.push(String(r.gloss_en));
+      }
+    }
+  }
+
+  return Array.from(map.values())
+    .map((x) => ({
+      refId: x.refId,
+      occurrences: x.occurrences,
+      verses: Array.from(x.verses).sort((a, b2) => a - b2),
+      sampleGlosses: x.sampleGlosses
+    }))
+    .sort((a, b2) => b2.occurrences - a.occurrences);
+}
+
+// =============================================================================
+// 3. CONSULTAS ANALÍTICAS (ESTÚDIO VISUAL, EXEGESE E BUSCAS AVANÇADAS)
+// =============================================================================
+
+/**
+ * Busca ocorrências de um mesmo sentido exato (SDBH, Louw-Nida, Strong ou lema) na Bíblia inteira ou num recorte.
+ */
+export async function searchMaculaOccurrences({
+  strong = '',
+  lemma = '',
+  senseId = '',
+  lnCode = '',
+  domainCode = '',
+  book = 0,
+  testament = '',
+  edition = '',
+  limit = 120
+} = {}) {
+  const clauses = [];
+  const params = [];
+
+  if (edition) {
+    clauses.push('edition = ?');
+    params.push(String(edition).toUpperCase());
+  } else if (testament === 'OT' || (book > 0 && book <= 39)) {
+    clauses.push("edition = 'WLC'");
+  } else if (testament === 'NT' || book >= 40) {
+    clauses.push("edition = 'SBLGNT'");
+  } else {
+    clauses.push("edition IN ('WLC', 'SBLGNT')");
+  }
+
+  if (book >= 1 && book <= 66) {
+    clauses.push('book = ?');
+    params.push(Number(book));
+  }
+  if (strong) {
+    clauses.push('strong = ?');
+    params.push(String(strong).trim().toUpperCase());
+  }
+  if (lemma) {
+    clauses.push('lemma = ?');
+    params.push(String(lemma).trim());
+  }
+  if (senseId) {
+    clauses.push('sense_id = ?');
+    params.push(String(senseId).trim());
+  }
+  if (lnCode) {
+    clauses.push('ln_code = ?');
+    params.push(String(lnCode).trim());
+  }
+  if (domainCode) {
+    clauses.push('domain_code LIKE ?');
+    params.push(`${String(domainCode).trim()}%`);
+  }
+
+  if (clauses.length <= 1) return [];
+
+  const safeLimit = Math.max(1, Math.min(500, Number(limit) || 120));
+  const rows = await runQuery(
+    `SELECT id, testament, edition, book, chapter, verse, pos_idx, surface, lemma, translit,
+            strong, pos, morph, stem_or_tense, voice, mood, gram_case, person, number, gender,
+            gloss_en, sense_id, ln_code, domain_code
+     FROM tokens
+     WHERE ${clauses.join(' AND ')}
+     ORDER BY book ASC, chapter ASC, verse ASC, pos_idx ASC
+     LIMIT ?`,
+    [...params, safeLimit]
+  );
+
+  return rows.map((r) => ({
+    ...enrichToken(r),
+    refPt: formatReference(r.book, r.chapter, r.verse)
+  }));
+}
+
+/**
+ * Retorna os sinônimos gregos de um lema (ou de um grupo de sinônimos) e sua frequência por livro do NT.
+ */
+export async function getGreekSynonymsForLemma(lemma) {
+  const clean = String(lemma || '').trim();
+  if (!clean) return { lemma: '', groups: [], members: [] };
+
+  const groupRows = await runQuery(
+    'SELECT DISTINCT group_id FROM greek_synonyms WHERE lemma = ?',
+    [clean]
+  );
+  if (!groupRows.length) {
+    return { lemma: clean, groups: [], members: [] };
+  }
+
+  const groupIds = groupRows.map((g) => String(g.group_id));
+  const ph = groupIds.map(() => '?').join(',');
+  const memberRows = await runQuery(
+    `SELECT group_id, lemma, strong, gloss_en, notes
+     FROM greek_synonyms
+     WHERE group_id IN (${ph})
+     ORDER BY group_id ASC, lemma ASC`,
+    groupIds
+  );
+
+  const uniqueLemmas = Array.from(new Set(memberRows.map((m) => String(m.lemma)).filter(Boolean)));
+  const freqByLemma = new Map();
+  if (uniqueLemmas.length) {
+    const lPh = uniqueLemmas.map(() => '?').join(',');
+    const freqRows = await runQuery(
+      `SELECT lemma, COUNT(*) AS cnt
+       FROM tokens
+       WHERE edition = 'SBLGNT' AND lemma IN (${lPh})
+       GROUP BY lemma`,
+      uniqueLemmas
+    );
+    for (const f of freqRows) {
+      freqByLemma.set(String(f.lemma), Number(f.cnt) || 0);
+    }
+  }
+
+  return {
+    lemma: clean,
+    groups: groupIds,
+    members: memberRows.map((m) => ({
+      groupId: String(m.group_id || ''),
+      lemma: String(m.lemma || ''),
+      strong: String(m.strong || ''),
+      glossEn: String(m.gloss_en || ''),
+      notes: String(m.notes || ''),
+      ntCount: freqByLemma.get(String(m.lemma)) || 0
+    }))
+  };
+}
+
+/**
+ * Gera o DNA de Domínios Semânticos (SDBH no AT / Louw-Nida no NT) para um conjunto de livros.
+ */
+export async function getSemanticDomainProfile({ books = [], limit = 25 } = {}) {
+  const validBooks = Array.isArray(books) ? books.map(sanitizeBook).filter(Boolean) : [];
+  if (!validBooks.length) return [];
+
+  const ph = validBooks.map(() => '?').join(',');
+  const safeLimit = Math.max(5, Math.min(93, Number(limit) || 25));
+  const isOTOnly = validBooks.every((b) => b <= 39);
+  const isNTOnly = validBooks.every((b) => b >= 40);
+
+  if (isNTOnly) {
+    const rows = await runQuery(
+      `SELECT CAST(ln_code AS INTEGER) AS dom_num, COUNT(*) AS cnt
+       FROM tokens
+       WHERE edition = 'SBLGNT' AND book IN (${ph})
+         AND ln_code IS NOT NULL AND ln_code != ''
+       GROUP BY dom_num
+       HAVING dom_num BETWEEN 1 AND 93
+       ORDER BY cnt DESC
+       LIMIT ?`,
+      [...validBooks, safeLimit]
+    );
+    return rows.map((r) => {
+      const code = String(r.dom_num);
+      return {
+        system: 'Louw-Nida',
+        code,
+        labelPt: translateLouwNidaDomainPt(code),
+        count: Number(r.cnt) || 0
+      };
+    });
+  }
+
+  if (isOTOnly) {
+    const rows = await runQuery(
+      `SELECT SUBSTR(domain_code, 1, 6) AS dom_code, COUNT(*) AS cnt
+       FROM tokens
+       WHERE edition = 'WLC' AND book IN (${ph})
+         AND domain_code IS NOT NULL AND domain_code != ''
+       GROUP BY dom_code
+       ORDER BY cnt DESC
+       LIMIT ?`,
+      [...validBooks, safeLimit]
+    );
+    return rows.map((r) => {
+      const code = String(r.dom_code || '').trim();
+      return {
+        system: 'SDBH',
+        code,
+        labelPt: translateSdbhDomainPt(code),
+        count: Number(r.cnt) || 0
+      };
+    });
+  }
+
+  // Escopo misto AT + NT: devolve ambos os rankings combinados
+  const otBooks = validBooks.filter((b) => b <= 39);
+  const ntBooks = validBooks.filter((b) => b >= 40);
+  const [otList, ntList] = await Promise.all([
+    otBooks.length ? getSemanticDomainProfile({ books: otBooks, limit: safeLimit }) : Promise.resolve([]),
+    ntBooks.length ? getSemanticDomainProfile({ books: ntBooks, limit: safeLimit }) : Promise.resolve([])
+  ]);
+  return [...otList, ...ntList].sort((a, b) => b.count - a.count).slice(0, safeLimit);
+}
+
+/**
+ * Gera perfil gramatical por livro/capítulo:
+ * - AT: distribuição de troncos verbais (*Binyanim*).
+ * - NT: distribuição de modos (incluindo Indicativo × Imperativo por capítulo), tempos e vozes.
+ */
+export async function getGrammarProfile({ book = 45 } = {}) {
+  const b = sanitizeBook(book);
+  if (!b) return { book: 0, testament: 'NT', items: [], indicativeVsImperative: [] };
+
+  if (b <= 39) {
+    const rows = await runQuery(
+      `SELECT stem_or_tense AS stem, COUNT(*) AS cnt
+       FROM tokens
+       WHERE edition = 'WLC' AND book = ? AND LOWER(pos) IN ('verb', 'v')
+         AND stem_or_tense IS NOT NULL AND stem_or_tense != ''
+       GROUP BY stem_or_tense
+       ORDER BY cnt DESC`,
+      [b]
+    );
+    return {
+      book: b,
+      bookName: getBookName(b),
+      testament: 'OT',
+      items: rows.map((r) => {
+        const meta = translateBinyanPt(r.stem);
+        return {
+          key: String(r.stem || ''),
+          labelPt: meta ? meta.label : String(r.stem || ''),
+          summary: meta ? meta.summary : '',
+          count: Number(r.cnt) || 0
+        };
+      }),
+      indicativeVsImperative: []
+    };
+  }
+
+  const [moodRows, chMoodRows, tenseRows, voiceRows] = await Promise.all([
+    runQuery(
+      `SELECT mood, COUNT(*) AS cnt
+       FROM tokens
+       WHERE edition = 'SBLGNT' AND book = ? AND mood IS NOT NULL AND mood != ''
+       GROUP BY mood
+       ORDER BY cnt DESC`,
+      [b]
+    ),
+    runQuery(
+      `SELECT chapter,
+              SUM(CASE WHEN LOWER(mood) IN ('indicative', 'ind') THEN 1 ELSE 0 END) AS indicative_cnt,
+              SUM(CASE WHEN LOWER(mood) IN ('imperative', 'impv', 'imp') THEN 1 ELSE 0 END) AS imperative_cnt
+       FROM tokens
+       WHERE edition = 'SBLGNT' AND book = ? AND mood IS NOT NULL AND mood != ''
+       GROUP BY chapter
+       ORDER BY chapter ASC`,
+      [b]
+    ),
+    runQuery(
+      `SELECT stem_or_tense AS tense, COUNT(*) AS cnt
+       FROM tokens
+       WHERE edition = 'SBLGNT' AND book = ? AND stem_or_tense IS NOT NULL AND stem_or_tense != ''
+       GROUP BY stem_or_tense
+       ORDER BY cnt DESC`,
+      [b]
+    ),
+    runQuery(
+      `SELECT voice, COUNT(*) AS cnt
+       FROM tokens
+       WHERE edition = 'SBLGNT' AND book = ? AND voice IS NOT NULL AND voice != ''
+       GROUP BY voice
+       ORDER BY cnt DESC`,
+      [b]
+    )
+  ]);
+
+  return {
+    book: b,
+    bookName: getBookName(b),
+    testament: 'NT',
+    items: moodRows.map((r) => ({
+      key: String(r.mood || ''),
+      labelPt: translateMoodPt(r.mood),
+      count: Number(r.cnt) || 0
+    })),
+    tenses: tenseRows.map((r) => ({
+      key: String(r.tense || ''),
+      labelPt: translateTensePt(r.tense),
+      count: Number(r.cnt) || 0
+    })),
+    voices: voiceRows.map((r) => ({
+      key: String(r.voice || ''),
+      labelPt: translateVoicePt(r.voice),
+      count: Number(r.cnt) || 0
+    })),
+    indicativeVsImperative: chMoodRows.map((r) => ({
+      chapter: Number(r.chapter) || 1,
+      indicative: Number(r.indicative_cnt) || 0,
+      imperative: Number(r.imperative_cnt) || 0
+    }))
+  };
+}
+
+/**
+ * Lista orações condicionais do NT filtradas por livro/coleção e classe condicional.
+ */
+export async function getNtConditionalsInScope({ books = [], condClass = 'all', limit = 200 } = {}) {
+  const clauses = [];
+  const params = [];
+
+  const validBooks = Array.isArray(books) ? books.map(sanitizeBook).filter((b) => b >= 40) : [];
+  if (validBooks.length) {
+    clauses.push(`book IN (${validBooks.map(() => '?').join(',')})`);
+    params.push(...validBooks);
+  }
+  if (condClass && condClass !== 'all') {
+    clauses.push('cond_class = ?');
+    params.push(String(condClass));
+  }
+
+  const whereSql = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
+  const safeLimit = Math.max(1, Math.min(500, Number(limit) || 200));
+
+  const rows = await runQuery(
+    `SELECT * FROM nt_conditionals
+     ${whereSql}
+     ORDER BY book ASC, chapter ASC, verse_start ASC
+     LIMIT ?`,
+    [...params, safeLimit]
+  );
+  return rows.map(enrichConditional);
+}
+
+/**
+ * Ranking de quem mais fala num escopo (livro, coleção ou Bíblia inteira).
+ */
+export async function getSpeakerStatsInScope({ books = [], limit = 40 } = {}) {
+  const validBooks = Array.isArray(books) ? books.map(sanitizeBook).filter(Boolean) : [];
+  const whereSql = validBooks.length ? `WHERE book IN (${validBooks.map(() => '?').join(',')})` : '';
+  const safeLimit = Math.max(1, Math.min(200, Number(limit) || 40));
+
+  const rows = await runQuery(
+    `SELECT speaker_id, speaker_label, speaker_kind,
+            COUNT(*) AS quote_count,
+            COUNT(DISTINCT book) AS books_count,
+            MAX(nesting_level) AS max_nesting
+     FROM speaker_quotations
+     ${whereSql}
+     GROUP BY speaker_id
+     ORDER BY quote_count DESC
+     LIMIT ?`,
+    [...validBooks, safeLimit]
+  );
+
+  return rows.map((r) => {
+    const kindMeta = getSpeakerKindMetaPt(r.speaker_kind);
+    return {
+      speakerId: String(r.speaker_id || ''),
+      speakerLabel: String(r.speaker_label || ''),
+      speakerLabelPt: translateSpeakerNamePt(r.speaker_label || r.speaker_id),
+      speakerKind: kindMeta.id,
+      speakerKindLabelPt: kindMeta.label,
+      speakerColor: kindMeta.color,
+      quoteCount: Number(r.quote_count) || 0,
+      booksCount: Number(r.books_count) || 0,
+      maxNesting: Number(r.max_nesting) || 1
+    };
+  });
+}
+
+/**
+ * Lista todas as diferenças textuais pré-calculadas entre SBLGNT e Nestle 1904 num livro ou capítulo.
+ */
+export async function getEditionDiffsInScope({ book = 0, chapter = 0, limit = 150 } = {}) {
+  const clauses = [];
+  const params = [];
+  const b = sanitizeBook(book);
+  if (b >= 40) {
+    clauses.push('book = ?');
+    params.push(b);
+    if (chapter > 0) {
+      clauses.push('chapter = ?');
+      params.push(sanitizePosInt(chapter, 1));
+    }
+  }
+  const whereSql = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
+  const safeLimit = Math.max(1, Math.min(500, Number(limit) || 150));
+
+  const rows = await runQuery(
+    `SELECT * FROM edition_diffs
+     ${whereSql}
+     ORDER BY book ASC, chapter ASC, verse ASC
+     LIMIT ?`,
+    [...params, safeLimit]
+  );
+
+  return rows.map((d) => ({
+    book: Number(d.book) || 0,
+    chapter: Number(d.chapter) || 0,
+    verse: Number(d.verse) || 0,
+    refPt: formatReference(d.book, d.chapter, d.verse),
+    sblgntText: String(d.sblgnt_text || ''),
+    n1904Text: String(d.n1904_text || ''),
+    sblgntOnly: safeJsonParse(d.sblgnt_only, []),
+    n1904Only: safeJsonParse(d.n1904_only, []),
+    diffKind: String(d.diff_kind || 'wording')
+  }));
+}
+
+// =============================================================================
+// 4. GERADOR DE GROUNDING EXEGÉTICO PARA A IA GEMINI
+// =============================================================================
+
+function flattenSyntaxTreeSummary(node, depth = 0, out = [], maxLines = 24) {
+  if (!node || out.length >= maxLines) return out;
+  const indent = '  '.repeat(Math.min(depth, 6));
+
+  if (node.k === 'w') {
+    const pieces = [node.s || ''];
+    if (node.r) pieces.push(`[${translateSyntaxRolePt(node.r)}]`);
+    if (node.g) pieces.push(`"${node.g}"`);
+    out.push(`${indent}- ${pieces.filter(Boolean).join(' ')}`);
+    return out;
+  }
+
+  const cls = node.c ? translateSyntaxRolePt(node.c) : '';
+  const role = node.r ? translateSyntaxRolePt(node.r) : '';
+  const header = [cls, role].filter(Boolean).join(' / ');
+  if (header) {
+    out.push(`${indent}* ${header}:`);
+  }
+
+  const children = Array.isArray(node.ch) ? node.ch : [];
+  for (const ch of children) {
+    if (out.length >= maxLines) break;
+    flattenSyntaxTreeSummary(ch, header ? depth + 1 : depth, out, maxLines);
+  }
+  return out;
+}
+
+/**
+ * Constrói um bloco compacto e academicamente verificado do versículo para injetar
+ * no contexto do `gemini-studio-modal.js` e `ai-quick-assistant.js`, evitando alucinações
+ * de morfologia, raízes, condicionais gregas ou falante em contexto.
+ */
+export async function buildMaculaAiGroundingText(
+  book,
+  chapter,
+  verse,
+  { edition = '', includeTree = true, maxTokens = 45 } = {}
+) {
+  const bundle = await getMaculaVerseBundle(book, chapter, verse, { edition });
+  if (!bundle || !bundle.available || !bundle.tokens.length) {
+    return '';
+  }
+
+  const lines = [];
+  lines.push(
+    `[DADOS ACADÊMICOS VERIFICADOS — MACULA (${bundle.edition}) | ${bundle.refPt}]`
+  );
+  lines.push(`Texto original: ${bundle.originalText}`);
+
+  if (bundle.speakers.length) {
+    const spkSummary = bundle.speakers
+      .map((s) => `Nível ${s.nestingLevel}: ${s.speakerLabelPt} (${s.speakerKindLabelPt})`)
+      .join(' → ');
+    lines.push(`Falante(s) no trecho: ${spkSummary}`);
+  } else {
+    lines.push('Falante(s) no trecho: Narração (sem citação direta registrada)');
+  }
+
+  if (bundle.conditionals.length) {
+    for (const c of bundle.conditionals) {
+      lines.push(
+        `Oração Condicional NT: ${c.classLabelPt} (${c.translationHintPt})` +
+        (c.protasisText ? ` | Prótase: ${c.protasisText}` : '') +
+        (c.apodosisText ? ` | Apódose: ${c.apodosisText}` : '') +
+        (c.notes ? ` | Nota: ${c.notes}` : '')
+      );
+    }
+  }
+
+  if (bundle.nonConditionals.length) {
+    for (const nc of bundle.nonConditionals) {
+      lines.push(
+        `Alerta Não-Condicional NT (${nc.category}): ${nc.greekText || nc.refPt}` +
+        (nc.notes ? ` | Nota: ${nc.notes}` : '')
+      );
+    }
+  }
+
+  if (bundle.editionDiff) {
+    lines.push(
+      `Variante textual SBLGNT × Nestle 1904 (${bundle.editionDiff.diffKind}): ` +
+      `SBLGNT="${bundle.editionDiff.sblgntText}" | N1904="${bundle.editionDiff.n1904Text}"`
+    );
+  }
+
+  lines.push('Análise morfológica e semântica (palavra/morfema):');
+  const sliced = bundle.tokens.slice(0, Math.max(10, Number(maxTokens) || 45));
+  for (const t of sliced) {
+    const metaParts = [];
+    if (t.lemma) metaParts.push(`lema:${t.lemma}`);
+    if (t.strong) metaParts.push(t.strong);
+    if (t.morphPt) metaParts.push(t.morphPt);
+    if (t.glossEn) metaParts.push(`glosa:"${t.glossEn}"`);
+    if (t.domainPt) metaParts.push(`domínio:${t.domainPt}`);
+    if (t.senseId) metaParts.push(`sentido:${t.senseId}`);
+    if (t.adjunctPt) metaParts.push(`adjunto:${t.adjunctPt}`);
+    if (t.participantRef) metaParts.push(`referente:${t.participantRef}`);
+    lines.push(`- ${t.surface} (${metaParts.join(' | ')})`);
+  }
+
+  if (bundle.tokens.length > sliced.length) {
+    lines.push(`(... +${bundle.tokens.length - sliced.length} token(s) omitido(s) por limite de contexto)`);
+  }
+
+  if (bundle.frameRelations.length) {
+    lines.push('Papéis semânticos (Quem faz o quê a quem):');
+    for (const rel of bundle.frameRelations.slice(0, 8)) {
+      const argsTxt = rel.arguments
+        .map((a) => `${a.rolePt}=${a.targetSurface || a.targetRef}${a.targetGlossEn ? ` ("${a.targetGlossEn}")` : ''}`)
+        .join('; ');
+      lines.push(`- ${rel.predicateSurface} ("${rel.predicateGlossEn}"): ${argsTxt}`);
+    }
+  }
+
+  if (includeTree && bundle.syntaxTree && bundle.syntaxTree.root) {
+    const treeLines = flattenSyntaxTreeSummary(bundle.syntaxTree.root, 0, [], 22);
+    if (treeLines.length) {
+      lines.push(`Estrutura sintática Lowfat (profundidade ${bundle.syntaxTree.clauseDepth}, ${bundle.syntaxTree.clauseCount} oração(ões)):`);
+      lines.push(...treeLines);
+    }
+  }
+
+  return lines.join('\n');
+}
+
+// FIM macula-service.js
