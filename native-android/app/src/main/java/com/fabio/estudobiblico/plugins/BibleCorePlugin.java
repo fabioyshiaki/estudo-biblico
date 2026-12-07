@@ -29,10 +29,13 @@ import org.json.JSONObject;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -61,6 +64,9 @@ public class BibleCorePlugin extends Plugin {
     private volatile String validatedMaculaPath = "";
     private volatile long validatedMaculaLastModified = -1L;
     private volatile long validatedMaculaSizeBytes = -1L;
+
+    // Cache de assinatura (lastModified:sizeBytes) dos bancos linguísticos externos em EstudoBiblico/Bancos/
+    private final ConcurrentHashMap<String, String> validatedExternalDbs = new ConcurrentHashMap<>();
 
     private volatile boolean workspaceBootstrapped = false;
 
@@ -403,7 +409,6 @@ public class BibleCorePlugin extends Plugin {
                 long treesCount = 0L;
 
                 if (exists) {
-                    // Se o arquivo foi substituído em disco, fecha o handle SQLite antigo antes de ler
                     invalidateMaculaPoolIfChanged(resolved);
 
                     Set<String> tables = listSqliteTables(activePath);
@@ -482,7 +487,6 @@ public class BibleCorePlugin extends Plugin {
                     return;
                 }
 
-                // Fecha qualquer conexão antiga antes de validar o arquivo recém-selecionado/substituído
                 resetMaculaValidationAndClose(path);
 
                 Set<String> tables = listSqliteTables(path);
@@ -559,7 +563,6 @@ public class BibleCorePlugin extends Plugin {
                     return;
                 }
 
-                // Detecta substituição silenciosa em disco e reabre handle limpo no pool SQLite
                 invalidateMaculaPoolIfChanged(targetFile);
 
                 if (!targetPath.equals(validatedMaculaPath)) {
@@ -585,6 +588,163 @@ public class BibleCorePlugin extends Plugin {
                 call.resolve(ret);
             } catch (Exception e) {
                 call.reject("Erro ao consultar banco MACULA: " + e.getMessage());
+            }
+        });
+    }
+
+    /**
+     * Descobre todos os bancos SQLite linguísticos independentes por autor instalados em
+     * `EstudoBiblico/Bancos/` (e subpastas como `CenterBLC/`, `STEPBible/`, `ETCBC/`,
+     * `BibCrit/`, `OpenText/`, `OpenScriptures/`, `CHJensen/`, `NuBerea/`), validando
+     * a tabela `source_meta` de cada projeto sem misturar fontes.
+     */
+    @PluginMethod
+    public void listExternalLinguisticDbs(PluginCall call) {
+        executor.execute(() -> {
+            try {
+                File bancosDir = getBancosRootDir();
+                JSArray databases = new JSArray();
+
+                if (!hasStorageAccess() || !bancosDir.exists() || !bancosDir.isDirectory()) {
+                    JSObject ret = new JSObject();
+                    ret.put("ok", hasStorageAccess());
+                    ret.put("permissionRequired", !hasStorageAccess());
+                    ret.put("bancosDir", bancosDir.getAbsolutePath());
+                    ret.put("databases", databases);
+                    call.resolve(ret);
+                    return;
+                }
+
+                List<File> candidates = collectExternalLinguisticDbFiles(bancosDir);
+                for (File f : candidates) {
+                    String abs = f.getAbsolutePath();
+                    invalidateExternalDbIfChanged(f);
+
+                    Map<String, String> meta = readExternalSourceMeta(abs);
+                    String projectId = meta.get("project_id");
+                    if (projectId == null || projectId.trim().isEmpty()) {
+                        sqlPool.closePath(abs);
+                        validatedExternalDbs.remove(abs);
+                        continue;
+                    }
+
+                    markExternalDbValidated(f);
+                    File parent = f.getParentFile();
+                    String folderName = (parent != null && !parent.equals(bancosDir)) ? parent.getName() : "";
+
+                    JSObject metaObj = new JSObject();
+                    for (Map.Entry<String, String> entry : meta.entrySet()) {
+                        metaObj.put(entry.getKey(), entry.getValue());
+                    }
+
+                    JSObject item = new JSObject();
+                    item.put("projectId", projectId.trim());
+                    item.put("displayName", meta.getOrDefault("display_name", f.getName()));
+                    item.put("author", meta.getOrDefault("author", folderName));
+                    item.put("license", meta.getOrDefault("license", ""));
+                    item.put("repoUrl", meta.getOrDefault("repo_url", ""));
+                    item.put("edition", meta.getOrDefault("edition", ""));
+                    item.put("language", meta.getOrDefault("language", ""));
+                    item.put("testament", meta.getOrDefault("testament", ""));
+                    item.put("schemaVersion", meta.getOrDefault("schema_version", "1"));
+                    item.put("builtAt", meta.getOrDefault("built_at", ""));
+                    item.put("booksCount", parseLongSafe(meta.get("books_count"), 0L));
+                    item.put("versesCount", parseLongSafe(meta.get("verses_count"), 0L));
+                    item.put("tokensCount", parseLongSafe(meta.get("tokens_count"), 0L));
+                    item.put("path", abs);
+                    item.put("fileName", f.getName());
+                    item.put("folderName", folderName);
+                    item.put("sizeBytes", f.length());
+                    item.put("lastModified", f.lastModified());
+                    item.put("meta", metaObj);
+                    databases.put(item);
+                }
+
+                JSObject ret = new JSObject();
+                ret.put("ok", true);
+                ret.put("permissionRequired", false);
+                ret.put("bancosDir", bancosDir.getAbsolutePath());
+                ret.put("databases", databases);
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject("Erro ao listar bancos linguísticos em EstudoBiblico/Bancos: " + e.getMessage());
+            }
+        });
+    }
+
+    /**
+     * Executa consulta SQL somente leitura em qualquer banco linguístico externo validado
+     * localizado dentro de `EstudoBiblico/Bancos/` (detectando substituições em disco).
+     */
+    @PluginMethod
+    public void queryExternalLinguisticDb(PluginCall call) {
+        String rawPath = call.getString("path", "");
+        String sql = call.getString("sql", "");
+        JSArray paramsArr = call.getArray("params");
+
+        if (rawPath == null || rawPath.trim().isEmpty()) {
+            call.reject("Informe o caminho do banco linguístico.");
+            return;
+        }
+        if (sql == null || sql.trim().isEmpty()) {
+            call.reject("Consulta SQL não informada.");
+            return;
+        }
+
+        executor.execute(() -> {
+            try {
+                if (!hasStorageAccess()) {
+                    call.reject("Permissão de leitura de arquivos não concedida.");
+                    return;
+                }
+
+                File bancosDir = getBancosRootDir();
+                File targetFile = new File(rawPath.trim());
+                if (!targetFile.exists() || !targetFile.isFile() || !targetFile.canRead()) {
+                    resetExternalDbValidationAndClose(rawPath.trim());
+                    call.reject("Banco linguístico indisponível: " + rawPath);
+                    return;
+                }
+
+                String rootCanon = bancosDir.getCanonicalPath();
+                String fileCanon = targetFile.getCanonicalPath();
+                if (!fileCanon.startsWith(rootCanon + File.separator)) {
+                    call.reject("Acesso bloqueado: o banco deve estar dentro de EstudoBiblico/Bancos.");
+                    return;
+                }
+                if (!isExternalSqliteCandidateFile(targetFile.getName())) {
+                    call.reject("Acesso bloqueado: extensão de arquivo não permitida.");
+                    return;
+                }
+
+                String abs = targetFile.getAbsolutePath();
+                invalidateExternalDbIfChanged(targetFile);
+
+                if (!validatedExternalDbs.containsKey(abs)) {
+                    Map<String, String> meta = readExternalSourceMeta(abs);
+                    String pid = meta.get("project_id");
+                    if (pid == null || pid.trim().isEmpty()) {
+                        resetExternalDbValidationAndClose(abs);
+                        call.reject("Acesso bloqueado: arquivo não possui tabela source_meta válida.");
+                        return;
+                    }
+                    markExternalDbValidated(targetFile);
+                }
+
+                String[] params = null;
+                if (paramsArr != null && paramsArr.length() > 0) {
+                    params = new String[paramsArr.length()];
+                    for (int i = 0; i < paramsArr.length(); i++) {
+                        params[i] = paramsArr.optString(i, "");
+                    }
+                }
+
+                JSArray rows = sqlPool.query(abs, sql, params);
+                JSObject ret = new JSObject();
+                ret.put("rows", rows);
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject("Erro ao consultar banco linguístico: " + e.getMessage());
             }
         });
     }
@@ -1274,10 +1434,120 @@ public class BibleCorePlugin extends Plugin {
             validatedPeoplePath = "";
             validatedPeopleLastModified = -1L;
             validatedPeopleSizeBytes = -1L;
+            validatedExternalDbs.clear();
             JSObject ret = new JSObject();
             ret.put("closed", true);
             call.resolve(ret);
         });
+    }
+
+    // =========================================================================
+    // HELPERS — BANCOS LINGUÍSTICOS EXTERNOS INDEPENDENTES POR AUTOR
+    // =========================================================================
+
+    private File getBancosRootDir() {
+        return new File(AppWorkspaceStorage.getRootDir(), "Bancos");
+    }
+
+    private boolean isReservedBancosFolder(String name) {
+        if (name == null) return false;
+        String low = name.trim().toLowerCase(Locale.ROOT);
+        return "macula".equals(low) || "pessoas".equals(low) || "indices".equals(low);
+    }
+
+    private boolean isExternalSqliteCandidateFile(String fileName) {
+        if (fileName == null) return false;
+        String low = fileName.trim().toLowerCase(Locale.ROOT);
+        if (low.equals("macula_bible.db") || low.endsWith(".mybible")) {
+            return false;
+        }
+        return low.endsWith(".db") || low.endsWith(".sqlite") || low.endsWith(".sqlite3");
+    }
+
+    private List<File> collectExternalLinguisticDbFiles(File bancosDir) {
+        List<File> found = new ArrayList<>();
+        File[] topEntries = bancosDir.listFiles();
+        if (topEntries == null) return found;
+
+        for (File entry : topEntries) {
+            if (entry == null || entry.isHidden()) continue;
+            if (entry.isFile()) {
+                if (entry.canRead() && isExternalSqliteCandidateFile(entry.getName())) {
+                    found.add(entry);
+                }
+            } else if (entry.isDirectory() && !isReservedBancosFolder(entry.getName())) {
+                File[] subFiles = entry.listFiles();
+                if (subFiles == null) continue;
+                for (File sub : subFiles) {
+                    if (sub != null && !sub.isHidden() && sub.isFile() && sub.canRead()
+                            && isExternalSqliteCandidateFile(sub.getName())) {
+                        found.add(sub);
+                    }
+                }
+            }
+        }
+
+        found.sort(Comparator.comparing(File::getAbsolutePath, String.CASE_INSENSITIVE_ORDER));
+        return found;
+    }
+
+    private String externalFileSignature(File f) {
+        return f.lastModified() + ":" + f.length();
+    }
+
+    private void markExternalDbValidated(File f) {
+        if (f == null) return;
+        validatedExternalDbs.put(f.getAbsolutePath(), externalFileSignature(f));
+    }
+
+    private void resetExternalDbValidationAndClose(String absPath) {
+        if (absPath == null || absPath.trim().isEmpty()) return;
+        String clean = absPath.trim();
+        validatedExternalDbs.remove(clean);
+        if (sqlPool != null) {
+            sqlPool.closePath(clean);
+        }
+    }
+
+    private void invalidateExternalDbIfChanged(File file) {
+        if (file == null) return;
+        String abs = file.getAbsolutePath();
+        String prevSig = validatedExternalDbs.get(abs);
+        String curSig = externalFileSignature(file);
+        if (prevSig != null && !prevSig.equals(curSig)) {
+            resetExternalDbValidationAndClose(abs);
+        }
+    }
+
+    private Map<String, String> readExternalSourceMeta(String dbPath) {
+        Map<String, String> meta = new HashMap<>();
+        try {
+            Set<String> tables = listSqliteTables(dbPath);
+            if (!tables.contains("source_meta")) {
+                return meta;
+            }
+            JSArray rows = sqlPool.query(dbPath, "SELECT key, value FROM source_meta", null);
+            for (int i = 0; i < rows.length(); i++) {
+                JSONObject row = rows.optJSONObject(i);
+                if (row == null) continue;
+                String k = row.optString("key", "").trim();
+                String v = row.optString("value", "");
+                if (!k.isEmpty()) {
+                    meta.put(k, v);
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return meta;
+    }
+
+    private long parseLongSafe(String raw, long fallback) {
+        if (raw == null || raw.trim().isEmpty()) return fallback;
+        try {
+            return Long.parseLong(raw.trim());
+        } catch (NumberFormatException e) {
+            return fallback;
+        }
     }
 
     // =========================================================================
@@ -1464,7 +1734,6 @@ public class BibleCorePlugin extends Plugin {
         if (candidatePath == null || candidatePath.trim().isEmpty()) return false;
         String clean = candidatePath.trim();
         try {
-            // Garante fechamento de qualquer conexão anterior no mesmo caminho
             resetPeopleValidationAndClose(clean);
             if (!validatePeopleDatabase(clean)) {
                 sqlPool.closePath(clean);
@@ -1482,7 +1751,6 @@ public class BibleCorePlugin extends Plugin {
         if (candidatePath == null || candidatePath.trim().isEmpty()) return false;
         String clean = candidatePath.trim();
         try {
-            // Garante fechamento do ponteiro do arquivo antigo antes de revalidar o novo macula_bible.db
             resetMaculaValidationAndClose(clean);
             if (!validateMaculaDatabase(clean)) {
                 sqlPool.closePath(clean);
