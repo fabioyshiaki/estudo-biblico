@@ -53,8 +53,15 @@ public class BibleCorePlugin extends Plugin {
     private SourceRegistryDb registryDb;
     private CommentaryIndexDb commentaryIndexDb;
     private DictionaryIndexDb dictionaryIndexDb;
+
     private volatile String validatedPeoplePath = "";
+    private volatile long validatedPeopleLastModified = -1L;
+    private volatile long validatedPeopleSizeBytes = -1L;
+
     private volatile String validatedMaculaPath = "";
+    private volatile long validatedMaculaLastModified = -1L;
+    private volatile long validatedMaculaSizeBytes = -1L;
+
     private volatile boolean workspaceBootstrapped = false;
 
     @Override
@@ -396,10 +403,13 @@ public class BibleCorePlugin extends Plugin {
                 long treesCount = 0L;
 
                 if (exists) {
+                    // Se o arquivo foi substituído em disco, fecha o handle SQLite antigo antes de ler
+                    invalidateMaculaPoolIfChanged(resolved);
+
                     Set<String> tables = listSqliteTables(activePath);
                     valid = isMaculaTableSetValid(tables);
                     if (valid) {
-                        validatedMaculaPath = activePath;
+                        markMaculaValidated(resolved);
                         if (tables.contains("tokens")) {
                             tokensCount = querySingleCount(activePath, "SELECT COUNT(*) AS cnt FROM tokens");
                         }
@@ -413,8 +423,10 @@ public class BibleCorePlugin extends Plugin {
                             treesCount = querySingleCount(activePath, "SELECT COUNT(*) AS cnt FROM syntax_trees");
                         }
                     } else {
-                        sqlPool.closePath(activePath);
+                        resetMaculaValidationAndClose(activePath);
                     }
+                } else if (!validatedMaculaPath.isEmpty()) {
+                    resetMaculaValidationAndClose(validatedMaculaPath);
                 }
 
                 JSObject ret = new JSObject();
@@ -424,6 +436,7 @@ public class BibleCorePlugin extends Plugin {
                 ret.put("exists", exists);
                 ret.put("valid", valid);
                 ret.put("sizeBytes", exists ? resolved.length() : 0L);
+                ret.put("lastModified", exists ? resolved.lastModified() : 0L);
                 ret.put("tokensCount", tokensCount);
                 ret.put("conditionalsCount", conditionalsCount);
                 ret.put("speakersCount", speakersCount);
@@ -445,10 +458,7 @@ public class BibleCorePlugin extends Plugin {
                 if (path.isEmpty()) {
                     String prev = readSavedMaculaPath();
                     saveMaculaPath("");
-                    validatedMaculaPath = "";
-                    if (!prev.isEmpty()) {
-                        sqlPool.closePath(prev);
-                    }
+                    resetMaculaValidationAndClose(prev);
                     JSObject ret = new JSObject();
                     ret.put("path", "");
                     ret.put("valid", false);
@@ -472,6 +482,9 @@ public class BibleCorePlugin extends Plugin {
                     return;
                 }
 
+                // Fecha qualquer conexão antiga antes de validar o arquivo recém-selecionado/substituído
+                resetMaculaValidationAndClose(path);
+
                 Set<String> tables = listSqliteTables(path);
                 if (!isMaculaTableSetValid(tables)) {
                     sqlPool.closePath(path);
@@ -493,12 +506,13 @@ public class BibleCorePlugin extends Plugin {
                         : 0L;
 
                 saveMaculaPath(path);
-                validatedMaculaPath = path;
+                markMaculaValidated(target);
 
                 JSObject ret = new JSObject();
                 ret.put("path", path);
                 ret.put("valid", true);
                 ret.put("sizeBytes", target.length());
+                ret.put("lastModified", target.lastModified());
                 ret.put("tokensCount", tokensCount);
                 ret.put("conditionalsCount", conditionalsCount);
                 ret.put("speakersCount", speakersCount);
@@ -538,13 +552,23 @@ public class BibleCorePlugin extends Plugin {
                     return;
                 }
 
+                File targetFile = new File(targetPath);
+                if (!targetFile.exists() || !targetFile.isFile() || !targetFile.canRead()) {
+                    resetMaculaValidationAndClose(targetPath);
+                    call.reject("Arquivo do banco MACULA indisponível: " + targetPath);
+                    return;
+                }
+
+                // Detecta substituição silenciosa em disco e reabre handle limpo no pool SQLite
+                invalidateMaculaPoolIfChanged(targetFile);
+
                 if (!targetPath.equals(validatedMaculaPath)) {
                     if (!validateMaculaDatabase(targetPath)) {
-                        sqlPool.closePath(targetPath);
+                        resetMaculaValidationAndClose(targetPath);
                         call.reject("Acesso bloqueado: arquivo informado não é um banco MACULA válido.");
                         return;
                     }
-                    validatedMaculaPath = targetPath;
+                    markMaculaValidated(targetFile);
                 }
 
                 String[] params = null;
@@ -677,6 +701,9 @@ public class BibleCorePlugin extends Plugin {
                 if (!saved.isEmpty()) {
                     File f = new File(saved);
                     exists = f.exists() && f.isFile() && f.canRead();
+                    if (exists) {
+                        invalidatePeoplePoolIfChanged(f);
+                    }
                 }
 
                 if (!exists && hasStorageAccess()) {
@@ -685,7 +712,7 @@ public class BibleCorePlugin extends Plugin {
                         saved = autoFound.getAbsolutePath();
                         exists = true;
                         savePeoplePath(saved);
-                        validatedPeoplePath = saved;
+                        markPeopleValidated(autoFound);
                     }
                 }
 
@@ -710,10 +737,7 @@ public class BibleCorePlugin extends Plugin {
                 if (path.isEmpty()) {
                     String prev = readSavedPeoplePath();
                     savePeoplePath("");
-                    validatedPeoplePath = "";
-                    if (!prev.isEmpty()) {
-                        sqlPool.closePath(prev);
-                    }
+                    resetPeopleValidationAndClose(prev);
                     JSObject ret = new JSObject();
                     ret.put("path", "");
                     ret.put("valid", false);
@@ -738,6 +762,8 @@ public class BibleCorePlugin extends Plugin {
                     return;
                 }
 
+                resetPeopleValidationAndClose(path);
+
                 if (!validatePeopleDatabase(path)) {
                     sqlPool.closePath(path);
                     call.reject("O arquivo selecionado não é um banco de pessoas válido (tabelas people, verse e family_tree ausentes).");
@@ -748,7 +774,7 @@ public class BibleCorePlugin extends Plugin {
                 long treesCount = querySingleCount(path, "SELECT COUNT(*) AS cnt FROM family_tree");
 
                 savePeoplePath(path);
-                validatedPeoplePath = path;
+                markPeopleValidated(target);
 
                 JSObject ret = new JSObject();
                 ret.put("path", path);
@@ -784,12 +810,22 @@ public class BibleCorePlugin extends Plugin {
                     return;
                 }
 
+                File targetFile = new File(targetPath);
+                if (!targetFile.exists() || !targetFile.isFile() || !targetFile.canRead()) {
+                    resetPeopleValidationAndClose(targetPath);
+                    call.reject("Arquivo do banco de pessoas indisponível: " + targetPath);
+                    return;
+                }
+
+                invalidatePeoplePoolIfChanged(targetFile);
+
                 if (!targetPath.equals(validatedPeoplePath)) {
                     if (!validatePeopleDatabase(targetPath)) {
+                        resetPeopleValidationAndClose(targetPath);
                         call.reject("Acesso bloqueado: arquivo informado não é um banco de pessoas válido.");
                         return;
                     }
-                    validatedPeoplePath = targetPath;
+                    markPeopleValidated(targetFile);
                 }
 
                 String[] params = null;
@@ -1232,10 +1268,90 @@ public class BibleCorePlugin extends Plugin {
     public void closeAllModules(PluginCall call) {
         executor.execute(() -> {
             sqlPool.closeAll();
+            validatedMaculaPath = "";
+            validatedMaculaLastModified = -1L;
+            validatedMaculaSizeBytes = -1L;
+            validatedPeoplePath = "";
+            validatedPeopleLastModified = -1L;
+            validatedPeopleSizeBytes = -1L;
             JSObject ret = new JSObject();
             ret.put("closed", true);
             call.resolve(ret);
         });
+    }
+
+    // =========================================================================
+    // HELPERS — CONTROLE DE CACHE DE HANDLE SQLITE (MACULA & PESSOAS)
+    // =========================================================================
+
+    private void markMaculaValidated(File f) {
+        if (f == null) return;
+        validatedMaculaPath = f.getAbsolutePath();
+        validatedMaculaLastModified = f.lastModified();
+        validatedMaculaSizeBytes = f.length();
+    }
+
+    private void resetMaculaValidationAndClose(String extraPath) {
+        String prev = validatedMaculaPath;
+        validatedMaculaPath = "";
+        validatedMaculaLastModified = -1L;
+        validatedMaculaSizeBytes = -1L;
+        if (sqlPool != null) {
+            if (prev != null && !prev.isEmpty()) {
+                sqlPool.closePath(prev);
+            }
+            if (extraPath != null && !extraPath.trim().isEmpty() && !extraPath.trim().equals(prev)) {
+                sqlPool.closePath(extraPath.trim());
+            }
+        }
+    }
+
+    private void invalidateMaculaPoolIfChanged(File file) {
+        if (file == null) return;
+        String abs = file.getAbsolutePath();
+        long mod = file.lastModified();
+        long len = file.length();
+        boolean changed = !abs.equals(validatedMaculaPath)
+                || mod != validatedMaculaLastModified
+                || len != validatedMaculaSizeBytes;
+        if (changed) {
+            resetMaculaValidationAndClose(abs);
+        }
+    }
+
+    private void markPeopleValidated(File f) {
+        if (f == null) return;
+        validatedPeoplePath = f.getAbsolutePath();
+        validatedPeopleLastModified = f.lastModified();
+        validatedPeopleSizeBytes = f.length();
+    }
+
+    private void resetPeopleValidationAndClose(String extraPath) {
+        String prev = validatedPeoplePath;
+        validatedPeoplePath = "";
+        validatedPeopleLastModified = -1L;
+        validatedPeopleSizeBytes = -1L;
+        if (sqlPool != null) {
+            if (prev != null && !prev.isEmpty()) {
+                sqlPool.closePath(prev);
+            }
+            if (extraPath != null && !extraPath.trim().isEmpty() && !extraPath.trim().equals(prev)) {
+                sqlPool.closePath(extraPath.trim());
+            }
+        }
+    }
+
+    private void invalidatePeoplePoolIfChanged(File file) {
+        if (file == null) return;
+        String abs = file.getAbsolutePath();
+        long mod = file.lastModified();
+        long len = file.length();
+        boolean changed = !abs.equals(validatedPeoplePath)
+                || mod != validatedPeopleLastModified
+                || len != validatedPeopleSizeBytes;
+        if (changed) {
+            resetPeopleValidationAndClose(abs);
+        }
     }
 
     // =========================================================================
@@ -1346,13 +1462,16 @@ public class BibleCorePlugin extends Plugin {
 
     private boolean tryAutoBindPeopleDb(String candidatePath) {
         if (candidatePath == null || candidatePath.trim().isEmpty()) return false;
+        String clean = candidatePath.trim();
         try {
-            if (!validatePeopleDatabase(candidatePath)) {
-                sqlPool.closePath(candidatePath);
+            // Garante fechamento de qualquer conexão anterior no mesmo caminho
+            resetPeopleValidationAndClose(clean);
+            if (!validatePeopleDatabase(clean)) {
+                sqlPool.closePath(clean);
                 return false;
             }
-            savePeoplePath(candidatePath);
-            validatedPeoplePath = candidatePath;
+            savePeoplePath(clean);
+            markPeopleValidated(new File(clean));
             return true;
         } catch (Exception ignored) {
             return false;
@@ -1361,13 +1480,16 @@ public class BibleCorePlugin extends Plugin {
 
     private boolean tryAutoBindMaculaDb(String candidatePath) {
         if (candidatePath == null || candidatePath.trim().isEmpty()) return false;
+        String clean = candidatePath.trim();
         try {
-            if (!validateMaculaDatabase(candidatePath)) {
-                sqlPool.closePath(candidatePath);
+            // Garante fechamento do ponteiro do arquivo antigo antes de revalidar o novo macula_bible.db
+            resetMaculaValidationAndClose(clean);
+            if (!validateMaculaDatabase(clean)) {
+                sqlPool.closePath(clean);
                 return false;
             }
-            saveMaculaPath(candidatePath);
-            validatedMaculaPath = candidatePath;
+            saveMaculaPath(clean);
+            markMaculaValidated(new File(clean));
             return true;
         } catch (Exception ignored) {
             return false;
