@@ -23,13 +23,16 @@ import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.File;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -40,6 +43,8 @@ public class BibleCorePlugin extends Plugin {
     private static final int MAX_SQL_CONNECTIONS = 14;
     private static final String PEOPLE_PREFS_NAME = "estudo_biblico_people_prefs";
     private static final String KEY_PEOPLE_DB_PATH = "people_db_path";
+    private static final String MACULA_PREFS_NAME = "estudo_biblico_macula_prefs";
+    private static final String KEY_MACULA_DB_PATH = "macula_db_path";
 
     private ExecutorService executor;
     private ExecutorService indexExecutor;
@@ -49,6 +54,8 @@ public class BibleCorePlugin extends Plugin {
     private CommentaryIndexDb commentaryIndexDb;
     private DictionaryIndexDb dictionaryIndexDb;
     private volatile String validatedPeoplePath = "";
+    private volatile String validatedMaculaPath = "";
+    private volatile boolean workspaceBootstrapped = false;
 
     @Override
     public void load() {
@@ -59,6 +66,7 @@ public class BibleCorePlugin extends Plugin {
         registryDb = new SourceRegistryDb(getContext());
         commentaryIndexDb = new CommentaryIndexDb(getContext());
         dictionaryIndexDb = new DictionaryIndexDb(getContext());
+        ensureWorkspaceBootstrappedAsync();
     }
 
     @Override
@@ -97,8 +105,12 @@ public class BibleCorePlugin extends Plugin {
 
     @PluginMethod
     public void checkStoragePermission(PluginCall call) {
+        boolean granted = hasStorageAccess();
+        if (granted) {
+            ensureWorkspaceBootstrappedAsync();
+        }
         JSObject ret = new JSObject();
-        ret.put("granted", hasStorageAccess());
+        ret.put("granted", granted);
         ret.put("sdkInt", Build.VERSION.SDK_INT);
         call.resolve(ret);
     }
@@ -106,6 +118,7 @@ public class BibleCorePlugin extends Plugin {
     @PluginMethod
     public void requestStoragePermission(PluginCall call) {
         if (hasStorageAccess()) {
+            ensureWorkspaceBootstrappedAsync();
             JSObject ret = new JSObject();
             ret.put("granted", true);
             call.resolve(ret);
@@ -132,6 +145,392 @@ public class BibleCorePlugin extends Plugin {
         JSObject ret = new JSObject();
         ret.put("requested", true);
         call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void ensureWorkspaceFolders(PluginCall call) {
+        if (!hasStorageAccess()) {
+            JSObject ret = new JSObject();
+            ret.put("ok", false);
+            ret.put("permissionRequired", true);
+            ret.put("rootPath", AppWorkspaceStorage.getRootDir().getAbsolutePath());
+            ret.put("downloadInboxPath", AppWorkspaceStorage.getDownloadInboxDir().getAbsolutePath());
+            call.resolve(ret);
+            return;
+        }
+
+        executor.execute(() -> {
+            try {
+                JSObject ret = AppWorkspaceStorage.ensureWorkspaceTree();
+                if (ret.optBoolean("ok", false)) {
+                    workspaceBootstrapped = true;
+                }
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject("Erro ao criar pastas em EstudoBiblico: " + e.getMessage());
+            }
+        });
+    }
+
+    @PluginMethod
+    public void inspectClearBibleWorkspace(PluginCall call) {
+        if (!hasStorageAccess()) {
+            JSObject ret = new JSObject();
+            ret.put("ok", false);
+            ret.put("permissionRequired", true);
+            ret.put("rootPath", AppWorkspaceStorage.getRootDir().getAbsolutePath());
+            ret.put("downloadInboxPath", AppWorkspaceStorage.getDownloadInboxDir().getAbsolutePath());
+            ret.put("items", new JSArray());
+            call.resolve(ret);
+            return;
+        }
+
+        executor.execute(() -> {
+            try {
+                JSObject ret = AppWorkspaceStorage.inspectClearBibleWorkspace(readSavedMaculaPath());
+                workspaceBootstrapped = true;
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject("Erro ao inspecionar arquivos Clear-Bible: " + e.getMessage());
+            }
+        });
+    }
+
+    @PluginMethod
+    public void processDownloadInbox(PluginCall call) {
+        if (!hasStorageAccess()) {
+            JSObject ret = new JSObject();
+            ret.put("ok", false);
+            ret.put("permissionRequired", true);
+            ret.put("inboxPath", AppWorkspaceStorage.getDownloadInboxDir().getAbsolutePath());
+            ret.put("movedCount", 0);
+            ret.put("deletedRepoFilesCount", 0);
+            ret.put("unrecognizedCount", 0);
+            ret.put("hasChanges", false);
+            ret.put("needsUserAttention", false);
+            ret.put("moved", new JSArray());
+            ret.put("unrecognized", new JSArray());
+            ret.put("destinations", AppWorkspaceStorage.getDestinationChoices());
+            call.resolve(ret);
+            return;
+        }
+
+        executor.execute(() -> {
+            try {
+                JSObject result = DownloadInboxOrganizer.processInbox(sqlPool);
+                workspaceBootstrapped = true;
+                applyPostInboxHooks(result);
+                call.resolve(result);
+            } catch (Exception e) {
+                call.reject("Erro ao organizar pasta EstudoBiblico/Download: " + e.getMessage());
+            }
+        });
+    }
+
+    @PluginMethod
+    public void moveDownloadInboxItem(PluginCall call) {
+        String sourcePath = call.getString("path", "");
+        String destinationKey = call.getString("destinationKey", "");
+
+        if (sourcePath == null || sourcePath.trim().isEmpty()) {
+            call.reject("Informe o caminho do arquivo em EstudoBiblico/Download.");
+            return;
+        }
+        if (destinationKey == null || destinationKey.trim().isEmpty()) {
+            call.reject("Informe a pasta de destino.");
+            return;
+        }
+
+        executor.execute(() -> {
+            try {
+                if (!hasStorageAccess()) {
+                    call.reject("Permissão de acesso aos arquivos não concedida.");
+                    return;
+                }
+
+                JSObject moved = DownloadInboxOrganizer.moveInboxItem(sourcePath.trim(), destinationKey.trim());
+                String destKey = moved.optString("destinationKey", "");
+                String finalPath = moved.optString("toPath", "");
+
+                boolean sourcesUpdated = false;
+                boolean peopleUpdated = false;
+                boolean maculaUpdated = false;
+
+                if (isModuleDestinationKey(destKey)) {
+                    sourcesUpdated = syncWorkspaceModulesSource();
+                } else if ("peopleDbDir".equals(destKey)) {
+                    peopleUpdated = tryAutoBindPeopleDb(finalPath);
+                } else if ("maculaDbDir".equals(destKey)) {
+                    maculaUpdated = tryAutoBindMaculaDb(finalPath);
+                }
+
+                moved.put("sourcesUpdated", sourcesUpdated);
+                moved.put("peopleUpdated", peopleUpdated);
+                moved.put("maculaUpdated", maculaUpdated);
+                if (sourcesUpdated) {
+                    moved.put("sources", registryDb.listSources());
+                    moved.put("modules", registryDb.listModules(null));
+                }
+                call.resolve(moved);
+            } catch (Exception e) {
+                call.reject("Falha ao mover arquivo: " + e.getMessage());
+            }
+        });
+    }
+
+    @PluginMethod
+    public void deleteDownloadInboxItem(PluginCall call) {
+        String sourcePath = call.getString("path", "");
+        if (sourcePath == null || sourcePath.trim().isEmpty()) {
+            call.reject("Informe o caminho do arquivo a excluir.");
+            return;
+        }
+
+        executor.execute(() -> {
+            try {
+                if (!hasStorageAccess()) {
+                    call.reject("Permissão de acesso aos arquivos não concedida.");
+                    return;
+                }
+                JSObject ret = DownloadInboxOrganizer.deleteInboxItem(sourcePath.trim());
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject("Falha ao excluir arquivo: " + e.getMessage());
+            }
+        });
+    }
+
+    @PluginMethod
+    public void openWorkspaceFolder(PluginCall call) {
+        String folderKey = call.getString("folderKey", "root");
+        executor.execute(() -> {
+            try {
+                if (hasStorageAccess()) {
+                    AppWorkspaceStorage.ensureWorkspaceTree();
+                }
+                File targetDir = ("root".equals(folderKey) || folderKey == null || folderKey.trim().isEmpty())
+                        ? AppWorkspaceStorage.getRootDir()
+                        : AppWorkspaceStorage.getSubfolder(folderKey.trim());
+
+                if (!targetDir.exists()) {
+                    targetDir.mkdirs();
+                }
+                if (!targetDir.exists() || !targetDir.isDirectory()) {
+                    call.reject("Pasta não encontrada: " + targetDir.getAbsolutePath());
+                    return;
+                }
+
+                String folderPath = targetDir.getAbsolutePath();
+                String docId = buildExternalStorageDocId(folderPath);
+                Uri docUri = docId != null
+                        ? DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", docId)
+                        : null;
+
+                if (getActivity() == null) {
+                    call.reject("Janela do aplicativo indisponível para abrir o gerenciador de arquivos.");
+                    return;
+                }
+
+                getActivity().runOnUiThread(() -> {
+                    String openedMethod = tryOpenFolderIntent(targetDir, docUri);
+                    JSObject ret = new JSObject();
+                    ret.put("opened", openedMethod != null);
+                    ret.put("method", openedMethod != null ? openedMethod : "");
+                    ret.put("folderPath", folderPath);
+                    ret.put("folderKey", folderKey != null ? folderKey : "root");
+                    call.resolve(ret);
+                });
+            } catch (Exception e) {
+                call.reject("Erro ao abrir pasta de trabalho: " + e.getMessage());
+            }
+        });
+    }
+
+    @PluginMethod
+    public void getMaculaDb(PluginCall call) {
+        executor.execute(() -> {
+            try {
+                String saved = readSavedMaculaPath();
+                File resolved = hasStorageAccess()
+                        ? AppWorkspaceStorage.resolveActiveMaculaDbFile(saved)
+                        : null;
+                boolean exists = resolved != null && resolved.exists() && resolved.isFile() && resolved.canRead();
+                String activePath = exists ? resolved.getAbsolutePath() : "";
+
+                boolean valid = false;
+                long tokensCount = 0L;
+                long conditionalsCount = 0L;
+                long speakersCount = 0L;
+                long treesCount = 0L;
+
+                if (exists) {
+                    Set<String> tables = listSqliteTables(activePath);
+                    valid = isMaculaTableSetValid(tables);
+                    if (valid) {
+                        validatedMaculaPath = activePath;
+                        if (tables.contains("tokens")) {
+                            tokensCount = querySingleCount(activePath, "SELECT COUNT(*) AS cnt FROM tokens");
+                        }
+                        if (tables.contains("nt_conditionals")) {
+                            conditionalsCount = querySingleCount(activePath, "SELECT COUNT(*) AS cnt FROM nt_conditionals");
+                        }
+                        if (tables.contains("speaker_quotations")) {
+                            speakersCount = querySingleCount(activePath, "SELECT COUNT(*) AS cnt FROM speaker_quotations");
+                        }
+                        if (tables.contains("syntax_trees")) {
+                            treesCount = querySingleCount(activePath, "SELECT COUNT(*) AS cnt FROM syntax_trees");
+                        }
+                    } else {
+                        sqlPool.closePath(activePath);
+                    }
+                }
+
+                JSObject ret = new JSObject();
+                ret.put("path", valid ? activePath : "");
+                ret.put("savedPath", saved);
+                ret.put("expectedPath", AppWorkspaceStorage.getDefaultMaculaDbFile().getAbsolutePath());
+                ret.put("exists", exists);
+                ret.put("valid", valid);
+                ret.put("sizeBytes", exists ? resolved.length() : 0L);
+                ret.put("tokensCount", tokensCount);
+                ret.put("conditionalsCount", conditionalsCount);
+                ret.put("speakersCount", speakersCount);
+                ret.put("treesCount", treesCount);
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject("Erro ao inspecionar banco MACULA: " + e.getMessage());
+            }
+        });
+    }
+
+    @PluginMethod
+    public void setMaculaDb(PluginCall call) {
+        String rawPath = call.getString("path", "");
+        String path = rawPath != null ? rawPath.trim() : "";
+
+        executor.execute(() -> {
+            try {
+                if (path.isEmpty()) {
+                    String prev = readSavedMaculaPath();
+                    saveMaculaPath("");
+                    validatedMaculaPath = "";
+                    if (!prev.isEmpty()) {
+                        sqlPool.closePath(prev);
+                    }
+                    JSObject ret = new JSObject();
+                    ret.put("path", "");
+                    ret.put("valid", false);
+                    ret.put("tokensCount", 0);
+                    call.resolve(ret);
+                    return;
+                }
+
+                if (!hasStorageAccess()) {
+                    call.reject("Permissão de leitura de arquivos não concedida.");
+                    return;
+                }
+
+                File target = new File(path);
+                if (!target.exists() || !target.isFile()) {
+                    call.reject("Arquivo não encontrado: " + path);
+                    return;
+                }
+                if (!target.canRead()) {
+                    call.reject("Sem permissão de leitura para: " + path);
+                    return;
+                }
+
+                Set<String> tables = listSqliteTables(path);
+                if (!isMaculaTableSetValid(tables)) {
+                    sqlPool.closePath(path);
+                    call.reject("O arquivo selecionado não é um banco MACULA válido (tabela tokens e tabelas auxiliares ausentes).");
+                    return;
+                }
+
+                long tokensCount = tables.contains("tokens")
+                        ? querySingleCount(path, "SELECT COUNT(*) AS cnt FROM tokens")
+                        : 0L;
+                long conditionalsCount = tables.contains("nt_conditionals")
+                        ? querySingleCount(path, "SELECT COUNT(*) AS cnt FROM nt_conditionals")
+                        : 0L;
+                long speakersCount = tables.contains("speaker_quotations")
+                        ? querySingleCount(path, "SELECT COUNT(*) AS cnt FROM speaker_quotations")
+                        : 0L;
+                long treesCount = tables.contains("syntax_trees")
+                        ? querySingleCount(path, "SELECT COUNT(*) AS cnt FROM syntax_trees")
+                        : 0L;
+
+                saveMaculaPath(path);
+                validatedMaculaPath = path;
+
+                JSObject ret = new JSObject();
+                ret.put("path", path);
+                ret.put("valid", true);
+                ret.put("sizeBytes", target.length());
+                ret.put("tokensCount", tokensCount);
+                ret.put("conditionalsCount", conditionalsCount);
+                ret.put("speakersCount", speakersCount);
+                ret.put("treesCount", treesCount);
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject("Falha ao configurar banco MACULA: " + e.getMessage());
+            }
+        });
+    }
+
+    @PluginMethod
+    public void queryMaculaDb(PluginCall call) {
+        String reqPath = call.getString("path", "");
+        String sql = call.getString("sql", "");
+        JSArray paramsArr = call.getArray("params");
+
+        executor.execute(() -> {
+            try {
+                if (!hasStorageAccess()) {
+                    call.reject("Permissão de leitura de arquivos não concedida.");
+                    return;
+                }
+
+                String targetPath = (reqPath != null && !reqPath.trim().isEmpty())
+                        ? reqPath.trim()
+                        : "";
+                if (targetPath.isEmpty()) {
+                    File resolved = AppWorkspaceStorage.resolveActiveMaculaDbFile(readSavedMaculaPath());
+                    if (resolved != null) {
+                        targetPath = resolved.getAbsolutePath();
+                    }
+                }
+
+                if (targetPath.isEmpty()) {
+                    call.reject("Banco MACULA (macula_bible.db) não encontrado em EstudoBiblico/Bancos/MACULA.");
+                    return;
+                }
+
+                if (!targetPath.equals(validatedMaculaPath)) {
+                    if (!validateMaculaDatabase(targetPath)) {
+                        sqlPool.closePath(targetPath);
+                        call.reject("Acesso bloqueado: arquivo informado não é um banco MACULA válido.");
+                        return;
+                    }
+                    validatedMaculaPath = targetPath;
+                }
+
+                String[] params = null;
+                if (paramsArr != null && paramsArr.length() > 0) {
+                    params = new String[paramsArr.length()];
+                    for (int i = 0; i < paramsArr.length(); i++) {
+                        params[i] = paramsArr.optString(i, "");
+                    }
+                }
+
+                JSArray rows = sqlPool.query(targetPath, sql, params);
+                JSObject ret = new JSObject();
+                ret.put("rows", rows);
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject("Erro ao consultar banco MACULA: " + e.getMessage());
+            }
+        });
     }
 
     @PluginMethod
@@ -246,6 +645,16 @@ public class BibleCorePlugin extends Plugin {
                 if (!saved.isEmpty()) {
                     File f = new File(saved);
                     exists = f.exists() && f.isFile() && f.canRead();
+                }
+
+                if (!exists && hasStorageAccess()) {
+                    File autoFound = findPeopleDbInWorkspace();
+                    if (autoFound != null) {
+                        saved = autoFound.getAbsolutePath();
+                        exists = true;
+                        savePeoplePath(saved);
+                        validatedPeoplePath = saved;
+                    }
                 }
 
                 JSObject ret = new JSObject();
@@ -797,6 +1206,213 @@ public class BibleCorePlugin extends Plugin {
         });
     }
 
+    // =========================================================================
+    // HELPERS — WORKSPACE PÚBLICO, INBOX AUTOMÁTICO E MACULA SQLITE
+    // =========================================================================
+
+    private void ensureWorkspaceBootstrappedAsync() {
+        if (workspaceBootstrapped || executor == null || !hasStorageAccess()) {
+            return;
+        }
+        executor.execute(() -> {
+            try {
+                JSObject res = AppWorkspaceStorage.ensureWorkspaceTree();
+                if (res != null && res.optBoolean("ok", false)) {
+                    workspaceBootstrapped = true;
+                }
+            } catch (Exception ignored) {
+            }
+        });
+    }
+
+    private void applyPostInboxHooks(JSObject result) {
+        if (result == null) return;
+        JSONArray movedArr = result.optJSONArray("moved");
+        boolean touchedModules = false;
+        String movedPeoplePath = "";
+        String movedMaculaPath = "";
+
+        if (movedArr != null) {
+            for (int i = 0; i < movedArr.length(); i++) {
+                JSONObject item = movedArr.optJSONObject(i);
+                if (item == null) continue;
+                String destKey = item.optString("destinationKey", "");
+                String toPath = item.optString("toPath", "");
+                if (isModuleDestinationKey(destKey)) {
+                    touchedModules = true;
+                } else if ("peopleDbDir".equals(destKey) && !toPath.isEmpty()) {
+                    movedPeoplePath = toPath;
+                } else if ("maculaDbDir".equals(destKey) && !toPath.isEmpty()) {
+                    movedMaculaPath = toPath;
+                }
+            }
+        }
+
+        boolean sourcesUpdated = false;
+        boolean peopleUpdated = false;
+        boolean maculaUpdated = false;
+
+        if (touchedModules) {
+            sourcesUpdated = syncWorkspaceModulesSource();
+        }
+        if (!movedPeoplePath.isEmpty()) {
+            peopleUpdated = tryAutoBindPeopleDb(movedPeoplePath);
+        }
+        if (!movedMaculaPath.isEmpty()) {
+            maculaUpdated = tryAutoBindMaculaDb(movedMaculaPath);
+        }
+
+        result.put("sourcesUpdated", sourcesUpdated);
+        result.put("peopleUpdated", peopleUpdated);
+        result.put("maculaUpdated", maculaUpdated);
+        if (sourcesUpdated) {
+            result.put("sources", registryDb.listSources());
+            result.put("modules", registryDb.listModules(null));
+        }
+    }
+
+    private boolean isModuleDestinationKey(String destKey) {
+        return "modulesBibles".equals(destKey)
+                || "modulesCommentaries".equals(destKey)
+                || "modulesDictionaries".equals(destKey);
+    }
+
+    private boolean syncWorkspaceModulesSource() {
+        try {
+            File modulesDir = AppWorkspaceStorage.getSubfolder("modules");
+            if (!modulesDir.exists() || !modulesDir.isDirectory()) return false;
+
+            List<String> extensions = StorageBrowser.getExtensionsForFormat("mysword_all");
+            List<File> files = StorageBrowser.collectTargetFiles(modulesDir, "folder", true, extensions);
+            List<ContentValues> validModules = new ArrayList<>();
+
+            for (File f : files) {
+                ContentValues meta = StorageBrowser.inspectMySwordModule(f, "mixed", "mysword_all", sqlPool);
+                if (meta != null) {
+                    validModules.add(meta);
+                }
+            }
+
+            if (validModules.isEmpty()) return false;
+
+            long sourceId = registryDb.upsertSource(
+                    modulesDir.getAbsolutePath(),
+                    "folder",
+                    true,
+                    "mixed",
+                    "mysword_all",
+                    "EstudoBiblico/Modulos"
+            );
+            registryDb.replaceModulesForSource(sourceId, validModules);
+            scheduleCommentaryIndexSync(true);
+            scheduleDictionaryIndexSync(true);
+            return true;
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private boolean tryAutoBindPeopleDb(String candidatePath) {
+        if (candidatePath == null || candidatePath.trim().isEmpty()) return false;
+        try {
+            if (!validatePeopleDatabase(candidatePath)) {
+                sqlPool.closePath(candidatePath);
+                return false;
+            }
+            savePeoplePath(candidatePath);
+            validatedPeoplePath = candidatePath;
+            return true;
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private boolean tryAutoBindMaculaDb(String candidatePath) {
+        if (candidatePath == null || candidatePath.trim().isEmpty()) return false;
+        try {
+            if (!validateMaculaDatabase(candidatePath)) {
+                sqlPool.closePath(candidatePath);
+                return false;
+            }
+            saveMaculaPath(candidatePath);
+            validatedMaculaPath = candidatePath;
+            return true;
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private File findPeopleDbInWorkspace() {
+        File dir = AppWorkspaceStorage.getSubfolder("peopleDbDir");
+        if (!dir.exists() || !dir.isDirectory()) return null;
+        File[] files = dir.listFiles();
+        if (files == null || files.length == 0) return null;
+
+        List<File> candidates = new ArrayList<>();
+        for (File f : files) {
+            if (f != null && f.isFile() && f.canRead() && isPeopleCandidateFile(f.getName())) {
+                candidates.add(f);
+            }
+        }
+        candidates.sort((a, b) -> {
+            int pa = peopleFilePriority(a.getName());
+            int pb = peopleFilePriority(b.getName());
+            if (pa != pb) return Integer.compare(pa, pb);
+            return a.getName().compareToIgnoreCase(b.getName());
+        });
+
+        for (File cand : candidates) {
+            String p = cand.getAbsolutePath();
+            if (validatePeopleDatabase(p)) {
+                return cand;
+            }
+            sqlPool.closePath(p);
+        }
+        return null;
+    }
+
+    private Set<String> listSqliteTables(String dbPath) {
+        Set<String> set = new HashSet<>();
+        try {
+            JSArray tables = sqlPool.query(
+                    dbPath,
+                    "SELECT LOWER(name) AS name FROM sqlite_master WHERE type='table'",
+                    null
+            );
+            for (int i = 0; i < tables.length(); i++) {
+                JSONObject row = tables.optJSONObject(i);
+                if (row == null) continue;
+                String name = row.optString("name", "").trim();
+                if (!name.isEmpty()) set.add(name);
+            }
+        } catch (Exception ignored) {
+        }
+        return set;
+    }
+
+    private boolean isMaculaTableSetValid(Set<String> tables) {
+        if (tables == null || !tables.contains("tokens")) return false;
+        return tables.contains("syntax_trees")
+                || tables.contains("nt_conditionals")
+                || tables.contains("speaker_quotations")
+                || tables.contains("macula_meta");
+    }
+
+    private boolean validateMaculaDatabase(String dbPath) {
+        return isMaculaTableSetValid(listSqliteTables(dbPath));
+    }
+
+    private String readSavedMaculaPath() {
+        SharedPreferences prefs = getContext().getSharedPreferences(MACULA_PREFS_NAME, Context.MODE_PRIVATE);
+        String saved = prefs.getString(KEY_MACULA_DB_PATH, "");
+        return saved != null ? saved.trim() : "";
+    }
+
+    private void saveMaculaPath(String path) {
+        SharedPreferences prefs = getContext().getSharedPreferences(MACULA_PREFS_NAME, Context.MODE_PRIVATE);
+        prefs.edit().putString(KEY_MACULA_DB_PATH, path != null ? path.trim() : "").apply();
+    }
+
     private String buildExternalStorageDocId(String dirPath) {
         if (dirPath == null || dirPath.trim().isEmpty()) return null;
         String clean = dirPath.trim();
@@ -912,27 +1528,8 @@ public class BibleCorePlugin extends Plugin {
     }
 
     private boolean validatePeopleDatabase(String dbPath) {
-        try {
-            JSArray tables = sqlPool.query(
-                    dbPath,
-                    "SELECT LOWER(name) AS name FROM sqlite_master WHERE type='table'",
-                    null
-            );
-            boolean hasPeople = false;
-            boolean hasVerse = false;
-            boolean hasTree = false;
-            for (int i = 0; i < tables.length(); i++) {
-                JSONObject row = tables.optJSONObject(i);
-                if (row == null) continue;
-                String name = row.optString("name", "");
-                if ("people".equals(name)) hasPeople = true;
-                else if ("verse".equals(name)) hasVerse = true;
-                else if ("family_tree".equals(name)) hasTree = true;
-            }
-            return hasPeople && hasVerse && hasTree;
-        } catch (Exception e) {
-            return false;
-        }
+        Set<String> tables = listSqliteTables(dbPath);
+        return tables.contains("people") && tables.contains("verse") && tables.contains("family_tree");
     }
 
     private long querySingleCount(String dbPath, String sql) {
@@ -1030,3 +1627,5 @@ public class BibleCorePlugin extends Plugin {
                 == PackageManager.PERMISSION_GRANTED;
     }
 }
+
+// FIM BibleCorePlugin.java
