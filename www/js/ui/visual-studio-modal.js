@@ -76,6 +76,7 @@ import {
   buildQuestionsDistributionHtml,
   buildQuestionsListHtml
 } from './visual-studio-numq.js';
+import { renderMaculaTab } from './visual-studio-macula.js';
 import { renderConverterTab } from './visual-studio-converter.js';
 import { renderFeastsTab } from './visual-studio-feasts.js';
 import { renderHarmonyTab } from './visual-studio-harmony.js';
@@ -109,7 +110,7 @@ const STATIC_CURATED_TABS = new Set([
 ]);
 
 const PLUGIN_TABS = new Set([
-  'arcs', 'translations', 'atlas', 'feasts', 'converter',
+  'macula', 'arcs', 'translations', 'atlas', 'feasts', 'converter',
   'harmony', 'parables', 'miracles', 'prophecies'
 ]);
 
@@ -201,7 +202,7 @@ export function openVisualStudioModal({
   const defaultBible = store.getActiveBible() || bibles[0] || null;
 
   const VALID_TABS = [
-    'words', 'translations', 'atlas', 'arcs', 'compare', 'xray', 'cooc', 'numq',
+    'words', 'macula', 'translations', 'atlas', 'arcs', 'compare', 'xray', 'cooc', 'numq',
     'harmony', 'parables', 'miracles', 'prophecies', 'feasts', 'converter'
   ];
 
@@ -350,6 +351,7 @@ export function openVisualStudioModal({
 
     <nav class="vs-hub-tabs${docked ? ' hidden' : ''}" id="vs-hub-tabs" aria-label="Módulos do Estúdio Visual">
       <button type="button" class="vs-hub-tab is-active" data-vs-tab="words" title="${tabHint}">Palavras &amp; Nuvem</button>
+      <button type="button" class="vs-hub-tab" data-vs-tab="macula" title="${tabHint}">MACULA (AT/NT)</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="translations" title="${tabHint}">Traduções</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="atlas" title="${tabHint}">Atlas</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="arcs" title="${tabHint}">Arcos</button>
@@ -930,6 +932,7 @@ export function openVisualStudioModal({
     syncUnifiedTopbar();
     if (!subtitleEl) return;
     const staticTitles = {
+      macula: 'Análise Linguística MACULA — Originais, Sintaxe, Falantes e Condicionais',
       translations: 'Comparador de Traduções Versículo a Versículo',
       atlas: 'Atlas Estatístico & Calculadora de Distâncias Bíblicas',
       arcs: 'Referências Cruzadas — Escopo Bilateral & 3 Gráficos',
@@ -1965,6 +1968,16 @@ export function openVisualStudioModal({
     runPluginCleanup();
     syncHeaderSubtitle();
 
+    if (activeHubTab === 'macula') {
+      activePluginCleanup = renderMaculaTab(bodyEl, {
+        initialBook: selectedBook,
+        onNavigateVerse: navigateFromPlugin,
+        onLookupDictionary: lookupFromPlugin,
+        ...createPluginTopControlsBridge('macula')
+      });
+      applyPendingScrollIfAny();
+      return;
+    }
     if (activeHubTab === 'arcs') {
       activePluginCleanup = renderArcsTab(bodyEl, {
         initialBook: arcsFocusBook,
