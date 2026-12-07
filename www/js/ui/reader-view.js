@@ -301,7 +301,7 @@ function buildMaculaChapterStripHtml(markers) {
   const diffKeys = markers.diffsByVerse ? Object.keys(markers.diffsByVerse) : [];
   const diffCount = diffKeys.length;
 
-  // Não exibe faixa vazia nem etiqueta "MACULA ativo" quando o capítulo não tem botões ativos
+  // Não exibe faixa vazia quando o capítulo não tem botões ativos
   if (spkCount === 0 && condCount === 0 && diffCount === 0) {
     return '';
   }
@@ -600,7 +600,7 @@ export function initReaderView(opts = {}) {
   container.addEventListener('click', (ev) => {
     if (store.getActiveMode() !== 'bible') return;
 
-    // Toggle do modo "Vozes dos Falantes" (Speaker-Quotations) no topo do capítulo
+    // Toggle do modo "Vozes dos Falantes" no topo do capítulo
     const voicesBtn = ev.target.closest('#btn-toggle-speaker-voices');
     if (voicesBtn) {
       ev.stopPropagation();
@@ -615,7 +615,7 @@ export function initReaderView(opts = {}) {
       return;
     }
 
-    // Selos MACULA (Falante, Condicional NT, Variante SBL/N1904) ou atalho do topo do capítulo
+    // Selos do Texto Original (Falante, Condicional NT, Variante SBL/N1904) ou atalho do topo do capítulo
     const maculaPillBtn = ev.target.closest('[data-macula-verse]');
     if (maculaPillBtn) {
       ev.stopPropagation();
@@ -626,7 +626,7 @@ export function initReaderView(opts = {}) {
       return;
     }
 
-    // Toque direto no número do versículo quando o banco MACULA está ativo -> Painel Linguístico
+    // Toque direto no número do versículo quando a base do Texto Original está ativa -> Painel do Texto Original
     const verseNumEl = ev.target.closest('.verse-num.has-macula');
     if (verseNumEl && currentMaculaMarkers && currentMaculaMarkers.available) {
       const parentVerse = verseNumEl.closest('.verse-item');
@@ -1450,7 +1450,7 @@ export async function renderReader({ resetScroll = true, restoreScrollTop = null
       const studyTrayHtml = buildVerseStudyTrayHtml(v.verse, verseTrayNotes);
 
       const verseNumTitle = hasMacula
-        ? ' title="Toque no número para abrir análise original MACULA"'
+        ? ' title="Toque no número para abrir o Texto Original"'
         : '';
 
       parts.push(
