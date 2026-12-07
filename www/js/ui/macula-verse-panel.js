@@ -1,33 +1,49 @@
 /**
- * Painel Linguístico Unificado MACULA (AT + NT — 66 livros, 100% off-line).
+ * Painel Linguístico Unificado MACULA (AT + NT — 66 livros, 100% off-line + Tradutor PT-BR em Lote).
  * Reutilizável no Leitor Bíblico (`reader-view.js`), na Mesa Exegética
  * (`exegesis-replica-readers.js`) e na ponte com a IA Gemini (`gemini-studio-modal.js`).
  *
  * Camadas exibidas:
  * 1. Interlinear & Morfologia (WLC Hebraico/Aramaico RTL com morfemas implícitos `(ה)` visíveis
- *    + SBLGNT/Nestle 1904 Grego LTR, domínios SDBH/Louw-Nida legíveis, referentes resolvidos
- *    com cores, adjuntos circunstanciais reais, sinônimos gregos e busca por sentido).
- * 2. Árvore Sintática Lowfat multicor por camada (`N1` a `N6`) com suporte completo a períodos
- *    contínuos multi-versículo (destaque do versículo atual + filtro "Somente v. X").
- * 3. Participantes & Papéis Semânticos com identificação por cor (`P1`, `P2`, `P3`…) e nomes reais
- *    resolvidos no banco (sem IDs numéricos crus).
- * 4. Discurso & Crítica (Falantes/Citações aninhadas, Orações Condicionais do NT e SBLGNT × N1904).
+ *    + SBLGNT/Nestle 1904 Grego LTR, glosas em PT-BR quando em cache, domínios SDBH/Louw-Nida
+ *    legíveis, referentes resolvidos com cores, adjuntos circunstanciais reais e sinônimos gregos).
+ * 2. Árvore Sintática Lowfat multicor por camada (`N1` a `N6`), tipos de nós em PT-BR e suporte
+ *    completo a períodos contínuos multi-versículo (destaque do versículo atual + filtro "Somente v. X").
+ * 3. Participantes & Papéis Semânticos com identificação por cor (`P1`, `P2`, `P3`…) e nomes reais.
+ * 4. Discurso & Crítica (Falantes/Citações em PT-BR, Orações Condicionais do NT e SBLGNT × N1904).
+ * 5. Central "Traduzir PT-BR" embutida (glosas do capítulo, todos os falantes dos 66 livros,
+ *    notas de condicionais e backup/restauração em JSON).
  */
 
 import { eventBus, EVENTS } from '../core/events.js';
-import { formatReference } from '../core/canon.js';
+import { formatReference, getBookName } from '../core/canon.js';
 import {
   getMaculaVerseBundle,
   getMaculaStatus,
   getGreekSynonymsForLemma,
   searchMaculaOccurrences,
-  buildMaculaAiGroundingText
+  buildMaculaAiGroundingText,
+  clearMaculaCache
 } from '../formats/macula-service.js';
 import {
   translateSyntaxRolePt,
+  translateSyntaxNodeTypePt,
+  translateGlossPt,
   getSyntaxDepthColor,
   SYNTAX_DEPTH_COLORS
 } from '../formats/macula-pt-labels.js';
+import {
+  getMaculaPtCacheStats,
+  exportMaculaPtCacheJson,
+  importMaculaPtCacheJson
+} from '../formats/macula-pt-cache.js';
+import {
+  inspectPendingMaculaTranslations,
+  translateAllMaculaSpeakersBatch,
+  translateAllMaculaConditionalsNotesBatch,
+  translateMaculaChapterGlosses
+} from '../ai/macula-ai-translator.js';
+import { hasGeminiApiKey } from '../ai/gemini-config.js';
 
 const RE_LOWFAT_NODE_ID = /^[onON]?(\d{2})(\d{3})(\d{3})(\d{3,4})$/;
 
@@ -174,6 +190,23 @@ async function copyTextSafe(text) {
     const ok = document.execCommand('copy');
     ta.remove();
     return Boolean(ok);
+  } catch (err) {
+    return false;
+  }
+}
+
+function triggerJsonDownload(fileName, jsonContent) {
+  try {
+    const blob = new Blob([jsonContent], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+    return true;
   } catch (err) {
     return false;
   }
@@ -406,7 +439,7 @@ export function ensureMaculaPanelStyles() {
       font-size: 11px;
       font-weight: 600;
       color: var(--text-muted, #5a616a);
-      max-width: 116px;
+      max-width: 122px;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
@@ -424,6 +457,10 @@ export function ensureMaculaPanelStyles() {
     }
     .mac-card--accent {
       border-color: var(--accent, #274c77);
+    }
+    .mac-card--tr {
+      border-color: #059669;
+      background: rgba(5, 150, 105, 0.06);
     }
     .mac-card-head {
       display: flex;
@@ -485,10 +522,23 @@ export function ensureMaculaPanelStyles() {
       gap: 6px;
       white-space: nowrap;
     }
+    .mac-btn:disabled {
+      opacity: 0.48;
+      cursor: not-allowed;
+    }
     .mac-btn--primary {
       background: var(--accent, #274c77);
       border-color: var(--accent, #274c77);
       color: var(--accent-text, #ffffff);
+    }
+    .mac-btn--ok {
+      background: #059669;
+      border-color: #059669;
+      color: #ffffff;
+    }
+    .mac-btn--danger {
+      border-color: rgba(198, 40, 40, 0.48);
+      color: #c62828;
     }
     .mac-btn--sm {
       min-height: 27px;
@@ -756,6 +806,7 @@ function renderLowfatNodeHtml(node, depth = 0, ctx = null) {
   if (node.k === 'w') {
     const surf = String(node.s || '').trim() || '(impl.)';
     const rolePt = node.r ? translateSyntaxRolePt(node.r) : '';
+    const glossDisp = node.g ? translateGlossPt(node.g, { fallbackOriginal: true }) : '';
     const coords = ctx && ctx.isMultiVerse ? parseNodeIdBcv(node.id) : null;
     const isOtherVerse = Boolean(
       coords && (coords.chapter !== ctx.chapter || coords.verse !== ctx.verse)
@@ -776,7 +827,7 @@ function renderLowfatNodeHtml(node, depth = 0, ctx = null) {
         ${vTag}
         <strong>${escapeHtml(surf)}</strong>
         ${rolePt ? `<span style="font-size:10.5px;font-weight:800;color:${escapeHtml(pal.color)};">${escapeHtml(rolePt)}</span>` : ''}
-        ${node.g ? `<span style="font-size:11.5px;color:var(--text-muted);">"${escapeHtml(node.g)}"</span>` : ''}
+        ${glossDisp ? `<span style="font-size:11.5px;color:var(--text-muted);">"${escapeHtml(glossDisp)}"</span>` : ''}
       </span>
     `;
   }
@@ -790,6 +841,8 @@ function renderLowfatNodeHtml(node, depth = 0, ctx = null) {
 
   const clsPt = node.c ? translateSyntaxRolePt(node.c) : '';
   const rolePt = node.r ? translateSyntaxRolePt(node.r) : '';
+  const typePt = node.t ? translateSyntaxNodeTypePt(node.t) : '';
+
   const uniqueLabels = [];
   if (clsPt) uniqueLabels.push(clsPt);
   if (rolePt && rolePt.toLowerCase() !== clsPt.toLowerCase()) {
@@ -811,7 +864,7 @@ function renderLowfatNodeHtml(node, depth = 0, ctx = null) {
     <div class="mac-tree-node${isClause ? ' mac-tree-node--clause' : ''}" style="--d-col:${escapeHtml(pal.color)};--d-bg:${escapeHtml(pal.bg)};">
       <div class="mac-tree-lbl">
         <span class="mac-tree-depth-tag">N${depth + 1}</span>
-        <span>${escapeHtml(labelText)}${node.t ? ` <span style="opacity:0.72;">(${escapeHtml(node.t)})</span>` : ''}</span>
+        <span>${escapeHtml(labelText)}${typePt ? ` <span style="opacity:0.78;">(${escapeHtml(typePt)})</span>` : ''}</span>
         ${spanBadge}
       </div>
       <div>${innerHtml}</div>
@@ -860,6 +913,15 @@ export function openMaculaVersePanel({
   let syntaxVerseOnly = false;
   let synonymState = { lemma: '', loading: false, data: null };
   let occState = { label: '', loading: false, items: null };
+
+  // Estado da Central de Tradução PT-BR em Lote
+  let showTrDrawer = false;
+  let trInspect = null;
+  let trInspectLoading = false;
+  let trBusy = false;
+  let trStatusText = '';
+  let trErrorText = '';
+  let trAbort = null;
   let destroyed = false;
 
   const backdrop = document.createElement('div');
@@ -875,6 +937,10 @@ export function openMaculaVersePanel({
   function close() {
     if (destroyed) return;
     destroyed = true;
+    if (trAbort) {
+      try { trAbort.abort(); } catch (err) { /* noop */ }
+      trAbort = null;
+    }
     window.removeEventListener('keydown', onKeyDown);
     backdrop.remove();
     if (activeMaculaPanelClose === close) activeMaculaPanelClose = null;
@@ -887,7 +953,8 @@ export function openMaculaVersePanel({
   activeMaculaPanelClose = close;
   window.addEventListener('keydown', onKeyDown);
 
-  async function loadBundle() {
+  async function loadBundle({ preserveSelection = false } = {}) {
+    const prevIdx = selectedTokenIdx;
     loading = true;
     synonymState = { lemma: '', loading: false, data: null };
     occState = { label: '', loading: false, items: null };
@@ -902,11 +969,143 @@ export function openMaculaVersePanel({
     dbStatus = st;
     bundle = res;
     if (bundle && bundle.edition) activeEdition = bundle.edition;
-    selectedTokenIdx = 0;
+    selectedTokenIdx = preserveSelection && bundle && bundle.tokens && prevIdx < bundle.tokens.length
+      ? prevIdx
+      : 0;
     highlightedParticipantRef = '';
-    syntaxVerseOnly = false;
+    if (!preserveSelection) syntaxVerseOnly = false;
     loading = false;
     render();
+  }
+
+  async function refreshTranslationInspection() {
+    if (destroyed) return;
+    trInspectLoading = true;
+    render();
+    try {
+      const info = await inspectPendingMaculaTranslations({
+        book: b,
+        chapter: c,
+        edition: activeEdition
+      });
+      if (!destroyed) trInspect = info;
+    } catch (err) {
+      // ignora erro de inspeção
+    } finally {
+      if (!destroyed) {
+        trInspectLoading = false;
+        render();
+      }
+    }
+  }
+
+  async function runTranslationTask(kind) {
+    if (trBusy || destroyed) return;
+    if (!hasGeminiApiKey()) {
+      trErrorText = 'Configure sua chave gratuita em Configurações → IA para traduzir em lote.';
+      render();
+      return;
+    }
+
+    trBusy = true;
+    trErrorText = '';
+    trStatusText = 'Preparando lote de tradução...';
+    trAbort = new AbortController();
+    render();
+
+    try {
+      const onProgress = (p) => {
+        if (destroyed) return;
+        const lbl = p.bucket === 'speaker'
+          ? 'falantes'
+          : (p.bucket === 'gloss' ? 'glosas' : 'notas');
+        trStatusText = `Traduzindo ${lbl} (lote ${p.batchIndex}/${p.totalBatches} • ${p.translatedSoFar}/${p.totalPending} concluídos)...`;
+        render();
+      };
+
+      let res = null;
+      if (kind === 'chapter_glosses') {
+        res = await translateMaculaChapterGlosses({
+          book: b,
+          chapter: c,
+          edition: activeEdition,
+          signal: trAbort.signal,
+          onProgress
+        });
+      } else if (kind === 'all_speakers') {
+        res = await translateAllMaculaSpeakersBatch({
+          signal: trAbort.signal,
+          onProgress
+        });
+      } else if (kind === 'all_notes') {
+        res = await translateAllMaculaConditionalsNotesBatch({
+          signal: trAbort.signal,
+          onProgress
+        });
+      }
+
+      if (destroyed) return;
+      if (res && res.translatedCount > 0) {
+        trStatusText = `Concluído: ${res.translatedCount} termo(s) traduzido(s) e salvo(s) permanentemente (${res.requestsUsed} req. • ${res.modelId || 'Gemini'}).`;
+        eventBus.emit(EVENTS.TOAST, `${res.translatedCount} tradução(ões) PT-BR salva(s) no cache.`);
+        clearMaculaCache();
+        await loadBundle({ preserveSelection: true });
+      } else {
+        trStatusText = 'Todos os termos deste conjunto já estão traduzidos em PT-BR.';
+      }
+      await refreshTranslationInspection();
+    } catch (err) {
+      if (destroyed) return;
+      trErrorText = (err && err.code === 'ABORTED')
+        ? 'Tradução cancelada (o progresso dos lotes já concluídos foi salvo).'
+        : ((err && err.message) || 'Falha ao traduzir em lote.');
+      trStatusText = '';
+      clearMaculaCache();
+      await loadBundle({ preserveSelection: true });
+      await refreshTranslationInspection();
+    } finally {
+      if (!destroyed) {
+        trBusy = false;
+        trAbort = null;
+        render();
+      }
+    }
+  }
+
+  function handleExportTranslationsBackup() {
+    const stats = getMaculaPtCacheStats();
+    if (!stats.totalCount) {
+      eventBus.emit(EVENTS.TOAST, 'Ainda não há traduções salvas para exportar.');
+      return;
+    }
+    const json = exportMaculaPtCacheJson();
+    const ok = triggerJsonDownload('macula-traducoes-ptbr.json', json);
+    eventBus.emit(
+      EVENTS.TOAST,
+      ok ? `Backup exportado (${stats.totalCount} traduções PT-BR).` : 'Não foi possível exportar o arquivo JSON.'
+    );
+  }
+
+  function handleImportTranslationsBackup() {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = '.json,application/json';
+    input.onchange = async () => {
+      const file = input.files && input.files[0];
+      if (!file) return;
+      try {
+        const text = await file.text();
+        const res = await importMaculaPtCacheJson(text);
+        clearMaculaCache();
+        eventBus.emit(EVENTS.TOAST, `Backup importado: ${res.totalImported} tradução(ões) PT-BR restaurada(s).`);
+        await loadBundle({ preserveSelection: true });
+        await refreshTranslationInspection();
+      } catch (err) {
+        trErrorText = (err && err.message) || 'Arquivo JSON inválido.';
+        render();
+      }
+    };
+    input.click();
   }
 
   async function loadSynonymsFor(lemma) {
@@ -939,6 +1138,63 @@ export function openMaculaVersePanel({
       occState = { label, loading: false, items: [] };
       render();
     }
+  }
+
+  function buildTranslationDrawerHtml() {
+    if (!showTrDrawer || !bundle || !bundle.available) return '';
+    const stats = (trInspect && trInspect.cacheStats) || getMaculaPtCacheStats();
+    const chPend = trInspect ? trInspect.pendingChapterGlossesCount : null;
+    const chReqs = trInspect ? trInspect.estChapterGlossRequests : 1;
+    const spkPend = trInspect ? trInspect.pendingSpeakersCount : null;
+    const spkReqs = trInspect ? trInspect.estSpeakerRequests : 0;
+    const notePend = trInspect ? trInspect.pendingNotesCount : null;
+    const noteReqs = trInspect ? trInspect.estNoteRequests : 0;
+    const chLabel = `${getBookName(b)} ${c}`;
+
+    return `
+      <section class="mac-card mac-card--tr">
+        <div class="mac-card-head">
+          <div>
+            <div class="mac-card-title" style="color:#047857;">Tradução PT-BR em Lote (Cache Permanente no Aparelho)</div>
+            <div style="font-size:11.6px;color:var(--text-muted);">
+              Salvos off-line: <strong>${stats.speakerCount}</strong> falante(s) • <strong>${stats.glossCount}</strong> glosa(s) • <strong>${stats.noteCount}</strong> nota(s).
+            </div>
+          </div>
+          <button type="button" class="mac-btn mac-btn--sm" id="mac-tr-close" ${trBusy ? 'disabled' : ''}>Fechar</button>
+        </div>
+
+        ${trStatusText ? `<div style="font-size:12.4px;font-weight:700;color:#047857;">${escapeHtml(trStatusText)}</div>` : ''}
+        ${trErrorText ? `<div style="font-size:12.4px;font-weight:700;color:#b91c1c;">${escapeHtml(trErrorText)}</div>` : ''}
+        ${trInspectLoading ? '<div style="font-size:12px;color:var(--text-muted);">Calculando termos pendentes...</div>' : ''}
+
+        <div class="mac-btn-row">
+          <button type="button" class="mac-btn mac-btn--ok mac-btn--sm" id="mac-tr-chapter-glosses" ${trBusy || chPend === 0 ? 'disabled' : ''}>
+            ${chPend === 0
+              ? `Glosas de ${escapeHtml(chLabel)} ✓`
+              : `Traduzir glosas de ${escapeHtml(chLabel)}${chPend !== null ? ` (${chPend} • ${chReqs} req.)` : ''}`}
+          </button>
+
+          <button type="button" class="mac-btn mac-btn--primary mac-btn--sm" id="mac-tr-all-speakers" ${trBusy || spkPend === 0 ? 'disabled' : ''}>
+            ${spkPend === 0
+              ? 'Todos os Falantes (66 livros) ✓'
+              : `Traduzir Falantes (66 livros)${spkPend !== null ? ` (${spkPend} • ~${spkReqs} req.)` : ''}`}
+          </button>
+
+          <button type="button" class="mac-btn mac-btn--sm" id="mac-tr-all-notes" ${trBusy || notePend === 0 ? 'disabled' : ''}>
+            ${notePend === 0
+              ? 'Notas Condicionais NT ✓'
+              : `Traduzir Notas NT${notePend !== null ? ` (${notePend} • ~${noteReqs} req.)` : ''}`}
+          </button>
+
+          ${trBusy ? '<button type="button" class="mac-btn mac-btn--danger mac-btn--sm" id="mac-tr-cancel">Cancelar</button>' : ''}
+        </div>
+
+        <div class="mac-btn-row" style="border-top:1px solid var(--border);padding-top:7px;">
+          <button type="button" class="mac-btn mac-btn--sm" id="mac-tr-export" ${trBusy ? 'disabled' : ''}>Exportar backup (.json)</button>
+          <button type="button" class="mac-btn mac-btn--sm" id="mac-tr-import" ${trBusy ? 'disabled' : ''}>Importar backup (.json)</button>
+        </div>
+      </section>
+    `;
   }
 
   function buildTokensRibbonHtml(tokens, { colorParticipants = false } = {}) {
@@ -984,15 +1240,16 @@ export function openMaculaVersePanel({
             apodSet.has(t.id) ? 'is-apodosis' : ''
           ].filter(Boolean).join(' ');
 
+          const gLabel = t.glossDisplay || t.glossEn;
           const chipTitle = t.isImplicit
             ? `Morfema implícito/assimilado (${t.lemma || t.surface})`
-            : (t.glossEn ? `${t.surface} — ${t.glossEn}` : t.surface);
+            : (gLabel ? `${t.surface} — ${gLabel}` : t.surface);
 
           return `
             <button type="button" class="${cls}"${styleVars} data-mac-tok-idx="${idx}" title="${escapeHtml(chipTitle)}">
               ${(hasPart || isPartHl) && effBadge ? `<span class="mac-tok-pbadge">${escapeHtml(effBadge)}</span>` : ''}
               <span class="mac-tok-surf">${escapeHtml(t.surface)}</span>
-              ${t.glossEn ? `<span class="mac-tok-gloss">${escapeHtml(t.glossEn)}</span>` : ''}
+              ${gLabel ? `<span class="mac-tok-gloss">${escapeHtml(gLabel)}</span>` : ''}
             </button>
           `;
         }).join('')}
@@ -1016,7 +1273,12 @@ export function openMaculaVersePanel({
       { k: 'Transliteração', v: tok.translit || '—' },
       { k: 'Código Strong', v: tok.strong || tok.strongExt || '—' },
       { k: 'Morfologia (PT-BR)', v: tok.morphPt || tok.morph || '—' },
-      { k: 'Glosa base (EN)', v: tok.glossEn || '—' },
+      {
+        k: tok.glossPt ? 'Glosa (PT-BR)' : 'Glosa base (EN)',
+        v: tok.glossPt
+          ? `${tok.glossPt}${tok.glossEn && tok.glossEn.toLowerCase() !== tok.glossPt.toLowerCase() ? ` (${tok.glossEn})` : ''}`
+          : (tok.glossEn || '—')
+      },
       { k: tok.testament === 'NT' ? 'Domínio Louw-Nida' : 'Domínio SDBH', v: safeDomainVal }
     ];
 
@@ -1065,7 +1327,7 @@ export function openMaculaVersePanel({
                 ? `<div class="mac-btn-row">${synonymState.data.members.map((m) => `
                     <button type="button" class="mac-btn" data-mac-occ-lemma="${escapeHtml(m.lemma)}">
                       <strong>${escapeHtml(m.lemma)}</strong>
-                      <span style="color:var(--text-muted);font-weight:600;">${m.glossEn ? `"${escapeHtml(m.glossEn)}" • ` : ''}${m.ntCount}× NT</span>
+                      <span style="color:var(--text-muted);font-weight:600;">${(m.glossDisplay || m.glossEn) ? `"${escapeHtml(m.glossDisplay || m.glossEn)}" • ` : ''}${m.ntCount}× NT</span>
                     </button>
                   `).join('')}</div>`
                 : '<div style="color:var(--text-muted);">Nenhum grupo de sinônimos cadastrado para este lema.</div>')}
@@ -1085,7 +1347,7 @@ export function openMaculaVersePanel({
             : (occState.items && occState.items.length
                 ? `<div class="mac-occ-list">${occState.items.map((it) => `
                     <button type="button" class="mac-occ-item" data-mac-jump="${it.book}:${it.chapter}:${it.verse}">
-                      <span><strong>${escapeHtml(it.refPt)}</strong> • ${escapeHtml(it.surface)}${it.glossEn ? ` ("${escapeHtml(it.glossEn)}")` : ''}</span>
+                      <span><strong>${escapeHtml(it.refPt)}</strong> • ${escapeHtml(it.surface)}${(it.glossDisplay || it.glossEn) ? ` ("${escapeHtml(it.glossDisplay || it.glossEn)}")` : ''}</span>
                       <span style="color:var(--text-muted);font-size:11.5px;">${escapeHtml(it.morphPt || '')}</span>
                     </button>
                   `).join('')}</div>`
@@ -1244,33 +1506,36 @@ export function openMaculaVersePanel({
       <section class="mac-card">
         <div class="mac-card-title">Papéis Semânticos ("Quem faz o quê a quem")</div>
         ${frames.length
-          ? frames.map((rel) => `
-              <div style="padding:10px 11px;border-radius:8px;border:1px solid var(--border);background:var(--bg-app);display:flex;flex-direction:column;gap:6px;">
-                <div><strong>${escapeHtml(rel.predicateSurface)}</strong>${rel.predicateGlossEn ? ` — "${escapeHtml(rel.predicateGlossEn)}"` : ''} <span style="font-size:11.8px;color:var(--text-muted);">(${escapeHtml(rel.predicateMorphPt || rel.predicateLemma)})</span></div>
-                <div style="display:flex;flex-direction:column;gap:5px;padding-left:6px;">
-                  ${rel.arguments.map((a) => {
-                    const targets = Array.isArray(a.targets) ? a.targets : [];
-                    const targetsHtml = targets.length
-                      ? targets.map((tg) => `
-                          <button type="button" class="mac-part-pill mac-part-pill--inline${highlightedParticipantRef === tg.refKey ? ' is-active' : ''}"
-                            style="--p-col:${escapeHtml(tg.color)};--p-soft:${escapeHtml(tg.softColor)};--p-border:${escapeHtml(tg.borderColor)};"
-                            data-mac-part-ref="${escapeHtml(tg.refKey)}">
-                            ${tg.badgeTag ? `<span class="mac-part-tag">${escapeHtml(tg.badgeTag)}</span>` : ''}
-                            <span>${escapeHtml(tg.displayName)}</span>
-                            ${tg.originRefPt && !tg.sameVerse ? `<span class="mac-part-sub">(${escapeHtml(tg.originRefPt)})</span>` : ''}
-                          </button>
-                        `).join(' ')
-                      : `<span>${escapeHtml(a.targetSurface || a.targetRef)}</span>`;
-                    return `
-                      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-                        <strong style="font-size:12.4px;">&bull; ${escapeHtml(a.rolePt)}:</strong>
-                        ${targetsHtml}
-                      </div>
-                    `;
-                  }).join('')}
+          ? frames.map((rel) => {
+              const predGloss = rel.predicateGlossDisplay || rel.predicateGlossEn;
+              return `
+                <div style="padding:10px 11px;border-radius:8px;border:1px solid var(--border);background:var(--bg-app);display:flex;flex-direction:column;gap:6px;">
+                  <div><strong>${escapeHtml(rel.predicateSurface)}</strong>${predGloss ? ` — "${escapeHtml(predGloss)}"` : ''} <span style="font-size:11.8px;color:var(--text-muted);">(${escapeHtml(rel.predicateMorphPt || rel.predicateLemma)})</span></div>
+                  <div style="display:flex;flex-direction:column;gap:5px;padding-left:6px;">
+                    ${rel.arguments.map((a) => {
+                      const targets = Array.isArray(a.targets) ? a.targets : [];
+                      const targetsHtml = targets.length
+                        ? targets.map((tg) => `
+                            <button type="button" class="mac-part-pill mac-part-pill--inline${highlightedParticipantRef === tg.refKey ? ' is-active' : ''}"
+                              style="--p-col:${escapeHtml(tg.color)};--p-soft:${escapeHtml(tg.softColor)};--p-border:${escapeHtml(tg.borderColor)};"
+                              data-mac-part-ref="${escapeHtml(tg.refKey)}">
+                              ${tg.badgeTag ? `<span class="mac-part-tag">${escapeHtml(tg.badgeTag)}</span>` : ''}
+                              <span>${escapeHtml(tg.displayName)}</span>
+                              ${tg.originRefPt && !tg.sameVerse ? `<span class="mac-part-sub">(${escapeHtml(tg.originRefPt)})</span>` : ''}
+                            </button>
+                          `).join(' ')
+                        : `<span>${escapeHtml(a.targetSurface || a.targetRef)}</span>`;
+                      return `
+                        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                          <strong style="font-size:12.4px;">&bull; ${escapeHtml(a.rolePt)}:</strong>
+                          ${targetsHtml}
+                        </div>
+                      `;
+                    }).join('')}
+                  </div>
                 </div>
-              </div>
-            `).join('')
+              `;
+            }).join('')
           : '<div style="color:var(--text-muted);">Nenhum quadro semântico anotado neste versículo.</div>'}
       </section>
     `;
@@ -1293,9 +1558,6 @@ export function openMaculaVersePanel({
                   <strong style="color:${escapeHtml(s.speakerColor)};">Nível ${s.nestingLevel}: ${escapeHtml(s.speakerLabelPt)}</strong>
                   <span style="font-size:11.5px;color:var(--text-muted);font-weight:700;">${escapeHtml(s.speakerKindLabelPt)}${s.deliveryType ? ` • ${escapeHtml(s.deliveryType)}` : ''}</span>
                 </div>
-                ${s.speakerLabel && s.speakerLabel !== s.speakerLabelPt && !isRawNumericIdentifier(s.speakerLabel)
-                  ? `<div style="font-size:11.8px;color:var(--text-muted);">Identificador original: ${escapeHtml(s.speakerLabel)}</div>`
-                  : ''}
               </div>
             `).join('')
           : (totalSpeakersInDb === 0
@@ -1307,28 +1569,37 @@ export function openMaculaVersePanel({
         <section class="mac-card">
           <div class="mac-card-title">Orações Condicionais do NT Grego (NT-Conditionals)</div>
           ${conds.length
-            ? conds.map((cd) => `
-                <div style="padding:10px 12px;border-radius:9px;border:1px solid var(--border);border-left:4px solid ${escapeHtml(cd.classColor)};background:var(--bg-app);display:flex;flex-direction:column;gap:5px;">
-                  <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-                    <strong style="color:${escapeHtml(cd.classColor)};">${escapeHtml(cd.classLabelPt)}</strong>
-                    <span style="font-size:11.5px;color:var(--text-muted);font-weight:700;">${escapeHtml(cd.refPt)}</span>
+            ? conds.map((cd) => {
+                const timeTxt = cd.timeOrientationPt || cd.timeOrientation;
+                const forceTxt = cd.illocutionaryForcePt || cd.illocutionaryForce;
+                const noteTxt = cd.notesPt || cd.notes;
+                return `
+                  <div style="padding:10px 12px;border-radius:9px;border:1px solid var(--border);border-left:4px solid ${escapeHtml(cd.classColor)};background:var(--bg-app);display:flex;flex-direction:column;gap:5px;">
+                    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                      <strong style="color:${escapeHtml(cd.classColor)};">${escapeHtml(cd.classLabelPt)}</strong>
+                      <span style="font-size:11.5px;color:var(--text-muted);font-weight:700;">${escapeHtml(cd.refPt)}</span>
+                    </div>
+                    <div style="font-weight:700;">${escapeHtml(cd.translationHintPt)}</div>
+                    <div style="color:var(--text-muted);">${escapeHtml(cd.explanationPt)}</div>
+                    ${cd.protasisText ? `<div><strong style="color:#2563eb;">Prótase ("se..."):</strong> ${escapeHtml(cd.protasisText)}</div>` : ''}
+                    ${cd.apodosisText ? `<div><strong style="color:#059669;">Apódose ("então..."):</strong> ${escapeHtml(cd.apodosisText)}</div>` : ''}
+                    ${timeTxt || forceTxt ? `<div style="font-size:12px;color:var(--text-muted);">${[timeTxt ? `Tempo: ${timeTxt}` : '', forceTxt ? `Força ilocucionária: ${forceTxt}` : ''].filter(Boolean).join(' • ')}</div>` : ''}
+                    ${noteTxt ? `<div style="font-size:12.2px;color:var(--text-muted);"><strong>Nota:</strong> ${escapeHtml(noteTxt)}</div>` : ''}
                   </div>
-                  <div style="font-weight:700;">${escapeHtml(cd.translationHintPt)}</div>
-                  <div style="color:var(--text-muted);">${escapeHtml(cd.explanationPt)}</div>
-                  ${cd.protasisText ? `<div><strong style="color:#2563eb;">Prótase ("se..."):</strong> ${escapeHtml(cd.protasisText)}</div>` : ''}
-                  ${cd.apodosisText ? `<div><strong style="color:#059669;">Apódose ("então..."):</strong> ${escapeHtml(cd.apodosisText)}</div>` : ''}
-                  ${cd.illocutionaryForce || cd.timeOrientation ? `<div style="font-size:12px;color:var(--text-muted);">${[cd.timeOrientation ? `Tempo: ${cd.timeOrientation}` : '', cd.illocutionaryForce ? `Força ilocucionária: ${cd.illocutionaryForce}` : ''].filter(Boolean).join(' • ')}</div>` : ''}
-                  ${cd.notes ? `<div style="font-size:12.2px;color:var(--text-muted);"><strong>Nota:</strong> ${escapeHtml(cd.notes)}</div>` : ''}
-                </div>
-              `).join('')
+                `;
+              }).join('')
             : '<div style="color:var(--text-muted);">Nenhuma oração condicional registrada neste versículo.</div>'}
           ${nonConds.length
-            ? nonConds.map((nc) => `
-                <div style="padding:9px 11px;border-radius:8px;border:1px solid rgba(217,119,6,0.35);background:rgba(217,119,6,0.08);">
-                  <strong>Alerta Não-Condicional (${escapeHtml(nc.category)}):</strong> ${escapeHtml(nc.greekText || nc.refPt)}
-                  ${nc.notes ? `<div style="font-size:12px;color:var(--text-muted);margin-top:3px;">${escapeHtml(nc.notes)}</div>` : ''}
-                </div>
-              `).join('')
+            ? nonConds.map((nc) => {
+                const catTxt = nc.categoryPt || nc.category;
+                const noteTxt = nc.notesPt || nc.notes;
+                return `
+                  <div style="padding:9px 11px;border-radius:8px;border:1px solid rgba(217,119,6,0.35);background:rgba(217,119,6,0.08);">
+                    <strong>Alerta Não-Condicional (${escapeHtml(catTxt)}):</strong> ${escapeHtml(nc.greekText || nc.refPt)}
+                    ${noteTxt ? `<div style="font-size:12px;color:var(--text-muted);margin-top:3px;">${escapeHtml(noteTxt)}</div>` : ''}
+                  </div>
+                `;
+              }).join('')
             : ''}
         </section>
 
@@ -1337,7 +1608,7 @@ export function openMaculaVersePanel({
           ${diff
             ? `
               <div style="display:flex;flex-direction:column;gap:6px;">
-                <div style="font-size:12px;font-weight:700;color:#b45309;">Tipo de diferença: ${escapeHtml(diff.diffKind)}</div>
+                <div style="font-size:12px;font-weight:700;color:#b45309;">Tipo de diferença: ${escapeHtml(diff.diffKindPt || diff.diffKind)}</div>
                 <div style="padding:8px 10px;border-radius:8px;background:var(--bg-app);border:1px solid var(--border);">
                   <div style="font-size:11px;font-weight:800;color:var(--accent);">SBLGNT</div>
                   <div style="font-size:15px;">${escapeHtml(diff.sblgntText || '(ausente)')}</div>
@@ -1372,10 +1643,13 @@ export function openMaculaVersePanel({
         </div>
       `;
     } else {
-      if (activeTab === 'syntax') bodyHtml = buildSyntaxTabHtml();
-      else if (activeTab === 'participants') bodyHtml = buildParticipantsTabHtml();
-      else if (activeTab === 'discourse') bodyHtml = buildDiscourseTabHtml();
-      else bodyHtml = buildInterlinearTabHtml();
+      const trHtml = buildTranslationDrawerHtml();
+      let tabHtml = '';
+      if (activeTab === 'syntax') tabHtml = buildSyntaxTabHtml();
+      else if (activeTab === 'participants') tabHtml = buildParticipantsTabHtml();
+      else if (activeTab === 'discourse') tabHtml = buildDiscourseTabHtml();
+      else tabHtml = buildInterlinearTabHtml();
+      bodyHtml = `${trHtml}${tabHtml}`;
     }
 
     const discourseCount = bundle && bundle.available
@@ -1394,6 +1668,9 @@ export function openMaculaVersePanel({
             </div>
           </div>
           <div class="mac-btn-row">
+            ${bundle && bundle.available ? `
+              <button type="button" class="mac-btn${showTrDrawer ? ' mac-btn--ok' : ''}" id="mac-btn-toggle-tr" title="Traduzir falantes, glosas e notas para PT-BR em lote">Traduzir PT-BR</button>
+            ` : ''}
             ${isNT && bundle && bundle.available ? `
               <button type="button" class="mac-btn${activeEdition === 'SBLGNT' ? ' mac-btn--primary' : ''}" data-mac-ed="SBLGNT">SBLGNT</button>
               <button type="button" class="mac-btn${activeEdition === 'N1904' ? ' mac-btn--primary' : ''}" data-mac-ed="N1904">N1904</button>
@@ -1430,10 +1707,33 @@ export function openMaculaVersePanel({
 
   function bindEvents() {
     backdrop.onclick = (ev) => {
-      if (ev.target === backdrop) close();
+      if (ev.target === backdrop && !trBusy) close();
     };
     backdrop.querySelector('#mac-btn-close')?.addEventListener('click', close);
     backdrop.querySelector('#mac-btn-done')?.addEventListener('click', close);
+
+    backdrop.querySelector('#mac-btn-toggle-tr')?.addEventListener('click', () => {
+      showTrDrawer = !showTrDrawer;
+      trErrorText = '';
+      render();
+      if (showTrDrawer && !trInspect && !trInspectLoading) {
+        refreshTranslationInspection();
+      }
+    });
+    backdrop.querySelector('#mac-tr-close')?.addEventListener('click', () => {
+      showTrDrawer = false;
+      render();
+    });
+    backdrop.querySelector('#mac-tr-chapter-glosses')?.addEventListener('click', () => runTranslationTask('chapter_glosses'));
+    backdrop.querySelector('#mac-tr-all-speakers')?.addEventListener('click', () => runTranslationTask('all_speakers'));
+    backdrop.querySelector('#mac-tr-all-notes')?.addEventListener('click', () => runTranslationTask('all_notes'));
+    backdrop.querySelector('#mac-tr-cancel')?.addEventListener('click', () => {
+      if (trAbort) {
+        try { trAbort.abort(); } catch (err) { /* noop */ }
+      }
+    });
+    backdrop.querySelector('#mac-tr-export')?.addEventListener('click', handleExportTranslationsBackup);
+    backdrop.querySelector('#mac-tr-import')?.addEventListener('click', handleImportTranslationsBackup);
 
     backdrop.querySelector('#mac-open-inbox')?.addEventListener('click', () => {
       close();
