@@ -14,44 +14,52 @@ import java.util.Map;
 /**
  * Gerenciador da pasta pública de trabalho do aplicativo no armazenamento interno do Android
  * (/storage/emulated/0/EstudoBiblico — mesmo nível de Documents e Download).
- * - Cria automaticamente todas as subpastas para Backups, Bancos de Dados, Módulos,
- *   Dados Brutos (Clear-Bible) e Exportações.
- * - Nunca sobrescreve arquivos de dados do usuário; grava LEIA-ME_PASTAS.txt apenas se ausente.
- * - Detecta automaticamente os arquivos baixados do GitHub (soltos ou extraídos de ZIP -main)
- *   e localiza o banco SQLite compilado do ecossistema MACULA (macula_bible.db).
+ * - Cria automaticamente a pasta de entrada `Download/` e todas as subpastas de destino
+ *   para Backups, Bancos de Dados, Módulos, Dados Brutos (Clear-Bible) e Exportações.
+ * - Fornece o catálogo de pastas de destino exibido no popup quando algum arquivo em
+ *   `EstudoBiblico/Download` não é reconhecido automaticamente.
+ * - Detecta os arquivos do ecossistema Clear-Bible e localiza `macula_bible.db`.
  */
 public final class AppWorkspaceStorage {
 
     public static final String ROOT_FOLDER_NAME = "EstudoBiblico";
 
     private static final LinkedHashMap<String, String> SUBFOLDERS = new LinkedHashMap<>();
+    private static final LinkedHashMap<String, String> FOLDER_LABELS = new LinkedHashMap<>();
 
     static {
-        SUBFOLDERS.put("backups", "Backups");
-        SUBFOLDERS.put("backupsExegesis", "Backups/Exegese");
-        SUBFOLDERS.put("backupsSettings", "Backups/Configuracoes");
+        addFolder("downloadInbox", "Download", "Caixa de Entrada (Download)");
 
-        SUBFOLDERS.put("databases", "Bancos");
-        SUBFOLDERS.put("maculaDbDir", "Bancos/MACULA");
-        SUBFOLDERS.put("peopleDbDir", "Bancos/Pessoas");
-        SUBFOLDERS.put("indicesDbDir", "Bancos/Indices");
+        addFolder("backups", "Backups", "Backups (Geral)");
+        addFolder("backupsExegesis", "Backups/Exegese", "Backups → Exegese");
+        addFolder("backupsSettings", "Backups/Configuracoes", "Backups → Configurações");
 
-        SUBFOLDERS.put("modules", "Modulos");
-        SUBFOLDERS.put("modulesBibles", "Modulos/Biblias");
-        SUBFOLDERS.put("modulesCommentaries", "Modulos/Comentarios");
-        SUBFOLDERS.put("modulesDictionaries", "Modulos/Dicionarios");
-        SUBFOLDERS.put("modulesLibrary", "Modulos/Biblioteca");
-        SUBFOLDERS.put("modulesMaps", "Modulos/Mapas");
-        SUBFOLDERS.put("modulesExegesis", "Modulos/Exegese");
+        addFolder("databases", "Bancos", "Bancos de Dados (Geral)");
+        addFolder("maculaDbDir", "Bancos/MACULA", "Bancos → MACULA (AT + NT)");
+        addFolder("peopleDbDir", "Bancos/Pessoas", "Bancos → Pessoas / Genealogia");
+        addFolder("indicesDbDir", "Bancos/Indices", "Bancos → Índices Auxiliares");
 
-        SUBFOLDERS.put("rawData", "DadosBrutos");
-        SUBFOLDERS.put("clearBibleRoot", "DadosBrutos/ClearBible");
-        SUBFOLDERS.put("clearMaculaHebrew", "DadosBrutos/ClearBible/macula-hebrew");
-        SUBFOLDERS.put("clearMaculaGreek", "DadosBrutos/ClearBible/macula-greek");
-        SUBFOLDERS.put("clearNtConditionals", "DadosBrutos/ClearBible/nt-conditionals");
-        SUBFOLDERS.put("clearSpeakerQuotations", "DadosBrutos/ClearBible/speaker-quotations");
+        addFolder("modules", "Modulos", "Módulos (Geral)");
+        addFolder("modulesBibles", "Modulos/Biblias", "Módulos → Bíblias");
+        addFolder("modulesCommentaries", "Modulos/Comentarios", "Módulos → Comentários");
+        addFolder("modulesDictionaries", "Modulos/Dicionarios", "Módulos → Dicionários e Léxicos");
+        addFolder("modulesLibrary", "Modulos/Biblioteca", "Módulos → Biblioteca (PDF / EPUB)");
+        addFolder("modulesMaps", "Modulos/Mapas", "Módulos → Mapas e Geografia");
+        addFolder("modulesExegesis", "Modulos/Exegese", "Módulos → Exegese e Livros");
 
-        SUBFOLDERS.put("exports", "Exportacoes");
+        addFolder("rawData", "DadosBrutos", "Dados Brutos");
+        addFolder("clearBibleRoot", "DadosBrutos/ClearBible", "Dados Brutos → Clear-Bible");
+        addFolder("clearMaculaHebrew", "DadosBrutos/ClearBible/macula-hebrew", "Dados Brutos → MACULA Hebrew");
+        addFolder("clearMaculaGreek", "DadosBrutos/ClearBible/macula-greek", "Dados Brutos → MACULA Greek");
+        addFolder("clearNtConditionals", "DadosBrutos/ClearBible/nt-conditionals", "Dados Brutos → NT Conditionals");
+        addFolder("clearSpeakerQuotations", "DadosBrutos/ClearBible/speaker-quotations", "Dados Brutos → Speaker Quotations");
+
+        addFolder("exports", "Exportacoes", "Exportações");
+    }
+
+    private static void addFolder(String key, String relativePath, String label) {
+        SUBFOLDERS.put(key, relativePath);
+        FOLDER_LABELS.put(key, label);
     }
 
     private AppWorkspaceStorage() {
@@ -65,6 +73,10 @@ public final class AppWorkspaceStorage {
         return new File(extRoot, ROOT_FOLDER_NAME);
     }
 
+    public static File getDownloadInboxDir() {
+        return getSubfolder("downloadInbox");
+    }
+
     public static File getSubfolder(String key) {
         String rel = SUBFOLDERS.get(key);
         if (rel == null || rel.trim().isEmpty()) {
@@ -73,14 +85,30 @@ public final class AppWorkspaceStorage {
         return new File(getRootDir(), rel);
     }
 
+    public static String getFolderLabel(String key) {
+        String lbl = FOLDER_LABELS.get(key);
+        return lbl != null ? lbl : (key != null ? key : ROOT_FOLDER_NAME);
+    }
+
+    public static boolean isValidDestinationKey(String key) {
+        return key != null && SUBFOLDERS.containsKey(key) && !"downloadInbox".equals(key);
+    }
+
     public static File getDefaultMaculaDbFile() {
         return new File(getSubfolder("maculaDbDir"), "macula_bible.db");
     }
 
-    /**
-     * Verifica se o caminho informado aponta para um arquivo dentro da pasta Bancos/MACULA
-     * (ou se corresponde ao caminho explicitamente autorizado do banco MACULA).
-     */
+    public static boolean isInsideDownloadInbox(String candidatePath) {
+        if (candidatePath == null || candidatePath.trim().isEmpty()) return false;
+        try {
+            String inboxCanon = getDownloadInboxDir().getCanonicalPath();
+            String fileCanon = new File(candidatePath.trim()).getCanonicalPath();
+            return fileCanon.startsWith(inboxCanon + File.separator);
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     public static boolean isInsideMaculaDbDir(String candidatePath) {
         if (candidatePath == null || candidatePath.trim().isEmpty()) return false;
         try {
@@ -90,6 +118,41 @@ public final class AppWorkspaceStorage {
         } catch (Exception e) {
             return false;
         }
+    }
+
+    public static JSArray getDestinationChoices() {
+        String[] orderedKeys = new String[]{
+                "modulesBibles",
+                "modulesCommentaries",
+                "modulesDictionaries",
+                "modulesLibrary",
+                "modulesMaps",
+                "modulesExegesis",
+                "maculaDbDir",
+                "peopleDbDir",
+                "indicesDbDir",
+                "backups",
+                "backupsExegesis",
+                "backupsSettings",
+                "clearMaculaHebrew",
+                "clearMaculaGreek",
+                "clearNtConditionals",
+                "clearSpeakerQuotations",
+                "exports"
+        };
+
+        JSArray arr = new JSArray();
+        for (String key : orderedKeys) {
+            String rel = SUBFOLDERS.get(key);
+            if (rel == null) continue;
+            JSObject obj = new JSObject();
+            obj.put("key", key);
+            obj.put("label", getFolderLabel(key));
+            obj.put("relativePath", ROOT_FOLDER_NAME + "/" + rel);
+            obj.put("path", getSubfolder(key).getAbsolutePath());
+            arr.put(obj);
+        }
+        return arr;
     }
 
     /**
@@ -116,14 +179,11 @@ public final class AppWorkspaceStorage {
         for (Map.Entry<String, String> entry : SUBFOLDERS.entrySet()) {
             File dir = new File(root, entry.getValue());
             boolean existed = dir.exists() && dir.isDirectory();
-            boolean ok = existed;
             if (!existed) {
-                ok = dir.mkdirs();
-                if (ok) {
+                if (dir.mkdirs()) {
                     createdCount++;
                     createdPaths.put(dir.getAbsolutePath());
                 } else if (dir.exists() && dir.isDirectory()) {
-                    ok = true;
                     existingCount++;
                 } else {
                     failedCount++;
@@ -142,11 +202,13 @@ public final class AppWorkspaceStorage {
         JSObject ret = new JSObject();
         ret.put("ok", rootReady && failedCount == 0);
         ret.put("rootPath", root.getAbsolutePath());
+        ret.put("downloadInboxPath", getDownloadInboxDir().getAbsolutePath());
         ret.put("canWrite", rootReady && root.canWrite());
         ret.put("createdCount", createdCount);
         ret.put("existingCount", existingCount);
         ret.put("failedCount", failedCount);
         ret.put("folders", foldersMap);
+        ret.put("destinations", getDestinationChoices());
         ret.put("createdPaths", createdPaths);
         ret.put("failedPaths", failedPaths);
         return ret;
@@ -172,8 +234,8 @@ public final class AppWorkspaceStorage {
         // 1. MACULA Hebrew — TSV principal
         totalEssential++;
         File heTsv = findFirstExistingFile(heDir, new String[]{
-                "macula-hebrew.tsv",
                 "WLC/tsv/macula-hebrew.tsv",
+                "macula-hebrew.tsv",
                 "macula-hebrew-main/WLC/tsv/macula-hebrew.tsv",
                 "tsv/macula-hebrew.tsv"
         });
@@ -207,8 +269,8 @@ public final class AppWorkspaceStorage {
         // 3. MACULA Greek — SBLGNT TSV
         totalEssential++;
         File grSblTsv = findFirstExistingFile(grDir, new String[]{
-                "macula-greek-SBLGNT.tsv",
                 "SBLGNT/tsv/macula-greek-SBLGNT.tsv",
+                "macula-greek-SBLGNT.tsv",
                 "macula-greek-main/SBLGNT/tsv/macula-greek-SBLGNT.tsv",
                 "tsv/macula-greek-SBLGNT.tsv"
         });
@@ -226,8 +288,8 @@ public final class AppWorkspaceStorage {
         // 4. MACULA Greek — Nestle 1904 TSV
         totalEssential++;
         File grN1904Tsv = findFirstExistingFile(grDir, new String[]{
-                "macula-greek-Nestle1904.tsv",
                 "Nestle1904/tsv/macula-greek-Nestle1904.tsv",
+                "macula-greek-Nestle1904.tsv",
                 "macula-greek-main/Nestle1904/tsv/macula-greek-Nestle1904.tsv",
                 "tsv/macula-greek-Nestle1904.tsv"
         });
@@ -278,8 +340,8 @@ public final class AppWorkspaceStorage {
         // 7. NT Conditionals — SBLGNT JSON
         totalEssential++;
         File condSbl = findFirstExistingFile(condDir, new String[]{
-                "nt-conditionals-sblgnt.json",
                 "data/json/nt-conditionals-sblgnt.json",
+                "nt-conditionals-sblgnt.json",
                 "nt-conditionals-main/data/json/nt-conditionals-sblgnt.json",
                 "json/nt-conditionals-sblgnt.json"
         });
@@ -297,8 +359,8 @@ public final class AppWorkspaceStorage {
         // 8. NT Non-Conditionals — SBLGNT JSON
         totalEssential++;
         File nonCondSbl = findFirstExistingFile(condDir, new String[]{
-                "nt-non-conditionals-sblgnt.json",
                 "data/json/nt-non-conditionals-sblgnt.json",
+                "nt-non-conditionals-sblgnt.json",
                 "nt-conditionals-main/data/json/nt-non-conditionals-sblgnt.json",
                 "json/nt-non-conditionals-sblgnt.json"
         });
@@ -316,11 +378,11 @@ public final class AppWorkspaceStorage {
         // 9. Speaker Quotations — Ficha de Falantes
         totalEssential++;
         File spkChars = findFirstExistingFile(spkDir, new String[]{
-                "character_detail.semantic_data.json",
                 "json/character_detail.semantic_data.json",
+                "character_detail.semantic_data.json",
                 "speaker-quotations-main/json/character_detail.semantic_data.json",
-                "character_detail.semantic_data.tsv",
                 "tsv/character_detail.semantic_data.tsv",
+                "character_detail.semantic_data.tsv",
                 "speaker-quotations-main/tsv/character_detail.semantic_data.tsv"
         });
         if (spkChars != null) foundEssential++;
@@ -337,8 +399,8 @@ public final class AppWorkspaceStorage {
         // 10. Speaker Quotations — Projeções Clear
         totalEssential++;
         File spkProj = findFirstExistingFile(spkDir, new String[]{
-                "SpeakerProjections-clear.json",
                 "json/SpeakerProjections-clear.json",
+                "SpeakerProjections-clear.json",
                 "speaker-quotations-main/json/SpeakerProjections-clear.json"
         });
         if (spkProj != null) foundEssential++;
@@ -355,8 +417,8 @@ public final class AppWorkspaceStorage {
         // 11. Speaker Quotations — Fluxo de citações por palavra (depth + clearId)
         totalEssential++;
         File spkAlign = findFirstExistingFile(spkDir, new String[]{
-                "alignment-quotations-clear.tsv",
                 "tsv/alignment-quotations-clear.tsv",
+                "alignment-quotations-clear.tsv",
                 "speaker-quotations-main/tsv/alignment-quotations-clear.tsv"
         });
         if (spkAlign != null) foundEssential++;
@@ -377,6 +439,7 @@ public final class AppWorkspaceStorage {
         JSObject ret = new JSObject();
         ret.put("ok", true);
         ret.put("rootPath", treeInfo.optString("rootPath", getRootDir().getAbsolutePath()));
+        ret.put("downloadInboxPath", getDownloadInboxDir().getAbsolutePath());
         ret.put("folders", treeInfo.optJSONObject("folders"));
         ret.put("maculaDbDir", maculaDir.getAbsolutePath());
         ret.put("maculaDbExpectedPath", getDefaultMaculaDbFile().getAbsolutePath());
@@ -502,19 +565,25 @@ public final class AppWorkspaceStorage {
                 + "=========================================================\n\n"
                 + "Esta pasta fica na raiz do armazenamento interno (no mesmo nivel de Documents e Download)\n"
                 + "para que voce possa acessar, organizar e fazer backup dos seus arquivos facilmente.\n\n"
-                + "Subpastas:\n"
+                + "CAIXA DE ENTRADA AUTOMATICA:\n"
+                + "- Download/                    : solte aqui pastas extraidas do GitHub (macula-hebrew-main,\n"
+                + "                                 macula-greek-main, nt-conditionals-main, speaker-quotations-main),\n"
+                + "                                 modulos, bancos SQLite, PDFs, EPUBs, mapas ou backups.\n"
+                + "                                 O aplicativo move cada item para a pasta correta, apaga sobras\n"
+                + "                                 desnecessarias dos repositorios GitHub e abre um popup para\n"
+                + "                                 qualquer arquivo nao reconhecido.\n\n"
+                + "PASTAS DE DESTINO:\n"
                 + "- Backups/                     : backups de notas, marcacoes e configuracoes.\n"
                 + "- Bancos/MACULA/               : banco SQLite unificado macula_bible.db (AT + NT + Condicionais + Falantes).\n"
                 + "- Bancos/Pessoas/              : banco de genealogia/pessoas (peopleData.mybible).\n"
                 + "- Bancos/Indices/              : bancos auxiliares e indices locais.\n"
-                + "- Modulos/Biblias/             : modulos biblicos (.bbl.mybible).\n"
-                + "- Modulos/Comentarios/         : modulos de comentarios (.cmt.mybible).\n"
-                + "- Modulos/Dicionarios/         : modulos de dicionarios e lexicos (.dct.mybible).\n"
+                + "- Modulos/Biblias/             : modulos biblicos (.bbl.mybible, .ont, .nt, .ot, .bblx).\n"
+                + "- Modulos/Comentarios/         : modulos de comentarios (.cmt.mybible, .cmtx).\n"
+                + "- Modulos/Dicionarios/         : modulos de dicionarios e lexicos (.dct.mybible, .dctx).\n"
                 + "- Modulos/Biblioteca/          : livros PDF e EPUB.\n"
-                + "- Modulos/Mapas/               : mapas offline e camadas geograficas.\n"
+                + "- Modulos/Mapas/               : mapas offline (.map.mybible, .mbtiles, .geojson, .kml).\n"
                 + "- Modulos/Exegese/             : modulos e recursos da Mesa Exegetica.\n"
-                + "- DadosBrutos/ClearBible/      : arquivos baixados do GitHub (macula-hebrew, macula-greek,\n"
-                + "                                 nt-conditionals e speaker-quotations).\n"
+                + "- DadosBrutos/ClearBible/      : arquivos essenciais extraidos dos 4 repositorios Clear-Bible.\n"
                 + "- Exportacoes/                 : arquivos e estudos exportados pelo aplicativo.\n";
         try (FileOutputStream fos = new FileOutputStream(readme)) {
             fos.write(text.getBytes(StandardCharsets.UTF_8));
