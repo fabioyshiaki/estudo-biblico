@@ -32,6 +32,7 @@ import { clearUnifiedDictSearchCache } from '../formats/dictionary-search.js';
 import { clearCommentarySearchCache } from '../formats/commentary-search.js';
 import { clearMapServiceCache } from '../formats/map-service.js';
 import { clearAnalyticsCache } from '../formats/analytics-service.js';
+import { clearMaculaCache } from '../formats/macula-service.js';
 import { getLibraryStatsSnapshot } from '../formats/library-service.js';
 import {
   ensureBiblePlacesLoaded,
@@ -124,7 +125,10 @@ import {
   closeExegesisModal,
   ensureExegesisStyles
 } from '../ui/exegesis-modal.js';
-import { registerGeminiAppBridge } from '../ai/gemini-app-bridge.js';
+import {
+  registerGeminiAppBridge,
+  refreshMaculaBridgeStatus
+} from '../ai/gemini-app-bridge.js';
 import {
   openGeminiStudioModal,
   closeGeminiStudioModal
@@ -153,6 +157,11 @@ import {
   closeWordActionPopover,
   ensureWordActionStyles
 } from '../ui/word-action-popover.js';
+import {
+  openMaculaVersePanel,
+  closeMaculaVersePanel,
+  ensureMaculaPanelStyles
+} from '../ui/macula-verse-panel.js';
 import { openShebanqFreqModal } from '../ui/shebanq-freq-modal.js';
 import {
   openLocationPickerModal,
@@ -331,6 +340,7 @@ function saveCurrentReaderScroll() {
 
 function closeAllDockedWorkspaces({ keep = '' } = {}) {
   closeAiQuickAssistant();
+  closeMaculaVersePanel();
   if (keep !== 'library') closeLibraryModal();
   if (keep !== 'exegesis') closeExegesisModal();
   if (keep !== 'maps') closeMapViewerModal();
@@ -363,6 +373,57 @@ function openSettingsSafe(opts = {}) {
     document.getElementById('modal-root')?.classList.remove('is-ws-docked');
   }
   openSettingsModal(opts);
+}
+
+function openDownloadInboxDialog() {
+  closeShellPopover();
+  closeWordActionPopover();
+  runDownloadInboxCheck({
+    manual: true,
+    onSourcesUpdated: handleInboxSourcesUpdated,
+    onPeopleUpdated: handleInboxPeopleUpdated,
+    onMaculaUpdated: handleInboxMaculaUpdated
+  }).catch(() => {});
+}
+
+function openMaculaPanelDialog({
+  book = 0,
+  chapter = 0,
+  verse = 0,
+  initialTab = 'interlinear'
+} = {}) {
+  closeShellPopover();
+  closeWordActionPopover();
+  const st = store.getState();
+  const targetBook = Number(book) || st.book || 1;
+  const targetChapter = Number(chapter) || st.chapter || 1;
+  const targetVerse = Number(verse) || st.verse || 1;
+
+  openMaculaVersePanel({
+    book: targetBook,
+    chapter: targetChapter,
+    verse: targetVerse,
+    initialTab,
+    onLookupDictionary: (term, opts) => openTermInDictionary(term, {
+      ...(opts || {}),
+      originVerse: targetVerse
+    }),
+    onNavigateVerse: (parsed) => {
+      if (!parsed || !parsed.book) return;
+      navigateToBibleReference(parsed, {
+        recordHistory: true,
+        originVerse: targetVerse
+      });
+    },
+    onAskAiWithGrounding: (prompt) => {
+      openGeminiAiDialog({
+        initialPrompt: prompt,
+        autoSend: true,
+        restoreMemory: false
+      });
+    },
+    onOpenInboxSetup: () => openDownloadInboxDialog()
+  });
 }
 
 function openQuickAiDialog({ initialTab = '' } = {}) {
@@ -1471,6 +1532,7 @@ function openVisualStudioDialog({
 function openGeminiAiDialog({
   initialPrompt = '',
   initialMode = '',
+  autoSend = false,
   restoreMemory = true
 } = {}) {
   saveCurrentReaderScroll();
@@ -1486,6 +1548,7 @@ function openGeminiAiDialog({
   openGeminiStudioModal({
     initialPrompt,
     initialMode,
+    autoSend: Boolean(autoSend),
     docked: true,
     restoreMemory,
     onNavigateVerse: ({ book, chapter, verse }) => {
@@ -2225,6 +2288,7 @@ async function syncMaculaDbFromNative(hasPermission) {
     if (res && typeof res === 'object') {
       maculaDbSnapshot = res;
     }
+    await refreshMaculaBridgeStatus(true).catch(() => {});
   } catch (err) {
     // Mantém snapshot anterior se a consulta falhar
   }
@@ -2249,8 +2313,12 @@ async function handleInboxPeopleUpdated() {
 }
 
 async function handleInboxMaculaUpdated() {
+  clearMaculaCache();
   await syncMaculaDbFromNative(true);
   appLogger.info('MACULA', 'Banco MACULA atualizado pela organização de EstudoBiblico/Download.');
+  if (currentWorkspace === 'bible' && store.getActiveMode() === 'bible') {
+    renderReader({ resetScroll: false });
+  }
 }
 
 async function syncPermissionAndData() {
@@ -2314,12 +2382,19 @@ function bindShellEvents() {
     if (ev && ev.detail && typeof ev.detail === 'object') {
       ev.detail.handled = true;
     }
-    runDownloadInboxCheck({
-      manual: true,
-      onSourcesUpdated: handleInboxSourcesUpdated,
-      onPeopleUpdated: handleInboxPeopleUpdated,
-      onMaculaUpdated: handleInboxMaculaUpdated
-    }).catch(() => {});
+    openDownloadInboxDialog();
+  });
+
+  window.addEventListener('app:open-gemini-with-prompt', (ev) => {
+    const prompt = ev && ev.detail && typeof ev.detail.prompt === 'string'
+      ? ev.detail.prompt.trim()
+      : '';
+    if (!prompt) return;
+    openGeminiAiDialog({
+      initialPrompt: prompt,
+      autoSend: true,
+      restoreMemory: false
+    });
   });
 
   document.getElementById('btn-overflow-menu')?.addEventListener('click', (ev) => {
@@ -2463,6 +2538,7 @@ function bindStateEvents() {
     clearCommentarySearchCache();
     clearMapServiceCache();
     clearAnalyticsCache();
+    clearMaculaCache();
     clearPeopleCache();
     clearEventsCache();
     clearXrefCache();
@@ -2584,6 +2660,7 @@ function bindStateEvents() {
     if (next !== prev) {
       store.setPermission(next);
       if (next) {
+        clearMaculaCache();
         await Promise.all([
           syncPeopleDbFromNative(true),
           syncMaculaDbFromNative(true)
@@ -2664,6 +2741,7 @@ async function bootstrap() {
   ensureXrefStyles();
   ensureWordActionStyles();
   ensureExegesisStyles();
+  ensureMaculaPanelStyles();
   ensureAllGeoLayersLoaded().catch(() => {});
   ensureAerialPhotosLoaded().catch(() => {});
 
@@ -2693,6 +2771,8 @@ async function bootstrap() {
     openXrefs: (opts) => openXrefsDialog(opts || {}),
     openDictionaryTerm: (term, opts) => openTermInDictionary(term, opts || {}),
     openCommentary: (opts) => openCommentaryFromSearch(opts || {}),
+    openMaculaPanel: (opts) => openMaculaPanelDialog(opts || {}),
+    openDownloadInbox: () => openDownloadInboxDialog(),
     showToast
   });
 
@@ -2798,7 +2878,13 @@ async function bootstrap() {
     onOpenVerseEvents: (payload) => openEventsDialog(payload),
     onOpenVerseXrefs: (payload) => openXrefsDialog(payload),
     onTapUnlinkedWord: (payload) => handleTapUnlinkedWord(payload),
-    onBibleChromeUpdated: () => {}
+    onBibleChromeUpdated: () => {},
+    onOpenAiWithPrompt: (prompt) => openGeminiAiDialog({
+      initialPrompt: prompt,
+      autoSend: true,
+      restoreMemory: false
+    }),
+    onOpenDownloadInbox: () => openDownloadInboxDialog()
   });
 
   initCommentaryView({
