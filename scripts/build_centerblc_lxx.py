@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
 """
-Compilador independente do banco SQLite `centerblc_lxx.db`
-Fonte única e exclusiva: CenterBLC/LXX (Septuaginta de Rahlfs em formato Text-Fabric)
+Compilador independente do banco SQLite `centerblc_lxx.db` (v2 — filtro estrito de features @node).
+Fonte única e exclusiva: CenterBLC/LXX (Septuaginta de Rahlfs 1935 em formato Text-Fabric)
 Repositório oficial: https://github.com/CenterBLC/LXX
+Licença da fonte: CC BY-NC 4.0 (DOI: 10.5281/zenodo.5826308)
 
 Regras de arquitetura:
 - NÃO mistura dados de outros autores ou projetos.
-- Preserva atribuição, licença, versão da pasta TF e lista completa de features detectadas em `source_meta`.
-- Mapeia os 39 livros protocanônicos do AT para 1..39 (compatível com o app) e livros deuterocanônicos
-  para 101+ (sem colidir com o NT 40..66).
+- Carrega exclusivamente arquivos `.tf` de nós (`@node`) reais do disco, evitando
+  features computadas internas (`__structure__`, etc.) que falham quando `structureTypes`
+  não é definido em `otext.tf`.
+- Mapeia os 39 livros protocanônicos do AT para 1..39 (compatível com o app) e livros
+  deuterocanônicos para 101+ (sem colidir com o NT 40..66).
 - Preserva recensões paralelas de Rahlfs (ex.: JudgA/JudgB, JoshA/JoshB, DanOG/DanTh, TobBA/TobS)
   na coluna `recension`.
 """
@@ -16,7 +19,6 @@ Regras de arquitetura:
 import argparse
 import datetime
 import json
-import os
 import re
 import sqlite3
 import sys
@@ -192,12 +194,12 @@ LXX_BOOK_MAP = {
 }
 
 FEATURE_CANDIDATES = {
-    "surface": ["word", "g_word_utf8", "text", "unicode", "g_word", "surface"],
-    "word_plain": ["g_cons_utf8", "word_plain", "norm", "normalized", "abc_order"],
-    "lemma": ["lex_utf8", "lex", "lemma", "voc_lex_utf8", "lexeme"],
-    "translit": ["translit", "trans", "g_word_trans", "lex_trans"],
+    "surface": ["word", "g_word_utf8", "text", "unicode", "g_word", "surface", "utf8"],
+    "word_plain": ["g_cons_utf8", "word_plain", "norm", "normalized", "abc_order", "bol_dict_abc"],
+    "lemma": ["lex_utf8", "lex", "lemma", "voc_lex_utf8", "bol_lexeme_dict", "lexeme"],
+    "translit": ["translit", "trans", "g_word_trans", "lex_trans", "beta_plain", "beta"],
     "pos": ["sp", "cls", "pos", "part_of_speech"],
-    "morph": ["morph", "morphology", "m_code", "morph_code"],
+    "morph": ["morph", "morphology", "m_code", "morph_code", "subpos"],
     "gram_case": ["case", "ca"],
     "gender": ["gender", "gn"],
     "number": ["number", "nu"],
@@ -206,9 +208,9 @@ FEATURE_CANDIDATES = {
     "mood": ["mood", "vm"],
     "person": ["person", "ps"],
     "degree": ["degree", "dg"],
-    "gloss_en": ["gloss", "gloss_en", "english", "g_gloss"],
+    "gloss_en": ["gloss", "gloss_en", "english", "g_gloss", "bol_gloss"],
     "strong": ["strong", "strongs", "strong_num"],
-    "freq_lex": ["freq_lex", "freq", "lex_freq"],
+    "freq_lex": ["freq_lex", "freq", "lex_freq", "freq_occ"],
     "book": ["book", "bk"],
     "chapter": ["chapter", "ch"],
     "verse": ["verse", "vs_num", "v"],
@@ -234,7 +236,6 @@ def find_tf_data_dir(repo_dir: Path) -> tuple[Path, str]:
     candidates = []
     for otype_file in repo_dir.rglob("otype.tf"):
         parent = otype_file.parent
-        # Ignora diretórios ocultos (.git, etc.)
         if any(part.startswith(".") for part in parent.parts):
             continue
         candidates.append(parent)
@@ -242,7 +243,6 @@ def find_tf_data_dir(repo_dir: Path) -> tuple[Path, str]:
     if not candidates:
         raise FileNotFoundError(f"Nenhum arquivo 'otype.tf' encontrado em {repo_dir}")
 
-    # Prefere pastas dentro de `tf/` e ordena pela versão mais recente (alfanumérica decrescente)
     candidates.sort(
         key=lambda p: (
             1 if "tf" in [part.lower() for part in p.parts] else 0,
@@ -251,8 +251,76 @@ def find_tf_data_dir(repo_dir: Path) -> tuple[Path, str]:
         reverse=True,
     )
     chosen = candidates[0]
-    tf_version = chosen.name
-    return chosen, tf_version
+    return chosen, chosen.name
+
+
+def collect_disk_node_features(tf_dir: Path, tf_instance: Fabric) -> list[str]:
+    """
+    Lê os arquivos `*.tf` reais do disco e retorna apenas features `@node` carregáveis,
+    excluindo warp (`otype`, `oslots`, `otext`), edges (`@edge`), configs (`@config`)
+    e features internas computadas (`__*`, como `__structure__`).
+    """
+    skip_names = {"otype", "oslots", "otext"}
+    node_features = []
+
+    for tf_file in sorted(tf_dir.glob("*.tf")):
+        stem = tf_file.stem
+        if stem in skip_names or stem.startswith("__"):
+            continue
+        if stem not in tf_instance.features:
+            continue
+
+        meta = tf_instance.features[stem]
+        if getattr(meta, "isEdge", False) or getattr(meta, "isConfig", False):
+            continue
+
+        # Confirma pelo cabeçalho real do arquivo .tf que é uma feature de nó (@node)
+        first_header = ""
+        try:
+            with tf_file.open("r", encoding="utf-8", errors="ignore") as fh:
+                for _ in range(10):
+                    line = fh.readline()
+                    if not line:
+                        break
+                    stripped = line.strip().lower()
+                    if stripped:
+                        first_header = stripped
+                        break
+        except OSError:
+            continue
+
+        if first_header.startswith("@node"):
+            node_features.append(stem)
+
+    return sorted(node_features)
+
+
+def load_tf_api_safely(tf_dir: Path, tf_instance: Fabric, node_features: list[str]):
+    """
+    Carrega todas as features `@node` de uma vez; se alguma feature isolada falhar,
+    faz fallback carregando warp + cada feature individualmente para não abortar o build.
+    """
+    api = tf_instance.load(" ".join(node_features), silent="deep")
+    if api:
+        return api, node_features
+
+    print("[CenterBLC/LXX] Aviso: carga em lote falhou; ativando carga individual segura...")
+    api = tf_instance.load("", silent="deep")
+    if not api:
+        raise RuntimeError(f"Falha ao carregar núcleo Text-Fabric (warp/otext) em {tf_dir}")
+
+    loaded = []
+    skipped = []
+    for feat in node_features:
+        ok = tf_instance.load(feat, add=True, silent="deep")
+        if ok:
+            loaded.append(feat)
+        else:
+            skipped.append(feat)
+
+    if skipped:
+        print(f"[CenterBLC/LXX] Features ignoradas por falha individual: {skipped}")
+    return tf_instance.api, loaded
 
 
 def resolve_feature_map(available_features: set[str]) -> dict[str, str]:
@@ -362,17 +430,21 @@ def resolve_book_metadata(raw_book_name: str, unknown_counter: dict) -> tuple[in
     if key in LXX_BOOK_MAP:
         return LXX_BOOK_MAP[key]
 
-    # Tenta remover sufixos de recensão (ex.: _A, _B, _OG, _Th, _S)
     m = re.match(r"^([a-z0-9]+?)(og|th|ba|a|b|s)$", key)
     if m and m.group(1) in LXX_BOOK_MAP:
         bnum, code, name_pt, is_can, _ = LXX_BOOK_MAP[m.group(1)]
         rec = m.group(2).upper()
         return (bnum, f"{code}{rec}", f"{name_pt} ({rec})", is_can, rec)
 
-    # Livro extra não listado: aloca a partir de 150 sem colidir com AT (1..39) nem NT (40..66)
     if key not in unknown_counter["map"]:
         next_num = 150 + len(unknown_counter["map"])
-        unknown_counter["map"][key] = (next_num, raw_clean or f"Book{next_num}", raw_clean or f"Livro {next_num}", 0, "")
+        unknown_counter["map"][key] = (
+            next_num,
+            raw_clean or f"Book{next_num}",
+            raw_clean or f"Livro {next_num}",
+            0,
+            "",
+        )
     return unknown_counter["map"][key]
 
 
@@ -381,22 +453,16 @@ def build_database(repo_dir: Path, output_db: Path) -> None:
     print(f"[CenterBLC/LXX] Pasta Text-Fabric detectada: {tf_dir} (versão: {tf_version})")
 
     tf_instance = Fabric(locations=str(tf_dir), silent="deep")
-    all_node_features = [
-        name
-        for name, meta in tf_instance.features.items()
-        if not getattr(meta, "isEdge", False) and not getattr(meta, "isConfig", False)
-    ]
-    api = tf_instance.load(" ".join(all_node_features), silent="deep")
-    if not api:
-        raise RuntimeError(f"Falha ao carregar corpus Text-Fabric em {tf_dir}")
+    disk_node_features = collect_disk_node_features(tf_dir, tf_instance)
+    print(f"[CenterBLC/LXX] Features @node encontradas em disco ({len(disk_node_features)}): {disk_node_features}")
 
+    api, loaded_features = load_tf_api_safely(tf_dir, tf_instance, disk_node_features)
     F = api.F
     L = api.L
     T = api.T
-    available = set(all_node_features)
-    fmap = resolve_feature_map(available)
 
-    print(f"[CenterBLC/LXX] Total de features de nó disponíveis ({len(available)}): {sorted(available)}")
+    available = set(loaded_features)
+    fmap = resolve_feature_map(available)
     print(f"[CenterBLC/LXX] Mapeamento lógico aplicado: {json.dumps(fmap, ensure_ascii=False)}")
 
     def get_feat(logical_key: str, node: int, default=""):
@@ -409,7 +475,6 @@ def build_database(repo_dir: Path, output_db: Path) -> None:
         val = fobj.v(node)
         return default if val is None else val
 
-    # Descobre o otype real de palavra, versículo, capítulo e livro
     otypes = set(F.otype.all)
     print(f"[CenterBLC/LXX] Tipos de nós (otypes): {sorted(otypes)}")
 
@@ -430,7 +495,7 @@ def build_database(repo_dir: Path, output_db: Path) -> None:
     cur = conn.cursor()
 
     unknown_counter = {"map": {}}
-    books_stats = {}  # (book_num, recension) -> dict
+    books_stats = {}
     tokens_batch = []
     verses_batch = []
     token_seq = 0
@@ -572,7 +637,6 @@ def build_database(repo_dir: Path, output_db: Path) -> None:
             w_nodes = L.d(v_node, otype=word_otype)
             process_verse_words(raw_book, ch_num, v_num, w_nodes)
     else:
-        # Fallback caso o corpus não tenha nós `verse` explícitos: agrupa slots via T.sectionFromNode
         grouped = {}
         order = []
         for w_node in F.otype.s(word_otype):
@@ -589,7 +653,6 @@ def build_database(repo_dir: Path, output_db: Path) -> None:
 
     flush_batches()
 
-    # Grava catálogo de livros da Septuaginta
     for st in sorted(books_stats.values(), key=lambda x: (x["book_num"], x["recension"])):
         cur.execute(
             """
@@ -619,10 +682,11 @@ def build_database(repo_dir: Path, output_db: Path) -> None:
 
     meta_rows = [
         ("project_id", "centerblc_lxx"),
-        ("display_name", "Septuaginta (LXX — Rahlfs)"),
-        ("author", "CenterBLC (Center for Biblical Linguistics and Translation)"),
+        ("display_name", "Septuaginta (LXX — Rahlfs 1935)"),
+        ("author", "CenterBLC (Oliver Glanz, Adrian Negrea — Center for Biblical Linguistics and Translation)"),
+        ("license", "CC BY-NC 4.0 (DOI: 10.5281/zenodo.5826308)"),
         ("repo_url", "https://github.com/CenterBLC/LXX"),
-        ("edition", "Rahlfs Septuagint (Text-Fabric)"),
+        ("edition", "Rahlfs Septuagint 1935 (Text-Fabric)"),
         ("language", "grc"),
         ("testament", "OT"),
         ("schema_version", "1"),
