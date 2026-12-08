@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       repo_url:
-        description: 'URL do repositório OpenText.org'
+        description: 'URL do repositório oficial OpenText.org'
         required: false
-        default: 'https://github.com/OpenText-org/OpenText-data.git'
+        default: 'https://github.com/OpenText-org/GNT_annotation_v1.0.git'
 
 jobs:
   build-opentext-nt:
@@ -24,14 +24,14 @@ jobs:
 
       - name: Clonar repositório oficial OpenText.org
         run: |
-          REPO="${{ github.event.inputs.repo_url || 'https://github.com/OpenText-org/OpenText-data.git' }}"
+          REPO="${{ github.event.inputs.repo_url || 'https://github.com/OpenText-org/GNT_annotation_v1.0.git' }}"
           echo "Clonando: $REPO"
           git clone --depth 1 "$REPO" /tmp/opentext_nt
 
       - name: Compilar opentext_nt.db (100% isolado)
         run: |
           mkdir -p dist_db
-          REPO="${{ github.event.inputs.repo_url || 'https://github.com/OpenText-org/OpenText-data.git' }}"
+          REPO="${{ github.event.inputs.repo_url || 'https://github.com/OpenText-org/GNT_annotation_v1.0.git' }}"
           python scripts/build_opentext_nt.py \
             --repo-dir /tmp/opentext_nt \
             --output dist_db/opentext_nt.db \
