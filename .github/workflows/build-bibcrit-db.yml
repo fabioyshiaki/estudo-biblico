@@ -1,0 +1,57 @@
+name: Compilar Banco BibCrit (Colação Crítica)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-bibcrit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout do repositório do app
+        uses: actions/checkout@v4
+
+      - name: Configurar Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Clonar repositório oficial Jossifresben/BibCrit
+        run: |
+          git clone --depth 1 https://github.com/Jossifresben/BibCrit.git /tmp/bibcrit
+
+      - name: Compilar bibcrit.db (100% isolado)
+        run: |
+          mkdir -p dist_db
+          python scripts/build_bibcrit.py \
+            --repo-dir /tmp/bibcrit \
+            --output dist_db/bibcrit.db
+
+      - name: Validar integridade SQLite do bibcrit.db
+        run: |
+          python - << 'EOF'
+          import sqlite3, sys
+          conn = sqlite3.connect("dist_db/bibcrit.db")
+          cur = conn.cursor()
+
+          meta = dict(cur.execute("SELECT key, value FROM source_meta").fetchall())
+          books_cnt = cur.execute("SELECT COUNT(*) FROM bibcrit_books").fetchone()[0]
+          col_cnt = cur.execute("SELECT COUNT(*) FROM bibcrit_collations").fetchone()[0]
+          wit_cnt = cur.execute("SELECT COUNT(*) FROM bibcrit_witnesses").fetchone()[0]
+
+          print("META:", meta)
+          print(f"TOTAIS -> Livros={books_cnt}, Colações={col_cnt}, Testemunhas={wit_cnt}")
+
+          if col_cnt < 1 or wit_cnt < 1:
+              sys.stderr.write("ERRO: Banco bibcrit.db vazio.\n")
+              sys.exit(1)
+          conn.close()
+          EOF
+
+      - name: Publicar bibcrit.db nos Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: bibcrit-db
+          path: dist_db/bibcrit.db
+          retention-days: 30
