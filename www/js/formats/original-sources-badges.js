@@ -4,12 +4,12 @@
  *
  * Arquitetura:
  * - Exibe NO MÁXIMO 1 etiqueta limpa por projeto/autor instalado que possua dados no versículo
- *   (ex.: `Clear-Bible`, `Septuaginta`, `STEPBible`, e futuramente `Peshitta`, `ETCBC BHSA`, etc.).
+ *   (ex.: `Clear-Bible`, `Septuaginta`, `STEPBible`, `Peshitta`, `BibCrit`, `BHSA`, `OpenText`).
  * - Padrão visual unificado: fundo colorido sólido, letra branca e sem borda.
  * - Ao tocar na etiqueta de uma fonte, abre um menu listando apenas os recursos realmente
  *   disponíveis daquela fonte naquele versículo, entrando direto na aba/sub-aba/seção escolhida.
  * - Suporta registro modular de provedores de resumo por capítulo (`registerExternalSourceSummaryProvider`)
- *   para acoplar os próximos bancos dos Blocos 22–30 sem alterar o Leitor nem a Mesa Exegética.
+ *   para acoplar os próximos bancos dos Blocos 26–30 sem alterar o Leitor nem a Mesa Exegética.
  */
 
 import { formatReference } from '../core/canon.js';
@@ -22,6 +22,24 @@ import {
   getCenterBlcLxxChapterSummary
 } from './external-dbs-service.js';
 import { getStepBibleChapterSummary } from './stepbible-service.js';
+
+/**
+ * Rótulos curtos padronizados para as pílulas sobre os versículos (sem parênteses longos).
+ * O nome completo continua sendo exibido no cabeçalho do menu ao tocar na etiqueta.
+ */
+const PILL_LABELS_BY_PROJECT_ID = Object.freeze({
+  centerblc_lxx: 'Septuaginta',
+  stepbible_data: 'STEPBible',
+  etcbc_peshitta: 'Peshitta',
+  bibcrit: 'BibCrit',
+  etcbc_bhsa: 'BHSA',
+  opentext_nt: 'OpenText',
+  openscriptures_hebrew_lexicon: 'BDB Raízes',
+  chjensen_semantic_roles: 'Papéis Cognitivos',
+  centerblc_n1904: 'Nestle 1904',
+  nuberea_lxx: 'LXX Tabular',
+  nuberea_unified_grammar: 'Gramática Unificada'
+});
 
 const customSummaryProviders = new Map();
 let activePickerClose = null;
@@ -482,9 +500,10 @@ export async function loadOriginalSourcesChapterSummary(book, chapter) {
       }
 
       if (resources.length) {
-        const pillLabel = db.projectId === 'centerblc_lxx'
-          ? 'Septuaginta'
-          : (db.projectId === 'stepbible_data' ? 'STEPBible' : (db.shortLabel || db.authorShort));
+        const pillLabel =
+          PILL_LABELS_BY_PROJECT_ID[db.projectId] ||
+          db.shortLabel ||
+          db.authorShort;
         list.push({
           sourceId: db.projectId,
           label: pillLabel,
