@@ -1,5 +1,5 @@
 /**
- * Motor de Tradução em Lote e Sob Demanda (EN/SYR -> PT-BR) — v8 (Grupo A completo):
+ * Motor de Tradução em Lote e Sob Demanda (EN/SYR -> PT-BR) — v9 (Grupo A completo + BHSA Grupo B):
  * - Clear-Bible (`macula_bible.db`: Falantes, Glosas AT/NT e Notas Condicionais NT)
  * - Septuaginta CenterBLC (`centerblc_lxx.db`: Glosas LXX por capítulo)
  * - STEPBible Tyndale House (`stepbible_data.db`):
@@ -13,7 +13,9 @@
  * - BibCrit Colação Crítica (`bibcrit.db`):
  *   • Sob demanda (cache permanente `longtext`): tradução das análises de colação crítica
  *     (`translateBibCritCollationOnDemand`), preservando siglas de testemunhas e termos originais.
- * - Motor genérico extensível para os demais bancos SQLite dos Grupos B e C (Blocos 24–30).
+ * - ETCBC BHSA (`etcbc_bhsa.db`):
+ *   • Invalidação coordenada de cache (`clearBhsaCache`) sincronizada com os modos `PT-BR | Ambos | Original`.
+ * - Motor genérico extensível para os demais bancos SQLite dos Grupos B e C (Blocos 25–30).
  */
 
 import { nativeBridge } from '../bridge/native-bridge.js';
@@ -43,6 +45,7 @@ import {
   clearBibCritCache,
   buildBibCritCollationCacheKey
 } from '../formats/bibcrit-service.js';
+import { clearBhsaCache } from '../formats/bhsa-service.js';
 import {
   parseRawSpeakerPayload,
   isSpeakerStaticallyTranslatedPt,
@@ -91,6 +94,7 @@ function invalidateAllGlossCaches() {
   clearStepBibleCache();
   clearPeshittaCache();
   clearBibCritCache();
+  clearBhsaCache();
 }
 
 function sleepAbortable(ms, signal) {
@@ -1266,7 +1270,7 @@ export async function inspectPendingStepTranslations({ book = 0, chapter = 0 } =
 }
 
 // =============================================================================
-// MOTOR GENÉRICO REUTILIZÁVEL PARA PRÓXIMOS BANCOS EXTERNOS (BLOCOS 24–30)
+// MOTOR GENÉRICO REUTILIZÁVEL PARA PRÓXIMOS BANCOS EXTERNOS (BLOCOS 25–30)
 // =============================================================================
 
 export async function inspectExternalSqlGlosses({
