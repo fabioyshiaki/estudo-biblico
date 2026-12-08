@@ -1,0 +1,76 @@
+name: Compilar Banco OpenText (SFL NT)
+
+on:
+  workflow_dispatch:
+    inputs:
+      repo_url:
+        description: 'URL do repositório OpenText.org'
+        required: false
+        default: 'https://github.com/OpenText-org/OpenText-data.git'
+
+jobs:
+  build-opentext-nt:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout do repositório do app
+        uses: actions/checkout@v4
+
+      - name: Configurar Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Clonar repositório oficial OpenText.org
+        run: |
+          REPO="${{ github.event.inputs.repo_url || 'https://github.com/OpenText-org/OpenText-data.git' }}"
+          echo "Clonando: $REPO"
+          git clone --depth 1 "$REPO" /tmp/opentext_nt
+
+      - name: Compilar opentext_nt.db (100% isolado)
+        run: |
+          mkdir -p dist_db
+          REPO="${{ github.event.inputs.repo_url || 'https://github.com/OpenText-org/OpenText-data.git' }}"
+          python scripts/build_opentext_nt.py \
+            --repo-dir /tmp/opentext_nt \
+            --output dist_db/opentext_nt.db \
+            --repo-url "$REPO"
+
+      - name: Validar integridade SQLite e amostras reais (Mt 1:1 e Jo 1:1)
+        run: |
+          python - << 'EOF'
+          import sqlite3, sys
+          conn = sqlite3.connect("dist_db/opentext_nt.db")
+          cur = conn.cursor()
+
+          meta = dict(cur.execute("SELECT key, value FROM source_meta").fetchall())
+          books_cnt = cur.execute("SELECT COUNT(*) FROM opentext_books").fetchone()[0]
+          verses_cnt = cur.execute("SELECT COUNT(*) FROM opentext_verses").fetchone()[0]
+          clauses_cnt = cur.execute("SELECT COUNT(*) FROM opentext_clauses").fetchone()[0]
+          tokens_cnt = cur.execute("SELECT COUNT(*) FROM opentext_tokens").fetchone()[0]
+
+          mt11 = cur.execute(
+              "SELECT text_greek, clauses_count, token_count FROM opentext_verses WHERE book=40 AND chapter=1 AND verse=1"
+          ).fetchall()
+          jo11 = cur.execute(
+              "SELECT text_greek, clauses_count, token_count FROM opentext_verses WHERE book=43 AND chapter=1 AND verse=1"
+          ).fetchall()
+
+          print("META:", meta)
+          print(f"TOTAIS -> Livros={books_cnt}, Versículos={verses_cnt}, Orações={clauses_cnt}, Tokens={tokens_cnt}")
+          print("AMOSTRA Mt 1:1:", mt11)
+          print("AMOSTRA Jo 1:1:", jo11)
+
+          if books_cnt < 1 or verses_cnt < 100 or tokens_cnt < 1000:
+              sys.stderr.write("ERRO: Contagem inesperadamente baixa no banco OpenText.org.\n")
+              sys.exit(1)
+          conn.close()
+          EOF
+
+      - name: Publicar opentext_nt.db nos Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: opentext-nt-db
+          path: dist_db/opentext_nt.db
+          retention-days: 30
