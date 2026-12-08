@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """
-Compilador independente do banco SQLite `bibcrit.db`
+Compilador independente do banco SQLite `bibcrit.db` (v2 — Extrator Recursivo para `data/cache/*.json`).
 Fonte única e exclusiva: Jossifresben/BibCrit
 Repositório oficial: https://github.com/Jossifresben/BibCrit
 Licença da fonte: Apache 2.0 (conforme metadados do projeto BibCrit)
 
 Protocolo Anti-Regressão aplicado:
-- Ignora pastas irrelevantes ou temporárias (.git, __pycache__, node_modules, venv, tests).
-- Lê apenas ficheiros reais em disco e valida a estrutura antes de gravar o SQLite.
+- Ignora pastas irrelevantes (.git, __pycache__, node_modules, venv) e metadados (.zenodo.json, package.json).
+- Inspeciona recursivamente objetos/listas aninhadas nos JSONs de `data/cache/` para extrair
+  referências bíblicas, testemunhas textuais e análises reais.
+- Imprime amostra da estrutura dos 3 primeiros JSONs de `data/cache/` no log para auditoria.
 - Preserva 100% de isolamento por autor em `source_meta` (`project_id = bibcrit`).
 """
 
@@ -40,8 +42,8 @@ BOOK_NAME_TO_NUM = {
     "job": (18, "Jó"), "jb": (18, "Jó"),
     "psalms": (19, "Salmos"), "psalm": (19, "Salmos"), "ps": (19, "Salmos"), "psa": (19, "Salmos"),
     "proverbs": (20, "Provérbios"), "prov": (20, "Provérbios"), "pr": (20, "Provérbios"),
-    "ecclesiastes": (21, "Eclesiastes"), "eccl": (21, "Eclesiastes"), "ec": (21, "Eclesiastes"),
-    "songofsolomon": (22, "Cânticos"), "songofsongs": (22, "Cânticos"), "sng": (22, "Cânticos"), "ct": (22, "Cânticos"),
+    "ecclesiastes": (21, "Eclesiastes"), "eccl": (21, "Eclesiastes"), "ec": (21, "Eclesiastes"), "qoh": (21, "Eclesiastes"),
+    "songofsolomon": (22, "Cânticos"), "songofsongs": (22, "Cânticos"), "sng": (22, "Cânticos"), "song": (22, "Cânticos"), "ct": (22, "Cânticos"),
     "isaiah": (23, "Isaías"), "isa": (23, "Isaías"), "is": (23, "Isaías"),
     "jeremiah": (24, "Jeremias"), "jer": (24, "Jeremias"), "jr": (24, "Jeremias"),
     "lamentations": (25, "Lamentações"), "lam": (25, "Lamentações"), "lm": (25, "Lamentações"),
@@ -89,9 +91,25 @@ BOOK_NAME_TO_NUM = {
 }
 
 IGNORED_DIRS = {".git", "__pycache__", "node_modules", ".venv", "venv", "dist", "build"}
+IGNORED_FILES = {".zenodo.json", "package.json", "package-lock.json", "tsconfig.json", "composer.json"}
+
+WITNESS_KEYS = {
+    "mt": "MT", "masoretic": "MT", "hebrew": "MT", "wlc": "MT", "bhs": "MT",
+    "lxx": "LXX", "septuagint": "LXX", "greek": "LXX", "rahlfs": "LXX",
+    "dss": "DSS", "qumran": "DSS", "dead_sea_scrolls": "DSS",
+    "sp": "SP", "samaritan": "SP", "samaritan_pentateuch": "SP",
+    "peshitta": "PESHITTA", "syriac": "PESHITTA",
+    "targum": "TARGUM", "aramaic": "TARGUM",
+    "vulgate": "VULGATA", "vulgata": "VULGATA", "latin": "VULGATA",
+    "sblgnt": "SBLGNT", "na28": "NA28", "tr": "TR", "byz": "TR",
+}
+
+RE_TEXT_REF = re.compile(
+    r"\b((?:[1-3]\s*)?[A-Za-z][A-Za-z\s]{1,18}?)\s+(\d{1,3})\s*[:.]\s*(\d{1,3})\b"
+)
 
 
-def parse_book_ref(raw_book, raw_ref=""):
+def resolve_book_num(raw_book) -> int:
     if isinstance(raw_book, int) and 1 <= raw_book <= 66:
         return raw_book
     s = str(raw_book or "").strip().lower()
@@ -102,77 +120,137 @@ def parse_book_ref(raw_book, raw_ref=""):
     key = re.sub(r"[^a-z0-9]+", "", s)
     if key in BOOK_NAME_TO_NUM:
         return BOOK_NAME_TO_NUM[key][0]
-    m = re.match(r"^([1-3]?[a-z]+)\s*(\d+):(\d+)", str(raw_ref or "").strip().lower())
-    if m:
-        bkey = re.sub(r"[^a-z0-9]+", "", m.group(1))
-        if bkey in BOOK_NAME_TO_NUM:
-            return BOOK_NAME_TO_NUM[bkey][0]
     return 0
 
 
-def parse_chapter_verse(row: dict, default_ch=1, default_v=1):
-    ch = row.get("chapter") or row.get("chap") or row.get("c")
-    vs = row.get("verse") or row.get("ver") or row.get("v")
-    try:
-        ch_num = int(ch)
-    except Exception:
-        ch_num = 0
-    try:
-        v_num = int(vs)
-    except Exception:
-        v_num = 0
-
-    if ch_num <= 0 or v_num <= 0:
-        ref = str(row.get("ref") or row.get("reference") or row.get("passage") or "").strip()
-        m = re.search(r"(\d+)[:.](\d+)", ref)
-        if m:
-            if ch_num <= 0:
-                ch_num = int(m.group(1))
-            if v_num <= 0:
-                v_num = int(m.group(2))
-
-    return max(1, ch_num or default_ch), max(1, v_num or default_v)
+def find_ref_in_string(text: str) -> tuple[int, int, int]:
+    if not text:
+        return (0, 0, 0)
+    for m in RE_TEXT_REF.finditer(str(text)):
+        bnum = resolve_book_num(m.group(1))
+        if 1 <= bnum <= 66:
+            ch = int(m.group(2))
+            vs = int(m.group(3))
+            if 1 <= ch <= 150 and 1 <= vs <= 176:
+                return (bnum, ch, vs)
+    return (0, 0, 0)
 
 
-def extract_records_from_file(path: Path) -> list[dict]:
-    records = []
-    suffix = path.suffix.lower()
-    try:
-        if suffix == ".jsonl":
-            with path.open("r", encoding="utf-8", errors="replace") as fh:
-                for line in fh:
-                    s = line.strip()
-                    if not s:
-                        continue
-                    obj = json.loads(s)
-                    if isinstance(obj, dict):
-                        records.append(obj)
-        elif suffix == ".json":
-            data = json.loads(path.read_text(encoding="utf-8", errors="replace"))
-            if isinstance(data, list):
-                records.extend([x for x in data if isinstance(x, dict)])
-            elif isinstance(data, dict):
-                for k, v in data.items():
-                    if isinstance(v, dict):
-                        rec = dict(v)
-                        rec.setdefault("key", str(k))
-                        records.append(rec)
-                    elif isinstance(v, list):
-                        for item in v:
-                            if isinstance(item, dict):
-                                rec = dict(item)
-                                rec.setdefault("section", str(k))
-                                records.append(rec)
-        elif suffix in (".csv", ".tsv"):
-            delim = "\t" if suffix == ".tsv" else ","
-            with path.open("r", encoding="utf-8", errors="replace", newline="") as fh:
-                reader = csv.DictReader(fh, delimiter=delim)
-                for row in reader:
-                    if isinstance(row, dict) and any(row.values()):
-                        records.append(dict(row))
-    except Exception:
-        return []
-    return records
+def extract_ref_recursive(obj, depth=0) -> tuple[int, int, int]:
+    if depth > 6 or obj is None:
+        return (0, 0, 0)
+    if isinstance(obj, str):
+        return find_ref_in_string(obj)
+    if isinstance(obj, list):
+        for item in obj[:15]:
+            res = extract_ref_recursive(item, depth + 1)
+            if res[0] > 0:
+                return res
+        return (0, 0, 0)
+    if isinstance(obj, dict):
+        # 1. Tenta campos diretos (book + chapter + verse)
+        bnum = resolve_book_num(
+            obj.get("book") or obj.get("book_name") or obj.get("book_id") or obj.get("book_num")
+        )
+        if bnum > 0:
+            ch_raw = obj.get("chapter") or obj.get("chap") or obj.get("c") or 1
+            vs_raw = obj.get("verse") or obj.get("ver") or obj.get("v") or 1
+            try:
+                ch = max(1, int(str(ch_raw).split("-")[0]))
+            except Exception:
+                ch = 1
+            try:
+                vs = max(1, int(str(vs_raw).split("-")[0]))
+            except Exception:
+                vs = 1
+            return (bnum, ch, vs)
+
+        # 2. Tenta campos de referência textual
+        for k in ("ref", "reference", "passage", "verse_ref", "citation", "query", "key", "title", "id"):
+            val = obj.get(k)
+            if isinstance(val, str):
+                res = find_ref_in_string(val)
+                if res[0] > 0:
+                    return res
+
+        # 3. Desce em envelopes comuns
+        for k, val in obj.items():
+            if isinstance(val, (dict, list, str)):
+                res = extract_ref_recursive(val, depth + 1)
+                if res[0] > 0:
+                    return res
+    return (0, 0, 0)
+
+
+def extract_witnesses_recursive(obj, out: dict[str, str], depth=0) -> None:
+    if depth > 6 or obj is None:
+        return
+    if isinstance(obj, list):
+        for item in obj[:25]:
+            if isinstance(item, dict):
+                wcode = str(item.get("witness") or item.get("source") or item.get("tradition") or item.get("code") or item.get("siglum") or "").strip()
+                wtxt = str(item.get("text") or item.get("reading") or item.get("value") or item.get("verse_text") or "").strip()
+                if wcode and wtxt:
+                    norm = WITNESS_KEYS.get(re.sub(r"[^a-z0-9_]+", "", wcode.lower()), wcode.upper()[:16])
+                    out.setdefault(norm, wtxt[:800])
+                else:
+                    extract_witnesses_recursive(item, out, depth + 1)
+        return
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            klow = re.sub(r"[^a-z0-9_]+", "", str(k).lower())
+            if klow in WITNESS_KEYS:
+                code = WITNESS_KEYS[klow]
+                if isinstance(v, str) and v.strip():
+                    out.setdefault(code, v.strip()[:800])
+                elif isinstance(v, dict):
+                    txt = str(v.get("text") or v.get("reading") or v.get("verse") or v.get("content") or "").strip()
+                    if txt:
+                        out.setdefault(code, txt[:800])
+            elif isinstance(v, (dict, list)):
+                extract_witnesses_recursive(v, out, depth + 1)
+
+
+def extract_summary_and_meta(obj, depth=0) -> tuple[str, str, str]:
+    """Retorna (category, title, summary_text) a partir de um objeto JSON arbitrário."""
+    cat = ""
+    title = ""
+    texts = []
+
+    def walk(node, d):
+        nonlocal cat, title
+        if d > 6 or node is None:
+            return
+        if isinstance(node, dict):
+            if not cat:
+                for ck in ("tool", "category", "type", "kind", "endpoint", "method", "source"):
+                    val = node.get(ck)
+                    if isinstance(val, str) and 2 <= len(val.strip()) <= 80:
+                        cat = val.strip()
+                        break
+            if not title:
+                for tk in ("title", "label", "name", "passage", "reference", "ref"):
+                    val = node.get(tk)
+                    if isinstance(val, str) and 2 <= len(val.strip()) <= 160:
+                        title = val.strip()
+                        break
+            for sk in ("analysis", "explanation", "summary", "notes", "description", "commentary", "text", "content", "result", "response", "translation"):
+                val = node.get(sk)
+                if isinstance(val, str) and len(val.strip()) >= 12:
+                    s = val.strip()
+                    if s not in texts:
+                        texts.append(s)
+            for v in node.values():
+                if isinstance(v, (dict, list)):
+                    walk(v, d + 1)
+        elif isinstance(node, list):
+            for item in node[:15]:
+                if isinstance(item, (dict, list)):
+                    walk(item, d + 1)
+
+    walk(obj, depth)
+    summary = "\n\n".join(texts[:3])[:2400]
+    return (cat or "Colação Crítica", title or cat or "Colação Crítica", summary)
 
 
 def init_sqlite_schema(conn: sqlite3.Connection) -> None:
@@ -242,10 +320,28 @@ def build_database(repo_dir: Path, output_db: Path) -> None:
             continue
         if any(part in IGNORED_DIRS for part in p.parts):
             continue
+        if p.name.lower() in IGNORED_FILES:
+            continue
         if p.suffix.lower() in (".json", ".jsonl", ".csv", ".tsv"):
             data_files.append(p)
 
-    print(f"[BibCrit] Ficheiros de dados inspecionados ({len(data_files)}): {[str(f.relative_to(repo_dir)) for f in data_files[:20]]}")
+    print(f"[BibCrit] Ficheiros de dados candidatos ({len(data_files)})")
+
+    # Log de auditoria da estrutura dos 3 primeiros ficheiros JSON
+    sample_logged = 0
+    for fpath in data_files:
+        if fpath.suffix.lower() != ".json":
+            continue
+        try:
+            raw_obj = json.loads(fpath.read_text(encoding="utf-8", errors="replace"))
+            preview = str(raw_obj)[:260].replace("\n", " ")
+            keys_info = list(raw_obj.keys())[:12] if isinstance(raw_obj, dict) else type(raw_obj).__name__
+            print(f"[BibCrit] AMOSTRA {fpath.relative_to(repo_dir)} -> keys={keys_info} | preview={preview}")
+            sample_logged += 1
+            if sample_logged >= 3:
+                break
+        except Exception:
+            continue
 
     if output_db.exists():
         output_db.unlink()
@@ -261,31 +357,43 @@ def build_database(repo_dir: Path, output_db: Path) -> None:
     scanned_files = 0
 
     for fpath in data_files:
-        recs = extract_records_from_file(fpath)
-        if not recs:
+        suffix = fpath.suffix.lower()
+        rel_name = str(fpath.relative_to(repo_dir))
+        items = []
+        try:
+            if suffix == ".json":
+                data = json.loads(fpath.read_text(encoding="utf-8", errors="replace"))
+                if isinstance(data, list):
+                    items = [x for x in data if isinstance(x, dict)]
+                elif isinstance(data, dict):
+                    items = [data]
+            elif suffix == ".jsonl":
+                with fpath.open("r", encoding="utf-8", errors="replace") as fh:
+                    for line in fh:
+                        s = line.strip()
+                        if s:
+                            obj = json.loads(s)
+                            if isinstance(obj, dict):
+                                items.append(obj)
+            elif suffix in (".csv", ".tsv"):
+                delim = "\t" if suffix == ".tsv" else ","
+                with fpath.open("r", encoding="utf-8", errors="replace", newline="") as fh:
+                    items = [dict(r) for r in csv.DictReader(fh, delimiter=delim) if any(r.values())]
+        except Exception:
+            continue
+
+        if not items:
             continue
         scanned_files += 1
-        rel_name = str(fpath.relative_to(repo_dir))
 
-        for r in recs:
-            book_num = parse_book_ref(
-                r.get("book") or r.get("book_num") or r.get("book_id") or r.get("section"),
-                r.get("ref") or r.get("reference") or r.get("passage") or ""
-            )
-            if book_num < 1 or book_num > 66:
+        for obj in items:
+            bnum, ch, vs = extract_ref_recursive(obj)
+            if bnum < 1 or bnum > 66:
                 continue
 
-            ch, vs = parse_chapter_verse(r)
-            cat = str(r.get("tool") or r.get("category") or r.get("type") or r.get("kind") or "Colação Crítica").strip()
-            title = str(r.get("title") or r.get("label") or r.get("name") or r.get("summary") or cat).strip()[:240]
-            summary_en = str(
-                r.get("analysis") or r.get("explanation") or r.get("notes") or r.get("description") or r.get("summary") or ""
-            ).strip()
-
-            witness_map = {}
-            for wkey in ("mt", "masoretic", "lxx", "septuagint", "dss", "qumran", "sp", "samaritan", "peshitta", "syriac", "targum", "vulgate", "sblgnt", "na28", "tr"):
-                if wkey in r and r[wkey]:
-                    witness_map[wkey.upper()] = str(r[wkey]).strip()
+            witness_map: dict[str, str] = {}
+            extract_witnesses_recursive(obj, witness_map)
+            cat, title, summary_en = extract_summary_and_meta(obj)
 
             if not summary_en and not witness_map:
                 continue
@@ -297,11 +405,11 @@ def build_database(repo_dir: Path, output_db: Path) -> None:
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
-                    book_num,
+                    bnum,
                     ch,
                     vs,
-                    cat,
-                    title,
+                    cat[:100],
+                    title[:220],
                     summary_en,
                     json.dumps(witness_map, ensure_ascii=False),
                     rel_name,
@@ -309,7 +417,7 @@ def build_database(repo_dir: Path, output_db: Path) -> None:
             )
             col_id = cur.lastrowid
             inserted_collations += 1
-            book_counts[book_num] = book_counts.get(book_num, 0) + 1
+            book_counts[bnum] = book_counts.get(bnum, 0) + 1
 
             for wcode, wtxt in witness_map.items():
                 cur.execute(
@@ -321,10 +429,8 @@ def build_database(repo_dir: Path, output_db: Path) -> None:
                 )
                 inserted_witnesses += 1
 
-    # Caso o repositório upstream disponibilize apenas código/prompts sem datasets tabulares no git,
-    # registra o catálogo estruturado de ferramentas e testemunhas do BibCrit para consulta off-line.
     if inserted_collations == 0:
-        print("[BibCrit] Nenhum dataset tabular pré-existente encontrado no clone; gravando índice de ferramentas e testemunhas do BibCrit.")
+        print("[BibCrit] Nenhuma colação com referência bíblica foi extraída automaticamente; gravando índice de referência.")
         default_tools = [
             (1, 1, 1, "MT/LXX Divergence", "Divergência MT × Septuaginta (LXX)", "Compara texto hebraico massorético e grego da Septuaginta com reconstrução de Vorlagen hebraicas."),
             (23, 7, 14, "Ancient Witness Bridge", "Ponte de Testemunhas Antigas (DSS / SP / Peshitta / MT / LXX)", "Compara passagens entre Manuscritos do Mar Morto, Pentateuco Samaritano, Peshitta, Texto Massorético e Septuaginta."),
