@@ -1,11 +1,11 @@
 /**
- * Visualizador Dedicado para a base `opentext_nt.db` (OpenText.org — Análise Sistêmico-Funcional do NT).
+ * Visualizador Dedicado para a base `opentext_nt.db` (v2 — etiquetas expandidas + classe gramatical nos chips).
  * Fonte única e isolada: OpenText.org (McMaster Divinity College — CC BY-SA 4.0).
  *
  * Recursos exibidos:
- * - Sub-aba 1: Orações & Discurso SFL (hierarquia por nível, tipo de oração e componentes S/P/C/A coloridos).
- * - Sub-aba 2: Grupos & Morfologia (fita interativa de lemas, funções de grupo/palavra, morfologia PT-BR,
- *   domínios/subdomínios Louw-Nida clicáveis e busca de ocorrências no Novo Testamento).
+ * - Sub-aba 1: Orações & Discurso SFL (hierarquia por nível, tipo de oração e componentes Sujeito/Predicador/Complemento/Adjunto coloridos).
+ * - Sub-aba 2: Grupos & Morfologia (fita interativa de lemas com etiquetas por extenso, classe gramatical/função de grupo,
+ *   morfologia PT-BR completa, domínios/subdomínios Louw-Nida clicáveis e busca de ocorrências no Novo Testamento).
  */
 
 import { formatReference } from '../core/canon.js';
@@ -106,14 +106,15 @@ export function ensureOpenTextPanelStyles() {
       word-break: break-word;
     }
     .mac-ot-tok-tag {
-      font-size: 9.6px;
+      font-size: 9.8px;
       font-weight: 800;
-      padding: 0 5px;
+      padding: 1px 6px;
       border-radius: 999px;
       background: var(--fn-col, #0d9488);
       color: #ffffff;
       line-height: 1.45;
       margin-bottom: 2px;
+      white-space: nowrap;
     }
     .mac-ot-ln-row {
       display: flex;
@@ -273,7 +274,7 @@ export function createOpenTextPanelController({
     return `
       ${bnd.textGreek ? `<div class="mac-ot-fulltext">${escapeHtml(bnd.textGreek)}</div>` : ''}
       <div class="mac-ot-note">
-        A edição aberta <strong>OpenText GNT Annotation v1.0</strong> exibe os lemas gregos junto à árvore sistêmico-funcional completa (<strong>S</strong> Sujeito • <strong>P</strong> Predicador • <strong>C</strong> Complemento • <strong>A</strong> Adjunto).
+        A edição aberta <strong>OpenText GNT Annotation v1.0</strong> exibe os lemas gregos junto à estrutura sistêmico-funcional completa (<strong>Sujeito</strong> • <strong>Predicador/Verbo</strong> • <strong>Complemento</strong> • <strong>Adjunto</strong>).
       </div>
       <div style="display:flex;flex-direction:column;gap:8px;">
         ${clauses.map((cl) => {
@@ -283,7 +284,7 @@ export function createOpenTextPanelController({
             <article class="mac-ot-clause" style="margin-left:${indentPx}px;border-left-color:${levelColor};">
               <div class="mac-card-head">
                 <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-                  <span class="mac-ot-badge" style="--ot-col:${levelColor};">Oração #${cl.clauseIdx} • N${cl.level}</span>
+                  <span class="mac-ot-badge" style="--ot-col:${levelColor};">Oração #${cl.clauseIdx} • Nível ${cl.level}</span>
                   <strong style="font-size:12.8px;">${escapeHtml(cl.clauseTypePt)}</strong>
                 </div>
                 ${cl.clauseId ? `<span style="font-size:10.8px;font-weight:700;color:var(--text-muted);">${escapeHtml(cl.clauseId)}</span>` : ''}
@@ -335,7 +336,7 @@ export function createOpenTextPanelController({
           <div class="mac-ot-ln-row">
             ${tok.subdomainList.map((sd) => `
               <button type="button" class="mac-ot-ln-pill" data-ot-subdom="${escapeHtml(sd)}" title="Buscar ocorrências ou verbete de Louw-Nida ${escapeHtml(sd)}">
-                LN ${escapeHtml(sd)}
+                Louw-Nida ${escapeHtml(sd)}
               </button>
             `).join('')}
           </div>
@@ -368,8 +369,9 @@ export function createOpenTextPanelController({
       <div class="mac-orig-box">
         ${tokens.map((t, idx) => {
           const isSel = idx === state.selectedTokenIdx;
-          const badgeTxt = t.clauseFuncShortPt || (t.wordFunc ? t.wordFunc.slice(0, 5) : '');
-          const subTxt = t.groupFunc ? t.groupFuncPt : t.posPt;
+          const badgeTxt = t.clauseFuncShortPt || (t.wordFunc ? t.wordFuncPt : '');
+          const hasSpecificGroup = Boolean(t.groupFunc && t.groupFunc.toLowerCase() !== 'wg');
+          const subTxt = hasSpecificGroup ? t.groupFuncPt : (t.posPt || t.wordFuncPt || '');
           return `
             <button type="button"
               class="mac-tok-chip${isSel ? ' is-selected' : ''}"
