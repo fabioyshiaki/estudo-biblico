@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 """
-Compilador independente do banco SQLite `etcbc_peshitta.db`
+Compilador independente do banco SQLite `etcbc_peshitta.db` (v2 — prioridade `book@en` + abreviaturas + `witness`).
 Fonte única e exclusiva: ETCBC/peshitta (Vrije Universiteit Amsterdam — Text-Fabric)
 Repositório oficial: https://github.com/ETCBC/peshitta
-Licença da fonte: CC BY-NC 4.0 / MIT (conforme metadados do repositório ETCBC/peshitta)
+Licença da fonte: CC BY-NC 4.0 / ETCBC Open Data
 
 Protocolo Anti-Regressão aplicado:
-- Lê exclusivamente arquivos `*.tf` reais em disco na pasta `tf/` mais recente.
-- Ignora arquivos internos `__*` (como `__structure__`) e trata `@node` / `@edge` separadamente.
-- Zero dependências externas (usa apenas biblioteca padrão Python 3.11).
-- Preserva 100% de isolamento por autor em `source_meta` (`project_id = etcbc_peshitta`).
+- Lê exclusivamente ficheiros `*.tf` reais em disco na pasta `tf/` mais recente.
+- Ignora ficheiros internos `__*` (como `__structure__`) e trata `@node` / `@edge` separadamente.
+- Prioriza `book@en` sobre `book` e aceita abreviaturas curtas (Gn, Ex, Lv, Nm, Dt, etc.).
+- Preserva a feature `witness` (manuscrito siríaco, ex.: 7a1) em `extra_json` e `morph`.
 """
 
 import argparse
@@ -19,116 +19,67 @@ import re
 import sqlite3
 from pathlib import Path
 
-# Mapeamento dos 39 livros canônicos do AT + livros adicionais da Peshitta (>= 100)
+# Mapeamento dos 39 livros canónicos do AT + livros adicionais da Peshitta (>= 100)
 PESHITTA_BOOKS = {
     # Pentateuco
-    "genesis": (1, "Gênesis", 1),
-    "gen": (1, "Gênesis", 1),
-    "exodus": (2, "Êxodo", 1),
-    "exod": (2, "Êxodo", 1),
-    "leviticus": (3, "Levítico", 1),
-    "lev": (3, "Levítico", 1),
-    "numbers": (4, "Números", 1),
-    "num": (4, "Números", 1),
-    "deuteronomy": (5, "Deuteronômio", 1),
-    "deut": (5, "Deuteronômio", 1),
+    "genesis": (1, "Gênesis", 1), "gen": (1, "Gênesis", 1), "gn": (1, "Gênesis", 1),
+    "exodus": (2, "Êxodo", 1), "exod": (2, "Êxodo", 1), "ex": (2, "Êxodo", 1),
+    "leviticus": (3, "Levítico", 1), "lev": (3, "Levítico", 1), "lv": (3, "Levítico", 1),
+    "numbers": (4, "Números", 1), "num": (4, "Números", 1), "nm": (4, "Números", 1),
+    "deuteronomy": (5, "Deuteronômio", 1), "deut": (5, "Deuteronômio", 1), "dt": (5, "Deuteronômio", 1),
     # Históricos
-    "joshua": (6, "Josué", 1),
-    "josh": (6, "Josué", 1),
-    "judges": (7, "Juízes", 1),
-    "judg": (7, "Juízes", 1),
-    "ruth": (8, "Rute", 1),
-    "1_samuel": (9, "1 Samuel", 1),
-    "1samuel": (9, "1 Samuel", 1),
-    "samuel_i": (9, "1 Samuel", 1),
-    "2_samuel": (10, "2 Samuel", 1),
-    "2samuel": (10, "2 Samuel", 1),
-    "samuel_ii": (10, "2 Samuel", 1),
-    "1_kings": (11, "1 Reis", 1),
-    "1kings": (11, "1 Reis", 1),
-    "kings_i": (11, "1 Reis", 1),
-    "2_kings": (12, "2 Reis", 1),
-    "2kings": (12, "2 Reis", 1),
-    "kings_ii": (12, "2 Reis", 1),
-    "1_chronicles": (13, "1 Crônicas", 1),
-    "1chronicles": (13, "1 Crônicas", 1),
-    "chronicles_i": (13, "1 Crônicas", 1),
-    "2_chronicles": (14, "2 Crônicas", 1),
-    "2chronicles": (14, "2 Crônicas", 1),
-    "chronicles_ii": (14, "2 Crônicas", 1),
-    "ezra": (15, "Esdras", 1),
-    "nehemiah": (16, "Neemias", 1),
-    "neh": (16, "Neemias", 1),
-    "esther": (17, "Ester", 1),
-    "esth": (17, "Ester", 1),
+    "joshua": (6, "Josué", 1), "josh": (6, "Josué", 1), "js": (6, "Josué", 1),
+    "judges": (7, "Juízes", 1), "judg": (7, "Juízes", 1), "ju": (7, "Juízes", 1), "jg": (7, "Juízes", 1),
+    "ruth": (8, "Rute", 1), "ru": (8, "Rute", 1), "rt": (8, "Rute", 1),
+    "1_samuel": (9, "1 Samuel", 1), "1samuel": (9, "1 Samuel", 1), "samuel_i": (9, "1 Samuel", 1), "1s": (9, "1 Samuel", 1), "1sa": (9, "1 Samuel", 1),
+    "2_samuel": (10, "2 Samuel", 1), "2samuel": (10, "2 Samuel", 1), "samuel_ii": (10, "2 Samuel", 1), "2s": (10, "2 Samuel", 1), "2sa": (10, "2 Samuel", 1),
+    "1_kings": (11, "1 Reis", 1), "1kings": (11, "1 Reis", 1), "kings_i": (11, "1 Reis", 1), "1k": (11, "1 Reis", 1), "1ki": (11, "1 Reis", 1),
+    "2_kings": (12, "2 Reis", 1), "2kings": (12, "2 Reis", 1), "kings_ii": (12, "2 Reis", 1), "2k": (12, "2 Reis", 1), "2ki": (12, "2 Reis", 1),
+    "1_chronicles": (13, "1 Crônicas", 1), "1chronicles": (13, "1 Crônicas", 1), "chronicles_i": (13, "1 Crônicas", 1), "1ch": (13, "1 Crônicas", 1),
+    "2_chronicles": (14, "2 Crônicas", 1), "2chronicles": (14, "2 Crônicas", 1), "chronicles_ii": (14, "2 Crônicas", 1), "2ch": (14, "2 Crônicas", 1),
+    "ezra": (15, "Esdras", 1), "ezr": (15, "Esdras", 1),
+    "nehemiah": (16, "Neemias", 1), "neh": (16, "Neemias", 1), "ne": (16, "Neemias", 1),
+    "esther": (17, "Ester", 1), "esth": (17, "Ester", 1), "es": (17, "Ester", 1), "est": (17, "Ester", 1),
     # Poéticos
-    "job": (18, "Jó", 1),
-    "psalms": (19, "Salmos", 1),
-    "psalm": (19, "Salmos", 1),
-    "ps": (19, "Salmos", 1),
-    "proverbs": (20, "Provérbios", 1),
-    "prov": (20, "Provérbios", 1),
-    "ecclesiastes": (21, "Eclesiastes", 1),
-    "qoheleth": (21, "Eclesiastes", 1),
-    "eccl": (21, "Eclesiastes", 1),
-    "song_of_songs": (22, "Cânticos", 1),
-    "song_of_solomon": (22, "Cânticos", 1),
-    "canticles": (22, "Cânticos", 1),
-    "song": (22, "Cânticos", 1),
+    "job": (18, "Jó", 1), "jb": (18, "Jó", 1),
+    "psalms": (19, "Salmos", 1), "psalm": (19, "Salmos", 1), "ps": (19, "Salmos", 1), "psa": (19, "Salmos", 1),
+    "proverbs": (20, "Provérbios", 1), "prov": (20, "Provérbios", 1), "pr": (20, "Provérbios", 1),
+    "ecclesiastes": (21, "Eclesiastes", 1), "qoheleth": (21, "Eclesiastes", 1), "eccl": (21, "Eclesiastes", 1), "ec": (21, "Eclesiastes", 1), "qoh": (21, "Eclesiastes", 1),
+    "song_of_songs": (22, "Cânticos", 1), "song_of_solomon": (22, "Cânticos", 1), "canticles": (22, "Cânticos", 1), "song": (22, "Cânticos", 1), "ct": (22, "Cânticos", 1), "ca": (22, "Cânticos", 1),
     # Profetas Maiores
-    "isaiah": (23, "Isaías", 1),
-    "isa": (23, "Isaías", 1),
-    "jeremiah": (24, "Jeremias", 1),
-    "jer": (24, "Jeremias", 1),
-    "lamentations": (25, "Lamentações", 1),
-    "lam": (25, "Lamentações", 1),
-    "ezekiel": (26, "Ezequiel", 1),
-    "ezek": (26, "Ezequiel", 1),
-    "daniel": (27, "Daniel", 1),
-    "dan": (27, "Daniel", 1),
+    "isaiah": (23, "Isaías", 1), "isa": (23, "Isaías", 1), "is": (23, "Isaías", 1),
+    "jeremiah": (24, "Jeremias", 1), "jer": (24, "Jeremias", 1), "jr": (24, "Jeremias", 1), "je": (24, "Jeremias", 1),
+    "lamentations": (25, "Lamentações", 1), "lam": (25, "Lamentações", 1), "la": (25, "Lamentações", 1),
+    "ezekiel": (26, "Ezequiel", 1), "ezek": (26, "Ezequiel", 1), "ez": (26, "Ezequiel", 1),
+    "daniel": (27, "Daniel", 1), "dan": (27, "Daniel", 1), "da": (27, "Daniel", 1), "dn": (27, "Daniel", 1),
     # Profetas Menores
-    "hosea": (28, "Oséias", 1),
-    "hos": (28, "Oséias", 1),
-    "joel": (29, "Joel", 1),
-    "amos": (30, "Amós", 1),
-    "obadiah": (31, "Obadias", 1),
-    "obad": (31, "Obadias", 1),
-    "jonah": (32, "Jonas", 1),
-    "micah": (33, "Miquéias", 1),
-    "mic": (33, "Miquéias", 1),
-    "nahum": (34, "Naum", 1),
-    "nah": (34, "Naum", 1),
-    "habakkuk": (35, "Habacuque", 1),
-    "hab": (35, "Habacuque", 1),
-    "zephaniah": (36, "Sofonias", 1),
-    "zeph": (36, "Sofonias", 1),
-    "haggai": (37, "Ageu", 1),
-    "hag": (37, "Ageu", 1),
-    "zechariah": (38, "Zacarias", 1),
-    "zech": (38, "Zacarias", 1),
-    "malachi": (39, "Malaquias", 1),
-    "mal": (39, "Malaquias", 1),
-    # Deuterocanônicos / Apócrifos presentes na Peshitta (>= 100)
-    "tobit": (101, "Tobias (Peshitta)", 0),
-    "judith": (102, "Judite (Peshitta)", 0),
-    "wisdom": (103, "Sabedoria (Peshitta)", 0),
-    "wisdom_of_solomon": (103, "Sabedoria (Peshitta)", 0),
-    "sirach": (104, "Eclesiástico / Sirácida (Peshitta)", 0),
-    "ben_sira": (104, "Eclesiástico / Sirácida (Peshitta)", 0),
-    "ecclesiasticus": (104, "Eclesiástico / Sirácida (Peshitta)", 0),
-    "baruch": (105, "Baruque (Peshitta)", 0),
-    "1_baruch": (105, "1 Baruque (Peshitta)", 0),
+    "hosea": (28, "Oséias", 1), "hos": (28, "Oséias", 1), "ho": (28, "Oséias", 1),
+    "joel": (29, "Joel", 1), "jl": (29, "Joel", 1), "joe": (29, "Joel", 1),
+    "amos": (30, "Amós", 1), "am": (30, "Amós", 1),
+    "obadiah": (31, "Obadias", 1), "obad": (31, "Obadias", 1), "ob": (31, "Obadias", 1),
+    "jonah": (32, "Jonas", 1), "jon": (32, "Jonas", 1), "jn": (32, "Jonas", 1),
+    "micah": (33, "Miquéias", 1), "mic": (33, "Miquéias", 1), "mi": (33, "Miquéias", 1),
+    "nahum": (34, "Naum", 1), "nah": (34, "Naum", 1), "na": (34, "Naum", 1),
+    "habakkuk": (35, "Habacuque", 1), "hab": (35, "Habacuque", 1), "hb": (35, "Habacuque", 1),
+    "zephaniah": (36, "Sofonias", 1), "zeph": (36, "Sofonias", 1), "zp": (36, "Sofonias", 1), "zep": (36, "Sofonias", 1),
+    "haggai": (37, "Ageu", 1), "hag": (37, "Ageu", 1), "hg": (37, "Ageu", 1),
+    "zechariah": (38, "Zacarias", 1), "zech": (38, "Zacarias", 1), "zc": (38, "Zacarias", 1), "zec": (38, "Zacarias", 1),
+    "malachi": (39, "Malaquias", 1), "mal": (39, "Malaquias", 1), "ml": (39, "Malaquias", 1),
+    # Deuterocanónicos / Apócrifos presentes na Peshitta (>= 100)
+    "tobit": (101, "Tobias (Peshitta)", 0), "tob": (101, "Tobias (Peshitta)", 0),
+    "judith": (102, "Judite (Peshitta)", 0), "jdt": (102, "Judite (Peshitta)", 0),
+    "wisdom": (103, "Sabedoria (Peshitta)", 0), "wisdom_of_solomon": (103, "Sabedoria (Peshitta)", 0), "wis": (103, "Sabedoria (Peshitta)", 0),
+    "sirach": (104, "Eclesiástico / Sirácida (Peshitta)", 0), "ben_sira": (104, "Eclesiástico / Sirácida (Peshitta)", 0), "ecclesiasticus": (104, "Eclesiástico / Sirácida (Peshitta)", 0), "sir": (104, "Eclesiástico / Sirácida (Peshitta)", 0),
+    "baruch": (105, "Baruque (Peshitta)", 0), "1_baruch": (105, "1 Baruque (Peshitta)", 0), "bar": (105, "Baruque (Peshitta)", 0),
     "2_baruch": (106, "2 Baruque / Apocalipse Siríaco (Peshitta)", 0),
-    "epistle_of_jeremiah": (107, "Carta de Jeremias (Peshitta)", 0),
-    "letter_of_jeremiah": (107, "Carta de Jeremias (Peshitta)", 0),
-    "bel_and_the_dragon": (108, "Bel e o Dragão (Peshitta)", 0),
-    "susanna": (109, "Susana (Peshitta)", 0),
-    "1_maccabees": (110, "1 Macabeus (Peshitta)", 0),
-    "2_maccabees": (111, "2 Macabeus (Peshitta)", 0),
-    "3_maccabees": (112, "3 Macabeus (Peshitta)", 0),
-    "4_maccabees": (113, "4 Macabeus (Peshitta)", 0),
-    "4_ezra": (114, "4 Esdras (Peshitta)", 0),
-    "2_esdras": (114, "4 Esdras (Peshitta)", 0),
+    "epistle_of_jeremiah": (107, "Carta de Jeremias (Peshitta)", 0), "letter_of_jeremiah": (107, "Carta de Jeremias (Peshitta)", 0),
+    "bel_and_the_dragon": (108, "Bel e o Dragão (Peshitta)", 0), "bel": (108, "Bel e o Dragão (Peshitta)", 0),
+    "susanna": (109, "Susana (Peshitta)", 0), "sus": (109, "Susana (Peshitta)", 0),
+    "1_maccabees": (110, "1 Macabeus (Peshitta)", 0), "1maccabees": (110, "1 Macabeus (Peshitta)", 0), "1ma": (110, "1 Macabeus (Peshitta)", 0),
+    "2_maccabees": (111, "2 Macabeus (Peshitta)", 0), "2maccabees": (111, "2 Macabeus (Peshitta)", 0), "2ma": (111, "2 Macabeus (Peshitta)", 0),
+    "3_maccabees": (112, "3 Macabeus (Peshitta)", 0), "3maccabees": (112, "3 Macabeus (Peshitta)", 0), "3ma": (112, "3 Macabeus (Peshitta)", 0),
+    "4_maccabees": (113, "4 Macabeus (Peshitta)", 0), "4maccabees": (113, "4 Macabeus (Peshitta)", 0), "4ma": (113, "4 Macabeus (Peshitta)", 0),
+    "4_ezra": (114, "4 Esdras (Peshitta)", 0), "2_esdras": (114, "4 Esdras (Peshitta)", 0),
     "odes": (115, "Odes (Peshitta)", 0),
     "psalms_of_solomon": (116, "Salmos de Salomão (Peshitta)", 0),
     "prayer_of_manasseh": (117, "Oração de Manassés (Peshitta)", 0),
@@ -147,7 +98,6 @@ def resolve_peshitta_book(raw_name: str, fallback_seq: int) -> tuple[int, str, i
     key = normalize_book_key(raw_name)
     if key in PESHITTA_BOOKS:
         return PESHITTA_BOOKS[key]
-    # Tenta remover sufixos numéricos ou variantes de espaço
     compact = key.replace("_", "")
     if compact in PESHITTA_BOOKS:
         return PESHITTA_BOOKS[compact]
@@ -165,12 +115,10 @@ def unescape_tf_value(val: str) -> str:
 
 
 def find_latest_tf_dir(repo_dir: Path) -> Path:
-    """Localiza a pasta `tf/<versão>` mais recente contendo `otype.tf` e `oslots.tf`."""
     candidates = []
     for otype_path in repo_dir.rglob("otype.tf"):
         parent = otype_path.parent
         if (parent / "oslots.tf").exists():
-            # Prioriza versões mais recentes (ex.: 0.2 > 0.1)
             ver_parts = [int(x) for x in re.findall(r"\d+", parent.name)]
             candidates.append((ver_parts, str(parent), parent))
     if not candidates:
@@ -180,15 +128,12 @@ def find_latest_tf_dir(repo_dir: Path) -> Path:
 
 
 def inspect_tf_header(tf_path: Path) -> tuple[str, dict[str, str]]:
-    """Lê apenas o cabeçalho do arquivo `.tf`, retornando (kind, meta_dict)."""
     kind = ""
     meta = {}
     with tf_path.open("r", encoding="utf-8-sig", errors="replace") as fh:
         for line in fh:
             s = line.strip()
-            if not s:
-                break
-            if not s.startswith("@"):
+            if not s or not s.startswith("@"):
                 break
             if s in ("@node", "@edge", "@config"):
                 kind = s[1:]
@@ -199,7 +144,6 @@ def inspect_tf_header(tf_path: Path) -> tuple[str, dict[str, str]]:
 
 
 def read_tf_node_feature(tf_path: Path) -> dict[int, str]:
-    """Lê um arquivo `@node` do Text-Fabric suportando IDs explícitos, implícitos e intervalos `a-b`."""
     data = {}
     in_header = True
     cur_node = 0
@@ -250,7 +194,6 @@ def expand_slot_spec(spec: str) -> list[int]:
 
 
 def read_tf_oslots(oslots_path: Path, max_slot: int) -> dict[int, list[int]]:
-    """Lê `oslots.tf` (`@edge`) retornando {node_id: [slot_ids]}."""
     out = {}
     in_header = True
     cur_node = max_slot
@@ -361,7 +304,6 @@ def build_database(repo_dir: Path, output_db: Path) -> None:
     tf_dir = find_latest_tf_dir(repo_dir)
     print(f"[ETCBC/peshitta] Pasta Text-Fabric selecionada: {tf_dir.relative_to(repo_dir)}")
 
-    # Descobre apenas arquivos `.tf` reais com cabeçalho `@node`, ignorando `__*`
     node_features: dict[str, Path] = {}
     for tf_file in sorted(tf_dir.glob("*.tf")):
         stem = tf_file.stem
@@ -371,10 +313,10 @@ def build_database(repo_dir: Path, output_db: Path) -> None:
         if kind == "node":
             node_features[stem] = tf_file
 
-    print(f"[ETCBC/peshitta] Features @node detectadas ({len(node_features)}): {sorted(node_features.keys())}")
+    print(f"[ETCBC/peshitta] Features @node detetadas ({len(node_features)}): {sorted(node_features.keys())}")
 
     if "otype" not in node_features:
-        raise RuntimeError("Arquivo otype.tf não encontrado ou sem cabeçalho @node.")
+        raise RuntimeError("Ficheiro otype.tf não encontrado ou sem cabeçalho @node.")
 
     otype = read_tf_node_feature(node_features["otype"])
     word_slots = [n for n, t in otype.items() if t == "word"]
@@ -384,8 +326,8 @@ def build_database(repo_dir: Path, output_db: Path) -> None:
 
     oslots = read_tf_oslots(tf_dir / "oslots.tf", max_slot)
 
-    # Seleciona dinamicamente as melhores features disponíveis no repositório
-    f_book = pick_first_feature(node_features, ["book", "book_etcbc", "book_en"])
+    # Prioriza `book@en` (nomes completos em inglês) antes de `book` (abreviaturas)
+    f_book = pick_first_feature(node_features, ["book@en", "book", "book_etcbc", "book_en"])
     f_chapter = pick_first_feature(node_features, ["chapter"])
     f_verse = pick_first_feature(node_features, ["verse"])
     f_syr = pick_first_feature(node_features, ["word", "word_syr", "g_word_utf8", "word_utf8"])
@@ -395,10 +337,12 @@ def build_database(repo_dir: Path, output_db: Path) -> None:
     f_root = pick_first_feature(node_features, ["root", "root_etcbc"])
     f_pos = pick_first_feature(node_features, ["sp", "pos", "pdp"])
     f_gloss = pick_first_feature(node_features, ["gloss", "gloss_en"])
+    f_witness = pick_first_feature(node_features, ["witness"])
 
     print(
         f"[ETCBC/peshitta] Mapeamento -> book={f_book}, chapter={f_chapter}, verse={f_verse}, "
-        f"syr={f_syr}, etcbc={f_etcbc}, trailer={f_trailer}, lemma={f_lemma}, root={f_root}, pos={f_pos}, gloss={f_gloss}"
+        f"syr={f_syr}, etcbc={f_etcbc}, trailer={f_trailer}, witness={f_witness}, "
+        f"lemma={f_lemma}, root={f_root}, pos={f_pos}, gloss={f_gloss}"
     )
 
     book_feat = read_tf_node_feature(node_features[f_book]) if f_book else {}
@@ -411,34 +355,46 @@ def build_database(repo_dir: Path, output_db: Path) -> None:
     root_feat = read_tf_node_feature(node_features[f_root]) if f_root else {}
     pos_feat = read_tf_node_feature(node_features[f_pos]) if f_pos else {}
     gloss_feat = read_tf_node_feature(node_features[f_gloss]) if f_gloss else {}
+    witness_feat = read_tf_node_feature(node_features[f_witness]) if f_witness else {}
 
-    # Carrega features morfológicas adicionais se existirem (gn, nu, ps, st, vt, vs, etc.)
     morph_names = [n for n in ("vs", "vt", "ps", "nu", "gn", "st", "prs", "pfm", "vbs", "vbe", "nme", "uvf") if n in node_features]
     morph_feats = {name: read_tf_node_feature(node_features[name]) for name in morph_names}
 
-    # Mapeia cada slot (palavra) para (book_name, chapter, verse)
     slot_book: dict[int, str] = {}
     slot_chap: dict[int, int] = {}
     slot_verse: dict[int, int] = {}
+    slot_witness: dict[int, str] = {}
 
     for node_id, ntype in otype.items():
         if ntype == "book":
             bname = book_feat.get(node_id, "").strip()
-            if bname and node_id in oslots:
+            wit = witness_feat.get(node_id, "").strip()
+            if node_id in oslots:
                 for s in oslots[node_id]:
-                    slot_book[s] = bname
+                    if bname:
+                        slot_book[s] = bname
+                    if wit:
+                        slot_witness[s] = wit
         elif ntype == "chapter":
             c_raw = chap_feat.get(node_id, "").strip()
-            if c_raw.isdigit() and node_id in oslots:
-                c_num = int(c_raw)
+            wit = witness_feat.get(node_id, "").strip()
+            if node_id in oslots:
+                c_num = int(c_raw) if c_raw.isdigit() else 0
                 for s in oslots[node_id]:
-                    slot_chap[s] = c_num
+                    if c_num > 0:
+                        slot_chap[s] = c_num
+                    if wit and s not in slot_witness:
+                        slot_witness[s] = wit
         elif ntype == "verse":
             v_raw = verse_feat.get(node_id, "").strip()
-            if v_raw.isdigit() and node_id in oslots:
-                v_num = int(v_raw)
+            wit = witness_feat.get(node_id, "").strip()
+            if node_id in oslots:
+                v_num = int(v_raw) if v_raw.isdigit() else 0
                 for s in oslots[node_id]:
-                    slot_verse[s] = v_num
+                    if v_num > 0:
+                        slot_verse[s] = v_num
+                    if wit and s not in slot_witness:
+                        slot_witness[s] = wit
 
     if output_db.exists():
         output_db.unlink()
@@ -448,8 +404,8 @@ def build_database(repo_dir: Path, output_db: Path) -> None:
     init_sqlite_schema(conn)
     cur = conn.cursor()
 
-    books_info = {}  # book_num -> dict
-    verses_agg = {}  # (book_num, ch, v) -> {syr: [], etcbc: [], count: 0}
+    books_info = {}
+    verses_agg = {}
     unknown_book_seq = 0
     book_name_to_num = {}
 
@@ -509,9 +465,13 @@ def build_database(repo_dir: Path, output_db: Path) -> None:
         root = root_feat.get(slot, "").strip()
         pos = pos_feat.get(slot, "").strip()
         gloss_en = gloss_feat.get(slot, "").strip()
+        wit = witness_feat.get(slot, "").strip() or slot_witness.get(slot, "")
 
         morph_parts = []
         extra_dict = {}
+        if wit:
+            extra_dict["witness"] = wit
+            morph_parts.append(f"witness={wit}")
         for mname, mdict in morph_feats.items():
             mval = mdict.get(slot, "").strip()
             if mval and mval not in ("NA", "unknown", "none"):
@@ -642,7 +602,7 @@ def build_database(repo_dir: Path, output_db: Path) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Compila ETCBC/peshitta (Text-Fabric) em SQLite isolado.")
     parser.add_argument("--repo-dir", required=True, help="Caminho do clone local de ETCBC/peshitta")
-    parser.add_argument("--output", required=True, help="Caminho de saída do arquivo etcbc_peshitta.db")
+    parser.add_argument("--output", required=True, help="Caminho de saída do ficheiro etcbc_peshitta.db")
     args = parser.parse_args()
     build_database(Path(args.repo_dir).resolve(), Path(args.output).resolve())
 
