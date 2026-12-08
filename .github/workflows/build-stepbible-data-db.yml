@@ -21,54 +21,79 @@ jobs:
         run: |
           git clone --depth 1 https://github.com/STEPBible/STEPBible-Data.git /tmp/stepbible-data
 
-      - name: Compilar stepbible_data.db (100% isolado)
+      - name: Compilar stepbible_data.db (100% isolado — v3)
         run: |
           mkdir -p dist_db
           python scripts/build_stepbible_data.py \
             --repo-dir /tmp/stepbible-data \
             --output dist_db/stepbible_data.db
 
-      - name: Validar integridade SQLite do banco gerado
+      - name: Validar integridade SQLite e cenários críticos (2Tm 1:1, Jo 5:4, Ez 1:1, Mt 1:16)
         run: |
           python - << 'EOF'
           import sqlite3, sys
           conn = sqlite3.connect("dist_db/stepbible_data.db")
           cur = conn.cursor()
-          meta = dict(cur.execute("SELECT key, value FROM source_meta").fetchall())
+
           ot_toks = cur.execute("SELECT COUNT(*) FROM step_tokens WHERE testament='OT'").fetchone()[0]
+          ot_vars = cur.execute("SELECT COUNT(*) FROM step_tokens WHERE testament='OT' AND has_variant=1").fetchone()[0]
           nt_toks = cur.execute("SELECT COUNT(*) FROM step_tokens WHERE testament='NT'").fetchone()[0]
           nt_vars = cur.execute("SELECT COUNT(*) FROM step_tokens WHERE testament='NT' AND has_variant=1").fetchone()[0]
           lex_cnt = cur.execute("SELECT COUNT(*) FROM step_lexicon").fetchone()[0]
           pn_cnt = cur.execute("SELECT COUNT(*) FROM step_proper_names").fetchone()[0]
           pn_refs = cur.execute("SELECT COUNT(*) FROM step_proper_name_refs").fetchone()[0]
 
-          sample_gn = cur.execute(
-              "SELECT surface, translit, gloss_en, dstrong, base_strong, grammar FROM step_tokens WHERE book=1 AND chapter=1 AND verse=1 ORDER BY pos_idx LIMIT 3"
+          ez1 = cur.execute(
+              "SELECT surface, gloss_en, dstrong, edition_tag, has_variant FROM step_tokens WHERE book=26 AND chapter=1 AND verse=1 ORDER BY pos_idx LIMIT 4"
           ).fetchall()
-          sample_mt = cur.execute(
-              "SELECT surface, translit, gloss_en, dstrong, grammar, editions, has_variant FROM step_tokens WHERE book=40 AND chapter=1 AND verse=1 ORDER BY pos_idx LIMIT 3"
+          ez1_vars = cur.execute(
+              "SELECT COUNT(*) FROM step_tokens WHERE book=26 AND chapter=1 AND verse=1 AND has_variant=1"
+          ).fetchone()[0]
+
+          tim1 = cur.execute(
+              "SELECT surface, translit, gloss_en, dstrong, grammar, lemma, edition_tag, editions, has_variant FROM step_tokens WHERE book=55 AND chapter=1 AND verse=1 ORDER BY pos_idx LIMIT 4"
           ).fetchall()
-          sample_lex = cur.execute(
-              "SELECT estrong, base_strong, lemma, gloss_en FROM step_lexicon WHERE base_strong='H430' LIMIT 4"
-          ).fetchall()
-          sample_pn = cur.execute(
-              """SELECT p.unique_name, p.display_name, p.entity_kind, p.brief_desc
+
+          jhn54_vars = cur.execute(
+              "SELECT COUNT(*), MIN(edition_tag), MIN(editions) FROM step_tokens WHERE book=43 AND chapter=5 AND verse=4 AND has_variant=1"
+          ).fetchone()
+
+          pn_tim1 = cur.execute(
+              """SELECT p.unique_name, p.display_name, p.entity_kind
                  FROM step_proper_name_refs r
                  JOIN step_proper_names p ON p.id = r.entity_id
-                 WHERE r.book=40 AND r.chapter=1 AND r.verse=16 LIMIT 4"""
+                 WHERE r.book=55 AND r.chapter=1 AND r.verse=1"""
           ).fetchall()
 
-          print("META:", {k: v for k, v in meta.items() if k != "files_manifest_json"})
-          print(f"VALIDAÇÃO -> OT={ot_toks}, NT={nt_toks} (variantes={nt_vars}), Lexicon={lex_cnt}, TIPNR={pn_cnt} nomes / {pn_refs} refs")
-          print("AMOSTRA Gn 1:1 (TAHOT):", sample_gn)
-          print("AMOSTRA Mt 1:1 (TAGNT):", sample_mt)
-          print("AMOSTRA Strong Estendido H430 (TBESH):", sample_lex)
-          print("AMOSTRA Homônimos Mt 1:16 (TIPNR):", sample_pn)
+          pn_mt16 = cur.execute(
+              """SELECT p.unique_name, p.display_name, p.entity_kind
+                 FROM step_proper_name_refs r
+                 JOIN step_proper_names p ON p.id = r.entity_id
+                 WHERE r.book=40 AND r.chapter=1 AND r.verse=16"""
+          ).fetchall()
 
-          if ot_toks < 100000 or nt_toks < 100000 or lex_cnt < 10000:
-              sys.stderr.write("ERRO: Contagem inesperadamente baixa no banco STEPBible.\n")
-              sys.exit(1)
+          print(f"TOTAIS -> OT={ot_toks} (var={ot_vars}), NT={nt_toks} (var={nt_vars}), Lexicon={lex_cnt}, TIPNR={pn_cnt} nomes / {pn_refs} refs")
+          print(f"AMOSTRA Ez 1:1 (var={ez1_vars}):", ez1)
+          print("AMOSTRA 2Tm 1:1:", tim1)
+          print("AMOSTRA Jo 5:4 (variantes):", jhn54_vars)
+          print("TIPNR 2Tm 1:1:", pn_tim1)
+          print("TIPNR Mt 1:16:", pn_mt16)
+
+          errors = []
+          if ot_toks < 100000 or nt_toks < 100000 or lex_cnt < 20000:
+              errors.append("Contagem mínima de tokens ou léxico abaixo do esperado.")
+          if not tim1 or "=NA" in str(tim1[0][0]) or "TR" in str(tim1[0][0]):
+              errors.append(f"Colunas deslocadas em 2Tm 1:1: {tim1[:1]}")
+          if ez1_vars > 5:
+              errors.append(f"Falsas variantes excessivas em Ez 1:1: {ez1_vars}")
+          if not jhn54_vars or jhn54_vars[0] == 0:
+              errors.append(f"Variantes de Jo 5:4 não detetadas: {jhn54_vars}")
+
           conn.close()
+          if errors:
+              for e in errors:
+                  sys.stderr.write(f"ERRO VALIDAÇÃO: {e}\n")
+              sys.exit(1)
           EOF
 
       - name: Publicar stepbible_data.db nos Artifacts
