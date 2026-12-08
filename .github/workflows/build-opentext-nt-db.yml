@@ -53,6 +53,12 @@ jobs:
           mt11 = cur.execute(
               "SELECT text_greek, clauses_count, token_count FROM opentext_verses WHERE book=40 AND chapter=1 AND verse=1"
           ).fetchall()
+          mt11_cl = cur.execute(
+              "SELECT clause_id, clause_type, level, components_json FROM opentext_clauses WHERE book=40 AND chapter=1 AND verse=1 LIMIT 3"
+          ).fetchall()
+          mt11_tok = cur.execute(
+              "SELECT surface, lemma, pos, morph, clause_func, group_func FROM opentext_tokens WHERE book=40 AND chapter=1 AND verse=1 LIMIT 5"
+          ).fetchall()
           jo11 = cur.execute(
               "SELECT text_greek, clauses_count, token_count FROM opentext_verses WHERE book=43 AND chapter=1 AND verse=1"
           ).fetchall()
@@ -60,10 +66,14 @@ jobs:
           print("META:", meta)
           print(f"TOTAIS -> Livros={books_cnt}, Versículos={verses_cnt}, Orações={clauses_cnt}, Tokens={tokens_cnt}")
           print("AMOSTRA Mt 1:1:", mt11)
+          print("AMOSTRA Mt 1:1 Orações:", mt11_cl)
+          print("AMOSTRA Mt 1:1 Tokens:", mt11_tok)
           print("AMOSTRA Jo 1:1:", jo11)
 
-          if books_cnt < 1 or verses_cnt < 100 or tokens_cnt < 1000:
-              sys.stderr.write("ERRO: Contagem inesperadamente baixa no banco OpenText.org.\n")
+          if books_cnt != 27 or verses_cnt < 7000 or verses_cnt > 8500 or clauses_cnt < 10000 or tokens_cnt < 130000:
+              sys.stderr.write(
+                  f"ERRO: Contagens fora do esperado (Livros={books_cnt}, Versículos={verses_cnt}, Orações={clauses_cnt}, Tokens={tokens_cnt}).\n"
+              )
               sys.exit(1)
           conn.close()
           EOF
