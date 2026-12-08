@@ -1,15 +1,15 @@
 /**
- * Motor de Tradução em Lote (EN -> PT-BR) para o banco `macula_bible.db` dentro do próprio app (v3).
+ * Motor de Tradução em Lote (EN -> PT-BR) para a base Clear-Bible (`macula_bible.db`)
+ * e para a Septuaginta CenterBLC (`centerblc_lxx.db`) dentro do próprio app (v4).
  * - Usa a chave gratuita do Gemini já configurada em Configurações -> IA, com cascata automática
  *   de fallback entre os modelos gratuitos (`resolveGeminiRoute` + `callGeminiGenerateContent`).
  * - Lotes calibrados para resposta JSON 100% confiável sem truncamento:
  *   • Falantes (66 livros): até 80 nomes/descrições por requisição.
- *   • Glosas do Interlinear e Árvore Sintática: até 80 glosas por requisição.
+ *   • Glosas do Interlinear, Árvore Sintática e Septuaginta LXX: até 80 glosas por requisição.
  *   • Notas das Condicionais do NT: até 25 notas por requisição.
- * - Recuperação automática de JSON parcialmente truncado + 1 re-tentativa automática para
- *   itens eventualmente omitidos pela IA no lote.
- * - Calcula totais reais (traduzidos / total / pendentes) para Falantes (66 livros), Notas (NT),
- *   Glosas do capítulo atual e Glosas totais de toda a Bíblia (AT + NT).
+ * - Sanitiza automaticamente saídas de glosas (sem pontos/colchetes grudados como `no.[dia]` ou `no[o]`).
+ * - Suporta `forceRetranslate: true` para sobrescrever entradas ruins já salvas no cache de um capítulo.
+ * - Calcula totais reais (`traduzidos / total / pendentes`) separadamente para Clear-Bible e CenterBLC/LXX.
  */
 
 import { nativeBridge } from '../bridge/native-bridge.js';
@@ -21,8 +21,15 @@ import {
   clearMaculaCache
 } from '../formats/macula-service.js';
 import {
+  getInstalledExternalDb,
+  queryExternalDbByPath,
+  clearExternalDbsCache
+} from '../formats/external-dbs-service.js';
+import {
   parseRawSpeakerPayload,
-  isSpeakerStaticallyTranslatedPt
+  isSpeakerStaticallyTranslatedPt,
+  isGlossCuratedPt,
+  sanitizeCachedGlossPt
 } from '../formats/macula-pt-labels.js';
 import {
   initMaculaPtCache,
@@ -39,6 +46,9 @@ const INTER_BATCH_DELAY_MS = 1000;
 
 let cachedTotalBibleGlosses = null;
 let cachedTotalBibleGlossesDbPath = '';
+
+let cachedTotalLxxGlosses = null;
+let cachedTotalLxxGlossesDbPath = '';
 
 function sleepAbortable(ms, signal) {
   return new Promise((resolve, reject) => {
@@ -102,7 +112,6 @@ function extractJsonObjectFromText(rawText) {
     }
   }
 
-  // Recuperação tolerante a JSON truncado: captura todos os pares "N": "valor" completos
   const recovered = {};
   const pairRegex = /"(\d+)"\s*:\s*"((?:\\.|[^"\\])*)"/g;
   let match;
@@ -141,14 +150,15 @@ function buildSystemInstructionForBucket(bucket) {
 
   if (bucket === 'gloss') {
     return [
-      'Você é um tradutor especializado em interlineares bíblicos (Hebraico/Grego com glosas em inglês -> Português do Brasil).',
-      'Sua tarefa é traduzir em LOTE glosas curtas de palavras/morfemas para exibição em chips interlineares e árvores sintáticas.',
+      'Você é um tradutor especializado em interlineares bíblicos (Hebraico, Grego NT e Septuaginta LXX com glosas em inglês -> Português do Brasil).',
+      'Sua tarefa é traduzir em LOTE glosas curtas para exibição em chips interlineares e árvores sintáticas.',
       '',
       'Regras estritas:',
       '- Mantenha a tradução MUITO concisa (1 a 4 palavras), fiel ao sentido interlinear bíblico.',
-      '- Pontos usados em glosas hebraicas indicam palavras unidas: ex. "the.tent" -> "a tenda"; "of.Sinai" -> "do Sinai"; "the.wilderness" -> "o deserto"; "he.spoke" -> "ele falou"; "on.[day]" -> "no [dia]"; "of.meeting" -> "da congregação"; "their.going" -> "sua saída".',
-      '- Preserve parênteses quando indicarem elementos implícitos ou gramaticais: ex. "(the)" -> "(o/a)"; "(cmp)" -> "(prep.)"; "to kindle anew" -> "reavivar"; "We give thanks" -> "damos graças"; "laying on" -> "imposição".',
-      '- Use grafia bíblica brasileira para nomes próprios ("Yahweh" -> "YHWH", "Moses" -> "Moisés", "Isaiah" -> "Isaías", "Egypt" -> "Egito", "Jerusalem" -> "Jerusalém").',
+      '- Artigos definidos genéricos: "the" -> "o/a" e "(the)" -> "(o/a)" (NUNCA traduza "the" sozinho como "os").',
+      '- Glosas compostas separadas por ponto e vírgula (comuns na Septuaginta LXX): traduza cada sentido mantendo "; " limpo, ex.: "and; even" -> "e; também"; "happen; become" -> "acontecer; tornar-se"; "talk; speak" -> "falar; dizer"; "direct; enjoin" -> "ordenar; mandar"; "lord; master" -> "Senhor; mestre"; "to; toward" -> "para; até"; "all; every" -> "todo; cada".',
+      '- Pontos usados em glosas hebraicas indicam palavras unidas — NUNCA mantenha o ponto na tradução em português: ex. "the.tent" -> "a tenda"; "of.Sinai" -> "do Sinai"; "the.wilderness" -> "o deserto"; "he.spoke" -> "ele falou"; "on.[day]" -> "no [dia]" (NUNCA "no.[dia]"); "in.[the]" -> "no/na" (NUNCA "no[o]").',
+      '- Use grafia bíblica brasileira rigorosa para nomes próprios (SEM erros ortográficos): "Moses" -> "Moisés"; "Yahweh" -> "YHWH"; "Israel" -> "Israel"; "Aaron" -> "Arão"; "Isaiah" -> "Isaías"; "Egypt" -> "Egito"; "Jerusalem" -> "Jerusalém".',
       '- OBRIGATÓRIO: inclua TODAS as chaves numéricas recebidas sem pular nenhuma.',
       '- Responda APENAS com um objeto JSON válido (ex.: {"0":"...","1":"..."}), sem texto antes ou depois.'
     ].join('\n');
@@ -233,6 +243,7 @@ async function runBatchedTranslation({
   bucket,
   uniqueTerms,
   batchSize,
+  forceRetranslate = false,
   signal = null,
   onProgress = null
 }) {
@@ -250,7 +261,8 @@ async function runBatchedTranslation({
     const low = clean.toLowerCase();
     if (seen.has(low)) continue;
     seen.add(low);
-    if (hasCachedMaculaPt(bucket, clean)) continue;
+    if (bucket === 'gloss' && isGlossCuratedPt(clean)) continue;
+    if (!forceRetranslate && hasCachedMaculaPt(bucket, clean)) continue;
     pending.push(clean);
   }
 
@@ -270,6 +282,12 @@ async function runBatchedTranslation({
   let translatedCount = 0;
   let requestsUsed = 0;
   let lastModelId = '';
+
+  const normalizeTranslatedValue = (src, rawVal) => {
+    const trimmed = String(rawVal || '').trim();
+    if (!trimmed) return '';
+    return bucket === 'gloss' ? sanitizeCachedGlossPt(trimmed, src) : trimmed;
+  };
 
   for (let b = 0; b < totalBatches; b++) {
     if (signal && signal.aborted) {
@@ -304,9 +322,9 @@ async function runBatchedTranslation({
     const pairs = [];
     const missed = [];
     for (let i = 0; i < slice.length; i++) {
-      const translated = res.map[String(i)];
-      if (typeof translated === 'string' && translated.trim()) {
-        pairs.push({ src: slice[i], pt: translated.trim() });
+      const translated = normalizeTranslatedValue(slice[i], res.map[String(i)]);
+      if (translated) {
+        pairs.push({ src: slice[i], pt: translated });
       } else {
         missed.push(slice[i]);
       }
@@ -331,9 +349,9 @@ async function runBatchedTranslation({
         lastModelId = retryRes.modelId || lastModelId;
         const retryPairs = [];
         for (let j = 0; j < missed.length; j++) {
-          const tr = retryRes.map[String(j)];
-          if (typeof tr === 'string' && tr.trim()) {
-            retryPairs.push({ src: missed[j], pt: tr.trim() });
+          const tr = normalizeTranslatedValue(missed[j], retryRes.map[String(j)]);
+          if (tr) {
+            retryPairs.push({ src: missed[j], pt: tr });
           }
         }
         if (retryPairs.length) {
@@ -352,6 +370,9 @@ async function runBatchedTranslation({
 
   if (translatedCount > 0) {
     clearMaculaCache();
+    if (bucket === 'gloss') {
+      clearExternalDbsCache();
+    }
   }
 
   return {
@@ -365,7 +386,7 @@ async function runBatchedTranslation({
 }
 
 // =============================================================================
-// ANALISADORES DE TOTAIS E PENDÊNCIAS NO BANCO `macula_bible.db`
+// ANALISADORES DE TOTAIS E PENDÊNCIAS — CLEAR-BIBLE (`macula_bible.db`)
 // =============================================================================
 
 async function analyzeSpeakersProgress() {
@@ -474,7 +495,7 @@ async function analyzeGlossesForScope({ book, chapter, verse = 0, edition = '' }
   const c = Number(chapter) || 0;
   const v = Number(verse) || 0;
   if (!b || !c) {
-    return { total: 0, translatedCount: 0, pending: [] };
+    return { total: 0, translatedCount: 0, allTerms: [], pending: [] };
   }
 
   const targetEd = edition || (b <= 39 ? 'WLC' : 'SBLGNT');
@@ -512,10 +533,11 @@ async function analyzeGlossesForScope({ book, chapter, verse = 0, edition = '' }
     }
   }
 
+  const allTerms = Array.from(uniqueMap.values());
   let translatedCount = 0;
   const pending = [];
-  for (const g of uniqueMap.values()) {
-    if (hasCachedMaculaPt('gloss', g)) {
+  for (const g of allTerms) {
+    if (isGlossCuratedPt(g) || hasCachedMaculaPt('gloss', g)) {
       translatedCount++;
     } else {
       pending.push(g);
@@ -523,16 +545,13 @@ async function analyzeGlossesForScope({ book, chapter, verse = 0, edition = '' }
   }
 
   return {
-    total: uniqueMap.size,
+    total: allTerms.length,
     translatedCount,
+    allTerms,
     pending
   };
 }
 
-/**
- * Conta quantas glosas únicas existem em toda a Bíblia (AT WLC + NT SBLGNT) no banco `macula_bible.db`.
- * Resultado mantido em cache de sessão para abertura instantânea do painel.
- */
 async function getTotalBibleGlossesCount() {
   const st = await getMaculaStatus();
   if (!st || !st.available || !st.path) return 0;
@@ -561,18 +580,138 @@ async function getTotalBibleGlossesCount() {
 }
 
 // =============================================================================
+// ANALISADORES DE TOTAIS E PENDÊNCIAS — SEPTUAGINTA (`centerblc_lxx.db`)
+// =============================================================================
+
+async function analyzeLxxGlossesForScope({ book, chapter, recension = '' }) {
+  await initMaculaPtCache();
+  const dbInfo = await getInstalledExternalDb('centerblc_lxx');
+  const b = Number(book) || 0;
+  const c = Number(chapter) || 0;
+  if (!dbInfo || !dbInfo.path || !b || !c) {
+    return { available: Boolean(dbInfo && dbInfo.path), total: 0, translatedCount: 0, allTerms: [], pending: [] };
+  }
+
+  const rec = String(recension || '').trim();
+  const sql = rec
+    ? "SELECT DISTINCT gloss_en FROM lxx_tokens WHERE book = ? AND recension = ? AND chapter = ? AND gloss_en IS NOT NULL AND TRIM(gloss_en) != ''"
+    : "SELECT DISTINCT gloss_en FROM lxx_tokens WHERE book = ? AND chapter = ? AND gloss_en IS NOT NULL AND TRIM(gloss_en) != ''";
+  const params = rec ? [b, rec, c] : [b, c];
+
+  const rows = await queryExternalDbByPath(dbInfo.path, sql, params);
+  const uniqueMap = new Map();
+  for (const r of rows) {
+    const g = String(r.gloss_en || '').replace(/\s+/g, ' ').trim();
+    if (g && g !== '-' && g !== '—') {
+      const low = g.toLowerCase();
+      if (!uniqueMap.has(low)) uniqueMap.set(low, g);
+    }
+  }
+
+  const allTerms = Array.from(uniqueMap.values());
+  let translatedCount = 0;
+  const pending = [];
+  for (const g of allTerms) {
+    if (isGlossCuratedPt(g) || hasCachedMaculaPt('gloss', g)) {
+      translatedCount++;
+    } else {
+      pending.push(g);
+    }
+  }
+
+  return {
+    available: true,
+    total: allTerms.length,
+    translatedCount,
+    allTerms,
+    pending
+  };
+}
+
+async function getTotalLxxGlossesCount() {
+  const dbInfo = await getInstalledExternalDb('centerblc_lxx');
+  if (!dbInfo || !dbInfo.path) return 0;
+
+  if (cachedTotalLxxGlosses !== null && cachedTotalLxxGlossesDbPath === dbInfo.path) {
+    return cachedTotalLxxGlosses;
+  }
+
+  try {
+    const rows = await queryExternalDbByPath(
+      dbInfo.path,
+      `SELECT COUNT(DISTINCT LOWER(TRIM(gloss_en))) AS cnt
+       FROM lxx_tokens
+       WHERE gloss_en IS NOT NULL
+         AND TRIM(gloss_en) != ''
+         AND TRIM(gloss_en) NOT IN ('-', '—')`,
+      []
+    );
+    const cnt = rows.length && rows[0] ? (Number(rows[0].cnt) || 0) : 0;
+    cachedTotalLxxGlosses = cnt;
+    cachedTotalLxxGlossesDbPath = dbInfo.path;
+    return cnt;
+  } catch (err) {
+    return 0;
+  }
+}
+
+export async function inspectPendingLxxTranslations({ book = 0, chapter = 0, recension = '' } = {}) {
+  await initMaculaPtCache();
+  const dbInfo = await getInstalledExternalDb('centerblc_lxx');
+  if (!dbInfo || !dbInfo.path) {
+    return {
+      available: false,
+      totalChapterGlossesCount: 0,
+      translatedChapterGlossesCount: 0,
+      pendingChapterGlossesCount: 0,
+      estChapterGlossRequests: 0,
+      totalLxxGlossesCount: 0
+    };
+  }
+
+  const [chInfo, totalLxxGlossesCount] = await Promise.all([
+    book > 0 && chapter > 0
+      ? analyzeLxxGlossesForScope({ book, chapter, recension })
+      : Promise.resolve({ available: true, total: 0, translatedCount: 0, allTerms: [], pending: [] }),
+    getTotalLxxGlossesCount()
+  ]);
+
+  return {
+    available: true,
+    totalChapterGlossesCount: chInfo.total,
+    translatedChapterGlossesCount: chInfo.translatedCount,
+    pendingChapterGlossesCount: chInfo.pending.length,
+    estChapterGlossRequests: chInfo.pending.length ? Math.ceil(chInfo.pending.length / MAX_GLOSSES_PER_REQUEST) : 0,
+    totalLxxGlossesCount
+  };
+}
+
+// =============================================================================
 // API PÚBLICA DO TRADUTOR EM LOTE
 // =============================================================================
 
-export async function inspectPendingMaculaTranslations({ book = 0, chapter = 0, edition = '' } = {}) {
+export async function inspectPendingMaculaTranslations({
+  book = 0,
+  chapter = 0,
+  edition = '',
+  recension = ''
+} = {}) {
   await initMaculaPtCache();
-  const [spkInfo, noteInfo, chGlossInfo, totalBibleGlossesCount] = await Promise.all([
+  const [spkInfo, noteInfo, chGlossInfo, totalBibleGlossesCount, lxxInfo] = await Promise.all([
     analyzeSpeakersProgress(),
     analyzeConditionalNotesProgress(),
     book > 0 && chapter > 0
       ? analyzeGlossesForScope({ book, chapter, edition })
-      : Promise.resolve({ total: 0, translatedCount: 0, pending: [] }),
-    getTotalBibleGlossesCount()
+      : Promise.resolve({ total: 0, translatedCount: 0, allTerms: [], pending: [] }),
+    getTotalBibleGlossesCount(),
+    inspectPendingLxxTranslations({ book, chapter, recension }).catch(() => ({
+      available: false,
+      totalChapterGlossesCount: 0,
+      translatedChapterGlossesCount: 0,
+      pendingChapterGlossesCount: 0,
+      estChapterGlossRequests: 0,
+      totalLxxGlossesCount: 0
+    }))
   ]);
 
   const stats = getMaculaPtCacheStats();
@@ -583,27 +722,29 @@ export async function inspectPendingMaculaTranslations({ book = 0, chapter = 0, 
 
   return {
     cacheStats: stats,
-    // Falantes (66 livros)
+    // Falantes (66 livros — Clear-Bible)
     totalSpeakersCount: spkInfo.total,
     translatedSpeakersCount: spkInfo.translatedCount,
     cachedSpeakersCount: spkInfo.cachedCount,
     staticSpeakersCount: spkInfo.staticCount,
     pendingSpeakersCount: spkInfo.pending.length,
     estSpeakerRequests: spkInfo.pending.length ? Math.ceil(spkInfo.pending.length / MAX_SPEAKERS_PER_REQUEST) : 0,
-    // Notas Condicionais (NT)
+    // Notas Condicionais (NT — Clear-Bible)
     totalNotesCount: noteInfo.total,
     translatedNotesCount: noteInfo.translatedCount,
     pendingNotesCount: noteInfo.pending.length,
     estNoteRequests: noteInfo.pending.length ? Math.ceil(noteInfo.pending.length / MAX_NOTES_PER_REQUEST) : 0,
-    // Glosas do capítulo atual
+    // Glosas do capítulo atual (Clear-Bible)
     totalChapterGlossesCount: chGlossInfo.total,
     translatedChapterGlossesCount: chGlossInfo.translatedCount,
     pendingChapterGlossesCount: chGlossInfo.pending.length,
     estChapterGlossRequests: chGlossInfo.pending.length ? Math.ceil(chGlossInfo.pending.length / MAX_GLOSSES_PER_REQUEST) : 0,
-    // Glosas da Bíblia inteira (AT + NT)
+    // Glosas da Bíblia inteira (AT + NT — Clear-Bible)
     totalBibleGlossesCount,
     translatedBibleGlossesCount,
-    pendingBibleGlossesCount
+    pendingBibleGlossesCount,
+    // Septuaginta CenterBLC (LXX) — métricas isoladas
+    lxx: lxxInfo
   };
 }
 
@@ -633,14 +774,35 @@ export async function translateMaculaChapterGlosses({
   book,
   chapter,
   edition = '',
+  forceRetranslate = false,
   signal = null,
   onProgress = null
 } = {}) {
   const chInfo = await analyzeGlossesForScope({ book, chapter, verse: 0, edition });
   return runBatchedTranslation({
     bucket: 'gloss',
-    uniqueTerms: chInfo.pending,
+    uniqueTerms: forceRetranslate ? chInfo.allTerms : chInfo.pending,
     batchSize: MAX_GLOSSES_PER_REQUEST,
+    forceRetranslate,
+    signal,
+    onProgress
+  });
+}
+
+export async function translateLxxChapterGlosses({
+  book,
+  chapter,
+  recension = '',
+  forceRetranslate = false,
+  signal = null,
+  onProgress = null
+} = {}) {
+  const lxxChInfo = await analyzeLxxGlossesForScope({ book, chapter, recension });
+  return runBatchedTranslation({
+    bucket: 'gloss',
+    uniqueTerms: forceRetranslate ? lxxChInfo.allTerms : lxxChInfo.pending,
+    batchSize: MAX_GLOSSES_PER_REQUEST,
+    forceRetranslate,
     signal,
     onProgress
   });
@@ -651,14 +813,16 @@ export async function translateMaculaVerseGlosses({
   chapter,
   verse,
   edition = '',
+  forceRetranslate = false,
   signal = null,
   onProgress = null
 } = {}) {
   const vInfo = await analyzeGlossesForScope({ book, chapter, verse, edition });
   return runBatchedTranslation({
     bucket: 'gloss',
-    uniqueTerms: vInfo.pending,
+    uniqueTerms: forceRetranslate ? vInfo.allTerms : vInfo.pending,
     batchSize: MAX_GLOSSES_PER_REQUEST,
+    forceRetranslate,
     signal,
     onProgress
   });
