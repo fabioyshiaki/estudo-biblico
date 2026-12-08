@@ -1,11 +1,12 @@
 /**
- * Visualizador Dedicado para a base `bibcrit.db` (BibCrit — Colação Crítica).
+ * Visualizador Dedicado para a base `bibcrit.db` (BibCrit — Colação Crítica) (v2).
  * Fonte única e isolada: Jossifresben/BibCrit (Apache 2.0).
  *
  * Recursos exibidos:
  * - Cartões de colação crítica e comparação entre testemunhas manuscritas/textuais.
  * - Tradução PT-BR sob demanda por cartão (salva permanentemente em `longtext` no IndexedDB).
  * - Navegação direta para referências bíblicas associadas.
+ * - Mensagem limpa quando não há colação registrada para o versículo/capítulo atual.
  */
 
 import { formatReference } from '../core/canon.js';
@@ -225,7 +226,9 @@ export function createBibCritPanelController({
 
   function getHeaderSubtitle() {
     const bnd = state.bundle;
-    const cnt = bnd && Array.isArray(bnd.collations) ? bnd.collations.length : 0;
+    const cnt = bnd && bnd.matchScope !== 'none' && Array.isArray(bnd.collations)
+      ? bnd.collations.length
+      : 0;
     return `Jossifresben • BibCrit (Colação Crítica)${cnt ? ` • ${cnt} registro(s)` : ''}`;
   }
 
@@ -237,6 +240,7 @@ export function createBibCritPanelController({
     return Boolean(
       state.bundle &&
       state.bundle.available &&
+      state.bundle.matchScope !== 'none' &&
       Array.isArray(state.bundle.collations) &&
       state.bundle.collations.length > 0
     );
@@ -255,13 +259,34 @@ export function createBibCritPanelController({
     }
 
     const col = (state.dbInfo && state.dbInfo.accentColor) || '#c2410c';
+    const bannerHtml = `
+      <div class="mac-ext-banner" style="--src-col:${escapeHtml(col)};">
+        <div class="mac-ext-banner-head">
+          <span class="mac-ext-banner-title">${escapeHtml(bnd.displayName)} • ${escapeHtml(bnd.refPt)}</span>
+        </div>
+        <div class="mac-ext-banner-meta">
+          <strong>Autoria isolada:</strong> ${escapeHtml(bnd.author)} • <strong>Licença:</strong> ${escapeHtml(bnd.license)}
+        </div>
+      </div>
+    `;
+
+    if (bnd.matchScope === 'none' || !Array.isArray(bnd.collations) || !bnd.collations.length) {
+      return `
+        ${bannerHtml}
+        <section class="mac-card">
+          <div class="mac-card-title">Nenhuma colação crítica registrada para ${escapeHtml(bnd.refPt)}</div>
+          <div style="color:var(--text-muted);">
+            A base <strong>BibCrit</strong> (<code>bibcrit.db</code>) não possui registros de colação para ${escapeHtml(bnd.bookNamePt)} ${state.viewChapter}. Quando houver dados disponíveis, a etiqueta <strong>BibCrit</strong> aparecerá automaticamente ao lado do versículo.
+          </div>
+        </section>
+      `;
+    }
+
     const scopeNote = bnd.matchScope === 'chapter'
       ? `Sem registro exato no versículo ${state.viewVerse}; exibindo colações do capítulo ${state.viewChapter}:`
-      : (bnd.matchScope === 'catalog'
-          ? 'Sem registro específico nesta passagem; exibindo ferramentas e testemunhas catalogadas em bibcrit.db:'
-          : `Colações críticas registradas para ${escapeHtml(bnd.refPt)}:`);
+      : `Colações críticas registradas para ${escapeHtml(bnd.refPt)}:`;
 
-    const itemsHtml = (bnd.collations || []).map((item) => {
+    const itemsHtml = bnd.collations.map((item) => {
       const isBusy = state.trBusyId === item.id;
       const showingPt = Boolean(item.isTranslatedPt && item.summaryDisplayMode !== 'orig');
       const witHtml = Array.isArray(item.witnesses) && item.witnesses.length
@@ -314,14 +339,7 @@ export function createBibCritPanelController({
     }).join('');
 
     return `
-      <div class="mac-ext-banner" style="--src-col:${escapeHtml(col)};">
-        <div class="mac-ext-banner-head">
-          <span class="mac-ext-banner-title">${escapeHtml(bnd.displayName)} • ${escapeHtml(bnd.refPt)}</span>
-        </div>
-        <div class="mac-ext-banner-meta">
-          <strong>Autoria isolada:</strong> ${escapeHtml(bnd.author)} • <strong>Licença:</strong> ${escapeHtml(bnd.license)}
-        </div>
-      </div>
+      ${bannerHtml}
 
       ${state.trStatus ? `<div class="mac-step-tr-alert mac-step-tr-alert--info">${escapeHtml(state.trStatus)}</div>` : ''}
       ${state.trError ? `<div class="mac-step-tr-alert mac-step-tr-alert--err">${escapeHtml(state.trError)}</div>` : ''}
@@ -329,7 +347,7 @@ export function createBibCritPanelController({
       <section class="mac-card">
         <div style="font-size:12px;color:var(--text-muted);">${escapeHtml(scopeNote)}</div>
         <div style="display:flex;flex-direction:column;gap:8px;">
-          ${itemsHtml || '<div style="color:var(--text-muted);">Nenhuma colação registrada.</div>'}
+          ${itemsHtml}
         </div>
       </section>
     `;
