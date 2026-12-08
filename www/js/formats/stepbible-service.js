@@ -1,26 +1,28 @@
 /**
- * Serviço SQLite off-line exclusivo para a base `stepbible_data.db` (v2 — formatador seguro de TIPNR).
+ * Serviço SQLite off-line exclusivo para a base `stepbible_data.db` (v3).
  * Fonte única: STEPBible/STEPBible-Data (Tyndale House, Cambridge — CC BY 4.0).
  *
- * Isolamento por autor:
- * - Consulta exclusivamente `EstudoBiblico/Bancos/STEPBible/stepbible_data.db` via
- *   `queryExternalDbByPath`, sem nunca misturar dados com Clear-Bible ou CenterBLC.
- * - Entrega 4 camadas estruturadas por versículo (AT + NT — 66 livros):
- *   1. Tokens morfológicos independentes (`TAHOT` no AT / `TAGNT` no NT) com Strong's Estendido.
- *   2. Crítica Textual Multi-Tradição no NT (`NA28`, `NA27`, `Tyn`, `SBL`, `WH`, `Treg`, `TR`, `Byz`)
- *      e variantes massoréticas (`Ketiv`/`Qere`) no AT.
- *   3. Léxico desambiguado de Strong's Estendido (`TBESH`/`TBESG`) agrupando todos os homónimos
- *      do mesmo Strong base (ex.: `H0430G`, `H0430H`, `H0430I`).
- *   4. Nomes Próprios Individualizados (`TIPNR`) com conversão segura de `<ref=...>`, `<strong=...>`
- *      e `<br>` em HTML interativo clicável e texto limpo para o grounding da IA.
+ * Melhorias desta versão v3:
+ * - Reparo automático de tags truncadas no TIPNR (ex.: `<strong="H0836">Asher</stron` -> link válido).
+ * - Coerência rigorosa na Crítica Textual Multi-Tradição (reconcilia `edition_tag` com `editions`,
+ *   distinguindo `Ortografia`, `Leitura divergente`, `Colchetes / Alt.`, `Só texto crítico` e `Só TR/Byz`).
+ * - Suporte integral à tradução PT-BR sob demanda no cache permanente (`longtext` para verbetes
+ *   `TBESH`/`TBESG` e fichas `TIPNR`; `note` para notas curtas de variantes; nomes PT-BR no TIPNR).
+ * - Resumo leve por capítulo (`getStepBibleChapterSummary`) para a etiqueta unificada `STEPBible`.
  */
 
 import { getBookName, formatReference } from '../core/canon.js';
 import {
   initMaculaPtCache,
-  getAllMaculaPtDisplayModes
+  getAllMaculaPtDisplayModes,
+  getCachedMaculaPt,
+  getMaculaPtDisplayMode
 } from './macula-pt-cache.js';
-import { formatGlossByDisplayMode } from './macula-pt-labels.js';
+import {
+  formatGlossByDisplayMode,
+  formatConditionalNoteByDisplayMode,
+  translateSpeakerNamePt
+} from './macula-pt-labels.js';
 import {
   getInstalledExternalDb,
   queryExternalDbByPath
@@ -28,9 +30,11 @@ import {
 
 const MAX_STEP_VERSE_CACHE = 160;
 const MAX_STEP_LEX_CACHE = 240;
+const MAX_STEP_CHAPTER_CACHE = 40;
 
 const stepVerseCache = new Map();
 const stepLexiconCache = new Map();
+const stepChapterCache = new Map();
 
 const KNOWN_EDITION_TOKENS = Object.freeze([
   'NA28', 'NA27', 'THGNT', 'TYN', 'SBLGNT', 'SBL', 'WH', 'TREG', 'TR', 'BYZ', 'KJV', 'UBS5', 'UBS4'
@@ -149,6 +153,17 @@ function lruSet(map, key, value, maxSize) {
 export function clearStepBibleCache() {
   stepVerseCache.clear();
   stepLexiconCache.clear();
+  stepChapterCache.clear();
+}
+
+export function buildStepLexiconCacheKey(dstrongOrEstrong) {
+  const code = normalizeExtendedStrongCode(dstrongOrEstrong);
+  return code ? `step_lex::${code}` : '';
+}
+
+export function buildStepTipnrCacheKey(uniqueName) {
+  const clean = String(uniqueName || '').trim();
+  return clean ? `step_tipnr::${clean}` : '';
 }
 
 function stripHtmlTags(rawHtml) {
@@ -198,11 +213,54 @@ function parseStepOsisRef(rawRef) {
 }
 
 /**
+ * Repara tags truncadas pelo limite de caracteres do TIPNR (ex.: `<strong="H0836">Asher</stron`
+ * ou fragmento `<strong="H083` no fim da linha) antes da renderização em HTML ou texto limpo.
+ */
+export function repairTruncatedTipnrTags(rawText) {
+  let s = String(rawText || '').trim();
+  if (!s) return '';
+
+  // Remove fragmento de tag de abertura cortada no fim (ex.: `, <strong="H083` ou `<br`)
+  s = s.replace(/,\s*<(?!\/)[^>]*$/g, '').replace(/<(?!\/)[^>]*$/g, '');
+
+  // Fecha automaticamente `<strong="...">Texto` ou `<ref="...">Texto` com fechamento truncado (`</stron`) ou ausente
+  s = s.replace(
+    /<(strong|ref)\s*=\s*["']([^"']+)["']\s*>([^<>]+)(?:<\/[a-z]*>?)?$/i,
+    (_, tag, attr, inner) => `<${tag.toLowerCase()}="${attr}">${inner.trim()}</${tag.toLowerCase()}>`
+  );
+
+  // Remove qualquer resto solto de fechamento truncado no final (ex.: `</stron`)
+  s = s.replace(/<\/[a-z]*$/i, '');
+
+  return s.trim();
+}
+
+function translateTipnrDisplayName(rawName) {
+  const orig = String(rawName || '').trim();
+  if (!orig) return { orig: '', pt: '', display: '' };
+
+  const mode = getMaculaPtDisplayMode('gloss');
+  const staticPt = translateSpeakerNamePt(orig, { ignoreDisplayMode: true });
+  const hasStaticDiff = Boolean(staticPt && staticPt.toLowerCase() !== orig.toLowerCase());
+  const cachedGloss = !hasStaticDiff ? getCachedMaculaPt('gloss', orig) : '';
+  const pt = hasStaticDiff ? staticPt : (cachedGloss || '');
+
+  if (mode === 'orig' || !pt) {
+    return { orig, pt, display: orig };
+  }
+  if (mode === 'both' && pt.toLowerCase() !== orig.toLowerCase()) {
+    return { orig, pt, display: `${pt} (${orig})` };
+  }
+  return { orig, pt, display: pt };
+}
+
+/**
  * Limpa a marcação interna do TIPNR (`<ref=...>`, `<strong=...>`, `<br>`, `#`)
  * devolvendo texto legível para resumos e grounding da IA.
  */
 function cleanTipnrPlainText(rawText) {
-  const clean = String(rawText || '')
+  const repaired = repairTruncatedTipnrTags(rawText);
+  return repaired
     .replace(/(^|\s*•\s*)#+\s*/g, '$1')
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<ref\s*=\s*["']([^"']+)["']\s*>([\s\S]*?)<\/ref>/gi, (_, attrRef, inner) => {
@@ -216,16 +274,15 @@ function cleanTipnrPlainText(rawText) {
     .replace(/[ \t]{2,}/g, ' ')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
-  return clean;
 }
 
 /**
- * Converte a descrição do TIPNR em HTML 100% seguro (todo o texto livre é escapado),
+ * Converte a descrição do TIPNR (original ou já traduzida em PT-BR) em HTML 100% seguro,
  * transformando `<ref="Mat.1.1">...` em botão de navegação bíblica, `<strong="G2424G">...`
  * em botão clicável para o dicionário Strong e `<br>` em quebras de linha reais.
  */
-function formatTipnrRichHtml(rawText) {
-  const src = String(rawText || '')
+export function formatTipnrRichHtml(rawText) {
+  const src = repairTruncatedTipnrTags(rawText)
     .replace(/(^|\s*•\s*)#+\s*/g, '$1')
     .trim();
   if (!src) return '';
@@ -244,7 +301,6 @@ function formatTipnrRichHtml(rawText) {
     if (/^<br/i.test(fullTag)) {
       out += '<br>';
     } else if (match[2] !== undefined) {
-      // <ref="Mat.1.1">Mat.1.1</ref>
       const refAttr = String(match[2] || '').trim();
       const refInner = String(match[3] || refAttr).trim();
       const parsed = parseStepOsisRef(refAttr) || parseStepOsisRef(refInner);
@@ -254,7 +310,6 @@ function formatTipnrRichHtml(rawText) {
         out += `<strong>${escapeHtml(refInner)}</strong>`;
       }
     } else if (match[4] !== undefined) {
-      // <strong="G2424G">Jesus</strong>
       const rawStrong = String(match[4] || '').trim().toUpperCase();
       const innerLabel = String(match[5] || rawStrong).trim();
       const baseStrong = normalizeBaseStrongCode(rawStrong);
@@ -273,6 +328,7 @@ function formatTipnrRichHtml(rawText) {
   }
 
   return out
+    .replace(/\r?\n/g, '<br>')
     .replace(/(?:<br>\s*){3,}/g, '<br><br>')
     .replace(/\s*•\s*<br>/g, '<br>');
 }
@@ -292,27 +348,50 @@ function extractEditionSigils(rawText) {
   return found;
 }
 
+function formatVariantNotePt(rawNote) {
+  const clean = String(rawNote || '').trim();
+  if (!clean) return { orig: '', display: '', secondary: '' };
+  const info = formatConditionalNoteByDisplayMode(clean);
+  if (info.isTranslated) {
+    return {
+      orig: info.orig,
+      display: info.display,
+      secondary: info.secondary
+    };
+  }
+  // Fallback leve de preposições técnicas quando ainda não traduzido via IA
+  const lightPt = clean
+    .replace(/\bin:\s*/gi, 'em: ')
+    .replace(/\bfor:\s*/gi, 'por: ');
+  return {
+    orig: clean,
+    display: info.mode === 'orig' ? clean : lightPt,
+    secondary: ''
+  };
+}
+
 /**
- * Decodifica o marcador de crítica textual do STEPBible (`edition_tag` + colunas de edições/variantes).
+ * Decodifica o marcador de crítica textual do STEPBible (`edition_tag` + `editions` + notas),
+ * garantindo 100% de coerência entre o resumo em português, o selo colorido e os selos de edição.
  */
 function analyzeStepTextualStatus(row) {
   const testament = String(row.testament || 'NT').toUpperCase();
+  const surface = String(row.surface || '').trim();
   const tag = String(row.edition_tag || '').trim();
   const tagUp = tag.toUpperCase();
 
-  const edCandidates = [row.editions, row.expanded_info, row.meaning_variants, row.spelling_variants];
-  let editionsList = [];
-  let editionsRaw = '';
-  for (const cand of edCandidates) {
-    const parsed = extractEditionSigils(cand);
-    if (parsed.length > editionsList.length) {
-      editionsList = parsed;
-      editionsRaw = String(cand || '').trim();
-    }
+  // Extrai siglas prioritariamente da coluna oficial `editions` (evita contaminação com notas de variantes)
+  let editionsRaw = String(row.editions || '').trim();
+  let editionsList = extractEditionSigils(editionsRaw);
+  if (!editionsList.length && row.expanded_info) {
+    editionsList = extractEditionSigils(row.expanded_info);
+    if (editionsList.length) editionsRaw = String(row.expanded_info || '').trim();
   }
 
   const meaningNote = String(row.meaning_variants || '').trim();
   const spellingNote = String(row.spelling_variants || '').trim();
+  const meaningFmt = formatVariantNotePt(meaningNote);
+  const spellingFmt = formatVariantNotePt(spellingNote);
 
   if (testament === 'OT') {
     const isStandardL = !tagUp || tagUp === 'L' || tagUp === 'WLC';
@@ -320,6 +399,7 @@ function analyzeStepTextualStatus(row) {
     const isQere = /Q/i.test(tag);
     let summaryPt = 'Texto Massorético padrão (Códice de Leningrado / WLC)';
     let badgePt = '';
+    let badgeColor = '#c2410c';
 
     if (isKetiv && isQere) {
       summaryPt = `Variante Massorética Ketiv/Qere (${tag})`;
@@ -343,50 +423,121 @@ function analyzeStepTextualStatus(row) {
       editionsRaw: editionsRaw || 'WLC (Leningrado)',
       summaryPt,
       badgePt,
+      badgeColor,
       meaningVariants: meaningNote,
-      spellingVariants: spellingNote
+      meaningVariantsDisplay: meaningFmt.display,
+      meaningVariantsSecondary: meaningFmt.secondary,
+      spellingVariants: spellingNote,
+      spellingVariantsDisplay: spellingFmt.display,
+      spellingVariantsSecondary: spellingFmt.secondary
     };
   }
 
-  // Novo Testamento (`TAGNT`): `N` = NA28/UBS, `K` = KJV/TR/Bizantino, `O` = Outras (SBL/WH/Treg/Tyndale)
+  // Novo Testamento (`TAGNT`): reconcilia `N`/`K`/`O`, colchetes `[[...` e `editionsList`
   const isConsensusTag = tagUp === 'NKO' || tagUp === 'NKOT' || tagUp === '';
+  const isBracketed = surface.startsWith('[[') || surface.startsWith('[');
+
+  const hasNaInEd = editionsList.some((e) => e === 'NA28' || e === 'NA27' || e === 'UBS5' || e === 'UBS4');
+  const hasTrInEd = editionsList.some((e) => e === 'TR' || e === 'Bizantino' || e === 'KJV');
+  const hasCritOtherInEd = editionsList.some((e) => e === 'SBLGNT' || e === 'WH' || e === 'Tregelles' || e === 'Tyndale');
+
   const hasN = /N/.test(tagUp);
   const hasK = /K/.test(tagUp);
   const hasO = /O/.test(tagUp);
   const hasMinorN = /\(N\)|\[N\]/.test(tagUp);
   const hasMinorK = /\(K\)|\[K\]/.test(tagUp);
   const hasMinorO = /\(O\)|\[O\]/.test(tagUp);
-  const hasMinorAny = hasMinorN || hasMinorK || hasMinorO;
 
   const isVariant = !isConsensusTag || Boolean(meaningNote || spellingNote);
 
   let summaryPt = 'Consenso entre tradições (NA28, TR/Bizantino e SBLGNT/WH)';
   let badgePt = '';
+  let badgeColor = '#c2410c';
 
   if (isVariant) {
-    const present = [];
-    const minor = [];
-    const absent = [];
+    if (isConsensusTag && !meaningNote && spellingNote) {
+      badgePt = 'Ortografia';
+      badgeColor = '#0284c7';
+      summaryPt = 'Presente em todas as principais tradições (NA28, TR/Bizantino e SBLGNT/WH), com variação ortográfica.';
+    } else if (isConsensusTag && meaningNote) {
+      badgePt = 'Variante de sentido';
+      badgeColor = '#d97706';
+      summaryPt = 'Presente nas principais tradições, com variante de sentido anotada na margem.';
+    } else if (editionsList.length > 0) {
+      const absentGroups = [];
+      if (!hasNaInEd && !hasN) absentGroups.push('NA28/UBS');
+      if (!hasTrInEd && !hasK) absentGroups.push('TR/Bizantino');
+      if (!hasCritOtherInEd && !hasO) absentGroups.push('SBLGNT/WH/Treg');
 
-    if (hasN) (hasMinorN ? minor : present).push('NA28/UBS');
-    else if (tagUp) absent.push('NA28/UBS');
+      const minorGroups = [];
+      if (hasMinorN) minorGroups.push('NA28/UBS');
+      if (hasMinorK) minorGroups.push('TR/Bizantino');
+      if (hasMinorO) minorGroups.push('SBLGNT/WH/Treg');
 
-    if (hasK) (hasMinorK ? minor : present).push('TR/Bizantino');
-    else if (tagUp) absent.push('TR/Bizantino');
+      const presentPrefix = (tagUp === 'O' && (hasNaInEd || isBracketed))
+        ? 'Entre colchetes / final alternativo em'
+        : 'Presente em';
 
-    if (hasO) (hasMinorO ? minor : present).push('SBL/WH/Treg');
-    else if (tagUp) absent.push('SBL/WH/Treg');
+      const parts = [`${presentPrefix}: ${editionsList.join(', ')}`];
+      if (minorGroups.length) {
+        parts.push(`${meaningNote ? 'Leitura divergente em' : 'Diferença menor/grafia em'}: ${minorGroups.join(', ')}`);
+      }
+      if (absentGroups.length) {
+        parts.push(`Ausente em: ${absentGroups.join(', ')}`);
+      }
+      summaryPt = parts.join(' • ');
 
-    const parts = [];
-    if (present.length) parts.push(`Presente em: ${present.join(', ')}`);
-    if (minor.length) parts.push(`Diferença menor/grafia em: ${minor.join(', ')}`);
-    if (absent.length) parts.push(`Ausente em: ${absent.join(', ')}`);
-    summaryPt = parts.join(' • ') || `Variante textual (${tag || 'ver notas'})`;
+      if (tagUp === 'O' && (hasNaInEd || isBracketed)) {
+        badgePt = 'Colchetes / Alt.';
+        badgeColor = '#7c3aed';
+      } else if (hasTrInEd && !hasNaInEd && !hasCritOtherInEd) {
+        badgePt = 'Só TR/Byz';
+        badgeColor = '#c2410c';
+      } else if (!hasTrInEd && !hasK && (hasNaInEd || hasCritOtherInEd)) {
+        badgePt = 'Só texto crítico';
+        badgeColor = '#2563eb';
+      } else if (meaningNote) {
+        badgePt = `Leitura (${tag})`;
+        badgeColor = '#d97706';
+      } else if (hasMinorN || hasMinorK || hasMinorO) {
+        badgePt = `Grafia (${tag})`;
+        badgeColor = '#0284c7';
+      } else {
+        badgePt = tag ? `Var. (${tag})` : 'Variante';
+      }
+    } else {
+      const present = [];
+      const minor = [];
+      const absent = [];
+      if (hasN) (hasMinorN ? minor : present).push('NA28/UBS');
+      else if (tagUp) absent.push('NA28/UBS');
+      if (hasK) (hasMinorK ? minor : present).push('TR/Bizantino');
+      else if (tagUp) absent.push('TR/Bizantino');
+      if (hasO) (hasMinorO ? minor : present).push('SBL/WH/Treg');
+      else if (tagUp) absent.push('SBL/WH/Treg');
 
-    if (!hasK && (hasN || hasO)) badgePt = 'Só texto crítico';
-    else if (hasK && !hasN && !hasO) badgePt = 'Só TR/Byz';
-    else if (hasMinorAny) badgePt = `Grafia (${tag})`;
-    else badgePt = tag ? `Var. (${tag})` : 'Variante';
+      const parts = [];
+      if (present.length) parts.push(`Presente em: ${present.join(', ')}`);
+      if (minor.length) parts.push(`${meaningNote ? 'Leitura divergente em' : 'Diferença menor/grafia em'}: ${minor.join(', ')}`);
+      if (absent.length) parts.push(`Ausente em: ${absent.join(', ')}`);
+      summaryPt = parts.join(' • ') || `Variante textual (${tag || 'ver notas'})`;
+
+      if (!hasK && (hasN || hasO)) {
+        badgePt = 'Só texto crítico';
+        badgeColor = '#2563eb';
+      } else if (hasK && !hasN && !hasO) {
+        badgePt = 'Só TR/Byz';
+        badgeColor = '#c2410c';
+      } else if (meaningNote) {
+        badgePt = `Leitura (${tag})`;
+        badgeColor = '#d97706';
+      } else if (hasMinorN || hasMinorK || hasMinorO) {
+        badgePt = `Grafia (${tag})`;
+        badgeColor = '#0284c7';
+      } else {
+        badgePt = tag ? `Var. (${tag})` : 'Variante';
+      }
+    }
   }
 
   return {
@@ -396,8 +547,13 @@ function analyzeStepTextualStatus(row) {
     editionsRaw,
     summaryPt,
     badgePt,
+    badgeColor,
     meaningVariants: meaningNote,
-    spellingVariants: spellingNote
+    meaningVariantsDisplay: meaningFmt.display,
+    meaningVariantsSecondary: meaningFmt.secondary,
+    spellingVariants: spellingNote,
+    spellingVariantsDisplay: spellingFmt.display,
+    spellingVariantsSecondary: spellingFmt.secondary
   };
 }
 
@@ -442,9 +598,14 @@ function enrichStepToken(row) {
     editionsRaw: crit.editionsRaw,
     isRealVariant: crit.isVariant,
     variantBadgePt: crit.badgePt,
+    variantBadgeColor: crit.badgeColor,
     variantSummaryPt: crit.summaryPt,
     meaningVariants: crit.meaningVariants,
+    meaningVariantsDisplay: crit.meaningVariantsDisplay,
+    meaningVariantsSecondary: crit.meaningVariantsSecondary,
     spellingVariants: crit.spellingVariants,
+    spellingVariantsDisplay: crit.spellingVariantsDisplay,
+    spellingVariantsSecondary: crit.spellingVariantsSecondary,
     expandedInfo: String(row.expanded_info || '').trim()
   };
 }
@@ -455,6 +616,17 @@ function enrichLexiconRow(row) {
   const baseStrong = String(row.base_strong || '').trim().toUpperCase() || normalizeBaseStrongCode(dstrong);
   const glossInfo = formatGlossByDisplayMode(row.gloss_en);
   const meaningPlain = stripHtmlTags(row.meaning_html);
+
+  const meaningCacheKey = buildStepLexiconCacheKey(dstrong || estrong);
+  const meaningPt = meaningCacheKey ? getCachedMaculaPt('longtext', meaningCacheKey) : '';
+  const longMode = getMaculaPtDisplayMode('longtext');
+
+  let meaningDisplay = meaningPlain;
+  let meaningSecondary = '';
+  if (longMode !== 'orig' && meaningPt) {
+    meaningDisplay = meaningPt;
+    if (longMode === 'both') meaningSecondary = meaningPlain;
+  }
 
   return {
     id: Number(row.id) || 0,
@@ -472,7 +644,13 @@ function enrichLexiconRow(row) {
     glossSecondary: glossInfo.secondary,
     glossCombined: glossInfo.combined,
     meaningHtml: String(row.meaning_html || '').trim(),
-    meaningPlain
+    meaningPlain,
+    meaningCacheKey,
+    meaningPt,
+    meaningDisplay,
+    meaningSecondary,
+    meaningDisplayMode: longMode,
+    isMeaningTranslated: Boolean(meaningPt)
   };
 }
 
@@ -480,29 +658,149 @@ function enrichProperNameRow(row) {
   const kindKey = String(row.entity_kind || 'person').trim().toLowerCase();
   const kindMeta = TIPNR_KIND_PT[kindKey] || TIPNR_KIND_PT.other;
   const strongExt = String(row.strong || '').trim().toUpperCase();
+  const uniqueName = String(row.unique_name || '').trim();
+  const rawDisplayName = String(row.display_name || '').trim();
+  const nameInfo = translateTipnrDisplayName(rawDisplayName);
+
   const rawFull = String(row.full_desc || '').trim();
   const rawBrief = String(row.brief_desc || '').trim();
-  const sourceDesc = rawFull || rawBrief;
+  const repairedSource = repairTruncatedTipnrTags(rawFull || rawBrief);
+
+  const descCacheKey = buildStepTipnrCacheKey(uniqueName);
+  const descPtRaw = descCacheKey ? getCachedMaculaPt('longtext', descCacheKey) : '';
+  const longMode = getMaculaPtDisplayMode('longtext');
+
+  const fullDescOrigPlain = cleanTipnrPlainText(repairedSource);
+  const fullDescOrigHtml = formatTipnrRichHtml(repairedSource);
+  const fullDescPtPlain = descPtRaw ? cleanTipnrPlainText(descPtRaw) : '';
+  const fullDescPtHtml = descPtRaw ? formatTipnrRichHtml(descPtRaw) : '';
+
+  let displayDescHtml = fullDescOrigHtml;
+  let secondaryDescHtml = '';
+  let displayDescPlain = fullDescOrigPlain;
+  if (longMode !== 'orig' && fullDescPtHtml) {
+    displayDescHtml = fullDescPtHtml;
+    displayDescPlain = fullDescPtPlain || fullDescOrigPlain;
+    if (longMode === 'both') secondaryDescHtml = fullDescOrigHtml;
+  }
 
   const firstRefRaw = String(row.first_ref || '').trim();
   const firstRefParsed = parseStepOsisRef(firstRefRaw);
 
   return {
     id: Number(row.id) || 0,
-    uniqueName: String(row.unique_name || '').trim(),
-    displayName: String(row.display_name || '').trim(),
+    uniqueName,
+    displayNameRaw: rawDisplayName,
+    displayName: nameInfo.display || rawDisplayName,
+    displayNamePt: nameInfo.pt || rawDisplayName,
     entityKind: kindMeta.id,
     entityKindLabelPt: kindMeta.label,
     entityColor: kindMeta.color,
     strong: strongExt,
     baseStrong: normalizeBaseStrongCode(strongExt),
+    rawSourceDesc: repairedSource,
+    descCacheKey,
     briefDesc: cleanTipnrPlainText(rawBrief),
-    fullDesc: cleanTipnrPlainText(sourceDesc),
-    fullDescHtml: formatTipnrRichHtml(sourceDesc),
+    fullDesc: displayDescPlain,
+    fullDescOrig: fullDescOrigPlain,
+    fullDescHtml: fullDescOrigHtml,
+    fullDescPtHtml,
+    displayDescHtml,
+    secondaryDescHtml,
+    descDisplayMode: longMode,
+    isDescTranslated: Boolean(descPtRaw),
     firstRef: firstRefParsed ? firstRefParsed.refPt : firstRefRaw,
     firstRefCoords: firstRefParsed || null,
     refsCount: Number(row.refs_count) || 0
   };
+}
+
+/**
+ * Resumo leve por capítulo do `stepbible_data.db` para a etiqueta unificada `STEPBible`
+ * no Leitor Bíblico e na Mesa Exegética (2 consultas rápidas por capítulo).
+ */
+export async function getStepBibleChapterSummary(book, chapter) {
+  const b = Number(book) || 0;
+  const c = Math.max(1, Number(chapter) || 1);
+  if (b < 1 || b > 66) return { available: false, byVerse: {} };
+
+  await initMaculaPtCache();
+  const dbInfo = await getInstalledExternalDb('stepbible_data');
+  if (!dbInfo || !dbInfo.path) return { available: false, byVerse: {} };
+
+  const modes = getAllMaculaPtDisplayModes();
+  const cacheKey = `${modes.gloss}:${dbInfo.lastModified}:${b}:${c}`;
+  if (stepChapterCache.has(cacheKey)) {
+    return stepChapterCache.get(cacheKey);
+  }
+
+  const [tokRows, pnRows] = await Promise.all([
+    queryExternalDbByPath(
+      dbInfo.path,
+      `SELECT verse,
+              COUNT(*) AS tok_cnt,
+              SUM(CASE WHEN has_variant = 1 THEN 1 ELSE 0 END) AS var_cnt
+       FROM step_tokens
+       WHERE book = ? AND chapter = ?
+       GROUP BY verse`,
+      [b, c]
+    ),
+    queryExternalDbByPath(
+      dbInfo.path,
+      `SELECT r.verse, p.display_name
+       FROM step_proper_name_refs r
+       JOIN step_proper_names p ON p.id = r.entity_id
+       WHERE r.book = ? AND r.chapter = ?
+       ORDER BY r.verse ASC, p.entity_kind ASC, p.display_name ASC`,
+      [b, c]
+    )
+  ]);
+
+  const byVerse = {};
+  const ensureSlot = (vn) => {
+    const num = Number(vn) || 0;
+    if (!num) return null;
+    if (!byVerse[num]) {
+      byVerse[num] = {
+        tokenCount: 0,
+        variantCount: 0,
+        properNamesCount: 0,
+        sampleNames: []
+      };
+    }
+    return byVerse[num];
+  };
+
+  for (const r of tokRows) {
+    const slot = ensureSlot(r.verse);
+    if (!slot) continue;
+    slot.tokenCount = Number(r.tok_cnt) || 0;
+    slot.variantCount = Number(r.var_cnt) || 0;
+  }
+
+  for (const r of pnRows) {
+    const slot = ensureSlot(r.verse);
+    if (!slot) continue;
+    slot.properNamesCount++;
+    if (slot.sampleNames.length < 4) {
+      const lbl = translateTipnrDisplayName(r.display_name).display;
+      if (lbl && !slot.sampleNames.includes(lbl)) {
+        slot.sampleNames.push(lbl);
+      }
+    }
+  }
+
+  const summary = {
+    available: true,
+    projectId: 'stepbible_data',
+    book: b,
+    chapter: c,
+    testament: b <= 39 ? 'OT' : 'NT',
+    byVerse
+  };
+
+  lruSet(stepChapterCache, cacheKey, summary, MAX_STEP_CHAPTER_CACHE);
+  return summary;
 }
 
 /**
@@ -523,7 +821,7 @@ export async function getStepExtendedStrongGroup({ dstrong = '', baseStrong = ''
   }
 
   const displayModes = getAllMaculaPtDisplayModes();
-  const cacheKey = `${displayModes.gloss}:${dbInfo.lastModified}:${normExt}:${normBase}`;
+  const cacheKey = `${displayModes.gloss}:${displayModes.longtext}:${dbInfo.lastModified}:${normExt}:${normBase}`;
   if (stepLexiconCache.has(cacheKey)) {
     return stepLexiconCache.get(cacheKey);
   }
@@ -570,8 +868,7 @@ export async function getStepExtendedStrongGroup({ dstrong = '', baseStrong = ''
 }
 
 /**
- * Carrega o pacote completo do STEPBible (Tyndale House) para um versículo dos 66 livros:
- * tokens (`TAHOT`/`TAGNT`), resumo de crítica textual e homónimos de nomes próprios (`TIPNR`).
+ * Carrega o pacote completo do STEPBible (Tyndale House) para um versículo dos 66 livros.
  */
 export async function getStepBibleVerseBundle(book, chapter, verse) {
   const b = Number(book) || 0;
@@ -596,7 +893,7 @@ export async function getStepBibleVerseBundle(book, chapter, verse) {
     };
   }
 
-  const cacheKey = `${displayModes.gloss}:${dbInfo.lastModified}:${b}:${c}:${v}`;
+  const cacheKey = `${displayModes.gloss}:${displayModes.note}:${displayModes.longtext}:${dbInfo.lastModified}:${b}:${c}:${v}`;
   if (stepVerseCache.has(cacheKey)) {
     return stepVerseCache.get(cacheKey);
   }
@@ -703,8 +1000,7 @@ export async function getStepBibleVerseBundle(book, chapter, verse) {
 }
 
 /**
- * Pesquisa ocorrências exatas de um Strong Estendido (`dstrong`, ex.: `H0430G`)
- * ou Strong Base (`baseStrong`, ex.: `H430`) em `stepbible_data.db`.
+ * Pesquisa ocorrências exatas de um Strong Estendido (`dstrong`) ou Strong Base (`baseStrong`).
  */
 export async function searchStepBibleOccurrences({
   dstrong = '',
@@ -796,7 +1092,7 @@ export async function buildStepBibleAiGroundingText(book, chapter, verse, { maxT
   if (!bundle || !bundle.available || !bundle.tokens.length) return '';
 
   const lines = [
-    `[DADOS ACADÉMICOS VERIFICADOS — STEPBIBLE / TYNDALE HOUSE (${bundle.edition}) | ${bundle.refPt}]`,
+    `[DADOS ACADÊMICOS VERIFICADOS — STEPBIBLE / TYNDALE HOUSE (${bundle.edition}) | ${bundle.refPt}]`,
     `Fonte / Autoria: ${bundle.author} (${bundle.license})`,
     `Texto original: ${bundle.originalText}`
   ];
@@ -805,14 +1101,14 @@ export async function buildStepBibleAiGroundingText(book, chapter, verse, { maxT
     lines.push(`Variantes textuais sinalizadas neste versículo (${bundle.variants.length}):`);
     for (const vr of bundle.variants.slice(0, 12)) {
       const edStr = vr.editionsList.length ? ` [${vr.editionsList.join('+')}]` : '';
-      lines.push(`- ${vr.surface} (${vr.editionTag || vr.variantBadgePt}): ${vr.variantSummaryPt}${edStr}`);
+      lines.push(`- ${vr.surface} (${vr.variantBadgePt || vr.editionTag}): ${vr.variantSummaryPt}${edStr}`);
     }
   } else {
     lines.push('Crítica textual: consenso entre as principais tradições catalogadas neste versículo.');
   }
 
   if (bundle.properNames.length) {
-    lines.push('Nomes próprios individualizados (TIPNR — sem ambiguidade de homónimos):');
+    lines.push('Nomes próprios individualizados (TIPNR — sem ambiguidade de homônimos):');
     for (const pn of bundle.properNames.slice(0, 12)) {
       const desc = (pn.fullDesc || pn.briefDesc || '').replace(/\n+/g, ' ; ');
       lines.push(
@@ -831,7 +1127,7 @@ export async function buildStepBibleAiGroundingText(book, chapter, verse, { maxT
     if (t.grammar) parts.push(`gram:${t.grammar}`);
     const gOut = t.glossCombined || t.glossDisplay;
     if (gOut) parts.push(`glosa:"${gOut}"`);
-    if (t.homonymCount > 1) parts.push(`${t.homonymCount} homónimos em ${t.baseStrong}`);
+    if (t.homonymCount > 1) parts.push(`${t.homonymCount} homônimos em ${t.baseStrong}`);
     if (t.isRealVariant) parts.push(`variante:${t.variantBadgePt}`);
     lines.push(`- ${t.surface} (${parts.join(' | ')})`);
   }
