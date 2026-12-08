@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Compilador independente do banco SQLite `etcbc_bhsa.db` (Python puro sobre ficheiros Text-Fabric `.tf`).
+Compilador independente do banco SQLite `etcbc_bhsa.db` (v2 — suporte completo a `book@en.tf` + nomes latinos ETCBC).
 Fonte única e exclusiva: ETCBC/bhsa (Vrije Universiteit Amsterdam — Biblia Hebraica Stuttgartensia Amstelodamensis).
 Repositório oficial: https://github.com/ETCBC/bhsa
 Licença da fonte: CC BY-NC 4.0 / ETCBC Open Data
@@ -15,50 +15,90 @@ import argparse
 import bisect
 import datetime
 import json
+import re
 import sqlite3
 from pathlib import Path
 
-ETCBC_BOOK_MAP = {
-    "Genesis": (1, "GEN", "Gênesis"),
-    "Exodus": (2, "EXO", "Êxodo"),
-    "Leviticus": (3, "LEV", "Levítico"),
-    "Numbers": (4, "NUM", "Números"),
-    "Deuteronomy": (5, "DEU", "Deuteronômio"),
-    "Joshua": (6, "JOS", "Josué"),
-    "Judges": (7, "JDG", "Juízes"),
-    "Ruth": (8, "RUT", "Rute"),
-    "1_Samuel": (9, "1SA", "1 Samuel"),
-    "2_Samuel": (10, "2SA", "2 Samuel"),
-    "1_Kings": (11, "1KI", "1 Reis"),
-    "2_Kings": (12, "2KI", "2 Reis"),
-    "1_Chronicles": (13, "1CH", "1 Crônicas"),
-    "2_Chronicles": (14, "2CH", "2 Crônicas"),
-    "Ezra": (15, "EZR", "Esdras"),
-    "Nehemiah": (16, "NEH", "Neemias"),
-    "Esther": (17, "EST", "Ester"),
-    "Job": (18, "JOB", "Jó"),
-    "Psalms": (19, "PSA", "Salmos"),
-    "Proverbs": (20, "PRO", "Provérbios"),
-    "Ecclesiastes": (21, "ECC", "Eclesiastes"),
-    "Song_of_songs": (22, "SNG", "Cânticos"),
-    "Isaiah": (23, "ISA", "Isaías"),
-    "Jeremiah": (24, "JER", "Jeremias"),
-    "Lamentations": (25, "LAM", "Lamentações"),
-    "Ezekiel": (26, "EZK", "Ezequiel"),
-    "Daniel": (27, "DAN", "Daniel"),
-    "Hosea": (28, "HOS", "Oséias"),
-    "Joel": (29, "JOL", "Joel"),
-    "Amos": (30, "AMO", "Amós"),
-    "Obadiah": (31, "OBA", "Obadias"),
-    "Jonah": (32, "JON", "Jonas"),
-    "Micah": (33, "MIC", "Miquéias"),
-    "Nahum": (34, "NAM", "Naum"),
-    "Habakkuk": (35, "HAB", "Habacuque"),
-    "Zephaniah": (36, "ZEP", "Sofonias"),
-    "Haggai": (37, "HAG", "Ageu"),
-    "Zechariah": (38, "ZEC", "Zacarias"),
-    "Malachi": (39, "MAL", "Malaquias"),
+ETCBC_BOOK_ALIASES = {
+    # 1–5 Pentateuco
+    "genesis": (1, "GEN", "Gênesis"),
+    "exodus": (2, "EXO", "Êxodo"),
+    "leviticus": (3, "LEV", "Levítico"),
+    "numbers": (4, "NUM", "Números"),
+    "numeri": (4, "NUM", "Números"),
+    "deuteronomy": (5, "DEU", "Deuteronômio"),
+    "deuteronomium": (5, "DEU", "Deuteronômio"),
+    # 6–17 Históricos
+    "joshua": (6, "JOS", "Josué"),
+    "josua": (6, "JOS", "Josué"),
+    "judges": (7, "JDG", "Juízes"),
+    "judices": (7, "JDG", "Juízes"),
+    "ruth": (8, "RUT", "Rute"),
+    "1samuel": (9, "1SA", "1 Samuel"),
+    "samueli": (9, "1SA", "1 Samuel"),
+    "2samuel": (10, "2SA", "2 Samuel"),
+    "samuelii": (10, "2SA", "2 Samuel"),
+    "1kings": (11, "1KI", "1 Reis"),
+    "regesi": (11, "1KI", "1 Reis"),
+    "2kings": (12, "2KI", "2 Reis"),
+    "regesii": (12, "2KI", "2 Reis"),
+    "1chronicles": (13, "1CH", "1 Crônicas"),
+    "chronicai": (13, "1CH", "1 Crônicas"),
+    "2chronicles": (14, "2CH", "2 Crônicas"),
+    "chronicaii": (14, "2CH", "2 Crônicas"),
+    "ezra": (15, "EZR", "Esdras"),
+    "esra": (15, "EZR", "Esdras"),
+    "nehemiah": (16, "NEH", "Neemias"),
+    "nehemia": (16, "NEH", "Neemias"),
+    "esther": (17, "EST", "Ester"),
+    # 18–22 Poéticos
+    "job": (18, "JOB", "Jó"),
+    "iob": (18, "JOB", "Jó"),
+    "psalms": (19, "PSA", "Salmos"),
+    "psalmi": (19, "PSA", "Salmos"),
+    "proverbs": (20, "PRO", "Provérbios"),
+    "proverbia": (20, "PRO", "Provérbios"),
+    "ecclesiastes": (21, "ECC", "Eclesiastes"),
+    "qohelet": (21, "ECC", "Eclesiastes"),
+    "songofsongs": (22, "SNG", "Cânticos"),
+    "songofsolomon": (22, "SNG", "Cânticos"),
+    "canticum": (22, "SNG", "Cânticos"),
+    # 23–27 Profetas Maiores
+    "isaiah": (23, "ISA", "Isaías"),
+    "jesaia": (23, "ISA", "Isaías"),
+    "jeremiah": (24, "JER", "Jeremias"),
+    "jeremia": (24, "JER", "Jeremias"),
+    "lamentations": (25, "LAM", "Lamentações"),
+    "threni": (25, "LAM", "Lamentações"),
+    "ezekiel": (26, "EZK", "Ezequiel"),
+    "ezechiel": (26, "EZK", "Ezequiel"),
+    "daniel": (27, "DAN", "Daniel"),
+    # 28–39 Profetas Menores
+    "hosea": (28, "HOS", "Oséias"),
+    "joel": (29, "JOL", "Joel"),
+    "amos": (30, "AMO", "Amós"),
+    "obadiah": (31, "OBA", "Obadias"),
+    "obadia": (31, "OBA", "Obadias"),
+    "jonah": (32, "JON", "Jonas"),
+    "jona": (32, "JON", "Jonas"),
+    "micah": (33, "MIC", "Miquéias"),
+    "micha": (33, "MIC", "Miquéias"),
+    "nahum": (34, "NAM", "Naum"),
+    "habakkuk": (35, "HAB", "Habacuque"),
+    "habakuk": (35, "HAB", "Habacuque"),
+    "zephaniah": (36, "ZEP", "Sofonias"),
+    "zephania": (36, "ZEP", "Sofonias"),
+    "haggai": (37, "HAG", "Ageu"),
+    "zechariah": (38, "ZEC", "Zacarias"),
+    "sacharia": (38, "ZEC", "Zacarias"),
+    "malachi": (39, "MAL", "Malaquias"),
+    "maleachi": (39, "MAL", "Malaquias"),
 }
+
+
+def resolve_bhsa_book(raw_name: str):
+    key = re.sub(r"[^a-z0-9]+", "", str(raw_name or "").strip().lower())
+    return ETCBC_BOOK_ALIASES.get(key)
 
 
 def find_tf_dir(repo_dir: Path) -> Path:
@@ -344,7 +384,8 @@ def build_database(repo_dir: Path, output_db: Path) -> None:
     )
 
     print("[BHSA] A carregar features de estrutura e discurso...")
-    f_book = parse_node_feature(tf_dir / "book.tf", [book_range])
+    f_book_en = parse_node_feature(tf_dir / "book@en.tf", [book_range])
+    f_book_lat = parse_node_feature(tf_dir / "book.tf", [book_range])
     f_chapter = parse_node_feature(tf_dir / "chapter.tf", [chapter_range])
     f_verse = parse_node_feature(tf_dir / "verse.tf", [verse_range])
 
@@ -370,12 +411,21 @@ def build_database(repo_dir: Path, output_db: Path) -> None:
 
     # Mapear cada slot -> (book_num, chapter, verse) via busca binária por intervalo
     book_intervals = []
+    unmatched_books = []
     for n in range(book_range[0], book_range[1] + 1):
-        bname = f_book.get(n, "")
-        if bname in ETCBC_BOOK_MAP and n in spans:
+        if n not in spans:
+            continue
+        raw_en = f_book_en.get(n, "")
+        raw_lat = f_book_lat.get(n, "")
+        resolved = resolve_bhsa_book(raw_en) or resolve_bhsa_book(raw_lat)
+        if resolved:
             lo, hi = spans[n]
-            bnum, bcode, bpt = ETCBC_BOOK_MAP[bname]
-            book_intervals.append((lo, hi, bnum, bcode, bname, bpt))
+            bnum, bcode, bpt = resolved
+            book_intervals.append((lo, hi, bnum, bcode, raw_en or raw_lat, bpt))
+        else:
+            unmatched_books.append((raw_en, raw_lat))
+    if unmatched_books:
+        print(f"[BHSA] AVISO — livros não mapeados: {unmatched_books}")
     book_intervals.sort()
     book_starts = [x[0] for x in book_intervals]
 
