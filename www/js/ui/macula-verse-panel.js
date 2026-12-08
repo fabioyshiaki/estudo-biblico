@@ -6,13 +6,15 @@
  *
  * Isolamento por autor:
  * - Mantém a base Clear-Bible (`macula_bible.db`) 100% separada de qualquer banco externo
- *   instalado em `EstudoBiblico/Bancos/<Autor>/` (como `CenterBLC/centerblc_lxx.db`).
+ *   instalado em `EstudoBiblico/Bancos/<Autor>/` (como `CenterBLC/centerblc_lxx.db` e
+ *   `STEPBible/stepbible_data.db`).
  * - Quando há 1 ou mais bancos externos compatíveis com o livro aberto, exibe no topo a barra
  *   `Fonte:` para alternar com 1 toque entre cada escola/projeto preservando autoria e licença.
- * - Central "Traduzir PT-BR" contabiliza separadamente Clear-Bible e Septuaginta (`CenterBLC/LXX`),
- *   com botão dedicado para traduzir a LXX do capítulo e opção `Retraduzir` para corrigir lotes antigos.
- * - Os seletores independentes (`PT-BR | Ambos | Original`) de glosas atuam tanto na base
- *   Clear-Bible quanto na Septuaginta (`CenterBLC/LXX`) sem apagar o cache traduzido.
+ * - Central "Traduzir PT-BR" contabiliza separadamente Clear-Bible, Septuaginta (`CenterBLC/LXX`)
+ *   e STEPBible (`Tyndale House`), colocando a fonte ativa no topo da gaveta com botão dedicado
+ *   para traduzir o capítulo atual e opção `Retraduzir` para corrigir lotes antigos.
+ * - Os seletores independentes (`PT-BR | Ambos | Original`) de glosas atuam simultaneamente em
+ *   Clear-Bible, Septuaginta e STEPBible sem apagar o cache traduzido.
  */
 
 import { store } from '../core/store.js';
@@ -46,13 +48,15 @@ import {
   translateAllMaculaSpeakersBatch,
   translateAllMaculaConditionalsNotesBatch,
   translateMaculaChapterGlosses,
-  translateLxxChapterGlosses
+  translateLxxChapterGlosses,
+  translateStepChapterGlosses
 } from '../ai/macula-ai-translator.js';
 import { hasGeminiApiKey } from '../ai/gemini-config.js';
 import {
   getExternalDbsForBook,
   clearExternalDbsCache
 } from '../formats/external-dbs-service.js';
+import { clearStepBibleCache } from '../formats/stepbible-service.js';
 import {
   ensureExternalDbsPanelStyles,
   buildSourceSwitcherBarHtml,
@@ -563,6 +567,10 @@ export function ensureMaculaPanelStyles() {
       border-color: rgba(2, 132, 199, 0.42);
       background: rgba(2, 132, 199, 0.05);
     }
+    .mac-tr-row--step {
+      border-color: rgba(5, 150, 105, 0.46);
+      background: rgba(5, 150, 105, 0.05);
+    }
     .mac-tr-row-top {
       display: flex;
       align-items: center;
@@ -601,6 +609,9 @@ export function ensureMaculaPanelStyles() {
     }
     .mac-tr-bar-fill--lxx {
       background: #0284c7;
+    }
+    .mac-tr-bar-fill--step {
+      background: #059669;
     }
     .mac-tr-row-foot {
       display: flex;
@@ -711,6 +722,11 @@ export function ensureMaculaPanelStyles() {
     .mac-btn--lxx {
       background: #0284c7;
       border-color: #0284c7;
+      color: #ffffff;
+    }
+    .mac-btn--step {
+      background: #059669;
+      border-color: #059669;
       color: #ffffff;
     }
     .mac-btn--danger {
@@ -1084,7 +1100,7 @@ export function closeMaculaVersePanel() {
   }
 }
 
-// CONTINUA NA PARTE 3B (cole o Bloco 20F Parte 3B imediatamente abaixo desta linha)
+// CONTINUA NA PARTE 2B-2 (cole o Bloco 21D Parte 2B-2 imediatamente abaixo desta linha)
 /**
  * Abre o Painel do Texto Original para qualquer versículo dos 66 livros, com suporte
  * nativo à alternância isolada entre a base Clear-Bible e bancos independentes por autor
@@ -1124,7 +1140,7 @@ export function openMaculaVersePanel({
   let synonymState = { lemma: '', loading: false, data: null };
   let occState = { label: '', loading: false, items: null };
 
-  // Estado da Central de Tradução PT-BR em Lote + Modos de Exibição (Clear-Bible + LXX)
+  // Estado da Central de Tradução PT-BR em Lote + Modos de Exibição (Clear-Bible + LXX + STEPBible)
   let showTrDrawer = false;
   let trInspect = null;
   let trInspectLoading = false;
@@ -1164,6 +1180,12 @@ export function openMaculaVersePanel({
   activeMaculaPanelClose = close;
   window.addEventListener('keydown', onKeyDown);
 
+  function clearAllSourceCaches() {
+    clearMaculaCache();
+    clearExternalDbsCache();
+    clearStepBibleCache();
+  }
+
   function findExternalDbById(sourceId) {
     return externalDbs.find((d) => d && d.projectId === sourceId) || null;
   }
@@ -1190,11 +1212,32 @@ export function openMaculaVersePanel({
     };
   }
 
+  function getCurrentStepScope() {
+    const isStepActive = Boolean(
+      activeSourceId === 'stepbible_data' &&
+      extCtrl &&
+      extCtrl.state &&
+      extCtrl.state.projectId === 'stepbible_data'
+    );
+    const stepBook = isStepActive ? (Number(extCtrl.state.viewBook) || b) : b;
+    const stepChapter = isStepActive ? (Number(extCtrl.state.viewChapter) || c) : c;
+    return {
+      book: stepBook,
+      chapter: stepChapter,
+      label: `${getBookName(stepBook)} ${stepChapter}`
+    };
+  }
+
   function computeInspectionScopeKey() {
     const lxxScope = getCurrentLxxScope();
-    const targetBook = activeSourceId === 'centerblc_lxx' ? lxxScope.book : b;
-    const targetChap = activeSourceId === 'centerblc_lxx' ? lxxScope.chapter : c;
-    return `${targetBook}:${targetChap}:${lxxScope.recension}:${activeEdition}`;
+    const stepScope = getCurrentStepScope();
+    const targetBook = activeSourceId === 'centerblc_lxx'
+      ? lxxScope.book
+      : (activeSourceId === 'stepbible_data' ? stepScope.book : b);
+    const targetChap = activeSourceId === 'centerblc_lxx'
+      ? lxxScope.chapter
+      : (activeSourceId === 'stepbible_data' ? stepScope.chapter : c);
+    return `${activeSourceId}:${targetBook}:${targetChap}:${lxxScope.recension}:${activeEdition}`;
   }
 
   const extCtrl = createExternalDbPanelController({
@@ -1204,7 +1247,12 @@ export function openMaculaVersePanel({
     onRender: () => {
       if (destroyed) return;
       render();
-      if (showTrDrawer && !trInspectLoading && !trBusy && activeSourceId === 'centerblc_lxx') {
+      if (
+        showTrDrawer &&
+        !trInspectLoading &&
+        !trBusy &&
+        (activeSourceId === 'centerblc_lxx' || activeSourceId === 'stepbible_data')
+      ) {
         const nextKey = computeInspectionScopeKey();
         if (nextKey !== lastInspectedScopeKey) {
           refreshTranslationInspection();
@@ -1304,9 +1352,14 @@ export function openMaculaVersePanel({
     }
 
     const lxxScope = getCurrentLxxScope();
-    const inspectBook = activeSourceId === 'centerblc_lxx' ? lxxScope.book : b;
-    const inspectChapter = activeSourceId === 'centerblc_lxx' ? lxxScope.chapter : c;
-    lastInspectedScopeKey = `${inspectBook}:${inspectChapter}:${lxxScope.recension}:${activeEdition}`;
+    const stepScope = getCurrentStepScope();
+    const inspectBook = activeSourceId === 'centerblc_lxx'
+      ? lxxScope.book
+      : (activeSourceId === 'stepbible_data' ? stepScope.book : b);
+    const inspectChapter = activeSourceId === 'centerblc_lxx'
+      ? lxxScope.chapter
+      : (activeSourceId === 'stepbible_data' ? stepScope.chapter : c);
+    lastInspectedScopeKey = `${activeSourceId}:${inspectBook}:${inspectChapter}:${lxxScope.recension}:${activeEdition}`;
 
     trInspectLoading = true;
     render();
@@ -1345,8 +1398,7 @@ export function openMaculaVersePanel({
       ? 'todos os 3 tipos'
       : (bucket === 'speaker' ? 'Falantes' : (bucket === 'gloss' ? 'Glosas' : 'Notas Condicionais'));
 
-    clearMaculaCache();
-    clearExternalDbsCache();
+    clearAllSourceCaches();
 
     if (activeSourceId === 'clear_bible') {
       await loadBundle({ preserveSelection: true });
@@ -1376,6 +1428,7 @@ export function openMaculaVersePanel({
     }
 
     const lxxScope = getCurrentLxxScope();
+    const stepScope = getCurrentStepScope();
 
     trBusy = true;
     trErrorText = '';
@@ -1390,9 +1443,11 @@ export function openMaculaVersePanel({
         if (destroyed) return;
         const lbl = kind === 'lxx_chapter_glosses'
           ? 'glosas da Septuaginta (LXX)'
-          : (p.bucket === 'speaker'
-              ? 'falantes'
-              : (p.bucket === 'gloss' ? 'glosas' : 'notas'));
+          : (kind === 'step_chapter_glosses'
+              ? 'glosas do STEPBible (Tyndale)'
+              : (p.bucket === 'speaker'
+                  ? 'falantes'
+                  : (p.bucket === 'gloss' ? 'glosas' : 'notas')));
         trStatusText = `Traduzindo ${lbl} (lote ${p.batchIndex}/${p.totalBatches} • ${p.translatedSoFar}/${p.totalPending} concluídos)...`;
         render();
       };
@@ -1412,6 +1467,14 @@ export function openMaculaVersePanel({
           book: lxxScope.book,
           chapter: lxxScope.chapter,
           recension: lxxScope.recension,
+          forceRetranslate,
+          signal: trAbort.signal,
+          onProgress
+        });
+      } else if (kind === 'step_chapter_glosses') {
+        res = await translateStepChapterGlosses({
+          book: stepScope.book,
+          chapter: stepScope.chapter,
           forceRetranslate,
           signal: trAbort.signal,
           onProgress
@@ -1440,8 +1503,7 @@ export function openMaculaVersePanel({
       } else if (translated > 0 && missing > 0) {
         trStatusText = `Parcialmente concluído: ${translated} termo(s) traduzido(s) e salvo(s); ${missing} ainda pendente(s) (${reqs} req. • ${modelLbl}). Toque novamente para concluir os restantes.`;
         eventBus.emit(EVENTS.TOAST, `${translated} tradução(ões) salva(s) (${missing} restante(s)).`);
-        clearMaculaCache();
-        clearExternalDbsCache();
+        clearAllSourceCaches();
         if (activeSourceId === 'clear_bible') {
           await loadBundle({ preserveSelection: true });
         } else {
@@ -1451,8 +1513,7 @@ export function openMaculaVersePanel({
       } else if (translated > 0) {
         trStatusText = `Concluído: ${translated} termo(s) ${forceRetranslate ? 'retraduzido(s)' : 'traduzido(s)'} e salvo(s) permanentemente (${reqs} req. • ${modelLbl}).`;
         eventBus.emit(EVENTS.TOAST, `${translated} tradução(ões) PT-BR salva(s) no cache.`);
-        clearMaculaCache();
-        clearExternalDbsCache();
+        clearAllSourceCaches();
         if (activeSourceId === 'clear_bible') {
           await loadBundle({ preserveSelection: true });
         } else {
@@ -1477,8 +1538,7 @@ export function openMaculaVersePanel({
         ? 'Tradução cancelada (o progresso dos lotes já concluídos foi salvo).'
         : ((err && err.message) || 'Falha ao traduzir em lote.');
       trStatusText = '';
-      clearMaculaCache();
-      clearExternalDbsCache();
+      clearAllSourceCaches();
       if (activeSourceId === 'clear_bible') {
         await loadBundle({ preserveSelection: true });
       } else {
@@ -1518,8 +1578,7 @@ export function openMaculaVersePanel({
       try {
         const text = await file.text();
         const res = await importMaculaPtCacheJson(text);
-        clearMaculaCache();
-        clearExternalDbsCache();
+        clearAllSourceCaches();
         eventBus.emit(EVENTS.TOAST, `Backup importado: ${res.totalImported} tradução(ões) PT-BR restaurada(s).`);
         if (activeSourceId === 'clear_bible') {
           await loadBundle({ preserveSelection: true });
@@ -1597,10 +1656,15 @@ export function openMaculaVersePanel({
       findExternalDbById('centerblc_lxx') ||
       (trInspect && trInspect.lxx && trInspect.lxx.available)
     );
+    const hasStep = Boolean(
+      findExternalDbById('stepbible_data') ||
+      (trInspect && trInspect.step && trInspect.step.available)
+    );
     const stats = (trInspect && trInspect.cacheStats) || getMaculaPtCacheStats();
     const modes = getAllMaculaPtDisplayModes();
     const chLabel = `${getBookName(b)} ${c}`;
     const lxxScope = getCurrentLxxScope();
+    const stepScope = getCurrentStepScope();
 
     // 1. Métricas de Falantes (66 livros — Clear-Bible)
     const spkTotal = trInspect ? trInspect.totalSpeakersCount : 0;
@@ -1641,6 +1705,20 @@ export function openMaculaVersePanel({
           : `${lxxScope.label}: ${lxxChPend > 0 ? `faltam ${formatIntPt(lxxChPend)} glosa(s) (~${lxxChReqs} req.)` : '100% traduzido na LXX'}${lxxTotalUnique > 0 ? ` • Total na LXX: ${formatIntPt(lxxTotalUnique)} glosas únicas` : ''}`)
       : `Calculando glosas da Septuaginta em ${lxxScope.label}...`;
 
+    // 2C. Métricas de Glosas (STEPBible Tyndale House — isoladas do Clear-Bible e da LXX)
+    const stepData = (trInspect && trInspect.step) || null;
+    const stepChTotal = stepData ? stepData.totalChapterGlossesCount : 0;
+    const stepChDone = stepData ? stepData.translatedChapterGlossesCount : 0;
+    const stepChPend = stepData ? stepData.pendingChapterGlossesCount : null;
+    const stepChReqs = stepData ? stepData.estChapterGlossRequests : 1;
+    const stepTotalUnique = stepData ? stepData.totalStepGlossesCount : 0;
+    const stepChMetrics = formatProgressMetrics(stepChDone, stepChTotal);
+    const stepSubline = stepData
+      ? (stepChTotal === 0
+          ? `Sem glosas STEPBible para ${stepScope.label}${stepTotalUnique > 0 ? ` • Base STEPBible: ${formatIntPt(stepTotalUnique)} glosas únicas` : ''}`
+          : `${stepScope.label}: ${stepChPend > 0 ? `faltam ${formatIntPt(stepChPend)} glosa(s) (~${stepChReqs} req.)` : '100% traduzido no STEPBible'}${stepTotalUnique > 0 ? ` • Total STEPBible: ${formatIntPt(stepTotalUnique)} glosas únicas` : ''}`)
+      : `Calculando glosas do STEPBible em ${stepScope.label}...`;
+
     // 3. Métricas de Notas Condicionais (NT — Clear-Bible)
     const noteTotal = trInspect ? trInspect.totalNotesCount : 0;
     const noteDone = trInspect ? trInspect.translatedNotesCount : stats.noteCount;
@@ -1656,6 +1734,42 @@ export function openMaculaVersePanel({
     const allSamePt = modes.speaker === 'pt' && modes.gloss === 'pt' && modes.note === 'pt';
     const allSameBoth = modes.speaker === 'both' && modes.gloss === 'both' && modes.note === 'both';
     const allSameOrig = modes.speaker === 'orig' && modes.gloss === 'orig' && modes.note === 'orig';
+
+    const stepRowHtml = hasStep
+      ? `
+        <div class="mac-tr-row mac-tr-row--step">
+          <div class="mac-tr-row-top">
+            <span class="mac-tr-cat" style="color:#047857;">STEPBible (Tyndale House) — ${escapeHtml(stepScope.label)}</span>
+            <span class="mac-tr-meta${stepChTotal > 0 && stepChPend === 0 ? ' is-complete' : ''}">
+              ${stepChTotal > 0
+                ? `${formatIntPt(stepChMetrics.done)} / ${formatIntPt(stepChMetrics.total)} (${stepChMetrics.pctLabel})`
+                : (stepTotalUnique > 0 ? `${formatIntPt(stepTotalUnique)} glosas no STEPBible` : 'STEPBible pronto')}
+            </span>
+          </div>
+          ${stepChTotal > 0 ? `
+            <div class="mac-tr-bar-track">
+              <div class="mac-tr-bar-fill mac-tr-bar-fill--step" style="width:${stepChMetrics.pctNum}%;"></div>
+            </div>
+          ` : ''}
+          <div class="mac-tr-subline">${escapeHtml(stepSubline)}</div>
+          <div class="mac-tr-row-foot">
+            ${buildModeSegmentedHtml('gloss', modes.gloss)}
+            <div class="mac-btn-row">
+              <button type="button" class="mac-btn mac-btn--step mac-btn--sm" id="mac-tr-step-glosses" ${trBusy || stepChTotal === 0 || stepChPend === 0 ? 'disabled' : ''}>
+                ${stepChTotal > 0 && stepChPend === 0
+                  ? 'STEPBible 100% ✓'
+                  : `Traduzir STEPBible${stepChPend !== null && stepChPend > 0 ? ` (${formatIntPt(stepChPend)} • ~${stepChReqs} req.)` : ''}`}
+              </button>
+              ${stepChTotal > 0 ? `
+                <button type="button" class="mac-btn mac-btn--sm" id="mac-tr-step-retranslate" ${trBusy ? 'disabled' : ''} title="Retraduzir todas as glosas deste capítulo no STEPBible para corrigir traduções antigas">
+                  Retraduzir
+                </button>
+              ` : ''}
+            </div>
+          </div>
+        </div>
+      `
+      : '';
 
     const lxxRowHtml = hasLxx
       ? `
@@ -1787,10 +1901,13 @@ export function openMaculaVersePanel({
       </div>
     `;
 
-    // Quando a guia Septuaginta (LXX) está ativa, coloca o bloco da LXX primeiro para acesso imediato
-    const orderedRowsHtml = activeSourceId === 'centerblc_lxx'
-      ? `${lxxRowHtml}${clearGlossRowHtml}${speakersRowHtml}${notesRowHtml}`
-      : `${speakersRowHtml}${clearGlossRowHtml}${lxxRowHtml}${notesRowHtml}`;
+    // Coloca a fonte atualmente selecionada no topo da gaveta de tradução para acesso imediato
+    let orderedRowsHtml = `${speakersRowHtml}${clearGlossRowHtml}${lxxRowHtml}${stepRowHtml}${notesRowHtml}`;
+    if (activeSourceId === 'stepbible_data') {
+      orderedRowsHtml = `${stepRowHtml}${clearGlossRowHtml}${lxxRowHtml}${speakersRowHtml}${notesRowHtml}`;
+    } else if (activeSourceId === 'centerblc_lxx') {
+      orderedRowsHtml = `${lxxRowHtml}${clearGlossRowHtml}${stepRowHtml}${speakersRowHtml}${notesRowHtml}`;
+    }
 
     return `
       <section class="mac-card mac-card--tr">
@@ -2324,7 +2441,7 @@ export function openMaculaVersePanel({
         <div class="mac-card mac-card--accent">
           <div class="mac-card-title">Base do Texto Original (<code>macula_bible.db</code>) ainda não instalada</div>
           <div style="color:var(--text-muted);">
-            Para ativar análise interlinear dos 66 livros, árvores sintáticas, rastreador de participantes, condicionais do NT e citações de falantes, copie o arquivo <strong><code>macula_bible.db</code></strong> (ou bancos independentes como <code>centerblc_lxx.db</code>) para <code>EstudoBiblico/Download/</code> ou <code>${escapeHtml((dbStatus && dbStatus.expectedPath) || 'EstudoBiblico/Bancos/MACULA/macula_bible.db')}</code>.
+            Para ativar análise interlinear dos 66 livros, árvores sintáticas, rastreador de participantes, condicionais do NT e citações de falantes, copie o arquivo <strong><code>macula_bible.db</code></strong> (ou bancos independentes como <code>centerblc_lxx.db</code> e <code>stepbible_data.db</code>) para <code>EstudoBiblico/Download/</code> ou <code>${escapeHtml((dbStatus && dbStatus.expectedPath) || 'EstudoBiblico/Bancos/MACULA/macula_bible.db')}</code>.
           </div>
           ${typeof onOpenInboxSetup === 'function' ? '<div><button type="button" class="mac-btn mac-btn--primary" id="mac-open-inbox">Verificar pasta Download</button></div>' : ''}
         </div>
@@ -2431,6 +2548,12 @@ export function openMaculaVersePanel({
     backdrop.querySelector('#mac-tr-lxx-retranslate')?.addEventListener('click', () =>
       runTranslationTask('lxx_chapter_glosses', { forceRetranslate: true })
     );
+    backdrop.querySelector('#mac-tr-step-glosses')?.addEventListener('click', () =>
+      runTranslationTask('step_chapter_glosses', { forceRetranslate: false })
+    );
+    backdrop.querySelector('#mac-tr-step-retranslate')?.addEventListener('click', () =>
+      runTranslationTask('step_chapter_glosses', { forceRetranslate: true })
+    );
     backdrop.querySelector('#mac-tr-all-speakers')?.addEventListener('click', () => runTranslationTask('all_speakers'));
     backdrop.querySelector('#mac-tr-all-notes')?.addEventListener('click', () => runTranslationTask('all_notes'));
     backdrop.querySelector('#mac-tr-cancel')?.addEventListener('click', () => {
@@ -2479,19 +2602,30 @@ export function openMaculaVersePanel({
       if (!grounding) return;
 
       const refLbl = isExt ? extCtrl.getActiveRefLabel() : formatReference(b, c, v);
-      const prompt = isExt && activeSourceId === 'centerblc_lxx'
-        ? [
-            `Faça uma análise exegética clara e fiel em português de ${refLbl} na Septuaginta (LXX — Rahlfs 1935 / CenterBLC) usando exclusivamente os dados linguísticos verificados abaixo (sem inventar morfologia ou lemas).`,
-            'Destaque: (1) escolhas lexicais gregas relevantes da LXX, (2) morfologia verbal/nominal decisiva para o sentido, (3) eventuais nuances interpretativas características da Septuaginta frente ao Antigo Testamento hebraico e (4) importância para citações no Novo Testamento quando aplicável.',
-            '',
-            grounding
-          ].join('\n')
-        : [
-            `Faça uma análise exegética clara e fiel em português de ${refLbl} usando exclusivamente os dados linguísticos acadêmicos verificados abaixo (sem inventar morfologia ou raízes).`,
-            'Destaque: (1) palavras-chave no original e seus sentidos exatos, (2) estrutura sintática/oração principal, (3) quem está falando e cadeia de participantes, e (4) condicionais ou variantes textuais se presentes.',
-            '',
-            grounding
-          ].join('\n');
+      let prompt = '';
+
+      if (isExt && activeSourceId === 'centerblc_lxx') {
+        prompt = [
+          `Faça uma análise exegética clara e fiel em português de ${refLbl} na Septuaginta (LXX — Rahlfs 1935 / CenterBLC) usando exclusivamente os dados linguísticos verificados abaixo (sem inventar morfologia ou lemas).`,
+          'Destaque: (1) escolhas lexicais gregas relevantes da LXX, (2) morfologia verbal/nominal decisiva para o sentido, (3) eventuais nuances interpretativas características da Septuaginta frente ao Antigo Testamento hebraico e (4) importância para citações no Novo Testamento quando aplicável.',
+          '',
+          grounding
+        ].join('\n');
+      } else if (isExt && activeSourceId === 'stepbible_data') {
+        prompt = [
+          `Faça uma análise exegética clara e fiel em português de ${refLbl} baseada exclusivamente nos dados verificados do STEPBible (Tyndale House, Cambridge) abaixo (sem inventar variantes, homônimos ou morfologia).`,
+          'Destaque: (1) palavras-chave com seus códigos Strong Estendidos (dStrong) e eventual desambiguação de homônimos (TBESH/TBESG), (2) variantes textuais multi-tradição (NA28/SBLGNT × TR/Bizantino no NT ou Ketiv/Qere no AT) se presentes, (3) identidade histórica exata dos nomes próprios individualizados (TIPNR) se houver e (4) implicações práticas para tradução e exegese.',
+          '',
+          grounding
+        ].join('\n');
+      } else {
+        prompt = [
+          `Faça uma análise exegética clara e fiel em português de ${refLbl} usando exclusivamente os dados linguísticos acadêmicos verificados abaixo (sem inventar morfologia ou raízes).`,
+          'Destaque: (1) palavras-chave no original e seus sentidos exatos, (2) estrutura sintática/oração principal, (3) quem está falando e cadeia de participantes, e (4) condicionais ou variantes textuais se presentes.',
+          '',
+          grounding
+        ].join('\n');
+      }
 
       close();
       if (typeof onAskAiWithGrounding === 'function') {
