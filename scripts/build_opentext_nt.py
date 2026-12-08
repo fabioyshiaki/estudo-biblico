@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """
-Compilador independente do banco SQLite `opentext_nt.db` (Python puro sobre XML do OpenText.org).
+Compilador independente do banco SQLite `opentext_nt.db` (v2 — suporte a `OpenText-org/GNT_annotation_v1.0`).
 Fonte única e exclusiva: OpenText.org (McMaster Divinity College — Análise Sistêmico-Funcional do NT).
+Repositório oficial: https://github.com/OpenText-org/GNT_annotation_v1.0
 Licença da fonte: CC BY-SA 4.0 / OpenText.org
 
 Isolamento por autor:
 - Grava exclusivamente `opentext_nt.db` com `project_id = opentext_nt` em `source_meta`.
-- Estrutura dedicada à Análise Sistêmico-Funcional (SFL) do NT em 3 níveis:
-  Oração (`S`, `P`, `C`, `A`, `cj`, `add`), Grupo (`wg`/função de grupo) e Palavra (`surface`, `lemma`, `morph`).
+- Suporta o formato XML inline (`<unit type="cl">`, `<unit type="wg">`) bem como o formato
+  clássico (`<cl>`, `<clause>`, `<wg>`, `<S>`, `<P>`, `<C>`, `<A>`, `<cj>`, `<add>`).
 """
 
 import argparse
@@ -62,11 +63,14 @@ def strip_ns(tag: str) -> str:
 
 
 def resolve_nt_book(raw: str):
-    clean = re.sub(r"[^a-z0-9]+", "", str(raw or "").strip().lower())
+    raw_s = str(raw or "").strip()
+    # Remove prefixos numéricos de ordenação (ex.: "01-matthew", "07-1corinthians", "09-galatians")
+    raw_s = re.sub(r"^\d{2}[-_\s.]+(?=[1-3]?[A-Za-z])", "", raw_s)
+    clean = re.sub(r"[^a-z0-9]+", "", raw_s.lower())
     if clean in NT_BOOK_ALIASES:
         return NT_BOOK_ALIASES[clean]
-    for k, val in NT_BOOK_ALIASES.items():
-        if len(k) >= 3 and clean.startswith(k):
+    for k, val in sorted(NT_BOOK_ALIASES.items(), key=lambda kv: len(kv[0]), reverse=True):
+        if len(k) >= 3 and (clean.startswith(k) or k in clean):
             return val
     return None
 
@@ -177,12 +181,26 @@ def create_indexes(conn: sqlite3.Connection) -> None:
     conn.commit()
 
 
+def extract_word_surface(el: ET.Element) -> str:
+    att = el.attrib
+    surf = (el.text or att.get("text") or att.get("form") or att.get("greek") or att.get("word") or "").strip()
+    if not surf:
+        for child in el:
+            ct = strip_ns(child.tag).lower()
+            if ct in ("wf", "text", "form", "greek", "word", "surface") and child.text and child.text.strip():
+                surf = child.text.strip()
+                break
+    if not surf:
+        surf = (att.get("lemma") or att.get("lex") or "").strip()
+    return surf
+
+
 def collect_text_words(elem: ET.Element) -> str:
     words = []
     for sub in elem.iter():
         t = strip_ns(sub.tag).lower()
         if t in ("w", "word", "wf"):
-            txt = (sub.text or sub.attrib.get("text") or sub.attrib.get("form") or "").strip()
+            txt = extract_word_surface(sub)
             if txt:
                 words.append(txt)
     if not words:
@@ -202,13 +220,8 @@ def build_database(repo_dir: Path, output_db: Path, repo_url: str) -> None:
 
     for sample_p in xml_files[:3]:
         try:
-            tree = ET.parse(sample_p)
-            root = tree.getroot()
-            child_tags = [strip_ns(c.tag) for c in list(root)[:8]]
-            print(
-                f"[OpenText] AMOSTRA {sample_p.relative_to(repo_dir)} -> "
-                f"root=<{strip_ns(root.tag)} {dict(list(root.attrib.items())[:4])}> | children={child_tags}"
-            )
+            raw_head = sample_p.read_text(encoding="utf-8", errors="replace")[:520].replace("\n", " ")
+            print(f"[OpenText] AMOSTRA {sample_p.relative_to(repo_dir)} -> {raw_head}")
         except Exception as exc:
             print(f"[OpenText] AMOSTRA erro em {sample_p.name}: {exc}")
 
@@ -235,7 +248,9 @@ def build_database(repo_dir: Path, output_db: Path, repo_url: str) -> None:
             continue
 
         if default_book == 0:
-            root_book = resolve_nt_book(root.attrib.get("book") or root.attrib.get("id") or root.attrib.get("name") or "")
+            root_book = resolve_nt_book(
+                root.attrib.get("book") or root.attrib.get("id") or root.attrib.get("name") or ""
+            )
             if root_book:
                 book_info = root_book
                 default_book = root_book[0]
@@ -247,9 +262,6 @@ def build_database(repo_dir: Path, output_db: Path, repo_url: str) -> None:
 
         cur_ch = 1
         cur_vs = 1
-        cur_clause_id = ""
-        cur_clause_func = ""
-        cur_group_func = ""
 
         def walk(el: ET.Element, cl_id: str, cl_fn: str, grp_fn: str):
             nonlocal cur_ch, cur_vs
@@ -257,35 +269,72 @@ def build_database(repo_dir: Path, output_db: Path, repo_url: str) -> None:
             tlow = tag.lower()
             att = el.attrib
 
-            # Atualiza capítulo/versículo em marcos
+            # Atualiza capítulo/versículo em marcos (<chapter>, <verse>, <milestone>)
             if tlow in ("chapter", "ch"):
-                ch_raw = att.get("num") or att.get("n") or att.get("id") or ""
+                ch_raw = att.get("num") or att.get("n") or att.get("id") or att.get("ref") or ""
                 m_num = re.search(r"\d+", ch_raw)
                 if m_num:
                     cur_ch = int(m_num.group(0))
-            elif tlow in ("verse", "v", "milestone"):
+            elif tlow in ("verse", "v"):
                 ref_raw = att.get("ref") or att.get("osisID") or att.get("id") or att.get("num") or att.get("n") or ""
-                b2, c2, v2 = parse_bcv_from_attr(ref_raw, default_book)
+                _, c2, v2 = parse_bcv_from_attr(ref_raw, default_book)
                 if c2 > 0 and v2 > 0:
                     cur_ch, cur_vs = c2, v2
                 elif ref_raw.isdigit():
                     cur_vs = int(ref_raw)
+            elif tlow == "milestone":
+                m_unit = (att.get("unit") or att.get("type") or "").lower()
+                ref_raw = att.get("ref") or att.get("osisID") or att.get("id") or att.get("num") or att.get("n") or ""
+                if m_unit in ("chapter", "ch"):
+                    m_num = re.search(r"\d+", ref_raw)
+                    if m_num:
+                        cur_ch = int(m_num.group(0))
+                elif m_unit in ("verse", "v"):
+                    _, c2, v2 = parse_bcv_from_attr(ref_raw, default_book)
+                    if c2 > 0 and v2 > 0:
+                        cur_ch, cur_vs = c2, v2
+                    else:
+                        m_num = re.search(r"\d+", ref_raw)
+                        if m_num:
+                            cur_vs = int(m_num.group(0))
+                else:
+                    _, c2, v2 = parse_bcv_from_attr(ref_raw, default_book)
+                    if c2 > 0 and v2 > 0:
+                        cur_ch, cur_vs = c2, v2
 
             next_cl_id = cl_id
             next_cl_fn = cl_fn
             next_grp_fn = grp_fn
 
-            if tlow in ("cl", "clause"):
-                next_cl_id = att.get("id") or att.get("ref") or f"cl_{default_book}_{cur_ch}_{cur_vs}_{len(verse_clauses.get((default_book, cur_ch, cur_vs), [])) + 1}"
-                cl_type = att.get("type") or att.get("kind") or att.get("level") or "primary"
-                cl_level = att.get("level") or att.get("connect") or ""
+            is_clause = tlow in ("cl", "clause") or (tlow == "unit" and (att.get("type") or "").lower() in ("cl", "clause"))
+            is_wg = tlow in ("wg", "wordgroup", "group") or (tlow == "unit" and (att.get("type") or "").lower() in ("wg", "wordgroup"))
 
-                # Extrai componentes SFL diretos da oração
+            if is_clause:
+                next_cl_id = (
+                    att.get("id")
+                    or att.get("old_id")
+                    or att.get("ref")
+                    or f"cl_{default_book}_{cur_ch}_{cur_vs}_{len(verse_clauses.get((default_book, cur_ch, cur_vs), [])) + 1}"
+                )
+                cl_type = att.get("connect") or att.get("subtype") or att.get("kind") or att.get("type") or "primary"
+                cl_level = att.get("level") or ""
+
                 comps = []
                 for child in el:
                     ctag = strip_ns(child.tag)
-                    if ctag in SFL_COMP_TAGS or ctag.lower() in ("s", "p", "c", "a", "cj", "add", "component"):
-                        fn_code = child.attrib.get("type") or child.attrib.get("role") or ctag
+                    clow = ctag.lower()
+                    if (
+                        ctag in SFL_COMP_TAGS
+                        or clow in ("s", "p", "c", "a", "cj", "add", "component", "clausecomponent", "element")
+                        or (clow == "unit" and (child.attrib.get("type") or "").lower() == "wg")
+                    ):
+                        fn_code = (
+                            child.attrib.get("function")
+                            or child.attrib.get("role")
+                            or child.attrib.get("subtype")
+                            or (child.attrib.get("type") if clow != "unit" else "wg")
+                            or ctag
+                        )
                         ctxt = collect_text_words(child)
                         if ctxt:
                             comps.append({"fn": fn_code, "txt": ctxt})
@@ -300,23 +349,19 @@ def build_database(repo_dir: Path, output_db: Path, repo_url: str) -> None:
                         "components": comps,
                     })
 
-            elif tag in SFL_COMP_TAGS or tlow in ("component", "clausecomponent"):
-                next_cl_fn = att.get("type") or att.get("role") or tag
+            elif tag in SFL_COMP_TAGS or tlow in ("component", "clausecomponent", "element"):
+                next_cl_fn = att.get("function") or att.get("type") or att.get("role") or tag
 
-            elif tlow in ("wg", "wordgroup", "group"):
-                next_grp_fn = att.get("role") or att.get("type") or att.get("class") or "wg"
+            elif is_wg:
+                next_grp_fn = att.get("function") or att.get("role") or att.get("subtype") or att.get("class") or "wg"
 
             elif tlow in ("w", "word", "wf"):
-                ref_attr = att.get("ref") or att.get("id") or ""
+                ref_attr = att.get("ref") or att.get("id") or att.get("old_id") or ""
                 _, c_tok, v_tok = parse_bcv_from_attr(ref_attr, default_book)
                 if c_tok > 0 and v_tok > 0:
                     cur_ch, cur_vs = c_tok, v_tok
 
-                surf = (el.text or att.get("text") or att.get("form") or "").strip()
-                if not surf:
-                    wf_el = el.find(".//wf") or el.find(".//text")
-                    if wf_el is not None and wf_el.text:
-                        surf = wf_el.text.strip()
+                surf = extract_word_surface(el)
                 if surf:
                     lemma = (att.get("lemma") or att.get("lex") or "").strip()
                     pos = (att.get("pos") or att.get("class") or "").strip()
@@ -337,7 +382,7 @@ def build_database(repo_dir: Path, output_db: Path, repo_url: str) -> None:
             for child in el:
                 walk(child, next_cl_id, next_cl_fn, next_grp_fn)
 
-        walk(root, cur_clause_id, cur_clause_func, cur_group_func)
+        walk(root, "", "", "")
 
     # Inserir dados no SQLite
     book_chapters: dict[int, set[int]] = {}
@@ -448,7 +493,7 @@ def build_database(repo_dir: Path, output_db: Path, repo_url: str) -> None:
         ("author", "OpenText.org (McMaster Divinity College)"),
         ("license", "CC BY-SA 4.0 / OpenText.org"),
         ("repo_url", repo_url),
-        ("edition", "OpenText.org SFL Greek NT"),
+        ("edition", "OpenText.org GNT Annotation v1.0"),
         ("language", "grc"),
         ("testament", "NT"),
         ("schema_version", "1"),
@@ -474,7 +519,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Compila OpenText.org (SFL NT) em SQLite isolado.")
     parser.add_argument("--repo-dir", required=True, help="Caminho do clone local do repositório OpenText.org")
     parser.add_argument("--output", required=True, help="Caminho de saída do ficheiro opentext_nt.db")
-    parser.add_argument("--repo-url", default="https://github.com/OpenText-org/OpenText-data", help="URL oficial do repositório")
+    parser.add_argument("--repo-url", default="https://github.com/OpenText-org/GNT_annotation_v1.0", help="URL oficial do repositório")
     args = parser.parse_args()
     build_database(Path(args.repo_dir).resolve(), Path(args.output).resolve(), args.repo_url)
 
