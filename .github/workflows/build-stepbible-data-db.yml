@@ -1,0 +1,79 @@
+name: Compilar Banco STEPBible (Tyndale House)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-stepbible-data:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout do repositório do app
+        uses: actions/checkout@v4
+
+      - name: Configurar Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Clonar repositório oficial STEPBible/STEPBible-Data
+        run: |
+          git clone --depth 1 https://github.com/STEPBible/STEPBible-Data.git /tmp/stepbible-data
+
+      - name: Compilar stepbible_data.db (100% isolado)
+        run: |
+          mkdir -p dist_db
+          python scripts/build_stepbible_data.py \
+            --repo-dir /tmp/stepbible-data \
+            --output dist_db/stepbible_data.db
+
+      - name: Validar integridade SQLite do banco gerado
+        run: |
+          python - << 'EOF'
+          import sqlite3, sys
+          conn = sqlite3.connect("dist_db/stepbible_data.db")
+          cur = conn.cursor()
+          meta = dict(cur.execute("SELECT key, value FROM source_meta").fetchall())
+          ot_toks = cur.execute("SELECT COUNT(*) FROM step_tokens WHERE testament='OT'").fetchone()[0]
+          nt_toks = cur.execute("SELECT COUNT(*) FROM step_tokens WHERE testament='NT'").fetchone()[0]
+          nt_vars = cur.execute("SELECT COUNT(*) FROM step_tokens WHERE testament='NT' AND has_variant=1").fetchone()[0]
+          lex_cnt = cur.execute("SELECT COUNT(*) FROM step_lexicon").fetchone()[0]
+          pn_cnt = cur.execute("SELECT COUNT(*) FROM step_proper_names").fetchone()[0]
+          pn_refs = cur.execute("SELECT COUNT(*) FROM step_proper_name_refs").fetchone()[0]
+
+          sample_gn = cur.execute(
+              "SELECT surface, translit, gloss_en, dstrong, base_strong, grammar FROM step_tokens WHERE book=1 AND chapter=1 AND verse=1 ORDER BY pos_idx LIMIT 3"
+          ).fetchall()
+          sample_mt = cur.execute(
+              "SELECT surface, translit, gloss_en, dstrong, grammar, editions, has_variant FROM step_tokens WHERE book=40 AND chapter=1 AND verse=1 ORDER BY pos_idx LIMIT 3"
+          ).fetchall()
+          sample_lex = cur.execute(
+              "SELECT estrong, base_strong, lemma, gloss_en FROM step_lexicon WHERE base_strong='H430' LIMIT 4"
+          ).fetchall()
+          sample_pn = cur.execute(
+              """SELECT p.unique_name, p.display_name, p.entity_kind, p.brief_desc
+                 FROM step_proper_name_refs r
+                 JOIN step_proper_names p ON p.id = r.entity_id
+                 WHERE r.book=40 AND r.chapter=1 AND r.verse=16 LIMIT 4"""
+          ).fetchall()
+
+          print("META:", {k: v for k, v in meta.items() if k != "files_manifest_json"})
+          print(f"VALIDAÇÃO -> OT={ot_toks}, NT={nt_toks} (variantes={nt_vars}), Lexicon={lex_cnt}, TIPNR={pn_cnt} nomes / {pn_refs} refs")
+          print("AMOSTRA Gn 1:1 (TAHOT):", sample_gn)
+          print("AMOSTRA Mt 1:1 (TAGNT):", sample_mt)
+          print("AMOSTRA Strong Estendido H430 (TBESH):", sample_lex)
+          print("AMOSTRA Homônimos Mt 1:16 (TIPNR):", sample_pn)
+
+          if ot_toks < 100000 or nt_toks < 100000 or lex_cnt < 10000:
+              sys.stderr.write("ERRO: Contagem inesperadamente baixa no banco STEPBible.\n")
+              sys.exit(1)
+          conn.close()
+          EOF
+
+      - name: Publicar stepbible_data.db nos Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: stepbible-data-db
+          path: dist_db/stepbible_data.db
+          retention-days: 30
