@@ -1,5 +1,5 @@
 /**
- * Serviço SQLite off-line exclusivo para a base `bibcrit.db`
+ * Serviço SQLite off-line exclusivo para a base `bibcrit.db` (v2 — sem fallback de outros livros)
  * Fonte única: Jossifresben/BibCrit (Apache 2.0).
  *
  * Isolamento por autor:
@@ -221,8 +221,8 @@ registerExternalSourceSummaryProvider('bibcrit', (book, chapter) =>
 );
 
 /**
- * Carrega colações e testemunhas do `bibcrit.db` para o versículo solicitado,
- * com fallback automático para o capítulo ou catálogo de referência do banco.
+ * Carrega colações e testemunhas do `bibcrit.db` estritamente para o versículo
+ * ou capítulo solicitado (nunca mistura registros de outros livros).
  */
 export async function getBibCritVerseBundle(book, chapter, verse) {
   const b = Number(book) || 1;
@@ -236,13 +236,14 @@ export async function getBibCritVerseBundle(book, chapter, verse) {
   if (!dbInfo || !dbInfo.path) {
     return {
       available: false,
+      hasVerse: false,
+      matchScope: 'none',
       projectId: 'bibcrit',
       book: b,
       chapter: c,
       verse: v,
       refPt: formatReference(b, c, v),
-      collations: [],
-      referenceWitnesses: []
+      collations: []
     };
   }
 
@@ -271,19 +272,7 @@ export async function getBibCritVerseBundle(book, chapter, verse) {
        LIMIT 12`,
       [b, c]
     );
-    matchScope = colRows.length ? 'chapter' : 'catalog';
-  }
-
-  if (!colRows.length) {
-    colRows = await queryExternalDbByPath(
-      dbInfo.path,
-      `SELECT id, book, chapter, verse, category, title, summary_en, witnesses_json, source_file
-       FROM bibcrit_collations
-       ORDER BY id ASC
-       LIMIT 10`,
-      []
-    );
-    matchScope = 'catalog';
+    matchScope = colRows.length ? 'chapter' : 'none';
   }
 
   const collations = colRows.map(enrichCollationRow);
@@ -323,25 +312,6 @@ export async function getBibCritVerseBundle(book, chapter, verse) {
     }
   }
 
-  const refWitnessRows = await queryExternalDbByPath(
-    dbInfo.path,
-    `SELECT DISTINCT witness_code, reading_text, note_en
-     FROM bibcrit_witnesses
-     ORDER BY id ASC
-     LIMIT 16`,
-    []
-  ).catch(() => []);
-
-  const referenceWitnesses = refWitnessRows.map((wr) => {
-    const up = String(wr.witness_code || '').trim().toUpperCase();
-    return {
-      code: up,
-      labelPt: translateWitnessCodePt(up),
-      readingText: String(wr.reading_text || '').trim(),
-      noteEn: String(wr.note_en || '').trim()
-    };
-  });
-
   const bundle = {
     available: true,
     hasVerse: matchScope === 'verse' && collations.length > 0,
@@ -357,8 +327,7 @@ export async function getBibCritVerseBundle(book, chapter, verse) {
     chapter: c,
     verse: v,
     refPt: formatReference(b, c, v),
-    collations,
-    referenceWitnesses
+    collations
   };
 
   lruSet(bibcritVerseCache, cacheKey, bundle, MAX_BIBCRIT_VERSE_CACHE);
@@ -366,11 +335,14 @@ export async function getBibCritVerseBundle(book, chapter, verse) {
 }
 
 /**
- * Monta bloco estruturado de *grounding* exclusivo do BibCrit para a IA Gemini.
+ * Monta bloco estruturado de *grounding* exclusivo do BibCrit para a IA Gemini
+ * apenas quando há colação real no versículo ou capítulo atual.
  */
 export async function buildBibCritAiGroundingText(book, chapter, verse) {
   const bundle = await getBibCritVerseBundle(book, chapter, verse);
-  if (!bundle || !bundle.available || !bundle.collations.length) return '';
+  if (!bundle || !bundle.available || bundle.matchScope === 'none' || !bundle.collations.length) {
+    return '';
+  }
 
   const lines = [
     `[DADOS ACADÊMICOS VERIFICADOS — BIBCRIT (${bundle.edition}) | ${bundle.refPt}]`,
