@@ -1,5 +1,5 @@
 /**
- * Motor de Tradução em Lote e Sob Demanda (EN/SYR -> PT-BR) — v9 (Grupo A completo + BHSA Grupo B):
+ * Motor de Tradução em Lote e Sob Demanda (EN/SYR -> PT-BR) — v10 (Grupo A completo + BHSA & OpenText Grupo B):
  * - Clear-Bible (`macula_bible.db`: Falantes, Glosas AT/NT e Notas Condicionais NT)
  * - Septuaginta CenterBLC (`centerblc_lxx.db`: Glosas LXX por capítulo)
  * - STEPBible Tyndale House (`stepbible_data.db`):
@@ -15,7 +15,9 @@
  *     (`translateBibCritCollationOnDemand`), preservando siglas de testemunhas e termos originais.
  * - ETCBC BHSA (`etcbc_bhsa.db`):
  *   • Invalidação coordenada de cache (`clearBhsaCache`) sincronizada com os modos `PT-BR | Ambos | Original`.
- * - Motor genérico extensível para os demais bancos SQLite dos Grupos B e C (Blocos 25–30).
+ * - OpenText.org SFL NT (`opentext_nt.db`):
+ *   • Invalidação coordenada de cache (`clearOpenTextCache`) sincronizada com os modos `PT-BR | Ambos | Original`.
+ * - Motor genérico extensível para os demais bancos SQLite dos Grupos B e C (Blocos 26–30).
  */
 
 import { nativeBridge } from '../bridge/native-bridge.js';
@@ -46,6 +48,7 @@ import {
   buildBibCritCollationCacheKey
 } from '../formats/bibcrit-service.js';
 import { clearBhsaCache } from '../formats/bhsa-service.js';
+import { clearOpenTextCache } from '../formats/opentext-service.js';
 import {
   parseRawSpeakerPayload,
   isSpeakerStaticallyTranslatedPt,
@@ -95,6 +98,7 @@ function invalidateAllGlossCaches() {
   clearPeshittaCache();
   clearBibCritCache();
   clearBhsaCache();
+  clearOpenTextCache();
 }
 
 function sleepAbortable(ms, signal) {
@@ -1270,7 +1274,7 @@ export async function inspectPendingStepTranslations({ book = 0, chapter = 0 } =
 }
 
 // =============================================================================
-// MOTOR GENÉRICO REUTILIZÁVEL PARA PRÓXIMOS BANCOS EXTERNOS (BLOCOS 25–30)
+// MOTOR GENÉRICO REUTILIZÁVEL PARA PRÓXIMOS BANCOS EXTERNOS (BLOCOS 26–30)
 // =============================================================================
 
 export async function inspectExternalSqlGlosses({
