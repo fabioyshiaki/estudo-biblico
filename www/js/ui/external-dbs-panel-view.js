@@ -1,17 +1,18 @@
 /**
- * Visualizador Modular de Fontes / Escolas Externas Independentes por Autor (v6 — Grupo A completo + BHSA Grupo B)
+ * Visualizador Modular de Fontes / Escolas Externas Independentes por Autor (v7 — Grupo A completo + BHSA & OpenText Grupo B)
  * acoplado ao Painel "Texto Original" (`macula-verse-panel.js`).
  *
  * Regras de isolamento:
  * - Cada projeto é exibido em sua própria guia de Fonte/Autor com autoria e licença explícitas.
- * - NUNCA mistura tokens, notas ou resultados entre Clear-Bible, CenterBLC, STEPBible, ETCBC, BibCrit, etc.
+ * - NUNCA mistura tokens, notas ou resultados entre Clear-Bible, CenterBLC, STEPBible, ETCBC, BibCrit, OpenText, etc.
  * - Visualizadores dedicados ativos neste estágio:
  *   1. `centerblc_lxx`  -> Septuaginta Rahlfs 1935 (CenterBLC — AT Grego + recensões paralelas).
  *   2. `stepbible_data` -> STEPBible (Tyndale House — TAHOT/TAGNT, TBESH/TBESG Strong+ e TIPNR).
  *   3. `etcbc_peshitta` -> Peshitta Siríaca (ETCBC — AT Siríaco + transcrição consonantal + tradução PT-BR sob demanda).
  *   4. `bibcrit`        -> BibCrit (Jossifresben — Colação Crítica comparada entre testemunhas + tradução PT-BR sob demanda).
  *   5. `etcbc_bhsa`     -> BHSA (ETCBC — Sintaxe discursiva do AT: orações, domínios N/D/Q e funções de sintagmas).
- * - Os demais projetos dos Blocos 25–30 (Grupos B e C) exibem um cartão de metadados validados até a ativação
+ *   6. `opentext_nt`    -> OpenText.org (McMaster — Análise Sistêmico-Funcional do NT em 3 níveis + Louw-Nida).
+ * - Os demais projetos dos Blocos 26–30 (Grupos B e C) exibem um cartão de metadados validados até a ativação
  *   de seus visualizadores dedicados.
  */
 
@@ -37,6 +38,10 @@ import {
   ensureBhsaPanelStyles,
   createBhsaPanelController
 } from './bhsa-panel-view.js';
+import {
+  ensureOpenTextPanelStyles,
+  createOpenTextPanelController
+} from './opentext-panel-view.js';
 
 function escapeHtml(str) {
   return String(str || '')
@@ -68,6 +73,7 @@ export function ensureExternalDbsPanelStyles() {
   ensurePeshittaPanelStyles();
   ensureBibCritPanelStyles();
   ensureBhsaPanelStyles();
+  ensureOpenTextPanelStyles();
   if (document.getElementById('macula-external-dbs-styles')) return;
 
   const st = document.createElement('style');
@@ -316,6 +322,23 @@ export function createExternalDbPanelController({
     onClosePanel
   });
 
+  const opentextCtrl = createOpenTextPanelController({
+    book,
+    chapter,
+    verse,
+    onRender,
+    onScopeChange: ({ viewBook, viewChapter, viewVerse }) => {
+      if (state.projectId === 'opentext_nt') {
+        state.viewBook = viewBook;
+        state.viewChapter = viewChapter;
+        state.viewVerse = viewVerse;
+      }
+    },
+    onLookupDictionary,
+    onNavigateVerse,
+    onClosePanel
+  });
+
   let loadSeq = 0;
 
   async function loadSource(dbInfo, {
@@ -401,6 +424,22 @@ export function createExternalDbPanelController({
       return;
     }
 
+    // Delegação isolada para o controlador dedicado do OpenText.org (SFL NT)
+    if (dbInfo.projectId === 'opentext_nt') {
+      state.loading = false;
+      state.error = '';
+      state.bundle = null;
+      await opentextCtrl.load({
+        dbInfo,
+        targetBook: state.viewBook,
+        targetChapter: state.viewChapter,
+        targetVerse: state.viewVerse,
+        initialSubTab: subTab,
+        preserveSelection
+      });
+      return;
+    }
+
     const prevIdx = state.selectedTokenIdx;
     if (recension !== undefined && recension !== null) {
       state.recension = String(recension);
@@ -470,6 +509,10 @@ export function createExternalDbPanelController({
       await bhsaCtrl.reload({ preserveSelection });
       return;
     }
+    if (state.projectId === 'opentext_nt') {
+      await opentextCtrl.reload({ preserveSelection });
+      return;
+    }
     await loadSource(state.dbInfo, {
       recension: state.recension,
       targetBook: state.viewBook,
@@ -505,6 +548,9 @@ export function createExternalDbPanelController({
     if (state.projectId === 'etcbc_bhsa') {
       return bhsaCtrl.buildAiGrounding();
     }
+    if (state.projectId === 'opentext_nt') {
+      return opentextCtrl.buildAiGrounding();
+    }
     if (state.projectId === 'centerblc_lxx') {
       return buildCenterBlcLxxAiGroundingText(
         state.viewBook,
@@ -528,6 +574,9 @@ export function createExternalDbPanelController({
     }
     if (state.projectId === 'etcbc_bhsa') {
       return bhsaCtrl.getHeaderSubtitle();
+    }
+    if (state.projectId === 'opentext_nt') {
+      return opentextCtrl.getHeaderSubtitle();
     }
     const db = state.dbInfo;
     if (!db) return 'Base linguística externa independente';
@@ -553,6 +602,9 @@ export function createExternalDbPanelController({
     }
     if (state.projectId === 'etcbc_bhsa') {
       return bhsaCtrl.getActiveRefLabel();
+    }
+    if (state.projectId === 'opentext_nt') {
+      return opentextCtrl.getActiveRefLabel();
     }
     if (state.viewBook >= 1 && state.viewBook <= 66) {
       return formatReference(state.viewBook, state.viewChapter, state.viewVerse);
@@ -811,6 +863,9 @@ export function createExternalDbPanelController({
     if (state.projectId === 'etcbc_bhsa') {
       return bhsaCtrl.renderBodyHtml();
     }
+    if (state.projectId === 'opentext_nt') {
+      return opentextCtrl.renderBodyHtml();
+    }
     if (state.loading) {
       return `<div class="mac-card" style="text-align:center;padding:24px;">Consultando ${escapeHtml((state.dbInfo && state.dbInfo.displayName) || 'base externa')} off-line...</div>`;
     }
@@ -843,6 +898,10 @@ export function createExternalDbPanelController({
     }
     if (state.projectId === 'etcbc_bhsa') {
       bhsaCtrl.bindEvents(rootEl);
+      return;
+    }
+    if (state.projectId === 'opentext_nt') {
+      opentextCtrl.bindEvents(rootEl);
       return;
     }
 
@@ -968,6 +1027,9 @@ export function createExternalDbPanelController({
       }
       if (state.projectId === 'etcbc_bhsa') {
         return bhsaCtrl.hasDataForAi();
+      }
+      if (state.projectId === 'opentext_nt') {
+        return opentextCtrl.hasDataForAi();
       }
       return Boolean(
         state.projectId === 'centerblc_lxx' &&
