@@ -1,11 +1,12 @@
 /**
- * Réplicas Isoladas e Editáveis de Bíblia, Comentário e Dicionário para a Mesa Exegética (v3.3 — Texto Original).
+ * Réplicas Isoladas e Editáveis de Bíblia, Comentário e Dicionário para a Mesa Exegética (v3.4 — Texto Original + Roteamento Strong/Léxico).
  * - NUNCA altera o estado global (`store`) de Bíblia, Comentário ou Dicionário padrão.
  * - NUNCA escreve em nenhum arquivo `.bbl.mybible`, `.cmt.mybible` ou `.dct.mybible`.
- * - No Dicionário da Exegese, substitui o campo de digitação na barra superior por um botão
- *   seletor (`Termo ▾`) que abre diretamente a lista navegável de verbetes do dicionário ativo.
- * - Integra o Painel Linguístico do Texto Original (66 livros off-line: AT/NT, Árvore Sintática,
- *   Participantes, Papéis Semânticos, Falantes e Condicionais do NT) de forma 100% isolada na Mesa Exegética.
+ * - No Dicionário da Exegese, usa o mesmo motor de roteamento inteligente da tela principal
+ *   (`getPreferredDictionaryPathsForLookup` + `lookupExactAcrossDictionaries` + proteção contra
+ *   captura de Strongs por dicionários não-Strong como Louw-Nida/TWOT/GK).
+ * - Integra o Painel Linguístico do Texto Original (Clear-Bible + bancos externos independentes
+ *   por autor como CenterBLC Septuaginta LXX) de forma 100% isolada na Mesa Exegética.
  * - Aplica em todos os 3 recursos:
  *   • Filtro de módulos pelas etiquetas anotadas (incl. Transliteração e recursos v3).
  *   • Marcações simultâneas nas 4 camadas (`applyExegesisMarksToElement`).
@@ -16,10 +17,24 @@
 import { store } from '../core/store.js';
 import { getBookName, formatReference } from '../core/canon.js';
 import { parseBibleReference } from '../core/bible-refs.js';
+import {
+  getModuleProfile,
+  getPreferredDictionaryPathsForLookup
+} from '../core/module-capabilities.js';
 import { nativeBridge } from '../bridge/native-bridge.js';
 import { getAdapterForModule } from '../formats/format-registry.js';
 import { myswordCommentaryAdapter } from '../formats/mysword-commentary.js';
 import { myswordDictionaryAdapter, normalizeLookupTerm } from '../formats/mysword-dictionary.js';
+import {
+  lookupExactAcrossDictionaries,
+  detectLookupKind
+} from '../formats/dictionary-lookup.js';
+import {
+  isAnyMorphCode,
+  isUgntMorphCode,
+  expandMorphologyLookupCandidates,
+  buildUgntMorphFallbackHtml
+} from '../formats/morph-mapper.js';
 import { resolveDictionaryImageUrl } from '../formats/media-cache.js';
 import { ensureCompanionStyles } from '../formats/companion-dicts.js';
 import {
@@ -85,6 +100,52 @@ function formatCustomTextHtml(customText) {
 
 function isInternalDict(mod) {
   return Boolean(mod && (mod.isInternalDictionary || mod.resourceKind !== 'dictionary'));
+}
+
+function normalizeAsciiMeta(str) {
+  return String(str || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+}
+
+function isStrongDictionaryModule(mod) {
+  if (!mod) return false;
+  if (mod.hasStrongs) return true;
+  const prof = getModuleProfile(mod);
+  if (prof && Array.isArray(prof.keys) && prof.keys.includes('strong')) {
+    return true;
+  }
+  const hay = normalizeAsciiMeta(
+    `${mod.abbr || ''} ${mod.title || ''} ${mod.fileName || ''} ${mod.description || ''}`
+  );
+  return /\bstrongs?\b|\bsec\b/.test(hay);
+}
+
+function isNonStrongNumericDictionary(mod) {
+  if (!mod || isStrongDictionaryModule(mod)) return false;
+  const hay = normalizeAsciiMeta(
+    `${mod.abbr || ''} ${mod.title || ''} ${mod.fileName || ''} ${mod.description || ''}`
+  );
+  return /\btwot\b|theological wordbook|\bgk\b|goodrick|kohlenberger|\bgesenius\b|louw.?nida|\btdnt\b/.test(hay);
+}
+
+function isDictCompatibleForQuery(mod, { isStrong = false, effectiveHint = '' } = {}) {
+  if (!mod) return false;
+  if (isStrong) return isStrongDictionaryModule(mod);
+  if (effectiveHint === 'louw') {
+    const prof = getModuleProfile(mod);
+    if (prof && Array.isArray(prof.keys) && prof.keys.includes('louw_nida')) return true;
+    const hay = normalizeAsciiMeta(`${mod.abbr || ''} ${mod.title || ''} ${mod.fileName || ''}`);
+    return /louw|nida/.test(hay);
+  }
+  if (effectiveHint === 'morph') {
+    const prof = getModuleProfile(mod);
+    if (prof && Array.isArray(prof.keys) && prof.keys.includes('morph')) return true;
+    const hay = normalizeAsciiMeta(`${mod.abbr || ''} ${mod.title || ''} ${mod.fileName || ''}`);
+    return /morph|morf|robinson|rmac|pars|gram/.test(hay);
+  }
+  return true;
 }
 
 function ensureExegesisMaculaVerseStyles() {
@@ -517,7 +578,6 @@ export function mountExegesisBibleReplica({
 
     const listEl = containerEl.querySelector('#exg-b-verses');
     listEl?.addEventListener('click', (ev) => {
-      // Botão Texto Original na barra rápida do versículo selecionado
       const maculaQuickBtn = ev.target.closest('[data-exg-macula-verse]');
       if (maculaQuickBtn) {
         ev.stopPropagation();
@@ -526,7 +586,6 @@ export function mountExegesisBibleReplica({
         return;
       }
 
-      // Selos do Texto Original (Falante, Condicional NT, Variante SBL/N1904)
       const maculaPillBtn = ev.target.closest('[data-macula-verse]');
       if (maculaPillBtn) {
         ev.stopPropagation();
@@ -536,7 +595,6 @@ export function mountExegesisBibleReplica({
         return;
       }
 
-      // Toque direto no número do versículo quando a base do Texto Original está ativa
       const verseNumMacula = ev.target.closest('.verse-num.has-macula');
       if (verseNumMacula && chapterMaculaMarkers && chapterMaculaMarkers.available) {
         const parentVerse = verseNumMacula.closest('.exg-verse-item');
@@ -1004,7 +1062,7 @@ export function mountExegesisCommentaryReplica({
 }
 
 // ============================================================================
-// 3. RÉPLICA DE DICIONÁRIO NA EXEGESE (LISTA NAVEGÁVEL DE TERMOS)
+// 3. RÉPLICA DE DICIONÁRIO NA EXEGESE (ROTEAMENTO STRONG/LÉXICO + LISTA DE TERMOS)
 // ============================================================================
 
 async function fetchDictionaryTermsList(mod, { query = '', limit = DICT_TERMS_PAGE_SIZE, offset = 0 } = {}) {
@@ -1230,10 +1288,11 @@ export function mountExegesisDictionaryReplica({
     return fallback;
   }
 
-  async function loadEntryInModule(mod, rawTerm, delta = 0) {
-    if (!mod) return null;
+  async function loadFirstOrAdjacentInModule(mod, curWord = '', delta = 0) {
+    if (!mod || !mod.path) return null;
+
     if (isInternalDict(mod)) {
-      const clean = String(rawTerm || '').trim();
+      const clean = String(curWord || '').trim();
       let sql = 'SELECT word, data FROM dictionary ORDER BY UPPER(TRIM(word)) ASC, word ASC LIMIT 1';
       let params = [];
       if (delta !== 0 && clean) {
@@ -1241,10 +1300,6 @@ export function mountExegesisDictionaryReplica({
           ? 'SELECT word, data FROM dictionary WHERE UPPER(TRIM(word)) > ? ORDER BY UPPER(TRIM(word)) ASC, word ASC LIMIT 1'
           : 'SELECT word, data FROM dictionary WHERE UPPER(TRIM(word)) < ? ORDER BY UPPER(TRIM(word)) DESC, word DESC LIMIT 1';
         params = [clean.toUpperCase()];
-      } else if (clean) {
-        const up = clean.toUpperCase();
-        sql = 'SELECT word, data FROM dictionary WHERE UPPER(TRIM(word)) = ? OR UPPER(TRIM(word)) LIKE ? ORDER BY CASE WHEN UPPER(TRIM(word)) = ? THEN 0 ELSE 1 END, LENGTH(word) ASC LIMIT 1';
-        params = [up, `${up}%`, up];
       }
       const rows = extractRows(await nativeBridge.queryModule(mod.path, sql, params));
       if (!rows.length) return null;
@@ -1256,51 +1311,225 @@ export function mountExegesisDictionaryReplica({
     }
 
     if (delta !== 0) {
-      return myswordDictionaryAdapter.getAdjacentEntry(mod.path, rawTerm || '', delta);
+      const adj = await myswordDictionaryAdapter.getAdjacentEntry(mod.path, curWord || '', delta);
+      return adj ? { ...adj, modulePath: mod.path } : null;
     }
-    if (rawTerm) {
-      const norm = normalizeLookupTerm(rawTerm);
-      const hit = await myswordDictionaryAdapter.getEntry(mod.path, norm || rawTerm);
-      if (hit) return hit;
-    }
-    return myswordDictionaryAdapter.getFirstEntry(mod.path);
+
+    const first = await myswordDictionaryAdapter.getFirstEntry(mod.path);
+    return first ? { ...first, modulePath: mod.path } : null;
   }
 
-  async function render({ term = '', delta = 0, preserveScroll = false } = {}) {
+  async function tryLookupExactInSingleModule(modObj, cleanTerm, { isMorph = false, isStrong = false } = {}) {
+    if (!modObj || !modObj.path || !cleanTerm) return null;
+
+    if (isInternalDict(modObj)) {
+      try {
+        const up = cleanTerm.toUpperCase();
+        const sql =
+          'SELECT word, data FROM dictionary ' +
+          'WHERE UPPER(TRIM(word)) = ? OR UPPER(TRIM(word)) LIKE ? ' +
+          'ORDER BY CASE WHEN UPPER(TRIM(word)) = ? THEN 0 ELSE 1 END, LENGTH(word) ASC LIMIT 1';
+        const rows = extractRows(await nativeBridge.queryModule(modObj.path, sql, [up, `${up}%`, up]));
+        if (!rows.length) return null;
+        return {
+          word: String(rows[0].word || rows[0].WORD || cleanTerm).trim(),
+          html: String(rows[0].data || rows[0].DATA || '').trim(),
+          modulePath: modObj.path
+        };
+      } catch (err) {
+        return null;
+      }
+    }
+
+    if (isStrong && isNonStrongNumericDictionary(modObj)) {
+      return null;
+    }
+
+    const strongMod = isStrongDictionaryModule(modObj);
+    const termsToTry = isMorph ? expandMorphologyLookupCandidates(cleanTerm) : [cleanTerm];
+
+    for (const candidateTerm of termsToTry) {
+      try {
+        const hit = await myswordDictionaryAdapter.getEntry(modObj.path, candidateTerm);
+        if (hit) {
+          const entryWord = String(hit.word || candidateTerm).trim();
+          if (isStrong && !strongMod && /^\d+[a-z]?$/i.test(entryWord)) {
+            continue;
+          }
+          return {
+            ...hit,
+            modulePath: modObj.path
+          };
+        }
+      } catch (err) {
+        break;
+      }
+    }
+    return null;
+  }
+
+  async function render({
+    term = '',
+    moduleHint = '',
+    delta = 0,
+    strictCurrentMod = false,
+    fallbackFirstIfMissing = false,
+    preserveScroll = false
+  } = {}) {
     if (destroyed) return;
     const mySeq = ++seq;
     const prevScroll = preserveScroll
       ? (containerEl.querySelector('.exg-rep-scroll')?.scrollTop || 0)
       : 0;
 
+    const allDicts = store.getDictionaries();
     const mod = resolveDictMod();
     if (!mod) {
       containerEl.innerHTML = '<div class="exg-empty-box">Nenhum dicionário instalado. Adicione arquivos .dct.mybible em Configurações → Fontes.</div>';
       return;
     }
 
-    const queryWord = term || state.dictWord || '';
-    try {
-      let entry = await loadEntryInModule(mod, queryWord, delta);
-      if (destroyed || mySeq !== seq) return;
+    const rawQuery = String(term || state.dictWord || '').trim();
+    const rawHint = String(moduleHint || state.dictHint || '').trim().toLowerCase();
+    state.dictHint = '';
 
-      if (!entry && term) {
-        const allDicts = store.getDictionaries().filter((d) => d.path !== mod.path && !isInternalDict(d));
-        for (const cand of allDicts.slice(0, 18)) {
-          const hit = await myswordDictionaryAdapter.getEntry(cand.path, normalizeLookupTerm(term) || term).catch(() => null);
+    try {
+      let entry = null;
+      let notFoundTerm = '';
+
+      if (delta !== 0) {
+        entry = await loadFirstOrAdjacentInModule(mod, rawQuery, delta);
+        if (destroyed || mySeq !== seq) return;
+        if (!entry) {
+          onToast(delta < 0 ? 'Já está no primeiro verbete.' : 'Já está no último verbete.');
+          return;
+        }
+      } else if (!rawQuery) {
+        entry = await loadFirstOrAdjacentInModule(mod, '', 0);
+        if (destroyed || mySeq !== seq) return;
+      } else {
+        const detectedKind = detectLookupKind(rawQuery);
+        const isStrong = rawHint === 'strong' || detectedKind === 'strong' || /^[GH]\s*0*\d+[a-z]?$/i.test(rawQuery);
+        const isMorph = !isStrong && (rawHint === 'morph' || detectedKind === 'morph' || isAnyMorphCode(rawQuery));
+        const isUgnt = isMorph && isUgntMorphCode(rawQuery);
+        const effectiveHint = rawHint || (isStrong ? 'strong' : (isMorph ? 'morph' : (detectedKind === 'louwnida' ? 'louw' : '')));
+        const cleanTerm = isUgnt
+          ? rawQuery.replace(/^<WT/i, '').replace(/>$/i, '').replace(/·/g, '.').toUpperCase()
+          : (isMorph ? rawQuery : (normalizeLookupTerm(rawQuery) || rawQuery));
+
+        if (strictCurrentMod) {
+          entry = await tryLookupExactInSingleModule(mod, cleanTerm, { isMorph, isStrong });
           if (destroyed || mySeq !== seq) return;
-          if (hit) {
-            state.dictPath = cand.path;
-            entry = { ...hit, modulePath: cand.path };
-            break;
+
+          if (!entry && fallbackFirstIfMissing) {
+            onToast(`"${cleanTerm}" não existe em ${getReplicaModuleLabel(mod, 'Dicionário')}.`);
+            entry = await loadFirstOrAdjacentInModule(mod, '', 0);
+            if (destroyed || mySeq !== seq) return;
+          } else if (!entry) {
+            notFoundTerm = cleanTerm;
+          }
+        } else {
+          const triedPaths = new Set();
+
+          // 1. Dicionários Principais / Secundários configurados por categoria em Configurações Gerais
+          const preferredPaths = getPreferredDictionaryPathsForLookup(allDicts, cleanTerm, {
+            moduleHint: effectiveHint
+          });
+          for (const prefPath of preferredPaths) {
+            if (destroyed || mySeq !== seq) return;
+            if (triedPaths.has(prefPath)) continue;
+            const prefMod = allDicts.find((m) => m.path === prefPath);
+            if (!prefMod) continue;
+            triedPaths.add(prefPath);
+
+            const hit = await tryLookupExactInSingleModule(prefMod, cleanTerm, { isMorph, isStrong });
+            if (destroyed || mySeq !== seq) return;
+            if (hit) {
+              state.dictPath = prefPath;
+              entry = hit;
+              break;
+            }
+          }
+
+          // 2. Dicionário ativo na réplica (somente se for compatível — impede Louw-Nida de interceptar Strong)
+          if (!entry && !triedPaths.has(mod.path) && isDictCompatibleForQuery(mod, { isStrong, effectiveHint })) {
+            triedPaths.add(mod.path);
+            const hit = await tryLookupExactInSingleModule(mod, cleanTerm, { isMorph, isStrong });
+            if (destroyed || mySeq !== seq) return;
+            if (hit) {
+              entry = hit;
+            }
+          }
+
+          // 3. Varredura ranqueada em todos os demais dicionários (Strong primeiro para H/G, ignorando Louw-Nida/TWOT/GK)
+          if (!entry) {
+            const remainingExternal = allDicts.filter((d) => !isInternalDict(d) && !triedPaths.has(d.path));
+            if (remainingExternal.length > 0) {
+              const lookupRes = await lookupExactAcrossDictionaries(remainingExternal, cleanTerm, {
+                moduleHint: effectiveHint,
+                activePath: isDictCompatibleForQuery(mod, { isStrong, effectiveHint }) ? mod.path : ''
+              });
+              if (destroyed || mySeq !== seq) return;
+              if (lookupRes && lookupRes.entry) {
+                const foundPath = (lookupRes.module && lookupRes.module.path) || '';
+                if (foundPath) state.dictPath = foundPath;
+                entry = {
+                  ...lookupRes.entry,
+                  modulePath: foundPath
+                };
+              }
+            }
+          }
+
+          // 4. Fallback sem diacríticos para lemas gregos/hebraicos com acentuação (ex.: LXX)
+          if (!entry && !isStrong && !isMorph) {
+            const stripped = cleanTerm.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+            if (stripped && stripped.toLowerCase() !== cleanTerm.toLowerCase()) {
+              const externalOnly = allDicts.filter((d) => !isInternalDict(d));
+              const strippedRes = await lookupExactAcrossDictionaries(externalOnly, stripped, {
+                moduleHint: effectiveHint
+              });
+              if (destroyed || mySeq !== seq) return;
+              if (strippedRes && strippedRes.entry) {
+                const foundPath = (strippedRes.module && strippedRes.module.path) || '';
+                if (foundPath) state.dictPath = foundPath;
+                entry = {
+                  ...strippedRes.entry,
+                  modulePath: foundPath
+                };
+              }
+            }
+          }
+
+          // 5. Decodificador morfológico sintético UGNT se nenhum dicionário morfológico possuir o código
+          if (!entry && isUgnt) {
+            const morphHtml = buildUgntMorphFallbackHtml(cleanTerm, expandMorphologyLookupCandidates(cleanTerm));
+            if (morphHtml) {
+              entry = {
+                word: cleanTerm,
+                html: morphHtml,
+                modulePath: '',
+                isSyntheticMorph: true
+              };
+            }
+          }
+
+          if (!entry) {
+            notFoundTerm = cleanTerm;
           }
         }
       }
 
       const activeMod = resolveDictMod() || mod;
-      const modLabel = getReplicaModuleLabel(activeMod, 'Dicionário');
+      const modLabel = entry && entry.isSyntheticMorph
+        ? 'Decodificador morfológico (UGNT)'
+        : getReplicaModuleLabel(activeMod, 'Dicionário');
       currentEntry = entry;
-      if (entry && entry.word) state.dictWord = entry.word;
+      if (entry && entry.word) {
+        state.dictWord = entry.word;
+      } else if (notFoundTerm) {
+        state.dictWord = notFoundTerm;
+      }
 
       const tk = buildExegesisTargetKey({
         resourceKind: 'dictionary',
@@ -1363,7 +1592,7 @@ export function mountExegesisDictionaryReplica({
                 </div>
                 <div class="vs-seg-row">
                   ${customEdit ? '<span class="exg-replica-edit-badge" data-exg-skip-markup="1">Editado</span>' : ''}
-                  <button type="button" class="vs-chip-btn" id="exg-d-edit">${customEdit ? 'Editar / Restaurar' : 'Editar verbete'}</button>
+                  ${!entry.isSyntheticMorph ? `<button type="button" class="vs-chip-btn" id="exg-d-edit">${customEdit ? 'Editar / Restaurar' : 'Editar verbete'}</button>` : ''}
                 </div>
               </header>
               <div class="dict-entry-body exg-markup-root"
@@ -1374,12 +1603,18 @@ export function mountExegesisDictionaryReplica({
                 data-exg-mod-label="${escapeHtml(modLabel)}"
                 data-exg-word="${escapeHtml(entry.word || '')}">${bodyHtml}</div>
             </article>
-          ` : '<div class="exg-empty-box">Nenhum verbete encontrado neste dicionário. Toque na lista de termos acima para escolher.</div>'}
+          ` : `
+            <div class="exg-empty-box">
+              ${notFoundTerm
+                ? `Não foi encontrado verbete para <strong>${escapeHtml(notFoundTerm)}</strong> nos dicionários carregados. Toque no botão do dicionário acima para trocar ou na lista de termos.`
+                : 'Nenhum verbete encontrado neste dicionário. Toque na lista de termos acima para escolher.'}
+            </div>
+          `}
         </div>
       `;
 
       const bodyEl = containerEl.querySelector('#exg-d-body');
-      if (bodyEl) {
+      if (bodyEl && entry && !entry.isSyntheticMorph) {
         if (marks.length) applyExegesisMarksToElement(bodyEl, marks);
         hydrateReplicaImages(bodyEl, activeMod.path);
       }
@@ -1409,7 +1644,8 @@ export function mountExegesisDictionaryReplica({
         currentWord: state.dictWord || '',
         onSelectWord: (chosen) => {
           state.dictWord = chosen;
-          render({ term: chosen });
+          state.dictHint = '';
+          render({ term: chosen, strictCurrentMod: true });
         }
       });
     });
@@ -1419,7 +1655,12 @@ export function mountExegesisDictionaryReplica({
         currentPath: mod.path,
         onSelect: (nextPath) => {
           state.dictPath = nextPath;
-          render({ term: state.dictWord || '' });
+          state.dictHint = '';
+          render({
+            term: state.dictWord || '',
+            strictCurrentMod: true,
+            fallbackFirstIfMissing: true
+          });
         },
         onOpenCatalog
       });
@@ -1484,28 +1725,35 @@ export function mountExegesisDictionaryReplica({
         return;
       }
 
-      const dctLink = ev.target.closest('[data-dct-lookup], [data-strong], [data-morph]');
+      const dctLink = ev.target.closest('[data-dct-lookup], [data-strong], [data-morph], [data-ln]');
       if (dctLink) {
         ev.preventDefault();
+        const rawLn = dctLink.getAttribute('data-ln') || '';
         const term = (
           dctLink.getAttribute('data-dct-lookup') ||
           dctLink.getAttribute('data-strong') ||
           dctLink.getAttribute('data-morph') ||
+          (rawLn ? rawLn.split(',')[0] : '') ||
           ''
         ).trim();
-        if (term) render({ term });
+        const hint = dctLink.getAttribute('data-dct-module')
+          || (dctLink.hasAttribute('data-strong') ? 'strong' : '')
+          || (dctLink.hasAttribute('data-morph') ? 'morph' : '')
+          || (rawLn ? 'louw' : '');
+        if (term) render({ term, moduleHint: hint });
       }
     });
   }
 
-  render({ term: state.dictWord || '' });
+  render({ term: state.dictWord || '', moduleHint: state.dictHint || '' });
 
   return {
     refresh: (opts = {}) => render({ preserveScroll: true, ...opts }),
-    openTerm(term) {
+    openTerm(term, moduleHint = '') {
       if (!term) return;
       state.dictWord = term;
-      render({ term });
+      state.dictHint = moduleHint || '';
+      render({ term, moduleHint });
     },
     destroy() {
       destroyed = true;
