@@ -1,0 +1,70 @@
+name: Compilar Banco ETCBC BHSA (Discurso AT)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-etcbc-bhsa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout do repositório do app
+        uses: actions/checkout@v4
+
+      - name: Configurar Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Clonar repositório oficial ETCBC/bhsa
+        run: |
+          git clone --depth 1 https://github.com/ETCBC/bhsa.git /tmp/etcbc_bhsa
+
+      - name: Compilar etcbc_bhsa.db (100% isolado)
+        run: |
+          mkdir -p dist_db
+          python scripts/build_etcbc_bhsa.py \
+            --repo-dir /tmp/etcbc_bhsa \
+            --output dist_db/etcbc_bhsa.db
+
+      - name: Validar integridade SQLite e amostras reais (Gn 1:1 e Sl 23:1)
+        run: |
+          python - << 'EOF'
+          import sqlite3, sys
+          conn = sqlite3.connect("dist_db/etcbc_bhsa.db")
+          cur = conn.cursor()
+
+          meta = dict(cur.execute("SELECT key, value FROM source_meta").fetchall())
+          books_cnt = cur.execute("SELECT COUNT(*) FROM bhsa_books").fetchone()[0]
+          verses_cnt = cur.execute("SELECT COUNT(*) FROM bhsa_verses").fetchone()[0]
+          clauses_cnt = cur.execute("SELECT COUNT(*) FROM bhsa_clauses").fetchone()[0]
+          tokens_cnt = cur.execute("SELECT COUNT(*) FROM bhsa_tokens").fetchone()[0]
+
+          gn11 = cur.execute(
+              "SELECT text_hebrew, clauses_count, token_count FROM bhsa_verses WHERE book=1 AND chapter=1 AND verse=1"
+          ).fetchall()
+          gn11_cl = cur.execute(
+              "SELECT typ, kind, domain, txt, rela FROM bhsa_clauses WHERE book=1 AND chapter=1 AND verse=1"
+          ).fetchall()
+          sl231 = cur.execute(
+              "SELECT text_hebrew, clauses_count, token_count FROM bhsa_verses WHERE book=19 AND chapter=23 AND verse=1"
+          ).fetchall()
+
+          print("META:", meta)
+          print(f"TOTAIS -> Livros={books_cnt}, Versículos={verses_cnt}, Orações={clauses_cnt}, Tokens={tokens_cnt}")
+          print("AMOSTRA Gn 1:1:", gn11, "| Orações:", gn11_cl)
+          print("AMOSTRA Sl 23:1:", sl231)
+
+          if books_cnt != 39 or verses_cnt < 23000 or clauses_cnt < 80000 or tokens_cnt < 400000 or not gn11 or not sl231:
+              sys.stderr.write("ERRO: Contagem inesperadamente baixa ou amostras em falta no banco ETCBC/bhsa.\n")
+              sys.exit(1)
+          conn.close()
+          EOF
+
+      - name: Publicar etcbc_bhsa.db nos Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: etcbc-bhsa-db
+          path: dist_db/etcbc_bhsa.db
+          retention-days: 30
