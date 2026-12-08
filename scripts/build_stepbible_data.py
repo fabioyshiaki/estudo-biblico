@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Compilador independente do banco SQLite `stepbible_data.db`
+Compilador independente do banco SQLite `stepbible_data.db` (v2 — TAGNT robusto + homónimos TBESH/TBESG).
 Fonte única e exclusiva: STEPBible/STEPBible-Data (Tyndale House, Cambridge)
 Repositório oficial: https://github.com/STEPBible/STEPBible-Data
 Licença da fonte: CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)
@@ -9,21 +9,21 @@ Camadas extraídas (100% isoladas de outros autores):
 1. TAHOT  -> AT Hebraico/Aramaico com Strong's Estendido, morfologia e variantes (Ketiv/Qere).
 2. TAGNT  -> NT Grego com Crítica Textual multi-tradição (NA28/NA27/Tyn/SBL/WH/Treg/TR/Byz),
              Strong's Estendido, morfologia e variantes de sentido/grafia.
-3. TBESH  -> Léxico de Strong's Estendido para Hebraico/Aramaico (desambiguação de homônimos).
-4. TBESG  -> Léxico de Strong's Estendido para Grego (desambiguação de homônimos).
+3. TBESH  -> Léxico de Strong's Estendido para Hebraico/Aramaico (preserva todos os homónimos dStrong).
+4. TBESG  -> Léxico de Strong's Estendido para Grego (preserva todos os homónimos dStrong).
 5. TIPNR  -> Nomes Próprios Individualizados (pessoas, lugares e grupos) indexados por versículo.
 """
 
 import argparse
 import datetime
+import gzip
 import json
 import re
 import sqlite3
-import sys
 import zipfile
 from pathlib import Path
 
-# Mapeamento completo de abreviaturas OSIS/STEPBible -> número canônico (1..66)
+# Mapeamento completo de abreviaturas OSIS/STEPBible -> número canónico (1..66)
 STEP_BOOK_MAP = {
     "gen": 1, "ge": 1, "gn": 1,
     "exo": 2, "exod": 2, "ex": 2,
@@ -93,8 +93,9 @@ STEP_BOOK_MAP = {
     "rev": 66, "re": 66, "rv": 66,
 }
 
+# Aceita formatos: Mat.1.1#01=NKO | Mat. 1.1#01=NKO | Mat.1:1#01=NKO | Mat.1.1.01=NKO | 40_Mat.001.001#01=NKO
 RE_TOKEN_REF = re.compile(
-    r"^([1-3]?[A-Za-z]{2,6})\.(\d{1,3})\.(\d{1,3})(?:#(\d{1,3}))?(?:=([^\s\t]+))?"
+    r"^(?:\d{1,2}_)?([1-3]?[A-Za-z]{2,6})[\.\s]+(\d{1,3})[.:](\d{1,3})(?:[#.](\d{1,3}))?(?:=([^\t]+))?"
 )
 RE_LEX_STRONG = re.compile(r"^([HG])0*(\d{1,5})([A-Za-z]?)$")
 RE_BRACED_STRONG = re.compile(r"\{([HG]\d{1,5}[A-Za-z]?)\}")
@@ -128,7 +129,12 @@ def normalize_estrong(raw_code: str) -> str:
     clean = str(raw_code or "").strip().upper()
     m = RE_LEX_STRONG.match(clean)
     if not m:
-        return clean
+        m_any = RE_ANY_STRONG.search(clean)
+        if not m_any:
+            return ""
+        m = RE_LEX_STRONG.match(m_any.group(1))
+        if not m:
+            return ""
     letter, digits, suffix = m.groups()
     num = int(digits)
     if num <= 0:
@@ -156,7 +162,6 @@ def extract_primary_dstrong(raw_field: str) -> tuple[str, str]:
     if not all_hits:
         return "", ""
 
-    # Ignora prefixos gramaticais sintéticos da STEPBible (H9000..H9099) quando houver raiz lexical
     lexical_hits = []
     for h in all_hits:
         norm = normalize_estrong(h)
@@ -172,13 +177,16 @@ def extract_primary_dstrong(raw_field: str) -> tuple[str, str]:
 
 
 def clean_cell(val: str) -> str:
-    return str(val or "").replace("\r", "").strip()
+    s = str(val or "").replace("\r", "").strip()
+    if len(s) >= 2 and s[0] == '"' and s[-1] == '"' and '"' not in s[1:-1]:
+        s = s[1:-1].strip()
+    return s
 
 
 def discover_stepbible_sources(repo_dir: Path) -> dict[str, list[tuple[str, bytes | Path]]]:
     """
-    Localiza arquivos TAHOT, TAGNT, TBESH, TBESG e TIPNR no clone do repositório
-    (suporta `.txt`/`.tsv` diretos em disco e também entradas dentro de `.zip`).
+    Localiza ficheiros TAHOT, TAGNT, TBESH, TBESG e TIPNR no clone do repositório
+    (suporta `.txt`, `.tsv`, `.gz` e entradas dentro de `.zip`).
     """
     buckets = {
         "TAHOT": [],
@@ -189,17 +197,23 @@ def discover_stepbible_sources(repo_dir: Path) -> dict[str, list[tuple[str, byte
     }
 
     def classify_name(name: str) -> str:
-        up = Path(name).name.upper()
-        if not (up.endswith(".TXT") or up.endswith(".TSV")):
+        base = Path(name).name
+        up = base.upper()
+        if any(skip in up for skip in ("README", "LICENSE", "CHANGELOG", "NOTICE", ".MD")):
             return ""
-        if "README" in up or "LICENSE" in up:
+        if not (up.endswith(".TXT") or up.endswith(".TSV") or up.endswith(".TXT.GZ") or up.endswith(".TSV.GZ")):
             return ""
+        # Prioriza correspondência no início do nome; depois aceita em qualquer parte do nome
         for prefix in ("TAHOT", "TAGNT", "TBESH", "TBESG", "TIPNR"):
             if up.startswith(prefix):
                 return prefix
+        for token in ("TAHOT", "TAGNT", "TBESH", "TBESG", "TIPNR"):
+            if re.search(rf"(?:^|[^A-Z0-9]){token}(?:[^A-Z0-9]|$)", up):
+                return token
         return ""
 
     seen_names = set()
+    all_interesting_files = []
 
     for path in sorted(repo_dir.rglob("*")):
         if any(part.startswith(".") for part in path.parts):
@@ -207,11 +221,15 @@ def discover_stepbible_sources(repo_dir: Path) -> dict[str, list[tuple[str, byte
         if not path.is_file():
             continue
 
+        rel_str = str(path.relative_to(repo_dir))
+        if any(k in rel_str.upper() for k in ("TAGNT", "TAHOT", "AMALGAMATED")):
+            all_interesting_files.append(rel_str)
+
         bucket = classify_name(path.name)
         if bucket:
             if path.name not in seen_names:
                 seen_names.add(path.name)
-                buckets[bucket].append((str(path.relative_to(repo_dir)), path))
+                buckets[bucket].append((rel_str, path))
             continue
 
         if path.suffix.lower() == ".zip":
@@ -221,22 +239,29 @@ def discover_stepbible_sources(repo_dir: Path) -> dict[str, list[tuple[str, byte
                         if info.is_dir():
                             continue
                         zbucket = classify_name(info.filename)
-                        if zbucket and Path(info.filename).name not in seen_names:
-                            seen_names.add(Path(info.filename).name)
-                            buckets[zbucket].append(
-                                (f"{path.relative_to(repo_dir)}!{info.filename}", zf.read(info.filename))
-                            )
+                        zbase = Path(info.filename).name
+                        if zbucket and zbase not in seen_names:
+                            seen_names.add(zbase)
+                            buckets[zbucket].append((f"{rel_str}!{info.filename}", zf.read(info.filename)))
             except zipfile.BadZipFile:
                 continue
+
+    if not buckets["TAGNT"]:
+        print(f"[STEPBible] AVISO: nenhum ficheiro TAGNT detetado. Ficheiros relacionados no repo: {all_interesting_files}")
 
     return buckets
 
 
 def iter_source_lines(source_item: bytes | Path):
     if isinstance(source_item, Path):
-        with source_item.open("r", encoding="utf-8-sig", errors="replace") as fh:
-            for line in fh:
-                yield line.rstrip("\r\n")
+        if source_item.suffix.lower() == ".gz":
+            with gzip.open(source_item, "rt", encoding="utf-8-sig", errors="replace") as fh:
+                for line in fh:
+                    yield line.rstrip("\r\n")
+        else:
+            with source_item.open("r", encoding="utf-8-sig", errors="replace") as fh:
+                for line in fh:
+                    yield line.rstrip("\r\n")
     else:
         text = source_item.decode("utf-8-sig", errors="replace")
         for line in text.splitlines():
@@ -288,7 +313,8 @@ def init_sqlite_schema(conn: sqlite3.Connection) -> None:
         );
 
         CREATE TABLE step_lexicon (
-            estrong TEXT PRIMARY KEY,
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            estrong TEXT NOT NULL,
             dstrong TEXT NOT NULL DEFAULT '',
             ustrong TEXT NOT NULL DEFAULT '',
             base_strong TEXT NOT NULL DEFAULT '',
@@ -332,6 +358,7 @@ def create_indexes(conn: sqlite3.Connection) -> None:
         CREATE INDEX idx_step_tok_dstrong ON step_tokens (dstrong);
         CREATE INDEX idx_step_tok_bstrong ON step_tokens (base_strong);
         CREATE INDEX idx_step_tok_var ON step_tokens (book, chapter, has_variant);
+        CREATE INDEX idx_step_lex_estrong ON step_lexicon (estrong);
         CREATE INDEX idx_step_lex_bstrong ON step_lexicon (base_strong);
         CREATE INDEX idx_step_lex_dstrong ON step_lexicon (dstrong);
         CREATE INDEX idx_step_pn_name ON step_proper_names (display_name);
@@ -425,7 +452,6 @@ def parse_tahot_sources(sources: list[tuple[str, bytes | Path]], conn: sqlite3.C
             raw_dstrong = clean_cell(cols[4]) if len(cols) > 4 else ""
             grammar = clean_cell(cols[5]) if len(cols) > 5 else ""
 
-            # Colunas extras em revisões recentes do TAHOT (root / expanded / variants)
             extra_cols = [clean_cell(c) for c in cols[6:]]
             root_info = extra_cols[0] if len(extra_cols) > 0 else ""
             expanded_info = extra_cols[1] if len(extra_cols) > 1 else ""
@@ -506,13 +532,21 @@ def parse_tagnt_sources(sources: list[tuple[str, bytes | Path]], conn: sqlite3.C
     for label, src in sources:
         file_count = 0
         verse_pos_counter = {}
+        sample_unmatched = []
+
         for line in iter_source_lines(src):
-            if not line or "\t" not in line or line.startswith("#") or line.startswith("="):
+            if not line or "\t" not in line:
                 continue
+            stripped_lead = line.lstrip()
+            if stripped_lead.startswith("#") or stripped_lead.startswith("=") or stripped_lead.startswith("$"):
+                continue
+
             cols = line.split("\t")
             col0 = clean_cell(cols[0])
             m = RE_TOKEN_REF.match(col0)
             if not m:
+                if len(sample_unmatched) < 15 and col0 and not col0.lower().startswith(("word", "greek", "tagnt")):
+                    sample_unmatched.append(line[:180])
                 continue
 
             book_num = parse_book_num(m.group(1))
@@ -529,7 +563,6 @@ def parse_tagnt_sources(sources: list[tuple[str, bytes | Path]], conn: sqlite3.C
             verse_pos_counter[bcv] = max(verse_pos_counter.get(bcv, 0), pos_idx)
             edition_tag = clean_cell(m.group(5) or "")
 
-            # Col 1: Grego (frequentemente "Βίβλος (Biblos)")
             raw_greek_col = clean_cell(cols[1]) if len(cols) > 1 else ""
             if not raw_greek_col:
                 continue
@@ -542,7 +575,6 @@ def parse_tagnt_sources(sources: list[tuple[str, bytes | Path]], conn: sqlite3.C
 
             gloss_en = clean_cell(cols[2]) if len(cols) > 2 else ""
 
-            # Col 3: normalmente `dStrong=Grammar` (ex.: G0976=N-NSF)
             col3 = clean_cell(cols[3]) if len(cols) > 3 else ""
             raw_dstrong = col3
             grammar = ""
@@ -551,7 +583,6 @@ def parse_tagnt_sources(sources: list[tuple[str, bytes | Path]], conn: sqlite3.C
                 raw_dstrong = left.strip()
                 grammar = right.strip()
 
-            # Col 4: normalmente `Dictionary form=Gloss` (ex.: βίβλος=book)
             col4 = clean_cell(cols[4]) if len(cols) > 4 else ""
             lemma = ""
             dict_gloss = ""
@@ -565,7 +596,6 @@ def parse_tagnt_sources(sources: list[tuple[str, bytes | Path]], conn: sqlite3.C
             if not gloss_en and dict_gloss:
                 gloss_en = dict_gloss
 
-            # Col 5: edições críticas (ex.: NA28+NA27+Tyn+SBL+WH+Treg+TR+Byz)
             editions = clean_cell(cols[5]) if len(cols) > 5 else ""
             meaning_var = clean_cell(cols[6]) if len(cols) > 6 else ""
             spelling_var = clean_cell(cols[7]) if len(cols) > 7 else ""
@@ -574,7 +604,6 @@ def parse_tagnt_sources(sources: list[tuple[str, bytes | Path]], conn: sqlite3.C
 
             dstrong, base_strong = extract_primary_dstrong(raw_dstrong)
             if not dstrong:
-                # Fallback caso Strong esteja numa coluna posterior
                 for c_extra in cols[4:]:
                     ds, bs = extract_primary_dstrong(c_extra)
                     if ds:
@@ -620,6 +649,10 @@ def parse_tagnt_sources(sources: list[tuple[str, bytes | Path]], conn: sqlite3.C
                 flush()
 
         print(f"[STEPBible/TAGNT] {label}: {file_count} tokens")
+        if file_count == 0 and sample_unmatched:
+            print(f"[STEPBible/TAGNT] DIAGNÓSTICO linhas não casadas em {label}:")
+            for sline in sample_unmatched[:10]:
+                print("  >", repr(sline))
 
     flush()
     conn.commit()
@@ -631,15 +664,20 @@ def parse_lexicon_sources(
     lang_code: str,
     conn: sqlite3.Connection,
 ) -> int:
+    """
+    Importa TODOS os verbetes e homónimos de TBESH/TBESG sem sobrescrever entradas
+    que partilham o mesmo `eStrong#` (ex.: H0430G, H0430H, H0430I...).
+    """
     cur = conn.cursor()
     count = 0
+    seen_pairs = set()
     batch = []
 
     def flush():
         if batch:
             cur.executemany(
                 """
-                INSERT OR REPLACE INTO step_lexicon (
+                INSERT INTO step_lexicon (
                     estrong, dstrong, ustrong, base_strong, lang,
                     lemma, translit, morph, gloss_en, meaning_html
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -663,11 +701,12 @@ def parse_lexicon_sources(
             if not estrong:
                 continue
 
-            # Formato oficial TBESH / TBESG:
-            # 0: eStrong# | 1: dStrong# | 2: uStrong# | 3: Hebrew/Greek | 4: Transliteration
-            # 5: Morph    | 6: Gloss    | 7: Meaning
-            dstrong = normalize_estrong(clean_cell(cols[1])) if len(cols) > 1 and clean_cell(cols[1]) else estrong
-            ustrong = normalize_estrong(clean_cell(cols[2])) if len(cols) > 2 and clean_cell(cols[2]) else ""
+            # Col 1 pode trazer "H0430G" ou "H0430G = ..." — extrai apenas o código dStrong limpo
+            raw_col1 = clean_cell(cols[1]) if len(cols) > 1 else ""
+            raw_col2 = clean_cell(cols[2]) if len(cols) > 2 else ""
+            dstrong = normalize_estrong(raw_col1) or estrong
+            ustrong = normalize_estrong(raw_col2) if raw_col2 else ""
+
             lemma = clean_cell(cols[3]) if len(cols) > 3 else ""
             translit = clean_cell(cols[4]) if len(cols) > 4 else ""
             morph = clean_cell(cols[5]) if len(cols) > 5 else ""
@@ -678,9 +717,18 @@ def parse_lexicon_sources(
                 if tail:
                     meaning_html = f"{meaning_html} {tail}".strip()
 
-            base_strong = normalize_base_strong(estrong) or normalize_base_strong(dstrong) or normalize_base_strong(ustrong)
+            base_strong = (
+                normalize_base_strong(dstrong)
+                or normalize_base_strong(estrong)
+                or normalize_base_strong(ustrong)
+            )
             if not lemma and not gloss_en and not meaning_html:
                 continue
+
+            dedup_key = (dstrong, estrong, lemma, gloss_en)
+            if dedup_key in seen_pairs:
+                continue
+            seen_pairs.add(dedup_key)
 
             count += 1
             file_count += 1
@@ -745,8 +793,7 @@ def infer_tipnr_kind(section_kind: str, unique_name: str, desc_text: str) -> str
 def parse_tipnr_sources(sources: list[tuple[str, bytes | Path]], conn: sqlite3.Connection) -> tuple[int, int]:
     cur = conn.cursor()
     entity_seq = 0
-    entities_map = {}  # unique_name -> dict
-    refs_links = set()  # (book, chapter, verse, unique_name)
+    entities_map = {}
 
     for label, src in sources:
         section_kind = "person"
@@ -757,7 +804,6 @@ def parse_tipnr_sources(sources: list[tuple[str, bytes | Path]], conn: sqlite3.C
             if not stripped:
                 continue
 
-            # Detecta cabeçalhos de seção do TIPNR (ex.: "$========== PEOPLE", "PLACES", "OTHER")
             up_line = stripped.upper()
             if stripped.startswith("=") or stripped.startswith("$") or stripped.startswith("#"):
                 if "PLACE" in up_line or "LOCATION" in up_line:
@@ -777,28 +823,30 @@ def parse_tipnr_sources(sources: list[tuple[str, bytes | Path]], conn: sqlite3.C
             col0 = cols[0]
             if not col0 or "@" not in col0:
                 continue
-            # Ignora linha de cabeçalho explicativo que contenha "UniqueName" ou "Example"
             if col0.lower().startswith(("uniquename", "unique name", "name@", "example")):
                 continue
 
             unique_name = col0
             at_idx = unique_name.find("@")
             display_name = unique_name[:at_idx].replace("_", " ").strip()
-            first_ref_hint = unique_name[at_idx + 1:].strip()
+            tail_hint = unique_name[at_idx + 1:].strip()
             if not display_name:
                 continue
 
-            # Extrai códigos Strong, descrições e referências nas demais colunas
             strong_found = ""
+            if "=" in tail_hint:
+                m_tail_st = RE_ANY_STRONG.search(tail_hint.split("=", 1)[1])
+                if m_tail_st:
+                    strong_found = normalize_estrong(m_tail_st.group(1))
+
             desc_parts = []
             refs_found = []
 
-            # A própria parte após `@` frequentemente traz a primeira referência (ex.: `Exo.4.14`)
-            first_refs = extract_refs_from_text(first_ref_hint)
+            first_refs = extract_refs_from_text(tail_hint)
             first_ref_str = ""
             if first_refs:
                 refs_found.extend(first_refs)
-                m_first = RE_BIBLE_REF_SCAN.search(first_ref_hint)
+                m_first = RE_BIBLE_REF_SCAN.search(tail_hint)
                 if m_first:
                     first_ref_str = m_first.group(0)
 
@@ -817,13 +865,11 @@ def parse_tipnr_sources(sources: list[tuple[str, bytes | Path]], conn: sqlite3.C
                         m_fr = RE_BIBLE_REF_SCAN.search(c)
                         if m_fr:
                             first_ref_str = m_fr.group(0)
-                    # Se a coluna for predominantemente lista de referências, não mistura na descrição
                     non_ref_remainder = RE_BIBLE_REF_SCAN.sub("", c)
                     non_ref_remainder = re.sub(r"[\s;,.\-–()0-9]+", "", non_ref_remainder)
                     if len(non_ref_remainder) >= 12:
                         desc_parts.append(c)
                 else:
-                    # Evita duplicar o próprio display_name ou códigos puros na descrição
                     if c.lower() != display_name.lower() and not RE_LEX_STRONG.match(c.upper()):
                         desc_parts.append(c)
 
@@ -902,11 +948,11 @@ def parse_tipnr_sources(sources: list[tuple[str, bytes | Path]], conn: sqlite3.C
 def build_database(repo_dir: Path, output_db: Path) -> None:
     buckets = discover_stepbible_sources(repo_dir)
     for k, items in buckets.items():
-        print(f"[STEPBible] Arquivos detectados ({k}): {[lbl for lbl, _ in items]}")
+        print(f"[STEPBible] Ficheiros detetados ({k}): {[lbl for lbl, _ in items]}")
 
     if not buckets["TAHOT"] and not buckets["TAGNT"]:
         raise FileNotFoundError(
-            f"Nenhum arquivo TAHOT ou TAGNT encontrado em {repo_dir}"
+            f"Nenhum ficheiro TAHOT ou TAGNT encontrado em {repo_dir}"
         )
 
     if output_db.exists():
@@ -933,8 +979,13 @@ def build_database(repo_dir: Path, output_db: Path) -> None:
 
     create_indexes(conn)
 
-    files_manifest = {k: [lbl for lbl, _ in v] for k, v in buckets.items()}
     cur = conn.cursor()
+    h430_preview = cur.execute(
+        "SELECT estrong, dstrong, lemma, gloss_en FROM step_lexicon WHERE base_strong='H430' ORDER BY dstrong LIMIT 6"
+    ).fetchall()
+    print(f"[STEPBible] Amostra de homónimos H430 preservados: {h430_preview}")
+
+    files_manifest = {k: [lbl for lbl, _ in v] for k, v in buckets.items()}
     meta_rows = [
         ("project_id", "stepbible_data"),
         ("display_name", "STEPBible (Tyndale House)"),
@@ -976,7 +1027,7 @@ def build_database(repo_dir: Path, output_db: Path) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Compila STEPBible/STEPBible-Data em SQLite isolado.")
     parser.add_argument("--repo-dir", required=True, help="Caminho do clone local de STEPBible/STEPBible-Data")
-    parser.add_argument("--output", required=True, help="Caminho de saída do arquivo stepbible_data.db")
+    parser.add_argument("--output", required=True, help="Caminho de saída do ficheiro stepbible_data.db")
     args = parser.parse_args()
     build_database(Path(args.repo_dir).resolve(), Path(args.output).resolve())
 
