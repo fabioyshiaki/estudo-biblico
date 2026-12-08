@@ -1,0 +1,67 @@
+name: Compilar Banco ETCBC Peshitta (Siríaco)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-etcbc-peshitta:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout do repositório do app
+        uses: actions/checkout@v4
+
+      - name: Configurar Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Clonar repositório oficial ETCBC/peshitta
+        run: |
+          git clone --depth 1 https://github.com/ETCBC/peshitta.git /tmp/etcbc-peshitta
+
+      - name: Compilar etcbc_peshitta.db (100% isolado)
+        run: |
+          mkdir -p dist_db
+          python scripts/build_etcbc_peshitta.py \
+            --repo-dir /tmp/etcbc-peshitta \
+            --output dist_db/etcbc_peshitta.db
+
+      - name: Validar integridade SQLite e amostras reais (Gn 1:1 e Sl 23:1)
+        run: |
+          python - << 'EOF'
+          import sqlite3, sys
+          conn = sqlite3.connect("dist_db/etcbc_peshitta.db")
+          cur = conn.cursor()
+
+          meta = dict(cur.execute("SELECT key, value FROM source_meta").fetchall())
+          books_cnt = cur.execute("SELECT COUNT(*) FROM peshitta_books").fetchone()[0]
+          verses_cnt = cur.execute("SELECT COUNT(*) FROM peshitta_verses").fetchone()[0]
+          tokens_cnt = cur.execute("SELECT COUNT(*) FROM peshitta_tokens").fetchone()[0]
+
+          sample_gn = cur.execute(
+              "SELECT surface_syr, surface_etcbc, lemma, pos, morph, gloss_en FROM peshitta_tokens WHERE book=1 AND chapter=1 AND verse=1 ORDER BY pos_idx LIMIT 5"
+          ).fetchall()
+          sample_ps = cur.execute(
+              "SELECT text_syriac, text_etcbc, token_count FROM peshitta_verses WHERE book=19 AND chapter=23 AND verse=1"
+          ).fetchone()
+
+          print("META:", {k: v for k, v in meta.items() if k != "features_json"})
+          print("FEATURES:", meta.get("features_json", "[]"))
+          print(f"TOTAIS -> Livros={books_cnt}, Versículos={verses_cnt}, Tokens={tokens_cnt}")
+          print("AMOSTRA Gn 1:1:", sample_gn)
+          print("AMOSTRA Sl 23:1:", sample_ps)
+
+          if books_cnt < 30 or verses_cnt < 15000 or tokens_cnt < 200000 or not sample_gn:
+              sys.stderr.write("ERRO: Contagem inesperadamente baixa no banco ETCBC/peshitta.\n")
+              sys.exit(1)
+          conn.close()
+          EOF
+
+      - name: Publicar etcbc_peshitta.db nos Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: etcbc-peshitta-db
+          path: dist_db/etcbc_peshitta.db
+          retention-days: 30
