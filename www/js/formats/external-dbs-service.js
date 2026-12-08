@@ -11,8 +11,10 @@
  *   já configurados em `macula-pt-cache.js` e a tradução morfológica de `macula-pt-labels.js`.
  *
  * Adaptadores de consulta implementados neste estágio:
- * - `centerblc_lxx` (CenterBLC — Septuaginta Rahlfs 1935, AT em Grego + recensões paralelas).
- * - Os demais projetos dos Grupos A, B e C serão acoplados incrementalmente nos Blocos 21–30.
+ * - `centerblc_lxx` (CenterBLC — Septuaginta Rahlfs 1935, AT em Grego + recensões paralelas
+ *   + resumo leve por capítulo `getCenterBlcLxxChapterSummary` para etiqueta unificada).
+ * - `stepbible_data` acoplado em `stepbible-service.js`.
+ * - Os demais projetos dos Grupos A, B e C serão acoplados incrementalmente nos Blocos 22–30.
  */
 
 import { nativeBridge } from '../bridge/native-bridge.js';
@@ -33,6 +35,7 @@ import {
 
 const DISCOVERY_TTL_MS = 15000;
 const MAX_LXX_VERSE_CACHE = 160;
+const MAX_LXX_CHAPTER_CACHE = 40;
 
 /**
  * Catálogo oficial dos 11 projetos independentes (Grupos A, B e C), em ordem de prioridade.
@@ -253,6 +256,7 @@ let cachedInstalledList = null;
 let cachedInstalledAt = 0;
 
 const lxxVerseCache = new Map();
+const lxxChapterCache = new Map();
 
 function lruSet(map, key, value, maxSize) {
   if (map.has(key)) map.delete(key);
@@ -286,6 +290,7 @@ export function clearExternalDbsCache() {
   cachedInstalledList = null;
   cachedInstalledAt = 0;
   lxxVerseCache.clear();
+  lxxChapterCache.clear();
 }
 
 /**
@@ -392,7 +397,6 @@ function enrichLxxToken(row) {
   const normMood = normalizeLxxTag(row.mood, LXX_EXTRA_MOOD_NORM);
   const degreePt = translateLxxDegreePt(row.degree);
 
-  // Passa `testament: 'NT'` apenas para o formatador morfológico grego (tempo/voz/modo/caso)
   const baseMorphPt = formatTokenMorphPt({
     testament: 'NT',
     pos: normPos,
@@ -450,6 +454,93 @@ function enrichLxxToken(row) {
     strong: String(row.strong || '').trim(),
     freqLex: Number(row.freq_lex) || 0
   };
+}
+
+/**
+ * Resumo leve por capítulo da Septuaginta (`centerblc_lxx.db`) para a etiqueta unificada
+ * `Septuaginta` no Leitor Bíblico e na Mesa Exegética (2 consultas rápidas por capítulo).
+ */
+export async function getCenterBlcLxxChapterSummary(book, chapter) {
+  const b = Number(book) || 0;
+  const c = Math.max(1, Number(chapter) || 1);
+  if (b < 1 || (b > 39 && b < 100)) {
+    return { available: false, byVerse: {} };
+  }
+
+  const dbInfo = await getInstalledExternalDb('centerblc_lxx');
+  if (!dbInfo || !dbInfo.path) {
+    return { available: false, byVerse: {} };
+  }
+
+  const cacheKey = `${dbInfo.lastModified}:${b}:${c}`;
+  if (lxxChapterCache.has(cacheKey)) {
+    return lxxChapterCache.get(cacheKey);
+  }
+
+  const [bookRows, verseRows] = await Promise.all([
+    queryExternalDbByPath(
+      dbInfo.path,
+      `SELECT recension, code, name_pt
+       FROM lxx_books
+       WHERE book_num = ?
+       ORDER BY recension ASC`,
+      [b]
+    ),
+    queryExternalDbByPath(
+      dbInfo.path,
+      `SELECT verse, recension, token_count
+       FROM lxx_verses
+       WHERE book = ? AND chapter = ?
+       ORDER BY verse ASC, recension ASC`,
+      [b, c]
+    )
+  ]);
+
+  if (!bookRows.length || !verseRows.length) {
+    const empty = {
+      available: true,
+      projectId: 'centerblc_lxx',
+      book: b,
+      chapter: c,
+      byVerse: {}
+    };
+    lruSet(lxxChapterCache, cacheKey, empty, MAX_LXX_CHAPTER_CACHE);
+    return empty;
+  }
+
+  const recLabelMap = new Map();
+  for (const br of bookRows) {
+    const rec = String(br.recension || '');
+    const lbl = String(br.name_pt || '').trim() || (rec ? `Recensão ${rec}` : getBookName(b));
+    recLabelMap.set(rec, lbl);
+  }
+
+  const byVerse = {};
+  for (const vr of verseRows) {
+    const vn = Number(vr.verse) || 0;
+    const tokCnt = Number(vr.token_count) || 0;
+    if (!vn || tokCnt <= 0) continue;
+    const rec = String(vr.recension || '');
+    if (!byVerse[vn]) {
+      byVerse[vn] = { recensions: [] };
+    }
+    byVerse[vn].recensions.push({
+      recension: rec,
+      label: recLabelMap.get(rec) || (rec ? `Recensão ${rec}` : ''),
+      tokenCount: tokCnt
+    });
+  }
+
+  const summary = {
+    available: true,
+    projectId: 'centerblc_lxx',
+    book: b,
+    chapter: c,
+    byVerse
+  };
+
+  lruSet(lxxChapterCache, cacheKey, summary, MAX_LXX_CHAPTER_CACHE);
+  return summary;
 }
 
 /**
