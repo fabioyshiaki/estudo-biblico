@@ -4,15 +4,16 @@
  * Reutilizável no Leitor Bíblico (`reader-view.js`), na Mesa Exegética
  * (`exegesis-replica-readers.js`) e na ponte com a IA Gemini (`gemini-studio-modal.js`).
  *
- * Melhorias consolidadas (Blocos 21E + 22B):
+ * Melhorias consolidadas (Blocos 21E + 22B + 23B — Grupo A completo):
  * - Crítica Textual da Clear-Bible (`SBLGNT × Nestle 1904`) no mesmo padrão visual de cartões
  *   de variantes do STEPBible + destaque inline palavra por palavra nos dois textos completos
  *   + botão `Inspecionar` saltando direto para a palavra no Interlinear.
  * - Suporte a abertura direta a partir do menu unificado de etiquetas por fonte:
  *   `initialSourceId`, `initialTab`, `initialSubTab`, `initialRecension` e `focusSection`.
  * - Sincronização completa dos modos (`PT-BR | Ambos | Original`) e invalidação de cache
- *   para Clear-Bible, Septuaginta (`CenterBLC`), STEPBible (`Tyndale House`) e Peshitta (`ETCBC`).
- * - Prompt de IA dedicado para cada fonte, preservando isolamento de autoria.
+ *   para Clear-Bible, Septuaginta (`CenterBLC`), STEPBible (`Tyndale House`),
+ *   Peshitta (`ETCBC`) e BibCrit (`Jossifresben`).
+ * - Prompt de IA dedicado para cada fonte, preservando isolamento total de autoria.
  */
 
 import { store } from '../core/store.js';
@@ -57,6 +58,7 @@ import {
 } from '../formats/external-dbs-service.js';
 import { clearStepBibleCache } from '../formats/stepbible-service.js';
 import { clearPeshittaCache } from '../formats/peshitta-service.js';
+import { clearBibCritCache } from '../formats/bibcrit-service.js';
 import {
   ensureExternalDbsPanelStyles,
   buildSourceSwitcherBarHtml,
@@ -1171,7 +1173,7 @@ export function closeMaculaVersePanel() {
   }
 }
 
-// CONTINUA NA PARTE 2C-2 (cole o Bloco 22B Parte 2C-2 imediatamente abaixo desta linha)
+// CONTINUA NA PARTE 2C-2 (cole o Bloco 23B Parte 2C-2 imediatamente abaixo desta linha)
 /**
  * Abre o Painel do Texto Original para qualquer versículo dos 66 livros, com suporte
  * nativo à alternância isolada entre a base Clear-Bible e bancos independentes por autor
@@ -1227,7 +1229,7 @@ export function openMaculaVersePanel({
   let synonymState = { lemma: '', loading: false, data: null };
   let occState = { label: '', loading: false, items: null };
 
-  // Estado da Central de Tradução PT-BR em Lote + Modos de Exibição (Clear-Bible + LXX + STEPBible + Peshitta)
+  // Estado da Central de Tradução PT-BR em Lote + Modos de Exibição (Clear-Bible + LXX + STEPBible + Peshitta + BibCrit)
   let showTrDrawer = false;
   let trInspect = null;
   let trInspectLoading = false;
@@ -1272,6 +1274,7 @@ export function openMaculaVersePanel({
     clearExternalDbsCache();
     clearStepBibleCache();
     clearPeshittaCache();
+    clearBibCritCache();
   }
 
   function findExternalDbById(sourceId) {
@@ -1887,7 +1890,7 @@ export function openMaculaVersePanel({
           : `${stepScope.label}: ${stepTotalPending > 0 ? `faltam ${formatIntPt(stepChPend || 0)} glosa(s)${stepVarPend > 0 ? ` + ${formatIntPt(stepVarPend)} nota(s) de variante` : ''} (~${Math.max(1, stepChReqs)} req.)` : '100% traduzido (glosas e variantes)'}${longSavedPart}`)
       : `Calculando glosas do STEPBible em ${stepScope.label}...`;
 
-    // 3. Métricas de Notas Condicionais (NT — Clear-Bible)
+    // 3. Métricas de Notas Condicionais (NT — Clear-Bible) + textos longos (TBES/TIPNR/Peshitta/BibCrit)
     const noteTotal = trInspect ? trInspect.totalNotesCount : 0;
     const noteDone = trInspect ? trInspect.translatedNotesCount : stats.noteCount;
     const notePend = trInspect ? trInspect.pendingNotesCount : null;
@@ -1895,9 +1898,9 @@ export function openMaculaVersePanel({
     const noteMetrics = formatProgressMetrics(noteDone, noteTotal);
     const noteSubline = trInspect
       ? (notePend > 0
-          ? `Faltam ${formatIntPt(notePend)} nota(s) (~${noteReqs} req.) • Controla também idioma de verbetes TBES, fichas TIPNR e Peshitta`
-          : `Todas as notas condicionais do NT traduzidas • Verbetes/fichas sob demanda: ${formatIntPt(stats.longtextCount || 0)}`)
-      : `Salvas no cache IA: ${formatIntPt(stats.noteCount)} notas • ${formatIntPt(stats.longtextCount || 0)} verbetes/fichas`;
+          ? `Faltam ${formatIntPt(notePend)} nota(s) (~${noteReqs} req.) • Controla também idioma de verbetes TBES, fichas TIPNR, Peshitta e BibCrit`
+          : `Todas as notas condicionais do NT traduzidas • Verbetes/fichas/colações sob demanda: ${formatIntPt(stats.longtextCount || 0)}`)
+      : `Salvas no cache IA: ${formatIntPt(stats.noteCount)} notas • ${formatIntPt(stats.longtextCount || 0)} textos longos`;
 
     const allSamePt = modes.speaker === 'pt' && modes.gloss === 'pt' && modes.note === 'pt';
     const allSameBoth = modes.speaker === 'both' && modes.gloss === 'both' && modes.note === 'both';
@@ -2043,7 +2046,7 @@ export function openMaculaVersePanel({
     const notesRowHtml = `
       <div class="mac-tr-row">
         <div class="mac-tr-row-top">
-          <span class="mac-tr-cat">3. Notas Condicionais, Verbetes &amp; Fichas</span>
+          <span class="mac-tr-cat">3. Notas Condicionais, Verbetes, Fichas &amp; Colações</span>
           <span class="mac-tr-meta${noteTotal > 0 && notePend === 0 ? ' is-complete' : ''}">
             ${noteTotal > 0
               ? `${formatIntPt(noteMetrics.done)} / ${formatIntPt(noteMetrics.total)} (${noteMetrics.pctLabel})`
@@ -2673,7 +2676,7 @@ export function openMaculaVersePanel({
         <div class="mac-card mac-card--accent">
           <div class="mac-card-title">Base do Texto Original (<code>macula_bible.db</code>) ainda não instalada</div>
           <div style="color:var(--text-muted);">
-            Para ativar análise interlinear dos 66 livros, árvores sintáticas, rastreador de participantes, condicionais do NT e citações de falantes, copie o arquivo <strong><code>macula_bible.db</code></strong> (ou bancos independentes como <code>centerblc_lxx.db</code>, <code>stepbible_data.db</code> e <code>etcbc_peshitta.db</code>) para <code>EstudoBiblico/Download/</code> ou <code>${escapeHtml((dbStatus && dbStatus.expectedPath) || 'EstudoBiblico/Bancos/MACULA/macula_bible.db')}</code>.
+            Para ativar análise interlinear dos 66 livros, árvores sintáticas, rastreador de participantes, condicionais do NT e citações de falantes, copie o arquivo <strong><code>macula_bible.db</code></strong> (ou bancos independentes como <code>centerblc_lxx.db</code>, <code>stepbible_data.db</code>, <code>etcbc_peshitta.db</code> e <code>bibcrit.db</code>) para <code>EstudoBiblico/Download/</code> ou <code>${escapeHtml((dbStatus && dbStatus.expectedPath) || 'EstudoBiblico/Bancos/MACULA/macula_bible.db')}</code>.
           </div>
           ${typeof onOpenInboxSetup === 'function' ? '<div><button type="button" class="mac-btn mac-btn--primary" id="mac-open-inbox">Verificar pasta Download</button></div>' : ''}
         </div>
@@ -2867,6 +2870,13 @@ export function openMaculaVersePanel({
         prompt = [
           `Faça uma análise exegética clara e fiel em português de ${refLbl} na Peshitta Siríaca (ETCBC — Vrije Universiteit Amsterdam) usando exclusivamente os dados verificados abaixo (sem inventar morfologia ou raízes).`,
           'Destaque: (1) sentido literal do texto siríaco e vocábulos-chave com sua transliteração, (2) eventuais nuances interpretativas ou divergências da Peshitta frente ao Texto Massorético hebraico e à Septuaginta, (3) testemunha manuscrita quando informada e (4) relevância exegética para a compreensão do Antigo Testamento.',
+          '',
+          grounding
+        ].join('\n');
+      } else if (isExt && activeSourceId === 'bibcrit') {
+        prompt = [
+          `Faça uma análise crítica textual clara e fiel em português de ${refLbl} baseada exclusivamente nas colações verificadas do BibCrit (Jossifresben) abaixo (sem inventar manuscritos, datas ou leituras).`,
+          'Destaque: (1) quais testemunhas textuais divergem entre si (MT, LXX, DSS, SP, Peshitta, Targum, Vulgata ou NT), (2) a natureza da divergência (idioma de tradução, variante de Vorlage, harmonização, tendência escribal ou variação numérica), (3) o grau de impacto exegético e teológico e (4) implicações práticas para tradução.',
           '',
           grounding
         ].join('\n');
