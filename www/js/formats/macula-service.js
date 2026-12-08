@@ -4,13 +4,12 @@
  *
  * Responsabilidades:
  * - Gerenciar status, metadados e cache LRU de consultas somente leitura via `nativeBridge`.
- * - Integrar automaticamente o cache permanente PT-BR (`macula-pt-cache.js`) e os 3 modos
+ * - Integrar automaticamente o cache permanente PT-BR (`macula-pt-cache.js`) e os modos
  *   independentes de exibição (`pt` | `both` | `orig`) para Falantes, Glosas e Notas Condicionais.
- * - Traduzir off-line todos os rótulos técnicos fixos (morfologia, domínios SDBH/Louw-Nida,
- *   crítica textual `diffKindPt`, tempos/forças das condicionais e tipos de discurso).
- * - Tratar códigos sentinela de referente implícito (`n00000000000` / `o00000000000`) sem
- *   exibir zeros nem criar participantes fantasma no rastreador.
- * - Limpar envelopes JSON em prótase/apódose (`{"p1":"..."}`, `{"q1":"..."}`).
+ * - Calcular diff palavra por palavra (LCS) entre `SBLGNT` e `Nestle 1904` (`diffAnalysis`)
+ *   para apresentação visual destacada no padrão de cartões de Crítica Textual.
+ * - Fornecer mapa leve de recursos disponíveis por versículo (`getMaculaChapterMarkers`) para
+ *   a etiqueta unificada `Clear-Bible` no Leitor Bíblico e na Mesa Exegética.
  * - Entregar agregações para o Estúdio Visual e bloco estruturado de *grounding* para a IA Gemini.
  */
 
@@ -54,6 +53,7 @@ const STATUS_CACHE_TTL_MS = 15000;
 
 const RE_MACULA_REF_ID = /^[onON]?(\d{2})(\d{3})(\d{3})(\d{3})(\d?)$/;
 const RE_ZERO_SENTINEL_ID = /^[onON]?0{6,}$/;
+const RE_STRIP_GREEK_PUNCT = /^[.,;·:!?()[\]{}«»"'—–-]+|[.,;·:!?()[\]{}«»"'—–-]+$/g;
 
 let cachedStatus = null;
 let cachedStatusAt = 0;
@@ -98,10 +98,6 @@ function resolveDefaultEdition(book, requestedEdition = '') {
   return 'SBLGNT';
 }
 
-/**
- * Identifica códigos sentinela para referente implícito ou não especificado
- * (ex.: `n00000000000`, `o00000000000`, `00000000000`).
- */
 function isUnspecifiedSentinelRef(rawId) {
   const clean = String(rawId || '').trim();
   if (!clean) return false;
@@ -131,7 +127,7 @@ function parseMaculaIdCoords(rawId) {
   return { book, chapter, verse, wordPos };
 }
 
-function expandIdLookupCandidates(rawId, testament) {
+function expandIdLookupCandidates(rawId) {
   const clean = String(rawId || '').trim();
   if (!clean || isUnspecifiedSentinelRef(clean)) return [];
   const out = new Set([clean]);
@@ -155,8 +151,222 @@ function expandIdLookupCandidates(rawId, testament) {
   return Array.from(out);
 }
 
+// =============================================================================
+// 0. MOTOR DE DIFF PALAVRA POR PALAVRA (CRÍTICA TEXTUAL SBLGNT × NESTLE 1904)
+// =============================================================================
+
+function tokenizeGreekForDiff(rawText) {
+  const clean = String(rawText || '').trim();
+  if (!clean) return [];
+  const parts = clean.split(/\s+/).filter(Boolean);
+  return parts.map((raw, idx) => {
+    const strict = raw.normalize('NFC').replace(RE_STRIP_GREEK_PUNCT, '');
+    const plain = strict
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/ς/g, 'σ');
+    return { idx, raw, strict, plain: plain || raw.toLowerCase() };
+  });
+}
+
+function areSameWordMultiset(arrA, arrB) {
+  if (arrA.length !== arrB.length || arrA.length < 2) return false;
+  const counts = new Map();
+  for (const t of arrA) {
+    counts.set(t.plain, (counts.get(t.plain) || 0) + 1);
+  }
+  for (const t of arrB) {
+    const cur = counts.get(t.plain) || 0;
+    if (cur <= 0) return false;
+    counts.set(t.plain, cur - 1);
+  }
+  return true;
+}
+
+function isMinorSpellingVariantPair(wordA, wordB) {
+  if (!wordA || !wordB) return false;
+  const a = wordA.plain;
+  const b = wordB.plain;
+  if (a === b) return true;
+  if (Math.min(a.length, b.length) < 4) return false;
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let diffs = 0;
+  const len = Math.max(a.length, b.length);
+  for (let i = 0, j = 0; i < a.length || j < b.length; ) {
+    if (a[i] === b[j]) {
+      i++;
+      j++;
+    } else {
+      diffs++;
+      if (diffs > 1) return false;
+      if (a.length > b.length) i++;
+      else if (b.length > a.length) j++;
+      else {
+        i++;
+        j++;
+      }
+    }
+  }
+  return len >= 4 && diffs <= 1;
+}
+
 /**
- * Limpa todo o cache em memória do serviço (chamar após vincular, trocar o .db, traduzir em lote ou alterar modo de exibição).
+ * Compara `SBLGNT` e `Nestle 1904` palavra por palavra via LCS e devolve:
+ * - `variants`: cartões estruturados (no mesmo padrão visual do STEPBible) com selo e resumo em PT-BR;
+ * - `sblgntParts` e `n1904Parts`: segmentos prontos para destaque inline nos dois blocos de texto.
+ */
+export function computeGreekEditionDiffSegments(sblgntText, n1904Text) {
+  const sToks = tokenizeGreekForDiff(sblgntText);
+  const nToks = tokenizeGreekForDiff(n1904Text);
+  const m = sToks.length;
+  const n = nToks.length;
+
+  // Matriz LCS sobre forma normalizada (plain) para alinhamento fiel mesmo com acentos distintos
+  const dp = Array.from({ length: m + 1 }, () => new Uint16Array(n + 1));
+  for (let i = m - 1; i >= 0; i--) {
+    const sPlain = sToks[i].plain;
+    for (let j = n - 1; j >= 0; j--) {
+      if (sPlain === nToks[j].plain) {
+        dp[i][j] = dp[i + 1][j + 1] + 1;
+      } else {
+        dp[i][j] = dp[i + 1][j] >= dp[i][j + 1] ? dp[i + 1][j] : dp[i][j + 1];
+      }
+    }
+  }
+
+  const ops = [];
+  let i = 0;
+  let j = 0;
+  while (i < m && j < n) {
+    if (sToks[i].plain === nToks[j].plain) {
+      ops.push({ kind: 'match', s: sToks[i], n: nToks[j] });
+      i++;
+      j++;
+    } else if (dp[i + 1][j] >= dp[i][j + 1]) {
+      ops.push({ kind: 's_only', s: sToks[i] });
+      i++;
+    } else {
+      ops.push({ kind: 'n_only', n: nToks[j] });
+      j++;
+    }
+  }
+  while (i < m) {
+    ops.push({ kind: 's_only', s: sToks[i++] });
+  }
+  while (j < n) {
+    ops.push({ kind: 'n_only', n: nToks[j++] });
+  }
+
+  const variants = [];
+  const sblgntParts = [];
+  const n1904Parts = [];
+
+  let cursor = 0;
+  while (cursor < ops.length) {
+    const op = ops[cursor];
+    if (op.kind === 'match') {
+      const sameStrict = op.s.strict === op.n.strict;
+      if (sameStrict) {
+        sblgntParts.push({ text: op.s.raw, status: 'same', variantIdx: -1 });
+        n1904Parts.push({ text: op.n.raw, status: 'same', variantIdx: -1 });
+      } else {
+        const vIdx = variants.length;
+        variants.push({
+          index: vIdx,
+          type: 'orthography',
+          badgePt: 'Grafia / Acentuação',
+          badgeColor: '#0284c7',
+          summaryPt: 'Mesma palavra grega com diferença de acentuação, espírito ou maiúscula entre SBLGNT e Nestle 1904.',
+          sblgntText: op.s.raw,
+          n1904Text: op.n.raw,
+          sblgntWordIdx: op.s.idx,
+          n1904WordIdx: op.n.idx
+        });
+        sblgntParts.push({ text: op.s.raw, status: 'orthography', variantIdx: vIdx });
+        n1904Parts.push({ text: op.n.raw, status: 'orthography', variantIdx: vIdx });
+      }
+      cursor++;
+      continue;
+    }
+
+    // Agrupa sequência contígua de divergências (s_only / n_only) em um único cartão de variante
+    const sGroup = [];
+    const nGroup = [];
+    while (cursor < ops.length && ops[cursor].kind !== 'match') {
+      if (ops[cursor].kind === 's_only') sGroup.push(ops[cursor].s);
+      else if (ops[cursor].kind === 'n_only') nGroup.push(ops[cursor].n);
+      cursor++;
+    }
+
+    const sStr = sGroup.map((t) => t.raw).join(' ');
+    const nStr = nGroup.map((t) => t.raw).join(' ');
+    const vIdx = variants.length;
+
+    let type = 'substitution';
+    let badgePt = 'Substituição';
+    let badgeColor = '#d97706';
+    let summaryPt = 'Diferença lexical entre SBLGNT e Nestle 1904 neste ponto.';
+    let sStatus = 'changed';
+    let nStatus = 'changed';
+
+    if (sGroup.length > 0 && nGroup.length === 0) {
+      type = 'sblgnt_only';
+      badgePt = sGroup.length >= 6 ? 'Acréscimo / Trecho só no SBLGNT' : 'Só SBLGNT';
+      badgeColor = '#2563eb';
+      summaryPt = `Presente no SBLGNT (${sGroup.length} palavra${sGroup.length > 1 ? 's' : ''}) • Ausente no Nestle 1904.`;
+      sStatus = 'added';
+    } else if (nGroup.length > 0 && sGroup.length === 0) {
+      type = 'n1904_only';
+      badgePt = nGroup.length >= 6 ? 'Acréscimo / Trecho só no Nestle 1904' : 'Só Nestle 1904';
+      badgeColor = '#0d9488';
+      summaryPt = `Presente no Nestle 1904 (${nGroup.length} palavra${nGroup.length > 1 ? 's' : ''}) • Ausente no SBLGNT.`;
+      nStatus = 'added';
+    } else if (areSameWordMultiset(sGroup, nGroup)) {
+      type = 'order';
+      badgePt = 'Ordem das palavras';
+      badgeColor = '#7c3aed';
+      summaryPt = 'Mesmas palavras gregas dispostas em ordem diferente entre SBLGNT e Nestle 1904.';
+    } else if (sGroup.length === 1 && nGroup.length === 1 && isMinorSpellingVariantPair(sGroup[0], nGroup[0])) {
+      type = 'spelling';
+      badgePt = 'Ortografia / Forma';
+      badgeColor = '#0284c7';
+      summaryPt = 'Variação ortográfica ou morfológica menor entre SBLGNT e Nestle 1904.';
+      sStatus = 'orthography';
+      nStatus = 'orthography';
+    }
+
+    variants.push({
+      index: vIdx,
+      type,
+      badgePt,
+      badgeColor,
+      summaryPt,
+      sblgntText: sStr,
+      n1904Text: nStr,
+      sblgntWordIdx: sGroup.length ? sGroup[0].idx : -1,
+      n1904WordIdx: nGroup.length ? nGroup[0].idx : -1
+    });
+
+    for (const t of sGroup) {
+      sblgntParts.push({ text: t.raw, status: sStatus, variantIdx: vIdx });
+    }
+    for (const t of nGroup) {
+      n1904Parts.push({ text: t.raw, status: nStatus, variantIdx: vIdx });
+    }
+  }
+
+  return {
+    variants,
+    substantiveCount: variants.filter((v) => v.type !== 'orthography').length,
+    orthographyCount: variants.filter((v) => v.type === 'orthography').length,
+    sblgntParts,
+    n1904Parts
+  };
+}
+
+/**
+ * Limpa todo o cache em memória do serviço.
  */
 export function clearMaculaCache() {
   cachedStatus = null;
@@ -451,11 +661,6 @@ function enrichSpeakerQuotation(row) {
   };
 }
 
-/**
- * Normaliza lista de falantes de um versículo/capítulo:
- * - Remove duplicatas idênticas no mesmo intervalo e falante (independentemente do modo de exibição);
- * - Evita promover falas paralelas no mesmo versículo para "Nível 2" artificialmente.
- */
 function normalizeSpeakerQuotationsList(list) {
   if (!Array.isArray(list) || !list.length) return [];
 
@@ -506,7 +711,7 @@ function normalizeSpeakerQuotationsList(list) {
   return deduped.sort((a, b) => (a.nestingLevel - b.nestingLevel) || (a.id - b.id));
 }
 
-async function resolveVerseReferencesMap(tokens, edition, testament) {
+async function resolveVerseReferencesMap(tokens, edition) {
   const refLookup = new Map();
 
   const registerLocal = (tok) => {
@@ -560,7 +765,7 @@ async function resolveVerseReferencesMap(tokens, edition, testament) {
   if (missingRawIds.size > 0) {
     const candidateIds = new Set();
     for (const rawId of missingRawIds) {
-      for (const cand of expandIdLookupCandidates(rawId, testament)) {
+      for (const cand of expandIdLookupCandidates(rawId)) {
         candidateIds.add(cand);
       }
     }
@@ -1031,7 +1236,7 @@ export async function getMaculaVerseBundle(book, chapter, verse, { edition = '' 
   ]);
 
   const tokens = tokenRows.map(enrichToken);
-  const refLookup = await resolveVerseReferencesMap(tokens, targetEdition, isNT ? 'NT' : 'OT');
+  const refLookup = await resolveVerseReferencesMap(tokens, targetEdition);
   const { participants, frameRelations } = buildColoredParticipantsAndFrames(
     tokens,
     refLookup,
@@ -1050,17 +1255,20 @@ export async function getMaculaVerseBundle(book, chapter, verse, { edition = '' 
 
   const diffRow = diffRows[0] || null;
   const rawDiffKind = diffRow ? String(diffRow.diff_kind || 'wording') : '';
+  const sblTxt = diffRow ? String(diffRow.sblgnt_text || '') : '';
+  const n1904Txt = diffRow ? String(diffRow.n1904_text || '') : '';
   const editionDiff = diffRow
     ? {
         book: b,
         chapter: c,
         verse: v,
-        sblgntText: String(diffRow.sblgnt_text || ''),
-        n1904Text: String(diffRow.n1904_text || ''),
+        sblgntText: sblTxt,
+        n1904Text: n1904Txt,
         sblgntOnly: safeJsonParse(diffRow.sblgnt_only, []),
         n1904Only: safeJsonParse(diffRow.n1904_only, []),
         diffKind: rawDiffKind,
-        diffKindPt: translateDiffKindPt(rawDiffKind)
+        diffKindPt: translateDiffKindPt(rawDiffKind),
+        diffAnalysis: computeGreekEditionDiffSegments(sblTxt, n1904Txt)
       }
     : null;
 
@@ -1093,7 +1301,7 @@ export async function getMaculaVerseBundle(book, chapter, verse, { edition = '' 
 }
 
 // =============================================================================
-// 2. RESUMO POR CAPÍTULO (BADGES NO LEITOR, VOZES DOS FALANTES E PARTICIPANTES)
+// 2. RESUMO POR CAPÍTULO (ETIQUETA CLEAR-BIBLE, VOZES DOS FALANTES E DISPONIBILIDADE)
 // =============================================================================
 
 export async function getMaculaChapterMarkers(book, chapter) {
@@ -1106,13 +1314,15 @@ export async function getMaculaChapterMarkers(book, chapter) {
   const st = await getMaculaStatus();
   if (!st || !st.available) return { available: false, byVerse: {} };
 
-  const cacheKey = `ch_markers:${displayModes.speaker}:${displayModes.note}:${b}:${c}`;
+  const cacheKey = `ch_markers_v2:${displayModes.speaker}:${displayModes.note}:${b}:${c}`;
   if (chapterCache.has(cacheKey)) {
     return chapterCache.get(cacheKey);
   }
 
   const isNT = b >= 40;
-  const [spkRows, condRows, diffRows] = await Promise.all([
+  const defaultEd = isNT ? 'SBLGNT' : 'WLC';
+
+  const [spkRows, condRows, diffRows, tokSummaryRows, treeVerseRows] = await Promise.all([
     runQuery(
       `SELECT * FROM speaker_quotations
        WHERE book = ? AND chapter_start <= ? AND chapter_end >= ?
@@ -1134,7 +1344,27 @@ export async function getMaculaChapterMarkers(book, chapter) {
            ORDER BY verse ASC`,
           [b, c]
         )
-      : Promise.resolve([])
+      : Promise.resolve([]),
+    runQuery(
+      `SELECT verse,
+              COUNT(*) AS tok_cnt,
+              SUM(CASE
+                WHEN (participant_ref IS NOT NULL AND participant_ref != '' AND participant_ref NOT IN ('n00000000000', 'o00000000000'))
+                  OR (subj_ref IS NOT NULL AND subj_ref != '' AND subj_ref NOT IN ('n00000000000', 'o00000000000'))
+                  OR (semantic_frame IS NOT NULL AND semantic_frame != '')
+                THEN 1 ELSE 0
+              END) AS part_cnt
+       FROM tokens
+       WHERE edition = ? AND book = ? AND chapter = ?
+       GROUP BY verse`,
+      [defaultEd, b, c]
+    ),
+    runQuery(
+      `SELECT DISTINCT verse
+       FROM syntax_trees
+       WHERE edition = ? AND book = ? AND chapter = ?`,
+      [defaultEd, b, c]
+    )
   ]);
 
   const speakers = normalizeSpeakerQuotationsList(spkRows.map(enrichSpeakerQuotation));
@@ -1146,26 +1376,51 @@ export async function getMaculaChapterMarkers(book, chapter) {
 
   const byVerse = {};
   const ensureSlot = (vNum) => {
-    if (!byVerse[vNum]) {
-      byVerse[vNum] = { speakers: [], conditionals: [], diffKind: '' };
+    const vn = Number(vNum) || 0;
+    if (!vn) return null;
+    if (!byVerse[vn]) {
+      byVerse[vn] = {
+        speakers: [],
+        conditionals: [],
+        diffKind: '',
+        tokenCount: 0,
+        hasSyntaxTree: false,
+        hasParticipants: false
+      };
     }
-    return byVerse[vNum];
+    return byVerse[vn];
   };
+
+  for (const r of tokSummaryRows) {
+    const slot = ensureSlot(r.verse);
+    if (!slot) continue;
+    slot.tokenCount = Number(r.tok_cnt) || 0;
+    slot.hasParticipants = (Number(r.part_cnt) || 0) > 0;
+  }
+
+  for (const r of treeVerseRows) {
+    const slot = ensureSlot(r.verse);
+    if (slot) slot.hasSyntaxTree = true;
+  }
 
   for (const cond of conditionals) {
     for (let v = cond.verseStart; v <= Math.min(cond.verseEnd, cond.verseStart + 20); v++) {
-      ensureSlot(v).conditionals.push(cond);
+      const slot = ensureSlot(v);
+      if (slot) slot.conditionals.push(cond);
     }
   }
 
   for (const [vKey, kind] of Object.entries(diffsByVerse)) {
-    ensureSlot(Number(vKey)).diffKind = kind;
+    const slot = ensureSlot(vKey);
+    if (slot) slot.diffKind = kind;
   }
 
   const result = {
     available: true,
     book: b,
     chapter: c,
+    testament: isNT ? 'NT' : 'OT',
+    edition: defaultEd,
     speakers,
     conditionals,
     diffsByVerse,
@@ -1558,9 +1813,6 @@ export async function getNtConditionalsInScope({ books = [], condClass = 'all', 
   return enriched.slice(0, safeLimit);
 }
 
-/**
- * Ranking de falantes — reagrupa pela chave canônica do falante e exibe conforme o modo ativo (`pt` | `both` | `orig`).
- */
 export async function getSpeakerStatsInScope({ books = [], limit = 40 } = {}) {
   await initMaculaPtCache();
   const validBooks = Array.isArray(books) ? books.map(sanitizeBook).filter(Boolean) : [];
@@ -1755,6 +2007,12 @@ export async function buildMaculaAiGroundingText(
       `Variante textual SBLGNT × Nestle 1904 (${bundle.editionDiff.diffKindPt}): ` +
       `SBLGNT="${bundle.editionDiff.sblgntText}" | N1904="${bundle.editionDiff.n1904Text}"`
     );
+    const diffVars = (bundle.editionDiff.diffAnalysis && bundle.editionDiff.diffAnalysis.variants) || [];
+    for (const dv of diffVars.slice(0, 8)) {
+      lines.push(
+        `  • [${dv.badgePt}] SBLGNT="${dv.sblgntText || '(ausente)'}" vs N1904="${dv.n1904Text || '(ausente)'}"`
+      );
+    }
   }
 
   lines.push('Análise morfológica e semântica (palavra/morfema):');
