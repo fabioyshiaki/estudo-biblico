@@ -49,12 +49,13 @@ import {
   normalizeFsCode
 } from '../formats/fs-internal-lookup.js';
 import {
-  isMaculaReady,
-  getMaculaChapterMarkers
-} from '../formats/macula-service.js';
+  ensureOriginalSourceBadgesStyles,
+  loadOriginalSourcesChapterSummary,
+  buildVerseOriginalSourcePillsHtml,
+  openOriginalSourceResourcePicker
+} from '../formats/original-sources-badges.js';
 import {
   ensureMaculaPanelStyles,
-  buildVerseMaculaBadgeHtml,
   openMaculaVersePanel
 } from './macula-verse-panel.js';
 import { openModalShell, closeModal } from './nav-modal.js';
@@ -100,6 +101,7 @@ let currentPeopleMap = new Map();
 let currentEventsMap = new Map();
 let currentXrefsMap = new Map();
 let currentMeasuresMap = new Map();
+let currentOrigSourcesSummary = null;
 let currentMaculaMarkers = null;
 let speakerVoicesMode = readSpeakerVoicesPref();
 let selectedVerseNum = null;
@@ -268,14 +270,19 @@ function navigateToVerseRef({ book, chapter, verse = 1 } = {}) {
   }
 }
 
-function openMaculaForVerse(book, chapter, verse, initialTab = 'interlinear') {
+function openMaculaForVerse(book, chapter, verse, opts = {}) {
   closeWordActionPopover();
+  const cfg = typeof opts === 'string' ? { initialTab: opts } : (opts || {});
   openMaculaVersePanel({
     book,
     chapter,
     verse,
-    initialTab,
-    onLookupDictionary: (term, opts) => callbacks.onLookupDictionary(term, opts),
+    initialTab: cfg.initialTab || 'interlinear',
+    initialSourceId: cfg.initialSourceId || 'clear_bible',
+    initialSubTab: cfg.initialSubTab || '',
+    initialRecension: cfg.initialRecension || '',
+    focusSection: cfg.focusSection || '',
+    onLookupDictionary: (term, lookupOpts) => callbacks.onLookupDictionary(term, lookupOpts),
     onNavigateVerse: (parsed) => navigateToVerseRef(parsed),
     onAskAiWithGrounding: (prompt) => {
       if (typeof callbacks.onOpenAiWithPrompt === 'function') {
@@ -312,17 +319,17 @@ function buildMaculaChapterStripHtml(markers) {
   return `
     <div class="macula-ch-strip" data-bref-skip="1" data-ai-no-translate="1">
       ${spkCount > 0 ? `
-        <button type="button" class="macula-ch-btn${speakerVoicesMode ? ' is-active' : ''}" id="btn-toggle-speaker-voices" title="Colorir versículos conforme quem fala (Deus, Jesus, Personagens, Opositores)">
+        <button type="button" class="macula-ch-btn${speakerVoicesMode ? ' is-active' : ''}" id="btn-toggle-speaker-voices" title="Colorir a margem dos versículos conforme quem fala (Deus, Jesus, Personagens, Opositores)">
           Vozes dos Falantes (${spkCount})
         </button>
       ` : ''}
       ${condCount > 0 ? `
-        <button type="button" class="macula-ch-btn" data-macula-verse="${firstCondVerse}" data-macula-tab="discourse" title="Ver orações condicionais gregas neste capítulo">
+        <button type="button" class="macula-ch-btn" data-macula-verse="${firstCondVerse}" data-macula-tab="discourse" data-macula-focus="conditionals" title="Ver orações condicionais gregas neste capítulo">
           Condicionais NT (${condCount})
         </button>
       ` : ''}
       ${diffCount > 0 ? `
-        <button type="button" class="macula-ch-btn" data-macula-verse="${firstDiffVerse}" data-macula-tab="discourse" title="Ver diferenças textuais SBLGNT × Nestle 1904 neste capítulo">
+        <button type="button" class="macula-ch-btn" data-macula-verse="${firstDiffVerse}" data-macula-tab="discourse" data-macula-focus="criticism" title="Ver diferenças textuais SBLGNT × Nestle 1904 neste capítulo">
           &Delta; SBL/N1904 (${diffCount})
         </button>
       ` : ''}
@@ -592,6 +599,7 @@ export function initReaderView(opts = {}) {
   ensureBookIntroStyles();
   ensureShebanqActionStyles();
   ensureMaculaPanelStyles();
+  ensureOriginalSourceBadgesStyles();
   ensureReaderMaculaStyles();
 
   const container = document.getElementById('reader-content');
@@ -600,7 +608,7 @@ export function initReaderView(opts = {}) {
   container.addEventListener('click', (ev) => {
     if (store.getActiveMode() !== 'bible') return;
 
-    // Toggle do modo "Vozes dos Falantes" no topo do capítulo
+    // Toggle do modo "Vozes dos Falantes" no topo do capítulo (faixa colorida na margem esquerda)
     const voicesBtn = ev.target.closest('#btn-toggle-speaker-voices');
     if (voicesBtn) {
       ev.stopPropagation();
@@ -615,26 +623,64 @@ export function initReaderView(opts = {}) {
       return;
     }
 
-    // Selos do Texto Original (Falante, Condicional NT, Variante SBL/N1904) ou atalho do topo do capítulo
+    // Etiqueta unificada por fonte no versículo (Clear-Bible, Septuaginta, STEPBible e futuros bancos)
+    const origSrcPill = ev.target.closest('[data-orig-src-pill]');
+    if (origSrcPill) {
+      ev.stopPropagation();
+      closeWordActionPopover();
+      const vNum = Number(origSrcPill.getAttribute('data-orig-verse')) || 1;
+      const sourceId = origSrcPill.getAttribute('data-orig-source-id') || 'clear_bible';
+      const curState = store.getState();
+      const sourceEntry = currentOrigSourcesSummary
+        ? currentOrigSourcesSummary.getSourceEntryForVerse(vNum, sourceId)
+        : null;
+      if (sourceEntry) {
+        openOriginalSourceResourcePicker({
+          book: curState.book,
+          chapter: curState.chapter,
+          verse: vNum,
+          sourceEntry,
+          onSelectResource: (chosen) => {
+            if (!chosen) return;
+            openMaculaForVerse(curState.book, curState.chapter, vNum, {
+              initialSourceId: chosen.sourceId || sourceId || 'clear_bible',
+              initialTab: chosen.tab || 'interlinear',
+              initialSubTab: chosen.subTab || '',
+              initialRecension: chosen.recension || '',
+              focusSection: chosen.focusSection || ''
+            });
+          }
+        });
+      } else {
+        openMaculaForVerse(curState.book, curState.chapter, vNum, { initialSourceId: sourceId });
+      }
+      return;
+    }
+
+    // Atalhos do topo do capítulo (Condicionais NT, Δ SBL/N1904) ou selos legados
     const maculaPillBtn = ev.target.closest('[data-macula-verse]');
     if (maculaPillBtn) {
       ev.stopPropagation();
       const vNum = Number(maculaPillBtn.getAttribute('data-macula-verse')) || 1;
       const tab = maculaPillBtn.getAttribute('data-macula-tab') || 'interlinear';
+      const focusSec = maculaPillBtn.getAttribute('data-macula-focus') || '';
       const curState = store.getState();
-      openMaculaForVerse(curState.book, curState.chapter, vNum, tab);
+      openMaculaForVerse(curState.book, curState.chapter, vNum, {
+        initialTab: tab,
+        focusSection: focusSec
+      });
       return;
     }
 
-    // Toque direto no número do versículo quando a base do Texto Original está ativa -> Painel do Texto Original
+    // Toque direto no número do versículo quando há fontes do Texto Original disponíveis
     const verseNumEl = ev.target.closest('.verse-num.has-macula');
-    if (verseNumEl && currentMaculaMarkers && currentMaculaMarkers.available) {
+    if (verseNumEl && currentOrigSourcesSummary && currentOrigSourcesSummary.hasAnySource) {
       const parentVerse = verseNumEl.closest('.verse-item');
       const vNum = Number(parentVerse && parentVerse.dataset.verse) || 0;
       if (vNum > 0) {
         ev.stopPropagation();
         const curState = store.getState();
-        openMaculaForVerse(curState.book, curState.chapter, vNum, 'interlinear');
+        openMaculaForVerse(curState.book, curState.chapter, vNum, { initialTab: 'interlinear' });
         return;
       }
     }
@@ -1199,6 +1245,7 @@ function renderEmptyState({ title, message, primaryLabel, primaryAction, seconda
   currentEventsMap = new Map();
   currentXrefsMap = new Map();
   currentMeasuresMap = new Map();
+  currentOrigSourcesSummary = null;
   currentMaculaMarkers = null;
   selectedVerseNum = null;
 
@@ -1289,7 +1336,7 @@ export async function renderReader({ resetScroll = true, restoreScrollTop = null
 
     const prefs = store.getPrefs();
     const showStudyNotes = prefs.showFootnotes !== false;
-    const [verses, companionMap, peopleMap, eventsMap, xrefsMap, maculaMarkers] = await Promise.all([
+    const [verses, companionMap, peopleMap, eventsMap, xrefsMap, origSummary] = await Promise.all([
       adapter.getChapterVerses(bible.path, targetBook, targetChapter, {
         showStrongs: Boolean(prefs.showStrongs),
         showMorph: Boolean(prefs.showMorph),
@@ -1310,9 +1357,7 @@ export async function renderReader({ resetScroll = true, restoreScrollTop = null
       hasXrefDataset()
         ? getChapterXrefsMap(targetBook, targetChapter).catch(() => new Map())
         : Promise.resolve(new Map()),
-      isMaculaReady()
-        .then((ready) => (ready ? getMaculaChapterMarkers(targetBook, targetChapter) : null))
-        .catch(() => null)
+      loadOriginalSourcesChapterSummary(targetBook, targetChapter).catch(() => null)
     ]);
     if (seq !== renderSeq || store.getActiveMode() !== 'bible') return;
 
@@ -1351,7 +1396,10 @@ export async function renderReader({ resetScroll = true, restoreScrollTop = null
     currentEventsMap = eventsMap || new Map();
     currentXrefsMap = xrefsMap || new Map();
     currentMeasuresMap = detectMeasuresInChapter(verses, targetBook, targetChapter);
-    currentMaculaMarkers = (maculaMarkers && maculaMarkers.available) ? maculaMarkers : null;
+    currentOrigSourcesSummary = (origSummary && origSummary.hasAnySource) ? origSummary : null;
+    currentMaculaMarkers = (origSummary && origSummary.maculaMarkers && origSummary.maculaMarkers.available)
+      ? origSummary.maculaMarkers
+      : null;
 
     // Reúne os recursos de capítulo (ÍNDICE, NOTAS INTRODUTÓRIAS, Temas Bíblicos) no topo
     const chapterStudyNotes = [];
@@ -1373,6 +1421,7 @@ export async function renderReader({ resetScroll = true, restoreScrollTop = null
 
     const hasInterlinear = verses.some((v) => v.html.includes('il-block'));
     const hasMacula = Boolean(currentMaculaMarkers && currentMaculaMarkers.available);
+    const hasOrigSources = Boolean(currentOrigSourcesSummary && currentOrigSourcesSummary.hasAnySource);
     const parts = [];
     parts.push(`
       <header class="chapter-header">
@@ -1406,9 +1455,6 @@ export async function renderReader({ resetScroll = true, restoreScrollTop = null
         !v.html.includes('v-ltr');
 
       const vSpeakers = hasMacula ? currentMaculaMarkers.getSpeakersForVerse(v.verse) : [];
-      const vMacSlot = (hasMacula && currentMaculaMarkers.byVerse && currentMaculaMarkers.byVerse[v.verse]) || null;
-      const vConds = vMacSlot ? (vMacSlot.conditionals || []) : [];
-      const vDiffKind = vMacSlot ? (vMacSlot.diffKind || '') : '';
       const deepestSpk = (speakerVoicesMode && vSpeakers.length) ? vSpeakers[vSpeakers.length - 1] : null;
 
       const itemClasses = [
@@ -1436,26 +1482,22 @@ export async function renderReader({ resetScroll = true, restoreScrollTop = null
       const peopleBtnHtml = buildVersePeopleBtnHtml(v.verse, versePeople);
       const verseEvents = currentEventsMap.get(v.verse) || [];
       const eventBtnHtml = buildVerseEventsBtnHtml(v.verse, verseEvents);
-      const maculaBadgeHtml = hasMacula
-        ? buildVerseMaculaBadgeHtml(v.verse, {
-            speakers: speakerVoicesMode ? vSpeakers : [],
-            conditionals: vConds,
-            diffKind: vDiffKind,
-            showAlwaysOpen: false
-          })
+      const origSourcePillsHtml = hasOrigSources
+        ? buildVerseOriginalSourcePillsHtml(currentOrigSourcesSummary, v.verse)
         : '';
+      const verseHasOrig = Boolean(origSourcePillsHtml);
       const verseTrayNotes = showStudyNotes && Array.isArray(v.studyNotes)
         ? v.studyNotes.filter((n) => n.placement === 'tray')
         : [];
       const studyTrayHtml = buildVerseStudyTrayHtml(v.verse, verseTrayNotes);
 
-      const verseNumTitle = hasMacula
+      const verseNumTitle = verseHasOrig
         ? ' title="Toque no número para abrir o Texto Original"'
         : '';
 
       parts.push(
         `<div class="${itemClasses}"${itemStyle} data-book="${v.book}" data-chapter="${v.chapter}" data-verse="${v.verse}">` +
-          `<span class="verse-num${hasMacula ? ' has-macula' : ''}"${verseNumTitle}>${v.verse}</span>` +
+          `<span class="verse-num${verseHasOrig ? ' has-macula' : ''}"${verseNumTitle}>${v.verse}</span>` +
           `<span class="verse-text">${v.html}</span>` +
           companionHtml +
           measureBtnHtml +
@@ -1463,7 +1505,7 @@ export async function renderReader({ resetScroll = true, restoreScrollTop = null
           mapPinHtml +
           peopleBtnHtml +
           eventBtnHtml +
-          maculaBadgeHtml +
+          origSourcePillsHtml +
           studyTrayHtml +
         '</div>'
       );
