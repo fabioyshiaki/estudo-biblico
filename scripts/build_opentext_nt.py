@@ -1,14 +1,13 @@
 #!/usr/bin/env python3
 """
-Compilador independente do banco SQLite `opentext_nt.db` (v2 — suporte a `OpenText-org/GNT_annotation_v1.0`).
-Fonte única e exclusiva: OpenText.org (McMaster Divinity College — Análise Sistêmico-Funcional do NT).
+Compilador independente do banco SQLite `opentext_nt.db` (v3 — auditoria do corpo XML + parser SFL refinado).
+Fonte única e exclusiva: OpenText.org (McMaster Divinity College — Análise Sistémico-Funcional do NT).
 Repositório oficial: https://github.com/OpenText-org/GNT_annotation_v1.0
 Licença da fonte: CC BY-SA 4.0 / OpenText.org
 
 Isolamento por autor:
 - Grava exclusivamente `opentext_nt.db` com `project_id = opentext_nt` em `source_meta`.
-- Suporta o formato XML inline (`<unit type="cl">`, `<unit type="wg">`) bem como o formato
-  clássico (`<cl>`, `<clause>`, `<wg>`, `<S>`, `<P>`, `<C>`, `<A>`, `<cj>`, `<add>`).
+- Imprime no registo o inventário de etiquetas XML e o início do corpo após `</header>` de `01_matthew_full.xml`.
 """
 
 import argparse
@@ -17,6 +16,7 @@ import json
 import re
 import sqlite3
 import xml.etree.ElementTree as ET
+from collections import Counter
 from pathlib import Path
 
 NT_BOOK_ALIASES = {
@@ -50,10 +50,11 @@ NT_BOOK_ALIASES = {
 }
 
 IGNORED_DIRS = {".git", "__pycache__", "node_modules", ".github", "docs", "schema", "schemas"}
-SFL_COMP_TAGS = {"S", "P", "C", "A", "cj", "add", "s", "p", "c", "a"}
+SFL_COMP_UPPER = {"S", "P", "C", "A", "cj", "add", "CJ", "ADD"}
 
-RE_BCV_DOT = re.compile(r"([1-3]?[A-Za-z]+)[.\s_]+(\d{1,3})[.:_](\d{1,3})")
-RE_BCV_NUM = re.compile(r"(\d{2})(\d{3})(\d{3})")
+RE_BCV_BOOK_DOT = re.compile(r"([1-3]?[A-Za-z]{2,})\.(\d{1,2})[.:](\d{1,3})\b")
+RE_CV_EXACT = re.compile(r"^\s*(\d{1,2})[.:](\d{1,3})\s*$")
+RE_BCV_8DIG = re.compile(r"\b(\d{2})(\d{3})(\d{3})\b")
 
 
 def strip_ns(tag: str) -> str:
@@ -64,7 +65,6 @@ def strip_ns(tag: str) -> str:
 
 def resolve_nt_book(raw: str):
     raw_s = str(raw or "").strip()
-    # Remove prefixos numéricos de ordenação (ex.: "01-matthew", "07-1corinthians", "09-galatians")
     raw_s = re.sub(r"^\d{2}[-_\s.]+(?=[1-3]?[A-Za-z])", "", raw_s)
     clean = re.sub(r"[^a-z0-9]+", "", raw_s.lower())
     if clean in NT_BOOK_ALIASES:
@@ -75,23 +75,28 @@ def resolve_nt_book(raw: str):
     return None
 
 
-def parse_bcv_from_attr(val: str, default_book: int = 0) -> tuple[int, int, int]:
+def parse_explicit_bcv(val: str, default_book: int = 0) -> tuple[int, int, int]:
+    """Extrai (book, chapter, verse) apenas de formatos explícitos, evitando confundir IDs de oração."""
     s = str(val or "").strip()
     if not s:
         return (default_book, 0, 0)
-    m = RE_BCV_DOT.search(s)
+
+    m = RE_BCV_BOOK_DOT.search(s)
     if m:
         res = resolve_nt_book(m.group(1))
-        bnum = res[0] if res else default_book
-        return (bnum, int(m.group(2)), int(m.group(3)))
-    m2 = RE_BCV_NUM.search(s)
-    if m2:
-        bnum = int(m2.group(1))
+        if res:
+            return (res[0], int(m.group(2)), int(m.group(3)))
+
+    m_cv = RE_CV_EXACT.match(s)
+    if m_cv and default_book >= 40:
+        return (default_book, int(m_cv.group(1)), int(m_cv.group(2)))
+
+    m_num = RE_BCV_8DIG.search(s)
+    if m_num:
+        bnum = int(m_num.group(1))
         if 40 <= bnum <= 66:
-            return (bnum, int(m2.group(2)), int(m2.group(3)))
-    parts = re.findall(r"\d+", s)
-    if default_book >= 40 and len(parts) >= 2:
-        return (default_book, int(parts[0]), int(parts[1]))
+            return (bnum, int(m_num.group(2)), int(m_num.group(3)))
+
     return (default_book, 0, 0)
 
 
@@ -181,32 +186,93 @@ def create_indexes(conn: sqlite3.Connection) -> None:
     conn.commit()
 
 
-def extract_word_surface(el: ET.Element) -> str:
+def get_child_text(el: ET.Element, tag_names: set[str]) -> str:
+    for child in el:
+        if strip_ns(child.tag).lower() in tag_names:
+            txt = "".join(child.itertext()).strip()
+            if txt:
+                return txt
+    return ""
+
+
+def extract_word_fields(el: ET.Element) -> dict:
     att = el.attrib
-    surf = (el.text or att.get("text") or att.get("form") or att.get("greek") or att.get("word") or "").strip()
-    if not surf:
-        for child in el:
-            ct = strip_ns(child.tag).lower()
-            if ct in ("wf", "text", "form", "greek", "word", "surface") and child.text and child.text.strip():
-                surf = child.text.strip()
-                break
-    if not surf:
-        surf = (att.get("lemma") or att.get("lex") or "").strip()
-    return surf
+    surf = (
+        (el.text or "").strip()
+        or att.get("text")
+        or att.get("form")
+        or att.get("greek")
+        or att.get("word")
+        or get_child_text(el, {"wf", "text", "form", "greek", "word", "surface"})
+        or ""
+    ).strip()
+
+    lemma = (
+        att.get("lemma")
+        or att.get("lex")
+        or get_child_text(el, {"lemma", "lex"})
+        or ""
+    ).strip()
+
+    pos = (
+        att.get("pos")
+        or att.get("class")
+        or get_child_text(el, {"pos", "class"})
+        or ""
+    ).strip()
+
+    morph = (
+        att.get("morph")
+        or att.get("parse")
+        or att.get("gram")
+        or get_child_text(el, {"morph", "parse", "gram"})
+        or ""
+    ).strip()
+
+    gloss = (
+        att.get("gloss")
+        or att.get("en")
+        or get_child_text(el, {"gloss", "en"})
+        or ""
+    ).strip()
+
+    return {
+        "surface": surf or lemma,
+        "lemma": lemma,
+        "pos": pos,
+        "morph": morph,
+        "gloss_en": gloss,
+    }
 
 
 def collect_text_words(elem: ET.Element) -> str:
     words = []
     for sub in elem.iter():
         t = strip_ns(sub.tag).lower()
-        if t in ("w", "word", "wf"):
-            txt = extract_word_surface(sub)
+        if t in ("w", "word"):
+            txt = extract_word_fields(sub)["surface"]
             if txt:
                 words.append(txt)
     if not words:
         raw = "".join(elem.itertext()).strip()
         return re.sub(r"\s+", " ", raw)
     return " ".join(words)
+
+
+def inspect_first_xml_body(sample_p: Path, repo_dir: Path) -> None:
+    try:
+        raw = sample_p.read_text(encoding="utf-8", errors="replace")
+        hdr_end = raw.find("</header>")
+        body_slice = raw[hdr_end + len("</header>"):] if hdr_end >= 0 else raw
+        body_clean = re.sub(r"\s+", " ", body_slice).strip()[:1600]
+        print(f"[OpenText] CORPO {sample_p.relative_to(repo_dir)} -> {body_clean}")
+
+        tree = ET.parse(sample_p)
+        root = tree.getroot()
+        tag_counts = Counter(strip_ns(e.tag) for e in root.iter())
+        print(f"[OpenText] TAGS em {sample_p.name}: {tag_counts.most_common(35)}")
+    except Exception as exc:
+        print(f"[OpenText] Erro na auditoria de {sample_p.name}: {exc}")
 
 
 def build_database(repo_dir: Path, output_db: Path, repo_url: str) -> None:
@@ -217,13 +283,8 @@ def build_database(repo_dir: Path, output_db: Path, repo_url: str) -> None:
         xml_files.append(p)
 
     print(f"[OpenText] Ficheiros XML candidatos ({len(xml_files)})")
-
-    for sample_p in xml_files[:3]:
-        try:
-            raw_head = sample_p.read_text(encoding="utf-8", errors="replace")[:520].replace("\n", " ")
-            print(f"[OpenText] AMOSTRA {sample_p.relative_to(repo_dir)} -> {raw_head}")
-        except Exception as exc:
-            print(f"[OpenText] AMOSTRA erro em {sample_p.name}: {exc}")
+    if xml_files:
+        inspect_first_xml_body(xml_files[0], repo_dir)
 
     if output_db.exists():
         output_db.unlink()
@@ -263,60 +324,105 @@ def build_database(repo_dir: Path, output_db: Path, repo_url: str) -> None:
         cur_ch = 1
         cur_vs = 1
 
-        def walk(el: ET.Element, cl_id: str, cl_fn: str, grp_fn: str):
+        def update_cv_from_element(el: ET.Element):
             nonlocal cur_ch, cur_vs
+            att = el.attrib
             tag = strip_ns(el.tag)
             tlow = tag.lower()
-            att = el.attrib
 
-            # Atualiza capítulo/versículo em marcos (<chapter>, <verse>, <milestone>)
+            # Atributos diretos ch/chapter e v/verse em qualquer elemento
+            ch_direct = att.get("ch") or att.get("chapter") or att.get("chap")
+            v_direct = att.get("v") or att.get("verse") or att.get("vs")
+            if ch_direct and str(ch_direct).isdigit():
+                cur_ch = int(ch_direct)
+            if v_direct and str(v_direct).isdigit():
+                cur_vs = int(v_direct)
+
             if tlow in ("chapter", "ch"):
-                ch_raw = att.get("num") or att.get("n") or att.get("id") or att.get("ref") or ""
-                m_num = re.search(r"\d+", ch_raw)
-                if m_num:
-                    cur_ch = int(m_num.group(0))
-            elif tlow in ("verse", "v"):
-                ref_raw = att.get("ref") or att.get("osisID") or att.get("id") or att.get("num") or att.get("n") or ""
-                _, c2, v2 = parse_bcv_from_attr(ref_raw, default_book)
+                raw_c = att.get("num") or att.get("n") or att.get("id") or att.get("ref") or ""
+                m_c = re.search(r"\d+", raw_c)
+                if m_c:
+                    cur_ch = int(m_c.group(0))
+            elif tlow in ("verse", "v", "vref"):
+                raw_v = att.get("ref") or att.get("osisID") or att.get("num") or att.get("n") or att.get("id") or ""
+                _, c2, v2 = parse_explicit_bcv(raw_v, default_book)
                 if c2 > 0 and v2 > 0:
                     cur_ch, cur_vs = c2, v2
-                elif ref_raw.isdigit():
-                    cur_vs = int(ref_raw)
+                elif raw_v.isdigit():
+                    cur_vs = int(raw_v)
             elif tlow == "milestone":
                 m_unit = (att.get("unit") or att.get("type") or "").lower()
-                ref_raw = att.get("ref") or att.get("osisID") or att.get("id") or att.get("num") or att.get("n") or ""
+                raw_m = att.get("ref") or att.get("osisID") or att.get("num") or att.get("n") or att.get("id") or ""
                 if m_unit in ("chapter", "ch"):
-                    m_num = re.search(r"\d+", ref_raw)
-                    if m_num:
-                        cur_ch = int(m_num.group(0))
+                    m_c = re.search(r"\d+", raw_m)
+                    if m_c:
+                        cur_ch = int(m_c.group(0))
                 elif m_unit in ("verse", "v"):
-                    _, c2, v2 = parse_bcv_from_attr(ref_raw, default_book)
+                    _, c2, v2 = parse_explicit_bcv(raw_m, default_book)
                     if c2 > 0 and v2 > 0:
                         cur_ch, cur_vs = c2, v2
                     else:
-                        m_num = re.search(r"\d+", ref_raw)
-                        if m_num:
-                            cur_vs = int(m_num.group(0))
+                        m_v = re.search(r"\d+", raw_m)
+                        if m_v:
+                            cur_vs = int(m_v.group(0))
                 else:
-                    _, c2, v2 = parse_bcv_from_attr(ref_raw, default_book)
+                    _, c2, v2 = parse_explicit_bcv(raw_m, default_book)
                     if c2 > 0 and v2 > 0:
                         cur_ch, cur_vs = c2, v2
+            else:
+                for k_ref in ("ref", "osisID", "bcv", "vref"):
+                    if k_ref in att:
+                        _, c2, v2 = parse_explicit_bcv(att[k_ref], default_book)
+                        if c2 > 0 and v2 > 0:
+                            cur_ch, cur_vs = c2, v2
+                            break
+
+        def is_clause_element(el: ET.Element) -> bool:
+            tag = strip_ns(el.tag)
+            tlow = tag.lower()
+            att = el.attrib
+            if tlow in ("cl", "clause"):
+                return True
+            if tlow == "unit" and (att.get("type") or "").lower() in ("cl", "clause"):
+                return True
+            if tag == "c" and (
+                "level" in att
+                or "connect" in att
+                or "type" in att
+                or any(strip_ns(ch.tag) in SFL_COMP_UPPER or strip_ns(ch.tag).lower() in ("w", "word", "wg", "cl", "clause") for ch in el)
+            ):
+                return True
+            return False
+
+        def walk(el: ET.Element, cl_id: str, cl_fn: str, grp_fn: str):
+            tag = strip_ns(el.tag)
+            tlow = tag.lower()
+            if tlow == "header":
+                return
+
+            update_cv_from_element(el)
+            att = el.attrib
 
             next_cl_id = cl_id
             next_cl_fn = cl_fn
             next_grp_fn = grp_fn
 
-            is_clause = tlow in ("cl", "clause") or (tlow == "unit" and (att.get("type") or "").lower() in ("cl", "clause"))
-            is_wg = tlow in ("wg", "wordgroup", "group") or (tlow == "unit" and (att.get("type") or "").lower() in ("wg", "wordgroup"))
+            if is_clause_element(el):
+                # Verifica primeiro se há marcador de versículo logo no início da oração
+                for sub in el.iter():
+                    st = strip_ns(sub.tag).lower()
+                    if st in ("verse", "v", "milestone", "w", "word"):
+                        update_cv_from_element(sub)
+                        if st in ("w", "word"):
+                            break
 
-            if is_clause:
                 next_cl_id = (
                     att.get("id")
-                    or att.get("old_id")
+                    or att.get("num")
                     or att.get("ref")
                     or f"cl_{default_book}_{cur_ch}_{cur_vs}_{len(verse_clauses.get((default_book, cur_ch, cur_vs), [])) + 1}"
                 )
-                cl_type = att.get("connect") or att.get("subtype") or att.get("kind") or att.get("type") or "primary"
+                cl_type = att.get("connect") or att.get("type") or att.get("kind") or att.get("subtype") or "primary"
                 cl_level = att.get("level") or ""
 
                 comps = []
@@ -324,15 +430,14 @@ def build_database(repo_dir: Path, output_db: Path, repo_url: str) -> None:
                     ctag = strip_ns(child.tag)
                     clow = ctag.lower()
                     if (
-                        ctag in SFL_COMP_TAGS
-                        or clow in ("s", "p", "c", "a", "cj", "add", "component", "clausecomponent", "element")
+                        ctag in SFL_COMP_UPPER
+                        or clow in ("component", "clausecomponent", "element", "subject", "predicator", "complement", "adjunct", "conjunction", "addressee")
                         or (clow == "unit" and (child.attrib.get("type") or "").lower() == "wg")
                     ):
                         fn_code = (
                             child.attrib.get("function")
                             or child.attrib.get("role")
-                            or child.attrib.get("subtype")
-                            or (child.attrib.get("type") if clow != "unit" else "wg")
+                            or child.attrib.get("type")
                             or ctag
                         )
                         ctxt = collect_text_words(child)
@@ -349,33 +454,24 @@ def build_database(repo_dir: Path, output_db: Path, repo_url: str) -> None:
                         "components": comps,
                     })
 
-            elif tag in SFL_COMP_TAGS or tlow in ("component", "clausecomponent", "element"):
-                next_cl_fn = att.get("function") or att.get("type") or att.get("role") or tag
+            elif tag in SFL_COMP_UPPER or tlow in ("component", "clausecomponent", "element", "subject", "predicator", "complement", "adjunct", "conjunction", "addressee"):
+                next_cl_fn = att.get("function") or att.get("role") or att.get("type") or tag
 
-            elif is_wg:
+            elif tlow in ("wg", "wordgroup", "group") or (tlow == "unit" and (att.get("type") or "").lower() in ("wg", "wordgroup")):
                 next_grp_fn = att.get("function") or att.get("role") or att.get("subtype") or att.get("class") or "wg"
 
-            elif tlow in ("w", "word", "wf"):
-                ref_attr = att.get("ref") or att.get("id") or att.get("old_id") or ""
-                _, c_tok, v_tok = parse_bcv_from_attr(ref_attr, default_book)
-                if c_tok > 0 and v_tok > 0:
-                    cur_ch, cur_vs = c_tok, v_tok
-
-                surf = extract_word_surface(el)
-                if surf:
-                    lemma = (att.get("lemma") or att.get("lex") or "").strip()
-                    pos = (att.get("pos") or att.get("class") or "").strip()
-                    morph = (att.get("morph") or att.get("parse") or "").strip()
-                    gloss = (att.get("gloss") or att.get("en") or "").strip()
+            elif tlow in ("w", "word"):
+                wf = extract_word_fields(el)
+                if wf["surface"]:
                     verse_tokens.setdefault((default_book, cur_ch, cur_vs), []).append({
                         "clause_id": next_cl_id,
                         "clause_func": next_cl_fn,
                         "group_func": next_grp_fn,
-                        "surface": surf,
-                        "lemma": lemma,
-                        "pos": pos,
-                        "morph": morph,
-                        "gloss_en": gloss,
+                        "surface": wf["surface"],
+                        "lemma": wf["lemma"],
+                        "pos": wf["pos"],
+                        "morph": wf["morph"],
+                        "gloss_en": wf["gloss_en"],
                     })
                 return
 
@@ -384,7 +480,6 @@ def build_database(repo_dir: Path, output_db: Path, repo_url: str) -> None:
 
         walk(root, "", "", "")
 
-    # Inserir dados no SQLite
     book_chapters: dict[int, set[int]] = {}
     book_verses_cnt: dict[int, int] = {}
     book_clauses_cnt: dict[int, int] = {}
