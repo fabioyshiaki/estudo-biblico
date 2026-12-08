@@ -1,0 +1,87 @@
+name: Compilar Banco OpenScriptures (BDB Raízes AT)
+
+on:
+  workflow_dispatch:
+    inputs:
+      repo_url:
+        description: 'URL do repositório oficial Open Scriptures HebrewLexicon'
+        required: false
+        default: 'https://github.com/openscriptures/HebrewLexicon.git'
+
+jobs:
+  build-openscriptures-lexicon:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout do repositório do app
+        uses: actions/checkout@v4
+
+      - name: Configurar Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Clonar repositório oficial Open Scriptures HebrewLexicon
+        run: |
+          REPO="${{ github.event.inputs.repo_url || 'https://github.com/openscriptures/HebrewLexicon.git' }}"
+          echo "Clonando: $REPO"
+          git clone --depth 1 "$REPO" /tmp/openscriptures_lexicon
+
+      - name: Compilar hebrew_lexicon.db (100% isolado)
+        run: |
+          mkdir -p dist_db
+          REPO="${{ github.event.inputs.repo_url || 'https://github.com/openscriptures/HebrewLexicon.git' }}"
+          python scripts/build_openscriptures_hebrew_lexicon.py \
+            --repo-dir /tmp/openscriptures_lexicon \
+            --output dist_db/hebrew_lexicon.db \
+            --repo-url "$REPO"
+
+      - name: Validar integridade SQLite e amostras reais (H430, H1254 e Gn 1:1)
+        run: |
+          python - << 'EOF'
+          import sqlite3, sys
+          conn = sqlite3.connect("dist_db/hebrew_lexicon.db")
+          cur = conn.cursor()
+
+          meta = dict(cur.execute("SELECT key, value FROM source_meta").fetchall())
+          strongs_cnt = cur.execute("SELECT COUNT(*) FROM strong_entries").fetchone()[0]
+          bdb_cnt = cur.execute("SELECT COUNT(*) FROM bdb_entries").fetchone()[0]
+          index_cnt = cur.execute("SELECT COUNT(*) FROM lexical_index").fetchone()[0]
+          vrefs_cnt = cur.execute("SELECT COUNT(*) FROM bdb_verse_refs").fetchone()[0]
+          verses_cnt = cur.execute("SELECT COUNT(*) FROM bdb_verses").fetchone()[0]
+
+          h430 = cur.execute(
+              "SELECT strong_id, lemma_heb, xlit, bdb_id, substr(meaning, 1, 90) FROM strong_entries WHERE strong_id='H430'"
+          ).fetchall()
+          h1254 = cur.execute(
+              "SELECT strong_id, lemma_heb, xlit, bdb_id, substr(meaning, 1, 90) FROM strong_entries WHERE strong_id='H1254'"
+          ).fetchall()
+          bdb_sample = cur.execute(
+              "SELECT bdb_id, lemma_heb, root_bdb_id, root_heb, strong_ids, substr(short_def, 1, 90) FROM bdb_entries WHERE strong_ids LIKE '%H1254%' OR strong_ids LIKE '%H430%' LIMIT 3"
+          ).fetchall()
+          gn11_refs = cur.execute(
+              "SELECT bdb_id, strong_id, lemma_heb FROM bdb_verse_refs WHERE book=1 AND chapter=1 AND verse=1 LIMIT 8"
+          ).fetchall()
+
+          print("META:", meta)
+          print(f"TOTAIS -> Strongs={strongs_cnt}, BDB={bdb_cnt}, LexicalIndex={index_cnt}, Versículos={verses_cnt}, Vínculos={vrefs_cnt}")
+          print("AMOSTRA Strong H430:", h430)
+          print("AMOSTRA Strong H1254:", h1254)
+          print("AMOSTRA BDB:", bdb_sample)
+          print("AMOSTRA Gn 1:1 no BDB:", gn11_refs)
+
+          if strongs_cnt < 8000 or bdb_cnt < 8000 or index_cnt < 5000:
+              sys.stderr.write(
+                  f"ERRO: Contagens abaixo do esperado (Strongs={strongs_cnt}, BDB={bdb_cnt}, LexicalIndex={index_cnt}).\n"
+              )
+              sys.exit(1)
+          conn.close()
+          EOF
+
+      - name: Publicar hebrew_lexicon.db nos Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: openscriptures-hebrew-lexicon-db
+          path: dist_db/hebrew_lexicon.db
+          retention-days: 30
