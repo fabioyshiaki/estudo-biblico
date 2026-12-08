@@ -1,5 +1,5 @@
 /**
- * Motor de Tradução em Lote e Sob Demanda (EN/SYR -> PT-BR) — v7:
+ * Motor de Tradução em Lote e Sob Demanda (EN/SYR -> PT-BR) — v8 (Grupo A completo):
  * - Clear-Bible (`macula_bible.db`: Falantes, Glosas AT/NT e Notas Condicionais NT)
  * - Septuaginta CenterBLC (`centerblc_lxx.db`: Glosas LXX por capítulo)
  * - STEPBible Tyndale House (`stepbible_data.db`):
@@ -10,7 +10,10 @@
  * - Peshitta Siríaca ETCBC (`etcbc_peshitta.db`):
  *   • Sob demanda (cache permanente `longtext`): tradução do versículo siríaco e glossário
  *     palavra por palavra (`translatePeshittaVerseOnDemand`).
- * - Motor genérico extensível para os demais bancos SQLite dos Grupos A, B e C (Blocos 23–30).
+ * - BibCrit Colação Crítica (`bibcrit.db`):
+ *   • Sob demanda (cache permanente `longtext`): tradução das análises de colação crítica
+ *     (`translateBibCritCollationOnDemand`), preservando siglas de testemunhas e termos originais.
+ * - Motor genérico extensível para os demais bancos SQLite dos Grupos B e C (Blocos 24–30).
  */
 
 import { nativeBridge } from '../bridge/native-bridge.js';
@@ -36,6 +39,10 @@ import {
   clearPeshittaCache,
   buildPeshittaVerseCacheKey
 } from '../formats/peshitta-service.js';
+import {
+  clearBibCritCache,
+  buildBibCritCollationCacheKey
+} from '../formats/bibcrit-service.js';
 import {
   parseRawSpeakerPayload,
   isSpeakerStaticallyTranslatedPt,
@@ -83,6 +90,7 @@ function invalidateAllGlossCaches() {
   clearExternalDbsCache();
   clearStepBibleCache();
   clearPeshittaCache();
+  clearBibCritCache();
 }
 
 function sleepAbortable(ms, signal) {
@@ -443,7 +451,7 @@ async function runBatchedTranslation({
 }
 
 // =============================================================================
-// TRADUÇÃO SOB DEMANDA (CACHE PERMANENTE `longtext`): TBESH/TBESG, TIPNR & PESHITTA
+// TRADUÇÃO SOB DEMANDA (CACHE PERMANENTE `longtext`): TBESH/TBESG, TIPNR, PESHITTA & BIBCRIT
 // =============================================================================
 
 /**
@@ -702,6 +710,76 @@ export async function translatePeshittaVerseOnDemand({
 
   await saveMaculaPtEntries('longtext', [{ src: cacheKey, pt: cleanPt }]);
   clearPeshittaCache();
+
+  return {
+    cacheKey,
+    translated: true,
+    fromCache: false,
+    textPt: cleanPt,
+    modelId: res.modelId
+  };
+}
+
+/**
+ * Traduz sob demanda uma análise de colação crítica do `BibCrit` (`bibcrit.db`) para PT-BR
+ * e grava permanentemente no bucket `longtext` do IndexedDB.
+ */
+export async function translateBibCritCollationOnDemand({
+  collationId = 0,
+  title = '',
+  summaryOrig = '',
+  forceRetranslate = false,
+  signal = null
+} = {}) {
+  const cacheKey = buildBibCritCollationCacheKey(collationId);
+  const srcText = String(summaryOrig || '').trim();
+  if (!cacheKey || !srcText) {
+    return { cacheKey, translated: false, fromCache: false, textPt: srcText, modelId: '' };
+  }
+
+  await initMaculaPtCache();
+  if (!forceRetranslate) {
+    const existing = getCachedMaculaPt('longtext', cacheKey);
+    if (existing) {
+      return { cacheKey, translated: false, fromCache: true, textPt: existing, modelId: '' };
+    }
+  }
+
+  if (!hasGeminiApiKey()) {
+    throw new Error('Configure sua chave gratuita em Configurações → IA para traduzir colações críticas.');
+  }
+
+  const systemInstruction = [
+    'Você é um especialista em crítica textual bíblica traduzindo uma análise do projeto BibCrit do inglês para o português do Brasil.',
+    'Regras estritas:',
+    '- Preserve siglas de testemunhas e edições críticas (MT, LXX, DSS, SP, Peshitta, Targum, Vulgata, SBLGNT, NA28, TR, Vorlage).',
+    '- Preserve intactas todas as palavras em hebraico, aramaico, siríaco e grego.',
+    '- Adapte nomes de livros bíblicos para o padrão brasileiro (Genesis -> Gênesis, Isaiah -> Isaías, 1 Samuel -> 1 Samuel, Psalms -> Salmos).',
+    '- Mantenha precisão acadêmica, clareza e naturalidade em português do Brasil, sem adicionar comentários externos.',
+    '- Responda APENAS com o texto traduzido.'
+  ].join('\n');
+
+  const userPrompt = [
+    title ? `Título da colação: ${title}` : '',
+    'Texto para traduzir para português do Brasil:',
+    srcText
+  ].filter(Boolean).join('\n\n');
+
+  const res = await callGeminiWithFallback({
+    systemInstruction,
+    userPrompt,
+    routeHint: 'traduzir colacao critica biblica pt-br',
+    maxOutputTokens: 2048,
+    signal
+  });
+
+  const cleanPt = stripCodeFences(res.text);
+  if (!cleanPt) {
+    throw new Error('A IA não retornou uma tradução válida para esta colação.');
+  }
+
+  await saveMaculaPtEntries('longtext', [{ src: cacheKey, pt: cleanPt }]);
+  clearBibCritCache();
 
   return {
     cacheKey,
@@ -1188,7 +1266,7 @@ export async function inspectPendingStepTranslations({ book = 0, chapter = 0 } =
 }
 
 // =============================================================================
-// MOTOR GENÉRICO REUTILIZÁVEL PARA PRÓXIMOS BANCOS EXTERNOS (BLOCOS 23–30)
+// MOTOR GENÉRICO REUTILIZÁVEL PARA PRÓXIMOS BANCOS EXTERNOS (BLOCOS 24–30)
 // =============================================================================
 
 export async function inspectExternalSqlGlosses({
