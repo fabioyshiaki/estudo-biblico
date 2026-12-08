@@ -1,9 +1,11 @@
 /**
  * Cache permanente em português (PT-BR) + preferências independentes de idioma por categoria
- * para os dados dinâmicos do banco `macula_bible.db`:
+ * para os dados linguísticos off-line (`macula_bible.db`, `centerblc_lxx.db`, `stepbible_data.db`
+ * e demais bancos dos Grupos A, B e C):
  * - Bucket `speaker`: falantes e descrições de `speaker_quotations` (AT + NT)
  * - Bucket `gloss`: glosas interlineares e folhas da Árvore Sintática (`gloss_en -> gloss_pt`)
- * - Bucket `note`: notas explicativas e categorias de `nt_conditionals` / `nt_non_conditionals`
+ * - Bucket `note`: notas explicativas, categorias de `nt_conditionals` e notas curtas de variantes
+ * - Bucket `longtext`: verbetes extensos sob demanda (léxicos TBESH/TBESG, fichas TIPNR, notas longas)
  *
  * Modos de exibição independentes por bucket (`pt` | `both` | `orig`):
  * - `pt`: exibe somente a tradução em PT-BR (com fallback para o original se ainda não traduzido).
@@ -17,19 +19,21 @@ const IDB_STORE = 'entries';
 const FALLBACK_LS_KEY = 'estudo_biblico_macula_pt_fallback_v1';
 const DISPLAY_MODES_LS_KEY = 'estudo_biblico_macula_pt_display_v1';
 
-const VALID_BUCKETS = Object.freeze(['speaker', 'gloss', 'note']);
+const VALID_BUCKETS = Object.freeze(['speaker', 'gloss', 'note', 'longtext']);
 export const VALID_DISPLAY_MODES = Object.freeze(['pt', 'both', 'orig']);
 
 const ramStore = {
-  speaker: new Map(), // normKey -> { src, pt }
+  speaker: new Map(),  // normKey -> { src, pt }
   gloss: new Map(),
-  note: new Map()
+  note: new Map(),
+  longtext: new Map()
 };
 
 const displayModes = {
   speaker: 'pt',
   gloss: 'pt',
-  note: 'pt'
+  note: 'pt',
+  longtext: 'pt'
 };
 
 let dbPromise = null;
@@ -53,6 +57,9 @@ function loadDisplayModesSync() {
         displayModes[b] = sanitizeDisplayMode(parsed[b]);
       }
     }
+    if (!parsed.longtext && parsed.note) {
+      displayModes.longtext = sanitizeDisplayMode(parsed.note);
+    }
   } catch (err) {
     // mantém padrão 'pt' se localStorage estiver indisponível
   }
@@ -71,7 +78,7 @@ function persistDisplayModesSync() {
 loadDisplayModesSync();
 
 /**
- * Retorna o modo de exibição ativo para um dos 3 tipos (`speaker` | `gloss` | `note`):
+ * Retorna o modo de exibição ativo para um dos tipos (`speaker` | `gloss` | `note` | `longtext`):
  * `'pt'` | `'both'` | `'orig'`.
  */
 export function getMaculaPtDisplayMode(bucket) {
@@ -80,31 +87,34 @@ export function getMaculaPtDisplayMode(bucket) {
 }
 
 /**
- * Retorna cópia do estado atual dos 3 modos de exibição independentes.
+ * Retorna cópia do estado atual dos modos de exibição independentes.
  */
 export function getAllMaculaPtDisplayModes() {
   return {
     speaker: displayModes.speaker || 'pt',
     gloss: displayModes.gloss || 'pt',
-    note: displayModes.note || 'pt'
+    note: displayModes.note || 'pt',
+    longtext: displayModes.longtext || 'pt'
   };
 }
 
 /**
- * Altera o modo de exibição de uma categoria específica (`speaker` | `gloss` | `note`)
- * sem apagar nenhuma tradução salva no IndexedDB.
+ * Altera o modo de exibição de uma categoria específica sem apagar nenhuma tradução salva no IndexedDB.
  */
 export function setMaculaPtDisplayMode(bucket, mode) {
   if (!VALID_BUCKETS.includes(bucket)) return 'pt';
   const next = sanitizeDisplayMode(mode);
   displayModes[bucket] = next;
+  if (bucket === 'note') {
+    displayModes.longtext = next;
+  }
   persistDisplayModesSync();
   return next;
 }
 
 /**
- * Define o modo de exibição de todas as 3 categorias de uma vez
- * (aceita uma string `'pt' | 'both' | 'orig'` ou objeto `{ speaker, gloss, note }`).
+ * Define o modo de exibição de todas as categorias de uma vez
+ * (aceita uma string `'pt' | 'both' | 'orig'` ou objeto `{ speaker, gloss, note, longtext }`).
  */
 export function setAllMaculaPtDisplayModes(modeOrMap) {
   if (typeof modeOrMap === 'string') {
@@ -113,6 +123,9 @@ export function setAllMaculaPtDisplayModes(modeOrMap) {
   } else if (modeOrMap && typeof modeOrMap === 'object') {
     for (const b of VALID_BUCKETS) {
       if (modeOrMap[b]) displayModes[b] = sanitizeDisplayMode(modeOrMap[b]);
+    }
+    if (!modeOrMap.longtext && modeOrMap.note) {
+      displayModes.longtext = sanitizeDisplayMode(modeOrMap.note);
     }
   }
   persistDisplayModesSync();
@@ -166,7 +179,9 @@ function loadFromLocalStorageFallback() {
       if (!group || typeof group !== 'object') continue;
       for (const [src, pt] of Object.entries(group)) {
         const nk = normalizeMaculaPtKey(bucket, src);
-        const cleanPt = String(pt || '').trim();
+        const cleanPt = bucket === 'longtext'
+          ? String(pt || '').replace(/\r/g, '').trim()
+          : String(pt || '').trim();
         if (nk && cleanPt) {
           ramStore[bucket].set(nk, { src: String(src).trim(), pt: cleanPt });
         }
@@ -180,11 +195,12 @@ function loadFromLocalStorageFallback() {
 function persistToLocalStorageFallback() {
   try {
     if (typeof window === 'undefined' || !window.localStorage) return;
-    const dump = { speaker: {}, gloss: {}, note: {} };
+    const dump = { speaker: {}, gloss: {}, note: {}, longtext: {} };
     for (const bucket of VALID_BUCKETS) {
       let count = 0;
+      const limit = bucket === 'longtext' ? 200 : 1500;
       for (const rec of ramStore[bucket].values()) {
-        if (count >= 1500) break;
+        if (count >= limit) break;
         dump[bucket][rec.src] = rec.pt;
         count++;
       }
@@ -259,6 +275,13 @@ export function hasCachedMaculaPt(bucket, rawText) {
   return Boolean(getCachedMaculaPt(bucket, rawText));
 }
 
+function cleanEntryValue(bucket, rawVal) {
+  if (bucket === 'longtext') {
+    return String(rawVal || '').replace(/\r/g, '').trim();
+  }
+  return String(rawVal || '').replace(/\s+/g, ' ').trim();
+}
+
 /**
  * Salva um lote de traduções em RAM imediatamente e persiste em transação única no IndexedDB.
  * Aceita `Array<{ src, pt }>` ou objeto `{ [src]: pt }`.
@@ -271,8 +294,8 @@ export async function saveMaculaPtEntries(bucket, entries) {
   if (Array.isArray(entries)) {
     for (const item of entries) {
       if (!item || typeof item !== 'object') continue;
-      const src = String(item.src || '').replace(/\s+/g, ' ').trim();
-      const pt = String(item.pt || '').replace(/\s+/g, ' ').trim();
+      const src = cleanEntryValue(bucket, item.src);
+      const pt = cleanEntryValue(bucket, item.pt);
       const nk = normalizeMaculaPtKey(bucket, src);
       if (nk && pt) {
         normalizedList.push({ k: makeCompositeId(bucket, nk), b: bucket, nk, src, pt });
@@ -280,8 +303,8 @@ export async function saveMaculaPtEntries(bucket, entries) {
     }
   } else if (typeof entries === 'object') {
     for (const [rawSrc, rawPt] of Object.entries(entries)) {
-      const src = String(rawSrc || '').replace(/\s+/g, ' ').trim();
-      const pt = String(rawPt || '').replace(/\s+/g, ' ').trim();
+      const src = cleanEntryValue(bucket, rawSrc);
+      const pt = cleanEntryValue(bucket, rawPt);
       const nk = normalizeMaculaPtKey(bucket, src);
       if (nk && pt) {
         normalizedList.push({ k: makeCompositeId(bucket, nk), b: bucket, nk, src, pt });
@@ -323,12 +346,14 @@ export function getMaculaPtCacheStats() {
   const speakerCount = ramStore.speaker.size;
   const glossCount = ramStore.gloss.size;
   const noteCount = ramStore.note.size;
+  const longtextCount = ramStore.longtext.size;
   return {
     loaded: cacheLoaded,
     speakerCount,
     glossCount,
     noteCount,
-    totalCount: speakerCount + glossCount + noteCount
+    longtextCount,
+    totalCount: speakerCount + glossCount + noteCount + longtextCount
   };
 }
 
@@ -338,12 +363,13 @@ export function getMaculaPtCacheStats() {
 export function exportMaculaPtCacheJson() {
   const out = {
     format: 'estudo_biblico_macula_pt_cache',
-    version: 2,
+    version: 3,
     exportedAt: new Date().toISOString(),
     displayModes: getAllMaculaPtDisplayModes(),
     speakers: {},
     glosses: {},
-    notes: {}
+    notes: {},
+    longtexts: {}
   };
 
   for (const rec of ramStore.speaker.values()) {
@@ -355,12 +381,15 @@ export function exportMaculaPtCacheJson() {
   for (const rec of ramStore.note.values()) {
     out.notes[rec.src] = rec.pt;
   }
+  for (const rec of ramStore.longtext.values()) {
+    out.longtexts[rec.src] = rec.pt;
+  }
 
   return JSON.stringify(out, null, 2);
 }
 
 /**
- * Importa e mescla um backup `.json` previamente exportado (sem apagar traduções já existentes).
+ * Importa e mescla um backup `.json` previamente exportado (compatível com v1, v2 e v3).
  */
 export async function importMaculaPtCacheJson(jsonText) {
   const parsed = typeof jsonText === 'string' ? JSON.parse(jsonText) : jsonText;
@@ -375,23 +404,26 @@ export async function importMaculaPtCacheJson(jsonText) {
   const speakersObj = parsed.speakers || parsed.speaker || {};
   const glossesObj = parsed.glosses || parsed.gloss || {};
   const notesObj = parsed.notes || parsed.note || {};
+  const longtextsObj = parsed.longtexts || parsed.longtext || {};
 
-  const [addedSpeakers, addedGlosses, addedNotes] = await Promise.all([
+  const [addedSpeakers, addedGlosses, addedNotes, addedLongtexts] = await Promise.all([
     saveMaculaPtEntries('speaker', speakersObj),
     saveMaculaPtEntries('gloss', glossesObj),
-    saveMaculaPtEntries('note', notesObj)
+    saveMaculaPtEntries('note', notesObj),
+    saveMaculaPtEntries('longtext', longtextsObj)
   ]);
 
   return {
     addedSpeakers,
     addedGlosses,
     addedNotes,
-    totalImported: addedSpeakers + addedGlosses + addedNotes
+    addedLongtexts,
+    totalImported: addedSpeakers + addedGlosses + addedNotes + addedLongtexts
   };
 }
 
 /**
- * Limpa todo o cache (ou um bucket específico: `'speaker' | 'gloss' | 'note'`).
+ * Limpa todo o cache (ou um bucket específico: `'speaker' | 'gloss' | 'note' | 'longtext'`).
  */
 export async function clearMaculaPtCache(bucket = '') {
   await initMaculaPtCache();
