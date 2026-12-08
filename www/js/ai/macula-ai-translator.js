@@ -1,5 +1,5 @@
 /**
- * Motor de Tradução em Lote e Sob Demanda (EN -> PT-BR) — v6:
+ * Motor de Tradução em Lote e Sob Demanda (EN/SYR -> PT-BR) — v7:
  * - Clear-Bible (`macula_bible.db`: Falantes, Glosas AT/NT e Notas Condicionais NT)
  * - Septuaginta CenterBLC (`centerblc_lxx.db`: Glosas LXX por capítulo)
  * - STEPBible Tyndale House (`stepbible_data.db`):
@@ -7,7 +7,10 @@
  *   • Sob demanda (cache permanente `longtext`): verbetes extensos `TBESH`/`TBESG`
  *     (`translateStepLexiconMeaning`) e fichas biográficas `TIPNR` (`translateStepProperNamesBatch`)
  *     preservando intactas as tags `<ref=...>`, `<strong=...>` e `<br>`.
- * - Motor genérico extensível para os demais bancos SQLite dos Grupos A, B e C (Blocos 22–30).
+ * - Peshitta Siríaca ETCBC (`etcbc_peshitta.db`):
+ *   • Sob demanda (cache permanente `longtext`): tradução do versículo siríaco e glossário
+ *     palavra por palavra (`translatePeshittaVerseOnDemand`).
+ * - Motor genérico extensível para os demais bancos SQLite dos Grupos A, B e C (Blocos 23–30).
  */
 
 import { nativeBridge } from '../bridge/native-bridge.js';
@@ -29,6 +32,10 @@ import {
   buildStepTipnrCacheKey,
   repairTruncatedTipnrTags
 } from '../formats/stepbible-service.js';
+import {
+  clearPeshittaCache,
+  buildPeshittaVerseCacheKey
+} from '../formats/peshitta-service.js';
 import {
   parseRawSpeakerPayload,
   isSpeakerStaticallyTranslatedPt,
@@ -75,6 +82,7 @@ function invalidateAllGlossCaches() {
   clearMaculaCache();
   clearExternalDbsCache();
   clearStepBibleCache();
+  clearPeshittaCache();
 }
 
 function sleepAbortable(ms, signal) {
@@ -435,7 +443,7 @@ async function runBatchedTranslation({
 }
 
 // =============================================================================
-// TRADUÇÃO SOB DEMANDA (CACHE PERMANENTE `longtext`): TBESH/TBESG & TIPNR
+// TRADUÇÃO SOB DEMANDA (CACHE PERMANENTE `longtext`): TBESH/TBESG, TIPNR & PESHITTA
 // =============================================================================
 
 /**
@@ -618,6 +626,89 @@ export async function translateStepProperNamesBatch({
     translatedCount,
     requestsUsed,
     modelId: lastModelId
+  };
+}
+
+/**
+ * Traduz sob demanda um versículo da Peshitta Siríaca (`etcbc_peshitta.db`) para PT-BR
+ * com tradução fiel do texto siríaco + glossário palavra por palavra, salvando em `longtext`.
+ */
+export async function translatePeshittaVerseOnDemand({
+  book = 0,
+  chapter = 1,
+  verse = 1,
+  refPt = '',
+  textSyriac = '',
+  textEtcbc = '',
+  tokens = [],
+  forceRetranslate = false,
+  signal = null
+} = {}) {
+  const cacheKey = buildPeshittaVerseCacheKey(book, chapter, verse);
+  const syrClean = String(textSyriac || '').trim();
+  if (!cacheKey || !syrClean) {
+    return { cacheKey, translated: false, fromCache: false, textPt: '', modelId: '' };
+  }
+
+  await initMaculaPtCache();
+  if (!forceRetranslate) {
+    const existing = getCachedMaculaPt('longtext', cacheKey);
+    if (existing) {
+      return { cacheKey, translated: false, fromCache: true, textPt: existing, modelId: '' };
+    }
+  }
+
+  if (!hasGeminiApiKey()) {
+    throw new Error('Configure sua chave gratuita em Configurações → IA para traduzir a Peshitta Siríaca.');
+  }
+
+  const tokList = Array.isArray(tokens) ? tokens.slice(0, 45) : [];
+  const wordsBlock = tokList
+    .map((t, idx) => `${idx + 1}. ${t.surfaceSyr}${t.translit ? ` (${t.translit})` : ''}${t.surfaceEtcbc ? ` [${t.surfaceEtcbc}]` : ''}`)
+    .join('\n');
+
+  const systemInstruction = [
+    'Você é um especialista em siríaco bíblico (Peshitta — Antigo Testamento) traduzindo diretamente do siríaco para o português do Brasil.',
+    'Formato obrigatório da resposta (texto simples, sem markdown de blocos de código):',
+    'Tradução literal (Peshitta): <tradução fiel e clara do versículo siríaco em português do Brasil>',
+    '',
+    'Glossário palavra por palavra:',
+    '• <palavra siríaca> (<transliteração>) — <sentido conciso em português>',
+    '',
+    'Regras estritas:',
+    '- Traduza diretamente o texto siríaco da Peshitta (evite copiar mecanicamente o hebraico caso a Peshitta tenha nuance própria).',
+    '- Seja conciso, preciso e acadêmico. Não acrescente introduções nem conclusões fora do formato acima.'
+  ].join('\n');
+
+  const userPrompt = [
+    `Passagem: ${refPt || `${book} ${chapter}:${verse}`}`,
+    `Texto siríaco (Peshitta): ${syrClean}`,
+    textEtcbc ? `Transcrição consonantal ETCBC: ${textEtcbc}` : '',
+    wordsBlock ? `Palavras:\n${wordsBlock}` : ''
+  ].filter(Boolean).join('\n');
+
+  const res = await callGeminiWithFallback({
+    systemInstruction,
+    userPrompt,
+    routeHint: 'traduzir versiculo siriaco peshitta pt-br',
+    maxOutputTokens: 2048,
+    signal
+  });
+
+  const cleanPt = stripCodeFences(res.text);
+  if (!cleanPt) {
+    throw new Error('A IA não retornou uma tradução válida para este versículo da Peshitta.');
+  }
+
+  await saveMaculaPtEntries('longtext', [{ src: cacheKey, pt: cleanPt }]);
+  clearPeshittaCache();
+
+  return {
+    cacheKey,
+    translated: true,
+    fromCache: false,
+    textPt: cleanPt,
+    modelId: res.modelId
   };
 }
 
@@ -1097,7 +1188,7 @@ export async function inspectPendingStepTranslations({ book = 0, chapter = 0 } =
 }
 
 // =============================================================================
-// MOTOR GENÉRICO REUTILIZÁVEL PARA PRÓXIMOS BANCOS EXTERNOS (BLOCOS 22–30)
+// MOTOR GENÉRICO REUTILIZÁVEL PARA PRÓXIMOS BANCOS EXTERNOS (BLOCOS 23–30)
 // =============================================================================
 
 export async function inspectExternalSqlGlosses({
