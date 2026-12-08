@@ -1,5 +1,5 @@
 /**
- * Motor de Tradução em Lote e Sob Demanda (EN/SYR -> PT-BR) — v10 (Grupo A completo + BHSA & OpenText Grupo B):
+ * Motor de Tradução em Lote e Sob Demanda (EN/SYR -> PT-BR) — v11 (Grupo A completo + BHSA, OpenText & BDB Raízes Grupo B):
  * - Clear-Bible (`macula_bible.db`: Falantes, Glosas AT/NT e Notas Condicionais NT)
  * - Septuaginta CenterBLC (`centerblc_lxx.db`: Glosas LXX por capítulo)
  * - STEPBible Tyndale House (`stepbible_data.db`):
@@ -17,7 +17,11 @@
  *   • Invalidação coordenada de cache (`clearBhsaCache`) sincronizada com os modos `PT-BR | Ambos | Original`.
  * - OpenText.org SFL NT (`opentext_nt.db`):
  *   • Invalidação coordenada de cache (`clearOpenTextCache`) sincronizada com os modos `PT-BR | Ambos | Original`.
- * - Motor genérico extensível para os demais bancos SQLite dos Grupos B e C (Blocos 26–30).
+ * - Open Scriptures BDB Raízes & Strong AT (`hebrew_lexicon.db`):
+ *   • Sob demanda (cache permanente `longtext`): tradução de verbetes Brown-Driver-Briggs e Strong
+ *     (`translateHebrewLexiconEntryOnDemand`), preservando termos hebraicos/aramaicos, binyanim e códigos Strong/BDB.
+ *   • Invalidação coordenada de cache (`clearHebrewLexiconCache`) sincronizada com os modos `PT-BR | Ambos | Original`.
+ * - Motor genérico extensível para os demais bancos SQLite dos Grupos B e C (Blocos 27–30).
  */
 
 import { nativeBridge } from '../bridge/native-bridge.js';
@@ -49,6 +53,10 @@ import {
 } from '../formats/bibcrit-service.js';
 import { clearBhsaCache } from '../formats/bhsa-service.js';
 import { clearOpenTextCache } from '../formats/opentext-service.js';
+import {
+  clearHebrewLexiconCache,
+  buildHebrewLexiconCacheKey
+} from '../formats/hebrew-lexicon-service.js';
 import {
   parseRawSpeakerPayload,
   isSpeakerStaticallyTranslatedPt,
@@ -99,6 +107,7 @@ function invalidateAllGlossCaches() {
   clearBibCritCache();
   clearBhsaCache();
   clearOpenTextCache();
+  clearHebrewLexiconCache();
 }
 
 function sleepAbortable(ms, signal) {
@@ -459,7 +468,7 @@ async function runBatchedTranslation({
 }
 
 // =============================================================================
-// TRADUÇÃO SOB DEMANDA (CACHE PERMANENTE `longtext`): TBESH/TBESG, TIPNR, PESHITTA & BIBCRIT
+// TRADUÇÃO SOB DEMANDA (CACHE PERMANENTE `longtext`): TBESH/TBESG, TIPNR, PESHITTA, BIBCRIT & BDB
 // =============================================================================
 
 /**
@@ -788,6 +797,94 @@ export async function translateBibCritCollationOnDemand({
 
   await saveMaculaPtEntries('longtext', [{ src: cacheKey, pt: cleanPt }]);
   clearBibCritCache();
+
+  return {
+    cacheKey,
+    translated: true,
+    fromCache: false,
+    textPt: cleanPt,
+    modelId: res.modelId
+  };
+}
+
+/**
+ * Traduz sob demanda um verbete do Open Scriptures (`hebrew_lexicon.db` — Brown-Driver-Briggs + Strong)
+ * para PT-BR e grava permanentemente no bucket `longtext` do IndexedDB.
+ */
+export async function translateHebrewLexiconEntryOnDemand({
+  bdbId = '',
+  strongId = '',
+  lemmaHeb = '',
+  rootHeb = '',
+  bdbText = '',
+  strongMeaning = '',
+  strongUsage = '',
+  strongSource = '',
+  forceRetranslate = false,
+  signal = null
+} = {}) {
+  const cacheKey = buildHebrewLexiconCacheKey(bdbId, strongId);
+  const bdbClean = String(bdbText || '').trim();
+  const sMean = String(strongMeaning || '').trim();
+  const sUse = String(strongUsage || '').trim();
+  const sSrc = String(strongSource || '').trim();
+
+  if (!cacheKey || (!bdbClean && !sMean && !sUse && !sSrc)) {
+    return { cacheKey, translated: false, fromCache: false, textPt: '', modelId: '' };
+  }
+
+  await initMaculaPtCache();
+  if (!forceRetranslate) {
+    const existing = getCachedMaculaPt('longtext', cacheKey);
+    if (existing) {
+      return { cacheKey, translated: false, fromCache: true, textPt: existing, modelId: '' };
+    }
+  }
+
+  if (!hasGeminiApiKey()) {
+    throw new Error('Configure sua chave gratuita em Configurações → IA para traduzir verbetes do BDB/Strong.');
+  }
+
+  const systemInstruction = [
+    'Você é um lexicógrafo de hebraico e aramaico bíblico traduzindo um verbete do Open Scriptures HebrewLexicon (Brown-Driver-Briggs + Strong) do inglês para o português do Brasil.',
+    'Regras estritas:',
+    '- Preserve a estrutura numerada de sentidos, subtópicos e quebras de linha (ex.: "1.", "2.", "a.", "b.").',
+    '- Preserve intactas todas as palavras em hebraico, aramaico, árabe, siríaco, grego, transliterações, códigos Strong (H430, H1254), IDs BDB e nomes dos binyanim/troncos verbais (Qal, Niphal, Piel, Pual, Hiphil, Hophal, Hithpael, Peal, Pael, Aphel).',
+    '- Adapte siglas de livros bíblicos para o padrão brasileiro (Gen -> Gn, Ex -> Êx, Lev -> Lv, Num -> Nm, Deut -> Dt, Josh -> Js, Judg -> Jz, 1 Sam -> 1Sm, 1 Kgs -> 1Rs, Ps -> Sl, Prov -> Pv, Isa -> Is, Jer -> Jr, Ezek -> Ez, Dan -> Dn).',
+    '- Se houver seção BDB e seção Strong, organize de forma limpa em texto simples (sem blocos de código markdown), sem inventar sentidos nem adicionar comentários externos.',
+    '- Responda APENAS com o texto traduzido do verbete.'
+  ].join('\n');
+
+  const promptParts = [
+    `Verbete: ${lemmaHeb || '—'}${bdbId ? ` [BDB ${bdbId}]` : ''}${strongId ? ` [Strong ${strongId}]` : ''}${rootHeb ? ` (Raiz: ${rootHeb})` : ''}`
+  ];
+  if (bdbClean) {
+    promptParts.push(`Texto Brown-Driver-Briggs (BDB):\n${bdbClean.slice(0, 5000)}`);
+  }
+  if (sMean || sUse || sSrc) {
+    const strongBlock = [
+      sMean ? `Meaning: ${sMean}` : '',
+      sUse ? `Usage: ${sUse}` : '',
+      sSrc ? `Source: ${sSrc}` : ''
+    ].filter(Boolean).join('\n');
+    promptParts.push(`Dados Strong (${strongId || 'AT'}):\n${strongBlock}`);
+  }
+
+  const res = await callGeminiWithFallback({
+    systemInstruction,
+    userPrompt: promptParts.join('\n\n'),
+    routeHint: 'traduzir verbete bdb strong hebraico pt-br',
+    maxOutputTokens: 4096,
+    signal
+  });
+
+  const cleanPt = stripCodeFences(res.text);
+  if (!cleanPt) {
+    throw new Error('A IA não retornou uma tradução válida para este verbete BDB/Strong.');
+  }
+
+  await saveMaculaPtEntries('longtext', [{ src: cacheKey, pt: cleanPt }]);
+  clearHebrewLexiconCache();
 
   return {
     cacheKey,
@@ -1274,7 +1371,7 @@ export async function inspectPendingStepTranslations({ book = 0, chapter = 0 } =
 }
 
 // =============================================================================
-// MOTOR GENÉRICO REUTILIZÁVEL PARA PRÓXIMOS BANCOS EXTERNOS (BLOCOS 26–30)
+// MOTOR GENÉRICO REUTILIZÁVEL PARA PRÓXIMOS BANCOS EXTERNOS (BLOCOS 27–30)
 // =============================================================================
 
 export async function inspectExternalSqlGlosses({
