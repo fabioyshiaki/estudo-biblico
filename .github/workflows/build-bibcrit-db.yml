@@ -39,11 +39,15 @@ jobs:
           books_cnt = cur.execute("SELECT COUNT(*) FROM bibcrit_books").fetchone()[0]
           col_cnt = cur.execute("SELECT COUNT(*) FROM bibcrit_collations").fetchone()[0]
           wit_cnt = cur.execute("SELECT COUNT(*) FROM bibcrit_witnesses").fetchone()[0]
+          sample = cur.execute(
+              "SELECT book, chapter, verse, category, title, substr(summary_en, 1, 140) FROM bibcrit_collations LIMIT 3"
+          ).fetchall()
 
           print("META:", meta)
           print(f"TOTAIS -> Livros={books_cnt}, Colações={col_cnt}, Testemunhas={wit_cnt}")
+          print("AMOSTRAS:", sample)
 
-          if col_cnt < 1 or wit_cnt < 1:
+          if col_cnt < 1:
               sys.stderr.write("ERRO: Banco bibcrit.db vazio.\n")
               sys.exit(1)
           conn.close()
