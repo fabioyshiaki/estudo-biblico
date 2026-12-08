@@ -1,5 +1,5 @@
 /**
- * Serviço SQLite off-line exclusivo para a base `opentext_nt.db`
+ * Serviço SQLite off-line exclusivo para a base `opentext_nt.db` (v2 — tradução completa + etiquetas expandidas)
  * Fonte única: OpenText.org (McMaster Divinity College — CC BY-SA 4.0).
  *
  * Isolamento por autor:
@@ -9,7 +9,7 @@
  * - Registra-se automaticamente no motor unificado de etiquetas (`original-sources-badges.js`)
  *   para exibir a etiqueta `OpenText` nos versículos do Novo Testamento.
  * - Traduz integralmente funções sistêmico-funcionais (SFL: Oração, Grupo e Palavra),
- *   morfologia grega e domínios/subdomínios Louw-Nida para português do Brasil.
+ *   morfologia grega por extenso (incluindo `finite` -> `Verbo Finito`) e domínios/subdomínios Louw-Nida.
  */
 
 import { getBookName, formatReference } from '../core/canon.js';
@@ -40,35 +40,48 @@ const SFL_CLAUSE_TYPE_PT = Object.freeze({
 });
 
 const SFL_FUNC_INFO_PT = Object.freeze({
-  subject: { label: 'Sujeito (S)', short: 'S', color: '#2563eb' },
-  s: { label: 'Sujeito (S)', short: 'S', color: '#2563eb' },
-  predicator: { label: 'Predicador (P)', short: 'P', color: '#dc2626' },
-  p: { label: 'Predicador (P)', short: 'P', color: '#dc2626' },
-  complement: { label: 'Complemento (C)', short: 'C', color: '#059669' },
-  c: { label: 'Complemento (C)', short: 'C', color: '#059669' },
-  adjunct: { label: 'Adjunto (A)', short: 'A', color: '#d97706' },
-  a: { label: 'Adjunto (A)', short: 'A', color: '#d97706' },
-  conjunction: { label: 'Conjunção (cj)', short: 'cj', color: '#475569' },
-  cj: { label: 'Conjunção (cj)', short: 'cj', color: '#475569' },
-  addressee: { label: 'Destinatário (add)', short: 'add', color: '#9333ea' },
-  add: { label: 'Destinatário (add)', short: 'add', color: '#9333ea' },
-  embedded_cl: { label: 'Oração Encaixada', short: 'cl', color: '#0d9488' },
-  head: { label: 'Núcleo (Head)', short: 'Núcl.', color: '#0f766e' },
-  qualifier: { label: 'Qualificador', short: 'Qual.', color: '#0284c7' },
-  definer: { label: 'Definidor', short: 'Def.', color: '#7c3aed' },
-  specifier: { label: 'Especificador', short: 'Espec.', color: '#4f46e5' },
-  relator: { label: 'Relator', short: 'Rel.', color: '#b45309' },
+  subject: { label: 'Sujeito', short: 'Sujeito', color: '#2563eb' },
+  s: { label: 'Sujeito', short: 'Sujeito', color: '#2563eb' },
+  predicator: { label: 'Predicador (Verbo)', short: 'Predicador', color: '#dc2626' },
+  p: { label: 'Predicador (Verbo)', short: 'Predicador', color: '#dc2626' },
+  complement: { label: 'Complemento', short: 'Complemento', color: '#059669' },
+  c: { label: 'Complemento', short: 'Complemento', color: '#059669' },
+  adjunct: { label: 'Adjunto', short: 'Adjunto', color: '#d97706' },
+  a: { label: 'Adjunto', short: 'Adjunto', color: '#d97706' },
+  conjunction: { label: 'Conjunção', short: 'Conjunção', color: '#475569' },
+  cj: { label: 'Conjunção', short: 'Conjunção', color: '#475569' },
+  addressee: { label: 'Destinatário', short: 'Destinatário', color: '#9333ea' },
+  add: { label: 'Destinatário', short: 'Destinatário', color: '#9333ea' },
+  embedded_cl: { label: 'Oração Encaixada', short: 'Oração Encaixada', color: '#0d9488' },
+  head: { label: 'Núcleo', short: 'Núcleo', color: '#0f766e' },
+  qualifier: { label: 'Qualificador', short: 'Qualificador', color: '#0284c7' },
+  definer: { label: 'Definidor', short: 'Definidor', color: '#7c3aed' },
+  specifier: { label: 'Especificador', short: 'Especificador', color: '#4f46e5' },
+  relator: { label: 'Relator', short: 'Relator', color: '#b45309' },
   wg: { label: 'Grupo de Palavras', short: 'Grupo', color: '#0d9488' },
-  word: { label: 'Palavra', short: 'Pal.', color: '#64748b' }
+  word: { label: 'Palavra', short: 'Palavra', color: '#64748b' }
 });
 
 const MORPH_ATOM_PT = Object.freeze({
-  noun: 'Substantivo',
+  // Classes gramaticais (incluindo tags específicas do OpenText.org XML)
+  finite: 'Verbo Finito',
+  nonfinite: 'Verbo Não Finito',
   verb: 'Verbo',
+  noun: 'Substantivo',
+  proper: 'Nome Próprio',
   adjective: 'Adjetivo',
   adj: 'Adjetivo',
   pronoun: 'Pronome',
   pron: 'Pronome',
+  personal: 'Pronome Pessoal',
+  demonstrative: 'Pronome Demonstrativo',
+  relative: 'Pronome Relativo',
+  reflexive: 'Pronome Reflexivo',
+  reciprocal: 'Pronome Recíproco',
+  interrogative: 'Pronome Interrogativo',
+  indefinite: 'Pronome Indefinido',
+  possessive: 'Pronome Possessivo',
+  correlative: 'Pronome Correlativo',
   article: 'Artigo',
   art: 'Artigo',
   det: 'Artigo / Determinante',
@@ -77,14 +90,21 @@ const MORPH_ATOM_PT = Object.freeze({
   prep: 'Preposição',
   conjunction: 'Conjunção',
   conj: 'Conjunção',
+  coordinating: 'Conjunção Coordenativa',
+  subordinating: 'Conjunção Subordinativa',
   adverb: 'Advérbio',
   adv: 'Advérbio',
   particle: 'Partícula',
   ptcl: 'Partícula',
+  negative: 'Negação',
+  neg: 'Negação',
   interjection: 'Interjeição',
   intj: 'Interjeição',
   numeral: 'Numeral',
   num: 'Numeral',
+  cardinal: 'Numeral Cardinal',
+  ordinal: 'Numeral Ordinal',
+  indeclinable: 'Indeclinável',
   // Tempos verbais
   present: 'Presente',
   imperfect: 'Imperfeito',
@@ -98,8 +118,9 @@ const MORPH_ATOM_PT = Object.freeze({
   passive: 'Passiva',
   middlepassive: 'Médio-passiva',
   'middle/passive': 'Médio-passiva',
+  'middle-passive': 'Médio-passiva',
   deponent: 'Depoente',
-  // Modos
+  // Modos / Formas Nominais
   indicative: 'Indicativo',
   subjunctive: 'Subjuntivo',
   optative: 'Optativo',
@@ -112,23 +133,24 @@ const MORPH_ATOM_PT = Object.freeze({
   dative: 'Dativo',
   accusative: 'Acusativo',
   vocative: 'Vocativo',
-  // Pessoas
-  '1st': '1ª pess.',
-  '2nd': '2ª pess.',
-  '3rd': '3ª pess.',
-  first: '1ª pess.',
-  second: '2ª pess.',
-  third: '3ª pess.',
-  '1': '1ª pess.',
-  '2': '2ª pess.',
-  '3': '3ª pess.',
-  // Número e Gênero
-  singular: 'Sing.',
-  plural: 'Plur.',
-  masculine: 'Masc.',
-  feminine: 'Fem.',
+  // Pessoas (por extenso)
+  '1st': '1ª pessoa',
+  '2nd': '2ª pessoa',
+  '3rd': '3ª pessoa',
+  first: '1ª pessoa',
+  second: '2ª pessoa',
+  third: '3ª pessoa',
+  '1': '1ª pessoa',
+  '2': '2ª pessoa',
+  '3': '3ª pessoa',
+  // Número e Gênero (por extenso)
+  singular: 'Singular',
+  plural: 'Plural',
+  masculine: 'Masculino',
+  feminine: 'Feminino',
   neuter: 'Neutro',
   // Grau
+  positive: 'Positivo',
   comparative: 'Comparativo',
   superlative: 'Superlativo'
 });
@@ -153,7 +175,7 @@ function translateSflFuncInfo(rawFn) {
   if (!clean) return { label: '—', short: '', color: '#64748b' };
   const low = clean.toLowerCase();
   if (SFL_FUNC_INFO_PT[low]) return SFL_FUNC_INFO_PT[low];
-  return { label: clean, short: clean.slice(0, 6), color: '#0d9488' };
+  return { label: clean, short: clean, color: '#0d9488' };
 }
 
 function translateClauseTypePt(rawType, levelNum) {
@@ -331,7 +353,7 @@ export async function getOpenTextChapterSummary(book, chapter) {
         {
           id: 'opentext_groups',
           label: `Grupos & Louw-Nida (${slot.tokenCount})`,
-          sub: 'Funções de grupo (Head/Qualificador), morfologia e domínios semânticos',
+          sub: 'Funções de grupo (Núcleo/Qualificador), morfologia e domínios semânticos',
           accentColor: '#0d9488',
           sourceId: 'opentext_nt',
           tab: 'interlinear',
@@ -496,7 +518,7 @@ export async function buildOpenTextAiGroundingText(book, chapter, verse, { maxTo
     `[DADOS ACADÊMICOS VERIFICADOS — OPENTEXT.ORG SFL NT (${bundle.edition}) | ${bundle.refPt}]`,
     `Fonte / Autoria: ${bundle.author} (${bundle.license})`,
     `Sequência de lemas gregos (OpenText v1.0): ${bundle.textGreek}`,
-    'Estrutura Sistêmico-Funcional de Orações (S = Sujeito, P = Predicador, C = Complemento, A = Adjunto):'
+    'Estrutura Sistêmico-Funcional de Orações (Sujeito, Predicador/Verbo, Complemento, Adjunto):'
   ];
 
   for (const cl of bundle.clauses) {
