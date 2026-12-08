@@ -4,7 +4,7 @@
  * Reutilizável no Leitor Bíblico (`reader-view.js`), na Mesa Exegética
  * (`exegesis-replica-readers.js`) e na ponte com a IA Gemini (`gemini-studio-modal.js`).
  *
- * Melhorias consolidadas (Blocos 21E + 22B + 23B + 24B + 25B — Grupo A completo + BHSA & OpenText Grupo B):
+ * Melhorias consolidadas (Blocos 21E + 22B + 23B + 24B + 25B + 26B — Grupo A completo + BHSA, OpenText & BDB Raízes Grupo B):
  * - Crítica Textual da Clear-Bible (`SBLGNT × Nestle 1904`) no mesmo padrão visual de cartões
  *   de variantes do STEPBible + destaque inline palavra por palavra nos dois textos completos
  *   + botão `Inspecionar` saltando direto para a palavra no Interlinear.
@@ -12,7 +12,8 @@
  *   `initialSourceId`, `initialTab`, `initialSubTab`, `initialRecension` e `focusSection`.
  * - Sincronização completa dos modos (`PT-BR | Ambos | Original`) e invalidação de cache
  *   para Clear-Bible, Septuaginta (`CenterBLC`), STEPBible (`Tyndale House`),
- *   Peshitta (`ETCBC`), BibCrit (`Jossifresben`), BHSA (`ETCBC`) e OpenText (`OpenText.org`).
+ *   Peshitta (`ETCBC`), BibCrit (`Jossifresben`), BHSA (`ETCBC`), OpenText (`OpenText.org`)
+ *   e BDB Raízes (`Open Scriptures`).
  * - Prompt de IA dedicado para cada fonte, preservando isolamento total de autoria.
  */
 
@@ -61,6 +62,7 @@ import { clearPeshittaCache } from '../formats/peshitta-service.js';
 import { clearBibCritCache } from '../formats/bibcrit-service.js';
 import { clearBhsaCache } from '../formats/bhsa-service.js';
 import { clearOpenTextCache } from '../formats/opentext-service.js';
+import { clearHebrewLexiconCache } from '../formats/hebrew-lexicon-service.js';
 import {
   ensureExternalDbsPanelStyles,
   buildSourceSwitcherBarHtml,
@@ -1175,7 +1177,7 @@ export function closeMaculaVersePanel() {
   }
 }
 
-// CONTINUA NA PARTE 2C-2 (cole o Bloco 25B Parte 2C-2 imediatamente abaixo desta linha)
+// CONTINUA NA PARTE 2C-2 (cole o Bloco 26B Parte 2C-2 imediatamente abaixo desta linha)
 /**
  * Abre o Painel do Texto Original para qualquer versículo dos 66 livros, com suporte
  * nativo à alternância isolada entre a base Clear-Bible e bancos independentes por autor
@@ -1188,7 +1190,7 @@ export function openMaculaVersePanel({
   verse = 1,
   initialTab = 'interlinear', // 'interlinear' | 'syntax' | 'participants' | 'discourse'
   initialSourceId = 'clear_bible',
-  initialSubTab = '',         // ex.: 'interlinear' | 'criticism' | 'names' (STEPBible) | 'discourse' (BHSA / OpenText)
+  initialSubTab = '',         // ex.: 'interlinear' | 'criticism' | 'names' (STEPBible) | 'discourse' (BHSA / OpenText) | 'verse' | 'search' (BDB Raízes)
   initialRecension = '',      // ex.: 'A' | 'B' | 'OG' | 'Th' (Septuaginta LXX)
   focusSection = '',          // 'speakers' | 'conditionals' | 'criticism' (Clear-Bible)
   onLookupDictionary = null,
@@ -1231,7 +1233,7 @@ export function openMaculaVersePanel({
   let synonymState = { lemma: '', loading: false, data: null };
   let occState = { label: '', loading: false, items: null };
 
-  // Estado da Central de Tradução PT-BR em Lote + Modos de Exibição (Clear-Bible + LXX + STEPBible + Peshitta + BibCrit + BHSA + OpenText)
+  // Estado da Central de Tradução PT-BR em Lote + Modos de Exibição (Clear-Bible + LXX + STEPBible + Peshitta + BibCrit + BHSA + OpenText + BDB Raízes)
   let showTrDrawer = false;
   let trInspect = null;
   let trInspectLoading = false;
@@ -1279,6 +1281,7 @@ export function openMaculaVersePanel({
     clearBibCritCache();
     clearBhsaCache();
     clearOpenTextCache();
+    clearHebrewLexiconCache();
   }
 
   function findExternalDbById(sourceId) {
@@ -1894,7 +1897,7 @@ export function openMaculaVersePanel({
           : `${stepScope.label}: ${stepTotalPending > 0 ? `faltam ${formatIntPt(stepChPend || 0)} glosa(s)${stepVarPend > 0 ? ` + ${formatIntPt(stepVarPend)} nota(s) de variante` : ''} (~${Math.max(1, stepChReqs)} req.)` : '100% traduzido (glosas e variantes)'}${longSavedPart}`)
       : `Calculando glosas do STEPBible em ${stepScope.label}...`;
 
-    // 3. Métricas de Notas Condicionais (NT — Clear-Bible) + textos longos (TBES/TIPNR/Peshitta/BibCrit)
+    // 3. Métricas de Notas Condicionais (NT — Clear-Bible) + textos longos (TBES/TIPNR/Peshitta/BibCrit/BDB)
     const noteTotal = trInspect ? trInspect.totalNotesCount : 0;
     const noteDone = trInspect ? trInspect.translatedNotesCount : stats.noteCount;
     const notePend = trInspect ? trInspect.pendingNotesCount : null;
@@ -1902,7 +1905,7 @@ export function openMaculaVersePanel({
     const noteMetrics = formatProgressMetrics(noteDone, noteTotal);
     const noteSubline = trInspect
       ? (notePend > 0
-          ? `Faltam ${formatIntPt(notePend)} nota(s) (~${noteReqs} req.) • Controla também idioma de verbetes TBES, fichas TIPNR, Peshitta e BibCrit`
+          ? `Faltam ${formatIntPt(notePend)} nota(s) (~${noteReqs} req.) • Controla também idioma de verbetes TBES/BDB, fichas TIPNR, Peshitta e BibCrit`
           : `Todas as notas condicionais do NT traduzidas • Verbetes/fichas/colações sob demanda: ${formatIntPt(stats.longtextCount || 0)}`)
       : `Salvas no cache IA: ${formatIntPt(stats.noteCount)} notas • ${formatIntPt(stats.longtextCount || 0)} textos longos`;
 
@@ -2680,7 +2683,7 @@ export function openMaculaVersePanel({
         <div class="mac-card mac-card--accent">
           <div class="mac-card-title">Base do Texto Original (<code>macula_bible.db</code>) ainda não instalada</div>
           <div style="color:var(--text-muted);">
-            Para ativar análise interlinear dos 66 livros, árvores sintáticas, rastreador de participantes, condicionais do NT e citações de falantes, copie o arquivo <strong><code>macula_bible.db</code></strong> (ou bancos independentes como <code>centerblc_lxx.db</code>, <code>stepbible_data.db</code>, <code>etcbc_peshitta.db</code>, <code>bibcrit.db</code>, <code>etcbc_bhsa.db</code> e <code>opentext_nt.db</code>) para <code>EstudoBiblico/Download/</code> ou <code>${escapeHtml((dbStatus && dbStatus.expectedPath) || 'EstudoBiblico/Bancos/MACULA/macula_bible.db')}</code>.
+            Para ativar análise interlinear dos 66 livros, árvores sintáticas, rastreador de participantes, condicionais do NT e citações de falantes, copie o arquivo <strong><code>macula_bible.db</code></strong> (ou bancos independentes como <code>centerblc_lxx.db</code>, <code>stepbible_data.db</code>, <code>etcbc_peshitta.db</code>, <code>bibcrit.db</code>, <code>etcbc_bhsa.db</code>, <code>opentext_nt.db</code> e <code>hebrew_lexicon.db</code>) para <code>EstudoBiblico/Download/</code> ou <code>${escapeHtml((dbStatus && dbStatus.expectedPath) || 'EstudoBiblico/Bancos/MACULA/macula_bible.db')}</code>.
           </div>
           ${typeof onOpenInboxSetup === 'function' ? '<div><button type="button" class="mac-btn mac-btn--primary" id="mac-open-inbox">Verificar pasta Download</button></div>' : ''}
         </div>
@@ -2895,6 +2898,13 @@ export function openMaculaVersePanel({
         prompt = [
           `Faça uma análise linguística sistêmico-funcional (SFL) clara e fiel em português de ${refLbl} baseada exclusivamente nos dados verificados do OpenText.org (McMaster Divinity College) abaixo (sem inventar morfologia, funções de oração ou domínios semânticos).`,
           'Destaque: (1) a hierarquia das orações (Principal, Secundária, Encaixada) e a função dos componentes (Sujeito S, Predicador P, Complemento C, Adjunto A, Conjunção cj, Destinatário add), (2) a estrutura interna dos grupos de palavras (Núcleo/Head, Qualificador, Definidor, Especificador, Relator), (3) os domínios e subdomínios semânticos Louw-Nida e a morfologia grega decisiva para o sentido e (4) implicações práticas para tradução e exegese.',
+          '',
+          grounding
+        ].join('\n');
+      } else if (isExt && activeSourceId === 'openscriptures_hebrew_lexicon') {
+        prompt = [
+          `Faça uma análise lexical e de família de raízes em português para ${refLbl} baseada exclusivamente nos dados verificados do Open Scriptures HebrewLexicon (Brown-Driver-Briggs + Strong) abaixo (sem inventar raízes, etimologias ou sentidos).`,
+          'Destaque: (1) a raiz hebraica/aramaica principal e como os sentidos se desdobram no verbete BDB (incluindo binyanim/troncos verbais quando presentes), (2) a relação com os derivados da mesma família de raiz, (3) a correspondência com o verbete Strong e (4) o cuidado exegético para não cair em falácia etimológica ao aplicar o sentido no contexto do versículo.',
           '',
           grounding
         ].join('\n');
