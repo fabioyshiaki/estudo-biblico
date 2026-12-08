@@ -1,15 +1,13 @@
 /**
- * Motor de Tradução em Lote (EN -> PT-BR) para:
+ * Motor de Tradução em Lote e Sob Demanda (EN -> PT-BR) — v6:
  * - Clear-Bible (`macula_bible.db`: Falantes, Glosas AT/NT e Notas Condicionais NT)
  * - Septuaginta CenterBLC (`centerblc_lxx.db`: Glosas LXX por capítulo)
- * - STEPBible Tyndale House (`stepbible_data.db`: Glosas TAHOT/TAGNT e léxico TBESH/TBESG por capítulo)
+ * - STEPBible Tyndale House (`stepbible_data.db`):
+ *   • Lote por capítulo: glosas TAHOT/TAGNT, glosas TBESH/TBESG e notas de variantes textuais.
+ *   • Sob demanda (cache permanente `longtext`): verbetes extensos `TBESH`/`TBESG`
+ *     (`translateStepLexiconMeaning`) e fichas biográficas `TIPNR` (`translateStepProperNamesBatch`)
+ *     preservando intactas as tags `<ref=...>`, `<strong=...>` e `<br>`.
  * - Motor genérico extensível para os demais bancos SQLite dos Grupos A, B e C (Blocos 22–30).
- *
- * Recursos garantidos (v5):
- * - Usa a chave gratuita do Gemini configurada em Configurações -> IA com cascata de fallback.
- * - Normaliza glosas (`/` e `\`) exatamente como os serviços de leitura, evitando chaves perdidas no cache.
- * - Sanitiza automaticamente saídas de glosas e respeita `CURATED_GLOSS_PT`.
- * - Suporta `forceRetranslate: true` para sobrescrever traduções antigas de um capítulo sem apagar o cache global.
  */
 
 import { nativeBridge } from '../bridge/native-bridge.js';
@@ -25,7 +23,12 @@ import {
   queryExternalDbByPath,
   clearExternalDbsCache
 } from '../formats/external-dbs-service.js';
-import { clearStepBibleCache } from '../formats/stepbible-service.js';
+import {
+  clearStepBibleCache,
+  buildStepLexiconCacheKey,
+  buildStepTipnrCacheKey,
+  repairTruncatedTipnrTags
+} from '../formats/stepbible-service.js';
 import {
   parseRawSpeakerPayload,
   isSpeakerStaticallyTranslatedPt,
@@ -35,6 +38,7 @@ import {
 import {
   initMaculaPtCache,
   hasCachedMaculaPt,
+  getCachedMaculaPt,
   saveMaculaPtEntries,
   getMaculaPtCacheStats
 } from '../formats/macula-pt-cache.js';
@@ -42,6 +46,7 @@ import {
 export const MAX_SPEAKERS_PER_REQUEST = 80;
 export const MAX_GLOSSES_PER_REQUEST = 80;
 export const MAX_NOTES_PER_REQUEST = 25;
+export const MAX_TIPNR_PER_REQUEST = 5;
 
 const INTER_BATCH_DELAY_MS = 1000;
 
@@ -100,10 +105,13 @@ function isRetryableQuotaOrServerError(err) {
   return err.status === 429 || err.status === 503 || err.status === 500 || err.status === 404;
 }
 
-/**
- * Extrai o mapa `{"0": "tradução", ...}` da resposta do Gemini.
- * Mesmo se a resposta vier truncada no final, recupera todos os pares completos via regex.
- */
+function stripCodeFences(rawText) {
+  return String(rawText || '')
+    .replace(/^```(?:json|text|markdown|html)?\s*/i, '')
+    .replace(/\s*```\s*$/i, '')
+    .trim();
+}
+
 function extractJsonObjectFromText(rawText) {
   const clean = String(rawText || '')
     .replace(/```json\s*/gi, '')
@@ -142,7 +150,7 @@ function extractJsonObjectFromText(rawText) {
     try {
       recovered[k] = JSON.parse(`"${match[2]}"`);
     } catch (e2) {
-      recovered[k] = match[2].replace(/\\"/g, '"').replace(/\\n/g, ' ').trim();
+      recovered[k] = match[2].replace(/\\"/g, '"').replace(/\\n/g, '\n').trim();
     }
   }
   return recovered;
@@ -181,43 +189,35 @@ function buildSystemInstructionForBucket(bucket) {
       '- Glosas compostas separadas por ponto e vírgula (comuns na Septuaginta LXX): traduza cada sentido mantendo "; " limpo, ex.: "and; even" -> "e; também"; "happen; become" -> "acontecer; tornar-se"; "talk; speak" -> "falar; dizer"; "direct; enjoin" -> "ordenar; mandar"; "lord; master" -> "Senhor; mestre"; "to; toward" -> "para; até"; "all; every" -> "todo; cada".',
       '- Glosas do STEPBible com colchetes explicativos (ex.: "[the] river of", "on [day] five", "in the fourth [month]", "[was] in among", "and it was"): traduza de forma natural mantendo os colchetes apenas quando indicarem palavra implícita, ex.: "o rio de", "no [dia] cinco", "no quarto [mês]", "[estava] no meio de", "e aconteceu".',
       '- Pontos usados em glosas hebraicas indicam palavras unidas — NUNCA mantenha ponto grudado na tradução em português: ex. "the.tent" -> "a tenda"; "of.Sinai" -> "do Sinai"; "on.[day]" -> "no [dia]" (NUNCA "no.[dia]"); "in.[the]" -> "no/na" (NUNCA "no[o]").',
-      '- Use grafia bíblica brasileira rigorosa para nomes próprios (SEM erros ortográficos): "Moses" -> "Moisés"; "Yahweh" -> "YHWH"; "Israel" -> "Israel"; "Aaron" -> "Arão"; "Isaiah" -> "Isaías"; "Ezekiel" -> "Ezequiel"; "Kebar" -> "Quebar"; "Paul" -> "Paulo"; "Timothy" -> "Timóteo"; "Egypt" -> "Egito"; "Jerusalem" -> "Jerusalém".',
+      '- Use grafia bíblica brasileira rigorosa para nomes próprios (SEM erros ortográficos): "Moses" -> "Moisés"; "Yahweh" -> "YHWH"; "Israel" -> "Israel"; "Aaron" -> "Arão"; "Isaiah" -> "Isaías"; "Ezekiel" -> "Ezequiel"; "Kebar" -> "Quebar"; "Paul" -> "Paulo"; "Timothy" -> "Timóteo"; "Judah" -> "Judá"; "Galilee" -> "Galileia"; "Egypt" -> "Egito"; "Jerusalem" -> "Jerusalém".',
       '- OBRIGATÓRIO: inclua TODAS as chaves numéricas recebidas sem pular nenhuma.',
       '- Responda APENAS com um objeto JSON válido (ex.: {"0":"...","1":"..."}), sem texto antes ou depois.'
     ].join('\n');
   }
 
   return [
-    'Você é um tradutor especializado em gramática grega, hebraica e exegese bíblica (Inglês -> Português do Brasil).',
-    'Sua tarefa é traduzir em LOTE notas curtas e categorias gramaticais dos bancos acadêmicos bíblicos.',
+    'Você é um tradutor especializado em gramática grega, hebraica, crítica textual e exegese bíblica (Inglês -> Português do Brasil).',
+    'Sua tarefa é traduzir em LOTE notas curtas, categorias gramaticais e notas de variantes textuais dos bancos acadêmicos bíblicos.',
     '',
     'Regras estritas:',
-    '- Traduza termos técnicos com precisão acadêmica em português brasileiro (protasis -> prótase, apodosis -> apódose, counterfactual -> contrafactual/contrária ao fato, implied -> implícita, ellipsis -> elipse, rhetorical -> retórica, concession -> concessão, oath -> juramento).',
-    '- Preserve referências bíblicas e palavras originais intactas.',
+    '- Traduza termos técnicos com precisão acadêmica em português brasileiro (protasis -> prótase, apodosis -> apódose, counterfactual -> contrafactual/contrária ao fato, implied -> implícita, ellipsis -> elipse, rhetorical -> retórica, concession -> concessão, oath -> juramento, in: -> em:).',
+    '- Preserve siglas de manuscritos/edições (NA28, NA27, SBL, WH, Treg, Tyn, TR, Byz), códigos Strong (G1161, H0430) e palavras gregas/hebraicas intactas.',
     '- Seja fiel, claro e conciso.',
     '- OBRIGATÓRIO: inclua TODAS as chaves numéricas recebidas sem pular nenhuma.',
     '- Responda APENAS com um objeto JSON válido (ex.: {"0":"...","1":"..."}), sem texto antes ou depois.'
   ].join('\n');
 }
 
-async function requestTranslationChunkFromGemini({
-  bucket,
-  items,
+async function callGeminiWithFallback({
   systemInstruction,
+  userPrompt,
+  routeHint = 'traduzir texto academico biblico pt-br',
+  maxOutputTokens = 8192,
   signal = null
 }) {
   const cfg = getGeminiConfig();
-  const indexedPayload = {};
-  for (let i = 0; i < items.length; i++) {
-    indexedPayload[String(i)] = items[i];
-  }
-
-  const userPrompt =
-    `Traduza TODOS os ${items.length} itens abaixo para português do Brasil e responda somente com o objeto JSON {"0":"...", ...}:\n` +
-    JSON.stringify(indexedPayload);
-
   const route = resolveGeminiRoute({
-    userText: 'traduzir lote curto json pt-br',
+    userText: routeHint,
     hasImages: false,
     studyMode: 'research',
     preferredSessionModel: '',
@@ -243,12 +243,12 @@ async function requestTranslationChunkFromGemini({
         functionDeclarations: [],
         enableGoogleSearch: false,
         thinkingLevel: 'LOW',
-        maxOutputTokens: 8192,
+        maxOutputTokens,
         signal
       });
       return {
         modelId: res.modelId || modelId,
-        map: extractJsonObjectFromText(res.text || '')
+        text: String(res.text || '')
       };
     } catch (err) {
       lastErr = err;
@@ -260,6 +260,34 @@ async function requestTranslationChunkFromGemini({
   }
 
   throw lastErr || new Error('Todos os modelos gratuitos atingiram o limite no momento. O progresso já concluído foi salvo; tente novamente em instantes.');
+}
+
+async function requestTranslationChunkFromGemini({
+  items,
+  systemInstruction,
+  signal = null
+}) {
+  const indexedPayload = {};
+  for (let i = 0; i < items.length; i++) {
+    indexedPayload[String(i)] = items[i];
+  }
+
+  const userPrompt =
+    `Traduza TODOS os ${items.length} itens abaixo para português do Brasil e responda somente com o objeto JSON {"0":"...", ...}:\n` +
+    JSON.stringify(indexedPayload);
+
+  const res = await callGeminiWithFallback({
+    systemInstruction,
+    userPrompt,
+    routeHint: 'traduzir lote curto json pt-br',
+    maxOutputTokens: 8192,
+    signal
+  });
+
+  return {
+    modelId: res.modelId,
+    map: extractJsonObjectFromText(res.text)
+  };
 }
 
 async function runBatchedTranslation({
@@ -333,7 +361,6 @@ async function runBatchedTranslation({
     }
 
     const res = await requestTranslationChunkFromGemini({
-      bucket,
       items: slice,
       systemInstruction,
       signal
@@ -362,7 +389,6 @@ async function runBatchedTranslation({
       await sleepAbortable(INTER_BATCH_DELAY_MS, signal);
       try {
         const retryRes = await requestTranslationChunkFromGemini({
-          bucket,
           items: missed,
           systemInstruction,
           signal
@@ -391,7 +417,7 @@ async function runBatchedTranslation({
   }
 
   if (translatedCount > 0) {
-    if (bucket === 'gloss') {
+    if (bucket === 'gloss' || bucket === 'note') {
       invalidateAllGlossCaches();
     } else {
       clearMaculaCache();
@@ -403,6 +429,193 @@ async function runBatchedTranslation({
     totalPending: pending.length,
     translatedCount,
     missingCount: Math.max(0, pending.length - translatedCount),
+    requestsUsed,
+    modelId: lastModelId
+  };
+}
+
+// =============================================================================
+// TRADUÇÃO SOB DEMANDA (CACHE PERMANENTE `longtext`): TBESH/TBESG & TIPNR
+// =============================================================================
+
+/**
+ * Traduz um verbete extenso do léxico STEPBible (`TBESH` / `TBESG`) para PT-BR
+ * e grava permanentemente no bucket `longtext` do IndexedDB.
+ */
+export async function translateStepLexiconMeaning({
+  dstrong = '',
+  estrong = '',
+  lemma = '',
+  meaningPlain = '',
+  forceRetranslate = false,
+  signal = null
+} = {}) {
+  const code = String(dstrong || estrong || '').trim().toUpperCase();
+  const srcText = String(meaningPlain || '').trim();
+  const cacheKey = buildStepLexiconCacheKey(code);
+
+  if (!cacheKey || !srcText) {
+    return { cacheKey, translated: false, fromCache: false, textPt: srcText, modelId: '' };
+  }
+
+  await initMaculaPtCache();
+  if (!forceRetranslate) {
+    const existing = getCachedMaculaPt('longtext', cacheKey);
+    if (existing) {
+      return { cacheKey, translated: false, fromCache: true, textPt: existing, modelId: '' };
+    }
+  }
+
+  if (!hasGeminiApiKey()) {
+    throw new Error('Configure sua chave gratuita em Configurações → IA para traduzir verbetes do léxico.');
+  }
+
+  const systemInstruction = [
+    'Você é um lexicógrafo bíblico traduzindo um verbete do léxico STEPBible (TBESH / TBESG — Tyndale House, Cambridge) do inglês para o português do Brasil.',
+    'Regras estritas:',
+    '- Preserve a estrutura de tópicos e subníveis (ex.: "1)", "1a)", "1a1)", "I.", "II.", "(a)", "(b)", quebras de linha).',
+    '- Remova sublinhados decorativos repetidos (ex.: "__I." -> "I.", "__(a)" -> "(a)").',
+    '- Preserve intactas todas as palavras em grego, hebraico, aramaico, códigos Strong e siglas bibliográficas (WM, M, Pr., Deiss., BDB, LXX).',
+    '- Adapte nomes de livros bíblicos para português (Mat. -> Mt, Mrk. -> Mc, Luk. -> Lc, Jhn. -> Jo, Act. -> At, Rom. -> Rm, Heb. -> Hb, Gen. -> Gn, Exo. -> Êx, Psa. -> Sl, Isa. -> Is).',
+    '- Traduza com rigor acadêmico, clareza e naturalidade em português brasileiro, sem acrescentar comentários externos.',
+    '- Responda APENAS com o texto traduzido do verbete.'
+  ].join('\n');
+
+  const userPrompt =
+    `Traduza o verbete léxico ${code}${lemma ? ` (${lemma})` : ''} abaixo para português do Brasil:\n\n` +
+    srcText;
+
+  const res = await callGeminiWithFallback({
+    systemInstruction,
+    userPrompt,
+    routeHint: 'traduzir verbete lexico biblico pt-br',
+    maxOutputTokens: 4096,
+    signal
+  });
+
+  const cleanPt = stripCodeFences(res.text);
+  if (!cleanPt) {
+    throw new Error('A IA não retornou uma tradução válida para este verbete.');
+  }
+
+  await saveMaculaPtEntries('longtext', [{ src: cacheKey, pt: cleanPt }]);
+  clearStepBibleCache();
+
+  return {
+    cacheKey,
+    translated: true,
+    fromCache: false,
+    textPt: cleanPt,
+    modelId: res.modelId
+  };
+}
+
+/**
+ * Traduz em lote as fichas biográficas/geográficas do `TIPNR` visíveis no versículo,
+ * preservando intactas as tags `<ref="...">...</ref>`, `<strong="...">...</strong>` e `<br>`
+ * para manter todas as referências e nomes clicáveis em português.
+ */
+export async function translateStepProperNamesBatch({
+  entities = [],
+  forceRetranslate = false,
+  signal = null,
+  onProgress = null
+} = {}) {
+  await initMaculaPtCache();
+  const list = Array.isArray(entities) ? entities : [];
+
+  const pending = [];
+  const seenKeys = new Set();
+  for (const ent of list) {
+    if (!ent) continue;
+    const uniqueName = String(ent.uniqueName || '').trim();
+    const cacheKey = ent.descCacheKey || buildStepTipnrCacheKey(uniqueName);
+    const rawDesc = repairTruncatedTipnrTags(ent.rawSourceDesc || ent.fullDescOrig || ent.fullDesc || '');
+    if (!cacheKey || !rawDesc || seenKeys.has(cacheKey)) continue;
+    seenKeys.add(cacheKey);
+    if (!forceRetranslate && hasCachedMaculaPt('longtext', cacheKey)) continue;
+    pending.push({
+      cacheKey,
+      uniqueName,
+      displayName: String(ent.displayNameRaw || ent.displayName || '').trim(),
+      rawDesc
+    });
+  }
+
+  if (!pending.length) {
+    return { totalPending: 0, translatedCount: 0, requestsUsed: 0, modelId: '' };
+  }
+
+  if (!hasGeminiApiKey()) {
+    throw new Error('Configure sua chave gratuita em Configurações → IA para traduzir as fichas TIPNR.');
+  }
+
+  const systemInstruction = [
+    'Você é um tradutor especializado em enciclopédia bíblica (Inglês -> Português do Brasil) traduzindo fichas do índice TIPNR (Tyndale House, Cambridge).',
+    'Regras OBRIGATÓRIAS:',
+    '- Traduza toda a descrição histórica/geográfica/familiar para português do Brasil claro e natural (ex.: "Man living at the time of the New Testament" -> "Homem que viveu no tempo do Novo Testamento"; "Tribe of Judah" -> "Tribo de Judá"; "first mentioned at" -> "mencionado pela primeira vez em"; "referred to as" -> "referido como"; "son of" -> "filho de"; "a brother of" -> "irmão de"; "half-brother of" -> "meio-irmão de").',
+    '- PRESERVE INTACTAS todas as tags `<ref="...">...</ref>`, `<strong="...">...</strong>` e `<br>`, mantendo os atributos entre aspas 100% idênticos (ex.: `G2424G`, `Mat.1.1`, `H3063G`).',
+    '- Dentro das tags `<strong="...">Nome</strong>`, traduza APENAS o nome visível para a grafia bíblica em português (ex.: `<strong="G2385I">James</strong>` -> `<strong="G2385I">Tiago</strong>`; `<strong="G3137G">Mary</strong>` -> `<strong="G3137G">Maria</strong>`; `<strong="H0836">Asher</strong>` -> `<strong="H0836">Aser</strong>`).',
+    '- Preserve palavras gregas, hebraicas e aramaicas entre parênteses intactas.',
+    '- Remova o símbolo "#" solto no início de frases.',
+    '- OBRIGATÓRIO: devolva APENAS um objeto JSON válido com todas as chaves numéricas recebidas (ex.: {"0":"...","1":"..."}), sem texto antes ou depois.'
+  ].join('\n');
+
+  const totalBatches = Math.ceil(pending.length / MAX_TIPNR_PER_REQUEST);
+  let translatedCount = 0;
+  let requestsUsed = 0;
+  let lastModelId = '';
+
+  for (let b = 0; b < totalBatches; b++) {
+    if (signal && signal.aborted) {
+      const abortErr = new Error('Tradução cancelada.');
+      abortErr.code = 'ABORTED';
+      throw abortErr;
+    }
+
+    const slice = pending.slice(b * MAX_TIPNR_PER_REQUEST, (b + 1) * MAX_TIPNR_PER_REQUEST);
+    if (typeof onProgress === 'function') {
+      onProgress({
+        batchIndex: b + 1,
+        totalBatches,
+        translatedSoFar: translatedCount,
+        totalPending: pending.length
+      });
+    }
+
+    const res = await requestTranslationChunkFromGemini({
+      items: slice.map((x) => x.rawDesc),
+      systemInstruction,
+      signal
+    });
+    requestsUsed++;
+    lastModelId = res.modelId || lastModelId;
+
+    const pairs = [];
+    for (let i = 0; i < slice.length; i++) {
+      const tr = repairTruncatedTipnrTags(res.map[String(i)] || '');
+      if (tr) {
+        pairs.push({ src: slice[i].cacheKey, pt: tr });
+      }
+    }
+
+    if (pairs.length) {
+      await saveMaculaPtEntries('longtext', pairs);
+      translatedCount += pairs.length;
+    }
+
+    if (b + 1 < totalBatches) {
+      await sleepAbortable(INTER_BATCH_DELAY_MS, signal);
+    }
+  }
+
+  if (translatedCount > 0) {
+    clearStepBibleCache();
+  }
+
+  return {
+    totalPending: pending.length,
+    translatedCount,
     requestsUsed,
     modelId: lastModelId
   };
@@ -719,11 +932,18 @@ async function analyzeStepGlossesForScope({ book, chapter }) {
   const b = Number(book) || 0;
   const c = Number(chapter) || 0;
   if (!dbInfo || !dbInfo.path || b < 1 || b > 66 || c < 1) {
-    return { available: Boolean(dbInfo && dbInfo.path), total: 0, translatedCount: 0, allTerms: [], pending: [] };
+    return {
+      available: Boolean(dbInfo && dbInfo.path),
+      total: 0,
+      translatedCount: 0,
+      allTerms: [],
+      pending: [],
+      allVariantNotes: [],
+      pendingVariantNotes: []
+    };
   }
 
-  // Coleta glosas de `step_tokens` do capítulo + glosas curtas de `step_lexicon` usadas no capítulo
-  const [tokRows, lexRows] = await Promise.all([
+  const [tokRows, lexRows, varRows] = await Promise.all([
     queryExternalDbByPath(
       dbInfo.path,
       `SELECT DISTINCT gloss_en
@@ -743,6 +963,17 @@ async function analyzeStepGlossesForScope({ book, chapter }) {
        )
          AND l.gloss_en IS NOT NULL
          AND TRIM(l.gloss_en) != ''`,
+      [b, c]
+    ).catch(() => []),
+    queryExternalDbByPath(
+      dbInfo.path,
+      `SELECT DISTINCT meaning_variants, spelling_variants
+       FROM step_tokens
+       WHERE book = ? AND chapter = ?
+         AND (
+           (meaning_variants IS NOT NULL AND TRIM(meaning_variants) != '')
+           OR (spelling_variants IS NOT NULL AND TRIM(spelling_variants) != '')
+         )`,
       [b, c]
     ).catch(() => [])
   ]);
@@ -769,12 +1000,28 @@ async function analyzeStepGlossesForScope({ book, chapter }) {
     }
   }
 
+  const varNoteMap = new Map();
+  const pushVarNote = (raw) => {
+    const clean = String(raw || '').replace(/\s+/g, ' ').trim();
+    if (!clean || clean.length < 3) return;
+    const low = clean.toLowerCase();
+    if (!varNoteMap.has(low)) varNoteMap.set(low, clean);
+  };
+  for (const vr of varRows) {
+    pushVarNote(vr.meaning_variants);
+    pushVarNote(vr.spelling_variants);
+  }
+  const allVariantNotes = Array.from(varNoteMap.values());
+  const pendingVariantNotes = allVariantNotes.filter((n) => !hasCachedMaculaPt('note', n));
+
   return {
     available: true,
     total: allTerms.length,
     translatedCount,
     allTerms,
-    pending
+    pending,
+    allVariantNotes,
+    pendingVariantNotes
   };
 }
 
@@ -814,6 +1061,7 @@ export async function inspectPendingStepTranslations({ book = 0, chapter = 0 } =
       totalChapterGlossesCount: 0,
       translatedChapterGlossesCount: 0,
       pendingChapterGlossesCount: 0,
+      pendingVariantNotesCount: 0,
       estChapterGlossRequests: 0,
       totalStepGlossesCount: 0
     };
@@ -822,16 +1070,28 @@ export async function inspectPendingStepTranslations({ book = 0, chapter = 0 } =
   const [chInfo, totalStepGlossesCount] = await Promise.all([
     book > 0 && chapter > 0
       ? analyzeStepGlossesForScope({ book, chapter })
-      : Promise.resolve({ available: true, total: 0, translatedCount: 0, allTerms: [], pending: [] }),
+      : Promise.resolve({
+          available: true,
+          total: 0,
+          translatedCount: 0,
+          allTerms: [],
+          pending: [],
+          allVariantNotes: [],
+          pendingVariantNotes: []
+        }),
     getTotalStepGlossesCount()
   ]);
+
+  const glossReqs = chInfo.pending.length ? Math.ceil(chInfo.pending.length / MAX_GLOSSES_PER_REQUEST) : 0;
+  const noteReqs = chInfo.pendingVariantNotes.length ? Math.ceil(chInfo.pendingVariantNotes.length / MAX_NOTES_PER_REQUEST) : 0;
 
   return {
     available: true,
     totalChapterGlossesCount: chInfo.total,
     translatedChapterGlossesCount: chInfo.translatedCount,
     pendingChapterGlossesCount: chInfo.pending.length,
-    estChapterGlossRequests: chInfo.pending.length ? Math.ceil(chInfo.pending.length / MAX_GLOSSES_PER_REQUEST) : 0,
+    pendingVariantNotesCount: chInfo.pendingVariantNotes.length,
+    estChapterGlossRequests: glossReqs + noteReqs,
     totalStepGlossesCount
   };
 }
@@ -995,6 +1255,7 @@ export async function inspectPendingMaculaTranslations({
       totalChapterGlossesCount: 0,
       translatedChapterGlossesCount: 0,
       pendingChapterGlossesCount: 0,
+      pendingVariantNotesCount: 0,
       estChapterGlossRequests: 0,
       totalStepGlossesCount: 0
     }))
@@ -1008,30 +1269,24 @@ export async function inspectPendingMaculaTranslations({
 
   return {
     cacheStats: stats,
-    // Falantes (66 livros — Clear-Bible)
     totalSpeakersCount: spkInfo.total,
     translatedSpeakersCount: spkInfo.translatedCount,
     cachedSpeakersCount: spkInfo.cachedCount,
     staticSpeakersCount: spkInfo.staticCount,
     pendingSpeakersCount: spkInfo.pending.length,
     estSpeakerRequests: spkInfo.pending.length ? Math.ceil(spkInfo.pending.length / MAX_SPEAKERS_PER_REQUEST) : 0,
-    // Notas Condicionais (NT — Clear-Bible)
     totalNotesCount: noteInfo.total,
     translatedNotesCount: noteInfo.translatedCount,
     pendingNotesCount: noteInfo.pending.length,
     estNoteRequests: noteInfo.pending.length ? Math.ceil(noteInfo.pending.length / MAX_NOTES_PER_REQUEST) : 0,
-    // Glosas do capítulo atual (Clear-Bible)
     totalChapterGlossesCount: chGlossInfo.total,
     translatedChapterGlossesCount: chGlossInfo.translatedCount,
     pendingChapterGlossesCount: chGlossInfo.pending.length,
     estChapterGlossRequests: chGlossInfo.pending.length ? Math.ceil(chGlossInfo.pending.length / MAX_GLOSSES_PER_REQUEST) : 0,
-    // Glosas da Bíblia inteira (AT + NT — Clear-Bible)
     totalBibleGlossesCount,
     translatedBibleGlossesCount,
     pendingBibleGlossesCount,
-    // Septuaginta CenterBLC (LXX) — métricas isoladas
     lxx: lxxInfo,
-    // STEPBible Tyndale House — métricas isoladas
     step: stepInfo
   };
 }
@@ -1104,7 +1359,7 @@ export async function translateStepChapterGlosses({
   onProgress = null
 } = {}) {
   const stepChInfo = await analyzeStepGlossesForScope({ book, chapter });
-  return runBatchedTranslation({
+  const glossRes = await runBatchedTranslation({
     bucket: 'gloss',
     uniqueTerms: forceRetranslate ? stepChInfo.allTerms : stepChInfo.pending,
     batchSize: MAX_GLOSSES_PER_REQUEST,
@@ -1112,6 +1367,29 @@ export async function translateStepChapterGlosses({
     signal,
     onProgress
   });
+
+  const variantTerms = forceRetranslate ? stepChInfo.allVariantNotes : stepChInfo.pendingVariantNotes;
+  if (!variantTerms.length) {
+    return glossRes;
+  }
+
+  const noteRes = await runBatchedTranslation({
+    bucket: 'note',
+    uniqueTerms: variantTerms,
+    batchSize: MAX_NOTES_PER_REQUEST,
+    forceRetranslate,
+    signal,
+    onProgress
+  });
+
+  return {
+    bucket: 'gloss',
+    totalPending: glossRes.totalPending + noteRes.totalPending,
+    translatedCount: glossRes.translatedCount + noteRes.translatedCount,
+    missingCount: glossRes.missingCount + noteRes.missingCount,
+    requestsUsed: glossRes.requestsUsed + noteRes.requestsUsed,
+    modelId: noteRes.modelId || glossRes.modelId
+  };
 }
 
 export async function translateMaculaVerseGlosses({
