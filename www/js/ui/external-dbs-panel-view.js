@@ -1,5 +1,5 @@
 /**
- * Visualizador Modular de Fontes / Escolas Externas Independentes por Autor (v3 — suporte direto a `subTab` e `recension`)
+ * Visualizador Modular de Fontes / Escolas Externas Independentes por Autor (v4 — acoplamento ETCBC/peshitta)
  * acoplado ao Painel "Texto Original" (`macula-verse-panel.js`).
  *
  * Regras de isolamento:
@@ -8,7 +8,8 @@
  * - Visualizadores dedicados ativos neste estágio:
  *   1. `centerblc_lxx`  -> Septuaginta Rahlfs 1935 (CenterBLC — AT Grego + recensões paralelas).
  *   2. `stepbible_data` -> STEPBible (Tyndale House — TAHOT/TAGNT, TBESH/TBESG Strong+ e TIPNR).
- * - Os demais projetos dos Blocos 22–30 exibem um cartão de metadados validados até a ativação
+ *   3. `etcbc_peshitta` -> Peshitta Siríaca (ETCBC — AT Siríaco + transcrição consonantal + tradução PT-BR sob demanda).
+ * - Os demais projetos dos Blocos 23–30 exibem um cartão de metadados validados até a ativação
  *   de seus visualizadores dedicados.
  */
 
@@ -22,6 +23,10 @@ import {
   ensureStepBiblePanelStyles,
   createStepBiblePanelController
 } from './stepbible-panel-view.js';
+import {
+  ensurePeshittaPanelStyles,
+  createPeshittaPanelController
+} from './peshitta-panel-view.js';
 
 function escapeHtml(str) {
   return String(str || '')
@@ -50,6 +55,7 @@ function formatFileSizeMb(bytes) {
 export function ensureExternalDbsPanelStyles() {
   if (typeof document === 'undefined') return;
   ensureStepBiblePanelStyles();
+  ensurePeshittaPanelStyles();
   if (document.getElementById('macula-external-dbs-styles')) return;
 
   const st = document.createElement('style');
@@ -248,6 +254,23 @@ export function createExternalDbPanelController({
     onClosePanel
   });
 
+  const peshCtrl = createPeshittaPanelController({
+    book,
+    chapter,
+    verse,
+    onRender,
+    onScopeChange: ({ viewBook, viewChapter, viewVerse }) => {
+      if (state.projectId === 'etcbc_peshitta') {
+        state.viewBook = viewBook;
+        state.viewChapter = viewChapter;
+        state.viewVerse = viewVerse;
+      }
+    },
+    onLookupDictionary,
+    onNavigateVerse,
+    onClosePanel
+  });
+
   let loadSeq = 0;
 
   async function loadSource(dbInfo, {
@@ -282,6 +305,21 @@ export function createExternalDbPanelController({
         targetChapter: state.viewChapter,
         targetVerse: state.viewVerse,
         initialSubTab: subTab,
+        preserveSelection
+      });
+      return;
+    }
+
+    // Delegação isolada para o controlador dedicado da Peshitta Siríaca (ETCBC)
+    if (dbInfo.projectId === 'etcbc_peshitta') {
+      state.loading = false;
+      state.error = '';
+      state.bundle = null;
+      await peshCtrl.load({
+        dbInfo,
+        targetBook: state.viewBook,
+        targetChapter: state.viewChapter,
+        targetVerse: state.viewVerse,
         preserveSelection
       });
       return;
@@ -344,6 +382,10 @@ export function createExternalDbPanelController({
       await stepCtrl.reload({ preserveSelection });
       return;
     }
+    if (state.projectId === 'etcbc_peshitta') {
+      await peshCtrl.reload({ preserveSelection });
+      return;
+    }
     await loadSource(state.dbInfo, {
       recension: state.recension,
       targetBook: state.viewBook,
@@ -370,6 +412,9 @@ export function createExternalDbPanelController({
     if (state.projectId === 'stepbible_data') {
       return stepCtrl.buildAiGrounding();
     }
+    if (state.projectId === 'etcbc_peshitta') {
+      return peshCtrl.buildAiGrounding();
+    }
     if (state.projectId === 'centerblc_lxx') {
       return buildCenterBlcLxxAiGroundingText(
         state.viewBook,
@@ -384,6 +429,9 @@ export function createExternalDbPanelController({
   function getHeaderSubtitle() {
     if (state.projectId === 'stepbible_data') {
       return stepCtrl.getHeaderSubtitle();
+    }
+    if (state.projectId === 'etcbc_peshitta') {
+      return peshCtrl.getHeaderSubtitle();
     }
     const db = state.dbInfo;
     if (!db) return 'Base linguística externa independente';
@@ -400,6 +448,9 @@ export function createExternalDbPanelController({
   function getActiveRefLabel() {
     if (state.projectId === 'stepbible_data') {
       return stepCtrl.getActiveRefLabel();
+    }
+    if (state.projectId === 'etcbc_peshitta') {
+      return peshCtrl.getActiveRefLabel();
     }
     if (state.viewBook >= 1 && state.viewBook <= 66) {
       return formatReference(state.viewBook, state.viewChapter, state.viewVerse);
@@ -649,6 +700,9 @@ export function createExternalDbPanelController({
     if (state.projectId === 'stepbible_data') {
       return stepCtrl.renderBodyHtml();
     }
+    if (state.projectId === 'etcbc_peshitta') {
+      return peshCtrl.renderBodyHtml();
+    }
     if (state.loading) {
       return `<div class="mac-card" style="text-align:center;padding:24px;">Consultando ${escapeHtml((state.dbInfo && state.dbInfo.displayName) || 'base externa')} off-line...</div>`;
     }
@@ -669,6 +723,10 @@ export function createExternalDbPanelController({
 
     if (state.projectId === 'stepbible_data') {
       stepCtrl.bindEvents(rootEl);
+      return;
+    }
+    if (state.projectId === 'etcbc_peshitta') {
+      peshCtrl.bindEvents(rootEl);
       return;
     }
 
@@ -785,6 +843,9 @@ export function createExternalDbPanelController({
     hasDataForAi() {
       if (state.projectId === 'stepbible_data') {
         return stepCtrl.hasDataForAi();
+      }
+      if (state.projectId === 'etcbc_peshitta') {
+        return peshCtrl.hasDataForAi();
       }
       return Boolean(
         state.projectId === 'centerblc_lxx' &&
