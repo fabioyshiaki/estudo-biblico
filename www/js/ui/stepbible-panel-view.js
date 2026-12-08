@@ -1,14 +1,16 @@
 /**
- * Visualizador Dedicado para a base `stepbible_data.db` (v2 — TIPNR rico com ligações clicáveis).
+ * Visualizador Dedicado para a base `stepbible_data.db` (v3 — Tradução sob demanda TBESH/TBESG & TIPNR + Crítica Textual polida).
  * Fonte única e isolada: STEPBible/STEPBible-Data (Tyndale House, Cambridge — CC BY 4.0).
  *
- * Camadas exibidas em 3 sub-separadores próprios:
- * 1. Interlinear & Strong+ (TAHOT / TAGNT + léxico TBESH/TBESG embutido + explorador de homónimos).
- * 2. Crítica Textual Multi-Tradição (NA28/NA27/Tyndale/SBLGNT/WH/Tregelles/TR/Bizantino e Ketiv/Qere).
- * 3. Nomes / Homónimos (TIPNR — pessoas, lugares e grupos com referências e códigos Strong clicáveis).
+ * Camadas exibidas em 3 sub-abas próprias:
+ * 1. Interlinear & Strong+ (TAHOT / TAGNT + léxico TBESH/TBESG traduzível sob demanda + explorador de homônimos).
+ * 2. Crítica Textual Multi-Tradição (NA28/NA27/Tyndale/SBLGNT/WH/Tregelles/TR/Bizantino e Ketiv/Qere, com notas traduzidas).
+ * 3. Nomes / Homônimos (TIPNR — pessoas, lugares e grupos com tradução sob demanda preservando referências e Strongs clicáveis).
  */
 
 import { formatReference } from '../core/canon.js';
+import { eventBus, EVENTS } from '../core/events.js';
+import { hasGeminiApiKey } from '../ai/gemini-config.js';
 import {
   clearStepBibleCache,
   getStepBibleVerseBundle,
@@ -17,6 +19,12 @@ import {
   getStepProperNameOccurrences,
   buildStepBibleAiGroundingText
 } from '../formats/stepbible-service.js';
+import {
+  translateStepLexiconMeaning,
+  translateStepProperNamesBatch
+} from '../ai/macula-ai-translator.js';
+
+const VALID_STEP_SUBTABS = new Set(['interlinear', 'criticism', 'names']);
 
 function escapeHtml(str) {
   return String(str || '')
@@ -87,7 +95,7 @@ export function ensureStepBiblePanelStyles() {
       line-height: 1.85;
     }
     .mac-tok-chip.is-step-variant {
-      border-bottom: 3px solid #c2410c;
+      border-bottom: 3px solid var(--var-col, #c2410c);
     }
     .mac-step-chip-badges {
       direction: ltr;
@@ -112,12 +120,17 @@ export function ensureStepBiblePanelStyles() {
       background: #059669;
     }
     .mac-step-badge--var {
-      background: #c2410c;
+      background: var(--var-col, #c2410c);
     }
     .mac-step-badge--ed {
       background: #274c77;
       font-size: 10.2px;
       padding: 1px 7px;
+    }
+    .mac-step-badge--lang {
+      background: #047857;
+      font-size: 9.5px;
+      padding: 1px 6px;
     }
     .mac-step-meaning-box {
       padding: 9px 11px;
@@ -127,6 +140,17 @@ export function ensureStepBiblePanelStyles() {
       font-size: 12.6px;
       line-height: 1.5;
       color: var(--text-main, #1f2328);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .mac-step-orig-block {
+      margin-top: 4px;
+      padding-top: 6px;
+      border-top: 1px dashed var(--border, rgba(31, 35, 40, 0.2));
+      font-size: 11.8px;
+      color: var(--text-muted, #5a616a);
+      line-height: 1.45;
     }
     .mac-step-hom-item {
       padding: 9px 10px;
@@ -146,7 +170,7 @@ export function ensureStepBiblePanelStyles() {
       padding: 10px 11px;
       border-radius: 9px;
       border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
-      border-left: 4px solid #c2410c;
+      border-left: 4px solid var(--var-col, #c2410c);
       background: var(--bg-app, #f5f1e8);
       display: flex;
       flex-direction: column;
@@ -195,6 +219,22 @@ export function ensureStepBiblePanelStyles() {
       line-height: 1.45;
       color: var(--text-muted, #5a616a);
     }
+    .mac-step-tr-alert {
+      padding: 7px 10px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 700;
+    }
+    .mac-step-tr-alert--info {
+      background: rgba(5, 150, 105, 0.1);
+      color: #047857;
+      border: 1px solid rgba(5, 150, 105, 0.3);
+    }
+    .mac-step-tr-alert--err {
+      background: rgba(185, 28, 28, 0.08);
+      color: #b91c1c;
+      border: 1px solid rgba(185, 28, 28, 0.28);
+    }
   `;
   document.head.appendChild(st);
 }
@@ -207,6 +247,7 @@ export function createStepBiblePanelController({
   chapter = 1,
   verse = 1,
   onRender = () => {},
+  onScopeChange = () => {},
   onLookupDictionary = null,
   onNavigateVerse = null,
   onClosePanel = () => {}
@@ -226,7 +267,12 @@ export function createStepBiblePanelController({
     showAllTokensInCriticism: false,
     homonymState: { key: '', loading: false, data: null },
     occState: { label: '', loading: false, items: null },
-    pnOccState: { entityId: 0, label: '', loading: false, items: null }
+    pnOccState: { entityId: 0, label: '', loading: false, items: null },
+    // Estado de tradução sob demanda (verbetes TBESH/TBESG e fichas TIPNR)
+    trLexBusyCode: '',
+    trTipnrBusy: false,
+    trStatus: '',
+    trError: ''
   };
 
   let loadSeq = 0;
@@ -236,6 +282,7 @@ export function createStepBiblePanelController({
     targetBook = null,
     targetChapter = null,
     targetVerse = null,
+    initialSubTab = '',
     preserveSelection = false
   } = {}) {
     const seq = ++loadSeq;
@@ -245,6 +292,15 @@ export function createStepBiblePanelController({
     if (targetBook !== null) state.viewBook = Number(targetBook) || state.viewBook;
     if (targetChapter !== null) state.viewChapter = Number(targetChapter) || state.viewChapter;
     if (targetVerse !== null) state.viewVerse = Number(targetVerse) || state.viewVerse;
+    if (initialSubTab && VALID_STEP_SUBTABS.has(initialSubTab)) {
+      state.activeSubTab = initialSubTab;
+    }
+
+    onScopeChange({
+      viewBook: state.viewBook,
+      viewChapter: state.viewChapter,
+      viewVerse: state.viewVerse
+    });
 
     state.loading = true;
     state.error = '';
@@ -253,6 +309,8 @@ export function createStepBiblePanelController({
       state.occState = { label: '', loading: false, items: null };
       state.pnOccState = { entityId: 0, label: '', loading: false, items: null };
       state.showAllTokensInCriticism = false;
+      state.trStatus = '';
+      state.trError = '';
     }
     onRender();
 
@@ -279,6 +337,8 @@ export function createStepBiblePanelController({
   }
 
   async function reload({ preserveSelection = true } = {}) {
+    const prevHomKey = state.homonymState.key;
+    const hadHomData = Boolean(state.homonymState.data);
     clearStepBibleCache();
     await load({
       dbInfo: state.dbInfo,
@@ -287,6 +347,13 @@ export function createStepBiblePanelController({
       targetVerse: state.viewVerse,
       preserveSelection
     });
+
+    if (preserveSelection && hadHomData && prevHomKey && state.bundle && Array.isArray(state.bundle.tokens)) {
+      const curTok = state.bundle.tokens[state.selectedTokenIdx] || null;
+      if (curTok && `${curTok.dstrong || ''}|${curTok.baseStrong || ''}` === prevHomKey) {
+        loadHomonymsForToken(curTok);
+      }
+    }
   }
 
   async function loadHomonymsForToken(tok) {
@@ -305,6 +372,86 @@ export function createStepBiblePanelController({
     } catch (err) {
       if (state.homonymState.key !== key) return;
       state.homonymState = { key, loading: false, data: { available: true, homonyms: [] } };
+      onRender();
+    }
+  }
+
+  async function handleTranslateLexiconEntry(lexObj, { forceRetranslate = false } = {}) {
+    if (!lexObj || !lexObj.meaningPlain || state.trLexBusyCode || state.trTipnrBusy) return;
+    if (!hasGeminiApiKey()) {
+      state.trError = 'Configure sua chave gratuita em Configurações → IA para traduzir verbetes.';
+      state.trStatus = '';
+      onRender();
+      return;
+    }
+
+    const code = lexObj.dstrong || lexObj.estrong || '';
+    state.trLexBusyCode = code;
+    state.trError = '';
+    state.trStatus = `Traduzindo verbete léxico ${code} para PT-BR...`;
+    onRender();
+
+    try {
+      const res = await translateStepLexiconMeaning({
+        dstrong: lexObj.dstrong,
+        estrong: lexObj.estrong,
+        lemma: lexObj.lemma,
+        meaningPlain: lexObj.meaningPlain,
+        forceRetranslate
+      });
+      state.trStatus = res.fromCache
+        ? `Verbete ${code} já estava salvo em PT-BR.`
+        : `Verbete ${code} traduzido e salvo permanentemente (${res.modelId || 'Gemini'}).`;
+      eventBus.emit(EVENTS.TOAST, `Léxico ${code} salvo em PT-BR no cache off-line.`);
+      await reload({ preserveSelection: true });
+    } catch (err) {
+      state.trError = (err && err.message) || `Falha ao traduzir o verbete ${code}.`;
+      state.trStatus = '';
+    } finally {
+      state.trLexBusyCode = '';
+      onRender();
+    }
+  }
+
+  async function handleTranslateProperNames(entities, { forceRetranslate = false } = {}) {
+    if (!Array.isArray(entities) || !entities.length || state.trTipnrBusy || state.trLexBusyCode) return;
+    if (!hasGeminiApiKey()) {
+      state.trError = 'Configure sua chave gratuita em Configurações → IA para traduzir as fichas TIPNR.';
+      state.trStatus = '';
+      onRender();
+      return;
+    }
+
+    state.trTipnrBusy = true;
+    state.trError = '';
+    state.trStatus = `Traduzindo ${entities.length} ficha(s) TIPNR preservando links clicáveis...`;
+    onRender();
+
+    try {
+      const res = await translateStepProperNamesBatch({
+        entities,
+        forceRetranslate,
+        onProgress: (p) => {
+          state.trStatus = `Traduzindo fichas TIPNR (lote ${p.batchIndex}/${p.totalBatches} • ${p.translatedSoFar}/${p.totalPending})...`;
+          onRender();
+        }
+      });
+
+      if (res.totalPending === 0) {
+        state.trStatus = 'Todas as fichas TIPNR deste versículo já estão traduzidas em PT-BR.';
+      } else if (res.translatedCount > 0) {
+        state.trStatus = `${res.translatedCount} ficha(s) TIPNR traduzida(s) e salva(s) permanentemente (${res.modelId || 'Gemini'}).`;
+        eventBus.emit(EVENTS.TOAST, `${res.translatedCount} ficha(s) TIPNR salva(s) em PT-BR.`);
+        await reload({ preserveSelection: true });
+      } else {
+        state.trStatus = '';
+        state.trError = 'A IA não retornou traduções válidas para as fichas TIPNR. Tente novamente.';
+      }
+    } catch (err) {
+      state.trError = (err && err.message) || 'Falha ao traduzir as fichas TIPNR.';
+      state.trStatus = '';
+    } finally {
+      state.trTipnrBusy = false;
       onRender();
     }
   }
@@ -380,6 +527,17 @@ export function createStepBiblePanelController({
     );
   }
 
+  function buildStatusFeedbackHtml() {
+    const parts = [];
+    if (state.trStatus) {
+      parts.push(`<div class="mac-step-tr-alert mac-step-tr-alert--info">${escapeHtml(state.trStatus)}</div>`);
+    }
+    if (state.trError) {
+      parts.push(`<div class="mac-step-tr-alert mac-step-tr-alert--err">${escapeHtml(state.trError)}</div>`);
+    }
+    return parts.join('');
+  }
+
   function buildInterlinearSubTabHtml(bnd) {
     const tokens = bnd.tokens || [];
     if (!tokens.length) {
@@ -389,6 +547,7 @@ export function createStepBiblePanelController({
     const tok = tokens[state.selectedTokenIdx] || tokens[0];
     const col = (state.dbInfo && state.dbInfo.accentColor) || '#059669';
     const lex = tok.lexiconEntry || null;
+    const anyTrBusy = Boolean(state.trLexBusyCode || state.trTipnrBusy);
 
     let glossLabel = 'Glosa STEPBible (EN)';
     let glossVal = tok.glossEn || '—';
@@ -424,6 +583,39 @@ export function createStepBiblePanelController({
       });
     }
 
+    const lexCode = lex ? (lex.dstrong || lex.estrong) : '';
+    const isLexTranslating = Boolean(lexCode && state.trLexBusyCode === lexCode);
+    const lexIsShowingPt = Boolean(lex && lex.isMeaningTranslated && lex.meaningDisplayMode !== 'orig');
+
+    const lexMeaningBoxHtml = lex && lex.meaningPlain
+      ? `
+        <div class="mac-step-meaning-box">
+          <div class="mac-card-head">
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <span style="font-size:11px;font-weight:800;text-transform:uppercase;color:#047857;">
+                Léxico ${bnd.testament === 'OT' ? 'TBESH (Hebraico/Aramaico)' : 'TBESG (Grego)'} — ${escapeHtml(lexCode)}
+              </span>
+              ${lexIsShowingPt ? '<span class="mac-step-badge mac-step-badge--lang">PT-BR</span>' : ''}
+            </div>
+            <button type="button"
+              class="mac-btn mac-btn--sm${lex.isMeaningTranslated ? '' : ' mac-btn--step'}"
+              id="step-btn-tr-lex"
+              ${anyTrBusy ? 'disabled' : ''}>
+              ${isLexTranslating
+                ? 'Traduzindo...'
+                : (lex.isMeaningTranslated ? 'Retraduzir' : 'Traduzir verbete')}
+            </button>
+          </div>
+          <div>${formatMultilineHtml(lex.meaningDisplay || lex.meaningPlain)}</div>
+          ${lex.meaningSecondary ? `
+            <div class="mac-step-orig-block">
+              <strong>Original (EN):</strong><br>${formatMultilineHtml(lex.meaningSecondary)}
+            </div>
+          ` : ''}
+        </div>
+      `
+      : '';
+
     const tokHomKey = `${tok.dstrong || ''}|${tok.baseStrong || ''}`;
     const showHomBox = state.homonymState.key === tokHomKey && (state.homonymState.loading || state.homonymState.data);
 
@@ -438,24 +630,34 @@ export function createStepBiblePanelController({
             ? '<div style="color:var(--text-muted);">Consultando homônimos em step_lexicon...</div>'
             : (state.homonymState.data && Array.isArray(state.homonymState.data.homonyms) && state.homonymState.data.homonyms.length
                 ? `<div style="display:flex;flex-direction:column;gap:6px;">
-                    ${state.homonymState.data.homonyms.map((h) => {
+                    ${state.homonymState.data.homonyms.map((h, hIdx) => {
+                      const hCode = h.dstrong || h.estrong;
                       const isCur = Boolean(tok.dstrong && (h.dstrong === tok.dstrong || h.estrong === tok.dstrong));
                       const hGloss = h.glossCombined || h.glossDisplay || h.glossEn;
+                      const hBusy = state.trLexBusyCode === hCode;
                       return `
                         <div class="mac-step-hom-item${isCur ? ' is-current' : ''}">
                           <div class="mac-card-head">
                             <div>
-                              <strong>${escapeHtml(h.dstrong || h.estrong)}</strong>
+                              <strong>${escapeHtml(hCode)}</strong>
                               ${h.lemma ? ` • <span style="font-size:15px;font-weight:700;">${escapeHtml(h.lemma)}</span>` : ''}
                               ${h.translit ? ` <span style="color:var(--text-muted);font-size:11.6px;">(${escapeHtml(h.translit)})</span>` : ''}
                               ${isCur ? ' <span class="mac-step-badge mac-step-badge--hom">Usado neste versículo</span>' : ''}
                             </div>
-                            <button type="button" class="mac-btn mac-btn--sm" data-step-occ-dstrong="${escapeHtml(h.dstrong || h.estrong)}">
-                              Ocorrências ${escapeHtml(h.dstrong || h.estrong)}
-                            </button>
+                            <div class="mac-btn-row">
+                              ${h.meaningPlain ? `
+                                <button type="button" class="mac-btn mac-btn--sm" data-step-tr-hom="${hIdx}" ${anyTrBusy ? 'disabled' : ''}>
+                                  ${hBusy ? 'Traduzindo...' : (h.isMeaningTranslated ? 'Retraduzir' : 'Traduzir')}
+                                </button>
+                              ` : ''}
+                              <button type="button" class="mac-btn mac-btn--sm" data-step-occ-dstrong="${escapeHtml(hCode)}">
+                                Ocorrências ${escapeHtml(hCode)}
+                              </button>
+                            </div>
                           </div>
                           ${hGloss ? `<div style="font-weight:700;font-size:12.4px;">"${escapeHtml(hGloss)}"</div>` : ''}
-                          ${h.meaningPlain ? `<div style="font-size:12px;color:var(--text-muted);line-height:1.45;">${formatMultilineHtml(h.meaningPlain)}</div>` : ''}
+                          ${h.meaningDisplay ? `<div style="font-size:12px;color:var(--text-muted);line-height:1.45;">${formatMultilineHtml(h.meaningDisplay)}</div>` : ''}
+                          ${h.meaningSecondary ? `<div class="mac-step-orig-block"><strong>Original (EN):</strong><br>${formatMultilineHtml(h.meaningSecondary)}</div>` : ''}
                         </div>
                       `;
                     }).join('')}
@@ -490,6 +692,7 @@ export function createStepBiblePanelController({
       : '';
 
     return `
+      ${buildStatusFeedbackHtml()}
       ${bnd.originalText ? `<div class="mac-step-fulltext${bnd.isRtl ? ' is-rtl' : ''}">${escapeHtml(bnd.originalText)}</div>` : ''}
 
       <div class="mac-orig-box${bnd.isRtl ? ' is-rtl' : ''}">
@@ -507,6 +710,10 @@ export function createStepBiblePanelController({
             t.isRealVariant ? 'is-step-variant' : ''
           ].filter(Boolean).join(' ');
 
+          const varStyle = t.isRealVariant && t.variantBadgeColor
+            ? ` style="--var-col:${escapeHtml(t.variantBadgeColor)};"`
+            : '';
+
           const badges = [];
           if (t.homonymCount > 1) {
             badges.push(`<span class="mac-step-badge mac-step-badge--hom">${t.homonymCount}×</span>`);
@@ -516,7 +723,7 @@ export function createStepBiblePanelController({
           }
 
           return `
-            <button type="button" class="${cls}" data-step-tok-idx="${idx}" title="${escapeHtml(tipParts.filter(Boolean).join(' — '))}">
+            <button type="button" class="${cls}"${varStyle} data-step-tok-idx="${idx}" title="${escapeHtml(tipParts.filter(Boolean).join(' — '))}">
               ${badges.length ? `<span class="mac-step-chip-badges">${badges.join('')}</span>` : ''}
               <span class="mac-tok-surf">${escapeHtml(t.surface)}</span>
               ${gPrimary ? `<span class="mac-tok-gloss">${escapeHtml(gPrimary)}</span>` : ''}
@@ -527,7 +734,7 @@ export function createStepBiblePanelController({
       </div>
 
       <div style="font-size:11.4px;color:var(--text-muted);">
-        Selo verde (<strong>2×, 3×…</strong>) indica Strong com múltiplos homônimos desambiguados em TBESH/TBESG • Sublinhado laranja (&Delta;) indica variante textual.
+        Selo verde (<strong>2×, 3×…</strong>) indica Strong com múltiplos homônimos desambiguados em TBESH/TBESG • Sublinhado colorido (&Delta;) indica variante textual.
       </div>
 
       <section class="mac-card mac-card--accent" style="border-color:${escapeHtml(col)};">
@@ -548,14 +755,7 @@ export function createStepBiblePanelController({
           `).join('')}
         </div>
 
-        ${lex && lex.meaningPlain ? `
-          <div class="mac-step-meaning-box">
-            <div style="font-size:11px;font-weight:800;text-transform:uppercase;color:#047857;margin-bottom:3px;">
-              Léxico ${bnd.testament === 'OT' ? 'TBESH (Hebraico/Aramaico)' : 'TBESG (Grego)'} — ${escapeHtml(lex.dstrong || lex.estrong)}
-            </div>
-            <div>${formatMultilineHtml(lex.meaningPlain)}</div>
-          </div>
-        ` : ''}
+        ${lexMeaningBoxHtml}
 
         <div class="mac-btn-row">
           ${tok.baseStrong && typeof onLookupDictionary === 'function' ? `<button type="button" class="mac-btn mac-btn--primary" data-step-dict="${escapeHtml(tok.baseStrong)}" data-step-dict-hint="strong">Dicionário (${escapeHtml(tok.baseStrong)})</button>` : ''}
@@ -581,8 +781,8 @@ export function createStepBiblePanelController({
           <strong>Legenda de Tradições (TAGNT • Tyndale House):</strong>
           <strong>N</strong> = NA28/UBS (Texto Crítico) •
           <strong>K</strong> = TR/KJV/Bizantino (Texto Tradicional) •
-          <strong>O</strong> = Outras edições críticas (SBLGNT, WH, Tregelles, Tyndale).
-          Parênteses como <strong>N(K)O</strong> indicam diferença de grafia ou nuance menor; letras ausentes (ex.: <strong>NO</strong> ou <strong>K</strong>) indicam omissão/acréscimo entre tradições.
+          <strong>O</strong> = Outras edições críticas / colchetes (SBLGNT, WH, Tregelles, Tyndale).
+          Parênteses como <strong>N(K)O</strong> indicam diferença de leitura ou grafia; letras ausentes (ex.: <strong>NO</strong> ou <strong>K</strong>) indicam omissão/acréscimo entre tradições.
         </div>
       `
       : `
@@ -598,24 +798,39 @@ export function createStepBiblePanelController({
       ? variants.map((vr) => {
           const origIdx = tokens.indexOf(vr);
           const gTxt = vr.glossCombined || vr.glossDisplay || vr.glossEn;
+          const vCol = vr.variantBadgeColor || '#c2410c';
           const edPills = (vr.editionsList || []).map((ed) => (
             `<span class="mac-step-badge mac-step-badge--ed">${escapeHtml(ed)}</span>`
           )).join(' ');
+
+          const meaningDisp = vr.meaningVariantsDisplay || vr.meaningVariants;
+          const spellingDisp = vr.spellingVariantsDisplay || vr.spellingVariants;
+
           return `
-            <div class="mac-step-var-card">
+            <div class="mac-step-var-card" style="--var-col:${escapeHtml(vCol)};">
               <div class="mac-card-head">
                 <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
                   <strong style="font-size:16px;">${escapeHtml(vr.surface)}</strong>
                   ${gTxt ? `<span style="font-size:12px;color:var(--text-muted);">"${escapeHtml(gTxt)}"</span>` : ''}
-                  <span class="mac-step-badge mac-step-badge--var">${escapeHtml(vr.variantBadgePt || vr.editionTag || 'Variante')}</span>
+                  <span class="mac-step-badge mac-step-badge--var" style="--var-col:${escapeHtml(vCol)};">${escapeHtml(vr.variantBadgePt || vr.editionTag || 'Variante')}</span>
                   ${vr.editionTag ? `<code style="font-size:11px;">${escapeHtml(vr.editionTag)}</code>` : ''}
                 </div>
                 ${origIdx >= 0 ? `<button type="button" class="mac-btn mac-btn--sm" data-step-inspect-tok="${origIdx}">Inspecionar</button>` : ''}
               </div>
               <div style="font-size:12.4px;color:var(--text-main);">${escapeHtml(vr.variantSummaryPt)}</div>
               ${edPills ? `<div style="display:flex;flex-wrap:wrap;gap:4px;">${edPills}</div>` : ''}
-              ${vr.meaningVariants ? `<div style="font-size:12px;color:var(--text-muted);"><strong>Variante de sentido:</strong> ${escapeHtml(vr.meaningVariants)}</div>` : ''}
-              ${vr.spellingVariants ? `<div style="font-size:12px;color:var(--text-muted);"><strong>Variante ortográfica:</strong> ${escapeHtml(vr.spellingVariants)}</div>` : ''}
+              ${meaningDisp ? `
+                <div style="font-size:12px;color:var(--text-muted);">
+                  <strong>Variante de sentido:</strong> ${escapeHtml(meaningDisp)}
+                  ${vr.meaningVariantsSecondary ? `<div class="mac-orig-sub">Original: ${escapeHtml(vr.meaningVariantsSecondary)}</div>` : ''}
+                </div>
+              ` : ''}
+              ${spellingDisp ? `
+                <div style="font-size:12px;color:var(--text-muted);">
+                  <strong>Variante ortográfica:</strong> ${escapeHtml(spellingDisp)}
+                  ${vr.spellingVariantsSecondary ? `<div class="mac-orig-sub">Original: ${escapeHtml(vr.spellingVariantsSecondary)}</div>` : ''}
+                </div>
+              ` : ''}
             </div>
           `;
         }).join('')
@@ -636,7 +851,7 @@ export function createStepBiblePanelController({
             ${tokens.map((t, idx) => `
               <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px;border-radius:7px;background:var(--bg-app);border:1px solid var(--border);font-size:12.2px;">
                 <span><strong>${idx + 1}. ${escapeHtml(t.surface)}</strong>${t.dstrong ? ` <span style="color:var(--text-muted);">(${escapeHtml(t.dstrong)})</span>` : ''}</span>
-                <span style="font-weight:700;color:${t.isRealVariant ? '#c2410c' : '#047857'};">${escapeHtml(t.editionTag || (isNT ? 'NKO' : 'L'))}</span>
+                <span style="font-weight:700;color:${t.isRealVariant ? escapeHtml(t.variantBadgeColor || '#c2410c') : '#047857'};">${escapeHtml(t.isRealVariant ? (t.variantBadgePt || t.editionTag) : (t.editionTag || (isNT ? 'NKO' : 'L')))}</span>
               </div>
             `).join('')}
           </div>
@@ -660,6 +875,8 @@ export function createStepBiblePanelController({
   function buildProperNamesSubTabHtml(bnd) {
     const names = bnd.properNames || [];
     const pnOcc = state.pnOccState;
+    const anyTrBusy = Boolean(state.trLexBusyCode || state.trTipnrBusy);
+    const pendingTrList = names.filter((pn) => !pn.isDescTranslated && pn.rawSourceDesc);
 
     const pnOccHtml = pnOcc.entityId && (pnOcc.loading || Array.isArray(pnOcc.items))
       ? `
@@ -682,9 +899,23 @@ export function createStepBiblePanelController({
       : '';
 
     return `
+      ${buildStatusFeedbackHtml()}
       <section class="mac-card">
         <div class="mac-card-head">
           <span class="mac-card-title">Nomes Próprios Individualizados (TIPNR • ${names.length})</span>
+          ${names.length ? `
+            <div class="mac-btn-row">
+              ${pendingTrList.length ? `
+                <button type="button" class="mac-btn mac-btn--step mac-btn--sm" id="step-btn-tr-all-pn" ${anyTrBusy ? 'disabled' : ''}>
+                  ${state.trTipnrBusy ? 'Traduzindo...' : `Traduzir fichas (${pendingTrList.length})`}
+                </button>
+              ` : `
+                <button type="button" class="mac-btn mac-btn--sm" id="step-btn-retr-all-pn" ${anyTrBusy ? 'disabled' : ''}>
+                  ${state.trTipnrBusy ? 'Traduzindo...' : 'Retraduzir fichas'}
+                </button>
+              `}
+            </div>
+          ` : ''}
         </div>
         <div style="font-size:11.6px;color:var(--text-muted);">
           O índice <strong>TIPNR</strong> da Tyndale House separa homônimos bíblicos (por exemplo, distingue cada <em>Maria</em>, <em>Tiago</em>, <em>Simão</em> ou <em>Cades</em> pelo seu registro histórico exato).
@@ -695,7 +926,8 @@ export function createStepBiblePanelController({
                 const firstRefHtml = pn.firstRefCoords
                   ? `<button type="button" class="mac-step-inline-link" data-step-jump="${pn.firstRefCoords.book}:${pn.firstRefCoords.chapter}:${pn.firstRefCoords.verse}">${escapeHtml(pn.firstRef)}</button>`
                   : escapeHtml(pn.firstRef);
-                const descBodyHtml = pn.fullDescHtml || formatMultilineHtml(pn.fullDesc || pn.briefDesc || '');
+                const descBodyHtml = pn.displayDescHtml || pn.fullDescHtml || formatMultilineHtml(pn.fullDesc || pn.briefDesc || '');
+                const showingPt = Boolean(pn.isDescTranslated && pn.descDisplayMode !== 'orig');
                 return `
                   <div class="mac-step-pn-card" style="--pn-col:${escapeHtml(pn.entityColor)};">
                     <div class="mac-card-head">
@@ -703,6 +935,7 @@ export function createStepBiblePanelController({
                         <strong style="font-size:14.5px;color:${escapeHtml(pn.entityColor)};">${escapeHtml(pn.displayName)}</strong>
                         <span class="mac-step-badge" style="background:${escapeHtml(pn.entityColor)};">${escapeHtml(pn.entityKindLabelPt)}</span>
                         ${pn.strong ? `<code style="font-size:11px;">${escapeHtml(pn.strong)}</code>` : ''}
+                        ${showingPt ? '<span class="mac-step-badge mac-step-badge--lang">PT-BR</span>' : ''}
                       </div>
                       <span style="font-size:11.2px;color:var(--text-muted);font-weight:700;">${formatIntPt(pn.refsCount)} ref(s)</span>
                     </div>
@@ -710,9 +943,19 @@ export function createStepBiblePanelController({
                       ID único: <code>${escapeHtml(pn.uniqueName)}</code>${pn.firstRef ? ` • 1.ª menção: ${firstRefHtml}` : ''}
                     </div>
                     ${descBodyHtml ? `<div class="mac-step-pn-desc">${descBodyHtml}</div>` : ''}
+                    ${pn.secondaryDescHtml ? `
+                      <div class="mac-step-orig-block">
+                        <strong>Original (EN):</strong><br>${pn.secondaryDescHtml}
+                      </div>
+                    ` : ''}
                     <div class="mac-btn-row">
                       <button type="button" class="mac-btn mac-btn--sm" data-step-pn-id="${pn.id}">Ver passagens (${formatIntPt(pn.refsCount)})</button>
                       ${pn.baseStrong && typeof onLookupDictionary === 'function' ? `<button type="button" class="mac-btn mac-btn--sm" data-step-dict="${escapeHtml(pn.baseStrong)}" data-step-dict-hint="strong">Dicionário (${escapeHtml(pn.baseStrong)})</button>` : ''}
+                      ${pn.rawSourceDesc ? `
+                        <button type="button" class="mac-btn mac-btn--sm" data-step-tr-pn-id="${pn.id}" ${anyTrBusy ? 'disabled' : ''}>
+                          ${pn.isDescTranslated ? 'Retraduzir' : 'Traduzir ficha'}
+                        </button>
+                      ` : ''}
                     </div>
                   </div>
                 `;
@@ -790,6 +1033,8 @@ export function createStepBiblePanelController({
         const nextTab = btn.getAttribute('data-step-subtab') || 'interlinear';
         if (nextTab === state.activeSubTab) return;
         state.activeSubTab = nextTab;
+        state.trStatus = '';
+        state.trError = '';
         onRender();
       });
     });
@@ -807,6 +1052,8 @@ export function createStepBiblePanelController({
       btn.addEventListener('click', () => {
         state.selectedTokenIdx = Number(btn.getAttribute('data-step-tok-idx')) || 0;
         state.occState = { label: '', loading: false, items: null };
+        state.trStatus = '';
+        state.trError = '';
         onRender();
       });
     });
@@ -827,6 +1074,51 @@ export function createStepBiblePanelController({
     const curTok = (state.bundle && Array.isArray(state.bundle.tokens))
       ? state.bundle.tokens[state.selectedTokenIdx]
       : null;
+
+    rootEl.querySelector('#step-btn-tr-lex')?.addEventListener('click', () => {
+      if (curTok && curTok.lexiconEntry) {
+        handleTranslateLexiconEntry(curTok.lexiconEntry, {
+          forceRetranslate: Boolean(curTok.lexiconEntry.isMeaningTranslated)
+        });
+      }
+    });
+
+    rootEl.querySelectorAll('[data-step-tr-hom]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const hIdx = Number(btn.getAttribute('data-step-tr-hom'));
+        const homList = (state.homonymState.data && state.homonymState.data.homonyms) || [];
+        const target = homList[hIdx];
+        if (target) {
+          handleTranslateLexiconEntry(target, {
+            forceRetranslate: Boolean(target.isMeaningTranslated)
+          });
+        }
+      });
+    });
+
+    rootEl.querySelector('#step-btn-tr-all-pn')?.addEventListener('click', () => {
+      const names = (state.bundle && state.bundle.properNames) || [];
+      handleTranslateProperNames(names, { forceRetranslate: false });
+    });
+
+    rootEl.querySelector('#step-btn-retr-all-pn')?.addEventListener('click', () => {
+      const names = (state.bundle && state.bundle.properNames) || [];
+      handleTranslateProperNames(names, { forceRetranslate: true });
+    });
+
+    rootEl.querySelectorAll('[data-step-tr-pn-id]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const eid = Number(btn.getAttribute('data-step-tr-pn-id')) || 0;
+        const entity = (state.bundle && Array.isArray(state.bundle.properNames))
+          ? state.bundle.properNames.find((p) => p.id === eid)
+          : null;
+        if (entity) {
+          handleTranslateProperNames([entity], {
+            forceRetranslate: Boolean(entity.isDescTranslated)
+          });
+        }
+      });
+    });
 
     rootEl.querySelector('#step-btn-homonyms')?.addEventListener('click', () => {
       if (curTok) loadHomonymsForToken(curTok);
