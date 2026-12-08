@@ -1,5 +1,5 @@
 /**
- * Visualizador Modular de Fontes / Escolas Externas Independentes por Autor
+ * Visualizador Modular de Fontes / Escolas Externas Independentes por Autor (v3 — suporte direto a `subTab` e `recension`)
  * acoplado ao Painel "Texto Original" (`macula-verse-panel.js`).
  *
  * Regras de isolamento:
@@ -161,8 +161,6 @@ export function ensureExternalDbsPanelStyles() {
 
 /**
  * Monta o HTML da barra superior de troca de Fonte / Escola por Autor.
- * Só é exibida quando há pelo menos 1 banco externo instalado para o livro atual
- * (mantendo a tela limpa para quem possui apenas o banco Clear-Bible).
  */
 export function buildSourceSwitcherBarHtml({
   activeSourceId = 'clear_bible',
@@ -219,20 +217,9 @@ export function createExternalDbPanelController({
   onNavigateVerse = null,
   onClosePanel = () => {}
 } = {}) {
-  const stepCtrl = createStepBiblePanelController({
-    book,
-    chapter,
-    verse,
-    onRender,
-    onLookupDictionary,
-    onNavigateVerse,
-    onClosePanel
-  });
-
   const state = {
     projectId: '',
     dbInfo: null,
-    // Permite navegar para versículos vizinhos ou livros deuterocanônicos da LXX sem sair do painel
     viewBook: Number(book) || 1,
     viewChapter: Number(chapter) || 1,
     viewVerse: Number(verse) || 1,
@@ -244,10 +231,28 @@ export function createExternalDbPanelController({
     occState: { label: '', loading: false, items: null }
   };
 
+  const stepCtrl = createStepBiblePanelController({
+    book,
+    chapter,
+    verse,
+    onRender,
+    onScopeChange: ({ viewBook, viewChapter, viewVerse }) => {
+      if (state.projectId === 'stepbible_data') {
+        state.viewBook = viewBook;
+        state.viewChapter = viewChapter;
+        state.viewVerse = viewVerse;
+      }
+    },
+    onLookupDictionary,
+    onNavigateVerse,
+    onClosePanel
+  });
+
   let loadSeq = 0;
 
   async function loadSource(dbInfo, {
     recension = '',
+    subTab = '',
     targetBook = null,
     targetChapter = null,
     targetVerse = null,
@@ -276,6 +281,7 @@ export function createExternalDbPanelController({
         targetBook: state.viewBook,
         targetChapter: state.viewChapter,
         targetVerse: state.viewVerse,
+        initialSubTab: subTab,
         preserveSelection
       });
       return;
@@ -311,7 +317,6 @@ export function createExternalDbPanelController({
         const tokLen = (res && Array.isArray(res.tokens)) ? res.tokens.length : 0;
         state.selectedTokenIdx = preserveSelection && prevIdx < tokLen ? prevIdx : 0;
       } else {
-        // Bancos futuros dos Blocos 22–30: exibe metadados reais já lidos do SQLite
         if (seq !== loadSeq) return;
         state.bundle = {
           available: true,
@@ -752,7 +757,6 @@ export function createExternalDbPanelController({
         const jv = Number(jvStr) || 1;
         if (!jb) return;
 
-        // Se for livro deuterocanônico da LXX (>=100), abre diretamente no painel LXX
         if (jb >= 100 || typeof onNavigateVerse !== 'function') {
           loadSource(state.dbInfo, {
             recension: jRec,
