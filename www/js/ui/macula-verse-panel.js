@@ -1,20 +1,17 @@
 /**
  * Painel Linguístico Unificado do Texto Original (AT + NT — 66 livros, 100% off-line + Tradutor PT-BR em Lote
- * + Seletor Modular de Fontes/Escolas Independentes por Autor).
+ * + Seletor Modular de Fontes/Escolas Independentes por Autor + Crítica Textual Destacada).
  * Reutilizável no Leitor Bíblico (`reader-view.js`), na Mesa Exegética
  * (`exegesis-replica-readers.js`) e na ponte com a IA Gemini (`gemini-studio-modal.js`).
  *
- * Isolamento por autor:
- * - Mantém a base Clear-Bible (`macula_bible.db`) 100% separada de qualquer banco externo
- *   instalado em `EstudoBiblico/Bancos/<Autor>/` (como `CenterBLC/centerblc_lxx.db` e
- *   `STEPBible/stepbible_data.db`).
- * - Quando há 1 ou mais bancos externos compatíveis com o livro aberto, exibe no topo a barra
- *   `Fonte:` para alternar com 1 toque entre cada escola/projeto preservando autoria e licença.
- * - Central "Traduzir PT-BR" contabiliza separadamente Clear-Bible, Septuaginta (`CenterBLC/LXX`)
- *   e STEPBible (`Tyndale House`), colocando a fonte ativa no topo da gaveta com botão dedicado
- *   para traduzir o capítulo atual e opção `Retraduzir` para corrigir lotes antigos.
- * - Os seletores independentes (`PT-BR | Ambos | Original`) de glosas atuam simultaneamente em
- *   Clear-Bible, Septuaginta e STEPBible sem apagar o cache traduzido.
+ * Melhorias do Bloco 21E:
+ * - Crítica Textual da Clear-Bible (`SBLGNT × Nestle 1904`) no mesmo padrão visual de cartões
+ *   de variantes do STEPBible + destaque inline palavra por palavra nos dois textos completos
+ *   + botão `Inspecionar` saltando direto para a palavra no Interlinear.
+ * - Suporte a abertura direta a partir do novo menu unificado de etiquetas por fonte:
+ *   `initialSourceId`, `initialTab`, `initialSubTab`, `initialRecension` e `focusSection`.
+ * - Sincronização completa dos modos (`PT-BR | Ambos | Original`) incluindo textos longos
+ *   (`TBESH`/`TBESG` e fichas `TIPNR` salvas no bucket `longtext`).
  */
 
 import { store } from '../core/store.js';
@@ -26,7 +23,8 @@ import {
   getGreekSynonymsForLemma,
   searchMaculaOccurrences,
   buildMaculaAiGroundingText,
-  clearMaculaCache
+  clearMaculaCache,
+  computeGreekEditionDiffSegments
 } from '../formats/macula-service.js';
 import {
   translateSyntaxRolePt,
@@ -215,6 +213,18 @@ function pruneTreeToVerse(node, targetBook, targetChapter, targetVerse) {
   return { ...node, ch: kept };
 }
 
+function buildDiffInlineTextHtml(parts, editionKey = 'sbl') {
+  if (!Array.isArray(parts) || !parts.length) return '(ausente)';
+  return parts.map((p) => {
+    const safe = escapeHtml(p.text || '');
+    if (!p.status || p.status === 'same') return safe;
+    const modCls = p.status === 'added'
+      ? (editionKey === 'n1904' ? 'mac-diff-tok--n1904' : 'mac-diff-tok--sbl')
+      : (p.status === 'orthography' ? 'mac-diff-tok--ortho' : 'mac-diff-tok--changed');
+    return `<mark class="mac-diff-tok ${modCls}">${safe}</mark>`;
+  }).join(' ');
+}
+
 async function copyTextSafe(text) {
   try {
     if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
@@ -264,7 +274,7 @@ export function ensureMaculaPanelStyles() {
   const st = document.createElement('style');
   st.id = 'macula-verse-panel-styles';
   st.textContent = `
-    /* Etiquetas padronizadas ao lado dos versículos: fundo colorido sólido, letra branca e sem borda */
+    /* Etiquetas legadas mantidas por compatibilidade de estilos */
     .v-macula-bar {
       display: inline-flex;
       align-items: center;
@@ -290,47 +300,14 @@ export function ensureMaculaPanelStyles() {
       white-space: nowrap;
       text-decoration: none;
     }
-    .v-macula-pill--spk {
-      background: var(--spk-col, #2563eb);
-      color: #ffffff;
-      border: none;
-    }
-    .v-macula-pill--cond {
-      background: var(--cond-col, #059669);
-      color: #ffffff;
-      border: none;
-    }
-    .v-macula-pill--diff {
-      background: #c2410c;
-      color: #ffffff;
-      border: none;
-    }
-    .v-macula-pill--open {
-      background: var(--accent, #274c77);
-      color: #ffffff;
-      border: none;
-    }
-    /* Padrão pronto para futuras etiquetas sintáticas, gramaticais, discursivas e semânticas */
-    .v-macula-pill--syntax {
-      background: var(--syn-col, #7c3aed);
-      color: #ffffff;
-      border: none;
-    }
-    .v-macula-pill--grammar {
-      background: var(--gram-col, #0d9488);
-      color: #ffffff;
-      border: none;
-    }
-    .v-macula-pill--discourse {
-      background: var(--disc-col, #0284c7);
-      color: #ffffff;
-      border: none;
-    }
-    .v-macula-pill--semantic {
-      background: var(--sem-col, #db2777);
-      color: #ffffff;
-      border: none;
-    }
+    .v-macula-pill--spk { background: var(--spk-col, #2563eb); }
+    .v-macula-pill--cond { background: var(--cond-col, #059669); }
+    .v-macula-pill--diff { background: #c2410c; }
+    .v-macula-pill--open { background: var(--accent, #274c77); }
+    .v-macula-pill--syntax { background: var(--syn-col, #7c3aed); }
+    .v-macula-pill--grammar { background: var(--gram-col, #0d9488); }
+    .v-macula-pill--discourse { background: var(--disc-col, #0284c7); }
+    .v-macula-pill--semantic { background: var(--sem-col, #db2777); }
 
     /* Modal do Painel Linguístico do Texto Original */
     .mac-backdrop {
@@ -535,6 +512,10 @@ export function ensureMaculaPanelStyles() {
       border-color: #059669;
       background: rgba(5, 150, 105, 0.06);
     }
+    .mac-card.is-focus-target {
+      border-color: var(--accent, #274c77);
+      box-shadow: 0 0 0 2px rgba(39, 76, 119, 0.25);
+    }
     .mac-card-head {
       display: flex;
       align-items: center;
@@ -546,6 +527,100 @@ export function ensureMaculaPanelStyles() {
       font-size: 14px;
       font-weight: 800;
       color: var(--text-main, #1f2328);
+    }
+
+    /* Crítica Textual destacada da Clear-Bible (padrão de cartões STEPBible + diff inline) */
+    .mac-diff-card {
+      padding: 10px 11px;
+      border-radius: 9px;
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
+      border-left: 4px solid var(--diff-col, #c2410c);
+      background: var(--bg-app, #f5f1e8);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .mac-diff-badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 1px 8px;
+      border-radius: 999px;
+      background: var(--diff-col, #c2410c);
+      color: #ffffff;
+      font-size: 10.4px;
+      font-weight: 800;
+      line-height: 1.5;
+      white-space: nowrap;
+    }
+    .mac-diff-pair {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 6px;
+    }
+    .mac-diff-side {
+      padding: 7px 9px;
+      border-radius: 8px;
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.12));
+      background: var(--bg-surface, #ffffff);
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .mac-diff-side-lbl {
+      font-size: 10.4px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+    }
+    .mac-diff-side-txt {
+      font-size: 15px;
+      line-height: 1.55;
+      font-weight: 700;
+      color: var(--text-main, #1f2328);
+      word-break: break-word;
+    }
+    .mac-diff-side-txt.is-absent {
+      font-size: 12.2px;
+      font-weight: 600;
+      font-style: italic;
+      color: var(--text-muted, #5a616a);
+    }
+    .mac-diff-full-box {
+      padding: 9px 11px;
+      border-radius: 8px;
+      background: var(--bg-app, #f5f1e8);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.12));
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .mac-diff-full-txt {
+      font-size: 15.5px;
+      line-height: 1.72;
+      color: var(--text-main, #1f2328);
+      user-select: text;
+    }
+    .mac-diff-tok {
+      padding: 1px 4px;
+      border-radius: 4px;
+      font-weight: 700;
+      color: inherit;
+    }
+    .mac-diff-tok--sbl {
+      background: rgba(37, 99, 235, 0.18);
+      box-shadow: inset 0 -2px 0 rgba(37, 99, 235, 0.72);
+    }
+    .mac-diff-tok--n1904 {
+      background: rgba(13, 148, 136, 0.18);
+      box-shadow: inset 0 -2px 0 rgba(13, 148, 136, 0.75);
+    }
+    .mac-diff-tok--changed {
+      background: rgba(217, 119, 6, 0.22);
+      box-shadow: inset 0 -2px 0 rgba(217, 119, 6, 0.8);
+    }
+    .mac-diff-tok--ortho {
+      background: rgba(2, 132, 199, 0.16);
+      box-shadow: inset 0 -2px 0 rgba(2, 132, 199, 0.65);
     }
 
     /* Placar de cobertura + seletores independentes PT-BR | Ambos | Original */
@@ -604,15 +679,9 @@ export function ensureMaculaPanelStyles() {
       background: #059669;
       transition: width 0.2s ease;
     }
-    .mac-tr-bar-fill--partial {
-      background: #2563eb;
-    }
-    .mac-tr-bar-fill--lxx {
-      background: #0284c7;
-    }
-    .mac-tr-bar-fill--step {
-      background: #059669;
-    }
+    .mac-tr-bar-fill--partial { background: #2563eb; }
+    .mac-tr-bar-fill--lxx { background: #0284c7; }
+    .mac-tr-bar-fill--step { background: #059669; }
     .mac-tr-row-foot {
       display: flex;
       align-items: center;
@@ -938,8 +1007,8 @@ export function ensureMaculaPanelStyles() {
 }
 
 /**
- * Gera os selos padronizados do Texto Original para exibição ao lado de um versículo no Leitor Bíblico.
- * Todos seguem o padrão visual unificado: fundo colorido sólido, letra branca e sem borda.
+ * Mantida exportada por compatibilidade; o Leitor e a Exegese agora usam prioritariamente
+ * `buildVerseOriginalSourcePillsHtml` (1 etiqueta limpa por fonte + menu de recursos).
  */
 export function buildVerseMaculaBadgeHtml(
   verseNum,
@@ -1100,11 +1169,12 @@ export function closeMaculaVersePanel() {
   }
 }
 
-// CONTINUA NA PARTE 2B-2 (cole o Bloco 21D Parte 2B-2 imediatamente abaixo desta linha)
+// CONTINUA NA PARTE 4B (cole o Bloco 21E Parte 4B imediatamente abaixo desta linha)
 /**
  * Abre o Painel do Texto Original para qualquer versículo dos 66 livros, com suporte
  * nativo à alternância isolada entre a base Clear-Bible e bancos independentes por autor
- * instalados em `EstudoBiblico/Bancos/<Autor>/`.
+ * instalados em `EstudoBiblico/Bancos/<Autor>/`, além de entrada direta em sub-abas/seções
+ * a partir do menu das etiquetas unificadas no versículo.
  */
 export function openMaculaVersePanel({
   book = 1,
@@ -1112,6 +1182,9 @@ export function openMaculaVersePanel({
   verse = 1,
   initialTab = 'interlinear', // 'interlinear' | 'syntax' | 'participants' | 'discourse'
   initialSourceId = 'clear_bible',
+  initialSubTab = '',         // ex.: 'interlinear' | 'criticism' | 'names' (STEPBible)
+  initialRecension = '',      // ex.: 'A' | 'B' | 'OG' | 'Th' (Septuaginta LXX)
+  focusSection = '',          // 'speakers' | 'conditionals' | 'criticism' (Clear-Bible)
   onLookupDictionary = null,
   onNavigateVerse = null,
   onAskAiWithGrounding = null,
@@ -1126,15 +1199,27 @@ export function openMaculaVersePanel({
   const isNT = b >= 40;
 
   let activeSourceId = String(initialSourceId || 'clear_bible').trim() || 'clear_bible';
+  let pendingInitialSubTab = String(initialSubTab || '').trim();
+  let pendingInitialRecension = String(initialRecension || '').trim();
+  let pendingFocusSection = ['speakers', 'conditionals', 'criticism'].includes(focusSection)
+    ? focusSection
+    : '';
+  let activeFocusSection = pendingFocusSection;
+
   let externalDbs = [];
   let activeTab = ['interlinear', 'syntax', 'participants', 'discourse'].includes(initialTab)
     ? initialTab
     : 'interlinear';
+  if (activeSourceId === 'clear_bible' && pendingFocusSection) {
+    activeTab = 'discourse';
+  }
+
   let activeEdition = isNT ? 'SBLGNT' : 'WLC';
   let bundle = null;
   let dbStatus = null;
   let loading = true;
   let selectedTokenIdx = 0;
+  let pendingInspectTarget = null; // { wordIdx, surface }
   let highlightedParticipantRef = '';
   let syntaxVerseOnly = false;
   let synonymState = { lemma: '', loading: false, data: null };
@@ -1188,6 +1273,53 @@ export function openMaculaVersePanel({
 
   function findExternalDbById(sourceId) {
     return externalDbs.find((d) => d && d.projectId === sourceId) || null;
+  }
+
+  function normalizeGreekMatch(str) {
+    return String(str || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[.,;·:!?()[\]{}«»"'—–-]+/g, '')
+      .toLowerCase()
+      .replace(/ς/g, 'σ')
+      .trim();
+  }
+
+  function resolveTokenIndexForDiffWord(tokens, wordIdx, sampleText = '') {
+    if (!Array.isArray(tokens) || !tokens.length) return 0;
+    const firstWordNorm = normalizeGreekMatch(String(sampleText || '').split(/\s+/)[0] || '');
+    const visibleIndices = [];
+    for (let i = 0; i < tokens.length; i++) {
+      if (!tokens[i].isImplicit) visibleIndices.push(i);
+    }
+
+    if (wordIdx >= 0 && wordIdx < visibleIndices.length) {
+      const candidateIdx = visibleIndices[wordIdx];
+      if (!firstWordNorm || normalizeGreekMatch(tokens[candidateIdx].surface) === firstWordNorm) {
+        return candidateIdx;
+      }
+    }
+
+    if (firstWordNorm) {
+      let bestIdx = -1;
+      let bestDist = Infinity;
+      for (let vi = 0; vi < visibleIndices.length; vi++) {
+        const ti = visibleIndices[vi];
+        if (normalizeGreekMatch(tokens[ti].surface) === firstWordNorm) {
+          const dist = wordIdx >= 0 ? Math.abs(vi - wordIdx) : vi;
+          if (dist < bestDist) {
+            bestDist = dist;
+            bestIdx = ti;
+          }
+        }
+      }
+      if (bestIdx >= 0) return bestIdx;
+    }
+
+    if (wordIdx >= 0 && wordIdx < visibleIndices.length) {
+      return visibleIndices[wordIdx];
+    }
+    return 0;
   }
 
   function getCurrentLxxScope() {
@@ -1278,6 +1410,9 @@ export function openMaculaVersePanel({
     const cleanId = String(nextSourceId || 'clear_bible').trim() || 'clear_bible';
     if (cleanId === activeSourceId || destroyed) return;
 
+    activeFocusSection = '';
+    pendingFocusSection = '';
+
     if (cleanId === 'clear_bible') {
       activeSourceId = 'clear_bible';
       render();
@@ -1318,9 +1453,20 @@ export function openMaculaVersePanel({
     externalDbs = Array.isArray(extList) ? extList : [];
 
     if (bundle && bundle.edition) activeEdition = bundle.edition;
-    selectedTokenIdx = preserveSelection && bundle && bundle.tokens && prevIdx < bundle.tokens.length
-      ? prevIdx
-      : 0;
+
+    if (pendingInspectTarget && bundle && Array.isArray(bundle.tokens)) {
+      selectedTokenIdx = resolveTokenIndexForDiffWord(
+        bundle.tokens,
+        pendingInspectTarget.wordIdx,
+        pendingInspectTarget.surface
+      );
+      pendingInspectTarget = null;
+    } else {
+      selectedTokenIdx = preserveSelection && bundle && bundle.tokens && prevIdx < bundle.tokens.length
+        ? prevIdx
+        : 0;
+    }
+
     highlightedParticipantRef = '';
     if (!preserveSelection) syntaxVerseOnly = false;
     loading = false;
@@ -1328,13 +1474,29 @@ export function openMaculaVersePanel({
     if (activeSourceId !== 'clear_bible') {
       const targetExt = findExternalDbById(activeSourceId);
       if (targetExt) {
-        await extCtrl.loadSource(targetExt, { preserveSelection });
+        const initSub = pendingInitialSubTab;
+        const initRec = pendingInitialRecension;
+        pendingInitialSubTab = '';
+        pendingInitialRecension = '';
+        await extCtrl.loadSource(targetExt, {
+          subTab: initSub,
+          recension: initRec,
+          preserveSelection
+        });
         return;
       }
       activeSourceId = 'clear_bible';
     } else if ((!bundle || !bundle.available) && externalDbs.length > 0) {
       activeSourceId = externalDbs[0].projectId;
-      await extCtrl.loadSource(externalDbs[0], { preserveSelection: false });
+      const initSub = pendingInitialSubTab;
+      const initRec = pendingInitialRecension;
+      pendingInitialSubTab = '';
+      pendingInitialRecension = '';
+      await extCtrl.loadSource(externalDbs[0], {
+        subTab: initSub,
+        recension: initRec,
+        preserveSelection: false
+      });
       return;
     }
 
@@ -1395,8 +1557,8 @@ export function openMaculaVersePanel({
       ? 'Original (EN)'
       : (mode === 'both' ? 'PT-BR + Original' : 'Somente PT-BR');
     const targetName = applyAll
-      ? 'todos os 3 tipos'
-      : (bucket === 'speaker' ? 'Falantes' : (bucket === 'gloss' ? 'Glosas' : 'Notas Condicionais'));
+      ? 'todos os tipos'
+      : (bucket === 'speaker' ? 'Falantes' : (bucket === 'gloss' ? 'Glosas' : 'Notas e Verbetes'));
 
     clearAllSourceCaches();
 
@@ -1444,7 +1606,7 @@ export function openMaculaVersePanel({
         const lbl = kind === 'lxx_chapter_glosses'
           ? 'glosas da Septuaginta (LXX)'
           : (kind === 'step_chapter_glosses'
-              ? 'glosas do STEPBible (Tyndale)'
+              ? (p.bucket === 'note' ? 'notas de variantes do STEPBible' : 'glosas do STEPBible (Tyndale)')
               : (p.bucket === 'speaker'
                   ? 'falantes'
                   : (p.bucket === 'gloss' ? 'glosas' : 'notas')));
@@ -1705,18 +1867,21 @@ export function openMaculaVersePanel({
           : `${lxxScope.label}: ${lxxChPend > 0 ? `faltam ${formatIntPt(lxxChPend)} glosa(s) (~${lxxChReqs} req.)` : '100% traduzido na LXX'}${lxxTotalUnique > 0 ? ` • Total na LXX: ${formatIntPt(lxxTotalUnique)} glosas únicas` : ''}`)
       : `Calculando glosas da Septuaginta em ${lxxScope.label}...`;
 
-    // 2C. Métricas de Glosas (STEPBible Tyndale House — isoladas do Clear-Bible e da LXX)
+    // 2C. Métricas de Glosas + Variantes + Longtext (STEPBible Tyndale House)
     const stepData = (trInspect && trInspect.step) || null;
     const stepChTotal = stepData ? stepData.totalChapterGlossesCount : 0;
     const stepChDone = stepData ? stepData.translatedChapterGlossesCount : 0;
     const stepChPend = stepData ? stepData.pendingChapterGlossesCount : null;
+    const stepVarPend = stepData ? (Number(stepData.pendingVariantNotesCount) || 0) : 0;
+    const stepTotalPending = (stepChPend !== null ? stepChPend : 0) + stepVarPend;
     const stepChReqs = stepData ? stepData.estChapterGlossRequests : 1;
     const stepTotalUnique = stepData ? stepData.totalStepGlossesCount : 0;
     const stepChMetrics = formatProgressMetrics(stepChDone, stepChTotal);
+    const longSavedPart = stats.longtextCount > 0 ? ` • Verbetes/Fichas em cache: ${formatIntPt(stats.longtextCount)}` : '';
     const stepSubline = stepData
       ? (stepChTotal === 0
-          ? `Sem glosas STEPBible para ${stepScope.label}${stepTotalUnique > 0 ? ` • Base STEPBible: ${formatIntPt(stepTotalUnique)} glosas únicas` : ''}`
-          : `${stepScope.label}: ${stepChPend > 0 ? `faltam ${formatIntPt(stepChPend)} glosa(s) (~${stepChReqs} req.)` : '100% traduzido no STEPBible'}${stepTotalUnique > 0 ? ` • Total STEPBible: ${formatIntPt(stepTotalUnique)} glosas únicas` : ''}`)
+          ? `Sem glosas STEPBible para ${stepScope.label}${stepTotalUnique > 0 ? ` • Base STEPBible: ${formatIntPt(stepTotalUnique)} glosas únicas` : ''}${longSavedPart}`
+          : `${stepScope.label}: ${stepTotalPending > 0 ? `faltam ${formatIntPt(stepChPend || 0)} glosa(s)${stepVarPend > 0 ? ` + ${formatIntPt(stepVarPend)} nota(s) de variante` : ''} (~${Math.max(1, stepChReqs)} req.)` : '100% traduzido (glosas e variantes)'}${longSavedPart}`)
       : `Calculando glosas do STEPBible em ${stepScope.label}...`;
 
     // 3. Métricas de Notas Condicionais (NT — Clear-Bible)
@@ -1727,9 +1892,9 @@ export function openMaculaVersePanel({
     const noteMetrics = formatProgressMetrics(noteDone, noteTotal);
     const noteSubline = trInspect
       ? (notePend > 0
-          ? `Faltam ${formatIntPt(notePend)} nota(s) (~${noteReqs} req.)`
-          : 'Todas as notas e categorias condicionais do NT traduzidas')
-      : `Salvas no cache IA: ${formatIntPt(stats.noteCount)}`;
+          ? `Faltam ${formatIntPt(notePend)} nota(s) (~${noteReqs} req.) • Controla também idioma de verbetes TBES e fichas TIPNR`
+          : `Todas as notas condicionais do NT traduzidas • Verbetes/fichas sob demanda: ${formatIntPt(stats.longtextCount || 0)}`)
+      : `Salvas no cache IA: ${formatIntPt(stats.noteCount)} notas • ${formatIntPt(stats.longtextCount || 0)} verbetes/fichas`;
 
     const allSamePt = modes.speaker === 'pt' && modes.gloss === 'pt' && modes.note === 'pt';
     const allSameBoth = modes.speaker === 'both' && modes.gloss === 'both' && modes.note === 'both';
@@ -1740,7 +1905,7 @@ export function openMaculaVersePanel({
         <div class="mac-tr-row mac-tr-row--step">
           <div class="mac-tr-row-top">
             <span class="mac-tr-cat" style="color:#047857;">STEPBible (Tyndale House) — ${escapeHtml(stepScope.label)}</span>
-            <span class="mac-tr-meta${stepChTotal > 0 && stepChPend === 0 ? ' is-complete' : ''}">
+            <span class="mac-tr-meta${stepChTotal > 0 && stepTotalPending === 0 ? ' is-complete' : ''}">
               ${stepChTotal > 0
                 ? `${formatIntPt(stepChMetrics.done)} / ${formatIntPt(stepChMetrics.total)} (${stepChMetrics.pctLabel})`
                 : (stepTotalUnique > 0 ? `${formatIntPt(stepTotalUnique)} glosas no STEPBible` : 'STEPBible pronto')}
@@ -1755,13 +1920,13 @@ export function openMaculaVersePanel({
           <div class="mac-tr-row-foot">
             ${buildModeSegmentedHtml('gloss', modes.gloss)}
             <div class="mac-btn-row">
-              <button type="button" class="mac-btn mac-btn--step mac-btn--sm" id="mac-tr-step-glosses" ${trBusy || stepChTotal === 0 || stepChPend === 0 ? 'disabled' : ''}>
-                ${stepChTotal > 0 && stepChPend === 0
+              <button type="button" class="mac-btn mac-btn--step mac-btn--sm" id="mac-tr-step-glosses" ${trBusy || (stepChTotal === 0 && stepVarPend === 0) || (stepChPend === 0 && stepVarPend === 0) ? 'disabled' : ''}>
+                ${stepChTotal > 0 && stepChPend === 0 && stepVarPend === 0
                   ? 'STEPBible 100% ✓'
-                  : `Traduzir STEPBible${stepChPend !== null && stepChPend > 0 ? ` (${formatIntPt(stepChPend)} • ~${stepChReqs} req.)` : ''}`}
+                  : `Traduzir STEPBible${stepTotalPending > 0 ? ` (${formatIntPt(stepTotalPending)} • ~${Math.max(1, stepChReqs)} req.)` : ''}`}
               </button>
               ${stepChTotal > 0 ? `
-                <button type="button" class="mac-btn mac-btn--sm" id="mac-tr-step-retranslate" ${trBusy ? 'disabled' : ''} title="Retraduzir todas as glosas deste capítulo no STEPBible para corrigir traduções antigas">
+                <button type="button" class="mac-btn mac-btn--sm" id="mac-tr-step-retranslate" ${trBusy ? 'disabled' : ''} title="Retraduzir todas as glosas e notas de variantes deste capítulo no STEPBible">
                   Retraduzir
                 </button>
               ` : ''}
@@ -1875,7 +2040,7 @@ export function openMaculaVersePanel({
     const notesRowHtml = `
       <div class="mac-tr-row">
         <div class="mac-tr-row-top">
-          <span class="mac-tr-cat">3. Notas Condicionais (NT — Clear-Bible)</span>
+          <span class="mac-tr-cat">3. Notas Condicionais, Verbetes &amp; Fichas</span>
           <span class="mac-tr-meta${noteTotal > 0 && notePend === 0 ? ' is-complete' : ''}">
             ${noteTotal > 0
               ? `${formatIntPt(noteMetrics.done)} / ${formatIntPt(noteMetrics.total)} (${noteMetrics.pctLabel})`
@@ -1901,7 +2066,6 @@ export function openMaculaVersePanel({
       </div>
     `;
 
-    // Coloca a fonte atualmente selecionada no topo da gaveta de tradução para acesso imediato
     let orderedRowsHtml = `${speakersRowHtml}${clearGlossRowHtml}${lxxRowHtml}${stepRowHtml}${notesRowHtml}`;
     if (activeSourceId === 'stepbible_data') {
       orderedRowsHtml = `${stepRowHtml}${clearGlossRowHtml}${lxxRowHtml}${speakersRowHtml}${notesRowHtml}`;
@@ -2315,6 +2479,88 @@ export function openMaculaVersePanel({
     `;
   }
 
+  function buildClearBibleCriticismSectionHtml(diff) {
+    if (!diff) {
+      return `
+        <section class="mac-card${activeFocusSection === 'criticism' ? ' is-focus-target' : ''}" data-mac-section="criticism">
+          <div class="mac-card-title">Crítica Textual: SBLGNT &times; Nestle 1904</div>
+          <div style="color:var(--text-muted);">SBLGNT e Nestle 1904 concordam substancialmente neste versículo.</div>
+        </section>
+      `;
+    }
+
+    const analysis = diff.diffAnalysis || computeGreekEditionDiffSegments(diff.sblgntText, diff.n1904Text);
+    const diffVars = Array.isArray(analysis.variants) ? analysis.variants : [];
+    const sblInlineHtml = buildDiffInlineTextHtml(analysis.sblgntParts, 'sbl');
+    const n1904InlineHtml = buildDiffInlineTextHtml(analysis.n1904Parts, 'n1904');
+
+    const countSummary = diffVars.length
+      ? `${diffVars.length} diferença${diffVars.length > 1 ? 's' : ''} destacada${diffVars.length > 1 ? 's' : ''}`
+      : (diff.diffKindPt || 'Diferença registrada');
+
+    const variantCardsHtml = diffVars.length
+      ? diffVars.map((dv, idx) => {
+          const canInspect = dv.sblgntWordIdx >= 0 || dv.n1904WordIdx >= 0;
+          const inspectLabel = (dv.sblgntWordIdx >= 0 && dv.n1904WordIdx < 0 && activeEdition !== 'SBLGNT')
+            ? 'Inspecionar (SBLGNT)'
+            : ((dv.n1904WordIdx >= 0 && dv.sblgntWordIdx < 0 && activeEdition !== 'N1904')
+                ? 'Inspecionar (N1904)'
+                : 'Inspecionar');
+          return `
+            <div class="mac-diff-card" style="--diff-col:${escapeHtml(dv.badgeColor || '#c2410c')};">
+              <div class="mac-card-head">
+                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                  <strong style="font-size:12.4px;">Variante #${idx + 1}</strong>
+                  <span class="mac-diff-badge" style="--diff-col:${escapeHtml(dv.badgeColor || '#c2410c')};">${escapeHtml(dv.badgePt)}</span>
+                </div>
+                ${canInspect ? `
+                  <button type="button" class="mac-btn mac-btn--sm" data-mac-diff-inspect="${idx}">
+                    ${escapeHtml(inspectLabel)}
+                  </button>
+                ` : ''}
+              </div>
+              <div style="font-size:12.2px;color:var(--text-main);">${escapeHtml(dv.summaryPt)}</div>
+              <div class="mac-diff-pair">
+                <div class="mac-diff-side">
+                  <span class="mac-diff-side-lbl" style="color:var(--accent, #274c77);">SBLGNT</span>
+                  <span class="mac-diff-side-txt${dv.sblgntText ? '' : ' is-absent'}">${escapeHtml(dv.sblgntText || '(ausente nesta edição)')}</span>
+                </div>
+                <div class="mac-diff-side">
+                  <span class="mac-diff-side-lbl" style="color:#0d9488;">Nestle 1904</span>
+                  <span class="mac-diff-side-txt${dv.n1904Text ? '' : ' is-absent'}">${escapeHtml(dv.n1904Text || '(ausente nesta edição)')}</span>
+                </div>
+              </div>
+            </div>
+          `;
+        }).join('')
+      : '';
+
+    return `
+      <section class="mac-card${activeFocusSection === 'criticism' ? ' is-focus-target' : ''}" data-mac-section="criticism">
+        <div class="mac-card-head">
+          <span class="mac-card-title">Crítica Textual: SBLGNT &times; Nestle 1904 (${escapeHtml(countSummary)})</span>
+          <span style="font-size:11.6px;font-weight:700;color:#b45309;">${escapeHtml(diff.diffKindPt || diff.diffKind)}</span>
+        </div>
+
+        ${variantCardsHtml}
+
+        <div style="font-size:11.4px;font-weight:700;color:var(--text-muted);margin-top:2px;">
+          Comparação completa com palavras divergentes destacadas:
+        </div>
+
+        <div class="mac-diff-full-box">
+          <div style="font-size:11px;font-weight:800;color:var(--accent, #274c77);">SBLGNT</div>
+          <div class="mac-diff-full-txt">${sblInlineHtml}</div>
+        </div>
+
+        <div class="mac-diff-full-box">
+          <div style="font-size:11px;font-weight:800;color:#0d9488;">Nestle 1904</div>
+          <div class="mac-diff-full-txt">${n1904InlineHtml}</div>
+        </div>
+      </section>
+    `;
+  }
+
   function buildDiscourseTabHtml() {
     const speakers = (bundle && bundle.speakers) || [];
     const conds = (bundle && bundle.conditionals) || [];
@@ -2323,7 +2569,7 @@ export function openMaculaVersePanel({
     const totalSpeakersInDb = Number((dbStatus && dbStatus.speakersCount) || 0);
 
     return `
-      <section class="mac-card">
+      <section class="mac-card${activeFocusSection === 'speakers' ? ' is-focus-target' : ''}" data-mac-section="speakers">
         <div class="mac-card-title">Falantes &amp; Citações Aninhadas</div>
         ${speakers.length
           ? speakers.map((s) => {
@@ -2345,7 +2591,7 @@ export function openMaculaVersePanel({
       </section>
 
       ${isNT ? `
-        <section class="mac-card">
+        <section class="mac-card${activeFocusSection === 'conditionals' ? ' is-focus-target' : ''}" data-mac-section="conditionals">
           <div class="mac-card-title">Orações Condicionais do NT Grego</div>
           ${conds.length
             ? conds.map((cd) => {
@@ -2387,24 +2633,7 @@ export function openMaculaVersePanel({
             : ''}
         </section>
 
-        <section class="mac-card">
-          <div class="mac-card-title">Crítica Textual: SBLGNT &times; Nestle 1904</div>
-          ${diff
-            ? `
-              <div style="display:flex;flex-direction:column;gap:6px;">
-                <div style="font-size:12px;font-weight:700;color:#b45309;">Tipo de diferença: ${escapeHtml(diff.diffKindPt || diff.diffKind)}</div>
-                <div style="padding:8px 10px;border-radius:8px;background:var(--bg-app);border:1px solid var(--border);">
-                  <div style="font-size:11px;font-weight:800;color:var(--accent);">SBLGNT</div>
-                  <div style="font-size:15px;">${escapeHtml(diff.sblgntText || '(ausente)')}</div>
-                </div>
-                <div style="padding:8px 10px;border-radius:8px;background:var(--bg-app);border:1px solid var(--border);">
-                  <div style="font-size:11px;font-weight:800;color:#0d9488;">Nestle 1904</div>
-                  <div style="font-size:15px;">${escapeHtml(diff.n1904Text || '(ausente)')}</div>
-                </div>
-              </div>
-            `
-            : '<div style="color:var(--text-muted);">SBLGNT e Nestle 1904 concordam substancialmente neste versículo.</div>'}
-        </section>
+        ${buildClearBibleCriticismSectionHtml(diff)}
       ` : ''}
     `;
   }
@@ -2489,7 +2718,7 @@ export function openMaculaVersePanel({
             <button type="button" class="mac-tab${activeTab === 'interlinear' ? ' is-active' : ''}" data-mac-tab="interlinear">Interlinear &amp; Sentido</button>
             <button type="button" class="mac-tab${activeTab === 'syntax' ? ' is-active' : ''}" data-mac-tab="syntax">Árvore Sintática</button>
             <button type="button" class="mac-tab${activeTab === 'participants' ? ' is-active' : ''}" data-mac-tab="participants">Participantes &amp; Ações</button>
-            <button type="button" class="mac-tab${activeTab === 'discourse' ? ' is-active' : ''}" data-mac-tab="discourse">Falantes &amp; Condicionais${discourseCount ? ` (${discourseCount})` : ''}</button>
+            <button type="button" class="mac-tab${activeTab === 'discourse' ? ' is-active' : ''}" data-mac-tab="discourse">Falantes, Condicionais &amp; Crítica${discourseCount ? ` (${discourseCount})` : ''}</button>
           </div>
         ` : ''}
 
@@ -2508,6 +2737,19 @@ export function openMaculaVersePanel({
     `;
 
     bindEvents();
+
+    // Rola automaticamente até a seção escolhida pelo menu da etiqueta Clear-Bible
+    if (!loading && !isExternalActive && hasClearBible && pendingFocusSection) {
+      const targetSec = backdrop.querySelector(`[data-mac-section="${pendingFocusSection}"]`);
+      pendingFocusSection = '';
+      if (targetSec && typeof targetSec.scrollIntoView === 'function') {
+        window.requestAnimationFrame(() => {
+          if (!destroyed) {
+            targetSec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }
+        });
+      }
+    }
   }
 
   function bindEvents() {
@@ -2654,6 +2896,50 @@ export function openMaculaVersePanel({
     backdrop.querySelectorAll('[data-mac-tab]').forEach((btn) => {
       btn.addEventListener('click', () => {
         activeTab = btn.getAttribute('data-mac-tab') || 'interlinear';
+        activeFocusSection = '';
+        render();
+      });
+    });
+
+    backdrop.querySelectorAll('[data-mac-diff-inspect]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.getAttribute('data-mac-diff-inspect'));
+        const diff = bundle && bundle.editionDiff;
+        if (!diff) return;
+        const analysis = diff.diffAnalysis || computeGreekEditionDiffSegments(diff.sblgntText, diff.n1904Text);
+        const dv = analysis && Array.isArray(analysis.variants) ? analysis.variants[idx] : null;
+        if (!dv) return;
+
+        let targetEd = activeEdition;
+        let wordIdx = activeEdition === 'N1904' ? dv.n1904WordIdx : dv.sblgntWordIdx;
+        let sampleSurface = activeEdition === 'N1904' ? dv.n1904Text : dv.sblgntText;
+
+        if (wordIdx < 0) {
+          if (activeEdition === 'SBLGNT' && dv.n1904WordIdx >= 0) {
+            targetEd = 'N1904';
+            wordIdx = dv.n1904WordIdx;
+            sampleSurface = dv.n1904Text;
+          } else if (activeEdition === 'N1904' && dv.sblgntWordIdx >= 0) {
+            targetEd = 'SBLGNT';
+            wordIdx = dv.sblgntWordIdx;
+            sampleSurface = dv.sblgntText;
+          }
+        }
+
+        activeTab = 'interlinear';
+        activeFocusSection = '';
+
+        if (targetEd !== activeEdition) {
+          activeEdition = targetEd;
+          pendingInspectTarget = { wordIdx, surface: sampleSurface };
+          trInspect = null;
+          lastInspectedScopeKey = '';
+          loadBundle();
+          return;
+        }
+
+        selectedTokenIdx = resolveTokenIndexForDiffWord(bundle.tokens, wordIdx, sampleSurface);
+        occState = { label: '', loading: false, items: null };
         render();
       });
     });
