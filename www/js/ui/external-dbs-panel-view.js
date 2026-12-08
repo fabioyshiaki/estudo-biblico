@@ -5,9 +5,11 @@
  * Regras de isolamento:
  * - Cada projeto é exibido em sua própria guia de Fonte/Autor com autoria e licença explícitas.
  * - NUNCA mistura tokens, notas ou resultados entre Clear-Bible, CenterBLC, STEPBible, ETCBC, etc.
- * - Implementa o visualizador completo de `centerblc_lxx` (Septuaginta Rahlfs 1935 — CenterBLC)
- *   e um cartão informativo seguro para futuros bancos dos Blocos 21–30 antes da ativação de
- *   seus visualizadores específicos.
+ * - Visualizadores dedicados ativos neste estágio:
+ *   1. `centerblc_lxx`  -> Septuaginta Rahlfs 1935 (CenterBLC — AT Grego + recensões paralelas).
+ *   2. `stepbible_data` -> STEPBible (Tyndale House — TAHOT/TAGNT, TBESH/TBESG Strong+ e TIPNR).
+ * - Os demais projetos dos Blocos 22–30 exibem um cartão de metadados validados até a ativação
+ *   de seus visualizadores dedicados.
  */
 
 import { formatReference } from '../core/canon.js';
@@ -16,6 +18,10 @@ import {
   searchCenterBlcLxxOccurrences,
   buildCenterBlcLxxAiGroundingText
 } from '../formats/external-dbs-service.js';
+import {
+  ensureStepBiblePanelStyles,
+  createStepBiblePanelController
+} from './stepbible-panel-view.js';
 
 function escapeHtml(str) {
   return String(str || '')
@@ -43,6 +49,7 @@ function formatFileSizeMb(bytes) {
 
 export function ensureExternalDbsPanelStyles() {
   if (typeof document === 'undefined') return;
+  ensureStepBiblePanelStyles();
   if (document.getElementById('macula-external-dbs-styles')) return;
 
   const st = document.createElement('style');
@@ -212,6 +219,16 @@ export function createExternalDbPanelController({
   onNavigateVerse = null,
   onClosePanel = () => {}
 } = {}) {
+  const stepCtrl = createStepBiblePanelController({
+    book,
+    chapter,
+    verse,
+    onRender,
+    onLookupDictionary,
+    onNavigateVerse,
+    onClosePanel
+  });
+
   const state = {
     projectId: '',
     dbInfo: null,
@@ -238,7 +255,6 @@ export function createExternalDbPanelController({
   } = {}) {
     if (!dbInfo || !dbInfo.projectId) return;
     const seq = ++loadSeq;
-    const prevIdx = state.selectedTokenIdx;
     const sameProject = state.projectId === dbInfo.projectId;
 
     state.projectId = dbInfo.projectId;
@@ -250,6 +266,22 @@ export function createExternalDbPanelController({
     if (targetVerse !== null) state.viewVerse = Number(targetVerse) || state.viewVerse;
     else if (!sameProject) state.viewVerse = Number(verse) || 1;
 
+    // Delegação isolada para o controlador dedicado do STEPBible (Tyndale House)
+    if (dbInfo.projectId === 'stepbible_data') {
+      state.loading = false;
+      state.error = '';
+      state.bundle = null;
+      await stepCtrl.load({
+        dbInfo,
+        targetBook: state.viewBook,
+        targetChapter: state.viewChapter,
+        targetVerse: state.viewVerse,
+        preserveSelection
+      });
+      return;
+    }
+
+    const prevIdx = state.selectedTokenIdx;
     if (recension !== undefined && recension !== null) {
       state.recension = String(recension);
     } else if (!sameProject) {
@@ -279,7 +311,7 @@ export function createExternalDbPanelController({
         const tokLen = (res && Array.isArray(res.tokens)) ? res.tokens.length : 0;
         state.selectedTokenIdx = preserveSelection && prevIdx < tokLen ? prevIdx : 0;
       } else {
-        // Bancos futuros dos Blocos 21–30: exibe metadados reais já lidos do SQLite
+        // Bancos futuros dos Blocos 22–30: exibe metadados reais já lidos do SQLite
         if (seq !== loadSeq) return;
         state.bundle = {
           available: true,
@@ -303,6 +335,10 @@ export function createExternalDbPanelController({
 
   async function reloadCurrent({ preserveSelection = true } = {}) {
     if (!state.dbInfo) return;
+    if (state.projectId === 'stepbible_data') {
+      await stepCtrl.reload({ preserveSelection });
+      return;
+    }
     await loadSource(state.dbInfo, {
       recension: state.recension,
       targetBook: state.viewBook,
@@ -326,6 +362,9 @@ export function createExternalDbPanelController({
   }
 
   async function buildAiGrounding() {
+    if (state.projectId === 'stepbible_data') {
+      return stepCtrl.buildAiGrounding();
+    }
     if (state.projectId === 'centerblc_lxx') {
       return buildCenterBlcLxxAiGroundingText(
         state.viewBook,
@@ -338,6 +377,9 @@ export function createExternalDbPanelController({
   }
 
   function getHeaderSubtitle() {
+    if (state.projectId === 'stepbible_data') {
+      return stepCtrl.getHeaderSubtitle();
+    }
     const db = state.dbInfo;
     if (!db) return 'Base linguística externa independente';
     if (state.projectId === 'centerblc_lxx' && state.bundle && state.bundle.available) {
@@ -351,6 +393,9 @@ export function createExternalDbPanelController({
   }
 
   function getActiveRefLabel() {
+    if (state.projectId === 'stepbible_data') {
+      return stepCtrl.getActiveRefLabel();
+    }
     if (state.viewBook >= 1 && state.viewBook <= 66) {
       return formatReference(state.viewBook, state.viewChapter, state.viewVerse);
     }
@@ -596,6 +641,9 @@ export function createExternalDbPanelController({
   }
 
   function renderBodyHtml() {
+    if (state.projectId === 'stepbible_data') {
+      return stepCtrl.renderBodyHtml();
+    }
     if (state.loading) {
       return `<div class="mac-card" style="text-align:center;padding:24px;">Consultando ${escapeHtml((state.dbInfo && state.dbInfo.displayName) || 'base externa')} off-line...</div>`;
     }
@@ -613,6 +661,11 @@ export function createExternalDbPanelController({
 
   function bindEvents(rootEl) {
     if (!rootEl) return;
+
+    if (state.projectId === 'stepbible_data') {
+      stepCtrl.bindEvents(rootEl);
+      return;
+    }
 
     rootEl.querySelectorAll('[data-ext-tok-idx]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -726,6 +779,9 @@ export function createExternalDbPanelController({
     getHeaderSubtitle,
     getActiveRefLabel,
     hasDataForAi() {
+      if (state.projectId === 'stepbible_data') {
+        return stepCtrl.hasDataForAi();
+      }
       return Boolean(
         state.projectId === 'centerblc_lxx' &&
         state.bundle &&
