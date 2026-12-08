@@ -2,7 +2,9 @@
  * Dicionário 100% off-line em português + integração com o cache permanente PT-BR (`macula-pt-cache.js`)
  * e com os 3 modos independentes de exibição (`pt` | `both` | `orig`) para:
  * - Falantes (`speaker`), Glosas (`gloss`) e Notas Condicionais (`note`).
- * - Morfologia Hebraica/Aramaica (WLC / OSHB) e Grega (SBLGNT / Nestle 1904).
+ * - Curadoria fixa de glosas funcionais críticas (ex.: `the` -> `o/a`, nunca `os`) e sanitização
+ *   automática de artefatos de cache (`no.[dia]`, `no[o]`, grafias corrompidas de nomes bíblicos).
+ * - Morfologia Hebraica/Aramaica (WLC / OSHB) e Grega (SBLGNT / Nestle 1904 / LXX).
  * - Classes, Tempos, Forças Ilocucionárias e limpeza de cláusulas JSON de Orações Condicionais do NT.
  * - Crítica Textual SBLGNT × Nestle 1904 (`diff_kind`) e Tipos de Nós Sintáticos Lowfat (`node.t`).
  * - 93 Domínios Semânticos de Louw-Nida + ramos principais do SDBH.
@@ -20,6 +22,13 @@ function normKey(raw) {
     .trim()
     .toLowerCase()
     .replace(/[\s_-]+/g, '');
+}
+
+function normGlossLookupKey(raw) {
+  return String(raw || '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
 }
 
 function stripGreekDiacritics(raw) {
@@ -64,6 +73,119 @@ export function getParticipantColor(index) {
 export function getSyntaxDepthColor(depth) {
   const safeIdx = Math.abs(Number(depth) || 0) % SYNTAX_DEPTH_COLORS.length;
   return SYNTAX_DEPTH_COLORS[safeIdx];
+}
+
+// =============================================================================
+// 0B. CURADORIA FIXA DE GLOSAS CRÍTICAS (SOBREPÕE DISTORÇÕES DE CACHE EM PT-BR)
+// =============================================================================
+
+export const CURATED_GLOSS_PT = Object.freeze({
+  'the': 'o/a',
+  '(the)': '(o/a)',
+  '[the]': '[o/a]',
+  'the.': 'o/a',
+  'a': 'um/uma',
+  'an': 'um/uma',
+  'and': 'e',
+  'and; even': 'e; também',
+  'and; also': 'e; também',
+  'but; and': 'mas; e',
+  'in': 'em',
+  'in.[the]': 'no/na',
+  'in.the': 'no/na',
+  'in[the]': 'no/na',
+  'on': 'sobre',
+  'on.[the]': 'sobre o/a',
+  'on.the': 'sobre o/a',
+  'on.[day]': 'no [dia]',
+  'in.[day]': 'no [dia]',
+  'to': 'para',
+  'to.[the]': 'ao/à',
+  'to.the': 'ao/à',
+  'to; toward': 'para; até',
+  'toward; to': 'para; até',
+  'of': 'de',
+  'of.[the]': 'do/da',
+  'of.the': 'do/da',
+  'from': 'de',
+  'from.[the]': 'do/da',
+  'from.the': 'do/da',
+  'for': 'para',
+  'with': 'com',
+  'by': 'por',
+  'down; by': 'conforme; por',
+  'not': 'não',
+  'no; not': 'não',
+  'all': 'todo(s)',
+  'all; every': 'todo; cada',
+  'every; all': 'cada; todo',
+  'one; unit': 'um; primeiro',
+  'he; him': 'ele; o',
+  'she; her': 'ela; a',
+  'they; them': 'eles; os',
+  'you': 'tu/vós',
+  'i; me': 'eu; me',
+  'we; us': 'nós',
+  'who; which': 'que; o qual',
+  'as much as; as many as': 'tudo quanto',
+  'happen; become': 'aconteceu; tornar-se',
+  'talk; speak': 'falar; dizer',
+  'direct; enjoin': 'ordenar; mandar',
+  'lord; master': 'Senhor; mestre',
+  'god': 'Deus',
+  'yahweh': 'YHWH',
+  'lord': 'Senhor',
+  'moses': 'Moisés',
+  'moses; mosheh': 'Moisés',
+  'israel': 'Israel',
+  'aaron': 'Arão',
+  'jacob': 'Jacó',
+  'abraham': 'Abraão',
+  'isaac': 'Isaque',
+  'david': 'Davi',
+  'egypt': 'Egito',
+  'jerusalem': 'Jerusalém',
+  'pharaoh': 'Faraó'
+});
+
+export function getCuratedGlossPt(rawGloss) {
+  const key = normGlossLookupKey(rawGloss);
+  if (!key) return '';
+  return Object.prototype.hasOwnProperty.call(CURATED_GLOSS_PT, key)
+    ? CURATED_GLOSS_PT[key]
+    : '';
+}
+
+export function isGlossCuratedPt(rawGloss) {
+  return Boolean(getCuratedGlossPt(rawGloss));
+}
+
+/**
+ * Higieniza traduções salvas no cache para eliminar pontuação técnica do hebraico
+ * (`no.[dia]` -> `no [dia]`, `no[o]` -> `no`) e distorções conhecidas de modelo leve.
+ */
+export function sanitizeCachedGlossPt(rawPt, origEn = '') {
+  let s = String(rawPt || '').replace(/\s+/g, ' ').trim();
+  if (!s) return '';
+
+  // Corrige corrupção ortográfica conhecida de Moisés na LXX
+  if (/\bmoses\b/i.test(origEn) || /m[oó]seus\s*;\s*mosefs/i.test(s)) {
+    s = s.replace(/m[oó]seus\s*;\s*mosefs/gi, 'Moisés');
+    if (/^m[oó]s[eu]{1,2}f?s$/i.test(s)) return 'Moisés';
+  }
+
+  // Limpa artefatos hebraicos de ponto + colchete (ex.: "no.[dia]" -> "no [dia]", "em.[o]" -> "no")
+  s = s.replace(/\.\[/g, ' [');
+  s = s.replace(/\b(no|na|nos|nas|do|da|dos|das|ao|à|aos|às)\s*\[\s*(?:o|a|os|as|o\/a)\s*\]/gi, '$1');
+  s = s.replace(/\bem\s*\[\s*o\s*\]/gi, 'no');
+  s = s.replace(/\bem\s*\[\s*a\s*\]/gi, 'na');
+  s = s.replace(/\bde\s*\[\s*o\s*\]/gi, 'do');
+  s = s.replace(/\bde\s*\[\s*a\s*\]/gi, 'da');
+
+  // Remove ponto residual grudado entre duas palavras reais (sem afetar abreviações como "prep." ou "1.ª")
+  s = s.replace(/([A-Za-zÀ-ÿ]{2,})\.([A-Za-zÀ-ÿ]{2,})/g, '$1 $2');
+
+  return s.replace(/\s+/g, ' ').trim();
 }
 
 // =============================================================================
@@ -1145,7 +1267,8 @@ export function getSpeakerKindMetaPt(kind) {
 }
 
 /**
- * Formata uma glosa respeitando o modo de exibição escolhido para `gloss` (`pt` | `both` | `orig`).
+ * Formata uma glosa respeitando o modo de exibição escolhido para `gloss` (`pt` | `both` | `orig`),
+ * aplicando primeiro a curadoria fixa (ex.: `the` -> `o/a`) e sanitizando artefatos de cache.
  */
 export function formatGlossByDisplayMode(rawGloss) {
   const orig = String(rawGloss || '').replace(/\s+/g, ' ').trim();
@@ -1154,7 +1277,9 @@ export function formatGlossByDisplayMode(rawGloss) {
     return { mode, orig: '', pt: '', display: '', secondary: '', combined: '', isTranslated: false };
   }
 
-  const pt = getCachedMaculaPt('gloss', orig);
+  const curatedPt = getCuratedGlossPt(orig);
+  const cachedPt = curatedPt ? '' : sanitizeCachedGlossPt(getCachedMaculaPt('gloss', orig), orig);
+  const pt = curatedPt || cachedPt;
   const hasDiff = Boolean(pt && pt.toLowerCase() !== orig.toLowerCase());
 
   if (mode === 'orig' || !pt) {
@@ -1196,7 +1321,9 @@ export function translateGlossPt(rawGloss, { fallbackOriginal = false, ignoreDis
   const clean = String(rawGloss || '').replace(/\s+/g, ' ').trim();
   if (!clean) return '';
   if (ignoreDisplayMode) {
-    const cached = getCachedMaculaPt('gloss', clean);
+    const curated = getCuratedGlossPt(clean);
+    if (curated) return curated;
+    const cached = sanitizeCachedGlossPt(getCachedMaculaPt('gloss', clean), clean);
     return cached || (fallbackOriginal ? clean : '');
   }
   const info = formatGlossByDisplayMode(clean);
