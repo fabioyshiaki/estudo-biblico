@@ -1,11 +1,11 @@
 /**
- * Visualizador Dedicado para a base `stepbible_data.db`
+ * Visualizador Dedicado para a base `stepbible_data.db` (v2 — TIPNR rico com ligações clicáveis).
  * Fonte única e isolada: STEPBible/STEPBible-Data (Tyndale House, Cambridge — CC BY 4.0).
  *
- * Camadas exibidas em 3 sub-abas próprias:
- * 1. Interlinear & Strong+ (TAHOT / TAGNT + léxico TBESH/TBESG embutido + explorador de homônimos).
+ * Camadas exibidas em 3 sub-separadores próprios:
+ * 1. Interlinear & Strong+ (TAHOT / TAGNT + léxico TBESH/TBESG embutido + explorador de homónimos).
  * 2. Crítica Textual Multi-Tradição (NA28/NA27/Tyndale/SBLGNT/WH/Tregelles/TR/Bizantino e Ketiv/Qere).
- * 3. Nomes / Homônimos (TIPNR — pessoas, lugares e grupos individualizados por versículo).
+ * 3. Nomes / Homónimos (TIPNR — pessoas, lugares e grupos com referências e códigos Strong clicáveis).
  */
 
 import { formatReference } from '../core/canon.js';
@@ -160,7 +160,31 @@ export function ensureStepBiblePanelStyles() {
       background: var(--bg-app, #f5f1e8);
       display: flex;
       flex-direction: column;
-      gap: 5px;
+      gap: 6px;
+    }
+    .mac-step-pn-desc {
+      font-size: 12.5px;
+      line-height: 1.55;
+      color: var(--text-main, #1f2328);
+    }
+    .mac-step-inline-link {
+      display: inline;
+      padding: 0 4px;
+      margin: 0 1px;
+      border: none;
+      border-radius: 4px;
+      background: rgba(39, 76, 119, 0.13);
+      color: var(--accent, #274c77);
+      font-family: inherit;
+      font-size: inherit;
+      font-weight: 700;
+      cursor: pointer;
+      text-decoration: underline dotted currentColor;
+      text-underline-offset: 2px;
+    }
+    .mac-step-inline-link--strong {
+      background: rgba(5, 150, 105, 0.13);
+      color: #047857;
     }
     .mac-step-legend {
       padding: 8px 10px;
@@ -667,24 +691,32 @@ export function createStepBiblePanelController({
         </div>
         ${names.length
           ? `<div style="display:flex;flex-direction:column;gap:8px;">
-              ${names.map((pn) => `
-                <div class="mac-step-pn-card" style="--pn-col:${escapeHtml(pn.entityColor)};">
-                  <div class="mac-card-head">
-                    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-                      <strong style="font-size:14.5px;color:${escapeHtml(pn.entityColor)};">${escapeHtml(pn.displayName)}</strong>
-                      <span class="mac-step-badge" style="background:${escapeHtml(pn.entityColor)};">${escapeHtml(pn.entityKindLabelPt)}</span>
-                      ${pn.strong ? `<code style="font-size:11px;">${escapeHtml(pn.strong)}</code>` : ''}
+              ${names.map((pn) => {
+                const firstRefHtml = pn.firstRefCoords
+                  ? `<button type="button" class="mac-step-inline-link" data-step-jump="${pn.firstRefCoords.book}:${pn.firstRefCoords.chapter}:${pn.firstRefCoords.verse}">${escapeHtml(pn.firstRef)}</button>`
+                  : escapeHtml(pn.firstRef);
+                const descBodyHtml = pn.fullDescHtml || formatMultilineHtml(pn.fullDesc || pn.briefDesc || '');
+                return `
+                  <div class="mac-step-pn-card" style="--pn-col:${escapeHtml(pn.entityColor)};">
+                    <div class="mac-card-head">
+                      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                        <strong style="font-size:14.5px;color:${escapeHtml(pn.entityColor)};">${escapeHtml(pn.displayName)}</strong>
+                        <span class="mac-step-badge" style="background:${escapeHtml(pn.entityColor)};">${escapeHtml(pn.entityKindLabelPt)}</span>
+                        ${pn.strong ? `<code style="font-size:11px;">${escapeHtml(pn.strong)}</code>` : ''}
+                      </div>
+                      <span style="font-size:11.2px;color:var(--text-muted);font-weight:700;">${formatIntPt(pn.refsCount)} ref(s)</span>
                     </div>
-                    <span style="font-size:11.2px;color:var(--text-muted);font-weight:700;">${formatIntPt(pn.refsCount)} ref(s)</span>
+                    <div style="font-size:11.4px;color:var(--text-muted);">
+                      ID único: <code>${escapeHtml(pn.uniqueName)}</code>${pn.firstRef ? ` • 1.ª menção: ${firstRefHtml}` : ''}
+                    </div>
+                    ${descBodyHtml ? `<div class="mac-step-pn-desc">${descBodyHtml}</div>` : ''}
+                    <div class="mac-btn-row">
+                      <button type="button" class="mac-btn mac-btn--sm" data-step-pn-id="${pn.id}">Ver passagens (${formatIntPt(pn.refsCount)})</button>
+                      ${pn.baseStrong && typeof onLookupDictionary === 'function' ? `<button type="button" class="mac-btn mac-btn--sm" data-step-dict="${escapeHtml(pn.baseStrong)}" data-step-dict-hint="strong">Dicionário (${escapeHtml(pn.baseStrong)})</button>` : ''}
+                    </div>
                   </div>
-                  <div style="font-size:11.4px;color:var(--text-muted);">ID único: <code>${escapeHtml(pn.uniqueName)}</code>${pn.firstRef ? ` • 1.ª menção: ${escapeHtml(pn.firstRef)}` : ''}</div>
-                  ${pn.fullDesc || pn.briefDesc ? `<div style="font-size:12.4px;color:var(--text-main);">${escapeHtml(pn.fullDesc || pn.briefDesc)}</div>` : ''}
-                  <div class="mac-btn-row">
-                    <button type="button" class="mac-btn mac-btn--sm" data-step-pn-id="${pn.id}">Ver passagens (${formatIntPt(pn.refsCount)})</button>
-                    ${pn.baseStrong && typeof onLookupDictionary === 'function' ? `<button type="button" class="mac-btn mac-btn--sm" data-step-dict="${escapeHtml(pn.baseStrong)}" data-step-dict-hint="strong">Dicionário (${escapeHtml(pn.baseStrong)})</button>` : ''}
-                  </div>
-                </div>
-              `).join('')}
+                `;
+              }).join('')}
             </div>`
           : '<div style="color:var(--text-muted);">Nenhum nome próprio individualizado (pessoa, lugar ou grupo) foi indexado pelo TIPNR neste versículo.</div>'}
       </section>
