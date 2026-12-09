@@ -3,6 +3,7 @@
  * - Visual editorial discreto, harmonizado aos 10 temas do aplicativo.
  * - Leitura: Copiar | Pesquisar (Bíblia, Dicionários, Comentários, Unificada) | Enviar (Nota, Estudo, IA).
  * - Campos editáveis (<input> / <textarea>): Recortar | Copiar | Colar | Pesquisar.
+ * - Execução nativa no `touchend` (Android WebView) + `click` (mouse/teclado) sem perder a seleção.
  * - Ignora seleções dentro da Mesa Exegética (#exegesis-overlay) para não conflitar com o motor de marcações.
  */
 
@@ -14,6 +15,9 @@ let currentSelectionText = '';
 let currentEditableEl = null;
 let currentEditableRange = null;
 let debounceTimer = null;
+let lastTouchActionAt = 0;
+let lastBarTouchStartAt = 0;
+let touchStartInfo = null;
 
 let callbacks = {
   onSearchBible: () => {},
@@ -26,14 +30,6 @@ let callbacks = {
   onToast: () => {}
 };
 
-function escapeHtml(str) {
-  return String(str || '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
-
 function isEditableElement(el) {
   if (!el || el.nodeType !== 1) return false;
   const tag = el.tagName;
@@ -44,6 +40,11 @@ function isEditableElement(el) {
     return textTypes.has(type) && !el.readOnly && !el.disabled;
   }
   return Boolean(el.isContentEditable);
+}
+
+function isInsideSelectionUi(target) {
+  if (!target || typeof target.closest !== 'function') return false;
+  return Boolean(target.closest('#selection-action-bar, #selection-action-submenu'));
 }
 
 async function copyToClipboard(text) {
@@ -112,19 +113,20 @@ export function ensureSelectionActionBarStyles() {
       font-family: var(--font-ui);
       user-select: none;
       -webkit-user-select: none;
+      touch-action: manipulation;
     }
     .sab-bar.hidden {
       display: none !important;
     }
     .sab-btn {
-      min-height: 34px;
-      padding: 0 11px;
+      min-height: 36px;
+      padding: 0 12px;
       border: 0;
       border-radius: 8px;
       background: transparent;
       color: var(--text-main);
       font-family: inherit;
-      font-size: 13.4px;
+      font-size: 13.6px;
       font-weight: 500;
       line-height: 1;
       cursor: pointer;
@@ -132,6 +134,7 @@ export function ensureSelectionActionBarStyles() {
       display: inline-flex;
       align-items: center;
       gap: 4px;
+      touch-action: manipulation;
       -webkit-tap-highlight-color: transparent;
       transition: background 0.12s ease, color 0.12s ease;
     }
@@ -154,8 +157,8 @@ export function ensureSelectionActionBarStyles() {
     .sab-menu {
       position: fixed;
       z-index: 1585;
-      min-width: 210px;
-      max-width: min(270px, calc(100vw - 20px));
+      min-width: 214px;
+      max-width: min(272px, calc(100vw - 20px));
       padding: 5px 0;
       border-radius: 12px;
       border: 1px solid var(--border);
@@ -165,19 +168,20 @@ export function ensureSelectionActionBarStyles() {
       font-family: var(--font-ui);
       user-select: none;
       -webkit-user-select: none;
+      touch-action: manipulation;
     }
     .sab-menu.hidden {
       display: none !important;
     }
     .sab-menu-item {
       width: 100%;
-      min-height: 39px;
-      padding: 8px 15px;
+      min-height: 41px;
+      padding: 8px 16px;
       border: 0;
       background: transparent;
       color: var(--text-main);
       font-family: inherit;
-      font-size: 13.8px;
+      font-size: 14px;
       font-weight: 400;
       text-align: left;
       cursor: pointer;
@@ -185,6 +189,7 @@ export function ensureSelectionActionBarStyles() {
       align-items: center;
       justify-content: space-between;
       gap: 8px;
+      touch-action: manipulation;
       -webkit-tap-highlight-color: transparent;
     }
     .sab-menu-item:active {
@@ -264,14 +269,14 @@ function positionBarNearRect(rect) {
   const vw = window.innerWidth || 360;
   const vh = window.innerHeight || 640;
   const bw = barEl.offsetWidth || 240;
-  const bh = barEl.offsetHeight || 42;
+  const bh = barEl.offsetHeight || 44;
 
   const centerX = rect.left + rect.width / 2;
   const left = Math.max(10, Math.min(vw - bw - 10, Math.round(centerX - bw / 2)));
 
-  let top = Math.round(rect.top - bh - 10);
+  let top = Math.round(rect.top - bh - 12);
   if (top < 58) {
-    top = Math.min(vh - bh - 12, Math.round(rect.bottom + 12));
+    top = Math.min(vh - bh - 12, Math.round(rect.bottom + 14));
   }
 
   barEl.style.left = `${left}px`;
@@ -284,7 +289,7 @@ function positionSubmenuNearBar() {
   const vh = window.innerHeight || 640;
   const bRect = barEl.getBoundingClientRect();
   const mw = submenuEl.offsetWidth || 220;
-  const mh = submenuEl.offsetHeight || 160;
+  const mh = submenuEl.offsetHeight || 165;
 
   let left = Math.round(bRect.left + (bRect.width - mw) / 2);
   left = Math.max(10, Math.min(vw - mw - 10, left));
@@ -358,20 +363,33 @@ function renderSubmenu() {
 }
 
 function updateFromSelection() {
+  // Não interfere enquanto o usuário está interagindo com os botões da barra/submenu
+  if (Date.now() - lastBarTouchStartAt < 380) return;
+
   const info = getSelectionRectAndInfo();
   if (!info) {
     hideSelectionActionBar();
     return;
   }
 
+  const sameSelection =
+    barEl &&
+    !barEl.classList.contains('hidden') &&
+    info.text === currentSelectionText &&
+    info.editableEl === currentEditableEl;
+
   currentSelectionText = info.text;
   currentEditableEl = info.editableEl;
   currentEditableRange = info.editableRange;
-  openSubmenu = '';
 
-  renderBarButtons();
-  renderSubmenu();
+  if (!sameSelection) {
+    openSubmenu = '';
+    renderBarButtons();
+    renderSubmenu();
+  }
+
   positionBarNearRect(info.rect);
+  if (openSubmenu) positionSubmenuNearBar();
 }
 
 function scheduleSelectionUpdate() {
@@ -393,6 +411,85 @@ function replaceEditableRange(el, range, replacement) {
     el.setSelectionRange(caret, caret);
   } catch (err) { /* noop */ }
   el.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+async function executeBarAction(act) {
+  if (!act) return;
+  const text = currentSelectionText;
+
+  if (act === 'copy') {
+    const ok = await copyToClipboard(text);
+    hideSelectionActionBar();
+    clearBrowserSelection();
+    callbacks.onToast(ok ? 'Texto copiado.' : 'Não foi possível copiar.');
+    return;
+  }
+
+  if (act === 'cut' && currentEditableEl && currentEditableRange) {
+    const ok = await copyToClipboard(text);
+    if (ok) {
+      replaceEditableRange(currentEditableEl, currentEditableRange, '');
+      callbacks.onToast('Texto recortado.');
+    } else {
+      callbacks.onToast('Não foi possível recortar.');
+    }
+    hideSelectionActionBar();
+    return;
+  }
+
+  if (act === 'paste' && currentEditableEl && currentEditableRange) {
+    const clip = await readFromClipboard();
+    if (typeof clip === 'string') {
+      replaceEditableRange(currentEditableEl, currentEditableRange, clip);
+    } else {
+      callbacks.onToast('Use a área de transferência do teclado para colar.');
+    }
+    hideSelectionActionBar();
+    return;
+  }
+
+  if (act === 'toggle_search') {
+    openSubmenu = openSubmenu === 'search' ? '' : 'search';
+    renderBarButtons();
+    renderSubmenu();
+    return;
+  }
+
+  if (act === 'toggle_send') {
+    openSubmenu = openSubmenu === 'send' ? '' : 'send';
+    renderBarButtons();
+    renderSubmenu();
+  }
+}
+
+function executeSubmenuAction(sub) {
+  if (!sub) return;
+  const text = currentSelectionText;
+  hideSelectionActionBar();
+  clearBrowserSelection();
+
+  if (!text) return;
+
+  if (sub === 'search_bible') callbacks.onSearchBible(text);
+  else if (sub === 'search_dict') callbacks.onSearchDictionary(text);
+  else if (sub === 'search_cmt') callbacks.onSearchCommentary(text);
+  else if (sub === 'search_unified') callbacks.onSearchUnified(text);
+  else if (sub === 'send_note') callbacks.onSendToNote(text);
+  else if (sub === 'send_study') callbacks.onSendToStudy(text);
+  else if (sub === 'send_ai') callbacks.onSendToAi(text);
+}
+
+function resolveTouchButton(ev, selector) {
+  const direct = ev.target && typeof ev.target.closest === 'function'
+    ? ev.target.closest(selector)
+    : null;
+  if (direct) return direct;
+  const t = ev.changedTouches && ev.changedTouches[0];
+  if (t && typeof document.elementFromPoint === 'function') {
+    const el = document.elementFromPoint(t.clientX, t.clientY);
+    if (el && typeof el.closest === 'function') return el.closest(selector);
+  }
+  return null;
 }
 
 export function initSelectionActionBar(opts = {}) {
@@ -420,101 +517,101 @@ export function initSelectionActionBar(opts = {}) {
   document.body.appendChild(barEl);
   document.body.appendChild(submenuEl);
 
-  // Evita que o toque nos botões desmarque o texto antes do clique disparar
-  const preventSelectionLoss = (ev) => {
+  // Desktop: evita perda de seleção no mousedown (sem cancelar click)
+  const onMouseDownKeepSelection = (ev) => {
+    lastBarTouchStartAt = Date.now();
     ev.preventDefault();
   };
-  barEl.addEventListener('mousedown', preventSelectionLoss);
-  barEl.addEventListener('touchstart', preventSelectionLoss, { passive: false });
-  submenuEl.addEventListener('mousedown', preventSelectionLoss);
-  submenuEl.addEventListener('touchstart', preventSelectionLoss, { passive: false });
+  barEl.addEventListener('mousedown', onMouseDownKeepSelection);
+  submenuEl.addEventListener('mousedown', onMouseDownKeepSelection);
 
-  barEl.addEventListener('click', async (ev) => {
+  // Android WebView (touch): evita perda de seleção no touchstart e dispara no touchend
+  const onTouchStartRecord = (ev) => {
+    lastBarTouchStartAt = Date.now();
+    ev.preventDefault();
+    ev.stopPropagation();
+    const t = ev.touches && ev.touches[0];
+    touchStartInfo = t ? { x: t.clientX, y: t.clientY } : { x: 0, y: 0 };
+  };
+  barEl.addEventListener('touchstart', onTouchStartRecord, { passive: false });
+  submenuEl.addEventListener('touchstart', onTouchStartRecord, { passive: false });
+
+  barEl.addEventListener('touchend', (ev) => {
+    lastBarTouchStartAt = Date.now();
+    ev.preventDefault();
+    ev.stopPropagation();
+    const t = ev.changedTouches && ev.changedTouches[0];
+    if (t && touchStartInfo) {
+      const dist = Math.hypot(t.clientX - touchStartInfo.x, t.clientY - touchStartInfo.y);
+      if (dist > 22) {
+        touchStartInfo = null;
+        return;
+      }
+    }
+    touchStartInfo = null;
+    const btn = resolveTouchButton(ev, '[data-sab-act]');
+    if (!btn) return;
+    lastTouchActionAt = Date.now();
+    executeBarAction(btn.getAttribute('data-sab-act'));
+  }, { passive: false });
+
+  submenuEl.addEventListener('touchend', (ev) => {
+    lastBarTouchStartAt = Date.now();
+    ev.preventDefault();
+    ev.stopPropagation();
+    const t = ev.changedTouches && ev.changedTouches[0];
+    if (t && touchStartInfo) {
+      const dist = Math.hypot(t.clientX - touchStartInfo.x, t.clientY - touchStartInfo.y);
+      if (dist > 22) {
+        touchStartInfo = null;
+        return;
+      }
+    }
+    touchStartInfo = null;
+    const item = resolveTouchButton(ev, '[data-sab-sub]');
+    if (!item) return;
+    lastTouchActionAt = Date.now();
+    executeSubmenuAction(item.getAttribute('data-sab-sub'));
+  }, { passive: false });
+
+  // Fallback para mouse, stylus e acessibilidade (ignora se acabou de disparar via touch)
+  barEl.addEventListener('click', (ev) => {
+    if (Date.now() - lastTouchActionAt < 500) return;
     const btn = ev.target.closest('[data-sab-act]');
     if (!btn) return;
     ev.stopPropagation();
-
-    const act = btn.getAttribute('data-sab-act');
-    const text = currentSelectionText;
-
-    if (act === 'copy') {
-      const ok = await copyToClipboard(text);
-      hideSelectionActionBar();
-      clearBrowserSelection();
-      callbacks.onToast(ok ? 'Texto copiado.' : 'Não foi possível copiar.');
-      return;
-    }
-
-    if (act === 'cut' && currentEditableEl && currentEditableRange) {
-      const ok = await copyToClipboard(text);
-      if (ok) {
-        replaceEditableRange(currentEditableEl, currentEditableRange, '');
-        callbacks.onToast('Texto recortado.');
-      } else {
-        callbacks.onToast('Não foi possível recortar.');
-      }
-      hideSelectionActionBar();
-      return;
-    }
-
-    if (act === 'paste' && currentEditableEl && currentEditableRange) {
-      const clip = await readFromClipboard();
-      if (typeof clip === 'string') {
-        replaceEditableRange(currentEditableEl, currentEditableRange, clip);
-      } else {
-        callbacks.onToast('Use a área de transferência do teclado para colar.');
-      }
-      hideSelectionActionBar();
-      return;
-    }
-
-    if (act === 'toggle_search') {
-      openSubmenu = openSubmenu === 'search' ? '' : 'search';
-      renderBarButtons();
-      renderSubmenu();
-      return;
-    }
-
-    if (act === 'toggle_send') {
-      openSubmenu = openSubmenu === 'send' ? '' : 'send';
-      renderBarButtons();
-      renderSubmenu();
-    }
+    executeBarAction(btn.getAttribute('data-sab-act'));
   });
 
   submenuEl.addEventListener('click', (ev) => {
+    if (Date.now() - lastTouchActionAt < 500) return;
     const item = ev.target.closest('[data-sab-sub]');
     if (!item) return;
     ev.stopPropagation();
-
-    const sub = item.getAttribute('data-sab-sub');
-    const text = currentSelectionText;
-    hideSelectionActionBar();
-    clearBrowserSelection();
-
-    if (!text) return;
-
-    if (sub === 'search_bible') callbacks.onSearchBible(text);
-    else if (sub === 'search_dict') callbacks.onSearchDictionary(text);
-    else if (sub === 'search_cmt') callbacks.onSearchCommentary(text);
-    else if (sub === 'search_unified') callbacks.onSearchUnified(text);
-    else if (sub === 'send_note') callbacks.onSendToNote(text);
-    else if (sub === 'send_study') callbacks.onSendToStudy(text);
-    else if (sub === 'send_ai') callbacks.onSendToAi(text);
+    executeSubmenuAction(item.getAttribute('data-sab-sub'));
   });
 
   document.addEventListener('selectionchange', scheduleSelectionUpdate);
-  document.addEventListener('mouseup', scheduleSelectionUpdate);
-  document.addEventListener('touchend', scheduleSelectionUpdate, { passive: true });
+  document.addEventListener('mouseup', (ev) => {
+    if (isInsideSelectionUi(ev.target)) return;
+    scheduleSelectionUpdate();
+  });
+  document.addEventListener('touchend', (ev) => {
+    if (isInsideSelectionUi(ev.target)) return;
+    scheduleSelectionUpdate();
+  }, { passive: true });
 
   document.addEventListener('pointerdown', (ev) => {
     if (!barEl || barEl.classList.contains('hidden')) return;
-    if (barEl.contains(ev.target) || (submenuEl && submenuEl.contains(ev.target))) return;
+    if (isInsideSelectionUi(ev.target)) return;
     openSubmenu = '';
     if (submenuEl) submenuEl.classList.add('hidden');
   });
 
-  window.addEventListener('scroll', hideSelectionActionBar, true);
+  window.addEventListener('scroll', (ev) => {
+    if (isInsideSelectionUi(ev.target)) return;
+    hideSelectionActionBar();
+  }, true);
   window.addEventListener('resize', hideSelectionActionBar);
 }
 
