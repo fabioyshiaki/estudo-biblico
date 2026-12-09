@@ -1,0 +1,521 @@
+/**
+ * Barra flutuante própria de seleção de texto (substitui a barra nativa do Android).
+ * - Visual editorial discreto, harmonizado aos 10 temas do aplicativo.
+ * - Leitura: Copiar | Pesquisar (Bíblia, Dicionários, Comentários, Unificada) | Enviar (Nota, Estudo, IA).
+ * - Campos editáveis (<input> / <textarea>): Recortar | Copiar | Colar | Pesquisar.
+ * - Ignora seleções dentro da Mesa Exegética (#exegesis-overlay) para não conflitar com o motor de marcações.
+ */
+
+let initialized = false;
+let barEl = null;
+let submenuEl = null;
+let openSubmenu = ''; // '' | 'search' | 'send'
+let currentSelectionText = '';
+let currentEditableEl = null;
+let currentEditableRange = null;
+let debounceTimer = null;
+
+let callbacks = {
+  onSearchBible: () => {},
+  onSearchDictionary: () => {},
+  onSearchCommentary: () => {},
+  onSearchUnified: () => {},
+  onSendToNote: () => {},
+  onSendToStudy: () => {},
+  onSendToAi: () => {},
+  onToast: () => {}
+};
+
+function escapeHtml(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function isEditableElement(el) {
+  if (!el || el.nodeType !== 1) return false;
+  const tag = el.tagName;
+  if (tag === 'TEXTAREA') return !el.readOnly && !el.disabled;
+  if (tag === 'INPUT') {
+    const type = String(el.type || 'text').toLowerCase();
+    const textTypes = new Set(['text', 'search', 'url', 'email', 'tel', 'password', 'number']);
+    return textTypes.has(type) && !el.readOnly && !el.disabled;
+  }
+  return Boolean(el.isContentEditable);
+}
+
+async function copyToClipboard(text) {
+  const val = String(text || '');
+  if (!val) return false;
+  try {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      await navigator.clipboard.writeText(val);
+      return true;
+    }
+  } catch (err) { /* fallback abaixo */ }
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = val;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    const ok = document.execCommand('copy');
+    ta.remove();
+    return Boolean(ok);
+  } catch (err) {
+    return false;
+  }
+}
+
+async function readFromClipboard() {
+  try {
+    if (navigator.clipboard && typeof navigator.clipboard.readText === 'function') {
+      return await navigator.clipboard.readText();
+    }
+  } catch (err) { /* sem permissão ou indisponível */ }
+  return null;
+}
+
+function clearBrowserSelection() {
+  try {
+    const sel = window.getSelection ? window.getSelection() : null;
+    if (sel && typeof sel.removeAllRanges === 'function') {
+      sel.removeAllRanges();
+    }
+  } catch (err) { /* noop */ }
+}
+
+export function ensureSelectionActionBarStyles() {
+  if (typeof document === 'undefined') return;
+  if (document.getElementById('selection-action-bar-styles')) return;
+
+  const st = document.createElement('style');
+  st.id = 'selection-action-bar-styles';
+  st.textContent = `
+    .sab-bar {
+      position: fixed;
+      z-index: 1580;
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      padding: 4px 5px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--bg-elevated, var(--bg-surface));
+      color: var(--text-main);
+      box-shadow: 0 10px 28px rgba(15, 18, 24, 0.16), 0 2px 6px rgba(15, 18, 24, 0.08);
+      font-family: var(--font-ui);
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    .sab-bar.hidden {
+      display: none !important;
+    }
+    .sab-btn {
+      min-height: 34px;
+      padding: 0 11px;
+      border: 0;
+      border-radius: 8px;
+      background: transparent;
+      color: var(--text-main);
+      font-family: inherit;
+      font-size: 13.4px;
+      font-weight: 500;
+      line-height: 1;
+      cursor: pointer;
+      white-space: nowrap;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      -webkit-tap-highlight-color: transparent;
+      transition: background 0.12s ease, color 0.12s ease;
+    }
+    .sab-btn:active,
+    .sab-btn.is-active {
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+    .sab-sep {
+      width: 1px;
+      height: 18px;
+      background: var(--border);
+      margin: 0 1px;
+      flex-shrink: 0;
+    }
+    .sab-caret {
+      font-size: 10px;
+      opacity: 0.65;
+    }
+    .sab-menu {
+      position: fixed;
+      z-index: 1585;
+      min-width: 210px;
+      max-width: min(270px, calc(100vw - 20px));
+      padding: 5px 0;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--bg-elevated, var(--bg-surface));
+      color: var(--text-main);
+      box-shadow: 0 12px 30px rgba(15, 18, 24, 0.18), 0 2px 6px rgba(15, 18, 24, 0.08);
+      font-family: var(--font-ui);
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    .sab-menu.hidden {
+      display: none !important;
+    }
+    .sab-menu-item {
+      width: 100%;
+      min-height: 39px;
+      padding: 8px 15px;
+      border: 0;
+      background: transparent;
+      color: var(--text-main);
+      font-family: inherit;
+      font-size: 13.8px;
+      font-weight: 400;
+      text-align: left;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .sab-menu-item:active {
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+  `;
+  document.head.appendChild(st);
+}
+
+export function hideSelectionActionBar() {
+  openSubmenu = '';
+  if (barEl) barEl.classList.add('hidden');
+  if (submenuEl) {
+    submenuEl.classList.add('hidden');
+    submenuEl.innerHTML = '';
+  }
+}
+
+function getSelectionRectAndInfo() {
+  const activeEl = document.activeElement;
+
+  // 1. Seleção dentro de <input> ou <textarea>
+  if (isEditableElement(activeEl) && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA')) {
+    if (activeEl.closest('#exegesis-overlay, [data-sab-skip="1"]')) return null;
+    const start = Number(activeEl.selectionStart) || 0;
+    const end = Number(activeEl.selectionEnd) || 0;
+    const text = end > start ? String(activeEl.value || '').slice(start, end) : '';
+    if (!text.trim()) return null;
+    const rect = activeEl.getBoundingClientRect();
+    if (!rect || (rect.width === 0 && rect.height === 0)) return null;
+    return {
+      text: text.trim(),
+      rawText: text,
+      rect,
+      editableEl: activeEl,
+      editableRange: { start, end }
+    };
+  }
+
+  // 2. Seleção em texto de leitura
+  const sel = window.getSelection ? window.getSelection() : null;
+  if (!sel || sel.isCollapsed || sel.rangeCount === 0) return null;
+
+  const text = String(sel.toString() || '').replace(/\s+/g, ' ').trim();
+  if (!text) return null;
+
+  const anchorNode = sel.anchorNode;
+  const anchorEl = anchorNode && anchorNode.nodeType === 1 ? anchorNode : anchorNode?.parentElement;
+  if (!anchorEl) return null;
+
+  if (anchorEl.closest('#exegesis-overlay, .sab-bar, .sab-menu, [data-sab-skip="1"]')) {
+    return null;
+  }
+
+  const range = sel.getRangeAt(0);
+  let rect = range.getBoundingClientRect();
+  if (!rect || (rect.width === 0 && rect.height === 0)) {
+    const rects = range.getClientRects();
+    if (rects && rects.length) rect = rects[0];
+  }
+  if (!rect || (rect.width === 0 && rect.height === 0)) return null;
+
+  return {
+    text,
+    rawText: String(sel.toString() || ''),
+    rect,
+    editableEl: null,
+    editableRange: null
+  };
+}
+
+function positionBarNearRect(rect) {
+  if (!barEl || !rect) return;
+  barEl.classList.remove('hidden');
+
+  const vw = window.innerWidth || 360;
+  const vh = window.innerHeight || 640;
+  const bw = barEl.offsetWidth || 240;
+  const bh = barEl.offsetHeight || 42;
+
+  const centerX = rect.left + rect.width / 2;
+  const left = Math.max(10, Math.min(vw - bw - 10, Math.round(centerX - bw / 2)));
+
+  let top = Math.round(rect.top - bh - 10);
+  if (top < 58) {
+    top = Math.min(vh - bh - 12, Math.round(rect.bottom + 12));
+  }
+
+  barEl.style.left = `${left}px`;
+  barEl.style.top = `${Math.max(54, top)}px`;
+}
+
+function positionSubmenuNearBar() {
+  if (!submenuEl || !barEl || submenuEl.classList.contains('hidden')) return;
+  const vw = window.innerWidth || 360;
+  const vh = window.innerHeight || 640;
+  const bRect = barEl.getBoundingClientRect();
+  const mw = submenuEl.offsetWidth || 220;
+  const mh = submenuEl.offsetHeight || 160;
+
+  let left = Math.round(bRect.left + (bRect.width - mw) / 2);
+  left = Math.max(10, Math.min(vw - mw - 10, left));
+
+  let top = Math.round(bRect.bottom + 6);
+  if (top + mh > vh - 12) {
+    top = Math.max(56, Math.round(bRect.top - mh - 6));
+  }
+
+  submenuEl.style.left = `${left}px`;
+  submenuEl.style.top = `${top}px`;
+}
+
+function renderBarButtons() {
+  if (!barEl) return;
+  const isEdit = Boolean(currentEditableEl);
+
+  if (isEdit) {
+    barEl.innerHTML = `
+      <button type="button" class="sab-btn" data-sab-act="cut">Recortar</button>
+      <span class="sab-sep" aria-hidden="true"></span>
+      <button type="button" class="sab-btn" data-sab-act="copy">Copiar</button>
+      <span class="sab-sep" aria-hidden="true"></span>
+      <button type="button" class="sab-btn" data-sab-act="paste">Colar</button>
+      <span class="sab-sep" aria-hidden="true"></span>
+      <button type="button" class="sab-btn${openSubmenu === 'search' ? ' is-active' : ''}" data-sab-act="toggle_search">
+        <span>Pesquisar</span><span class="sab-caret">▾</span>
+      </button>
+    `;
+    return;
+  }
+
+  barEl.innerHTML = `
+    <button type="button" class="sab-btn" data-sab-act="copy">Copiar</button>
+    <span class="sab-sep" aria-hidden="true"></span>
+    <button type="button" class="sab-btn${openSubmenu === 'search' ? ' is-active' : ''}" data-sab-act="toggle_search">
+      <span>Pesquisar</span><span class="sab-caret">▾</span>
+    </button>
+    <span class="sab-sep" aria-hidden="true"></span>
+    <button type="button" class="sab-btn${openSubmenu === 'send' ? ' is-active' : ''}" data-sab-act="toggle_send">
+      <span>Enviar</span><span class="sab-caret">▾</span>
+    </button>
+  `;
+}
+
+function renderSubmenu() {
+  if (!submenuEl) return;
+  if (!openSubmenu) {
+    submenuEl.classList.add('hidden');
+    submenuEl.innerHTML = '';
+    return;
+  }
+
+  if (openSubmenu === 'search') {
+    submenuEl.innerHTML = `
+      <button type="button" class="sab-menu-item" data-sab-sub="search_bible">Pesquisar na Bíblia</button>
+      <button type="button" class="sab-menu-item" data-sab-sub="search_dict">Buscar nos Dicionários</button>
+      <button type="button" class="sab-menu-item" data-sab-sub="search_cmt">Pesquisar nos Comentários</button>
+      <button type="button" class="sab-menu-item" data-sab-sub="search_unified">Pesquisa Unificada</button>
+    `;
+  } else if (openSubmenu === 'send') {
+    submenuEl.innerHTML = `
+      <button type="button" class="sab-menu-item" data-sab-sub="send_note">Enviar para Nota</button>
+      <button type="button" class="sab-menu-item" data-sab-sub="send_study">Enviar para Estudo</button>
+      <button type="button" class="sab-menu-item" data-sab-sub="send_ai">Enviar para a IA</button>
+    `;
+  }
+
+  submenuEl.classList.remove('hidden');
+  positionSubmenuNearBar();
+}
+
+function updateFromSelection() {
+  const info = getSelectionRectAndInfo();
+  if (!info) {
+    hideSelectionActionBar();
+    return;
+  }
+
+  currentSelectionText = info.text;
+  currentEditableEl = info.editableEl;
+  currentEditableRange = info.editableRange;
+  openSubmenu = '';
+
+  renderBarButtons();
+  renderSubmenu();
+  positionBarNearRect(info.rect);
+}
+
+function scheduleSelectionUpdate() {
+  if (debounceTimer) window.clearTimeout(debounceTimer);
+  debounceTimer = window.setTimeout(() => {
+    debounceTimer = null;
+    updateFromSelection();
+  }, 130);
+}
+
+function replaceEditableRange(el, range, replacement) {
+  if (!el || !range) return;
+  const val = String(el.value || '');
+  const nextVal = val.slice(0, range.start) + replacement + val.slice(range.end);
+  el.value = nextVal;
+  const caret = range.start + replacement.length;
+  try {
+    el.focus();
+    el.setSelectionRange(caret, caret);
+  } catch (err) { /* noop */ }
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+export function initSelectionActionBar(opts = {}) {
+  callbacks = { ...callbacks, ...opts };
+  ensureSelectionActionBarStyles();
+
+  if (initialized) return;
+  initialized = true;
+
+  barEl = document.createElement('div');
+  barEl.id = 'selection-action-bar';
+  barEl.className = 'sab-bar hidden';
+  barEl.setAttribute('role', 'toolbar');
+  barEl.setAttribute('aria-label', 'Ações do texto selecionado');
+  barEl.setAttribute('data-bref-skip', '1');
+  barEl.setAttribute('data-ai-no-translate', '1');
+
+  submenuEl = document.createElement('div');
+  submenuEl.id = 'selection-action-submenu';
+  submenuEl.className = 'sab-menu hidden';
+  submenuEl.setAttribute('role', 'menu');
+  submenuEl.setAttribute('data-bref-skip', '1');
+  submenuEl.setAttribute('data-ai-no-translate', '1');
+
+  document.body.appendChild(barEl);
+  document.body.appendChild(submenuEl);
+
+  // Evita que o toque nos botões desmarque o texto antes do clique disparar
+  const preventSelectionLoss = (ev) => {
+    ev.preventDefault();
+  };
+  barEl.addEventListener('mousedown', preventSelectionLoss);
+  barEl.addEventListener('touchstart', preventSelectionLoss, { passive: false });
+  submenuEl.addEventListener('mousedown', preventSelectionLoss);
+  submenuEl.addEventListener('touchstart', preventSelectionLoss, { passive: false });
+
+  barEl.addEventListener('click', async (ev) => {
+    const btn = ev.target.closest('[data-sab-act]');
+    if (!btn) return;
+    ev.stopPropagation();
+
+    const act = btn.getAttribute('data-sab-act');
+    const text = currentSelectionText;
+
+    if (act === 'copy') {
+      const ok = await copyToClipboard(text);
+      hideSelectionActionBar();
+      clearBrowserSelection();
+      callbacks.onToast(ok ? 'Texto copiado.' : 'Não foi possível copiar.');
+      return;
+    }
+
+    if (act === 'cut' && currentEditableEl && currentEditableRange) {
+      const ok = await copyToClipboard(text);
+      if (ok) {
+        replaceEditableRange(currentEditableEl, currentEditableRange, '');
+        callbacks.onToast('Texto recortado.');
+      } else {
+        callbacks.onToast('Não foi possível recortar.');
+      }
+      hideSelectionActionBar();
+      return;
+    }
+
+    if (act === 'paste' && currentEditableEl && currentEditableRange) {
+      const clip = await readFromClipboard();
+      if (typeof clip === 'string') {
+        replaceEditableRange(currentEditableEl, currentEditableRange, clip);
+      } else {
+        callbacks.onToast('Use a área de transferência do teclado para colar.');
+      }
+      hideSelectionActionBar();
+      return;
+    }
+
+    if (act === 'toggle_search') {
+      openSubmenu = openSubmenu === 'search' ? '' : 'search';
+      renderBarButtons();
+      renderSubmenu();
+      return;
+    }
+
+    if (act === 'toggle_send') {
+      openSubmenu = openSubmenu === 'send' ? '' : 'send';
+      renderBarButtons();
+      renderSubmenu();
+    }
+  });
+
+  submenuEl.addEventListener('click', (ev) => {
+    const item = ev.target.closest('[data-sab-sub]');
+    if (!item) return;
+    ev.stopPropagation();
+
+    const sub = item.getAttribute('data-sab-sub');
+    const text = currentSelectionText;
+    hideSelectionActionBar();
+    clearBrowserSelection();
+
+    if (!text) return;
+
+    if (sub === 'search_bible') callbacks.onSearchBible(text);
+    else if (sub === 'search_dict') callbacks.onSearchDictionary(text);
+    else if (sub === 'search_cmt') callbacks.onSearchCommentary(text);
+    else if (sub === 'search_unified') callbacks.onSearchUnified(text);
+    else if (sub === 'send_note') callbacks.onSendToNote(text);
+    else if (sub === 'send_study') callbacks.onSendToStudy(text);
+    else if (sub === 'send_ai') callbacks.onSendToAi(text);
+  });
+
+  document.addEventListener('selectionchange', scheduleSelectionUpdate);
+  document.addEventListener('mouseup', scheduleSelectionUpdate);
+  document.addEventListener('touchend', scheduleSelectionUpdate, { passive: true });
+
+  document.addEventListener('pointerdown', (ev) => {
+    if (!barEl || barEl.classList.contains('hidden')) return;
+    if (barEl.contains(ev.target) || (submenuEl && submenuEl.contains(ev.target))) return;
+    openSubmenu = '';
+    if (submenuEl) submenuEl.classList.add('hidden');
+  });
+
+  window.addEventListener('scroll', hideSelectionActionBar, true);
+  window.addEventListener('resize', hideSelectionActionBar);
+}
+
+// FIM selection-action-bar.js
