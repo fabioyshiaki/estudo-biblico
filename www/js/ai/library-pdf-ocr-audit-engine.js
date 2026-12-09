@@ -1,19 +1,14 @@
 /**
- * Motor de Auditoria Off-line de OCR, Orientação, Correção de Páginas Duplas em Lote
- * e Recuperação OCR via IA para os PDFs da Biblioteca (v6.3 — Auditoria 100% Nativa em 2º Plano).
+ * Motor de Auditoria Off-line de OCR, Texto Vertical (Orientação), Divisão de Páginas Duplas
+ * em funções independentes e Recuperação OCR via IA para PDFs da Biblioteca (v6.4).
  * - Nunca altera arquivos .pdf originais do usuário.
  * - Suporta acervos acima de 8.000 PDFs (até 200.000 itens).
  * - No APK Android, a Auditoria Off-line (`startOfflinePdfAuditScan`) roda em thread Java nativa
- *   dentro do `AiBackgroundService`, continuando sem pausar ao sair do app ou desligar a tela,
- *   com ressincronização automática ao voltar ao aplicativo.
- * - Na migração v6.2+, reanalisa automaticamente todos os PDFs já verificados antes da
- *   detecção de orientação (`rotationChecked === false`), priorizando-os no início da fila.
- * - Corrige orientação (90°/180°/270°) + separa páginas duplas ("livro aberto") em 1 passo
- *   salvando o novo PDF vertical na Biblioteca e auditando o novo arquivo automaticamente.
- * - Pula livros com orientação incorreta ou páginas duplas no lote de OCR para evitar
- *   desperdício de tempo e baixa precisão antes da correção.
- * - Encaminha automaticamente para `needs_ai` ("Enviar p/ IA") qualquer PDF com >= 1 página
- *   com tinta visual ilegível no OCR off-line ou que apresente erro de leitura.
+ *   dentro do `AiBackgroundService`, continuando sem pausar ao sair do app ou desligar a tela.
+ * - Separa completamente os lotes de:
+ *   1. `startFixVerticalTextBatch` — Corrige somente PDFs com texto na vertical/rotacionado.
+ *   2. `startSplitDoublePagesBatch` — Divide somente PDFs com páginas duplas ("livro aberto").
+ * - Mantém `startFixOrientationAndSpreadsBatch` para retrocompatibilidade.
  */
 
 import { appLogger } from '../core/logger.js';
@@ -77,7 +72,7 @@ const MAX_FETCH_BATCHES = 1000; // Cobre até 200.000 PDFs no catálogo
 const jobState = {
   running: false,
   paused: false,
-  mode: '',          // '' | 'audit' | 'ocr_batch' | 'layout_fix_batch' | 'ai_ocr'
+  mode: '',          // '' | 'audit' | 'ocr_batch' | 'vertical_fix_batch' | 'split_spreads_batch' | 'layout_fix_batch' | 'ai_ocr'
   done: 0,
   target: 0,
   ok: 0,
@@ -181,7 +176,7 @@ function ensureNativeAuditBgTaskAttached(title, total) {
 
   nativeAuditActive = true;
   const bgTask = startBackgroundTask({
-    title: String(title || 'Auditoria Off-line (OCR & Orientação)'),
+    title: String(title || 'Auditoria Off-line (OCR, Vertical & Duplas)'),
     kind: NATIVE_AUDIT_BG_KIND,
     instance: 'free',
     total: Math.max(0, Number(total) || 0),
@@ -447,17 +442,17 @@ export async function loadPdfBooksWithAudit({
 
   const counts = {
     totalPdfs: books.length,
-    ready: 0,                // digital + ocr_cached
+    ready: 0,
     digital: 0,
     ocrCached: 0,
     needsOcr: 0,
     needsAi: 0,
-    unchecked: 0,            // nunca auditados
-    pendingRotationCheck: 0, // já auditados antes da v6.2 (aguardando checagem de orientação)
-    pendingAuditTotal: 0,    // unchecked + pendingRotationCheck
+    unchecked: 0,
+    pendingRotationCheck: 0,
+    pendingAuditTotal: 0,
     hasSpread: 0,
     needsRotation: 0,
-    needsLayoutFix: 0        // needsRotation || hasSpread
+    needsLayoutFix: 0
   };
 
   const merged = books.map((book) => {
@@ -539,7 +534,7 @@ function extractBase64FromDataUrl(dataUrl) {
 }
 
 // ============================================================================
-// 1. VARREDURA OFF-LINE DE AUDITORIA + ORIENTAÇÃO (NATIVA EM 2º PLANO • 0 TOKENS IA)
+// 1. VARREDURA OFF-LINE DE AUDITORIA (OCR + TEXTO VERTICAL + PÁGINAS DUPLAS)
 // ============================================================================
 
 export async function startOfflinePdfAuditScan({
@@ -571,13 +566,13 @@ export async function startOfflinePdfAuditScan({
   }
 
   if (!queue.length) {
-    eventBus.emit(EVENTS.TOAST, 'Todos os PDFs deste filtro já foram verificados quanto a OCR, orientação e páginas duplas.');
+    eventBus.emit(EVENTS.TOAST, 'Todos os PDFs deste filtro já foram verificados. Use "Reverificar todos" se quiser reanalisar.');
     return false;
   }
 
-  const taskTitle = onlyRecheckOld
-    ? 'Reverificar Orientação (PDFs)'
-    : 'Auditoria Off-line (OCR & Orientação)';
+  const taskTitle = forceRefresh
+    ? 'Reverificar PDFs (Texto Vertical & Duplas)'
+    : (onlyRecheckOld ? 'Reverificar Texto Vertical (PDFs)' : 'Auditoria Off-line (OCR, Vertical & Duplas)');
 
   if (isNativePdfAuditAvailable()) {
     const nativeItems = queue.map((book, idx) => ({
@@ -610,8 +605,8 @@ export async function startOfflinePdfAuditScan({
         jobState.needsAiCount = 0;
         jobState.errors = 0;
         jobState.currentTitle = '';
-        jobState.statusMsg = onlyRecheckOld
-          ? 'Reverificando orientação e duplas nativamente em 2º plano (0 tokens IA)...'
+        jobState.statusMsg = forceRefresh
+          ? 'Reverificando texto vertical, páginas duplas e OCR em 2º plano (0 tokens IA)...'
           : 'Iniciando auditoria off-line nativa em 2º plano (continua com tela desligada)...';
         jobState.activeInstance = 'free';
         jobState.sessionTokens = 0;
@@ -627,7 +622,7 @@ export async function startOfflinePdfAuditScan({
     }
   }
 
-  // Fallback JS (para builds antigos sem startNativePdfAudit)
+  // Fallback JS
   jobState.running = true;
   jobState.paused = false;
   jobState.mode = 'audit';
@@ -638,9 +633,9 @@ export async function startOfflinePdfAuditScan({
   jobState.needsAiCount = 0;
   jobState.errors = 0;
   jobState.currentTitle = '';
-  jobState.statusMsg = onlyRecheckOld
-    ? 'Reverificando orientação e duplas nos PDFs já analisados (0 tokens IA)...'
-    : 'Iniciando auditoria off-line de OCR, orientação e páginas duplas (0 tokens IA)...';
+  jobState.statusMsg = forceRefresh
+    ? 'Reverificando texto vertical, páginas duplas e OCR (0 tokens IA)...'
+    : 'Iniciando auditoria off-line de OCR, texto vertical e páginas duplas (0 tokens IA)...';
   jobState.activeInstance = 'free';
   jobState.sessionTokens = 0;
   jobState.recentLogs = [];
@@ -650,7 +645,7 @@ export async function startOfflinePdfAuditScan({
     kind: 'pdf_ocr_audit',
     instance: 'free',
     total: queue.length,
-    detail: 'Verificando texto/OCR, orientação de página e páginas duplas (0 tokens IA)...',
+    detail: 'Verificando texto/OCR, texto na vertical e páginas duplas (0 tokens IA)...',
     canPause: true,
     onPause: () => {
       jobState.paused = true;
@@ -676,7 +671,8 @@ export async function startOfflinePdfAuditScan({
   notifyJobListeners();
 
   (async () => {
-    let foundLayoutFix = 0;
+    let foundVertical = 0;
+    let foundSpreads = 0;
     try {
       for (let i = 0; i < queue.length; i++) {
         await bgTask.waitIfPaused();
@@ -687,7 +683,7 @@ export async function startOfflinePdfAuditScan({
         const shouldForce = forceFlag || !book.rotationChecked;
 
         jobState.currentTitle = title;
-        jobState.statusMsg = `Verificando ${i + 1}/${queue.length} (OCR + orientação • 0 tokens)...`;
+        jobState.statusMsg = `Verificando ${i + 1}/${queue.length} (OCR + vertical + duplas • 0 tokens)...`;
         bgTask.update({
           done: i,
           total: queue.length,
@@ -703,7 +699,8 @@ export async function startOfflinePdfAuditScan({
           const hasSpread = Boolean(res && res.hasSpreadPages);
           jobState.ok++;
           if (st === 'needs_ai') jobState.needsAiCount++;
-          if (needsRot || hasSpread) foundLayoutFix++;
+          if (needsRot) foundVertical++;
+          if (hasSpread) foundSpreads++;
 
           recordLiveAuditUpdate(book.path, {
             ocrStatus: st,
@@ -724,7 +721,7 @@ export async function startOfflinePdfAuditScan({
             needs_ai: 'Enviar p/ IA'
           };
           const tags = [labelMap[st] || st];
-          if (needsRot) tags.push(`Girado (~${res.rotatedPagesCount || 1} pág.)`);
+          if (needsRot) tags.push(`Vertical (~${res.rotatedPagesCount || 1} pág.)`);
           if (hasSpread) tags.push(`${res.spreadPagesCount} pág. dupla(s)`);
           pushJobLog({
             ok: st !== 'needs_ai',
@@ -763,13 +760,13 @@ export async function startOfflinePdfAuditScan({
         bgTask.update({
           done: jobState.done,
           total: queue.length,
-          detail: `${jobState.ok} verificado(s) • ${foundLayoutFix} orient./duplas • ${jobState.needsAiCount} p/ IA`
+          detail: `${jobState.ok} analisado(s) • ${foundVertical} vertical • ${foundSpreads} duplas • ${jobState.needsAiCount} p/ IA`
         });
         notifyJobListeners();
       }
 
       if (!bgTask.isStopped()) {
-        const msg = `Auditoria off-line concluída: ${jobState.ok} PDF(s) analisados, ${foundLayoutFix} p/ corrigir orient./duplas, ${jobState.needsAiCount} p/ IA (0 tokens).`;
+        const msg = `Auditoria off-line concluída: ${jobState.ok} PDF(s), ${foundVertical} texto vertical, ${foundSpreads} páginas duplas, ${jobState.needsAiCount} p/ IA.`;
         jobState.running = false;
         jobState.paused = false;
         jobState.currentTitle = '';
@@ -836,7 +833,7 @@ export async function startOfflineOcrBatch({
     if (!eligible.length && allNeedsOcr.length > 0 && skipLayout) {
       eventBus.emit(
         EVENTS.TOAST,
-        `Os ${allNeedsOcr.length} PDF(s) pendentes neste filtro têm orientação incorreta ou páginas duplas. Corrija-os primeiro ou desmarque "Pular orient./duplas".`
+        `Os ${allNeedsOcr.length} PDF(s) pendentes neste filtro têm texto vertical ou páginas duplas. Corrija-os primeiro ou desmarque a opção de pular.`
       );
       return false;
     }
@@ -1057,7 +1054,7 @@ export async function startOfflineOcrBatch({
 }
 
 // ============================================================================
-// 3. CORRIGIR ORIENTAÇÃO + SEPARAR PÁGINAS DUPLAS EM LOTE (0 TOKENS — ORIGINAIS INTACTOS)
+// 3. FUNÇÕES INDEPENDENTES EM LOTE: TEXTO VERTICAL × PÁGINAS DUPLAS (ORIGINAIS INTACTOS)
 // ============================================================================
 
 export async function startFixOrientationAndSpreadsBatch({
@@ -1069,28 +1066,55 @@ export async function startFixOrientationAndSpreadsBatch({
   fixOrientation = true,
   splitDoublePages = true
 } = {}) {
+  const doOrient = Boolean(fixOrientation);
+  const doSplit = Boolean(splitDoublePages);
+  if (!doOrient && !doSplit) return false;
   if (jobState.running) return false;
+
   if (!isPdfGeometryAvailable()) {
-    eventBus.emit(EVENTS.TOAST, 'O corretor de orientação e páginas duplas está disponível apenas no APK Android instalado.');
+    eventBus.emit(EVENTS.TOAST, 'Esta ferramenta de PDF está disponível apenas no APK Android instalado.');
     return false;
   }
+
+  const onlyVertical = doOrient && !doSplit;
+  const onlySpreads = !doOrient && doSplit;
 
   let queue = Array.isArray(books) && books.length ? books.slice() : [];
   if (!queue.length) {
     const loaded = await loadPdfBooksWithAudit({ personalFilter, searchQuery });
-    queue = loaded.items
-      .filter((b) => Boolean(b.needsRotation || b.hasSpreadPages))
-      .slice(0, Math.max(1, Math.min(50, Number(limit) || 10)));
+    const filtered = onlyVertical
+      ? loaded.items.filter((b) => Boolean(b.needsRotation))
+      : (onlySpreads
+          ? loaded.items.filter((b) => Boolean(b.hasSpreadPages))
+          : loaded.items.filter((b) => Boolean(b.needsRotation || b.hasSpreadPages)));
+    queue = filtered.slice(0, Math.max(1, Math.min(50, Number(limit) || 10)));
   }
 
   if (!queue.length) {
-    eventBus.emit(EVENTS.TOAST, 'Nenhum PDF com orientação incorreta ou páginas duplas pendente neste filtro.');
+    const emptyMsg = onlyVertical
+      ? 'Nenhum PDF com texto na vertical pendente neste filtro.'
+      : (onlySpreads
+          ? 'Nenhum PDF com páginas duplas pendente neste filtro.'
+          : 'Nenhum PDF com texto vertical ou páginas duplas pendente neste filtro.');
+    eventBus.emit(EVENTS.TOAST, emptyMsg);
     return false;
   }
 
+  const modeId = onlyVertical
+    ? 'vertical_fix_batch'
+    : (onlySpreads ? 'split_spreads_batch' : 'layout_fix_batch');
+  const taskTitle = onlyVertical
+    ? 'Corrigir Texto Vertical (PDFs)'
+    : (onlySpreads ? 'Dividir Páginas Duplas (PDFs)' : 'Corrigir Orientação & Duplas (PDFs)');
+  const taskDetail = onlyVertical
+    ? 'Girando páginas com texto na vertical/invertido para leitura em pé (originais intactos)...'
+    : (onlySpreads
+        ? 'Detectando calha central e separando folhas duplas em páginas simples (originais intactos)...'
+        : 'Colocando páginas em pé e dividindo folhas duplas...');
+
   jobState.running = true;
   jobState.paused = false;
-  jobState.mode = 'layout_fix_batch';
+  jobState.mode = modeId;
   jobState.done = 0;
   jobState.target = queue.length;
   jobState.ok = 0;
@@ -1098,32 +1122,32 @@ export async function startFixOrientationAndSpreadsBatch({
   jobState.needsAiCount = 0;
   jobState.errors = 0;
   jobState.currentTitle = '';
-  jobState.statusMsg = 'Preparando correção de orientação e páginas duplas (originais preservados)...';
+  jobState.statusMsg = taskDetail;
   jobState.activeInstance = 'free';
   jobState.sessionTokens = 0;
   jobState.recentLogs = [];
 
   const bgTask = startBackgroundTask({
-    title: 'Corrigir Orientação & Duplas (PDFs)',
-    kind: 'pdf_layout_fix_batch',
+    title: taskTitle,
+    kind: modeId,
     instance: 'free',
     total: queue.length,
-    detail: 'Colocando páginas em pé e dividindo folhas duplas na ordem correta...',
+    detail: taskDetail,
     canPause: true,
     onPause: () => {
       jobState.paused = true;
-      jobState.statusMsg = 'Correção de orientação/duplas pausada.';
+      jobState.statusMsg = `${taskTitle} pausado.`;
       notifyJobListeners();
     },
     onResume: () => {
       jobState.paused = false;
-      jobState.statusMsg = 'Retomando correção de orientação/duplas...';
+      jobState.statusMsg = `Retomando ${taskTitle}...`;
       notifyJobListeners();
     },
     onStop: () => {
       jobState.running = false;
       jobState.paused = false;
-      jobState.statusMsg = `Correção parada em ${jobState.done}/${jobState.target} (${jobState.ok} novo(s) PDF(s)).`;
+      jobState.statusMsg = `Parado em ${jobState.done}/${jobState.target} (${jobState.ok} novo(s) PDF(s)).`;
       jobState.currentTitle = '';
       activeBgTask = null;
       notifyJobListeners();
@@ -1142,7 +1166,11 @@ export async function startFixOrientationAndSpreadsBatch({
         const book = queue[i];
         const title = book.title || book.fileName || `PDF ${i + 1}`;
         jobState.currentTitle = title;
-        jobState.statusMsg = `Corrigindo orientação/duplas ${i + 1}/${queue.length}...`;
+        jobState.statusMsg = onlyVertical
+          ? `Corrigindo texto vertical ${i + 1}/${queue.length}...`
+          : (onlySpreads
+              ? `Dividindo páginas duplas ${i + 1}/${queue.length}...`
+              : `Corrigindo ${i + 1}/${queue.length}...`);
         bgTask.update({
           done: i,
           total: queue.length,
@@ -1153,8 +1181,8 @@ export async function startFixOrientationAndSpreadsBatch({
 
         try {
           const res = await fixPdfOrientationAndSpreads(book.path, {
-            fixOrientation: fixOrientation !== false,
-            splitDoublePages: splitDoublePages !== false,
+            fixOrientation: doOrient,
+            splitDoublePages: doSplit,
             rightToLeft: Boolean(rightToLeft),
             registerInCatalog: true,
             categoryPath: book.categoryPath || ''
@@ -1170,13 +1198,19 @@ export async function startFixOrientationAndSpreadsBatch({
 
             const rotCnt = Number(res.rotatedPages) || 0;
             const splitCnt = Number(res.splitSourcePages) || 0;
-            const note = `PDF corrigido salvo em: ${res.fileName} (${res.outputPages} págs. • ${rotCnt} girada(s) • ${splitCnt} dupla(s)).`;
+            const detailSummary = onlyVertical
+              ? `${rotCnt} página(s) girada(s) em pé`
+              : (onlySpreads
+                  ? `${res.originalPages} → ${res.outputPages} págs. (${splitCnt} dupla(s) separada(s))`
+                  : `${res.originalPages} → ${res.outputPages} págs. • ${rotCnt} girada(s) • ${splitCnt} dupla(s)`);
+            const note = `Novo PDF salvo em: ${res.fileName} (${detailSummary}).`;
+
             recordLiveAuditUpdate(book.path, {
               ocrStatus: book.ocrStatus || 'unchecked',
-              hasSpreadPages: false,
-              spreadPagesCount: 0,
-              needsRotation: false,
-              rotatedPagesCount: 0,
+              hasSpreadPages: doSplit ? false : Boolean(book.hasSpreadPages),
+              spreadPagesCount: doSplit ? 0 : (Number(book.spreadPagesCount) || 0),
+              needsRotation: doOrient ? false : Boolean(book.needsRotation),
+              rotatedPagesCount: doOrient ? 0 : (Number(book.rotatedPagesCount) || 0),
               rotationChecked: true,
               failedPages: Number(book.failedPages) || 0,
               pageCount: Number(res.originalPages) || book.auditPageCount || 0,
@@ -1185,20 +1219,20 @@ export async function startFixOrientationAndSpreadsBatch({
             pushJobLog({
               ok: true,
               title,
-              detail: `Salvo (${res.originalPages} → ${res.outputPages} págs. • ${rotCnt} girada(s) • ${splitCnt} dupla(s))`
+              detail: `Salvo (${detailSummary})`
             });
           } else {
             jobState.skipped++;
             recordLiveAuditUpdate(book.path, {
               ocrStatus: book.ocrStatus || 'unchecked',
-              hasSpreadPages: false,
-              spreadPagesCount: 0,
-              needsRotation: false,
-              rotatedPagesCount: 0,
+              hasSpreadPages: doSplit ? false : Boolean(book.hasSpreadPages),
+              spreadPagesCount: doSplit ? 0 : (Number(book.spreadPagesCount) || 0),
+              needsRotation: doOrient ? false : Boolean(book.needsRotation),
+              rotatedPagesCount: doOrient ? 0 : (Number(book.rotatedPagesCount) || 0),
               rotationChecked: true,
               failedPages: Number(book.failedPages) || 0,
               pageCount: book.auditPageCount || 0,
-              note: (res && res.message) || 'Orientação e páginas já estão corretas.'
+              note: (res && res.message) || 'Nenhum ajuste necessário.'
             });
             pushJobLog({
               ok: true,
@@ -1209,7 +1243,7 @@ export async function startFixOrientationAndSpreadsBatch({
         } catch (err) {
           if (err && err.code === 'ABORTED') throw err;
           jobState.errors++;
-          const msg = (err && err.message) || 'Falha ao corrigir orientação/páginas duplas.';
+          const msg = (err && err.message) || 'Falha ao processar PDF.';
           appLogger.warn('PDF_LAYOUT_FIX_BATCH', `${title}: ${msg}`);
           pushJobLog({
             ok: false,
@@ -1228,7 +1262,11 @@ export async function startFixOrientationAndSpreadsBatch({
       }
 
       if (!bgTask.isStopped()) {
-        const msg = `Orientação e duplas concluídas: ${jobState.ok} novo(s) PDF(s) salvos na Biblioteca, ${jobState.skipped} já corretos, ${jobState.errors} erro(s).`;
+        const msg = onlyVertical
+          ? `Texto vertical corrigido: ${jobState.ok} novo(s) PDF(s) salvo(s), ${jobState.skipped} já corretos, ${jobState.errors} erro(s).`
+          : (onlySpreads
+              ? `Páginas duplas separadas: ${jobState.ok} novo(s) PDF(s) salvo(s), ${jobState.skipped} já simples, ${jobState.errors} erro(s).`
+              : `Concluído: ${jobState.ok} novo(s) PDF(s) salvo(s), ${jobState.skipped} já corretos, ${jobState.errors} erro(s).`);
         jobState.running = false;
         jobState.paused = false;
         jobState.currentTitle = '';
@@ -1243,12 +1281,12 @@ export async function startFixOrientationAndSpreadsBatch({
         jobState.running = false;
         jobState.paused = false;
         jobState.currentTitle = '';
-        jobState.statusMsg = `Correção parada em ${jobState.done}/${jobState.target}.`;
+        jobState.statusMsg = `Parado em ${jobState.done}/${jobState.target}.`;
         activeBgTask = null;
         notifyJobListeners();
         return;
       }
-      const msg = (err && err.message) || 'Erro ao corrigir orientação/páginas duplas em lote.';
+      const msg = (err && err.message) || 'Erro ao processar PDFs em lote.';
       jobState.running = false;
       jobState.paused = false;
       jobState.currentTitle = '';
@@ -1263,10 +1301,24 @@ export async function startFixOrientationAndSpreadsBatch({
   return true;
 }
 
-export async function startSplitDoublePagesBatch(options = {}) {
+/**
+ * Função dedicada e independente: corrige SOMENTE PDFs com texto na vertical / invertido.
+ */
+export async function startFixVerticalTextBatch(options = {}) {
   return startFixOrientationAndSpreadsBatch({
     ...options,
     fixOrientation: true,
+    splitDoublePages: false
+  });
+}
+
+/**
+ * Função dedicada e independente: divide SOMENTE PDFs com páginas duplas ("livro aberto").
+ */
+export async function startSplitDoublePagesBatch(options = {}) {
+  return startFixOrientationAndSpreadsBatch({
+    ...options,
+    fixOrientation: false,
     splitDoublePages: true
   });
 }
