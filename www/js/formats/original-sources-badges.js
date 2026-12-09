@@ -4,12 +4,12 @@
  *
  * Arquitetura:
  * - Exibe NO MÁXIMO 1 etiqueta limpa por projeto/autor instalado que possua dados no versículo
- *   (ex.: `Clear-Bible`, `Septuaginta`, `STEPBible`, `Peshitta`, `BibCrit`, `BHSA`, `OpenText`).
+ *   (ex.: `Clear-Bible`, `Septuaginta`, `STEPBible`, `Peshitta`, `BibCrit`, `BHSA`, `OpenText`, `Sacrifícios`).
  * - Padrão visual unificado: fundo colorido sólido, letra branca e sem borda.
  * - Ao tocar na etiqueta de uma fonte, abre um menu listando apenas os recursos realmente
  *   disponíveis daquela fonte naquele versículo, entrando direto na aba/sub-aba/seção escolhida.
  * - Suporta registro modular de provedores de resumo por capítulo (`registerExternalSourceSummaryProvider`)
- *   para acoplar os próximos bancos dos Blocos 26–30 sem alterar o Leitor nem a Mesa Exegética.
+ *   para acoplar novos bancos sem alterar o Leitor nem a Mesa Exegética.
  */
 
 import { formatReference } from '../core/canon.js';
@@ -37,7 +37,8 @@ const PILL_LABELS_BY_PROJECT_ID = Object.freeze({
   openscriptures_hebrew_lexicon: 'BDB Raízes',
   chjensen_semantic_roles: 'Papéis Cognitivos',
   centerblc_n1904: 'Nestle 1904',
-  nuberea_unified_grammar: 'Gramática Unificada'
+  nuberea_unified_grammar: 'Gramática Unificada',
+  biblical_sacrifices: 'Sacrifícios'
 });
 
 const customSummaryProviders = new Map();
@@ -52,7 +53,7 @@ function escapeHtml(str) {
 }
 
 /**
- * Permite que futuros bancos dos Blocos 22–30 registrem seu próprio resumo por capítulo
+ * Permite que bancos externos registrem seu próprio resumo por capítulo
  * para listar seus recursos exatos dentro da etiqueta no versículo.
  */
 export function registerExternalSourceSummaryProvider(projectId, providerFn) {
