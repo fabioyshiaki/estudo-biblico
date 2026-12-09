@@ -44,7 +44,8 @@ public final class AppWorkspaceStorage {
         addFolder("openTextDbDir", "Bancos/OpenText", "Bancos → OpenText.org (SFL NT)");
         addFolder("openScripturesDbDir", "Bancos/OpenScriptures", "Bancos → Open Scriptures (BDB Raízes)");
         addFolder("chJensenDbDir", "Bancos/CHJensen", "Bancos → C. H. Jensen (Papéis Semânticos)");
-        addFolder("nuBereaDbDir", "Bancos/NuBerea", "Bancos → NuBerea (Datasets Tabulares)");
+        addFolder("nuBereaDbDir", "Bancos/NuBerea", "Bancos → NuBerea (Gramática Unificada)");
+        addFolder("sacrificesDbDir", "Bancos/Sacrificios", "Bancos → Sistema Sacrificial Bíblico");
         addFolder("peopleDbDir", "Bancos/Pessoas", "Bancos → Pessoas / Genealogia");
         addFolder("indicesDbDir", "Bancos/Indices", "Bancos → Índices Auxiliares");
 
@@ -111,7 +112,8 @@ public final class AppWorkspaceStorage {
                 || "openTextDbDir".equals(key)
                 || "openScripturesDbDir".equals(key)
                 || "chJensenDbDir".equals(key)
-                || "nuBereaDbDir".equals(key);
+                || "nuBereaDbDir".equals(key)
+                || "sacrificesDbDir".equals(key);
     }
 
     /**
@@ -146,6 +148,9 @@ public final class AppWorkspaceStorage {
         }
         if (pid.startsWith("nuberea") || combined.contains("nuberea")) {
             return "nuBereaDbDir";
+        }
+        if (pid.startsWith("biblical_sacrifices") || pid.contains("sacrific") || combined.contains("sacrific")) {
+            return "sacrificesDbDir";
         }
         return "databases";
     }
@@ -193,6 +198,7 @@ public final class AppWorkspaceStorage {
                 "openScripturesDbDir",
                 "chJensenDbDir",
                 "nuBereaDbDir",
+                "sacrificesDbDir",
                 "peopleDbDir",
                 "indicesDbDir",
                 "backups",
@@ -631,9 +637,9 @@ public final class AppWorkspaceStorage {
                 + "para que voce possa acessar, organizar e fazer backup dos seus arquivos facilmente.\n\n"
                 + "CAIXA DE ENTRADA AUTOMATICA:\n"
                 + "- Download/                    : solte aqui bancos SQLite compilados (macula_bible.db,\n"
-                + "                                 centerblc_lxx.db, stepbible_data.db, etc.), modulos,\n"
-                + "                                 PDFs, EPUBs, mapas ou backups. O aplicativo move cada\n"
-                + "                                 item automaticamente para a pasta correta por autor.\n\n"
+                + "                                 centerblc_lxx.db, stepbible_data.db, biblical_sacrifices.db,\n"
+                + "                                 etc.), modulos, PDFs, EPUBs, mapas ou backups. O aplicativo\n"
+                + "                                 move cada item automaticamente para a pasta correta por autor.\n\n"
                 + "PASTAS DE DESTINO:\n"
                 + "- Backups/                     : backups de notas, marcacoes e configuracoes.\n"
                 + "- Bancos/MACULA/               : base Clear-Bible (macula_bible.db).\n"
@@ -644,7 +650,8 @@ public final class AppWorkspaceStorage {
                 + "- Bancos/OpenText/             : base OpenText.org (opentext_nt.db).\n"
                 + "- Bancos/OpenScriptures/       : base Open Scriptures (hebrew_lexicon.db).\n"
                 + "- Bancos/CHJensen/             : base C. H. Jensen (semantic_roles_bh.db).\n"
-                + "- Bancos/NuBerea/              : bases NuBerea (nuberea_lxx.db, nuberea_unified_grammar.db).\n"
+                + "- Bancos/NuBerea/              : base NuBerea (nuberea_unified_grammar.db).\n"
+                + "- Bancos/Sacrificios/          : base Sistema Sacrificial Biblico (biblical_sacrifices.db).\n"
                 + "- Bancos/Pessoas/              : banco de genealogia/pessoas (peopleData.mybible).\n"
                 + "- Bancos/Indices/              : bancos auxiliares e indices locais.\n"
                 + "- Modulos/Biblias/             : modulos biblicos (.bbl.mybible, .ont, .nt, .ot, .bblx).\n"
