@@ -1,0 +1,176 @@
+name: Auditar Fontes Abertas — Sistema Sacrificial Bíblico
+
+on:
+  workflow_dispatch: {}
+
+jobs:
+  audit-sacrifices-sources:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout do repositório do app
+        uses: actions/checkout@v4
+
+      - name: Configurar Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Clonar repositórios leves (BibleData e OpenChristianData)
+        run: |
+          mkdir -p /tmp/sac_audit dist_db
+          git clone --depth 1 https://github.com/bradystephenson/bible-data.git /tmp/sac_audit/bible_data || echo "AVISO: falha clone bible-data"
+          git clone --depth 1 https://github.com/OpenChristianData/open-christian-data.git /tmp/sac_audit/open_christian_data || echo "AVISO: falha clone open-christian-data"
+
+      - name: Auditar BibleData, OpenChristianData, OpenBible TSK e Sefaria (Mishná Sacrifícios)
+        run: |
+          python - << 'EOF'
+          import csv
+          import io
+          import json
+          import urllib.request
+          import zipfile
+          from pathlib import Path
+
+          out_path = Path("dist_db/sacrifices_sources_audit.txt")
+          lines = []
+          def log(s="", echo=False):
+              txt = str(s)
+              lines.append(txt)
+              if echo:
+                  print(txt)
+
+          def http_get(url: str, timeout: int = 30) -> bytes:
+              req = urllib.request.Request(
+                  url,
+                  headers={"User-Agent": "EstudoBiblico-SacrificesAudit/1.0"}
+              )
+              with urllib.request.urlopen(req, timeout=timeout) as resp:
+                  return resp.read()
+
+          # 1. Auditar bradystephenson/bible-data
+          bd_dir = Path("/tmp/sac_audit/bible_data")
+          log("=== 1. BRADYS / BIBLE-DATA ===", echo=True)
+          if bd_dir.exists():
+              files = sorted(p for p in bd_dir.rglob("*") if p.is_file() and ".git" not in p.parts)
+              log(f"Total arquivos: {len(files)}", echo=True)
+              for p in files[:100]:
+                  log(f"- {p.relative_to(bd_dir)} ({p.stat().st_size} bytes)")
+              for doc in ("README.md", "LICENSE", "LICENSE.md"):
+                  dp = bd_dir / doc
+                  if dp.exists():
+                      log(f"\n--- {doc} ---\n{dp.read_text(encoding='utf-8', errors='ignore')[:2500]}")
+              for p in files:
+                  if p.suffix.lower() in (".csv", ".tsv"):
+                      rel = str(p.relative_to(bd_dir))
+                      try:
+                          with p.open("r", encoding="utf-8-sig", errors="ignore", newline="") as fh:
+                              delim = "\t" if p.suffix.lower() == ".tsv" else ","
+                              rd = csv.reader(fh, delimiter=delim)
+                              hdr = next(rd, [])
+                              rows = []
+                              cnt = 0
+                              for r in rd:
+                                  cnt += 1
+                                  if len(rows) < 2:
+                                      rows.append([c[:80] for c in r[:15]])
+                          log(f"\nCSV {rel} ({cnt} linhas) | Colunas: {hdr[:20]}")
+                          for i, r in enumerate(rows, 1):
+                              log(f"  Amostra {i}: {r}")
+                      except Exception as exc:
+                          log(f"  ERRO CSV {rel}: {exc}")
+          else:
+              log("Pasta não encontrada.", echo=True)
+
+          # 2. Auditar OpenChristianData
+          ocd_dir = Path("/tmp/sac_audit/open_christian_data")
+          log("\n=== 2. OPEN-CHRISTIAN-DATA ===", echo=True)
+          if ocd_dir.exists():
+              files = sorted(p for p in ocd_dir.rglob("*") if p.is_file() and ".git" not in p.parts)
+              log(f"Total arquivos: {len(files)}", echo=True)
+              for p in files[:150]:
+                  log(f"- {p.relative_to(ocd_dir)} ({p.stat().st_size} bytes)")
+              for doc in ("README.md", "LICENSE", "LICENSE.md"):
+                  dp = ocd_dir / doc
+                  if dp.exists():
+                      log(f"\n--- {doc} ---\n{dp.read_text(encoding='utf-8', errors='ignore')[:3000]}")
+              # Procurar arquivos com nave / torrey / topic / sacrifice
+              hits = [p for p in files if any(k in str(p).lower() for k in ("nave", "torrey", "topic", "sacrif"))]
+              log(f"\nArquivos temáticos encontrados ({len(hits)}):", echo=True)
+              for p in hits[:20]:
+                  rel = str(p.relative_to(ocd_dir))
+                  log(f"  * {rel} ({p.stat().st_size} bytes)")
+                  if p.suffix.lower() in (".json", ".csv", ".tsv", ".txt", ".md") and p.stat().st_size < 15_000_000:
+                      head = p.read_text(encoding="utf-8-sig", errors="ignore")[:700]
+                      log(f"    Início: {repr(head[:500])}")
+          else:
+              log("Pasta não encontrada.", echo=True)
+
+          # 3. Auditar OpenBible.info Cross-References (ZIP oficial)
+          log("\n=== 3. OPENBIBLE.INFO CROSS-REFERENCES ===", echo=True)
+          for url in (
+              "https://a.openbible.info/data/cross-references.zip",
+              "https://www.openbible.info/labs/cross-references/",
+          ):
+              try:
+                  raw = http_get(url, timeout=30)
+                  log(f"URL OK: {url} ({len(raw)} bytes)", echo=True)
+                  if url.endswith(".zip"):
+                      with zipfile.ZipFile(io.BytesIO(raw)) as zf:
+                          log(f"Entradas ZIP: {[(i.filename, i.file_size) for i in zf.infolist()]}")
+                          first_name = zf.namelist()[0]
+                          with zf.open(first_name) as fh:
+                              sample_lines = [fh.readline().decode("utf-8", errors="ignore").strip() for _ in range(10)]
+                          log(f"Primeiras linhas de {first_name}: {sample_lines}")
+                      break
+              except Exception as exc:
+                  log(f"FALHA {url}: {exc}", echo=True)
+
+          # 4. Auditar Sefaria-Export via GitHub API (somente Mishná Kodashim/Moed + links, sem clonar GBs)
+          log("\n=== 4. SEFARIA-EXPORT (MISHNÁ SACRIFÍCIOS VIA API) ===", echo=True)
+          sefaria_paths = [
+              "json/Mishnah/Seder Kodashim/Mishnah Zevachim",
+              "json/Mishnah/Seder Kodashim/Mishnah Menachot",
+              "json/Mishnah/Seder Kodashim/Mishnah Tamid",
+              "json/Mishnah/Seder Kodashim/Mishnah Keritot",
+              "json/Mishnah/Seder Moed/Mishnah Yoma",
+              "json/Mishnah/Seder Moed/Mishnah Shekalim",
+              "json/Mishnah/Seder Moed/Mishnah Pesachim",
+              "links",
+          ]
+          for sp in sefaria_paths:
+              api_url = f"https://api.github.com/repos/Sefaria/Sefaria-Export/contents/{urllib.request.quote(sp)}"
+              try:
+                  data = json.loads(http_get(api_url, timeout=25).decode("utf-8", errors="ignore"))
+                  if isinstance(data, list):
+                      names = [f"{x.get('name')} ({x.get('type')}, {x.get('size')}b)" for x in data[:20]]
+                      log(f"OK {sp} -> {len(data)} item(ns): {names}", echo=True)
+                  else:
+                      log(f"OK {sp} -> {str(data)[:200]}")
+              except Exception as exc:
+                  log(f"FALHA {sp}: {exc}", echo=True)
+
+          # Testar 1 JSON real da Mishná Zevachim (inglês + hebraico) via API pública Sefaria v3
+          log("\n=== 5. TESTE API SEFARIA (Mishnah Zevachim 1) ===", echo=True)
+          try:
+              sef_json = json.loads(
+                  http_get("https://www.sefaria.org/api/v3/texts/Mishnah_Zevachim.1", timeout=25).decode("utf-8", errors="ignore")
+              )
+              log(f"Chaves Sefaria v3: {list(sef_json.keys())}", echo=True)
+              vers = sef_json.get("versions", [])
+              log(f"Versões retornadas: {[(v.get('language'), v.get('versionTitle'), v.get('license')) for v in vers[:6]]}", echo=True)
+          except Exception as exc:
+              log(f"FALHA Sefaria API v3: {exc}", echo=True)
+
+          out_path.write_text("\n".join(lines), encoding="utf-8")
+          print(f"Auditoria concluída: {out_path} ({out_path.stat().st_size} bytes, {len(lines)} linhas)")
+          EOF
+
+      - name: Publicar auditoria nos Artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sacrifices-sources-audit
+          path: dist_db/sacrifices_sources_audit.txt
+          retention-days: 7
