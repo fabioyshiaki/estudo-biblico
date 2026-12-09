@@ -1081,12 +1081,16 @@ export async function openModuleDropdown({
 }
 
 /**
- * Painel inferior (bottom sheet) dos três pontos da barra superior — estética editorial discreta,
- * sem embaçado no fundo, sem cabeçalho pesado, Fonte e Tema em caixas de lista suspensa,
- * rolagem nativa pelo dedo e preservação exata da posição de rolagem ao tocar nas opções.
+ * Painel inferior (bottom sheet) dos três pontos da barra superior:
+ * - Seção "Texto" aparece em todas as áreas do aplicativo.
+ * - Seções específicas de cada área/subárea ficam isoladas em `buildAreaSpecificSectionsHtml`
+ *   e `bindAreaSpecificEvents`; nesta etapa, apenas a área "Bíblia" exibe "Informações" e "Configurações".
  */
-export function openOverflowDropdown({ activeWorkspace = '' } = {}) {
+export function openOverflowDropdown({ activeWorkspace = '', subArea = '' } = {}) {
   closeShellPopover();
+
+  const currentWs = String(activeWorkspace || store.getActiveMode() || 'bible').trim().toLowerCase();
+  const currentSubArea = String(subArea || '').trim().toLowerCase();
 
   const backdrop = document.createElement('div');
   backdrop.className = 'ms-sheet-backdrop';
@@ -1135,21 +1139,7 @@ export function openOverflowDropdown({ activeWorkspace = '' } = {}) {
   window.addEventListener('keydown', onKey);
   activePopoverCleanup = close;
 
-  function resolveAreaMeta() {
-    const ws = activeWorkspace || store.getActiveMode() || 'bible';
-    if (ws === 'commentary') return { key: 'commentary', label: 'Comentários' };
-    if (ws === 'dictionary') return { key: 'dictionary', label: 'Dicionários' };
-    return { key: 'bible', label: 'Bíblia' };
-  }
-
-  function render({ preserveScroll = true } = {}) {
-    if (closed || !bodyEl) return;
-
-    const targetScroll = preserveScroll ? Math.max(0, bodyEl.scrollTop) : 0;
-
-    const prefs = store.getPrefs();
-    const areaMeta = resolveAreaMeta();
-    const areaDisplay = store.getAreaModuleDisplay(areaMeta.key);
+  function buildTextSectionHtml(prefs) {
     const curFont = prefs.fontFamily || 'serif';
     const curTheme = prefs.theme || 'paper';
     const curAlign = prefs.justifyText ? 'justify' : 'left';
@@ -1157,26 +1147,9 @@ export function openOverflowDropdown({ activeWorkspace = '' } = {}) {
     const curMargin = prefs.readerMargin || 'medium';
     const curSpacing = prefs.lineSpacing || 'normal';
     const curGap = Number.isFinite(Number(prefs.verseGap)) ? Number(prefs.verseGap) : 6;
-    const ctxFilters = prefs.verseBadgeFilters || {};
-    const origFilters = prefs.originalBadgeFilters || {};
 
-    const boolToggleRow = (key, label, defaultTrue = false) => {
-      const active = defaultTrue ? prefs[key] !== false : Boolean(prefs[key]);
-      return `
-        <div class="ms-ov-row">
-          <span class="ms-ov-label">${escapeHtml(label)}</span>
-          <button type="button" class="ms-ov-pill ms-ov-pill--soft${active ? ' is-active' : ''}" data-ov-toggle="${key}" data-ov-def="${defaultTrue ? '1' : '0'}">
-            ${active ? 'Mostrar' : 'Ocultar'}
-          </button>
-        </div>
-      `;
-    };
-
-    const ctxActiveCount = CONTEXT_BADGE_OPTIONS.filter((o) => ctxFilters[o.key] !== false).length;
-    const origActiveCount = ORIGINAL_BADGE_OPTIONS.filter((o) => origFilters[o.key] !== false).length;
-
-    bodyEl.innerHTML = `
-      <!-- 1. TEXTO (recolhível) -->
+    return `
+      <!-- 1. TEXTO (disponível em todas as áreas) -->
       <section class="ms-ov-group">
         <button type="button" class="ms-ov-group-head" id="ov-toggle-sec-text">
           <span>Texto</span>
@@ -1258,8 +1231,31 @@ export function openOverflowDropdown({ activeWorkspace = '' } = {}) {
           </div>
         ` : ''}
       </section>
+    `;
+  }
 
-      <!-- 2. INFORMAÇÕES -->
+  function buildBibleSectionsHtml(prefs) {
+    const bibleDisplay = store.getAreaModuleDisplay('bible');
+    const ctxFilters = prefs.verseBadgeFilters || {};
+    const origFilters = prefs.originalBadgeFilters || {};
+
+    const boolToggleRow = (key, label, defaultTrue = false) => {
+      const active = defaultTrue ? prefs[key] !== false : Boolean(prefs[key]);
+      return `
+        <div class="ms-ov-row">
+          <span class="ms-ov-label">${escapeHtml(label)}</span>
+          <button type="button" class="ms-ov-pill ms-ov-pill--soft${active ? ' is-active' : ''}" data-ov-toggle="${key}" data-ov-def="${defaultTrue ? '1' : '0'}">
+            ${active ? 'Mostrar' : 'Ocultar'}
+          </button>
+        </div>
+      `;
+    };
+
+    const ctxActiveCount = CONTEXT_BADGE_OPTIONS.filter((o) => ctxFilters[o.key] !== false).length;
+    const origActiveCount = ORIGINAL_BADGE_OPTIONS.filter((o) => origFilters[o.key] !== false).length;
+
+    return `
+      <!-- 2. INFORMAÇÕES (exclusivo da Bíblia) -->
       <section class="ms-ov-group">
         <button type="button" class="ms-ov-group-head" id="ov-toggle-sec-info">
           <span>Informações</span>
@@ -1282,7 +1278,6 @@ export function openOverflowDropdown({ activeWorkspace = '' } = {}) {
             ${boolToggleRow('showFootnotes', 'Notas do módulo', true)}
             ${boolToggleRow('showUserNotes', 'Notas', true)}
 
-            <!-- Subgrupo: Etiquetas (Pessoas, Locais, Linha do Tempo, Referências, Plantas, Animais, Objetos, Medidas) -->
             <div class="ms-ov-row">
               <button type="button" class="ms-ov-expand-btn" id="ov-open-ctx-badges">
                 <span>Etiquetas</span>
@@ -1308,7 +1303,6 @@ export function openOverflowDropdown({ activeWorkspace = '' } = {}) {
               </div>
             ` : ''}
 
-            <!-- Subgrupo: Etiquetas Texto Original -->
             <div class="ms-ov-row">
               <button type="button" class="ms-ov-expand-btn" id="ov-open-orig-badges">
                 <span>Etiquetas Texto Original</span>
@@ -1337,10 +1331,10 @@ export function openOverflowDropdown({ activeWorkspace = '' } = {}) {
         ` : ''}
       </section>
 
-      <!-- 3. CONFIGURAÇÃO (própria da área/subárea ativa) -->
+      <!-- 3. CONFIGURAÇÕES (exclusivo da Bíblia nesta etapa) -->
       <section class="ms-ov-group">
         <button type="button" class="ms-ov-group-head" id="ov-toggle-sec-config">
-          <span>Configuração (${escapeHtml(areaMeta.label)})</span>
+          <span>Configurações</span>
           <span class="ms-ov-group-chevron">${configExpanded ? '▾' : '▸'}</span>
         </button>
         ${configExpanded ? `
@@ -1348,40 +1342,31 @@ export function openOverflowDropdown({ activeWorkspace = '' } = {}) {
             <div class="ms-ov-row">
               <span class="ms-ov-label">Exibição do módulo</span>
               <div class="ms-ov-seg">
-                <button type="button" class="ms-ov-pill${areaDisplay === 'abbr' ? ' is-active' : ''}" data-ov-area-display="abbr">Abreviação</button>
-                <button type="button" class="ms-ov-pill${areaDisplay === 'title' ? ' is-active' : ''}" data-ov-area-display="title">Descrição</button>
+                <button type="button" class="ms-ov-pill${bibleDisplay === 'abbr' ? ' is-active' : ''}" data-ov-area-display="abbr">Abreviação</button>
+                <button type="button" class="ms-ov-pill${bibleDisplay === 'title' ? ' is-active' : ''}" data-ov-area-display="title">Descrição</button>
               </div>
             </div>
           </div>
         ` : ''}
       </section>
     `;
-
-    bindSheetEvents(areaMeta.key);
-
-    if (preserveScroll) {
-      bodyEl.scrollTop = targetScroll;
-      window.requestAnimationFrame(() => {
-        if (closed || !bodyEl) return;
-        const maxScroll = Math.max(0, bodyEl.scrollHeight - bodyEl.clientHeight);
-        bodyEl.scrollTop = Math.min(targetScroll, maxScroll);
-      });
-    } else {
-      bodyEl.scrollTop = 0;
-    }
   }
 
-  function bindSheetEvents(areaKey) {
+  /**
+   * Ponto central de extensão para opções próprias de cada área e subárea.
+   * Áreas futuras: commentary, dictionary, library, exegesis, maps, photos,
+   * timeline, people, visual_studio, sacrifices, gemini_ai, search.
+   */
+  function buildAreaSpecificSectionsHtml(ws, sub, prefs) {
+    if (ws === 'bible') {
+      return buildBibleSectionsHtml(prefs, sub);
+    }
+    return '';
+  }
+
+  function bindTextEvents() {
     bodyEl.querySelector('#ov-toggle-sec-text')?.addEventListener('click', () => {
       textExpanded = !textExpanded;
-      render({ preserveScroll: true });
-    });
-    bodyEl.querySelector('#ov-toggle-sec-info')?.addEventListener('click', () => {
-      infoExpanded = !infoExpanded;
-      render({ preserveScroll: true });
-    });
-    bodyEl.querySelector('#ov-toggle-sec-config')?.addEventListener('click', () => {
-      configExpanded = !configExpanded;
       render({ preserveScroll: true });
     });
 
@@ -1445,6 +1430,17 @@ export function openOverflowDropdown({ activeWorkspace = '' } = {}) {
       const val = Math.max(0, Math.min(28, Number(gapRange.value) || 0));
       store.updatePrefs({ verseGap: val });
     });
+  }
+
+  function bindBibleEvents() {
+    bodyEl.querySelector('#ov-toggle-sec-info')?.addEventListener('click', () => {
+      infoExpanded = !infoExpanded;
+      render({ preserveScroll: true });
+    });
+    bodyEl.querySelector('#ov-toggle-sec-config')?.addEventListener('click', () => {
+      configExpanded = !configExpanded;
+      render({ preserveScroll: true });
+    });
 
     bodyEl.querySelectorAll('[data-ov-toggle]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -1494,10 +1490,41 @@ export function openOverflowDropdown({ activeWorkspace = '' } = {}) {
     bodyEl.querySelectorAll('[data-ov-area-display]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const val = btn.getAttribute('data-ov-area-display') === 'title' ? 'title' : 'abbr';
-        store.setAreaModuleDisplay(areaKey, val);
+        store.setAreaModuleDisplay('bible', val);
         render({ preserveScroll: true });
       });
     });
+  }
+
+  function bindAreaSpecificEvents(ws, sub) {
+    if (ws === 'bible') {
+      bindBibleEvents(sub);
+    }
+  }
+
+  function render({ preserveScroll = true } = {}) {
+    if (closed || !bodyEl) return;
+
+    const targetScroll = preserveScroll ? Math.max(0, bodyEl.scrollTop) : 0;
+    const prefs = store.getPrefs();
+
+    bodyEl.innerHTML =
+      buildTextSectionHtml(prefs) +
+      buildAreaSpecificSectionsHtml(currentWs, currentSubArea, prefs);
+
+    bindTextEvents();
+    bindAreaSpecificEvents(currentWs, currentSubArea);
+
+    if (preserveScroll) {
+      bodyEl.scrollTop = targetScroll;
+      window.requestAnimationFrame(() => {
+        if (closed || !bodyEl) return;
+        const maxScroll = Math.max(0, bodyEl.scrollHeight - bodyEl.clientHeight);
+        bodyEl.scrollTop = Math.min(targetScroll, maxScroll);
+      });
+    } else {
+      bodyEl.scrollTop = 0;
+    }
   }
 
   render({ preserveScroll: false });
