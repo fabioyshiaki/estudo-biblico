@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
 """
-Compilador independente do banco SQLite `semantic_roles_bh.db` (v2 — Repositório Completo em Python puro).
+Compilador independente do banco SQLite `semantic_roles_bh.db` (v3 — alinhamento exato Text-Fabric + Repositório Completo).
 Fonte única e exclusiva: Christian Højgaard Jensen (Vrije Universiteit Amsterdam) — `ch-jensen/semantic-roles`.
 Licença da fonte: CC BY-NC 4.0 (Attribution-NonCommercial 4.0 International).
 
+Correção v3:
+- Preserva linhas vazias após o cabeçalho em `iter_tf_data_lines()` (artigos assimilados em `g_word_utf8.tf`
+  e prefixos sem espaço em `trailer_utf8.tf`), garantindo 100% de alinhamento dos 426.584 slots do BHSA `tf/c`.
+- Corrige a junção de prefixos hebraicos em `get_hebrew_text()` usando `""` como fallback de `trailer_utf8`.
+
 Isolamento por autor:
 - Grava exclusivamente `semantic_roles_bh.db` com `project_id = chjensen_semantic_roles` em `source_meta`.
-- Utiliza os ficheiros `tf/c` do BHSA apenas em tempo de compilação para mapear IDs de nós da versão `c`
-  para (book, chapter, verse) e texto hebraico correspondente.
-- Consolida as versões finais de todos os datasets do repositório (sem duplicar rascunhos intermédios):
+- Consolida as versões finais de todos os datasets do repositório (sem duplicar rascunhos intermediários):
   1. `sr_clauses` + `sr_roles`   -> Hierarquia de Papéis Cognitivos, Volição, Instigação e Afetação (Lev 17–26)
   2. `sr_aktionsart`             -> Dinamicidade (`dyna.tf`) e Causação (`caus.tf`) verbais nos 39 livros do AT
   3. `sr_loc_dir`                -> Complementos Locativos/Direcionais (`corpus_analysis_loc_dir_annotated_FINAL_4` + correções)
@@ -154,7 +157,12 @@ def expand_slot_ranges(ranges: list[tuple[int, int]]) -> list[int]:
 
 
 def iter_tf_data_lines(path: Path):
-    """Itera (node_start, node_end, value) de um ficheiro Text-Fabric (.tf) em Python puro."""
+    """
+    Itera (node_start, node_end, value) de um arquivo Text-Fabric (.tf) em Python puro.
+    IMPORTANTE: após a linha vazia que separa o cabeçalho do corpo, toda linha vazia
+    representa um nó consecutivo com valor "" (ex.: artigos assimilados em g_word_utf8.tf
+    e prefixos sem espaço em trailer_utf8.tf) e DEVE incrementar `cur`.
+    """
     if not path.exists():
         return
     in_data = False
@@ -165,8 +173,6 @@ def iter_tf_data_lines(path: Path):
             if not in_data:
                 if line == "":
                     in_data = True
-                continue
-            if not line:
                 continue
             if "\t" in line:
                 left, val = line.split("\t", 1)
@@ -186,10 +192,17 @@ def iter_tf_data_lines(path: Path):
             yield (cur, cur, line)
 
 
-def load_tf_dict(path: Path, max_node: int | None = None, only_nodes: set[int] | None = None) -> dict[int, str]:
+def load_tf_dict(
+    path: Path,
+    max_node: int | None = None,
+    only_nodes: set[int] | None = None,
+    skip_empty: bool = False,
+) -> dict[int, str]:
     out: dict[int, str] = {}
     for a, b, val in iter_tf_data_lines(path):
         if max_node is not None and a > max_node:
+            continue
+        if skip_empty and val == "":
             continue
         if only_nodes is not None:
             if a == b:
@@ -236,7 +249,7 @@ class BhsaCoordinateResolver:
         oslots_path = self.bhsa_dir / "oslots.tf"
         if not otype_path.exists() or not oslots_path.exists():
             raise FileNotFoundError(
-                f"Ficheiros BHSA tf/c não encontrados em {self.bhsa_dir} (esperados otype.tf e oslots.tf)."
+                f"Arquivos BHSA tf/c não encontrados em {self.bhsa_dir} (esperados otype.tf e oslots.tf)."
             )
 
         print(f"[CHJensen] Carregando índice de coordenadas BHSA tf/c em {self.bhsa_dir}...")
@@ -275,14 +288,16 @@ class BhsaCoordinateResolver:
         self.slot_chapter = [0] * (self.max_slot + 1)
         self.slot_verse = [0] * (self.max_slot + 1)
 
-        book_feat = load_tf_dict(self.bhsa_dir / "book.tf", only_nodes=book_nodes)
-        chap_feat = load_tf_dict(self.bhsa_dir / "chapter.tf", only_nodes=chapter_nodes)
-        verse_feat = load_tf_dict(self.bhsa_dir / "verse.tf", only_nodes=verse_nodes)
+        book_feat = load_tf_dict(self.bhsa_dir / "book.tf", only_nodes=book_nodes, skip_empty=True)
+        chap_feat = load_tf_dict(self.bhsa_dir / "chapter.tf", only_nodes=chapter_nodes, skip_empty=True)
+        verse_feat = load_tf_dict(self.bhsa_dir / "verse.tf", only_nodes=verse_nodes, skip_empty=True)
 
         needed_phrase_slots: dict[int, int] = {}
         clause_slot_spans: list[tuple[int, int, int]] = []
 
         for a, b, spec in iter_tf_data_lines(oslots_path):
+            if not spec:
+                continue
             for n in range(a, b + 1):
                 if n in book_nodes:
                     bnum = resolve_book(book_feat.get(n, ""))
@@ -315,12 +330,11 @@ class BhsaCoordinateResolver:
                     if ranges:
                         clause_slot_spans.append((ranges[0][0], ranges[-1][1], n))
 
-        # Mapear sintagmas necessários para a respetiva oração pai (fallback caso um phrase não tenha clause explícito)
+        # Mapear sintagmas necessários para a respetiva oração pai
         if needed_phrase_slots and clause_slot_spans:
             slot_to_cl: dict[int, int] = {}
             target_slots = set(needed_phrase_slots.keys())
             for s1, s2, cl_n in clause_slot_spans:
-                # Verificação rápida por intervalo
                 for ts in list(target_slots):
                     if s1 <= ts <= s2:
                         slot_to_cl[ts] = cl_n
@@ -330,18 +344,18 @@ class BhsaCoordinateResolver:
                 if cl_n:
                     self.phrase_to_clause[phr_n] = cl_n
 
-        # Carregar atributos lexicais/morfológicos das palavras (1..max_slot) e nós `lex`
-        self.g_word_utf8 = load_tf_dict(self.bhsa_dir / "g_word_utf8.tf", max_node=self.max_slot)
-        self.trailer_utf8 = load_tf_dict(self.bhsa_dir / "trailer_utf8.tf", max_node=self.max_slot)
-        self.lex_utf8 = load_tf_dict(self.bhsa_dir / "lex_utf8.tf", max_node=self.max_slot)
-        self.vs = load_tf_dict(self.bhsa_dir / "vs.tf", max_node=self.max_slot)
-        self.vt = load_tf_dict(self.bhsa_dir / "vt.tf", max_node=self.max_slot)
-        self.sp = load_tf_dict(self.bhsa_dir / "sp.tf", max_node=self.max_slot)
-        self.p_function = load_tf_dict(self.bhsa_dir / "function.tf", only_nodes=phrase_nodes_needed)
+        # Carregar atributos lexicais/morfológicos das palavras (1..max_slot) preservando alinhamento exato
+        self.g_word_utf8 = load_tf_dict(self.bhsa_dir / "g_word_utf8.tf", max_node=self.max_slot, skip_empty=False)
+        self.trailer_utf8 = load_tf_dict(self.bhsa_dir / "trailer_utf8.tf", max_node=self.max_slot, skip_empty=False)
+        self.lex_utf8 = load_tf_dict(self.bhsa_dir / "lex_utf8.tf", max_node=self.max_slot, skip_empty=True)
+        self.vs = load_tf_dict(self.bhsa_dir / "vs.tf", max_node=self.max_slot, skip_empty=True)
+        self.vt = load_tf_dict(self.bhsa_dir / "vt.tf", max_node=self.max_slot, skip_empty=True)
+        self.sp = load_tf_dict(self.bhsa_dir / "sp.tf", max_node=self.max_slot, skip_empty=True)
+        self.p_function = load_tf_dict(self.bhsa_dir / "function.tf", only_nodes=phrase_nodes_needed, skip_empty=True)
 
         # `lex.tf` existe em nós word e em nós lex; `gloss.tf` existe em nós lex (ou word)
-        lex_all = load_tf_dict(self.bhsa_dir / "lex.tf")
-        gloss_all = load_tf_dict(self.bhsa_dir / "gloss.tf")
+        lex_all = load_tf_dict(self.bhsa_dir / "lex.tf", skip_empty=True)
+        gloss_all = load_tf_dict(self.bhsa_dir / "gloss.tf", skip_empty=True)
         for n, lv in lex_all.items():
             if n <= self.max_slot:
                 self.lex[n] = lv
@@ -356,7 +370,8 @@ class BhsaCoordinateResolver:
 
         print(
             f"[CHJensen] BHSA atributos carregados -> palavras={len(self.g_word_utf8)}, "
-            f"glosas_por_lema={len(self.gloss_by_lex)}, nós_resolvidos={len(self.node_slots)}"
+            f"trailers={len(self.trailer_utf8)}, glosas_por_lema={len(self.gloss_by_lex)}, "
+            f"nós_resolvidos={len(self.node_slots)}"
         )
 
     def get_bcv(self, node: int) -> tuple[int, int, int]:
@@ -383,7 +398,7 @@ class BhsaCoordinateResolver:
         parts = []
         for s in slots:
             w = self.g_word_utf8.get(s, "")
-            tr = self.trailer_utf8.get(s, " ")
+            tr = self.trailer_utf8.get(s, "")
             tr = tr.replace("\\n", " ").replace("\\t", " ")
             parts.append(w + tr)
         return clean_ws("".join(parts))
@@ -795,8 +810,8 @@ def build_database(repo_dir: Path, bhsa_dir: Path, output_db: Path, repo_url: st
     loc_corr_rows = read_csv_rows(datasets_dir / "corpus_analysis_loc_dir_annotated_FINAL_corrections1.csv")
     ptc_rows = read_csv_rows(datasets_dir / "participles.csv")
 
-    dyna_map = load_tf_dict(tf_dir / "dyna.tf")
-    caus_map = load_tf_dict(tf_dir / "caus.tf")
+    dyna_map = load_tf_dict(tf_dir / "dyna.tf", skip_empty=True)
+    caus_map = load_tf_dict(tf_dir / "caus.tf", skip_empty=True)
     print(f"[CHJensen] TF carregados -> dyna={len(dyna_map)}, caus={len(caus_map)}")
 
     needed_nodes: set[int] = set()
@@ -917,9 +932,9 @@ def build_database(repo_dir: Path, bhsa_dir: Path, output_db: Path, repo_url: st
     bhsa = BhsaCoordinateResolver(bhsa_dir, needed_nodes)
     verb_class_list, verb_class_by_key, verb_class_by_lex = load_verb_classes(datasets_dir)
 
-    # Estruturas de agregação por versículo e livro
+    # Estruturas de agregação por versículo e livro: [clauses, roles, aktionsart, loc_dir, participles]
     verse_stats: dict[tuple[int, int, int], list[int]] = {}
-    # [clauses, roles, aktionsart, loc_dir, participles]
+
     def bump_verse(b: int, c: int, v: int, idx: int) -> None:
         if b < 1 or b > 39 or c < 1 or v < 1:
             return
@@ -1214,7 +1229,6 @@ def build_database(repo_dir: Path, bhsa_dir: Path, output_db: Path, repo_url: st
     verse_rows = []
     book_chaps: dict[int, set[int]] = {}
     book_totals: dict[int, list[int]] = {}
-    # [verses, roles, aktionsart, loc_dir, participles]
     for (b, c, v), arr in sorted(verse_stats.items()):
         verse_rows.append((b, c, v, arr[0], arr[1], arr[2], arr[3], arr[4]))
         book_chaps.setdefault(b, set()).add(c)
@@ -1294,7 +1308,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Compila o repositório completo de C. H. Jensen em SQLite isolado.")
     parser.add_argument("--repo-dir", required=True, help="Caminho do clone local de ch-jensen/semantic-roles")
     parser.add_argument("--bhsa-dir", required=True, help="Caminho da pasta tf/c do ETCBC/bhsa")
-    parser.add_argument("--output", required=True, help="Caminho de saída do ficheiro semantic_roles_bh.db")
+    parser.add_argument("--output", required=True, help="Caminho de saída do arquivo semantic_roles_bh.db")
     parser.add_argument("--repo-url", default="https://github.com/ch-jensen/semantic-roles.git")
     args = parser.parse_args()
     build_database(
