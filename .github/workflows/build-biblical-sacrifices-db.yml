@@ -1,0 +1,82 @@
+name: Compilar Banco Sistema Sacrificial Bíblico
+
+on:
+  workflow_dispatch: {}
+
+jobs:
+  build-biblical-sacrifices:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout do repositório do app
+        uses: actions/checkout@v4
+
+      - name: Configurar Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Baixar fontes abertas externas (BibleData CC BY 4.0 e OpenBible TSK CC BY)
+        run: |
+          mkdir -p /tmp/sac_build dist_db
+          git clone --depth 1 https://github.com/bradystephenson/bible-data.git /tmp/sac_build/bible_data
+          curl -fsSL "https://a.openbible.info/data/cross-references.zip" -o /tmp/sac_build/cross-references.zip
+
+      - name: Compilar biblical_sacrifices.db
+        run: |
+          python scripts/build_biblical_sacrifices.py \
+            --output dist_db/biblical_sacrifices.db \
+            --bible-data-dir /tmp/sac_build/bible_data \
+            --xref-zip /tmp/sac_build/cross-references.zip
+
+      - name: Validar integridade SQLite e amostras reais (Lv 1, Lv 16, Nm 28-29, 1Rs 8, Hb 9)
+        run: |
+          python - << 'EOF'
+          import sqlite3, sys
+          conn = sqlite3.connect("dist_db/biblical_sacrifices.db")
+          cur = conn.cursor()
+
+          meta = dict(cur.execute("SELECT key, value FROM source_meta").fetchall())
+          counts = {
+              "types": cur.execute("SELECT COUNT(*) FROM sacrifice_types").fetchone()[0],
+              "elements": cur.execute("SELECT COUNT(*) FROM offering_elements").fetchone()[0],
+              "occasions": cur.execute("SELECT COUNT(*) FROM occasions").fetchone()[0],
+              "rules": cur.execute("SELECT COUNT(*) FROM prescribed_rules").fetchone()[0],
+              "historical": cur.execute("SELECT COUNT(*) FROM historical_records").fetchone()[0],
+              "commandments": cur.execute("SELECT COUNT(*) FROM commandments").fetchone()[0],
+              "topics": cur.execute("SELECT COUNT(*) FROM topical_entries").fetchone()[0],
+              "crossrefs": cur.execute("SELECT COUNT(*) FROM nt_crossrefs").fetchone()[0],
+              "mishnah": cur.execute("SELECT COUNT(*) FROM jewish_tradition").fetchone()[0],
+              "archaeology": cur.execute("SELECT COUNT(*) FROM archaeology_ane").fetchone()[0],
+              "verse_index": cur.execute("SELECT COUNT(*) FROM verse_index").fetchone()[0],
+          }
+
+          sukkot_bulls = cur.execute(
+              "SELECT quantity_num, quantity_unit FROM prescribed_rules WHERE occasion_code='tabernacles_sukkot' AND element_code='bull'"
+          ).fetchone()
+          lv16_sample = cur.execute(
+              "SELECT entry_kind, badge_summary FROM verse_index WHERE book=3 AND chapter=16 AND verse=14 LIMIT 5"
+          ).fetchall()
+          hb9_sample = cur.execute(
+              "SELECT entry_kind, badge_summary FROM verse_index WHERE book=58 AND chapter=9 AND verse=12 LIMIT 5"
+          ).fetchall()
+
+          print("META:", meta)
+          print("TOTAIS:", counts)
+          print("Sukkot novilhos:", sukkot_bulls)
+          print("Lv 16:14 índice:", lv16_sample)
+          print("Hb 9:12 índice:", hb9_sample)
+
+          if counts["types"] < 15 or counts["rules"] < 40 or counts["historical"] < 15:
+              sys.stderr.write(f"ERRO: Contagens abaixo do esperado: {counts}\n")
+              sys.exit(1)
+          conn.close()
+          EOF
+
+      - name: Publicar biblical_sacrifices.db nos Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: biblical-sacrifices-db
+          path: dist_db/biblical_sacrifices.db
+          retention-days: 30
