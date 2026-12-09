@@ -37,7 +37,6 @@ const PILL_LABELS_BY_PROJECT_ID = Object.freeze({
   openscriptures_hebrew_lexicon: 'BDB Raízes',
   chjensen_semantic_roles: 'Papéis Cognitivos',
   centerblc_n1904: 'Nestle 1904',
-  nuberea_lxx: 'LXX Tabular',
   nuberea_unified_grammar: 'Gramática Unificada'
 });
 
