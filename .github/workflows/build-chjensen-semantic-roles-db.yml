@@ -1,0 +1,83 @@
+name: Compilar Banco CHJensen (Papéis Cognitivos AT)
+
+on:
+  workflow_dispatch:
+    inputs:
+      repo_url:
+        description: 'URL do repositório oficial de C. H. Jensen (semantic-roles)'
+        required: false
+        default: 'https://github.com/ch-jensen/semantic-roles.git'
+
+jobs:
+  build-chjensen-semantic-roles:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout do repositório do app
+        uses: actions/checkout@v4
+
+      - name: Configurar Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Clonar repositório oficial C. H. Jensen (semantic-roles)
+        run: |
+          REPO="${{ github.event.inputs.repo_url || 'https://github.com/ch-jensen/semantic-roles.git' }}"
+          echo "Clonando: $REPO"
+          git clone --depth 1 "$REPO" /tmp/chjensen_semantic_roles
+
+      - name: Compilar semantic_roles_bh.db (100% isolado)
+        run: |
+          mkdir -p dist_db
+          REPO="${{ github.event.inputs.repo_url || 'https://github.com/ch-jensen/semantic-roles.git' }}"
+          python scripts/build_chjensen_semantic_roles.py \
+            --repo-dir /tmp/chjensen_semantic_roles \
+            --output dist_db/semantic_roles_bh.db \
+            --repo-url "$REPO"
+
+      - name: Validar integridade SQLite e amostras reais (CHJensen)
+        run: |
+          python - << 'EOF'
+          import sqlite3, sys
+          conn = sqlite3.connect("dist_db/semantic_roles_bh.db")
+          cur = conn.cursor()
+
+          meta = dict(cur.execute("SELECT key, value FROM source_meta").fetchall())
+          books_cnt = cur.execute("SELECT COUNT(*) FROM sr_books").fetchone()[0]
+          verses_cnt = cur.execute("SELECT COUNT(*) FROM sr_verses").fetchone()[0]
+          clauses_cnt = cur.execute("SELECT COUNT(*) FROM sr_clauses").fetchone()[0]
+          roles_cnt = cur.execute("SELECT COUNT(*) FROM sr_roles").fetchone()[0]
+
+          top_roles = cur.execute(
+              "SELECT semantic_role, COUNT(*) AS cnt FROM sr_roles GROUP BY semantic_role ORDER BY cnt DESC LIMIT 12"
+          ).fetchall()
+          sample_clauses = cur.execute(
+              "SELECT book, chapter, verse, predicate_lex, transitivity, substr(clause_text, 1, 80) FROM sr_clauses LIMIT 5"
+          ).fetchall()
+          sample_roles = cur.execute(
+              "SELECT book, chapter, verse, surface_heb, semantic_role, agency, affectedness, phrase_func FROM sr_roles LIMIT 8"
+          ).fetchall()
+
+          print("META:", meta)
+          print(f"TOTAIS -> Livros={books_cnt}, Versículos={verses_cnt}, Orações={clauses_cnt}, Papéis={roles_cnt}")
+          print("TOP PAPÉIS SEMÂNTICOS:", top_roles)
+          print("AMOSTRA ORAÇÕES:", sample_clauses)
+          print("AMOSTRA PAPÉIS:", sample_roles)
+
+          if roles_cnt == 0 or verses_cnt == 0:
+              sys.stderr.write(
+                  f"ERRO: Nenhum papel semântico extraído (Livros={books_cnt}, Versículos={verses_cnt}, Orações={clauses_cnt}, Papéis={roles_cnt}). "
+                  "Verifique as linhas [CHJensen] AUDITORIA na etapa anterior para ajustar o parser na v2.\n"
+              )
+              sys.exit(1)
+          conn.close()
+          EOF
+
+      - name: Publicar semantic_roles_bh.db nos Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: chjensen-semantic-roles-db
+          path: dist_db/semantic_roles_bh.db
+          retention-days: 30
