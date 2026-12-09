@@ -1,15 +1,12 @@
 /**
- * Interface do Organizador da Biblioteca (v6.4 — Pré-análise Off-line de PDFs Divididos +
- * Metadados IA com Reanálise em Lote + OCR & PDFs Off-line separados).
+ * Interface do Organizador da Biblioteca (v6.5 — Rolagem Unificada sem Corte no Rodapé +
+ * Passo 1 e Passo 2 Recolhíveis + Pré-análise Off-line de PDFs Divididos + Metadados IA).
  * - Modo 1 ("Metadados IA"):
- *   • Passo 1 (Off-line, 0 tokens): identifica PDFs divididos em partes na mesma pasta e
- *     mesmo grupo Pessoal (livros bíblicos, letras A–Z etc.), preservando volumes de fábrica
- *     com ficha própria, e propaga dados do arquivo-matriz para as partes.
- *   • Passo 2 (IA Dual-Instance Pro + Free): organiza pendentes ou refaz livros já analisados
- *     pela IA (corrigindo partes que ficaram erradas), priorizando matrizes divididas.
+ *   • Painel único com rolagem vertical fluida (display: block; overflow-y: auto),
+ *     impedindo que os controles do Passo 1 + Passo 2 cortem a lista de livros embaixo.
+ *   • Passo 1 (Off-line, 0 tokens) e Passo 2 (IA) recolhíveis ao toque.
  * - Modo 2 ("OCR & PDFs Off-line"): delega varredura off-line, Texto na Vertical e Páginas
  *   Duplas separados para `library-ocr-audit-view.js`.
- * - Mantém qualquer tarefa ativa rodando em segundo plano ao fechar/minimizar a janela.
  */
 
 import { appLogger } from '../core/logger.js';
@@ -75,6 +72,79 @@ function formatNumber(n) {
   }
 }
 
+function ensureOrganizerLayoutStyles() {
+  if (typeof document === 'undefined') return;
+  if (document.getElementById('lib-ai-organizer-scroll-styles')) return;
+
+  const st = document.createElement('style');
+  st.id = 'lib-ai-organizer-scroll-styles';
+  st.textContent = `
+    #lib-ai-meta-pane {
+      display: block;
+      flex: 1 1 auto;
+      min-height: 0;
+      overflow-y: auto;
+      overflow-x: hidden;
+      overscroll-behavior: contain;
+      -webkit-overflow-scrolling: touch;
+      touch-action: pan-y;
+      padding-bottom: 22px;
+      box-sizing: border-box;
+    }
+    #lib-ai-meta-pane > * {
+      margin-bottom: 10px;
+    }
+    #lib-ai-meta-pane > *:last-child {
+      margin-bottom: 0;
+    }
+    #lib-ai-meta-pane #lib-ai-list {
+      overflow: visible !important;
+      max-height: none !important;
+      flex: 0 0 auto !important;
+      min-height: 160px;
+    }
+    #lib-ai-ocr-pane {
+      flex: 1 1 auto;
+      min-height: 0;
+      overflow-y: auto;
+      overflow-x: hidden;
+      overscroll-behavior: contain;
+      -webkit-overflow-scrolling: touch;
+      touch-action: pan-y;
+      padding-bottom: 20px;
+      box-sizing: border-box;
+    }
+    #lib-ai-ocr-pane #lib-ocr-list {
+      overflow: visible !important;
+      max-height: none !important;
+      flex: 0 0 auto !important;
+      min-height: 180px;
+    }
+    .lib-ai-step-head {
+      width: 100%;
+      padding: 2px 0;
+      border: 0;
+      background: transparent;
+      color: var(--text-main);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      cursor: pointer;
+      text-align: left;
+    }
+    .lib-ai-step-chevron {
+      font-size: 13px;
+      color: var(--text-muted);
+      flex-shrink: 0;
+    }
+  `;
+  document.head.appendChild(st);
+}
+
 function renderOriginBadge(metaSource) {
   if (metaSource === 'ai') {
     return '<span class="lib-src-badge lib-src-badge--ai" title="Organizado pela IA — revise e confirme se estiver correto">IA</span>';
@@ -127,6 +197,7 @@ export async function openLibraryAiOrganizerModal({
   onToast = () => {}
 } = {}) {
   closeLibraryAiOrganizerModal();
+  ensureOrganizerLayoutStyles();
 
   const prefs = getLibraryPrefs();
   const initialBatch = getLibraryAiBatchState();
@@ -141,10 +212,12 @@ export async function openLibraryAiOrganizerModal({
   }
 
   const state = {
-    mode: resolvedMode,        // 'metadata' | 'ocr_audit'
-    tab: 'pending',            // 'pending' | 'organized' | 'ai' | 'human'
-    batchScope: initialBatch.scope || 'pending', // 'pending' | 'ai' | 'pending_and_ai' | 'split_masters' | 'all'
+    mode: resolvedMode,
+    tab: 'pending',
+    batchScope: initialBatch.scope || 'pending',
     overwriteAiSplitParts: true,
+    step1Open: true,
+    step2Open: true,
     personalFilter: String(initialPersonal || ''),
     searchQuery: '',
     batchLimit: Math.max(1, Math.min(100, Number(prefs.aiBatchLimit) || 10)),
@@ -198,7 +271,7 @@ export async function openLibraryAiOrganizerModal({
       <div class="lib-ai-body" id="lib-ai-body">
         <div class="lib-ai-mode-bar" id="lib-ai-mode-bar"></div>
 
-        <div id="lib-ai-meta-pane" style="display:flex;flex-direction:column;gap:10px;flex:1 1 auto;min-height:0;overflow:hidden;">
+        <div id="lib-ai-meta-pane">
           <div class="lib-ai-stats-grid" id="lib-ai-stats"></div>
           <section class="lib-ai-panel" id="lib-ai-controls"></section>
           <div class="lib-ai-tabs-row" id="lib-ai-tabs"></div>
@@ -222,7 +295,7 @@ export async function openLibraryAiOrganizerModal({
           </div>
         </div>
 
-        <div id="lib-ai-ocr-pane" style="display:none;flex-direction:column;gap:10px;flex:1 1 auto;min-height:0;overflow:hidden;"></div>
+        <div id="lib-ai-ocr-pane" style="display:none;flex-direction:column;gap:10px;"></div>
       </div>
     </div>
     <div id="lib-ai-subdialog-host"></div>
@@ -351,11 +424,11 @@ export async function openLibraryAiOrganizerModal({
     if (!metaPaneEl || !ocrPaneEl) return;
     if (state.mode === 'ocr_audit') {
       metaPaneEl.style.display = 'none';
-      ocrPaneEl.style.display = 'flex';
+      ocrPaneEl.style.display = 'block';
       ensureOcrAuditMounted();
     } else {
       ocrPaneEl.style.display = 'none';
-      metaPaneEl.style.display = 'flex';
+      metaPaneEl.style.display = 'block';
     }
     renderModeBar();
   }
@@ -451,6 +524,8 @@ export async function openLibraryAiOrganizerModal({
 
   function renderControls() {
     if (!controlsEl) return;
+    const keepPaneScroll = metaPaneEl ? metaPaneEl.scrollTop : 0;
+
     const hasKey = hasGeminiApiKey();
     const s = state.summary || {};
     const totalBooks = Number(s.totalBooks) || 0;
@@ -475,7 +550,11 @@ export async function openLibraryAiOrganizerModal({
 
     const splitSummaryLine = snap.lastRunAt > 0
       ? `Última pré-análise (${formatNumber(snap.totalPdfsScanned || 0)} PDFs): <strong>${formatNumber(snap.clustersFound || 0)} obra(s) dividida(s)</strong> (${formatNumber(snap.partsLinked || 0)} partes • ${formatNumber(snap.partsPropagatedOffline || 0)} preenchidas off-line • ${formatNumber(snap.factoryMultiVolSkipped || 0)} coleções de fábrica preservadas).`
-      : 'Rode antes dos Metadados IA: verifica todos os PDFs da mesma pasta e mesmo grupo Pessoal para identificar PDFs divididos em partes (livros da Bíblia, letras A–Z), preservando volumes de fábrica com ficha própria.';
+      : 'Rode antes dos Metadados IA: verifica somente os PDFs candidatos na mesma pasta e mesmo grupo Pessoal para identificar PDFs divididos em partes (livros da Bíblia, letras A–Z), preservando volumes de fábrica.';
+
+    const splitProgressCountLabel = sj.target > 0
+      ? `${formatNumber(sj.done)}/${formatNumber(sj.target)} (${splitPct}%)${sj.totalPdfsInScope > 0 ? ` • de ${formatNumber(sj.totalPdfsInScope)} PDFs` : ''}`
+      : '';
 
     controlsEl.innerHTML = `
       ${!hasKey ? `
@@ -484,175 +563,193 @@ export async function openLibraryAiOrganizerModal({
         </div>
       ` : ''}
 
-      <!-- PASSO 1: PRÉ-ANÁLISE OFF-LINE DE PDFs DIVIDIDOS EM PARTES -->
+      <!-- PASSO 1: PRÉ-ANÁLISE OFF-LINE DE PDFs DIVIDIDOS EM PARTES (RECOLHÍVEL) -->
       <div style="display:flex;flex-direction:column;gap:7px;">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-          <strong style="font-size:12.8px;color:var(--text-main);">Passo 1 — Pré-análise Off-line de PDFs Divididos (0 tokens IA)</strong>
-          ${!anyRunning && snap.clustersFound > 0 ? `
-            <button type="button" class="lib-btn lib-btn--sm" id="lib-split-clear-btn" title="Limpa apenas o mapa salvo de PDFs divididos">
-              Limpar mapa
-            </button>
-          ` : ''}
-        </div>
+        <button type="button" class="lib-ai-step-head" id="lib-toggle-step1">
+          <span>Passo 1 — Pré-análise Off-line de PDFs Divididos (0 tokens IA)${isSplitRunning ? ` • ${splitPct}%` : ''}</span>
+          <span class="lib-ai-step-chevron">${state.step1Open ? '▾' : '▸'}</span>
+        </button>
 
-        <div style="font-size:12.1px;color:var(--text-muted);line-height:1.42;">
-          ${splitSummaryLine}
-        </div>
+        ${state.step1Open ? `
+          <div style="font-size:12.1px;color:var(--text-muted);line-height:1.42;">
+            ${splitSummaryLine}
+          </div>
 
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-          <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--text-muted);cursor:pointer;">
-            <input type="checkbox" id="lib-split-overwrite-ai" ${state.overwriteAiSplitParts ? 'checked' : ''} ${anyRunning ? 'disabled' : ''} />
-            <span>Sobrescrever partes já marcadas como IA (conserta partes erradas)</span>
-          </label>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+            <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--text-muted);cursor:pointer;">
+              <input type="checkbox" id="lib-split-overwrite-ai" ${state.overwriteAiSplitParts ? 'checked' : ''} ${anyRunning ? 'disabled' : ''} />
+              <span>Sobrescrever partes já marcadas como IA (conserta partes erradas)</span>
+            </label>
 
-          <div style="display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;">
-            ${isSplitRunning ? `
-              <button type="button" class="lib-btn lib-btn--soft lib-btn--sm" id="lib-split-minimize-btn">Continuar em 2º plano</button>
-              ${isSplitPaused ? `
-                <button type="button" class="lib-btn lib-btn--primary lib-btn--sm" id="lib-split-resume-btn">Retomar</button>
+            <div style="display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              ${!anyRunning && snap.clustersFound > 0 ? `
+                <button type="button" class="lib-btn lib-btn--sm" id="lib-split-clear-btn" title="Limpa apenas o mapa salvo de PDFs divididos">
+                  Limpar mapa
+                </button>
+              ` : ''}
+              ${isSplitRunning ? `
+                <button type="button" class="lib-btn lib-btn--soft lib-btn--sm" id="lib-split-minimize-btn">Continuar em 2º plano</button>
+                ${isSplitPaused ? `
+                  <button type="button" class="lib-btn lib-btn--primary lib-btn--sm" id="lib-split-resume-btn">Retomar</button>
+                ` : `
+                  <button type="button" class="lib-btn lib-btn--sm" id="lib-split-pause-btn">Pausar</button>
+                `}
+                <button type="button" class="lib-btn lib-btn--danger lib-btn--sm" id="lib-split-stop-btn">Parar</button>
               ` : `
-                <button type="button" class="lib-btn lib-btn--sm" id="lib-split-pause-btn">Pausar</button>
+                <button
+                  type="button"
+                  class="lib-btn lib-btn--soft lib-btn--sm"
+                  id="lib-split-start-btn"
+                  ${(isBatchRunning || totalBooks <= 0) ? 'disabled' : ''}
+                >
+                  ${snap.lastRunAt > 0 ? 'Refazer Pré-análise Off-line' : '1. Pré-analisar PDFs Divididos (Off-line)'}
+                </button>
               `}
-              <button type="button" class="lib-btn lib-btn--danger lib-btn--sm" id="lib-split-stop-btn">Parar</button>
-            ` : `
-              <button
-                type="button"
-                class="lib-btn lib-btn--soft lib-btn--sm"
-                id="lib-split-start-btn"
-                ${(isBatchRunning || totalBooks <= 0) ? 'disabled' : ''}
-              >
-                ${snap.lastRunAt > 0 ? 'Refazer Pré-análise Off-line' : '1. Pré-analisar PDFs Divididos (Off-line)'}
-              </button>
-            `}
-          </div>
-        </div>
-
-        ${(isSplitRunning || sj.statusMsg) ? `
-          <div class="lib-ai-progress-box">
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12.3px;">
-              <strong style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">[Off-line] ${escapeHtml(sj.statusMsg || '')}</strong>
-              ${sj.target > 0 ? `<span style="flex-shrink:0;">${formatNumber(sj.done)}/${formatNumber(sj.target)} (${splitPct}%)</span>` : ''}
             </div>
-            ${sj.target > 0 ? `
-              <div class="lib-shelf-progress-bar" style="height:5px;margin-top:6px;">
-                <div class="lib-shelf-progress-fill" style="width:${splitPct}%;"></div>
-              </div>
-            ` : ''}
-            ${sj.currentTitle ? `<div style="font-size:12px;color:var(--text-muted);margin-top:5px;">Atual: ${escapeHtml(sj.currentTitle)}</div>` : ''}
-            ${sj.recentLogs && sj.recentLogs.length ? `
-              <div class="lib-ai-log-strip">
-                ${sj.recentLogs.slice(0, 4).map((lg) => `<div class="lib-ai-log-line${lg.err ? ' is-err' : ''}">${escapeHtml(lg.text)}</div>`).join('')}
-              </div>
-            ` : ''}
           </div>
+
+          ${(isSplitRunning || sj.statusMsg) ? `
+            <div class="lib-ai-progress-box">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12.3px;">
+                <strong style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">[Off-line] ${escapeHtml(sj.statusMsg || '')}</strong>
+                ${splitProgressCountLabel ? `<span style="flex-shrink:0;">${splitProgressCountLabel}</span>` : ''}
+              </div>
+              ${sj.target > 0 ? `
+                <div class="lib-shelf-progress-bar" style="height:5px;margin-top:6px;">
+                  <div class="lib-shelf-progress-fill" style="width:${splitPct}%;"></div>
+                </div>
+              ` : ''}
+              ${sj.currentTitle ? `<div style="font-size:12px;color:var(--text-muted);margin-top:5px;">Atual: ${escapeHtml(sj.currentTitle)}</div>` : ''}
+              ${sj.recentLogs && sj.recentLogs.length ? `
+                <div class="lib-ai-log-strip">
+                  ${sj.recentLogs.slice(0, 4).map((lg) => `<div class="lib-ai-log-line${lg.err ? ' is-err' : ''}">${escapeHtml(lg.text)}</div>`).join('')}
+                </div>
+              ` : ''}
+            </div>
+          ` : ''}
         ` : ''}
       </div>
 
-      <!-- SEPARADOR ENTRE PASSO 1 E PASSO 2 -->
-      <div style="border-top:1px solid var(--border);margin:10px 0 8px;padding-top:10px;">
-        <strong style="font-size:12.8px;color:var(--text-main);display:block;margin-bottom:7px;">Passo 2 — Metadados IA (Preencher ou Refazer já analisados)</strong>
+      <!-- PASSO 2: METADADOS IA (RECOLHÍVEL) -->
+      <div style="border-top:1px solid var(--border);margin-top:9px;padding-top:9px;">
+        <button type="button" class="lib-ai-step-head" id="lib-toggle-step2" style="margin-bottom:${state.step2Open ? '7px' : '0'};">
+          <span>Passo 2 — Metadados IA (Preencher ou Refazer já analisados)${isBatchRunning ? ` • ${batchPct}%` : ''}</span>
+          <span class="lib-ai-step-chevron">${state.step2Open ? '▾' : '▸'}</span>
+        </button>
 
-        <div class="lib-ai-ctrl-grid">
-          <div class="lib-field">
-            <label class="lib-field-label" for="lib-ai-scope-sel">Quais livros processar neste lote</label>
-            <select class="lib-ai-select" id="lib-ai-scope-sel" ${anyRunning ? 'disabled' : ''}>
-              <option value="pending"${state.batchScope === 'pending' ? ' selected' : ''}>Somente pendentes (${formatNumber(pendingTotal)})</option>
-              <option value="ai"${state.batchScope === 'ai' ? ' selected' : ''}>Refazer já analisados pela IA (${formatNumber(aiTotal)})</option>
-              <option value="pending_and_ai"${state.batchScope === 'pending_and_ai' ? ' selected' : ''}>Pendentes + Refazer IA (${formatNumber(pendingTotal + aiTotal)})</option>
-              <option value="split_masters"${state.batchScope === 'split_masters' ? ' selected' : ''}>Somente matrizes de PDFs divididos (${formatNumber(splitMastersCount)})</option>
-              <option value="all"${state.batchScope === 'all' ? ' selected' : ''}>Refazer todos os livros (${formatNumber(totalBooks)})</option>
-            </select>
-          </div>
+        ${state.step2Open ? `
+          <div class="lib-ai-ctrl-grid">
+            <div class="lib-field">
+              <label class="lib-field-label" for="lib-ai-scope-sel">Quais livros processar neste lote</label>
+              <select class="lib-ai-select" id="lib-ai-scope-sel" ${anyRunning ? 'disabled' : ''}>
+                <option value="pending"${state.batchScope === 'pending' ? ' selected' : ''}>Somente pendentes (${formatNumber(pendingTotal)})</option>
+                <option value="ai"${state.batchScope === 'ai' ? ' selected' : ''}>Refazer já analisados pela IA (${formatNumber(aiTotal)})</option>
+                <option value="pending_and_ai"${state.batchScope === 'pending_and_ai' ? ' selected' : ''}>Pendentes + Refazer IA (${formatNumber(pendingTotal + aiTotal)})</option>
+                <option value="split_masters"${state.batchScope === 'split_masters' ? ' selected' : ''}>Somente matrizes de PDFs divididos (${formatNumber(splitMastersCount)})</option>
+                <option value="all"${state.batchScope === 'all' ? ' selected' : ''}>Refazer todos os livros (${formatNumber(totalBooks)})</option>
+              </select>
+            </div>
 
-          <div class="lib-field">
-            <label class="lib-field-label" for="lib-ai-limit-inp">Limite de livros nesta varredura</label>
-            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-              <input
-                type="number"
-                min="1"
-                max="100"
-                class="lib-search-input"
-                id="lib-ai-limit-inp"
-                value="${state.batchLimit}"
-                style="width:74px;min-height:32px;"
-                ${anyRunning ? 'disabled' : ''}
-              />
-              ${presets.map((p) => `
-                <button type="button" class="lib-chip${state.batchLimit === p ? ' is-active' : ''}" data-ai-preset="${p}" ${anyRunning ? 'disabled' : ''}>${p}</button>
-              `).join('')}
+            <div class="lib-field">
+              <label class="lib-field-label" for="lib-ai-limit-inp">Limite de livros nesta varredura</label>
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                <input
+                  type="number"
+                  min="1"
+                  max="100"
+                  class="lib-search-input"
+                  id="lib-ai-limit-inp"
+                  value="${state.batchLimit}"
+                  style="width:74px;min-height:32px;"
+                  ${anyRunning ? 'disabled' : ''}
+                />
+                ${presets.map((p) => `
+                  <button type="button" class="lib-chip${state.batchLimit === p ? ' is-active' : ''}" data-ai-preset="${p}" ${anyRunning ? 'disabled' : ''}>${p}</button>
+                `).join('')}
+              </div>
+            </div>
+
+            <div class="lib-field">
+              <label class="lib-field-label" for="lib-ai-model-sel">Modelo IA e leitura progressiva</label>
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                <select class="lib-ai-select" id="lib-ai-model-sel" style="flex:1 1 170px;" ${anyRunning ? 'disabled' : ''}>
+                  ${FREE_TIER_MODELS.map((m) => `
+                    <option value="${escapeHtml(m.id)}"${state.modelId === m.id ? ' selected' : ''}>${escapeHtml(m.label)}</option>
+                  `).join('')}
+                </select>
+                <select class="lib-ai-select" id="lib-ai-pages-sel" style="width:128px;" ${anyRunning ? 'disabled' : ''}>
+                  ${[2, 3, 4, 5, 6, 7].map((n) => `
+                    <option value="${n}"${state.maxPages === n ? ' selected' : ''}>Até pág. ${n}</option>
+                  `).join('')}
+                </select>
+              </div>
             </div>
           </div>
 
-          <div class="lib-field">
-            <label class="lib-field-label" for="lib-ai-model-sel">Modelo IA e leitura progressiva</label>
-            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-              <select class="lib-ai-select" id="lib-ai-model-sel" style="flex:1 1 170px;" ${anyRunning ? 'disabled' : ''}>
-                ${FREE_TIER_MODELS.map((m) => `
-                  <option value="${escapeHtml(m.id)}"${state.modelId === m.id ? ' selected' : ''}>${escapeHtml(m.label)}</option>
-                `).join('')}
-              </select>
-              <select class="lib-ai-select" id="lib-ai-pages-sel" style="width:128px;" ${anyRunning ? 'disabled' : ''}>
-                ${[2, 3, 4, 5, 6, 7].map((n) => `
-                  <option value="${n}"${state.maxPages === n ? ' selected' : ''}>Até pág. ${n}</option>
-                `).join('')}
-              </select>
-            </div>
-          </div>
-        </div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:8px;">
+            <span style="font-size:12.1px;color:var(--text-muted);line-height:1.4;">
+              A IA prioriza <strong>matrizes de PDFs divididos</strong> e propaga os 6 campos para todas as partes sem gastar tokens extras. Use <strong>Refazer já analisados pela IA</strong> para corrigir livros que ficaram errados antes. A classificação <strong>Pessoal</strong> nunca é alterada.
+            </span>
 
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:8px;">
-          <span style="font-size:12.1px;color:var(--text-muted);line-height:1.4;">
-            A IA prioriza <strong>matrizes de PDFs divididos</strong> e propaga os 6 campos para todas as partes sem gastar tokens extras. Use <strong>Refazer já analisados pela IA</strong> para corrigir livros que ficaram errados antes. A classificação <strong>Pessoal</strong> nunca é alterada.
-          </span>
-
-          <div style="display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;flex-shrink:0;">
-            ${isBatchRunning ? `
-              <button type="button" class="lib-btn lib-btn--soft" id="lib-ai-minimize-btn" title="Fecha esta janela e mantém a estrela da IA trabalhando no topo">
-                Continuar em 2º plano
-              </button>
-              ${isBatchPaused ? `
-                <button type="button" class="lib-btn lib-btn--primary" id="lib-ai-resume-btn">Retomar</button>
+            <div style="display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;flex-shrink:0;">
+              ${isBatchRunning ? `
+                <button type="button" class="lib-btn lib-btn--soft" id="lib-ai-minimize-btn" title="Fecha esta janela e mantém a estrela da IA trabalhando no topo">
+                  Continuar em 2º plano
+                </button>
+                ${isBatchPaused ? `
+                  <button type="button" class="lib-btn lib-btn--primary" id="lib-ai-resume-btn">Retomar</button>
+                ` : `
+                  <button type="button" class="lib-btn" id="lib-ai-pause-btn">Pausar</button>
+                `}
+                <button type="button" class="lib-btn lib-btn--danger" id="lib-ai-stop-btn">Parar</button>
               ` : `
-                <button type="button" class="lib-btn" id="lib-ai-pause-btn">Pausar</button>
+                <button
+                  type="button"
+                  class="lib-btn lib-btn--primary"
+                  id="lib-ai-start-btn"
+                  ${(!hasKey || isSplitRunning || scopeCount <= 0) ? 'disabled' : ''}
+                >
+                  ${renderUiIcon('geminiAi', { size: 15 })}
+                  <span>${escapeHtml(buildBatchStartLabel(state.batchScope, state.batchLimit, state.personalFilter))}</span>
+                </button>
               `}
-              <button type="button" class="lib-btn lib-btn--danger" id="lib-ai-stop-btn">Parar</button>
-            ` : `
-              <button
-                type="button"
-                class="lib-btn lib-btn--primary"
-                id="lib-ai-start-btn"
-                ${(!hasKey || isSplitRunning || scopeCount <= 0) ? 'disabled' : ''}
-              >
-                ${renderUiIcon('geminiAi', { size: 15 })}
-                <span>${escapeHtml(buildBatchStartLabel(state.batchScope, state.batchLimit, state.personalFilter))}</span>
-              </button>
-            `}
-          </div>
-        </div>
-
-        ${(isBatchRunning || b.statusMsg) ? `
-          <div class="lib-ai-progress-box">
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12.5px;">
-              <strong style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
-                ${isBatchRunning ? `[${b.activeInstance === 'pro' ? 'Pro' : 'Free'}] ` : ''}${escapeHtml(b.statusMsg || '')}
-              </strong>
-              ${b.target > 0 ? `<span style="flex-shrink:0;">${b.done}/${b.target} (${batchPct}%)</span>` : ''}
             </div>
-            ${b.target > 0 ? `
-              <div class="lib-shelf-progress-bar" style="height:5px;margin-top:6px;">
-                <div class="lib-shelf-progress-fill" style="width:${batchPct}%;"></div>
-              </div>
-            ` : ''}
-            ${b.currentTitle ? `<div style="font-size:12px;color:var(--text-muted);margin-top:5px;">Atual: ${escapeHtml(b.currentTitle)}</div>` : ''}
-            ${b.recentLogs && b.recentLogs.length ? `
-              <div class="lib-ai-log-strip">
-                ${b.recentLogs.slice(0, 4).map((lg) => `<div class="lib-ai-log-line${lg.err ? ' is-err' : ''}">${escapeHtml(lg.text)}</div>`).join('')}
-              </div>
-            ` : ''}
           </div>
+
+          ${(isBatchRunning || b.statusMsg) ? `
+            <div class="lib-ai-progress-box">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12.5px;">
+                <strong style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+                  ${isBatchRunning ? `[${b.activeInstance === 'pro' ? 'Pro' : 'Free'}] ` : ''}${escapeHtml(b.statusMsg || '')}
+                </strong>
+                ${b.target > 0 ? `<span style="flex-shrink:0;">${b.done}/${b.target} (${batchPct}%)</span>` : ''}
+              </div>
+              ${b.target > 0 ? `
+                <div class="lib-shelf-progress-bar" style="height:5px;margin-top:6px;">
+                  <div class="lib-shelf-progress-fill" style="width:${batchPct}%;"></div>
+                </div>
+              ` : ''}
+              ${b.currentTitle ? `<div style="font-size:12px;color:var(--text-muted);margin-top:5px;">Atual: ${escapeHtml(b.currentTitle)}</div>` : ''}
+              ${b.recentLogs && b.recentLogs.length ? `
+                <div class="lib-ai-log-strip">
+                  ${b.recentLogs.slice(0, 4).map((lg) => `<div class="lib-ai-log-line${lg.err ? ' is-err' : ''}">${escapeHtml(lg.text)}</div>`).join('')}
+                </div>
+              ` : ''}
+            </div>
+          ` : ''}
         ` : ''}
       </div>
     `;
+
+    // Recolher/expandir Passo 1 e Passo 2
+    controlsEl.querySelector('#lib-toggle-step1')?.addEventListener('click', () => {
+      state.step1Open = !state.step1Open;
+      renderControls();
+    });
+    controlsEl.querySelector('#lib-toggle-step2')?.addEventListener('click', () => {
+      state.step2Open = !state.step2Open;
+      renderControls();
+    });
 
     // Eventos Passo 1 — Pré-análise Off-line
     controlsEl.querySelector('#lib-split-overwrite-ai')?.addEventListener('change', (ev) => {
@@ -672,7 +769,7 @@ export async function openLibraryAiOrganizerModal({
       state.splitSnap = getSplitPdfAnalysisSnapshot();
       onToast('Mapa off-line de PDFs divididos limpo.');
       renderControls();
-      renderList({ preserveScrollTop: listEl ? listEl.scrollTop : 0 });
+      renderList({ preserveScrollTop: metaPaneEl ? metaPaneEl.scrollTop : 0 });
     });
 
     controlsEl.querySelector('#lib-split-minimize-btn')?.addEventListener('click', closeKeepingBackground);
@@ -756,6 +853,10 @@ export async function openLibraryAiOrganizerModal({
       stopLibraryAiBatch();
       refreshOrganizer({ keepScroll: true });
     });
+
+    if (metaPaneEl && keepPaneScroll > 0) {
+      metaPaneEl.scrollTop = keepPaneScroll;
+    }
   }
 
   function renderTabs() {
@@ -780,7 +881,7 @@ export async function openLibraryAiOrganizerModal({
         if (next === state.tab) return;
         state.tab = next;
         renderTabs();
-        loadList({ append: false, resetScroll: true });
+        loadList({ append: false, resetScroll: false });
       });
     });
   }
@@ -874,8 +975,8 @@ export async function openLibraryAiOrganizerModal({
       : '';
 
     listEl.innerHTML = `${rowsHtml}${loadMoreHtml}`;
-    if (typeof preserveScrollTop === 'number') {
-      listEl.scrollTop = preserveScrollTop;
+    if (typeof preserveScrollTop === 'number' && metaPaneEl) {
+      metaPaneEl.scrollTop = preserveScrollTop;
     }
   }
 
@@ -888,7 +989,7 @@ export async function openLibraryAiOrganizerModal({
     if (append && state.loadingList) return;
     const seq = ++state.listSeq;
     state.loadingList = true;
-    const prevTop = (!resetScroll && listEl) ? listEl.scrollTop : 0;
+    const prevTop = (!resetScroll && metaPaneEl) ? metaPaneEl.scrollTop : 0;
 
     try {
       const sortBy = state.tab === 'pending' ? 'pending_priority' : 'meta_updated';
@@ -943,7 +1044,7 @@ export async function openLibraryAiOrganizerModal({
     }
 
     state.singleBusyId = book.id;
-    renderList({ preserveScrollTop: listEl ? listEl.scrollTop : 0 });
+    renderList({ preserveScrollTop: metaPaneEl ? metaPaneEl.scrollTop : 0 });
     try {
       const r = await analyzeSingleBookWithAi(book, {
         modelId: state.modelId,
@@ -996,7 +1097,7 @@ export async function openLibraryAiOrganizerModal({
     if (prevRunning && !nextBatch.running) {
       refreshOrganizer({ keepScroll: true });
     } else if (prevRunning !== Boolean(nextBatch.running)) {
-      renderList({ preserveScrollTop: listEl ? listEl.scrollTop : 0 });
+      renderList({ preserveScrollTop: metaPaneEl ? metaPaneEl.scrollTop : 0 });
     }
   });
 
@@ -1014,7 +1115,7 @@ export async function openLibraryAiOrganizerModal({
       state.dirty = true;
       refreshOrganizer({ keepScroll: true });
     } else if (prevRun !== Boolean(nextSplit.running)) {
-      renderList({ preserveScrollTop: listEl ? listEl.scrollTop : 0 });
+      renderList({ preserveScrollTop: metaPaneEl ? metaPaneEl.scrollTop : 0 });
     }
   });
 
@@ -1025,14 +1126,14 @@ export async function openLibraryAiOrganizerModal({
   });
 
   // ==========================================================================
-  // EVENTOS DA LISTA, ROLAGEM INFINITA E FILTROS
+  // EVENTOS DA LISTA, ROLAGEM INFINITA NO PAINEL INTEIRO E FILTROS
   // ==========================================================================
 
-  listEl?.addEventListener('scroll', () => {
-    if (destroyed || state.loadingList || !listEl) return;
+  metaPaneEl?.addEventListener('scroll', () => {
+    if (destroyed || state.loadingList || !metaPaneEl) return;
     if (state.books.length >= state.totalMatched) return;
-    const distBottom = listEl.scrollHeight - (listEl.scrollTop + listEl.clientHeight);
-    if (distBottom < 260) {
+    const distBottom = metaPaneEl.scrollHeight - (metaPaneEl.scrollTop + metaPaneEl.clientHeight);
+    if (distBottom < 320) {
       loadList({ append: true, resetScroll: false });
     }
   }, { passive: true });
@@ -1041,14 +1142,14 @@ export async function openLibraryAiOrganizerModal({
     state.searchQuery = searchInpEl.value || '';
     if (searchTimer) window.clearTimeout(searchTimer);
     searchTimer = window.setTimeout(() => {
-      loadList({ append: false, resetScroll: true });
+      loadList({ append: false, resetScroll: false });
     }, 180);
   });
 
   personalSelectEl?.addEventListener('change', () => {
     state.personalFilter = personalSelectEl.value || '';
     renderControls();
-    loadList({ append: false, resetScroll: true });
+    loadList({ append: false, resetScroll: false });
   });
 
   listEl?.addEventListener('click', async (ev) => {
