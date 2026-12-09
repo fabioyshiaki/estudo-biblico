@@ -80,6 +80,16 @@ import {
   clearCommentaryLookupCache
 } from '../formats/mysword-commentary.js';
 import {
+  getActiveOpenNote,
+  appendVerseToExistingNote,
+  createNoteWithVerse,
+  listAllExegesisNotes,
+  getOpenNoteId,
+  listStudies,
+  createStudy,
+  addVerseToStudy
+} from '../formats/verse-user-data.js';
+import {
   initReaderView,
   renderReader,
   stepChapter,
@@ -100,7 +110,6 @@ import {
   openDictionaryEntry,
   stepDictionaryEntry,
   renderDictionaryView,
-  initSelectionLookupBar,
   getDictionaryViewState,
   openActiveDictionaryTerms
 } from '../ui/dictionary-view.js';
@@ -112,8 +121,7 @@ import {
 import {
   openUnifiedSearchModal,
   closeUnifiedSearchModal,
-  clearBibleSearchSession,
-  attachBibleSearchToLookupFab
+  clearBibleSearchSession
 } from '../ui/bible-search-modal.js';
 import {
   openMapViewerModal,
@@ -173,6 +181,10 @@ import {
   closeVerseActionsMenu,
   ensureVerseActionsMenuStyles
 } from '../ui/verse-actions-menu.js';
+import {
+  initSelectionActionBar,
+  hideSelectionActionBar
+} from '../ui/selection-action-bar.js';
 import {
   openMaculaVersePanel,
   closeMaculaVersePanel,
@@ -393,6 +405,7 @@ function closeAllDockedWorkspaces({ keep = '' } = {}) {
   closeAiQuickAssistant();
   closeMaculaVersePanel();
   closeVerseActionsMenu();
+  hideSelectionActionBar();
   if (keep !== 'library') closeLibraryModal();
   if (keep !== 'exegesis') closeExegesisModal();
   if (keep !== 'maps') closeMapViewerModal();
@@ -414,10 +427,278 @@ function closeAllDockedWorkspaces({ keep = '' } = {}) {
   }
 }
 
+function getCurrentSelectionContext() {
+  const st = store.getState();
+  const ws = currentWorkspace || store.getActiveMode() || 'bible';
+
+  if (ws === 'commentary') {
+    const cmt = store.getActiveCommentary();
+    return {
+      book: st.book || 1,
+      chapter: st.chapter || 1,
+      verse: st.verse || 1,
+      refLabel: formatReference(st.book || 1, st.chapter || 1, st.verse || 1),
+      sourceLabel: getPreferredModuleLabel(cmt, 'Comentário', 'commentary')
+    };
+  }
+
+  if (ws === 'dictionary') {
+    const dict = store.getActiveDictionary();
+    const term = getActiveDictionaryTerm();
+    return {
+      book: st.book || 1,
+      chapter: st.chapter || 1,
+      verse: st.verse || 1,
+      refLabel: term || 'Dicionário',
+      sourceLabel: getPreferredModuleLabel(dict, 'Dicionário', 'dictionary')
+    };
+  }
+
+  const bible = store.getActiveBible();
+  const meta = WORKSPACE_META[ws];
+  return {
+    book: st.book || 1,
+    chapter: st.chapter || 1,
+    verse: st.verse || 1,
+    refLabel: ws === 'bible'
+      ? formatReference(st.book || 1, st.chapter || 1, st.verse || 1)
+      : ((meta && meta.label) || 'Estudo Bíblico'),
+    sourceLabel: ws === 'bible'
+      ? getPreferredModuleLabel(bible, 'Bíblia', 'bible')
+      : ''
+  };
+}
+
+async function sendSelectedTextToNote(selectedText) {
+  const cleanText = String(selectedText || '').trim();
+  if (!cleanText) return;
+
+  const ctx = getCurrentSelectionContext();
+  const openNote = await getActiveOpenNote().catch(() => null);
+
+  if (openNote) {
+    await appendVerseToExistingNote(openNote.id, {
+      book: ctx.book,
+      chapter: ctx.chapter,
+      verse: ctx.verse,
+      refLabel: ctx.refLabel,
+      bibleLabel: ctx.sourceLabel,
+      text: cleanText,
+      keepOpen: true
+    });
+    if (currentWorkspace === 'bible') renderReader({ resetScroll: false });
+    showToast(`Adicionado à nota aberta: "${openNote.title}".`);
+    return;
+  }
+
+  const allNotes = await listAllExegesisNotes().catch(() => []);
+  const modal = openModalShell({ title: 'Enviar para Nota' });
+  if (!modal || !modal.body) return;
+
+  let showNew = !allNotes.length;
+  let newTitle = `Nota — ${ctx.refLabel}`;
+  let keepOpen = true;
+
+  function render() {
+    const curOpenId = getOpenNoteId();
+    modal.body.innerHTML = `
+      <div class="vam-form-stack">
+        <div class="vam-preview-box" style="max-height:110px;">
+          <strong>${escapeHtml(ctx.refLabel)}${ctx.sourceLabel ? ` (${escapeHtml(ctx.sourceLabel)})` : ''}</strong>\n${escapeHtml(cleanText)}
+        </div>
+
+        <label style="display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:500;cursor:pointer;">
+          <input type="checkbox" id="sab-note-open" ${keepOpen ? 'checked' : ''} />
+          Manter nota aberta para receber os próximos trechos
+        </label>
+
+        <div class="vam-row-inline" style="justify-content:space-between;">
+          <strong style="font-size:13.5px;">Suas notas (${allNotes.length})</strong>
+          <button type="button" class="vam-mini-btn" id="sab-note-toggle">
+            ${showNew ? 'Ver notas existentes' : '+ Criar nova nota'}
+          </button>
+        </div>
+
+        ${showNew ? `
+          <div class="vam-card">
+            <input type="text" id="sab-note-title" class="vam-input" value="${escapeHtml(newTitle)}" placeholder="Título da nota" />
+            <div class="vam-row-inline" style="justify-content:flex-end;">
+              <button type="button" class="secondary-btn" id="sab-note-cancel">Cancelar</button>
+              <button type="button" class="primary-btn" id="sab-note-create">Criar e adicionar</button>
+            </div>
+          </div>
+        ` : `
+          <div class="vam-form-stack" style="max-height:260px;overflow-y:auto;">
+            ${allNotes.map((n) => `
+              <button type="button" class="cmp-modal-item" data-sab-note-id="${escapeHtml(n.id)}">
+                <span class="cmp-modal-item-text">
+                  <span>${escapeHtml(n.title || 'Nota')}${n.id === curOpenId ? ' (Aberta)' : ''}</span>
+                  ${n.body ? `<span class="cmp-modal-item-sub">${escapeHtml(n.body.slice(0, 95))}</span>` : ''}
+                </span>
+                <span class="cmp-modal-arrow">&rsaquo;</span>
+              </button>
+            `).join('')}
+          </div>
+        `}
+      </div>
+    `;
+
+    modal.body.querySelector('#sab-note-open')?.addEventListener('change', (ev) => {
+      keepOpen = Boolean(ev.target.checked);
+    });
+    modal.body.querySelector('#sab-note-toggle')?.addEventListener('click', () => {
+      showNew = !showNew;
+      render();
+    });
+    modal.body.querySelector('#sab-note-title')?.addEventListener('input', (ev) => {
+      newTitle = ev.target.value || '';
+    });
+    modal.body.querySelector('#sab-note-cancel')?.addEventListener('click', closeModal);
+    modal.body.querySelector('#sab-note-create')?.addEventListener('click', async () => {
+      const saved = await createNoteWithVerse({
+        title: newTitle,
+        book: ctx.book,
+        chapter: ctx.chapter,
+        verse: ctx.verse,
+        refLabel: ctx.refLabel,
+        bibleLabel: ctx.sourceLabel,
+        text: cleanText,
+        keepOpen
+      });
+      closeModal();
+      if (currentWorkspace === 'bible') renderReader({ resetScroll: false });
+      showToast(`Adicionado à nota "${saved.title}".`);
+    });
+    modal.body.querySelectorAll('[data-sab-note-id]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const nid = btn.getAttribute('data-sab-note-id') || '';
+        if (!nid) return;
+        const saved = await appendVerseToExistingNote(nid, {
+          book: ctx.book,
+          chapter: ctx.chapter,
+          verse: ctx.verse,
+          refLabel: ctx.refLabel,
+          bibleLabel: ctx.sourceLabel,
+          text: cleanText,
+          keepOpen
+        });
+        closeModal();
+        if (currentWorkspace === 'bible') renderReader({ resetScroll: false });
+        showToast(`Adicionado à nota "${saved.title}".`);
+      });
+    });
+  }
+
+  render();
+}
+
+function sendSelectedTextToStudy(selectedText) {
+  const cleanText = String(selectedText || '').trim();
+  if (!cleanText) return;
+
+  const ctx = getCurrentSelectionContext();
+  const modal = openModalShell({ title: 'Enviar para Estudo' });
+  if (!modal || !modal.body) return;
+
+  let studies = listStudies();
+  let selectedStudyId = studies[0] ? studies[0].id : '';
+  let selectedSectionId = (studies[0] && studies[0].sections && studies[0].sections[0])
+    ? studies[0].sections[0].id
+    : '';
+  let creatingNew = !studies.length;
+
+  function render() {
+    studies = listStudies();
+    const activeStudy = studies.find((s) => s.id === selectedStudyId) || studies[0] || null;
+    if (activeStudy) selectedStudyId = activeStudy.id;
+    const sections = activeStudy && Array.isArray(activeStudy.sections) ? activeStudy.sections : [];
+    if (sections.length && !sections.some((sc) => sc.id === selectedSectionId)) {
+      selectedSectionId = sections[0].id;
+    }
+
+    modal.body.innerHTML = `
+      <div class="vam-form-stack">
+        <div class="vam-preview-box" style="max-height:110px;">
+          <strong>${escapeHtml(ctx.refLabel)}${ctx.sourceLabel ? ` (${escapeHtml(ctx.sourceLabel)})` : ''}</strong>\n${escapeHtml(cleanText)}
+        </div>
+
+        <div class="vam-row-inline" style="justify-content:space-between;">
+          <strong style="font-size:13.5px;">Estudos escritos (${studies.length})</strong>
+          <button type="button" class="vam-mini-btn" id="sab-std-toggle">
+            ${creatingNew ? 'Escolher estudo existente' : '+ Novo estudo'}
+          </button>
+        </div>
+
+        ${creatingNew ? `
+          <div class="vam-card">
+            <input type="text" id="sab-std-title" class="vam-input" placeholder="Título do estudo" />
+            <div class="vam-row-inline" style="justify-content:flex-end;">
+              <button type="button" class="primary-btn" id="sab-std-create">Criar estudo</button>
+            </div>
+          </div>
+        ` : (studies.length ? `
+          <div class="vam-form-stack">
+            <select class="vam-select" id="sab-std-select">
+              ${studies.map((s) => `<option value="${escapeHtml(s.id)}" ${s.id === selectedStudyId ? 'selected' : ''}>${escapeHtml(s.title)}</option>`).join('')}
+            </select>
+            <select class="vam-select" id="sab-sec-select">
+              ${sections.map((sc) => `<option value="${escapeHtml(sc.id)}" ${sc.id === selectedSectionId ? 'selected' : ''}>${escapeHtml(sc.title)}</option>`).join('')}
+            </select>
+            <div class="vam-row-inline" style="justify-content:flex-end;">
+              <button type="button" class="secondary-btn" id="sab-std-cancel">Cancelar</button>
+              <button type="button" class="primary-btn" id="sab-std-save">Enviar ao estudo</button>
+            </div>
+          </div>
+        ` : '')}
+      </div>
+    `;
+
+    modal.body.querySelector('#sab-std-toggle')?.addEventListener('click', () => {
+      creatingNew = !creatingNew;
+      render();
+    });
+    modal.body.querySelector('#sab-std-create')?.addEventListener('click', () => {
+      const titleVal = modal.body.querySelector('#sab-std-title')?.value || '';
+      const created = createStudy({ title: titleVal });
+      selectedStudyId = created.id;
+      selectedSectionId = created.sections[0] ? created.sections[0].id : '';
+      creatingNew = false;
+      render();
+    });
+    modal.body.querySelector('#sab-std-select')?.addEventListener('change', (ev) => {
+      selectedStudyId = ev.target.value || '';
+      selectedSectionId = '';
+      render();
+    });
+    modal.body.querySelector('#sab-sec-select')?.addEventListener('change', (ev) => {
+      selectedSectionId = ev.target.value || '';
+    });
+    modal.body.querySelector('#sab-std-cancel')?.addEventListener('click', closeModal);
+    modal.body.querySelector('#sab-std-save')?.addEventListener('click', () => {
+      if (!selectedStudyId) return;
+      const res = addVerseToStudy({
+        studyId: selectedStudyId,
+        sectionId: selectedSectionId,
+        book: ctx.book,
+        chapter: ctx.chapter,
+        verse: ctx.verse,
+        refLabel: ctx.refLabel,
+        bibleLabel: ctx.sourceLabel,
+        text: cleanText
+      });
+      closeModal();
+      showToast(`Enviado para "${res.study.title}" → ${res.section.title}.`);
+    });
+  }
+
+  render();
+}
+
 function openSettingsSafe(opts = {}) {
   closeShellPopover();
   closeWordActionPopover();
   closeVerseActionsMenu();
+  hideSelectionActionBar();
   closeAiQuickAssistant();
   if (MODAL_ROOT_WORKSPACES.has(currentWorkspace)) {
     closeAllDockedWorkspaces();
@@ -433,6 +714,7 @@ function openDownloadInboxDialog() {
   closeShellPopover();
   closeWordActionPopover();
   closeVerseActionsMenu();
+  hideSelectionActionBar();
   runDownloadInboxCheck({
     manual: true,
     onSourcesUpdated: handleInboxSourcesUpdated,
@@ -450,6 +732,7 @@ function openMaculaPanelDialog({
   closeShellPopover();
   closeWordActionPopover();
   closeVerseActionsMenu();
+  hideSelectionActionBar();
   const st = store.getState();
   const targetBook = Number(book) || st.book || 1;
   const targetChapter = Number(chapter) || st.chapter || 1;
@@ -486,6 +769,7 @@ function openQuickAiDialog({ initialTab = '' } = {}) {
   closeShellPopover();
   closeWordActionPopover();
   closeVerseActionsMenu();
+  hideSelectionActionBar();
   openAiQuickAssistant({
     workspaceHint: currentWorkspace,
     initialTab,
@@ -603,6 +887,7 @@ function syncModeChrome() {
   closeShellPopover();
   closeWordActionPopover();
   closeVerseActionsMenu();
+  hideSelectionActionBar();
 
   document.getElementById('strip-bible')?.classList.toggle('hidden', !isBible);
   document.getElementById('strip-commentary')?.classList.toggle('hidden', !isCmt);
@@ -2469,6 +2754,7 @@ function bindShellEvents() {
   document.getElementById('btn-main-menu')?.addEventListener('click', (ev) => {
     closeWordActionPopover();
     closeVerseActionsMenu();
+    hideSelectionActionBar();
     openViewsDropdown({
       anchorEl: ev.currentTarget,
       activeWorkspace: currentWorkspace,
@@ -2532,6 +2818,7 @@ function bindShellEvents() {
   document.getElementById('btn-overflow-menu')?.addEventListener('click', () => {
     closeWordActionPopover();
     closeVerseActionsMenu();
+    hideSelectionActionBar();
     openOverflowDropdown({
       activeWorkspace: currentWorkspace
     });
@@ -2550,12 +2837,14 @@ function bindShellEvents() {
     closeShellPopover();
     closeWordActionPopover();
     closeVerseActionsMenu();
+    hideSelectionActionBar();
     openLocationPickerModal();
   });
 
   document.getElementById('btn-bible-picker')?.addEventListener('click', (ev) => {
     closeWordActionPopover();
     closeVerseActionsMenu();
+    hideSelectionActionBar();
     openModuleDropdown({
       kind: 'bible',
       anchorEl: ev.currentTarget,
@@ -2579,6 +2868,7 @@ function bindShellEvents() {
   document.getElementById('btn-cmt-nav-picker')?.addEventListener('click', () => {
     closeShellPopover();
     closeVerseActionsMenu();
+    hideSelectionActionBar();
     openLocationPickerModal();
   });
 
@@ -3069,17 +3359,37 @@ async function bootstrap() {
     }
   });
 
-  initSelectionLookupBar({
-    onLookup: (term) => openTermInDictionary(term, { searchAll: false }),
-    onLookupAll: (term) => openTermInDictionary(term, { searchAll: true })
-  });
-
-  attachBibleSearchToLookupFab({
-    onSearchBible: (term) => openUnifiedSearchDialog({
+  initSelectionActionBar({
+    onSearchBible: (text) => openUnifiedSearchDialog({
       kind: 'bible',
-      initialQuery: term,
+      initialQuery: text,
       autoRun: true
-    })
+    }),
+    onSearchDictionary: (text) => openTermInDictionary(text, { searchAll: false }),
+    onSearchCommentary: (text) => openUnifiedSearchDialog({
+      kind: 'commentary',
+      initialQuery: text,
+      autoRun: true
+    }),
+    onSearchUnified: (text) => openUnifiedSearchDialog({
+      kind: '',
+      initialQuery: text,
+      autoRun: true
+    }),
+    onSendToNote: (text) => {
+      sendSelectedTextToNote(text).catch((err) => {
+        showToast(err && err.message ? err.message : 'Erro ao enviar trecho para nota.');
+      });
+    },
+    onSendToStudy: (text) => {
+      sendSelectedTextToStudy(text);
+    },
+    onSendToAi: (text) => openGeminiAiDialog({
+      initialPrompt: text,
+      autoSend: false,
+      restoreMemory: false
+    }),
+    onToast: showToast
   });
 
   bindShellEvents();
