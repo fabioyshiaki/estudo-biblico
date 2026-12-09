@@ -1,20 +1,18 @@
 #!/usr/bin/env python3
 """
-Compilador independente do banco SQLite `centerblc_n1904.db` (v1 — Python puro).
+Compilador independente do banco SQLite `centerblc_n1904.db` (v2 — Sinopse de Kurt Aland por perícope individual).
 Fonte única e exclusiva: CenterBLC / ETCBC — Nestle 1904 GNT Text-Fabric 1.0.0 + BOLcomplement.
 Licença da fonte: MIT License (Copyright (c) 2024 Center of Biblical Languages and Computing).
+
+Correções v2:
+- Agrupa `n1904_synop_events` por perícope individual (`AlandSynopEventNr`), com detecção automática
+  de reinício por capítulo (`AlandSynopChapterNr`), preservando `AlandSynopNo` em `synop_section_no`.
+- Constrói intervalos contíguos reais em `passages_json` usando a ordem efetiva de versículos do N1904
+  (sem fundir passagens distantes do mesmo Evangelho e sem quebrar em versículos críticos omitidos).
 
 Isolamento por autor:
 - Grava exclusivamente `centerblc_n1904.db` com `project_id = centerblc_n1904` em `source_meta`.
 - Preserva linhas vazias em `iter_tf_data_lines()` garantindo alinhamento exato de todos os 137.779 slots.
-- Consolida:
-  1. `n1904_books`        -> 27 livros do NT (numeração canónica 40..66)
-  2. `n1904_verses`       -> 7.944 versículos com texto grego, Sinopse de Kurt Aland e contadores
-  3. `n1904_tokens`       -> 137.779 palavras com glosa nativa PT (`bol_gloss_PT.tf`), BGVB EN,
-                             Berean trans, morfologia, Strong, Louw-Nida, frequência, sinais críticos,
-                             variantes, referentes e argumentos (`frame`)
-  4. `n1904_clauses`      -> 42.506 orações com tipo, regra sintática e sintagmas (`phrases_json`)
-  5. `n1904_synop_events` -> Índice de eventos paralelos da Sinopse de Kurt Aland nos Evangelhos
 """
 
 import argparse
@@ -107,7 +105,8 @@ def to_int(val: object, default: int = 0) -> int:
     try:
         return int(float(s))
     except Exception:
-        return default
+        m = re.search(r"-?\d+", s)
+        return int(m.group(0)) if m else default
 
 
 def resolve_nt_book(raw: object) -> int:
@@ -161,7 +160,7 @@ def expand_slot_ranges(ranges: list[tuple[int, int]]) -> list[int]:
 
 def iter_tf_data_lines(path: Path):
     """
-    Itera (node_start, node_end, value) de um ficheiro Text-Fabric (.tf) @node em Python puro.
+    Itera (node_start, node_end, value) de um arquivo Text-Fabric (.tf) @node em Python puro.
     Preserva linhas vazias no corpo (incrementando `cur`) para alinhamento 100% exato.
     """
     if not path.exists():
@@ -217,7 +216,7 @@ def load_tf_node_dict(
 
 
 def load_tf_edge_map(path: Path, has_values: bool = False, max_from: int | None = None) -> dict[int, list[tuple[int, str]]]:
-    """Carrega um ficheiro Text-Fabric @edge (com ou sem @edgeValues)."""
+    """Carrega um arquivo Text-Fabric @edge (com ou sem @edgeValues)."""
     out: dict[int, list[tuple[int, str]]] = {}
     if not path.exists():
         return out
@@ -275,6 +274,18 @@ def load_tf_edge_map(path: Path, has_values: bool = False, max_from: int | None 
                     for tn in t_nodes:
                         lst.append((tn, val))
     return out
+
+
+def first_non_empty_feat(feat_map: dict[int, str], verse_node: int, slots: list[int]) -> str:
+    if verse_node > 0:
+        val = clean_opt(feat_map.get(verse_node, ""))
+        if val:
+            return val
+    for s in slots:
+        val = clean_opt(feat_map.get(s, ""))
+        if val:
+            return val
+    return ""
 
 
 def init_sqlite_schema(conn: sqlite3.Connection) -> None:
@@ -386,6 +397,7 @@ def init_sqlite_schema(conn: sqlite3.Connection) -> None:
 
         CREATE TABLE n1904_synop_events (
             synop_no TEXT PRIMARY KEY,
+            synop_section_no TEXT NOT NULL DEFAULT '',
             synop_chapter_nr TEXT NOT NULL DEFAULT '',
             synop_chapter TEXT NOT NULL DEFAULT '',
             synop_event_nr TEXT NOT NULL DEFAULT '',
@@ -503,7 +515,6 @@ def build_database(repo_dir: Path, output_db: Path, repo_url: str) -> None:
         f_lemma_occ = load_tf_node_dict(bol_dir / "bol_lemma_occ.tf", max_node=max_slot)
         f_declension = load_tf_node_dict(bol_dir / "bol_noun_declension.tf", max_node=max_slot)
         f_verb_type = load_tf_node_dict(bol_dir / "bol_verb_type.tf", max_node=max_slot)
-        # Sinopse de Aland pode estar anotada em word (1..max_slot) ou verse (v_lo..v_hi)
         f_synop_no = load_tf_node_dict(bol_dir / "AlandSynopNo.tf")
         f_synop_ch_nr = load_tf_node_dict(bol_dir / "AlandSynopChapterNr.tf")
         f_synop_ch = load_tf_node_dict(bol_dir / "AlandSynopChapter.tf")
@@ -511,7 +522,8 @@ def build_database(repo_dir: Path, output_db: Path, repo_url: str) -> None:
         f_synop_ev = load_tf_node_dict(bol_dir / "AlandSynopEvent.tf")
         print(
             f"[CenterBLC-N1904] BOLcomplement -> gloss_PT={len(f_gloss_pt)}, "
-            f"AlandSynopNo={len(f_synop_no)}, freq_rank={len(f_freq_rank)}"
+            f"AlandSynopNo={len(f_synop_no)}, AlandSynopEventNr={len(f_synop_ev_nr)}, "
+            f"freq_rank={len(f_freq_rank)}"
         )
 
     # Mapa rápido xml_id -> slot para resolver referent.tf em texto legível
@@ -535,6 +547,16 @@ def build_database(repo_dir: Path, output_db: Path, repo_url: str) -> None:
         slot_verse[s] = v
         if 40 <= b <= 66 and c >= 1 and v >= 1:
             verse_slots.setdefault((b, c, v), []).append(s)
+
+    # Índice sequencial real de versículos dentro de cada livro (para intervalos contíguos da Sinopse)
+    sorted_bcvs = sorted(verse_slots.keys())
+    bcv_seq_in_book: dict[tuple[int, int, int], int] = {}
+    per_book_counter: dict[int, int] = {}
+    for bcv in sorted_bcvs:
+        bk = bcv[0]
+        idx = per_book_counter.get(bk, 0) + 1
+        per_book_counter[bk] = idx
+        bcv_seq_in_book[bcv] = idx
 
     def format_node_label(target_slot: int) -> str:
         if target_slot <= 0 or target_slot > max_slot:
@@ -636,7 +658,6 @@ def build_database(repo_dir: Path, output_db: Path, repo_url: str) -> None:
     clause_rows = []
     verse_clause_counts: dict[tuple[int, int, int], int] = {}
 
-    # Ordenar orações por (primeiro slot, nó)
     sorted_clauses = sorted(
         ((slots[0], cl_n, slots) for cl_n, slots in clause_slots.items() if slots and 1 <= slots[0] <= max_slot),
         key=lambda x: (x[0], x[1]),
@@ -678,7 +699,50 @@ def build_database(repo_dir: Path, output_db: Path, repo_url: str) -> None:
             json.dumps(compact_ph, ensure_ascii=False),
         ))
 
-    # 6. Montar `n1904_tokens`, `n1904_verses`, `n1904_synop_events` e `n1904_books`
+    # 6A. Pré-analisar a numeração da Sinopse de Kurt Aland por versículo
+    verse_synop_raw: dict[tuple[int, int, int], dict] = {}
+    ev_nr_to_chapters: dict[str, set[str]] = {}
+
+    for bcv in sorted_bcvs:
+        slots = verse_slots[bcv]
+        v_node = verse_node_by_bcv.get(bcv, 0)
+        s_sec = first_non_empty_feat(f_synop_no, v_node, slots)
+        s_ch_nr = first_non_empty_feat(f_synop_ch_nr, v_node, slots)
+        s_ch = first_non_empty_feat(f_synop_ch, v_node, slots)
+        s_ev_nr = first_non_empty_feat(f_synop_ev_nr, v_node, slots)
+        s_ev = first_non_empty_feat(f_synop_ev, v_node, slots)
+        if s_ev_nr or s_sec or s_ev:
+            verse_synop_raw[bcv] = {
+                "sec": s_sec,
+                "ch_nr": s_ch_nr,
+                "ch": s_ch,
+                "ev_nr": s_ev_nr,
+                "ev": s_ev,
+            }
+            ch_id = s_ch_nr or s_sec
+            if s_ev_nr and ch_id:
+                ev_nr_to_chapters.setdefault(s_ev_nr, set()).add(ch_id)
+
+    ev_nr_resets_per_chapter = any(len(chs) > 1 for chs in ev_nr_to_chapters.values())
+    print(
+        f"[CenterBLC-N1904] Sinopse Aland -> versículos_anotados={len(verse_synop_raw)}, "
+        f"ev_nr_distintos={len(ev_nr_to_chapters)}, reinicia_por_capitulo={ev_nr_resets_per_chapter}"
+    )
+
+    def resolve_synop_key(sinfo: dict | None) -> str:
+        if not sinfo:
+            return ""
+        ev_nr = sinfo["ev_nr"]
+        ch_id = sinfo["ch_nr"] or sinfo["sec"]
+        if ev_nr:
+            if ev_nr_resets_per_chapter and ch_id:
+                return f"{ch_id}.{ev_nr}"
+            return ev_nr
+        if sinfo["sec"] and sinfo["ev"]:
+            return f"{sinfo['sec']}:{sinfo['ev']}"
+        return sinfo["sec"] or ch_id
+
+    # 6B. Montar `n1904_tokens`, `n1904_verses`, `n1904_synop_events` e `n1904_books`
     token_rows = []
     verse_rows = []
     synop_events_map: dict[str, dict] = {}
@@ -687,32 +751,28 @@ def build_database(repo_dir: Path, output_db: Path, repo_url: str) -> None:
     book_words_cnt: dict[int, int] = {}
     pt_gloss_filled = 0
 
-    for bcv in sorted(verse_slots.keys()):
+    for bcv in sorted_bcvs:
         b, c, v = bcv
         slots = verse_slots[bcv]
-        v_node = verse_node_by_bcv.get(bcv, 0)
+        sinfo = verse_synop_raw.get(bcv)
+        syn_key = resolve_synop_key(sinfo)
+        syn_ch = sinfo["ch"] if sinfo else ""
+        syn_ev = sinfo["ev"] if sinfo else ""
 
-        # Resolver Sinopse de Kurt Aland (tenta primeiro no nó de versículo, depois no 1.º slot)
-        syn_no = clean_opt(f_synop_no.get(v_node, "")) or clean_opt(f_synop_no.get(slots[0], ""))
-        syn_ch_nr = clean_opt(f_synop_ch_nr.get(v_node, "")) or clean_opt(f_synop_ch_nr.get(slots[0], ""))
-        syn_ch = clean_opt(f_synop_ch.get(v_node, "")) or clean_opt(f_synop_ch.get(slots[0], ""))
-        syn_ev_nr = clean_opt(f_synop_ev_nr.get(v_node, "")) or clean_opt(f_synop_ev_nr.get(slots[0], ""))
-        syn_ev = clean_opt(f_synop_ev.get(v_node, "")) or clean_opt(f_synop_ev.get(slots[0], ""))
-
-        if syn_no:
-            ev_obj = synop_events_map.get(syn_no)
+        if syn_key and sinfo:
+            ev_obj = synop_events_map.get(syn_key)
             if ev_obj is None:
                 ev_obj = {
-                    "synop_no": syn_no,
-                    "synop_chapter_nr": syn_ch_nr,
-                    "synop_chapter": syn_ch,
-                    "synop_event_nr": syn_ev_nr,
-                    "synop_event": syn_ev,
+                    "synop_no": syn_key,
+                    "synop_section_no": sinfo["sec"],
+                    "synop_chapter_nr": sinfo["ch_nr"],
+                    "synop_chapter": sinfo["ch"],
+                    "synop_event_nr": sinfo["ev_nr"],
+                    "synop_event": sinfo["ev"],
                     "books": {},
                 }
-                synop_events_map[syn_no] = ev_obj
-            bk_map = ev_obj["books"].setdefault(b, [])
-            bk_map.append((c, v))
+                synop_events_map[syn_key] = ev_obj
+            ev_obj["books"].setdefault(b, []).append((c, v))
 
         has_crit = 0
         has_var = 0
@@ -806,7 +866,7 @@ def build_database(repo_dir: Path, output_db: Path, repo_url: str) -> None:
             len(slots),
             verse_clause_counts.get(bcv, 0),
             verse_phrase_counts.get(bcv, 0),
-            syn_no,
+            syn_key,
             syn_ch,
             syn_ev,
             has_crit,
@@ -817,31 +877,57 @@ def build_database(repo_dir: Path, output_db: Path, repo_url: str) -> None:
         book_verses_cnt[b] = book_verses_cnt.get(b, 0) + 1
         book_words_cnt[b] = book_words_cnt.get(b, 0) + len(slots)
 
-    # Compactar passagens da Sinopse de Kurt Aland (livro + intervalo de versículos)
+    # Compactar passagens da Sinopse de Kurt Aland em intervalos contíguos reais por Evangelho
+    def synop_sort_key(item: tuple[str, dict]) -> tuple[int, int, str]:
+        ev = item[1]
+        ch_n = to_int(ev.get("synop_chapter_nr") or ev.get("synop_section_no"), 999999)
+        ev_n = to_int(ev.get("synop_event_nr") or item[0], 999999)
+        if ev_nr_resets_per_chapter:
+            return (ch_n, ev_n, item[0])
+        return (ev_n, ch_n, item[0])
+
     synop_rows = []
-    for syn_no, ev in sorted(synop_events_map.items(), key=lambda x: to_int(x[0], 999999)):
+    for syn_key, ev in sorted(synop_events_map.items(), key=synop_sort_key):
         passages = []
         for bk_num in sorted(ev["books"].keys()):
-            pairs = sorted(ev["books"][bk_num])
-            start_c, start_v = pairs[0]
-            end_c, end_v = pairs[-1]
+            pairs = sorted(set(ev["books"][bk_num]))
             bpt = NT_BOOK_META.get(bk_num, ("", "", f"Livro {bk_num}"))[2]
-            if start_c == end_c and start_v == end_v:
-                ref_lbl = f"{bpt} {start_c}:{start_v}"
-            elif start_c == end_c:
-                ref_lbl = f"{bpt} {start_c}:{start_v}–{end_v}"
-            else:
-                ref_lbl = f"{bpt} {start_c}:{start_v}–{end_c}:{end_v}"
-            passages.append({
-                "book": bk_num,
-                "chapter": start_c,
-                "verse": start_v,
-                "endChapter": end_c,
-                "endVerse": end_v,
-                "label": ref_lbl,
-            })
+
+            # Separar em blocos contíguos pela ordem real dos versículos presentes em N1904
+            spans: list[list[tuple[int, int]]] = []
+            for (cc, vv) in pairs:
+                if not spans:
+                    spans.append([(cc, vv)])
+                else:
+                    pc, pv = spans[-1][-1]
+                    prev_seq = bcv_seq_in_book.get((bk_num, pc, pv), -10)
+                    cur_seq = bcv_seq_in_book.get((bk_num, cc, vv), -1)
+                    if cur_seq == prev_seq + 1:
+                        spans[-1].append((cc, vv))
+                    else:
+                        spans.append([(cc, vv)])
+
+            for sp in spans:
+                start_c, start_v = sp[0]
+                end_c, end_v = sp[-1]
+                if start_c == end_c and start_v == end_v:
+                    ref_lbl = f"{bpt} {start_c}:{start_v}"
+                elif start_c == end_c:
+                    ref_lbl = f"{bpt} {start_c}:{start_v}–{end_v}"
+                else:
+                    ref_lbl = f"{bpt} {start_c}:{start_v}–{end_c}:{end_v}"
+                passages.append({
+                    "book": bk_num,
+                    "chapter": start_c,
+                    "verse": start_v,
+                    "endChapter": end_c,
+                    "endVerse": end_v,
+                    "label": ref_lbl,
+                })
+
         synop_rows.append((
-            syn_no,
+            syn_key,
+            ev["synop_section_no"],
             ev["synop_chapter_nr"],
             ev["synop_chapter"],
             ev["synop_event_nr"],
@@ -909,8 +995,9 @@ def build_database(repo_dir: Path, output_db: Path, repo_url: str) -> None:
     cur.executemany(
         """
         INSERT INTO n1904_synop_events (
-            synop_no, synop_chapter_nr, synop_chapter, synop_event_nr, synop_event, passages_json
-        ) VALUES (?, ?, ?, ?, ?, ?)
+            synop_no, synop_section_no, synop_chapter_nr, synop_chapter,
+            synop_event_nr, synop_event, passages_json
+        ) VALUES (?, ?, ?, ?, ?, ?, ?)
         """,
         synop_rows,
     )
@@ -926,7 +1013,7 @@ def build_database(repo_dir: Path, output_db: Path, repo_url: str) -> None:
         ("edition", "Nestle 1904 GNT Text-Fabric 1.0.0 + BOLcomplement"),
         ("language", "grc"),
         ("testament", "NT"),
-        ("schema_version", "1"),
+        ("schema_version", "2"),
         ("built_at", datetime.datetime.now(datetime.timezone.utc).isoformat()),
         ("books_count", str(len(book_rows))),
         ("verses_count", str(len(verse_rows))),
@@ -951,7 +1038,7 @@ def build_database(repo_dir: Path, output_db: Path, repo_url: str) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Compila CenterBLC Nestle 1904 Text-Fabric 1.0.0 + BOLcomplement em SQLite isolado.")
     parser.add_argument("--repo-dir", required=True, help="Caminho do clone local de CenterBLC/N1904")
-    parser.add_argument("--output", required=True, help="Caminho de saída do ficheiro centerblc_n1904.db")
+    parser.add_argument("--output", required=True, help="Caminho de saída do arquivo centerblc_n1904.db")
     parser.add_argument("--repo-url", default="https://github.com/CenterBLC/N1904.git")
     args = parser.parse_args()
     build_database(Path(args.repo_dir).resolve(), Path(args.output).resolve(), args.repo_url)
