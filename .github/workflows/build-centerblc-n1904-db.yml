@@ -11,7 +11,7 @@ on:
 jobs:
   build-centerblc-n1904:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
 
     steps:
       - name: Checkout do repositório do app
@@ -28,87 +28,69 @@ jobs:
           echo "Clonando: $REPO"
           git clone --depth 1 "$REPO" /tmp/centerblc_n1904
 
-      - name: Auditar 100% da estrutura Text-Fabric do CenterBLC/N1904
+      - name: Compilar centerblc_n1904.db (100% isolado)
         run: |
           mkdir -p dist_db
+          REPO="${{ github.event.inputs.repo_url || 'https://github.com/CenterBLC/N1904.git' }}"
+          python scripts/build_centerblc_n1904.py \
+            --repo-dir /tmp/centerblc_n1904 \
+            --output dist_db/centerblc_n1904.db \
+            --repo-url "$REPO"
+
+      - name: Validar integridade SQLite e amostras reais (Mt 1:1, Jo 1:1, Rm 8:1 e Sinopse Aland)
+        run: |
           python - << 'EOF'
-          from collections import Counter
-          from pathlib import Path
+          import sqlite3, sys
+          conn = sqlite3.connect("dist_db/centerblc_n1904.db")
+          cur = conn.cursor()
 
-          repo = Path("/tmp/centerblc_n1904")
-          out_path = Path("dist_db/centerblc_n1904_audit.txt")
-          ignored = {".git", "__pycache__"}
+          meta = dict(cur.execute("SELECT key, value FROM source_meta").fetchall())
+          counts = {
+              "books": cur.execute("SELECT COUNT(*) FROM n1904_books").fetchone()[0],
+              "verses": cur.execute("SELECT COUNT(*) FROM n1904_verses").fetchone()[0],
+              "tokens": cur.execute("SELECT COUNT(*) FROM n1904_tokens").fetchone()[0],
+              "clauses": cur.execute("SELECT COUNT(*) FROM n1904_clauses").fetchone()[0],
+              "synop_events": cur.execute("SELECT COUNT(*) FROM n1904_synop_events").fetchone()[0],
+              "pt_gloss": cur.execute("SELECT COUNT(*) FROM n1904_tokens WHERE gloss_pt != ''").fetchone()[0],
+          }
 
-          lines = []
-          def log(s=""):
-              lines.append(str(s))
+          mt1_toks = cur.execute(
+              "SELECT word_pos, surface, lemma, strong, ln, morph, gloss_pt, gloss_en, freq_rank FROM n1904_tokens WHERE book=40 AND chapter=1 AND verse=1 ORDER BY word_pos LIMIT 8"
+          ).fetchall()
+          jn1_toks = cur.execute(
+              "SELECT word_pos, surface, lemma, strong, ln, morph, gloss_pt, trans_en FROM n1904_tokens WHERE book=43 AND chapter=1 AND verse=1 ORDER BY word_pos LIMIT 10"
+          ).fetchall()
+          jn1_clauses = cur.execute(
+              "SELECT clause_idx, cltype, rule, text_greek, substr(phrases_json, 1, 140) FROM n1904_clauses WHERE book=43 AND chapter=1 AND verse=1 ORDER BY clause_idx"
+          ).fetchall()
+          rm8_verse = cur.execute(
+              "SELECT text_greek, words_count, clauses_count, phrases_count FROM n1904_verses WHERE book=45 AND chapter=8 AND verse=1"
+          ).fetchone()
+          synop_sample = cur.execute(
+              "SELECT synop_no, synop_chapter, synop_event, substr(passages_json, 1, 140) FROM n1904_synop_events LIMIT 5"
+          ).fetchall()
+          mt1_synop = cur.execute(
+              "SELECT synop_no, synop_chapter, synop_event FROM n1904_verses WHERE book=40 AND chapter=1 AND verse=1"
+          ).fetchone()
 
-          all_files = sorted(
-              p for p in repo.rglob("*")
-              if p.is_file() and not any(part in ignored for part in p.parts)
-          )
+          print("META:", meta)
+          print("TOTAIS:", counts)
+          print("Mt 1:1 (tokens):", mt1_toks)
+          print("Mt 1:1 (Sinopse):", mt1_synop)
+          print("Jo 1:1 (tokens):", jn1_toks)
+          print("Jo 1:1 (orações):", jn1_clauses)
+          print("Rm 8:1 (versículo):", rm8_verse)
+          print("AMOSTRA Sinopse Aland:", synop_sample)
 
-          log(f"=== ARVORE GERAL ({len(all_files)} arquivos) ===")
-          ext_cnt = Counter(p.suffix.lower() or "<sem_ext>" for p in all_files)
-          log(f"Extensões: {ext_cnt.most_common(20)}")
-          for p in all_files[:180]:
-              rel = p.relative_to(repo)
-              log(f"- {rel} ({p.stat().st_size} bytes)")
-          if len(all_files) > 180:
-              log(f"... (+{len(all_files) - 180} arquivos omitidos)")
-
-          for doc_name in ("README.md", "README.txt", "LICENSE", "LICENSE.md", "LICENSE.txt"):
-              dp = repo / doc_name
-              if dp.exists() and dp.is_file():
-                  log(f"\n=== {doc_name} ===")
-                  log(dp.read_text(encoding="utf-8", errors="ignore")[:6000])
-
-          tf_files = [p for p in all_files if p.suffix.lower() == ".tf"]
-          tf_dirs = sorted({str(p.parent.relative_to(repo)) for p in tf_files})
-          log(f"\n=== PASTAS TF ENCONTRADAS ({len(tf_dirs)}): {tf_dirs} ===")
-
-          # Auditar a última pasta tf (em ordem lexicográfica) ou todas se forem poucas
-          target_dir_rel = tf_dirs[-1] if tf_dirs else ""
-          target_tf = [p for p in tf_files if str(p.parent.relative_to(repo)) == target_dir_rel]
-          log(f"\n=== DETALHAMENTO DOS {len(target_tf)} ARQUIVOS .TF EM '{target_dir_rel}' ===")
-
-          for p in target_tf:
-              rel = p.relative_to(repo)
-              log(f"\n--- TF: {rel} ({p.stat().st_size} bytes) ---")
-              try:
-                  with p.open("r", encoding="utf-8", errors="ignore") as fh:
-                      header_lines = []
-                      data_samples = []
-                      in_data = False
-                      total_lines = 0
-                      empty_data_lines = 0
-                      for raw in fh:
-                          total_lines += 1
-                          s = raw.rstrip("\r\n")
-                          if not in_data:
-                              if s == "":
-                                  in_data = True
-                              elif len(header_lines) < 15:
-                                  header_lines.append(s[:160])
-                          else:
-                              if s == "":
-                                  empty_data_lines += 1
-                              if len(data_samples) < 10:
-                                  data_samples.append(repr(s[:120]))
-                  log(f"Total linhas: {total_lines} | Linhas vazias no corpo: {empty_data_lines}")
-                  for hl in header_lines:
-                      log(f"  H: {hl}")
-                  log(f"  Amostras corpo: {data_samples}")
-              except Exception as exc:
-                  log(f"  ERRO: {exc}")
-
-          out_path.write_text("\n".join(lines), encoding="utf-8")
-          print(f"Auditoria concluída: {out_path} ({out_path.stat().st_size} bytes, {len(lines)} linhas)")
+          if counts["books"] != 27 or counts["tokens"] < 137000 or counts["clauses"] < 40000:
+              sys.stderr.write(f"ERRO: Contagens abaixo do esperado: {counts}\n")
+              sys.exit(1)
+          conn.close()
           EOF
 
-      - name: Publicar auditoria nos Artifacts
+      - name: Publicar centerblc_n1904.db nos Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: centerblc-n1904-audit
-          path: dist_db/centerblc_n1904_audit.txt
-          retention-days: 7
+          name: centerblc-n1904-db
+          path: dist_db/centerblc_n1904.db
+          retention-days: 30
