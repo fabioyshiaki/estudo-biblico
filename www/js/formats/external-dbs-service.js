@@ -1,5 +1,5 @@
 /**
- * Serviço Modular de Bancos Linguísticos Externos Independentes por Autor (Grupos A, B e C).
+ * Serviço Modular de Bancos Linguísticos e Temáticos Externos Independentes por Autor (Grupos A, B, C e D).
  *
  * Princípios de arquitetura:
  * - Cada projeto de autor diferente vive em seu próprio banco SQLite dentro de
@@ -14,7 +14,8 @@
  * - `centerblc_lxx` (CenterBLC — Septuaginta Rahlfs 1935, AT em Grego + recensões paralelas
  *   + resumo leve por capítulo `getCenterBlcLxxChapterSummary` para etiqueta unificada).
  * - `stepbible_data` acoplado em `stepbible-service.js`.
- * - Os demais projetos dos Grupos A, B e C estão acoplados em seus respectivos serviços dedicados.
+ * - Os demais projetos dos Grupos A, B, C e D (incluindo `biblical_sacrifices`) estão
+ *   acoplados em seus respectivos serviços dedicados.
  */
 
 import { nativeBridge } from '../bridge/native-bridge.js';
@@ -38,7 +39,7 @@ const MAX_LXX_VERSE_CACHE = 160;
 const MAX_LXX_CHAPTER_CACHE = 40;
 
 /**
- * Catálogo oficial dos 10 projetos independentes (Grupos A, B e C), em ordem de prioridade.
+ * Catálogo oficial dos 11 projetos independentes (Grupos A, B, C e D), em ordem de prioridade.
  * Cada entrada identifica unicamente um banco isolado por `project_id`.
  */
 export const EXTERNAL_DB_CATALOG = Object.freeze([
@@ -181,6 +182,20 @@ export const EXTERNAL_DB_CATALOG = Object.freeze([
     isRtl: false,
     accentColor: '#64748b',
     descriptionPt: 'Gramática distribucional comparada (Grego, Latim e Hebraico).'
+  },
+  {
+    projectId: 'biblical_sacrifices',
+    group: 'D',
+    shortLabel: 'Sacrifícios (AT/NT)',
+    authorShort: 'Atlas Sacrificial',
+    authorFull: 'Curadoria Bíblica + BibleData (CC BY) + OpenBible + Sefaria (CC0/DP) + Zooarqueologia',
+    expectedFolder: 'EstudoBiblico/Bancos/Sacrificios',
+    expectedFile: 'biblical_sacrifices.db',
+    testaments: ['OT', 'NT'],
+    language: 'mixed',
+    isRtl: false,
+    accentColor: '#b91c1c',
+    descriptionPt: 'Sistema Sacrificial Bíblico: taxonomia, consultor cruzado, calculadora prescritiva, 5 períodos, Mishná aberta e zooarqueologia.'
   }
 ]);
 
@@ -280,7 +295,7 @@ export function clearExternalDbsCache() {
 }
 
 /**
- * Lista todos os bancos linguísticos independentes instalados em `EstudoBiblico/Bancos/`.
+ * Lista todos os bancos linguísticos e temáticos independentes instalados em `EstudoBiblico/Bancos/`.
  */
 export async function listInstalledExternalDbs({ forceRefresh = false } = {}) {
   const now = Date.now();
@@ -356,7 +371,7 @@ export async function getInstalledExternalDb(projectId, { forceRefresh = false }
 }
 
 /**
- * Retorna os bancos linguísticos externos instalados que possuem dados para o testamento do livro informado.
+ * Retorna os bancos externos instalados que possuem dados para o testamento do livro informado.
  */
 export async function getExternalDbsForBook(book, { forceRefresh = false } = {}) {
   const b = Number(book) || 0;
