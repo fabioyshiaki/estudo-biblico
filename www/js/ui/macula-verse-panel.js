@@ -4,7 +4,7 @@
  * Reutilizável no Leitor Bíblico (`reader-view.js`), na Mesa Exegética
  * (`exegesis-replica-readers.js`) e na ponte com a IA Gemini (`gemini-studio-modal.js`).
  *
- * Melhorias consolidadas (Blocos 21E + 22B + 23B + 24B + 25B + 26B — Grupo A completo + BHSA, OpenText & BDB Raízes Grupo B):
+ * Melhorias consolidadas (Blocos 21E + 22B + 23B + 24B + 25B + 26B + 27B — Grupo A completo + BHSA, OpenText, BDB Raízes & Papéis Cognitivos Grupo B):
  * - Crítica Textual da Clear-Bible (`SBLGNT × Nestle 1904`) no mesmo padrão visual de cartões
  *   de variantes do STEPBible + destaque inline palavra por palavra nos dois textos completos
  *   + botão `Inspecionar` saltando direto para a palavra no Interlinear.
@@ -12,8 +12,8 @@
  *   `initialSourceId`, `initialTab`, `initialSubTab`, `initialRecension` e `focusSection`.
  * - Sincronização completa dos modos (`PT-BR | Ambos | Original`) e invalidação de cache
  *   para Clear-Bible, Septuaginta (`CenterBLC`), STEPBible (`Tyndale House`),
- *   Peshitta (`ETCBC`), BibCrit (`Jossifresben`), BHSA (`ETCBC`), OpenText (`OpenText.org`)
- *   e BDB Raízes (`Open Scriptures`).
+ *   Peshitta (`ETCBC`), BibCrit (`Jossifresben`), BHSA (`ETCBC`), OpenText (`OpenText.org`),
+ *   BDB Raízes (`Open Scriptures`) e Papéis Cognitivos (`C. H. Jensen`).
  * - Prompt de IA dedicado para cada fonte, preservando isolamento total de autoria.
  */
 
@@ -63,6 +63,7 @@ import { clearBibCritCache } from '../formats/bibcrit-service.js';
 import { clearBhsaCache } from '../formats/bhsa-service.js';
 import { clearOpenTextCache } from '../formats/opentext-service.js';
 import { clearHebrewLexiconCache } from '../formats/hebrew-lexicon-service.js';
+import { clearChJensenCache } from '../formats/chjensen-service.js';
 import {
   ensureExternalDbsPanelStyles,
   buildSourceSwitcherBarHtml,
@@ -1177,7 +1178,7 @@ export function closeMaculaVersePanel() {
   }
 }
 
-// CONTINUA NA PARTE 2C-2 (cole o Bloco 26B Parte 2C-2 imediatamente abaixo desta linha)
+// CONTINUA NA PARTE 2C-2 (cole o Bloco 27B Parte 2C-2 imediatamente abaixo desta linha)
 /**
  * Abre o Painel do Texto Original para qualquer versículo dos 66 livros, com suporte
  * nativo à alternância isolada entre a base Clear-Bible e bancos independentes por autor
@@ -1190,7 +1191,7 @@ export function openMaculaVersePanel({
   verse = 1,
   initialTab = 'interlinear', // 'interlinear' | 'syntax' | 'participants' | 'discourse'
   initialSourceId = 'clear_bible',
-  initialSubTab = '',         // ex.: 'interlinear' | 'criticism' | 'names' (STEPBible) | 'discourse' (BHSA / OpenText) | 'verse' | 'search' (BDB Raízes)
+  initialSubTab = '',         // ex.: 'interlinear' | 'criticism' | 'names' (STEPBible) | 'discourse' (BHSA / OpenText) | 'verse' | 'search' (BDB Raízes) | 'roles' | 'aktionsart' | 'locdir' | 'participles' | 'collo' (C. H. Jensen)
   initialRecension = '',      // ex.: 'A' | 'B' | 'OG' | 'Th' (Septuaginta LXX)
   focusSection = '',          // 'speakers' | 'conditionals' | 'criticism' (Clear-Bible)
   onLookupDictionary = null,
@@ -1233,7 +1234,7 @@ export function openMaculaVersePanel({
   let synonymState = { lemma: '', loading: false, data: null };
   let occState = { label: '', loading: false, items: null };
 
-  // Estado da Central de Tradução PT-BR em Lote + Modos de Exibição (Clear-Bible + LXX + STEPBible + Peshitta + BibCrit + BHSA + OpenText + BDB Raízes)
+  // Estado da Central de Tradução PT-BR em Lote + Modos de Exibição (Clear-Bible + LXX + STEPBible + Peshitta + BibCrit + BHSA + OpenText + BDB Raízes + C. H. Jensen)
   let showTrDrawer = false;
   let trInspect = null;
   let trInspectLoading = false;
@@ -1282,6 +1283,7 @@ export function openMaculaVersePanel({
     clearBhsaCache();
     clearOpenTextCache();
     clearHebrewLexiconCache();
+    clearChJensenCache();
   }
 
   function findExternalDbById(sourceId) {
@@ -2683,7 +2685,7 @@ export function openMaculaVersePanel({
         <div class="mac-card mac-card--accent">
           <div class="mac-card-title">Base do Texto Original (<code>macula_bible.db</code>) ainda não instalada</div>
           <div style="color:var(--text-muted);">
-            Para ativar análise interlinear dos 66 livros, árvores sintáticas, rastreador de participantes, condicionais do NT e citações de falantes, copie o arquivo <strong><code>macula_bible.db</code></strong> (ou bancos independentes como <code>centerblc_lxx.db</code>, <code>stepbible_data.db</code>, <code>etcbc_peshitta.db</code>, <code>bibcrit.db</code>, <code>etcbc_bhsa.db</code>, <code>opentext_nt.db</code> e <code>hebrew_lexicon.db</code>) para <code>EstudoBiblico/Download/</code> ou <code>${escapeHtml((dbStatus && dbStatus.expectedPath) || 'EstudoBiblico/Bancos/MACULA/macula_bible.db')}</code>.
+            Para ativar análise interlinear dos 66 livros, árvores sintáticas, rastreador de participantes, condicionais do NT e citações de falantes, copie o arquivo <strong><code>macula_bible.db</code></strong> (ou bancos independentes como <code>centerblc_lxx.db</code>, <code>stepbible_data.db</code>, <code>etcbc_peshitta.db</code>, <code>bibcrit.db</code>, <code>etcbc_bhsa.db</code>, <code>opentext_nt.db</code>, <code>hebrew_lexicon.db</code> e <code>semantic_roles_bh.db</code>) para <code>EstudoBiblico/Download/</code> ou <code>${escapeHtml((dbStatus && dbStatus.expectedPath) || 'EstudoBiblico/Bancos/MACULA/macula_bible.db')}</code>.
           </div>
           ${typeof onOpenInboxSetup === 'function' ? '<div><button type="button" class="mac-btn mac-btn--primary" id="mac-open-inbox">Verificar pasta Download</button></div>' : ''}
         </div>
@@ -2905,6 +2907,13 @@ export function openMaculaVersePanel({
         prompt = [
           `Faça uma análise lexical e de família de raízes em português para ${refLbl} baseada exclusivamente nos dados verificados do Open Scriptures HebrewLexicon (Brown-Driver-Briggs + Strong) abaixo (sem inventar raízes, etimologias ou sentidos).`,
           'Destaque: (1) a raiz hebraica/aramaica principal e como os sentidos se desdobram no verbete BDB (incluindo binyanim/troncos verbais quando presentes), (2) a relação com os derivados da mesma família de raiz, (3) a correspondência com o verbete Strong e (4) o cuidado exegético para não cair em falácia etimológica ao aplicar o sentido no contexto do versículo.',
+          '',
+          grounding
+        ].join('\n');
+      } else if (isExt && activeSourceId === 'chjensen_semantic_roles') {
+        prompt = [
+          `Faça uma análise semântico-cognitiva e verbal em português de ${refLbl} baseada exclusivamente nos dados verificados de Christian Højgaard Jensen (Semantic Roles in Biblical Hebrew) abaixo (sem inventar papéis, volição, causação ou morfologia).`,
+          'Destaque: (1) a hierarquia de papéis cognitivos e o grau de agentividade (Volição, Instigação, Afetação e eventual negação/Frustrativo) se presentes no versículo, (2) o Aktionsart verbal (Ativo/Dinâmico vs. Estativo, marcação de Causação e classe semântica), (3) a distinção espacial dos complementos (Direcional vs. Locativo vs. Não-espacial) e o comportamento sintático dos particípios (pdp e ordem SV/VS) quando anotados, e (4) implicações práticas para tradução e exegese.',
           '',
           grounding
         ].join('\n');
