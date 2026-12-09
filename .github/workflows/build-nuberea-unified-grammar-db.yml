@@ -1,0 +1,310 @@
+name: Compilar Banco NuBerea (Gramática Unificada)
+
+on:
+  workflow_dispatch:
+    inputs:
+      repo_url:
+        description: 'URL oficial do repositório GitHub NuBerea (Gramática Unificada)'
+        required: true
+        type: string
+
+jobs:
+  build-nuberea-unified-grammar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout do repositório do app
+        uses: actions/checkout@v4
+
+      - name: Configurar Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Clonar repositório oficial NuBerea (Gramática Unificada)
+        env:
+          REPO_URL: ${{ github.event.inputs.repo_url }}
+        run: |
+          if [ -z "$REPO_URL" ]; then
+            echo "ERRO: Informe a URL oficial do repositório em repo_url." >&2
+            exit 1
+          fi
+          case "$REPO_URL" in
+            http://*|https://*) ;;
+            *)
+              echo "ERRO: repo_url deve começar com http:// ou https:// (recebido: $REPO_URL)" >&2
+              exit 1
+              ;;
+          esac
+          echo "Clonando: $REPO_URL"
+          git clone --depth 1 "$REPO_URL" /tmp/nuberea_unified_grammar
+
+      - name: Auditar 100% da estrutura do repositório NuBerea (multiformato)
+        env:
+          REPO_URL: ${{ github.event.inputs.repo_url }}
+        run: |
+          mkdir -p dist_db
+          python - << 'EOF'
+          import csv
+          import json
+          import os
+          import sqlite3
+          import tarfile
+          import xml.etree.ElementTree as ET
+          import zipfile
+          from collections import Counter
+          from pathlib import Path
+
+          repo = Path("/tmp/nuberea_unified_grammar")
+          out_path = Path("dist_db/nuberea_unified_grammar_audit.txt")
+          ignored = {".git", "__pycache__", "node_modules"}
+
+          lines = []
+          def log(s=""):
+              lines.append(str(s))
+
+          log(f"REPO_URL: {os.environ.get('REPO_URL', '')}")
+
+          all_files = sorted(
+              p for p in repo.rglob("*")
+              if p.is_file() and not any(part in ignored for part in p.parts)
+          )
+
+          log(f"\n=== ARVORE GERAL ({len(all_files)} arquivos) ===")
+          ext_cnt = Counter(p.suffix.lower() or "<sem_ext>" for p in all_files)
+          log(f"Extensões: {ext_cnt.most_common(30)}")
+          for p in all_files[:220]:
+              rel = p.relative_to(repo)
+              log(f"- {rel} ({p.stat().st_size} bytes)")
+          if len(all_files) > 220:
+              log(f"... (+{len(all_files) - 220} arquivos omitidos)")
+
+          # 1. Documentação e licença na raiz
+          for doc_name in (
+              "README.md", "README.txt", "README.rst", "readme.md",
+              "LICENSE", "LICENSE.md", "LICENSE.txt", "COPYING"
+          ):
+              dp = repo / doc_name
+              if dp.exists() and dp.is_file():
+                  log(f"\n=== {doc_name} ===")
+                  log(dp.read_text(encoding="utf-8", errors="ignore")[:8000])
+
+          # 2. Arquivos tabulares (.csv, .tsv, .tab)
+          tab_files = [p for p in all_files if p.suffix.lower() in (".csv", ".tsv", ".tab")]
+          if tab_files:
+              log(f"\n=== ARQUIVOS TABULARES ({len(tab_files)}) ===")
+              for p in tab_files[:60]:
+                  rel = p.relative_to(repo)
+                  log(f"\n--- TAB: {rel} ({p.stat().st_size} bytes) ---")
+                  try:
+                      with p.open("r", encoding="utf-8-sig", errors="ignore", newline="") as fh:
+                          sample = fh.read(4096)
+                          fh.seek(0)
+                          delim = "\t" if p.suffix.lower() in (".tsv", ".tab") or sample.count("\t") > sample.count(",") else ","
+                          if delim == "," and sample.count(";") > sample.count(","):
+                              delim = ";"
+                          reader = csv.reader(fh, delimiter=delim)
+                          header = next(reader, [])
+                          rows_count = 0
+                          first_rows = []
+                          col_vals = [Counter() for _ in range(len(header))]
+                          for row in reader:
+                              rows_count += 1
+                              if len(first_rows) < 2:
+                                  first_rows.append([c[:100] for c in row[:25]])
+                              if rows_count <= 2000:
+                                  for idx in range(min(len(header), len(row))):
+                                      val = row[idx].strip()
+                                      if val and len(col_vals[idx]) <= 40:
+                                          col_vals[idx][val[:60]] += 1
+                      log(f"Delim: {repr(delim)} | Linhas: {rows_count} | Colunas ({len(header)}): {header[:30]}")
+                      for r_i, fr in enumerate(first_rows, 1):
+                          log(f"  Amostra {r_i}: {fr}")
+                      cats = []
+                      for idx, h in enumerate(header[:30]):
+                          c = col_vals[idx]
+                          if 1 <= len(c) <= 20:
+                              top = [f"{k}({v})" for k, v in c.most_common(8)]
+                              cats.append(f"{h}: {', '.join(top)}")
+                      if cats:
+                          log("  Categorias detectadas:")
+                          for ct in cats[:12]:
+                              log(f"    * {ct}")
+                  except Exception as exc:
+                      log(f"  ERRO: {exc}")
+
+          # 3. Arquivos JSON / JSONL
+          json_files = [p for p in all_files if p.suffix.lower() in (".json", ".jsonl", ".ndjson")]
+          if json_files:
+              log(f"\n=== ARQUIVOS JSON / JSONL ({len(json_files)}) ===")
+              for p in json_files[:50]:
+                  rel = p.relative_to(repo)
+                  size = p.stat().st_size
+                  log(f"\n--- JSON: {rel} ({size} bytes) ---")
+                  try:
+                      if p.suffix.lower() in (".jsonl", ".ndjson"):
+                          cnt = 0
+                          samples = []
+                          with p.open("r", encoding="utf-8", errors="ignore") as fh:
+                              for raw in fh:
+                                  s = raw.strip()
+                                  if not s:
+                                      continue
+                                  cnt += 1
+                                  if len(samples) < 2:
+                                      samples.append(s[:400])
+                          log(f"Total linhas JSONL: {cnt}")
+                          for i, sm in enumerate(samples, 1):
+                              log(f"  Amostra {i}: {sm}")
+                      elif size <= 25 * 1024 * 1024:
+                          data = json.loads(p.read_text(encoding="utf-8-sig", errors="ignore"))
+                          if isinstance(data, list):
+                              log(f"Tipo: list | Itens: {len(data)}")
+                              for i, item in enumerate(data[:2], 1):
+                                  log(f"  Amostra {i}: {json.dumps(item, ensure_ascii=False)[:400]}")
+                          elif isinstance(data, dict):
+                              keys = list(data.keys())
+                              log(f"Tipo: dict | Chaves ({len(keys)}): {keys[:25]}")
+                              for k in keys[:3]:
+                                  val = data[k]
+                                  if isinstance(val, list):
+                                      log(f"  Chave '{k}': list({len(val)}) -> {json.dumps(val[:1], ensure_ascii=False)[:300]}")
+                                  else:
+                                      log(f"  Chave '{k}': {json.dumps(val, ensure_ascii=False)[:300]}")
+                          else:
+                              log(f"Tipo: {type(data).__name__} -> {str(data)[:300]}")
+                      else:
+                          with p.open("r", encoding="utf-8", errors="ignore") as fh:
+                              head_txt = fh.read(1200)
+                          log(f"Arquivo grande (>25MB). Início: {repr(head_txt[:600])}")
+                  except Exception as exc:
+                      log(f"  ERRO: {exc}")
+
+          # 4. Bancos SQLite prontos (.db, .sqlite, .sqlite3)
+          db_files = [p for p in all_files if p.suffix.lower() in (".db", ".sqlite", ".sqlite3")]
+          if db_files:
+              log(f"\n=== BANCOS SQLITE NO REPO ({len(db_files)}) ===")
+              for p in db_files[:15]:
+                  rel = p.relative_to(repo)
+                  log(f"\n--- SQLITE: {rel} ({p.stat().st_size} bytes) ---")
+                  try:
+                      conn = sqlite3.connect(f"file:{p}?mode=ro", uri=True)
+                      cur = conn.cursor()
+                      tables = cur.execute(
+                          "SELECT name, sql FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
+                      ).fetchall()
+                      log(f"Tabelas ({len(tables)}): {[t[0] for t in tables]}")
+                      for tname, tsql in tables[:30]:
+                          cnt = cur.execute(f'SELECT COUNT(*) FROM "{tname}"').fetchone()[0]
+                          samp = cur.execute(f'SELECT * FROM "{tname}" LIMIT 2').fetchall()
+                          log(f"  Tabela {tname} ({cnt} linhas) | SQL: {(tsql or '').replace(chr(10), ' ')[:240]}")
+                          for i, r in enumerate(samp, 1):
+                              log(f"    Amostra {i}: {[str(x)[:80] for x in r[:15]]}")
+                      conn.close()
+                  except Exception as exc:
+                      log(f"  ERRO: {exc}")
+
+          # 5. Arquivos XML
+          xml_files = [p for p in all_files if p.suffix.lower() == ".xml"]
+          if xml_files:
+              log(f"\n=== ARQUIVOS XML ({len(xml_files)}) ===")
+              for p in xml_files[:30]:
+                  rel = p.relative_to(repo)
+                  log(f"\n--- XML: {rel} ({p.stat().st_size} bytes) ---")
+                  try:
+                      tag_cnt = Counter()
+                      sample_elems = []
+                      root_tag = ""
+                      events = 0
+                      for ev, elem in ET.iterparse(str(p), events=("start",)):
+                          if not root_tag:
+                              root_tag = elem.tag
+                          tag_cnt[elem.tag] += 1
+                          if len(sample_elems) < 8:
+                              sample_elems.append((elem.tag, dict(list(elem.attrib.items())[:8]), (elem.text or "").strip()[:60]))
+                          events += 1
+                          if events >= 150000:
+                              break
+                      log(f"Root: {root_tag} | Tags (top 15, até {events} nós): {tag_cnt.most_common(15)}")
+                      for se in sample_elems:
+                          log(f"  Elem: {se}")
+                  except Exception as exc:
+                      log(f"  ERRO: {exc}")
+
+          # 6. Arquivos Text-Fabric (.tf)
+          tf_files = [p for p in all_files if p.suffix.lower() == ".tf"]
+          if tf_files:
+              tf_dirs = sorted({str(p.parent.relative_to(repo)) for p in tf_files})
+              log(f"\n=== ARQUIVOS TEXT-FABRIC ({len(tf_files)} em {tf_dirs}) ===")
+              for p in tf_files[:70]:
+                  rel = p.relative_to(repo)
+                  log(f"\n--- TF: {rel} ({p.stat().st_size} bytes) ---")
+                  try:
+                      with p.open("r", encoding="utf-8", errors="ignore") as fh:
+                          headers = []
+                          samples = []
+                          in_data = False
+                          total_l = 0
+                          empty_l = 0
+                          for raw in fh:
+                              total_l += 1
+                              s = raw.rstrip("\r\n")
+                              if not in_data:
+                                  if s == "":
+                                      in_data = True
+                                  elif len(headers) < 12:
+                                      headers.append(s[:150])
+                              else:
+                                  if s == "":
+                                      empty_l += 1
+                                  if len(samples) < 8:
+                                      samples.append(repr(s[:100]))
+                      log(f"Linhas: {total_l} | Linhas vazias no corpo: {empty_l}")
+                      for h in headers:
+                          log(f"  H: {h}")
+                      log(f"  Amostras: {samples}")
+                  except Exception as exc:
+                      log(f"  ERRO: {exc}")
+
+          # 7. Arquivos SQL, YAML, Python e compactados (.zip / .tar.gz)
+          misc_code = [p for p in all_files if p.suffix.lower() in (".sql", ".yaml", ".yml", ".py")]
+          if misc_code:
+              log(f"\n=== SCRIPTS / SCHEMAS (.sql, .yaml, .yml, .py) ({len(misc_code)}) ===")
+              for p in misc_code[:25]:
+                  rel = p.relative_to(repo)
+                  log(f"\n--- FILE: {rel} ({p.stat().st_size} bytes) ---")
+                  log(p.read_text(encoding="utf-8", errors="ignore")[:2000])
+
+          archives = [p for p in all_files if p.suffix.lower() in (".zip", ".gz", ".tgz")]
+          if archives:
+              log(f"\n=== ARQUIVOS COMPACTADOS ({len(archives)}) ===")
+              for p in archives[:20]:
+                  rel = p.relative_to(repo)
+                  log(f"\n--- ARCHIVE: {rel} ({p.stat().st_size} bytes) ---")
+                  try:
+                      if p.suffix.lower() == ".zip":
+                          with zipfile.ZipFile(p, "r") as zf:
+                              infos = zf.infolist()
+                              log(f"ZIP entradas ({len(infos)}):")
+                              for info in infos[:40]:
+                                  log(f"  - {info.filename} ({info.file_size} bytes)")
+                      elif p.name.lower().endswith((".tar.gz", ".tgz")):
+                          with tarfile.open(p, "r:gz") as tf:
+                              members = tf.getmembers()
+                              log(f"TAR.GZ entradas ({len(members)}):")
+                              for m in members[:40]:
+                                  log(f"  - {m.name} ({m.size} bytes)")
+                  except Exception as exc:
+                      log(f"  ERRO: {exc}")
+
+          out_path.write_text("\n".join(lines), encoding="utf-8")
+          print(f"Auditoria concluída: {out_path} ({out_path.stat().st_size} bytes, {len(lines)} linhas)")
+          EOF
+
+      - name: Publicar auditoria nos Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: nuberea-unified-grammar-audit
+          path: dist_db/nuberea_unified_grammar_audit.txt
+          retention-days: 7
