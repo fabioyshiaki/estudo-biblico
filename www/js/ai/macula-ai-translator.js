@@ -1,5 +1,5 @@
 /**
- * Motor de Tradução em Lote e Sob Demanda (EN/SYR -> PT-BR) — v12 (Grupo A completo + BHSA, OpenText, BDB Raízes & Papéis Cognitivos Grupo B):
+ * Motor de Tradução em Lote e Sob Demanda (EN/SYR -> PT-BR) — v13 (Grupo A completo + Grupo B completo: BHSA, OpenText, BDB Raízes, Papéis Cognitivos & Nestle 1904 TF):
  * - Clear-Bible (`macula_bible.db`: Falantes, Glosas AT/NT e Notas Condicionais NT)
  * - Septuaginta CenterBLC (`centerblc_lxx.db`: Glosas LXX por capítulo)
  * - STEPBible Tyndale House (`stepbible_data.db`):
@@ -23,7 +23,9 @@
  *   • Invalidação coordenada de cache (`clearHebrewLexiconCache`) sincronizada com os modos `PT-BR | Ambos | Original`.
  * - C. H. Jensen Papéis Cognitivos AT (`semantic_roles_bh.db`):
  *   • Invalidação coordenada de cache (`clearChJensenCache`) sincronizada com os modos `PT-BR | Ambos | Original`.
- * - Motor genérico extensível para os demais bancos SQLite dos Blocos 28 e 30.
+ * - CenterBLC / ETCBC Nestle 1904 TF (`centerblc_n1904.db`):
+ *   • Invalidação coordenada de cache (`clearCenterBlcN1904Cache`) sincronizada com os modos `PT-BR | Ambos | Original`.
+ * - Motor genérico extensível para o banco SQLite restante do Bloco 30 (`nuberea_unified_grammar`).
  */
 
 import { nativeBridge } from '../bridge/native-bridge.js';
@@ -60,6 +62,7 @@ import {
   buildHebrewLexiconCacheKey
 } from '../formats/hebrew-lexicon-service.js';
 import { clearChJensenCache } from '../formats/chjensen-service.js';
+import { clearCenterBlcN1904Cache } from '../formats/centerblc-n1904-service.js';
 import {
   parseRawSpeakerPayload,
   isSpeakerStaticallyTranslatedPt,
@@ -112,6 +115,7 @@ function invalidateAllGlossCaches() {
   clearOpenTextCache();
   clearHebrewLexiconCache();
   clearChJensenCache();
+  clearCenterBlcN1904Cache();
 }
 
 function sleepAbortable(ms, signal) {
@@ -1375,7 +1379,7 @@ export async function inspectPendingStepTranslations({ book = 0, chapter = 0 } =
 }
 
 // =============================================================================
-// MOTOR GENÉRICO REUTILIZÁVEL PARA PRÓXIMOS BANCOS EXTERNOS (BLOCOS 28 E 30)
+// MOTOR GENÉRICO REUTILIZÁVEL PARA PRÓXIMOS BANCOS EXTERNOS (BLOCO 30)
 // =============================================================================
 
 export async function inspectExternalSqlGlosses({
