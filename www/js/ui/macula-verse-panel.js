@@ -4,7 +4,7 @@
  * Reutilizável no Leitor Bíblico (`reader-view.js`), na Mesa Exegética
  * (`exegesis-replica-readers.js`) e na ponte com a IA Gemini (`gemini-studio-modal.js`).
  *
- * Melhorias consolidadas (Blocos 21E + 22B + 23B + 24B + 25B + 26B + 27B + 28B — Grupo A completo + Grupo B completo: BHSA, OpenText, BDB Raízes, Papéis Cognitivos & Nestle 1904 TF):
+ * Melhorias consolidadas (Blocos 21E + 22B + 23B + 24B + 25B + 26B + 27B + 28B + 31C — Grupos A, B e D: Sistema Sacrificial Bíblico):
  * - Crítica Textual da Clear-Bible (`SBLGNT × Nestle 1904`) no mesmo padrão visual de cartões
  *   de variantes do STEPBible + destaque inline palavra por palavra nos dois textos completos
  *   + botão `Inspecionar` saltando direto para a palavra no Interlinear.
@@ -13,7 +13,8 @@
  * - Sincronização completa dos modos (`PT-BR | Ambos | Original`) e invalidação de cache
  *   para Clear-Bible, Septuaginta (`CenterBLC`), STEPBible (`Tyndale House`),
  *   Peshitta (`ETCBC`), BibCrit (`Jossifresben`), BHSA (`ETCBC`), OpenText (`OpenText.org`),
- *   BDB Raízes (`Open Scriptures`), Papéis Cognitivos (`C. H. Jensen`) e Nestle 1904 TF (`CenterBLC`).
+ *   BDB Raízes (`Open Scriptures`), Papéis Cognitivos (`C. H. Jensen`),
+ *   Nestle 1904 TF (`CenterBLC`) e Sistema Sacrificial Bíblico (`biblical_sacrifices.db`).
  * - Prompt de IA dedicado para cada fonte, preservando isolamento total de autoria.
  */
 
@@ -65,6 +66,7 @@ import { clearOpenTextCache } from '../formats/opentext-service.js';
 import { clearHebrewLexiconCache } from '../formats/hebrew-lexicon-service.js';
 import { clearChJensenCache } from '../formats/chjensen-service.js';
 import { clearCenterBlcN1904Cache } from '../formats/centerblc-n1904-service.js';
+import { clearSacrificesCache } from '../formats/sacrifices-service.js';
 import {
   ensureExternalDbsPanelStyles,
   buildSourceSwitcherBarHtml,
@@ -1179,7 +1181,6 @@ export function closeMaculaVersePanel() {
   }
 }
 
-// CONTINUA NA PARTE 2C-2 (cole o Bloco 28B Parte 2C-2 imediatamente abaixo desta linha)
 /**
  * Abre o Painel do Texto Original para qualquer versículo dos 66 livros, com suporte
  * nativo à alternância isolada entre a base Clear-Bible e bancos independentes por autor
@@ -1192,7 +1193,7 @@ export function openMaculaVersePanel({
   verse = 1,
   initialTab = 'interlinear', // 'interlinear' | 'syntax' | 'participants' | 'discourse'
   initialSourceId = 'clear_bible',
-  initialSubTab = '',         // ex.: 'interlinear' | 'criticism' | 'names' (STEPBible) | 'discourse' (BHSA / OpenText) | 'verse' | 'search' (BDB Raízes) | 'roles' | 'aktionsart' | 'locdir' | 'participles' | 'collo' (C. H. Jensen) | 'interlinear' | 'syntax' | 'synopsis' (Nestle 1904 TF)
+  initialSubTab = '',         // ex.: 'interlinear' | 'criticism' | 'names' (STEPBible) | 'discourse' (BHSA / OpenText) | 'verse' | 'search' (BDB Raízes) | 'roles' | 'aktionsart' | 'locdir' | 'participles' | 'collo' (C. H. Jensen) | 'interlinear' | 'syntax' | 'synopsis' (Nestle 1904 TF) | 'verse' | 'types' | 'consult' | 'calculator' | 'history' | 'context' (Sistema Sacrificial)
   initialRecension = '',      // ex.: 'A' | 'B' | 'OG' | 'Th' (Septuaginta LXX)
   focusSection = '',          // 'speakers' | 'conditionals' | 'criticism' (Clear-Bible)
   onLookupDictionary = null,
@@ -1235,7 +1236,7 @@ export function openMaculaVersePanel({
   let synonymState = { lemma: '', loading: false, data: null };
   let occState = { label: '', loading: false, items: null };
 
-  // Estado da Central de Tradução PT-BR em Lote + Modos de Exibição (Clear-Bible + LXX + STEPBible + Peshitta + BibCrit + BHSA + OpenText + BDB Raízes + C. H. Jensen + Nestle 1904 TF)
+  // Estado da Central de Tradução PT-BR em Lote + Modos de Exibição (Clear-Bible + LXX + STEPBible + Peshitta + BibCrit + BHSA + OpenText + BDB Raízes + C. H. Jensen + Nestle 1904 TF + Sistema Sacrificial Bíblico)
   let showTrDrawer = false;
   let trInspect = null;
   let trInspectLoading = false;
@@ -1286,6 +1287,7 @@ export function openMaculaVersePanel({
     clearHebrewLexiconCache();
     clearChJensenCache();
     clearCenterBlcN1904Cache();
+    clearSacrificesCache();
   }
 
   function findExternalDbById(sourceId) {
@@ -2687,7 +2689,7 @@ export function openMaculaVersePanel({
         <div class="mac-card mac-card--accent">
           <div class="mac-card-title">Base do Texto Original (<code>macula_bible.db</code>) ainda não instalada</div>
           <div style="color:var(--text-muted);">
-            Para ativar análise interlinear dos 66 livros, árvores sintáticas, rastreador de participantes, condicionais do NT e citações de falantes, copie o arquivo <strong><code>macula_bible.db</code></strong> (ou bancos independentes como <code>centerblc_lxx.db</code>, <code>stepbible_data.db</code>, <code>etcbc_peshitta.db</code>, <code>bibcrit.db</code>, <code>etcbc_bhsa.db</code>, <code>opentext_nt.db</code>, <code>hebrew_lexicon.db</code>, <code>semantic_roles_bh.db</code> e <code>centerblc_n1904.db</code>) para <code>EstudoBiblico/Download/</code> ou <code>${escapeHtml((dbStatus && dbStatus.expectedPath) || 'EstudoBiblico/Bancos/MACULA/macula_bible.db')}</code>.
+            Para ativar análise interlinear dos 66 livros, árvores sintáticas, rastreador de participantes, condicionais do NT e citações de falantes, copie o arquivo <strong><code>macula_bible.db</code></strong> (ou bancos independentes como <code>centerblc_lxx.db</code>, <code>stepbible_data.db</code>, <code>etcbc_peshitta.db</code>, <code>bibcrit.db</code>, <code>etcbc_bhsa.db</code>, <code>opentext_nt.db</code>, <code>hebrew_lexicon.db</code>, <code>semantic_roles_bh.db</code>, <code>centerblc_n1904.db</code> e <code>biblical_sacrifices.db</code>) para <code>EstudoBiblico/Download/</code> ou <code>${escapeHtml((dbStatus && dbStatus.expectedPath) || 'EstudoBiblico/Bancos/MACULA/macula_bible.db')}</code>.
           </div>
           ${typeof onOpenInboxSetup === 'function' ? '<div><button type="button" class="mac-btn mac-btn--primary" id="mac-open-inbox">Verificar pasta Download</button></div>' : ''}
         </div>
@@ -2923,6 +2925,13 @@ export function openMaculaVersePanel({
         prompt = [
           `Faça uma análise morfossintática e exegética clara e fiel em português de ${refLbl} baseada exclusivamente nos dados verificados do Nestle 1904 Text-Fabric (CenterBLC & ETCBC + BOLcomplement) abaixo (sem inventar morfologia, paralelos ou variantes).`,
           'Destaque: (1) palavras-chave com suas glosas PT-BR (BOL), morfologia, códigos Strong/Louw-Nida e frequência lexical no NT, (2) a estrutura de orações e sintagmas (regras sintáticas como S-V-O / P-VC-S, funções gramaticais, referentes e quadros argumentais), (3) eventuais sinais críticos/variantes no texto Nestle 1904 e a perícope paralela na Sinopse de Kurt Aland quando presente, e (4) implicações práticas para tradução e exegese.',
+          '',
+          grounding
+        ].join('\n');
+      } else if (isExt && activeSourceId === 'biblical_sacrifices') {
+        prompt = [
+          `Faça uma análise clara, fiel e bem estruturada em português sobre o Sistema Sacrificial Bíblico em ${refLbl} baseada exclusivamente nos dados verificados de biblical_sacrifices.db abaixo (sem inventar quantidades, ritos ou citações).`,
+          'Mantenha separadas com rigor as quatro camadas: (1) Prescrição Legal do Texto Bíblico (tipo de oferta, animal/elemento, quantidades, ofertante e destino das partes), (2) Relatos Históricos Narrados / Profecia / Cumprimento NT e conexões AT ↔ NT, (3) Tradição Judaica Posterior — Mishná (Sefaria CC0 / Domínio Público) quando presente e (4) Evidência Zooarqueológica / Antigo Oriente Próximo quando aplicável.',
           '',
           grounding
         ].join('\n');
