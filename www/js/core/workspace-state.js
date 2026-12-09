@@ -16,6 +16,7 @@ export const VALID_WORKSPACES = Object.freeze([
   'timeline',
   'people',
   'visual_studio',
+  'sacrifices',
   'gemini_ai',
   'search'
 ]);
@@ -92,6 +93,14 @@ const DEFAULT_WORKSPACE_DATA = Object.freeze({
     scrollTop: 0,
     sub: {}
   },
+  sacrifices: {
+    tab: 'types',
+    calcScope: 'lunar_year_common',
+    calcPentecostMode: 'numbers28',
+    histPeriod: 'all',
+    contextSub: 'mishnah',
+    scrollTop: 0
+  },
   search: {
     kind: 'bible',
     query: '',
@@ -138,7 +147,7 @@ function loadInitialState() {
 
     for (const key of [
       'scroll', 'commentary', 'dictionary', 'library', 'maps', 'photos',
-      'timeline', 'people', 'visual_studio', 'search', 'gemini_ai'
+      'timeline', 'people', 'visual_studio', 'sacrifices', 'search', 'gemini_ai'
     ]) {
       base[key] = mergeSection(DEFAULT_WORKSPACE_DATA[key], parsed[key]);
     }
