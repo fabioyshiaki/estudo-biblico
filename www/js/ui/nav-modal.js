@@ -2,6 +2,7 @@ import { nativeBridge } from '../bridge/native-bridge.js';
 import { store } from '../core/store.js';
 import { eventBus, EVENTS } from '../core/events.js';
 import { getBookMeta } from '../core/canon.js';
+import { getAdapterForModule } from '../formats/format-registry.js';
 import { loadBooksForBible, loadChaptersForBible } from './reader-view.js';
 import {
   normalizeLookupTerm,
@@ -39,7 +40,7 @@ function normalizeSearch(str) {
 function matchesModuleQuery(mod, terms) {
   if (!terms.length) return true;
   const haystack = normalizeSearch(
-    `${mod.abbr || ''} ${mod.title || ''} ${mod.language || ''} ${mod.fileName || ''}`
+    `${mod.abbr || ''} ${mod.title || ''} ${mod.originalAbbr || ''} ${mod.originalTitle || ''} ${mod.language || ''} ${mod.fileName || ''}`
   );
   return terms.every((term) => haystack.includes(term));
 }
@@ -157,6 +158,7 @@ function openModulePickerModal({
   emptyTitle,
   emptyDesc,
   unitLabel,
+  areaKey = 'bible',
   getList,
   getActive,
   onSelect,
@@ -222,7 +224,7 @@ function openModulePickerModal({
   function renderRows() {
     const items = getList();
     const active = getActive();
-    const sortBy = store.getPrefs().bibleSortBy === 'title' ? 'title' : 'abbr';
+    const sortBy = store.getAreaModuleDisplay(areaKey);
     const sortLabel = sortBy === 'title' ? 'Descrição' : 'Abreviação';
 
     const norm = normalizeSearch(searchQuery);
@@ -330,6 +332,7 @@ export function openBiblePickerModal({ onOpenSources } = {}) {
     emptyTitle: 'Nenhuma Bíblia registrada',
     emptyDesc: 'Adicione um arquivo .bbl.mybible ou uma pasta em Configurações → Fontes.',
     unitLabel: 'Bíblia(s)',
+    areaKey: 'bible',
     getList: () => store.getBibles(),
     getActive: () => store.getActiveBible(),
     onSelect: (path) => store.setActiveModule(path),
@@ -349,13 +352,13 @@ export function openDictionaryPickerModal({
     searchOptions ? searchOptions : { searchBody }
   );
 
-  // Sem termo pesquisado: exibe todos os dicionários normalmente
   if (!cleanFilter) {
     openModulePickerModal({
       title: 'Selecionar Dicionário',
       emptyTitle: 'Nenhum Dicionário registrado',
       emptyDesc: 'Adicione um arquivo .dct.mybible ou uma pasta em Configurações → Fontes.',
       unitLabel: 'Dicionário(s)',
+      areaKey: 'dictionary',
       getList: () => store.getDictionaries(),
       getActive: () => store.getActiveDictionary(),
       onSelect: (path) => {
@@ -494,7 +497,7 @@ export function openDictionaryPickerModal({
   function renderRows() {
     const allDicts = store.getDictionaries();
     const active = store.getActiveDictionary();
-    const sortBy = store.getPrefs().bibleSortBy === 'title' ? 'title' : 'abbr';
+    const sortBy = store.getAreaModuleDisplay('dictionary');
     const sortLabel = sortBy === 'title' ? 'Descrição' : 'Abreviação';
 
     const freshMatches = getFreshMatchedEntries();
@@ -733,12 +736,14 @@ export async function openLocationPickerModal() {
   const state = store.getState();
   let activeTab = 'books';
   let chosenBook = state.book;
+  let chosenChapter = state.chapter;
 
   const modal = openModalShell({
     title: 'Ir para passagem',
     tabsHtml: `
       <button type="button" class="modal-tab active" data-loc-tab="books">Livros</button>
       <button type="button" class="modal-tab" data-loc-tab="chapters">Capítulos</button>
+      <button type="button" class="modal-tab" data-loc-tab="verses">Versículos</button>
     `
   });
   if (!modal || !modal.body) return;
@@ -800,6 +805,7 @@ export async function openLocationPickerModal() {
     modal.body.querySelectorAll('[data-pick-book]').forEach((btn) => {
       btn.addEventListener('click', () => {
         chosenBook = Number(btn.dataset.pickBook);
+        chosenChapter = 1;
         activeTab = 'chapters';
         syncTabs();
         renderChapters();
@@ -812,6 +818,9 @@ export async function openLocationPickerModal() {
   async function renderChapters() {
     modal.body.innerHTML = '<p>Carregando capítulos...</p>';
     const chapters = await loadChaptersForBible(bible, chosenBook);
+    if (chapters.length && !chapters.includes(chosenChapter)) {
+      chosenChapter = chapters[0];
+    }
     const meta = getBookMeta(chosenBook);
 
     modal.body.innerHTML = `
@@ -827,7 +836,77 @@ export async function openLocationPickerModal() {
 
     modal.body.querySelectorAll('[data-pick-chapter]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        store.setLocation(chosenBook, Number(btn.dataset.pickChapter));
+        chosenChapter = Number(btn.dataset.pickChapter);
+        activeTab = 'verses';
+        syncTabs();
+        renderVerses();
+      });
+    });
+
+    scrollActiveChipToTop();
+  }
+
+  async function renderVerses() {
+    modal.body.innerHTML = '<p>Carregando versículos...</p>';
+    const chapters = await loadChaptersForBible(bible, chosenBook);
+    if (chapters.length && !chapters.includes(chosenChapter)) {
+      chosenChapter = chapters[0];
+    }
+
+    const meta = getBookMeta(chosenBook);
+    let verseNums = [];
+
+    try {
+      const adapter = getAdapterForModule(bible);
+      if (adapter && typeof adapter.getChapterVerses === 'function') {
+        const rows = await adapter.getChapterVerses(bible.path, chosenBook, chosenChapter, {
+          showStrongs: false,
+          showMorph: false,
+          showLemma: false,
+          showTranslit: false,
+          showGloss: false,
+          showLexCodes: false,
+          showFootnotes: false
+        });
+        verseNums = (Array.isArray(rows) ? rows : [])
+          .map((r) => Number(r.verse))
+          .filter((n) => Number.isFinite(n) && n > 0);
+      }
+    } catch (err) {
+      verseNums = [];
+    }
+
+    if (!verseNums.length) {
+      store.setLocation(chosenBook, chosenChapter, 1);
+      closeModal();
+      return;
+    }
+
+    modal.body.innerHTML = `
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+        <div class="section-label" style="margin:0;">${escapeHtml(meta.name)} ${chosenChapter} (${verseNums.length} versículos)</div>
+        <button type="button" class="secondary-btn" id="btn-open-full-chapter" style="min-height:34px;padding:0 12px;font-size:13px;">
+          Abrir capítulo inteiro
+        </button>
+      </div>
+      <div class="chapter-grid">
+        ${verseNums.map((vn) => `
+          <button type="button" class="grid-chip ${chosenBook === state.book && chosenChapter === state.chapter && vn === state.verse ? 'active' : ''}" data-pick-verse="${vn}">
+            ${vn}
+          </button>
+        `).join('')}
+      </div>
+    `;
+
+    modal.body.querySelector('#btn-open-full-chapter')?.addEventListener('click', () => {
+      store.setLocation(chosenBook, chosenChapter, 1);
+      closeModal();
+    });
+
+    modal.body.querySelectorAll('[data-pick-verse]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const targetVerse = Number(btn.dataset.pickVerse) || 1;
+        store.setLocation(chosenBook, chosenChapter, targetVerse);
         closeModal();
       });
     });
@@ -840,7 +919,8 @@ export async function openLocationPickerModal() {
       activeTab = tabBtn.dataset.locTab;
       syncTabs();
       if (activeTab === 'books') renderBooks();
-      else renderChapters();
+      else if (activeTab === 'chapters') renderChapters();
+      else renderVerses();
     });
   });
 
