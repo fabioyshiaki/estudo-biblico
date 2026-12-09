@@ -23,14 +23,14 @@ jobs:
           git clone --depth 1 https://github.com/bradystephenson/bible-data.git /tmp/sac_build/bible_data
           curl -fsSL "https://a.openbible.info/data/cross-references.zip" -o /tmp/sac_build/cross-references.zip
 
-      - name: Compilar biblical_sacrifices.db
+      - name: Compilar biblical_sacrifices.db (v2 — Mishná Sefaria aberta)
         run: |
           python scripts/build_biblical_sacrifices.py \
             --output dist_db/biblical_sacrifices.db \
             --bible-data-dir /tmp/sac_build/bible_data \
             --xref-zip /tmp/sac_build/cross-references.zip
 
-      - name: Validar integridade SQLite e amostras reais (Lv 1, Lv 16, Nm 28-29, 1Rs 8, Hb 9)
+      - name: Validar integridade SQLite e amostras reais (Lv 16, Nm 28-29, Hb 9 e Mishná)
         run: |
           python - << 'EOF'
           import sqlite3, sys
@@ -52,23 +52,19 @@ jobs:
               "verse_index": cur.execute("SELECT COUNT(*) FROM verse_index").fetchone()[0],
           }
 
-          sukkot_bulls = cur.execute(
-              "SELECT quantity_num, quantity_unit FROM prescribed_rules WHERE occasion_code='tabernacles_sukkot' AND element_code='bull'"
-          ).fetchone()
-          lv16_sample = cur.execute(
-              "SELECT entry_kind, badge_summary FROM verse_index WHERE book=3 AND chapter=16 AND verse=14 LIMIT 5"
+          mishnah_sample = cur.execute(
+              "SELECT ref_en, license, substr(text_he, 1, 70), substr(text_en, 1, 90) FROM jewish_tradition LIMIT 5"
           ).fetchall()
-          hb9_sample = cur.execute(
-              "SELECT entry_kind, badge_summary FROM verse_index WHERE book=58 AND chapter=9 AND verse=12 LIMIT 5"
+          lv16_sample = cur.execute(
+              "SELECT entry_kind, badge_summary FROM verse_index WHERE book=3 AND chapter=16 AND verse=14 LIMIT 6"
           ).fetchall()
 
           print("META:", meta)
           print("TOTAIS:", counts)
-          print("Sukkot novilhos:", sukkot_bulls)
+          print("AMOSTRA Mishná aberta:", mishnah_sample)
           print("Lv 16:14 índice:", lv16_sample)
-          print("Hb 9:12 índice:", hb9_sample)
 
-          if counts["types"] < 15 or counts["rules"] < 40 or counts["historical"] < 15:
+          if counts["types"] < 15 or counts["rules"] < 40 or counts["historical"] < 15 or counts["mishnah"] < 10:
               sys.stderr.write(f"ERRO: Contagens abaixo do esperado: {counts}\n")
               sys.exit(1)
           conn.close()
