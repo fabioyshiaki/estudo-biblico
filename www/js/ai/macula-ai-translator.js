@@ -1,5 +1,5 @@
 /**
- * Motor de Tradução em Lote e Sob Demanda (EN/SYR -> PT-BR) — v13 (Grupo A completo + Grupo B completo: BHSA, OpenText, BDB Raízes, Papéis Cognitivos & Nestle 1904 TF):
+ * Motor de Tradução em Lote e Sob Demanda (EN/SYR -> PT-BR) — v14 (Grupo A + Grupo B + Grupo D: Sistema Sacrificial Bíblico):
  * - Clear-Bible (`macula_bible.db`: Falantes, Glosas AT/NT e Notas Condicionais NT)
  * - Septuaginta CenterBLC (`centerblc_lxx.db`: Glosas LXX por capítulo)
  * - STEPBible Tyndale House (`stepbible_data.db`):
@@ -25,6 +25,8 @@
  *   • Invalidação coordenada de cache (`clearChJensenCache`) sincronizada com os modos `PT-BR | Ambos | Original`.
  * - CenterBLC / ETCBC Nestle 1904 TF (`centerblc_n1904.db`):
  *   • Invalidação coordenada de cache (`clearCenterBlcN1904Cache`) sincronizada com os modos `PT-BR | Ambos | Original`.
+ * - Sistema Sacrificial Bíblico (`biblical_sacrifices.db`):
+ *   • Invalidação coordenada de cache (`clearSacrificesCache`).
  * - Motor genérico extensível para o banco SQLite restante do Bloco 30 (`nuberea_unified_grammar`).
  */
 
@@ -63,6 +65,7 @@ import {
 } from '../formats/hebrew-lexicon-service.js';
 import { clearChJensenCache } from '../formats/chjensen-service.js';
 import { clearCenterBlcN1904Cache } from '../formats/centerblc-n1904-service.js';
+import { clearSacrificesCache } from '../formats/sacrifices-service.js';
 import {
   parseRawSpeakerPayload,
   isSpeakerStaticallyTranslatedPt,
@@ -116,6 +119,7 @@ function invalidateAllGlossCaches() {
   clearHebrewLexiconCache();
   clearChJensenCache();
   clearCenterBlcN1904Cache();
+  clearSacrificesCache();
 }
 
 function sleepAbortable(ms, signal) {
