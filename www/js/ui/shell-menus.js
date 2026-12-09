@@ -1,5 +1,9 @@
 import { nativeBridge } from '../bridge/native-bridge.js';
-import { store } from '../core/store.js';
+import {
+  store,
+  READER_THEMES,
+  READER_FONTS
+} from '../core/store.js';
 import { eventBus, EVENTS } from '../core/events.js';
 import { formatReference } from '../core/canon.js';
 import {
@@ -25,6 +29,45 @@ import { renderUiIcon } from './ui-icons.js';
 const RECENT_STORAGE_KEY = 'estudo_biblico_recent_mods_v1';
 const MAX_RECENT = 14;
 
+const THEME_SWATCHES = Object.freeze({
+  light: { bg: '#ffffff', fg: '#161b22', border: '#cbd5e1' },
+  paper: { bg: '#f5f1e8', fg: '#1f2328', border: '#d6cdbc' },
+  sepia: { bg: '#f7f0e2', fg: '#2d2318', border: '#cbbba0' },
+  parchment: { bg: '#f9f3e6', fg: '#342516', border: '#d8c5a8' },
+  classic: { bg: '#fdfcfa', fg: '#221d1d', border: '#d4cebe' },
+  blue: { bg: '#f4f8fc', fg: '#13253b', border: '#bdd2e8' },
+  green: { bg: '#f3f9f5', fg: '#152b20', border: '#b8d8c5' },
+  midnight: { bg: '#152338', fg: '#e2ecf8', border: '#2e4a73' },
+  dark: { bg: '#1b1f26', fg: '#e4e8ee', border: '#38404d' },
+  oled: { bg: '#000000', fg: '#e6ebf2', border: '#2d333d' }
+});
+
+const CONTEXT_BADGE_OPTIONS = Object.freeze([
+  { key: 'people', label: 'Pessoas' },
+  { key: 'places', label: 'Locais' },
+  { key: 'events', label: 'Linha do Tempo' },
+  { key: 'xrefs', label: 'Referências' },
+  { key: 'plants', label: 'Plantas' },
+  { key: 'animals', label: 'Animais' },
+  { key: 'objects', label: 'Objetos' },
+  { key: 'measures', label: 'Medidas' }
+]);
+
+const ORIGINAL_BADGE_OPTIONS = Object.freeze([
+  { key: 'clear_bible', label: 'Clear-Bible (AT/NT)' },
+  { key: 'centerblc_lxx', label: 'Septuaginta (LXX)' },
+  { key: 'stepbible_data', label: 'STEPBible (Tyndale)' },
+  { key: 'etcbc_peshitta', label: 'Peshitta (Siríaco)' },
+  { key: 'bibcrit', label: 'BibCrit (Crítica)' },
+  { key: 'etcbc_bhsa', label: 'BHSA (Discurso AT)' },
+  { key: 'opentext_nt', label: 'OpenText (SFL NT)' },
+  { key: 'openscriptures_hebrew_lexicon', label: 'BDB Raízes (AT)' },
+  { key: 'chjensen_semantic_roles', label: 'Papéis Cognitivos (AT)' },
+  { key: 'centerblc_n1904', label: 'Nestle 1904 (TF)' },
+  { key: 'nuberea_unified_grammar', label: 'Gramática Unificada' },
+  { key: 'biblical_sacrifices', label: 'Sistema Sacrificial' }
+]);
+
 let recentMap = loadRecents();
 let activePopoverCleanup = null;
 let dropdownOpenSeq = 0;
@@ -37,12 +80,12 @@ function ensureActiveFolderStyles() {
   style.id = 'ms-active-folder-styles';
   style.textContent = `
     .ms-active-folder-bar {
-      padding: 8px 12px 10px;
+      padding: 9px 12px 11px;
       background: var(--bg-subtle, rgba(0, 0, 0, 0.04));
       border-bottom: 1px solid var(--border, rgba(0, 0, 0, 0.09));
       display: flex;
       flex-direction: column;
-      gap: 7px;
+      gap: 8px;
     }
     .ms-active-folder-path {
       font-size: 11px;
@@ -81,6 +124,38 @@ function ensureActiveFolderStyles() {
     }
     .ms-active-folder-btn:active {
       transform: scale(0.97);
+    }
+    .ms-mod-rename-box {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding-top: 6px;
+      border-top: 1px dashed var(--border, rgba(0, 0, 0, 0.16));
+    }
+    .ms-mod-rename-title {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--ms-bar-muted, #606a75);
+    }
+    .ms-mod-rename-grid {
+      display: grid;
+      grid-template-columns: 96px minmax(0, 1fr);
+      gap: 6px;
+    }
+    .ms-mod-rename-input {
+      width: 100%;
+      height: 32px;
+      padding: 0 8px;
+      border-radius: 7px;
+      border: 1px solid var(--border, rgba(0, 0, 0, 0.18));
+      background: var(--bg-surface, #ffffff);
+      color: var(--text-main, #1f242b);
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 600;
+      box-sizing: border-box;
     }
     .ms-dropdown-tr-wrap {
       display: flex;
@@ -200,27 +275,27 @@ async function copyTextToClipboard(text) {
 function matchesModuleQuery(mod, terms) {
   if (!terms.length) return true;
   const hay = normalizeSearch(
-    `${mod.abbr || ''} ${mod.title || ''} ${mod.language || ''} ${mod.fileName || ''}`
+    `${mod.abbr || ''} ${mod.title || ''} ${mod.originalAbbr || ''} ${mod.originalTitle || ''} ${mod.language || ''} ${mod.fileName || ''}`
   );
   return terms.every((t) => hay.includes(t));
 }
 
-function getModuleSortBy() {
-  return store.getPrefs().bibleSortBy === 'title' ? 'title' : 'abbr';
+function getModuleSortBy(kind = 'bible') {
+  return store.getAreaModuleDisplay(normalizeKind(kind));
 }
 
-function getModulePrimaryLabel(mod) {
+function getModulePrimaryLabel(mod, kind = 'bible') {
   if (!mod) return '';
-  if (getModuleSortBy() === 'title') {
+  if (getModuleSortBy(kind) === 'title') {
     return mod.title || mod.abbr || mod.fileName || '';
   }
   return mod.abbr || mod.title || mod.fileName || '';
 }
 
-function getModuleSecondaryLabel(mod) {
+function getModuleSecondaryLabel(mod, kind = 'bible') {
   if (!mod) return '';
-  const primary = getModulePrimaryLabel(mod);
-  const other = getModuleSortBy() === 'title' ? (mod.abbr || '') : (mod.title || '');
+  const primary = getModulePrimaryLabel(mod, kind);
+  const other = getModuleSortBy(kind) === 'title' ? (mod.abbr || '') : (mod.title || '');
   return other && other !== primary ? other : '';
 }
 
@@ -560,7 +635,7 @@ export async function openModuleDropdown({
     }
   }
 
-  const pop = createAnchoredPopover({ anchorEl, align: 'left', width: 340, maxHeightRatio: 0.86 });
+  const pop = createAnchoredPopover({ anchorEl, align: 'left', width: 348, maxHeightRatio: 0.86 });
 
   pop.panel.innerHTML = `
     <div class="ms-popover-search">
@@ -582,7 +657,7 @@ export async function openModuleDropdown({
     </div>
     <div class="ms-popover-list" id="ms-pop-list"></div>
     <div class="ms-popover-footer">
-      <span style="font-size:11.5px;color:var(--ms-bar-muted);">★ fixa no topo • toque no ativo p/ abrir pasta</span>
+      <span style="font-size:11.5px;color:var(--ms-bar-muted);">★ fixa no topo • toque no ativo p/ pasta e nome</span>
       <button type="button" class="ms-popover-toggle-btn" id="ms-pop-sources">Fontes</button>
     </div>
   `;
@@ -635,7 +710,7 @@ export async function openModuleDropdown({
     return `
       <div class="ms-active-folder-bar">
         <div class="ms-active-folder-path">
-          <div class="ms-active-folder-file">${escapeHtml(fileName || mod.fileName || getModulePrimaryLabel(mod))}</div>
+          <div class="ms-active-folder-file">${escapeHtml(fileName || mod.fileName || getModulePrimaryLabel(mod, normKind))}</div>
           ${folder ? `<div>${escapeHtml(folder)}</div>` : ''}
         </div>
         <div class="ms-active-folder-actions">
@@ -649,6 +724,38 @@ export async function openModuleDropdown({
             </button>
           ` : '<span class="ms-active-folder-path">Módulo interno sem arquivo externo.</span>'}
         </div>
+
+        <div class="ms-mod-rename-box">
+          <div class="ms-mod-rename-title">Alterar Abreviação ou Descrição</div>
+          <div class="ms-mod-rename-grid">
+            <input
+              type="text"
+              class="ms-mod-rename-input"
+              data-pop-edit-abbr="1"
+              value="${escapeHtml(mod.abbr || '')}"
+              placeholder="Abreviação"
+              maxlength="24"
+            />
+            <input
+              type="text"
+              class="ms-mod-rename-input"
+              data-pop-edit-title="1"
+              value="${escapeHtml(mod.title || '')}"
+              placeholder="Descrição completa do módulo"
+              maxlength="120"
+            />
+          </div>
+          <div class="ms-active-folder-actions">
+            <button type="button" class="ms-active-folder-btn ms-active-folder-btn--primary" data-pop-save-meta="${escapeHtml(mod.path)}">
+              Salvar nome
+            </button>
+            ${mod.hasCustomLabel ? `
+              <button type="button" class="ms-active-folder-btn" data-pop-reset-meta="${escapeHtml(mod.path)}">
+                Restaurar original
+              </button>
+            ` : ''}
+          </div>
+        </div>
       </div>
     `;
   }
@@ -656,8 +763,8 @@ export async function openModuleDropdown({
   function buildModuleRowHtml(m, active, hitInfo) {
     const isAct = Boolean(active && active.path === m.path);
     const isExpanded = isAct && expandedActivePath === m.path;
-    const primary = getModulePrimaryLabel(m);
-    const secondary = getModuleSecondaryLabel(m);
+    const primary = getModulePrimaryLabel(m, normKind);
+    const secondary = getModuleSecondaryLabel(m, normKind);
     const extraMeta = [m.language, m.hasStrongs ? 'Strong' : ''].filter(Boolean).join(' • ');
 
     let hitLineHtml = '';
@@ -706,7 +813,7 @@ export async function openModuleDropdown({
   function renderRows() {
     const all = getAll();
     const active = getActive();
-    const sortLabel = getModuleSortBy() === 'title' ? 'Descrição' : 'Abreviação';
+    const sortLabel = getModuleSortBy(normKind) === 'title' ? 'Descrição' : 'Abreviação';
     const freshMatches = hasContextLookup ? getFreshMatches() : [];
     const matchByPath = new Map(freshMatches.map((it) => [it.module.path, it]));
     const matchedMods = freshMatches.map((it) => it.module);
@@ -855,6 +962,30 @@ export async function openModuleDropdown({
   });
 
   listEl?.addEventListener('click', async (ev) => {
+    const saveMetaBtn = ev.target.closest('[data-pop-save-meta]');
+    if (saveMetaBtn) {
+      const targetPath = saveMetaBtn.getAttribute('data-pop-save-meta') || '';
+      const bar = saveMetaBtn.closest('.ms-active-folder-bar');
+      const abbrInp = bar?.querySelector('[data-pop-edit-abbr]');
+      const titleInp = bar?.querySelector('[data-pop-edit-title]');
+      store.setModuleOverride(targetPath, {
+        abbr: abbrInp ? abbrInp.value : '',
+        title: titleInp ? titleInp.value : ''
+      });
+      renderRows();
+      eventBus.emit(EVENTS.TOAST, 'Nome do módulo atualizado.');
+      return;
+    }
+
+    const resetMetaBtn = ev.target.closest('[data-pop-reset-meta]');
+    if (resetMetaBtn) {
+      const targetPath = resetMetaBtn.getAttribute('data-pop-reset-meta') || '';
+      store.clearModuleOverride(targetPath);
+      renderRows();
+      eventBus.emit(EVENTS.TOAST, 'Nome original do módulo restaurado.');
+      return;
+    }
+
     const openFolderBtn = ev.target.closest('[data-pop-open-folder]');
     if (openFolderBtn) {
       const targetPath = openFolderBtn.getAttribute('data-pop-open-folder') || '';
@@ -962,127 +1093,422 @@ export async function openModuleDropdown({
     .catch(() => {});
 }
 
-export function openOverflowDropdown({ anchorEl, onOpenSettings, onOpenLogs } = {}) {
-  const pop = createAnchoredPopover({ anchorEl, align: 'right', width: 276 });
+/**
+ * Painel inferior (bottom sheet) dos três pontos da barra superior — sem embaçado no fundo,
+ * deixando a parte superior do texto visível enquanto ajusta Texto, Informações e Configuração da área.
+ */
+export function openOverflowDropdown({ activeWorkspace = '' } = {}) {
+  closeShellPopover();
+
+  const backdrop = document.createElement('div');
+  backdrop.className = 'ms-sheet-backdrop';
+  backdrop.setAttribute('data-bref-skip', '1');
+  backdrop.setAttribute('data-ai-no-translate', '1');
+
+  const sheet = document.createElement('div');
+  sheet.className = 'ms-bottom-sheet';
+  sheet.setAttribute('role', 'dialog');
+  sheet.setAttribute('aria-label', 'Opções de leitura e exibição');
+  sheet.setAttribute('data-bref-skip', '1');
+
+  backdrop.appendChild(sheet);
+  document.body.appendChild(backdrop);
+
+  let textExpanded = true;
+  let infoExpanded = true;
+  let configExpanded = true;
+  let ctxBadgesOpen = false;
+  let origBadgesOpen = false;
+
+  const close = () => {
+    backdrop.remove();
+    window.removeEventListener('keydown', onKey);
+    activePopoverCleanup = null;
+  };
+  const onKey = (ev) => {
+    if (ev.key === 'Escape') close();
+  };
+
+  backdrop.addEventListener('click', (ev) => {
+    if (ev.target === backdrop) close();
+  });
+  window.addEventListener('keydown', onKey);
+  activePopoverCleanup = close;
+
+  function resolveAreaMeta() {
+    const ws = activeWorkspace || store.getActiveMode() || 'bible';
+    if (ws === 'commentary') return { key: 'commentary', label: 'Comentários' };
+    if (ws === 'dictionary') return { key: 'dictionary', label: 'Dicionários' };
+    return { key: 'bible', label: 'Bíblia' };
+  }
 
   function render() {
     const prefs = store.getPrefs();
-    const sortBy = prefs.bibleSortBy === 'title' ? 'title' : 'abbr';
-    const themes = [
-      { id: 'paper', label: 'Papel' },
-      { id: 'light', label: 'Claro' },
-      { id: 'sepia', label: 'Sépia' },
-      { id: 'dark', label: 'Noturno' }
-    ];
+    const areaMeta = resolveAreaMeta();
+    const areaDisplay = store.getAreaModuleDisplay(areaMeta.key);
+    const curFont = prefs.fontFamily || 'serif';
+    const curAlign = prefs.justifyText ? 'justify' : 'left';
+    const curTitleAlign = prefs.titleAlign === 'center' ? 'center' : 'left';
+    const curMargin = prefs.readerMargin || 'medium';
+    const curSpacing = prefs.lineSpacing || 'normal';
+    const curGap = Number.isFinite(Number(prefs.verseGap)) ? Number(prefs.verseGap) : 6;
+    const ctxFilters = prefs.verseBadgeFilters || {};
+    const origFilters = prefs.originalBadgeFilters || {};
 
-    const toggleRow = (key, label, defaultTrue = false) => {
+    const boolToggleRow = (key, label, defaultTrue = false) => {
       const active = defaultTrue ? prefs[key] !== false : Boolean(prefs[key]);
       return `
-        <div class="ms-dropdown-row">
-          <button type="button" class="ms-dropdown-btn" data-ov-toggle="${key}" data-ov-def="${defaultTrue ? '1' : '0'}">
-            <span class="ms-dropdown-title">${active ? '&#10003; ' : ''}${escapeHtml(label)}</span>
+        <div class="ms-ov-row">
+          <span>${escapeHtml(label)}</span>
+          <button type="button" class="ms-ov-opt-btn${active ? ' is-active' : ''}" data-ov-toggle="${key}" data-ov-def="${defaultTrue ? '1' : '0'}">
+            ${active ? 'Mostrar' : 'Ocultar'}
           </button>
         </div>
       `;
     };
 
-    pop.panel.innerHTML = `
-      <div class="ms-popover-list">
-        <div class="ms-drawer-section-label">Tema</div>
-        <div style="display:flex;flex-wrap:wrap;gap:6px;padding:4px 12px 10px;">
-          ${themes.map((t) => (
-            `<button type="button" class="ms-popover-toggle-btn" data-ov-theme="${t.id}" style="${prefs.theme === t.id ? 'background:var(--accent);color:var(--accent-text);border-color:var(--accent);' : ''}">${t.label}</button>`
-          )).join('')}
-        </div>
+    const ctxActiveCount = CONTEXT_BADGE_OPTIONS.filter((o) => ctxFilters[o.key] !== false).length;
+    const origActiveCount = ORIGINAL_BADGE_OPTIONS.filter((o) => origFilters[o.key] !== false).length;
 
-        <div class="ms-drawer-sep"></div>
-        <div class="ms-drawer-section-label">Exibir módulos por</div>
-        <div style="display:flex;gap:6px;padding:4px 12px 10px;">
-          <button type="button" class="ms-popover-toggle-btn" data-ov-sort="abbr" style="${sortBy === 'abbr' ? 'background:var(--accent);color:var(--accent-text);border-color:var(--accent);' : ''}">Abreviação</button>
-          <button type="button" class="ms-popover-toggle-btn" data-ov-sort="title" style="${sortBy === 'title' ? 'background:var(--accent);color:var(--accent-text);border-color:var(--accent);' : ''}">Descrição</button>
-        </div>
+    sheet.innerHTML = `
+      <div class="ms-sheet-handle-bar">
+        <span style="font-size:13px;font-weight:800;color:var(--text-main);">Exibição &amp; Aparência</span>
+        <span class="ms-sheet-pill" aria-hidden="true"></span>
+        <button type="button" class="ms-ov-opt-btn" id="ov-sheet-close" aria-label="Fechar">Fechar</button>
+      </div>
 
-        <div class="ms-drawer-sep"></div>
-        <div class="ms-dropdown-row">
-          <div style="display:flex;align-items:center;justify-content:space-between;width:100%;padding:8px 12px;font-size:13.5px;">
-            <span>Fonte (${prefs.fontSize}px)</span>
-            <span style="display:inline-flex;gap:6px;">
-              <button type="button" class="ms-popover-toggle-btn" id="ov-font-dec">A-</button>
-              <button type="button" class="ms-popover-toggle-btn" id="ov-font-inc">A+</button>
-            </span>
-          </div>
-        </div>
-
-        <div class="ms-drawer-sep"></div>
-        <div class="ms-drawer-section-label">Informações nas palavras</div>
-        ${toggleRow('showStrongs', 'Códigos Strong', false)}
-        ${toggleRow('showMorph', 'Morfologia', false)}
-        ${toggleRow('showLemma', 'Lema / Raiz', true)}
-        ${toggleRow('showTranslit', 'Transliteração / Fonética', true)}
-        ${toggleRow('showGloss', 'Tradução / Glosa', true)}
-        ${toggleRow('showLexCodes', 'Outros códigos (LN, BDB, TWOT, GK, Freq.)', true)}
-        ${toggleRow('showFootnotes', 'Notas de rodapé', true)}
-
-        <div class="ms-drawer-sep"></div>
-        ${toggleRow('justifyText', 'Texto justificado', false)}
-
-        <div class="ms-drawer-sep"></div>
-        <div class="ms-dropdown-row">
-          <button type="button" class="ms-dropdown-btn" id="ov-open-sources">
-            <span class="ms-dropdown-title">Configurações</span>
+      <div class="ms-sheet-body">
+        <!-- 1. TEXTO (recolhível) -->
+        <section class="ms-ov-sec-card">
+          <button type="button" class="ms-ov-sec-head" id="ov-toggle-sec-text">
+            <span>Texto</span>
+            <span>${textExpanded ? '▾' : '▸'}</span>
           </button>
-        </div>
-        <div class="ms-dropdown-row">
-          <button type="button" class="ms-dropdown-btn" id="ov-open-logs">
-            <span class="ms-dropdown-title">Logs de Diagnóstico</span>
+          ${textExpanded ? `
+            <div class="ms-ov-sec-body">
+              <div class="ms-ov-row">
+                <span>Tamanho da fonte (${prefs.fontSize}px)</span>
+                <div class="ms-ov-seg">
+                  <button type="button" class="ms-ov-opt-btn" id="ov-font-dec">A-</button>
+                  <button type="button" class="ms-ov-opt-btn" id="ov-font-inc">A+</button>
+                </div>
+              </div>
+
+              <div class="ms-ov-row ms-ov-row--col">
+                <span>Fonte</span>
+                <div class="ms-ov-seg">
+                  ${READER_FONTS.map((f) => `
+                    <button type="button" class="ms-ov-opt-btn${curFont === f.id ? ' is-active' : ''}" data-ov-font="${f.id}">
+                      ${escapeHtml(f.label.split('(')[0].trim())}
+                    </button>
+                  `).join('')}
+                </div>
+              </div>
+
+              <div class="ms-ov-row">
+                <span>Alinhamento</span>
+                <div class="ms-ov-seg">
+                  <button type="button" class="ms-ov-opt-btn${curAlign === 'left' ? ' is-active' : ''}" data-ov-align="left">Esquerda</button>
+                  <button type="button" class="ms-ov-opt-btn${curAlign === 'justify' ? ' is-active' : ''}" data-ov-align="justify">Justificado</button>
+                </div>
+              </div>
+
+              <div class="ms-ov-row">
+                <span>Título</span>
+                <div class="ms-ov-seg">
+                  <button type="button" class="ms-ov-opt-btn${curTitleAlign === 'left' ? ' is-active' : ''}" data-ov-title-align="left">Esquerda</button>
+                  <button type="button" class="ms-ov-opt-btn${curTitleAlign === 'center' ? ' is-active' : ''}" data-ov-title-align="center">Centralizado</button>
+                </div>
+              </div>
+
+              <div class="ms-ov-row">
+                <span>Margem</span>
+                <div class="ms-ov-seg">
+                  <button type="button" class="ms-ov-opt-btn${curMargin === 'narrow' ? ' is-active' : ''}" data-ov-margin="narrow">Estreita</button>
+                  <button type="button" class="ms-ov-opt-btn${curMargin === 'medium' ? ' is-active' : ''}" data-ov-margin="medium">Média</button>
+                  <button type="button" class="ms-ov-opt-btn${curMargin === 'wide' ? ' is-active' : ''}" data-ov-margin="wide">Larga</button>
+                </div>
+              </div>
+
+              <div class="ms-ov-row">
+                <span>Espaçamento</span>
+                <div class="ms-ov-seg">
+                  <button type="button" class="ms-ov-opt-btn${curSpacing === 'compact' ? ' is-active' : ''}" data-ov-spacing="compact">Compacto</button>
+                  <button type="button" class="ms-ov-opt-btn${curSpacing === 'normal' ? ' is-active' : ''}" data-ov-spacing="normal">Normal</button>
+                  <button type="button" class="ms-ov-opt-btn${curSpacing === 'wide' ? ' is-active' : ''}" data-ov-spacing="wide">Amplo</button>
+                </div>
+              </div>
+
+              <div class="ms-ov-row ms-ov-row--col">
+                <div style="display:flex;justify-content:space-between;align-items:center;">
+                  <span>Espaçamento entre versículos</span>
+                  <span id="ov-verse-gap-val" style="font-size:12px;color:var(--text-muted);">${curGap}px</span>
+                </div>
+                <div class="ms-ov-slider-wrap">
+                  <span style="font-size:11px;color:var(--text-muted);">0</span>
+                  <input type="range" id="ov-verse-gap-range" class="ms-ov-slider" min="0" max="28" step="1" value="${curGap}" />
+                  <span style="font-size:11px;color:var(--text-muted);">28</span>
+                </div>
+              </div>
+
+              <div class="ms-ov-row ms-ov-row--col">
+                <span>Tema</span>
+                <div class="ms-ov-theme-grid">
+                  ${READER_THEMES.map((t) => {
+                    const sw = THEME_SWATCHES[t.id] || THEME_SWATCHES.paper;
+                    const isAct = prefs.theme === t.id;
+                    return `
+                      <button
+                        type="button"
+                        class="ms-ov-theme-chip${isAct ? ' is-active' : ''}"
+                        data-ov-theme="${t.id}"
+                        style="background:${sw.bg};color:${sw.fg};border-color:${isAct ? 'var(--accent)' : sw.border};"
+                      >${isAct ? '✓ ' : ''}${escapeHtml(t.label)}</button>
+                    `;
+                  }).join('')}
+                </div>
+              </div>
+            </div>
+          ` : ''}
+        </section>
+
+        <!-- 2. INFORMAÇÕES -->
+        <section class="ms-ov-sec-card">
+          <button type="button" class="ms-ov-sec-head" id="ov-toggle-sec-info">
+            <span>Informações</span>
+            <span>${infoExpanded ? '▾' : '▸'}</span>
           </button>
-        </div>
+          ${infoExpanded ? `
+            <div class="ms-ov-sec-body">
+              ${boolToggleRow('showStrongs', 'Códigos Strong', false)}
+              ${boolToggleRow('showMorph', 'Morfologia', false)}
+              ${boolToggleRow('showLemma', 'Lema / Raiz', true)}
+              ${boolToggleRow('showTranslit', 'Transliteração / Fonética', true)}
+              ${boolToggleRow('showGloss', 'Tradução / Glosa', true)}
+              ${boolToggleRow('showLexLn', 'Código Louw-Nida (LN)', true)}
+              ${boolToggleRow('showLexBdb', 'Código BDB', true)}
+              ${boolToggleRow('showLexTwot', 'Código TWOT', true)}
+              ${boolToggleRow('showLexGk', 'Código GK / HGK', true)}
+              ${boolToggleRow('showLexFreq', 'Frequência no original', true)}
+              ${boolToggleRow('showJesusWords', 'Palavras de Jesus', true)}
+              ${boolToggleRow('showSpeakers', 'Falantes', false)}
+              ${boolToggleRow('showFootnotes', 'Notas do módulo', true)}
+              ${boolToggleRow('showUserNotes', 'Notas', true)}
+
+              <!-- Subgrupo: Etiquetas (Pessoas, Locais, Linha do Tempo, Referências, Plantas, Animais, Objetos, Medidas) -->
+              <div class="ms-ov-row">
+                <button type="button" class="ms-ov-link-row" style="border:0;padding:0;min-height:30px;" id="ov-open-ctx-badges">
+                  <span>Etiquetas (${ctxActiveCount}/${CONTEXT_BADGE_OPTIONS.length}) ${ctxBadgesOpen ? '▾' : '▸'}</span>
+                </button>
+                <button type="button" class="ms-ov-opt-btn${prefs.showVerseBadges !== false ? ' is-active' : ''}" data-ov-toggle="showVerseBadges" data-ov-def="1">
+                  ${prefs.showVerseBadges !== false ? 'Mostrar' : 'Ocultar'}
+                </button>
+              </div>
+              ${ctxBadgesOpen ? `
+                <div style="padding:4px 0 6px 10px;border-left:2px solid var(--accent);display:flex;flex-direction:column;gap:5px;">
+                  ${CONTEXT_BADGE_OPTIONS.map((opt) => {
+                    const active = ctxFilters[opt.key] !== false;
+                    return `
+                      <div class="ms-ov-row" style="min-height:32px;padding:2px 0;">
+                        <span style="font-size:13px;">${escapeHtml(opt.label)}</span>
+                        <button type="button" class="ms-ov-opt-btn${active ? ' is-active' : ''}" data-ov-ctx-badge="${opt.key}">
+                          ${active ? 'Mostrar' : 'Ocultar'}
+                        </button>
+                      </div>
+                    `;
+                  }).join('')}
+                </div>
+              ` : ''}
+
+              <!-- Subgrupo: Etiquetas Texto Original -->
+              <div class="ms-ov-row">
+                <button type="button" class="ms-ov-link-row" style="border:0;padding:0;min-height:30px;" id="ov-open-orig-badges">
+                  <span>Etiquetas Texto Original (${origActiveCount}/${ORIGINAL_BADGE_OPTIONS.length}) ${origBadgesOpen ? '▾' : '▸'}</span>
+                </button>
+                <button type="button" class="ms-ov-opt-btn${prefs.showOriginalBadges !== false ? ' is-active' : ''}" data-ov-toggle="showOriginalBadges" data-ov-def="1">
+                  ${prefs.showOriginalBadges !== false ? 'Mostrar' : 'Ocultar'}
+                </button>
+              </div>
+              ${origBadgesOpen ? `
+                <div style="padding:4px 0 6px 10px;border-left:2px solid var(--accent);display:flex;flex-direction:column;gap:5px;">
+                  ${ORIGINAL_BADGE_OPTIONS.map((opt) => {
+                    const active = origFilters[opt.key] !== false;
+                    return `
+                      <div class="ms-ov-row" style="min-height:32px;padding:2px 0;">
+                        <span style="font-size:13px;">${escapeHtml(opt.label)}</span>
+                        <button type="button" class="ms-ov-opt-btn${active ? ' is-active' : ''}" data-ov-orig-badge="${opt.key}">
+                          ${active ? 'Mostrar' : 'Ocultar'}
+                        </button>
+                      </div>
+                    `;
+                  }).join('')}
+                </div>
+              ` : ''}
+            </div>
+          ` : ''}
+        </section>
+
+        <!-- 3. CONFIGURAÇÃO (própria da área/subárea ativa) -->
+        <section class="ms-ov-sec-card">
+          <button type="button" class="ms-ov-sec-head" id="ov-toggle-sec-config">
+            <span>Configuração (${escapeHtml(areaMeta.label)})</span>
+            <span>${configExpanded ? '▾' : '▸'}</span>
+          </button>
+          ${configExpanded ? `
+            <div class="ms-ov-sec-body">
+              <div class="ms-ov-row">
+                <span>Exibição do módulo</span>
+                <div class="ms-ov-seg">
+                  <button type="button" class="ms-ov-opt-btn${areaDisplay === 'abbr' ? ' is-active' : ''}" data-ov-area-display="abbr">Abreviação</button>
+                  <button type="button" class="ms-ov-opt-btn${areaDisplay === 'title' ? ' is-active' : ''}" data-ov-area-display="title">Descrição</button>
+                </div>
+              </div>
+            </div>
+          ` : ''}
+        </section>
       </div>
     `;
 
-    pop.panel.querySelectorAll('[data-ov-theme]').forEach((btn) => {
+    bindSheetEvents(areaMeta.key);
+  }
+
+  function bindSheetEvents(areaKey) {
+    const prevScroll = sheet.querySelector('.ms-sheet-body')?.scrollTop || 0;
+    const rerenderKeepScroll = () => {
+      render();
+      const bodyEl = sheet.querySelector('.ms-sheet-body');
+      if (bodyEl) bodyEl.scrollTop = prevScroll;
+    };
+
+    sheet.querySelector('#ov-sheet-close')?.addEventListener('click', close);
+
+    sheet.querySelector('#ov-toggle-sec-text')?.addEventListener('click', () => {
+      textExpanded = !textExpanded;
+      rerenderKeepScroll();
+    });
+    sheet.querySelector('#ov-toggle-sec-info')?.addEventListener('click', () => {
+      infoExpanded = !infoExpanded;
+      rerenderKeepScroll();
+    });
+    sheet.querySelector('#ov-toggle-sec-config')?.addEventListener('click', () => {
+      configExpanded = !configExpanded;
+      rerenderKeepScroll();
+    });
+
+    sheet.querySelector('#ov-font-dec')?.addEventListener('click', () => {
+      store.updatePrefs({ fontSize: Math.max(13, store.getPrefs().fontSize - 1) });
+      rerenderKeepScroll();
+    });
+    sheet.querySelector('#ov-font-inc')?.addEventListener('click', () => {
+      store.updatePrefs({ fontSize: Math.min(34, store.getPrefs().fontSize + 1) });
+      rerenderKeepScroll();
+    });
+
+    sheet.querySelectorAll('[data-ov-font]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        store.updatePrefs({ theme: btn.getAttribute('data-ov-theme') });
-        render();
+        store.updatePrefs({ fontFamily: btn.getAttribute('data-ov-font') || 'serif' });
+        rerenderKeepScroll();
       });
     });
 
-    pop.panel.querySelectorAll('[data-ov-sort]').forEach((btn) => {
+    sheet.querySelectorAll('[data-ov-align]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        store.updatePrefs({ bibleSortBy: btn.getAttribute('data-ov-sort') });
-        render();
+        store.updatePrefs({ justifyText: btn.getAttribute('data-ov-align') === 'justify' });
+        rerenderKeepScroll();
       });
     });
 
-    pop.panel.querySelector('#ov-font-dec')?.addEventListener('click', () => {
-      store.updatePrefs({ fontSize: Math.max(14, store.getPrefs().fontSize - 1) });
-      render();
+    sheet.querySelectorAll('[data-ov-title-align]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        store.updatePrefs({ titleAlign: btn.getAttribute('data-ov-title-align') === 'center' ? 'center' : 'left' });
+        rerenderKeepScroll();
+      });
     });
 
-    pop.panel.querySelector('#ov-font-inc')?.addEventListener('click', () => {
-      store.updatePrefs({ fontSize: Math.min(32, store.getPrefs().fontSize + 1) });
-      render();
+    sheet.querySelectorAll('[data-ov-margin]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        store.updatePrefs({ readerMargin: btn.getAttribute('data-ov-margin') || 'medium' });
+        rerenderKeepScroll();
+      });
     });
 
-    pop.panel.querySelectorAll('[data-ov-toggle]').forEach((btn) => {
+    sheet.querySelectorAll('[data-ov-spacing]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        store.updatePrefs({ lineSpacing: btn.getAttribute('data-ov-spacing') || 'normal' });
+        rerenderKeepScroll();
+      });
+    });
+
+    const gapRange = sheet.querySelector('#ov-verse-gap-range');
+    const gapValEl = sheet.querySelector('#ov-verse-gap-val');
+    gapRange?.addEventListener('input', () => {
+      const val = Math.max(0, Math.min(28, Number(gapRange.value) || 0));
+      if (gapValEl) gapValEl.textContent = `${val}px`;
+      document.documentElement.style.setProperty('--reader-verse-gap', `${val}px`);
+    });
+    gapRange?.addEventListener('change', () => {
+      const val = Math.max(0, Math.min(28, Number(gapRange.value) || 0));
+      store.updatePrefs({ verseGap: val });
+    });
+
+    sheet.querySelectorAll('[data-ov-theme]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        store.updatePrefs({ theme: btn.getAttribute('data-ov-theme') || 'paper' });
+        rerenderKeepScroll();
+      });
+    });
+
+    sheet.querySelectorAll('[data-ov-toggle]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const key = btn.getAttribute('data-ov-toggle');
         const defTrue = btn.getAttribute('data-ov-def') === '1';
         const cur = store.getPrefs();
         const curVal = defTrue ? cur[key] !== false : Boolean(cur[key]);
         store.updatePrefs({ [key]: !curVal });
-        render();
+        rerenderKeepScroll();
       });
     });
 
-    pop.panel.querySelector('#ov-open-sources')?.addEventListener('click', () => {
-      pop.close();
-      if (onOpenSettings) onOpenSettings();
+    sheet.querySelector('#ov-open-ctx-badges')?.addEventListener('click', () => {
+      ctxBadgesOpen = !ctxBadgesOpen;
+      rerenderKeepScroll();
     });
 
-    pop.panel.querySelector('#ov-open-logs')?.addEventListener('click', () => {
-      pop.close();
-      if (onOpenLogs) onOpenLogs();
+    sheet.querySelector('#ov-open-orig-badges')?.addEventListener('click', () => {
+      origBadgesOpen = !origBadgesOpen;
+      rerenderKeepScroll();
+    });
+
+    sheet.querySelectorAll('[data-ov-ctx-badge]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const bKey = btn.getAttribute('data-ov-ctx-badge');
+        const cur = store.getPrefs();
+        const curVal = cur.verseBadgeFilters[bKey] !== false;
+        store.updatePrefs({
+          verseBadgeFilters: { [bKey]: !curVal }
+        });
+        rerenderKeepScroll();
+      });
+    });
+
+    sheet.querySelectorAll('[data-ov-orig-badge]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const oKey = btn.getAttribute('data-ov-orig-badge');
+        const cur = store.getPrefs();
+        const curVal = cur.originalBadgeFilters[oKey] !== false;
+        store.updatePrefs({
+          originalBadgeFilters: { [oKey]: !curVal }
+        });
+        rerenderKeepScroll();
+      });
+    });
+
+    sheet.querySelectorAll('[data-ov-area-display]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const val = btn.getAttribute('data-ov-area-display') === 'title' ? 'title' : 'abbr';
+        store.setAreaModuleDisplay(areaKey, val);
+        rerenderKeepScroll();
+      });
     });
   }
 
