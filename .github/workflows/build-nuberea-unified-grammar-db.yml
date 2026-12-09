@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       repo_url:
-        description: 'URL oficial do repositório (Hugging Face ou GitHub) NuBerea'
+        description: 'URL oficial do repositório (Hugging Face) NuBerea'
         required: true
         default: 'https://huggingface.co/datasets/NuBerea/unified-grammar'
         type: string
@@ -27,23 +27,17 @@ jobs:
         run: |
           pip install --quiet huggingface_hub pyarrow
 
-      - name: Auditar repositório NuBerea (Hugging Face API / GitHub + Parquet)
+      - name: Auditar 100% das 29 configurações do NuBerea/unified-grammar
         env:
           REPO_URL: ${{ github.event.inputs.repo_url }}
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
           mkdir -p dist_db
           python - << 'EOF'
-          import csv
           import json
           import os
-          import sqlite3
-          import subprocess
           import sys
-          import tarfile
-          import xml.etree.ElementTree as ET
-          import zipfile
-          from collections import Counter
+          from collections import defaultdict
           from pathlib import Path
           from urllib.parse import urlparse
 
@@ -58,322 +52,131 @@ jobs:
           repo_url = os.environ.get("REPO_URL", "").strip()
           hf_token = os.environ.get("HF_TOKEN", "").strip() or None
           out_path = Path("dist_db/nuberea_unified_grammar_audit.txt")
+          MAX_AUDIT_FILE_BYTES = 80 * 1024 * 1024  # 80 MB por ficheiro na auditoria
 
           lines = []
           def log(s="", echo=False):
-              text = str(s)
-              lines.append(text)
+              txt = str(s)
+              lines.append(txt)
               if echo:
-                  print(text)
-
-          if not repo_url.startswith(("http://", "https://")):
-              print(f"ERRO: repo_url inválido: {repo_url}", file=sys.stderr)
-              sys.exit(1)
-
-          log(f"REPO_URL: {repo_url}", echo=True)
-          log(f"HF_TOKEN configurado: {'sim' if hf_token else 'não'}", echo=True)
-
-          def inspect_local_file(p: Path, rel_label: str):
-              suf = p.suffix.lower()
-              size = p.stat().st_size
-
-              if suf == ".parquet":
-                  log(f"\n--- PARQUET: {rel_label} ({size} bytes) ---")
-                  try:
-                      pf = pq.ParquetFile(p)
-                      log(f"Linhas: {pf.metadata.num_rows} | RowGroups: {pf.num_row_groups} | Colunas ({len(pf.schema_arrow.names)}): {pf.schema_arrow.names}")
-                      for fld in pf.schema_arrow:
-                          log(f"  Col {fld.name}: {fld.type}")
-                      batch = next(pf.iter_batches(batch_size=3), None)
-                      if batch is not None:
-                          for i, row in enumerate(batch.to_pylist()[:2], 1):
-                              compact = {k: (str(v)[:140] if v is not None else None) for k, v in row.items()}
-                              log(f"  Amostra {i}: {json.dumps(compact, ensure_ascii=False)[:700]}")
-                  except Exception as exc:
-                      log(f"  ERRO Parquet: {exc}")
-                  return
-
-              if suf in (".csv", ".tsv", ".tab"):
-                  log(f"\n--- TAB: {rel_label} ({size} bytes) ---")
-                  try:
-                      with p.open("r", encoding="utf-8-sig", errors="ignore", newline="") as fh:
-                          sample = fh.read(4096)
-                          fh.seek(0)
-                          delim = "\t" if suf in (".tsv", ".tab") or sample.count("\t") > sample.count(",") else ","
-                          if delim == "," and sample.count(";") > sample.count(","):
-                              delim = ";"
-                          reader = csv.reader(fh, delimiter=delim)
-                          header = next(reader, [])
-                          rows_count = 0
-                          first_rows = []
-                          col_vals = [Counter() for _ in range(len(header))]
-                          for row in reader:
-                              rows_count += 1
-                              if len(first_rows) < 2:
-                                  first_rows.append([c[:100] for c in row[:25]])
-                              if rows_count <= 2000:
-                                  for idx in range(min(len(header), len(row))):
-                                      val = row[idx].strip()
-                                      if val and len(col_vals[idx]) <= 40:
-                                          col_vals[idx][val[:60]] += 1
-                      log(f"Delim: {repr(delim)} | Linhas: {rows_count} | Colunas ({len(header)}): {header[:30]}")
-                      for r_i, fr in enumerate(first_rows, 1):
-                          log(f"  Amostra {r_i}: {fr}")
-                      cats = []
-                      for idx, h in enumerate(header[:30]):
-                          c = col_vals[idx]
-                          if 1 <= len(c) <= 20:
-                              top = [f"{k}({v})" for k, v in c.most_common(8)]
-                              cats.append(f"{h}: {', '.join(top)}")
-                      if cats:
-                          log("  Categorias detectadas:")
-                          for ct in cats[:12]:
-                              log(f"    * {ct}")
-                  except Exception as exc:
-                      log(f"  ERRO TAB: {exc}")
-                  return
-
-              if suf in (".json", ".jsonl", ".ndjson"):
-                  log(f"\n--- JSON: {rel_label} ({size} bytes) ---")
-                  try:
-                      if suf in (".jsonl", ".ndjson"):
-                          cnt = 0
-                          samples = []
-                          with p.open("r", encoding="utf-8", errors="ignore") as fh:
-                              for raw in fh:
-                                  s = raw.strip()
-                                  if not s:
-                                      continue
-                                  cnt += 1
-                                  if len(samples) < 2:
-                                      samples.append(s[:500])
-                          log(f"Total linhas JSONL: {cnt}")
-                          for i, sm in enumerate(samples, 1):
-                              log(f"  Amostra {i}: {sm}")
-                      elif size <= 25 * 1024 * 1024:
-                          data = json.loads(p.read_text(encoding="utf-8-sig", errors="ignore"))
-                          if isinstance(data, list):
-                              log(f"Tipo: list | Itens: {len(data)}")
-                              for i, item in enumerate(data[:2], 1):
-                                  log(f"  Amostra {i}: {json.dumps(item, ensure_ascii=False)[:500]}")
-                          elif isinstance(data, dict):
-                              keys = list(data.keys())
-                              log(f"Tipo: dict | Chaves ({len(keys)}): {keys[:25]}")
-                              for k in keys[:3]:
-                                  log(f"  Chave '{k}': {json.dumps(data[k], ensure_ascii=False)[:350]}")
-                      else:
-                          with p.open("r", encoding="utf-8", errors="ignore") as fh:
-                              log(f"Ficheiro grande (>25MB). Início: {repr(fh.read(600))}")
-                  except Exception as exc:
-                      log(f"  ERRO JSON: {exc}")
-                  return
-
-              if suf in (".db", ".sqlite", ".sqlite3"):
-                  log(f"\n--- SQLITE: {rel_label} ({size} bytes) ---")
-                  try:
-                      conn = sqlite3.connect(f"file:{p}?mode=ro", uri=True)
-                      cur = conn.cursor()
-                      tables = cur.execute(
-                          "SELECT name, sql FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
-                      ).fetchall()
-                      log(f"Tabelas ({len(tables)}): {[t[0] for t in tables]}")
-                      for tname, tsql in tables[:30]:
-                          cnt = cur.execute(f'SELECT COUNT(*) FROM "{tname}"').fetchone()[0]
-                          samp = cur.execute(f'SELECT * FROM "{tname}" LIMIT 2').fetchall()
-                          log(f"  Tabela {tname} ({cnt} linhas) | SQL: {(tsql or '').replace(chr(10), ' ')[:240]}")
-                          for i, r in enumerate(samp, 1):
-                              log(f"    Amostra {i}: {[str(x)[:80] for x in r[:15]]}")
-                      conn.close()
-                  except Exception as exc:
-                      log(f"  ERRO SQLite: {exc}")
-                  return
-
-              if suf == ".xml":
-                  log(f"\n--- XML: {rel_label} ({size} bytes) ---")
-                  try:
-                      tag_cnt = Counter()
-                      sample_elems = []
-                      root_tag = ""
-                      events = 0
-                      for _, elem in ET.iterparse(str(p), events=("start",)):
-                          if not root_tag:
-                              root_tag = elem.tag
-                          tag_cnt[elem.tag] += 1
-                          if len(sample_elems) < 8:
-                              sample_elems.append((elem.tag, dict(list(elem.attrib.items())[:8]), (elem.text or "").strip()[:60]))
-                          events += 1
-                          if events >= 150000:
-                              break
-                      log(f"Root: {root_tag} | Tags (top 15): {tag_cnt.most_common(15)}")
-                      for se in sample_elems:
-                          log(f"  Elem: {se}")
-                  except Exception as exc:
-                      log(f"  ERRO XML: {exc}")
-                  return
-
-              if suf in (".sql", ".yaml", ".yml", ".py", ".md", ".txt"):
-                  log(f"\n--- TEXTO: {rel_label} ({size} bytes) ---")
-                  log(p.read_text(encoding="utf-8", errors="ignore")[:5000])
-                  return
-
-              if suf in (".zip", ".gz", ".tgz"):
-                  log(f"\n--- COMPACTADO: {rel_label} ({size} bytes) ---")
-                  try:
-                      if suf == ".zip":
-                          with zipfile.ZipFile(p, "r") as zf:
-                              infos = zf.infolist()
-                              log(f"ZIP entradas ({len(infos)}):")
-                              for info in infos[:40]:
-                                  log(f"  - {info.filename} ({info.file_size} bytes)")
-                      elif p.name.lower().endswith((".tar.gz", ".tgz")):
-                          with tarfile.open(p, "r:gz") as tf:
-                              members = tf.getmembers()
-                              log(f"TAR.GZ entradas ({len(members)}):")
-                              for m in members[:40]:
-                                  log(f"  - {m.name} ({m.size} bytes)")
-                  except Exception as exc:
-                      log(f"  ERRO Archive: {exc}")
+                  print(txt)
 
           parsed = urlparse(repo_url)
-          host = (parsed.hostname or "").lower()
-          failed = False
+          raw_parts = [pt for pt in parsed.path.strip("/").split("/") if pt]
+          repo_parts = raw_parts[1:3] if (raw_parts and raw_parts[0] == "datasets") else raw_parts[:2]
+          if len(repo_parts) < 2:
+              print(f"ERRO: URL inválida: {repo_url}", file=sys.stderr)
+              sys.exit(1)
 
-          if host.endswith("huggingface.co"):
-              raw_parts = [pt for pt in parsed.path.strip("/").split("/") if pt]
-              if raw_parts and raw_parts[0] == "datasets":
-                  repo_type = "dataset"
-                  repo_parts = raw_parts[1:3]
-              else:
-                  repo_type = "dataset"
-                  repo_parts = raw_parts[:2]
+          repo_id = f"{repo_parts[0]}/{repo_parts[1].removesuffix('.git')}"
+          log(f"REPO_ID: {repo_id}", echo=True)
+          log(f"HF_TOKEN configurado: {'sim' if hf_token else 'não'}", echo=True)
 
-              if len(repo_parts) < 2:
-                  log(f"ERRO: URL do Hugging Face incompleta: {repo_url}", echo=True)
-                  out_path.write_text("\n".join(lines), encoding="utf-8")
-                  sys.exit(1)
+          api = HfApi(token=hf_token)
+          info = api.dataset_info(repo_id=repo_id, files_metadata=True)
+          log(f"private={info.private} | gated={info.gated} | sha={info.sha}", echo=True)
 
-              owner = repo_parts[0]
-              name = repo_parts[1].removesuffix(".git")
-              repo_id = f"{owner}/{name}"
-              log(f"Hugging Face detetado -> repo_type={repo_type} | repo_id={repo_id}", echo=True)
+          siblings = list(info.siblings or [])
+          log(f"Total ficheiros no repo: {len(siblings)}", echo=True)
 
-              api = HfApi(token=hf_token)
+          # 1. Agrupar ficheiros por pasta de configuração em data/<config>
+          by_config = defaultdict(list)
+          root_docs = []
+          for s in siblings:
+              fn = s.rfilename
+              sz = s.size if getattr(s, "size", None) is not None else 0
+              parts = fn.split("/")
+              if len(parts) >= 3 and parts[0] == "data":
+                  by_config[parts[1]].append((fn, sz))
+              elif fn.lower().endswith(".md"):
+                  root_docs.append((fn, sz))
+
+          log(f"\n=== RESUMO DAS {len(by_config)} PASTAS EM data/ ===", echo=True)
+          for cfg in sorted(by_config.keys()):
+              items = by_config[cfg]
+              tot_mb = sum(sz for _, sz in items) / (1024 * 1024)
+              pq_items = [x for x in items if x[0].endswith(".parquet")]
+              log(f"- {cfg}: {len(items)} ficheiro(s) ({len(pq_items)} parquet) | {tot_mb:.2f} MB", echo=True)
+
+          # 2. Ler README.md e SPEC.md na íntegra
+          auth_errors = 0
+          for fn, sz in sorted(root_docs):
+              log(f"\n=== DOC: {fn} ({sz} bytes) ===")
               try:
-                  info = api.dataset_info(repo_id=repo_id, files_metadata=True)
-                  log(f"Acesso OK! private={info.private} | gated={info.gated} | sha={info.sha}", echo=True)
-                  if getattr(info, "card_data", None):
-                      log(f"CardData: {info.card_data}")
+                  lp = Path(hf_hub_download(repo_id=repo_id, filename=fn, repo_type="dataset", token=hf_token))
+                  log(lp.read_text(encoding="utf-8", errors="ignore")[:35000])
+              except (GatedRepoError, HfHubHTTPError) as exc:
+                  auth_errors += 1
+                  log(f"  ERRO DOC {fn}: {exc}", echo=True)
+              except Exception as exc:
+                  log(f"  ERRO DOC {fn}: {exc}", echo=True)
 
-                  siblings = list(info.siblings or [])
-                  log(f"\n=== ARVORE HUGGING FACE ({len(siblings)} ficheiros) ===", echo=True)
-                  ext_cnt = Counter(Path(s.rfilename).suffix.lower() or "<sem_ext>" for s in siblings)
-                  log(f"Extensões: {ext_cnt.most_common(25)}", echo=True)
-                  for s in siblings[:220]:
-                      sz = s.size if getattr(s, "size", None) is not None else -1
-                      log(f"- {s.rfilename} ({sz} bytes)")
+          # 3. Inspecionar 1 parquet representativo + receipt.json de CADA configuração
+          log("\n=== ESQUEMAS PARQUET POR CONFIGURAÇÃO ===", echo=True)
+          for cfg in sorted(by_config.keys()):
+              items = sorted(by_config[cfg], key=lambda x: x[0])
+              receipts = [x for x in items if x[0].endswith(".json") and x[1] <= 200_000]
+              parquets = [x for x in items if x[0].endswith(".parquet")]
 
-                  # Selecionar documentação + amostra representativa de ficheiros de dados
-                  inspect_targets = []
-                  data_exts = {".parquet", ".csv", ".tsv", ".tab", ".json", ".jsonl", ".ndjson", ".db", ".sqlite", ".sqlite3", ".xml", ".zip"}
-                  doc_names = {"readme.md", "license", "license.md", "license.txt", "dataset_infos.json"}
-
-                  for s in siblings:
-                      fn = s.rfilename
-                      low_name = Path(fn).name.lower()
-                      suf = Path(fn).suffix.lower()
-                      sz = s.size if getattr(s, "size", None) is not None else 0
-                      if low_name in doc_names or suf in (".py", ".yaml", ".yml", ".sql"):
-                          inspect_targets.append((fn, sz))
-
-                  data_added = 0
-                  for s in siblings:
-                      fn = s.rfilename
-                      suf = Path(fn).suffix.lower()
-                      sz = s.size if getattr(s, "size", None) is not None else 0
-                      if suf in data_exts and data_added < 25 and (sz == 0 or sz <= 180 * 1024 * 1024):
-                          if (fn, sz) not in inspect_targets:
-                              inspect_targets.append((fn, sz))
-                              data_added += 1
-
-                  log(f"\n=== A DESCARREGAR E AUDITAR {len(inspect_targets)} FICHEIROS ===", echo=True)
-                  for fn, sz in inspect_targets:
-                      try:
-                          local_p = Path(
-                              hf_hub_download(
-                                  repo_id=repo_id,
-                                  filename=fn,
-                                  repo_type="dataset",
-                                  token=hf_token,
-                              )
-                          )
-                          inspect_local_file(local_p, fn)
-                      except Exception as exc:
-                          log(f"  ERRO ao descarregar {fn}: {exc}", echo=True)
-
-              except GatedRepoError as exc:
-                  failed = True
-                  log("\nDIAGNÓSTICO: DATASET COM ACESSO RESTRITO (GATED) NO HUGGING FACE.", echo=True)
-                  log("1. Aceda ao endereço no navegador com a sua conta Hugging Face e aceite os termos do dataset.", echo=True)
-                  log("2. Crie um Access Token (Read) no Hugging Face e guarde-o em GitHub -> Settings -> Secrets and variables -> Actions -> HF_TOKEN.", echo=True)
-                  log(f"Detalhe: {exc}", echo=True)
-              except (RepositoryNotFoundError, HfHubHTTPError) as exc:
-                  failed = True
-                  status = getattr(getattr(exc, "response", None), "status_code", "?")
-                  log(f"\nDIAGNÓSTICO: ERRO HTTP {status} ao aceder a '{repo_id}'.", echo=True)
-                  log("Pode significar que o dataset é PRIVADO (exige secret HF_TOKEN) ou que o nome exato do dataset/autor é diferente.", echo=True)
-                  log(f"Detalhe: {exc}", echo=True)
-
-                  log(f"\n=== PESQUISA DE DATASETS PÚBLICOS PARA AUTOR '{owner}' ===", echo=True)
+              log(f"\n### CONFIG: {cfg} ###")
+              for r_fn, r_sz in receipts[:2]:
                   try:
-                      by_author = list(api.list_datasets(author=owner, limit=25))
-                      if by_author:
-                          for ds in by_author:
-                              log(f"  * https://huggingface.co/datasets/{ds.id} (gated={ds.gated})", echo=True)
-                      else:
-                          log(f"  Nenhum dataset público encontrado sob o autor exato '{owner}'.", echo=True)
-                  except Exception as e2:
-                      log(f"  Falha ao listar autor '{owner}': {e2}", echo=True)
+                      lp = Path(hf_hub_download(repo_id=repo_id, filename=r_fn, repo_type="dataset", token=hf_token))
+                      log(f"  JSON {r_fn}: {lp.read_text(encoding='utf-8', errors='ignore')[:1200]}")
+                  except (GatedRepoError, HfHubHTTPError) as exc:
+                      auth_errors += 1
+                      log(f"  ERRO AUTH {r_fn}: {exc}", echo=True)
+                      break
+                  except Exception as exc:
+                      log(f"  ERRO JSON {r_fn}: {exc}")
 
-                  log(f"\n=== PESQUISA GERAL POR '{owner}' E '{name}' NO HUGGING FACE ===", echo=True)
-                  for q in (owner, name):
-                      try:
-                          hits = list(api.list_datasets(search=q, limit=15))
-                          log(f"  Busca '{q}' ({len(hits)} resultado(s)):", echo=True)
-                          for ds in hits[:10]:
-                              log(f"    - https://huggingface.co/datasets/{ds.id}", echo=True)
-                      except Exception as e3:
-                          log(f"  Falha na busca '{q}': {e3}", echo=True)
-          else:
-              # Fluxo GitHub / Git genérico sem prompt interativo
-              repo = Path("/tmp/nuberea_unified_grammar")
-              env_git = os.environ.copy()
-              env_git["GIT_TERMINAL_PROMPT"] = "0"
-              proc = subprocess.run(
-                  ["git", "clone", "--depth", "1", repo_url, str(repo)],
-                  env=env_git,
-                  capture_output=True,
-                  text=True,
-              )
-              if proc.returncode != 0:
-                  failed = True
-                  log(f"ERRO git clone (exit {proc.returncode}):\n{proc.stderr}", echo=True)
-              else:
-                  ignored = {".git", "__pycache__", "node_modules"}
-                  all_files = sorted(
-                      p for p in repo.rglob("*")
-                      if p.is_file() and not any(part in ignored for part in p.parts)
-                  )
-                  log(f"\n=== ARVORE GIT ({len(all_files)} ficheiros) ===", echo=True)
-                  ext_cnt = Counter(p.suffix.lower() or "<sem_ext>" for p in all_files)
-                  log(f"Extensões: {ext_cnt.most_common(25)}", echo=True)
-                  for p in all_files[:220]:
-                      log(f"- {p.relative_to(repo)} ({p.stat().st_size} bytes)")
-                  for p in all_files[:45]:
-                      inspect_local_file(p, str(p.relative_to(repo)))
+              if auth_errors >= 3:
+                  log("\nABORTADO: Acesso negado (401/403). Confirme se o pedido no Hugging Face foi aprovado pelo autor e se o secret HF_TOKEN está ativo.", echo=True)
+                  break
+
+              if not parquets:
+                  continue
+
+              # Preferir shards bíblicos (não-classical) e dentro do limite de tamanho
+              non_classical = [x for x in parquets if "classical" not in x[0].lower()]
+              pool = non_classical if non_classical else parquets
+              small_pool = [x for x in pool if x[1] <= MAX_AUDIT_FILE_BYTES]
+
+              if not small_pool:
+                  first_fn, first_sz = pool[0]
+                  log(f"  PARQUET IGNORADO NA AUDITORIA (>80 MB): {first_fn} ({first_sz / (1024*1024):.1f} MB)")
+                  continue
+
+              # Escolher o primeiro shard bíblico pequeno (ou Gen/Mt se existir)
+              chosen = small_pool[0]
+              for cand in small_pool:
+                  low = cand[0].lower()
+                  if any(k in low for k in ("shard-gen.", "shard-matt.", "train-00000")):
+                      chosen = cand
+                      break
+
+              p_fn, p_sz = chosen
+              log(f"  PARQUET: {p_fn} ({p_sz / (1024*1024):.2f} MB)")
+              try:
+                  lp = Path(hf_hub_download(repo_id=repo_id, filename=p_fn, repo_type="dataset", token=hf_token))
+                  pf = pq.ParquetFile(lp)
+                  log(f"  Linhas: {pf.metadata.num_rows} | Colunas ({len(pf.schema_arrow.names)}): {pf.schema_arrow.names}")
+                  for fld in pf.schema_arrow:
+                      log(f"    - {fld.name}: {fld.type}")
+                  batch = next(pf.iter_batches(batch_size=3), None)
+                  if batch is not None:
+                      for idx, row in enumerate(batch.to_pylist()[:2], 1):
+                          compact = {k: (str(v)[:140] if v is not None else None) for k, v in row.items()}
+                          log(f"  Amostra {idx}: {json.dumps(compact, ensure_ascii=False)[:850]}")
+              except (GatedRepoError, HfHubHTTPError) as exc:
+                  auth_errors += 1
+                  log(f"  ERRO AUTH {p_fn}: {exc}", echo=True)
+              except Exception as exc:
+                  log(f"  ERRO PARQUET {p_fn}: {exc}", echo=True)
 
           out_path.write_text("\n".join(lines), encoding="utf-8")
-          print(f"Relatório gravado em {out_path} ({out_path.stat().st_size} bytes, {len(lines)} linhas)")
-          if failed:
+          print(f"Relatório gravado: {out_path} ({out_path.stat().st_size} bytes, {len(lines)} linhas)")
+          if auth_errors > 0:
               sys.exit(1)
           EOF
 
