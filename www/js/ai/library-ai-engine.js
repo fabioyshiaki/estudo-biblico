@@ -1,16 +1,20 @@
 /**
  * Motor do Organizador IA da Biblioteca — Dual-Instance (Pro + Free), Segundo Plano,
- * Catalogação Inteligente de Obras Divididas e Normalização Automática (v3).
+ * Integração com Pré-análise Off-line de PDFs Divididos e Reanálise em Lote (v4).
  * - Executa varredura progressiva em ondas (págs. 1-2 -> 3-4 -> 5-7) com parada antecipada.
- * - Detecta obras divididas em vários arquivos na mesma pasta e no mesmo grupo Pessoal,
- *   propagando metadados reais do arquivo principal para os irmãos.
- * - Aplica regras finais de catalogação:
+ * - Integra-se diretamente ao mapa off-line (`library-split-pdf-offline.js`):
+ *   • Prioriza o livro-matriz de cada PDF dividido antes das partes.
+ *   • Ao catalogar a matriz, propaga automaticamente os metadados para todas as partes
+ *     (acrescentando livro bíblico ou letra(s) no título) sem gastar tokens extras.
+ *   • Ignora volumes publicados separadamente de fábrica (seguem o fluxo normal).
+ * - Permite refazer livros já analisados pela IA (`scope: 'ai'`, `'pending_and_ai'`,
+ *   `'split_masters'` ou `'all'`) para corrigir registros que ficaram errados antes.
+ * - Regras finais de catalogação preservadas:
  *   • Sem autor -> "Anônimo"
  *   • Sem editora -> "Sem editora"
  *   • Sem data -> -1 ("Sem data")
- *   • Título genérico (ex.: "Documento 1", "Scan 02", "Sem título") -> cria título segundo o conteúdo.
- * - Respeita a blindagem da classificação Pessoal (envia apenas os 6 campos bibliográficos).
- * - Roda em segundo plano contínuo mesmo após fechar a janela do Organizador IA.
+ *   • Título genérico -> cria título fiel pelo conteúdo.
+ *   • Classificação Pessoal nunca é alterada.
  */
 
 import { appLogger } from '../core/logger.js';
@@ -36,6 +40,13 @@ import {
   updateLibraryBookMeta,
   inspectLibraryBookForAi
 } from '../formats/library-service.js';
+import {
+  getSplitPdfAnalysisSnapshot,
+  getSplitInfoForBook,
+  getSplitClusterById,
+  buildSplitPartTitle,
+  propagateMasterMetadataToParts
+} from './library-split-pdf-offline.js';
 
 const WAVE_DELAY_MS = 350;
 
@@ -49,7 +60,7 @@ const SYSTEM_PROMPT = [
   'Sua tarefa é extrair e padronizar metadados bibliográficos REAIS a partir do nome do arquivo, caminho da pasta, metadados internos, páginas iniciais fornecidas e eventuais arquivos irmãos já catalogados na mesma pasta/coleção.',
   'Regras obrigatórias:',
   '1. Responda APENAS com um objeto JSON válido, sem texto fora do JSON.',
-  '2. OBRAS DIVIDIDAS EM VÁRIOS ARQUIVOS: muitos livros/coleções foram divididos em múltiplos arquivos na mesma pasta e no mesmo grupo Pessoal (ex.: Bíblia dividida nos 66 livros como Gênesis, Êxodo, Marcos; dicionários ou enciclopédias divididos por letras A, B, C...; comentários ou obras em volumes/partes). Quando o arquivo atual não tiver ficha catalográfica própria mas houver arquivos irmãos da mesma obra listados no contexto, HERDE deles o título-base da obra, autor, gênero, assunto, editora e ano, e coloque no campo "title" o título da obra seguido do indicativo exato da parte (ex.: "Bíblia de Estudo Ecumênica — Marcos", "Enciclopédia Bíblica Champlin — Letra A", "Comentário Bíblico — Vol. 2").',
+  '2. OBRAS DIVIDIDAS EM VÁRIOS ARQUIVOS: muitos livros/coleções foram divididos em múltiplos arquivos na mesma pasta e no mesmo grupo Pessoal (ex.: Bíblia dividida nos 66 livros como Gênesis, Êxodo, Marcos; dicionários ou enciclopédias divididos por letras A, B, C...; comentários ou obras em partes). Quando o arquivo atual não tiver ficha catalográfica própria mas houver arquivos irmãos da mesma obra listados no contexto, HERDE deles o título-base da obra, autor, gênero, assunto, editora e ano, e coloque no campo "title" o título da obra seguido do indicativo exato da parte (ex.: "Bíblia de Estudo Ecumênica — Marcos", "Enciclopédia Bíblica Champlin — Letra A").',
   '3. DEDUÇÃO POR PISTAS: aproveite cuidadosamente o nome do arquivo, o nome da pasta, o grupo Pessoal e os dados dos arquivos irmãos para deduzir e preencher o que faltar (como livro bíblico, letra, volume, autor ou editora conhecidos), evitando deixar volumes/partes incompletos.',
   '4. "title": informe o título oficial limpo da obra (com subtítulo ou indicativo da parte se for obra dividida, removendo códigos numéricos soltos, extensões ou lixo do nome de arquivo). REGRA CRÍTICA PARA TÍTULOS GENÉRICOS: se o título atual ou nome do arquivo for genérico (ex.: "Documento 1", "Doc 02", "Scan_001", "Livro 3", "Sem título", "PDF 1", "CamScanner", códigos ou datas soltas) e não houver título oficial explícito na capa, CRIE um título claro, fiel e objetivo em português baseado diretamente no conteúdo lido das páginas. Nunca devolva títulos genéricos como "Documento 1".',
   '5. "author": padronize o(s) autor(es) na ordem direta (ex.: "C. S. Lewis", "Alister McGrath", "Hernandes Dias Lopes"). Se houver mais de um, separe por "; ". Corrija acentuação quebrada. Se realmente não houver autor identificável nas páginas nem nos irmãos, retorne "".',
@@ -67,9 +78,11 @@ const SYSTEM_PROMPT = [
 const batchState = {
   running: false,
   paused: false,
+  scope: 'pending',   // 'pending' | 'ai' | 'pending_and_ai' | 'split_masters' | 'all'
   done: 0,
   target: 0,
   ok: 0,
+  propagatedParts: 0,
   errors: 0,
   currentTitle: '',
   statusMsg: '',
@@ -121,8 +134,8 @@ function pushBatchLog({ ok = true, title = '', detail = '' } = {}) {
     detail: String(detail || ''),
     text
   });
-  if (batchState.recentLogs.length > 25) {
-    batchState.recentLogs.length = 25;
+  if (batchState.recentLogs.length > 30) {
+    batchState.recentLogs.length = 30;
   }
 }
 
@@ -213,11 +226,63 @@ function scoreMetadataRichness(b) {
   return score;
 }
 
+function isMasterMetadataTrustworthy(master) {
+  if (!master || typeof master !== 'object') return false;
+  if (master.metaSource === 'human' && (master.title || isRealAuthor(master.author) || master.bookGenre)) {
+    return true;
+  }
+  const hasAuthor = isRealAuthor(master.author);
+  const hasPub = isRealPublisher(master.publisher);
+  const hasYear = Number(master.pubYear) > 0;
+  const hasGenreSub = Boolean(master.bookGenre && master.subject);
+  return Boolean(
+    (hasAuthor && (hasPub || hasYear || hasGenreSub)) ||
+    (hasPub && hasYear && hasGenreSub)
+  );
+}
+
+async function fetchBookByIdInFolder(bookId, folderPath = '', categoryPath = '') {
+  const targetId = Number(bookId) || 0;
+  if (!targetId) return null;
+
+  try {
+    const res = await queryLibraryBooks({
+      tab: 'all',
+      folderPath: String(folderPath || ''),
+      categoryPath: String(categoryPath || ''),
+      includeSubgroups: false,
+      metaStatus: 'all',
+      limit: 200,
+      offset: 0
+    });
+    const items = Array.isArray(res && res.items) ? res.items : [];
+    const hit = items.find((b) => b && Number(b.id) === targetId);
+    if (hit) return hit;
+  } catch (err) { /* tenta fallback sem categoria */ }
+
+  if (categoryPath) {
+    try {
+      const res2 = await queryLibraryBooks({
+        tab: 'all',
+        folderPath: String(folderPath || ''),
+        categoryPath: '',
+        includeSubgroups: true,
+        metaStatus: 'all',
+        limit: 200,
+        offset: 0
+      });
+      const items2 = Array.isArray(res2 && res2.items) ? res2.items : [];
+      return items2.find((b) => b && Number(b.id) === targetId) || null;
+    } catch (err) { /* noop */ }
+  }
+  return null;
+}
+
 /**
  * Busca arquivos irmãos já catalogados na mesma pasta e no mesmo grupo/subgrupo Pessoal
  * para dar contexto de obras divididas (66 livros da Bíblia, letras A-Z, volumes etc.).
  */
-async function fetchCatalogedSiblings(book, sessionSiblingsMap = null) {
+async function fetchCatalogedSiblings(book, sessionSiblingsMap = null, splitInfo = null) {
   const folderPath = getParentFolderPath(book && book.path);
   const categoryPath = String((book && book.categoryPath) || '').trim();
   if (!folderPath && !categoryPath) return [];
@@ -228,6 +293,13 @@ async function fetchCatalogedSiblings(book, sessionSiblingsMap = null) {
   if (sessionSiblingsMap && sessionSiblingsMap.has(bucketKey)) {
     for (const sb of sessionSiblingsMap.get(bucketKey)) {
       if (sb && sb.id !== book.id) byId.set(sb.id, sb);
+    }
+  }
+
+  if (splitInfo && splitInfo.role === 'part' && splitInfo.masterBookId && !byId.has(splitInfo.masterBookId)) {
+    const masterBook = await fetchBookByIdInFolder(splitInfo.masterBookId, folderPath, categoryPath);
+    if (masterBook && scoreMetadataRichness(masterBook) >= 3) {
+      byId.set(masterBook.id, masterBook);
     }
   }
 
@@ -254,8 +326,15 @@ async function fetchCatalogedSiblings(book, sessionSiblingsMap = null) {
     // Segue com eventuais irmãos já catalogados na sessão
   }
 
+  const masterId = splitInfo && splitInfo.masterBookId ? Number(splitInfo.masterBookId) : 0;
   return Array.from(byId.values())
-    .sort((a, b) => scoreMetadataRichness(b) - scoreMetadataRichness(a))
+    .sort((a, b) => {
+      if (masterId) {
+        if (Number(a.id) === masterId) return -1;
+        if (Number(b.id) === masterId) return 1;
+      }
+      return scoreMetadataRichness(b) - scoreMetadataRichness(a);
+    })
     .slice(0, 6);
 }
 
@@ -435,11 +514,74 @@ export async function analyzeSingleBookWithAi(book, {
   signal = null,
   onWaveStatus = null,
   waitIfPaused = null,
-  sessionSiblingsMap = null
+  sessionSiblingsMap = null,
+  propagateToSplitParts = true,
+  overwriteHumanParts = false,
+  allowOfflineSplitInherit = true
 } = {}) {
+  const splitInfo = getSplitInfoForBook(book && book.id);
+  const folderPath = getParentFolderPath(book && book.path);
+  const categoryPath = String((book && book.categoryPath) || '').trim();
+
+  // Caminho rápido off-line (0 tokens): se o livro é parte de um PDF dividido e sua matriz já tem dados confiáveis, herda direto
+  if (allowOfflineSplitInherit && splitInfo && splitInfo.role === 'part' && splitInfo.masterBookId) {
+    let masterBook = null;
+    const bKey = buildSiblingBucketKey(folderPath, categoryPath);
+    if (sessionSiblingsMap && sessionSiblingsMap.has(bKey)) {
+      masterBook = sessionSiblingsMap.get(bKey).find((x) => x && Number(x.id) === Number(splitInfo.masterBookId)) || null;
+    }
+    if (!masterBook) {
+      masterBook = await fetchBookByIdInFolder(splitInfo.masterBookId, folderPath, categoryPath);
+    }
+
+    if (masterBook && isMasterMetadataTrustworthy(masterBook)) {
+      const nextTitle = buildSplitPartTitle(
+        masterBook.title || splitInfo.baseTitleHint || book.title,
+        splitInfo.partLabel,
+        splitInfo.partKind
+      );
+      const finalAuthor = isRealAuthor(masterBook.author) ? masterBook.author : 'Anônimo';
+      const finalPublisher = isRealPublisher(masterBook.publisher) ? masterBook.publisher : 'Sem editora';
+      const finalPubYear = Number(masterBook.pubYear) > 0 ? Number(masterBook.pubYear) : -1;
+      const metaAiNote = `PDF dividido (off-line) • Herdado da matriz "${masterBook.fileName || masterBook.title}" • Parte: ${splitInfo.partLabel || book.fileName}`;
+
+      await updateLibraryBookMeta(book.id, {
+        title: nextTitle,
+        author: finalAuthor,
+        bookGenre: masterBook.bookGenre || '',
+        subject: masterBook.subject || '',
+        publisher: finalPublisher,
+        pubYear: finalPubYear,
+        metaSource: 'ai',
+        metaAiNote
+      });
+
+      return {
+        modelId,
+        instance: 'offline',
+        usedFailover: false,
+        failoverReason: '',
+        tokensUsed: 0,
+        pagesRead: 0,
+        propagatedParts: 0,
+        inheritedOffline: true,
+        updated: {
+          title: nextTitle,
+          author: finalAuthor,
+          bookGenre: masterBook.bookGenre || '',
+          subject: masterBook.subject || '',
+          publisher: finalPublisher,
+          pubYear: finalPubYear,
+          metaSource: 'ai',
+          metaAiNote
+        }
+      };
+    }
+  }
+
   const waves = buildProgressiveWaves(maxPages);
-  const siblings = await fetchCatalogedSiblings(book, sessionSiblingsMap);
-  const siblingLines = buildSiblingsContextLines(siblings, book.categoryPath || '');
+  const siblings = await fetchCatalogedSiblings(book, sessionSiblingsMap, splitInfo);
+  const siblingLines = buildSiblingsContextLines(siblings, categoryPath);
   const origTitleIsGeneric = isGenericTitle(book.title) || isGenericTitle(book.fileName);
 
   const acc = {
@@ -495,15 +637,22 @@ export async function analyzeSingleBookWithAi(book, {
       break;
     }
 
+    const splitHintLine = splitInfo
+      ? (splitInfo.role === 'master'
+          ? `ATENÇÃO (OBRA DIVIDIDA — ARQUIVO MATRIZ): este PDF foi identificado off-line como o arquivo principal que contém as informações editoriais de uma obra dividida em ${(splitInfo.partsCount || 0) + 1} partes na mesma pasta (obra provável: "${splitInfo.baseTitleHint || ''}"). Extraia com rigor os 6 campos da obra principal para que sejam propagados às demais partes.`
+          : `ATENÇÃO (OBRA DIVIDIDA — PARTE "${splitInfo.partLabel || ''}"): este PDF faz parte da mesma obra dividida que "${splitInfo.baseTitleHint || ''}". Herde os dados da obra principal e mantenha a identificação da parte "${splitInfo.partLabel || ''}" no título.`)
+      : '';
+
     const lines = [
       `Faixa atual lida: páginas/seções ${wave.startPage} até ${Math.max(wave.startPage, endRead || wave.endPage)} (limite máximo: ${maxPages})`,
       `Título atual no catálogo: ${book.title || ''}`,
       origTitleIsGeneric
         ? 'ATENÇÃO: O título/nome do arquivo atual é GENÉRICO. Crie obrigatoriamente um título claro e fiel ao conteúdo real das páginas (nunca repita "Documento 1", "Scan" ou similares).'
         : '',
+      splitHintLine,
       `Nome do arquivo: ${inspected.fileName || book.fileName || ''}`,
-      `Pasta do arquivo: ${inspected.parentPath || getParentFolderPath(book.path)}`,
-      book.categoryPath ? `Classificação Pessoal (somente referência/pista, NUNCA alterar): ${book.categoryPath}` : '',
+      `Pasta do arquivo: ${inspected.parentPath || folderPath}`,
+      categoryPath ? `Classificação Pessoal (somente referência/pista, NUNCA alterar): ${categoryPath}` : '',
       `Formato: ${(inspected.format || book.format || '').toUpperCase()}`
     ].filter(Boolean);
 
@@ -622,7 +771,6 @@ export async function analyzeSingleBookWithAi(book, {
     throw new Error('A IA não conseguiu extrair metadados válidos deste documento.');
   }
 
-  // Fallback de herança determinística quando a IA sinalizou obra dividida e deixou algum campo vazio
   if (acc.inheritedFromSibling && siblings.length) {
     const bestSib = siblings[0];
     if (!isRealAuthor(acc.author) && isRealAuthor(bestSib.author)) acc.author = bestSib.author;
@@ -632,11 +780,6 @@ export async function analyzeSingleBookWithAi(book, {
     if ((!acc.pubYear || acc.pubYear <= 0) && Number(bestSib.pubYear) > 0) acc.pubYear = Number(bestSib.pubYear);
   }
 
-  // Regras finais obrigatórias da Biblioteca:
-  // • Título genérico -> gera pelo conteúdo real
-  // • Sem autor -> "Anônimo"
-  // • Sem editora -> "Sem editora"
-  // • Sem data -> -1 ("Sem data")
   let finalTitle = acc.title || book.title || '';
   let generatedTitleFromContent = false;
   if (!finalTitle || isGenericTitle(finalTitle)) {
@@ -646,6 +789,12 @@ export async function analyzeSingleBookWithAi(book, {
     generatedTitleFromContent = true;
   }
 
+  // Se for parte/matriz que representa um livro bíblico ou faixa A-Z específica, garante a parte no título
+  const rawBaseForPropagation = finalTitle;
+  if (splitInfo && splitInfo.partLabel && (splitInfo.partKind === 'bible_book' || splitInfo.partKind === 'alpha_range')) {
+    finalTitle = buildSplitPartTitle(finalTitle, splitInfo.partLabel, splitInfo.partKind);
+  }
+
   const finalAuthor = isRealAuthor(acc.author) ? acc.author : 'Anônimo';
   const finalPublisher = isRealPublisher(acc.publisher) ? acc.publisher : 'Sem editora';
   const finalPubYear = Number(acc.pubYear) > 0 ? Number(acc.pubYear) : -1;
@@ -653,6 +802,7 @@ export async function analyzeSingleBookWithAi(book, {
   const pageTag = pagesRead > 0 ? `Lido até pág. ${pagesRead}` : 'Metadados';
   const metaAiNote = [
     pageTag,
+    splitInfo && splitInfo.role === 'master' ? `Matriz (${(splitInfo.partsCount || 0) + 1} partes)` : '',
     generatedTitleFromContent ? 'Título pelo conteúdo' : '',
     acc.inheritedFromSibling ? 'Obra dividida (irmão)' : '',
     acc.confidence ? `Confiança: ${acc.confidence}` : '',
@@ -684,11 +834,32 @@ export async function analyzeSingleBookWithAi(book, {
   };
 
   if (sessionSiblingsMap && scoreMetadataRichness(updatedRecord) >= 3) {
-    const bKey = buildSiblingBucketKey(getParentFolderPath(book.path), book.categoryPath || '');
+    const bKey = buildSiblingBucketKey(folderPath, categoryPath);
     if (!sessionSiblingsMap.has(bKey)) sessionSiblingsMap.set(bKey, []);
     const arr = sessionSiblingsMap.get(bKey);
     arr.unshift(updatedRecord);
     if (arr.length > 8) arr.length = 8;
+  }
+
+  // Se este livro for a MATRIZ de um PDF dividido, propaga imediatamente os 6 dados para todas as partes!
+  let propagatedParts = 0;
+  if (propagateToSplitParts && splitInfo && splitInfo.role === 'master') {
+    const propRes = await propagateMasterMetadataToParts(
+      updatedRecord,
+      {
+        title: rawBaseForPropagation,
+        author: finalAuthor,
+        bookGenre: acc.bookGenre,
+        subject: acc.subject,
+        publisher: finalPublisher,
+        pubYear: finalPubYear
+      },
+      {
+        overwriteAiParts: true,
+        overwriteHumanParts: Boolean(overwriteHumanParts)
+      }
+    );
+    propagatedParts = Number(propRes && propRes.propagated) || 0;
   }
 
   return {
@@ -698,6 +869,8 @@ export async function analyzeSingleBookWithAi(book, {
     failoverReason,
     tokensUsed: totalTokensUsed,
     pagesRead,
+    propagatedParts,
+    inheritedOffline: false,
     updated: {
       title: finalTitle,
       author: finalAuthor,
@@ -726,43 +899,202 @@ export function stopLibraryAiBatch() {
   return stopBackgroundTask();
 }
 
+async function buildBatchQueueForScope({
+  scope = 'pending',
+  batchSize = 10,
+  personalFilter = '',
+  searchQuery = ''
+} = {}) {
+  const cat = String(personalFilter || '').trim();
+  const q = String(searchQuery || '').trim();
+  const fetchPoolCap = Math.min(400, Math.max(batchSize * 3, 120));
+  let candidates = [];
+
+  if (scope === 'split_masters') {
+    const snap = getSplitPdfAnalysisSnapshot();
+    const masterIds = new Set(
+      (snap.clusters || [])
+        .map((c) => Number(c && c.masterBookId))
+        .filter((id) => id > 0)
+    );
+    if (!masterIds.size) return [];
+
+    const allRes = await queryLibraryBooks({
+      tab: 'all',
+      categoryPath: cat,
+      includeSubgroups: true,
+      format: 'pdf',
+      query: q,
+      sortBy: 'title',
+      metaStatus: 'all',
+      limit: 500,
+      offset: 0
+    });
+    const allItems = Array.isArray(allRes && allRes.items) ? allRes.items : [];
+    candidates = allItems.filter((b) => b && masterIds.has(Number(b.id)));
+    return candidates.slice(0, batchSize);
+  }
+
+  if (scope === 'pending_and_ai') {
+    const [pendRes, aiRes] = await Promise.all([
+      queryLibraryBooks({
+        tab: 'all',
+        categoryPath: cat,
+        includeSubgroups: true,
+        query: q,
+        sortBy: 'pending_priority',
+        metaStatus: 'pending',
+        limit: fetchPoolCap,
+        offset: 0
+      }),
+      queryLibraryBooks({
+        tab: 'all',
+        categoryPath: cat,
+        includeSubgroups: true,
+        query: q,
+        sortBy: 'meta_updated',
+        metaStatus: 'ai',
+        limit: fetchPoolCap,
+        offset: 0
+      })
+    ]);
+    const seen = new Set();
+    for (const it of [...(pendRes?.items || []), ...(aiRes?.items || [])]) {
+      if (it && !seen.has(it.id)) {
+        seen.add(it.id);
+        candidates.push(it);
+      }
+    }
+  } else {
+    const targetStatus = (scope === 'ai' || scope === 'all') ? scope : 'pending';
+    const sortBy = targetStatus === 'pending'
+      ? 'pending_priority'
+      : (targetStatus === 'ai' ? 'meta_updated' : 'title');
+    const queryRes = await queryLibraryBooks({
+      tab: 'all',
+      categoryPath: cat,
+      includeSubgroups: true,
+      query: q,
+      sortBy,
+      metaStatus: targetStatus,
+      limit: fetchPoolCap,
+      offset: 0
+    });
+    candidates = Array.isArray(queryRes && queryRes.items) ? queryRes.items : [];
+  }
+
+  if (!candidates.length) return [];
+
+  // Reordena priorizando matrizes de PDFs divididos e evitando gastar cota com partes cuja matriz já está na fila
+  const masters = [];
+  const regulars = [];
+  const parts = [];
+  const masterIdsInPool = new Set();
+
+  for (const b of candidates) {
+    const info = getSplitInfoForBook(b.id);
+    if (info && info.role === 'master') {
+      masters.push(b);
+      masterIdsInPool.add(Number(b.id));
+    } else if (info && info.role === 'part') {
+      parts.push({ book: b, info });
+    } else {
+      regulars.push(b);
+    }
+  }
+
+  // Se uma parte entrou no pool mas sua matriz ficou fora, tenta trazer a matriz para a frente
+  const injectedMasterIds = new Set();
+  for (const pItem of parts) {
+    const mId = Number(pItem.info.masterBookId) || 0;
+    if (!mId || masterIdsInPool.has(mId) || injectedMasterIds.has(mId)) continue;
+    const masterBook = await fetchBookByIdInFolder(mId, pItem.info.folderPath, pItem.info.categoryPath);
+    if (masterBook) {
+      const shouldReanalyzeMaster =
+        scope === 'all' ||
+        (scope === 'ai' && masterBook.metaSource === 'ai') ||
+        (scope === 'pending_and_ai' && masterBook.metaSource !== 'human') ||
+        (scope === 'pending' && !masterBook.metaSource);
+      if (shouldReanalyzeMaster) {
+        masters.push(masterBook);
+        masterIdsInPool.add(mId);
+        injectedMasterIds.add(mId);
+      }
+    }
+  }
+
+  // Partes cuja matriz está na fila serão preenchidas automaticamente off-line quando a matriz concluir
+  const orphanParts = parts
+    .filter((p) => !masterIdsInPool.has(Number(p.info.masterBookId)))
+    .map((p) => p.book);
+
+  const ordered = [...masters, ...regulars, ...orphanParts];
+  const dedup = [];
+  const seenOut = new Set();
+  for (const b of ordered) {
+    if (b && !seenOut.has(b.id)) {
+      seenOut.add(b.id);
+      dedup.push(b);
+      if (dedup.length >= batchSize) break;
+    }
+  }
+  return dedup;
+}
+
 export async function startLibraryAiBatch({
   limit = 10,
   maxPages = 7,
   modelId = 'gemini-3.5-flash-lite',
   personalFilter = '',
   searchQuery = '',
+  scope = 'pending',
   onBookProcessed = null
 } = {}) {
   if (batchState.running) return false;
 
+  const validScopes = new Set(['pending', 'ai', 'pending_and_ai', 'split_masters', 'all']);
+  const safeScope = validScopes.has(scope) ? scope : 'pending';
   const batchSize = Math.max(1, Math.min(100, Number(limit) || 10));
-  const queryRes = await queryLibraryBooks({
-    tab: 'all',
-    categoryPath: String(personalFilter || '').trim(),
-    includeSubgroups: true,
-    query: String(searchQuery || '').trim(),
-    sortBy: 'pending_priority',
-    metaStatus: 'pending',
-    limit: batchSize,
-    offset: 0
+
+  const queue = await buildBatchQueueForScope({
+    scope: safeScope,
+    batchSize,
+    personalFilter,
+    searchQuery
   });
 
-  const queue = Array.isArray(queryRes && queryRes.items) ? queryRes.items : [];
   if (!queue.length) {
-    eventBus.emit(EVENTS.TOAST, 'Nenhum livro pendente encontrado para este filtro.');
+    const emptyMsgs = {
+      pending: 'Nenhum livro pendente encontrado para este filtro.',
+      ai: 'Nenhum livro analisado pela IA encontrado para refazer neste filtro.',
+      pending_and_ai: 'Nenhum livro pendente ou analisado pela IA encontrado neste filtro.',
+      split_masters: 'Nenhuma matriz de PDF dividido encontrada. Execute primeiro a Pré-análise Off-line.',
+      all: 'Nenhum livro encontrado para este filtro.'
+    };
+    eventBus.emit(EVENTS.TOAST, emptyMsgs[safeScope] || 'Nenhum livro encontrado.');
     return false;
   }
 
   const instRes = resolveExecutionInstanceOrder({ taskKind: 'background' });
   const initInst = instRes.order[0] || 'free';
   const sessionSiblingsMap = new Map();
+  const alreadyPropagatedPartIds = new Set();
+
+  const scopeTitleMap = {
+    pending: 'Organizador IA da Biblioteca',
+    ai: 'Refazer Metadados IA (Já Analisados)',
+    pending_and_ai: 'Metadados IA (Pendentes + Refazer)',
+    split_masters: 'Metadados IA (Matrizes de PDFs Divididos)',
+    all: 'Refazer Todos os Metadados IA'
+  };
 
   batchState.running = true;
   batchState.paused = false;
+  batchState.scope = safeScope;
   batchState.done = 0;
   batchState.target = queue.length;
   batchState.ok = 0;
+  batchState.propagatedParts = 0;
   batchState.errors = 0;
   batchState.currentTitle = '';
   batchState.statusMsg = 'Preparando varredura em segundo plano...';
@@ -772,7 +1104,7 @@ export async function startLibraryAiBatch({
   batchState.recentLogs = [];
 
   const bgTask = startBackgroundTask({
-    title: 'Organizador IA da Biblioteca',
+    title: scopeTitleMap[safeScope] || 'Organizador IA da Biblioteca',
     kind: 'library_organizer',
     instance: initInst,
     modelId,
@@ -792,7 +1124,7 @@ export async function startLibraryAiBatch({
     onStop: () => {
       batchState.running = false;
       batchState.paused = false;
-      batchState.statusMsg = `Parado em ${batchState.done}/${batchState.target} (${batchState.ok} organizado(s)).`;
+      batchState.statusMsg = `Parado em ${batchState.done}/${batchState.target} (${batchState.ok} organizado(s)${batchState.propagatedParts > 0 ? ` + ${batchState.propagatedParts} partes` : ''}).`;
       batchState.currentTitle = '';
       activeBgTask = null;
       notifyBatchListeners();
@@ -812,6 +1144,12 @@ export async function startLibraryAiBatch({
         if (bgTask.isStopped()) break;
 
         const book = queue[i];
+        if (alreadyPropagatedPartIds.has(Number(book.id))) {
+          batchState.done = i + 1;
+          notifyBatchListeners();
+          continue;
+        }
+
         batchState.currentTitle = book.title || book.fileName || `Livro ${i + 1}`;
         batchState.statusMsg = `Analisando livro ${i + 1} de ${queue.length}...`;
         bgTask.update({
@@ -835,6 +1173,9 @@ export async function startLibraryAiBatch({
                 signal: bgTask.signal,
                 waitIfPaused: () => bgTask.waitIfPaused(),
                 sessionSiblingsMap,
+                propagateToSplitParts: true,
+                overwriteHumanParts: safeScope === 'all',
+                allowOfflineSplitInherit: true,
                 onWaveStatus: (waveMsg) => {
                   batchState.statusMsg = `Livro ${i + 1}/${queue.length} • ${waveMsg}`;
                   bgTask.update({ detail: batchState.statusMsg });
@@ -859,9 +1200,23 @@ export async function startLibraryAiBatch({
 
           if (result) {
             batchState.ok += 1;
+            batchState.propagatedParts += Number(result.propagatedParts) || 0;
             batchState.sessionTokens += Number(result.tokensUsed) || 0;
-            batchState.activeInstance = result.instance || batchState.activeInstance;
-            batchState.activeModelId = result.modelId || batchState.activeModelId;
+            if (!result.inheritedOffline) {
+              batchState.activeInstance = result.instance || batchState.activeInstance;
+              batchState.activeModelId = result.modelId || batchState.activeModelId;
+            }
+
+            // Registra partes já propagadas por esta matriz para não gastar chamadas duplicadas
+            const sInfo = getSplitInfoForBook(book.id);
+            if (sInfo && sInfo.role === 'master' && sInfo.clusterId) {
+              const cl = getSplitClusterById(sInfo.clusterId);
+              if (cl && Array.isArray(cl.parts)) {
+                for (const pt of cl.parts) {
+                  if (pt && pt.bookId) alreadyPropagatedPartIds.add(Number(pt.bookId));
+                }
+              }
+            }
 
             if (result.usedFailover && !failoverNotified) {
               failoverNotified = true;
@@ -872,9 +1227,14 @@ export async function startLibraryAiBatch({
               ? String(result.updated.pubYear)
               : (result.updated.pubYear === -1 ? 'Sem data' : '');
 
+            const instTag = result.inheritedOffline
+              ? 'Off-line (matriz)'
+              : (result.instance === 'pro' ? 'Pro' : 'Free');
+
             const resumo = [
-              result.instance === 'pro' ? 'Pro' : 'Free',
+              instTag,
               result.pagesRead > 0 ? `pág. ${result.pagesRead}` : '',
+              result.propagatedParts > 0 ? `+${result.propagatedParts} partes` : '',
               result.updated.author || '',
               result.updated.bookGenre || '',
               result.updated.publisher || '',
@@ -923,11 +1283,12 @@ export async function startLibraryAiBatch({
           instance: batchState.activeInstance,
           modelId: batchState.activeModelId,
           addTokens: result ? (result.tokensUsed || 0) : 0,
-          detail: `${batchState.ok} organizado(s) • ${batchState.errors} erro(s)`
+          detail: `${batchState.ok} organizado(s)${batchState.propagatedParts > 0 ? ` (+${batchState.propagatedParts} partes)` : ''} • ${batchState.errors} erro(s)`
         });
         notifyBatchListeners();
 
-        if (i < queue.length - 1 && !bgTask.isStopped()) {
+        // Não aplica espera RPM quando o item foi resolvido off-line (0 tokens)
+        if (i < queue.length - 1 && !bgTask.isStopped() && !(result && result.inheritedOffline)) {
           const pacingMs = getBackgroundPacingDelayMs(batchState.activeInstance);
           const pacingSec = Math.max(1, Math.round(pacingMs / 1000));
           await bgTask.sleepWithControls(pacingMs, {
@@ -937,8 +1298,11 @@ export async function startLibraryAiBatch({
       }
 
       if (!bgTask.isStopped()) {
+        const partsTag = batchState.propagatedParts > 0
+          ? ` (+${batchState.propagatedParts} parte(s) de PDF dividido preenchidas off-line)`
+          : '';
         const finalMsg = fatalStopMsg ||
-          `Lote concluído: ${batchState.ok} organizado(s), ${batchState.errors} erro(s).`;
+          `Lote concluído: ${batchState.ok} organizado(s)${partsTag}, ${batchState.errors} erro(s).`;
         batchState.running = false;
         batchState.paused = false;
         batchState.currentTitle = '';
