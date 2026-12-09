@@ -1,5 +1,5 @@
 /**
- * Motor de Tradução em Lote e Sob Demanda (EN/SYR -> PT-BR) — v11 (Grupo A completo + BHSA, OpenText & BDB Raízes Grupo B):
+ * Motor de Tradução em Lote e Sob Demanda (EN/SYR -> PT-BR) — v12 (Grupo A completo + BHSA, OpenText, BDB Raízes & Papéis Cognitivos Grupo B):
  * - Clear-Bible (`macula_bible.db`: Falantes, Glosas AT/NT e Notas Condicionais NT)
  * - Septuaginta CenterBLC (`centerblc_lxx.db`: Glosas LXX por capítulo)
  * - STEPBible Tyndale House (`stepbible_data.db`):
@@ -21,7 +21,9 @@
  *   • Sob demanda (cache permanente `longtext`): tradução de verbetes Brown-Driver-Briggs e Strong
  *     (`translateHebrewLexiconEntryOnDemand`), preservando termos hebraicos/aramaicos, binyanim e códigos Strong/BDB.
  *   • Invalidação coordenada de cache (`clearHebrewLexiconCache`) sincronizada com os modos `PT-BR | Ambos | Original`.
- * - Motor genérico extensível para os demais bancos SQLite dos Grupos B e C (Blocos 27–30).
+ * - C. H. Jensen Papéis Cognitivos AT (`semantic_roles_bh.db`):
+ *   • Invalidação coordenada de cache (`clearChJensenCache`) sincronizada com os modos `PT-BR | Ambos | Original`.
+ * - Motor genérico extensível para os demais bancos SQLite dos Blocos 28 e 30.
  */
 
 import { nativeBridge } from '../bridge/native-bridge.js';
@@ -57,6 +59,7 @@ import {
   clearHebrewLexiconCache,
   buildHebrewLexiconCacheKey
 } from '../formats/hebrew-lexicon-service.js';
+import { clearChJensenCache } from '../formats/chjensen-service.js';
 import {
   parseRawSpeakerPayload,
   isSpeakerStaticallyTranslatedPt,
@@ -108,6 +111,7 @@ function invalidateAllGlossCaches() {
   clearBhsaCache();
   clearOpenTextCache();
   clearHebrewLexiconCache();
+  clearChJensenCache();
 }
 
 function sleepAbortable(ms, signal) {
@@ -1371,7 +1375,7 @@ export async function inspectPendingStepTranslations({ book = 0, chapter = 0 } =
 }
 
 // =============================================================================
-// MOTOR GENÉRICO REUTILIZÁVEL PARA PRÓXIMOS BANCOS EXTERNOS (BLOCOS 27–30)
+// MOTOR GENÉRICO REUTILIZÁVEL PARA PRÓXIMOS BANCOS EXTERNOS (BLOCOS 28 E 30)
 // =============================================================================
 
 export async function inspectExternalSqlGlosses({
