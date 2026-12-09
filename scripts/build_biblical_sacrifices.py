@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """
-Compilador independente do banco SQLite `biblical_sacrifices.db` (v1 — Sistema Sacrificial Bíblico).
+Compilador independente do banco SQLite `biblical_sacrifices.db` (v2 — Sistema Sacrificial Bíblico + Mishná Sefaria aberta).
 Princípios de rigor acadêmico e isolamento:
 - Separa explicitamente:
   1. Prescrições Legais do Texto Bíblico (`prescribed_rules` — Êx, Lv, Nm, Dt, Ez)
   2. Relatos Históricos Narrados, Profecia e Cumprimento NT (`historical_records`)
-  3. Tradição Judaica Posterior / Mishná (`jewish_tradition` — Sefaria, somente versões abertas)
+  3. Tradição Judaica Posterior / Mishná (`jewish_tradition` — Sefaria v3 `?version=all`, somente versões abertas)
   4. Zooarqueologia do Levante e Paralelos do Antigo Oriente Próximo (`archaeology_ane`)
 - Não duplica léxicos/corpora já presentes em `macula_bible.db`, `stepbible_data.db` ou `etcbc_bhsa.db`;
   fornece chaves canônicas (livro, capítulo, versículo, lema hebraico, Strong e grego LXX/NT) para
@@ -15,6 +15,7 @@ Princípios de rigor acadêmico e isolamento:
 import argparse
 import csv
 import datetime
+import html
 import io
 import json
 import re
@@ -203,37 +204,29 @@ OCCASIONS_SEED = [
     ("priestly_consecration", "Consagração Sacerdotal e Dedicação do Altar", "מִלֻּאִים", "consecration", "Inauguração", "7 dias de consagração + 8º dia", "Êx 29:1-37; Lv 8–9", "1 novilho pelo pecado e 2 carneiros (1 holocausto + 1 carneiro da consagração) por dia durante 7 dias."),
 ]
 
-# (occasion_code, sac_type_code, offerer_role, condition_pt, element_code, qty_num, qty_unit, freq_group,
-#  is_poverty_alt, alt_tier, parts_altar, parts_priest, parts_offerer, parts_outside, book, ch, v1, v2, harmonic_note, source_id)
 PRESCRIBED_RULES_SEED = [
-    # 1. Diário (Tamid)
     ("daily_tamid", "tamid", "priests", "Holocausto contínuo manhã e tarde", "lamb_male", 2.0, "animais/dia", "tamid", 0, 0, "Todo o animal", "Couro", "Nenhum", "Nenhum", 4, 28, 3, 8, "", "biblical_canon"),
     ("daily_tamid", "minchah", "priests", "Acompanhamento do Tamid (1/10 efa × 2)", "fine_flour", 0.2, "efa/dia", "tamid", 0, 0, "Totalmente queimado com o Tamid", "Nenhum", "Nenhum", "Nenhum", 4, 28, 5, 5, "Dois décimos de efa por dia (1 pela manhã, 1 à tarde).", "biblical_canon"),
     ("daily_tamid", "minchah", "priests", "Azeite batido do Tamid (1/4 him × 2)", "olive_oil", 0.5, "him/dia", "tamid", 0, 0, "Totalmente queimado", "Nenhum", "Nenhum", "Nenhum", 4, 28, 5, 5, "", "biblical_canon"),
     ("daily_tamid", "nesekh", "priests", "Libação diária do Tamid (1/4 him × 2)", "wine", 0.5, "him/dia", "tamid", 0, 0, "Derramado no lugar santo", "Nenhum", "Nenhum", "Nenhum", 4, 28, 7, 7, "", "biblical_canon"),
 
-    # 2. Sábado (Musaf)
     ("sabbath_musaf", "olah", "priests", "Oferta adicional de Sábado (além do Tamid)", "lamb_male", 2.0, "animais", "musaf", 0, 0, "Todo o animal", "Couro", "Nenhum", "Nenhum", 4, 28, 9, 10, "", "biblical_canon"),
     ("sabbath_musaf", "minchah", "priests", "Flor de farinha do Sábado (2/10 efa × 2)", "fine_flour", 0.4, "efa", "musaf", 0, 0, "Memorial", "Restante", "Nenhum", "Nenhum", 4, 28, 9, 9, "", "biblical_canon"),
 
-    # 3. Lua Nova (Rosh Chodesh)
     ("new_moon", "olah", "congregation", "Holocausto da Lua Nova", "bull", 2.0, "animais", "musaf", 0, 0, "Todo o animal", "Couro", "Nenhum", "Nenhum", 4, 28, 11, 11, "", "biblical_canon"),
     ("new_moon", "olah", "congregation", "Holocausto da Lua Nova", "ram", 1.0, "animal", "musaf", 0, 0, "Todo o animal", "Couro", "Nenhum", "Nenhum", 4, 28, 11, 11, "", "biblical_canon"),
     ("new_moon", "olah", "congregation", "Holocausto da Lua Nova", "lamb_male", 7.0, "animais", "musaf", 0, 0, "Todo o animal", "Couro", "Nenhum", "Nenhum", 4, 28, 11, 11, "", "biblical_canon"),
     ("new_moon", "chatat", "congregation", "Oferta pelo pecado da Lua Nova", "goat_male", 1.0, "animal", "musaf", 0, 0, "Gordura interna", "Carne no lugar santo", "Nenhum", "Nenhum", 4, 28, 15, 15, "", "biblical_canon"),
 
-    # 4. Páscoa & Pães Asmos (14–21 de Nisã)
     ("passover_pesach", "pesach", "individual", "Cordeiro/cabrito pascal por família", "lamb_male", 1.0, "animal/família", "feast_own", 0, 0, "Sangue e gordura", "Nenhum", "Assado e comido inteiro à noite", "Sobras queimadas ao amanhecer", 2, 12, 3, 10, "Pode ser cordeiro ou cabrito macho de 1 ano sem defeito (Êx 12:5).", "biblical_canon"),
     ("unleavened_bread", "olah", "congregation", "Holocausto dos 7 dias de Pães Asmos (2/dia)", "bull", 14.0, "animais (7 dias)", "feast_own", 0, 0, "Todo o animal", "Couro", "Nenhum", "Nenhum", 4, 28, 19, 24, "", "biblical_canon"),
     ("unleavened_bread", "olah", "congregation", "Holocausto dos 7 dias de Pães Asmos (1/dia)", "ram", 7.0, "animais (7 dias)", "feast_own", 0, 0, "Todo o animal", "Couro", "Nenhum", "Nenhum", 4, 28, 19, 24, "", "biblical_canon"),
     ("unleavened_bread", "olah", "congregation", "Holocausto dos 7 dias de Pães Asmos (7/dia)", "lamb_male", 49.0, "animais (7 dias)", "feast_own", 0, 0, "Todo o animal", "Couro", "Nenhum", "Nenhum", 4, 28, 19, 24, "", "biblical_canon"),
     ("unleavened_bread", "chatat", "congregation", "Oferta pelo pecado dos 7 dias (1/dia)", "goat_male", 7.0, "animais (7 dias)", "feast_own", 0, 0, "Gordura", "Carne", "Nenhum", "Nenhum", 4, 28, 22, 24, "", "biblical_canon"),
 
-    # 5. Primícias (Omer)
     ("firstfruits_omer", "tenufah", "congregation", "Feixe das primícias da ceifa de cevada", "barley_sheaf", 1.0, "feixe (omer)", "feast_own", 0, 0, "Movido perante o altar", "Sacerdote", "Nenhum", "Nenhum", 3, 23, 10, 11, "", "biblical_canon"),
     ("firstfruits_omer", "olah", "congregation", "Holocausto das primícias", "lamb_male", 1.0, "animal", "feast_own", 0, 0, "Todo o animal", "Couro", "Nenhum", "Nenhum", 3, 23, 12, 12, "", "biblical_canon"),
 
-    # 6. Pentecostes / Semanas (Shavuot) — Prescrição de Nm 28:26-31 + Nota Harmônica de Lv 23:17-20
     ("pentecost_shavuot", "tenufah", "congregation", "Dois pães levedados das primícias do trigo", "two_loaves", 2.0, "pães", "feast_own", 0, 0, "Movidos (não queimados)", "Pertencem aos sacerdotes", "Nenhum", "Nenhum", 3, 23, 17, 20, "", "biblical_canon"),
     ("pentecost_shavuot", "olah", "congregation", "Holocausto de Pentecostes (Nm 28:27)", "bull", 2.0, "animais", "feast_own", 0, 0, "Todo o animal", "Couro", "Nenhum", "Nenhum", 4, 28, 27, 27, "Nota harmônica: Nm 28:27 lista 2 novilhos, 1 carneiro e 7 cordeiros; Lv 23:18 lista 1 novilho, 2 carneiros e 7 cordeiros.", "biblical_canon"),
     ("pentecost_shavuot", "olah", "congregation", "Holocausto de Pentecostes (Nm 28:27)", "ram", 1.0, "animal", "feast_own", 0, 0, "Todo o animal", "Couro", "Nenhum", "Nenhum", 4, 28, 27, 27, "Lv 23:18 indica 2 carneiros no holocausto ligado aos dois pães.", "biblical_canon"),
@@ -241,13 +234,11 @@ PRESCRIBED_RULES_SEED = [
     ("pentecost_shavuot", "chatat", "congregation", "Oferta pelo pecado de Pentecostes", "goat_male", 1.0, "animal", "feast_own", 0, 0, "Gordura", "Carne", "Nenhum", "Nenhum", 4, 28, 30, 30, "", "biblical_canon"),
     ("pentecost_shavuot", "shelamim", "congregation", "Oferta pacífica de Pentecostes (Lv 23:19)", "lamb_male", 2.0, "animais", "feast_own", 0, 0, "Gordura", "Peito e coxa (sacerdotes)", "Nenhum (oferta congregacional)", "Nenhum", 3, 23, 19, 20, "", "biblical_canon"),
 
-    # 7. Festa das Trombetas (1 de Tishri)
     ("trumpets_teruah", "olah", "congregation", "Holocausto da Festa das Trombetas", "bull", 1.0, "animal", "feast_own", 0, 0, "Todo o animal", "Couro", "Nenhum", "Nenhum", 4, 29, 2, 2, "Oferecido além da Lua Nova do 7º mês e do Tamid diário (Nm 29:6).", "biblical_canon"),
     ("trumpets_teruah", "olah", "congregation", "Holocausto da Festa das Trombetas", "ram", 1.0, "animal", "feast_own", 0, 0, "Todo o animal", "Couro", "Nenhum", "Nenhum", 4, 29, 2, 2, "", "biblical_canon"),
     ("trumpets_teruah", "olah", "congregation", "Holocausto da Festa das Trombetas", "lamb_male", 7.0, "animais", "feast_own", 0, 0, "Todo o animal", "Couro", "Nenhum", "Nenhum", 4, 29, 2, 2, "", "biblical_canon"),
     ("trumpets_teruah", "chatat", "congregation", "Oferta pelo pecado das Trombetas", "goat_male", 1.0, "animal", "feast_own", 0, 0, "Gordura", "Carne", "Nenhum", "Nenhum", 4, 29, 5, 5, "", "biblical_canon"),
 
-    # 8. Dia da Expiação (Yom Kippur — 10 de Tishri)
     ("day_of_atonement", "chatat", "priest_high", "Expiação pelo Sumo Sacerdote e sua casa (Lv 16:3)", "bull", 1.0, "animal", "feast_own", 0, 0, "Sangue no propiciatório; gordura no altar", "Nenhum", "Nenhum", "Carcaça queimada fora do arraial (Lv 16:27)", 3, 16, 3, 14, "", "biblical_canon"),
     ("day_of_atonement", "azazel", "priest_high", "Dois bodes: 1 imolado para o Senhor + 1 enviado a Azazel", "goat_male", 2.0, "animais", "feast_own", 0, 0, "Sangue do 1º bode no propiciatório", "Nenhum", "Nenhum", "1º queimado fora do arraial; 2º solto no deserto", 3, 16, 5, 22, "", "biblical_canon"),
     ("day_of_atonement", "olah", "priest_high", "Holocausto sacerdotal e do povo (Lv 16:3, 5, 24)", "ram", 2.0, "animais", "feast_own", 0, 0, "Todo o animal", "Couro", "Nenhum", "Nenhum", 3, 16, 3, 24, "1 carneiro pelo sumo sacerdote + 1 carneiro pelo povo.", "biblical_canon"),
@@ -256,19 +247,16 @@ PRESCRIBED_RULES_SEED = [
     ("day_of_atonement", "olah", "congregation", "Holocausto adicional da festa (Nm 29:8)", "lamb_male", 7.0, "animais", "musaf", 0, 0, "Todo o animal", "Couro", "Nenhum", "Nenhum", 4, 29, 8, 8, "", "biblical_canon"),
     ("day_of_atonement", "chatat", "congregation", "Oferta adicional pelo pecado (Nm 29:11)", "goat_male", 1.0, "animal", "musaf", 0, 0, "Gordura", "Carne", "Nenhum", "Nenhum", 4, 29, 11, 11, "", "biblical_canon"),
 
-    # 9. Festa dos Tabernáculos (Sukkot — 7 dias: 15 a 21 de Tishri)
     ("tabernacles_sukkot", "olah", "congregation", "Novilhos em regressão diária (13+12+11+10+9+8+7)", "bull", 70.0, "animais (7 dias)", "feast_own", 0, 0, "Todos os animais", "Couros", "Nenhum", "Nenhum", 4, 29, 13, 34, "Total exato dos 7 dias de Sukkot (70 novilhos, tradicionalmente associados às 70 nações).", "biblical_canon"),
     ("tabernacles_sukkot", "olah", "congregation", "Carneiros de Sukkot (2/dia × 7 dias)", "ram", 14.0, "animais (7 dias)", "feast_own", 0, 0, "Todos os animais", "Couros", "Nenhum", "Nenhum", 4, 29, 13, 34, "", "biblical_canon"),
     ("tabernacles_sukkot", "olah", "congregation", "Cordeiros de Sukkot (14/dia × 7 dias)", "lamb_male", 98.0, "animais (7 dias)", "feast_own", 0, 0, "Todos os animais", "Couros", "Nenhum", "Nenhum", 4, 29, 13, 34, "", "biblical_canon"),
     ("tabernacles_sukkot", "chatat", "congregation", "Bodes pelo pecado de Sukkot (1/dia × 7 dias)", "goat_male", 7.0, "animais (7 dias)", "feast_own", 0, 0, "Gordura", "Carne", "Nenhum", "Nenhum", 4, 29, 16, 34, "", "biblical_canon"),
 
-    # 10. Oitavo Dia — Shemini Atzeret (22 de Tishri)
     ("eighth_day_atzeret", "olah", "congregation", "Holocausto do 8º dia solene", "bull", 1.0, "animal", "feast_own", 0, 0, "Todo o animal", "Couro", "Nenhum", "Nenhum", 4, 29, 36, 36, "", "biblical_canon"),
     ("eighth_day_atzeret", "olah", "congregation", "Holocausto do 8º dia solene", "ram", 1.0, "animal", "feast_own", 0, 0, "Todo o animal", "Couro", "Nenhum", "Nenhum", 4, 29, 36, 36, "", "biblical_canon"),
     ("eighth_day_atzeret", "olah", "congregation", "Holocausto do 8º dia solene", "lamb_male", 7.0, "animais", "feast_own", 0, 0, "Todo o animal", "Couro", "Nenhum", "Nenhum", 4, 29, 36, 36, "", "biblical_canon"),
     ("eighth_day_atzeret", "chatat", "congregation", "Oferta pelo pecado do 8º dia solene", "goat_male", 1.0, "animal", "feast_own", 0, 0, "Gordura", "Carne", "Nenhum", "Nenhum", 4, 29, 38, 38, "", "biblical_canon"),
 
-    # 11. Escala Graduada de Pecado & Pobreza (Lv 4–5)
     ("individual_sin", "chatat", "priest_high", "Pecado involuntário do Sumo Sacerdote", "bull", 1.0, "animal", "individual", 0, 0, "Gordura; sangue diante do véu", "Nenhum", "Nenhum", "Carcaça queimada fora do arraial", 3, 4, 3, 12, "", "biblical_canon"),
     ("individual_sin", "chatat", "congregation", "Pecado involuntário de toda a Congregação", "bull", 1.0, "animal", "individual", 0, 0, "Gordura; sangue diante do véu", "Nenhum", "Nenhum", "Carcaça queimada fora do arraial", 3, 4, 13, 21, "", "biblical_canon"),
     ("individual_sin", "chatat", "ruler", "Pecado involuntário de Príncipe / Líder", "goat_male", 1.0, "animal", "individual", 0, 0, "Gordura", "Carne comida pelos sacerdotes", "Nenhum", "Nenhum", 3, 4, 22, 26, "", "biblical_canon"),
@@ -276,10 +264,8 @@ PRESCRIBED_RULES_SEED = [
     ("individual_sin", "chatat", "poor_tier1", "Alternativa para Pobres (1º nível): 2 aves (1 pecado + 1 holocausto)", "turtledove", 2.0, "aves", "individual", 1, 1, "Sangue e 2ª ave queimada", "1ª ave comida pelos sacerdotes", "Nenhum", "Nenhum", 3, 5, 7, 10, "Duas rolas ou dois pombinhos (Lv 5:7).", "biblical_canon"),
     ("individual_sin", "chatat", "poor_tier2", "Alternativa para Extrema Pobreza (2º nível): 1/10 de efa de flor de farinha", "fine_flour", 0.1, "efa", "individual", 1, 2, "Punhado memorial (sem azeite nem incenso)", "Restante da farinha", "Nenhum", "Nenhum", 3, 5, 11, 13, "Única oferta pelo pecado sem sangue, proibidos azeite e incenso por ser oferta pelo pecado.", "biblical_canon"),
 
-    # 12. Oferta pela Culpa / Restituição (Lv 5:14–6:7)
     ("individual_guilt", "asham", "individual", "Profanação sagrada ou fraude contra o próximo (+20% restituição)", "ram", 1.0, "animal", "individual", 0, 0, "Gordura", "Carne no átrio santo", "Nenhum", "Nenhum", 3, 5, 14, 19, "Exige restituição do principal + 1/5 (20%) antes da oferta.", "biblical_canon"),
 
-    # 13. Purificações & Votos (Lv 12, Lv 14, Nm 6, Nm 19)
     ("purification_rites", "olah", "individual", "Purificação pós-parto (padrão: cordeiro + pombinho)", "lamb_male", 1.0, "animal", "special", 0, 0, "Cordeiro queimado", "Pombinho (pecado)", "Nenhum", "Nenhum", 3, 12, 6, 7, "", "biblical_canon"),
     ("purification_rites", "olah", "poor_tier1", "Purificação pós-parto (pobres: 2 rolas ou 2 pombinhos — cf. Lc 2:24)", "pigeon", 2.0, "aves", "special", 1, 1, "1 ave (holocausto)", "1 ave (pecado)", "Nenhum", "Nenhum", 3, 12, 8, 8, "Oferta apresentada por José e Maria em Lucas 2:24.", "biblical_canon"),
     ("purification_rites", "parah_adumah", "congregation", "Rito da Novilha Vermelha (água da purificação de cadáver)", "heifer_red", 1.0, "animal", "special", 0, 0, "Sangue aspergido 7× para a Tenda", "Nenhum", "Nenhum", "Queimada inteira fora do arraial; cinzas guardadas", 4, 19, 2, 10, "", "biblical_canon"),
@@ -345,7 +331,6 @@ ARCHAEOLOGY_ANE_SEED = [
      "Lv 1–3; Nm 28–29", "ORACC / Pardee, D. (Ritual and Cult at Ugarit)", "CC BY-SA 3.0"),
 ]
 
-# Capítulos-chave da Mishná (Sefaria) ligados diretamente ao sistema sacrificial da Torá
 MISHNAH_TARGETS = [
     ("Mishnah Zevachim", 1, 3, 1, 2, "Intenção (lishmah) na imolação dos sacrifícios"),
     ("Mishnah Zevachim", 5, 3, 4, 1, "Graus de santidade (Kodshei Kodashim vs. Kodashim Kalim) e locais de imolação/consumo"),
@@ -384,17 +369,27 @@ def clean_ws(val: object) -> str:
     return re.sub(r"\s+", " ", str(val if val is not None else "")).strip()
 
 
+def clean_sefaria_html(raw: object) -> str:
+    if raw is None:
+        return ""
+    if isinstance(raw, list):
+        parts = [clean_sefaria_html(x) for x in raw]
+        return clean_ws(" ".join(p for p in parts if p))
+    txt = html.unescape(str(raw))
+    txt = re.sub(r"<br\s*/?>", " ", txt, flags=re.IGNORECASE)
+    txt = re.sub(r"<[^>]+>", "", txt)
+    return clean_ws(txt)
+
+
 def parse_ref_token(raw: str) -> tuple[int, int, int] | None:
     s = clean_ws(raw)
     if not s:
         return None
-    # Formato USX ("LEV 16:3" ou "EXO 20:2-5")
     m_usx = re.match(r"^([1-3]?[A-Z]{2,3})\s+(\d+):(\d+)", s)
     if m_usx:
         bk = USX_TO_BOOK.get(m_usx.group(1), 0)
         if bk > 0:
             return (bk, int(m_usx.group(2)), int(m_usx.group(3)))
-    # Formato OSIS ("Lev.16.3" ou "1Sam.15.22")
     m_osis = re.match(r"^([1-3]?[A-Za-z]+)\.(\d+)\.(\d+)", s)
     if m_osis:
         bk = OSIS_TO_BOOK.get(m_osis.group(1).lower(), 0)
@@ -406,7 +401,7 @@ def parse_ref_token(raw: str) -> tuple[int, int, int] | None:
 def http_get_bytes(url: str, timeout: int = 30) -> bytes:
     req = urllib.request.Request(
         url,
-        headers={"User-Agent": "EstudoBiblico-SacrificesBuilder/1.0"},
+        headers={"User-Agent": "EstudoBiblico-SacrificesBuilder/2.0"},
     )
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         return resp.read()
@@ -749,7 +744,6 @@ def ingest_openbible_crossrefs(
                 if not c_from or not c_to:
                     continue
 
-                # Priorizar ligações AT <-> NT onde pelo menos um lado é passagem sacrificial
                 b1, ch1, v1 = c_from
                 b2, ch2, v2 = c_to
                 if b1 <= 39 and b2 >= 40 and (c_from in sacrificial_verses or c_to in sacrificial_verses):
@@ -776,13 +770,51 @@ def ingest_openbible_crossrefs(
     return min(len(inserted), 4500)
 
 
-def is_open_license(raw_lic: str) -> bool:
+def open_license_priority(raw_lic: str) -> int:
+    """
+    Pontua apenas licenças abertas (0 = rejeitada/copyright fechado):
+    3 = Public Domain / CC0
+    2 = CC-BY / CC-BY-SA / MIT / GPL
+    1 = CC-BY-NC / CC-BY-NC-SA (uso pessoal/não-comercial)
+    """
     low = clean_ws(raw_lic).lower()
     if not low:
-        return False
-    if "copyright" in low or "all rights reserved" in low:
-        return False
-    return any(tag in low for tag in ("public domain", "cc-by", "cc by", "cc0", "mit", "gpl"))
+        return 0
+    if "copyright" in low or "all rights reserved" in low or "unknown" in low:
+        return 0
+    if "public domain" in low or "cc0" in low or low == "pd":
+        return 3
+    if any(tag in low for tag in ("cc-by-nc", "cc by-nc")):
+        return 1
+    if any(tag in low for tag in ("cc-by", "cc by", "mit", "gpl")):
+        return 2
+    return 0
+
+
+def pick_best_open_version(versions: list[dict], target_lang: str, require_text: bool = True) -> dict | None:
+    best = None
+    best_score = (0, 0)
+    for ver in versions or []:
+        if not isinstance(ver, dict):
+            continue
+        lang = clean_ws(ver.get("language", "") or ver.get("actualLanguage", "")).lower()
+        if target_lang == "he" and not lang.startswith("he"):
+            continue
+        if target_lang == "en" and not lang.startswith("en"):
+            continue
+        lic_prio = open_license_priority(str(ver.get("license", "")))
+        if lic_prio <= 0:
+            continue
+        txt = ver.get("text")
+        if require_text and not (isinstance(txt, list) and len(txt) > 0):
+            continue
+        title_low = clean_ws(ver.get("versionTitle", "")).lower()
+        title_bonus = 1 if any(k in title_low for k in ("mishnah yomit", "william davidson", "torat emet", "vilna", "sefaria")) else 0
+        score = (lic_prio, title_bonus)
+        if score > best_score:
+            best = ver
+            best_score = score
+    return best
 
 
 def ingest_sefaria_mishnah(conn: sqlite3.Connection, skip_network: bool = False) -> int:
@@ -791,45 +823,55 @@ def ingest_sefaria_mishnah(conn: sqlite3.Connection, skip_network: bool = False)
 
     cur = conn.cursor()
     rows = []
+    used_versions_log = set()
 
     for tractate, m_ch, bk, ch, vs, topic_pt in MISHNAH_TARGETS:
         slug = urllib.parse.quote(f"{tractate}.{m_ch}".replace(" ", "_"))
-        url = f"https://www.sefaria.org/api/v3/texts/{slug}"
+        url_all = f"https://www.sefaria.org/api/v3/texts/{slug}?version=all"
         try:
-            payload = json.loads(http_get_bytes(url, timeout=20).decode("utf-8", errors="ignore"))
+            payload = json.loads(http_get_bytes(url_all, timeout=25).decode("utf-8", errors="ignore"))
             versions = payload.get("versions", [])
-            he_ver = None
-            en_ver = None
-            for ver in versions:
-                lic = str(ver.get("license", ""))
-                if not is_open_license(lic):
-                    continue
-                lang = str(ver.get("language", "")).lower()
-                if lang == "he" and he_ver is None:
-                    he_ver = ver
-                elif lang == "en" and en_ver is None:
-                    en_ver = ver
+            he_ver = pick_best_open_version(versions, "he", require_text=True)
+            en_ver = pick_best_open_version(versions, "en", require_text=True)
+
+            # Fallback caso algum idioma não tenha vindo no `?version=all`, usando `available_versions`
+            avail = payload.get("available_versions", [])
+            if he_ver is None:
+                cand_he = pick_best_open_version(avail, "he", require_text=False)
+                if cand_he and cand_he.get("versionTitle"):
+                    q = urllib.parse.quote(f"hebrew|{cand_he['versionTitle']}")
+                    p2 = json.loads(http_get_bytes(f"https://www.sefaria.org/api/v3/texts/{slug}?version={q}", timeout=20).decode("utf-8", errors="ignore"))
+                    he_ver = pick_best_open_version(p2.get("versions", []), "he", require_text=True)
+            if en_ver is None:
+                cand_en = pick_best_open_version(avail, "en", require_text=False)
+                if cand_en and cand_en.get("versionTitle"):
+                    q = urllib.parse.quote(f"english|{cand_en['versionTitle']}")
+                    p2 = json.loads(http_get_bytes(f"https://www.sefaria.org/api/v3/texts/{slug}?version={q}", timeout=20).decode("utf-8", errors="ignore"))
+                    en_ver = pick_best_open_version(p2.get("versions", []), "en", require_text=True)
 
             he_list = (he_ver.get("text") if he_ver else None) or []
             en_list = (en_ver.get("text") if en_ver else None) or []
             max_items = max(len(he_list), len(en_list))
             if max_items == 0:
+                print(f"[Sacrifices] Aviso Sefaria ({tractate} {m_ch}): nenhuma versão aberta retornada.")
                 continue
 
-            ver_title = (
-                (en_ver.get("versionTitle") if en_ver else "")
-                or (he_ver.get("versionTitle") if he_ver else "")
-                or "Sefaria Open Edition"
-            )
-            ver_lic = (
-                (en_ver.get("license") if en_ver else "")
-                or (he_ver.get("license") if he_ver else "")
-                or "Public Domain"
-            )
+            ver_parts = []
+            lic_parts = []
+            if en_ver:
+                ver_parts.append(f"EN: {clean_ws(en_ver.get('versionTitle', ''))}")
+                lic_parts.append(clean_ws(en_ver.get("license", "")))
+            if he_ver:
+                ver_parts.append(f"HE: {clean_ws(he_ver.get('versionTitle', ''))}")
+                lic_parts.append(clean_ws(he_ver.get("license", "")))
 
-            for idx in range(min(max_items, 8)):
-                he_txt = re.sub(r"<[^>]+>", "", str(he_list[idx] if idx < len(he_list) else "")).strip()
-                en_txt = re.sub(r"<[^>]+>", "", str(en_list[idx] if idx < len(en_list) else "")).strip()
+            ver_title = " | ".join(p for p in ver_parts if p) or "Sefaria Open Edition"
+            ver_lic = " / ".join(dict.fromkeys(p for p in lic_parts if p)) or "Public Domain"
+            used_versions_log.add(f"{ver_title} ({ver_lic})")
+
+            for idx in range(min(max_items, 10)):
+                he_txt = clean_sefaria_html(he_list[idx]) if idx < len(he_list) else ""
+                en_txt = clean_sefaria_html(en_list[idx]) if idx < len(en_list) else ""
                 if not he_txt and not en_txt:
                     continue
                 rows.append((
@@ -839,12 +881,12 @@ def ingest_sefaria_mishnah(conn: sqlite3.Connection, skip_network: bool = False)
                     f"{tractate} {m_ch}:{idx + 1}",
                     bk, ch, vs,
                     topic_pt,
-                    he_txt[:1200],
-                    en_txt[:1200],
+                    he_txt[:1400],
+                    en_txt[:1400],
                     ver_title,
                     ver_lic,
                 ))
-            time.sleep(0.35)
+            time.sleep(0.3)
         except Exception as exc:
             print(f"[Sacrifices] Aviso Sefaria ({tractate} {m_ch}): {exc}")
 
@@ -859,6 +901,7 @@ def ingest_sefaria_mishnah(conn: sqlite3.Connection, skip_network: bool = False)
             rows,
         )
         conn.commit()
+    print(f"[Sacrifices] Sefaria Mishná aberta: {len(rows)} mishnayot | Versões: {sorted(used_versions_log)[:4]}")
     return len(rows)
 
 
@@ -867,7 +910,6 @@ def build_verse_index(conn: sqlite3.Connection) -> set[tuple[int, int, int]]:
     index_rows = []
     verse_set: set[tuple[int, int, int]] = set()
 
-    # 1. Prescrições legais
     for rid, sac_code, occ_code, bk, ch, v1, v2 in cur.execute(
         "SELECT id, sacrifice_type_code, occasion_code, book, chapter, verse_start, verse_end FROM prescribed_rules"
     ).fetchall():
@@ -875,7 +917,6 @@ def build_verse_index(conn: sqlite3.Connection) -> set[tuple[int, int, int]]:
             verse_set.add((bk, ch, v))
             index_rows.append((bk, ch, v, "prescribed", rid, f"Prescrição: {sac_code} ({occ_code})"))
 
-    # 2. Relatos históricos / proféticos / cumprimento NT
     for hid, title_pt, rkind, bk, ch, v1, v2 in cur.execute(
         "SELECT id, title_pt, record_kind, book, chapter, verse_start, verse_end FROM historical_records"
     ).fetchall():
@@ -883,14 +924,12 @@ def build_verse_index(conn: sqlite3.Connection) -> set[tuple[int, int, int]]:
             verse_set.add((bk, ch, v))
             index_rows.append((bk, ch, v, rkind, hid, title_pt))
 
-    # 3. Mandamentos bíblicos (BibleData)
     for cid, cnum, concept, bk, ch, vs in cur.execute(
         "SELECT id, cmd_number, concept_en, book, chapter, verse FROM commandments"
     ).fetchall():
         verse_set.add((bk, ch, vs))
         index_rows.append((bk, ch, vs, "commandment", cid, f"Mandamento #{cnum}: {concept[:70]}"))
 
-    # 4. Tradição judaica (Mishná — Sefaria)
     for jid, ref_en, topic_pt, bk, ch, vs in cur.execute(
         "SELECT id, ref_en, topic_pt, book, chapter, verse FROM jewish_tradition"
     ).fetchall():
@@ -993,7 +1032,6 @@ def build_database(
     sacrificial_verses = build_verse_index(conn)
     xref_cnt = ingest_openbible_crossrefs(conn, xref_zip_path, sacrificial_verses)
 
-    # Adicionar referências cruzadas AT <-> NT ao verse_index
     xref_idx_rows = []
     for xid, ob, oc, ov, nb, nc, nv, votes in cur.execute(
         "SELECT id, ot_book, ot_chapter, ot_verse, nt_book, nt_chapter, nt_verse, votes FROM nt_crossrefs"
@@ -1015,10 +1053,10 @@ def build_database(
         ("display_name", "Sistema Sacrificial Bíblico"),
         ("author", "Curadoria Bíblica + BibleData (CC BY) + OpenBible + Sefaria + Zooarqueologia"),
         ("license", "CC BY 4.0 / CC BY-SA 4.0 / Public Domain"),
-        ("edition", "Atlas & Calculadora Sacrificial AT/NT v1"),
+        ("edition", "Atlas & Calculadora Sacrificial AT/NT v2"),
         ("language", "mixed"),
         ("testament", "OT_NT"),
-        ("schema_version", "1"),
+        ("schema_version", "2"),
         ("built_at", datetime.datetime.now(datetime.timezone.utc).isoformat()),
         ("books_count", "66"),
         ("verses_count", str(total_verses_indexed)),
