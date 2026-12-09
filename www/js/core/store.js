@@ -2,22 +2,99 @@ import { eventBus, EVENTS } from './events.js';
 
 const STORAGE_KEY = 'estudo_biblico_v1_state';
 
+export const READER_THEMES = Object.freeze([
+  { id: 'light', label: 'Claro', isDark: false },
+  { id: 'paper', label: 'Papel', isDark: false },
+  { id: 'sepia', label: 'Sépia', isDark: false },
+  { id: 'parchment', label: 'Pergaminho', isDark: false },
+  { id: 'classic', label: 'Clássico', isDark: false },
+  { id: 'blue', label: 'Azul', isDark: false },
+  { id: 'green', label: 'Verde', isDark: false },
+  { id: 'midnight', label: 'Azul-noite', isDark: true },
+  { id: 'dark', label: 'Noturno', isDark: true },
+  { id: 'oled', label: 'Preto', isDark: true }
+]);
+
+export const READER_FONTS = Object.freeze([
+  { id: 'serif', label: 'Literata / Georgia (Serifa)', css: "'Literata', 'Newsreader', 'Noto Serif', Georgia, serif" },
+  { id: 'classic_serif', label: 'Clássica (Times / Garamond)', css: "'Times New Roman', 'Noto Serif', Garamond, Georgia, serif" },
+  { id: 'palatino', label: 'Editorial (Palatino / Book)', css: "'Palatino Linotype', 'Book Antiqua', Palatino, Georgia, serif" },
+  { id: 'sans', label: 'Inter / Sistema (Sem serifa)', css: "'Inter', 'Roboto', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" },
+  { id: 'roboto', label: 'Roboto / Limpa', css: "Roboto, 'Noto Sans', 'Segoe UI', Arial, sans-serif" },
+  { id: 'humanist', label: 'Humanista (Suave)', css: "'Trebuchet MS', 'Segoe UI', 'Noto Sans', sans-serif" },
+  { id: 'mono', label: 'Monoespaçada (Estudo)', css: "'JetBrains Mono', 'Roboto Mono', 'Courier New', monospace" }
+]);
+
+export const LINE_SPACING_MAP = Object.freeze({
+  compact: 1.46,
+  normal: 1.72,
+  wide: 2.04
+});
+
+export const DEFAULT_VERSE_BADGE_FILTERS = Object.freeze({
+  people: true,
+  places: true,
+  events: true,
+  xrefs: true,
+  plants: true,
+  animals: true,
+  objects: true,
+  measures: true
+});
+
+export const DEFAULT_ORIGINAL_BADGE_FILTERS = Object.freeze({
+  clear_bible: true,
+  centerblc_lxx: true,
+  stepbible_data: true,
+  etcbc_peshitta: true,
+  bibcrit: true,
+  etcbc_bhsa: true,
+  opentext_nt: true,
+  openscriptures_hebrew_lexicon: true,
+  chjensen_semantic_roles: true,
+  centerblc_n1904: true,
+  nuberea_unified_grammar: true,
+  biblical_sacrifices: true
+});
+
+export const DEFAULT_AREA_CONFIG = Object.freeze({
+  bible: { moduleDisplay: 'abbr' },
+  commentary: { moduleDisplay: 'abbr' },
+  dictionary: { moduleDisplay: 'abbr' }
+});
+
 const DEFAULT_PREFS = Object.freeze({
   theme: 'paper',
   fontSize: 19,
   lineHeight: 1.72,
+  lineSpacing: 'normal',
+  verseGap: 6,
   fontFamily: 'serif',
   justifyText: false,
+  titleAlign: 'left',
+  readerMargin: 'medium',
   showStrongs: false,
   showMorph: false,
   showLemma: true,
   showTranslit: true,
   showGloss: true,
   showLexCodes: true,
+  showLexLn: true,
+  showLexBdb: true,
+  showLexTwot: true,
+  showLexGk: true,
+  showLexFreq: true,
+  showJesusWords: true,
+  showSpeakers: false,
   showFootnotes: true,
+  showUserNotes: true,
   showBookIntro: true,
   showVerseBadges: true,
-  bibleSortBy: 'abbr'
+  verseBadgeFilters: DEFAULT_VERSE_BADGE_FILTERS,
+  showOriginalBadges: true,
+  originalBadgeFilters: DEFAULT_ORIGINAL_BADGE_FILTERS,
+  bibleSortBy: 'abbr',
+  areaConfig: DEFAULT_AREA_CONFIG
 });
 
 function loadPersisted() {
@@ -34,6 +111,83 @@ function loadPersisted() {
 function normalizeMode(mode) {
   if (mode === 'dictionary' || mode === 'commentary') return mode;
   return 'bible';
+}
+
+function mergePrefs(basePrefs, incoming = {}) {
+  const src = incoming && typeof incoming === 'object' ? incoming : {};
+  const merged = {
+    ...basePrefs,
+    ...src,
+    verseBadgeFilters: {
+      ...DEFAULT_VERSE_BADGE_FILTERS,
+      ...(basePrefs.verseBadgeFilters || {}),
+      ...(src.verseBadgeFilters && typeof src.verseBadgeFilters === 'object' ? src.verseBadgeFilters : {})
+    },
+    originalBadgeFilters: {
+      ...DEFAULT_ORIGINAL_BADGE_FILTERS,
+      ...(basePrefs.originalBadgeFilters || {}),
+      ...(src.originalBadgeFilters && typeof src.originalBadgeFilters === 'object' ? src.originalBadgeFilters : {})
+    },
+    areaConfig: {
+      bible: {
+        ...DEFAULT_AREA_CONFIG.bible,
+        ...((basePrefs.areaConfig && basePrefs.areaConfig.bible) || {}),
+        ...((src.areaConfig && src.areaConfig.bible) || {})
+      },
+      commentary: {
+        ...DEFAULT_AREA_CONFIG.commentary,
+        ...((basePrefs.areaConfig && basePrefs.areaConfig.commentary) || {}),
+        ...((src.areaConfig && src.areaConfig.commentary) || {})
+      },
+      dictionary: {
+        ...DEFAULT_AREA_CONFIG.dictionary,
+        ...((basePrefs.areaConfig && basePrefs.areaConfig.dictionary) || {}),
+        ...((src.areaConfig && src.areaConfig.dictionary) || {})
+      }
+    }
+  };
+
+  if (src.lineSpacing && LINE_SPACING_MAP[src.lineSpacing]) {
+    merged.lineHeight = LINE_SPACING_MAP[src.lineSpacing];
+  } else if (!LINE_SPACING_MAP[merged.lineSpacing]) {
+    const lh = Number(merged.lineHeight) || 1.72;
+    merged.lineSpacing = lh <= 1.55 ? 'compact' : (lh >= 1.9 ? 'wide' : 'normal');
+  }
+
+  if (
+    Object.prototype.hasOwnProperty.call(src, 'showLexLn') ||
+    Object.prototype.hasOwnProperty.call(src, 'showLexBdb') ||
+    Object.prototype.hasOwnProperty.call(src, 'showLexTwot') ||
+    Object.prototype.hasOwnProperty.call(src, 'showLexGk') ||
+    Object.prototype.hasOwnProperty.call(src, 'showLexFreq')
+  ) {
+    merged.showLexCodes = Boolean(
+      merged.showLexLn ||
+      merged.showLexBdb ||
+      merged.showLexTwot ||
+      merged.showLexGk ||
+      merged.showLexFreq
+    );
+  } else if (Object.prototype.hasOwnProperty.call(src, 'showLexCodes') && src.showLexCodes === false) {
+    merged.showLexLn = false;
+    merged.showLexBdb = false;
+    merged.showLexTwot = false;
+    merged.showLexGk = false;
+    merged.showLexFreq = false;
+  }
+
+  const gapNum = Number(merged.verseGap);
+  merged.verseGap = Number.isFinite(gapNum) ? Math.max(0, Math.min(28, Math.round(gapNum))) : 6;
+
+  if (src.bibleSortBy === 'title' || src.bibleSortBy === 'abbr') {
+    if (!src.areaConfig || !src.areaConfig.bible) {
+      merged.areaConfig.bible.moduleDisplay = src.bibleSortBy;
+    }
+  } else {
+    merged.bibleSortBy = merged.areaConfig.bible.moduleDisplay === 'title' ? 'title' : 'abbr';
+  }
+
+  return merged;
 }
 
 function compareModules(a, b, sortBy) {
@@ -62,6 +216,9 @@ const state = {
   hasStoragePermission: false,
   sources: [],
   modules: [],
+  moduleOverrides: (persisted.moduleOverrides && typeof persisted.moduleOverrides === 'object')
+    ? { ...persisted.moduleOverrides }
+    : {},
   activeMode: normalizeMode(persisted.activeMode),
   activeModulePath: typeof persisted.activeModulePath === 'string' ? persisted.activeModulePath : '',
   activeDictionaryPath: typeof persisted.activeDictionaryPath === 'string' ? persisted.activeDictionaryPath : '',
@@ -69,13 +226,33 @@ const state = {
   book: Number(persisted.book) > 0 ? Number(persisted.book) : 1,
   chapter: Number(persisted.chapter) > 0 ? Number(persisted.chapter) : 1,
   verse: Number(persisted.verse) > 0 ? Number(persisted.verse) : 1,
-  prefs: {
-    ...DEFAULT_PREFS,
-    ...(persisted.prefs && typeof persisted.prefs === 'object' ? persisted.prefs : {})
-  },
+  prefs: mergePrefs(DEFAULT_PREFS, persisted.prefs || {}),
   booksCache: new Map(),
   chaptersCache: new Map()
 };
+
+function applyModuleOverride(mod) {
+  if (!mod || !mod.path) return mod;
+  const ov = state.moduleOverrides[mod.path];
+  if (!ov || typeof ov !== 'object') {
+    return {
+      ...mod,
+      originalAbbr: mod.abbr || '',
+      originalTitle: mod.title || '',
+      hasCustomLabel: false
+    };
+  }
+  const customAbbr = typeof ov.abbr === 'string' ? ov.abbr.trim() : '';
+  const customTitle = typeof ov.title === 'string' ? ov.title.trim() : '';
+  return {
+    ...mod,
+    originalAbbr: mod.abbr || '',
+    originalTitle: mod.title || '',
+    abbr: customAbbr || mod.abbr || '',
+    title: customTitle || mod.title || '',
+    hasCustomLabel: Boolean(customAbbr || customTitle)
+  };
+}
 
 function persistNow() {
   try {
@@ -87,7 +264,8 @@ function persistNow() {
       book: state.book,
       chapter: state.chapter,
       verse: state.verse,
-      prefs: state.prefs
+      prefs: state.prefs,
+      moduleOverrides: state.moduleOverrides
     };
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
   } catch (err) {
@@ -101,7 +279,67 @@ export const store = {
   },
 
   getPrefs() {
-    return { ...state.prefs };
+    return {
+      ...state.prefs,
+      verseBadgeFilters: { ...state.prefs.verseBadgeFilters },
+      originalBadgeFilters: { ...state.prefs.originalBadgeFilters },
+      areaConfig: {
+        bible: { ...state.prefs.areaConfig.bible },
+        commentary: { ...state.prefs.areaConfig.commentary },
+        dictionary: { ...state.prefs.areaConfig.dictionary }
+      }
+    };
+  },
+
+  getAreaModuleDisplay(area = '') {
+    const key = area === 'commentary' || area === 'dictionary' ? area : 'bible';
+    const cfg = state.prefs.areaConfig && state.prefs.areaConfig[key];
+    if (cfg && (cfg.moduleDisplay === 'title' || cfg.moduleDisplay === 'abbr')) {
+      return cfg.moduleDisplay;
+    }
+    return state.prefs.bibleSortBy === 'title' ? 'title' : 'abbr';
+  },
+
+  setAreaModuleDisplay(area = 'bible', display = 'abbr') {
+    const key = area === 'commentary' || area === 'dictionary' ? area : 'bible';
+    const nextVal = display === 'title' ? 'title' : 'abbr';
+    const partial = {
+      areaConfig: {
+        [key]: { moduleDisplay: nextVal }
+      }
+    };
+    if (key === 'bible') {
+      partial.bibleSortBy = nextVal;
+    }
+    this.updatePrefs(partial);
+  },
+
+  getModuleOverride(modulePath) {
+    const p = String(modulePath || '').trim();
+    if (!p || !state.moduleOverrides[p]) return null;
+    return { ...state.moduleOverrides[p] };
+  },
+
+  setModuleOverride(modulePath, { abbr = '', title = '' } = {}) {
+    const p = String(modulePath || '').trim();
+    if (!p) return;
+    const cleanAbbr = String(abbr || '').trim();
+    const cleanTitle = String(title || '').trim();
+    if (!cleanAbbr && !cleanTitle) {
+      delete state.moduleOverrides[p];
+    } else {
+      state.moduleOverrides[p] = { abbr: cleanAbbr, title: cleanTitle };
+    }
+    persistNow();
+    eventBus.emit(EVENTS.PREFS_CHANGED, this.getPrefs());
+  },
+
+  clearModuleOverride(modulePath) {
+    const p = String(modulePath || '').trim();
+    if (!p || !state.moduleOverrides[p]) return;
+    delete state.moduleOverrides[p];
+    persistNow();
+    eventBus.emit(EVENTS.PREFS_CHANGED, this.getPrefs());
   },
 
   setPermission(granted) {
@@ -121,7 +359,7 @@ export const store = {
   },
 
   updatePrefs(partial) {
-    state.prefs = { ...state.prefs, ...partial };
+    state.prefs = mergePrefs(state.prefs, partial);
     persistNow();
     eventBus.emit(EVENTS.PREFS_CHANGED, this.getPrefs());
   },
@@ -168,9 +406,10 @@ export const store = {
   },
 
   getBibles() {
-    const sortBy = state.prefs.bibleSortBy === 'title' ? 'title' : 'abbr';
+    const sortBy = this.getAreaModuleDisplay('bible');
     return state.modules
       .filter((m) => m.resourceKind === 'bible')
+      .map(applyModuleOverride)
       .sort((a, b) => compareModules(a, b, sortBy));
   },
 
@@ -188,9 +427,10 @@ export const store = {
   },
 
   getDictionaries() {
-    const sortBy = state.prefs.bibleSortBy === 'title' ? 'title' : 'abbr';
+    const sortBy = this.getAreaModuleDisplay('dictionary');
     return state.modules
       .filter((m) => m.resourceKind === 'dictionary')
+      .map(applyModuleOverride)
       .sort((a, b) => compareModules(a, b, sortBy));
   },
 
@@ -210,9 +450,10 @@ export const store = {
   },
 
   getCommentaries() {
-    const sortBy = state.prefs.bibleSortBy === 'title' ? 'title' : 'abbr';
+    const sortBy = this.getAreaModuleDisplay('commentary');
     return state.modules
       .filter((m) => m.resourceKind === 'commentary')
+      .map(applyModuleOverride)
       .sort((a, b) => compareModules(a, b, sortBy));
   },
 
@@ -281,3 +522,5 @@ export const store = {
     state.chaptersCache.clear();
   }
 };
+
+// FIM store.js
