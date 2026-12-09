@@ -11,7 +11,7 @@ on:
 jobs:
   build-chjensen-semantic-roles:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
 
     steps:
       - name: Checkout do repositório do app
@@ -22,115 +22,90 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Clonar repositório oficial C. H. Jensen (semantic-roles)
+      - name: Clonar C. H. Jensen (semantic-roles) e coordenadas BHSA tf/c
         run: |
           REPO="${{ github.event.inputs.repo_url || 'https://github.com/ch-jensen/semantic-roles.git' }}"
-          echo "Clonando: $REPO"
+          echo "Clonando CHJensen: $REPO"
           git clone --depth 1 "$REPO" /tmp/chjensen_semantic_roles
 
-      - name: Auditar 100% do repositório CHJensen (49 CSVs, TF, PY e README)
+          echo "Clonando apenas tf/c de ETCBC/bhsa (sparse checkout)..."
+          git clone --depth 1 --filter=blob:none --sparse https://github.com/ETCBC/bhsa.git /tmp/bhsa_c
+          git -C /tmp/bhsa_c sparse-checkout set tf/c
+          ls -la /tmp/bhsa_c/tf/c | head -n 20
+
+      - name: Compilar semantic_roles_bh.db (v2 — Repositório Completo)
         run: |
           mkdir -p dist_db
+          REPO="${{ github.event.inputs.repo_url || 'https://github.com/ch-jensen/semantic-roles.git' }}"
+          python scripts/build_chjensen_semantic_roles.py \
+            --repo-dir /tmp/chjensen_semantic_roles \
+            --bhsa-dir /tmp/bhsa_c/tf/c \
+            --output dist_db/semantic_roles_bh.db \
+            --repo-url "$REPO"
+
+      - name: Validar integridade SQLite e amostras reais (Lv 17:1, Gn 1:1–6 e Colostruções)
+        run: |
           python - << 'EOF'
-          import csv
-          from collections import Counter
-          from pathlib import Path
+          import sqlite3, sys
+          conn = sqlite3.connect("dist_db/semantic_roles_bh.db")
+          cur = conn.cursor()
 
-          repo = Path("/tmp/chjensen_semantic_roles")
-          out_path = Path("dist_db/chjensen_repo_audit.txt")
-          ignored = {".git", "__pycache__"}
+          meta = dict(cur.execute("SELECT key, value FROM source_meta").fetchall())
+          counts = {
+              "books": cur.execute("SELECT COUNT(*) FROM sr_books").fetchone()[0],
+              "verses": cur.execute("SELECT COUNT(*) FROM sr_verses").fetchone()[0],
+              "clauses": cur.execute("SELECT COUNT(*) FROM sr_clauses").fetchone()[0],
+              "roles": cur.execute("SELECT COUNT(*) FROM sr_roles").fetchone()[0],
+              "aktionsart": cur.execute("SELECT COUNT(*) FROM sr_aktionsart").fetchone()[0],
+              "loc_dir": cur.execute("SELECT COUNT(*) FROM sr_loc_dir").fetchone()[0],
+              "participles": cur.execute("SELECT COUNT(*) FROM sr_participles").fetchone()[0],
+              "collostructions": cur.execute("SELECT COUNT(*) FROM sr_collostructions").fetchone()[0],
+              "verb_classes": cur.execute("SELECT COUNT(*) FROM sr_verb_classes").fetchone()[0],
+          }
 
-          lines = []
-          def log(s=""):
-              lines.append(str(s))
+          top_roles = cur.execute(
+              "SELECT role_final, rank_final, COUNT(*) FROM sr_roles GROUP BY role_final, rank_final ORDER BY rank_final DESC"
+          ).fetchall()
+          lv17_roles = cur.execute(
+              "SELECT chapter, verse, macro_slot, surface_heb, role_final, rank_final, volition, instigation, affectedness FROM sr_roles WHERE book=3 AND chapter=17 AND verse<=3 LIMIT 8"
+          ).fetchall()
+          gn1_ak = cur.execute(
+              "SELECT chapter, verse, surface_heb, lex_etcbc, gloss_en, verb_stem, dyna, caus FROM sr_aktionsart WHERE book=1 AND chapter=1 AND verse<=5 LIMIT 8"
+          ).fetchall()
+          loc_sample = cur.execute(
+              "SELECT book, chapter, verse, verb_lex, cmpl_type, cmpl_func, phrase_heb FROM sr_loc_dir LIMIT 6"
+          ).fetchall()
+          ptc_sample = cur.execute(
+              "SELECT book, chapter, verse, surface_heb, lex_etcbc, gloss_en, stem, func, pdp, word_order FROM sr_participles LIMIT 5"
+          ).fetchall()
+          collo_sample = cur.execute(
+              "SELECT pattern_heb, verb_heb, verb_gloss, freq_pattern, reliance, odds_ratio FROM sr_collostructions LIMIT 5"
+          ).fetchall()
 
-          all_files = sorted(
-              p for p in repo.rglob("*")
-              if p.is_file() and not any(part in ignored for part in p.parts)
-          )
+          print("META:", meta)
+          print("TOTAIS:", counts)
+          print("HIERARQUIA DE PAPÉIS:", top_roles)
+          print("AMOSTRA Lv 17:1-3 (Papéis):", lv17_roles)
+          print("AMOSTRA Gn 1:1-5 (Aktionsart):", gn1_ak)
+          print("AMOSTRA Loc/Dir:", loc_sample)
+          print("AMOSTRA Particípios:", ptc_sample)
+          print("AMOSTRA Colostruções:", collo_sample)
 
-          log(f"=== ARVORE COMPLETA ({len(all_files)} arquivos) ===")
-          for p in all_files:
-              rel = p.relative_to(repo)
-              log(f"- {rel} ({p.stat().st_size} bytes)")
-
-          for doc_name in ("README.md", "README.txt", "LICENSE", "LICENSE.md", "LICENSE.txt"):
-              dp = repo / doc_name
-              if dp.exists() and dp.is_file():
-                  log(f"\n=== {doc_name} ===")
-                  log(dp.read_text(encoding="utf-8", errors="ignore")[:6000])
-
-          csv_files = [p for p in all_files if p.suffix.lower() in (".csv", ".tsv", ".tab")]
-          log(f"\n=== DETALHAMENTO DOS {len(csv_files)} ARQUIVOS TABULARES ===")
-          for p in csv_files:
-              rel = p.relative_to(repo)
-              log(f"\n--- CSV: {rel} ({p.stat().st_size} bytes) ---")
-              try:
-                  with p.open("r", encoding="utf-8-sig", errors="ignore", newline="") as fh:
-                      sample = fh.read(4096)
-                      fh.seek(0)
-                      delim = "\t" if p.suffix.lower() in (".tsv", ".tab") or sample.count("\t") > sample.count(",") else ","
-                      if delim == "," and sample.count(";") > sample.count(","):
-                          delim = ";"
-                      reader = csv.reader(fh, delimiter=delim)
-                      header = next(reader, [])
-                      rows_count = 0
-                      first_rows = []
-                      col_vals = [Counter() for _ in range(len(header))]
-                      for row in reader:
-                          rows_count += 1
-                          if len(first_rows) < 2:
-                              first_rows.append([c[:100] for c in row])
-                          if rows_count <= 2000:
-                              for idx in range(min(len(header), len(row))):
-                                  val = row[idx].strip()
-                                  if val and len(col_vals[idx]) <= 40:
-                                      col_vals[idx][val[:60]] += 1
-                  log(f"Delim: {repr(delim)} | Linhas: {rows_count} | Colunas ({len(header)}): {header}")
-                  for r_i, fr in enumerate(first_rows, 1):
-                      log(f"  Amostra {r_i}: {fr}")
-                  cats = []
-                  for idx, h in enumerate(header):
-                      c = col_vals[idx]
-                      if 1 <= len(c) <= 20:
-                          top = [f"{k}({v})" for k, v in c.most_common(10)]
-                          cats.append(f"{h}: {', '.join(top)}")
-                  if cats:
-                      log("  Categorias detectadas:")
-                      for ct in cats[:15]:
-                          log(f"    * {ct}")
-              except Exception as exc:
-                  log(f"  ERRO: {exc}")
-
-          tf_files = [p for p in all_files if p.suffix.lower() in (".tf", ".tfx")]
-          log(f"\n=== ARQUIVOS TEXT-FABRIC ({len(tf_files)}) ===")
-          for p in tf_files:
-              rel = p.relative_to(repo)
-              log(f"\n--- TF: {rel} ({p.stat().st_size} bytes) ---")
-              if p.suffix.lower() == ".tf":
-                  try:
-                      with p.open("r", encoding="utf-8", errors="ignore") as fh:
-                          all_l = fh.readlines()
-                      log(f"Total linhas: {len(all_l)}")
-                      for ln in all_l[:20]:
-                          log(f"  {ln.rstrip()[:140]}")
-                  except Exception as exc:
-                      log(f"  ERRO: {exc}")
-
-          py_files = [p for p in all_files if p.suffix.lower() == ".py"]
-          log(f"\n=== SCRIPTS PYTHON NO REPO ({len(py_files)}) ===")
-          for p in py_files:
-              rel = p.relative_to(repo)
-              log(f"\n--- PY: {rel} ---")
-              log(p.read_text(encoding="utf-8", errors="ignore")[:3000])
-
-          out_path.write_text("\n".join(lines), encoding="utf-8")
-          print(f"Auditoria concluída: {out_path} ({out_path.stat().st_size} bytes, {len(lines)} linhas)")
+          if (
+              counts["roles"] < 1500
+              or counts["aktionsart"] < 20000
+              or counts["loc_dir"] < 4000
+              or counts["participles"] < 7000
+              or counts["collostructions"] < 300
+          ):
+              sys.stderr.write(f"ERRO: Contagens abaixo do esperado: {counts}\n")
+              sys.exit(1)
+          conn.close()
           EOF
 
-      - name: Publicar auditoria completa nos Artifacts
+      - name: Publicar semantic_roles_bh.db nos Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: chjensen-repo-audit
-          path: dist_db/chjensen_repo_audit.txt
-          retention-days: 7
+          name: chjensen-semantic-roles-db
+          path: dist_db/semantic_roles_bh.db
+          retention-days: 30
