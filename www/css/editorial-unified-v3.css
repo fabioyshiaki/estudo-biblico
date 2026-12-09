@@ -1,7 +1,6 @@
 /* ============================================================================
-   DESIGN SYSTEM EDITORIAL v3.5 — PADRONIZAÇÃO DE FORMAS, TAMANHOS, TOPBAR,
-   DICIONÁRIO E 8º SELO DE NOTAS DE EXEGESE (MAGENTA EDITORIAL)
-   Geometria única: retângulo com cantos arredondados (6px / 7px / 8px / 10px)
+   DESIGN SYSTEM EDITORIAL v3.6 — PADRONIZAÇÃO DE FORMAS, TAMANHOS, TOPBAR,
+   FILTROS INDIVIDUAIS, BOTÃO ⋮ DO VERSÍCULO E BOTTOM SHEET SEM BLUR
    ============================================================================ */
 
 :root {
@@ -179,7 +178,7 @@ html[data-theme] body .selection-lookup-btn {
    3. HIERARQUIA OFICIAL DE TAMANHOS (NÍVEL 1, NÍVEL 2 E NÍVEL 3)
    ============================================================================ */
 
-/* NÍVEL 1 — Seleções principais no topo de cada módulo (padrão de Todos/Cidades/Regiões) */
+/* NÍVEL 1 — Seleções principais no topo de cada módulo */
 html[data-theme] body .vs-chip-btn,
 html[data-theme] body .vs-toggle-label,
 html[data-theme] body .vs-xray-genre-chip,
@@ -212,7 +211,7 @@ html[data-theme] body .ms-aux-chip {
   line-height: 1.25 !important;
 }
 
-/* NÍVEL 2 — Micro-controles secundários (padrão A–Z de Locais em Mapas) */
+/* NÍVEL 2 — Micro-controles secundários */
 html[data-theme] body .map-alpha-chip,
 html[data-theme] body .mrp-era-chip,
 html[data-theme] body .mrp-stop-pill,
@@ -231,7 +230,7 @@ html[data-theme] body [data-num-limit] {
   line-height: 1.1 !important;
 }
 
-/* Cores unificadas de Rotas (Nível 1 e Nível 2 no tema ativo) */
+/* Cores unificadas de Rotas */
 html[data-theme] body .mrp-tab-btn,
 html[data-theme] body .mrp-era-chip,
 html[data-theme] body .mrp-toggle-chip,
@@ -269,7 +268,7 @@ html[data-theme] body .mrp-journey-card.is-active {
   border-color: var(--accent) !important;
 }
 
-/* NÍVEL 3 — Etiquetas compactas (bordas próximas ao texto) */
+/* NÍVEL 3 — Etiquetas compactas */
 html[data-theme] body .cmt-scope-badge,
 html[data-theme] body .book-intro-div-badge,
 html[data-theme] body .ev-badge,
@@ -293,7 +292,7 @@ html[data-theme] body .mrp-letter-chip {
   line-height: 1.3 !important;
 }
 
-/* Caixas de seleção de lista (<select>) e busca unificadas em todos os módulos */
+/* Caixas de seleção de lista (<select>) e busca unificadas */
 html[data-theme] body .vs-select,
 html[data-theme] body .vs-cooc-input,
 html[data-theme] body .map-select,
@@ -315,7 +314,7 @@ html[data-theme] body .ms-line-input {
 }
 
 /* ============================================================================
-   4. COMENTÁRIOS (QUANDO SEM COMENTÁRIO) + MAPAS + FOTOS NO MESMO PADRÃO
+   4. COMENTÁRIOS + MAPAS + FOTOS NO MESMO PADRÃO
    ============================================================================ */
 html[data-theme] body .cmt-fallback-box {
   padding: 16px 18px !important;
@@ -349,14 +348,16 @@ html[data-theme] body .photo-viewer-backdrop .map-drawer .secondary-btn {
 }
 
 /* ============================================================================
-   5. LINKS NO FINAL DO VERSÍCULO — 8 CORES DISTINTAS + BORDA BRILHANTE AO SELECIONAR
+   5. LINKS NO FINAL DO VERSÍCULO + BOTÃO ⋮ DE AÇÕES DO VERSÍCULO
    ============================================================================ */
 html[data-theme] body .v-companion-btn,
 html[data-theme] body .verse-xref-btn,
 html[data-theme] body .v-map-pin-btn,
 html[data-theme] body .verse-people-btn,
 html[data-theme] body .verse-event-btn,
-html[data-theme] body .verse-note-btn {
+html[data-theme] body .verse-measure-btn,
+html[data-theme] body .verse-note-btn,
+html[data-theme] body .verse-more-btn {
   display: inline-flex !important;
   align-items: center !important;
   justify-content: center !important;
@@ -388,11 +389,46 @@ html[data-theme] body .verse-xref-btn svg,
 html[data-theme] body .v-map-pin-btn svg,
 html[data-theme] body .verse-people-btn svg,
 html[data-theme] body .verse-event-btn svg,
-html[data-theme] body .verse-note-btn svg {
+html[data-theme] body .verse-measure-btn svg,
+html[data-theme] body .verse-note-btn svg,
+html[data-theme] body .verse-more-btn svg {
   width: 13px !important;
   height: 13px !important;
   fill: currentColor !important;
   flex-shrink: 0 !important;
+}
+
+/* Botão ⋮ discreto ao final de cada versículo */
+html[data-theme] body .verse-more-btn {
+  padding: 0 5px !important;
+  min-width: 22px !important;
+  background: var(--bg-subtle) !important;
+  border-color: var(--border) !important;
+  color: var(--text-muted) !important;
+  opacity: 0.78 !important;
+}
+
+html[data-theme] body .verse-more-btn:active,
+html[data-theme] body .verse-item.is-selected .verse-more-btn {
+  opacity: 1 !important;
+  color: var(--accent) !important;
+  border-color: var(--accent) !important;
+}
+
+/* Indicador discreto de texto editado localmente */
+html[data-theme] body .v-edited-badge {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 5px;
+  padding: 1px 6px;
+  border-radius: var(--v3-radius-tag);
+  border: 1px solid var(--border);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-family: var(--font-ui);
+  font-size: 10.5px;
+  font-weight: 700;
+  vertical-align: middle;
 }
 
 /* 1. Animais — Terracota */
@@ -400,7 +436,9 @@ html[data-theme] body .v-companion-btn--animals {
   background: rgba(156, 74, 43, 0.12) !important;
   color: #9c4a2b !important;
 }
-html[data-theme="dark"] body .v-companion-btn--animals {
+html[data-theme="dark"] body .v-companion-btn--animals,
+html[data-theme="midnight"] body .v-companion-btn--animals,
+html[data-theme="oled"] body .v-companion-btn--animals {
   background: rgba(235, 160, 120, 0.16) !important;
   color: #eba078 !important;
 }
@@ -410,17 +448,21 @@ html[data-theme] body .v-companion-btn--plants {
   background: rgba(31, 115, 67, 0.12) !important;
   color: #1f7343 !important;
 }
-html[data-theme="dark"] body .v-companion-btn--plants {
+html[data-theme="dark"] body .v-companion-btn--plants,
+html[data-theme="midnight"] body .v-companion-btn--plants,
+html[data-theme="oled"] body .v-companion-btn--plants {
   background: rgba(103, 217, 149, 0.16) !important;
   color: #67d995 !important;
 }
 
-/* 3. Objetos — Violeta / Roxo (distinto de Localização) */
+/* 3. Objetos — Violeta / Roxo */
 html[data-theme] body .v-companion-btn--objects {
   background: rgba(109, 62, 168, 0.12) !important;
   color: #6d3ea8 !important;
 }
-html[data-theme="dark"] body .v-companion-btn--objects {
+html[data-theme="dark"] body .v-companion-btn--objects,
+html[data-theme="midnight"] body .v-companion-btn--objects,
+html[data-theme="oled"] body .v-companion-btn--objects {
   background: rgba(195, 155, 255, 0.16) !important;
   color: #c39bff !important;
 }
@@ -430,7 +472,9 @@ html[data-theme] body .verse-xref-btn {
   background: rgba(14, 116, 144, 0.12) !important;
   color: #0e7490 !important;
 }
-html[data-theme="dark"] body .verse-xref-btn {
+html[data-theme="dark"] body .verse-xref-btn,
+html[data-theme="midnight"] body .verse-xref-btn,
+html[data-theme="oled"] body .verse-xref-btn {
   background: rgba(78, 210, 224, 0.16) !important;
   color: #5ee2f0 !important;
 }
@@ -440,7 +484,9 @@ html[data-theme] body .v-map-pin-btn {
   background: rgba(29, 98, 176, 0.12) !important;
   color: #195599 !important;
 }
-html[data-theme="dark"] body .v-map-pin-btn {
+html[data-theme="dark"] body .v-map-pin-btn,
+html[data-theme="midnight"] body .v-map-pin-btn,
+html[data-theme="oled"] body .v-map-pin-btn {
   background: rgba(102, 170, 245, 0.16) !important;
   color: #7ebdf7 !important;
 }
@@ -450,7 +496,9 @@ html[data-theme] body .verse-people-btn {
   background: rgba(168, 44, 62, 0.12) !important;
   color: #962435 !important;
 }
-html[data-theme="dark"] body .verse-people-btn {
+html[data-theme="dark"] body .verse-people-btn,
+html[data-theme="midnight"] body .verse-people-btn,
+html[data-theme="oled"] body .verse-people-btn {
   background: rgba(235, 118, 134, 0.16) !important;
   color: #f28c9a !important;
 }
@@ -460,22 +508,26 @@ html[data-theme] body .verse-event-btn {
   background: rgba(176, 102, 20, 0.13) !important;
   color: #94520c !important;
 }
-html[data-theme="dark"] body .verse-event-btn {
+html[data-theme="dark"] body .verse-event-btn,
+html[data-theme="midnight"] body .verse-event-btn,
+html[data-theme="oled"] body .verse-event-btn {
   background: rgba(235, 168, 82, 0.16) !important;
   color: #f0b86c !important;
 }
 
-/* 8. Notas de Exegese — Magenta Editorial (cor exclusiva) */
+/* 8. Notas do Utilizador — Magenta Editorial */
 html[data-theme] body .verse-note-btn {
   background: rgba(190, 24, 93, 0.12) !important;
   color: #be185d !important;
 }
-html[data-theme="dark"] body .verse-note-btn {
+html[data-theme="dark"] body .verse-note-btn,
+html[data-theme="midnight"] body .verse-note-btn,
+html[data-theme="oled"] body .verse-note-btn {
   background: rgba(244, 114, 182, 0.18) !important;
   color: #f472b6 !important;
 }
 
-/* Versículo selecionado: borda brilhante padronizada em TODOS os 8 links */
+/* Versículo selecionado: borda brilhante padronizada */
 html[data-theme] body .verse-item.is-selected .v-companion-btn,
 html[data-theme] body .verse-item.is-selected .verse-xref-btn,
 html[data-theme] body .verse-item.is-selected .v-map-pin-btn,
@@ -687,7 +739,7 @@ html[data-theme] body .ai-overlay .ai-msg-head .vs-chip-btn {
 }
 
 /* ============================================================================
-   8. DICIONÁRIO — 100% DOS MÓDULOS (.dict-entry-* E .dct-entry-*) SINCRONIZADOS
+   8. DICIONÁRIO — 100% DOS MÓDULOS SINCRONIZADOS
    ============================================================================ */
 html[data-theme] body #app-shell #reader-content .dict-entry-card,
 html[data-theme] body #app-shell #reader-content .dct-entry-card {
@@ -706,7 +758,7 @@ html[data-theme] body #app-shell #reader-content .dct-entry-head {
   margin-bottom: 14px !important;
   padding-bottom: 10px !important;
   border-bottom: 1px solid var(--border) !important;
-  text-align: left !important;
+  text-align: var(--reader-title-align, left) !important;
 }
 
 html[data-theme] body #app-shell #reader-content .dict-entry-mod,
@@ -723,12 +775,13 @@ html[data-theme] body #app-shell #reader-content .dct-entry-source {
 html[data-theme] body #app-shell #reader-content .dict-entry-word,
 html[data-theme] body #app-shell #reader-content .dct-entry-title {
   margin: 0 !important;
-  font-family: var(--font-serif) !important;
+  font-family: var(--reader-font-family, var(--font-serif)) !important;
   font-size: clamp(24px, 3vw, 29px) !important;
   font-weight: 700 !important;
   line-height: 1.24 !important;
   letter-spacing: -0.02em !important;
   color: var(--text-main) !important;
+  text-align: var(--reader-title-align, left) !important;
 }
 
 html[data-theme] body #app-shell #reader-content .dict-entry-mapped {
@@ -806,21 +859,35 @@ html[data-theme] body #app-shell #reader-content .dct-info {
 }
 
 html[data-theme="dark"] body #app-shell #reader-content .dict-entry-body font[color="#008000"],
-html[data-theme="dark"] body #app-shell #reader-content .dict-entry-body font[color="green"] {
+html[data-theme="dark"] body #app-shell #reader-content .dict-entry-body font[color="green"],
+html[data-theme="midnight"] body #app-shell #reader-content .dict-entry-body font[color="#008000"],
+html[data-theme="midnight"] body #app-shell #reader-content .dict-entry-body font[color="green"],
+html[data-theme="oled"] body #app-shell #reader-content .dict-entry-body font[color="#008000"],
+html[data-theme="oled"] body #app-shell #reader-content .dict-entry-body font[color="green"] {
   color: #6ee7b7 !important;
 }
 
 html[data-theme="dark"] body #app-shell #reader-content .dict-entry-body font[color="#800080"],
-html[data-theme="dark"] body #app-shell #reader-content .dict-entry-body font[color="purple"] {
+html[data-theme="dark"] body #app-shell #reader-content .dict-entry-body font[color="purple"],
+html[data-theme="midnight"] body #app-shell #reader-content .dict-entry-body font[color="#800080"],
+html[data-theme="midnight"] body #app-shell #reader-content .dict-entry-body font[color="purple"],
+html[data-theme="oled"] body #app-shell #reader-content .dict-entry-body font[color="#800080"],
+html[data-theme="oled"] body #app-shell #reader-content .dict-entry-body font[color="purple"] {
   color: #c4b5fd !important;
 }
 
-html[data-theme="dark"] body #app-shell #reader-content .dict-entry-body font[color="#cd5c5c"] {
+html[data-theme="dark"] body #app-shell #reader-content .dict-entry-body font[color="#cd5c5c"],
+html[data-theme="midnight"] body #app-shell #reader-content .dict-entry-body font[color="#cd5c5c"],
+html[data-theme="oled"] body #app-shell #reader-content .dict-entry-body font[color="#cd5c5c"] {
   color: #fca5a5 !important;
 }
 
 html[data-theme="dark"] body #app-shell #reader-content .dict-entry-body font[color="#000000"],
-html[data-theme="dark"] body #app-shell #reader-content .dict-entry-body font[color="black"] {
+html[data-theme="dark"] body #app-shell #reader-content .dict-entry-body font[color="black"],
+html[data-theme="midnight"] body #app-shell #reader-content .dict-entry-body font[color="#000000"],
+html[data-theme="midnight"] body #app-shell #reader-content .dict-entry-body font[color="black"],
+html[data-theme="oled"] body #app-shell #reader-content .dict-entry-body font[color="#000000"],
+html[data-theme="oled"] body #app-shell #reader-content .dict-entry-body font[color="black"] {
   color: var(--text-main) !important;
 }
 
@@ -853,19 +920,279 @@ html[data-theme] body .selection-lookup-btn {
 }
 
 /* ============================================================================
-   9. PREFERÊNCIAS DE LEITURA LIMPA (FICHA DO LIVRO E SELOS DE VERSÍCULO)
+   9. PREFERÊNCIAS DE LEITURA LIMPA (ETIQUETAS, CÓDIGOS INDIVIDUAIS E PALAVRAS DE JESUS)
    ============================================================================ */
 html.hide-book-intro body .book-intro-card {
   display: none !important;
 }
 
+/* Grupo 1: Etiquetas de contexto (Pessoas, Locais, Linha do Tempo, Referências, Plantas, Animais, Objetos, Medidas) */
 html.hide-verse-badges body .v-companion-bar,
 html.hide-verse-badges body .verse-xref-btn,
 html.hide-verse-badges body .v-map-pin-btn,
 html.hide-verse-badges body .verse-people-btn,
 html.hide-verse-badges body .verse-event-btn,
-html.hide-verse-badges body .verse-note-btn {
+html.hide-verse-badges body .verse-measure-btn {
   display: none !important;
+}
+
+html.hide-badge-people body .verse-people-btn,
+html.hide-badge-places body .v-map-pin-btn,
+html.hide-badge-events body .verse-event-btn,
+html.hide-badge-xrefs body .verse-xref-btn,
+html.hide-badge-plants body .v-companion-btn--plants,
+html.hide-badge-animals body .v-companion-btn--animals,
+html.hide-badge-objects body .v-companion-btn--objects,
+html.hide-badge-measures body .verse-measure-btn {
+  display: none !important;
+}
+
+/* Grupo 2: Etiquetas do Texto Original */
+html.hide-original-badges body .v-orig-bar {
+  display: none !important;
+}
+
+html.hide-orig-src-clear_bible body .v-orig-pill[data-orig-source-id="clear_bible"],
+html.hide-orig-src-centerblc_lxx body .v-orig-pill[data-orig-source-id="centerblc_lxx"],
+html.hide-orig-src-stepbible_data body .v-orig-pill[data-orig-source-id="stepbible_data"],
+html.hide-orig-src-etcbc_peshitta body .v-orig-pill[data-orig-source-id="etcbc_peshitta"],
+html.hide-orig-src-bibcrit body .v-orig-pill[data-orig-source-id="bibcrit"],
+html.hide-orig-src-etcbc_bhsa body .v-orig-pill[data-orig-source-id="etcbc_bhsa"],
+html.hide-orig-src-opentext_nt body .v-orig-pill[data-orig-source-id="opentext_nt"],
+html.hide-orig-src-openscriptures_hebrew_lexicon body .v-orig-pill[data-orig-source-id="openscriptures_hebrew_lexicon"],
+html.hide-orig-src-chjensen_semantic_roles body .v-orig-pill[data-orig-source-id="chjensen_semantic_roles"],
+html.hide-orig-src-centerblc_n1904 body .v-orig-pill[data-orig-source-id="centerblc_n1904"],
+html.hide-orig-src-nuberea_unified_grammar body .v-orig-pill[data-orig-source-id="nuberea_unified_grammar"],
+html.hide-orig-src-biblical_sacrifices body .v-orig-pill[data-orig-source-id="biblical_sacrifices"] {
+  display: none !important;
+}
+
+/* Notas criadas pelo utilizador */
+html.hide-user-notes body .verse-note-btn {
+  display: none !important;
+}
+
+/* Palavras de Jesus (destaque em vermelho) */
+html.hide-jesus-words body .verse-text .v-red {
+  color: inherit !important;
+}
+
+/* Códigos lexicais extras separados individualmente */
+html.hide-lex-ln body [data-ln],
+html.hide-lex-bdb body [data-bdb],
+html.hide-lex-twot body [data-twot],
+html.hide-lex-gk body [data-gk],
+html.hide-lex-gk body [data-hgk],
+html.hide-lex-freq body .shb-freq,
+html.hide-lex-freq body [data-freq-query] {
+  display: none !important;
+}
+
+/* ============================================================================
+   10. PAINEL INFERIOR DOS TRÊS PONTOS DA BARRA SUPERIOR (SEM DESFOCAGEM NO FUNDO)
+   ============================================================================ */
+.ms-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1525;
+  background: rgba(12, 16, 22, 0.14);
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+
+.ms-bottom-sheet {
+  width: 100%;
+  max-width: 780px;
+  margin: 0 auto;
+  max-height: 60dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 16px 16px 0 0;
+  border: 1px solid var(--border);
+  border-bottom: 0;
+  background: var(--bg-elevated, var(--bg-surface));
+  color: var(--text-main);
+  box-shadow: 0 -10px 34px rgba(12, 16, 22, 0.24);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  font-family: var(--font-ui);
+}
+
+.ms-sheet-handle-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 14px 7px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-surface);
+  flex-shrink: 0;
+}
+
+.ms-sheet-pill {
+  width: 36px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--border);
+}
+
+.ms-sheet-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px 14px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  -webkit-overflow-scrolling: touch;
+}
+
+.ms-ov-sec-card {
+  border-radius: var(--v3-radius-card);
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  overflow: hidden;
+}
+
+.ms-ov-sec-head {
+  width: 100%;
+  min-height: 42px;
+  padding: 9px 13px;
+  border: 0;
+  background: var(--bg-subtle);
+  color: var(--text-main);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.ms-ov-sec-body {
+  padding: 6px 12px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ms-ov-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 38px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 13.8px;
+  font-weight: 600;
+}
+
+.ms-ov-row:last-child {
+  border-bottom: 0;
+}
+
+.ms-ov-row--col {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 7px;
+}
+
+.ms-ov-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.ms-ov-opt-btn {
+  min-height: 31px;
+  padding: 4px 10px;
+  border-radius: var(--v3-radius-ctrl);
+  border: 1px solid var(--border);
+  background: var(--bg-app);
+  color: var(--text-main);
+  font-family: inherit;
+  font-size: 12.4px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.ms-ov-opt-btn.is-active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+
+.ms-ov-theme-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 6px;
+}
+
+.ms-ov-theme-chip {
+  min-height: 34px;
+  padding: 4px 8px;
+  border-radius: var(--v3-radius-ctrl);
+  border: 1.5px solid var(--border);
+  font-family: inherit;
+  font-size: 12.2px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+
+.ms-ov-theme-chip.is-active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1.5px var(--accent);
+}
+
+.ms-ov-slider-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+}
+
+.ms-ov-slider {
+  flex: 1 1 auto;
+  height: 28px;
+  cursor: pointer;
+}
+
+.ms-ov-link-row {
+  width: 100%;
+  min-height: 40px;
+  padding: 6px 2px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-main);
+  font-family: inherit;
+  font-size: 13.8px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.ms-ov-link-row:last-child {
+  border-bottom: 0;
 }
 
 /* FIM editorial-unified-v3.css */
