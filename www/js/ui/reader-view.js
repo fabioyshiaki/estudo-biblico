@@ -60,6 +60,16 @@ import {
 } from './macula-verse-panel.js';
 import { openModalShell, closeModal } from './nav-modal.js';
 import { openStudyNotesModal } from './study-notes-modal.js';
+import {
+  getChapterVerseEdits,
+  getNotesForBibleChapter
+} from '../formats/verse-user-data.js';
+import {
+  ensureVerseActionsMenuStyles,
+  closeVerseActionsMenu,
+  openVerseActionsMenu,
+  openUserNoteQuickEditor
+} from './verse-actions-menu.js';
 
 const SHORT_BOOK_ABBR = [
   '',
@@ -73,7 +83,6 @@ const SHORT_BOOK_ABBR = [
 ];
 
 const RE_HEBREW_CHARS = /[\u0590-\u05FF\uFB1D-\uFB4F]/;
-const SPEAKER_VOICES_PREF_KEY = 'estudo_biblico_macula_voices_v1';
 
 let callbacks = {
   onOpenSources: () => {},
@@ -87,6 +96,7 @@ let callbacks = {
   onOpenVersePeople: () => {},
   onOpenVerseEvents: () => {},
   onOpenVerseXrefs: () => {},
+  onOpenCommentary: () => {},
   onTapUnlinkedWord: () => {},
   onBibleChromeUpdated: () => {},
   onOpenAiWithPrompt: null,
@@ -101,28 +111,11 @@ let currentPeopleMap = new Map();
 let currentEventsMap = new Map();
 let currentXrefsMap = new Map();
 let currentMeasuresMap = new Map();
+let currentUserNotesByVerse = new Map();
 let currentOrigSourcesSummary = null;
 let currentMaculaMarkers = null;
-let speakerVoicesMode = readSpeakerVoicesPref();
 let selectedVerseNum = null;
 let renderSeq = 0;
-
-function readSpeakerVoicesPref() {
-  try {
-    return window.localStorage.getItem(SPEAKER_VOICES_PREF_KEY) === '1';
-  } catch (err) {
-    return false;
-  }
-}
-
-function saveSpeakerVoicesPref(enabled) {
-  try {
-    if (enabled) window.localStorage.setItem(SPEAKER_VOICES_PREF_KEY, '1');
-    else window.localStorage.removeItem(SPEAKER_VOICES_PREF_KEY);
-  } catch (err) {
-    // ignora se localStorage estiver indisponível
-  }
-}
 
 function ensureReaderMaculaStyles() {
   if (typeof document === 'undefined') return;
@@ -131,40 +124,6 @@ function ensureReaderMaculaStyles() {
   const style = document.createElement('style');
   style.id = 'reader-macula-inline-styles';
   style.textContent = `
-    .macula-ch-strip {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      flex-wrap: wrap;
-      margin: 0 0 10px;
-      padding: 6px 10px;
-      border-radius: 9px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.12));
-      background: var(--bg-surface, #fbf9f4);
-      font-family: var(--font-ui, system-ui, sans-serif);
-      font-size: 12px;
-    }
-    .macula-ch-btn {
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-      min-height: 28px;
-      padding: 2px 9px;
-      border-radius: 999px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.16));
-      background: var(--bg-app, #f5f1e8);
-      color: var(--text-main, #1f2328);
-      font-family: inherit;
-      font-size: 11.8px;
-      font-weight: 700;
-      cursor: pointer;
-      white-space: nowrap;
-    }
-    .macula-ch-btn.is-active {
-      background: var(--accent, #274c77);
-      border-color: var(--accent, #274c77);
-      color: var(--accent-text, #ffffff);
-    }
     .verse-num.has-macula {
       cursor: pointer;
       text-decoration: underline dotted rgba(39, 76, 119, 0.45);
@@ -202,12 +161,18 @@ function ensureShebanqActionStyles() {
       opacity: 0.85;
     }
     [data-theme="dark"] .shb-freq,
-    [data-theme="dark"] .shb-freq.is-clickable {
+    [data-theme="dark"] .shb-freq.is-clickable,
+    [data-theme="midnight"] .shb-freq,
+    [data-theme="midnight"] .shb-freq.is-clickable,
+    [data-theme="oled"] .shb-freq,
+    [data-theme="oled"] .shb-freq.is-clickable {
       color: #8cc2ff;
       text-decoration-color: rgba(140, 194, 255, 0.55);
     }
     [data-theme="sepia"] .shb-freq,
-    [data-theme="sepia"] .shb-freq.is-clickable {
+    [data-theme="sepia"] .shb-freq.is-clickable,
+    [data-theme="parchment"] .shb-freq,
+    [data-theme="parchment"] .shb-freq.is-clickable {
       color: #7c4a1d;
       text-decoration-color: rgba(124, 74, 29, 0.52);
     }
@@ -246,14 +211,23 @@ function formatCompactRef(bookId, chapter, verse = 0) {
 
 function getPreferredBibleLabel(bible) {
   if (!bible) return 'Sem Bíblia';
-  const sortBy = store.getPrefs().bibleSortBy === 'title' ? 'title' : 'abbr';
+  const sortBy = store.getAreaModuleDisplay('bible');
   return sortBy === 'title'
     ? (bible.title || bible.abbr || bible.fileName || 'Sem Bíblia')
     : (bible.abbr || bible.title || bible.fileName || 'Sem Bíblia');
 }
 
+function rerenderReaderPreservingScroll() {
+  const scrollBox = document.getElementById('reader-scroll');
+  renderReader({
+    resetScroll: false,
+    restoreScrollTop: scrollBox ? scrollBox.scrollTop : null
+  });
+}
+
 function navigateToVerseRef({ book, chapter, verse = 1 } = {}) {
   closeWordActionPopover();
+  closeVerseActionsMenu();
   const curState = store.getState();
   const targetBook = Number(book) || curState.book;
   const targetChap = Number(chapter) || 1;
@@ -272,6 +246,7 @@ function navigateToVerseRef({ book, chapter, verse = 1 } = {}) {
 
 function openMaculaForVerse(book, chapter, verse, opts = {}) {
   closeWordActionPopover();
+  closeVerseActionsMenu();
   const cfg = typeof opts === 'string' ? { initialTab: opts } : (opts || {});
   openMaculaVersePanel({
     book,
@@ -299,42 +274,6 @@ function openMaculaForVerse(book, chapter, verse, opts = {}) {
       }
     }
   });
-}
-
-function buildMaculaChapterStripHtml(markers) {
-  if (!markers || !markers.available) return '';
-  const spkCount = Array.isArray(markers.speakers) ? markers.speakers.length : 0;
-  const condCount = Array.isArray(markers.conditionals) ? markers.conditionals.length : 0;
-  const diffKeys = markers.diffsByVerse ? Object.keys(markers.diffsByVerse) : [];
-  const diffCount = diffKeys.length;
-
-  // Não exibe faixa vazia quando o capítulo não tem botões ativos
-  if (spkCount === 0 && condCount === 0 && diffCount === 0) {
-    return '';
-  }
-
-  const firstCondVerse = condCount > 0 ? markers.conditionals[0].verseStart : 0;
-  const firstDiffVerse = diffCount > 0 ? Number(diffKeys[0]) : 0;
-
-  return `
-    <div class="macula-ch-strip" data-bref-skip="1" data-ai-no-translate="1">
-      ${spkCount > 0 ? `
-        <button type="button" class="macula-ch-btn${speakerVoicesMode ? ' is-active' : ''}" id="btn-toggle-speaker-voices" title="Colorir a margem dos versículos conforme quem fala (Deus, Jesus, Personagens, Opositores)">
-          Vozes dos Falantes (${spkCount})
-        </button>
-      ` : ''}
-      ${condCount > 0 ? `
-        <button type="button" class="macula-ch-btn" data-macula-verse="${firstCondVerse}" data-macula-tab="discourse" data-macula-focus="conditionals" title="Ver orações condicionais gregas neste capítulo">
-          Condicionais NT (${condCount})
-        </button>
-      ` : ''}
-      ${diffCount > 0 ? `
-        <button type="button" class="macula-ch-btn" data-macula-verse="${firstDiffVerse}" data-macula-tab="discourse" data-macula-focus="criticism" title="Ver diferenças textuais SBLGNT × Nestle 1904 neste capítulo">
-          &Delta; SBL/N1904 (${diffCount})
-        </button>
-      ` : ''}
-    </div>
-  `;
 }
 
 function buildChapterStudyBarHtml(chapterNotes) {
@@ -372,10 +311,12 @@ function buildVerseStudyTrayHtml(verseNum, trayNotes) {
 
 function extractPlainVerseText(verseObj) {
   if (!verseObj) return '';
+  if (typeof verseObj.editedText === 'string' && verseObj.editedText.trim()) {
+    return verseObj.editedText.trim();
+  }
   const rawHtml = String(verseObj.html || '').trim();
   if (!rawHtml) return '';
 
-  // Se for módulo multi-versão (.mv-stack), extrai texto limpo da primeira versão exibida
   if (rawHtml.includes('mv-stack') && typeof document !== 'undefined') {
     const tpl = document.createElement('template');
     tpl.innerHTML = rawHtml;
@@ -398,7 +339,6 @@ function extractPlainVerseText(verseObj) {
     }
   }
 
-  // Se for Bíblia padrão renderizada em pilhas verticais (.ws-block), extrai somente as palavras base
   if (rawHtml.includes('ws-block')) {
     if (typeof document !== 'undefined') {
       const tpl = document.createElement('template');
@@ -439,10 +379,6 @@ function extractPlainVerseText(verseObj) {
   return clean.length >= 6 ? clean : stripTagsOnly(rawHtml);
 }
 
-/**
- * Abre o seletor unificado de opções para qualquer link no final do versículo,
- * independentemente de haver 1 ou vários itens.
- */
 function openVerseLinkOptionsModal({
   title = 'Opções',
   items = [],
@@ -544,6 +480,36 @@ function buildVerseEventsBtnHtml(verseNum, eventsList) {
   );
 }
 
+function buildVerseUserNoteBtnHtml(verseNum, notesList) {
+  if (!Array.isArray(notesList) || !notesList.length) return '';
+
+  const preview = notesList.slice(0, 3).map((n) => n.title).filter(Boolean).join(' • ');
+  const tooltip = preview ? `Notas: ${preview}` : `Notas (${notesList.length})`;
+  const safeTitle = escapeHtml(tooltip);
+  const countBadge = notesList.length > 1 ? `<span>${notesList.length}</span>` : '';
+
+  return (
+    `<button type="button" class="verse-note-btn" data-user-note-verse="${Number(verseNum)}" title="${safeTitle}" aria-label="${safeTitle}">` +
+      '<svg viewBox="0 0 24 24" aria-hidden="true">' +
+        '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6zm1 7V3.5L19.5 9H15zM8 13h8v2H8v-2zm0 4h5v2H8v-2z"/>' +
+      '</svg>' +
+      countBadge +
+    '</button>'
+  );
+}
+
+function buildVerseMoreBtnHtml(verseNum) {
+  return (
+    `<button type="button" class="verse-more-btn" data-verse-more="${Number(verseNum)}" title="Opções do versículo" aria-label="Opções do versículo">` +
+      '<svg viewBox="0 0 24 24" aria-hidden="true">' +
+        '<circle cx="12" cy="5" r="2"/>' +
+        '<circle cx="12" cy="12" r="2"/>' +
+        '<circle cx="12" cy="19" r="2"/>' +
+      '</svg>' +
+    '</button>'
+  );
+}
+
 function resolveTappedFsCode(targetEl) {
   if (!targetEl || typeof targetEl.closest !== 'function') return '';
   const tagged = targetEl.closest('[data-fs], [data-fl], [data-figure], fl');
@@ -601,6 +567,7 @@ export function initReaderView(opts = {}) {
   ensureMaculaPanelStyles();
   ensureOriginalSourceBadgesStyles();
   ensureReaderMaculaStyles();
+  ensureVerseActionsMenuStyles();
 
   const container = document.getElementById('reader-content');
   if (!container) return;
@@ -608,26 +575,96 @@ export function initReaderView(opts = {}) {
   container.addEventListener('click', (ev) => {
     if (store.getActiveMode() !== 'bible') return;
 
-    // Toggle do modo "Vozes dos Falantes" no topo do capítulo (faixa colorida na margem esquerda)
-    const voicesBtn = ev.target.closest('#btn-toggle-speaker-voices');
-    if (voicesBtn) {
+    // Botão ⋮ ao final de cada versículo
+    const moreBtn = ev.target.closest('.verse-more-btn');
+    if (moreBtn) {
       ev.stopPropagation();
       closeWordActionPopover();
-      speakerVoicesMode = !speakerVoicesMode;
-      saveSpeakerVoicesPref(speakerVoicesMode);
-      const scrollBox = document.getElementById('reader-scroll');
-      renderReader({
-        resetScroll: false,
-        restoreScrollTop: scrollBox ? scrollBox.scrollTop : null
+      const vNum = Number(moreBtn.dataset.verseMore) || 1;
+      const curState = store.getState();
+      const activeBible = store.getActiveBible();
+      const verseObj = currentVerses.find((v) => v.verse === vNum) || null;
+      const bibleLabel = getPreferredBibleLabel(activeBible);
+      const chapterVersesList = currentVerses.map((v) => ({
+        verse: v.verse,
+        plainText: extractPlainVerseText(v)
+      }));
+
+      openVerseActionsMenu({
+        anchorEl: moreBtn,
+        book: curState.book,
+        chapter: curState.chapter,
+        verse: vNum,
+        modulePath: activeBible ? activeBible.path : '',
+        bibleLabel,
+        verseText: extractPlainVerseText(verseObj),
+        chapterVerses: chapterVersesList,
+        onVerseEdited: rerenderReaderPreservingScroll,
+        onNotesChanged: rerenderReaderPreservingScroll,
+        onOpenCommentary: (payload) => {
+          if (typeof callbacks.onOpenCommentary === 'function') {
+            callbacks.onOpenCommentary(payload);
+          }
+        },
+        onOpenReferences: ({ book: rb, chapter: rc, verse: rv }) => {
+          const xrefsList = currentXrefsMap.get(rv) || [];
+          const vObj = currentVerses.find((x) => x.verse === rv) || null;
+          callbacks.onOpenVerseXrefs({
+            book: rb,
+            chapter: rc,
+            verse: rv,
+            xrefsList,
+            originText: extractPlainVerseText(vObj),
+            originBibleLabel: bibleLabel
+          });
+        },
+        onOpenSources: (kind) => callbacks.onOpenSources(kind)
       });
       return;
     }
 
-    // Etiqueta unificada por fonte no versículo (Clear-Bible, Septuaginta, STEPBible e futuros bancos)
+    // Notas criadas pelo utilizador (.verse-note-btn)
+    const userNoteBtn = ev.target.closest('.verse-note-btn');
+    if (userNoteBtn) {
+      ev.stopPropagation();
+      closeWordActionPopover();
+      closeVerseActionsMenu();
+      const vNum = Number(userNoteBtn.dataset.userNoteVerse) || 1;
+      const notesList = currentUserNotesByVerse.get(vNum) || [];
+      if (!notesList.length) return;
+
+      if (notesList.length === 1) {
+        openUserNoteQuickEditor(notesList[0], {
+          onSaved: rerenderReaderPreservingScroll
+        });
+      } else {
+        const curState = store.getState();
+        const refLabel = formatReference(curState.book, curState.chapter, vNum);
+        openVerseLinkOptionsModal({
+          title: `Notas — ${refLabel}`,
+          items: notesList.map((n) => ({
+            label: n.title || 'Nota',
+            sub: n.body ? n.body.slice(0, 95) : '',
+            raw: n
+          })),
+          onSelect: (chosen) => {
+            if (chosen && chosen.raw) {
+              openUserNoteQuickEditor(chosen.raw, {
+                onSaved: rerenderReaderPreservingScroll
+              });
+            }
+          }
+        });
+      }
+      return;
+    }
+
+    // Etiqueta unificada por fonte no versículo (Clear-Bible, Septuaginta, STEPBible, Sacrifícios, etc.)
     const origSrcPill = ev.target.closest('[data-orig-src-pill]');
     if (origSrcPill) {
       ev.stopPropagation();
       closeWordActionPopover();
+      closeVerseActionsMenu();
       const vNum = Number(origSrcPill.getAttribute('data-orig-verse')) || 1;
       const sourceId = origSrcPill.getAttribute('data-orig-source-id') || 'clear_bible';
       const curState = store.getState();
@@ -657,10 +694,11 @@ export function initReaderView(opts = {}) {
       return;
     }
 
-    // Atalhos do topo do capítulo (Condicionais NT, Δ SBL/N1904) ou selos legados
+    // Selos legados do Texto Original
     const maculaPillBtn = ev.target.closest('[data-macula-verse]');
     if (maculaPillBtn) {
       ev.stopPropagation();
+      closeVerseActionsMenu();
       const vNum = Number(maculaPillBtn.getAttribute('data-macula-verse')) || 1;
       const tab = maculaPillBtn.getAttribute('data-macula-tab') || 'interlinear';
       const focusSec = maculaPillBtn.getAttribute('data-macula-focus') || '';
@@ -679,6 +717,7 @@ export function initReaderView(opts = {}) {
       const vNum = Number(parentVerse && parentVerse.dataset.verse) || 0;
       if (vNum > 0) {
         ev.stopPropagation();
+        closeVerseActionsMenu();
         const curState = store.getState();
         openMaculaForVerse(curState.book, curState.chapter, vNum, { initialTab: 'interlinear' });
         return;
@@ -700,11 +739,12 @@ export function initReaderView(opts = {}) {
       return;
     }
 
-    // Recursos embutidos da Barra do Capítulo (ÍNDICE, NOTAS INTRODUTÓRIAS, Cadeia Alfabética)
+    // Recursos embutidos da Barra do Capítulo
     const chStudyBtn = ev.target.closest('[data-sn-chapter-idx]');
     if (chStudyBtn) {
       ev.stopPropagation();
       closeWordActionPopover();
+      closeVerseActionsMenu();
       const chIdx = Number(chStudyBtn.dataset.snChapterIdx);
       if (currentChapterStudyNotes.length) {
         const curState = store.getState();
@@ -720,11 +760,12 @@ export function initReaderView(opts = {}) {
       return;
     }
 
-    // Comentários embutidos da Bandeja do Versículo (BTC, UTSK, TCR, TSKE, CECB, Sermões)
+    // Comentários embutidos da Bandeja do Versículo
     const verseStudyBtn = ev.target.closest('[data-sn-verse]');
     if (verseStudyBtn) {
       ev.stopPropagation();
       closeWordActionPopover();
+      closeVerseActionsMenu();
       const vNum = Number(verseStudyBtn.dataset.snVerse);
       const noteIdx = Number(verseStudyBtn.dataset.snIdx);
       const verseObj = currentVerses.find((v) => v.verse === vNum);
@@ -748,6 +789,7 @@ export function initReaderView(opts = {}) {
     if (fnBtn) {
       ev.stopPropagation();
       closeWordActionPopover();
+      closeVerseActionsMenu();
       const verseEl = fnBtn.closest('.verse-item');
       const verseNum = Number(verseEl && verseEl.dataset.verse);
       const fnIdx = Number(fnBtn.dataset.fnIdx);
@@ -759,11 +801,12 @@ export function initReaderView(opts = {}) {
       return;
     }
 
-    // 0. Medidas bíblicas — abre o valor correspondente nas medidas atuais
+    // 0. Medidas bíblicas
     const measureBtn = ev.target.closest('.verse-measure-btn');
     if (measureBtn) {
       ev.stopPropagation();
       closeWordActionPopover();
+      closeVerseActionsMenu();
       const vNum = Number(measureBtn.dataset.measureVerse);
       const hits = currentMeasuresMap.get(vNum) || [];
       if (hits.length) {
@@ -774,11 +817,12 @@ export function initReaderView(opts = {}) {
       return;
     }
 
-    // 1. Referências cruzadas — sempre abre lista de opções para escolher
+    // 1. Referências cruzadas
     const xrefBtn = ev.target.closest('.verse-xref-btn');
     if (xrefBtn) {
       ev.stopPropagation();
       closeWordActionPopover();
+      closeVerseActionsMenu();
       const vNum = Number(xrefBtn.dataset.xrefVerse);
       const xrefsList = currentXrefsMap.get(vNum) || [];
       if (xrefsList.length) {
@@ -826,11 +870,12 @@ export function initReaderView(opts = {}) {
       return;
     }
 
-    // 2. Eventos / Linha do Tempo — sempre abre lista de opções para escolher
+    // 2. Eventos / Linha do Tempo
     const eventBtn = ev.target.closest('.verse-event-btn');
     if (eventBtn) {
       ev.stopPropagation();
       closeWordActionPopover();
+      closeVerseActionsMenu();
       const vNum = Number(eventBtn.dataset.eventVerse);
       const eventsList = currentEventsMap.get(vNum) || [];
       if (eventsList.length) {
@@ -858,11 +903,12 @@ export function initReaderView(opts = {}) {
       return;
     }
 
-    // 3. Pessoas / Genealogia — sempre abre lista de opções para escolher
+    // 3. Pessoas / Genealogia
     const peopleBtn = ev.target.closest('.verse-people-btn');
     if (peopleBtn) {
       ev.stopPropagation();
       closeWordActionPopover();
+      closeVerseActionsMenu();
       const vNum = Number(peopleBtn.dataset.peopleVerse);
       const peopleList = currentPeopleMap.get(vNum) || [];
       if (peopleList.length) {
@@ -890,11 +936,12 @@ export function initReaderView(opts = {}) {
       return;
     }
 
-    // 4. Localização / Mapa — sempre abre lista de opções para escolher
+    // 4. Localização / Mapa
     const mapPinBtn = ev.target.closest('.v-map-pin-btn');
     if (mapPinBtn) {
       ev.stopPropagation();
       closeWordActionPopover();
+      closeVerseActionsMenu();
       const vNum = Number(mapPinBtn.dataset.mapVerse);
       const markerInfo = currentMapMarkers.get(vNum);
       if (markerInfo) {
@@ -943,11 +990,12 @@ export function initReaderView(opts = {}) {
       return;
     }
 
-    // 5. Dicionários ilustrados (_br): Animais, Plantas e Objetos — sempre abre lista de opções
+    // 5. Dicionários ilustrados (_br): Animais, Plantas e Objetos
     const cmpBtn = ev.target.closest('.v-companion-btn');
     if (cmpBtn) {
       ev.stopPropagation();
       closeWordActionPopover();
+      closeVerseActionsMenu();
       const vNum = Number(cmpBtn.dataset.cmpVerse);
       const cat = cmpBtn.dataset.cmpCat || '';
       const groups = currentCompanionMap.get(vNum) || [];
@@ -985,6 +1033,7 @@ export function initReaderView(opts = {}) {
     if (fsCode) {
       ev.stopPropagation();
       closeWordActionPopover();
+      closeVerseActionsMenu();
       const activeBible = store.getActiveBible();
       callbacks.onLookupDictionary(fsCode, {
         moduleHint: 'fs',
@@ -1000,6 +1049,7 @@ export function initReaderView(opts = {}) {
       if (freqLabel) {
         ev.stopPropagation();
         closeWordActionPopover();
+        closeVerseActionsMenu();
         const morphCard = freqEl.closest('.shb-morph');
         const verseEl = freqEl.closest('.verse-item');
         const origEl = morphCard ? morphCard.querySelector('.shb-orig:not(.is-elided)') : null;
@@ -1046,6 +1096,7 @@ export function initReaderView(opts = {}) {
     if (lemmaEl && lemmaEl.dataset.lemmaLookup) {
       ev.stopPropagation();
       closeWordActionPopover();
+      closeVerseActionsMenu();
       const primaryLemma = String(lemmaEl.dataset.lemmaLookup || '').trim();
       const consLemma = String(lemmaEl.dataset.lemmaCons || '').trim();
       if (primaryLemma) {
@@ -1075,6 +1126,7 @@ export function initReaderView(opts = {}) {
     if (strongEl && strongEl.dataset.strong) {
       ev.stopPropagation();
       closeWordActionPopover();
+      closeVerseActionsMenu();
       callbacks.onLookupDictionary(strongEl.dataset.strong, { moduleHint: 'strong' });
       return;
     }
@@ -1083,6 +1135,7 @@ export function initReaderView(opts = {}) {
     if (morphEl && morphEl.dataset.morph) {
       ev.stopPropagation();
       closeWordActionPopover();
+      closeVerseActionsMenu();
       callbacks.onLookupDictionary(morphEl.dataset.morph, { moduleHint: 'morph' });
       return;
     }
@@ -1091,6 +1144,7 @@ export function initReaderView(opts = {}) {
     if (lnEl && lnEl.dataset.ln) {
       ev.stopPropagation();
       closeWordActionPopover();
+      closeVerseActionsMenu();
       const firstDomain = String(lnEl.dataset.ln).split(',')[0].trim();
       if (firstDomain) {
         callbacks.onLookupDictionary(firstDomain, { moduleHint: 'louw' });
@@ -1102,6 +1156,7 @@ export function initReaderView(opts = {}) {
     if (bdbEl && bdbEl.dataset.bdb) {
       ev.stopPropagation();
       closeWordActionPopover();
+      closeVerseActionsMenu();
       callbacks.onLookupDictionary(bdbEl.dataset.bdb, { moduleHint: 'bdb' });
       return;
     }
@@ -1110,6 +1165,7 @@ export function initReaderView(opts = {}) {
     if (twotEl && twotEl.dataset.twot) {
       ev.stopPropagation();
       closeWordActionPopover();
+      closeVerseActionsMenu();
       callbacks.onLookupDictionary(twotEl.dataset.twot, { moduleHint: 'twot' });
       return;
     }
@@ -1120,6 +1176,7 @@ export function initReaderView(opts = {}) {
       if (code) {
         ev.stopPropagation();
         closeWordActionPopover();
+        closeVerseActionsMenu();
         callbacks.onLookupDictionary(code, { moduleHint: 'gk' });
       }
       return;
@@ -1128,6 +1185,7 @@ export function initReaderView(opts = {}) {
     const actionBtn = ev.target.closest('[data-empty-action]');
     if (actionBtn) {
       closeWordActionPopover();
+      closeVerseActionsMenu();
       const action = actionBtn.dataset.emptyAction;
       if (action === 'sources') callbacks.onOpenSources();
       if (action === 'permission') callbacks.onRequestPermission();
@@ -1142,6 +1200,7 @@ export function initReaderView(opts = {}) {
     const verseEl = ev.target.closest('.verse-item');
     if (!verseEl) {
       closeWordActionPopover();
+      closeVerseActionsMenu();
       return;
     }
 
@@ -1152,6 +1211,7 @@ export function initReaderView(opts = {}) {
       const wordInfo = extractUnlinkedWordAtEvent(ev, verseEl);
       if (wordInfo) {
         ev.stopPropagation();
+        closeVerseActionsMenu();
         const curState = store.getState();
         const activeBible = store.getActiveBible();
         const verseObj = currentVerses.find((v) => v.verse === verseNum) || null;
@@ -1168,6 +1228,7 @@ export function initReaderView(opts = {}) {
     }
 
     closeWordActionPopover();
+    closeVerseActionsMenu();
     selectedVerseNum = alreadySelected ? null : verseNum;
 
     container.querySelectorAll('.verse-item.is-selected').forEach((el) => {
@@ -1234,6 +1295,7 @@ function updateChrome(bible, bookId, chapter, navLimits = {}, verseFocus = 1) {
 
 function renderEmptyState({ title, message, primaryLabel, primaryAction, secondaryLabel, secondaryAction }) {
   closeWordActionPopover();
+  closeVerseActionsMenu();
   const container = document.getElementById('reader-content');
   if (!container) return;
   container.classList.remove('has-interlinear');
@@ -1245,6 +1307,7 @@ function renderEmptyState({ title, message, primaryLabel, primaryAction, seconda
   currentEventsMap = new Map();
   currentXrefsMap = new Map();
   currentMeasuresMap = new Map();
+  currentUserNotesByVerse = new Map();
   currentOrigSourcesSummary = null;
   currentMaculaMarkers = null;
   selectedVerseNum = null;
@@ -1264,6 +1327,7 @@ function renderEmptyState({ title, message, primaryLabel, primaryAction, seconda
 export async function renderReader({ resetScroll = true, restoreScrollTop = null, scrollToVerse = null } = {}) {
   if (store.getActiveMode() !== 'bible') return;
   closeWordActionPopover();
+  closeVerseActionsMenu();
 
   const seq = ++renderSeq;
   const state = store.getState();
@@ -1336,7 +1400,7 @@ export async function renderReader({ resetScroll = true, restoreScrollTop = null
 
     const prefs = store.getPrefs();
     const showStudyNotes = prefs.showFootnotes !== false;
-    const [verses, companionMap, peopleMap, eventsMap, xrefsMap, origSummary] = await Promise.all([
+    const [verses, companionMap, peopleMap, eventsMap, xrefsMap, origSummary, userNotesInfo] = await Promise.all([
       adapter.getChapterVerses(bible.path, targetBook, targetChapter, {
         showStrongs: Boolean(prefs.showStrongs),
         showMorph: Boolean(prefs.showMorph),
@@ -1357,13 +1421,16 @@ export async function renderReader({ resetScroll = true, restoreScrollTop = null
       hasXrefDataset()
         ? getChapterXrefsMap(targetBook, targetChapter).catch(() => new Map())
         : Promise.resolve(new Map()),
-      loadOriginalSourcesChapterSummary(targetBook, targetChapter).catch(() => null)
+      loadOriginalSourcesChapterSummary(targetBook, targetChapter).catch(() => null),
+      getNotesForBibleChapter(targetBook, targetChapter).catch(() => ({ bookNotes: [], chapterNotes: [], byVerse: new Map() }))
     ]);
     if (seq !== renderSeq || store.getActiveMode() !== 'bible') return;
 
     const mapMarkers = await loadMapMarkersForChapter(targetBook, targetChapter, verses)
       .catch(() => new Map());
     if (seq !== renderSeq || store.getActiveMode() !== 'bible') return;
+
+    const chapterEditsMap = getChapterVerseEdits(bible.path, targetBook, targetChapter);
 
     const bookIdx = books.indexOf(targetBook);
     const chapIdx = chapters.indexOf(targetChapter);
@@ -1396,6 +1463,7 @@ export async function renderReader({ resetScroll = true, restoreScrollTop = null
     currentEventsMap = eventsMap || new Map();
     currentXrefsMap = xrefsMap || new Map();
     currentMeasuresMap = detectMeasuresInChapter(verses, targetBook, targetChapter);
+    currentUserNotesByVerse = (userNotesInfo && userNotesInfo.byVerse) || new Map();
     currentOrigSourcesSummary = (origSummary && origSummary.hasAnySource) ? origSummary : null;
     currentMaculaMarkers = (origSummary && origSummary.maculaMarkers && origSummary.maculaMarkers.available)
       ? origSummary.maculaMarkers
@@ -1422,12 +1490,13 @@ export async function renderReader({ resetScroll = true, restoreScrollTop = null
     const hasInterlinear = verses.some((v) => v.html.includes('il-block'));
     const hasMacula = Boolean(currentMaculaMarkers && currentMaculaMarkers.available);
     const hasOrigSources = Boolean(currentOrigSourcesSummary && currentOrigSourcesSummary.hasAnySource);
+    const showSpeakers = Boolean(prefs.showSpeakers);
+
     const parts = [];
     parts.push(`
       <header class="chapter-header">
         <h1 class="chapter-title">${escapeHtml(getBookName(targetBook))} ${targetChapter}</h1>
       </header>
-      ${buildMaculaChapterStripHtml(currentMaculaMarkers)}
       ${buildBookIntroCardHtml(targetBook, targetChapter)}
       ${buildChapterStudyBarHtml(currentChapterStudyNotes)}
       <div class="verse-list">
@@ -1439,23 +1508,40 @@ export async function renderReader({ resetScroll = true, restoreScrollTop = null
           parts.push(`<h2 class="section-heading">${escapeHtml(h)}</h2>`);
         }
       }
-      const isInterlinear = v.html.includes('il-block');
-      const isQInterlinear = v.html.includes('il-q-flow');
-      const hasMultiVersion = v.html.includes('mv-stack');
+
+      const editRec = chapterEditsMap.get(v.verse) || null;
+      if (editRec) {
+        v.editedText = editRec.text;
+      } else {
+        delete v.editedText;
+      }
+
+      const verseBodyHtml = editRec
+        ? `${escapeHtml(editRec.text)}<span class="v-edited-badge" title="Texto editado localmente">Editado</span>`
+        : v.html;
+
+      const isInterlinear = !editRec && v.html.includes('il-block');
+      const isQInterlinear = !editRec && v.html.includes('il-q-flow');
+      const hasMultiVersion = !editRec && v.html.includes('mv-stack');
       const hasBlockContent =
         isInterlinear ||
         hasMultiVersion ||
-        v.html.includes('v-rtl') ||
-        v.html.includes('v-parallel-sep') ||
-        v.html.includes('ucrt-');
+        (!editRec && (
+          v.html.includes('v-rtl') ||
+          v.html.includes('v-parallel-sep') ||
+          v.html.includes('ucrt-')
+        ));
       const hasRtlContent =
+        !editRec &&
         !isInterlinear &&
         !hasMultiVersion &&
         v.html.includes('v-rtl') &&
         !v.html.includes('v-ltr');
 
-      const vSpeakers = hasMacula ? currentMaculaMarkers.getSpeakersForVerse(v.verse) : [];
-      const deepestSpk = (speakerVoicesMode && vSpeakers.length) ? vSpeakers[vSpeakers.length - 1] : null;
+      const vSpeakers = (showSpeakers && hasMacula)
+        ? currentMaculaMarkers.getSpeakersForVerse(v.verse)
+        : [];
+      const deepestSpk = vSpeakers.length ? vSpeakers[vSpeakers.length - 1] : null;
 
       const itemClasses = [
         'verse-item',
@@ -1482,9 +1568,12 @@ export async function renderReader({ resetScroll = true, restoreScrollTop = null
       const peopleBtnHtml = buildVersePeopleBtnHtml(v.verse, versePeople);
       const verseEvents = currentEventsMap.get(v.verse) || [];
       const eventBtnHtml = buildVerseEventsBtnHtml(v.verse, verseEvents);
+      const verseUserNotes = currentUserNotesByVerse.get(v.verse) || [];
+      const userNoteBtnHtml = buildVerseUserNoteBtnHtml(v.verse, verseUserNotes);
       const origSourcePillsHtml = hasOrigSources
         ? buildVerseOriginalSourcePillsHtml(currentOrigSourcesSummary, v.verse)
         : '';
+      const moreBtnHtml = buildVerseMoreBtnHtml(v.verse);
       const verseHasOrig = Boolean(origSourcePillsHtml);
       const verseTrayNotes = showStudyNotes && Array.isArray(v.studyNotes)
         ? v.studyNotes.filter((n) => n.placement === 'tray')
@@ -1498,14 +1587,16 @@ export async function renderReader({ resetScroll = true, restoreScrollTop = null
       parts.push(
         `<div class="${itemClasses}"${itemStyle} data-book="${v.book}" data-chapter="${v.chapter}" data-verse="${v.verse}">` +
           `<span class="verse-num${verseHasOrig ? ' has-macula' : ''}"${verseNumTitle}>${v.verse}</span>` +
-          `<span class="verse-text">${v.html}</span>` +
+          `<span class="verse-text">${verseBodyHtml}</span>` +
           companionHtml +
           measureBtnHtml +
           xrefBtnHtml +
           mapPinHtml +
           peopleBtnHtml +
           eventBtnHtml +
+          userNoteBtnHtml +
           origSourcePillsHtml +
+          moreBtnHtml +
           studyTrayHtml +
         '</div>'
       );
