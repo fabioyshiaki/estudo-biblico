@@ -3,12 +3,16 @@ package com.fabio.estudobiblico.plugins;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Matrix;
+import android.graphics.Point;
+import android.graphics.Rect;
 import android.graphics.pdf.PdfRenderer;
 
 import com.google.android.gms.tasks.Tasks;
 import com.google.mlkit.vision.common.InputImage;
 import com.google.mlkit.vision.text.Text;
 import com.google.mlkit.vision.text.TextRecognizer;
+import com.tom_roush.pdfbox.cos.COSName;
 import com.tom_roush.pdfbox.pdmodel.PDDocument;
 import com.tom_roush.pdfbox.pdmodel.PDPage;
 import com.tom_roush.pdfbox.pdmodel.common.PDRectangle;
@@ -23,19 +27,19 @@ import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Utilitário geométrico e de orientação 100% OFF-LINE (0 tokens) para PDFs da Biblioteca (v6.2):
- * 1. Detecta orientação incorreta (90°, 180°, 270°) tanto em PDFs digitais (`TextPosition.getDir()`)
- *    quanto em PDFs escaneados (`ML Kit Text.Line.getAngle()` + sondagem de rotação), com caminho
- *    rápido de 1 passagem para páginas normais ou livros uniformemente rotacionados.
- * 2. Calcula proporção de página dupla ("livro aberto") considerando a rotação já corrigida
- *    e gera os retângulos [esquerda, direita] respeitando 0° / 90° / 180° / 270°.
- * 3. Reordena caixas de texto em páginas de 2 colunas para leitura correta (Coluna 1 -> Coluna 2)
- *    preservando cabeçalhos, faixas centrais e rodapés de largura total.
+ * Utilitário geométrico e de orientação 100% OFF-LINE (0 tokens) para PDFs da Biblioteca (v6.4):
+ * 1. Detecta texto na vertical / invertido (90°, 180°, 270°) tanto em PDFs digitais
+ *    (processTextPosition em coordenadas de tela) quanto em PDFs escaneados
+ *    (rotação física real do Bitmap via Matrix + vetor real de cornerPoints do ML Kit).
+ * 2. Detecta a calha central real (gutter) em páginas duplas ("livro aberto") para dividir
+ *    sem cortar palavras mesmo quando o escaneamento está deslocado, respeitando 0°/90°/180°/270°.
+ * 3. Reordena caixas de texto em páginas de 2 colunas para leitura limpa (Coluna 1 -> Coluna 2).
  */
 public final class PdfOrientationAndLayoutHelper {
 
-    private static final int ORIENT_SCAN_MAX_SIDE = 760;
-    private static final long ORIENT_OCR_TIMEOUT_SEC = 18L;
+    private static final int ORIENT_SCAN_MAX_SIDE = 1120;
+    private static final int GUTTER_SCAN_MAX_WIDTH = 640;
+    private static final long ORIENT_OCR_TIMEOUT_SEC = 20L;
 
     private PdfOrientationAndLayoutHelper() {}
 
@@ -63,6 +67,7 @@ public final class PdfOrientationAndLayoutHelper {
         int cwRot;
         int totalLetters;
         int uprightLetters;
+        int verticalLetters;
         float uprightScore;
         int hintAddCW;
     }
@@ -80,6 +85,13 @@ public final class PdfOrientationAndLayoutHelper {
         return mb != null ? mb : PDRectangle.A4;
     }
 
+    public static void clearAuxiliaryPageBoxes(PDPage page) {
+        if (page == null || page.getCOSObject() == null) return;
+        page.getCOSObject().removeItem(COSName.TRIM_BOX);
+        page.getCOSObject().removeItem(COSName.BLEED_BOX);
+        page.getCOSObject().removeItem(COSName.ART_BOX);
+    }
+
     public static boolean isSpreadPageWithRotation(PDPage page, int effectiveRotDeg, float ratioThreshold) {
         if (page == null) return false;
         PDRectangle box = getEffectiveBox(page);
@@ -94,10 +106,25 @@ public final class PdfOrientationAndLayoutHelper {
     }
 
     /**
-     * Calcula os retângulos [visualLeft, visualRight] respeitando a rotação efetiva (0, 90, 180, 270).
+     * Sobrecarga compatível que divide no meio (0.50).
      */
     public static PDRectangle[] computeVisualLeftRightRects(PDRectangle box, int rotDeg, float overlap) {
+        return computeVisualLeftRightRects(box, rotDeg, 0.5f, overlap);
+    }
+
+    /**
+     * Calcula os retângulos [visualLeft, visualRight] usando a fração exata da calha central
+     * (`splitFraction` entre 0.40 e 0.60, medida da esquerda visual para a direita visual),
+     * respeitando a rotação efetiva da página (0°, 90°, 180°, 270°).
+     */
+    public static PDRectangle[] computeVisualLeftRightRects(
+        PDRectangle box,
+        int rotDeg,
+        float splitFraction,
+        float overlap
+    ) {
         int rot = normalizeRotation(rotDeg);
+        float frac = Math.max(0.40f, Math.min(0.60f, splitFraction));
         float llx = box.getLowerLeftX();
         float lly = box.getLowerLeftY();
         float urx = box.getUpperRightX();
@@ -106,28 +133,28 @@ public final class PdfOrientationAndLayoutHelper {
         float h = ury - lly;
 
         if (rot == 0) {
-            float midX = llx + (w * 0.5f);
+            float midX = llx + (w * frac);
             float pad = w * overlap;
             PDRectangle left = makeRect(llx, lly, Math.min(urx, midX + pad), ury);
             PDRectangle right = makeRect(Math.max(llx, midX - pad), lly, urx, ury);
             return new PDRectangle[] { left, right };
         }
         if (rot == 180) {
-            float midX = llx + (w * 0.5f);
+            float midX = llx + (w * (1f - frac));
             float pad = w * overlap;
             PDRectangle left = makeRect(Math.max(llx, midX - pad), lly, urx, ury);
             PDRectangle right = makeRect(llx, lly, Math.min(urx, midX + pad), ury);
             return new PDRectangle[] { left, right };
         }
         if (rot == 90) {
-            float midY = lly + (h * 0.5f);
+            float midY = lly + (h * frac);
             float pad = h * overlap;
             PDRectangle left = makeRect(llx, lly, urx, Math.min(ury, midY + pad));
             PDRectangle right = makeRect(llx, Math.max(lly, midY - pad), urx, ury);
             return new PDRectangle[] { left, right };
         }
-        // rot == 270 (90° anti-horário: topo original vira esquerda, base original vira direita)
-        float midY = lly + (h * 0.5f);
+        // rot == 270 (90° anti-horário: topo original vira esquerda visual, base vira direita visual)
+        float midY = lly + (h * (1f - frac));
         float pad = h * overlap;
         PDRectangle left = makeRect(llx, Math.max(lly, midY - pad), urx, ury);
         PDRectangle right = makeRect(llx, lly, urx, Math.min(ury, midY + pad));
@@ -144,78 +171,215 @@ public final class PdfOrientationAndLayoutHelper {
     }
 
     // =========================================================================
-    // 1. DETECÇÃO DE ORIENTAÇÃO EM PDF DIGITAL (PDFBOX TextPosition.getDir())
+    // 1. DETECÇÃO DA CALHA CENTRAL REAL (GUTTER) PARA PÁGINAS DUPLAS
     // =========================================================================
 
-    private static class DigitalOrientationStripper extends PDFTextStripper {
-        final int[] votes = new int[4]; // 0->0°, 1->90°, 2->180°, 3->270°
-        int totalChars = 0;
-        final int pageRotation;
+    /**
+     * Localiza a posição horizontal ideal (fração 0.41..0.59 da esquerda visual para a direita)
+     * para separar uma página dupla sem cortar colunas de texto.
+     * Usa contagem de transições verticais claro/escuro + densidade de tinta: texto gera muitas
+     * transições, enquanto tanto margens brancas quanto sombras suaves de lombada têm quase zero.
+     */
+    public static float detectVisualGutterFraction(PdfRenderer renderer, int pageIdx0Based) {
+        if (renderer == null || pageIdx0Based < 0 || pageIdx0Based >= renderer.getPageCount()) {
+            return 0.50f;
+        }
 
-        DigitalOrientationStripper(int pageRotation) throws IOException {
+        PdfRenderer.Page page = null;
+        Bitmap bmp = null;
+        try {
+            page = renderer.openPage(pageIdx0Based);
+            int ptW = Math.max(1, page.getWidth());
+            int ptH = Math.max(1, page.getHeight());
+            float scale = Math.min(1.5f, (float) GUTTER_SCAN_MAX_WIDTH / (float) ptW);
+            int bmpW = Math.max(160, Math.round(ptW * scale));
+            int bmpH = Math.max(100, Math.round(ptH * scale));
+
+            bmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888);
+            Canvas c = new Canvas(bmp);
+            c.drawColor(Color.WHITE);
+            page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
+
+            int startX = Math.max(2, Math.round(bmpW * 0.40f));
+            int endX = Math.min(bmpW - 3, Math.round(bmpW * 0.60f));
+            int startY = Math.max(1, Math.round(bmpH * 0.08f));
+            int endY = Math.min(bmpH - 2, Math.round(bmpH * 0.92f));
+            int bandW = endX - startX + 1;
+            int bandH = endY - startY;
+            if (bandW < 8 || bandH < 24) return 0.50f;
+
+            int[] pixels = new int[bandW * bandH];
+            bmp.getPixels(pixels, 0, bandW, startX, startY, bandW, bandH);
+
+            float[] colEnergy = new float[bandW];
+            int yStep = Math.max(1, bandH / 260);
+            int samplesPerCol = Math.max(1, bandH / yStep);
+
+            for (int cx = 0; cx < bandW; cx++) {
+                int transitions = 0;
+                int darkInk = 0;
+                int prevLum = -1;
+
+                for (int cy = 0; cy < bandH; cy += yStep) {
+                    int px = pixels[cy * bandW + cx];
+                    int lum = ((Color.red(px) * 299) + (Color.green(px) * 587) + (Color.blue(px) * 114)) / 1000;
+                    if (lum < 175) darkInk++;
+                    if (prevLum >= 0 && Math.abs(lum - prevLum) > 26) {
+                        transitions++;
+                    }
+                    prevLum = lum;
+                }
+                colEnergy[cx] = (transitions * 2.8f) + (darkInk * 0.45f);
+            }
+
+            // Suavização horizontal para encontrar o centro da faixa limpa mais larga
+            int radius = Math.max(2, Math.min(8, bmpW / 120));
+            float bestScore = Float.MAX_VALUE;
+            int bestCx = bandW / 2;
+
+            for (int cx = radius; cx < bandW - radius; cx++) {
+                float sum = 0f;
+                for (int k = -radius; k <= radius; k++) {
+                    sum += colEnergy[cx + k];
+                }
+                float avg = sum / (float) ((radius * 2) + 1);
+                float frac = (float) (startX + cx) / (float) bmpW;
+                // Preferência suave pelo centro exato (0.50) em caso de empate
+                float centerPenalty = Math.abs(frac - 0.50f) * samplesPerCol * 0.14f;
+                float totalScore = avg + centerPenalty;
+                if (totalScore < bestScore) {
+                    bestScore = totalScore;
+                    bestCx = cx;
+                }
+            }
+
+            float bestFrac = (float) (startX + bestCx) / (float) bmpW;
+            return Math.max(0.42f, Math.min(0.58f, bestFrac));
+        } catch (Exception ignored) {
+            return 0.50f;
+        } finally {
+            if (bmp != null) bmp.recycle();
+            if (page != null) try { page.close(); } catch (Exception ignored) {}
+        }
+    }
+
+    // =========================================================================
+    // 2. DETECÇÃO DE ORIENTAÇÃO EM PDF DIGITAL (PROCESSAMENTO CARACTERE A CARACTERE)
+    // =========================================================================
+
+    private static class GlyphVectorOrientationStripper extends PDFTextStripper {
+        final int[] pairVotes = new int[4];  // 0->0°, 1->+90°CW, 2->+180°, 3->+270°CW
+        final int[] dirVotes = new int[4];
+        int totalPairs = 0;
+        int totalGlyphs = 0;
+        final int pageRotation;
+        TextPosition prevLtr = null;
+
+        GlyphVectorOrientationStripper(int pageRotation) throws IOException {
             super();
             this.pageRotation = normalizeRotation(pageRotation);
+            setSortByPosition(false);
         }
 
         @Override
-        protected void writeString(String text, List<TextPosition> textPositions) throws IOException {
-            if (textPositions != null) {
-                for (TextPosition tp : textPositions) {
-                    if (tp == null) continue;
-                    String uni = tp.getUnicode();
-                    if (uni == null || uni.trim().isEmpty()) continue;
-                    boolean hasAlnum = false;
-                    for (int i = 0; i < uni.length(); i++) {
-                        if (Character.isLetterOrDigit(uni.charAt(i))) {
-                            hasAlnum = true;
-                            break;
+        protected void processTextPosition(TextPosition tp) {
+            if (tp != null) {
+                String u = tp.getUnicode();
+                if (u != null && !u.isEmpty() && isLtrLetterOrDigit(u.charAt(0))) {
+                    int rawDir = snapToRightAngle(tp.getDir());
+                    int visualCW = normalizeRotation(rawDir + pageRotation);
+                    int neededFromDir = normalizeRotation(360 - visualCW);
+                    dirVotes[neededFromDir / 90]++;
+                    totalGlyphs++;
+
+                    if (prevLtr != null) {
+                        float dx = tp.getX() - prevLtr.getX();
+                        float dy = tp.getY() - prevLtr.getY();
+                        float dist = (float) Math.hypot(dx, dy);
+                        float maxStep = Math.max(24f, Math.max(tp.getFontSizeInPt(), 10f) * 4.0f);
+                        if (dist >= 1.0f && dist <= maxStep) {
+                            if (Math.abs(dx) >= Math.abs(dy) * 1.45f) {
+                                // dx > 0: L->R normal (add 0°); dx < 0: R->L invertido (add 180°)
+                                pairVotes[dx > 0f ? 0 : 2]++;
+                                totalPairs++;
+                            } else if (Math.abs(dy) >= Math.abs(dx) * 1.45f) {
+                                // dy > 0: texto desce na tela -> precisa girar +270° CW
+                                // dy < 0: texto sobe na tela  -> precisa girar +90° CW
+                                pairVotes[dy > 0f ? 3 : 1]++;
+                                totalPairs++;
+                            }
                         }
                     }
-                    if (!hasAlnum) continue;
-                    int dir = snapToRightAngle(tp.getDir());
-                    int addCW = normalizeRotation(dir - pageRotation);
-                    votes[addCW / 90]++;
-                    totalChars++;
+                    prevLtr = tp;
+                } else {
+                    prevLtr = null;
                 }
             }
-            super.writeString(text, textPositions);
+            super.processTextPosition(tp);
         }
+    }
+
+    private static boolean isLtrLetterOrDigit(char ch) {
+        if (!Character.isLetterOrDigit(ch)) return false;
+        byte dir = Character.getDirectionality(ch);
+        return dir == Character.DIRECTIONALITY_LEFT_TO_RIGHT || dir == Character.DIRECTIONALITY_EUROPEAN_NUMBER;
     }
 
     public static OrientationResult detectDigitalPageOrientation(PDDocument doc, int pageNum1Based) {
         try {
             PDPage page = doc.getPage(pageNum1Based - 1);
             int pageRot = normalizeRotation(page.getRotation());
-            DigitalOrientationStripper stripper = new DigitalOrientationStripper(pageRot);
+            GlyphVectorOrientationStripper stripper = new GlyphVectorOrientationStripper(pageRot);
             stripper.setStartPage(pageNum1Based);
             stripper.setEndPage(pageNum1Based);
             stripper.getText(doc);
 
-            if (stripper.totalChars < 18) {
-                return new OrientationResult(0, stripper.totalChars, false);
-            }
-
-            int bestIdx = 0;
-            int bestVotes = stripper.votes[0];
-            for (int i = 1; i < 4; i++) {
-                if (stripper.votes[i] > bestVotes) {
-                    bestVotes = stripper.votes[i];
-                    bestIdx = i;
+            // Prioriza vetores reais (dx, dy) em coordenadas de tela (sempre refletem a exibição real)
+            if (stripper.totalPairs >= 16) {
+                int bestIdx = 0;
+                int bestVotes = stripper.pairVotes[0];
+                for (int i = 1; i < 4; i++) {
+                    if (stripper.pairVotes[i] > bestVotes) {
+                        bestVotes = stripper.pairVotes[i];
+                        bestIdx = i;
+                    }
+                }
+                float ratio = (float) bestVotes / (float) stripper.totalPairs;
+                if (bestIdx != 0 && ratio >= 0.68f) {
+                    return new OrientationResult(bestIdx * 90, stripper.totalPairs, true);
+                }
+                if (bestIdx == 0 && ratio >= 0.72f) {
+                    return new OrientationResult(0, stripper.totalPairs, true);
                 }
             }
 
-            float ratio = (float) bestVotes / (float) stripper.totalChars;
-            if (bestIdx != 0 && ratio >= 0.72f) {
-                return new OrientationResult(bestIdx * 90, stripper.totalChars, true);
+            // Fallback por direção dos glifos (para casos onde os caracteres têm saltos maiores)
+            if (stripper.totalGlyphs >= 24) {
+                int bestIdx = 0;
+                int bestVotes = stripper.dirVotes[0];
+                for (int i = 1; i < 4; i++) {
+                    if (stripper.dirVotes[i] > bestVotes) {
+                        bestVotes = stripper.dirVotes[i];
+                        bestIdx = i;
+                    }
+                }
+                float ratio = (float) bestVotes / (float) stripper.totalGlyphs;
+                if (bestIdx != 0 && ratio >= 0.75f) {
+                    return new OrientationResult(bestIdx * 90, stripper.totalGlyphs, true);
+                }
+                if (bestIdx == 0 && ratio >= 0.78f) {
+                    return new OrientationResult(0, stripper.totalGlyphs, true);
+                }
             }
-            return new OrientationResult(0, stripper.totalChars, ratio >= 0.65f);
+
+            return new OrientationResult(0, Math.max(stripper.totalPairs, stripper.totalGlyphs), false);
         } catch (Exception ignored) {
             return new OrientationResult(0, 0, false);
         }
     }
 
     // =========================================================================
-    // 2. DETECÇÃO DE ORIENTAÇÃO EM PDF ESCANEADO (ML KIT v2 getAngle + SONDAGEM)
+    // 3. DETECÇÃO VISUAL DE ORIENTAÇÃO (ROTAÇÃO FÍSICA DO BITMAP + CORNERPOINTS)
     // =========================================================================
 
     public static OrientationResult detectScannedPageOrientation(
@@ -230,52 +394,60 @@ public final class PdfOrientationAndLayoutHelper {
         }
 
         PdfRenderer.Page page = null;
-        Bitmap bmp = null;
+        Bitmap baseBmp = null;
         try {
             page = renderer.openPage(pageIdx0Based);
             int ptW = Math.max(1, page.getWidth());
             int ptH = Math.max(1, page.getHeight());
             int maxPt = Math.max(ptW, ptH);
             float scale = (float) ORIENT_SCAN_MAX_SIDE / (float) maxPt;
-            int bmpW = Math.max(120, Math.round(ptW * scale));
-            int bmpH = Math.max(120, Math.round(ptH * scale));
+            int bmpW = Math.max(160, Math.round(ptW * scale));
+            int bmpH = Math.max(160, Math.round(ptH * scale));
 
-            bmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888);
-            Canvas c = new Canvas(bmp);
+            baseBmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888);
+            Canvas c = new Canvas(baseBmp);
             c.drawColor(Color.WHITE);
-            page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
+            page.render(baseBmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
+
+            if (!hasQuickVisualInk(baseBmp)) {
+                return new OrientationResult(0, 0, false);
+            }
 
             int pref = normalizeRotation(preferredAddCW);
             EvalScore[] tested = new EvalScore[4];
 
-            // Caminho rápido: testa o ângulo esperado primeiro (0° por padrão ou ângulo dominante do livro)
-            EvalScore first = evaluateBitmapRotation(bmp, recognizer, ocrLock, pref);
+            // 1. Testa o ângulo preferido (0° por padrão ou ângulo já detectado em páginas anteriores)
+            EvalScore first = evaluateRotatedBitmap(baseBmp, recognizer, ocrLock, pref);
             tested[pref / 90] = first;
 
-            if (first.uprightLetters >= 28 && first.totalLetters > 0 &&
-                ((float) first.uprightLetters / (float) first.totalLetters) >= 0.74f) {
+            if (first.uprightLetters >= 32 &&
+                first.totalLetters > 0 &&
+                first.verticalLetters * 4 <= first.uprightLetters &&
+                ((float) first.uprightLetters / (float) first.totalLetters) >= 0.78f) {
                 return new OrientationResult(pref, first.uprightLetters, true);
             }
 
-            // Se testou 0° e o ML Kit já informou ângulo dominante de linha (+90°, -90°, 180°), confirma direto
+            // 2. Se testou 0° e os cornerPoints já denunciaram texto vertical/invertido, valida direto
             if (pref == 0 && first.hintAddCW != 0) {
                 int hint = first.hintAddCW;
-                EvalScore hintEval = evaluateBitmapRotation(bmp, recognizer, ocrLock, hint);
+                EvalScore hintEval = evaluateRotatedBitmap(baseBmp, recognizer, ocrLock, hint);
                 tested[hint / 90] = hintEval;
-                if (hintEval.uprightLetters >= 20 && hintEval.uprightScore >= Math.max(first.uprightScore * 1.2f, 12f)) {
+                if (hintEval.uprightLetters >= 18 &&
+                    hintEval.uprightScore >= Math.max(first.uprightScore * 1.25f, 14f)) {
                     return new OrientationResult(hint, hintEval.uprightLetters, true);
                 }
             }
 
-            // Sonda os ângulos restantes (priorizando 0°, 270°, 90°, 180°)
+            // 3. Sonda os ângulos restantes fisicamente (270°, 90°, 0°, 180°)
             int[] order = new int[] { 0, 270, 90, 180 };
             for (int deg : order) {
                 int slot = deg / 90;
                 if (tested[slot] == null) {
-                    tested[slot] = evaluateBitmapRotation(bmp, recognizer, ocrLock, deg);
+                    tested[slot] = evaluateRotatedBitmap(baseBmp, recognizer, ocrLock, deg);
                     if (deg != 0 && tested[0] != null &&
-                        tested[slot].uprightLetters >= 36 &&
-                        tested[slot].uprightScore >= Math.max(tested[0].uprightScore * 1.45f, 24f)) {
+                        tested[slot].uprightLetters >= 34 &&
+                        tested[slot].verticalLetters * 4 <= tested[slot].uprightLetters &&
+                        tested[slot].uprightScore >= Math.max(tested[0].uprightScore * 1.35f, 22f)) {
                         return new OrientationResult(deg, tested[slot].uprightLetters, true);
                     }
                 }
@@ -295,7 +467,7 @@ public final class PdfOrientationAndLayoutHelper {
 
             if (best.cwRot != 0) {
                 float base0 = zeroScore != null ? zeroScore.uprightScore : 0f;
-                if (best.uprightScore >= Math.max(base0 * 1.25f, 10f)) {
+                if (best.uprightScore >= Math.max(base0 * 1.25f, 12f)) {
                     return new OrientationResult(best.cwRot, best.uprightLetters, true);
                 }
             }
@@ -303,28 +475,40 @@ public final class PdfOrientationAndLayoutHelper {
         } catch (Exception ignored) {
             return new OrientationResult(0, 0, false);
         } finally {
-            if (bmp != null) bmp.recycle();
+            if (baseBmp != null) baseBmp.recycle();
             if (page != null) try { page.close(); } catch (Exception ignored) {}
         }
     }
 
-    private static EvalScore evaluateBitmapRotation(
-        Bitmap bmp,
+    private static Bitmap createRotatedBitmapCopy(Bitmap src, int cwRotDeg) {
+        int rot = normalizeRotation(cwRotDeg);
+        if (rot == 0) return src;
+        Matrix m = new Matrix();
+        m.postRotate(rot);
+        return Bitmap.createBitmap(src, 0, 0, src.getWidth(), src.getHeight(), m, true);
+    }
+
+    private static EvalScore evaluateRotatedBitmap(
+        Bitmap baseBmp,
         TextRecognizer recognizer,
         Object ocrLock,
         int cwRotDeg
     ) {
         EvalScore es = new EvalScore();
         es.cwRot = normalizeRotation(cwRotDeg);
+        Bitmap workBmp = null;
+
         try {
-            InputImage image = InputImage.fromBitmap(bmp, es.cwRot);
+            workBmp = createRotatedBitmapCopy(baseBmp, es.cwRot);
+            InputImage image = InputImage.fromBitmap(workBmp, 0);
             Text res;
             synchronized (ocrLock) {
                 res = Tasks.await(recognizer.process(image), ORIENT_OCR_TIMEOUT_SEC, TimeUnit.SECONDS);
             }
             if (res == null) return es;
 
-            float[] angleBucketWeight = new float[4]; // 0, 90, 180, 270 (sentido horário da linha)
+            float[] dirWeight = new float[4]; // 0=L->R, 1=T->B(+90CW), 2=R->L(180), 3=B->T(+270CW)
+
             for (Text.TextBlock blk : res.getTextBlocks()) {
                 for (Text.Line line : blk.getLines()) {
                     String txt = line.getText();
@@ -334,43 +518,98 @@ public final class PdfOrientationAndLayoutHelper {
 
                     float conf = line.getConfidence();
                     float wConf = conf > 0.05f ? Math.min(1f, conf) : 0.65f;
-                    float ang = line.getAngle(); // [-180, 180], positivo = horário
-                    float absAng = Math.abs(ang);
-
-                    es.totalLetters += letters;
                     float weight = letters * (0.4f + wConf);
 
-                    int snappedCW = snapToRightAngle(ang);
-                    angleBucketWeight[snappedCW / 90] += weight;
+                    int lineDirCW = resolveLineDirectionCW(line, letters);
+                    es.totalLetters += letters;
+                    dirWeight[lineDirCW / 90] += weight;
 
-                    if (absAng <= 28f) {
+                    if (lineDirCW == 0) {
                         es.uprightLetters += letters;
-                        // Bônus leve para palavras completas reais (>= 3 letras)
-                        int wordBonus = letters >= 4 ? 1 : 0;
-                        es.uprightScore += (weight + wordBonus * 0.5f);
+                        int realWords = countLongWords(txt);
+                        es.uprightScore += (weight + (realWords * 1.2f));
+                    } else if (lineDirCW == 90 || lineDirCW == 270) {
+                        es.verticalLetters += letters;
                     }
                 }
             }
 
             if (es.cwRot == 0) {
                 int bestB = 0;
-                float bestW = angleBucketWeight[0];
-                float totalW = angleBucketWeight[0];
+                float bestW = dirWeight[0];
+                float totalW = dirWeight[0];
                 for (int i = 1; i < 4; i++) {
-                    totalW += angleBucketWeight[i];
-                    if (angleBucketWeight[i] > bestW) {
-                        bestW = angleBucketWeight[i];
+                    totalW += dirWeight[i];
+                    if (dirWeight[i] > bestW) {
+                        bestW = dirWeight[i];
                         bestB = i;
                     }
                 }
-                if (bestB != 0 && totalW > 0f && (bestW / totalW) >= 0.62f) {
-                    // Se o texto está girado +90° (bestB=1), precisamos girar +270° para ficar em pé
+                if (bestB != 0 && totalW > 0f && (bestW / totalW) >= 0.55f) {
+                    // lineDirCW = bestB*90 -> giro horário necessário para ficar em pé = 360 - lineDirCW
                     es.hintAddCW = normalizeRotation(360 - (bestB * 90));
                 }
             }
         } catch (Exception ignored) {
+        } finally {
+            if (workBmp != null && workBmp != baseBmp) {
+                workBmp.recycle();
+            }
         }
         return es;
+    }
+
+    /**
+     * Determina a direção real de leitura da linha no bitmap atual (0=L->R, 90=T->B, 180=R->L, 270=B->T)
+     * usando primeiramente `cornerPoints` (invariante a bugs de getAngle) e validando pela proporção da caixa.
+     */
+    private static int resolveLineDirectionCW(Text.Line line, int letters) {
+        Point[] pts = line.getCornerPoints();
+        if (pts != null && pts.length >= 2 && pts[0] != null && pts[1] != null) {
+            float dx = pts[1].x - pts[0].x;
+            float dy = pts[1].y - pts[0].y;
+            float absDx = Math.abs(dx);
+            float absDy = Math.abs(dy);
+            if (Math.hypot(dx, dy) >= 8f) {
+                if (absDx >= absDy * 1.35f) {
+                    return dx >= 0f ? 0 : 180;
+                }
+                if (absDy >= absDx * 1.35f) {
+                    return dy >= 0f ? 90 : 270;
+                }
+            }
+        }
+
+        float ang = line.getAngle();
+        if (!Float.isNaN(ang) && Math.abs(ang) > 30f) {
+            return snapToRightAngle(ang);
+        }
+
+        Rect box = line.getBoundingBox();
+        if (box != null && letters >= 4 && box.height() > box.width() * 1.35f) {
+            return 90;
+        }
+        return 0;
+    }
+
+    private static boolean hasQuickVisualInk(Bitmap bmp) {
+        if (bmp == null) return false;
+        int w = bmp.getWidth();
+        int h = bmp.getHeight();
+        if (w < 40 || h < 40) return false;
+
+        int step = Math.max(10, Math.min(20, Math.min(w, h) / 60));
+        int sampled = 0;
+        int dark = 0;
+        for (int y = Math.round(h * 0.06f); y < Math.round(h * 0.94f); y += step) {
+            for (int x = Math.round(w * 0.06f); x < Math.round(w * 0.94f); x += step) {
+                int px = bmp.getPixel(x, y);
+                int lum = ((Color.red(px) * 299) + (Color.green(px) * 587) + (Color.blue(px) * 114)) / 1000;
+                sampled++;
+                if (lum < 220) dark++;
+            }
+        }
+        return sampled > 0 && ((float) dark / (float) sampled) >= 0.006f;
     }
 
     private static int snapToRightAngle(float deg) {
@@ -383,14 +622,28 @@ public final class PdfOrientationAndLayoutHelper {
     private static int countValidLetters(String s) {
         int c = 0;
         for (int i = 0; i < s.length(); i++) {
-            char ch = s.charAt(i);
-            if (Character.isLetter(ch)) c++;
+            if (Character.isLetter(s.charAt(i))) c++;
         }
         return c;
     }
 
+    private static int countLongWords(String s) {
+        int words = 0;
+        int run = 0;
+        for (int i = 0; i < s.length(); i++) {
+            if (Character.isLetter(s.charAt(i))) {
+                run++;
+            } else {
+                if (run >= 3) words++;
+                run = 0;
+            }
+        }
+        if (run >= 3) words++;
+        return words;
+    }
+
     // =========================================================================
-    // 3. ORDENAÇÃO DE PÁGINAS EM 2 COLUNAS (COLUNA 1 INTEIRA -> COLUNA 2 INTEIRA)
+    // 4. ORDENAÇÃO DE PÁGINAS EM 2 COLUNAS (COLUNA 1 INTEIRA -> COLUNA 2 INTEIRA)
     // =========================================================================
 
     public static List<TextBox> reorderBoxesInReadingOrder(List<TextBox> rawBoxes) {
@@ -415,8 +668,6 @@ public final class PdfOrientationAndLayoutHelper {
             return list;
         }
 
-        // Separa faixas de largura total (títulos/cabeçalhos/rodapés que cruzam o gutter)
-        // das caixas que pertencem à coluna esquerda ou direita
         List<TextBox> fullWidth = new ArrayList<>();
         List<TextBox> colBoxes = new ArrayList<>();
         float margin = 0.015f;
