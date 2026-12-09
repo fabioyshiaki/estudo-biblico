@@ -1084,7 +1084,9 @@ export async function openModuleDropdown({
  * Painel inferior (bottom sheet) dos três pontos da barra superior:
  * - Seção "Texto" aparece em todas as áreas do aplicativo.
  * - Seções específicas de cada área/subárea ficam isoladas em `buildAreaSpecificSectionsHtml`
- *   e `bindAreaSpecificEvents`; nesta etapa, apenas a área "Bíblia" exibe "Informações" e "Configurações".
+ *   e `bindAreaSpecificEvents`:
+ *   • Bíblia: Informações + Configurações
+ *   • Biblioteca: Organizador IA, Backup no celular e Adicionar livro
  */
 export function openOverflowDropdown({ activeWorkspace = '', subArea = '' } = {}) {
   closeShellPopover();
@@ -1117,6 +1119,7 @@ export function openOverflowDropdown({ activeWorkspace = '', subArea = '' } = {}
   let textExpanded = true;
   let infoExpanded = true;
   let configExpanded = true;
+  let libraryExpanded = true;
   let ctxBadgesOpen = false;
   let origBadgesOpen = false;
   let closed = false;
@@ -1331,7 +1334,7 @@ export function openOverflowDropdown({ activeWorkspace = '', subArea = '' } = {}
         ` : ''}
       </section>
 
-      <!-- 3. CONFIGURAÇÕES (exclusivo da Bíblia nesta etapa) -->
+      <!-- 3. CONFIGURAÇÕES (exclusivo da Bíblia) -->
       <section class="ms-ov-group">
         <button type="button" class="ms-ov-group-head" id="ov-toggle-sec-config">
           <span>Configurações</span>
@@ -1352,14 +1355,40 @@ export function openOverflowDropdown({ activeWorkspace = '', subArea = '' } = {}
     `;
   }
 
-  /**
-   * Ponto central de extensão para opções próprias de cada área e subárea.
-   * Áreas futuras: commentary, dictionary, library, exegesis, maps, photos,
-   * timeline, people, visual_studio, sacrifices, gemini_ai, search.
-   */
+  function buildLibrarySectionsHtml() {
+    return `
+      <!-- AÇÕES PRÓPRIAS DA BIBLIOTECA (abaixo de Texto) -->
+      <section class="ms-ov-group">
+        <button type="button" class="ms-ov-group-head" id="ov-toggle-sec-library">
+          <span>Biblioteca</span>
+          <span class="ms-ov-group-chevron">${libraryExpanded ? '▾' : '▸'}</span>
+        </button>
+        ${libraryExpanded ? `
+          <div class="ms-ov-group-body">
+            <button type="button" class="ms-ov-row" style="width:100%;border-left:0;border-right:0;border-top:0;background:transparent;cursor:pointer;text-align:left;" data-ov-lib-act="ai_organizer">
+              <span class="ms-ov-label">Organizador IA</span>
+              <span style="color:var(--accent);display:inline-flex;">${renderUiIcon('geminiAi', { size: 16 })}</span>
+            </button>
+            <button type="button" class="ms-ov-row" style="width:100%;border-left:0;border-right:0;border-top:0;background:transparent;cursor:pointer;text-align:left;" data-ov-lib-act="backup">
+              <span class="ms-ov-label">Backup no celular</span>
+              <span style="color:var(--text-muted);display:inline-flex;">${renderUiIcon('exportDoc', { size: 16 })}</span>
+            </button>
+            <button type="button" class="ms-ov-row" style="width:100%;border-left:0;border-right:0;border-top:0;background:transparent;cursor:pointer;text-align:left;" data-ov-lib-act="add_book">
+              <span class="ms-ov-label">Adicionar livro</span>
+              <span style="color:var(--text-muted);display:inline-flex;">${renderUiIcon('folder', { size: 16 })}</span>
+            </button>
+          </div>
+        ` : ''}
+      </section>
+    `;
+  }
+
   function buildAreaSpecificSectionsHtml(ws, sub, prefs) {
     if (ws === 'bible') {
       return buildBibleSectionsHtml(prefs, sub);
+    }
+    if (ws === 'library') {
+      return buildLibrarySectionsHtml(sub);
     }
     return '';
   }
@@ -1496,9 +1525,28 @@ export function openOverflowDropdown({ activeWorkspace = '', subArea = '' } = {}
     });
   }
 
+  function bindLibraryEvents() {
+    bodyEl.querySelector('#ov-toggle-sec-library')?.addEventListener('click', () => {
+      libraryExpanded = !libraryExpanded;
+      render({ preserveScroll: true });
+    });
+
+    bodyEl.querySelectorAll('[data-ov-lib-act]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const action = btn.getAttribute('data-ov-lib-act') || '';
+        close();
+        if (action && typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('app:library-menu-action', { detail: { action } }));
+        }
+      });
+    });
+  }
+
   function bindAreaSpecificEvents(ws, sub) {
     if (ws === 'bible') {
       bindBibleEvents(sub);
+    } else if (ws === 'library') {
+      bindLibraryEvents(sub);
     }
   }
 
