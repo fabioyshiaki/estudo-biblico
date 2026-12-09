@@ -33,6 +33,7 @@ import { clearCommentarySearchCache } from '../formats/commentary-search.js';
 import { clearMapServiceCache } from '../formats/map-service.js';
 import { clearAnalyticsCache } from '../formats/analytics-service.js';
 import { clearMaculaCache } from '../formats/macula-service.js';
+import { clearSacrificesCache } from '../formats/sacrifices-service.js';
 import { getLibraryStatsSnapshot } from '../formats/library-service.js';
 import {
   ensureBiblePlacesLoaded,
@@ -120,6 +121,11 @@ import {
   openVisualStudioModal,
   closeVisualStudioModal
 } from '../ui/visual-studio-modal.js';
+import {
+  openSacrificesWorkspaceModal,
+  closeSacrificesWorkspaceModal,
+  ensureSacrificesPanelStyles
+} from '../ui/sacrifices-panel-view.js';
 import {
   openExegesisModal,
   closeExegesisModal,
@@ -348,6 +354,7 @@ function closeAllDockedWorkspaces({ keep = '' } = {}) {
   if (keep !== 'timeline') closeEventsTimelineModal();
   if (keep !== 'people') closePeopleTreeModal();
   if (keep !== 'visual_studio') closeVisualStudioModal();
+  if (keep !== 'sacrifices') closeSacrificesWorkspaceModal();
   if (keep !== 'gemini_ai') closeGeminiStudioModal();
   if (keep !== 'search') closeUnifiedSearchModal();
 
@@ -1529,6 +1536,61 @@ function openVisualStudioDialog({
   });
 }
 
+function openSacrificesDialog({
+  book = 0,
+  chapter = 0,
+  verse = 0,
+  initialTab = '',
+  restoreMemory = false
+} = {}) {
+  saveCurrentReaderScroll();
+  closeShellPopover();
+  closeWordActionPopover();
+  closeAllDockedWorkspaces({ keep: 'sacrifices' });
+
+  markActiveWorkspace('sacrifices');
+  syncModeChrome();
+
+  const st = store.getState();
+  const targetBook = Number(book) || st.book || 1;
+  const targetChapter = Number(chapter) || st.chapter || 1;
+  const targetVerse = Number(verse) || st.verse || 1;
+  const hasExplicit = Boolean(
+    initialTab || Number(book) > 0 || Number(chapter) > 0 || Number(verse) > 0
+  );
+  const shouldRestore = restoreMemory || !hasExplicit;
+
+  openSacrificesWorkspaceModal({
+    book: targetBook,
+    chapter: targetChapter,
+    verse: targetVerse,
+    initialTab,
+    docked: true,
+    restoreMemory: shouldRestore,
+    onNavigateBible: (parsed) => {
+      if (!parsed || !parsed.book) return;
+      navigateToBibleReference(parsed, {
+        recordHistory: true,
+        originVerse: st.verse || 0
+      });
+    },
+    onLookupDictionary: (term, opts) => {
+      openTermInDictionary(term, {
+        ...(opts || {}),
+        originVerse: st.verse || 0
+      });
+    },
+    onAskAiWithGrounding: (prompt) => {
+      openGeminiAiDialog({
+        initialPrompt: prompt,
+        autoSend: true,
+        restoreMemory: false
+      });
+    },
+    onOpenDownloadInbox: () => openDownloadInboxDialog()
+  });
+}
+
 function openGeminiAiDialog({
   initialPrompt = '',
   initialMode = '',
@@ -1594,7 +1656,6 @@ function openXrefsDialog({
   });
 }
 
-// CONTINUA NA PARTE 2 (cole o Bloco 18C Parte 2 imediatamente abaixo desta linha)
 function openCommentaryPickerFrom(anchorEl = null) {
   const st = store.getState();
   const targetAnchor = anchorEl || document.getElementById('btn-cmt-picker');
@@ -2296,6 +2357,7 @@ async function syncMaculaDbFromNative(hasPermission) {
 }
 
 function handleInboxSourcesUpdated(res) {
+  clearSacrificesCache();
   if (res && Array.isArray(res.sources) && Array.isArray(res.modules)) {
     suppressSourcesUpdated = true;
     try {
@@ -2315,6 +2377,7 @@ async function handleInboxPeopleUpdated() {
 
 async function handleInboxMaculaUpdated() {
   clearMaculaCache();
+  clearSacrificesCache();
   await syncMaculaDbFromNative(true);
   appLogger.info('ORIGINAL', 'Base do Texto Original atualizada pela organização de EstudoBiblico/Download.');
   if (currentWorkspace === 'bible' && store.getActiveMode() === 'bible') {
@@ -2362,6 +2425,7 @@ function bindShellEvents() {
       onOpenTimeline: () => openEventsDialog({ restoreMemory: true }),
       onOpenPeople: () => openPeopleDialog({ restoreMemory: true }),
       onOpenVisualStudio: () => openVisualStudioDialog({ restoreMemory: true }),
+      onOpenSacrifices: () => openSacrificesDialog({ restoreMemory: true }),
       onOpenGeminiAi: () => openGeminiAiDialog({ restoreMemory: true }),
       onOpenUnifiedSearch: () => openUnifiedSearchDialog({ restoreMemory: true }),
       onOpenSettings: () => openSettingsSafe({
@@ -2384,6 +2448,17 @@ function bindShellEvents() {
       ev.detail.handled = true;
     }
     openDownloadInboxDialog();
+  });
+
+  window.addEventListener('app:open-sacrifices-workspace', (ev) => {
+    const detail = (ev && ev.detail && typeof ev.detail === 'object') ? ev.detail : {};
+    openSacrificesDialog({
+      book: Number(detail.book) || 0,
+      chapter: Number(detail.chapter) || 0,
+      verse: Number(detail.verse) || 0,
+      initialTab: typeof detail.initialTab === 'string' ? detail.initialTab : '',
+      restoreMemory: false
+    });
   });
 
   window.addEventListener('app:open-gemini-with-prompt', (ev) => {
@@ -2540,6 +2615,7 @@ function bindStateEvents() {
     clearMapServiceCache();
     clearAnalyticsCache();
     clearMaculaCache();
+    clearSacrificesCache();
     clearPeopleCache();
     clearEventsCache();
     clearXrefCache();
@@ -2662,6 +2738,7 @@ function bindStateEvents() {
       store.setPermission(next);
       if (next) {
         clearMaculaCache();
+        clearSacrificesCache();
         await Promise.all([
           syncPeopleDbFromNative(true),
           syncMaculaDbFromNative(true)
@@ -2723,6 +2800,8 @@ async function restoreInitialWorkspace() {
     openPeopleDialog({ restoreMemory: true });
   } else if (savedWs === 'visual_studio') {
     openVisualStudioDialog({ restoreMemory: true });
+  } else if (savedWs === 'sacrifices') {
+    openSacrificesDialog({ restoreMemory: true });
   } else if (savedWs === 'gemini_ai') {
     openGeminiAiDialog({ restoreMemory: true });
   } else if (savedWs === 'search') {
@@ -2743,6 +2822,7 @@ async function bootstrap() {
   ensureWordActionStyles();
   ensureExegesisStyles();
   ensureMaculaPanelStyles();
+  ensureSacrificesPanelStyles();
   ensureAllGeoLayersLoaded().catch(() => {});
   ensureAerialPhotosLoaded().catch(() => {});
 
@@ -2769,6 +2849,7 @@ async function bootstrap() {
     openPeople: (opts) => openPeopleDialog(opts || {}),
     openEvents: (opts) => openEventsDialog(opts || {}),
     openVisualStudio: (opts) => openVisualStudioDialog(opts || {}),
+    openSacrifices: (opts) => openSacrificesDialog(opts || {}),
     openXrefs: (opts) => openXrefsDialog(opts || {}),
     openDictionaryTerm: (term, opts) => openTermInDictionary(term, opts || {}),
     openCommentary: (opts) => openCommentaryFromSearch(opts || {}),
