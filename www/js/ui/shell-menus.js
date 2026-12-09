@@ -29,19 +29,6 @@ import { renderUiIcon } from './ui-icons.js';
 const RECENT_STORAGE_KEY = 'estudo_biblico_recent_mods_v1';
 const MAX_RECENT = 14;
 
-const THEME_SWATCHES = Object.freeze({
-  light: { bg: '#ffffff', fg: '#161b22', border: '#cbd5e1' },
-  paper: { bg: '#f5f1e8', fg: '#1f2328', border: '#d6cdbc' },
-  sepia: { bg: '#f7f0e2', fg: '#2d2318', border: '#cbbba0' },
-  parchment: { bg: '#f9f3e6', fg: '#342516', border: '#d8c5a8' },
-  classic: { bg: '#fdfcfa', fg: '#221d1d', border: '#d4cebe' },
-  blue: { bg: '#f4f8fc', fg: '#13253b', border: '#bdd2e8' },
-  green: { bg: '#f3f9f5', fg: '#152b20', border: '#b8d8c5' },
-  midnight: { bg: '#152338', fg: '#e2ecf8', border: '#2e4a73' },
-  dark: { bg: '#1b1f26', fg: '#e4e8ee', border: '#38404d' },
-  oled: { bg: '#000000', fg: '#e6ebf2', border: '#2d333d' }
-});
-
 const CONTEXT_BADGE_OPTIONS = Object.freeze([
   { key: 'people', label: 'Pessoas' },
   { key: 'places', label: 'Locais' },
@@ -1094,8 +1081,9 @@ export async function openModuleDropdown({
 }
 
 /**
- * Painel inferior (bottom sheet) dos três pontos da barra superior — sem embaçado no fundo,
- * com rolagem nativa estável e preservação exata da posição de rolagem ao tocar nas opções.
+ * Painel inferior (bottom sheet) dos três pontos da barra superior — estética editorial discreta,
+ * sem embaçado no fundo, sem cabeçalho pesado, Fonte e Tema em caixas de lista suspensa,
+ * rolagem nativa pelo dedo e preservação exata da posição de rolagem ao tocar nas opções.
  */
 export function openOverflowDropdown({ activeWorkspace = '' } = {}) {
   closeShellPopover();
@@ -1112,10 +1100,8 @@ export function openOverflowDropdown({ activeWorkspace = '' } = {}) {
   sheet.setAttribute('data-bref-skip', '1');
 
   sheet.innerHTML = `
-    <div class="ms-sheet-handle-bar">
-      <span style="font-size:13px;font-weight:800;color:var(--text-main);">Exibição &amp; Aparência</span>
+    <div class="ms-sheet-grip-bar" id="ov-sheet-grip" title="Toque fora para fechar">
       <span class="ms-sheet-pill" aria-hidden="true"></span>
-      <button type="button" class="ms-ov-opt-btn" id="ov-sheet-close" aria-label="Fechar">Fechar</button>
     </div>
     <div class="ms-sheet-body" id="ov-sheet-body"></div>
   `;
@@ -1145,7 +1131,7 @@ export function openOverflowDropdown({ activeWorkspace = '' } = {}) {
   backdrop.addEventListener('click', (ev) => {
     if (ev.target === backdrop) close();
   });
-  sheet.querySelector('#ov-sheet-close')?.addEventListener('click', close);
+  sheet.querySelector('#ov-sheet-grip')?.addEventListener('click', close);
   window.addEventListener('keydown', onKey);
   activePopoverCleanup = close;
 
@@ -1165,6 +1151,7 @@ export function openOverflowDropdown({ activeWorkspace = '' } = {}) {
     const areaMeta = resolveAreaMeta();
     const areaDisplay = store.getAreaModuleDisplay(areaMeta.key);
     const curFont = prefs.fontFamily || 'serif';
+    const curTheme = prefs.theme || 'paper';
     const curAlign = prefs.justifyText ? 'justify' : 'left';
     const curTitleAlign = prefs.titleAlign === 'center' ? 'center' : 'left';
     const curMargin = prefs.readerMargin || 'medium';
@@ -1177,8 +1164,8 @@ export function openOverflowDropdown({ activeWorkspace = '' } = {}) {
       const active = defaultTrue ? prefs[key] !== false : Boolean(prefs[key]);
       return `
         <div class="ms-ov-row">
-          <span>${escapeHtml(label)}</span>
-          <button type="button" class="ms-ov-opt-btn${active ? ' is-active' : ''}" data-ov-toggle="${key}" data-ov-def="${defaultTrue ? '1' : '0'}">
+          <span class="ms-ov-label">${escapeHtml(label)}</span>
+          <button type="button" class="ms-ov-pill ms-ov-pill--soft${active ? ' is-active' : ''}" data-ov-toggle="${key}" data-ov-def="${defaultTrue ? '1' : '0'}">
             ${active ? 'Mostrar' : 'Ocultar'}
           </button>
         </div>
@@ -1190,107 +1177,96 @@ export function openOverflowDropdown({ activeWorkspace = '' } = {}) {
 
     bodyEl.innerHTML = `
       <!-- 1. TEXTO (recolhível) -->
-      <section class="ms-ov-sec-card">
-        <button type="button" class="ms-ov-sec-head" id="ov-toggle-sec-text">
+      <section class="ms-ov-group">
+        <button type="button" class="ms-ov-group-head" id="ov-toggle-sec-text">
           <span>Texto</span>
-          <span>${textExpanded ? '▾' : '▸'}</span>
+          <span class="ms-ov-group-chevron">${textExpanded ? '▾' : '▸'}</span>
         </button>
         ${textExpanded ? `
-          <div class="ms-ov-sec-body">
+          <div class="ms-ov-group-body">
             <div class="ms-ov-row">
-              <span>Tamanho da fonte (${prefs.fontSize}px)</span>
+              <span class="ms-ov-label">Tamanho do texto<span class="ms-ov-label-muted">${prefs.fontSize} px</span></span>
               <div class="ms-ov-seg">
-                <button type="button" class="ms-ov-opt-btn" id="ov-font-dec">A-</button>
-                <button type="button" class="ms-ov-opt-btn" id="ov-font-inc">A+</button>
+                <button type="button" class="ms-ov-pill" id="ov-font-dec">A-</button>
+                <button type="button" class="ms-ov-pill" id="ov-font-inc">A+</button>
               </div>
             </div>
 
-            <div class="ms-ov-row ms-ov-row--col">
-              <span>Fonte</span>
-              <div class="ms-ov-seg">
+            <div class="ms-ov-row">
+              <label class="ms-ov-label" for="ov-font-select">Fonte</label>
+              <select class="ms-ov-select" id="ov-font-select">
                 ${READER_FONTS.map((f) => `
-                  <button type="button" class="ms-ov-opt-btn${curFont === f.id ? ' is-active' : ''}" data-ov-font="${f.id}">
-                    ${escapeHtml(f.label.split('(')[0].trim())}
-                  </button>
+                  <option value="${escapeHtml(f.id)}" ${curFont === f.id ? 'selected' : ''}>${escapeHtml(f.label)}</option>
                 `).join('')}
+              </select>
+            </div>
+
+            <div class="ms-ov-row">
+              <span class="ms-ov-label">Espaçamento</span>
+              <div class="ms-ov-seg">
+                <button type="button" class="ms-ov-pill${curSpacing === 'compact' ? ' is-active' : ''}" data-ov-spacing="compact">Compacto</button>
+                <button type="button" class="ms-ov-pill${curSpacing === 'normal' ? ' is-active' : ''}" data-ov-spacing="normal">Normal</button>
+                <button type="button" class="ms-ov-pill${curSpacing === 'wide' ? ' is-active' : ''}" data-ov-spacing="wide">Amplo</button>
               </div>
             </div>
 
             <div class="ms-ov-row">
-              <span>Alinhamento</span>
+              <span class="ms-ov-label">Alinhamento</span>
               <div class="ms-ov-seg">
-                <button type="button" class="ms-ov-opt-btn${curAlign === 'left' ? ' is-active' : ''}" data-ov-align="left">Esquerda</button>
-                <button type="button" class="ms-ov-opt-btn${curAlign === 'justify' ? ' is-active' : ''}" data-ov-align="justify">Justificado</button>
+                <button type="button" class="ms-ov-pill${curAlign === 'justify' ? ' is-active' : ''}" data-ov-align="justify">Justificado</button>
+                <button type="button" class="ms-ov-pill${curAlign === 'left' ? ' is-active' : ''}" data-ov-align="left">Esquerda</button>
               </div>
             </div>
 
             <div class="ms-ov-row">
-              <span>Título</span>
+              <span class="ms-ov-label">Título</span>
               <div class="ms-ov-seg">
-                <button type="button" class="ms-ov-opt-btn${curTitleAlign === 'left' ? ' is-active' : ''}" data-ov-title-align="left">Esquerda</button>
-                <button type="button" class="ms-ov-opt-btn${curTitleAlign === 'center' ? ' is-active' : ''}" data-ov-title-align="center">Centralizado</button>
+                <button type="button" class="ms-ov-pill${curTitleAlign === 'center' ? ' is-active' : ''}" data-ov-title-align="center">Centralizado</button>
+                <button type="button" class="ms-ov-pill${curTitleAlign === 'left' ? ' is-active' : ''}" data-ov-title-align="left">Esquerda</button>
               </div>
             </div>
 
             <div class="ms-ov-row">
-              <span>Margem</span>
+              <span class="ms-ov-label">Margem</span>
               <div class="ms-ov-seg">
-                <button type="button" class="ms-ov-opt-btn${curMargin === 'narrow' ? ' is-active' : ''}" data-ov-margin="narrow">Estreita</button>
-                <button type="button" class="ms-ov-opt-btn${curMargin === 'medium' ? ' is-active' : ''}" data-ov-margin="medium">Média</button>
-                <button type="button" class="ms-ov-opt-btn${curMargin === 'wide' ? ' is-active' : ''}" data-ov-margin="wide">Larga</button>
-              </div>
-            </div>
-
-            <div class="ms-ov-row">
-              <span>Espaçamento</span>
-              <div class="ms-ov-seg">
-                <button type="button" class="ms-ov-opt-btn${curSpacing === 'compact' ? ' is-active' : ''}" data-ov-spacing="compact">Compacto</button>
-                <button type="button" class="ms-ov-opt-btn${curSpacing === 'normal' ? ' is-active' : ''}" data-ov-spacing="normal">Normal</button>
-                <button type="button" class="ms-ov-opt-btn${curSpacing === 'wide' ? ' is-active' : ''}" data-ov-spacing="wide">Amplo</button>
+                <button type="button" class="ms-ov-pill${curMargin === 'narrow' ? ' is-active' : ''}" data-ov-margin="narrow">Estreita</button>
+                <button type="button" class="ms-ov-pill${curMargin === 'medium' ? ' is-active' : ''}" data-ov-margin="medium">Média</button>
+                <button type="button" class="ms-ov-pill${curMargin === 'wide' ? ' is-active' : ''}" data-ov-margin="wide">Larga</button>
               </div>
             </div>
 
             <div class="ms-ov-row ms-ov-row--col">
               <div style="display:flex;justify-content:space-between;align-items:center;">
-                <span>Espaçamento entre versículos</span>
-                <span id="ov-verse-gap-val" style="font-size:12px;color:var(--text-muted);">${curGap}px</span>
+                <span class="ms-ov-label">Espaçamento entre versículos</span>
+                <span id="ov-verse-gap-val" class="ms-ov-label-muted">${curGap} px</span>
               </div>
               <div class="ms-ov-slider-wrap">
-                <span style="font-size:11px;color:var(--text-muted);">0</span>
+                <span style="font-size:11.5px;color:var(--text-muted);">0</span>
                 <input type="range" id="ov-verse-gap-range" class="ms-ov-slider" min="0" max="28" step="1" value="${curGap}" />
-                <span style="font-size:11px;color:var(--text-muted);">28</span>
+                <span style="font-size:11.5px;color:var(--text-muted);">28</span>
               </div>
             </div>
 
-            <div class="ms-ov-row ms-ov-row--col">
-              <span>Tema</span>
-              <div class="ms-ov-theme-grid">
-                ${READER_THEMES.map((t) => {
-                  const sw = THEME_SWATCHES[t.id] || THEME_SWATCHES.paper;
-                  const isAct = prefs.theme === t.id;
-                  return `
-                    <button
-                      type="button"
-                      class="ms-ov-theme-chip${isAct ? ' is-active' : ''}"
-                      data-ov-theme="${t.id}"
-                      style="background:${sw.bg};color:${sw.fg};border-color:${isAct ? 'var(--accent)' : sw.border};"
-                    >${isAct ? '✓ ' : ''}${escapeHtml(t.label)}</button>
-                  `;
-                }).join('')}
-              </div>
+            <div class="ms-ov-row">
+              <label class="ms-ov-label" for="ov-theme-select">Tema</label>
+              <select class="ms-ov-select" id="ov-theme-select">
+                ${READER_THEMES.map((t) => `
+                  <option value="${escapeHtml(t.id)}" ${curTheme === t.id ? 'selected' : ''}>${escapeHtml(t.label)}</option>
+                `).join('')}
+              </select>
             </div>
           </div>
         ` : ''}
       </section>
 
       <!-- 2. INFORMAÇÕES -->
-      <section class="ms-ov-sec-card">
-        <button type="button" class="ms-ov-sec-head" id="ov-toggle-sec-info">
+      <section class="ms-ov-group">
+        <button type="button" class="ms-ov-group-head" id="ov-toggle-sec-info">
           <span>Informações</span>
-          <span>${infoExpanded ? '▾' : '▸'}</span>
+          <span class="ms-ov-group-chevron">${infoExpanded ? '▾' : '▸'}</span>
         </button>
         ${infoExpanded ? `
-          <div class="ms-ov-sec-body">
+          <div class="ms-ov-group-body">
             ${boolToggleRow('showStrongs', 'Códigos Strong', false)}
             ${boolToggleRow('showMorph', 'Morfologia', false)}
             ${boolToggleRow('showLemma', 'Lema / Raiz', true)}
@@ -1308,21 +1284,22 @@ export function openOverflowDropdown({ activeWorkspace = '' } = {}) {
 
             <!-- Subgrupo: Etiquetas (Pessoas, Locais, Linha do Tempo, Referências, Plantas, Animais, Objetos, Medidas) -->
             <div class="ms-ov-row">
-              <button type="button" class="ms-ov-link-row" style="border:0;padding:0;min-height:30px;" id="ov-open-ctx-badges">
-                <span>Etiquetas (${ctxActiveCount}/${CONTEXT_BADGE_OPTIONS.length}) ${ctxBadgesOpen ? '▾' : '▸'}</span>
+              <button type="button" class="ms-ov-expand-btn" id="ov-open-ctx-badges">
+                <span>Etiquetas</span>
+                <span class="ms-ov-label-muted">(${ctxActiveCount}/${CONTEXT_BADGE_OPTIONS.length}) ${ctxBadgesOpen ? '▾' : '▸'}</span>
               </button>
-              <button type="button" class="ms-ov-opt-btn${prefs.showVerseBadges !== false ? ' is-active' : ''}" data-ov-toggle="showVerseBadges" data-ov-def="1">
+              <button type="button" class="ms-ov-pill ms-ov-pill--soft${prefs.showVerseBadges !== false ? ' is-active' : ''}" data-ov-toggle="showVerseBadges" data-ov-def="1">
                 ${prefs.showVerseBadges !== false ? 'Mostrar' : 'Ocultar'}
               </button>
             </div>
             ${ctxBadgesOpen ? `
-              <div style="padding:4px 0 6px 10px;border-left:2px solid var(--accent);display:flex;flex-direction:column;gap:5px;">
+              <div class="ms-ov-sublist">
                 ${CONTEXT_BADGE_OPTIONS.map((opt) => {
                   const active = ctxFilters[opt.key] !== false;
                   return `
-                    <div class="ms-ov-row" style="min-height:32px;padding:2px 0;">
-                      <span style="font-size:13px;">${escapeHtml(opt.label)}</span>
-                      <button type="button" class="ms-ov-opt-btn${active ? ' is-active' : ''}" data-ov-ctx-badge="${opt.key}">
+                    <div class="ms-ov-row">
+                      <span class="ms-ov-label">${escapeHtml(opt.label)}</span>
+                      <button type="button" class="ms-ov-pill ms-ov-pill--soft${active ? ' is-active' : ''}" data-ov-ctx-badge="${opt.key}">
                         ${active ? 'Mostrar' : 'Ocultar'}
                       </button>
                     </div>
@@ -1333,21 +1310,22 @@ export function openOverflowDropdown({ activeWorkspace = '' } = {}) {
 
             <!-- Subgrupo: Etiquetas Texto Original -->
             <div class="ms-ov-row">
-              <button type="button" class="ms-ov-link-row" style="border:0;padding:0;min-height:30px;" id="ov-open-orig-badges">
-                <span>Etiquetas Texto Original (${origActiveCount}/${ORIGINAL_BADGE_OPTIONS.length}) ${origBadgesOpen ? '▾' : '▸'}</span>
+              <button type="button" class="ms-ov-expand-btn" id="ov-open-orig-badges">
+                <span>Etiquetas Texto Original</span>
+                <span class="ms-ov-label-muted">(${origActiveCount}/${ORIGINAL_BADGE_OPTIONS.length}) ${origBadgesOpen ? '▾' : '▸'}</span>
               </button>
-              <button type="button" class="ms-ov-opt-btn${prefs.showOriginalBadges !== false ? ' is-active' : ''}" data-ov-toggle="showOriginalBadges" data-ov-def="1">
+              <button type="button" class="ms-ov-pill ms-ov-pill--soft${prefs.showOriginalBadges !== false ? ' is-active' : ''}" data-ov-toggle="showOriginalBadges" data-ov-def="1">
                 ${prefs.showOriginalBadges !== false ? 'Mostrar' : 'Ocultar'}
               </button>
             </div>
             ${origBadgesOpen ? `
-              <div style="padding:4px 0 6px 10px;border-left:2px solid var(--accent);display:flex;flex-direction:column;gap:5px;">
+              <div class="ms-ov-sublist">
                 ${ORIGINAL_BADGE_OPTIONS.map((opt) => {
                   const active = origFilters[opt.key] !== false;
                   return `
-                    <div class="ms-ov-row" style="min-height:32px;padding:2px 0;">
-                      <span style="font-size:13px;">${escapeHtml(opt.label)}</span>
-                      <button type="button" class="ms-ov-opt-btn${active ? ' is-active' : ''}" data-ov-orig-badge="${opt.key}">
+                    <div class="ms-ov-row">
+                      <span class="ms-ov-label">${escapeHtml(opt.label)}</span>
+                      <button type="button" class="ms-ov-pill ms-ov-pill--soft${active ? ' is-active' : ''}" data-ov-orig-badge="${opt.key}">
                         ${active ? 'Mostrar' : 'Ocultar'}
                       </button>
                     </div>
@@ -1360,18 +1338,18 @@ export function openOverflowDropdown({ activeWorkspace = '' } = {}) {
       </section>
 
       <!-- 3. CONFIGURAÇÃO (própria da área/subárea ativa) -->
-      <section class="ms-ov-sec-card">
-        <button type="button" class="ms-ov-sec-head" id="ov-toggle-sec-config">
+      <section class="ms-ov-group">
+        <button type="button" class="ms-ov-group-head" id="ov-toggle-sec-config">
           <span>Configuração (${escapeHtml(areaMeta.label)})</span>
-          <span>${configExpanded ? '▾' : '▸'}</span>
+          <span class="ms-ov-group-chevron">${configExpanded ? '▾' : '▸'}</span>
         </button>
         ${configExpanded ? `
-          <div class="ms-ov-sec-body">
+          <div class="ms-ov-group-body">
             <div class="ms-ov-row">
-              <span>Exibição do módulo</span>
+              <span class="ms-ov-label">Exibição do módulo</span>
               <div class="ms-ov-seg">
-                <button type="button" class="ms-ov-opt-btn${areaDisplay === 'abbr' ? ' is-active' : ''}" data-ov-area-display="abbr">Abreviação</button>
-                <button type="button" class="ms-ov-opt-btn${areaDisplay === 'title' ? ' is-active' : ''}" data-ov-area-display="title">Descrição</button>
+                <button type="button" class="ms-ov-pill${areaDisplay === 'abbr' ? ' is-active' : ''}" data-ov-area-display="abbr">Abreviação</button>
+                <button type="button" class="ms-ov-pill${areaDisplay === 'title' ? ' is-active' : ''}" data-ov-area-display="title">Descrição</button>
               </div>
             </div>
           </div>
@@ -1416,11 +1394,16 @@ export function openOverflowDropdown({ activeWorkspace = '' } = {}) {
       render({ preserveScroll: true });
     });
 
-    bodyEl.querySelectorAll('[data-ov-font]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        store.updatePrefs({ fontFamily: btn.getAttribute('data-ov-font') || 'serif' });
-        render({ preserveScroll: true });
-      });
+    bodyEl.querySelector('#ov-font-select')?.addEventListener('change', (ev) => {
+      const nextFont = ev.target && ev.target.value ? ev.target.value : 'serif';
+      store.updatePrefs({ fontFamily: nextFont });
+      render({ preserveScroll: true });
+    });
+
+    bodyEl.querySelector('#ov-theme-select')?.addEventListener('change', (ev) => {
+      const nextTheme = ev.target && ev.target.value ? ev.target.value : 'paper';
+      store.updatePrefs({ theme: nextTheme });
+      render({ preserveScroll: true });
     });
 
     bodyEl.querySelectorAll('[data-ov-align]').forEach((btn) => {
@@ -1455,19 +1438,12 @@ export function openOverflowDropdown({ activeWorkspace = '' } = {}) {
     const gapValEl = bodyEl.querySelector('#ov-verse-gap-val');
     gapRange?.addEventListener('input', () => {
       const val = Math.max(0, Math.min(28, Number(gapRange.value) || 0));
-      if (gapValEl) gapValEl.textContent = `${val}px`;
+      if (gapValEl) gapValEl.textContent = `${val} px`;
       document.documentElement.style.setProperty('--reader-verse-gap', `${val}px`);
     });
     gapRange?.addEventListener('change', () => {
       const val = Math.max(0, Math.min(28, Number(gapRange.value) || 0));
       store.updatePrefs({ verseGap: val });
-    });
-
-    bodyEl.querySelectorAll('[data-ov-theme]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        store.updatePrefs({ theme: btn.getAttribute('data-ov-theme') || 'paper' });
-        render({ preserveScroll: true });
-      });
     });
 
     bodyEl.querySelectorAll('[data-ov-toggle]').forEach((btn) => {
