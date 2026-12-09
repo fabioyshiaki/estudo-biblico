@@ -28,7 +28,7 @@ jobs:
           echo "Clonando: $REPO"
           git clone --depth 1 "$REPO" /tmp/centerblc_n1904
 
-      - name: Compilar centerblc_n1904.db (100% isolado)
+      - name: Compilar centerblc_n1904.db (v2 — Sinopse Aland por perícope)
         run: |
           mkdir -p dist_db
           REPO="${{ github.event.inputs.repo_url || 'https://github.com/CenterBLC/N1904.git' }}"
@@ -37,7 +37,7 @@ jobs:
             --output dist_db/centerblc_n1904.db \
             --repo-url "$REPO"
 
-      - name: Validar integridade SQLite e amostras reais (Mt 1:1, Jo 1:1, Rm 8:1 e Sinopse Aland)
+      - name: Validar integridade SQLite e amostras reais (Mt 1–3, Jo 1:1, Rm 8:1 e Sinopse Aland)
         run: |
           python - << 'EOF'
           import sqlite3, sys
@@ -54,35 +54,48 @@ jobs:
               "pt_gloss": cur.execute("SELECT COUNT(*) FROM n1904_tokens WHERE gloss_pt != ''").fetchone()[0],
           }
 
-          mt1_toks = cur.execute(
-              "SELECT word_pos, surface, lemma, strong, ln, morph, gloss_pt, gloss_en, freq_rank FROM n1904_tokens WHERE book=40 AND chapter=1 AND verse=1 ORDER BY word_pos LIMIT 8"
+          mt_synop_checks = cur.execute(
+              """
+              SELECT chapter, verse, synop_no, synop_chapter, synop_event
+              FROM n1904_verses
+              WHERE book=40 AND (
+                (chapter=1 AND verse IN (1, 2, 18))
+                OR (chapter=2 AND verse IN (1, 13))
+                OR (chapter=3 AND verse IN (1, 13))
+              )
+              ORDER BY chapter, verse
+              """
           ).fetchall()
+
+          synop_sample = cur.execute(
+              """
+              SELECT synop_no, synop_section_no, synop_chapter_nr, synop_event_nr, synop_event, substr(passages_json, 1, 160)
+              FROM n1904_synop_events
+              LIMIT 10
+              """
+          ).fetchall()
+
           jn1_toks = cur.execute(
-              "SELECT word_pos, surface, lemma, strong, ln, morph, gloss_pt, trans_en FROM n1904_tokens WHERE book=43 AND chapter=1 AND verse=1 ORDER BY word_pos LIMIT 10"
+              "SELECT word_pos, surface, lemma, strong, ln, morph, gloss_pt FROM n1904_tokens WHERE book=43 AND chapter=1 AND verse=1 ORDER BY word_pos LIMIT 6"
           ).fetchall()
-          jn1_clauses = cur.execute(
-              "SELECT clause_idx, cltype, rule, text_greek, substr(phrases_json, 1, 140) FROM n1904_clauses WHERE book=43 AND chapter=1 AND verse=1 ORDER BY clause_idx"
-          ).fetchall()
+
           rm8_verse = cur.execute(
               "SELECT text_greek, words_count, clauses_count, phrases_count FROM n1904_verses WHERE book=45 AND chapter=8 AND verse=1"
-          ).fetchone()
-          synop_sample = cur.execute(
-              "SELECT synop_no, synop_chapter, synop_event, substr(passages_json, 1, 140) FROM n1904_synop_events LIMIT 5"
-          ).fetchall()
-          mt1_synop = cur.execute(
-              "SELECT synop_no, synop_chapter, synop_event FROM n1904_verses WHERE book=40 AND chapter=1 AND verse=1"
           ).fetchone()
 
           print("META:", meta)
           print("TOTAIS:", counts)
-          print("Mt 1:1 (tokens):", mt1_toks)
-          print("Mt 1:1 (Sinopse):", mt1_synop)
+          print("CHECK Sinopse Mt 1–3:", mt_synop_checks)
+          print("AMOSTRA Sinopse Aland (10 primeiras perícopes):", synop_sample)
           print("Jo 1:1 (tokens):", jn1_toks)
-          print("Jo 1:1 (orações):", jn1_clauses)
           print("Rm 8:1 (versículo):", rm8_verse)
-          print("AMOSTRA Sinopse Aland:", synop_sample)
 
-          if counts["books"] != 27 or counts["tokens"] < 137000 or counts["clauses"] < 40000:
+          if (
+              counts["books"] != 27
+              or counts["tokens"] < 137000
+              or counts["clauses"] < 40000
+              or counts["synop_events"] < 100
+          ):
               sys.stderr.write(f"ERRO: Contagens abaixo do esperado: {counts}\n")
               sys.exit(1)
           conn.close()
