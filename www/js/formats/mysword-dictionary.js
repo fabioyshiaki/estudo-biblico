@@ -366,7 +366,6 @@ function buildTokenLikePatterns(rawToken, opts) {
 
   const needsEscape = /[\\%_]/.test(token);
 
-  // 1. Código Strong -> testa variações com e sem zeros à esquerda (preservando H/G)
   if (/^[GH]\s*0*\d+[a-z]?$/i.test(token)) {
     const cands = buildLookupCandidates(token, { accentSensitive: opts.accentSensitive });
     return {
@@ -375,7 +374,6 @@ function buildTokenLikePatterns(rawToken, opts) {
     };
   }
 
-  // 2. Diferenciar acentos ATIVO
   if (opts.accentSensitive) {
     if (opts.caseSensitive) {
       return {
@@ -384,7 +382,6 @@ function buildTokenLikePatterns(rawToken, opts) {
       };
     }
 
-    // SQLite LIKE não ignora maiúscula/minúscula em letras não-ASCII (Á vs á): usa '_' nessas letras e filtra exato no JS
     let pat = '';
     let hasSolidAscii = false;
     for (const ch of token) {
@@ -413,7 +410,6 @@ function buildTokenLikePatterns(rawToken, opts) {
     return { patterns: variants, needsEscape };
   }
 
-  // 3. Ignorar acentos em alfabetos não-latinos (grego, hebraico, siríaco)
   const hasNonLatin = /[\u0370-\u03FF\u1F00-\u1FFF\u0590-\u05FF\u0700-\u074F]/.test(token);
   if (hasNonLatin) {
     const cands = buildLookupCandidates(token, { accentSensitive: false });
@@ -423,7 +419,6 @@ function buildTokenLikePatterns(rawToken, opts) {
     };
   }
 
-  // 4. Ignorar acentos em alfabeto latino SEM usar replace() no SQL
   const stripped = token.normalize('NFD').replace(RE_COMBINING_MARKS, '');
   let solidOthers = 0;
   let nonInitC = 0;
@@ -445,7 +440,6 @@ function buildTokenLikePatterns(rawToken, opts) {
     }
   }
 
-  // Caso comum: há consoantes/dígitos estáveis (ex.: "amor" -> "_m_r", "abraao" -> "_br___", "fe" -> "f_", "coracao" -> "c_r____")
   if (solidOthers >= 1) {
     let pat = '';
     for (let i = 0; i < stripped.length; i++) {
@@ -464,7 +458,6 @@ function buildTokenLikePatterns(rawToken, opts) {
     return { patterns: [pat], needsEscape };
   }
 
-  // Sem consoantes estáveis além de 'c' não-inicial (ex.: "acao" -> "_c__", "_ç__", "_Ç__")
   if (nonInitC === 1 && nCount === 0) {
     const parts = [];
     for (const cVar of ['c', 'ç', 'Ç']) {
@@ -481,7 +474,6 @@ function buildTokenLikePatterns(rawToken, opts) {
     return { patterns: parts, needsEscape };
   }
 
-  // Sem consoantes estáveis além de 'n' (ex.: "ano" / "año")
   if (nCount === 1 && nonInitC === 0) {
     const parts = [];
     for (const nVar of ['n', 'ñ', 'Ñ']) {
@@ -498,7 +490,6 @@ function buildTokenLikePatterns(rawToken, opts) {
     return { patterns: parts, needsEscape };
   }
 
-  // Palavras só com vogais (ex.: "eu", "ai", "oi", "aí"): gera base + variantes com 1 acento
   const vowelForms = [];
   const pushForm = (v) => {
     const safe = needsEscape ? escapeLikeStr(v) : v;
@@ -563,7 +554,6 @@ function buildTitlePreFilterSql(schema, rawQuery, opts) {
     return wordFilter || { sql: '1=0', params: [] };
   }
 
-  // Em alt_words os sinônimos vêm separados por vírgula, então usa pré-filtro 'contains' e valida exato no JS
   const altFilter = buildColumnFilterForTokens(schema.qAlt, tokens, opts, 'contains');
   if (!wordFilter) return altFilter || { sql: '1=0', params: [] };
   if (!altFilter) return wordFilter;
@@ -1059,10 +1049,67 @@ export const myswordDictionaryAdapter = {
     const s = await resolveSchema(modulePath);
     const res = await nativeBridge.queryModule(
       modulePath,
-      `SELECT COUNT(*) AS total FROM ${s.qTable}`
+      `SELECT COUNT(*) AS total FROM ${s.qTable} WHERE ${s.qWord} IS NOT NULL AND TRIM(${s.qWord}) <> ''`
     );
     const row = res && Array.isArray(res.rows) ? res.rows[0] : null;
     return Number(getRowField(row, 'total')) || 0;
+  },
+
+  async getEntryRank(modulePath, targetWord) {
+    const s = await resolveSchema(modulePath);
+    const clean = String(targetWord || '').trim();
+    if (!clean) return 0;
+
+    const res = await nativeBridge.queryModule(
+      modulePath,
+      `SELECT COUNT(*) AS pos FROM ${s.qTable} ` +
+        `WHERE ${s.qWord} IS NOT NULL AND TRIM(${s.qWord}) <> '' ` +
+        `AND ${s.qWord} < ? COLLATE NOCASE`,
+      [clean]
+    );
+    const row = res && Array.isArray(res.rows) ? res.rows[0] : null;
+    return Math.max(0, Number(getRowField(row, 'pos')) || 0);
+  },
+
+  async getEntryByExactWord(modulePath, exactWord) {
+    const s = await resolveSchema(modulePath);
+    const rawWord = String(exactWord || '');
+    if (!rawWord.trim()) return null;
+
+    const selectCols = s.qAlt
+      ? `${s.qWord} AS word, ${s.qData} AS data, ${s.qAlt} AS altWords`
+      : `${s.qWord} AS word, ${s.qData} AS data`;
+
+    let res = await nativeBridge.queryModule(
+      modulePath,
+      `SELECT ${selectCols} FROM ${s.qTable} WHERE ${s.qWord} = ? LIMIT 1`,
+      [rawWord]
+    );
+    let row = res && Array.isArray(res.rows) ? res.rows[0] : null;
+
+    if (!row) {
+      res = await nativeBridge.queryModule(
+        modulePath,
+        `SELECT ${selectCols} FROM ${s.qTable} WHERE TRIM(${s.qWord}) = ? COLLATE NOCASE LIMIT 1`,
+        [rawWord.trim()]
+      );
+      row = res && Array.isArray(res.rows) ? res.rows[0] : null;
+    }
+
+    if (!row) return null;
+
+    const word = String(getRowField(row, 'word') || '');
+    const raw = String(getRowField(row, 'data') || '');
+    const parsed = formatMySwordDictionaryData(raw);
+
+    return {
+      word,
+      raw,
+      html: parsed.html,
+      footnotes: parsed.footnotes,
+      hasImages: parsed.hasImages,
+      isRtl: parsed.isRtl
+    };
   },
 
   async getEntryInitials(modulePath) {
@@ -1102,7 +1149,7 @@ export const myswordDictionaryAdapter = {
 
   async getEntryListPage(modulePath, options = {}) {
     const s = await resolveSchema(modulePath);
-    const limit = Math.max(20, Math.min(Math.trunc(Number(options.limit) || 150), 300));
+    const limit = Math.max(1, Math.min(Math.trunc(Number(options.limit) || 100), 300));
     const offset = Math.max(0, Math.trunc(Number(options.offset) || 0));
     const search = normalizeLookupTerm(options.search || '');
     const startsWith = String(options.startsWith || '').trim();
@@ -1144,10 +1191,9 @@ export const myswordDictionaryAdapter = {
       : `ORDER BY ${s.qWord} COLLATE NOCASE ASC`;
 
     if (search) {
-      // Filtra exato no JS para eliminar falsos positivos dos curingas de acento
       const listRes = await nativeBridge.queryModule(
         modulePath,
-        `SELECT ${selectCols} FROM ${s.qTable} ${whereSql} ${orderSql} LIMIT 400`,
+        `SELECT ${selectCols} FROM ${s.qTable} ${whereSql} ${orderSql} LIMIT 1500`,
         whereParams
       );
       const rows = Array.isArray(listRes && listRes.rows) ? listRes.rows : [];
@@ -1190,10 +1236,10 @@ export const myswordDictionaryAdapter = {
     const sliced = hasMore ? rows.slice(0, limit) : rows;
     const items = sliced
       .map((r) => ({
-        word: String(getRowField(r, 'word') || '').trim(),
+        word: String(getRowField(r, 'word') || ''),
         altWords: s.qAlt ? String(getRowField(r, 'altwords') || '').trim() : ''
       }))
-      .filter((it) => Boolean(it.word));
+      .filter((it) => Boolean(it.word.trim()));
 
     let total = null;
     if (includeTotal) {
@@ -1504,3 +1550,5 @@ export const myswordDictionaryAdapter = {
     return results;
   }
 };
+
+// FIM mysword-dictionary.js
