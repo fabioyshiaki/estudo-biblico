@@ -1,10 +1,10 @@
 /**
- * Visualizador Modular de Fontes / Escolas Externas Independentes por Autor (v10 — Grupo A completo + Grupo B completo: BHSA, OpenText, BDB Raízes, Papéis Cognitivos & Nestle 1904 TF)
+ * Visualizador Modular de Fontes / Escolas Externas Independentes por Autor (v11 — Grupo A completo + Grupo B completo + Grupo D: Sistema Sacrificial Bíblico)
  * acoplado ao Painel "Texto Original" (`macula-verse-panel.js`).
  *
  * Regras de isolamento:
  * - Cada projeto é exibido em sua própria guia de Fonte/Autor com autoria e licença explícitas.
- * - NUNCA mistura tokens, notas ou resultados entre Clear-Bible, CenterBLC (LXX/N1904), STEPBible, ETCBC, BibCrit, OpenText, Open Scriptures, C. H. Jensen, etc.
+ * - NUNCA mistura tokens, notas ou resultados entre Clear-Bible, CenterBLC (LXX/N1904), STEPBible, ETCBC, BibCrit, OpenText, Open Scriptures, C. H. Jensen e Sistema Sacrificial Bíblico.
  * - Visualizadores dedicados ativos neste estágio:
  *   1. `centerblc_lxx`                 -> Septuaginta Rahlfs 1935 (CenterBLC — AT Grego + recensões paralelas).
  *   2. `stepbible_data`                -> STEPBible (Tyndale House — TAHOT/TAGNT, TBESH/TBESG Strong+ e TIPNR).
@@ -15,6 +15,7 @@
  *   7. `openscriptures_hebrew_lexicon` -> Open Scriptures (BDB Raízes AT — Léxico BDB, árvore de raízes, Strong e tradução PT-BR sob demanda).
  *   8. `chjensen_semantic_roles`       -> C. H. Jensen (Papéis Cognitivos AT — Hierarquia de Papéis, Aktionsart, Loc/Dir, Particípios e Colostruções).
  *   9. `centerblc_n1904`               -> CenterBLC / ETCBC (Nestle 1904 TF — Interlinear com glosas PT-BR nativas BOL, Orações/Sintagmas e Sinopse de Kurt Aland).
+ *  10. `biblical_sacrifices`           -> Sistema Sacrificial Bíblico (Prescrições, Relatos, 5 Períodos, Calculadora, Mishná aberta e Zooarqueologia/AOP).
  * - O projeto restante do Bloco 30 (`nuberea_unified_grammar`) exibe um cartão de metadados validados até a ativação
  *   de seu visualizador dedicado.
  */
@@ -57,6 +58,10 @@ import {
   ensureCenterBlcN1904PanelStyles,
   createCenterBlcN1904PanelController
 } from './centerblc-n1904-panel-view.js';
+import {
+  ensureSacrificesPanelStyles,
+  createSacrificesPanelController
+} from './sacrifices-panel-view.js';
 
 function escapeHtml(str) {
   return String(str || '')
@@ -92,6 +97,7 @@ export function ensureExternalDbsPanelStyles() {
   ensureHebrewLexiconPanelStyles();
   ensureChJensenPanelStyles();
   ensureCenterBlcN1904PanelStyles();
+  ensureSacrificesPanelStyles();
   if (document.getElementById('macula-external-dbs-styles')) return;
 
   const st = document.createElement('style');
@@ -247,7 +253,7 @@ export function buildSourceSwitcherBarHtml({
 }
 
 /**
- * Cria um controlador de estado isolado para qualquer banco linguístico externo exibido
+ * Cria um controlador de estado isolado para qualquer banco externo exibido
  * dentro do painel Texto Original.
  */
 export function createExternalDbPanelController({
@@ -408,6 +414,23 @@ export function createExternalDbPanelController({
     onClosePanel
   });
 
+  const sacrificesCtrl = createSacrificesPanelController({
+    book,
+    chapter,
+    verse,
+    onRender,
+    onScopeChange: ({ viewBook, viewChapter, viewVerse }) => {
+      if (state.projectId === 'biblical_sacrifices') {
+        state.viewBook = viewBook;
+        state.viewChapter = viewChapter;
+        state.viewVerse = viewVerse;
+      }
+    },
+    onLookupDictionary,
+    onNavigateVerse,
+    onClosePanel
+  });
+
   let loadSeq = 0;
 
   async function loadSource(dbInfo, {
@@ -557,6 +580,22 @@ export function createExternalDbPanelController({
       return;
     }
 
+    // Delegação isolada para o controlador dedicado do Sistema Sacrificial Bíblico
+    if (dbInfo.projectId === 'biblical_sacrifices') {
+      state.loading = false;
+      state.error = '';
+      state.bundle = null;
+      await sacrificesCtrl.load({
+        dbInfo,
+        targetBook: state.viewBook,
+        targetChapter: state.viewChapter,
+        targetVerse: state.viewVerse,
+        initialSubTab: subTab,
+        preserveSelection
+      });
+      return;
+    }
+
     const prevIdx = state.selectedTokenIdx;
     if (recension !== undefined && recension !== null) {
       state.recension = String(recension);
@@ -642,6 +681,10 @@ export function createExternalDbPanelController({
       await n1904Ctrl.reload({ preserveSelection });
       return;
     }
+    if (state.projectId === 'biblical_sacrifices') {
+      await sacrificesCtrl.reload({ preserveSelection });
+      return;
+    }
     await loadSource(state.dbInfo, {
       recension: state.recension,
       targetBook: state.viewBook,
@@ -689,6 +732,9 @@ export function createExternalDbPanelController({
     if (state.projectId === 'centerblc_n1904') {
       return n1904Ctrl.buildAiGrounding();
     }
+    if (state.projectId === 'biblical_sacrifices') {
+      return sacrificesCtrl.buildAiGrounding();
+    }
     if (state.projectId === 'centerblc_lxx') {
       return buildCenterBlcLxxAiGroundingText(
         state.viewBook,
@@ -724,6 +770,9 @@ export function createExternalDbPanelController({
     }
     if (state.projectId === 'centerblc_n1904') {
       return n1904Ctrl.getHeaderSubtitle();
+    }
+    if (state.projectId === 'biblical_sacrifices') {
+      return sacrificesCtrl.getHeaderSubtitle();
     }
     const db = state.dbInfo;
     if (!db) return 'Base linguística externa independente';
@@ -761,6 +810,9 @@ export function createExternalDbPanelController({
     }
     if (state.projectId === 'centerblc_n1904') {
       return n1904Ctrl.getActiveRefLabel();
+    }
+    if (state.projectId === 'biblical_sacrifices') {
+      return sacrificesCtrl.getActiveRefLabel();
     }
     if (state.viewBook >= 1 && state.viewBook <= 66) {
       return formatReference(state.viewBook, state.viewChapter, state.viewVerse);
@@ -1031,6 +1083,9 @@ export function createExternalDbPanelController({
     if (state.projectId === 'centerblc_n1904') {
       return n1904Ctrl.renderBodyHtml();
     }
+    if (state.projectId === 'biblical_sacrifices') {
+      return sacrificesCtrl.renderBodyHtml();
+    }
     if (state.loading) {
       return `<div class="mac-card" style="text-align:center;padding:24px;">Consultando ${escapeHtml((state.dbInfo && state.dbInfo.displayName) || 'base externa')} off-line...</div>`;
     }
@@ -1079,6 +1134,10 @@ export function createExternalDbPanelController({
     }
     if (state.projectId === 'centerblc_n1904') {
       n1904Ctrl.bindEvents(rootEl);
+      return;
+    }
+    if (state.projectId === 'biblical_sacrifices') {
+      sacrificesCtrl.bindEvents(rootEl);
       return;
     }
 
@@ -1216,6 +1275,9 @@ export function createExternalDbPanelController({
       }
       if (state.projectId === 'centerblc_n1904') {
         return n1904Ctrl.hasDataForAi();
+      }
+      if (state.projectId === 'biblical_sacrifices') {
+        return sacrificesCtrl.hasDataForAi();
       }
       return Boolean(
         state.projectId === 'centerblc_lxx' &&
