@@ -14,7 +14,7 @@
  * - `centerblc_lxx` (CenterBLC — Septuaginta Rahlfs 1935, AT em Grego + recensões paralelas
  *   + resumo leve por capítulo `getCenterBlcLxxChapterSummary` para etiqueta unificada).
  * - `stepbible_data` acoplado em `stepbible-service.js`.
- * - Os demais projetos dos Grupos A, B e C serão acoplados incrementalmente nos Blocos 22–30.
+ * - Os demais projetos dos Grupos A, B e C estão acoplados em seus respectivos serviços dedicados.
  */
 
 import { nativeBridge } from '../bridge/native-bridge.js';
@@ -38,7 +38,7 @@ const MAX_LXX_VERSE_CACHE = 160;
 const MAX_LXX_CHAPTER_CACHE = 40;
 
 /**
- * Catálogo oficial dos 11 projetos independentes (Grupos A, B e C), em ordem de prioridade.
+ * Catálogo oficial dos 10 projetos independentes (Grupos A, B e C), em ordem de prioridade.
  * Cada entrada identifica unicamente um banco isolado por `project_id`.
  */
 export const EXTERNAL_DB_CATALOG = Object.freeze([
@@ -167,20 +167,6 @@ export const EXTERNAL_DB_CATALOG = Object.freeze([
     isRtl: false,
     accentColor: '#2563eb',
     descriptionPt: 'NT Grego Nestle 1904 em Text-Fabric com perícopes e funções gramaticais estendidas.'
-  },
-  {
-    projectId: 'nuberea_lxx',
-    group: 'C',
-    shortLabel: 'LXX Tabular',
-    authorShort: 'NuBerea',
-    authorFull: 'NuBerea (Hugging Face)',
-    expectedFolder: 'EstudoBiblico/Bancos/NuBerea',
-    expectedFile: 'nuberea_lxx.db',
-    testaments: ['OT'],
-    language: 'grc',
-    isRtl: false,
-    accentColor: '#4f46e5',
-    descriptionPt: 'Dataset tabular palavra por palavra da Septuaginta.'
   },
   {
     projectId: 'nuberea_unified_grammar',
