@@ -1,5 +1,6 @@
 /**
- * Menu de ações por versículo (botão ⋮ ao final de cada versículo na área da Bíblia).
+ * Menu de ações por versículo (botão ⋮ discreto ao final de cada versículo na área da Bíblia).
+ * Visual editorial leve (sem botão × — tocar fora fecha imediatamente, sem escurecer o texto).
  * Contém exatamente as 8 opções solicitadas:
  * 1. Copiar
  * 2. Copiar intervalo (versículos antes e/ou depois)
@@ -108,22 +109,25 @@ function getModuleDisplayLabels(mod, area = 'bible') {
 
 export function ensureVerseActionsMenuStyles() {
   if (typeof document === 'undefined') return;
-  if (document.getElementById('verse-actions-menu-styles')) return;
+  let st = document.getElementById('verse-actions-menu-styles');
+  if (!st) {
+    st = document.createElement('style');
+    st.id = 'verse-actions-menu-styles';
+    document.head.appendChild(st);
+  }
 
-  const st = document.createElement('style');
-  st.id = 'verse-actions-menu-styles';
   st.textContent = `
     .vam-backdrop {
       position: fixed;
       inset: 0;
       z-index: 1560;
-      background: rgba(12, 16, 22, 0.18);
+      background: transparent;
     }
     .vam-panel {
       position: fixed;
       z-index: 1565;
-      width: min(320px, calc(100vw - 20px));
-      max-height: min(76dvh, 520px);
+      width: min(296px, calc(100vw - 24px));
+      max-height: min(76dvh, 480px);
       display: flex;
       flex-direction: column;
       overflow: hidden;
@@ -131,89 +135,84 @@ export function ensureVerseActionsMenuStyles() {
       border: 1px solid var(--border);
       background: var(--bg-elevated, var(--bg-surface));
       color: var(--text-main);
-      box-shadow: 0 16px 40px rgba(12, 16, 22, 0.28);
+      box-shadow: 0 12px 32px rgba(15, 18, 24, 0.14), 0 2px 8px rgba(15, 18, 24, 0.06);
       font-family: var(--font-ui);
+      -webkit-font-smoothing: antialiased;
     }
     .vam-head {
       display: flex;
       align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      padding: 11px 14px;
+      padding: 12px 18px 9px;
       border-bottom: 1px solid var(--border);
-      background: var(--bg-surface);
+      background: transparent;
       flex-shrink: 0;
     }
     .vam-ref-title {
-      font-size: 15px;
-      font-weight: 800;
-      color: var(--accent);
+      font-size: 13.5px;
+      font-weight: 600;
+      letter-spacing: -0.005em;
+      color: var(--text-muted);
       line-height: 1.25;
-    }
-    .vam-close {
-      width: 30px;
-      height: 30px;
-      border-radius: 8px;
-      border: 1px solid var(--border);
-      background: var(--bg-app);
-      color: var(--text-main);
-      font-size: 18px;
-      line-height: 1;
-      cursor: pointer;
     }
     .vam-list {
       overflow-y: auto;
-      padding: 6px 0;
+      padding: 5px 0 7px;
       -webkit-overflow-scrolling: touch;
     }
     .vam-item {
       width: 100%;
-      min-height: 44px;
-      padding: 9px 15px;
+      min-height: 39px;
+      padding: 8px 18px;
       border: 0;
       background: transparent;
       color: var(--text-main);
-      font-family: inherit;
-      font-size: 14.4px;
-      font-weight: 600;
+      font-family: var(--font-ui);
+      font-size: 14.2px;
+      font-weight: 400;
+      letter-spacing: -0.005em;
+      line-height: 1.35;
       text-align: left;
       cursor: pointer;
       display: flex;
       flex-direction: column;
       justify-content: center;
       gap: 2px;
+      -webkit-tap-highlight-color: transparent;
+      transition: background 0.12s ease;
     }
     .vam-item:active {
-      background: var(--accent-soft);
-      color: var(--accent);
+      background: var(--ms-dropdown-hover, var(--accent-soft));
     }
     .vam-item-sub {
       font-size: 11.6px;
-      font-weight: 500;
+      font-weight: 400;
       color: var(--text-muted);
     }
     .vam-open-note-bar {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 6px;
-      padding: 7px 14px;
+      gap: 8px;
+      padding: 8px 16px;
       border-top: 1px solid var(--border);
       background: var(--bg-app);
       font-size: 11.6px;
       color: var(--text-muted);
     }
     .vam-mini-btn {
-      padding: 3px 8px;
-      border-radius: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
       border: 1px solid var(--border);
-      background: var(--bg-surface);
+      background: transparent;
       color: var(--text-main);
       font-family: inherit;
-      font-size: 11.4px;
-      font-weight: 700;
+      font-size: 11.6px;
+      font-weight: 500;
       cursor: pointer;
       white-space: nowrap;
+    }
+    .vam-mini-btn:active {
+      background: var(--bg-subtle);
     }
     /* Estilos dos submodais (Intervalo, Comparar, Estudos, Notas, Editar Texto) */
     .vam-form-stack {
@@ -239,7 +238,7 @@ export function ensureVerseActionsMenuStyles() {
       min-height: 130px;
       padding: 10px 12px;
       border-radius: 10px;
-      border: 1.5px solid var(--border);
+      border: 1px solid var(--border);
       background: var(--bg-app);
       color: var(--text-main);
       font-family: var(--reader-font-family, var(--font-serif));
@@ -258,13 +257,13 @@ export function ensureVerseActionsMenuStyles() {
       width: 100%;
       min-height: 38px;
       padding: 6px 10px;
-      border-radius: 8px;
+      border-radius: 10px;
       border: 1px solid var(--border);
       background: var(--bg-app);
       color: var(--text-main);
       font-family: var(--font-ui);
       font-size: 14px;
-      font-weight: 600;
+      font-weight: 500;
       box-sizing: border-box;
     }
     .vam-row-inline {
@@ -294,7 +293,6 @@ export function ensureVerseActionsMenuStyles() {
       user-select: text;
     }
   `;
-  document.head.appendChild(st);
 }
 
 export function closeVerseActionsMenu() {
@@ -353,7 +351,7 @@ function openCopyRangeModal({
       <div class="vam-form-stack">
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
           <div>
-            <div style="font-size:12px;font-weight:700;color:var(--text-muted);margin-bottom:4px;">Versículo inicial</div>
+            <div style="font-size:12px;font-weight:600;color:var(--text-muted);margin-bottom:4px;">Versículo inicial</div>
             <div class="vam-row-inline" style="flex-wrap:nowrap;">
               <button type="button" class="secondary-btn" id="vam-from-dec" style="min-height:38px;padding:0 12px;" ${fromV <= minV ? 'disabled' : ''}>−</button>
               <select class="vam-select" id="vam-from-sel">
@@ -364,7 +362,7 @@ function openCopyRangeModal({
           </div>
 
           <div>
-            <div style="font-size:12px;font-weight:700;color:var(--text-muted);margin-bottom:4px;">Versículo final</div>
+            <div style="font-size:12px;font-weight:600;color:var(--text-muted);margin-bottom:4px;">Versículo final</div>
             <div class="vam-row-inline" style="flex-wrap:nowrap;">
               <button type="button" class="secondary-btn" id="vam-to-dec" style="min-height:38px;padding:0 12px;" ${toV <= minV ? 'disabled' : ''}>−</button>
               <select class="vam-select" id="vam-to-sel">
@@ -383,11 +381,11 @@ function openCopyRangeModal({
         </div>
 
         <div class="vam-row-inline">
-          <label style="display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;cursor:pointer;">
+          <label style="display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:500;cursor:pointer;">
             <input type="checkbox" id="vam-chk-nums" ${includeNumbers ? 'checked' : ''} />
             Incluir números
           </label>
-          <label style="display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;cursor:pointer;">
+          <label style="display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:500;cursor:pointer;">
             <input type="checkbox" id="vam-chk-bible" ${includeBible ? 'checked' : ''} />
             Incluir versão
           </label>
@@ -538,7 +536,6 @@ function openCompareVersionsModal({ book, chapter, verse }) {
     return;
   }
 
-  // Coloca a Bíblia ativa no topo, seguida pelas demais (favoritas já vêm primeiro em store.getBibles())
   const ordered = activeBible
     ? [activeBible, ...allBibles.filter((m) => m.path !== activeBible.path)]
     : allBibles.slice();
@@ -553,7 +550,7 @@ function openCompareVersionsModal({ book, chapter, verse }) {
     <div class="vam-form-stack">
       <div class="vam-row-inline">
         <input type="search" id="vam-cmp-search" class="vam-input" style="flex:1 1 180px;" placeholder="Filtrar versão..." autocomplete="off" />
-        <label style="display:inline-flex;align-items:center;gap:5px;font-size:12.5px;font-weight:700;cursor:pointer;">
+        <label style="display:inline-flex;align-items:center;gap:5px;font-size:12.5px;font-weight:500;cursor:pointer;">
           <input type="checkbox" id="vam-cmp-favs" />
           Favoritas ★
         </label>
@@ -613,7 +610,7 @@ function openCompareVersionsModal({ book, chapter, verse }) {
             </div>
             <div class="vam-row-inline">
               <button type="button" class="vam-mini-btn" data-cmp-copy="${idx}">Copiar</button>
-              ${!isAct ? `<button type="button" class="vam-mini-btn" data-cmp-use="${escapeHtml(it.mod.path)}">Usar</button>` : '<span style="font-size:11px;font-weight:700;color:var(--accent);">Ativa</span>'}
+              ${!isAct ? `<button type="button" class="vam-mini-btn" data-cmp-use="${escapeHtml(it.mod.path)}">Usar</button>` : '<span style="font-size:11px;font-weight:600;color:var(--accent);">Ativa</span>'}
             </div>
           </div>
           <div class="vam-cmp-text">${escapeHtml(it.text)}</div>
@@ -664,7 +661,6 @@ function openCompareVersionsModal({ book, chapter, verse }) {
     }
   });
 
-  // Carrega em lotes concorrentes de 5 Bíblias para manter fluidez no tablet
   (async () => {
     const concurrency = 5;
     let cursor = 0;
@@ -743,7 +739,7 @@ function openAddToStudyModal({ book, chapter, verse, refLabel, bibleLabel, verse
         ` : (studies.length ? `
           <div class="vam-form-stack">
             <div>
-              <div style="font-size:12px;font-weight:700;color:var(--text-muted);margin-bottom:4px;">Selecione o estudo</div>
+              <div style="font-size:12px;font-weight:600;color:var(--text-muted);margin-bottom:4px;">Selecione o estudo</div>
               <select class="vam-select" id="vam-std-select">
                 ${studies.map((s) => {
                   const totalItems = (s.sections || []).reduce((acc, sc) => acc + ((sc.items && sc.items.length) || 0), 0);
@@ -753,7 +749,7 @@ function openAddToStudyModal({ book, chapter, verse, refLabel, bibleLabel, verse
             </div>
 
             <div>
-              <div style="font-size:12px;font-weight:700;color:var(--text-muted);margin-bottom:4px;">Onde enviar dentro do estudo</div>
+              <div style="font-size:12px;font-weight:600;color:var(--text-muted);margin-bottom:4px;">Onde enviar dentro do estudo</div>
               <div class="vam-row-inline">
                 <select class="vam-select" id="vam-sec-select" style="flex:1 1 180px;">
                   ${sections.map((sc) => `<option value="${escapeHtml(sc.id)}" ${sc.id === selectedSectionId ? 'selected' : ''}>${escapeHtml(sc.title)} (${(sc.items || []).length})</option>`).join('')}
@@ -770,7 +766,7 @@ function openAddToStudyModal({ book, chapter, verse, refLabel, bibleLabel, verse
             </div>
 
             <div>
-              <div style="font-size:12px;font-weight:700;color:var(--text-muted);margin-bottom:4px;">Anotação opcional para este trecho</div>
+              <div style="font-size:12px;font-weight:600;color:var(--text-muted);margin-bottom:4px;">Anotação opcional para este trecho</div>
               <textarea id="vam-std-comment" class="vam-textarea" style="min-height:76px;" placeholder="Escreva um comentário opcional...">${escapeHtml(commentDraft)}</textarea>
             </div>
 
@@ -905,7 +901,7 @@ async function handleAddToNoteAction({
           <strong>${escapeHtml(refLabel)}${bibleLabel ? ` (${escapeHtml(bibleLabel)})` : ''}</strong>\n${escapeHtml(verseText)}
         </div>
 
-        <label style="display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:700;cursor:pointer;">
+        <label style="display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:500;cursor:pointer;">
           <input type="checkbox" id="vam-note-keep-open" ${keepOpen ? 'checked' : ''} />
           Manter nota aberta para receber os próximos versículos automaticamente
         </label>
@@ -1025,7 +1021,7 @@ export function openUserNoteQuickEditor(note, { onSaved = () => {} } = {}) {
     <div class="vam-form-stack">
       <input type="text" id="vam-qnote-title" class="vam-input" value="${escapeHtml(titleVal)}" placeholder="Título da nota" />
       <textarea id="vam-qnote-body" class="vam-textarea" style="min-height:190px;" placeholder="Texto da nota...">${escapeHtml(bodyVal)}</textarea>
-      <label style="display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:700;cursor:pointer;">
+      <label style="display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:500;cursor:pointer;">
         <input type="checkbox" id="vam-qnote-open" ${isOpen ? 'checked' : ''} />
         Manter esta nota aberta para receber versículos diretamente
       </label>
@@ -1263,7 +1259,7 @@ async function openCommentariesForVerseModal({
 }
 
 // ============================================================================
-// MENU PRINCIPAL ⋮ DO VERSÍCULO
+// MENU PRINCIPAL ⋮ DO VERSÍCULO (DISCRETO, SEM × — TOCAR FORA FECHA)
 // ============================================================================
 
 export async function openVerseActionsMenu({
@@ -1299,15 +1295,15 @@ export async function openVerseActionsMenu({
 
   const vw = window.innerWidth || 360;
   const vh = window.innerHeight || 640;
-  const panelW = Math.min(320, vw - 20);
-  const estH = 445;
+  const panelW = Math.min(296, vw - 24);
+  const estH = openNote ? 420 : 380;
 
   let left = Math.round((vw - panelW) / 2);
   let top = Math.max(58, Math.round((vh - estH) / 2));
 
   if (anchorEl && typeof anchorEl.getBoundingClientRect === 'function') {
     const rect = anchorEl.getBoundingClientRect();
-    left = Math.max(10, Math.min(vw - panelW - 10, Math.round(rect.right - panelW)));
+    left = Math.max(12, Math.min(vw - panelW - 12, Math.round(rect.right - panelW)));
     const below = Math.round(rect.bottom + 6);
     if (below + estH <= vh - 12) {
       top = Math.max(56, below);
@@ -1322,7 +1318,6 @@ export async function openVerseActionsMenu({
   panel.innerHTML = `
     <div class="vam-head">
       <span class="vam-ref-title">${escapeHtml(refLabel)}</span>
-      <button type="button" class="vam-close" id="vam-btn-close" aria-label="Fechar">&times;</button>
     </div>
     <div class="vam-list">
       <button type="button" class="vam-item" data-vam-act="copy">
@@ -1378,8 +1373,6 @@ export async function openVerseActionsMenu({
   backdrop.addEventListener('click', close);
   window.addEventListener('keydown', onKey);
   activeMenuCleanup = close;
-
-  panel.querySelector('#vam-btn-close')?.addEventListener('click', close);
 
   panel.querySelector('#vam-pick-other-note')?.addEventListener('click', () => {
     close();
