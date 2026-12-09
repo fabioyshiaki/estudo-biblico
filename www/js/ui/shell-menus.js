@@ -1095,7 +1095,7 @@ export async function openModuleDropdown({
 
 /**
  * Painel inferior (bottom sheet) dos três pontos da barra superior — sem embaçado no fundo,
- * deixando a parte superior do texto visível enquanto ajusta Texto, Informações e Configuração da área.
+ * com rolagem nativa estável e preservação exata da posição de rolagem ao tocar nas opções.
  */
 export function openOverflowDropdown({ activeWorkspace = '' } = {}) {
   closeShellPopover();
@@ -1111,16 +1111,29 @@ export function openOverflowDropdown({ activeWorkspace = '' } = {}) {
   sheet.setAttribute('aria-label', 'Opções de leitura e exibição');
   sheet.setAttribute('data-bref-skip', '1');
 
+  sheet.innerHTML = `
+    <div class="ms-sheet-handle-bar">
+      <span style="font-size:13px;font-weight:800;color:var(--text-main);">Exibição &amp; Aparência</span>
+      <span class="ms-sheet-pill" aria-hidden="true"></span>
+      <button type="button" class="ms-ov-opt-btn" id="ov-sheet-close" aria-label="Fechar">Fechar</button>
+    </div>
+    <div class="ms-sheet-body" id="ov-sheet-body"></div>
+  `;
+
   backdrop.appendChild(sheet);
   document.body.appendChild(backdrop);
 
+  const bodyEl = sheet.querySelector('#ov-sheet-body');
   let textExpanded = true;
   let infoExpanded = true;
   let configExpanded = true;
   let ctxBadgesOpen = false;
   let origBadgesOpen = false;
+  let closed = false;
 
   const close = () => {
+    if (closed) return;
+    closed = true;
     backdrop.remove();
     window.removeEventListener('keydown', onKey);
     activePopoverCleanup = null;
@@ -1132,6 +1145,7 @@ export function openOverflowDropdown({ activeWorkspace = '' } = {}) {
   backdrop.addEventListener('click', (ev) => {
     if (ev.target === backdrop) close();
   });
+  sheet.querySelector('#ov-sheet-close')?.addEventListener('click', close);
   window.addEventListener('keydown', onKey);
   activePopoverCleanup = close;
 
@@ -1142,7 +1156,11 @@ export function openOverflowDropdown({ activeWorkspace = '' } = {}) {
     return { key: 'bible', label: 'Bíblia' };
   }
 
-  function render() {
+  function render({ preserveScroll = true } = {}) {
+    if (closed || !bodyEl) return;
+
+    const targetScroll = preserveScroll ? Math.max(0, bodyEl.scrollTop) : 0;
+
     const prefs = store.getPrefs();
     const areaMeta = resolveAreaMeta();
     const areaDisplay = store.getAreaModuleDisplay(areaMeta.key);
@@ -1170,277 +1188,271 @@ export function openOverflowDropdown({ activeWorkspace = '' } = {}) {
     const ctxActiveCount = CONTEXT_BADGE_OPTIONS.filter((o) => ctxFilters[o.key] !== false).length;
     const origActiveCount = ORIGINAL_BADGE_OPTIONS.filter((o) => origFilters[o.key] !== false).length;
 
-    sheet.innerHTML = `
-      <div class="ms-sheet-handle-bar">
-        <span style="font-size:13px;font-weight:800;color:var(--text-main);">Exibição &amp; Aparência</span>
-        <span class="ms-sheet-pill" aria-hidden="true"></span>
-        <button type="button" class="ms-ov-opt-btn" id="ov-sheet-close" aria-label="Fechar">Fechar</button>
-      </div>
-
-      <div class="ms-sheet-body">
-        <!-- 1. TEXTO (recolhível) -->
-        <section class="ms-ov-sec-card">
-          <button type="button" class="ms-ov-sec-head" id="ov-toggle-sec-text">
-            <span>Texto</span>
-            <span>${textExpanded ? '▾' : '▸'}</span>
-          </button>
-          ${textExpanded ? `
-            <div class="ms-ov-sec-body">
-              <div class="ms-ov-row">
-                <span>Tamanho da fonte (${prefs.fontSize}px)</span>
-                <div class="ms-ov-seg">
-                  <button type="button" class="ms-ov-opt-btn" id="ov-font-dec">A-</button>
-                  <button type="button" class="ms-ov-opt-btn" id="ov-font-inc">A+</button>
-                </div>
-              </div>
-
-              <div class="ms-ov-row ms-ov-row--col">
-                <span>Fonte</span>
-                <div class="ms-ov-seg">
-                  ${READER_FONTS.map((f) => `
-                    <button type="button" class="ms-ov-opt-btn${curFont === f.id ? ' is-active' : ''}" data-ov-font="${f.id}">
-                      ${escapeHtml(f.label.split('(')[0].trim())}
-                    </button>
-                  `).join('')}
-                </div>
-              </div>
-
-              <div class="ms-ov-row">
-                <span>Alinhamento</span>
-                <div class="ms-ov-seg">
-                  <button type="button" class="ms-ov-opt-btn${curAlign === 'left' ? ' is-active' : ''}" data-ov-align="left">Esquerda</button>
-                  <button type="button" class="ms-ov-opt-btn${curAlign === 'justify' ? ' is-active' : ''}" data-ov-align="justify">Justificado</button>
-                </div>
-              </div>
-
-              <div class="ms-ov-row">
-                <span>Título</span>
-                <div class="ms-ov-seg">
-                  <button type="button" class="ms-ov-opt-btn${curTitleAlign === 'left' ? ' is-active' : ''}" data-ov-title-align="left">Esquerda</button>
-                  <button type="button" class="ms-ov-opt-btn${curTitleAlign === 'center' ? ' is-active' : ''}" data-ov-title-align="center">Centralizado</button>
-                </div>
-              </div>
-
-              <div class="ms-ov-row">
-                <span>Margem</span>
-                <div class="ms-ov-seg">
-                  <button type="button" class="ms-ov-opt-btn${curMargin === 'narrow' ? ' is-active' : ''}" data-ov-margin="narrow">Estreita</button>
-                  <button type="button" class="ms-ov-opt-btn${curMargin === 'medium' ? ' is-active' : ''}" data-ov-margin="medium">Média</button>
-                  <button type="button" class="ms-ov-opt-btn${curMargin === 'wide' ? ' is-active' : ''}" data-ov-margin="wide">Larga</button>
-                </div>
-              </div>
-
-              <div class="ms-ov-row">
-                <span>Espaçamento</span>
-                <div class="ms-ov-seg">
-                  <button type="button" class="ms-ov-opt-btn${curSpacing === 'compact' ? ' is-active' : ''}" data-ov-spacing="compact">Compacto</button>
-                  <button type="button" class="ms-ov-opt-btn${curSpacing === 'normal' ? ' is-active' : ''}" data-ov-spacing="normal">Normal</button>
-                  <button type="button" class="ms-ov-opt-btn${curSpacing === 'wide' ? ' is-active' : ''}" data-ov-spacing="wide">Amplo</button>
-                </div>
-              </div>
-
-              <div class="ms-ov-row ms-ov-row--col">
-                <div style="display:flex;justify-content:space-between;align-items:center;">
-                  <span>Espaçamento entre versículos</span>
-                  <span id="ov-verse-gap-val" style="font-size:12px;color:var(--text-muted);">${curGap}px</span>
-                </div>
-                <div class="ms-ov-slider-wrap">
-                  <span style="font-size:11px;color:var(--text-muted);">0</span>
-                  <input type="range" id="ov-verse-gap-range" class="ms-ov-slider" min="0" max="28" step="1" value="${curGap}" />
-                  <span style="font-size:11px;color:var(--text-muted);">28</span>
-                </div>
-              </div>
-
-              <div class="ms-ov-row ms-ov-row--col">
-                <span>Tema</span>
-                <div class="ms-ov-theme-grid">
-                  ${READER_THEMES.map((t) => {
-                    const sw = THEME_SWATCHES[t.id] || THEME_SWATCHES.paper;
-                    const isAct = prefs.theme === t.id;
-                    return `
-                      <button
-                        type="button"
-                        class="ms-ov-theme-chip${isAct ? ' is-active' : ''}"
-                        data-ov-theme="${t.id}"
-                        style="background:${sw.bg};color:${sw.fg};border-color:${isAct ? 'var(--accent)' : sw.border};"
-                      >${isAct ? '✓ ' : ''}${escapeHtml(t.label)}</button>
-                    `;
-                  }).join('')}
-                </div>
+    bodyEl.innerHTML = `
+      <!-- 1. TEXTO (recolhível) -->
+      <section class="ms-ov-sec-card">
+        <button type="button" class="ms-ov-sec-head" id="ov-toggle-sec-text">
+          <span>Texto</span>
+          <span>${textExpanded ? '▾' : '▸'}</span>
+        </button>
+        ${textExpanded ? `
+          <div class="ms-ov-sec-body">
+            <div class="ms-ov-row">
+              <span>Tamanho da fonte (${prefs.fontSize}px)</span>
+              <div class="ms-ov-seg">
+                <button type="button" class="ms-ov-opt-btn" id="ov-font-dec">A-</button>
+                <button type="button" class="ms-ov-opt-btn" id="ov-font-inc">A+</button>
               </div>
             </div>
-          ` : ''}
-        </section>
 
-        <!-- 2. INFORMAÇÕES -->
-        <section class="ms-ov-sec-card">
-          <button type="button" class="ms-ov-sec-head" id="ov-toggle-sec-info">
-            <span>Informações</span>
-            <span>${infoExpanded ? '▾' : '▸'}</span>
-          </button>
-          ${infoExpanded ? `
-            <div class="ms-ov-sec-body">
-              ${boolToggleRow('showStrongs', 'Códigos Strong', false)}
-              ${boolToggleRow('showMorph', 'Morfologia', false)}
-              ${boolToggleRow('showLemma', 'Lema / Raiz', true)}
-              ${boolToggleRow('showTranslit', 'Transliteração / Fonética', true)}
-              ${boolToggleRow('showGloss', 'Tradução / Glosa', true)}
-              ${boolToggleRow('showLexLn', 'Código Louw-Nida (LN)', true)}
-              ${boolToggleRow('showLexBdb', 'Código BDB', true)}
-              ${boolToggleRow('showLexTwot', 'Código TWOT', true)}
-              ${boolToggleRow('showLexGk', 'Código GK / HGK', true)}
-              ${boolToggleRow('showLexFreq', 'Frequência no original', true)}
-              ${boolToggleRow('showJesusWords', 'Palavras de Jesus', true)}
-              ${boolToggleRow('showSpeakers', 'Falantes', false)}
-              ${boolToggleRow('showFootnotes', 'Notas do módulo', true)}
-              ${boolToggleRow('showUserNotes', 'Notas', true)}
-
-              <!-- Subgrupo: Etiquetas (Pessoas, Locais, Linha do Tempo, Referências, Plantas, Animais, Objetos, Medidas) -->
-              <div class="ms-ov-row">
-                <button type="button" class="ms-ov-link-row" style="border:0;padding:0;min-height:30px;" id="ov-open-ctx-badges">
-                  <span>Etiquetas (${ctxActiveCount}/${CONTEXT_BADGE_OPTIONS.length}) ${ctxBadgesOpen ? '▾' : '▸'}</span>
-                </button>
-                <button type="button" class="ms-ov-opt-btn${prefs.showVerseBadges !== false ? ' is-active' : ''}" data-ov-toggle="showVerseBadges" data-ov-def="1">
-                  ${prefs.showVerseBadges !== false ? 'Mostrar' : 'Ocultar'}
-                </button>
-              </div>
-              ${ctxBadgesOpen ? `
-                <div style="padding:4px 0 6px 10px;border-left:2px solid var(--accent);display:flex;flex-direction:column;gap:5px;">
-                  ${CONTEXT_BADGE_OPTIONS.map((opt) => {
-                    const active = ctxFilters[opt.key] !== false;
-                    return `
-                      <div class="ms-ov-row" style="min-height:32px;padding:2px 0;">
-                        <span style="font-size:13px;">${escapeHtml(opt.label)}</span>
-                        <button type="button" class="ms-ov-opt-btn${active ? ' is-active' : ''}" data-ov-ctx-badge="${opt.key}">
-                          ${active ? 'Mostrar' : 'Ocultar'}
-                        </button>
-                      </div>
-                    `;
-                  }).join('')}
-                </div>
-              ` : ''}
-
-              <!-- Subgrupo: Etiquetas Texto Original -->
-              <div class="ms-ov-row">
-                <button type="button" class="ms-ov-link-row" style="border:0;padding:0;min-height:30px;" id="ov-open-orig-badges">
-                  <span>Etiquetas Texto Original (${origActiveCount}/${ORIGINAL_BADGE_OPTIONS.length}) ${origBadgesOpen ? '▾' : '▸'}</span>
-                </button>
-                <button type="button" class="ms-ov-opt-btn${prefs.showOriginalBadges !== false ? ' is-active' : ''}" data-ov-toggle="showOriginalBadges" data-ov-def="1">
-                  ${prefs.showOriginalBadges !== false ? 'Mostrar' : 'Ocultar'}
-                </button>
-              </div>
-              ${origBadgesOpen ? `
-                <div style="padding:4px 0 6px 10px;border-left:2px solid var(--accent);display:flex;flex-direction:column;gap:5px;">
-                  ${ORIGINAL_BADGE_OPTIONS.map((opt) => {
-                    const active = origFilters[opt.key] !== false;
-                    return `
-                      <div class="ms-ov-row" style="min-height:32px;padding:2px 0;">
-                        <span style="font-size:13px;">${escapeHtml(opt.label)}</span>
-                        <button type="button" class="ms-ov-opt-btn${active ? ' is-active' : ''}" data-ov-orig-badge="${opt.key}">
-                          ${active ? 'Mostrar' : 'Ocultar'}
-                        </button>
-                      </div>
-                    `;
-                  }).join('')}
-                </div>
-              ` : ''}
-            </div>
-          ` : ''}
-        </section>
-
-        <!-- 3. CONFIGURAÇÃO (própria da área/subárea ativa) -->
-        <section class="ms-ov-sec-card">
-          <button type="button" class="ms-ov-sec-head" id="ov-toggle-sec-config">
-            <span>Configuração (${escapeHtml(areaMeta.label)})</span>
-            <span>${configExpanded ? '▾' : '▸'}</span>
-          </button>
-          ${configExpanded ? `
-            <div class="ms-ov-sec-body">
-              <div class="ms-ov-row">
-                <span>Exibição do módulo</span>
-                <div class="ms-ov-seg">
-                  <button type="button" class="ms-ov-opt-btn${areaDisplay === 'abbr' ? ' is-active' : ''}" data-ov-area-display="abbr">Abreviação</button>
-                  <button type="button" class="ms-ov-opt-btn${areaDisplay === 'title' ? ' is-active' : ''}" data-ov-area-display="title">Descrição</button>
-                </div>
+            <div class="ms-ov-row ms-ov-row--col">
+              <span>Fonte</span>
+              <div class="ms-ov-seg">
+                ${READER_FONTS.map((f) => `
+                  <button type="button" class="ms-ov-opt-btn${curFont === f.id ? ' is-active' : ''}" data-ov-font="${f.id}">
+                    ${escapeHtml(f.label.split('(')[0].trim())}
+                  </button>
+                `).join('')}
               </div>
             </div>
-          ` : ''}
-        </section>
-      </div>
+
+            <div class="ms-ov-row">
+              <span>Alinhamento</span>
+              <div class="ms-ov-seg">
+                <button type="button" class="ms-ov-opt-btn${curAlign === 'left' ? ' is-active' : ''}" data-ov-align="left">Esquerda</button>
+                <button type="button" class="ms-ov-opt-btn${curAlign === 'justify' ? ' is-active' : ''}" data-ov-align="justify">Justificado</button>
+              </div>
+            </div>
+
+            <div class="ms-ov-row">
+              <span>Título</span>
+              <div class="ms-ov-seg">
+                <button type="button" class="ms-ov-opt-btn${curTitleAlign === 'left' ? ' is-active' : ''}" data-ov-title-align="left">Esquerda</button>
+                <button type="button" class="ms-ov-opt-btn${curTitleAlign === 'center' ? ' is-active' : ''}" data-ov-title-align="center">Centralizado</button>
+              </div>
+            </div>
+
+            <div class="ms-ov-row">
+              <span>Margem</span>
+              <div class="ms-ov-seg">
+                <button type="button" class="ms-ov-opt-btn${curMargin === 'narrow' ? ' is-active' : ''}" data-ov-margin="narrow">Estreita</button>
+                <button type="button" class="ms-ov-opt-btn${curMargin === 'medium' ? ' is-active' : ''}" data-ov-margin="medium">Média</button>
+                <button type="button" class="ms-ov-opt-btn${curMargin === 'wide' ? ' is-active' : ''}" data-ov-margin="wide">Larga</button>
+              </div>
+            </div>
+
+            <div class="ms-ov-row">
+              <span>Espaçamento</span>
+              <div class="ms-ov-seg">
+                <button type="button" class="ms-ov-opt-btn${curSpacing === 'compact' ? ' is-active' : ''}" data-ov-spacing="compact">Compacto</button>
+                <button type="button" class="ms-ov-opt-btn${curSpacing === 'normal' ? ' is-active' : ''}" data-ov-spacing="normal">Normal</button>
+                <button type="button" class="ms-ov-opt-btn${curSpacing === 'wide' ? ' is-active' : ''}" data-ov-spacing="wide">Amplo</button>
+              </div>
+            </div>
+
+            <div class="ms-ov-row ms-ov-row--col">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <span>Espaçamento entre versículos</span>
+                <span id="ov-verse-gap-val" style="font-size:12px;color:var(--text-muted);">${curGap}px</span>
+              </div>
+              <div class="ms-ov-slider-wrap">
+                <span style="font-size:11px;color:var(--text-muted);">0</span>
+                <input type="range" id="ov-verse-gap-range" class="ms-ov-slider" min="0" max="28" step="1" value="${curGap}" />
+                <span style="font-size:11px;color:var(--text-muted);">28</span>
+              </div>
+            </div>
+
+            <div class="ms-ov-row ms-ov-row--col">
+              <span>Tema</span>
+              <div class="ms-ov-theme-grid">
+                ${READER_THEMES.map((t) => {
+                  const sw = THEME_SWATCHES[t.id] || THEME_SWATCHES.paper;
+                  const isAct = prefs.theme === t.id;
+                  return `
+                    <button
+                      type="button"
+                      class="ms-ov-theme-chip${isAct ? ' is-active' : ''}"
+                      data-ov-theme="${t.id}"
+                      style="background:${sw.bg};color:${sw.fg};border-color:${isAct ? 'var(--accent)' : sw.border};"
+                    >${isAct ? '✓ ' : ''}${escapeHtml(t.label)}</button>
+                  `;
+                }).join('')}
+              </div>
+            </div>
+          </div>
+        ` : ''}
+      </section>
+
+      <!-- 2. INFORMAÇÕES -->
+      <section class="ms-ov-sec-card">
+        <button type="button" class="ms-ov-sec-head" id="ov-toggle-sec-info">
+          <span>Informações</span>
+          <span>${infoExpanded ? '▾' : '▸'}</span>
+        </button>
+        ${infoExpanded ? `
+          <div class="ms-ov-sec-body">
+            ${boolToggleRow('showStrongs', 'Códigos Strong', false)}
+            ${boolToggleRow('showMorph', 'Morfologia', false)}
+            ${boolToggleRow('showLemma', 'Lema / Raiz', true)}
+            ${boolToggleRow('showTranslit', 'Transliteração / Fonética', true)}
+            ${boolToggleRow('showGloss', 'Tradução / Glosa', true)}
+            ${boolToggleRow('showLexLn', 'Código Louw-Nida (LN)', true)}
+            ${boolToggleRow('showLexBdb', 'Código BDB', true)}
+            ${boolToggleRow('showLexTwot', 'Código TWOT', true)}
+            ${boolToggleRow('showLexGk', 'Código GK / HGK', true)}
+            ${boolToggleRow('showLexFreq', 'Frequência no original', true)}
+            ${boolToggleRow('showJesusWords', 'Palavras de Jesus', true)}
+            ${boolToggleRow('showSpeakers', 'Falantes', false)}
+            ${boolToggleRow('showFootnotes', 'Notas do módulo', true)}
+            ${boolToggleRow('showUserNotes', 'Notas', true)}
+
+            <!-- Subgrupo: Etiquetas (Pessoas, Locais, Linha do Tempo, Referências, Plantas, Animais, Objetos, Medidas) -->
+            <div class="ms-ov-row">
+              <button type="button" class="ms-ov-link-row" style="border:0;padding:0;min-height:30px;" id="ov-open-ctx-badges">
+                <span>Etiquetas (${ctxActiveCount}/${CONTEXT_BADGE_OPTIONS.length}) ${ctxBadgesOpen ? '▾' : '▸'}</span>
+              </button>
+              <button type="button" class="ms-ov-opt-btn${prefs.showVerseBadges !== false ? ' is-active' : ''}" data-ov-toggle="showVerseBadges" data-ov-def="1">
+                ${prefs.showVerseBadges !== false ? 'Mostrar' : 'Ocultar'}
+              </button>
+            </div>
+            ${ctxBadgesOpen ? `
+              <div style="padding:4px 0 6px 10px;border-left:2px solid var(--accent);display:flex;flex-direction:column;gap:5px;">
+                ${CONTEXT_BADGE_OPTIONS.map((opt) => {
+                  const active = ctxFilters[opt.key] !== false;
+                  return `
+                    <div class="ms-ov-row" style="min-height:32px;padding:2px 0;">
+                      <span style="font-size:13px;">${escapeHtml(opt.label)}</span>
+                      <button type="button" class="ms-ov-opt-btn${active ? ' is-active' : ''}" data-ov-ctx-badge="${opt.key}">
+                        ${active ? 'Mostrar' : 'Ocultar'}
+                      </button>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            ` : ''}
+
+            <!-- Subgrupo: Etiquetas Texto Original -->
+            <div class="ms-ov-row">
+              <button type="button" class="ms-ov-link-row" style="border:0;padding:0;min-height:30px;" id="ov-open-orig-badges">
+                <span>Etiquetas Texto Original (${origActiveCount}/${ORIGINAL_BADGE_OPTIONS.length}) ${origBadgesOpen ? '▾' : '▸'}</span>
+              </button>
+              <button type="button" class="ms-ov-opt-btn${prefs.showOriginalBadges !== false ? ' is-active' : ''}" data-ov-toggle="showOriginalBadges" data-ov-def="1">
+                ${prefs.showOriginalBadges !== false ? 'Mostrar' : 'Ocultar'}
+              </button>
+            </div>
+            ${origBadgesOpen ? `
+              <div style="padding:4px 0 6px 10px;border-left:2px solid var(--accent);display:flex;flex-direction:column;gap:5px;">
+                ${ORIGINAL_BADGE_OPTIONS.map((opt) => {
+                  const active = origFilters[opt.key] !== false;
+                  return `
+                    <div class="ms-ov-row" style="min-height:32px;padding:2px 0;">
+                      <span style="font-size:13px;">${escapeHtml(opt.label)}</span>
+                      <button type="button" class="ms-ov-opt-btn${active ? ' is-active' : ''}" data-ov-orig-badge="${opt.key}">
+                        ${active ? 'Mostrar' : 'Ocultar'}
+                      </button>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            ` : ''}
+          </div>
+        ` : ''}
+      </section>
+
+      <!-- 3. CONFIGURAÇÃO (própria da área/subárea ativa) -->
+      <section class="ms-ov-sec-card">
+        <button type="button" class="ms-ov-sec-head" id="ov-toggle-sec-config">
+          <span>Configuração (${escapeHtml(areaMeta.label)})</span>
+          <span>${configExpanded ? '▾' : '▸'}</span>
+        </button>
+        ${configExpanded ? `
+          <div class="ms-ov-sec-body">
+            <div class="ms-ov-row">
+              <span>Exibição do módulo</span>
+              <div class="ms-ov-seg">
+                <button type="button" class="ms-ov-opt-btn${areaDisplay === 'abbr' ? ' is-active' : ''}" data-ov-area-display="abbr">Abreviação</button>
+                <button type="button" class="ms-ov-opt-btn${areaDisplay === 'title' ? ' is-active' : ''}" data-ov-area-display="title">Descrição</button>
+              </div>
+            </div>
+          </div>
+        ` : ''}
+      </section>
     `;
 
     bindSheetEvents(areaMeta.key);
+
+    if (preserveScroll) {
+      bodyEl.scrollTop = targetScroll;
+      window.requestAnimationFrame(() => {
+        if (closed || !bodyEl) return;
+        const maxScroll = Math.max(0, bodyEl.scrollHeight - bodyEl.clientHeight);
+        bodyEl.scrollTop = Math.min(targetScroll, maxScroll);
+      });
+    } else {
+      bodyEl.scrollTop = 0;
+    }
   }
 
   function bindSheetEvents(areaKey) {
-    const prevScroll = sheet.querySelector('.ms-sheet-body')?.scrollTop || 0;
-    const rerenderKeepScroll = () => {
-      render();
-      const bodyEl = sheet.querySelector('.ms-sheet-body');
-      if (bodyEl) bodyEl.scrollTop = prevScroll;
-    };
-
-    sheet.querySelector('#ov-sheet-close')?.addEventListener('click', close);
-
-    sheet.querySelector('#ov-toggle-sec-text')?.addEventListener('click', () => {
+    bodyEl.querySelector('#ov-toggle-sec-text')?.addEventListener('click', () => {
       textExpanded = !textExpanded;
-      rerenderKeepScroll();
+      render({ preserveScroll: true });
     });
-    sheet.querySelector('#ov-toggle-sec-info')?.addEventListener('click', () => {
+    bodyEl.querySelector('#ov-toggle-sec-info')?.addEventListener('click', () => {
       infoExpanded = !infoExpanded;
-      rerenderKeepScroll();
+      render({ preserveScroll: true });
     });
-    sheet.querySelector('#ov-toggle-sec-config')?.addEventListener('click', () => {
+    bodyEl.querySelector('#ov-toggle-sec-config')?.addEventListener('click', () => {
       configExpanded = !configExpanded;
-      rerenderKeepScroll();
+      render({ preserveScroll: true });
     });
 
-    sheet.querySelector('#ov-font-dec')?.addEventListener('click', () => {
+    bodyEl.querySelector('#ov-font-dec')?.addEventListener('click', () => {
       store.updatePrefs({ fontSize: Math.max(13, store.getPrefs().fontSize - 1) });
-      rerenderKeepScroll();
+      render({ preserveScroll: true });
     });
-    sheet.querySelector('#ov-font-inc')?.addEventListener('click', () => {
+    bodyEl.querySelector('#ov-font-inc')?.addEventListener('click', () => {
       store.updatePrefs({ fontSize: Math.min(34, store.getPrefs().fontSize + 1) });
-      rerenderKeepScroll();
+      render({ preserveScroll: true });
     });
 
-    sheet.querySelectorAll('[data-ov-font]').forEach((btn) => {
+    bodyEl.querySelectorAll('[data-ov-font]').forEach((btn) => {
       btn.addEventListener('click', () => {
         store.updatePrefs({ fontFamily: btn.getAttribute('data-ov-font') || 'serif' });
-        rerenderKeepScroll();
+        render({ preserveScroll: true });
       });
     });
 
-    sheet.querySelectorAll('[data-ov-align]').forEach((btn) => {
+    bodyEl.querySelectorAll('[data-ov-align]').forEach((btn) => {
       btn.addEventListener('click', () => {
         store.updatePrefs({ justifyText: btn.getAttribute('data-ov-align') === 'justify' });
-        rerenderKeepScroll();
+        render({ preserveScroll: true });
       });
     });
 
-    sheet.querySelectorAll('[data-ov-title-align]').forEach((btn) => {
+    bodyEl.querySelectorAll('[data-ov-title-align]').forEach((btn) => {
       btn.addEventListener('click', () => {
         store.updatePrefs({ titleAlign: btn.getAttribute('data-ov-title-align') === 'center' ? 'center' : 'left' });
-        rerenderKeepScroll();
+        render({ preserveScroll: true });
       });
     });
 
-    sheet.querySelectorAll('[data-ov-margin]').forEach((btn) => {
+    bodyEl.querySelectorAll('[data-ov-margin]').forEach((btn) => {
       btn.addEventListener('click', () => {
         store.updatePrefs({ readerMargin: btn.getAttribute('data-ov-margin') || 'medium' });
-        rerenderKeepScroll();
+        render({ preserveScroll: true });
       });
     });
 
-    sheet.querySelectorAll('[data-ov-spacing]').forEach((btn) => {
+    bodyEl.querySelectorAll('[data-ov-spacing]').forEach((btn) => {
       btn.addEventListener('click', () => {
         store.updatePrefs({ lineSpacing: btn.getAttribute('data-ov-spacing') || 'normal' });
-        rerenderKeepScroll();
+        render({ preserveScroll: true });
       });
     });
 
-    const gapRange = sheet.querySelector('#ov-verse-gap-range');
-    const gapValEl = sheet.querySelector('#ov-verse-gap-val');
+    const gapRange = bodyEl.querySelector('#ov-verse-gap-range');
+    const gapValEl = bodyEl.querySelector('#ov-verse-gap-val');
     gapRange?.addEventListener('input', () => {
       const val = Math.max(0, Math.min(28, Number(gapRange.value) || 0));
       if (gapValEl) gapValEl.textContent = `${val}px`;
@@ -1451,35 +1463,35 @@ export function openOverflowDropdown({ activeWorkspace = '' } = {}) {
       store.updatePrefs({ verseGap: val });
     });
 
-    sheet.querySelectorAll('[data-ov-theme]').forEach((btn) => {
+    bodyEl.querySelectorAll('[data-ov-theme]').forEach((btn) => {
       btn.addEventListener('click', () => {
         store.updatePrefs({ theme: btn.getAttribute('data-ov-theme') || 'paper' });
-        rerenderKeepScroll();
+        render({ preserveScroll: true });
       });
     });
 
-    sheet.querySelectorAll('[data-ov-toggle]').forEach((btn) => {
+    bodyEl.querySelectorAll('[data-ov-toggle]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const key = btn.getAttribute('data-ov-toggle');
         const defTrue = btn.getAttribute('data-ov-def') === '1';
         const cur = store.getPrefs();
         const curVal = defTrue ? cur[key] !== false : Boolean(cur[key]);
         store.updatePrefs({ [key]: !curVal });
-        rerenderKeepScroll();
+        render({ preserveScroll: true });
       });
     });
 
-    sheet.querySelector('#ov-open-ctx-badges')?.addEventListener('click', () => {
+    bodyEl.querySelector('#ov-open-ctx-badges')?.addEventListener('click', () => {
       ctxBadgesOpen = !ctxBadgesOpen;
-      rerenderKeepScroll();
+      render({ preserveScroll: true });
     });
 
-    sheet.querySelector('#ov-open-orig-badges')?.addEventListener('click', () => {
+    bodyEl.querySelector('#ov-open-orig-badges')?.addEventListener('click', () => {
       origBadgesOpen = !origBadgesOpen;
-      rerenderKeepScroll();
+      render({ preserveScroll: true });
     });
 
-    sheet.querySelectorAll('[data-ov-ctx-badge]').forEach((btn) => {
+    bodyEl.querySelectorAll('[data-ov-ctx-badge]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const bKey = btn.getAttribute('data-ov-ctx-badge');
         const cur = store.getPrefs();
@@ -1487,11 +1499,11 @@ export function openOverflowDropdown({ activeWorkspace = '' } = {}) {
         store.updatePrefs({
           verseBadgeFilters: { [bKey]: !curVal }
         });
-        rerenderKeepScroll();
+        render({ preserveScroll: true });
       });
     });
 
-    sheet.querySelectorAll('[data-ov-orig-badge]').forEach((btn) => {
+    bodyEl.querySelectorAll('[data-ov-orig-badge]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const oKey = btn.getAttribute('data-ov-orig-badge');
         const cur = store.getPrefs();
@@ -1499,20 +1511,20 @@ export function openOverflowDropdown({ activeWorkspace = '' } = {}) {
         store.updatePrefs({
           originalBadgeFilters: { [oKey]: !curVal }
         });
-        rerenderKeepScroll();
+        render({ preserveScroll: true });
       });
     });
 
-    sheet.querySelectorAll('[data-ov-area-display]').forEach((btn) => {
+    bodyEl.querySelectorAll('[data-ov-area-display]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const val = btn.getAttribute('data-ov-area-display') === 'title' ? 'title' : 'abbr';
         store.setAreaModuleDisplay(areaKey, val);
-        rerenderKeepScroll();
+        render({ preserveScroll: true });
       });
     });
   }
 
-  render();
+  render({ preserveScroll: false });
 }
 
 // FIM shell-menus.js
