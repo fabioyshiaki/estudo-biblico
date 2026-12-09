@@ -31,6 +31,8 @@ import { openModalShell, closeModal } from './nav-modal.js';
 import { appLogger } from '../core/logger.js';
 
 const LOADING_DEBOUNCE_MS = 160;
+const TERMS_PAGE_SIZE = 80;
+const TERMS_PRE_CONTEXT = 25;
 
 let callbacks = {
   onOpenSources: () => {},
@@ -134,6 +136,127 @@ function emitMetaChange() {
     searchOptions: { ...currentSearchOptions },
     currentEntry
   });
+}
+
+function ensureDictTermsModalStyles() {
+  if (typeof document === 'undefined') return;
+  if (document.getElementById('dct-terms-modal-styles')) return;
+
+  const st = document.createElement('style');
+  st.id = 'dct-terms-modal-styles';
+  st.textContent = `
+    .dct-terms-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .dct-terms-input-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex: 0 0 auto;
+    }
+    .dct-terms-input {
+      width: 100%;
+      height: 38px !important;
+      min-height: 38px !important;
+      max-height: 38px !important;
+      padding: 0 12px !important;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: var(--bg-app);
+      color: var(--text-main);
+      font-family: var(--font-ui);
+      font-size: 14px;
+      font-weight: 500;
+      line-height: 1.2;
+      outline: none;
+      box-sizing: border-box;
+      flex: 1 1 auto;
+    }
+    .dct-terms-input:focus {
+      border-color: var(--accent);
+      background: var(--bg-surface);
+    }
+    .dct-terms-meta {
+      font-family: var(--font-ui);
+      font-size: 12px;
+      color: var(--text-muted);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex: 0 0 auto;
+    }
+    .dct-terms-list {
+      position: relative;
+      height: min(58dvh, 480px);
+      overflow-y: auto;
+      overflow-x: hidden;
+      overscroll-behavior: contain;
+      -webkit-overflow-scrolling: touch;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--bg-surface);
+      display: flex;
+      flex-direction: column;
+    }
+    .dct-terms-item {
+      width: 100%;
+      min-height: 41px;
+      padding: 8px 13px;
+      border: 0;
+      border-bottom: 1px solid var(--border);
+      background: transparent;
+      color: var(--text-main);
+      font-family: var(--font-ui);
+      font-size: 14.2px;
+      font-weight: 450;
+      line-height: 1.3;
+      text-align: left;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-shrink: 0;
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .dct-terms-item:last-child {
+      border-bottom: 0;
+    }
+    .dct-terms-item:active {
+      background: var(--accent-soft);
+    }
+    .dct-terms-item.is-active {
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-weight: 700;
+    }
+    .dct-terms-item-text {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      flex: 1 1 auto;
+      min-width: 0;
+    }
+    .dct-terms-item-badge {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--accent);
+      flex-shrink: 0;
+    }
+    .dct-terms-status {
+      padding: 12px 14px;
+      text-align: center;
+      font-family: var(--font-ui);
+      font-size: 12.5px;
+      color: var(--text-muted);
+      flex-shrink: 0;
+    }
+  `;
+  document.head.appendChild(st);
 }
 
 function openImageLightbox(src, altText) {
@@ -273,6 +396,25 @@ function mapInternalRow(row, modulePath, fallbackWord = '') {
   };
 }
 
+async function queryInternalExactEntry(modulePath, exactWord) {
+  const raw = String(exactWord || '');
+  if (!raw.trim()) return null;
+
+  let rows = extractRows(await nativeBridge.queryModule(
+    modulePath,
+    'SELECT word, data FROM dictionary WHERE word = ? LIMIT 1',
+    [raw]
+  ));
+  if (!rows.length) {
+    rows = extractRows(await nativeBridge.queryModule(
+      modulePath,
+      'SELECT word, data FROM dictionary WHERE TRIM(word) = ? COLLATE NOCASE LIMIT 1',
+      [raw.trim()]
+    ));
+  }
+  return rows.length > 0 ? mapInternalRow(rows[0], modulePath, raw.trim()) : null;
+}
+
 async function queryInternalEntry(modulePath, rawWord, delta = 0) {
   const cleanWord = String(rawWord || '').trim();
 
@@ -373,7 +515,8 @@ async function fetchFirstEntryForModule(mod) {
     const rows = extractRows(await nativeBridge.queryModule(mod.path, sql, []));
     const firstWord = rows.length > 0 ? String(rows[0].word || rows[0].WORD || '').trim() : '';
     if (firstWord) {
-      const entry = await myswordDictionaryAdapter.getEntry(mod.path, firstWord, currentSearchOptions);
+      const entry = await myswordDictionaryAdapter.getEntryByExactWord(mod.path, firstWord)
+        || await myswordDictionaryAdapter.getEntry(mod.path, firstWord, currentSearchOptions);
       if (entry) {
         return {
           ...entry,
@@ -420,7 +563,8 @@ async function fetchAdjacentEntryForModule(mod, curWord, delta) {
     const rows = extractRows(await nativeBridge.queryModule(mod.path, sql, params));
     const nextWord = rows.length > 0 ? String(rows[0].word || rows[0].WORD || '').trim() : '';
     if (nextWord) {
-      const entry = await myswordDictionaryAdapter.getEntry(mod.path, nextWord, currentSearchOptions);
+      const entry = await myswordDictionaryAdapter.getEntryByExactWord(mod.path, nextWord)
+        || await myswordDictionaryAdapter.getEntry(mod.path, nextWord, currentSearchOptions);
       if (entry) {
         return {
           ...entry,
@@ -518,7 +662,59 @@ export async function openDictionaryEntry(
   const seq = ++renderSeq;
   clearPendingLoadingTimer();
 
-  const rawStr = String(rawTerm || '').trim();
+  const rawExact = String(matchedWord || rawTerm || '');
+  const rawStr = rawExact.trim();
+  if (!rawStr) return null;
+
+  const active = getActiveModule();
+  const targetPath = modulePath || (active ? active.path : '');
+  const targetMod = targetPath
+    ? (modulesList.find((m) => m.path === targetPath) || { path: targetPath, resourceKind: 'dictionary' })
+    : active;
+
+  if (modulePath && targetMod && targetMod.path) {
+    activeModulePath = targetMod.path;
+    store.setActiveDictionary(targetMod.path, { silent: true });
+  }
+
+  // Abertura direta de verbete da própria lista do dicionário: consulta exata sem alterar pontuação/acentos
+  if (directWord && targetMod && targetMod.path) {
+    try {
+      const exactHit = isInternalDictModule(targetMod)
+        ? await queryInternalExactEntry(targetMod.path, rawExact)
+        : await myswordDictionaryAdapter.getEntryByExactWord(targetMod.path, rawExact);
+      if (seq !== renderSeq) return null;
+      if (exactHit) {
+        const readyEntry = {
+          ...exactHit,
+          modulePath: targetMod.path,
+          sourceFileName: getModuleOriginLabel(targetMod, targetMod.path)
+        };
+        if (clearFilter) currentFilterTerm = '';
+        else if (keepFilterTerm) currentFilterTerm = readyEntry.word || rawStr;
+        currentQuery = readyEntry.word || rawStr;
+        if (
+          pushHistory &&
+          (!currentEntry ||
+            currentEntry.word !== readyEntry.word ||
+            currentEntry.modulePath !== readyEntry.modulePath)
+        ) {
+          entryHistory.push({ word: readyEntry.word, modulePath: readyEntry.modulePath });
+          if (entryHistory.length > 30) entryHistory.shift();
+        }
+        currentEntry = readyEntry;
+        if (store.getActiveMode() === 'dictionary') {
+          renderEntry({ resetScroll: true });
+        } else {
+          emitMetaChange();
+        }
+        return readyEntry;
+      }
+    } catch (err) {
+      appLogger.warn('DICT_EXACT', `Falha na busca direta de "${rawStr}"`, err);
+    }
+  }
+
   const fsCode = normalizeFsCode(rawStr);
   const wordCandidate = String(matchedWord || rawStr).trim();
   const isUgnt = !fsCode && isUgntMorphCode(wordCandidate);
@@ -547,15 +743,6 @@ export async function openDictionaryEntry(
   }
 
   currentQuery = term;
-  const active = getActiveModule();
-  const targetMod = modulePath
-    ? (modulesList.find((m) => m.path === modulePath) || { path: modulePath })
-    : active;
-
-  if (modulePath && targetMod && targetMod.path) {
-    activeModulePath = targetMod.path;
-    store.setActiveDictionary(targetMod.path, { silent: true });
-  }
 
   if (store.getActiveMode() === 'dictionary' && !silentNotFound) {
     loadingTimer = window.setTimeout(() => {
@@ -949,72 +1136,354 @@ export async function openActiveDictionaryTerms() {
     return;
   }
 
+  ensureDictTermsModalStyles();
   const originLabel = getModuleOriginLabel(active, active.path);
   const modal = openModalShell({ title: `Termos — ${originLabel}` });
   if (!modal || !modal.body) return;
 
+  const isInternal = isInternalDictModule(active);
+  const selectedWordRaw = (currentEntry && !currentEntry.isSyntheticMorph ? currentEntry.word : currentQuery) || '';
+  const selectedWordNorm = selectedWordRaw.trim().toLowerCase();
+
   modal.body.innerHTML = `
-    <div style="display:flex;flex-direction:column;gap:10px;">
-      <input type="search" class="map-text-input" id="dict-terms-filter" placeholder="Filtrar termos..." autocomplete="off" />
-      <div id="dict-terms-results" class="map-index-list">Carregando termos...</div>
+    <div class="dct-terms-wrap">
+      <div class="dct-terms-input-row">
+        <input
+          type="search"
+          class="dct-terms-input"
+          id="dict-terms-filter"
+          placeholder="Filtrar termos..."
+          autocomplete="off"
+          autocorrect="off"
+          spellcheck="false"
+        />
+      </div>
+      <div class="dct-terms-meta" id="dict-terms-meta">Carregando termos...</div>
+      <div id="dict-terms-results" class="dct-terms-list">
+        <div class="dct-terms-status">Carregando termos...</div>
+      </div>
     </div>
   `;
 
   const input = modal.body.querySelector('#dict-terms-filter');
+  const metaEl = modal.body.querySelector('#dict-terms-meta');
   const resultsBox = modal.body.querySelector('#dict-terms-results');
 
-  const loadList = async (q = '') => {
-    try {
-      const cleanQ = String(q || '').trim();
-      if (isInternalDictModule(active)) {
+  let filterQuery = '';
+  let startOffset = 0;
+  let loadedCount = 0;
+  let totalCount = null;
+  let hasMoreTop = false;
+  let hasMoreBottom = false;
+  let loadingTop = false;
+  let loadingBottom = false;
+  let ignoreScroll = false;
+  let loadSeq = 0;
+  let filterTimer = null;
+
+  async function fetchTermsPage(offset, limit, searchText) {
+    const safeOffset = Math.max(0, Math.trunc(Number(offset) || 0));
+    const safeLimit = Math.max(1, Math.min(200, Math.trunc(Number(limit) || TERMS_PAGE_SIZE)));
+    const cleanQ = String(searchText || '').trim();
+
+    if (isInternal) {
+      const fetchLim = safeLimit + 1;
+      if (cleanQ) {
         const upperQ = cleanQ.toUpperCase();
-        const sql = cleanQ
-          ? 'SELECT word FROM dictionary WHERE UPPER(TRIM(word)) LIKE ? ORDER BY CASE WHEN UPPER(TRIM(word)) LIKE ? THEN 0 ELSE 1 END, LENGTH(word) ASC, UPPER(TRIM(word)) ASC, word ASC LIMIT 120'
-          : 'SELECT word FROM dictionary ORDER BY UPPER(TRIM(word)) ASC, word ASC LIMIT 120';
-        const params = cleanQ ? [`%${upperQ}%`, `${upperQ}%`] : [];
-        const rows = extractRows(await nativeBridge.queryModule(active.path, sql, params));
-        if (!resultsBox) return;
-        if (!rows.length) {
-          resultsBox.innerHTML = '<div style="padding:8px;color:var(--text-muted);">Nenhum termo encontrado.</div>';
-          return;
+        const sql =
+          'SELECT word FROM dictionary ' +
+          'WHERE word IS NOT NULL AND TRIM(word) <> "" AND UPPER(TRIM(word)) LIKE ? ' +
+          `ORDER BY CASE WHEN UPPER(TRIM(word)) LIKE ? THEN 0 ELSE 1 END, LENGTH(word) ASC, word COLLATE NOCASE ASC LIMIT ${fetchLim} OFFSET ${safeOffset}`;
+        const rows = extractRows(await nativeBridge.queryModule(active.path, sql, [`%${upperQ}%`, `${upperQ}%`]));
+        const hasMore = rows.length > safeLimit;
+        const sliced = hasMore ? rows.slice(0, safeLimit) : rows;
+        let total = null;
+        if (safeOffset === 0) {
+          const cRows = extractRows(await nativeBridge.queryModule(
+            active.path,
+            'SELECT COUNT(*) AS total FROM dictionary WHERE word IS NOT NULL AND TRIM(word) <> "" AND UPPER(TRIM(word)) LIKE ?',
+            [`%${upperQ}%`]
+          ));
+          total = Number(cRows[0] && (cRows[0].total ?? cRows[0].TOTAL)) || sliced.length;
         }
-        resultsBox.innerHTML = rows.map((r) => {
-          const wordStr = String(r.word || r.WORD || '').trim();
-          return `<button type="button" class="map-index-item" data-dict-word="${escapeHtml(wordStr)}"><span>${escapeHtml(wordStr)}</span></button>`;
-        }).join('');
+        return {
+          items: sliced.map((r) => ({ word: String(r.word || r.WORD || '') })).filter((it) => Boolean(it.word.trim())),
+          hasMore,
+          total
+        };
+      }
+
+      const rows = extractRows(await nativeBridge.queryModule(
+        active.path,
+        `SELECT word FROM dictionary WHERE word IS NOT NULL AND TRIM(word) <> "" ORDER BY word COLLATE NOCASE ASC LIMIT ${fetchLim} OFFSET ${safeOffset}`,
+        []
+      ));
+      const hasMore = rows.length > safeLimit;
+      const sliced = hasMore ? rows.slice(0, safeLimit) : rows;
+      let total = null;
+      if (safeOffset === 0) {
+        const cRows = extractRows(await nativeBridge.queryModule(
+          active.path,
+          'SELECT COUNT(*) AS total FROM dictionary WHERE word IS NOT NULL AND TRIM(word) <> ""',
+          []
+        ));
+        total = Number(cRows[0] && (cRows[0].total ?? cRows[0].TOTAL)) || sliced.length;
+      }
+      return {
+        items: sliced.map((r) => ({ word: String(r.word || r.WORD || '') })).filter((it) => Boolean(it.word.trim())),
+        hasMore,
+        total
+      };
+    }
+
+    return myswordDictionaryAdapter.getEntryListPage(active.path, {
+      offset: safeOffset,
+      limit: safeLimit,
+      search: cleanQ,
+      includeTotal: safeOffset === 0
+    });
+  }
+
+  async function fetchTotalTermsCount() {
+    if (isInternal) {
+      const cRows = extractRows(await nativeBridge.queryModule(
+        active.path,
+        'SELECT COUNT(*) AS total FROM dictionary WHERE word IS NOT NULL AND TRIM(word) <> ""',
+        []
+      ));
+      return Number(cRows[0] && (cRows[0].total ?? cRows[0].TOTAL)) || 0;
+    }
+    return myswordDictionaryAdapter.getEntryCount(active.path);
+  }
+
+  async function fetchAnchorRank(word) {
+    const clean = String(word || '').trim();
+    if (!clean) return 0;
+    if (isInternal) {
+      const rows = extractRows(await nativeBridge.queryModule(
+        active.path,
+        'SELECT COUNT(*) AS pos FROM dictionary WHERE word IS NOT NULL AND TRIM(word) <> "" AND word < ? COLLATE NOCASE',
+        [clean]
+      ));
+      return Math.max(0, Number(rows[0] && (rows[0].pos ?? rows[0].POS)) || 0);
+    }
+    return myswordDictionaryAdapter.getEntryRank(active.path, clean);
+  }
+
+  function createTermButton(item) {
+    const rawWord = String(item.word || '');
+    const displayWord = rawWord.trim();
+    const isAct = Boolean(selectedWordNorm && displayWord.toLowerCase() === selectedWordNorm);
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = isAct ? 'dct-terms-item is-active' : 'dct-terms-item';
+    btn.__dictWord = rawWord;
+    btn.innerHTML =
+      `<span class="dct-terms-item-text">${escapeHtml(displayWord)}</span>` +
+      (isAct ? '<span class="dct-terms-item-badge">Atual</span>' : '');
+    return btn;
+  }
+
+  function updateMetaLine() {
+    if (!metaEl) return;
+    const totalLbl = typeof totalCount === 'number'
+      ? totalCount.toLocaleString('pt-BR')
+      : String(loadedCount);
+    if (filterQuery) {
+      metaEl.textContent = `${totalLbl} resultado(s) para "${filterQuery}"`;
+    } else {
+      metaEl.textContent = `${totalLbl} termo(s) • role para cima ou para baixo`;
+    }
+  }
+
+  async function loadInitialWindow(searchText = '') {
+    const seq = ++loadSeq;
+    filterQuery = String(searchText || '').trim();
+    loadingTop = false;
+    loadingBottom = false;
+    hasMoreTop = false;
+    hasMoreBottom = false;
+    loadedCount = 0;
+    startOffset = 0;
+
+    if (resultsBox) {
+      resultsBox.innerHTML = '<div class="dct-terms-status">Carregando termos...</div>';
+    }
+
+    try {
+      let anchorRank = 0;
+      if (!filterQuery && selectedWordRaw) {
+        anchorRank = await fetchAnchorRank(selectedWordRaw).catch(() => 0);
+        if (seq !== loadSeq || !resultsBox || !resultsBox.isConnected) return;
+        startOffset = Math.max(0, anchorRank - TERMS_PRE_CONTEXT);
+      }
+
+      const [page, fullTotal] = await Promise.all([
+        fetchTermsPage(startOffset, TERMS_PAGE_SIZE, filterQuery),
+        (!filterQuery && startOffset > 0)
+          ? fetchTotalTermsCount().catch(() => null)
+          : Promise.resolve(null)
+      ]);
+      if (seq !== loadSeq || !resultsBox || !resultsBox.isConnected) return;
+
+      const list = Array.isArray(page && page.items) ? page.items : [];
+      totalCount = typeof fullTotal === 'number'
+        ? fullTotal
+        : (typeof page.total === 'number' ? page.total : list.length);
+      loadedCount = list.length;
+      hasMoreTop = !filterQuery && startOffset > 0;
+      hasMoreBottom = Boolean(page && page.hasMore);
+
+      resultsBox.innerHTML = '';
+      if (!list.length) {
+        resultsBox.innerHTML = '<div class="dct-terms-status">Nenhum termo encontrado.</div>';
+        updateMetaLine();
         return;
       }
 
-      const items = await myswordDictionaryAdapter.searchEntries(active.path, cleanQ || 'a', {
-        ...currentSearchOptions,
-        limit: 120
+      const frag = document.createDocumentFragment();
+      let activeBtn = null;
+      let fallbackRankBtn = null;
+      const targetLocalIdx = !filterQuery ? Math.max(0, anchorRank - startOffset) : -1;
+
+      list.forEach((it, idx) => {
+        const btn = createTermButton(it);
+        if (btn.classList.contains('is-active') && !activeBtn) {
+          activeBtn = btn;
+        }
+        if (idx === targetLocalIdx) {
+          fallbackRankBtn = btn;
+        }
+        frag.appendChild(btn);
       });
-      if (!resultsBox) return;
-      if (!Array.isArray(items) || !items.length) {
-        resultsBox.innerHTML = '<div style="padding:8px;color:var(--text-muted);">Nenhum termo encontrado.</div>';
+
+      resultsBox.appendChild(frag);
+      updateMetaLine();
+
+      const targetBtn = activeBtn || fallbackRankBtn;
+      ignoreScroll = true;
+      if (!filterQuery && targetBtn) {
+        resultsBox.scrollTop = Math.max(0, targetBtn.offsetTop);
+      } else {
+        resultsBox.scrollTop = 0;
+      }
+      window.requestAnimationFrame(() => {
+        if (!resultsBox || !resultsBox.isConnected) return;
+        if (!filterQuery && targetBtn) {
+          resultsBox.scrollTop = Math.max(0, targetBtn.offsetTop);
+        }
+        window.setTimeout(() => {
+          ignoreScroll = false;
+        }, 60);
+      });
+    } catch (err) {
+      if (seq !== loadSeq || !resultsBox || !resultsBox.isConnected) return;
+      appLogger.warn('DICT_TERMS', 'Falha ao listar termos do dicionário', err);
+      resultsBox.innerHTML = '<div class="dct-terms-status">Não foi possível carregar os termos.</div>';
+    }
+  }
+
+  async function loadPreviousChunk() {
+    if (filterQuery || !hasMoreTop || loadingTop || startOffset <= 0 || !resultsBox) return;
+    const seq = loadSeq;
+    loadingTop = true;
+
+    const nextStart = Math.max(0, startOffset - TERMS_PAGE_SIZE);
+    const countToLoad = startOffset - nextStart;
+
+    try {
+      const page = await fetchTermsPage(nextStart, countToLoad, '');
+      if (seq !== loadSeq || !resultsBox || !resultsBox.isConnected) return;
+
+      const list = Array.isArray(page && page.items) ? page.items : [];
+      if (!list.length) {
+        hasMoreTop = false;
         return;
       }
-      resultsBox.innerHTML = items.map((it) => {
-        const wordStr = typeof it === 'string' ? it : (it.word || '');
-        return `<button type="button" class="map-index-item" data-dict-word="${escapeHtml(wordStr)}"><span>${escapeHtml(wordStr)}</span></button>`;
-      }).join('');
+
+      const prevHeight = resultsBox.scrollHeight;
+      const prevTop = resultsBox.scrollTop;
+      const frag = document.createDocumentFragment();
+      for (const it of list) {
+        frag.appendChild(createTermButton(it));
+      }
+
+      ignoreScroll = true;
+      resultsBox.insertBefore(frag, resultsBox.firstChild);
+      startOffset = nextStart;
+      loadedCount += list.length;
+      hasMoreTop = startOffset > 0;
+
+      const deltaHeight = resultsBox.scrollHeight - prevHeight;
+      resultsBox.scrollTop = prevTop + deltaHeight;
+      window.requestAnimationFrame(() => {
+        ignoreScroll = false;
+      });
     } catch (err) {
-      appLogger.warn('DICT_TERMS', 'Falha ao listar termos do dicionário', err);
+      appLogger.warn('DICT_TERMS', 'Falha ao carregar termos anteriores', err);
+    } finally {
+      loadingTop = false;
     }
-  };
+  }
+
+  async function loadNextChunk() {
+    if (!hasMoreBottom || loadingBottom || !resultsBox) return;
+    const seq = loadSeq;
+    loadingBottom = true;
+
+    const nextOffset = startOffset + loadedCount;
+
+    try {
+      const page = await fetchTermsPage(nextOffset, TERMS_PAGE_SIZE, filterQuery);
+      if (seq !== loadSeq || !resultsBox || !resultsBox.isConnected) return;
+
+      const list = Array.isArray(page && page.items) ? page.items : [];
+      if (!list.length) {
+        hasMoreBottom = false;
+        return;
+      }
+
+      const frag = document.createDocumentFragment();
+      for (const it of list) {
+        frag.appendChild(createTermButton(it));
+      }
+      resultsBox.appendChild(frag);
+      loadedCount += list.length;
+      hasMoreBottom = Boolean(page && page.hasMore);
+    } catch (err) {
+      appLogger.warn('DICT_TERMS', 'Falha ao carregar próximos termos', err);
+    } finally {
+      loadingBottom = false;
+    }
+  }
+
+  resultsBox?.addEventListener('scroll', () => {
+    if (ignoreScroll || !resultsBox) return;
+    if (!filterQuery && hasMoreTop && !loadingTop && resultsBox.scrollTop < 180) {
+      loadPreviousChunk();
+    }
+    const distBottom = resultsBox.scrollHeight - (resultsBox.scrollTop + resultsBox.clientHeight);
+    if (hasMoreBottom && !loadingBottom && distBottom < 220) {
+      loadNextChunk();
+    }
+  }, { passive: true });
 
   resultsBox?.addEventListener('click', async (ev) => {
-    const btn = ev.target.closest('[data-dict-word]');
+    const btn = ev.target.closest('.dct-terms-item');
     if (!btn) return;
-    const word = btn.getAttribute('data-dict-word') || '';
-    if (!word) return;
+    const word = typeof btn.__dictWord === 'string'
+      ? btn.__dictWord
+      : (btn.textContent || '').trim();
+    if (!word.trim()) return;
+
     closeModal();
     if (store.getActiveMode() !== 'dictionary') {
       store.setActiveMode('dictionary');
     }
     await openDictionaryEntry(word, {
       modulePath: active.path,
-      sourceModulePath: isInternalDictModule(active) ? active.path : '',
+      sourceModulePath: isInternal ? active.path : '',
       pushHistory: true,
       fallbackAll: false,
       directWord: true
@@ -1022,10 +1491,13 @@ export async function openActiveDictionaryTerms() {
   });
 
   input?.addEventListener('input', () => {
-    loadList(input.value || '');
+    if (filterTimer) window.clearTimeout(filterTimer);
+    filterTimer = window.setTimeout(() => {
+      loadInitialWindow(input.value || '');
+    }, 180);
   });
 
-  await loadList('');
+  await loadInitialWindow('');
 }
 
 function hideSelectionBar() {
@@ -1085,7 +1557,6 @@ export function initSelectionLookupBar(opts = {}) {
       ? commonNode
       : (commonNode && commonNode.parentElement);
 
-    // Nunca sobrepõe a Mesa Exegética nem áreas que possuam seletor próprio
     if (commonEl && commonEl.closest('#exegesis-overlay, [data-no-lookup-bar="1"]')) {
       hideSelectionBar();
       return;
