@@ -60,6 +60,13 @@ export const UI_ICONS = Object.freeze({
     '<rect x="10.5" y="6" width="3" height="14" rx="0.8"></rect>' +
     '<rect x="15.5" y="9" width="3" height="11" rx="0.8"></rect>',
 
+  sacrifices:
+    '<path d="M12 3c1.5 1.9 2.3 3.2 2.3 4.5a2.3 2.3 0 1 1-4.6 0C9.7 6.2 10.5 4.9 12 3z"></path>' +
+    '<path d="M5 10.5V13h14v-2.5"></path>' +
+    '<path d="M6.5 13v7"></path>' +
+    '<path d="M17.5 13v7"></path>' +
+    '<path d="M4 20h16"></path>',
+
   geminiAi:
     '<path d="M12 3l2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2z"></path>',
 
@@ -76,7 +83,7 @@ export const UI_ICONS = Object.freeze({
 
   settings:
     '<circle cx="12" cy="12" r="3"></circle>' +
-    '<path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l-.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>',
+    '<path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>',
 
   chevronLeft:
     '<path d="m15 6-6 6 6 6"></path>',
@@ -142,6 +149,7 @@ export const WORKSPACE_META = Object.freeze({
   timeline: { id: 'timeline', label: 'Linha do Tempo', icon: 'timeline' },
   people: { id: 'people', label: 'Personagens', icon: 'people' },
   visual_studio: { id: 'visual_studio', label: 'Estúdio Visual', icon: 'visualStudio' },
+  sacrifices: { id: 'sacrifices', label: 'Sistema Sacrificial', icon: 'sacrifices' },
   gemini_ai: { id: 'gemini_ai', label: 'IA', icon: 'geminiAi' },
   search: { id: 'search', label: 'Pesquisa Unificada', icon: 'search' }
 });
