@@ -159,6 +159,7 @@ import {
   closeAiQuickAssistant,
   initAiQuickAssistantBar
 } from '../ui/ai-quick-assistant.js';
+import { initTtsPlayerBar } from '../ui/tts-player-bar.js';
 import {
   openPeopleTreeModal,
   closePeopleTreeModal,
@@ -2214,6 +2215,11 @@ function bindShellEvents() {
     openQuickAiDialog();
   });
 
+  window.addEventListener('app:toast', (ev) => {
+    const msg = ev && ev.detail ? String(ev.detail.message || '') : '';
+    if (msg) showToast(msg);
+  });
+
   window.addEventListener('app:open-ai-quick-assistant', () => {
     openQuickAiDialog();
   });
@@ -2610,6 +2616,8 @@ async function bootstrap() {
     onBeforeOpenPopup: () => closeTransientUi(),
     showToast
   });
+
+  initTtsPlayerBar();
 
   ensureLibraryStyles();
   ensurePeopleStyles();
