@@ -3,6 +3,7 @@ import { store } from '../core/store.js';
 import { eventBus, EVENTS } from '../core/events.js';
 import { getBookMeta } from '../core/canon.js';
 import { getAdapterForModule } from '../formats/format-registry.js';
+import { myswordCommentaryAdapter } from '../formats/mysword-commentary.js';
 import { loadBooksForBible, loadChaptersForBible } from './reader-view.js';
 import {
   normalizeLookupTerm,
@@ -64,6 +65,20 @@ function scrollChildToTop(scrollContainer, targetEl, extraTopOffset = 12) {
   const targetRect = targetEl.getBoundingClientRect();
   const nextTop = scrollContainer.scrollTop + (targetRect.top - containerRect.top) - extraTopOffset;
   scrollContainer.scrollTop = Math.max(0, Math.round(nextTop));
+}
+
+function scrollChildToCenter(scrollContainer, targetEl) {
+  if (!scrollContainer || !targetEl) return;
+  const containerRect = scrollContainer.getBoundingClientRect();
+  const targetRect = targetEl.getBoundingClientRect();
+  const offsetInside = scrollContainer.scrollTop + (targetRect.top - containerRect.top);
+  const centered = offsetInside - (scrollContainer.clientHeight / 2) + (targetRect.height / 2);
+  scrollContainer.scrollTop = Math.max(0, Math.round(centered));
+}
+
+function buildCommentarySectionKey(sec) {
+  if (!sec) return '';
+  return `${sec.book || 0}:${sec.chapter || 0}:${sec.chapterEnd || 0}:${sec.fromVerse || 0}:${sec.toVerse || 0}`;
 }
 
 export function closeModal() {
@@ -726,34 +741,104 @@ export function openDictionaryPickerModal({
   }
 }
 
-export async function openLocationPickerModal() {
-  const bible = store.getActiveBible();
-  if (!bible) {
+export async function openLocationPickerModal({
+  mode = '',
+  initialTab = 'books',
+  bibleModule = null,
+  commentaryModule = null,
+  currentLocation = null,
+  onSelectLocation = null,
+  onSelectCommentarySection = null
+} = {}) {
+  const isCommentaryMode = mode === 'commentary' || (!mode && store.getActiveMode() === 'commentary');
+  const bible = bibleModule || store.getActiveBible();
+  const commentary = commentaryModule || store.getActiveCommentary();
+
+  if (!bible && !(isCommentaryMode && commentary)) {
     eventBus.emit(EVENTS.TOAST, 'Adicione uma Bíblia antes de navegar.');
     return;
   }
 
-  const state = store.getState();
-  let activeTab = 'books';
-  let chosenBook = state.book;
-  let chosenChapter = state.chapter;
+  const globalState = store.getState();
+  const startBook = Number(currentLocation && currentLocation.book) || Number(globalState.book) || 1;
+  const startChapter = Number(currentLocation && currentLocation.chapter) || Number(globalState.chapter) || 1;
+  const startVerse = Number(currentLocation && currentLocation.verse) || Number(globalState.verse) || 1;
+
+  const validTabs = isCommentaryMode
+    ? ['books', 'chapters', 'verses', 'commentaries']
+    : ['books', 'chapters', 'verses'];
+  let activeTab = validTabs.includes(initialTab) ? initialTab : 'books';
+  let chosenBook = startBook;
+  let chosenChapter = startChapter;
+  let chosenVerse = startVerse;
+  let tabRenderSeq = 0;
+  let cmtScrollListener = null;
 
   const modal = openModalShell({
     title: 'Ir para passagem',
     tabsHtml: `
-      <button type="button" class="modal-tab active" data-loc-tab="books">Livros</button>
-      <button type="button" class="modal-tab" data-loc-tab="chapters">Capítulos</button>
-      <button type="button" class="modal-tab" data-loc-tab="verses">Versículos</button>
+      <button type="button" class="modal-tab${activeTab === 'books' ? ' active' : ''}" data-loc-tab="books">Livros</button>
+      <button type="button" class="modal-tab${activeTab === 'chapters' ? ' active' : ''}" data-loc-tab="chapters">Capítulos</button>
+      <button type="button" class="modal-tab${activeTab === 'verses' ? ' active' : ''}" data-loc-tab="verses">Versículos</button>
+      ${isCommentaryMode ? `<button type="button" class="modal-tab${activeTab === 'commentaries' ? ' active' : ''}" data-loc-tab="commentaries">Comentários</button>` : ''}
     `
   });
   if (!modal || !modal.body) return;
 
-  const books = await loadBooksForBible(bible);
-  if (!books.length) {
+  function detachCmtScroll() {
+    if (cmtScrollListener && modal.body) {
+      modal.body.removeEventListener('scroll', cmtScrollListener);
+      cmtScrollListener = null;
+    }
+  }
+
+  activeCleanup = () => {
+    tabRenderSeq++;
+    detachCmtScroll();
+  };
+
+  function commitLocation(bookId, chapterNum, verseNum = 1) {
+    const b = Number(bookId) || 1;
+    const c = Number(chapterNum) || 1;
+    const v = Number(verseNum) > 0 ? Number(verseNum) : 1;
+    closeModal();
+    if (typeof onSelectLocation === 'function') {
+      onSelectLocation({ book: b, chapter: c, verse: v });
+    } else {
+      store.setLocation(b, c, v);
+    }
+  }
+
+  async function resolveAvailableBooks() {
+    if (bible) {
+      const list = await loadBooksForBible(bible).catch(() => []);
+      if (list.length) return list;
+    }
+    if (isCommentaryMode && commentary) {
+      return myswordCommentaryAdapter.getAvailableBooks(commentary.path).catch(() => []);
+    }
+    return [];
+  }
+
+  async function resolveAvailableChapters(bookId) {
+    if (bible) {
+      const list = await loadChaptersForBible(bible, bookId).catch(() => []);
+      if (list.length) return list;
+    }
+    if (isCommentaryMode && commentary) {
+      return myswordCommentaryAdapter.getChaptersForBook(commentary.path, bookId).catch(() => []);
+    }
+    return [];
+  }
+
+  const books = await resolveAvailableBooks();
+  if (!modal.body.isConnected) return;
+
+  if (!books.length && !isCommentaryMode) {
     modal.body.innerHTML = '<p>Nenhum livro encontrado neste módulo.</p>';
     return;
   }
-  if (!books.includes(chosenBook)) {
+  if (books.length && !books.includes(chosenBook)) {
     chosenBook = books[0];
   }
 
@@ -775,6 +860,14 @@ export async function openLocationPickerModal() {
   }
 
   function renderBooks() {
+    detachCmtScroll();
+    tabRenderSeq++;
+
+    if (!books.length) {
+      modal.body.innerHTML = '<div class="picker-empty">Nenhum livro encontrado neste módulo.</div>';
+      return;
+    }
+
     const groups = [
       { key: 'AT', label: 'Antigo Testamento', items: [] },
       { key: 'NT', label: 'Novo Testamento', items: [] },
@@ -806,6 +899,7 @@ export async function openLocationPickerModal() {
       btn.addEventListener('click', () => {
         chosenBook = Number(btn.dataset.pickBook);
         chosenChapter = 1;
+        chosenVerse = 1;
         activeTab = 'chapters';
         syncTabs();
         renderChapters();
@@ -816,8 +910,13 @@ export async function openLocationPickerModal() {
   }
 
   async function renderChapters() {
+    detachCmtScroll();
+    const mySeq = ++tabRenderSeq;
     modal.body.innerHTML = '<p>Carregando capítulos...</p>';
-    const chapters = await loadChaptersForBible(bible, chosenBook);
+
+    const chapters = await resolveAvailableChapters(chosenBook);
+    if (mySeq !== tabRenderSeq || !modal.body.isConnected) return;
+
     if (chapters.length && !chapters.includes(chosenChapter)) {
       chosenChapter = chapters[0];
     }
@@ -827,7 +926,7 @@ export async function openLocationPickerModal() {
       <div class="section-label">${escapeHtml(meta.name)} (${chapters.length} capítulos)</div>
       <div class="chapter-grid">
         ${chapters.map((ch) => `
-          <button type="button" class="grid-chip ${chosenBook === state.book && ch === state.chapter ? 'active' : ''}" data-pick-chapter="${ch}">
+          <button type="button" class="grid-chip ${chosenBook === startBook && ch === startChapter ? 'active' : ''}" data-pick-chapter="${ch}">
             ${ch}
           </button>
         `).join('')}
@@ -837,6 +936,7 @@ export async function openLocationPickerModal() {
     modal.body.querySelectorAll('[data-pick-chapter]').forEach((btn) => {
       btn.addEventListener('click', () => {
         chosenChapter = Number(btn.dataset.pickChapter);
+        chosenVerse = 1;
         activeTab = 'verses';
         syncTabs();
         renderVerses();
@@ -847,8 +947,13 @@ export async function openLocationPickerModal() {
   }
 
   async function renderVerses() {
+    detachCmtScroll();
+    const mySeq = ++tabRenderSeq;
     modal.body.innerHTML = '<p>Carregando versículos...</p>';
-    const chapters = await loadChaptersForBible(bible, chosenBook);
+
+    const chapters = await resolveAvailableChapters(chosenBook);
+    if (mySeq !== tabRenderSeq || !modal.body.isConnected) return;
+
     if (chapters.length && !chapters.includes(chosenChapter)) {
       chosenChapter = chapters[0];
     }
@@ -856,29 +961,41 @@ export async function openLocationPickerModal() {
     const meta = getBookMeta(chosenBook);
     let verseNums = [];
 
-    try {
-      const adapter = getAdapterForModule(bible);
-      if (adapter && typeof adapter.getChapterVerses === 'function') {
-        const rows = await adapter.getChapterVerses(bible.path, chosenBook, chosenChapter, {
-          showStrongs: false,
-          showMorph: false,
-          showLemma: false,
-          showTranslit: false,
-          showGloss: false,
-          showLexCodes: false,
-          showFootnotes: false
-        });
-        verseNums = (Array.isArray(rows) ? rows : [])
-          .map((r) => Number(r.verse))
-          .filter((n) => Number.isFinite(n) && n > 0);
+    if (bible) {
+      try {
+        const adapter = getAdapterForModule(bible);
+        if (adapter && typeof adapter.getChapterVerses === 'function') {
+          const rows = await adapter.getChapterVerses(bible.path, chosenBook, chosenChapter, {
+            showStrongs: false,
+            showMorph: false,
+            showLemma: false,
+            showTranslit: false,
+            showGloss: false,
+            showLexCodes: false,
+            showFootnotes: false
+          });
+          if (mySeq !== tabRenderSeq || !modal.body.isConnected) return;
+          verseNums = (Array.isArray(rows) ? rows : [])
+            .map((r) => Number(r.verse))
+            .filter((n) => Number.isFinite(n) && n > 0);
+        }
+      } catch (err) {
+        verseNums = [];
       }
-    } catch (err) {
-      verseNums = [];
+    }
+
+    if (!verseNums.length && isCommentaryMode && commentary) {
+      const secs = await myswordCommentaryAdapter.getChapterSections(commentary.path, chosenBook, chosenChapter).catch(() => []);
+      if (mySeq !== tabRenderSeq || !modal.body.isConnected) return;
+      const vSet = new Set();
+      for (const s of secs) {
+        if (s.fromVerse > 0) vSet.add(s.fromVerse);
+      }
+      verseNums = Array.from(vSet).sort((a, b) => a - b);
     }
 
     if (!verseNums.length) {
-      store.setLocation(chosenBook, chosenChapter, 1);
-      closeModal();
+      commitLocation(chosenBook, chosenChapter, 1);
       return;
     }
 
@@ -891,7 +1008,7 @@ export async function openLocationPickerModal() {
       </div>
       <div class="chapter-grid">
         ${verseNums.map((vn) => `
-          <button type="button" class="grid-chip ${chosenBook === state.book && chosenChapter === state.chapter && vn === state.verse ? 'active' : ''}" data-pick-verse="${vn}">
+          <button type="button" class="grid-chip ${chosenBook === startBook && chosenChapter === startChapter && vn === startVerse ? 'active' : ''}" data-pick-verse="${vn}">
             ${vn}
           </button>
         `).join('')}
@@ -899,32 +1016,252 @@ export async function openLocationPickerModal() {
     `;
 
     modal.body.querySelector('#btn-open-full-chapter')?.addEventListener('click', () => {
-      store.setLocation(chosenBook, chosenChapter, 1);
-      closeModal();
+      commitLocation(chosenBook, chosenChapter, 1);
     });
 
     modal.body.querySelectorAll('[data-pick-verse]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const targetVerse = Number(btn.dataset.pickVerse) || 1;
-        store.setLocation(chosenBook, chosenChapter, targetVerse);
-        closeModal();
+        commitLocation(chosenBook, chosenChapter, targetVerse);
       });
     });
 
     scrollActiveChipToTop();
   }
 
+  async function renderCommentariesTab() {
+    detachCmtScroll();
+    const mySeq = ++tabRenderSeq;
+
+    if (!commentary || !commentary.path) {
+      modal.body.innerHTML = '<div class="picker-empty">Nenhum comentário selecionado no momento.</div>';
+      return;
+    }
+
+    modal.body.innerHTML = '<div class="picker-empty">Carregando lista de comentários...</div>';
+
+    try {
+      const win = await myswordCommentaryAdapter.getSectionsWindowAround(
+        commentary.path,
+        chosenBook,
+        chosenChapter,
+        chosenVerse,
+        { before: 55, after: 75 }
+      );
+      if (mySeq !== tabRenderSeq || !modal.body.isConnected) return;
+
+      const items = Array.isArray(win && win.items) ? win.items.slice() : [];
+      if (!items.length) {
+        modal.body.innerHTML = '<div class="picker-empty">Este módulo não possui comentários indexados.</div>';
+        return;
+      }
+
+      const itemByKey = new Map();
+      for (const it of items) {
+        itemByKey.set(buildCommentarySectionKey(it), it);
+      }
+
+      const anchorIdx = Math.max(0, Math.min(items.length - 1, Number(win.anchorIndex) || 0));
+      const anchorKey = buildCommentarySectionKey(items[anchorIdx]);
+      let hasMoreBefore = Boolean(win.hasMoreBefore);
+      let hasMoreAfter = Boolean(win.hasMoreAfter);
+      let loadingBefore = false;
+      let loadingAfter = false;
+
+      const buildRowHtml = (sec) => {
+        const key = buildCommentarySectionKey(sec);
+        const isAnchor = key === anchorKey;
+        const badgeText = sec.badge || '';
+        return `
+          <div class="module-row${isAnchor ? ' active' : ''}" data-cmt-row-key="${escapeHtml(key)}">
+            <button type="button" class="row-main" data-pick-cmt-key="${escapeHtml(key)}">
+              <div class="row-title">${escapeHtml(sec.label)}</div>
+              <div class="row-sub">${escapeHtml(badgeText)}${isAnchor ? ' • Mais próximo da seleção atual' : ''}</div>
+            </button>
+          </div>
+        `;
+      };
+
+      const modName = store.getAreaModuleDisplay('commentary') === 'title'
+        ? (commentary.title || commentary.abbr || 'Comentário')
+        : (commentary.abbr || commentary.title || 'Comentário');
+
+      modal.body.innerHTML = `
+        <div class="picker-meta" style="margin-bottom:8px;">
+          ${escapeHtml(modName)} — Role para cima ou para baixo para percorrer todos os comentários
+        </div>
+        <div id="cmt-loc-top-wrap" style="text-align:center;margin-bottom:8px;${hasMoreBefore ? '' : 'display:none;'}">
+          <button type="button" class="secondary-btn" id="cmt-loc-load-prev" style="min-height:32px;padding:0 12px;font-size:12.5px;">
+            Carregar comentários anteriores
+          </button>
+        </div>
+        <div class="module-list" id="cmt-loc-list">
+          ${items.map(buildRowHtml).join('')}
+        </div>
+        <div id="cmt-loc-bot-wrap" style="text-align:center;margin-top:8px;${hasMoreAfter ? '' : 'display:none;'}">
+          <button type="button" class="secondary-btn" id="cmt-loc-load-next" style="min-height:32px;padding:0 12px;font-size:12.5px;">
+            Carregar próximos comentários
+          </button>
+        </div>
+      `;
+
+      const listEl = modal.body.querySelector('#cmt-loc-list');
+      const topWrap = modal.body.querySelector('#cmt-loc-top-wrap');
+      const topBtn = modal.body.querySelector('#cmt-loc-load-prev');
+      const botWrap = modal.body.querySelector('#cmt-loc-bot-wrap');
+      const botBtn = modal.body.querySelector('#cmt-loc-load-next');
+
+      const loadMoreBefore = async () => {
+        if (loadingBefore || !hasMoreBefore || !items.length || mySeq !== tabRenderSeq) return;
+        loadingBefore = true;
+        if (topBtn) {
+          topBtn.disabled = true;
+          topBtn.textContent = 'Carregando anteriores...';
+        }
+        try {
+          const res = await myswordCommentaryAdapter.getSectionsBeyond(
+            commentary.path,
+            items[0],
+            'before',
+            { limit: 65 }
+          );
+          if (mySeq !== tabRenderSeq || !modal.body.isConnected || !listEl) return;
+
+          const incoming = (Array.isArray(res && res.items) ? res.items : [])
+            .filter((sec) => !itemByKey.has(buildCommentarySectionKey(sec)));
+          hasMoreBefore = Boolean(res && res.hasMore && incoming.length > 0);
+
+          if (incoming.length) {
+            const prevHeight = modal.body.scrollHeight;
+            const prevScrollTop = modal.body.scrollTop;
+
+            for (const sec of incoming) {
+              itemByKey.set(buildCommentarySectionKey(sec), sec);
+            }
+            items.unshift(...incoming);
+
+            const tpl = document.createElement('template');
+            tpl.innerHTML = incoming.map(buildRowHtml).join('');
+            listEl.insertBefore(tpl.content, listEl.firstChild);
+
+            const deltaH = modal.body.scrollHeight - prevHeight;
+            if (deltaH > 0) {
+              modal.body.scrollTop = prevScrollTop + deltaH;
+            }
+          }
+        } finally {
+          loadingBefore = false;
+          if (topWrap) topWrap.style.display = hasMoreBefore ? '' : 'none';
+          if (topBtn) {
+            topBtn.disabled = false;
+            topBtn.textContent = 'Carregar comentários anteriores';
+          }
+        }
+      };
+
+      const loadMoreAfter = async () => {
+        if (loadingAfter || !hasMoreAfter || !items.length || mySeq !== tabRenderSeq) return;
+        loadingAfter = true;
+        if (botBtn) {
+          botBtn.disabled = true;
+          botBtn.textContent = 'Carregando próximos...';
+        }
+        try {
+          const res = await myswordCommentaryAdapter.getSectionsBeyond(
+            commentary.path,
+            items[items.length - 1],
+            'after',
+            { limit: 65 }
+          );
+          if (mySeq !== tabRenderSeq || !modal.body.isConnected || !listEl) return;
+
+          const incoming = (Array.isArray(res && res.items) ? res.items : [])
+            .filter((sec) => !itemByKey.has(buildCommentarySectionKey(sec)));
+          hasMoreAfter = Boolean(res && res.hasMore && incoming.length > 0);
+
+          if (incoming.length) {
+            for (const sec of incoming) {
+              itemByKey.set(buildCommentarySectionKey(sec), sec);
+            }
+            items.push(...incoming);
+
+            const tpl = document.createElement('template');
+            tpl.innerHTML = incoming.map(buildRowHtml).join('');
+            listEl.appendChild(tpl.content);
+          }
+        } finally {
+          loadingAfter = false;
+          if (botWrap) botWrap.style.display = hasMoreAfter ? '' : 'none';
+          if (botBtn) {
+            botBtn.disabled = false;
+            botBtn.textContent = 'Carregar próximos comentários';
+          }
+        }
+      };
+
+      topBtn?.addEventListener('click', loadMoreBefore);
+      botBtn?.addEventListener('click', loadMoreAfter);
+
+      listEl?.addEventListener('click', (ev) => {
+        const pickBtn = ev.target.closest('[data-pick-cmt-key]');
+        if (!pickBtn) return;
+        const key = pickBtn.getAttribute('data-pick-cmt-key') || '';
+        const chosen = itemByKey.get(key);
+        if (!chosen) return;
+        closeModal();
+        if (typeof onSelectCommentarySection === 'function') {
+          onSelectCommentarySection(chosen);
+        } else {
+          const nextChap = chosen.chapter > 0 ? chosen.chapter : 1;
+          const nextVerse = chosen.fromVerse > 0 ? chosen.fromVerse : 1;
+          if (typeof onSelectLocation === 'function') {
+            onSelectLocation({ book: chosen.book, chapter: nextChap, verse: nextVerse });
+          } else {
+            store.setLocation(chosen.book, nextChap, nextVerse);
+          }
+        }
+      });
+
+      cmtScrollListener = () => {
+        if (mySeq !== tabRenderSeq || !modal.body.isConnected) return;
+        if (hasMoreBefore && !loadingBefore && modal.body.scrollTop < 140) {
+          loadMoreBefore();
+        }
+        const distBottom = modal.body.scrollHeight - (modal.body.scrollTop + modal.body.clientHeight);
+        if (hasMoreAfter && !loadingAfter && distBottom < 220) {
+          loadMoreAfter();
+        }
+      };
+      modal.body.addEventListener('scroll', cmtScrollListener, { passive: true });
+
+      window.requestAnimationFrame(() => {
+        if (mySeq !== tabRenderSeq || !modal.body.isConnected || !listEl) return;
+        const anchorRow = listEl.querySelector('.module-row.active');
+        if (anchorRow) {
+          scrollChildToCenter(modal.body, anchorRow);
+        }
+      });
+    } catch (err) {
+      if (mySeq !== tabRenderSeq || !modal.body.isConnected) return;
+      modal.body.innerHTML = `<div class="picker-empty">Erro ao listar comentários: ${escapeHtml((err && err.message) || err)}</div>`;
+    }
+  }
+
   modal.sheet.querySelectorAll('[data-loc-tab]').forEach((tabBtn) => {
     tabBtn.addEventListener('click', () => {
-      activeTab = tabBtn.dataset.locTab;
+      activeTab = tabBtn.dataset.locTab || 'books';
       syncTabs();
       if (activeTab === 'books') renderBooks();
       else if (activeTab === 'chapters') renderChapters();
-      else renderVerses();
+      else if (activeTab === 'verses') renderVerses();
+      else if (activeTab === 'commentaries') renderCommentariesTab();
     });
   });
 
-  renderBooks();
+  if (activeTab === 'chapters') renderChapters();
+  else if (activeTab === 'verses') renderVerses();
+  else if (activeTab === 'commentaries') renderCommentariesTab();
+  else renderBooks();
 }
 
 // FIM nav-modal.js
