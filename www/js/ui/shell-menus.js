@@ -55,9 +55,27 @@ const ORIGINAL_BADGE_OPTIONS = Object.freeze([
   { key: 'biblical_sacrifices', label: 'Sistema Sacrificial' }
 ]);
 
+// Fornecedores dinâmicos de secções exclusivas no menu dos três pontos por área
+// (usados por Exegese, Mapas, Fotos, etc.)
+const overflowAreaProviders = new Map();
+
 let recentMap = loadRecents();
 let activePopoverCleanup = null;
 let dropdownOpenSeq = 0;
+
+export function registerOverflowAreaProvider(workspaceId, providerFn) {
+  const key = String(workspaceId || '').trim().toLowerCase();
+  if (!key || typeof providerFn !== 'function') return;
+  overflowAreaProviders.set(key, providerFn);
+}
+
+export function unregisterOverflowAreaProvider(workspaceId, providerFn = null) {
+  const key = String(workspaceId || '').trim().toLowerCase();
+  if (!key) return;
+  if (!providerFn || overflowAreaProviders.get(key) === providerFn) {
+    overflowAreaProviders.delete(key);
+  }
+}
 
 function ensureActiveFolderStyles() {
   if (typeof document === 'undefined') return;
@@ -1082,11 +1100,12 @@ export async function openModuleDropdown({
 
 /**
  * Painel inferior (bottom sheet) dos três pontos da barra superior:
- * - Seção "Texto" aparece em todas as áreas do aplicativo.
- * - Seções específicas de cada área/subárea ficam isoladas em `buildAreaSpecificSectionsHtml`
- *   e `bindAreaSpecificEvents`:
+ * - Secção "Texto" aparece em todas as áreas do aplicativo (com todas as fontes de READER_FONTS).
+ * - Secções próprias de cada área:
  *   • Bíblia: Informações + Configurações
- *   • Biblioteca: Organizador IA, Backup no celular e Adicionar livro
+ *   • Biblioteca: Organizador IA, Backup no celular, Adicionar livro + Capas em lote (página atual)
+ *   • Exegese: herda as opções da aplicação mãe (`subArea`) + secções próprias da Exegese
+ *   • Mapas / Fotos / outros: delega ao fornecedor dinâmico registado em `registerOverflowAreaProvider`
  */
 export function openOverflowDropdown({ activeWorkspace = '', subArea = '' } = {}) {
   closeShellPopover();
@@ -1116,10 +1135,11 @@ export function openOverflowDropdown({ activeWorkspace = '', subArea = '' } = {}
   document.body.appendChild(backdrop);
 
   const bodyEl = sheet.querySelector('#ov-sheet-body');
-  let textExpanded = true;
+  let textExpanded = currentWs !== 'maps' && currentWs !== 'photos';
   let infoExpanded = true;
   let configExpanded = true;
   let libraryExpanded = true;
+  let libraryCoversExpanded = true;
   let ctxBadgesOpen = false;
   let origBadgesOpen = false;
   let closed = false;
@@ -1258,7 +1278,7 @@ export function openOverflowDropdown({ activeWorkspace = '', subArea = '' } = {}
     const origActiveCount = ORIGINAL_BADGE_OPTIONS.filter((o) => origFilters[o.key] !== false).length;
 
     return `
-      <!-- 2. INFORMAÇÕES (exclusivo da Bíblia) -->
+      <!-- INFORMAÇÕES (Bíblia e Exegese/Bíblia) -->
       <section class="ms-ov-group">
         <button type="button" class="ms-ov-group-head" id="ov-toggle-sec-info">
           <span>Informações</span>
@@ -1334,7 +1354,7 @@ export function openOverflowDropdown({ activeWorkspace = '', subArea = '' } = {}
         ` : ''}
       </section>
 
-      <!-- 3. CONFIGURAÇÕES (exclusivo da Bíblia) -->
+      <!-- CONFIGURAÇÕES (Bíblia e Exegese/Bíblia) -->
       <section class="ms-ov-group">
         <button type="button" class="ms-ov-group-head" id="ov-toggle-sec-config">
           <span>Configurações</span>
@@ -1356,6 +1376,13 @@ export function openOverflowDropdown({ activeWorkspace = '', subArea = '' } = {}
   }
 
   function buildLibrarySectionsHtml() {
+    const rowBtn = (act, label, iconHtml) => `
+      <button type="button" class="ms-ov-row" style="width:100%;border-left:0;border-right:0;border-top:0;background:transparent;cursor:pointer;text-align:left;" data-ov-lib-act="${act}">
+        <span class="ms-ov-label">${escapeHtml(label)}</span>
+        <span style="color:var(--text-muted);display:inline-flex;">${iconHtml}</span>
+      </button>
+    `;
+
     return `
       <!-- AÇÕES PRÓPRIAS DA BIBLIOTECA (abaixo de Texto) -->
       <section class="ms-ov-group">
@@ -1369,26 +1396,37 @@ export function openOverflowDropdown({ activeWorkspace = '', subArea = '' } = {}
               <span class="ms-ov-label">Organizador IA</span>
               <span style="color:var(--accent);display:inline-flex;">${renderUiIcon('geminiAi', { size: 16 })}</span>
             </button>
-            <button type="button" class="ms-ov-row" style="width:100%;border-left:0;border-right:0;border-top:0;background:transparent;cursor:pointer;text-align:left;" data-ov-lib-act="backup">
-              <span class="ms-ov-label">Backup no celular</span>
-              <span style="color:var(--text-muted);display:inline-flex;">${renderUiIcon('exportDoc', { size: 16 })}</span>
-            </button>
-            <button type="button" class="ms-ov-row" style="width:100%;border-left:0;border-right:0;border-top:0;background:transparent;cursor:pointer;text-align:left;" data-ov-lib-act="add_book">
-              <span class="ms-ov-label">Adicionar livro</span>
-              <span style="color:var(--text-muted);display:inline-flex;">${renderUiIcon('folder', { size: 16 })}</span>
-            </button>
+            ${rowBtn('backup', 'Backup no celular', renderUiIcon('exportDoc', { size: 16 }))}
+            ${rowBtn('add_book', 'Adicionar livro', renderUiIcon('folder', { size: 16 }))}
+          </div>
+        ` : ''}
+      </section>
+
+      <!-- CAPAS DA BIBLIOTECA EM LOTE (exclusivo da Biblioteca, sobre os livros da página principal) -->
+      <section class="ms-ov-group">
+        <button type="button" class="ms-ov-group-head" id="ov-toggle-sec-lib-covers">
+          <span>Capas da Biblioteca (Página atual)</span>
+          <span class="ms-ov-group-chevron">${libraryCoversExpanded ? '▾' : '▸'}</span>
+        </button>
+        ${libraryCoversExpanded ? `
+          <div class="ms-ov-group-body">
+            ${rowBtn('covers_overview', 'Gerenciador de capas em lote', renderUiIcon('library', { size: 16 }))}
+            ${rowBtn('covers_detect', 'Identificar livros e textos sem capa', renderUiIcon('search', { size: 16 }))}
+            ${rowBtn('covers_extract_pdf', 'Extrair capas do PDF em lote', renderUiIcon('exportDoc', { size: 16 }))}
+            ${rowBtn('covers_download_internet', 'Baixar capas da Internet em lote', renderUiIcon('photos', { size: 16 }))}
+            ${rowBtn('covers_clear_cache', 'Recarregar capas em alta qualidade', renderUiIcon('settings', { size: 16 }))}
           </div>
         ` : ''}
       </section>
     `;
   }
 
-  function buildAreaSpecificSectionsHtml(ws, sub, prefs) {
+  function buildStaticSectionsForWorkspace(ws, prefs) {
     if (ws === 'bible') {
-      return buildBibleSectionsHtml(prefs, sub);
+      return buildBibleSectionsHtml(prefs);
     }
     if (ws === 'library') {
-      return buildLibrarySectionsHtml(sub);
+      return buildLibrarySectionsHtml();
     }
     return '';
   }
@@ -1530,6 +1568,10 @@ export function openOverflowDropdown({ activeWorkspace = '', subArea = '' } = {}
       libraryExpanded = !libraryExpanded;
       render({ preserveScroll: true });
     });
+    bodyEl.querySelector('#ov-toggle-sec-lib-covers')?.addEventListener('click', () => {
+      libraryCoversExpanded = !libraryCoversExpanded;
+      render({ preserveScroll: true });
+    });
 
     bodyEl.querySelectorAll('[data-ov-lib-act]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -1542,12 +1584,9 @@ export function openOverflowDropdown({ activeWorkspace = '', subArea = '' } = {}
     });
   }
 
-  function bindAreaSpecificEvents(ws, sub) {
-    if (ws === 'bible') {
-      bindBibleEvents(sub);
-    } else if (ws === 'library') {
-      bindLibraryEvents(sub);
-    }
+  function bindStaticEventsForWorkspace(ws) {
+    if (ws === 'bible') bindBibleEvents();
+    else if (ws === 'library') bindLibraryEvents();
   }
 
   function render({ preserveScroll = true } = {}) {
@@ -1556,12 +1595,32 @@ export function openOverflowDropdown({ activeWorkspace = '', subArea = '' } = {}
     const targetScroll = preserveScroll ? Math.max(0, bodyEl.scrollTop) : 0;
     const prefs = store.getPrefs();
 
+    // Se estiver na Exegese, herda as opções da aplicação mãe (`currentSubArea`)
+    const inheritedWs = currentWs === 'exegesis' ? (currentSubArea || 'bible') : currentWs;
+
     bodyEl.innerHTML =
       buildTextSectionHtml(prefs) +
-      buildAreaSpecificSectionsHtml(currentWs, currentSubArea, prefs);
+      buildStaticSectionsForWorkspace(inheritedWs, prefs) +
+      '<div id="ov-dynamic-provider-host"></div>';
 
     bindTextEvents();
-    bindAreaSpecificEvents(currentWs, currentSubArea);
+    bindStaticEventsForWorkspace(inheritedWs);
+
+    // Injeta secções dinâmicas registadas pela área ativa (Exegese, Mapas, Fotos, etc.)
+    const dynHost = bodyEl.querySelector('#ov-dynamic-provider-host');
+    const provider = overflowAreaProviders.get(currentWs);
+    if (dynHost && typeof provider === 'function') {
+      try {
+        provider(dynHost, {
+          activeWorkspace: currentWs,
+          subArea: currentSubArea,
+          close,
+          rerender: () => render({ preserveScroll: true })
+        });
+      } catch (err) {
+        // ignora erro no fornecedor dinâmico
+      }
+    }
 
     if (preserveScroll) {
       bodyEl.scrollTop = targetScroll;
