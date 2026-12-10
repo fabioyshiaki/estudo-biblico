@@ -32,8 +32,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * Plugin Capacitor da Biblioteca (v6.5 — 4 Pools Dedicados com Fila Prioritária para PDF +
- * Entrega via Arquivo Local sem Base64 + Cancelamento de Prefetch Obsoleto).
+ * Plugin Capacitor da Biblioteca (v6.6 — 4 Pools Dedicados com Fila Prioritária para PDF +
+ * Capas em Alta Qualidade até 640px + Extração PDF / Download Internet / Análise Visual Off-line).
  */
 @CapacitorPlugin(name = "LibraryReader")
 public class LibraryReaderPlugin extends Plugin {
@@ -223,7 +223,6 @@ public class LibraryReaderPlugin extends Plugin {
 
         @Override
         public void run() {
-            // Descarta prefetches antigos imediatamente sem bloquear o PdfRenderer
             if (priority >= 5 && generation > 0L && generation < latestPdfGeneration.get()) {
                 JSObject cancelled = new JSObject();
                 cancelled.put("ok", false);
@@ -238,6 +237,14 @@ public class LibraryReaderPlugin extends Plugin {
                 call.reject(msg != null && !msg.trim().isEmpty() ? msg : "Erro ao renderizar PDF.");
             }
         }
+    }
+
+    private void saveBookCoverPathInDb(long bookId, String coverPath) {
+        if (bookId <= 0 || catalogDb == null) return;
+        SQLiteDatabase db = catalogDb.getWritableDatabase();
+        ContentValues cv = new ContentValues();
+        cv.put("cover_path", coverPath != null ? coverPath.trim() : "");
+        db.update("library_books", cv, "id=?", new String[] { String.valueOf(bookId) });
     }
 
     private JSObject registerBookFileInCatalog(File f, String categoryPath) {
@@ -703,6 +710,7 @@ public class LibraryReaderPlugin extends Plugin {
         runHeavy(call, () -> {
             engine.closeActivePdf();
             engine.clearDiskCaches();
+            LibraryCoverTools.clearHqCoverCache(getContext());
             SQLiteDatabase db = catalogDb.getWritableDatabase();
             db.beginTransaction();
             try {
@@ -725,6 +733,7 @@ public class LibraryReaderPlugin extends Plugin {
     public void clearLibraryImageCache(PluginCall call) {
         runHeavy(call, () -> {
             engine.clearDiskCaches();
+            LibraryCoverTools.clearHqCoverCache(getContext());
             JSObject out = new JSObject();
             out.put("ok", true);
             call.resolve(out);
@@ -732,7 +741,117 @@ public class LibraryReaderPlugin extends Plugin {
     }
 
     // =========================================================================
-    // INSPEÇÃO PROGRESSIVA PARA IA (1..7), CAPAS, PDF E EPUB (SOMENTE LEITURA)
+    // CAPAS EM ALTA DEFINIÇÃO + ANÁLISE OFF-LINE + EXTRAÇÃO PDF + DOWNLOAD INTERNET
+    // =========================================================================
+
+    @PluginMethod
+    public void getCover(PluginCall call) {
+        final String path = call.getString("path", "");
+        final String format = call.getString("format", "");
+        final String coverPath = call.getString("coverPath", "");
+        final int maxWidth = call.getInt("maxWidth", 420);
+        final boolean preferFile = Boolean.TRUE.equals(call.getBoolean("preferFile", false));
+
+        runCover(call, () -> call.resolve(
+            LibraryCoverTools.renderHighQualityCover(
+                getContext(), engine, path, format, coverPath, maxWidth, preferFile
+            )
+        ));
+    }
+
+    @PluginMethod
+    public void analyzeBookCover(PluginCall call) {
+        final String path = call.getString("path", "");
+        final String format = call.getString("format", "");
+        final String coverPath = call.getString("coverPath", "");
+
+        runCover(call, () -> call.resolve(
+            LibraryCoverTools.analyzeBookCover(engine, path, format, coverPath)
+        ));
+    }
+
+    @PluginMethod
+    public void extractPdfCover(PluginCall call) {
+        final JSObject data = call.getData();
+        final long bookId = data.optLong("id", 0L);
+        final String path = call.getString("path", "");
+        final int maxWidth = call.getInt("maxWidth", 560);
+
+        if (path == null || path.trim().isEmpty()) {
+            call.reject("Informe o caminho do PDF para extrair a capa.");
+            return;
+        }
+
+        runCover(call, () -> {
+            try {
+                JSObject res = LibraryCoverTools.extractPdfCoverToPersistentFile(
+                    getContext(), bookId, path, maxWidth
+                );
+                if (res.optBoolean("ok", false) && bookId > 0) {
+                    String savedPath = res.optString("coverPath", "");
+                    if (!savedPath.isEmpty()) {
+                        saveBookCoverPathInDb(bookId, savedPath);
+                    }
+                }
+                call.resolve(res);
+            } catch (Exception e) {
+                call.reject(e.getMessage() != null ? e.getMessage() : "Falha ao extrair capa do PDF.");
+            }
+        });
+    }
+
+    @PluginMethod
+    public void downloadBookCover(PluginCall call) {
+        final JSObject data = call.getData();
+        final long bookId = data.optLong("id", 0L);
+        final String title = call.getString("title", "");
+        final String author = call.getString("author", "");
+        final String publisher = call.getString("publisher", "");
+        final int maxWidth = call.getInt("maxWidth", 560);
+
+        if (title == null || title.trim().isEmpty()) {
+            call.reject("Informe o título do livro para buscar capa na Internet.");
+            return;
+        }
+
+        runHeavy(call, () -> {
+            try {
+                JSObject res = LibraryCoverTools.downloadCoverFromInternet(
+                    getContext(), bookId, title, author, publisher, maxWidth
+                );
+                if (res.optBoolean("ok", false) && bookId > 0) {
+                    String savedPath = res.optString("coverPath", "");
+                    if (!savedPath.isEmpty()) {
+                        saveBookCoverPathInDb(bookId, savedPath);
+                    }
+                }
+                call.resolve(res);
+            } catch (Exception e) {
+                call.reject(e.getMessage() != null ? e.getMessage() : "Falha ao baixar capa da Internet.");
+            }
+        });
+    }
+
+    @PluginMethod
+    public void clearBookCover(PluginCall call) {
+        final JSObject data = call.getData();
+        final long bookId = data.optLong("id", 0L);
+        final String coverPath = call.getString("coverPath", "");
+
+        runDb(call, () -> {
+            LibraryCoverTools.deletePersistentCoverIfOwned(getContext(), coverPath);
+            if (bookId > 0) {
+                saveBookCoverPathInDb(bookId, "");
+            }
+            JSObject out = new JSObject();
+            out.put("ok", true);
+            out.put("id", bookId);
+            call.resolve(out);
+        });
+    }
+
+    // =========================================================================
+    // INSPEÇÃO PROGRESSIVA PARA IA (1..7), PDF E EPUB (SOMENTE LEITURA)
     // =========================================================================
 
     @PluginMethod
@@ -754,19 +873,6 @@ public class LibraryReaderPlugin extends Plugin {
                 call.reject(e.getMessage() != null ? e.getMessage() : "Falha ao inspecionar documento.");
             }
         });
-    }
-
-    @PluginMethod
-    public void getCover(PluginCall call) {
-        final String path = call.getString("path", "");
-        final String format = call.getString("format", "");
-        final String coverPath = call.getString("coverPath", "");
-        final int maxWidth = call.getInt("maxWidth", 220);
-        final boolean preferFile = Boolean.TRUE.equals(call.getBoolean("preferFile", false));
-
-        runCover(call, () -> call.resolve(
-            engine.renderCoverThumbnail(path, format, coverPath, maxWidth, preferFile)
-        ));
     }
 
     @PluginMethod
