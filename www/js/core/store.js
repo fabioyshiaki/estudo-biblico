@@ -7,7 +7,7 @@ export const READER_THEMES = Object.freeze([
   { id: 'paper', label: 'Papel', isDark: false },
   { id: 'sepia', label: 'Sépia', isDark: false },
   { id: 'parchment', label: 'Pergaminho', isDark: false },
-  { id: 'classic', label: 'Clássico', isDark: false },
+  { id: 0 ? '' : 'classic', label: 'Clássico', isDark: false },
   { id: 'blue', label: 'Azul', isDark: false },
   { id: 'green', label: 'Verde', isDark: false },
   { id: 'midnight', label: 'Azul-noite', isDark: true },
@@ -77,6 +77,8 @@ export const DEFAULT_AREA_CONFIG = Object.freeze({
 const DEFAULT_PREFS = Object.freeze({
   theme: 'paper',
   fontSize: 19,
+  titleFontSize: 26,
+  epigraphFontSize: 18,
   lineHeight: 1.72,
   lineSpacing: 'normal',
   verseGap: 6,
@@ -84,6 +86,10 @@ const DEFAULT_PREFS = Object.freeze({
   justifyText: false,
   titleAlign: 'left',
   readerMargin: 'medium',
+  showDeuterocanon: true,
+  deuterocanonSource: 'auto',
+  fillMissingEpigraphs: true,
+  epigraphSource: 'auto',
   showStrongs: false,
   showMorph: false,
   showLemma: true,
@@ -124,6 +130,12 @@ function normalizeMode(mode) {
   return 'bible';
 }
 
+function clampInt(val, min, max, fallback) {
+  const n = Number(val);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(min, Math.min(max, Math.round(n)));
+}
+
 function mergePrefs(basePrefs, incoming = {}) {
   const src = incoming && typeof incoming === 'object' ? incoming : {};
   const merged = {
@@ -158,6 +170,19 @@ function mergePrefs(basePrefs, incoming = {}) {
     }
   };
 
+  merged.fontSize = clampInt(merged.fontSize, 13, 34, 19);
+  merged.titleFontSize = clampInt(merged.titleFontSize, 16, 44, 26);
+  merged.epigraphFontSize = clampInt(merged.epigraphFontSize, 12, 34, 18);
+  merged.verseGap = clampInt(merged.verseGap, 0, 28, 6);
+  merged.showDeuterocanon = merged.showDeuterocanon !== false;
+  merged.deuterocanonSource = typeof merged.deuterocanonSource === 'string' && merged.deuterocanonSource.trim()
+    ? merged.deuterocanonSource.trim()
+    : 'auto';
+  merged.fillMissingEpigraphs = merged.fillMissingEpigraphs !== false;
+  merged.epigraphSource = typeof merged.epigraphSource === 'string' && merged.epigraphSource.trim()
+    ? merged.epigraphSource.trim()
+    : 'auto';
+
   if (src.lineSpacing && LINE_SPACING_MAP[src.lineSpacing]) {
     merged.lineHeight = LINE_SPACING_MAP[src.lineSpacing];
   } else if (!LINE_SPACING_MAP[merged.lineSpacing]) {
@@ -186,9 +211,6 @@ function mergePrefs(basePrefs, incoming = {}) {
     merged.showLexGk = false;
     merged.showLexFreq = false;
   }
-
-  const gapNum = Number(merged.verseGap);
-  merged.verseGap = Number.isFinite(gapNum) ? Math.max(0, Math.min(28, Math.round(gapNum))) : 6;
 
   if (src.bibleSortBy === 'title' || src.bibleSortBy === 'abbr') {
     if (!src.areaConfig || !src.areaConfig.bible) {
