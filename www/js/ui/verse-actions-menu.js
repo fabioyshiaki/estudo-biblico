@@ -1,15 +1,16 @@
 /**
  * Menu de ações por versículo (botão ⋮ discreto ao final de cada versículo na área da Bíblia).
  * Visual editorial leve (sem botão × — tocar fora fecha imediatamente, sem escurecer o texto).
- * Contém exatamente as 8 opções solicitadas:
- * 1. Copiar
- * 2. Copiar intervalo (versículos antes e/ou depois)
- * 3. Comparar (com outras versões instaladas, em caixa sobre a área)
- * 4. Adicionar a estudo (lista de estudos escritos + escolha da seção/posição)
- * 5. Adicionar a nota (envia direto para a nota aberta ou oferece as opções de notas)
- * 6. Editar texto (edição local reversível sem alterar o arquivo original)
- * 7. Comentário (exibe todos os comentários instalados que cobrem esta passagem)
- * 8. Referências (mostra todas as referências disponíveis deste versículo)
+ * Contém as 9 opções:
+ * 1. Ler (inicia leitura em voz alta offline a partir deste versículo, sem ler os números)
+ * 2. Copiar
+ * 3. Copiar intervalo (versículos antes e/ou depois)
+ * 4. Comparar (com outras versões instaladas, em caixa sobre a área)
+ * 5. Adicionar a estudo (lista de estudos escritos + escolha da seção/posição)
+ * 6. Adicionar a nota (envia direto para a nota aberta ou oferece as opções de notas)
+ * 7. Editar texto (edição local reversível sem alterar o arquivo original)
+ * 8. Comentário (exibe todos os comentários instalados que cobrem esta passagem)
+ * 9. Referências (mostra todas as referências disponíveis deste versículo)
  */
 
 import { store } from '../core/store.js';
@@ -50,6 +51,15 @@ function escapeHtml(str) {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
+}
+
+function cleanVerseTextForSpeech(text) {
+  return String(text || '')
+    .replace(/\u00A0/g, ' ')
+    .replace(/[\u00B9\u00B2\u00B3\u2070-\u2079]+/g, '')
+    .replace(/\s+([,.;:!?])/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 async function copyTextToClipboard(text) {
@@ -127,7 +137,7 @@ export function ensureVerseActionsMenuStyles() {
       position: fixed;
       z-index: 1565;
       width: min(296px, calc(100vw - 24px));
-      max-height: min(76dvh, 480px);
+      max-height: min(76dvh, 520px);
       display: flex;
       flex-direction: column;
       overflow: hidden;
@@ -1259,6 +1269,24 @@ async function openCommentariesForVerseModal({
 }
 
 // ============================================================================
+// LEITURA EM VOZ ALTA A PARTIR DO VERSÍCULO (SEM NÚMEROS DE VERSÍCULO)
+// ============================================================================
+
+function buildChapterSpeechFromVerse(startVerse, fallbackVerseText, chapterVerses = []) {
+  const fromNum = Number(startVerse) || 1;
+  const list = (Array.isArray(chapterVerses) ? chapterVerses : [])
+    .filter((v) => v && Number(v.verse) >= fromNum)
+    .sort((a, b) => Number(a.verse) - Number(b.verse))
+    .map((v) => cleanVerseTextForSpeech(v.plainText))
+    .filter(Boolean);
+
+  if (list.length) {
+    return list.join('\n');
+  }
+  return cleanVerseTextForSpeech(fallbackVerseText);
+}
+
+// ============================================================================
 // MENU PRINCIPAL ⋮ DO VERSÍCULO (DISCRETO, SEM × — TOCAR FORA FECHA)
 // ============================================================================
 
@@ -1296,7 +1324,7 @@ export async function openVerseActionsMenu({
   const vw = window.innerWidth || 360;
   const vh = window.innerHeight || 640;
   const panelW = Math.min(296, vw - 24);
-  const estH = openNote ? 420 : 380;
+  const estH = openNote ? 464 : 424;
 
   let left = Math.round((vw - panelW) / 2);
   let top = Math.max(58, Math.round((vh - estH) / 2));
@@ -1320,6 +1348,10 @@ export async function openVerseActionsMenu({
       <span class="vam-ref-title">${escapeHtml(refLabel)}</span>
     </div>
     <div class="vam-list">
+      <button type="button" class="vam-item" data-vam-act="read">
+        <span>Ler</span>
+        <span class="vam-item-sub">Ouvir a partir deste versículo</span>
+      </button>
       <button type="button" class="vam-item" data-vam-act="copy">
         <span>Copiar</span>
       </button>
@@ -1395,7 +1427,20 @@ export async function openVerseActionsMenu({
     const act = btn.getAttribute('data-vam-act');
     close();
 
-    if (act === 'copy') {
+    if (act === 'read') {
+      const speechText = buildChapterSpeechFromVerse(verse, verseText, chapterVerses);
+      if (!speechText) {
+        eventBus.emit(EVENTS.TOAST, 'Nenhum texto legível encontrado neste versículo.');
+        return;
+      }
+      window.dispatchEvent(new CustomEvent('app:tts-speak', {
+        detail: {
+          text: speechText,
+          title: refLabel,
+          contextKey: `bible:${book}:${chapter}:v${verse}`
+        }
+      }));
+    } else if (act === 'copy') {
       const payload = bibleLabel
         ? `${refLabel} (${bibleLabel})\n${verseText}`
         : `${refLabel}\n${verseText}`;
