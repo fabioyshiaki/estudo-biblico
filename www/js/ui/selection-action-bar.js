@@ -4,7 +4,8 @@
  * - Leitura: Copiar | Pesquisar (Bíblia, Dicionários, Comentários, Unificada) | Enviar (Nota, Estudo, IA).
  * - Campos editáveis (<input> / <textarea>): Recortar | Copiar | Colar | Pesquisar.
  * - Execução nativa no `touchend` (Android WebView) + `click` (mouse/teclado) sem perder a seleção.
- * - Ignora seleções dentro da Mesa Exegética (#exegesis-overlay) para não conflitar com o motor de marcações.
+ * - Ativa tanto nos leitores principais quanto na Mesa Exegética (#exegesis-overlay),
+ *   ignorando apenas áreas de edição rica (`contenteditable="true"` como Notas e Estudo).
  */
 
 let initialized = false;
@@ -100,7 +101,7 @@ export function ensureSelectionActionBarStyles() {
   st.textContent = `
     .sab-bar {
       position: fixed;
-      z-index: 1580;
+      z-index: 1680;
       display: inline-flex;
       align-items: center;
       gap: 2px;
@@ -156,7 +157,7 @@ export function ensureSelectionActionBarStyles() {
     }
     .sab-menu {
       position: fixed;
-      z-index: 1585;
+      z-index: 1685;
       min-width: 214px;
       max-width: min(272px, calc(100vw - 20px));
       padding: 5px 0;
@@ -214,7 +215,7 @@ function getSelectionRectAndInfo() {
 
   // 1. Seleção dentro de <input> ou <textarea>
   if (isEditableElement(activeEl) && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA')) {
-    if (activeEl.closest('#exegesis-overlay, [data-sab-skip="1"]')) return null;
+    if (activeEl.closest('[data-sab-skip="1"]')) return null;
     const start = Number(activeEl.selectionStart) || 0;
     const end = Number(activeEl.selectionEnd) || 0;
     const text = end > start ? String(activeEl.value || '').slice(start, end) : '';
@@ -230,7 +231,7 @@ function getSelectionRectAndInfo() {
     };
   }
 
-  // 2. Seleção em texto de leitura
+  // 2. Seleção em texto de leitura (aplicações principais, Exegese e Popups)
   const sel = window.getSelection ? window.getSelection() : null;
   if (!sel || sel.isCollapsed || sel.rangeCount === 0) return null;
 
@@ -241,7 +242,7 @@ function getSelectionRectAndInfo() {
   const anchorEl = anchorNode && anchorNode.nodeType === 1 ? anchorNode : anchorNode?.parentElement;
   if (!anchorEl) return null;
 
-  if (anchorEl.closest('#exegesis-overlay, .sab-bar, .sab-menu, [data-sab-skip="1"]')) {
+  if (anchorEl.closest('.sab-bar, .sab-menu, [data-sab-skip="1"], [contenteditable="true"]')) {
     return null;
   }
 
@@ -363,7 +364,6 @@ function renderSubmenu() {
 }
 
 function updateFromSelection() {
-  // Não interfere enquanto o usuário está interagindo com os botões da barra/submenu
   if (Date.now() - lastBarTouchStartAt < 380) return;
 
   const info = getSelectionRectAndInfo();
@@ -517,7 +517,6 @@ export function initSelectionActionBar(opts = {}) {
   document.body.appendChild(barEl);
   document.body.appendChild(submenuEl);
 
-  // Desktop: evita perda de seleção no mousedown (sem cancelar click)
   const onMouseDownKeepSelection = (ev) => {
     lastBarTouchStartAt = Date.now();
     ev.preventDefault();
@@ -525,7 +524,6 @@ export function initSelectionActionBar(opts = {}) {
   barEl.addEventListener('mousedown', onMouseDownKeepSelection);
   submenuEl.addEventListener('mousedown', onMouseDownKeepSelection);
 
-  // Android WebView (touch): evita perda de seleção no touchstart e dispara no touchend
   const onTouchStartRecord = (ev) => {
     lastBarTouchStartAt = Date.now();
     ev.preventDefault();
@@ -574,7 +572,6 @@ export function initSelectionActionBar(opts = {}) {
     executeSubmenuAction(item.getAttribute('data-sab-sub'));
   }, { passive: false });
 
-  // Fallback para mouse, stylus e acessibilidade (ignora se acabou de disparar via touch)
   barEl.addEventListener('click', (ev) => {
     if (Date.now() - lastTouchActionAt < 500) return;
     const btn = ev.target.closest('[data-sab-act]');
