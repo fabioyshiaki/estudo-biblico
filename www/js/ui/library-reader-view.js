@@ -1,7 +1,8 @@
 /**
- * Leitor interno da Biblioteca (v6.5 — PDF ultraveloz sem Base64 + 2 Estágios +
- * Prefetch Direcional Prioritário + Decodificação Assíncrona + EPUB com Prefetch).
- * - Botões adjacentes e separados na barra superior para Capítulos/Sumário, Marcações e Busca (PDF & EPUB).
+ * Leitor interno da Biblioteca (v6.6 — PDF ultraveloz sem Base64 + 2 Estágios +
+ * Prefetch Direcional Prioritário + Decodificação Assíncrona + EPUB com Prefetch +
+ * Botão Dedicado de Leitura em Voz Alta TTS Offline PT-BR).
+ * - Botões adjacentes e separados na barra superior para Capítulos/Sumário, Marcações, Busca e Ouvir (TTS).
  * - Gestos táteis: arrasto horizontal (1 dedo) para mudar página/capítulo no modo paginado e
  *   pinça com 2 dedos para zoom no PDF ou ajuste de fonte no EPUB.
  * - Modo Contínuo vertical (rolar para baixo) e Modo Paginado tanto para PDF quanto para EPUB.
@@ -12,6 +13,13 @@
  */
 
 import { enhanceBibleReferences } from '../core/bible-refs.js';
+import {
+  getTtsState,
+  pauseTts,
+  resumeTts,
+  startTtsReading,
+  subscribeTtsState
+} from '../core/tts-service.js';
 import {
   getLibraryPrefs,
   updateLibraryPrefs,
@@ -55,6 +63,12 @@ import { renderUiIcon } from './ui-icons.js';
 const ICON_BOOKMARK_SVG =
   '<svg class="ui-ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
   '<path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path></svg>';
+
+const ICON_TTS_SVG =
+  '<svg class="ui-ic" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>' +
+  '<path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>' +
+  '<path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path></svg>';
 
 const MAX_CONT_PDF_RADIUS = 18;
 const TEXT_LAYER_DEBOUNCE_MS = 220;
@@ -105,6 +119,17 @@ function decodeImageUrlOffscreen(url) {
   });
 }
 
+function extractReadableTextFromElement(el) {
+  if (!el) return '';
+  const clone = el.cloneNode(true);
+  clone.querySelectorAll('script, style, svg, button').forEach((n) => n.remove());
+  return String(clone.innerText || clone.textContent || '')
+    .replace(/\r\n/g, '\n')
+    .replace(/[ \t]+/g, ' ')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
 export function mountLibraryReader({
   containerEl,
   book,
@@ -128,6 +153,11 @@ export function mountLibraryReader({
   // Estado comum do leitor
   let activeDrawer = ''; // '' | 'toc' | 'bookmarks' | 'search' | 'display'
   let bookState = { ...book };
+
+  // Estado de leitura em voz alta (TTS)
+  let ttsBusy = false;
+  let lastTtsContextKey = '';
+  let unsubTts = null;
 
   // Estado de Sumário e Marcações
   let dbTocItems = [];
@@ -211,6 +241,9 @@ export function mountLibraryReader({
         </div>
 
         <div class="lib-reader-actions">
+          <button type="button" class="lib-btn lib-btn--icon" id="lib-rd-tts" title="Ouvir livro em voz alta (TTS Offline PT-BR)" aria-label="Ouvir livro em voz alta">
+            ${ICON_TTS_SVG}
+          </button>
           <button type="button" class="lib-btn lib-btn--icon" id="lib-rd-toc" title="Capítulos / Sumário" aria-label="Capítulos / Sumário">
             ${renderUiIcon('menu', { size: 17 })}
           </button>
@@ -275,6 +308,124 @@ export function mountLibraryReader({
   const prevBtnEl = containerEl.querySelector('#lib-rd-prev');
   const nextBtnEl = containerEl.querySelector('#lib-rd-next');
   const favStarEl = containerEl.querySelector('#lib-rd-fav-star');
+  const ttsBtnEl = containerEl.querySelector('#lib-rd-tts');
+
+  function getCurrentTtsContextKey() {
+    return isPdf
+      ? `pdf:${bookState.path}:${pdfPageIndex}`
+      : `epub:${bookState.path}:${epubChapterIndex}`;
+  }
+
+  function syncTtsButtonVisual(ttsSnap = getTtsState()) {
+    if (!ttsBtnEl) return;
+    const playingHere = Boolean(
+      ttsSnap &&
+      ttsSnap.status === 'playing' &&
+      lastTtsContextKey &&
+      lastTtsContextKey === getCurrentTtsContextKey()
+    );
+    ttsBtnEl.classList.toggle('lib-btn--primary', playingHere);
+    ttsBtnEl.setAttribute('aria-pressed', playingHere ? 'true' : 'false');
+    ttsBtnEl.title = playingHere
+      ? 'Pausar leitura em voz alta'
+      : 'Ouvir livro em voz alta (TTS Offline PT-BR)';
+  }
+
+  async function handleReaderTtsToggle() {
+    if (destroyed || ttsBusy) return;
+    const ctxKey = getCurrentTtsContextKey();
+    const curTts = getTtsState();
+
+    // 1. Se há seleção ativa feita pelo usuário, lê imediatamente a seleção
+    const selText = window.getSelection ? String(window.getSelection().toString() || '').trim() : '';
+    if (selText.length >= 6) {
+      lastTtsContextKey = `sel:${ctxKey}`;
+      await startTtsReading({
+        text: selText,
+        title: `${bookState.title || bookState.fileName} (Seleção)`
+      });
+      syncTtsButtonVisual();
+      return;
+    }
+
+    // 2. Pausar ou retomar se já estivermos na mesma página/capítulo
+    if (curTts.status === 'playing' && lastTtsContextKey === ctxKey) {
+      pauseTts();
+      syncTtsButtonVisual();
+      return;
+    }
+    if (curTts.status === 'paused' && lastTtsContextKey === ctxKey && curTts.totalChunks > 0) {
+      resumeTts();
+      syncTtsButtonVisual();
+      return;
+    }
+
+    // 3. Extrair texto da página (PDF) ou do capítulo (EPUB) atual
+    ttsBusy = true;
+    try {
+      const bookTitle = bookState.title || bookState.fileName || 'Biblioteca';
+      let textToRead = '';
+      let readTitle = bookTitle;
+
+      if (isPdf) {
+        readTitle = `${bookTitle} — Pág. ${pdfPageIndex + 1}`;
+        const layout = await fetchPdfPageLayoutCached(bookState.path, pdfPageIndex + 1, {
+          useOcrFallback: true,
+          forceRefresh: false
+        }).catch(() => null);
+
+        if (destroyed) return;
+
+        if (layout) {
+          if (typeof layout.text === 'string' && layout.text.trim()) {
+            textToRead = layout.text.trim();
+          } else if (Array.isArray(layout.boxes) && layout.boxes.length) {
+            textToRead = layout.boxes
+              .map((b) => (b && b.text ? String(b.text).trim() : ''))
+              .filter(Boolean)
+              .join(' ')
+              .trim();
+          }
+        }
+
+        if (!textToRead && stageEl) {
+          const domLayer = stageEl.querySelector(`.lib-pdf-page-frame[data-page-idx="${pdfPageIndex}"] .lib-pdf-text-layer`);
+          textToRead = extractReadableTextFromElement(domLayer);
+        }
+
+        if (!textToRead) {
+          onToast('Nenhum texto extraível nesta página do PDF. Use a busca/OCR para indexar páginas escaneadas.');
+          return;
+        }
+      } else {
+        readTitle = `${bookTitle} — ${epubChapterTitle || `Cap. ${epubChapterIndex + 1}`}`;
+        let artEl = null;
+        if (stageEl) {
+          if (prefs.epubScrollMode === 'continuous') {
+            artEl = stageEl.querySelector(`.lib-epub-cont-ch[data-ch-idx="${epubChapterIndex}"] .lib-epub-article`);
+          }
+          if (!artEl) {
+            artEl = stageEl.querySelector('#lib-epub-article') || stageEl.querySelector('.lib-epub-article');
+          }
+        }
+        textToRead = extractReadableTextFromElement(artEl);
+
+        if (!textToRead) {
+          onToast('Nenhum texto legível encontrado neste capítulo.');
+          return;
+        }
+      }
+
+      lastTtsContextKey = ctxKey;
+      const started = await startTtsReading({ text: textToRead, title: readTitle });
+      if (!started) {
+        onToast('Não foi possível iniciar a leitura em voz alta.');
+      }
+      syncTtsButtonVisual();
+    } finally {
+      ttsBusy = false;
+    }
+  }
 
   function showZoomPill(label) {
     if (!zoomPillEl) return;
@@ -392,6 +543,7 @@ export function mountLibraryReader({
       if (prevBtnEl) prevBtnEl.disabled = epubChapterIndex <= 0;
       if (nextBtnEl) nextBtnEl.disabled = epubChapterIndex >= total - 1;
     }
+    syncTtsButtonVisual();
   }
 
   function persistProgressNow() {
@@ -752,8 +904,7 @@ export function mountLibraryReader({
       }
     }
   }
-
-  // ==========================================================================
+// ==========================================================================
   // RENDERIZAÇÃO PDF — MODO CONTÍNUO VERTICAL (ROLAR PARA BAIXO)
   // ==========================================================================
 
@@ -1430,6 +1581,7 @@ export function mountLibraryReader({
     pdfPageCount = Math.max(0, Number(newBook.totalPages) || 0);
     pdfPageIndex = Math.max(0, Number(newBook.currentPage) || 0);
     pdfDirection = 1;
+    lastTtsContextKey = '';
     dbTocItems = [];
     bookBookmarks = [];
     pdfSearchState.query = '';
@@ -1442,6 +1594,7 @@ export function mountLibraryReader({
 
     if (titleEl) titleEl.textContent = bookState.title || bookState.fileName || 'PDF';
     if (favStarEl) favStarEl.innerHTML = bookState.isFavorite ? '&#9733;' : '&#9734;';
+    syncTtsButtonVisual();
 
     await initPdfReader();
   }
@@ -1667,12 +1820,18 @@ export function mountLibraryReader({
   }
 
   // ==========================================================================
-  // EVENTOS DE CONTROLE, REDIMENSIONAMENTO E TECLADO
+  // EVENTOS DE CONTROLE, TTS, REDIMENSIONAMENTO E TECLADO
   // ==========================================================================
 
   containerEl.querySelector('#lib-rd-back')?.addEventListener('click', () => {
     destroy();
     onClose();
+  });
+
+  ttsBtnEl?.addEventListener('click', handleReaderTtsToggle);
+
+  unsubTts = subscribeTtsState((snap) => {
+    if (!destroyed) syncTtsButtonVisual(snap);
   });
 
   containerEl.querySelector('#lib-rd-toc')?.addEventListener('click', () => {
@@ -1766,6 +1925,10 @@ export function mountLibraryReader({
   function destroy() {
     if (destroyed) return;
     destroyed = true;
+    if (unsubTts) {
+      try { unsubTts(); } catch (err) { /* noop */ }
+      unsubTts = null;
+    }
     disconnectObservers();
     gestures.destroy();
     if (scrollRafId) window.cancelAnimationFrame(scrollRafId);
