@@ -5,8 +5,8 @@
  * - settings-sources-tab.js (Fontes)
  * - settings-ai-tab.js (IA Dual-Instance: Pro Créditos + Free Tier)
  * - settings-system-manual-tabs.js (Sistema/Logs e Manual)
- * - Inclui atalho rápido para a pasta pública `EstudoBiblico/Download` e status do Texto Original
- *   nas abas Fontes e Dados & Offline.
+ * - Mantém o botão "Verificar pasta de download" sempre visível e acessível em todas
+ *   as abas das Configurações Gerais.
  */
 
 import { nativeBridge } from '../bridge/native-bridge.js';
@@ -54,7 +54,7 @@ export function openSettingsModal({ initialTab = 'sources', initialKind = null }
   });
   if (!modal || !modal.body) return;
 
-  // Faixa compacta de acesso rápido à pasta pública EstudoBiblico/Download e status do Texto Original
+  // Faixa sempre visível em todas as abas das Configurações Gerais
   const workspaceStrip = document.createElement('div');
   workspaceStrip.id = 'cfg-workspace-inbox-strip';
   workspaceStrip.style.cssText = [
@@ -74,8 +74,8 @@ export function openSettingsModal({ initialTab = 'sources', initialKind = null }
       Pasta pública: <strong style="color:var(--text-main, #1f2328);">EstudoBiblico/Download</strong>
     </span>
     <span style="display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;">
-      <button type="button" class="vs-chip-btn is-active" id="cfg-btn-check-inbox" style="min-height:30px;padding:4px 10px;font-size:12.2px;">
-        Organizar Download &amp; Texto Original
+      <button type="button" class="vs-chip-btn is-active" id="cfg-btn-check-inbox" style="min-height:30px;padding:4px 10px;font-size:12.2px;" title="Verificar e organizar arquivos novos em EstudoBiblico/Download">
+        Verificar pasta de download
       </button>
       <button type="button" class="vs-chip-btn" id="cfg-btn-open-workspace" style="min-height:30px;padding:4px 10px;font-size:12.2px;">
         Abrir pasta
@@ -129,7 +129,7 @@ export function openSettingsModal({ initialTab = 'sources', initialKind = null }
       const st = appLogger.getStats();
       sysTabBtn.textContent = st.errors > 0 ? `Sistema (${st.errors})` : 'Sistema';
     }
-    workspaceStrip.style.display = (activeTab === 'sources' || activeTab === 'data') ? 'flex' : 'none';
+    workspaceStrip.style.display = 'flex';
   }
 
   function switchToTab(nextTab) {
