@@ -3,8 +3,9 @@
  *
  * Oferece dois modos de entrada sobre o mesmo conjunto de dados e renderizadores:
  * 1. `openSacrificesWorkspaceModal` -> Workspace completo acoplado ao menu principal e à barra
- *    superior (`#strip-workspace`), com as 6 abas:
- *    - `types`      : Tipos & Taxonomia (15 termos hebraicos/gregos, rito do sangue e queima)
+ *    superior (`#strip-workspace`), sem barra de abas extra abaixo do topo: todas as 6 seções
+ *    ficam diretamente na 2ª caixa da barra superior:
+ *    - `types`      : Tipos & Ritos (15 termos hebraicos/gregos, rito do sangue e queima)
  *    - `consult`    : Consultor "Quem / Condição → Oferta" (filtros cruzados + escala de pobreza)
  *    - `calculator` : Calculadora Sacrificial Prescritiva (Nm 28–29, Lv 16, Lv 23, Êx 29)
  *    - `history`    : Relatos Históricos & Evolução em 5 Períodos (separados das prescrições)
@@ -24,6 +25,10 @@ import {
   clearWorkspaceTopbarOwner,
   getWorkspaceTopbarAnchorTop
 } from '../core/workspace-topbar-bridge.js';
+import {
+  registerOverflowAreaProvider,
+  unregisterOverflowAreaProvider
+} from './shell-menus.js';
 import {
   OFFERER_ROLE_LABELS,
   RECORD_KIND_LABELS,
@@ -130,35 +135,6 @@ export function ensureSacrificesPanelStyles() {
     }
     .sac-header.hidden {
       display: none !important;
-    }
-    .sac-tabbar {
-      display: flex;
-      gap: 6px;
-      padding: 8px 12px;
-      overflow-x: auto;
-      border-bottom: 1px solid var(--border, rgba(31, 35, 40, 0.12));
-      background: var(--bg-surface, #fbf9f4);
-      flex-shrink: 0;
-      -webkit-overflow-scrolling: touch;
-    }
-    .sac-tab-btn {
-      min-height: 33px;
-      padding: 4px 11px;
-      border-radius: 999px;
-      border: 1.5px solid var(--border, rgba(31, 35, 40, 0.18));
-      background: var(--bg-app, #f5f1e8);
-      color: var(--text-main, #1f2328);
-      font-family: inherit;
-      font-size: 12.2px;
-      font-weight: 700;
-      cursor: pointer;
-      white-space: nowrap;
-      flex-shrink: 0;
-    }
-    .sac-tab-btn.is-active {
-      background: #b91c1c;
-      border-color: #b91c1c;
-      color: #ffffff;
     }
     .sac-scroll {
       flex: 1 1 auto;
@@ -451,7 +427,7 @@ function renderMissingDbHtml({ onOpenDownloadInbox = null } = {}) {
       </div>
       ${typeof onOpenDownloadInbox === 'function' ? `
         <div class="sac-btn-row">
-          <button type="button" class="sac-btn sac-btn--primary" id="sac-open-inbox">Verificar pasta Download</button>
+          <button type="button" class="sac-btn sac-btn--primary" id="sac-open-inbox">Verificar pasta de download</button>
         </div>
       ` : ''}
     </section>
@@ -1041,7 +1017,7 @@ function renderVerseBundleHtml(bnd, { hasAi = false, hasDict = false, showOpenFu
       <div class="sac-card">
         <div class="sac-title">Sem registo sacrificial indexado diretamente em ${escapeHtml(bnd.refPt)}</div>
         <div style="color:var(--text-muted);">
-          Explore passagens centrais como <strong>Lv 1:3</strong>, <strong>Lv 16:14</strong>, <strong>Nm 28:3</strong>, <strong>1Rs 8:63</strong> ou <strong>Hb 9:12</strong>, ou use as abas de Tipos, Consultor e Calculadora.
+          Explore passagens centrais como <strong>Lv 1:3</strong>, <strong>Lv 16:14</strong>, <strong>Nm 28:3</strong>, <strong>1Rs 8:63</strong> ou <strong>Hb 9:12</strong>, ou use as seções na 2ª caixa da barra superior.
         </div>
         <div class="sac-btn-row">
           <button type="button" class="sac-btn" data-sac-jump="3:1:3">Lv 1:3 (Holocausto)</button>
@@ -1137,7 +1113,7 @@ function renderVerseBundleHtml(bnd, { hasAi = false, hasDict = false, showOpenFu
   `;
 }
 
-// CONTINUA NA PARTE 2B (cole o Bloco 31C Parte 2B imediatamente abaixo desta linha)
+// === FIM DA PARTE 1 DE 2 — COLE A PARTE 2 DE 2 IMEDIATAMENTE ABAIXO ===
 function createInitialSacrificesState(overrides = {}) {
   return {
     activeTab: 'types', // 'types' | 'consult' | 'calculator' | 'history' | 'context' | 'verse'
@@ -1424,7 +1400,7 @@ export function closeSacrificesWorkspaceModal() {
 
 /**
  * Abre o espaço de trabalho completo do Sistema Sacrificial Bíblico acoplado ao menu principal
- * e à barra superior unificada (`#strip-workspace`).
+ * e à barra superior unificada (`#strip-workspace`), com todas as 6 seções diretamente na 2ª caixa.
  */
 export async function openSacrificesWorkspaceModal({
   book = 1,
@@ -1457,7 +1433,7 @@ export async function openSacrificesWorkspaceModal({
     calcPentecostMode: (savedMem && savedMem.calcPentecostMode) || 'numbers28',
     histPeriod: (savedMem && savedMem.histPeriod) || 'all',
     contextSub: (savedMem && savedMem.contextSub) || 'mishnah',
-    activeTopMenu: '' // '' | 'tab' | 'actions'
+    activeTopMenu: '' // '' | 'sections'
   });
 
   let pendingRestoreScroll = savedMem && !initialTab ? (Number(savedMem.scrollTop) || 0) : 0;
@@ -1493,9 +1469,11 @@ export async function openSacrificesWorkspaceModal({
           <strong style="font-size:15.5px;">Sistema Sacrificial Bíblico</strong>
           <div style="font-size:11.6px;color:var(--text-muted);">${escapeHtml(formatReference(curBook, curChapter, curVerse))}</div>
         </div>
-        <button type="button" class="sac-btn" id="sac-ws-close">&times; Fechar</button>
+        <div class="sac-btn-row">
+          <button type="button" class="sac-btn sac-btn--primary" id="sac-ws-sec-btn">Seções &#9662;</button>
+          <button type="button" class="sac-btn" id="sac-ws-close">&times; Fechar</button>
+        </div>
       </header>
-      <div class="sac-tabbar" id="sac-ws-tabbar" role="tablist"></div>
       <div class="sac-scroll" id="sac-ws-scroll">
         <div class="sac-inner" id="sac-ws-body">
           <div class="sac-card" style="text-align:center;padding:24px;">Carregando Sistema Sacrificial Bíblico...</div>
@@ -1508,10 +1486,10 @@ export async function openSacrificesWorkspaceModal({
   document.body.appendChild(overlay);
   activeWorkspaceOverlay = overlay;
 
-  const tabBarEl = overlay.querySelector('#sac-ws-tabbar');
   const scrollEl = overlay.querySelector('#sac-ws-scroll');
   const bodyEl = overlay.querySelector('#sac-ws-body');
   const menuHostEl = overlay.querySelector('#sac-ws-menu-host');
+  const headerSecBtn = overlay.querySelector('#sac-ws-sec-btn');
 
   function closeTopMenus() {
     state.activeTopMenu = '';
@@ -1519,26 +1497,16 @@ export async function openSacrificesWorkspaceModal({
     syncUnifiedTopbar();
   }
 
-  function getBoxPosition(boxId, fallbackRight = false) {
-    const topPx = getWorkspaceTopbarAnchorTop();
-    const rect = document.getElementById(boxId)?.getBoundingClientRect();
-    if (rect && (!fallbackRight || window.innerWidth > 540)) {
-      const leftPx = Math.max(8, Math.min(window.innerWidth - 320, Math.round(rect.left)));
-      return `top:${topPx}px;left:${leftPx}px;`;
+  function getSecondaryBoxPosition() {
+    const topPx = docked ? getWorkspaceTopbarAnchorTop() : 58;
+    const rect = document.getElementById('btn-ws-top-secondary')?.getBoundingClientRect();
+    if (rect && rect.width > 40) {
+      const vw = window.innerWidth || 360;
+      const width = Math.min(vw - 16, Math.max(230, Math.min(312, Math.round(rect.width))));
+      const leftPx = Math.max(8, Math.min(vw - width - 8, Math.round(rect.left)));
+      return `top:${topPx}px;left:${leftPx}px;width:${width}px;`;
     }
-    return fallbackRight ? `top:${topPx}px;right:10px;` : `top:${topPx}px;left:10px;`;
-  }
-
-  function getSecondarySummaryLabel() {
-    if (!atlas || !atlas.available) return 'Instalar banco';
-    if (state.activeTab === 'calculator') {
-      const found = CALC_SCOPES.find((s) => s.id === state.calcScope);
-      return found ? found.label.split('(')[0].trim() : 'Calculadora';
-    }
-    if (state.activeTab === 'verse') {
-      return formatReference(curBook, curChapter, curVerse);
-    }
-    return `${atlas.counts.types} tipos • ${atlas.counts.mishnah} Mishná`;
+    return `top:${topPx}px;right:10px;`;
   }
 
   async function ensureLazyContextLoaded() {
@@ -1608,17 +1576,19 @@ export async function openSacrificesWorkspaceModal({
     await ensureLazyContextLoaded();
   }
 
-  function openTabMenu() {
+  // 2ª caixa da barra superior: contém exclusivamente as 6 seções (substituindo a barra inferior removida)
+  function openSectionsMenu() {
     if (!menuHostEl) return;
-    state.activeTopMenu = 'tab';
+    state.activeTopMenu = 'sections';
     syncUnifiedTopbar();
 
     menuHostEl.innerHTML = `
       <div class="sac-menu-backdrop" id="sac-m-bg"></div>
-      <div class="sac-menu-panel" style="${getBoxPosition('ws-top-box1', false)}">
+      <div class="sac-menu-panel" style="${getSecondaryBoxPosition()}">
         ${SAC_TABS.map((t) => `
           <button type="button" class="sac-menu-item${state.activeTab === t.id ? ' is-active' : ''}" data-sac-m-tab="${t.id}">
             <span>${escapeHtml(t.label)}</span>
+            ${state.activeTab === t.id ? '<span>&#10003;</span>' : ''}
           </button>
         `).join('')}
       </div>
@@ -1629,77 +1599,64 @@ export async function openSacrificesWorkspaceModal({
     });
   }
 
-  function openActionsMenu() {
-    if (!menuHostEl) return;
-    state.activeTopMenu = 'actions';
-    syncUnifiedTopbar();
-
-    menuHostEl.innerHTML = `
-      <div class="sac-menu-backdrop" id="sac-m-bg"></div>
-      <div class="sac-menu-panel" style="${getBoxPosition('btn-ws-top-secondary', true)}">
-        <button type="button" class="sac-menu-item" id="sac-m-verse">
-          <span>Analisar ${escapeHtml(formatReference(curBook, curChapter, curVerse))}</span>
-        </button>
-        <button type="button" class="sac-menu-item" id="sac-m-calc">
-          <span>Abrir Calculadora Prescritiva</span>
-        </button>
-        <button type="button" class="sac-menu-item" id="sac-m-reload">
-          <span>Recarregar biblical_sacrifices.db</span>
-        </button>
-        ${typeof onOpenDownloadInbox === 'function' ? `
-          <button type="button" class="sac-menu-item" id="sac-m-inbox">
-            <span>Verificar pasta Download</span>
+  // Ações utilitárias movidas para o menu dos três pontos
+  const sacrificesOverflowProvider = (hostEl, { close }) => {
+    hostEl.innerHTML = `
+      <section class="ms-ov-group">
+        <div class="ms-ov-group-head" style="cursor:default;">
+          <span>Sistema Sacrificial</span>
+        </div>
+        <div class="ms-ov-group-body">
+          <button type="button" class="ms-ov-row" style="width:100%;border-left:0;border-right:0;border-top:0;background:transparent;cursor:pointer;text-align:left;" id="sac-ov-reload">
+            <span class="ms-ov-label">Recarregar biblical_sacrifices.db</span>
           </button>
-        ` : ''}
-      </div>
+          ${typeof onOpenDownloadInbox === 'function' ? `
+            <button type="button" class="ms-ov-row" style="width:100%;border-left:0;border-right:0;border-top:0;background:transparent;cursor:pointer;text-align:left;" id="sac-ov-inbox">
+              <span class="ms-ov-label">Verificar pasta de download</span>
+            </button>
+          ` : ''}
+        </div>
+      </section>
     `;
-    menuHostEl.querySelector('#sac-m-bg')?.addEventListener('click', closeTopMenus);
-    menuHostEl.querySelector('#sac-m-verse')?.addEventListener('click', () => switchTab('verse'));
-    menuHostEl.querySelector('#sac-m-calc')?.addEventListener('click', () => switchTab('calculator'));
-    menuHostEl.querySelector('#sac-m-reload')?.addEventListener('click', () => {
-      closeTopMenus();
+
+    hostEl.querySelector('#sac-ov-reload')?.addEventListener('click', () => {
+      if (typeof close === 'function') close();
       clearSacrificesCache();
       loadAll(true);
     });
-    menuHostEl.querySelector('#sac-m-inbox')?.addEventListener('click', () => {
-      closeTopMenus();
+    hostEl.querySelector('#sac-ov-inbox')?.addEventListener('click', () => {
+      if (typeof close === 'function') close();
       if (typeof onOpenDownloadInbox === 'function') onOpenDownloadInbox();
     });
-  }
+  };
+
+  registerOverflowAreaProvider('sacrifices', sacrificesOverflowProvider);
 
   function syncUnifiedTopbar() {
-    if (!docked || activeWorkspaceOverlay !== overlay) return;
     const activeMeta = SAC_TABS.find((t) => t.id === state.activeTab) || SAC_TABS[0];
+    if (headerSecBtn) {
+      headerSecBtn.textContent = `${activeMeta.label} ▾`;
+    }
+    if (!docked || activeWorkspaceOverlay !== overlay) return;
+
     setWorkspaceTopbarConfig('sacrifices', {
-      primaryLabel: activeMeta.label,
-      primaryTitle: 'Escolher seção do Sistema Sacrificial Bíblico',
-      primaryHasCaret: true,
-      primaryActive: state.activeTopMenu === 'tab',
-      onPrimaryClick: () => (state.activeTopMenu === 'tab' ? closeTopMenus() : openTabMenu()),
+      primaryLabel: 'Sistema Sacrificial',
+      primaryTitle: 'Sistema Sacrificial Bíblico',
+      primaryHasCaret: false,
+      primaryActive: false,
+      onPrimaryClick: null,
       showPrevNext: false,
-      secondaryLabel: getSecondarySummaryLabel(),
-      secondaryTitle: 'Atalhos e status do Sistema Sacrificial',
-      secondaryActive: state.activeTopMenu === 'actions',
-      secondaryHasDot: Boolean(atlas && atlas.available),
-      onSecondaryClick: () => (state.activeTopMenu === 'actions' ? closeTopMenus() : openActionsMenu()),
+      secondaryLabel: activeMeta.label,
+      secondaryTitle: 'Escolher seção do Sistema Sacrificial Bíblico',
+      secondaryActive: state.activeTopMenu === 'sections',
+      secondaryHasDot: false,
+      onSecondaryClick: () => (state.activeTopMenu === 'sections' ? closeTopMenus() : openSectionsMenu()),
       extraButtons: []
     });
   }
 
   function render({ resetScroll = false, preserveFocusId = '', caretPos = null } = {}) {
     if (destroyed) return;
-
-    if (tabBarEl) {
-      tabBarEl.innerHTML = SAC_TABS.map((t) => `
-        <button type="button" class="sac-tab-btn${state.activeTab === t.id ? ' is-active' : ''}" data-sac-tab-btn="${t.id}">
-          ${escapeHtml(t.label)}
-        </button>
-      `).join('');
-
-      tabBarEl.querySelectorAll('[data-sac-tab-btn]').forEach((btn) => {
-        btn.addEventListener('click', () => switchTab(btn.getAttribute('data-sac-tab-btn') || 'types'));
-      });
-    }
 
     syncUnifiedTopbar();
     if (!bodyEl) return;
@@ -1744,12 +1701,12 @@ export async function openSacrificesWorkspaceModal({
       onLoadMishnah: loadMishnahList,
       onLoadCommandments: loadCommandmentsList,
       onJumpVerse: (coords) => {
-        closeSacrificesWorkspaceModal();
+        if (!docked) closeSacrificesWorkspaceModal();
         onNavigateBible(coords);
       },
       onLookupDictionary: (code, opts) => {
         if (typeof onLookupDictionary === 'function') {
-          closeSacrificesWorkspaceModal();
+          if (!docked) closeSacrificesWorkspaceModal();
           onLookupDictionary(code, opts);
         }
       },
@@ -1845,12 +1802,18 @@ export async function openSacrificesWorkspaceModal({
   window.addEventListener('keydown', onKeyDown);
 
   overlay.querySelector('#sac-ws-close')?.addEventListener('click', closeSacrificesWorkspaceModal);
+  headerSecBtn?.addEventListener('click', () => {
+    if (state.activeTopMenu === 'sections') closeTopMenus();
+    else openSectionsMenu();
+  });
   scrollEl?.addEventListener('scroll', () => {
     persistState({ scrollTop: Math.round(scrollEl.scrollTop) });
   }, { passive: true });
 
   activeWorkspaceCleanup = () => {
     destroyed = true;
+    closeTopMenus();
+    unregisterOverflowAreaProvider('sacrifices', sacrificesOverflowProvider);
     if (scrollEl) persistState({ scrollTop: Math.round(scrollEl.scrollTop) });
     if (docked) clearWorkspaceTopbarOwner('sacrifices');
     window.removeEventListener('keydown', onKeyDown);
