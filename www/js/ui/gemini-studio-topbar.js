@@ -2,12 +2,13 @@
  * Controlador de Menus Suspensos da Barra Superior Unificada (2 Caixas Exatas)
  * para o módulo de IA (`gemini-studio-modal.js`).
  * - Caixa 1: escolhe entre Chat e Notebook.
- * - Caixa 2: exibe os controles conforme a escolha da Caixa 1 + Configurações internas do módulo.
+ * - Caixa 2: exibe Motor, os 8 Modos de Estudo, Sessão e Configurações internas.
  */
 
 import { getWorkspaceTopbarAnchorTop } from '../core/workspace-topbar-bridge.js';
 import { getGeminiConfig, hasGeminiApiKey } from '../ai/gemini-config.js';
 import { listSavedAiSessions } from '../ai/gemini-orchestrator.js';
+import { AI_STUDY_MODES } from '../ai/gemini-system-prompt.js';
 import { escapeHtml } from './visual-studio-renderers.js';
 import { renderUiIcon } from './ui-icons.js';
 
@@ -18,11 +19,7 @@ export const MOTOR_BUTTONS = Object.freeze([
   { id: 'gemini-3.5-flash-lite', label: 'Simples', title: 'Gemini 3.5 Flash-Lite (Gratuito • Rápido e cota ampla)' }
 ]);
 
-export const MODE_BUTTONS = Object.freeze([
-  { id: 'research', label: 'Pesquisa' },
-  { id: 'socratic', label: 'Socrático' },
-  { id: 'documentary', label: 'Documentário' }
-]);
+export const MODE_BUTTONS = AI_STUDY_MODES;
 
 export function ensureGeminiTopbarMenuStyles() {
   if (typeof document === 'undefined') return;
@@ -166,9 +163,6 @@ function getBox2PositionStyle() {
   return `top:${topPx}px;right:8px;`;
 }
 
-/**
- * Dropdown da Caixa 1: alterna entre Chat e Notebook.
- */
 export function openGeminiSectionDropdown({
   hostEl,
   primarySection = 'chat',
@@ -215,20 +209,16 @@ export function openGeminiSectionDropdown({
   });
 }
 
-/**
- * Dropdown da Caixa 2: controles dinâmicos de Chat ou Notebook + Configurações internas da IA.
- */
 export function openGeminiControlsDropdown({
   hostEl,
   primarySection = 'chat',
   activeView = 'chat',
-  studyMode = 'research',
+  studyMode = 'estudante',
   hasMessages = false,
   preserveScrollTop = 0,
   onBackToPrimary = () => {},
   onSelectMotor = () => {},
   onSelectMode = () => {},
-  onOpenModeHelp = () => {},
   onNewChat = () => {},
   onToggleHistory = () => {},
   onExportMd = () => {},
@@ -246,6 +236,7 @@ export function openGeminiControlsDropdown({
   const sessionsCount = listSavedAiSessions().length;
   const isChatPrimary = primarySection === 'chat';
   const keyReady = hasGeminiApiKey();
+  const activeModeObj = MODE_BUTTONS.find((m) => m.id === studyMode) || MODE_BUTTONS[0];
 
   const returnBtnHtml = activeView !== primarySection
     ? `
@@ -271,12 +262,12 @@ export function openGeminiControlsDropdown({
     <div class="ai-menu-sec">Modo de Estudo</div>
     <div class="ai-menu-chips">
       ${MODE_BUTTONS.map((md) => `
-        <button type="button" class="vs-chip-btn${studyMode === md.id ? ' is-active' : ''}" data-ai-m-mode="${md.id}">
+        <button type="button" class="vs-chip-btn${studyMode === md.id ? ' is-active' : ''}" data-ai-m-mode="${md.id}" title="${escapeHtml(md.desc)}">
           ${escapeHtml(md.label)}
         </button>
       `).join('')}
-      <button type="button" class="vs-chip-btn" id="ai-m-mode-help" title="Explicação do modo de estudo selecionado">?</button>
     </div>
+    ${activeModeObj ? `<div style="padding:0 14px 8px;font-size:11.6px;color:var(--text-muted);line-height:1.4;"><strong>${escapeHtml(activeModeObj.label)}:</strong> ${escapeHtml(activeModeObj.desc)}</div>` : ''}
 
     <div class="ai-menu-sep"></div>
     <div class="ai-menu-sec">Sessão do Chat</div>
@@ -355,95 +346,28 @@ export function openGeminiControlsDropdown({
   `;
 
   const panelEl = hostEl.querySelector('#ai-menu-panel-ctrl');
-  if (panelEl && preserveScrollTop > 0) {
-    panelEl.scrollTop = preserveScrollTop;
-  }
-
+  if (panelEl && preserveScrollTop > 0) panelEl.scrollTop = preserveScrollTop;
   const getScroll = () => (panelEl ? panelEl.scrollTop : 0);
 
-  hostEl.querySelector('#ai-menu-bg')?.addEventListener('click', () => {
-    closeGeminiDropdown(hostEl);
-    onClose();
-  });
-
-  hostEl.querySelector('#ai-m-back-primary')?.addEventListener('click', () => {
-    closeGeminiDropdown(hostEl);
-    onClose();
-    onBackToPrimary();
-  });
-
+  hostEl.querySelector('#ai-menu-bg')?.addEventListener('click', () => { closeGeminiDropdown(hostEl); onClose(); });
+  hostEl.querySelector('#ai-m-back-primary')?.addEventListener('click', () => { closeGeminiDropdown(hostEl); onClose(); onBackToPrimary(); });
   hostEl.querySelectorAll('[data-ai-m-motor]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      onSelectMotor(btn.getAttribute('data-ai-m-motor') || 'auto', getScroll());
-    });
+    btn.addEventListener('click', () => onSelectMotor(btn.getAttribute('data-ai-m-motor') || 'auto', getScroll()));
   });
-
   hostEl.querySelectorAll('[data-ai-m-mode]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      onSelectMode(btn.getAttribute('data-ai-m-mode') || 'research', getScroll());
-    });
+    btn.addEventListener('click', () => onSelectMode(btn.getAttribute('data-ai-m-mode') || 'estudante', getScroll()));
   });
-
-  hostEl.querySelector('#ai-m-mode-help')?.addEventListener('click', () => {
-    closeGeminiDropdown(hostEl);
-    onClose();
-    onOpenModeHelp();
-  });
-
-  hostEl.querySelector('#ai-m-new')?.addEventListener('click', () => {
-    closeGeminiDropdown(hostEl);
-    onClose();
-    onNewChat();
-  });
-
-  hostEl.querySelector('#ai-m-history')?.addEventListener('click', () => {
-    closeGeminiDropdown(hostEl);
-    onClose();
-    onToggleHistory();
-  });
-
-  hostEl.querySelector('#ai-m-export')?.addEventListener('click', () => {
-    closeGeminiDropdown(hostEl);
-    onClose();
-    onExportMd();
-  });
-
-  hostEl.querySelector('#ai-m-nb-top')?.addEventListener('click', () => {
-    closeGeminiDropdown(hostEl);
-    onClose();
-    onNotebookTop();
-  });
-
-  hostEl.querySelector('#ai-m-nb-reload')?.addEventListener('click', () => {
-    closeGeminiDropdown(hostEl);
-    onClose();
-    onNotebookReload();
-  });
-
-  hostEl.querySelector('#ai-m-cfg-cascade')?.addEventListener('change', (ev) => {
-    onToggleConfig({ fallbackCascade: Boolean(ev.target.checked) });
-  });
-  hostEl.querySelector('#ai-m-cfg-web')?.addEventListener('change', (ev) => {
-    onToggleConfig({ allowOpenWebLookup: Boolean(ev.target.checked) });
-  });
-  hostEl.querySelector('#ai-m-cfg-ui')?.addEventListener('change', (ev) => {
-    onToggleConfig({ autoControlUi: Boolean(ev.target.checked) });
-  });
-  hostEl.querySelector('#ai-m-cfg-speak')?.addEventListener('change', (ev) => {
-    onToggleConfig({ speakResponses: Boolean(ev.target.checked) });
-  });
-
-  hostEl.querySelector('#ai-m-open-settings-view')?.addEventListener('click', () => {
-    closeGeminiDropdown(hostEl);
-    onClose();
-    onToggleSettingsView();
-  });
-
-  hostEl.querySelector('#ai-m-app-key')?.addEventListener('click', () => {
-    closeGeminiDropdown(hostEl);
-    onClose();
-    onOpenAppKeySettings();
-  });
+  hostEl.querySelector('#ai-m-new')?.addEventListener('click', () => { closeGeminiDropdown(hostEl); onClose(); onNewChat(); });
+  hostEl.querySelector('#ai-m-history')?.addEventListener('click', () => { closeGeminiDropdown(hostEl); onClose(); onToggleHistory(); });
+  hostEl.querySelector('#ai-m-export')?.addEventListener('click', () => { closeGeminiDropdown(hostEl); onClose(); onExportMd(); });
+  hostEl.querySelector('#ai-m-nb-top')?.addEventListener('click', () => { closeGeminiDropdown(hostEl); onClose(); onNotebookTop(); });
+  hostEl.querySelector('#ai-m-nb-reload')?.addEventListener('click', () => { closeGeminiDropdown(hostEl); onClose(); onNotebookReload(); });
+  hostEl.querySelector('#ai-m-cfg-cascade')?.addEventListener('change', (ev) => onToggleConfig({ fallbackCascade: Boolean(ev.target.checked) }));
+  hostEl.querySelector('#ai-m-cfg-web')?.addEventListener('change', (ev) => onToggleConfig({ allowOpenWebLookup: Boolean(ev.target.checked) }));
+  hostEl.querySelector('#ai-m-cfg-ui')?.addEventListener('change', (ev) => onToggleConfig({ autoControlUi: Boolean(ev.target.checked) }));
+  hostEl.querySelector('#ai-m-cfg-speak')?.addEventListener('change', (ev) => onToggleConfig({ speakResponses: Boolean(ev.target.checked) }));
+  hostEl.querySelector('#ai-m-open-settings-view')?.addEventListener('click', () => { closeGeminiDropdown(hostEl); onClose(); onToggleSettingsView(); });
+  hostEl.querySelector('#ai-m-app-key')?.addEventListener('click', () => { closeGeminiDropdown(hostEl); onClose(); onOpenAppKeySettings(); });
 }
 
 // FIM gemini-studio-topbar.js
