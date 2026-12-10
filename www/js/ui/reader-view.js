@@ -34,11 +34,7 @@ import {
   buildVerseMeasureBtnHtml,
   openVerseMeasuresModal
 } from '../formats/bible-measures.js';
-import {
-  ensureWordActionStyles,
-  closeWordActionPopover,
-  extractUnlinkedWordAtEvent
-} from './word-action-popover.js';
+import { closeWordActionPopover } from './word-action-popover.js';
 import {
   ensureBookIntroStyles,
   buildBookIntroCardHtml,
@@ -392,7 +388,7 @@ function openVerseLinkOptionsModal({
 
   const topHtml = topActionLabel && typeof onTopAction === 'function'
     ? (
-      `<button type="button" class="cmp-modal-item cmp-modal-item--all" data-vlo-top="1">` +
+      '<button type="button" class="cmp-modal-item cmp-modal-item--all" data-vlo-top="1">' +
         `<span class="cmp-modal-item-text"><span>${escapeHtml(topActionLabel)}</span></span>` +
         '<span class="cmp-modal-arrow">&rsaquo;</span>' +
       '</button>'
@@ -561,7 +557,6 @@ export function initReaderView(opts = {}) {
   ensureEventsStyles();
   ensureXrefStyles();
   ensureBibleMeasuresStyles();
-  ensureWordActionStyles();
   ensureBookIntroStyles();
   ensureShebanqActionStyles();
   ensureMaculaPanelStyles();
@@ -623,7 +618,7 @@ export function initReaderView(opts = {}) {
       return;
     }
 
-    // Notas criadas pelo utilizador (.verse-note-btn)
+    // Notas criadas pelo usuário (.verse-note-btn)
     const userNoteBtn = ev.target.closest('.verse-note-btn');
     if (userNoteBtn) {
       ev.stopPropagation();
@@ -1207,26 +1202,6 @@ export function initReaderView(opts = {}) {
     const verseNum = Number(verseEl.dataset.verse);
     const alreadySelected = selectedVerseNum === verseNum && verseEl.classList.contains('is-selected');
 
-    if (alreadySelected) {
-      const wordInfo = extractUnlinkedWordAtEvent(ev, verseEl);
-      if (wordInfo) {
-        ev.stopPropagation();
-        closeVerseActionsMenu();
-        const curState = store.getState();
-        const activeBible = store.getActiveBible();
-        const verseObj = currentVerses.find((v) => v.verse === verseNum) || null;
-        callbacks.onTapUnlinkedWord({
-          book: curState.book,
-          chapter: curState.chapter,
-          verse: verseNum,
-          wordInfo,
-          verseText: extractPlainVerseText(verseObj),
-          bibleLabel: getPreferredBibleLabel(activeBible)
-        });
-        return;
-      }
-    }
-
     closeWordActionPopover();
     closeVerseActionsMenu();
     selectedVerseNum = alreadySelected ? null : verseNum;
@@ -1469,7 +1444,6 @@ export async function renderReader({ resetScroll = true, restoreScrollTop = null
       ? origSummary.maculaMarkers
       : null;
 
-    // Reúne os recursos de capítulo (ÍNDICE, NOTAS INTRODUTÓRIAS, Temas Bíblicos) no topo
     const chapterStudyNotes = [];
     if (showStudyNotes) {
       for (const v of verses) {
