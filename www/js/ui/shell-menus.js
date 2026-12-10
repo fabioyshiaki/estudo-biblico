@@ -32,6 +32,7 @@ import {
   getEpigraphSourceOptions,
   openEpigraphsBrowserModal
 } from '../formats/epigraphs-service.js';
+import { isWikipediaModule } from '../formats/wikipedia-service.js';
 import { renderUiIcon } from './ui-icons.js';
 
 const RECENT_STORAGE_KEY = 'estudo_biblico_recent_mods_v1';
@@ -73,33 +74,71 @@ let dropdownOpenSeq = 0;
 
 function ensureGlobalTypographyStyles() {
   if (typeof document === 'undefined') return;
-  if (document.getElementById('ms-global-title-epigraph-styles')) return;
+  let st = document.getElementById('ms-global-title-epigraph-styles');
+  if (!st) {
+    st = document.createElement('style');
+    st.id = 'ms-global-title-epigraph-styles';
+    document.head.appendChild(st);
+  }
 
-  const st = document.createElement('style');
-  st.id = 'ms-global-title-epigraph-styles';
   st.textContent = `
+    /* Tamanho do título: Bíblia (livro/capítulo), Dicionário (verbete), Comentário e Biblioteca */
     #reader-content .chapter-title,
+    #reader-content .dict-entry-word,
+    #reader-content .dict-entry-header h1,
+    #reader-content .cmt-entry-ref,
     #commentary-content .chapter-title,
+    #commentary-content .cmt-entry-ref,
     #commentary-content .cmt-entry-title,
     #commentary-content h1,
+    #dict-content .dict-entry-word,
     #dict-content .dict-entry-title,
     #dict-content .dict-word-title,
     #dict-content .entry-title,
     #dict-content h1,
+    .app-popup-body .chapter-title,
+    .app-popup-body .dict-entry-word,
+    .app-popup-body .dict-entry-header h1,
+    .app-popup-body .cmt-entry-ref,
     #lib-reader-view .lib-epub-content h1 {
       font-size: var(--reader-title-size, 26px) !important;
       line-height: 1.26;
     }
+
+    /* Tamanho da epígrafe / subtítulo: Bíblia (epígrafes), Dicionário (subtítulos e Wikipédia), Comentário e Biblioteca */
     #reader-content .section-heading,
     #reader-content .v-epigraph,
+    #reader-content .dict-entry-subtitle,
+    #reader-content .dict-entry-body h2,
+    #reader-content .dict-entry-body h3,
+    #reader-content .dict-entry-body h4,
+    #reader-content .dict-entry-body .section-heading,
+    #reader-content .dict-entry-body .wiki-subtitle,
+    #reader-content .dict-entry-body .dct-heading,
+    #reader-content .dict-entry-body .dct-subtitle,
+    #reader-content .dict-entry-body .dct-subhead,
+    #reader-content .dict-entry-body .dct-section,
+    #reader-content .cmt-entry-body h2,
+    #reader-content .cmt-entry-body h3,
+    #reader-content .cmt-entry-body .section-heading,
     #commentary-content .section-heading,
     #commentary-content h2,
+    #commentary-content h3,
     #dict-content .section-heading,
+    #dict-content .wiki-subtitle,
     #dict-content h2,
+    #dict-content h3,
+    .app-popup-body .section-heading,
+    .app-popup-body .v-epigraph,
+    .app-popup-body .dict-entry-body h2,
+    .app-popup-body .dict-entry-body h3,
+    .app-popup-body .dict-entry-body h4,
+    .app-popup-body .wiki-subtitle,
     #lib-reader-view .lib-epub-content h2 {
       font-size: var(--reader-epigraph-size, 18px) !important;
       line-height: 1.38;
     }
+
     .ms-ov-select {
       background-color: var(--bg-surface, #ffffff);
       color: var(--text-main, #1f242b);
@@ -141,7 +180,6 @@ function ensureGlobalTypographyStyles() {
       transform: scale(0.985);
     }
   `;
-  document.head.appendChild(st);
 }
 
 export function applyGlobalTypographyPrefs(prefsInput = null) {
@@ -331,7 +369,7 @@ function normalizeSearch(str) {
 }
 
 function resolveModuleRealPath(mod) {
-  if (!mod) return '';
+  if (!mod || isWikipediaModule(mod) || mod.isVirtualDictionary) return '';
   const raw = String(mod.sourceModulePath || mod.sourcePath || mod.path || '').trim();
   const sepIdx = raw.indexOf('::/');
   if (sepIdx >= 0) return raw.slice(sepIdx + 2);
@@ -682,17 +720,18 @@ export async function openModuleDropdown({
   let matchedEntries = [];
 
   if (hasContextLookup && isDict) {
+    const localInitial = initialList.filter((m) => !isWikipediaModule(m));
     const targetPool = effectiveOpts.favoritesOnly
-      ? initialList.filter((m) => m.isFavorite)
-      : initialList;
+      ? localInitial.filter((m) => m.isFavorite)
+      : localInitial;
     scanTotal = targetPool.length;
-    const cached = getCachedDictionariesWithTerm(initialList, cleanFilter, effectiveOpts);
+    const cached = getCachedDictionariesWithTerm(localInitial, cleanFilter, effectiveOpts);
     if (cached) {
       matchedEntries = cached;
       scanDone = scanTotal;
       isScanning = false;
     } else if (scanTotal > 0) {
-      const nativeRes = await queryNativeDictionariesWithTerm(initialList, cleanFilter, effectiveOpts);
+      const nativeRes = await queryNativeDictionariesWithTerm(localInitial, cleanFilter, effectiveOpts);
       if (openSeq !== dropdownOpenSeq) return;
 
       if (nativeRes && nativeRes.supported) {
@@ -808,6 +847,7 @@ export async function openModuleDropdown({
   }
 
   function buildActiveFolderBarHtml(mod) {
+    const isWiki = isWikipediaModule(mod);
     const realPath = resolveModuleRealPath(mod);
     const { folder, fileName } = extractFolderAndFile(realPath);
     const hasFile = Boolean(realPath);
@@ -815,7 +855,7 @@ export async function openModuleDropdown({
     return `
       <div class="ms-active-folder-bar">
         <div class="ms-active-folder-path">
-          <div class="ms-active-folder-file">${escapeHtml(fileName || mod.fileName || getModulePrimaryLabel(mod, normKind))}</div>
+          <div class="ms-active-folder-file">${escapeHtml(isWiki ? 'Wikipédia em Português (Online)' : (fileName || mod.fileName || getModulePrimaryLabel(mod, normKind)))}</div>
           ${folder ? `<div>${escapeHtml(folder)}</div>` : ''}
         </div>
         <div class="ms-active-folder-actions">
@@ -827,7 +867,7 @@ export async function openModuleDropdown({
             <button type="button" class="ms-active-folder-btn" data-pop-copy-folder="${escapeHtml(folder || realPath)}">
               <span>Copiar caminho</span>
             </button>
-          ` : '<span class="ms-active-folder-path">Módulo interno sem arquivo externo.</span>'}
+          ` : `<span class="ms-active-folder-path">${isWiki ? 'Enciclopédia online integrada — pesquise na primeira caixa da barra superior.' : 'Módulo interno sem arquivo externo.'}</span>`}
         </div>
 
         <div class="ms-mod-rename-box">
@@ -868,9 +908,12 @@ export async function openModuleDropdown({
   function buildModuleRowHtml(m, active, hitInfo) {
     const isAct = Boolean(active && active.path === m.path);
     const isExpanded = isAct && expandedActivePath === m.path;
+    const isWiki = isWikipediaModule(m);
     const primary = getModulePrimaryLabel(m, normKind);
     const secondary = getModuleSecondaryLabel(m, normKind);
-    const extraMeta = [m.language, m.hasStrongs ? 'Strong' : ''].filter(Boolean).join(' • ');
+    const extraMeta = isWiki
+      ? 'Online • Pesquisa livre'
+      : [m.language, m.hasStrongs ? 'Strong' : ''].filter(Boolean).join(' • ');
 
     let hitLineHtml = '';
     if (hitInfo) {
@@ -879,7 +922,7 @@ export async function openModuleDropdown({
         : `<span class="ms-dropdown-hit">Verbete • ${escapeHtml(hitInfo.word)}</span>`;
     }
 
-    const hasSavedTr = hasSavedTranslationForModule({
+    const hasSavedTr = !isWiki && hasSavedTranslationForModule({
       kind: normKind,
       modulePath: m.path,
       book: pBook,
@@ -907,6 +950,7 @@ export async function openModuleDropdown({
           type="button"
           class="ms-dropdown-star${m.isFavorite ? ' is-fav' : ''}"
           data-pop-fav-id="${m.id}"
+          data-pop-fav-path="${escapeHtml(m.path)}"
           data-pop-fav-next="${m.isFavorite ? '0' : '1'}"
           aria-label="Favoritar módulo"
         >${m.isFavorite ? '&#9733;' : '&#9734;'}</button>
@@ -1014,7 +1058,7 @@ export async function openModuleDropdown({
             renderRows();
           }
         })
-      : findDictionariesWithTerm(getAll(), cleanFilter, {
+      : findDictionariesWithTerm(getAll().filter((m) => !isWikipediaModule(m)), cleanFilter, {
           ...effectiveOpts,
           activePath: active ? active.path : '',
           concurrency: 4,
@@ -1126,13 +1170,24 @@ export async function openModuleDropdown({
 
     const favBtn = ev.target.closest('[data-pop-fav-id]');
     if (favBtn) {
+      const favPath = favBtn.getAttribute('data-pop-fav-path') || '';
+      const nextFav = favBtn.dataset.popFavNext === '1';
+
+      if (isWikipediaModule(favPath)) {
+        store.setWikipediaFavorite(nextFav);
+        renderRows();
+        return;
+      }
+
       try {
         const res = await nativeBridge.setModuleFavorite(
           Number(favBtn.dataset.popFavId),
-          favBtn.dataset.popFavNext === '1'
+          nextFav
         );
         if (res && Array.isArray(res.modules)) {
-          const internalDicts = store.getDictionaries().filter((m) => m && m.isInternalDictionary);
+          const internalDicts = store.getDictionaries().filter(
+            (m) => m && m.isInternalDictionary && !isWikipediaModule(m)
+          );
           const merged = internalDicts.length ? [...res.modules, ...internalDicts] : res.modules;
           store.setModulesOnly(merged);
         }
@@ -1201,7 +1256,7 @@ export async function openModuleDropdown({
 /**
  * Painel inferior (bottom sheet) dos três pontos da barra superior:
  * - Secção "Texto" aparece em todas as áreas do aplicativo (incluindo Tamanho do texto,
- *   Tamanho do título, Tamanho da epígrafe e todas as fontes de READER_FONTS).
+ *   Tamanho do título, Tamanho da epígrafe / subtítulo e todas as fontes de READER_FONTS).
  * - Secções próprias de cada área:
  *   • Bíblia: Informações + Configurações (inclui Deuterocanônicos com diagnóstico de Dn/Et
  *     e banco/lista de Epígrafes no final)
@@ -1331,7 +1386,7 @@ export function openOverflowDropdown({ activeWorkspace = '', subArea = '' } = {}
             </div>
 
             <div class="ms-ov-row">
-              <span class="ms-ov-label">Tamanho da epígrafe<span class="ms-ov-label-muted">${curEpigraphSize} px</span></span>
+              <span class="ms-ov-label">Tamanho da epígrafe / subtítulo<span class="ms-ov-label-muted">${curEpigraphSize} px</span></span>
               <div class="ms-ov-seg">
                 <button type="button" class="ms-ov-pill" id="ov-epigraph-font-dec">A-</button>
                 <button type="button" class="ms-ov-pill" id="ov-epigraph-font-inc">A+</button>
