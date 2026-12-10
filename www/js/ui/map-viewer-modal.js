@@ -7,9 +7,16 @@ import { renderUiIcon } from './ui-icons.js';
 import {
   ensureRichMapPlaceStyles,
   closeMapPhotosDropdown,
-  openMapPhotosAreaDropdown,
-  openMapSecondaryDropdown
+  openMapPhotosAreaDropdown
 } from './map-photos-topbar.js';
+import {
+  openCompactMapsBoxDropdown,
+  renderMapsOverflowSection
+} from './map-photos-overflow.js';
+import {
+  registerOverflowAreaProvider,
+  unregisterOverflowAreaProvider
+} from './shell-menus.js';
 import {
   setWorkspaceTopbarConfig,
   clearWorkspaceTopbarOwner
@@ -363,9 +370,7 @@ export function openMapViewerModal({
         }
         const z = leafletMap.getZoom();
         if (Number.isFinite(z)) zoom = z;
-      } catch (err) {
-        // Ignora se mapa ainda não foi inicializado
-      }
+      } catch (err) { /* noop */ }
     }
 
     patchWorkspaceState('maps', {
@@ -402,7 +407,6 @@ export function openMapViewerModal({
     getMarkerInfo: () => markerInfo,
     onOpenBibleRef: (ref) => {
       if (typeof onNavigateBible === 'function') {
-        cleanupAndClose();
         onNavigateBible(ref);
       }
     },
@@ -443,18 +447,11 @@ export function openMapViewerModal({
       rSum.customCount;
   }
 
+  // 2ª caixa exibe exclusivamente Mapas (ou o nome do mapa sobreposto ativo)
   function getSecondaryBoxLabel() {
     const cleanOverlay = currentOverlayEntry ? stripHtmlToPlainText(currentOverlayEntry.title) : '';
-    if (openDrawer === 'routes') return 'Rotas (Aberto)';
-    if (openDrawer === 'places') return 'Locais (Aberto)';
-    if (openDrawer === 'maps') return 'Mapas (Aberto)';
-    if (openDrawer === 'folder') return 'Configurações • Pasta';
     if (cleanOverlay) return cleanOverlay;
-    if (pinScopeMode === 'book') return `${getBookName(scopeBook)} (${activePins.length} locais)`;
-    if (pinScopeMode === 'chapter') return `Cap. ${scopeChapter} (${activePins.length} locais)`;
-    const badgeCount = getActiveRoutesBadgeCount();
-    if (badgeCount > 0) return `Rotas (${badgeCount}) • Locais • Mapas`;
-    return 'Rotas • Locais • Mapas';
+    return modules.length ? `Mapas (${modules.length})` : 'Mapas';
   }
 
   function toggleAreaDropdown() {
@@ -484,10 +481,155 @@ export function openMapViewerModal({
     });
   }
 
-  function openSecondaryDropdown(preserveScrollTop = 0) {
+  // 2ª caixa: abre exclusivamente "Mapas" organizado dentro da própria largura dela
+  function openCompactMapsDropdown({ preserveFilterFocus = false, caretPos = null } = {}) {
     activeTopMenu = 'secondary';
     syncUnifiedTopbar();
 
+    const cleanQ = normalizeAscii(mapFilterText).trim();
+    const allFiltered = Array.isArray(globalSearchResults)
+      ? globalSearchResults
+      : activeIndex
+          .filter((it) => it.hasImage !== false && !isTocTitle(it.title))
+          .filter((it) => !cleanQ || normalizeAscii(`${it.title} ${it.tags || ''}`).includes(cleanQ))
+          .map((it) => ({
+            ...it,
+            modulePath: activeModulePath,
+            moduleTitle: ''
+          }));
+
+    const listItems = allFiltered.slice(0, visibleMapListLimit).map((it) => ({
+      ...it,
+      cleanTitle: stripHtmlToPlainText(it.title || it.id || `Mapa ${it.rowid}`),
+      subTag: stripHtmlToPlainText(it.moduleTitle) || (isValidGeoBounds(it.bounds) ? 'Geo' : '')
+    }));
+    const remainingCount = Math.max(0, allFiltered.length - listItems.length);
+
+    const modOpts = modules.map((m) => {
+      const geoTag = m.hasGeoBounds ? ' • Geo' : '';
+      return {
+        path: m.path,
+        label: `${getModuleDisplayName(m)} (${m.mapCount || 0}${geoTag})`
+      };
+    });
+
+    const recList = recommendedMaps.map((m, idx) => {
+      const isCur = Boolean(
+        currentOverlayEntry &&
+        currentOverlayEntry.modulePath === m.modulePath &&
+        (
+          (Number(m.rowid) > 0 && Number(currentOverlayEntry.rowid) === Number(m.rowid)) ||
+          (m.title && currentOverlayEntry.title && m.title.toLowerCase() === currentOverlayEntry.title.toLowerCase())
+        )
+      );
+      const cleanTitle = stripHtmlToPlainText(m.title);
+      const cleanModTitle = stripHtmlToPlainText(m.moduleTitle);
+      return {
+        index: idx,
+        title: cleanTitle,
+        tooltip: cleanModTitle ? `${cleanTitle} (${cleanModTitle})` : cleanTitle,
+        isActive: isCur
+      };
+    });
+
+    openCompactMapsBoxDropdown({
+      hostEl: getTopMenuHost(),
+      modules: modOpts,
+      activeModulePath,
+      filterText: mapFilterText,
+      items: listItems,
+      remainingCount,
+      recommendedOverlays: recList,
+      hasActiveOverlay: Boolean(currentOverlayEntry),
+      currentOverlayKey: currentOverlayEntry ? `${currentOverlayEntry.modulePath}::${currentOverlayEntry.rowid}` : '',
+      onChangeAtlas: async (nextPath) => {
+        if (!nextPath || nextPath === activeModulePath) return;
+        activeModulePath = nextPath;
+        setSavedActiveMapModulePath(nextPath);
+        globalSearchResults = null;
+        visibleMapListLimit = MAP_LIST_PAGE_SIZE;
+        activeIndex = await getMapModuleIndex(nextPath);
+        if (!isClosed) {
+          persistMapState();
+          openCompactMapsDropdown();
+        }
+      },
+      onInputFilter: (nextVal) => {
+        const inp = document.getElementById('mp-maps-filter-inp');
+        const pos = inp ? inp.selectionStart : null;
+        mapFilterText = nextVal || '';
+        globalSearchResults = null;
+        visibleMapListLimit = MAP_LIST_PAGE_SIZE;
+        openCompactMapsDropdown({ preserveFilterFocus: true, caretPos: pos });
+      },
+      onSearchAllAtlases: async (q) => {
+        mapFilterText = q || '';
+        visibleMapListLimit = MAP_LIST_PAGE_SIZE;
+        if (!mapFilterText) {
+          globalSearchResults = null;
+          openCompactMapsDropdown();
+          return;
+        }
+        globalSearchResults = await searchMaps(mapFilterText, { limit: 40, kind: 'map' });
+        if (!isClosed) openCompactMapsDropdown();
+      },
+      onSelectMapItem: (idx) => {
+        const chosen = listItems[idx];
+        if (!chosen) return;
+        loadOverlayEntry({
+          modulePath: chosen.modulePath || activeModulePath,
+          id: chosen.id,
+          rowid: chosen.rowid,
+          title: chosen.title
+        });
+      },
+      onSelectRecommended: (idx) => {
+        const item = recommendedMaps[idx];
+        if (!item) return;
+        loadOverlayEntry({
+          modulePath: item.modulePath,
+          id: item.id,
+          rowid: item.rowid,
+          title: item.title
+        });
+      },
+      onClearOverlay: () => clearOverlay(),
+      onLoadMore: () => {
+        visibleMapListLimit += MAP_LIST_PAGE_SIZE;
+        openCompactMapsDropdown();
+      },
+      onOpenFolderConfig: () => {
+        openDrawer = 'folder';
+        renderDrawersAndResize();
+      },
+      onClose: () => {
+        activeTopMenu = '';
+        syncUnifiedTopbar();
+      }
+    });
+
+    if (preserveFilterFocus) {
+      const inp = document.getElementById('mp-maps-filter-inp');
+      if (inp) {
+        inp.focus();
+        if (typeof caretPos === 'number' && typeof inp.setSelectionRange === 'function') {
+          inp.setSelectionRange(caretPos, caretPos);
+        }
+      }
+    }
+  }
+
+  function toggleSecondaryDropdown() {
+    if (activeTopMenu === 'secondary') {
+      closeTopDropdowns();
+      return;
+    }
+    closeTopDropdowns();
+    openCompactMapsDropdown();
+  }
+
+  // Menu dos três pontos: recebe todas as opções que antes estavam na 2ª caixa
+  const mapsOverflowProvider = (hostEl, helpers) => {
     const badgeCount = getActiveRoutesBadgeCount();
     const cleanOverlay = currentOverlayEntry ? stripHtmlToPlainText(currentOverlayEntry.title) : '';
     const hasMarkerBook = Boolean(markerInfo && markerInfo.book);
@@ -515,32 +657,10 @@ export function openMapViewerModal({
       isActive: Boolean(focusedPin && normalizeAscii(focusedPin.name) === normalizeAscii(loc.name))
     }));
 
-    const recommendedOverlays = recommendedMaps.map((m, idx) => {
-      const isCur = Boolean(
-        currentOverlayEntry &&
-        currentOverlayEntry.modulePath === m.modulePath &&
-        (
-          (Number(m.rowid) > 0 && Number(currentOverlayEntry.rowid) === Number(m.rowid)) ||
-          (m.title && currentOverlayEntry.title && m.title.toLowerCase() === currentOverlayEntry.title.toLowerCase())
-        )
-      );
-      const cleanTitle = stripHtmlToPlainText(m.title);
-      const cleanModTitle = stripHtmlToPlainText(m.moduleTitle);
-      return {
-        index: idx,
-        title: cleanTitle,
-        tooltip: cleanModTitle ? `${cleanTitle} (${cleanModTitle})` : cleanTitle,
-        isActive: isCur
-      };
-    });
-
-    openMapSecondaryDropdown({
-      hostEl: getTopMenuHost(),
+    renderMapsOverflowSection(hostEl, {
       openDrawer,
       routesBadge: badgeCount > 0 ? `${badgeCount} ativa(s)` : 'Rotas e Épocas',
       placesCount: allPlaces.length,
-      mapsCount: modules.length,
-      overlayTitle: cleanOverlay,
       folderHint: shortFolderHint(dirPath),
       layersOpen: showLayersPopover,
       pinScopeMode,
@@ -552,21 +672,23 @@ export function openMapViewerModal({
       pinsSectionLabel,
       pinsList,
       extraPinsCount,
-      recommendedOverlays,
       hasActiveOverlay: Boolean(currentOverlayEntry),
-      preserveScrollTop,
+      overlayTitle: cleanOverlay,
       onToggleDrawer: (target) => {
         showLayersPopover = false;
         openDrawer = openDrawer === target ? '' : target;
         renderDrawersAndResize();
       },
-      onSelectScopeMode: (nextScope, scrollY) => {
-        applyPinScope(nextScope, { book: scopeBook, chapter: scopeChapter, fitBounds: true });
-        openSecondaryDropdown(scrollY);
+      onToggleLayers: () => {
+        openDrawer = '';
+        showLayersPopover = !showLayersPopover;
+        renderDrawersAndResize();
       },
-      onSelectScopeBook: (bNum, scrollY) => {
+      onSelectScopeMode: (nextScope) => {
+        applyPinScope(nextScope, { book: scopeBook, chapter: scopeChapter, fitBounds: true });
+      },
+      onSelectScopeBook: (bNum) => {
         applyPinScope('book', { book: bNum, chapter: 1, fitBounds: true });
-        openSecondaryDropdown(scrollY);
       },
       onSelectPin: (idx) => {
         const loc = shownPins[idx];
@@ -577,41 +699,14 @@ export function openMapViewerModal({
           replacePinsIfMissing: false
         });
       },
-      onSelectOverlay: (idx) => {
-        const item = recommendedMaps[idx];
-        if (!item) return;
-        loadOverlayEntry({
-          modulePath: item.modulePath,
-          id: item.id,
-          rowid: item.rowid,
-          title: item.title
-        });
-      },
-      onToggleLayers: () => {
-        openDrawer = '';
-        showLayersPopover = !showLayersPopover;
-        renderDrawersAndResize();
-      },
-      onClearOverlay: () => clearOverlay(),
-      onClose: () => {
-        activeTopMenu = '';
-        syncUnifiedTopbar();
-      }
-    });
-  }
+      onClearOverlay: () => clearOverlay()
+    }, helpers);
+  };
 
-  function toggleSecondaryDropdown() {
-    if (activeTopMenu === 'secondary') {
-      closeTopDropdowns();
-      return;
-    }
-    closeTopDropdowns();
-    openSecondaryDropdown(0);
-  }
+  registerOverflowAreaProvider('maps', mapsOverflowProvider);
 
   function syncUnifiedTopbar() {
     if (!docked || isClosed) return;
-    const badgeCount = getActiveRoutesBadgeCount();
     setWorkspaceTopbarConfig('maps', {
       primaryLabel: 'Mapas',
       primaryTitle: 'Alternar entre Mapas e Fotos',
@@ -620,15 +715,9 @@ export function openMapViewerModal({
       onPrimaryClick: toggleAreaDropdown,
       showPrevNext: false,
       secondaryLabel: getSecondaryBoxLabel(),
-      secondaryTitle: 'Rotas, Locais, Mapas, Camada, Sobreposição e Configurações de Pasta',
-      secondaryActive: activeTopMenu === 'secondary' || Boolean(openDrawer),
-      secondaryHasDot: Boolean(
-        openDrawer ||
-        showLayersPopover ||
-        currentOverlayEntry ||
-        badgeCount > 0 ||
-        pinScopeMode !== 'verse'
-      ),
+      secondaryTitle: 'Escolher mapa para sobrepor',
+      secondaryActive: activeTopMenu === 'secondary',
+      secondaryHasDot: Boolean(currentOverlayEntry),
       onSecondaryClick: toggleSecondaryDropdown,
       extraButtons: []
     });
@@ -645,6 +734,7 @@ export function openMapViewerModal({
     if (isClosed) return;
     persistMapState();
     isClosed = true;
+    unregisterOverflowAreaProvider('maps', mapsOverflowProvider);
     closeMapPhotosDropdown(getTopMenuHost());
     if (docked) clearWorkspaceTopbarOwner('maps');
     routesCtrl.destroy();
@@ -656,11 +746,7 @@ export function openMapViewerModal({
     baseTileLayer = null;
     baseOverlayTileLayer = null;
     if (leafletMap) {
-      try {
-        leafletMap.remove();
-      } catch (err) {
-        // Ignora erro na desmontagem
-      }
+      try { leafletMap.remove(); } catch (err) { /* noop */ }
       leafletMap = null;
     }
     root.classList.remove('is-ws-docked');
@@ -746,14 +832,10 @@ export function openMapViewerModal({
         });
       },
       onOpenBibleRef: (ref) => {
-        if (typeof onNavigateBible === 'function') {
-          onNavigateBible(ref);
-        }
+        if (typeof onNavigateBible === 'function') onNavigateBible(ref);
       },
       onOpenEvents: (payload) => {
-        if (typeof onOpenPlaceEvents === 'function') {
-          onOpenPlaceEvents(payload);
-        }
+        if (typeof onOpenPlaceEvents === 'function') onOpenPlaceEvents(payload);
       }
     });
   }
@@ -774,9 +856,7 @@ export function openMapViewerModal({
   async function loadFocusedPinRelations(force = false) {
     if (!focusedPin) return;
     const key = getPlaceRelationKey(focusedPin);
-    if (!force && focusedRelations.key === key && !focusedRelations.loading) {
-      return;
-    }
+    if (!force && focusedRelations.key === key && !focusedRelations.loading) return;
 
     const seq = ++placeRelationsSeq;
     showAllPlaceEvents = false;
@@ -902,13 +982,8 @@ export function openMapViewerModal({
       activePins = [place];
     }
 
-    if (openCard) {
-      infoCardMode = 'location';
-    }
-
-    if (!toolsCtrl.isShowingCandidatesFor(place)) {
-      toolsCtrl.clearCandidates();
-    }
+    if (openCard) infoCardMode = 'location';
+    if (!toolsCtrl.isShowingCandidatesFor(place)) toolsCtrl.clearCandidates();
     toolsCtrl.showRadiusForPlace(place);
 
     updateHeader();
@@ -973,7 +1048,8 @@ export function openMapViewerModal({
     return BASE_MAP_LAYERS.find((l) => l.id === uiPrefs.baseLayerId) || BASE_MAP_LAYERS[0];
   }
 
-  function renderShell() {
+// === FIM DA PARTE 1 DE 2 — COLE A PARTE 2 DE 2 IMEDIATAMENTE ABAIXO ===
+function renderShell() {
     root.innerHTML = `
       <div class="map-viewer-backdrop" id="map-viewer-backdrop" role="dialog" aria-modal="${docked ? 'false' : 'true'}" aria-label="Mapas e Fotos" data-bref-skip="1">
         <header class="map-viewer-header${docked ? ' hidden' : ''}">
@@ -1286,7 +1362,7 @@ export function openMapViewerModal({
     const strip = document.getElementById('map-verse-strip');
     if (!strip) return;
 
-    // No modo encaixado, Camada / Locais / Sobreposição ficam dentro da 2ª caixa da barra superior
+    // No modo encaixado, Camada / Locais ficam nos três pontos e Mapas na 2ª caixa (sem poluir o mapa)
     if (docked) {
       strip.classList.add('hidden');
       strip.innerHTML = '';
@@ -1626,6 +1702,7 @@ export function openMapViewerModal({
       return;
     }
 
+    // Drawer de mapas (usado apenas no modo não-encaixado)
     if (!modules.length) {
       drawer.innerHTML = `
         <div class="map-verse-tag">Nenhum atlas cartográfico encontrado na pasta atual.</div>
