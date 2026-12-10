@@ -5,6 +5,15 @@ import { appLogger } from '../core/logger.js';
 const fsEntryCache = new Map();
 const internalDictModulesCache = new Map();
 
+function isExcludedInternalDict(mod, fileName = '', abbr = '') {
+  const hay = `${(mod && mod.abbr) || ''} ${(mod && mod.title) || ''} ${(mod && mod.fileName) || ''} ${(mod && mod.path) || ''} ${fileName} ${abbr}`
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '');
+  return hay.includes('5catolicas') || hay.includes('5catolica');
+}
+
 export function normalizeFsCode(rawCode) {
   const clean = String(rawCode || '')
     .replace(/<\/?fl>/gi, '')
@@ -63,6 +72,7 @@ function extractRowsFromQueryResult(res) {
 
 async function moduleHasInternalDictionary(mod) {
   if (!mod || !mod.path) return false;
+  if (isExcludedInternalDict(mod)) return false;
   if (internalDictModulesCache.has(mod.path)) {
     return internalDictModulesCache.get(mod.path);
   }
@@ -84,7 +94,7 @@ async function moduleHasInternalDictionary(mod) {
 /**
  * Vasculha todos os módulos de Bíblia e Comentário carregados e retorna
  * aqueles que possuem tabela `dictionary` interna, usando o nome da abreviação
- * para aparecerem junto com os outros dicionários.
+ * para aparecerem junto com os outros dicionários (excluindo 5CATOLICAS).
  */
 export async function discoverInternalDictionaryModules(sourceModules = null) {
   let bibles = [];
@@ -107,6 +117,7 @@ export async function discoverInternalDictionaryModules(sourceModules = null) {
 
   for (const mod of candidates) {
     if (!mod || !mod.path || seen.has(mod.path)) continue;
+    if (isExcludedInternalDict(mod)) continue;
     seen.add(mod.path);
     uniqueCandidates.push(mod);
   }
@@ -127,6 +138,7 @@ export async function discoverInternalDictionaryModules(sourceModules = null) {
       if (!item.hasDict) continue;
       const fileName = item.mod.fileName || getFileNameFromPath(item.mod.path);
       const abbr = deriveAbbreviation(item.mod, fileName);
+      if (isExcludedInternalDict(item.mod, fileName, abbr)) continue;
       const title = item.mod.title || abbr;
 
       discovered.push({
@@ -221,3 +233,5 @@ export function clearFsLookupCache() {
   fsEntryCache.clear();
   internalDictModulesCache.clear();
 }
+
+// FIM fs-internal-lookup.js
