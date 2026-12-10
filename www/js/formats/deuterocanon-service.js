@@ -1,0 +1,542 @@
+/**
+ * Serviço de Livros e Passagens Deuterocanônicas (Bíblia Católica) — v1.0.
+ * - Detecta automaticamente Bíblias MySword instaladas que contenham os 7 livros deuterocanônicos
+ *   (Tobias, Judite, Sabedoria, Eclesiástico, Baruque, 1–2 Macabeus) e/ou acréscimos de
+ *   Daniel (Dn 3:24–90, Dn 13–14) e Ester (Et 10:4–13, Et 11–16).
+ * - Também suporta banco offline complementar em português (`www/data/deuterocanon-pt.json`,
+ *   gerado automaticamente no build) quando a Bíblia ativa não contém a passagem.
+ * - Marca livros, capítulos e versículos deuterocanônicos com `isDeuterocanonical: true`
+ *   para diferenciação visual imediata por cor no leitor e no seletor de passagens.
+ */
+
+import { nativeBridge } from '../bridge/native-bridge.js';
+import { store } from '../core/store.js';
+import {
+  DEUTEROCANON_IDS,
+  isDeuterocanonicalBook,
+  isDeuterocanonicalChapter,
+  isDeuterocanonicalVerse,
+  getExtraDeuterocanonChapters
+} from '../core/canon.js';
+import { formatMySwordScripture } from './mysword-bible.js';
+
+let builtinDataCache = null;
+let builtinLoadPromise = null;
+let installedScanCache = null;
+let installedScanPromise = null;
+
+function escapeHtml(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function getRowField(row, targetLower) {
+  if (!row || typeof row !== 'object') return undefined;
+  for (const key of Object.keys(row)) {
+    if (key.toLowerCase() === targetLower) return row[key];
+  }
+  return undefined;
+}
+
+function priorityScoreForCatholicBible(mod) {
+  const hay = `${mod.abbr || ''} ${mod.title || ''} ${mod.fileName || ''}`.toLowerCase();
+  if (/jerusal[eé]m|\bbj\b/.test(hay)) return 100;
+  if (/cnbb/.test(hay)) return 95;
+  if (/ave\s*maria|\bam\b/.test(hay)) return 90;
+  if (/pastoral/.test(hay)) return 85;
+  if (/difusora|capuchinho/.test(hay)) return 82;
+  if (/matos\s*soares|cat[oó]lic/.test(hay)) return 75;
+  if (/pt|br|portugu/.test(hay) || /^pt/i.test(mod.language || '')) return 60;
+  return 20;
+}
+
+export function clearDeuterocanonCache() {
+  installedScanCache = null;
+  installedScanPromise = null;
+}
+
+export async function ensureBuiltinDeuterocanonLoaded() {
+  if (builtinDataCache !== null) return builtinDataCache;
+  if (builtinLoadPromise) return builtinLoadPromise;
+
+  builtinLoadPromise = (async () => {
+    try {
+      const resp = await fetch('data/deuterocanon-pt.json');
+      if (!resp.ok) {
+        builtinDataCache = false;
+        return false;
+      }
+      const json = await resp.json();
+      if (json && typeof json === 'object' && json.books && typeof json.books === 'object') {
+        builtinDataCache = json;
+        return json;
+      }
+      builtinDataCache = false;
+      return false;
+    } catch (err) {
+      builtinDataCache = false;
+      return false;
+    } finally {
+      builtinLoadPromise = null;
+    }
+  })();
+
+  return builtinLoadPromise;
+}
+
+/**
+ * Inspeciona todas as Bíblias MySword instaladas para descobrir quais possuem:
+ * - Os 7 livros deuterocanônicos (IDs 67–73)
+ * - Capítulos extras de Daniel (13–14) e Cântico dos Três Jovens (Dn 3:24–90)
+ * - Capítulos extras de Ester (11–16) e Ester 10:4+
+ */
+export async function scanInstalledCatholicBibles() {
+  if (installedScanCache) return installedScanCache;
+  if (installedScanPromise) return installedScanPromise;
+
+  installedScanPromise = (async () => {
+    const bibles = store.getBibles().filter((m) => m && m.formatId === 'mysword_bbl' && m.path);
+    const hits = [];
+
+    const concurrency = 4;
+    let cursor = 0;
+
+    async function worker() {
+      while (cursor < bibles.length) {
+        const mod = bibles[cursor++];
+        try {
+          const [dcRes, dnRes, etRes] = await Promise.all([
+            nativeBridge.queryModule(
+              mod.path,
+              'SELECT DISTINCT Book FROM Bible WHERE Book >= 67 ORDER BY Book ASC'
+            ).catch(() => null),
+            nativeBridge.queryModule(
+              mod.path,
+              'SELECT MAX(Chapter) AS maxChap, MAX(CASE WHEN Chapter = 3 THEN Verse ELSE 0 END) AS maxDn3 FROM Bible WHERE Book = 27'
+            ).catch(() => null),
+            nativeBridge.queryModule(
+              mod.path,
+              'SELECT MAX(Chapter) AS maxChap, MAX(CASE WHEN Chapter = 10 THEN Verse ELSE 0 END) AS maxEt10 FROM Bible WHERE Book = 17'
+            ).catch(() => null)
+          ]);
+
+          const dcBooks = (Array.isArray(dcRes && dcRes.rows) ? dcRes.rows : [])
+            .map((r) => Number(getRowField(r, 'book')))
+            .filter((n) => Number.isFinite(n) && n >= 67);
+
+          const dnRow = Array.isArray(dnRes && dnRes.rows) && dnRes.rows[0] ? dnRes.rows[0] : null;
+          const etRow = Array.isArray(etRes && etRes.rows) && etRes.rows[0] ? etRes.rows[0] : null;
+
+          const maxDnChap = dnRow ? (Number(getRowField(dnRow, 'maxchap')) || 0) : 0;
+          const maxDn3 = dnRow ? (Number(getRowField(dnRow, 'maxdn3')) || 0) : 0;
+          const maxEtChap = etRow ? (Number(getRowField(etRow, 'maxchap')) || 0) : 0;
+          const maxEt10 = etRow ? (Number(getRowField(etRow, 'maxet10')) || 0) : 0;
+
+          const hasDanielExtra = maxDnChap >= 13;
+          const hasDaniel3Extra = maxDn3 > 33;
+          const hasEstherExtra = maxEtChap >= 11;
+          const hasEsther10Extra = maxEt10 >= 4;
+
+          if (dcBooks.length || hasDanielExtra || hasDaniel3Extra || hasEstherExtra || hasEsther10Extra) {
+            hits.push({
+              path: mod.path,
+              abbr: mod.abbr || mod.title || mod.fileName || 'Bíblia Católica',
+              title: mod.title || mod.abbr || mod.fileName || 'Bíblia Católica',
+              dcBooks,
+              dcBooksCount: dcBooks.length,
+              hasDanielExtra,
+              hasDaniel3Extra,
+              hasEstherExtra,
+              hasEsther10Extra,
+              maxDnChap,
+              maxDn3,
+              maxEtChap,
+              maxEt10,
+              score:
+                priorityScoreForCatholicBible(mod) +
+                (dcBooks.length * 4) +
+                (hasDanielExtra ? 12 : 0) +
+                (hasDaniel3Extra ? 8 : 0) +
+                (hasEstherExtra ? 12 : 0) +
+                (hasEsther10Extra ? 6 : 0)
+            });
+          }
+        } catch (err) {
+          // Ignora módulos com erro de leitura
+        }
+      }
+    }
+
+    await Promise.all(Array.from({ length: Math.min(concurrency, bibles.length) }, () => worker()));
+    hits.sort((a, b) => b.score - a.score);
+    installedScanCache = hits;
+    installedScanPromise = null;
+    return hits;
+  })();
+
+  return installedScanPromise;
+}
+
+export async function getDeuterocanonSourceOptions() {
+  const [installed, builtin] = await Promise.all([
+    scanInstalledCatholicBibles().catch(() => []),
+    ensureBuiltinDeuterocanonLoaded().catch(() => false)
+  ]);
+
+  const options = [
+    {
+      id: 'auto',
+      label: installed.length
+        ? `Automático (${installed[0].abbr}${builtin ? ' + Banco PT-BR' : ''})`
+        : (builtin ? `Automático (${builtin.sourceLabel || 'Banco Católico PT-BR'})` : 'Automático')
+    }
+  ];
+
+  for (const item of installed) {
+    const details = [];
+    if (item.dcBooksCount) details.push(`${item.dcBooksCount} livros`);
+    if (item.hasDanielExtra || item.hasDaniel3Extra) details.push('Dn+');
+    if (item.hasEstherExtra || item.hasEsther10Extra) details.push('Et+');
+    options.push({
+      id: item.path,
+      label: `${item.abbr} (${details.join(' · ') || 'Católica'})`
+    });
+  }
+
+  if (builtin) {
+    options.push({
+      id: 'builtin',
+      label: builtin.sourceLabel || 'Bíblia Católica PT-BR (Banco integrado)'
+    });
+  }
+
+  return { options, installed, hasBuiltin: Boolean(builtin) };
+}
+
+export async function getDeuterocanonDiagnosticSummary() {
+  const [installed, builtin] = await Promise.all([
+    scanInstalledCatholicBibles().catch(() => []),
+    ensureBuiltinDeuterocanonLoaded().catch(() => false)
+  ]);
+
+  const lines = [];
+  if (installed.length) {
+    for (const it of installed.slice(0, 5)) {
+      const parts = [
+        `${it.dcBooksCount} livro(s) DC`,
+        `Dn 13–14: ${it.hasDanielExtra ? 'Sim' : 'Não'}`,
+        `Dn 3:24–90: ${it.hasDaniel3Extra ? 'Sim' : 'Não'}`,
+        `Et 11–16: ${it.hasEstherExtra ? 'Sim' : 'Não'}`,
+        `Et 10:4+: ${it.hasEsther10Extra ? 'Sim' : 'Não'}`
+      ];
+      lines.push(`${it.abbr}: ${parts.join(' · ')}`);
+    }
+  } else {
+    lines.push('Nenhuma Bíblia MySword com livros 67–73 detectada.');
+  }
+  if (builtin) {
+    lines.push(`Banco integrado: ${builtin.sourceLabel || 'PT-BR'} disponível.`);
+  }
+  return lines;
+}
+
+async function resolveOrderedSourceCandidates(excludePath = '') {
+  const prefs = store.getPrefs();
+  const preferred = prefs.deuterocanonSource || 'auto';
+  const [installed, builtin] = await Promise.all([
+    scanInstalledCatholicBibles().catch(() => []),
+    ensureBuiltinDeuterocanonLoaded().catch(() => false)
+  ]);
+
+  const list = [];
+
+  if (preferred === 'builtin') {
+    if (builtin) list.push({ kind: 'builtin', data: builtin, label: builtin.sourceAbbr || 'Católica PT' });
+    for (const it of installed) {
+      if (it.path !== excludePath) list.push({ kind: 'module', info: it, label: it.abbr });
+    }
+    return list;
+  }
+
+  if (preferred !== 'auto') {
+    const exact = installed.find((it) => it.path === preferred);
+    if (exact && exact.path !== excludePath) {
+      list.push({ kind: 'module', info: exact, label: exact.abbr });
+    }
+  }
+
+  for (const it of installed) {
+    if (it.path === excludePath) continue;
+    if (!list.some((x) => x.kind === 'module' && x.info.path === it.path)) {
+      list.push({ kind: 'module', info: it, label: it.abbr });
+    }
+  }
+
+  if (builtin) {
+    list.push({ kind: 'builtin', data: builtin, label: builtin.sourceAbbr || 'Católica PT' });
+  }
+
+  return list;
+}
+
+function getBuiltinChaptersForBook(builtin, bookId) {
+  if (!builtin || !builtin.books) return [];
+  const bObj = builtin.books[String(bookId)];
+  if (!bObj || typeof bObj !== 'object') return [];
+  return Object.keys(bObj)
+    .map((k) => Number(k))
+    .filter((n) => Number.isFinite(n) && n > 0)
+    .sort((a, b) => a - b);
+}
+
+function getBuiltinVerses(builtin, bookId, chapter, label) {
+  if (!builtin || !builtin.books) return [];
+  const bObj = builtin.books[String(bookId)];
+  const cObj = bObj && bObj[String(chapter)];
+  if (!cObj || typeof cObj !== 'object') return [];
+
+  const nums = Object.keys(cObj)
+    .map((k) => Number(k))
+    .filter((n) => Number.isFinite(n) && n > 0)
+    .sort((a, b) => a - b);
+
+  const maxV = nums.length ? nums[nums.length - 1] : 0;
+
+  return nums.map((vn) => {
+    const rawText = String(cObj[String(vn)] || '').trim();
+    return {
+      book: Number(bookId),
+      chapter: Number(chapter),
+      verse: vn,
+      raw: rawText,
+      html: escapeHtml(rawText),
+      headings: [],
+      footnotes: [],
+      studyNotes: [],
+      isDeuterocanonical: isDeuterocanonicalVerse(bookId, chapter, vn, maxV),
+      isSupplemental: true,
+      deuterocanonSourceLabel: label || (builtin.sourceAbbr || 'Católica PT')
+    };
+  });
+}
+
+async function queryModuleChapterVerses(modulePath, bookId, chapter, options, sourceLabel) {
+  const res = await nativeBridge.queryModule(
+    modulePath,
+    'SELECT Verse, Scripture FROM Bible WHERE Book = ? AND Chapter = ? ORDER BY Verse ASC',
+    [Number(bookId), Number(chapter)]
+  );
+  const rows = Array.isArray(res && res.rows) ? res.rows : [];
+  if (!rows.length) return [];
+
+  const maxV = rows.reduce((acc, r) => Math.max(acc, Number(getRowField(r, 'verse')) || 0), 0);
+
+  return rows.map((row) => {
+    const verseNum = Number(getRowField(row, 'verse')) || 0;
+    const raw = String(getRowField(row, 'scripture') || '');
+    const parsed = formatMySwordScripture(raw, {
+      ...options,
+      modulePath,
+      bookId: Number(bookId),
+      chapter: Number(chapter),
+      verseNum
+    });
+    return {
+      book: Number(bookId),
+      chapter: Number(chapter),
+      verse: verseNum,
+      raw,
+      html: parsed.html,
+      headings: parsed.headings,
+      footnotes: parsed.footnotes,
+      studyNotes: parsed.studyNotes,
+      isDeuterocanonical: isDeuterocanonicalVerse(bookId, chapter, verseNum, maxV),
+      isSupplemental: true,
+      deuterocanonSourceLabel: sourceLabel || 'Católica'
+    };
+  });
+}
+
+/**
+ * Retorna os livros deuterocanônicos que podem ser acrescentados à lista de livros da Bíblia ativa.
+ */
+export async function getSupplementalBooksForBible(activeBible, nativeBooks = []) {
+  const prefs = store.getPrefs();
+  if (prefs.showDeuterocanon === false) return [];
+
+  const nativeSet = new Set((Array.isArray(nativeBooks) ? nativeBooks : []).map((n) => Number(n)));
+  const candidates = await resolveOrderedSourceCandidates(activeBible ? activeBible.path : '');
+  if (!candidates.length) return [];
+
+  const availableDc = new Set();
+  for (const cand of candidates) {
+    if (cand.kind === 'module') {
+      for (const id of cand.info.dcBooks || []) {
+        if (DEUTEROCANON_IDS.includes(id)) availableDc.add(id);
+      }
+    } else if (cand.kind === 'builtin' && cand.data && cand.data.books) {
+      for (const id of DEUTEROCANON_IDS) {
+        if (cand.data.books[String(id)]) availableDc.add(id);
+      }
+    }
+  }
+
+  return DEUTEROCANON_IDS.filter((id) => availableDc.has(id) && !nativeSet.has(id));
+}
+
+/**
+ * Retorna capítulos extras (livros DC ou Dn 13–14 / Et 11–16) que podem ser acrescentados.
+ */
+export async function getSupplementalChaptersForBook(activeBible, bookId, nativeChapters = []) {
+  const prefs = store.getPrefs();
+  if (prefs.showDeuterocanon === false) return [];
+
+  const b = Number(bookId);
+  const nativeSet = new Set((Array.isArray(nativeChapters) ? nativeChapters : []).map((n) => Number(n)));
+  const isDcBook = isDeuterocanonicalBook(b);
+  const extraChapters = getExtraDeuterocanonChapters(b);
+
+  if (!isDcBook && !extraChapters.length) return [];
+  if (!isDcBook && extraChapters.every((ch) => nativeSet.has(ch))) return [];
+
+  const candidates = await resolveOrderedSourceCandidates(activeBible ? activeBible.path : '');
+  if (!candidates.length) return [];
+
+  const found = new Set();
+  for (const cand of candidates) {
+    if (cand.kind === 'module') {
+      const hasThisBook = isDcBook
+        ? (cand.info.dcBooks || []).includes(b)
+        : ((b === 27 && cand.info.hasDanielExtra) || (b === 17 && cand.info.hasEstherExtra));
+      if (!hasThisBook) continue;
+
+      try {
+        const res = await nativeBridge.queryModule(
+          cand.info.path,
+          'SELECT DISTINCT Chapter FROM Bible WHERE Book = ? ORDER BY Chapter ASC',
+          [b]
+        );
+        const rows = Array.isArray(res && res.rows) ? res.rows : [];
+        for (const r of rows) {
+          const ch = Number(getRowField(r, 'chapter'));
+          if (!Number.isFinite(ch) || ch <= 0 || nativeSet.has(ch)) continue;
+          if (isDcBook || isDeuterocanonicalChapter(b, ch)) {
+            found.add(ch);
+          }
+        }
+      } catch (err) { /* segue */ }
+    } else if (cand.kind === 'builtin') {
+      const chs = getBuiltinChaptersForBook(cand.data, b);
+      for (const ch of chs) {
+        if (nativeSet.has(ch)) continue;
+        if (isDcBook || isDeuterocanonicalChapter(b, ch)) {
+          found.add(ch);
+        }
+      }
+    }
+    if (found.size > 0 && isDcBook) break;
+  }
+
+  return Array.from(found).sort((a, b2) => a - b2);
+}
+
+/**
+ * Carrega um capítulo deuterocanônico completo (livro 67–73 ou Dn 13–14 / Et 11–16).
+ */
+export async function loadDeuterocanonChapterVerses(activeBible, bookId, chapter, options = {}) {
+  const b = Number(bookId);
+  const c = Number(chapter);
+  const candidates = await resolveOrderedSourceCandidates(activeBible ? activeBible.path : '');
+
+  for (const cand of candidates) {
+    if (cand.kind === 'module') {
+      try {
+        const verses = await queryModuleChapterVerses(cand.info.path, b, c, options, cand.label);
+        if (verses.length) return verses;
+      } catch (err) { /* tenta próximo */ }
+    } else if (cand.kind === 'builtin') {
+      const verses = getBuiltinVerses(cand.data, b, c, cand.label);
+      if (verses.length) return verses;
+    }
+  }
+
+  return [];
+}
+
+/**
+ * Marca versículos deuterocanônicos existentes no capítulo e, quando a Bíblia ativa
+ * não possui os acréscimos de Daniel 3 (24–90) ou Ester 10 (4–13), mescla-os com cor diferente.
+ */
+export async function enrichChapterWithDeuterocanon(activeBible, bookId, chapter, baseVerses, options = {}) {
+  const list = Array.isArray(baseVerses) ? baseVerses.slice() : [];
+  const b = Number(bookId);
+  const c = Number(chapter);
+  const prefs = store.getPrefs();
+
+  if (!list.length) {
+    if (prefs.showDeuterocanon !== false && isDeuterocanonicalChapter(b, c)) {
+      return loadDeuterocanonChapterVerses(activeBible, b, c, options);
+    }
+    return list;
+  }
+
+  const maxV = list.reduce((acc, v) => Math.max(acc, Number(v.verse) || 0), 0);
+  for (const v of list) {
+    if (isDeuterocanonicalVerse(b, c, v.verse, maxV)) {
+      v.isDeuterocanonical = true;
+    }
+  }
+
+  if (prefs.showDeuterocanon === false) return list;
+
+  // Daniel 3: se a Bíblia ativa não tem o Cântico dos Três Jovens (cap. <= 33 versos), mescla 3:24–90
+  if (b === 27 && c === 3 && maxV <= 33) {
+    const candidates = await resolveOrderedSourceCandidates(activeBible ? activeBible.path : '');
+    for (const cand of candidates) {
+      let extraAll = [];
+      if (cand.kind === 'module' && cand.info.hasDaniel3Extra) {
+        extraAll = await queryModuleChapterVerses(cand.info.path, 27, 3, options, cand.label).catch(() => []);
+      } else if (cand.kind === 'builtin') {
+        extraAll = getBuiltinVerses(cand.data, 27, 3, cand.label);
+      }
+
+      const dn3Extras = extraAll
+        .filter((v) => v.verse >= 24 && v.verse <= 90)
+        .map((v) => ({ ...v, isDeuterocanonical: true, isSupplemental: true }));
+
+      if (dn3Extras.length) {
+        const before24 = list.filter((v) => v.verse <= 23);
+        const after23 = list.filter((v) => v.verse >= 24);
+        return [...before24, ...dn3Extras, ...after23];
+      }
+    }
+  }
+
+  // Ester 10: se a Bíblia ativa só tem 3 versículos, acrescenta Et 10:4–13
+  if (b === 17 && c === 10 && maxV <= 3) {
+    const candidates = await resolveOrderedSourceCandidates(activeBible ? activeBible.path : '');
+    for (const cand of candidates) {
+      let extraAll = [];
+      if (cand.kind === 'module' && cand.info.hasEsther10Extra) {
+        extraAll = await queryModuleChapterVerses(cand.info.path, 17, 10, options, cand.label).catch(() => []);
+      } else if (cand.kind === 'builtin') {
+        extraAll = getBuiltinVerses(cand.data, 17, 10, cand.label);
+      }
+
+      const et10Extras = extraAll
+        .filter((v) => v.verse >= 4)
+        .map((v) => ({ ...v, isDeuterocanonical: true, isSupplemental: true }));
+
+      if (et10Extras.length) {
+        return [...list, ...et10Extras];
+      }
+    }
+  }
+
+  return list;
+}
+
+// FIM deuterocanon-service.js
