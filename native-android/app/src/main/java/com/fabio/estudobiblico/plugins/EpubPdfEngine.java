@@ -1,5 +1,6 @@
 package com.fabio.estudobiblico.plugins;
 
+import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
@@ -16,27 +17,33 @@ import org.xmlpull.v1.XmlPullParser;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.RandomAccessFile;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.text.Normalizer;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
 /**
- * Motor nativo SOMENTE LEITURA para renderização de PDF (PdfRenderer),
- * leitura/sumário/busca de EPUB (ZipFile + OPF + NCX/NAV) e extração
- * progressiva de metadados + páginas iniciais (até a página 7) para a IA.
+ * Motor nativo SOMENTE LEITURA de alto desempenho para PDF (PdfRenderer + cache nativo em disco +
+ * reúso de Bitmap em RAM + entrega via arquivo local sem Base64), leitura/sumário/busca de EPUB
+ * e extração progressiva de metadados + páginas iniciais (até a página 7) para a IA.
  */
 public class EpubPdfEngine {
 
@@ -44,6 +51,11 @@ public class EpubPdfEngine {
     private static final int MAX_TOTAL_IMG_BYTES = 4_000_000;
     private static final int MAX_AI_EXCERPT_CHARS = 4200;
     private static final int MAX_AI_SCAN_PAGE = 7;
+
+    // Limites do cache nativo em disco (fora do heap JS do WebView)
+    private static final long PDF_CACHE_MAX_BYTES = 300L * 1024L * 1024L;   // 300 MB para páginas renderizadas
+    private static final long COVER_CACHE_MAX_BYTES = 180L * 1024L * 1024L; // 180 MB para miniaturas de capas
+    private static final int TRIM_EVERY_N_WRITES = 40;
 
     private static final Pattern BODY_PATTERN = Pattern.compile("(?is)<body[^>]*>(.*?)</body>");
     private static final Pattern SCRIPT_PATTERN = Pattern.compile("(?is)<script[^>]*>.*?</script>");
@@ -54,18 +66,45 @@ public class EpubPdfEngine {
     private static final Pattern TITLE_TAG_PATTERN = Pattern.compile("(?is)<(?:h1|h2|title)[^>]*>(.*?)</(?:h1|h2|title)>");
     private static final Pattern OCTAL_ESCAPE_PATTERN = Pattern.compile("\\\\([0-3][0-7]{2})");
 
+    private final File pdfCacheDir;
+    private final File coverCacheDir;
+    private final AtomicInteger pdfWriteCounter = new AtomicInteger(0);
+    private final AtomicInteger coverWriteCounter = new AtomicInteger(0);
+    private final ConcurrentHashMap<String, Integer> pdfPageCountCache = new ConcurrentHashMap<>();
+
     private final Object pdfLock = new Object();
     private String activePdfPath = "";
     private ParcelFileDescriptor activePdfPfd = null;
     private PdfRenderer activePdfRenderer = null;
+    private Bitmap reusablePdfBitmap = null;
 
     private final Object epubLock = new Object();
-    private final LinkedHashMap<String, EpubBookMeta> epubCache = new LinkedHashMap<String, EpubBookMeta>(4, 0.75f, true) {
+    private final LinkedHashMap<String, EpubBookMeta> epubCache = new LinkedHashMap<String, EpubBookMeta>(12, 0.75f, true) {
         @Override
         protected boolean removeEldestEntry(Map.Entry<String, EpubBookMeta> eldest) {
-            return size() > 4;
+            return size() > 12;
         }
     };
+
+    public EpubPdfEngine() {
+        this(null);
+    }
+
+    public EpubPdfEngine(Context context) {
+        File pDir = null;
+        File cDir = null;
+        if (context != null) {
+            File baseCache = context.getApplicationContext().getCacheDir();
+            if (baseCache != null) {
+                pDir = new File(baseCache, "lib_pdf_pages");
+                if (!pDir.exists()) pDir.mkdirs();
+                cDir = new File(baseCache, "lib_covers");
+                if (!cDir.exists()) cDir.mkdirs();
+            }
+        }
+        this.pdfCacheDir = pDir;
+        this.coverCacheDir = cDir;
+    }
 
     private static class ManifestItem {
         String id;
@@ -98,7 +137,101 @@ public class EpubPdfEngine {
     }
 
     // =========================================================================
-    // MOTOR PDF (PdfRenderer nativo)
+    // UTILITÁRIOS DE CACHE NATIVO EM DISCO (SEM BLOAT DE BASE64)
+    // =========================================================================
+
+    private static String sha1Hex(String raw) {
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-1");
+            byte[] dig = md.digest(raw.getBytes(StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder(dig.length * 2);
+            for (byte b : dig) {
+                sb.append(Character.forDigit((b >> 4) & 0xF, 16));
+                sb.append(Character.forDigit(b & 0xF, 16));
+            }
+            return sb.toString();
+        } catch (Exception e) {
+            return Integer.toHexString(raw.hashCode());
+        }
+    }
+
+    private static boolean writeBitmapToJpegFileAtomically(Bitmap bmp, int quality, File target) {
+        if (bmp == null || target == null) return false;
+        File parent = target.getParentFile();
+        if (parent != null && !parent.exists()) parent.mkdirs();
+        File tmp = new File(parent, target.getName() + "." + Thread.currentThread().getId() + ".tmp");
+        try (FileOutputStream fos = new FileOutputStream(tmp)) {
+            boolean ok = bmp.compress(Bitmap.CompressFormat.JPEG, quality, fos);
+            fos.flush();
+            if (!ok) {
+                tmp.delete();
+                return false;
+            }
+        } catch (Exception e) {
+            tmp.delete();
+            return false;
+        }
+        if (target.exists()) target.delete();
+        if (!tmp.renameTo(target)) {
+            tmp.delete();
+            return false;
+        }
+        return target.exists() && target.length() > 100;
+    }
+
+    private static void trimCacheDirLru(File dir, long maxBytes) {
+        if (dir == null || !dir.exists() || !dir.isDirectory()) return;
+        File[] files = dir.listFiles();
+        if (files == null || files.length == 0) return;
+
+        long total = 0L;
+        for (File f : files) {
+            if (f != null && f.isFile()) total += f.length();
+        }
+        if (total <= maxBytes) return;
+
+        Arrays.sort(files, new Comparator<File>() {
+            @Override
+            public int compare(File a, File b) {
+                return Long.compare(a.lastModified(), b.lastModified());
+            }
+        });
+
+        long targetBytes = (long) (maxBytes * 0.80d);
+        for (File f : files) {
+            if (total <= targetBytes) break;
+            if (f == null || !f.isFile()) continue;
+            long len = f.length();
+            if (f.delete()) {
+                total -= len;
+            }
+        }
+    }
+
+    private static int[] readImageBounds(File f) {
+        BitmapFactory.Options opts = new BitmapFactory.Options();
+        opts.inJustDecodeBounds = true;
+        BitmapFactory.decodeFile(f.getAbsolutePath(), opts);
+        return new int[] { Math.max(0, opts.outWidth), Math.max(0, opts.outHeight) };
+    }
+
+    public void clearDiskCaches() {
+        deleteDirContents(pdfCacheDir);
+        deleteDirContents(coverCacheDir);
+        pdfPageCountCache.clear();
+    }
+
+    private static void deleteDirContents(File dir) {
+        if (dir == null || !dir.exists() || !dir.isDirectory()) return;
+        File[] files = dir.listFiles();
+        if (files == null) return;
+        for (File f : files) {
+            if (f != null && f.isFile()) f.delete();
+        }
+    }
+
+    // =========================================================================
+    // MOTOR PDF (PdfRenderer nativo + Reúso de Bitmap + Cache em Disco)
     // =========================================================================
 
     public void closeActivePdf() {
@@ -111,8 +244,31 @@ public class EpubPdfEngine {
                 try { activePdfPfd.close(); } catch (Exception ignored) {}
                 activePdfPfd = null;
             }
+            if (reusablePdfBitmap != null) {
+                if (!reusablePdfBitmap.isRecycled()) {
+                    try { reusablePdfBitmap.recycle(); } catch (Exception ignored) {}
+                }
+                reusablePdfBitmap = null;
+            }
             activePdfPath = "";
         }
+    }
+
+    private Bitmap acquirePdfWorkBitmapLocked(int w, int h) {
+        if (reusablePdfBitmap != null &&
+            !reusablePdfBitmap.isRecycled() &&
+            reusablePdfBitmap.isMutable() &&
+            reusablePdfBitmap.getWidth() == w &&
+            reusablePdfBitmap.getHeight() == h) {
+            reusablePdfBitmap.eraseColor(Color.WHITE);
+            return reusablePdfBitmap;
+        }
+        if (reusablePdfBitmap != null && !reusablePdfBitmap.isRecycled()) {
+            try { reusablePdfBitmap.recycle(); } catch (Exception ignored) {}
+        }
+        reusablePdfBitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        reusablePdfBitmap.eraseColor(Color.WHITE);
+        return reusablePdfBitmap;
     }
 
     private PdfRenderer ensurePdfOpenLocked(String rawPath) throws Exception {
@@ -131,6 +287,7 @@ public class EpubPdfEngine {
             activePdfPfd = pfd;
             activePdfRenderer = renderer;
             activePdfPath = abs;
+            pdfPageCountCache.put(abs + "|" + file.lastModified(), renderer.getPageCount());
             return renderer;
         } catch (Exception e) {
             try { pfd.close(); } catch (Exception ignored) {}
@@ -142,28 +299,91 @@ public class EpubPdfEngine {
         synchronized (pdfLock) {
             File file = LibraryCatalogDb.resolveReadableFile(rawPath);
             PdfRenderer renderer = ensurePdfOpenLocked(rawPath);
+            int count = renderer.getPageCount();
+            pdfPageCountCache.put(file.getAbsolutePath() + "|" + file.lastModified(), count);
+
             JSObject out = new JSObject();
             out.put("ok", true);
             out.put("path", file.getAbsolutePath());
             out.put("fileName", file.getName());
             out.put("fileSize", file.length());
-            out.put("pageCount", renderer.getPageCount());
+            out.put("pageCount", count);
             return out;
         }
     }
 
     public JSObject renderPdfPage(String rawPath, int pageIndex, int maxWidth, int quality) throws Exception {
-        int targetMaxW = Math.max(240, Math.min(2200, maxWidth <= 0 ? 1150 : maxWidth));
+        return renderPdfPage(rawPath, pageIndex, maxWidth, quality, false);
+    }
+
+    public JSObject renderPdfPage(String rawPath, int pageIndex, int maxWidth, int quality, boolean preferFile) throws Exception {
+        int targetMaxW = Math.max(180, Math.min(2200, maxWidth <= 0 ? 1150 : maxWidth));
         int jpegQual = Math.max(55, Math.min(95, quality <= 0 ? 85 : quality));
+        int safeReqIdx = Math.max(0, pageIndex);
+
+        File file = LibraryCatalogDb.resolveReadableFile(rawPath);
+        if (file == null || !file.exists() || !file.isFile()) {
+            throw new IllegalArgumentException("Arquivo PDF não encontrado no aparelho: " + rawPath);
+        }
+        String abs = file.getAbsolutePath();
+        long mtime = file.lastModified();
+        String countKey = abs + "|" + mtime;
+
+        // Caminho ultrarrápido (sem lock nem PDFium): se já existe em disco e preferFile está ativo, devolve em < 2 ms
+        File cacheFile = null;
+        if (preferFile && pdfCacheDir != null) {
+            String key = sha1Hex(abs + "|" + mtime + "|" + safeReqIdx + "|" + targetMaxW + "|" + jpegQual);
+            cacheFile = new File(pdfCacheDir, "p_" + key + ".jpg");
+            if (cacheFile.exists() && cacheFile.length() > 100) {
+                Integer knownCount = pdfPageCountCache.get(countKey);
+                if (knownCount != null && knownCount > 0 && safeReqIdx < knownCount) {
+                    int[] bounds = readImageBounds(cacheFile);
+                    if (bounds[0] > 0 && bounds[1] > 0) {
+                        cacheFile.setLastModified(System.currentTimeMillis());
+                        JSObject fast = new JSObject();
+                        fast.put("ok", true);
+                        fast.put("cached", true);
+                        fast.put("pageIndex", safeReqIdx);
+                        fast.put("pageCount", knownCount);
+                        fast.put("width", bounds[0]);
+                        fast.put("height", bounds[1]);
+                        fast.put("filePath", cacheFile.getAbsolutePath());
+                        return fast;
+                    }
+                }
+            }
+        }
 
         synchronized (pdfLock) {
-            PdfRenderer renderer = ensurePdfOpenLocked(rawPath);
+            PdfRenderer renderer = ensurePdfOpenLocked(abs);
             int total = renderer.getPageCount();
             if (total <= 0) throw new IllegalStateException("PDF sem páginas legíveis.");
+            pdfPageCountCache.put(countKey, total);
 
-            int safeIdx = Math.max(0, Math.min(total - 1, pageIndex));
+            int safeIdx = Math.max(0, Math.min(total - 1, safeReqIdx));
+
+            // Revalida cache em disco caso safeIdx tenha sido ajustado
+            if (preferFile && pdfCacheDir != null) {
+                String key = sha1Hex(abs + "|" + mtime + "|" + safeIdx + "|" + targetMaxW + "|" + jpegQual);
+                cacheFile = new File(pdfCacheDir, "p_" + key + ".jpg");
+                if (cacheFile.exists() && cacheFile.length() > 100) {
+                    int[] bounds = readImageBounds(cacheFile);
+                    if (bounds[0] > 0 && bounds[1] > 0) {
+                        cacheFile.setLastModified(System.currentTimeMillis());
+                        JSObject fast = new JSObject();
+                        fast.put("ok", true);
+                        fast.put("cached", true);
+                        fast.put("pageIndex", safeIdx);
+                        fast.put("pageCount", total);
+                        fast.put("width", bounds[0]);
+                        fast.put("height", bounds[1]);
+                        fast.put("filePath", cacheFile.getAbsolutePath());
+                        return fast;
+                    }
+                }
+            }
+
             PdfRenderer.Page page = renderer.openPage(safeIdx);
-            Bitmap bmp = null;
             try {
                 int ptW = Math.max(1, page.getWidth());
                 int ptH = Math.max(1, page.getHeight());
@@ -176,25 +396,30 @@ public class EpubPdfEngine {
                     bmpH = 3400;
                 }
 
-                bmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888);
-                Canvas canvas = new Canvas(bmp);
-                canvas.drawColor(Color.WHITE);
+                Bitmap bmp = acquirePdfWorkBitmapLocked(bmpW, bmpH);
                 page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
-
-                ByteArrayOutputStream baos = new ByteArrayOutputStream();
-                bmp.compress(Bitmap.CompressFormat.JPEG, jpegQual, baos);
-                String b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP);
 
                 JSObject out = new JSObject();
                 out.put("ok", true);
+                out.put("cached", false);
                 out.put("pageIndex", safeIdx);
                 out.put("pageCount", total);
                 out.put("width", bmpW);
                 out.put("height", bmpH);
-                out.put("dataUrl", "data:image/jpeg;base64," + b64);
+
+                if (preferFile && cacheFile != null && writeBitmapToJpegFileAtomically(bmp, jpegQual, cacheFile)) {
+                    out.put("filePath", cacheFile.getAbsolutePath());
+                    if (pdfWriteCounter.incrementAndGet() % TRIM_EVERY_N_WRITES == 0) {
+                        trimCacheDirLru(pdfCacheDir, PDF_CACHE_MAX_BYTES);
+                    }
+                } else {
+                    ByteArrayOutputStream baos = new ByteArrayOutputStream();
+                    bmp.compress(Bitmap.CompressFormat.JPEG, jpegQual, baos);
+                    String b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP);
+                    out.put("dataUrl", "data:image/jpeg;base64," + b64);
+                }
                 return out;
             } finally {
-                if (bmp != null) bmp.recycle();
                 page.close();
             }
         }
@@ -450,84 +675,114 @@ public class EpubPdfEngine {
     }
 
     // =========================================================================
-    // CAPAS (Miniatura rápida para PDF, EPUB ou imagem salva)
+    // CAPAS (Cache persistente em disco + entrega via filePath sem Base64)
     // =========================================================================
 
     public JSObject renderCoverThumbnail(String rawBookPath, String format, String savedCoverPath, int maxWidth) {
+        return renderCoverThumbnail(rawBookPath, format, savedCoverPath, maxWidth, false);
+    }
+
+    public JSObject renderCoverThumbnail(String rawBookPath, String format, String savedCoverPath, int maxWidth, boolean preferFile) {
         int targetW = Math.max(120, Math.min(480, maxWidth <= 0 ? 220 : maxWidth));
         JSObject out = new JSObject();
 
-        if (savedCoverPath != null && !savedCoverPath.trim().isEmpty()) {
-            File covFile = LibraryCatalogDb.resolveReadableFile(savedCoverPath);
-            if (covFile != null && covFile.exists() && covFile.isFile()) {
-                String dataUrl = decodeFileToJpegDataUrl(covFile, targetW);
-                if (dataUrl != null) {
-                    out.put("ok", true);
-                    out.put("dataUrl", dataUrl);
-                    return out;
-                }
-            }
-        }
-
         File bookFile = LibraryCatalogDb.resolveReadableFile(rawBookPath);
-        if (bookFile == null || !bookFile.exists() || !bookFile.isFile()) {
-            out.put("ok", false);
-            return out;
+        File covFile = (savedCoverPath != null && !savedCoverPath.trim().isEmpty())
+            ? LibraryCatalogDb.resolveReadableFile(savedCoverPath)
+            : null;
+
+        long stamp = 0L;
+        if (covFile != null && covFile.exists() && covFile.isFile()) {
+            stamp = covFile.lastModified();
+        } else if (bookFile != null && bookFile.exists() && bookFile.isFile()) {
+            stamp = bookFile.lastModified();
         }
 
-        String fmt = format == null ? "" : format.toLowerCase(Locale.ROOT).trim();
-        if ("pdf".equals(fmt)) {
-            ParcelFileDescriptor pfd = null;
-            PdfRenderer renderer = null;
-            PdfRenderer.Page page = null;
-            Bitmap bmp = null;
-            try {
-                pfd = ParcelFileDescriptor.open(bookFile, ParcelFileDescriptor.MODE_READ_ONLY);
-                renderer = new PdfRenderer(pfd);
-                if (renderer.getPageCount() > 0) {
-                    page = renderer.openPage(0);
-                    int ptW = Math.max(1, page.getWidth());
-                    int ptH = Math.max(1, page.getHeight());
-                    float scale = (float) targetW / (float) ptW;
-                    int bmpW = Math.max(1, Math.round(ptW * scale));
-                    int bmpH = Math.max(1, Math.min(targetW * 2, Math.round(ptH * scale)));
-                    bmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888);
-                    Canvas c = new Canvas(bmp);
-                    c.drawColor(Color.WHITE);
-                    page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
-                    ByteArrayOutputStream baos = new ByteArrayOutputStream();
-                    bmp.compress(Bitmap.CompressFormat.JPEG, 76, baos);
-                    out.put("ok", true);
-                    out.put("dataUrl", "data:image/jpeg;base64," + Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP));
-                    return out;
-                }
-            } catch (Exception ignored) {
-            } finally {
-                if (bmp != null) bmp.recycle();
-                if (page != null) try { page.close(); } catch (Exception ignored) {}
-                if (renderer != null) try { renderer.close(); } catch (Exception ignored) {}
-                if (pfd != null) try { pfd.close(); } catch (Exception ignored) {}
+        File cacheFile = null;
+        if (preferFile && coverCacheDir != null) {
+            String key = sha1Hex((rawBookPath == null ? "" : rawBookPath) + "|" +
+                (savedCoverPath == null ? "" : savedCoverPath) + "|" + stamp + "|" + targetW);
+            cacheFile = new File(coverCacheDir, "c_" + key + ".jpg");
+            if (cacheFile.exists() && cacheFile.length() > 100) {
+                cacheFile.setLastModified(System.currentTimeMillis());
+                out.put("ok", true);
+                out.put("cached", true);
+                out.put("filePath", cacheFile.getAbsolutePath());
+                return out;
             }
-        } else if ("epub".equals(fmt)) {
-            try {
-                EpubBookMeta meta = loadEpubMeta(bookFile);
-                if (meta != null && meta.coverEntryPath != null && !meta.coverEntryPath.isEmpty()) {
-                    try (ZipFile zf = new ZipFile(bookFile)) {
-                        ZipEntry ze = findZipEntryFlexible(zf, meta.coverEntryPath);
-                        if (ze != null) {
-                            byte[] bytes = readZipBytes(zf, ze, 2_500_000);
-                            if (bytes != null) {
-                                String dataUrl = decodeBytesToJpegDataUrl(bytes, targetW);
-                                if (dataUrl != null) {
-                                    out.put("ok", true);
-                                    out.put("dataUrl", dataUrl);
-                                    return out;
+        }
+
+        Bitmap coverBmp = null;
+        try {
+            if (covFile != null && covFile.exists() && covFile.isFile()) {
+                coverBmp = decodeFileToScaledBitmap(covFile, targetW);
+            }
+
+            if (coverBmp == null && bookFile != null && bookFile.exists() && bookFile.isFile()) {
+                String fmt = format == null ? "" : format.toLowerCase(Locale.ROOT).trim();
+                if ("pdf".equals(fmt)) {
+                    ParcelFileDescriptor pfd = null;
+                    PdfRenderer renderer = null;
+                    PdfRenderer.Page page = null;
+                    try {
+                        pfd = ParcelFileDescriptor.open(bookFile, ParcelFileDescriptor.MODE_READ_ONLY);
+                        renderer = new PdfRenderer(pfd);
+                        if (renderer.getPageCount() > 0) {
+                            page = renderer.openPage(0);
+                            int ptW = Math.max(1, page.getWidth());
+                            int ptH = Math.max(1, page.getHeight());
+                            float scale = (float) targetW / (float) ptW;
+                            int bmpW = Math.max(1, Math.round(ptW * scale));
+                            int bmpH = Math.max(1, Math.min(targetW * 2, Math.round(ptH * scale)));
+                            coverBmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888);
+                            Canvas c = new Canvas(coverBmp);
+                            c.drawColor(Color.WHITE);
+                            page.render(coverBmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
+                        }
+                    } catch (Exception ignored) {
+                    } finally {
+                        if (page != null) try { page.close(); } catch (Exception ignored) {}
+                        if (renderer != null) try { renderer.close(); } catch (Exception ignored) {}
+                        if (pfd != null) try { pfd.close(); } catch (Exception ignored) {}
+                    }
+                } else if ("epub".equals(fmt)) {
+                    try {
+                        EpubBookMeta meta = loadEpubMeta(bookFile);
+                        if (meta != null && meta.coverEntryPath != null && !meta.coverEntryPath.isEmpty()) {
+                            try (ZipFile zf = new ZipFile(bookFile)) {
+                                ZipEntry ze = findZipEntryFlexible(zf, meta.coverEntryPath);
+                                if (ze != null) {
+                                    byte[] bytes = readZipBytes(zf, ze, 2_500_000);
+                                    if (bytes != null) {
+                                        coverBmp = decodeBytesToScaledBitmap(bytes, targetW);
+                                    }
                                 }
                             }
                         }
+                    } catch (Exception ignored) {
                     }
                 }
-            } catch (Exception ignored) {
+            }
+
+            if (coverBmp != null) {
+                if (preferFile && cacheFile != null && writeBitmapToJpegFileAtomically(coverBmp, 78, cacheFile)) {
+                    out.put("ok", true);
+                    out.put("cached", false);
+                    out.put("filePath", cacheFile.getAbsolutePath());
+                    if (coverWriteCounter.incrementAndGet() % TRIM_EVERY_N_WRITES == 0) {
+                        trimCacheDirLru(coverCacheDir, COVER_CACHE_MAX_BYTES);
+                    }
+                    return out;
+                }
+                ByteArrayOutputStream baos = new ByteArrayOutputStream();
+                coverBmp.compress(Bitmap.CompressFormat.JPEG, 78, baos);
+                out.put("ok", true);
+                out.put("dataUrl", "data:image/jpeg;base64," + Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP));
+                return out;
+            }
+        } finally {
+            if (coverBmp != null && !coverBmp.isRecycled()) {
+                try { coverBmp.recycle(); } catch (Exception ignored) {}
             }
         }
 
@@ -535,7 +790,7 @@ public class EpubPdfEngine {
         return out;
     }
 
-    private static String decodeFileToJpegDataUrl(File f, int maxW) {
+    private static Bitmap decodeFileToScaledBitmap(File f, int maxW) {
         try {
             BitmapFactory.Options opts = new BitmapFactory.Options();
             opts.inJustDecodeBounds = true;
@@ -544,18 +799,13 @@ public class EpubPdfEngine {
             opts.inSampleSize = computeSampleSize(opts.outWidth, maxW);
             opts.inJustDecodeBounds = false;
             Bitmap bmp = BitmapFactory.decodeFile(f.getAbsolutePath(), opts);
-            if (bmp == null) return null;
-            try {
-                return bitmapToJpegDataUrl(bmp, maxW);
-            } finally {
-                bmp.recycle();
-            }
+            return scaleBitmapIfNeeded(bmp, maxW);
         } catch (Exception e) {
             return null;
         }
     }
 
-    private static String decodeBytesToJpegDataUrl(byte[] bytes, int maxW) {
+    private static Bitmap decodeBytesToScaledBitmap(byte[] bytes, int maxW) {
         try {
             BitmapFactory.Options opts = new BitmapFactory.Options();
             opts.inJustDecodeBounds = true;
@@ -564,38 +814,27 @@ public class EpubPdfEngine {
             opts.inSampleSize = computeSampleSize(opts.outWidth, maxW);
             opts.inJustDecodeBounds = false;
             Bitmap bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.length, opts);
-            if (bmp == null) return null;
-            try {
-                return bitmapToJpegDataUrl(bmp, maxW);
-            } finally {
-                bmp.recycle();
-            }
+            return scaleBitmapIfNeeded(bmp, maxW);
         } catch (Exception e) {
             return null;
         }
+    }
+
+    private static Bitmap scaleBitmapIfNeeded(Bitmap bmp, int maxW) {
+        if (bmp == null) return null;
+        if (bmp.getWidth() <= maxW || maxW <= 0) return bmp;
+        int newH = Math.max(1, Math.round(bmp.getHeight() * ((float) maxW / (float) bmp.getWidth())));
+        Bitmap scaled = Bitmap.createScaledBitmap(bmp, maxW, newH, true);
+        if (scaled != bmp) {
+            bmp.recycle();
+        }
+        return scaled;
     }
 
     private static int computeSampleSize(int rawW, int targetW) {
         int s = 1;
         while ((rawW / s) > targetW * 2) s *= 2;
         return s;
-    }
-
-    private static String bitmapToJpegDataUrl(Bitmap bmp, int maxW) {
-        Bitmap toUse = bmp;
-        boolean createdScaled = false;
-        if (bmp.getWidth() > maxW && maxW > 0) {
-            int newH = Math.max(1, Math.round(bmp.getHeight() * ((float) maxW / (float) bmp.getWidth())));
-            toUse = Bitmap.createScaledBitmap(bmp, maxW, newH, true);
-            createdScaled = true;
-        }
-        try {
-            ByteArrayOutputStream baos = new ByteArrayOutputStream();
-            toUse.compress(Bitmap.CompressFormat.JPEG, 78, baos);
-            return "data:image/jpeg;base64," + Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP);
-        } finally {
-            if (createdScaled && toUse != null) toUse.recycle();
-        }
     }
 
     // =========================================================================
