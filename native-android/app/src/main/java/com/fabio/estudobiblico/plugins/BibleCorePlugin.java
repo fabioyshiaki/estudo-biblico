@@ -251,8 +251,42 @@ public class BibleCorePlugin extends Plugin {
 
         executor.execute(() -> {
             try {
+                AppWorkspaceStorage.ensureWorkspaceTree();
+
+                // 1. Converte automaticamente Bíblias JSON/C (Pastoral, Aparecida, Ave Maria, bible_data.c)
+                //    para módulos MySword (.bbl.mybible) dentro de EstudoBiblico/Modulos/Biblias/
+                File downloadDir = AppWorkspaceStorage.getDownloadInboxDir();
+                File modulesDir = AppWorkspaceStorage.getSubfolder("modules");
+                File destBiblesDir = AppWorkspaceStorage.getSubfolder("modulesBibles");
+                if (destBiblesDir == null
+                        || modulesDir == null
+                        || !destBiblesDir.getAbsolutePath().startsWith(modulesDir.getAbsolutePath())) {
+                    destBiblesDir = new File(
+                            modulesDir != null ? modulesDir : new File(AppWorkspaceStorage.getRootDir(), "Modulos"),
+                            "Biblias"
+                    );
+                }
+                File backupsDir = AppWorkspaceStorage.getSubfolder("backups");
+                if (backupsDir == null || backupsDir.equals(AppWorkspaceStorage.getRootDir())) {
+                    backupsDir = new File(AppWorkspaceStorage.getRootDir(), "Backups");
+                }
+
+                JSObject convSummary = BibleJsonToMySwordConverter.convertInboxBibles(
+                        downloadDir,
+                        destBiblesDir,
+                        backupsDir
+                );
+
+                // 2. Executa o organizador padrão para os demais arquivos em EstudoBiblico/Download/
                 JSObject result = DownloadInboxOrganizer.processInbox(sqlPool);
+                if (result == null) {
+                    result = new JSObject();
+                }
                 workspaceBootstrapped = true;
+
+                // 3. Mescla as Bíblias convertidas no resultado e dispara a sincronização de módulos
+                mergeConvertedBiblesIntoInboxResult(result, convSummary);
+
                 applyPostInboxHooks(result);
                 call.resolve(result);
             } catch (Exception e) {
@@ -770,7 +804,6 @@ public class BibleCorePlugin extends Plugin {
         });
     }
 
-// === FIM DA PARTE 1 DE 2 — COLE A PARTE 2 DE 2 IMEDIATAMENTE ABAIXO ===
 @PluginMethod
     public void getStorageRoots(PluginCall call) {
         executor.execute(() -> {
@@ -1464,7 +1497,7 @@ public class BibleCorePlugin extends Plugin {
     }
 
     // =========================================================================
-    // TTS NATIVO OFF-LINE EM PORTUGUÊS (ANDROID TEXT-TO-SPEECH)
+    // TTS NATIVO OFF-LINE EM PORTUGUÊS (PIPER + KOKORO + ANDROID TEXT-TO-SPEECH)
     // =========================================================================
 
     @PluginMethod
@@ -1702,6 +1735,44 @@ public class BibleCorePlugin extends Plugin {
             } catch (Exception ignored) {
             }
         });
+    }
+
+    private void mergeConvertedBiblesIntoInboxResult(JSObject result, JSObject convSummary) {
+        if (result == null || convSummary == null) return;
+        int convertedCount = convSummary.optInt("convertedCount", 0);
+        JSONArray convMoved = convSummary.optJSONArray("moved");
+        if (convertedCount <= 0 || convMoved == null || convMoved.length() == 0) {
+            return;
+        }
+
+        JSArray mergedMoved = new JSArray();
+        for (int i = 0; i < convMoved.length(); i++) {
+            JSONObject item = convMoved.optJSONObject(i);
+            if (item == null) continue;
+            String toPath = item.optString("toPath", "").trim();
+            if (!toPath.isEmpty() && sqlPool != null) {
+                // Garante que qualquer handle antigo dessa Bíblia seja fechado antes de reinspecionar
+                sqlPool.closePath(toPath);
+            }
+            mergedMoved.put(item);
+        }
+
+        JSONArray existingMoved = result.optJSONArray("moved");
+        if (existingMoved != null) {
+            for (int i = 0; i < existingMoved.length(); i++) {
+                Object el = existingMoved.opt(i);
+                if (el != null) {
+                    mergedMoved.put(el);
+                }
+            }
+        }
+
+        int prevMovedCount = result.optInt("movedCount", 0);
+        result.put("moved", mergedMoved);
+        result.put("movedCount", prevMovedCount + convertedCount);
+        result.put("convertedBiblesCount", convertedCount);
+        result.put("touchedModules", true);
+        result.put("hasChanges", true);
     }
 
     private void applyPostInboxHooks(JSObject result) {
