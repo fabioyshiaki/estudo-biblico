@@ -1,15 +1,11 @@
 /**
- * Aplicação "Estudo" dentro da Exegese — Editor de Texto Completo e Profissional (v1.0).
- * - Gerenciador de estudos com modelos prontos, busca, fixar, duplicar e importação dos
- *   estudos recebidos do leitor bíblico (`verse-user-data.js`).
- * - Barra de ferramentas profissional em 2 linhas:
- *   • Linha 1: Lista de estudos, Inserir Bíblia/Comentário/Dicionário, Estilo (Normal/H1/H2/H3/Citação/Código),
- *     Fonte (todas de READER_FONTS), Tamanho (10–48px), Negrito, Itálico, Sublinhado, Tachado,
- *     Sobrescrito, Subscrito, Cor do texto, Realce e Limpar formatação.
- *   • Linha 2: Alinhamento (Esq/Cen/Dir/Just), Espaçamento de linha, Listas (•, 1., Checklist),
- *     Recuo, Tabela (+Linha/+Coluna), Imagem, Caixa de destaque, Linha divisória, Quebra de página,
- *     Link, Sumário automático, Localizar/Substituir, Desfazer/Refazer, Modo A4, Zoom,
- *     Exportar (.doc/.html/.md), Salvar em PDF e Imprimir.
+ * Aplicação "Estudo" dentro da Exegese — Editor de Texto Estilo Word (v2.0).
+ * - Organização em Faixa de Opções (Ribbon) com 6 abas:
+ *   Arquivo | Página Inicial | Inserir | Layout | Revisão | Exibir
+ * - Barra de Acesso Rápido no topo (Lista, Novo, Desfazer, Refazer, PDF/Imprimir).
+ * - Régua horizontal graduada acima da folha A4, controle de margens e orientação.
+ * - Integração direta com Bíblia, Comentários e Dicionários + importação dos estudos
+ *   criados pelo leitor bíblico (`verse-user-data.js`).
  */
 
 import { READER_FONTS } from '../core/store.js';
@@ -31,7 +27,169 @@ const RICH_STUDIES_KEY = 'estudo_biblico_exegesis_studies_rich_v1';
 
 const FONT_SIZES_PX = [10, 12, 14, 15, 16, 18, 20, 22, 24, 28, 32, 36, 42, 48];
 const LINE_HEIGHTS = [1.15, 1.35, 1.5, 1.68, 1.85, 2.0];
-const ZOOM_LEVELS = [0.85, 1.0, 1.15, 1.3];
+const ZOOM_LEVELS = [0.75, 0.85, 1.0, 1.15, 1.3];
+
+const RIBBON_TABS = Object.freeze([
+  { id: 'file', label: 'Arquivo' },
+  { id: 'home', label: 'Página Inicial' },
+  { id: 'insert', label: 'Inserir' },
+  { id: 'layout', label: 'Layout' },
+  { id: 'review', label: 'Revisão' },
+  { id: 'view', label: 'Exibir' }
+]);
+
+const MARGIN_PRESETS = Object.freeze({
+  normal: { label: 'Normal', pad: '46px 52px 56px' },
+  narrow: { label: 'Estreita', pad: '24px 26px 34px' },
+  wide: { label: 'Larga', pad: '56px 78px 64px' }
+});
+
+function ensureWordRibbonStyles() {
+  ensureStudyEditorStyles();
+  if (typeof document === 'undefined') return;
+  if (document.getElementById('exg-word-ribbon-styles')) return;
+
+  const st = document.createElement('style');
+  st.id = 'exg-word-ribbon-styles';
+  st.textContent = `
+    .ese-word-tabs-bar {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding: 4px 8px 0;
+      background: var(--bg-app);
+      border-bottom: 1px solid var(--border);
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+      flex-shrink: 0;
+    }
+    .ese-qat {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      padding-right: 6px;
+      margin-right: 4px;
+      border-right: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    .ese-qat-btn {
+      min-width: 28px;
+      height: 28px;
+      padding: 0 7px;
+      border: 0;
+      border-radius: 6px;
+      background: transparent;
+      color: var(--text-main);
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .ese-qat-btn:active {
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+    .ese-rtab {
+      min-height: 31px;
+      padding: 0 11px;
+      border: 1px solid transparent;
+      border-bottom: 0;
+      border-radius: 7px 7px 0 0;
+      background: transparent;
+      color: var(--text-muted);
+      font-family: inherit;
+      font-size: 12.2px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .ese-rtab.is-active {
+      background: var(--bg-surface);
+      color: var(--accent);
+      border-color: var(--border);
+      position: relative;
+      top: 1px;
+    }
+    .ese-rtab--file {
+      background: var(--accent);
+      color: var(--accent-text, #ffffff);
+      border-radius: 7px 7px 0 0;
+      margin-right: 2px;
+    }
+    .ese-rtab--file.is-active {
+      background: var(--accent);
+      color: var(--accent-text, #ffffff);
+      border-color: var(--accent);
+    }
+    .ese-ribbon-panel {
+      display: flex;
+      align-items: stretch;
+      gap: 0;
+      padding: 6px 8px;
+      background: var(--bg-surface);
+      border-bottom: 1px solid var(--border);
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+      flex-shrink: 0;
+    }
+    .ese-rgroup {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 4px;
+      padding: 0 9px;
+      border-right: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    .ese-rgroup:first-child { padding-left: 2px; }
+    .ese-rgroup:last-child { border-right: 0; padding-right: 2px; }
+    .ese-rgroup-body {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex-wrap: nowrap;
+    }
+    .ese-rgroup-lbl {
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--text-muted);
+      text-align: center;
+      user-select: none;
+    }
+    .ese-ruler {
+      margin: 0 auto 8px;
+      width: 100%;
+      max-width: 794px;
+      height: 20px;
+      border-radius: 4px;
+      border: 1px solid var(--border);
+      background: var(--bg-surface);
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      padding: 0 14px;
+      box-sizing: border-box;
+      font-size: 9.5px;
+      font-weight: 700;
+      color: var(--text-muted);
+      user-select: none;
+    }
+    .ese-ruler.is-landscape {
+      max-width: 1060px;
+    }
+    .ese-page.is-a4.is-landscape {
+      max-width: 1060px;
+      min-height: 760px;
+    }
+  `;
+  document.head.appendChild(st);
+}
 
 function genStudyId() {
   return `stdoc_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
@@ -55,9 +213,7 @@ function saveRichStudies(list) {
 
 function convertStructuredStudyToHtml(s) {
   const parts = [];
-  if (s.description) {
-    parts.push(`<p><em>${escapeHtml(s.description)}</em></p>`);
-  }
+  if (s.description) parts.push(`<p><em>${escapeHtml(s.description)}</em></p>`);
   const sections = Array.isArray(s.sections) ? s.sections : [];
   for (const sec of sections) {
     parts.push(`<h2>${escapeHtml(sec.title || 'Seção')}</h2>`);
@@ -96,15 +252,20 @@ export function mountExegesisStudyEditor({
   onToast = () => {}
 } = {}) {
   if (!containerEl) return { refresh() {}, destroy() {}, getTopbarInfo: () => ({}) };
-  ensureStudyEditorStyles();
+  ensureWordRibbonStyles();
 
   let destroyed = false;
   let studies = [];
   let activeStudyId = String(state.activeStudyId || '');
+  let activeRibbonTab = 'home'; // 'file' | 'home' | 'insert' | 'layout' | 'review' | 'view'
   let searchQuery = '';
-  let sidebarOpen = window.innerWidth >= 780;
+  let sidebarOpen = window.innerWidth >= 820;
   let pageModeA4 = true;
-  let zoomIdx = 1; // 1.0
+  let orientation = 'portrait'; // 'portrait' | 'landscape'
+  let marginPreset = 'normal';  // 'normal' | 'narrow' | 'wide'
+  let showRuler = true;
+  let spellcheckOn = true;
+  let zoomIdx = 2; // 1.0
   let findBarOpen = false;
   let saveTimer = null;
   let savedRange = null;
@@ -116,7 +277,6 @@ export function mountExegesisStudyEditor({
       if (r && r.id) byId.set(r.id, { ...r });
     }
 
-    // Importa automaticamente estudos criados via "Enviar para Estudo" no leitor bíblico
     const readerStudies = listStudies();
     for (const rs of readerStudies) {
       if (!rs || !rs.id) continue;
@@ -216,20 +376,16 @@ export function mountExegesisStudyEditor({
   function insertHtml(editorEl, html) {
     if (!editorEl || !html) return;
     restoreRange(editorEl);
-    try {
-      document.execCommand('insertHTML', false, html);
-    } catch (err) {
-      editorEl.insertAdjacentHTML('beforeend', html);
-    }
+    try { document.execCommand('insertHTML', false, html); }
+    catch (err) { editorEl.insertAdjacentHTML('beforeend', html); }
     captureRange(editorEl);
   }
 
   function execCmd(editorEl, cmd, value = null) {
     if (!editorEl || !cmd) return;
     restoreRange(editorEl);
-    try {
-      document.execCommand(cmd, false, value);
-    } catch (err) { /* noop */ }
+    try { document.execCommand(cmd, false, value); }
+    catch (err) { /* noop */ }
     captureRange(editorEl);
   }
 
@@ -299,12 +455,220 @@ export function mountExegesisStudyEditor({
     editorEl.style.lineHeight = String(Number(study.lineHeight) || 1.68);
   }
 
+  function buildRibbonPanelHtml(cur) {
+    const curZoom = ZOOM_LEVELS[zoomIdx] || 1.0;
+
+    if (activeRibbonTab === 'file') {
+      return `
+        <div class="ese-rgroup">
+          <div class="ese-rgroup-body">
+            <select class="ese-select" id="ese-file-tpl">
+              ${STUDY_TEMPLATES.map((t) => `<option value="${t.id}">${escapeHtml(t.label)}</option>`).join('')}
+            </select>
+            <button type="button" class="ese-btn is-primary" id="ese-file-new">+ Novo</button>
+            <button type="button" class="ese-btn" id="ese-dup-doc">Duplicar</button>
+            <button type="button" class="ese-btn" id="ese-pin-doc">${cur.pinned ? '📌 Fixado' : 'Fixar'}</button>
+          </div>
+          <div class="ese-rgroup-lbl">Documento</div>
+        </div>
+        <div class="ese-rgroup">
+          <div class="ese-rgroup-body">
+            <button type="button" class="ese-btn is-primary" id="ese-save-pdf">Salvar PDF</button>
+            <button type="button" class="ese-btn is-primary" id="ese-print-btn">Imprimir</button>
+            <button type="button" class="ese-btn" id="ese-exp-doc">Word (.doc)</button>
+            <button type="button" class="ese-btn" id="ese-exp-html">HTML</button>
+            <button type="button" class="ese-btn" id="ese-exp-md">Markdown</button>
+          </div>
+          <div class="ese-rgroup-lbl">Exportar &amp; Imprimir</div>
+        </div>
+        <div class="ese-rgroup">
+          <div class="ese-rgroup-body">
+            <button type="button" class="ese-btn" id="ese-del-doc" style="color:#c62828;">Excluir Estudo</button>
+          </div>
+          <div class="ese-rgroup-lbl">Gerenciar</div>
+        </div>
+      `;
+    }
+
+    if (activeRibbonTab === 'insert') {
+      return `
+        <div class="ese-rgroup">
+          <div class="ese-rgroup-body">
+            <button type="button" class="ese-btn is-primary" id="ese-ins-bible-res">+ Bíblia / Com. / Dic.</button>
+          </div>
+          <div class="ese-rgroup-lbl">Recursos Bíblicos</div>
+        </div>
+        <div class="ese-rgroup">
+          <div class="ese-rgroup-body">
+            <button type="button" class="ese-btn" id="ese-ins-table">Tabela</button>
+            <button type="button" class="ese-btn" id="ese-tbl-row">+Linha</button>
+            <button type="button" class="ese-btn" id="ese-tbl-col">+Coluna</button>
+          </div>
+          <div class="ese-rgroup-lbl">Tabelas</div>
+        </div>
+        <div class="ese-rgroup">
+          <div class="ese-rgroup-body">
+            <button type="button" class="ese-btn" id="ese-ins-img">Imagem</button>
+            <input type="file" id="ese-img-file" accept="image/*" style="display:none;" />
+            <button type="button" class="ese-btn" id="ese-ins-callout">Caixa Destaque</button>
+            <button type="button" class="ese-btn" id="ese-ins-link">Link</button>
+          </div>
+          <div class="ese-rgroup-lbl">Ilustrações &amp; Links</div>
+        </div>
+        <div class="ese-rgroup">
+          <div class="ese-rgroup-body">
+            <button type="button" class="ese-btn" id="ese-ins-toc">Sumário</button>
+            <button type="button" class="ese-btn" data-ese-cmd="insertHorizontalRule">Linha</button>
+            <button type="button" class="ese-btn" id="ese-ins-pgbreak">Quebra Pág.</button>
+            <button type="button" class="ese-btn" id="ese-ins-date">Data</button>
+          </div>
+          <div class="ese-rgroup-lbl">Páginas &amp; Texto</div>
+        </div>
+      `;
+    }
+
+    if (activeRibbonTab === 'layout') {
+      return `
+        <div class="ese-rgroup">
+          <div class="ese-rgroup-body">
+            <button type="button" class="ese-btn${pageModeA4 ? ' is-active' : ''}" id="ese-toggle-a4">${pageModeA4 ? 'Folha A4' : 'Modo Fluido'}</button>
+            <button type="button" class="ese-btn${orientation === 'portrait' ? ' is-active' : ''}" data-ese-orient="portrait">Retrato</button>
+            <button type="button" class="ese-btn${orientation === 'landscape' ? ' is-active' : ''}" data-ese-orient="landscape">Paisagem</button>
+          </div>
+          <div class="ese-rgroup-lbl">Configurar Página</div>
+        </div>
+        <div class="ese-rgroup">
+          <div class="ese-rgroup-body">
+            ${Object.entries(MARGIN_PRESETS).map(([mid, mObj]) => `
+              <button type="button" class="ese-btn${marginPreset === mid ? ' is-active' : ''}" data-ese-margin="${mid}">${escapeHtml(mObj.label)}</button>
+            `).join('')}
+          </div>
+          <div class="ese-rgroup-lbl">Margens</div>
+        </div>
+        <div class="ese-rgroup">
+          <div class="ese-rgroup-body">
+            <select class="ese-select" id="ese-line-h" title="Espaçamento entre linhas">
+              ${LINE_HEIGHTS.map((lh) => `<option value="${lh}"${Number(cur.lineHeight) === lh ? ' selected' : ''}>Entrelinha ${lh}</option>`).join('')}
+            </select>
+            <button type="button" class="ese-btn" data-ese-cmd="outdent">&laquo; Recuo</button>
+            <button type="button" class="ese-btn" data-ese-cmd="indent">Recuo &raquo;</button>
+          </div>
+          <div class="ese-rgroup-lbl">Parágrafo</div>
+        </div>
+      `;
+    }
+
+    if (activeRibbonTab === 'review') {
+      return `
+        <div class="ese-rgroup">
+          <div class="ese-rgroup-body">
+            <button type="button" class="ese-btn${findBarOpen ? ' is-active' : ''}" id="ese-toggle-find">Localizar e Substituir</button>
+          </div>
+          <div class="ese-rgroup-lbl">Edição</div>
+        </div>
+        <div class="ese-rgroup">
+          <div class="ese-rgroup-body">
+            <button type="button" class="ese-btn${spellcheckOn ? ' is-active' : ''}" id="ese-toggle-spell">Ortografia: ${spellcheckOn ? 'ON' : 'OFF'}</button>
+            <button type="button" class="ese-btn" id="ese-word-count-btn">Contar Palavras</button>
+          </div>
+          <div class="ese-rgroup-lbl">Revisão de Texto</div>
+        </div>
+      `;
+    }
+
+    if (activeRibbonTab === 'view') {
+      return `
+        <div class="ese-rgroup">
+          <div class="ese-rgroup-body">
+            <button type="button" class="ese-btn${sidebarOpen ? ' is-active' : ''}" id="ese-toggle-side">${sidebarOpen ? 'Ocultar Painel' : `Meus Estudos (${studies.length})`}</button>
+            <button type="button" class="ese-btn${showRuler ? ' is-active' : ''}" id="ese-toggle-ruler">Régua</button>
+          </div>
+          <div class="ese-rgroup-lbl">Mostrar</div>
+        </div>
+        <div class="ese-rgroup">
+          <div class="ese-rgroup-body">
+            <button type="button" class="ese-btn" id="ese-zoom-out">&minus;</button>
+            <button type="button" class="ese-btn is-active" id="ese-zoom-reset">${Math.round(curZoom * 100)}%</button>
+            <button type="button" class="ese-btn" id="ese-zoom-in">+</button>
+          </div>
+          <div class="ese-rgroup-lbl">Zoom</div>
+        </div>
+      `;
+    }
+
+    // Aba padrão: Página Inicial (igual ao Word)
+    return `
+      <div class="ese-rgroup">
+        <div class="ese-rgroup-body">
+          <button type="button" class="ese-btn" data-ese-cmd="cut" title="Recortar">Recortar</button>
+          <button type="button" class="ese-btn" data-ese-cmd="copy" title="Copiar">Copiar</button>
+          <button type="button" class="ese-btn" data-ese-cmd="removeFormat" title="Limpar formatação">Limpar</button>
+        </div>
+        <div class="ese-rgroup-lbl">Área de Transf.</div>
+      </div>
+
+      <div class="ese-rgroup">
+        <div class="ese-rgroup-body">
+          <select class="ese-select" id="ese-font-fam" title="Fonte" style="max-width:130px;">
+            ${READER_FONTS.map((f) => `<option value="${f.id}"${cur.fontFamily === f.id ? ' selected' : ''}>${escapeHtml(f.label)}</option>`).join('')}
+          </select>
+          <select class="ese-select" id="ese-font-sz" title="Tamanho">
+            ${FONT_SIZES_PX.map((sz) => `<option value="${sz}"${Number(cur.fontSize) === sz ? ' selected' : ''}>${sz}</option>`).join('')}
+          </select>
+          <button type="button" class="ese-btn" data-ese-cmd="bold" title="Negrito"><strong>N</strong></button>
+          <button type="button" class="ese-btn" data-ese-cmd="italic" title="Itálico"><em>I</em></button>
+          <button type="button" class="ese-btn" data-ese-cmd="underline" title="Sublinhado"><u>S</u></button>
+          <button type="button" class="ese-btn" data-ese-cmd="strikeThrough" title="Tachado"><s>abc</s></button>
+          <button type="button" class="ese-btn" data-ese-cmd="superscript" title="Sobrescrito">x<sup>2</sup></button>
+          <button type="button" class="ese-btn" data-ese-cmd="subscript" title="Subscrito">x<sub>2</sub></button>
+          <label class="ese-color-wrap" title="Cor da Fonte"><span>A</span><input type="color" id="ese-fore-color" value="#1f2328" /></label>
+          <label class="ese-color-wrap" title="Cor de Realce"><span>Realce</span><input type="color" id="ese-back-color" value="#fef08a" /></label>
+        </div>
+        <div class="ese-rgroup-lbl">Fonte</div>
+      </div>
+
+      <div class="ese-rgroup">
+        <div class="ese-rgroup-body">
+          <button type="button" class="ese-btn" data-ese-cmd="insertUnorderedList" title="Marcadores">&bull;</button>
+          <button type="button" class="ese-btn" data-ese-cmd="insertOrderedList" title="Numeração">1.</button>
+          <button type="button" class="ese-btn" id="ese-ins-check" title="Checklist">&#9744;</button>
+          <button type="button" class="ese-btn" data-ese-cmd="justifyLeft" title="Esquerda">&#8676;</button>
+          <button type="button" class="ese-btn" data-ese-cmd="justifyCenter" title="Centralizar">&#8596;</button>
+          <button type="button" class="ese-btn" data-ese-cmd="justifyRight" title="Direita">&#8677;</button>
+          <button type="button" class="ese-btn" data-ese-cmd="justifyFull" title="Justificar">&#8801;</button>
+        </div>
+        <div class="ese-rgroup-lbl">Parágrafo</div>
+      </div>
+
+      <div class="ese-rgroup">
+        <div class="ese-rgroup-body">
+          <select class="ese-select" id="ese-block-fmt" title="Estilo de parágrafo">
+            <option value="P">Normal</option>
+            <option value="H1">Título 1</option>
+            <option value="H2">Título 2</option>
+            <option value="H3">Título 3</option>
+            <option value="BLOCKQUOTE">Citação</option>
+            <option value="PRE">Código</option>
+          </select>
+        </div>
+        <div class="ese-rgroup-lbl">Estilos</div>
+      </div>
+    `;
+  }
+
   function render() {
     if (destroyed) return;
     const cur = getActiveStudy();
     if (!cur) return;
 
     const curZoom = ZOOM_LEVELS[zoomIdx] || 1.0;
+    const marginStyle = pageModeA4 && MARGIN_PRESETS[marginPreset]
+      ? `padding:${MARGIN_PRESETS[marginPreset].pad};`
+      : '';
+
+    const rulerMarks = orientation === 'landscape'
+      ? [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25]
+      : [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18];
 
     containerEl.innerHTML = `
       <div class="ese-shell">
@@ -324,99 +688,26 @@ export function mountExegesisStudyEditor({
         </aside>
 
         <section class="ese-main">
-          <div class="ese-ribbon" data-bref-skip="1" data-ai-no-translate="1">
-            <!-- Linha 1: Formatação de texto, fontes, estilos e recursos bíblicos -->
-            <div class="ese-ribbon-row">
-              <button type="button" class="ese-btn" id="ese-toggle-side">${sidebarOpen ? 'Ocultar' : `Estudos (${studies.length})`}</button>
-              <button type="button" class="ese-btn is-primary" id="ese-ins-bible-res" title="Inserir passagem bíblica, comentário ou verbete de dicionário">
-                + Bíblia / Com. / Dic.
-              </button>
-              <span class="ese-sep"></span>
-
-              <select class="ese-select" id="ese-block-fmt" title="Estilo de parágrafo">
-                <option value="P">Normal</option>
-                <option value="H1">Título 1</option>
-                <option value="H2">Título 2</option>
-                <option value="H3">Título 3</option>
-                <option value="BLOCKQUOTE">Citação</option>
-                <option value="PRE">Bloco código</option>
-              </select>
-
-              <select class="ese-select" id="ese-font-fam" title="Fonte do documento" style="max-width:142px;">
-                ${READER_FONTS.map((f) => `<option value="${f.id}"${cur.fontFamily === f.id ? ' selected' : ''}>${escapeHtml(f.label)}</option>`).join('')}
-              </select>
-
-              <select class="ese-select" id="ese-font-sz" title="Tamanho da fonte">
-                ${FONT_SIZES_PX.map((sz) => `<option value="${sz}"${Number(cur.fontSize) === sz ? ' selected' : ''}>${sz}px</option>`).join('')}
-              </select>
-
-              <span class="ese-sep"></span>
-              <button type="button" class="ese-btn" data-ese-cmd="bold" title="Negrito"><strong>B</strong></button>
-              <button type="button" class="ese-btn" data-ese-cmd="italic" title="Itálico"><em>I</em></button>
-              <button type="button" class="ese-btn" data-ese-cmd="underline" title="Sublinhado"><u>U</u></button>
-              <button type="button" class="ese-btn" data-ese-cmd="strikeThrough" title="Tachado"><s>S</s></button>
-              <button type="button" class="ese-btn" data-ese-cmd="superscript" title="Sobrescrito">x<sup>2</sup></button>
-              <button type="button" class="ese-btn" data-ese-cmd="subscript" title="Subscrito">x<sub>2</sub></button>
-
-              <label class="ese-color-wrap" title="Cor da letra">
-                <span>A</span>
-                <input type="color" id="ese-fore-color" value="#1f2328" />
-              </label>
-              <label class="ese-color-wrap" title="Cor de destaque (marca-texto)">
-                <span>Realce</span>
-                <input type="color" id="ese-back-color" value="#fef08a" />
-              </label>
-              <button type="button" class="ese-btn" data-ese-cmd="removeFormat" title="Limpar formatação">Limpar</button>
+          <!-- Barra de Acesso Rápido + Abas Estilo Word -->
+          <div class="ese-word-tabs-bar" data-bref-skip="1" data-ai-no-translate="1">
+            <div class="ese-qat">
+              <button type="button" class="ese-qat-btn" id="ese-qat-list" title="Mostrar/ocultar lista de estudos">&#9776;</button>
+              <button type="button" class="ese-qat-btn" data-ese-cmd="undo" title="Desfazer">&#8630;</button>
+              <button type="button" class="ese-qat-btn" data-ese-cmd="redo" title="Refazer">&#8631;</button>
+              <button type="button" class="ese-qat-btn" id="ese-qat-pdf" title="Salvar em PDF / Imprimir">PDF</button>
             </div>
+            ${RIBBON_TABS.map((t) => `
+              <button
+                type="button"
+                class="ese-rtab${t.id === 'file' ? ' ese-rtab--file' : ''}${activeRibbonTab === t.id ? ' is-active' : ''}"
+                data-ese-rtab="${t.id}"
+              >${escapeHtml(t.label)}</button>
+            `).join('')}
+          </div>
 
-            <!-- Linha 2: Parágrafo, Tabelas, Imagens, Ferramentas, PDF e Impressão -->
-            <div class="ese-ribbon-row">
-              <button type="button" class="ese-btn" data-ese-cmd="undo" title="Desfazer">&#8630;</button>
-              <button type="button" class="ese-btn" data-ese-cmd="redo" title="Refazer">&#8631;</button>
-              <span class="ese-sep"></span>
-
-              <button type="button" class="ese-btn" data-ese-cmd="justifyLeft" title="Alinhar à esquerda">&#8676;</button>
-              <button type="button" class="ese-btn" data-ese-cmd="justifyCenter" title="Centralizar">&#8596;</button>
-              <button type="button" class="ese-btn" data-ese-cmd="justifyRight" title="Alinhar à direita">&#8677;</button>
-              <button type="button" class="ese-btn" data-ese-cmd="justifyFull" title="Justificar">&#8801;</button>
-
-              <select class="ese-select" id="ese-line-h" title="Espaçamento entre linhas">
-                ${LINE_HEIGHTS.map((lh) => `<option value="${lh}"${Number(cur.lineHeight) === lh ? ' selected' : ''}>Linha ${lh}</option>`).join('')}
-              </select>
-
-              <button type="button" class="ese-btn" data-ese-cmd="insertUnorderedList" title="Lista com marcadores">&bull; Lista</button>
-              <button type="button" class="ese-btn" data-ese-cmd="insertOrderedList" title="Lista numerada">1. Lista</button>
-              <button type="button" class="ese-btn" id="ese-ins-check" title="Inserir item de checklist">&#9744;</button>
-              <button type="button" class="ese-btn" data-ese-cmd="outdent" title="Diminuir recuo">&laquo;</button>
-              <button type="button" class="ese-btn" data-ese-cmd="indent" title="Aumentar recuo">&raquo;</button>
-              <span class="ese-sep"></span>
-
-              <button type="button" class="ese-btn" id="ese-ins-table" title="Inserir tabela">Tabela</button>
-              <button type="button" class="ese-btn" id="ese-tbl-row" title="Adicionar linha à tabela selecionada">+Lin</button>
-              <button type="button" class="ese-btn" id="ese-tbl-col" title="Adicionar coluna à tabela selecionada">+Col</button>
-              <button type="button" class="ese-btn" id="ese-ins-img" title="Inserir imagem do dispositivo">Imagem</button>
-              <input type="file" id="ese-img-file" accept="image/*" style="display:none;" />
-              <button type="button" class="ese-btn" id="ese-ins-callout" title="Inserir caixa de destaque">Caixa</button>
-              <button type="button" class="ese-btn" id="ese-ins-link" title="Inserir link">Link</button>
-              <button type="button" class="ese-btn" data-ese-cmd="insertHorizontalRule" title="Linha divisória">&mdash;</button>
-              <button type="button" class="ese-btn" id="ese-ins-pgbreak" title="Quebra de página (PDF/Impressão)">Quebra pág.</button>
-              <button type="button" class="ese-btn" id="ese-ins-toc" title="Gerar sumário automático dos títulos">Sumário</button>
-              <span class="ese-sep"></span>
-
-              <button type="button" class="ese-btn${findBarOpen ? ' is-active' : ''}" id="ese-toggle-find" title="Localizar e substituir">Localizar</button>
-              <button type="button" class="ese-btn${pageModeA4 ? ' is-active' : ''}" id="ese-toggle-a4" title="Alternar folha A4 / modo fluido">${pageModeA4 ? 'Folha A4' : 'Fluido'}</button>
-              <button type="button" class="ese-btn" id="ese-zoom-btn" title="Zoom da folha">${Math.round(curZoom * 100)}%</button>
-              <span class="ese-sep"></span>
-
-              <button type="button" class="ese-btn is-primary" id="ese-save-pdf" title="Salvar estudo em PDF">Salvar PDF</button>
-              <button type="button" class="ese-btn is-primary" id="ese-print-btn" title="Imprimir estudo">Imprimir</button>
-              <button type="button" class="ese-btn" id="ese-exp-doc" title="Exportar compatível com Word (.doc)">Word</button>
-              <button type="button" class="ese-btn" id="ese-exp-html" title="Exportar HTML">HTML</button>
-              <button type="button" class="ese-btn" id="ese-exp-md" title="Exportar Markdown">MD</button>
-              <button type="button" class="ese-btn" id="ese-dup-doc" title="Duplicar estudo">Duplicar</button>
-              <button type="button" class="ese-btn" id="ese-pin-doc" title="Fixar no topo">${cur.pinned ? '📌' : 'Fixar'}</button>
-              <button type="button" class="ese-btn" id="ese-del-doc" title="Excluir estudo" style="color:#c62828;">Excluir</button>
-            </div>
+          <!-- Faixa de Opções (Ribbon) da Aba Selecionada -->
+          <div class="ese-ribbon-panel" id="ese-ribbon-panel" data-bref-skip="1" data-ai-no-translate="1">
+            ${buildRibbonPanelHtml(cur)}
           </div>
 
           <div class="ese-findbar${findBarOpen ? '' : ' hidden'}" id="ese-findbar" data-bref-skip="1">
@@ -429,7 +720,12 @@ export function mountExegesisStudyEditor({
           </div>
 
           <div class="ese-workspace" id="ese-workspace">
-            <div class="ese-page${pageModeA4 ? ' is-a4' : ''}" id="ese-page" style="transform:scale(${curZoom});">
+            ${showRuler && pageModeA4 ? `
+              <div class="ese-ruler${orientation === 'landscape' ? ' is-landscape' : ''}" aria-hidden="true">
+                ${rulerMarks.map((cm) => `<span>${cm}</span>`).join('')}
+              </div>
+            ` : ''}
+            <div class="ese-page${pageModeA4 ? ' is-a4' : ''}${orientation === 'landscape' ? ' is-landscape' : ''}" id="ese-page" style="transform:scale(${curZoom});${marginStyle}">
               <div class="ese-doc-header">
                 <input type="text" class="ese-doc-title-inp" id="ese-doc-title" value="${escapeHtml(cur.title || '')}" placeholder="Título do estudo..." />
                 <div class="ese-doc-meta-row">
@@ -437,18 +733,22 @@ export function mountExegesisStudyEditor({
                   <input type="text" class="ese-doc-sub-inp" id="ese-doc-author" value="${escapeHtml(cur.author || '')}" placeholder="Autor / Pregador..." style="max-width:210px;" />
                 </div>
               </div>
-              <div class="ese-canvas" id="ese-canvas" contenteditable="true" spellcheck="true">${cur.html || '<p><br></p>'}</div>
+              <div class="ese-canvas" id="ese-canvas" contenteditable="true" spellcheck="${spellcheckOn ? 'true' : 'false'}">${cur.html || '<p><br></p>'}</div>
             </div>
           </div>
 
           <div class="ese-status">
-            <span id="ese-save-status">Pronto</span>
+            <span id="ese-save-status">Salvo • ${pageModeA4 ? (orientation === 'landscape' ? 'A4 Paisagem' : 'A4 Retrato') : 'Fluido'}</span>
             <span id="ese-stats"></span>
           </div>
         </section>
       </div>
     `;
 
+    bindEditorEvents(cur);
+  }
+
+  function bindEditorEvents(cur) {
     const titleInp = containerEl.querySelector('#ese-doc-title');
     const subInp = containerEl.querySelector('#ese-doc-sub');
     const authorInp = containerEl.querySelector('#ese-doc-author');
@@ -478,36 +778,55 @@ export function mountExegesisStudyEditor({
     editorEl?.addEventListener('mouseup', () => captureRange(editorEl));
     editorEl?.addEventListener('touchend', () => captureRange(editorEl));
 
+    // Abas da Faixa de Opções estilo Word
+    containerEl.querySelectorAll('[data-ese-rtab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const next = btn.getAttribute('data-ese-rtab') || 'home';
+        if (next === activeRibbonTab) return;
+        persistNow();
+        activeRibbonTab = next;
+        render();
+      });
+    });
+
+    // Barra de Acesso Rápido
+    containerEl.querySelector('#ese-qat-list')?.addEventListener('click', () => { sidebarOpen = !sidebarOpen; render(); });
+    containerEl.querySelector('#ese-qat-pdf')?.addEventListener('click', () => {
+      persistNow();
+      const active = getActiveStudy();
+      if (active) printOrSaveStudyAsPdf(active, { onToast });
+    });
+
     // Barra lateral
     containerEl.querySelector('#ese-search')?.addEventListener('input', (ev) => {
       searchQuery = ev.target.value || '';
       renderSidebarListOnly();
     });
-    containerEl.querySelector('#ese-toggle-side')?.addEventListener('click', () => {
-      sidebarOpen = !sidebarOpen;
-      render();
-    });
-    containerEl.querySelector('#ese-new-btn')?.addEventListener('click', () => {
+    const createNewFromTemplate = (tplSelectId) => {
       persistNow();
-      const tplId = containerEl.querySelector('#ese-new-tpl')?.value || 'blank';
+      const tplId = containerEl.querySelector(tplSelectId)?.value || 'blank';
       const fresh = createStudyDoc('Novo Estudo Bíblico', tplId);
       studies.unshift(fresh);
       activeStudyId = fresh.id;
       saveRichStudies(studies);
-      if (window.innerWidth < 780) sidebarOpen = false;
+      if (window.innerWidth < 820) sidebarOpen = false;
+      activeRibbonTab = 'home';
       render();
       containerEl.querySelector('#ese-doc-title')?.focus();
-    });
+    };
+    containerEl.querySelector('#ese-new-btn')?.addEventListener('click', () => createNewFromTemplate('#ese-new-tpl'));
+    containerEl.querySelector('#ese-file-new')?.addEventListener('click', () => createNewFromTemplate('#ese-file-tpl'));
+
     containerEl.querySelector('#ese-list')?.addEventListener('click', (ev) => {
       const btn = ev.target.closest('[data-ese-pick]');
       if (!btn) return;
       persistNow();
       activeStudyId = btn.getAttribute('data-ese-pick') || activeStudyId;
-      if (window.innerWidth < 780) sidebarOpen = false;
+      if (window.innerWidth < 820) sidebarOpen = false;
       render();
     });
 
-    // Comandos de formatação padrão
+    // Comandos execCommand
     containerEl.querySelectorAll('[data-ese-cmd]').forEach((btn) => {
       btn.addEventListener('mousedown', (ev) => ev.preventDefault());
       btn.addEventListener('click', () => {
@@ -516,12 +835,11 @@ export function mountExegesisStudyEditor({
       });
     });
 
+    // Aba Página Inicial
     containerEl.querySelector('#ese-block-fmt')?.addEventListener('change', (ev) => {
-      const tag = ev.target.value || 'P';
-      execCmd(editorEl, 'formatBlock', `<${tag}>`);
+      execCmd(editorEl, 'formatBlock', `<${ev.target.value || 'P'}>`);
       syncFromDom();
     });
-
     containerEl.querySelector('#ese-font-fam')?.addEventListener('change', (ev) => {
       const active = getActiveStudy();
       if (!active) return;
@@ -529,7 +847,6 @@ export function mountExegesisStudyEditor({
       applyPageCanvasTypography(editorEl, active);
       syncFromDom();
     });
-
     containerEl.querySelector('#ese-font-sz')?.addEventListener('change', (ev) => {
       const px = Number(ev.target.value) || 16;
       const active = getActiveStudy();
@@ -537,26 +854,14 @@ export function mountExegesisStudyEditor({
       applyInlineFontSizePx(editorEl, px);
       syncFromDom();
     });
-
-    containerEl.querySelector('#ese-line-h')?.addEventListener('change', (ev) => {
-      const active = getActiveStudy();
-      if (!active) return;
-      active.lineHeight = Number(ev.target.value) || 1.68;
-      applyPageCanvasTypography(editorEl, active);
+    containerEl.querySelector('#ese-fore-color')?.addEventListener('input', (ev) => { execCmd(editorEl, 'foreColor', ev.target.value); syncFromDom(); });
+    containerEl.querySelector('#ese-back-color')?.addEventListener('input', (ev) => { execCmd(editorEl, 'hiliteColor', ev.target.value); syncFromDom(); });
+    containerEl.querySelector('#ese-ins-check')?.addEventListener('click', () => {
+      insertHtml(editorEl, '<div><input type="checkbox" /> <span>Item</span></div>');
       syncFromDom();
     });
 
-    containerEl.querySelector('#ese-fore-color')?.addEventListener('input', (ev) => {
-      execCmd(editorEl, 'foreColor', ev.target.value);
-      syncFromDom();
-    });
-
-    containerEl.querySelector('#ese-back-color')?.addEventListener('input', (ev) => {
-      execCmd(editorEl, 'hiliteColor', ev.target.value);
-      syncFromDom();
-    });
-
-    // Inserção de recursos bíblicos
+    // Aba Inserir
     containerEl.querySelector('#ese-ins-bible-res')?.addEventListener('click', () => {
       captureRange(editorEl);
       openResourceInsertDialog({
@@ -571,12 +876,6 @@ export function mountExegesisStudyEditor({
       });
     });
 
-    // Checklist, Tabelas, Imagem, Caixa, Link, Quebra de página, Sumário
-    containerEl.querySelector('#ese-ins-check')?.addEventListener('click', () => {
-      insertHtml(editorEl, '<div><input type="checkbox" /> <span>Item do estudo</span></div>');
-      syncFromDom();
-    });
-
     containerEl.querySelector('#ese-ins-table')?.addEventListener('click', () => {
       captureRange(editorEl);
       const raw = window.prompt('Tamanho da tabela (linhas x colunas, ex.: 3x3):', '3x3');
@@ -586,15 +885,14 @@ export function mountExegesisStudyEditor({
       const cols = Math.max(1, Math.min(8, Number(m ? m[2] : 3) || 3));
       let thead = '<thead><tr>';
       for (let c = 0; c < cols; c++) thead += `<th>Coluna ${c + 1}</th>`;
-      thead += '</tr></thead>';
-      let tbody = '<tbody>';
+      thead += '</tr></thead><tbody>';
       for (let r = 0; r < rows; r++) {
-        tbody += '<tr>';
-        for (let c = 0; c < cols; c++) tbody += '<td>&nbsp;</td>';
-        tbody += '</tr>';
+        thead += '<tr>';
+        for (let c = 0; c < cols; c++) thead += '<td>&nbsp;</td>';
+        thead += '</tr>';
       }
-      tbody += '</tbody>';
-      insertHtml(editorEl, `<table>${thead}${tbody}</table><p><br></p>`);
+      thead += '</tbody>';
+      insertHtml(editorEl, `<table>${thead}</table><p><br></p>`);
       syncFromDom();
     });
 
@@ -602,16 +900,10 @@ export function mountExegesisStudyEditor({
       const sel = window.getSelection && window.getSelection();
       const node = sel && sel.anchorNode ? (sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement) : null;
       const tbl = node && node.closest ? node.closest('table') : null;
-      if (!tbl) {
-        onToast('Posicione o cursor dentro de uma tabela para adicionar linha.');
-        return;
-      }
+      if (!tbl) { onToast('Posicione o cursor dentro de uma tabela.'); return; }
       const cols = (tbl.rows[0] && tbl.rows[0].cells.length) || 2;
       const tr = tbl.insertRow(-1);
-      for (let c = 0; c < cols; c++) {
-        const td = tr.insertCell(-1);
-        td.innerHTML = '&nbsp;';
-      }
+      for (let c = 0; c < cols; c++) { tr.insertCell(-1).innerHTML = '&nbsp;'; }
       syncFromDom();
     });
 
@@ -619,10 +911,7 @@ export function mountExegesisStudyEditor({
       const sel = window.getSelection && window.getSelection();
       const node = sel && sel.anchorNode ? (sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement) : null;
       const tbl = node && node.closest ? node.closest('table') : null;
-      if (!tbl) {
-        onToast('Posicione o cursor dentro de uma tabela para adicionar coluna.');
-        return;
-      }
+      if (!tbl) { onToast('Posicione o cursor dentro de uma tabela.'); return; }
       Array.from(tbl.rows).forEach((row, idx) => {
         const cell = document.createElement(idx === 0 && row.parentElement && row.parentElement.tagName === 'THEAD' ? 'th' : 'td');
         cell.innerHTML = idx === 0 ? 'Coluna' : '&nbsp;';
@@ -632,18 +921,14 @@ export function mountExegesisStudyEditor({
     });
 
     const imgFileInp = containerEl.querySelector('#ese-img-file');
-    containerEl.querySelector('#ese-ins-img')?.addEventListener('click', () => {
-      captureRange(editorEl);
-      imgFileInp?.click();
-    });
+    containerEl.querySelector('#ese-ins-img')?.addEventListener('click', () => { captureRange(editorEl); imgFileInp?.click(); });
     imgFileInp?.addEventListener('change', () => {
       const f = imgFileInp.files && imgFileInp.files[0];
       if (!f) return;
       const reader = new FileReader();
       reader.onload = () => {
-        const dataUrl = String(reader.result || '');
-        if (dataUrl) {
-          insertHtml(editorEl, `<figure style="margin:10px 0;"><img src="${dataUrl}" alt="${escapeHtml(f.name)}" /></figure><p><br></p>`);
+        if (reader.result) {
+          insertHtml(editorEl, `<figure style="margin:10px 0;"><img src="${String(reader.result)}" alt="${escapeHtml(f.name)}" /></figure><p><br></p>`);
           syncFromDom();
         }
       };
@@ -653,7 +938,7 @@ export function mountExegesisStudyEditor({
 
     containerEl.querySelector('#ese-ins-callout')?.addEventListener('click', () => {
       captureRange(editorEl);
-      const kind = window.prompt('Tipo de caixa: 1 = Nota / Aplicação, 2 = Atenção, 3 = Texto Original', '1');
+      const kind = window.prompt('Tipo de caixa: 1 = Nota, 2 = Atenção, 3 = Texto Original', '1');
       if (!kind) return;
       const cls = kind === '2' ? 'ese-callout ese-callout--warn' : (kind === '3' ? 'ese-callout ese-callout--orig' : 'ese-callout');
       const title = kind === '2' ? 'Atenção:' : (kind === '3' ? 'Nota do Original:' : 'Observação:');
@@ -664,9 +949,7 @@ export function mountExegesisStudyEditor({
     containerEl.querySelector('#ese-ins-link')?.addEventListener('click', () => {
       captureRange(editorEl);
       const url = window.prompt('Endereço do link (https://...):', 'https://');
-      if (!url || !url.trim()) return;
-      execCmd(editorEl, 'createLink', url.trim());
-      syncFromDom();
+      if (url && url.trim()) { execCmd(editorEl, 'createLink', url.trim()); syncFromDom(); }
     });
 
     containerEl.querySelector('#ese-ins-pgbreak')?.addEventListener('click', () => {
@@ -675,12 +958,14 @@ export function mountExegesisStudyEditor({
       onToast('Quebra de página inserida.');
     });
 
+    containerEl.querySelector('#ese-ins-date')?.addEventListener('click', () => {
+      insertHtml(editorEl, `<span>${escapeHtml(new Date().toLocaleDateString('pt-BR', { dateStyle: 'long' }))}</span>`);
+      syncFromDom();
+    });
+
     containerEl.querySelector('#ese-ins-toc')?.addEventListener('click', () => {
       const tocHtml = buildAutoTocHtml(editorEl);
-      if (!tocHtml) {
-        onToast('Adicione títulos (Título 1, 2 ou 3) antes de gerar o sumário.');
-        return;
-      }
+      if (!tocHtml) { onToast('Adicione títulos (Título 1, 2 ou 3) antes de gerar o sumário.'); return; }
       const existing = editorEl.querySelector('[data-auto-toc="1"]');
       if (existing) existing.remove();
       editorEl.insertAdjacentHTML('afterbegin', tocHtml);
@@ -688,22 +973,40 @@ export function mountExegesisStudyEditor({
       onToast('Sumário automático gerado no início do estudo.');
     });
 
-    // Localizar e Substituir
+    // Aba Layout
+    containerEl.querySelector('#ese-toggle-a4')?.addEventListener('click', () => { pageModeA4 = !pageModeA4; render(); });
+    containerEl.querySelectorAll('[data-ese-orient]').forEach((btn) => {
+      btn.addEventListener('click', () => { orientation = btn.getAttribute('data-ese-orient') || 'portrait'; render(); });
+    });
+    containerEl.querySelectorAll('[data-ese-margin]').forEach((btn) => {
+      btn.addEventListener('click', () => { marginPreset = btn.getAttribute('data-ese-margin') || 'normal'; render(); });
+    });
+    containerEl.querySelector('#ese-line-h')?.addEventListener('change', (ev) => {
+      const active = getActiveStudy();
+      if (!active) return;
+      active.lineHeight = Number(ev.target.value) || 1.68;
+      applyPageCanvasTypography(editorEl, active);
+      syncFromDom();
+    });
+
+    // Aba Revisão
     containerEl.querySelector('#ese-toggle-find')?.addEventListener('click', () => {
       findBarOpen = !findBarOpen;
       render();
       if (findBarOpen) containerEl.querySelector('#ese-find-q')?.focus();
     });
-    containerEl.querySelector('#ese-find-close')?.addEventListener('click', () => {
-      findBarOpen = false;
-      render();
+    containerEl.querySelector('#ese-toggle-spell')?.addEventListener('click', () => { spellcheckOn = !spellcheckOn; render(); });
+    containerEl.querySelector('#ese-word-count-btn')?.addEventListener('click', () => {
+      const plain = stripHtmlToPlain(editorEl ? editorEl.innerHTML : '');
+      const words = plain ? plain.split(/\s+/).filter(Boolean).length : 0;
+      onToast(`${words} palavras • ${plain.length} caracteres • ~${Math.max(1, Math.round(words / 130))} min de leitura`);
     });
+
+    containerEl.querySelector('#ese-find-close')?.addEventListener('click', () => { findBarOpen = false; render(); });
     containerEl.querySelector('#ese-find-go')?.addEventListener('click', () => {
       const q = containerEl.querySelector('#ese-find-q')?.value || '';
-      if (!q) return;
-      if (typeof window.find === 'function') {
-        const found = window.find(q, false, false, true, false, false, false);
-        if (!found) onToast(`"${q}" não encontrado.`);
+      if (q && typeof window.find === 'function' && !window.find(q, false, false, true, false, false, false)) {
+        onToast(`"${q}" não encontrado.`);
       }
     });
     containerEl.querySelector('#ese-repl-one')?.addEventListener('click', () => {
@@ -737,63 +1040,29 @@ export function mountExegesisStudyEditor({
           node.nodeValue = parts.join(r);
         }
       }
-      if (count > 0) {
-        syncFromDom();
-        onToast(`${count} ocorrência(s) substituída(s).`);
-      } else {
-        onToast(`"${q}" não encontrado.`);
-      }
+      if (count > 0) { syncFromDom(); onToast(`${count} ocorrência(s) substituída(s).`); }
+      else onToast(`"${q}" não encontrado.`);
     });
 
-    // Visualização A4 / Zoom
-    containerEl.querySelector('#ese-toggle-a4')?.addEventListener('click', () => {
-      pageModeA4 = !pageModeA4;
-      render();
-    });
-    containerEl.querySelector('#ese-zoom-btn')?.addEventListener('click', () => {
-      zoomIdx = (zoomIdx + 1) % ZOOM_LEVELS.length;
-      render();
-    });
+    // Aba Exibir
+    containerEl.querySelector('#ese-toggle-side')?.addEventListener('click', () => { sidebarOpen = !sidebarOpen; render(); });
+    containerEl.querySelector('#ese-toggle-ruler')?.addEventListener('click', () => { showRuler = !showRuler; render(); });
+    containerEl.querySelector('#ese-zoom-out')?.addEventListener('click', () => { zoomIdx = Math.max(0, zoomIdx - 1); render(); });
+    containerEl.querySelector('#ese-zoom-in')?.addEventListener('click', () => { zoomIdx = Math.min(ZOOM_LEVELS.length - 1, zoomIdx + 1); render(); });
+    containerEl.querySelector('#ese-zoom-reset')?.addEventListener('click', () => { zoomIdx = 2; render(); });
 
-    // Salvar em PDF, Imprimir e Exportar
-    const handlePdfOrPrint = () => {
-      persistNow();
-      const active = getActiveStudy();
-      if (!active) return;
-      printOrSaveStudyAsPdf(active, { onToast });
-    };
+    // Aba Arquivo
+    const handlePdfOrPrint = () => { persistNow(); const active = getActiveStudy(); if (active) printOrSaveStudyAsPdf(active, { onToast }); };
     containerEl.querySelector('#ese-save-pdf')?.addEventListener('click', handlePdfOrPrint);
     containerEl.querySelector('#ese-print-btn')?.addEventListener('click', handlePdfOrPrint);
-
-    containerEl.querySelector('#ese-exp-doc')?.addEventListener('click', () => {
-      persistNow();
-      const active = getActiveStudy();
-      if (active && exportStudyToWordDoc(active)) onToast('Exportado em formato Word (.doc).');
-    });
-    containerEl.querySelector('#ese-exp-html')?.addEventListener('click', () => {
-      persistNow();
-      const active = getActiveStudy();
-      if (active && exportStudyToHtml(active)) onToast('Exportado em HTML.');
-    });
-    containerEl.querySelector('#ese-exp-md')?.addEventListener('click', () => {
-      persistNow();
-      const active = getActiveStudy();
-      if (active && exportStudyToMarkdown(active)) onToast('Exportado em Markdown (.md).');
-    });
-
-    // Duplicar, Fixar e Excluir
+    containerEl.querySelector('#ese-exp-doc')?.addEventListener('click', () => { persistNow(); const a = getActiveStudy(); if (a && exportStudyToWordDoc(a)) onToast('Exportado em formato Word (.doc).'); });
+    containerEl.querySelector('#ese-exp-html')?.addEventListener('click', () => { persistNow(); const a = getActiveStudy(); if (a && exportStudyToHtml(a)) onToast('Exportado em HTML.'); });
+    containerEl.querySelector('#ese-exp-md')?.addEventListener('click', () => { persistNow(); const a = getActiveStudy(); if (a && exportStudyToMarkdown(a)) onToast('Exportado em Markdown (.md).'); });
     containerEl.querySelector('#ese-dup-doc')?.addEventListener('click', () => {
       persistNow();
       const active = getActiveStudy();
       if (!active) return;
-      const copy = {
-        ...active,
-        id: genStudyId(),
-        title: `${active.title || 'Estudo'} (Cópia)`,
-        pinned: false,
-        createdAt: Date.now(),
-        updatedAt: Date.now()
-      };
+      const copy = { ...active, id: genStudyId(), title: `${active.title || 'Estudo'} (Cópia)`, pinned: false, createdAt: Date.now(), updatedAt: Date.now() };
       studies.unshift(copy);
       activeStudyId = copy.id;
       saveRichStudies(studies);
@@ -804,10 +1073,7 @@ export function mountExegesisStudyEditor({
       const active = getActiveStudy();
       if (!active) return;
       active.pinned = !active.pinned;
-      studies.sort((a, b) => {
-        const p = Number(Boolean(b.pinned)) - Number(Boolean(a.pinned));
-        return p !== 0 ? p : (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0);
-      });
+      studies.sort((a, b) => (Number(Boolean(b.pinned)) - Number(Boolean(a.pinned))) || ((Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0)));
       persistNow();
       render();
     });
@@ -828,10 +1094,7 @@ export function mountExegesisStudyEditor({
   render();
 
   return {
-    refresh: () => {
-      loadAndMergeStudies();
-      render();
-    },
+    refresh: () => { loadAndMergeStudies(); render(); },
     createNewStudy(templateId = 'blank') {
       persistNow();
       const fresh = createStudyDoc('Novo Estudo Bíblico', templateId);
@@ -840,28 +1103,15 @@ export function mountExegesisStudyEditor({
       saveRichStudies(studies);
       render();
     },
-    toggleStudiesList() {
-      sidebarOpen = !sidebarOpen;
-      render();
-    },
-    printOrPdf() {
-      persistNow();
-      const active = getActiveStudy();
-      if (active) printOrSaveStudyAsPdf(active, { onToast });
-    },
+    toggleStudiesList() { sidebarOpen = !sidebarOpen; render(); },
+    printOrPdf() { persistNow(); const active = getActiveStudy(); if (active) printOrSaveStudyAsPdf(active, { onToast }); },
     getTopbarInfo() {
       const cur = getActiveStudy();
-      return {
-        studyTitle: (cur && cur.title) || 'Estudo',
-        totalStudies: studies.length
-      };
+      return { studyTitle: (cur && cur.title) || 'Estudo', totalStudies: studies.length };
     },
     destroy() {
       destroyed = true;
-      if (saveTimer) {
-        window.clearTimeout(saveTimer);
-        saveTimer = null;
-      }
+      if (saveTimer) { window.clearTimeout(saveTimer); saveTimer = null; }
       persistNow();
       containerEl.innerHTML = '';
     }
