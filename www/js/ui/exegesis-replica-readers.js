@@ -1,19 +1,12 @@
 /**
- * Réplicas Isoladas e Editáveis de Bíblia, Comentário e Dicionário para a Mesa Exegética
- * (v3.5 — Etiquetas Unificadas por Fonte + Roteamento Strong/Léxico).
- * - NUNCA altera o estado global (`store`) de Bíblia, Comentário ou Dicionário padrão.
- * - NUNCA escreve em nenhum arquivo `.bbl.mybible`, `.cmt.mybible` ou `.dct.mybible`.
- * - No Dicionário da Exegese, usa o mesmo motor de roteamento inteligente da tela principal
- *   (`getPreferredDictionaryPathsForLookup` + `lookupExactAcrossDictionaries` + proteção contra
- *   captura de Strongs por dicionários não-Strong como Louw-Nida/TWOT/GK).
- * - Na Bíblia da Exegese, exibe 1 etiqueta unificada por fonte instalada no versículo
- *   (`Clear-Bible`, `Septuaginta`, `STEPBible` e futuros bancos dos Blocos 22–30) abrindo o
- *   menu de recursos disponíveis para entrada direta na aba/sub-aba/seção escolhida.
- * - Aplica em todos os 3 recursos:
- *   • Filtro de módulos pelas etiquetas anotadas (incl. Transliteração e recursos v3).
- *   • Marcações simultâneas nas 4 camadas (`applyExegesisMarksToElement`).
- *   • 8º selo Magenta Editorial no final dos versículos + faixas de notas de Livro/Capítulo/Verbete/Seção.
- *   • Edição isolada do texto na réplica (com opção de restaurar original).
+ * Réplicas Isoladas da Mesa Exegética (v4.0 — Paridade Nativa + Sem Barra Extra +
+ * Caneta Lenovo + Popups Integrados).
+ * - Reexporta `mountExegesisBibleReplica` de `./exegesis-bible-replica.js`.
+ * - Remove a barra extra abaixo da barra superior em Comentário e Dicionário: a 1ª e a 2ª
+ *   caixa da barra superior controlam navegação, módulos, seções e termos exatamente como
+ *   nas aplicações nativas.
+ * - Mantém todas as marcações de caneta (seguindo texto e linha reta livre) e nunca altera
+ *   o estado global (`store`) nem escreve nos arquivos `.bbl/.cmt/.dct.mybible`.
  */
 
 import { store } from '../core/store.js';
@@ -24,9 +17,11 @@ import {
   getPreferredDictionaryPathsForLookup
 } from '../core/module-capabilities.js';
 import { nativeBridge } from '../bridge/native-bridge.js';
-import { getAdapterForModule } from '../formats/format-registry.js';
 import { myswordCommentaryAdapter } from '../formats/mysword-commentary.js';
-import { myswordDictionaryAdapter, normalizeLookupTerm } from '../formats/mysword-dictionary.js';
+import {
+  myswordDictionaryAdapter,
+  normalizeLookupTerm
+} from '../formats/mysword-dictionary.js';
 import {
   lookupExactAcrossDictionaries,
   detectLookupKind
@@ -43,31 +38,26 @@ import {
   buildExegesisTargetKey,
   getMarksByTargetKeys,
   getMarksForTarget,
-  getNotesForBibleChapter,
   getNotesForContext,
   getReplicaEditsByTargetKeys,
   getReplicaTextEdit
 } from '../formats/exegesis-annotations-store.js';
 import {
-  ensureOriginalSourceBadgesStyles,
-  loadOriginalSourcesChapterSummary,
-  buildVerseOriginalSourcePillsHtml,
-  openOriginalSourceResourcePicker
-} from '../formats/original-sources-badges.js';
-import { applyExegesisMarksToElement } from './exegesis-markup-engine.js';
-import {
-  buildVerseExegesisNoteBtnHtml,
-  openExegesisNoteEditor
-} from './exegesis-notes-panel.js';
+  applyExegesisMarksToElement,
+  renderFreehandStrokesForContainer
+} from './exegesis-markup-engine.js';
+import { openExegesisNoteEditor } from './exegesis-notes-panel.js';
 import {
   getReplicaModuleLabel,
-  openExegesisModulePicker,
   openExegesisReplicaTextEditor
 } from './exegesis-replica-filter.js';
 import {
-  ensureMaculaPanelStyles,
-  openMaculaVersePanel
-} from './macula-verse-panel.js';
+  openBiblePopup,
+  openDictionaryPopup
+} from './resource-popups.js';
+import { openFootnoteModal } from './nav-modal.js';
+
+export { mountExegesisBibleReplica } from './exegesis-bible-replica.js';
 
 const DICT_TERMS_PAGE_SIZE = 100;
 
@@ -151,31 +141,31 @@ function isDictCompatibleForQuery(mod, { isStrong = false, effectiveHint = '' } 
   return true;
 }
 
-function ensureExegesisMaculaVerseStyles() {
-  if (typeof document === 'undefined') return;
-  if (document.getElementById('exg-macula-verse-styles')) return;
-  const st = document.createElement('style');
-  st.id = 'exg-macula-verse-styles';
-  st.textContent = `
-    .exg-verse-item .verse-num.has-macula {
-      cursor: pointer;
-      text-decoration: underline dotted rgba(39, 76, 119, 0.45);
-      text-underline-offset: 2px;
-    }
-  `;
-  document.head.appendChild(st);
+function sectionMatchesVerse(sec, chapter, verse) {
+  if (!sec) return false;
+  if (sec.chapterEnd > sec.chapter) {
+    if (chapter < sec.chapter || chapter > sec.chapterEnd) return false;
+    if (chapter > sec.chapter && chapter < sec.chapterEnd) return true;
+    if (chapter === sec.chapter) return sec.fromVerse <= 0 || verse >= sec.fromVerse;
+    if (chapter === sec.chapterEnd) return sec.toVerse <= 0 || verse <= sec.toVerse;
+    return false;
+  }
+  if (sec.chapter !== chapter) return false;
+  if (sec.fromVerse <= 0) return true;
+  return sec.fromVerse <= verse && sec.toVerse >= verse;
 }
 
 async function hydrateReplicaImages(rootEl, modulePath) {
   if (!rootEl || !modulePath) return;
   const imgs = Array.from(rootEl.querySelectorAll('img[data-dct-img-src]'));
   for (const img of imgs) {
+    if (!img.isConnected) return;
     const rawSrc = img.getAttribute('data-dct-img-src') || '';
     const fallbackUrl = img.getAttribute('data-dct-img-fallback') || '';
     try {
       const res = await resolveDictionaryImageUrl(modulePath, rawSrc, { fallbackUrl });
       const url = typeof res === 'string' ? res : (res && res.url ? res.url : '');
-      if (url) {
+      if (url && img.isConnected) {
         img.classList.remove('is-loading');
         img.src = url;
       }
@@ -186,618 +176,39 @@ async function hydrateReplicaImages(rootEl, modulePath) {
 }
 
 // ============================================================================
-// 1. RÉPLICA DE BÍBLIA NA EXEGESE
-// ============================================================================
-
-export function mountExegesisBibleReplica({
-  containerEl,
-  state,
-  onStateChange = () => {},
-  onOpenCatalog = () => {},
-  onOpenDictTerm = () => {},
-  onSyncPassageToCommentary = () => {},
-  onNotesUpdated = () => {},
-  onOpenVerseNotesList = () => {},
-  onToast = () => {}
-} = {}) {
-  if (!containerEl) return { refresh() {}, destroy() {} };
-
-  ensureMaculaPanelStyles();
-  ensureOriginalSourceBadgesStyles();
-  ensureExegesisMaculaVerseStyles();
-
-  let destroyed = false;
-  let seq = 0;
-  let availBooks = [];
-  let availChapters = [];
-  let verses = [];
-  let selectedVerse = Number(state.verse) || 0;
-  let chapterNotesState = { bookNotes: [], chapterNotes: [], byVerse: new Map() };
-  let chapterOrigSummary = null;
-
-  function resolveBibleMod() {
-    const list = store.getBibles();
-    if (!list.length) return null;
-    if (state.biblePath) {
-      const found = list.find((m) => m.path === state.biblePath);
-      if (found) return found;
-    }
-    const fallback = store.getActiveBible() || list[0];
-    if (fallback) state.biblePath = fallback.path;
-    return fallback;
-  }
-
-  function openMaculaInExegesis(vNum, opts = {}) {
-    const cfg = typeof opts === 'string' ? { initialTab: opts } : (opts || {});
-    openMaculaVersePanel({
-      book: state.book,
-      chapter: state.chapter,
-      verse: Number(vNum) || 1,
-      initialTab: cfg.initialTab || 'interlinear',
-      initialSourceId: cfg.initialSourceId || 'clear_bible',
-      initialSubTab: cfg.initialSubTab || '',
-      initialRecension: cfg.initialRecension || '',
-      focusSection: cfg.focusSection || '',
-      onLookupDictionary: (term, lookupOpts) => {
-        onOpenDictTerm(term, (lookupOpts && lookupOpts.moduleHint) || '');
-      },
-      onNavigateVerse: (parsed) => {
-        if (!parsed || !parsed.book) return;
-        state.book = Number(parsed.book) || state.book;
-        state.chapter = Number(parsed.chapter) || 1;
-        state.verse = Number(parsed.verse) || 1;
-        selectedVerse = state.verse;
-        render({ scrollToVerse: state.verse });
-      },
-      onAskAiWithGrounding: (prompt) => {
-        window.dispatchEvent(new CustomEvent('app:open-gemini-with-prompt', { detail: { prompt } }));
-      },
-      onOpenInboxSetup: () => {
-        window.dispatchEvent(new CustomEvent('app:open-download-inbox', { detail: {} }));
-      }
-    });
-  }
-
-  async function render({ scrollToVerse = 0, preserveScroll = false } = {}) {
-    if (destroyed) return;
-    const mySeq = ++seq;
-    const prevScroll = preserveScroll
-      ? (containerEl.querySelector('.exg-rep-scroll')?.scrollTop || 0)
-      : 0;
-
-    const mod = resolveBibleMod();
-    if (!mod) {
-      containerEl.innerHTML = '<div class="exg-empty-box">Nenhuma Bíblia instalada. Adicione fontes em Configurações → Fontes.</div>';
-      return;
-    }
-
-    const adapter = getAdapterForModule(mod);
-    if (!adapter) {
-      containerEl.innerHTML = '<div class="exg-empty-box">Formato de Bíblia não suportado.</div>';
-      return;
-    }
-
-    try {
-      availBooks = store.getCachedBooks(mod.path) || await adapter.getAvailableBooks(mod.path);
-      if (availBooks.length) store.setCachedBooks(mod.path, availBooks);
-      if (destroyed || mySeq !== seq) return;
-
-      if (!availBooks.length) {
-        containerEl.innerHTML = '<div class="exg-empty-box">Esta Bíblia não possui livros legíveis.</div>';
-        return;
-      }
-
-      if (!availBooks.includes(state.book)) {
-        state.book = availBooks[0];
-        state.chapter = 1;
-        state.verse = 1;
-      }
-
-      availChapters = store.getCachedChapters(mod.path, state.book) || await adapter.getChaptersForBook(mod.path, state.book);
-      if (availChapters.length) store.setCachedChapters(mod.path, state.book, availChapters);
-      if (destroyed || mySeq !== seq) return;
-
-      if (!availChapters.includes(state.chapter)) {
-        state.chapter = availChapters[0] || 1;
-        state.verse = 1;
-      }
-
-      const prefs = store.getPrefs();
-      const [loadedVerses, notesInfo, origSummary] = await Promise.all([
-        adapter.getChapterVerses(mod.path, state.book, state.chapter, {
-          showStrongs: Boolean(prefs.showStrongs),
-          showMorph: Boolean(prefs.showMorph),
-          showLemma: prefs.showLemma !== false,
-          showTranslit: prefs.showTranslit !== false,
-          showGloss: prefs.showGloss !== false,
-          showLexCodes: prefs.showLexCodes !== false,
-          showFootnotes: prefs.showFootnotes !== false
-        }),
-        getNotesForBibleChapter(state.book, state.chapter).catch(() => ({ bookNotes: [], chapterNotes: [], byVerse: new Map() })),
-        loadOriginalSourcesChapterSummary(state.book, state.chapter).catch(() => null)
-      ]);
-
-      if (destroyed || mySeq !== seq) return;
-
-      verses = Array.isArray(loadedVerses) ? loadedVerses : [];
-      chapterNotesState = notesInfo || { bookNotes: [], chapterNotes: [], byVerse: new Map() };
-      chapterOrigSummary = (origSummary && origSummary.hasAnySource) ? origSummary : null;
-      const hasOrigSources = Boolean(chapterOrigSummary && chapterOrigSummary.hasAnySource);
-
-      const targetKeys = verses.map((v) => buildExegesisTargetKey({
-        resourceKind: 'bible',
-        modulePath: mod.path,
-        book: v.book,
-        chapter: v.chapter,
-        verse: v.verse
-      }));
-
-      const [marksMap, editsMap] = await Promise.all([
-        getMarksByTargetKeys(targetKeys),
-        getReplicaEditsByTargetKeys(targetKeys)
-      ]);
-      if (destroyed || mySeq !== seq) return;
-
-      const modLabel = getReplicaModuleLabel(mod, 'Bíblia');
-      const bookIdx = availBooks.indexOf(state.book);
-      const chapIdx = availChapters.indexOf(state.chapter);
-      const canPrev = chapIdx > 0 || bookIdx > 0;
-      const canNext = (chapIdx >= 0 && chapIdx + 1 < availChapters.length) || (bookIdx >= 0 && bookIdx + 1 < availBooks.length);
-
-      const topNotesChips = [
-        ...chapterNotesState.bookNotes.map((n) => (
-          `<button type="button" class="exg-note-pill" data-exg-open-note="${escapeHtml(n.id)}" title="Nota do livro inteiro">Livro: ${escapeHtml(n.title)}</button>`
-        )),
-        ...chapterNotesState.chapterNotes.map((n) => (
-          `<button type="button" class="exg-note-pill" data-exg-open-note="${escapeHtml(n.id)}" title="Nota do capítulo inteiro">Cap.: ${escapeHtml(n.title)}</button>`
-        ))
-      ].join('');
-
-      const versesHtml = verses.map((v) => {
-        const tk = buildExegesisTargetKey({
-          resourceKind: 'bible',
-          modulePath: mod.path,
-          book: v.book,
-          chapter: v.chapter,
-          verse: v.verse
-        });
-        const customEdit = editsMap.get(tk);
-        const bodyHtml = customEdit ? formatCustomTextHtml(customEdit.customText) : v.html;
-        const vNotes = chapterNotesState.byVerse.get(v.verse) || [];
-        const noteBtnHtml = buildVerseExegesisNoteBtnHtml(v.verse, vNotes);
-        const isSel = selectedVerse === v.verse;
-
-        let origBadgesHtml = '';
-        let verseHasOrig = false;
-        if (hasOrigSources) {
-          const rawPills = buildVerseOriginalSourcePillsHtml(chapterOrigSummary, v.verse);
-          if (rawPills) {
-            verseHasOrig = true;
-            origBadgesHtml = `<span data-exg-skip-markup="1">${rawPills}</span>`;
-          }
-        }
-
-        const headingHtml = Array.isArray(v.headings) && v.headings.length
-          ? v.headings.map((h) => `<h2 class="section-heading">${escapeHtml(h)}</h2>`).join('')
-          : '';
-
-        const verseNumTitle = verseHasOrig
-          ? ' title="Toque no número para abrir o Texto Original"'
-          : '';
-
-        return (
-          headingHtml +
-          `<div class="verse-item exg-verse-item${isSel ? ' is-selected' : ''}" data-book="${v.book}" data-chapter="${v.chapter}" data-verse="${v.verse}">` +
-            `<span class="verse-num${verseHasOrig ? ' has-macula' : ''}"${verseNumTitle}>${v.verse}</span>` +
-            `<span class="verse-text exg-markup-root" ` +
-              `data-exg-target-key="${escapeHtml(tk)}" ` +
-              `data-exg-kind="bible" ` +
-              `data-exg-mod-path="${escapeHtml(mod.path)}" ` +
-              `data-exg-mod-label="${escapeHtml(modLabel)}" ` +
-              `data-exg-book="${v.book}" ` +
-              `data-exg-chapter="${v.chapter}" ` +
-              `data-exg-verse="${v.verse}">${bodyHtml}</span>` +
-            (customEdit ? '<span class="exg-replica-edit-badge" data-exg-skip-markup="1" data-exg-edit-verse="' + v.verse + '" title="Editado somente na Exegese">Editado</span>' : '') +
-            origBadgesHtml +
-            noteBtnHtml +
-            (isSel ? `
-              <div class="exg-verse-quickbar" data-exg-skip-markup="1">
-                <button type="button" class="vs-chip-btn is-active" data-exg-macula-verse="${v.verse}">Texto Original</button>
-                <button type="button" class="vs-chip-btn" data-exg-add-vnote="${v.verse}">+ Nota neste versículo</button>
-                <button type="button" class="vs-chip-btn" data-exg-edit-verse="${v.verse}">${customEdit ? 'Editar / Restaurar' : 'Editar texto'}</button>
-                <button type="button" class="vs-chip-btn" data-exg-open-cmt-verse="${v.verse}">Comentário aqui</button>
-              </div>
-            ` : '') +
-          '</div>'
-        );
-      }).join('');
-
-      containerEl.innerHTML = `
-        <div class="exg-rep-toolbar">
-          <div class="exg-rep-nav-row">
-            <button type="button" class="vs-chip-btn" id="exg-b-prev" ${canPrev ? '' : 'disabled'} aria-label="Capítulo anterior">&lsaquo;</button>
-            <select class="exg-rep-sel" id="exg-b-book" aria-label="Livro">
-              ${availBooks.map((b) => `<option value="${b}"${b === state.book ? ' selected' : ''}>${escapeHtml(getBookName(b))}</option>`).join('')}
-            </select>
-            <select class="exg-rep-sel exg-rep-sel--num" id="exg-b-chap" aria-label="Capítulo">
-              ${availChapters.map((c) => `<option value="${c}"${c === state.chapter ? ' selected' : ''}>${c}</option>`).join('')}
-            </select>
-            <button type="button" class="vs-chip-btn" id="exg-b-next" ${canNext ? '' : 'disabled'} aria-label="Próximo capítulo">&rsaquo;</button>
-          </div>
-
-          <div class="exg-rep-nav-row">
-            <button type="button" class="vs-chip-btn is-active exg-rep-mod-btn" id="exg-b-mod" title="Trocar Bíblia (filtrando por etiquetas como Transliteração)">
-              ${escapeHtml(modLabel)} &#9662;
-            </button>
-            <button type="button" class="vs-chip-btn" id="exg-b-note-chap" title="Criar nota vinculada ao capítulo inteiro">+ Nota Cap.</button>
-            <button type="button" class="vs-chip-btn" id="exg-b-note-book" title="Criar nota vinculada ao livro inteiro">+ Nota Livro</button>
-          </div>
-        </div>
-
-        <div class="exg-rep-scroll exg-reader-surface">
-          <header class="chapter-header" style="margin-bottom:10px;">
-            <h1 class="chapter-title">${escapeHtml(getBookName(state.book))} ${state.chapter}</h1>
-          </header>
-          ${topNotesChips ? `<div class="exg-top-notes-bar">${topNotesChips}</div>` : ''}
-          <div class="verse-list" id="exg-b-verses">${versesHtml}</div>
-        </div>
-      `;
-
-      containerEl.querySelectorAll('.verse-text.exg-markup-root').forEach((el) => {
-        const tk = el.getAttribute('data-exg-target-key') || '';
-        const list = marksMap.get(tk);
-        if (list && list.length) {
-          applyExegesisMarksToElement(el, list);
-        }
-      });
-
-      bindEvents(mod, modLabel);
-
-      const scrollEl = containerEl.querySelector('.exg-rep-scroll');
-      if (scrollToVerse > 0) {
-        const targetEl = containerEl.querySelector(`.verse-item[data-verse="${scrollToVerse}"]`);
-        if (targetEl) targetEl.scrollIntoView({ behavior: 'auto', block: 'center' });
-      } else if (preserveScroll && scrollEl) {
-        scrollEl.scrollTop = prevScroll;
-      }
-
-      onStateChange({ book: state.book, chapter: state.chapter, verse: state.verse, biblePath: mod.path });
-    } catch (err) {
-      if (destroyed || mySeq !== seq) return;
-      containerEl.innerHTML = `<div class="exg-empty-box">Erro ao abrir Bíblia na réplica: ${escapeHtml((err && err.message) || err)}</div>`;
-    }
-  }
-
-  function stepChap(delta) {
-    const bIdx = availBooks.indexOf(state.book);
-    const cIdx = availChapters.indexOf(state.chapter);
-    if (delta > 0) {
-      if (cIdx >= 0 && cIdx + 1 < availChapters.length) {
-        state.chapter = availChapters[cIdx + 1];
-        state.verse = 1;
-        selectedVerse = 0;
-        render();
-      } else if (bIdx >= 0 && bIdx + 1 < availBooks.length) {
-        state.book = availBooks[bIdx + 1];
-        state.chapter = 1;
-        state.verse = 1;
-        selectedVerse = 0;
-        render();
-      }
-    } else if (delta < 0) {
-      if (cIdx > 0) {
-        state.chapter = availChapters[cIdx - 1];
-        state.verse = 1;
-        selectedVerse = 0;
-        render();
-      } else if (bIdx > 0) {
-        state.book = availBooks[bIdx - 1];
-        state.chapter = 999;
-        state.verse = 1;
-        selectedVerse = 0;
-        render();
-      }
-    }
-  }
-
-  function bindEvents(mod, modLabel) {
-    containerEl.querySelector('#exg-b-prev')?.addEventListener('click', () => stepChap(-1));
-    containerEl.querySelector('#exg-b-next')?.addEventListener('click', () => stepChap(1));
-
-    containerEl.querySelector('#exg-b-book')?.addEventListener('change', (ev) => {
-      state.book = Number(ev.target.value) || 1;
-      state.chapter = 1;
-      state.verse = 1;
-      selectedVerse = 0;
-      render();
-    });
-
-    containerEl.querySelector('#exg-b-chap')?.addEventListener('change', (ev) => {
-      state.chapter = Number(ev.target.value) || 1;
-      state.verse = 1;
-      selectedVerse = 0;
-      render();
-    });
-
-    containerEl.querySelector('#exg-b-mod')?.addEventListener('click', () => {
-      openExegesisModulePicker({
-        kind: 'bible',
-        currentPath: mod.path,
-        onSelect: (nextPath) => {
-          state.biblePath = nextPath;
-          render({ preserveScroll: true });
-        },
-        onOpenCatalog
-      });
-    });
-
-    containerEl.querySelector('#exg-b-note-chap')?.addEventListener('click', () => {
-      openExegesisNoteEditor({
-        initialAnchor: {
-          type: 'chapter',
-          resourceKind: 'bible',
-          book: state.book,
-          chapter: state.chapter,
-          label: `${getBookName(state.book)} ${state.chapter} (Capítulo)`
-        },
-        contextHints: { activeResource: 'bible', book: state.book, chapter: state.chapter, verse: state.verse },
-        onSaved: () => { onNotesUpdated(); render({ preserveScroll: true }); },
-        onDeleted: () => { onNotesUpdated(); render({ preserveScroll: true }); },
-        onToast
-      });
-    });
-
-    containerEl.querySelector('#exg-b-note-book')?.addEventListener('click', () => {
-      openExegesisNoteEditor({
-        initialAnchor: {
-          type: 'book',
-          resourceKind: 'bible',
-          book: state.book,
-          label: `${getBookName(state.book)} (Livro)`
-        },
-        contextHints: { activeResource: 'bible', book: state.book, chapter: state.chapter, verse: state.verse },
-        onSaved: () => { onNotesUpdated(); render({ preserveScroll: true }); },
-        onDeleted: () => { onNotesUpdated(); render({ preserveScroll: true }); },
-        onToast
-      });
-    });
-
-    containerEl.querySelectorAll('[data-exg-open-note]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const nid = btn.getAttribute('data-exg-open-note');
-        const note = [...chapterNotesState.bookNotes, ...chapterNotesState.chapterNotes].find((n) => n.id === nid);
-        if (note) {
-          openExegesisNoteEditor({
-            note,
-            contextHints: { activeResource: 'bible', book: state.book, chapter: state.chapter, verse: state.verse },
-            onSaved: () => { onNotesUpdated(); render({ preserveScroll: true }); },
-            onDeleted: () => { onNotesUpdated(); render({ preserveScroll: true }); },
-            onToast
-          });
-        }
-      });
-    });
-
-    const listEl = containerEl.querySelector('#exg-b-verses');
-    listEl?.addEventListener('click', (ev) => {
-      // Etiqueta unificada por fonte (Clear-Bible, Septuaginta, STEPBible e futuros bancos)
-      const origSrcPill = ev.target.closest('[data-orig-src-pill]');
-      if (origSrcPill) {
-        ev.stopPropagation();
-        const vNum = Number(origSrcPill.getAttribute('data-orig-verse')) || 1;
-        const sourceId = origSrcPill.getAttribute('data-orig-source-id') || 'clear_bible';
-        const sourceEntry = chapterOrigSummary
-          ? chapterOrigSummary.getSourceEntryForVerse(vNum, sourceId)
-          : null;
-        if (sourceEntry) {
-          openOriginalSourceResourcePicker({
-            book: state.book,
-            chapter: state.chapter,
-            verse: vNum,
-            sourceEntry,
-            onSelectResource: (chosen) => {
-              if (!chosen) return;
-              openMaculaInExegesis(vNum, {
-                initialSourceId: chosen.sourceId || sourceId || 'clear_bible',
-                initialTab: chosen.tab || 'interlinear',
-                initialSubTab: chosen.subTab || '',
-                initialRecension: chosen.recension || '',
-                focusSection: chosen.focusSection || ''
-              });
-            }
-          });
-        } else {
-          openMaculaInExegesis(vNum, { initialSourceId: sourceId });
-        }
-        return;
-      }
-
-      // Botão Texto Original na barra rápida do versículo selecionado
-      const maculaQuickBtn = ev.target.closest('[data-exg-macula-verse]');
-      if (maculaQuickBtn) {
-        ev.stopPropagation();
-        const vNum = Number(maculaQuickBtn.getAttribute('data-exg-macula-verse')) || 1;
-        openMaculaInExegesis(vNum, { initialTab: 'interlinear' });
-        return;
-      }
-
-      // Compatibilidade com selos legados se houver
-      const maculaPillBtn = ev.target.closest('[data-macula-verse]');
-      if (maculaPillBtn) {
-        ev.stopPropagation();
-        const vNum = Number(maculaPillBtn.getAttribute('data-macula-verse')) || 1;
-        const tab = maculaPillBtn.getAttribute('data-macula-tab') || 'interlinear';
-        openMaculaInExegesis(vNum, { initialTab: tab });
-        return;
-      }
-
-      // Toque direto no número do versículo quando há fontes do Texto Original disponíveis
-      const verseNumMacula = ev.target.closest('.verse-num.has-macula');
-      if (verseNumMacula && chapterOrigSummary && chapterOrigSummary.hasAnySource) {
-        const parentVerse = verseNumMacula.closest('.exg-verse-item');
-        const vNum = Number(parentVerse && parentVerse.getAttribute('data-verse')) || 0;
-        if (vNum > 0) {
-          ev.stopPropagation();
-          openMaculaInExegesis(vNum, { initialTab: 'interlinear' });
-          return;
-        }
-      }
-
-      const noteBadge = ev.target.closest('.verse-note-btn[data-exg-note-verse]');
-      if (noteBadge) {
-        ev.stopPropagation();
-        const vNum = Number(noteBadge.getAttribute('data-exg-note-verse'));
-        const list = chapterNotesState.byVerse.get(vNum) || [];
-        if (list.length === 1) {
-          openExegesisNoteEditor({
-            note: list[0],
-            contextHints: { activeResource: 'bible', book: state.book, chapter: state.chapter, verse: vNum },
-            onSaved: () => { onNotesUpdated(); render({ preserveScroll: true }); },
-            onDeleted: () => { onNotesUpdated(); render({ preserveScroll: true }); },
-            onToast
-          });
-        } else if (list.length > 1) {
-          onOpenVerseNotesList(vNum, list);
-        }
-        return;
-      }
-
-      const addVNoteBtn = ev.target.closest('[data-exg-add-vnote]');
-      if (addVNoteBtn) {
-        ev.stopPropagation();
-        const vNum = Number(addVNoteBtn.getAttribute('data-exg-add-vnote'));
-        openExegesisNoteEditor({
-          initialAnchor: {
-            type: 'verse',
-            resourceKind: 'bible',
-            book: state.book,
-            chapter: state.chapter,
-            verse: vNum,
-            label: formatReference(state.book, state.chapter, vNum)
-          },
-          contextHints: { activeResource: 'bible', book: state.book, chapter: state.chapter, verse: vNum },
-          onSaved: () => { onNotesUpdated(); render({ preserveScroll: true }); },
-          onDeleted: () => { onNotesUpdated(); render({ preserveScroll: true }); },
-          onToast
-        });
-        return;
-      }
-
-      const editVBtn = ev.target.closest('[data-exg-edit-verse]');
-      if (editVBtn) {
-        ev.stopPropagation();
-        const vNum = Number(editVBtn.getAttribute('data-exg-edit-verse'));
-        const vObj = verses.find((x) => x.verse === vNum);
-        if (!vObj) return;
-        const tk = buildExegesisTargetKey({
-          resourceKind: 'bible',
-          modulePath: mod.path,
-          book: vObj.book,
-          chapter: vObj.chapter,
-          verse: vObj.verse
-        });
-        openExegesisReplicaTextEditor({
-          targetKey: tk,
-          resourceKind: 'bible',
-          modulePath: mod.path,
-          label: `${formatReference(vObj.book, vObj.chapter, vObj.verse)} (${modLabel})`,
-          originalPlainText: htmlToPlainEditable(vObj.html),
-          onSaved: () => render({ preserveScroll: true }),
-          onToast
-        });
-        return;
-      }
-
-      const openCmtBtn = ev.target.closest('[data-exg-open-cmt-verse]');
-      if (openCmtBtn) {
-        ev.stopPropagation();
-        const vNum = Number(openCmtBtn.getAttribute('data-exg-open-cmt-verse'));
-        state.verse = vNum;
-        onSyncPassageToCommentary(state.book, state.chapter, vNum);
-        return;
-      }
-
-      const strongEl = ev.target.closest('[data-strong]');
-      if (strongEl && strongEl.dataset.strong) {
-        ev.stopPropagation();
-        onOpenDictTerm(strongEl.dataset.strong, 'strong');
-        return;
-      }
-      const morphEl = ev.target.closest('[data-morph]');
-      if (morphEl && morphEl.dataset.morph) {
-        ev.stopPropagation();
-        onOpenDictTerm(morphEl.dataset.morph, 'morph');
-        return;
-      }
-      const lemmaEl = ev.target.closest('[data-lemma-lookup]');
-      if (lemmaEl && lemmaEl.dataset.lemmaLookup) {
-        ev.stopPropagation();
-        onOpenDictTerm(lemmaEl.dataset.lemmaLookup, '');
-        return;
-      }
-      const lnEl = ev.target.closest('[data-ln]');
-      if (lnEl && lnEl.dataset.ln) {
-        ev.stopPropagation();
-        onOpenDictTerm(String(lnEl.dataset.ln).split(',')[0].trim(), 'louw');
-        return;
-      }
-
-      const sel = window.getSelection && window.getSelection();
-      if (sel && !sel.isCollapsed && String(sel.toString() || '').trim()) return;
-      if (ev.target.closest('.exg-mk[data-mk-ids]')) return;
-
-      const verseEl = ev.target.closest('.exg-verse-item');
-      if (!verseEl) return;
-      const vNum = Number(verseEl.getAttribute('data-verse'));
-      selectedVerse = selectedVerse === vNum ? 0 : vNum;
-      if (selectedVerse > 0) state.verse = selectedVerse;
-      render({ preserveScroll: true });
-    });
-  }
-
-  render({ scrollToVerse: state.verse || 0 });
-
-  return {
-    refresh: (opts = {}) => render({ preserveScroll: true, ...opts }),
-    navigateTo(book, chapter, verse = 1) {
-      state.book = Number(book) || state.book;
-      state.chapter = Number(chapter) || 1;
-      state.verse = Number(verse) || 1;
-      selectedVerse = state.verse;
-      render({ scrollToVerse: state.verse });
-    },
-    destroy() {
-      destroyed = true;
-      containerEl.innerHTML = '';
-    }
-  };
-}
-
-// ============================================================================
-// 2. RÉPLICA DE COMENTÁRIO NA EXEGESE
+// 2. RÉPLICA DE COMENTÁRIO NA EXEGESE (SEM BARRA EXTRA + INTRODUÇÃO NA FAIXA)
 // ============================================================================
 
 export function mountExegesisCommentaryReplica({
   containerEl,
   state,
   onStateChange = () => {},
-  onOpenCatalog = () => {},
-  onNavigateBibleRef = () => {},
-  onOpenDictTerm = () => {},
+  onOpenDictTerm = null,
   onNotesUpdated = () => {},
   onToast = () => {}
 } = {}) {
-  if (!containerEl) return { refresh() {}, destroy() {} };
+  if (!containerEl) {
+    return {
+      refresh() {},
+      navigateTo() {},
+      openSection() {},
+      stepSection() {},
+      selectModule() {},
+      getTopbarInfo: () => ({}),
+      destroy() {}
+    };
+  }
   ensureCompanionStyles();
-  ensureMaculaPanelStyles();
 
   let destroyed = false;
   let seq = 0;
   let showingIntro = false;
   let explicitSection = null;
   let sections = [];
+  let hasIntro = false;
   let entries = [];
   let linkedNotes = [];
+  let currentCursor = null;
 
   function resolveCmtMod() {
     const list = store.getCommentaries();
@@ -811,6 +222,14 @@ export function mountExegesisCommentaryReplica({
     return fallback;
   }
 
+  function centerActiveChipHorizontally(rootEl) {
+    const stripEl = rootEl ? rootEl.querySelector('#exg-cmt-sections-strip') : null;
+    const activeChip = stripEl ? stripEl.querySelector('.cmt-section-chip.is-active') : null;
+    if (!stripEl || !activeChip) return;
+    const targetLeft = activeChip.offsetLeft - (stripEl.clientWidth / 2) + (activeChip.offsetWidth / 2);
+    stripEl.scrollLeft = Math.max(0, Math.round(targetLeft));
+  }
+
   async function render({ preserveScroll = false } = {}) {
     if (destroyed) return;
     const mySeq = ++seq;
@@ -821,6 +240,7 @@ export function mountExegesisCommentaryReplica({
     const mod = resolveCmtMod();
     if (!mod) {
       containerEl.innerHTML = '<div class="exg-empty-box">Nenhum comentário instalado. Adicione módulos .cmt.mybible em Configurações → Fontes.</div>';
+      onStateChange({ commentaryPath: '' });
       return;
     }
 
@@ -829,7 +249,7 @@ export function mountExegesisCommentaryReplica({
     const verse = Number(state.verse) || 1;
 
     try {
-      const [entriesRaw, secs, hasIntro, ctxNotes] = await Promise.all([
+      const [entriesRaw, secs, introFlag, ctxNotes] = await Promise.all([
         showingIntro
           ? myswordCommentaryAdapter.getBookIntro(mod.path, book).then((r) => (r ? [r] : []))
           : explicitSection
@@ -851,12 +271,23 @@ export function mountExegesisCommentaryReplica({
           verse
         }).catch(() => [])
       ]);
-
       if (destroyed || mySeq !== seq) return;
 
       entries = Array.isArray(entriesRaw) ? entriesRaw : [];
       sections = Array.isArray(secs) ? secs : [];
+      hasIntro = Boolean(introFlag);
       linkedNotes = Array.isArray(ctxNotes) ? ctxNotes : [];
+
+      if (entries.length) {
+        const last = entries[entries.length - 1];
+        currentCursor = {
+          book: last.book || book,
+          chapter: last.chapter || chapter,
+          fromVerse: last.fromVerse || 0
+        };
+      } else {
+        currentCursor = { book, chapter, fromVerse: verse };
+      }
 
       const modLabel = getReplicaModuleLabel(mod, 'Comentário');
       const targetKeys = entries.map((e, idx) => buildExegesisTargetKey({
@@ -865,7 +296,9 @@ export function mountExegesisCommentaryReplica({
         book: e.book || book,
         chapter: e.chapter || chapter,
         verse: e.fromVerse || verse,
-        sectionKey: showingIntro ? `${book}:0:0` : `${e.book || book}:${e.chapter || chapter}:${e.fromVerse || 0}-${e.toVerse || 0}#${idx}`
+        sectionKey: showingIntro
+          ? `${book}:0:0`
+          : `${e.book || book}:${e.chapter || chapter}:${e.fromVerse || 0}-${e.toVerse || 0}#${idx}`
       }));
 
       const [marksMap, editsMap] = await Promise.all([
@@ -874,14 +307,36 @@ export function mountExegesisCommentaryReplica({
       ]);
       if (destroyed || mySeq !== seq) return;
 
-      const sectionsHtml = sections.length
-        ? `<div class="cmt-sections-strip" style="margin-bottom:8px;">${sections.map((s, idx) => `
-            <button type="button" class="cmt-section-chip" data-exg-cmt-sec="${idx}">${escapeHtml(s.shortLabel)}</button>
-          `).join('')}</div>`
+      // Faixa única de seções com Introdução no início quando houver
+      const stripChips = [];
+      if (hasIntro) {
+        stripChips.push(
+          `<button type="button" class="cmt-section-chip${showingIntro ? ' is-active' : ''}" data-exg-cmt-intro="1" title="Introdução — ${escapeHtml(getBookName(book))}">Introdução</button>`
+        );
+      }
+      sections.forEach((s, idx) => {
+        let isAct = false;
+        if (!showingIntro) {
+          if (explicitSection) {
+            isAct =
+              explicitSection.chapter === s.chapter &&
+              explicitSection.fromVerse === s.fromVerse &&
+              explicitSection.toVerse === s.toVerse;
+          } else {
+            isAct = sectionMatchesVerse(s, chapter, verse);
+          }
+        }
+        stripChips.push(
+          `<button type="button" class="cmt-section-chip${isAct ? ' is-active' : ''}" data-exg-cmt-sec="${idx}" title="${escapeHtml(s.label)}">${escapeHtml(s.shortLabel)}</button>`
+        );
+      });
+
+      const sectionsHtml = stripChips.length
+        ? `<div class="cmt-sections-strip" id="exg-cmt-sections-strip" data-exg-skip-markup="1">${stripChips.join('')}</div>`
         : '';
 
       const notesChipsHtml = linkedNotes.length
-        ? `<div class="exg-top-notes-bar">${linkedNotes.map((n) => `
+        ? `<div class="exg-top-notes-bar" data-exg-skip-markup="1">${linkedNotes.map((n) => `
             <button type="button" class="exg-note-pill" data-exg-cmt-note="${escapeHtml(n.id)}">Nota: ${escapeHtml(n.title)}</button>
           `).join('')}</div>`
         : '';
@@ -891,16 +346,19 @@ export function mountExegesisCommentaryReplica({
             const tk = targetKeys[idx];
             const customEdit = editsMap.get(tk);
             const bodyHtml = customEdit ? formatCustomTextHtml(customEdit.customText) : e.html;
+            const badgeCls = `cmt-scope-badge cmt-scope-badge--${e.scopeKind || 'verse'}`;
+            const dirAttr = e.isRtl ? ' dir="rtl"' : '';
             return `
-              <section class="cmt-entry-card">
+              <section class="cmt-entry-card" data-cmt-entry-idx="${idx}">
                 <div class="cmt-entry-head">
                   <h2 class="cmt-entry-ref">${escapeHtml(e.label || formatReference(book, chapter, verse))}</h2>
-                  <div class="vs-seg-row">
-                    ${customEdit ? '<span class="exg-replica-edit-badge" data-exg-skip-markup="1">Editado</span>' : ''}
-                    <button type="button" class="vs-chip-btn" data-exg-cmt-edit="${idx}">${customEdit ? 'Editar / Restaurar' : 'Editar texto'}</button>
+                  <div class="vs-seg-row" data-exg-skip-markup="1">
+                    ${customEdit ? '<span class="exg-replica-edit-badge">Editado</span>' : ''}
+                    ${e.badge ? `<span class="${badgeCls}">${escapeHtml(e.badge)}</span>` : ''}
+                    <button type="button" class="vs-chip-btn" data-exg-cmt-edit="${idx}">${customEdit ? 'Restaurar' : 'Editar'}</button>
                   </div>
                 </div>
-                <div class="cmt-entry-body exg-markup-root"
+                <div class="cmt-entry-body exg-markup-root"${dirAttr}
                   data-exg-target-key="${escapeHtml(tk)}"
                   data-exg-kind="commentary"
                   data-exg-mod-path="${escapeHtml(mod.path)}"
@@ -911,114 +369,52 @@ export function mountExegesisCommentaryReplica({
               </section>
             `;
           }).join('')
-        : `<div class="exg-empty-box"><strong>${escapeHtml(modLabel)}</strong> não tem comentário direto em ${escapeHtml(formatReference(book, chapter, verse))}. Use as seções acima ou troque o comentário pelo botão no topo.</div>`;
+        : (
+          '<div class="cmt-fallback-box">' +
+            `<p style="margin:0;text-align:center;color:var(--text-muted);">Este módulo não possui comentário para ${escapeHtml(formatReference(book, chapter, verse))}.</p>` +
+          '</div>'
+        );
+
+      const canvasKey = `cmt::${mod.path}::${book}::${chapter}::${showingIntro ? 'intro' : (explicitSection ? `${explicitSection.fromVerse}-${explicitSection.toVerse}` : verse)}`;
 
       containerEl.innerHTML = `
-        <div class="exg-rep-toolbar">
-          <div class="exg-rep-nav-row">
-            <button type="button" class="vs-chip-btn is-active exg-rep-mod-btn" id="exg-c-mod" title="Trocar comentário (filtrando por etiquetas)">
-              ${escapeHtml(modLabel)} &#9662;
-            </button>
-            <span class="exg-rep-ref-tag">${escapeHtml(formatReference(book, chapter, verse))}</span>
-          </div>
-          <div class="exg-rep-nav-row">
-            <button type="button" class="vs-chip-btn" id="exg-c-macula" title="Abrir análise do Texto Original para esta passagem">Texto Original</button>
-            ${hasIntro ? `<button type="button" class="vs-chip-btn${showingIntro ? ' is-active' : ''}" id="exg-c-intro">Intro</button>` : ''}
-            <button type="button" class="vs-chip-btn" id="exg-c-note">+ Nota</button>
-          </div>
-        </div>
-
         <div class="exg-rep-scroll exg-reader-surface">
-          ${notesChipsHtml}
-          ${sectionsHtml}
-          <div id="exg-c-body">${cardsHtml}</div>
+          <div class="cmt-reader exg-canvas-inner" data-exg-canvas-key="${escapeHtml(canvasKey)}" style="position:relative;">
+            ${notesChipsHtml}
+            ${sectionsHtml}
+            <div id="exg-c-body">${cardsHtml}</div>
+          </div>
         </div>
       `;
 
       containerEl.querySelectorAll('.cmt-entry-body.exg-markup-root').forEach((el) => {
         const tk = el.getAttribute('data-exg-target-key') || '';
-        const list = marksMap.get(tk);
-        if (list && list.length) applyExegesisMarksToElement(el, list);
+        applyExegesisMarksToElement(el, marksMap.get(tk) || []);
         hydrateReplicaImages(el, mod.path);
       });
+
+      const canvasHost = containerEl.querySelector('[data-exg-canvas-key]');
+      if (canvasHost) {
+        renderFreehandStrokesForContainer(canvasHost, canvasKey);
+      }
 
       const scrollEl = containerEl.querySelector('.exg-rep-scroll');
       if (preserveScroll && scrollEl) scrollEl.scrollTop = prevScroll;
 
+      centerActiveChipHorizontally(containerEl);
       bindCmtEvents(mod, modLabel, targetKeys, book, chapter, verse);
-      onStateChange({ commentaryPath: mod.path });
+      onStateChange({ commentaryPath: mod.path, book, chapter, verse });
     } catch (err) {
       if (destroyed || mySeq !== seq) return;
-      containerEl.innerHTML = `<div class="exg-empty-box">Erro ao ler comentário na réplica: ${escapeHtml((err && err.message) || err)}</div>`;
+      containerEl.innerHTML = `<div class="exg-empty-box">Erro ao ler comentário na Exegese: ${escapeHtml((err && err.message) || err)}</div>`;
     }
   }
 
   function bindCmtEvents(mod, modLabel, targetKeys, book, chapter, verse) {
-    containerEl.querySelector('#exg-c-mod')?.addEventListener('click', () => {
-      openExegesisModulePicker({
-        kind: 'commentary',
-        currentPath: mod.path,
-        onSelect: (nextPath) => {
-          state.commentaryPath = nextPath;
-          showingIntro = false;
-          explicitSection = null;
-          render();
-        },
-        onOpenCatalog
-      });
-    });
-
-    containerEl.querySelector('#exg-c-macula')?.addEventListener('click', () => {
-      openMaculaVersePanel({
-        book,
-        chapter,
-        verse,
-        initialTab: 'interlinear',
-        onLookupDictionary: (term, opts) => {
-          onOpenDictTerm(term, (opts && opts.moduleHint) || '');
-        },
-        onNavigateVerse: (parsed) => {
-          if (parsed && parsed.book) onNavigateBibleRef(parsed);
-        },
-        onAskAiWithGrounding: (prompt) => {
-          window.dispatchEvent(new CustomEvent('app:open-gemini-with-prompt', { detail: { prompt } }));
-        },
-        onOpenInboxSetup: () => {
-          window.dispatchEvent(new CustomEvent('app:open-download-inbox', { detail: {} }));
-        }
-      });
-    });
-
-    containerEl.querySelector('#exg-c-intro')?.addEventListener('click', () => {
-      showingIntro = !showingIntro;
+    containerEl.querySelector('[data-exg-cmt-intro]')?.addEventListener('click', () => {
+      showingIntro = true;
       explicitSection = null;
-      render();
-    });
-
-    containerEl.querySelector('#exg-c-note')?.addEventListener('click', () => {
-      openExegesisNoteEditor({
-        initialAnchor: {
-          type: 'commentary',
-          resourceKind: 'commentary',
-          modulePath: mod.path,
-          moduleLabel: modLabel,
-          book,
-          chapter,
-          verse,
-          label: `Com: ${formatReference(book, chapter, verse)} (${modLabel})`
-        },
-        contextHints: {
-          activeResource: 'commentary',
-          commentaryPath: mod.path,
-          commentaryLabel: modLabel,
-          book,
-          chapter,
-          verse
-        },
-        onSaved: () => { onNotesUpdated(); render({ preserveScroll: true }); },
-        onDeleted: () => { onNotesUpdated(); render({ preserveScroll: true }); },
-        onToast
-      });
+      render({ preserveScroll: false });
     });
 
     containerEl.querySelectorAll('[data-exg-cmt-sec]').forEach((btn) => {
@@ -1026,8 +422,14 @@ export function mountExegesisCommentaryReplica({
         const sec = sections[Number(btn.getAttribute('data-exg-cmt-sec'))];
         if (!sec) return;
         showingIntro = false;
-        explicitSection = { book: sec.book, chapter: sec.chapter, fromVerse: sec.fromVerse, toVerse: sec.toVerse };
-        render();
+        state.verse = sec.fromVerse > 0 ? sec.fromVerse : 1;
+        explicitSection = {
+          book: sec.book,
+          chapter: sec.chapter,
+          fromVerse: sec.fromVerse,
+          toVerse: sec.toVerse
+        };
+        render({ preserveScroll: false });
       });
     });
 
@@ -1065,31 +467,152 @@ export function mountExegesisCommentaryReplica({
         return;
       }
 
+      const fnBtn = ev.target.closest('.v-fn-btn');
+      if (fnBtn) {
+        const card = fnBtn.closest('.cmt-entry-card[data-cmt-entry-idx]');
+        const entryIdx = card ? Number(card.getAttribute('data-cmt-entry-idx')) : 0;
+        const fnIdx = Number(fnBtn.getAttribute('data-fn-idx'));
+        const entry = entries[entryIdx];
+        const noteText = entry && Array.isArray(entry.footnotes) ? entry.footnotes[fnIdx] : '';
+        if (noteText) {
+          openFootnoteModal(entry.label || formatReference(book, chapter, verse), noteText);
+        }
+        return;
+      }
+
       const bibleLink = ev.target.closest('[data-bible-ref]');
       if (bibleLink) {
         ev.preventDefault();
         const raw = bibleLink.getAttribute('data-bible-ref') || bibleLink.textContent || '';
         const parsed = parseBibleReference(raw, { allowChapterOnly: true });
-        if (parsed) onNavigateBibleRef(parsed);
+        if (parsed && parsed.book) {
+          openBiblePopup({
+            book: parsed.book,
+            chapter: parsed.chapter || 1,
+            verse: parsed.verse || 1,
+            onToast
+          });
+        }
         return;
       }
 
-      const dctLink = ev.target.closest('[data-dct-lookup]');
+      const dctLink = ev.target.closest('[data-dct-lookup], [data-strong], [data-morph]');
       if (dctLink) {
         ev.preventDefault();
-        const term = (dctLink.getAttribute('data-dct-lookup') || '').trim();
-        if (term) onOpenDictTerm(term, dctLink.getAttribute('data-dct-module') || '');
+        const term = (
+          dctLink.getAttribute('data-dct-lookup') ||
+          dctLink.getAttribute('data-strong') ||
+          dctLink.getAttribute('data-morph') ||
+          ''
+        ).trim();
+        const hint = dctLink.getAttribute('data-dct-module') || '';
+        const maybeBible = !hint
+          ? parseBibleReference(term, { allowChapterOnly: false, allowNumeric: false })
+          : null;
+        if (maybeBible && maybeBible.book) {
+          openBiblePopup({
+            book: maybeBible.book,
+            chapter: maybeBible.chapter || 1,
+            verse: maybeBible.verse || 1,
+            onToast
+          });
+          return;
+        }
+        if (term) {
+          if (typeof onOpenDictTerm === 'function') onOpenDictTerm(term, hint);
+          else openDictionaryPopup({ term, moduleHint: hint, onToast });
+        }
       }
     });
+  }
+
+  async function stepSection(direction = 1) {
+    const mod = resolveCmtMod();
+    if (!mod) return;
+    const cursor = currentCursor || {
+      book: Number(state.book) || 1,
+      chapter: Number(state.chapter) || 1,
+      fromVerse: Number(state.verse) || 1
+    };
+    try {
+      const next = await myswordCommentaryAdapter.getAdjacentSection(
+        mod.path,
+        cursor.book,
+        cursor.chapter,
+        cursor.fromVerse,
+        direction
+      );
+      if (!next) {
+        onToast(direction < 0 ? 'Já está na primeira seção deste comentário.' : 'Já está na última seção deste comentário.');
+        return;
+      }
+      state.book = next.book;
+      state.chapter = next.chapter > 0 ? next.chapter : 1;
+      state.verse = next.fromVerse > 0 ? next.fromVerse : 1;
+      showingIntro = next.chapter <= 0;
+      explicitSection = showingIntro
+        ? null
+        : {
+            book: next.book,
+            chapter: next.chapter,
+            fromVerse: next.fromVerse,
+            toVerse: next.toVerse
+          };
+      await render({ preserveScroll: false });
+    } catch (err) {
+      onToast('Não foi possível avançar a seção do comentário.');
+    }
   }
 
   render();
 
   return {
-    refresh: (opts = {}) => {
-      explicitSection = null;
+    refresh: (opts = {}) => render({ preserveScroll: true, ...opts }),
+    navigateTo(book, chapter, verse = 1) {
+      state.book = Number(book) || state.book;
+      state.chapter = Number(chapter) || 1;
+      state.verse = Number(verse) || 1;
       showingIntro = false;
-      return render({ preserveScroll: true, ...opts });
+      explicitSection = null;
+      render({ preserveScroll: false });
+    },
+    openSection(sec) {
+      if (!sec) return;
+      const isIntro = sec.scopeKind === 'bookIntro' || Number(sec.chapter) <= 0;
+      state.book = Number(sec.book) || state.book;
+      state.chapter = isIntro ? 1 : (Number(sec.chapter) || 1);
+      state.verse = isIntro ? 1 : (Number(sec.fromVerse) > 0 ? Number(sec.fromVerse) : 1);
+      showingIntro = isIntro;
+      explicitSection = isIntro
+        ? null
+        : {
+            book: state.book,
+            chapter: state.chapter,
+            fromVerse: Number(sec.fromVerse) || 0,
+            toVerse: Number(sec.toVerse) || 0
+          };
+      render({ preserveScroll: false });
+    },
+    stepSection,
+    selectModule(path) {
+      if (!path) return;
+      state.commentaryPath = path;
+      showingIntro = false;
+      explicitSection = null;
+      render({ preserveScroll: false });
+    },
+    getTopbarInfo() {
+      const mod = resolveCmtMod();
+      return {
+        module: mod,
+        moduleLabel: mod ? getReplicaModuleLabel(mod, 'Comentário') : 'Comentário',
+        book: Number(state.book) || 1,
+        chapter: Number(state.chapter) || 1,
+        verse: Number(state.verse) || 1,
+        showingIntro,
+        canPrev: Boolean(mod),
+        canNext: Boolean(mod)
+      };
     },
     destroy() {
       destroyed = true;
@@ -1099,7 +622,7 @@ export function mountExegesisCommentaryReplica({
 }
 
 // ============================================================================
-// 3. RÉPLICA DE DICIONÁRIO NA EXEGESE (ROTEAMENTO STRONG/LÉXICO + LISTA DE TERMOS)
+// 3. RÉPLICA DE DICIONÁRIO NA EXEGESE (SEM BARRA EXTRA + ROTEAMENTO STRONG)
 // ============================================================================
 
 async function fetchDictionaryTermsList(mod, { query = '', limit = DICT_TERMS_PAGE_SIZE, offset = 0 } = {}) {
@@ -1121,7 +644,7 @@ async function fetchDictionaryTermsList(mod, { query = '', limit = DICT_TERMS_PA
       return rows.map((r) => String(r.word || r.WORD || '').trim()).filter(Boolean);
     }
   } catch (err) {
-    // Segue para fallback do adaptador caso a tabela tenha estrutura diferente
+    // Segue para fallback do adaptador
   }
 
   if (!isInternalDict(mod) && safeOffset === 0) {
@@ -1138,7 +661,7 @@ async function fetchDictionaryTermsList(mod, { query = '', limit = DICT_TERMS_PA
   return [];
 }
 
-function openExegesisDictTermsModal({
+export function openExegesisDictTermsModal({
   mod,
   modLabel = 'Dicionário',
   currentWord = '',
@@ -1173,7 +696,7 @@ function openExegesisDictTermsModal({
       </div>
 
       <div class="exg-note-body" style="gap:10px;">
-        <input type="search" class="exg-inp" id="exg-dt-filter" placeholder="Filtrar lista de termos (opcional)..." autocomplete="off" />
+        <input type="search" class="exg-inp" id="exg-dt-filter" placeholder="Filtrar lista de termos..." autocomplete="off" />
         <div class="exg-pk-list" id="exg-dt-list">
           <div class="exg-empty-box">Carregando lista de termos...</div>
         </div>
@@ -1300,12 +823,20 @@ export function mountExegesisDictionaryReplica({
   containerEl,
   state,
   onStateChange = () => {},
-  onOpenCatalog = () => {},
-  onNavigateBibleRef = () => {},
   onNotesUpdated = () => {},
   onToast = () => {}
 } = {}) {
-  if (!containerEl) return { refresh() {}, openTerm() {}, destroy() {} };
+  if (!containerEl) {
+    return {
+      refresh() {},
+      openTerm() {},
+      stepEntry() {},
+      selectModule() {},
+      openTermsModal() {},
+      getTopbarInfo: () => ({}),
+      destroy() {}
+    };
+  }
   ensureCompanionStyles();
 
   let destroyed = false;
@@ -1423,6 +954,7 @@ export function mountExegesisDictionaryReplica({
     const mod = resolveDictMod();
     if (!mod) {
       containerEl.innerHTML = '<div class="exg-empty-box">Nenhum dicionário instalado. Adicione arquivos .dct.mybible em Configurações → Fontes.</div>';
+      onStateChange({ dictPath: '', dictWord: '' });
       return;
     }
 
@@ -1468,7 +1000,6 @@ export function mountExegesisDictionaryReplica({
         } else {
           const triedPaths = new Set();
 
-          // 1. Dicionários Principais / Secundários configurados por categoria em Configurações Gerais
           const preferredPaths = getPreferredDictionaryPathsForLookup(allDicts, cleanTerm, {
             moduleHint: effectiveHint
           });
@@ -1488,17 +1019,13 @@ export function mountExegesisDictionaryReplica({
             }
           }
 
-          // 2. Dicionário ativo na réplica (somente se compatível — impede Louw-Nida de interceptar Strong)
           if (!entry && !triedPaths.has(mod.path) && isDictCompatibleForQuery(mod, { isStrong, effectiveHint })) {
             triedPaths.add(mod.path);
             const hit = await tryLookupExactInSingleModule(mod, cleanTerm, { isMorph, isStrong });
             if (destroyed || mySeq !== seq) return;
-            if (hit) {
-              entry = hit;
-            }
+            if (hit) entry = hit;
           }
 
-          // 3. Varredura ranqueada nos demais dicionários (Strong primeiro para H/G, ignorando Louw-Nida/TWOT/GK)
           if (!entry) {
             const remainingExternal = allDicts.filter((d) => !isInternalDict(d) && !triedPaths.has(d.path));
             if (remainingExternal.length > 0) {
@@ -1510,15 +1037,11 @@ export function mountExegesisDictionaryReplica({
               if (lookupRes && lookupRes.entry) {
                 const foundPath = (lookupRes.module && lookupRes.module.path) || '';
                 if (foundPath) state.dictPath = foundPath;
-                entry = {
-                  ...lookupRes.entry,
-                  modulePath: foundPath
-                };
+                entry = { ...lookupRes.entry, modulePath: foundPath };
               }
             }
           }
 
-          // 4. Fallback sem diacríticos para lemas gregos/hebraicos com acentuação (ex.: LXX)
           if (!entry && !isStrong && !isMorph) {
             const stripped = cleanTerm.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
             if (stripped && stripped.toLowerCase() !== cleanTerm.toLowerCase()) {
@@ -1530,15 +1053,11 @@ export function mountExegesisDictionaryReplica({
               if (strippedRes && strippedRes.entry) {
                 const foundPath = (strippedRes.module && strippedRes.module.path) || '';
                 if (foundPath) state.dictPath = foundPath;
-                entry = {
-                  ...strippedRes.entry,
-                  modulePath: foundPath
-                };
+                entry = { ...strippedRes.entry, modulePath: foundPath };
               }
             }
           }
 
-          // 5. Decodificador morfológico sintético UGNT se nenhum dicionário morfológico possuir o código
           if (!entry && isUgnt) {
             const morphHtml = buildUgntMorphFallbackHtml(cleanTerm, expandMorphologyLookupCandidates(cleanTerm));
             if (morphHtml) {
@@ -1551,9 +1070,7 @@ export function mountExegesisDictionaryReplica({
             }
           }
 
-          if (!entry) {
-            notFoundTerm = cleanTerm;
-          }
+          if (!entry) notFoundTerm = cleanTerm;
         }
       }
 
@@ -1590,7 +1107,7 @@ export function mountExegesisDictionaryReplica({
       linkedNotes = Array.isArray(ctxNotes) ? ctxNotes : [];
 
       const notesChipsHtml = linkedNotes.length
-        ? `<div class="exg-top-notes-bar">${linkedNotes.map((n) => `
+        ? `<div class="exg-top-notes-bar" data-exg-skip-markup="1">${linkedNotes.map((n) => `
             <button type="button" class="exg-note-pill" data-exg-d-note="${escapeHtml(n.id)}">Nota: ${escapeHtml(n.title)}</button>
           `).join('')}</div>`
         : '';
@@ -1599,61 +1116,52 @@ export function mountExegesisDictionaryReplica({
         ? (customEdit ? formatCustomTextHtml(customEdit.customText) : (entry.html || ''))
         : '';
 
-      const curTermLabel = (entry && entry.word) || state.dictWord || 'Termos';
+      const canvasKey = `dict::${activeMod.path}::${(entry && entry.word) || state.dictWord || 'empty'}`;
 
       containerEl.innerHTML = `
-        <div class="exg-rep-toolbar">
-          <div class="exg-rep-nav-row">
-            <button type="button" class="vs-chip-btn" id="exg-d-prev" aria-label="Verbete anterior">&lsaquo;</button>
-            <button type="button" class="vs-chip-btn exg-rep-mod-btn" id="exg-d-terms-btn" title="Abrir lista de termos deste dicionário">
-              ${escapeHtml(curTermLabel)} &#9662;
-            </button>
-            <button type="button" class="vs-chip-btn" id="exg-d-next" aria-label="Próximo verbete">&rsaquo;</button>
-          </div>
-          <div class="exg-rep-nav-row">
-            <button type="button" class="vs-chip-btn is-active exg-rep-mod-btn" id="exg-d-mod" title="Trocar dicionário (filtrando por etiquetas)">
-              ${escapeHtml(modLabel)} &#9662;
-            </button>
-            <button type="button" class="vs-chip-btn" id="exg-d-note">+ Nota</button>
-          </div>
-        </div>
-
         <div class="exg-rep-scroll exg-reader-surface">
-          ${notesChipsHtml}
-          ${entry ? `
-            <article class="dict-entry-card">
-              <header class="dict-entry-header" style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;flex-wrap:wrap;">
-                <div>
-                  <span class="dict-entry-mod">${escapeHtml(modLabel)}</span>
-                  <h1 class="dict-entry-word">${escapeHtml(entry.word || '')}</h1>
-                </div>
-                <div class="vs-seg-row">
-                  ${customEdit ? '<span class="exg-replica-edit-badge" data-exg-skip-markup="1">Editado</span>' : ''}
-                  ${!entry.isSyntheticMorph ? `<button type="button" class="vs-chip-btn" id="exg-d-edit">${customEdit ? 'Editar / Restaurar' : 'Editar verbete'}</button>` : ''}
-                </div>
-              </header>
-              <div class="dict-entry-body exg-markup-root"
-                id="exg-d-body"
-                data-exg-target-key="${escapeHtml(tk)}"
-                data-exg-kind="dictionary"
-                data-exg-mod-path="${escapeHtml(activeMod.path)}"
-                data-exg-mod-label="${escapeHtml(modLabel)}"
-                data-exg-word="${escapeHtml(entry.word || '')}">${bodyHtml}</div>
-            </article>
-          ` : `
-            <div class="exg-empty-box">
-              ${notFoundTerm
-                ? `Não foi encontrado verbete para <strong>${escapeHtml(notFoundTerm)}</strong> nos dicionários carregados. Toque no botão do dicionário acima para trocar ou na lista de termos.`
-                : 'Nenhum verbete encontrado neste dicionário. Toque na lista de termos acima para escolher.'}
-            </div>
-          `}
+          <div class="exg-canvas-inner" data-exg-canvas-key="${escapeHtml(canvasKey)}" style="position:relative;">
+            ${notesChipsHtml}
+            ${entry ? `
+              <article class="dict-entry-card">
+                <header class="dict-entry-header" style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;flex-wrap:wrap;">
+                  <div>
+                    <span class="dict-entry-mod">${escapeHtml(modLabel)}</span>
+                    <h1 class="dict-entry-word">${escapeHtml(entry.word || '')}</h1>
+                  </div>
+                  <div class="vs-seg-row" data-exg-skip-markup="1">
+                    ${customEdit ? '<span class="exg-replica-edit-badge">Editado</span>' : ''}
+                    ${!entry.isSyntheticMorph ? `<button type="button" class="vs-chip-btn" id="exg-d-edit">${customEdit ? 'Restaurar' : 'Editar'}</button>` : ''}
+                  </div>
+                </header>
+                <div class="dict-entry-body exg-markup-root"
+                  id="exg-d-body"
+                  data-exg-target-key="${escapeHtml(tk)}"
+                  data-exg-kind="dictionary"
+                  data-exg-mod-path="${escapeHtml(activeMod.path)}"
+                  data-exg-mod-label="${escapeHtml(modLabel)}"
+                  data-exg-word="${escapeHtml(entry.word || '')}">${bodyHtml}</div>
+              </article>
+            ` : `
+              <div class="exg-empty-box">
+                ${notFoundTerm
+                  ? `Verbete <strong>${escapeHtml(notFoundTerm)}</strong> não encontrado neste dicionário.`
+                  : 'Nenhum verbete encontrado neste dicionário.'}
+              </div>
+            `}
+          </div>
         </div>
       `;
 
       const bodyEl = containerEl.querySelector('#exg-d-body');
       if (bodyEl && entry && !entry.isSyntheticMorph) {
-        if (marks.length) applyExegesisMarksToElement(bodyEl, marks);
+        applyExegesisMarksToElement(bodyEl, marks);
         hydrateReplicaImages(bodyEl, activeMod.path);
+      }
+
+      const canvasHost = containerEl.querySelector('[data-exg-canvas-key]');
+      if (canvasHost) {
+        renderFreehandStrokesForContainer(canvasHost, canvasKey);
       }
 
       const scrollEl = containerEl.querySelector('.exg-rep-scroll');
@@ -1663,67 +1171,11 @@ export function mountExegesisDictionaryReplica({
       onStateChange({ dictPath: activeMod.path, dictWord: state.dictWord });
     } catch (err) {
       if (destroyed || mySeq !== seq) return;
-      containerEl.innerHTML = `<div class="exg-empty-box">Erro ao abrir dicionário na réplica: ${escapeHtml((err && err.message) || err)}</div>`;
+      containerEl.innerHTML = `<div class="exg-empty-box">Erro ao abrir dicionário na Exegese: ${escapeHtml((err && err.message) || err)}</div>`;
     }
   }
 
   function bindDictEvents(mod, modLabel, tk) {
-    containerEl.querySelector('#exg-d-prev')?.addEventListener('click', () => {
-      render({ term: state.dictWord || '', delta: -1 });
-    });
-    containerEl.querySelector('#exg-d-next')?.addEventListener('click', () => {
-      render({ term: state.dictWord || '', delta: 1 });
-    });
-    containerEl.querySelector('#exg-d-terms-btn')?.addEventListener('click', () => {
-      openExegesisDictTermsModal({
-        mod,
-        modLabel,
-        currentWord: state.dictWord || '',
-        onSelectWord: (chosen) => {
-          state.dictWord = chosen;
-          state.dictHint = '';
-          render({ term: chosen, strictCurrentMod: true });
-        }
-      });
-    });
-    containerEl.querySelector('#exg-d-mod')?.addEventListener('click', () => {
-      openExegesisModulePicker({
-        kind: 'dictionary',
-        currentPath: mod.path,
-        onSelect: (nextPath) => {
-          state.dictPath = nextPath;
-          state.dictHint = '';
-          render({
-            term: state.dictWord || '',
-            strictCurrentMod: true,
-            fallbackFirstIfMissing: true
-          });
-        },
-        onOpenCatalog
-      });
-    });
-
-    containerEl.querySelector('#exg-d-note')?.addEventListener('click', () => {
-      const w = (currentEntry && currentEntry.word) || state.dictWord || '';
-      const isStr = /^[HG]0*\d+[a-z]?$/i.test(w);
-      openExegesisNoteEditor({
-        initialAnchor: isStr
-          ? { type: 'strong', strongCode: w.toUpperCase(), word: w, label: `Strong: ${w.toUpperCase()}` }
-          : {
-              type: 'dictionary_term',
-              resourceKind: 'dictionary',
-              modulePath: mod.path,
-              moduleLabel: modLabel,
-              word: w,
-              label: `Dic: ${w || modLabel}`
-            },
-        contextHints: { activeResource: 'dictionary', dictPath: mod.path, dictLabel: modLabel, dictWord: w },
-        onSaved: () => { onNotesUpdated(); render({ preserveScroll: true }); },
-        onDeleted: () => { onNotesUpdated(); render({ preserveScroll: true }); },
-        onToast
-      });
-    });
-
     containerEl.querySelector('#exg-d-edit')?.addEventListener('click', () => {
       if (!currentEntry) return;
       openExegesisReplicaTextEditor({
@@ -1753,12 +1205,26 @@ export function mountExegesisDictionaryReplica({
     });
 
     containerEl.querySelector('#exg-d-body')?.addEventListener('click', (ev) => {
+      const fnBtn = ev.target.closest('.v-fn-btn');
+      if (fnBtn && currentEntry && Array.isArray(currentEntry.footnotes)) {
+        const txt = currentEntry.footnotes[Number(fnBtn.getAttribute('data-fn-idx'))];
+        if (txt) openFootnoteModal(currentEntry.word || modLabel, txt);
+        return;
+      }
+
       const bibleLink = ev.target.closest('[data-bible-ref]');
       if (bibleLink) {
         ev.preventDefault();
         const raw = bibleLink.getAttribute('data-bible-ref') || bibleLink.textContent || '';
         const parsed = parseBibleReference(raw, { allowChapterOnly: true });
-        if (parsed) onNavigateBibleRef(parsed);
+        if (parsed && parsed.book) {
+          openBiblePopup({
+            book: parsed.book,
+            chapter: parsed.chapter || 1,
+            verse: parsed.verse || 1,
+            onToast
+          });
+        }
         return;
       }
 
@@ -1777,6 +1243,18 @@ export function mountExegesisDictionaryReplica({
           || (dctLink.hasAttribute('data-strong') ? 'strong' : '')
           || (dctLink.hasAttribute('data-morph') ? 'morph' : '')
           || (rawLn ? 'louw' : '');
+        const maybeBible = !hint
+          ? parseBibleReference(term, { allowChapterOnly: false, allowNumeric: false })
+          : null;
+        if (maybeBible && maybeBible.book) {
+          openBiblePopup({
+            book: maybeBible.book,
+            chapter: maybeBible.chapter || 1,
+            verse: maybeBible.verse || 1,
+            onToast
+          });
+          return;
+        }
         if (term) render({ term, moduleHint: hint });
       }
     });
@@ -1791,6 +1269,48 @@ export function mountExegesisDictionaryReplica({
       state.dictWord = term;
       state.dictHint = moduleHint || '';
       render({ term, moduleHint });
+    },
+    stepEntry(delta = 1) {
+      render({ term: state.dictWord || '', delta });
+    },
+    selectModule(path, { matchedWord = '' } = {}) {
+      if (!path) return;
+      state.dictPath = path;
+      state.dictHint = '';
+      if (matchedWord) {
+        state.dictWord = matchedWord;
+        render({ term: matchedWord, strictCurrentMod: true });
+      } else {
+        render({
+          term: state.dictWord || '',
+          strictCurrentMod: true,
+          fallbackFirstIfMissing: true
+        });
+      }
+    },
+    openTermsModal() {
+      const mod = resolveDictMod();
+      if (!mod) return;
+      openExegesisDictTermsModal({
+        mod,
+        modLabel: getReplicaModuleLabel(mod, 'Dicionário'),
+        currentWord: state.dictWord || '',
+        onSelectWord: (chosen) => {
+          state.dictWord = chosen;
+          state.dictHint = '';
+          render({ term: chosen, strictCurrentMod: true });
+        }
+      });
+    },
+    getTopbarInfo() {
+      const mod = resolveDictMod();
+      return {
+        module: mod,
+        moduleLabel: mod ? getReplicaModuleLabel(mod, 'Dicionário') : 'Dicionário',
+        word: (currentEntry && currentEntry.word) || state.dictWord || '',
+        canPrev: Boolean(mod),
+        canNext: Boolean(mod)
+      };
     },
     destroy() {
       destroyed = true;
