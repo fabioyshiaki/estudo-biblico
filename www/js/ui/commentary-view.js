@@ -77,18 +77,10 @@ function formatCompactRef(bookId, chapter, verse = 1) {
 
 function getPreferredLabel(mod, fallback = 'Comentário') {
   if (!mod) return fallback;
-  const sortBy = store.getPrefs().bibleSortBy === 'title' ? 'title' : 'abbr';
+  const sortBy = store.getAreaModuleDisplay('commentary');
   return sortBy === 'title'
     ? (mod.title || mod.abbr || mod.fileName || fallback)
     : (mod.abbr || mod.title || mod.fileName || fallback);
-}
-
-function getSourceLine(mod) {
-  if (!mod) return 'Comentário';
-  const sortBy = store.getPrefs().bibleSortBy === 'title' ? 'title' : 'abbr';
-  const primary = getPreferredLabel(mod, 'Comentário');
-  const secondary = sortBy === 'title' ? (mod.abbr || '') : (mod.title || '');
-  return secondary && secondary !== primary ? `${primary} • ${secondary}` : primary;
 }
 
 function centerActiveChipHorizontally(rootEl) {
@@ -230,38 +222,25 @@ function notifyMeta(mod, book, chapter, verse) {
   });
 }
 
-function buildContextBarHtml(mod, book, chapter, verse) {
-  const refFull = cmtState.showingIntro
-    ? `Introdução — ${getBookName(book)}`
-    : formatReference(book, chapter, verse);
-  const introBtnHtml = cmtState.hasIntro
-    ? `<button type="button" class="cmt-mini-btn${cmtState.showingIntro ? ' is-active' : ''}" id="cmt-btn-intro">Introdução</button>`
-    : '';
-  const allCmtsCount = store.getCommentaries().length;
-  const othersBtnHtml = allCmtsCount > 1
-    ? '<button type="button" class="cmt-mini-btn" id="cmt-btn-others">Outros</button>'
-    : '';
-
-  return (
-    '<div class="cmt-context-bar">' +
-      '<div class="cmt-context-ref">' +
-        `<span class="cmt-context-title">${escapeHtml(refFull)}</span>` +
-        `<span class="cmt-context-sub">${escapeHtml(getSourceLine(mod))}</span>` +
-      '</div>' +
-      '<div class="cmt-context-actions">' +
-        introBtnHtml +
-        othersBtnHtml +
-        '<button type="button" class="cmt-mini-btn" id="cmt-btn-open-bible">Ver na Bíblia</button>' +
-      '</div>' +
-    '</div>'
-  );
-}
-
-function buildSectionsStripHtml(chapter, verse) {
+/**
+ * Faixa única de versículos e porções comentadas no capítulo.
+ * Quando o livro possui introdução neste módulo, ela aparece logo no começo desta faixa.
+ */
+function buildSectionsStripHtml(book, chapter, verse) {
   const sections = cmtState.chapterSections;
-  if (!sections.length) return '';
+  if (!cmtState.hasIntro && !sections.length) return '';
 
-  const chipsHtml = sections.map((sec, idx) => {
+  const chips = [];
+
+  if (cmtState.hasIntro) {
+    chips.push(
+      `<button type="button" class="cmt-section-chip${cmtState.showingIntro ? ' is-active' : ''}" data-cmt-intro="1" title="Introdução — ${escapeHtml(getBookName(book))}">` +
+        'Introdução' +
+      '</button>'
+    );
+  }
+
+  sections.forEach((sec, idx) => {
     let isActive = false;
     if (!cmtState.showingIntro) {
       if (cmtState.explicitSection) {
@@ -273,14 +252,14 @@ function buildSectionsStripHtml(chapter, verse) {
         isActive = sectionMatchesVerse(sec, chapter, verse);
       }
     }
-    return (
+    chips.push(
       `<button type="button" class="cmt-section-chip${isActive ? ' is-active' : ''}" data-cmt-sec-idx="${idx}" title="${escapeHtml(sec.label)}">` +
         escapeHtml(sec.shortLabel) +
       '</button>'
     );
-  }).join('');
+  });
 
-  return `<div class="cmt-sections-strip" id="cmt-sections-strip">${chipsHtml}</div>`;
+  return `<div class="cmt-sections-strip" id="cmt-sections-strip">${chips.join('')}</div>`;
 }
 
 function buildEntriesCardsHtml(entries) {
@@ -299,74 +278,16 @@ function buildEntriesCardsHtml(entries) {
   }).join('');
 }
 
-function buildFallbackHtml(mod, book, chapter, verse) {
+function buildEmptyPassageMessageHtml(book, chapter, verse) {
   const refLabel = formatReference(book, chapter, verse);
-  const sections = cmtState.chapterSections;
-  const hasOtherCmts = store.getCommentaries().length > 1;
-
-  const actions = [];
-  if (hasOtherCmts) {
-    actions.push('<button type="button" class="primary-btn" id="cmt-fb-others">Ver outros comentários desta passagem</button>');
-  }
-  if (cmtState.hasIntro && !cmtState.showingIntro) {
-    actions.push(`<button type="button" class="secondary-btn" id="cmt-fb-intro">Ler introdução de ${escapeHtml(getBookName(book))}</button>`);
-  }
-  actions.push('<button type="button" class="secondary-btn" id="cmt-fb-prev">&larr; Seção anterior</button>');
-  actions.push('<button type="button" class="secondary-btn" id="cmt-fb-next">Próxima seção &rarr;</button>');
-
-  const chapterChipsHtml = sections.length
-    ? (
-      `<p style="margin:12px 0 4px;">Seções disponíveis em <strong>${escapeHtml(getBookName(book))} ${chapter}</strong> neste comentário:</p>` +
-      '<div class="cmt-fallback-chips">' +
-        sections.map((sec, idx) => (
-          `<button type="button" class="cmt-section-chip" data-cmt-sec-idx="${idx}">${escapeHtml(sec.shortLabel)}</button>`
-        )).join('') +
-      '</div>'
-    )
-    : `<p style="margin:10px 0 0;">Este módulo também não possui comentários registrados para o capítulo ${chapter} de ${escapeHtml(getBookName(book))}.</p>`;
-
   return (
     '<div class="cmt-fallback-box">' +
-      `<h2>Sem comentário em ${escapeHtml(refLabel)}</h2>` +
-      `<p><strong>${escapeHtml(getPreferredLabel(mod))}</strong> não possui bloco cobrindo diretamente ${escapeHtml(refLabel)} (nem por versículo, porção ou capítulo).</p>` +
-      `<div class="empty-state-actions" style="justify-content:flex-start;">${actions.join('')}</div>` +
-      chapterChipsHtml +
+      `<p style="margin:0;text-align:center;color:var(--text-muted);">Este módulo não possui comentário para ${escapeHtml(refLabel)}.</p>` +
     '</div>'
   );
 }
 
 function bindCommentaryEvents(rootEl, mod, book, chapter, verse) {
-  rootEl.querySelector('#cmt-btn-intro')?.addEventListener('click', () => {
-    renderCommentaryView({
-      resetScroll: true,
-      showIntro: !cmtState.showingIntro
-    });
-  });
-
-  rootEl.querySelector('#cmt-fb-intro')?.addEventListener('click', () => {
-    renderCommentaryView({ resetScroll: true, showIntro: true });
-  });
-
-  rootEl.querySelector('#cmt-btn-others')?.addEventListener('click', () => {
-    callbacks.onOpenCommentaryPicker();
-  });
-
-  rootEl.querySelector('#cmt-fb-others')?.addEventListener('click', () => {
-    callbacks.onOpenCommentaryPicker();
-  });
-
-  rootEl.querySelector('#cmt-btn-open-bible')?.addEventListener('click', () => {
-    callbacks.onNavigateBible({ book, chapter, verse });
-  });
-
-  rootEl.querySelector('#cmt-fb-prev')?.addEventListener('click', () => {
-    stepCommentarySection(-1);
-  });
-
-  rootEl.querySelector('#cmt-fb-next')?.addEventListener('click', () => {
-    stepCommentarySection(1);
-  });
-
   rootEl.querySelector('#cmt-btn-open-sources')?.addEventListener('click', () => {
     callbacks.onOpenSources();
   });
@@ -376,6 +297,16 @@ function bindCommentaryEvents(rootEl, mod, book, chapter, verse) {
   });
 
   rootEl.addEventListener('click', (ev) => {
+    const introBtn = ev.target.closest('[data-cmt-intro]');
+    if (introBtn) {
+      renderCommentaryView({
+        resetScroll: true,
+        showIntro: true,
+        explicitSection: null
+      });
+      return;
+    }
+
     const secBtn = ev.target.closest('[data-cmt-sec-idx]');
     if (secBtn) {
       const idx = Number(secBtn.getAttribute('data-cmt-sec-idx'));
@@ -385,6 +316,7 @@ function bindCommentaryEvents(rootEl, mod, book, chapter, verse) {
         store.setActiveVerse(nextVerse, { silent: true });
         renderCommentaryView({
           resetScroll: true,
+          showIntro: false,
           explicitSection: {
             book: sec.book,
             chapter: sec.chapter,
@@ -534,17 +466,11 @@ export async function renderCommentaryView({
   const effectiveExplicit = explicitSection ? { ...explicitSection } : null;
   const targetKey = buildRenderKey(mod.path, book, chapter, verse, effectiveShowIntro, effectiveExplicit);
 
-  // Se a mesma passagem e o mesmo comentário já estão na tela, não recarrega nem mexe no scroll
   if (!force && hasExistingDom && cmtState.renderedKey === targetKey) {
-    const subEl = existingRoot.querySelector('.cmt-context-sub');
-    if (subEl) {
-      subEl.textContent = getSourceLine(mod);
-    }
     notifyMeta(mod, book, chapter, verse);
     return;
   }
 
-  // Se uma consulta idêntica já está em andamento, não reinicia o processo
   if (!force && inFlightKey === targetKey) {
     return;
   }
@@ -612,12 +538,11 @@ export async function renderCommentaryView({
 
     const bodyHtml = entries.length
       ? buildEntriesCardsHtml(entries)
-      : buildFallbackHtml(mod, book, chapter, verse);
+      : buildEmptyPassageMessageHtml(book, chapter, verse);
 
     container.innerHTML =
       '<div class="cmt-reader">' +
-        buildContextBarHtml(mod, book, chapter, verse) +
-        buildSectionsStripHtml(chapter, verse) +
+        buildSectionsStripHtml(book, chapter, verse) +
         bodyHtml +
       '</div>';
 
@@ -691,6 +616,7 @@ export async function stepCommentarySection(direction = 1) {
       store.setActiveVerse(nextVerse, { silent: true });
       await renderCommentaryView({
         resetScroll: true,
+        showIntro: false,
         explicitSection: {
           book: next.book,
           chapter: next.chapter,
@@ -706,3 +632,5 @@ export async function stepCommentarySection(direction = 1) {
     callbacks.onToast('Não foi possível avançar a seção do comentário.');
   }
 }
+
+// FIM commentary-view.js
