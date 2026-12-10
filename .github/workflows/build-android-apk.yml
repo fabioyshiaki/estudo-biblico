@@ -185,9 +185,9 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: ${{ runner.os }}-gradle-v2-${{ hashFiles('package-lock.json', '.github/workflows/build-android-apk.yml') }}
+          key: ${{ runner.os }}-gradle-v3-${{ hashFiles('package-lock.json', '.github/workflows/build-android-apk.yml') }}
           restore-keys: |
-            ${{ runner.os }}-gradle-v2-
+            ${{ runner.os }}-gradle-v3-
 
       - name: 4. Instalar dependências do Capacitor
         run: npm install
@@ -235,7 +235,7 @@ jobs:
             console.log("Versão aplicada: versionCode=" + code + " | versionName=" + name);
           '
 
-      - name: 7.6.5. Baixar biblioteca nativa sherpa-onnx (.aar) para Kokoro-82M offline
+      - name: 7.6.5. Baixar sherpa-onnx v1.13.8 (.aar com suporte a espeak-ng para Kokoro PT-BR)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -245,51 +245,59 @@ jobs:
           const { execFileSync } = require("child_process");
 
           async function run() {
-            const headers = {
-              "User-Agent": "estudo-biblico-android-ci",
-              "Accept": "application/vnd.github+json"
-            };
-            if (process.env.GH_TOKEN) {
-              headers["Authorization"] = "Bearer " + process.env.GH_TOKEN;
-            }
+            const dest = "android/app/libs/sherpa-onnx.aar";
+            const pinnedTag = "v1.13.8";
+            const directUrl =
+              "https://github.com/k2-fsa/sherpa-onnx/releases/download/" +
+              pinnedTag +
+              "/sherpa-onnx-1.13.8.aar";
 
-            const resp = await fetch("https://api.github.com/repos/k2-fsa/sherpa-onnx/releases?per_page=10", { headers });
-            if (!resp.ok) {
-              throw new Error("Falha ao consultar releases do sherpa-onnx: HTTP " + resp.status);
-            }
-            const releases = await resp.json();
-            let chosenAsset = null;
-            let chosenTag = "";
+            let downloadUrl = directUrl;
 
-            for (const rel of releases) {
+            try {
+              console.log("[sherpa-onnx] Baixando versão fixa com espeak-ng: " + directUrl);
+              execFileSync("curl", ["-fSL", "--retry", "3", "-o", dest, downloadUrl], {
+                stdio: "inherit"
+              });
+            } catch (directErr) {
+              console.log("[sherpa-onnx] Fallback pela API da tag " + pinnedTag + "...");
+              const headers = {
+                "User-Agent": "estudo-biblico-android-ci",
+                "Accept": "application/vnd.github+json"
+              };
+              if (process.env.GH_TOKEN) {
+                headers["Authorization"] = "Bearer " + process.env.GH_TOKEN;
+              }
+              const resp = await fetch(
+                "https://api.github.com/repos/k2-fsa/sherpa-onnx/releases/tags/" + pinnedTag,
+                { headers }
+              );
+              if (!resp.ok) {
+                throw new Error("Falha ao consultar tag " + pinnedTag + ": HTTP " + resp.status);
+              }
+              const rel = await resp.json();
               const assets = Array.isArray(rel.assets) ? rel.assets : [];
               const aars = assets.filter((a) => a && typeof a.name === "string" && a.name.endsWith(".aar"));
-              if (!aars.length) continue;
-
-              // Prioriza o AAR padrão oficial (ex.: sherpa-onnx-1.13.8.aar)
-              chosenAsset =
-                aars.find((a) => /^sherpa-onnx-v?\d+\.\d+\.\d+\.aar$/i.test(a.name)) ||
+              const chosen =
+                aars.find((a) => /^sherpa-onnx-v?1\.13\.8\.aar$/i.test(a.name)) ||
                 aars.find((a) => !/fdroid|16k/i.test(a.name)) ||
                 aars[0];
-              chosenTag = rel.tag_name || "";
-              break;
+              if (!chosen || !chosen.browser_download_url) {
+                throw new Error("Nenhum arquivo .aar encontrado na tag " + pinnedTag);
+              }
+              console.log("[sherpa-onnx] Baixando " + chosen.name + "...");
+              execFileSync("curl", ["-fSL", "--retry", "3", "-o", dest, chosen.browser_download_url], {
+                stdio: "inherit"
+              });
             }
-
-            if (!chosenAsset || !chosenAsset.browser_download_url) {
-              throw new Error("Nenhum arquivo .aar encontrado nos lançamentos recentes do sherpa-onnx.");
-            }
-
-            const dest = "android/app/libs/sherpa-onnx.aar";
-            console.log("[sherpa-onnx] Baixando " + chosenAsset.name + " (" + chosenTag + ")...");
-            execFileSync("curl", ["-fSL", "--retry", "3", "-o", dest, chosenAsset.browser_download_url], {
-              stdio: "inherit"
-            });
 
             const stat = fs.statSync(dest);
             if (!stat || stat.size < 1000000) {
               throw new Error("Arquivo sherpa-onnx.aar baixado parece corrompido ou pequeno demais.");
             }
-            console.log("[sherpa-onnx] Pronto em " + dest + " (" + (stat.size / (1024 * 1024)).toFixed(1) + " MB)");
+            console.log(
+              "[sherpa-onnx] Pronto em " + dest + " (" + (stat.size / (1024 * 1024)).toFixed(1) + " MB — " + pinnedTag + ")"
+            );
           }
 
           run().catch((err) => {
@@ -334,7 +342,7 @@ jobs:
             }
             const insertAt = pos + marker.length;
             const block =
-              "\n    // Bibliotecas nativas: PdfBox + ML Kit OCR offline + Sherpa-ONNX (Kokoro-82M TTS)\n    " +
+              "\n    // Bibliotecas nativas: PdfBox + ML Kit OCR offline + Sherpa-ONNX v1.13.8 (Kokoro-82M TTS)\n    " +
               missing.join("\n    ") +
               "\n";
             content = content.slice(0, insertAt) + block + content.slice(insertAt);
