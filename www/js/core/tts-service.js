@@ -1,10 +1,9 @@
 /**
- * Serviço Unificado de Leitura em Voz Alta (TTS Offline em Português) — v1.0.
- * - No Android (Capacitor): usa o motor nativo `BibleCore.tts*` (Android TextToSpeech)
- *   com todas as vozes PT-BR offline instaladas no aparelho.
+ * Serviço Unificado de Leitura em Voz Alta (TTS Offline em Português) — v2.0.
+ * - No Android (Capacitor): usa o motor híbrido `BibleCore.tts*` (Kokoro-82M via sherpa-onnx
+ *   em EstudoBiblico/Vozes/kokoro/ + Android TextToSpeech nativo).
  * - No Navegador Web: faz fallback automático para `window.speechSynthesis`.
- * - Quebra textos longos em blocos seguros (frases/parágrafos) com controle de
- *   Reproduzir, Pausar, Retomar, Parar, Próximo/Anterior bloco, Voz e Velocidade.
+ * - Exibe aviso visível na tela (app:toast) caso ocorra qualquer erro ou falte modelo de voz.
  */
 
 const TTS_PREFS_KEY = 'estudo_biblico_tts_prefs_v1';
@@ -28,6 +27,7 @@ function loadPrefs() {
 
 let prefs = loadPrefs();
 let voicesCache = [];
+let kokoroInstalled = false;
 let queueChunks = [];
 let currentIndex = 0;
 let currentTitle = '';
@@ -39,6 +39,13 @@ function savePrefs() {
   try {
     window.localStorage.setItem(TTS_PREFS_KEY, JSON.stringify(prefs));
   } catch (err) { /* noop */ }
+}
+
+function emitTtsToast(message) {
+  if (!message || typeof window === 'undefined') return;
+  window.dispatchEvent(new CustomEvent('app:toast', {
+    detail: { message: String(message) }
+  }));
 }
 
 function getBibleCorePlugin() {
@@ -78,6 +85,7 @@ export function getTtsState() {
     rate: prefs.rate,
     pitch: prefs.pitch,
     voices: voicesCache.slice(),
+    kokoroInstalled,
     isNative: isNativeTtsAvailable()
   };
 }
@@ -94,16 +102,11 @@ export function updateTtsPrefs(partial = {}) {
   savePrefs();
   notify();
 
-  // Se estiver reproduzindo, aplica imediatamente no bloco atual
   if (status === 'playing') {
     speakCurrentChunk();
   }
 }
 
-/**
- * Divide um texto longo em blocos naturais de até ~420 caracteres (por parágrafo/frase)
- * para manter a leitura fluida, responsiva e dentro dos limites do Android TTS.
- */
 function splitTextIntoChunks(rawText) {
   const clean = String(rawText || '')
     .replace(/\r\n/g, '\n')
@@ -115,7 +118,7 @@ function splitTextIntoChunks(rawText) {
   const chunks = [];
 
   for (const para of paragraphs) {
-    if (para.length <= 420) {
+    if (para.length <= 360) {
       chunks.push(para);
       continue;
     }
@@ -123,18 +126,17 @@ function splitTextIntoChunks(rawText) {
     let buf = '';
     for (const s of sentences) {
       if (!s) continue;
-      if ((buf + ' ' + s).trim().length <= 420) {
+      if ((buf + ' ' + s).trim().length <= 360) {
         buf = (buf ? `${buf} ${s}` : s).trim();
       } else {
         if (buf) chunks.push(buf);
-        if (s.length <= 420) {
+        if (s.length <= 360) {
           buf = s;
         } else {
-          // Quebra frase muito longa por palavras
           const words = s.split(/\s+/);
           let wBuf = '';
           for (const w of words) {
-            if ((wBuf + ' ' + w).trim().length <= 400) {
+            if ((wBuf + ' ' + w).trim().length <= 340) {
               wBuf = (wBuf ? `${wBuf} ${w}` : w).trim();
             } else {
               if (wBuf) chunks.push(wBuf);
@@ -170,6 +172,9 @@ function bindNativeTtsEventsOnce() {
     if (uid && activeUtteranceId && uid !== activeUtteranceId) return;
     status = 'paused';
     notify();
+    if (info && info.message) {
+      emitTtsToast(info.message);
+    }
   });
 }
 
@@ -192,11 +197,17 @@ export async function loadPortugueseTtsVoices() {
     try {
       const res = await getBibleCorePlugin().ttsGetVoices();
       const list = Array.isArray(res && res.voices) ? res.voices : [];
+      kokoroInstalled = Boolean(res && res.kokoroInstalled);
       voicesCache = list;
-      if (!prefs.voiceName && list.length) {
-        const firstOffline = list.find((v) => v.offline) || list[0];
-        if (firstOffline) {
-          prefs.voiceName = firstOffline.name;
+
+      const currentStillExists = prefs.voiceName && list.some((v) => v.name === prefs.voiceName);
+      if (!currentStillExists && list.length) {
+        const preferred =
+          list.find((v) => v.engine === 'kokoro') ||
+          list.find((v) => v.offline) ||
+          list[0];
+        if (preferred) {
+          prefs.voiceName = preferred.name;
           savePrefs();
         }
       }
@@ -207,17 +218,17 @@ export async function loadPortugueseTtsVoices() {
     }
   }
 
-  // Fallback Web Speech API
   if (typeof window !== 'undefined' && window.speechSynthesis) {
     const all = window.speechSynthesis.getVoices() || [];
     voicesCache = all
       .filter((v) => v && String(v.lang || '').toLowerCase().startsWith('pt'))
-      .map((v, i) => ({
+      .map((v) => ({
         name: v.name,
         label: `${v.name} (${v.lang}${v.localService ? ' • Offline' : ''})`,
         locale: v.lang,
         offline: Boolean(v.localService),
-        quality: 400
+        quality: 400,
+        engine: 'web'
       }));
     notify();
   }
@@ -247,15 +258,16 @@ async function speakCurrentChunk() {
       if (!res || !res.ok) {
         status = 'paused';
         notify();
+        emitTtsToast((res && res.error) || 'Não foi possível reproduzir o áudio.');
       }
     } catch (err) {
       status = 'paused';
       notify();
+      emitTtsToast((err && err.message) || 'Erro ao acionar o motor de voz.');
     }
     return;
   }
 
-  // Fallback Web Speech API
   if (typeof window !== 'undefined' && window.speechSynthesis) {
     try {
       window.speechSynthesis.cancel();
@@ -291,9 +303,7 @@ export async function startTtsReading({ text = '', title = 'Leitura em voz alta'
   if (!chunks.length) return false;
 
   await stopTts({ keepQueue: false });
-  if (!voicesCache.length) {
-    loadPortugueseTtsVoices().catch(() => {});
-  }
+  await loadPortugueseTtsVoices().catch(() => {});
 
   queueChunks = chunks;
   currentIndex = 0;
