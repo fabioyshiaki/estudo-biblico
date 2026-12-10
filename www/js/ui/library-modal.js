@@ -30,6 +30,7 @@ import {
 } from './library-ai-organizer.js';
 import {
   openLibraryCoverBatchModal,
+  openSingleBookCoverPickerModal,
   closeLibraryCoverManagerModal
 } from './library-cover-manager.js';
 import {
@@ -161,10 +162,6 @@ export function ensureLibraryStyles() {
   document.head.appendChild(link);
 }
 
-/**
- * Em modo acoplado (docked), apenas suspende e oculta o DOM da Biblioteca (Keep-Alive)
- * para que a reabertura seja instantânea (0 ms) sem perder capas, rolagem ou livro aberto.
- */
 export function closeLibraryModal({ destroy = false } = {}) {
   closeLibraryAiOrganizerModal();
   closeLibraryCoverManagerModal({ removeFromTabs: false });
@@ -201,7 +198,6 @@ export async function openLibraryModal({
 } = {}) {
   ensureLibraryStyles();
 
-  // Reativa instantaneamente a instância viva em memória (0 ms, sem "Carregando biblioteca...")
   if (docked && activeController && activeController.docked && activeOverlay && activeOverlay.isConnected) {
     activeController.resume({ onNavigateBible, onToast });
     return;
@@ -695,10 +691,6 @@ export async function openLibraryModal({
     });
   }
 
-  // ==========================================================================
-  // KEEP-ALIVE: SUSPENDER AO SAIR / REATIVAR EM 0 MS AO VOLTAR
-  // ==========================================================================
-
   function suspendLibrary() {
     if (destroyed || suspended) return;
     closeMenus();
@@ -781,7 +773,6 @@ export async function openLibraryModal({
     resume: resumeLibrary
   };
 
-  // Ações vindas do menu dos três pontos exclusivo da Biblioteca
   const onLibraryMenuAction = async (ev) => {
     if (destroyed || suspended) return;
     const action = ev && ev.detail && ev.detail.action ? String(ev.detail.action) : '';
@@ -870,10 +861,6 @@ export async function openLibraryModal({
     persistState({ scrollTop: savedShelfScrollTop });
     maybeTriggerInfiniteLoad();
   }, { passive: true });
-
-  // ==========================================================================
-  // SINCRONIZAÇÃO DA BARRA SUPERIOR UNIFICADA (EXATAMENTE 2 CAIXAS)
-  // ==========================================================================
 
   function syncUnifiedTopbar() {
     if (!docked || destroyed || suspended) return;
@@ -966,10 +953,6 @@ export async function openLibraryModal({
       }
     }
   }
-
-  // ==========================================================================
-  // WRAPPERS DOS SUBDIÁLOGOS
-  // ==========================================================================
 
   function openLocalBackupModal() {
     openLocalBackupDialog({
@@ -1078,6 +1061,95 @@ export async function openLibraryModal({
         await refreshAll({ keepScroll: true, forceSummary: true });
       },
       onToast: emitToast
+    });
+  }
+
+// === FIM DA PARTE 1 DE 2 — COLE A PARTE 2 DE 2 IMEDIATAMENTE ABAIXO ===
+function openBookQuickMenu(book, anchorEl) {
+    if (!book || !menuHostEl) return;
+    closeMenus();
+    state.activeMenu = 'book_more';
+
+    const rect = anchorEl ? anchorEl.getBoundingClientRect() : null;
+    const vw = window.innerWidth || 360;
+    const vh = window.innerHeight || 640;
+    const menuW = Math.min(256, vw - 16);
+    const leftPx = rect
+      ? Math.max(8, Math.min(vw - menuW - 8, Math.round(rect.right - menuW)))
+      : Math.max(8, Math.round((vw - menuW) / 2));
+    let topPx = rect ? Math.round(rect.bottom + 4) : 120;
+    if (topPx + 210 > vh - 12) {
+      topPx = Math.max(56, Math.round((rect ? rect.top : vh / 2) - 210));
+    }
+
+    menuHostEl.innerHTML = `
+      <div class="lib-menu-backdrop" id="lib-menu-backdrop"></div>
+      <div class="lib-popover-panel" style="top:${topPx}px;left:${leftPx}px;width:${menuW}px;padding:6px 0;">
+        <div class="lib-pop-section" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(book.title || book.fileName)}</div>
+        <button type="button" class="lib-pop-item" id="lib-bm-cover">
+          <span>Trocar de capa</span>
+          <span>&#9656;</span>
+        </button>
+        <button type="button" class="lib-pop-item" id="lib-bm-edit">
+          <span>Organizar / Editar livro</span>
+          <span>${renderUiIcon('settings', { size: 15 })}</span>
+        </button>
+        <div class="lib-pop-sep"></div>
+        <button type="button" class="lib-pop-item" id="lib-bm-pin">
+          <span>${book.isPinned ? 'Desafixar do topo' : 'Fixar no topo'}</span>
+          <span>${renderPinSvg(Boolean(book.isPinned))}</span>
+        </button>
+        <button type="button" class="lib-pop-item" id="lib-bm-fav">
+          <span>${book.isFavorite ? 'Remover dos favoritos' : 'Marcar como favorito'}</span>
+          <span>${renderStarSvg(Boolean(book.isFavorite))}</span>
+        </button>
+      </div>
+    `;
+
+    menuHostEl.querySelector('#lib-menu-backdrop')?.addEventListener('click', closeMenus);
+
+    menuHostEl.querySelector('#lib-bm-cover')?.addEventListener('click', () => {
+      closeMenus();
+      openSingleBookCoverPickerModal({
+        book,
+        onCoverUpdated: (b, nextCoverPath) => {
+          if (b && b.id) refreshSingleCoverInShelfDom(b.id, nextCoverPath);
+        },
+        onToast: emitToast
+      });
+    });
+
+    menuHostEl.querySelector('#lib-bm-edit')?.addEventListener('click', () => {
+      closeMenus();
+      openEditBookModal(book);
+    });
+
+    menuHostEl.querySelector('#lib-bm-pin')?.addEventListener('click', async () => {
+      closeMenus();
+      try {
+        const nextPin = !book.isPinned;
+        await updateLibraryBookMeta(book.id, { isPinned: nextPin });
+        if (destroyed) return;
+        book.isPinned = nextPin;
+        emitToast(nextPin ? 'Fixado no topo da estante.' : 'Desafixado do topo.');
+        await refreshAll({ keepScroll: true, forceSummary: true });
+      } catch (err) {
+        emitToast((err && err.message) || 'Erro ao fixar livro.');
+      }
+    });
+
+    menuHostEl.querySelector('#lib-bm-fav')?.addEventListener('click', async () => {
+      closeMenus();
+      try {
+        const nextFav = !book.isFavorite;
+        await updateLibraryBookMeta(book.id, { isFavorite: nextFav });
+        if (destroyed) return;
+        book.isFavorite = nextFav;
+        emitToast(nextFav ? 'Adicionado aos favoritos ★' : 'Removido dos favoritos.');
+        await refreshAll({ keepScroll: true, forceSummary: true });
+      } catch (err) {
+        emitToast((err && err.message) || 'Erro ao atualizar favorito.');
+      }
     });
   }
 
@@ -1483,20 +1555,12 @@ export async function openLibraryModal({
     const leftColEl = menuHostEl.querySelector('#lib-dd-left-col');
     const rightListEl = menuHostEl.querySelector('#lib-dd-right-list');
 
-    if (leftColEl && targetLeftScroll > 0) {
-      leftColEl.scrollTop = targetLeftScroll;
-    }
-    if (rightListEl && targetRightScroll > 0) {
-      rightListEl.scrollTop = targetRightScroll;
-    }
+    if (leftColEl && targetLeftScroll > 0) leftColEl.scrollTop = targetLeftScroll;
+    if (rightListEl && targetRightScroll > 0) rightListEl.scrollTop = targetRightScroll;
     if (targetLeftScroll > 0 || targetRightScroll > 0) {
       window.requestAnimationFrame(() => {
-        if (leftColEl && leftColEl.isConnected && targetLeftScroll > 0) {
-          leftColEl.scrollTop = targetLeftScroll;
-        }
-        if (rightListEl && rightListEl.isConnected && targetRightScroll > 0 && !state.facetLoading) {
-          rightListEl.scrollTop = targetRightScroll;
-        }
+        if (leftColEl && leftColEl.isConnected && targetLeftScroll > 0) leftColEl.scrollTop = targetLeftScroll;
+        if (rightListEl && rightListEl.isConnected && targetRightScroll > 0 && !state.facetLoading) rightListEl.scrollTop = targetRightScroll;
       });
     }
 
@@ -1542,9 +1606,7 @@ export async function openLibraryModal({
     rightSearchInp?.addEventListener('input', () => {
       const nextFilter = rightSearchInp.value || '';
       const wasEmpty = !state.navRightFilter.trim();
-      if (wasEmpty && nextFilter.trim()) {
-        captureNavScrollPositions();
-      }
+      if (wasEmpty && nextFilter.trim()) captureNavScrollPositions();
       state.navRightFilter = nextFilter;
 
       if (state.navSection === 'titles') {
@@ -1779,10 +1841,7 @@ export async function openLibraryModal({
     popSearchInp?.addEventListener('keydown', (ev) => {
       if (ev.key === 'Enter') {
         ev.preventDefault();
-        if (searchDebounce) {
-          window.clearTimeout(searchDebounce);
-          searchDebounce = null;
-        }
+        if (searchDebounce) { window.clearTimeout(searchDebounce); searchDebounce = null; }
         state.query = popSearchInp.value || '';
         if (searchInpEl) searchInpEl.value = state.query;
         savedShelfScrollTop = 0;
@@ -1874,7 +1933,7 @@ export async function openLibraryModal({
   }
 
   // ==========================================================================
-  // RENDERIZAÇÃO DA ESTANTE (CAPAS ALTA NITIDEZ + IMG.DECODE ASSÍNCRONO)
+  // RENDERIZAÇÃO DA ESTANTE
   // ==========================================================================
 
   function hydrateCoverTarget(el) {
@@ -1884,7 +1943,6 @@ export async function openLibraryModal({
     const book = state.books[idx];
     if (!book) return;
 
-    // Alta definição para telas de tablet/HiDPI (280px lista / 440px estante e grade)
     const reqWidth = state.viewMode === 'list' ? 280 : 440;
     getBookCoverDataUrl(book, { maxWidth: reqWidth }).then((coverUrl) => {
       if (destroyed || !coverUrl || !el.isConnected) return;
@@ -1906,11 +1964,8 @@ export async function openLibraryModal({
         }
       };
 
-      if (typeof img.decode === 'function') {
-        img.decode().then(swap, swap);
-      } else {
-        swap();
-      }
+      if (typeof img.decode === 'function') img.decode().then(swap, swap);
+      else swap();
     });
   }
 
@@ -2003,7 +2058,7 @@ export async function openLibraryModal({
           <span class="lib-cover-tile-title" data-open-book-idx="${idx}">${escapeHtml(b.title)}</span>
           <div class="lib-cover-tile-bar">
             ${buildQuickActionsHtml(b, idx)}
-            <button type="button" class="lib-shelf-more" data-edit-book-idx="${idx}" title="Organizar livro" aria-label="Organizar livro" style="width:24px;height:24px;margin:0;">
+            <button type="button" class="lib-shelf-more" data-edit-book-idx="${idx}" title="Opções do livro" aria-label="Opções do livro" style="width:24px;height:24px;margin:0;">
               ${renderUiIcon('more', { size: 14 })}
             </button>
           </div>
@@ -2035,7 +2090,7 @@ export async function openLibraryModal({
           <div class="lib-shelf-top">
             <div class="lib-shelf-head">
               <div class="lib-shelf-title">${escapeHtml(b.title)}</div>
-              <button type="button" class="lib-shelf-more" data-edit-book-idx="${idx}" title="Organizar livro" aria-label="Organizar livro">
+              <button type="button" class="lib-shelf-more" data-edit-book-idx="${idx}" title="Opções do livro" aria-label="Opções do livro">
                 ${renderUiIcon('more', { size: 16 })}
               </button>
             </div>
@@ -2108,9 +2163,7 @@ export async function openLibraryModal({
       shelfScrollEl.innerHTML = `
         <div class="lib-empty-card">
           <h3>Sua Biblioteca está pronta</h3>
-          <p>
-            Escaneie qualquer pasta de livros no cartão SD ou memória interna, ou restaure um backup salvo no seu celular.
-          </p>
+          <p>Escaneie qualquer pasta de livros no cartão SD ou memória interna, ou restaure um backup salvo no seu celular.</p>
           <div class="lib-toolbar-row" style="justify-content:center;margin-top:4px;">
             <button type="button" class="lib-btn lib-btn--primary" id="lib-empty-scan">Escanear Pasta</button>
             <button type="button" class="lib-btn" id="lib-empty-backup">Restaurar Backup Salvo</button>
@@ -2137,23 +2190,11 @@ export async function openLibraryModal({
         booksHtml = '<div class="lib-empty-card"><p>Nenhum livro encontrado com os filtros atuais.</p></div>';
       }
     } else if (state.viewMode === 'grid') {
-      booksHtml = `
-        <div class="lib-grid" id="lib-books-container">
-          ${state.books.map((b, idx) => buildGridTileHtml(b, idx)).join('')}
-        </div>
-      `;
+      booksHtml = `<div class="lib-grid" id="lib-books-container">${state.books.map((b, idx) => buildGridTileHtml(b, idx)).join('')}</div>`;
     } else if (state.viewMode === 'list') {
-      booksHtml = `
-        <div class="lib-list" id="lib-books-container">
-          ${state.books.map((b, idx) => buildShelfCardHtml(b, idx)).join('')}
-        </div>
-      `;
+      booksHtml = `<div class="lib-list" id="lib-books-container">${state.books.map((b, idx) => buildShelfCardHtml(b, idx)).join('')}</div>`;
     } else {
-      booksHtml = `
-        <div class="lib-shelf-grid" id="lib-books-container">
-          ${state.books.map((b, idx) => buildShelfCardHtml(b, idx)).join('')}
-        </div>
-      `;
+      booksHtml = `<div class="lib-shelf-grid" id="lib-books-container">${state.books.map((b, idx) => buildShelfCardHtml(b, idx)).join('')}</div>`;
     }
 
     const sentinelHtml =
@@ -2162,18 +2203,13 @@ export async function openLibraryModal({
     shelfScrollEl.innerHTML = `${booksHtml}${sentinelHtml}`;
 
     if (suspended) {
-      if (typeof preserveScrollTop === 'number' && preserveScrollTop > 0) {
-        savedShelfScrollTop = preserveScrollTop;
-      } else if (state.pendingRestoreScroll > 0) {
-        savedShelfScrollTop = state.pendingRestoreScroll;
-      }
+      if (typeof preserveScrollTop === 'number' && preserveScrollTop > 0) savedShelfScrollTop = preserveScrollTop;
+      else if (state.pendingRestoreScroll > 0) savedShelfScrollTop = state.pendingRestoreScroll;
     } else if (typeof preserveScrollTop === 'number' && preserveScrollTop > 0) {
       savedShelfScrollTop = preserveScrollTop;
       shelfScrollEl.scrollTop = preserveScrollTop;
       window.requestAnimationFrame(() => {
-        if (!destroyed && !suspended && shelfScrollEl && shelfScrollEl.isConnected) {
-          shelfScrollEl.scrollTop = preserveScrollTop;
-        }
+        if (!destroyed && !suspended && shelfScrollEl && shelfScrollEl.isConnected) shelfScrollEl.scrollTop = preserveScrollTop;
       });
     } else if (preserveScrollTop === 0) {
       savedShelfScrollTop = 0;
@@ -2184,19 +2220,13 @@ export async function openLibraryModal({
       savedShelfScrollTop = targetTop;
       shelfScrollEl.scrollTop = targetTop;
       window.requestAnimationFrame(() => {
-        if (!destroyed && !suspended && shelfScrollEl && shelfScrollEl.isConnected) {
-          shelfScrollEl.scrollTop = targetTop;
-        }
+        if (!destroyed && !suspended && shelfScrollEl && shelfScrollEl.isConnected) shelfScrollEl.scrollTop = targetTop;
       });
     }
 
     attachLazyCovers(shelfScrollEl, { resetObserver: true });
     attachInfiniteSentinel();
   }
-
-  // ==========================================================================
-  // CARREGAMENTO DE DADOS EM PARALELO E LEITOR INTEGRADO
-  // ==========================================================================
 
   async function loadBooks({ append = false, resetScroll = false, initialLimit = 0 } = {}) {
     if (destroyed) return;
@@ -2216,13 +2246,9 @@ export async function openLibraryModal({
       ? shelfScrollEl.scrollTop
       : (resetScroll ? 0 : savedShelfScrollTop);
     const prevCount = append ? state.books.length : 0;
-    if (!append) {
-      state.offset = 0;
-    }
+    if (!append) state.offset = 0;
 
-    const reqLimit = append
-      ? PAGE_SIZE
-      : Math.max(PAGE_SIZE, Number(initialLimit) || PAGE_SIZE);
+    const reqLimit = append ? PAGE_SIZE : Math.max(PAGE_SIZE, Number(initialLimit) || PAGE_SIZE);
 
     try {
       const res = await queryLibraryBooks({
@@ -2258,11 +2284,9 @@ export async function openLibraryModal({
       if (!destroyed && seq === state.querySeq) {
         state.loadingBooks = false;
         if (append && prevCount > 0 && appendBooksToShelfDom(prevCount)) {
-          // Anexado suavemente sem recriar o DOM
+          // Anexado suavemente
         } else {
-          const targetScroll = resetScroll
-            ? 0
-            : (state.pendingRestoreScroll > 0 ? null : prevScroll);
+          const targetScroll = resetScroll ? 0 : (state.pendingRestoreScroll > 0 ? null : prevScroll);
           renderShelfContent({ preserveScrollTop: targetScroll });
         }
       }
@@ -2312,19 +2336,12 @@ export async function openLibraryModal({
       book: state.activeReaderBook,
       onClose: () => {
         closeActiveReader({ persistClosed: true });
-        if (shelfScrollEl && savedShelfScrollTop > 0) {
-          shelfScrollEl.scrollTop = savedShelfScrollTop;
-        }
-        if (!getCachedLibrarySummary()) {
-          refreshAll({ keepScroll: true, forceSummary: false });
-        } else {
-          syncTopChrome();
-        }
+        if (shelfScrollEl && savedShelfScrollTop > 0) shelfScrollEl.scrollTop = savedShelfScrollTop;
+        if (!getCachedLibrarySummary()) refreshAll({ keepScroll: true, forceSummary: false });
+        else syncTopChrome();
       },
       onNavigateBible: (parsed) => {
-        if (typeof currentOnNavigateBible === 'function') {
-          currentOnNavigateBible(parsed);
-        }
+        if (typeof currentOnNavigateBible === 'function') currentOnNavigateBible(parsed);
       },
       onProgressSaved: (info) => {
         if (!info || !info.id) return;
@@ -2370,10 +2387,6 @@ export async function openLibraryModal({
     });
   }
 
-  // ==========================================================================
-  // EVENTOS PRINCIPAIS DA ESTANTE
-  // ==========================================================================
-
   navTriggerEl?.addEventListener('click', toggleNavDropdown);
   filterMenuBtn?.addEventListener('click', toggleFilterPopover);
   searchToggleBtn?.addEventListener('click', toggleSearchBar);
@@ -2387,9 +2400,7 @@ export async function openLibraryModal({
     savedShelfScrollTop = 0;
     persistState({ scrollTop: 0, loadedCount: PAGE_SIZE });
     syncTopChrome();
-    if (hadQuery) {
-      loadBooks({ append: false, resetScroll: true });
-    }
+    if (hadQuery) loadBooks({ append: false, resetScroll: true });
   });
 
   searchInpEl?.addEventListener('input', () => {
@@ -2421,7 +2432,6 @@ export async function openLibraryModal({
         if (destroyed) return;
         b.isPinned = nextPin;
         emitToast(nextPin ? 'Fixado no topo da estante.' : 'Desafixado do topo.');
-
         if (state.sortBy === 'shelf' || state.sortBy === 'added' || state.tab === 'pinned') {
           await refreshAll({ keepScroll: true, forceSummary: true });
         } else {
@@ -2452,7 +2462,6 @@ export async function openLibraryModal({
         if (destroyed) return;
         b.isFavorite = nextFav;
         emitToast(nextFav ? 'Adicionado aos favoritos ★' : 'Removido dos favoritos.');
-
         if (state.tab === 'favorites' && !nextFav) {
           await refreshAll({ keepScroll: true, forceSummary: true });
         } else {
@@ -2475,7 +2484,7 @@ export async function openLibraryModal({
       ev.stopPropagation();
       const idx = Number(editBtn.getAttribute('data-edit-book-idx'));
       const b = state.books[idx];
-      if (b) openEditBookModal(b);
+      if (b) openBookQuickMenu(b, editBtn);
       return;
     }
 
@@ -2496,7 +2505,6 @@ export async function openLibraryModal({
     initialLimit: state.pendingRestoreCount
   });
 
-  // Se havia um livro aberto na Biblioteca antes de fechar o app, restaura o leitor aberto
   if (!destroyed && state.pendingOpenBook && state.pendingOpenBook.path) {
     const targetBook = state.books.find((b) => b.path === state.pendingOpenBook.path) || state.pendingOpenBook;
     state.pendingOpenBook = null;
