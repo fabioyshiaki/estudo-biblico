@@ -1,12 +1,10 @@
 /**
- * Gerenciador Global de Abas em Segundo Plano + Pilha da Tecla Voltar do Android (v1.0).
- * - Posiciona o botão de Abas na barra superior entre a 2ª caixa e o botão da IA (#btn-ai-quick-top),
- *   ajustando proporcionalmente a largura das caixas para nunca estragar o layout.
- * - Exibe contador numérico dentro do ícone somente quando houver >= 2 abas abertas (com 1 fica sem número).
- * - Mantém abas únicas (sem duplicar recursos) para aplicações principais, popups e telas internas
- *   (Organizador IA, Texto Original, Notas, Estudo, Configurações, etc.).
- * - Ao tocar no ícone, exibe miniaturas visuais das janelas com nome no topo e botão × para fechar.
- * - Integra-se à tecla Voltar nativa do Android (Capacitor App) para retornar à aplicação ou popup anterior.
+ * Gerenciador Global de Abas em Segundo Plano + Pilha da Tecla Voltar do Android (v1.1).
+ * - Corrige o bug de ocultação de cartões quando uma miniatura tinha HTML longo:
+ *   cada miniatura é injetada isoladamente no seu próprio contêiner `.app-tab-thumb-scale`.
+ * - Posiciona o botão de Abas na barra superior entre a 2ª caixa e o botão da IA (#btn-ai-quick-top).
+ * - Exibe contador numérico dentro do ícone somente quando houver >= 2 abas abertas.
+ * - Integra-se à tecla Voltar nativa do Android (Capacitor App).
  */
 
 import { renderUiIcon } from './ui-icons.js';
@@ -56,7 +54,6 @@ export function ensureAppTabsStyles() {
   const st = document.createElement('style');
   st.id = 'app-tabs-manager-styles';
   st.textContent = `
-    /* Ajuste responsivo da barra superior para acomodar o botão de Abas sem quebrar o layout */
     #topbar {
       gap: 4px !important;
     }
@@ -140,7 +137,6 @@ export function ensureAppTabsStyles() {
       display: none;
     }
 
-    /* Sobreposição de miniaturas das abas abertas */
     .app-tabs-overlay {
       position: fixed;
       inset: 0;
@@ -330,18 +326,28 @@ export function ensureAppTabsStyles() {
   document.head.appendChild(st);
 }
 
+/**
+ * Clona o elemento para miniatura limitando nós na árvore DOM (sem cortar tags HTML pela metade).
+ */
 function captureElementPreviewHtml(el) {
   if (!el || typeof el.cloneNode !== 'function') return '';
   try {
     const clone = el.cloneNode(true);
-    // Remove elementos pesados ou interativos desnecessários na miniatura
-    clone.querySelectorAll('script, style, canvas, iframe, video, audio').forEach((n) => n.remove());
+    clone.querySelectorAll('script, style, canvas, iframe, video, audio, svg').forEach((n) => n.remove());
     clone.querySelectorAll('[id]').forEach((n) => n.removeAttribute('id'));
-    const html = clone.innerHTML || '';
-    if (html.length > 65000) {
-      return html.slice(0, 65000);
+
+    // Limita listas muito longas (ex.: capítulos extensos) mantendo HTML 100% balanceado
+    const verseList = clone.querySelector('.verse-list');
+    if (verseList && verseList.children.length > 18) {
+      while (verseList.children.length > 18) {
+        verseList.lastElementChild.remove();
+      }
     }
-    return html;
+    while (clone.children.length > 24) {
+      clone.lastElementChild.remove();
+    }
+
+    return clone.innerHTML || '';
   } catch (err) {
     return '';
   }
@@ -431,7 +437,6 @@ function pushNavHistoryId(id) {
   if (!id) return;
   const last = navHistory[navHistory.length - 1];
   if (last === id) return;
-  // Mantém a ordem cronológica sem repetições consecutivas
   navHistory.push(id);
   while (navHistory.length > MAX_NAV_HISTORY) {
     navHistory.shift();
@@ -444,7 +449,6 @@ function removeFromNavHistory(id) {
       navHistory.splice(i, 1);
     }
   }
-  // Remove duplicatas consecutivas surgidas após exclusão
   for (let i = navHistory.length - 1; i > 0; i--) {
     if (navHistory[i] === navHistory[i - 1]) {
       navHistory.splice(i, 1);
@@ -469,12 +473,9 @@ export function getActiveTabId() {
   return activeTabId;
 }
 
-/**
- * Registra uma aba (sem duplicar caso o `id` já exista) e opcionalmente marca como ativa.
- */
 export function registerOrActivateTab({
   id,
-  kind = 'workspace', // 'workspace' | 'popup' | 'panel' | 'tool'
+  kind = 'workspace',
   title = '',
   subtitle = '',
   icon = 'bible',
@@ -646,41 +647,62 @@ function renderTabsOverviewContent() {
         </div>
       </div>
 
-      <div class="app-tabs-grid" id="app-tabs-grid">
-        ${list.map((tab) => {
-          const isAct = tab.id === activeTabId;
-          const liveEl = typeof tab.getPreviewEl === 'function' ? tab.getPreviewEl() : null;
-          const liveHtml = (isAct && liveEl && liveEl.isConnected && !liveEl.classList.contains('hidden'))
-            ? captureElementPreviewHtml(liveEl)
-            : '';
-          const previewHtml = liveHtml || tab.cachedPreviewHtml || '';
-          const subText = (typeof tab.getSubtitle === 'function' ? tab.getSubtitle() : tab.subtitle) || '';
-
-          return `
-            <div class="app-tab-card${isAct ? ' is-active' : ''}" data-open-tab-id="${escapeHtml(tab.id)}">
-              <div class="app-tab-card-head">
-                <span class="app-tab-card-ic">${renderUiIcon(tab.icon || 'bible', { size: 14 })}</span>
-                <span class="app-tab-card-title">${escapeHtml(tab.title)}</span>
-                ${(tab.closable && list.length > 1) ? `
-                  <button type="button" class="app-tab-card-close" data-close-tab-id="${escapeHtml(tab.id)}" aria-label="Fechar ${escapeHtml(tab.title)}" title="Fechar aba">&times;</button>
-                ` : ''}
-              </div>
-              <div class="app-tab-thumb-stage">
-                ${previewHtml ? `
-                  <div class="app-tab-thumb-scale">${previewHtml}</div>
-                ` : `
-                  <div class="app-tab-thumb-fallback">
-                    <span class="app-tab-thumb-kind">${escapeHtml(getKindBadgeLabel(tab.kind))}</span>
-                    <div class="app-tab-thumb-sub">${escapeHtml(subText || tab.title)}</div>
-                  </div>
-                `}
-              </div>
-            </div>
-          `;
-        }).join('')}
-      </div>
+      <div class="app-tabs-grid" id="app-tabs-grid"></div>
     </div>
   `;
+
+  const gridEl = overviewEl.querySelector('#app-tabs-grid');
+  if (gridEl) {
+    const frag = document.createDocumentFragment();
+
+    for (const tab of list) {
+      const isAct = tab.id === activeTabId;
+      const liveEl = typeof tab.getPreviewEl === 'function' ? tab.getPreviewEl() : null;
+      const liveHtml = (isAct && liveEl && liveEl.isConnected && !liveEl.classList.contains('hidden'))
+        ? captureElementPreviewHtml(liveEl)
+        : '';
+      const previewHtml = liveHtml || tab.cachedPreviewHtml || '';
+      const subText = (typeof tab.getSubtitle === 'function' ? tab.getSubtitle() : tab.subtitle) || '';
+
+      const card = document.createElement('div');
+      card.className = `app-tab-card${isAct ? ' is-active' : ''}`;
+      card.setAttribute('data-open-tab-id', tab.id);
+
+      const head = document.createElement('div');
+      head.className = 'app-tab-card-head';
+      head.innerHTML = `
+        <span class="app-tab-card-ic">${renderUiIcon(tab.icon || 'bible', { size: 14 })}</span>
+        <span class="app-tab-card-title">${escapeHtml(tab.title)}</span>
+        ${(tab.closable && list.length > 1) ? `
+          <button type="button" class="app-tab-card-close" data-close-tab-id="${escapeHtml(tab.id)}" aria-label="Fechar ${escapeHtml(tab.title)}" title="Fechar aba">&times;</button>
+        ` : ''}
+      `;
+
+      const stage = document.createElement('div');
+      stage.className = 'app-tab-thumb-stage';
+
+      // Injeção isolada por cartão: nunca corrompe os cartões irmãos
+      if (previewHtml) {
+        const scaleBox = document.createElement('div');
+        scaleBox.className = 'app-tab-thumb-scale';
+        scaleBox.innerHTML = previewHtml;
+        stage.appendChild(scaleBox);
+      } else {
+        stage.innerHTML = `
+          <div class="app-tab-thumb-fallback">
+            <span class="app-tab-thumb-kind">${escapeHtml(getKindBadgeLabel(tab.kind))}</span>
+            <div class="app-tab-thumb-sub">${escapeHtml(subText || tab.title)}</div>
+          </div>
+        `;
+      }
+
+      card.appendChild(head);
+      card.appendChild(stage);
+      frag.appendChild(card);
+    }
+
+    gridEl.appendChild(frag);
+  }
 
   overviewEl.querySelector('#app-tabs-dismiss')?.addEventListener('click', closeTabsOverview);
 
@@ -693,7 +715,7 @@ function renderTabsOverviewContent() {
     else renderTabsOverviewContent();
   });
 
-  overviewEl.querySelector('#app-tabs-grid')?.addEventListener('click', (ev) => {
+  gridEl?.addEventListener('click', (ev) => {
     const closeBtn = ev.target.closest('[data-close-tab-id]');
     if (closeBtn) {
       ev.stopPropagation();
@@ -730,19 +752,12 @@ export function openTabsOverview() {
   renderTabsOverviewContent();
 }
 
-/**
- * Executa a ação da tecla Voltar do Android:
- * 1. Fecha o painel de miniaturas de abas, se aberto.
- * 2. Se o item atual no topo for um popup ou painel interno, minimiza/fecha ou retorna ao anterior na pilha.
- * 3. Volta para a aplicação ou popup exatamente anterior na pilha `navHistory`.
- */
 export function handleAndroidBackNavigation() {
   if (overviewEl) {
     closeTabsOverview();
     return true;
   }
 
-  // Encontra o item anterior válido na pilha de navegação
   while (navHistory.length > 0 && navHistory[navHistory.length - 1] === activeTabId) {
     navHistory.pop();
   }
@@ -759,7 +774,6 @@ export function handleAndroidBackNavigation() {
   const currentTab = tabsMap.get(activeTabId);
 
   if (prevId) {
-    // Se estávamos num popup ou painel interno temporário, oculta/fecha antes de restaurar o anterior
     if (currentTab && (currentTab.kind === 'popup' || currentTab.kind === 'panel')) {
       captureCurrentActiveTabSnapshot();
       if (typeof currentTab.onClose === 'function') {
@@ -793,7 +807,6 @@ export function initAppTabsManager({ onExitApp = null } = {}) {
   if (initialized) return;
   initialized = true;
 
-  // Escuta a tecla Voltar nativa do Android via Capacitor App Plugin
   try {
     const capApp = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App;
     if (capApp && typeof capApp.addListener === 'function') {
@@ -805,7 +818,7 @@ export function initAppTabsManager({ onExitApp = null } = {}) {
       });
     }
   } catch (err) {
-    // Fallback web / sem plugin App
+    // Fallback web
   }
 
   window.addEventListener('keydown', (ev) => {
