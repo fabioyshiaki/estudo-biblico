@@ -79,6 +79,22 @@ jobs:
             node scripts/build-bible-xrefs.mjs
           fi
 
+      - name: 2.9.1. Gerar base complementar deuterocanônica em português (73 livros + Dn/Et)
+        timeout-minutes: 2
+        continue-on-error: true
+        run: |
+          if [ -f "scripts/build-deuterocanon-pt.mjs" ]; then
+            node scripts/build-deuterocanon-pt.mjs
+          fi
+
+      - name: 2.9.2. Gerar bancos de epígrafes bíblicas em português/traduzidas
+        timeout-minutes: 3
+        continue-on-error: true
+        run: |
+          if [ -f "scripts/build-epigraphs-pt.mjs" ]; then
+            node scripts/build-epigraphs-pt.mjs
+          fi
+
       - name: 2.9.5. Gerar manifesto de versão e changelog (www/build-info.js)
         run: |
           node << 'EOF'
@@ -235,7 +251,7 @@ jobs:
             console.log("Versão aplicada: versionCode=" + code + " | versionName=" + name);
           '
 
-      - name: 7.6.5. Baixar sherpa-onnx v1.13.8 (.aar com suporte a espeak-ng para Kokoro PT-BR)
+      - name: 7.6.5. Baixar sherpa-onnx v1.13.8 (.aar com suporte a espeak-ng para Piper/Kokoro PT-BR)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -306,7 +322,7 @@ jobs:
           });
           EOF
 
-      - name: 7.7. Injetar bibliotecas nativas (PdfBox + ML Kit OCR + Sherpa-ONNX Kokoro + ABI arm64-v8a)
+      - name: 7.7. Injetar bibliotecas nativas (PdfBox + ML Kit OCR + Sherpa-ONNX Piper/Kokoro + ABI arm64-v8a)
         run: |
           node << 'EOF'
           const fs = require("fs");
@@ -342,7 +358,7 @@ jobs:
             }
             const insertAt = pos + marker.length;
             const block =
-              "\n    // Bibliotecas nativas: PdfBox + ML Kit OCR offline + Sherpa-ONNX v1.13.8 (Kokoro-82M TTS)\n    " +
+              "\n    // Bibliotecas nativas: PdfBox + ML Kit OCR offline + Sherpa-ONNX v1.13.8 (Piper + Kokoro TTS)\n    " +
               missing.join("\n    ") +
               "\n";
             content = content.slice(0, insertAt) + block + content.slice(insertAt);
