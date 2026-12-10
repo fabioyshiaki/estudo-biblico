@@ -10,6 +10,7 @@ import {
   isUgntMorphCode,
   expandMorphologyLookupCandidates
 } from './morph-mapper.js';
+import { isWikipediaModule } from './wikipedia-service.js';
 import { appLogger } from '../core/logger.js';
 
 const TERM_PRESENCE_CACHE_LIMIT = 40;
@@ -46,7 +47,7 @@ const BOOK_ALIAS_MAP = {
   os: 28, hos: 28, oseias: 28,
   jl: 29, joe: 29, joel: 29,
   am: 30, amo: 30, amos: 30,
-  ob: 31, oba: 31, obad: 31, obadias: 31,
+  ob: 31, oba: 31, obad: 31, obadias: 31, ab: 31, abdias: 31,
   jn: 32, jon: 32, jonas: 32, jonah: 32,
   mq: 33, mic: 33, miqueias: 33,
   na: 34, nah: 34, naum: 34,
@@ -81,7 +82,14 @@ const BOOK_ALIAS_MAP = {
   '2jo': 63, '2jn': 63, '2joh': 63, '2joao': 63,
   '3jo': 64, '3jn': 64, '3joh': 64, '3joao': 64,
   jd: 65, jud: 65, jude: 65, judas: 65,
-  ap: 66, rev: 66, apoc: 66, apocalipse: 66
+  ap: 66, rev: 66, apoc: 66, apocalipse: 66,
+  tb: 67, tob: 67, tobias: 67,
+  jt: 68, jdt: 68, judite: 68,
+  sb: 69, sab: 69, sabedoria: 69,
+  eclo: 70, sir: 70, eclesiastico: 70, siracida: 70,
+  br: 71, bar: 71, baruc: 71, baruque: 71,
+  '1mc': 72, '1mac': 72, '1macabeus': 72,
+  '2mc': 73, '2mac': 73, '2macabeus': 73
 };
 
 function normalizeAscii(str) {
@@ -89,6 +97,10 @@ function normalizeAscii(str) {
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase();
+}
+
+function isLocalSqliteDictionary(mod) {
+  return Boolean(mod && mod.path && !isWikipediaModule(mod) && !mod.isVirtualDictionary);
 }
 
 function preserveOrNormalizeTerm(rawTerm) {
@@ -122,7 +134,7 @@ export function clearDictionaryLookupCache() {
 }
 
 function selectTargetDictionaries(dictionaries, opts) {
-  const list = Array.isArray(dictionaries) ? dictionaries : [];
+  const list = (Array.isArray(dictionaries) ? dictionaries : []).filter(isLocalSqliteDictionary);
   if (!opts.favoritesOnly) return list;
   return list.filter((m) => Boolean(m && m.isFavorite));
 }
@@ -423,7 +435,7 @@ export function parseBibleReference(rawRef) {
     const book = Number(numMatch[1]);
     const chapter = Number(numMatch[2]);
     const verse = Number(numMatch[3]) || 1;
-    if (book >= 1 && book <= 66 && chapter >= 1) {
+    if (book >= 1 && book <= 73 && chapter >= 1) {
       return { book, chapter, verse };
     }
   }
@@ -620,8 +632,11 @@ export async function lookupExactAcrossDictionaries(dictionaries, rawTerm, optio
     if (!candidates.length) return null;
   }
 
-  const targets = selectTargetDictionaries(dictionaries, opts);
-  const pool = targets.length ? targets : (Array.isArray(dictionaries) ? dictionaries : []);
+  const localAll = (Array.isArray(dictionaries) ? dictionaries : []).filter(isLocalSqliteDictionary);
+  const targets = selectTargetDictionaries(localAll, opts);
+  const pool = targets.length ? targets : localAll;
+  if (!pool.length) return null;
+
   const ranked = rankDictionariesForQuery(pool, rawClean, options);
   const signal = options.signal || null;
   const termsToTry = morphTerms.length ? morphTerms : [rawTerm];
@@ -769,3 +784,5 @@ export async function searchAcrossDictionaries(dictionaries, rawQuery, options =
 
   return collected.slice(0, maxTotal);
 }
+
+// FIM dictionary-lookup.js
