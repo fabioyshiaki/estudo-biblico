@@ -24,6 +24,14 @@ import {
   ensureSavedTranslationsIndexLoaded,
   hasSavedTranslationForModule
 } from '../ai/gemini-screen-translator.js';
+import {
+  getDeuterocanonSourceOptions,
+  getDeuterocanonDiagnosticSummary
+} from '../formats/deuterocanon-service.js';
+import {
+  getEpigraphSourceOptions,
+  openEpigraphsBrowserModal
+} from '../formats/epigraphs-service.js';
 import { renderUiIcon } from './ui-icons.js';
 
 const RECENT_STORAGE_KEY = 'estudo_biblico_recent_mods_v1';
@@ -62,6 +70,98 @@ const overflowAreaProviders = new Map();
 let recentMap = loadRecents();
 let activePopoverCleanup = null;
 let dropdownOpenSeq = 0;
+
+function ensureGlobalTypographyStyles() {
+  if (typeof document === 'undefined') return;
+  if (document.getElementById('ms-global-title-epigraph-styles')) return;
+
+  const st = document.createElement('style');
+  st.id = 'ms-global-title-epigraph-styles';
+  st.textContent = `
+    #reader-content .chapter-title,
+    #commentary-content .chapter-title,
+    #commentary-content .cmt-entry-title,
+    #commentary-content h1,
+    #dict-content .dict-entry-title,
+    #dict-content .dict-word-title,
+    #dict-content .entry-title,
+    #dict-content h1,
+    #lib-reader-view .lib-epub-content h1 {
+      font-size: var(--reader-title-size, 26px) !important;
+      line-height: 1.26;
+    }
+    #reader-content .section-heading,
+    #reader-content .v-epigraph,
+    #commentary-content .section-heading,
+    #commentary-content h2,
+    #dict-content .section-heading,
+    #dict-content h2,
+    #lib-reader-view .lib-epub-content h2 {
+      font-size: var(--reader-epigraph-size, 18px) !important;
+      line-height: 1.38;
+    }
+    .ms-ov-select {
+      background-color: var(--bg-surface, #ffffff);
+      color: var(--text-main, #1f242b);
+    }
+    .ms-ov-select option {
+      background-color: var(--bg-surface, #ffffff);
+      color: var(--text-main, #1f242b);
+    }
+    .ms-ov-diag-box {
+      padding: 8px 10px;
+      border-radius: 9px;
+      border: 1px solid var(--border, rgba(0, 0, 0, 0.14));
+      background: var(--bg-app, rgba(0, 0, 0, 0.03));
+      color: var(--text-muted, #5a616a);
+      font-size: 11.8px;
+      line-height: 1.45;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .ms-ov-action-full {
+      width: 100%;
+      min-height: 36px;
+      padding: 7px 12px;
+      border-radius: 9px;
+      border: 1px solid var(--accent, #274c77);
+      background: var(--accent-soft, rgba(39, 76, 119, 0.1));
+      color: var(--accent, #274c77);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+    }
+    .ms-ov-action-full:active {
+      transform: scale(0.985);
+    }
+  `;
+  document.head.appendChild(st);
+}
+
+export function applyGlobalTypographyPrefs(prefsInput = null) {
+  if (typeof document === 'undefined') return;
+  ensureGlobalTypographyStyles();
+  const p = prefsInput || store.getPrefs();
+  const titleSize = Number(p && p.titleFontSize) || 26;
+  const epigraphSize = Number(p && p.epigraphFontSize) || 18;
+  document.documentElement.style.setProperty('--reader-title-size', `${titleSize}px`);
+  document.documentElement.style.setProperty('--reader-epigraph-size', `${epigraphSize}px`);
+}
+
+if (typeof document !== 'undefined') {
+  applyGlobalTypographyPrefs(store.getPrefs());
+  if (eventBus && typeof eventBus.on === 'function') {
+    eventBus.on(EVENTS.PREFS_CHANGED, (nextPrefs) => {
+      applyGlobalTypographyPrefs(nextPrefs);
+    });
+  }
+}
 
 export function registerOverflowAreaProvider(workspaceId, providerFn) {
   const key = String(workspaceId || '').trim().toLowerCase();
@@ -1100,15 +1200,18 @@ export async function openModuleDropdown({
 
 /**
  * Painel inferior (bottom sheet) dos três pontos da barra superior:
- * - Secção "Texto" aparece em todas as áreas do aplicativo (com todas as fontes de READER_FONTS).
+ * - Secção "Texto" aparece em todas as áreas do aplicativo (incluindo Tamanho do texto,
+ *   Tamanho do título, Tamanho da epígrafe e todas as fontes de READER_FONTS).
  * - Secções próprias de cada área:
- *   • Bíblia: Informações + Configurações
+ *   • Bíblia: Informações + Configurações (inclui Deuterocanônicos com diagnóstico de Dn/Et
+ *     e banco/lista de Epígrafes no final)
  *   • Biblioteca: Organizador IA, Backup no celular, Adicionar livro + Capas em lote (página atual)
  *   • Exegese: herda as opções da aplicação mãe (`subArea`) + secções próprias da Exegese
  *   • Mapas / Fotos / outros: delega ao fornecedor dinâmico registado em `registerOverflowAreaProvider`
  */
 export function openOverflowDropdown({ activeWorkspace = '', subArea = '' } = {}) {
   closeShellPopover();
+  ensureGlobalTypographyStyles();
 
   const currentWs = String(activeWorkspace || store.getActiveMode() || 'bible').trim().toLowerCase();
   const currentSubArea = String(subArea || '').trim().toLowerCase();
@@ -1142,6 +1245,12 @@ export function openOverflowDropdown({ activeWorkspace = '', subArea = '' } = {}
   let libraryCoversExpanded = true;
   let ctxBadgesOpen = false;
   let origBadgesOpen = false;
+  let dcDiagOpen = false;
+  let dcDiagLoading = false;
+  let dcDiagLines = null;
+  let dcOptions = [{ id: 'auto', label: 'Automático (carregando fontes...)' }];
+  let epigraphOptions = [{ id: 'auto', label: 'Automático (carregando bancos...)' }];
+  let bibleExtrasRequested = false;
   let closed = false;
 
   const close = () => {
@@ -1162,6 +1271,29 @@ export function openOverflowDropdown({ activeWorkspace = '', subArea = '' } = {}
   window.addEventListener('keydown', onKey);
   activePopoverCleanup = close;
 
+  function loadBibleExtrasOnce() {
+    if (bibleExtrasRequested) return;
+    bibleExtrasRequested = true;
+
+    Promise.all([
+      getDeuterocanonSourceOptions().catch(() => ({ options: [{ id: 'auto', label: 'Automático' }] })),
+      getEpigraphSourceOptions().catch(() => ({ options: [{ id: 'auto', label: 'Automático' }] }))
+    ]).then(([dcRes, epgRes]) => {
+      if (closed) return;
+      if (dcRes && Array.isArray(dcRes.options) && dcRes.options.length) {
+        dcOptions = dcRes.options;
+      } else {
+        dcOptions = [{ id: 'auto', label: 'Automático' }];
+      }
+      if (epgRes && Array.isArray(epgRes.options) && epgRes.options.length) {
+        epigraphOptions = epgRes.options;
+      } else {
+        epigraphOptions = [{ id: 'auto', label: 'Automático' }];
+      }
+      render({ preserveScroll: true });
+    });
+  }
+
   function buildTextSectionHtml(prefs) {
     const curFont = prefs.fontFamily || 'serif';
     const curTheme = prefs.theme || 'paper';
@@ -1170,6 +1302,8 @@ export function openOverflowDropdown({ activeWorkspace = '', subArea = '' } = {}
     const curMargin = prefs.readerMargin || 'medium';
     const curSpacing = prefs.lineSpacing || 'normal';
     const curGap = Number.isFinite(Number(prefs.verseGap)) ? Number(prefs.verseGap) : 6;
+    const curTitleSize = Number.isFinite(Number(prefs.titleFontSize)) ? Number(prefs.titleFontSize) : 26;
+    const curEpigraphSize = Number.isFinite(Number(prefs.epigraphFontSize)) ? Number(prefs.epigraphFontSize) : 18;
 
     return `
       <!-- 1. TEXTO (disponível em todas as áreas) -->
@@ -1185,6 +1319,22 @@ export function openOverflowDropdown({ activeWorkspace = '', subArea = '' } = {}
               <div class="ms-ov-seg">
                 <button type="button" class="ms-ov-pill" id="ov-font-dec">A-</button>
                 <button type="button" class="ms-ov-pill" id="ov-font-inc">A+</button>
+              </div>
+            </div>
+
+            <div class="ms-ov-row">
+              <span class="ms-ov-label">Tamanho do título<span class="ms-ov-label-muted">${curTitleSize} px</span></span>
+              <div class="ms-ov-seg">
+                <button type="button" class="ms-ov-pill" id="ov-title-font-dec">A-</button>
+                <button type="button" class="ms-ov-pill" id="ov-title-font-inc">A+</button>
+              </div>
+            </div>
+
+            <div class="ms-ov-row">
+              <span class="ms-ov-label">Tamanho da epígrafe<span class="ms-ov-label-muted">${curEpigraphSize} px</span></span>
+              <div class="ms-ov-seg">
+                <button type="button" class="ms-ov-pill" id="ov-epigraph-font-dec">A-</button>
+                <button type="button" class="ms-ov-pill" id="ov-epigraph-font-inc">A+</button>
               </div>
             </div>
 
@@ -1215,7 +1365,7 @@ export function openOverflowDropdown({ activeWorkspace = '', subArea = '' } = {}
             </div>
 
             <div class="ms-ov-row">
-              <span class="ms-ov-label">Título</span>
+              <span class="ms-ov-label">Alinhamento do título</span>
               <div class="ms-ov-seg">
                 <button type="button" class="ms-ov-pill${curTitleAlign === 'center' ? ' is-active' : ''}" data-ov-title-align="center">Centralizado</button>
                 <button type="button" class="ms-ov-pill${curTitleAlign === 'left' ? ' is-active' : ''}" data-ov-title-align="left">Esquerda</button>
@@ -1261,6 +1411,10 @@ export function openOverflowDropdown({ activeWorkspace = '', subArea = '' } = {}
     const bibleDisplay = store.getAreaModuleDisplay('bible');
     const ctxFilters = prefs.verseBadgeFilters || {};
     const origFilters = prefs.originalBadgeFilters || {};
+    const showDc = prefs.showDeuterocanon !== false;
+    const curDcSrc = prefs.deuterocanonSource || 'auto';
+    const fillEpigraphs = prefs.fillMissingEpigraphs !== false;
+    const curEpgSrc = prefs.epigraphSource || 'auto';
 
     const boolToggleRow = (key, label, defaultTrue = false) => {
       const active = defaultTrue ? prefs[key] !== false : Boolean(prefs[key]);
@@ -1276,6 +1430,14 @@ export function openOverflowDropdown({ activeWorkspace = '', subArea = '' } = {}
 
     const ctxActiveCount = CONTEXT_BADGE_OPTIONS.filter((o) => ctxFilters[o.key] !== false).length;
     const origActiveCount = ORIGINAL_BADGE_OPTIONS.filter((o) => origFilters[o.key] !== false).length;
+
+    const dcSrcList = dcOptions.some((o) => o.id === curDcSrc)
+      ? dcOptions
+      : [{ id: curDcSrc, label: curDcSrc }, ...dcOptions];
+
+    const epgSrcList = epigraphOptions.some((o) => o.id === curEpgSrc)
+      ? epigraphOptions
+      : [{ id: curEpgSrc, label: curEpgSrc }, ...epigraphOptions];
 
     return `
       <!-- INFORMAÇÕES (Bíblia e Exegese/Bíblia) -->
@@ -1369,6 +1531,63 @@ export function openOverflowDropdown({ activeWorkspace = '', subArea = '' } = {}
                 <button type="button" class="ms-ov-pill${bibleDisplay === 'title' ? ' is-active' : ''}" data-ov-area-display="title">Descrição</button>
               </div>
             </div>
+
+            <div class="ms-ov-row">
+              <span class="ms-ov-label">Deuterocanônicos (Católica)</span>
+              <button type="button" class="ms-ov-pill ms-ov-pill--soft${showDc ? ' is-active' : ''}" id="ov-toggle-deuterocanon">
+                ${showDc ? 'Mostrar' : 'Ocultar'}
+              </button>
+            </div>
+
+            ${showDc ? `
+              <div class="ms-ov-row">
+                <label class="ms-ov-label" for="ov-dc-source-select">Fonte deuterocanônica</label>
+                <select class="ms-ov-select" id="ov-dc-source-select">
+                  ${dcSrcList.map((opt) => `
+                    <option value="${escapeHtml(opt.id)}" ${curDcSrc === opt.id ? 'selected' : ''}>${escapeHtml(opt.label)}</option>
+                  `).join('')}
+                </select>
+              </div>
+
+              <div class="ms-ov-row ms-ov-row--col">
+                <button type="button" class="ms-ov-expand-btn" id="ov-toggle-dc-diag" style="width:100%;justify-content:space-between;">
+                  <span>Verificar livros, Daniel e Ester instalados</span>
+                  <span class="ms-ov-label-muted">${dcDiagOpen ? '▾' : '▸'}</span>
+                </button>
+                ${dcDiagOpen ? `
+                  <div class="ms-ov-diag-box">
+                    ${dcDiagLoading
+                      ? '<span>Verificando Bíblias instaladas no dispositivo...</span>'
+                      : (Array.isArray(dcDiagLines) && dcDiagLines.length
+                          ? dcDiagLines.map((line) => `<span>• ${escapeHtml(line)}</span>`).join('')
+                          : '<span>Nenhuma informação encontrada.</span>')}
+                  </div>
+                ` : ''}
+              </div>
+            ` : ''}
+
+            <!-- EPÍGRAFES (no final das configurações da Bíblia) -->
+            <div class="ms-ov-row">
+              <span class="ms-ov-label">Incluir epígrafes quando ausentes</span>
+              <button type="button" class="ms-ov-pill ms-ov-pill--soft${fillEpigraphs ? ' is-active' : ''}" id="ov-toggle-fill-epigraphs">
+                ${fillEpigraphs ? 'Ativado' : 'Desativado'}
+              </button>
+            </div>
+
+            <div class="ms-ov-row">
+              <label class="ms-ov-label" for="ov-epigraph-source-select">Banco de epígrafes</label>
+              <select class="ms-ov-select" id="ov-epigraph-source-select">
+                ${epgSrcList.map((opt) => `
+                  <option value="${escapeHtml(opt.id)}" ${curEpgSrc === opt.id ? 'selected' : ''}>${escapeHtml(opt.label)}</option>
+                `).join('')}
+              </select>
+            </div>
+
+            <div class="ms-ov-row">
+              <button type="button" class="ms-ov-action-full" id="ov-open-epigraphs-list">
+                <span>Abrir lista de epígrafes</span>
+              </button>
+            </div>
           </div>
         ` : ''}
       </section>
@@ -1423,6 +1642,7 @@ export function openOverflowDropdown({ activeWorkspace = '', subArea = '' } = {}
 
   function buildStaticSectionsForWorkspace(ws, prefs) {
     if (ws === 'bible') {
+      loadBibleExtrasOnce();
       return buildBibleSectionsHtml(prefs);
     }
     if (ws === 'library') {
@@ -1443,6 +1663,32 @@ export function openOverflowDropdown({ activeWorkspace = '', subArea = '' } = {}
     });
     bodyEl.querySelector('#ov-font-inc')?.addEventListener('click', () => {
       store.updatePrefs({ fontSize: Math.min(34, store.getPrefs().fontSize + 1) });
+      render({ preserveScroll: true });
+    });
+
+    bodyEl.querySelector('#ov-title-font-dec')?.addEventListener('click', () => {
+      const cur = Number(store.getPrefs().titleFontSize) || 26;
+      store.updatePrefs({ titleFontSize: Math.max(16, cur - 1) });
+      applyGlobalTypographyPrefs();
+      render({ preserveScroll: true });
+    });
+    bodyEl.querySelector('#ov-title-font-inc')?.addEventListener('click', () => {
+      const cur = Number(store.getPrefs().titleFontSize) || 26;
+      store.updatePrefs({ titleFontSize: Math.min(44, cur + 1) });
+      applyGlobalTypographyPrefs();
+      render({ preserveScroll: true });
+    });
+
+    bodyEl.querySelector('#ov-epigraph-font-dec')?.addEventListener('click', () => {
+      const cur = Number(store.getPrefs().epigraphFontSize) || 18;
+      store.updatePrefs({ epigraphFontSize: Math.max(12, cur - 1) });
+      applyGlobalTypographyPrefs();
+      render({ preserveScroll: true });
+    });
+    bodyEl.querySelector('#ov-epigraph-font-inc')?.addEventListener('click', () => {
+      const cur = Number(store.getPrefs().epigraphFontSize) || 18;
+      store.updatePrefs({ epigraphFontSize: Math.min(34, cur + 1) });
+      applyGlobalTypographyPrefs();
       render({ preserveScroll: true });
     });
 
@@ -1559,6 +1805,69 @@ export function openOverflowDropdown({ activeWorkspace = '', subArea = '' } = {}
         const val = btn.getAttribute('data-ov-area-display') === 'title' ? 'title' : 'abbr';
         store.setAreaModuleDisplay('bible', val);
         render({ preserveScroll: true });
+      });
+    });
+
+    bodyEl.querySelector('#ov-toggle-deuterocanon')?.addEventListener('click', () => {
+      const next = store.getPrefs().showDeuterocanon === false;
+      store.clearStructureCache();
+      store.updatePrefs({ showDeuterocanon: next });
+      render({ preserveScroll: true });
+    });
+
+    bodyEl.querySelector('#ov-dc-source-select')?.addEventListener('change', (ev) => {
+      const nextSrc = (ev.target && ev.target.value) || 'auto';
+      store.clearStructureCache();
+      store.updatePrefs({ deuterocanonSource: nextSrc });
+      render({ preserveScroll: true });
+    });
+
+    bodyEl.querySelector('#ov-toggle-dc-diag')?.addEventListener('click', () => {
+      dcDiagOpen = !dcDiagOpen;
+      if (dcDiagOpen && dcDiagLines === null && !dcDiagLoading) {
+        dcDiagLoading = true;
+        render({ preserveScroll: true });
+        getDeuterocanonDiagnosticSummary()
+          .then((lines) => {
+            if (closed) return;
+            dcDiagLoading = false;
+            dcDiagLines = Array.isArray(lines) ? lines : [];
+            render({ preserveScroll: true });
+          })
+          .catch(() => {
+            if (closed) return;
+            dcDiagLoading = false;
+            dcDiagLines = ['Não foi possível consultar as Bíblias instaladas.'];
+            render({ preserveScroll: true });
+          });
+        return;
+      }
+      render({ preserveScroll: true });
+    });
+
+    bodyEl.querySelector('#ov-toggle-fill-epigraphs')?.addEventListener('click', () => {
+      const next = store.getPrefs().fillMissingEpigraphs === false;
+      store.updatePrefs({ fillMissingEpigraphs: next });
+      render({ preserveScroll: true });
+    });
+
+    bodyEl.querySelector('#ov-epigraph-source-select')?.addEventListener('change', (ev) => {
+      const nextSrc = (ev.target && ev.target.value) || 'auto';
+      store.updatePrefs({
+        fillMissingEpigraphs: true,
+        epigraphSource: nextSrc
+      });
+      render({ preserveScroll: true });
+    });
+
+    bodyEl.querySelector('#ov-open-epigraphs-list')?.addEventListener('click', () => {
+      const st = store.getState();
+      close();
+      openEpigraphsBrowserModal({
+        book: Number(st && st.book) || 0,
+        onNavigate: ({ book, chapter, verse }) => {
+          store.setLocation(book, chapter, verse);
+        }
       });
     });
   }
