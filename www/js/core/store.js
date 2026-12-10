@@ -19,9 +19,20 @@ export const READER_FONTS = Object.freeze([
   { id: 'serif', label: 'Literata / Georgia (Serifa)', css: "'Literata', 'Newsreader', 'Noto Serif', Georgia, serif" },
   { id: 'classic_serif', label: 'Clássica (Times / Garamond)', css: "'Times New Roman', 'Noto Serif', Garamond, Georgia, serif" },
   { id: 'palatino', label: 'Editorial (Palatino / Book)', css: "'Palatino Linotype', 'Book Antiqua', Palatino, Georgia, serif" },
+  { id: 'merriweather', label: 'Merriweather (Livro)', css: "'Merriweather', 'Noto Serif', Georgia, serif" },
+  { id: 'crimson', label: 'Crimson / Baskerville (Clássico)', css: "'Crimson Pro', 'Crimson Text', Baskerville, Georgia, serif" },
+  { id: 'gentium', label: 'Gentium / Acadêmica (Grego & Hebraico)', css: "'Gentium Plus', 'SBL BibLit', Cardo, 'Noto Serif', serif" },
+  { id: 'charter', label: 'Charter / Droid Serif (Leitura longa)', css: "Charter, 'Bitstream Charter', 'Droid Serif', Georgia, serif" },
+  { id: 'lora', label: 'Lora (Literária)', css: "'Lora', 'Noto Serif', Georgia, serif" },
+  { id: 'cambria', label: 'Cambria (Bíblia de Estudo)', css: "Cambria, 'Liberation Serif', 'Noto Serif', Georgia, serif" },
   { id: 'sans', label: 'Inter / Sistema (Sem serifa)', css: "'Inter', 'Roboto', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" },
-  { id: 'roboto', label: 'Roboto / Limpa', css: "Roboto, 'Noto Sans', 'Segoe UI', Arial, sans-serif" },
+  { id: 'roboto', label: 'Roboto (Android Nativa)', css: "Roboto, 'Noto Sans', 'Segoe UI', Arial, sans-serif" },
+  { id: 'noto_sans', label: 'Noto Sans (Multilíngue)', css: "'Noto Sans', Roboto, 'Droid Sans', sans-serif" },
   { id: 'humanist', label: 'Humanista (Suave)', css: "'Trebuchet MS', 'Segoe UI', 'Noto Sans', sans-serif" },
+  { id: 'open_sans', label: 'Open Sans (Alta legibilidade)', css: "'Open Sans', 'Noto Sans', Roboto, sans-serif" },
+  { id: 'verdana', label: 'Verdana (Letras largas)', css: "Verdana, Geneva, 'Noto Sans', sans-serif" },
+  { id: 'source_sans', label: 'Source Sans (Editorial limpa)', css: "'Source Sans 3', 'Source Sans Pro', 'Noto Sans', sans-serif" },
+  { id: 'condensed', label: 'Roboto Condensed (Compacta)', css: "'Roboto Condensed', 'Arial Narrow', sans-serif" },
   { id: 'mono', label: 'Monoespaçada (Estudo)', css: "'JetBrains Mono', 'Roboto Mono', 'Courier New', monospace" }
 ]);
 
