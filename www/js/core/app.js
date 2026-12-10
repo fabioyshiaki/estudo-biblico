@@ -30,6 +30,17 @@ import {
   ensureWorkspaceTopbarDefault,
   clearWorkspaceTopbarOwner
 } from './workspace-topbar-bridge.js';
+import {
+  initAppTabsAndPopups,
+  syncWorkspaceTab,
+  refreshWorkspaceTabSubtitle,
+  registerModalRootPanelTab,
+  registerMaculaPanelTab,
+  registerQuickAiPanelTab,
+  openBiblePopupFromApp,
+  openCommentaryPopupFromApp,
+  openDictionaryPopupFromApp
+} from './app-tabs-bridge.js';
 import { clearCompanionCache } from '../formats/companion-dicts.js';
 import { clearMediaIndexCache } from '../formats/media-cache.js';
 import { clearDictionaryLookupCache } from '../formats/dictionary-lookup.js';
@@ -79,16 +90,6 @@ import {
   myswordCommentaryAdapter,
   clearCommentaryLookupCache
 } from '../formats/mysword-commentary.js';
-import {
-  getActiveOpenNote,
-  appendVerseToExistingNote,
-  createNoteWithVerse,
-  listAllExegesisNotes,
-  getOpenNoteId,
-  listStudies,
-  createStudy,
-  addVerseToStudy
-} from '../formats/verse-user-data.js';
 import {
   initReaderView,
   renderReader,
@@ -214,10 +215,17 @@ import {
   renderUiIcon,
   WORKSPACE_META
 } from '../ui/ui-icons.js';
+import {
+  buildPersonDictionaryCandidates,
+  resolveWordContextLinks,
+  sendSelectedTextToNote,
+  sendSelectedTextToStudy
+} from '../ui/selection-notes-helper.js';
 
 appLogger.installGlobalHandlers();
 
 const EXEGESIS_WS_FLAG_KEY = 'estudo_biblico_ws_exegesis_active_v1';
+const EXEGESIS_LOCAL_MEM_KEY = 'estudo_biblico_exegesis_mem_v3';
 
 const SHORT_BOOK_ABBR = [
   '',
@@ -229,24 +237,6 @@ const SHORT_BOOK_ABBR = [
   'Fp', 'Cl', '1Ts', '2Ts', '1Tm', '2Tm', 'Tt', 'Fm', 'Hb', 'Tg',
   '1Pe', '2Pe', '1Jo', '2Jo', '3Jo', 'Jd', 'Ap'
 ];
-
-const CONTEXT_STOPWORDS = new Set([
-  'a', 'o', 'e', 'de', 'do', 'da', 'dos', 'das', 'em', 'no', 'na', 'nos', 'nas',
-  'um', 'uma', 'uns', 'umas', 'os', 'as', 'ao', 'aos', 'por', 'para', 'com', 'sem',
-  'que', 'se', 'ou', 'mas', 'nem', 'como', 'mais', 'muito', 'todo', 'toda', 'todos',
-  'este', 'esta', 'esse', 'essa', 'aquele', 'aquela', 'seu', 'sua', 'seus', 'suas',
-  'meu', 'minha', 'teu', 'tua', 'ele', 'ela', 'eles', 'elas', 'nos', 'vos',
-  'the', 'and', 'for', 'with', 'from', 'that', 'this', 'unto', 'into', 'upon',
-  'was', 'were', 'are', 'not', 'but', 'his', 'her', 'their', 'him', 'them', 'you',
-  'el', 'la', 'los', 'las', 'del', 'con', 'por', 'para', 'una', 'unos', 'unas', 'que',
-  'deus', 'god', 'senhor', 'lord', 'espirito', 'spirit', 'santo', 'holy',
-  'terra', 'earth', 'land', 'mar', 'sea', 'ceu', 'ceus', 'heaven', 'heavens',
-  'luz', 'light', 'dia', 'day', 'noite', 'night', 'agua', 'aguas', 'water', 'waters',
-  'homem', 'man', 'mulher', 'woman', 'filho', 'son', 'filha', 'daughter', 'pai', 'mae',
-  'casa', 'house', 'cidade', 'city', 'povo', 'people', 'rei', 'king', 'reino', 'kingdom',
-  'monte', 'mount', 'vale', 'rio', 'river', 'caminho', 'way', 'porta', 'templo', 'altar',
-  'inicio', 'principio', 'beginning', 'criou', 'created', 'disse', 'said', 'era', 'havia'
-]);
 
 const READER_MARGIN_MAP = Object.freeze({
   narrow: '10px',
@@ -268,6 +258,59 @@ let isSyncingInternalDicts = false;
 let maculaDbSnapshot = null;
 const jumpHistory = [];
 
+function getExegesisActiveSubArea() {
+  try {
+    const wsMem = getWorkspaceState('exegesis');
+    if (wsMem && typeof wsMem.activeResource === 'string' && wsMem.activeResource) {
+      return wsMem.activeResource;
+    }
+    const raw = window.localStorage.getItem(EXEGESIS_LOCAL_MEM_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed.activeResource === 'string' && parsed.activeResource) {
+        return parsed.activeResource;
+      }
+    }
+  } catch (err) {
+    // fallback abaixo
+  }
+  return 'bible';
+}
+
+function getWorkspaceTabSubtitle(ws) {
+  const st = store.getState();
+  if (ws === 'bible') {
+    const mod = store.getActiveBible();
+    const lbl = getPreferredModuleLabel(mod, 'Bíblia', 'bible');
+    return `${lbl} • ${formatCompactRef(st.book || 1, st.chapter || 1, st.verse || 1)}`;
+  }
+  if (ws === 'commentary') {
+    const mod = store.getActiveCommentary();
+    const lbl = getPreferredModuleLabel(mod, 'Comentário', 'commentary');
+    return `${lbl} • ${formatCompactRef(st.book || 1, st.chapter || 1, st.verse || 1)}`;
+  }
+  if (ws === 'dictionary') {
+    const mod = store.getActiveDictionary();
+    const lbl = getPreferredModuleLabel(mod, 'Dicionário', 'dictionary');
+    const term = getActiveDictionaryTerm();
+    return term ? `${lbl} • ${term}` : lbl;
+  }
+  if (ws === 'exegesis') {
+    const sub = getExegesisActiveSubArea();
+    const subNames = {
+      bible: 'Bíblia',
+      commentary: 'Comentário',
+      dictionary: 'Dicionário',
+      library: 'Biblioteca',
+      notes: 'Notas',
+      study: 'Estudo'
+    };
+    return subNames[sub] || 'Mesa Exegética';
+  }
+  const meta = WORKSPACE_META[ws];
+  return (meta && meta.label) || '';
+}
+
 function markActiveWorkspace(ws) {
   if (currentWorkspace && currentWorkspace !== ws) {
     clearWorkspaceTopbarOwner(currentWorkspace);
@@ -283,6 +326,51 @@ function markActiveWorkspace(ws) {
   } catch (err) {
     // Ignora caso localStorage esteja indisponível
   }
+  syncWorkspaceTab(ws, { activate: true, subtitle: getWorkspaceTabSubtitle(ws) });
+}
+
+function openWorkspaceById(ws) {
+  const target = String(ws || 'bible').trim().toLowerCase();
+  if (READER_WORKSPACES.has(target)) {
+    enterReaderWorkspace(target, { resetScroll: false });
+    return;
+  }
+  if (target === 'library') openLibraryDialog({ restoreMemory: true });
+  else if (target === 'exegesis') openExegesisDialog({ restoreMemory: true });
+  else if (target === 'maps') openMapsDialog(null, null, { restoreMemory: true });
+  else if (target === 'photos') openPhotosDialog({ restoreMemory: true });
+  else if (target === 'timeline') openEventsDialog({ restoreMemory: true });
+  else if (target === 'people') openPeopleDialog({ restoreMemory: true });
+  else if (target === 'visual_studio') openVisualStudioDialog({ restoreMemory: true });
+  else if (target === 'sacrifices') openSacrificesDialog({ restoreMemory: true });
+  else if (target === 'gemini_ai') openGeminiAiDialog({ restoreMemory: true });
+  else if (target === 'search') openUnifiedSearchDialog({ restoreMemory: true });
+  else enterReaderWorkspace('bible', { resetScroll: false });
+}
+
+function closeWorkspaceById(ws, { keepTab = false } = {}) {
+  const target = String(ws || '').trim().toLowerCase();
+  if (target === 'library') {
+    closeLibraryModal({ destroy: !keepTab });
+    return;
+  }
+  if (target === 'exegesis') closeExegesisModal();
+  else if (target === 'maps') closeMapViewerModal();
+  else if (target === 'photos') closePhotoViewerModal();
+  else if (target === 'timeline') closeEventsTimelineModal();
+  else if (target === 'people') closePeopleTreeModal();
+  else if (target === 'visual_studio') closeVisualStudioModal();
+  else if (target === 'sacrifices') closeSacrificesWorkspaceModal();
+  else if (target === 'gemini_ai') closeGeminiStudioModal();
+  else if (target === 'search') closeUnifiedSearchModal();
+  else if (READER_WORKSPACES.has(target)) saveCurrentReaderScroll();
+}
+
+function closeTransientUi() {
+  closeShellPopover();
+  closeWordActionPopover();
+  closeVerseActionsMenu();
+  hideSelectionActionBar();
 }
 
 function escapeHtml(str) {
@@ -298,14 +386,6 @@ function normalizeAscii(str) {
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
-    .trim();
-}
-
-function stripDiacriticsPreserveCase(str) {
-  return String(str || '')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/\s+/g, ' ')
     .trim();
 }
 
@@ -469,236 +549,8 @@ function getCurrentSelectionContext() {
   };
 }
 
-async function sendSelectedTextToNote(selectedText) {
-  const cleanText = String(selectedText || '').trim();
-  if (!cleanText) return;
-
-  const ctx = getCurrentSelectionContext();
-  const openNote = await getActiveOpenNote().catch(() => null);
-
-  if (openNote) {
-    await appendVerseToExistingNote(openNote.id, {
-      book: ctx.book,
-      chapter: ctx.chapter,
-      verse: ctx.verse,
-      refLabel: ctx.refLabel,
-      bibleLabel: ctx.sourceLabel,
-      text: cleanText,
-      keepOpen: true
-    });
-    if (currentWorkspace === 'bible') renderReader({ resetScroll: false });
-    showToast(`Adicionado à nota aberta: "${openNote.title}".`);
-    return;
-  }
-
-  const allNotes = await listAllExegesisNotes().catch(() => []);
-  const modal = openModalShell({ title: 'Enviar para Nota' });
-  if (!modal || !modal.body) return;
-
-  let showNew = !allNotes.length;
-  let newTitle = `Nota — ${ctx.refLabel}`;
-  let keepOpen = true;
-
-  function render() {
-    const curOpenId = getOpenNoteId();
-    modal.body.innerHTML = `
-      <div class="vam-form-stack">
-        <div class="vam-preview-box" style="max-height:110px;">
-          <strong>${escapeHtml(ctx.refLabel)}${ctx.sourceLabel ? ` (${escapeHtml(ctx.sourceLabel)})` : ''}</strong>\n${escapeHtml(cleanText)}
-        </div>
-
-        <label style="display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:500;cursor:pointer;">
-          <input type="checkbox" id="sab-note-open" ${keepOpen ? 'checked' : ''} />
-          Manter nota aberta para receber os próximos trechos
-        </label>
-
-        <div class="vam-row-inline" style="justify-content:space-between;">
-          <strong style="font-size:13.5px;">Suas notas (${allNotes.length})</strong>
-          <button type="button" class="vam-mini-btn" id="sab-note-toggle">
-            ${showNew ? 'Ver notas existentes' : '+ Criar nova nota'}
-          </button>
-        </div>
-
-        ${showNew ? `
-          <div class="vam-card">
-            <input type="text" id="sab-note-title" class="vam-input" value="${escapeHtml(newTitle)}" placeholder="Título da nota" />
-            <div class="vam-row-inline" style="justify-content:flex-end;">
-              <button type="button" class="secondary-btn" id="sab-note-cancel">Cancelar</button>
-              <button type="button" class="primary-btn" id="sab-note-create">Criar e adicionar</button>
-            </div>
-          </div>
-        ` : `
-          <div class="vam-form-stack" style="max-height:260px;overflow-y:auto;">
-            ${allNotes.map((n) => `
-              <button type="button" class="cmp-modal-item" data-sab-note-id="${escapeHtml(n.id)}">
-                <span class="cmp-modal-item-text">
-                  <span>${escapeHtml(n.title || 'Nota')}${n.id === curOpenId ? ' (Aberta)' : ''}</span>
-                  ${n.body ? `<span class="cmp-modal-item-sub">${escapeHtml(n.body.slice(0, 95))}</span>` : ''}
-                </span>
-                <span class="cmp-modal-arrow">&rsaquo;</span>
-              </button>
-            `).join('')}
-          </div>
-        `}
-      </div>
-    `;
-
-    modal.body.querySelector('#sab-note-open')?.addEventListener('change', (ev) => {
-      keepOpen = Boolean(ev.target.checked);
-    });
-    modal.body.querySelector('#sab-note-toggle')?.addEventListener('click', () => {
-      showNew = !showNew;
-      render();
-    });
-    modal.body.querySelector('#sab-note-title')?.addEventListener('input', (ev) => {
-      newTitle = ev.target.value || '';
-    });
-    modal.body.querySelector('#sab-note-cancel')?.addEventListener('click', closeModal);
-    modal.body.querySelector('#sab-note-create')?.addEventListener('click', async () => {
-      const saved = await createNoteWithVerse({
-        title: newTitle,
-        book: ctx.book,
-        chapter: ctx.chapter,
-        verse: ctx.verse,
-        refLabel: ctx.refLabel,
-        bibleLabel: ctx.sourceLabel,
-        text: cleanText,
-        keepOpen
-      });
-      closeModal();
-      if (currentWorkspace === 'bible') renderReader({ resetScroll: false });
-      showToast(`Adicionado à nota "${saved.title}".`);
-    });
-    modal.body.querySelectorAll('[data-sab-note-id]').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        const nid = btn.getAttribute('data-sab-note-id') || '';
-        if (!nid) return;
-        const saved = await appendVerseToExistingNote(nid, {
-          book: ctx.book,
-          chapter: ctx.chapter,
-          verse: ctx.verse,
-          refLabel: ctx.refLabel,
-          bibleLabel: ctx.sourceLabel,
-          text: cleanText,
-          keepOpen
-        });
-        closeModal();
-        if (currentWorkspace === 'bible') renderReader({ resetScroll: false });
-        showToast(`Adicionado à nota "${saved.title}".`);
-      });
-    });
-  }
-
-  render();
-}
-
-function sendSelectedTextToStudy(selectedText) {
-  const cleanText = String(selectedText || '').trim();
-  if (!cleanText) return;
-
-  const ctx = getCurrentSelectionContext();
-  const modal = openModalShell({ title: 'Enviar para Estudo' });
-  if (!modal || !modal.body) return;
-
-  let studies = listStudies();
-  let selectedStudyId = studies[0] ? studies[0].id : '';
-  let selectedSectionId = (studies[0] && studies[0].sections && studies[0].sections[0])
-    ? studies[0].sections[0].id
-    : '';
-  let creatingNew = !studies.length;
-
-  function render() {
-    studies = listStudies();
-    const activeStudy = studies.find((s) => s.id === selectedStudyId) || studies[0] || null;
-    if (activeStudy) selectedStudyId = activeStudy.id;
-    const sections = activeStudy && Array.isArray(activeStudy.sections) ? activeStudy.sections : [];
-    if (sections.length && !sections.some((sc) => sc.id === selectedSectionId)) {
-      selectedSectionId = sections[0].id;
-    }
-
-    modal.body.innerHTML = `
-      <div class="vam-form-stack">
-        <div class="vam-preview-box" style="max-height:110px;">
-          <strong>${escapeHtml(ctx.refLabel)}${ctx.sourceLabel ? ` (${escapeHtml(ctx.sourceLabel)})` : ''}</strong>\n${escapeHtml(cleanText)}
-        </div>
-
-        <div class="vam-row-inline" style="justify-content:space-between;">
-          <strong style="font-size:13.5px;">Estudos escritos (${studies.length})</strong>
-          <button type="button" class="vam-mini-btn" id="sab-std-toggle">
-            ${creatingNew ? 'Escolher estudo existente' : '+ Novo estudo'}
-          </button>
-        </div>
-
-        ${creatingNew ? `
-          <div class="vam-card">
-            <input type="text" id="sab-std-title" class="vam-input" placeholder="Título do estudo" />
-            <div class="vam-row-inline" style="justify-content:flex-end;">
-              <button type="button" class="primary-btn" id="sab-std-create">Criar estudo</button>
-            </div>
-          </div>
-        ` : (studies.length ? `
-          <div class="vam-form-stack">
-            <select class="vam-select" id="sab-std-select">
-              ${studies.map((s) => `<option value="${escapeHtml(s.id)}" ${s.id === selectedStudyId ? 'selected' : ''}>${escapeHtml(s.title)}</option>`).join('')}
-            </select>
-            <select class="vam-select" id="sab-sec-select">
-              ${sections.map((sc) => `<option value="${escapeHtml(sc.id)}" ${sc.id === selectedSectionId ? 'selected' : ''}>${escapeHtml(sc.title)}</option>`).join('')}
-            </select>
-            <div class="vam-row-inline" style="justify-content:flex-end;">
-              <button type="button" class="secondary-btn" id="sab-std-cancel">Cancelar</button>
-              <button type="button" class="primary-btn" id="sab-std-save">Enviar ao estudo</button>
-            </div>
-          </div>
-        ` : '')}
-      </div>
-    `;
-
-    modal.body.querySelector('#sab-std-toggle')?.addEventListener('click', () => {
-      creatingNew = !creatingNew;
-      render();
-    });
-    modal.body.querySelector('#sab-std-create')?.addEventListener('click', () => {
-      const titleVal = modal.body.querySelector('#sab-std-title')?.value || '';
-      const created = createStudy({ title: titleVal });
-      selectedStudyId = created.id;
-      selectedSectionId = created.sections[0] ? created.sections[0].id : '';
-      creatingNew = false;
-      render();
-    });
-    modal.body.querySelector('#sab-std-select')?.addEventListener('change', (ev) => {
-      selectedStudyId = ev.target.value || '';
-      selectedSectionId = '';
-      render();
-    });
-    modal.body.querySelector('#sab-sec-select')?.addEventListener('change', (ev) => {
-      selectedSectionId = ev.target.value || '';
-    });
-    modal.body.querySelector('#sab-std-cancel')?.addEventListener('click', closeModal);
-    modal.body.querySelector('#sab-std-save')?.addEventListener('click', () => {
-      if (!selectedStudyId) return;
-      const res = addVerseToStudy({
-        studyId: selectedStudyId,
-        sectionId: selectedSectionId,
-        book: ctx.book,
-        chapter: ctx.chapter,
-        verse: ctx.verse,
-        refLabel: ctx.refLabel,
-        bibleLabel: ctx.sourceLabel,
-        text: cleanText
-      });
-      closeModal();
-      showToast(`Enviado para "${res.study.title}" → ${res.section.title}.`);
-    });
-  }
-
-  render();
-}
-
 function openSettingsSafe(opts = {}) {
-  closeShellPopover();
-  closeWordActionPopover();
-  closeVerseActionsMenu();
-  hideSelectionActionBar();
+  closeTransientUi();
   closeAiQuickAssistant();
   if (MODAL_ROOT_WORKSPACES.has(currentWorkspace)) {
     closeAllDockedWorkspaces();
@@ -708,13 +560,17 @@ function openSettingsSafe(opts = {}) {
     document.getElementById('modal-root')?.classList.remove('is-ws-docked');
   }
   openSettingsModal(opts);
+  registerModalRootPanelTab({
+    id: 'panel:settings',
+    title: 'Configurações',
+    subtitle: 'Fontes, Leitura, IA e Dados',
+    icon: 'settings',
+    onReopen: () => openSettingsSafe(opts)
+  });
 }
 
 function openDownloadInboxDialog() {
-  closeShellPopover();
-  closeWordActionPopover();
-  closeVerseActionsMenu();
-  hideSelectionActionBar();
+  closeTransientUi();
   runDownloadInboxCheck({
     manual: true,
     onSourcesUpdated: handleInboxSourcesUpdated,
@@ -729,10 +585,7 @@ function openMaculaPanelDialog({
   verse = 0,
   initialTab = 'interlinear'
 } = {}) {
-  closeShellPopover();
-  closeWordActionPopover();
-  closeVerseActionsMenu();
-  hideSelectionActionBar();
+  closeTransientUi();
   const st = store.getState();
   const targetBook = Number(book) || st.book || 1;
   const targetChapter = Number(chapter) || st.chapter || 1;
@@ -749,10 +602,7 @@ function openMaculaPanelDialog({
     }),
     onNavigateVerse: (parsed) => {
       if (!parsed || !parsed.book) return;
-      navigateToBibleReference(parsed, {
-        recordHistory: true,
-        originVerse: targetVerse
-      });
+      openBiblePopupFromApp(parsed);
     },
     onAskAiWithGrounding: (prompt) => {
       openGeminiAiDialog({
@@ -763,13 +613,22 @@ function openMaculaPanelDialog({
     },
     onOpenInboxSetup: () => openDownloadInboxDialog()
   });
+
+  registerMaculaPanelTab({
+    book: targetBook,
+    chapter: targetChapter,
+    verse: targetVerse,
+    onReopen: () => openMaculaPanelDialog({
+      book: targetBook,
+      chapter: targetChapter,
+      verse: targetVerse,
+      initialTab
+    })
+  });
 }
 
 function openQuickAiDialog({ initialTab = '' } = {}) {
-  closeShellPopover();
-  closeWordActionPopover();
-  closeVerseActionsMenu();
-  hideSelectionActionBar();
+  closeTransientUi();
   openAiQuickAssistant({
     workspaceHint: currentWorkspace,
     initialTab,
@@ -779,6 +638,9 @@ function openQuickAiDialog({ initialTab = '' } = {}) {
     },
     onOpenSettings: (opts) => openSettingsSafe(opts || { initialTab: 'gemini' }),
     onToast: showToast
+  });
+  registerQuickAiPanelTab({
+    onReopen: () => openQuickAiDialog({ initialTab })
   });
 }
 
@@ -858,6 +720,7 @@ function updateCommentaryChrome(meta = {}) {
   }
   if (topPrevSec) topPrevSec.disabled = !active;
   if (topNextSec) topNextSec.disabled = !active;
+  refreshWorkspaceTabSubtitle('commentary');
 }
 
 function updateDictionaryChrome(meta = {}) {
@@ -875,6 +738,7 @@ function updateDictionaryChrome(meta = {}) {
   }
   if (topPrevEntry) topPrevEntry.disabled = !active;
   if (topNextEntry) topNextEntry.disabled = !active;
+  refreshWorkspaceTabSubtitle('dictionary');
 }
 
 function syncModeChrome() {
@@ -884,10 +748,7 @@ function syncModeChrome() {
   const isDict = ws === 'dictionary';
   const isDockedWs = !READER_WORKSPACES.has(ws);
 
-  closeShellPopover();
-  closeWordActionPopover();
-  closeVerseActionsMenu();
-  hideSelectionActionBar();
+  closeTransientUi();
 
   document.getElementById('strip-bible')?.classList.toggle('hidden', !isBible);
   document.getElementById('strip-commentary')?.classList.toggle('hidden', !isCmt);
@@ -1024,8 +885,7 @@ async function openEventsForPlaceTarget({ placeName = '', lat = null, lng = null
 
 function openLibraryDialog({ restoreMemory = true } = {}) {
   saveCurrentReaderScroll();
-  closeShellPopover();
-  closeWordActionPopover();
+  closeTransientUi();
   closeAllDockedWorkspaces({ keep: 'library' });
 
   markActiveWorkspace('library');
@@ -1036,7 +896,7 @@ function openLibraryDialog({ restoreMemory = true } = {}) {
     restoreMemory,
     onNavigateBible: (parsed) => {
       if (!parsed || !parsed.book) return;
-      navigateToBibleReference(parsed, { recordHistory: true });
+      openBiblePopupFromApp(parsed);
     },
     onToast: showToast
   });
@@ -1047,8 +907,7 @@ function openExegesisDialog({
   restoreMemory = false
 } = {}) {
   saveCurrentReaderScroll();
-  closeShellPopover();
-  closeWordActionPopover();
+  closeTransientUi();
   closeAllDockedWorkspaces({ keep: 'exegesis' });
 
   markActiveWorkspace('exegesis');
@@ -1059,74 +918,7 @@ function openExegesisDialog({
   openExegesisModal({
     initialTab,
     docked: true,
-    restoreMemory: shouldRestore,
-    onOpenBible: async (biblePath) => {
-      if (!biblePath) return;
-      saveCurrentReaderScroll();
-      closeAllDockedWorkspaces();
-      recordRecentModule('bible', biblePath);
-      markActiveWorkspace('bible');
-
-      const curBible = store.getActiveBible();
-      const switched = !curBible || curBible.path !== biblePath;
-      const targetMod = store.getBibles().find((m) => m.path === biblePath);
-
-      if (store.getActiveMode() !== 'bible') {
-        suppressModeAutoLoad = true;
-        store.setActiveMode('bible');
-        suppressModeAutoLoad = false;
-      }
-
-      if (switched) {
-        suppressModuleAutoLoad = true;
-        store.setActiveModule(biblePath);
-        suppressModuleAutoLoad = false;
-        setWorkspaceScroll('bible', 0);
-      }
-
-      if (targetMod) {
-        try {
-          const availBooks = await loadBooksForBible(targetMod);
-          const curSt = store.getState();
-          if (availBooks.length && !availBooks.includes(curSt.book)) {
-            suppressLocationAutoLoad = true;
-            store.setLocation(availBooks[0], 1, 1);
-            suppressLocationAutoLoad = false;
-            updateLastBibleRef(availBooks[0], 1, 1);
-            showToast(`${getPreferredModuleLabel(targetMod, 'Bíblia', 'bible')} aberta em ${getBookName(availBooks[0])} 1.`);
-          }
-        } catch (err) {
-          // Segue para renderReader
-        }
-      }
-
-      syncModeChrome();
-      await renderReader({ resetScroll: switched });
-    },
-    onOpenDictionary: async (dictPath) => {
-      if (!dictPath) return;
-      saveCurrentReaderScroll();
-      closeAllDockedWorkspaces();
-      recordRecentModule('dictionary', dictPath);
-      markActiveWorkspace('dictionary');
-
-      if (store.getActiveMode() !== 'dictionary') {
-        suppressModeAutoLoad = true;
-        store.setActiveMode('dictionary');
-        suppressModeAutoLoad = false;
-      }
-
-      store.setActiveDictionary(dictPath, { silent: true });
-      patchWorkspaceState('dictionary', { lastModulePath: dictPath });
-      setWorkspaceScroll('dictionary', 0);
-      syncModeChrome();
-
-      await setActiveDictionaryModule(dictPath, {
-        keepTerm: false,
-        clearFilter: true,
-        render: true
-      });
-    }
+    restoreMemory: shouldRestore
   });
 }
 
@@ -1136,8 +928,7 @@ function openMapsDialog(
   { initialDrawer = '', initialRouteId = '', restoreMemory = false } = {}
 ) {
   saveCurrentReaderScroll();
-  closeShellPopover();
-  closeWordActionPopover();
+  closeTransientUi();
   closeAllDockedWorkspaces({ keep: 'maps' });
 
   markActiveWorkspace('maps');
@@ -1188,10 +979,7 @@ function openMapsDialog(
     },
     onNavigateBible: (parsed) => {
       if (!parsed || !parsed.book) return;
-      navigateToBibleReference(parsed, {
-        recordHistory: true,
-        originVerse: targetVerse
-      });
+      openBiblePopupFromApp(parsed);
     }
   });
 }
@@ -1205,15 +993,12 @@ function openPhotosDialog({
   restoreMemory = false
 } = {}) {
   saveCurrentReaderScroll();
-  closeShellPopover();
-  closeWordActionPopover();
+  closeTransientUi();
   closeAllDockedWorkspaces({ keep: 'photos' });
 
   markActiveWorkspace('photos');
   syncModeChrome();
 
-  const curState = store.getState();
-  const originVerse = (markerInfo && Number(markerInfo.verse)) || curState.verse || 0;
   const shouldRestore = restoreMemory || (!markerInfo && !initialPlace && !initialQuery && !initialTab && !initialPlateId);
 
   openPhotoViewerModal({
@@ -1251,10 +1036,7 @@ function openPhotosDialog({
     },
     onOpenBibleRef: (parsed) => {
       if (!parsed || !parsed.book) return;
-      navigateToBibleReference(parsed, {
-        recordHistory: true,
-        originVerse
-      });
+      openBiblePopupFromApp(parsed);
     },
     onOpenEvents: (payload) => {
       openEventsForPlaceTarget(payload);
@@ -1323,239 +1105,7 @@ async function openPersonPlaceTarget({
   openMapsDialog(null, null, { restoreMemory: true });
 }
 
-function buildPersonDictionaryCandidates(term, fallbackTerms = [], originalName = '') {
-  const candidates = [];
-  const seen = new Set();
-
-  const pushUnique = (val) => {
-    const clean = String(val || '').replace(/\s+/g, ' ').trim();
-    if (!clean) return;
-    const key = clean.toLowerCase();
-    if (seen.has(key)) return;
-    seen.add(key);
-    candidates.push(clean);
-  };
-
-  const pushWithRomanVariants = (val) => {
-    const clean = String(val || '').replace(/\s+/g, ' ').trim();
-    if (!clean) return;
-    pushUnique(clean);
-
-    const romanNoDot = /^(.+?)\s+(I|II|III|IV)$/i.exec(clean);
-    if (romanNoDot) {
-      pushUnique(`${romanNoDot[1]} ${romanNoDot[2].toUpperCase()}.`);
-      pushUnique(romanNoDot[1]);
-      return;
-    }
-
-    const romanWithDot = /^(.+?)\s+(I|II|III|IV)\.$/i.exec(clean);
-    if (romanWithDot) {
-      pushUnique(`${romanWithDot[1]} ${romanWithDot[2].toUpperCase()}`);
-      pushUnique(romanWithDot[1]);
-    }
-  };
-
-  pushWithRomanVariants(term);
-  if (Array.isArray(fallbackTerms)) {
-    for (const ft of fallbackTerms) {
-      pushWithRomanVariants(ft);
-    }
-  }
-
-  const asciiPrimary = stripDiacriticsPreserveCase(term);
-  if (asciiPrimary && asciiPrimary.toLowerCase() !== String(term || '').trim().toLowerCase()) {
-    pushUnique(asciiPrimary);
-  }
-
-  pushWithRomanVariants(originalName);
-  return candidates.slice(0, 10);
-}
-
-async function openPersonInDictionary(
-  term,
-  { fallbackTerms = [], originalName = '', originVerse = 0 } = {}
-) {
-  const dicts = store.getDictionaries();
-  if (!dicts.length) {
-    showToast('Adicione um dicionário (.dct.mybible) em Configurações → Fontes.');
-    openSettingsSafe({ initialTab: 'sources', initialKind: 'dictionary' });
-    return;
-  }
-
-  const candidates = buildPersonDictionaryCandidates(term, fallbackTerms, originalName);
-  if (!candidates.length) return;
-
-  saveCurrentReaderScroll();
-  closeAllDockedWorkspaces();
-
-  if (store.getActiveMode() === 'bible') {
-    pushCurrentBibleJumpOrigin(originVerse || store.getState().verse || 0);
-  }
-
-  markActiveWorkspace('dictionary');
-  if (store.getActiveMode() !== 'dictionary') {
-    suppressModeAutoLoad = true;
-    store.setActiveMode('dictionary');
-    suppressModeAutoLoad = false;
-  }
-
-  syncModeChrome();
-
-  let opened = null;
-  for (let i = 0; i < candidates.length; i++) {
-    const candidate = candidates[i];
-    const isLast = i === candidates.length - 1;
-    const hit = await openDictionaryEntry(candidate, {
-      moduleHint: 'person',
-      pushHistory: true,
-      fallbackAll: true,
-      silentNotFound: !isLast
-    });
-    if (hit) {
-      opened = hit;
-      break;
-    }
-  }
-
-  if (opened && opened.modulePath) {
-    recordRecentModule('dictionary', opened.modulePath);
-    store.setActiveDictionary(opened.modulePath, { silent: true });
-    patchWorkspaceState('dictionary', {
-      lastWord: opened.word || candidates[0],
-      lastModulePath: opened.modulePath
-    });
-    setWorkspaceScroll('dictionary', 0);
-    updateDictionaryChrome({
-      activeModule: store.getDictionaries().find((m) => m.path === opened.modulePath) || null,
-      entryWord: opened.word || candidates[0]
-    });
-  }
-
-  syncJumpBackButton();
-}
-
-async function openWordInDictionary(term, { cleanTerm = '', originVerse = 0 } = {}) {
-  const dicts = store.getDictionaries();
-  if (!dicts.length) {
-    showToast('Adicione um dicionário (.dct.mybible) em Configurações → Fontes.');
-    openSettingsSafe({ initialTab: 'sources', initialKind: 'dictionary' });
-    return;
-  }
-
-  const candidates = [];
-  const pushCandidate = (val) => {
-    const clean = String(val || '').trim();
-    if (!clean) return;
-    if (!candidates.some((x) => x.toLowerCase() === clean.toLowerCase())) {
-      candidates.push(clean);
-    }
-  };
-
-  pushCandidate(term);
-  pushCandidate(cleanTerm);
-  if (!candidates.length) return;
-
-  saveCurrentReaderScroll();
-  closeAllDockedWorkspaces();
-
-  if (store.getActiveMode() === 'bible') {
-    pushCurrentBibleJumpOrigin(originVerse || store.getState().verse || 0);
-  }
-
-  markActiveWorkspace('dictionary');
-  if (store.getActiveMode() !== 'dictionary') {
-    suppressModeAutoLoad = true;
-    store.setActiveMode('dictionary');
-    suppressModeAutoLoad = false;
-  }
-
-  syncModeChrome();
-
-  let opened = null;
-  for (let i = 0; i < candidates.length; i++) {
-    const candidate = candidates[i];
-    const isLast = i === candidates.length - 1;
-    const hit = await openDictionaryEntry(candidate, {
-      pushHistory: true,
-      fallbackAll: true,
-      silentNotFound: !isLast
-    });
-    if (hit) {
-      opened = hit;
-      break;
-    }
-  }
-
-  if (opened && opened.modulePath) {
-    recordRecentModule('dictionary', opened.modulePath);
-    store.setActiveDictionary(opened.modulePath, { silent: true });
-    patchWorkspaceState('dictionary', {
-      lastWord: opened.word || candidates[0],
-      lastModulePath: opened.modulePath
-    });
-    setWorkspaceScroll('dictionary', 0);
-    updateDictionaryChrome({
-      activeModule: store.getDictionaries().find((m) => m.path === opened.modulePath) || null,
-      entryWord: opened.word || candidates[0]
-    });
-  }
-
-  syncJumpBackButton();
-}
-
-async function resolveWordContextLinks(wordInfo) {
-  if (!wordInfo || !wordInfo.word || wordInfo.isRtl) return null;
-
-  const raw = String(wordInfo.cleanWord || wordInfo.word || '').trim();
-  if (raw.length < 2 || !/[A-Za-zÀ-ÿ]/.test(raw)) return null;
-
-  const norm = normalizeAscii(raw);
-  if (!norm || norm.length < 2 || CONTEXT_STOPWORDS.has(norm)) return null;
-
-  const result = { person: null, place: null };
-
-  const [peopleHits] = await Promise.all([
-    searchPeople(raw, 15).catch(() => []),
-    ensureBiblePlacesLoaded().catch(() => false)
-  ]);
-
-  if (Array.isArray(peopleHits) && peopleHits.length) {
-    const exactPerson = peopleHits.find((p) => {
-      if (!p || !p.id) return false;
-      const origNorm = normalizeAscii(p.originalName);
-      if (origNorm === 'god' || origNorm === 'holy spirit') return false;
-      if (normalizeAscii(p.name) === norm || origNorm === norm) return true;
-      if (Array.isArray(p.alsoCalled)) {
-        return p.alsoCalled.some(
-          (al) => normalizeAscii(al.name) === norm || normalizeAscii(al.originalName) === norm
-        );
-      }
-      return false;
-    });
-    if (exactPerson) {
-      result.person = exactPerson;
-    }
-  }
-
-  try {
-    const candidatePlace = findPlaceByName(raw);
-    if (candidatePlace && candidatePlace.name) {
-      const pNameNorm = normalizeAscii(candidatePlace.name);
-      const pOrigNorm = normalizeAscii(candidatePlace.originalName || candidatePlace.nameEn || candidatePlace.enName || '');
-      const aliasExact = Array.isArray(candidatePlace.aliases) && candidatePlace.aliases.some(
-        (al) => normalizeAscii(al) === norm
-      );
-      if (pNameNorm === norm || pOrigNorm === norm || aliasExact) {
-        result.place = candidatePlace;
-      }
-    }
-  } catch (err) {
-    // Ignora falha na busca de localidade
-  }
-
-  return (result.person || result.place) ? result : null;
-}
-
+// === FIM DA PARTE 1 DE 2 — COLE A PARTE 2 DE 2 IMEDIATAMENTE ABAIXO ===
 function handleTapUnlinkedWord({
   book = 0,
   chapter = 0,
@@ -1576,10 +1126,7 @@ function handleTapUnlinkedWord({
     verseText,
     bibleLabel,
     onLookupDictionary: (term, opts) => {
-      openWordInDictionary(term, {
-        cleanTerm: (opts && opts.cleanTerm) || '',
-        originVerse: (opts && opts.originVerse) || verse || 0
-      });
+      openDictionaryPopupFromApp((opts && opts.cleanTerm) || term, {});
     },
     onSearchAllDictionaries: (term) => {
       openUnifiedSearchDialog({
@@ -1604,10 +1151,10 @@ function handleTapUnlinkedWord({
       });
     },
     onLookupStrong: (code) => {
-      openTermInDictionary(code, { moduleHint: 'strong', originVerse: verse });
+      openDictionaryPopupFromApp(code, { moduleHint: 'strong' });
     },
     onLookupMorph: (code) => {
-      openTermInDictionary(code, { moduleHint: 'morph', originVerse: verse });
+      openDictionaryPopupFromApp(code, { moduleHint: 'morph' });
     },
     onCopySuccess: (msg) => {
       showToast(msg);
@@ -1631,18 +1178,15 @@ function handleTapUnlinkedWord({
 }
 
 function openShebanqFreqDialog(payload = {}) {
-  closeShellPopover();
-  closeWordActionPopover();
-  closeVerseActionsMenu();
+  closeTransientUi();
   const originVerse = Number(payload && payload.originVerse) || store.getState().verse || 0;
 
   openShebanqFreqModal({
     ...(payload || {}),
     originVerse,
-    onOpenDictionaryEntry: ({ modulePath = '', word = '', originVerse: entryOriginVerse = 0 } = {}) => {
-      if (!modulePath || !word) return;
-      store.setActiveDictionary(modulePath, { silent: true });
-      openCompanionEntryInDictionary(modulePath, word, Number(entryOriginVerse) || originVerse);
+    onOpenDictionaryEntry: ({ modulePath = '', word = '' } = {}) => {
+      if (!word) return;
+      openDictionaryPopupFromApp(word, { modulePath });
     },
     onSearchBible: (query) => {
       if (!query) return;
@@ -1652,6 +1196,14 @@ function openShebanqFreqDialog(payload = {}) {
         autoRun: true
       });
     }
+  });
+
+  registerModalRootPanelTab({
+    id: 'panel:shebanq',
+    title: 'Frequência no Original',
+    subtitle: String((payload && (payload.lemma || payload.surface)) || ''),
+    icon: 'search',
+    onReopen: () => openShebanqFreqDialog(payload)
   });
 }
 
@@ -1666,8 +1218,7 @@ function openPeopleDialog({
   restoreMemory = false
 } = {}) {
   saveCurrentReaderScroll();
-  closeShellPopover();
-  closeWordActionPopover();
+  closeTransientUi();
   closeAllDockedWorkspaces({ keep: 'people' });
 
   markActiveWorkspace('people');
@@ -1696,16 +1247,15 @@ function openPeopleDialog({
     docked: true,
     restoreMemory: shouldRestore,
     onNavigateBible: (parsed) => {
-      navigateToBibleReference(parsed, {
-        recordHistory: true,
-        originVerse: Number(verse) || 0
-      });
+      openBiblePopupFromApp(parsed);
     },
     onLookupDictionary: (term, opts) => {
-      openPersonInDictionary(term, {
-        ...(opts || {}),
-        originVerse: (opts && opts.originVerse) || verse || 0
-      });
+      const cands = buildPersonDictionaryCandidates(
+        term,
+        (opts && opts.fallbackTerms) || [],
+        (opts && opts.originalName) || ''
+      );
+      openDictionaryPopupFromApp(cands[0] || term, { moduleHint: 'person' });
     },
     onOpenPlace: (payload) => {
       openPersonPlaceTarget(payload);
@@ -1757,10 +1307,7 @@ async function openEventPersonTarget({ name = '', originalName = '', originVerse
     appLogger.warn('EVENTS_PERSON', `Falha ao localizar "${primaryQuery}" na genealogia`, err);
   }
 
-  openPersonInDictionary(cleanName || cleanOrig, {
-    originalName: cleanOrig,
-    originVerse
-  });
+  openDictionaryPopupFromApp(cleanName || cleanOrig, { moduleHint: 'person' });
 }
 
 async function openEventPlaceTarget({ name = '', originalName = '' } = {}) {
@@ -1796,8 +1343,7 @@ function openEventsDialog({
   restoreMemory = false
 } = {}) {
   saveCurrentReaderScroll();
-  closeShellPopover();
-  closeWordActionPopover();
+  closeTransientUi();
   closeAllDockedWorkspaces({ keep: 'timeline' });
 
   markActiveWorkspace('timeline');
@@ -1816,10 +1362,7 @@ function openEventsDialog({
     docked: true,
     restoreMemory: shouldRestore,
     onNavigateBible: (parsed) => {
-      navigateToBibleReference(parsed, {
-        recordHistory: true,
-        originVerse: Number(verse) || 0
-      });
+      openBiblePopupFromApp(parsed);
     },
     onOpenPerson: (payload) => {
       openEventPersonTarget(payload);
@@ -1839,14 +1382,12 @@ function openVisualStudioDialog({
   restoreMemory = false
 } = {}) {
   saveCurrentReaderScroll();
-  closeShellPopover();
-  closeWordActionPopover();
+  closeTransientUi();
   closeAllDockedWorkspaces({ keep: 'visual_studio' });
 
   markActiveWorkspace('visual_studio');
   syncModeChrome();
 
-  const st = store.getState();
   const hasExplicit = Boolean(initialTab || initialScopeType || Number(initialBook) > 0 || Number(initialChapter) > 0);
   const shouldRestore = restoreMemory || !hasExplicit;
 
@@ -1860,16 +1401,10 @@ function openVisualStudioDialog({
     restoreMemory: shouldRestore,
     onNavigateVerse: ({ book, chapter, verse }) => {
       if (!book || !chapter) return;
-      navigateToBibleReference(
-        { book, chapter, verse: verse || 1 },
-        { recordHistory: true, originVerse: st.verse || 0 }
-      );
+      openBiblePopupFromApp({ book, chapter, verse: verse || 1 });
     },
     onLookupDictionary: (term, opts) => {
-      openTermInDictionary(term, {
-        ...(opts || {}),
-        originVerse: st.verse || 0
-      });
+      openDictionaryPopupFromApp(term, opts || {});
     }
   });
 }
@@ -1882,8 +1417,7 @@ function openSacrificesDialog({
   restoreMemory = false
 } = {}) {
   saveCurrentReaderScroll();
-  closeShellPopover();
-  closeWordActionPopover();
+  closeTransientUi();
   closeAllDockedWorkspaces({ keep: 'sacrifices' });
 
   markActiveWorkspace('sacrifices');
@@ -1907,16 +1441,10 @@ function openSacrificesDialog({
     restoreMemory: shouldRestore,
     onNavigateBible: (parsed) => {
       if (!parsed || !parsed.book) return;
-      navigateToBibleReference(parsed, {
-        recordHistory: true,
-        originVerse: st.verse || 0
-      });
+      openBiblePopupFromApp(parsed);
     },
     onLookupDictionary: (term, opts) => {
-      openTermInDictionary(term, {
-        ...(opts || {}),
-        originVerse: st.verse || 0
-      });
+      openDictionaryPopupFromApp(term, opts || {});
     },
     onAskAiWithGrounding: (prompt) => {
       openGeminiAiDialog({
@@ -1936,14 +1464,11 @@ function openGeminiAiDialog({
   restoreMemory = true
 } = {}) {
   saveCurrentReaderScroll();
-  closeShellPopover();
-  closeWordActionPopover();
+  closeTransientUi();
   closeAllDockedWorkspaces({ keep: 'gemini_ai' });
 
   markActiveWorkspace('gemini_ai');
   syncModeChrome();
-
-  const st = store.getState();
 
   openGeminiStudioModal({
     initialPrompt,
@@ -1953,10 +1478,7 @@ function openGeminiAiDialog({
     restoreMemory,
     onNavigateVerse: ({ book, chapter, verse }) => {
       if (!book || !chapter) return;
-      navigateToBibleReference(
-        { book, chapter, verse: verse || 1 },
-        { recordHistory: true, originVerse: st.verse || 0 }
-      );
+      openBiblePopupFromApp({ book, chapter, verse: verse || 1 });
     },
     onOpenSettings: (opts) => openSettingsSafe(opts || { initialTab: 'gemini' }),
     onToast: showToast
@@ -1971,9 +1493,7 @@ function openXrefsDialog({
   originText = '',
   originBibleLabel = ''
 } = {}) {
-  closeShellPopover();
-  closeWordActionPopover();
-  closeVerseActionsMenu();
+  closeTransientUi();
   const st = store.getState();
   const targetBook = Number(book) || st.book || 1;
   const targetChapter = Number(chapter) || st.chapter || 1;
@@ -1987,11 +1507,23 @@ function openXrefsDialog({
     originText,
     originBibleLabel,
     onNavigateBible: (parsed) => {
-      navigateToBibleReference(parsed, {
-        recordHistory: true,
-        originVerse: targetVerse
-      });
+      openBiblePopupFromApp(parsed);
     }
+  });
+
+  registerModalRootPanelTab({
+    id: 'panel:xrefs',
+    title: 'Referências Cruzadas',
+    subtitle: formatReference(targetBook, targetChapter, targetVerse),
+    icon: 'bible',
+    onReopen: () => openXrefsDialog({
+      book: targetBook,
+      chapter: targetChapter,
+      verse: targetVerse,
+      xrefsList,
+      originText,
+      originBibleLabel
+    })
   });
 }
 
@@ -2114,8 +1646,7 @@ function openUnifiedSearchDialog({
   restoreMemory = false
 } = {}) {
   saveCurrentReaderScroll();
-  closeShellPopover();
-  closeWordActionPopover();
+  closeTransientUi();
   closeAllDockedWorkspaces({ keep: 'search' });
 
   markActiveWorkspace('search');
@@ -2150,53 +1681,17 @@ function openUnifiedSearchDialog({
   });
 }
 
-async function openCompanionEntryInDictionary(modulePath, entryWord, originVerse = 0) {
-  saveCurrentReaderScroll();
-  closeAllDockedWorkspaces();
-
-  if (store.getActiveMode() === 'bible') {
-    pushCurrentBibleJumpOrigin(originVerse);
-  }
-
-  markActiveWorkspace('dictionary');
-  if (store.getActiveMode() !== 'dictionary') {
-    suppressModeAutoLoad = true;
-    store.setActiveMode('dictionary');
-    suppressModeAutoLoad = false;
-  }
-
-  recordRecentModule('dictionary', modulePath);
-  store.setActiveDictionary(modulePath, { silent: true });
-  syncModeChrome();
-  await openDictionaryEntry(entryWord, {
-    modulePath,
-    pushHistory: true,
-    fallbackAll: false,
-    directWord: true
-  });
-  patchWorkspaceState('dictionary', {
-    lastWord: entryWord,
-    lastModulePath: modulePath
-  });
-  setWorkspaceScroll('dictionary', 0);
-  syncJumpBackButton();
-}
-
-function handleOpenCompanionGroup({ verseObj, group, refLabel }) {
+function handleOpenCompanionGroup({ group, refLabel }) {
   if (!group || !group.module || !Array.isArray(group.entries) || !group.entries.length) {
     return;
   }
 
-  const originVerse = verseObj ? Number(verseObj.verse) || 0 : 0;
-
   if (group.entries.length === 1) {
-    openCompanionEntryInDictionary(group.module.path, group.entries[0], originVerse);
+    openDictionaryPopupFromApp(group.entries[0], { modulePath: group.module.path });
     return;
   }
 
-  closeShellPopover();
-  closeWordActionPopover();
-  closeVerseActionsMenu();
+  closeTransientUi();
   const modal = openModalShell({ title: `${group.label} — ${refLabel}` });
   if (!modal || !modal.body) return;
 
@@ -2217,7 +1712,7 @@ function handleOpenCompanionGroup({ verseObj, group, refLabel }) {
     const chosen = group.entries[idx];
     if (!chosen) return;
     closeModal();
-    openCompanionEntryInDictionary(group.module.path, chosen, originVerse);
+    openDictionaryPopupFromApp(chosen, { modulePath: group.module.path });
   });
 }
 
@@ -2238,7 +1733,7 @@ async function findBibleContainingBook(bookId, preferredModulePath = '') {
           };
         }
       } catch (err) {
-        // Segue para fallback na Bíblia ativa / demais Bíblias
+        // Segue para fallback na Bíblia ativa
       }
     }
   }
@@ -2268,7 +1763,7 @@ async function findBibleContainingBook(bookId, preferredModulePath = '') {
         return { bible: mod, books, switched: true };
       }
     } catch (err) {
-      // Continua procurando em outra Bíblia
+      // Continua procurando
     }
   }
 
@@ -2278,8 +1773,7 @@ async function findBibleContainingBook(bookId, preferredModulePath = '') {
 async function navigateToBibleReference({ book, chapter, verse, preferredModulePath = '' }, options = {}) {
   const originWorkspace = currentWorkspace;
   saveCurrentReaderScroll();
-  closeShellPopover();
-  closeWordActionPopover();
+  closeTransientUi();
   closeAllDockedWorkspaces();
   closeModal();
 
@@ -2308,10 +1802,7 @@ async function navigateToBibleReference({ book, chapter, verse, preferredModuleP
   if (options.recordHistory !== false) {
     const activeMode = store.getActiveMode();
     if (originWorkspace === 'library') {
-      jumpHistory.push({
-        mode: 'library',
-        label: 'Biblioteca'
-      });
+      jumpHistory.push({ mode: 'library', label: 'Biblioteca' });
       if (jumpHistory.length > 25) jumpHistory.shift();
     } else if (activeMode === 'dictionary') {
       const dState = getDictionaryViewState();
@@ -2375,6 +1866,7 @@ async function navigateToBibleReference({ book, chapter, verse, preferredModuleP
       await renderReader({ resetScroll: false, scrollToVerse: targetVerse });
       highlightAndScrollToVerse(targetVerse, false);
     }
+    refreshWorkspaceTabSubtitle('bible');
     syncJumpBackButton();
     return;
   }
@@ -2404,6 +1896,7 @@ async function navigateToBibleReference({ book, chapter, verse, preferredModuleP
   pendingScrollVerse = null;
   await renderReader({ resetScroll: false, scrollToVerse: targetVerse });
   highlightAndScrollToVerse(targetVerse, false);
+  refreshWorkspaceTabSubtitle('bible');
   syncJumpBackButton();
 }
 
@@ -2515,7 +2008,7 @@ async function goBackFromBibleJump() {
 
 async function openTermInDictionary(
   term,
-  { searchAll = false, moduleHint = '', sourceModulePath = '', fallbackTerms = [], originVerse = 0 } = {}
+  { searchAll = false, moduleHint = '', sourceModulePath = '', fallbackTerms = [] } = {}
 ) {
   const dicts = store.getDictionaries();
   if (!dicts.length && !sourceModulePath) {
@@ -2534,73 +2027,12 @@ async function openTermInDictionary(
     return;
   }
 
-  const candidates = [];
-  const pushCandidate = (val) => {
-    const clean = String(val || '').trim();
-    if (!clean) return;
-    if (!candidates.some((x) => x.toLowerCase() === clean.toLowerCase())) {
-      candidates.push(clean);
-    }
-  };
-
-  pushCandidate(term);
-  if (Array.isArray(fallbackTerms)) {
-    for (const ft of fallbackTerms) {
-      pushCandidate(ft);
-    }
-  }
-  if (!candidates.length) return;
-
-  saveCurrentReaderScroll();
-  closeAllDockedWorkspaces();
-
-  if (store.getActiveMode() === 'bible' && originVerse > 0) {
-    pushCurrentBibleJumpOrigin(originVerse);
-  }
-
-  markActiveWorkspace('dictionary');
-  if (store.getActiveMode() !== 'dictionary') {
-    suppressModeAutoLoad = true;
-    store.setActiveMode('dictionary');
-    suppressModeAutoLoad = false;
-  }
-
-  syncModeChrome();
-
-  let opened = null;
-  for (let i = 0; i < candidates.length; i++) {
-    const candidate = candidates[i];
-    const isLast = i === candidates.length - 1;
-    const hit = await openDictionaryEntry(candidate, {
-      moduleHint,
-      sourceModulePath,
-      pushHistory: true,
-      fallbackAll: true,
-      silentNotFound: !isLast
-    });
-    if (hit) {
-      opened = hit;
-      break;
-    }
-  }
-
-  if (opened && opened.modulePath) {
-    recordRecentModule('dictionary', opened.modulePath);
-    store.setActiveDictionary(opened.modulePath, { silent: true });
-    patchWorkspaceState('dictionary', {
-      lastWord: opened.word || candidates[0],
-      lastModulePath: opened.modulePath
-    });
-    setWorkspaceScroll('dictionary', 0);
-    updateDictionaryChrome({
-      activeModule: store.getDictionaries().find((m) => m.path === opened.modulePath) || null,
-      entryWord: opened.word || candidates[0]
-    });
-  }
-
-  if (originVerse > 0) {
-    syncJumpBackButton();
-  }
+  const chosenTerm = String(term || (Array.isArray(fallbackTerms) && fallbackTerms[0]) || '').trim();
+  if (!chosenTerm) return;
+  openDictionaryPopupFromApp(chosenTerm, {
+    modulePath: sourceModulePath || '',
+    moduleHint
+  });
 }
 
 async function renderActiveMode({ resetScroll = false } = {}) {
@@ -2667,6 +2099,7 @@ async function renderActiveMode({ resetScroll = false } = {}) {
 
   const st = store.getState();
   updateLastBibleRef(st.book, st.chapter, st.verse);
+  refreshWorkspaceTabSubtitle('bible');
 }
 
 async function syncPeopleDbFromNative(hasPermission) {
@@ -2679,7 +2112,7 @@ async function syncPeopleDbFromNative(hasPermission) {
       setPeopleDbPath('');
     }
   } catch (err) {
-    // Mantém estado local se a consulta falhar
+    // Mantém estado local
   }
 }
 
@@ -2692,7 +2125,7 @@ async function syncMaculaDbFromNative(hasPermission) {
     }
     await refreshMaculaBridgeStatus(true).catch(() => {});
   } catch (err) {
-    // Mantém snapshot anterior se a consulta falhar
+    // Mantém snapshot anterior
   }
 }
 
@@ -2820,7 +2253,8 @@ function bindShellEvents() {
     closeVerseActionsMenu();
     hideSelectionActionBar();
     openOverflowDropdown({
-      activeWorkspace: currentWorkspace
+      activeWorkspace: currentWorkspace,
+      subArea: currentWorkspace === 'exegesis' ? getExegesisActiveSubArea() : ''
     });
   });
 
@@ -2834,10 +2268,7 @@ function bindShellEvents() {
   });
 
   document.getElementById('btn-nav-picker')?.addEventListener('click', () => {
-    closeShellPopover();
-    closeWordActionPopover();
-    closeVerseActionsMenu();
-    hideSelectionActionBar();
+    closeTransientUi();
     openLocationPickerModal();
   });
 
@@ -2866,10 +2297,23 @@ function bindShellEvents() {
   });
 
   document.getElementById('btn-cmt-nav-picker')?.addEventListener('click', () => {
-    closeShellPopover();
-    closeVerseActionsMenu();
-    hideSelectionActionBar();
-    openLocationPickerModal();
+    closeTransientUi();
+    openLocationPickerModal({
+      mode: 'commentary',
+      onSelectCommentarySection: (sec) => {
+        if (!sec) return;
+        const cmtMod = store.getActiveCommentary();
+        openCommentaryFromSearch({
+          modulePath: cmtMod ? cmtMod.path : '',
+          book: sec.book,
+          chapter: sec.chapter,
+          verse: sec.fromVerse > 0 ? sec.fromVerse : 1,
+          fromVerse: sec.fromVerse || 0,
+          toVerse: sec.toVerse || 0,
+          scopeKind: sec.scopeKind || 'verse'
+        });
+      }
+    });
   });
 
   document.getElementById('btn-cmt-picker')?.addEventListener('click', (ev) => {
@@ -2920,7 +2364,6 @@ function bindShellEvents() {
     openActiveDictionaryTerms();
   });
 
-  // Persistência contínua de rolagem para Bíblia, Comentário e Dicionário
   const scrollBox = document.getElementById('reader-scroll');
   scrollBox?.addEventListener('scroll', () => {
     if (READER_WORKSPACES.has(currentWorkspace)) {
@@ -3039,9 +2482,11 @@ function bindStateEvents() {
     if (store.getActiveMode() === 'bible') {
       setWorkspaceScroll('bible', 0);
       updateLastBibleRef(b, c, v);
+      refreshWorkspaceTabSubtitle('bible');
     } else if (store.getActiveMode() === 'commentary') {
       setWorkspaceScroll('commentary', 0);
       markCommentarySynced(b, c, v);
+      refreshWorkspaceTabSubtitle('commentary');
     }
 
     if (suppressLocationAutoLoad) return;
@@ -3063,6 +2508,7 @@ function bindStateEvents() {
 
     if (store.getActiveMode() === 'bible') {
       updateLastBibleRef(b, c, v);
+      refreshWorkspaceTabSubtitle('bible');
     }
     if (store.getActiveMode() === 'commentary') {
       markCommentarySynced(b, c, v);
@@ -3117,7 +2563,7 @@ async function restoreInitialWorkspace() {
       savedWs = 'exegesis';
     }
   } catch (err) {
-    // Ignora caso localStorage esteja indisponível
+    // Ignora
   }
 
   if (READER_WORKSPACES.has(savedWs)) {
@@ -3133,27 +2579,17 @@ async function restoreInitialWorkspace() {
 
   await renderActiveMode({ resetScroll: false });
 
-  if (savedWs === 'library') {
-    openLibraryDialog({ restoreMemory: true });
-  } else if (savedWs === 'exegesis') {
-    openExegesisDialog({ restoreMemory: true });
-  } else if (savedWs === 'maps') {
-    openMapsDialog(null, null, { restoreMemory: true });
-  } else if (savedWs === 'photos') {
-    openPhotosDialog({ restoreMemory: true });
-  } else if (savedWs === 'timeline') {
-    openEventsDialog({ restoreMemory: true });
-  } else if (savedWs === 'people') {
-    openPeopleDialog({ restoreMemory: true });
-  } else if (savedWs === 'visual_studio') {
-    openVisualStudioDialog({ restoreMemory: true });
-  } else if (savedWs === 'sacrifices') {
-    openSacrificesDialog({ restoreMemory: true });
-  } else if (savedWs === 'gemini_ai') {
-    openGeminiAiDialog({ restoreMemory: true });
-  } else if (savedWs === 'search') {
-    openUnifiedSearchDialog({ restoreMemory: true });
-  } else {
+  if (savedWs === 'library') openLibraryDialog({ restoreMemory: true });
+  else if (savedWs === 'exegesis') openExegesisDialog({ restoreMemory: true });
+  else if (savedWs === 'maps') openMapsDialog(null, null, { restoreMemory: true });
+  else if (savedWs === 'photos') openPhotosDialog({ restoreMemory: true });
+  else if (savedWs === 'timeline') openEventsDialog({ restoreMemory: true });
+  else if (savedWs === 'people') openPeopleDialog({ restoreMemory: true });
+  else if (savedWs === 'visual_studio') openVisualStudioDialog({ restoreMemory: true });
+  else if (savedWs === 'sacrifices') openSacrificesDialog({ restoreMemory: true });
+  else if (savedWs === 'gemini_ai') openGeminiAiDialog({ restoreMemory: true });
+  else if (savedWs === 'search') openUnifiedSearchDialog({ restoreMemory: true });
+  else {
     markActiveWorkspace(store.getActiveMode());
     syncModeChrome();
   }
@@ -3162,6 +2598,19 @@ async function restoreInitialWorkspace() {
 async function bootstrap() {
   applyVisualPrefs(store.getPrefs());
   initWorkspaceTopbarBridge();
+
+  initAppTabsAndPopups({
+    getCurrentWorkspace: () => currentWorkspace,
+    getWorkspaceSubtitle: (ws) => getWorkspaceTabSubtitle(ws),
+    openWorkspace: (ws) => openWorkspaceById(ws),
+    closeWorkspace: (ws, opts) => closeWorkspaceById(ws, opts),
+    navigateFullBible: (target) => navigateToBibleReference(target, { recordHistory: true }),
+    navigateFullCommentary: (target) => openCommentaryFromSearch(target),
+    navigateFullDictionary: (target) => openDictionaryFromSearch(target),
+    onBeforeOpenPopup: () => closeTransientUi(),
+    showToast
+  });
+
   ensureLibraryStyles();
   ensurePeopleStyles();
   ensureEventsStyles();
@@ -3189,7 +2638,7 @@ async function bootstrap() {
   });
 
   registerGeminiAppBridge({
-    navigateToBible: (parsed) => navigateToBibleReference(parsed, { recordHistory: true }),
+    navigateToBible: (parsed) => openBiblePopupFromApp(parsed),
     openLibrary: (opts) => openLibraryDialog(opts || {}),
     openExegesis: (opts) => openExegesisDialog(opts || {}),
     openMaps: (markerInfo, initialPlace, opts) => openMapsDialog(markerInfo, initialPlace, opts || {}),
@@ -3199,8 +2648,8 @@ async function bootstrap() {
     openVisualStudio: (opts) => openVisualStudioDialog(opts || {}),
     openSacrifices: (opts) => openSacrificesDialog(opts || {}),
     openXrefs: (opts) => openXrefsDialog(opts || {}),
-    openDictionaryTerm: (term, opts) => openTermInDictionary(term, opts || {}),
-    openCommentary: (opts) => openCommentaryFromSearch(opts || {}),
+    openDictionaryTerm: (term, opts) => openDictionaryPopupFromApp(term, opts || {}),
+    openCommentary: (opts) => openCommentaryPopupFromApp(opts || {}),
     openMaculaPanel: (opts) => openMaculaPanelDialog(opts || {}),
     openDownloadInbox: () => openDownloadInboxDialog(),
     showToast
@@ -3222,38 +2671,29 @@ async function bootstrap() {
     const libraryInfo = getLibraryStatsSnapshot();
 
     const placesLabel = placesInfo.loaded
-      ? `OpenBible v3 + Theographic (${placesInfo.totalPlaces} locais em ${placesInfo.chapterCount} caps. • conf:${placesInfo.withConfidence || 0}, alt:${placesInfo.withCandidates || 0}, sítios:${placesInfo.withModernName || 0})`
+      ? `OpenBible v3 + Theographic (${placesInfo.totalPlaces} locais em ${placesInfo.chapterCount} caps.)`
       : `Catálogo base (${placesInfo.totalPlaces} locais)`;
-
-    const geoCacheTags = [];
-    if (geoInfo.lpfFullCached) geoCacheTags.push('LPF completo');
-    if (geoInfo.placesRawCount > 0) geoCacheTags.push('places.json');
-    if (geoInfo.openBibleSourcesCount > 0) geoCacheTags.push(`${geoInfo.openBibleSourcesCount} fontes`);
-
     const geoLabel = geoInfo.paulLoaded
-      ? `${geoInfo.journeysCount} rotas, ${geoInfo.epochsCount || 0} épocas, ${geoInfo.refugeCount || 0} cid. refúgio, ${geoInfo.roadsCount} estradas, ${geoInfo.waterBodiesCount || 0} água, ${geoInfo.openBiblePhotoCount || 0} fotos OpenBible, ${geoInfo.lpfTotalFeatures} LPF` +
-        (geoCacheTags.length ? ` • offline: ${geoCacheTags.join(', ')}` : '')
+      ? `${geoInfo.journeysCount} rotas, ${geoInfo.epochsCount || 0} épocas, ${geoInfo.roadsCount} estradas`
       : 'Não carregado';
-
     const aerialLabel = aerialInfo.loaded
-      ? `Dalman 1925 (${aerialInfo.totalPlates} pranchas • rest:${aerialInfo.withRestored || 0}, orig:${aerialInfo.withOriginal || 0}, marc:${aerialInfo.withRegions || 0} [${aerialInfo.totalRegions || 0} áreas])`
+      ? `Dalman 1925 (${aerialInfo.totalPlates} pranchas)`
       : 'Não carregado';
-
     const peopleLabel = peopleInfo.source === 'theographic'
-      ? `Theographic (${peopleInfo.count} pessoas, ${peopleInfo.groupCount || 0} grupos, ${peopleInfo.placeCount || 0} locais)`
+      ? `Theographic (${peopleInfo.count} pessoas)`
       : (peoplePath ? getFileNameFromPath(peoplePath) : 'Não configurado');
     const eventsLabel = eventsInfo.loaded
       ? `Theographic (${eventsInfo.count} eventos)`
       : 'Não carregado';
     const xrefLabel = xrefInfo.loaded
-      ? `OpenBible.info (${xrefInfo.totalLinks} refs em ${xrefInfo.totalVerses} vers.)`
+      ? `OpenBible.info (${xrefInfo.totalLinks} refs)`
       : 'Não carregado';
     const libraryLabel = libraryInfo.loaded
-      ? `${libraryInfo.totalBooks} livro(s) (${libraryInfo.groupsCount} gêneros, ${libraryInfo.organizedCount || 0} organizados)`
+      ? `${libraryInfo.totalBooks} livro(s)`
       : 'Não aberta nesta sessão';
     const maculaLabel = maculaDbSnapshot && maculaDbSnapshot.valid
-      ? `${getFileNameFromPath(maculaDbSnapshot.path)} (${maculaDbSnapshot.tokensCount || 0} tokens • cond:${maculaDbSnapshot.conditionalsCount || 0} • falantes:${maculaDbSnapshot.speakersCount || 0} • árvores:${maculaDbSnapshot.treesCount || 0})`
-      : 'Aguardando macula_bible.db em EstudoBiblico/Bancos/MACULA';
+      ? `${getFileNameFromPath(maculaDbSnapshot.path)} (${maculaDbSnapshot.tokensCount || 0} tokens)`
+      : 'Aguardando macula_bible.db';
 
     return {
       'Ambiente nativo': nativeBridge.isNative() ? 'Android (Capacitor)' : 'Navegador Web',
@@ -3269,19 +2709,16 @@ async function bootstrap() {
       'Base de pessoas': peopleLabel,
       'Eventos bíblicos': eventsLabel,
       'Referências cruzadas': xrefLabel,
-      'Bíblia ativa': bible ? `${getPreferredModuleLabel(bible, '', 'bible')} (${bible.fileName || ''}) • ${formatReference(st.book, st.chapter, st.verse || 1)}` : 'Nenhuma',
-      'Comentário ativo': cmt ? `${getPreferredModuleLabel(cmt, '', 'commentary')} (${cmt.fileName || ''})` : 'Nenhum',
-      'Dicionário ativo': dict ? `${getPreferredModuleLabel(dict, '', 'dictionary')} (${dict.fileName || ''}) • verbete: ${dState.currentEntry ? dState.currentEntry.word : 'nenhum'}` : 'Nenhum',
-      'Opções busca dic.': JSON.stringify(dState.searchOptions || {})
+      'Bíblia ativa': bible ? `${getPreferredModuleLabel(bible, '', 'bible')} • ${formatReference(st.book, st.chapter, st.verse || 1)}` : 'Nenhuma',
+      'Comentário ativo': cmt ? getPreferredModuleLabel(cmt, '', 'commentary') : 'Nenhum',
+      'Dicionário ativo': dict ? `${getPreferredModuleLabel(dict, '', 'dictionary')} • ${dState.currentEntry ? dState.currentEntry.word : 'nenhum'}` : 'Nenhum'
     };
   });
 
+  // Qualquer passagem bíblica tocada em qualquer lugar do app abre o Popup da Bíblia
   initGlobalBibleRefs({
-    onNavigate: (parsed, meta) => {
-      navigateToBibleReference(parsed, {
-        recordHistory: true,
-        sourceEl: meta && meta.sourceEl
-      });
+    onNavigate: (parsed) => {
+      openBiblePopupFromApp(parsed);
     },
     onInvalidRef: (raw) => {
       showToast(`Referência não reconhecida: ${raw}`);
@@ -3307,9 +2744,9 @@ async function bootstrap() {
     onOpenVersePeople: (payload) => openPeopleDialog(payload),
     onOpenVerseEvents: (payload) => openEventsDialog(payload),
     onOpenVerseXrefs: (payload) => openXrefsDialog(payload),
-    onOpenCommentary: (payload) => openCommentaryFromSearch(payload),
+    onOpenCommentary: (payload) => openCommentaryPopupFromApp(payload),
     onTapUnlinkedWord: (payload) => handleTapUnlinkedWord(payload),
-    onBibleChromeUpdated: () => {},
+    onBibleChromeUpdated: () => refreshWorkspaceTabSubtitle('bible'),
     onOpenAiWithPrompt: (prompt) => openGeminiAiDialog({
       initialPrompt: prompt,
       autoSend: true,
@@ -3324,7 +2761,7 @@ async function bootstrap() {
     onOpenFootnote: (ref, text) => openFootnoteModal(ref, text),
     onToast: showToast,
     onNavigateBible: (parsed) => {
-      navigateToBibleReference(parsed, { recordHistory: true });
+      openBiblePopupFromApp(parsed);
     },
     onLookupDictionary: (term, opts) => openTermInDictionary(term, opts),
     onOpenCommentaryPicker: () => openCommentaryPickerFrom(),
@@ -3355,7 +2792,7 @@ async function bootstrap() {
       updateDictionaryChrome(meta);
     },
     onNavigateBible: (parsed) => {
-      navigateToBibleReference(parsed, { recordHistory: true });
+      openBiblePopupFromApp(parsed);
     }
   });
 
@@ -3365,7 +2802,7 @@ async function bootstrap() {
       initialQuery: text,
       autoRun: true
     }),
-    onSearchDictionary: (text) => openTermInDictionary(text, { searchAll: false }),
+    onSearchDictionary: (text) => openDictionaryPopupFromApp(text),
     onSearchCommentary: (text) => openUnifiedSearchDialog({
       kind: 'commentary',
       initialQuery: text,
@@ -3377,12 +2814,21 @@ async function bootstrap() {
       autoRun: true
     }),
     onSendToNote: (text) => {
-      sendSelectedTextToNote(text).catch((err) => {
+      sendSelectedTextToNote(text, {
+        ctx: getCurrentSelectionContext(),
+        onNotesChanged: () => {
+          if (currentWorkspace === 'bible') renderReader({ resetScroll: false });
+        },
+        showToast
+      }).catch((err) => {
         showToast(err && err.message ? err.message : 'Erro ao enviar trecho para nota.');
       });
     },
     onSendToStudy: (text) => {
-      sendSelectedTextToStudy(text);
+      sendSelectedTextToStudy(text, {
+        ctx: getCurrentSelectionContext(),
+        showToast
+      });
     },
     onSendToAi: (text) => openGeminiAiDialog({
       initialPrompt: text,
