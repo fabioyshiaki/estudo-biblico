@@ -22,12 +22,11 @@ import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Motor neural Kokoro-82M 100% offline em Português do Brasil via sherpa-onnx (.aar) + AudioTrack.
- * - Carrega os arquivos do modelo a partir do armazenamento externo em modo somente leitura:
- *   /storage/emulated/0/EstudoBiblico/Vozes/kokoro/ (aceita também subpasta extraída automaticamente,
- *   como EstudoBiblico/Vozes/kokoro/kokoro-multi-lang-v1_0/).
- * - Usa inicialização preguiçosa (lazy) em thread dedicada para não atrasar a abertura do app.
- * - Invoca o sherpa-onnx por reflexão segura para manter compatibilidade entre versões do .aar
- *   e evitar falhas de compilação se campos opcionais mudarem em novos releases.
+ * - Carrega os arquivos do modelo em modo somente leitura a partir de:
+ *   /storage/emulated/0/EstudoBiblico/Vozes/kokoro/ (ou subpasta extraída como kokoro-multi-lang-v1_0/).
+ * - Mantém dictDir e lexicon vazios ("") para ativar o frontend espeak-ng em Português (pt-br / pt),
+ *   evitando a falha de validação do sherpa-onnx quando a pasta dict/ chinesa existe no pacote.
+ * - Valida sampleRate e numSpeakers imediatamente após instanciar o OfflineTts para evitar falhas silenciosas.
  */
 public class KokoroTtsEngine {
 
@@ -45,7 +44,10 @@ public class KokoroTtsEngine {
 
     private volatile Object offlineTtsInstance = null;
     private volatile String loadedModelDirPath = "";
+    private volatile String loadedModelFileName = "";
+    private volatile String loadedLang = "pt-br";
     private volatile int detectedNumSpeakers = 53;
+    private volatile int detectedSampleRate = 24000;
     private volatile AudioTrack activeTrack = null;
 
     public KokoroTtsEngine(Context context, NativeTtsEngine.EventCallback callback) {
@@ -114,16 +116,45 @@ public class KokoroTtsEngine {
         return fallback;
     }
 
+    private File resolveEspeakDataDir(File dir) {
+        if (dir == null || !dir.exists() || !dir.isDirectory()) return null;
+        File direct = new File(dir, "espeak-ng-data");
+        if (direct.exists() && direct.isDirectory()) {
+            if (new File(direct, "phontab").exists()) {
+                return direct;
+            }
+            File nested = new File(direct, "espeak-ng-data");
+            if (nested.exists() && nested.isDirectory() && new File(nested, "phontab").exists()) {
+                return nested;
+            }
+            return direct;
+        }
+        return null;
+    }
+
+    private String detectPreferredPtLang(File espeakDir) {
+        if (espeakDir != null && espeakDir.isDirectory()) {
+            File roaDir = new File(new File(espeakDir, "lang"), "roa");
+            if (new File(roaDir, "pt-BR").exists() || new File(roaDir, "pt-br").exists()) {
+                return "pt-br";
+            }
+            if (new File(roaDir, "pt").exists()) {
+                return "pt";
+            }
+        }
+        return "pt-br";
+    }
+
     private boolean isValidKokoroDir(File dir) {
         if (dir == null || !dir.exists() || !dir.isDirectory()) return false;
         File model = findOnnxModelFile(dir);
         File voices = new File(dir, "voices.bin");
         File tokens = new File(dir, "tokens.txt");
-        File espeak = new File(dir, "espeak-ng-data");
+        File espeak = resolveEspeakDataDir(dir);
         return model != null
             && voices.exists() && voices.isFile() && voices.canRead()
             && tokens.exists() && tokens.isFile() && tokens.canRead()
-            && espeak.exists() && espeak.isDirectory();
+            && espeak != null;
     }
 
     public boolean isSherpaLibraryAvailable() {
@@ -198,26 +229,43 @@ public class KokoroTtsEngine {
         synthExecutor.execute(() -> {
             if (mySeq != playbackSeq.get()) return;
             try {
-                Object tts = ensureInitialized();
+                Object tts = ensureInitialized(null, false);
                 if (mySeq != playbackSeq.get()) return;
 
                 int sid = resolveSpeakerId(voiceName, detectedNumSpeakers);
                 Object generatedAudio = invokeGenerate(tts, clean, sid, safeSpeed);
                 if (mySeq != playbackSeq.get()) return;
 
-                if (generatedAudio == null) {
-                    notifyError(uid, "Kokoro-82M não retornou áudio para este trecho.");
-                    return;
+                float[] samples = generatedAudio != null ? extractSamples(generatedAudio) : null;
+                int sampleRate = generatedAudio != null ? extractSampleRate(generatedAudio) : 0;
+
+                // Se pt-br retornar vazio nesta versão do espeak-ng-data, tenta automaticamente com lang="pt"
+                if ((samples == null || samples.length == 0) && "pt-br".equalsIgnoreCase(loadedLang)) {
+                    tts = ensureInitialized("pt", true);
+                    if (mySeq != playbackSeq.get()) return;
+                    sid = resolveSpeakerId(voiceName, detectedNumSpeakers);
+                    generatedAudio = invokeGenerate(tts, clean, sid, safeSpeed);
+                    if (mySeq != playbackSeq.get()) return;
+                    samples = generatedAudio != null ? extractSamples(generatedAudio) : null;
+                    sampleRate = generatedAudio != null ? extractSampleRate(generatedAudio) : 0;
                 }
 
-                float[] samples = extractSamples(generatedAudio);
-                int sampleRate = extractSampleRate(generatedAudio);
                 if (samples == null || samples.length == 0) {
-                    notifyError(uid, "Áudio vazio gerado pelo Kokoro-82M.");
+                    notifyError(
+                        uid,
+                        "Áudio vazio no Kokoro-82M (sr=" + detectedSampleRate
+                            + ", spk=" + detectedNumSpeakers
+                            + ", sid=" + sid
+                            + ", lang=" + loadedLang
+                            + ", arq=" + loadedModelFileName + ")."
+                    );
                     return;
                 }
 
-                boolean completed = playPcmSamples(samples, sampleRate > 0 ? sampleRate : 24000, mySeq);
+                int effectiveRate = sampleRate > 0
+                    ? sampleRate
+                    : (detectedSampleRate > 0 ? detectedSampleRate : 24000);
+                boolean completed = playPcmSamples(samples, effectiveRate, mySeq);
                 if (completed && mySeq == playbackSeq.get()) {
                     notifyDone(uid);
                 }
@@ -251,36 +299,48 @@ public class KokoroTtsEngine {
         } catch (Exception ignored) {}
 
         synchronized (initLock) {
-            if (offlineTtsInstance != null) {
-                try {
-                    Method rel = offlineTtsInstance.getClass().getMethod("release");
-                    rel.invoke(offlineTtsInstance);
-                } catch (Throwable ignored) {}
-                offlineTtsInstance = null;
-                loadedModelDirPath = "";
-            }
+            releaseLoadedInstanceLocked();
         }
     }
 
-    private Object ensureInitialized() throws Exception {
+    private void releaseLoadedInstanceLocked() {
+        if (offlineTtsInstance != null) {
+            try {
+                Method rel = offlineTtsInstance.getClass().getMethod("release");
+                rel.invoke(offlineTtsInstance);
+            } catch (Throwable ignored) {}
+            offlineTtsInstance = null;
+            loadedModelDirPath = "";
+            loadedModelFileName = "";
+        }
+    }
+
+    private Object ensureInitialized(String langOverride, boolean forceReload) throws Exception {
         File dir = resolveModelDir();
         if (dir == null) {
             throw new IllegalStateException("Pasta do modelo Kokoro não encontrada em " + getExpectedBaseDirPath());
         }
         String absDir = dir.getAbsolutePath();
+        File espeakDir = resolveEspeakDataDir(dir);
+        if (espeakDir == null || !new File(espeakDir, "phontab").exists()) {
+            throw new IllegalStateException(
+                "Pasta espeak-ng-data incompleta (arquivo phontab ausente) em " + absDir
+            );
+        }
+
+        String targetLang = (langOverride != null && !langOverride.trim().isEmpty())
+            ? langOverride.trim()
+            : detectPreferredPtLang(espeakDir);
 
         synchronized (initLock) {
-            if (offlineTtsInstance != null && absDir.equals(loadedModelDirPath)) {
+            if (!forceReload
+                && offlineTtsInstance != null
+                && absDir.equals(loadedModelDirPath)
+                && targetLang.equalsIgnoreCase(loadedLang)) {
                 return offlineTtsInstance;
             }
 
-            if (offlineTtsInstance != null) {
-                try {
-                    offlineTtsInstance.getClass().getMethod("release").invoke(offlineTtsInstance);
-                } catch (Throwable ignored) {}
-                offlineTtsInstance = null;
-                loadedModelDirPath = "";
-            }
+            releaseLoadedInstanceLocked();
 
             File modelFile = findOnnxModelFile(dir);
             if (modelFile == null) {
@@ -288,24 +348,22 @@ public class KokoroTtsEngine {
             }
             File voicesFile = new File(dir, "voices.bin");
             File tokensFile = new File(dir, "tokens.txt");
-            File espeakDir = new File(dir, "espeak-ng-data");
-            File dictDir = new File(dir, "dict");
 
             Class<?> kokoroCfgCls = Class.forName("com.k2fsa.sherpa.onnx.OfflineTtsKokoroModelConfig");
             Object kokoroCfg = instantiateKotlinConfig(kokoroCfgCls);
-            invokeSetterIfPresent(kokoroCfg, "setModel", modelFile.getAbsolutePath());
-            invokeSetterIfPresent(kokoroCfg, "setVoices", voicesFile.getAbsolutePath());
-            invokeSetterIfPresent(kokoroCfg, "setTokens", tokensFile.getAbsolutePath());
-            invokeSetterIfPresent(kokoroCfg, "setDataDir", espeakDir.getAbsolutePath());
-            invokeSetterIfPresent(kokoroCfg, "setLang", "pt-br");
+            invokeRequiredSetter(kokoroCfg, "setModel", modelFile.getAbsolutePath());
+            invokeRequiredSetter(kokoroCfg, "setVoices", voicesFile.getAbsolutePath());
+            invokeRequiredSetter(kokoroCfg, "setTokens", tokensFile.getAbsolutePath());
+            invokeRequiredSetter(kokoroCfg, "setDataDir", espeakDir.getAbsolutePath());
+            invokeSetterIfPresent(kokoroCfg, "setLang", targetLang);
             invokeSetterIfPresent(kokoroCfg, "setLengthScale", 1.0f);
-            if (dictDir.exists() && dictDir.isDirectory()) {
-                invokeSetterIfPresent(kokoroCfg, "setDictDir", dictDir.getAbsolutePath());
-            }
+            // Crítico para PT-BR: dictDir e lexicon DEVEM permanecer vazios para usar espeak-ng
+            invokeSetterIfPresent(kokoroCfg, "setDictDir", "");
+            invokeSetterIfPresent(kokoroCfg, "setLexicon", "");
 
             Class<?> modelCfgCls = Class.forName("com.k2fsa.sherpa.onnx.OfflineTtsModelConfig");
             Object modelCfg = instantiateKotlinConfig(modelCfgCls);
-            invokeSetterIfPresent(modelCfg, "setKokoro", kokoroCfg);
+            invokeRequiredSetter(modelCfg, "setKokoro", kokoroCfg);
             int threads = Math.max(2, Math.min(4, Runtime.getRuntime().availableProcessors() / 2));
             invokeSetterIfPresent(modelCfg, "setNumThreads", threads);
             invokeSetterIfPresent(modelCfg, "setProvider", "cpu");
@@ -313,20 +371,35 @@ public class KokoroTtsEngine {
 
             Class<?> ttsCfgCls = Class.forName("com.k2fsa.sherpa.onnx.OfflineTtsConfig");
             Object ttsCfg = instantiateKotlinConfig(ttsCfgCls);
-            invokeSetterIfPresent(ttsCfg, "setModel", modelCfg);
+            invokeRequiredSetter(ttsCfg, "setModel", modelCfg);
             invokeSetterIfPresent(ttsCfg, "setMaxNumSentences", 1);
 
             Class<?> ttsCls = Class.forName("com.k2fsa.sherpa.onnx.OfflineTts");
             Constructor<?> ctor = ttsCls.getConstructor(AssetManager.class, ttsCfgCls);
             Object ttsObj = ctor.newInstance((AssetManager) null, ttsCfg);
 
-            int numSpk = queryNumSpeakers(ttsObj);
-            if (numSpk > 0) {
-                detectedNumSpeakers = numSpk;
+            int sr = queryIntGetter(ttsObj, new String[] { "sampleRate", "getSampleRate" });
+            int numSpk = queryIntGetter(ttsObj, new String[] { "numSpeakers", "getNumSpeakers" });
+
+            if (sr <= 0 || numSpk <= 0) {
+                try {
+                    ttsObj.getClass().getMethod("release").invoke(ttsObj);
+                } catch (Throwable ignored) {}
+                long modelMb = Math.round(modelFile.length() / (1024.0 * 1024.0));
+                throw new IllegalStateException(
+                    "Falha ao inicializar Kokoro-82M no sherpa-onnx (sr=" + sr
+                        + ", spk=" + numSpk
+                        + ", lang=" + targetLang
+                        + ", arq=" + modelFile.getName() + " [" + modelMb + "MB])."
+                );
             }
 
+            detectedSampleRate = sr;
+            detectedNumSpeakers = numSpk;
             offlineTtsInstance = ttsObj;
             loadedModelDirPath = absDir;
+            loadedModelFileName = modelFile.getName();
+            loadedLang = targetLang;
             return ttsObj;
         }
     }
@@ -337,7 +410,6 @@ public class KokoroTtsEngine {
             noArg.setAccessible(true);
             return noArg.newInstance();
         } catch (NoSuchMethodException ignored) {
-            // Fallback para construtor sintético com DefaultConstructorMarker do Kotlin
             for (Constructor<?> c : cls.getDeclaredConstructors()) {
                 Class<?>[] pTypes = c.getParameterTypes();
                 if (pTypes.length >= 2
@@ -347,7 +419,7 @@ public class KokoroTtsEngine {
                     for (int i = 0; i < pTypes.length - 2; i++) {
                         args[i] = defaultValueFor(pTypes[i]);
                     }
-                    args[pTypes.length - 2] = -1; // bitmask: usar todos os valores padrão
+                    args[pTypes.length - 2] = -1;
                     args[pTypes.length - 1] = null;
                     c.setAccessible(true);
                     return c.newInstance(args);
@@ -370,8 +442,16 @@ public class KokoroTtsEngine {
         return null;
     }
 
-    private static void invokeSetterIfPresent(Object target, String methodName, Object value) {
-        if (target == null || methodName == null) return;
+    private static void invokeRequiredSetter(Object target, String methodName, Object value) throws Exception {
+        if (!invokeSetterIfPresent(target, methodName, value)) {
+            throw new NoSuchMethodException(
+                "Setter obrigatório não encontrado: " + target.getClass().getSimpleName() + "." + methodName
+            );
+        }
+    }
+
+    private static boolean invokeSetterIfPresent(Object target, String methodName, Object value) {
+        if (target == null || methodName == null) return false;
         for (Method m : target.getClass().getMethods()) {
             if (!methodName.equals(m.getName())) continue;
             Class<?>[] params = m.getParameterTypes();
@@ -379,10 +459,13 @@ public class KokoroTtsEngine {
             if (isAssignable(params[0], value)) {
                 try {
                     m.invoke(target, value);
-                    return;
-                } catch (Throwable ignored) {}
+                    return true;
+                } catch (Throwable ignored) {
+                    return false;
+                }
             }
         }
+        return false;
     }
 
     private static boolean isAssignable(Class<?> paramType, Object value) {
@@ -396,18 +479,19 @@ public class KokoroTtsEngine {
         return false;
     }
 
-    private static int queryNumSpeakers(Object ttsObj) {
-        String[] candidates = new String[] { "numSpeakers", "getNumSpeakers" };
+    private static int queryIntGetter(Object target, String[] candidates) {
+        if (target == null || candidates == null) return 0;
         for (String name : candidates) {
             try {
-                Method m = ttsObj.getClass().getMethod(name);
-                Object res = m.invoke(ttsObj);
+                Method m = target.getClass().getMethod(name);
+                if (m.getParameterTypes().length != 0) continue;
+                Object res = m.invoke(target);
                 if (res instanceof Number) {
                     return ((Number) res).intValue();
                 }
             } catch (Throwable ignored) {}
         }
-        return 53;
+        return 0;
     }
 
     private static Object invokeGenerate(Object ttsObj, String text, int sid, float speed) throws Exception {
@@ -442,16 +526,7 @@ public class KokoroTtsEngine {
     }
 
     private static int extractSampleRate(Object audioObj) {
-        for (String name : new String[] { "getSampleRate", "sampleRate" }) {
-            try {
-                Method m = audioObj.getClass().getMethod(name);
-                Object res = m.invoke(audioObj);
-                if (res instanceof Number) {
-                    return ((Number) res).intValue();
-                }
-            } catch (Throwable ignored) {}
-        }
-        return 24000;
+        return queryIntGetter(audioObj, new String[] { "getSampleRate", "sampleRate" });
     }
 
     private static int resolveSpeakerId(String voiceName, int numSpeakers) {
@@ -483,7 +558,15 @@ public class KokoroTtsEngine {
         if (raw == null) return "";
         return raw
             .replace('\u00A0', ' ')
-            .replaceAll("[*_`#<>\\[\\]]", " ")
+            .replace("\u00AD", "")
+            .replaceAll("[\\u200B-\\u200D\\uFEFF]", "")
+            .replace('—', ',')
+            .replace('–', ',')
+            .replace('“', '"')
+            .replace('”', '"')
+            .replace('‘', '\'')
+            .replace('’', '\'')
+            .replaceAll("[*_`#<>\\[\\]|•●▪▫►▸]", " ")
             .replaceAll("\\s+", " ")
             .trim();
     }
@@ -554,7 +637,6 @@ public class KokoroTtsEngine {
             }
 
             if (mySeq == playbackSeq.get()) {
-                // Garante reprodução do final do buffer antes de sinalizar término
                 short[] silencePad = new short[1024];
                 track.write(silencePad, 0, silencePad.length);
                 finishedNaturally = (mySeq == playbackSeq.get());
