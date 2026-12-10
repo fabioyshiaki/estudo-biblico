@@ -1,31 +1,25 @@
 /**
- * Motor de Marcações Simultâneas em 4 Camadas + Seletor Tátil Próprio (sem caixa do Android) (v2).
- * - Opera EXCLUSIVAMENTE dentro de contêineres da réplica de Exegese (`.exg-markup-root`
- *   e `.exg-pdf-marks-layer`), nunca interferindo nas telas padrão nem nos arquivos originais.
- * - Usa seleção tátil própria (`user-select: none` + toque longo ~270ms + arraste ou toque
- *   na palavra final para estender), evitando o popup do sistema Android (`Copy / Select all /
- *   Compartilhar / Ler em voz alta`) que cobria a interface do aplicativo.
- * - Combina simultaneamente até 4 estilos independentes no mesmo trecho (HTML e PDF):
- *   1. Realce (Marca-texto)
- *   2. Cor da letra (HTML direto e PDF via composição `mix-blend-mode`)
- *   3. Caixa em torno do texto (Contínua / Tracejada / Dupla)
- *   4. Linha abaixo do texto (Simples / Dupla / Pontilhada / Ondulada)
+ * Motor de Marcações da Exegese para Caneta de Tablet (v3.0 — Lenovo Pen).
+ * - Remove completamente a antiga caixa de presets (Palavra-chave, Verbo/Ação, etc.) e
+ *   mantém a seleção normal de texto com o dedo 100% livre para a barra de opções do app.
+ * - Fornece a grade de Marcações para o menu dos três pontos exclusivo da Exegese:
+ *   • 4 linhas × 7 letras "A" (Realce, Sublinhado, Cor da letra, Caixa)
+ *   • Seletor de paletas na frente de cada linha (6 paletas × 7 cores: Padrão, Pastéis,
+ *     Fluorescentes, Clássicos/Terrosos, Oceano/Botânico e Alto Contraste)
+ *   • Modo "Seguir texto" ou "Linha reta livre" (do ponto de toque até soltar a caneta)
+ *   • Borracha "Traço inteiro" ou "Onde tocar" (recorta texto ou segmenta linhas retas)
+ * - Exclusivo para caneta (`pointerType === 'pen'`), preservando rolagem e seleção por dedo.
  */
 
 import {
-  MARK_HIGHLIGHT_COLORS,
-  MARK_ACCENT_COLORS,
-  MARK_BOX_STYLES,
-  MARK_UNDERLINE_STYLES,
   normalizeMarkStyles,
   hasAnyMarkStyle,
-  saveExegesisMark,
-  deleteExegesisMark,
-  clearMarksInRange,
-  listStylePresets,
-  saveStylePreset,
-  deleteStylePreset
+  deleteExegesisMark
 } from '../formats/exegesis-annotations-store.js';
+
+const PEN_TEXT_MARKS_KEY = 'estudo_biblico_exegesis_pen_text_marks_v1';
+const PEN_FREE_STROKES_KEY = 'estudo_biblico_exegesis_pen_strokes_v1';
+const PEN_PREFS_KEY = 'estudo_biblico_exegesis_pen_prefs_v1';
 
 const SKIP_SELECTOR = [
   '[data-exg-skip-markup="1"]',
@@ -37,12 +31,187 @@ const SKIP_SELECTOR = [
   '.verse-people-btn',
   '.verse-event-btn',
   '.verse-note-btn',
+  '.verse-more-btn',
+  '.verse-measure-btn',
   '.verse-study-tray',
   '.exg-replica-edit-badge'
 ].join(', ');
 
-const LONG_PRESS_MS = 270;
-const MOVE_CANCEL_PX = 12;
+export const EXEGESIS_COLOR_PALETTES = Object.freeze([
+  {
+    id: 'standard',
+    label: 'Padrão',
+    colors: [
+      { id: 'std_1', name: 'Amarelo', hex: '#facc15' },
+      { id: 'std_2', name: 'Verde', hex: '#22c55e' },
+      { id: 'std_3', name: 'Azul', hex: '#3b82f6' },
+      { id: 'std_4', name: 'Rosa', hex: '#ec4899' },
+      { id: 'std_5', name: 'Laranja', hex: '#f97316' },
+      { id: 'std_6', name: 'Roxo', hex: '#a855f7' },
+      { id: 'std_7', name: 'Vermelho', hex: '#ef4444' }
+    ]
+  },
+  {
+    id: 'pastel',
+    label: 'Pastéis',
+    colors: [
+      { id: 'pas_1', name: 'Manteiga', hex: '#fde68a' },
+      { id: 'pas_2', name: 'Menta', hex: '#a7f3d0' },
+      { id: 'pas_3', name: 'Celeste', hex: '#bae6fd' },
+      { id: 'pas_4', name: 'Lavanda', hex: '#ddd6fe' },
+      { id: 'pas_5', name: 'Pêssego', hex: '#fed7aa' },
+      { id: 'pas_6', name: 'Rosé', hex: '#fbcfe8' },
+      { id: 'pas_7', name: 'Sálvia', hex: '#cbd5e1' }
+    ]
+  },
+  {
+    id: 'fluorescent',
+    label: 'Fluorescentes',
+    colors: [
+      { id: 'flu_1', name: 'Amarelo Neon', hex: '#f4ff00' },
+      { id: 'flu_2', name: 'Limão Neon', hex: '#39ff14' },
+      { id: 'flu_3', name: 'Ciano Neon', hex: '#00f5ff' },
+      { id: 'flu_4', name: 'Magenta Neon', hex: '#ff2bd6' },
+      { id: 'flu_5', name: 'Laranja Neon', hex: '#ff6b00' },
+      { id: 'flu_6', name: 'Violeta Neon', hex: '#b84dff' },
+      { id: 'flu_7', name: 'Coral Neon', hex: '#ff3864' }
+    ]
+  },
+  {
+    id: 'earthy',
+    label: 'Clássicos',
+    colors: [
+      { id: 'ear_1', name: 'Ocre', hex: '#ca8a04' },
+      { id: 'ear_2', name: 'Oliva', hex: '#65a30d' },
+      { id: 'ear_3', name: 'Petróleo', hex: '#0f766e' },
+      { id: 'ear_4', name: 'Terracota', hex: '#c2410c' },
+      { id: 'ear_5', name: 'Vinho', hex: '#9f1239' },
+      { id: 'ear_6', name: 'Ameixa', hex: '#6d28d9' },
+      { id: 'ear_7', name: 'Grafite', hex: '#475569' }
+    ]
+  },
+  {
+    id: 'ocean',
+    label: 'Oceano & Botânico',
+    colors: [
+      { id: 'ocn_1', name: 'Turquesa', hex: '#14b8a6' },
+      { id: 'ocn_2', name: 'Esmeralda', hex: '#10b981' },
+      { id: 'ocn_3', name: 'Cobalto', hex: '#2563eb' },
+      { id: 'ocn_4', name: 'Índigo', hex: '#4f46e5' },
+      { id: 'ocn_5', name: 'Água', hex: '#06b6d4' },
+      { id: 'ocn_6', name: 'Musgo', hex: '#4d7c0f' },
+      { id: 'ocn_7', name: 'Orquídea', hex: '#c026d3' }
+    ]
+  },
+  {
+    id: 'contrast',
+    label: 'Alto Contraste',
+    colors: [
+      { id: 'con_1', name: 'Ouro', hex: '#d97706' },
+      { id: 'con_2', name: 'Carmim', hex: '#dc2626' },
+      { id: 'con_3', name: 'Azul Real', hex: '#1d4ed8' },
+      { id: 'con_4', name: 'Verde Forte', hex: '#15803d' },
+      { id: 'con_5', name: 'Púrpura', hex: '#7e22ce' },
+      { id: 'con_6', name: 'Ciano Escuro', hex: '#0e7490' },
+      { id: 'con_7', name: 'Magenta', hex: '#be185d' }
+    ]
+  }
+]);
+
+const ROW_CONFIGS = Object.freeze([
+  { id: 'highlight', label: 'Realce' },
+  { id: 'underline', label: 'Sublinhado' },
+  { id: 'text', label: 'Cor da letra' },
+  { id: 'box', label: 'Caixa' }
+]);
+
+const penStateListeners = new Set();
+
+function loadPenPrefs() {
+  try {
+    const raw = window.localStorage.getItem(PEN_PREFS_KEY);
+    const parsed = raw ? JSON.parse(raw) : null;
+    if (parsed && typeof parsed === 'object') {
+      return {
+        active: Boolean(parsed.active),
+        tool: ['highlight', 'underline', 'text', 'box', 'eraser'].includes(parsed.tool) ? parsed.tool : 'highlight',
+        colorHex: typeof parsed.colorHex === 'string' && parsed.colorHex ? parsed.colorHex : '#facc15',
+        drawMode: parsed.drawMode === 'line' ? 'line' : 'text', // 'text' | 'line'
+        eraserMode: parsed.eraserMode === 'spot' ? 'spot' : 'stroke', // 'stroke' | 'spot'
+        palettesByRow: {
+          highlight: (parsed.palettesByRow && parsed.palettesByRow.highlight) || 'standard',
+          underline: (parsed.palettesByRow && parsed.palettesByRow.underline) || 'standard',
+          text: (parsed.palettesByRow && parsed.palettesByRow.text) || 'standard',
+          box: (parsed.palettesByRow && parsed.palettesByRow.box) || 'standard'
+        }
+      };
+    }
+  } catch (err) { /* noop */ }
+  return {
+    active: false,
+    tool: 'highlight',
+    colorHex: '#facc15',
+    drawMode: 'text',
+    eraserMode: 'stroke',
+    palettesByRow: {
+      highlight: 'standard',
+      underline: 'standard',
+      text: 'standard',
+      box: 'standard'
+    }
+  };
+}
+
+let penState = loadPenPrefs();
+
+function savePenPrefs() {
+  try {
+    window.localStorage.setItem(PEN_PREFS_KEY, JSON.stringify(penState));
+  } catch (err) { /* noop */ }
+}
+
+function notifyPenStateChanged() {
+  savePenPrefs();
+  const snap = getPenMarkupState();
+  for (const fn of penStateListeners) {
+    try { fn(snap); } catch (err) { /* noop */ }
+  }
+}
+
+export function getPenMarkupState() {
+  return {
+    ...penState,
+    palettesByRow: { ...penState.palettesByRow }
+  };
+}
+
+export function subscribePenMarkupState(fn) {
+  if (typeof fn !== 'function') return () => {};
+  penStateListeners.add(fn);
+  return () => penStateListeners.delete(fn);
+}
+
+export function setPenMarkupTool(partial = {}) {
+  if (!partial || typeof partial !== 'object') return getPenMarkupState();
+  if (typeof partial.active === 'boolean') penState.active = partial.active;
+  if (['highlight', 'underline', 'text', 'box', 'eraser'].includes(partial.tool)) {
+    penState.tool = partial.tool;
+  }
+  if (typeof partial.colorHex === 'string' && partial.colorHex.trim()) {
+    penState.colorHex = partial.colorHex.trim();
+  }
+  if (partial.drawMode === 'text' || partial.drawMode === 'line') {
+    penState.drawMode = partial.drawMode;
+  }
+  if (partial.eraserMode === 'stroke' || partial.eraserMode === 'spot') {
+    penState.eraserMode = partial.eraserMode;
+  }
+  if (partial.palettesByRow && typeof partial.palettesByRow === 'object') {
+    penState.palettesByRow = { ...penState.palettesByRow, ...partial.palettesByRow };
+  }
+  notifyPenStateChanged();
+  return getPenMarkupState();
+}
 
 function escapeHtml(str) {
   return String(str || '')
@@ -52,41 +221,552 @@ function escapeHtml(str) {
     .replace(/"/g, '&quot;');
 }
 
-function ensureCustomSelectionStyles() {
+function hexToRgba(hex, alpha = 0.36) {
+  const clean = String(hex || '').replace('#', '').trim();
+  if (!/^[0-9a-fA-F]{6}$/.test(clean)) return `rgba(250, 204, 21, ${alpha})`;
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+function genId(prefix = 'pmk') {
+  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+}
+
+// ============================================================================
+// ARMAZENAMENTO LOCAL (MARCAÇÕES DE TEXTO + TRAÇOS LIVRES EM LINHA RETA)
+// ============================================================================
+
+function loadPenTextMarksMap() {
+  try {
+    const raw = window.localStorage.getItem(PEN_TEXT_MARKS_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  } catch (err) {
+    return {};
+  }
+}
+
+function savePenTextMarksMap(map) {
+  try {
+    window.localStorage.setItem(PEN_TEXT_MARKS_KEY, JSON.stringify(map));
+  } catch (err) { /* noop */ }
+}
+
+export function getPenTextMarksForTarget(targetKey) {
+  if (!targetKey) return [];
+  const map = loadPenTextMarksMap();
+  const list = map[targetKey];
+  return Array.isArray(list) ? list : [];
+}
+
+function addPenTextMark({ targetKey, startOffset, endOffset, quote = '', layer, hex }) {
+  if (!targetKey || endOffset <= startOffset || !layer || !hex) return null;
+  const map = loadPenTextMarksMap();
+  const list = Array.isArray(map[targetKey]) ? map[targetKey].slice() : [];
+  const rec = {
+    id: genId('ptm'),
+    targetKey,
+    startOffset: Math.max(0, Math.trunc(startOffset)),
+    endOffset: Math.max(0, Math.trunc(endOffset)),
+    quote: String(quote || '').slice(0, 240),
+    layer,
+    hex,
+    updatedAt: Date.now()
+  };
+  list.push(rec);
+  map[targetKey] = list;
+  savePenTextMarksMap(map);
+  return rec;
+}
+
+function erasePenTextMarksAt(targetKey, startOff, endOff, mode = 'stroke') {
+  if (!targetKey) return 0;
+  const map = loadPenTextMarksMap();
+  const list = Array.isArray(map[targetKey]) ? map[targetKey] : [];
+  if (!list.length) return 0;
+
+  let changed = 0;
+  const nextList = [];
+
+  for (const m of list) {
+    const overlaps = m.endOffset > startOff && m.startOffset < endOff;
+    if (!overlaps) {
+      nextList.push(m);
+      continue;
+    }
+    changed++;
+    if (mode === 'spot') {
+      // Recorta apenas o trecho tocado, preservando esquerda e direita
+      if (m.startOffset < startOff) {
+        nextList.push({ ...m, id: genId('ptm'), endOffset: startOff, updatedAt: Date.now() });
+      }
+      if (m.endOffset > endOff) {
+        nextList.push({ ...m, id: genId('ptm'), startOffset: endOff, updatedAt: Date.now() });
+      }
+    }
+  }
+
+  if (changed > 0) {
+    if (nextList.length) map[targetKey] = nextList;
+    else delete map[targetKey];
+    savePenTextMarksMap(map);
+  }
+  return changed;
+}
+
+function loadFreeStrokesMap() {
+  try {
+    const raw = window.localStorage.getItem(PEN_FREE_STROKES_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  } catch (err) {
+    return {};
+  }
+}
+
+function saveFreeStrokesMap(map) {
+  try {
+    window.localStorage.setItem(PEN_FREE_STROKES_KEY, JSON.stringify(map));
+  } catch (err) { /* noop */ }
+}
+
+export function getFreeStrokesForCanvas(canvasKey) {
+  if (!canvasKey) return [];
+  const map = loadFreeStrokesMap();
+  const list = map[canvasKey];
+  return Array.isArray(list) ? list : [];
+}
+
+function addFreeStroke(canvasKey, stroke) {
+  if (!canvasKey || !stroke) return null;
+  const map = loadFreeStrokesMap();
+  const list = Array.isArray(map[canvasKey]) ? map[canvasKey].slice() : [];
+  const rec = {
+    id: genId('pfs'),
+    ...stroke,
+    updatedAt: Date.now()
+  };
+  list.push(rec);
+  map[canvasKey] = list;
+  saveFreeStrokesMap(map);
+  return rec;
+}
+
+function distPointToSegment(px, py, x1, y1, x2, y2) {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const lenSq = (dx * dx) + (dy * dy);
+  if (lenSq <= 0.000001) return { dist: Math.hypot(px - x1, py - y1), t: 0 };
+  let t = ((px - x1) * dx + (py - y1) * dy) / lenSq;
+  t = Math.max(0, Math.min(1, t));
+  const projX = x1 + (t * dx);
+  const projY = y1 + (t * dy);
+  return { dist: Math.hypot(px - projX, py - projY), t };
+}
+
+function eraseFreeStrokesAtPoint(canvasKey, px, py, hostW, hostH, mode = 'stroke') {
+  if (!canvasKey || hostW <= 0 || hostH <= 0) return 0;
+  const map = loadFreeStrokesMap();
+  const list = Array.isArray(map[canvasKey]) ? map[canvasKey] : [];
+  if (!list.length) return 0;
+
+  const hitRadiusPx = 16;
+  const cutHalfPx = 14;
+  let changed = 0;
+  const nextList = [];
+
+  for (const s of list) {
+    const x1 = s.x1 * hostW;
+    const y1 = s.y1 * hostH;
+    const x2 = s.x2 * hostW;
+    const y2 = s.y2 * hostH;
+
+    if (s.tool === 'box') {
+      const left = Math.min(x1, x2);
+      const right = Math.max(x1, x2);
+      const top = Math.min(y1, y2);
+      const bottom = Math.max(y1, y2);
+      const nearTop = distPointToSegment(px, py, left, top, right, top).dist <= hitRadiusPx;
+      const nearBot = distPointToSegment(px, py, left, bottom, right, bottom).dist <= hitRadiusPx;
+      const nearL = distPointToSegment(px, py, left, top, left, bottom).dist <= hitRadiusPx;
+      const nearR = distPointToSegment(px, py, right, top, right, bottom).dist <= hitRadiusPx;
+      const inside = px >= left && px <= right && py >= top && py <= bottom;
+      if (nearTop || nearBot || nearL || nearR || (mode === 'stroke' && inside)) {
+        changed++;
+        continue;
+      }
+      nextList.push(s);
+      continue;
+    }
+
+    const { dist, t } = distPointToSegment(px, py, x1, y1, x2, y2);
+    const tol = s.tool === 'highlight' ? hitRadiusPx + 6 : hitRadiusPx;
+    if (dist > tol) {
+      nextList.push(s);
+      continue;
+    }
+
+    changed++;
+    if (mode === 'spot') {
+      const segLen = Math.hypot(x2 - x1, y2 - y1);
+      if (segLen > cutHalfPx * 2.4) {
+        const dt = cutHalfPx / segLen;
+        const tA = t - dt;
+        const tB = t + dt;
+        if (tA > 0.04) {
+          nextList.push({
+            ...s,
+            id: genId('pfs'),
+            x2: (x1 + (x2 - x1) * tA) / hostW,
+            y2: (y1 + (y2 - y1) * tA) / hostH
+          });
+        }
+        if (tB < 0.96) {
+          nextList.push({
+            ...s,
+            id: genId('pfs'),
+            x1: (x1 + (x2 - x1) * tB) / hostW,
+            y1: (y1 + (y2 - y1) * tB) / hostH
+          });
+        }
+      }
+    }
+  }
+
+  if (changed > 0) {
+    if (nextList.length) map[canvasKey] = nextList;
+    else delete map[canvasKey];
+    saveFreeStrokesMap(map);
+  }
+  return changed;
+}
+
+// ============================================================================
+// ESTILOS CSS DO MOTOR DE MARCAÇÕES E MENU DOS TRÊS PONTOS
+// ============================================================================
+
+export function ensureExegesisPenMarkupStyles() {
   if (typeof document === 'undefined') return;
-  if (document.getElementById('exg-custom-sel-styles')) return;
+  if (document.getElementById('exg-pen-markup-styles')) return;
+
   const st = document.createElement('style');
-  st.id = 'exg-custom-sel-styles';
+  st.id = 'exg-pen-markup-styles';
   st.textContent = `
-    .exg-custom-sel-mode .exg-markup-root,
-    .exg-custom-sel-mode .exg-markup-root * {
-      -webkit-user-select: none !important;
-      user-select: none !important;
-      -webkit-touch-callout: none !important;
+    /* Menu de Marcações dentro dos 3 pontos da Exegese */
+    .exg-pm-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 6px 0 4px;
     }
-    .exg-sel-overlay {
-      position: absolute;
-      inset: 0;
-      pointer-events: none;
-      z-index: 6;
+    .exg-pm-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      width: 100%;
     }
-    .exg-sel-box {
-      position: absolute;
-      background: rgba(56, 189, 248, 0.34);
-      border-bottom: 2px solid #38bdf8;
-      border-radius: 3px;
-      pointer-events: none;
+    .exg-pm-pal-sel {
+      width: 96px;
+      min-width: 88px;
+      height: 34px;
+      padding: 0 5px;
+      border-radius: 8px;
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.18));
+      background: var(--bg-app, #f5f1e8);
+      color: var(--text-main, #1f2328);
+      font-family: inherit;
+      font-size: 11.4px;
+      font-weight: 700;
+      flex-shrink: 0;
       box-sizing: border-box;
     }
-    html[data-theme="paper"] .exg-sel-box,
-    html[data-theme="light"] .exg-sel-box,
-    html[data-theme="sepia"] .exg-sel-box {
-      background: rgba(37, 99, 235, 0.24);
-      border-bottom-color: #2563eb;
+    .exg-pm-letters {
+      flex: 1 1 auto;
+      display: grid;
+      grid-template-columns: repeat(7, minmax(0, 1fr));
+      gap: 4px;
+    }
+    .exg-pm-a-btn {
+      height: 34px;
+      min-width: 0;
+      padding: 0;
+      border-radius: 7px;
+      border: 1.5px solid transparent;
+      background: transparent;
+      color: var(--text-main, #1f2328);
+      font-family: var(--reader-font-family, Georgia, serif);
+      font-size: 16px;
+      font-weight: 800;
+      line-height: 1;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      box-sizing: border-box;
+      transition: transform 0.1s ease, box-shadow 0.12s ease;
+    }
+    .exg-pm-a-btn:active {
+      transform: scale(0.93);
+    }
+    .exg-pm-a-btn.is-active {
+      box-shadow: 0 0 0 2px var(--accent, #274c77);
+      border-color: var(--accent, #274c77) !important;
+    }
+    .exg-pm-a-btn--hl span {
+      padding: 2px 6px;
+      border-radius: 4px;
+      color: var(--text-main, #1f2328);
+      background: var(--pm-hl-bg);
+    }
+    .exg-pm-a-btn--und span {
+      padding: 0 3px 1px;
+      color: var(--text-main, #1f2328);
+      border-bottom: 3px solid var(--pm-col);
+    }
+    .exg-pm-a-btn--txt span {
+      color: var(--pm-col);
+    }
+    .exg-pm-a-btn--box span {
+      padding: 1px 5px;
+      border-radius: 4px;
+      color: var(--text-main, #1f2328);
+      border: 2px solid var(--pm-col);
+    }
+    .exg-pm-ctrl-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      padding-top: 6px;
+      border-top: 1px solid var(--border, rgba(31, 35, 40, 0.12));
+    }
+    .exg-pm-ctrl-label {
+      font-size: 12.2px;
+      font-weight: 700;
+      color: var(--text-muted, #5a616a);
+    }
+    .exg-pm-hint {
+      font-size: 11.4px;
+      line-height: 1.4;
+      color: var(--text-muted, #5a616a);
+      background: var(--bg-app, #f5f1e8);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.12));
+      border-radius: 8px;
+      padding: 7px 9px;
+    }
+
+    /* Camada SVG de traços livres em linha reta */
+    .exg-pen-svg-layer {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 5;
+      overflow: visible;
+    }
+    .exg-pen-live-preview {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 8;
+      overflow: visible;
+    }
+
+    /* Pílula discreta quando uma ferramenta de caneta está ativa */
+    .exg-pen-status-pill {
+      position: fixed;
+      right: 12px;
+      bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+      z-index: 1490;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 8px 5px 10px;
+      border-radius: 999px;
+      border: 1.5px solid var(--accent, #274c77);
+      background: var(--bg-surface, #ffffff);
+      color: var(--text-main, #1f2328);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
+      font-family: var(--font-ui, system-ui, sans-serif);
+      font-size: 12px;
+      font-weight: 700;
+    }
+    .exg-pen-status-pill.hidden {
+      display: none !important;
+    }
+    .exg-pen-status-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 999px;
+      border: 1px solid rgba(0, 0, 0, 0.22);
+      flex-shrink: 0;
+    }
+    .exg-pen-pill-btn {
+      min-height: 26px;
+      padding: 0 8px;
+      border-radius: 999px;
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.2));
+      background: var(--bg-app, #f5f1e8);
+      color: var(--text-main, #1f2328);
+      font-family: inherit;
+      font-size: 11.4px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .exg-pen-pill-btn.is-active {
+      background: var(--accent, #274c77);
+      border-color: var(--accent, #274c77);
+      color: var(--accent-text, #ffffff);
     }
   `;
   document.head.appendChild(st);
 }
+
+/**
+ * Renderiza a seção "Marcações (Caneta)" dentro do menu dos três pontos exclusivo da Exegese.
+ */
+export function renderExegesisMarkupMenuSection(hostEl, { onChanged = () => {} } = {}) {
+  if (!hostEl) return;
+  ensureExegesisPenMarkupStyles();
+
+  const st = getPenMarkupState();
+
+  const buildRowHtml = (row) => {
+    const palId = st.palettesByRow[row.id] || 'standard';
+    const pal = EXEGESIS_COLOR_PALETTES.find((p) => p.id === palId) || EXEGESIS_COLOR_PALETTES[0];
+
+    const letterCls = row.id === 'highlight'
+      ? 'exg-pm-a-btn--hl'
+      : (row.id === 'underline'
+          ? 'exg-pm-a-btn--und'
+          : (row.id === 'text' ? 'exg-pm-a-btn--txt' : 'exg-pm-a-btn--box'));
+
+    return `
+      <div class="exg-pm-row">
+        <select class="exg-pm-pal-sel" data-pm-pal-row="${row.id}" aria-label="Paleta de ${escapeHtml(row.label)}" title="${escapeHtml(row.label)} — escolher paleta de 7 cores">
+          ${EXEGESIS_COLOR_PALETTES.map((p) => `
+            <option value="${p.id}"${p.id === pal.id ? ' selected' : ''}>${escapeHtml(p.label)}</option>
+          `).join('')}
+        </select>
+        <div class="exg-pm-letters">
+          ${pal.colors.map((c) => {
+            const isAct = st.active && st.tool === row.id && st.colorHex.toLowerCase() === c.hex.toLowerCase();
+            const styleStr = `--pm-col:${c.hex};--pm-hl-bg:${hexToRgba(c.hex, 0.42)};`;
+            return `
+              <button
+                type="button"
+                class="exg-pm-a-btn ${letterCls}${isAct ? ' is-active' : ''}"
+                style="${styleStr}"
+                data-pm-pick-tool="${row.id}"
+                data-pm-pick-hex="${c.hex}"
+                title="${escapeHtml(row.label)} — ${escapeHtml(c.name)}"
+                aria-label="${escapeHtml(row.label)} ${escapeHtml(c.name)}"
+              ><span>A</span></button>
+            `;
+          }).join('')}
+        </div>
+      </div>
+    `;
+  };
+
+  hostEl.innerHTML = `
+    <div class="exg-pm-wrap">
+      ${ROW_CONFIGS.map(buildRowHtml).join('')}
+
+      <div class="exg-pm-ctrl-row">
+        <span class="exg-pm-ctrl-label">Traço da caneta</span>
+        <div class="ms-ov-seg">
+          <button type="button" class="ms-ov-pill${st.drawMode === 'text' ? ' is-active' : ''}" data-pm-draw-mode="text">Seguir texto</button>
+          <button type="button" class="ms-ov-pill${st.drawMode === 'line' ? ' is-active' : ''}" data-pm-draw-mode="line">Linha reta livre</button>
+        </div>
+      </div>
+
+      <div class="exg-pm-ctrl-row">
+        <span class="exg-pm-ctrl-label">Borracha (Caneta)</span>
+        <div class="ms-ov-seg">
+          <button type="button" class="ms-ov-pill${st.active && st.tool === 'eraser' && st.eraserMode === 'stroke' ? ' is-active' : ''}" data-pm-eraser="stroke">Traço inteiro</button>
+          <button type="button" class="ms-ov-pill${st.active && st.tool === 'eraser' && st.eraserMode === 'spot' ? ' is-active' : ''}" data-pm-eraser="spot">Onde tocar</button>
+        </div>
+      </div>
+
+      <div class="exg-pm-ctrl-row">
+        <span class="exg-pm-ctrl-label">${st.active ? 'Caneta ativa na Exegese' : 'Caneta desativada'}</span>
+        <button type="button" class="ms-ov-pill${!st.active ? ' is-active' : ''}" id="exg-pm-off">
+          ${st.active ? 'Desativar caneta' : 'Desativada'}
+        </button>
+      </div>
+
+      <div class="exg-pm-hint">
+        As marcações respondem <strong>somente à caneta</strong> (Lenovo Y700). Com o dedo, você continua rolando e selecionando o texto normalmente.
+      </div>
+    </div>
+  `;
+
+  hostEl.querySelectorAll('[data-pm-pal-row]').forEach((sel) => {
+    sel.addEventListener('change', (ev) => {
+      const rowId = sel.getAttribute('data-pm-pal-row');
+      const nextPal = ev.target.value || 'standard';
+      setPenMarkupTool({ palettesByRow: { [rowId]: nextPal } });
+      renderExegesisMarkupMenuSection(hostEl, { onChanged });
+      onChanged();
+    });
+  });
+
+  hostEl.querySelectorAll('[data-pm-pick-tool]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const tool = btn.getAttribute('data-pm-pick-tool') || 'highlight';
+      const hex = btn.getAttribute('data-pm-pick-hex') || '#facc15';
+      const cur = getPenMarkupState();
+      const sameActive = cur.active && cur.tool === tool && cur.colorHex.toLowerCase() === hex.toLowerCase();
+      setPenMarkupTool({
+        active: !sameActive,
+        tool,
+        colorHex: hex
+      });
+      renderExegesisMarkupMenuSection(hostEl, { onChanged });
+      onChanged();
+    });
+  });
+
+  hostEl.querySelectorAll('[data-pm-draw-mode]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      setPenMarkupTool({ drawMode: btn.getAttribute('data-pm-draw-mode') || 'text' });
+      renderExegesisMarkupMenuSection(hostEl, { onChanged });
+      onChanged();
+    });
+  });
+
+  hostEl.querySelectorAll('[data-pm-eraser]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const eMode = btn.getAttribute('data-pm-eraser') || 'stroke';
+      const cur = getPenMarkupState();
+      const sameActive = cur.active && cur.tool === 'eraser' && cur.eraserMode === eMode;
+      setPenMarkupTool({
+        active: !sameActive,
+        tool: 'eraser',
+        eraserMode: eMode
+      });
+      renderExegesisMarkupMenuSection(hostEl, { onChanged });
+      onChanged();
+    });
+  });
+
+  hostEl.querySelector('#exg-pm-off')?.addEventListener('click', () => {
+    setPenMarkupTool({ active: false });
+    renderExegesisMarkupMenuSection(hostEl, { onChanged });
+    onChanged();
+  });
+}
+
+// ============================================================================
+// UTILITÁRIOS DE DOM PARA MARCAÇÃO SEGUINDO TEXTO (HTML + LEGADO)
+// ============================================================================
 
 function isSkippedElement(el) {
   if (!el || el.nodeType !== 1) return false;
@@ -125,37 +805,6 @@ function collectValidTextNodes(rootEl) {
   return { nodes, totalLength: offset };
 }
 
-function buildRangeFromFlatOffsets(nodes, startOff, endOff) {
-  if (!Array.isArray(nodes) || !nodes.length || endOff <= startOff) return null;
-  let startNode = null;
-  let startLocal = 0;
-  let endNode = null;
-  let endLocal = 0;
-
-  for (let i = 0; i < nodes.length; i++) {
-    const n = nodes[i];
-    if (!startNode && startOff >= n.start && startOff < n.end) {
-      startNode = n.node;
-      startLocal = startOff - n.start;
-    }
-    if (endOff > n.start && endOff <= n.end) {
-      endNode = n.node;
-      endLocal = endOff - n.start;
-    }
-    if (startNode && endNode) break;
-  }
-
-  if (!startNode || !endNode) return null;
-  try {
-    const r = document.createRange();
-    r.setStart(startNode, startLocal);
-    r.setEnd(endNode, endLocal);
-    return r;
-  } catch (err) {
-    return null;
-  }
-}
-
 function findFlatOffsetAtPoint(rootEl, nodes, clientX, clientY) {
   if (!rootEl || !nodes.length) return -1;
 
@@ -175,7 +824,6 @@ function findFlatOffsetAtPoint(rootEl, nodes, clientX, clientY) {
         hitOffset = p.offset;
       }
     }
-
     if (hitNode && hitNode.nodeType === 3) {
       const found = nodes.find((n) => n.node === hitNode);
       if (found) {
@@ -184,7 +832,7 @@ function findFlatOffsetAtPoint(rootEl, nodes, clientX, clientY) {
       }
     }
   } catch (err) {
-    // Segue para hit-test geométrico exato
+    // Segue para hit-test geométrico
   }
 
   let bestEntry = null;
@@ -209,9 +857,7 @@ function findFlatOffsetAtPoint(rootEl, nodes, clientX, clientY) {
         }
       }
       if (bestDist === 0) break;
-    } catch (err) {
-      // continua
-    }
+    } catch (err) { /* noop */ }
   }
 
   if (!bestEntry || bestDist > 42) return -1;
@@ -235,9 +881,7 @@ function findFlatOffsetAtPoint(rootEl, nodes, clientX, clientY) {
         minCharDist = d;
         chosen = idx;
       }
-    } catch (err) {
-      // ignora
-    }
+    } catch (err) { /* noop */ }
   }
 
   return bestEntry.start + chosen;
@@ -258,54 +902,7 @@ function expandToWordBounds(flatText, flatOffset) {
   let e = idx + 1;
   while (s > 0 && !/\s/.test(flatText[s - 1])) s--;
   while (e < len && !/\s/.test(flatText[e])) e++;
-
-  const rawToken = flatText.slice(s, e);
-  const leadMatch = /^[,;:"'“”‘’()[\]{}«»¡¿!?]+/.exec(rawToken);
-  const trailMatch = /[,;:"'“”‘’()[\]{}«»¡¿!?.]+$/.exec(rawToken);
-  if (leadMatch && leadMatch[0].length < (e - s)) s += leadMatch[0].length;
-  if (trailMatch && trailMatch[0].length < (e - s)) e -= trailMatch[0].length;
-
-  if (e <= s || !flatText.slice(s, e).trim()) {
-    return { start: idx, end: idx + 1 };
-  }
-  return { start: s, end: e };
-}
-
-function computeFlatOffset(rootEl, targetContainer, targetOffset) {
-  let acc = 0;
-  let found = -1;
-
-  function walk(node) {
-    if (found >= 0 || !node) return;
-    if (node.nodeType === 1 && node !== rootEl && isSkippedElement(node)) return;
-    if (node === targetContainer) {
-      if (node.nodeType === 3) {
-        const len = (node.nodeValue || '').length;
-        found = acc + Math.max(0, Math.min(len, Number(targetOffset) || 0));
-        return;
-      }
-      const children = node.childNodes;
-      const limit = Math.max(0, Math.min(children.length, Number(targetOffset) || 0));
-      for (let i = 0; i < limit; i++) {
-        walk(children[i]);
-        if (found >= 0) return;
-      }
-      found = acc;
-      return;
-    }
-    if (node.nodeType === 3) {
-      acc += (node.nodeValue || '').length;
-      return;
-    }
-    const children = node.childNodes;
-    for (let i = 0; i < children.length; i++) {
-      walk(children[i]);
-      if (found >= 0) return;
-    }
-  }
-
-  walk(rootEl);
-  return found >= 0 ? found : acc;
+  return e > s ? { start: s, end: e } : { start: idx, end: idx + 1 };
 }
 
 export function unwrapExegesisMarks(rootEl) {
@@ -324,9 +921,7 @@ export function unwrapExegesisMarks(rootEl) {
   }
   try {
     rootEl.normalize();
-  } catch (err) {
-    // ignora
-  }
+  } catch (err) { /* noop */ }
 }
 
 function mergeCoveringMarks(coveringMarks, segStart, segEnd) {
@@ -338,49 +933,77 @@ function mergeCoveringMarks(coveringMarks, segStart, segEnd) {
   let boxMark = null;
   let und = '';
   let undSt = 'solid';
+  let hlHex = '';
+  let txtHex = '';
+  let boxHex = '';
+  let undHex = '';
   const ids = [];
 
   for (const m of ordered) {
     if (!m) continue;
     if (m.id) ids.push(m.id);
+
+    // Novo formato de caneta com hex direto
+    if (m.hex && m.layer) {
+      if (m.layer === 'highlight') {
+        hlHex = m.hex;
+        hl = '';
+      } else if (m.layer === 'underline') {
+        undHex = m.hex;
+        und = '';
+      } else if (m.layer === 'text') {
+        txtHex = m.hex;
+        txt = '';
+      } else if (m.layer === 'box') {
+        boxHex = m.hex;
+        box = '';
+        boxMark = m;
+      }
+      continue;
+    }
+
+    // Formato legado de exegesis-annotations-store.js
     const st = normalizeMarkStyles(m.styles);
-    if (st.highlightColor) hl = st.highlightColor;
-    if (st.textColor) txt = st.textColor;
+    if (st.highlightColor) { hl = st.highlightColor; hlHex = ''; }
+    if (st.textColor) { txt = st.textColor; txtHex = ''; }
     if (st.boxColor) {
       box = st.boxColor;
+      boxHex = '';
       boxSt = st.boxStyle || 'solid';
       boxMark = m;
     }
     if (st.underlineColor) {
       und = st.underlineColor;
+      undHex = '';
       undSt = st.underlineStyle || 'solid';
     }
   }
 
   return {
-    hl,
-    txt,
-    box,
-    boxSt,
+    hl, txt, box, boxSt, und, undSt,
+    hlHex, txtHex, boxHex, undHex,
     boxStart: Boolean(boxMark && segStart <= boxMark.startOffset),
     boxEnd: Boolean(boxMark && segEnd >= boxMark.endOffset),
-    und,
-    undSt,
     ids
   };
 }
 
-export function applyExegesisMarksToElement(rootEl, marks = []) {
+export function applyExegesisMarksToElement(rootEl, legacyMarks = []) {
   if (!rootEl) return 0;
   unwrapExegesisMarks(rootEl);
 
-  const validMarks = (Array.isArray(marks) ? marks : []).filter((m) => (
-    m &&
-    Number(m.endOffset) > Number(m.startOffset) &&
-    hasAnyMarkStyle(m.styles)
+  const targetKey = rootEl.getAttribute('data-exg-target-key') || '';
+  const penMarks = targetKey ? getPenTextMarksForTarget(targetKey) : [];
+
+  const validLegacy = (Array.isArray(legacyMarks) ? legacyMarks : []).filter((m) => (
+    m && Number(m.endOffset) > Number(m.startOffset) && hasAnyMarkStyle(m.styles)
+  ));
+  const validPen = penMarks.filter((m) => (
+    m && Number(m.endOffset) > Number(m.startOffset) && m.layer && m.hex
   ));
 
-  if (!validMarks.length) return 0;
+  const allMarks = [...validLegacy, ...validPen];
+  if (!allMarks.length) return 0;
 
   const { nodes } = collectValidTextNodes(rootEl);
   if (!nodes.length) return 0;
@@ -389,7 +1012,7 @@ export function applyExegesisMarksToElement(rootEl, marks = []) {
 
   for (let i = 0; i < nodes.length; i++) {
     const entry = nodes[i];
-    const overlapping = validMarks.filter((m) => m.endOffset > entry.start && m.startOffset < entry.end);
+    const overlapping = allMarks.filter((m) => m.endOffset > entry.start && m.startOffset < entry.end);
     if (!overlapping.length) continue;
 
     const cutSet = new Set([entry.start, entry.end]);
@@ -419,6 +1042,7 @@ export function applyExegesisMarksToElement(rootEl, marks = []) {
       const merged = mergeCoveringMarks(covering, a, b);
       const span = document.createElement('span');
       span.className = 'exg-mk';
+
       if (merged.hl) span.setAttribute('data-mk-hl', merged.hl);
       if (merged.txt) span.setAttribute('data-mk-txt', merged.txt);
       if (merged.box) {
@@ -431,6 +1055,38 @@ export function applyExegesisMarksToElement(rootEl, marks = []) {
         span.setAttribute('data-mk-und', merged.und);
         span.setAttribute('data-mk-und-st', merged.undSt);
       }
+
+      // Estilos diretos das 6 paletas de caneta
+      if (merged.hlHex) {
+        span.style.backgroundColor = hexToRgba(merged.hlHex, 0.36);
+        span.style.borderRadius = '3px';
+      }
+      if (merged.txtHex) {
+        span.style.color = merged.txtHex;
+      }
+      if (merged.undHex) {
+        span.style.textDecorationLine = 'underline';
+        span.style.textDecorationColor = merged.undHex;
+        span.style.textDecorationThickness = '2.5px';
+        span.style.textUnderlineOffset = '3px';
+      }
+      if (merged.boxHex) {
+        span.style.borderTop = `2px solid ${merged.boxHex}`;
+        span.style.borderBottom = `2px solid ${merged.boxHex}`;
+        if (merged.boxStart) {
+          span.style.borderLeft = `2px solid ${merged.boxHex}`;
+          span.style.borderTopLeftRadius = '4px';
+          span.style.borderBottomLeftRadius = '4px';
+          span.style.paddingLeft = '2px';
+        }
+        if (merged.boxEnd) {
+          span.style.borderRight = `2px solid ${merged.boxHex}`;
+          span.style.borderTopRightRadius = '4px';
+          span.style.borderBottomRightRadius = '4px';
+          span.style.paddingRight = '2px';
+        }
+      }
+
       if (merged.ids.length) {
         span.setAttribute('data-mk-ids', merged.ids.join(','));
       }
@@ -447,14 +1103,94 @@ export function applyExegesisMarksToElement(rootEl, marks = []) {
   return wrappedCount;
 }
 
+// ============================================================================
+// RENDERIZAÇÃO DA CAMADA SVG DE TRAÇOS LIVRES EM LINHA RETA
+// ============================================================================
+
+function buildSvgStrokeElement(stroke) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const x1Pct = `${(stroke.x1 * 100).toFixed(3)}%`;
+  const y1Pct = `${(stroke.y1 * 100).toFixed(3)}%`;
+  const x2Pct = `${(stroke.x2 * 100).toFixed(3)}%`;
+  const y2Pct = `${(stroke.y2 * 100).toFixed(3)}%`;
+
+  if (stroke.tool === 'box') {
+    const rect = document.createElementNS(ns, 'rect');
+    const left = Math.min(stroke.x1, stroke.x2);
+    const top = Math.min(stroke.y1, stroke.y2);
+    const w = Math.max(0.006, Math.abs(stroke.x2 - stroke.x1));
+    const h = Math.max(0.008, Math.abs(stroke.y2 - stroke.y1));
+    rect.setAttribute('x', `${(left * 100).toFixed(3)}%`);
+    rect.setAttribute('y', `${(top * 100).toFixed(3)}%`);
+    rect.setAttribute('width', `${(w * 100).toFixed(3)}%`);
+    rect.setAttribute('height', `${(h * 100).toFixed(3)}%`);
+    rect.setAttribute('rx', '4');
+    rect.setAttribute('fill', 'none');
+    rect.setAttribute('stroke', stroke.hex);
+    rect.setAttribute('stroke-width', '2.5');
+    return rect;
+  }
+
+  const line = document.createElementNS(ns, 'line');
+  line.setAttribute('x1', x1Pct);
+  line.setAttribute('y1', y1Pct);
+  line.setAttribute('x2', x2Pct);
+  line.setAttribute('y2', y2Pct);
+  line.setAttribute('stroke-linecap', 'round');
+
+  if (stroke.tool === 'highlight') {
+    line.setAttribute('stroke', stroke.hex);
+    line.setAttribute('stroke-opacity', '0.38');
+    line.setAttribute('stroke-width', '18');
+  } else if (stroke.tool === 'underline') {
+    line.setAttribute('stroke', stroke.hex);
+    line.setAttribute('stroke-opacity', '0.94');
+    line.setAttribute('stroke-width', '3');
+  } else {
+    line.setAttribute('stroke', stroke.hex);
+    line.setAttribute('stroke-opacity', '0.9');
+    line.setAttribute('stroke-width', '4.5');
+  }
+  return line;
+}
+
+export function renderFreehandStrokesForContainer(hostEl, canvasKey = '') {
+  if (!hostEl) return 0;
+  const key = canvasKey || hostEl.getAttribute('data-exg-canvas-key') || '';
+  if (!key) return 0;
+
+  if (window.getComputedStyle(hostEl).position === 'static') {
+    hostEl.style.position = 'relative';
+  }
+
+  let svg = hostEl.querySelector(':scope > svg.exg-pen-svg-layer');
+  const strokes = getFreeStrokesForCanvas(key);
+
+  if (!strokes.length) {
+    if (svg) svg.remove();
+    return 0;
+  }
+
+  if (!svg) {
+    svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('class', 'exg-pen-svg-layer');
+    svg.setAttribute('aria-hidden', 'true');
+    hostEl.appendChild(svg);
+  }
+  svg.innerHTML = '';
+
+  for (const s of strokes) {
+    svg.appendChild(buildSvgStrokeElement(s));
+  }
+  return strokes.length;
+}
+
+// Mantidos para retrocompatibilidade com exegesis-replica-library.js
 export function extractPdfSelectionRects(range, textLayerEl) {
   if (!range || !textLayerEl) return [];
   const layerRect = textLayerEl.getBoundingClientRect();
   if (!layerRect || layerRect.width < 20 || layerRect.height < 20) return [];
-
   const rawRects = Array.from(range.getClientRects ? range.getClientRects() : []);
-  if (!rawRects.length) return [];
-
   const norm = [];
   for (const r of rawRects) {
     if (!r || r.width < 2 || r.height < 2) continue;
@@ -463,7 +1199,6 @@ export function extractPdfSelectionRects(range, textLayerEl) {
     const top = Math.max(layerRect.top, r.top);
     const bottom = Math.min(layerRect.bottom, r.bottom);
     if (right <= left + 1 || bottom <= top + 1) continue;
-
     norm.push({
       x: Math.max(0, Math.min(1, (left - layerRect.left) / layerRect.width)),
       y: Math.max(0, Math.min(1, (top - layerRect.top) / layerRect.height)),
@@ -471,41 +1206,18 @@ export function extractPdfSelectionRects(range, textLayerEl) {
       h: Math.max(0.006, Math.min(1, (bottom - top) / layerRect.height))
     });
   }
-
-  norm.sort((a, b) => (Math.abs(a.y - b.y) <= 0.008 ? a.x - b.x : a.y - b.y));
-  const merged = [];
-  for (const r of norm) {
-    const prev = merged[merged.length - 1];
-    if (
-      prev &&
-      Math.abs(prev.y - r.y) <= Math.max(0.008, Math.min(prev.h, r.h) * 0.5) &&
-      r.x <= (prev.x + prev.w + 0.015)
-    ) {
-      const nextRight = Math.max(prev.x + prev.w, r.x + r.w);
-      const nextTop = Math.min(prev.y, r.y);
-      const nextBottom = Math.max(prev.y + prev.h, r.y + r.h);
-      prev.y = nextTop;
-      prev.w = nextRight - prev.x;
-      prev.h = nextBottom - nextTop;
-    } else {
-      merged.push({ ...r });
-    }
-  }
-  return merged;
+  return norm;
 }
 
 export function renderPdfExegesisMarks(layerEl, marks = []) {
   if (!layerEl) return 0;
   layerEl.innerHTML = '';
-
   const valid = (Array.isArray(marks) ? marks : []).filter(
     (m) => m && Array.isArray(m.pdfRects) && m.pdfRects.length > 0 && hasAnyMarkStyle(m.styles)
   );
   if (!valid.length) return 0;
-
   const frag = document.createDocumentFragment();
   let count = 0;
-
   for (const m of valid) {
     const st = normalizeMarkStyles(m.styles);
     for (const r of m.pdfRects) {
@@ -513,746 +1225,438 @@ export function renderPdfExegesisMarks(layerEl, marks = []) {
       const topPct = `${(Math.max(0, Math.min(1, Number(r.y) || 0)) * 100).toFixed(3)}%`;
       const widthPct = `${(Math.max(0.005, Math.min(1, Number(r.w) || 0.02)) * 100).toFixed(3)}%`;
       const heightPct = `${(Math.max(0.006, Math.min(1, Number(r.h) || 0.02)) * 100).toFixed(3)}%`;
-
       if (st.highlightColor) {
         const hl = document.createElement('div');
         hl.className = 'exg-pdf-mk-hl';
         hl.setAttribute('data-mk-hl', st.highlightColor);
-        hl.setAttribute('data-mk-id', m.id);
-        hl.style.left = leftPct;
-        hl.style.top = topPct;
-        hl.style.width = widthPct;
-        hl.style.height = heightPct;
+        hl.style.cssText = `left:${leftPct};top:${topPct};width:${widthPct};height:${heightPct};`;
         frag.appendChild(hl);
-      }
-
-      if (st.textColor) {
-        const tc = document.createElement('div');
-        tc.className = 'exg-pdf-mk-txt';
-        tc.setAttribute('data-mk-txt', st.textColor);
-        tc.setAttribute('data-mk-id', m.id);
-        tc.style.left = leftPct;
-        tc.style.top = topPct;
-        tc.style.width = widthPct;
-        tc.style.height = heightPct;
-        frag.appendChild(tc);
-      }
-
-      if (st.boxColor || st.underlineColor) {
-        const deco = document.createElement('div');
-        deco.className = 'exg-pdf-mk-deco';
-        if (st.boxColor) {
-          deco.setAttribute('data-mk-box', st.boxColor);
-          deco.setAttribute('data-mk-box-st', st.boxStyle || 'solid');
-        }
-        if (st.underlineColor) {
-          deco.setAttribute('data-mk-und', st.underlineColor);
-          deco.setAttribute('data-mk-und-st', st.underlineStyle || 'solid');
-        }
-        deco.setAttribute('data-mk-id', m.id);
-        deco.style.left = leftPct;
-        deco.style.top = topPct;
-        deco.style.width = widthPct;
-        deco.style.height = heightPct;
-        frag.appendChild(deco);
       }
       count++;
     }
   }
-
   layerEl.appendChild(frag);
   return count;
 }
 
-function readRootMeta(rootEl) {
-  const chapterIndexRaw = rootEl.getAttribute('data-exg-ch-idx');
-  return {
-    rootEl,
-    targetKey: rootEl.getAttribute('data-exg-target-key') || '',
-    resourceKind: rootEl.getAttribute('data-exg-kind') || 'bible',
-    modulePath: rootEl.getAttribute('data-exg-mod-path') || '',
-    moduleLabel: rootEl.getAttribute('data-exg-mod-label') || '',
-    book: Number(rootEl.getAttribute('data-exg-book')) || 0,
-    chapter: Number(rootEl.getAttribute('data-exg-chapter')) || 0,
-    verse: Number(rootEl.getAttribute('data-exg-verse')) || 0,
-    entryWord: rootEl.getAttribute('data-exg-word') || '',
-    pageNumber: Number(rootEl.getAttribute('data-exg-page')) || 0,
-    chapterIndex: chapterIndexRaw !== null && chapterIndexRaw !== '' ? Number(chapterIndexRaw) : -1
-  };
+export function readSelectionInsideExegesis() {
+  return null;
 }
 
-export function readSelectionInsideExegesis(scopeEl) {
-  if (!scopeEl || typeof window === 'undefined' || !window.getSelection) return null;
-  const sel = window.getSelection();
-  if (!sel || sel.isCollapsed || sel.rangeCount <= 0) return null;
-
-  const quote = String(sel.toString() || '').replace(/\s+/g, ' ').trim();
-  if (!quote) return null;
-
-  const range = sel.getRangeAt(0);
-  const common = range.commonAncestorContainer;
-  const commonEl = common && common.nodeType === 1 ? common : (common && common.parentElement);
-  if (!commonEl || !scopeEl.contains(commonEl)) return null;
-
-  const rootEl = commonEl.closest('.exg-markup-root');
-  if (!rootEl || !scopeEl.contains(rootEl)) return null;
-
-  const meta = readRootMeta(rootEl);
-  if (!meta.targetKey) return null;
-
-  const isPdfLayer = meta.resourceKind === 'library_pdf' || rootEl.classList.contains('lib-pdf-text-layer');
-  let startOffset = 0;
-  let endOffset = quote.length;
-  let pdfRects = [];
-
-  if (isPdfLayer) {
-    pdfRects = extractPdfSelectionRects(range, rootEl);
-    if (!pdfRects.length) return null;
-  } else {
-    const s = computeFlatOffset(rootEl, range.startContainer, range.startOffset);
-    const e = computeFlatOffset(rootEl, range.endContainer, range.endOffset);
-    startOffset = Math.min(s, e);
-    endOffset = Math.max(s, e);
-    if (endOffset <= startOffset) return null;
-  }
-
-  return {
-    ...meta,
-    startOffset,
-    endOffset,
-    quote,
-    pdfRects,
-    rect: range.getBoundingClientRect()
-  };
-}
-
-async function copyTextSafely(text) {
-  const clean = String(text || '').trim();
-  if (!clean) return false;
-  try {
-    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-      await navigator.clipboard.writeText(clean);
-      return true;
-    }
-  } catch (err) {
-    // usa fallback abaixo
-  }
-  try {
-    const ta = document.createElement('textarea');
-    ta.value = clean;
-    ta.style.position = 'fixed';
-    ta.style.opacity = '0';
-    document.body.appendChild(ta);
-    ta.focus();
-    ta.select();
-    const ok = document.execCommand('copy');
-    ta.remove();
-    return Boolean(ok);
-  } catch (err) {
-    return false;
-  }
-}
+// ============================================================================
+// CONTROLADOR PRINCIPAL DE CANETA NA EXEGESE
+// ============================================================================
 
 export function createExegesisMarkupController({
   scopeEl,
   onMarksChanged = () => {},
-  onCreateNoteFromSelection = () => {},
-  onLookupTerm = null,
   onToast = () => {}
 } = {}) {
-  if (!scopeEl) return { destroy() {}, hide() {}, openForSelection() {} };
+  if (!scopeEl) return { destroy() {}, hide() {}, refreshFreehand() {} };
 
-  ensureCustomSelectionStyles();
-  scopeEl.classList.add('exg-custom-sel-mode');
+  ensureExegesisPenMarkupStyles();
 
   let destroyed = false;
-  let activeSel = null;
-  let activeVisualOverlay = null;
-  let presets = [];
-  let expanded = false;
+  let activePenPointerId = null;
+  let penSession = null; // { mode: 'text' | 'line' | 'eraser', ... }
+  let livePreviewSvg = null;
+  let lockedScrollEl = null;
 
-  let pressTimer = null;
-  let pressInfo = null;
-  let isDraggingSel = false;
-  let suppressNextClick = false;
+  // Pílula flutuante discreta quando uma ferramenta de caneta está ativa
+  const statusPill = document.createElement('div');
+  statusPill.className = 'exg-pen-status-pill hidden';
+  statusPill.setAttribute('data-bref-skip', '1');
+  statusPill.setAttribute('data-ai-no-translate', '1');
+  document.body.appendChild(statusPill);
 
-  const draft = {
-    highlightColor: 'yellow',
-    textColor: '',
-    boxColor: '',
-    boxStyle: 'solid',
-    underlineColor: '',
-    underlineStyle: 'solid'
-  };
-
-  const dock = document.createElement('div');
-  dock.className = 'exg-mk-dock hidden';
-  dock.setAttribute('data-bref-skip', '1');
-  dock.setAttribute('data-ai-no-translate', '1');
-  document.body.appendChild(dock);
-
-  function clearVisualHighlight() {
-    if (activeVisualOverlay) {
-      activeVisualOverlay.remove();
-      activeVisualOverlay = null;
-    }
-  }
-
-  function paintSelectionHighlight(rootEl, range) {
-    clearVisualHighlight();
-    if (!rootEl || !range) return;
-
-    const host = rootEl.closest('.exg-pdf-page-box') || rootEl.closest('.exg-rep-scroll');
-    if (!host) return;
-    if (window.getComputedStyle(host).position === 'static') {
-      host.style.position = 'relative';
-    }
-
-    const hostRect = host.getBoundingClientRect();
-    const clientRects = Array.from(range.getClientRects ? range.getClientRects() : []);
-    if (!clientRects.length) return;
-
-    const ov = document.createElement('div');
-    ov.className = 'exg-sel-overlay';
-    const scrollL = host.scrollLeft || 0;
-    const scrollT = host.scrollTop || 0;
-
-    for (const rc of clientRects) {
-      if (!rc || rc.width < 1.5 || rc.height < 2) continue;
-      const box = document.createElement('div');
-      box.className = 'exg-sel-box';
-      box.style.left = `${(rc.left - hostRect.left + scrollL).toFixed(1)}px`;
-      box.style.top = `${(rc.top - hostRect.top + scrollT).toFixed(1)}px`;
-      box.style.width = `${rc.width.toFixed(1)}px`;
-      box.style.height = `${rc.height.toFixed(1)}px`;
-      ov.appendChild(box);
-    }
-
-    host.appendChild(ov);
-    activeVisualOverlay = ov;
-  }
-
-  function clearBrowserSelection() {
-    try {
-      const s = window.getSelection && window.getSelection();
-      if (s && typeof s.removeAllRanges === 'function') s.removeAllRanges();
-    } catch (err) {
-      // ignora
-    }
-  }
-
-  function cancelPendingPress() {
-    if (pressTimer) {
-      window.clearTimeout(pressTimer);
-      pressTimer = null;
-    }
-    pressInfo = null;
-    isDraggingSel = false;
-  }
-
-  function hide() {
-    cancelPendingPress();
-    clearVisualHighlight();
-    clearBrowserSelection();
-    activeSel = null;
-    expanded = false;
-    dock.classList.add('hidden');
-  }
-
-  async function refreshPresets() {
-    presets = await listStylePresets().catch(() => []);
-  }
-
-  function setCustomSelectionBounds(rootEl, nodes, flatText, startOff, endOff, anchorBounds = null) {
-    const s = Math.max(0, Math.min(flatText.length, Math.min(startOff, endOff)));
-    const e = Math.max(s, Math.min(flatText.length, Math.max(startOff, endOff)));
-    if (e <= s) return false;
-
-    const range = buildRangeFromFlatOffsets(nodes, s, e);
-    if (!range) return false;
-
-    const meta = readRootMeta(rootEl);
-    if (!meta.targetKey) return false;
-
-    const quote = flatText.slice(s, e).replace(/\s+/g, ' ').trim();
-    if (!quote) return false;
-
-    const isPdfLayer = meta.resourceKind === 'library_pdf' || rootEl.classList.contains('lib-pdf-text-layer');
-    const pdfRects = isPdfLayer ? extractPdfSelectionRects(range, rootEl) : [];
-    if (isPdfLayer && !pdfRects.length) return false;
-
-    paintSelectionHighlight(rootEl, range);
-
-    activeSel = {
-      ...meta,
-      nodes,
-      flatText,
-      anchorBounds: anchorBounds || { start: s, end: e },
-      startOffset: s,
-      endOffset: e,
-      quote,
-      pdfRects,
-      rect: range.getBoundingClientRect()
-    };
-    renderDock();
-    return true;
-  }
-
-  function buildSwatchRow(layerKey, palette, selectedId) {
-    return `
-      <div class="exg-mk-swatches">
-        <button type="button" class="exg-mk-swatch exg-mk-swatch--none${!selectedId ? ' is-active' : ''}" data-mk-pick="${layerKey}" data-mk-val="" title="Nenhum">&times;</button>
-        ${palette.map((c) => `
-          <button
-            type="button"
-            class="exg-mk-swatch${selectedId === c.id ? ' is-active' : ''}"
-            data-mk-pick="${layerKey}"
-            data-mk-val="${c.id}"
-            style="--sw:${c.swatch};"
-            title="${escapeHtml(c.label)}"
-            aria-label="${escapeHtml(c.label)}"
-          ></button>
-        `).join('')}
-      </div>
-    `;
-  }
-
-  function buildPreviewStyleAttrs() {
-    const attrs = [];
-    if (draft.highlightColor) attrs.push(`data-mk-hl="${draft.highlightColor}"`);
-    if (draft.textColor) attrs.push(`data-mk-txt="${draft.textColor}"`);
-    if (draft.boxColor) {
-      attrs.push(`data-mk-box="${draft.boxColor}"`);
-      attrs.push(`data-mk-box-st="${draft.boxStyle || 'solid'}"`);
-      attrs.push('data-mk-box-s="1"');
-      attrs.push('data-mk-box-e="1"');
-    }
-    if (draft.underlineColor) {
-      attrs.push(`data-mk-und="${draft.underlineColor}"`);
-      attrs.push(`data-mk-und-st="${draft.underlineStyle || 'solid'}"`);
-    }
-    return attrs.join(' ');
-  }
-
-  function renderDock() {
-    if (destroyed || !activeSel) {
-      dock.classList.add('hidden');
+  function renderStatusPill() {
+    if (destroyed) return;
+    const st = getPenMarkupState();
+    if (!st.active) {
+      statusPill.classList.add('hidden');
       return;
     }
 
-    const previewTxt = activeSel.quote.length > 34
-      ? `${activeSel.quote.slice(0, 32).trim()}…`
-      : activeSel.quote;
-    const canApply = hasAnyMarkStyle(draft);
-    const canLookup = typeof onLookupTerm === 'function' && activeSel.quote.length <= 42;
+    const toolLabels = {
+      highlight: 'Realce',
+      underline: 'Sublinhado',
+      text: 'Cor',
+      box: 'Caixa',
+      eraser: st.eraserMode === 'spot' ? 'Borracha (ponto)' : 'Borracha (traço)'
+    };
 
-    dock.innerHTML = `
-      <div class="exg-mk-dock-head">
-        <div style="display:flex;flex-direction:column;min-width:0;max-width:210px;">
-          <span class="exg-mk-preview-wrap">
-            <span class="exg-mk" ${buildPreviewStyleAttrs()}>${escapeHtml(previewTxt)}</span>
-          </span>
-          <span style="font-size:10.5px;color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Toque em outra palavra p/ estender</span>
-        </div>
-        <div class="exg-mk-dock-quick">
-          <button type="button" class="exg-mk-btn exg-mk-btn--primary" id="exg-mk-apply" ${canApply ? '' : 'disabled'}>Aplicar</button>
-          <button type="button" class="exg-mk-btn exg-mk-btn--note" id="exg-mk-note" title="Criar nota ancorada neste trecho">+ Nota</button>
-          <button type="button" class="exg-mk-btn" id="exg-mk-toggle">${expanded ? 'Recolher' : '4 Estilos'}</button>
-          <button type="button" class="exg-mk-btn" id="exg-mk-copy" title="Copiar trecho selecionado">Copiar</button>
-          ${canLookup ? '<button type="button" class="exg-mk-btn" id="exg-mk-dict" title="Consultar no Dicionário da Exegese">Dic.</button>' : ''}
-          <button type="button" class="exg-mk-btn" id="exg-mk-clear" title="Remover marcações deste trecho">Limpar</button>
-          <button type="button" class="exg-mk-btn exg-mk-btn--icon" id="exg-mk-close" aria-label="Fechar">&times;</button>
-        </div>
-      </div>
-
-      <div class="exg-mk-presets-row">
-        ${presets.map((p) => `
-          <button type="button" class="exg-mk-preset-chip" data-mk-preset="${escapeHtml(p.id)}" title="Aplicar combinação ${escapeHtml(p.name)}">
-            ${escapeHtml(p.name)}
-          </button>
-        `).join('')}
-        ${expanded ? '<button type="button" class="exg-mk-preset-chip exg-mk-preset-chip--save" id="exg-mk-save-preset">+ Salvar estilo</button>' : ''}
-      </div>
-
-      ${expanded ? `
-        <div class="exg-mk-layers">
-          <div class="exg-mk-layer-row">
-            <span class="exg-mk-layer-lbl">1. Realce</span>
-            ${buildSwatchRow('highlightColor', MARK_HIGHLIGHT_COLORS, draft.highlightColor)}
-          </div>
-          <div class="exg-mk-layer-row">
-            <span class="exg-mk-layer-lbl">2. Cor da letra</span>
-            ${buildSwatchRow('textColor', MARK_ACCENT_COLORS, draft.textColor)}
-          </div>
-          <div class="exg-mk-layer-row">
-            <span class="exg-mk-layer-lbl">3. Caixa</span>
-            <div class="exg-mk-layer-body">
-              ${buildSwatchRow('boxColor', MARK_ACCENT_COLORS, draft.boxColor)}
-              <div class="exg-mk-styles-row">
-                ${MARK_BOX_STYLES.map((st) => `
-                  <button type="button" class="exg-mk-style-btn${draft.boxStyle === st.id ? ' is-active' : ''}" data-mk-box-st="${st.id}">${escapeHtml(st.label)}</button>
-                `).join('')}
-              </div>
-            </div>
-          </div>
-          <div class="exg-mk-layer-row">
-            <span class="exg-mk-layer-lbl">4. Linha abaixo</span>
-            <div class="exg-mk-layer-body">
-              ${buildSwatchRow('underlineColor', MARK_ACCENT_COLORS, draft.underlineColor)}
-              <div class="exg-mk-styles-row">
-                ${MARK_UNDERLINE_STYLES.map((st) => `
-                  <button type="button" class="exg-mk-style-btn${draft.underlineStyle === st.id ? ' is-active' : ''}" data-mk-und-st="${st.id}">${escapeHtml(st.label)}</button>
-                `).join('')}
-              </div>
-            </div>
-          </div>
-        </div>
+    const isEraser = st.tool === 'eraser';
+    statusPill.innerHTML = `
+      ${!isEraser ? `<span class="exg-pen-status-dot" style="background:${escapeHtml(st.colorHex)};"></span>` : ''}
+      <span>Caneta: ${escapeHtml(toolLabels[st.tool] || 'Ativa')}</span>
+      ${!isEraser ? `
+        <button type="button" class="exg-pen-pill-btn${st.drawMode === 'line' ? ' is-active' : ''}" id="exg-pp-mode" title="Alternar entre Seguir texto e Linha reta livre">
+          ${st.drawMode === 'line' ? 'Linha reta' : 'Texto'}
+        </button>
       ` : ''}
+      <button type="button" class="exg-pen-pill-btn${isEraser ? ' is-active' : ''}" id="exg-pp-erase" title="Alternar borracha">
+        Borracha
+      </button>
+      <button type="button" class="exg-pen-pill-btn" id="exg-pp-off" aria-label="Desativar caneta">&times;</button>
     `;
+    statusPill.classList.remove('hidden');
 
-    dock.classList.remove('hidden');
+    statusPill.querySelector('#exg-pp-mode')?.addEventListener('click', () => {
+      const cur = getPenMarkupState();
+      setPenMarkupTool({ drawMode: cur.drawMode === 'line' ? 'text' : 'line' });
+    });
+    statusPill.querySelector('#exg-pp-erase')?.addEventListener('click', () => {
+      const cur = getPenMarkupState();
+      if (cur.tool === 'eraser') {
+        setPenMarkupTool({ tool: 'highlight', active: true });
+      } else {
+        setPenMarkupTool({ tool: 'eraser', active: true });
+      }
+    });
+    statusPill.querySelector('#exg-pp-off')?.addEventListener('click', () => {
+      setPenMarkupTool({ active: false });
+    });
   }
 
-  async function applyDraftToSelection(customStyles = null, { mergeStyles = true } = {}) {
-    if (!activeSel) return;
-    const styles = normalizeMarkStyles(customStyles || draft);
-    if (!hasAnyMarkStyle(styles)) {
-      onToast('Escolha ao menos um estilo (realce, cor da letra, caixa ou linha abaixo).');
-      return;
-    }
-
-    const selSnap = activeSel;
-    try {
-      await saveExegesisMark({
-        targetKey: selSnap.targetKey,
-        resourceKind: selSnap.resourceKind,
-        modulePath: selSnap.modulePath,
-        moduleLabel: selSnap.moduleLabel,
-        book: selSnap.book,
-        chapter: selSnap.chapter,
-        verse: selSnap.verse,
-        entryWord: selSnap.entryWord,
-        pageNumber: selSnap.pageNumber,
-        chapterIndex: selSnap.chapterIndex,
-        startOffset: selSnap.startOffset,
-        endOffset: selSnap.endOffset,
-        quote: selSnap.quote,
-        pdfRects: selSnap.pdfRects,
-        styles,
-        mergeStyles
-      });
-      hide();
-      onMarksChanged(selSnap.targetKey);
-      onToast('Marcação salva na Exegese.');
-    } catch (err) {
-      onToast((err && err.message) || 'Não foi possível salvar a marcação.');
+  function clearLivePreview() {
+    if (livePreviewSvg) {
+      livePreviewSvg.remove();
+      livePreviewSvg = null;
     }
   }
 
-  dock.addEventListener('mousedown', (ev) => ev.preventDefault());
-
-  dock.addEventListener('click', async (ev) => {
-    const pickBtn = ev.target.closest('[data-mk-pick]');
-    if (pickBtn) {
-      const k = pickBtn.getAttribute('data-mk-pick');
-      const v = pickBtn.getAttribute('data-mk-val') || '';
-      if (k && Object.prototype.hasOwnProperty.call(draft, k)) {
-        draft[k] = v;
-        renderDock();
-      }
-      return;
+  function unlockScrollEl() {
+    if (lockedScrollEl) {
+      lockedScrollEl.style.touchAction = '';
+      lockedScrollEl = null;
     }
-
-    const boxStBtn = ev.target.closest('[data-mk-box-st]');
-    if (boxStBtn) {
-      draft.boxStyle = boxStBtn.getAttribute('data-mk-box-st') || 'solid';
-      if (!draft.boxColor) draft.boxColor = 'blue';
-      renderDock();
-      return;
-    }
-
-    const undStBtn = ev.target.closest('[data-mk-und-st]');
-    if (undStBtn) {
-      draft.underlineStyle = undStBtn.getAttribute('data-mk-und-st') || 'solid';
-      if (!draft.underlineColor) draft.underlineColor = 'red';
-      renderDock();
-      return;
-    }
-
-    const presetBtn = ev.target.closest('[data-mk-preset]');
-    if (presetBtn) {
-      const pid = presetBtn.getAttribute('data-mk-preset');
-      const found = presets.find((p) => p.id === pid);
-      if (found && found.styles) {
-        Object.assign(draft, normalizeMarkStyles(found.styles));
-        await applyDraftToSelection(found.styles, { mergeStyles: false });
-      }
-      return;
-    }
-
-    if (ev.target.closest('#exg-mk-apply')) {
-      await applyDraftToSelection(draft, { mergeStyles: true });
-      return;
-    }
-
-    if (ev.target.closest('#exg-mk-toggle')) {
-      expanded = !expanded;
-      renderDock();
-      return;
-    }
-
-    if (ev.target.closest('#exg-mk-copy')) {
-      const quote = activeSel ? activeSel.quote : '';
-      const ok = await copyTextSafely(quote);
-      onToast(ok ? 'Trecho copiado.' : 'Não foi possível copiar o trecho.');
-      return;
-    }
-
-    if (ev.target.closest('#exg-mk-dict')) {
-      const term = activeSel ? activeSel.quote : '';
-      hide();
-      if (term && typeof onLookupTerm === 'function') {
-        onLookupTerm(term);
-      }
-      return;
-    }
-
-    if (ev.target.closest('#exg-mk-note')) {
-      const selSnap = activeSel;
-      hide();
-      if (selSnap) onCreateNoteFromSelection(selSnap);
-      return;
-    }
-
-    if (ev.target.closest('#exg-mk-clear')) {
-      const selSnap = activeSel;
-      if (!selSnap) return;
-      const removed = await clearMarksInRange(selSnap.targetKey, selSnap.startOffset, selSnap.endOffset);
-      hide();
-      onMarksChanged(selSnap.targetKey);
-      onToast(removed > 0 ? `${removed} marcação(ões) removida(s).` : 'Nenhuma marcação encontrada neste trecho.');
-      return;
-    }
-
-    if (ev.target.closest('#exg-mk-save-preset')) {
-      if (!hasAnyMarkStyle(draft)) {
-        onToast('Configure ao menos um estilo antes de salvar.');
-        return;
-      }
-      const name = window.prompt('Nome para este estilo rápido combinado (ex.: Promessa, Verbo, Citação):', '');
-      if (!name || !name.trim()) return;
-      try {
-        await saveStylePreset(name.trim(), draft);
-        await refreshPresets();
-        renderDock();
-        onToast(`Estilo "${name.trim()}" salvo.`);
-      } catch (err) {
-        onToast((err && err.message) || 'Não foi possível salvar o estilo.');
-      }
-      return;
-    }
-
-    if (ev.target.closest('#exg-mk-close')) {
-      hide();
-    }
-  });
-
-  // --- Eventos táteis próprios (sem disparar menu nativo do Android) ---
-  function getPoint(ev) {
-    if (ev.touches && ev.touches.length) {
-      return { x: ev.touches[0].clientX, y: ev.touches[0].clientY };
-    }
-    if (ev.changedTouches && ev.changedTouches.length) {
-      return { x: ev.changedTouches[0].clientX, y: ev.changedTouches[0].clientY };
-    }
-    return { x: ev.clientX, y: ev.clientY };
   }
 
-  const onPointerStart = (ev) => {
+  function resolveCanvasHost(targetEl) {
+    if (!targetEl || typeof targetEl.closest !== 'function') return null;
+    return targetEl.closest('[data-exg-canvas-key]') ||
+      targetEl.closest('.exg-pdf-page-box') ||
+      targetEl.closest('.exg-canvas-inner') ||
+      null;
+  }
+
+  function getHostPoint(hostEl, clientX, clientY) {
+    const r = hostEl.getBoundingClientRect();
+    const w = Math.max(1, hostEl.scrollWidth || r.width);
+    const h = Math.max(1, hostEl.scrollHeight || r.height);
+    const px = Math.max(0, Math.min(w, (clientX - r.left) + (hostEl.scrollLeft || 0)));
+    const py = Math.max(0, Math.min(h, (clientY - r.top) + (hostEl.scrollTop || 0)));
+    return { px, py, w, h, nx: px / w, ny: py / h };
+  }
+
+  function refreshAllFreehandCanvases() {
     if (destroyed) return;
-    if (ev.type === 'mousedown' && ev.button !== 0) return;
+    scopeEl.querySelectorAll('[data-exg-canvas-key]').forEach((host) => {
+      renderFreehandStrokesForContainer(host);
+    });
+  }
+
+  function applyPenEraseAtPoint(ev) {
+    const st = getPenMarkupState();
+    const eMode = st.eraserMode || 'stroke';
+    let erasedSomething = false;
+
+    // 1. Apagar traço livre em linha reta sob a caneta
+    const host = resolveCanvasHost(ev.target);
+    const canvasKey = host ? host.getAttribute('data-exg-canvas-key') : '';
+    if (host && canvasKey) {
+      const pt = getHostPoint(host, ev.clientX, ev.clientY);
+      const removedStrokes = eraseFreeStrokesAtPoint(canvasKey, pt.px, pt.py, pt.w, pt.h, eMode);
+      if (removedStrokes > 0) {
+        renderFreehandStrokesForContainer(host, canvasKey);
+        erasedSomething = true;
+      }
+    }
+
+    // 2. Apagar marcação de texto sob a caneta
     const rootEl = ev.target && ev.target.closest ? ev.target.closest('.exg-markup-root') : null;
-    if (!rootEl || !scopeEl.contains(rootEl)) return;
-    if (ev.target.closest('button, a, input, select, textarea, [data-exg-skip-markup="1"]')) return;
-
-    const pt = getPoint(ev);
-    cancelPendingPress();
-
-    pressTimer = window.setTimeout(async () => {
-      pressTimer = null;
-      if (destroyed || !rootEl.isConnected) return;
+    if (rootEl && scopeEl.contains(rootEl)) {
+      const targetKey = rootEl.getAttribute('data-exg-target-key') || '';
       const { nodes } = collectValidTextNodes(rootEl);
-      if (!nodes.length) return;
-      const flatText = nodes.map((n) => n.node.nodeValue || '').join('');
-      const hitOff = findFlatOffsetAtPoint(rootEl, nodes, pt.x, pt.y);
-      const wordBounds = expandToWordBounds(flatText, hitOff);
-      if (!wordBounds) return;
-
-      if (!presets.length) await refreshPresets();
-      clearBrowserSelection();
-
-      pressInfo = {
-        rootEl,
-        nodes,
-        flatText,
-        startX: pt.x,
-        startY: pt.y,
-        anchorBounds: wordBounds
-      };
-      isDraggingSel = true;
-      suppressNextClick = true;
-
-      if (navigator.vibrate) {
-        try { navigator.vibrate(14); } catch (e) { /* noop */ }
+      if (targetKey && nodes.length) {
+        const flatText = nodes.map((n) => n.node.nodeValue || '').join('');
+        const off = findFlatOffsetAtPoint(rootEl, nodes, ev.clientX, ev.clientY);
+        const wb = expandToWordBounds(flatText, off);
+        if (wb) {
+          const removedTxt = erasePenTextMarksAt(targetKey, wb.start, wb.end, eMode);
+          if (removedTxt > 0) {
+            applyExegesisMarksToElement(rootEl);
+            erasedSomething = true;
+          }
+        }
       }
-      setCustomSelectionBounds(rootEl, nodes, flatText, wordBounds.start, wordBounds.end, wordBounds);
-    }, LONG_PRESS_MS);
-
-    pressInfo = {
-      rootEl,
-      nodes: null,
-      flatText: '',
-      startX: pt.x,
-      startY: pt.y,
-      anchorBounds: null
-    };
-  };
-
-  const onPointerMove = (ev) => {
-    if (destroyed || !pressInfo) return;
-    const pt = getPoint(ev);
-
-    if (!isDraggingSel) {
-      if (Math.hypot(pt.x - pressInfo.startX, pt.y - pressInfo.startY) > MOVE_CANCEL_PX) {
-        cancelPendingPress();
-      }
-      return;
-    }
-
-    if (ev.cancelable) ev.preventDefault();
-    const hitOff = findFlatOffsetAtPoint(pressInfo.rootEl, pressInfo.nodes, pt.x, pt.y);
-    const curWord = expandToWordBounds(pressInfo.flatText, hitOff);
-    if (!curWord) return;
-
-    const s = Math.min(pressInfo.anchorBounds.start, curWord.start);
-    const e = Math.max(pressInfo.anchorBounds.end, curWord.end);
-    setCustomSelectionBounds(pressInfo.rootEl, pressInfo.nodes, pressInfo.flatText, s, e, pressInfo.anchorBounds);
-  };
-
-  const onPointerEnd = () => {
-    if (pressTimer) {
-      window.clearTimeout(pressTimer);
-      pressTimer = null;
-    }
-    if (isDraggingSel) {
-      isDraggingSel = false;
-      pressInfo = null;
-      window.setTimeout(() => { suppressNextClick = false; }, 120);
-      return;
-    }
-    pressInfo = null;
-  };
-
-  const onContextMenu = (ev) => {
-    if (ev.target && ev.target.closest && ev.target.closest('.exg-markup-root')) {
-      ev.preventDefault();
-    }
-  };
-
-  const onScopeClick = async (ev) => {
-    if (destroyed) return;
-    if (suppressNextClick) {
-      suppressNextClick = false;
-      ev.preventDefault();
-      ev.stopPropagation();
-      return;
-    }
-
-    // Se já existe uma palavra selecionada e o usuário tocou em outra palavra no mesmo bloco, estende o trecho!
-    if (activeSel && activeSel.rootEl && activeSel.rootEl.isConnected) {
-      const sameRoot = ev.target && ev.target.closest ? ev.target.closest('.exg-markup-root') : null;
-      if (sameRoot === activeSel.rootEl && !ev.target.closest('button, a, [data-exg-skip-markup="1"]')) {
-        const pt = getPoint(ev);
-        const hitOff = findFlatOffsetAtPoint(activeSel.rootEl, activeSel.nodes, pt.x, pt.y);
-        const wordBounds = expandToWordBounds(activeSel.flatText, hitOff);
-        if (wordBounds) {
-          ev.stopPropagation();
-          const anc = activeSel.anchorBounds || { start: activeSel.startOffset, end: activeSel.endOffset };
-          const s = Math.min(anc.start, wordBounds.start);
-          const e = Math.max(anc.end, wordBounds.end);
-          setCustomSelectionBounds(activeSel.rootEl, activeSel.nodes, activeSel.flatText, s, e, anc);
-          return;
+      // Remove também eventual marca legada tocada
+      const mkSpan = ev.target.closest('.exg-mk[data-mk-ids]');
+      if (mkSpan && eMode === 'stroke') {
+        const ids = (mkSpan.getAttribute('data-mk-ids') || '').split(',').filter((id) => id && !id.startsWith('ptm_'));
+        if (ids.length) {
+          Promise.all(ids.map((id) => deleteExegesisMark(id).catch(() => {}))).then(() => {
+            onMarksChanged(targetKey);
+          });
+          erasedSomething = true;
         }
       }
     }
 
-    // Toque em uma marcação já aplicada abre a barra pronta para editar ou remover
-    const mkSpan = ev.target && ev.target.closest ? ev.target.closest('.exg-mk[data-mk-ids]') : null;
-    if (!mkSpan) return;
-    if (ev.target.closest('a, button, [data-strong], [data-morph], [data-lemma-lookup], [data-bible-ref], [data-dct-lookup]')) {
+    return erasedSomething;
+  }
+
+  const onPointerDown = (ev) => {
+    if (destroyed) return;
+    // EXCLUSIVO PARA CANETA (Lenovo Y700 Stylus): dedo ('touch') e mouse passam direto sem interferência
+    if (ev.pointerType !== 'pen') return;
+
+    const st = getPenMarkupState();
+    const isHardwareEraser = ev.button === 5 || ev.buttons === 32;
+    if (!st.active && !isHardwareEraser) return;
+
+    if (ev.target && ev.target.closest && ev.target.closest('button, a, input, select, textarea')) {
       return;
     }
 
-    const rootEl = mkSpan.closest('.exg-markup-root');
-    if (!rootEl) return;
-    if (!presets.length) await refreshPresets();
+    ev.preventDefault();
+    activePenPointerId = ev.pointerId;
+
+    const scrollHost = ev.target.closest('.exg-rep-scroll') || scopeEl;
+    lockedScrollEl = scrollHost;
+    lockedScrollEl.style.touchAction = 'none';
+
+    try { scopeEl.setPointerCapture(ev.pointerId); } catch (err) { /* noop */ }
+
+    const effectiveTool = isHardwareEraser ? 'eraser' : st.tool;
+
+    // Modo Borracha
+    if (effectiveTool === 'eraser') {
+      penSession = { mode: 'eraser' };
+      applyPenEraseAtPoint(ev);
+      return;
+    }
+
+    // Modo Linha Reta Livre (do ponto de toque até soltar a caneta)
+    if (st.drawMode === 'line') {
+      const host = resolveCanvasHost(ev.target);
+      const canvasKey = host ? host.getAttribute('data-exg-canvas-key') : '';
+      if (!host || !canvasKey) {
+        activePenPointerId = null;
+        unlockScrollEl();
+        return;
+      }
+      if (window.getComputedStyle(host).position === 'static') {
+        host.style.position = 'relative';
+      }
+      const startPt = getHostPoint(host, ev.clientX, ev.clientY);
+      penSession = {
+        mode: 'line',
+        host,
+        canvasKey,
+        tool: effectiveTool,
+        hex: st.colorHex,
+        x1: startPt.nx,
+        y1: startPt.ny,
+        x2: startPt.nx,
+        y2: startPt.ny
+      };
+
+      clearLivePreview();
+      livePreviewSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      livePreviewSvg.setAttribute('class', 'exg-pen-live-preview');
+      livePreviewSvg.setAttribute('aria-hidden', 'true');
+      host.appendChild(livePreviewSvg);
+      return;
+    }
+
+    // Modo Seguir Texto
+    const rootEl = ev.target && ev.target.closest ? ev.target.closest('.exg-markup-root') : null;
+    if (!rootEl || !scopeEl.contains(rootEl)) {
+      activePenPointerId = null;
+      unlockScrollEl();
+      return;
+    }
 
     const { nodes } = collectValidTextNodes(rootEl);
+    if (!nodes.length) {
+      activePenPointerId = null;
+      unlockScrollEl();
+      return;
+    }
     const flatText = nodes.map((n) => n.node.nodeValue || '').join('');
-    const firstText = mkSpan.firstChild && mkSpan.firstChild.nodeType === 3 ? mkSpan.firstChild : null;
-    const hitNode = firstText ? nodes.find((n) => n.node === firstText) : null;
-    const sOff = hitNode ? hitNode.start : 0;
-    const eOff = hitNode ? hitNode.end : (mkSpan.textContent || '').length;
+    const hitOff = findFlatOffsetAtPoint(rootEl, nodes, ev.clientX, ev.clientY);
+    const wb = expandToWordBounds(flatText, hitOff);
+    if (!wb) {
+      activePenPointerId = null;
+      unlockScrollEl();
+      return;
+    }
 
-    draft.highlightColor = mkSpan.getAttribute('data-mk-hl') || '';
-    draft.textColor = mkSpan.getAttribute('data-mk-txt') || '';
-    draft.boxColor = mkSpan.getAttribute('data-mk-box') || '';
-    draft.boxStyle = mkSpan.getAttribute('data-mk-box-st') || 'solid';
-    draft.underlineColor = mkSpan.getAttribute('data-mk-und') || '';
-    draft.underlineStyle = mkSpan.getAttribute('data-mk-und-st') || 'solid';
-    expanded = true;
-
-    setCustomSelectionBounds(rootEl, nodes, flatText, sOff, eOff, { start: sOff, end: eOff });
+    penSession = {
+      mode: 'text',
+      rootEl,
+      targetKey: rootEl.getAttribute('data-exg-target-key') || '',
+      nodes,
+      flatText,
+      anchorStart: wb.start,
+      anchorEnd: wb.end,
+      curStart: wb.start,
+      curEnd: wb.end,
+      layer: effectiveTool,
+      hex: st.colorHex
+    };
   };
 
-  scopeEl.addEventListener('touchstart', onPointerStart, { passive: true });
-  scopeEl.addEventListener('touchmove', onPointerMove, { passive: false });
-  scopeEl.addEventListener('touchend', onPointerEnd, { passive: true });
-  scopeEl.addEventListener('touchcancel', onPointerEnd, { passive: true });
-  scopeEl.addEventListener('mousedown', onPointerStart);
-  window.addEventListener('mousemove', onPointerMove);
-  window.addEventListener('mouseup', onPointerEnd);
-  scopeEl.addEventListener('contextmenu', onContextMenu);
-  scopeEl.addEventListener('click', onScopeClick);
-  refreshPresets();
+  const onPointerMove = (ev) => {
+    if (destroyed || ev.pointerId !== activePenPointerId || !penSession) return;
+    if (ev.pointerType !== 'pen') return;
+    ev.preventDefault();
+
+    if (penSession.mode === 'eraser') {
+      applyPenEraseAtPoint(ev);
+      return;
+    }
+
+    if (penSession.mode === 'line') {
+      const pt = getHostPoint(penSession.host, ev.clientX, ev.clientY);
+      penSession.x2 = pt.nx;
+      penSession.y2 = pt.ny;
+      if (livePreviewSvg) {
+        livePreviewSvg.innerHTML = '';
+        let y1 = penSession.y1;
+        let y2 = penSession.y2;
+        if (penSession.tool === 'box') {
+          const minHNorm = 24 / Math.max(1, pt.h);
+          if (Math.abs(y2 - y1) < minHNorm) {
+            const mid = (y1 + y2) * 0.5;
+            y1 = Math.max(0, mid - (minHNorm * 0.5));
+            y2 = Math.min(1, mid + (minHNorm * 0.5));
+          }
+        }
+        livePreviewSvg.appendChild(buildSvgStrokeElement({
+          tool: penSession.tool,
+          hex: penSession.hex,
+          x1: penSession.x1,
+          y1,
+          x2: penSession.x2,
+          y2
+        }));
+      }
+      return;
+    }
+
+    if (penSession.mode === 'text') {
+      const off = findFlatOffsetAtPoint(penSession.rootEl, penSession.nodes, ev.clientX, ev.clientY);
+      const wb = expandToWordBounds(penSession.flatText, off);
+      if (wb) {
+        penSession.curStart = Math.min(penSession.anchorStart, wb.start);
+        penSession.curEnd = Math.max(penSession.anchorEnd, wb.end);
+      }
+    }
+  };
+
+  const finishPenGesture = (ev) => {
+    if (ev && activePenPointerId !== null && ev.pointerId !== activePenPointerId) return;
+    const sess = penSession;
+    penSession = null;
+    activePenPointerId = null;
+    clearLivePreview();
+    unlockScrollEl();
+
+    if (ev) {
+      try { scopeEl.releasePointerCapture(ev.pointerId); } catch (err) { /* noop */ }
+    }
+    if (!sess || destroyed) return;
+
+    if (sess.mode === 'line') {
+      const hostRect = sess.host.getBoundingClientRect();
+      const w = Math.max(1, sess.host.scrollWidth || hostRect.width);
+      const h = Math.max(1, sess.host.scrollHeight || hostRect.height);
+      const distPx = Math.hypot((sess.x2 - sess.x1) * w, (sess.y2 - sess.y1) * h);
+      if (distPx < 6) return;
+
+      let y1 = sess.y1;
+      let y2 = sess.y2;
+      if (sess.tool === 'box') {
+        const minHNorm = 24 / h;
+        if (Math.abs(y2 - y1) < minHNorm) {
+          const mid = (y1 + y2) * 0.5;
+          y1 = Math.max(0, mid - (minHNorm * 0.5));
+          y2 = Math.min(1, mid + (minHNorm * 0.5));
+        }
+      }
+
+      addFreeStroke(sess.canvasKey, {
+        tool: sess.tool,
+        hex: sess.hex,
+        x1: sess.x1,
+        y1,
+        x2: sess.x2,
+        y2
+      });
+      renderFreehandStrokesForContainer(sess.host, sess.canvasKey);
+      return;
+    }
+
+    if (sess.mode === 'text' && sess.targetKey && sess.curEnd > sess.curStart) {
+      const quote = sess.flatText.slice(sess.curStart, sess.curEnd).trim();
+      addPenTextMark({
+        targetKey: sess.targetKey,
+        startOffset: sess.curStart,
+        endOffset: sess.curEnd,
+        quote,
+        layer: sess.layer,
+        hex: sess.hex
+      });
+      applyExegesisMarksToElement(sess.rootEl);
+      onMarksChanged(sess.targetKey);
+    }
+  };
+
+  // Impede rolagem acidental enquanto a caneta está desenhando no Android WebView
+  const onTouchMoveGuard = (ev) => {
+    if (activePenPointerId !== null && ev.cancelable) {
+      ev.preventDefault();
+    }
+  };
+
+  scopeEl.addEventListener('pointerdown', onPointerDown);
+  scopeEl.addEventListener('pointermove', onPointerMove);
+  scopeEl.addEventListener('pointerup', finishPenGesture);
+  scopeEl.addEventListener('pointercancel', finishPenGesture);
+  scopeEl.addEventListener('touchmove', onTouchMoveGuard, { passive: false });
+
+  const unsubState = subscribePenMarkupState(renderStatusPill);
+  renderStatusPill();
 
   return {
-    hide,
+    hide: () => clearLivePreview(),
     openForSelection: () => {},
+    refreshFreehand: refreshAllFreehandCanvases,
     async removeMarkById(markId, targetKey = '') {
-      await deleteExegesisMark(markId);
+      if (String(markId || '').startsWith('ptm_') && targetKey) {
+        const map = loadPenTextMarksMap();
+        if (Array.isArray(map[targetKey])) {
+          map[targetKey] = map[targetKey].filter((m) => m.id !== markId);
+          savePenTextMarksMap(map);
+        }
+      } else {
+        await deleteExegesisMark(markId);
+      }
       onMarksChanged(targetKey);
-    },
-    async removePresetById(presetId) {
-      await deleteStylePreset(presetId);
-      await refreshPresets();
-      renderDock();
     },
     destroy() {
       destroyed = true;
-      cancelPendingPress();
-      clearVisualHighlight();
-      scopeEl.classList.remove('exg-custom-sel-mode');
-      scopeEl.removeEventListener('touchstart', onPointerStart);
-      scopeEl.removeEventListener('touchmove', onPointerMove);
-      scopeEl.removeEventListener('touchend', onPointerEnd);
-      scopeEl.removeEventListener('touchcancel', onPointerEnd);
-      scopeEl.removeEventListener('mousedown', onPointerStart);
-      window.removeEventListener('mousemove', onPointerMove);
-      window.removeEventListener('mouseup', onPointerEnd);
-      scopeEl.removeEventListener('contextmenu', onContextMenu);
-      scopeEl.removeEventListener('click', onScopeClick);
-      dock.remove();
+      clearLivePreview();
+      unlockScrollEl();
+      unsubState();
+      scopeEl.removeEventListener('pointerdown', onPointerDown);
+      scopeEl.removeEventListener('pointermove', onPointerMove);
+      scopeEl.removeEventListener('pointerup', finishPenGesture);
+      scopeEl.removeEventListener('pointercancel', finishPenGesture);
+      scopeEl.removeEventListener('touchmove', onTouchMoveGuard);
+      statusPill.remove();
     }
   };
 }
