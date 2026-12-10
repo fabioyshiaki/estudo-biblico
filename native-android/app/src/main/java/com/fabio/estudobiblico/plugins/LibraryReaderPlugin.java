@@ -1,4 +1,856 @@
-@PluginMethod
+package com.fabio.estudobiblico.plugins;
+
+import android.content.ContentValues;
+import android.database.Cursor;
+import android.database.sqlite.SQLiteDatabase;
+import android.os.Environment;
+import android.os.Process;
+
+import com.getcapacitor.JSArray;
+import com.getcapacitor.JSObject;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.CapacitorPlugin;
+
+import org.json.JSONArray;
+
+import java.io.File;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.PriorityBlockingQueue;
+import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
+
+/**
+ * Plugin Capacitor da Biblioteca (v6.7 — 4 Pools Dedicados com Fila Prioritária para PDF +
+ * Capas em Alta Qualidade até 640px + Extração PDF / Google Imagens Interativo / Análise Visual Off-line).
+ */
+@CapacitorPlugin(name = "LibraryReader")
+public class LibraryReaderPlugin extends Plugin {
+
+    private LibraryCatalogDb catalogDb;
+    private EpubPdfEngine engine;
+    private PdfOfflineOcrEngine pdfOcrEngine;
+    private PdfTextCacheDb pdfTextCacheDb;
+    private PdfGeometryAndSpreadEngine pdfGeoEngine;
+
+    private ExecutorService dbExecutor;
+    private ThreadPoolExecutor pdfRenderExecutor;
+    private ExecutorService coverExecutor;
+    private ExecutorService heavyExecutor;
+
+    private final AtomicLong renderTaskSeq = new AtomicLong(0L);
+    private final AtomicLong latestPdfGeneration = new AtomicLong(0L);
+
+    @Override
+    public void load() {
+        super.load();
+        this.catalogDb = new LibraryCatalogDb(getContext());
+        this.engine = new EpubPdfEngine(getContext());
+        this.pdfOcrEngine = new PdfOfflineOcrEngine(getContext());
+        this.pdfTextCacheDb = new PdfTextCacheDb(getContext());
+        this.pdfGeoEngine = new PdfGeometryAndSpreadEngine(getContext(), this.pdfTextCacheDb);
+        initExecutors();
+    }
+
+    private void initExecutors() {
+        if (dbExecutor == null || dbExecutor.isShutdown()) {
+            dbExecutor = Executors.newFixedThreadPool(
+                3,
+                createThreadFactory("lib-db", Process.THREAD_PRIORITY_DEFAULT)
+            );
+        }
+        if (pdfRenderExecutor == null || pdfRenderExecutor.isShutdown()) {
+            pdfRenderExecutor = new ThreadPoolExecutor(
+                1,
+                1,
+                0L,
+                TimeUnit.MILLISECONDS,
+                new PriorityBlockingQueue<Runnable>(),
+                createThreadFactory("lib-pdf", Process.THREAD_PRIORITY_DISPLAY)
+            );
+        }
+        if (coverExecutor == null || coverExecutor.isShutdown()) {
+            coverExecutor = Executors.newFixedThreadPool(
+                4,
+                createThreadFactory("lib-cover", Process.THREAD_PRIORITY_BACKGROUND)
+            );
+        }
+        if (heavyExecutor == null || heavyExecutor.isShutdown()) {
+            heavyExecutor = Executors.newFixedThreadPool(
+                2,
+                createThreadFactory("lib-heavy", Process.THREAD_PRIORITY_LOWEST)
+            );
+        }
+    }
+
+    private static ThreadFactory createThreadFactory(final String prefix, final int androidPriority) {
+        final AtomicInteger counter = new AtomicInteger(1);
+        return new ThreadFactory() {
+            @Override
+            public Thread newThread(final Runnable r) {
+                Thread t = new Thread(new Runnable() {
+                    @Override
+                    public void run() {
+                        try {
+                            Process.setThreadPriority(androidPriority);
+                        } catch (Exception ignored) {
+                        }
+                        r.run();
+                    }
+                }, prefix + "-" + counter.getAndIncrement());
+                t.setDaemon(true);
+                return t;
+            }
+        };
+    }
+
+    @Override
+    protected void handleOnDestroy() {
+        if (engine != null) {
+            engine.closeActivePdf();
+        }
+        if (pdfOcrEngine != null) {
+            pdfOcrEngine.close();
+        }
+        if (pdfGeoEngine != null) {
+            pdfGeoEngine.close();
+        }
+        shutdownExecutor(pdfRenderExecutor);
+        pdfRenderExecutor = null;
+        shutdownExecutor(coverExecutor);
+        coverExecutor = null;
+        shutdownExecutor(dbExecutor);
+        dbExecutor = null;
+        shutdownExecutor(heavyExecutor);
+        heavyExecutor = null;
+        if (pdfTextCacheDb != null) {
+            try { pdfTextCacheDb.close(); } catch (Exception ignored) {}
+        }
+        if (catalogDb != null) {
+            try { catalogDb.close(); } catch (Exception ignored) {}
+        }
+        super.handleOnDestroy();
+    }
+
+    private static void shutdownExecutor(ExecutorService exec) {
+        if (exec != null) {
+            try { exec.shutdownNow(); } catch (Exception ignored) {}
+        }
+    }
+
+    private void runOnPool(ExecutorService pool, PluginCall call, Runnable task) {
+        initExecutors();
+        ExecutorService target = pool != null ? pool : dbExecutor;
+        target.execute(() -> {
+            try {
+                task.run();
+            } catch (Throwable t) {
+                String msg = t.getMessage();
+                call.reject(msg != null && !msg.trim().isEmpty() ? msg : "Erro interno na biblioteca.");
+            }
+        });
+    }
+
+    private void runDb(PluginCall call, Runnable task) {
+        initExecutors();
+        runOnPool(dbExecutor, call, task);
+    }
+
+    private void runCover(PluginCall call, Runnable task) {
+        initExecutors();
+        runOnPool(coverExecutor, call, task);
+    }
+
+    private void runHeavy(PluginCall call, Runnable task) {
+        initExecutors();
+        runOnPool(heavyExecutor, call, task);
+    }
+
+    private void runPdfPriority(int priority, long generation, PluginCall call, Runnable task) {
+        initExecutors();
+        if (priority <= 1 && generation > 0L) {
+            updateLatestGeneration(generation);
+        }
+        pdfRenderExecutor.execute(new PriorityRenderTask(
+            priority,
+            renderTaskSeq.incrementAndGet(),
+            generation,
+            call,
+            task
+        ));
+    }
+
+    private void updateLatestGeneration(long nextGen) {
+        while (true) {
+            long prev = latestPdfGeneration.get();
+            if (nextGen <= prev) return;
+            if (latestPdfGeneration.compareAndSet(prev, nextGen)) return;
+        }
+    }
+
+    private final class PriorityRenderTask implements Runnable, Comparable<PriorityRenderTask> {
+        private final int priority;
+        private final long seq;
+        private final long generation;
+        private final PluginCall call;
+        private final Runnable task;
+
+        PriorityRenderTask(int priority, long seq, long generation, PluginCall call, Runnable task) {
+            this.priority = priority;
+            this.seq = seq;
+            this.generation = generation;
+            this.call = call;
+            this.task = task;
+        }
+
+        @Override
+        public int compareTo(PriorityRenderTask other) {
+            int cmp = Integer.compare(this.priority, other.priority);
+            if (cmp != 0) return cmp;
+            return Long.compare(this.seq, other.seq);
+        }
+
+        @Override
+        public void run() {
+            if (priority >= 5 && generation > 0L && generation < latestPdfGeneration.get()) {
+                JSObject cancelled = new JSObject();
+                cancelled.put("ok", false);
+                cancelled.put("cancelled", true);
+                call.resolve(cancelled);
+                return;
+            }
+            try {
+                task.run();
+            } catch (Throwable t) {
+                String msg = t.getMessage();
+                call.reject(msg != null && !msg.trim().isEmpty() ? msg : "Erro ao renderizar PDF.");
+            }
+        }
+    }
+
+    private void saveBookCoverPathInDb(long bookId, String coverPath) {
+        if (bookId <= 0 || catalogDb == null) return;
+        SQLiteDatabase db = catalogDb.getWritableDatabase();
+        ContentValues cv = new ContentValues();
+        cv.put("cover_path", coverPath != null ? coverPath.trim() : "");
+        db.update("library_books", cv, "id=?", new String[] { String.valueOf(bookId) });
+    }
+
+    private JSObject registerBookFileInCatalog(File f, String categoryPath) {
+        String low = f.getName().toLowerCase(Locale.ROOT);
+        String fmt = low.endsWith(".pdf") ? "pdf" : (low.endsWith(".epub") ? "epub" : "");
+        if (fmt.isEmpty()) {
+            throw new IllegalArgumentException("Apenas arquivos .pdf e .epub são suportados.");
+        }
+
+        String abs = f.getAbsolutePath();
+        String lowerKey = abs.startsWith("/storage/emulated/0/")
+            ? ("/sdcard/" + abs.substring("/storage/emulated/0/".length())).toLowerCase(Locale.ROOT)
+            : abs.toLowerCase(Locale.ROOT);
+
+        String normCat = LibraryCatalogDb.normalizeCategoryPath(categoryPath);
+        int slash = normCat.indexOf('/');
+        String grp = slash >= 0 ? normCat.substring(0, slash).trim() : normCat;
+        String sub = slash >= 0 ? normCat.substring(slash + 1).trim() : "";
+
+        String fileName = f.getName();
+        int dot = fileName.lastIndexOf('.');
+        String title = dot > 0 ? fileName.substring(0, dot).trim() : fileName;
+
+        SQLiteDatabase db = catalogDb.getWritableDatabase();
+        long existingId = -1;
+        try (Cursor c = db.rawQuery("SELECT id FROM library_books WHERE lower_path=?", new String[] { lowerKey })) {
+            if (c.moveToFirst()) existingId = c.getLong(0);
+        }
+
+        long bookId;
+        if (existingId > 0) {
+            bookId = existingId;
+            ContentValues upd = new ContentValues();
+            upd.put("file_size", f.length());
+            upd.put("is_hidden", 0);
+            db.update("library_books", upd, "id=?", new String[] { String.valueOf(bookId) });
+            if (!normCat.isEmpty()) {
+                catalogDb.updateBookMeta(bookId, null, null, null, null, null, null, normCat, null, null, null, null);
+            }
+        } else {
+            long now = System.currentTimeMillis();
+            ContentValues cv = new ContentValues();
+            cv.put("path", abs);
+            cv.put("lower_path", lowerKey);
+            cv.put("file_name", fileName);
+            cv.put("title", title);
+            cv.put("author", "");
+            cv.put("description", "");
+            cv.put("format", fmt);
+            cv.put("category_path", normCat);
+            cv.put("all_categories", normCat.isEmpty() ? "" : ("\n" + normCat + "\n"));
+            cv.put("group_name", grp);
+            cv.put("subgroup_name", sub);
+            cv.put("genres", "");
+            cv.put("series", "");
+            cv.put("book_genre", "");
+            cv.put("subject", "");
+            cv.put("publisher", "");
+            cv.put("pub_year", 0);
+            cv.put("cover_path", "");
+            cv.put("is_favorite", 0);
+            cv.put("is_pinned", 0);
+            cv.put("pinned_order", 0);
+            cv.put("custom_sort", 0);
+            cv.put("rating", 0);
+            cv.put("added_at", now);
+            cv.put("last_opened_at", 0);
+            cv.put("current_page", 0);
+            cv.put("total_pages", 0);
+            cv.put("current_chapter", 0);
+            cv.put("progress_pct", 0);
+            cv.put("raw_position", "");
+            cv.put("used_time_ms", 0);
+            cv.put("meta_source", "");
+            cv.put("meta_updated_at", 0);
+            cv.put("meta_ai_note", "");
+            cv.put("file_size", f.length());
+            cv.put("is_hidden", 0);
+            bookId = db.insertWithOnConflict("library_books", null, cv, SQLiteDatabase.CONFLICT_REPLACE);
+            if (!normCat.isEmpty()) {
+                catalogDb.createGroup(normCat);
+            }
+        }
+
+        JSObject out = new JSObject();
+        out.put("ok", bookId > 0);
+        out.put("id", bookId);
+        out.put("title", title);
+        out.put("format", fmt);
+        out.put("path", abs);
+        out.put("fileName", fileName);
+        out.put("fileSize", f.length());
+        out.put("categoryPath", normCat);
+        return out;
+    }
+
+    // =========================================================================
+    // NAVEGADOR DE ARMAZENAMENTO (MEMÓRIA INTERNA + CARTÃO SD EXTERNO)
+    // =========================================================================
+
+    @PluginMethod
+    public void getStorageRoots(PluginCall call) {
+        runDb(call, () -> {
+            Map<String, String> roots = new LinkedHashMap<>();
+
+            File primary = Environment.getExternalStorageDirectory();
+            if (primary != null && primary.exists() && primary.canRead()) {
+                roots.put(primary.getAbsolutePath(), "Armazenamento Interno");
+            }
+
+            File[] extDirs = getContext().getExternalFilesDirs(null);
+            if (extDirs != null) {
+                for (File ext : extDirs) {
+                    if (ext == null) continue;
+                    String p = ext.getAbsolutePath();
+                    int marker = p.indexOf("/Android/data/");
+                    if (marker > 0) {
+                        String rootPath = p.substring(0, marker);
+                        if (!roots.containsKey(rootPath)) {
+                            File rf = new File(rootPath);
+                            if (rf.exists() && rf.isDirectory() && rf.canRead()) {
+                                roots.put(rootPath, "Cartão SD (" + rf.getName() + ")");
+                            }
+                        }
+                    }
+                }
+            }
+
+            File storageDir = new File("/storage");
+            File[] mounted = storageDir.listFiles();
+            if (mounted != null) {
+                for (File m : mounted) {
+                    if (m == null || !m.isDirectory()) continue;
+                    String name = m.getName();
+                    if ("emulated".equals(name) || "self".equals(name)) continue;
+                    String abs = m.getAbsolutePath();
+                    if (!roots.containsKey(abs) && m.canRead()) {
+                        roots.put(abs, "Cartão SD (" + name + ")");
+                    }
+                }
+            }
+
+            JSArray arr = new JSArray();
+            for (Map.Entry<String, String> e : roots.entrySet()) {
+                JSObject item = new JSObject();
+                item.put("path", e.getKey());
+                item.put("name", e.getValue());
+                arr.put(item);
+            }
+
+            JSObject out = new JSObject();
+            out.put("roots", arr);
+            call.resolve(out);
+        });
+    }
+
+    @PluginMethod
+    public void listDirectory(PluginCall call) {
+        final String rawPath = call.getString("path", "");
+        final String filterMode = call.getString("filter", "all").toLowerCase(Locale.ROOT).trim();
+
+        runDb(call, () -> {
+            File dir = rawPath == null || rawPath.trim().isEmpty()
+                ? Environment.getExternalStorageDirectory()
+                : LibraryCatalogDb.resolveReadableFile(rawPath);
+
+            if (dir == null || !dir.exists() || !dir.isDirectory()) {
+                call.reject("Pasta não encontrada ou sem permissão de leitura: " + rawPath);
+                return;
+            }
+
+            File[] children = dir.listFiles();
+            List<File> subDirs = new ArrayList<>();
+            List<File> matchedFiles = new ArrayList<>();
+
+            if (children != null) {
+                for (File f : children) {
+                    if (f == null || f.isHidden() || f.getName().startsWith(".")) continue;
+                    if (f.isDirectory()) {
+                        subDirs.add(f);
+                    } else if (f.isFile()) {
+                        String low = f.getName().toLowerCase(Locale.ROOT);
+                        if ("backup".equals(filterMode)) {
+                            if (low.endsWith(".eblib") || low.endsWith(".db")) matchedFiles.add(f);
+                        } else if ("books".equals(filterMode)) {
+                            if (low.endsWith(".pdf") || low.endsWith(".epub")) matchedFiles.add(f);
+                        } else if ("folders".equals(filterMode)) {
+                            // Apenas pastas
+                        } else {
+                            if (low.endsWith(".pdf") || low.endsWith(".epub") || low.endsWith(".eblib") || low.endsWith(".db")) {
+                                matchedFiles.add(f);
+                            }
+                        }
+                    }
+                }
+            }
+
+            Collections.sort(subDirs, (a, b) -> a.getName().compareToIgnoreCase(b.getName()));
+            Collections.sort(matchedFiles, (a, b) -> a.getName().compareToIgnoreCase(b.getName()));
+
+            JSArray dirsArr = new JSArray();
+            for (File d : subDirs) {
+                JSObject obj = new JSObject();
+                obj.put("name", d.getName());
+                obj.put("path", d.getAbsolutePath());
+                dirsArr.put(obj);
+            }
+
+            JSArray filesArr = new JSArray();
+            for (File f : matchedFiles) {
+                String low = f.getName().toLowerCase(Locale.ROOT);
+                String kind = low.endsWith(".pdf") ? "pdf"
+                    : (low.endsWith(".epub") ? "epub" : "backup");
+                JSObject obj = new JSObject();
+                obj.put("name", f.getName());
+                obj.put("path", f.getAbsolutePath());
+                obj.put("sizeBytes", f.length());
+                obj.put("kind", kind);
+                filesArr.put(obj);
+            }
+
+            File parent = dir.getParentFile();
+            String parentPath = (parent != null && parent.canRead()) ? parent.getAbsolutePath() : "";
+
+            JSObject out = new JSObject();
+            out.put("currentPath", dir.getAbsolutePath());
+            out.put("parentPath", parentPath);
+            out.put("directories", dirsArr);
+            out.put("files", filesArr);
+            call.resolve(out);
+        });
+    }
+
+    // =========================================================================
+    // BACKUP LOCAL NO CELULAR, VARREDURA DE PASTAS, DUPLICADOS E CATÁLOGO
+    // =========================================================================
+
+    @PluginMethod
+    public void exportLocalBackup(PluginCall call) {
+        final String dirPath = call.getString("dirPath", "");
+        final String fileName = call.getString("fileName", "");
+        runHeavy(call, () -> {
+            try {
+                call.resolve(catalogDb.exportLocalBackup(dirPath, fileName));
+            } catch (Exception e) {
+                call.reject(e.getMessage() != null ? e.getMessage() : "Falha ao salvar backup no celular.");
+            }
+        });
+    }
+
+    @PluginMethod
+    public void restoreLocalBackup(PluginCall call) {
+        final String backupPath = call.getString("path", "");
+        if (backupPath == null || backupPath.trim().isEmpty()) {
+            call.reject("Informe o caminho do backup salvo (.eblib ou .db).");
+            return;
+        }
+        runHeavy(call, () -> {
+            try {
+                engine.closeActivePdf();
+                call.resolve(catalogDb.restoreLocalBackup(backupPath));
+            } catch (Exception e) {
+                call.reject(e.getMessage() != null ? e.getMessage() : "Falha ao restaurar backup salvo.");
+            }
+        });
+    }
+
+    @PluginMethod
+    public void scanFolder(PluginCall call) {
+        final String folderPath = call.getString("path", "");
+        final boolean recursive = Boolean.TRUE.equals(call.getBoolean("recursive", true));
+        final String defaultCategory = call.getString("defaultCategory", "");
+        final boolean deriveSubgroups = Boolean.TRUE.equals(call.getBoolean("deriveSubgroups", true));
+
+        if (folderPath == null || folderPath.trim().isEmpty()) {
+            call.reject("Informe o caminho da pasta para escanear.");
+            return;
+        }
+
+        runHeavy(call, () -> {
+            try {
+                JSObject res = catalogDb.scanFolder(folderPath, recursive, defaultCategory, deriveSubgroups);
+                call.resolve(res);
+            } catch (Exception e) {
+                call.reject(e.getMessage() != null ? e.getMessage() : "Falha ao escanear pasta.");
+            }
+        });
+    }
+
+    @PluginMethod
+    public void addSingleBook(PluginCall call) {
+        final String rawPath = call.getString("path", "");
+        final String categoryPath = call.getString("categoryPath", "");
+
+        if (rawPath == null || rawPath.trim().isEmpty()) {
+            call.reject("Informe o caminho do arquivo.");
+            return;
+        }
+
+        runDb(call, () -> {
+            File f = LibraryCatalogDb.resolveReadableFile(rawPath);
+            if (f == null || !f.exists() || !f.isFile()) {
+                call.reject("Arquivo não encontrado: " + rawPath);
+                return;
+            }
+            call.resolve(registerBookFileInCatalog(f, categoryPath));
+        });
+    }
+
+    @PluginMethod
+    public void getSummary(PluginCall call) {
+        runDb(call, () -> call.resolve(catalogDb.getSummaryAndGroups()));
+    }
+
+    @PluginMethod
+    public void getFacets(PluginCall call) {
+        final String kind = call.getString("kind", "");
+        final String query = call.getString("query", "");
+        runDb(call, () -> call.resolve(catalogDb.getFacets(kind, query)));
+    }
+
+    @PluginMethod
+    public void queryBooks(PluginCall call) {
+        final String tab = call.getString("tab", "all");
+        final String categoryPath = call.getString("categoryPath", "");
+        final boolean includeSubgroups = Boolean.TRUE.equals(call.getBoolean("includeSubgroups", true));
+        final String formatFilter = call.getString("format", "all");
+        final String query = call.getString("query", "");
+        final String sortBy = call.getString("sortBy", "shelf");
+        final String authorFilter = call.getString("author", "");
+        final String bookGenreFilter = call.getString("bookGenre", "");
+        final String subjectFilter = call.getString("subject", "");
+        final String publisherFilter = call.getString("publisher", "");
+        final int yearFilter = call.getInt("year", 0);
+        final String titleFilter = call.getString("titleFilter", "");
+        final String folderFilter = call.getString("folderPath", "");
+        final int ratingFilter = call.getInt("rating", 0);
+        final String metaStatus = call.getString("metaStatus", "all");
+        final int limit = call.getInt("limit", 60);
+        final int offset = call.getInt("offset", 0);
+
+        runDb(call, () -> call.resolve(
+            catalogDb.queryBooks(
+                tab, categoryPath, includeSubgroups, formatFilter, query, sortBy,
+                authorFilter, bookGenreFilter, subjectFilter, publisherFilter,
+                yearFilter, titleFilter, folderFilter, ratingFilter,
+                metaStatus, limit, offset
+            )
+        ));
+    }
+
+    @PluginMethod
+    public void findDuplicateBooks(PluginCall call) {
+        runHeavy(call, () -> call.resolve(catalogDb.findDuplicateBooks()));
+    }
+
+    @PluginMethod
+    public void setBookHidden(PluginCall call) {
+        final JSObject data = call.getData();
+        final long id = data.optLong("id", 0L);
+        if (id <= 0) {
+            call.reject("ID de livro inválido.");
+            return;
+        }
+        final boolean hidden = Boolean.TRUE.equals(call.getBoolean("hidden", true));
+        runDb(call, () -> call.resolve(catalogDb.setBookHidden(id, hidden)));
+    }
+
+    @PluginMethod
+    public void listHiddenBooks(PluginCall call) {
+        runDb(call, () -> call.resolve(catalogDb.listHiddenBooks()));
+    }
+
+    @PluginMethod
+    public void updateBookMeta(PluginCall call) {
+        final JSObject data = call.getData();
+        final long id = data.optLong("id", 0L);
+        if (id <= 0) {
+            call.reject("ID de livro inválido.");
+            return;
+        }
+        final String title = data.has("title") && !data.isNull("title") ? data.getString("title") : null;
+        final String author = data.has("author") && !data.isNull("author") ? data.getString("author") : null;
+        final String bookGenre = data.has("bookGenre") && !data.isNull("bookGenre") ? data.getString("bookGenre") : null;
+        final String subject = data.has("subject") && !data.isNull("subject") ? data.getString("subject") : null;
+        final String publisher = data.has("publisher") && !data.isNull("publisher") ? data.getString("publisher") : null;
+        final Integer pubYear = data.has("pubYear") && !data.isNull("pubYear") ? data.optInt("pubYear", 0) : null;
+        final String categoryPath = data.has("categoryPath") && !data.isNull("categoryPath") ? data.getString("categoryPath") : null;
+        final Boolean isFavorite = data.has("isFavorite") && !data.isNull("isFavorite") ? data.getBool("isFavorite") : null;
+        final Boolean isPinned = data.has("isPinned") && !data.isNull("isPinned") ? data.getBool("isPinned") : null;
+        final String metaSource = data.has("metaSource") && !data.isNull("metaSource") ? data.getString("metaSource") : null;
+        final String metaAiNote = data.has("metaAiNote") && !data.isNull("metaAiNote") ? data.getString("metaAiNote") : null;
+
+        runDb(call, () -> call.resolve(
+            catalogDb.updateBookMeta(
+                id, title, author, bookGenre, subject, publisher, pubYear,
+                categoryPath, isFavorite, isPinned, metaSource, metaAiNote
+            )
+        ));
+    }
+
+    @PluginMethod
+    public void updateReadingProgress(PluginCall call) {
+        final JSObject data = call.getData();
+        final long id = data.optLong("id", 0L);
+        if (id <= 0) {
+            call.reject("ID de livro inválido.");
+            return;
+        }
+        final int currentPage = call.getInt("currentPage", -1);
+        final int totalPages = call.getInt("totalPages", 0);
+        final int currentChapter = call.getInt("currentChapter", -1);
+        final double progressPct = call.getDouble("progressPct", 0.0);
+
+        runDb(call, () -> call.resolve(
+            catalogDb.updateReadingProgress(id, currentPage, totalPages, currentChapter, progressPct)
+        ));
+    }
+
+    @PluginMethod
+    public void removeBook(PluginCall call) {
+        final long id = call.getData().optLong("id", 0L);
+        if (id <= 0) {
+            call.reject("ID de livro inválido.");
+            return;
+        }
+        runDb(call, () -> call.resolve(catalogDb.removeBookFromCatalog(id)));
+    }
+
+    @PluginMethod
+    public void createGroup(PluginCall call) {
+        final String path = call.getString("path", "");
+        runDb(call, () -> call.resolve(catalogDb.createGroup(path)));
+    }
+
+    @PluginMethod
+    public void renameGroup(PluginCall call) {
+        final String oldPath = call.getString("oldPath", "");
+        final String newPath = call.getString("newPath", "");
+        runDb(call, () -> call.resolve(catalogDb.renameGroup(oldPath, newPath)));
+    }
+
+    @PluginMethod
+    public void deleteGroup(PluginCall call) {
+        final String path = call.getString("path", "");
+        runDb(call, () -> call.resolve(catalogDb.deleteGroup(path)));
+    }
+
+    @PluginMethod
+    public void removeFolder(PluginCall call) {
+        final String path = call.getString("path", "");
+        runDb(call, () -> {
+            SQLiteDatabase db = catalogDb.getWritableDatabase();
+            int del = db.delete("library_folders", "path=?", new String[] { path });
+            JSObject out = new JSObject();
+            out.put("ok", del > 0);
+            call.resolve(out);
+        });
+    }
+
+    @PluginMethod
+    public void clearCatalog(PluginCall call) {
+        runHeavy(call, () -> {
+            engine.closeActivePdf();
+            engine.clearDiskCaches();
+            LibraryCoverTools.clearHqCoverCache(getContext());
+            SQLiteDatabase db = catalogDb.getWritableDatabase();
+            db.beginTransaction();
+            try {
+                LibraryStudyStore.clearAllStudyData(db);
+                db.delete("library_books", null, null);
+                db.delete("library_groups", null, null);
+                db.delete("library_folders", null, null);
+                db.delete("library_meta", null, null);
+                db.setTransactionSuccessful();
+            } finally {
+                db.endTransaction();
+            }
+            JSObject out = new JSObject();
+            out.put("ok", true);
+            call.resolve(out);
+        });
+    }
+
+    @PluginMethod
+    public void clearLibraryImageCache(PluginCall call) {
+        runHeavy(call, () -> {
+            engine.clearDiskCaches();
+            LibraryCoverTools.clearHqCoverCache(getContext());
+            JSObject out = new JSObject();
+            out.put("ok", true);
+            call.resolve(out);
+        });
+    }
+
+    // =========================================================================
+    // CAPAS EM ALTA DEFINIÇÃO + ANÁLISE OFF-LINE + EXTRAÇÃO PDF + GOOGLE IMAGENS
+    // =========================================================================
+
+    @PluginMethod
+    public void getCover(PluginCall call) {
+        final String path = call.getString("path", "");
+        final String format = call.getString("format", "");
+        final String coverPath = call.getString("coverPath", "");
+        final int maxWidth = call.getInt("maxWidth", 420);
+        final boolean preferFile = Boolean.TRUE.equals(call.getBoolean("preferFile", false));
+
+        runCover(call, () -> call.resolve(
+            LibraryCoverTools.renderHighQualityCover(
+                getContext(), engine, path, format, coverPath, maxWidth, preferFile
+            )
+        ));
+    }
+
+    @PluginMethod
+    public void analyzeBookCover(PluginCall call) {
+        final String path = call.getString("path", "");
+        final String format = call.getString("format", "");
+        final String coverPath = call.getString("coverPath", "");
+
+        runCover(call, () -> call.resolve(
+            LibraryCoverTools.analyzeBookCover(engine, path, format, coverPath)
+        ));
+    }
+
+    @PluginMethod
+    public void extractPdfCover(PluginCall call) {
+        final JSObject data = call.getData();
+        final long bookId = data.optLong("id", 0L);
+        final String path = call.getString("path", "");
+        final int maxWidth = call.getInt("maxWidth", 560);
+
+        if (path == null || path.trim().isEmpty()) {
+            call.reject("Informe o caminho do PDF para extrair a capa.");
+            return;
+        }
+
+        runCover(call, () -> {
+            try {
+                JSObject res = LibraryCoverTools.extractPdfCoverToPersistentFile(
+                    getContext(), bookId, path, maxWidth
+                );
+                if (res.optBoolean("ok", false) && bookId > 0) {
+                    String savedPath = res.optString("coverPath", "");
+                    if (!savedPath.isEmpty()) {
+                        saveBookCoverPathInDb(bookId, savedPath);
+                    }
+                }
+                call.resolve(res);
+            } catch (Exception e) {
+                call.reject(e.getMessage() != null ? e.getMessage() : "Falha ao extrair capa do PDF.");
+            }
+        });
+    }
+
+    @PluginMethod
+    public void downloadBookCover(PluginCall call) {
+        final JSObject data = call.getData();
+        final long bookId = data.optLong("id", 0L);
+        final String title = call.getString("title", "");
+        final String author = call.getString("author", "");
+        final String publisher = call.getString("publisher", "");
+        final int maxWidth = call.getInt("maxWidth", 560);
+
+        if (title == null || title.trim().isEmpty()) {
+            call.reject("Informe o título do livro para buscar capa na Internet.");
+            return;
+        }
+
+        runHeavy(call, () -> {
+            try {
+                JSObject res = LibraryCoverTools.downloadCoverFromInternet(
+                    getContext(), bookId, title, author, publisher, maxWidth
+                );
+                if (res.optBoolean("ok", false) && bookId > 0) {
+                    String savedPath = res.optString("coverPath", "");
+                    if (!savedPath.isEmpty()) {
+                        saveBookCoverPathInDb(bookId, savedPath);
+                    }
+                }
+                call.resolve(res);
+            } catch (Exception e) {
+                call.reject(e.getMessage() != null ? e.getMessage() : "Falha ao baixar capa da Internet.");
+            }
+        });
+    }
+
+    @PluginMethod
+    public void clearBookCover(PluginCall call) {
+        final JSObject data = call.getData();
+        final long bookId = data.optLong("id", 0L);
+        final String coverPath = call.getString("coverPath", "");
+
+        runDb(call, () -> {
+            LibraryCoverTools.deletePersistentCoverIfOwned(getContext(), coverPath);
+            if (bookId > 0) {
+                saveBookCoverPathInDb(bookId, "");
+            }
+            JSObject out = new JSObject();
+            out.put("ok", true);
+            out.put("id", bookId);
+            call.resolve(out);
+        });
+    }
+
+    @PluginMethod
     public void pickCoverFromGoogleImages(PluginCall call) {
         final JSObject data = call.getData();
         final long bookId = data.optLong("id", 0L);
@@ -50,3 +902,674 @@
             }
         );
     }
+
+// === FIM DA PARTE 1 DE 2 — COLE A PARTE 2 DE 2 IMEDIATAMENTE ABAIXO ===
+// =========================================================================
+    // INSPEÇÃO PROGRESSIVA PARA IA (1..7), PDF E EPUB (SOMENTE LEITURA)
+    // =========================================================================
+
+    @PluginMethod
+    public void inspectBookForAi(PluginCall call) {
+        final String path = call.getString("path", "");
+        final String format = call.getString("format", "");
+        final int startPage = call.getInt("startPage", 1);
+        final int fallbackMax = call.getInt("maxPages", 2);
+        final int endPage = call.getInt("endPage", fallbackMax);
+
+        if (path == null || path.trim().isEmpty()) {
+            call.reject("Informe o caminho do livro para inspeção.");
+            return;
+        }
+        runHeavy(call, () -> {
+            try {
+                call.resolve(engine.inspectBookForAi(path, format, startPage, endPage));
+            } catch (Exception e) {
+                call.reject(e.getMessage() != null ? e.getMessage() : "Falha ao inspecionar documento.");
+            }
+        });
+    }
+
+    @PluginMethod
+    public void openPdf(PluginCall call) {
+        final String path = call.getString("path", "");
+        final long gen = latestPdfGeneration.incrementAndGet();
+        runPdfPriority(0, gen, call, () -> {
+            try {
+                call.resolve(engine.openPdf(path));
+            } catch (Exception e) {
+                call.reject(e.getMessage() != null ? e.getMessage() : "Não foi possível abrir o PDF.");
+            }
+        });
+    }
+
+    @PluginMethod
+    public void renderPdfPage(PluginCall call) {
+        final String path = call.getString("path", "");
+        final int pageIndex = call.getInt("pageIndex", 0);
+        final int maxWidth = call.getInt("maxWidth", 1200);
+        final int quality = call.getInt("quality", 85);
+        final boolean preferFile = Boolean.TRUE.equals(call.getBoolean("preferFile", false));
+        final int priority = call.getInt("priority", 1);
+        final long generation = call.getData().optLong("generation", 0L);
+
+        runPdfPriority(priority, generation, call, () -> {
+            try {
+                call.resolve(engine.renderPdfPage(path, pageIndex, maxWidth, quality, preferFile));
+            } catch (Exception e) {
+                call.reject(e.getMessage() != null ? e.getMessage() : "Falha ao renderizar página do PDF.");
+            }
+        });
+    }
+
+    @PluginMethod
+    public void closePdf(PluginCall call) {
+        final long gen = latestPdfGeneration.incrementAndGet();
+        runPdfPriority(0, gen, call, () -> {
+            engine.closeActivePdf();
+            JSObject out = new JSObject();
+            out.put("ok", true);
+            call.resolve(out);
+        });
+    }
+
+    @PluginMethod
+    public void openEpub(PluginCall call) {
+        final String path = call.getString("path", "");
+        runDb(call, () -> {
+            try {
+                call.resolve(engine.openEpub(path));
+            } catch (Exception e) {
+                call.reject(e.getMessage() != null ? e.getMessage() : "Não foi possível abrir o EPUB.");
+            }
+        });
+    }
+
+    @PluginMethod
+    public void getEpubChapter(PluginCall call) {
+        final String path = call.getString("path", "");
+        final int chapterIndex = call.getInt("chapterIndex", 0);
+
+        runDb(call, () -> {
+            try {
+                call.resolve(engine.getEpubChapter(path, chapterIndex));
+            } catch (Exception e) {
+                call.reject(e.getMessage() != null ? e.getMessage() : "Falha ao carregar capítulo do EPUB.");
+            }
+        });
+    }
+
+    @PluginMethod
+    public void searchEpub(PluginCall call) {
+        final String path = call.getString("path", "");
+        final String query = call.getString("query", "");
+        final int maxResults = call.getInt("maxResults", 40);
+
+        runHeavy(call, () -> {
+            try {
+                call.resolve(engine.searchInEpub(path, query, maxResults));
+            } catch (Exception e) {
+                call.reject(e.getMessage() != null ? e.getMessage() : "Falha ao pesquisar no EPUB.");
+            }
+        });
+    }
+
+    // =========================================================================
+    // FASE 1: OCR LOCAL OFF-LINE (ML KIT) + PDFBOX + SUMÁRIO + DIVISÃO TEMPORÁRIA
+    // =========================================================================
+
+    @PluginMethod
+    public void extractPdfOutline(PluginCall call) {
+        final String path = call.getString("path", "");
+        if (path == null || path.trim().isEmpty()) {
+            call.reject("Informe o caminho do PDF para extrair o sumário nativo.");
+            return;
+        }
+        runHeavy(call, () -> {
+            try {
+                call.resolve(pdfOcrEngine.extractPdfOutline(path));
+            } catch (Exception e) {
+                call.reject(e.getMessage() != null ? e.getMessage() : "Falha ao ler sumário nativo do PDF.");
+            }
+        });
+    }
+
+    @PluginMethod
+    public void extractPdfTextPages(PluginCall call) {
+        final String path = call.getString("path", "");
+        final int startPage = call.getInt("startPage", 1);
+        final int endPage = call.getInt("endPage", 20);
+        final boolean useOcrFallback = Boolean.TRUE.equals(call.getBoolean("useOcrFallback", true));
+        final int ocrMaxWidth = call.getInt("ocrMaxWidth", 1280);
+
+        if (path == null || path.trim().isEmpty()) {
+            call.reject("Informe o caminho do PDF para extrair texto/OCR.");
+            return;
+        }
+        runHeavy(call, () -> {
+            try {
+                call.resolve(pdfOcrEngine.extractPdfTextPages(path, startPage, endPage, useOcrFallback, ocrMaxWidth));
+            } catch (Exception e) {
+                call.reject(e.getMessage() != null ? e.getMessage() : "Falha ao extrair texto/OCR do PDF.");
+            }
+        });
+    }
+
+    @PluginMethod
+    public void analyzePdfForChunking(PluginCall call) {
+        final String path = call.getString("path", "");
+        final int targetChunkTokens = call.getInt("targetChunkTokens", 45000);
+        final int maxPartBytes = call.getInt("maxPartBytes", 15_000_000);
+
+        if (path == null || path.trim().isEmpty()) {
+            call.reject("Informe o caminho do PDF para análise de divisão.");
+            return;
+        }
+        runHeavy(call, () -> {
+            try {
+                call.resolve(pdfOcrEngine.analyzePdfForChunking(path, targetChunkTokens, maxPartBytes));
+            } catch (Exception e) {
+                call.reject(e.getMessage() != null ? e.getMessage() : "Falha ao analisar tamanho e divisão do PDF.");
+            }
+        });
+    }
+
+    @PluginMethod
+    public void splitPdfToTempParts(PluginCall call) {
+        final String path = call.getString("path", "");
+        final int pagesPerPart = call.getInt("pagesPerPart", 40);
+        final int maxPartBytes = call.getInt("maxPartBytes", 15_000_000);
+        final int startPage = call.getInt("startPage", 1);
+        final int endPage = call.getInt("endPage", 0);
+
+        if (path == null || path.trim().isEmpty()) {
+            call.reject("Informe o caminho do PDF para divisão temporária.");
+            return;
+        }
+        runHeavy(call, () -> {
+            try {
+                call.resolve(pdfOcrEngine.splitPdfToTempParts(path, pagesPerPart, maxPartBytes, startPage, endPage));
+            } catch (Exception e) {
+                call.reject(e.getMessage() != null ? e.getMessage() : "Falha ao dividir PDF em partes temporárias.");
+            }
+        });
+    }
+
+    @PluginMethod
+    public void cleanupTempPdfChunks(PluginCall call) {
+        final String sessionId = call.getString("sessionId", "");
+        runHeavy(call, () -> call.resolve(pdfOcrEngine.cleanupTempPdfChunks(sessionId)));
+    }
+
+    // =========================================================================
+    // FASE 6: TEXTO SELECIONÁVEL EM 2 COLUNAS, AUDITORIA OFF-LINE E ORIENTAÇÃO/DUPLAS
+    // =========================================================================
+
+    @PluginMethod
+    public void getPdfPageTextLayout(PluginCall call) {
+        final String path = call.getString("path", "");
+        final int pageNumber = call.getInt("pageNumber", 1);
+        final boolean useOcrFallback = Boolean.TRUE.equals(call.getBoolean("useOcrFallback", true));
+        final int ocrMaxWidth = call.getInt("ocrMaxWidth", 1360);
+        final boolean forceRefresh = Boolean.TRUE.equals(call.getBoolean("forceRefresh", false));
+
+        if (path == null || path.trim().isEmpty()) {
+            call.reject("Informe o caminho do PDF.");
+            return;
+        }
+        runHeavy(call, () -> {
+            try {
+                call.resolve(pdfGeoEngine.getPageTextLayout(path, pageNumber, useOcrFallback, ocrMaxWidth, forceRefresh));
+            } catch (Exception e) {
+                call.reject(e.getMessage() != null ? e.getMessage() : "Falha ao extrair camada de texto da página.");
+            }
+        });
+    }
+
+    @PluginMethod
+    public void indexPdfPagesRange(PluginCall call) {
+        final String path = call.getString("path", "");
+        final int startPage = call.getInt("startPage", 1);
+        final int endPage = call.getInt("endPage", 10);
+        final boolean useOcrFallback = Boolean.TRUE.equals(call.getBoolean("useOcrFallback", true));
+        final int ocrMaxWidth = call.getInt("ocrMaxWidth", 1360);
+
+        if (path == null || path.trim().isEmpty()) {
+            call.reject("Informe o caminho do PDF para indexação off-line.");
+            return;
+        }
+        runHeavy(call, () -> {
+            try {
+                call.resolve(pdfGeoEngine.indexPdfPagesRange(path, startPage, endPage, useOcrFallback, ocrMaxWidth));
+            } catch (Exception e) {
+                call.reject(e.getMessage() != null ? e.getMessage() : "Falha ao indexar páginas do PDF.");
+            }
+        });
+    }
+
+    @PluginMethod
+    public void searchPdfText(PluginCall call) {
+        final String path = call.getString("path", "");
+        final String query = call.getString("query", "");
+        final int maxResults = call.getInt("maxResults", 60);
+
+        if (path == null || path.trim().isEmpty()) {
+            call.reject("Informe o caminho do PDF para pesquisa.");
+            return;
+        }
+        runDb(call, () -> {
+            File f = LibraryCatalogDb.resolveReadableFile(path);
+            if (f == null || !f.exists() || !f.isFile()) {
+                call.reject("Arquivo PDF não encontrado: " + path);
+                return;
+            }
+            JSObject res = pdfTextCacheDb.searchBookPages(f.getAbsolutePath(), f.lastModified(), query, maxResults);
+            JSObject audit = pdfTextCacheDb.getAuditStatus(f.getAbsolutePath(), f.lastModified());
+            if (audit != null) {
+                res.put("pageCount", audit.optInt("pageCount", 0));
+                res.put("ocrStatus", audit.optString("ocrStatus", "unknown"));
+            }
+            call.resolve(res);
+        });
+    }
+
+    @PluginMethod
+    public void getPdfTextCacheStats(PluginCall call) {
+        final String path = call.getString("path", "");
+        if (path == null || path.trim().isEmpty()) {
+            call.reject("Informe o caminho do PDF.");
+            return;
+        }
+        runDb(call, () -> {
+            File f = LibraryCatalogDb.resolveReadableFile(path);
+            if (f == null || !f.exists() || !f.isFile()) {
+                call.reject("Arquivo PDF não encontrado: " + path);
+                return;
+            }
+            JSObject out = pdfTextCacheDb.getBookCacheStats(f.getAbsolutePath(), f.lastModified());
+            out.put("ok", true);
+            out.put("path", f.getAbsolutePath());
+            JSObject audit = pdfTextCacheDb.getAuditStatus(f.getAbsolutePath(), f.lastModified());
+            if (audit != null) {
+                out.put("audit", audit);
+            }
+            call.resolve(out);
+        });
+    }
+
+    @PluginMethod
+    public void getPdfGlobalCacheSummary(PluginCall call) {
+        runDb(call, () -> call.resolve(pdfTextCacheDb.getGlobalCacheSummary()));
+    }
+
+    @PluginMethod
+    public void clearPdfTextCache(PluginCall call) {
+        final String path = call.getString("path", "");
+        runHeavy(call, () -> call.resolve(pdfTextCacheDb.clearCache(path)));
+    }
+
+    @PluginMethod
+    public void auditPdfOffline(PluginCall call) {
+        final String path = call.getString("path", "");
+        final boolean forceRefresh = Boolean.TRUE.equals(call.getBoolean("forceRefresh", false));
+        if (path == null || path.trim().isEmpty()) {
+            call.reject("Informe o caminho do PDF para auditoria off-line.");
+            return;
+        }
+        runHeavy(call, () -> {
+            try {
+                call.resolve(pdfGeoEngine.auditPdfOffline(path, forceRefresh));
+            } catch (Exception e) {
+                call.reject(e.getMessage() != null ? e.getMessage() : "Falha na auditoria off-line do PDF.");
+            }
+        });
+    }
+
+    @PluginMethod
+    public void markPdfAuditStatus(PluginCall call) {
+        final String path = call.getString("path", "");
+        final String ocrStatus = call.getString("ocrStatus", "");
+        final String note = call.getString("note", "");
+        final boolean clearSpread = Boolean.TRUE.equals(call.getBoolean("clearSpread", false));
+        final boolean clearRotation = Boolean.TRUE.equals(call.getBoolean("clearRotation", false));
+
+        if (path == null || path.trim().isEmpty()) {
+            call.reject("Informe o caminho do PDF para atualizar o status de auditoria.");
+            return;
+        }
+        runDb(call, () -> {
+            try {
+                call.resolve(pdfGeoEngine.markPdfAuditStatus(path, ocrStatus, note, clearSpread, clearRotation));
+            } catch (Exception e) {
+                call.reject(e.getMessage() != null ? e.getMessage() : "Falha ao atualizar status de auditoria do PDF.");
+            }
+        });
+    }
+
+    @PluginMethod
+    public void listPdfAuditStatuses(PluginCall call) {
+        final String statusFilter = call.getString("status", "all");
+        runDb(call, () -> call.resolve(pdfTextCacheDb.listAuditStatuses(statusFilter)));
+    }
+
+    @PluginMethod
+    public void getPdfFailedPages(PluginCall call) {
+        final String path = call.getString("path", "");
+        if (path == null || path.trim().isEmpty()) {
+            call.reject("Informe o caminho do PDF.");
+            return;
+        }
+        runDb(call, () -> {
+            File f = LibraryCatalogDb.resolveReadableFile(path);
+            if (f == null || !f.exists() || !f.isFile()) {
+                call.reject("Arquivo PDF não encontrado: " + path);
+                return;
+            }
+            List<Integer> failed = pdfTextCacheDb.getFailedPageNumbers(f.getAbsolutePath(), f.lastModified());
+            JSArray arr = new JSArray();
+            for (Integer p : failed) {
+                arr.put(p);
+            }
+            JSObject out = pdfTextCacheDb.getBookCacheStats(f.getAbsolutePath(), f.lastModified());
+            out.put("ok", true);
+            out.put("path", f.getAbsolutePath());
+            out.put("failedPageNumbers", arr);
+            call.resolve(out);
+        });
+    }
+
+    @PluginMethod
+    public void saveAiOcrPageText(PluginCall call) {
+        final String path = call.getString("path", "");
+        final int pageNumber = call.getInt("pageNumber", 1);
+        final String text = call.getString("text", "");
+        final String boxesJson = call.getString("boxesJson", "[]");
+
+        if (path == null || path.trim().isEmpty()) {
+            call.reject("Informe o caminho do PDF.");
+            return;
+        }
+        runDb(call, () -> {
+            File f = LibraryCatalogDb.resolveReadableFile(path);
+            if (f == null || !f.exists() || !f.isFile()) {
+                call.reject("Arquivo PDF não encontrado: " + path);
+                return;
+            }
+            String abs = f.getAbsolutePath();
+            long mtime = f.lastModified();
+            String safeBoxes = (boxesJson == null || boxesJson.trim().isEmpty()) ? "[]" : boxesJson.trim();
+            pdfTextCacheDb.putCachedPage(abs, mtime, Math.max(1, pageNumber), "ai", text, safeBoxes);
+
+            JSObject stats = pdfTextCacheDb.getBookCacheStats(abs, mtime);
+            JSObject prevAudit = pdfTextCacheDb.getAuditStatus(abs, mtime);
+            if (prevAudit != null) {
+                int totPages = Math.max(1, prevAudit.optInt("pageCount", 1));
+                int totDig = stats.optInt("digitalPages", 0);
+                int totOcr = stats.optInt("ocrPages", 0);
+                int totFail = stats.optInt("failedPages", 0);
+                boolean hasSpread = prevAudit.optBoolean("hasSpreadPages", false);
+                int spreadCnt = prevAudit.optInt("spreadPagesCount", 0);
+                boolean needsRot = prevAudit.optBoolean("needsRotation", false);
+                int rotCnt = prevAudit.optInt("rotatedPagesCount", 0);
+                boolean rotChecked = prevAudit.optBoolean("rotationChecked", false);
+                String nextStatus = totFail > 0 ? "needs_ai" : "ocr_cached";
+                String note = totFail > 0
+                    ? ("OCR via IA salvo; ainda restam " + totFail + " página(s) com falha.")
+                    : ("Texto/OCR pronto (" + (totDig + totOcr) + "/" + totPages + " págs., incl. recuperação IA).");
+                pdfTextCacheDb.saveAuditStatus(
+                    abs, f.length(), mtime, totPages,
+                    nextStatus, totDig, totOcr, totFail, stats.optInt("totalCachedPages", 0),
+                    hasSpread, spreadCnt, needsRot, rotCnt, rotChecked, note
+                );
+            }
+
+            JSObject out = new JSObject();
+            out.put("ok", true);
+            out.put("pageNumber", Math.max(1, pageNumber));
+            out.put("stats", stats);
+            call.resolve(out);
+        });
+    }
+
+    @PluginMethod
+    public void fixPdfOrientationAndSpreads(PluginCall call) {
+        final String path = call.getString("path", "");
+        final boolean fixOrientation = Boolean.TRUE.equals(call.getBoolean("fixOrientation", true));
+        final boolean splitDoublePages = Boolean.TRUE.equals(call.getBoolean("splitDoublePages", true));
+        final double minAspectRatio = call.getDouble("minAspectRatio", 1.18d);
+        final boolean rightToLeft = Boolean.TRUE.equals(call.getBoolean("rightToLeft", false));
+        final double overlapPct = call.getDouble("overlapPct", 0.01d);
+        final String customOutputDir = call.getString("outputDir", "");
+        final boolean registerInCatalog = Boolean.TRUE.equals(call.getBoolean("registerInCatalog", true));
+        final String categoryPath = call.getString("categoryPath", "");
+
+        if (path == null || path.trim().isEmpty()) {
+            call.reject("Informe o caminho do PDF para corrigir orientação/páginas duplas.");
+            return;
+        }
+
+        runHeavy(call, () -> {
+            try {
+                JSObject res = pdfGeoEngine.fixOrientationAndSplitPdf(
+                    path, fixOrientation, splitDoublePages, minAspectRatio, rightToLeft, overlapPct, customOutputDir
+                );
+                if (registerInCatalog && res.optBoolean("created", false)) {
+                    String outPath = res.optString("outputPath", "");
+                    if (!outPath.isEmpty()) {
+                        File outFile = new File(outPath);
+                        if (outFile.exists() && outFile.isFile()) {
+                            JSObject reg = registerBookFileInCatalog(outFile, categoryPath);
+                            res.put("registeredBook", reg);
+                        }
+                    }
+                }
+                call.resolve(res);
+            } catch (Exception e) {
+                call.reject(e.getMessage() != null ? e.getMessage() : "Falha ao corrigir orientação/páginas duplas do PDF.");
+            }
+        });
+    }
+
+    @PluginMethod
+    public void splitDoublePagesToNewPdf(PluginCall call) {
+        final String path = call.getString("path", "");
+        final boolean fixOrientation = Boolean.TRUE.equals(call.getBoolean("fixOrientation", false));
+        final double minAspectRatio = call.getDouble("minAspectRatio", 1.18d);
+        final boolean rightToLeft = Boolean.TRUE.equals(call.getBoolean("rightToLeft", false));
+        final double overlapPct = call.getDouble("overlapPct", 0.01d);
+        final String customOutputDir = call.getString("outputDir", "");
+        final boolean registerInCatalog = Boolean.TRUE.equals(call.getBoolean("registerInCatalog", true));
+        final String categoryPath = call.getString("categoryPath", "");
+
+        if (path == null || path.trim().isEmpty()) {
+            call.reject("Informe o caminho do PDF para separar páginas duplas.");
+            return;
+        }
+
+        runHeavy(call, () -> {
+            try {
+                JSObject res = pdfGeoEngine.fixOrientationAndSplitPdf(
+                    path, fixOrientation, true, minAspectRatio, rightToLeft, overlapPct, customOutputDir
+                );
+                if (registerInCatalog && res.optBoolean("created", false)) {
+                    String outPath = res.optString("outputPath", "");
+                    if (!outPath.isEmpty()) {
+                        File outFile = new File(outPath);
+                        if (outFile.exists() && outFile.isFile()) {
+                            JSObject reg = registerBookFileInCatalog(outFile, categoryPath);
+                            res.put("registeredBook", reg);
+                        }
+                    }
+                }
+                call.resolve(res);
+            } catch (Exception e) {
+                call.reject(e.getMessage() != null ? e.getMessage() : "Falha ao separar páginas duplas do PDF.");
+            }
+        });
+    }
+
+    // =========================================================================
+    // FASE 2: SUMÁRIO COMPLETO, MARCAÇÕES SEPARADAS E ENRIQUECIMENTO FTS
+    // =========================================================================
+
+    @PluginMethod
+    public void getBookToc(PluginCall call) {
+        final long bookId = call.getData().optLong("bookId", 0L);
+        if (bookId <= 0) {
+            call.reject("ID de livro inválido.");
+            return;
+        }
+        runDb(call, () -> call.resolve(
+            LibraryStudyStore.getBookToc(catalogDb.getReadableDatabase(), bookId)
+        ));
+    }
+
+    @PluginMethod
+    public void replaceBookToc(PluginCall call) {
+        final JSObject data = call.getData();
+        final long bookId = data.optLong("bookId", 0L);
+        if (bookId <= 0) {
+            call.reject("ID de livro inválido.");
+            return;
+        }
+        final JSONArray items = data.optJSONArray("items");
+        final String source = call.getString("source", "native");
+        final boolean preserveUser = Boolean.TRUE.equals(call.getBoolean("preserveUserEntries", true));
+
+        runDb(call, () -> call.resolve(
+            LibraryStudyStore.replaceBookToc(catalogDb.getWritableDatabase(), bookId, items, source, preserveUser)
+        ));
+    }
+
+    @PluginMethod
+    public void upsertTocEntry(PluginCall call) {
+        final JSObject data = call.getData();
+        final long bookId = data.optLong("bookId", 0L);
+        if (bookId <= 0) {
+            call.reject("ID de livro inválido.");
+            return;
+        }
+        final long entryId = data.optLong("id", 0L);
+        final int level = call.getInt("level", 0);
+        final String title = call.getString("title", "");
+        final int pageNumber = call.getInt("pageNumber", 0);
+        final int chapterIndex = call.getInt("chapterIndex", -1);
+        final String fragment = call.getString("fragment", "");
+        final String chapterSummary = call.getString("chapterSummary", "");
+        final String source = call.getString("source", "user");
+
+        runDb(call, () -> call.resolve(
+            LibraryStudyStore.upsertTocEntry(
+                catalogDb.getWritableDatabase(),
+                bookId, entryId, level, title, pageNumber, chapterIndex, fragment, chapterSummary, source
+            )
+        ));
+    }
+
+    @PluginMethod
+    public void deleteTocEntry(PluginCall call) {
+        final long entryId = call.getData().optLong("id", 0L);
+        if (entryId <= 0) {
+            call.reject("ID de entrada do sumário inválido.");
+            return;
+        }
+        runDb(call, () -> call.resolve(
+            LibraryStudyStore.deleteTocEntry(catalogDb.getWritableDatabase(), entryId)
+        ));
+    }
+
+    @PluginMethod
+    public void getBookBookmarks(PluginCall call) {
+        final long bookId = call.getData().optLong("bookId", 0L);
+        if (bookId <= 0) {
+            call.reject("ID de livro inválido.");
+            return;
+        }
+        final String kind = call.getString("kind", "");
+        final String color = call.getString("color", "");
+        runDb(call, () -> call.resolve(
+            LibraryStudyStore.getBookBookmarks(catalogDb.getReadableDatabase(), bookId, kind, color)
+        ));
+    }
+
+    @PluginMethod
+    public void saveBookBookmark(PluginCall call) {
+        final JSObject data = call.getData();
+        final long bookId = data.optLong("bookId", 0L);
+        if (bookId <= 0) {
+            call.reject("ID de livro inválido.");
+            return;
+        }
+        final long bookmarkId = data.optLong("id", 0L);
+        final int pageNumber = call.getInt("pageNumber", 0);
+        final int chapterIndex = call.getInt("chapterIndex", -1);
+        final String label = call.getString("label", "");
+        final String note = call.getString("note", "");
+        final String color = call.getString("color", "study");
+        final String kind = call.getString("kind", "user");
+
+        runDb(call, () -> call.resolve(
+            LibraryStudyStore.saveBookBookmark(
+                catalogDb.getWritableDatabase(),
+                bookId, bookmarkId, pageNumber, chapterIndex, label, note, color, kind
+            )
+        ));
+    }
+
+    @PluginMethod
+    public void deleteBookBookmark(PluginCall call) {
+        final long bookmarkId = call.getData().optLong("id", 0L);
+        if (bookmarkId <= 0) {
+            call.reject("ID de marcação inválido.");
+            return;
+        }
+        runDb(call, () -> call.resolve(
+            LibraryStudyStore.deleteBookBookmark(catalogDb.getWritableDatabase(), bookmarkId)
+        ));
+    }
+
+    @PluginMethod
+    public void getBookEnrichment(PluginCall call) {
+        final long bookId = call.getData().optLong("bookId", 0L);
+        if (bookId <= 0) {
+            call.reject("ID de livro inválido.");
+            return;
+        }
+        runDb(call, () -> call.resolve(
+            LibraryStudyStore.getBookEnrichment(catalogDb.getReadableDatabase(), bookId)
+        ));
+    }
+
+    @PluginMethod
+    public void saveBookEnrichment(PluginCall call) {
+        final JSObject data = call.getData();
+        final long bookId = data.optLong("bookId", 0L);
+        if (bookId <= 0) {
+            call.reject("ID de livro inválido.");
+            return;
+        }
+        runDb(call, () -> call.resolve(
+            LibraryStudyStore.saveBookEnrichment(catalogDb.getWritableDatabase(), bookId, data)
+        ));
+    }
+
+    @PluginMethod
+    public void searchEnrichedBooks(PluginCall call) {
+        final String query = call.getString("query", "");
+        final String bibleScope = call.getString("bibleScope", "");
+        final String language = call.getString("language", "");
+        final String depthLevel = call.getString("depthLevel", "");
+        final String perspective = call.getString("perspective", "");
+        final String tag = call.getString("tag", "");
+        final boolean onlyEnriched = Boolean.TRUE.equals(call.getBoolean("onlyEnriched", false));
+        final int limit = call.getInt("limit", 15);
+
+        runDb(call, () -> call.resolve(
+            LibraryStudyStore.searchEnrichedBooks(
+                catalogDb.getReadableDatabase(),
+                query, bibleScope, language, depthLevel, perspective, tag, onlyEnriched, limit
+            )
+        ));
+    }
+}
+
+// FIM LibraryReaderPlugin.java
