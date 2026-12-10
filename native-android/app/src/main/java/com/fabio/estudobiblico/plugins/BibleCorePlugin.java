@@ -56,6 +56,7 @@ public class BibleCorePlugin extends Plugin {
     private SourceRegistryDb registryDb;
     private CommentaryIndexDb commentaryIndexDb;
     private DictionaryIndexDb dictionaryIndexDb;
+    private NativeTtsEngine ttsEngine;
 
     private volatile String validatedPeoplePath = "";
     private volatile long validatedPeopleLastModified = -1L;
@@ -79,6 +80,22 @@ public class BibleCorePlugin extends Plugin {
         registryDb = new SourceRegistryDb(getContext());
         commentaryIndexDb = new CommentaryIndexDb(getContext());
         dictionaryIndexDb = new DictionaryIndexDb(getContext());
+        ttsEngine = new NativeTtsEngine(getContext(), new NativeTtsEngine.EventCallback() {
+            @Override
+            public void onUtteranceDone(String utteranceId) {
+                JSObject data = new JSObject();
+                data.put("utteranceId", utteranceId != null ? utteranceId : "");
+                notifyListeners("ttsDone", data);
+            }
+
+            @Override
+            public void onUtteranceError(String utteranceId, String message) {
+                JSObject data = new JSObject();
+                data.put("utteranceId", utteranceId != null ? utteranceId : "");
+                data.put("message", message != null ? message : "");
+                notifyListeners("ttsError", data);
+            }
+        });
         ensureWorkspaceBootstrappedAsync();
     }
 
@@ -113,6 +130,10 @@ public class BibleCorePlugin extends Plugin {
         }
         if (dictionaryIndexDb != null) {
             dictionaryIndexDb.close();
+        }
+        if (ttsEngine != null) {
+            ttsEngine.shutdown();
+            ttsEngine = null;
         }
     }
 
@@ -749,7 +770,8 @@ public class BibleCorePlugin extends Plugin {
         });
     }
 
-    @PluginMethod
+// === FIM DA PARTE 1 DE 2 — COLE A PARTE 2 DE 2 IMEDIATAMENTE ABAIXO ===
+@PluginMethod
     public void getStorageRoots(PluginCall call) {
         executor.execute(() -> {
             try {
@@ -1439,6 +1461,45 @@ public class BibleCorePlugin extends Plugin {
             ret.put("closed", true);
             call.resolve(ret);
         });
+    }
+
+    // =========================================================================
+    // TTS NATIVO OFF-LINE EM PORTUGUÊS (ANDROID TEXT-TO-SPEECH)
+    // =========================================================================
+
+    @PluginMethod
+    public void ttsGetVoices(PluginCall call) {
+        if (ttsEngine == null) {
+            call.reject("Motor TTS não inicializado.");
+            return;
+        }
+        call.resolve(ttsEngine.listPortugueseVoices());
+    }
+
+    @PluginMethod
+    public void ttsSpeak(PluginCall call) {
+        if (ttsEngine == null) {
+            call.reject("Motor TTS não inicializado.");
+            return;
+        }
+        String text = call.getString("text", "");
+        String voiceName = call.getString("voiceName", "");
+        Float rateVal = call.getFloat("rate", 1.0f);
+        Float pitchVal = call.getFloat("pitch", 1.0f);
+        float rate = rateVal != null ? rateVal : 1.0f;
+        float pitch = pitchVal != null ? pitchVal : 1.0f;
+        String utteranceId = call.getString("utteranceId", "");
+        call.resolve(ttsEngine.speak(text, voiceName, rate, pitch, utteranceId));
+    }
+
+    @PluginMethod
+    public void ttsStop(PluginCall call) {
+        if (ttsEngine != null) {
+            ttsEngine.stop();
+        }
+        JSObject ret = new JSObject();
+        ret.put("ok", true);
+        call.resolve(ret);
     }
 
     // =========================================================================
