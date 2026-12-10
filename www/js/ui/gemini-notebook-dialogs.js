@@ -1,13 +1,12 @@
 /**
- * Diálogos do Notebook da área IA (v2.1):
+ * Diálogos do Notebook da área IA (v2.2):
  * - Novo Caderno, Gerenciar/Exportar (.md/.json)/Importar (.json), Ponte Externa Gemini Notebook
  * - Visualizador de Fonte (com destaque de página citada quando aberto por [Fonte N, pág. X])
  * - Nova Nota Manual e Importadores (Texto/.txt/.md, Bíblia, Comentários, Dicionários)
- * - Importador da Biblioteca v2.1 com 2 modos:
- *   1. Trecho rápido (PDF off-line PdfBox+OCR ou capítulos EPUB)
- *   2. Livro Inteiro (OCR off-line + blocos otimizados + checkpoint atômico + retomada direta)
- *   • Correção de foco/teclado na busca da Biblioteca: atualiza apenas `#nb-lib-results` e `#nb-lib-status`
- *     sem recriar o input `#nb-lib-q` durante a digitação.
+ * - Importador da Biblioteca v2.2 com:
+ *   • Seleção múltipla de livros (mantém seleção entre buscas diferentes)
+ *   • Campo de orientação ("Explique o que você deseja antes de enviar") salvo como fonte ativa no caderno
+ *   • Modo Trecho rápido (1 ou vários livros) e Modo Livro Inteiro (fila sequencial em 2º plano com checkpoint)
  */
 
 import {
@@ -589,12 +588,14 @@ export function createNotebookDialogs({
     if (!dialogHostEl || !nb) return;
     let searchQ = '';
     let books = [];
-    let selectedBook = null;
-    let bookStruct = null;
+    const selectedBooksMap = new Map(); // book.path -> book
+    let step = 'pick'; // 'pick' | 'configure'
+    let singleBookStruct = null;
     let existingCheckpoint = null;
     let importMode = 'range'; // 'range' | 'full'
     let startUnit = 1;
     let endUnit = 5;
+    let userInstruction = '';
     let saveToLibrary = true;
     let saveHighlights = true;
     let busy = false;
@@ -610,39 +611,78 @@ export function createNotebookDialogs({
       }
     }
 
+    function getSelectedBooksArray() {
+      return Array.from(selectedBooksMap.values());
+    }
+
+    function renderSelectedChipsHtml() {
+      const sel = getSelectedBooksArray();
+      if (!sel.length) return '';
+      return `
+        <div style="display:flex;flex-wrap:wrap;gap:6px;padding:7px 9px;border-radius:8px;border:1px solid var(--border);background:var(--bg-app);">
+          ${sel.map((b) => `
+            <span style="display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border-radius:999px;background:var(--accent-soft);color:var(--accent);font-size:12px;font-weight:700;max-width:100%;">
+              <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:210px;">${escapeHtml(b.title || b.fileName)}</span>
+              <button type="button" data-nb-unpick-path="${escapeHtml(b.path)}" style="border:0;background:transparent;color:inherit;font-size:14px;line-height:1;cursor:pointer;padding:0 2px;" aria-label="Remover">&times;</button>
+            </span>
+          `).join('')}
+        </div>
+      `;
+    }
+
     function renderBookResultsHtml() {
-      return books.map((b, i) => `
-        <button type="button" class="nb-btn" style="justify-content:space-between;text-align:left;padding:8px 10px;" data-nb-pick-book="${i}">
-          <span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
-            <strong>${escapeHtml(b.title || b.fileName)}</strong>
-            ${b.author ? `<span class="nb-muted"> — ${escapeHtml(b.author)}</span>` : ''}
-          </span>
-          <span class="nb-type-tag nb-type-tag--library">${escapeHtml((b.format || '').toUpperCase())}</span>
-        </button>
-      `).join('');
+      return books.map((b, i) => {
+        const isChecked = selectedBooksMap.has(b.path);
+        return `
+          <label class="nb-btn" style="justify-content:space-between;text-align:left;padding:8px 10px;cursor:pointer;${isChecked ? 'border-color:var(--accent);background:var(--accent-soft);' : ''}">
+            <span style="display:inline-flex;align-items:center;gap:8px;min-width:0;flex:1;">
+              <input type="checkbox" data-nb-check-book="${i}" ${isChecked ? 'checked' : ''} style="flex-shrink:0;" />
+              <span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+                <strong>${escapeHtml(b.title || b.fileName)}</strong>
+                ${b.author ? `<span class="nb-muted"> — ${escapeHtml(b.author)}</span>` : ''}
+              </span>
+            </span>
+            <span class="nb-type-tag nb-type-tag--library">${escapeHtml((b.format || '').toUpperCase())}</span>
+          </label>
+        `;
+      }).join('');
     }
 
-    function bindBookResultButtons(rootEl) {
-      if (!rootEl) return;
-      rootEl.querySelectorAll('[data-nb-pick-book]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          const b = books[Number(btn.getAttribute('data-nb-pick-book'))];
-          if (b) selectBook(b);
-        });
-      });
-    }
-
-    // Atualiza somente a lista de resultados e o status sem destruir o campo #nb-lib-q nem fechar o teclado
-    function updateSearchListUi() {
-      if (!dialogHostEl || selectedBook) return;
+    function updatePickHeaderAndList() {
+      if (!dialogHostEl || step !== 'pick') return;
+      const chipsHost = dialogHostEl.querySelector('#nb-lib-selected-chips');
       const listEl = dialogHostEl.querySelector('#nb-lib-results');
       const stEl = dialogHostEl.querySelector('#nb-lib-status');
+      const nextBtn = dialogHostEl.querySelector('#nb-lib-next-step');
+
+      if (chipsHost) {
+        chipsHost.innerHTML = renderSelectedChipsHtml();
+        chipsHost.querySelectorAll('[data-nb-unpick-path]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            selectedBooksMap.delete(btn.getAttribute('data-nb-unpick-path') || '');
+            updatePickHeaderAndList();
+          });
+        });
+      }
       if (listEl) {
         listEl.innerHTML = renderBookResultsHtml();
-        bindBookResultButtons(listEl);
+        listEl.querySelectorAll('[data-nb-check-book]').forEach((chk) => {
+          chk.addEventListener('change', () => {
+            const b = books[Number(chk.getAttribute('data-nb-check-book'))];
+            if (!b) return;
+            if (chk.checked) selectedBooksMap.set(b.path, b);
+            else selectedBooksMap.delete(b.path);
+            updatePickHeaderAndList();
+          });
+        });
       }
-      if (stEl) {
-        stEl.textContent = statusMsg;
+      if (stEl) stEl.textContent = statusMsg;
+      if (nextBtn) {
+        const cnt = selectedBooksMap.size;
+        nextBtn.disabled = cnt === 0;
+        nextBtn.textContent = cnt > 1
+          ? `Avançar com ${cnt} livros`
+          : (cnt === 1 ? 'Avançar com 1 livro' : 'Selecione ao menos 1 livro');
       }
     }
 
@@ -653,156 +693,204 @@ export function createNotebookDialogs({
       if (!isLibraryReaderAvailable()) {
         books = [];
         statusMsg = 'A Biblioteca nativa está disponível apenas no aplicativo Android instalado.';
-        updateSearchListUi();
+        updatePickHeaderAndList();
         return;
       }
 
       statusMsg = 'Buscando na Biblioteca...';
-      updateSearchListUi();
+      updatePickHeaderAndList();
 
       try {
         const res = await searchLibraryBooksForNotebook(searchQ, 30);
-        if (isDestroyed() || selectedBook || mySeq !== searchSeq || !dialogHostEl || !dialogHostEl.children.length) {
+        if (isDestroyed() || step !== 'pick' || mySeq !== searchSeq || !dialogHostEl || !dialogHostEl.children.length) {
           return;
         }
         books = Array.isArray(res) ? res : [];
         statusMsg = books.length ? '' : 'Nenhum livro encontrado com esse filtro.';
       } catch (err) {
-        if (isDestroyed() || selectedBook || mySeq !== searchSeq || !dialogHostEl || !dialogHostEl.children.length) {
+        if (isDestroyed() || step !== 'pick' || mySeq !== searchSeq || !dialogHostEl || !dialogHostEl.children.length) {
           return;
         }
         statusMsg = (err && err.message) || 'Erro ao buscar na Biblioteca.';
       } finally {
-        if (!isDestroyed() && !selectedBook && mySeq === searchSeq && dialogHostEl && dialogHostEl.children.length) {
-          updateSearchListUi();
+        if (!isDestroyed() && step === 'pick' && mySeq === searchSeq && dialogHostEl && dialogHostEl.children.length) {
+          updatePickHeaderAndList();
         }
       }
     }
 
-    async function selectBook(book) {
+    async function proceedToConfigureStep() {
+      const sel = getSelectedBooksArray();
+      if (!sel.length) return;
       clearSearchDebounce();
       searchSeq++;
-      selectedBook = book;
-      bookStruct = null;
+      step = 'configure';
+      singleBookStruct = null;
       existingCheckpoint = null;
-      busy = true;
-      statusMsg = `Analisando "${book.title}"...`;
-      renderDlg();
-      try {
-        bookStruct = await inspectLibraryBookStructure(book);
-        const total = Math.max(1, Number(bookStruct.totalUnits) || 1);
-        startUnit = 1;
-        endUnit = Math.min(total, bookStruct.format === 'epub' ? 5 : (bookStruct.supportsOfflineOcr ? 10 : 3));
+
+      if (sel.length === 1) {
+        busy = true;
+        statusMsg = `Analisando "${sel[0].title || sel[0].fileName}"...`;
+        renderDlg();
         try {
-          const jobId = buildBookJobId(nb.id, book.path, 1, 0);
-          const savedJob = await getBookJob(jobId);
-          if (savedJob && savedJob.status !== 'completed') {
-            existingCheckpoint = summarizeBookJob(savedJob);
+          singleBookStruct = await inspectLibraryBookStructure(sel[0]);
+          const total = Math.max(1, Number(singleBookStruct.totalUnits) || 1);
+          startUnit = 1;
+          endUnit = Math.min(total, singleBookStruct.format === 'epub' ? 5 : (singleBookStruct.supportsOfflineOcr ? 10 : 3));
+          try {
+            const jobId = buildBookJobId(nb.id, sel[0].path, 1, 0);
+            const savedJob = await getBookJob(jobId);
+            if (savedJob && savedJob.status !== 'completed') {
+              existingCheckpoint = summarizeBookJob(savedJob);
+            }
+          } catch (cpErr) {
+            existingCheckpoint = null;
           }
-        } catch (cpErr) {
-          existingCheckpoint = null;
+          statusMsg = '';
+        } catch (err) {
+          step = 'pick';
+          statusMsg = (err && err.message) || 'Não foi possível abrir este livro.';
+        } finally {
+          busy = false;
+          if (!isDestroyed() && dialogHostEl.children.length) renderDlg();
         }
+      } else {
+        startUnit = 1;
+        endUnit = 5;
         statusMsg = '';
-      } catch (err) {
-        selectedBook = null;
-        existingCheckpoint = null;
-        statusMsg = (err && err.message) || 'Não foi possível abrir este livro.';
-      } finally {
-        busy = false;
-        if (!isDestroyed() && dialogHostEl.children.length) renderDlg();
+        renderDlg();
       }
+    }
+
+    async function saveUserInstructionIfProvided(targetNbId, selectedList) {
+      const cleanInstr = String(userInstruction || '').trim();
+      if (!cleanInstr) return;
+      const booksLabel = selectedList.map((b) => b.title || b.fileName).join('; ');
+      await addSourceToNotebook(targetNbId, {
+        type: 'text',
+        title: `Orientação do Estudo (${selectedList.length} ${selectedList.length === 1 ? 'livro' : 'livros'})`,
+        subtitle: booksLabel.slice(0, 120),
+        content: `OBJETIVO / INSTRUÇÃO DO USUÁRIO ANTES DO ENVIO:\n${cleanInstr}\n\nLIVROS ENVIADOS:\n- ${selectedList.map((b) => b.title || b.fileName).join('\n- ')}`
+      });
     }
 
     async function runImport({ forceRestart = false } = {}) {
-      if (!selectedBook || !bookStruct || busy) return;
+      const sel = getSelectedBooksArray();
+      if (!sel.length || busy) return;
+      const targetNbId = nb.id;
 
       if (importMode === 'full') {
-        const targetBook = selectedBook;
-        const targetNbId = nb.id;
-        const resuming = Boolean(existingCheckpoint && !forceRestart);
         clearSearchDebounce();
         searchSeq++;
         closeDialog();
+
+        try {
+          await saveUserInstructionIfProvided(targetNbId, sel);
+        } catch (err) { /* segue */ }
+
         onNotify(
-          resuming
-            ? `Retomando leitura integral de "${targetBook.title}" a partir do checkpoint salvo. Acompanhe na estrela do topo ou na aba Fontes.`
-            : `Leitura integral iniciada em 2º plano para "${targetBook.title}" com salvamento automático por parte.`
+          sel.length > 1
+            ? `Fila de leitura integral iniciada para ${sel.length} livros em 2º plano.`
+            : `Leitura integral iniciada em 2º plano para "${sel[0].title || sel[0].fileName}".`
         );
 
-        processFullBookForNotebookAndLibrary(targetBook, {
-          startPage: 1,
-          endPage: 0,
-          saveToLibrary,
-          saveHighlights,
-          notebookId: targetNbId,
-          forceRestart
-        }).then(async (res) => {
-          if (!res || !res.source) return;
-          if (res.savedToNotebook) {
-            if (!isDestroyed()) {
-              await onRefreshActiveNotebook();
+        (async () => {
+          for (let i = 0; i < sel.length; i++) {
+            const targetBook = sel[i];
+            try {
+              const res = await processFullBookForNotebookAndLibrary(targetBook, {
+                startPage: 1,
+                endPage: 0,
+                saveToLibrary,
+                saveHighlights,
+                notebookId: targetNbId,
+                forceRestart
+              });
+              if (res && res.source && !res.savedToNotebook) {
+                await addSourceToNotebook(targetNbId, res.source);
+              }
+              if (!isDestroyed()) await onRefreshActiveNotebook();
+            } catch (err) {
+              if (err && err.code === 'ABORTED') {
+                onNotify('Leitura integral interrompida. O progresso salvo pode ser retomado na aba Fontes.');
+                break;
+              }
+              onNotify((err && err.message) || `Falha em "${targetBook.title || targetBook.fileName}".`);
             }
-            return;
           }
-          const updated = await addSourceToNotebook(targetNbId, res.source);
-          if (!isDestroyed()) {
-            await onRefreshActiveNotebook(updated);
-          }
-        }).catch((err) => {
-          if (err && err.code === 'ABORTED') {
-            onNotify('Leitura integral interrompida. O progresso salvo pode ser retomado na aba Fontes.');
-            return;
-          }
-          onNotify((err && err.message) || 'Falha na leitura integral. O progresso salvo pode ser retomado na aba Fontes.');
-        });
+        })();
         return;
       }
 
+      // Modo Trecho rápido (1 ou vários livros em lote)
       busy = true;
       importAbort = new AbortController();
-      statusMsg = 'Extraindo trecho em modo somente leitura...';
+      statusMsg = `Preparando importação de ${sel.length} livro(s)...`;
       renderDlg();
+
+      let lastUpdated = null;
+      let okCount = 0;
+
       try {
-        const srcObj = await buildLibraryBookSource({
-          book: selectedBook,
-          startUnit,
-          endUnit,
-          signal: importAbort.signal,
-          onProgress: (msg) => {
-            statusMsg = msg;
+        await saveUserInstructionIfProvided(targetNbId, sel);
+
+        for (let i = 0; i < sel.length; i++) {
+          if (importAbort.signal.aborted) break;
+          const b = sel[i];
+          const prefix = sel.length > 1 ? `[${i + 1}/${sel.length}] ` : '';
+          const setSt = (msg) => {
+            statusMsg = `${prefix}${msg}`;
             const stEl = dialogHostEl && dialogHostEl.querySelector('#nb-lib-status');
-            if (stEl) stEl.textContent = msg;
-          }
-        });
-        const updated = await addSourceToNotebook(nb.id, srcObj);
+            if (stEl) stEl.textContent = statusMsg;
+          };
+          setSt(`Extraindo "${b.title || b.fileName}"...`);
+
+          const srcObj = await buildLibraryBookSource({
+            book: b,
+            startUnit,
+            endUnit,
+            signal: importAbort.signal,
+            onProgress: (msg) => setSt(msg)
+          });
+          lastUpdated = await addSourceToNotebook(targetNbId, srcObj);
+          okCount++;
+        }
+
         importAbort = null;
         closeDialog();
-        onNotify(`Livro importado para o caderno: ${srcObj.title}`);
-        await onRefreshActiveNotebook(updated);
+        onNotify(
+          okCount > 1
+            ? `${okCount} livros importados para o caderno.`
+            : `Livro importado para o caderno.`
+        );
+        await onRefreshActiveNotebook(lastUpdated);
       } catch (err) {
         busy = false;
         importAbort = null;
         statusMsg = (err && err.code === 'ABORTED')
-          ? 'Importação cancelada.'
-          : ((err && err.message) || 'Falha ao importar livro.');
+          ? `Importação cancelada (${okCount} concluído(s)).`
+          : ((err && err.message) || 'Falha ao importar livro(s).');
         if (!isDestroyed() && dialogHostEl.children.length) renderDlg();
       }
     }
 
     function renderDlg() {
       if (!dialogHostEl) return;
-      const isPdf = bookStruct && bookStruct.format === 'pdf';
-      const maxSpan = isPdf ? (bookStruct.supportsOfflineOcr ? 25 : 6) : 16;
+      const sel = getSelectedBooksArray();
+      const isMulti = sel.length > 1;
+      const isPdf = singleBookStruct && singleBookStruct.format === 'pdf';
+      const maxSpan = isMulti ? 15 : (isPdf ? (singleBookStruct.supportsOfflineOcr ? 25 : 6) : 16);
 
       dialogHostEl.innerHTML = `
         <div class="nb-dialog-backdrop" id="nb-dlg-bg">
           <div class="nb-dialog-sheet">
             <div class="nb-dialog-head">
-              <h3 class="nb-dialog-title">Importar Livro da Biblioteca (PDF / EPUB)</h3>
+              <h3 class="nb-dialog-title">Importar da Biblioteca (1 ou vários livros)</h3>
               <button type="button" class="nb-btn nb-btn--icon nb-btn--sm" id="nb-dlg-close" aria-label="Fechar">${renderUiIcon('close', { size: 15 })}</button>
             </div>
             <div class="nb-dialog-body">
-              ${!selectedBook ? `
+              ${step === 'pick' ? `
+                <div id="nb-lib-selected-chips">${renderSelectedChipsHtml()}</div>
                 <input
                   type="search"
                   class="nb-input"
@@ -811,87 +899,94 @@ export function createNotebookDialogs({
                   placeholder="Buscar livro por título, autor, assunto..."
                   autocomplete="off"
                 />
-                <div id="nb-lib-results" style="display:flex;flex-direction:column;gap:6px;max-height:46dvh;overflow:auto;">
+                <div id="nb-lib-results" style="display:flex;flex-direction:column;gap:6px;max-height:42dvh;overflow:auto;">
                   ${renderBookResultsHtml()}
+                </div>
+                <div style="display:flex;justify-content:flex-end;gap:6px;margin-top:2px;">
+                  <button type="button" class="nb-btn nb-btn--primary" id="nb-lib-next-step" ${sel.length === 0 ? 'disabled' : ''}>
+                    ${sel.length > 1 ? `Avançar com ${sel.length} livros` : (sel.length === 1 ? 'Avançar com 1 livro' : 'Selecione ao menos 1 livro')}
+                  </button>
                 </div>
               ` : `
                 <div class="nb-card" style="padding:10px 12px;">
                   <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
-                    <strong>${escapeHtml(selectedBook.title || selectedBook.fileName)}</strong>
-                    <button type="button" class="nb-btn nb-btn--sm" id="nb-lib-change" ${busy ? 'disabled' : ''}>Trocar</button>
+                    <strong>${isMulti ? `${sel.length} livros selecionados` : escapeHtml(sel[0].title || sel[0].fileName)}</strong>
+                    <button type="button" class="nb-btn nb-btn--sm" id="nb-lib-change" ${busy ? 'disabled' : ''}>Alterar seleção</button>
                   </div>
-                  ${bookStruct ? `
-                    <div class="nb-muted">
-                      ${bookStruct.format.toUpperCase()} • ${bookStruct.totalUnits} ${bookStruct.unitLabel}
-                      ${isPdf && bookStruct.likelyScanned ? ' • PDF escaneado (OCR local off-line)' : ''}
-                      ${bookStruct.toc && bookStruct.toc.length ? ` • ${bookStruct.toc.length} itens no sumário` : ''}
+                  ${isMulti ? `
+                    <div class="nb-muted" style="line-height:1.45;margin-top:4px;">
+                      ${sel.map((b) => `• ${escapeHtml(b.title || b.fileName)}`).join('<br/>')}
                     </div>
-                  ` : ''}
+                  ` : (singleBookStruct ? `
+                    <div class="nb-muted">
+                      ${singleBookStruct.format.toUpperCase()} • ${singleBookStruct.totalUnits} ${singleBookStruct.unitLabel}
+                      ${isPdf && singleBookStruct.likelyScanned ? ' • PDF escaneado (OCR off-line)' : ''}
+                    </div>
+                  ` : '')}
                 </div>
 
-                ${bookStruct ? `
-                  <div class="nb-add-bar">
-                    <button type="button" class="nb-btn nb-btn--sm${importMode === 'range' ? ' nb-btn--primary' : ''}" data-nb-lib-mode="range" ${busy ? 'disabled' : ''}>
-                      Trecho rápido (até ${maxSpan} ${isPdf ? 'págs.' : 'caps.'})
-                    </button>
-                    <button type="button" class="nb-btn nb-btn--sm${importMode === 'full' ? ' nb-btn--primary' : ''}" data-nb-lib-mode="full" ${busy ? 'disabled' : ''}>
-                      Livro Inteiro (Blocos Otimizados + Checkpoint)
-                    </button>
-                  </div>
+                <div class="nb-field">
+                  <label class="nb-field-lbl" for="nb-lib-instr">O que você deseja fazer com ${isMulti ? 'estes livros' : 'este livro'}? (opcional)</label>
+                  <textarea
+                    class="nb-textarea"
+                    id="nb-lib-instr"
+                    rows="3"
+                    style="width:100%;max-height:110px;"
+                    placeholder="Ex.: Compare os argumentos principais, extraia citações sobre o tema X ou organize um esboço de aula..."
+                    ${busy ? 'disabled' : ''}
+                  >${escapeHtml(userInstruction)}</textarea>
+                </div>
 
-                  ${importMode === 'range' ? `
-                    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-                      <div class="nb-field">
-                        <label class="nb-field-lbl" for="nb-lib-start">De (${isPdf ? 'página' : 'capítulo'})</label>
-                        <input type="number" min="1" max="${Math.max(1, bookStruct.totalUnits)}" class="nb-input" id="nb-lib-start" value="${startUnit}" ${busy ? 'disabled' : ''} />
-                      </div>
-                      <div class="nb-field">
-                        <label class="nb-field-lbl" for="nb-lib-end">Até</label>
-                        <input type="number" min="1" max="${Math.max(1, bookStruct.totalUnits)}" class="nb-input" id="nb-lib-end" value="${endUnit}" ${busy ? 'disabled' : ''} />
-                      </div>
-                    </div>
-                    <div class="nb-muted">
-                      ${isPdf && bookStruct.supportsOfflineOcr
-                        ? 'Extração local off-line (PdfBox + ML Kit OCR) com 0 tokens de IA.'
-                        : 'Extração local direta sem alterar o livro original.'}
-                    </div>
-                  ` : `
-                    ${existingCheckpoint ? `
-                      <div class="nb-card" style="padding:10px 12px;border-color:rgba(217,119,6,0.55);background:rgba(245,158,11,0.1);">
-                        <div style="font-size:13px;font-weight:700;margin-bottom:4px;">Progresso salvo encontrado neste caderno</div>
-                        <div class="nb-muted" style="line-height:1.45;">
-                          ${escapeHtml(formatCheckpointProgress(existingCheckpoint))}
-                          ${existingCheckpoint.lastError ? `<br/><strong>Último aviso:</strong> ${escapeHtml(existingCheckpoint.lastError)}` : ''}
-                        </div>
-                      </div>
-                    ` : ''}
-                    <div class="nb-muted" style="line-height:1.45;">
-                      Lê o livro inteiro em <strong>segundo plano</strong> com divisão otimizada (passagem única para obras compactas ou blocos maiores calibrados para economizar cota), retentativa automática em oscilações de rede e <strong>checkpoint salvo no aparelho</strong> após o OCR e após cada parte.
-                    </div>
-                    <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;">
-                      <input type="checkbox" id="nb-lib-save-v6" ${saveToLibrary ? 'checked' : ''} />
-                      <span>Gravar Sumário completo + Metadados enriquecidos (FTS) na Biblioteca</span>
-                    </label>
-                    <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;">
-                      <input type="checkbox" id="nb-lib-save-hl" ${saveHighlights ? 'checked' : ''} />
-                      <span>Salvar destaques principais da IA na aba Marcações do leitor</span>
-                    </label>
-                  `}
+                <div class="nb-add-bar">
+                  <button type="button" class="nb-btn nb-btn--sm${importMode === 'range' ? ' nb-btn--primary' : ''}" data-nb-lib-mode="range" ${busy ? 'disabled' : ''}>
+                    Trecho rápido (até ${maxSpan} ${isMulti ? 'págs./caps.' : (isPdf ? 'págs.' : 'caps.')})
+                  </button>
+                  <button type="button" class="nb-btn nb-btn--sm${importMode === 'full' ? ' nb-btn--primary' : ''}" data-nb-lib-mode="full" ${busy ? 'disabled' : ''}>
+                    Livro Inteiro (2º Plano + Checkpoint)
+                  </button>
+                </div>
 
-                  <div style="display:flex;justify-content:flex-end;gap:6px;flex-wrap:wrap;">
-                    ${busy ? '<button type="button" class="nb-btn nb-btn--danger" id="nb-lib-abort">Cancelar</button>' : ''}
-                    ${importMode === 'full' && existingCheckpoint ? `
-                      <button type="button" class="nb-btn" id="nb-lib-restart" ${busy ? 'disabled' : ''}>
-                        Reiniciar do zero
-                      </button>
-                    ` : ''}
-                    <button type="button" class="nb-btn nb-btn--primary" id="nb-lib-import" ${busy ? 'disabled' : ''}>
-                      ${importMode === 'full'
-                        ? (existingCheckpoint ? 'Retomar de onde parou' : 'Iniciar Leitura Integral em 2º Plano')
-                        : 'Importar Trecho'}
-                    </button>
+                ${importMode === 'range' ? `
+                  <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+                    <div class="nb-field">
+                      <label class="nb-field-lbl" for="nb-lib-start">De (página / capítulo)</label>
+                      <input type="number" min="1" class="nb-input" id="nb-lib-start" value="${startUnit}" ${busy ? 'disabled' : ''} />
+                    </div>
+                    <div class="nb-field">
+                      <label class="nb-field-lbl" for="nb-lib-end">Até</label>
+                      <input type="number" min="1" class="nb-input" id="nb-lib-end" value="${endUnit}" ${busy ? 'disabled' : ''} />
+                    </div>
                   </div>
-                ` : ''}
+                ` : `
+                  ${!isMulti && existingCheckpoint ? `
+                    <div class="nb-card" style="padding:10px 12px;border-color:rgba(217,119,6,0.55);background:rgba(245,158,11,0.1);">
+                      <div style="font-size:13px;font-weight:700;margin-bottom:4px;">Progresso salvo encontrado neste caderno</div>
+                      <div class="nb-muted" style="line-height:1.45;">
+                        ${escapeHtml(formatCheckpointProgress(existingCheckpoint))}
+                      </div>
+                    </div>
+                  ` : ''}
+                  <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;">
+                    <input type="checkbox" id="nb-lib-save-v6" ${saveToLibrary ? 'checked' : ''} />
+                    <span>Gravar Sumário completo + Metadados enriquecidos na Biblioteca</span>
+                  </label>
+                  <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;">
+                    <input type="checkbox" id="nb-lib-save-hl" ${saveHighlights ? 'checked' : ''} />
+                    <span>Salvar destaques principais da IA na aba Marcações do leitor</span>
+                  </label>
+                `}
+
+                <div style="display:flex;justify-content:flex-end;gap:6px;flex-wrap:wrap;">
+                  ${busy ? '<button type="button" class="nb-btn nb-btn--danger" id="nb-lib-abort">Cancelar</button>' : ''}
+                  ${!isMulti && importMode === 'full' && existingCheckpoint ? `
+                    <button type="button" class="nb-btn" id="nb-lib-restart" ${busy ? 'disabled' : ''}>Reiniciar do zero</button>
+                  ` : ''}
+                  <button type="button" class="nb-btn nb-btn--primary" id="nb-lib-import" ${busy ? 'disabled' : ''}>
+                    ${importMode === 'full'
+                      ? (isMulti ? `Enviar ${sel.length} Livros (2º Plano)` : (existingCheckpoint ? 'Retomar de onde parou' : 'Iniciar Leitura Integral'))
+                      : (isMulti ? `Enviar ${sel.length} Livros` : 'Enviar Trecho')}
+                  </button>
+                </div>
               `}
 
               <div class="nb-muted" id="nb-lib-status" style="color:var(--accent);font-weight:600;">${escapeHtml(statusMsg)}</div>
@@ -901,70 +996,56 @@ export function createNotebookDialogs({
       `;
 
       dialogHostEl.querySelector('#nb-dlg-bg')?.addEventListener('click', (ev) => {
-        if (ev.target.id === 'nb-dlg-bg' && !busy) {
-          clearSearchDebounce();
-          searchSeq++;
-          closeDialog();
-        }
+        if (ev.target.id === 'nb-dlg-bg' && !busy) { clearSearchDebounce(); searchSeq++; closeDialog(); }
       });
       dialogHostEl.querySelector('#nb-dlg-close')?.addEventListener('click', () => {
-        clearSearchDebounce();
-        searchSeq++;
-        if (importAbort) importAbort.abort();
-        closeDialog();
+        clearSearchDebounce(); searchSeq++; if (importAbort) importAbort.abort(); closeDialog();
       });
 
-      const qInp = dialogHostEl.querySelector('#nb-lib-q');
-      qInp?.addEventListener('input', () => {
-        searchQ = qInp.value || '';
-        clearSearchDebounce();
-        debounceTimer = window.setTimeout(runSearch, 280);
-      });
-      qInp?.addEventListener('keydown', (ev) => {
-        if (ev.key === 'Enter') {
-          ev.preventDefault();
-          runSearch();
-        }
-      });
-
-      bindBookResultButtons(dialogHostEl.querySelector('#nb-lib-results'));
-
-      dialogHostEl.querySelectorAll('[data-nb-lib-mode]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          importMode = btn.getAttribute('data-nb-lib-mode') || 'range';
-          renderDlg();
+      if (step === 'pick') {
+        const qInp = dialogHostEl.querySelector('#nb-lib-q');
+        qInp?.addEventListener('input', () => {
+          searchQ = qInp.value || '';
+          clearSearchDebounce();
+          debounceTimer = window.setTimeout(runSearch, 280);
         });
-      });
+        qInp?.addEventListener('keydown', (ev) => {
+          if (ev.key === 'Enter') { ev.preventDefault(); runSearch(); }
+        });
+        dialogHostEl.querySelector('#nb-lib-next-step')?.addEventListener('click', proceedToConfigureStep);
+        updatePickHeaderAndList();
+      } else {
+        const instrEl = dialogHostEl.querySelector('#nb-lib-instr');
+        instrEl?.addEventListener('input', () => { userInstruction = instrEl.value || ''; });
 
-      dialogHostEl.querySelector('#nb-lib-start')?.addEventListener('change', (ev) => {
-        startUnit = Math.max(1, Number(ev.target.value) || 1);
-        if (endUnit < startUnit) endUnit = startUnit;
-      });
-      dialogHostEl.querySelector('#nb-lib-end')?.addEventListener('change', (ev) => {
-        endUnit = Math.max(startUnit, Number(ev.target.value) || startUnit);
-      });
-      dialogHostEl.querySelector('#nb-lib-save-v6')?.addEventListener('change', (ev) => {
-        saveToLibrary = Boolean(ev.target.checked);
-      });
-      dialogHostEl.querySelector('#nb-lib-save-hl')?.addEventListener('change', (ev) => {
-        saveHighlights = Boolean(ev.target.checked);
-      });
-      dialogHostEl.querySelector('#nb-lib-change')?.addEventListener('click', () => {
-        selectedBook = null;
-        bookStruct = null;
-        existingCheckpoint = null;
-        statusMsg = '';
-        renderDlg();
-        if (!books.length) runSearch();
-      });
-      dialogHostEl.querySelector('#nb-lib-abort')?.addEventListener('click', () => {
-        if (importAbort) importAbort.abort();
-      });
-      dialogHostEl.querySelector('#nb-lib-restart')?.addEventListener('click', () => {
-        if (!window.confirm('Descartar o checkpoint anterior e recomeçar a leitura integral deste livro do zero?')) return;
-        runImport({ forceRestart: true });
-      });
-      dialogHostEl.querySelector('#nb-lib-import')?.addEventListener('click', () => runImport({ forceRestart: false }));
+        dialogHostEl.querySelectorAll('[data-nb-lib-mode]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            importMode = btn.getAttribute('data-nb-lib-mode') || 'range';
+            renderDlg();
+          });
+        });
+        dialogHostEl.querySelector('#nb-lib-start')?.addEventListener('change', (ev) => {
+          startUnit = Math.max(1, Number(ev.target.value) || 1);
+          if (endUnit < startUnit) endUnit = startUnit;
+        });
+        dialogHostEl.querySelector('#nb-lib-end')?.addEventListener('change', (ev) => {
+          endUnit = Math.max(startUnit, Number(ev.target.value) || startUnit);
+        });
+        dialogHostEl.querySelector('#nb-lib-save-v6')?.addEventListener('change', (ev) => { saveToLibrary = Boolean(ev.target.checked); });
+        dialogHostEl.querySelector('#nb-lib-save-hl')?.addEventListener('change', (ev) => { saveHighlights = Boolean(ev.target.checked); });
+        dialogHostEl.querySelector('#nb-lib-change')?.addEventListener('click', () => {
+          step = 'pick';
+          statusMsg = '';
+          renderDlg();
+          if (!books.length) runSearch();
+        });
+        dialogHostEl.querySelector('#nb-lib-abort')?.addEventListener('click', () => { if (importAbort) importAbort.abort(); });
+        dialogHostEl.querySelector('#nb-lib-restart')?.addEventListener('click', () => {
+          if (!window.confirm('Descartar o checkpoint anterior e recomeçar do zero?')) return;
+          runImport({ forceRestart: true });
+        });
+        dialogHostEl.querySelector('#nb-lib-import')?.addEventListener('click', () => runImport({ forceRestart: false }));
+      }
     }
 
     renderDlg();
