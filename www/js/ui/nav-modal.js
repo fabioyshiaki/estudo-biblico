@@ -15,6 +15,7 @@ import {
   getSupplementalChaptersForBook,
   enrichChapterWithDeuterocanon
 } from '../formats/deuterocanon-service.js';
+import { isWikipediaModule } from '../formats/wikipedia-service.js';
 import { loadBooksForBible, loadChaptersForBible } from './reader-view.js';
 import {
   normalizeLookupTerm,
@@ -22,7 +23,8 @@ import {
 } from '../formats/mysword-dictionary.js';
 import {
   findDictionariesWithTerm,
-  getCachedDictionariesWithTerm
+  getCachedDictionariesWithTerm,
+  parseBibleReference
 } from '../formats/dictionary-lookup.js';
 
 let activeKeyHandler = null;
@@ -33,12 +35,15 @@ export function setModalAiQuickHandler(fn) {
   modalAiQuickHandler = typeof fn === 'function' ? fn : null;
 }
 
-function ensureNavModalDeuterocanonStyles() {
+function ensureNavModalStyles() {
   if (typeof document === 'undefined') return;
-  if (document.getElementById('nav-modal-deuterocanon-styles')) return;
+  let st = document.getElementById('nav-modal-deuterocanon-styles');
+  if (!st) {
+    st = document.createElement('style');
+    st.id = 'nav-modal-deuterocanon-styles';
+    document.head.appendChild(st);
+  }
 
-  const st = document.createElement('style');
-  st.id = 'nav-modal-deuterocanon-styles';
   st.textContent = `
     :root {
       --dc-color: #8b2f4b;
@@ -88,8 +93,78 @@ function ensureNavModalDeuterocanonStyles() {
       background: var(--dc-color);
       flex-shrink: 0;
     }
+    .cmt-loc-tools {
+      position: sticky;
+      top: 0;
+      z-index: 4;
+      background: var(--bg-surface);
+      padding: 2px 0 10px;
+      margin-bottom: 6px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+    .cmt-loc-jump-row {
+      display: grid;
+      grid-template-columns: minmax(0, 1.45fr) minmax(0, 0.85fr);
+      gap: 7px;
+    }
+    .cmt-loc-select {
+      width: 100%;
+      height: 36px;
+      padding: 0 9px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background-color: var(--bg-app);
+      color: var(--text-main);
+      font-family: var(--font-ui);
+      font-size: 13px;
+      font-weight: 600;
+      box-sizing: border-box;
+    }
+    .cmt-loc-select option {
+      background-color: var(--bg-surface);
+      color: var(--text-main);
+    }
+    .cmt-loc-search-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .cmt-loc-search-input {
+      flex: 1 1 auto;
+      min-width: 0;
+      height: 36px;
+      padding: 0 11px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: var(--bg-app);
+      color: var(--text-main);
+      font-family: var(--font-ui);
+      font-size: 13.5px;
+      font-weight: 500;
+      box-sizing: border-box;
+      outline: none;
+    }
+    .cmt-loc-search-input:focus {
+      border-color: var(--accent);
+      background: var(--bg-surface);
+    }
+    .cmt-loc-go-btn {
+      height: 36px;
+      padding: 0 12px;
+      border-radius: 9px;
+      border: 1px solid var(--accent);
+      background: var(--accent);
+      color: var(--accent-text, #ffffff);
+      font-family: var(--font-ui);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
   `;
-  document.head.appendChild(st);
 }
 
 function escapeHtml(str) {
@@ -335,8 +410,12 @@ function openModulePickerModal({
       const isActive = active && active.path === m.path;
       const mainLabel = sortBy === 'title' ? (m.title || m.abbr) : (m.abbr || m.title);
       const secondaryLabel = sortBy === 'title' ? (m.abbr || '') : (m.title || '');
-      const extraMeta = [m.language, m.hasStrongs ? 'Strong' : ''].filter(Boolean).join(' • ');
-      const fileLine = [m.fileName, extraMeta].filter(Boolean).join(' • ');
+      const extraMeta = isWikipediaModule(m)
+        ? 'Online • Pesquisa livre'
+        : [m.language, m.hasStrongs ? 'Strong' : ''].filter(Boolean).join(' • ');
+      const fileLine = isWikipediaModule(m)
+        ? extraMeta
+        : [m.fileName, extraMeta].filter(Boolean).join(' • ');
 
       return `
         <div class="module-row ${isActive ? 'active' : ''}">
@@ -349,6 +428,7 @@ function openModulePickerModal({
             type="button"
             class="fav-btn ${m.isFavorite ? 'is-fav' : ''}"
             data-fav-id="${m.id}"
+            data-fav-path="${escapeHtml(m.path)}"
             data-fav-next="${m.isFavorite ? '0' : '1'}"
             aria-label="Favoritar módulo"
           >${m.isFavorite ? '&#9733;' : '&#9734;'}</button>
@@ -380,10 +460,17 @@ function openModulePickerModal({
   listEl?.addEventListener('click', async (ev) => {
     const favBtn = ev.target.closest('[data-fav-id]');
     if (favBtn) {
+      const favPath = favBtn.getAttribute('data-fav-path') || '';
+      const nextFav = favBtn.dataset.favNext === '1';
+      if (isWikipediaModule(favPath)) {
+        store.setWikipediaFavorite(nextFav);
+        renderRows();
+        return;
+      }
       try {
         const res = await nativeBridge.setModuleFavorite(
           Number(favBtn.dataset.favId),
-          favBtn.dataset.favNext === '1'
+          nextFav
         );
         if (res && Array.isArray(res.modules)) {
           store.setModulesOnly(res.modules);
@@ -459,6 +546,7 @@ export function openDictionaryPickerModal({
   }
 
   const allDictsInitial = store.getDictionaries();
+  const localDictsInitial = allDictsInitial.filter((m) => !isWikipediaModule(m));
   const modal = openModalShell({ title: `Dicionários — "${cleanFilter}"` });
   if (!modal || !modal.body) return;
 
@@ -478,8 +566,8 @@ export function openDictionaryPickerModal({
   }
 
   const targetPoolInitial = effectiveSearchOpts.favoritesOnly
-    ? allDictsInitial.filter((m) => m.isFavorite)
-    : allDictsInitial;
+    ? localDictsInitial.filter((m) => m.isFavorite)
+    : localDictsInitial;
   const activeFilterSummary = buildCompactFilterSummary(effectiveSearchOpts);
 
   let searchQuery = '';
@@ -491,7 +579,7 @@ export function openDictionaryPickerModal({
   let matchedEntries = [];
 
   const cachedMatches = getCachedDictionariesWithTerm(
-    allDictsInitial,
+    localDictsInitial,
     cleanFilter,
     effectiveSearchOpts
   );
@@ -665,8 +753,12 @@ export function openDictionaryPickerModal({
       const matchLine = matchInfo
         ? `Verbete: ${matchInfo.word} (${matchLabels[matchInfo.matchType] || 'Encontrado'})`
         : '';
-      const extraMeta = [m.language, m.hasStrongs ? 'Strong' : ''].filter(Boolean).join(' • ');
-      const fileLine = [m.fileName, extraMeta].filter(Boolean).join(' • ');
+      const extraMeta = isWikipediaModule(m)
+        ? 'Online • Pesquisa livre'
+        : [m.language, m.hasStrongs ? 'Strong' : ''].filter(Boolean).join(' • ');
+      const fileLine = isWikipediaModule(m)
+        ? extraMeta
+        : [m.fileName, extraMeta].filter(Boolean).join(' • ');
 
       return `
         <div class="module-row ${isActive ? 'active' : ''}">
@@ -680,6 +772,7 @@ export function openDictionaryPickerModal({
             type="button"
             class="fav-btn ${m.isFavorite ? 'is-fav' : ''}"
             data-fav-id="${m.id}"
+            data-fav-path="${escapeHtml(m.path)}"
             data-fav-next="${m.isFavorite ? '0' : '1'}"
             aria-label="Favoritar módulo"
           >${m.isFavorite ? '&#9733;' : '&#9734;'}</button>
@@ -702,7 +795,7 @@ export function openDictionaryPickerModal({
       }
     };
 
-    findDictionariesWithTerm(store.getDictionaries(), cleanFilter, {
+    findDictionariesWithTerm(store.getDictionaries().filter((m) => !isWikipediaModule(m)), cleanFilter, {
       ...effectiveSearchOpts,
       activePath: active ? active.path : '',
       concurrency: 4,
@@ -763,10 +856,17 @@ export function openDictionaryPickerModal({
   listEl?.addEventListener('click', async (ev) => {
     const favBtn = ev.target.closest('[data-fav-id]');
     if (favBtn) {
+      const favPath = favBtn.getAttribute('data-fav-path') || '';
+      const nextFav = favBtn.dataset.favNext === '1';
+      if (isWikipediaModule(favPath)) {
+        store.setWikipediaFavorite(nextFav);
+        renderRows();
+        return;
+      }
       try {
         const res = await nativeBridge.setModuleFavorite(
           Number(favBtn.dataset.favId),
-          favBtn.dataset.favNext === '1'
+          nextFav
         );
         if (res && Array.isArray(res.modules)) {
           store.setModulesOnly(res.modules);
@@ -820,7 +920,7 @@ export async function openLocationPickerModal({
   onSelectLocation = null,
   onSelectCommentarySection = null
 } = {}) {
-  ensureNavModalDeuterocanonStyles();
+  ensureNavModalStyles();
 
   const isCommentaryMode = mode === 'commentary' || (!mode && store.getActiveMode() === 'commentary');
   const bible = bibleModule || store.getActiveBible();
@@ -964,7 +1064,6 @@ export async function openLocationPickerModal({
       const isDc = isDeuterocanonicalBook(meta.id);
       if (isDc) hasAnyDc = true;
 
-      // Os 7 deuterocanônicos (67–73) aparecem integrados no AT em ordem católica
       let targetKey = 'OUTRO';
       if (meta.testament === 'AT' || (meta.id >= 67 && meta.id <= 73)) {
         targetKey = 'AT';
@@ -1201,32 +1300,83 @@ export async function openLocationPickerModal({
     modal.body.innerHTML = '<div class="picker-empty">Carregando lista de comentários...</div>';
 
     try {
-      const win = await myswordCommentaryAdapter.getSectionsWindowAround(
-        commentary.path,
-        chosenBook,
-        chosenChapter,
-        chosenVerse,
-        { before: 55, after: 75 }
-      );
+      const cmtBooksRaw = await myswordCommentaryAdapter.getAvailableBooks(commentary.path).catch(() => []);
       if (mySeq !== tabRenderSeq || !modal.body.isConnected) return;
 
-      const items = Array.isArray(win && win.items) ? win.items.slice() : [];
-      if (!items.length) {
-        modal.body.innerHTML = '<div class="picker-empty">Este módulo não possui comentários indexados.</div>';
-        return;
-      }
+      const cmtBooks = sortBooksCanonicalOrder(cmtBooksRaw, { integrateDeuterocanon: true });
+      let jumpBook = cmtBooks.includes(chosenBook) ? chosenBook : (cmtBooks[0] || chosenBook);
+      let jumpChapter = chosenChapter || 1;
+      let jumpVerse = chosenVerse || 1;
+      let filterText = '';
 
+      const modName = store.getAreaModuleDisplay('commentary') === 'title'
+        ? (commentary.title || commentary.abbr || 'Comentário')
+        : (commentary.abbr || commentary.title || 'Comentário');
+
+      modal.body.innerHTML = `
+        <div class="cmt-loc-tools" id="cmt-loc-tools">
+          <div class="picker-meta" style="margin:0;">
+            ${escapeHtml(modName)} — Selecione livro/capítulo ou digite uma passagem
+          </div>
+          ${cmtBooks.length ? `
+            <div class="cmt-loc-jump-row">
+              <select id="cmt-loc-book-sel" class="cmt-loc-select" aria-label="Livro do comentário">
+                ${cmtBooks.map((bId) => `
+                  <option value="${bId}" ${bId === jumpBook ? 'selected' : ''}>${escapeHtml(getBookMeta(bId).name)}</option>
+                `).join('')}
+              </select>
+              <select id="cmt-loc-chap-sel" class="cmt-loc-select" aria-label="Capítulo do comentário">
+                <option value="${jumpChapter}">Cap. ${jumpChapter}</option>
+              </select>
+            </div>
+          ` : ''}
+          <div class="cmt-loc-search-row">
+            <input
+              type="search"
+              id="cmt-loc-search-inp"
+              class="cmt-loc-search-input"
+              placeholder="Ir para ref. (ex.: Rm 8, Jo 3:16) ou filtrar..."
+              autocomplete="off"
+              autocorrect="off"
+              spellcheck="false"
+            />
+            <button type="button" id="cmt-loc-go-btn" class="cmt-loc-go-btn">Ir</button>
+          </div>
+        </div>
+        <div id="cmt-loc-top-wrap" style="text-align:center;margin-bottom:8px;display:none;">
+          <button type="button" class="secondary-btn" id="cmt-loc-load-prev" style="min-height:32px;padding:0 12px;font-size:12.5px;">
+            Carregar comentários anteriores
+          </button>
+        </div>
+        <div class="module-list" id="cmt-loc-list">
+          <div class="picker-empty">Carregando comentários...</div>
+        </div>
+        <div id="cmt-loc-bot-wrap" style="text-align:center;margin-top:8px;display:none;">
+          <button type="button" class="secondary-btn" id="cmt-loc-load-next" style="min-height:32px;padding:0 12px;font-size:12.5px;">
+            Carregar próximos comentários
+          </button>
+        </div>
+      `;
+
+      const toolsEl = modal.body.querySelector('#cmt-loc-tools');
+      const bookSel = modal.body.querySelector('#cmt-loc-book-sel');
+      const chapSel = modal.body.querySelector('#cmt-loc-chap-sel');
+      const searchInp = modal.body.querySelector('#cmt-loc-search-inp');
+      const goBtn = modal.body.querySelector('#cmt-loc-go-btn');
+      const listEl = modal.body.querySelector('#cmt-loc-list');
+      const topWrap = modal.body.querySelector('#cmt-loc-top-wrap');
+      const topBtn = modal.body.querySelector('#cmt-loc-load-prev');
+      const botWrap = modal.body.querySelector('#cmt-loc-bot-wrap');
+      const botBtn = modal.body.querySelector('#cmt-loc-load-next');
+
+      let items = [];
       const itemByKey = new Map();
-      for (const it of items) {
-        itemByKey.set(buildCommentarySectionKey(it), it);
-      }
-
-      const anchorIdx = Math.max(0, Math.min(items.length - 1, Number(win.anchorIndex) || 0));
-      const anchorKey = buildCommentarySectionKey(items[anchorIdx]);
-      let hasMoreBefore = Boolean(win.hasMoreBefore);
-      let hasMoreAfter = Boolean(win.hasMoreAfter);
+      let anchorKey = '';
+      let hasMoreBefore = false;
+      let hasMoreAfter = false;
       let loadingBefore = false;
       let loadingAfter = false;
+      let windowSeq = 0;
 
       const buildRowHtml = (sec) => {
         const key = buildCommentarySectionKey(sec);
@@ -1236,43 +1386,99 @@ export async function openLocationPickerModal({
           <div class="module-row${isAnchor ? ' active' : ''}" data-cmt-row-key="${escapeHtml(key)}">
             <button type="button" class="row-main" data-pick-cmt-key="${escapeHtml(key)}">
               <div class="row-title">${escapeHtml(sec.label)}</div>
-              <div class="row-sub">${escapeHtml(badgeText)}${isAnchor ? ' • Mais próximo da seleção atual' : ''}</div>
+              <div class="row-sub">${escapeHtml(badgeText)}${isAnchor ? ' • Seleção atual' : ''}</div>
             </button>
           </div>
         `;
       };
 
-      const modName = store.getAreaModuleDisplay('commentary') === 'title'
-        ? (commentary.title || commentary.abbr || 'Comentário')
-        : (commentary.abbr || commentary.title || 'Comentário');
+      function applyTextFilterToList() {
+        if (!listEl) return;
+        const norm = normalizeSearch(filterText);
+        const terms = norm ? norm.split(/\s+/).filter(Boolean) : [];
+        const visibleItems = terms.length
+          ? items.filter((sec) => {
+              const hay = normalizeSearch(`${sec.label || ''} ${sec.badge || ''}`);
+              return terms.every((t) => hay.includes(t));
+            })
+          : items;
 
-      modal.body.innerHTML = `
-        <div class="picker-meta" style="margin-bottom:8px;">
-          ${escapeHtml(modName)} — Role para cima ou para baixo para percorrer todos os comentários
-        </div>
-        <div id="cmt-loc-top-wrap" style="text-align:center;margin-bottom:8px;${hasMoreBefore ? '' : 'display:none;'}">
-          <button type="button" class="secondary-btn" id="cmt-loc-load-prev" style="min-height:32px;padding:0 12px;font-size:12.5px;">
-            Carregar comentários anteriores
-          </button>
-        </div>
-        <div class="module-list" id="cmt-loc-list">
-          ${items.map(buildRowHtml).join('')}
-        </div>
-        <div id="cmt-loc-bot-wrap" style="text-align:center;margin-top:8px;${hasMoreAfter ? '' : 'display:none;'}">
-          <button type="button" class="secondary-btn" id="cmt-loc-load-next" style="min-height:32px;padding:0 12px;font-size:12.5px;">
-            Carregar próximos comentários
-          </button>
-        </div>
-      `;
+        if (!visibleItems.length) {
+          listEl.innerHTML = `<div class="picker-empty">Nenhum comentário visível para "${escapeHtml(filterText.trim())}". Toque em "Ir" para saltar pela referência.</div>`;
+        } else {
+          listEl.innerHTML = visibleItems.map(buildRowHtml).join('');
+        }
 
-      const listEl = modal.body.querySelector('#cmt-loc-list');
-      const topWrap = modal.body.querySelector('#cmt-loc-top-wrap');
-      const topBtn = modal.body.querySelector('#cmt-loc-load-prev');
-      const botWrap = modal.body.querySelector('#cmt-loc-bot-wrap');
-      const botBtn = modal.body.querySelector('#cmt-loc-load-next');
+        if (topWrap) topWrap.style.display = (!terms.length && hasMoreBefore) ? '' : 'none';
+        if (botWrap) botWrap.style.display = (!terms.length && hasMoreAfter) ? '' : 'none';
+      }
+
+      async function syncChaptersDropdown(targetBookId, preferredChapter = 0) {
+        if (!chapSel) return preferredChapter || 1;
+        const chaps = await myswordCommentaryAdapter.getChaptersForBook(commentary.path, targetBookId).catch(() => []);
+        if (mySeq !== tabRenderSeq || !modal.body.isConnected) return preferredChapter || 1;
+
+        const cleanChaps = Array.isArray(chaps) ? chaps.filter((n) => Number.isFinite(Number(n)) && Number(n) >= 0) : [];
+        if (!cleanChaps.length) {
+          chapSel.innerHTML = '<option value="1">Cap. 1</option>';
+          return 1;
+        }
+        const chosen = cleanChaps.includes(preferredChapter) ? preferredChapter : cleanChaps[0];
+        chapSel.innerHTML = cleanChaps.map((ch) => `
+          <option value="${ch}" ${ch === chosen ? 'selected' : ''}>${ch === 0 ? 'Introdução' : `Cap. ${ch}`}</option>
+        `).join('');
+        return chosen;
+      }
+
+      async function loadWindowAt(bId, chNum, vNum = 1) {
+        const wSeq = ++windowSeq;
+        loadingBefore = false;
+        loadingAfter = false;
+        if (listEl) listEl.innerHTML = '<div class="picker-empty">Carregando comentários...</div>';
+
+        const win = await myswordCommentaryAdapter.getSectionsWindowAround(
+          commentary.path,
+          bId,
+          chNum,
+          vNum,
+          { before: 50, after: 70 }
+        );
+        if (mySeq !== tabRenderSeq || wSeq !== windowSeq || !modal.body.isConnected) return;
+
+        items = Array.isArray(win && win.items) ? win.items.slice() : [];
+        itemByKey.clear();
+        for (const it of items) {
+          itemByKey.set(buildCommentarySectionKey(it), it);
+        }
+
+        if (!items.length) {
+          hasMoreBefore = false;
+          hasMoreAfter = false;
+          if (topWrap) topWrap.style.display = 'none';
+          if (botWrap) botWrap.style.display = 'none';
+          if (listEl) listEl.innerHTML = '<div class="picker-empty">Este módulo não possui comentários indexados.</div>';
+          return;
+        }
+
+        const anchorIdx = Math.max(0, Math.min(items.length - 1, Number(win.anchorIndex) || 0));
+        anchorKey = buildCommentarySectionKey(items[anchorIdx]);
+        hasMoreBefore = Boolean(win.hasMoreBefore);
+        hasMoreAfter = Boolean(win.hasMoreAfter);
+
+        applyTextFilterToList();
+
+        window.requestAnimationFrame(() => {
+          if (mySeq !== tabRenderSeq || wSeq !== windowSeq || !modal.body.isConnected || !listEl) return;
+          const anchorRow = listEl.querySelector('.module-row.active');
+          if (anchorRow) {
+            const stickyOffset = (toolsEl ? toolsEl.offsetHeight : 0) + 8;
+            scrollChildToTop(modal.body, anchorRow, stickyOffset);
+          }
+        });
+      }
 
       const loadMoreBefore = async () => {
-        if (loadingBefore || !hasMoreBefore || !items.length || mySeq !== tabRenderSeq) return;
+        if (filterText.trim() || loadingBefore || !hasMoreBefore || !items.length || mySeq !== tabRenderSeq) return;
         loadingBefore = true;
         if (topBtn) {
           topBtn.disabled = true;
@@ -1311,7 +1517,7 @@ export async function openLocationPickerModal({
           }
         } finally {
           loadingBefore = false;
-          if (topWrap) topWrap.style.display = hasMoreBefore ? '' : 'none';
+          if (topWrap) topWrap.style.display = (!filterText.trim() && hasMoreBefore) ? '' : 'none';
           if (topBtn) {
             topBtn.disabled = false;
             topBtn.textContent = 'Carregar comentários anteriores';
@@ -1320,7 +1526,7 @@ export async function openLocationPickerModal({
       };
 
       const loadMoreAfter = async () => {
-        if (loadingAfter || !hasMoreAfter || !items.length || mySeq !== tabRenderSeq) return;
+        if (filterText.trim() || loadingAfter || !hasMoreAfter || !items.length || mySeq !== tabRenderSeq) return;
         loadingAfter = true;
         if (botBtn) {
           botBtn.disabled = true;
@@ -1351,7 +1557,7 @@ export async function openLocationPickerModal({
           }
         } finally {
           loadingAfter = false;
-          if (botWrap) botWrap.style.display = hasMoreAfter ? '' : 'none';
+          if (botWrap) botWrap.style.display = (!filterText.trim() && hasMoreAfter) ? '' : 'none';
           if (botBtn) {
             botBtn.disabled = false;
             botBtn.textContent = 'Carregar próximos comentários';
@@ -1359,6 +1565,80 @@ export async function openLocationPickerModal({
         }
       };
 
+      async function handleQuickJump() {
+        const raw = String((searchInp && searchInp.value) || '').trim();
+        if (!raw) return;
+
+        // 1. Tenta interpretar como referência bíblica (ex.: "Rm 8", "Jo 3:16", "Sl 23")
+        const parsed = parseBibleReference(raw);
+        if (parsed && parsed.book > 0) {
+          jumpBook = parsed.book;
+          jumpChapter = parsed.chapter || 1;
+          jumpVerse = parsed.verse || 1;
+          filterText = '';
+          if (searchInp) searchInp.value = '';
+          if (bookSel && cmtBooks.includes(jumpBook)) {
+            bookSel.value = String(jumpBook);
+          }
+          await syncChaptersDropdown(jumpBook, jumpChapter);
+          await loadWindowAt(jumpBook, jumpChapter, jumpVerse);
+          return;
+        }
+
+        // 2. Tenta casar pelo nome/abreviação de livro disponível no comentário
+        const normQ = normalizeSearch(raw);
+        const matchedBookId = cmtBooks.find((bId) => {
+          const m = getBookMeta(bId);
+          return normalizeSearch(m.name).startsWith(normQ) || normalizeSearch(m.abbr) === normQ;
+        });
+        if (matchedBookId) {
+          jumpBook = matchedBookId;
+          jumpChapter = 1;
+          jumpVerse = 1;
+          filterText = '';
+          if (searchInp) searchInp.value = '';
+          if (bookSel) bookSel.value = String(jumpBook);
+          const resolvedCh = await syncChaptersDropdown(jumpBook, 1);
+          await loadWindowAt(jumpBook, resolvedCh, 1);
+          return;
+        }
+
+        // 3. Caso contrário, aplica filtro textual sobre a janela atual
+        filterText = raw;
+        applyTextFilterToList();
+      }
+
+      bookSel?.addEventListener('change', async () => {
+        jumpBook = Number(bookSel.value) || 1;
+        filterText = '';
+        if (searchInp) searchInp.value = '';
+        jumpChapter = await syncChaptersDropdown(jumpBook, 1);
+        jumpVerse = 1;
+        await loadWindowAt(jumpBook, jumpChapter, 1);
+      });
+
+      chapSel?.addEventListener('change', async () => {
+        jumpChapter = Number(chapSel.value);
+        if (!Number.isFinite(jumpChapter)) jumpChapter = 1;
+        filterText = '';
+        if (searchInp) searchInp.value = '';
+        jumpVerse = 1;
+        await loadWindowAt(jumpBook, jumpChapter, 1);
+      });
+
+      searchInp?.addEventListener('input', () => {
+        filterText = searchInp.value || '';
+        applyTextFilterToList();
+      });
+
+      searchInp?.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter') {
+          ev.preventDefault();
+          handleQuickJump();
+        }
+      });
+
+      goBtn?.addEventListener('click', handleQuickJump);
       topBtn?.addEventListener('click', loadMoreBefore);
       botBtn?.addEventListener('click', loadMoreAfter);
 
@@ -1383,7 +1663,7 @@ export async function openLocationPickerModal({
       });
 
       cmtScrollListener = () => {
-        if (mySeq !== tabRenderSeq || !modal.body.isConnected) return;
+        if (filterText.trim() || mySeq !== tabRenderSeq || !modal.body.isConnected) return;
         if (hasMoreBefore && !loadingBefore && modal.body.scrollTop < 140) {
           loadMoreBefore();
         }
@@ -1394,13 +1674,8 @@ export async function openLocationPickerModal({
       };
       modal.body.addEventListener('scroll', cmtScrollListener, { passive: true });
 
-      window.requestAnimationFrame(() => {
-        if (mySeq !== tabRenderSeq || !modal.body.isConnected || !listEl) return;
-        const anchorRow = listEl.querySelector('.module-row.active');
-        if (anchorRow) {
-          scrollChildToCenter(modal.body, anchorRow);
-        }
-      });
+      const resolvedInitChap = await syncChaptersDropdown(jumpBook, jumpChapter);
+      await loadWindowAt(jumpBook, resolvedInitChap, jumpVerse);
     } catch (err) {
       if (mySeq !== tabRenderSeq || !modal.body.isConnected) return;
       modal.body.innerHTML = `<div class="picker-empty">Erro ao listar comentários: ${escapeHtml((err && err.message) || err)}</div>`;
