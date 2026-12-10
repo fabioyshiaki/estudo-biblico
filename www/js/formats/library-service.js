@@ -1,10 +1,7 @@
 /**
- * Serviço da Biblioteca (v6.5 — Streaming Local via convertFileSrc sem Base64 +
- * Fila Prioritária de PDF com Gerações de Prefetch + Caches Ampliados + 4 Workers de Capas).
- * Comunica-se com o plugin nativo LibraryReader em modo somente leitura para livros,
- * gerencia backup/restauração local no aparelho, detecção de livros duplicados e
- * ocultação no catálogo, inspeção progressiva (páginas 1..7) para o Organizador IA,
- * caches de alta capacidade para capas/páginas/capítulos/facetas e preferências do leitor.
+ * Serviço da Biblioteca (v6.6 — Streaming Local via convertFileSrc sem Base64 +
+ * Capas em Alta Qualidade até 640px + Análise/Extração/Download de Capas +
+ * Fila Prioritária de PDF com Gerações de Prefetch + 4 Workers de Capas).
  */
 
 import { appLogger } from '../core/logger.js';
@@ -32,7 +29,6 @@ const DEFAULT_LIBRARY_PREFS = Object.freeze({
   aiModelId: 'gemini-3.5-flash-lite'
 });
 
-// Caches dimensionados para URLs leves (arquivos ficam no cache nativo em disco, fora do heap JS)
 const MAX_COVER_CACHE = 2000;
 const MAX_PDF_FILE_PAGE_CACHE = 120;
 const MAX_PDF_BASE64_PAGE_CACHE = 6;
@@ -121,6 +117,17 @@ export function getLibraryStatsSnapshot() {
 
 export function getCachedLibrarySummary() {
   return summaryCache;
+}
+
+export function invalidateBookCoverCache(bookPath) {
+  const prefix = `${String(bookPath || '')}::`;
+  if (prefix === '::') return;
+  for (const key of Array.from(coverCache.keys())) {
+    if (key.startsWith(prefix)) coverCache.delete(key);
+  }
+  for (const key of Array.from(coverInFlight.keys())) {
+    if (key.startsWith(prefix)) coverInFlight.delete(key);
+  }
 }
 
 export function invalidateLibraryCache({ keepCovers = true } = {}) {
@@ -612,7 +619,7 @@ export async function clearLibraryCatalog() {
 }
 
 // ============================================================================
-// CAPAS COM 4 WORKERS PARALELOS + ARQUIVO LOCAL (ZERO BASE64 NO HEAP JS)
+// CAPAS EM ALTA DEFINIÇÃO + ANÁLISE OFF-LINE + EXTRAÇÃO PDF + DOWNLOAD INTERNET
 // ============================================================================
 
 function pumpCoverQueue() {
@@ -629,11 +636,13 @@ function pumpCoverQueue() {
   }
 }
 
-export function getBookCoverDataUrl(book, { maxWidth = 220 } = {}) {
+export function getBookCoverDataUrl(book, { maxWidth = 420 } = {}) {
   if (!book || !book.path || !isLibraryReaderAvailable()) {
     return Promise.resolve(null);
   }
-  const cacheKey = `${book.path}::${maxWidth}`;
+  const safeW = Math.max(140, Math.min(640, Math.round(Number(maxWidth) || 420)));
+  const coverTag = String(book.coverPath || '');
+  const cacheKey = `${book.path}::${coverTag}::${safeW}`;
   if (coverCache.has(cacheKey)) {
     return Promise.resolve(coverCache.get(cacheKey));
   }
@@ -654,8 +663,8 @@ export function getBookCoverDataUrl(book, { maxWidth = 220 } = {}) {
         const res = await plugin.getCover({
           path: String(book.path),
           format: String(book.format || ''),
-          coverPath: String(book.coverPath || ''),
-          maxWidth: Number(maxWidth) || 220,
+          coverPath: coverTag,
+          maxWidth: safeW,
           preferFile: useFile
         });
         let url = null;
@@ -681,6 +690,67 @@ export function getBookCoverDataUrl(book, { maxWidth = 220 } = {}) {
 
   coverInFlight.set(cacheKey, promise);
   return promise;
+}
+
+export async function analyzeLibraryBookCover(book) {
+  const plugin = requirePlugin();
+  if (typeof plugin.analyzeBookCover !== 'function') {
+    throw new Error('Atualize o APK para usar a análise visual de capas.');
+  }
+  return plugin.analyzeBookCover({
+    path: String((book && book.path) || ''),
+    format: String((book && book.format) || ''),
+    coverPath: String((book && book.coverPath) || '')
+  });
+}
+
+export async function extractLibraryPdfCover(book, { maxWidth = 560 } = {}) {
+  const plugin = requirePlugin();
+  if (typeof plugin.extractPdfCover !== 'function') {
+    throw new Error('Atualize o APK para extrair capas do PDF.');
+  }
+  const res = await plugin.extractPdfCover({
+    id: Number((book && book.id) || 0),
+    path: String((book && book.path) || ''),
+    maxWidth: Math.max(240, Math.min(640, Math.round(Number(maxWidth) || 560)))
+  });
+  if (res && res.ok && book && book.path) {
+    invalidateBookCoverCache(book.path);
+  }
+  return res;
+}
+
+export async function downloadLibraryBookCover(book, { maxWidth = 560 } = {}) {
+  const plugin = requirePlugin();
+  if (typeof plugin.downloadBookCover !== 'function') {
+    throw new Error('Atualize o APK para baixar capas da Internet.');
+  }
+  const res = await plugin.downloadBookCover({
+    id: Number((book && book.id) || 0),
+    title: String((book && (book.title || book.fileName)) || ''),
+    author: String((book && book.author) || ''),
+    publisher: String((book && book.publisher) || ''),
+    maxWidth: Math.max(240, Math.min(640, Math.round(Number(maxWidth) || 560)))
+  });
+  if (res && res.ok && book && book.path) {
+    invalidateBookCoverCache(book.path);
+  }
+  return res;
+}
+
+export async function clearLibraryBookCover(book) {
+  const plugin = requirePlugin();
+  if (typeof plugin.clearBookCover !== 'function') {
+    throw new Error('Atualize o APK para limpar capas salvas.');
+  }
+  const res = await plugin.clearBookCover({
+    id: Number((book && book.id) || 0),
+    coverPath: String((book && book.coverPath) || '')
+  });
+  if (book && book.path) {
+    invalidateBookCoverCache(book.path);
+  }
+  return res;
 }
 
 // ============================================================================
@@ -709,7 +779,6 @@ export function getCachedPdfBookPage(path, pageIndex, opts = {}) {
   const map = useFile ? pdfFilePageCache : pdfBase64PageCache;
   if (!map.has(key)) return null;
   const hit = map.get(key);
-  // Atualiza ordem LRU
   map.delete(key);
   map.set(key, hit);
   return hit;
