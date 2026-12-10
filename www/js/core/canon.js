@@ -65,16 +65,49 @@ export const CANON_BOOKS = Object.freeze([
   { id: 64, name: '3 João', abbr: '3Jo', testament: 'NT', chapters: 1 },
   { id: 65, name: 'Judas', abbr: 'Jd', testament: 'NT', chapters: 1 },
   { id: 66, name: 'Apocalipse', abbr: 'Ap', testament: 'NT', chapters: 22 },
-  { id: 67, name: 'Tobias', abbr: 'Tb', testament: 'DC', chapters: 14 },
-  { id: 68, name: 'Judite', abbr: 'Jt', testament: 'DC', chapters: 16 },
-  { id: 69, name: 'Sabedoria', abbr: 'Sb', testament: 'DC', chapters: 19 },
-  { id: 70, name: 'Eclesiástico', abbr: 'Eclo', testament: 'DC', chapters: 51 },
-  { id: 71, name: 'Baruque', abbr: 'Br', testament: 'DC', chapters: 6 },
-  { id: 72, name: '1 Macabeus', abbr: '1Mc', testament: 'DC', chapters: 16 },
-  { id: 73, name: '2 Macabeus', abbr: '2Mc', testament: 'DC', chapters: 15 }
+  { id: 67, name: 'Tobias', abbr: 'Tb', testament: 'DC', chapters: 14, isDeuterocanonical: true },
+  { id: 68, name: 'Judite', abbr: 'Jt', testament: 'DC', chapters: 16, isDeuterocanonical: true },
+  { id: 69, name: 'Sabedoria', abbr: 'Sb', testament: 'DC', chapters: 19, isDeuterocanonical: true },
+  { id: 70, name: 'Eclesiástico', abbr: 'Eclo', testament: 'DC', chapters: 51, isDeuterocanonical: true },
+  { id: 71, name: 'Baruque', abbr: 'Br', testament: 'DC', chapters: 6, isDeuterocanonical: true },
+  { id: 72, name: '1 Macabeus', abbr: '1Mc', testament: 'DC', chapters: 16, isDeuterocanonical: true },
+  { id: 73, name: '2 Macabeus', abbr: '2Mc', testament: 'DC', chapters: 15, isDeuterocanonical: true },
+  { id: 74, name: '1 Esdras', abbr: '1Ed', testament: 'DC', chapters: 9, isDeuterocanonical: true },
+  { id: 75, name: '2 Esdras', abbr: '2Ed', testament: 'DC', chapters: 16, isDeuterocanonical: true },
+  { id: 76, name: 'Oração de Manassés', abbr: 'Mn', testament: 'DC', chapters: 1, isDeuterocanonical: true },
+  { id: 77, name: 'Carta de Jeremias', abbr: 'CJr', testament: 'DC', chapters: 1, isDeuterocanonical: true },
+  { id: 78, name: 'Acréscimos a Ester', abbr: 'AdEt', testament: 'DC', chapters: 6, isDeuterocanonical: true },
+  { id: 79, name: 'Cântico dos Três Jovens', abbr: 'Ct3J', testament: 'DC', chapters: 1, isDeuterocanonical: true },
+  { id: 80, name: 'Susana', abbr: 'Sus', testament: 'DC', chapters: 1, isDeuterocanonical: true },
+  { id: 81, name: 'Bel e o Dragão', abbr: 'Bel', testament: 'DC', chapters: 1, isDeuterocanonical: true }
 ]);
 
+// Os 7 livros deuterocanônicos principais da Bíblia Católica
+export const DEUTEROCANON_IDS = Object.freeze([67, 68, 69, 70, 71, 72, 73]);
+
+// Ordem canônica do Antigo Testamento integrando os 7 deuterocanônicos nas posições católicas
+export const CATHOLIC_OT_ORDER = Object.freeze([
+  1, 2, 3, 4, 5,
+  6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16,
+  67, 68, 17, 72, 73,
+  18, 19, 20, 21, 22, 69, 70,
+  23, 24, 25, 71, 26, 27,
+  28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39
+]);
+
+// Ordem completa (AT + Deuterocanônicos integrados + NT + extras)
+const CATHOLIC_FULL_ORDER = Object.freeze([
+  ...CATHOLIC_OT_ORDER,
+  40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53,
+  54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66,
+  74, 75, 76, 77, 78, 79, 80, 81
+]);
+
+// Quantidade de versículos protocanônicos (hebraico) por capítulo de Ester (caps. 1..10)
+const ESTHER_PROTO_MAX_VERSES = Object.freeze([0, 22, 23, 15, 17, 14, 14, 10, 17, 32, 3]);
+
 const bookMap = new Map(CANON_BOOKS.map((b) => [b.id, b]));
+const catholicOrderRank = new Map(CATHOLIC_FULL_ORDER.map((id, idx) => [id, idx]));
 
 export function getBookMeta(bookId) {
   const num = Number(bookId);
@@ -84,8 +117,9 @@ export function getBookMeta(bookId) {
     id: num,
     name: `Livro ${num}`,
     abbr: `L${num}`,
-    testament: 'OUTRO',
-    chapters: 1
+    testament: num >= 67 ? 'DC' : 'OUTRO',
+    chapters: 1,
+    isDeuterocanonical: num >= 67
   };
 }
 
@@ -97,6 +131,71 @@ export function getBookAbbr(bookId) {
   return getBookMeta(bookId).abbr;
 }
 
+export function isDeuterocanonicalBook(bookId) {
+  const num = Number(bookId);
+  if (!Number.isFinite(num)) return false;
+  const meta = bookMap.get(num);
+  return Boolean((meta && (meta.isDeuterocanonical || meta.testament === 'DC')) || num >= 67);
+}
+
+export function isDeuterocanonicalChapter(bookId, chapter) {
+  const b = Number(bookId);
+  const c = Number(chapter);
+  if (!Number.isFinite(b) || !Number.isFinite(c)) return false;
+  if (isDeuterocanonicalBook(b)) return true;
+  if (b === 27 && c >= 13) return true; // Daniel 13 (Susana) e 14 (Bel e o Dragão)
+  if (b === 17 && c >= 11) return true; // Ester 11–16 (acréscimos gregos/Vulgata)
+  return false;
+}
+
+export function isDeuterocanonicalVerse(bookId, chapter, verse, chapterMaxVerse = 0) {
+  const b = Number(bookId);
+  const c = Number(chapter);
+  const v = Number(verse);
+  if (!Number.isFinite(b) || !Number.isFinite(c) || !Number.isFinite(v)) return false;
+  if (isDeuterocanonicalChapter(b, c)) return true;
+
+  // Daniel 3:24–90 (Oração de Azarias e Cântico dos Três Jovens) — só quando o cap. tem > 33 versos
+  if (b === 27 && c === 3 && Number(chapterMaxVerse) > 33 && v >= 24 && v <= 90) {
+    return true;
+  }
+
+  // Ester 10:4–13 e eventuais versículos extras após o limite protocanônico
+  if (b === 17 && c >= 1 && c <= 10) {
+    const protoMax = ESTHER_PROTO_MAX_VERSES[c] || 0;
+    if (protoMax > 0 && v > protoMax) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+export function getExtraDeuterocanonChapters(bookId) {
+  const b = Number(bookId);
+  if (b === 27) return [13, 14];
+  if (b === 17) return [11, 12, 13, 14, 15, 16];
+  return [];
+}
+
+export function getCanonicalOrderIndex(bookId) {
+  const num = Number(bookId);
+  if (catholicOrderRank.has(num)) return catholicOrderRank.get(num);
+  return 1000 + (Number.isFinite(num) ? num : 999);
+}
+
+export function sortBooksCanonicalOrder(bookIds, { integrateDeuterocanon = true } = {}) {
+  const unique = Array.from(new Set(
+    (Array.isArray(bookIds) ? bookIds : [])
+      .map((n) => Number(n))
+      .filter((n) => Number.isFinite(n) && n > 0)
+  ));
+  if (!integrateDeuterocanon) {
+    return unique.sort((a, b) => a - b);
+  }
+  return unique.sort((a, b) => getCanonicalOrderIndex(a) - getCanonicalOrderIndex(b));
+}
+
 export function formatReference(bookId, chapter, verse = null) {
   const name = getBookName(bookId);
   if (verse !== null && verse !== undefined) {
@@ -104,3 +203,5 @@ export function formatReference(bookId, chapter, verse = null) {
   }
   return `${name} ${chapter}`;
 }
+
+// FIM canon.js
