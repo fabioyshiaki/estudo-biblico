@@ -4,8 +4,6 @@ import {
   getBookName,
   getBookAbbr,
   formatReference,
-  isDeuterocanonicalChapter,
-  isDeuterocanonicalVerse,
   sortBooksCanonicalOrder
 } from '../core/canon.js';
 import { getAdapterForModule } from '../formats/format-registry.js';
@@ -114,73 +112,6 @@ let currentOrigSourcesSummary = null;
 let currentMaculaMarkers = null;
 let selectedVerseNum = null;
 let renderSeq = 0;
-
-function ensureReaderDeuterocanonStyles() {
-  if (typeof document === 'undefined') return;
-  if (document.getElementById('reader-deuterocanon-styles')) return;
-
-  const style = document.createElement('style');
-  style.id = 'reader-deuterocanon-styles';
-  style.textContent = `
-    :root {
-      --dc-color: #8b2f4b;
-      --dc-bg: rgba(139, 47, 75, 0.06);
-      --dc-border: rgba(139, 47, 75, 0.34);
-    }
-    [data-theme="dark"],
-    [data-theme="midnight"],
-    [data-theme="oled"] {
-      --dc-color: #f0a3bc;
-      --dc-bg: rgba(240, 163, 188, 0.1);
-      --dc-border: rgba(240, 163, 188, 0.38);
-    }
-    .chapter-title.is-deuterocanonical {
-      color: var(--dc-color);
-    }
-    .dc-chapter-banner {
-      display: inline-flex;
-      align-items: center;
-      gap: 7px;
-      margin: 4px 0 12px;
-      padding: 5px 11px;
-      border-radius: 999px;
-      border: 1px solid var(--dc-border);
-      background: var(--dc-bg);
-      color: var(--dc-color);
-      font-family: var(--font-ui, system-ui, sans-serif);
-      font-size: 12px;
-      font-weight: 600;
-      line-height: 1.3;
-    }
-    .dc-chapter-banner-dot {
-      width: 7px;
-      height: 7px;
-      border-radius: 50%;
-      background: var(--dc-color);
-      flex-shrink: 0;
-    }
-    .verse-item.is-deuterocanonical {
-      border-left: 3px solid var(--dc-border);
-      background: var(--dc-bg);
-      padding-left: 10px;
-      padding-right: 6px;
-      padding-top: 3px;
-      padding-bottom: 3px;
-      border-radius: 6px;
-    }
-    .verse-item.is-deuterocanonical .verse-num,
-    .verse-item.is-deuterocanonical .verse-text {
-      color: var(--dc-color);
-    }
-    .section-heading.is-deuterocanonical {
-      color: var(--dc-color);
-    }
-    .section-heading.is-supplemental-epigraph {
-      opacity: 0.94;
-    }
-  `;
-  document.head.appendChild(style);
-}
 
 function ensureReaderMaculaStyles() {
   if (typeof document === 'undefined') return;
@@ -649,7 +580,6 @@ export function initReaderView(opts = {}) {
   ensureMaculaPanelStyles();
   ensureOriginalSourceBadgesStyles();
   ensureReaderMaculaStyles();
-  ensureReaderDeuterocanonStyles();
   ensureVerseActionsMenuStyles();
 
   const container = document.getElementById('reader-content');
@@ -1391,7 +1321,6 @@ export async function renderReader({ resetScroll = true, restoreScrollTop = null
   if (store.getActiveMode() !== 'bible') return;
   closeWordActionPopover();
   closeVerseActionsMenu();
-  ensureReaderDeuterocanonStyles();
 
   const seq = ++renderSeq;
   const state = store.getState();
@@ -1570,32 +1499,10 @@ export async function renderReader({ resetScroll = true, restoreScrollTop = null
     const hasOrigSources = Boolean(currentOrigSourcesSummary && currentOrigSourcesSummary.hasAnySource);
     const showSpeakers = Boolean(prefs.showSpeakers);
 
-    const chapterMaxVerse = verses.reduce((acc, v) => Math.max(acc, Number(v && v.verse) || 0), 0);
-    const isChapterDc = isDeuterocanonicalChapter(targetBook, targetChapter);
-    const supplementalDcVerse = verses.find((v) => v && v.isDeuterocanonical && v.isSupplemental);
-    const hasAnyDcVerse = isChapterDc || verses.some((v) =>
-      Boolean((v && v.isDeuterocanonical) || isDeuterocanonicalVerse(targetBook, targetChapter, v && v.verse, chapterMaxVerse))
-    );
-
-    const dcBannerText = isChapterDc
-      ? (supplementalDcVerse && supplementalDcVerse.deuterocanonSourceLabel
-          ? `Texto deuterocanônico (Bíblia Católica • ${supplementalDcVerse.deuterocanonSourceLabel})`
-          : 'Texto deuterocanônico (Bíblia Católica)')
-      : (hasAnyDcVerse
-          ? (supplementalDcVerse && supplementalDcVerse.deuterocanonSourceLabel
-              ? `Contém passagens deuterocanônicas em destaque (${supplementalDcVerse.deuterocanonSourceLabel})`
-              : 'Contém passagens deuterocanônicas (Bíblia Católica) em destaque')
-          : '');
-
-    const dcBannerHtml = dcBannerText
-      ? `<div class="dc-chapter-banner"><span class="dc-chapter-banner-dot"></span><span>${escapeHtml(dcBannerText)}</span></div>`
-      : '';
-
     const parts = [];
     parts.push(`
       <header class="chapter-header">
-        <h1 class="chapter-title${isChapterDc ? ' is-deuterocanonical' : ''}">${escapeHtml(getBookName(targetBook))} ${targetChapter}</h1>
-        ${dcBannerHtml}
+        <h1 class="chapter-title">${escapeHtml(getBookName(targetBook))} ${targetChapter}</h1>
       </header>
       ${buildBookIntroCardHtml(targetBook, targetChapter)}
       ${buildChapterStudyBarHtml(currentChapterStudyNotes)}
@@ -1603,22 +1510,12 @@ export async function renderReader({ resetScroll = true, restoreScrollTop = null
     `);
 
     for (const v of verses) {
-      const isVerseDc = Boolean(
-        v.isDeuterocanonical ||
-        isDeuterocanonicalVerse(targetBook, targetChapter, v.verse, chapterMaxVerse)
-      );
-
       if (Array.isArray(v.headings) && v.headings.length > 0) {
-        const headingClasses = [
-          'section-heading',
-          isVerseDc ? 'is-deuterocanonical' : '',
-          v.isSupplementalEpigraph ? 'is-supplemental-epigraph' : ''
-        ].filter(Boolean).join(' ');
         const headingTitleAttr = v.isSupplementalEpigraph && v.epigraphSourceLabel
           ? ` title="Epígrafe complementar: ${escapeHtml(v.epigraphSourceLabel)}"`
           : '';
         for (const h of v.headings) {
-          parts.push(`<h2 class="${headingClasses}"${headingTitleAttr}>${escapeHtml(h)}</h2>`);
+          parts.push(`<h2 class="section-heading"${headingTitleAttr}>${escapeHtml(h)}</h2>`);
         }
       }
 
@@ -1658,7 +1555,6 @@ export async function renderReader({ resetScroll = true, restoreScrollTop = null
 
       const itemClasses = [
         'verse-item',
-        isVerseDc ? 'is-deuterocanonical' : '',
         isInterlinear ? 'is-interlinear' : '',
         isQInterlinear ? 'is-q-interlinear' : '',
         hasBlockContent ? 'has-block-content' : '',
@@ -1696,7 +1592,7 @@ export async function renderReader({ resetScroll = true, restoreScrollTop = null
 
       const verseNumTitle = verseHasOrig
         ? ' title="Toque no número para abrir o Texto Original"'
-        : (isVerseDc ? ' title="Versículo deuterocanônico (Bíblia Católica)"' : '');
+        : '';
 
       parts.push(
         `<div class="${itemClasses}"${itemStyle} data-book="${v.book}" data-chapter="${v.chapter}" data-verse="${v.verse}">` +
