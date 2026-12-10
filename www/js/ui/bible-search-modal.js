@@ -763,7 +763,8 @@ export function openUnifiedSearchModal({
 
     if (!bar) return;
 
-    const shouldShowBar = (docked || filtersCollapsed) && tags.length > 0;
+    // Sem caixa extra abaixo da caixa de pesquisa no modo acoplado (Bíblia, Comentário e Dicionário)
+    const shouldShowBar = !docked && filtersCollapsed && tags.length > 0;
     if (!shouldShowBar) {
       bar.classList.add('hidden');
       bar.innerHTML = '';
@@ -777,10 +778,6 @@ export function openUnifiedSearchModal({
 
     bar.querySelectorAll('[data-ms-expand-filters]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        if (docked) {
-          openFiltersDropdown();
-          return;
-        }
         filtersCollapsed = false;
         persistSessionSnapshot();
         renderFiltersPanel();
@@ -1190,12 +1187,9 @@ export function openUnifiedSearchModal({
       return;
     }
 
+    // Sem caixa informativa abaixo da caixa de pesquisa em Bíblia, Comentário e Dicionário
     if (!searchResult) {
-      container.innerHTML = `
-        <div class="ms-status-card">
-          <div class="ms-status-note">Digite uma palavra, frase ou código Strong acima e toque em <strong>Pesquisar</strong>. Limite atual em ${escapeHtml(meta.plural)}: <strong>${escapeHtml(opts.limit)}</strong>.</div>
-        </div>
-      `;
+      container.innerHTML = '';
       syncSelectionBar();
       return;
     }
@@ -1771,8 +1765,7 @@ export function openUnifiedSearchModal({
             maxResults: opts.limit,
             signal: controller.signal,
             onProgress: (done, total, found) => {
-              const pct = Math.round((done / Math.max(1, total)) * 100);
-              setProgress(`Pesquisando "${clean}" em ${chosenLabel} (${pct}% • ${found} bloco(s))...`);
+              setProgress(`Pesquisando "${clean}" em ${chosenLabel} (${done}/${total} • ${found} bloco(s))...`);
             }
           });
         }
