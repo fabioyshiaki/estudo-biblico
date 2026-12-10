@@ -22,20 +22,14 @@ import {
   deleteSavedAiSession,
   exportSessionToMarkdown
 } from '../ai/gemini-orchestrator.js';
+import { normalizeAiStudyMode } from '../ai/gemini-system-prompt.js';
 import {
   ensureGeminiUiStyles,
   renderGeminiMarkdown,
   renderVisualWidgetHtml
 } from '../ai/gemini-ui-renderer.js';
-import {
-  isMaculaReady,
-  buildMaculaAiGroundingText
-} from '../formats/macula-service.js';
 import { escapeHtml, ensureVisualStudioStyles } from './visual-studio-renderers.js';
-import {
-  openFeatureHelpPopup,
-  closeFeatureHelpPopup
-} from './feature-help-popover.js';
+import { closeFeatureHelpPopup } from './feature-help-popover.js';
 import { mountGeminiNotebookView } from './gemini-notebook-view.js';
 import {
   MOTOR_BUTTONS,
@@ -49,8 +43,6 @@ import { renderUiIcon } from './ui-icons.js';
 
 let activeAiModalClose = null;
 let lastActiveSessionId = '';
-
-const MACULA_GROUNDING_MARKER = '[DADOS ACADÊMICOS VERIFICADOS — MACULA';
 
 function ensureGeminiModalStyles() {
   ensureGeminiTopbarMenuStyles();
@@ -192,25 +184,6 @@ function ensureGeminiModalStyles() {
       font-size: 11.5px;
       color: var(--text-muted, #5d646d);
     }
-    .ai-grounding-details {
-      margin-top: 4px;
-      padding: 6px 10px;
-      border-radius: 8px;
-      border: 1px solid rgba(39, 76, 119, 0.25);
-      background: var(--bg-surface, #fbf9f4);
-      font-size: 12px;
-      color: var(--text-muted, #5d646d);
-    }
-    .ai-grounding-pre {
-      margin: 6px 0 0;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      font-size: 11.2px;
-      line-height: 1.45;
-      white-space: pre-wrap;
-      max-height: 220px;
-      overflow-y: auto;
-      color: var(--text-main, #1f2328);
-    }
     .ai-status-card {
       max-width: 780px;
       width: 100%;
@@ -236,7 +209,7 @@ function ensureGeminiModalStyles() {
     .ai-composer-row {
       display: flex;
       align-items: flex-end;
-      gap: 7px;
+      gap: 6px;
       max-width: 780px;
       width: 100%;
       margin: 0 auto;
@@ -283,6 +256,30 @@ function ensureGeminiModalStyles() {
       color: #ffffff !important;
       border-color: #b91c1c !important;
     }
+    .ai-cam-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 1690;
+      background: rgba(8, 10, 14, 0.92);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      gap: 12px;
+    }
+    .ai-cam-video {
+      width: min(100%, 640px);
+      max-height: 70dvh;
+      border-radius: 12px;
+      background: #000;
+      object-fit: contain;
+    }
+    .ai-cam-bar {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
   `;
   document.head.appendChild(style);
 }
@@ -302,35 +299,16 @@ function getCurrentPassageMeta() {
   };
 }
 
-function renderUserMessageBodyHtml(rawText) {
-  const text = String(rawText || '');
-  const idx = text.indexOf(MACULA_GROUNDING_MARKER);
-  if (idx < 0) {
-    return `<div style="font-size:15px;line-height:1.55;white-space:pre-wrap;">${escapeHtml(text)}</div>`;
-  }
-  const head = text.slice(0, idx).trim();
-  const grounding = text.slice(idx).trim();
-  const firstLine = grounding.split(/\r?\n/)[0] || 'Dados acadêmicos MACULA anexados';
-  return `
-    ${head ? `<div style="font-size:15px;line-height:1.55;white-space:pre-wrap;">${escapeHtml(head)}</div>` : ''}
-    <details class="ai-grounding-details">
-      <summary style="cursor:pointer;font-weight:700;color:var(--accent);">${escapeHtml(firstLine)} (toque para inspecionar)</summary>
-      <pre class="ai-grounding-pre">${escapeHtml(grounding)}</pre>
-    </details>
-  `;
-}
-
 function buildQuickPrompts(p) {
   return [
     {
-      title: 'Exegese MACULA (AT/NT)',
-      sub: `Envia para a IA os dados verificados do banco MACULA de ${p.verseRef} (morfologia, sentidos SDBH/Louw-Nida, árvore sintática Lowfat, participantes, falantes e condicionais do NT) sem alucinação gramatical.`,
-      maculaGrounding: true,
-      prompt: `Faça uma análise exegética clara e fiel em português de ${p.verseRef} usando exclusivamente os dados linguísticos acadêmicos verificados abaixo (sem inventar morfologia ou raízes). Destaque palavras-chave no original, estrutura sintática, falante/participantes e condicionais ou variantes textuais se presentes.`
+      title: 'Exegese do Texto Original',
+      sub: `Analisa ${p.verseRef} nas línguas originais (hebraico/grego), morfologia, termos-chave no léxico Strong, estrutura sintática e contexto histórico-literário.`,
+      prompt: `Faça uma análise exegética detalhada em português de ${p.verseRef} consultando o texto original, os léxicos Strong, meus comentários e livros da biblioteca.`
     },
     {
       title: 'Mesa Redonda (Comentários)',
-      sub: `Lê todos os comentários instalados sobre ${p.verseRef}, identifica onde os autores concordam ou divergem e monta uma tabela comparativa com citações literais.`,
+      sub: `Lê todos os comentários instalados sobre ${p.verseRef}, identifica consensos e divergências e monta uma tabela comparativa com citações literais.`,
       prompt: `Faça uma Mesa Redonda Teológica consultando meus comentários locais sobre ${p.verseRef}. Destaque consensos, divergências entre autores e monte uma tabela comparativa com citações literais.`
     },
     {
@@ -340,7 +318,7 @@ function buildQuickPrompts(p) {
     },
     {
       title: 'Raio-X de Traduções',
-      sub: `Compara ${p.verseRef} lado a lado nas suas traduções instaladas com códigos Strong, analisa os termos originais hebraicos/gregos e explica as nuances de tradução.`,
+      sub: `Compara ${p.verseRef} lado a lado nas suas traduções instaladas com códigos Strong, analisa os termos originais e explica as nuances de tradução.`,
       prompt: `Faça um Raio-X de Traduções de ${p.verseRef}: busque o versículo nas minhas traduções principais com códigos Strong, consulte o léxico para as palavras-chave e explique tecnicamente as diferenças em uma tabela.`
     },
     {
@@ -359,13 +337,8 @@ function buildQuickPrompts(p) {
       prompt: `Identifique os locais de ${p.chapRef}, verifique no mapa suas coordenadas e procure uma foto aérea histórica de 1925 enviando a imagem para sua análise visual topográfica do relevo em relação ao texto bíblico.`
     },
     {
-      title: 'Enquanto Isso no Mundo',
-      sub: `Situa ${p.chapRef} na linha do tempo bíblica e cruza com fontes históricas externas para listar impérios, governantes e achados arqueológicos contemporâneos.`,
-      prompt: `Consulte a cronologia local de ${p.chapRef}, identifique o período exato e pesquise fontes históricas abertas para montar uma tabela "Enquanto Isso no Mundo" com impérios, governantes e inscrições extrabíblicas contemporâneas.`
-    },
-    {
       title: 'Linhagens e Pessoas',
-      sub: `Identifica na base genealógica todos os personagens mencionados em ${p.chapRef} e desenha um grafo visual mostrando parentescos, alianças e conflitos entre eles.`,
+      sub: `Identifica na base genealógica todos os personagens mencionados em ${p.chapRef} e desenha um grafo visual mostrando parentescos, alianças e conflitos.`,
       prompt: `Consulte na base Theographic as pessoas que aparecem em ${p.chapRef} e suas famílias/grupos, e monte um grafo relacional visual (renderizar_visual tipo grafo) mostrando alianças, parentescos e opositores.`
     },
     {
@@ -409,6 +382,67 @@ async function compressFileToBase64Jpeg(file, maxDim = 1024) {
       img.src = String(reader.result || '');
     };
     reader.readAsDataURL(file);
+  });
+}
+
+/**
+ * Abre a câmera traseira pedindo permissão do sistema; se indisponível, retorna null para acionar fallback.
+ */
+async function openLiveCameraCapture(maxDim = 1024) {
+  if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
+    return null;
+  }
+
+  const stream = await navigator.mediaDevices.getUserMedia({
+    video: { facingMode: { ideal: 'environment' } },
+    audio: false
+  });
+
+  return new Promise((resolve) => {
+    const wrap = document.createElement('div');
+    wrap.className = 'ai-cam-backdrop';
+    wrap.setAttribute('data-bref-skip', '1');
+    wrap.setAttribute('data-ai-no-translate', '1');
+    wrap.innerHTML = `
+      <video class="ai-cam-video" id="ai-cam-video" autoplay playsinline muted></video>
+      <div class="ai-cam-bar">
+        <button type="button" class="vs-chip-btn" id="ai-cam-cancel" style="min-height:40px;padding:0 16px;">Cancelar</button>
+        <button type="button" class="vs-chip-btn is-active" id="ai-cam-snap" style="min-height:40px;padding:0 20px;">Tirar Foto</button>
+      </div>
+    `;
+    document.body.appendChild(wrap);
+
+    const videoEl = wrap.querySelector('#ai-cam-video');
+    videoEl.srcObject = stream;
+
+    const cleanup = (result) => {
+      try {
+        stream.getTracks().forEach((t) => t.stop());
+      } catch (err) { /* noop */ }
+      wrap.remove();
+      resolve(result);
+    };
+
+    wrap.querySelector('#ai-cam-cancel')?.addEventListener('click', () => cleanup(undefined));
+    wrap.querySelector('#ai-cam-snap')?.addEventListener('click', () => {
+      const vw = videoEl.videoWidth || 1024;
+      const vh = videoEl.videoHeight || 768;
+      const scale = Math.min(1, maxDim / Math.max(vw, vh));
+      const w = Math.max(1, Math.round(vw * scale));
+      const h = Math.max(1, Math.round(vh * scale));
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(videoEl, 0, 0, w, h);
+      const dataUrl = canvas.toDataURL('image/jpeg', 0.84);
+      const base64 = dataUrl.split(',')[1] || '';
+      cleanup({
+        mimeType: 'image/jpeg',
+        data: base64,
+        label: `Foto da câmera (${w}×${h})`
+      });
+    });
   });
 }
 
@@ -480,8 +514,8 @@ export function openGeminiStudioModal({
   const savedSession = preferredSessionId ? loadSavedAiSession(preferredSessionId) : null;
 
   let orchestrator = createGeminiOrchestratorSession(savedSession);
-  if (initialMode && ['research', 'socratic', 'documentary'].includes(initialMode)) {
-    orchestrator.setStudyMode(initialMode);
+  if (initialMode) {
+    orchestrator.setStudyMode(normalizeAiStudyMode(initialMode));
   }
   lastActiveSessionId = orchestrator.session.id;
 
@@ -503,8 +537,6 @@ export function openGeminiStudioModal({
 
   let draftText = String(initialPrompt || '');
   let pendingImage = null;
-  let maculaAvailable = false;
-  let attachMaculaNextTurn = false;
   let isBusy = false;
   let statusInfo = null;
   let errorBanner = '';
@@ -512,7 +544,7 @@ export function openGeminiStudioModal({
   let voiceListening = false;
   let recognitionRef = null;
   let notebookHandle = null;
-  let activeTopMenu = ''; // '' | 'section' | 'controls'
+  let activeTopMenu = '';
   let destroyed = false;
 
   const overlay = document.createElement('div');
@@ -615,7 +647,7 @@ export function openGeminiStudioModal({
       hostEl: menuHostEl,
       primarySection,
       activeView,
-      studyMode: orchestrator.session.studyMode || 'research',
+      studyMode: normalizeAiStudyMode(orchestrator.session.studyMode),
       hasMessages: Boolean(orchestrator.session.messages && orchestrator.session.messages.length),
       preserveScrollTop,
       onBackToPrimary: () => {
@@ -631,13 +663,11 @@ export function openGeminiStudioModal({
         openControlsMenu(scrollY);
       },
       onSelectMode: (nextMode, scrollY) => {
-        orchestrator.setStudyMode(nextMode);
-        updateGeminiConfig({ studyMode: nextMode });
+        const norm = normalizeAiStudyMode(nextMode);
+        orchestrator.setStudyMode(norm);
+        updateGeminiConfig({ studyMode: norm });
         syncUnifiedTopbar();
         openControlsMenu(scrollY);
-      },
-      onOpenModeHelp: () => {
-        openFeatureHelpPopup(`ai_mode_${orchestrator.session.studyMode || 'research'}`);
       },
       onNewChat: startNewChatSession,
       onToggleHistory: () => {
@@ -656,9 +686,7 @@ export function openGeminiStudioModal({
         const nbMount = shellRootEl && shellRootEl.querySelector('#ai-notebook-mount');
         if (nbMount) {
           nbMount.scrollTop = 0;
-          nbMount.querySelectorAll('*').forEach((el) => {
-            if (el.scrollTop > 0) el.scrollTop = 0;
-          });
+          nbMount.querySelectorAll('*').forEach((el) => { if (el.scrollTop > 0) el.scrollTop = 0; });
         }
       },
       onNotebookReload: () => {
@@ -684,10 +712,7 @@ export function openGeminiStudioModal({
   }
 
   function toggleSectionDropdown() {
-    if (activeTopMenu === 'section') {
-      closeTopMenus();
-      return;
-    }
+    if (activeTopMenu === 'section') { closeTopMenus(); return; }
     closeTopMenus();
     activeTopMenu = 'section';
     syncUnifiedTopbar();
@@ -697,18 +722,12 @@ export function openGeminiStudioModal({
       primarySection,
       msgCount: (orchestrator.session.messages || []).length,
       onSelectSection: switchPrimarySection,
-      onClose: () => {
-        activeTopMenu = '';
-        syncUnifiedTopbar();
-      }
+      onClose: () => { activeTopMenu = ''; syncUnifiedTopbar(); }
     });
   }
 
   function toggleControlsDropdown() {
-    if (activeTopMenu === 'controls') {
-      closeTopMenus();
-      return;
-    }
+    if (activeTopMenu === 'controls') { closeTopMenus(); return; }
     closeTopMenus();
     openControlsMenu(0);
   }
@@ -720,8 +739,7 @@ export function openGeminiStudioModal({
       !hasGeminiApiKey() ||
       activeView === 'settings' ||
       activeView === 'history' ||
-      cfg.routingMode !== 'auto' ||
-      (primarySection === 'chat' && orchestrator.session.studyMode !== 'research');
+      cfg.routingMode !== 'auto';
 
     setWorkspaceTopbarConfig('gemini_ai', {
       primaryLabel: primarySection === 'notebook' ? 'Notebook' : 'Chat',
@@ -778,10 +796,7 @@ export function openGeminiStudioModal({
 
   function onKeyDown(ev) {
     if (ev.key !== 'Escape') return;
-    if (activeTopMenu) {
-      closeTopMenus();
-      return;
-    }
+    if (activeTopMenu) { closeTopMenus(); return; }
     if (!docked) closeModal();
   }
 
@@ -789,33 +804,37 @@ export function openGeminiStudioModal({
   window.addEventListener('keydown', onKeyDown);
 
   function speakText(text) {
-    if (typeof window.speechSynthesis === 'undefined') {
-      notify('Síntese de voz não suportada neste aparelho.');
-      return;
-    }
-    try {
-      window.speechSynthesis.cancel();
-      const plain = String(text || '').replace(/[#*_`>\[\]]/g, ' ').replace(/\s+/g, ' ').trim();
-      if (!plain) return;
-      const utt = new SpeechSynthesisUtterance(plain.slice(0, 3000));
-      utt.lang = 'pt-BR';
-      window.speechSynthesis.speak(utt);
-    } catch (err) {
-      notify('Não foi possível iniciar a leitura em voz alta.');
-    }
+    const plain = String(text || '').replace(/[#*_`>\[\]]/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!plain) return;
+    window.dispatchEvent(new CustomEvent('app:tts-speak', {
+      detail: { text: plain, title: 'Resposta da IA' }
+    }));
   }
 
-  function toggleVoiceInput() {
+  async function toggleVoiceInput() {
     if (voiceListening) {
       stopVoice();
       render();
       return;
     }
+
+    // Solicita permissão de microfone antes de iniciar o reconhecimento no Android WebView
+    if (navigator.mediaDevices && typeof navigator.mediaDevices.getUserMedia === 'function') {
+      try {
+        const audioStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        audioStream.getTracks().forEach((t) => t.stop());
+      } catch (permErr) {
+        notify('Permissão de microfone negada. Autorize o microfone nas configurações do Android.');
+        return;
+      }
+    }
+
     const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SpeechRec) {
       notify('Reconhecimento de voz não disponível neste WebView. Use o microfone do teclado Android.');
       return;
     }
+
     try {
       const rec = new SpeechRec();
       rec.lang = 'pt-BR';
@@ -824,6 +843,7 @@ export function openGeminiStudioModal({
       recognitionRef = rec;
       voiceListening = true;
       render();
+      notify('Ouvindo... fale sua pergunta em português.');
 
       rec.onresult = (ev) => {
         const transcript = ev.results && ev.results[0] && ev.results[0][0]
@@ -835,8 +855,19 @@ export function openGeminiStudioModal({
         stopVoice();
         render();
       };
-      rec.onerror = () => { stopVoice(); render(); };
-      rec.onend = () => { voiceListening = false; recognitionRef = null; render(); };
+      rec.onerror = (ev) => {
+        const code = ev && ev.error ? String(ev.error) : '';
+        stopVoice();
+        if (code === 'not-allowed') notify('Permissão de microfone bloqueada.');
+        else if (code === 'no-speech') notify('Nenhuma fala detectada.');
+        else if (code) notify(`Erro no microfone (${code}).`);
+        render();
+      };
+      rec.onend = () => {
+        voiceListening = false;
+        recognitionRef = null;
+        render();
+      };
       rec.start();
     } catch (err) {
       stopVoice();
@@ -845,7 +876,30 @@ export function openGeminiStudioModal({
     }
   }
 
-  async function handleSendPrompt(overrideText = null, { forceMaculaGrounding = false } = {}) {
+  async function handleTakePhotoClick() {
+    if (isBusy || destroyed) return;
+    try {
+      const captured = await openLiveCameraCapture(1024);
+      if (destroyed) return;
+      if (captured) {
+        pendingImage = captured;
+        render();
+        return;
+      }
+      if (captured === undefined) {
+        return; // usuário cancelou
+      }
+    } catch (err) {
+      if (err && (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError')) {
+        notify('Permissão de câmera negada. Autorize a câmera nas configurações do Android.');
+        return;
+      }
+    }
+    // Fallback nativo via input capture="environment"
+    shellRootEl?.querySelector('#ai-camera-input')?.click();
+  }
+
+  async function handleSendPrompt(overrideText = null) {
     if (isBusy || destroyed) return;
     if (!hasGeminiApiKey()) {
       errorBanner = 'Nenhuma chave da API Gemini configurada. Configure sua chave gratuita em Configurações → IA.';
@@ -853,25 +907,9 @@ export function openGeminiStudioModal({
       return;
     }
 
-    let textToSend = overrideText !== null ? String(overrideText).trim() : draftText.trim();
+    const textToSend = overrideText !== null ? String(overrideText).trim() : draftText.trim();
     const imgToSend = pendingImage;
     if (!textToSend && !imgToSend) return;
-
-    const shouldAttachMacula = (forceMaculaGrounding || attachMaculaNextTurn)
-      && !textToSend.includes(MACULA_GROUNDING_MARKER);
-
-    if (shouldAttachMacula) {
-      const p = getCurrentPassageMeta();
-      const grounding = await buildMaculaAiGroundingText(p.book, p.chapter, p.verse).catch(() => '');
-      if (destroyed) return;
-      if (grounding) {
-        textToSend = `${textToSend}\n\n${grounding}`;
-      } else if (forceMaculaGrounding) {
-        notify('Banco macula_bible.db ainda não encontrado em EstudoBiblico/Bancos/MACULA/.');
-        return;
-      }
-      attachMaculaNextTurn = false;
-    }
 
     draftText = '';
     pendingImage = null;
@@ -938,7 +976,7 @@ export function openGeminiStudioModal({
         <section class="vs-card" style="max-width:780px;width:100%;margin:0 auto;border-color:var(--accent);">
           <div class="vs-card-title">Chave gratuita do Gemini não configurada</div>
           <p style="margin:0;font-size:13.5px;color:var(--text-muted);line-height:1.5;">
-            Gere uma chave gratuita (Free Tier) em <strong>aistudio.google.com</strong> (sem cadastrar cartão) e guarde-a em <strong>Configurações → IA</strong>.
+            Gere uma chave gratuita (Free Tier) em <strong>aistudio.google.com</strong> e guarde-a em <strong>Configurações → IA</strong>.
           </p>
           <div>
             <button type="button" class="vs-chip-btn is-active" data-ai-open-app-settings="1">Configurar Chave em Configurações → IA</button>
@@ -952,10 +990,10 @@ export function openGeminiStudioModal({
         <section class="vs-card" style="max-width:780px;width:100%;margin:0 auto;">
           <div class="vs-card-head">
             <span class="vs-card-title">Pesquisa assistida • ${escapeHtml(passage.verseRef)}</span>
-            <span style="font-size:12px;color:var(--text-muted);">Free Tier • Acervo Local${maculaAvailable ? ' + MACULA' : ''}</span>
+            <span style="font-size:12px;color:var(--text-muted);">Acervo Local Completo</span>
           </div>
           <div style="font-size:13.5px;color:var(--text-muted);line-height:1.5;">
-            Consulta suas Bíblias, banco MACULA (AT/NT, sintaxe, falantes e condicionais), comentários, dicionários Strong, genealogias, mapas, fotos aéreas de 1925, cronologia, referências cruzadas e profecias. Escolha um ponto de partida ou digite abaixo:
+            Consulta suas Bíblias, texto original (AT/NT), comentários, dicionários Strong, livros da Biblioteca, genealogias, mapas, fotos aéreas de 1925, cronologia, referências cruzadas e profecias. Escolha um ponto de partida ou digite abaixo:
           </div>
           <div class="ai-shortcuts-grid">
             ${buildQuickPrompts(passage).map((q, idx) => `
@@ -998,7 +1036,7 @@ export function openGeminiStudioModal({
           ` : ''}
 
           ${isUser
-            ? renderUserMessageBodyHtml(m.text)
+            ? `<div style="font-size:15px;line-height:1.55;white-space:pre-wrap;">${escapeHtml(m.text)}</div>`
             : renderGeminiMarkdown(m.text)}
 
           ${widgets.map((w) => renderVisualWidgetHtml(w)).join('')}
@@ -1052,7 +1090,7 @@ export function openGeminiStudioModal({
             <span class="vs-card-title">Motor Gratuito e Comportamento</span>
             <button type="button" class="vs-chip-btn" data-ai-view="${backTarget}">${escapeHtml(backLabel)}</button>
           </div>
-          <div style="font-size:13px;color:var(--text-muted);">Escolha o motor padrão (também trocável na segunda caixa do topo):</div>
+          <div style="font-size:13px;color:var(--text-muted);">Escolha o motor padrão:</div>
           <div class="vs-seg-row">
             ${MOTOR_BUTTONS.map((m) => `
               <button type="button" class="vs-chip-btn${cfg.routingMode === m.id ? ' is-active' : ''}" data-ai-cfg-motor="${m.id}" title="${escapeHtml(m.title)}">
@@ -1067,11 +1105,11 @@ export function openGeminiStudioModal({
             </label>
             <label class="vs-toggle-label">
               <input type="checkbox" id="ai-cfg-web" ${cfg.allowOpenWebLookup ? 'checked' : ''} />
-              <span>Permitir pesquisa aberta gratuita (Wikipedia PT/EN para arqueologia e história)</span>
+              <span>Permitir pesquisa aberta gratuita (Wikipedia PT/EN)</span>
             </label>
             <label class="vs-toggle-label">
               <input type="checkbox" id="ai-cfg-ui" ${cfg.autoControlUi ? 'checked' : ''} />
-              <span>Permitir que a IA controle a interface do app (leitor, mapa, fotos, cronologia)</span>
+              <span>Permitir que a IA controle a interface do app</span>
             </label>
             <label class="vs-toggle-label">
               <input type="checkbox" id="ai-cfg-speak" ${cfg.speakResponses ? 'checked' : ''} />
@@ -1080,7 +1118,7 @@ export function openGeminiStudioModal({
           </div>
           <div style="margin-top:6px;padding-top:10px;border-top:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
             <span style="font-size:13px;color:var(--text-muted);">
-              Chave de API: <strong>${hasGeminiApiKey() ? 'Configurada' : 'Não configurada'}</strong> (gerenciada em Configurações → IA).
+              Chave de API: <strong>${hasGeminiApiKey() ? 'Configurada' : 'Não configurada'}</strong>.
             </span>
             <button type="button" class="vs-chip-btn" data-ai-open-app-settings="1">Gerenciar Chave nas Configurações</button>
           </div>
@@ -1109,7 +1147,6 @@ export function openGeminiStudioModal({
 
   function buildHistoryBodyHtml() {
     const sessions = listSavedAiSessions();
-    const modeLbl = { research: 'Pesquisa', socratic: 'Socrático', documentary: 'Documentário' };
     const backTarget = primarySection === 'notebook' ? 'notebook' : 'chat';
     const backLabel = primarySection === 'notebook' ? 'Voltar ao Notebook' : 'Voltar ao Chat';
 
@@ -1122,20 +1159,23 @@ export function openGeminiStudioModal({
           </div>
           ${sessions.length ? `
             <div style="display:flex;flex-direction:column;gap:8px;">
-              ${sessions.map((s) => `
-                <article style="padding:11px 12px;border-radius:9px;border:1px solid ${s.id === orchestrator.session.id ? 'var(--accent)' : 'var(--border)'};background:var(--bg-app);display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-                  <div style="min-width:0;flex:1;">
-                    <strong style="font-size:14px;">${escapeHtml(s.title)}</strong>
-                    <div style="font-size:12.5px;color:var(--text-muted);">
-                      ${escapeHtml(modeLbl[s.studyMode] || 'Pesquisa')} • ${s.messageCount} msg(s) • ${new Date(s.updatedAt).toLocaleString('pt-BR')}
+              ${sessions.map((s) => {
+                const modeObj = MODE_BUTTONS.find((m) => m.id === normalizeAiStudyMode(s.studyMode)) || MODE_BUTTONS[0];
+                return `
+                  <article style="padding:11px 12px;border-radius:9px;border:1px solid ${s.id === orchestrator.session.id ? 'var(--accent)' : 'var(--border)'};background:var(--bg-app);display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                    <div style="min-width:0;flex:1;">
+                      <strong style="font-size:14px;">${escapeHtml(s.title)}</strong>
+                      <div style="font-size:12.5px;color:var(--text-muted);">
+                        ${escapeHtml(modeObj.label)} • ${s.messageCount} msg(s) • ${new Date(s.updatedAt).toLocaleString('pt-BR')}
+                      </div>
                     </div>
-                  </div>
-                  <div class="vs-seg-row">
-                    <button type="button" class="vs-chip-btn is-active" data-ai-load-sess="${escapeHtml(s.id)}">Abrir</button>
-                    <button type="button" class="vs-chip-btn" data-ai-del-sess="${escapeHtml(s.id)}">&times;</button>
-                  </div>
-                </article>
-              `).join('')}
+                    <div class="vs-seg-row">
+                      <button type="button" class="vs-chip-btn is-active" data-ai-load-sess="${escapeHtml(s.id)}">Abrir</button>
+                      <button type="button" class="vs-chip-btn" data-ai-del-sess="${escapeHtml(s.id)}">&times;</button>
+                    </div>
+                  </article>
+                `;
+              }).join('')}
             </div>
           ` : '<div style="font-size:13.5px;color:var(--text-muted);padding:10px 0;">Nenhum estudo salvo ainda.</div>'}
         </section>
@@ -1176,7 +1216,7 @@ export function openGeminiStudioModal({
           <button type="button" class="vs-chip-btn ai-icon-chip${activeView === 'chat' ? ' is-active' : ''}" data-ai-view="chat">
             ${renderUiIcon('geminiAi', { size: 14 })}<span>Chat</span>
           </button>
-          <button type="button" class="vs-chip-btn ai-icon-chip${isNotebook ? ' is-active' : ''}" data-ai-view="notebook" title="Cadernos de estudo com fontes do acervo e atalho Gemini Notebook">
+          <button type="button" class="vs-chip-btn ai-icon-chip${isNotebook ? ' is-active' : ''}" data-ai-view="notebook">
             ${renderUiIcon('notebook', { size: 14 })}<span>Notebook</span>
           </button>
           ${!isNotebook ? `
@@ -1211,7 +1251,7 @@ export function openGeminiStudioModal({
           <div class="ai-pill-group">
             <span class="ai-pill-lbl">Modo</span>
             ${MODE_BUTTONS.map((md) => `
-              <button type="button" class="vs-chip-btn${orchestrator.session.studyMode === md.id ? ' is-active' : ''}" data-ai-mode="${md.id}" title="Toque novamente quando ativo para ver a explicação">
+              <button type="button" class="vs-chip-btn${orchestrator.session.studyMode === md.id ? ' is-active' : ''}" data-ai-mode="${md.id}" title="${escapeHtml(md.desc)}">
                 ${escapeHtml(md.label)}
               </button>
             `).join('')}
@@ -1231,25 +1271,18 @@ export function openGeminiStudioModal({
               <button type="button" class="vs-chip-btn" id="ai-btn-clear-img">Remover</button>
             </div>
           ` : ''}
-          ${maculaAvailable && attachMaculaNextTurn ? `
-            <div class="ai-attach-preview">
-              <span>Grounding MACULA ativo para ${escapeHtml(passage.verseRef)} (morfologia, sintaxe, falantes e condicionais)</span>
-              <button type="button" class="vs-chip-btn" id="ai-btn-clear-macula">Remover</button>
-            </div>
-          ` : ''}
           <div class="ai-composer-row">
+            <input type="file" id="ai-camera-input" accept="image/*" capture="environment" style="display:none;" />
             <input type="file" id="ai-file-input" accept="image/*" style="display:none;" />
-            <button type="button" class="vs-chip-btn ai-icon-chip" id="ai-btn-img" title="Fotografar livro ou anexar imagem" ${isBusy ? 'disabled' : ''}>
+            <button type="button" class="vs-chip-btn ai-icon-chip" id="ai-btn-camera" title="Tirar foto com a câmera" aria-label="Tirar foto" ${isBusy ? 'disabled' : ''}>
               ${renderUiIcon('camera', { size: 17 })}
             </button>
-            <button type="button" class="vs-chip-btn ai-icon-chip${voiceListening ? ' ai-voice-active' : ''}" id="ai-btn-voice" title="Ditar pergunta por voz" ${isBusy ? 'disabled' : ''}>
+            <button type="button" class="vs-chip-btn ai-icon-chip" id="ai-btn-gallery" title="Escolher imagem da galeria" aria-label="Escolher imagem" ${isBusy ? 'disabled' : ''}>
+              ${renderUiIcon('photos', { size: 17 })}
+            </button>
+            <button type="button" class="vs-chip-btn ai-icon-chip${voiceListening ? ' ai-voice-active' : ''}" id="ai-btn-voice" title="Ditar pergunta por voz" aria-label="Microfone" ${isBusy ? 'disabled' : ''}>
               ${renderUiIcon('mic', { size: 17 })}
             </button>
-            ${maculaAvailable ? `
-              <button type="button" class="vs-chip-btn${attachMaculaNextTurn ? ' is-active' : ''}" id="ai-btn-macula-toggle" title="Anexar dados verificados do banco MACULA (${escapeHtml(passage.verseRef)}) à próxima pergunta" ${isBusy ? 'disabled' : ''} style="padding:0 9px;font-size:11.8px;min-height:36px;">
-                MACULA
-              </button>
-            ` : ''}
             <textarea
               class="ai-textarea"
               id="ai-input-box"
@@ -1301,9 +1334,7 @@ export function openGeminiStudioModal({
       btn.addEventListener('click', () => {
         const nextView = btn.getAttribute('data-ai-view') || 'chat';
         if (nextView === activeView) return;
-        if (nextView === 'chat' || nextView === 'notebook') {
-          primarySection = nextView;
-        }
+        if (nextView === 'chat' || nextView === 'notebook') primarySection = nextView;
         activeView = nextView;
         persistAiWorkspaceState();
         render();
@@ -1311,15 +1342,12 @@ export function openGeminiStudioModal({
     });
 
     shellRootEl.querySelectorAll('[data-ai-open-app-settings]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        openAppGeminiSettings();
-      });
+      btn.addEventListener('click', openAppGeminiSettings);
     });
 
     shellRootEl.querySelectorAll('[data-ai-motor]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const nextMotor = btn.getAttribute('data-ai-motor') || 'auto';
-        updateGeminiConfig({ routingMode: nextMotor });
+        updateGeminiConfig({ routingMode: btn.getAttribute('data-ai-motor') || 'auto' });
         orchestrator.session.lastModelId = '';
         render();
       });
@@ -1327,13 +1355,9 @@ export function openGeminiStudioModal({
 
     shellRootEl.querySelectorAll('[data-ai-mode]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const nextMode = btn.getAttribute('data-ai-mode') || 'research';
-        if (nextMode === orchestrator.session.studyMode) {
-          openFeatureHelpPopup(`ai_mode_${nextMode}`);
-          return;
-        }
-        orchestrator.setStudyMode(nextMode);
-        updateGeminiConfig({ studyMode: nextMode });
+        const norm = normalizeAiStudyMode(btn.getAttribute('data-ai-mode'));
+        orchestrator.setStudyMode(norm);
+        updateGeminiConfig({ studyMode: norm });
         render();
       });
     });
@@ -1341,16 +1365,13 @@ export function openGeminiStudioModal({
     const prompts = buildQuickPrompts(getCurrentPassageMeta());
     shellRootEl.querySelectorAll('[data-ai-shortcut]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const idx = Number(btn.getAttribute('data-ai-shortcut'));
-        const item = prompts[idx];
+        const item = prompts[Number(btn.getAttribute('data-ai-shortcut'))];
         if (!item) return;
         if (item.fillOnly) {
           draftText = item.prompt;
           render();
           const inp = shellRootEl.querySelector('#ai-input-box');
           if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
-        } else if (item.maculaGrounding) {
-          handleSendPrompt(item.prompt, { forceMaculaGrounding: true });
         } else {
           handleSendPrompt(item.prompt);
         }
@@ -1366,11 +1387,7 @@ export function openGeminiStudioModal({
       }, { passive: true });
 
       mainScroll.onclick = async (ev) => {
-        if (ev.target.closest('#ai-btn-stop')) {
-          stopRequest();
-          render();
-          return;
-        }
+        if (ev.target.closest('#ai-btn-stop')) { stopRequest(); render(); return; }
         const jumpBtn = ev.target.closest('[data-ai-jump]');
         if (jumpBtn) {
           const [book, chapter, verse] = (jumpBtn.getAttribute('data-ai-jump') || '').split(':').map(Number);
@@ -1382,8 +1399,7 @@ export function openGeminiStudioModal({
         }
         const copyBtn = ev.target.closest('[data-ai-copy-msg]');
         if (copyBtn) {
-          const idx = Number(copyBtn.getAttribute('data-ai-copy-msg'));
-          const msg = orchestrator.session.messages[idx];
+          const msg = orchestrator.session.messages[Number(copyBtn.getAttribute('data-ai-copy-msg'))];
           if (msg && msg.text) {
             const ok = await copyTextSafe(msg.text);
             notify(ok ? 'Texto copiado.' : 'Não foi possível copiar.');
@@ -1392,15 +1408,13 @@ export function openGeminiStudioModal({
         }
         const speakBtn = ev.target.closest('[data-ai-speak-msg]');
         if (speakBtn) {
-          const idx = Number(speakBtn.getAttribute('data-ai-speak-msg'));
-          const msg = orchestrator.session.messages[idx];
+          const msg = orchestrator.session.messages[Number(speakBtn.getAttribute('data-ai-speak-msg'))];
           if (msg && msg.text) speakText(msg.text);
           return;
         }
         const loadSessBtn = ev.target.closest('[data-ai-load-sess]');
         if (loadSessBtn) {
-          const sid = loadSessBtn.getAttribute('data-ai-load-sess') || '';
-          const rec = loadSavedAiSession(sid);
+          const rec = loadSavedAiSession(loadSessBtn.getAttribute('data-ai-load-sess') || '');
           if (rec) {
             stopRequest();
             orchestrator = createGeminiOrchestratorSession(rec);
@@ -1430,26 +1444,18 @@ export function openGeminiStudioModal({
     const inputEl = shellRootEl.querySelector('#ai-input-box');
     inputEl?.addEventListener('input', () => { draftText = inputEl.value || ''; });
     inputEl?.addEventListener('keydown', (ev) => {
-      if (ev.key === 'Enter' && !ev.shiftKey) {
-        ev.preventDefault();
-        handleSendPrompt();
-      }
+      if (ev.key === 'Enter' && !ev.shiftKey) { ev.preventDefault(); handleSendPrompt(); }
     });
     shellRootEl.querySelector('#ai-btn-send')?.addEventListener('click', () => handleSendPrompt());
     shellRootEl.querySelector('#ai-btn-voice')?.addEventListener('click', toggleVoiceInput);
 
-    shellRootEl.querySelector('#ai-btn-macula-toggle')?.addEventListener('click', () => {
-      attachMaculaNextTurn = !attachMaculaNextTurn;
-      render();
-    });
-    shellRootEl.querySelector('#ai-btn-clear-macula')?.addEventListener('click', () => {
-      attachMaculaNextTurn = false;
-      render();
-    });
-
+    // Câmera vs. Galeria
+    shellRootEl.querySelector('#ai-btn-camera')?.addEventListener('click', handleTakePhotoClick);
+    const camInput = shellRootEl.querySelector('#ai-camera-input');
     const fileInput = shellRootEl.querySelector('#ai-file-input');
-    shellRootEl.querySelector('#ai-btn-img')?.addEventListener('click', () => fileInput?.click());
-    fileInput?.addEventListener('change', async (ev) => {
+    shellRootEl.querySelector('#ai-btn-gallery')?.addEventListener('click', () => fileInput?.click());
+
+    const handlePickedImageFile = async (ev) => {
       const f = ev.target.files && ev.target.files[0];
       if (!f) return;
       try {
@@ -1458,17 +1464,14 @@ export function openGeminiStudioModal({
       } catch (err) {
         notify(err && err.message ? err.message : 'Erro ao carregar imagem.');
       }
-    });
-    shellRootEl.querySelector('#ai-btn-clear-img')?.addEventListener('click', () => {
-      pendingImage = null;
-      render();
-    });
+      ev.target.value = '';
+    };
+    camInput?.addEventListener('change', handlePickedImageFile);
+    fileInput?.addEventListener('change', handlePickedImageFile);
+    shellRootEl.querySelector('#ai-btn-clear-img')?.addEventListener('click', () => { pendingImage = null; render(); });
 
     shellRootEl.querySelectorAll('[data-ai-cfg-motor]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        updateGeminiConfig({ routingMode: btn.getAttribute('data-ai-cfg-motor') || 'auto' });
-        render();
-      });
+      btn.addEventListener('click', () => { updateGeminiConfig({ routingMode: btn.getAttribute('data-ai-cfg-motor') || 'auto' }); render(); });
     });
     shellRootEl.querySelector('#ai-cfg-cascade')?.addEventListener('change', (ev) => updateGeminiConfig({ fallbackCascade: Boolean(ev.target.checked) }));
     shellRootEl.querySelector('#ai-cfg-web')?.addEventListener('change', (ev) => updateGeminiConfig({ allowOpenWebLookup: Boolean(ev.target.checked) }));
@@ -1478,16 +1481,6 @@ export function openGeminiStudioModal({
 
   persistAiWorkspaceState();
   render();
-
-  isMaculaReady()
-    .then((ready) => {
-      if (destroyed) return;
-      if (maculaAvailable !== Boolean(ready)) {
-        maculaAvailable = Boolean(ready);
-        if (activeView === 'chat') render();
-      }
-    })
-    .catch(() => {});
 
   if (activeView === 'chat') {
     if (autoSend && initialPrompt && hasGeminiApiKey()) {
