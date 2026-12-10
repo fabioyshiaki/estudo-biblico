@@ -1,9 +1,10 @@
 /**
- * Serviço Unificado de Leitura em Voz Alta (TTS Offline em Português) — v2.0.
- * - No Android (Capacitor): usa o motor híbrido `BibleCore.tts*` (Kokoro-82M via sherpa-onnx
- *   em EstudoBiblico/Vozes/kokoro/ + Android TextToSpeech nativo).
+ * Serviço Unificado de Leitura em Voz Alta (TTS Offline em Português) — v3.0.
+ * - No Android (Capacitor): usa o motor tri-híbrido `BibleCore.tts*` (Piper VITS rápido em
+ *   EstudoBiblico/Vozes/piper/ + Kokoro-82M em EstudoBiblico/Vozes/kokoro/ + Android TextToSpeech).
  * - No Navegador Web: faz fallback automático para `window.speechSynthesis`.
- * - Exibe aviso visível na tela (app:toast) caso ocorra qualquer erro ou falte modelo de voz.
+ * - Prioriza automaticamente as vozes Piper quando instaladas pela menor latência na CPU,
+ *   permitindo alternar livremente para Kokoro-82M ou Android TTS no seletor da barra.
  */
 
 const TTS_PREFS_KEY = 'estudo_biblico_tts_prefs_v1';
@@ -27,6 +28,7 @@ function loadPrefs() {
 
 let prefs = loadPrefs();
 let voicesCache = [];
+let piperInstalled = false;
 let kokoroInstalled = false;
 let queueChunks = [];
 let currentIndex = 0;
@@ -85,6 +87,7 @@ export function getTtsState() {
     rate: prefs.rate,
     pitch: prefs.pitch,
     voices: voicesCache.slice(),
+    piperInstalled,
     kokoroInstalled,
     isNative: isNativeTtsAvailable()
   };
@@ -197,12 +200,14 @@ export async function loadPortugueseTtsVoices() {
     try {
       const res = await getBibleCorePlugin().ttsGetVoices();
       const list = Array.isArray(res && res.voices) ? res.voices : [];
+      piperInstalled = Boolean(res && res.piperInstalled);
       kokoroInstalled = Boolean(res && res.kokoroInstalled);
       voicesCache = list;
 
       const currentStillExists = prefs.voiceName && list.some((v) => v.name === prefs.voiceName);
       if (!currentStillExists && list.length) {
         const preferred =
+          list.find((v) => v.engine === 'piper') ||
           list.find((v) => v.engine === 'kokoro') ||
           list.find((v) => v.offline) ||
           list[0];
