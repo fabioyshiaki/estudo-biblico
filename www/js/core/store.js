@@ -1,4 +1,8 @@
 import { eventBus, EVENTS } from './events.js';
+import {
+  WIKIPEDIA_DICT_PATH,
+  WIKIPEDIA_DICT_MODULE
+} from '../formats/wikipedia-service.js';
 
 const STORAGE_KEY = 'estudo_biblico_v1_state';
 
@@ -7,7 +11,7 @@ export const READER_THEMES = Object.freeze([
   { id: 'paper', label: 'Papel', isDark: false },
   { id: 'sepia', label: 'Sépia', isDark: false },
   { id: 'parchment', label: 'Pergaminho', isDark: false },
-  { id: 0 ? '' : 'classic', label: 'Clássico', isDark: false },
+  { id: 'classic', label: 'Clássico', isDark: false },
   { id: 'blue', label: 'Azul', isDark: false },
   { id: 'green', label: 'Verde', isDark: false },
   { id: 'midnight', label: 'Azul-noite', isDark: true },
@@ -90,6 +94,7 @@ const DEFAULT_PREFS = Object.freeze({
   deuterocanonSource: 'auto',
   fillMissingEpigraphs: true,
   epigraphSource: 'auto',
+  wikipediaFavorite: false,
   showStrongs: false,
   showMorph: false,
   showLemma: true,
@@ -113,6 +118,16 @@ const DEFAULT_PREFS = Object.freeze({
   bibleSortBy: 'abbr',
   areaConfig: DEFAULT_AREA_CONFIG
 });
+
+function isBlockedDictionaryModule(mod) {
+  if (!mod) return false;
+  const hay = `${mod.abbr || ''} ${mod.title || ''} ${mod.originalAbbr || ''} ${mod.originalTitle || ''} ${mod.fileName || ''} ${mod.path || ''}`
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '');
+  return hay.includes('5catolicas') || hay.includes('5catolica');
+}
 
 function loadPersisted() {
   try {
@@ -182,6 +197,7 @@ function mergePrefs(basePrefs, incoming = {}) {
   merged.epigraphSource = typeof merged.epigraphSource === 'string' && merged.epigraphSource.trim()
     ? merged.epigraphSource.trim()
     : 'auto';
+  merged.wikipediaFavorite = Boolean(merged.wikipediaFavorite);
 
   if (src.lineSpacing && LINE_SPACING_MAP[src.lineSpacing]) {
     merged.lineHeight = LINE_SPACING_MAP[src.lineSpacing];
@@ -375,6 +391,10 @@ export const store = {
     eventBus.emit(EVENTS.PREFS_CHANGED, this.getPrefs());
   },
 
+  setWikipediaFavorite(isFav) {
+    this.updatePrefs({ wikipediaFavorite: Boolean(isFav) });
+  },
+
   setPermission(granted) {
     state.hasStoragePermission = Boolean(granted);
   },
@@ -461,15 +481,24 @@ export const store = {
 
   getDictionaries() {
     const sortBy = this.getAreaModuleDisplay('dictionary');
-    return state.modules
-      .filter((m) => m.resourceKind === 'dictionary')
-      .map(applyModuleOverride)
-      .sort((a, b) => compareModules(a, b, sortBy));
+    const localDicts = state.modules
+      .filter((m) => m && m.resourceKind === 'dictionary' && !m.isWikipedia && !isBlockedDictionaryModule(m))
+      .map(applyModuleOverride);
+
+    const wikiMod = applyModuleOverride({
+      ...WIKIPEDIA_DICT_MODULE,
+      isFavorite: Boolean(state.prefs && state.prefs.wikipediaFavorite)
+    });
+
+    return [...localDicts, wikiMod].sort((a, b) => compareModules(a, b, sortBy));
   },
 
   getActiveDictionary() {
     const dicts = this.getDictionaries();
     if (!dicts.length) return null;
+    if (state.activeDictionaryPath === WIKIPEDIA_DICT_PATH) {
+      return dicts.find((m) => m.path === WIKIPEDIA_DICT_PATH) || dicts[0];
+    }
     return dicts.find((m) => m.path === state.activeDictionaryPath) || dicts[0];
   },
 
