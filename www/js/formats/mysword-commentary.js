@@ -134,6 +134,10 @@ function entryCoversPassage(meta, book, chapter, verse) {
   return meta.fromVerse <= verse && meta.toVerse >= verse;
 }
 
+function buildSectionKey(meta) {
+  return `${meta.book}:${meta.chapter}:${meta.chapterEnd}:${meta.fromVerse}:${meta.toVerse}`;
+}
+
 function sortMatchedEntries(entries) {
   const kindOrder = {
     chapter: 0,
@@ -171,6 +175,16 @@ function formatCommentaryRow(row) {
     hasImages: parsed.hasImages,
     isRtl: parsed.isRtl
   };
+}
+
+function rowToMeta(row) {
+  return classifyEntry(
+    getRowField(row, 'book'),
+    getRowField(row, 'chapter'),
+    getRowField(row, 'chapterend'),
+    getRowField(row, 'fromverse'),
+    getRowField(row, 'toverse')
+  );
 }
 
 async function resolveCommentarySchema(modulePath) {
@@ -290,6 +304,51 @@ function buildPassageWhereSql(s, book, chapter, verse) {
   );
 }
 
+function deduplicateOrderedMetas(list) {
+  const seen = new Set();
+  const out = [];
+  for (const m of list) {
+    const k = buildSectionKey(m);
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push(m);
+  }
+  return out;
+}
+
+function findClosestSectionIndex(items, book, chapter, verse) {
+  if (!Array.isArray(items) || !items.length) return -1;
+
+  // 1. Prioriza comentário que cobre diretamente a passagem (versículo > porção > capítulo)
+  let bestCoveringIdx = -1;
+  let bestSpan = Infinity;
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i];
+    if (entryCoversPassage(it, book, chapter, verse)) {
+      if (it.spanSize < bestSpan) {
+        bestSpan = it.spanSize;
+        bestCoveringIdx = i;
+      }
+    }
+  }
+  if (bestCoveringIdx >= 0) return bestCoveringIdx;
+
+  // 2. Caso contrário, escolhe o comentário mais próximo em distância canônica
+  const targetScore = (book * 1_000_000) + (chapter * 1_000) + verse;
+  let bestIdx = 0;
+  let bestDist = Infinity;
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i];
+    const itScore = (it.book * 1_000_000) + (it.chapter * 1_000) + it.fromVerse;
+    const dist = Math.abs(itScore - targetScore);
+    if (dist < bestDist) {
+      bestDist = dist;
+      bestIdx = i;
+    }
+  }
+  return bestIdx;
+}
+
 export const myswordCommentaryAdapter = {
   formatId: 'mysword_cmt',
   resourceKind: 'commentary',
@@ -405,22 +464,7 @@ export const myswordCommentaryAdapter = {
     );
 
     const rows = Array.isArray(res && res.rows) ? res.rows : [];
-    const seen = new Set();
-    const list = [];
-
-    for (const row of rows) {
-      const meta = classifyEntry(
-        getRowField(row, 'book'),
-        getRowField(row, 'chapter'),
-        getRowField(row, 'chapterend'),
-        getRowField(row, 'fromverse'),
-        getRowField(row, 'toverse')
-      );
-      const key = `${meta.chapter}:${meta.chapterEnd}:${meta.fromVerse}:${meta.toVerse}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      list.push(meta);
-    }
+    const list = deduplicateOrderedMetas(rows.map(rowToMeta));
 
     return list.sort((a, b) => {
       if (a.fromVerse !== b.fromVerse) return a.fromVerse - b.fromVerse;
@@ -428,7 +472,118 @@ export const myswordCommentaryAdapter = {
     });
   },
 
-  // Abre uma seção específica escolhida na barra de seções do capítulo
+  /**
+   * Lista ordenada de comentários ao redor da passagem atual (para a aba "Comentários" na 1ª caixa),
+   * já indicando o índice do item mais próximo e se há mais itens acima ou abaixo.
+   */
+  async getSectionsWindowAround(modulePath, book, chapter, verse = 1, { before = 55, after = 75 } = {}) {
+    const s = await resolveCommentarySchema(modulePath);
+    const p = normalizePassage(book, chapter, verse);
+    const safeBefore = Math.max(10, Math.min(200, toInt(before, 55)));
+    const safeAfter = Math.max(10, Math.min(200, toInt(after, 75)));
+
+    const bExpr = `CAST(${s.qBook} AS INTEGER)`;
+    const cExpr = `CAST(COALESCE(${s.qChapter}, 0) AS INTEGER)`;
+    const fvExpr = `CAST(COALESCE(${s.qFromVerse}, 0) AS INTEGER)`;
+    const tvExpr = s.qToVerse ? `CAST(COALESCE(${s.qToVerse}, 0) AS INTEGER)` : '0';
+
+    const orderDesc = s.qToVerse
+      ? `${bExpr} DESC, ${cExpr} DESC, ${fvExpr} DESC, ${tvExpr} DESC`
+      : `${bExpr} DESC, ${cExpr} DESC, ${fvExpr} DESC`;
+    const orderAsc = s.qToVerse
+      ? `${bExpr} ASC, ${cExpr} ASC, ${fvExpr} ASC, ${tvExpr} ASC`
+      : `${bExpr} ASC, ${cExpr} ASC, ${fvExpr} ASC`;
+
+    const beforeWhere =
+      `${bExpr} > 0 AND (` +
+        `${bExpr} < ${p.book} OR ` +
+        `(${bExpr} = ${p.book} AND (${cExpr} < ${p.chapter} OR (${cExpr} = ${p.chapter} AND ${fvExpr} < ${p.verse})))` +
+      ')';
+
+    const afterWhere =
+      `${bExpr} > 0 AND (` +
+        `${bExpr} > ${p.book} OR ` +
+        `(${bExpr} = ${p.book} AND (${cExpr} > ${p.chapter} OR (${cExpr} = ${p.chapter} AND ${fvExpr} >= ${p.verse})))` +
+      ')';
+
+    const [beforeRes, afterRes] = await Promise.all([
+      nativeBridge.queryModule(
+        modulePath,
+        `SELECT ${buildSelectCols(s, false)} FROM ${s.qTable} WHERE ${beforeWhere} ORDER BY ${orderDesc} LIMIT ${safeBefore}`
+      ),
+      nativeBridge.queryModule(
+        modulePath,
+        `SELECT ${buildSelectCols(s, false)} FROM ${s.qTable} WHERE ${afterWhere} ORDER BY ${orderAsc} LIMIT ${safeAfter}`
+      )
+    ]);
+
+    const beforeRaw = Array.isArray(beforeRes && beforeRes.rows) ? beforeRes.rows : [];
+    const afterRaw = Array.isArray(afterRes && afterRes.rows) ? afterRes.rows : [];
+
+    const beforeMetas = beforeRaw.map(rowToMeta).reverse();
+    const afterMetas = afterRaw.map(rowToMeta);
+    const items = deduplicateOrderedMetas([...beforeMetas, ...afterMetas]);
+    const anchorIndex = findClosestSectionIndex(items, p.book, p.chapter, p.verse);
+
+    return {
+      items,
+      anchorIndex,
+      hasMoreBefore: beforeRaw.length >= safeBefore,
+      hasMoreAfter: afterRaw.length >= safeAfter
+    };
+  },
+
+  /**
+   * Carrega mais itens ordenados acima ('before') ou abaixo ('after') de um item-cursor
+   * para rolagem infinita bidirecional na lista de comentários.
+   */
+  async getSectionsBeyond(modulePath, cursorItem, direction = 'after', { limit = 65 } = {}) {
+    if (!cursorItem) return { items: [], hasMore: false };
+    const s = await resolveCommentarySchema(modulePath);
+    const safeLimit = Math.max(15, Math.min(200, toInt(limit, 65)));
+    const isAfter = direction !== 'before';
+
+    const b = Math.max(1, toInt(cursorItem.book, 1));
+    const c = Math.max(0, toInt(cursorItem.chapter, 0));
+    const fv = Math.max(0, toInt(cursorItem.fromVerse, 0));
+    const tv = Math.max(0, toInt(cursorItem.toVerse, 0));
+
+    const bExpr = `CAST(${s.qBook} AS INTEGER)`;
+    const cExpr = `CAST(COALESCE(${s.qChapter}, 0) AS INTEGER)`;
+    const fvExpr = `CAST(COALESCE(${s.qFromVerse}, 0) AS INTEGER)`;
+    const tvExpr = s.qToVerse ? `CAST(COALESCE(${s.qToVerse}, 0) AS INTEGER)` : '';
+    const op = isAfter ? '>' : '<';
+    const dirSql = isAfter ? 'ASC' : 'DESC';
+
+    const leafCmp = tvExpr
+      ? `(${fvExpr} ${op} ${fv} OR (${fvExpr} = ${fv} AND ${tvExpr} ${op} ${tv}))`
+      : `${fvExpr} ${op} ${fv}`;
+
+    const whereSql =
+      `${bExpr} > 0 AND (` +
+        `${bExpr} ${op} ${b} OR ` +
+        `(${bExpr} = ${b} AND (${cExpr} ${op} ${c} OR (${cExpr} = ${c} AND ${leafCmp})))` +
+      ')';
+
+    const orderSql = tvExpr
+      ? `${bExpr} ${dirSql}, ${cExpr} ${dirSql}, ${fvExpr} ${dirSql}, ${tvExpr} ${dirSql}`
+      : `${bExpr} ${dirSql}, ${cExpr} ${dirSql}, ${fvExpr} ${dirSql}`;
+
+    const res = await nativeBridge.queryModule(
+      modulePath,
+      `SELECT ${buildSelectCols(s, false)} FROM ${s.qTable} WHERE ${whereSql} ORDER BY ${orderSql} LIMIT ${safeLimit}`
+    );
+
+    const rows = Array.isArray(res && res.rows) ? res.rows : [];
+    const metas = rows.map(rowToMeta);
+    const ordered = isAfter ? metas : metas.reverse();
+    return {
+      items: deduplicateOrderedMetas(ordered),
+      hasMore: rows.length >= safeLimit
+    };
+  },
+
+  // Abre uma seção específica escolhida na barra de seções ou na lista de comentários
   async getSectionByRange(modulePath, book, chapter, fromVerse = 0, toVerse = 0) {
     const s = await resolveCommentarySchema(modulePath);
     const b = Math.max(1, toInt(book, 1));
@@ -468,13 +623,7 @@ export const myswordCommentaryAdapter = {
 
     const rows = Array.isArray(res && res.rows) ? res.rows : [];
     for (const row of rows) {
-      const meta = classifyEntry(
-        getRowField(row, 'book'),
-        getRowField(row, 'chapter'),
-        getRowField(row, 'chapterend'),
-        getRowField(row, 'fromverse'),
-        getRowField(row, 'toverse')
-      );
+      const meta = rowToMeta(row);
       if (entryCoversPassage(meta, p.book, p.chapter, p.verse)) {
         return meta;
       }
@@ -510,13 +659,7 @@ export const myswordCommentaryAdapter = {
     const row = res && Array.isArray(res.rows) ? res.rows[0] : null;
     if (!row) return null;
 
-    return classifyEntry(
-      getRowField(row, 'book'),
-      getRowField(row, 'chapter'),
-      getRowField(row, 'chapterend'),
-      getRowField(row, 'fromverse'),
-      getRowField(row, 'toverse')
-    );
+    return rowToMeta(row);
   }
 };
 
@@ -643,10 +786,6 @@ export function getCachedCommentariesForPassage(commentaries, book, chapter, ver
   return sortPresenceMatches(hydrated, origOrder);
 }
 
-/**
- * Consulta instantânea (~1-5ms) no índice global SQLite nativo (CommentaryIndexDb).
- * Se o índice já estiver pronto, grava no cache em memória e devolve a lista completa.
- */
 export async function queryNativeCommentariesForPassage(commentaries, book, chapter, verse = 1) {
   const list = Array.isArray(commentaries) ? commentaries : [];
   if (!list.length) {
@@ -724,7 +863,6 @@ export async function findCommentariesForPassage(commentaries, book, chapter, ve
     return cached;
   }
 
-  // 1. Caminho principal: índice nativo único (instantâneo quando pronto; acompanha a indexação única na 1ª vez)
   const nativeFirst = await queryNativeCommentariesForPassage(list, p.book, p.chapter, p.verse);
   if (signal && signal.aborted) return [];
 
@@ -770,7 +908,6 @@ export async function findCommentariesForPassage(commentaries, book, chapter, ve
     }
   }
 
-  // 2. Fallback para navegador Web ou builds sem o índice nativo compilado
   const origOrder = new Map(list.map((m, idx) => [m.path, idx]));
   const prioritized = list.slice().sort((a, b) => {
     const aAct = a.path === options.activePath ? 1 : 0;
@@ -841,3 +978,5 @@ export async function findCommentariesForPassage(commentaries, book, chapter, ve
 
   return finalSorted;
 }
+
+// FIM mysword-commentary.js
