@@ -1,0 +1,819 @@
+/**
+ * Gerenciador Global de Abas em Segundo Plano + Pilha da Tecla Voltar do Android (v1.0).
+ * - Posiciona o botão de Abas na barra superior entre a 2ª caixa e o botão da IA (#btn-ai-quick-top),
+ *   ajustando proporcionalmente a largura das caixas para nunca estragar o layout.
+ * - Exibe contador numérico dentro do ícone somente quando houver >= 2 abas abertas (com 1 fica sem número).
+ * - Mantém abas únicas (sem duplicar recursos) para aplicações principais, popups e telas internas
+ *   (Organizador IA, Texto Original, Notas, Estudo, Configurações, etc.).
+ * - Ao tocar no ícone, exibe miniaturas visuais das janelas com nome no topo e botão × para fechar.
+ * - Integra-se à tecla Voltar nativa do Android (Capacitor App) para retornar à aplicação ou popup anterior.
+ */
+
+import { renderUiIcon } from './ui-icons.js';
+
+const MAX_NAV_HISTORY = 40;
+const tabsMap = new Map(); // id -> TabEntry
+const navHistory = [];     // pilha de IDs visitados (último = atual)
+const listeners = new Set();
+
+let initialized = false;
+let activeTabId = '';
+let tabsBtnEl = null;
+let tabsCountEl = null;
+let overviewEl = null;
+let backListenerHandle = null;
+let onFallbackExit = null;
+
+function escapeHtml(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function notifyListeners() {
+  const snap = {
+    activeTabId,
+    tabs: getOpenTabs()
+  };
+  for (const fn of listeners) {
+    try { fn(snap); } catch (err) { /* noop */ }
+  }
+}
+
+export function subscribeAppTabs(fn) {
+  if (typeof fn !== 'function') return () => {};
+  listeners.add(fn);
+  try { fn({ activeTabId, tabs: getOpenTabs() }); } catch (err) { /* noop */ }
+  return () => listeners.delete(fn);
+}
+
+export function ensureAppTabsStyles() {
+  if (typeof document === 'undefined') return;
+  if (document.getElementById('app-tabs-manager-styles')) return;
+
+  const st = document.createElement('style');
+  st.id = 'app-tabs-manager-styles';
+  st.textContent = `
+    /* Ajuste responsivo da barra superior para acomodar o botão de Abas sem quebrar o layout */
+    #topbar {
+      gap: 4px !important;
+    }
+    #topbar .topbar-center,
+    #topbar #strip-bible,
+    #topbar #strip-commentary,
+    #topbar #strip-dict,
+    #topbar #strip-workspace {
+      flex: 1 1 auto !important;
+      min-width: 0 !important;
+      overflow: hidden;
+    }
+    #topbar #strip-bible > button,
+    #topbar #strip-commentary > button,
+    #topbar #strip-dict > button,
+    #topbar #strip-workspace > button {
+      min-width: 0 !important;
+      max-width: 100%;
+    }
+    #topbar .ms-pill-label,
+    #topbar #btn-ws-top-primary span,
+    #topbar #btn-ws-top-secondary span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .app-tabs-btn {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 36px;
+      height: 36px;
+      min-width: 36px;
+      padding: 0;
+      margin: 0 2px;
+      border: 0;
+      border-radius: 10px;
+      background: transparent;
+      color: var(--text-main);
+      cursor: pointer;
+      flex-shrink: 0;
+      -webkit-tap-highlight-color: transparent;
+      transition: background 0.14s ease, color 0.14s ease;
+    }
+    .app-tabs-btn:active,
+    .app-tabs-btn.is-open {
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+    .app-tabs-icon-box {
+      position: relative;
+      width: 20px;
+      height: 20px;
+      border: 1.8px solid currentColor;
+      border-radius: 5px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-family: var(--font-ui, system-ui, sans-serif);
+      font-size: 11px;
+      font-weight: 700;
+      line-height: 1;
+      box-sizing: border-box;
+    }
+    .app-tabs-icon-box::after {
+      content: '';
+      position: absolute;
+      top: -4px;
+      right: -4px;
+      width: 16px;
+      height: 16px;
+      border-top: 1.5px solid currentColor;
+      border-right: 1.5px solid currentColor;
+      border-top-right-radius: 5px;
+      opacity: 0.45;
+      pointer-events: none;
+    }
+    .app-tabs-count.is-hidden {
+      display: none;
+    }
+
+    /* Sobreposição de miniaturas das abas abertas */
+    .app-tabs-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 1640;
+      background: rgba(12, 15, 22, 0.62);
+      backdrop-filter: blur(5px);
+      -webkit-backdrop-filter: blur(5px);
+      display: flex;
+      flex-direction: column;
+      padding: env(safe-area-inset-top, 10px) 12px env(safe-area-inset-bottom, 14px);
+      box-sizing: border-box;
+      font-family: var(--font-ui, system-ui, sans-serif);
+    }
+    .app-tabs-sheet {
+      margin: 44px auto 0;
+      width: min(860px, 100%);
+      max-height: calc(100dvh - 64px);
+      display: flex;
+      flex-direction: column;
+      border-radius: 16px;
+      border: 1px solid var(--border);
+      background: var(--bg-app, var(--bg-surface));
+      color: var(--text-main);
+      box-shadow: 0 22px 48px rgba(0, 0, 0, 0.34);
+      overflow: hidden;
+    }
+    .app-tabs-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--border);
+      background: var(--bg-surface);
+      flex-shrink: 0;
+    }
+    .app-tabs-head-title {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .app-tabs-head-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .app-tabs-head-btn {
+      min-height: 32px;
+      padding: 0 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--bg-app);
+      color: var(--text-main);
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .app-tabs-grid {
+      padding: 14px;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      -webkit-overflow-scrolling: touch;
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+      gap: 12px;
+    }
+    .app-tab-card {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      border-radius: 12px;
+      border: 1.5px solid var(--border);
+      background: var(--bg-surface);
+      overflow: hidden;
+      cursor: pointer;
+      transition: transform 0.12s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+    }
+    .app-tab-card:active {
+      transform: scale(0.985);
+    }
+    .app-tab-card.is-active {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 2px var(--accent-soft);
+    }
+    .app-tab-card-head {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 8px;
+      border-bottom: 1px solid var(--border);
+      background: var(--bg-elevated, var(--bg-surface));
+      min-height: 34px;
+      box-sizing: border-box;
+    }
+    .app-tab-card-ic {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--accent);
+      flex-shrink: 0;
+    }
+    .app-tab-card-title {
+      flex: 1 1 auto;
+      min-width: 0;
+      font-size: 12.6px;
+      font-weight: 700;
+      color: var(--text-main);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .app-tab-card-close {
+      width: 24px;
+      height: 24px;
+      border: 0;
+      border-radius: 6px;
+      background: transparent;
+      color: var(--text-muted);
+      font-size: 16px;
+      line-height: 1;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .app-tab-card-close:active {
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+    .app-tab-thumb-stage {
+      position: relative;
+      height: 158px;
+      overflow: hidden;
+      background: var(--bg-app);
+      pointer-events: none;
+      user-select: none;
+    }
+    .app-tab-thumb-scale {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 400%;
+      height: 400%;
+      transform: scale(0.25);
+      transform-origin: top left;
+      overflow: hidden;
+      padding: 16px;
+      box-sizing: border-box;
+      background: var(--bg-app);
+      color: var(--text-main);
+      pointer-events: none;
+    }
+    .app-tab-thumb-fallback {
+      height: 100%;
+      padding: 12px 10px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 6px;
+      box-sizing: border-box;
+    }
+    .app-tab-thumb-kind {
+      display: inline-block;
+      align-self: flex-start;
+      padding: 2px 7px;
+      border-radius: 6px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-size: 10.5px;
+      font-weight: 700;
+    }
+    .app-tab-thumb-sub {
+      font-size: 12px;
+      line-height: 1.38;
+      color: var(--text-muted);
+      display: -webkit-box;
+      -webkit-line-clamp: 5;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+  `;
+  document.head.appendChild(st);
+}
+
+function captureElementPreviewHtml(el) {
+  if (!el || typeof el.cloneNode !== 'function') return '';
+  try {
+    const clone = el.cloneNode(true);
+    // Remove elementos pesados ou interativos desnecessários na miniatura
+    clone.querySelectorAll('script, style, canvas, iframe, video, audio').forEach((n) => n.remove());
+    clone.querySelectorAll('[id]').forEach((n) => n.removeAttribute('id'));
+    const html = clone.innerHTML || '';
+    if (html.length > 65000) {
+      return html.slice(0, 65000);
+    }
+    return html;
+  } catch (err) {
+    return '';
+  }
+}
+
+function captureCurrentActiveTabSnapshot() {
+  if (!activeTabId) return;
+  const cur = tabsMap.get(activeTabId);
+  if (!cur) return;
+  try {
+    const el = typeof cur.getPreviewEl === 'function' ? cur.getPreviewEl() : null;
+    if (el && el.isConnected && !el.classList.contains('hidden')) {
+      const snapHtml = captureElementPreviewHtml(el);
+      if (snapHtml) cur.cachedPreviewHtml = snapHtml;
+    }
+    if (typeof cur.getSubtitle === 'function') {
+      const sub = String(cur.getSubtitle() || '').trim();
+      if (sub) cur.subtitle = sub;
+    }
+  } catch (err) {
+    // ignora falha de snapshot
+  }
+}
+
+function updateTopbarBadge() {
+  if (!tabsBtnEl || !tabsCountEl) return;
+  const count = tabsMap.size;
+  if (count >= 2) {
+    tabsCountEl.textContent = count > 99 ? '99' : String(count);
+    tabsCountEl.classList.remove('is-hidden');
+  } else {
+    tabsCountEl.textContent = '';
+    tabsCountEl.classList.add('is-hidden');
+  }
+  tabsBtnEl.title = count >= 2 ? `Abas abertas (${count})` : 'Abas';
+  tabsBtnEl.setAttribute('aria-label', count >= 2 ? `Abas abertas: ${count}` : 'Abas');
+}
+
+function mountTopbarTabsButton() {
+  if (typeof document === 'undefined') return;
+  if (tabsBtnEl && tabsBtnEl.isConnected) return;
+
+  const existing = document.getElementById('btn-app-tabs');
+  if (existing) {
+    tabsBtnEl = existing;
+    tabsCountEl = existing.querySelector('#app-tabs-count');
+    updateTopbarBadge();
+    return;
+  }
+
+  const aiBtn = document.getElementById('btn-ai-quick-top');
+  const topbar = document.getElementById('topbar');
+  if (!aiBtn && !topbar) return;
+
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.id = 'btn-app-tabs';
+  btn.className = 'app-tabs-btn';
+  btn.setAttribute('aria-label', 'Abas');
+  btn.setAttribute('title', 'Abas');
+  btn.setAttribute('data-bref-skip', '1');
+  btn.setAttribute('data-ai-no-translate', '1');
+  btn.innerHTML = `
+    <span class="app-tabs-icon-box" aria-hidden="true">
+      <span id="app-tabs-count" class="app-tabs-count is-hidden"></span>
+    </span>
+  `;
+
+  btn.addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    if (overviewEl) closeTabsOverview();
+    else openTabsOverview();
+  });
+
+  if (aiBtn && aiBtn.parentNode) {
+    aiBtn.parentNode.insertBefore(btn, aiBtn);
+  } else if (topbar) {
+    topbar.appendChild(btn);
+  }
+
+  tabsBtnEl = btn;
+  tabsCountEl = btn.querySelector('#app-tabs-count');
+  updateTopbarBadge();
+}
+
+function pushNavHistoryId(id) {
+  if (!id) return;
+  const last = navHistory[navHistory.length - 1];
+  if (last === id) return;
+  // Mantém a ordem cronológica sem repetições consecutivas
+  navHistory.push(id);
+  while (navHistory.length > MAX_NAV_HISTORY) {
+    navHistory.shift();
+  }
+}
+
+function removeFromNavHistory(id) {
+  for (let i = navHistory.length - 1; i >= 0; i--) {
+    if (navHistory[i] === id) {
+      navHistory.splice(i, 1);
+    }
+  }
+  // Remove duplicatas consecutivas surgidas após exclusão
+  for (let i = navHistory.length - 1; i > 0; i--) {
+    if (navHistory[i] === navHistory[i - 1]) {
+      navHistory.splice(i, 1);
+    }
+  }
+}
+
+export function getOpenTabs() {
+  return Array.from(tabsMap.values()).map((t) => ({
+    id: t.id,
+    kind: t.kind,
+    title: t.title,
+    subtitle: t.subtitle,
+    icon: t.icon,
+    closable: t.closable !== false,
+    isActive: t.id === activeTabId,
+    updatedAt: t.updatedAt
+  }));
+}
+
+export function getActiveTabId() {
+  return activeTabId;
+}
+
+/**
+ * Registra uma aba (sem duplicar caso o `id` já exista) e opcionalmente marca como ativa.
+ */
+export function registerOrActivateTab({
+  id,
+  kind = 'workspace', // 'workspace' | 'popup' | 'panel' | 'tool'
+  title = '',
+  subtitle = '',
+  icon = 'bible',
+  closable = true,
+  activate = true,
+  onActivate = null,
+  onClose = null,
+  getPreviewEl = null,
+  getSubtitle = null
+} = {}) {
+  const cleanId = String(id || '').trim();
+  if (!cleanId) return null;
+
+  if (activate && activeTabId && activeTabId !== cleanId) {
+    captureCurrentActiveTabSnapshot();
+  }
+
+  const existing = tabsMap.get(cleanId);
+  if (existing) {
+    if (title) existing.title = String(title);
+    if (subtitle !== undefined && subtitle !== '') existing.subtitle = String(subtitle);
+    if (icon) existing.icon = icon;
+    if (typeof onActivate === 'function') existing.onActivate = onActivate;
+    if (typeof onClose === 'function') existing.onClose = onClose;
+    if (typeof getPreviewEl === 'function') existing.getPreviewEl = getPreviewEl;
+    if (typeof getSubtitle === 'function') existing.getSubtitle = getSubtitle;
+    existing.closable = closable !== false;
+    existing.updatedAt = Date.now();
+  } else {
+    tabsMap.set(cleanId, {
+      id: cleanId,
+      kind,
+      title: String(title || cleanId),
+      subtitle: String(subtitle || ''),
+      icon: icon || 'bible',
+      closable: closable !== false,
+      onActivate: typeof onActivate === 'function' ? onActivate : () => {},
+      onClose: typeof onClose === 'function' ? onClose : null,
+      getPreviewEl: typeof getPreviewEl === 'function' ? getPreviewEl : null,
+      getSubtitle: typeof getSubtitle === 'function' ? getSubtitle : null,
+      cachedPreviewHtml: '',
+      createdAt: Date.now(),
+      updatedAt: Date.now()
+    });
+  }
+
+  if (activate) {
+    activeTabId = cleanId;
+    pushNavHistoryId(cleanId);
+  }
+
+  mountTopbarTabsButton();
+  updateTopbarBadge();
+  notifyListeners();
+  return tabsMap.get(cleanId);
+}
+
+export function updateTabMeta(id, patch = {}) {
+  const entry = tabsMap.get(String(id || '').trim());
+  if (!entry || !patch || typeof patch !== 'object') return;
+  if (typeof patch.title === 'string' && patch.title) entry.title = patch.title;
+  if (typeof patch.subtitle === 'string') entry.subtitle = patch.subtitle;
+  if (typeof patch.icon === 'string' && patch.icon) entry.icon = patch.icon;
+  if (typeof patch.cachedPreviewHtml === 'string') entry.cachedPreviewHtml = patch.cachedPreviewHtml;
+  entry.updatedAt = Date.now();
+  notifyListeners();
+}
+
+export function activateTabById(id) {
+  const cleanId = String(id || '').trim();
+  const target = tabsMap.get(cleanId);
+  if (!target) return false;
+
+  if (activeTabId && activeTabId !== cleanId) {
+    captureCurrentActiveTabSnapshot();
+  }
+  activeTabId = cleanId;
+  target.updatedAt = Date.now();
+  pushNavHistoryId(cleanId);
+  closeTabsOverview();
+
+  try {
+    if (typeof target.onActivate === 'function') {
+      target.onActivate();
+    }
+  } catch (err) {
+    // ignora erro ao reativar aba
+  }
+
+  updateTopbarBadge();
+  notifyListeners();
+  return true;
+}
+
+export function removeTab(id, { invokeOnClose = false, activatePrevious = true } = {}) {
+  const cleanId = String(id || '').trim();
+  const target = tabsMap.get(cleanId);
+  if (!target) return false;
+
+  const wasActive = activeTabId === cleanId;
+  tabsMap.delete(cleanId);
+  removeFromNavHistory(cleanId);
+
+  if (invokeOnClose && typeof target.onClose === 'function') {
+    try { target.onClose(); } catch (err) { /* noop */ }
+  }
+
+  if (wasActive) {
+    activeTabId = '';
+    if (activatePrevious && tabsMap.size > 0) {
+      let nextId = '';
+      for (let i = navHistory.length - 1; i >= 0; i--) {
+        if (tabsMap.has(navHistory[i])) {
+          nextId = navHistory[i];
+          break;
+        }
+      }
+      if (!nextId) {
+        const remaining = Array.from(tabsMap.values()).sort((a, b) => b.updatedAt - a.updatedAt);
+        nextId = remaining[0] ? remaining[0].id : '';
+      }
+      if (nextId) {
+        activateTabById(nextId);
+        return true;
+      }
+    }
+  }
+
+  updateTopbarBadge();
+  notifyListeners();
+  if (overviewEl) renderTabsOverviewContent();
+  return true;
+}
+
+export function closeTabsOverview() {
+  if (overviewEl) {
+    overviewEl.remove();
+    overviewEl = null;
+  }
+  tabsBtnEl?.classList.remove('is-open');
+}
+
+function getKindBadgeLabel(kind) {
+  if (kind === 'popup') return 'Janela Popup';
+  if (kind === 'panel') return 'Painel / Config.';
+  if (kind === 'tool') return 'Ferramenta';
+  return 'Aplicação';
+}
+
+function renderTabsOverviewContent() {
+  if (!overviewEl) return;
+  captureCurrentActiveTabSnapshot();
+
+  const list = Array.from(tabsMap.values()).sort((a, b) => {
+    if (a.id === activeTabId) return -1;
+    if (b.id === activeTabId) return 1;
+    return b.updatedAt - a.updatedAt;
+  });
+
+  overviewEl.innerHTML = `
+    <div class="app-tabs-sheet" role="dialog" aria-modal="true" aria-label="Abas abertas">
+      <div class="app-tabs-head">
+        <h3 class="app-tabs-head-title">
+          <span>Abas abertas (${list.length})</span>
+        </h3>
+        <div class="app-tabs-head-actions">
+          ${list.length > 1 ? '<button type="button" class="app-tabs-head-btn" id="app-tabs-close-others">Fechar outras</button>' : ''}
+          <button type="button" class="app-tabs-head-btn" id="app-tabs-dismiss">Fechar</button>
+        </div>
+      </div>
+
+      <div class="app-tabs-grid" id="app-tabs-grid">
+        ${list.map((tab) => {
+          const isAct = tab.id === activeTabId;
+          const liveEl = typeof tab.getPreviewEl === 'function' ? tab.getPreviewEl() : null;
+          const liveHtml = (isAct && liveEl && liveEl.isConnected && !liveEl.classList.contains('hidden'))
+            ? captureElementPreviewHtml(liveEl)
+            : '';
+          const previewHtml = liveHtml || tab.cachedPreviewHtml || '';
+          const subText = (typeof tab.getSubtitle === 'function' ? tab.getSubtitle() : tab.subtitle) || '';
+
+          return `
+            <div class="app-tab-card${isAct ? ' is-active' : ''}" data-open-tab-id="${escapeHtml(tab.id)}">
+              <div class="app-tab-card-head">
+                <span class="app-tab-card-ic">${renderUiIcon(tab.icon || 'bible', { size: 14 })}</span>
+                <span class="app-tab-card-title">${escapeHtml(tab.title)}</span>
+                ${(tab.closable && list.length > 1) ? `
+                  <button type="button" class="app-tab-card-close" data-close-tab-id="${escapeHtml(tab.id)}" aria-label="Fechar ${escapeHtml(tab.title)}" title="Fechar aba">&times;</button>
+                ` : ''}
+              </div>
+              <div class="app-tab-thumb-stage">
+                ${previewHtml ? `
+                  <div class="app-tab-thumb-scale">${previewHtml}</div>
+                ` : `
+                  <div class="app-tab-thumb-fallback">
+                    <span class="app-tab-thumb-kind">${escapeHtml(getKindBadgeLabel(tab.kind))}</span>
+                    <div class="app-tab-thumb-sub">${escapeHtml(subText || tab.title)}</div>
+                  </div>
+                `}
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    </div>
+  `;
+
+  overviewEl.querySelector('#app-tabs-dismiss')?.addEventListener('click', closeTabsOverview);
+
+  overviewEl.querySelector('#app-tabs-close-others')?.addEventListener('click', () => {
+    const idsToClose = Array.from(tabsMap.keys()).filter((id) => id !== activeTabId);
+    for (const id of idsToClose) {
+      removeTab(id, { invokeOnClose: true, activatePrevious: false });
+    }
+    if (tabsMap.size <= 1) closeTabsOverview();
+    else renderTabsOverviewContent();
+  });
+
+  overviewEl.querySelector('#app-tabs-grid')?.addEventListener('click', (ev) => {
+    const closeBtn = ev.target.closest('[data-close-tab-id]');
+    if (closeBtn) {
+      ev.stopPropagation();
+      const targetId = closeBtn.getAttribute('data-close-tab-id') || '';
+      removeTab(targetId, { invokeOnClose: true, activatePrevious: true });
+      if (tabsMap.size <= 0) closeTabsOverview();
+      else if (overviewEl) renderTabsOverviewContent();
+      return;
+    }
+
+    const card = ev.target.closest('[data-open-tab-id]');
+    if (card) {
+      const targetId = card.getAttribute('data-open-tab-id') || '';
+      activateTabById(targetId);
+    }
+  });
+}
+
+export function openTabsOverview() {
+  ensureAppTabsStyles();
+  closeTabsOverview();
+  if (!tabsMap.size) return;
+
+  overviewEl = document.createElement('div');
+  overviewEl.className = 'app-tabs-overlay';
+  overviewEl.setAttribute('data-bref-skip', '1');
+  overviewEl.setAttribute('data-ai-no-translate', '1');
+  overviewEl.addEventListener('click', (ev) => {
+    if (ev.target === overviewEl) closeTabsOverview();
+  });
+
+  document.body.appendChild(overviewEl);
+  tabsBtnEl?.classList.add('is-open');
+  renderTabsOverviewContent();
+}
+
+/**
+ * Executa a ação da tecla Voltar do Android:
+ * 1. Fecha o painel de miniaturas de abas, se aberto.
+ * 2. Se o item atual no topo for um popup ou painel interno, minimiza/fecha ou retorna ao anterior na pilha.
+ * 3. Volta para a aplicação ou popup exatamente anterior na pilha `navHistory`.
+ */
+export function handleAndroidBackNavigation() {
+  if (overviewEl) {
+    closeTabsOverview();
+    return true;
+  }
+
+  // Encontra o item anterior válido na pilha de navegação
+  while (navHistory.length > 0 && navHistory[navHistory.length - 1] === activeTabId) {
+    navHistory.pop();
+  }
+
+  let prevId = '';
+  while (navHistory.length > 0) {
+    const cand = navHistory.pop();
+    if (cand && cand !== activeTabId && tabsMap.has(cand)) {
+      prevId = cand;
+      break;
+    }
+  }
+
+  const currentTab = tabsMap.get(activeTabId);
+
+  if (prevId) {
+    // Se estávamos num popup ou painel interno temporário, oculta/fecha antes de restaurar o anterior
+    if (currentTab && (currentTab.kind === 'popup' || currentTab.kind === 'panel')) {
+      captureCurrentActiveTabSnapshot();
+      if (typeof currentTab.onClose === 'function') {
+        try { currentTab.onClose({ keepTab: true }); } catch (err) { /* noop */ }
+      }
+    }
+    activeTabId = prevId;
+    const prevTab = tabsMap.get(prevId);
+    if (prevTab) {
+      prevTab.updatedAt = Date.now();
+      try {
+        if (typeof prevTab.onActivate === 'function') prevTab.onActivate();
+      } catch (err) { /* noop */ }
+    }
+    updateTopbarBadge();
+    notifyListeners();
+    return true;
+  }
+
+  if (typeof onFallbackExit === 'function') {
+    onFallbackExit();
+  }
+  return false;
+}
+
+export function initAppTabsManager({ onExitApp = null } = {}) {
+  ensureAppTabsStyles();
+  mountTopbarTabsButton();
+  onFallbackExit = typeof onExitApp === 'function' ? onExitApp : null;
+
+  if (initialized) return;
+  initialized = true;
+
+  // Escuta a tecla Voltar nativa do Android via Capacitor App Plugin
+  try {
+    const capApp = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App;
+    if (capApp && typeof capApp.addListener === 'function') {
+      backListenerHandle = capApp.addListener('backButton', () => {
+        const handled = handleAndroidBackNavigation();
+        if (!handled && typeof capApp.minimizeApp === 'function') {
+          capApp.minimizeApp();
+        }
+      });
+    }
+  } catch (err) {
+    // Fallback web / sem plugin App
+  }
+
+  window.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Escape' && overviewEl) {
+      ev.stopPropagation();
+      closeTabsOverview();
+    }
+  });
+}
+
+// FIM app-tabs-manager.js
