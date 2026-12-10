@@ -19,9 +19,9 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * Motor nativo de Text-to-Speech (TTS) 100% offline e gratuito via Android TextToSpeech.
- * Lista todas as vozes em Português (pt-BR / pt) instaladas no aparelho (incluindo vozes
- * neurais offline dos Serviços de Fala do Google), com controle de voz, velocidade e tom.
+ * Motor Híbrido de Text-to-Speech (TTS) 100% offline e gratuito em Português do Brasil:
+ * 1) Kokoro-82M via sherpa-onnx (se os arquivos estiverem em EstudoBiblico/Vozes/kokoro/);
+ * 2) Android TextToSpeech nativo (Serviços de Fala do Google / motor do aparelho).
  */
 public class NativeTtsEngine {
 
@@ -31,6 +31,7 @@ public class NativeTtsEngine {
     }
 
     private final Context appContext;
+    private final KokoroTtsEngine kokoroEngine;
     private TextToSpeech tts;
     private volatile boolean ready = false;
     private volatile boolean initializing = false;
@@ -39,6 +40,7 @@ public class NativeTtsEngine {
     public NativeTtsEngine(Context context, EventCallback callback) {
         this.appContext = context.getApplicationContext();
         this.eventCallback = callback;
+        this.kokoroEngine = new KokoroTtsEngine(this.appContext, callback);
         initIfNeeded();
     }
 
@@ -69,13 +71,13 @@ public class NativeTtsEngine {
                         @Override
                         public void onError(String utteranceId) {
                             EventCallback cb = eventCallback;
-                            if (cb != null) cb.onUtteranceError(utteranceId, "Erro na síntese de voz.");
+                            if (cb != null) cb.onUtteranceError(utteranceId, "Erro na síntese de voz do Android.");
                         }
 
                         @Override
                         public void onError(String utteranceId, int errorCode) {
                             EventCallback cb = eventCallback;
-                            if (cb != null) cb.onUtteranceError(utteranceId, "Erro TTS código " + errorCode);
+                            if (cb != null) cb.onUtteranceError(utteranceId, "Erro TTS Android código " + errorCode);
                         }
                     });
                     ready = true;
@@ -98,84 +100,109 @@ public class NativeTtsEngine {
         initIfNeeded();
         JSObject out = new JSObject();
         JSArray voicesArr = new JSArray();
-        out.put("ready", isReady());
 
-        if (!isReady() || Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) {
-            out.put("voices", voicesArr);
-            return out;
+        boolean kokoroReady = kokoroEngine.isModelInstalled();
+        out.put("kokoroInstalled", kokoroReady);
+        out.put("kokoroDir", kokoroEngine.getExpectedBaseDirPath());
+        out.put("androidReady", isReady());
+        out.put("ready", kokoroReady || isReady());
+
+        // 1. Lista primeiro as 3 vozes neurais Kokoro-82M PT-BR (se instaladas no tablet)
+        if (kokoroReady) {
+            kokoroEngine.appendVoicesTo(voicesArr);
         }
 
-        Set<Voice> allVoices = tts.getVoices();
-        if (allVoices == null || allVoices.isEmpty()) {
-            out.put("voices", voicesArr);
-            return out;
-        }
+        // 2. Lista em seguida as vozes PT-BR / PT do sistema Android
+        if (isReady() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            Set<Voice> allVoices = null;
+            try {
+                allVoices = tts.getVoices();
+            } catch (Exception ignored) {}
 
-        List<Voice> ptVoices = new ArrayList<>();
-        for (Voice v : allVoices) {
-            if (v == null || v.getLocale() == null) continue;
-            String lang = v.getLocale().getLanguage();
-            if ("pt".equalsIgnoreCase(lang)) {
-                ptVoices.add(v);
+            if (allVoices != null && !allVoices.isEmpty()) {
+                List<Voice> ptVoices = new ArrayList<>();
+                for (Voice v : allVoices) {
+                    if (v == null || v.getLocale() == null) continue;
+                    String lang = v.getLocale().getLanguage();
+                    if ("pt".equalsIgnoreCase(lang)) {
+                        ptVoices.add(v);
+                    }
+                }
+
+                Collections.sort(ptVoices, new Comparator<Voice>() {
+                    @Override
+                    public int compare(Voice a, Voice b) {
+                        int offCmp = Boolean.compare(a.isNetworkConnectionRequired(), b.isNetworkConnectionRequired());
+                        if (offCmp != 0) return offCmp;
+                        boolean aBr = "BR".equalsIgnoreCase(a.getLocale().getCountry());
+                        boolean bBr = "BR".equalsIgnoreCase(b.getLocale().getCountry());
+                        int brCmp = Boolean.compare(bBr, aBr);
+                        if (brCmp != 0) return brCmp;
+                        int qCmp = Integer.compare(b.getQuality(), a.getQuality());
+                        if (qCmp != 0) return qCmp;
+                        return a.getName().compareToIgnoreCase(b.getName());
+                    }
+                });
+
+                int idx = 1;
+                for (Voice v : ptVoices) {
+                    JSObject obj = new JSObject();
+                    String country = v.getLocale().getCountry();
+                    boolean isOffline = !v.isNetworkConnectionRequired();
+                    String qualityLabel = v.getQuality() >= Voice.QUALITY_HIGH
+                        ? "Alta"
+                        : (v.getQuality() >= Voice.QUALITY_NORMAL ? "Normal" : "Básica");
+
+                    String friendly = "Android Voz " + idx + " (" + ("BR".equalsIgnoreCase(country) ? "PT-BR" : "PT") +
+                        " • " + qualityLabel + (isOffline ? " • Offline" : " • Online") + ")";
+
+                    obj.put("name", v.getName());
+                    obj.put("label", friendly);
+                    obj.put("locale", v.getLocale().toLanguageTag());
+                    obj.put("offline", isOffline);
+                    obj.put("quality", v.getQuality());
+                    obj.put("engine", "android");
+                    voicesArr.put(obj);
+                    idx++;
+                }
             }
-        }
-
-        // Prioriza: 1) offline (não exige rede), 2) pt-BR, 3) maior qualidade
-        Collections.sort(ptVoices, new Comparator<Voice>() {
-            @Override
-            public int compare(Voice a, Voice b) {
-                int offCmp = Boolean.compare(a.isNetworkConnectionRequired(), b.isNetworkConnectionRequired());
-                if (offCmp != 0) return offCmp;
-                boolean aBr = "BR".equalsIgnoreCase(a.getLocale().getCountry());
-                boolean bBr = "BR".equalsIgnoreCase(b.getLocale().getCountry());
-                int brCmp = Boolean.compare(bBr, aBr);
-                if (brCmp != 0) return brCmp;
-                int qCmp = Integer.compare(b.getQuality(), a.getQuality());
-                if (qCmp != 0) return qCmp;
-                return a.getName().compareToIgnoreCase(b.getName());
-            }
-        });
-
-        int idx = 1;
-        for (Voice v : ptVoices) {
-            JSObject obj = new JSObject();
-            String country = v.getLocale().getCountry();
-            boolean isOffline = !v.isNetworkConnectionRequired();
-            String qualityLabel = v.getQuality() >= Voice.QUALITY_HIGH
-                ? "Alta"
-                : (v.getQuality() >= Voice.QUALITY_NORMAL ? "Normal" : "Básica");
-
-            String friendly = "Voz " + idx + " (" + ("BR".equalsIgnoreCase(country) ? "PT-BR" : "PT") +
-                " • " + qualityLabel + (isOffline ? " • Offline" : " • Online") + ")";
-
-            obj.put("name", v.getName());
-            obj.put("label", friendly);
-            obj.put("locale", v.getLocale().toLanguageTag());
-            obj.put("offline", isOffline);
-            obj.put("quality", v.getQuality());
-            voicesArr.put(obj);
-            idx++;
         }
 
         out.put("voices", voicesArr);
-        out.put("count", ptVoices.size());
+        out.put("count", voicesArr.length());
         return out;
     }
 
     public JSObject speak(String text, String voiceName, float rate, float pitch, String utteranceId) {
         initIfNeeded();
-        JSObject out = new JSObject();
-
-        if (!isReady()) {
-            out.put("ok", false);
-            out.put("error", "Motor de voz do Android ainda inicializando. Tente novamente em 1 segundo.");
-            return out;
-        }
-
         String clean = text != null ? text.trim() : "";
         if (clean.isEmpty()) {
+            JSObject err = new JSObject();
+            err.put("ok", false);
+            err.put("error", "Texto vazio para leitura.");
+            return err;
+        }
+
+        String trimmedVoice = voiceName != null ? voiceName.trim() : "";
+        boolean explicitKokoro = trimmedVoice.startsWith(KokoroTtsEngine.VOICE_PREFIX);
+        boolean autoKokoro = trimmedVoice.isEmpty() && kokoroEngine.isModelInstalled();
+
+        if (explicitKokoro || autoKokoro) {
+            stopAndroidOnly();
+            return kokoroEngine.speak(clean, trimmedVoice, rate, utteranceId);
+        }
+
+        // Caso contrário, usa o TTS nativo do Android
+        kokoroEngine.stop();
+
+        JSObject out = new JSObject();
+        if (!isReady()) {
             out.put("ok", false);
-            out.put("error", "Texto vazio para leitura.");
+            out.put(
+                "error",
+                "Motor de voz do Android indisponível ou inicializando. Verifique os Serviços de Fala PT-BR no Android ou coloque o Kokoro-82M em "
+                    + kokoroEngine.getExpectedBaseDirPath()
+            );
             return out;
         }
 
@@ -184,16 +211,18 @@ public class NativeTtsEngine {
         tts.setSpeechRate(safeRate);
         tts.setPitch(safePitch);
 
-        if (voiceName != null && !voiceName.trim().isEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-            Set<Voice> voices = tts.getVoices();
-            if (voices != null) {
-                for (Voice v : voices) {
-                    if (v != null && voiceName.trim().equals(v.getName())) {
-                        tts.setVoice(v);
-                        break;
+        if (!trimmedVoice.isEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            try {
+                Set<Voice> voices = tts.getVoices();
+                if (voices != null) {
+                    for (Voice v : voices) {
+                        if (v != null && trimmedVoice.equals(v.getName())) {
+                            tts.setVoice(v);
+                            break;
+                        }
                     }
                 }
-            }
+            } catch (Exception ignored) {}
         }
 
         String uid = (utteranceId != null && !utteranceId.trim().isEmpty())
@@ -206,10 +235,14 @@ public class NativeTtsEngine {
         int res = tts.speak(clean, TextToSpeech.QUEUE_FLUSH, params, uid);
         out.put("ok", res == TextToSpeech.SUCCESS);
         out.put("utteranceId", uid);
+        out.put("engine", "android");
+        if (res != TextToSpeech.SUCCESS) {
+            out.put("error", "O motor de voz do Android recusou a reprodução.");
+        }
         return out;
     }
 
-    public void stop() {
+    private void stopAndroidOnly() {
         if (tts != null) {
             try {
                 tts.stop();
@@ -217,7 +250,13 @@ public class NativeTtsEngine {
         }
     }
 
+    public void stop() {
+        kokoroEngine.stop();
+        stopAndroidOnly();
+    }
+
     public void shutdown() {
+        kokoroEngine.shutdown();
         ready = false;
         initializing = false;
         if (tts != null) {
