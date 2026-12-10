@@ -1,9 +1,12 @@
 /**
- * Barra Flutuante de Leitura em Voz Alta (TTS Offline PT-BR) — v1.0.
- * - Lê qualquer texto aberto na Bíblia, Comentário, Dicionário, Biblioteca ou IA.
- * - Permite escolher entre todas as vozes em Português (PT-BR) offline do aparelho,
- *   ajustar velocidade (0.75x a 2.0x), pausar/retomar e avançar/voltar parágrafos.
- * - Injeta automaticamente um botão dedicado "Ouvir" na barra superior e no leitor da Biblioteca.
+ * Barra Flutuante de Leitura em Voz Alta (TTS Offline PT-BR) — v2.0.
+ * - Remove automaticamente números de versículos (.verse-num), algarismos sobrescritos,
+ *   botões, notas e etiquetas linguísticas antes de enviar o texto ao motor de voz.
+ * - Lê a partir do texto selecionado com o dedo até o final do capítulo/documento aberto.
+ * - Na Bíblia, se não houver texto selecionado no dedo mas houver um versículo selecionado
+ *   (.verse-item.is-selected), inicia a leitura a partir desse versículo até o final do capítulo.
+ * - Permite escolher entre vozes Piper, Kokoro-82M e Android TTS, ajustar velocidade (0.75x a 2.0x),
+ *   pausar/retomar e avançar/voltar parágrafos.
  */
 
 import {
@@ -20,10 +23,62 @@ import {
 
 const SPEED_OPTIONS = [0.75, 0.9, 1.0, 1.15, 1.3, 1.5, 1.75, 2.0];
 
+const NON_READABLE_SELECTOR = [
+  '.verse-num',
+  'sup',
+  'button',
+  'script',
+  'style',
+  'svg',
+  '.verse-more-btn',
+  '.v-fn-btn',
+  '.v-companion-bar',
+  '.verse-xref-btn',
+  '.v-map-pin-btn',
+  '.verse-people-btn',
+  '.verse-event-btn',
+  '.verse-note-btn',
+  '.verse-measure-btn',
+  '.verse-study-tray',
+  '.chapter-study-bar',
+  '.v-edited-badge',
+  '.book-intro-card',
+  '.sn-chip',
+  '.v-orig-pills',
+  '.v-ref-tag',
+  '[data-orig-src-pill]',
+  '[data-macula-verse]',
+  '[data-strong]',
+  '[data-morph]',
+  '[data-lemma-lookup]',
+  '[data-ln]',
+  '[data-bdb]',
+  '[data-twot]',
+  '[data-gk]',
+  '[data-hgk]'
+].join(', ');
+
+const BLOCK_BREAK_SELECTOR = [
+  '.verse-item',
+  '.section-heading',
+  '.chapter-title',
+  'p',
+  'li',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'blockquote',
+  'tr'
+].join(', ');
+
 let initialized = false;
 let barEl = null;
 let quickBtnEl = null;
 let unsub = null;
+let lastQuickContextKey = '';
 
 function escapeHtml(str) {
   return String(str || '')
@@ -148,69 +203,221 @@ function ensureTtsPlayerStyles() {
   document.head.appendChild(st);
 }
 
-function cleanReadableTextFromNode(rootEl) {
-  if (!rootEl) return '';
-  const clone = rootEl.cloneNode(true);
-  clone.querySelectorAll(
-    'button, script, style, svg, .verse-more-btn, .v-fn-btn, .v-companion-bar, ' +
-    '.verse-xref-btn, .v-map-pin-btn, .verse-people-btn, .verse-event-btn, ' +
-    '.verse-note-btn, .verse-measure-btn, .verse-study-tray, .chapter-study-bar'
-  ).forEach((n) => n.remove());
-  return String(clone.innerText || clone.textContent || '')
-    .replace(/\s+\n/g, '\n')
+function normalizeSpeechText(raw) {
+  return String(raw || '')
+    .replace(/\u00A0/g, ' ')
+    .replace(/[\u00B9\u00B2\u00B3\u2070-\u2079]+/g, '')
+    .replace(/\r\n/g, '\n')
+    .replace(/[ \t]+([,.;:!?])/g, '$1')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n[ \t]+/g, '\n')
+    .replace(/[ \t]{2,}/g, ' ')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
 }
 
-/**
- * Extrai automaticamente o texto visível da tela atual:
- * Biblioteca (livro aberto), Bíblia, Comentário ou Dicionário.
- */
-export function extractCurrentScreenReadableText() {
-  // 1. Se houver texto selecionado pelo usuário, lê exatamente a seleção
-  const sel = window.getSelection ? String(window.getSelection().toString() || '').trim() : '';
-  if (sel.length >= 6) {
-    return { title: 'Texto selecionado', text: sel };
-  }
+function cleanReadableTextFromNode(rootEl) {
+  if (!rootEl) return '';
+  const clone = rootEl.cloneNode(true);
 
-  // 2. Leitor da Biblioteca (EPUB ou camada de texto/OCR do PDF)
+  clone.querySelectorAll(NON_READABLE_SELECTOR).forEach((n) => n.remove());
+
+  clone.querySelectorAll('br').forEach((br) => {
+    if (br.parentNode) {
+      br.parentNode.replaceChild(document.createTextNode('\n'), br);
+    }
+  });
+
+  clone.querySelectorAll(BLOCK_BREAK_SELECTOR).forEach((el) => {
+    if (el.parentNode) {
+      el.parentNode.insertBefore(document.createTextNode('\n'), el.nextSibling);
+    }
+  });
+
+  return normalizeSpeechText(clone.textContent || '');
+}
+
+function getActiveReadableContainer() {
+  // 1. Leitor da Biblioteca (EPUB ou camada de texto/OCR do PDF)
   const libReader = document.getElementById('lib-reader-view');
   if (libReader && !libReader.classList.contains('hidden')) {
-    const epubBody = libReader.querySelector('.lib-epub-content, #lib-rd-epub-body, .lib-pdf-text-layer');
-    const txt = cleanReadableTextFromNode(epubBody || libReader);
-    const titleEl = document.getElementById('btn-ws-top-primary');
+    const libStage = libReader.querySelector('#lib-rd-stage, .lib-epub-stage, .lib-epub-content, .lib-pdf-text-layer');
+    const titleEl = libReader.querySelector('#lib-rd-title') || document.getElementById('btn-ws-top-primary');
     return {
-      title: (titleEl && titleEl.textContent.trim()) || 'Biblioteca',
-      text: txt
+      kind: 'library',
+      el: libStage || libReader,
+      title: (titleEl && titleEl.textContent.trim()) || 'Biblioteca'
     };
   }
 
-  // 3. Comentário
+  // 2. Comentário
   const cmtEl = document.getElementById('commentary-content');
   if (cmtEl && cmtEl.offsetParent !== null) {
-    const txt = cleanReadableTextFromNode(cmtEl);
-    if (txt) return { title: 'Comentário Bíblico', text: txt };
-  }
-
-  // 4. Dicionário
-  const dictEl = document.getElementById('dict-content');
-  if (dictEl && dictEl.offsetParent !== null) {
-    const txt = cleanReadableTextFromNode(dictEl);
-    if (txt) return { title: 'Dicionário', text: txt };
-  }
-
-  // 5. Bíblia
-  const bibleEl = document.getElementById('reader-content');
-  if (bibleEl && bibleEl.offsetParent !== null) {
-    const txt = cleanReadableTextFromNode(bibleEl);
-    const refEl = document.getElementById('label-active-ref');
     return {
-      title: (refEl && refEl.textContent.trim()) || 'Leitura Bíblica',
-      text: txt
+      kind: 'commentary',
+      el: cmtEl,
+      title: 'Comentário Bíblico'
     };
   }
 
-  return { title: '', text: '' };
+  // 3. Dicionário
+  const dictEl = document.getElementById('dict-content');
+  if (dictEl && dictEl.offsetParent !== null) {
+    return {
+      kind: 'dictionary',
+      el: dictEl,
+      title: 'Dicionário'
+    };
+  }
+
+  // 4. Bíblia
+  const bibleEl = document.getElementById('reader-content');
+  if (bibleEl && bibleEl.offsetParent !== null) {
+    const refEl = document.getElementById('label-active-ref');
+    return {
+      kind: 'bible',
+      el: bibleEl,
+      title: (refEl && refEl.textContent.trim()) || 'Leitura Bíblica'
+    };
+  }
+
+  return null;
+}
+
+function getSelectionRangeIfPresent() {
+  if (!window.getSelection) return null;
+  const sel = window.getSelection();
+  if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return null;
+  const text = String(sel.toString() || '').trim();
+  if (!text) return null;
+  try {
+    return { sel, range: sel.getRangeAt(0), text };
+  } catch (err) {
+    return null;
+  }
+}
+
+function extractFromSelectionToEnd(containerEl, range) {
+  if (!containerEl || !range) return '';
+  if (!containerEl.contains(range.startContainer)) return '';
+
+  try {
+    const tailRange = document.createRange();
+    tailRange.selectNodeContents(containerEl);
+
+    const startEl = range.startContainer.nodeType === 1
+      ? range.startContainer
+      : range.startContainer.parentElement;
+
+    const verseNumHost = startEl && typeof startEl.closest === 'function'
+      ? startEl.closest('.verse-num')
+      : null;
+
+    if (verseNumHost && containerEl.contains(verseNumHost)) {
+      tailRange.setStartAfter(verseNumHost);
+    } else {
+      tailRange.setStart(range.startContainer, range.startOffset);
+    }
+
+    const wrapper = document.createElement('div');
+    wrapper.appendChild(tailRange.cloneContents());
+    return cleanReadableTextFromNode(wrapper);
+  } catch (err) {
+    return '';
+  }
+}
+
+function extractBibleFromSelectedVerseOrAll(bibleEl, baseTitle) {
+  const selectedVerseEl = bibleEl.querySelector('.verse-item.is-selected');
+  if (selectedVerseEl) {
+    const verseList = selectedVerseEl.closest('.verse-list') || bibleEl;
+    try {
+      const tailRange = document.createRange();
+      tailRange.selectNodeContents(verseList);
+      tailRange.setStartBefore(selectedVerseEl);
+      const wrapper = document.createElement('div');
+      wrapper.appendChild(tailRange.cloneContents());
+      const txt = cleanReadableTextFromNode(wrapper);
+      if (txt) {
+        const vNum = Number(selectedVerseEl.dataset.verse) || 0;
+        const chTitleEl = bibleEl.querySelector('.chapter-title');
+        const chName = (chTitleEl && chTitleEl.textContent.trim()) || baseTitle;
+        return {
+          title: vNum > 0 ? `${chName}:${vNum}` : chName,
+          text: txt,
+          contextKey: `bible:${chName}:v${vNum}`
+        };
+      }
+    } catch (err) { /* fallback abaixo */ }
+  }
+
+  const chTitleEl = bibleEl.querySelector('.chapter-title');
+  const chName = (chTitleEl && chTitleEl.textContent.trim()) || baseTitle;
+  return {
+    title: chName,
+    text: cleanReadableTextFromNode(bibleEl),
+    contextKey: `bible:${chName}:all`
+  };
+}
+
+function computeCurrentQuickContextKey() {
+  const active = getActiveReadableContainer();
+  if (!active) return '';
+  if (active.kind === 'bible') {
+    const selectedVerseEl = active.el.querySelector('.verse-item.is-selected');
+    const vNum = selectedVerseEl ? (Number(selectedVerseEl.dataset.verse) || 0) : 0;
+    const chTitleEl = active.el.querySelector('.chapter-title');
+    const chName = (chTitleEl && chTitleEl.textContent.trim()) || active.title;
+    return vNum > 0 ? `bible:${chName}:v${vNum}` : `bible:${chName}:all`;
+  }
+  return `${active.kind}:${active.title}`;
+}
+
+/**
+ * Extrai o texto legível da tela atual sem números de versículo:
+ * 1) Se houver texto selecionado no dedo, lê A PARTIR da seleção até o fim da tela/capítulo.
+ * 2) Na Bíblia, se houver versículo selecionado (.is-selected), lê A PARTIR dele até o fim do capítulo.
+ * 3) Caso contrário, lê o conteúdo visível da tela atual.
+ */
+export function extractCurrentScreenReadableText() {
+  const active = getActiveReadableContainer();
+  const selInfo = getSelectionRangeIfPresent();
+
+  if (selInfo) {
+    if (active && active.el) {
+      const fromSel = extractFromSelectionToEnd(active.el, selInfo.range);
+      if (fromSel) {
+        return {
+          title: `${active.title} (a partir da seleção)`,
+          text: fromSel,
+          fromSelection: true,
+          contextKey: `sel:${active.kind}:${Date.now()}`
+        };
+      }
+    }
+    return {
+      title: 'A partir da seleção',
+      text: normalizeSpeechText(selInfo.text),
+      fromSelection: true,
+      contextKey: `sel:raw:${Date.now()}`
+    };
+  }
+
+  if (!active || !active.el) {
+    return { title: '', text: '', fromSelection: false, contextKey: '' };
+  }
+
+  if (active.kind === 'bible') {
+    const res = extractBibleFromSelectedVerseOrAll(active.el, active.title);
+    return { ...res, fromSelection: false };
+  }
+
+  return {
+    title: active.title,
+    text: cleanReadableTextFromNode(active.el),
+    fromSelection: false,
+    contextKey: `${active.kind}:${active.title}`
+  };
 }
 
 function renderPlayerBar(st) {
@@ -268,7 +475,10 @@ function renderPlayerBar(st) {
   barEl.querySelector('#tts-next')?.addEventListener('click', () => stepTtsChunk(1));
   barEl.querySelector('#tts-pause')?.addEventListener('click', pauseTts);
   barEl.querySelector('#tts-resume')?.addEventListener('click', resumeTts);
-  barEl.querySelector('#tts-stop')?.addEventListener('click', () => stopTts({ keepQueue: false }));
+  barEl.querySelector('#tts-stop')?.addEventListener('click', () => {
+    lastQuickContextKey = '';
+    stopTts({ keepQueue: false });
+  });
 
   barEl.querySelector('#tts-voice-sel')?.addEventListener('change', (ev) => {
     updateTtsPrefs({ voiceName: ev.target.value || '' });
@@ -309,15 +519,30 @@ function mountTopbarTtsButton() {
 
   btn.addEventListener('click', async (ev) => {
     ev.stopPropagation();
+
+    // Se há seleção ativa de texto feita pelo usuário, sempre lê a partir dela imediatamente
+    const selInfo = getSelectionRangeIfPresent();
+    if (selInfo) {
+      const extractedSel = extractCurrentScreenReadableText();
+      if (extractedSel.text) {
+        lastQuickContextKey = extractedSel.contextKey || '';
+        await startTtsReading(extractedSel);
+        return;
+      }
+    }
+
     const cur = getTtsState();
+    const curCtxKey = computeCurrentQuickContextKey();
+
     if (cur.status === 'playing') {
       pauseTts();
       return;
     }
-    if (cur.status === 'paused' && cur.totalChunks > 0) {
+    if (cur.status === 'paused' && cur.totalChunks > 0 && lastQuickContextKey && lastQuickContextKey === curCtxKey) {
       resumeTts();
       return;
     }
+
     const extracted = extractCurrentScreenReadableText();
     if (!extracted.text) {
       window.dispatchEvent(new CustomEvent('app:toast', {
@@ -325,6 +550,7 @@ function mountTopbarTtsButton() {
       }));
       return;
     }
+    lastQuickContextKey = extracted.contextKey || curCtxKey;
     await startTtsReading(extracted);
   });
 
@@ -353,10 +579,11 @@ export function initTtsPlayerBar() {
   unsub = subscribeTtsState(renderPlayerBar);
   loadPortugueseTtsVoices().catch(() => {});
 
-  // Permite que qualquer módulo (IA, Biblioteca, Menu de Versículo) dispare leitura TTS
+  // Permite que qualquer módulo (Menu ⋮ do Versículo, IA, Biblioteca) dispare leitura TTS
   window.addEventListener('app:tts-speak', (ev) => {
     const detail = (ev && ev.detail) || {};
     if (detail.text) {
+      lastQuickContextKey = detail.contextKey || '';
       startTtsReading({ text: detail.text, title: detail.title || 'Leitura em voz alta' });
     }
   });
