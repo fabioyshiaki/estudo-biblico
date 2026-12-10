@@ -16,6 +16,7 @@ import {
   splitGroupBreadcrumbs,
   formatLibraryPubYear,
   getLibrarySummary,
+  getCachedLibrarySummary,
   getLibraryFacets,
   queryLibraryBooks,
   updateLibraryBookMeta,
@@ -35,7 +36,7 @@ import {
 import { mountLibraryReader } from './library-reader-view.js';
 import { renderUiIcon } from './ui-icons.js';
 
-const PAGE_SIZE = 60;
+const PAGE_SIZE = 80;
 const UI_REV = 6;
 
 const ICON_FILTER_SVG =
@@ -78,6 +79,7 @@ function renderStarSvg(active) {
 
 let activeOverlay = null;
 let activeCleanup = null;
+let activeController = null;
 
 function escapeHtml(str) {
   return String(str || '')
@@ -148,8 +150,20 @@ export function ensureLibraryStyles() {
   document.head.appendChild(link);
 }
 
-export function closeLibraryModal() {
+/**
+ * Em modo acoplado (docked), apenas suspende e oculta o DOM da Biblioteca (Keep-Alive)
+ * para que a reabertura seja instantânea (0 ms) sem perder capas, rolagem ou livro aberto.
+ * Passe `{ destroy: true }` se quiser desmontar completamente da memória.
+ */
+export function closeLibraryModal({ destroy = false } = {}) {
   closeLibraryAiOrganizerModal();
+
+  if (!destroy && activeController && activeController.docked && activeOverlay && activeOverlay.isConnected) {
+    activeController.suspend();
+    return;
+  }
+
+  activeController = null;
   if (typeof activeCleanup === 'function') {
     try {
       activeCleanup();
@@ -164,6 +178,10 @@ export function closeLibraryModal() {
   }
 }
 
+export function destroyLibraryModal() {
+  closeLibraryModal({ destroy: true });
+}
+
 export async function openLibraryModal({
   docked = false,
   restoreMemory = false,
@@ -171,7 +189,22 @@ export async function openLibraryModal({
   onToast = () => {}
 } = {}) {
   ensureLibraryStyles();
-  closeLibraryModal();
+
+  // Reativa instantaneamente a instância viva em memória (0 ms, sem "Carregando biblioteca...")
+  if (docked && activeController && activeController.docked && activeOverlay && activeOverlay.isConnected) {
+    activeController.resume({ onNavigateBible, onToast });
+    return;
+  }
+
+  closeLibraryModal({ destroy: true });
+
+  let currentOnNavigateBible = onNavigateBible;
+  let currentOnToast = typeof onToast === 'function' ? onToast : () => {};
+  const emitToast = (msg) => {
+    try {
+      if (typeof currentOnToast === 'function') currentOnToast(msg);
+    } catch (err) { /* noop */ }
+  };
 
   const savedMem = restoreMemory ? getWorkspaceState('library') : null;
   const savedRev = savedMem ? (Number(savedMem.uiRev) || 0) : 0;
@@ -264,7 +297,7 @@ export async function openLibraryModal({
     facetItems: [],
     facetLoading: false,
     facetSeq: 0,
-    summary: null,
+    summary: getCachedLibrarySummary() || null,
     books: [],
     totalBooksMatched: 0,
     offset: 0,
@@ -288,10 +321,97 @@ export async function openLibraryModal({
 
   expandAncestorsForPath(state.categoryPath);
 
+  const overlay = document.createElement('div');
+  overlay.className = docked ? 'lib-overlay ws-docked-overlay' : 'lib-overlay';
+  overlay.setAttribute('role', 'dialog');
+  overlay.setAttribute('aria-modal', docked ? 'false' : 'true');
+  overlay.setAttribute('aria-label', 'Biblioteca');
+
+  overlay.innerHTML = `
+    <div class="lib-shell">
+      <div class="lib-shell" id="lib-organizer-view" data-bref-skip="1" data-ai-no-translate="1">
+        <div class="lib-topbar${docked ? ' hidden' : ''}" id="lib-topbar">
+          <button type="button" class="lib-nav-trigger" id="lib-nav-trigger" title="Selecionar Pessoal, título, autor, gênero, assunto, editora, ano ou favoritos">
+            <span class="lib-nav-trigger-label" id="lib-nav-trigger-label">Todos os livros</span>
+            <span class="lib-nav-trigger-caret">&#9662;</span>
+          </button>
+
+          <div class="lib-topbar-actions">
+            <button type="button" class="lib-icon-btn" id="lib-btn-search-toggle" title="Buscar livros" aria-label="Buscar livros">
+              ${renderUiIcon('search', { size: 18 })}
+            </button>
+            <button type="button" class="lib-icon-btn" id="lib-btn-filter-menu" title="Filtros, visualização e ordenação" aria-label="Filtros e visualização">
+              ${ICON_FILTER_SVG}
+              <span class="lib-filter-dot hidden" id="lib-filter-dot"></span>
+            </button>
+          </div>
+        </div>
+
+        <div class="lib-search-bar${state.searchOpen ? '' : ' hidden'}" id="lib-search-bar">
+          <input
+            type="search"
+            class="lib-search-input"
+            id="lib-search-input"
+            placeholder="Buscar por título, autor, gênero, assunto, editora, ano ou Pessoal..."
+            value="${escapeHtml(state.query)}"
+            autocomplete="off"
+          />
+          <button type="button" class="lib-btn lib-btn--icon lib-btn--sm" id="lib-search-close" title="Fechar busca" aria-label="Fechar busca">
+            ${renderUiIcon('close', { size: 15 })}
+          </button>
+        </div>
+
+        <div class="lib-active-filter-bar hidden" id="lib-active-filter-bar"></div>
+
+        <div class="lib-shelf-scroll" id="lib-shelf-scroll">
+          <div class="lib-empty-card"><p>Carregando biblioteca...</p></div>
+        </div>
+
+        <button type="button" class="lib-fab-resume hidden" id="lib-fab-resume" title="Continuar última leitura" aria-label="Continuar última leitura">
+          ${ICON_OPEN_BOOK_SVG}
+        </button>
+      </div>
+
+      <div class="lib-shell hidden" id="lib-reader-view"></div>
+    </div>
+    <div id="lib-menu-host" data-bref-skip="1" data-ai-no-translate="1"></div>
+    <div id="lib-dialog-host" data-bref-skip="1" data-ai-no-translate="1"></div>
+  `;
+
+  document.body.appendChild(overlay);
+  activeOverlay = overlay;
+
+  const organizerViewEl = overlay.querySelector('#lib-organizer-view');
+  const readerViewEl = overlay.querySelector('#lib-reader-view');
+  const topbarEl = overlay.querySelector('#lib-topbar');
+  const navTriggerEl = overlay.querySelector('#lib-nav-trigger');
+  const navTriggerLabelEl = overlay.querySelector('#lib-nav-trigger-label');
+  const searchToggleBtn = overlay.querySelector('#lib-btn-search-toggle');
+  const filterMenuBtn = overlay.querySelector('#lib-btn-filter-menu');
+  const filterDotEl = overlay.querySelector('#lib-filter-dot');
+  const searchBarEl = overlay.querySelector('#lib-search-bar');
+  const searchInpEl = overlay.querySelector('#lib-search-input');
+  const activeFilterBarEl = overlay.querySelector('#lib-active-filter-bar');
+  const shelfScrollEl = overlay.querySelector('#lib-shelf-scroll');
+  const fabResumeEl = overlay.querySelector('#lib-fab-resume');
+  const menuHostEl = overlay.querySelector('#lib-menu-host');
+  const dialogHostEl = overlay.querySelector('#lib-dialog-host');
+
+  let searchDebounce = null;
+  let navTitleDebounce = null;
+  let coverObserver = null;
+  let infiniteObserver = null;
+  let destroyed = false;
+  let suspended = false;
+  let restoringScroll = false;
+  let savedShelfScrollTop = state.pendingRestoreScroll;
+  let savedReaderScrollTop = 0;
+
   function persistState(extra = {}) {
-    const scrollVal = extra.scrollTop !== undefined
-      ? extra.scrollTop
-      : (shelfScrollEl ? Math.max(0, Math.round(shelfScrollEl.scrollTop)) : state.pendingRestoreScroll);
+    const liveScroll = (!suspended && shelfScrollEl)
+      ? Math.max(0, Math.round(shelfScrollEl.scrollTop))
+      : savedShelfScrollTop;
+    const scrollVal = extra.scrollTop !== undefined ? extra.scrollTop : liveScroll;
     const openBookVal = extra.openBook !== undefined
       ? extra.openBook
       : serializeOpenBookSnapshot(state.activeReaderBook);
@@ -402,88 +522,6 @@ export async function openLibraryModal({
     );
   }
 
-  const overlay = document.createElement('div');
-  overlay.className = docked ? 'lib-overlay ws-docked-overlay' : 'lib-overlay';
-  overlay.setAttribute('role', 'dialog');
-  overlay.setAttribute('aria-modal', docked ? 'false' : 'true');
-  overlay.setAttribute('aria-label', 'Biblioteca');
-
-  overlay.innerHTML = `
-    <div class="lib-shell">
-      <div class="lib-shell" id="lib-organizer-view" data-bref-skip="1" data-ai-no-translate="1">
-        <div class="lib-topbar${docked ? ' hidden' : ''}" id="lib-topbar">
-          <button type="button" class="lib-nav-trigger" id="lib-nav-trigger" title="Selecionar Pessoal, título, autor, gênero, assunto, editora, ano ou favoritos">
-            <span class="lib-nav-trigger-label" id="lib-nav-trigger-label">Todos os livros</span>
-            <span class="lib-nav-trigger-caret">&#9662;</span>
-          </button>
-
-          <div class="lib-topbar-actions">
-            <button type="button" class="lib-icon-btn" id="lib-btn-search-toggle" title="Buscar livros" aria-label="Buscar livros">
-              ${renderUiIcon('search', { size: 18 })}
-            </button>
-            <button type="button" class="lib-icon-btn" id="lib-btn-filter-menu" title="Filtros, visualização e ordenação" aria-label="Filtros e visualização">
-              ${ICON_FILTER_SVG}
-              <span class="lib-filter-dot hidden" id="lib-filter-dot"></span>
-            </button>
-          </div>
-        </div>
-
-        <div class="lib-search-bar${state.searchOpen ? '' : ' hidden'}" id="lib-search-bar">
-          <input
-            type="search"
-            class="lib-search-input"
-            id="lib-search-input"
-            placeholder="Buscar por título, autor, gênero, assunto, editora, ano ou Pessoal..."
-            value="${escapeHtml(state.query)}"
-            autocomplete="off"
-          />
-          <button type="button" class="lib-btn lib-btn--icon lib-btn--sm" id="lib-search-close" title="Fechar busca" aria-label="Fechar busca">
-            ${renderUiIcon('close', { size: 15 })}
-          </button>
-        </div>
-
-        <div class="lib-active-filter-bar hidden" id="lib-active-filter-bar"></div>
-
-        <div class="lib-shelf-scroll" id="lib-shelf-scroll">
-          <div class="lib-empty-card"><p>Carregando biblioteca...</p></div>
-        </div>
-
-        <button type="button" class="lib-fab-resume hidden" id="lib-fab-resume" title="Continuar última leitura" aria-label="Continuar última leitura">
-          ${ICON_OPEN_BOOK_SVG}
-        </button>
-      </div>
-
-      <div class="lib-shell hidden" id="lib-reader-view"></div>
-    </div>
-    <div id="lib-menu-host" data-bref-skip="1" data-ai-no-translate="1"></div>
-    <div id="lib-dialog-host" data-bref-skip="1" data-ai-no-translate="1"></div>
-  `;
-
-  document.body.appendChild(overlay);
-  activeOverlay = overlay;
-
-  const organizerViewEl = overlay.querySelector('#lib-organizer-view');
-  const readerViewEl = overlay.querySelector('#lib-reader-view');
-  const topbarEl = overlay.querySelector('#lib-topbar');
-  const navTriggerEl = overlay.querySelector('#lib-nav-trigger');
-  const navTriggerLabelEl = overlay.querySelector('#lib-nav-trigger-label');
-  const searchToggleBtn = overlay.querySelector('#lib-btn-search-toggle');
-  const filterMenuBtn = overlay.querySelector('#lib-btn-filter-menu');
-  const filterDotEl = overlay.querySelector('#lib-filter-dot');
-  const searchBarEl = overlay.querySelector('#lib-search-bar');
-  const searchInpEl = overlay.querySelector('#lib-search-input');
-  const activeFilterBarEl = overlay.querySelector('#lib-active-filter-bar');
-  const shelfScrollEl = overlay.querySelector('#lib-shelf-scroll');
-  const fabResumeEl = overlay.querySelector('#lib-fab-resume');
-  const menuHostEl = overlay.querySelector('#lib-menu-host');
-  const dialogHostEl = overlay.querySelector('#lib-dialog-host');
-
-  let searchDebounce = null;
-  let navTitleDebounce = null;
-  let coverObserver = null;
-  let infiniteObserver = null;
-  let destroyed = false;
-
   function disconnectCoverObserver() {
     if (coverObserver) {
       try { coverObserver.disconnect(); } catch (err) {}
@@ -540,6 +578,7 @@ export async function openLibraryModal({
     } else if (!state.searchOpen && state.query) {
       state.query = '';
       if (searchInpEl) searchInpEl.value = '';
+      savedShelfScrollTop = 0;
       persistState({ scrollTop: 0, loadedCount: PAGE_SIZE });
       loadBooks({ append: false, resetScroll: true });
     }
@@ -551,6 +590,7 @@ export async function openLibraryModal({
       state.activeReaderHandle = null;
     }
     state.activeReaderBook = null;
+    savedReaderScrollTop = 0;
     if (readerViewEl) {
       readerViewEl.innerHTML = '';
       readerViewEl.classList.add('hidden');
@@ -565,17 +605,104 @@ export async function openLibraryModal({
   }
 
   function maybeTriggerInfiniteLoad() {
-    if (destroyed || state.loadingBooks || state.activeReaderBook || !shelfScrollEl) return;
+    if (destroyed || suspended || state.loadingBooks || state.activeReaderBook || !shelfScrollEl) return;
     if (state.books.length >= state.totalBooksMatched) return;
     const distBottom = shelfScrollEl.scrollHeight - (shelfScrollEl.scrollTop + shelfScrollEl.clientHeight);
-    if (distBottom < 480) {
+    if (distBottom < 560) {
       loadBooks({ append: true, resetScroll: false });
     }
   }
 
+  // ==========================================================================
+  // KEEP-ALIVE: SUSPENDER AO SAIR / REATIVAR EM 0 MS AO VOLTAR
+  // ==========================================================================
+
+  function suspendLibrary() {
+    if (destroyed || suspended) return;
+    closeMenus();
+    if (shelfScrollEl && !state.activeReaderBook) {
+      savedShelfScrollTop = Math.max(0, Math.round(shelfScrollEl.scrollTop));
+    }
+    const rdStage = readerViewEl ? readerViewEl.querySelector('#lib-rd-stage') : null;
+    if (rdStage && state.activeReaderBook) {
+      savedReaderScrollTop = Math.max(0, Math.round(rdStage.scrollTop));
+    }
+    persistState({
+      scrollTop: savedShelfScrollTop,
+      openBook: serializeOpenBookSnapshot(state.activeReaderBook)
+    });
+    suspended = true;
+    overlay.classList.add('hidden');
+    overlay.setAttribute('data-lib-suspended', '1');
+    if (docked) clearWorkspaceTopbarOwner('library');
+  }
+
+  function resumeLibrary({ onNavigateBible: nextNav = null, onToast: nextToast = null } = {}) {
+    if (destroyed) return;
+    if (typeof nextNav === 'function') currentOnNavigateBible = nextNav;
+    if (typeof nextToast === 'function') currentOnToast = nextToast;
+
+    suspended = false;
+    restoringScroll = true;
+    overlay.classList.remove('hidden');
+    overlay.removeAttribute('data-lib-suspended');
+    syncTopChrome();
+
+    // Restaura a rolagem exata perdida pelo display:none do WebView
+    if (state.activeReaderBook) {
+      const rdStage = readerViewEl ? readerViewEl.querySelector('#lib-rd-stage') : null;
+      if (rdStage && savedReaderScrollTop > 0) {
+        rdStage.scrollTop = savedReaderScrollTop;
+        window.requestAnimationFrame(() => {
+          if (!destroyed && !suspended && rdStage.isConnected) {
+            rdStage.scrollTop = savedReaderScrollTop;
+          }
+          restoringScroll = false;
+        });
+      } else {
+        restoringScroll = false;
+      }
+    } else if (shelfScrollEl) {
+      const targetTop = savedShelfScrollTop > 0 ? savedShelfScrollTop : state.pendingRestoreScroll;
+      state.pendingRestoreScroll = 0;
+      if (targetTop > 0) {
+        shelfScrollEl.scrollTop = targetTop;
+        window.requestAnimationFrame(() => {
+          if (!destroyed && !suspended && shelfScrollEl.isConnected) {
+            shelfScrollEl.scrollTop = targetTop;
+          }
+          restoringScroll = false;
+          attachLazyCovers(shelfScrollEl, { resetObserver: false });
+          attachInfiniteSentinel();
+        });
+      } else {
+        restoringScroll = false;
+        attachLazyCovers(shelfScrollEl, { resetObserver: false });
+        attachInfiniteSentinel();
+      }
+    } else {
+      restoringScroll = false;
+    }
+
+    // Revalidação silenciosa apenas se o cache foi invalidado enquanto a Biblioteca estava oculta
+    const cachedSummary = getCachedLibrarySummary();
+    if (!cachedSummary && !state.loadingBooks) {
+      refreshAll({ keepScroll: true, forceSummary: false });
+    } else if (cachedSummary && state.summary !== cachedSummary) {
+      state.summary = cachedSummary;
+      syncTopChrome();
+    }
+  }
+
+  activeController = {
+    docked: Boolean(docked),
+    suspend: suspendLibrary,
+    resume: resumeLibrary
+  };
+
   // Recebe ações vindas do menu dos três pontos da barra superior (Organizador IA, Backup, Adicionar livro)
   const onLibraryMenuAction = (ev) => {
-    if (destroyed) return;
+    if (destroyed || suspended) return;
     const action = ev && ev.detail && ev.detail.action ? String(ev.detail.action) : '';
     if (!action) return;
     closeMenus();
@@ -590,7 +717,7 @@ export async function openLibraryModal({
         onOpenBook: (book) => {
           openBookInReader(book);
         },
-        onToast
+        onToast: emitToast
       });
     } else if (action === 'backup') {
       openLocalBackupModal();
@@ -601,6 +728,7 @@ export async function openLibraryModal({
   window.addEventListener('app:library-menu-action', onLibraryMenuAction);
 
   const onKeyDown = (ev) => {
+    if (destroyed || suspended) return;
     if (ev.key === 'Escape') {
       if (dialogHostEl && dialogHostEl.children.length > 0) {
         closeDialog();
@@ -612,7 +740,7 @@ export async function openLibraryModal({
       }
       if (state.activeReaderBook) {
         closeActiveReader({ persistClosed: true });
-        refreshAll({ keepScroll: true });
+        refreshAll({ keepScroll: true, forceSummary: false });
       }
     }
   };
@@ -620,9 +748,8 @@ export async function openLibraryModal({
 
   activeCleanup = () => {
     destroyed = true;
-    // Preserva estado do livro aberto e posição exata da estante antes de desmontar
     persistState({
-      scrollTop: shelfScrollEl ? Math.max(0, Math.round(shelfScrollEl.scrollTop)) : state.pendingRestoreScroll,
+      scrollTop: (!suspended && shelfScrollEl) ? Math.max(0, Math.round(shelfScrollEl.scrollTop)) : savedShelfScrollTop,
       openBook: serializeOpenBookSnapshot(state.activeReaderBook)
     });
     closeLibraryAiOrganizerModal();
@@ -644,8 +771,9 @@ export async function openLibraryModal({
   };
 
   shelfScrollEl?.addEventListener('scroll', () => {
-    if (destroyed) return;
-    persistState({ scrollTop: Math.max(0, Math.round(shelfScrollEl.scrollTop)) });
+    if (destroyed || suspended || restoringScroll) return;
+    savedShelfScrollTop = Math.max(0, Math.round(shelfScrollEl.scrollTop));
+    persistState({ scrollTop: savedShelfScrollTop });
     maybeTriggerInfiniteLoad();
   }, { passive: true });
 
@@ -654,7 +782,7 @@ export async function openLibraryModal({
   // ==========================================================================
 
   function syncUnifiedTopbar() {
-    if (!docked || destroyed) return;
+    if (!docked || destroyed || suspended) return;
 
     if (state.activeReaderBook) {
       const titleLbl = state.activeReaderBook.title || state.activeReaderBook.fileName || 'Leitor';
@@ -727,6 +855,7 @@ export async function openLibraryModal({
           state.format = 'all';
           state.query = '';
           if (searchInpEl) searchInpEl.value = '';
+          savedShelfScrollTop = 0;
           persistState({ scrollTop: 0, loadedCount: PAGE_SIZE });
           loadBooks({ append: false, resetScroll: true });
         });
@@ -757,9 +886,10 @@ export async function openLibraryModal({
         clearPrimaryScope();
         state.expandedNavGroups.clear();
         state.collapsedNavGroups.clear();
+        savedShelfScrollTop = 0;
         await refreshAll({ keepScroll: false, forceSummary: true });
       },
-      onToast
+      onToast: emitToast
     });
   }
 
@@ -778,9 +908,10 @@ export async function openLibraryModal({
         clearPrimaryScope();
         state.expandedNavGroups.clear();
         state.collapsedNavGroups.clear();
+        savedShelfScrollTop = 0;
         await refreshAll({ keepScroll: false, forceSummary: true });
       },
-      onToast
+      onToast: emitToast
     });
   }
 
@@ -793,10 +924,11 @@ export async function openLibraryModal({
         clearPrimaryScope();
         state.categoryPath = createdPath;
         expandAncestorsForPath(createdPath);
+        savedShelfScrollTop = 0;
         persistState({ scrollTop: 0, loadedCount: PAGE_SIZE });
         await refreshAll({ keepScroll: false, forceSummary: true });
       },
-      onToast
+      onToast: emitToast
     });
   }
 
@@ -817,9 +949,10 @@ export async function openLibraryModal({
         if (state.categoryPath === delPath || state.categoryPath.startsWith(`${delPath}/`)) {
           state.categoryPath = '';
         }
+        savedShelfScrollTop = 0;
         await refreshAll({ keepScroll: false, forceSummary: true });
       },
-      onToast
+      onToast: emitToast
     });
   }
 
@@ -848,7 +981,7 @@ export async function openLibraryModal({
         }
         await refreshAll({ keepScroll: true, forceSummary: true });
       },
-      onToast
+      onToast: emitToast
     });
   }
 
@@ -1289,6 +1422,7 @@ export async function openLibraryModal({
         if (secId === 'all') {
           captureNavScrollPositions();
           clearPrimaryScope();
+          savedShelfScrollTop = 0;
           persistState({ scrollTop: 0, loadedCount: PAGE_SIZE });
           closeMenus();
           loadBooks({ append: false, resetScroll: true });
@@ -1298,6 +1432,7 @@ export async function openLibraryModal({
           captureNavScrollPositions();
           clearPrimaryScope();
           state.tab = 'favorites';
+          savedShelfScrollTop = 0;
           persistState({ scrollTop: 0, loadedCount: PAGE_SIZE });
           closeMenus();
           loadBooks({ append: false, resetScroll: true });
@@ -1377,6 +1512,7 @@ export async function openLibraryModal({
         clearPrimaryScope();
         state.categoryPath = gp;
         expandAncestorsForPath(gp);
+        savedShelfScrollTop = 0;
         persistState({ scrollTop: 0, loadedCount: PAGE_SIZE });
         closeMenus();
         loadBooks({ append: false, resetScroll: true });
@@ -1396,6 +1532,7 @@ export async function openLibraryModal({
         else if (state.navSection === 'years') state.year = Number(val) === -1 ? -1 : (Number(val) || 0);
         else if (state.navSection === 'folders') state.folderPath = val;
         else if (state.navSection === 'ratings') state.rating = Number(val) || 0;
+        savedShelfScrollTop = 0;
         persistState({ scrollTop: 0, loadedCount: PAGE_SIZE });
         closeMenus();
         loadBooks({ append: false, resetScroll: true });
@@ -1416,8 +1553,7 @@ export async function openLibraryModal({
   }
 
   // ==========================================================================
-  // MENU LIMPO DA CAIXA 2: SOMENTE BUSCA + FILTROS + VISUALIZAÇÃO + ORDENAÇÃO
-  // (Organizador IA, Backup e Adicionar livro agora ficam no menu de 3 pontos)
+  // MENU LIMPO DA CAIXA 2: BUSCA + FILTROS + VISUALIZAÇÃO + ORDENAÇÃO
   // ==========================================================================
 
   function renderFilterPopover() {
@@ -1537,6 +1673,7 @@ export async function openLibraryModal({
     popSearchInp?.addEventListener('input', () => {
       state.query = popSearchInp.value || '';
       if (searchInpEl) searchInpEl.value = state.query;
+      savedShelfScrollTop = 0;
       persistState({ scrollTop: 0, loadedCount: PAGE_SIZE });
       if (searchDebounce) window.clearTimeout(searchDebounce);
       searchDebounce = window.setTimeout(() => {
@@ -1552,6 +1689,7 @@ export async function openLibraryModal({
         }
         state.query = popSearchInp.value || '';
         if (searchInpEl) searchInpEl.value = state.query;
+        savedShelfScrollTop = 0;
         persistState({ scrollTop: 0, loadedCount: PAGE_SIZE });
         closeMenus();
         loadBooks({ append: false, resetScroll: true });
@@ -1561,6 +1699,7 @@ export async function openLibraryModal({
     menuHostEl.querySelector('#lib-pop-search-clear')?.addEventListener('click', () => {
       state.query = '';
       if (searchInpEl) searchInpEl.value = '';
+      savedShelfScrollTop = 0;
       persistState({ scrollTop: 0, loadedCount: PAGE_SIZE });
       renderFilterPopover();
       loadBooks({ append: false, resetScroll: true });
@@ -1571,6 +1710,7 @@ export async function openLibraryModal({
         const nextTab = btn.getAttribute('data-flt-tab') || 'all';
         state.tab = nextTab;
         if (nextTab === 'uncategorized') state.categoryPath = '';
+        savedShelfScrollTop = 0;
         persistState({ scrollTop: 0, loadedCount: PAGE_SIZE });
         renderFilterPopover();
         loadBooks({ append: false, resetScroll: true });
@@ -1581,6 +1721,7 @@ export async function openLibraryModal({
       btn.addEventListener('click', () => {
         state.format = btn.getAttribute('data-flt-fmt') || 'all';
         updateLibraryPrefs({ formatFilter: state.format });
+        savedShelfScrollTop = 0;
         persistState({ scrollTop: 0, loadedCount: PAGE_SIZE });
         renderFilterPopover();
         loadBooks({ append: false, resetScroll: true });
@@ -1602,6 +1743,7 @@ export async function openLibraryModal({
       btn.addEventListener('click', () => {
         state.sortBy = btn.getAttribute('data-flt-sort') || 'shelf';
         updateLibraryPrefs({ sortBy: state.sortBy });
+        savedShelfScrollTop = 0;
         persistState({ scrollTop: 0, loadedCount: PAGE_SIZE });
         closeMenus();
         loadBooks({ append: false, resetScroll: true });
@@ -1611,6 +1753,7 @@ export async function openLibraryModal({
     menuHostEl.querySelector('#lib-flt-inc-sub')?.addEventListener('change', (ev) => {
       state.includeSubgroups = Boolean(ev.target.checked);
       updateLibraryPrefs({ includeSubgroups: state.includeSubgroups });
+      savedShelfScrollTop = 0;
       persistState({ scrollTop: 0, loadedCount: PAGE_SIZE });
       loadBooks({ append: false, resetScroll: true });
     });
@@ -1635,7 +1778,7 @@ export async function openLibraryModal({
   }
 
   // ==========================================================================
-  // RENDERIZAÇÃO DA ESTANTE COM ROLAGEM INFINITA CONTÍNUA (SEM BOTÃO "CARREGAR MAIS")
+  // RENDERIZAÇÃO DA ESTANTE (CAPAS VIA CACHE LOCAL + IMG.DECODE ASSÍNCRONO)
   // ==========================================================================
 
   function hydrateCoverTarget(el) {
@@ -1646,15 +1789,27 @@ export async function openLibraryModal({
     if (!book) return;
 
     const reqWidth = state.viewMode === 'list' ? 140 : 210;
-    getBookCoverDataUrl(book, { maxWidth: reqWidth }).then((dataUrl) => {
-      if (destroyed || !dataUrl || !el.isConnected) return;
+    getBookCoverDataUrl(book, { maxWidth: reqWidth }).then((coverUrl) => {
+      if (destroyed || !coverUrl || !el.isConnected) return;
       const img = document.createElement('img');
       img.className = 'lib-book-cover-img';
-      img.src = dataUrl;
+      img.decoding = 'async';
+      img.loading = 'eager';
       img.alt = book.title || book.fileName || 'Capa';
-      const ph = el.querySelector('.lib-book-cover-placeholder');
-      if (ph) ph.replaceWith(img);
-      else el.prepend(img);
+      img.src = coverUrl;
+
+      const swap = () => {
+        if (destroyed || !el.isConnected) return;
+        const ph = el.querySelector('.lib-book-cover-placeholder');
+        if (ph) ph.replaceWith(img);
+        else if (!el.querySelector('.lib-book-cover-img')) el.prepend(img);
+      };
+
+      if (typeof img.decode === 'function') {
+        img.decode().then(swap, swap);
+      } else {
+        swap();
+      }
     });
   }
 
@@ -1669,17 +1824,18 @@ export async function openLibraryModal({
     if (typeof IntersectionObserver !== 'undefined') {
       if (!coverObserver) {
         coverObserver = new IntersectionObserver((entries) => {
+          if (destroyed || suspended) return;
           for (const entry of entries) {
             if (entry.isIntersecting) {
               hydrateCoverTarget(entry.target);
               coverObserver?.unobserve(entry.target);
             }
           }
-        }, { root: shelfScrollEl, rootMargin: '220px 0px' });
+        }, { root: shelfScrollEl, rootMargin: '420px 0px' });
       }
       for (const el of targets) coverObserver.observe(el);
     } else {
-      for (const el of targets.slice(0, 30)) hydrateCoverTarget(el);
+      for (const el of targets.slice(0, 40)) hydrateCoverTarget(el);
     }
   }
 
@@ -1701,12 +1857,13 @@ export async function openLibraryModal({
 
     if (typeof IntersectionObserver !== 'undefined') {
       infiniteObserver = new IntersectionObserver((entries) => {
+        if (destroyed || suspended) return;
         for (const entry of entries) {
           if (entry.isIntersecting && !state.loadingBooks && state.books.length < state.totalBooksMatched) {
             loadBooks({ append: true, resetScroll: false });
           }
         }
-      }, { root: shelfScrollEl, rootMargin: '360px 0px' });
+      }, { root: shelfScrollEl, rootMargin: '480px 0px' });
       infiniteObserver.observe(sentinel);
     }
   }
@@ -1844,8 +2001,8 @@ export async function openLibraryModal({
       return;
     }
 
-    const s = state.summary || { totalBooks: 0 };
-    if ((s.totalBooks || 0) === 0 && !state.loadingBooks) {
+    const s = state.summary;
+    if (!state.books.length && s !== null && (s.totalBooks || 0) === 0 && !state.loadingBooks) {
       disconnectInfiniteObserver();
       shelfScrollEl.innerHTML = `
         <div class="lib-empty-card">
@@ -1903,21 +2060,30 @@ export async function openLibraryModal({
 
     shelfScrollEl.innerHTML = `${booksHtml}${sentinelHtml}`;
 
-    if (typeof preserveScrollTop === 'number' && preserveScrollTop > 0) {
+    if (suspended) {
+      if (typeof preserveScrollTop === 'number' && preserveScrollTop > 0) {
+        savedShelfScrollTop = preserveScrollTop;
+      } else if (state.pendingRestoreScroll > 0) {
+        savedShelfScrollTop = state.pendingRestoreScroll;
+      }
+    } else if (typeof preserveScrollTop === 'number' && preserveScrollTop > 0) {
+      savedShelfScrollTop = preserveScrollTop;
       shelfScrollEl.scrollTop = preserveScrollTop;
       window.requestAnimationFrame(() => {
-        if (shelfScrollEl && shelfScrollEl.isConnected) {
+        if (!destroyed && !suspended && shelfScrollEl && shelfScrollEl.isConnected) {
           shelfScrollEl.scrollTop = preserveScrollTop;
         }
       });
     } else if (preserveScrollTop === 0) {
+      savedShelfScrollTop = 0;
       shelfScrollEl.scrollTop = 0;
     } else if (state.pendingRestoreScroll > 0) {
       const targetTop = state.pendingRestoreScroll;
       state.pendingRestoreScroll = 0;
+      savedShelfScrollTop = targetTop;
       shelfScrollEl.scrollTop = targetTop;
       window.requestAnimationFrame(() => {
-        if (shelfScrollEl && shelfScrollEl.isConnected) {
+        if (!destroyed && !suspended && shelfScrollEl && shelfScrollEl.isConnected) {
           shelfScrollEl.scrollTop = targetTop;
         }
       });
@@ -1928,7 +2094,7 @@ export async function openLibraryModal({
   }
 
   // ==========================================================================
-  // CARREGAMENTO DE DADOS E LEITOR INTEGRADO
+  // CARREGAMENTO DE DADOS EM PARALELO E LEITOR INTEGRADO
   // ==========================================================================
 
   async function loadBooks({ append = false, resetScroll = false, initialLimit = 0 } = {}) {
@@ -1945,7 +2111,9 @@ export async function openLibraryModal({
       sentinel.textContent = 'Carregando mais livros...';
     }
 
-    const prevScroll = (!resetScroll && shelfScrollEl) ? shelfScrollEl.scrollTop : 0;
+    const prevScroll = (!resetScroll && !suspended && shelfScrollEl)
+      ? shelfScrollEl.scrollTop
+      : (resetScroll ? 0 : savedShelfScrollTop);
     const prevCount = append ? state.books.length : 0;
     if (!append) {
       state.offset = 0;
@@ -1984,7 +2152,7 @@ export async function openLibraryModal({
     } catch (err) {
       if (destroyed || seq !== state.querySeq) return;
       appLogger.error('LIBRARY', 'Falha ao consultar livros da biblioteca', err);
-      onToast((err && err.message) || 'Erro ao carregar livros.');
+      emitToast((err && err.message) || 'Erro ao carregar livros.');
     } finally {
       if (!destroyed && seq === state.querySeq) {
         state.loadingBooks = false;
@@ -2000,16 +2168,23 @@ export async function openLibraryModal({
     }
   }
 
-  async function refreshAll({ keepScroll = false, forceSummary = true, initialLimit = 0 } = {}) {
+  async function refreshAll({ keepScroll = false, forceSummary = false, initialLimit = 0 } = {}) {
     if (destroyed) return;
     try {
-      state.summary = await getLibrarySummary({ force: forceSummary });
-      if (destroyed) return;
       const desiredLimit = initialLimit || (keepScroll ? Math.max(PAGE_SIZE, state.books.length) : PAGE_SIZE);
-      await loadBooks({ append: false, resetScroll: !keepScroll, initialLimit: desiredLimit });
+      const [sum] = await Promise.all([
+        getLibrarySummary({ force: forceSummary }),
+        loadBooks({ append: false, resetScroll: !keepScroll, initialLimit: desiredLimit })
+      ]);
+      if (destroyed) return;
+      state.summary = sum;
+      syncTopChrome();
+      if (!state.books.length && (sum.totalBooks || 0) === 0 && !state.loadingBooks) {
+        renderShelfContent({ preserveScrollTop: 0 });
+      }
     } catch (err) {
       appLogger.error('LIBRARY', 'Erro ao atualizar resumo da biblioteca', err);
-      onToast((err && err.message) || 'Falha ao ler biblioteca.');
+      emitToast((err && err.message) || 'Falha ao ler biblioteca.');
     }
   }
 
@@ -2017,10 +2192,16 @@ export async function openLibraryModal({
     if (!book || !book.path || !readerViewEl || !organizerViewEl) return;
     closeMenus();
     closeDialog();
+    if (shelfScrollEl && !suspended) {
+      savedShelfScrollTop = Math.max(0, Math.round(shelfScrollEl.scrollTop));
+    }
     closeActiveReader({ persistClosed: false });
 
     state.activeReaderBook = { ...book };
-    persistState({ openBook: serializeOpenBookSnapshot(state.activeReaderBook) });
+    persistState({
+      scrollTop: savedShelfScrollTop,
+      openBook: serializeOpenBookSnapshot(state.activeReaderBook)
+    });
     organizerViewEl.classList.add('hidden');
     readerViewEl.classList.remove('hidden');
     syncTopChrome();
@@ -2030,9 +2211,21 @@ export async function openLibraryModal({
       book: state.activeReaderBook,
       onClose: () => {
         closeActiveReader({ persistClosed: true });
-        refreshAll({ keepScroll: true, forceSummary: true });
+        if (shelfScrollEl && savedShelfScrollTop > 0) {
+          shelfScrollEl.scrollTop = savedShelfScrollTop;
+        }
+        // Atualiza apenas se algum dado mudou; caso contrário mantém a estante instantânea
+        if (!getCachedLibrarySummary()) {
+          refreshAll({ keepScroll: true, forceSummary: false });
+        } else {
+          syncTopChrome();
+        }
       },
-      onNavigateBible: typeof onNavigateBible === 'function' ? onNavigateBible : null,
+      onNavigateBible: (parsed) => {
+        if (typeof currentOnNavigateBible === 'function') {
+          currentOnNavigateBible(parsed);
+        }
+      },
       onProgressSaved: (info) => {
         if (!info || !info.id) return;
         const found = state.books.find((b) => b.id === info.id);
@@ -2058,7 +2251,7 @@ export async function openLibraryModal({
           state.activeReaderBook.isFavorite = nextFav;
           persistState();
         }
-        onToast(nextFav ? 'Adicionado aos favoritos ★' : 'Removido dos favoritos.');
+        emitToast(nextFav ? 'Adicionado aos favoritos ★' : 'Removido dos favoritos.');
       },
       onTogglePin: async (b, nextPin) => {
         await updateLibraryBookMeta(b.id, { isPinned: nextPin });
@@ -2068,12 +2261,12 @@ export async function openLibraryModal({
           state.activeReaderBook.isPinned = nextPin;
           persistState();
         }
-        onToast(nextPin ? 'Fixado no topo da estante.' : 'Desafixado do topo.');
+        emitToast(nextPin ? 'Fixado no topo da estante.' : 'Desafixado do topo.');
       },
       onEditBook: (b, onUpdated) => {
         openEditBookModal(b, onUpdated);
       },
-      onToast
+      onToast: emitToast
     });
   }
 
@@ -2091,6 +2284,7 @@ export async function openLibraryModal({
     const hadQuery = Boolean(state.query.trim());
     state.query = '';
     if (searchInpEl) searchInpEl.value = '';
+    savedShelfScrollTop = 0;
     persistState({ scrollTop: 0, loadedCount: PAGE_SIZE });
     syncTopChrome();
     if (hadQuery) {
@@ -2100,6 +2294,7 @@ export async function openLibraryModal({
 
   searchInpEl?.addEventListener('input', () => {
     state.query = searchInpEl.value || '';
+    savedShelfScrollTop = 0;
     persistState({ scrollTop: 0, loadedCount: PAGE_SIZE });
     if (searchDebounce) window.clearTimeout(searchDebounce);
     searchDebounce = window.setTimeout(() => {
@@ -2125,7 +2320,7 @@ export async function openLibraryModal({
         await updateLibraryBookMeta(b.id, { isPinned: nextPin });
         if (destroyed) return;
         b.isPinned = nextPin;
-        onToast(nextPin ? 'Fixado no topo da estante.' : 'Desafixado do topo.');
+        emitToast(nextPin ? 'Fixado no topo da estante.' : 'Desafixado do topo.');
 
         if (state.sortBy === 'shelf' || state.sortBy === 'added' || state.tab === 'pinned') {
           await refreshAll({ keepScroll: true, forceSummary: true });
@@ -2137,7 +2332,7 @@ export async function openLibraryModal({
           syncTopChrome();
         }
       } catch (err) {
-        onToast((err && err.message) || 'Erro ao fixar livro.');
+        emitToast((err && err.message) || 'Erro ao fixar livro.');
       } finally {
         pinBtn.dataset.busy = '0';
       }
@@ -2156,7 +2351,7 @@ export async function openLibraryModal({
         await updateLibraryBookMeta(b.id, { isFavorite: nextFav });
         if (destroyed) return;
         b.isFavorite = nextFav;
-        onToast(nextFav ? 'Adicionado aos favoritos ★' : 'Removido dos favoritos.');
+        emitToast(nextFav ? 'Adicionado aos favoritos ★' : 'Removido dos favoritos.');
 
         if (state.tab === 'favorites' && !nextFav) {
           await refreshAll({ keepScroll: true, forceSummary: true });
@@ -2168,7 +2363,7 @@ export async function openLibraryModal({
           syncTopChrome();
         }
       } catch (err) {
-        onToast((err && err.message) || 'Erro ao atualizar favorito.');
+        emitToast((err && err.message) || 'Erro ao atualizar favorito.');
       } finally {
         starBtn.dataset.busy = '0';
       }
@@ -2196,11 +2391,11 @@ export async function openLibraryModal({
   const shouldKeepScrollOnOpen = Boolean(restoreMemory && (state.pendingRestoreScroll > 0 || state.pendingRestoreCount > PAGE_SIZE));
   await refreshAll({
     keepScroll: shouldKeepScrollOnOpen,
-    forceSummary: true,
+    forceSummary: false,
     initialLimit: state.pendingRestoreCount
   });
 
-  // Se havia um livro aberto na Biblioteca antes de sair, restaura o leitor aberto
+  // Se havia um livro aberto na Biblioteca antes de fechar o app, restaura o leitor aberto
   if (!destroyed && state.pendingOpenBook && state.pendingOpenBook.path) {
     const targetBook = state.books.find((b) => b.path === state.pendingOpenBook.path) || state.pendingOpenBook;
     state.pendingOpenBook = null;
