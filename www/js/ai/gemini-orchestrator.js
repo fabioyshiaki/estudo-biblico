@@ -1,6 +1,10 @@
 import { getGeminiConfig, getModelMeta } from './gemini-config.js';
 import { resolveGeminiRoute } from './gemini-router.js';
-import { buildGeminiSystemInstruction } from './gemini-system-prompt.js';
+import {
+  AI_STUDY_MODES,
+  normalizeAiStudyMode,
+  buildGeminiSystemInstruction
+} from './gemini-system-prompt.js';
 import { callGeminiGenerateContent, GeminiApiError } from './gemini-client.js';
 import { getGeminiFunctionDeclarations } from './gemini-tools-schema.js';
 import { executeGeminiToolCall } from './gemini-tools-executor.js';
@@ -12,7 +16,7 @@ const MAX_PERSISTED_MESSAGES = 40;
 
 const TOOL_LABELS_PT = {
   buscar_passagem: 'Lendo passagem bíblica local',
-  consultar_macula: 'Consultando banco linguístico MACULA (AT/NT)',
+  consultar_macula: 'Consultando banco linguístico do Texto Original (AT/NT)',
   consultar_comentarios: 'Consultando comentários SQLite',
   consultar_dicionario: 'Consultando dicionários / léxicos Strong',
   consultar_pessoas: 'Consultando genealogias (Theographic)',
@@ -27,6 +31,12 @@ const TOOL_LABELS_PT = {
   consultar_biblioteca_local: 'Consultando biblioteca local (PDF/EPUB)',
   pesquisar_web_aberta: 'Pesquisando fontes abertas (Wikipedia)'
 };
+
+function getModeLabel(modeId) {
+  const norm = normalizeAiStudyMode(modeId);
+  const found = AI_STUDY_MODES.find((m) => m.id === norm);
+  return found ? found.label : 'Estudante';
+}
 
 function readSessionsStorage() {
   try {
@@ -46,15 +56,12 @@ function writeSessionsStorage(list) {
       JSON.stringify(Array.isArray(list) ? list.slice(0, MAX_SAVED_SESSIONS) : [])
     );
   } catch (err) {
-    // Se estourar quota do localStorage, mantém apenas as 8 sessões mais recentes
     try {
       window.localStorage.setItem(
         SESSIONS_STORAGE_KEY,
         JSON.stringify(Array.isArray(list) ? list.slice(0, 8) : [])
       );
-    } catch (e2) {
-      // ignora
-    }
+    } catch (e2) { /* ignora */ }
   }
 }
 
@@ -62,7 +69,7 @@ export function listSavedAiSessions() {
   return readSessionsStorage().map((s) => ({
     id: s.id,
     title: s.title || 'Estudo sem título',
-    studyMode: s.studyMode || 'research',
+    studyMode: normalizeAiStudyMode(s.studyMode),
     updatedAt: s.updatedAt || s.createdAt || 0,
     messageCount: Array.isArray(s.messages) ? s.messages.length : 0
   }));
@@ -104,7 +111,7 @@ export function saveAiSessionSnapshot(session) {
   const record = {
     id: session.id,
     title: session.title || autoTitle,
-    studyMode: session.studyMode || 'research',
+    studyMode: normalizeAiStudyMode(session.studyMode),
     createdAt: session.createdAt || Date.now(),
     updatedAt: Date.now(),
     messages: compactMsgs
@@ -117,29 +124,20 @@ export function saveAiSessionSnapshot(session) {
 
 export function exportSessionToMarkdown(session) {
   if (!session || !Array.isArray(session.messages)) return '';
-  const modeNames = {
-    research: 'Pesquisa Autônoma',
-    socratic: 'Tutor Socrático',
-    documentary: 'Documentário Interativo'
-  };
   const header = [
-    `# ${session.title || 'Caderno de Estudo Bíblico (Gemini IA)'}`,
-    `> Modo: ${modeNames[session.studyMode] || 'Pesquisa'} • Exportado em: ${new Date().toLocaleString('pt-BR')}`,
+    `# ${session.title || 'Caderno de Estudo Bíblico (IA)'}`,
+    `> Modo: ${getModeLabel(session.studyMode)} • Exportado em: ${new Date().toLocaleString('pt-BR')}`,
     ''
   ];
 
   const blocks = session.messages.map((m) => {
-    const who = m.role === 'user' ? '## Pergunta' : `## Resposta (${m.modelId || 'Gemini'})`;
+    const who = m.role === 'user' ? '## Pergunta' : `## Resposta (${m.modelId || 'IA'})`;
     const parts = [who];
-    if (m.hasImage && m.imageLabel) {
-      parts.push(`*Imagem anexada: ${m.imageLabel}*`);
-    }
+    if (m.hasImage && m.imageLabel) parts.push(`*Imagem anexada: ${m.imageLabel}*`);
     if (Array.isArray(m.toolTrace) && m.toolTrace.length) {
-      const toolsUsed = m.toolTrace.map((t) => `\`${t.name}\``).join(', ');
-      parts.push(`*Ferramentas acionadas:* ${toolsUsed}`);
+      parts.push(`*Ferramentas acionadas:* ${m.toolTrace.map((t) => `\`${t.name}\``).join(', ')}`);
     }
     if (m.text) parts.push(m.text);
-
     if (Array.isArray(m.widgets) && m.widgets.length) {
       for (const w of m.widgets) {
         parts.push(`\n### Visual: ${w.titulo || w.tipo}`);
@@ -176,34 +174,28 @@ function isRetryableQuotaOrServerError(err) {
   return err.status === 429 || err.status === 503 || err.status === 500 || err.status === 404;
 }
 
-/**
- * Cria uma sessão ativa do Orquestrador Gemini (em memória + persistência em localStorage).
- */
 export function createGeminiOrchestratorSession(savedRecord = null) {
   const cfg = getGeminiConfig();
   const session = {
     id: (savedRecord && savedRecord.id) || `ai_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
     title: (savedRecord && savedRecord.title) || '',
-    studyMode: (savedRecord && savedRecord.studyMode) || cfg.studyMode || 'research',
+    studyMode: normalizeAiStudyMode((savedRecord && savedRecord.studyMode) || cfg.studyMode),
     createdAt: (savedRecord && savedRecord.createdAt) || Date.now(),
     updatedAt: Date.now(),
     messages: savedRecord && Array.isArray(savedRecord.messages) ? savedRecord.messages.slice() : [],
     lastModelId: '',
-    // Histórico completo no formato oficial da API (preserva thought / thoughtSignature durante a sessão ativa)
     apiContents: savedRecord && Array.isArray(savedRecord.messages)
       ? buildApiContentsFromMessages(savedRecord.messages)
       : []
   };
 
   function setStudyMode(nextMode) {
-    if (['research', 'socratic', 'documentary'].includes(nextMode)) {
-      session.studyMode = nextMode;
-    }
+    session.studyMode = normalizeAiStudyMode(nextMode);
   }
 
   async function sendTurn({
     userText = '',
-    imageAttachment = null, // { mimeType, data, label }
+    imageAttachment = null,
     onStatus = null,
     onToolStep = null,
     signal = null
@@ -240,7 +232,6 @@ export function createGeminiOrchestratorSession(savedRecord = null) {
       session.title = userMsg.text.replace(/\s+/g, ' ').slice(0, 58);
     }
 
-    // Trabalha sobre uma cópia temporária até o turno concluir sem erro fatal
     const workingContents = [...session.apiContents, { role: 'user', parts: userParts }];
 
     const systemInstruction = buildGeminiSystemInstruction({
@@ -249,7 +240,7 @@ export function createGeminiOrchestratorSession(savedRecord = null) {
     });
 
     const functionDeclarations = getGeminiFunctionDeclarations({
-      studyMode: session.studyMode,
+      studyMode: 'research', // Todos os 8 modos têm acesso total às ferramentas do aplicativo
       allowOpenWebLookup: Boolean(currentCfg.allowOpenWebLookup),
       autoControlUi: Boolean(currentCfg.autoControlUi)
     });
@@ -342,16 +333,13 @@ export function createGeminiOrchestratorSession(savedRecord = null) {
         throw lastErr || new GeminiApiError('Todos os motores gratuitos atingiram o limite no momento. Tente novamente em instantes.');
       }
 
-      // Preserva intacto o rawContent do modelo (obrigatório para thoughtSignature em Gemini 3/4)
       workingContents.push(apiRes.rawContent);
 
-      // Se não houve chamadas de função, temos a resposta final
       if (!apiRes.functionCalls || !apiRes.functionCalls.length) {
         finalText = apiRes.text || '';
         break;
       }
 
-      // Executa todas as ferramentas solicitadas neste passo em paralelo
       if (typeof onStatus === 'function') {
         const labels = apiRes.functionCalls.map((fc) => getFriendlyToolLabel(fc.name, fc.args));
         onStatus({
@@ -386,7 +374,6 @@ export function createGeminiOrchestratorSession(savedRecord = null) {
         parts: execResults.map((r) => r.part)
       });
 
-      // Se atingiu o limite máximo de passos de ferramentas e já veio algum texto, encerra
       if (step === maxSteps && apiRes.text) {
         finalText = apiRes.text;
       }
