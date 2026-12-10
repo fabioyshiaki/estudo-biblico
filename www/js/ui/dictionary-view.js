@@ -25,6 +25,15 @@ import {
   expandMorphologyLookupCandidates,
   buildUgntMorphFallbackHtml
 } from '../formats/morph-mapper.js';
+import {
+  WIKIPEDIA_DICT_PATH,
+  isWikipediaModule,
+  searchWikipediaPt,
+  fetchWikipediaArticlePt,
+  getWikipediaRecentTitles,
+  getWikipediaNavigationList,
+  ensureWikipediaArticleStyles
+} from '../formats/wikipedia-service.js';
 import { resolveDictionaryImageUrl } from '../formats/media-cache.js';
 import { ensureCompanionStyles } from '../formats/companion-dicts.js';
 import { openModalShell, closeModal } from './nav-modal.js';
@@ -33,6 +42,7 @@ import { appLogger } from '../core/logger.js';
 const LOADING_DEBOUNCE_MS = 160;
 const TERMS_PAGE_SIZE = 80;
 const TERMS_PRE_CONTEXT = 25;
+const WIKI_PAGE_SIZE = 25;
 
 let callbacks = {
   onOpenSources: () => {},
@@ -85,6 +95,9 @@ function extractRows(res) {
 }
 
 function getModuleOriginLabel(mod, fallbackPath = '') {
+  if (isWikipediaModule(mod) || isWikipediaModule(fallbackPath)) {
+    return (mod && (mod.abbr || mod.title)) || 'Wikipédia';
+  }
   if (mod) {
     return mod.abbr || mod.title || mod.sourceFileName || mod.fileName || getFileNameFromPath(mod.path) || '';
   }
@@ -106,11 +119,12 @@ function getActiveModule() {
 }
 
 function isInternalDictModule(mod) {
-  return Boolean(mod && (mod.isInternalDictionary || mod.resourceKind !== 'dictionary'));
+  if (!mod || isWikipediaModule(mod) || mod.isVirtualDictionary) return false;
+  return Boolean(mod.isInternalDictionary || mod.resourceKind !== 'dictionary');
 }
 
 function isStrongDictionaryModule(mod) {
-  if (!mod) return false;
+  if (!mod || isWikipediaModule(mod)) return false;
   if (mod.hasStrongs) return true;
   const prof = getModuleProfile(mod);
   if (prof && Array.isArray(prof.keys) && prof.keys.includes('strong')) {
@@ -127,10 +141,15 @@ function isStrongDictionaryModule(mod) {
 
 function emitMetaChange() {
   const active = getActiveModule();
+  const isWiki = isWikipediaModule(active);
+  const entryWord = currentEntry
+    ? currentEntry.word
+    : (isWiki ? 'Pesquisar' : '');
+
   callbacks.onStateMetaChange({
     activeModule: active || null,
     activeModulePath: active ? active.path : '',
-    entryWord: currentEntry ? currentEntry.word : '',
+    entryWord,
     query: currentQuery,
     filterTerm: currentFilterTerm,
     searchOptions: { ...currentSearchOptions },
@@ -140,10 +159,13 @@ function emitMetaChange() {
 
 function ensureDictTermsModalStyles() {
   if (typeof document === 'undefined') return;
-  if (document.getElementById('dct-terms-modal-styles')) return;
+  let st = document.getElementById('dct-terms-modal-styles');
+  if (!st) {
+    st = document.createElement('style');
+    st.id = 'dct-terms-modal-styles';
+    document.head.appendChild(st);
+  }
 
-  const st = document.createElement('style');
-  st.id = 'dct-terms-modal-styles';
   st.textContent = `
     .dct-terms-wrap {
       display: flex;
@@ -177,6 +199,25 @@ function ensureDictTermsModalStyles() {
     .dct-terms-input:focus {
       border-color: var(--accent);
       background: var(--bg-surface);
+    }
+    .dct-terms-search-btn {
+      height: 38px;
+      min-height: 38px;
+      padding: 0 14px;
+      border-radius: 9px;
+      border: 1px solid var(--accent);
+      background: var(--accent);
+      color: var(--accent-text, #ffffff);
+      font-family: var(--font-ui);
+      font-size: 13.5px;
+      font-weight: 600;
+      cursor: pointer;
+      flex: 0 0 auto;
+      white-space: nowrap;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .dct-terms-search-btn:active {
+      opacity: 0.86;
     }
     .dct-terms-meta {
       font-family: var(--font-ui);
@@ -234,12 +275,34 @@ function ensureDictTermsModalStyles() {
       color: var(--accent);
       font-weight: 700;
     }
+    .dct-terms-item--wiki {
+      align-items: flex-start;
+      padding: 10px 13px;
+    }
+    .dct-terms-item-col {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      flex: 1 1 auto;
+      min-width: 0;
+    }
     .dct-terms-item-text {
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
       flex: 1 1 auto;
       min-width: 0;
+    }
+    .dct-terms-item-sub {
+      font-size: 12px;
+      font-weight: 400;
+      color: var(--text-muted);
+      line-height: 1.38;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+      white-space: normal;
     }
     .dct-terms-item-badge {
       font-size: 11px;
@@ -256,7 +319,6 @@ function ensureDictTermsModalStyles() {
       flex-shrink: 0;
     }
   `;
-  document.head.appendChild(st);
 }
 
 function openImageLightbox(src, altText) {
@@ -357,21 +419,40 @@ async function hydrateDictionaryImages(rootEl, modulePath, entry, seq) {
   }
 }
 
-function renderEmpty({ title, message, showSourcesButton = true }) {
+function renderEmpty({
+  title,
+  message,
+  showSourcesButton = true,
+  primaryButtonLabel = '',
+  onPrimaryButton = null
+}) {
   clearPendingLoadingTimer();
   const container = document.getElementById('reader-content');
   if (!container) return;
   container.classList.remove('has-interlinear');
+
+  let actionHtml = '';
+  if (primaryButtonLabel && typeof onPrimaryButton === 'function') {
+    actionHtml = `<div class="empty-state-actions"><button type="button" class="primary-btn" id="dict-empty-custom-btn">${escapeHtml(primaryButtonLabel)}</button></div>`;
+  } else if (showSourcesButton) {
+    actionHtml = '<div class="empty-state-actions"><button type="button" class="primary-btn" id="dict-empty-sources">Abrir Configurações e Fontes</button></div>';
+  }
+
   container.innerHTML = `
     <div class="empty-state">
       <h2>${escapeHtml(title)}</h2>
       <p>${escapeHtml(message)}</p>
-      ${showSourcesButton ? '<div class="empty-state-actions"><button type="button" class="primary-btn" id="dict-empty-sources">Abrir Configurações e Fontes</button></div>' : ''}
+      ${actionHtml}
     </div>
   `;
-  container.querySelector('#dict-empty-sources')?.addEventListener('click', () => {
-    callbacks.onOpenSources();
-  });
+
+  if (primaryButtonLabel && typeof onPrimaryButton === 'function') {
+    container.querySelector('#dict-empty-custom-btn')?.addEventListener('click', onPrimaryButton);
+  } else if (showSourcesButton) {
+    container.querySelector('#dict-empty-sources')?.addEventListener('click', () => {
+      callbacks.onOpenSources();
+    });
+  }
 }
 
 function formatFsFallbackHtml(fsCode, sourceModulePath) {
@@ -452,6 +533,17 @@ async function queryInternalEntry(modulePath, rawWord, delta = 0) {
 async function tryLookupInSingleModule(modObj, term, { isMorph, isStrong, lookupOpts, seq }) {
   if (!modObj || !modObj.path) return null;
 
+  if (isWikipediaModule(modObj)) {
+    try {
+      const article = await fetchWikipediaArticlePt(term);
+      if (seq !== renderSeq) return null;
+      return article;
+    } catch (err) {
+      appLogger.warn('WIKI_ENTRY', `Falha ao abrir "${term}" na Wikipédia`, err);
+      return null;
+    }
+  }
+
   if (isInternalDictModule(modObj)) {
     try {
       const hit = await queryInternalEntry(modObj.path, term, 0);
@@ -494,6 +586,18 @@ async function tryLookupInSingleModule(modObj, term, { isMorph, isStrong, lookup
 async function fetchFirstEntryForModule(mod) {
   if (!mod || !mod.path) return null;
 
+  if (isWikipediaModule(mod)) {
+    const recents = getWikipediaRecentTitles();
+    if (recents.length > 0 && recents[0].title) {
+      try {
+        return await fetchWikipediaArticlePt(recents[0].title);
+      } catch (err) {
+        return null;
+      }
+    }
+    return null;
+  }
+
   if (isInternalDictModule(mod)) {
     return queryInternalEntry(mod.path, '', 0);
   }
@@ -535,6 +639,18 @@ async function fetchFirstEntryForModule(mod) {
 async function fetchAdjacentEntryForModule(mod, curWord, delta) {
   if (!mod || !mod.path) return null;
   const step = Number(delta) || 1;
+
+  if (isWikipediaModule(mod)) {
+    const navList = getWikipediaNavigationList();
+    if (!navList.length) return null;
+    const curLow = String(curWord || '').trim().toLowerCase();
+    const curIdx = navList.findIndex((t) => t.toLowerCase() === curLow);
+    const nextIdx = curIdx < 0
+      ? (step > 0 ? 0 : navList.length - 1)
+      : curIdx + step;
+    if (nextIdx < 0 || nextIdx >= navList.length) return null;
+    return fetchWikipediaArticlePt(navList[nextIdx]);
+  }
 
   if (isInternalDictModule(mod)) {
     return queryInternalEntry(mod.path, curWord, step);
@@ -600,6 +716,18 @@ function renderEntry({ resetScroll = true } = {}) {
   }
 
   if (!currentEntry) {
+    if (isWikipediaModule(active)) {
+      renderEmpty({
+        title: 'Wikipédia (PT-BR)',
+        message: 'Toque na primeira caixa da barra superior ou no botão abaixo para pesquisar qualquer termo na Wikipédia em Português.',
+        showSourcesButton: false,
+        primaryButtonLabel: 'Pesquisar na Wikipédia',
+        onPrimaryButton: () => openActiveDictionaryTerms()
+      });
+      emitMetaChange();
+      return;
+    }
+
     const activeName = getModuleOriginLabel(active, activeModulePath);
     renderEmpty({
       title: 'Dicionário pronto',
@@ -608,6 +736,10 @@ function renderEntry({ resetScroll = true } = {}) {
     });
     emitMetaChange();
     return;
+  }
+
+  if (currentEntry.isWikipedia || isWikipediaModule(currentEntry.modulePath)) {
+    ensureWikipediaArticleStyles();
   }
 
   const scrollBox = document.getElementById('reader-scroll');
@@ -634,7 +766,7 @@ function renderEntry({ resetScroll = true } = {}) {
   `;
 
   const cardEl = container.querySelector('.dict-entry-card');
-  if (cardEl && entryPath && !currentEntry.isSyntheticMorph) {
+  if (cardEl && entryPath && !currentEntry.isSyntheticMorph && !currentEntry.isWikipedia && !isWikipediaModule(entryPath)) {
     hydrateDictionaryImages(cardEl, entryPath, currentEntry, imgSeq);
   }
 
@@ -677,8 +809,92 @@ export async function openDictionaryEntry(
     store.setActiveDictionary(targetMod.path, { silent: true });
   }
 
-  // Abertura direta de verbete da própria lista do dicionário: consulta exata sem alterar pontuação/acentos
-  if (directWord && targetMod && targetMod.path) {
+  // Abertura direta de artigo na Wikipédia PT-BR
+  const isExplicitWiki = isWikipediaModule(modulePath) || (directWord && isWikipediaModule(targetMod));
+  if (isExplicitWiki) {
+    if (store.getActiveMode() === 'dictionary' && !silentNotFound) {
+      loadingTimer = window.setTimeout(() => {
+        loadingTimer = null;
+        if (seq !== renderSeq || store.getActiveMode() !== 'dictionary') return;
+        renderEmpty({
+          title: 'Carregando da Wikipédia...',
+          message: `Buscando artigo "${rawStr}" em pt.wikipedia.org...`,
+          showSourcesButton: false
+        });
+      }, LOADING_DEBOUNCE_MS);
+    }
+
+    try {
+      const wikiArticle = await fetchWikipediaArticlePt(rawStr);
+      if (seq !== renderSeq) return null;
+      clearPendingLoadingTimer();
+
+      if (wikiArticle) {
+        activeModulePath = WIKIPEDIA_DICT_PATH;
+        store.setActiveDictionary(WIKIPEDIA_DICT_PATH, { silent: true });
+        if (clearFilter) currentFilterTerm = '';
+        else if (keepFilterTerm) currentFilterTerm = wikiArticle.word || rawStr;
+        currentQuery = wikiArticle.word || rawStr;
+
+        if (
+          pushHistory &&
+          (!currentEntry ||
+            currentEntry.word !== wikiArticle.word ||
+            currentEntry.modulePath !== WIKIPEDIA_DICT_PATH)
+        ) {
+          entryHistory.push({ word: wikiArticle.word, modulePath: WIKIPEDIA_DICT_PATH });
+          if (entryHistory.length > 30) entryHistory.shift();
+        }
+
+        currentEntry = wikiArticle;
+        if (store.getActiveMode() === 'dictionary') {
+          renderEntry({ resetScroll: true });
+        } else {
+          emitMetaChange();
+        }
+        return wikiArticle;
+      }
+
+      if (!silentNotFound) {
+        if (store.getActiveMode() === 'dictionary') {
+          renderEmpty({
+            title: 'Artigo não encontrado na Wikipédia',
+            message: `Nenhum artigo encontrado para "${rawStr}". Tente pesquisar com outras palavras.`,
+            showSourcesButton: false,
+            primaryButtonLabel: 'Pesquisar na Wikipédia',
+            onPrimaryButton: () => openActiveDictionaryTerms()
+          });
+        } else {
+          callbacks.onToast(`Artigo "${rawStr}" não encontrado na Wikipédia.`);
+        }
+        emitMetaChange();
+      }
+      return null;
+    } catch (err) {
+      if (seq !== renderSeq) return null;
+      clearPendingLoadingTimer();
+      const errMsg = (err && err.message) || 'Verifique sua conexão com a internet.';
+      appLogger.warn('WIKI_LOAD', `Falha ao abrir artigo "${rawStr}" na Wikipédia: ${errMsg}`, err);
+      if (!silentNotFound) {
+        if (store.getActiveMode() === 'dictionary') {
+          renderEmpty({
+            title: 'Erro ao acessar a Wikipédia',
+            message: `Não foi possível carregar "${rawStr}". ${errMsg}`,
+            showSourcesButton: false,
+            primaryButtonLabel: 'Tentar pesquisar novamente',
+            onPrimaryButton: () => openActiveDictionaryTerms()
+          });
+        } else {
+          callbacks.onToast(`Erro na Wikipédia: ${errMsg}`);
+        }
+        emitMetaChange();
+      }
+      return null;
+    }
+  }
+
+  // Abertura direta de verbete da própria lista do dicionário local
+  if (directWord && targetMod && targetMod.path && !isWikipediaModule(targetMod)) {
     try {
       const exactHit = isInternalDictModule(targetMod)
         ? await queryInternalExactEntry(targetMod.path, rawExact)
@@ -759,8 +975,10 @@ export async function openDictionaryEntry(
   let entry = null;
   const triedPaths = new Set();
 
+  const localModules = modulesList.filter((m) => !isWikipediaModule(m));
+
   const preferredActivePath = modulePath || (
-    active && (!isStrong || isStrongDictionaryModule(active))
+    active && !isWikipediaModule(active) && (!isStrong || isStrongDictionaryModule(active))
       ? active.path
       : ''
   );
@@ -772,7 +990,7 @@ export async function openDictionaryEntry(
 
   if (fsCode) {
     if (modulePath && !fallbackAll) {
-      const modObj = modulesList.find((m) => m.path === modulePath);
+      const modObj = localModules.find((m) => m.path === modulePath);
       if (modObj) {
         triedPaths.add(modObj.path);
         entry = await tryLookupInSingleModule(modObj, fsCode, {
@@ -784,11 +1002,11 @@ export async function openDictionaryEntry(
         if (seq !== renderSeq) return null;
       }
     } else {
-      const fsPreferred = getPreferredDictionaryPathsForLookup(modulesList, fsCode, { moduleHint: 'fs' });
+      const fsPreferred = getPreferredDictionaryPathsForLookup(localModules, fsCode, { moduleHint: 'fs' });
       for (const prefPath of fsPreferred) {
         if (seq !== renderSeq) return null;
         if (triedPaths.has(prefPath)) continue;
-        const prefMod = modulesList.find((m) => m.path === prefPath);
+        const prefMod = localModules.find((m) => m.path === prefPath);
         if (!prefMod) continue;
         triedPaths.add(prefPath);
         const hit = await tryLookupInSingleModule(prefMod, fsCode, {
@@ -828,9 +1046,9 @@ export async function openDictionaryEntry(
     }
   }
 
-  if (!entry && modulesList.length > 0) {
-    if (modulePath) {
-      const modObj = modulesList.find((m) => m.path === modulePath);
+  if (!entry && localModules.length > 0) {
+    if (modulePath && !isWikipediaModule(modulePath)) {
+      const modObj = localModules.find((m) => m.path === modulePath);
       if (modObj) {
         triedPaths.add(modObj.path);
         entry = await tryLookupInSingleModule(modObj, term, {
@@ -844,14 +1062,14 @@ export async function openDictionaryEntry(
     }
 
     if (!entry && !fsCode && (fallbackAll || !modulePath)) {
-      const preferredPaths = getPreferredDictionaryPathsForLookup(modulesList, term, {
+      const preferredPaths = getPreferredDictionaryPathsForLookup(localModules, term, {
         moduleHint: effectiveModuleHint
       });
 
       for (const prefPath of preferredPaths) {
         if (seq !== renderSeq) return null;
         if (triedPaths.has(prefPath)) continue;
-        const prefMod = modulesList.find((m) => m.path === prefPath);
+        const prefMod = localModules.find((m) => m.path === prefPath);
         if (!prefMod) continue;
         triedPaths.add(prefPath);
 
@@ -872,7 +1090,7 @@ export async function openDictionaryEntry(
     }
 
     if (!entry && !fsCode && (fallbackAll || !modulePath)) {
-      const remainingExternalDicts = modulesList.filter(
+      const remainingExternalDicts = localModules.filter(
         (m) => !isInternalDictModule(m) && !triedPaths.has(m.path)
       );
       if (remainingExternalDicts.length > 0) {
@@ -985,7 +1203,11 @@ export async function stepDictionaryEntry(delta) {
         emitMetaChange();
       }
     } else {
-      callbacks.onToast(Number(delta) < 0 ? 'Já está no primeiro verbete.' : 'Já está no último verbete.');
+      callbacks.onToast(
+        isWikipediaModule(active)
+          ? (Number(delta) < 0 ? 'Já está no primeiro resultado da Wikipédia.' : 'Já está no último resultado da Wikipédia.')
+          : (Number(delta) < 0 ? 'Já está no primeiro verbete.' : 'Já está no último verbete.')
+      );
     }
   } catch (err) {
     appLogger.warn('DICT_STEP', 'Falha ao navegar entre verbetes do dicionário', err);
@@ -1006,6 +1228,23 @@ export async function loadFirstOrCurrentEntry() {
 
   if (currentEntry && (currentEntry.modulePath === active.path || currentEntry.isSyntheticMorph)) {
     renderEntry({ resetScroll: false });
+    return;
+  }
+
+  if (isWikipediaModule(active)) {
+    const recents = getWikipediaRecentTitles();
+    if (recents.length > 0 && recents[0].title) {
+      const opened = await openDictionaryEntry(recents[0].title, {
+        modulePath: WIKIPEDIA_DICT_PATH,
+        pushHistory: false,
+        fallbackAll: false,
+        directWord: true,
+        silentNotFound: true
+      });
+      if (opened) return;
+    }
+    currentEntry = null;
+    renderEntry({ resetScroll: true });
     return;
   }
 
@@ -1060,6 +1299,36 @@ export async function setActiveDictionaryModule(
   currentEntry = null;
 
   const modObj = modulesList.find((m) => m.path === modulePath) || { path: modulePath };
+
+  if (isWikipediaModule(modObj)) {
+    const rawTerm = matchedWord || (keepTerm ? (currentQuery || currentFilterTerm) : '');
+    const cleanTerm = String(rawTerm || '').trim();
+    const isTechnicalCode = Boolean(
+      cleanTerm &&
+      (/^[GH]\s*0*\d+[a-z]?$/i.test(cleanTerm) || isAnyMorphCode(cleanTerm) || normalizeFsCode(cleanTerm))
+    );
+
+    if (cleanTerm && (!isTechnicalCode || Boolean(matchedWord))) {
+      const opened = await openDictionaryEntry(cleanTerm, {
+        modulePath: WIKIPEDIA_DICT_PATH,
+        matchedWord,
+        keepFilterTerm,
+        pushHistory,
+        fallbackAll: false,
+        directWord: true,
+        silentNotFound: !matchedWord
+      });
+      if (opened) return;
+    }
+
+    if (render && store.getActiveMode() === 'dictionary') {
+      await loadFirstOrCurrentEntry();
+    } else {
+      emitMetaChange();
+    }
+    return;
+  }
+
   const termToOpen = matchedWord || (keepTerm ? (currentQuery || currentFilterTerm) : '');
 
   if (termToOpen) {
@@ -1129,10 +1398,282 @@ export function getDictionaryViewState() {
   };
 }
 
+async function openWikipediaTermsModal(active) {
+  ensureDictTermsModalStyles();
+  const originLabel = getModuleOriginLabel(active, WIKIPEDIA_DICT_PATH);
+  const modal = openModalShell({ title: `${originLabel} — Pesquisar` });
+  if (!modal || !modal.body) return;
+
+  const currentWikiTitle = currentEntry && (currentEntry.isWikipedia || isWikipediaModule(currentEntry.modulePath))
+    ? String(currentEntry.word || '').trim()
+    : '';
+  const currentWikiLow = currentWikiTitle.toLowerCase();
+
+  modal.body.innerHTML = `
+    <div class="dct-terms-wrap">
+      <div class="dct-terms-input-row">
+        <input
+          type="search"
+          class="dct-terms-input"
+          id="dict-terms-filter"
+          placeholder="Pesquisar na Wikipédia..."
+          autocomplete="off"
+          autocorrect="off"
+          spellcheck="false"
+        />
+        <button type="button" class="dct-terms-search-btn" id="dict-wiki-search-btn">Pesquisar</button>
+      </div>
+      <div class="dct-terms-meta" id="dict-terms-meta">Artigos recentes ou digite para pesquisar</div>
+      <div id="dict-terms-results" class="dct-terms-list">
+        <div class="dct-terms-status">Digite um termo para pesquisar na Wikipédia em Português.</div>
+      </div>
+    </div>
+  `;
+
+  const input = modal.body.querySelector('#dict-terms-filter');
+  const searchBtn = modal.body.querySelector('#dict-wiki-search-btn');
+  const metaEl = modal.body.querySelector('#dict-terms-meta');
+  const resultsBox = modal.body.querySelector('#dict-terms-results');
+
+  let activeQuery = '';
+  let loadedCount = 0;
+  let totalCount = 0;
+  let hasMoreBottom = false;
+  let loadingBottom = false;
+  let searchSeq = 0;
+  let debounceTimer = null;
+  let activeAbort = null;
+
+  function createWikiResultButton(item) {
+    const title = String(item && item.title ? item.title : '').trim();
+    const snippet = String(item && item.snippet ? item.snippet : '').trim();
+    const isAct = Boolean(currentWikiLow && title.toLowerCase() === currentWikiLow);
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = isAct
+      ? 'dct-terms-item dct-terms-item--wiki is-active'
+      : 'dct-terms-item dct-terms-item--wiki';
+    btn.__wikiTitle = title;
+    btn.innerHTML =
+      '<span class="dct-terms-item-col">' +
+        `<span class="dct-terms-item-text">${escapeHtml(title)}</span>` +
+        (snippet ? `<span class="dct-terms-item-sub">${escapeHtml(snippet)}</span>` : '') +
+      '</span>' +
+      (isAct ? '<span class="dct-terms-item-badge">Atual</span>' : '');
+    return btn;
+  }
+
+  function renderRecentsList() {
+    activeQuery = '';
+    loadedCount = 0;
+    totalCount = 0;
+    hasMoreBottom = false;
+    loadingBottom = false;
+
+    if (activeAbort) {
+      try { activeAbort.abort(); } catch (err) { /* noop */ }
+      activeAbort = null;
+    }
+
+    const recents = getWikipediaRecentTitles();
+    if (!resultsBox) return;
+
+    if (!recents.length) {
+      if (metaEl) metaEl.textContent = 'Wikipédia em Português (Online)';
+      resultsBox.innerHTML = '<div class="dct-terms-status">Digite um termo acima para pesquisar na Wikipédia em Português.</div>';
+      return;
+    }
+
+    if (metaEl) {
+      metaEl.textContent = `${recents.length} artigo(s) recente(s) • ou digite para pesquisar`;
+    }
+    resultsBox.innerHTML = '';
+    const frag = document.createDocumentFragment();
+    for (const item of recents) {
+      frag.appendChild(createWikiResultButton(item));
+    }
+    resultsBox.appendChild(frag);
+    resultsBox.scrollTop = 0;
+  }
+
+  async function runWikiSearch(rawQ) {
+    const q = String(rawQ || '').trim();
+    if (!q) {
+      renderRecentsList();
+      return;
+    }
+
+    const seq = ++searchSeq;
+    activeQuery = q;
+    loadedCount = 0;
+    totalCount = 0;
+    hasMoreBottom = false;
+    loadingBottom = false;
+
+    if (activeAbort) {
+      try { activeAbort.abort(); } catch (err) { /* noop */ }
+    }
+    activeAbort = new AbortController();
+    const signal = activeAbort.signal;
+
+    if (metaEl) metaEl.textContent = `Pesquisando "${q}" na Wikipédia...`;
+    if (resultsBox) {
+      resultsBox.innerHTML = '<div class="dct-terms-status">Pesquisando na Wikipédia...</div>';
+    }
+
+    try {
+      const res = await searchWikipediaPt(q, {
+        offset: 0,
+        limit: WIKI_PAGE_SIZE,
+        signal
+      });
+      if (seq !== searchSeq || !resultsBox || !resultsBox.isConnected) return;
+
+      const items = Array.isArray(res && res.items) ? res.items : [];
+      totalCount = Number(res && res.total) || items.length;
+      loadedCount = items.length;
+      hasMoreBottom = Boolean(res && res.hasMore);
+
+      resultsBox.innerHTML = '';
+      if (!items.length) {
+        if (metaEl) metaEl.textContent = `0 resultados para "${q}"`;
+        resultsBox.innerHTML = `<div class="dct-terms-status">Nenhum artigo encontrado na Wikipédia para "${escapeHtml(q)}".</div>`;
+        return;
+      }
+
+      if (metaEl) {
+        metaEl.textContent = `${totalCount.toLocaleString('pt-BR')} resultado(s) na Wikipédia para "${q}"`;
+      }
+
+      const frag = document.createDocumentFragment();
+      for (const item of items) {
+        frag.appendChild(createWikiResultButton(item));
+      }
+      resultsBox.appendChild(frag);
+      resultsBox.scrollTop = 0;
+    } catch (err) {
+      if (seq !== searchSeq || (err && err.name === 'AbortError') || !resultsBox || !resultsBox.isConnected) {
+        return;
+      }
+      const msg = (err && err.message) || 'Verifique sua conexão com a internet.';
+      appLogger.warn('WIKI_SEARCH', `Falha ao pesquisar "${q}" na Wikipédia: ${msg}`, err);
+      if (metaEl) metaEl.textContent = 'Erro ao consultar a Wikipédia';
+      resultsBox.innerHTML = `<div class="dct-terms-status">Não foi possível pesquisar na Wikipédia. ${escapeHtml(msg)}</div>`;
+    }
+  }
+
+  async function loadNextWikiPage() {
+    if (!activeQuery || !hasMoreBottom || loadingBottom || !resultsBox) return;
+    const seq = searchSeq;
+    loadingBottom = true;
+
+    try {
+      const res = await searchWikipediaPt(activeQuery, {
+        offset: loadedCount,
+        limit: WIKI_PAGE_SIZE,
+        signal: activeAbort ? activeAbort.signal : null
+      });
+      if (seq !== searchSeq || !resultsBox || !resultsBox.isConnected) return;
+
+      const items = Array.isArray(res && res.items) ? res.items : [];
+      if (!items.length) {
+        hasMoreBottom = false;
+        return;
+      }
+
+      const frag = document.createDocumentFragment();
+      for (const item of items) {
+        frag.appendChild(createWikiResultButton(item));
+      }
+      resultsBox.appendChild(frag);
+      loadedCount += items.length;
+      hasMoreBottom = Boolean(res && res.hasMore);
+    } catch (err) {
+      if (err && err.name !== 'AbortError') {
+        appLogger.warn('WIKI_SEARCH', 'Falha ao carregar mais resultados da Wikipédia', err);
+      }
+    } finally {
+      loadingBottom = false;
+    }
+  }
+
+  resultsBox?.addEventListener('scroll', () => {
+    if (!resultsBox || !hasMoreBottom || loadingBottom) return;
+    const distBottom = resultsBox.scrollHeight - (resultsBox.scrollTop + resultsBox.clientHeight);
+    if (distBottom < 220) {
+      loadNextWikiPage();
+    }
+  }, { passive: true });
+
+  resultsBox?.addEventListener('click', async (ev) => {
+    const btn = ev.target.closest('.dct-terms-item');
+    if (!btn) return;
+    const title = typeof btn.__wikiTitle === 'string'
+      ? btn.__wikiTitle
+      : (btn.querySelector('.dct-terms-item-text')?.textContent || '').trim();
+    if (!title) return;
+
+    if (activeAbort) {
+      try { activeAbort.abort(); } catch (err) { /* noop */ }
+      activeAbort = null;
+    }
+
+    closeModal();
+    if (store.getActiveMode() !== 'dictionary') {
+      store.setActiveMode('dictionary');
+    }
+    await openDictionaryEntry(title, {
+      modulePath: WIKIPEDIA_DICT_PATH,
+      pushHistory: true,
+      fallbackAll: false,
+      directWord: true
+    });
+  });
+
+  searchBtn?.addEventListener('click', () => {
+    if (debounceTimer) window.clearTimeout(debounceTimer);
+    runWikiSearch(input ? input.value : '');
+  });
+
+  input?.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter') {
+      ev.preventDefault();
+      if (debounceTimer) window.clearTimeout(debounceTimer);
+      runWikiSearch(input.value || '');
+    }
+  });
+
+  input?.addEventListener('input', () => {
+    if (debounceTimer) window.clearTimeout(debounceTimer);
+    const val = (input.value || '').trim();
+    if (!val) {
+      renderRecentsList();
+      return;
+    }
+    if (val.length < 2) return;
+    debounceTimer = window.setTimeout(() => {
+      runWikiSearch(val);
+    }, 360);
+  });
+
+  renderRecentsList();
+  window.requestAnimationFrame(() => {
+    if (input && input.isConnected) {
+      input.focus();
+    }
+  });
+}
+
 export async function openActiveDictionaryTerms() {
   const active = getActiveModule();
   if (!active) {
     callbacks.onToast('Nenhum dicionário selecionado.');
+    return;
+  }
+
+  if (isWikipediaModule(active)) {
+    await openWikipediaTermsModal(active);
     return;
   }
 
@@ -1584,6 +2125,22 @@ function bindReaderEvents() {
 
   container.addEventListener('click', (ev) => {
     if (store.getActiveMode() !== 'dictionary') return;
+
+    const wikiLink = ev.target.closest('[data-wiki-title]');
+    if (wikiLink) {
+      const targetTitle = (wikiLink.getAttribute('data-wiki-title') || '').trim();
+      if (targetTitle) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        openDictionaryEntry(targetTitle, {
+          modulePath: WIKIPEDIA_DICT_PATH,
+          pushHistory: true,
+          fallbackAll: false,
+          directWord: true
+        });
+      }
+      return;
+    }
 
     const imgEl = ev.target.closest('img.dct-img');
     if (imgEl && !imgEl.classList.contains('is-loading') && (imgEl.currentSrc || imgEl.src)) {
