@@ -20,12 +20,18 @@ import {
   getLibraryFacets,
   queryLibraryBooks,
   updateLibraryBookMeta,
-  getBookCoverDataUrl
+  getBookCoverDataUrl,
+  invalidateBookCoverCache,
+  clearLibraryNativeImageCache
 } from '../formats/library-service.js';
 import {
   openLibraryAiOrganizerModal,
   closeLibraryAiOrganizerModal
 } from './library-ai-organizer.js';
+import {
+  openLibraryCoverBatchModal,
+  closeLibraryCoverManagerModal
+} from './library-cover-manager.js';
 import {
   openLocalBackupDialog,
   openFoldersAndAddDialog,
@@ -34,10 +40,15 @@ import {
   openEditBookDialog
 } from './library-dialogs.js';
 import { mountLibraryReader } from './library-reader-view.js';
+import {
+  registerOrActivateTab,
+  updateTabMeta
+} from './app-tabs-manager.js';
 import { renderUiIcon } from './ui-icons.js';
 
 const PAGE_SIZE = 80;
 const UI_REV = 6;
+const LIBRARY_TAB_ID = 'ws:library';
 
 const ICON_FILTER_SVG =
   '<svg class="ui-ic" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
@@ -153,10 +164,10 @@ export function ensureLibraryStyles() {
 /**
  * Em modo acoplado (docked), apenas suspende e oculta o DOM da Biblioteca (Keep-Alive)
  * para que a reabertura seja instantânea (0 ms) sem perder capas, rolagem ou livro aberto.
- * Passe `{ destroy: true }` se quiser desmontar completamente da memória.
  */
 export function closeLibraryModal({ destroy = false } = {}) {
   closeLibraryAiOrganizerModal();
+  closeLibraryCoverManagerModal({ removeFromTabs: false });
 
   if (!destroy && activeController && activeController.docked && activeOverlay && activeOverlay.isConnected) {
     activeController.suspend();
@@ -479,6 +490,35 @@ export async function openLibraryModal({
     return 'Todos os livros';
   }
 
+  function getTabSubtitle() {
+    if (state.activeReaderBook) {
+      return state.activeReaderBook.title || state.activeReaderBook.fileName || 'Leitor';
+    }
+    return getTriggerLabel();
+  }
+
+  function syncLibraryTabEntry({ activate = false } = {}) {
+    if (!docked || destroyed) return;
+    registerOrActivateTab({
+      id: LIBRARY_TAB_ID,
+      kind: 'workspace',
+      title: 'Biblioteca',
+      subtitle: getTabSubtitle(),
+      icon: 'library',
+      activate,
+      onActivate: () => {
+        window.dispatchEvent(new CustomEvent('app:activate-workspace-tab', { detail: { workspace: 'library' } }));
+        if (suspended) resumeLibrary();
+      },
+      onClose: ({ keepTab = false } = {}) => {
+        if (keepTab) suspendLibrary();
+        else closeLibraryModal({ destroy: true });
+      },
+      getPreviewEl: () => overlay,
+      getSubtitle: getTabSubtitle
+    });
+  }
+
   function getFilterBoxLabel() {
     const viewMap = { shelf: 'Estante', grid: 'Grade', list: 'Lista' };
     const viewLbl = viewMap[state.viewMode] || 'Estante';
@@ -613,6 +653,48 @@ export async function openLibraryModal({
     }
   }
 
+  function refreshSingleCoverInShelfDom(bookId, newCoverPath) {
+    const idx = state.books.findIndex((b) => b && b.id === bookId);
+    if (idx < 0) return;
+    const book = state.books[idx];
+    book.coverPath = String(newCoverPath || '');
+    invalidateBookCoverCache(book.path);
+
+    if (!shelfScrollEl) return;
+    const coverBtn = shelfScrollEl.querySelector(`[data-cover-book-idx="${idx}"]`);
+    if (!coverBtn) return;
+
+    coverBtn.dataset.coverRequested = '0';
+    const existingImg = coverBtn.querySelector('.lib-book-cover-img');
+    if (existingImg) {
+      const ph = document.createElement('div');
+      ph.className = 'lib-book-cover-placeholder';
+      ph.innerHTML =
+        `<span class="lib-cover-ph-title">${escapeHtml(book.title)}</span>` +
+        `<span class="lib-cover-ph-fmt">${escapeHtml(book.format || '')}</span>`;
+      existingImg.replaceWith(ph);
+    }
+    hydrateCoverTarget(coverBtn);
+  }
+
+  function openCoversManagerFromMenu(initialAction = 'overview') {
+    if (!state.books.length) {
+      emitToast('Nenhum livro carregado na página principal atual.');
+      return;
+    }
+    openLibraryCoverBatchModal({
+      books: state.books,
+      scopeLabel: getTriggerLabel(),
+      initialAction,
+      onCoverUpdated: (book, nextCoverPath) => {
+        if (book && book.id) {
+          refreshSingleCoverInShelfDom(book.id, nextCoverPath);
+        }
+      },
+      onToast: emitToast
+    });
+  }
+
   // ==========================================================================
   // KEEP-ALIVE: SUSPENDER AO SAIR / REATIVAR EM 0 MS AO VOLTAR
   // ==========================================================================
@@ -646,9 +728,9 @@ export async function openLibraryModal({
     restoringScroll = true;
     overlay.classList.remove('hidden');
     overlay.removeAttribute('data-lib-suspended');
+    syncLibraryTabEntry({ activate: true });
     syncTopChrome();
 
-    // Restaura a rolagem exata perdida pelo display:none do WebView
     if (state.activeReaderBook) {
       const rdStage = readerViewEl ? readerViewEl.querySelector('#lib-rd-stage') : null;
       if (rdStage && savedReaderScrollTop > 0) {
@@ -684,7 +766,6 @@ export async function openLibraryModal({
       restoringScroll = false;
     }
 
-    // Revalidação silenciosa apenas se o cache foi invalidado enquanto a Biblioteca estava oculta
     const cachedSummary = getCachedLibrarySummary();
     if (!cachedSummary && !state.loadingBooks) {
       refreshAll({ keepScroll: true, forceSummary: false });
@@ -700,8 +781,8 @@ export async function openLibraryModal({
     resume: resumeLibrary
   };
 
-  // Recebe ações vindas do menu dos três pontos da barra superior (Organizador IA, Backup, Adicionar livro)
-  const onLibraryMenuAction = (ev) => {
+  // Ações vindas do menu dos três pontos exclusivo da Biblioteca
+  const onLibraryMenuAction = async (ev) => {
     if (destroyed || suspended) return;
     const action = ev && ev.detail && ev.detail.action ? String(ev.detail.action) : '';
     if (!action) return;
@@ -723,6 +804,18 @@ export async function openLibraryModal({
       openLocalBackupModal();
     } else if (action === 'add_book') {
       openFoldersAndAddModal();
+    } else if (action === 'covers_overview') {
+      openCoversManagerFromMenu('overview');
+    } else if (action === 'covers_detect') {
+      openCoversManagerFromMenu('detect');
+    } else if (action === 'covers_extract_pdf') {
+      openCoversManagerFromMenu('extract_pdf');
+    } else if (action === 'covers_download_internet') {
+      openCoversManagerFromMenu('download_internet');
+    } else if (action === 'covers_clear_cache') {
+      await clearLibraryNativeImageCache();
+      emitToast('Cache de capas limpo. Recarregando em alta qualidade...');
+      renderShelfContent({ preserveScrollTop: shelfScrollEl ? shelfScrollEl.scrollTop : 0 });
     }
   };
   window.addEventListener('app:library-menu-action', onLibraryMenuAction);
@@ -753,6 +846,7 @@ export async function openLibraryModal({
       openBook: serializeOpenBookSnapshot(state.activeReaderBook)
     });
     closeLibraryAiOrganizerModal();
+    closeLibraryCoverManagerModal({ removeFromTabs: false });
     closeMenus();
     closeActiveReader({ persistClosed: false });
     disconnectCoverObserver();
@@ -783,6 +877,8 @@ export async function openLibraryModal({
 
   function syncUnifiedTopbar() {
     if (!docked || destroyed || suspended) return;
+
+    updateTabMeta(LIBRARY_TAB_ID, { subtitle: getTabSubtitle() });
 
     if (state.activeReaderBook) {
       const titleLbl = state.activeReaderBook.title || state.activeReaderBook.fileName || 'Leitor';
@@ -1778,7 +1874,7 @@ export async function openLibraryModal({
   }
 
   // ==========================================================================
-  // RENDERIZAÇÃO DA ESTANTE (CAPAS VIA CACHE LOCAL + IMG.DECODE ASSÍNCRONO)
+  // RENDERIZAÇÃO DA ESTANTE (CAPAS ALTA NITIDEZ + IMG.DECODE ASSÍNCRONO)
   // ==========================================================================
 
   function hydrateCoverTarget(el) {
@@ -1788,7 +1884,8 @@ export async function openLibraryModal({
     const book = state.books[idx];
     if (!book) return;
 
-    const reqWidth = state.viewMode === 'list' ? 140 : 210;
+    // Alta definição para telas de tablet/HiDPI (280px lista / 440px estante e grade)
+    const reqWidth = state.viewMode === 'list' ? 280 : 440;
     getBookCoverDataUrl(book, { maxWidth: reqWidth }).then((coverUrl) => {
       if (destroyed || !coverUrl || !el.isConnected) return;
       const img = document.createElement('img');
@@ -1802,7 +1899,11 @@ export async function openLibraryModal({
         if (destroyed || !el.isConnected) return;
         const ph = el.querySelector('.lib-book-cover-placeholder');
         if (ph) ph.replaceWith(img);
-        else if (!el.querySelector('.lib-book-cover-img')) el.prepend(img);
+        else {
+          const oldImg = el.querySelector('.lib-book-cover-img');
+          if (oldImg) oldImg.replaceWith(img);
+          else el.prepend(img);
+        }
       };
 
       if (typeof img.decode === 'function') {
@@ -2214,7 +2315,6 @@ export async function openLibraryModal({
         if (shelfScrollEl && savedShelfScrollTop > 0) {
           shelfScrollEl.scrollTop = savedShelfScrollTop;
         }
-        // Atualiza apenas se algum dado mudou; caso contrário mantém a estante instantânea
         if (!getCachedLibrarySummary()) {
           refreshAll({ keepScroll: true, forceSummary: false });
         } else {
@@ -2387,6 +2487,7 @@ export async function openLibraryModal({
     }
   });
 
+  syncLibraryTabEntry({ activate: true });
   syncTopChrome();
   const shouldKeepScrollOnOpen = Boolean(restoreMemory && (state.pendingRestoreScroll > 0 || state.pendingRestoreCount > PAGE_SIZE));
   await refreshAll({
