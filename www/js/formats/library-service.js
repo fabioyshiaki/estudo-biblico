@@ -1,9 +1,10 @@
 /**
- * Serviço da Biblioteca (v6.2).
+ * Serviço da Biblioteca (v6.5 — Streaming Local via convertFileSrc sem Base64 +
+ * Fila Prioritária de PDF com Gerações de Prefetch + Caches Ampliados + 4 Workers de Capas).
  * Comunica-se com o plugin nativo LibraryReader em modo somente leitura para livros,
  * gerencia backup/restauração local no aparelho, detecção de livros duplicados e
  * ocultação no catálogo, inspeção progressiva (páginas 1..7) para o Organizador IA,
- * caches leves de capas/páginas/capítulos/facetas e preferências do leitor.
+ * caches de alta capacidade para capas/páginas/capítulos/facetas e preferências do leitor.
  */
 
 import { appLogger } from '../core/logger.js';
@@ -31,10 +32,13 @@ const DEFAULT_LIBRARY_PREFS = Object.freeze({
   aiModelId: 'gemini-3.5-flash-lite'
 });
 
-const MAX_COVER_CACHE = 220;
-const MAX_PDF_PAGE_CACHE = 18;
-const MAX_EPUB_CHAPTER_CACHE = 12;
-const MAX_CONCURRENT_COVERS = 2;
+// Caches dimensionados para URLs leves (arquivos ficam no cache nativo em disco, fora do heap JS)
+const MAX_COVER_CACHE = 2000;
+const MAX_PDF_FILE_PAGE_CACHE = 120;
+const MAX_PDF_BASE64_PAGE_CACHE = 6;
+const MAX_EPUB_META_CACHE = 16;
+const MAX_EPUB_CHAPTER_CACHE = 24;
+const MAX_CONCURRENT_COVERS = 4;
 
 let summaryCache = null;
 const facetsCache = new Map();
@@ -48,14 +52,18 @@ let lastLibraryStats = {
   organizedCount: 0
 };
 
-const coverCache = new Map();       // key -> string | null
-const coverInFlight = new Map();    // key -> Promise<string | null>
+const coverCache = new Map();          // key -> string | null
+const coverInFlight = new Map();       // key -> Promise<string | null>
 const coverQueue = [];
 let activeCoverWorkers = 0;
 
-const pdfPageCache = new Map();     // key -> pageObj
-const epubMetaCache = new Map();    // path -> openEpubObj
-const epubChapterCache = new Map(); // key -> chapterObj
+const pdfFilePageCache = new Map();    // key -> pageObj (com URL local convertFileSrc)
+const pdfBase64PageCache = new Map();  // key -> pageObj (Base64 para OCR IA / fallback)
+const pdfPageInFlight = new Map();     // key -> { priority, promise }
+let pdfRenderGeneration = 1;
+
+const epubMetaCache = new Map();       // path -> openEpubObj
+const epubChapterCache = new Map();    // key -> chapterObj
 
 function getPlugin() {
   if (typeof window === 'undefined') return null;
@@ -76,6 +84,27 @@ function requirePlugin() {
   return plugin;
 }
 
+function canUseFileSrc() {
+  return Boolean(
+    typeof window !== 'undefined' &&
+    window.Capacitor &&
+    typeof window.Capacitor.convertFileSrc === 'function'
+  );
+}
+
+export function convertLocalFileToSrc(filePath) {
+  const raw = String(filePath || '').trim();
+  if (!raw) return '';
+  if (canUseFileSrc()) {
+    try {
+      return window.Capacitor.convertFileSrc(raw);
+    } catch (err) {
+      return '';
+    }
+  }
+  return '';
+}
+
 function setBoundedMap(map, key, value, maxSize) {
   if (map.has(key)) map.delete(key);
   map.set(key, value);
@@ -90,6 +119,10 @@ export function getLibraryStatsSnapshot() {
   return { ...lastLibraryStats };
 }
 
+export function getCachedLibrarySummary() {
+  return summaryCache;
+}
+
 export function invalidateLibraryCache({ keepCovers = true } = {}) {
   summaryCache = null;
   facetsCache.clear();
@@ -99,9 +132,34 @@ export function invalidateLibraryCache({ keepCovers = true } = {}) {
 }
 
 export function clearLibraryReaderCaches() {
-  pdfPageCache.clear();
+  pdfFilePageCache.clear();
+  pdfBase64PageCache.clear();
+  pdfPageInFlight.clear();
   epubMetaCache.clear();
   epubChapterCache.clear();
+  pdfRenderGeneration++;
+}
+
+export async function clearLibraryNativeImageCache() {
+  clearLibraryReaderCaches();
+  coverCache.clear();
+  const plugin = getPlugin();
+  if (plugin && typeof plugin.clearLibraryImageCache === 'function') {
+    try {
+      await plugin.clearLibraryImageCache();
+    } catch (err) {
+      // Ignora em builds antigos sem o método
+    }
+  }
+}
+
+export function bumpPdfRenderGeneration() {
+  pdfRenderGeneration += 1;
+  return pdfRenderGeneration;
+}
+
+export function getPdfRenderGeneration() {
+  return pdfRenderGeneration;
 }
 
 // ============================================================================
@@ -501,7 +559,12 @@ export async function saveLibraryReadingProgress(id, {
       currentChapter: Math.trunc(Number(currentChapter)),
       progressPct: Math.max(0, Math.min(100, Number(progressPct) || 0))
     });
-    summaryCache = null;
+    if (summaryCache && summaryCache.lastBook && summaryCache.lastBook.id === Number(id)) {
+      if (currentPage >= 0) summaryCache.lastBook.currentPage = Math.trunc(Number(currentPage));
+      if (totalPages > 0) summaryCache.lastBook.totalPages = Math.trunc(Number(totalPages));
+      if (currentChapter >= 0) summaryCache.lastBook.currentChapter = Math.trunc(Number(currentChapter));
+      summaryCache.lastBook.progressPct = Math.max(0, Math.min(100, Number(progressPct) || 0));
+    }
     return res;
   } catch (err) {
     appLogger.warn('LIBRARY', 'Falha ao salvar progresso de leitura', err);
@@ -549,7 +612,7 @@ export async function clearLibraryCatalog() {
 }
 
 // ============================================================================
-// CAPAS COM FILA DE CONCORRÊNCIA CONTROLADA
+// CAPAS COM 4 WORKERS PARALELOS + ARQUIVO LOCAL (ZERO BASE64 NO HEAP JS)
 // ============================================================================
 
 function pumpCoverQueue() {
@@ -578,6 +641,8 @@ export function getBookCoverDataUrl(book, { maxWidth = 220 } = {}) {
     return coverInFlight.get(cacheKey);
   }
 
+  const useFile = canUseFileSrc();
+
   const promise = new Promise((resolve) => {
     coverQueue.push(async () => {
       try {
@@ -590,9 +655,18 @@ export function getBookCoverDataUrl(book, { maxWidth = 220 } = {}) {
           path: String(book.path),
           format: String(book.format || ''),
           coverPath: String(book.coverPath || ''),
-          maxWidth: Number(maxWidth) || 220
+          maxWidth: Number(maxWidth) || 220,
+          preferFile: useFile
         });
-        const url = (res && res.ok && res.dataUrl) ? String(res.dataUrl) : null;
+        let url = null;
+        if (res && res.ok) {
+          if (res.filePath && useFile) {
+            url = convertLocalFileToSrc(res.filePath) || null;
+          }
+          if (!url && res.dataUrl) {
+            url = String(res.dataUrl);
+          }
+        }
         setBoundedMap(coverCache, cacheKey, url, MAX_COVER_CACHE);
         resolve(url);
       } catch (err) {
@@ -610,47 +684,141 @@ export function getBookCoverDataUrl(book, { maxWidth = 220 } = {}) {
 }
 
 // ============================================================================
-// LEITOR DE PDF (SOMENTE LEITURA + CACHE DE PÁGINAS ADJACENTES)
+// LEITOR DE PDF (SOMENTE LEITURA + ARQUIVO LOCAL + FILA PRIORITÁRIA + CACHE 120 PÁGS)
 // ============================================================================
+
+function normalizePdfRenderParams(path, pageIndex, {
+  maxWidth = 1200,
+  quality = 85,
+  preferFile = false
+} = {}) {
+  const cleanPath = String(path || '');
+  const idx = Math.max(0, Math.trunc(Number(pageIndex) || 0));
+  const w = Math.max(180, Math.min(2200, Math.round(Number(maxWidth) || 1200)));
+  const q = Math.max(55, Math.min(95, Math.round(Number(quality) || 85)));
+  const useFile = Boolean(preferFile) && canUseFileSrc();
+  const key = `${cleanPath}::${idx}::${w}::${q}::${useFile ? 'f' : 'b'}`;
+  return { cleanPath, idx, w, q, useFile, key };
+}
+
+export function getCachedPdfBookPage(path, pageIndex, opts = {}) {
+  const { useFile, key } = normalizePdfRenderParams(path, pageIndex, {
+    ...opts,
+    preferFile: opts.preferFile !== false
+  });
+  const map = useFile ? pdfFilePageCache : pdfBase64PageCache;
+  if (!map.has(key)) return null;
+  const hit = map.get(key);
+  // Atualiza ordem LRU
+  map.delete(key);
+  map.set(key, hit);
+  return hit;
+}
 
 export async function openPdfBook(path) {
   const plugin = requirePlugin();
+  bumpPdfRenderGeneration();
   return plugin.openPdf({ path: String(path || '') });
 }
 
-export async function renderPdfBookPage(path, pageIndex, { maxWidth = 1200, quality = 85 } = {}) {
+export async function renderPdfBookPage(path, pageIndex, {
+  maxWidth = 1200,
+  quality = 85,
+  preferFile = false,
+  priority = 1,
+  generation = 0
+} = {}) {
   const plugin = requirePlugin();
-  const cleanPath = String(path || '');
-  const idx = Math.max(0, Math.trunc(Number(pageIndex) || 0));
-  const w = Math.max(320, Math.min(2200, Math.round(Number(maxWidth) || 1200)));
-  const q = Math.max(60, Math.min(95, Math.round(Number(quality) || 85)));
-
-  const key = `${cleanPath}::${idx}::${w}`;
-  if (pdfPageCache.has(key)) {
-    return pdfPageCache.get(key);
-  }
-
-  const res = await plugin.renderPdfPage({
-    path: cleanPath,
-    pageIndex: idx,
-    maxWidth: w,
-    quality: q
+  const { cleanPath, idx, w, q, useFile, key } = normalizePdfRenderParams(path, pageIndex, {
+    maxWidth,
+    quality,
+    preferFile
   });
-  if (res && res.ok) {
-    setBoundedMap(pdfPageCache, key, res, MAX_PDF_PAGE_CACHE);
+  const cacheMap = useFile ? pdfFilePageCache : pdfBase64PageCache;
+  const cacheCap = useFile ? MAX_PDF_FILE_PAGE_CACHE : MAX_PDF_BASE64_PAGE_CACHE;
+
+  if (cacheMap.has(key)) {
+    const cached = cacheMap.get(key);
+    cacheMap.delete(key);
+    cacheMap.set(key, cached);
+    return cached;
   }
-  return res;
+
+  const reqPriority = Math.max(0, Math.trunc(Number(priority) || 1));
+  const existingFlight = pdfPageInFlight.get(key);
+  if (existingFlight && existingFlight.priority <= reqPriority) {
+    return existingFlight.promise;
+  }
+
+  const reqGen = Math.max(0, Math.trunc(Number(generation) || 0));
+
+  const promise = (async () => {
+    const res = await plugin.renderPdfPage({
+      path: cleanPath,
+      pageIndex: idx,
+      maxWidth: w,
+      quality: q,
+      preferFile: useFile,
+      priority: reqPriority,
+      generation: reqGen
+    });
+
+    if (res && res.ok && !res.cancelled) {
+      let imageUrl = '';
+      if (useFile && res.filePath) {
+        imageUrl = convertLocalFileToSrc(res.filePath);
+      }
+      if (!imageUrl && res.dataUrl) {
+        imageUrl = String(res.dataUrl);
+      }
+      const normalized = {
+        ...res,
+        imageUrl,
+        dataUrl: useFile ? (imageUrl || res.dataUrl || '') : (res.dataUrl || imageUrl || '')
+      };
+      setBoundedMap(cacheMap, key, normalized, cacheCap);
+      return normalized;
+    }
+    return res;
+  })().finally(() => {
+    const cur = pdfPageInFlight.get(key);
+    if (cur && cur.promise === promise) {
+      pdfPageInFlight.delete(key);
+    }
+  });
+
+  pdfPageInFlight.set(key, { priority: reqPriority, promise });
+  return promise;
 }
 
-export function prefetchPdfBookPage(path, pageIndex, { maxWidth = 1200, quality = 85 } = {}) {
+export function prefetchPdfBookPage(path, pageIndex, {
+  maxWidth = 1200,
+  quality = 85,
+  preferFile = true,
+  priority = 10,
+  generation = 0
+} = {}) {
   if (!isLibraryReaderAvailable()) return;
   const idx = Math.trunc(Number(pageIndex));
   if (idx < 0) return;
-  renderPdfBookPage(path, idx, { maxWidth, quality }).catch(() => {});
+
+  const { useFile, key } = normalizePdfRenderParams(path, idx, { maxWidth, quality, preferFile });
+  const cacheMap = useFile ? pdfFilePageCache : pdfBase64PageCache;
+  if (cacheMap.has(key) || pdfPageInFlight.has(key)) return;
+
+  const gen = generation > 0 ? generation : pdfRenderGeneration;
+  renderPdfBookPage(path, idx, {
+    maxWidth,
+    quality,
+    preferFile: useFile,
+    priority: Math.max(5, Number(priority) || 10),
+    generation: gen
+  }).catch(() => {});
 }
 
 export async function closePdfBook() {
   if (!isLibraryReaderAvailable()) return;
+  bumpPdfRenderGeneration();
   try {
     await getPlugin().closePdf();
   } catch (err) {
@@ -659,7 +827,7 @@ export async function closePdfBook() {
 }
 
 // ============================================================================
-// LEITOR DE EPUB (METADADOS, SUMÁRIO, CAPÍTULOS HTML E BUSCA)
+// LEITOR DE EPUB (METADADOS, SUMÁRIO, CAPÍTULOS HTML, PREFETCH E BUSCA)
 // ============================================================================
 
 export async function openEpubBook(path) {
@@ -670,7 +838,7 @@ export async function openEpubBook(path) {
   }
   const res = await plugin.openEpub({ path: cleanPath });
   if (res && res.ok) {
-    setBoundedMap(epubMetaCache, cleanPath, res, 6);
+    setBoundedMap(epubMetaCache, cleanPath, res, MAX_EPUB_META_CACHE);
   }
   return res;
 }
@@ -681,13 +849,25 @@ export async function loadEpubChapter(path, chapterIndex) {
   const idx = Math.max(0, Math.trunc(Number(chapterIndex) || 0));
   const key = `${cleanPath}::${idx}`;
   if (epubChapterCache.has(key)) {
-    return epubChapterCache.get(key);
+    const cached = epubChapterCache.get(key);
+    epubChapterCache.delete(key);
+    epubChapterCache.set(key, cached);
+    return cached;
   }
   const res = await plugin.getEpubChapter({ path: cleanPath, chapterIndex: idx });
   if (res && res.ok) {
     setBoundedMap(epubChapterCache, key, res, MAX_EPUB_CHAPTER_CACHE);
   }
   return res;
+}
+
+export function prefetchEpubChapter(path, chapterIndex) {
+  if (!isLibraryReaderAvailable()) return;
+  const idx = Math.trunc(Number(chapterIndex));
+  if (idx < 0) return;
+  const key = `${String(path || '')}::${idx}`;
+  if (epubChapterCache.has(key)) return;
+  loadEpubChapter(path, idx).catch(() => {});
 }
 
 export async function searchInEpubBook(path, query, { maxResults = 40 } = {}) {
