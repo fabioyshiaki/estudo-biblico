@@ -1,11 +1,12 @@
 /**
- * Leitor interno da Biblioteca (v6.2 — PDF e EPUB em modo somente leitura).
+ * Leitor interno da Biblioteca (v6.5 — PDF ultraveloz sem Base64 + 2 Estágios +
+ * Prefetch Direcional Prioritário + Decodificação Assíncrona + EPUB com Prefetch).
  * - Botões adjacentes e separados na barra superior para Capítulos/Sumário, Marcações e Busca (PDF & EPUB).
  * - Gestos táteis: arrasto horizontal (1 dedo) para mudar página/capítulo no modo paginado e
  *   pinça com 2 dedos para zoom no PDF ou ajuste de fonte no EPUB.
  * - Modo Contínuo vertical (rolar para baixo) e Modo Paginado tanto para PDF quanto para EPUB.
  * - Camada transparente de texto selecionável, destaque de busca e links clicáveis de passagens
- *   bíblicas (PT/EN/ES) sobre PDFs (PdfBox + ML Kit OCR off-line) e capítulos EPUB.
+ *   bíblicas (PT/EN/ES) desacoplada da renderização visual (debounce) para nunca atrasar a virada de página.
  * - Delega painéis de Sumário/Marcações para `library-reader-panels.js` e Busca/Ajustes/Separador
  *   de Páginas Duplas para `library-reader-tools-drawer.js`.
  */
@@ -17,10 +18,13 @@ import {
   saveLibraryReadingProgress,
   openPdfBook,
   renderPdfBookPage,
+  getCachedPdfBookPage,
   prefetchPdfBookPage,
+  bumpPdfRenderGeneration,
   closePdfBook,
   openEpubBook,
-  loadEpubChapter
+  loadEpubChapter,
+  prefetchEpubChapter
 } from '../formats/library-service.js';
 import {
   getBookToc,
@@ -52,7 +56,9 @@ const ICON_BOOKMARK_SVG =
   '<svg class="ui-ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
   '<path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path></svg>';
 
-const MAX_CONT_PDF_RADIUS = 10;
+const MAX_CONT_PDF_RADIUS = 18;
+const TEXT_LAYER_DEBOUNCE_MS = 220;
+const CONT_TEXT_LAYER_DEBOUNCE_MS = 180;
 
 function escapeHtml(str) {
   return String(str || '')
@@ -70,6 +76,33 @@ function resolveEffectivePdfMode(prefMode) {
   if (appTheme === 'dark') return 'night';
   if (appTheme === 'sepia') return 'sepia';
   return 'original';
+}
+
+function resolvePageImageUrl(res) {
+  if (!res || typeof res !== 'object') return '';
+  return String(res.imageUrl || res.dataUrl || '');
+}
+
+function decodeImageUrlOffscreen(url) {
+  return new Promise((resolve) => {
+    if (!url) {
+      resolve(false);
+      return;
+    }
+    const img = new Image();
+    img.decoding = 'async';
+    img.src = url;
+    if (typeof img.decode === 'function') {
+      img.decode().then(() => resolve(true), () => resolve(true));
+      return;
+    }
+    if (img.complete) {
+      resolve(true);
+      return;
+    }
+    img.onload = () => resolve(true);
+    img.onerror = () => resolve(false);
+  });
 }
 
 export function mountLibraryReader({
@@ -96,7 +129,7 @@ export function mountLibraryReader({
   let activeDrawer = ''; // '' | 'toc' | 'bookmarks' | 'search' | 'display'
   let bookState = { ...book };
 
-  // Estado de Sumário e Marcações (v6)
+  // Estado de Sumário e Marcações
   let dbTocItems = [];
   let bookBookmarks = [];
   const studyPanelState = {
@@ -111,10 +144,12 @@ export function mountLibraryReader({
   // Estado PDF
   let pdfPageCount = Math.max(0, Number(book.totalPages) || 0);
   let pdfPageIndex = Math.max(0, Number(book.currentPage) || 0);
-  let pdfPageAspectRatio = 0.707; // largura / altura estimada até carregar 1ª página
+  let pdfDirection = 1; // +1 avançando, -1 voltando
+  let pdfPageAspectRatio = 0.707;
   let pdfContObserver = null;
   const pdfContLoadedPages = new Set();
   const pdfContLoadingPages = new Set();
+  const contTextTimers = new Map();
 
   const pdfSearchState = {
     query: '',
@@ -153,9 +188,10 @@ export function mountLibraryReader({
     hits: []
   };
 
-  // Controle de scroll, pinça e persistência com debounce
+  // Controle de scroll, pinça, camada de texto e persistência com debounce
   let scrollRafId = 0;
   let progressDebounceTimer = null;
+  let textLayerDebounceTimer = null;
   let zoomBadgeTimer = null;
   let pinchStartPdfZoom = prefs.pdfZoom;
   let pinchStartEpubSize = prefs.epubFontSize;
@@ -250,7 +286,19 @@ export function mountLibraryReader({
     }, 900);
   }
 
+  function clearPendingTextTimers() {
+    if (textLayerDebounceTimer) {
+      window.clearTimeout(textLayerDebounceTimer);
+      textLayerDebounceTimer = null;
+    }
+    for (const t of contTextTimers.values()) {
+      window.clearTimeout(t);
+    }
+    contTextTimers.clear();
+  }
+
   function disconnectObservers() {
+    clearPendingTextTimers();
     if (pdfContObserver) {
       try { pdfContObserver.disconnect(); } catch (err) { /* noop */ }
       pdfContObserver = null;
@@ -396,15 +444,68 @@ export function mountLibraryReader({
 
   function computePdfRenderWidth(zoomVal = prefs.pdfZoom) {
     const baseW = Math.max(360, (stageEl && stageEl.clientWidth) || window.innerWidth || 860);
-    return Math.min(2200, Math.max(680, Math.round(baseW * zoomVal * 1.45)));
+    const dprFactor = Math.min(1.6, Math.max(1.25, Number(window.devicePixelRatio) || 1.35));
+    return Math.min(2200, Math.max(720, Math.round(baseW * zoomVal * dprFactor)));
+  }
+
+  function computePdfPreviewWidth(fullWidth) {
+    return Math.min(520, Math.max(340, Math.round(fullWidth * 0.42)));
+  }
+
+  function schedulePdfDirectionalPrefetch(centerIdx, renderW, quality, generation) {
+    if (destroyed || !isPdf || pdfPageCount <= 1) return;
+    const dir = pdfDirection >= 0 ? 1 : -1;
+    const plan = [
+      { idx: centerIdx + dir, priority: 6, warmDecode: true },
+      { idx: centerIdx + (dir * 2), priority: 8, warmDecode: false },
+      { idx: centerIdx - dir, priority: 9, warmDecode: true },
+      { idx: centerIdx + (dir * 3), priority: 11, warmDecode: false }
+    ];
+
+    for (const step of plan) {
+      if (step.idx < 0 || step.idx >= pdfPageCount) continue;
+      if (step.warmDecode) {
+        const cached = getCachedPdfBookPage(bookState.path, step.idx, {
+          maxWidth: renderW,
+          quality,
+          preferFile: true
+        });
+        if (cached) {
+          const cachedUrl = resolvePageImageUrl(cached);
+          if (cachedUrl) decodeImageUrlOffscreen(cachedUrl);
+          continue;
+        }
+        renderPdfBookPage(bookState.path, step.idx, {
+          maxWidth: renderW,
+          quality,
+          preferFile: true,
+          priority: step.priority,
+          generation
+        })
+          .then((res) => {
+            if (destroyed || !res || !res.ok || res.cancelled) return;
+            const u = resolvePageImageUrl(res);
+            if (u) decodeImageUrlOffscreen(u);
+          })
+          .catch(() => {});
+      } else {
+        prefetchPdfBookPage(bookState.path, step.idx, {
+          maxWidth: renderW,
+          quality,
+          preferFile: true,
+          priority: step.priority,
+          generation
+        });
+      }
+    }
   }
 
   // ==========================================================================
-  // CAMADA DE TEXTO SELECIONÁVEL + DESTAQUES DE BUSCA + PASSAGENS BÍBLICAS NO PDF
+  // CAMADA DE TEXTO SELECIONÁVEL + DESTAQUES + PASSAGENS BÍBLICAS (DESACOPLADA)
   // ==========================================================================
 
   async function hydratePdfFrameTextLayer(frameEl, pageIdx, { scrollToHighlight = false } = {}) {
-    if (!frameEl || destroyed || !isPdf) return;
+    if (!frameEl || destroyed || !isPdf || !frameEl.isConnected) return;
     const textLayerEl = frameEl.querySelector('.lib-pdf-text-layer');
     const hlLayerEl = frameEl.querySelector('.lib-pdf-hl-layer');
     const brefLayerEl = frameEl.querySelector('.lib-pdf-bref-layer');
@@ -437,6 +538,35 @@ export function mountLibraryReader({
     }
   }
 
+  function schedulePdfTextLayerHydration(frameEl, pageIdx, seq, { scrollToHighlight = false } = {}) {
+    if (!frameEl || destroyed || !isPdf) return;
+    if (textLayerDebounceTimer) {
+      window.clearTimeout(textLayerDebounceTimer);
+      textLayerDebounceTimer = null;
+    }
+    const delay = scrollToHighlight ? 0 : TEXT_LAYER_DEBOUNCE_MS;
+    textLayerDebounceTimer = window.setTimeout(() => {
+      textLayerDebounceTimer = null;
+      if (destroyed || seq !== loadSeq || !frameEl.isConnected) return;
+      hydratePdfFrameTextLayer(frameEl, pageIdx, { scrollToHighlight });
+    }, delay);
+  }
+
+  function scheduleContinuousTextLayerHydration(frameEl, pageIdx, seq, { scrollToHighlight = false } = {}) {
+    if (!frameEl || destroyed || !isPdf) return;
+    if (contTextTimers.has(pageIdx)) {
+      window.clearTimeout(contTextTimers.get(pageIdx));
+      contTextTimers.delete(pageIdx);
+    }
+    const delay = scrollToHighlight ? 0 : CONT_TEXT_LAYER_DEBOUNCE_MS;
+    const tid = window.setTimeout(() => {
+      contTextTimers.delete(pageIdx);
+      if (destroyed || seq !== loadSeq || !frameEl.isConnected) return;
+      hydratePdfFrameTextLayer(frameEl, pageIdx, { scrollToHighlight });
+    }, delay);
+    contTextTimers.set(pageIdx, tid);
+  }
+
   function refreshAllVisiblePdfHighlights({ scrollToFirst = false } = {}) {
     if (!stageEl || !isPdf) return;
     const frames = stageEl.querySelectorAll('.lib-pdf-page-frame[data-page-idx]');
@@ -458,82 +588,168 @@ export function mountLibraryReader({
   }
 
   // ==========================================================================
-  // RENDERIZAÇÃO PDF — MODO PAGINADO
+  // RENDERIZAÇÃO PDF — MODO PAGINADO (2 ESTÁGIOS + ZERO BASE64 + SEM PISCAR)
   // ==========================================================================
+
+  function mountPagedPdfFrame(pageIdx, imgUrl, effMode) {
+    if (!stageEl) return null;
+    stageEl.innerHTML = `
+      <div class="lib-pdf-stage">
+        <div
+          class="lib-pdf-page-frame"
+          data-page-idx="${pageIdx}"
+          data-pdf-mode="${effMode}"
+          style="width:${Math.round(prefs.pdfZoom * 100)}%;"
+        >
+          <img
+            class="lib-pdf-page-img"
+            decoding="async"
+            src="${imgUrl}"
+            alt="Página ${pageIdx + 1} de ${pdfPageCount}"
+          />
+          <div class="lib-pdf-hl-layer" aria-hidden="true"></div>
+          <div class="lib-pdf-text-layer"></div>
+          <div class="lib-pdf-bref-layer"></div>
+        </div>
+      </div>
+    `;
+    stageEl.scrollTop = 0;
+    stageEl.scrollLeft = 0;
+    return stageEl.querySelector('.lib-pdf-page-frame');
+  }
 
   async function renderPdfPagedAt(targetIdx, { scrollToHighlight = false } = {}) {
     if (destroyed || !stageEl) return;
     disconnectObservers();
 
     const total = Math.max(1, pdfPageCount);
-    pdfPageIndex = Math.max(0, Math.min(total - 1, Math.trunc(Number(targetIdx) || 0)));
+    const nextIdx = Math.max(0, Math.min(total - 1, Math.trunc(Number(targetIdx) || 0)));
+    if (nextIdx !== pdfPageIndex) {
+      pdfDirection = nextIdx > pdfPageIndex ? 1 : -1;
+    }
+    pdfPageIndex = nextIdx;
     syncNavControls();
 
     const seq = ++loadSeq;
+    const gen = bumpPdfRenderGeneration();
     const renderW = computePdfRenderWidth(prefs.pdfZoom);
+    const fullQual = prefs.pdfQuality || 85;
     const effMode = resolveEffectivePdfMode(prefs.pdfVisualMode);
 
-    stageEl.innerHTML = '<div class="lib-empty-card"><p>Renderizando página...</p></div>';
+    // 1. Caminho instantâneo: já está em alta definição no cache em memória
+    const cachedFull = getCachedPdfBookPage(bookState.path, pdfPageIndex, {
+      maxWidth: renderW,
+      quality: fullQual,
+      preferFile: true
+    });
 
-    try {
-      const res = await renderPdfBookPage(bookState.path, pdfPageIndex, {
-        maxWidth: renderW,
-        quality: prefs.pdfQuality || 85
-      });
-      if (destroyed || seq !== loadSeq) return;
-      if (res && Number(res.pageCount) > 0) pdfPageCount = Number(res.pageCount);
-      if (res && Number(res.width) > 0 && Number(res.height) > 0) {
-        pdfPageAspectRatio = Math.max(0.42, Math.min(2.2, Number(res.width) / Number(res.height)));
+    if (cachedFull && resolvePageImageUrl(cachedFull)) {
+      if (Number(cachedFull.pageCount) > 0) pdfPageCount = Number(cachedFull.pageCount);
+      if (Number(cachedFull.width) > 0 && Number(cachedFull.height) > 0) {
+        pdfPageAspectRatio = Math.max(0.42, Math.min(2.2, Number(cachedFull.width) / Number(cachedFull.height)));
       }
+      const fullUrl = resolvePageImageUrl(cachedFull);
+      await decodeImageUrlOffscreen(fullUrl);
+      if (destroyed || seq !== loadSeq) return;
 
-      stageEl.innerHTML = `
-        <div class="lib-pdf-stage">
-          <div
-            class="lib-pdf-page-frame"
-            data-page-idx="${pdfPageIndex}"
-            data-pdf-mode="${effMode}"
-            style="width:${Math.round(prefs.pdfZoom * 100)}%;"
-          >
-            <img
-              class="lib-pdf-page-img"
-              src="${res.dataUrl}"
-              alt="Página ${pdfPageIndex + 1} de ${pdfPageCount}"
-            />
-            <div class="lib-pdf-hl-layer" aria-hidden="true"></div>
-            <div class="lib-pdf-text-layer"></div>
-            <div class="lib-pdf-bref-layer"></div>
-          </div>
-        </div>
-      `;
-      stageEl.scrollTop = 0;
-      stageEl.scrollLeft = 0;
+      const frameEl = mountPagedPdfFrame(pdfPageIndex, fullUrl, effMode);
       syncNavControls();
       persistProgressNow();
       if (activeDrawer === 'toc' || activeDrawer === 'bookmarks') renderDrawer();
 
-      const frameEl = stageEl.querySelector('.lib-pdf-page-frame');
-      const imgEl = frameEl && frameEl.querySelector('.lib-pdf-page-img');
-      const runHydrate = () => hydratePdfFrameTextLayer(frameEl, pdfPageIndex, { scrollToHighlight });
-      if (imgEl && !imgEl.complete) {
-        imgEl.addEventListener('load', runHydrate, { once: true });
-      } else {
-        runHydrate();
+      schedulePdfTextLayerHydration(frameEl, pdfPageIndex, seq, { scrollToHighlight });
+      schedulePdfDirectionalPrefetch(pdfPageIndex, renderW, fullQual, gen);
+      return;
+    }
+
+    // 2. Caminho progressivo em 2 estágios (Preview rápido priority:0 -> Alta definição priority:1)
+    const previewW = computePdfPreviewWidth(renderW);
+    const useTwoStage = renderW > previewW + 140;
+
+    if (!stageEl.querySelector('.lib-pdf-page-frame')) {
+      stageEl.innerHTML = '<div class="lib-empty-card"><p>Renderizando página...</p></div>';
+    }
+
+    const previewPromise = useTwoStage
+      ? renderPdfBookPage(bookState.path, pdfPageIndex, {
+          maxWidth: previewW,
+          quality: 66,
+          preferFile: true,
+          priority: 0,
+          generation: gen
+        }).catch(() => null)
+      : Promise.resolve(null);
+
+    const fullPromise = renderPdfBookPage(bookState.path, pdfPageIndex, {
+      maxWidth: renderW,
+      quality: fullQual,
+      preferFile: true,
+      priority: 1,
+      generation: gen
+    });
+
+    let activeFrameEl = null;
+
+    try {
+      // Estágio 1: exibe o preview rápido imediatamente (~15–25 ms)
+      if (useTwoStage) {
+        const previewRes = await previewPromise;
+        if (destroyed || seq !== loadSeq) return;
+        const previewUrl = resolvePageImageUrl(previewRes);
+        if (previewRes && previewRes.ok && !previewRes.cancelled && previewUrl) {
+          if (Number(previewRes.pageCount) > 0) pdfPageCount = Number(previewRes.pageCount);
+          if (Number(previewRes.width) > 0 && Number(previewRes.height) > 0) {
+            pdfPageAspectRatio = Math.max(0.42, Math.min(2.2, Number(previewRes.width) / Number(previewRes.height)));
+          }
+          await decodeImageUrlOffscreen(previewUrl);
+          if (destroyed || seq !== loadSeq) return;
+          activeFrameEl = mountPagedPdfFrame(pdfPageIndex, previewUrl, effMode);
+          syncNavControls();
+          persistProgressNow();
+          if (activeDrawer === 'toc' || activeDrawer === 'bookmarks') renderDrawer();
+        }
       }
 
-      if (pdfPageIndex + 1 < pdfPageCount) {
-        prefetchPdfBookPage(bookState.path, pdfPageIndex + 1, { maxWidth: renderW, quality: prefs.pdfQuality || 85 });
+      // Estágio 2: troca suave para alta definição após decode fora da tela (zero flicker)
+      const fullRes = await fullPromise;
+      if (destroyed || seq !== loadSeq) return;
+      if (!fullRes || !fullRes.ok || fullRes.cancelled) return;
+
+      const fullUrl = resolvePageImageUrl(fullRes);
+      if (!fullUrl) throw new Error('Imagem da página indisponível.');
+
+      if (Number(fullRes.pageCount) > 0) pdfPageCount = Number(fullRes.pageCount);
+      if (Number(fullRes.width) > 0 && Number(fullRes.height) > 0) {
+        pdfPageAspectRatio = Math.max(0.42, Math.min(2.2, Number(fullRes.width) / Number(fullRes.height)));
       }
-      if (pdfPageIndex - 1 >= 0) {
-        prefetchPdfBookPage(bookState.path, pdfPageIndex - 1, { maxWidth: renderW, quality: prefs.pdfQuality || 85 });
+
+      await decodeImageUrlOffscreen(fullUrl);
+      if (destroyed || seq !== loadSeq) return;
+
+      if (activeFrameEl && activeFrameEl.isConnected) {
+        const imgEl = activeFrameEl.querySelector('.lib-pdf-page-img');
+        if (imgEl) {
+          imgEl.src = fullUrl;
+        }
+      } else {
+        activeFrameEl = mountPagedPdfFrame(pdfPageIndex, fullUrl, effMode);
+        syncNavControls();
+        persistProgressNow();
+        if (activeDrawer === 'toc' || activeDrawer === 'bookmarks') renderDrawer();
       }
+
+      schedulePdfTextLayerHydration(activeFrameEl, pdfPageIndex, seq, { scrollToHighlight });
+      schedulePdfDirectionalPrefetch(pdfPageIndex, renderW, fullQual, gen);
     } catch (err) {
       if (destroyed || seq !== loadSeq) return;
-      stageEl.innerHTML = `
-        <div class="lib-empty-card">
-          <h3>Não foi possível abrir esta página</h3>
-          <p>${escapeHtml((err && err.message) || 'Verifique se o arquivo continua no cartão SD ou memória interna.')}</p>
-        </div>
-      `;
+      if (!activeFrameEl || !activeFrameEl.isConnected) {
+        stageEl.innerHTML = `
+          <div class="lib-empty-card">
+            <h3>Não foi possível abrir esta página</h3>
+            <p>${escapeHtml((err && err.message) || 'Verifique se o arquivo continua no cartão SD ou memória interna.')}</p>
+          </div>
+        `;
+      }
     }
   }
 
@@ -545,6 +761,10 @@ export function mountLibraryReader({
     if (!stageEl) return;
     for (const loadedIdx of Array.from(pdfContLoadedPages)) {
       if (Math.abs(loadedIdx - centerIdx) <= MAX_CONT_PDF_RADIUS) continue;
+      if (contTextTimers.has(loadedIdx)) {
+        window.clearTimeout(contTextTimers.get(loadedIdx));
+        contTextTimers.delete(loadedIdx);
+      }
       const slot = stageEl.querySelector(`.lib-pdf-cont-slot[data-page-idx="${loadedIdx}"]`);
       if (slot) {
         slot.innerHTML = `<span class="lib-pdf-slot-ph">Página ${loadedIdx + 1}</span>`;
@@ -553,7 +773,25 @@ export function mountLibraryReader({
     }
   }
 
-  async function loadPdfContinuousSlot(pageIdx, seq, { scrollToHighlight = false } = {}) {
+  function mountContinuousSlotFrame(slot, pageIdx, imgUrl, effMode) {
+    slot.innerHTML = `
+      <div class="lib-pdf-page-frame lib-pdf-page-frame--cont" data-page-idx="${pageIdx}" data-pdf-mode="${effMode}">
+        <img
+          class="lib-pdf-page-img"
+          decoding="async"
+          src="${imgUrl}"
+          alt="Página ${pageIdx + 1} de ${pdfPageCount}"
+        />
+        <div class="lib-pdf-hl-layer" aria-hidden="true"></div>
+        <div class="lib-pdf-text-layer"></div>
+        <div class="lib-pdf-bref-layer"></div>
+        <span class="lib-pdf-page-num-badge">${pageIdx + 1}</span>
+      </div>
+    `;
+    return slot.querySelector('.lib-pdf-page-frame');
+  }
+
+  async function loadPdfContinuousSlot(pageIdx, seq, { scrollToHighlight = false, isPriority = false } = {}) {
     if (destroyed || seq !== loadSeq || !stageEl) return;
     if (pageIdx < 0 || pageIdx >= pdfPageCount) return;
     if (pdfContLoadedPages.has(pageIdx) || pdfContLoadingPages.has(pageIdx)) {
@@ -569,46 +807,95 @@ export function mountLibraryReader({
 
     pdfContLoadingPages.add(pageIdx);
     const renderW = computePdfRenderWidth(prefs.pdfZoom);
+    const fullQual = prefs.pdfQuality || 85;
     const effMode = resolveEffectivePdfMode(prefs.pdfVisualMode);
 
     try {
-      const res = await renderPdfBookPage(bookState.path, pageIdx, {
+      const cached = getCachedPdfBookPage(bookState.path, pageIdx, {
         maxWidth: renderW,
-        quality: prefs.pdfQuality || 85
+        quality: fullQual,
+        preferFile: true
       });
-      if (destroyed || seq !== loadSeq || !slot.isConnected) return;
 
-      if (res && Number(res.width) > 0 && Number(res.height) > 0) {
-        const ratio = Math.max(0.42, Math.min(2.2, Number(res.width) / Number(res.height)));
-        pdfPageAspectRatio = ratio;
+      if (cached && resolvePageImageUrl(cached)) {
+        const cachedUrl = resolvePageImageUrl(cached);
+        if (Number(cached.width) > 0 && Number(cached.height) > 0) {
+          pdfPageAspectRatio = Math.max(0.42, Math.min(2.2, Number(cached.width) / Number(cached.height)));
+          slot.style.aspectRatio = `${Number(cached.width)} / ${Number(cached.height)}`;
+        }
+        await decodeImageUrlOffscreen(cachedUrl);
+        if (destroyed || seq !== loadSeq || !slot.isConnected) return;
+        const frameEl = mountContinuousSlotFrame(slot, pageIdx, cachedUrl, effMode);
+        pdfContLoadedPages.add(pageIdx);
+        scheduleContinuousTextLayerHydration(frameEl, pageIdx, seq, { scrollToHighlight });
+        return;
+      }
+
+      // 2 estágios para o slot visível / prioritário no modo contínuo
+      const previewW = computePdfPreviewWidth(renderW);
+      const useTwoStage = isPriority && renderW > previewW + 140;
+      const dist = Math.abs(pageIdx - pdfPageIndex);
+      const fullPriority = isPriority ? 1 : Math.min(9, 2 + dist);
+
+      const previewPromise = useTwoStage
+        ? renderPdfBookPage(bookState.path, pageIdx, {
+            maxWidth: previewW,
+            quality: 66,
+            preferFile: true,
+            priority: 0
+          }).catch(() => null)
+        : Promise.resolve(null);
+
+      const fullPromise = renderPdfBookPage(bookState.path, pageIdx, {
+        maxWidth: renderW,
+        quality: fullQual,
+        preferFile: true,
+        priority: fullPriority
+      });
+
+      let frameEl = null;
+
+      if (useTwoStage) {
+        const pRes = await previewPromise;
+        if (destroyed || seq !== loadSeq || !slot.isConnected) return;
+        const pUrl = resolvePageImageUrl(pRes);
+        if (pRes && pRes.ok && !pRes.cancelled && pUrl) {
+          if (Number(pRes.width) > 0 && Number(pRes.height) > 0) {
+            pdfPageAspectRatio = Math.max(0.42, Math.min(2.2, Number(pRes.width) / Number(pRes.height)));
+            slot.style.aspectRatio = `${Number(pRes.width)} / ${Number(pRes.height)}`;
+          }
+          await decodeImageUrlOffscreen(pUrl);
+          if (destroyed || seq !== loadSeq || !slot.isConnected) return;
+          frameEl = mountContinuousSlotFrame(slot, pageIdx, pUrl, effMode);
+        }
+      }
+
+      const res = await fullPromise;
+      if (destroyed || seq !== loadSeq || !slot.isConnected) return;
+      if (!res || !res.ok || res.cancelled) return;
+
+      const fullUrl = resolvePageImageUrl(res);
+      if (!fullUrl) return;
+
+      if (Number(res.width) > 0 && Number(res.height) > 0) {
+        pdfPageAspectRatio = Math.max(0.42, Math.min(2.2, Number(res.width) / Number(res.height)));
         slot.style.aspectRatio = `${Number(res.width)} / ${Number(res.height)}`;
       }
 
-      slot.innerHTML = `
-        <div class="lib-pdf-page-frame lib-pdf-page-frame--cont" data-page-idx="${pageIdx}" data-pdf-mode="${effMode}">
-          <img
-            class="lib-pdf-page-img"
-            src="${res.dataUrl}"
-            alt="Página ${pageIdx + 1} de ${pdfPageCount}"
-          />
-          <div class="lib-pdf-hl-layer" aria-hidden="true"></div>
-          <div class="lib-pdf-text-layer"></div>
-          <div class="lib-pdf-bref-layer"></div>
-          <span class="lib-pdf-page-num-badge">${pageIdx + 1}</span>
-        </div>
-      `;
-      pdfContLoadedPages.add(pageIdx);
+      await decodeImageUrlOffscreen(fullUrl);
+      if (destroyed || seq !== loadSeq || !slot.isConnected) return;
 
-      const frameEl = slot.querySelector('.lib-pdf-page-frame');
-      const imgEl = frameEl && frameEl.querySelector('.lib-pdf-page-img');
-      const runHydrate = () => hydratePdfFrameTextLayer(frameEl, pageIdx, { scrollToHighlight });
-      if (imgEl && !imgEl.complete) {
-        imgEl.addEventListener('load', runHydrate, { once: true });
+      if (frameEl && frameEl.isConnected) {
+        const imgEl = frameEl.querySelector('.lib-pdf-page-img');
+        if (imgEl) imgEl.src = fullUrl;
       } else {
-        runHydrate();
+        frameEl = mountContinuousSlotFrame(slot, pageIdx, fullUrl, effMode);
       }
+
+      pdfContLoadedPages.add(pageIdx);
+      scheduleContinuousTextLayerHydration(frameEl, pageIdx, seq, { scrollToHighlight });
     } catch (err) {
-      if (slot.isConnected) {
+      if (slot.isConnected && !pdfContLoadedPages.has(pageIdx)) {
         slot.innerHTML = `<span class="lib-pdf-slot-ph">Erro ao carregar pág. ${pageIdx + 1}</span>`;
       }
     } finally {
@@ -623,6 +910,7 @@ export function mountLibraryReader({
     const total = Math.max(1, pdfPageCount);
     pdfPageIndex = Math.max(0, Math.min(total - 1, Math.trunc(Number(startAtIdx) || 0)));
     const seq = ++loadSeq;
+    bumpPdfRenderGeneration();
     const widthPct = Math.round(prefs.pdfZoom * 100);
     const ratioCss = `${(pdfPageAspectRatio * 1000).toFixed(0)} / 1000`;
 
@@ -643,12 +931,12 @@ export function mountLibraryReader({
         if (!entry.isIntersecting) continue;
         const idx = Number(entry.target.getAttribute('data-page-idx'));
         if (Number.isFinite(idx) && idx >= 0) {
-          loadPdfContinuousSlot(idx, seq);
+          loadPdfContinuousSlot(idx, seq, { isPriority: Math.abs(idx - pdfPageIndex) <= 1 });
         }
       }
     }, {
       root: stageEl,
-      rootMargin: '950px 0px'
+      rootMargin: '1250px 0px'
     });
 
     stageEl.querySelectorAll('.lib-pdf-cont-slot').forEach((el) => {
@@ -661,9 +949,9 @@ export function mountLibraryReader({
       if (targetSlot) {
         targetSlot.scrollIntoView({ behavior: 'auto', block: 'start' });
       }
-      loadPdfContinuousSlot(pdfPageIndex, seq, { scrollToHighlight });
-      if (pdfPageIndex + 1 < total) loadPdfContinuousSlot(pdfPageIndex + 1, seq);
-      if (pdfPageIndex - 1 >= 0) loadPdfContinuousSlot(pdfPageIndex - 1, seq);
+      loadPdfContinuousSlot(pdfPageIndex, seq, { scrollToHighlight, isPriority: true });
+      if (pdfPageIndex + 1 < total) loadPdfContinuousSlot(pdfPageIndex + 1, seq, { isPriority: false });
+      if (pdfPageIndex - 1 >= 0) loadPdfContinuousSlot(pdfPageIndex - 1, seq, { isPriority: false });
       persistProgressNow();
     });
   }
@@ -675,11 +963,14 @@ export function mountLibraryReader({
     if (prefs.pdfScrollMode === 'continuous') {
       const slot = stageEl && stageEl.querySelector(`.lib-pdf-cont-slot[data-page-idx="${safeIdx}"]`);
       if (slot) {
+        if (safeIdx !== pdfPageIndex) {
+          pdfDirection = safeIdx > pdfPageIndex ? 1 : -1;
+        }
         pdfPageIndex = safeIdx;
         syncNavControls();
         slot.scrollIntoView({ behavior: 'auto', block: 'start' });
-        loadPdfContinuousSlot(safeIdx, loadSeq, { scrollToHighlight });
-        if (safeIdx + 1 < total) loadPdfContinuousSlot(safeIdx + 1, loadSeq);
+        loadPdfContinuousSlot(safeIdx, loadSeq, { scrollToHighlight, isPriority: true });
+        if (safeIdx + 1 < total) loadPdfContinuousSlot(safeIdx + 1, loadSeq, { isPriority: false });
         pruneFarPdfContinuousSlots(safeIdx);
         schedulePersistProgress();
         return;
@@ -767,6 +1058,16 @@ export function mountLibraryReader({
     return false;
   }
 
+  function prefetchAdjacentEpubChapters(centerIdx) {
+    if (destroyed || isPdf || epubChapterCount <= 1) return;
+    if (centerIdx + 1 < epubChapterCount) {
+      prefetchEpubChapter(bookState.path, centerIdx + 1);
+    }
+    if (centerIdx - 1 >= 0) {
+      prefetchEpubChapter(bookState.path, centerIdx - 1);
+    }
+  }
+
   async function renderEpubPagedAt(targetIdx, fragmentId = '') {
     if (destroyed || !stageEl) return;
     disconnectObservers();
@@ -807,6 +1108,7 @@ export function mountLibraryReader({
         }
       });
 
+      prefetchAdjacentEpubChapters(epubChapterIndex);
       if (activeDrawer === 'toc' || activeDrawer === 'bookmarks') renderDrawer();
     } catch (err) {
       if (destroyed || seq !== loadSeq) return;
@@ -857,6 +1159,7 @@ export function mountLibraryReader({
       listEl.appendChild(sec);
       epubContEndIdx = nextIdx;
       applyEpubVisualPrefs();
+      prefetchAdjacentEpubChapters(epubContEndIdx);
       if (sentinelEl) {
         sentinelEl.textContent = epubContEndIdx + 1 < epubChapterCount
           ? 'Role para continuar para o próximo capítulo...'
@@ -941,6 +1244,7 @@ export function mountLibraryReader({
       applyEpubVisualPrefs();
       syncNavControls();
       persistProgressNow();
+      prefetchAdjacentEpubChapters(epubChapterIndex);
 
       stageEl.querySelector('#lib-epub-load-prev')?.addEventListener('click', () => {
         prependPrevEpubContinuousChapter(seq);
@@ -1061,6 +1365,7 @@ export function mountLibraryReader({
         }
       }
       if (Number.isFinite(bestIdx) && bestIdx !== pdfPageIndex) {
+        pdfDirection = bestIdx > pdfPageIndex ? 1 : -1;
         pdfPageIndex = bestIdx;
         syncNavControls();
         pruneFarPdfContinuousSlots(bestIdx);
@@ -1124,6 +1429,7 @@ export function mountLibraryReader({
     bookState = { ...newBook };
     pdfPageCount = Math.max(0, Number(newBook.totalPages) || 0);
     pdfPageIndex = Math.max(0, Number(newBook.currentPage) || 0);
+    pdfDirection = 1;
     dbTocItems = [];
     bookBookmarks = [];
     pdfSearchState.query = '';
@@ -1469,6 +1775,7 @@ export function mountLibraryReader({
     window.removeEventListener('resize', onWindowResize);
     window.removeEventListener('keydown', onKeyDown);
     if (isPdf) {
+      bumpPdfRenderGeneration();
       closePdfBook().catch(() => {});
     }
     if (containerEl) containerEl.innerHTML = '';
