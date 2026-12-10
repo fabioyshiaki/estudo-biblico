@@ -1,14 +1,12 @@
 /**
- * Motor de Marcações da Exegese para Caneta de Tablet (v3.0 — Lenovo Pen).
- * - Remove completamente a antiga caixa de presets (Palavra-chave, Verbo/Ação, etc.) e
- *   mantém a seleção normal de texto com o dedo 100% livre para a barra de opções do app.
- * - Fornece a grade de Marcações para o menu dos três pontos exclusivo da Exegese:
- *   • 4 linhas × 7 letras "A" (Realce, Sublinhado, Cor da letra, Caixa)
- *   • Seletor de paletas na frente de cada linha (6 paletas × 7 cores: Padrão, Pastéis,
- *     Fluorescentes, Clássicos/Terrosos, Oceano/Botânico e Alto Contraste)
- *   • Modo "Seguir texto" ou "Linha reta livre" (do ponto de toque até soltar a caneta)
- *   • Borracha "Traço inteiro" ou "Onde tocar" (recorta texto ou segmenta linhas retas)
- * - Exclusivo para caneta (`pointerType === 'pen'`), preservando rolagem e seleção por dedo.
+ * Motor de Marcações da Exegese para Caneta de Tablet (v3.1 — Lenovo Pen).
+ * - Botão lateral da caneta (`ev.buttons & 2` ou `ev.buttons & 32` / `button === 2|5`)
+ *   ativa automaticamente a borracha enquanto estiver pressionado.
+ * - Apagamento contínuo sem tirar a caneta da tela (usa `elementsFromPoint` sob a ponta
+ *   da caneta em cada `pointermove`, evitando o bloqueio de `setPointerCapture`).
+ * - Pílula flutuante aprimorada: permite trocar o tipo de marcação (Realce, Sublinhado,
+ *   Cor, Caixa), alternar Texto / Linha reta, trocar o tipo de borracha (Traço inteiro /
+ *   Onde tocar) e botão Voltar (Desfazer) para restaurar marcações ou apagamentos.
  */
 
 import {
@@ -20,6 +18,7 @@ import {
 const PEN_TEXT_MARKS_KEY = 'estudo_biblico_exegesis_pen_text_marks_v1';
 const PEN_FREE_STROKES_KEY = 'estudo_biblico_exegesis_pen_strokes_v1';
 const PEN_PREFS_KEY = 'estudo_biblico_exegesis_pen_prefs_v1';
+const MAX_UNDO_STEPS = 30;
 
 const SKIP_SELECTOR = [
   '[data-exg-skip-markup="1"]',
@@ -135,9 +134,10 @@ function loadPenPrefs() {
       return {
         active: Boolean(parsed.active),
         tool: ['highlight', 'underline', 'text', 'box', 'eraser'].includes(parsed.tool) ? parsed.tool : 'highlight',
+        lastMarkTool: ['highlight', 'underline', 'text', 'box'].includes(parsed.lastMarkTool) ? parsed.lastMarkTool : 'highlight',
         colorHex: typeof parsed.colorHex === 'string' && parsed.colorHex ? parsed.colorHex : '#facc15',
-        drawMode: parsed.drawMode === 'line' ? 'line' : 'text', // 'text' | 'line'
-        eraserMode: parsed.eraserMode === 'spot' ? 'spot' : 'stroke', // 'stroke' | 'spot'
+        drawMode: parsed.drawMode === 'line' ? 'line' : 'text',
+        eraserMode: parsed.eraserMode === 'spot' ? 'spot' : 'stroke',
         palettesByRow: {
           highlight: (parsed.palettesByRow && parsed.palettesByRow.highlight) || 'standard',
           underline: (parsed.palettesByRow && parsed.palettesByRow.underline) || 'standard',
@@ -150,6 +150,7 @@ function loadPenPrefs() {
   return {
     active: false,
     tool: 'highlight',
+    lastMarkTool: 'highlight',
     colorHex: '#facc15',
     drawMode: 'text',
     eraserMode: 'stroke',
@@ -196,6 +197,9 @@ export function setPenMarkupTool(partial = {}) {
   if (typeof partial.active === 'boolean') penState.active = partial.active;
   if (['highlight', 'underline', 'text', 'box', 'eraser'].includes(partial.tool)) {
     penState.tool = partial.tool;
+    if (partial.tool !== 'eraser') {
+      penState.lastMarkTool = partial.tool;
+    }
   }
   if (typeof partial.colorHex === 'string' && partial.colorHex.trim()) {
     penState.colorHex = partial.colorHex.trim();
@@ -233,10 +237,6 @@ function hexToRgba(hex, alpha = 0.36) {
 function genId(prefix = 'pmk') {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
 }
-
-// ============================================================================
-// ARMAZENAMENTO LOCAL (MARCAÇÕES DE TEXTO + TRAÇOS LIVRES EM LINHA RETA)
-// ============================================================================
 
 function loadPenTextMarksMap() {
   try {
@@ -298,7 +298,6 @@ function erasePenTextMarksAt(targetKey, startOff, endOff, mode = 'stroke') {
     }
     changed++;
     if (mode === 'spot') {
-      // Recorta apenas o trecho tocado, preservando esquerda e direita
       if (m.startOffset < startOff) {
         nextList.push({ ...m, id: genId('ptm'), endOffset: startOff, updatedAt: Date.now() });
       }
@@ -372,7 +371,7 @@ function eraseFreeStrokesAtPoint(canvasKey, px, py, hostW, hostH, mode = 'stroke
   const list = Array.isArray(map[canvasKey]) ? map[canvasKey] : [];
   if (!list.length) return 0;
 
-  const hitRadiusPx = 16;
+  const hitRadiusPx = 18;
   const cutHalfPx = 14;
   let changed = 0;
   const nextList = [];
@@ -443,10 +442,6 @@ function eraseFreeStrokesAtPoint(canvasKey, px, py, hostW, hostH, mode = 'stroke
   return changed;
 }
 
-// ============================================================================
-// ESTILOS CSS DO MOTOR DE MARCAÇÕES E MENU DOS TRÊS PONTOS
-// ============================================================================
-
 export function ensureExegesisPenMarkupStyles() {
   if (typeof document === 'undefined') return;
   if (document.getElementById('exg-pen-markup-styles')) return;
@@ -454,7 +449,6 @@ export function ensureExegesisPenMarkupStyles() {
   const st = document.createElement('style');
   st.id = 'exg-pen-markup-styles';
   st.textContent = `
-    /* Menu de Marcações dentro dos 3 pontos da Exegese */
     .exg-pm-wrap {
       display: flex;
       flex-direction: column;
@@ -558,7 +552,6 @@ export function ensureExegesisPenMarkupStyles() {
       padding: 7px 9px;
     }
 
-    /* Camada SVG de traços livres em linha reta */
     .exg-pen-svg-layer {
       position: absolute;
       inset: 0;
@@ -578,23 +571,24 @@ export function ensureExegesisPenMarkupStyles() {
       overflow: visible;
     }
 
-    /* Pílula discreta quando uma ferramenta de caneta está ativa */
     .exg-pen-status-pill {
       position: fixed;
-      right: 12px;
-      bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+      right: 10px;
+      bottom: calc(12px + env(safe-area-inset-bottom, 0px));
       z-index: 1490;
+      max-width: calc(100vw - 20px);
       display: inline-flex;
       align-items: center;
-      gap: 6px;
-      padding: 5px 8px 5px 10px;
-      border-radius: 999px;
+      flex-wrap: wrap;
+      gap: 5px;
+      padding: 6px 8px 6px 10px;
+      border-radius: 14px;
       border: 1.5px solid var(--accent, #274c77);
       background: var(--bg-surface, #ffffff);
       color: var(--text-main, #1f2328);
       box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
       font-family: var(--font-ui, system-ui, sans-serif);
-      font-size: 12px;
+      font-size: 11.8px;
       font-weight: 700;
     }
     .exg-pen-status-pill.hidden {
@@ -607,10 +601,21 @@ export function ensureExegesisPenMarkupStyles() {
       border: 1px solid rgba(0, 0, 0, 0.22);
       flex-shrink: 0;
     }
+    .exg-pen-pill-select {
+      min-height: 27px;
+      padding: 0 6px;
+      border-radius: 8px;
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.2));
+      background: var(--bg-app, #f5f1e8);
+      color: var(--text-main, #1f2328);
+      font-family: inherit;
+      font-size: 11.4px;
+      font-weight: 700;
+    }
     .exg-pen-pill-btn {
-      min-height: 26px;
+      min-height: 27px;
       padding: 0 8px;
-      border-radius: 999px;
+      border-radius: 8px;
       border: 1px solid var(--border, rgba(31, 35, 40, 0.2));
       background: var(--bg-app, #f5f1e8);
       color: var(--text-main, #1f2328);
@@ -618,6 +623,10 @@ export function ensureExegesisPenMarkupStyles() {
       font-size: 11.4px;
       font-weight: 700;
       cursor: pointer;
+    }
+    .exg-pen-pill-btn:disabled {
+      opacity: 0.45;
+      cursor: default;
     }
     .exg-pen-pill-btn.is-active {
       background: var(--accent, #274c77);
@@ -628,9 +637,6 @@ export function ensureExegesisPenMarkupStyles() {
   document.head.appendChild(st);
 }
 
-/**
- * Renderiza a seção "Marcações (Caneta)" dentro do menu dos três pontos exclusivo da Exegese.
- */
 export function renderExegesisMarkupMenuSection(hostEl, { onChanged = () => {} } = {}) {
   if (!hostEl) return;
   ensureExegesisPenMarkupStyles();
@@ -703,7 +709,7 @@ export function renderExegesisMarkupMenuSection(hostEl, { onChanged = () => {} }
       </div>
 
       <div class="exg-pm-hint">
-        As marcações respondem <strong>somente à caneta</strong> (Lenovo Y700). Com o dedo, você continua rolando e selecionando o texto normalmente.
+        Responde <strong>somente à caneta</strong>. Segure o <strong>botão da caneta</strong> para apagar continuamente; com o dedo, você rola e seleciona o texto normalmente.
       </div>
     </div>
   `;
@@ -763,10 +769,6 @@ export function renderExegesisMarkupMenuSection(hostEl, { onChanged = () => {} }
     onChanged();
   });
 }
-
-// ============================================================================
-// UTILITÁRIOS DE DOM PARA MARCAÇÃO SEGUINDO TEXTO (HTML + LEGADO)
-// ============================================================================
 
 function isSkippedElement(el) {
   if (!el || el.nodeType !== 1) return false;
@@ -943,26 +945,14 @@ function mergeCoveringMarks(coveringMarks, segStart, segEnd) {
     if (!m) continue;
     if (m.id) ids.push(m.id);
 
-    // Novo formato de caneta com hex direto
     if (m.hex && m.layer) {
-      if (m.layer === 'highlight') {
-        hlHex = m.hex;
-        hl = '';
-      } else if (m.layer === 'underline') {
-        undHex = m.hex;
-        und = '';
-      } else if (m.layer === 'text') {
-        txtHex = m.hex;
-        txt = '';
-      } else if (m.layer === 'box') {
-        boxHex = m.hex;
-        box = '';
-        boxMark = m;
-      }
+      if (m.layer === 'highlight') { hlHex = m.hex; hl = ''; }
+      else if (m.layer === 'underline') { undHex = m.hex; und = ''; }
+      else if (m.layer === 'text') { txtHex = m.hex; txt = ''; }
+      else if (m.layer === 'box') { boxHex = m.hex; box = ''; boxMark = m; }
       continue;
     }
 
-    // Formato legado de exegesis-annotations-store.js
     const st = normalizeMarkStyles(m.styles);
     if (st.highlightColor) { hl = st.highlightColor; hlHex = ''; }
     if (st.textColor) { txt = st.textColor; txtHex = ''; }
@@ -1056,7 +1046,6 @@ export function applyExegesisMarksToElement(rootEl, legacyMarks = []) {
         span.setAttribute('data-mk-und-st', merged.undSt);
       }
 
-      // Estilos diretos das 6 paletas de caneta
       if (merged.hlHex) {
         span.style.backgroundColor = hexToRgba(merged.hlHex, 0.36);
         span.style.borderRadius = '3px';
@@ -1102,10 +1091,6 @@ export function applyExegesisMarksToElement(rootEl, legacyMarks = []) {
 
   return wrappedCount;
 }
-
-// ============================================================================
-// RENDERIZAÇÃO DA CAMADA SVG DE TRAÇOS LIVRES EM LINHA RETA
-// ============================================================================
 
 function buildSvgStrokeElement(stroke) {
   const ns = 'http://www.w3.org/2000/svg';
@@ -1185,7 +1170,6 @@ export function renderFreehandStrokesForContainer(hostEl, canvasKey = '') {
   return strokes.length;
 }
 
-// Mantidos para retrocompatibilidade com exegesis-replica-library.js
 export function extractPdfSelectionRects(range, textLayerEl) {
   if (!range || !textLayerEl) return [];
   const layerRect = textLayerEl.getBoundingClientRect();
@@ -1243,9 +1227,13 @@ export function readSelectionInsideExegesis() {
   return null;
 }
 
-// ============================================================================
-// CONTROLADOR PRINCIPAL DE CANETA NA EXEGESE
-// ============================================================================
+function isStylusBarrelOrEraserPressed(ev) {
+  if (!ev || ev.pointerType !== 'pen') return false;
+  const btns = Number(ev.buttons) || 0;
+  const btn = Number(ev.button);
+  // Botão lateral da caneta Lenovo (secondary = 2) ou ponta borracha (32 / button 5)
+  return (btns & 32) !== 0 || (btns & 2) !== 0 || btn === 5 || btn === 2;
+}
 
 export function createExegesisMarkupController({
   scopeEl,
@@ -1258,11 +1246,47 @@ export function createExegesisMarkupController({
 
   let destroyed = false;
   let activePenPointerId = null;
-  let penSession = null; // { mode: 'text' | 'line' | 'eraser', ... }
+  let penSession = null;
   let livePreviewSvg = null;
   let lockedScrollEl = null;
+  let barrelEraserActive = false;
 
-  // Pílula flutuante discreta quando uma ferramenta de caneta está ativa
+  // Pilha de Desfazer (Voltar) para marcações e apagamentos
+  const undoStack = [];
+
+  function pushUndoSnapshot() {
+    undoStack.push({
+      textMap: JSON.stringify(loadPenTextMarksMap()),
+      strokesMap: JSON.stringify(loadFreeStrokesMap())
+    });
+    while (undoStack.length > MAX_UNDO_STEPS) {
+      undoStack.shift();
+    }
+  }
+
+  function performUndo() {
+    if (!undoStack.length) return;
+    const snap = undoStack.pop();
+    try {
+      savePenTextMarksMap(JSON.parse(snap.textMap || '{}'));
+      saveFreeStrokesMap(JSON.parse(snap.strokesMap || '{}'));
+    } catch (err) { /* noop */ }
+    repaintAllInScope();
+    renderStatusPill();
+    onMarksChanged('');
+    onToast('Ação desfeita.');
+  }
+
+  function repaintAllInScope() {
+    if (destroyed) return;
+    scopeEl.querySelectorAll('.exg-markup-root').forEach((el) => {
+      applyExegesisMarksToElement(el);
+    });
+    scopeEl.querySelectorAll('[data-exg-canvas-key]').forEach((host) => {
+      renderFreehandStrokesForContainer(host);
+    });
+  }
+
   const statusPill = document.createElement('div');
   statusPill.className = 'exg-pen-status-pill hidden';
   statusPill.setAttribute('data-bref-skip', '1');
@@ -1272,48 +1296,64 @@ export function createExegesisMarkupController({
   function renderStatusPill() {
     if (destroyed) return;
     const st = getPenMarkupState();
-    if (!st.active) {
+    if (!st.active && !barrelEraserActive) {
       statusPill.classList.add('hidden');
       return;
     }
 
-    const toolLabels = {
-      highlight: 'Realce',
-      underline: 'Sublinhado',
-      text: 'Cor',
-      box: 'Caixa',
-      eraser: st.eraserMode === 'spot' ? 'Borracha (ponto)' : 'Borracha (traço)'
-    };
+    const isEraser = barrelEraserActive || st.tool === 'eraser';
+    const activeMarkTool = st.tool === 'eraser' ? (st.lastMarkTool || 'highlight') : st.tool;
 
-    const isEraser = st.tool === 'eraser';
     statusPill.innerHTML = `
       ${!isEraser ? `<span class="exg-pen-status-dot" style="background:${escapeHtml(st.colorHex)};"></span>` : ''}
-      <span>Caneta: ${escapeHtml(toolLabels[st.tool] || 'Ativa')}</span>
       ${!isEraser ? `
+        <select class="exg-pen-pill-select" id="exg-pp-tool" aria-label="Tipo de marcação" title="Trocar tipo de marcação">
+          <option value="highlight"${activeMarkTool === 'highlight' ? ' selected' : ''}>Realce</option>
+          <option value="underline"${activeMarkTool === 'underline' ? ' selected' : ''}>Sublinhado</option>
+          <option value="text"${activeMarkTool === 'text' ? ' selected' : ''}>Cor letra</option>
+          <option value="box"${activeMarkTool === 'box' ? ' selected' : ''}>Caixa</option>
+        </select>
         <button type="button" class="exg-pen-pill-btn${st.drawMode === 'line' ? ' is-active' : ''}" id="exg-pp-mode" title="Alternar entre Seguir texto e Linha reta livre">
           ${st.drawMode === 'line' ? 'Linha reta' : 'Texto'}
         </button>
-      ` : ''}
+      ` : `
+        <span style="color:var(--accent);">${barrelEraserActive ? 'Borracha (botão)' : 'Borracha'}</span>
+        <select class="exg-pen-pill-select" id="exg-pp-eraser-mode" aria-label="Tipo de borracha" title="Trocar tipo de borracha">
+          <option value="stroke"${st.eraserMode === 'stroke' ? ' selected' : ''}>Traço inteiro</option>
+          <option value="spot"${st.eraserMode === 'spot' ? ' selected' : ''}>Onde tocar</option>
+        </select>
+      `}
       <button type="button" class="exg-pen-pill-btn${isEraser ? ' is-active' : ''}" id="exg-pp-erase" title="Alternar borracha">
         Borracha
+      </button>
+      <button type="button" class="exg-pen-pill-btn" id="exg-pp-undo" title="Voltar (desfazer última marcação ou apagamento)" ${undoStack.length === 0 ? 'disabled' : ''}>
+        &#8630; Voltar
       </button>
       <button type="button" class="exg-pen-pill-btn" id="exg-pp-off" aria-label="Desativar caneta">&times;</button>
     `;
     statusPill.classList.remove('hidden');
 
+    statusPill.querySelector('#exg-pp-tool')?.addEventListener('change', (ev) => {
+      setPenMarkupTool({ active: true, tool: ev.target.value || 'highlight' });
+    });
     statusPill.querySelector('#exg-pp-mode')?.addEventListener('click', () => {
       const cur = getPenMarkupState();
       setPenMarkupTool({ drawMode: cur.drawMode === 'line' ? 'text' : 'line' });
     });
+    statusPill.querySelector('#exg-pp-eraser-mode')?.addEventListener('change', (ev) => {
+      setPenMarkupTool({ active: true, tool: 'eraser', eraserMode: ev.target.value || 'stroke' });
+    });
     statusPill.querySelector('#exg-pp-erase')?.addEventListener('click', () => {
       const cur = getPenMarkupState();
       if (cur.tool === 'eraser') {
-        setPenMarkupTool({ tool: 'highlight', active: true });
+        setPenMarkupTool({ tool: cur.lastMarkTool || 'highlight', active: true });
       } else {
         setPenMarkupTool({ tool: 'eraser', active: true });
       }
     });
+    statusPill.querySelector('#exg-pp-undo')?.addEventListener('click', performUndo);
     statusPill.querySelector('#exg-pp-off')?.addEventListener('click', () => {
+      barrelEraserActive = false;
       setPenMarkupTool({ active: false });
     });
   }
@@ -1332,12 +1372,40 @@ export function createExegesisMarkupController({
     }
   }
 
-  function resolveCanvasHost(targetEl) {
-    if (!targetEl || typeof targetEl.closest !== 'function') return null;
-    return targetEl.closest('[data-exg-canvas-key]') ||
-      targetEl.closest('.exg-pdf-page-box') ||
-      targetEl.closest('.exg-canvas-inner') ||
-      null;
+  function getElementsUnderPoint(clientX, clientY) {
+    if (typeof document.elementsFromPoint === 'function') {
+      return document.elementsFromPoint(clientX, clientY) || [];
+    }
+    if (typeof document.elementFromPoint === 'function') {
+      const el = document.elementFromPoint(clientX, clientY);
+      return el ? [el] : [];
+    }
+    return [];
+  }
+
+  function findTargetsUnderPoint(clientX, clientY) {
+    const els = getElementsUnderPoint(clientX, clientY);
+    let rootEl = null;
+    let canvasHost = null;
+    let mkSpan = null;
+
+    for (const el of els) {
+      if (!el || el.nodeType !== 1 || !scopeEl.contains(el)) continue;
+      if (!mkSpan && el.closest) {
+        const mk = el.closest('.exg-mk[data-mk-ids]');
+        if (mk && scopeEl.contains(mk)) mkSpan = mk;
+      }
+      if (!rootEl && el.closest) {
+        const r = el.closest('.exg-markup-root');
+        if (r && scopeEl.contains(r)) rootEl = r;
+      }
+      if (!canvasHost && el.closest) {
+        const c = el.closest('[data-exg-canvas-key], .exg-pdf-page-box, .exg-canvas-inner');
+        if (c && scopeEl.contains(c)) canvasHost = c;
+      }
+      if (rootEl && canvasHost && mkSpan) break;
+    }
+    return { rootEl, canvasHost, mkSpan };
   }
 
   function getHostPoint(hostEl, clientX, clientY) {
@@ -1356,42 +1424,55 @@ export function createExegesisMarkupController({
     });
   }
 
-  function applyPenEraseAtPoint(ev) {
+  function applyPenEraseAtPoint(ev, sessionObj = null) {
     const st = getPenMarkupState();
     const eMode = st.eraserMode || 'stroke';
+    const { rootEl, canvasHost, mkSpan } = findTargetsUnderPoint(ev.clientX, ev.clientY);
     let erasedSomething = false;
 
-    // 1. Apagar traço livre em linha reta sob a caneta
-    const host = resolveCanvasHost(ev.target);
-    const canvasKey = host ? host.getAttribute('data-exg-canvas-key') : '';
-    if (host && canvasKey) {
-      const pt = getHostPoint(host, ev.clientX, ev.clientY);
-      const removedStrokes = eraseFreeStrokesAtPoint(canvasKey, pt.px, pt.py, pt.w, pt.h, eMode);
-      if (removedStrokes > 0) {
-        renderFreehandStrokesForContainer(host, canvasKey);
-        erasedSomething = true;
+    const ensureUndoRecorded = () => {
+      if (sessionObj && !sessionObj.undoRecorded) {
+        pushUndoSnapshot();
+        sessionObj.undoRecorded = true;
+      }
+    };
+
+    // 1. Apagar traço livre em linha reta sob a ponta da caneta
+    const canvasKey = canvasHost ? canvasHost.getAttribute('data-exg-canvas-key') : '';
+    if (canvasHost && canvasKey) {
+      const pt = getHostPoint(canvasHost, ev.clientX, ev.clientY);
+      const beforeStrokes = getFreeStrokesForCanvas(canvasKey).length;
+      if (beforeStrokes > 0) {
+        ensureUndoRecorded();
+        const removedStrokes = eraseFreeStrokesAtPoint(canvasKey, pt.px, pt.py, pt.w, pt.h, eMode);
+        if (removedStrokes > 0) {
+          renderFreehandStrokesForContainer(canvasHost, canvasKey);
+          erasedSomething = true;
+        }
       }
     }
 
-    // 2. Apagar marcação de texto sob a caneta
-    const rootEl = ev.target && ev.target.closest ? ev.target.closest('.exg-markup-root') : null;
-    if (rootEl && scopeEl.contains(rootEl)) {
+    // 2. Apagar marcação de texto sob a ponta da caneta (funciona continuamente em múltiplos versículos)
+    if (rootEl) {
       const targetKey = rootEl.getAttribute('data-exg-target-key') || '';
-      const { nodes } = collectValidTextNodes(rootEl);
-      if (targetKey && nodes.length) {
-        const flatText = nodes.map((n) => n.node.nodeValue || '').join('');
-        const off = findFlatOffsetAtPoint(rootEl, nodes, ev.clientX, ev.clientY);
-        const wb = expandToWordBounds(flatText, off);
-        if (wb) {
-          const removedTxt = erasePenTextMarksAt(targetKey, wb.start, wb.end, eMode);
-          if (removedTxt > 0) {
-            applyExegesisMarksToElement(rootEl);
-            erasedSomething = true;
+      const existingMarks = targetKey ? getPenTextMarksForTarget(targetKey) : [];
+      if (targetKey && existingMarks.length > 0) {
+        const { nodes } = collectValidTextNodes(rootEl);
+        if (nodes.length) {
+          const flatText = nodes.map((n) => n.node.nodeValue || '').join('');
+          const off = findFlatOffsetAtPoint(rootEl, nodes, ev.clientX, ev.clientY);
+          const wb = expandToWordBounds(flatText, off);
+          if (wb) {
+            ensureUndoRecorded();
+            const removedTxt = erasePenTextMarksAt(targetKey, wb.start, wb.end, eMode);
+            if (removedTxt > 0) {
+              applyExegesisMarksToElement(rootEl);
+              erasedSomething = true;
+            }
           }
         }
       }
-      // Remove também eventual marca legada tocada
-      const mkSpan = ev.target.closest('.exg-mk[data-mk-ids]');
+
       if (mkSpan && eMode === 'stroke') {
         const ids = (mkSpan.getAttribute('data-mk-ids') || '').split(',').filter((id) => id && !id.startsWith('ptm_'));
         if (ids.length) {
@@ -1403,16 +1484,20 @@ export function createExegesisMarkupController({
       }
     }
 
+    if (erasedSomething) {
+      renderStatusPill();
+    }
     return erasedSomething;
   }
 
   const onPointerDown = (ev) => {
     if (destroyed) return;
-    // EXCLUSIVO PARA CANETA (Lenovo Y700 Stylus): dedo ('touch') e mouse passam direto sem interferência
     if (ev.pointerType !== 'pen') return;
 
     const st = getPenMarkupState();
-    const isHardwareEraser = ev.button === 5 || ev.buttons === 32;
+    const isHardwareEraser = isStylusBarrelOrEraserPressed(ev);
+    barrelEraserActive = isHardwareEraser;
+
     if (!st.active && !isHardwareEraser) return;
 
     if (ev.target && ev.target.closest && ev.target.closest('button, a, input, select, textarea')) {
@@ -1422,7 +1507,7 @@ export function createExegesisMarkupController({
     ev.preventDefault();
     activePenPointerId = ev.pointerId;
 
-    const scrollHost = ev.target.closest('.exg-rep-scroll') || scopeEl;
+    const scrollHost = (ev.target && ev.target.closest && ev.target.closest('.exg-rep-scroll')) || scopeEl;
     lockedScrollEl = scrollHost;
     lockedScrollEl.style.touchAction = 'none';
 
@@ -1430,29 +1515,29 @@ export function createExegesisMarkupController({
 
     const effectiveTool = isHardwareEraser ? 'eraser' : st.tool;
 
-    // Modo Borracha
     if (effectiveTool === 'eraser') {
-      penSession = { mode: 'eraser' };
-      applyPenEraseAtPoint(ev);
+      penSession = { mode: 'eraser', undoRecorded: false };
+      renderStatusPill();
+      applyPenEraseAtPoint(ev, penSession);
       return;
     }
 
-    // Modo Linha Reta Livre (do ponto de toque até soltar a caneta)
+    const { rootEl, canvasHost } = findTargetsUnderPoint(ev.clientX, ev.clientY);
+
     if (st.drawMode === 'line') {
-      const host = resolveCanvasHost(ev.target);
-      const canvasKey = host ? host.getAttribute('data-exg-canvas-key') : '';
-      if (!host || !canvasKey) {
+      const canvasKey = canvasHost ? canvasHost.getAttribute('data-exg-canvas-key') : '';
+      if (!canvasHost || !canvasKey) {
         activePenPointerId = null;
         unlockScrollEl();
         return;
       }
-      if (window.getComputedStyle(host).position === 'static') {
-        host.style.position = 'relative';
+      if (window.getComputedStyle(canvasHost).position === 'static') {
+        canvasHost.style.position = 'relative';
       }
-      const startPt = getHostPoint(host, ev.clientX, ev.clientY);
+      const startPt = getHostPoint(canvasHost, ev.clientX, ev.clientY);
       penSession = {
         mode: 'line',
-        host,
+        host: canvasHost,
         canvasKey,
         tool: effectiveTool,
         hex: st.colorHex,
@@ -1466,13 +1551,11 @@ export function createExegesisMarkupController({
       livePreviewSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
       livePreviewSvg.setAttribute('class', 'exg-pen-live-preview');
       livePreviewSvg.setAttribute('aria-hidden', 'true');
-      host.appendChild(livePreviewSvg);
+      canvasHost.appendChild(livePreviewSvg);
       return;
     }
 
-    // Modo Seguir Texto
-    const rootEl = ev.target && ev.target.closest ? ev.target.closest('.exg-markup-root') : null;
-    if (!rootEl || !scopeEl.contains(rootEl)) {
+    if (!rootEl) {
       activePenPointerId = null;
       unlockScrollEl();
       return;
@@ -1509,12 +1592,32 @@ export function createExegesisMarkupController({
   };
 
   const onPointerMove = (ev) => {
-    if (destroyed || ev.pointerId !== activePenPointerId || !penSession) return;
-    if (ev.pointerType !== 'pen') return;
+    if (destroyed || ev.pointerType !== 'pen') return;
+
+    // Atualiza indicador caso o usuário pressione o botão da caneta no ar (hover)
+    if (activePenPointerId === null) {
+      const hoverBarrel = isStylusBarrelOrEraserPressed(ev);
+      if (hoverBarrel !== barrelEraserActive) {
+        barrelEraserActive = hoverBarrel;
+        renderStatusPill();
+      }
+      return;
+    }
+
+    if (ev.pointerId !== activePenPointerId || !penSession) return;
     ev.preventDefault();
 
+    // Se pressionar o botão da caneta durante um traço, muda imediatamente para borracha contínua
+    const barrelNow = isStylusBarrelOrEraserPressed(ev);
+    if (barrelNow && penSession.mode !== 'eraser') {
+      barrelEraserActive = true;
+      clearLivePreview();
+      penSession = { mode: 'eraser', undoRecorded: false };
+      renderStatusPill();
+    }
+
     if (penSession.mode === 'eraser') {
-      applyPenEraseAtPoint(ev);
+      applyPenEraseAtPoint(ev, penSession);
       return;
     }
 
@@ -1561,46 +1664,48 @@ export function createExegesisMarkupController({
     const sess = penSession;
     penSession = null;
     activePenPointerId = null;
+    barrelEraserActive = false;
     clearLivePreview();
     unlockScrollEl();
 
     if (ev) {
       try { scopeEl.releasePointerCapture(ev.pointerId); } catch (err) { /* noop */ }
     }
-    if (!sess || destroyed) return;
+    if (!sess || destroyed) {
+      renderStatusPill();
+      return;
+    }
 
     if (sess.mode === 'line') {
       const hostRect = sess.host.getBoundingClientRect();
       const w = Math.max(1, sess.host.scrollWidth || hostRect.width);
       const h = Math.max(1, sess.host.scrollHeight || hostRect.height);
       const distPx = Math.hypot((sess.x2 - sess.x1) * w, (sess.y2 - sess.y1) * h);
-      if (distPx < 6) return;
-
-      let y1 = sess.y1;
-      let y2 = sess.y2;
-      if (sess.tool === 'box') {
-        const minHNorm = 24 / h;
-        if (Math.abs(y2 - y1) < minHNorm) {
-          const mid = (y1 + y2) * 0.5;
-          y1 = Math.max(0, mid - (minHNorm * 0.5));
-          y2 = Math.min(1, mid + (minHNorm * 0.5));
+      if (distPx >= 6) {
+        let y1 = sess.y1;
+        let y2 = sess.y2;
+        if (sess.tool === 'box') {
+          const minHNorm = 24 / h;
+          if (Math.abs(y2 - y1) < minHNorm) {
+            const mid = (y1 + y2) * 0.5;
+            y1 = Math.max(0, mid - (minHNorm * 0.5));
+            y2 = Math.min(1, mid + (minHNorm * 0.5));
+          }
         }
+        pushUndoSnapshot();
+        addFreeStroke(sess.canvasKey, {
+          tool: sess.tool,
+          hex: sess.hex,
+          x1: sess.x1,
+          y1,
+          x2: sess.x2,
+          y2
+        });
+        renderFreehandStrokesForContainer(sess.host, sess.canvasKey);
       }
-
-      addFreeStroke(sess.canvasKey, {
-        tool: sess.tool,
-        hex: sess.hex,
-        x1: sess.x1,
-        y1,
-        x2: sess.x2,
-        y2
-      });
-      renderFreehandStrokesForContainer(sess.host, sess.canvasKey);
-      return;
-    }
-
-    if (sess.mode === 'text' && sess.targetKey && sess.curEnd > sess.curStart) {
+    } else if (sess.mode === 'text' && sess.targetKey && sess.curEnd > sess.curStart) {
       const quote = sess.flatText.slice(sess.curStart, sess.curEnd).trim();
+      pushUndoSnapshot();
       addPenTextMark({
         targetKey: sess.targetKey,
         startOffset: sess.curStart,
@@ -1612,9 +1717,10 @@ export function createExegesisMarkupController({
       applyExegesisMarksToElement(sess.rootEl);
       onMarksChanged(sess.targetKey);
     }
+
+    renderStatusPill();
   };
 
-  // Impede rolagem acidental enquanto a caneta está desenhando no Android WebView
   const onTouchMoveGuard = (ev) => {
     if (activePenPointerId !== null && ev.cancelable) {
       ev.preventDefault();
@@ -1634,7 +1740,9 @@ export function createExegesisMarkupController({
     hide: () => clearLivePreview(),
     openForSelection: () => {},
     refreshFreehand: refreshAllFreehandCanvases,
+    undo: performUndo,
     async removeMarkById(markId, targetKey = '') {
+      pushUndoSnapshot();
       if (String(markId || '').startsWith('ptm_') && targetKey) {
         const map = loadPenTextMarksMap();
         if (Array.isArray(map[targetKey])) {
@@ -1645,6 +1753,7 @@ export function createExegesisMarkupController({
         await deleteExegesisMark(markId);
       }
       onMarksChanged(targetKey);
+      renderStatusPill();
     },
     destroy() {
       destroyed = true;
