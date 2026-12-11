@@ -2,9 +2,9 @@
  * Hub da guia "Ferramentas" (Fase 17).
  * Reúne em um único workspace docked abaixo da #topbar:
  *  - explorer  : Explorador de Arquivos Dual-Pane (Fase 17A — ativo)
- *  - epub_pdf  : Conversor EPUB -> PDF com diagramação de livro físico (Fase 17B)
+ *  - epub_pdf  : Conversor EPUB -> PDF com diagramação de livro físico (Fase 17B — ativo)
  *  - mysword   : Criador de Módulos MySword .bbl/.cmt/.dct/.bok (Fase 17C)
- *  - translate : Tradutor de PDF e EPUB com contexto e remontagem (Fase 17D)
+ *  - translate : Tradutor de PDF e EPUB por IA com contexto e remontagem (Fase 17D)
  */
 
 import { eventBus, EVENTS } from '../core/events.js';
@@ -13,6 +13,10 @@ import {
   createToolsFileExplorer,
   ensureFileExplorerStyles
 } from './tools-file-explorer.js';
+import {
+  createToolsEpubToPdf,
+  ensureEpubToPdfStyles
+} from './tools-epub-to-pdf.js';
 
 const TOOLS_MEM_KEY = 'estudo_biblico_tools_ws_mem_v1';
 const OVERLAY_ID = 'tools-workspace-overlay';
@@ -30,7 +34,7 @@ const TOOL_TABS = Object.freeze([
     label: 'EPUB → PDF',
     shortLabel: 'EPUB → PDF',
     icon: 'exportDoc',
-    ready: false
+    ready: true
   },
   {
     id: 'mysword',
@@ -50,6 +54,7 @@ const TOOL_TABS = Object.freeze([
 
 let overlayEl = null;
 let explorerInstance = null;
+let epubToPdfInstance = null;
 let resizeHandler = null;
 let activeTab = 'explorer';
 let pendingFileByTool = {
@@ -61,7 +66,7 @@ let activeCallbacks = {
   onToast: null
 };
 
-// Registro extensível para plugar os motores das Fases 17B, 17C e 17D
+// Registro extensível para plugar os motores das Fases 17C e 17D
 const externalToolMountRegistry = new Map();
 let activeExternalDestroy = null;
 
@@ -117,6 +122,7 @@ function notifyToast(msg) {
 
 export function ensureToolsWorkspaceStyles() {
   ensureFileExplorerStyles();
+  ensureEpubToPdfStyles();
   if (typeof document === 'undefined') return;
   if (document.getElementById('tools-workspace-styles')) return;
 
@@ -294,6 +300,14 @@ function destroyActiveToolBody() {
     }
     explorerInstance = null;
   }
+  if (epubToPdfInstance) {
+    try {
+      epubToPdfInstance.destroy();
+    } catch (err) {
+      // ignora
+    }
+    epubToPdfInstance = null;
+  }
   if (typeof activeExternalDestroy === 'function') {
     try {
       activeExternalDestroy();
@@ -307,42 +321,31 @@ function destroyActiveToolBody() {
 function renderUpcomingToolCard(hostEl, tabId) {
   const filePath = pendingFileByTool[tabId] || '';
   const metaMap = {
-    epub_pdf: {
-      phase: 'Fase 17B',
-      title: 'Conversor EPUB → PDF (Livro Físico)',
-      icon: 'exportDoc',
-      desc: 'Converte arquivos EPUB para PDF com diagramação editorial de livro físico digitalizado (não apenas fluxo de EPUB impresso).',
-      bullets: [
-        'Formato editorial configurável (14×21 cm, 16×23 cm ou A5) com margem interna de encadernação.',
-        'Tipografia serifada justificada, recuo de parágrafo, abertura de capítulos e cabeçalho/numeração.',
-        'Acabamento opcional de papel creme editorial e capa original na folha de rosto.'
-      ]
-    },
     mysword: {
       phase: 'Fase 17C',
       title: 'Criador de Módulos MySword',
       icon: 'bible',
-      desc: 'Ambiente guiado para criar módulos .bbl, .cmt, .dct e .bok com salvamento contínuo e validação dupla antes da compilação SQLite.',
+      desc: 'Ambiente intuitivo para criar módulos .bbl, .cmt, .dct e .bok com salvamento contínuo e validação dupla antes da compilação SQLite.',
       bullets: [
-        'Entrada a partir de PDF, EPUB, JSON/CSV/SQLite, IA (Gemini) ou edição manual (copiar e colar).',
-        'Rascunhos salvos passo a passo para continuar quando quiser sem perder progresso.',
-        'Validação automática de estrutura Details, chaves e tags antes de gerar o .mybible em EstudoBiblico/Modulos/.'
+        'Construção manual (copiar e colar) ou importação direta de PDF, EPUB, JSON, CSV e SQLite.',
+        'Uso opcional de IA como recurso complementar quando precisar estruturar, revisar ou gerar verbetes.',
+        'Salvamento automático passo a passo e verificação dupla da estrutura Details/chaves antes de gerar o .mybible em EstudoBiblico/Modulos/.'
       ]
     },
     translate: {
       phase: 'Fase 17D',
-      title: 'Tradutor de PDF e EPUB com Contexto',
+      title: 'Tradutor de PDF e EPUB por IA',
       icon: 'geminiAi',
-      desc: 'Traduz livros inteiros em PDF ou EPUB preservando contexto, glossário teológico/técnico e remontando tudo em um único arquivo final.',
+      desc: 'Traduz livros inteiros em PDF ou EPUB via IA preservando contexto, glossário consistente e remontando tudo em um único arquivo final.',
       bullets: [
-        'Divisão automática por capítulos/blocos quando o arquivo excede o limite de tokens.',
-        'Memória de contexto e glossário contínuo para manter consistência de termos do início ao fim.',
-        'Salvamento retomável por bloco e remontagem final em EPUB único ou PDF de livro físico.'
+        'Divisão inteligente por capítulos/blocos quando o volume excede o limite de tokens da IA.',
+        'Memória de contexto e glossário contínuo para manter termos teológicos e nomes próprios uniformes do início ao fim.',
+        'Salvamento retomável por bloco e remontagem em EPUB único ou PDF diagramado de livro físico.'
       ]
     }
   };
 
-  const info = metaMap[tabId] || metaMap.epub_pdf;
+  const info = metaMap[tabId] || metaMap.mysword;
 
   hostEl.innerHTML = `
     <div class="tws-stage-wrap">
@@ -386,7 +389,9 @@ function mountActiveToolTab() {
   hostEl.innerHTML = '';
 
   overlayEl.querySelectorAll('[data-tws-tab]').forEach((btn) => {
-    btn.classList.toggle('is-active', btn.getAttribute('data-tws-tab') === activeTab);
+    const isAct = btn.getAttribute('data-tws-tab') === activeTab;
+    btn.classList.toggle('is-active', isAct);
+    btn.setAttribute('aria-selected', isAct ? 'true' : 'false');
   });
 
   if (activeTab === 'explorer') {
@@ -400,6 +405,16 @@ function mountActiveToolTab() {
         }
         switchToolTab(toolId);
       }
+    });
+    return;
+  }
+
+  if (activeTab === 'epub_pdf') {
+    epubToPdfInstance = createToolsEpubToPdf({
+      hostEl,
+      initialFilePath: pendingFileByTool.epub_pdf || '',
+      onToast: notifyToast,
+      onSwitchTab: (nextTab) => switchToolTab(nextTab)
     });
     return;
   }
