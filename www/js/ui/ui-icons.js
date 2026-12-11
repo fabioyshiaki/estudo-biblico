@@ -70,6 +70,9 @@ export const UI_ICONS = Object.freeze({
   geminiAi:
     '<path d="M12 3l2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2z"></path>',
 
+  tools:
+    '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"></path>',
+
   notebook:
     '<path d="M5 4.5A2.5 2.5 0 0 1 7.5 2H19a1 1 0 0 1 1 1v17a1 1 0 0 1-1 1H7.5A2.5 2.5 0 0 1 5 18.5z"></path>' +
     '<path d="M9 2v19"></path>' +
@@ -151,6 +154,7 @@ export const WORKSPACE_META = Object.freeze({
   visual_studio: { id: 'visual_studio', label: 'Estúdio Visual', icon: 'visualStudio' },
   sacrifices: { id: 'sacrifices', label: 'Sistema Sacrificial', icon: 'sacrifices' },
   gemini_ai: { id: 'gemini_ai', label: 'IA', icon: 'geminiAi' },
+  tools: { id: 'tools', label: 'Ferramentas', icon: 'tools' },
   search: { id: 'search', label: 'Pesquisa Unificada', icon: 'search' }
 });
 
