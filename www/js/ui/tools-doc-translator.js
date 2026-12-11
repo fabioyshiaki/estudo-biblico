@@ -1,6 +1,7 @@
 /**
  * Interface e Orquestrador do Tradutor de PDF e EPUB por IA (Fase 17D — atualizado).
  * - Etapas Preparar, Traduzir e Remontar controladas exclusivamente pela 2ª caixa da barra superior.
+ * - Seletor de arquivos com atalhos de pasta funcionais e destaque visual da pasta ativa.
  * - Tradução sequencial via `callGeminiGenerateContent` com suporte Dual-Instance (Pro + Free),
  *   memória contínua de contexto, glossário consistente, proteção de termos antigos/Strong
  *   e salvamento atômico bloco a bloco para pausa e retomada.
@@ -33,6 +34,15 @@ const DEFAULT_EXPORTS_DIR = '/storage/emulated/0/EstudoBiblico/Exportacoes';
 const CHUNKS_PER_PAGE = 25;
 const MAX_GLOSSARY_ITEMS = 120;
 
+const PICKER_SHORTCUTS = Object.freeze([
+  { label: 'Download', path: ANDROID_DOWNLOAD_DIR },
+  { label: 'Documentos', path: ANDROID_DOCUMENTS_DIR },
+  { label: 'Inbox', path: DEFAULT_INBOX_DIR },
+  { label: 'Biblioteca', path: DEFAULT_LIBRARY_DIR },
+  { label: 'Exportações', path: DEFAULT_EXPORTS_DIR },
+  { label: 'Interno', path: '/storage/emulated/0' }
+]);
+
 const TARGET_LANGUAGES = Object.freeze([
   { id: 'pt-BR', label: 'Português do Brasil (pt-BR)' },
   { id: 'en', label: 'Inglês (en)' },
@@ -45,6 +55,12 @@ function escapeHtml(str) {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
+}
+
+function normalizePathSimple(p) {
+  const s = String(p || '').trim().replace(/\\+/g, '/');
+  if (!s) return '';
+  return s.length > 1 ? s.replace(/\/+$/, '') : s;
 }
 
 function formatBytes(bytes) {
@@ -260,7 +276,6 @@ function buildChunkPromptPayload(job, chunk, prevTailText, translateBookTitle) {
     protectedParas
   };
 }
-
 function stripOuterFences(raw) {
   return String(raw || '')
     .trim()
@@ -737,6 +752,7 @@ export function createToolsDocTranslator({
   let pickerParent = '';
   let pickerEntries = [];
   let pickerLoading = false;
+  let pickerSeq = 0;
 
   let armedDeleteJobId = '';
   let armedDeleteTimer = null;
@@ -864,7 +880,7 @@ export function createToolsDocTranslator({
     }
   }
 
-function getPreviousTailText(chunks, currentIndex) {
+  function getPreviousTailText(chunks, currentIndex) {
     for (let i = currentIndex - 1; i >= 0; i--) {
       const prev = chunks[i];
       if (!prev || prev.status !== 'done') continue;
@@ -1190,30 +1206,35 @@ function getPreviousTailText(chunks, currentIndex) {
   }
 
   async function loadPickerFolder(targetPath) {
+    const seq = ++pickerSeq;
+    const reqPath = normalizePathSimple(targetPath) || '/storage/emulated/0';
+    pickerPath = reqPath;
     pickerLoading = true;
     render();
     try {
       const res = await nativeBridge.fmListDirectory({
-        path: targetPath,
+        path: reqPath,
         showHidden: false,
         sortBy: 'name',
         sortDir: 'asc'
       });
-      if (destroyed) return;
-      pickerPath = (res && res.currentPath) || targetPath;
+      if (destroyed || seq !== pickerSeq) return;
+      pickerPath = normalizePathSimple((res && res.currentPath) || reqPath);
       pickerParent = (res && res.parentPath) || '';
       const raw = Array.isArray(res && res.entries) ? res.entries : [];
       pickerEntries = raw.filter((e) => e && (e.isDirectory || e.isPdf || e.isEpub));
     } catch (err) {
-      if (destroyed) return;
-      if (targetPath !== '/storage/emulated/0') {
+      if (destroyed || seq !== pickerSeq) return;
+      if (reqPath !== '/storage/emulated/0') {
         await loadPickerFolder('/storage/emulated/0');
         return;
       }
       pickerEntries = [];
     } finally {
-      pickerLoading = false;
-      if (!destroyed) render();
+      if (!destroyed && seq === pickerSeq) {
+        pickerLoading = false;
+        render();
+      }
     }
   }
 
@@ -1241,7 +1262,6 @@ function getPreviousTailText(chunks, currentIndex) {
       notify((err && err.message) || 'Erro ao reabrir blocos com falha.');
     }
   }
-
   function renderAiStatusBannerHtml() {
     if (!hasGeminiApiKey()) {
       return `
@@ -1730,8 +1750,9 @@ function getPreviousTailText(chunks, currentIndex) {
 
   function renderPickerHtml() {
     if (!pickerOpen) return '';
+    const curNorm = normalizePathSimple(pickerPath).toLowerCase();
     return `
-      <div class="tdt-picker-backdrop" data-tdt-picker-close="1">
+      <div class="tdt-picker-backdrop" id="tdt-picker-backdrop">
         <div class="tdt-picker-card">
           <div class="tdt-picker-head">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
@@ -1739,12 +1760,10 @@ function getPreviousTailText(chunks, currentIndex) {
               <button type="button" class="tdt-btn tdt-btn--sm" data-tdt-picker-close="1">Fechar</button>
             </div>
             <div style="display:flex;gap:5px;flex-wrap:wrap;">
-              <button type="button" class="tdt-btn tdt-btn--sm" data-tdt-pick-nav="${ANDROID_DOWNLOAD_DIR}">Download</button>
-              <button type="button" class="tdt-btn tdt-btn--sm" data-tdt-pick-nav="${ANDROID_DOCUMENTS_DIR}">Documentos</button>
-              <button type="button" class="tdt-btn tdt-btn--sm" data-tdt-pick-nav="${DEFAULT_INBOX_DIR}">Inbox</button>
-              <button type="button" class="tdt-btn tdt-btn--sm" data-tdt-pick-nav="${DEFAULT_LIBRARY_DIR}">Biblioteca</button>
-              <button type="button" class="tdt-btn tdt-btn--sm" data-tdt-pick-nav="${DEFAULT_EXPORTS_DIR}">Exportações</button>
-              <button type="button" class="tdt-btn tdt-btn--sm" data-tdt-pick-nav="/storage/emulated/0">Interno</button>
+              ${PICKER_SHORTCUTS.map((sc) => {
+                const isAct = normalizePathSimple(sc.path).toLowerCase() === curNorm;
+                return `<button type="button" class="tdt-btn tdt-btn--sm${isAct ? ' tdt-btn--primary' : ''}" data-tdt-pick-nav="${escapeHtml(sc.path)}" aria-pressed="${isAct ? 'true' : 'false'}">${escapeHtml(sc.label)}</button>`;
+              }).join('')}
             </div>
             <div class="tdt-muted" style="word-break:break-all;">${escapeHtml(pickerPath)}</div>
           </div>
@@ -1802,11 +1821,13 @@ function getPreviousTailText(chunks, currentIndex) {
   function onHostClick(ev) {
     if (destroyed) return;
 
-    const closePickerEl = ev.target.closest('[data-tdt-picker-close]');
-    if (closePickerEl) {
-      if (closePickerEl.classList.contains('tdt-picker-backdrop') && ev.target !== closePickerEl) {
-        return;
-      }
+    // Fecha o seletor SOMENTE se clicar exatamente no fundo escuro ou no botão "Fechar"
+    if (ev.target && ev.target.id === 'tdt-picker-backdrop') {
+      pickerOpen = false;
+      render();
+      return;
+    }
+    if (ev.target.closest('[data-tdt-picker-close]')) {
       pickerOpen = false;
       render();
       return;
