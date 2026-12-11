@@ -9,6 +9,7 @@ import {
 import { eventBus, EVENTS } from './events.js';
 import { getBookName, formatReference } from './canon.js';
 import { appLogger } from './logger.js';
+import { attachHorizontalSwipeNavigation } from './swipe-gestures.js';
 import {
   initGlobalBibleRefs,
   updateBibleBackButton
@@ -41,6 +42,7 @@ import {
   openCommentaryPopupFromApp,
   openDictionaryPopupFromApp
 } from './app-tabs-bridge.js';
+import { onExegesisAnnotationsChanged } from '../formats/exegesis-annotations-store.js';
 import { clearCompanionCache } from '../formats/companion-dicts.js';
 import { clearMediaIndexCache } from '../formats/media-cache.js';
 import { clearDictionaryLookupCache } from '../formats/dictionary-lookup.js';
@@ -268,7 +270,6 @@ let suppressSourcesUpdated = false;
 let isSyncingInternalDicts = false;
 let maculaDbSnapshot = null;
 const jumpHistory = [];
-
 function getExegesisActiveSubArea() {
   try {
     const wsMem = getWorkspaceState('exegesis');
@@ -945,7 +946,6 @@ function openExegesisDialog({
     restoreMemory: shouldRestore
   });
 }
-
 function openMapsDialog(
   markerInfo = null,
   initialPlace = null,
@@ -1945,7 +1945,6 @@ async function navigateToBibleReference({ book, chapter, verse, preferredModuleP
   refreshWorkspaceTabSubtitle('bible');
   syncJumpBackButton();
 }
-
 async function goBackFromBibleJump() {
   if (!jumpHistory.length) {
     syncJumpBackButton();
@@ -2433,10 +2432,40 @@ function bindShellEvents() {
       setWorkspaceScroll(currentWorkspace, scrollBox.scrollTop);
     }
   }, { passive: true });
+
+  // Gestos horizontais (deslizar direita -> esquerda avança; esquerda -> direita volta)
+  // na Bíblia, Comentários e Dicionário da tela principal
+  if (scrollBox) {
+    attachHorizontalSwipeNavigation(scrollBox, {
+      shouldIgnore: () => !READER_WORKSPACES.has(currentWorkspace),
+      onNext: () => {
+        const mode = store.getActiveMode();
+        if (mode === 'bible') stepChapter(1);
+        else if (mode === 'commentary') stepCommentarySection(1);
+        else if (mode === 'dictionary') stepDictionaryEntry(1);
+      },
+      onPrev: () => {
+        const mode = store.getActiveMode();
+        if (mode === 'bible') stepChapter(-1);
+        else if (mode === 'commentary') stepCommentarySection(-1);
+        else if (mode === 'dictionary') stepDictionaryEntry(-1);
+      }
+    });
+  }
 }
 
 function bindStateEvents() {
   eventBus.on(EVENTS.TOAST, showToast);
+
+  // Atualiza automaticamente os selos de notas na Bíblia principal ao criar/editar/apagar na Exegese
+  onExegesisAnnotationsChanged((detail) => {
+    if (!detail || detail.kind !== 'notes') return;
+    if (currentWorkspace === 'bible' && store.getActiveMode() === 'bible') {
+      const scrollBox = document.getElementById('reader-scroll');
+      const keepTop = scrollBox ? scrollBox.scrollTop : null;
+      renderReader({ resetScroll: false, restoreScrollTop: keepTop });
+    }
+  });
 
   eventBus.on(EVENTS.PREFS_CHANGED, (prefs) => {
     applyVisualPrefs(prefs);
