@@ -1,10 +1,9 @@
 /**
- * Interface e Orquestrador do Tradutor de PDF e EPUB por IA (Fase 17D).
- * - Fatiamento nativo em blocos semânticos (ToolsDocumentTranslatorEngine.java).
+ * Interface e Orquestrador do Tradutor de PDF e EPUB por IA (Fase 17D — atualizado).
+ * - Etapas Preparar, Traduzir e Remontar controladas exclusivamente pela 2ª caixa da barra superior.
  * - Tradução sequencial via `callGeminiGenerateContent` com suporte Dual-Instance (Pro + Free),
  *   memória contínua de contexto, glossário consistente, proteção de termos antigos/Strong
  *   e salvamento atômico bloco a bloco para pausa e retomada.
- * - Remontagem em arquivo único: EPUB válido, PDF de livro físico ou ambos.
  */
 
 import { nativeBridge } from '../bridge/native-bridge.js';
@@ -26,10 +25,11 @@ import {
   restoreAncientTerms
 } from '../ai/gemini-screen-translator.js';
 
-const DEFAULT_DOWNLOAD_DIR = '/storage/emulated/0/EstudoBiblico/Download';
+const ANDROID_DOWNLOAD_DIR = '/storage/emulated/0/Download';
+const ANDROID_DOCUMENTS_DIR = '/storage/emulated/0/Documents';
+const DEFAULT_INBOX_DIR = '/storage/emulated/0/EstudoBiblico/Download';
 const DEFAULT_LIBRARY_DIR = '/storage/emulated/0/EstudoBiblico/Modulos/Biblioteca';
 const DEFAULT_EXPORTS_DIR = '/storage/emulated/0/EstudoBiblico/Exportacoes';
-const DEFAULT_ROOT_DIR = '/storage/emulated/0/EstudoBiblico';
 const CHUNKS_PER_PAGE = 25;
 const MAX_GLOSSARY_ITEMS = 120;
 
@@ -73,7 +73,7 @@ function formatDateBr(ts) {
 function parentDirOf(filePath) {
   const s = String(filePath || '').trim().replace(/[\\/]+$/, '');
   const idx = Math.max(s.lastIndexOf('/'), s.lastIndexOf('\\'));
-  return idx > 0 ? s.slice(0, idx) : DEFAULT_DOWNLOAD_DIR;
+  return idx > 0 ? s.slice(0, idx) : ANDROID_DOWNLOAD_DIR;
 }
 
 function shortFileName(filePath) {
@@ -179,7 +179,6 @@ function resolveModelAttemptOrder(preferredModelId) {
     return [pref, ...fallbacks];
   }
 
-  // Modo automático: prioriza equilíbrio editorial (3.8 Flash) com queda para 3.5 Flash-Lite e 4 Hydrogen
   const autoBase = cfg.routingMode && cfg.routingMode !== 'auto' && validIds.includes(cfg.routingMode)
     ? cfg.routingMode
     : 'gemini-3.8-flash';
@@ -280,7 +279,6 @@ function parseTranslatedChunkResponse(rawText, expectedCount) {
 
   const paraMap = new Map();
 
-  // Camada 1: <p id="N">...</p> fechado
   const reClosed = /<p\b[^>]*\bid\s*=\s*["']?(\d+)["']?[^>]*>([\s\S]*?)<\/p>/gi;
   let m;
   while ((m = reClosed.exec(cleaned)) !== null) {
@@ -291,7 +289,6 @@ function parseTranslatedChunkResponse(rawText, expectedCount) {
     }
   }
 
-  // Camada 2: <p id="N">... sem fechamento explícito
   if (paraMap.size < expectedCount) {
     const reOpen = /<p\b[^>]*\bid\s*=\s*["']?(\d+)["']?[^>]*>([\s\S]*?)(?=<p\b[^>]*\bid\s*=|<context>|<glossary>|<\/p>|$)/gi;
     while ((m = reOpen.exec(cleaned)) !== null) {
@@ -303,7 +300,6 @@ function parseTranslatedChunkResponse(rawText, expectedCount) {
     }
   }
 
-  // Camada 3: <seg id="N">...</seg> caso o modelo use o padrão alternativo
   if (paraMap.size === 0) {
     const reSeg = /<seg\b[^>]*\bid\s*=\s*["']?(\d+)["']?[^>]*>([\s\S]*?)<\/seg>/gi;
     while ((m = reSeg.exec(cleaned)) !== null) {
@@ -315,7 +311,6 @@ function parseTranslatedChunkResponse(rawText, expectedCount) {
     }
   }
 
-  // Camada 4: bloco de parágrafo único devolvido em texto direto
   if (paraMap.size === 0 && expectedCount === 1) {
     const plain = cleaned
       .replace(/<(?:book_title|chapter_title|context|glossary)>[\s\S]*?<\/(?:book_title|chapter_title|context|glossary)>/gi, '')
@@ -342,10 +337,13 @@ function parseTranslatedChunkResponse(rawText, expectedCount) {
 
 export function ensureDocTranslatorStyles() {
   if (typeof document === 'undefined') return;
-  if (document.getElementById('tools-dt-styles')) return;
+  let st = document.getElementById('tools-dt-styles');
+  if (!st) {
+    st = document.createElement('style');
+    st.id = 'tools-dt-styles';
+    document.head.appendChild(st);
+  }
 
-  const st = document.createElement('style');
-  st.id = 'tools-dt-styles';
   st.textContent = `
     .tdt-root {
       position: relative;
@@ -357,43 +355,6 @@ export function ensureDocTranslatorStyles() {
       color: var(--text-main, #1f2328);
       font-family: var(--font-ui, system-ui, -apple-system, sans-serif);
       overflow: hidden;
-    }
-    .tdt-subbar {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      padding: 7px 10px;
-      border-bottom: 1px solid var(--border, rgba(31, 35, 40, 0.14));
-      background: var(--bg-surface, #fbf9f4);
-      flex-wrap: wrap;
-      flex-shrink: 0;
-    }
-    .tdt-steps {
-      display: flex;
-      align-items: center;
-      gap: 5px;
-      flex-wrap: wrap;
-    }
-    .tdt-step-btn {
-      min-height: 32px;
-      padding: 4px 10px;
-      border-radius: 8px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.16));
-      background: var(--bg-app, #f5f1e8);
-      color: var(--text-main, #1f2328);
-      font-family: inherit;
-      font-size: 12px;
-      font-weight: 700;
-      cursor: pointer;
-      display: inline-flex;
-      align-items: center;
-      gap: 5px;
-    }
-    .tdt-step-btn.is-active {
-      background: var(--accent, #274c77);
-      border-color: var(--accent, #274c77);
-      color: #ffffff;
     }
     .tdt-scroll {
       flex: 1 1 auto;
@@ -443,11 +404,6 @@ export function ensureDocTranslatorStyles() {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(215px, 1fr));
       gap: 9px;
-    }
-    .tdt-grid-3 {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-      gap: 8px;
     }
     .tdt-field {
       display: flex;
@@ -716,13 +672,13 @@ export function ensureDocTranslatorStyles() {
       cursor: pointer;
     }
   `;
-  document.head.appendChild(st);
 }
 
 export function createToolsDocTranslator({
   hostEl,
   initialFilePath = '',
   onToast = null,
+  onTopbarStateChange = null,
   onSwitchTab = null
 } = {}) {
   ensureDocTranslatorStyles();
@@ -733,12 +689,17 @@ export function createToolsDocTranslator({
     else eventBus.emit(EVENTS.TOAST, msg);
   };
 
+  const emitTopbarChange = () => {
+    if (typeof onTopbarStateChange === 'function') {
+      onTopbarStateChange();
+    }
+  };
+
   let activeStep = 'setup'; // setup | translate | export
   let jobsList = [];
   let loadingJobs = false;
   let activeJob = null;
 
-  // Configuração para criar novo trabalho
   let selectedPath = String(initialFilePath || '').trim();
   let sourceLang = 'auto';
   let customLang = '';
@@ -748,7 +709,6 @@ export function createToolsDocTranslator({
   let pdfEndPage = 0;
   let creatingJob = false;
 
-  // Controle do motor de tradução por IA
   let preferredModel = 'auto';
   let running = false;
   let abortController = null;
@@ -760,28 +720,24 @@ export function createToolsDocTranslator({
   let inspectedChunkIndex = -1;
   let chunkPage = 1;
 
-  // Memória de contexto & glossário editáveis
   let showContextEditor = false;
   let contextDraftText = '';
   let glossaryDraftText = '';
   let savingContext = false;
 
-  // Remontagem / Exportação
-  let exportFormat = 'epub'; // epub | pdf | both
-  let exportDirPreset = 'exports'; // exports | library | same
+  let exportFormat = 'epub';
+  let exportDirPreset = 'exports';
   let exportPdfSize = '14x21';
   let exportPdfPaper = 'scanned';
   let exporting = false;
   let lastExportResult = null;
 
-  // Seletor inline de PDF/EPUB
   let pickerOpen = false;
-  let pickerPath = DEFAULT_DOWNLOAD_DIR;
+  let pickerPath = ANDROID_DOWNLOAD_DIR;
   let pickerParent = '';
   let pickerEntries = [];
   let pickerLoading = false;
 
-  // Confirmação em 2 toques para apagar trabalho
   let armedDeleteJobId = '';
   let armedDeleteTimer = null;
   let destroyed = false;
@@ -802,6 +758,7 @@ export function createToolsDocTranslator({
     activeJob.totalChunks = chunks.length;
     activeJob.completedChunks = chunks.filter((c) => c && c.status === 'done').length;
     activeJob.errorChunks = chunks.filter((c) => c && c.status === 'error').length;
+    emitTopbarChange();
   }
 
   async function refreshJobsList() {
@@ -833,6 +790,7 @@ export function createToolsDocTranslator({
         chunkPage = 1;
         lastExportResult = null;
         if (goToTranslateStep) activeStep = 'translate';
+        emitTopbarChange();
         notify(`Trabalho "${activeJob.translatedTitle || activeJob.title}" carregado (${activeJob.completedChunks}/${activeJob.totalChunks} blocos).`);
         render();
       }
@@ -863,6 +821,7 @@ export function createToolsDocTranslator({
       if (activeJob && activeJob.id === jobId) {
         activeJob = null;
         syncDraftsFromActiveJob();
+        emitTopbarChange();
       }
       notify('Trabalho de tradução excluído.');
       await refreshJobsList();
@@ -893,6 +852,7 @@ export function createToolsDocTranslator({
         chunkPage = 1;
         lastExportResult = null;
         activeStep = 'translate';
+        emitTopbarChange();
         notify(`Livro dividido em ${activeJob.totalChunks} bloco(s) e salvo para tradução retomável.`);
         refreshJobsList();
       }
@@ -904,7 +864,7 @@ export function createToolsDocTranslator({
     }
   }
 
-  function getPreviousTailText(chunks, currentIndex) {
+function getPreviousTailText(chunks, currentIndex) {
     for (let i = currentIndex - 1; i >= 0; i--) {
       const prev = chunks[i];
       if (!prev || prev.status !== 'done') continue;
@@ -959,7 +919,6 @@ export function createToolsDocTranslator({
           if (rawTr && rawTr.trim()) {
             return restoreAncientTerms(rawTr.trim(), it.tokens);
           }
-          // Se um parágrafo isolado faltou na resposta, mantém o original sem quebrar o livro
           const orig = Array.isArray(chunk.paragraphs) && chunk.paragraphs[idx]
             ? String(chunk.paragraphs[idx].text || '')
             : '';
@@ -1070,7 +1029,6 @@ export function createToolsDocTranslator({
       }).catch(() => {});
       recomputeActiveJobStats();
 
-      // Interrompe o loop automaticamente em erros fatais de chave/rede/orçamento
       if (err && (err.code === 'NO_API_KEY' || err.code === 'PRO_BUDGET_REACHED' || err.code === 'NETWORK_ERROR' || err.status === 400 || err.status === 403)) {
         throw err;
       }
@@ -1088,6 +1046,7 @@ export function createToolsDocTranslator({
     running = true;
     abortController = new AbortController();
     lastFailoverNote = '';
+    emitTopbarChange();
     render();
 
     try {
@@ -1121,8 +1080,8 @@ export function createToolsDocTranslator({
       if (!destroyed && !abortController.signal.aborted) {
         recomputeActiveJobStats();
         if (activeJob.completedChunks >= activeJob.totalChunks) {
-          liveStatusText = 'Tradução concluída! Pronto para remontar o arquivo final.';
-          notify('Livro traduzido por completo! Avance para "3. Remontar Arquivo".');
+          liveStatusText = 'Tradução concluída! Selecione "Remontar" na 2ª caixa da barra superior.';
+          notify('Livro traduzido por completo! Escolha "Remontar" na 2ª caixa da barra superior.');
         } else {
           liveStatusText = `Ciclo finalizado (${activeJob.completedChunks}/${activeJob.totalChunks} blocos concluídos).`;
         }
@@ -1140,6 +1099,7 @@ export function createToolsDocTranslator({
       running = false;
       activeChunkIndex = -1;
       abortController = null;
+      emitTopbarChange();
       if (!destroyed) {
         render();
         refreshJobsList();
@@ -1257,7 +1217,7 @@ export function createToolsDocTranslator({
     }
   }
 
-async function resetErrorChunks() {
+  async function resetErrorChunks() {
     if (!activeJob || running) return;
     const chunks = Array.isArray(activeJob.chunks) ? activeJob.chunks : [];
     let count = 0;
@@ -1308,7 +1268,7 @@ async function resetErrorChunks() {
           </span>
         ` : ''}
         ${snap.isUsingFailoverToFree ? `
-          <span class="tdt-chip tmsb-chip--warn tdt-chip--warn">Contingência Free ativa</span>
+          <span class="tdt-chip tdt-chip--warn">Contingência Free ativa</span>
         ` : ''}
         ${lastUsedModel ? `
           <span class="tdt-chip">Último modelo: ${escapeHtml(lastUsedModel)} (${lastUsedInstance === 'pro' ? 'Pro' : 'Free'})</span>
@@ -1324,7 +1284,6 @@ async function resetErrorChunks() {
     const isPdf = getExtLower(selectedPath) === 'pdf';
 
     return `
-      <!-- 1. PREPARAR NOVO LIVRO PARA TRADUÇÃO -->
       <section class="tdt-card">
         <div class="tdt-card-head">
           <h2 class="tdt-title">
@@ -1406,7 +1365,6 @@ async function resetErrorChunks() {
         </button>
       </section>
 
-      <!-- 2. TRABALHOS SALVOS (PAUSA E RETOMADA) -->
       <section class="tdt-card">
         <div class="tdt-card-head">
           <h3 class="tdt-title">
@@ -1509,10 +1467,7 @@ async function resetErrorChunks() {
       return `
         <section class="tdt-card">
           <h2 class="tdt-title">Nenhum livro carregado</h2>
-          <div class="tdt-muted">Escolha um PDF/EPUB ou abra uma tradução salva na etapa <strong>1. Preparar</strong>.</div>
-          <div>
-            <button type="button" class="tdt-btn tdt-btn--primary" data-tdt-go-step="setup">Ir para 1. Preparar</button>
-          </div>
+          <div class="tdt-muted">Selecione <strong>Preparar</strong> na 2ª caixa da barra superior para escolher um PDF/EPUB ou abrir uma tradução salva.</div>
         </section>
       `;
     }
@@ -1532,7 +1487,6 @@ async function resetErrorChunks() {
     const slice = chunks.slice(startIdx, startIdx + CHUNKS_PER_PAGE);
 
     return `
-      <!-- 1. CONTROLE DO MOTOR DE TRADUÇÃO POR IA -->
       <section class="tdt-card">
         <div class="tdt-card-head">
           <h2 class="tdt-title">${escapeHtml(activeJob.translatedTitle || activeJob.title || activeJob.sourceFileName)}</h2>
@@ -1591,7 +1545,6 @@ async function resetErrorChunks() {
         ` : ''}
       </section>
 
-      <!-- 2. MEMÓRIA CONTÍNUA DE CONTEXTO & GLOSSÁRIO EDITÁVEL -->
       ${showContextEditor ? `
         <section class="tdt-card">
           <div class="tdt-card-head">
@@ -1601,7 +1554,7 @@ async function resetErrorChunks() {
             </button>
           </div>
           <div class="tdt-muted">
-            O resumo e o glossário abaixo são enviados a cada bloco para manter uniformidade de nomes próprios e termos teológicos do primeiro ao último capítulo. Você pode editar ou acrescentar termos antes de retomar.
+            O resumo e o glossário abaixo são enviados a cada bloco para manter uniformidade de nomes próprios e termos teológicos do primeiro ao último capítulo.
           </div>
           <div class="tdt-field">
             <label for="tdt-ctx-summary">Resumo contínuo de contexto</label>
@@ -1609,15 +1562,13 @@ async function resetErrorChunks() {
           </div>
           <div class="tdt-field">
             <label for="tdt-ctx-glossary">Glossário do livro (um par por linha: Original = Tradução)</label>
-            <textarea id="tdt-ctx-glossary" class="tdt-textarea" placeholder="Ex.:\nCovenant = Aliança\nAtonement = Expiação\nKingdom of God = Reino de Deus" ${running ? 'disabled' : ''}>${escapeHtml(glossaryDraftText)}</textarea>
+            <textarea id="tdt-ctx-glossary" class="tdt-textarea" placeholder="Ex.:\nCovenant = Aliança\nAtonement = Expiação" ${running ? 'disabled' : ''}>${escapeHtml(glossaryDraftText)}</textarea>
           </div>
         </section>
       ` : ''}
 
-      <!-- 3. PRÉVIA LADO A LADO DO BLOCO INSPECIONADO -->
       ${renderInspectedChunkHtml()}
 
-      <!-- 4. LISTA PAGINADA DE BLOCOS -->
       <section class="tdt-card">
         <div class="tdt-card-head">
           <h3 class="tdt-title">Blocos do Livro (${total})</h3>
@@ -1660,12 +1611,6 @@ async function resetErrorChunks() {
             `;
           }).join('')}
         </div>
-
-        <div style="display:flex;justify-content:flex-end;margin-top:4px;">
-          <button type="button" class="tdt-btn tdt-btn--primary" data-tdt-go-step="export" ${running ? 'disabled' : ''}>
-            Ir para 3. Remontar Arquivo &rarr;
-          </button>
-        </div>
       </section>
     `;
   }
@@ -1675,10 +1620,7 @@ async function resetErrorChunks() {
       return `
         <section class="tdt-card">
           <h2 class="tdt-title">Nenhum livro carregado</h2>
-          <div class="tdt-muted">Selecione ou crie uma tradução na etapa <strong>1. Preparar</strong>.</div>
-          <div>
-            <button type="button" class="tdt-btn tdt-btn--primary" data-tdt-go-step="setup">Ir para 1. Preparar</button>
-          </div>
+          <div class="tdt-muted">Selecione <strong>Preparar</strong> na 2ª caixa da barra superior para escolher um PDF/EPUB ou abrir uma tradução salva.</div>
         </section>
       `;
     }
@@ -1703,7 +1645,7 @@ async function resetErrorChunks() {
         ${isPartial ? `
           <div class="tdt-warn-box">
             <strong>Tradução parcial (${done} de ${total} blocos concluídos).</strong><br/>
-            Você pode gerar uma prévia agora mesmo (blocos pendentes manterão o texto original) ou voltar à etapa <strong>2. Traduzir</strong> para concluir o livro inteiro.
+            Você pode gerar uma prévia agora mesmo (blocos pendentes manterão o texto original) ou selecionar <strong>Traduzir</strong> na 2ª caixa para concluir o livro inteiro.
           </div>
         ` : ''}
 
@@ -1797,10 +1739,11 @@ async function resetErrorChunks() {
               <button type="button" class="tdt-btn tdt-btn--sm" data-tdt-picker-close="1">Fechar</button>
             </div>
             <div style="display:flex;gap:5px;flex-wrap:wrap;">
-              <button type="button" class="tdt-btn tdt-btn--sm" data-tdt-pick-nav="${DEFAULT_DOWNLOAD_DIR}">Download</button>
+              <button type="button" class="tdt-btn tdt-btn--sm" data-tdt-pick-nav="${ANDROID_DOWNLOAD_DIR}">Download</button>
+              <button type="button" class="tdt-btn tdt-btn--sm" data-tdt-pick-nav="${ANDROID_DOCUMENTS_DIR}">Documentos</button>
+              <button type="button" class="tdt-btn tdt-btn--sm" data-tdt-pick-nav="${DEFAULT_INBOX_DIR}">Inbox</button>
               <button type="button" class="tdt-btn tdt-btn--sm" data-tdt-pick-nav="${DEFAULT_LIBRARY_DIR}">Biblioteca</button>
               <button type="button" class="tdt-btn tdt-btn--sm" data-tdt-pick-nav="${DEFAULT_EXPORTS_DIR}">Exportações</button>
-              <button type="button" class="tdt-btn tdt-btn--sm" data-tdt-pick-nav="${DEFAULT_ROOT_DIR}">EstudoBiblico</button>
               <button type="button" class="tdt-btn tdt-btn--sm" data-tdt-pick-nav="/storage/emulated/0">Interno</button>
             </div>
             <div class="tdt-muted" style="word-break:break-all;">${escapeHtml(pickerPath)}</div>
@@ -1841,29 +1784,8 @@ async function resetErrorChunks() {
     else if (activeStep === 'translate') stepBody = renderTranslateStepHtml();
     else stepBody = renderExportStepHtml();
 
-    const progressBadge = activeJob
-      ? ` (${activeJob.completedChunks || 0}/${activeJob.totalChunks || 0})`
-      : '';
-
     hostEl.innerHTML = `
       <div class="tdt-root">
-        <div class="tdt-subbar">
-          <div class="tdt-steps">
-            <button type="button" class="tdt-step-btn${activeStep === 'setup' ? ' is-active' : ''}" data-tdt-go-step="setup" ${running ? 'disabled' : ''}>
-              1. Preparar
-            </button>
-            <button type="button" class="tdt-step-btn${activeStep === 'translate' ? ' is-active' : ''}" data-tdt-go-step="translate">
-              2. Traduzir${progressBadge}
-            </button>
-            <button type="button" class="tdt-step-btn${activeStep === 'export' ? ' is-active' : ''}" data-tdt-go-step="export" ${running ? 'disabled' : ''}>
-              3. Remontar
-            </button>
-          </div>
-          <div class="tdt-muted" style="font-weight:700;">
-            ${running ? 'Traduzindo em andamento...' : (activeJob ? escapeHtml(shortFileName(activeJob.sourceFileName)) : 'Pronto')}
-          </div>
-        </div>
-
         <div class="tdt-scroll" id="tdt-scroll">
           <div class="tdt-shell">
             ${stepBody}
@@ -1880,7 +1802,6 @@ async function resetErrorChunks() {
   function onHostClick(ev) {
     if (destroyed) return;
 
-    // 1. Seletor de arquivos
     const closePickerEl = ev.target.closest('[data-tdt-picker-close]');
     if (closePickerEl) {
       if (closePickerEl.classList.contains('tdt-picker-backdrop') && ev.target !== closePickerEl) {
@@ -1911,15 +1832,6 @@ async function resetErrorChunks() {
       return;
     }
 
-    // 2. Etapas
-    const goStepBtn = ev.target.closest('[data-tdt-go-step]');
-    if (goStepBtn && !running) {
-      activeStep = goStepBtn.getAttribute('data-tdt-go-step') || 'setup';
-      render();
-      return;
-    }
-
-    // 3. Etapa 1 (Setup / Trabalhos)
     if (ev.target.closest('#tdt-btn-pick')) {
       pickerOpen = true;
       loadPickerFolder(selectedPath ? parentDirOf(selectedPath) : pickerPath);
@@ -1949,7 +1861,6 @@ async function resetErrorChunks() {
       return;
     }
 
-    // 4. Etapa 2 (Motor de Tradução, Contexto, Glossário e Blocos)
     if (ev.target.closest('#tdt-btn-start')) {
       startTranslationLoop();
       return;
@@ -2017,7 +1928,6 @@ async function resetErrorChunks() {
       return;
     }
 
-    // 5. Etapa 3 (Exportação)
     if (ev.target.closest('#tdt-btn-export')) {
       runExportBook();
       return;
@@ -2095,14 +2005,29 @@ async function resetErrorChunks() {
   refreshJobsList();
 
   return {
+    getTopbarState() {
+      return {
+        activeStep,
+        running,
+        completedChunks: activeJob ? (Number(activeJob.completedChunks) || 0) : 0,
+        totalChunks: activeJob ? (Number(activeJob.totalChunks) || 0) : 0
+      };
+    },
+    setStep(nextStep) {
+      const valid = ['setup', 'translate', 'export'];
+      if (!valid.includes(nextStep)) return;
+      if (running && nextStep !== 'translate') {
+        notify('Pause a tradução antes de sair da etapa Traduzir.');
+        return;
+      }
+      activeStep = nextStep;
+      render();
+      emitTopbarChange();
+    },
     destroy() {
       destroyed = true;
       if (abortController) {
-        try {
-          abortController.abort();
-        } catch (err) {
-          // ignora
-        }
+        try { abortController.abort(); } catch (err) { /* noop */ }
         abortController = null;
       }
       if (armedDeleteTimer) {
