@@ -1,0 +1,138 @@
+# AGENTS.md — Guia Mestre do Projeto: Bíblia de Estudo Digital
+
+Este arquivo define a arquitetura, as regras obrigatórias, as convenções de interface e o fluxo de trabalho que todo agente de IA (Google Antigravity / Remote Agents) deve seguir rigorosamente ao ler, corrigir ou evoluir este repositório.
+
+---
+
+## 1. Visão Geral do Projeto
+
+* **Nome do aplicativo:** Bíblia de Estudo Digital.
+* **Plataforma alvo:** Exclusivamente **Android**, otimizado para uso intenso em tablet (referência principal: **Lenovo Legion Y700 1.ª geração**, incluindo suporte a caneta stylus).
+* **Stack técnica:** HTML5, CSS3, JavaScript (ES Modules puros, sem frameworks pesados de frontend), empacotado com **Capacitor 6** e plugins nativos Java/Android.
+* **Filosofia:** *Offline-first*, alta performance para grandes acervos locais (mais de 500 módulos locais, superando 15 GB no armazenamento interno/cartão SD).
+* **Compilação (Build):** 100% automatizada via **GitHub Actions** (geração de APK). Não há ambiente Android Studio local; o desenvolvedor opera exclusivamente pelo navegador do tablet.
+* **Perfil do operador:** O dono do projeto **não programa**. Toda análise, edição de código, refatoração, verificação de sintaxe e preparação de commits é responsabilidade integral do agente. Ao explicar mudanças ou pedir confirmações, use português claro, direto e sem jargões técnicos desnecessários.
+
+---
+
+## 2. Regras Inegociáveis (Guardrails)
+
+1. **Idioma 100% Português do Brasil (pt-BR):**
+   * Todos os textos visíveis ao usuário (menus, botões, rótulos, títulos, toasts, mensagens de erro, instruções e logs amigáveis) devem estar em **português do Brasil**.
+2. **Terminologia obrigatória — "Texto Original":**
+   * Em **toda a interface visível ao usuário**, use sempre **"Texto Original"** (nunca exiba a palavra "MACULA" em botões, abas, subtítulos, badges ou mensagens).
+   * **Atenção:** Mantenha intactos os nomes internos de arquivos, funções, variáveis e rotas de código que já usam `macula` (ex.: `macula-service.js`, `visual-studio-macula.js`, `openMaculaVersePanel`) para não quebrar importações nem o banco `macula_bible.db`.
+3. **Leitura estritamente Read-Only nos módulos originais:**
+   * O aplicativo lê módulos MySword (`.bbl.mybible`, `.cmt.mybible`, `.dct.mybible`, `.bok.mybible`), theWord, e-Sword, MyBible, EPUB, PDF e bancos SQLite auxiliares.
+   * **NUNCA** modifique, sobrescreva ou corrompa os arquivos originais dos módulos do usuário. Todas as anotações, marcações, edições de réplica e preferências ficam em bancos/armazenamentos próprios do aplicativo (IndexedDB, `localStorage` ou pastas dedicadas em `EstudoBiblico/Backups/`).
+4. **Arquitetura modular e arquivos curtos:**
+   * Evite criar arquivos monolíticos gigantes. Ao adicionar novas funcionalidades complexas, extraia helpers ou sub-módulos dedicados.
+5. **Proibido inventar assinaturas ou assumir código:**
+   * Antes de editar qualquer arquivo, leia o arquivo real completo e confira os arquivos que o importam ou são importados por ele.
+6. **Zero regressões na barra superior unificada:**
+   * As áreas acopladas (*docked*) usam a barra superior unificada de **2 caixas** (`workspace-topbar-bridge.js`). Não crie barras de ferramentas redundantes abaixo da barra superior quando o controle pertencer à 1.ª ou 2.ª caixa.
+
+---
+
+## 3. Mapa da Arquitetura do Repositório
+
+### 3.1. Núcleo (`www/js/core/`)
+* `app.js`: Orquestrador principal do aplicativo, ciclo de vida dos workspaces, barra superior, eventos globais, gestos horizontais nos leitores principais e sincronização de notas na Bíblia principal.
+* `store.js`: Estado global reativo (módulos carregados, livro/capítulo/versículo ativos, preferências visuais, tipografia, filtros de etiquetas).
+* `events.js`: Barramento de eventos (`eventBus` e constantes `EVENTS`).
+* `canon.js`: Catálogo de livros bíblicos (1–66 + deuterocanônicos 67–73) e formatação de referências.
+* `workspace-state.js`: Persistência de memória por área de trabalho (rolagem, aba ativa, último livro/termo).
+* `workspace-topbar-bridge.js`: Ponte da barra superior unificada de 2 caixas para todos os workspaces acoplados.
+* `app-tabs-bridge.js`: Gerenciamento de abas abertas e popups rápidos (Bíblia, Comentário, Dicionário, Texto Original, IA).
+* `swipe-gestures.js`: Motor compartilhado de gestos horizontais (`attachHorizontalSwipeNavigation`) para avançar/voltar páginas sem conflitar com caneta, seleção de texto ou rolagem horizontal interna.
+* `bible-refs.js`: Detecção global de referências bíblicas clicáveis e botão flutuante de retorno de salto.
+* `logger.js`: Coleta de logs e diagnóstico do sistema.
+
+### 3.2. Ponte Nativa (`www/js/bridge/`)
+* `native-bridge.js`: Comunicação com os plugins Java/Android do Capacitor 6 (pool de threads, pool LRU SQLite read-only, listagem de diretórios, criador MySword `msb*`, tradutor de documentos `dt*`, conversão EPUB→PDF).
+
+### 3.3. Formatos, Dados e Persistência (`www/js/formats/`)
+* `format-registry.js`: Roteamento de adaptadores por extensão de módulo.
+* `mysword-commentary.js`, `mysword-dictionary.js`, `dictionary-lookup.js`: Leitura e busca em módulos MySword e dicionários internos.
+* `exegesis-annotations-store.js`: Banco IndexedDB compartilhado (fonte única de verdade para notas multi-âncora, marcações de texto, traços de caneta e edições de réplica). Emite `onExegesisAnnotationsChanged`.
+* `verse-user-data.js`: Dados do usuário por versículo, estudos estruturados e ponte de notas abertas (`getOpenNoteId`, `setOpenNoteId`, `listAllExegesisNotes`, `saveExegesisNote`).
+* `library-service.js`: Indexação, facetas, capas e consulta da Biblioteca local (PDF e EPUB).
+* `macula-service.js`, `original-sources-badges.js`: Consulta off-line ao banco de Texto Original (66 livros, domínios semânticos, gramática, condicionais, falantes, SBLGNT × Nestle 1904).
+* `people-service.js`, `events-service.js`, `xref-service.js`, `map-service.js`, `map-gazetteer.js`, `geo-layers-service.js`, `aerial-photos-service.js`, `bible-measures.js`, `companion-dicts.js`, `analytics-service.js`: Serviços de dados bíblicos integrados.
+
+### 3.4. Interface de Usuário (`www/js/ui/`)
+* **Leitores Principais:** `reader-view.js` (Bíblia), `commentary-view.js` (Comentários), `dictionary-view.js` (Dicionário), `library-modal.js` e `library-reader-view.js` (Biblioteca PDF/EPUB).
+* **Mesa Exegética (`Exegese`):**
+  * `exegesis-modal.js`: Casca principal da Exegese (6 aplicações na 1.ª caixa: Bíblia, Comentário, Dicionário, Biblioteca, Notas e Estudo; controles/módulos na 2.ª caixa; gestos horizontais; modal unificado de ações de nota).
+  * `exegesis-bible-replica.js`: Réplica da Bíblia na Exegese com paridade total de etiquetas e botão `⋮`.
+  * `exegesis-replica-readers.js`: Réplicas de Comentário e Dicionário na Exegese.
+  * `exegesis-replica-library.js`: Estante limpa + leitor nativo `mountLibraryReader` dentro da Exegese.
+  * `exegesis-notes-app.js`: Aplicativo de Notas sincronizado com o IndexedDB compartilhado.
+  * `exegesis-study-editor.js`: Editor de Estudo estilo Word (Ribbon de 6 abas, folha A4, régua, exportação PDF/Word/HTML/MD).
+  * `exegesis-markup-engine.js`: Motor de marcações de texto e traço livre/reto da caneta Lenovo.
+  * `exegesis-notes-panel.js`: Editor rápido de notas multi-âncora e painel lateral.
+* **Estúdio Visual:** `visual-studio-modal.js`, `visual-studio-topbar.js`, `visual-studio-macula.js`, `visual-studio-arcs.js`, `visual-studio-compare.js`, `visual-studio-xray.js`, `visual-studio-cooccurrence.js`, `visual-studio-numq.js` e demais abas analíticas.
+* **Ferramentas (`Tools`):** `tools-workspace-modal.js` (orquestrador com 2.ª caixa unificada), `tools-mysword-builder.js` (Criador de módulos `.bbl/.cmt/.dct/.bok`), `tools-doc-translator.js` (Tradutor de PDF/EPUB por IA com retomada).
+* **IA, Áudio e Menus:** `gemini-studio-modal.js`, `ai-quick-assistant.js`, `tts-player-bar.js`, `shell-menus.js`, `nav-modal.js`, `sources-modal.js`, `resource-popups.js`.
+
+### 3.5. Inteligência Artificial (`www/js/ai/`)
+* `gemini-client.js`, `gemini-config.js`, `gemini-app-bridge.js`, `gemini-screen-translator.js`: Integração com API Gemini (suporte Dual-Instance Pro + Free Tier, cascata anti-429, proteção de termos em línguas originais).
+
+## 4. Contratos e Comportamentos Consolidados (Não Quebrar)
+
+Qualquer alteração futura deve preservar integralmente os comportamentos abaixo, já validados no aplicativo:
+
+### 4.1. Sincronização e Exclusão Permanente de Notas
+* **Fonte única de verdade:** O IndexedDB (`exegesis-annotations-store.js`) define quais notas existem. O cache local de HTML rico (`estudo_biblico_exegesis_simple_notes_v1`) usado por `exegesis-notes-app.js` **nunca** pode ressuscitar uma nota já apagada do IndexedDB.
+* **Exclusão completa:** Apagar uma nota em qualquer lugar (na área *Notas* ou pelo ícone de nota na Bíblia/Exegese) deve:
+  1. Cancelar qualquer auto-save pendente;
+  2. Remover do IndexedDB via `deleteExegesisNote(id)`;
+  3. Purgar do `localStorage` (`estudo_biblico_exegesis_simple_notes_v1`);
+  4. Limpar `setOpenNoteId('')` se era a nota aberta;
+  5. Atualizar automaticamente a Bíblia principal (`app.js`) e as réplicas da Exegese via `onExegesisAnnotationsChanged`.
+* **Ações ao tocar em qualquer ícone de nota na Exegese:** Mesmo quando há apenas 1 nota vinculada, o clique deve abrir o cartão unificado com as 3 opções: **Ir para área de Notas** (`openNoteById`), **Editar aqui** e **Apagar nota**.
+
+### 4.2. Gestos Horizontais de Navegação (`swipe-gestures.js`)
+* Ativos tanto na tela principal (`app.js` sobre `#reader-scroll`) quanto na Exegese (`exegesis-modal.js` sobre `#exg-panes-stage`) para **Bíblia**, **Comentário** e **Dicionário**.
+* **Direção padrão:** Deslizar da **direita para a esquerda** avança (`onNext`); deslizar da **esquerda para a direita** volta (`onPrev`).
+* **Proteções obrigatórias:** Ignorar gestos quando houver seleção de texto ativa, uso da caneta stylus/modo marcação ativo, modais/menus abertos ou rolagem horizontal interna (tabelas, faixas de chips).
+* **Retrocesso de capítulo na Bíblia:** Voltar a partir do capítulo 1 de um livro deve abrir o **último capítulo do livro anterior**.
+
+### 4.3. Biblioteca na Exegese (`exegesis-replica-library.js`)
+* Ao abrir qualquer livro PDF ou EPUB na Exegese, deve montar diretamente o leitor nativo **`mountLibraryReader`** (`library-reader-view.js`), mantendo paridade absoluta com a Biblioteca principal (rolagem contínua, modo paginado, zoom, gestos, sumário, busca e TTS).
+* A 2.ª caixa da barra superior da Exegese unifica a busca global, categorias/Pessoal e filtros/ordem/visualização da estante.
+
+### 4.4. Editor de Estudo (`exegesis-study-editor.js`)
+* O painel lateral de estudos (`☰`) funciona como gaveta flutuante com backdrop clicável e **fecha automaticamente** ao clicar fora dele, no fundo escuro ou ao pressionar `Escape`.
+
+### 4.5. Seletores de Arquivos nas Ferramentas (`tools-mysword-builder.js`, `tools-doc-translator.js`, `tools-workspace-modal.js`)
+* O fechamento do seletor pelo fundo escuro deve verificar exatamente o alvo do backdrop (`ev.target.id === '...-picker-backdrop'`) e **nunca** colocar o atributo `data-...-picker-close` no elemento pai que envolve o cartão do seletor.
+* Todos os botões de atalho de pasta (*Download*, *Documentos*, *Inbox*, *Biblioteca*, *Módulos*, *Exportações*, *Interno*) devem refletir visualmente o estado ativo (`.is-active` ou `--primary`) correspondente à pasta aberta.
+
+### 4.6. Barra de Marcação da Caneta (`exegesis-markup-engine.js`)
+* A barra flutuante de formatação/marcação exibe letras **"A"** estilizadas (marca-texto, sublinhado, riscado, círculo/contorno) e ícone de **borracha** para remoção de marcações.
+
+---
+
+## 5. Fluxo de Trabalho Obrigatório para o Agente (Antigravity)
+
+Ao receber qualquer solicitação de correção ou nova funcionalidade:
+
+1. **Inspeção prévia:** Leia os arquivos envolvidos e suas dependências diretas antes de propor ou aplicar edições.
+2. **Escopo cirúrgico:** Altere apenas o necessário para cumprir o pedido, sem remover funcionalidades existentes nem quebrar estilos CSS/temas.
+3. **Verificação de sintaxe obrigatória (antes de concluir):**
+   * Execute `node --check <caminho-do-arquivo.js>` em **todos** os arquivos JavaScript modificados ou criados.
+   * Verifique se não há imports quebrados, variáveis indefinidas ou tags HTML abertas em template strings.
+   * Se houver scripts de build/verificação em `package.json` ou `.github/workflows/`, confira se continuam compatíveis.
+4. **Relatório claro ao usuário:**
+   * Liste os arquivos alterados/criados.
+   * Explique de forma objetiva o que foi corrigido ou adicionado.
+   * Confirme explicitamente que a checagem de sintaxe passou sem erros.
+   * Informe quando o commit/PR estiver pronto para disparar o build do APK no **GitHub Actions**.
+
+---
+
+## 6. Limites Conhecidos do Ambiente Remoto (Antigravity Web)
+
+* O sandbox remoto do Antigravity roda em Linux na nuvem: ele edita código, executa `node --check` e interage com o GitHub, mas **não executa plugins nativos Android** (como acesso real a `/storage/emulated/0/` ou SQLite nativo via Capacitor).
+* Portanto, nunca remova chamadas de `nativeBridge` por não rodarem no sandbox Linux; preserve sempre os fallbacks seguros e valide a compilação final do APK pelo **GitHub Actions**.
