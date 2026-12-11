@@ -1,0 +1,1822 @@
+/**
+ * Explorador de Arquivos Dual-Pane (Fase 17A — referência MiXplorer).
+ * - Duas janelas independentes lado a lado (Painel Esquerdo e Painel Direito).
+ * - Transferência direta entre painéis (Copiar -> / Mover ->) e área de transferência (Copiar / Cortar / Colar).
+ * - Operações completas: Nova Pasta, Renomear, Apagar (confirmação em 2 toques), Propriedades, Filtro, Ordenação e Ocultos.
+ * - PDF e EPUB exibidos com capas e metadados abaixo, permitindo 2 documentos abertos lado a lado nas duas janelas.
+ */
+
+import { nativeBridge } from '../bridge/native-bridge.js';
+import { eventBus, EVENTS } from '../core/events.js';
+import { renderUiIcon } from './ui-icons.js';
+
+const STORAGE_STATE_KEY = 'estudo_biblico_tools_fm_v1';
+const DEFAULT_LEFT_PATH = '/storage/emulated/0/EstudoBiblico/Download';
+const DEFAULT_RIGHT_PATH = '/storage/emulated/0/EstudoBiblico/Modulos/Biblioteca';
+const FALLBACK_ROOT_PATH = '/storage/emulated/0';
+
+const QUICK_BOOKMARKS = Object.freeze([
+  { id: 'internal', label: 'Interno', path: '/storage/emulated/0' },
+  { id: 'root', label: 'EstudoBiblico', path: '/storage/emulated/0/EstudoBiblico' },
+  { id: 'download', label: 'Download', path: '/storage/emulated/0/EstudoBiblico/Download' },
+  { id: 'library', label: 'Biblioteca', path: '/storage/emulated/0/EstudoBiblico/Modulos/Biblioteca' },
+  { id: 'modules', label: 'Módulos', path: '/storage/emulated/0/EstudoBiblico/Modulos' },
+  { id: 'exports', label: 'Exportações', path: '/storage/emulated/0/EstudoBiblico/Exportacoes' }
+]);
+
+const previewCache = new Map();
+const previewInFlight = new Map();
+
+function escapeHtml(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function formatBytes(bytes) {
+  const n = Math.max(0, Number(bytes) || 0);
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1).replace('.', ',')} KB`;
+  if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1).replace('.', ',')} MB`;
+  return `${(n / (1024 * 1024 * 1024)).toFixed(2).replace('.', ',')} GB`;
+}
+
+function formatDateBr(ts) {
+  const n = Number(ts) || 0;
+  if (n <= 0) return '—';
+  try {
+    return new Intl.DateTimeFormat('pt-BR', {
+      day: '2-digit',
+      month: '2-digit',
+      year: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit'
+    }).format(new Date(n));
+  } catch (err) {
+    return new Date(n).toLocaleDateString();
+  }
+}
+
+function getExtBadgeLabel(entry) {
+  if (!entry) return 'ARQ';
+  if (entry.isDirectory) return 'DIR';
+  const ext = String(entry.extension || '').toUpperCase();
+  if (!ext) return 'ARQ';
+  return ext.length > 5 ? ext.slice(0, 5) : ext;
+}
+
+function normalizePath(p) {
+  const s = String(p || '').trim();
+  if (!s) return FALLBACK_ROOT_PATH;
+  return s.length > 1 ? s.replace(/\/+$/, '') : s;
+}
+
+function buildBreadcrumbs(fullPath) {
+  const clean = normalizePath(fullPath);
+  if (clean === '/storage/emulated/0') {
+    return [{ label: 'Interno', path: '/storage/emulated/0' }];
+  }
+  if (clean.startsWith('/storage/emulated/0/')) {
+    const rel = clean.slice('/storage/emulated/0/'.length).split('/').filter(Boolean);
+    const out = [{ label: 'Interno', path: '/storage/emulated/0' }];
+    let acc = '/storage/emulated/0';
+    for (const seg of rel) {
+      acc += `/${seg}`;
+      out.push({ label: seg, path: acc });
+    }
+    return out;
+  }
+  const parts = clean.split('/').filter(Boolean);
+  const out = [{ label: '/', path: '/' }];
+  let acc = '';
+  for (const seg of parts) {
+    acc += `/${seg}`;
+    out.push({ label: seg, path: acc });
+  }
+  return out;
+}
+
+function loadSavedExplorerState() {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_STATE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch (err) {
+    return null;
+  }
+}
+
+function saveExplorerState(panes) {
+  try {
+    const payload = {
+      left: {
+        path: panes.left.path,
+        viewMode: panes.left.viewMode,
+        sortBy: panes.left.sortBy,
+        sortDir: panes.left.sortDir,
+        showHidden: panes.left.showHidden
+      },
+      right: {
+        path: panes.right.path,
+        viewMode: panes.right.viewMode,
+        sortBy: panes.right.sortBy,
+        sortDir: panes.right.sortDir,
+        showHidden: panes.right.showHidden
+      }
+    };
+    window.localStorage.setItem(STORAGE_STATE_KEY, JSON.stringify(payload));
+  } catch (err) {
+    // Ignora caso localStorage esteja indisponível
+  }
+}
+
+export function ensureFileExplorerStyles() {
+  if (typeof document === 'undefined') return;
+  if (document.getElementById('tools-fm-styles')) return;
+
+  const st = document.createElement('style');
+  st.id = 'tools-fm-styles';
+  st.textContent = `
+    .tfm-root {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+      min-height: 0;
+      background: var(--bg-app, #f5f1e8);
+      color: var(--text-main, #1f2328);
+      font-family: var(--font-ui, system-ui, -apple-system, sans-serif);
+    }
+    .tfm-panes-grid {
+      flex: 1 1 auto;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      gap: 6px;
+      padding: 6px;
+      overflow: hidden;
+    }
+    @media (max-width: 580px) {
+      .tfm-panes-grid.is-auto-stack {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+      }
+    }
+    .tfm-pane {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      min-height: 0;
+      border-radius: 10px;
+      border: 1.5px solid var(--border, rgba(31, 35, 40, 0.16));
+      background: var(--bg-surface, #fbf9f4);
+      overflow: hidden;
+      transition: border-color 0.14s ease, box-shadow 0.14s ease;
+    }
+    .tfm-pane.is-active {
+      border-color: var(--accent, #274c77);
+      box-shadow: 0 0 0 1px var(--accent-soft, rgba(39, 76, 119, 0.18));
+    }
+    .tfm-pane-head {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      padding: 7px 8px;
+      border-bottom: 1px solid var(--border, rgba(31, 35, 40, 0.12));
+      background: var(--bg-elevated, var(--bg-surface, #fbf9f4));
+      flex-shrink: 0;
+    }
+    .tfm-pane-top-row {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex-wrap: nowrap;
+      min-width: 0;
+    }
+    .tfm-pane-badge {
+      padding: 2px 6px;
+      border-radius: 6px;
+      font-size: 10.5px;
+      font-weight: 800;
+      letter-spacing: 0.03em;
+      background: var(--bg-app, #ede8dc);
+      color: var(--text-muted, #5a616a);
+      flex-shrink: 0;
+    }
+    .tfm-pane.is-active .tfm-pane-badge {
+      background: var(--accent, #274c77);
+      color: #ffffff;
+    }
+    .tfm-icon-btn {
+      min-width: 28px;
+      height: 28px;
+      padding: 0 6px;
+      border-radius: 7px;
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.16));
+      background: var(--bg-surface, #ffffff);
+      color: var(--text-main, #1f2328);
+      font-family: inherit;
+      font-size: 11.5px;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+    .tfm-icon-btn.is-on {
+      background: var(--accent-soft, rgba(39, 76, 119, 0.14));
+      border-color: var(--accent, #274c77);
+      color: var(--accent, #274c77);
+    }
+    .tfm-icon-btn:disabled {
+      opacity: 0.42;
+      cursor: not-allowed;
+    }
+    .tfm-breadcrumbs {
+      display: flex;
+      align-items: center;
+      gap: 2px;
+      overflow-x: auto;
+      white-space: nowrap;
+      flex: 1 1 auto;
+      min-width: 0;
+      scrollbar-width: none;
+    }
+    .tfm-breadcrumbs::-webkit-scrollbar {
+      display: none;
+    }
+    .tfm-crumb-btn {
+      border: 0;
+      background: transparent;
+      color: var(--text-main, #1f2328);
+      font-family: inherit;
+      font-size: 11.8px;
+      font-weight: 700;
+      padding: 2px 4px;
+      border-radius: 5px;
+      cursor: pointer;
+    }
+    .tfm-crumb-btn:hover,
+    .tfm-crumb-btn:active {
+      background: var(--accent-soft, rgba(39, 76, 119, 0.12));
+      color: var(--accent, #274c77);
+    }
+    .tfm-crumb-sep {
+      font-size: 11px;
+      color: var(--text-muted, #5a616a);
+      user-select: none;
+    }
+    .tfm-sub-row {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      flex-wrap: nowrap;
+      min-width: 0;
+    }
+    .tfm-filter-input {
+      flex: 1 1 auto;
+      min-width: 0;
+      height: 28px;
+      padding: 0 8px;
+      border-radius: 7px;
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.16));
+      background: var(--bg-app, #f5f1e8);
+      color: var(--text-main, #1f2328);
+      font-family: inherit;
+      font-size: 12px;
+      outline: none;
+      box-sizing: border-box;
+    }
+    .tfm-filter-input:focus {
+      border-color: var(--accent, #274c77);
+      background: var(--bg-surface, #ffffff);
+    }
+    .tfm-sort-select {
+      height: 28px;
+      padding: 0 6px;
+      border-radius: 7px;
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.16));
+      background-color: var(--bg-surface, #ffffff);
+      color: var(--text-main, #1f2328);
+      font-family: inherit;
+      font-size: 11.5px;
+      font-weight: 600;
+      flex-shrink: 0;
+    }
+    .tfm-bookmarks-row {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      overflow-x: auto;
+      scrollbar-width: none;
+      padding-top: 1px;
+    }
+    .tfm-bookmarks-row::-webkit-scrollbar {
+      display: none;
+    }
+    .tfm-bm-chip {
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
+      background: var(--bg-app, #f5f1e8);
+      color: var(--text-muted, #5a616a);
+      font-family: inherit;
+      font-size: 10.8px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 999px;
+      cursor: pointer;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .tfm-bm-chip.is-current {
+      background: var(--accent-soft, rgba(39, 76, 119, 0.14));
+      border-color: var(--accent, #274c77);
+      color: var(--accent, #274c77);
+    }
+    .tfm-pane-body {
+      flex: 1 1 auto;
+      min-height: 0;
+      overflow-y: auto;
+      overflow-x: hidden;
+      padding: 6px;
+      -webkit-overflow-scrolling: touch;
+    }
+    .tfm-status-msg {
+      padding: 20px 12px;
+      text-align: center;
+      font-size: 12.5px;
+      color: var(--text-muted, #5a616a);
+    }
+    /* MODO LISTA (MiXplorer) */
+    .tfm-list {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .tfm-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 8px;
+      border-radius: 8px;
+      border: 1px solid transparent;
+      background: var(--bg-app, #f5f1e8);
+      cursor: pointer;
+      user-select: none;
+    }
+    .tfm-row.is-selected {
+      background: var(--accent-soft, rgba(39, 76, 119, 0.15));
+      border-color: var(--accent, #274c77);
+    }
+    .tfm-row-check {
+      width: 20px;
+      height: 20px;
+      border-radius: 5px;
+      border: 1.5px solid var(--border, rgba(31, 35, 40, 0.28));
+      background: var(--bg-surface, #ffffff);
+      color: #ffffff;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 12px;
+      font-weight: 800;
+      flex-shrink: 0;
+      cursor: pointer;
+      padding: 0;
+    }
+    .tfm-row.is-selected .tfm-row-check,
+    .tfm-card.is-selected .tfm-row-check {
+      background: var(--accent, #274c77);
+      border-color: var(--accent, #274c77);
+    }
+    .tfm-row-thumb {
+      width: 34px;
+      height: 44px;
+      border-radius: 5px;
+      background: var(--bg-surface, #ffffff);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      flex-shrink: 0;
+      font-size: 10px;
+      font-weight: 800;
+      color: var(--accent, #274c77);
+    }
+    .tfm-row-thumb--dir {
+      height: 34px;
+      color: #c27803;
+      background: rgba(217, 119, 6, 0.12);
+      border-color: rgba(217, 119, 6, 0.28);
+    }
+    .tfm-row-thumb img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .tfm-row-info {
+      flex: 1 1 auto;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .tfm-row-name {
+      font-size: 12.8px;
+      font-weight: 700;
+      color: var(--text-main, #1f2328);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .tfm-row-meta {
+      font-size: 11px;
+      color: var(--text-muted, #5a616a);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    /* MODO GRADE (CAPAS DE PDF E EPUB + INFORMAÇÕES ABAIXO) */
+    .tfm-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(126px, 1fr));
+      gap: 7px;
+    }
+    .tfm-card {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      border-radius: 9px;
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
+      background: var(--bg-app, #f5f1e8);
+      overflow: hidden;
+      cursor: pointer;
+      user-select: none;
+    }
+    .tfm-card.is-selected {
+      border-color: var(--accent, #274c77);
+      background: var(--accent-soft, rgba(39, 76, 119, 0.14));
+      box-shadow: 0 0 0 1px var(--accent, #274c77);
+    }
+    .tfm-card-check-wrap {
+      position: absolute;
+      top: 5px;
+      left: 5px;
+      z-index: 2;
+    }
+    .tfm-card-cover {
+      width: 100%;
+      aspect-ratio: 3 / 4;
+      background: var(--bg-surface, #ffffff);
+      border-bottom: 1px solid var(--border, rgba(31, 35, 40, 0.1));
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      position: relative;
+    }
+    .tfm-card-cover--dir {
+      aspect-ratio: 16 / 10;
+      background: rgba(217, 119, 6, 0.1);
+      color: #b45309;
+    }
+    .tfm-card-cover img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .tfm-card-ext-pill {
+      position: absolute;
+      right: 5px;
+      bottom: 5px;
+      padding: 1px 5px;
+      border-radius: 5px;
+      background: rgba(15, 23, 42, 0.78);
+      color: #ffffff;
+      font-size: 9.8px;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+    }
+    .tfm-card-body {
+      padding: 6px 7px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+    .tfm-card-title {
+      font-size: 11.8px;
+      font-weight: 700;
+      line-height: 1.28;
+      color: var(--text-main, #1f2328);
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+      word-break: break-word;
+    }
+    .tfm-card-sub {
+      font-size: 10.5px;
+      color: var(--text-muted, #5a616a);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    /* VISUALIZADOR DE DOCUMENTO ABERTO NO PAINEL (CABE 2 LADO A LADO NAS 2 JANELAS) */
+    .tfm-doc-viewer {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 8px 14px;
+    }
+    .tfm-doc-viewer-bar {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .tfm-doc-cover-frame {
+      width: min(210px, 78%);
+      aspect-ratio: 3 / 4;
+      border-radius: 10px;
+      overflow: hidden;
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.2));
+      background: var(--bg-app, #ede8dc);
+      box-shadow: 0 8px 22px rgba(0, 0, 0, 0.16);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .tfm-doc-cover-frame img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .tfm-doc-meta-box {
+      width: 100%;
+      padding: 10px 11px;
+      border-radius: 10px;
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
+      background: var(--bg-app, #f5f1e8);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      box-sizing: border-box;
+    }
+    .tfm-doc-meta-title {
+      font-size: 14px;
+      font-weight: 800;
+      line-height: 1.3;
+      color: var(--text-main, #1f2328);
+      word-break: break-word;
+    }
+    .tfm-doc-meta-line {
+      font-size: 11.8px;
+      color: var(--text-muted, #5a616a);
+      word-break: break-word;
+    }
+    .tfm-doc-actions {
+      width: 100%;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      justify-content: center;
+    }
+    /* BARRA INFERIOR DE OPERAÇÕES (MiXplorer) */
+    .tfm-action-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      flex-wrap: wrap;
+      padding: 7px 9px;
+      border-top: 1px solid var(--border, rgba(31, 35, 40, 0.16));
+      background: var(--bg-surface, #fbf9f4);
+      flex-shrink: 0;
+    }
+    .tfm-action-group {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      flex-wrap: wrap;
+    }
+    .tfm-act-btn {
+      min-height: 31px;
+      padding: 4px 9px;
+      border-radius: 8px;
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.18));
+      background: var(--bg-app, #f5f1e8);
+      color: var(--text-main, #1f2328);
+      font-family: inherit;
+      font-size: 11.8px;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      white-space: nowrap;
+    }
+    .tfm-act-btn:disabled {
+      opacity: 0.42;
+      cursor: not-allowed;
+    }
+    .tfm-act-btn--primary {
+      background: var(--accent, #274c77);
+      border-color: var(--accent, #274c77);
+      color: #ffffff;
+    }
+    .tfm-act-btn--danger {
+      color: #c62828;
+      border-color: rgba(198, 40, 40, 0.42);
+    }
+    .tfm-act-btn--danger-armed {
+      background: #c62828;
+      border-color: #c62828;
+      color: #ffffff;
+    }
+    /* DIALOGO INLINE (CRIAR PASTA / RENOMEAR / PROPRIEDADES) */
+    .tfm-dialog-backdrop {
+      position: absolute;
+      inset: 0;
+      z-index: 20;
+      background: rgba(12, 16, 22, 0.52);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 14px;
+    }
+    .tfm-dialog-card {
+      width: min(440px, 100%);
+      max-height: 90%;
+      overflow-y: auto;
+      border-radius: 12px;
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.2));
+      background: var(--bg-surface, #fbf9f4);
+      color: var(--text-main, #1f2328);
+      padding: 14px 16px;
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.36);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .tfm-dialog-title {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 800;
+    }
+    .tfm-dialog-input {
+      width: 100%;
+      height: 38px;
+      padding: 0 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.22));
+      background: var(--bg-app, #f5f1e8);
+      color: var(--text-main, #1f2328);
+      font-family: inherit;
+      font-size: 13.5px;
+      box-sizing: border-box;
+    }
+    .tfm-props-grid {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 12.5px;
+    }
+    .tfm-props-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+      border-bottom: 1px dashed var(--border, rgba(31, 35, 40, 0.14));
+      padding-bottom: 4px;
+    }
+    .tfm-props-val {
+      font-weight: 700;
+      text-align: right;
+      word-break: break-all;
+    }
+    .tfm-dialog-foot {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+      margin-top: 4px;
+    }
+  `;
+  document.head.appendChild(st);
+}
+
+function requestDocumentPreview(path, maxWidth = 260) {
+  const key = `${path}::${maxWidth}`;
+  if (previewCache.has(key)) {
+    return Promise.resolve(previewCache.get(key));
+  }
+  if (previewInFlight.has(key)) {
+    return previewInFlight.get(key);
+  }
+  const promise = nativeBridge.fmGetDocumentPreview(path, maxWidth)
+    .then((res) => {
+      if (res && res.ok) {
+        previewCache.set(key, res);
+      }
+      return res || null;
+    })
+    .catch(() => null)
+    .finally(() => {
+      previewInFlight.delete(key);
+    });
+  previewInFlight.set(key, promise);
+  return promise;
+}
+
+export function createToolsFileExplorer({
+  hostEl,
+  onToast = null,
+  onOpenToolWithFile = null
+} = {}) {
+  ensureFileExplorerStyles();
+
+  const notify = (msg) => {
+    if (!msg) return;
+    if (typeof onToast === 'function') onToast(msg);
+    else eventBus.emit(EVENTS.TOAST, msg);
+  };
+
+  const saved = loadSavedExplorerState();
+
+  function makePaneState(id, defaultPath) {
+    const s = saved && saved[id] ? saved[id] : {};
+    return {
+      id,
+      path: normalizePath(s.path || defaultPath),
+      parentPath: '',
+      entries: [],
+      loading: false,
+      error: '',
+      filter: '',
+      viewMode: s.viewMode === 'list' ? 'list' : 'grid',
+      sortBy: s.sortBy || 'name',
+      sortDir: s.sortDir === 'desc' ? 'desc' : 'asc',
+      showHidden: Boolean(s.showHidden),
+      selected: new Set(),
+      openedDoc: null, // { entry, preview, loading }
+      loadSeq: 0
+    };
+  }
+
+  const panes = {
+    left: makePaneState('left', DEFAULT_LEFT_PATH),
+    right: makePaneState('right', DEFAULT_RIGHT_PATH)
+  };
+
+  let activePaneId = 'left';
+  let clipboard = null; // { mode: 'copy' | 'cut', paths: string[], fromPane: string }
+  let storageRoots = [];
+  let inlineDialog = null; // { kind: 'mkdir'|'rename'|'props', ... }
+  let busyMessage = '';
+  let deleteArmed = false;
+  let deleteArmTimer = null;
+  let destroyed = false;
+
+  function otherPaneId(paneId) {
+    return paneId === 'left' ? 'right' : 'left';
+  }
+
+  function clearDeleteArm() {
+    deleteArmed = false;
+    if (deleteArmTimer) {
+      window.clearTimeout(deleteArmTimer);
+      deleteArmTimer = null;
+    }
+  }
+
+  async function loadStorageRoots() {
+    try {
+      const res = await nativeBridge.getStorageRoots();
+      if (destroyed) return;
+      const list = Array.isArray(res && res.roots) ? res.roots : [];
+      storageRoots = list.filter((r) => r && r.path && r.isRemovable);
+      render();
+    } catch (err) {
+      // ignora
+    }
+  }
+
+  async function loadPane(paneId, targetPath = null, { fallbackToRoot = true } = {}) {
+    const pane = panes[paneId];
+    if (!pane || destroyed) return;
+
+    const seq = ++pane.loadSeq;
+    const reqPath = normalizePath(targetPath !== null ? targetPath : pane.path);
+    pane.loading = true;
+    pane.error = '';
+    pane.selected.clear();
+    pane.openedDoc = null;
+    clearDeleteArm();
+    render();
+
+    try {
+      const res = await nativeBridge.fmListDirectory({
+        path: reqPath,
+        showHidden: pane.showHidden,
+        sortBy: pane.sortBy,
+        sortDir: pane.sortDir
+      });
+      if (destroyed || seq !== pane.loadSeq) return;
+
+      pane.path = normalizePath((res && res.currentPath) || reqPath);
+      pane.parentPath = String((res && res.parentPath) || '');
+      pane.entries = Array.isArray(res && res.entries) ? res.entries : [];
+      pane.loading = false;
+      saveExplorerState(panes);
+      render();
+      scheduleVisiblePreviews(paneId);
+    } catch (err) {
+      if (destroyed || seq !== pane.loadSeq) return;
+      if (fallbackToRoot && reqPath !== FALLBACK_ROOT_PATH) {
+        await loadPane(paneId, FALLBACK_ROOT_PATH, { fallbackToRoot: false });
+        return;
+      }
+      pane.loading = false;
+      pane.entries = [];
+      pane.error = (err && err.message) || 'Não foi possível abrir esta pasta.';
+      render();
+    }
+  }
+
+  function reloadBothPanes() {
+    loadPane('left', panes.left.path, { fallbackToRoot: false });
+    loadPane('right', panes.right.path, { fallbackToRoot: false });
+  }
+
+  function getFilteredEntries(pane) {
+    const q = String(pane.filter || '').trim().toLowerCase();
+    if (!q) return pane.entries;
+    return pane.entries.filter((e) => String(e.name || '').toLowerCase().includes(q));
+  }
+
+  function scheduleVisiblePreviews(paneId) {
+    const pane = panes[paneId];
+    if (!pane || destroyed || !nativeBridge.isFileManagerSupported()) return;
+    const docEntries = getFilteredEntries(pane)
+      .filter((e) => !e.isDirectory && (e.isPdf || e.isEpub))
+      .slice(0, 40);
+
+    let idx = 0;
+    const runNext = () => {
+      if (destroyed || idx >= docEntries.length) return;
+      const entry = docEntries[idx++];
+      const cacheKey = `${entry.path}::260`;
+      if (previewCache.has(cacheKey)) {
+        runNext();
+        return;
+      }
+      requestDocumentPreview(entry.path, 260).then((prev) => {
+        if (destroyed) return;
+        if (prev && prev.ok) {
+          updatePreviewDomForPath(entry.path, prev);
+        }
+        window.setTimeout(runNext, 20);
+      });
+    };
+    runNext();
+  }
+
+  function updatePreviewDomForPath(filePath, prev) {
+    if (!hostEl || !prev) return;
+    const escapedAttr = filePath.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+    hostEl.querySelectorAll(`[data-tfm-prev-path="${escapedAttr}"]`).forEach((box) => {
+      if (prev.coverDataUrl) {
+        const existingImg = box.querySelector('img');
+        if (existingImg) {
+          existingImg.src = prev.coverDataUrl;
+        } else {
+          const extPill = box.querySelector('.tfm-card-ext-pill');
+          const pillHtml = extPill ? extPill.outerHTML : '';
+          box.innerHTML = `<img src="${prev.coverDataUrl}" alt="" loading="lazy" />${pillHtml}`;
+        }
+      }
+    });
+    hostEl.querySelectorAll(`[data-tfm-meta-path="${escapedAttr}"]`).forEach((el) => {
+      const parts = [];
+      if (prev.author) parts.push(prev.author);
+      if (prev.pageCount > 0) parts.push(`${prev.pageCount} pág.`);
+      parts.push(formatBytes(prev.sizeBytes));
+      el.textContent = parts.join(' • ');
+    });
+    hostEl.querySelectorAll(`[data-tfm-title-path="${escapedAttr}"]`).forEach((el) => {
+      if (prev.title) el.textContent = prev.title;
+    });
+  }
+
+  function renderDocViewerHtml(paneId, pane) {
+    const doc = pane.openedDoc;
+    if (!doc || !doc.entry) return '';
+    const entry = doc.entry;
+    const prev = doc.preview || previewCache.get(`${entry.path}::360`) || previewCache.get(`${entry.path}::260`) || null;
+    const title = (prev && prev.title) || entry.name;
+    const author = (prev && prev.author) || '';
+    const pages = (prev && prev.pageCount) ? `${prev.pageCount} páginas` : '';
+    const fmt = entry.isEpub ? 'EPUB' : 'PDF';
+    const coverHtml = prev && prev.coverDataUrl
+      ? `<img src="${prev.coverDataUrl}" alt="${escapeHtml(title)}" />`
+      : `<div style="font-size:18px;font-weight:800;color:var(--accent);">${doc.loading ? 'Carregando capa...' : fmt}</div>`;
+    const otherLabel = paneId === 'left' ? 'Dir.' : 'Esq.';
+
+    return `
+      <div class="tfm-doc-viewer">
+        <div class="tfm-doc-viewer-bar">
+          <button type="button" class="tfm-icon-btn" data-tfm-close-doc="${paneId}">
+            ${renderUiIcon('chevronLeft', { size: 14 })}
+            <span>Voltar à pasta</span>
+          </button>
+          <span class="tfm-pane-badge">${fmt}</span>
+        </div>
+
+        <div class="tfm-doc-cover-frame">${coverHtml}</div>
+
+        <div class="tfm-doc-meta-box">
+          <div class="tfm-doc-meta-title">${escapeHtml(title)}</div>
+          ${author ? `<div class="tfm-doc-meta-line"><strong>Autor:</strong> ${escapeHtml(author)}</div>` : ''}
+          <div class="tfm-doc-meta-line">
+            <strong>Formato:</strong> ${fmt} • <strong>Tamanho:</strong> ${formatBytes(entry.sizeBytes)}${pages ? ` • <strong>${pages}</strong>` : ''}
+          </div>
+          <div class="tfm-doc-meta-line"><strong>Arquivo:</strong> ${escapeHtml(entry.name)}</div>
+          <div class="tfm-doc-meta-line"><strong>Modificado:</strong> ${formatDateBr(entry.lastModified)}</div>
+        </div>
+
+        <div class="tfm-doc-actions">
+          <button type="button" class="tfm-act-btn tfm-act-btn--primary" data-tfm-doc-copy="${paneId}">Copiar &rarr; ${otherLabel}</button>
+          <button type="button" class="tfm-act-btn" data-tfm-doc-move="${paneId}">Mover &rarr; ${otherLabel}</button>
+          ${entry.isEpub ? `<button type="button" class="tfm-act-btn" data-tfm-send-tool="epub_pdf" data-tfm-send-path="${escapeHtml(entry.path)}">EPUB &rarr; PDF</button>` : ''}
+          <button type="button" class="tfm-act-btn" data-tfm-send-tool="translate" data-tfm-send-path="${escapeHtml(entry.path)}">Traduzir</button>
+          <button type="button" class="tfm-act-btn" data-tfm-send-tool="mysword" data-tfm-send-path="${escapeHtml(entry.path)}">Criar MySword</button>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderEntriesHtml(paneId, pane) {
+    if (pane.openedDoc) {
+      return renderDocViewerHtml(paneId, pane);
+    }
+    if (pane.loading) {
+      return '<div class="tfm-status-msg">Carregando pasta...</div>';
+    }
+    if (pane.error) {
+      return `<div class="tfm-status-msg" style="color:#c62828;">${escapeHtml(pane.error)}</div>`;
+    }
+    const items = getFilteredEntries(pane);
+    if (!items.length) {
+      return `<div class="tfm-status-msg">${pane.filter ? 'Nenhum item corresponde ao filtro.' : 'Pasta vazia.'}</div>`;
+    }
+
+    if (pane.viewMode === 'grid') {
+      return `
+        <div class="tfm-grid">
+          ${items.map((e) => {
+            const isSel = pane.selected.has(e.path);
+            const isDoc = !e.isDirectory && (e.isPdf || e.isEpub);
+            const prev = isDoc ? previewCache.get(`${e.path}::260`) : null;
+            const titleText = (prev && prev.title) || e.name;
+            const subParts = [];
+            if (e.isDirectory) {
+              subParts.push(`${e.itemCount || 0} item(ns)`);
+            } else {
+              if (prev && prev.author) subParts.push(prev.author);
+              if (prev && prev.pageCount > 0) subParts.push(`${prev.pageCount} pág.`);
+              subParts.push(formatBytes(e.sizeBytes));
+            }
+            const coverBody = e.isDirectory
+              ? renderUiIcon('folder', { size: 30 })
+              : (prev && prev.coverDataUrl
+                  ? `<img src="${prev.coverDataUrl}" alt="" loading="lazy" /><span class="tfm-card-ext-pill">${getExtBadgeLabel(e)}</span>`
+                  : `<span style="font-size:15px;font-weight:800;color:var(--accent);">${getExtBadgeLabel(e)}</span><span class="tfm-card-ext-pill">${getExtBadgeLabel(e)}</span>`);
+
+            return `
+              <div class="tfm-card${isSel ? ' is-selected' : ''}" data-tfm-item-pane="${paneId}" data-tfm-item-path="${escapeHtml(e.path)}">
+                <div class="tfm-card-check-wrap">
+                  <button type="button" class="tfm-row-check" data-tfm-check-pane="${paneId}" data-tfm-check-path="${escapeHtml(e.path)}" aria-label="Selecionar">${isSel ? '&#10003;' : ''}</button>
+                </div>
+                <div class="tfm-card-cover${e.isDirectory ? ' tfm-card-cover--dir' : ''}" ${isDoc ? `data-tfm-prev-path="${escapeHtml(e.path)}"` : ''}>
+                  ${coverBody}
+                </div>
+                <div class="tfm-card-body">
+                  <div class="tfm-card-title" ${isDoc ? `data-tfm-title-path="${escapeHtml(e.path)}"` : ''}>${escapeHtml(titleText)}</div>
+                  <div class="tfm-card-sub" ${isDoc ? `data-tfm-meta-path="${escapeHtml(e.path)}"` : ''}>${escapeHtml(subParts.join(' • '))}</div>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `;
+    }
+
+    return `
+      <div class="tfm-list">
+        ${items.map((e) => {
+          const isSel = pane.selected.has(e.path);
+          const isDoc = !e.isDirectory && (e.isPdf || e.isEpub);
+          const prev = isDoc ? previewCache.get(`${e.path}::260`) : null;
+          const titleText = (prev && prev.title) || e.name;
+          const metaParts = e.isDirectory
+            ? [`${e.itemCount || 0} item(ns)`, formatDateBr(e.lastModified)]
+            : [
+                prev && prev.author ? prev.author : '',
+                prev && prev.pageCount > 0 ? `${prev.pageCount} pág.` : '',
+                formatBytes(e.sizeBytes),
+                formatDateBr(e.lastModified)
+              ].filter(Boolean);
+
+          const thumbBody = e.isDirectory
+            ? renderUiIcon('folder', { size: 18 })
+            : (prev && prev.coverDataUrl
+                ? `<img src="${prev.coverDataUrl}" alt="" loading="lazy" />`
+                : getExtBadgeLabel(e));
+
+          return `
+            <div class="tfm-row${isSel ? ' is-selected' : ''}" data-tfm-item-pane="${paneId}" data-tfm-item-path="${escapeHtml(e.path)}">
+              <button type="button" class="tfm-row-check" data-tfm-check-pane="${paneId}" data-tfm-check-path="${escapeHtml(e.path)}" aria-label="Selecionar">${isSel ? '&#10003;' : ''}</button>
+              <div class="tfm-row-thumb${e.isDirectory ? ' tfm-row-thumb--dir' : ''}" ${isDoc ? `data-tfm-prev-path="${escapeHtml(e.path)}"` : ''}>
+                ${thumbBody}
+              </div>
+              <div class="tfm-row-info">
+                <div class="tfm-row-name" ${isDoc ? `data-tfm-title-path="${escapeHtml(e.path)}"` : ''}>${escapeHtml(titleText)}</div>
+                <div class="tfm-row-meta" ${isDoc ? `data-tfm-meta-path="${escapeHtml(e.path)}"` : ''}>${escapeHtml(metaParts.join(' • '))}</div>
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    `;
+  }
+
+  function renderPaneHtml(paneId) {
+    const pane = panes[paneId];
+    const isActive = activePaneId === paneId;
+    const crumbs = buildBreadcrumbs(pane.path);
+    const allBookmarks = [
+      ...QUICK_BOOKMARKS,
+      ...storageRoots.map((r, i) => ({ id: `sd_${i}`, label: r.name || 'SD', path: r.path }))
+    ];
+
+    return `
+      <section class="tfm-pane${isActive ? ' is-active' : ''}" data-tfm-pane="${paneId}">
+        <div class="tfm-pane-head">
+          <div class="tfm-pane-top-row">
+            <span class="tfm-pane-badge">${paneId === 'left' ? 'TELA 1' : 'TELA 2'}</span>
+            <button type="button" class="tfm-icon-btn" data-tfm-up="${paneId}" title="Subir pasta" ${!pane.parentPath ? 'disabled' : ''}>&uarr;</button>
+            <div class="tfm-breadcrumbs">
+              ${crumbs.map((c, idx) => `
+                ${idx > 0 ? '<span class="tfm-crumb-sep">/</span>' : ''}
+                <button type="button" class="tfm-crumb-btn" data-tfm-nav-pane="${paneId}" data-tfm-nav-path="${escapeHtml(c.path)}">${escapeHtml(c.label)}</button>
+              `).join('')}
+            </div>
+            <button type="button" class="tfm-icon-btn" data-tfm-reload="${paneId}" title="Atualizar">
+              ${renderUiIcon('refresh', { size: 13 })}
+            </button>
+          </div>
+
+          <div class="tfm-sub-row">
+            <input
+              type="search"
+              class="tfm-filter-input"
+              data-tfm-filter="${paneId}"
+              value="${escapeHtml(pane.filter)}"
+              placeholder="Filtrar pasta..."
+              autocomplete="off"
+            />
+            <select class="tfm-sort-select" data-tfm-sort="${paneId}" aria-label="Ordenar">
+              <option value="name" ${pane.sortBy === 'name' ? 'selected' : ''}>Nome</option>
+              <option value="date" ${pane.sortBy === 'date' ? 'selected' : ''}>Data</option>
+              <option value="size" ${pane.sortBy === 'size' ? 'selected' : ''}>Tam.</option>
+              <option value="type" ${pane.sortBy === 'type' ? 'selected' : ''}>Tipo</option>
+            </select>
+            <button type="button" class="tfm-icon-btn" data-tfm-sortdir="${paneId}" title="Inverter ordem">${pane.sortDir === 'asc' ? 'A-Z' : 'Z-A'}</button>
+            <button type="button" class="tfm-icon-btn${pane.viewMode === 'grid' ? ' is-on' : ''}" data-tfm-viewmode="${paneId}" title="Alternar Grade de Capas / Lista">
+              ${pane.viewMode === 'grid' ? 'Capas' : 'Lista'}
+            </button>
+            <button type="button" class="tfm-icon-btn${pane.showHidden ? ' is-on' : ''}" data-tfm-hidden="${paneId}" title="Mostrar arquivos ocultos">.*</button>
+          </div>
+
+          <div class="tfm-bookmarks-row">
+            ${allBookmarks.map((bm) => `
+              <button
+                type="button"
+                class="tfm-bm-chip${normalizePath(pane.path) === normalizePath(bm.path) ? ' is-current' : ''}"
+                data-tfm-nav-pane="${paneId}"
+                data-tfm-nav-path="${escapeHtml(bm.path)}"
+              >${escapeHtml(bm.label)}</button>
+            `).join('')}
+          </div>
+        </div>
+
+        <div class="tfm-pane-body" data-tfm-body="${paneId}">
+          ${renderEntriesHtml(paneId, pane)}
+        </div>
+      </section>
+    `;
+  }
+
+  function renderActionBarHtml() {
+    const activePane = panes[activePaneId];
+    const selCount = activePane.selected.size;
+    const otherLabel = activePaneId === 'left' ? 'Tela 2' : 'Tela 1';
+    const disabled = Boolean(busyMessage);
+
+    return `
+      <div class="tfm-action-bar">
+        <div class="tfm-action-group">
+          <button type="button" class="tfm-act-btn" data-tfm-act="select_all" ${disabled ? 'disabled' : ''}>
+            ${selCount > 0 ? `Sel. (${selCount})` : 'Sel. todos'}
+          </button>
+          <button type="button" class="tfm-act-btn" data-tfm-act="mkdir" ${disabled ? 'disabled' : ''}>
+            ${renderUiIcon('plus', { size: 13 })}
+            <span>Pasta</span>
+          </button>
+          <button type="button" class="tfm-act-btn tfm-act-btn--primary" data-tfm-act="copy_other" ${disabled || selCount === 0 ? 'disabled' : ''}>
+            Copiar &rarr; ${otherLabel}
+          </button>
+          <button type="button" class="tfm-act-btn tfm-act-btn--primary" data-tfm-act="move_other" ${disabled || selCount === 0 ? 'disabled' : ''}>
+            Mover &rarr; ${otherLabel}
+          </button>
+        </div>
+
+        <div class="tfm-action-group">
+          <button type="button" class="tfm-act-btn" data-tfm-act="clip_copy" ${disabled || selCount === 0 ? 'disabled' : ''}>Copiar</button>
+          <button type="button" class="tfm-act-btn" data-tfm-act="clip_cut" ${disabled || selCount === 0 ? 'disabled' : ''}>Cortar</button>
+          ${clipboard ? `
+            <button type="button" class="tfm-act-btn tfm-act-btn--primary" data-tfm-act="clip_paste" ${disabled ? 'disabled' : ''}>
+              Colar (${clipboard.paths.length})
+            </button>
+          ` : ''}
+          <button type="button" class="tfm-act-btn" data-tfm-act="rename" ${disabled || selCount !== 1 ? 'disabled' : ''}>Renomear</button>
+          <button type="button" class="tfm-act-btn" data-tfm-act="props" ${disabled || selCount !== 1 ? 'disabled' : ''}>Info</button>
+          <button type="button" class="tfm-act-btn ${deleteArmed ? 'tfm-act-btn--danger-armed' : 'tfm-act-btn--danger'}" data-tfm-act="delete" ${disabled || selCount === 0 ? 'disabled' : ''}>
+            ${deleteArmed ? `Confirmar apagar (${selCount})?` : 'Apagar'}
+          </button>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderInlineDialogHtml() {
+    if (!inlineDialog) return '';
+
+    if (inlineDialog.kind === 'mkdir') {
+      return `
+        <div class="tfm-dialog-backdrop" data-tfm-dlg-close="1">
+          <div class="tfm-dialog-card">
+            <h3 class="tfm-dialog-title">Nova pasta em ${escapeHtml(activePaneId === 'left' ? 'Tela 1' : 'Tela 2')}</h3>
+            <input type="text" id="tfm-dlg-input" class="tfm-dialog-input" value="${escapeHtml(inlineDialog.value || '')}" placeholder="Nome da pasta..." autocomplete="off" />
+            <div class="tfm-dialog-foot">
+              <button type="button" class="tfm-act-btn" data-tfm-dlg-close="1">Cancelar</button>
+              <button type="button" class="tfm-act-btn tfm-act-btn--primary" id="tfm-dlg-confirm">Criar</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    if (inlineDialog.kind === 'rename') {
+      return `
+        <div class="tfm-dialog-backdrop" data-tfm-dlg-close="1">
+          <div class="tfm-dialog-card">
+            <h3 class="tfm-dialog-title">Renomear item</h3>
+            <input type="text" id="tfm-dlg-input" class="tfm-dialog-input" value="${escapeHtml(inlineDialog.value || '')}" autocomplete="off" />
+            <div class="tfm-dialog-foot">
+              <button type="button" class="tfm-act-btn" data-tfm-dlg-close="1">Cancelar</button>
+              <button type="button" class="tfm-act-btn tfm-act-btn--primary" id="tfm-dlg-confirm">Salvar</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    if (inlineDialog.kind === 'props') {
+      const p = inlineDialog.data || {};
+      return `
+        <div class="tfm-dialog-backdrop" data-tfm-dlg-close="1">
+          <div class="tfm-dialog-card">
+            <h3 class="tfm-dialog-title">Informações</h3>
+            <div class="tfm-props-grid">
+              <div class="tfm-props-row"><span>Nome</span><span class="tfm-props-val">${escapeHtml(p.name || '')}</span></div>
+              <div class="tfm-props-row"><span>Tipo</span><span class="tfm-props-val">${p.isDirectory ? 'Pasta' : escapeHtml(p.mimeType || 'Arquivo')}</span></div>
+              <div class="tfm-props-row"><span>Tamanho</span><span class="tfm-props-val">${formatBytes(p.sizeBytes)}</span></div>
+              ${p.isDirectory ? `<div class="tfm-props-row"><span>Conteúdo</span><span class="tfm-props-val">${p.totalFiles || 0} arq. • ${p.totalFolders || 0} pasta(s)</span></div>` : ''}
+              ${p.pageCount > 0 ? `<div class="tfm-props-row"><span>Páginas (PDF)</span><span class="tfm-props-val">${p.pageCount}</span></div>` : ''}
+              ${p.docTitle ? `<div class="tfm-props-row"><span>Título</span><span class="tfm-props-val">${escapeHtml(p.docTitle)}</span></div>` : ''}
+              ${p.docAuthor ? `<div class="tfm-props-row"><span>Autor</span><span class="tfm-props-val">${escapeHtml(p.docAuthor)}</span></div>` : ''}
+              <div class="tfm-props-row"><span>Modificado</span><span class="tfm-props-val">${formatDateBr(p.lastModified)}</span></div>
+              <div class="tfm-props-row"><span>Caminho</span><span class="tfm-props-val">${escapeHtml(p.path || '')}</span></div>
+            </div>
+            <div class="tfm-dialog-foot">
+              <button type="button" class="tfm-act-btn tfm-act-btn--primary" data-tfm-dlg-close="1">Fechar</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    return '';
+  }
+
+async function openDocInPane(paneId, entry) {
+    const pane = panes[paneId];
+    if (!pane || !entry) return;
+
+    const cached = previewCache.get(`${entry.path}::360`) || previewCache.get(`${entry.path}::260`) || null;
+    pane.openedDoc = {
+      entry,
+      preview: cached,
+      loading: !cached
+    };
+    activePaneId = paneId;
+    render();
+
+    if (!cached || !cached.coverDataUrl) {
+      const prev = await requestDocumentPreview(entry.path, 360);
+      if (destroyed) return;
+      if (pane.openedDoc && pane.openedDoc.entry && pane.openedDoc.entry.path === entry.path) {
+        pane.openedDoc.preview = prev || cached;
+        pane.openedDoc.loading = false;
+        render();
+      }
+    }
+  }
+
+  async function runTransfer(mode, paths, destPath) {
+    const list = (Array.isArray(paths) ? paths : []).filter(Boolean);
+    const cleanDest = normalizePath(destPath);
+    if (!list.length || !cleanDest) return;
+
+    busyMessage = mode === 'move' ? 'Movendo itens...' : 'Copiando itens...';
+    clearDeleteArm();
+    render();
+
+    try {
+      const res = mode === 'move'
+        ? await nativeBridge.fmMove(list, cleanDest, false)
+        : await nativeBridge.fmCopy(list, cleanDest, false);
+      if (destroyed) return;
+
+      const count = mode === 'move'
+        ? Number(res && res.movedCount) || 0
+        : Number(res && res.copiedCount) || 0;
+      const failed = Number(res && res.failedCount) || 0;
+      const errs = Array.isArray(res && res.errors) ? res.errors : [];
+
+      if (failed > 0 && errs.length) {
+        notify(`${count} concluído(s), ${failed} erro(s): ${errs[0]}`);
+      } else {
+        notify(
+          mode === 'move'
+            ? `${count} item(ns) movido(s) com sucesso.`
+            : `${count} item(ns) copiado(s) com sucesso.`
+        );
+      }
+
+      if (mode === 'move' && clipboard && clipboard.mode === 'cut') {
+        clipboard = null;
+      }
+      panes.left.selected.clear();
+      panes.right.selected.clear();
+    } catch (err) {
+      notify((err && err.message) || `Erro ao ${mode === 'move' ? 'mover' : 'copiar'} itens.`);
+    } finally {
+      busyMessage = '';
+      if (!destroyed) {
+        reloadBothPanes();
+      }
+    }
+  }
+
+  async function runDeleteSelected() {
+    const activePane = panes[activePaneId];
+    const paths = Array.from(activePane.selected);
+    if (!paths.length) return;
+
+    if (!deleteArmed) {
+      deleteArmed = true;
+      render();
+      deleteArmTimer = window.setTimeout(() => {
+        deleteArmed = false;
+        deleteArmTimer = null;
+        if (!destroyed) render();
+      }, 4500);
+      notify('Toque novamente em "Confirmar apagar" para excluir definitivamente.');
+      return;
+    }
+
+    clearDeleteArm();
+    busyMessage = 'Apagando itens...';
+    render();
+
+    try {
+      const res = await nativeBridge.fmDelete(paths);
+      if (destroyed) return;
+      const deleted = Number(res && res.deletedCount) || 0;
+      const failed = Number(res && res.failedCount) || 0;
+      notify(
+        failed > 0
+          ? `${deleted} apagado(s), ${failed} falha(s).`
+          : `${deleted} item(ns) apagado(s).`
+      );
+      activePane.selected.clear();
+    } catch (err) {
+      notify((err && err.message) || 'Erro ao apagar itens.');
+    } finally {
+      busyMessage = '';
+      if (!destroyed) {
+        reloadBothPanes();
+      }
+    }
+  }
+
+  async function openPropertiesDialog(targetPath) {
+    if (!targetPath) return;
+    busyMessage = 'Lendo propriedades...';
+    render();
+    try {
+      const data = await nativeBridge.fmGetProperties(targetPath);
+      if (destroyed) return;
+      inlineDialog = { kind: 'props', data: data || {} };
+    } catch (err) {
+      notify((err && err.message) || 'Não foi possível ler informações do item.');
+    } finally {
+      busyMessage = '';
+      if (!destroyed) render();
+    }
+  }
+
+  async function submitInlineDialog() {
+    if (!inlineDialog) return;
+    const inp = hostEl ? hostEl.querySelector('#tfm-dlg-input') : null;
+    const val = String((inp && inp.value) || '').trim();
+    const dlg = inlineDialog;
+
+    if (dlg.kind === 'mkdir') {
+      if (!val) {
+        notify('Digite o nome da nova pasta.');
+        return;
+      }
+      inlineDialog = null;
+      busyMessage = 'Criando pasta...';
+      render();
+      try {
+        await nativeBridge.fmCreateFolder(panes[activePaneId].path, val);
+        notify(`Pasta "${val}" criada.`);
+      } catch (err) {
+        notify((err && err.message) || 'Erro ao criar pasta.');
+      } finally {
+        busyMessage = '';
+        if (!destroyed) reloadBothPanes();
+      }
+      return;
+    }
+
+    if (dlg.kind === 'rename') {
+      if (!val || val === dlg.originalName) {
+        inlineDialog = null;
+        render();
+        return;
+      }
+      inlineDialog = null;
+      busyMessage = 'Renomeando...';
+      render();
+      try {
+        await nativeBridge.fmRename(dlg.targetPath, val);
+        notify(`Renomeado para "${val}".`);
+      } catch (err) {
+        notify((err && err.message) || 'Erro ao renomear item.');
+      } finally {
+        busyMessage = '';
+        if (!destroyed) reloadBothPanes();
+      }
+    }
+  }
+
+  function handleActionBarClick(action) {
+    const activePane = panes[activePaneId];
+    const otherPane = panes[otherPaneId(activePaneId)];
+    const selectedPaths = Array.from(activePane.selected);
+
+    if (action !== 'delete') {
+      clearDeleteArm();
+    }
+
+    if (action === 'select_all') {
+      const visible = getFilteredEntries(activePane);
+      if (activePane.selected.size > 0 && activePane.selected.size >= visible.length) {
+        activePane.selected.clear();
+      } else {
+        activePane.selected.clear();
+        for (const item of visible) {
+          activePane.selected.add(item.path);
+        }
+      }
+      render();
+      return;
+    }
+
+    if (action === 'mkdir') {
+      inlineDialog = { kind: 'mkdir', value: '' };
+      render();
+      window.requestAnimationFrame(() => {
+        hostEl?.querySelector('#tfm-dlg-input')?.focus();
+      });
+      return;
+    }
+
+    if (action === 'copy_other') {
+      if (!selectedPaths.length) return;
+      runTransfer('copy', selectedPaths, otherPane.path);
+      return;
+    }
+
+    if (action === 'move_other') {
+      if (!selectedPaths.length) return;
+      runTransfer('move', selectedPaths, otherPane.path);
+      return;
+    }
+
+    if (action === 'clip_copy') {
+      if (!selectedPaths.length) return;
+      clipboard = { mode: 'copy', paths: selectedPaths, fromPane: activePaneId };
+      notify(`${selectedPaths.length} item(ns) copiado(s) para a área de transferência.`);
+      render();
+      return;
+    }
+
+    if (action === 'clip_cut') {
+      if (!selectedPaths.length) return;
+      clipboard = { mode: 'cut', paths: selectedPaths, fromPane: activePaneId };
+      notify(`${selectedPaths.length} item(ns) recortado(s). Escolha a pasta e toque em Colar.`);
+      render();
+      return;
+    }
+
+    if (action === 'clip_paste') {
+      if (!clipboard || !clipboard.paths.length) return;
+      runTransfer(clipboard.mode === 'cut' ? 'move' : 'copy', clipboard.paths, activePane.path);
+      return;
+    }
+
+    if (action === 'rename') {
+      if (selectedPaths.length !== 1) return;
+      const targetPath = selectedPaths[0];
+      const entry = activePane.entries.find((e) => e.path === targetPath);
+      const curName = (entry && entry.name) || targetPath.split('/').pop() || '';
+      inlineDialog = {
+        kind: 'rename',
+        targetPath,
+        originalName: curName,
+        value: curName
+      };
+      render();
+      window.requestAnimationFrame(() => {
+        const inp = hostEl?.querySelector('#tfm-dlg-input');
+        if (inp) {
+          inp.focus();
+          inp.select();
+        }
+      });
+      return;
+    }
+
+    if (action === 'props') {
+      if (selectedPaths.length !== 1) return;
+      openPropertiesDialog(selectedPaths[0]);
+      return;
+    }
+
+    if (action === 'delete') {
+      runDeleteSelected();
+    }
+  }
+
+  function renderPaneBodyOnly(paneId) {
+    if (!hostEl) return;
+    const body = hostEl.querySelector(`[data-tfm-body="${paneId}"]`);
+    if (body) {
+      body.innerHTML = renderEntriesHtml(paneId, panes[paneId]);
+      scheduleVisiblePreviews(paneId);
+    }
+  }
+
+  function render() {
+    if (!hostEl || destroyed) return;
+
+    const leftBody = hostEl.querySelector('[data-tfm-body="left"]');
+    const rightBody = hostEl.querySelector('[data-tfm-body="right"]');
+    const savedLeftScroll = leftBody ? leftBody.scrollTop : 0;
+    const savedRightScroll = rightBody ? rightBody.scrollTop : 0;
+
+    hostEl.innerHTML = `
+      <div class="tfm-root">
+        ${busyMessage ? `<div style="padding:5px 10px;background:var(--accent);color:#fff;font-size:12px;font-weight:700;text-align:center;">${escapeHtml(busyMessage)}</div>` : ''}
+        <div class="tfm-panes-grid">
+          ${renderPaneHtml('left')}
+          ${renderPaneHtml('right')}
+        </div>
+        ${renderActionBarHtml()}
+        ${renderInlineDialogHtml()}
+      </div>
+    `;
+
+    const newLeftBody = hostEl.querySelector('[data-tfm-body="left"]');
+    const newRightBody = hostEl.querySelector('[data-tfm-body="right"]');
+    if (newLeftBody && savedLeftScroll > 0) newLeftBody.scrollTop = savedLeftScroll;
+    if (newRightBody && savedRightScroll > 0) newRightBody.scrollTop = savedRightScroll;
+  }
+
+  function onHostClick(ev) {
+    if (destroyed) return;
+
+    // 1. Diálogo inline (Criar pasta / Renomear / Propriedades)
+    const confirmBtn = ev.target.closest('#tfm-dlg-confirm');
+    if (confirmBtn) {
+      ev.stopPropagation();
+      submitInlineDialog();
+      return;
+    }
+    const closeDlgEl = ev.target.closest('[data-tfm-dlg-close]');
+    if (closeDlgEl) {
+      if (closeDlgEl.classList.contains('tfm-dialog-backdrop') && ev.target !== closeDlgEl) {
+        return;
+      }
+      ev.stopPropagation();
+      inlineDialog = null;
+      render();
+      return;
+    }
+
+    // 2. Barra inferior de ações
+    const actBtn = ev.target.closest('[data-tfm-act]');
+    if (actBtn) {
+      ev.stopPropagation();
+      handleActionBarClick(actBtn.getAttribute('data-tfm-act') || '');
+      return;
+    }
+
+    // 3. Ações dentro do visualizador de documento aberto
+    const closeDocBtn = ev.target.closest('[data-tfm-close-doc]');
+    if (closeDocBtn) {
+      ev.stopPropagation();
+      const pid = closeDocBtn.getAttribute('data-tfm-close-doc');
+      if (panes[pid]) {
+        panes[pid].openedDoc = null;
+        render();
+      }
+      return;
+    }
+
+    const docCopyBtn = ev.target.closest('[data-tfm-doc-copy]');
+    if (docCopyBtn) {
+      ev.stopPropagation();
+      const pid = docCopyBtn.getAttribute('data-tfm-doc-copy');
+      const doc = panes[pid] && panes[pid].openedDoc;
+      if (doc && doc.entry) {
+        runTransfer('copy', [doc.entry.path], panes[otherPaneId(pid)].path);
+      }
+      return;
+    }
+
+    const docMoveBtn = ev.target.closest('[data-tfm-doc-move]');
+    if (docMoveBtn) {
+      ev.stopPropagation();
+      const pid = docMoveBtn.getAttribute('data-tfm-doc-move');
+      const doc = panes[pid] && panes[pid].openedDoc;
+      if (doc && doc.entry) {
+        runTransfer('move', [doc.entry.path], panes[otherPaneId(pid)].path);
+      }
+      return;
+    }
+
+    const sendToolBtn = ev.target.closest('[data-tfm-send-tool]');
+    if (sendToolBtn) {
+      ev.stopPropagation();
+      const toolId = sendToolBtn.getAttribute('data-tfm-send-tool') || '';
+      const filePath = sendToolBtn.getAttribute('data-tfm-send-path') || '';
+      if (typeof onOpenToolWithFile === 'function') {
+        onOpenToolWithFile({ toolId, path: filePath });
+      } else {
+        notify('Ferramenta selecionada: ' + toolId);
+      }
+      return;
+    }
+
+    // 4. Botões do cabeçalho do painel
+    const upBtn = ev.target.closest('[data-tfm-up]');
+    if (upBtn) {
+      ev.stopPropagation();
+      const pid = upBtn.getAttribute('data-tfm-up');
+      if (panes[pid] && panes[pid].parentPath) {
+        activePaneId = pid;
+        loadPane(pid, panes[pid].parentPath, { fallbackToRoot: false });
+      }
+      return;
+    }
+
+    const navBtn = ev.target.closest('[data-tfm-nav-pane]');
+    if (navBtn) {
+      ev.stopPropagation();
+      const pid = navBtn.getAttribute('data-tfm-nav-pane');
+      const target = navBtn.getAttribute('data-tfm-nav-path') || '';
+      if (panes[pid] && target) {
+        activePaneId = pid;
+        loadPane(pid, target, { fallbackToRoot: false });
+      }
+      return;
+    }
+
+    const reloadBtn = ev.target.closest('[data-tfm-reload]');
+    if (reloadBtn) {
+      ev.stopPropagation();
+      const pid = reloadBtn.getAttribute('data-tfm-reload');
+      if (panes[pid]) {
+        activePaneId = pid;
+        loadPane(pid, panes[pid].path, { fallbackToRoot: false });
+      }
+      return;
+    }
+
+    const sortDirBtn = ev.target.closest('[data-tfm-sortdir]');
+    if (sortDirBtn) {
+      ev.stopPropagation();
+      const pid = sortDirBtn.getAttribute('data-tfm-sortdir');
+      if (panes[pid]) {
+        activePaneId = pid;
+        panes[pid].sortDir = panes[pid].sortDir === 'asc' ? 'desc' : 'asc';
+        loadPane(pid, panes[pid].path, { fallbackToRoot: false });
+      }
+      return;
+    }
+
+    const viewBtn = ev.target.closest('[data-tfm-viewmode]');
+    if (viewBtn) {
+      ev.stopPropagation();
+      const pid = viewBtn.getAttribute('data-tfm-viewmode');
+      if (panes[pid]) {
+        activePaneId = pid;
+        panes[pid].viewMode = panes[pid].viewMode === 'grid' ? 'list' : 'grid';
+        saveExplorerState(panes);
+        render();
+        scheduleVisiblePreviews(pid);
+      }
+      return;
+    }
+
+    const hiddenBtn = ev.target.closest('[data-tfm-hidden]');
+    if (hiddenBtn) {
+      ev.stopPropagation();
+      const pid = hiddenBtn.getAttribute('data-tfm-hidden');
+      if (panes[pid]) {
+        activePaneId = pid;
+        panes[pid].showHidden = !panes[pid].showHidden;
+        loadPane(pid, panes[pid].path, { fallbackToRoot: false });
+      }
+      return;
+    }
+
+    // 5. Checkbox de seleção múltipla
+    const checkBtn = ev.target.closest('[data-tfm-check-pane]');
+    if (checkBtn) {
+      ev.stopPropagation();
+      const pid = checkBtn.getAttribute('data-tfm-check-pane');
+      const itemPath = checkBtn.getAttribute('data-tfm-check-path') || '';
+      const pane = panes[pid];
+      if (pane && itemPath) {
+        activePaneId = pid;
+        clearDeleteArm();
+        if (pane.selected.has(itemPath)) pane.selected.delete(itemPath);
+        else pane.selected.add(itemPath);
+        render();
+      }
+      return;
+    }
+
+    // 6. Toque em item (pasta, PDF/EPUB ou arquivo genérico)
+    const itemEl = ev.target.closest('[data-tfm-item-pane]');
+    if (itemEl) {
+      ev.stopPropagation();
+      const pid = itemEl.getAttribute('data-tfm-item-pane');
+      const itemPath = itemEl.getAttribute('data-tfm-item-path') || '';
+      const pane = panes[pid];
+      if (!pane || !itemPath) return;
+
+      activePaneId = pid;
+      const entry = pane.entries.find((e) => e.path === itemPath);
+      if (!entry) return;
+
+      if (entry.isDirectory) {
+        loadPane(pid, entry.path, { fallbackToRoot: false });
+        return;
+      }
+
+      if (entry.isPdf || entry.isEpub) {
+        openDocInPane(pid, entry);
+        return;
+      }
+
+      clearDeleteArm();
+      if (pane.selected.has(itemPath)) pane.selected.delete(itemPath);
+      else pane.selected.add(itemPath);
+      render();
+      return;
+    }
+
+    // 7. Ativação do painel ao tocar em área livre dele
+    const paneSec = ev.target.closest('[data-tfm-pane]');
+    if (paneSec) {
+      const pid = paneSec.getAttribute('data-tfm-pane');
+      if (pid && pid !== activePaneId && panes[pid]) {
+        activePaneId = pid;
+        clearDeleteArm();
+        render();
+      }
+    }
+  }
+
+  function onHostInput(ev) {
+    if (destroyed) return;
+    const filterEl = ev.target.closest('[data-tfm-filter]');
+    if (filterEl) {
+      const pid = filterEl.getAttribute('data-tfm-filter');
+      if (panes[pid]) {
+        panes[pid].filter = filterEl.value || '';
+        renderPaneBodyOnly(pid);
+      }
+    }
+  }
+
+  function onHostChange(ev) {
+    if (destroyed) return;
+    const sortEl = ev.target.closest('[data-tfm-sort]');
+    if (sortEl) {
+      const pid = sortEl.getAttribute('data-tfm-sort');
+      if (panes[pid]) {
+        activePaneId = pid;
+        panes[pid].sortBy = sortEl.value || 'name';
+        loadPane(pid, panes[pid].path, { fallbackToRoot: false });
+      }
+    }
+  }
+
+  function onHostKeyDown(ev) {
+    if (destroyed) return;
+    if (ev.key === 'Enter' && ev.target && ev.target.id === 'tfm-dlg-input') {
+      ev.preventDefault();
+      submitInlineDialog();
+    } else if (ev.key === 'Escape' && inlineDialog) {
+      ev.preventDefault();
+      inlineDialog = null;
+      render();
+    }
+  }
+
+  if (hostEl) {
+    hostEl.addEventListener('click', onHostClick);
+    hostEl.addEventListener('input', onHostInput);
+    hostEl.addEventListener('change', onHostChange);
+    hostEl.addEventListener('keydown', onHostKeyDown);
+  }
+
+  render();
+  loadStorageRoots();
+  loadPane('left', panes.left.path, { fallbackToRoot: true });
+  loadPane('right', panes.right.path, { fallbackToRoot: true });
+
+  return {
+    reload: reloadBothPanes,
+    navigatePane(paneId, path) {
+      if (panes[paneId]) {
+        loadPane(paneId, path, { fallbackToRoot: false });
+      }
+    },
+    getActivePanePath() {
+      return panes[activePaneId] ? panes[activePaneId].path : DEFAULT_LEFT_PATH;
+    },
+    destroy() {
+      destroyed = true;
+      clearDeleteArm();
+      if (hostEl) {
+        hostEl.removeEventListener('click', onHostClick);
+        hostEl.removeEventListener('input', onHostInput);
+        hostEl.removeEventListener('change', onHostChange);
+        hostEl.removeEventListener('keydown', onHostKeyDown);
+        hostEl.innerHTML = '';
+      }
+    }
+  };
+}
+
+// FIM tools-file-explorer.js
