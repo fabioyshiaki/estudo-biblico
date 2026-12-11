@@ -1,10 +1,10 @@
 /**
- * Hub da guia "Ferramentas" (Fase 17).
+ * Hub da guia "Ferramentas" (Fase 17 completa).
  * Reúne em um único workspace docked abaixo da #topbar:
  *  - explorer  : Explorador de Arquivos Dual-Pane (Fase 17A — ativo)
  *  - epub_pdf  : Conversor EPUB -> PDF com diagramação de livro físico (Fase 17B — ativo)
  *  - mysword   : Criador de Módulos MySword .bbl/.cmt/.dct/.bok (Fase 17C — ativo)
- *  - translate : Tradutor de PDF e EPUB por IA com contexto e remontagem (Fase 17D)
+ *  - translate : Tradutor de PDF e EPUB por IA com contexto e remontagem (Fase 17D — ativo)
  */
 
 import { eventBus, EVENTS } from '../core/events.js';
@@ -21,6 +21,10 @@ import {
   createToolsMySwordBuilder,
   ensureMySwordBuilderStyles
 } from './tools-mysword-builder.js';
+import {
+  createToolsDocTranslator,
+  ensureDocTranslatorStyles
+} from './tools-doc-translator.js';
 
 const TOOLS_MEM_KEY = 'estudo_biblico_tools_ws_mem_v1';
 const OVERLAY_ID = 'tools-workspace-overlay';
@@ -52,7 +56,7 @@ const TOOL_TABS = Object.freeze([
     label: 'Tradutor PDF/EPUB',
     shortLabel: 'Tradutor',
     icon: 'geminiAi',
-    ready: false
+    ready: true
   }
 ]);
 
@@ -60,6 +64,7 @@ let overlayEl = null;
 let explorerInstance = null;
 let epubToPdfInstance = null;
 let myswordBuilderInstance = null;
+let docTranslatorInstance = null;
 let resizeHandler = null;
 let activeTab = 'explorer';
 let pendingFileByTool = {
@@ -71,7 +76,7 @@ let activeCallbacks = {
   onToast: null
 };
 
-// Registro extensível para plugar o motor da Fase 17D (ou ferramentas futuras)
+// Registro extensível para plugar ferramentas adicionais futuras sem alterar o núcleo do hub
 const externalToolMountRegistry = new Map();
 let activeExternalDestroy = null;
 
@@ -129,6 +134,7 @@ export function ensureToolsWorkspaceStyles() {
   ensureFileExplorerStyles();
   ensureEpubToPdfStyles();
   ensureMySwordBuilderStyles();
+  ensureDocTranslatorStyles();
   if (typeof document === 'undefined') return;
   if (document.getElementById('tools-workspace-styles')) return;
 
@@ -258,13 +264,6 @@ export function ensureToolsWorkspaceStyles() {
       line-height: 1.55;
       color: var(--text-main, #1f2328);
     }
-    .tws-stage-list {
-      margin: 0;
-      padding-left: 18px;
-      font-size: 13px;
-      line-height: 1.55;
-      color: var(--text-muted, #5a616a);
-    }
     .tws-stage-file-box {
       padding: 10px 12px;
       border-radius: 10px;
@@ -322,6 +321,14 @@ function destroyActiveToolBody() {
     }
     myswordBuilderInstance = null;
   }
+  if (docTranslatorInstance) {
+    try {
+      docTranslatorInstance.destroy();
+    } catch (err) {
+      // ignora
+    }
+    docTranslatorInstance = null;
+  }
   if (typeof activeExternalDestroy === 'function') {
     try {
       activeExternalDestroy();
@@ -332,41 +339,22 @@ function destroyActiveToolBody() {
   }
 }
 
-function renderUpcomingToolCard(hostEl, tabId) {
+function renderFallbackToolCard(hostEl, tabId) {
   const filePath = pendingFileByTool[tabId] || '';
-  const metaMap = {
-    translate: {
-      phase: 'Fase 17D',
-      title: 'Tradutor de PDF e EPUB por IA',
-      icon: 'geminiAi',
-      desc: 'Traduz livros inteiros em PDF ou EPUB via IA preservando contexto, glossário consistente e remontando tudo em um único arquivo final.',
-      bullets: [
-        'Divisão inteligente por capítulos/blocos quando o volume excede o limite de tokens da IA.',
-        'Memória de contexto e glossário contínuo para manter termos teológicos e nomes próprios uniformes do início ao fim.',
-        'Salvamento retomável por bloco e remontagem em EPUB único ou PDF diagramado de livro físico.'
-      ]
-    }
-  };
-
-  const info = metaMap[tabId] || metaMap.translate;
-
   hostEl.innerHTML = `
     <div class="tws-stage-wrap">
       <div class="tws-stage-card">
         <div class="tws-stage-head">
-          <span class="tws-stage-icon">${renderUiIcon(info.icon, { size: 20 })}</span>
+          <span class="tws-stage-icon">${renderUiIcon('folder', { size: 20 })}</span>
           <div>
-            <h2 class="tws-stage-title">${escapeHtml(info.title)}</h2>
-            <p class="tws-stage-sub">Próxima etapa planejada • ${escapeHtml(info.phase)}</p>
+            <h2 class="tws-stage-title">Ferramenta indisponível</h2>
+            <p class="tws-stage-sub">Aba: ${escapeHtml(tabId)}</p>
           </div>
         </div>
-        <p class="tws-stage-desc">${escapeHtml(info.desc)}</p>
-        <ul class="tws-stage-list">
-          ${info.bullets.map((b) => `<li>${escapeHtml(b)}</li>`).join('')}
-        </ul>
+        <p class="tws-stage-desc">Esta aba não possui um módulo registrado no momento.</p>
         ${filePath ? `
           <div class="tws-stage-file-box">
-            <strong>Arquivo selecionado no Explorador:</strong><br/>
+            <strong>Arquivo selecionado:</strong><br/>
             <span>${escapeHtml(shortFileName(filePath))}</span><br/>
             <span style="opacity:0.78;font-size:11.5px;">${escapeHtml(filePath)}</span>
           </div>
@@ -432,6 +420,16 @@ function mountActiveToolTab() {
     return;
   }
 
+  if (activeTab === 'translate') {
+    docTranslatorInstance = createToolsDocTranslator({
+      hostEl,
+      initialFilePath: pendingFileByTool.translate || '',
+      onToast: notifyToast,
+      onSwitchTab: (nextTab) => switchToolTab(nextTab)
+    });
+    return;
+  }
+
   const extMount = externalToolMountRegistry.get(activeTab);
   if (typeof extMount === 'function') {
     const handle = extMount({
@@ -448,7 +446,7 @@ function mountActiveToolTab() {
     return;
   }
 
-  renderUpcomingToolCard(hostEl, activeTab);
+  renderFallbackToolCard(hostEl, activeTab);
 }
 
 function switchToolTab(nextTabId) {
