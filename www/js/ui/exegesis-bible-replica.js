@@ -1,9 +1,11 @@
 /**
- * Réplica da Bíblia para a Mesa Exegética (v4.0 — Paridade Completa com a Bíblia Nativa).
+ * Réplica da Bíblia para a Mesa Exegética (v4.1 — Paridade Completa + Ações de Nota
+ * + Sincronização de Exclusão + Navegação Segura por Gestos).
  * - Sem barra extra abaixo da barra superior (controlada pela 1ª e 2ª caixa da barra superior).
- * - Sem caixa flutuante ao tocar no versículo; seleção de texto livre para a barra de opções.
  * - Todas as etiquetas ativas (Pessoas, Locais, Eventos, Referências, Medidas, Companheiros,
  *   Notas e Texto Original) + botão dos três pontos (⋮) ao final de cada versículo.
+ * - Qualquer toque em ícone de nota (1 ou mais notas, livro ou capítulo) abre as opções
+ *   "Ir para área de Notas", "Editar aqui" e "Apagar nota".
  * - Camadas de marcação e traço reto livre da caneta Lenovo integradas ao texto e ao capítulo.
  */
 
@@ -52,7 +54,8 @@ import {
   buildExegesisTargetKey,
   getMarksByTargetKeys,
   getNotesForBibleChapter,
-  getReplicaEditsByTargetKeys
+  getReplicaEditsByTargetKeys,
+  onExegesisAnnotationsChanged
 } from '../formats/exegesis-annotations-store.js';
 import { getChapterVerseEdits } from '../formats/verse-user-data.js';
 import {
@@ -69,8 +72,7 @@ import { openStudyNotesModal } from './study-notes-modal.js';
 import {
   ensureVerseActionsMenuStyles,
   closeVerseActionsMenu,
-  openVerseActionsMenu,
-  openUserNoteQuickEditor
+  openVerseActionsMenu
 } from './verse-actions-menu.js';
 import { openXrefModal, ensureXrefStyles } from './xref-modal.js';
 import { openPeopleTreeModal, ensurePeopleStyles } from './people-tree-modal.js';
@@ -296,7 +298,8 @@ export function mountExegesisBibleReplica({
   onStateChange = () => {},
   onOpenDictTerm = null,
   onNotesUpdated = () => {},
-  onOpenVerseNotesList = () => {},
+  onOpenVerseNotesList = null,
+  onOpenNoteInNotesArea = null,
   onToast = () => {}
 } = {}) {
   if (!containerEl) {
@@ -395,7 +398,7 @@ export function mountExegesisBibleReplica({
     });
   }
 
-  async function render({ scrollToVerse = 0, preserveScroll = false } = {}) {
+  async function render({ scrollToVerse = 0, preserveScroll = false, goToLastChapter = false } = {}) {
     if (destroyed) return;
     const mySeq = ++seq;
     const prevScroll = preserveScroll
@@ -426,7 +429,7 @@ export function mountExegesisBibleReplica({
       }
 
       if (!availBooks.includes(state.book)) {
-        state.book = availBooks[0];
+        state.book = availBooks.includes(1) ? 1 : availBooks[0];
         state.chapter = 1;
         state.verse = 1;
       }
@@ -435,7 +438,17 @@ export function mountExegesisBibleReplica({
       if (availChapters.length) store.setCachedChapters(mod.path, state.book, availChapters);
       if (destroyed || mySeq !== seq) return;
 
-      if (!availChapters.includes(state.chapter)) {
+      if (goToLastChapter && availChapters.length) {
+        state.chapter = availChapters[availChapters.length - 1];
+        state.verse = 1;
+      } else if (!availChapters.includes(state.chapter)) {
+        const genesisBook = availBooks.includes(1) ? 1 : availBooks[0];
+        if (state.book !== genesisBook) {
+          state.book = genesisBook;
+          availChapters = store.getCachedChapters(mod.path, state.book) || await adapter.getChaptersForBook(mod.path, state.book);
+          if (availChapters.length) store.setCachedChapters(mod.path, state.book, availChapters);
+          if (destroyed || mySeq !== seq) return;
+        }
         state.chapter = availChapters[0] || 1;
         state.verse = 1;
       }
@@ -643,7 +656,6 @@ export function mountExegesisBibleReplica({
         </div>
       `;
 
-      // Aplica marcações de texto (legadas + caneta) e traços livres em linha reta
       containerEl.querySelectorAll('.verse-text.exg-markup-root').forEach((el) => {
         const tk = el.getAttribute('data-exg-target-key') || '';
         applyExegesisMarksToElement(el, marksMap.get(tk) || []);
@@ -696,9 +708,8 @@ export function mountExegesisBibleReplica({
         render();
       } else if (bIdx > 0) {
         state.book = availBooks[bIdx - 1];
-        state.chapter = 999;
         state.verse = 1;
-        render();
+        render({ goToLastChapter: true });
       }
     }
   }
@@ -758,36 +769,48 @@ export function mountExegesisBibleReplica({
         return;
       }
 
-      // Notas de livro/capítulo no topo
+      // Notas de livro/capítulo no topo (abre ações: Ir para área de Notas, Editar, Apagar)
       const topNoteBtn = ev.target.closest('[data-exg-open-note]');
       if (topNoteBtn) {
         ev.stopPropagation();
         const nid = topNoteBtn.getAttribute('data-exg-open-note');
         const note = [...chapterNotesState.bookNotes, ...chapterNotesState.chapterNotes].find((n) => n.id === nid);
         if (note) {
-          openExegesisNoteEditor({
-            note,
-            contextHints: { activeResource: 'bible', book: state.book, chapter: state.chapter, verse: state.verse },
-            onSaved: () => { onNotesUpdated(); render({ preserveScroll: true }); },
-            onDeleted: () => { onNotesUpdated(); render({ preserveScroll: true }); },
-            onToast
-          });
+          if (typeof onOpenVerseNotesList === 'function') {
+            onOpenVerseNotesList(0, [note], { customTitle: note.title || 'Nota de Exegese' });
+          } else {
+            openExegesisNoteEditor({
+              note,
+              contextHints: { activeResource: 'bible', book: state.book, chapter: state.chapter, verse: state.verse },
+              onSaved: () => { onNotesUpdated(); render({ preserveScroll: true }); },
+              onDeleted: () => { onNotesUpdated(); render({ preserveScroll: true }); },
+              onToast
+            });
+          }
         }
         return;
       }
 
-      // Notas no versículo
+      // Ícone de nota no versículo (1 ou mais notas -> Ir para área de Notas / Editar / Apagar)
       const noteBadge = ev.target.closest('.verse-note-btn[data-exg-note-verse]');
       if (noteBadge) {
         ev.stopPropagation();
         const vNum = Number(noteBadge.getAttribute('data-exg-note-verse'));
         const list = chapterNotesState.byVerse.get(vNum) || [];
-        if (list.length === 1) {
-          openUserNoteQuickEditor(list[0], {
-            onSaved: () => { onNotesUpdated(); render({ preserveScroll: true }); }
-          });
-        } else if (list.length > 1) {
+        if (!list.length) return;
+
+        if (typeof onOpenVerseNotesList === 'function') {
           onOpenVerseNotesList(vNum, list);
+        } else if (list.length === 1 && typeof onOpenNoteInNotesArea === 'function') {
+          onOpenNoteInNotesArea(list[0].id);
+        } else {
+          openExegesisNoteEditor({
+            note: list[0],
+            contextHints: { activeResource: 'bible', book: state.book, chapter: state.chapter, verse: vNum },
+            onSaved: () => { onNotesUpdated(); render({ preserveScroll: true }); },
+            onDeleted: () => { onNotesUpdated(); render({ preserveScroll: true }); },
+            onToast
+          });
         }
         return;
       }
@@ -1047,7 +1070,7 @@ export function mountExegesisBibleReplica({
         return;
       }
 
-      // Atualiza versículo ativo discretamente ao tocar (sem abrir nenhuma caixa extra)
+      // Atualiza versículo ativo discretamente ao tocar
       const sel = window.getSelection && window.getSelection();
       if (sel && !sel.isCollapsed && String(sel.toString() || '').trim()) return;
 
@@ -1060,6 +1083,13 @@ export function mountExegesisBibleReplica({
       }
     });
   }
+
+  const unsubAnnotations = onExegesisAnnotationsChanged((detail) => {
+    if (destroyed) return;
+    if (detail && detail.kind === 'notes') {
+      render({ preserveScroll: true });
+    }
+  });
 
   render({ scrollToVerse: state.verse || 0 });
 
@@ -1091,6 +1121,7 @@ export function mountExegesisBibleReplica({
     },
     destroy() {
       destroyed = true;
+      if (typeof unsubAnnotations === 'function') unsubAnnotations();
       closeVerseActionsMenu();
       containerEl.innerHTML = '';
     }
