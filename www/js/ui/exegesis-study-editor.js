@@ -1,8 +1,9 @@
 /**
- * Aplicação "Estudo" dentro da Exegese — Editor de Texto Estilo Word (v2.0).
+ * Aplicação "Estudo" dentro da Exegese — Editor de Texto Estilo Word (v2.1).
  * - Organização em Faixa de Opções (Ribbon) com 6 abas:
  *   Arquivo | Página Inicial | Inserir | Layout | Revisão | Exibir
- * - Barra de Acesso Rápido no topo (Lista, Novo, Desfazer, Refazer, PDF/Imprimir).
+ * - Barra de Acesso Rápido no topo (Lista ☰, Desfazer, Refazer, PDF/Imprimir).
+ * - Painel lateral de estudos fecha automaticamente ao clicar fora dele, no fundo ou em Escape.
  * - Régua horizontal graduada acima da folha A4, controle de margens e orientação.
  * - Integração direta com Bíblia, Comentários e Dicionários + importação dos estudos
  *   criados pelo leitor bíblico (`verse-user-data.js`).
@@ -47,11 +48,39 @@ const MARGIN_PRESETS = Object.freeze({
 function ensureWordRibbonStyles() {
   ensureStudyEditorStyles();
   if (typeof document === 'undefined') return;
-  if (document.getElementById('exg-word-ribbon-styles')) return;
+  let st = document.getElementById('exg-word-ribbon-styles');
+  if (!st) {
+    st = document.createElement('style');
+    st.id = 'exg-word-ribbon-styles';
+    document.head.appendChild(st);
+  }
 
-  const st = document.createElement('style');
-  st.id = 'exg-word-ribbon-styles';
   st.textContent = `
+    .ese-shell {
+      position: relative;
+    }
+    .ese-sidebar-backdrop {
+      position: absolute;
+      inset: 0;
+      z-index: 22;
+      background: rgba(12, 16, 22, 0.34);
+    }
+    .ese-sidebar-backdrop.is-hidden {
+      display: none !important;
+    }
+    .ese-shell > .ese-sidebar {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: 0;
+      z-index: 25;
+      width: min(300px, 84vw);
+      max-width: 84vw;
+      box-shadow: 10px 0 32px rgba(0, 0, 0, 0.28);
+    }
+    .ese-shell > .ese-sidebar.is-hidden {
+      display: none !important;
+    }
     .ese-word-tabs-bar {
       display: flex;
       align-items: center;
@@ -88,6 +117,7 @@ function ensureWordRibbonStyles() {
       align-items: center;
       justify-content: center;
     }
+    .ese-qat-btn.is-active,
     .ese-qat-btn:active {
       background: var(--accent-soft);
       color: var(--accent);
@@ -188,7 +218,6 @@ function ensureWordRibbonStyles() {
       min-height: 760px;
     }
   `;
-  document.head.appendChild(st);
 }
 
 function genStudyId() {
@@ -259,7 +288,7 @@ export function mountExegesisStudyEditor({
   let activeStudyId = String(state.activeStudyId || '');
   let activeRibbonTab = 'home'; // 'file' | 'home' | 'insert' | 'layout' | 'review' | 'view'
   let searchQuery = '';
-  let sidebarOpen = window.innerWidth >= 820;
+  let sidebarOpen = false;
   let pageModeA4 = true;
   let orientation = 'portrait'; // 'portrait' | 'landscape'
   let marginPreset = 'normal';  // 'normal' | 'narrow' | 'wide'
@@ -354,6 +383,13 @@ export function mountExegesisStudyEditor({
       persistNow(statusEl);
       renderSidebarListOnly();
     }, 450);
+  }
+
+  function closeSidebar() {
+    if (!sidebarOpen || destroyed) return;
+    persistNow();
+    sidebarOpen = false;
+    render();
   }
 
   function captureRange(editorEl) {
@@ -596,7 +632,6 @@ export function mountExegesisStudyEditor({
       `;
     }
 
-    // Aba padrão: Página Inicial (igual ao Word)
     return `
       <div class="ese-rgroup">
         <div class="ese-rgroup-body">
@@ -656,7 +691,7 @@ export function mountExegesisStudyEditor({
     `;
   }
 
-  function render() {
+function render() {
     if (destroyed) return;
     const cur = getActiveStudy();
     if (!cur) return;
@@ -672,10 +707,13 @@ export function mountExegesisStudyEditor({
 
     containerEl.innerHTML = `
       <div class="ese-shell">
+        <div class="ese-sidebar-backdrop${sidebarOpen ? '' : ' is-hidden'}" id="ese-sidebar-backdrop" data-bref-skip="1"></div>
+
         <aside class="ese-sidebar${sidebarOpen ? '' : ' is-hidden'}" id="ese-sidebar" data-bref-skip="1">
           <div class="ese-side-head">
             <div class="ese-side-row">
               <input type="search" class="ese-input" id="ese-search" style="flex:1;min-width:0;" value="${escapeHtml(searchQuery)}" placeholder="Buscar estudos..." autocomplete="off" />
+              <button type="button" class="ese-btn" id="ese-side-close" title="Fechar lista de estudos" aria-label="Fechar lista de estudos">&times;</button>
             </div>
             <div class="ese-side-row">
               <select class="ese-select" id="ese-new-tpl" style="flex:1;min-width:0;" aria-label="Modelo para novo estudo">
@@ -688,10 +726,9 @@ export function mountExegesisStudyEditor({
         </aside>
 
         <section class="ese-main">
-          <!-- Barra de Acesso Rápido + Abas Estilo Word -->
           <div class="ese-word-tabs-bar" data-bref-skip="1" data-ai-no-translate="1">
             <div class="ese-qat">
-              <button type="button" class="ese-qat-btn" id="ese-qat-list" title="Mostrar/ocultar lista de estudos">&#9776;</button>
+              <button type="button" class="ese-qat-btn${sidebarOpen ? ' is-active' : ''}" id="ese-qat-list" title="Mostrar/ocultar lista de estudos" aria-expanded="${sidebarOpen ? 'true' : 'false'}">&#9776;</button>
               <button type="button" class="ese-qat-btn" data-ese-cmd="undo" title="Desfazer">&#8630;</button>
               <button type="button" class="ese-qat-btn" data-ese-cmd="redo" title="Refazer">&#8631;</button>
               <button type="button" class="ese-qat-btn" id="ese-qat-pdf" title="Salvar em PDF / Imprimir">PDF</button>
@@ -705,7 +742,6 @@ export function mountExegesisStudyEditor({
             `).join('')}
           </div>
 
-          <!-- Faixa de Opções (Ribbon) da Aba Selecionada -->
           <div class="ese-ribbon-panel" id="ese-ribbon-panel" data-bref-skip="1" data-ai-no-translate="1">
             ${buildRibbonPanelHtml(cur)}
           </div>
@@ -778,6 +814,16 @@ export function mountExegesisStudyEditor({
     editorEl?.addEventListener('mouseup', () => captureRange(editorEl));
     editorEl?.addEventListener('touchend', () => captureRange(editorEl));
 
+    // Fechar painel lateral ao clicar no fundo ou no botão ×
+    containerEl.querySelector('#ese-sidebar-backdrop')?.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      closeSidebar();
+    });
+    containerEl.querySelector('#ese-side-close')?.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      closeSidebar();
+    });
+
     // Abas da Faixa de Opções estilo Word
     containerEl.querySelectorAll('[data-ese-rtab]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -790,7 +836,12 @@ export function mountExegesisStudyEditor({
     });
 
     // Barra de Acesso Rápido
-    containerEl.querySelector('#ese-qat-list')?.addEventListener('click', () => { sidebarOpen = !sidebarOpen; render(); });
+    containerEl.querySelector('#ese-qat-list')?.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      persistNow();
+      sidebarOpen = !sidebarOpen;
+      render();
+    });
     containerEl.querySelector('#ese-qat-pdf')?.addEventListener('click', () => {
       persistNow();
       const active = getActiveStudy();
@@ -809,7 +860,7 @@ export function mountExegesisStudyEditor({
       studies.unshift(fresh);
       activeStudyId = fresh.id;
       saveRichStudies(studies);
-      if (window.innerWidth < 820) sidebarOpen = false;
+      sidebarOpen = false;
       activeRibbonTab = 'home';
       render();
       containerEl.querySelector('#ese-doc-title')?.focus();
@@ -822,7 +873,7 @@ export function mountExegesisStudyEditor({
       if (!btn) return;
       persistNow();
       activeStudyId = btn.getAttribute('data-ese-pick') || activeStudyId;
-      if (window.innerWidth < 820) sidebarOpen = false;
+      sidebarOpen = false;
       render();
     });
 
@@ -1045,7 +1096,12 @@ export function mountExegesisStudyEditor({
     });
 
     // Aba Exibir
-    containerEl.querySelector('#ese-toggle-side')?.addEventListener('click', () => { sidebarOpen = !sidebarOpen; render(); });
+    containerEl.querySelector('#ese-toggle-side')?.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      persistNow();
+      sidebarOpen = !sidebarOpen;
+      render();
+    });
     containerEl.querySelector('#ese-toggle-ruler')?.addEventListener('click', () => { showRuler = !showRuler; render(); });
     containerEl.querySelector('#ese-zoom-out')?.addEventListener('click', () => { zoomIdx = Math.max(0, zoomIdx - 1); render(); });
     containerEl.querySelector('#ese-zoom-in')?.addEventListener('click', () => { zoomIdx = Math.min(ZOOM_LEVELS.length - 1, zoomIdx + 1); render(); });
@@ -1090,6 +1146,27 @@ export function mountExegesisStudyEditor({
     });
   }
 
+  const onDocumentClick = (ev) => {
+    if (!sidebarOpen || destroyed) return;
+    const target = ev.target;
+    if (!target || typeof target.closest !== 'function') return;
+    if (target.closest('#ese-sidebar, #ese-qat-list, #ese-toggle-side, #exg-nav-study-list, #exg-st-list')) {
+      return;
+    }
+    closeSidebar();
+  };
+
+  const onDocumentKeyDown = (ev) => {
+    if (!sidebarOpen || destroyed) return;
+    if (ev.key === 'Escape') {
+      ev.stopPropagation();
+      closeSidebar();
+    }
+  };
+
+  document.addEventListener('click', onDocumentClick);
+  window.addEventListener('keydown', onDocumentKeyDown, true);
+
   loadAndMergeStudies();
   render();
 
@@ -1101,9 +1178,14 @@ export function mountExegesisStudyEditor({
       studies.unshift(fresh);
       activeStudyId = fresh.id;
       saveRichStudies(studies);
+      sidebarOpen = false;
       render();
     },
-    toggleStudiesList() { sidebarOpen = !sidebarOpen; render(); },
+    toggleStudiesList() {
+      persistNow();
+      sidebarOpen = !sidebarOpen;
+      render();
+    },
     printOrPdf() { persistNow(); const active = getActiveStudy(); if (active) printOrSaveStudyAsPdf(active, { onToast }); },
     getTopbarInfo() {
       const cur = getActiveStudy();
@@ -1111,6 +1193,8 @@ export function mountExegesisStudyEditor({
     },
     destroy() {
       destroyed = true;
+      document.removeEventListener('click', onDocumentClick);
+      window.removeEventListener('keydown', onDocumentKeyDown, true);
       if (saveTimer) { window.clearTimeout(saveTimer); saveTimer = null; }
       persistNow();
       containerEl.innerHTML = '';
