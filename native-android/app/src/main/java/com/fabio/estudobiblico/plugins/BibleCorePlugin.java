@@ -1696,6 +1696,62 @@ public class BibleCorePlugin extends Plugin {
         });
     }
 
+    // =========================================================================
+    // CONVERSOR EPUB -> PDF LIVRO FÍSICO (FASE 17B — ToolsEpubToPdfEngine)
+    // =========================================================================
+
+    @PluginMethod
+    public void epubInspectForPdf(PluginCall call) {
+        String path = call.getString("path", "");
+        if (path == null || path.trim().isEmpty()) {
+            call.reject("Informe o caminho do arquivo EPUB.");
+            return;
+        }
+
+        executor.execute(() -> {
+            try {
+                if (!hasStorageAccess()) {
+                    call.reject("Permissão de acesso aos arquivos não concedida.");
+                    return;
+                }
+                JSObject ret = ToolsEpubToPdfEngine.inspectEpub(path.trim());
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject("Erro ao inspecionar EPUB: " + e.getMessage());
+            }
+        });
+    }
+
+    @PluginMethod
+    public void epubConvertToPdf(PluginCall call) {
+        String path = call.getString("path", "");
+        String outputPath = call.getString("outputPath", "");
+        JSObject options = call.getObject("options", new JSObject());
+
+        if (path == null || path.trim().isEmpty()) {
+            call.reject("Informe o caminho do arquivo EPUB de origem.");
+            return;
+        }
+
+        executor.execute(() -> {
+            try {
+                if (!hasStorageAccess()) {
+                    call.reject("Permissão de acesso aos arquivos não concedida.");
+                    return;
+                }
+                JSObject ret = ToolsEpubToPdfEngine.convertEpubToPdf(
+                        getContext(),
+                        path.trim(),
+                        outputPath != null ? outputPath.trim() : "",
+                        options
+                );
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject("Erro ao converter EPUB para PDF: " + e.getMessage());
+            }
+        });
+    }
+
     private List<String> extractStringList(JSArray arr) {
         List<String> list = new ArrayList<>();
         if (arr == null) return list;
