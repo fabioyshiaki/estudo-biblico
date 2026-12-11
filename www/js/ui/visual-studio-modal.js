@@ -351,7 +351,7 @@ export function openVisualStudioModal({
 
     <nav class="vs-hub-tabs${docked ? ' hidden' : ''}" id="vs-hub-tabs" aria-label="Módulos do Estúdio Visual">
       <button type="button" class="vs-hub-tab is-active" data-vs-tab="words" title="${tabHint}">Palavras &amp; Nuvem</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="macula" title="${tabHint}">MACULA (AT/NT)</button>
+      <button type="button" class="vs-hub-tab" data-vs-tab="macula" title="${tabHint}">Texto Original (AT/NT)</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="translations" title="${tabHint}">Traduções</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="atlas" title="${tabHint}">Atlas</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="arcs" title="${tabHint}">Arcos</button>
@@ -372,7 +372,6 @@ export function openVisualStudioModal({
   `;
 
   document.body.appendChild(overlay);
-
   const subtitleEl = overlay.querySelector('#vs-header-subtitle');
   const bodyEl = overlay.querySelector('#vs-body');
   const reanalyzeBtn = overlay.querySelector('#vs-btn-reanalyze');
@@ -833,7 +832,7 @@ export function openVisualStudioModal({
     }
   }
 
-  function navigateFromPlugin(pos) {
+function navigateFromPlugin(pos) {
     if (!pos || !pos.book || !pos.chapter) return;
     closeModal();
     if (typeof onNavigateVerse === 'function') {
@@ -932,7 +931,7 @@ export function openVisualStudioModal({
     syncUnifiedTopbar();
     if (!subtitleEl) return;
     const staticTitles = {
-      macula: 'Análise Linguística MACULA — Originais, Sintaxe, Falantes e Condicionais',
+      macula: 'Análise Linguística — Texto Original (Originais, Sintaxe, Falantes e Condicionais)',
       translations: 'Comparador de Traduções Versículo a Versículo',
       atlas: 'Atlas Estatístico & Calculadora de Distâncias Bíblicas',
       arcs: 'Referências Cruzadas — Escopo Bilateral & 3 Gráficos',
@@ -1285,8 +1284,7 @@ export function openVisualStudioModal({
       renderCompareResultsOnly();
     }
   }
-
-  // ==================== LITERÁRIO (RAIO-X CANÔNICO) ====================
+// ==================== LITERÁRIO (RAIO-X CANÔNICO) ====================
 
   function buildXrayControlsHtml() {
     return `
