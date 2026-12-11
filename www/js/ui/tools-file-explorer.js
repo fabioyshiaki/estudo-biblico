@@ -1,9 +1,10 @@
 /**
- * Explorador de Arquivos Dual-Pane (Fase 17A — referência MiXplorer).
- * - Duas janelas independentes lado a lado (Painel Esquerdo e Painel Direito).
- * - Transferência direta entre painéis (Copiar -> / Mover ->) e área de transferência (Copiar / Cortar / Colar).
- * - Operações completas: Nova Pasta, Renomear, Apagar (confirmação em 2 toques), Propriedades, Filtro, Ordenação e Ocultos.
- * - PDF e EPUB exibidos com capas e metadados abaixo, permitindo 2 documentos abertos lado a lado nas duas janelas.
+ * Explorador de Arquivos Dual-Pane (Fase 17A — atualizado).
+ * - Duas janelas independentes lado a lado (Tela 1 e Tela 2).
+ * - Exibição controlada pela 2ª caixa da barra superior: 2 itens lado a lado, 4 itens lado a lado ou Lista.
+ * - Acesso direto às pastas do Android (Interno, Download, Documentos, Android, EstudoBiblico, Cartão SD)
+ *   com verificação e solicitação de permissão de armazenamento quando necessário.
+ * - Transferência direta entre painéis, área de transferência, prévia de capas PDF/EPUB e envio para ferramentas.
  */
 
 import { nativeBridge } from '../bridge/native-bridge.js';
@@ -11,14 +12,17 @@ import { eventBus, EVENTS } from '../core/events.js';
 import { renderUiIcon } from './ui-icons.js';
 
 const STORAGE_STATE_KEY = 'estudo_biblico_tools_fm_v1';
-const DEFAULT_LEFT_PATH = '/storage/emulated/0/EstudoBiblico/Download';
+const DEFAULT_LEFT_PATH = '/storage/emulated/0/Download';
 const DEFAULT_RIGHT_PATH = '/storage/emulated/0/EstudoBiblico/Modulos/Biblioteca';
 const FALLBACK_ROOT_PATH = '/storage/emulated/0';
 
 const QUICK_BOOKMARKS = Object.freeze([
   { id: 'internal', label: 'Interno', path: '/storage/emulated/0' },
+  { id: 'android_download', label: 'Download', path: '/storage/emulated/0/Download' },
+  { id: 'android_documents', label: 'Documentos', path: '/storage/emulated/0/Documents' },
+  { id: 'android_dir', label: 'Android', path: '/storage/emulated/0/Android' },
   { id: 'root', label: 'EstudoBiblico', path: '/storage/emulated/0/EstudoBiblico' },
-  { id: 'download', label: 'Download', path: '/storage/emulated/0/EstudoBiblico/Download' },
+  { id: 'inbox', label: 'Inbox', path: '/storage/emulated/0/EstudoBiblico/Download' },
   { id: 'library', label: 'Biblioteca', path: '/storage/emulated/0/EstudoBiblico/Modulos/Biblioteca' },
   { id: 'modules', label: 'Módulos', path: '/storage/emulated/0/EstudoBiblico/Modulos' },
   { id: 'exports', label: 'Exportações', path: '/storage/emulated/0/EstudoBiblico/Exportacoes' }
@@ -73,6 +77,12 @@ function normalizePath(p) {
   return s.length > 1 ? s.replace(/\/+$/, '') : s;
 }
 
+function normalizeViewLayout(raw, legacyViewMode = '') {
+  if (raw === 'grid2' || raw === 'grid4' || raw === 'list') return raw;
+  if (legacyViewMode === 'list') return 'list';
+  return 'grid2';
+}
+
 function buildBreadcrumbs(fullPath) {
   const clean = normalizePath(fullPath);
   if (clean === '/storage/emulated/0') {
@@ -109,19 +119,18 @@ function loadSavedExplorerState() {
   }
 }
 
-function saveExplorerState(panes) {
+function saveExplorerState(panes, viewLayout) {
   try {
     const payload = {
+      viewLayout,
       left: {
         path: panes.left.path,
-        viewMode: panes.left.viewMode,
         sortBy: panes.left.sortBy,
         sortDir: panes.left.sortDir,
         showHidden: panes.left.showHidden
       },
       right: {
         path: panes.right.path,
-        viewMode: panes.right.viewMode,
         sortBy: panes.right.sortBy,
         sortDir: panes.right.sortDir,
         showHidden: panes.right.showHidden
@@ -135,10 +144,13 @@ function saveExplorerState(panes) {
 
 export function ensureFileExplorerStyles() {
   if (typeof document === 'undefined') return;
-  if (document.getElementById('tools-fm-styles')) return;
+  let st = document.getElementById('tools-fm-styles');
+  if (!st) {
+    st = document.createElement('style');
+    st.id = 'tools-fm-styles';
+    document.head.appendChild(st);
+  }
 
-  const st = document.createElement('style');
-  st.id = 'tools-fm-styles';
   st.textContent = `
     .tfm-root {
       position: relative;
@@ -149,6 +161,20 @@ export function ensureFileExplorerStyles() {
       background: var(--bg-app, #f5f1e8);
       color: var(--text-main, #1f2328);
       font-family: var(--font-ui, system-ui, -apple-system, sans-serif);
+    }
+    .tfm-perm-banner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      padding: 8px 12px;
+      background: rgba(217, 119, 6, 0.14);
+      border-bottom: 1px solid rgba(217, 119, 6, 0.36);
+      color: var(--text-main, #1f2328);
+      font-size: 12.2px;
+      font-weight: 600;
+      flex-shrink: 0;
     }
     .tfm-panes-grid {
       flex: 1 1 auto;
@@ -346,12 +372,32 @@ export function ensureFileExplorerStyles() {
       -webkit-overflow-scrolling: touch;
     }
     .tfm-status-msg {
-      padding: 20px 12px;
+      padding: 18px 12px;
       text-align: center;
       font-size: 12.5px;
       color: var(--text-muted, #5a616a);
+      line-height: 1.48;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
     }
-    /* MODO LISTA (MiXplorer) */
+    .tfm-warn-inline {
+      margin-bottom: 6px;
+      padding: 7px 9px;
+      border-radius: 8px;
+      border: 1px solid rgba(217, 119, 6, 0.4);
+      background: rgba(217, 119, 6, 0.1);
+      color: var(--text-main, #1f2328);
+      font-size: 11.5px;
+      line-height: 1.4;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    /* MODO LISTA */
     .tfm-list {
       display: flex;
       flex-direction: column;
@@ -442,16 +488,25 @@ export function ensureFileExplorerStyles() {
       text-overflow: ellipsis;
       white-space: nowrap;
     }
-    /* MODO GRADE (CAPAS DE PDF E EPUB + INFORMAÇÕES ABAIXO) */
+    /* MODO GRADE: 2 OU 4 ITENS LADO A LADO EM CADA PAINEL */
     .tfm-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(126px, 1fr));
+      grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 7px;
+    }
+    .tfm-grid--2 {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 7px;
+    }
+    .tfm-grid--4 {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 5px;
     }
     .tfm-card {
       position: relative;
       display: flex;
       flex-direction: column;
+      min-width: 0;
       border-radius: 9px;
       border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
       background: var(--bg-app, #f5f1e8);
@@ -529,7 +584,38 @@ export function ensureFileExplorerStyles() {
       text-overflow: ellipsis;
       white-space: nowrap;
     }
-    /* VISUALIZADOR DE DOCUMENTO ABERTO NO PAINEL (CABE 2 LADO A LADO NAS 2 JANELAS) */
+    /* Ajustes compactos para 4 itens lado a lado em cada painel */
+    .tfm-grid--4 .tfm-card {
+      border-radius: 7px;
+    }
+    .tfm-grid--4 .tfm-card-check-wrap {
+      top: 3px;
+      left: 3px;
+    }
+    .tfm-grid--4 .tfm-row-check {
+      width: 16px;
+      height: 16px;
+      font-size: 10px;
+      border-radius: 4px;
+    }
+    .tfm-grid--4 .tfm-card-ext-pill {
+      right: 3px;
+      bottom: 3px;
+      padding: 1px 3px;
+      font-size: 8.5px;
+    }
+    .tfm-grid--4 .tfm-card-body {
+      padding: 4px 4px 5px;
+      gap: 1px;
+    }
+    .tfm-grid--4 .tfm-card-title {
+      font-size: 10.2px;
+      line-height: 1.2;
+    }
+    .tfm-grid--4 .tfm-card-sub {
+      font-size: 9.2px;
+    }
+    /* VISUALIZADOR DE DOCUMENTO ABERTO NO PAINEL */
     .tfm-doc-viewer {
       display: flex;
       flex-direction: column;
@@ -592,7 +678,7 @@ export function ensureFileExplorerStyles() {
       gap: 6px;
       justify-content: center;
     }
-    /* BARRA INFERIOR DE OPERAÇÕES (MiXplorer) */
+    /* BARRA INFERIOR DE OPERAÇÕES */
     .tfm-action-bar {
       display: flex;
       align-items: center;
@@ -644,7 +730,7 @@ export function ensureFileExplorerStyles() {
       border-color: #c62828;
       color: #ffffff;
     }
-    /* DIALOGO INLINE (CRIAR PASTA / RENOMEAR / PROPRIEDADES) */
+    /* DIÁLOGO INLINE */
     .tfm-dialog-backdrop {
       position: absolute;
       inset: 0;
@@ -711,7 +797,6 @@ export function ensureFileExplorerStyles() {
       margin-top: 4px;
     }
   `;
-  document.head.appendChild(st);
 }
 
 function requestDocumentPreview(path, maxWidth = 260) {
@@ -740,6 +825,7 @@ function requestDocumentPreview(path, maxWidth = 260) {
 export function createToolsFileExplorer({
   hostEl,
   onToast = null,
+  onTopbarStateChange = null,
   onOpenToolWithFile = null
 } = {}) {
   ensureFileExplorerStyles();
@@ -750,7 +836,17 @@ export function createToolsFileExplorer({
     else eventBus.emit(EVENTS.TOAST, msg);
   };
 
+  const emitTopbarChange = () => {
+    if (typeof onTopbarStateChange === 'function') {
+      onTopbarStateChange();
+    }
+  };
+
   const saved = loadSavedExplorerState();
+  let viewLayout = normalizeViewLayout(
+    saved && saved.viewLayout,
+    saved && saved.left && saved.left.viewMode
+  );
 
   function makePaneState(id, defaultPath) {
     const s = saved && saved[id] ? saved[id] : {};
@@ -761,13 +857,15 @@ export function createToolsFileExplorer({
       entries: [],
       loading: false,
       error: '',
+      warning: '',
+      permissionMissing: false,
+      restrictedByAndroid: false,
       filter: '',
-      viewMode: s.viewMode === 'list' ? 'list' : 'grid',
       sortBy: s.sortBy || 'name',
       sortDir: s.sortDir === 'desc' ? 'desc' : 'asc',
       showHidden: Boolean(s.showHidden),
       selected: new Set(),
-      openedDoc: null, // { entry, preview, loading }
+      openedDoc: null,
       loadSeq: 0
     };
   }
@@ -778,9 +876,10 @@ export function createToolsFileExplorer({
   };
 
   let activePaneId = 'left';
-  let clipboard = null; // { mode: 'copy' | 'cut', paths: string[], fromPane: string }
+  let clipboard = null;
   let storageRoots = [];
-  let inlineDialog = null; // { kind: 'mkdir'|'rename'|'props', ... }
+  let hasStoragePermission = true;
+  let inlineDialog = null;
   let busyMessage = '';
   let deleteArmed = false;
   let deleteArmTimer = null;
@@ -796,6 +895,37 @@ export function createToolsFileExplorer({
       window.clearTimeout(deleteArmTimer);
       deleteArmTimer = null;
     }
+  }
+
+  async function requestAndroidAccess() {
+    try {
+      await nativeBridge.requestStoragePermission();
+      notify('Conceda o acesso a todos os arquivos nas configurações do Android e retorne ao app.');
+    } catch (err) {
+      notify((err && err.message) || 'Não foi possível abrir as permissões do Android.');
+    }
+  }
+
+  async function ensurePermissionAndBoot() {
+    if (nativeBridge.isNative()) {
+      try {
+        const perm = await nativeBridge.checkStoragePermission();
+        if (destroyed) return;
+        hasStoragePermission = Boolean(perm && perm.granted);
+        if (!hasStoragePermission) {
+          render();
+          // Solicita automaticamente a permissão ao Android caso ainda não esteja concedida
+          await nativeBridge.requestStoragePermission().catch(() => {});
+          return;
+        }
+      } catch (err) {
+        hasStoragePermission = true;
+      }
+    }
+
+    loadStorageRoots();
+    loadPane('left', panes.left.path, { fallbackToRoot: true });
+    loadPane('right', panes.right.path, { fallbackToRoot: true });
   }
 
   async function loadStorageRoots() {
@@ -818,6 +948,9 @@ export function createToolsFileExplorer({
     const reqPath = normalizePath(targetPath !== null ? targetPath : pane.path);
     pane.loading = true;
     pane.error = '';
+    pane.warning = '';
+    pane.permissionMissing = false;
+    pane.restrictedByAndroid = false;
     pane.selected.clear();
     pane.openedDoc = null;
     clearDeleteArm();
@@ -835,19 +968,35 @@ export function createToolsFileExplorer({
       pane.path = normalizePath((res && res.currentPath) || reqPath);
       pane.parentPath = String((res && res.parentPath) || '');
       pane.entries = Array.isArray(res && res.entries) ? res.entries : [];
+      pane.permissionMissing = Boolean(res && res.permissionMissing);
+      pane.restrictedByAndroid = Boolean(res && res.restrictedByAndroid);
+      pane.warning = String((res && res.warning) || '');
       pane.loading = false;
-      saveExplorerState(panes);
+      saveExplorerState(panes, viewLayout);
       render();
       scheduleVisiblePreviews(paneId);
     } catch (err) {
       if (destroyed || seq !== pane.loadSeq) return;
+      const msg = String((err && err.message) || 'Não foi possível abrir esta pasta.');
+      const isPermErr = /permiss/i.test(msg);
+
+      if (isPermErr) {
+        hasStoragePermission = false;
+        pane.permissionMissing = true;
+        pane.loading = false;
+        pane.entries = [];
+        pane.error = msg;
+        render();
+        return;
+      }
+
       if (fallbackToRoot && reqPath !== FALLBACK_ROOT_PATH) {
         await loadPane(paneId, FALLBACK_ROOT_PATH, { fallbackToRoot: false });
         return;
       }
       pane.loading = false;
       pane.entries = [];
-      pane.error = (err && err.message) || 'Não foi possível abrir esta pasta.';
+      pane.error = msg;
       render();
     }
   }
@@ -868,7 +1017,7 @@ export function createToolsFileExplorer({
     if (!pane || destroyed || !nativeBridge.isFileManagerSupported()) return;
     const docEntries = getFilteredEntries(pane)
       .filter((e) => !e.isDirectory && (e.isPdf || e.isEpub))
-      .slice(0, 40);
+      .slice(0, 48);
 
     let idx = 0;
     const runNext = () => {
@@ -929,7 +1078,7 @@ export function createToolsFileExplorer({
     const coverHtml = prev && prev.coverDataUrl
       ? `<img src="${prev.coverDataUrl}" alt="${escapeHtml(title)}" />`
       : `<div style="font-size:18px;font-weight:800;color:var(--accent);">${doc.loading ? 'Carregando capa...' : fmt}</div>`;
-    const otherLabel = paneId === 'left' ? 'Dir.' : 'Esq.';
+    const otherLabel = paneId === 'left' ? 'Tela 2' : 'Tela 1';
 
     return `
       <div class="tfm-doc-viewer">
@@ -972,16 +1121,36 @@ export function createToolsFileExplorer({
       return '<div class="tfm-status-msg">Carregando pasta...</div>';
     }
     if (pane.error) {
-      return `<div class="tfm-status-msg" style="color:#c62828;">${escapeHtml(pane.error)}</div>`;
-    }
-    const items = getFilteredEntries(pane);
-    if (!items.length) {
-      return `<div class="tfm-status-msg">${pane.filter ? 'Nenhum item corresponde ao filtro.' : 'Pasta vazia.'}</div>`;
+      return `
+        <div class="tfm-status-msg" style="color:#c62828;">
+          <span>${escapeHtml(pane.error)}</span>
+          ${pane.permissionMissing ? '<button type="button" class="tfm-act-btn tfm-act-btn--primary" data-tfm-req-perm="1">Conceder acesso aos arquivos</button>' : ''}
+        </div>
+      `;
     }
 
-    if (pane.viewMode === 'grid') {
+    const warningHtml = pane.warning
+      ? `
+        <div class="tfm-warn-inline">
+          <span>${escapeHtml(pane.warning)}</span>
+          ${pane.permissionMissing ? '<button type="button" class="tfm-act-btn tfm-act-btn--primary" data-tfm-req-perm="1">Conceder acesso</button>' : ''}
+        </div>
+      `
+      : '';
+
+    const items = getFilteredEntries(pane);
+    if (!items.length) {
+      return `${warningHtml}<div class="tfm-status-msg">${pane.filter ? 'Nenhum item corresponde ao filtro.' : 'Pasta vazia.'}</div>`;
+    }
+
+    if (viewLayout === 'grid2' || viewLayout === 'grid4') {
+      const gridClass = viewLayout === 'grid4' ? 'tfm-grid tfm-grid--4' : 'tfm-grid tfm-grid--2';
+      const iconSize = viewLayout === 'grid4' ? 22 : 30;
+      const extFontSize = viewLayout === 'grid4' ? '12px' : '15px';
+
       return `
-        <div class="tfm-grid">
+        ${warningHtml}
+        <div class="${gridClass}">
           ${items.map((e) => {
             const isSel = pane.selected.has(e.path);
             const isDoc = !e.isDirectory && (e.isPdf || e.isEpub);
@@ -991,15 +1160,15 @@ export function createToolsFileExplorer({
             if (e.isDirectory) {
               subParts.push(`${e.itemCount || 0} item(ns)`);
             } else {
-              if (prev && prev.author) subParts.push(prev.author);
+              if (viewLayout === 'grid2' && prev && prev.author) subParts.push(prev.author);
               if (prev && prev.pageCount > 0) subParts.push(`${prev.pageCount} pág.`);
               subParts.push(formatBytes(e.sizeBytes));
             }
             const coverBody = e.isDirectory
-              ? renderUiIcon('folder', { size: 30 })
+              ? renderUiIcon('folder', { size: iconSize })
               : (prev && prev.coverDataUrl
                   ? `<img src="${prev.coverDataUrl}" alt="" loading="lazy" /><span class="tfm-card-ext-pill">${getExtBadgeLabel(e)}</span>`
-                  : `<span style="font-size:15px;font-weight:800;color:var(--accent);">${getExtBadgeLabel(e)}</span><span class="tfm-card-ext-pill">${getExtBadgeLabel(e)}</span>`);
+                  : `<span style="font-size:${extFontSize};font-weight:800;color:var(--accent);">${getExtBadgeLabel(e)}</span><span class="tfm-card-ext-pill">${getExtBadgeLabel(e)}</span>`);
 
             return `
               <div class="tfm-card${isSel ? ' is-selected' : ''}" data-tfm-item-pane="${paneId}" data-tfm-item-path="${escapeHtml(e.path)}">
@@ -1021,6 +1190,7 @@ export function createToolsFileExplorer({
     }
 
     return `
+      ${warningHtml}
       <div class="tfm-list">
         ${items.map((e) => {
           const isSel = pane.selected.has(e.path);
@@ -1101,9 +1271,6 @@ export function createToolsFileExplorer({
               <option value="type" ${pane.sortBy === 'type' ? 'selected' : ''}>Tipo</option>
             </select>
             <button type="button" class="tfm-icon-btn" data-tfm-sortdir="${paneId}" title="Inverter ordem">${pane.sortDir === 'asc' ? 'A-Z' : 'Z-A'}</button>
-            <button type="button" class="tfm-icon-btn${pane.viewMode === 'grid' ? ' is-on' : ''}" data-tfm-viewmode="${paneId}" title="Alternar Grade de Capas / Lista">
-              ${pane.viewMode === 'grid' ? 'Capas' : 'Lista'}
-            </button>
             <button type="button" class="tfm-icon-btn${pane.showHidden ? ' is-on' : ''}" data-tfm-hidden="${paneId}" title="Mostrar arquivos ocultos">.*</button>
           </div>
 
@@ -1229,7 +1396,7 @@ export function createToolsFileExplorer({
     return '';
   }
 
-async function openDocInPane(paneId, entry) {
+  async function openDocInPane(paneId, entry) {
     const pane = panes[paneId];
     if (!pane || !entry) return;
 
@@ -1520,8 +1687,18 @@ async function openDocInPane(paneId, entry) {
     const savedLeftScroll = leftBody ? leftBody.scrollTop : 0;
     const savedRightScroll = rightBody ? rightBody.scrollTop : 0;
 
+    const permBannerHtml = !hasStoragePermission
+      ? `
+        <div class="tfm-perm-banner">
+          <span>Permissão de acesso a todos os arquivos necessária para abrir Download, Documentos e pastas do Android.</span>
+          <button type="button" class="tfm-act-btn tfm-act-btn--primary" data-tfm-req-perm="1">Conceder acesso</button>
+        </div>
+      `
+      : '';
+
     hostEl.innerHTML = `
       <div class="tfm-root">
+        ${permBannerHtml}
         ${busyMessage ? `<div style="padding:5px 10px;background:var(--accent);color:#fff;font-size:12px;font-weight:700;text-align:center;">${escapeHtml(busyMessage)}</div>` : ''}
         <div class="tfm-panes-grid">
           ${renderPaneHtml('left')}
@@ -1541,7 +1718,12 @@ async function openDocInPane(paneId, entry) {
   function onHostClick(ev) {
     if (destroyed) return;
 
-    // 1. Diálogo inline (Criar pasta / Renomear / Propriedades)
+    if (ev.target.closest('[data-tfm-req-perm]')) {
+      ev.stopPropagation();
+      requestAndroidAccess();
+      return;
+    }
+
     const confirmBtn = ev.target.closest('#tfm-dlg-confirm');
     if (confirmBtn) {
       ev.stopPropagation();
@@ -1559,7 +1741,6 @@ async function openDocInPane(paneId, entry) {
       return;
     }
 
-    // 2. Barra inferior de ações
     const actBtn = ev.target.closest('[data-tfm-act]');
     if (actBtn) {
       ev.stopPropagation();
@@ -1567,7 +1748,6 @@ async function openDocInPane(paneId, entry) {
       return;
     }
 
-    // 3. Ações dentro do visualizador de documento aberto
     const closeDocBtn = ev.target.closest('[data-tfm-close-doc]');
     if (closeDocBtn) {
       ev.stopPropagation();
@@ -1608,13 +1788,10 @@ async function openDocInPane(paneId, entry) {
       const filePath = sendToolBtn.getAttribute('data-tfm-send-path') || '';
       if (typeof onOpenToolWithFile === 'function') {
         onOpenToolWithFile({ toolId, path: filePath });
-      } else {
-        notify('Ferramenta selecionada: ' + toolId);
       }
       return;
     }
 
-    // 4. Botões do cabeçalho do painel
     const upBtn = ev.target.closest('[data-tfm-up]');
     if (upBtn) {
       ev.stopPropagation();
@@ -1661,20 +1838,6 @@ async function openDocInPane(paneId, entry) {
       return;
     }
 
-    const viewBtn = ev.target.closest('[data-tfm-viewmode]');
-    if (viewBtn) {
-      ev.stopPropagation();
-      const pid = viewBtn.getAttribute('data-tfm-viewmode');
-      if (panes[pid]) {
-        activePaneId = pid;
-        panes[pid].viewMode = panes[pid].viewMode === 'grid' ? 'list' : 'grid';
-        saveExplorerState(panes);
-        render();
-        scheduleVisiblePreviews(pid);
-      }
-      return;
-    }
-
     const hiddenBtn = ev.target.closest('[data-tfm-hidden]');
     if (hiddenBtn) {
       ev.stopPropagation();
@@ -1687,7 +1850,6 @@ async function openDocInPane(paneId, entry) {
       return;
     }
 
-    // 5. Checkbox de seleção múltipla
     const checkBtn = ev.target.closest('[data-tfm-check-pane]');
     if (checkBtn) {
       ev.stopPropagation();
@@ -1704,7 +1866,6 @@ async function openDocInPane(paneId, entry) {
       return;
     }
 
-    // 6. Toque em item (pasta, PDF/EPUB ou arquivo genérico)
     const itemEl = ev.target.closest('[data-tfm-item-pane]');
     if (itemEl) {
       ev.stopPropagation();
@@ -1734,7 +1895,6 @@ async function openDocInPane(paneId, entry) {
       return;
     }
 
-    // 7. Ativação do painel ao tocar em área livre dele
     const paneSec = ev.target.closest('[data-tfm-pane]');
     if (paneSec) {
       const pid = paneSec.getAttribute('data-tfm-pane');
@@ -1783,19 +1943,48 @@ async function openDocInPane(paneId, entry) {
     }
   }
 
+  const onVisibilityChange = async () => {
+    if (destroyed || document.visibilityState !== 'visible') return;
+    if (!hasStoragePermission && nativeBridge.isNative()) {
+      try {
+        const perm = await nativeBridge.checkStoragePermission();
+        if (destroyed) return;
+        if (perm && perm.granted) {
+          hasStoragePermission = true;
+          loadStorageRoots();
+          reloadBothPanes();
+        }
+      } catch (err) {
+        // ignora
+      }
+    }
+  };
+
   if (hostEl) {
     hostEl.addEventListener('click', onHostClick);
     hostEl.addEventListener('input', onHostInput);
     hostEl.addEventListener('change', onHostChange);
     hostEl.addEventListener('keydown', onHostKeyDown);
   }
+  document.addEventListener('visibilitychange', onVisibilityChange);
 
   render();
-  loadStorageRoots();
-  loadPane('left', panes.left.path, { fallbackToRoot: true });
-  loadPane('right', panes.right.path, { fallbackToRoot: true });
+  ensurePermissionAndBoot();
 
   return {
+    getTopbarState() {
+      return { viewLayout };
+    },
+    setViewLayout(nextLayout) {
+      const normalized = normalizeViewLayout(nextLayout);
+      if (normalized === viewLayout) return;
+      viewLayout = normalized;
+      saveExplorerState(panes, viewLayout);
+      render();
+      scheduleVisiblePreviews('left');
+      scheduleVisiblePreviews('right');
+      emitTopbarChange();
+    },
     reload: reloadBothPanes,
     navigatePane(paneId, path) {
       if (panes[paneId]) {
@@ -1808,6 +1997,7 @@ async function openDocInPane(paneId, entry) {
     destroy() {
       destroyed = true;
       clearDeleteArm();
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       if (hostEl) {
         hostEl.removeEventListener('click', onHostClick);
         hostEl.removeEventListener('input', onHostInput);
