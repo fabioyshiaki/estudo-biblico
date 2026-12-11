@@ -1,5 +1,5 @@
 /**
- * Aba Analítica MACULA (66 livros off-line) para o Estúdio Visual.
+ * Aba Analítica Texto Original (66 livros off-line) para o Estúdio Visual.
  * Compatível com a arquitetura de 2 caixas (`docked: true`) de `visual-studio-modal.js`:
  * - DNA Semântico (SDBH no AT / Louw-Nida no NT)
  * - Perfil Gramatical (Binyanim no AT / Indicativo × Imperativo, Modos, Tempos e Vozes no NT)
@@ -205,7 +205,7 @@ export function renderMaculaTab(containerEl, {
 
     return `
       <section class="vs-card">
-        <div class="vs-card-title">Análise Linguística MACULA (66 Livros Off-line)</div>
+        <div class="vs-card-title">Análise Linguística — Texto Original (66 Livros Off-line)</div>
         <div class="vs-seg-row">
           ${SUBMODES.map((m) => `
             <button type="button" class="vs-chip-btn${subMode === m.id ? ' is-active' : ''}" data-mac-sub="${m.id}">
@@ -297,7 +297,7 @@ export function renderMaculaTab(containerEl, {
     registerTopControls({
       getLabel: () => {
         const meta = SUBMODES.find((m) => m.id === subMode) || SUBMODES[0];
-        if (dbStatus && !dbStatus.available) return 'Banco MACULA ausente';
+        if (dbStatus && !dbStatus.available) return 'Banco Texto Original ausente';
         const sc = getScopeSummaryLabel({ ntOnly: subMode === 'conditionals' });
         const shortSc = sc.length > 16 ? `${sc.slice(0, 14)}…` : sc;
         return `${meta.shortLabel} • ${shortSc}`;
@@ -309,7 +309,7 @@ export function renderMaculaTab(containerEl, {
     });
   }
 
-  function openInlineRef({ key, title, subtitle, refText, fallbackObj }) {
+function openInlineRef({ key, title, subtitle, refText, fallbackObj }) {
     const host = containerEl.querySelector('#vs-mac-inline-host');
     if (!host) return;
     if (!key || activePreviewKey === key) {
@@ -392,7 +392,7 @@ export function renderMaculaTab(containerEl, {
     } catch (err) {
       if (destroyed || seq !== runSeq) return;
       loading = false;
-      errorMsg = (err && err.message) || 'Erro ao consultar banco MACULA.';
+      errorMsg = (err && err.message) || 'Erro ao consultar banco de Texto Original.';
       render();
     }
   }
@@ -541,7 +541,7 @@ export function renderMaculaTab(containerEl, {
                       data-mac-title="${escapeHtml(`Condicional (${cd.classShortPt}) — ${cd.refPt}`)}"
                       data-mac-sub="${escapeHtml(cd.translationHintPt)}"
                     >${escapeHtml(cd.refPt)}</button>
-                    <button type="button" class="vs-chip-btn" data-mac-open-panel="${cd.book}:${cd.chapter}:${cd.verseStart}:discourse" style="padding:2px 7px;font-size:11px;">MACULA</button>
+                    <button type="button" class="vs-chip-btn" data-mac-open-panel="${cd.book}:${cd.chapter}:${cd.verseStart}:discourse" style="padding:2px 7px;font-size:11px;">Texto Original</button>
                   </span>
                 </div>
                 <div style="font-weight:600;">${escapeHtml(cd.translationHintPt)}</div>
@@ -571,7 +571,7 @@ export function renderMaculaTab(containerEl, {
       </div>
 
       <section class="vs-card">
-        <div class="vs-card-title">Quem Mais Fala no Recorte (Speaker-Quotations)</div>
+        <div class="vs-card-title">Quem Mais Fala no Recorte (Citações Diretas)</div>
         ${renderHorizontalBarsHtml(
           items.map((s) => ({
             labelPt: `${s.speakerLabelPt} (${s.speakerKindLabelPt})`,
@@ -615,7 +615,7 @@ export function renderMaculaTab(containerEl, {
                       data-mac-title="${escapeHtml(`Variante SBLGNT × N1904 — ${d.refPt}`)}"
                       data-mac-sub="${escapeHtml(`Tipo: ${d.diffKind}`)}"
                     >${escapeHtml(d.refPt)}</button>
-                    <button type="button" class="vs-chip-btn" data-mac-open-panel="${d.book}:${d.chapter}:${d.verse}:discourse" style="padding:2px 7px;font-size:11px;">MACULA</button>
+                    <button type="button" class="vs-chip-btn" data-mac-open-panel="${d.book}:${d.chapter}:${d.verse}:discourse" style="padding:2px 7px;font-size:11px;">Texto Original</button>
                   </span>
                   <span class="vs-q-badge" style="background:rgba(217,119,6,0.15);color:#b45309;border:0;">${escapeHtml(d.diffKind)}</span>
                 </div>
@@ -634,7 +634,7 @@ export function renderMaculaTab(containerEl, {
     if (destroyed || !containerEl) return;
 
     if (loading) {
-      containerEl.innerHTML = `${docked ? '' : buildControlsHtml()}<section class="vs-progress-box"><div style="font-weight:700;">Consultando banco MACULA off-line...</div></section>`;
+      containerEl.innerHTML = `${docked ? '' : buildControlsHtml()}<section class="vs-progress-box"><div style="font-weight:700;">Consultando banco de Texto Original off-line...</div></section>`;
       if (!docked) bindControls(containerEl, { isDropdown: false });
       return;
     }
@@ -642,13 +642,13 @@ export function renderMaculaTab(containerEl, {
     if (!dbStatus || !dbStatus.available) {
       containerEl.innerHTML = `
         <section class="vs-card">
-          <div class="vs-card-title">Banco <code>macula_bible.db</code> ainda não instalado</div>
+          <div class="vs-card-title">Banco de Texto Original ainda não instalado</div>
           <p style="margin:0;color:var(--text-muted);line-height:1.55;">
             Para ativar DNA Semântico (SDBH / Louw-Nida), Perfil Gramatical (Binyanim e Indicativo × Imperativo), Condicionais do NT, Ranking de Falantes e Crítica Textual SBLGNT × Nestle 1904:
           </p>
           <ol style="margin:0;padding-left:18px;color:var(--text-muted);line-height:1.6;font-size:13.5px;">
-            <li>Execute o workflow <strong>Compilar Banco MACULA</strong> na aba <em>Actions</em> do seu GitHub (sem precisar de PC) e baixe o artefato <code>macula-bible-db</code>.</li>
-            <li>Extraia o arquivo <strong><code>macula_bible.db</code></strong> para <code>EstudoBiblico/Download/</code> ou direto em <code>EstudoBiblico/Bancos/MACULA/</code>.</li>
+            <li>Execute o workflow de compilação do banco de <strong>Texto Original</strong> na aba <em>Actions</em> do seu GitHub (sem precisar de PC) e baixe o artefato gerado.</li>
+            <li>Extraia o arquivo do banco de Texto Original para <code>EstudoBiblico/Download/</code>.</li>
             <li>Volte ao aplicativo e toque no botão abaixo para vincular automaticamente.</li>
           </ol>
           <div class="vs-seg-row">
