@@ -1,12 +1,12 @@
 /**
- * Motor de Marcações da Exegese para Caneta de Tablet (v3.1 — Lenovo Pen).
+ * Motor de Marcações da Exegese para Caneta de Tablet (v3.2 — Lenovo Pen).
  * - Botão lateral da caneta (`ev.buttons & 2` ou `ev.buttons & 32` / `button === 2|5`)
  *   ativa automaticamente a borracha enquanto estiver pressionado.
  * - Apagamento contínuo sem tirar a caneta da tela (usa `elementsFromPoint` sob a ponta
- *   da caneta em cada `pointermove`, evitando o bloqueio de `setPointerCapture`).
- * - Pílula flutuante aprimorada: permite trocar o tipo de marcação (Realce, Sublinhado,
- *   Cor, Caixa), alternar Texto / Linha reta, trocar o tipo de borracha (Traço inteiro /
- *   Onde tocar) e botão Voltar (Desfazer) para restaurar marcações ou apagamentos.
+ *   da caneta em cada `pointermove`).
+ * - Pílula flutuante compacta: exibe a letra "A" com a formatação ativa quando recolhida,
+ *   abre a lista com as 4 letras "A" formatadas + paleta ao tocar, e usa somente o ícone
+ *   de borracha no lugar do nome.
  */
 
 import {
@@ -19,6 +19,13 @@ const PEN_TEXT_MARKS_KEY = 'estudo_biblico_exegesis_pen_text_marks_v1';
 const PEN_FREE_STROKES_KEY = 'estudo_biblico_exegesis_pen_strokes_v1';
 const PEN_PREFS_KEY = 'estudo_biblico_exegesis_pen_prefs_v1';
 const MAX_UNDO_STEPS = 30;
+
+const ERASER_ICON_SVG =
+  '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
+  'stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"></path>' +
+  '<path d="M22 21H7"></path>' +
+  '<path d="m5 11 9 9"></path></svg>';
 
 const SKIP_SELECTOR = [
   '[data-exg-skip-markup="1"]',
@@ -125,6 +132,13 @@ const ROW_CONFIGS = Object.freeze([
 ]);
 
 const penStateListeners = new Set();
+
+function getLetterClassForTool(toolId) {
+  if (toolId === 'underline') return 'exg-pm-a-btn--und';
+  if (toolId === 'text') return 'exg-pm-a-btn--txt';
+  if (toolId === 'box') return 'exg-pm-a-btn--box';
+  return 'exg-pm-a-btn--hl';
+}
 
 function loadPenPrefs() {
   try {
@@ -444,10 +458,13 @@ function eraseFreeStrokesAtPoint(canvasKey, px, py, hostW, hostH, mode = 'stroke
 
 export function ensureExegesisPenMarkupStyles() {
   if (typeof document === 'undefined') return;
-  if (document.getElementById('exg-pen-markup-styles')) return;
+  let st = document.getElementById('exg-pen-markup-styles');
+  if (!st) {
+    st = document.createElement('style');
+    st.id = 'exg-pen-markup-styles';
+    document.head.appendChild(st);
+  }
 
-  const st = document.createElement('style');
-  st.id = 'exg-pen-markup-styles';
   st.textContent = `
     .exg-pm-wrap {
       display: flex;
@@ -508,21 +525,21 @@ export function ensureExegesisPenMarkupStyles() {
       box-shadow: 0 0 0 2px var(--accent, #274c77);
       border-color: var(--accent, #274c77) !important;
     }
-    .exg-pm-a-btn--hl span {
+    .exg-pm-a-btn--hl > span {
       padding: 2px 6px;
       border-radius: 4px;
       color: var(--text-main, #1f2328);
       background: var(--pm-hl-bg);
     }
-    .exg-pm-a-btn--und span {
+    .exg-pm-a-btn--und > span {
       padding: 0 3px 1px;
       color: var(--text-main, #1f2328);
       border-bottom: 3px solid var(--pm-col);
     }
-    .exg-pm-a-btn--txt span {
+    .exg-pm-a-btn--txt > span {
       color: var(--pm-col);
     }
-    .exg-pm-a-btn--box span {
+    .exg-pm-a-btn--box > span {
       padding: 1px 5px;
       border-radius: 4px;
       color: var(--text-main, #1f2328);
@@ -551,7 +568,6 @@ export function ensureExegesisPenMarkupStyles() {
       border-radius: 8px;
       padding: 7px 9px;
     }
-
     .exg-pen-svg-layer {
       position: absolute;
       inset: 0;
@@ -570,7 +586,6 @@ export function ensureExegesisPenMarkupStyles() {
       z-index: 8;
       overflow: visible;
     }
-
     .exg-pen-status-pill {
       position: fixed;
       right: 10px;
@@ -581,7 +596,7 @@ export function ensureExegesisPenMarkupStyles() {
       align-items: center;
       flex-wrap: wrap;
       gap: 5px;
-      padding: 6px 8px 6px 10px;
+      padding: 5px 8px;
       border-radius: 14px;
       border: 1.5px solid var(--accent, #274c77);
       background: var(--bg-surface, #ffffff);
@@ -591,18 +606,85 @@ export function ensureExegesisPenMarkupStyles() {
       font-size: 11.8px;
       font-weight: 700;
     }
-    .exg-pen-status-pill.hidden {
+    .exg-pen-status-pill.hidden,
+    .exg-pen-picker-pop.hidden {
       display: none !important;
     }
-    .exg-pen-status-dot {
-      width: 12px;
-      height: 12px;
+    .exg-pen-a-trigger {
+      min-height: 30px;
+      padding: 2px 7px 2px 6px;
+      border-radius: 8px;
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.2));
+      background: var(--bg-app, #f5f1e8);
+      color: var(--text-main, #1f2328);
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      cursor: pointer;
+    }
+    .exg-pen-a-trigger.is-open {
+      border-color: var(--accent, #274c77);
+      box-shadow: 0 0 0 1.5px var(--accent-soft, rgba(39, 76, 119, 0.2));
+    }
+    .exg-pen-a-glyph {
+      font-family: var(--reader-font-family, Georgia, serif);
+      font-size: 15px;
+      font-weight: 800;
+      line-height: 1;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .exg-pen-a-caret {
+      font-size: 10px;
+      opacity: 0.72;
+      line-height: 1;
+    }
+    .exg-pen-picker-pop {
+      position: fixed;
+      right: 10px;
+      bottom: calc(58px + env(safe-area-inset-bottom, 0px));
+      z-index: 1495;
+      padding: 8px 10px;
+      border-radius: 12px;
+      border: 1.5px solid var(--accent, #274c77);
+      background: var(--bg-surface, #ffffff);
+      color: var(--text-main, #1f2328);
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.28);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      min-width: 196px;
+      max-width: calc(100vw - 20px);
+    }
+    .exg-pen-picker-a-row {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 6px;
+    }
+    .exg-pen-picker-colors {
+      display: grid;
+      grid-template-columns: repeat(7, minmax(0, 1fr));
+      gap: 6px;
+      padding-top: 6px;
+      border-top: 1px solid var(--border, rgba(31, 35, 40, 0.12));
+    }
+    .exg-pen-swatch-btn {
+      width: 22px;
+      height: 22px;
+      margin: 0 auto;
       border-radius: 999px;
-      border: 1px solid rgba(0, 0, 0, 0.22);
-      flex-shrink: 0;
+      border: 2px solid transparent;
+      cursor: pointer;
+      padding: 0;
+      box-sizing: border-box;
+    }
+    .exg-pen-swatch-btn.is-active {
+      border-color: var(--text-main, #1f2328);
+      box-shadow: 0 0 0 2px var(--accent, #274c77);
     }
     .exg-pen-pill-select {
-      min-height: 27px;
+      min-height: 30px;
       padding: 0 6px;
       border-radius: 8px;
       border: 1px solid var(--border, rgba(31, 35, 40, 0.2));
@@ -613,7 +695,7 @@ export function ensureExegesisPenMarkupStyles() {
       font-weight: 700;
     }
     .exg-pen-pill-btn {
-      min-height: 27px;
+      min-height: 30px;
       padding: 0 8px;
       border-radius: 8px;
       border: 1px solid var(--border, rgba(31, 35, 40, 0.2));
@@ -623,6 +705,13 @@ export function ensureExegesisPenMarkupStyles() {
       font-size: 11.4px;
       font-weight: 700;
       cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .exg-pen-pill-btn--icon {
+      min-width: 32px;
+      padding: 0 6px;
     }
     .exg-pen-pill-btn:disabled {
       opacity: 0.45;
@@ -634,7 +723,6 @@ export function ensureExegesisPenMarkupStyles() {
       color: var(--accent-text, #ffffff);
     }
   `;
-  document.head.appendChild(st);
 }
 
 export function renderExegesisMarkupMenuSection(hostEl, { onChanged = () => {} } = {}) {
@@ -646,12 +734,7 @@ export function renderExegesisMarkupMenuSection(hostEl, { onChanged = () => {} }
   const buildRowHtml = (row) => {
     const palId = st.palettesByRow[row.id] || 'standard';
     const pal = EXEGESIS_COLOR_PALETTES.find((p) => p.id === palId) || EXEGESIS_COLOR_PALETTES[0];
-
-    const letterCls = row.id === 'highlight'
-      ? 'exg-pm-a-btn--hl'
-      : (row.id === 'underline'
-          ? 'exg-pm-a-btn--und'
-          : (row.id === 'text' ? 'exg-pm-a-btn--txt' : 'exg-pm-a-btn--box'));
+    const letterCls = getLetterClassForTool(row.id);
 
     return `
       <div class="exg-pm-row">
@@ -1231,7 +1314,6 @@ function isStylusBarrelOrEraserPressed(ev) {
   if (!ev || ev.pointerType !== 'pen') return false;
   const btns = Number(ev.buttons) || 0;
   const btn = Number(ev.button);
-  // Botão lateral da caneta Lenovo (secondary = 2) ou ponta borracha (32 / button 5)
   return (btns & 32) !== 0 || (btns & 2) !== 0 || btn === 5 || btn === 2;
 }
 
@@ -1250,8 +1332,8 @@ export function createExegesisMarkupController({
   let livePreviewSvg = null;
   let lockedScrollEl = null;
   let barrelEraserActive = false;
+  let toolPickerOpen = false;
 
-  // Pilha de Desfazer (Voltar) para marcações e apagamentos
   const undoStack = [];
 
   function pushUndoSnapshot() {
@@ -1293,39 +1375,128 @@ export function createExegesisMarkupController({
   statusPill.setAttribute('data-ai-no-translate', '1');
   document.body.appendChild(statusPill);
 
+  const toolPickerPop = document.createElement('div');
+  toolPickerPop.className = 'exg-pen-picker-pop hidden';
+  toolPickerPop.setAttribute('data-bref-skip', '1');
+  toolPickerPop.setAttribute('data-ai-no-translate', '1');
+  document.body.appendChild(toolPickerPop);
+
+  function renderToolPickerPopover(st, activeMarkTool) {
+    if (!toolPickerOpen || (!st.active && !barrelEraserActive)) {
+      toolPickerPop.classList.add('hidden');
+      toolPickerPop.innerHTML = '';
+      return;
+    }
+
+    const palId = (st.palettesByRow && st.palettesByRow[activeMarkTool]) || 'standard';
+    const pal = EXEGESIS_COLOR_PALETTES.find((p) => p.id === palId) || EXEGESIS_COLOR_PALETTES[0];
+    const hex = st.colorHex || '#facc15';
+    const styleVars = `--pm-col:${hex};--pm-hl-bg:${hexToRgba(hex, 0.44)};`;
+
+    toolPickerPop.innerHTML = `
+      <div class="exg-pen-picker-a-row">
+        ${ROW_CONFIGS.map((row) => {
+          const isAct = st.tool === row.id && !barrelEraserActive;
+          const cls = getLetterClassForTool(row.id);
+          return `
+            <button
+              type="button"
+              class="exg-pm-a-btn ${cls}${isAct ? ' is-active' : ''}"
+              style="${styleVars}"
+              data-pp-pick-a="${row.id}"
+              title="${escapeHtml(row.label)}"
+              aria-label="${escapeHtml(row.label)}"
+            ><span>A</span></button>
+          `;
+        }).join('')}
+      </div>
+      <div class="exg-pen-picker-colors">
+        ${pal.colors.map((c) => {
+          const isAct = hex.toLowerCase() === c.hex.toLowerCase();
+          return `
+            <button
+              type="button"
+              class="exg-pen-swatch-btn${isAct ? ' is-active' : ''}"
+              style="background:${c.hex};"
+              data-pp-pick-color="${c.hex}"
+              title="${escapeHtml(c.name)}"
+              aria-label="${escapeHtml(c.name)}"
+            ></button>
+          `;
+        }).join('')}
+      </div>
+    `;
+    toolPickerPop.classList.remove('hidden');
+
+    toolPickerPop.querySelectorAll('[data-pp-pick-a]').forEach((btn) => {
+      btn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        const nextTool = btn.getAttribute('data-pp-pick-a') || 'highlight';
+        toolPickerOpen = false;
+        barrelEraserActive = false;
+        setPenMarkupTool({ active: true, tool: nextTool });
+      });
+    });
+
+    toolPickerPop.querySelectorAll('[data-pp-pick-color]').forEach((btn) => {
+      btn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        const nextHex = btn.getAttribute('data-pp-pick-color') || '#facc15';
+        const cur = getPenMarkupState();
+        const targetTool = cur.tool === 'eraser' ? (cur.lastMarkTool || 'highlight') : cur.tool;
+        setPenMarkupTool({ active: true, tool: targetTool, colorHex: nextHex });
+      });
+    });
+  }
+
   function renderStatusPill() {
     if (destroyed) return;
     const st = getPenMarkupState();
     if (!st.active && !barrelEraserActive) {
+      toolPickerOpen = false;
       statusPill.classList.add('hidden');
+      toolPickerPop.classList.add('hidden');
+      toolPickerPop.innerHTML = '';
       return;
     }
 
     const isEraser = barrelEraserActive || st.tool === 'eraser';
     const activeMarkTool = st.tool === 'eraser' ? (st.lastMarkTool || 'highlight') : st.tool;
+    const hex = st.colorHex || '#facc15';
+    const aCls = getLetterClassForTool(activeMarkTool);
+    const aVars = `--pm-col:${hex};--pm-hl-bg:${hexToRgba(hex, 0.44)};`;
 
     statusPill.innerHTML = `
-      ${!isEraser ? `<span class="exg-pen-status-dot" style="background:${escapeHtml(st.colorHex)};"></span>` : ''}
+      <button
+        type="button"
+        class="exg-pen-a-trigger${toolPickerOpen ? ' is-open' : ''}"
+        id="exg-pp-tool-toggle"
+        title="Escolher estilo de marcação"
+        aria-label="Escolher estilo de marcação"
+      >
+        <span class="exg-pen-a-glyph ${aCls}" style="${aVars}"><span>A</span></span>
+        <span class="exg-pen-a-caret">&#9662;</span>
+      </button>
+
       ${!isEraser ? `
-        <select class="exg-pen-pill-select" id="exg-pp-tool" aria-label="Tipo de marcação" title="Trocar tipo de marcação">
-          <option value="highlight"${activeMarkTool === 'highlight' ? ' selected' : ''}>Realce</option>
-          <option value="underline"${activeMarkTool === 'underline' ? ' selected' : ''}>Sublinhado</option>
-          <option value="text"${activeMarkTool === 'text' ? ' selected' : ''}>Cor letra</option>
-          <option value="box"${activeMarkTool === 'box' ? ' selected' : ''}>Caixa</option>
-        </select>
         <button type="button" class="exg-pen-pill-btn${st.drawMode === 'line' ? ' is-active' : ''}" id="exg-pp-mode" title="Alternar entre Seguir texto e Linha reta livre">
           ${st.drawMode === 'line' ? 'Linha reta' : 'Texto'}
         </button>
       ` : `
-        <span style="color:var(--accent);">${barrelEraserActive ? 'Borracha (botão)' : 'Borracha'}</span>
         <select class="exg-pen-pill-select" id="exg-pp-eraser-mode" aria-label="Tipo de borracha" title="Trocar tipo de borracha">
           <option value="stroke"${st.eraserMode === 'stroke' ? ' selected' : ''}>Traço inteiro</option>
           <option value="spot"${st.eraserMode === 'spot' ? ' selected' : ''}>Onde tocar</option>
         </select>
       `}
-      <button type="button" class="exg-pen-pill-btn${isEraser ? ' is-active' : ''}" id="exg-pp-erase" title="Alternar borracha">
-        Borracha
-      </button>
+
+      <button
+        type="button"
+        class="exg-pen-pill-btn exg-pen-pill-btn--icon${isEraser ? ' is-active' : ''}"
+        id="exg-pp-erase"
+        title="Borracha"
+        aria-label="Borracha"
+      >${ERASER_ICON_SVG}</button>
+
       <button type="button" class="exg-pen-pill-btn" id="exg-pp-undo" title="Voltar (desfazer última marcação ou apagamento)" ${undoStack.length === 0 ? 'disabled' : ''}>
         &#8630; Voltar
       </button>
@@ -1333,8 +1504,10 @@ export function createExegesisMarkupController({
     `;
     statusPill.classList.remove('hidden');
 
-    statusPill.querySelector('#exg-pp-tool')?.addEventListener('change', (ev) => {
-      setPenMarkupTool({ active: true, tool: ev.target.value || 'highlight' });
+    statusPill.querySelector('#exg-pp-tool-toggle')?.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      toolPickerOpen = !toolPickerOpen;
+      renderStatusPill();
     });
     statusPill.querySelector('#exg-pp-mode')?.addEventListener('click', () => {
       const cur = getPenMarkupState();
@@ -1344,6 +1517,7 @@ export function createExegesisMarkupController({
       setPenMarkupTool({ active: true, tool: 'eraser', eraserMode: ev.target.value || 'stroke' });
     });
     statusPill.querySelector('#exg-pp-erase')?.addEventListener('click', () => {
+      toolPickerOpen = false;
       const cur = getPenMarkupState();
       if (cur.tool === 'eraser') {
         setPenMarkupTool({ tool: cur.lastMarkTool || 'highlight', active: true });
@@ -1353,10 +1527,21 @@ export function createExegesisMarkupController({
     });
     statusPill.querySelector('#exg-pp-undo')?.addEventListener('click', performUndo);
     statusPill.querySelector('#exg-pp-off')?.addEventListener('click', () => {
+      toolPickerOpen = false;
       barrelEraserActive = false;
       setPenMarkupTool({ active: false });
     });
+
+    renderToolPickerPopover(st, activeMarkTool);
   }
+
+  const onDocOutsideClick = (ev) => {
+    if (!toolPickerOpen || destroyed) return;
+    if (statusPill.contains(ev.target) || toolPickerPop.contains(ev.target)) return;
+    toolPickerOpen = false;
+    renderStatusPill();
+  };
+  document.addEventListener('pointerdown', onDocOutsideClick);
 
   function clearLivePreview() {
     if (livePreviewSvg) {
@@ -1437,7 +1622,6 @@ export function createExegesisMarkupController({
       }
     };
 
-    // 1. Apagar traço livre em linha reta sob a ponta da caneta
     const canvasKey = canvasHost ? canvasHost.getAttribute('data-exg-canvas-key') : '';
     if (canvasHost && canvasKey) {
       const pt = getHostPoint(canvasHost, ev.clientX, ev.clientY);
@@ -1452,7 +1636,6 @@ export function createExegesisMarkupController({
       }
     }
 
-    // 2. Apagar marcação de texto sob a ponta da caneta (funciona continuamente em múltiplos versículos)
     if (rootEl) {
       const targetKey = rootEl.getAttribute('data-exg-target-key') || '';
       const existingMarks = targetKey ? getPenTextMarksForTarget(targetKey) : [];
@@ -1505,6 +1688,7 @@ export function createExegesisMarkupController({
     }
 
     ev.preventDefault();
+    toolPickerOpen = false;
     activePenPointerId = ev.pointerId;
 
     const scrollHost = (ev.target && ev.target.closest && ev.target.closest('.exg-rep-scroll')) || scopeEl;
@@ -1594,7 +1778,6 @@ export function createExegesisMarkupController({
   const onPointerMove = (ev) => {
     if (destroyed || ev.pointerType !== 'pen') return;
 
-    // Atualiza indicador caso o usuário pressione o botão da caneta no ar (hover)
     if (activePenPointerId === null) {
       const hoverBarrel = isStylusBarrelOrEraserPressed(ev);
       if (hoverBarrel !== barrelEraserActive) {
@@ -1607,7 +1790,6 @@ export function createExegesisMarkupController({
     if (ev.pointerId !== activePenPointerId || !penSession) return;
     ev.preventDefault();
 
-    // Se pressionar o botão da caneta durante um traço, muda imediatamente para borracha contínua
     const barrelNow = isStylusBarrelOrEraserPressed(ev);
     if (barrelNow && penSession.mode !== 'eraser') {
       barrelEraserActive = true;
@@ -1737,7 +1919,11 @@ export function createExegesisMarkupController({
   renderStatusPill();
 
   return {
-    hide: () => clearLivePreview(),
+    hide: () => {
+      toolPickerOpen = false;
+      clearLivePreview();
+      renderStatusPill();
+    },
     openForSelection: () => {},
     refreshFreehand: refreshAllFreehandCanvases,
     undo: performUndo,
@@ -1757,15 +1943,18 @@ export function createExegesisMarkupController({
     },
     destroy() {
       destroyed = true;
+      toolPickerOpen = false;
       clearLivePreview();
       unlockScrollEl();
       unsubState();
+      document.removeEventListener('pointerdown', onDocOutsideClick);
       scopeEl.removeEventListener('pointerdown', onPointerDown);
       scopeEl.removeEventListener('pointermove', onPointerMove);
       scopeEl.removeEventListener('pointerup', finishPenGesture);
       scopeEl.removeEventListener('pointercancel', finishPenGesture);
       scopeEl.removeEventListener('touchmove', onTouchMoveGuard);
       statusPill.remove();
+      toolPickerPop.remove();
     }
   };
 }
