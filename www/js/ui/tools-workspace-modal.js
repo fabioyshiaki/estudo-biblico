@@ -3,7 +3,7 @@
  * Reúne em um único workspace docked abaixo da #topbar:
  *  - explorer  : Explorador de Arquivos Dual-Pane (Fase 17A — ativo)
  *  - epub_pdf  : Conversor EPUB -> PDF com diagramação de livro físico (Fase 17B — ativo)
- *  - mysword   : Criador de Módulos MySword .bbl/.cmt/.dct/.bok (Fase 17C)
+ *  - mysword   : Criador de Módulos MySword .bbl/.cmt/.dct/.bok (Fase 17C — ativo)
  *  - translate : Tradutor de PDF e EPUB por IA com contexto e remontagem (Fase 17D)
  */
 
@@ -17,6 +17,10 @@ import {
   createToolsEpubToPdf,
   ensureEpubToPdfStyles
 } from './tools-epub-to-pdf.js';
+import {
+  createToolsMySwordBuilder,
+  ensureMySwordBuilderStyles
+} from './tools-mysword-builder.js';
 
 const TOOLS_MEM_KEY = 'estudo_biblico_tools_ws_mem_v1';
 const OVERLAY_ID = 'tools-workspace-overlay';
@@ -41,7 +45,7 @@ const TOOL_TABS = Object.freeze([
     label: 'Criador MySword',
     shortLabel: 'MySword',
     icon: 'bible',
-    ready: false
+    ready: true
   },
   {
     id: 'translate',
@@ -55,6 +59,7 @@ const TOOL_TABS = Object.freeze([
 let overlayEl = null;
 let explorerInstance = null;
 let epubToPdfInstance = null;
+let myswordBuilderInstance = null;
 let resizeHandler = null;
 let activeTab = 'explorer';
 let pendingFileByTool = {
@@ -66,7 +71,7 @@ let activeCallbacks = {
   onToast: null
 };
 
-// Registro extensível para plugar os motores das Fases 17C e 17D
+// Registro extensível para plugar o motor da Fase 17D (ou ferramentas futuras)
 const externalToolMountRegistry = new Map();
 let activeExternalDestroy = null;
 
@@ -123,6 +128,7 @@ function notifyToast(msg) {
 export function ensureToolsWorkspaceStyles() {
   ensureFileExplorerStyles();
   ensureEpubToPdfStyles();
+  ensureMySwordBuilderStyles();
   if (typeof document === 'undefined') return;
   if (document.getElementById('tools-workspace-styles')) return;
 
@@ -308,6 +314,14 @@ function destroyActiveToolBody() {
     }
     epubToPdfInstance = null;
   }
+  if (myswordBuilderInstance) {
+    try {
+      myswordBuilderInstance.destroy();
+    } catch (err) {
+      // ignora
+    }
+    myswordBuilderInstance = null;
+  }
   if (typeof activeExternalDestroy === 'function') {
     try {
       activeExternalDestroy();
@@ -321,17 +335,6 @@ function destroyActiveToolBody() {
 function renderUpcomingToolCard(hostEl, tabId) {
   const filePath = pendingFileByTool[tabId] || '';
   const metaMap = {
-    mysword: {
-      phase: 'Fase 17C',
-      title: 'Criador de Módulos MySword',
-      icon: 'bible',
-      desc: 'Ambiente intuitivo para criar módulos .bbl, .cmt, .dct e .bok com salvamento contínuo e validação dupla antes da compilação SQLite.',
-      bullets: [
-        'Construção manual (copiar e colar) ou importação direta de PDF, EPUB, JSON, CSV e SQLite.',
-        'Uso opcional de IA como recurso complementar quando precisar estruturar, revisar ou gerar verbetes.',
-        'Salvamento automático passo a passo e verificação dupla da estrutura Details/chaves antes de gerar o .mybible em EstudoBiblico/Modulos/.'
-      ]
-    },
     translate: {
       phase: 'Fase 17D',
       title: 'Tradutor de PDF e EPUB por IA',
@@ -345,7 +348,7 @@ function renderUpcomingToolCard(hostEl, tabId) {
     }
   };
 
-  const info = metaMap[tabId] || metaMap.mysword;
+  const info = metaMap[tabId] || metaMap.translate;
 
   hostEl.innerHTML = `
     <div class="tws-stage-wrap">
@@ -413,6 +416,16 @@ function mountActiveToolTab() {
     epubToPdfInstance = createToolsEpubToPdf({
       hostEl,
       initialFilePath: pendingFileByTool.epub_pdf || '',
+      onToast: notifyToast,
+      onSwitchTab: (nextTab) => switchToolTab(nextTab)
+    });
+    return;
+  }
+
+  if (activeTab === 'mysword') {
+    myswordBuilderInstance = createToolsMySwordBuilder({
+      hostEl,
+      initialFilePath: pendingFileByTool.mysword || '',
       onToast: notifyToast,
       onSwitchTab: (nextTab) => switchToolTab(nextTab)
     });
