@@ -21,6 +21,7 @@ function parentFolderPath(path) {
 
 const MOCK_WORKSPACE_ROOT = '/storage/emulated/0/EstudoBiblico';
 const MOCK_MSB_STORAGE_KEY = 'estudo_biblico_mock_msb_projects_v1';
+const MOCK_DT_STORAGE_KEY = 'estudo_biblico_mock_dt_jobs_v1';
 
 const MOCK_WORKSPACE_FOLDERS = {
   root: MOCK_WORKSPACE_ROOT,
@@ -114,10 +115,10 @@ const mockVerses = [
   { Book: 1, Chapter: 1, Verse: 3, Scripture: 'Disse Deus: <FR>Haja luz<Fr>; e houve luz.<RF>Texto de demonstração fora do Android.<Rf>' }
 ];
 
-function readMockMsbMap() {
+function readMockJsonMap(storageKey) {
   try {
     if (typeof window === 'undefined' || !window.localStorage) return {};
-    const raw = window.localStorage.getItem(MOCK_MSB_STORAGE_KEY);
+    const raw = window.localStorage.getItem(storageKey);
     if (!raw) return {};
     const parsed = JSON.parse(raw);
     return parsed && typeof parsed === 'object' ? parsed : {};
@@ -126,10 +127,10 @@ function readMockMsbMap() {
   }
 }
 
-function writeMockMsbMap(map) {
+function writeMockJsonMap(storageKey, map) {
   try {
     if (typeof window === 'undefined' || !window.localStorage) return;
-    window.localStorage.setItem(MOCK_MSB_STORAGE_KEY, JSON.stringify(map || {}));
+    window.localStorage.setItem(storageKey, JSON.stringify(map || {}));
   } catch (err) {
     // Ignora caso localStorage esteja indisponível
   }
@@ -525,7 +526,7 @@ function createWebFallback() {
     },
     // Fallbacks Web para o Criador de Módulos MySword (Fase 17C)
     async msbListProjects() {
-      const map = readMockMsbMap();
+      const map = readMockJsonMap(MOCK_MSB_STORAGE_KEY);
       const list = Object.values(map)
         .filter((p) => p && typeof p === 'object')
         .map((p) => ({
@@ -550,7 +551,7 @@ function createWebFallback() {
       };
     },
     async msbLoadProject({ projectId = '' } = {}) {
-      const map = readMockMsbMap();
+      const map = readMockJsonMap(MOCK_MSB_STORAGE_KEY);
       const proj = map[String(projectId || '').trim()];
       if (!proj) {
         throw new Error(`Projeto não encontrado: ${projectId}`);
@@ -569,9 +570,9 @@ function createWebFallback() {
         createdAt: Number(project.createdAt) || now,
         updatedAt: now
       };
-      const map = readMockMsbMap();
+      const map = readMockJsonMap(MOCK_MSB_STORAGE_KEY);
       map[id] = saved;
-      writeMockMsbMap(map);
+      writeMockJsonMap(MOCK_MSB_STORAGE_KEY, map);
       return {
         ok: true,
         id,
@@ -583,9 +584,9 @@ function createWebFallback() {
     },
     async msbDeleteProject({ projectId = '' } = {}) {
       const id = String(projectId || '').trim();
-      const map = readMockMsbMap();
+      const map = readMockJsonMap(MOCK_MSB_STORAGE_KEY);
       delete map[id];
-      writeMockMsbMap(map);
+      writeMockJsonMap(MOCK_MSB_STORAGE_KEY, map);
       return { ok: true, id, deleted: true };
     },
     async msbImportFromFile({ path = '', kind = 'dictionary' } = {}) {
@@ -631,6 +632,82 @@ function createWebFallback() {
         stage: 'web_fallback',
         message: 'A compilação SQLite (.mybible) requer o aplicativo Android instalado.'
       };
+    },
+    // Fallbacks Web para o Tradutor de PDF/EPUB por IA (Fase 17D)
+    async dtListJobs() {
+      const map = readMockJsonMap(MOCK_DT_STORAGE_KEY);
+      const list = Object.values(map)
+        .filter((j) => j && typeof j === 'object')
+        .map((j) => ({
+          id: j.id || '',
+          title: j.title || '',
+          translatedTitle: j.translatedTitle || '',
+          author: j.author || '',
+          sourceFileName: j.sourceFileName || '',
+          sourceFormat: j.sourceFormat || '',
+          sourceLang: j.sourceLang || 'auto',
+          targetLang: j.targetLang || 'pt-BR',
+          chapterCount: Number(j.chapterCount) || 0,
+          totalChunks: Number(j.totalChunks) || 0,
+          completedChunks: Number(j.completedChunks) || 0,
+          lastOutputPath: j.lastOutputPath || '',
+          lastOutputFormat: j.lastOutputFormat || '',
+          updatedAt: Number(j.updatedAt) || 0,
+          createdAt: Number(j.createdAt) || 0,
+          sizeBytes: 0
+        }))
+        .sort((a, b) => b.updatedAt - a.updatedAt);
+      return {
+        ok: true,
+        jobsDir: `${MOCK_WORKSPACE_FOLDERS.backups}/DocTranslator`,
+        jobs: list
+      };
+    },
+    async dtLoadJob({ jobId = '' } = {}) {
+      const map = readMockJsonMap(MOCK_DT_STORAGE_KEY);
+      const job = map[String(jobId || '').trim()];
+      if (!job) throw new Error(`Trabalho de tradução não encontrado: ${jobId}`);
+      return { ok: true, job, filePath: '' };
+    },
+    async dtDeleteJob({ jobId = '' } = {}) {
+      const id = String(jobId || '').trim();
+      const map = readMockJsonMap(MOCK_DT_STORAGE_KEY);
+      delete map[id];
+      writeMockJsonMap(MOCK_DT_STORAGE_KEY, map);
+      return { ok: true, id, deleted: true };
+    },
+    async dtCreateJob() {
+      throw new Error('A extração nativa de PDF/EPUB para tradução requer o aplicativo Android instalado.');
+    },
+    async dtSaveChunk({ jobId = '', chunkIndex = -1, payload = {} } = {}) {
+      const id = String(jobId || '').trim();
+      const map = readMockJsonMap(MOCK_DT_STORAGE_KEY);
+      const job = map[id];
+      if (!job) throw new Error(`Trabalho não encontrado: ${id}`);
+      const chunks = Array.isArray(job.chunks) ? job.chunks : [];
+      if (chunkIndex >= 0 && chunkIndex < chunks.length && payload) {
+        chunks[chunkIndex] = { ...chunks[chunkIndex], ...payload, updatedAt: Date.now() };
+      }
+      if (payload && typeof payload === 'object') {
+        if (payload.translatedTitle !== undefined) job.translatedTitle = payload.translatedTitle;
+        if (payload.contextSummary !== undefined) job.contextSummary = payload.contextSummary;
+        if (Array.isArray(payload.glossary)) job.glossary = payload.glossary;
+      }
+      job.completedChunks = chunks.filter((c) => c && c.status === 'done').length;
+      job.updatedAt = Date.now();
+      map[id] = job;
+      writeMockJsonMap(MOCK_DT_STORAGE_KEY, map);
+      return {
+        ok: true,
+        id,
+        completedChunks: job.completedChunks,
+        totalChunks: chunks.length,
+        errorChunks: chunks.filter((c) => c && c.status === 'error').length,
+        updatedAt: job.updatedAt
+      };
+    },
+    async dtExportJob() {
+      throw new Error('A remontagem nativa em EPUB/PDF requer o aplicativo Android instalado.');
     }
   };
 }
@@ -710,6 +787,15 @@ export const nativeBridge = {
       p &&
       typeof p.msbSaveProject === 'function' &&
       typeof p.msbCompileProject === 'function'
+    );
+  },
+
+  isDocTranslatorSupported() {
+    const p = getNativePlugin();
+    return Boolean(
+      p &&
+      typeof p.dtCreateJob === 'function' &&
+      typeof p.dtExportJob === 'function'
     );
   },
 
@@ -1185,6 +1271,80 @@ export const nativeBridge = {
         project: safeProj,
         outputDir: cleanOut,
         overwrite: Boolean(overwrite)
+      })
+    );
+  },
+
+  // =========================================================================
+  // TRADUTOR DE PDF E EPUB POR IA (FASE 17D)
+  // =========================================================================
+
+  dtListJobs() {
+    return runLogged('DOC_TR', 'dtListJobs', '', () =>
+      invokeMethod('dtListJobs')
+    );
+  },
+
+  dtLoadJob(jobId) {
+    const cleanId = String(jobId || '').trim();
+    return runLogged('DOC_TR', 'dtLoadJob', { jobId: cleanId }, () =>
+      invokeMethod('dtLoadJob', { jobId: cleanId })
+    );
+  },
+
+  dtDeleteJob(jobId) {
+    const cleanId = String(jobId || '').trim();
+    return runLogged('DOC_TR', 'dtDeleteJob', { jobId: cleanId }, () =>
+      invokeMethod('dtDeleteJob', { jobId: cleanId })
+    );
+  },
+
+  dtCreateJob(path, options = {}) {
+    const cleanPath = String(path || '').trim();
+    const safeOpts = options && typeof options === 'object' ? { ...options } : {};
+    return runLogged('DOC_TR', 'dtCreateJob', {
+      file: shortFileName(cleanPath),
+      maxChunkChars: safeOpts.maxChunkChars || 3600
+    }, () =>
+      invokeMethod('dtCreateJob', {
+        path: cleanPath,
+        options: safeOpts
+      })
+    );
+  },
+
+  dtSaveChunk(jobId, chunkIndex = -1, payload = {}) {
+    const cleanId = String(jobId || '').trim();
+    const safeIdx = Number.isInteger(Number(chunkIndex)) ? Number(chunkIndex) : -1;
+    const safePayload = payload && typeof payload === 'object' ? payload : {};
+    return runLogged('DOC_TR', 'dtSaveChunk', {
+      jobId: cleanId,
+      chunkIndex: safeIdx,
+      status: safePayload.status || ''
+    }, () =>
+      invokeMethod('dtSaveChunk', {
+        jobId: cleanId,
+        chunkIndex: safeIdx,
+        payload: safePayload
+      })
+    );
+  },
+
+  dtExportJob(jobId, format = 'epub', outputDir = '', pdfOptions = {}) {
+    const cleanId = String(jobId || '').trim();
+    const cleanFmt = String(format || 'epub').trim().toLowerCase();
+    const cleanDir = String(outputDir || '').trim();
+    const safePdfOpts = pdfOptions && typeof pdfOptions === 'object' ? { ...pdfOptions } : {};
+    return runLogged('DOC_TR', 'dtExportJob', {
+      jobId: cleanId,
+      format: cleanFmt,
+      outputDir: cleanDir
+    }, () =>
+      invokeMethod('dtExportJob', {
+        jobId: cleanId,
+        format: cleanFmt,
+        outputDir: cleanDir,
+        pdfOptions: safePdfOpts
       })
     );
   }
