@@ -404,6 +404,69 @@ function createWebFallback() {
     },
     async closeAllModules() {
       return { closed: true };
+    },
+    // Fallbacks Web para o Explorador de Arquivos Dual-Pane (Fase 17A)
+    async fmListDirectory({ path = '' } = {}) {
+      const cur = String(path || MOCK_WORKSPACE_ROOT).trim() || MOCK_WORKSPACE_ROOT;
+      return {
+        ok: true,
+        currentPath: cur,
+        parentPath: parentFolderPath(cur),
+        canRead: true,
+        canWrite: false,
+        folderCount: 0,
+        fileCount: 0,
+        entries: []
+      };
+    },
+    async fmCreateFolder({ parentPath = '', folderName = '' } = {}) {
+      return {
+        ok: false,
+        path: `${parentPath}/${folderName}`,
+        name: folderName
+      };
+    },
+    async fmRename({ path = '', newName = '' } = {}) {
+      return {
+        ok: false,
+        fromPath: path,
+        toPath: `${parentFolderPath(path)}/${newName}`,
+        name: newName
+      };
+    },
+    async fmDelete() {
+      return { ok: false, deletedCount: 0, failedCount: 0, errors: [] };
+    },
+    async fmCopy() {
+      return { ok: false, copiedCount: 0, failedCount: 0, errors: [] };
+    },
+    async fmMove() {
+      return { ok: false, movedCount: 0, failedCount: 0, errors: [] };
+    },
+    async fmGetProperties({ path = '' } = {}) {
+      return {
+        ok: false,
+        name: shortFileName(path),
+        path,
+        parentPath: parentFolderPath(path),
+        isDirectory: false,
+        sizeBytes: 0,
+        lastModified: 0,
+        mimeType: 'application/octet-stream'
+      };
+    },
+    async fmGetDocumentPreview({ path = '' } = {}) {
+      return {
+        ok: false,
+        path,
+        name: shortFileName(path),
+        format: '',
+        title: shortFileName(path),
+        author: '',
+        pageCount: 0,
+        sizeBytes: 0,
+        coverDataUrl: ''
+      };
     }
   };
 }
@@ -461,6 +524,11 @@ export const nativeBridge = {
       typeof p.listExternalLinguisticDbs === 'function' &&
       typeof p.queryExternalLinguisticDb === 'function'
     );
+  },
+
+  isFileManagerSupported() {
+    const p = getNativePlugin();
+    return Boolean(p && typeof p.fmListDirectory === 'function');
   },
 
   checkStoragePermission() {
@@ -736,6 +804,99 @@ export const nativeBridge = {
   closeAllModules() {
     return runLogged('NATIVE', 'closeAllModules', '', () =>
       invokeMethod('closeAllModules')
+    );
+  },
+
+  // =========================================================================
+  // EXPLORADOR DE ARQUIVOS DUAL-PANE (FASE 17A)
+  // =========================================================================
+
+  fmListDirectory({ path = '', showHidden = false, sortBy = 'name', sortDir = 'asc' } = {}) {
+    const cleanPath = String(path || '').trim();
+    return runLogged('FM', 'fmListDirectory', { path: cleanPath, sortBy, sortDir }, () =>
+      invokeMethod('fmListDirectory', {
+        path: cleanPath,
+        showHidden: Boolean(showHidden),
+        sortBy: String(sortBy || 'name'),
+        sortDir: String(sortDir || 'asc')
+      })
+    );
+  },
+
+  fmCreateFolder(parentPath, folderName) {
+    const cleanParent = String(parentPath || '').trim();
+    const cleanName = String(folderName || '').trim();
+    return runLogged('FM', 'fmCreateFolder', { parentPath: cleanParent, folderName: cleanName }, () =>
+      invokeMethod('fmCreateFolder', {
+        parentPath: cleanParent,
+        folderName: cleanName
+      })
+    );
+  },
+
+  fmRename(path, newName) {
+    const cleanPath = String(path || '').trim();
+    const cleanNew = String(newName || '').trim();
+    return runLogged('FM', 'fmRename', { file: shortFileName(cleanPath), newName: cleanNew }, () =>
+      invokeMethod('fmRename', {
+        path: cleanPath,
+        newName: cleanNew
+      })
+    );
+  },
+
+  fmDelete(paths = []) {
+    const list = (Array.isArray(paths) ? paths : [paths])
+      .map((p) => String(p || '').trim())
+      .filter(Boolean);
+    return runLogged('FM', 'fmDelete', { count: list.length }, () =>
+      invokeMethod('fmDelete', { paths: list })
+    );
+  },
+
+  fmCopy(paths = [], destDirPath = '', overwrite = false) {
+    const list = (Array.isArray(paths) ? paths : [paths])
+      .map((p) => String(p || '').trim())
+      .filter(Boolean);
+    const cleanDest = String(destDirPath || '').trim();
+    return runLogged('FM', 'fmCopy', { count: list.length, destDirPath: cleanDest }, () =>
+      invokeMethod('fmCopy', {
+        paths: list,
+        destDirPath: cleanDest,
+        overwrite: Boolean(overwrite)
+      })
+    );
+  },
+
+  fmMove(paths = [], destDirPath = '', overwrite = false) {
+    const list = (Array.isArray(paths) ? paths : [paths])
+      .map((p) => String(p || '').trim())
+      .filter(Boolean);
+    const cleanDest = String(destDirPath || '').trim();
+    return runLogged('FM', 'fmMove', { count: list.length, destDirPath: cleanDest }, () =>
+      invokeMethod('fmMove', {
+        paths: list,
+        destDirPath: cleanDest,
+        overwrite: Boolean(overwrite)
+      })
+    );
+  },
+
+  fmGetProperties(path) {
+    const cleanPath = String(path || '').trim();
+    return runLogged('FM', 'fmGetProperties', { file: shortFileName(cleanPath) }, () =>
+      invokeMethod('fmGetProperties', { path: cleanPath })
+    );
+  },
+
+  fmGetDocumentPreview(path, maxWidth = 280) {
+    const cleanPath = String(path || '').trim();
+    const safeW = Math.max(140, Math.min(420, Number(maxWidth) || 280));
+    return runLogged('FM', 'fmGetDocumentPreview', { file: shortFileName(cleanPath), maxWidth: safeW }, () =>
+      invokeMethod('fmGetDocumentPreview', {
+        path: cleanPath,
+        maxWidth: safeW
+      })
     );
   }
 };
