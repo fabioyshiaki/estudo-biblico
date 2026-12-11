@@ -467,6 +467,39 @@ function createWebFallback() {
         sizeBytes: 0,
         coverDataUrl: ''
       };
+    },
+    // Fallbacks Web para o Conversor EPUB -> PDF Livro Físico (Fase 17B)
+    async epubInspectForPdf({ path = '' } = {}) {
+      return {
+        ok: false,
+        path,
+        fileName: shortFileName(path),
+        sizeBytes: 0,
+        title: shortFileName(path),
+        author: '',
+        publisher: '',
+        language: '',
+        hasCover: false,
+        coverDataUrl: '',
+        chapterCount: 0,
+        totalWords: 0,
+        estimatedPages: 0,
+        chapters: []
+      };
+    },
+    async epubConvertToPdf({ path = '', outputPath = '' } = {}) {
+      return {
+        ok: false,
+        sourcePath: path,
+        outputPath,
+        fileName: '',
+        title: shortFileName(path),
+        author: '',
+        chapterCount: 0,
+        pageCount: 0,
+        sizeBytes: 0,
+        elapsedMs: 0
+      };
     }
   };
 }
@@ -529,6 +562,15 @@ export const nativeBridge = {
   isFileManagerSupported() {
     const p = getNativePlugin();
     return Boolean(p && typeof p.fmListDirectory === 'function');
+  },
+
+  isEpubToPdfSupported() {
+    const p = getNativePlugin();
+    return Boolean(
+      p &&
+      typeof p.epubInspectForPdf === 'function' &&
+      typeof p.epubConvertToPdf === 'function'
+    );
   },
 
   checkStoragePermission() {
@@ -896,6 +938,34 @@ export const nativeBridge = {
       invokeMethod('fmGetDocumentPreview', {
         path: cleanPath,
         maxWidth: safeW
+      })
+    );
+  },
+
+  // =========================================================================
+  // CONVERSOR EPUB -> PDF COM APARÊNCIA DE LIVRO FÍSICO (FASE 17B)
+  // =========================================================================
+
+  epubInspectForPdf(path) {
+    const cleanPath = String(path || '').trim();
+    return runLogged('EPUB_PDF', 'epubInspectForPdf', { file: shortFileName(cleanPath) }, () =>
+      invokeMethod('epubInspectForPdf', { path: cleanPath })
+    );
+  },
+
+  epubConvertToPdf(path, outputPath = '', options = {}) {
+    const cleanPath = String(path || '').trim();
+    const cleanOut = String(outputPath || '').trim();
+    const safeOpts = options && typeof options === 'object' ? { ...options } : {};
+    return runLogged('EPUB_PDF', 'epubConvertToPdf', {
+      file: shortFileName(cleanPath),
+      pageSize: safeOpts.pageSize || '14x21',
+      paperStyle: safeOpts.paperStyle || 'scanned'
+    }, () =>
+      invokeMethod('epubConvertToPdf', {
+        path: cleanPath,
+        outputPath: cleanOut,
+        options: safeOpts
       })
     );
   }
