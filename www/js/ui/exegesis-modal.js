@@ -1,18 +1,18 @@
 /**
- * Mesa de Trabalho Exegética (Exegese v4.0 — Paridade Total com as Aplicações Nativas +
- * Notas + Estudo + Herança do Menu dos Três Pontos + Marcações por Caneta Lenovo).
+ * Mesa de Trabalho Exegética (Exegese v4.2 — Gestos de Deslizar + Ações de Nota
+ * + Exclusão Permanente + Biblioteca Unificada na 2ª Caixa da Barra Superior).
  * - 1ª caixa da barra superior: seleciona entre as 6 aplicações (Bíblia, Comentário,
  *   Dicionário, Biblioteca, Notas e Estudo) e abre a navegação nativa da aplicação ativa.
- * - 2ª caixa da barra superior: exatamente igual à aplicação nativa ativa (seletor de
- *   módulo Bíblia/Comentário/Dicionário ou ações diretas de Notas/Estudo).
- * - Menu dos três pontos: herda automaticamente as opções da aplicação mãe e adiciona as
- *   seções exclusivas da Exegese: Marcações (Caneta 4x7 A) e Catálogos & Etiquetas.
- * - Sem barra extra abaixo da barra superior e sem modo 2 painéis (resolvido pelos Popups).
+ * - 2ª caixa da barra superior: seletor de módulo nativo ou, em Biblioteca, menu unificado
+ *   reunindo todas as funções da 1ª e 2ª caixa da Biblioteca principal.
+ * - Gestos horizontais: deslizar direita -> esquerda avança; esquerda -> direita volta
+ *   em Bíblia, Comentário e Dicionário dentro da Exegese.
  */
 
 import { store } from '../core/store.js';
 import { eventBus, EVENTS } from '../core/events.js';
 import { getBookName, formatReference } from '../core/canon.js';
+import { attachHorizontalSwipeNavigation } from '../core/swipe-gestures.js';
 import {
   getWorkspaceState,
   patchWorkspaceState
@@ -25,8 +25,13 @@ import {
 import { refreshWorkspaceTabSubtitle } from '../core/app-tabs-bridge.js';
 import {
   getExegesisNoteById,
+  deleteExegesisNote,
   onExegesisAnnotationsChanged
 } from '../formats/exegesis-annotations-store.js';
+import {
+  getOpenNoteId,
+  setOpenNoteId
+} from '../formats/verse-user-data.js';
 import { renderExegesisCatalogView } from './exegesis-catalog-view.js';
 import {
   createExegesisMarkupController,
@@ -56,6 +61,7 @@ import { openSettingsModal } from './sources-modal.js';
 import { openDictionaryPopup } from './resource-popups.js';
 
 const EXEGESIS_LOCAL_MEM_KEY = 'estudo_biblico_exegesis_mem_v3';
+const LOCAL_SIMPLE_NOTES_KEY = 'estudo_biblico_exegesis_simple_notes_v1';
 const VALID_RESOURCES = new Set(['bible', 'commentary', 'dictionary', 'library', 'notes', 'study']);
 
 const SHORT_BOOK_ABBR = [
@@ -66,7 +72,8 @@ const SHORT_BOOK_ABBR = [
   'Ob', 'Jn', 'Mq', 'Na', 'Hc', 'Sf', 'Ag', 'Zc', 'Ml',
   'Mt', 'Mc', 'Lc', 'Jo', 'At', 'Rm', '1Co', '2Co', 'Gl', 'Ef',
   'Fp', 'Cl', '1Ts', '2Ts', '1Tm', '2Tm', 'Tt', 'Fm', 'Hb', 'Tg',
-  '1Pe', '2Pe', '1Jo', '2Jo', '3Jo', 'Jd', 'Ap'
+  '1Pe', '2Pe', '1Jo', '2Jo', '3Jo', 'Jd', 'Ap',
+  'Tb', 'Jt', 'Sb', 'Eclo', 'Br', '1Mc', '2Mc'
 ];
 
 const RESOURCE_TABS = Object.freeze([
@@ -99,6 +106,19 @@ function formatCompactRef(bookId, chapter, verse = 1) {
   const c = Number(chapter) || 1;
   const v = Number(verse) || 1;
   return `${abbr} ${c}:${v}`;
+}
+
+function purgeNoteFromLocalNotesCache(noteId) {
+  const id = String(noteId || '').trim();
+  if (!id) return;
+  try {
+    const raw = window.localStorage.getItem(LOCAL_SIMPLE_NOTES_KEY);
+    if (!raw) return;
+    const list = JSON.parse(raw);
+    if (!Array.isArray(list)) return;
+    const filtered = list.filter((n) => n && n.id !== id);
+    window.localStorage.setItem(LOCAL_SIMPLE_NOTES_KEY, JSON.stringify(filtered));
+  } catch (err) { /* noop */ }
 }
 
 function readLocalExegesisMem() {
@@ -141,9 +161,12 @@ function persistExegesisState(payload) {
 
 function ensureExegesisV4LayoutStyles() {
   if (typeof document === 'undefined') return;
-  if (document.getElementById('exg-v4-layout-styles')) return;
-  const st = document.createElement('style');
-  st.id = 'exg-v4-layout-styles';
+  let st = document.getElementById('exg-v4-layout-styles');
+  if (!st) {
+    st = document.createElement('style');
+    st.id = 'exg-v4-layout-styles';
+    document.head.appendChild(st);
+  }
   st.textContent = `
     #exegesis-overlay .exg-header.hidden {
       display: none !important;
@@ -253,8 +276,22 @@ function ensureExegesisV4LayoutStyles() {
       border-color: var(--accent, #274c77);
       color: var(--accent-text, #ffffff);
     }
+    .exg-vnp-card {
+      padding: 10px 12px;
+      border-radius: var(--v3-radius-ctrl, 8px);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
+      background: var(--bg-app, #f5f1e8);
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+    .exg-vnp-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
   `;
-  document.head.appendChild(st);
 }
 
 export function ensureExegesisStyles() {
@@ -279,7 +316,6 @@ export function closeExegesisModal() {
     fn();
   }
 }
-
 export function openExegesisModal({
   initialTab = '',
   docked = false,
@@ -323,6 +359,7 @@ export function openExegesisModal({
   let catalogCleanup = null;
   let notesDrawerCtrl = null;
   let markupCtrl = null;
+  let swipeCtrl = null;
   let verseNotesPopup = null;
   let activeDropdown = ''; // '' | 'primary' | 'secondary'
   let overflowMarksExpanded = true;
@@ -390,9 +427,16 @@ export function openExegesisModal({
     return docked ? getWorkspaceTopbarAnchorTop() : 56;
   }
 
+  function closeLibraryTopbarMenuIfOpen() {
+    if (exgState.activeResource === 'library' && primaryCtrl && typeof primaryCtrl.closeTopbarMenu === 'function') {
+      primaryCtrl.closeTopbarMenu();
+    }
+  }
+
   function closeDropdowns() {
     activeDropdown = '';
     if (menuHostEl) menuHostEl.innerHTML = '';
+    closeLibraryTopbarMenuIfOpen();
     syncUnifiedTopbar();
   }
 
@@ -463,7 +507,10 @@ export function openExegesisModal({
       return info.moduleLabel || getModuleShortName(resolveCurrentDictMod(), 'dictionary', 'Dicionário');
     }
     if (exgState.activeResource === 'library') {
-      return (exgState.libraryBook && exgState.libraryBook.title) ? exgState.libraryBook.title : 'Livros';
+      if (info.secondaryLabel) return info.secondaryLabel;
+      return (exgState.libraryBook && exgState.libraryBook.title)
+        ? exgState.libraryBook.title
+        : 'Todos os livros • Estante';
     }
     if (exgState.activeResource === 'notes') {
       const n = Number(info.totalNotes) || 0;
@@ -480,6 +527,12 @@ export function openExegesisModal({
     if (!docked || destroyed) return;
     const penSt = getPenMarkupState();
     const resLbl = getResourceLabel(exgState.activeResource);
+    const info = (primaryCtrl && typeof primaryCtrl.getTopbarInfo === 'function')
+      ? primaryCtrl.getTopbarInfo()
+      : {};
+    const libMenuOpen = Boolean(exgState.activeResource === 'library' && info.menuOpen);
+    const libHasFilter = Boolean(exgState.activeResource === 'library' && info.hasActiveFilter);
+
     refreshWorkspaceTabSubtitle('exegesis', `${resLbl} • ${getPrimaryBoxLabel()}`);
 
     setWorkspaceTopbarConfig('exegesis', {
@@ -490,9 +543,11 @@ export function openExegesisModal({
       onPrimaryClick: togglePrimaryDropdown,
       showPrevNext: false,
       secondaryLabel: getSecondaryBoxLabel(),
-      secondaryTitle: `Selecionar módulo / opções de ${resLbl}`,
-      secondaryActive: activeDropdown === 'secondary' || exgState.catalogOpen,
-      secondaryHasDot: Boolean(penSt.active || exgState.catalogOpen),
+      secondaryTitle: exgState.activeResource === 'library'
+        ? 'Navegar, buscar, filtrar, ordenar e visualizar a Biblioteca'
+        : `Selecionar módulo / opções de ${resLbl}`,
+      secondaryActive: activeDropdown === 'secondary' || exgState.catalogOpen || libMenuOpen,
+      secondaryHasDot: Boolean(penSt.active || exgState.catalogOpen || libHasFilter),
       onSecondaryClick: handleSecondaryBoxClick,
       extraButtons: []
     });
@@ -530,12 +585,9 @@ export function openExegesisModal({
     });
   }
 
-  // ==========================================================================
-  // CAIXA 1: APLICATIVOS DA EXEGESE (INCL. NOTAS E ESTUDO) + NAVEGAÇÃO NATIVA
-  // ==========================================================================
-
   function openPrimaryDropdown() {
     if (!menuHostEl) return;
+    closeLibraryTopbarMenuIfOpen();
     activeDropdown = 'primary';
     syncUnifiedTopbar();
 
@@ -684,10 +736,6 @@ export function openExegesisModal({
     else openPrimaryDropdown();
   }
 
-  // ==========================================================================
-  // CAIXA 2: IGUAL À APLICAÇÃO NATIVA (MÓDULOS OU AÇÕES DE NOTAS / ESTUDO)
-  // ==========================================================================
-
   function handleSecondaryBoxClick() {
     if (exgState.catalogOpen) {
       setCatalogOpen(false);
@@ -759,6 +807,16 @@ export function openExegesisModal({
       return;
     }
 
+    if (exgState.activeResource === 'library') {
+      activeDropdown = '';
+      if (menuHostEl) menuHostEl.innerHTML = '';
+      if (primaryCtrl && typeof primaryCtrl.toggleTopbarMenu === 'function') {
+        primaryCtrl.toggleTopbarMenu(anchorEl);
+      }
+      syncUnifiedTopbar();
+      return;
+    }
+
     if (exgState.activeResource === 'notes') {
       closeDropdowns();
       if (primaryCtrl && typeof primaryCtrl.toggleNotesList === 'function') {
@@ -798,17 +856,8 @@ export function openExegesisModal({
         closeDropdowns();
         if (primaryCtrl && primaryCtrl.printOrPdf) primaryCtrl.printOrPdf();
       });
-      return;
     }
-
-    // Biblioteca na Exegese: abre lista de ações rápidas ou foca busca interna
-    const searchInput = primaryPaneEl.querySelector('input[type="search"]');
-    if (searchInput) searchInput.focus();
   }
-
-  // ==========================================================================
-  // MENU DOS TRÊS PONTOS EXCLUSIVO DA EXEGESE (HERDA MÃE + MARCAÇÕES + CATÁLOGO)
-  // ==========================================================================
 
   const exegesisOverflowProvider = (hostEl, { close, rerender }) => {
     const bCount = store.getBibles().length;
@@ -816,7 +865,6 @@ export function openExegesisModal({
     const dCount = store.getDictionaries().length;
 
     hostEl.innerHTML = `
-      <!-- MARCAÇÕES EXCLUSIVAS DA EXEGESE (CANETA LENOVO 4x7 A) -->
       <section class="ms-ov-group">
         <button type="button" class="ms-ov-group-head" id="exg-ov-toggle-marks">
           <span>Marcações (Caneta)</span>
@@ -825,7 +873,6 @@ export function openExegesisModal({
         ${overflowMarksExpanded ? '<div class="ms-ov-group-body" id="exg-ov-marks-body"></div>' : ''}
       </section>
 
-      <!-- CATÁLOGOS E ETIQUETAS EXCLUSIVOS DA EXEGESE -->
       <section class="ms-ov-group">
         <button type="button" class="ms-ov-group-head" id="exg-ov-toggle-catalog">
           <span>Catálogos e Etiquetas</span>
@@ -888,10 +935,6 @@ export function openExegesisModal({
 
   registerOverflowAreaProvider('exegesis', exegesisOverflowProvider);
 
-  // ==========================================================================
-  // MONTAGEM DOS 6 RECURSOS NA EXEGESE
-  // ==========================================================================
-
   function selectPrimaryResource(nextRes) {
     if (!VALID_RESOURCES.has(nextRes)) return;
     closeDropdowns();
@@ -907,6 +950,39 @@ export function openExegesisModal({
     if (notesDrawerCtrl) notesDrawerCtrl.refresh();
   }
 
+  function openNoteInNotesArea(noteId = '') {
+    closeVerseNotesPopup();
+    closeDropdowns();
+    if (exgState.catalogOpen) setCatalogOpen(false);
+    const cleanId = String(noteId || '').trim();
+    if (cleanId) exgState.activeNoteId = cleanId;
+    if (exgState.activeResource !== 'notes') {
+      exgState.activeResource = 'notes';
+      saveMem();
+      mountPrimaryReplica();
+      syncUnifiedTopbar();
+    } else {
+      saveMem();
+      if (primaryCtrl && typeof primaryCtrl.openNoteById === 'function' && cleanId) {
+        primaryCtrl.openNoteById(cleanId);
+      } else {
+        refreshPrimaryReplica();
+      }
+      syncUnifiedTopbar();
+    }
+  }
+
+  async function deleteNotePermanently(noteId) {
+    const cleanId = String(noteId || '').trim();
+    if (!cleanId) return;
+    purgeNoteFromLocalNotesCache(cleanId);
+    if (getOpenNoteId() === cleanId) setOpenNoteId('');
+    if (exgState.activeNoteId === cleanId) exgState.activeNoteId = '';
+    await deleteExegesisNote(cleanId).catch(() => {});
+    refreshPrimaryReplica();
+    toast('Nota apagada permanentemente.');
+  }
+
   function closeVerseNotesPopup() {
     if (verseNotesPopup) {
       verseNotesPopup.remove();
@@ -914,28 +990,42 @@ export function openExegesisModal({
     }
   }
 
-  function openVerseNotesPicker(verseNum, notesList) {
+  function openVerseNotesPicker(verseNum, notesList, { customTitle = '' } = {}) {
     closeVerseNotesPopup();
-    const refLbl = formatReference(exgState.book, exgState.chapter, verseNum);
+    const list = Array.isArray(notesList) ? notesList.filter(Boolean) : [];
+    if (!list.length) return;
+
+    const vNum = Number(verseNum) || 0;
+    const refLbl = customTitle || (vNum > 0
+      ? formatReference(exgState.book, exgState.chapter, vNum)
+      : 'Nota de Exegese');
+
     const bd = document.createElement('div');
     bd.className = 'exg-note-backdrop';
     bd.setAttribute('data-bref-skip', '1');
     bd.innerHTML = `
-      <div class="exg-note-sheet" style="max-width:460px;">
+      <div class="exg-note-sheet" style="max-width:480px;">
         <div class="exg-note-head">
-          <h3 class="exg-note-title">Notas — ${escapeHtml(refLbl)} (${notesList.length})</h3>
+          <h3 class="exg-note-title">Notas — ${escapeHtml(refLbl)} (${list.length})</h3>
           <button type="button" class="vs-chip-btn" id="exg-vnp-close">&times;</button>
         </div>
         <div class="exg-note-body">
-          ${notesList.map((n, idx) => `
-            <button type="button" class="exg-pk-item" data-vnp-idx="${idx}">
-              <strong>${escapeHtml(n.title || 'Nota')}</strong>
-              ${n.body ? `<div class="exg-mod-sub">${escapeHtml(n.body.slice(0, 110))}</div>` : ''}
-            </button>
+          ${list.map((n, idx) => `
+            <div class="exg-vnp-card">
+              <div>
+                <strong>${escapeHtml(n.title || 'Nota')}</strong>
+                ${n.body ? `<div class="exg-mod-sub" style="margin-top:3px;">${escapeHtml(n.body.slice(0, 160))}${n.body.length > 160 ? '…' : ''}</div>` : ''}
+              </div>
+              <div class="exg-vnp-actions">
+                <button type="button" class="vs-chip-btn is-active" data-vnp-go-area="${idx}">Ir para área de Notas</button>
+                <button type="button" class="vs-chip-btn" data-vnp-edit="${idx}">Editar aqui</button>
+                <button type="button" class="vs-chip-btn exg-btn-danger" data-vnp-del="${idx}">Apagar nota</button>
+              </div>
+            </div>
           `).join('')}
         </div>
         <div class="exg-note-foot">
-          <button type="button" class="vs-chip-btn is-active" id="exg-vnp-new">+ Nova Nota</button>
+          ${vNum > 0 ? '<button type="button" class="vs-chip-btn is-active" id="exg-vnp-new">+ Nova Nota</button>' : '<span></span>'}
           <button type="button" class="vs-chip-btn" id="exg-vnp-cancel">Fechar</button>
         </div>
       </div>
@@ -956,30 +1046,54 @@ export function openExegesisModal({
           resourceKind: 'bible',
           book: exgState.book,
           chapter: exgState.chapter,
-          verse: verseNum,
+          verse: vNum,
           label: refLbl
         },
         contextHints: buildContextSnapshot(),
         onSaved: () => refreshPrimaryReplica(),
-        onDeleted: () => refreshPrimaryReplica(),
+        onDeleted: (delId) => {
+          purgeNoteFromLocalNotesCache(delId);
+          refreshPrimaryReplica();
+        },
         onNavigateAnchor: handleNavigateAnchor,
         onToast: toast
       });
     });
-    bd.querySelectorAll('[data-vnp-idx]').forEach((btn) => {
+
+    bd.querySelectorAll('[data-vnp-go-area]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const note = notesList[Number(btn.getAttribute('data-vnp-idx'))];
+        const note = list[Number(btn.getAttribute('data-vnp-go-area'))];
+        if (note) openNoteInNotesArea(note.id);
+      });
+    });
+
+    bd.querySelectorAll('[data-vnp-edit]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const note = list[Number(btn.getAttribute('data-vnp-edit'))];
         closeVerseNotesPopup();
         if (note) {
           openExegesisNoteEditor({
             note,
             contextHints: buildContextSnapshot(),
             onSaved: () => refreshPrimaryReplica(),
-            onDeleted: () => refreshPrimaryReplica(),
+            onDeleted: (delId) => {
+              purgeNoteFromLocalNotesCache(delId);
+              refreshPrimaryReplica();
+            },
             onNavigateAnchor: handleNavigateAnchor,
             onToast: toast
           });
         }
+      });
+    });
+
+    bd.querySelectorAll('[data-vnp-del]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const note = list[Number(btn.getAttribute('data-vnp-del'))];
+        if (!note) return;
+        if (!window.confirm(`Apagar permanentemente a nota "${note.title || 'Nota'}"?`)) return;
+        closeVerseNotesPopup();
+        await deleteNotePermanently(note.id);
       });
     });
   }
@@ -1021,14 +1135,7 @@ export function openExegesisModal({
     if (anchor.type === 'note_link' && anchor.linkedNoteId) {
       const targetNote = await getExegesisNoteById(anchor.linkedNoteId).catch(() => null);
       if (targetNote) {
-        openExegesisNoteEditor({
-          note: targetNote,
-          contextHints: buildContextSnapshot(),
-          onSaved: () => refreshPrimaryReplica(),
-          onDeleted: () => refreshPrimaryReplica(),
-          onNavigateAnchor: handleNavigateAnchor,
-          onToast: toast
-        });
+        openVerseNotesPicker(0, [targetNote], { customTitle: targetNote.title || 'Nota vinculada' });
       } else {
         toast('Nota vinculada não encontrada.');
       }
@@ -1110,7 +1217,8 @@ export function openExegesisModal({
         },
         onOpenDictTerm: (term, hint) => openDictionaryPopup({ term, moduleHint: hint || '', onToast: toast }),
         onNotesUpdated: () => { if (notesDrawerCtrl && exgState.notesDrawerOpen) notesDrawerCtrl.refresh(); },
-        onOpenVerseNotesList: openVerseNotesPicker,
+        onOpenVerseNotesList: (vNum, list, opts) => openVerseNotesPicker(vNum, list, opts || {}),
+        onOpenNoteInNotesArea: openNoteInNotesArea,
         onToast: toast
       });
       return;
@@ -1126,6 +1234,7 @@ export function openExegesisModal({
         },
         onOpenDictTerm: (term, hint) => openDictionaryPopup({ term, moduleHint: hint || '', onToast: toast }),
         onNotesUpdated: () => { if (notesDrawerCtrl && exgState.notesDrawerOpen) notesDrawerCtrl.refresh(); },
+        onOpenNoteActions: (note) => openVerseNotesPicker(0, [note], { customTitle: note && note.title }),
         onToast: toast
       });
       return;
@@ -1141,6 +1250,7 @@ export function openExegesisModal({
           if (notesDrawerCtrl && exgState.notesDrawerOpen) notesDrawerCtrl.refresh();
         },
         onNotesUpdated: () => { if (notesDrawerCtrl && exgState.notesDrawerOpen) notesDrawerCtrl.refresh(); },
+        onOpenNoteActions: (note) => openVerseNotesPicker(0, [note], { customTitle: note && note.title }),
         onToast: toast
       });
       return;
@@ -1151,9 +1261,12 @@ export function openExegesisModal({
         containerEl: primaryPaneEl,
         state: exgState,
         onStateChange: (patch) => {
-          if (patch && patch.activeNoteId) exgState.activeNoteId = patch.activeNoteId;
+          if (patch && patch.activeNoteId !== undefined) exgState.activeNoteId = patch.activeNoteId;
           saveMem();
           syncUnifiedTopbar();
+        },
+        onNotesUpdated: () => {
+          if (notesDrawerCtrl && exgState.notesDrawerOpen) notesDrawerCtrl.refresh();
         },
         onToast: toast
       });
@@ -1183,6 +1296,7 @@ export function openExegesisModal({
         if (notesDrawerCtrl && exgState.notesDrawerOpen) notesDrawerCtrl.refresh();
       },
       onNotesUpdated: () => { if (notesDrawerCtrl && exgState.notesDrawerOpen) notesDrawerCtrl.refresh(); },
+      onOpenNoteActions: (note) => openVerseNotesPicker(0, [note], { customTitle: note && note.title }),
       onToast: toast
     });
   }
@@ -1269,11 +1383,40 @@ export function openExegesisModal({
     syncUnifiedTopbar();
   }
 
-  // Motor de marcações exclusivo para caneta (Lenovo Y700)
   markupCtrl = createExegesisMarkupController({
     scopeEl: panesStageEl,
     onMarksChanged: () => refreshPrimaryReplica(),
     onToast: toast
+  });
+
+  // Gestos horizontais (deslizar direita -> esquerda avança; esquerda -> direita volta)
+  // nas cópias da Bíblia, Comentário e Dicionário dentro da Exegese
+  swipeCtrl = attachHorizontalSwipeNavigation(panesStageEl, {
+    shouldIgnore: () => Boolean(
+      destroyed ||
+      exgState.catalogOpen ||
+      activeDropdown ||
+      verseNotesPopup ||
+      !['bible', 'commentary', 'dictionary'].includes(exgState.activeResource)
+    ),
+    onNext: () => {
+      if (exgState.activeResource === 'bible' && primaryCtrl && typeof primaryCtrl.stepChapter === 'function') {
+        primaryCtrl.stepChapter(1);
+      } else if (exgState.activeResource === 'commentary' && primaryCtrl && typeof primaryCtrl.stepSection === 'function') {
+        primaryCtrl.stepSection(1);
+      } else if (exgState.activeResource === 'dictionary' && primaryCtrl && typeof primaryCtrl.stepEntry === 'function') {
+        primaryCtrl.stepEntry(1);
+      }
+    },
+    onPrev: () => {
+      if (exgState.activeResource === 'bible' && primaryCtrl && typeof primaryCtrl.stepChapter === 'function') {
+        primaryCtrl.stepChapter(-1);
+      } else if (exgState.activeResource === 'commentary' && primaryCtrl && typeof primaryCtrl.stepSection === 'function') {
+        primaryCtrl.stepSection(-1);
+      } else if (exgState.activeResource === 'dictionary' && primaryCtrl && typeof primaryCtrl.stepEntry === 'function') {
+        primaryCtrl.stepEntry(-1);
+      }
+    }
   });
 
   const unsubSources = eventBus.on(EVENTS.SOURCES_UPDATED, () => {
@@ -1290,13 +1433,21 @@ export function openExegesisModal({
     syncUnifiedTopbar();
   });
 
-  const unsubAnnotations = onExegesisAnnotationsChanged(() => {
+  const unsubAnnotations = onExegesisAnnotationsChanged((detail) => {
     if (destroyed) return;
+    if (detail && detail.kind === 'notes' && detail.deletedId) {
+      purgeNoteFromLocalNotesCache(detail.deletedId);
+    }
     if (notesDrawerCtrl && exgState.notesDrawerOpen) notesDrawerCtrl.refresh();
   });
 
   const onKeyDown = (ev) => {
     if (ev.key !== 'Escape') return;
+    if (exgState.activeResource === 'library' && primaryCtrl && typeof primaryCtrl.isMenuOpen === 'function' && primaryCtrl.isMenuOpen()) {
+      primaryCtrl.closeTopbarMenu();
+      syncUnifiedTopbar();
+      return;
+    }
     if (activeDropdown) {
       closeDropdowns();
       return;
@@ -1320,6 +1471,10 @@ export function openExegesisModal({
     saveMem();
     unregisterOverflowAreaProvider('exegesis', exegesisOverflowProvider);
     if (docked) clearWorkspaceTopbarOwner('exegesis');
+    if (swipeCtrl) {
+      try { swipeCtrl.destroy(); } catch (err) { /* noop */ }
+      swipeCtrl = null;
+    }
     if (markupCtrl) {
       try { markupCtrl.destroy(); } catch (err) { /* noop */ }
       markupCtrl = null;
