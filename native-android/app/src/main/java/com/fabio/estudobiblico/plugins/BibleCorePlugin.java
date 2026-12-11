@@ -1752,6 +1752,195 @@ public class BibleCorePlugin extends Plugin {
         });
     }
 
+    // =========================================================================
+    // CRIADOR DE MÓDULOS MYSWORD (FASE 17C — ToolsMySwordBuilderEngine)
+    // =========================================================================
+
+    @PluginMethod
+    public void msbListProjects(PluginCall call) {
+        executor.execute(() -> {
+            try {
+                if (!hasStorageAccess()) {
+                    call.reject("Permissão de acesso aos arquivos não concedida.");
+                    return;
+                }
+                JSObject ret = ToolsMySwordBuilderEngine.listProjects();
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject("Erro ao listar projetos MySword: " + e.getMessage());
+            }
+        });
+    }
+
+    @PluginMethod
+    public void msbLoadProject(PluginCall call) {
+        String projectId = call.getString("projectId", "");
+        if (projectId == null || projectId.trim().isEmpty()) {
+            call.reject("Informe o ID do projeto MySword.");
+            return;
+        }
+
+        executor.execute(() -> {
+            try {
+                if (!hasStorageAccess()) {
+                    call.reject("Permissão de acesso aos arquivos não concedida.");
+                    return;
+                }
+                JSObject ret = ToolsMySwordBuilderEngine.loadProject(projectId.trim());
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject("Erro ao carregar projeto MySword: " + e.getMessage());
+            }
+        });
+    }
+
+    @PluginMethod
+    public void msbSaveProject(PluginCall call) {
+        JSObject project = call.getObject("project");
+        if (project == null) {
+            call.reject("Dados do projeto não informados.");
+            return;
+        }
+
+        executor.execute(() -> {
+            try {
+                if (!hasStorageAccess()) {
+                    call.reject("Permissão de acesso aos arquivos não concedida.");
+                    return;
+                }
+                JSObject ret = ToolsMySwordBuilderEngine.saveProject(project);
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject("Erro ao salvar projeto MySword: " + e.getMessage());
+            }
+        });
+    }
+
+    @PluginMethod
+    public void msbDeleteProject(PluginCall call) {
+        String projectId = call.getString("projectId", "");
+        if (projectId == null || projectId.trim().isEmpty()) {
+            call.reject("Informe o ID do projeto a excluir.");
+            return;
+        }
+
+        executor.execute(() -> {
+            try {
+                if (!hasStorageAccess()) {
+                    call.reject("Permissão de acesso aos arquivos não concedida.");
+                    return;
+                }
+                JSObject ret = ToolsMySwordBuilderEngine.deleteProject(projectId.trim());
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject("Erro ao excluir projeto MySword: " + e.getMessage());
+            }
+        });
+    }
+
+    @PluginMethod
+    public void msbImportFromFile(PluginCall call) {
+        String path = call.getString("path", "");
+        String kind = call.getString("kind", "dictionary");
+        JSObject options = call.getObject("options", new JSObject());
+
+        if (path == null || path.trim().isEmpty()) {
+            call.reject("Informe o caminho do arquivo para importar.");
+            return;
+        }
+
+        executor.execute(() -> {
+            try {
+                if (!hasStorageAccess()) {
+                    call.reject("Permissão de acesso aos arquivos não concedida.");
+                    return;
+                }
+                JSObject ret = ToolsMySwordBuilderEngine.importFromFile(
+                        getContext(),
+                        path.trim(),
+                        kind != null ? kind.trim() : "dictionary",
+                        options
+                );
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject("Erro ao importar arquivo para o Criador MySword: " + e.getMessage());
+            }
+        });
+    }
+
+    @PluginMethod
+    public void msbValidateProject(PluginCall call) {
+        JSObject project = call.getObject("project");
+        if (project == null) {
+            call.reject("Dados do projeto não informados.");
+            return;
+        }
+
+        executor.execute(() -> {
+            try {
+                JSObject ret = ToolsMySwordBuilderEngine.validateProject(project);
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject("Erro ao validar projeto MySword: " + e.getMessage());
+            }
+        });
+    }
+
+    @PluginMethod
+    public void msbCompileProject(PluginCall call) {
+        JSObject project = call.getObject("project");
+        String outputDir = call.getString("outputDir", "");
+        boolean overwrite = Boolean.TRUE.equals(call.getBoolean("overwrite", false));
+
+        if (project == null) {
+            call.reject("Dados do projeto não informados.");
+            return;
+        }
+
+        executor.execute(() -> {
+            try {
+                if (!hasStorageAccess()) {
+                    call.reject("Permissão de acesso aos arquivos não concedida.");
+                    return;
+                }
+
+                JSObject ret = ToolsMySwordBuilderEngine.compileProject(
+                        project,
+                        outputDir != null ? outputDir.trim() : "",
+                        overwrite
+                );
+
+                boolean sourcesUpdated = false;
+                if (ret != null && ret.optBoolean("ok", false)) {
+                    String outPath = ret.optString("outputPath", "").trim();
+                    if (!outPath.isEmpty() && sqlPool != null) {
+                        sqlPool.closePath(outPath);
+                    }
+
+                    String destKey = ret.optString("destinationKey", "");
+                    File modulesDir = AppWorkspaceStorage.getSubfolder("modules");
+                    boolean insideModulesDir = !outPath.isEmpty()
+                            && modulesDir != null
+                            && outPath.startsWith(modulesDir.getAbsolutePath());
+
+                    if (isModuleDestinationKey(destKey) || insideModulesDir) {
+                        sourcesUpdated = syncWorkspaceModulesSource();
+                    }
+
+                    ret.put("sourcesUpdated", sourcesUpdated);
+                    if (sourcesUpdated) {
+                        ret.put("sources", registryDb.listSources());
+                        ret.put("modules", registryDb.listModules(null));
+                    }
+                }
+
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject("Erro ao compilar módulo MySword: " + e.getMessage());
+            }
+        });
+    }
+
     private List<String> extractStringList(JSArray arr) {
         List<String> list = new ArrayList<>();
         if (arr == null) return list;
