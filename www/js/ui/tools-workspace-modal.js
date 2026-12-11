@@ -7,7 +7,7 @@
  *     • translate : Tradutor de PDF e EPUB por IA
  * - 2ª caixa da barra superior: controles dinâmicos por aplicação:
  *     • Explorador      → Exibição (2 ou 4 itens lado a lado em cada painel, ou Lista)
- *     • EPUB → PDF      → Barra de pesquisa e navegador para localizar arquivos EPUB
+ *     • EPUB → PDF      → Barra de pesquisa e navegador com atalhos marcados para arquivos EPUB
  *     • Criador MySword → Projeto, Conteúdo, Validar e Compilar, Salvar
  *     • Tradutor        → Preparar, Traduzir, Remontar
  */
@@ -99,7 +99,6 @@ let activeCallbacks = {
   onToast: null
 };
 
-// Estado local do buscador de EPUBs na 2ª caixa (quando em EPUB -> PDF)
 const epubSearchState = {
   query: '',
   browsePath: '/storage/emulated/0/Download',
@@ -127,6 +126,12 @@ function escapeHtml(str) {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
+}
+
+function normalizePathSimple(p) {
+  const s = String(p || '').trim().replace(/\\+/g, '/');
+  if (!s) return '';
+  return s.length > 1 ? s.replace(/\/+$/, '') : s;
 }
 
 function normalizeSearch(str) {
@@ -192,10 +197,13 @@ export function ensureToolsWorkspaceStyles() {
   ensureMySwordBuilderStyles();
   ensureDocTranslatorStyles();
   if (typeof document === 'undefined') return;
-  if (document.getElementById('tools-workspace-styles')) return;
+  let st = document.getElementById('tools-workspace-styles');
+  if (!st) {
+    st = document.createElement('style');
+    st.id = 'tools-workspace-styles';
+    document.head.appendChild(st);
+  }
 
-  const st = document.createElement('style');
-  st.id = 'tools-workspace-styles';
   st.textContent = `
     #${OVERLAY_ID} {
       position: fixed;
@@ -346,21 +354,22 @@ export function ensureToolsWorkspaceStyles() {
       flex-wrap: wrap;
     }
     .tws-chip-btn {
-      min-height: 26px;
-      padding: 2px 8px;
+      min-height: 27px;
+      padding: 3px 9px;
       border-radius: 999px;
       border: 1px solid var(--border, rgba(31, 35, 40, 0.16));
       background: var(--bg-app, #f5f1e8);
       color: var(--text-main, #1f2328);
       font-family: inherit;
-      font-size: 11.2px;
+      font-size: 11.4px;
       font-weight: 700;
       cursor: pointer;
+      transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
     }
     .tws-chip-btn.is-active {
-      background: var(--accent, #274c77);
-      border-color: var(--accent, #274c77);
-      color: #ffffff;
+      background: var(--accent, #274c77) !important;
+      border-color: var(--accent, #274c77) !important;
+      color: var(--accent-text, #ffffff) !important;
     }
     .tws-epub-row {
       width: 100%;
@@ -421,7 +430,6 @@ export function ensureToolsWorkspaceStyles() {
       gap: 12px;
     }
   `;
-  document.head.appendChild(st);
 }
 
 function syncOverlayTopOffset() {
@@ -538,10 +546,6 @@ function syncToolsTopbar() {
   });
 }
 
-// ============================================================================
-// MENU DA 1ª CAIXA: SELETOR DAS 4 APLICAÇÕES DE FERRAMENTAS
-// ============================================================================
-
 function openPrimaryToolsDropdown() {
   if (!menuHostEl) return;
   activeDropdown = 'primary';
@@ -586,10 +590,6 @@ function openPrimaryToolsDropdown() {
   });
 }
 
-// ============================================================================
-// MENU DA 2ª CAIXA: CONTEÚDO DINÂMICO POR APLICAÇÃO
-// ============================================================================
-
 function getSecondaryMenuPosStyle(widthPx = 340) {
   const topPx = getWorkspaceTopbarAnchorTop();
   const secRect = document.getElementById('btn-ws-top-secondary')?.getBoundingClientRect();
@@ -602,23 +602,37 @@ function getSecondaryMenuPosStyle(widthPx = 340) {
   return `top:${topPx}px;right:8px;width:${maxW}px;`;
 }
 
+function syncEpubShortcutChips() {
+  if (!menuHostEl) return;
+  const curNorm = normalizePathSimple(epubSearchState.browsePath).toLowerCase();
+  const hasQuery = Boolean(epubSearchState.query.trim());
+  menuHostEl.querySelectorAll('.tws-chip-btn[data-tws-epub-nav]').forEach((chip) => {
+    const chipNorm = normalizePathSimple(chip.getAttribute('data-tws-epub-nav') || '').toLowerCase();
+    const isAct = !hasQuery && Boolean(chipNorm) && chipNorm === curNorm;
+    chip.classList.toggle('is-active', isAct);
+    chip.setAttribute('aria-pressed', isAct ? 'true' : 'false');
+  });
+}
+
 async function loadEpubSearchFolder(targetPath) {
   const seq = ++epubSearchState.seq;
+  epubSearchState.browsePath = normalizePathSimple(targetPath) || '/storage/emulated/0';
   epubSearchState.loading = true;
   epubSearchState.permissionError = false;
   if (activeDropdown === 'secondary' && activeTab === 'epub_pdf') {
+    syncEpubShortcutChips();
     renderEpubSearchListOnly();
   }
 
   try {
     const res = await nativeBridge.fmListDirectory({
-      path: targetPath,
+      path: epubSearchState.browsePath,
       showHidden: false,
       sortBy: 'name',
       sortDir: 'asc'
     });
     if (seq !== epubSearchState.seq) return;
-    epubSearchState.browsePath = (res && res.currentPath) || targetPath;
+    epubSearchState.browsePath = normalizePathSimple((res && res.currentPath) || epubSearchState.browsePath);
     epubSearchState.parentPath = (res && res.parentPath) || '';
     const raw = Array.isArray(res && res.entries) ? res.entries : [];
     epubSearchState.browseEntries = raw.filter((e) => e && (e.isDirectory || e.isEpub));
@@ -631,7 +645,7 @@ async function loadEpubSearchFolder(targetPath) {
     if (msg.includes('permiss')) {
       epubSearchState.permissionError = true;
       epubSearchState.browseEntries = [];
-    } else if (targetPath !== '/storage/emulated/0') {
+    } else if (epubSearchState.browsePath !== '/storage/emulated/0') {
       await loadEpubSearchFolder('/storage/emulated/0');
       return;
     } else {
@@ -641,6 +655,7 @@ async function loadEpubSearchFolder(targetPath) {
     if (seq === epubSearchState.seq) {
       epubSearchState.loading = false;
       if (activeDropdown === 'secondary' && activeTab === 'epub_pdf') {
+        syncEpubShortcutChips();
         renderEpubSearchListOnly();
       }
     }
@@ -659,7 +674,6 @@ async function ensureEpubQuickIndex() {
     '/storage/emulated/0/EstudoBiblico/Exportacoes'
   ];
 
-  // Varredura rápida (até 2 níveis) nas pastas principais do aparelho
   const queue = dirsToScan.map((p) => ({ path: p, depth: 0 }));
   let visited = 0;
 
@@ -697,11 +711,13 @@ async function ensureEpubQuickIndex() {
 
 function renderEpubSearchListOnly() {
   if (!menuHostEl) return;
+  syncEpubShortcutChips();
+
   const listEl = menuHostEl.querySelector('#tws-epub-results');
   const pathLbl = menuHostEl.querySelector('#tws-epub-cur-path');
   if (pathLbl) {
     pathLbl.textContent = epubSearchState.query.trim()
-      ? `Resultados da pesquisa em Download, Documentos e Biblioteca`
+      ? 'Resultados da pesquisa em Download, Documentos e Biblioteca'
       : shortFolderPath(epubSearchState.browsePath);
   }
   if (!listEl) return;
@@ -798,7 +814,6 @@ function openSecondaryToolsDropdown() {
 
   const posStyle = getSecondaryMenuPosStyle(activeTab === 'epub_pdf' ? 370 : 320);
 
-  // 1. EXPLORADOR: opções de exibição (2 ou 4 itens lado a lado em cada tela, ou Lista)
   if (activeTab === 'explorer') {
     const st = explorerInstance && typeof explorerInstance.getTopbarState === 'function'
       ? explorerInstance.getTopbarState()
@@ -842,11 +857,11 @@ function openSecondaryToolsDropdown() {
     return;
   }
 
-  // 2. EPUB -> PDF: barra de pesquisa para procurar arquivos EPUB + navegação por pastas
   if (activeTab === 'epub_pdf') {
     const epubState = epubToPdfInstance && typeof epubToPdfInstance.getTopbarState === 'function'
       ? epubToPdfInstance.getTopbarState()
       : { fileName: '', selectedPath: '' };
+    const curNorm = normalizePathSimple(epubSearchState.browsePath).toLowerCase();
 
     menuHostEl.innerHTML = `
       <div class="tws-menu-backdrop" id="tws-menu-bg"></div>
@@ -864,9 +879,10 @@ function openSecondaryToolsDropdown() {
             ${epubState.selectedPath ? '<button type="button" class="tws-chip-btn" id="tws-epub-reinspect" title="Reanalisar atual">&#8635;</button>' : ''}
           </div>
           <div class="tws-chip-strip">
-            ${EPUB_SEARCH_ROOTS.map((r) => `
-              <button type="button" class="tws-chip-btn${epubSearchState.browsePath === r.path && !epubSearchState.query ? ' is-active' : ''}" data-tws-epub-nav="${escapeHtml(r.path)}">${escapeHtml(r.label)}</button>
-            `).join('')}
+            ${EPUB_SEARCH_ROOTS.map((r) => {
+              const isAct = !epubSearchState.query.trim() && normalizePathSimple(r.path).toLowerCase() === curNorm;
+              return `<button type="button" class="tws-chip-btn${isAct ? ' is-active' : ''}" data-tws-epub-nav="${escapeHtml(r.path)}" aria-pressed="${isAct ? 'true' : 'false'}">${escapeHtml(r.label)}</button>`;
+            }).join('')}
           </div>
           <div id="tws-epub-cur-path" style="font-size:11px;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></div>
         </div>
@@ -892,7 +908,7 @@ function openSecondaryToolsDropdown() {
       }
     });
 
-    menuHostEl.querySelectorAll('[data-tws-epub-nav]').forEach((btn) => {
+    menuHostEl.querySelectorAll('.tws-chip-strip [data-tws-epub-nav]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const target = btn.getAttribute('data-tws-epub-nav') || '';
         epubSearchState.query = '';
@@ -931,7 +947,6 @@ function openSecondaryToolsDropdown() {
     return;
   }
 
-  // 3. CRIADOR MYSWORD: Projeto, Conteúdo, Validar e Compilar, Salvar
   if (activeTab === 'mysword') {
     const st = myswordBuilderInstance && typeof myswordBuilderInstance.getTopbarState === 'function'
       ? myswordBuilderInstance.getTopbarState()
@@ -984,7 +999,6 @@ function openSecondaryToolsDropdown() {
     return;
   }
 
-  // 4. TRADUTOR PDF/EPUB: Preparar, Traduzir, Remontar
   if (activeTab === 'translate') {
     const st = docTranslatorInstance && typeof docTranslatorInstance.getTopbarState === 'function'
       ? docTranslatorInstance.getTopbarState()
