@@ -581,6 +581,7 @@ export function openViewsDropdown({
   onOpenVisualStudio,
   onOpenSacrifices,
   onOpenGeminiAi,
+  onOpenTools,
   onOpenUnifiedSearch,
   onOpenBibleSearch,
   onOpenSettings
@@ -613,6 +614,7 @@ export function openViewsDropdown({
       ${typeof onOpenVisualStudio === 'function' ? menuItem('visual-studio', 'Estúdio Visual', 'visualStudio', currentWs === 'visual_studio') : ''}
       ${typeof onOpenSacrifices === 'function' ? menuItem('sacrifices', 'Sistema Sacrificial', 'sacrifices', currentWs === 'sacrifices') : ''}
       ${typeof onOpenGeminiAi === 'function' ? menuItem('gemini-ai', 'IA', 'geminiAi', currentWs === 'gemini_ai') : ''}
+      ${typeof onOpenTools === 'function' ? menuItem('tools', 'Ferramentas', 'tools', currentWs === 'tools') : ''}
       ${menuItem('unified-search', 'Pesquisa Unificada', 'search', currentWs === 'search')}
 
       <div class="ms-drawer-sep"></div>
@@ -638,6 +640,7 @@ export function openViewsDropdown({
     else if (act === 'visual-studio' && typeof onOpenVisualStudio === 'function') onOpenVisualStudio();
     else if (act === 'sacrifices' && typeof onOpenSacrifices === 'function') onOpenSacrifices();
     else if (act === 'gemini-ai' && typeof onOpenGeminiAi === 'function') onOpenGeminiAi();
+    else if (act === 'tools' && typeof onOpenTools === 'function') onOpenTools();
     else if (act === 'unified-search') {
       if (typeof onOpenUnifiedSearch === 'function') onOpenUnifiedSearch(store.getActiveMode());
       else if (typeof onOpenBibleSearch === 'function') onOpenBibleSearch();
@@ -1262,7 +1265,7 @@ export async function openModuleDropdown({
  *     e banco/lista de Epígrafes no final)
  *   • Biblioteca: Organizador IA, Backup no celular, Adicionar livro + Capas em lote (página atual)
  *   • Exegese: herda as opções da aplicação mãe (`subArea`) + secções próprias da Exegese
- *   • Mapas / Fotos / outros: delega ao fornecedor dinâmico registado em `registerOverflowAreaProvider`
+ *   • Mapas / Fotos / Ferramentas / outros: delega ao fornecedor dinâmico registado em `registerOverflowAreaProvider`
  */
 export function openOverflowDropdown({ activeWorkspace = '', subArea = '' } = {}) {
   closeShellPopover();
@@ -1970,7 +1973,7 @@ export function openOverflowDropdown({ activeWorkspace = '', subArea = '' } = {}
     bindTextEvents();
     bindStaticEventsForWorkspace(inheritedWs);
 
-    // Injeta secções dinâmicas registadas pela área ativa (Exegese, Mapas, Fotos, etc.)
+    // Injeta secções dinâmicas registadas pela área ativa (Exegese, Mapas, Fotos, Ferramentas, etc.)
     const dynHost = bodyEl.querySelector('#ov-dynamic-provider-host');
     const provider = overflowAreaProviders.get(currentWs);
     if (dynHost && typeof provider === 'function') {
