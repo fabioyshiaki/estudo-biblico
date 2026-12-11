@@ -158,6 +158,11 @@ import {
   closeGeminiStudioModal
 } from '../ui/gemini-studio-modal.js';
 import {
+  openToolsWorkspaceModal,
+  closeToolsWorkspaceModal,
+  ensureToolsWorkspaceStyles
+} from '../ui/tools-workspace-modal.js';
+import {
   openAiQuickAssistant,
   closeAiQuickAssistant,
   initAiQuickAssistantBar
@@ -350,6 +355,7 @@ function openWorkspaceById(ws) {
   else if (target === 'visual_studio') openVisualStudioDialog({ restoreMemory: true });
   else if (target === 'sacrifices') openSacrificesDialog({ restoreMemory: true });
   else if (target === 'gemini_ai') openGeminiAiDialog({ restoreMemory: true });
+  else if (target === 'tools') openToolsDialog({ restoreMemory: true });
   else if (target === 'search') openUnifiedSearchDialog({ restoreMemory: true });
   else enterReaderWorkspace('bible', { resetScroll: false });
 }
@@ -368,6 +374,7 @@ function closeWorkspaceById(ws, { keepTab = false } = {}) {
   else if (target === 'visual_studio') closeVisualStudioModal();
   else if (target === 'sacrifices') closeSacrificesWorkspaceModal();
   else if (target === 'gemini_ai') closeGeminiStudioModal();
+  else if (target === 'tools') closeToolsWorkspaceModal();
   else if (target === 'search') closeUnifiedSearchModal();
   else if (READER_WORKSPACES.has(target)) saveCurrentReaderScroll();
 }
@@ -510,6 +517,7 @@ function closeAllDockedWorkspaces({ keep = '' } = {}) {
   if (keep !== 'visual_studio') closeVisualStudioModal();
   if (keep !== 'sacrifices') closeSacrificesWorkspaceModal();
   if (keep !== 'gemini_ai') closeGeminiStudioModal();
+  if (keep !== 'tools') closeToolsWorkspaceModal();
   if (keep !== 'search') closeUnifiedSearchModal();
 
   if (!keep) {
@@ -1500,6 +1508,29 @@ function openGeminiAiDialog({
   });
 }
 
+function openToolsDialog({
+  initialTab = '',
+  initialFilePath = '',
+  restoreMemory = true
+} = {}) {
+  saveCurrentReaderScroll();
+  closeTransientUi();
+  closeAllDockedWorkspaces({ keep: 'tools' });
+
+  markActiveWorkspace('tools');
+  syncModeChrome();
+
+  const hasExplicit = Boolean(initialTab || initialFilePath);
+  const shouldRestore = restoreMemory && !hasExplicit;
+
+  openToolsWorkspaceModal({
+    initialTab,
+    initialFilePath,
+    restoreMemory: shouldRestore,
+    onToast: showToast
+  });
+}
+
 function openXrefsDialog({
   book = 0,
   chapter = 0,
@@ -2219,6 +2250,7 @@ function bindShellEvents() {
       onOpenVisualStudio: () => openVisualStudioDialog({ restoreMemory: true }),
       onOpenSacrifices: () => openSacrificesDialog({ restoreMemory: true }),
       onOpenGeminiAi: () => openGeminiAiDialog({ restoreMemory: true }),
+      onOpenTools: () => openToolsDialog({ restoreMemory: true }),
       onOpenUnifiedSearch: () => openUnifiedSearchDialog({ restoreMemory: true }),
       onOpenSettings: () => openSettingsSafe({
         initialTab: 'sources',
@@ -2255,6 +2287,15 @@ function bindShellEvents() {
       verse: Number(detail.verse) || 0,
       initialTab: typeof detail.initialTab === 'string' ? detail.initialTab : '',
       restoreMemory: false
+    });
+  });
+
+  window.addEventListener('app:open-tools-workspace', (ev) => {
+    const detail = (ev && ev.detail && typeof ev.detail === 'object') ? ev.detail : {};
+    openToolsDialog({
+      initialTab: typeof detail.initialTab === 'string' ? detail.initialTab : '',
+      initialFilePath: typeof detail.initialFilePath === 'string' ? detail.initialFilePath : '',
+      restoreMemory: detail.restoreMemory !== false
     });
   });
 
@@ -2612,6 +2653,7 @@ async function restoreInitialWorkspace() {
   else if (savedWs === 'visual_studio') openVisualStudioDialog({ restoreMemory: true });
   else if (savedWs === 'sacrifices') openSacrificesDialog({ restoreMemory: true });
   else if (savedWs === 'gemini_ai') openGeminiAiDialog({ restoreMemory: true });
+  else if (savedWs === 'tools') openToolsDialog({ restoreMemory: true });
   else if (savedWs === 'search') openUnifiedSearchDialog({ restoreMemory: true });
   else {
     markActiveWorkspace(store.getActiveMode());
@@ -2646,6 +2688,7 @@ async function bootstrap() {
   ensureExegesisStyles();
   ensureMaculaPanelStyles();
   ensureSacrificesPanelStyles();
+  ensureToolsWorkspaceStyles();
   ensureAllGeoLayersLoaded().catch(() => {});
   ensureAerialPhotosLoaded().catch(() => {});
 
@@ -2673,6 +2716,7 @@ async function bootstrap() {
     openEvents: (opts) => openEventsDialog(opts || {}),
     openVisualStudio: (opts) => openVisualStudioDialog(opts || {}),
     openSacrifices: (opts) => openSacrificesDialog(opts || {}),
+    openTools: (opts) => openToolsDialog(opts || {}),
     openXrefs: (opts) => openXrefsDialog(opts || {}),
     openDictionaryTerm: (term, opts) => openDictionaryPopupFromApp(term, opts || {}),
     openCommentary: (opts) => openCommentaryPopupFromApp(opts || {}),
