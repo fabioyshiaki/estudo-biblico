@@ -1,8 +1,8 @@
 /**
  * Interface do Criador de Módulos MySword (.bbl, .cmt, .dct, .bok) — Fase 17C (atualizado).
  * - Projeto, Conteúdo, Validar e Compilar e Salvar controlados exclusivamente pela 2ª caixa da barra superior.
+ * - Seletor de arquivos com atalhos de pasta funcionais e destaque visual da pasta ativa.
  * - Projetos salvos continuamente em disco (EstudoBiblico/Backups/MySwordBuilder) com auto-save.
- * - Edição manual paginada, colagem em lote, importação nativa (PDF/EPUB/JSON/CSV/TXT/SQLite) e IA opcional.
  */
 
 import { nativeBridge } from '../bridge/native-bridge.js';
@@ -18,6 +18,15 @@ const DEFAULT_LIBRARY_DIR = '/storage/emulated/0/EstudoBiblico/Modulos/Bibliotec
 const DEFAULT_MODULES_DIR = '/storage/emulated/0/EstudoBiblico/Modulos';
 const DEFAULT_EXPORTS_DIR = '/storage/emulated/0/EstudoBiblico/Exportacoes';
 const PAGE_SIZE = 40;
+
+const PICKER_SHORTCUTS = Object.freeze([
+  { label: 'Download', path: ANDROID_DOWNLOAD_DIR },
+  { label: 'Documentos', path: ANDROID_DOCUMENTS_DIR },
+  { label: 'Inbox', path: DEFAULT_INBOX_DIR },
+  { label: 'Biblioteca', path: DEFAULT_LIBRARY_DIR },
+  { label: 'Módulos', path: DEFAULT_MODULES_DIR },
+  { label: 'Interno', path: '/storage/emulated/0' }
+]);
 
 const IMPORTABLE_EXTS = new Set([
   'pdf', 'epub', 'json', 'csv', 'tsv', 'txt', 'db', 'sqlite', 'sqlite3', 'mybible'
@@ -68,6 +77,12 @@ function escapeHtml(str) {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
+}
+
+function normalizePathSimple(p) {
+  const s = String(p || '').trim().replace(/\\+/g, '/');
+  if (!s) return '';
+  return s.length > 1 ? s.replace(/\/+$/, '') : s;
 }
 
 function formatBytes(bytes) {
@@ -356,7 +371,6 @@ function parseBatchPastedText(rawText, kind, fallbackBook = 1, fallbackChapter =
   });
   return entries;
 }
-
 function buildAiHelperPrompt(project, topicRequest) {
   const k = normalizeKind(project && project.kind);
   const meta = (project && project.meta) || {};
@@ -759,6 +773,7 @@ export function createToolsMySwordBuilder({
   let pickerParent = '';
   let pickerEntries = [];
   let pickerLoading = false;
+  let pickerSeq = 0;
 
   let validating = false;
   let compiling = false;
@@ -971,17 +986,20 @@ export function createToolsMySwordBuilder({
   }
 
   async function loadPickerFolder(targetPath) {
+    const seq = ++pickerSeq;
+    const reqPath = normalizePathSimple(targetPath) || '/storage/emulated/0';
+    pickerPath = reqPath;
     pickerLoading = true;
     render();
     try {
       const res = await nativeBridge.fmListDirectory({
-        path: targetPath,
+        path: reqPath,
         showHidden: false,
         sortBy: 'name',
         sortDir: 'asc'
       });
-      if (destroyed) return;
-      pickerPath = (res && res.currentPath) || targetPath;
+      if (destroyed || seq !== pickerSeq) return;
+      pickerPath = normalizePathSimple((res && res.currentPath) || reqPath);
       pickerParent = (res && res.parentPath) || '';
       const raw = Array.isArray(res && res.entries) ? res.entries : [];
       pickerEntries = raw.filter((e) => {
@@ -990,15 +1008,17 @@ export function createToolsMySwordBuilder({
         return IMPORTABLE_EXTS.has(getExtLower(e.name));
       });
     } catch (err) {
-      if (destroyed) return;
-      if (targetPath !== '/storage/emulated/0') {
+      if (destroyed || seq !== pickerSeq) return;
+      if (reqPath !== '/storage/emulated/0') {
         await loadPickerFolder('/storage/emulated/0');
         return;
       }
       pickerEntries = [];
     } finally {
-      pickerLoading = false;
-      if (!destroyed) render();
+      if (!destroyed && seq === pickerSeq) {
+        pickerLoading = false;
+        render();
+      }
     }
   }
 
@@ -1082,8 +1102,7 @@ export function createToolsMySwordBuilder({
     }
     return out;
   }
-
-function renderProjectStepHtml() {
+  function renderProjectStepHtml() {
     const kMeta = KIND_META[project.kind] || KIND_META.dictionary;
     const m = project.meta || {};
 
@@ -1604,8 +1623,9 @@ function renderProjectStepHtml() {
 
   function renderPickerHtml() {
     if (!pickerOpen) return '';
+    const curNorm = normalizePathSimple(pickerPath).toLowerCase();
     return `
-      <div class="tmsb-picker-backdrop" data-tmsb-picker-close="1">
+      <div class="tmsb-picker-backdrop" id="tmsb-picker-backdrop">
         <div class="tmsb-picker-card">
           <div class="tmsb-picker-head">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
@@ -1613,12 +1633,10 @@ function renderProjectStepHtml() {
               <button type="button" class="tmsb-btn tmsb-btn--sm" data-tmsb-picker-close="1">Fechar</button>
             </div>
             <div style="display:flex;gap:5px;flex-wrap:wrap;">
-              <button type="button" class="tmsb-btn tmsb-btn--sm" data-tmsb-pick-nav="${ANDROID_DOWNLOAD_DIR}">Download</button>
-              <button type="button" class="tmsb-btn tmsb-btn--sm" data-tmsb-pick-nav="${ANDROID_DOCUMENTS_DIR}">Documentos</button>
-              <button type="button" class="tmsb-btn tmsb-btn--sm" data-tmsb-pick-nav="${DEFAULT_INBOX_DIR}">Inbox</button>
-              <button type="button" class="tmsb-btn tmsb-btn--sm" data-tmsb-pick-nav="${DEFAULT_LIBRARY_DIR}">Biblioteca</button>
-              <button type="button" class="tmsb-btn tmsb-btn--sm" data-tmsb-pick-nav="${DEFAULT_MODULES_DIR}">Módulos</button>
-              <button type="button" class="tmsb-btn tmsb-btn--sm" data-tmsb-pick-nav="/storage/emulated/0">Interno</button>
+              ${PICKER_SHORTCUTS.map((sc) => {
+                const isAct = normalizePathSimple(sc.path).toLowerCase() === curNorm;
+                return `<button type="button" class="tmsb-btn tmsb-btn--sm${isAct ? ' tmsb-btn--primary' : ''}" data-tmsb-pick-nav="${escapeHtml(sc.path)}" aria-pressed="${isAct ? 'true' : 'false'}">${escapeHtml(sc.label)}</button>`;
+              }).join('')}
             </div>
             <div class="tmsb-muted" style="word-break:break-all;">${escapeHtml(pickerPath)}</div>
           </div>
@@ -1691,11 +1709,13 @@ function renderProjectStepHtml() {
   function onHostClick(ev) {
     if (destroyed) return;
 
-    const closePickerEl = ev.target.closest('[data-tmsb-picker-close]');
-    if (closePickerEl) {
-      if (closePickerEl.classList.contains('tmsb-picker-backdrop') && ev.target !== closePickerEl) {
-        return;
-      }
+    // Fecha o seletor SOMENTE se clicar exatamente no fundo escuro ou no botão "Fechar"
+    if (ev.target && ev.target.id === 'tmsb-picker-backdrop') {
+      pickerOpen = false;
+      render();
+      return;
+    }
+    if (ev.target.closest('[data-tmsb-picker-close]')) {
       pickerOpen = false;
       render();
       return;
