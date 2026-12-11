@@ -1,12 +1,8 @@
 /**
- * Serviço de Epígrafes (Títulos de Perícopes / Seções Bíblicas) — v1.0.
- * - Gerencia múltiplos bancos de dados de epígrafes em português ou traduzidas (`data/epigraphs-pt.json`,
- *   gerado no build com múltiplas fontes selecionáveis: BSB Traduzida PT-BR, Bíblia Livre PT-BR,
- *   Perícopes Clássicas PT-BR).
- * - Também detecta automaticamente Bíblias MySword instaladas no dispositivo que possuem tags <TS>
- *   para reaproveitar suas epígrafes em livros/capítulos de Bíblias que não tenham epígrafes próprias.
- * - Oferece um modal pesquisável com a lista completa de epígrafes (por fonte, livro ou termo)
- *   com navegação direta para o versículo correspondente.
+ * Serviço de Epígrafes (Títulos de Perícopes / Seções Bíblicas) — v1.1.
+ * - Gerencia múltiplos bancos de dados de epígrafes em português ou traduzidas (`data/epigraphs-pt.json`).
+ * - Evita varreduras SQLite lentas em todos os módulos instalados durante a abertura da Bíblia;
+ *   o modo automático usa diretamente os bancos leves embutidos em português.
  */
 
 import { nativeBridge } from '../bridge/native-bridge.js';
@@ -94,7 +90,6 @@ function extractTsHeadingsFromRaw(rawScripture) {
   const src = String(rawScripture || '');
   if (!/<TS\d?>/i.test(src)) return [];
 
-  // Remove notas de rodapé embutidas antes de ler <TS>
   const withoutNotes = src.replace(/<RF(?:\s+[^>]*)?>[\s\S]*?<\/?Rf>/gi, '');
   const headings = [];
   const re = /<TS\d?>([\s\S]*?)<\/?Ts\d?>/gi;
@@ -291,9 +286,6 @@ export async function ensureBuiltinEpigraphsLoaded() {
   return builtinLoadPromise;
 }
 
-/**
- * Descobre rapidamente quais Bíblias MySword instaladas contêm tags <TS> de epígrafe.
- */
 export async function scanInstalledEpigraphBibles() {
   if (installedScanCache) return installedScanCache;
   if (installedScanPromise) return installedScanPromise;
@@ -438,17 +430,26 @@ async function getModuleChapterMap(modulePath, bookId, chapter) {
   return map;
 }
 
-async function resolveEpigraphMapForChapter(bookId, chapter, { activeBiblePath = '', sourceId = '' } = {}) {
+async function resolveEpigraphMapForChapter(bookId, chapter, { sourceId = '' } = {}) {
   const prefs = store.getPrefs();
   const chosenId = String(sourceId || prefs.epigraphSource || 'auto').trim();
-  const [builtin, installed] = await Promise.all([
-    ensureBuiltinEpigraphsLoaded().catch(() => ({ sources: [] })),
-    scanInstalledEpigraphBibles().catch(() => [])
-  ]);
 
+  // Fonte específica de uma Bíblia instalada (somente quando escolhida explicitamente)
+  if (chosenId.startsWith('module:')) {
+    const modPath = chosenId.slice('module:'.length);
+    if (modPath) {
+      const map = await getModuleChapterMap(modPath, bookId, chapter);
+      if (map.size > 0) {
+        const modMeta = store.getBibles().find((m) => m.path === modPath);
+        return { map, sourceLabel: (modMeta && (modMeta.abbr || modMeta.title)) || 'Epígrafes' };
+      }
+    }
+    return { map: new Map(), sourceLabel: '' };
+  }
+
+  const builtin = await ensureBuiltinEpigraphsLoaded().catch(() => ({ sources: [] }));
   const builtinSources = Array.isArray(builtin && builtin.sources) ? builtin.sources : [];
 
-  // 1. Fonte específica de banco embutido
   if (chosenId.startsWith('builtin:')) {
     const rawId = chosenId.slice('builtin:'.length);
     const src = builtinSources.find((s) => s.id === rawId);
@@ -460,20 +461,7 @@ async function resolveEpigraphMapForChapter(bookId, chapter, { activeBiblePath =
     }
   }
 
-  // 2. Fonte específica de uma Bíblia instalada
-  if (chosenId.startsWith('module:')) {
-    const modPath = chosenId.slice('module:'.length);
-    if (modPath) {
-      const map = await getModuleChapterMap(modPath, bookId, chapter);
-      if (map.size > 0) {
-        const modMeta = installed.find((m) => m.path === modPath);
-        return { map, sourceLabel: (modMeta && modMeta.abbr) || 'Epígrafes' };
-      }
-    }
-  }
-
-  // 3. Automático: percorre bancos embutidos em PT-BR e, se não houver (ex.: deuterocanônicos),
-  // tenta Bíblias instaladas com tags <TS>
+  // Modo automático: usa apenas os bancos embutidos em memória (sem varrer todas as Bíblias SQLite)
   for (const src of builtinSources) {
     const map = getBuiltinChapterMap(src, bookId, chapter);
     if (map.size > 0) {
@@ -481,21 +469,9 @@ async function resolveEpigraphMapForChapter(bookId, chapter, { activeBiblePath =
     }
   }
 
-  for (const mod of installed) {
-    if (activeBiblePath && mod.path === activeBiblePath) continue;
-    const map = await getModuleChapterMap(mod.path, bookId, chapter);
-    if (map.size > 0) {
-      return { map, sourceLabel: mod.abbr || 'Bíblia' };
-    }
-  }
-
   return { map: new Map(), sourceLabel: '' };
 }
 
-/**
- * Se a opção `fillMissingEpigraphs` estiver ativa e o capítulo/livro atual não possuir
- * epígrafes próprias, injeta as epígrafes da fonte escolhida nos versículos correspondentes.
- */
 export async function enrichChapterWithEpigraphs(activeBible, bookId, chapter, verses) {
   const list = Array.isArray(verses) ? verses : [];
   if (!list.length) return list;
@@ -634,10 +610,6 @@ async function listModuleEpigraphEntries(modulePath, { bookFilter = 0, query = '
   return filtered;
 }
 
-/**
- * Abre uma caixa (modal) com a lista pesquisável de epígrafes em português ou traduzidas,
- * permitindo escolher entre os bancos de epígrafes disponíveis e navegar ao versículo tocado.
- */
 export async function openEpigraphsBrowserModal({
   book = 0,
   onNavigate = null
