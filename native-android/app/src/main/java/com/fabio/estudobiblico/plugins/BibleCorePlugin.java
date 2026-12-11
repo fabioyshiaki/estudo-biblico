@@ -1536,6 +1536,179 @@ public class BibleCorePlugin extends Plugin {
     }
 
     // =========================================================================
+    // EXPLORADOR DE ARQUIVOS DUAL-PANE (FASE 17A — ToolsFileManagerEngine)
+    // =========================================================================
+
+    @PluginMethod
+    public void fmListDirectory(PluginCall call) {
+        String path = call.getString("path", "");
+        boolean showHidden = Boolean.TRUE.equals(call.getBoolean("showHidden", false));
+        String sortBy = call.getString("sortBy", "name");
+        String sortDir = call.getString("sortDir", "asc");
+
+        executor.execute(() -> {
+            try {
+                if (!hasStorageAccess()) {
+                    call.reject("Permissão de acesso aos arquivos não concedida.");
+                    return;
+                }
+                JSObject ret = ToolsFileManagerEngine.listDirectory(path, showHidden, sortBy, sortDir);
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject("Erro ao listar pasta: " + e.getMessage());
+            }
+        });
+    }
+
+    @PluginMethod
+    public void fmCreateFolder(PluginCall call) {
+        String parentPath = call.getString("parentPath", "");
+        String folderName = call.getString("folderName", "");
+
+        executor.execute(() -> {
+            try {
+                if (!hasStorageAccess()) {
+                    call.reject("Permissão de acesso aos arquivos não concedida.");
+                    return;
+                }
+                JSObject ret = ToolsFileManagerEngine.createFolder(parentPath, folderName);
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject("Erro ao criar pasta: " + e.getMessage());
+            }
+        });
+    }
+
+    @PluginMethod
+    public void fmRename(PluginCall call) {
+        String path = call.getString("path", "");
+        String newName = call.getString("newName", "");
+
+        executor.execute(() -> {
+            try {
+                if (!hasStorageAccess()) {
+                    call.reject("Permissão de acesso aos arquivos não concedida.");
+                    return;
+                }
+                JSObject ret = ToolsFileManagerEngine.renameItem(path, newName);
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject("Erro ao renomear: " + e.getMessage());
+            }
+        });
+    }
+
+    @PluginMethod
+    public void fmDelete(PluginCall call) {
+        JSArray pathsArr = call.getArray("paths");
+        List<String> paths = extractStringList(pathsArr);
+
+        executor.execute(() -> {
+            try {
+                if (!hasStorageAccess()) {
+                    call.reject("Permissão de acesso aos arquivos não concedida.");
+                    return;
+                }
+                JSObject ret = ToolsFileManagerEngine.deleteItems(paths);
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject("Erro ao apagar itens: " + e.getMessage());
+            }
+        });
+    }
+
+    @PluginMethod
+    public void fmCopy(PluginCall call) {
+        JSArray pathsArr = call.getArray("paths");
+        List<String> paths = extractStringList(pathsArr);
+        String destDirPath = call.getString("destDirPath", "");
+        boolean overwrite = Boolean.TRUE.equals(call.getBoolean("overwrite", false));
+
+        executor.execute(() -> {
+            try {
+                if (!hasStorageAccess()) {
+                    call.reject("Permissão de acesso aos arquivos não concedida.");
+                    return;
+                }
+                JSObject ret = ToolsFileManagerEngine.copyItems(paths, destDirPath, overwrite);
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject("Erro ao copiar itens: " + e.getMessage());
+            }
+        });
+    }
+
+    @PluginMethod
+    public void fmMove(PluginCall call) {
+        JSArray pathsArr = call.getArray("paths");
+        List<String> paths = extractStringList(pathsArr);
+        String destDirPath = call.getString("destDirPath", "");
+        boolean overwrite = Boolean.TRUE.equals(call.getBoolean("overwrite", false));
+
+        executor.execute(() -> {
+            try {
+                if (!hasStorageAccess()) {
+                    call.reject("Permissão de acesso aos arquivos não concedida.");
+                    return;
+                }
+                JSObject ret = ToolsFileManagerEngine.moveItems(paths, destDirPath, overwrite);
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject("Erro ao mover itens: " + e.getMessage());
+            }
+        });
+    }
+
+    @PluginMethod
+    public void fmGetProperties(PluginCall call) {
+        String path = call.getString("path", "");
+
+        executor.execute(() -> {
+            try {
+                if (!hasStorageAccess()) {
+                    call.reject("Permissão de acesso aos arquivos não concedida.");
+                    return;
+                }
+                JSObject ret = ToolsFileManagerEngine.getProperties(path);
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject("Erro ao ler propriedades: " + e.getMessage());
+            }
+        });
+    }
+
+    @PluginMethod
+    public void fmGetDocumentPreview(PluginCall call) {
+        String path = call.getString("path", "");
+        int maxWidth = call.getInt("maxWidth", 280);
+
+        executor.execute(() -> {
+            try {
+                if (!hasStorageAccess()) {
+                    call.reject("Permissão de acesso aos arquivos não concedida.");
+                    return;
+                }
+                JSObject ret = ToolsFileManagerEngine.getDocumentPreview(getContext(), path, maxWidth);
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject("Erro ao gerar prévia do documento: " + e.getMessage());
+            }
+        });
+    }
+
+    private List<String> extractStringList(JSArray arr) {
+        List<String> list = new ArrayList<>();
+        if (arr == null) return list;
+        for (int i = 0; i < arr.length(); i++) {
+            String item = arr.optString(i, "").trim();
+            if (!item.isEmpty()) {
+                list.add(item);
+            }
+        }
+        return list;
+    }
+
+    // =========================================================================
     // HELPERS — BANCOS LINGUÍSTICOS EXTERNOS INDEPENDENTES POR AUTOR
     // =========================================================================
 
@@ -1751,7 +1924,6 @@ public class BibleCorePlugin extends Plugin {
             if (item == null) continue;
             String toPath = item.optString("toPath", "").trim();
             if (!toPath.isEmpty() && sqlPool != null) {
-                // Garante que qualquer handle antigo dessa Bíblia seja fechado antes de reinspecionar
                 sqlPool.closePath(toPath);
             }
             mergedMoved.put(item);
