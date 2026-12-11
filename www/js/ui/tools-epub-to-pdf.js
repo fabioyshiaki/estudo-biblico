@@ -1,7 +1,7 @@
 /**
- * Interface do Conversor EPUB -> PDF com Aparência de Livro Físico (Fase 17B).
- * Conecta-se aos métodos nativos `epubInspectForPdf` e `epubConvertToPdf`
- * implementados em `ToolsEpubToPdfEngine.java`.
+ * Interface do Conversor EPUB -> PDF com Aparência de Livro Físico (Fase 17B — atualizado).
+ * - A barra de pesquisa e seleção de arquivos EPUB fica exclusivamente na 2ª caixa da barra superior.
+ * - Conecta-se aos métodos nativos `epubInspectForPdf` e `epubConvertToPdf` (ToolsEpubToPdfEngine.java).
  */
 
 import { nativeBridge } from '../bridge/native-bridge.js';
@@ -11,8 +11,6 @@ import { renderUiIcon } from './ui-icons.js';
 const PREFS_KEY = 'estudo_biblico_tools_epub_pdf_prefs_v1';
 const DEFAULT_EXPORTS_DIR = '/storage/emulated/0/EstudoBiblico/Exportacoes';
 const DEFAULT_LIBRARY_DIR = '/storage/emulated/0/EstudoBiblico/Modulos/Biblioteca';
-const DEFAULT_DOWNLOAD_DIR = '/storage/emulated/0/EstudoBiblico/Download';
-const DEFAULT_ROOT_DIR = '/storage/emulated/0/EstudoBiblico';
 
 const DEFAULT_OPTIONS = Object.freeze({
   pageSize: '14x21',
@@ -81,10 +79,13 @@ function saveOptions(opts) {
 
 export function ensureEpubToPdfStyles() {
   if (typeof document === 'undefined') return;
-  if (document.getElementById('tools-epub-pdf-styles')) return;
+  let st = document.getElementById('tools-epub-pdf-styles');
+  if (!st) {
+    st = document.createElement('style');
+    st.id = 'tools-epub-pdf-styles';
+    document.head.appendChild(st);
+  }
 
-  const st = document.createElement('style');
-  st.id = 'tools-epub-pdf-styles';
   st.textContent = `
     .tep-root {
       position: relative;
@@ -139,24 +140,14 @@ export function ensureEpubToPdfStyles() {
       color: var(--text-muted, #5a616a);
       line-height: 1.45;
     }
-    .tep-file-row {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      flex-wrap: wrap;
-    }
-    .tep-file-pill {
-      flex: 1 1 220px;
-      min-width: 0;
-      padding: 8px 10px;
+    .tep-empty-hint {
+      padding: 11px 12px;
       border-radius: 9px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.16));
+      border: 1px dashed var(--border, rgba(31, 35, 40, 0.24));
       background: var(--bg-app, #f5f1e8);
-      font-size: 12.5px;
-      font-weight: 700;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
+      font-size: 12.6px;
+      line-height: 1.48;
+      color: var(--text-muted, #5a616a);
     }
     .tep-btn {
       min-height: 36px;
@@ -337,68 +328,14 @@ export function ensureEpubToPdfStyles() {
       font-size: 12.5px;
       font-weight: 600;
     }
-    /* SELETOR DE EPUB INLINE */
-    .tep-picker-backdrop {
-      position: fixed;
-      inset: 0;
-      z-index: 60;
-      background: rgba(12, 16, 22, 0.56);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      padding: 14px;
-    }
-    .tep-picker-card {
-      width: min(520px, 100%);
-      max-height: 82vh;
-      border-radius: 14px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.2));
-      background: var(--bg-surface, #fbf9f4);
-      color: var(--text-main, #1f2328);
-      display: flex;
-      flex-direction: column;
-      overflow: hidden;
-      box-shadow: 0 18px 44px rgba(0, 0, 0, 0.38);
-    }
-    .tep-picker-head {
-      padding: 12px 14px;
-      border-bottom: 1px solid var(--border, rgba(31, 35, 40, 0.14));
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
-    .tep-picker-list {
-      flex: 1 1 auto;
-      overflow-y: auto;
-      padding: 8px;
-      display: flex;
-      flex-direction: column;
-      gap: 5px;
-    }
-    .tep-picker-item {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      padding: 8px 10px;
-      border-radius: 9px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.12));
-      background: var(--bg-app, #f5f1e8);
-      color: var(--text-main, #1f2328);
-      font-family: inherit;
-      font-size: 12.8px;
-      font-weight: 700;
-      text-align: left;
-      cursor: pointer;
-    }
   `;
-  document.head.appendChild(st);
 }
 
 export function createToolsEpubToPdf({
   hostEl,
   initialFilePath = '',
   onToast = null,
+  onTopbarStateChange = null,
   onSwitchTab = null
 } = {}) {
   ensureEpubToPdfStyles();
@@ -407,6 +344,12 @@ export function createToolsEpubToPdf({
     if (!msg) return;
     if (typeof onToast === 'function') onToast(msg);
     else eventBus.emit(EVENTS.TOAST, msg);
+  };
+
+  const emitTopbarChange = () => {
+    if (typeof onTopbarStateChange === 'function') {
+      onTopbarStateChange();
+    }
   };
 
   let opts = loadSavedOptions();
@@ -420,13 +363,6 @@ export function createToolsEpubToPdf({
   let overrideTitle = '';
   let overrideAuthor = '';
   let overridePublisher = '';
-
-  // Estado do seletor de EPUB inline
-  let pickerOpen = false;
-  let pickerPath = DEFAULT_DOWNLOAD_DIR;
-  let pickerParent = '';
-  let pickerEntries = [];
-  let pickerLoading = false;
   let destroyed = false;
 
   async function inspectSelectedFile(filePath) {
@@ -435,6 +371,7 @@ export function createToolsEpubToPdf({
     inspectData = null;
     lastResult = null;
     errorMsg = '';
+    emitTopbarChange();
     if (!clean) {
       render();
       return;
@@ -458,6 +395,7 @@ export function createToolsEpubToPdf({
       errorMsg = (err && err.message) || 'Erro ao inspecionar o arquivo EPUB.';
     } finally {
       inspecting = false;
+      emitTopbarChange();
       if (!destroyed) render();
     }
   }
@@ -473,6 +411,7 @@ export function createToolsEpubToPdf({
     converting = true;
     errorMsg = '';
     lastResult = null;
+    emitTopbarChange();
     render();
 
     try {
@@ -512,81 +451,9 @@ export function createToolsEpubToPdf({
       notify(errorMsg);
     } finally {
       converting = false;
+      emitTopbarChange();
       if (!destroyed) render();
     }
-  }
-
-  async function loadPickerFolder(targetPath) {
-    pickerLoading = true;
-    render();
-    try {
-      const res = await nativeBridge.fmListDirectory({
-        path: targetPath,
-        showHidden: false,
-        sortBy: 'name',
-        sortDir: 'asc'
-      });
-      if (destroyed) return;
-      pickerPath = (res && res.currentPath) || targetPath;
-      pickerParent = (res && res.parentPath) || '';
-      const raw = Array.isArray(res && res.entries) ? res.entries : [];
-      pickerEntries = raw.filter((e) => e && (e.isDirectory || e.isEpub));
-    } catch (err) {
-      if (destroyed) return;
-      if (targetPath !== '/storage/emulated/0') {
-        await loadPickerFolder('/storage/emulated/0');
-        return;
-      }
-      pickerEntries = [];
-    } finally {
-      pickerLoading = false;
-      if (!destroyed) render();
-    }
-  }
-
-  function renderPickerHtml() {
-    if (!pickerOpen) return '';
-    return `
-      <div class="tep-picker-backdrop" data-tep-picker-close="1">
-        <div class="tep-picker-card">
-          <div class="tep-picker-head">
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
-              <strong>Selecionar arquivo EPUB</strong>
-              <button type="button" class="tep-btn" style="min-height:30px;padding:2px 10px;" data-tep-picker-close="1">Fechar</button>
-            </div>
-            <div style="display:flex;gap:5px;flex-wrap:wrap;">
-              <button type="button" class="tep-btn" style="min-height:28px;font-size:11.5px;" data-tep-pick-nav="${DEFAULT_DOWNLOAD_DIR}">Download</button>
-              <button type="button" class="tep-btn" style="min-height:28px;font-size:11.5px;" data-tep-pick-nav="${DEFAULT_LIBRARY_DIR}">Biblioteca</button>
-              <button type="button" class="tep-btn" style="min-height:28px;font-size:11.5px;" data-tep-pick-nav="${DEFAULT_ROOT_DIR}">EstudoBiblico</button>
-              <button type="button" class="tep-btn" style="min-height:28px;font-size:11.5px;" data-tep-pick-nav="/storage/emulated/0">Interno</button>
-            </div>
-            <div class="tep-muted" style="word-break:break-all;">${escapeHtml(pickerPath)}</div>
-          </div>
-          <div class="tep-picker-list">
-            ${pickerParent ? `
-              <button type="button" class="tep-picker-item" data-tep-pick-nav="${escapeHtml(pickerParent)}">
-                <span>&uarr; Voltar pasta anterior</span>
-                <span class="tep-muted">DIR</span>
-              </button>
-            ` : ''}
-            ${pickerLoading ? '<div class="tep-muted" style="padding:14px;text-align:center;">Carregando pasta...</div>' : ''}
-            ${!pickerLoading && !pickerEntries.length ? '<div class="tep-muted" style="padding:14px;text-align:center;">Nenhuma pasta ou arquivo .epub encontrado aqui.</div>' : ''}
-            ${!pickerLoading ? pickerEntries.map((e) => `
-              <button
-                type="button"
-                class="tep-picker-item"
-                ${e.isDirectory ? `data-tep-pick-nav="${escapeHtml(e.path)}"` : `data-tep-pick-file="${escapeHtml(e.path)}"`}
-              >
-                <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
-                  ${e.isDirectory ? '&#128193; ' : '&#128214; '}${escapeHtml(e.name)}
-                </span>
-                <span class="tep-muted">${e.isDirectory ? 'Pasta' : formatBytes(e.sizeBytes)}</span>
-              </button>
-            `).join('') : ''}
-          </div>
-        </div>
-      </div>
-    `;
   }
 
   function renderToggle(key, label) {
@@ -607,7 +474,7 @@ export function createToolsEpubToPdf({
     hostEl.innerHTML = `
       <div class="tep-root">
         <div class="tep-shell">
-          <!-- 1. ARQUIVO EPUB DE ORIGEM -->
+          <!-- 1. INFORMAÇÕES DO EPUB SELECIONADO NA 2ª CAIXA -->
           <section class="tep-card">
             <div class="tep-card-head">
               <h2 class="tep-card-title">
@@ -617,20 +484,15 @@ export function createToolsEpubToPdf({
               <span class="tep-muted">Diagramação editorial real em 2 passagens</span>
             </div>
 
-            <div class="tep-file-row">
-              <div class="tep-file-pill" title="${escapeHtml(selectedPath)}">
-                ${selectedPath ? escapeHtml(shortFileName(selectedPath)) : 'Nenhum arquivo EPUB selecionado'}
+            ${!selectedPath ? `
+              <div class="tep-empty-hint">
+                Nenhum arquivo EPUB selecionado. Use a <strong>barra de pesquisa na 2ª caixa da barra superior</strong> para localizar e escolher o arquivo EPUB.
               </div>
-              <button type="button" class="tep-btn tep-btn--primary" id="tep-btn-pick" ${converting ? 'disabled' : ''}>
-                ${renderUiIcon('folder', { size: 14 })}
-                <span>Escolher EPUB</span>
-              </button>
-              ${selectedPath ? `
-                <button type="button" class="tep-btn" id="tep-btn-reinspect" ${converting || inspecting ? 'disabled' : ''}>
-                  ${renderUiIcon('refresh', { size: 14 })}
-                </button>
-              ` : ''}
-            </div>
+            ` : `
+              <div class="tep-muted" style="word-break:break-all;">
+                <strong>Arquivo ativo:</strong> ${escapeHtml(shortFileName(selectedPath))}
+              </div>
+            `}
 
             ${inspecting ? '<div class="tep-muted">Analisando estrutura, capítulos e capa do EPUB...</div>' : ''}
             ${errorMsg ? `<div class="tep-error-box">${escapeHtml(errorMsg)}</div>` : ''}
@@ -758,49 +620,12 @@ export function createToolsEpubToPdf({
             ` : ''}
           </section>
         </div>
-        ${renderPickerHtml()}
       </div>
     `;
   }
 
   function onHostClick(ev) {
     if (destroyed) return;
-
-    const closePickerEl = ev.target.closest('[data-tep-picker-close]');
-    if (closePickerEl) {
-      if (closePickerEl.classList.contains('tep-picker-backdrop') && ev.target !== closePickerEl) {
-        return;
-      }
-      pickerOpen = false;
-      render();
-      return;
-    }
-
-    const navBtn = ev.target.closest('[data-tep-pick-nav]');
-    if (navBtn) {
-      const target = navBtn.getAttribute('data-tep-pick-nav') || '';
-      if (target) loadPickerFolder(target);
-      return;
-    }
-
-    const fileBtn = ev.target.closest('[data-tep-pick-file]');
-    if (fileBtn) {
-      const fPath = fileBtn.getAttribute('data-tep-pick-file') || '';
-      pickerOpen = false;
-      if (fPath) inspectSelectedFile(fPath);
-      return;
-    }
-
-    if (ev.target.closest('#tep-btn-pick')) {
-      pickerOpen = true;
-      loadPickerFolder(selectedPath ? parentDirOf(selectedPath) : pickerPath);
-      return;
-    }
-
-    if (ev.target.closest('#tep-btn-reinspect')) {
-      if (selectedPath) inspectSelectedFile(selectedPath);
-      return;
-    }
 
     if (ev.target.closest('#tep-toggle-chapters')) {
       showChapters = !showChapters;
@@ -868,6 +693,23 @@ export function createToolsEpubToPdf({
   }
 
   return {
+    getTopbarState() {
+      return {
+        selectedPath,
+        fileName: shortFileName(selectedPath),
+        inspecting,
+        converting
+      };
+    },
+    selectFilePath(filePath) {
+      if (!filePath || converting) return;
+      inspectSelectedFile(filePath);
+    },
+    reinspect() {
+      if (selectedPath && !converting && !inspecting) {
+        inspectSelectedFile(selectedPath);
+      }
+    },
     destroy() {
       destroyed = true;
       if (hostEl) {
