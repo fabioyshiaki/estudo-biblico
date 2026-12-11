@@ -10,11 +10,6 @@ import {
 } from '../core/canon.js';
 import { getAdapterForModule } from '../formats/format-registry.js';
 import { myswordCommentaryAdapter } from '../formats/mysword-commentary.js';
-import {
-  getSupplementalBooksForBible,
-  getSupplementalChaptersForBook,
-  enrichChapterWithDeuterocanon
-} from '../formats/deuterocanon-service.js';
 import { isWikipediaModule } from '../formats/wikipedia-service.js';
 import { loadBooksForBible, loadChaptersForBible } from './reader-view.js';
 import {
@@ -31,8 +26,69 @@ let activeKeyHandler = null;
 let activeCleanup = null;
 let modalAiQuickHandler = null;
 
+const mixedDcCache = new Map();
+
 export function setModalAiQuickHandler(fn) {
   modalAiQuickHandler = typeof fn === 'function' ? fn : null;
+}
+
+function getRowField(row, targetLower) {
+  if (!row || typeof row !== 'object') return undefined;
+  for (const key of Object.keys(row)) {
+    if (key.toLowerCase() === targetLower) return row[key];
+  }
+  return undefined;
+}
+
+async function detectModuleMixedDeuterocanon(bible, books) {
+  const empty = { hasDanielDc: false, hasEstherDc: false };
+  if (!bible || !bible.path || bible.formatId !== 'mysword_bbl') return empty;
+
+  const cacheKey = bible.path;
+  if (mixedDcCache.has(cacheKey)) {
+    return mixedDcCache.get(cacheKey);
+  }
+
+  const hasDn = Array.isArray(books) && books.includes(27);
+  const hasEt = Array.isArray(books) && books.includes(17);
+  if (!hasDn && !hasEt) {
+    mixedDcCache.set(cacheKey, empty);
+    return empty;
+  }
+
+  try {
+    const [dnRes, etRes] = await Promise.all([
+      hasDn
+        ? nativeBridge.queryModule(
+            bible.path,
+            'SELECT MAX(Chapter) AS maxC, MAX(CASE WHEN Chapter = 3 THEN Verse ELSE 0 END) AS maxV3 FROM Bible WHERE Book = 27'
+          ).catch(() => null)
+        : Promise.resolve(null),
+      hasEt
+        ? nativeBridge.queryModule(
+            bible.path,
+            'SELECT MAX(Chapter) AS maxC, MAX(CASE WHEN Chapter = 10 THEN Verse ELSE 0 END) AS maxV10 FROM Bible WHERE Book = 17'
+          ).catch(() => null)
+        : Promise.resolve(null)
+    ]);
+
+    const dnRow = Array.isArray(dnRes && dnRes.rows) && dnRes.rows[0] ? dnRes.rows[0] : null;
+    const etRow = Array.isArray(etRes && etRes.rows) && etRes.rows[0] ? etRes.rows[0] : null;
+
+    const maxDnC = dnRow ? (Number(getRowField(dnRow, 'maxc')) || 0) : 0;
+    const maxDnV3 = dnRow ? (Number(getRowField(dnRow, 'maxv3')) || 0) : 0;
+    const maxEtC = etRow ? (Number(getRowField(etRow, 'maxc')) || 0) : 0;
+    const maxEtV10 = etRow ? (Number(getRowField(etRow, 'maxv10')) || 0) : 0;
+
+    const result = {
+      hasDanielDc: maxDnC >= 13 || maxDnV3 > 33,
+      hasEstherDc: maxEtC >= 11 || maxEtV10 > 3
+    };
+    mixedDcCache.set(cacheKey, result);
+    return result;
+  } catch (err) {
+    return empty;
+  }
 }
 
 function ensureNavModalStyles() {
@@ -48,7 +104,7 @@ function ensureNavModalStyles() {
     :root {
       --dc-color: #8b2f4b;
       --dc-bg: rgba(139, 47, 75, 0.09);
-      --dc-border: rgba(139, 47, 75, 0.34);
+      --dc-border: rgba(139, 47, 75, 0.36);
       --dc-active-bg: #8b2f4b;
       --dc-active-text: #ffffff;
     }
@@ -57,41 +113,34 @@ function ensureNavModalStyles() {
     [data-theme="oled"] {
       --dc-color: #f0a3bc;
       --dc-bg: rgba(240, 163, 188, 0.14);
-      --dc-border: rgba(240, 163, 188, 0.38);
+      --dc-border: rgba(240, 163, 188, 0.4);
       --dc-active-bg: #c44d73;
       --dc-active-text: #ffffff;
     }
     .grid-chip.is-deuterocanonical {
+      position: relative;
       color: var(--dc-color);
       background: var(--dc-bg);
       border-color: var(--dc-border);
       font-weight: 600;
+    }
+    .grid-chip.is-deuterocanonical::after {
+      content: '';
+      position: absolute;
+      top: 5px;
+      right: 5px;
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--dc-color);
     }
     .grid-chip.is-deuterocanonical.active {
       color: var(--dc-active-text);
       background: var(--dc-active-bg);
       border-color: var(--dc-active-bg);
     }
-    .dc-legend-bar {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      margin: 0 0 10px;
-      padding: 4px 10px;
-      border-radius: 999px;
-      border: 1px solid var(--dc-border);
-      background: var(--dc-bg);
-      color: var(--dc-color);
-      font-size: 12px;
-      font-weight: 600;
-      line-height: 1.3;
-    }
-    .dc-legend-dot {
-      width: 8px;
-      height: 8px;
-      border-radius: 50%;
-      background: var(--dc-color);
-      flex-shrink: 0;
+    .grid-chip.is-deuterocanonical.active::after {
+      background: var(--dc-active-text);
     }
     .cmt-loc-tools {
       position: sticky;
@@ -210,15 +259,6 @@ function scrollChildToTop(scrollContainer, targetEl, extraTopOffset = 12) {
   const targetRect = targetEl.getBoundingClientRect();
   const nextTop = scrollContainer.scrollTop + (targetRect.top - containerRect.top) - extraTopOffset;
   scrollContainer.scrollTop = Math.max(0, Math.round(nextTop));
-}
-
-function scrollChildToCenter(scrollContainer, targetEl) {
-  if (!scrollContainer || !targetEl) return;
-  const containerRect = scrollContainer.getBoundingClientRect();
-  const targetRect = targetEl.getBoundingClientRect();
-  const offsetInside = scrollContainer.scrollTop + (targetRect.top - containerRect.top);
-  const centered = offsetInside - (scrollContainer.clientHeight / 2) + (targetRect.height / 2);
-  scrollContainer.scrollTop = Math.max(0, Math.round(centered));
 }
 
 function buildCommentarySectionKey(sec) {
@@ -985,10 +1025,7 @@ export async function openLocationPickerModal({
     if (bible) {
       const nativeList = await loadBooksForBible(bible).catch(() => []);
       if (nativeList.length) {
-        const extraDc = await getSupplementalBooksForBible(bible, nativeList).catch(() => []);
-        return sortBooksCanonicalOrder([...nativeList, ...extraDc], {
-          integrateDeuterocanon: true
-        });
+        return sortBooksCanonicalOrder(nativeList, { integrateDeuterocanon: true });
       }
     }
     if (isCommentaryMode && commentary) {
@@ -1001,12 +1038,7 @@ export async function openLocationPickerModal({
   async function resolveAvailableChapters(bookId) {
     if (bible) {
       const nativeChaps = await loadChaptersForBible(bible, bookId).catch(() => []);
-      const extraChaps = await getSupplementalChaptersForBook(bible, bookId, nativeChaps).catch(() => []);
-      const merged = Array.from(new Set([...nativeChaps, ...extraChaps]))
-        .map((n) => Number(n))
-        .filter((n) => Number.isFinite(n) && n > 0)
-        .sort((a, b) => a - b);
-      if (merged.length) return merged;
+      if (nativeChaps.length) return nativeChaps;
     }
     if (isCommentaryMode && commentary) {
       return myswordCommentaryAdapter.getChaptersForBook(commentary.path, bookId).catch(() => []);
@@ -1017,12 +1049,15 @@ export async function openLocationPickerModal({
   const books = await resolveAvailableBooks();
   if (!modal.body.isConnected) return;
 
+  const mixedDc = bible ? await detectModuleMixedDeuterocanon(bible, books) : { hasDanielDc: false, hasEstherDc: false };
+  if (!modal.body.isConnected) return;
+
   if (!books.length && !isCommentaryMode) {
     modal.body.innerHTML = '<p>Nenhum livro encontrado neste módulo.</p>';
     return;
   }
   if (books.length && !books.includes(chosenBook)) {
-    chosenBook = books[0];
+    chosenBook = books.includes(1) ? 1 : books[0];
   }
 
   function syncTabs() {
@@ -1054,15 +1089,16 @@ export async function openLocationPickerModal({
     const groups = [
       { key: 'AT', label: 'Antigo Testamento', items: [] },
       { key: 'NT', label: 'Novo Testamento', items: [] },
-      { key: 'OUTRO', label: 'Outros livros / Apócrifos', items: [] }
+      { key: 'OUTRO', label: 'Outros livros', items: [] }
     ];
-
-    let hasAnyDc = false;
 
     for (const bookId of books) {
       const meta = getBookMeta(bookId);
-      const isDc = isDeuterocanonicalBook(meta.id);
-      if (isDc) hasAnyDc = true;
+      const isDc = Boolean(
+        isDeuterocanonicalBook(meta.id) ||
+        (meta.id === 27 && mixedDc.hasDanielDc) ||
+        (meta.id === 17 && mixedDc.hasEstherDc)
+      );
 
       let targetKey = 'OUTRO';
       if (meta.testament === 'AT' || (meta.id >= 67 && meta.id <= 73)) {
@@ -1075,11 +1111,7 @@ export async function openLocationPickerModal({
       group.items.push({ ...meta, isDc });
     }
 
-    const legendHtml = hasAnyDc
-      ? '<div class="dc-legend-bar"><span class="dc-legend-dot"></span><span>Livros deuterocanônicos (Bíblia Católica) em destaque</span></div>'
-      : '';
-
-    const html = legendHtml + groups
+    const html = groups
       .filter((g) => g.items.length > 0)
       .map((g) => `
         <div class="section-label">${escapeHtml(g.label)}</div>
@@ -1089,7 +1121,6 @@ export async function openLocationPickerModal({
               type="button"
               class="grid-chip${b.isDc ? ' is-deuterocanonical' : ''}${b.id === chosenBook ? ' active' : ''}"
               data-pick-book="${b.id}"
-              ${b.isDc ? 'title="Livro deuterocanônico (Bíblia Católica)"' : ''}
             >
               ${escapeHtml(b.name)}
             </button>
@@ -1124,13 +1155,8 @@ export async function openLocationPickerModal({
       chosenChapter = chapters[0];
     }
     const meta = getBookMeta(chosenBook);
-    const hasDcChapter = chapters.some((ch) => isDeuterocanonicalChapter(chosenBook, ch));
-    const legendHtml = hasDcChapter
-      ? '<div class="dc-legend-bar"><span class="dc-legend-dot"></span><span>Capítulos deuterocanônicos (Bíblia Católica)</span></div>'
-      : '';
 
     modal.body.innerHTML = `
-      ${legendHtml}
       <div class="section-label">${escapeHtml(meta.name)} (${chapters.length} capítulos)</div>
       <div class="chapter-grid">
         ${chapters.map((ch) => {
@@ -1141,7 +1167,6 @@ export async function openLocationPickerModal({
               type="button"
               class="grid-chip${isDc ? ' is-deuterocanonical' : ''}${isActive ? ' active' : ''}"
               data-pick-chapter="${ch}"
-              ${isDc ? 'title="Capítulo deuterocanônico (Bíblia Católica)"' : ''}
             >
               ${ch}
             </button>
@@ -1194,13 +1219,6 @@ export async function openLocationPickerModal({
         if (adapter && typeof adapter.getChapterVerses === 'function') {
           rows = await adapter.getChapterVerses(bible.path, chosenBook, chosenChapter, queryOpts).catch(() => []);
         }
-        rows = await enrichChapterWithDeuterocanon(
-          bible,
-          chosenBook,
-          chosenChapter,
-          Array.isArray(rows) ? rows : [],
-          queryOpts
-        );
         if (mySeq !== tabRenderSeq || !modal.body.isConnected) return;
 
         const maxV = rows.reduce((acc, r) => Math.max(acc, Number(r && r.verse) || 0), 0);
@@ -1208,10 +1226,7 @@ export async function openLocationPickerModal({
         for (const r of rows) {
           const vn = Number(r && r.verse);
           if (!Number.isFinite(vn) || vn <= 0) continue;
-          const isDc = Boolean(
-            (r && r.isDeuterocanonical) ||
-            isDeuterocanonicalVerse(chosenBook, chosenChapter, vn, maxV)
-          );
+          const isDc = isDeuterocanonicalVerse(chosenBook, chosenChapter, vn, maxV);
           if (!byNum.has(vn)) {
             byNum.set(vn, { verse: vn, isDc });
           } else if (isDc) {
@@ -1244,13 +1259,7 @@ export async function openLocationPickerModal({
       return;
     }
 
-    const hasDcVerse = verseItems.some((it) => it.isDc);
-    const legendHtml = hasDcVerse
-      ? '<div class="dc-legend-bar"><span class="dc-legend-dot"></span><span>Versículos deuterocanônicos (Bíblia Católica)</span></div>'
-      : '';
-
     modal.body.innerHTML = `
-      ${legendHtml}
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
         <div class="section-label" style="margin:0;">${escapeHtml(meta.name)} ${chosenChapter} (${verseItems.length} versículos)</div>
         <button type="button" class="secondary-btn" id="btn-open-full-chapter" style="min-height:34px;padding:0 12px;font-size:13px;">
@@ -1265,7 +1274,6 @@ export async function openLocationPickerModal({
               type="button"
               class="grid-chip${it.isDc ? ' is-deuterocanonical' : ''}${isActive ? ' active' : ''}"
               data-pick-verse="${it.verse}"
-              ${it.isDc ? 'title="Versículo deuterocanônico (Bíblia Católica)"' : ''}
             >
               ${it.verse}
             </button>
@@ -1569,7 +1577,6 @@ export async function openLocationPickerModal({
         const raw = String((searchInp && searchInp.value) || '').trim();
         if (!raw) return;
 
-        // 1. Tenta interpretar como referência bíblica (ex.: "Rm 8", "Jo 3:16", "Sl 23")
         const parsed = parseBibleReference(raw);
         if (parsed && parsed.book > 0) {
           jumpBook = parsed.book;
@@ -1585,7 +1592,6 @@ export async function openLocationPickerModal({
           return;
         }
 
-        // 2. Tenta casar pelo nome/abreviação de livro disponível no comentário
         const normQ = normalizeSearch(raw);
         const matchedBookId = cmtBooks.find((bId) => {
           const m = getBookMeta(bId);
@@ -1603,7 +1609,6 @@ export async function openLocationPickerModal({
           return;
         }
 
-        // 3. Caso contrário, aplica filtro textual sobre a janela atual
         filterText = raw;
         applyTextFilterToList();
       }
