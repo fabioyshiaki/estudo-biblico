@@ -65,7 +65,7 @@ const ORIGINAL_BADGE_OPTIONS = Object.freeze([
 ]);
 
 // Fornecedores dinâmicos de secções exclusivas no menu dos três pontos por área
-// (usados por Exegese, Mapas, Fotos, etc.)
+// (usados por Exegese, Mapas, Fotos, Ferramentas, etc.)
 const overflowAreaProviders = new Map();
 
 let recentMap = loadRecents();
@@ -78,65 +78,96 @@ function ensureGlobalTypographyStyles() {
   if (!st) {
     st = document.createElement('style');
     st.id = 'ms-global-title-epigraph-styles';
-    document.head.appendChild(st);
   }
 
   st.textContent = `
-    /* Tamanho do título: Bíblia (livro/capítulo), Dicionário (verbete), Comentário e Biblioteca */
-    #reader-content .chapter-title,
-    #reader-content .dict-entry-word,
-    #reader-content .dict-entry-header h1,
-    #reader-content .cmt-entry-ref,
-    #commentary-content .chapter-title,
-    #commentary-content .cmt-entry-ref,
-    #commentary-content .cmt-entry-title,
-    #commentary-content h1,
-    #dict-content .dict-entry-word,
-    #dict-content .dict-entry-title,
-    #dict-content .dict-word-title,
-    #dict-content .entry-title,
-    #dict-content h1,
-    .app-popup-body .chapter-title,
-    .app-popup-body .dict-entry-word,
-    .app-popup-body .dict-entry-header h1,
-    .app-popup-body .cmt-entry-ref,
-    #lib-reader-view .lib-epub-content h1 {
+    /* Tamanho do título: Bíblia (livro/capítulo), Dicionário (nome do verbete), Comentário, Exegese e Biblioteca */
+    html[data-theme] body #app-shell #reader-content .chapter-title,
+    html[data-theme] body #app-shell #reader-content .dict-entry-card .dict-entry-word,
+    html[data-theme] body #app-shell #reader-content .dict-entry-header .dict-entry-word,
+    html[data-theme] body #app-shell #reader-content .dict-entry-header h1,
+    html[data-theme] body #app-shell #reader-content .dct-entry-title,
+    html[data-theme] body #app-shell #reader-content .cmt-entry-ref,
+    html[data-theme] body #commentary-content .chapter-title,
+    html[data-theme] body #commentary-content .cmt-entry-ref,
+    html[data-theme] body #commentary-content .cmt-entry-title,
+    html[data-theme] body #commentary-content h1,
+    html[data-theme] body #dict-content .dict-entry-word,
+    html[data-theme] body #dict-content .dict-entry-title,
+    html[data-theme] body #dict-content .dict-word-title,
+    html[data-theme] body #dict-content .entry-title,
+    html[data-theme] body #dict-content h1,
+    html[data-theme] body .app-popup-body .chapter-title,
+    html[data-theme] body .app-popup-body .dict-entry-word,
+    html[data-theme] body .app-popup-body .dict-entry-header h1,
+    html[data-theme] body .app-popup-body .dct-entry-title,
+    html[data-theme] body .app-popup-body .cmt-entry-ref,
+    html[data-theme] body #exegesis-overlay .chapter-title,
+    html[data-theme] body #exegesis-overlay .dict-entry-word,
+    html[data-theme] body #exegesis-overlay .dict-entry-header h1,
+    html[data-theme] body #exegesis-overlay .dct-entry-title,
+    html[data-theme] body #exegesis-overlay .exg-dict-word,
+    html[data-theme] body #lib-reader-view .lib-epub-content h1 {
       font-size: var(--reader-title-size, 26px) !important;
-      line-height: 1.26;
+      line-height: 1.26 !important;
     }
 
-    /* Tamanho da epígrafe / subtítulo: Bíblia (epígrafes), Dicionário (subtítulos e Wikipédia), Comentário e Biblioteca */
-    #reader-content .section-heading,
-    #reader-content .v-epigraph,
-    #reader-content .dict-entry-subtitle,
-    #reader-content .dict-entry-body h2,
-    #reader-content .dict-entry-body h3,
-    #reader-content .dict-entry-body h4,
-    #reader-content .dict-entry-body .section-heading,
-    #reader-content .dict-entry-body .wiki-subtitle,
-    #reader-content .dict-entry-body .dct-heading,
-    #reader-content .dict-entry-body .dct-subtitle,
-    #reader-content .dict-entry-body .dct-subhead,
-    #reader-content .dict-entry-body .dct-section,
-    #reader-content .cmt-entry-body h2,
-    #reader-content .cmt-entry-body h3,
-    #reader-content .cmt-entry-body .section-heading,
-    #commentary-content .section-heading,
-    #commentary-content h2,
-    #commentary-content h3,
-    #dict-content .section-heading,
-    #dict-content .wiki-subtitle,
-    #dict-content h2,
-    #dict-content h3,
-    .app-popup-body .section-heading,
-    .app-popup-body .v-epigraph,
-    .app-popup-body .dict-entry-body h2,
-    .app-popup-body .dict-entry-body h3,
-    .app-popup-body .dict-entry-body h4,
-    .app-popup-body .wiki-subtitle,
-    #lib-reader-view .lib-epub-content h2 {
+    /* Tamanho da epígrafe / subtítulo: Bíblia (epígrafes), Dicionário (título do dicionário e subtítulos internos), Comentário, Exegese e Biblioteca */
+    html[data-theme] body #app-shell #reader-content .section-heading,
+    html[data-theme] body #app-shell #reader-content .v-epigraph,
+    html[data-theme] body #app-shell #reader-content .dict-entry-card .dict-entry-mod,
+    html[data-theme] body #app-shell #reader-content .dict-entry-header .dict-entry-mod,
+    html[data-theme] body #app-shell #reader-content .dct-entry-source,
+    html[data-theme] body #app-shell #reader-content .dict-entry-subtitle,
+    html[data-theme] body #app-shell #reader-content .dict-entry-body h1,
+    html[data-theme] body #app-shell #reader-content .dict-entry-body h2,
+    html[data-theme] body #app-shell #reader-content .dict-entry-body h3,
+    html[data-theme] body #app-shell #reader-content .dict-entry-body h4,
+    html[data-theme] body #app-shell #reader-content .dict-entry-body h5,
+    html[data-theme] body #app-shell #reader-content .dict-entry-body h6,
+    html[data-theme] body #app-shell #reader-content .dict-entry-body .section-heading,
+    html[data-theme] body #app-shell #reader-content .dict-entry-body .wiki-subtitle,
+    html[data-theme] body #app-shell #reader-content .dict-entry-body .dct-heading,
+    html[data-theme] body #app-shell #reader-content .dict-entry-body .dct-subtitle,
+    html[data-theme] body #app-shell #reader-content .dict-entry-body .dct-subhead,
+    html[data-theme] body #app-shell #reader-content .dict-entry-body .dct-section,
+    html[data-theme] body #app-shell #reader-content .cmt-entry-body h2,
+    html[data-theme] body #app-shell #reader-content .cmt-entry-body h3,
+    html[data-theme] body #app-shell #reader-content .cmt-entry-body .section-heading,
+    html[data-theme] body #commentary-content .section-heading,
+    html[data-theme] body #commentary-content h2,
+    html[data-theme] body #commentary-content h3,
+    html[data-theme] body #dict-content .dict-entry-mod,
+    html[data-theme] body #dict-content .dct-entry-source,
+    html[data-theme] body #dict-content .section-heading,
+    html[data-theme] body #dict-content .wiki-subtitle,
+    html[data-theme] body #dict-content .dct-subhead,
+    html[data-theme] body #dict-content h2,
+    html[data-theme] body #dict-content h3,
+    html[data-theme] body .app-popup-body .section-heading,
+    html[data-theme] body .app-popup-body .v-epigraph,
+    html[data-theme] body .app-popup-body .dict-entry-mod,
+    html[data-theme] body .app-popup-body .dct-entry-source,
+    html[data-theme] body .app-popup-body .dict-entry-body h1,
+    html[data-theme] body .app-popup-body .dict-entry-body h2,
+    html[data-theme] body .app-popup-body .dict-entry-body h3,
+    html[data-theme] body .app-popup-body .dict-entry-body h4,
+    html[data-theme] body .app-popup-body .dict-entry-body h5,
+    html[data-theme] body .app-popup-body .dict-entry-body h6,
+    html[data-theme] body .app-popup-body .dict-entry-body .dct-subhead,
+    html[data-theme] body .app-popup-body .wiki-subtitle,
+    html[data-theme] body #exegesis-overlay .section-heading,
+    html[data-theme] body #exegesis-overlay .dict-entry-mod,
+    html[data-theme] body #exegesis-overlay .exg-dict-mod,
+    html[data-theme] body #exegesis-overlay .dct-entry-source,
+    html[data-theme] body #exegesis-overlay .dict-entry-body h1,
+    html[data-theme] body #exegesis-overlay .dict-entry-body h2,
+    html[data-theme] body #exegesis-overlay .dict-entry-body h3,
+    html[data-theme] body #exegesis-overlay .dict-entry-body h4,
+    html[data-theme] body #exegesis-overlay .dict-entry-body .dct-subhead,
+    html[data-theme] body #lib-reader-view .lib-epub-content h2 {
       font-size: var(--reader-epigraph-size, 18px) !important;
-      line-height: 1.38;
+      line-height: 1.38 !important;
     }
 
     .ms-ov-select {
@@ -180,6 +211,9 @@ function ensureGlobalTypographyStyles() {
       transform: scale(0.985);
     }
   `;
+
+  // Mantém sempre no final do <head> para prevalecer sobre folhas carregadas depois
+  document.head.appendChild(st);
 }
 
 export function applyGlobalTypographyPrefs(prefsInput = null) {
@@ -1256,17 +1290,6 @@ export async function openModuleDropdown({
     .catch(() => {});
 }
 
-/**
- * Painel inferior (bottom sheet) dos três pontos da barra superior:
- * - Secção "Texto" aparece em todas as áreas do aplicativo (incluindo Tamanho do texto,
- *   Tamanho do título, Tamanho da epígrafe / subtítulo e todas as fontes de READER_FONTS).
- * - Secções próprias de cada área:
- *   • Bíblia: Informações + Configurações (inclui Deuterocanônicos com diagnóstico de Dn/Et
- *     e banco/lista de Epígrafes no final)
- *   • Biblioteca: Organizador IA, Backup no celular, Adicionar livro + Capas em lote (página atual)
- *   • Exegese: herda as opções da aplicação mãe (`subArea`) + secções próprias da Exegese
- *   • Mapas / Fotos / Ferramentas / outros: delega ao fornecedor dinâmico registado em `registerOverflowAreaProvider`
- */
 export function openOverflowDropdown({ activeWorkspace = '', subArea = '' } = {}) {
   closeShellPopover();
   ensureGlobalTypographyStyles();
@@ -1362,6 +1385,9 @@ export function openOverflowDropdown({ activeWorkspace = '', subArea = '' } = {}
     const curGap = Number.isFinite(Number(prefs.verseGap)) ? Number(prefs.verseGap) : 6;
     const curTitleSize = Number.isFinite(Number(prefs.titleFontSize)) ? Number(prefs.titleFontSize) : 26;
     const curEpigraphSize = Number.isFinite(Number(prefs.epigraphFontSize)) ? Number(prefs.epigraphFontSize) : 18;
+    const isDictContext = currentWs === 'dictionary' || (currentWs === 'exegesis' && currentSubArea === 'dictionary');
+    const titleLabel = isDictContext ? 'Tamanho do título (verbete)' : 'Tamanho do título';
+    const epigraphLabel = isDictContext ? 'Tamanho da epígrafe (dicionário/subtítulo)' : 'Tamanho da epígrafe / subtítulo';
 
     return `
       <!-- 1. TEXTO (disponível em todas as áreas) -->
@@ -1381,7 +1407,7 @@ export function openOverflowDropdown({ activeWorkspace = '', subArea = '' } = {}
             </div>
 
             <div class="ms-ov-row">
-              <span class="ms-ov-label">Tamanho do título<span class="ms-ov-label-muted">${curTitleSize} px</span></span>
+              <span class="ms-ov-label">${escapeHtml(titleLabel)}<span class="ms-ov-label-muted">${curTitleSize} px</span></span>
               <div class="ms-ov-seg">
                 <button type="button" class="ms-ov-pill" id="ov-title-font-dec">A-</button>
                 <button type="button" class="ms-ov-pill" id="ov-title-font-inc">A+</button>
@@ -1389,7 +1415,7 @@ export function openOverflowDropdown({ activeWorkspace = '', subArea = '' } = {}
             </div>
 
             <div class="ms-ov-row">
-              <span class="ms-ov-label">Tamanho da epígrafe / subtítulo<span class="ms-ov-label-muted">${curEpigraphSize} px</span></span>
+              <span class="ms-ov-label">${escapeHtml(epigraphLabel)}<span class="ms-ov-label-muted">${curEpigraphSize} px</span></span>
               <div class="ms-ov-seg">
                 <button type="button" class="ms-ov-pill" id="ov-epigraph-font-dec">A-</button>
                 <button type="button" class="ms-ov-pill" id="ov-epigraph-font-inc">A+</button>
