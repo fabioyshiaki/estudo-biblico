@@ -20,6 +20,7 @@ function parentFolderPath(path) {
 }
 
 const MOCK_WORKSPACE_ROOT = '/storage/emulated/0/EstudoBiblico';
+const MOCK_MSB_STORAGE_KEY = 'estudo_biblico_mock_msb_projects_v1';
 
 const MOCK_WORKSPACE_FOLDERS = {
   root: MOCK_WORKSPACE_ROOT,
@@ -112,6 +113,27 @@ const mockVerses = [
   { Book: 1, Chapter: 1, Verse: 2, Scripture: 'A terra, porém, estava sem forma e vazia; havia trevas sobre a face do abismo, e o Espírito de Deus pairava sobre as águas.' },
   { Book: 1, Chapter: 1, Verse: 3, Scripture: 'Disse Deus: <FR>Haja luz<Fr>; e houve luz.<RF>Texto de demonstração fora do Android.<Rf>' }
 ];
+
+function readMockMsbMap() {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return {};
+    const raw = window.localStorage.getItem(MOCK_MSB_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch (err) {
+    return {};
+  }
+}
+
+function writeMockMsbMap(map) {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    window.localStorage.setItem(MOCK_MSB_STORAGE_KEY, JSON.stringify(map || {}));
+  } catch (err) {
+    // Ignora caso localStorage esteja indisponível
+  }
+}
 
 function createWebFallback() {
   return {
@@ -500,6 +522,115 @@ function createWebFallback() {
         sizeBytes: 0,
         elapsedMs: 0
       };
+    },
+    // Fallbacks Web para o Criador de Módulos MySword (Fase 17C)
+    async msbListProjects() {
+      const map = readMockMsbMap();
+      const list = Object.values(map)
+        .filter((p) => p && typeof p === 'object')
+        .map((p) => ({
+          id: p.id || '',
+          kind: p.kind || 'dictionary',
+          title: (p.meta && p.meta.title) || '',
+          abbreviation: (p.meta && p.meta.abbreviation) || '',
+          description: (p.meta && p.meta.description) || '',
+          language: (p.meta && p.meta.language) || 'PT',
+          entryCount: Array.isArray(p.entries) ? p.entries.length : 0,
+          updatedAt: Number(p.updatedAt) || 0,
+          createdAt: Number(p.createdAt) || 0,
+          lastCompiledPath: p.lastCompiledPath || '',
+          lastCompiledAt: Number(p.lastCompiledAt) || 0,
+          sizeBytes: 0
+        }))
+        .sort((a, b) => b.updatedAt - a.updatedAt);
+      return {
+        ok: true,
+        draftsDir: `${MOCK_WORKSPACE_FOLDERS.backups}/MySwordBuilder`,
+        projects: list
+      };
+    },
+    async msbLoadProject({ projectId = '' } = {}) {
+      const map = readMockMsbMap();
+      const proj = map[String(projectId || '').trim()];
+      if (!proj) {
+        throw new Error(`Projeto não encontrado: ${projectId}`);
+      }
+      return { ok: true, project: proj, filePath: '' };
+    },
+    async msbSaveProject({ project = null } = {}) {
+      if (!project || typeof project !== 'object') {
+        throw new Error('Dados do projeto não informados.');
+      }
+      const now = Date.now();
+      const id = String(project.id || `msproj_${now}`).trim();
+      const saved = {
+        ...project,
+        id,
+        createdAt: Number(project.createdAt) || now,
+        updatedAt: now
+      };
+      const map = readMockMsbMap();
+      map[id] = saved;
+      writeMockMsbMap(map);
+      return {
+        ok: true,
+        id,
+        updatedAt: now,
+        entryCount: Array.isArray(saved.entries) ? saved.entries.length : 0,
+        filePath: '',
+        sizeBytes: JSON.stringify(saved).length
+      };
+    },
+    async msbDeleteProject({ projectId = '' } = {}) {
+      const id = String(projectId || '').trim();
+      const map = readMockMsbMap();
+      delete map[id];
+      writeMockMsbMap(map);
+      return { ok: true, id, deleted: true };
+    },
+    async msbImportFromFile({ path = '', kind = 'dictionary' } = {}) {
+      return {
+        ok: false,
+        sourceFormat: '',
+        fileName: shortFileName(path),
+        detectedKind: kind,
+        meta: { title: shortFileName(path), language: 'PT' },
+        entries: [],
+        importedCount: 0,
+        totalPages: 0,
+        notes: ['Importação nativa de arquivos disponível apenas no aplicativo Android.']
+      };
+    },
+    async msbValidateProject({ project = null } = {}) {
+      const entries = Array.isArray(project && project.entries) ? project.entries : [];
+      const meta = (project && project.meta) || {};
+      const errors = [];
+      if (!String(meta.title || '').trim()) errors.push('Metadados: informe o Título do módulo.');
+      if (!String(meta.abbreviation || '').trim()) errors.push('Metadados: informe a Abreviação do módulo.');
+      if (!entries.length) errors.push('O módulo ainda não possui nenhuma entrada/registro para compilar.');
+      return {
+        ok: true,
+        valid: errors.length === 0,
+        kind: (project && project.kind) || 'dictionary',
+        totalEntries: entries.length,
+        validEntries: entries.length,
+        uniqueEntries: entries.length,
+        emptyTextCount: 0,
+        duplicateCount: 0,
+        tagWarningCount: 0,
+        errorCount: errors.length,
+        warningCount: 0,
+        errors,
+        warnings: [],
+        suggestedFileName: `${meta.abbreviation || 'Modulo'}.dct.mybible`
+      };
+    },
+    async msbCompileProject() {
+      return {
+        ok: false,
+        stage: 'web_fallback',
+        message: 'A compilação SQLite (.mybible) requer o aplicativo Android instalado.'
+      };
     }
   };
 }
@@ -570,6 +701,15 @@ export const nativeBridge = {
       p &&
       typeof p.epubInspectForPdf === 'function' &&
       typeof p.epubConvertToPdf === 'function'
+    );
+  },
+
+  isMySwordBuilderSupported() {
+    const p = getNativePlugin();
+    return Boolean(
+      p &&
+      typeof p.msbSaveProject === 'function' &&
+      typeof p.msbCompileProject === 'function'
     );
   },
 
@@ -966,6 +1106,85 @@ export const nativeBridge = {
         path: cleanPath,
         outputPath: cleanOut,
         options: safeOpts
+      })
+    );
+  },
+
+  // =========================================================================
+  // CRIADOR DE MÓDULOS MYSWORD .bbl/.cmt/.dct/.bok (FASE 17C)
+  // =========================================================================
+
+  msbListProjects() {
+    return runLogged('MSB', 'msbListProjects', '', () =>
+      invokeMethod('msbListProjects')
+    );
+  },
+
+  msbLoadProject(projectId) {
+    const cleanId = String(projectId || '').trim();
+    return runLogged('MSB', 'msbLoadProject', { projectId: cleanId }, () =>
+      invokeMethod('msbLoadProject', { projectId: cleanId })
+    );
+  },
+
+  msbSaveProject(project) {
+    const safeProj = project && typeof project === 'object' ? project : {};
+    return runLogged('MSB', 'msbSaveProject', {
+      id: safeProj.id || '',
+      kind: safeProj.kind || '',
+      entries: Array.isArray(safeProj.entries) ? safeProj.entries.length : 0
+    }, () =>
+      invokeMethod('msbSaveProject', { project: safeProj })
+    );
+  },
+
+  msbDeleteProject(projectId) {
+    const cleanId = String(projectId || '').trim();
+    return runLogged('MSB', 'msbDeleteProject', { projectId: cleanId }, () =>
+      invokeMethod('msbDeleteProject', { projectId: cleanId })
+    );
+  },
+
+  msbImportFromFile(path, kind = 'dictionary', options = {}) {
+    const cleanPath = String(path || '').trim();
+    const cleanKind = String(kind || 'dictionary').trim();
+    const safeOpts = options && typeof options === 'object' ? { ...options } : {};
+    return runLogged('MSB', 'msbImportFromFile', {
+      file: shortFileName(cleanPath),
+      kind: cleanKind
+    }, () =>
+      invokeMethod('msbImportFromFile', {
+        path: cleanPath,
+        kind: cleanKind,
+        options: safeOpts
+      })
+    );
+  },
+
+  msbValidateProject(project) {
+    const safeProj = project && typeof project === 'object' ? project : {};
+    return runLogged('MSB', 'msbValidateProject', {
+      id: safeProj.id || '',
+      kind: safeProj.kind || '',
+      entries: Array.isArray(safeProj.entries) ? safeProj.entries.length : 0
+    }, () =>
+      invokeMethod('msbValidateProject', { project: safeProj })
+    );
+  },
+
+  msbCompileProject(project, outputDir = '', overwrite = false) {
+    const safeProj = project && typeof project === 'object' ? project : {};
+    const cleanOut = String(outputDir || '').trim();
+    return runLogged('MSB', 'msbCompileProject', {
+      id: safeProj.id || '',
+      kind: safeProj.kind || '',
+      outputDir: cleanOut,
+      overwrite: Boolean(overwrite)
+    }, () =>
+      invokeMethod('msbCompileProject', {
+        project: safeProj,
+        outputDir: cleanOut,
+        overwrite: Boolean(overwrite)
       })
     );
   }
