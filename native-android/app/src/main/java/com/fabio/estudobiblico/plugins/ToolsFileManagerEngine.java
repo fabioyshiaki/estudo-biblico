@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.pdf.PdfRenderer;
+import android.os.Build;
 import android.os.Environment;
 import android.os.ParcelFileDescriptor;
 import android.util.Base64;
@@ -32,9 +33,8 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
 /**
- * Motor nativo do Explorador de Arquivos Dual-Pane (Fase 17A — referência MiXplorer).
- * Fornece navegação completa, cópia/movimentação/exclusão/renomeação recursiva,
- * propriedades detalhadas e extração de capas + metadados de PDF e EPUB com cache local.
+ * Motor nativo do Explorador de Arquivos Dual-Pane (Fase 17A — atualizado para acesso
+ * completo às pastas públicas do Android: Download, Documents, Android, interno e SD).
  */
 public final class ToolsFileManagerEngine {
 
@@ -43,8 +43,71 @@ public final class ToolsFileManagerEngine {
     private ToolsFileManagerEngine() {}
 
     // =========================================================================
-    // 1. LISTAGEM DE DIRETÓRIO (PASTAS + TODOS OS ARQUIVOS)
+    // 1. LISTAGEM DE DIRETÓRIO (PASTAS DO ANDROID, INTERNO, SD E ARQUIVOS)
     // =========================================================================
+
+    private static File resolveTargetDirectory(String rawPath) {
+        String primaryRoot = Environment.getExternalStorageDirectory().getAbsolutePath();
+        String trimmed = rawPath == null ? "" : rawPath.trim();
+        if (trimmed.isEmpty()) {
+            return new File(primaryRoot);
+        }
+
+        File direct = new File(trimmed);
+        if (direct.exists() && direct.isDirectory()) {
+            return direct;
+        }
+
+        // Resolve atalhos comuns caso o aparelho utilize caminho público distinto
+        String low = trimmed.toLowerCase(Locale.ROOT);
+        if (low.endsWith("/download") || low.endsWith("/downloads")) {
+            File pub = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+            if (pub != null) {
+                if (!pub.exists()) pub.mkdirs();
+                if (pub.exists() && pub.isDirectory()) return pub;
+            }
+        } else if (low.endsWith("/documents") || low.endsWith("/documentos")) {
+            File pub = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS);
+            if (pub != null) {
+                if (!pub.exists()) pub.mkdirs();
+                if (pub.exists() && pub.isDirectory()) return pub;
+            }
+        } else if (low.endsWith("/dcim")) {
+            File pub = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM);
+            if (pub != null && pub.exists() && pub.isDirectory()) return pub;
+        } else if (low.endsWith("/pictures")) {
+            File pub = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES);
+            if (pub != null && pub.exists() && pub.isDirectory()) return pub;
+        }
+
+        return direct;
+    }
+
+    private static boolean isAndroidRestrictedSubdir(String absPath) {
+        if (absPath == null) return false;
+        String low = absPath.toLowerCase(Locale.ROOT);
+        return low.endsWith("/android/data")
+            || low.contains("/android/data/")
+            || low.endsWith("/android/obb")
+            || low.contains("/android/obb/");
+    }
+
+    private static String resolveSafeParentPath(File dir) {
+        if (dir == null) return "";
+        String curAbs = dir.getAbsolutePath();
+        String primaryRoot = Environment.getExternalStorageDirectory().getAbsolutePath();
+        if (curAbs.equals(primaryRoot) || "/sdcard".equals(curAbs)) {
+            return "";
+        }
+        File parent = dir.getParentFile();
+        if (parent == null) return "";
+        String pAbs = parent.getAbsolutePath();
+        // Evita subir para /storage/emulated (diretório intermediário sem leitura no Android)
+        if ("/storage/emulated".equals(pAbs) || "/storage".equals(pAbs) || "/".equals(pAbs)) {
+            return "";
+        }
+        return pAbs;
+    }
 
     public static JSObject listDirectory(
         String rawPath,
@@ -52,16 +115,27 @@ public final class ToolsFileManagerEngine {
         String sortBy,
         String sortDir
     ) throws Exception {
-        String targetPath = (rawPath == null || rawPath.trim().isEmpty())
-            ? Environment.getExternalStorageDirectory().getAbsolutePath()
-            : rawPath.trim();
-
-        File dir = new File(targetPath);
+        File dir = resolveTargetDirectory(rawPath);
         if (!dir.exists() || !dir.isDirectory()) {
-            throw new IllegalArgumentException("Pasta não encontrada: " + targetPath);
+            throw new IllegalArgumentException("Pasta não encontrada: " + dir.getAbsolutePath());
         }
 
+        String absPath = dir.getAbsolutePath();
         File[] children = dir.listFiles();
+        boolean restrictedByAndroid = false;
+        boolean permissionMissing = false;
+        String warningMsg = "";
+
+        if (children == null) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && isAndroidRestrictedSubdir(absPath)) {
+                restrictedByAndroid = true;
+                warningMsg = "O Android protege Android/data e Android/obb contra leitura direta. Pastas como Download, Documentos, Android/media, EstudoBiblico e o restante do armazenamento têm acesso livre.";
+            } else {
+                permissionMissing = true;
+                warningMsg = "Sem permissão de leitura nesta pasta. Toque em 'Conceder acesso' para liberar os arquivos.";
+            }
+        }
+
         List<File> dirs = new ArrayList<>();
         List<File> files = new ArrayList<>();
 
@@ -107,13 +181,15 @@ public final class ToolsFileManagerEngine {
             entries.put(obj);
         }
 
-        File parent = dir.getParentFile();
         JSObject ret = new JSObject();
         ret.put("ok", true);
-        ret.put("currentPath", dir.getAbsolutePath());
-        ret.put("parentPath", parent != null ? parent.getAbsolutePath() : "");
-        ret.put("canRead", dir.canRead());
+        ret.put("currentPath", absPath);
+        ret.put("parentPath", resolveSafeParentPath(dir));
+        ret.put("canRead", children != null && dir.canRead());
         ret.put("canWrite", dir.canWrite());
+        ret.put("restrictedByAndroid", restrictedByAndroid);
+        ret.put("permissionMissing", permissionMissing);
+        ret.put("warning", warningMsg);
         ret.put("folderCount", dirs.size());
         ret.put("fileCount", files.size());
         ret.put("entries", entries);
@@ -304,7 +380,7 @@ public final class ToolsFileManagerEngine {
                 }
                 File parent = src.getParentFile();
                 if (parent != null && parent.getCanonicalPath().equals(destDir.getCanonicalPath())) {
-                    continue; // Já está na pasta de destino
+                    continue;
                 }
                 File target = resolveTargetFile(destDir, src.getName(), overwrite);
                 if (overwrite && target.exists()) {
@@ -353,7 +429,7 @@ public final class ToolsFileManagerEngine {
         ret.put("isHidden", f.isHidden());
 
         if (f.isDirectory()) {
-            long[] stats = new long[3]; // [0]=bytes, [1]=files, [2]=folders
+            long[] stats = new long[3];
             measureDirStats(f, stats, 0);
             ret.put("sizeBytes", stats[0]);
             ret.put("totalFiles", stats[1]);
@@ -547,7 +623,6 @@ public final class ToolsFileManagerEngine {
                 }
             }
 
-            // Fallback: procura primeira imagem chamada "cover" dentro do EPUB
             if (loadCover && meta.coverBitmap == null) {
                 Enumeration<? extends ZipEntry> entries = zip.entries();
                 while (entries.hasMoreElements()) {
@@ -588,13 +663,11 @@ public final class ToolsFileManagerEngine {
     private static String findCoverHrefInOpf(String opfXml) {
         if (opfXml == null || opfXml.isEmpty()) return null;
 
-        // 1. EPUB 3: properties="cover-image"
         Matcher m3 = Pattern.compile("<item\\b[^>]*properties\\s*=\\s*[\"'][^\"']*cover-image[^\"']*[\"'][^>]*href\\s*=\\s*[\"']([^\"']+)[\"']", Pattern.CASE_INSENSITIVE).matcher(opfXml);
         if (m3.find()) return m3.group(1).trim();
         Matcher m3b = Pattern.compile("<item\\b[^>]*href\\s*=\\s*[\"']([^\"']+)[\"'][^>]*properties\\s*=\\s*[\"'][^\"']*cover-image[^\"']*[\"']", Pattern.CASE_INSENSITIVE).matcher(opfXml);
         if (m3b.find()) return m3b.group(1).trim();
 
-        // 2. EPUB 2: <meta name="cover" content="cover-id"/>
         String coverId = null;
         Matcher mm = Pattern.compile("<meta\\b[^>]*name\\s*=\\s*[\"']cover[\"'][^>]*content\\s*=\\s*[\"']([^\"']+)[\"']", Pattern.CASE_INSENSITIVE).matcher(opfXml);
         if (mm.find()) coverId = mm.group(1).trim();
