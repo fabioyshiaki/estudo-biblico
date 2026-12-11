@@ -1,12 +1,10 @@
 /**
- * Réplica Isolada e Editável da Biblioteca (PDF & EPUB) dentro da Mesa Exegética (v4.0).
- * - Remove toda barra de filtros/navegação de dentro da página da estante.
- * - Unifica na 2ª caixa da barra superior da Exegese todas as funções da 1ª e 2ª caixa
- *   da Biblioteca principal (busca global, menu em 2 colunas de categorias/Pessoal/facetas,
- *   filtro rápido, formato, visualização, ordenação e inclusão de subgrupos).
- * - Mantém isolamento completo em relação à Biblioteca padrão (sem Organizador IA, Backup,
- *   Adicionar/Editar livros ou mutações nos metadados originais).
- * - Suporta as 4 camadas simultâneas de marcação (EPUB e PDF), notas multi-âncora e edição isolada.
+ * Réplica da Biblioteca (PDF & EPUB) dentro da Mesa Exegética (v4.1).
+ * - Estante limpa controlada pela 2ª caixa da barra superior da Exegese (busca global,
+ *   categorias/Pessoal/facetas, filtro rápido, formato, visualização e ordenação).
+ * - Ao abrir qualquer livro, monta exatamente o mesmo leitor da Biblioteca principal
+ *   (`mountLibraryReader` de `library-reader-view.js`), com rolagem contínua/paginada,
+ *   zoom por pinça, gestos, sumário, marcações, busca e TTS idênticos.
  */
 
 import {
@@ -16,31 +14,11 @@ import {
   buildGroupTree,
   splitGroupBreadcrumbs,
   formatLibraryPubYear,
-  getBookCoverDataUrl,
-  openPdfBook,
-  renderPdfBookPage,
-  closePdfBook,
-  openEpubBook,
-  loadEpubChapter
+  getBookCoverDataUrl
 } from '../formats/library-service.js';
 import { getWorkspaceTopbarAnchorTop } from '../core/workspace-topbar-bridge.js';
-import {
-  fetchPdfPageLayoutCached,
-  renderPdfTextLayer,
-  syncPdfTextLayerMetrics
-} from './library-reader-pdf-layer.js';
-import {
-  buildExegesisTargetKey,
-  getMarksForTarget,
-  getNotesForContext,
-  getReplicaTextEdit
-} from '../formats/exegesis-annotations-store.js';
-import {
-  applyExegesisMarksToElement,
-  renderPdfExegesisMarks
-} from './exegesis-markup-engine.js';
-import { openExegesisNoteEditor } from './exegesis-notes-panel.js';
-import { openExegesisReplicaTextEditor } from './exegesis-replica-filter.js';
+import { mountLibraryReader } from './library-reader-view.js';
+import { openBiblePopup } from './resource-popups.js';
 
 const SHELF_PAGE_SIZE = 40;
 
@@ -82,21 +60,6 @@ function formatTitleFilterLabel(rawVal) {
   return `Título: ${tf}`;
 }
 
-function htmlToPlainEditable(rawHtml) {
-  if (!rawHtml) return '';
-  const tpl = document.createElement('template');
-  tpl.innerHTML = String(rawHtml);
-  tpl.content.querySelectorAll('script, style').forEach((el) => el.remove());
-  return String(tpl.content.textContent || '')
-    .replace(/\s+\n/g, '\n')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
-}
-
-function formatCustomTextHtml(customText) {
-  return escapeHtml(customText).replace(/\n/g, '<br>');
-}
-
 function getFileName(path) {
   const clean = String(path || '').trim();
   const parts = clean.split(/[\\/]/);
@@ -112,6 +75,20 @@ function ensureExegesisLibUnifiedStyles() {
     document.head.appendChild(st);
   }
   st.textContent = `
+    .exg-lib-reader-host {
+      flex: 1 1 auto;
+      min-height: 0;
+      height: 100%;
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .exg-lib-reader-host > .lib-reader-shell {
+      flex: 1 1 auto;
+      min-height: 0;
+      height: 100%;
+    }
     .exg-lib-uni-backdrop {
       position: fixed;
       inset: 0;
@@ -211,7 +188,6 @@ export function mountExegesisLibraryReplica({
   containerEl,
   state,
   onStateChange = () => {},
-  onNotesUpdated = () => {},
   onToast = () => {}
 } = {}) {
   if (!containerEl) {
@@ -231,7 +207,6 @@ export function mountExegesisLibraryReplica({
   let destroyed = false;
   let seq = 0;
 
-  // Estado local isolado da estante na Exegese
   const shelf = {
     tab: 'all',
     categoryPath: String(state.libraryPersonal || ''),
@@ -250,7 +225,7 @@ export function mountExegesisLibraryReplica({
     viewMode: 'shelf', // 'shelf' | 'grid' | 'list'
     query: String(state.libraryQuery || ''),
     menuOpen: false,
-    menuTab: 'nav', // 'nav' (1ª caixa) | 'filters' (2ª caixa)
+    menuTab: 'nav',
     navSection: 'personal',
     navRightFilter: '',
     expandedGroups: new Set(),
@@ -268,17 +243,8 @@ export function mountExegesisLibraryReplica({
   let navTitleTimer = null;
   let coverObserver = null;
   let menuPortalEl = null;
-
-  // Estado local isolado do leitor na Exegese
   let activeBook = state.libraryBook && state.libraryBook.path ? { ...state.libraryBook } : null;
-  let pdfPageCount = 0;
-  let pdfZoom = 1.0;
-  let pdfOpenedPath = '';
-  let pdfShowEditedText = false;
-  let lastPdfPlainText = '';
-  let epubMeta = null;
-  let epubChapterHtml = '';
-  let linkedNotes = [];
+  let activeReaderCtrl = null;
 
   function expandAncestors(catPath) {
     if (!catPath) return;
@@ -294,6 +260,13 @@ export function mountExegesisLibraryReplica({
     if (coverObserver) {
       try { coverObserver.disconnect(); } catch (err) { /* noop */ }
       coverObserver = null;
+    }
+  }
+
+  function destroyActiveReader() {
+    if (activeReaderCtrl) {
+      try { activeReaderCtrl.destroy(); } catch (err) { /* noop */ }
+      activeReaderCtrl = null;
     }
   }
 
@@ -398,25 +371,21 @@ export function mountExegesisLibraryReplica({
           format: String(activeBook.format || '').toLowerCase(),
           author: String(activeBook.author || ''),
           categoryPath: String(activeBook.categoryPath || ''),
-          currentPage: Math.max(1, Number(activeBook.currentPage) || 1),
-          currentChapter: Math.max(0, Number(activeBook.currentChapter) || 0)
+          totalPages: Math.max(0, Number(activeBook.totalPages) || 0),
+          currentPage: Math.max(0, Number(activeBook.currentPage) || 0),
+          currentChapter: Math.max(0, Number(activeBook.currentChapter) || 0),
+          progressPct: Number(activeBook.progressPct) || 0,
+          isFavorite: Boolean(activeBook.isFavorite),
+          isPinned: Boolean(activeBook.isPinned)
         }
       : null;
     onStateChange({ libraryBook: state.libraryBook });
   }
 
-  async function releasePdfHandle() {
-    if (!pdfOpenedPath) return;
-    pdfOpenedPath = '';
-    await closePdfBook().catch(() => {});
-  }
-
   function returnToShelfIfReading() {
     if (!activeBook) return false;
+    destroyActiveReader();
     activeBook = null;
-    epubMeta = null;
-    pdfPageCount = 0;
-    pdfShowEditedText = false;
     return true;
   }
 
@@ -432,7 +401,6 @@ export function mountExegesisLibraryReplica({
       onStateChange({});
     }
   }
-
   // ==========================================================================
   // 1. PAINEL UNIFICADO DA 2ª CAIXA (FUNÇÕES DA 1ª E 2ª CAIXA DA BIBLIOTECA)
   // ==========================================================================
@@ -510,12 +478,7 @@ export function mountExegesisLibraryReplica({
         const caretMargin = Math.max(4, padLeft - 6);
         parts.push(`
           <div class="${rowCls}">
-            <button
-              type="button"
-              class="lib-dd-caret"
-              data-exg-dd-expand="${escapeHtml(node.path)}"
-              style="border:0;background:transparent;cursor:pointer;width:24px;height:36px;margin-left:${caretMargin}px;padding:0;flex-shrink:0;"
-            >${expanded ? '&#9662;' : '&#9656;'}</button>
+            <button type="button" class="lib-dd-caret" data-exg-dd-expand="${escapeHtml(node.path)}" style="border:0;background:transparent;cursor:pointer;width:24px;height:36px;margin-left:${caretMargin}px;padding:0;flex-shrink:0;">${expanded ? '&#9662;' : '&#9656;'}</button>
             <button type="button" class="lib-dd-right-btn" style="padding-left:2px;" data-exg-dd-group="${escapeHtml(node.path)}">
               <span class="lib-dd-right-label">${escapeHtml(node.name)}</span>
               <span class="lib-dd-right-count">${node.totalCount}</span>
@@ -525,12 +488,7 @@ export function mountExegesisLibraryReplica({
       } else {
         parts.push(`
           <div class="${rowCls}">
-            <button
-              type="button"
-              class="lib-dd-right-btn"
-              style="padding-left:${padLeft}px;"
-              ${hasKids ? `data-exg-dd-expand="${escapeHtml(node.path)}"` : `data-exg-dd-group="${escapeHtml(node.path)}"`}
-            >
+            <button type="button" class="lib-dd-right-btn" style="padding-left:${padLeft}px;" ${hasKids ? `data-exg-dd-expand="${escapeHtml(node.path)}"` : `data-exg-dd-group="${escapeHtml(node.path)}"`}>
               <span class="lib-dd-label-wrap">
                 <span class="lib-dd-caret${hasKids ? '' : ' lib-dd-caret--leaf'}">${hasKids ? (expanded ? '&#9662;' : '&#9656;') : '&bull;'}</span>
                 <span class="lib-dd-right-label">${escapeHtml(node.name)}</span>
@@ -604,18 +562,13 @@ export function mountExegesisLibraryReplica({
   function applyShelfChangeFromMenu({ closeAfter = false, onlyRerenderView = false } = {}) {
     const wasReading = returnToShelfIfReading();
     saveReplicaBookState();
-    if (closeAfter) {
-      closeTopbarMenu();
-    }
+    if (closeAfter) closeTopbarMenu();
     if (wasReading) {
       renderShelfShell();
       return;
     }
-    if (onlyRerenderView) {
-      renderShelfListOnly();
-    } else {
-      loadShelf({ append: false });
-    }
+    if (onlyRerenderView) renderShelfListOnly();
+    else loadShelf({ append: false });
   }
 
   function buildNavTabHtml() {
@@ -644,14 +597,8 @@ export function mountExegesisLibraryReplica({
     const personalSubbarHtml = (shelf.navSection === 'personal' && hasAnySubgroup)
       ? `
         <div class="lib-dd-subbar">
-          <span class="lib-dd-subbar-hint">
-            ${shelf.showAllSubgroups ? 'Subgrupos visíveis' : 'Toque no grupo p/ subgrupos'}
-          </span>
-          <button
-            type="button"
-            class="lib-dd-toggle-all${shelf.showAllSubgroups ? ' is-active' : ''}"
-            id="exg-lib-toggle-all-sub"
-          >
+          <span class="lib-dd-subbar-hint">${shelf.showAllSubgroups ? 'Subgrupos visíveis' : 'Toque no grupo p/ subgrupos'}</span>
+          <button type="button" class="lib-dd-toggle-all${shelf.showAllSubgroups ? ' is-active' : ''}" id="exg-lib-toggle-all-sub">
             ${shelf.showAllSubgroups ? '&#9662; Subgrupos: Visíveis' : '&#9656; Subgrupos: Ocultos'}
           </button>
         </div>
@@ -677,14 +624,7 @@ export function mountExegesisLibraryReplica({
         </div>
         <div class="lib-dd-right">
           <div class="lib-dd-right-head">
-            <input
-              type="search"
-              class="lib-dd-right-search"
-              id="exg-lib-dd-search"
-              value="${escapeHtml(shelf.navRightFilter)}"
-              placeholder="${searchPlaceholder}"
-              autocomplete="off"
-            />
+            <input type="search" class="lib-dd-right-search" id="exg-lib-dd-search" value="${escapeHtml(shelf.navRightFilter)}" placeholder="${searchPlaceholder}" autocomplete="off" />
           </div>
           ${personalSubbarHtml}
           <div class="lib-dd-right-list" id="exg-lib-dd-right-list">${buildNavRightRowsHtml()}</div>
@@ -695,7 +635,6 @@ export function mountExegesisLibraryReplica({
 
   function buildFiltersTabHtml() {
     const s = shelf.summary || {};
-
     const tabs = [
       { id: 'all', label: `Todos (${s.totalBooks || 0})` },
       { id: 'favorites', label: `Favoritos ★ (${s.favCount || 0})` },
@@ -703,19 +642,16 @@ export function mountExegesisLibraryReplica({
       { id: 'reading', label: `Lendo (${s.readingCount || 0})` },
       { id: 'uncategorized', label: `Sem Pessoal (${s.uncategorizedCount || 0})` }
     ];
-
     const formats = [
       { id: 'all', label: 'Todos' },
       { id: 'pdf', label: `PDF (${s.pdfCount || 0})` },
       { id: 'epub', label: `EPUB (${s.epubCount || 0})` }
     ];
-
     const views = [
       { id: 'shelf', label: 'Estante (2 col.)' },
       { id: 'grid', label: 'Grade' },
       { id: 'list', label: 'Lista' }
     ];
-
     const sorts = [
       { id: 'shelf', label: 'Ordem da Estante (Fixados no topo)' },
       { id: 'recent', label: 'Últimos Lidos' },
@@ -730,33 +666,18 @@ export function mountExegesisLibraryReplica({
       <div class="exg-lib-uni-filters-body">
         <div class="lib-pop-section">Filtro rápido</div>
         <div class="lib-pop-chips">
-          ${tabs.map((t) => `
-            <button type="button" class="lib-chip${shelf.tab === t.id ? ' is-active' : ''}" data-exg-flt-tab="${t.id}">
-              ${t.label}
-            </button>
-          `).join('')}
+          ${tabs.map((t) => `<button type="button" class="lib-chip${shelf.tab === t.id ? ' is-active' : ''}" data-exg-flt-tab="${t.id}">${t.label}</button>`).join('')}
         </div>
-
         <div class="lib-pop-sep"></div>
         <div class="lib-pop-section">Formato</div>
         <div class="lib-pop-chips">
-          ${formats.map((f) => `
-            <button type="button" class="lib-chip${shelf.format === f.id ? ' is-active' : ''}" data-exg-flt-fmt="${f.id}">
-              ${f.label}
-            </button>
-          `).join('')}
+          ${formats.map((f) => `<button type="button" class="lib-chip${shelf.format === f.id ? ' is-active' : ''}" data-exg-flt-fmt="${f.id}">${f.label}</button>`).join('')}
         </div>
-
         <div class="lib-pop-sep"></div>
         <div class="lib-pop-section">Visualização</div>
         <div class="lib-pop-chips">
-          ${views.map((v) => `
-            <button type="button" class="lib-chip${shelf.viewMode === v.id ? ' is-active' : ''}" data-exg-flt-view="${v.id}">
-              ${v.label}
-            </button>
-          `).join('')}
+          ${views.map((v) => `<button type="button" class="lib-chip${shelf.viewMode === v.id ? ' is-active' : ''}" data-exg-flt-view="${v.id}">${v.label}</button>`).join('')}
         </div>
-
         <div class="lib-pop-sep"></div>
         <div class="lib-pop-section">Ordenar por</div>
         ${sorts.map((so) => `
@@ -765,7 +686,6 @@ export function mountExegesisLibraryReplica({
             <span>${shelf.sortBy === so.id ? '&#10003;' : ''}</span>
           </button>
         `).join('')}
-
         <label style="display:flex;align-items:center;gap:8px;padding:8px 14px;font-size:13px;cursor:pointer;">
           <input type="checkbox" id="exg-lib-flt-inc-sub" ${shelf.includeSubgroups ? 'checked' : ''} />
           <span>Incluir subgrupos ao selecionar Pessoal</span>
@@ -792,27 +712,13 @@ export function mountExegesisLibraryReplica({
       <div class="exg-lib-uni-panel" style="top:${topPx}px;left:${leftPx}px;width:${panelW}px;">
         <div class="exg-lib-uni-head">
           <div class="exg-lib-uni-search-row">
-            <input
-              type="search"
-              class="lib-search-input"
-              id="exg-lib-uni-search"
-              value="${escapeHtml(shelf.query)}"
-              placeholder="Buscar na Biblioteca (título, autor, gênero, assunto, editora...)"
-              autocomplete="off"
-              style="min-height:36px;font-size:13.2px;"
-            />
+            <input type="search" class="lib-search-input" id="exg-lib-uni-search" value="${escapeHtml(shelf.query)}" placeholder="Buscar na Biblioteca (título, autor, gênero, assunto, editora...)" autocomplete="off" style="min-height:36px;font-size:13.2px;" />
             ${shelf.query.trim() ? '<button type="button" class="lib-btn lib-btn--sm" id="exg-lib-uni-search-clear" title="Limpar busca">&times;</button>' : ''}
           </div>
-
           <div class="exg-lib-uni-tabs">
-            <button type="button" class="exg-lib-uni-tab${shelf.menuTab === 'nav' ? ' is-active' : ''}" data-exg-uni-tab="nav">
-              Categorias (${escapeHtml(getTriggerLabel())})
-            </button>
-            <button type="button" class="exg-lib-uni-tab${shelf.menuTab === 'filters' ? ' is-active' : ''}" data-exg-uni-tab="filters">
-              Filtros, Ordem e Exibição
-            </button>
+            <button type="button" class="exg-lib-uni-tab${shelf.menuTab === 'nav' ? ' is-active' : ''}" data-exg-uni-tab="nav">Categorias (${escapeHtml(getTriggerLabel())})</button>
+            <button type="button" class="exg-lib-uni-tab${shelf.menuTab === 'filters' ? ' is-active' : ''}" data-exg-uni-tab="filters">Filtros, Ordem e Exibição</button>
           </div>
-
           <div class="exg-lib-uni-meta-row">
             <span>${shelf.total} ${shelf.total === 1 ? 'livro' : 'livros'} na seleção atual</span>
             <div style="display:flex;gap:6px;align-items:center;">
@@ -821,7 +727,6 @@ export function mountExegesisLibraryReplica({
             </div>
           </div>
         </div>
-
         ${shelf.menuTab === 'nav' ? buildNavTabHtml() : buildFiltersTabHtml()}
       </div>
     `;
@@ -832,9 +737,7 @@ export function mountExegesisLibraryReplica({
     searchInp?.addEventListener('input', () => {
       shelf.query = searchInp.value || '';
       if (searchTimer) window.clearTimeout(searchTimer);
-      searchTimer = window.setTimeout(() => {
-        applyShelfChangeFromMenu({ closeAfter: false });
-      }, 190);
+      searchTimer = window.setTimeout(() => applyShelfChangeFromMenu({ closeAfter: false }), 190);
     });
     searchInp?.addEventListener('keydown', (ev) => {
       if (ev.key === 'Enter') {
@@ -927,8 +830,7 @@ export function mountExegesisLibraryReplica({
         const expBtn = ev.target.closest('[data-exg-dd-expand]');
         if (expBtn) {
           ev.stopPropagation();
-          const gp = expBtn.getAttribute('data-exg-dd-expand') || '';
-          toggleGroupExpansion(gp);
+          toggleGroupExpansion(expBtn.getAttribute('data-exg-dd-expand') || '');
           updateNavRightListOnly();
           return;
         }
@@ -966,7 +868,6 @@ export function mountExegesisLibraryReplica({
           renderUnifiedMenu();
         });
       });
-
       host.querySelectorAll('[data-exg-flt-fmt]').forEach((btn) => {
         btn.addEventListener('click', () => {
           shelf.format = btn.getAttribute('data-exg-flt-fmt') || 'all';
@@ -974,7 +875,6 @@ export function mountExegesisLibraryReplica({
           renderUnifiedMenu();
         });
       });
-
       host.querySelectorAll('[data-exg-flt-view]').forEach((btn) => {
         btn.addEventListener('click', () => {
           shelf.viewMode = btn.getAttribute('data-exg-flt-view') || 'shelf';
@@ -982,14 +882,12 @@ export function mountExegesisLibraryReplica({
           renderUnifiedMenu();
         });
       });
-
       host.querySelectorAll('[data-exg-flt-sort]').forEach((btn) => {
         btn.addEventListener('click', () => {
           shelf.sortBy = btn.getAttribute('data-exg-flt-sort') || 'shelf';
           applyShelfChangeFromMenu({ closeAfter: true });
         });
       });
-
       host.querySelector('#exg-lib-flt-inc-sub')?.addEventListener('change', (ev) => {
         shelf.includeSubgroups = Boolean(ev.target.checked);
         applyShelfChangeFromMenu({ closeAfter: false });
@@ -1015,8 +913,8 @@ export function mountExegesisLibraryReplica({
     onStateChange({});
   }
 
-// ==========================================================================
-  // 2. ESTANTE LIMPA (SEM BARRA DE CONTROLES INTERNOS NA PÁGINA)
+  // ==========================================================================
+  // 2. ESTANTE LIMPA
   // ==========================================================================
 
   function attachLazyCovers() {
@@ -1194,7 +1092,7 @@ export function mountExegesisLibraryReplica({
 
   async function renderShelfShell() {
     disconnectCoverObserver();
-    await releasePdfHandle();
+    destroyActiveReader();
     if (destroyed) return;
 
     if (!shelf.summary) {
@@ -1218,14 +1116,7 @@ export function mountExegesisLibraryReplica({
       const b = shelf.books[Number(openBtn.getAttribute('data-exg-lib-open'))];
       if (!b) return;
       closeTopbarMenu();
-      activeBook = {
-        ...b,
-        currentPage: Math.max(1, Number(b.currentPage) || 1),
-        currentChapter: Math.max(0, Number(b.currentChapter) || 0)
-      };
-      pdfPageCount = 0;
-      pdfShowEditedText = false;
-      epubMeta = null;
+      activeBook = { ...b };
       saveReplicaBookState();
       renderActiveBook();
     });
@@ -1234,14 +1125,15 @@ export function mountExegesisLibraryReplica({
   }
 
   // ==========================================================================
-  // 3. LEITOR ISOLADO DE EPUB E PDF NA EXEGESE (4 CAMADAS + EDIÇÃO ISOLADA)
+  // 3. LEITOR NATIVO IDÊNTICO AO DA BIBLIOTECA DO MENU (`mountLibraryReader`)
   // ==========================================================================
 
-  async function renderActiveBook({ preserveScroll = false } = {}) {
+  function renderActiveBook() {
     closeTopbarMenu();
     disconnectCoverObserver();
+    destroyActiveReader();
     if (destroyed || !activeBook || !activeBook.path) {
-      await renderShelfShell();
+      renderShelfShell();
       return;
     }
 
@@ -1249,377 +1141,34 @@ export function mountExegesisLibraryReplica({
       (String(activeBook.path).toLowerCase().endsWith('.epub') ? 'epub' : 'pdf');
     activeBook.format = fmt;
 
-    if (fmt === 'epub') {
-      await renderEpubReplica({ preserveScroll });
-    } else {
-      await renderPdfReplica({ preserveScroll });
-    }
-  }
+    containerEl.innerHTML = '<div class="exg-lib-reader-host" id="exg-lib-reader-host"></div>';
+    const host = containerEl.querySelector('#exg-lib-reader-host');
+    if (!host) return;
 
-  async function renderEpubReplica({ preserveScroll = false } = {}) {
-    const mySeq = ++seq;
-    const prevScroll = preserveScroll
-      ? (containerEl.querySelector('.exg-rep-scroll')?.scrollTop || 0)
-      : 0;
-
-    try {
-      await releasePdfHandle();
-      if (!epubMeta || epubMeta.path !== activeBook.path) {
-        const meta = await openEpubBook(activeBook.path);
-        if (destroyed || mySeq !== seq) return;
-        epubMeta = { ...(meta || {}), path: activeBook.path };
-      }
-
-      const totalCh = Math.max(1, Number(epubMeta.chapterCount) || 1);
-      const chIdx = Math.max(0, Math.min(totalCh - 1, Math.trunc(Number(activeBook.currentChapter) || 0)));
-      activeBook.currentChapter = chIdx;
-      saveReplicaBookState();
-
-      const ch = await loadEpubChapter(activeBook.path, chIdx);
-      if (destroyed || mySeq !== seq) return;
-      epubChapterHtml = String((ch && ch.html) || '');
-
-      const bookTitle = activeBook.title || activeBook.fileName || getFileName(activeBook.path);
-      const tk = buildExegesisTargetKey({
-        resourceKind: 'library_epub',
-        modulePath: activeBook.path,
-        chapterIndex: chIdx
-      });
-
-      const [marks, customEdit, ctxNotes] = await Promise.all([
-        getMarksForTarget(tk),
-        getReplicaTextEdit(tk),
-        getNotesForContext({
-          resourceKind: 'library_epub',
-          bookPath: activeBook.path,
-          chapterIndex: chIdx
-        }).catch(() => [])
-      ]);
-      if (destroyed || mySeq !== seq) return;
-      linkedNotes = Array.isArray(ctxNotes) ? ctxNotes : [];
-
-      const tocItems = Array.isArray(epubMeta.toc) ? epubMeta.toc : [];
-      const bodyHtml = customEdit ? formatCustomTextHtml(customEdit.customText) : epubChapterHtml;
-      const notesChipsHtml = linkedNotes.length
-        ? `<div class="exg-top-notes-bar">${linkedNotes.map((n) => `
-            <button type="button" class="exg-note-pill" data-exg-lib-note="${escapeHtml(n.id)}">Nota: ${escapeHtml(n.title)}</button>
-          `).join('')}</div>`
-        : '';
-
-      containerEl.innerHTML = `
-        <div class="exg-rep-toolbar">
-          <div class="exg-rep-nav-row">
-            <button type="button" class="vs-chip-btn" id="exg-lib-back">&lsaquo; Estante</button>
-            <button type="button" class="vs-chip-btn" id="exg-ep-prev" ${chIdx <= 0 ? 'disabled' : ''}>&lsaquo;</button>
-            <select class="exg-rep-sel" id="exg-ep-ch-sel" aria-label="Capítulo do EPUB">
-              ${Array.from({ length: totalCh }, (_, i) => {
-                const tocMatch = tocItems.find((t) => Number(t.chapterIndex) === i);
-                const lbl = tocMatch && tocMatch.label ? `${i + 1}. ${tocMatch.label}` : `Cap. ${i + 1} de ${totalCh}`;
-                return `<option value="${i}"${i === chIdx ? ' selected' : ''}>${escapeHtml(lbl.slice(0, 48))}</option>`;
-              }).join('')}
-            </select>
-            <button type="button" class="vs-chip-btn" id="exg-ep-next" ${chIdx >= totalCh - 1 ? 'disabled' : ''}>&rsaquo;</button>
-          </div>
-          <div class="exg-rep-nav-row">
-            ${customEdit ? '<span class="exg-replica-edit-badge">Editado</span>' : ''}
-            <button type="button" class="vs-chip-btn" id="exg-ep-edit">${customEdit ? 'Editar / Restaurar' : 'Editar texto'}</button>
-            <button type="button" class="vs-chip-btn" id="exg-lib-add-note">+ Nota</button>
-          </div>
-        </div>
-
-        <div class="exg-rep-scroll exg-reader-surface">
-          <div class="exg-lib-book-head">
-            <strong>${escapeHtml(bookTitle)}</strong>
-            <span class="exg-mod-sub">EPUB • Cap. ${chIdx + 1}/${totalCh}${ch && ch.title ? ` — ${escapeHtml(ch.title)}` : ''} (réplica isolada)</span>
-          </div>
-          ${notesChipsHtml}
-          <article class="exg-epub-body exg-markup-root"
-            id="exg-ep-body"
-            data-exg-target-key="${escapeHtml(tk)}"
-            data-exg-kind="library_epub"
-            data-exg-mod-path="${escapeHtml(activeBook.path)}"
-            data-exg-mod-label="${escapeHtml(bookTitle)}"
-            data-exg-ch-idx="${chIdx}">${bodyHtml}</article>
-        </div>
-      `;
-
-      const bodyEl = containerEl.querySelector('#exg-ep-body');
-      if (bodyEl && marks.length) applyExegesisMarksToElement(bodyEl, marks);
-
-      const scrollEl = containerEl.querySelector('.exg-rep-scroll');
-      if (preserveScroll && scrollEl) scrollEl.scrollTop = prevScroll;
-
-      containerEl.querySelector('#exg-lib-back')?.addEventListener('click', () => {
-        activeBook = null;
-        epubMeta = null;
-        saveReplicaBookState();
-        renderShelfShell();
-      });
-      containerEl.querySelector('#exg-ep-prev')?.addEventListener('click', () => {
-        if (chIdx > 0) { activeBook.currentChapter = chIdx - 1; renderEpubReplica(); }
-      });
-      containerEl.querySelector('#exg-ep-next')?.addEventListener('click', () => {
-        if (chIdx < totalCh - 1) { activeBook.currentChapter = chIdx + 1; renderEpubReplica(); }
-      });
-      containerEl.querySelector('#exg-ep-ch-sel')?.addEventListener('change', (ev) => {
-        activeBook.currentChapter = Math.max(0, Number(ev.target.value) || 0);
-        renderEpubReplica();
-      });
-      containerEl.querySelector('#exg-ep-edit')?.addEventListener('click', () => {
-        openExegesisReplicaTextEditor({
-          targetKey: tk,
-          resourceKind: 'library_epub',
-          modulePath: activeBook.path,
-          label: `${bookTitle} • Cap. ${chIdx + 1}`,
-          originalPlainText: htmlToPlainEditable(epubChapterHtml),
-          onSaved: () => renderEpubReplica({ preserveScroll: true }),
-          onToast
-        });
-      });
-
-      bindBookNoteButtons(bookTitle, 0, chIdx);
-    } catch (err) {
-      if (destroyed || mySeq !== seq) return;
-      containerEl.innerHTML = `
-        <div class="exg-rep-toolbar"><button type="button" class="vs-chip-btn" id="exg-lib-back">&lsaquo; Estante</button></div>
-        <div class="exg-empty-box">Falha ao abrir EPUB na réplica: ${escapeHtml((err && err.message) || err)}</div>
-      `;
-      containerEl.querySelector('#exg-lib-back')?.addEventListener('click', () => {
+    activeReaderCtrl = mountLibraryReader({
+      containerEl: host,
+      book: activeBook,
+      onClose: () => {
         activeBook = null;
         saveReplicaBookState();
         renderShelfShell();
-      });
-    }
-  }
-
-  async function renderPdfReplica({ preserveScroll = false } = {}) {
-    const mySeq = ++seq;
-    const prevScroll = preserveScroll
-      ? (containerEl.querySelector('.exg-rep-scroll')?.scrollTop || 0)
-      : 0;
-
-    try {
-      if (pdfOpenedPath !== activeBook.path || pdfPageCount <= 0) {
-        const info = await openPdfBook(activeBook.path);
-        if (destroyed || mySeq !== seq) return;
-        pdfOpenedPath = activeBook.path;
-        pdfPageCount = Math.max(1, Number(info && info.pageCount) || 1);
-      }
-
-      const pageNum = Math.max(1, Math.min(pdfPageCount, Math.trunc(Number(activeBook.currentPage) || 1)));
-      activeBook.currentPage = pageNum;
-      saveReplicaBookState();
-
-      const bookTitle = activeBook.title || activeBook.fileName || getFileName(activeBook.path);
-      const tk = buildExegesisTargetKey({
-        resourceKind: 'library_pdf',
-        modulePath: activeBook.path,
-        pageNumber: pageNum
-      });
-      const tkEditedText = `${tk}|edited`;
-
-      const [rendered, layout, pdfMarks, editedMarks, customEdit, ctxNotes] = await Promise.all([
-        renderPdfBookPage(activeBook.path, pageNum - 1, {
-          maxWidth: Math.round(1120 * Math.max(0.8, Math.min(2.0, pdfZoom))),
-          quality: 84
-        }),
-        fetchPdfPageLayoutCached(activeBook.path, pageNum, { useOcrFallback: true }).catch(() => null),
-        getMarksForTarget(tk),
-        getMarksForTarget(tkEditedText),
-        getReplicaTextEdit(tk),
-        getNotesForContext({
-          resourceKind: 'library_pdf',
-          bookPath: activeBook.path,
-          pageNumber: pageNum
-        }).catch(() => [])
-      ]);
-      if (destroyed || mySeq !== seq) return;
-
-      lastPdfPlainText = String((layout && layout.text) || '');
-      linkedNotes = Array.isArray(ctxNotes) ? ctxNotes : [];
-      if (!customEdit) pdfShowEditedText = false;
-
-      const dataUrl = rendered && rendered.dataUrl ? rendered.dataUrl : '';
-      const boxes = (layout && Array.isArray(layout.boxes)) ? layout.boxes : [];
-      const notesChipsHtml = linkedNotes.length
-        ? `<div class="exg-top-notes-bar">${linkedNotes.map((n) => `
-            <button type="button" class="exg-note-pill" data-exg-lib-note="${escapeHtml(n.id)}">Nota: ${escapeHtml(n.title)}</button>
-          `).join('')}</div>`
-        : '';
-
-      const zoomPct = Math.round(pdfZoom * 100);
-
-      containerEl.innerHTML = `
-        <div class="exg-rep-toolbar">
-          <div class="exg-rep-nav-row">
-            <button type="button" class="vs-chip-btn" id="exg-lib-back">&lsaquo; Estante</button>
-            <button type="button" class="vs-chip-btn" id="exg-pdf-prev" ${pageNum <= 1 ? 'disabled' : ''}>&lsaquo;</button>
-            <input type="number" min="1" max="${pdfPageCount}" class="exg-inp" id="exg-pdf-page-inp" value="${pageNum}" style="width:68px;min-height:34px;height:34px;text-align:center;" aria-label="Página do PDF" />
-            <span class="exg-mod-sub">/ ${pdfPageCount}</span>
-            <button type="button" class="vs-chip-btn" id="exg-pdf-next" ${pageNum >= pdfPageCount ? 'disabled' : ''}>&rsaquo;</button>
-          </div>
-
-          <div class="exg-rep-nav-row">
-            ${!pdfShowEditedText ? `
-              <button type="button" class="vs-chip-btn" id="exg-pdf-zout" title="Diminuir zoom">-</button>
-              <span class="exg-mod-sub">${zoomPct}%</span>
-              <button type="button" class="vs-chip-btn" id="exg-pdf-zin" title="Aumentar zoom">+</button>
-            ` : ''}
-            ${customEdit ? `
-              <button type="button" class="vs-chip-btn${pdfShowEditedText ? ' is-active' : ''}" id="exg-pdf-toggle-edit-view">
-                ${pdfShowEditedText ? 'Ver imagem PDF' : 'Ver texto editado'}
-              </button>
-            ` : ''}
-            <button type="button" class="vs-chip-btn" id="exg-pdf-edit">${customEdit ? 'Editar / Restaurar' : 'Editar texto'}</button>
-            <button type="button" class="vs-chip-btn" id="exg-lib-add-note">+ Nota</button>
-          </div>
-        </div>
-
-        <div class="exg-rep-scroll exg-reader-surface">
-          <div class="exg-lib-book-head">
-            <strong>${escapeHtml(bookTitle)}</strong>
-            <span class="exg-mod-sub">PDF • Pág. ${pageNum}/${pdfPageCount} (réplica isolada — segure em uma palavra para marcar)</span>
-          </div>
-          ${notesChipsHtml}
-          ${pdfShowEditedText && customEdit ? `
-            <article class="exg-epub-body exg-markup-root"
-              id="exg-pdf-edited-body"
-              data-exg-target-key="${escapeHtml(tkEditedText)}"
-              data-exg-kind="library_epub"
-              data-exg-mod-path="${escapeHtml(activeBook.path)}"
-              data-exg-mod-label="${escapeHtml(bookTitle)}"
-              data-exg-page="${pageNum}">${formatCustomTextHtml(customEdit.customText)}</article>
-          ` : `
-            <div class="exg-pdf-stage">
-              <div class="exg-pdf-page-box" style="width:${Math.round(100 * pdfZoom)}%;">
-                ${dataUrl ? `<img class="exg-pdf-img" id="exg-pdf-img" src="${dataUrl}" alt="Página ${pageNum}" />` : '<div class="exg-empty-box">Não foi possível renderizar esta página.</div>'}
-                <div class="exg-pdf-marks-layer" id="exg-pdf-marks-layer"></div>
-                <div class="lib-pdf-text-layer exg-markup-root"
-                  id="exg-pdf-text-layer"
-                  data-exg-target-key="${escapeHtml(tk)}"
-                  data-exg-kind="library_pdf"
-                  data-exg-mod-path="${escapeHtml(activeBook.path)}"
-                  data-exg-mod-label="${escapeHtml(bookTitle)}"
-                  data-exg-page="${pageNum}"></div>
-              </div>
-            </div>
-          `}
-        </div>
-      `;
-
-      if (pdfShowEditedText && customEdit) {
-        const edBody = containerEl.querySelector('#exg-pdf-edited-body');
-        if (edBody && editedMarks.length) applyExegesisMarksToElement(edBody, editedMarks);
-      } else {
-        const marksLayer = containerEl.querySelector('#exg-pdf-marks-layer');
-        const textLayer = containerEl.querySelector('#exg-pdf-text-layer');
-        const imgEl = containerEl.querySelector('#exg-pdf-img');
-
-        if (marksLayer && pdfMarks.length) renderPdfExegesisMarks(marksLayer, pdfMarks);
-        if (textLayer && boxes.length) {
-          renderPdfTextLayer(textLayer, boxes);
-          if (imgEl) {
-            imgEl.addEventListener('load', () => syncPdfTextLayerMetrics(textLayer), { once: true });
-          }
-        }
-      }
-
-      const scrollEl = containerEl.querySelector('.exg-rep-scroll');
-      if (preserveScroll && scrollEl) scrollEl.scrollTop = prevScroll;
-
-      containerEl.querySelector('#exg-lib-back')?.addEventListener('click', () => {
-        activeBook = null;
-        pdfPageCount = 0;
-        pdfShowEditedText = false;
-        saveReplicaBookState();
-        renderShelfShell();
-      });
-      containerEl.querySelector('#exg-pdf-prev')?.addEventListener('click', () => {
-        if (pageNum > 1) { activeBook.currentPage = pageNum - 1; renderPdfReplica(); }
-      });
-      containerEl.querySelector('#exg-pdf-next')?.addEventListener('click', () => {
-        if (pageNum < pdfPageCount) { activeBook.currentPage = pageNum + 1; renderPdfReplica(); }
-      });
-      containerEl.querySelector('#exg-pdf-page-inp')?.addEventListener('change', (ev) => {
-        activeBook.currentPage = Math.max(1, Math.min(pdfPageCount, Math.trunc(Number(ev.target.value) || pageNum)));
-        renderPdfReplica();
-      });
-      containerEl.querySelector('#exg-pdf-zout')?.addEventListener('click', () => {
-        pdfZoom = Math.max(0.7, Number((pdfZoom - 0.15).toFixed(2)));
-        renderPdfReplica({ preserveScroll: true });
-      });
-      containerEl.querySelector('#exg-pdf-zin')?.addEventListener('click', () => {
-        pdfZoom = Math.min(2.2, Number((pdfZoom + 0.15).toFixed(2)));
-        renderPdfReplica({ preserveScroll: true });
-      });
-      containerEl.querySelector('#exg-pdf-toggle-edit-view')?.addEventListener('click', () => {
-        pdfShowEditedText = !pdfShowEditedText;
-        renderPdfReplica();
-      });
-      containerEl.querySelector('#exg-pdf-edit')?.addEventListener('click', () => {
-        openExegesisReplicaTextEditor({
-          targetKey: tk,
-          resourceKind: 'library_pdf',
-          modulePath: activeBook.path,
-          label: `${bookTitle} • Pág. ${pageNum}`,
-          originalPlainText: lastPdfPlainText,
-          onSaved: (savedEdit) => {
-            pdfShowEditedText = Boolean(savedEdit);
-            renderPdfReplica({ preserveScroll: true });
-          },
-          onToast
-        });
-      });
-
-      bindBookNoteButtons(bookTitle, pageNum, -1);
-    } catch (err) {
-      if (destroyed || mySeq !== seq) return;
-      containerEl.innerHTML = `
-        <div class="exg-rep-toolbar"><button type="button" class="vs-chip-btn" id="exg-lib-back">&lsaquo; Estante</button></div>
-        <div class="exg-empty-box">Falha ao abrir PDF na réplica: ${escapeHtml((err && err.message) || err)}</div>
-      `;
-      containerEl.querySelector('#exg-lib-back')?.addEventListener('click', () => {
-        activeBook = null;
-        pdfPageCount = 0;
-        saveReplicaBookState();
-        renderShelfShell();
-      });
-    }
-  }
-
-  function bindBookNoteButtons(bookTitle, pageNumber, chapterIndex) {
-    containerEl.querySelector('#exg-lib-add-note')?.addEventListener('click', () => {
-      const locLbl = pageNumber > 0 ? ` • pág. ${pageNumber}` : (chapterIndex >= 0 ? ` • cap. ${chapterIndex + 1}` : '');
-      openExegesisNoteEditor({
-        initialAnchor: {
-          type: 'library_book',
-          resourceKind: pageNumber > 0 ? 'library_pdf' : 'library_epub',
-          bookPath: activeBook.path,
-          bookTitle,
-          pageNumber,
-          chapterIndex,
-          label: `${bookTitle.slice(0, 28)}${locLbl}`
-        },
-        contextHints: { activeResource: 'library', libraryBook: activeBook },
-        onSaved: () => { onNotesUpdated(); renderActiveBook({ preserveScroll: true }); },
-        onDeleted: () => { onNotesUpdated(); renderActiveBook({ preserveScroll: true }); },
-        onToast
-      });
-    });
-
-    containerEl.querySelectorAll('[data-exg-lib-note]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const note = linkedNotes.find((n) => n.id === btn.getAttribute('data-exg-lib-note'));
-        if (note) {
-          openExegesisNoteEditor({
-            note,
-            contextHints: { activeResource: 'library', libraryBook: activeBook },
-            onSaved: () => { onNotesUpdated(); renderActiveBook({ preserveScroll: true }); },
-            onDeleted: () => { onNotesUpdated(); renderActiveBook({ preserveScroll: true }); },
+      },
+      onNavigateBible: (parsed) => {
+        if (parsed && parsed.book) {
+          openBiblePopup({
+            book: parsed.book,
+            chapter: parsed.chapter || 1,
+            verse: parsed.verse || 1,
             onToast
           });
         }
-      });
+      },
+      onProgressSaved: (patch) => {
+        if (!activeBook || !patch) return;
+        activeBook = { ...activeBook, ...patch };
+        saveReplicaBookState();
+      },
+      onToast
     });
   }
 
@@ -1639,7 +1188,7 @@ export function mountExegesisLibraryReplica({
     isMenuOpen() {
       return Boolean(shelf.menuOpen);
     },
-    refresh: () => (activeBook ? renderActiveBook({ preserveScroll: true }) : renderShelfShell()),
+    refresh: () => (activeBook ? renderActiveBook() : renderShelfShell()),
     openBookAt({ bookPath = '', bookTitle = '', pageNumber = 1, chapterIndex = -1 } = {}) {
       closeTopbarMenu();
       if (!bookPath) {
@@ -1655,12 +1204,9 @@ export function mountExegesisLibraryReplica({
         title: bookTitle || getFileName(bookPath),
         fileName: getFileName(bookPath),
         format: isEpub ? 'epub' : 'pdf',
-        currentPage: Math.max(1, Number(pageNumber) || 1),
+        currentPage: Math.max(0, (Number(pageNumber) || 1) - 1),
         currentChapter: Math.max(0, Number(chapterIndex) || 0)
       };
-      pdfPageCount = 0;
-      pdfShowEditedText = false;
-      epubMeta = null;
       saveReplicaBookState();
       renderActiveBook();
     },
@@ -1668,9 +1214,9 @@ export function mountExegesisLibraryReplica({
       destroyed = true;
       closeTopbarMenu();
       disconnectCoverObserver();
+      destroyActiveReader();
       if (searchTimer) window.clearTimeout(searchTimer);
       if (navTitleTimer) window.clearTimeout(navTitleTimer);
-      releasePdfHandle();
       containerEl.innerHTML = '';
     }
   };
