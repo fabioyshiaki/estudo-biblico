@@ -51,6 +51,9 @@ import { clearMapServiceCache } from '../formats/map-service.js';
 import { clearAnalyticsCache } from '../formats/analytics-service.js';
 import { clearMaculaCache } from '../formats/macula-service.js';
 import { clearSacrificesCache } from '../formats/sacrifices-service.js';
+import { clearDeuterocanonCache } from '../formats/deuterocanon-service.js';
+import { clearEpigraphsCache } from '../formats/epigraphs-service.js';
+import { isWikipediaModule } from '../formats/wikipedia-service.js';
 import { getLibraryStatsSnapshot } from '../formats/library-service.js';
 import {
   ensureBiblePlacesLoaded,
@@ -210,7 +213,8 @@ import {
   closeShellPopover,
   openViewsDropdown,
   openModuleDropdown,
-  openOverflowDropdown
+  openOverflowDropdown,
+  applyGlobalTypographyPrefs
 } from '../ui/shell-menus.js';
 import {
   renderUiIcon,
@@ -236,7 +240,8 @@ const SHORT_BOOK_ABBR = [
   'Ob', 'Jn', 'Mq', 'Na', 'Hc', 'Sf', 'Ag', 'Zc', 'Ml',
   'Mt', 'Mc', 'Lc', 'Jo', 'At', 'Rm', '1Co', '2Co', 'Gl', 'Ef',
   'Fp', 'Cl', '1Ts', '2Ts', '1Tm', '2Tm', 'Tt', 'Fm', 'Hb', 'Tg',
-  '1Pe', '2Pe', '1Jo', '2Jo', '3Jo', 'Jd', 'Ap'
+  '1Pe', '2Pe', '1Jo', '2Jo', '3Jo', 'Jd', 'Ap',
+  'Tb', 'Jt', 'Sb', 'Eclo', 'Br', '1Mc', '2Mc'
 ];
 
 const READER_MARGIN_MAP = Object.freeze({
@@ -400,6 +405,9 @@ function formatCompactRef(bookId, chapter, verse = 1) {
 
 function getPreferredModuleLabel(mod, fallback = '', area = '') {
   if (!mod) return fallback;
+  if (isWikipediaModule(mod)) {
+    return mod.abbr || mod.title || 'Wikipédia';
+  }
   const originFile = mod.sourceFileName || mod.fileName || getFileNameFromPath(mod.path);
   if (mod.isInternalDictionary) {
     return mod.abbr || mod.title || originFile || fallback;
@@ -432,14 +440,20 @@ function applyVisualPrefs(prefs) {
     : (Number(prefs.lineHeight) || 1.72);
   const marginX = READER_MARGIN_MAP[prefs.readerMargin] || READER_MARGIN_MAP.medium;
   const verseGap = Number.isFinite(Number(prefs.verseGap)) ? Math.max(0, Math.min(28, Number(prefs.verseGap))) : 6;
+  const titleFontSize = Number.isFinite(Number(prefs.titleFontSize)) ? Number(prefs.titleFontSize) : 26;
+  const epigraphFontSize = Number.isFinite(Number(prefs.epigraphFontSize)) ? Number(prefs.epigraphFontSize) : 18;
 
   root.style.setProperty('--reader-font-size', `${Number(prefs.fontSize) || 19}px`);
+  root.style.setProperty('--reader-title-size', `${titleFontSize}px`);
+  root.style.setProperty('--reader-epigraph-size', `${epigraphFontSize}px`);
   root.style.setProperty('--reader-line-height', String(lineHeightVal));
   root.style.setProperty('--reader-font-family', fontEntry.css);
   root.style.setProperty('--reader-align', prefs.justifyText ? 'justify' : 'left');
   root.style.setProperty('--reader-title-align', prefs.titleAlign === 'center' ? 'center' : 'left');
   root.style.setProperty('--reader-margin-x', marginX);
   root.style.setProperty('--reader-verse-gap', `${verseGap}px`);
+
+  applyGlobalTypographyPrefs(prefs);
 
   root.classList.toggle('hide-book-intro', prefs.showBookIntro === false);
   root.classList.toggle('hide-verse-badges', prefs.showVerseBadges === false);
@@ -726,6 +740,7 @@ function updateCommentaryChrome(meta = {}) {
 
 function updateDictionaryChrome(meta = {}) {
   const active = meta.activeModule || store.getActiveDictionary();
+  const isWiki = isWikipediaModule(active);
   const dictLabel = document.getElementById('label-active-dict');
   const entryLabel = document.getElementById('label-active-entry');
   const topPrevEntry = document.getElementById('btn-top-prev-entry');
@@ -735,7 +750,7 @@ function updateDictionaryChrome(meta = {}) {
     dictLabel.textContent = getPreferredModuleLabel(active, 'Sem Dicionário', 'dictionary');
   }
   if (entryLabel) {
-    entryLabel.textContent = meta.entryWord || (active ? 'Termos' : '—');
+    entryLabel.textContent = meta.entryWord || (isWiki ? 'Pesquisar' : (active ? 'Termos' : '—'));
   }
   if (topPrevEntry) topPrevEntry.disabled = !active;
   if (topNextEntry) topNextEntry.disabled = !active;
@@ -801,13 +816,13 @@ async function syncDictionariesFromStore(baseModules = null) {
     const internalDicts = await discoverInternalDictionaryModules(baseModules).catch(() => []);
 
     if (internalDicts.length && typeof store.setModulesOnly === 'function') {
-      const currentDicts = store.getDictionaries();
+      const currentDicts = store.getDictionaries().filter((m) => !isWikipediaModule(m));
       const currentDictPaths = new Set(currentDicts.map((m) => m.path));
       const missingInternal = internalDicts.filter((m) => m && m.path && !currentDictPaths.has(m.path));
 
       if (missingInternal.length) {
         const baseList = Array.isArray(baseModules)
-          ? baseModules.filter((m) => m && !m.isInternalDictionary)
+          ? baseModules.filter((m) => m && !m.isInternalDictionary && !isWikipediaModule(m))
           : [
               ...store.getBibles(),
               ...store.getCommentaries(),
@@ -1106,7 +1121,6 @@ async function openPersonPlaceTarget({
   openMapsDialog(null, null, { restoreMemory: true });
 }
 
-// === FIM DA PARTE 1 DE 2 — COLE A PARTE 2 DE 2 IMEDIATAMENTE ABAIXO ===
 function handleTapUnlinkedWord({
   book = 0,
   chapter = 0,
@@ -2132,6 +2146,8 @@ async function syncMaculaDbFromNative(hasPermission) {
 
 function handleInboxSourcesUpdated(res) {
   clearSacrificesCache();
+  clearDeuterocanonCache();
+  clearEpigraphsCache();
   if (res && Array.isArray(res.sources) && Array.isArray(res.modules)) {
     suppressSourcesUpdated = true;
     try {
@@ -2412,6 +2428,8 @@ function bindStateEvents() {
     clearAnalyticsCache();
     clearMaculaCache();
     clearSacrificesCache();
+    clearDeuterocanonCache();
+    clearEpigraphsCache();
     clearPeopleCache();
     clearEventsCache();
     clearXrefCache();
