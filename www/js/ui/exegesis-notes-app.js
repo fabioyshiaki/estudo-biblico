@@ -1,12 +1,9 @@
 /**
- * Aplicação "Notas" dentro da Exegese (v1.0).
- * - Editor de notas rápido, intuitivo e completo para o dia a dia:
- *   • Lista de notas com busca, etiquetas, fixar no topo e sincronia com as notas do leitor bíblico
- *   • Ferramentas essenciais na barra: Negrito, Itálico, Sublinhado, Lista, Checklist, Citação,
- *     Desfazer/Refazer, Copiar, Exportar (.txt / .md) e Excluir
- *   • Atalho dedicado na barra da aplicação Notas para incluir informações da Bíblia,
- *     Comentários ou Dicionário diretamente na nota
- *   • Salvamento automático contínuo + suporte às marcações de caneta Lenovo
+ * Aplicação "Notas" dentro da Exegese (v1.2).
+ * - Exclusão permanente sincronizada entre o cache local de HTML rico e o IndexedDB
+ *   compartilhado (`deleteExegesisNote`), impedindo que notas excluídas voltem na lista
+ *   ou permaneçam visíveis na Bíblia.
+ * - Suporte a `openNoteById(noteId)` para abertura direta a partir dos ícones de nota.
  */
 
 import {
@@ -15,6 +12,10 @@ import {
   getOpenNoteId,
   setOpenNoteId
 } from '../formats/verse-user-data.js';
+import {
+  deleteExegesisNote,
+  onExegesisAnnotationsChanged
+} from '../formats/exegesis-annotations-store.js';
 import { openResourceInsertDialog } from './exegesis-resource-insert-dialog.js';
 
 const LOCAL_NOTES_KEY = 'estudo_biblico_exegesis_simple_notes_v1';
@@ -43,7 +44,8 @@ function loadLocalNotes() {
 
 function saveLocalNotes(list) {
   try {
-    window.localStorage.setItem(LOCAL_NOTES_KEY, JSON.stringify(Array.isArray(list) ? list : []));
+    const clean = (Array.isArray(list) ? list : []).filter((n) => n && n.id && !n.isUnsavedDraft);
+    window.localStorage.setItem(LOCAL_NOTES_KEY, JSON.stringify(clean));
   } catch (err) { /* noop */ }
 }
 
@@ -332,9 +334,19 @@ export function mountExegesisNotesApp({
   containerEl,
   state = {},
   onStateChange = () => {},
+  onNotesUpdated = () => {},
   onToast = () => {}
 } = {}) {
-  if (!containerEl) return { refresh() {}, destroy() {}, getTopbarInfo: () => ({}) };
+  if (!containerEl) {
+    return {
+      refresh() {},
+      destroy() {},
+      openNoteById() {},
+      createNewNote() {},
+      toggleNotesList() {},
+      getTopbarInfo: () => ({})
+    };
+  }
   ensureExegesisNotesAppStyles();
 
   let destroyed = false;
@@ -344,56 +356,9 @@ export function mountExegesisNotesApp({
   let sidebarOpen = window.innerWidth >= 720;
   let saveTimer = null;
   let savedRange = null;
+  let suppressNextSync = false;
 
-  async function loadAllNotes() {
-    const localList = loadLocalNotes();
-    const sharedList = await listAllExegesisNotes().catch(() => []);
-    const byId = new Map();
-
-    for (const n of localList) {
-      if (!n || !n.id) continue;
-      byId.set(n.id, { ...n, origin: 'local' });
-    }
-    for (const s of (Array.isArray(sharedList) ? sharedList : [])) {
-      if (!s || !s.id) continue;
-      const prev = byId.get(s.id);
-      if (!prev || (Number(s.updatedAt) || 0) > (Number(prev.updatedAt) || 0)) {
-        byId.set(s.id, {
-          id: s.id,
-          title: s.title || 'Nota',
-          html: prev && prev.html ? prev.html : plainTextToHtml(s.body || ''),
-          body: s.body || '',
-          tags: Array.isArray(s.tags) ? s.tags : [],
-          pinned: Boolean(prev && prev.pinned),
-          anchors: Array.isArray(s.anchors) ? s.anchors : [],
-          createdAt: s.createdAt || Date.now(),
-          updatedAt: s.updatedAt || Date.now(),
-          origin: 'shared'
-        });
-      }
-    }
-
-    notes = Array.from(byId.values()).sort((a, b) => {
-      const pDiff = Number(Boolean(b.pinned)) - Number(Boolean(a.pinned));
-      if (pDiff !== 0) return pDiff;
-      return (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0);
-    });
-
-    if (!notes.length) {
-      const first = createBlankNoteObject('Nova Nota');
-      notes.push(first);
-      saveLocalNotes(notes);
-    }
-
-    if (!activeNoteId || !notes.some((n) => n.id === activeNoteId)) {
-      const openReaderNoteId = getOpenNoteId();
-      activeNoteId = (openReaderNoteId && notes.some((n) => n.id === openReaderNoteId))
-        ? openReaderNoteId
-        : notes[0].id;
-    }
-  }
-
-  function createBlankNoteObject(title = 'Nova Nota') {
+  function createBlankNoteObject(title = 'Nova Nota', isUnsavedDraft = true) {
     const now = Date.now();
     return {
       id: genId(),
@@ -405,8 +370,61 @@ export function mountExegesisNotesApp({
       anchors: [],
       createdAt: now,
       updatedAt: now,
-      origin: 'local'
+      isUnsavedDraft
     };
+  }
+
+  async function loadAllNotes() {
+    const localList = loadLocalNotes();
+    const sharedList = await listAllExegesisNotes().catch(() => []);
+    const localById = new Map();
+
+    for (const n of localList) {
+      if (n && n.id) localById.set(n.id, n);
+    }
+
+    // O banco compartilhado (IndexedDB) é a fonte única de verdade sobre quais notas existem.
+    // Do cache local aproveitamos apenas o HTML formatado e o estado "fixada" (pinned).
+    const merged = [];
+    for (const s of (Array.isArray(sharedList) ? sharedList : [])) {
+      if (!s || !s.id) continue;
+      const prev = localById.get(s.id);
+      const prevTs = prev ? (Number(prev.updatedAt) || 0) : 0;
+      const sharedTs = Number(s.updatedAt) || 0;
+      const usePrevHtml = Boolean(prev && prev.html && prevTs >= sharedTs);
+      merged.push({
+        id: s.id,
+        title: s.title || 'Nota',
+        html: usePrevHtml ? prev.html : plainTextToHtml(s.body || ''),
+        body: s.body || '',
+        tags: Array.isArray(s.tags) ? s.tags : [],
+        pinned: Boolean(prev && prev.pinned),
+        anchors: Array.isArray(s.anchors) ? s.anchors : [],
+        createdAt: s.createdAt || Date.now(),
+        updatedAt: Math.max(prevTs, sharedTs) || Date.now(),
+        isUnsavedDraft: false
+      });
+    }
+
+    notes = merged.sort((a, b) => {
+      const pDiff = Number(Boolean(b.pinned)) - Number(Boolean(a.pinned));
+      if (pDiff !== 0) return pDiff;
+      return (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0);
+    });
+
+    // Purga do localStorage qualquer nota que já foi removida do IndexedDB
+    saveLocalNotes(notes);
+
+    if (!notes.length) {
+      notes.push(createBlankNoteObject('Nova Nota', true));
+    }
+
+    if (!activeNoteId || !notes.some((n) => n.id === activeNoteId)) {
+      const openReaderNoteId = getOpenNoteId();
+      activeNoteId = (openReaderNoteId && notes.some((n) => n.id === openReaderNoteId))
+        ? openReaderNoteId
+        : notes[0].id;
+    }
   }
 
   function getActiveNote() {
@@ -416,16 +434,26 @@ export function mountExegesisNotesApp({
   function persistActiveNoteNow(statusEl = null) {
     const cur = getActiveNote();
     if (!cur) return;
+    const plainBody = cur.body || htmlToPlainText(cur.html);
+    if (cur.isUnsavedDraft && !plainBody.trim() && (!cur.title || cur.title === 'Nova Nota')) {
+      return;
+    }
+    cur.isUnsavedDraft = false;
     cur.updatedAt = Date.now();
     saveLocalNotes(notes);
-    // Sincroniza também com o banco de notas da Exegese/Bíblia
+
+    suppressNextSync = true;
     saveExegesisNote({
       id: cur.id,
       title: cur.title || 'Nota',
-      body: cur.body || htmlToPlainText(cur.html),
+      body: plainBody,
       tags: Array.isArray(cur.tags) ? cur.tags : [],
       anchors: Array.isArray(cur.anchors) ? cur.anchors : []
-    }).catch(() => {});
+    })
+      .catch(() => {})
+      .finally(() => {
+        suppressNextSync = false;
+      });
 
     if (statusEl) {
       statusEl.textContent = 'Salvo automaticamente';
@@ -507,7 +535,8 @@ export function mountExegesisNotesApp({
   function render() {
     if (destroyed) return;
     const cur = getActiveNote();
-    const isReaderOpen = cur && getOpenNoteId() === cur.id;
+    const savedCount = notes.filter((n) => !n.isUnsavedDraft).length;
+    const isReaderOpen = cur && !cur.isUnsavedDraft && getOpenNoteId() === cur.id;
 
     containerEl.innerHTML = `
       <div class="ena-shell">
@@ -522,7 +551,7 @@ export function mountExegesisNotesApp({
         <section class="ena-main">
           <div class="ena-toolbar" data-bref-skip="1" data-ai-no-translate="1">
             <button type="button" class="ena-tool-btn" id="ena-toggle-list" title="Mostrar/ocultar lista de notas">
-              ${sidebarOpen ? 'Ocultar lista' : `Notas (${notes.length})`}
+              ${sidebarOpen ? 'Ocultar lista' : `Notas (${savedCount})`}
             </button>
             <button type="button" class="ena-tool-btn is-primary" id="ena-insert-resource" title="Incluir trecho de Bíblia, Comentário ou Dicionário">
               + Bíblia / Com. / Dic.
@@ -599,6 +628,7 @@ export function mountExegesisNotesApp({
         .filter(Boolean);
       active.html = editorEl.innerHTML;
       active.body = htmlToPlainText(active.html);
+      active.isUnsavedDraft = false;
       updateWordCount(editorEl, countEl);
       scheduleAutoSave(statusEl);
     };
@@ -622,10 +652,9 @@ export function mountExegesisNotesApp({
 
     containerEl.querySelector('#ena-new-note')?.addEventListener('click', () => {
       persistActiveNoteNow();
-      const fresh = createBlankNoteObject('Nova Nota');
+      const fresh = createBlankNoteObject('Nova Nota', true);
       notes.unshift(fresh);
       activeNoteId = fresh.id;
-      saveLocalNotes(notes);
       if (window.innerWidth < 720) sidebarOpen = false;
       render();
       containerEl.querySelector('#ena-title')?.focus();
@@ -656,7 +685,6 @@ export function mountExegesisNotesApp({
       syncFromDom();
     });
 
-    // Atalho na barra da aplicação Notas para incluir Bíblia, Comentário ou Dicionário
     containerEl.querySelector('#ena-insert-resource')?.addEventListener('click', () => {
       captureEditorSelection(editorEl);
       openResourceInsertDialog({
@@ -722,19 +750,50 @@ export function mountExegesisNotesApp({
       onToast(`Exportado: ${safeName}.txt`);
     });
 
-    containerEl.querySelector('#ena-delete-note')?.addEventListener('click', () => {
+    containerEl.querySelector('#ena-delete-note')?.addEventListener('click', async () => {
       const active = getActiveNote();
       if (!active) return;
-      if (!window.confirm(`Excluir a nota "${active.title || 'Sem título'}"?`)) return;
-      notes = notes.filter((n) => n.id !== active.id);
-      if (getOpenNoteId() === active.id) setOpenNoteId('');
-      if (!notes.length) notes.push(createBlankNoteObject('Nova Nota'));
-      activeNoteId = notes[0].id;
+      if (!window.confirm(`Excluir permanentemente a nota "${active.title || 'Sem título'}"?`)) return;
+
+      // 1. Cancela qualquer auto-save agendado para evitar regravação
+      if (saveTimer) {
+        window.clearTimeout(saveTimer);
+        saveTimer = null;
+      }
+
+      // 2. Remove da lista em memória e do localStorage
+      const deletedId = active.id;
+      notes = notes.filter((n) => n.id !== deletedId);
+      if (getOpenNoteId() === deletedId) setOpenNoteId('');
       saveLocalNotes(notes);
+
+      // 3. Remove definitivamente do IndexedDB compartilhado com Bíblia e Exegese
+      suppressNextSync = true;
+      try {
+        await deleteExegesisNote(deletedId);
+      } catch (err) {
+        // ignora se era apenas rascunho não gravado
+      } finally {
+        suppressNextSync = false;
+      }
+
+      if (!notes.length) {
+        notes.push(createBlankNoteObject('Nova Nota', true));
+      }
+      activeNoteId = notes[0].id;
+      onStateChange({ activeNoteId, activeNoteTitle: notes[0].title });
+      onNotesUpdated();
       render();
-      onToast('Nota excluída.');
+      onToast('Nota excluída permanentemente.');
     });
   }
+
+  const unsubAnnotations = onExegesisAnnotationsChanged((detail) => {
+    if (destroyed || suppressNextSync) return;
+    if (detail && detail.kind === 'notes') {
+      loadAllNotes().then(() => { if (!destroyed) render(); });
+    }
+  });
 
   loadAllNotes().then(() => {
     if (!destroyed) render();
@@ -742,12 +801,23 @@ export function mountExegesisNotesApp({
 
   return {
     refresh: () => loadAllNotes().then(() => { if (!destroyed) render(); }),
+    openNoteById(noteId) {
+      const cleanId = String(noteId || '').trim();
+      if (!cleanId) return;
+      activeNoteId = cleanId;
+      loadAllNotes().then(() => {
+        if (destroyed) return;
+        if (notes.some((n) => n.id === cleanId)) {
+          activeNoteId = cleanId;
+        }
+        render();
+      });
+    },
     createNewNote() {
       persistActiveNoteNow();
-      const fresh = createBlankNoteObject('Nova Nota');
+      const fresh = createBlankNoteObject('Nova Nota', true);
       notes.unshift(fresh);
       activeNoteId = fresh.id;
-      saveLocalNotes(notes);
       render();
     },
     toggleNotesList() {
@@ -758,11 +828,12 @@ export function mountExegesisNotesApp({
       const cur = getActiveNote();
       return {
         noteTitle: (cur && cur.title) || 'Notas',
-        totalNotes: notes.length
+        totalNotes: notes.filter((n) => !n.isUnsavedDraft).length
       };
     },
     destroy() {
       destroyed = true;
+      if (typeof unsubAnnotations === 'function') unsubAnnotations();
       if (saveTimer) {
         window.clearTimeout(saveTimer);
         saveTimer = null;
