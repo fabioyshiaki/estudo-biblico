@@ -4,7 +4,10 @@ import {
   getBookName,
   getBookAbbr,
   formatReference,
-  sortBooksCanonicalOrder
+  sortBooksCanonicalOrder,
+  isDeuterocanonicalBook,
+  isDeuterocanonicalChapter,
+  isDeuterocanonicalVerse
 } from '../core/canon.js';
 import { getAdapterForModule } from '../formats/format-registry.js';
 import { nativeBridge } from '../bridge/native-bridge.js';
@@ -71,11 +74,6 @@ import {
   openVerseActionsMenu,
   openUserNoteQuickEditor
 } from './verse-actions-menu.js';
-import {
-  getSupplementalBooksForBible,
-  getSupplementalChaptersForBook,
-  enrichChapterWithDeuterocanon
-} from '../formats/deuterocanon-service.js';
 import { enrichChapterWithEpigraphs } from '../formats/epigraphs-service.js';
 
 const RE_HEBREW_CHARS = /[\u0590-\u05FF\uFB1D-\uFB4F]/;
@@ -533,9 +531,10 @@ export async function loadBooksForBible(bible) {
 
   const adapter = getAdapterForModule(bible);
   if (!adapter) return [];
-  const books = await adapter.getAvailableBooks(bible.path);
-  store.setCachedBooks(bible.path, books);
-  return books;
+  const rawBooks = await adapter.getAvailableBooks(bible.path);
+  const sorted = sortBooksCanonicalOrder(rawBooks, { integrateDeuterocanon: true });
+  store.setCachedBooks(bible.path, sorted);
+  return sorted;
 }
 
 export async function loadChaptersForBible(bible, bookId) {
@@ -545,27 +544,14 @@ export async function loadChaptersForBible(bible, bookId) {
 
   const adapter = getAdapterForModule(bible);
   if (!adapter) return [];
-  const chapters = await adapter.getChaptersForBook(bible.path, bookId);
-  store.setCachedChapters(bible.path, bookId, chapters);
-  return chapters;
-}
-
-async function resolveMergedBooksForBible(bible) {
-  const nativeBooks = await loadBooksForBible(bible);
-  if (!nativeBooks.length) return [];
-  const extraDc = await getSupplementalBooksForBible(bible, nativeBooks).catch(() => []);
-  return sortBooksCanonicalOrder([...nativeBooks, ...extraDc], {
-    integrateDeuterocanon: true
-  });
-}
-
-async function resolveMergedChaptersForBible(bible, bookId) {
-  const nativeChapters = await loadChaptersForBible(bible, bookId).catch(() => []);
-  const extraChapters = await getSupplementalChaptersForBook(bible, bookId, nativeChapters).catch(() => []);
-  return Array.from(new Set([...nativeChapters, ...extraChapters]))
-    .map((n) => Number(n))
-    .filter((n) => Number.isFinite(n) && n > 0)
-    .sort((a, b) => a - b);
+  const rawChapters = await adapter.getChaptersForBook(bible.path, bookId);
+  const sorted = Array.from(new Set(
+    (Array.isArray(rawChapters) ? rawChapters : [])
+      .map((n) => Number(n))
+      .filter((n) => Number.isFinite(n) && n > 0)
+  )).sort((a, b) => a - b);
+  store.setCachedChapters(bible.path, bookId, sorted);
+  return sorted;
 }
 
 export function initReaderView(opts = {}) {
@@ -672,7 +658,7 @@ export function initReaderView(opts = {}) {
       return;
     }
 
-    // Etiqueta unificada por fonte no versículo (Clear-Bible, Septuaginta, STEPBible, Sacrifícios, etc.)
+    // Etiqueta unificada por fonte no versículo
     const origSrcPill = ev.target.closest('[data-orig-src-pill]');
     if (origSrcPill) {
       ev.stopPropagation();
@@ -1317,6 +1303,139 @@ function renderEmptyState({ title, message, primaryLabel, primaryAction, seconda
   `;
 }
 
+function buildVerseItemHtml(v, {
+  editRec = null,
+  hasMacula = false,
+  hasOrigSources = false,
+  showSpeakers = false
+} = {}) {
+  if (editRec) {
+    v.editedText = editRec.text;
+  } else {
+    delete v.editedText;
+  }
+
+  const verseBodyHtml = editRec
+    ? `${escapeHtml(editRec.text)}<span class="v-edited-badge" title="Texto editado localmente">Editado</span>`
+    : v.html;
+
+  const isInterlinear = !editRec && v.html.includes('il-block');
+  const isQInterlinear = !editRec && v.html.includes('il-q-flow');
+  const hasMultiVersion = !editRec && v.html.includes('mv-stack');
+  const hasBlockContent =
+    isInterlinear ||
+    hasMultiVersion ||
+    (!editRec && (
+      v.html.includes('v-rtl') ||
+      v.html.includes('v-parallel-sep') ||
+      v.html.includes('ucrt-')
+    ));
+  const hasRtlContent =
+    !editRec &&
+    !isInterlinear &&
+    !hasMultiVersion &&
+    v.html.includes('v-rtl') &&
+    !v.html.includes('v-ltr');
+
+  const vSpeakers = (showSpeakers && hasMacula && currentMaculaMarkers)
+    ? currentMaculaMarkers.getSpeakersForVerse(v.verse)
+    : [];
+  const deepestSpk = vSpeakers.length ? vSpeakers[vSpeakers.length - 1] : null;
+
+  const itemClasses = [
+    'verse-item',
+    isInterlinear ? 'is-interlinear' : '',
+    isQInterlinear ? 'is-q-interlinear' : '',
+    hasBlockContent ? 'has-block-content' : '',
+    hasRtlContent ? 'has-rtl-content' : '',
+    deepestSpk ? 'has-speaker-stripe' : '',
+    selectedVerseNum === v.verse ? 'is-selected' : ''
+  ].filter(Boolean).join(' ');
+
+  const itemStyle = deepestSpk
+    ? ` style="--v-spk-col:${escapeHtml(deepestSpk.speakerColor || '#2563eb')};"`
+    : '';
+
+  const companionGroups = currentCompanionMap.get(v.verse) || [];
+  const companionHtml = buildCompanionBarHtml(v.verse, companionGroups);
+  const verseMeasures = currentMeasuresMap.get(v.verse) || [];
+  const measureBtnHtml = buildVerseMeasureBtnHtml(v.verse, verseMeasures);
+  const verseXrefs = currentXrefsMap.get(v.verse) || [];
+  const xrefBtnHtml = buildVerseXrefBtnHtml(v.verse, verseXrefs);
+  const mapMarker = currentMapMarkers.get(v.verse) || null;
+  const mapPinHtml = buildVerseMapPinHtml(v.verse, mapMarker);
+  const versePeople = currentPeopleMap.get(v.verse) || [];
+  const peopleBtnHtml = buildVersePeopleBtnHtml(v.verse, versePeople);
+  const verseEvents = currentEventsMap.get(v.verse) || [];
+  const eventBtnHtml = buildVerseEventsBtnHtml(v.verse, verseEvents);
+  const verseUserNotes = currentUserNotesByVerse.get(v.verse) || [];
+  const userNoteBtnHtml = buildVerseUserNoteBtnHtml(v.verse, verseUserNotes);
+  const origSourcePillsHtml = hasOrigSources
+    ? buildVerseOriginalSourcePillsHtml(currentOrigSourcesSummary, v.verse)
+    : '';
+  const moreBtnHtml = buildVerseMoreBtnHtml(v.verse);
+  const verseHasOrig = Boolean(origSourcePillsHtml);
+  const showStudyNotes = store.getPrefs().showFootnotes !== false;
+  const verseTrayNotes = showStudyNotes && Array.isArray(v.studyNotes)
+    ? v.studyNotes.filter((n) => n.placement === 'tray')
+    : [];
+  const studyTrayHtml = buildVerseStudyTrayHtml(v.verse, verseTrayNotes);
+
+  const verseNumTitle = verseHasOrig
+    ? ' title="Toque no número para abrir o Texto Original"'
+    : '';
+
+  const headingsHtml = (Array.isArray(v.headings) && v.headings.length > 0)
+    ? v.headings.map((h) => `<h2 class="section-heading">${escapeHtml(h)}</h2>`).join('')
+    : '';
+
+  return (
+    headingsHtml +
+    `<div class="${itemClasses}"${itemStyle} data-book="${v.book}" data-chapter="${v.chapter}" data-verse="${v.verse}">` +
+      `<span class="verse-num${verseHasOrig ? ' has-macula' : ''}"${verseNumTitle}>${v.verse}</span>` +
+      `<span class="verse-text">${verseBodyHtml}</span>` +
+      companionHtml +
+      measureBtnHtml +
+      xrefBtnHtml +
+      mapPinHtml +
+      peopleBtnHtml +
+      eventBtnHtml +
+      userNoteBtnHtml +
+      origSourcePillsHtml +
+      moreBtnHtml +
+      studyTrayHtml +
+    '</div>'
+  );
+}
+
+function buildFullChapterHtml(targetBook, targetChapter, verses, chapterEditsMap, prefs) {
+  const hasMacula = Boolean(currentMaculaMarkers && currentMaculaMarkers.available);
+  const hasOrigSources = Boolean(currentOrigSourcesSummary && currentOrigSourcesSummary.hasAnySource);
+  const showSpeakers = Boolean(prefs.showSpeakers);
+
+  const parts = [];
+  parts.push(`
+    <header class="chapter-header">
+      <h1 class="chapter-title">${escapeHtml(getBookName(targetBook))} ${targetChapter}</h1>
+    </header>
+    ${buildBookIntroCardHtml(targetBook, targetChapter)}
+    ${buildChapterStudyBarHtml(currentChapterStudyNotes)}
+    <div class="verse-list">
+  `);
+
+  for (const v of verses) {
+    parts.push(buildVerseItemHtml(v, {
+      editRec: chapterEditsMap.get(v.verse) || null,
+      hasMacula,
+      hasOrigSources,
+      showSpeakers
+    }));
+  }
+
+  parts.push('</div>');
+  return parts.join('');
+}
+
 export async function renderReader({ resetScroll = true, restoreScrollTop = null, scrollToVerse = null } = {}) {
   if (store.getActiveMode() !== 'bible') return;
   closeWordActionPopover();
@@ -1364,7 +1483,8 @@ export async function renderReader({ resetScroll = true, restoreScrollTop = null
   }
 
   try {
-    const books = await resolveMergedBooksForBible(bible);
+    // 1. Lê exclusivamente os livros reais deste módulo (sem injetar deuterocanônicos de outros módulos)
+    const books = await loadBooksForBible(bible);
     if (seq !== renderSeq || store.getActiveMode() !== 'bible') return;
 
     if (!books.length) {
@@ -1378,16 +1498,36 @@ export async function renderReader({ resetScroll = true, restoreScrollTop = null
       return;
     }
 
-    let targetBook = books.includes(state.book) ? state.book : books[0];
-    const chapters = await resolveMergedChaptersForBible(bible, targetBook);
+    const genesisBook = books.includes(1) ? 1 : books[0];
+    const hasCurrentBook = books.includes(state.book);
+    let targetBook = hasCurrentBook ? state.book : genesisBook;
+    let fellBackToGenesis = !hasCurrentBook;
+
+    let chapters = await loadChaptersForBible(bible, targetBook);
     if (seq !== renderSeq || store.getActiveMode() !== 'bible') return;
 
-    let targetChapter = chapters.includes(state.chapter)
-      ? state.chapter
-      : (chapters[0] || 1);
+    // Se o capítulo atual não existe neste módulo (ex.: Dn 13-14 ou Et 11-16 em módulo sem deuterocanônicos),
+    // redireciona imediatamente para Gênesis 1:1
+    if (!fellBackToGenesis && !chapters.includes(state.chapter)) {
+      fellBackToGenesis = true;
+      targetBook = genesisBook;
+      if (targetBook !== state.book) {
+        chapters = await loadChaptersForBible(bible, targetBook);
+        if (seq !== renderSeq || store.getActiveMode() !== 'bible') return;
+      }
+    }
+
+    const targetChapter = fellBackToGenesis
+      ? (chapters.includes(1) ? 1 : (chapters[0] || 1))
+      : (chapters.includes(state.chapter) ? state.chapter : (chapters[0] || 1));
+
+    if (fellBackToGenesis) {
+      store.setLocation(targetBook, targetChapter, 1);
+      return;
+    }
 
     if (targetBook !== state.book || targetChapter !== state.chapter) {
-      store.setLocation(targetBook, targetChapter);
+      store.setLocation(targetBook, targetChapter, 1);
       return;
     }
 
@@ -1403,40 +1543,32 @@ export async function renderReader({ resetScroll = true, restoreScrollTop = null
       showFootnotes: showStudyNotes
     };
 
-    const [rawVerses, companionMap, peopleMap, eventsMap, xrefsMap, origSummary, userNotesInfo] = await Promise.all([
-      adapter.getChapterVerses(bible.path, targetBook, targetChapter, chapterQueryOpts).catch(() => []),
-      loadCompanionRefsForChapter(store.getDictionaries(), targetBook, targetChapter)
-        .catch(() => new Map()),
-      hasPeopleDb()
-        ? getChapterPeopleMap(targetBook, targetChapter).catch(() => new Map())
-        : Promise.resolve(new Map()),
-      hasEventsDataset()
-        ? getChapterEventsMap(targetBook, targetChapter).catch(() => new Map())
-        : Promise.resolve(new Map()),
-      hasXrefDataset()
-        ? getChapterXrefsMap(targetBook, targetChapter).catch(() => new Map())
-        : Promise.resolve(new Map()),
-      loadOriginalSourcesChapterSummary(targetBook, targetChapter).catch(() => null),
-      getNotesForBibleChapter(targetBook, targetChapter).catch(() => ({ bookNotes: [], chapterNotes: [], byVerse: new Map() }))
-    ]);
+    // 2. Carrega os versículos do capítulo imediatamente para exibição instantânea
+    const rawVerses = await adapter.getChapterVerses(bible.path, targetBook, targetChapter, chapterQueryOpts)
+      .catch(() => []);
     if (seq !== renderSeq || store.getActiveMode() !== 'bible') return;
 
-    let verses = await enrichChapterWithDeuterocanon(
-      bible,
-      targetBook,
-      targetChapter,
-      Array.isArray(rawVerses) ? rawVerses : [],
-      chapterQueryOpts
-    );
-    if (seq !== renderSeq || store.getActiveMode() !== 'bible') return;
+    const verses = Array.isArray(rawVerses) ? rawVerses.slice() : [];
+    const maxV = verses.reduce((acc, v) => Math.max(acc, Number(v && v.verse) || 0), 0);
 
-    verses = await enrichChapterWithEpigraphs(bible, targetBook, targetChapter, verses)
-      .catch(() => verses);
-    if (seq !== renderSeq || store.getActiveMode() !== 'bible') return;
+    // Se estava em um versículo deuterocanônico (ex.: Dn 3:50 ou Et 10:8) que não existe neste módulo,
+    // redireciona para Gênesis 1:1
+    const requestedVerse = Number(scrollToVerse) || 0;
+    const storedVerse = Number(state.verse) || 1;
+    if (
+      requestedVerse === 0 &&
+      storedVerse > maxV &&
+      (isDeuterocanonicalBook(targetBook) || isDeuterocanonicalChapter(targetBook, targetChapter) || isDeuterocanonicalVerse(targetBook, targetChapter, storedVerse, 99))
+    ) {
+      store.setLocation(genesisBook, 1, 1);
+      return;
+    }
 
-    const mapMarkers = await loadMapMarkersForChapter(targetBook, targetChapter, verses)
-      .catch(() => new Map());
-    if (seq !== renderSeq || store.getActiveMode() !== 'bible') return;
+    for (const v of verses) {
+      if (isDeuterocanonicalVerse(targetBook, targetChapter, v.verse, maxV)) {
+        v.isDeuterocanonical = true;
+      }
+    }
 
     const chapterEditsMap = getChapterVerseEdits(bible.path, targetBook, targetChapter);
 
@@ -1448,8 +1580,6 @@ export async function renderReader({ resetScroll = true, restoreScrollTop = null
     const isLast = isLastBook && (chapIdx < 0 || chapIdx >= chapters.length - 1);
 
     const firstVerseInChap = verses[0] ? verses[0].verse : 1;
-    const requestedVerse = Number(scrollToVerse) || 0;
-    const storedVerse = Number(state.verse) || firstVerseInChap;
     const hasStoredVerse = verses.some((v) => v.verse === storedVerse);
     const activeVerseNum = requestedVerse > 0
       ? requestedVerse
@@ -1465,17 +1595,15 @@ export async function renderReader({ resetScroll = true, restoreScrollTop = null
     selectedVerseNum = requestedVerse > 0
       ? requestedVerse
       : (activeVerseNum > firstVerseInChap ? activeVerseNum : null);
-    currentCompanionMap = companionMap || new Map();
-    currentMapMarkers = mapMarkers || new Map();
-    currentPeopleMap = peopleMap || new Map();
-    currentEventsMap = eventsMap || new Map();
-    currentXrefsMap = xrefsMap || new Map();
+    currentCompanionMap = new Map();
+    currentMapMarkers = new Map();
+    currentPeopleMap = new Map();
+    currentEventsMap = new Map();
+    currentXrefsMap = new Map();
     currentMeasuresMap = detectMeasuresInChapter(verses, targetBook, targetChapter);
-    currentUserNotesByVerse = (userNotesInfo && userNotesInfo.byVerse) || new Map();
-    currentOrigSourcesSummary = (origSummary && origSummary.hasAnySource) ? origSummary : null;
-    currentMaculaMarkers = (origSummary && origSummary.maculaMarkers && origSummary.maculaMarkers.available)
-      ? origSummary.maculaMarkers
-      : null;
+    currentUserNotesByVerse = new Map();
+    currentOrigSourcesSummary = null;
+    currentMaculaMarkers = null;
 
     const chapterStudyNotes = [];
     if (showStudyNotes) {
@@ -1495,129 +1623,10 @@ export async function renderReader({ resetScroll = true, restoreScrollTop = null
     currentChapterStudyNotes = chapterStudyNotes;
 
     const hasInterlinear = verses.some((v) => v.html.includes('il-block'));
-    const hasMacula = Boolean(currentMaculaMarkers && currentMaculaMarkers.available);
-    const hasOrigSources = Boolean(currentOrigSourcesSummary && currentOrigSourcesSummary.hasAnySource);
-    const showSpeakers = Boolean(prefs.showSpeakers);
-
-    const parts = [];
-    parts.push(`
-      <header class="chapter-header">
-        <h1 class="chapter-title">${escapeHtml(getBookName(targetBook))} ${targetChapter}</h1>
-      </header>
-      ${buildBookIntroCardHtml(targetBook, targetChapter)}
-      ${buildChapterStudyBarHtml(currentChapterStudyNotes)}
-      <div class="verse-list">
-    `);
-
-    for (const v of verses) {
-      if (Array.isArray(v.headings) && v.headings.length > 0) {
-        const headingTitleAttr = v.isSupplementalEpigraph && v.epigraphSourceLabel
-          ? ` title="Epígrafe complementar: ${escapeHtml(v.epigraphSourceLabel)}"`
-          : '';
-        for (const h of v.headings) {
-          parts.push(`<h2 class="section-heading"${headingTitleAttr}>${escapeHtml(h)}</h2>`);
-        }
-      }
-
-      const editRec = chapterEditsMap.get(v.verse) || null;
-      if (editRec) {
-        v.editedText = editRec.text;
-      } else {
-        delete v.editedText;
-      }
-
-      const verseBodyHtml = editRec
-        ? `${escapeHtml(editRec.text)}<span class="v-edited-badge" title="Texto editado localmente">Editado</span>`
-        : v.html;
-
-      const isInterlinear = !editRec && v.html.includes('il-block');
-      const isQInterlinear = !editRec && v.html.includes('il-q-flow');
-      const hasMultiVersion = !editRec && v.html.includes('mv-stack');
-      const hasBlockContent =
-        isInterlinear ||
-        hasMultiVersion ||
-        (!editRec && (
-          v.html.includes('v-rtl') ||
-          v.html.includes('v-parallel-sep') ||
-          v.html.includes('ucrt-')
-        ));
-      const hasRtlContent =
-        !editRec &&
-        !isInterlinear &&
-        !hasMultiVersion &&
-        v.html.includes('v-rtl') &&
-        !v.html.includes('v-ltr');
-
-      const vSpeakers = (showSpeakers && hasMacula)
-        ? currentMaculaMarkers.getSpeakersForVerse(v.verse)
-        : [];
-      const deepestSpk = vSpeakers.length ? vSpeakers[vSpeakers.length - 1] : null;
-
-      const itemClasses = [
-        'verse-item',
-        isInterlinear ? 'is-interlinear' : '',
-        isQInterlinear ? 'is-q-interlinear' : '',
-        hasBlockContent ? 'has-block-content' : '',
-        hasRtlContent ? 'has-rtl-content' : '',
-        deepestSpk ? 'has-speaker-stripe' : ''
-      ].filter(Boolean).join(' ');
-
-      const itemStyle = deepestSpk
-        ? ` style="--v-spk-col:${escapeHtml(deepestSpk.speakerColor || '#2563eb')};"`
-        : '';
-
-      const companionGroups = currentCompanionMap.get(v.verse) || [];
-      const companionHtml = buildCompanionBarHtml(v.verse, companionGroups);
-      const verseMeasures = currentMeasuresMap.get(v.verse) || [];
-      const measureBtnHtml = buildVerseMeasureBtnHtml(v.verse, verseMeasures);
-      const verseXrefs = currentXrefsMap.get(v.verse) || [];
-      const xrefBtnHtml = buildVerseXrefBtnHtml(v.verse, verseXrefs);
-      const mapMarker = currentMapMarkers.get(v.verse) || null;
-      const mapPinHtml = buildVerseMapPinHtml(v.verse, mapMarker);
-      const versePeople = currentPeopleMap.get(v.verse) || [];
-      const peopleBtnHtml = buildVersePeopleBtnHtml(v.verse, versePeople);
-      const verseEvents = currentEventsMap.get(v.verse) || [];
-      const eventBtnHtml = buildVerseEventsBtnHtml(v.verse, verseEvents);
-      const verseUserNotes = currentUserNotesByVerse.get(v.verse) || [];
-      const userNoteBtnHtml = buildVerseUserNoteBtnHtml(v.verse, verseUserNotes);
-      const origSourcePillsHtml = hasOrigSources
-        ? buildVerseOriginalSourcePillsHtml(currentOrigSourcesSummary, v.verse)
-        : '';
-      const moreBtnHtml = buildVerseMoreBtnHtml(v.verse);
-      const verseHasOrig = Boolean(origSourcePillsHtml);
-      const verseTrayNotes = showStudyNotes && Array.isArray(v.studyNotes)
-        ? v.studyNotes.filter((n) => n.placement === 'tray')
-        : [];
-      const studyTrayHtml = buildVerseStudyTrayHtml(v.verse, verseTrayNotes);
-
-      const verseNumTitle = verseHasOrig
-        ? ' title="Toque no número para abrir o Texto Original"'
-        : '';
-
-      parts.push(
-        `<div class="${itemClasses}"${itemStyle} data-book="${v.book}" data-chapter="${v.chapter}" data-verse="${v.verse}">` +
-          `<span class="verse-num${verseHasOrig ? ' has-macula' : ''}"${verseNumTitle}>${v.verse}</span>` +
-          `<span class="verse-text">${verseBodyHtml}</span>` +
-          companionHtml +
-          measureBtnHtml +
-          xrefBtnHtml +
-          mapPinHtml +
-          peopleBtnHtml +
-          eventBtnHtml +
-          userNoteBtnHtml +
-          origSourcePillsHtml +
-          moreBtnHtml +
-          studyTrayHtml +
-        '</div>'
-      );
-    }
-
-    parts.push('</div>');
-
     const container = document.getElementById('reader-content');
     if (container) {
       container.classList.toggle('has-interlinear', hasInterlinear);
-      container.innerHTML = parts.join('');
+      container.innerHTML = buildFullChapterHtml(targetBook, targetChapter, verses, chapterEditsMap, prefs);
     }
 
     const scrollBox = document.getElementById('reader-scroll');
@@ -1627,21 +1636,47 @@ export async function renderReader({ resetScroll = true, restoreScrollTop = null
         selectedVerseNum = requestedVerse;
         targetVerseEl.classList.add('is-selected');
         targetVerseEl.scrollIntoView({ behavior: 'auto', block: 'center' });
-        return;
       }
-    }
-
-    if (selectedVerseNum && container) {
-      const activeVerseEl = container.querySelector(`.verse-item[data-verse="${selectedVerseNum}"]`);
-      if (activeVerseEl) {
-        activeVerseEl.classList.add('is-selected');
-      }
-    }
-
-    if (typeof restoreScrollTop === 'number' && scrollBox) {
+    } else if (typeof restoreScrollTop === 'number' && scrollBox) {
       scrollBox.scrollTop = Math.max(0, restoreScrollTop);
     } else if (resetScroll && scrollBox) {
       scrollBox.scrollTo({ top: 0, behavior: 'auto' });
+    }
+
+    // 3. Carrega recursos auxiliares em paralelo sem bloquear a exibição inicial do texto
+    const [companionMap, peopleMap, eventsMap, xrefsMap, origSummary, userNotesInfo, mapMarkers] = await Promise.all([
+      loadCompanionRefsForChapter(store.getDictionaries(), targetBook, targetChapter).catch(() => new Map()),
+      hasPeopleDb() ? getChapterPeopleMap(targetBook, targetChapter).catch(() => new Map()) : Promise.resolve(new Map()),
+      hasEventsDataset() ? getChapterEventsMap(targetBook, targetChapter).catch(() => new Map()) : Promise.resolve(new Map()),
+      hasXrefDataset() ? getChapterXrefsMap(targetBook, targetChapter).catch(() => new Map()) : Promise.resolve(new Map()),
+      loadOriginalSourcesChapterSummary(targetBook, targetChapter).catch(() => null),
+      getNotesForBibleChapter(targetBook, targetChapter).catch(() => ({ bookNotes: [], chapterNotes: [], byVerse: new Map() })),
+      loadMapMarkersForChapter(targetBook, targetChapter, verses).catch(() => new Map()),
+      enrichChapterWithEpigraphs(bible, targetBook, targetChapter, verses).catch(() => verses)
+    ]);
+    if (seq !== renderSeq || store.getActiveMode() !== 'bible') return;
+
+    currentCompanionMap = companionMap || new Map();
+    currentMapMarkers = mapMarkers || new Map();
+    currentPeopleMap = peopleMap || new Map();
+    currentEventsMap = eventsMap || new Map();
+    currentXrefsMap = xrefsMap || new Map();
+    currentUserNotesByVerse = (userNotesInfo && userNotesInfo.byVerse) || new Map();
+    currentOrigSourcesSummary = (origSummary && origSummary.hasAnySource) ? origSummary : null;
+    currentMaculaMarkers = (origSummary && origSummary.maculaMarkers && origSummary.maculaMarkers.available)
+      ? origSummary.maculaMarkers
+      : null;
+
+    const liveContainer = document.getElementById('reader-content');
+    if (liveContainer && liveContainer.isConnected) {
+      const keepScrollTop = scrollBox ? scrollBox.scrollTop : 0;
+      liveContainer.innerHTML = buildFullChapterHtml(targetBook, targetChapter, verses, chapterEditsMap, store.getPrefs());
+      if (requestedVerse > 0 && resetScroll) {
+        const targetEl = liveContainer.querySelector(`.verse-item[data-verse="${requestedVerse}"]`);
+        if (targetEl) targetEl.scrollIntoView({ behavior: 'auto', block: 'center' });
+      } else if (scrollBox) {
+        scrollBox.scrollTop = keepScrollTop;
+      }
     }
   } catch (err) {
     if (seq !== renderSeq || store.getActiveMode() !== 'bible') return;
@@ -1672,7 +1707,7 @@ export async function stepBook(delta) {
   if (!bible) return;
 
   const state = store.getState();
-  const books = await resolveMergedBooksForBible(bible);
+  const books = await loadBooksForBible(bible);
   if (!books.length) return;
 
   const bookIdx = books.indexOf(state.book);
@@ -1682,7 +1717,7 @@ export async function stepBook(delta) {
   if (nextIdx < 0 || nextIdx >= books.length) return;
 
   const nextBook = books[nextIdx];
-  const nextChapters = await resolveMergedChaptersForBible(bible, nextBook);
+  const nextChapters = await loadChaptersForBible(bible, nextBook);
   if (!nextChapters.length) return;
 
   store.setLocation(nextBook, nextChapters[0]);
@@ -1693,13 +1728,13 @@ export async function stepChapter(delta) {
   if (!bible) return;
 
   const state = store.getState();
-  const books = await resolveMergedBooksForBible(bible);
+  const books = await loadBooksForBible(bible);
   if (!books.length) return;
 
   const bookIdx = books.indexOf(state.book);
   if (bookIdx < 0) return;
 
-  const chapters = await resolveMergedChaptersForBible(bible, state.book);
+  const chapters = await loadChaptersForBible(bible, state.book);
   const chapIdx = chapters.indexOf(state.chapter);
 
   if (delta > 0) {
@@ -1709,7 +1744,7 @@ export async function stepChapter(delta) {
     }
     if (bookIdx + 1 < books.length) {
       const nextBook = books[bookIdx + 1];
-      const nextChapters = await resolveMergedChaptersForBible(bible, nextBook);
+      const nextChapters = await loadChaptersForBible(bible, nextBook);
       if (nextChapters.length) {
         store.setLocation(nextBook, nextChapters[0]);
       }
@@ -1724,7 +1759,7 @@ export async function stepChapter(delta) {
     }
     if (bookIdx > 0) {
       const prevBook = books[bookIdx - 1];
-      const prevChapters = await resolveMergedChaptersForBible(bible, prevBook);
+      const prevChapters = await loadChaptersForBible(bible, prevBook);
       if (prevChapters.length) {
         store.setLocation(prevBook, prevChapters[prevChapters.length - 1]);
       }
