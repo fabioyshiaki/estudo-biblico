@@ -1,12 +1,10 @@
 /**
- * Réplicas Isoladas da Mesa Exegética (v4.0 — Paridade Nativa + Sem Barra Extra +
- * Caneta Lenovo + Popups Integrados).
+ * Réplicas Isoladas da Mesa Exegética (v4.1 — Paridade Nativa + Ações de Nota
+ * + Sincronia de Exclusão + Caneta Lenovo + Popups Integrados).
  * - Reexporta `mountExegesisBibleReplica` de `./exegesis-bible-replica.js`.
- * - Remove a barra extra abaixo da barra superior em Comentário e Dicionário: a 1ª e a 2ª
- *   caixa da barra superior controlam navegação, módulos, seções e termos exatamente como
- *   nas aplicações nativas.
- * - Mantém todas as marcações de caneta (seguindo texto e linha reta livre) e nunca altera
- *   o estado global (`store`) nem escreve nos arquivos `.bbl/.cmt/.dct.mybible`.
+ * - A 1ª e a 2ª caixa da barra superior controlam navegação, módulos, seções e termos.
+ * - Cliques nos ícones/pílulas de nota em Comentário e Dicionário abrem as opções
+ *   "Ir para área de Notas", "Editar aqui" e "Apagar nota".
  */
 
 import { store } from '../core/store.js';
@@ -40,7 +38,8 @@ import {
   getMarksForTarget,
   getNotesForContext,
   getReplicaEditsByTargetKeys,
-  getReplicaTextEdit
+  getReplicaTextEdit,
+  onExegesisAnnotationsChanged
 } from '../formats/exegesis-annotations-store.js';
 import {
   applyExegesisMarksToElement,
@@ -185,6 +184,7 @@ export function mountExegesisCommentaryReplica({
   onStateChange = () => {},
   onOpenDictTerm = null,
   onNotesUpdated = () => {},
+  onOpenNoteActions = null,
   onToast = () => {}
 } = {}) {
   if (!containerEl) {
@@ -307,7 +307,6 @@ export function mountExegesisCommentaryReplica({
       ]);
       if (destroyed || mySeq !== seq) return;
 
-      // Faixa única de seções com Introdução no início quando houver
       const stripChips = [];
       if (hasIntro) {
         stripChips.push(
@@ -436,15 +435,18 @@ export function mountExegesisCommentaryReplica({
     containerEl.querySelectorAll('[data-exg-cmt-note]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const note = linkedNotes.find((n) => n.id === btn.getAttribute('data-exg-cmt-note'));
-        if (note) {
-          openExegesisNoteEditor({
-            note,
-            contextHints: { activeResource: 'commentary', commentaryPath: mod.path, commentaryLabel: modLabel, book, chapter, verse },
-            onSaved: () => { onNotesUpdated(); render({ preserveScroll: true }); },
-            onDeleted: () => { onNotesUpdated(); render({ preserveScroll: true }); },
-            onToast
-          });
+        if (!note) return;
+        if (typeof onOpenNoteActions === 'function') {
+          onOpenNoteActions(note);
+          return;
         }
+        openExegesisNoteEditor({
+          note,
+          contextHints: { activeResource: 'commentary', commentaryPath: mod.path, commentaryLabel: modLabel, book, chapter, verse },
+          onSaved: () => { onNotesUpdated(); render({ preserveScroll: true }); },
+          onDeleted: () => { onNotesUpdated(); render({ preserveScroll: true }); },
+          onToast
+        });
       });
     });
 
@@ -564,6 +566,13 @@ export function mountExegesisCommentaryReplica({
     }
   }
 
+  const unsubAnnotations = onExegesisAnnotationsChanged((detail) => {
+    if (destroyed) return;
+    if (detail && detail.kind === 'notes') {
+      render({ preserveScroll: true });
+    }
+  });
+
   render();
 
   return {
@@ -616,6 +625,7 @@ export function mountExegesisCommentaryReplica({
     },
     destroy() {
       destroyed = true;
+      if (typeof unsubAnnotations === 'function') unsubAnnotations();
       containerEl.innerHTML = '';
     }
   };
@@ -824,6 +834,7 @@ export function mountExegesisDictionaryReplica({
   state,
   onStateChange = () => {},
   onNotesUpdated = () => {},
+  onOpenNoteActions = null,
   onToast = () => {}
 } = {}) {
   if (!containerEl) {
@@ -1192,15 +1203,18 @@ export function mountExegesisDictionaryReplica({
     containerEl.querySelectorAll('[data-exg-d-note]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const note = linkedNotes.find((n) => n.id === btn.getAttribute('data-exg-d-note'));
-        if (note) {
-          openExegesisNoteEditor({
-            note,
-            contextHints: { activeResource: 'dictionary', dictPath: mod.path, dictLabel: modLabel, dictWord: state.dictWord },
-            onSaved: () => { onNotesUpdated(); render({ preserveScroll: true }); },
-            onDeleted: () => { onNotesUpdated(); render({ preserveScroll: true }); },
-            onToast
-          });
+        if (!note) return;
+        if (typeof onOpenNoteActions === 'function') {
+          onOpenNoteActions(note);
+          return;
         }
+        openExegesisNoteEditor({
+          note,
+          contextHints: { activeResource: 'dictionary', dictPath: mod.path, dictLabel: modLabel, dictWord: state.dictWord },
+          onSaved: () => { onNotesUpdated(); render({ preserveScroll: true }); },
+          onDeleted: () => { onNotesUpdated(); render({ preserveScroll: true }); },
+          onToast
+        });
       });
     });
 
@@ -1260,6 +1274,13 @@ export function mountExegesisDictionaryReplica({
     });
   }
 
+  const unsubAnnotations = onExegesisAnnotationsChanged((detail) => {
+    if (destroyed) return;
+    if (detail && detail.kind === 'notes') {
+      render({ term: state.dictWord || '', strictCurrentMod: true, preserveScroll: true });
+    }
+  });
+
   render({ term: state.dictWord || '', moduleHint: state.dictHint || '' });
 
   return {
@@ -1314,6 +1335,7 @@ export function mountExegesisDictionaryReplica({
     },
     destroy() {
       destroyed = true;
+      if (typeof unsubAnnotations === 'function') unsubAnnotations();
       containerEl.innerHTML = '';
     }
   };
