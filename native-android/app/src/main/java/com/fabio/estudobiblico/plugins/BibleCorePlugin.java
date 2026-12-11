@@ -1941,6 +1941,160 @@ public class BibleCorePlugin extends Plugin {
         });
     }
 
+    // =========================================================================
+    // TRADUTOR DE PDF E EPUB POR IA (FASE 17D — ToolsDocumentTranslatorEngine)
+    // =========================================================================
+
+    @PluginMethod
+    public void dtListJobs(PluginCall call) {
+        executor.execute(() -> {
+            try {
+                if (!hasStorageAccess()) {
+                    call.reject("Permissão de acesso aos arquivos não concedida.");
+                    return;
+                }
+                JSObject ret = ToolsDocumentTranslatorEngine.listJobs();
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject("Erro ao listar traduções salvas: " + e.getMessage());
+            }
+        });
+    }
+
+    @PluginMethod
+    public void dtLoadJob(PluginCall call) {
+        String jobId = call.getString("jobId", "");
+        if (jobId == null || jobId.trim().isEmpty()) {
+            call.reject("Informe o ID do trabalho de tradução.");
+            return;
+        }
+
+        executor.execute(() -> {
+            try {
+                if (!hasStorageAccess()) {
+                    call.reject("Permissão de acesso aos arquivos não concedida.");
+                    return;
+                }
+                JSObject ret = ToolsDocumentTranslatorEngine.loadJob(jobId.trim());
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject("Erro ao carregar trabalho de tradução: " + e.getMessage());
+            }
+        });
+    }
+
+    @PluginMethod
+    public void dtDeleteJob(PluginCall call) {
+        String jobId = call.getString("jobId", "");
+        if (jobId == null || jobId.trim().isEmpty()) {
+            call.reject("Informe o ID do trabalho a excluir.");
+            return;
+        }
+
+        executor.execute(() -> {
+            try {
+                if (!hasStorageAccess()) {
+                    call.reject("Permissão de acesso aos arquivos não concedida.");
+                    return;
+                }
+                JSObject ret = ToolsDocumentTranslatorEngine.deleteJob(jobId.trim());
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject("Erro ao excluir trabalho de tradução: " + e.getMessage());
+            }
+        });
+    }
+
+    @PluginMethod
+    public void dtCreateJob(PluginCall call) {
+        String path = call.getString("path", "");
+        JSObject options = call.getObject("options", new JSObject());
+
+        if (path == null || path.trim().isEmpty()) {
+            call.reject("Informe o caminho do arquivo PDF ou EPUB para traduzir.");
+            return;
+        }
+
+        executor.execute(() -> {
+            try {
+                if (!hasStorageAccess()) {
+                    call.reject("Permissão de acesso aos arquivos não concedida.");
+                    return;
+                }
+                JSObject ret = ToolsDocumentTranslatorEngine.createJobFromFile(
+                        getContext(),
+                        path.trim(),
+                        options
+                );
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject("Erro ao preparar documento para tradução: " + e.getMessage());
+            }
+        });
+    }
+
+    @PluginMethod
+    public void dtSaveChunk(PluginCall call) {
+        String jobId = call.getString("jobId", "");
+        Integer idxVal = call.getInt("chunkIndex", -1);
+        int chunkIndex = idxVal != null ? idxVal : -1;
+        JSObject payload = call.getObject("payload", new JSObject());
+
+        if (jobId == null || jobId.trim().isEmpty()) {
+            call.reject("Informe o ID do trabalho de tradução.");
+            return;
+        }
+
+        executor.execute(() -> {
+            try {
+                if (!hasStorageAccess()) {
+                    call.reject("Permissão de acesso aos arquivos não concedida.");
+                    return;
+                }
+                JSObject ret = ToolsDocumentTranslatorEngine.saveChunkProgress(
+                        jobId.trim(),
+                        chunkIndex,
+                        payload
+                );
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject("Erro ao salvar progresso da tradução: " + e.getMessage());
+            }
+        });
+    }
+
+    @PluginMethod
+    public void dtExportJob(PluginCall call) {
+        String jobId = call.getString("jobId", "");
+        String format = call.getString("format", "epub");
+        String outputDir = call.getString("outputDir", "");
+        JSObject pdfOptions = call.getObject("pdfOptions", new JSObject());
+
+        if (jobId == null || jobId.trim().isEmpty()) {
+            call.reject("Informe o ID do trabalho de tradução.");
+            return;
+        }
+
+        executor.execute(() -> {
+            try {
+                if (!hasStorageAccess()) {
+                    call.reject("Permissão de acesso aos arquivos não concedida.");
+                    return;
+                }
+                JSObject ret = ToolsDocumentTranslatorEngine.exportTranslatedBook(
+                        getContext(),
+                        jobId.trim(),
+                        format != null ? format.trim() : "epub",
+                        outputDir != null ? outputDir.trim() : "",
+                        pdfOptions
+                );
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject("Erro ao remontar arquivo traduzido: " + e.getMessage());
+            }
+        });
+    }
+
     private List<String> extractStringList(JSArray arr) {
         List<String> list = new ArrayList<>();
         if (arr == null) return list;
