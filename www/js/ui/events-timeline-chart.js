@@ -20,26 +20,71 @@ function ensureTimelineChartStyles() {
     .ev-bars-box {
       display: flex !important;
       flex-direction: column !important;
-      border-radius: 10px !important;
-      border: 1px solid var(--border) !important;
-      background: var(--bg-surface) !important;
+      border-radius: var(--ds-radius-md, 12px) !important;
+      border: 1px solid var(--ds-border, var(--border)) !important;
+      background: var(--ds-surface, var(--bg-surface)) !important;
       color: var(--text-main) !important;
       overflow: hidden !important;
       box-sizing: border-box;
+    }
+    .ev-bars-box.is-collapsed {
+      height: auto !important;
+      min-height: 0 !important;
+    }
+    .ev-bars-box.is-collapsed .ev-bars-xscroll {
+      display: none !important;
     }
     .ev-bars-header-note {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 10px;
+      gap: 8px;
       flex-wrap: wrap;
       flex: 0 0 auto;
-      padding: 8px 12px !important;
-      background: var(--bg-subtle) !important;
-      border-bottom: 1px solid var(--border) !important;
-      font-size: 12.8px !important;
+      padding: 7px 10px !important;
+      background: var(--ds-surface-soft, var(--bg-subtle)) !important;
+      border-bottom: 1px solid var(--ds-border, var(--border)) !important;
+      font-size: 12.2px !important;
       font-weight: 600;
       color: var(--text-muted) !important;
+      font-variant-numeric: tabular-nums;
+    }
+    .ev-bars-box.is-collapsed .ev-bars-header-note {
+      border-bottom: 0 !important;
+    }
+    .ev-bars-head-left {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+      flex-wrap: wrap;
+    }
+    .ev-bars-head-tools {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+    .ev-bars-tool-btn {
+      min-width: 28px;
+      height: 26px;
+      padding: 0 8px;
+      border-radius: 7px;
+      border: 1px solid var(--ds-border, var(--border));
+      background: var(--ds-surface, var(--bg-surface));
+      color: var(--text-main);
+      font-family: inherit;
+      font-size: 11.8px;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-variant-numeric: tabular-nums;
+    }
+    .ev-bars-tool-btn:active {
+      background: var(--accent-soft);
+      color: var(--accent);
     }
     .ev-bars-xscroll {
       flex: 1 1 0% !important;
@@ -51,7 +96,7 @@ function ensureTimelineChartStyles() {
       overflow-x: auto !important;
       overflow-y: hidden !important;
       -webkit-overflow-scrolling: touch;
-      background: var(--bg-surface) !important;
+      background: var(--ds-surface, var(--bg-surface)) !important;
     }
     .ev-bars-viewport {
       position: relative;
@@ -62,7 +107,7 @@ function ensureTimelineChartStyles() {
       display: flex !important;
       flex-direction: column !important;
       overflow: hidden !important;
-      background: var(--bg-surface) !important;
+      background: var(--ds-surface, var(--bg-surface)) !important;
       color: var(--text-main) !important;
       box-sizing: border-box;
     }
@@ -78,24 +123,32 @@ function ensureTimelineChartStyles() {
     .ev-bars-pinned-focus {
       flex: 0 0 auto !important;
       padding: 8px 12px 9px !important;
-      border-bottom: 1px solid var(--border) !important;
+      border-bottom: 1px solid var(--ds-border, var(--border)) !important;
       background: var(--accent-soft) !important;
       box-sizing: border-box;
+    }
+    .ev-bars-focus-header {
+      position: sticky;
+      left: 12px;
+      display: inline-flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+      max-width: calc(100vw - 44px);
     }
     .ev-bars-era-tag {
       display: inline-block;
       padding: 2px 7px;
-      margin-right: 6px;
       border-radius: 6px;
-      background: var(--bg-surface);
-      border: 1px solid var(--border);
-      font-size: 11.8px !important;
+      background: var(--ds-surface, var(--bg-surface));
+      border: 1px solid var(--ds-border, var(--border));
+      font-size: 11.4px !important;
       font-weight: 700;
       color: var(--accent) !important;
     }
     .ev-bars-focus-title {
-      font-size: 14px !important;
-      line-height: 1.35;
+      font-size: 13.5px !important;
+      line-height: 1.3;
       color: var(--text-main) !important;
     }
     .ev-bars-scroll {
@@ -109,8 +162,8 @@ function ensureTimelineChartStyles() {
       overscroll-behavior-y: contain;
       touch-action: pan-x pan-y;
       -webkit-overflow-scrolling: touch;
-      background: var(--bg-surface) !important;
-      padding: 4px 0 18px !important;
+      background: var(--ds-surface, var(--bg-surface)) !important;
+      padding: 2px 0 14px !important;
       gap: 0 !important;
       box-sizing: border-box;
     }
@@ -120,10 +173,10 @@ function ensureTimelineChartStyles() {
       justify-content: center;
       flex-shrink: 0;
       width: 100%;
-      min-height: 32px !important;
+      min-height: 34px !important;
       padding: 3px 10px !important;
       border: 0;
-      border-bottom: 1px solid var(--border);
+      border-bottom: 1px solid var(--ds-border, var(--border));
       background: transparent !important;
       color: var(--text-main) !important;
       text-align: left;
@@ -137,19 +190,19 @@ function ensureTimelineChartStyles() {
       background: var(--accent-soft) !important;
     }
     .ev-bars-row--stacked {
-      min-height: 46px !important;
-      gap: 3px;
+      min-height: 44px !important;
+      gap: 2px;
     }
     .ev-bars-track {
       position: relative;
       display: block;
       width: 100%;
-      height: 22px !important;
+      height: 18px !important;
     }
     .ev-bars-bar {
       position: absolute;
-      top: 5px !important;
-      height: 12px !important;
+      top: 4px !important;
+      height: 10px !important;
       min-width: 10px;
       border-radius: 4px !important;
     }
@@ -157,8 +210,9 @@ function ensureTimelineChartStyles() {
       background: var(--accent) !important;
     }
     .ev-bars-bar--other {
-      background: var(--bg-subtle) !important;
-      border: 1px solid var(--border) !important;
+      background: var(--ev-bar-color, var(--bg-subtle)) !important;
+      opacity: 0.34;
+      border: 1px solid var(--ev-bar-color, var(--border)) !important;
     }
     .ev-bars-inline {
       position: absolute;
@@ -176,26 +230,27 @@ function ensureTimelineChartStyles() {
     .ev-bars-inline--right {
       text-align: left;
     }
-    .ev-bars-top-label {
-      display: block;
-      width: 100%;
+    .ev-bars-sticky-label {
+      position: sticky;
+      left: 10px;
+      display: inline-block;
+      max-width: calc(100vw - 44px);
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
       line-height: 1.25;
-    }
-    .ev-bars-top-label.is-right {
-      text-align: right;
+      pointer-events: none;
     }
     .ev-bars-name {
-      font-size: 13.5px !important;
+      font-size: 13px !important;
       font-weight: 600 !important;
       color: var(--text-main) !important;
     }
     .ev-bars-years {
-      font-size: 12.5px !important;
+      font-size: 12px !important;
       font-weight: 500 !important;
       color: var(--text-muted) !important;
+      font-variant-numeric: tabular-nums;
     }
     .ev-bars-axis {
       position: relative;
@@ -204,22 +259,23 @@ function ensureTimelineChartStyles() {
       height: 28px !important;
       margin: 0 !important;
       padding: 0 10px !important;
-      border-top: 1px solid var(--border) !important;
-      background: var(--bg-app) !important;
+      border-top: 1px solid var(--ds-border, var(--border)) !important;
+      background: var(--ds-surface-soft, var(--bg-app)) !important;
       box-sizing: border-box;
     }
     .ev-bars-tick {
       position: absolute;
       top: 50%;
       transform: translate(-50%, -50%);
-      font-size: 12.2px !important;
+      font-size: 11.8px !important;
       font-weight: 600 !important;
       color: var(--text-muted) !important;
       white-space: nowrap;
+      font-variant-numeric: tabular-nums;
     }
     .ev-bars-empty-note {
       padding: 14px 12px;
-      font-size: 13.5px;
+      font-size: 13px;
       color: var(--text-muted);
     }
   `;
@@ -306,15 +362,11 @@ function computeBarGeometry(ev, winStart, winEnd) {
 }
 
 function renderPinnedFocusBar(ev, winStart, winEnd) {
-  const { left, width, effectiveRight, spanLabel } = computeBarGeometry(ev, winStart, winEnd);
-  const alignRight = left > 58;
-  const headerStyle = alignRight
-    ? `padding-right:${Math.min(Math.max(0, 100 - effectiveRight), 36).toFixed(2)}%;`
-    : `padding-left:${Math.min(left, 36).toFixed(2)}%;`;
+  const { left, width, spanLabel } = computeBarGeometry(ev, winStart, winEnd);
 
   return `
-    <div class="ev-bars-pinned-focus" data-ev-bar-active="1">
-      <div class="ev-bars-focus-header${alignRight ? ' is-right' : ''}" style="${headerStyle}">
+    <div class="ev-bars-pinned-focus" data-ev-bar-active="1" data-ev-bar-left-pct="${left.toFixed(2)}">
+      <div class="ev-bars-focus-header">
         <span class="ev-bars-era-tag">${escapeHtml(ev.eraLabel || '')}</span>
         <span class="ev-bars-focus-title">
           <strong>${escapeHtml(ev.title)}</strong>
@@ -330,24 +382,7 @@ function renderPinnedFocusBar(ev, winStart, winEnd) {
 
 function renderBarRow(ev, winStart, winEnd, { isFocus = false, canvasWidthPx = 1280 } = {}) {
   const { left, width, effectiveRight, spanLabel } = computeBarGeometry(ev, winStart, winEnd);
-  const fullLen = String(ev.title || '').length + String(spanLabel || '').length + 3;
-  const pxNeeded = fullLen * 8.2;
-  const neededPct = Math.min(48, Math.max(14, (pxNeeded / Math.max(900, canvasWidthPx)) * 100));
-
-  const spaceRight = 100 - effectiveRight;
-  const spaceLeft = left;
-
-  let labelPos = 'above';
-  if (spaceRight >= neededPct) {
-    labelPos = 'right';
-  } else if (spaceLeft >= neededPct) {
-    labelPos = 'left';
-  } else if (spaceRight >= 20 && spaceRight >= spaceLeft) {
-    labelPos = 'right';
-  } else if (spaceLeft >= 20) {
-    labelPos = 'left';
-  }
-
+  const barColorStyle = (!isFocus && ev.eraColor) ? `--ev-bar-color:${escapeHtml(ev.eraColor)};` : '';
   const barCls = isFocus ? 'ev-bars-bar ev-bars-bar--focus' : 'ev-bars-bar ev-bars-bar--other';
   const focusCls = isFocus ? ' is-focus' : '';
   const activeAttr = isFocus ? ' data-ev-bar-active="1"' : '';
@@ -355,40 +390,43 @@ function renderBarRow(ev, winStart, winEnd, { isFocus = false, canvasWidthPx = 1
     `<span class="ev-bars-name">${escapeHtml(ev.title)}</span> ` +
     `<span class="ev-bars-years">${escapeHtml(spanLabel)}</span>`;
 
-  if (labelPos === 'above') {
-    const alignRight = left > 55;
-    const topStyle = alignRight
-      ? `padding-right:${Math.min(Math.max(0, 100 - effectiveRight), 34).toFixed(2)}%;`
-      : `padding-left:${Math.min(left, 34).toFixed(2)}%;`;
+  // Para barras largas (> 18% da largura) ou perto das bordas, usa rótulo sticky sempre visível acima da barra
+  const isWideBar = width >= 18;
+  const fullLen = String(ev.title || '').length + String(spanLabel || '').length + 3;
+  const pxNeeded = fullLen * 7.8;
+  const neededPct = Math.min(44, Math.max(13, (pxNeeded / Math.max(900, canvasWidthPx)) * 100));
+  const spaceRight = 100 - effectiveRight;
+  const spaceLeft = left;
 
+  if (isWideBar || (spaceRight < neededPct && spaceLeft < neededPct)) {
     return `
-      <button type="button" class="ev-bars-row ev-bars-row--stacked${focusCls}" data-ev-jump-id="${ev.id}"${activeAttr} title="${escapeHtml(ev.title)}">
-        <span class="ev-bars-top-label${alignRight ? ' is-right' : ''}" style="${topStyle}">${labelInner}</span>
+      <button type="button" class="ev-bars-row ev-bars-row--stacked${focusCls}" data-ev-jump-id="${ev.id}" data-ev-bar-left-pct="${left.toFixed(2)}"${activeAttr} title="${escapeHtml(ev.title)}">
+        <span class="ev-bars-sticky-label">${labelInner}</span>
         <span class="ev-bars-track">
-          <span class="${barCls}" style="left:${left.toFixed(2)}%;width:${width.toFixed(2)}%;"></span>
+          <span class="${barCls}" style="${barColorStyle}left:${left.toFixed(2)}%;width:${width.toFixed(2)}%;"></span>
         </span>
       </button>
     `;
   }
 
-  if (labelPos === 'left') {
-    const rightOffset = Math.min(97, 100 - left + 0.9);
+  if (spaceRight >= neededPct || spaceRight >= spaceLeft) {
+    const leftOffset = Math.min(96, effectiveRight + 0.8);
     return `
-      <button type="button" class="ev-bars-row${focusCls}" data-ev-jump-id="${ev.id}"${activeAttr} title="${escapeHtml(ev.title)}">
+      <button type="button" class="ev-bars-row${focusCls}" data-ev-jump-id="${ev.id}" data-ev-bar-left-pct="${left.toFixed(2)}"${activeAttr} title="${escapeHtml(ev.title)}">
         <span class="ev-bars-track">
-          <span class="ev-bars-inline ev-bars-inline--left" style="left:6px;right:${rightOffset.toFixed(2)}%;">${labelInner}</span>
-          <span class="${barCls}" style="left:${left.toFixed(2)}%;width:${width.toFixed(2)}%;"></span>
+          <span class="${barCls}" style="${barColorStyle}left:${left.toFixed(2)}%;width:${width.toFixed(2)}%;"></span>
+          <span class="ev-bars-inline ev-bars-inline--right" style="left:${leftOffset.toFixed(2)}%;right:8px;">${labelInner}</span>
         </span>
       </button>
     `;
   }
 
-  const leftOffset = Math.min(96, effectiveRight + 0.9);
+  const rightOffset = Math.min(97, 100 - left + 0.8);
   return `
-    <button type="button" class="ev-bars-row${focusCls}" data-ev-jump-id="${ev.id}"${activeAttr} title="${escapeHtml(ev.title)}">
+    <button type="button" class="ev-bars-row${focusCls}" data-ev-jump-id="${ev.id}" data-ev-bar-left-pct="${left.toFixed(2)}"${activeAttr} title="${escapeHtml(ev.title)}">
       <span class="ev-bars-track">
-        <span class="${barCls}" style="left:${left.toFixed(2)}%;width:${width.toFixed(2)}%;"></span>
-        <span class="ev-bars-inline ev-bars-inline--right" style="left:${leftOffset.toFixed(2)}%;right:6px;">${labelInner}</span>
+        <span class="ev-bars-inline ev-bars-inline--left" style="left:8px;right:${rightOffset.toFixed(2)}%;">${labelInner}</span>
+        <span class="${barCls}" style="${barColorStyle}left:${left.toFixed(2)}%;width:${width.toFixed(2)}%;"></span>
       </span>
     </button>
   `;
@@ -403,7 +441,7 @@ function buildWindowBounds(winStart, winEnd) {
   };
 }
 
-export function renderEventDetailBarsHtml(ctx) {
+export function renderEventDetailBarsHtml(ctx, { zoom = 1, collapsed = false } = {}) {
   ensureTimelineChartStyles();
   const ev = ctx && ctx.event;
   if (!ev || ev.startYear === null || ev.startYear === undefined) {
@@ -437,22 +475,32 @@ export function renderEventDetailBarsHtml(ctx) {
   }
 
   const baseSpan = Math.max(20, maxY - minY);
-  const pad = Math.max(12, Math.round(baseSpan * 0.16));
+  const pad = Math.max(12, Math.round(baseSpan * 0.14));
   const winStart = Math.max(MACRO_START, minY - pad);
   const winEnd = Math.min(MACRO_END, maxY + pad);
 
   const guidePct = yearToPct(ev.startYear, winStart, winEnd);
   const ticks = buildNiceAxisTicks(winStart, winEnd);
   const totalCount = allShown.length;
-  const canvasWidthPx = Math.max(1120, Math.min(1850, Math.round(1040 + totalCount * 16)));
+  const safeZoom = Math.max(0.75, Math.min(3, Number(zoom) || 1));
+  const baseWidth = Math.max(960, Math.min(1650, Math.round(920 + totalCount * 14)));
+  const canvasWidthPx = Math.round(baseWidth * safeZoom);
 
   const html = `
-    <div class="ev-bars-box ev-bars-box--detail">
+    <div class="ev-bars-box ev-bars-box--detail${collapsed ? ' is-collapsed' : ''}">
       <div class="ev-bars-header-note">
-        <span>Selecionado no topo + ${related.length} relacionado(s) • arraste para os lados e role para ver todos</span>
-        <span>${escapeHtml(formatEventYear(winStart))} – ${escapeHtml(formatEventYear(winEnd))}</span>
+        <span class="ev-bars-head-left">
+          <span>Linha comparativa (${related.length} relacionado${related.length === 1 ? '' : 's'})</span>
+          <span>&bull; ${escapeHtml(formatEventYear(winStart))} – ${escapeHtml(formatEventYear(winEnd))}</span>
+        </span>
+        <span class="ev-bars-head-tools">
+          <button type="button" class="ev-bars-tool-btn" data-ev-chart-act="zoom-out" title="Diminuir escala">&minus;</button>
+          <button type="button" class="ev-bars-tool-btn" data-ev-chart-act="zoom-reset" title="Escala padrão">${Math.round(safeZoom * 100)}%</button>
+          <button type="button" class="ev-bars-tool-btn" data-ev-chart-act="zoom-in" title="Aumentar escala">+</button>
+          <button type="button" class="ev-bars-tool-btn" data-ev-chart-act="toggle-collapse">${collapsed ? 'Mostrar' : 'Ocultar'}</button>
+        </span>
       </div>
-      <div class="ev-bars-xscroll">
+      <div class="ev-bars-xscroll" data-ev-bars-xscroll="1">
         <div class="ev-bars-viewport" style="width:${canvasWidthPx}px;">
           <div class="ev-bars-guide-layer" aria-hidden="true">
             <span class="ev-bars-guide" style="left:${guidePct.toFixed(2)}%;"></span>
@@ -473,11 +521,12 @@ export function renderEventDetailBarsHtml(ctx) {
 
   return {
     windowBounds: buildWindowBounds(winStart, winEnd),
+    guidePct,
     html
   };
 }
 
-export function renderTimelineEventsBarsHtml(items, { activeEventId = 0 } = {}) {
+export function renderTimelineEventsBarsHtml(items, { activeEventId = 0, zoom = 1, collapsed = false } = {}) {
   ensureTimelineChartStyles();
   const dated = (Array.isArray(items) ? items : [])
     .filter((it) => it && it.startYear !== null && it.startYear !== undefined && Number.isFinite(Number(it.startYear)));
@@ -511,15 +560,25 @@ export function renderTimelineEventsBarsHtml(items, { activeEventId = 0 } = {}) 
   const activeItem = ordered.find((it) => Number(it.id) === Number(activeEventId)) || ordered[0];
   const guidePct = yearToPct(activeItem.startYear, winStart, winEnd);
   const ticks = buildNiceAxisTicks(winStart, winEnd);
-  const canvasWidthPx = Math.max(1320, Math.min(2200, Math.round(1200 + (winEnd - winStart) * 0.25)));
+  const safeZoom = Math.max(0.75, Math.min(3, Number(zoom) || 1));
+  const baseWidth = Math.max(1150, Math.min(1900, Math.round(1080 + (winEnd - winStart) * 0.22)));
+  const canvasWidthPx = Math.round(baseWidth * safeZoom);
 
   const html = `
-    <div class="ev-bars-box ev-bars-box--timeline">
+    <div class="ev-bars-box ev-bars-box--timeline${collapsed ? ' is-collapsed' : ''}">
       <div class="ev-bars-header-note">
-        <span>${ordered.length} evento(s) por ordem de tempo • arraste para os lados e role para ver todos</span>
-        <span>${escapeHtml(formatEventYear(winStart))} – ${escapeHtml(formatEventYear(winEnd))}</span>
+        <span class="ev-bars-head-left">
+          <span>Gráfico cronológico (${ordered.length.toLocaleString('pt-BR')} evento${ordered.length === 1 ? '' : 's'})</span>
+          <span>&bull; ${escapeHtml(formatEventYear(winStart))} – ${escapeHtml(formatEventYear(winEnd))}</span>
+        </span>
+        <span class="ev-bars-head-tools">
+          <button type="button" class="ev-bars-tool-btn" data-ev-chart-act="zoom-out" title="Diminuir escala">&minus;</button>
+          <button type="button" class="ev-bars-tool-btn" data-ev-chart-act="zoom-reset" title="Escala padrão">${Math.round(safeZoom * 100)}%</button>
+          <button type="button" class="ev-bars-tool-btn" data-ev-chart-act="zoom-in" title="Aumentar escala">+</button>
+          <button type="button" class="ev-bars-tool-btn" data-ev-chart-act="toggle-collapse">${collapsed ? 'Mostrar' : 'Ocultar'}</button>
+        </span>
       </div>
-      <div class="ev-bars-xscroll">
+      <div class="ev-bars-xscroll" data-ev-bars-xscroll="1">
         <div class="ev-bars-viewport" style="width:${canvasWidthPx}px;">
           <div class="ev-bars-guide-layer" aria-hidden="true">
             <span class="ev-bars-guide" style="left:${guidePct.toFixed(2)}%;"></span>
@@ -540,6 +599,7 @@ export function renderTimelineEventsBarsHtml(items, { activeEventId = 0 } = {}) 
 
   return {
     windowBounds: buildWindowBounds(winStart, winEnd),
+    guidePct,
     html
   };
 }

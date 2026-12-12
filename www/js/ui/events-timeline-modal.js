@@ -72,10 +72,24 @@ function centerElementInContainer(container, targetEl) {
   container.scrollTop = Math.max(0, container.scrollTop + delta);
 }
 
+function centerChartHorizontal(rootEl, guidePct) {
+  if (!rootEl || !Number.isFinite(Number(guidePct))) return;
+  const xScroll = rootEl.querySelector('[data-ev-bars-xscroll="1"]');
+  if (!xScroll) return;
+  window.requestAnimationFrame(() => {
+    const maxScroll = Math.max(0, xScroll.scrollWidth - xScroll.clientWidth);
+    if (maxScroll <= 0) return;
+    const targetX = (xScroll.scrollWidth * (Number(guidePct) / 100)) - (xScroll.clientWidth * 0.38);
+    xScroll.scrollLeft = Math.max(0, Math.min(maxScroll, Math.round(targetX)));
+  });
+}
+
 function buildMacroStripHtml({
   highlightYear = null,
   highlightEra = 'all',
-  customWindowBounds = null
+  customWindowBounds = null,
+  showEraButtons = false,
+  activeEraFilter = 'all'
 } = {}) {
   let windowHtml = '';
   let markerHtml = '';
@@ -111,17 +125,33 @@ function buildMacroStripHtml({
     );
   }).join('');
 
+  let eraStripHtml = '';
+  if (showEraButtons) {
+    const eras = getAllBiblicalEras();
+    if (eras.length) {
+      eraStripHtml = `
+        <div class="ev-macro-era-strip" role="tablist" aria-label="Filtrar por era bíblica">
+          <button type="button" class="ev-macro-era-btn${activeEraFilter === 'all' ? ' is-active' : ''}" data-ev-macro-era="all" style="--ev-era-color:var(--accent);">Todas</button>
+          ${eras.map((e) => `
+            <button type="button" class="ev-macro-era-btn${activeEraFilter === e.id ? ' is-active' : ''}" data-ev-macro-era="${escapeHtml(e.id)}" style="--ev-era-color:${escapeHtml(e.color || '#b86a27')};">${escapeHtml(e.shortLabel)}</button>
+          `).join('')}
+        </div>
+      `;
+    }
+  }
+
   return `
-    <div class="ev-macro-wrap" aria-hidden="true">
-      <div class="ev-macro-bar">
+    <div class="ev-macro-wrap">
+      <div class="ev-macro-bar" aria-hidden="true">
         ${windowHtml}
         ${ticksHtml}
         ${markerHtml}
       </div>
-      <div class="ev-macro-ends">
+      <div class="ev-macro-ends" aria-hidden="true">
         <span>4004 a.C.</span>
         <span>100 d.C.</span>
       </div>
+      ${eraStripHtml}
     </div>
   `;
 }
@@ -353,6 +383,10 @@ export async function openEventsTimelineModal({
     history: [],
     selectedEra: savedMem && typeof savedMem.era === 'string' ? savedMem.era : 'all',
     searchQuery: savedMem && typeof savedMem.query === 'string' ? savedMem.query : '',
+    quickFilter: (savedMem && typeof savedMem.quickFilter === 'string') ? savedMem.quickFilter : 'all',
+    sortOrder: (savedMem && savedMem.sortOrder === 'desc') ? 'desc' : 'asc',
+    chartZoom: 1,
+    chartCollapsed: Boolean(savedMem && savedMem.chartCollapsed),
     timelineItems: [],
     timelineMacroWindow: null,
     showAllRanges: false,
@@ -367,6 +401,9 @@ export async function openEventsTimelineModal({
       eventId: state.activeEventId,
       era: state.selectedEra,
       query: state.searchQuery,
+      quickFilter: state.quickFilter,
+      sortOrder: state.sortOrder,
+      chartCollapsed: state.chartCollapsed,
       ...extra
     });
   }
@@ -426,9 +463,25 @@ export async function openEventsTimelineModal({
     return getAllBiblicalEras().find((e) => e.id === state.selectedEra) || null;
   }
 
+  function hasAnyTimelineFilter() {
+    return Boolean(
+      state.selectedEra !== 'all' ||
+      state.searchQuery.trim() ||
+      state.quickFilter !== 'all' ||
+      state.sortOrder === 'desc'
+    );
+  }
+
+  function getQuickFilterLabel(key) {
+    if (key === 'long') return 'Longa duração';
+    if (key === 'places') return 'Com locais';
+    if (key === 'rich') return '10+ vers.';
+    return '';
+  }
+
   function getScopedNavigation(ctx) {
     const eraMeta = getSelectedEraMeta();
-    const hasFilter = Boolean(eraMeta || state.searchQuery.trim());
+    const hasFilter = hasAnyTimelineFilter();
     const ev = ctx && ctx.event;
     if (hasFilter && Array.isArray(state.timelineItems) && state.timelineItems.length && ev) {
       const idx = state.timelineItems.findIndex((it) => Number(it.id) === Number(ev.id));
@@ -470,31 +523,40 @@ export async function openEventsTimelineModal({
     return `top:${topPx}px;left:${leftPx}px;`;
   }
 
-  function getBox2PositionStyle() {
+  function getBox2PositionStyle(isWide = false) {
     const topPx = getWorkspaceTopbarAnchorTop();
     const rect = document.getElementById('btn-ws-top-secondary')?.getBoundingClientRect();
+    const panelW = isWide ? 432 : 336;
     if (rect && window.innerWidth > 540) {
-      const leftPx = Math.max(8, Math.min(window.innerWidth - 336, Math.round(rect.left)));
+      const leftPx = Math.max(8, Math.min(window.innerWidth - panelW, Math.round(rect.left)));
       return `top:${topPx}px;left:${leftPx}px;`;
     }
-    return `top:${topPx}px;right:10px;`;
+    return `top:${topPx}px;right:8px;`;
   }
 
   function getActiveEraLabel() {
     const eras = getAllBiblicalEras();
     if (state.selectedEra === 'all') {
       const totalAll = eras.reduce((acc, e) => acc + (e.count || 0), 0);
-      return totalAll > 0 ? `Todas (${totalAll})` : 'Todas as eras';
+      return totalAll > 0 ? `Todas (${totalAll.toLocaleString('pt-BR')})` : 'Todas as eras';
     }
     const found = eras.find((e) => e.id === state.selectedEra);
-    return found ? `${found.shortLabel} (${found.count})` : 'Todas';
+    return found ? `${found.shortLabel} (${(Number(found.count) || 0).toLocaleString('pt-BR')})` : 'Todas';
   }
 
   function getSecondaryBoxLabel() {
     if (state.viewMode === 'timeline') {
       const q = state.searchQuery.trim();
-      if (q) return `Busca: "${q}"`;
-      return getActiveEraLabel();
+      const qfLabel = getQuickFilterLabel(state.quickFilter);
+      const bits = [];
+      if (q) {
+        bits.push(`Busca: "${q}"`);
+      } else {
+        bits.push(getActiveEraLabel());
+      }
+      if (qfLabel) bits.push(qfLabel);
+      if (state.sortOrder === 'desc') bits.push('d.C. → a.C.');
+      return bits.join(' • ');
     }
     const ev = state.detailContext && state.detailContext.event;
     const eraMeta = getSelectedEraMeta();
@@ -506,12 +568,75 @@ export async function openEventsTimelineModal({
   }
 
   async function ensureTimelineItemsLoadedForCurrentPeriod() {
-    state.timelineItems = await listEvents({
+    let items = await listEvents({
       era: state.selectedEra,
       query: state.searchQuery,
       limit: 1000
     });
+    if (state.quickFilter === 'long') {
+      items = items.filter((it) => (
+        Number(it.durationYears) >= 2 ||
+        (it.startYear !== null && it.endYear !== null && Number(it.endYear) > Number(it.startYear))
+      ));
+    } else if (state.quickFilter === 'places') {
+      items = items.filter((it) => Number(it.locationCount) > 0);
+    } else if (state.quickFilter === 'rich') {
+      items = items.filter((it) => Number(it.verseCount) >= 10);
+    }
+    if (state.sortOrder === 'desc') {
+      items = items.slice().reverse();
+    }
+    state.timelineItems = items;
     return state.timelineItems;
+  }
+
+  function clearAllTimelineFilters() {
+    state.selectedEra = 'all';
+    state.searchQuery = '';
+    state.quickFilter = 'all';
+    state.sortOrder = 'asc';
+    const inlineInput = bodyEl && bodyEl.querySelector('#ev-search-input');
+    if (inlineInput) inlineInput.value = '';
+    persistTimelineState({ scrollTop: 0 });
+    bodyEl?.querySelectorAll('[data-ev-era]').forEach((c) => {
+      c.classList.toggle('is-active', c.getAttribute('data-ev-era') === 'all');
+    });
+    syncUnifiedTopbar();
+    if (state.viewMode === 'timeline') {
+      refreshTimelineData({ scrollToTop: true });
+    }
+  }
+
+  function handleChartAction(act) {
+    if (act === 'zoom-in') {
+      state.chartZoom = Math.min(3, +(state.chartZoom + 0.4).toFixed(2));
+    } else if (act === 'zoom-out') {
+      state.chartZoom = Math.max(0.75, +(state.chartZoom - 0.4).toFixed(2));
+    } else if (act === 'zoom-reset') {
+      state.chartZoom = 1;
+    } else if (act === 'toggle-collapse') {
+      state.chartCollapsed = !state.chartCollapsed;
+      persistTimelineState();
+    } else {
+      return;
+    }
+
+    if (state.viewMode === 'timeline') {
+      const listBox = bodyEl && bodyEl.querySelector('#ev-timeline-scroll');
+      const prevTop = listBox ? listBox.scrollTop : 0;
+      renderTimelineListItems({ scrollToActive: false, scrollToTop: false });
+      if (listBox && prevTop > 0) {
+        listBox.scrollTop = prevTop;
+      }
+    } else if (state.viewMode === 'detail') {
+      const detScroll = bodyEl && bodyEl.querySelector('.ev-detail-scroll');
+      const prevTop = detScroll ? detScroll.scrollTop : 0;
+      renderDetailView();
+      const newDetScroll = bodyEl && bodyEl.querySelector('.ev-detail-scroll');
+      if (newDetScroll && prevTop > 0) {
+        newDetScroll.scrollTop = prevTop;
+      }
+    }
   }
 
   async function switchViewMode(nextMode) {
@@ -528,7 +653,7 @@ export async function openEventsTimelineModal({
       if (activeOverlay !== overlay) return;
 
       const items = state.timelineItems || [];
-      const eraActive = state.selectedEra !== 'all' || Boolean(state.searchQuery.trim());
+      const eraActive = hasAnyTimelineFilter();
       const activeMatchesPeriod = items.some((it) => Number(it.id) === Number(state.activeEventId));
 
       if (items.length > 0 && (state.activeEventId <= 0 || (eraActive && !activeMatchesPeriod))) {
@@ -570,6 +695,7 @@ export async function openEventsTimelineModal({
       state.selectedEra = 'all';
     }
     state.searchQuery = '';
+    state.quickFilter = 'all';
     const inlineInput = bodyEl && bodyEl.querySelector('#ev-search-input');
     if (inlineInput) inlineInput.value = '';
     persistTimelineState({ scrollTop: 0 });
@@ -635,7 +761,7 @@ export async function openEventsTimelineModal({
     else openModeDropdown();
   }
 
-  // Dropdown da Caixa 2: Eras + Busca (em Linha do Tempo) OU Navegação/Período/Seções (em Detalhes)
+  // Dropdown da Caixa 2: Eras + Busca + Filtros/Ordem (Linha do Tempo) OU Navegação/Período/Seções (Detalhes)
   function openSecondaryDropdown() {
     if (!menuHostEl) return;
     state.activeTopMenu = 'secondary';
@@ -644,51 +770,90 @@ export async function openEventsTimelineModal({
     if (state.viewMode === 'timeline') {
       const eras = getAllBiblicalEras();
       const totalAll = eras.reduce((acc, e) => acc + (e.count || 0), 0);
+      const anyFilter = hasAnyTimelineFilter();
+
+      const quickFilters = [
+        { id: 'all', label: 'Todos' },
+        { id: 'long', label: 'Longa duração' },
+        { id: 'places', label: 'Com locais' },
+        { id: 'rich', label: '10+ vers.' }
+      ];
 
       menuHostEl.innerHTML = `
         <div class="ev-menu-backdrop" id="ev-menu-bg"></div>
-        <div class="ev-menu-panel" style="${getBox2PositionStyle()}">
-          <div class="ev-menu-sec">Buscar na Linha do Tempo</div>
-          <div class="ev-menu-search-box">
-            <input
-              type="search"
-              class="ev-search-input"
-              id="ev-menu-search-inp"
-              value="${escapeHtml(state.searchQuery)}"
-              placeholder="Evento, pessoa, lugar ou passagem..."
-              autocomplete="off"
-            />
-            ${state.searchQuery.trim() ? '<button type="button" class="ev-mini-btn" id="ev-menu-search-clear">&times;</button>' : ''}
+        <div class="ev-menu-panel ev-menu-panel--wide" style="${getBox2PositionStyle(true)}">
+          <div class="ev-menu-body-stack">
+            <div class="ds-surface-group">
+              <div class="ds-surface-title">Buscar na Linha do Tempo</div>
+              <div class="ev-menu-search-row">
+                <input
+                  type="search"
+                  class="ev-search-input"
+                  id="ev-menu-search-inp"
+                  value="${escapeHtml(state.searchQuery)}"
+                  placeholder="Evento, pessoa, lugar ou passagem..."
+                  autocomplete="off"
+                />
+                ${state.searchQuery.trim() ? '<button type="button" class="ev-mini-btn" id="ev-menu-search-clear" title="Limpar busca">&times;</button>' : ''}
+              </div>
+            </div>
+
+            <div class="ds-surface-group">
+              <div class="ds-surface-title">Período / Era Bíblica</div>
+              <div class="ds-sort-grid">
+                <button type="button" class="ds-sort-btn ev-menu-era-btn${state.selectedEra === 'all' ? ' is-active' : ''}" data-ev-menu-era="all" style="--ev-era-color:var(--accent);">
+                  <span class="ev-menu-item-text">Todas</span>
+                  <span class="ds-count-pill">${totalAll.toLocaleString('pt-BR')}</span>
+                </button>
+                ${eras.map((e) => `
+                  <button type="button" class="ds-sort-btn ev-menu-era-btn${state.selectedEra === e.id ? ' is-active' : ''}" data-ev-menu-era="${escapeHtml(e.id)}" style="--ev-era-color:${escapeHtml(e.color || '#b86a27')};">
+                    <span class="ev-menu-item-text">${escapeHtml(e.shortLabel)}</span>
+                    <span class="ds-count-pill">${(Number(e.count) || 0).toLocaleString('pt-BR')}</span>
+                  </button>
+                `).join('')}
+              </div>
+            </div>
+
+            <div class="ds-grid-2 ds-grid-2--stack-xs">
+              <div class="ds-surface-group">
+                <div class="ds-surface-title">Filtrar eventos</div>
+                <div class="ev-menu-chip-row">
+                  ${quickFilters.map((qf) => `
+                    <button type="button" class="ev-menu-chip${state.quickFilter === qf.id ? ' is-active' : ''}" data-ev-menu-qf="${qf.id}">${escapeHtml(qf.label)}</button>
+                  `).join('')}
+                </div>
+              </div>
+              <div class="ds-surface-group">
+                <div class="ds-surface-title">Ordenação</div>
+                <div class="ev-menu-chip-row">
+                  <button type="button" class="ev-menu-chip${state.sortOrder === 'asc' ? ' is-active' : ''}" data-ev-menu-sort="asc">a.C. &rarr; d.C.</button>
+                  <button type="button" class="ev-menu-chip${state.sortOrder === 'desc' ? ' is-active' : ''}" data-ev-menu-sort="desc">d.C. &rarr; a.C.</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="ds-surface-group">
+              <div class="ds-surface-title">Ações</div>
+              <div class="ev-menu-action-row">
+                ${state.activeEventId > 0 ? `
+                  <button type="button" class="ev-menu-item" id="ev-menu-jump-active">
+                    <span>Ir ao evento atual</span>
+                    <span class="ev-menu-badge">&#8627;</span>
+                  </button>
+                ` : ''}
+                ${anyFilter ? `
+                  <button type="button" class="ev-menu-item" id="ev-menu-clear-all">
+                    <span>Limpar filtros e ordem</span>
+                    <span class="ev-menu-badge">&times;</span>
+                  </button>
+                ` : ''}
+                <button type="button" class="ev-menu-item" id="ev-menu-help-tl">
+                  <span>Ajuda da Linha do Tempo</span>
+                  <span class="ev-menu-badge">?</span>
+                </button>
+              </div>
+            </div>
           </div>
-
-          <div class="ev-menu-sep"></div>
-          <div class="ev-menu-sec">Período / Era Bíblica</div>
-          <button type="button" class="ev-menu-item${state.selectedEra === 'all' ? ' is-active' : ''}" data-ev-menu-era="all">
-            <span class="ev-menu-item-left"><span class="ev-menu-item-text">Todas</span></span>
-            <span class="ev-menu-badge">${totalAll.toLocaleString('pt-BR')}</span>
-          </button>
-          ${eras.map((e) => `
-            <button type="button" class="ev-menu-item${state.selectedEra === e.id ? ' is-active' : ''}" data-ev-menu-era="${escapeHtml(e.id)}">
-              <span class="ev-menu-item-left">
-                <span class="ev-era-dot" style="background:${escapeHtml(e.color)};"></span>
-                <span class="ev-menu-item-text">${escapeHtml(e.shortLabel)}</span>
-              </span>
-              <span class="ev-menu-badge">${(Number(e.count) || 0).toLocaleString('pt-BR')}</span>
-            </button>
-          `).join('')}
-
-          <div class="ev-menu-sep"></div>
-          <div class="ev-menu-sec">Ações</div>
-          ${state.activeEventId > 0 ? `
-            <button type="button" class="ev-menu-item" id="ev-menu-jump-active">
-              <span>Ir ao evento atual</span>
-              <span class="ev-menu-badge">&#8627;</span>
-            </button>
-          ` : ''}
-          <button type="button" class="ev-menu-item" id="ev-menu-help-tl">
-            <span>Ajuda da Linha do Tempo</span>
-            <span class="ev-menu-badge">?</span>
-          </button>
         </div>
       `;
 
@@ -731,9 +896,34 @@ export async function openEventsTimelineModal({
         });
       });
 
+      menuHostEl.querySelectorAll('[data-ev-menu-qf]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const nextQf = btn.getAttribute('data-ev-menu-qf') || 'all';
+          state.quickFilter = nextQf;
+          persistTimelineState({ scrollTop: 0 });
+          closeTopMenus();
+          refreshTimelineData({ scrollToTop: true });
+        });
+      });
+
+      menuHostEl.querySelectorAll('[data-ev-menu-sort]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const nextSort = btn.getAttribute('data-ev-menu-sort') === 'desc' ? 'desc' : 'asc';
+          state.sortOrder = nextSort;
+          persistTimelineState({ scrollTop: 0 });
+          closeTopMenus();
+          refreshTimelineData({ scrollToTop: true });
+        });
+      });
+
       menuHostEl.querySelector('#ev-menu-jump-active')?.addEventListener('click', () => {
         closeTopMenus();
         jumpToActiveEventInTimeline();
+      });
+
+      menuHostEl.querySelector('#ev-menu-clear-all')?.addEventListener('click', () => {
+        closeTopMenus();
+        clearAllTimelineFilters();
       });
 
       menuHostEl.querySelector('#ev-menu-help-tl')?.addEventListener('click', () => {
@@ -749,17 +939,22 @@ export async function openEventsTimelineModal({
     if (!ev) {
       menuHostEl.innerHTML = `
         <div class="ev-menu-backdrop" id="ev-menu-bg"></div>
-        <div class="ev-menu-panel" style="${getBox2PositionStyle()}">
-          <div class="ev-menu-sec">Detalhes do Evento</div>
-          <button type="button" class="ev-menu-item is-active" id="ev-det-go-tl">
-            <span>Escolher evento na Linha do Tempo</span>
-            <span class="ev-menu-badge">&rsaquo;</span>
-          </button>
-          <div class="ev-menu-sep"></div>
-          <button type="button" class="ev-menu-item" id="ev-menu-help-det">
-            <span>Ajuda dos Detalhes</span>
-            <span class="ev-menu-badge">?</span>
-          </button>
+        <div class="ev-menu-panel ev-menu-panel--wide" style="${getBox2PositionStyle(true)}">
+          <div class="ev-menu-body-stack">
+            <div class="ds-surface-group">
+              <div class="ds-surface-title">Detalhes do Evento</div>
+              <div class="ev-menu-action-row">
+                <button type="button" class="ev-menu-item is-active" id="ev-det-go-tl">
+                  <span>Escolher evento na Linha do Tempo</span>
+                  <span class="ev-menu-badge">&rsaquo;</span>
+                </button>
+                <button type="button" class="ev-menu-item" id="ev-menu-help-det">
+                  <span>Ajuda dos Detalhes</span>
+                  <span class="ev-menu-badge">?</span>
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
       `;
       menuHostEl.querySelector('#ev-menu-bg')?.addEventListener('click', closeTopMenus);
@@ -778,77 +973,92 @@ export async function openEventsTimelineModal({
       ? `Navegação (${nav.eraMeta.shortLabel})`
       : 'Navegação do Evento';
     const posBadge = nav.scoped
-      ? `#${nav.index + 1}/${nav.total}`
-      : `#${ev.index + 1}/${ctx.totalEvents}`;
+      ? `#${(nav.index + 1).toLocaleString('pt-BR')}/${nav.total.toLocaleString('pt-BR')}`
+      : `#${(ev.index + 1).toLocaleString('pt-BR')}/${(Number(ctx.totalEvents) || 0).toLocaleString('pt-BR')}`;
 
     const periodEventsHtml = (nav.scoped && Array.isArray(nav.list) && nav.list.length > 1)
       ? `
-        <div class="ev-menu-sep"></div>
-        <div class="ev-menu-sec">Eventos em ${escapeHtml(nav.eraMeta ? nav.eraMeta.shortLabel : 'Filtro')} (${nav.list.length})</div>
-        <div class="ev-menu-period-list" id="ev-menu-period-list">
-          ${nav.list.slice(0, 60).map((item) => {
-            const isAct = Number(item.id) === Number(ev.id);
-            return `
-              <button type="button" class="ev-menu-item${isAct ? ' is-active' : ''}" data-ev-det-pick="${item.id}" style="min-height:36px;padding:6px 14px;font-size:12.8px;">
-                <span class="ev-menu-item-text">${escapeHtml(item.title)}</span>
-                <span class="ev-menu-badge">${escapeHtml(item.yearLabel || '—')}</span>
-              </button>
-            `;
-          }).join('')}
+        <div class="ds-surface-group">
+          <div class="ds-surface-title">Eventos em ${escapeHtml(nav.eraMeta ? nav.eraMeta.shortLabel : 'Filtro')} (${nav.list.length.toLocaleString('pt-BR')})</div>
+          <div class="ev-menu-period-list" id="ev-menu-period-list">
+            ${nav.list.slice(0, 60).map((item) => {
+              const isAct = Number(item.id) === Number(ev.id);
+              return `
+                <button type="button" class="ev-menu-item${isAct ? ' is-active' : ''}" data-ev-det-pick="${item.id}" style="min-height:36px;padding:6px 12px;font-size:12.8px;">
+                  <span class="ev-menu-item-text">${escapeHtml(item.title)}</span>
+                  <span class="ev-menu-badge">${escapeHtml(item.yearLabel || '—')}</span>
+                </button>
+              `;
+            }).join('')}
+          </div>
         </div>
       `
       : '';
 
     const sections = [];
-    if (ev.ranges && ev.ranges.length) sections.push({ id: 'ranges', label: 'Passagens Bíblicas', count: `${ev.verseCount} vers.` });
-    if (ev.participants && ev.participants.length) sections.push({ id: 'participants', label: 'Pessoas Envolvidas', count: String(ev.participants.length) });
-    if (ev.locations && ev.locations.length) sections.push({ id: 'locations', label: 'Locais do Evento', count: String(ev.locations.length) });
-    if (ctx.predecessors && ctx.predecessors.length) sections.push({ id: 'predecessors', label: 'Antes deste evento', count: String(ctx.predecessors.length) });
-    if (ctx.successors && ctx.successors.length) sections.push({ id: 'successors', label: 'Depois deste evento', count: String(ctx.successors.length) });
-    if (ctx.contemporaries && ctx.contemporaries.length) sections.push({ id: 'contemporaries', label: 'Na mesma época', count: String(ctx.contemporaries.length) });
+    if (ev.ranges && ev.ranges.length) sections.push({ id: 'ranges', label: 'Passagens Bíblicas', count: `${(Number(ev.verseCount) || 0).toLocaleString('pt-BR')} vers.` });
+    if (ev.participants && ev.participants.length) sections.push({ id: 'participants', label: 'Pessoas Envolvidas', count: ev.participants.length.toLocaleString('pt-BR') });
+    if (ev.locations && ev.locations.length) sections.push({ id: 'locations', label: 'Locais do Evento', count: ev.locations.length.toLocaleString('pt-BR') });
+    if (ctx.predecessors && ctx.predecessors.length) sections.push({ id: 'predecessors', label: 'Antes deste evento', count: ctx.predecessors.length.toLocaleString('pt-BR') });
+    if (ctx.successors && ctx.successors.length) sections.push({ id: 'successors', label: 'Depois deste evento', count: ctx.successors.length.toLocaleString('pt-BR') });
+    if (ctx.contemporaries && ctx.contemporaries.length) sections.push({ id: 'contemporaries', label: 'Na mesma época', count: ctx.contemporaries.length.toLocaleString('pt-BR') });
 
     menuHostEl.innerHTML = `
       <div class="ev-menu-backdrop" id="ev-menu-bg"></div>
-      <div class="ev-menu-panel" style="${getBox2PositionStyle()}">
-        <div class="ev-menu-sec">${escapeHtml(scopeTitle)}</div>
-        <button type="button" class="ev-menu-item" id="ev-det-prev" ${prevEv ? '' : 'disabled'}>
-          <span class="ev-menu-item-text">&larr; Anterior</span>
-          <span class="ev-menu-badge">${escapeHtml(prevEv ? (prevEv.yearLabel || prevEv.title) : 'Início')}</span>
-        </button>
-        <button type="button" class="ev-menu-item" id="ev-det-next" ${nextEv ? '' : 'disabled'}>
-          <span class="ev-menu-item-text">Próximo &rarr;</span>
-          <span class="ev-menu-badge">${escapeHtml(nextEv ? (nextEv.yearLabel || nextEv.title) : 'Fim')}</span>
-        </button>
-        <button type="button" class="ev-menu-item" id="ev-det-locate">
-          <span>Ver na Linha do Tempo</span>
-          <span class="ev-menu-badge">${escapeHtml(posBadge)}</span>
-        </button>
-        ${state.history.length > 0 ? `
-          <button type="button" class="ev-menu-item" id="ev-det-back-hist">
-            <span>Voltar ao evento anterior visto</span>
-            <span class="ev-menu-badge">${state.history.length}</span>
-          </button>
-        ` : ''}
+      <div class="ev-menu-panel ev-menu-panel--wide" style="${getBox2PositionStyle(true)}">
+        <div class="ev-menu-body-stack">
+          <div class="ds-surface-group">
+            <div class="ds-surface-title">${escapeHtml(scopeTitle)}</div>
+            <div class="ds-grid-2">
+              <button type="button" class="ev-menu-nav-btn" id="ev-det-prev" ${prevEv ? '' : 'disabled'}>
+                <span class="ev-menu-nav-dir">&larr; Anterior</span>
+                <span class="ev-menu-nav-sub">${escapeHtml(prevEv ? (prevEv.yearLabel || prevEv.title) : 'Início')}</span>
+              </button>
+              <button type="button" class="ev-menu-nav-btn ev-menu-nav-btn--next" id="ev-det-next" ${nextEv ? '' : 'disabled'}>
+                <span class="ev-menu-nav-dir">Próximo &rarr;</span>
+                <span class="ev-menu-nav-sub">${escapeHtml(nextEv ? (nextEv.yearLabel || nextEv.title) : 'Fim')}</span>
+              </button>
+            </div>
+            <div class="ev-menu-action-row">
+              <button type="button" class="ev-menu-item" id="ev-det-locate">
+                <span>Ver na Linha do Tempo</span>
+                <span class="ev-menu-badge">${escapeHtml(posBadge)}</span>
+              </button>
+              ${state.history.length > 0 ? `
+                <button type="button" class="ev-menu-item" id="ev-det-back-hist">
+                  <span>Voltar ao evento anterior visto</span>
+                  <span class="ev-menu-badge">${state.history.length.toLocaleString('pt-BR')}</span>
+                </button>
+              ` : ''}
+            </div>
+          </div>
 
-        ${periodEventsHtml}
+          ${sections.length ? `
+            <div class="ds-surface-group">
+              <div class="ds-surface-title">Ir para Seção</div>
+              <div class="ds-sort-grid">
+                ${sections.map((s) => `
+                  <button type="button" class="ds-sort-btn" data-ev-scroll-sec="${s.id}">
+                    <span class="ev-menu-item-text">${escapeHtml(s.label)}</span>
+                    <span class="ds-count-pill">${escapeHtml(s.count)}</span>
+                  </button>
+                `).join('')}
+              </div>
+            </div>
+          ` : ''}
 
-        ${sections.length ? `
-          <div class="ev-menu-sep"></div>
-          <div class="ev-menu-sec">Ir para Seção</div>
-          ${sections.map((s) => `
-            <button type="button" class="ev-menu-item" data-ev-scroll-sec="${s.id}">
-              <span>${escapeHtml(s.label)}</span>
-              <span class="ev-menu-badge">${escapeHtml(s.count)}</span>
-            </button>
-          `).join('')}
-        ` : ''}
+          ${periodEventsHtml}
 
-        <div class="ev-menu-sep"></div>
-        <div class="ev-menu-sec">Informações</div>
-        <button type="button" class="ev-menu-item" id="ev-menu-help-det">
-          <span>Ajuda dos Detalhes</span>
-          <span class="ev-menu-badge">?</span>
-        </button>
+          <div class="ds-surface-group">
+            <div class="ds-surface-title">Informações</div>
+            <div class="ev-menu-action-row">
+              <button type="button" class="ev-menu-item" id="ev-menu-help-det">
+                <span>Ajuda dos Detalhes</span>
+                <span class="ev-menu-badge">?</span>
+              </button>
+            </div>
+          </div>
+        </div>
       </div>
     `;
 
@@ -916,11 +1126,11 @@ export async function openEventsTimelineModal({
       showPrevNext: false,
       secondaryLabel: getSecondaryBoxLabel(),
       secondaryTitle: isTimeline
-        ? 'Filtrar por era bíblica ou buscar evento'
+        ? 'Filtrar por era bíblica, buscar ou ordenar eventos'
         : 'Opções, período selecionado e navegação dos Detalhes',
       secondaryActive: state.activeTopMenu === 'secondary',
       secondaryHasDot: isTimeline
-        ? (state.selectedEra !== 'all' || Boolean(state.searchQuery.trim()))
+        ? hasAnyTimelineFilter()
         : Boolean(state.selectedEra !== 'all' || (state.detailContext && state.detailContext.event)),
       onSecondaryClick: toggleSecondaryDropdown,
       extraButtons: []
@@ -1061,12 +1271,11 @@ export async function openEventsTimelineModal({
     return `
       <section class="ev-section-card" data-ev-sec="${escapeHtml(secId)}">
         <div class="ev-section-head">
-          <span class="ev-section-label">${escapeHtml(title)} (${list.length})</span>
+          <span class="ev-section-label">${escapeHtml(title)} (${list.length.toLocaleString('pt-BR')})</span>
         </div>
         <div class="ev-rel-list">
           ${list.map((item) => `
-            <button type="button" class="ev-rel-row" data-ev-jump-id="${item.id}">
-              <span class="ev-era-dot" style="background:${escapeHtml(item.eraColor || '#b86a27')};"></span>
+            <button type="button" class="ev-rel-row" data-ev-jump-id="${item.id}" style="--ev-era-color:${escapeHtml(item.eraColor || '#b86a27')};">
               <span class="ev-rel-year">${escapeHtml(item.yearLabel || '—')}</span>
               <span class="ev-rel-title">${escapeHtml(item.title)}</span>
               <span class="ev-rel-arrow">&rsaquo;</span>
@@ -1108,16 +1317,16 @@ export async function openEventsTimelineModal({
     const maxRanges = state.showAllRanges ? ev.ranges.length : 18;
     const shownRanges = ev.ranges.slice(0, maxRanges);
     const remainingRanges = Math.max(0, ev.ranges.length - shownRanges.length);
+    const firstRange = ev.ranges && ev.ranges.length ? ev.ranges[0] : null;
 
     const periodBannerHtml = eraMeta
       ? `
         <div class="ev-period-banner">
           <div class="ev-period-banner-left">
-            <span class="ev-era-dot" style="background:${escapeHtml(eraMeta.color || ev.eraColor || '#b86a27')};"></span>
             <strong>Período: ${escapeHtml(eraMeta.label)}</strong>
             ${eraMeta.rangeLabel ? `<span class="ev-period-banner-range">(${escapeHtml(eraMeta.rangeLabel)})</span>` : ''}
           </div>
-          <span class="ev-period-banner-pos">${nav.scoped ? `Evento ${nav.index + 1} de ${nav.total} no período` : `${eraMeta.count} eventos no período`}</span>
+          <span class="ev-period-banner-pos">${nav.scoped ? `Evento ${(nav.index + 1).toLocaleString('pt-BR')} de ${nav.total.toLocaleString('pt-BR')} no período` : `${(Number(eraMeta.count) || 0).toLocaleString('pt-BR')} eventos no período`}</span>
         </div>
       `
       : '';
@@ -1126,7 +1335,7 @@ export async function openEventsTimelineModal({
       ? `
         <section class="ev-section-card" data-ev-sec="ranges">
           <div class="ev-section-head">
-            <span class="ev-section-label">Passagens Bíblicas (${ev.verseCount} vers.)</span>
+            <span class="ev-section-label">Passagens Bíblicas (${(Number(ev.verseCount) || 0).toLocaleString('pt-BR')} vers.)</span>
           </div>
           <div class="ev-chips-wrap">
             ${shownRanges.map((r) => `
@@ -1138,7 +1347,7 @@ export async function openEventsTimelineModal({
                 data-ev-nav-verse="${r.startVerse}"
               >${escapeHtml(r.label)}</button>
             `).join('')}
-            ${remainingRanges > 0 ? `<button type="button" class="ev-mini-btn" id="ev-more-ranges">Mostrar todas (+${remainingRanges})</button>` : ''}
+            ${remainingRanges > 0 ? `<button type="button" class="ev-mini-btn" id="ev-more-ranges">Mostrar todas (+${remainingRanges.toLocaleString('pt-BR')})</button>` : ''}
           </div>
         </section>
       `
@@ -1148,7 +1357,7 @@ export async function openEventsTimelineModal({
       ? `
         <section class="ev-section-card" data-ev-sec="participants">
           <div class="ev-section-head">
-            <span class="ev-section-label">Pessoas Envolvidas (${ev.participants.length})</span>
+            <span class="ev-section-label">Pessoas Envolvidas (${ev.participants.length.toLocaleString('pt-BR')})</span>
           </div>
           <div class="ev-chips-wrap">
             ${ev.participants.map((p) => `
@@ -1169,7 +1378,7 @@ export async function openEventsTimelineModal({
       ? `
         <section class="ev-section-card" data-ev-sec="locations">
           <div class="ev-section-head">
-            <span class="ev-section-label">Locais do Evento (${ev.locations.length})</span>
+            <span class="ev-section-label">Locais do Evento (${ev.locations.length.toLocaleString('pt-BR')})</span>
           </div>
           <div class="ev-chips-wrap">
             ${ev.locations.map((l) => `
@@ -1188,7 +1397,10 @@ export async function openEventsTimelineModal({
 
     const prevEv = nav.prev;
     const nextEv = nav.next;
-    const detailBarsResult = renderEventDetailBarsHtml(ctx);
+    const detailBarsResult = renderEventDetailBarsHtml(ctx, {
+      zoom: state.chartZoom,
+      collapsed: state.chartCollapsed
+    });
     const detailBarsHtml = (detailBarsResult && detailBarsResult.html) || '';
     const detailWindow = (detailBarsResult && detailBarsResult.windowBounds) || null;
 
@@ -1198,25 +1410,26 @@ export async function openEventsTimelineModal({
       customWindowBounds: detailWindow
     });
 
-    const inlineStepNavHtml = !docked
-      ? `
-        <section class="ev-hero-card" style="--ev-era-color:${escapeHtml(ev.eraColor || '#b86a27')};">
-          <div class="ev-step-nav">
-            <button type="button" class="ev-step-btn" id="ev-btn-prev-tl" ${prevEv ? `data-ev-jump-id="${prevEv.id}"` : 'disabled'}>
-              <span class="ev-step-dir">&larr; Anterior</span>
-              <span class="ev-step-name">${escapeHtml(prevEv ? `${prevEv.yearLabel ? `${prevEv.yearLabel} • ` : ''}${prevEv.title}` : 'Início')}</span>
-            </button>
-            <button type="button" class="ev-step-btn ev-step-btn--next" id="ev-btn-next-tl" ${nextEv ? `data-ev-jump-id="${nextEv.id}"` : 'disabled'}>
-              <span class="ev-step-dir">Próximo &rarr;</span>
-              <span class="ev-step-name">${escapeHtml(nextEv ? `${nextEv.yearLabel ? `${nextEv.yearLabel} • ` : ''}${nextEv.title}` : 'Fim')}</span>
-            </button>
+    const quickBarHtml = `
+      <div class="ev-detail-quick-bar">
+        <div class="ev-detail-quick-group">
+          <button type="button" class="ev-detail-quick-btn" ${prevEv ? `data-ev-jump-id="${prevEv.id}" title="${escapeHtml(prevEv.title)}"` : 'disabled'}>&larr; Anterior</button>
+          <button type="button" class="ev-detail-quick-btn" ${nextEv ? `data-ev-jump-id="${nextEv.id}" title="${escapeHtml(nextEv.title)}"` : 'disabled'}>Próximo &rarr;</button>
+          <button type="button" class="ev-detail-quick-btn" id="ev-det-quick-locate">Linha do Tempo</button>
+        </div>
+        ${firstRange ? `
+          <div class="ev-detail-quick-group">
+            <button
+              type="button"
+              class="ev-detail-quick-btn ev-detail-quick-btn--primary"
+              data-ev-nav-book="${firstRange.book}"
+              data-ev-nav-chap="${firstRange.startChapter}"
+              data-ev-nav-verse="${firstRange.startVerse}"
+            >Abrir ${escapeHtml(firstRange.label)}</button>
           </div>
-          <div style="display:flex;justify-content:flex-end;">
-            <button type="button" class="ev-mini-btn" id="ev-locate-on-timeline">Ver na Linha do Tempo (#${ev.index + 1}/${ctx.totalEvents})</button>
-          </div>
-        </section>
-      `
-      : '';
+        ` : ''}
+      </div>
+    `;
 
     bodyEl.innerHTML = `
       <div class="ev-detail-layout">
@@ -1224,22 +1437,19 @@ export async function openEventsTimelineModal({
           <div class="ev-detail-locked-inner">
             ${periodBannerHtml}
             <div class="ev-hero-badges">
-              <span class="ev-badge">
-                <span class="ev-era-dot" style="background:${escapeHtml(ev.eraColor || '#b86a27')};"></span>
+              <span class="ev-badge" style="border-left:3px solid ${escapeHtml(ev.eraColor || '#b86a27')};">
                 ${escapeHtml(ev.eraLabel)}
               </span>
               ${ev.yearLabel ? `<span class="ev-badge ev-badge--year">${escapeHtml(ev.yearLabel)}</span>` : ''}
               ${ev.duration ? `<span class="ev-badge">Duração: ${escapeHtml(ev.duration)}</span>` : ''}
-              ${ev.verseCount > 0 ? `<span class="ev-badge">${ev.verseCount} vers.</span>` : ''}
+              ${ev.verseCount > 0 ? `<span class="ev-badge">${ev.verseCount.toLocaleString('pt-BR')} vers.</span>` : ''}
             </div>
 
             <div class="ev-hero-title-row">
               <h2 class="ev-hero-title">${escapeHtml(ev.title)}</h2>
-              ${ev.originalTitle && ev.originalTitle.toLowerCase() !== ev.title.toLowerCase()
-                ? `<span class="ev-hero-orig">${escapeHtml(ev.originalTitle)}</span>`
-                : ''}
             </div>
 
+            ${quickBarHtml}
             ${macroStripHtml}
             ${detailBarsHtml}
           </div>
@@ -1247,7 +1457,6 @@ export async function openEventsTimelineModal({
 
         <div class="ev-detail-scroll">
           <div class="ev-detail-inner">
-            ${inlineStepNavHtml}
             ${(rangesHtml || participantsHtml || locationsHtml) ? `
               <div class="ev-detail-meta-grid">
                 ${rangesHtml}
@@ -1267,6 +1476,10 @@ export async function openEventsTimelineModal({
       </div>
     `;
 
+    if (!state.chartCollapsed && detailBarsResult && Number.isFinite(detailBarsResult.guidePct)) {
+      centerChartHorizontal(bodyEl.querySelector('.ev-detail-locked-top'), detailBarsResult.guidePct);
+    }
+
     const detScroll = bodyEl.querySelector('.ev-detail-scroll');
     if (detScroll) {
       if (pendingRestoreScroll > 0) {
@@ -1279,8 +1492,15 @@ export async function openEventsTimelineModal({
       }, { passive: true });
     }
 
-    bodyEl.querySelector('#ev-locate-on-timeline')?.addEventListener('click', () => {
+    bodyEl.querySelector('#ev-det-quick-locate')?.addEventListener('click', () => {
       jumpToActiveEventInTimeline();
+    });
+
+    bodyEl.querySelectorAll('[data-ev-chart-act]').forEach((btn) => {
+      btn.addEventListener('click', (clickEv) => {
+        clickEv.stopPropagation();
+        handleChartAction(btn.getAttribute('data-ev-chart-act') || '');
+      });
     });
 
     bodyEl.querySelector('#ev-more-ranges')?.addEventListener('click', () => {
@@ -1342,7 +1562,9 @@ export async function openEventsTimelineModal({
     host.innerHTML = buildMacroStripHtml({
       highlightYear: activeYear,
       highlightEra: state.selectedEra,
-      customWindowBounds: state.timelineMacroWindow
+      customWindowBounds: state.timelineMacroWindow,
+      showEraButtons: true,
+      activeEraFilter: state.selectedEra
     });
   }
 
@@ -1356,14 +1578,19 @@ export async function openEventsTimelineModal({
       if (barsHost) barsHost.innerHTML = '';
       state.timelineMacroWindow = null;
       updateTimelineMacroHost();
+      const clearBtnHtml = hasAnyTimelineFilter()
+        ? '<div style="margin-top:10px;"><button type="button" class="ev-mini-btn" id="ev-empty-clear-filters">Limpar filtros</button></div>'
+        : '';
       listBox.innerHTML = state.searchQuery.trim()
-        ? `<div class="ev-empty-card"><p>Nenhum evento encontrado para "<strong>${escapeHtml(state.searchQuery.trim())}</strong>".</p></div>`
-        : '<div class="ev-empty-card"><p>Nenhum evento disponível para este filtro.</p></div>';
+        ? `<div class="ev-empty-card"><p>Nenhum evento encontrado para "<strong>${escapeHtml(state.searchQuery.trim())}</strong>".</p>${clearBtnHtml}</div>`
+        : `<div class="ev-empty-card"><p>Nenhum evento disponível para este filtro.</p>${clearBtnHtml}</div>`;
       return;
     }
 
     const barsResult = renderTimelineEventsBarsHtml(items, {
-      activeEventId: state.activeEventId
+      activeEventId: state.activeEventId,
+      zoom: state.chartZoom,
+      collapsed: state.chartCollapsed
     });
     const barsHtml = (barsResult && barsResult.html) || '';
     state.timelineMacroWindow = (barsResult && barsResult.windowBounds) || null;
@@ -1371,8 +1598,11 @@ export async function openEventsTimelineModal({
 
     if (barsHost) {
       barsHost.innerHTML = barsHtml;
+      if (!state.chartCollapsed && barsResult && Number.isFinite(barsResult.guidePct)) {
+        centerChartHorizontal(barsHost, barsResult.guidePct);
+      }
       const barsScroll = barsHost.querySelector('#ev-timeline-bars-scroll');
-      if (barsScroll) {
+      if (barsScroll && !state.chartCollapsed) {
         const activeBar = barsScroll.querySelector('[data-ev-bar-active="1"]');
         if (activeBar && (scrollToActive || !scrollToTop)) {
           window.requestAnimationFrame(() => {
@@ -1404,7 +1634,7 @@ export async function openEventsTimelineModal({
       const metaBits = [];
       if (item.firstRangeLabel) metaBits.push(item.firstRangeLabel);
       if (item.duration) metaBits.push(item.duration);
-      if (item.verseCount > 0) metaBits.push(`${item.verseCount} vers.`);
+      if (item.verseCount > 0) metaBits.push(`${item.verseCount.toLocaleString('pt-BR')} vers.`);
 
       htmlParts.push(`
         <button
@@ -1481,12 +1711,11 @@ export async function openEventsTimelineModal({
             </div>
             <div class="ev-era-strip${docked ? ' hidden' : ''}" id="ev-era-strip">
               <button type="button" class="ev-era-chip${state.selectedEra === 'all' ? ' is-active' : ''}" data-ev-era="all">
-                Todas (${totalAll})
+                Todas (${totalAll.toLocaleString('pt-BR')})
               </button>
               ${eras.map((e) => `
                 <button type="button" class="ev-era-chip${state.selectedEra === e.id ? ' is-active' : ''}" data-ev-era="${escapeHtml(e.id)}">
-                  <span class="ev-era-dot" style="background:${escapeHtml(e.color)};"></span>
-                  <span>${escapeHtml(e.shortLabel)} (${e.count})</span>
+                  <span>${escapeHtml(e.shortLabel)} (${(Number(e.count) || 0).toLocaleString('pt-BR')})</span>
                 </button>
               `).join('')}
             </div>
@@ -1499,6 +1728,14 @@ export async function openEventsTimelineModal({
       `;
 
       state.timelineBuilt = true;
+
+      bodyEl.querySelector('#ev-timeline-macro-host')?.addEventListener('click', (ev) => {
+        const eraBtn = ev.target.closest('[data-ev-macro-era]');
+        if (!eraBtn) return;
+        const nextEra = eraBtn.getAttribute('data-ev-macro-era') || 'all';
+        if (state.selectedEra === nextEra) return;
+        applyEraFilter(nextEra);
+      });
 
       const searchInput = bodyEl.querySelector('#ev-search-input');
       searchInput?.addEventListener('input', () => {
@@ -1524,6 +1761,12 @@ export async function openEventsTimelineModal({
       });
 
       bodyEl.querySelector('#ev-timeline-bars-host')?.addEventListener('click', (ev) => {
+        const chartBtn = ev.target.closest('[data-ev-chart-act]');
+        if (chartBtn) {
+          ev.stopPropagation();
+          handleChartAction(chartBtn.getAttribute('data-ev-chart-act') || '');
+          return;
+        }
         const barBtn = ev.target.closest('[data-ev-jump-id]');
         if (!barBtn) return;
         const eid = Number(barBtn.getAttribute('data-ev-jump-id'));
@@ -1538,6 +1781,10 @@ export async function openEventsTimelineModal({
       }, { passive: true });
 
       scrollEl?.addEventListener('click', (ev) => {
+        if (ev.target.closest('#ev-empty-clear-filters')) {
+          clearAllTimelineFilters();
+          return;
+        }
         const row = ev.target.closest('[data-ev-open-id]');
         if (!row) return;
         const eid = Number(row.getAttribute('data-ev-open-id'));

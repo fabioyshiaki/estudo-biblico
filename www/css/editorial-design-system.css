@@ -587,4 +587,281 @@ html[data-theme] body .ms-popover-footer {
   flex-shrink: 0 !important;
 }
 
+/* ===========================
+   8. LINHA DO TEMPO — LAYOUT LIMPO, GRADES E SEM SOBREPOSIÇÃO
+   =========================== */
+/* Remove bolinha/trilho que sobrepunha o texto e usa borda lateral na cor da era */
+html[data-theme] body .ev-rail-item {
+  padding: 11px 14px !important;
+  margin-bottom: 6px !important;
+  border-radius: var(--ds-radius-md) !important;
+  border: 1px solid var(--ds-border) !important;
+  border-left: 4px solid var(--ev-era-color, var(--accent)) !important;
+  background: var(--ds-surface) !important;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
+}
+
+html[data-theme] body .ev-rail-item::before,
+html[data-theme] body .ev-rail-item::after {
+  display: none !important;
+  content: none !important;
+}
+
+html[data-theme] body .ev-rail-item.is-active {
+  background: var(--accent-soft) !important;
+  border-color: rgba(44, 95, 138, 0.28) !important;
+  border-left-color: var(--accent) !important;
+}
+
+html[data-theme] body .ev-rail-year {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Faixa macro interativa (botões de salto por era) */
+.ev-macro-era-strip {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  overflow-x: auto;
+  padding-top: 4px;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.ev-macro-era-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.ev-macro-era-btn {
+  flex: 0 0 auto;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 7px;
+  border: 1px solid var(--ds-border);
+  border-left: 3px solid var(--ev-era-color, var(--accent));
+  background: var(--ds-surface);
+  color: var(--text-main);
+  font-family: inherit;
+  font-size: 11.6px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.13s ease, color 0.13s ease;
+}
+
+.ev-macro-era-btn.is-active {
+  background: var(--accent-soft);
+  border-color: rgba(44, 95, 138, 0.26);
+  border-left-color: var(--accent);
+  color: var(--accent);
+  font-weight: 700;
+}
+
+/* Eventos relacionados em grade compacta de 2 colunas em tablet/paisagem */
+html[data-theme] body .ev-rel-list {
+  display: grid !important;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)) !important;
+  gap: 7px !important;
+}
+
+html[data-theme] body .ev-rel-row {
+  padding: 9px 11px !important;
+  border-radius: var(--ds-radius-sm) !important;
+  border: 1px solid var(--ds-border) !important;
+  border-left: 3.5px solid var(--ev-era-color, var(--accent)) !important;
+  background: var(--ds-surface) !important;
+  gap: 8px !important;
+  min-width: 0;
+}
+
+html[data-theme] body .ev-rel-year {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex-shrink: 0;
+  min-width: 68px;
+}
+
+/* Barra rápida de ações no cabeçalho do Detalhe */
+.ev-detail-quick-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 4px 0 6px;
+}
+
+.ev-detail-quick-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.ev-detail-quick-btn {
+  min-height: 30px;
+  padding: 0 10px;
+  border-radius: var(--ds-radius-sm);
+  border: 1px solid var(--ds-border);
+  background: var(--ds-surface);
+  color: var(--text-main);
+  font-family: inherit;
+  font-size: 12.2px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.ev-detail-quick-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.ev-detail-quick-btn--primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+
+/* Menu da Caixa 2 da Linha do Tempo agrupado em superfícies */
+html[data-theme] body .ev-menu-panel--wide {
+  width: min(424px, calc(100vw - 16px)) !important;
+  padding: 0 !important;
+}
+
+.ev-menu-body-stack {
+  padding: 10px 12px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ev-menu-era-btn {
+  border-left: 3.5px solid var(--ev-era-color, transparent) !important;
+}
+
+.ev-menu-era-btn.is-active {
+  border-left-color: var(--accent) !important;
+}
+
+.ev-menu-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ev-menu-chip {
+  min-height: 31px;
+  padding: 4px 10px;
+  border-radius: var(--ds-radius-sm);
+  border: 1px solid var(--ds-border);
+  background: var(--ds-surface);
+  color: var(--text-main);
+  font-family: inherit;
+  font-size: 12.2px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.13s ease, border-color 0.13s ease, color 0.13s ease;
+}
+
+.ev-menu-chip:hover {
+  background: var(--ds-surface-hover);
+}
+
+.ev-menu-chip.is-active {
+  background: var(--accent-soft);
+  border-color: rgba(44, 95, 138, 0.28);
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.ev-menu-nav-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  min-width: 0;
+  padding: 8px 10px;
+  border-radius: var(--ds-radius-sm);
+  border: 1px solid var(--ds-border);
+  background: var(--ds-surface);
+  color: var(--text-main);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.13s ease;
+}
+
+.ev-menu-nav-btn:hover:not(:disabled) {
+  background: var(--ds-surface-hover);
+}
+
+.ev-menu-nav-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.ev-menu-nav-btn--next {
+  align-items: flex-end;
+  text-align: right;
+}
+
+.ev-menu-nav-dir {
+  font-size: 10.8px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.ev-menu-nav-sub {
+  font-size: 12.4px;
+  font-weight: 600;
+  color: var(--text-main);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ev-menu-action-row {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.ev-menu-action-row .ev-menu-item {
+  border-radius: var(--ds-radius-sm);
+  min-height: 37px;
+  padding: 7px 10px;
+  background: var(--ds-surface);
+  border: 1px solid var(--ds-border);
+}
+
+html[data-theme] body .ev-menu-period-list {
+  display: block !important;
+  max-height: 200px;
+  overflow-y: auto;
+  border: 1px solid var(--ds-border);
+  border-radius: var(--ds-radius-sm);
+  background: var(--ds-surface);
+  margin: 0;
+}
+
+.ev-menu-search-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ev-menu-search-row .ev-search-input {
+  min-height: 35px;
+  font-size: 13.4px;
+}
+
+
 
