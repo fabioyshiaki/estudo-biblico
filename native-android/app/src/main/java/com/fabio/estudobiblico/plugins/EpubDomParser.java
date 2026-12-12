@@ -202,7 +202,7 @@ final class EpubDomParser {
             }
         }
 
-        int chapterOrdinal = 0;
+        Map<String, String> cssFileCache = new HashMap<>();
         for (int sIdx = 0; sIdx < spinePaths.size(); sIdx++) {
             String entryPath = spinePaths.get(sIdx);
             ZipEntry ze = findZipEntryCaseInsensitive(zip, entryPath);
@@ -213,12 +213,14 @@ final class EpubDomParser {
 
             String tocTitle = lookupTocTitle(tocTitlesByPath, entryPath);
             ToolsEpubToPdfEngine.ParsedChapter ch = parseHtmlChapter(
+                zip,
                 html,
                 entryPath,
                 tocTitle,
                 book.coverZipPath,
                 includeImages,
-                sIdx == 0
+                sIdx == 0,
+                cssFileCache
             );
             if (ch == null || ch.blocks.isEmpty()) continue;
 
@@ -227,10 +229,14 @@ final class EpubDomParser {
                 continue;
             }
 
-            chapterOrdinal++;
-            if (ch.title.isEmpty()) {
-                ch.title = "Capítulo " + chapterOrdinal;
-            }
+            // Nunca inventa "Capítulo N" para seções pré-textuais/anônimas!
+            // Só mostra banner de capítulo se houver título explícito e não for front-matter puro.
+            boolean hasRealTitle = !ch.title.isEmpty();
+            boolean isFrontMatterOnly = isFrontOrBackMatterTitle(ch.title, entryPath)
+                && !ch.hadHeadingTagInHtml;
+            ch.includeInToc = hasRealTitle && !isCoverLikePath(entryPath, ch.title);
+            ch.renderChapterBanner = hasRealTitle && !isFrontMatterOnly;
+
             book.chapters.add(ch);
             book.totalWords += ch.wordCount;
         }
@@ -238,15 +244,37 @@ final class EpubDomParser {
         return book;
     }
 
+    private static boolean isFrontOrBackMatterTitle(String title, String path) {
+        String t = title == null ? "" : title.trim().toLowerCase(Locale.ROOT);
+        String p = path == null ? "" : path.trim().toLowerCase(Locale.ROOT);
+        if (t.equals("cover") || t.equals("capa") || t.equals("title") || t.equals("title page")
+            || t.equals("half title") || t.equals("copyright") || t.equals("colophon")
+            || t.equals("dedication") || t.equals("dedicatória") || t.equals("epigraph")
+            || t.equals("back") || t.equals("back cover") || t.equals("newsletter")
+            || t.equals("praise") || t.equals("endorsements")) {
+            return true;
+        }
+        return p.contains("cover") || p.contains("title") || p.contains("copy")
+            || p.contains("dedic") || p.contains("praise") || p.contains("endorse")
+            || p.contains("newsletter") || p.contains("front") || p.contains("back");
+    }
+
     private static ToolsEpubToPdfEngine.ParsedChapter parseHtmlChapter(
+        ZipFile zip,
         String rawHtml,
         String entryPath,
         String tocTitle,
         String coverZipPath,
         boolean includeImages,
-        boolean isFirstSpineItem
+        boolean isFirstSpineItem,
+        Map<String, String> cssFileCache
     ) {
         Document doc = Jsoup.parse(rawHtml);
+        String entryDir = getParentDir(entryPath);
+
+        // Carrega TODAS as folhas de estilo externas (<link rel="stylesheet">) e <style> inline ANTES de removê-las
+        EpubCssRules cssRules = EpubCssRules.loadForDocument(zip, doc, entryDir, cssFileCache);
+
         doc.select("script, style, head, link, meta, noscript, audio, video, form, input, button").remove();
 
         Element body = doc.body();
@@ -255,13 +283,9 @@ final class EpubDomParser {
         ToolsEpubToPdfEngine.ParsedChapter chapter = new ToolsEpubToPdfEngine.ParsedChapter();
         chapter.zipPath = entryPath;
         chapter.title = normalizeSpaces(tocTitle);
-        String entryDir = getParentDir(entryPath);
-
-        // Coleta classes de CSS embutido simples (ex.: .center { text-align: center }) se houver
-        Map<String, TextAlign> cssAlignByClass = extractSimpleCssAlignments(rawHtml);
 
         ParseContext ctx = new ParseContext(
-            chapter, entryDir, coverZipPath, includeImages, isFirstSpineItem, cssAlignByClass
+            chapter, entryDir, coverZipPath, includeImages, isFirstSpineItem, cssRules
         );
         walkBlockChildren(body, ctx, TextAlign.INHERIT, 0);
 
@@ -274,7 +298,7 @@ final class EpubDomParser {
         final String coverZipPath;
         final boolean includeImages;
         final boolean isFirstSpineItem;
-        final Map<String, TextAlign> cssAlignByClass;
+        final EpubCssRules cssRules;
 
         ParseContext(
             ToolsEpubToPdfEngine.ParsedChapter chapter,
@@ -282,14 +306,14 @@ final class EpubDomParser {
             String coverZipPath,
             boolean includeImages,
             boolean isFirstSpineItem,
-            Map<String, TextAlign> cssAlignByClass
+            EpubCssRules cssRules
         ) {
             this.chapter = chapter;
             this.entryDir = entryDir;
             this.coverZipPath = coverZipPath != null ? coverZipPath : "";
             this.includeImages = includeImages;
             this.isFirstSpineItem = isFirstSpineItem;
-            this.cssAlignByClass = cssAlignByClass;
+            this.cssRules = cssRules != null ? cssRules : new EpubCssRules();
         }
     }
 
@@ -304,7 +328,7 @@ final class EpubDomParser {
         for (Node child : container.childNodes()) {
             if (child instanceof Element) {
                 Element el = (Element) child;
-                if (isHiddenElement(el)) continue;
+                if (isHiddenElement(el, ctx.cssRules)) continue;
 
                 String tag = el.tagName().toLowerCase(Locale.ROOT);
                 if (isBlockElement(tag)) {
@@ -331,7 +355,8 @@ final class EpubDomParser {
         TextAlign inheritedAlign,
         int listDepth
     ) {
-        TextAlign align = resolveElementAlign(el, inheritedAlign, ctx.cssAlignByClass);
+        EpubCssRules.RuleStyle blockCss = ctx.cssRules.resolveForElement(el);
+        TextAlign align = resolveElementAlign(el, inheritedAlign, blockCss);
 
         if ("hr".equals(tag)) {
             ctx.chapter.blocks.add(new ToolsEpubToPdfEngine.ContentBlock(
@@ -358,7 +383,7 @@ final class EpubDomParser {
         }
 
         if ("figcaption".equals(tag)) {
-            List<TextRun> runs = collectInlineRuns(el, new InlineStyle());
+            List<TextRun> runs = collectInlineRuns(el, new InlineStyle(), ctx.cssRules);
             String plain = runsToPlainText(runs);
             if (!plain.isEmpty()) {
                 ToolsEpubToPdfEngine.ContentBlock blk = new ToolsEpubToPdfEngine.ContentBlock(
@@ -413,25 +438,28 @@ final class EpubDomParser {
             // Se tiver vários parágrafos internos, preserva cada um como BLOCKQUOTE
             if (hasDirectBlockChildren(el)) {
                 for (Element sub : el.children()) {
-                    if (isHiddenElement(sub)) continue;
-                    List<TextRun> runs = collectInlineRuns(sub, new InlineStyle());
+                    if (isHiddenElement(sub, ctx.cssRules)) continue;
+                    EpubCssRules.RuleStyle subCss = ctx.cssRules.resolveForElement(sub);
+                    List<TextRun> runs = collectInlineRuns(sub, new InlineStyle(), ctx.cssRules);
                     String plain = runsToPlainText(runs);
                     if (!plain.isEmpty()) {
                         ToolsEpubToPdfEngine.ContentBlock blk = new ToolsEpubToPdfEngine.ContentBlock(
                             ToolsEpubToPdfEngine.BlockType.BLOCKQUOTE, plain, "", runs,
-                            resolveElementAlign(sub, align, ctx.cssAlignByClass)
+                            resolveElementAlign(sub, align, subCss)
                         );
+                        applyBlockCssMetrics(blk, subCss);
                         ctx.chapter.blocks.add(blk);
                         ctx.chapter.wordCount += countWords(plain);
                     }
                 }
             } else {
-                List<TextRun> runs = collectInlineRuns(el, new InlineStyle());
+                List<TextRun> runs = collectInlineRuns(el, new InlineStyle(), ctx.cssRules);
                 String plain = runsToPlainText(runs);
                 if (!plain.isEmpty()) {
                     ToolsEpubToPdfEngine.ContentBlock blk = new ToolsEpubToPdfEngine.ContentBlock(
                         ToolsEpubToPdfEngine.BlockType.BLOCKQUOTE, plain, "", runs, align
                     );
+                    applyBlockCssMetrics(blk, blockCss);
                     ctx.chapter.blocks.add(blk);
                     ctx.chapter.wordCount += countWords(plain);
                 }
@@ -440,7 +468,7 @@ final class EpubDomParser {
         }
 
         if ("aside".equals(tag) && isFootnoteElement(el)) {
-            List<TextRun> runs = collectInlineRuns(el, new InlineStyle());
+            List<TextRun> runs = collectInlineRuns(el, new InlineStyle(), ctx.cssRules);
             String plain = runsToPlainText(runs);
             if (!plain.isEmpty()) {
                 ToolsEpubToPdfEngine.ContentBlock blk = new ToolsEpubToPdfEngine.ContentBlock(
@@ -453,7 +481,7 @@ final class EpubDomParser {
         }
 
         if ("h1".equals(tag) || "h2".equals(tag) || "h3".equals(tag) || "h4".equals(tag) || "h5".equals(tag) || "h6".equals(tag)) {
-            List<TextRun> runs = collectInlineRuns(el, new InlineStyle());
+            List<TextRun> runs = collectInlineRuns(el, new InlineStyle(), ctx.cssRules);
             String plain = runsToPlainText(runs);
             if (plain.isEmpty()) return;
 
@@ -461,9 +489,13 @@ final class EpubDomParser {
             if ("h1".equals(tag)) {
                 bType = ToolsEpubToPdfEngine.BlockType.H1;
                 if (ctx.chapter.title.isEmpty()) ctx.chapter.title = plain;
+                if (ctx.chapter.blocks.isEmpty()) ctx.chapter.hadHeadingTagInHtml = true;
             } else if ("h2".equals(tag)) {
                 bType = ToolsEpubToPdfEngine.BlockType.H2;
-                if (ctx.chapter.title.isEmpty() && ctx.chapter.blocks.isEmpty()) ctx.chapter.title = plain;
+                if (ctx.chapter.title.isEmpty() && ctx.chapter.blocks.isEmpty()) {
+                    ctx.chapter.title = plain;
+                    ctx.chapter.hadHeadingTagInHtml = true;
+                }
             } else {
                 bType = ToolsEpubToPdfEngine.BlockType.H3;
             }
@@ -473,6 +505,7 @@ final class EpubDomParser {
                 && ctx.chapter.blocks.isEmpty()
                 && !ctx.chapter.title.isEmpty()
                 && normalizeTitleCompare(plain).equals(normalizeTitleCompare(ctx.chapter.title))) {
+                ctx.chapter.hadHeadingTagInHtml = true;
                 return;
             }
 
@@ -507,9 +540,9 @@ final class EpubDomParser {
             }
         }
 
-        InlineStyle baseStyle = extractElementInlineStyle(el, new InlineStyle());
+        InlineStyle baseStyle = extractElementInlineStyle(el, new InlineStyle(), ctx.cssRules);
         if ("dt".equals(tag)) baseStyle.bold = true;
-        List<TextRun> runs = collectInlineRuns(el, baseStyle);
+        List<TextRun> runs = collectInlineRuns(el, baseStyle, ctx.cssRules);
         String plain = runsToPlainText(runs);
         if (plain.isEmpty()) return;
 
@@ -520,8 +553,16 @@ final class EpubDomParser {
         ToolsEpubToPdfEngine.ContentBlock blk = new ToolsEpubToPdfEngine.ContentBlock(
             type, plain, "", runs, align
         );
+        applyBlockCssMetrics(blk, blockCss);
         ctx.chapter.blocks.add(blk);
         ctx.chapter.wordCount += countWords(plain);
+    }
+
+    private static void applyBlockCssMetrics(ToolsEpubToPdfEngine.ContentBlock blk, EpubCssRules.RuleStyle css) {
+        if (blk == null || css == null) return;
+        if (Boolean.TRUE.equals(css.noIndent)) blk.noIndent = true;
+        if (Boolean.TRUE.equals(css.forceIndent)) blk.forceIndent = true;
+        if (css.leftIndentPt > 0f) blk.leftMarginPt = css.leftIndentPt;
     }
 
     private static void addListItem(
@@ -547,9 +588,9 @@ final class EpubDomParser {
         }
 
         List<TextRun> runs = new ArrayList<>();
-        InlineStyle st = new InlineStyle();
+        InlineStyle st = extractElementInlineStyle(li, new InlineStyle(), ctx.cssRules);
         for (Node n : directInline) {
-            collectInlineFromNode(n, st, runs);
+            collectInlineFromNode(n, st, runs, ctx.cssRules);
         }
         runs = compactRuns(runs);
         String plain = runsToPlainText(runs);
@@ -644,7 +685,7 @@ final class EpubDomParser {
         List<TextRun> runs = new ArrayList<>();
         InlineStyle st = new InlineStyle();
         for (Node n : pendingInline) {
-            collectInlineFromNode(n, st, runs);
+            collectInlineFromNode(n, st, runs, ctx.cssRules);
         }
         pendingInline.clear();
         runs = compactRuns(runs);
@@ -658,20 +699,21 @@ final class EpubDomParser {
         ctx.chapter.wordCount += countWords(plain);
     }
 
-    private static List<TextRun> collectInlineRuns(Element el, InlineStyle baseStyle) {
+    private static List<TextRun> collectInlineRuns(Element el, InlineStyle baseStyle, EpubCssRules cssRules) {
         List<TextRun> runs = new ArrayList<>();
-        InlineStyle st = extractElementInlineStyle(el, baseStyle);
+        InlineStyle st = extractElementInlineStyle(el, baseStyle, cssRules);
         for (Node child : el.childNodes()) {
-            collectInlineFromNode(child, st, runs);
+            collectInlineFromNode(child, st, runs, cssRules);
         }
         return compactRuns(runs);
     }
 
-    private static void collectInlineFromNode(Node node, InlineStyle inherited, List<TextRun> out) {
+    private static void collectInlineFromNode(Node node, InlineStyle inherited, List<TextRun> out, EpubCssRules cssRules) {
         if (node instanceof TextNode) {
             String raw = ((TextNode) node).text();
             if (raw == null || raw.isEmpty()) return;
-            String norm = raw.replace('\u00A0', ' ').replaceAll("[\\r\\n\\t ]+", " ");
+            // Preserva espaços não-quebráveis (\u00A0) convertendo apenas tabs/quebras/múltiplos espaços comuns
+            String norm = raw.replaceAll("[\\r\\n\\t ]+", " ");
             if (!norm.isEmpty()) {
                 out.add(new TextRun(norm, inherited));
             }
@@ -679,7 +721,7 @@ final class EpubDomParser {
         }
         if (node instanceof Element) {
             Element el = (Element) node;
-            if (isHiddenElement(el)) return;
+            if (isHiddenElement(el, cssRules)) return;
             String tag = el.tagName().toLowerCase(Locale.ROOT);
             if ("br".equals(tag)) {
                 out.add(new TextRun("\n", inherited));
@@ -687,14 +729,14 @@ final class EpubDomParser {
             }
             if ("img".equals(tag) || "svg".equals(tag)) return;
 
-            InlineStyle next = extractElementInlineStyle(el, inherited);
+            InlineStyle next = extractElementInlineStyle(el, inherited, cssRules);
             for (Node child : el.childNodes()) {
-                collectInlineFromNode(child, next, out);
+                collectInlineFromNode(child, next, out, cssRules);
             }
         }
     }
 
-    private static InlineStyle extractElementInlineStyle(Element el, InlineStyle base) {
+    private static InlineStyle extractElementInlineStyle(Element el, InlineStyle base, EpubCssRules cssRules) {
         InlineStyle st = base != null ? base.copy() : new InlineStyle();
         String tag = el.tagName().toLowerCase(Locale.ROOT);
         if ("b".equals(tag) || "strong".equals(tag)) st.bold = true;
@@ -706,33 +748,32 @@ final class EpubDomParser {
         else if ("code".equals(tag) || "kbd".equals(tag) || "samp".equals(tag) || "tt".equals(tag)) st.code = true;
         else if ("small".equals(tag)) st.small = true;
 
-        String styleAttr = el.attr("style").toLowerCase(Locale.ROOT);
-        if (!styleAttr.isEmpty()) {
-            if (styleAttr.contains("font-weight") && (styleAttr.contains("bold") || styleAttr.contains("700") || styleAttr.contains("600"))) {
-                st.bold = true;
-            }
-            if (styleAttr.contains("font-style") && (styleAttr.contains("italic") || styleAttr.contains("oblique"))) {
-                st.italic = true;
-            }
-            if (styleAttr.contains("text-decoration") && styleAttr.contains("underline")) {
-                st.underline = true;
-            }
-            if (styleAttr.contains("text-decoration") && styleAttr.contains("line-through")) {
-                st.strike = true;
-            }
-            if (styleAttr.contains("vertical-align") && styleAttr.contains("super")) {
-                st.sup = true;
-            }
-            if (styleAttr.contains("vertical-align") && styleAttr.contains("sub")) {
-                st.sub = true;
-            }
+        // Aplica regras do CSS externo (.css do EPUB) + <style> + inline style=""
+        if (cssRules != null) {
+            EpubCssRules.RuleStyle rs = cssRules.resolveForElement(el);
+            if (rs.bold != null) st.bold = rs.bold;
+            if (rs.italic != null) st.italic = rs.italic;
+            if (rs.underline != null) st.underline = rs.underline;
+            if (rs.strike != null) st.strike = rs.strike;
+            if (rs.sup != null) st.sup = rs.sup;
+            if (rs.sub != null) st.sub = rs.sub;
+            if (rs.small != null) st.small = rs.small;
         }
 
+        // Heurística auxiliar para nomes de classes clássicos quando sem CSS explícito
         String cls = el.className().toLowerCase(Locale.ROOT);
         if (!cls.isEmpty()) {
-            if (cls.contains("italic") || cls.contains("italico")) st.italic = true;
-            if (cls.contains("bold") || cls.contains("negrito")) st.bold = true;
-            if (cls.contains("superscript") || cls.equals("sup")) st.sup = true;
+            for (String tok : cls.split("\\s+")) {
+                if (tok.equals("italic") || tok.equals("italico") || tok.equals("ital") || tok.equals("em") || tok.equals("i")) {
+                    st.italic = true;
+                }
+                if (tok.equals("bold") || tok.equals("negrito") || tok.equals("strong") || tok.equals("b")) {
+                    st.bold = true;
+                }
+                if (tok.equals("superscript") || tok.equals("sup")) {
+                    st.sup = true;
+                }
+            }
         }
         return st;
     }
@@ -753,10 +794,10 @@ final class EpubDomParser {
             out.add(r);
         }
         // Remove espaços soltos nas pontas do bloco
-        while (!out.isEmpty() && out.get(0).text.trim().isEmpty()) {
+        while (!out.isEmpty() && out.get(0).text.replace('\u00A0', ' ').trim().isEmpty()) {
             out.remove(0);
         }
-        while (!out.isEmpty() && out.get(out.size() - 1).text.trim().isEmpty()) {
+        while (!out.isEmpty() && out.get(out.size() - 1).text.replace('\u00A0', ' ').trim().isEmpty()) {
             out.remove(out.size() - 1);
         }
         if (!out.isEmpty()) {
@@ -776,7 +817,7 @@ final class EpubDomParser {
         for (TextRun r : runs) {
             sb.append(r.text);
         }
-        return sb.toString().replaceAll("[ \\t]+", " ").trim();
+        return sb.toString().replace('\u00A0', ' ').replaceAll("[ \\t]+", " ").trim();
     }
 
     private static boolean isBlockElement(String tag) {
@@ -826,10 +867,14 @@ final class EpubDomParser {
         return false;
     }
 
-    private static boolean isHiddenElement(Element el) {
+    private static boolean isHiddenElement(Element el, EpubCssRules cssRules) {
+        if (el.hasAttr("hidden")) return true;
         String st = el.attr("style").toLowerCase(Locale.ROOT).replace(" ", "");
         if (st.contains("display:none") || st.contains("visibility:hidden")) return true;
-        if (el.hasAttr("hidden")) return true;
+        if (cssRules != null) {
+            EpubCssRules.RuleStyle rs = cssRules.resolveForElement(el);
+            if (Boolean.TRUE.equals(rs.hidden)) return true;
+        }
         return false;
     }
 
@@ -845,14 +890,10 @@ final class EpubDomParser {
     private static TextAlign resolveElementAlign(
         Element el,
         TextAlign inherited,
-        Map<String, TextAlign> cssAlignByClass
+        EpubCssRules.RuleStyle blockCss
     ) {
-        String st = el.attr("style").toLowerCase(Locale.ROOT);
-        if (st.contains("text-align")) {
-            if (st.contains("center")) return TextAlign.CENTER;
-            if (st.contains("right")) return TextAlign.RIGHT;
-            if (st.contains("justify")) return TextAlign.JUSTIFY;
-            if (st.contains("left")) return TextAlign.LEFT;
+        if (blockCss != null && blockCss.align != null) {
+            return blockCss.align;
         }
         String alignAttr = el.attr("align").toLowerCase(Locale.ROOT).trim();
         if ("center".equals(alignAttr)) return TextAlign.CENTER;
@@ -863,9 +904,10 @@ final class EpubDomParser {
         String cls = el.className().toLowerCase(Locale.ROOT).trim();
         if (!cls.isEmpty()) {
             for (String token : cls.split("\\s+")) {
-                TextAlign mapped = cssAlignByClass.get(token);
-                if (mapped != null) return mapped;
-                if (token.equals("center") || token.equals("centered") || token.equals("centrado") || token.equals("epigraph") || token.equals("epigrafe")) {
+                if (token.equals("center") || token.equals("centered") || token.equals("centrado")
+                    || token.equals("epigraph") || token.equals("epigrafe")
+                    || token.contains("halftitle") || token.contains("half-title")
+                    || token.contains("dedic")) {
                     return TextAlign.CENTER;
                 }
                 if (token.equals("right") || token.equals("direita") || token.equals("signature") || token.equals("assinatura")) {
@@ -874,32 +916,6 @@ final class EpubDomParser {
             }
         }
         return inherited;
-    }
-
-    private static Map<String, TextAlign> extractSimpleCssAlignments(String rawHtml) {
-        Map<String, TextAlign> map = new HashMap<>();
-        if (rawHtml == null || !rawHtml.toLowerCase(Locale.ROOT).contains("<style")) return map;
-        try {
-            Document d = Jsoup.parse(rawHtml);
-            for (Element st : d.select("style")) {
-                String css = st.data();
-                if (css == null || css.isEmpty()) continue;
-                java.util.regex.Matcher m = java.util.regex.Pattern.compile(
-                    "\\.([a-zA-Z0-9_-]+)\\s*\\{[^}]*text-align\\s*:\\s*(center|right|left|justify)",
-                    java.util.regex.Pattern.CASE_INSENSITIVE
-                ).matcher(css);
-                while (m.find()) {
-                    String cls = m.group(1).toLowerCase(Locale.ROOT);
-                    String val = m.group(2).toLowerCase(Locale.ROOT);
-                    if ("center".equals(val)) map.put(cls, TextAlign.CENTER);
-                    else if ("right".equals(val)) map.put(cls, TextAlign.RIGHT);
-                    else if ("left".equals(val)) map.put(cls, TextAlign.LEFT);
-                    else if ("justify".equals(val)) map.put(cls, TextAlign.JUSTIFY);
-                }
-            }
-        } catch (Exception ignored) {
-        }
-        return map;
     }
 
     private static void parseNcxTitles(ZipFile zip, String ncxPath, Map<String, String> out) {
@@ -1040,7 +1056,7 @@ final class EpubDomParser {
         }
     }
 
-    private static String decodeHref(String raw) {
+    static String decodeHref(String raw) {
         if (raw == null) return "";
         String clean = raw.trim();
         int hash = clean.indexOf('#');
@@ -1060,7 +1076,7 @@ final class EpubDomParser {
         return slash >= 0 ? zipPath.substring(0, slash + 1) : "";
     }
 
-    private static String resolveZipPath(String baseDir, String relativeHref) {
+    static String resolveZipPath(String baseDir, String relativeHref) {
         if (relativeHref == null || relativeHref.isEmpty()) return "";
         String combined = relativeHref.startsWith("/")
             ? relativeHref.substring(1)

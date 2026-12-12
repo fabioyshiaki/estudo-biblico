@@ -71,6 +71,9 @@ public final class ToolsEpubToPdfEngine {
         int listDepth = 1;
         List<List<String>> tableRows = null;
         boolean tableHasHeader = false;
+        boolean noIndent = false;
+        boolean forceIndent = false;
+        float leftMarginPt = 0f;
 
         ContentBlock(BlockType type, String text, String imageZipPath) {
             this(type, text, imageZipPath, null, EpubDomParser.TextAlign.INHERIT);
@@ -97,6 +100,9 @@ public final class ToolsEpubToPdfEngine {
         final List<ContentBlock> blocks = new ArrayList<>();
         int wordCount = 0;
         int startPage = 0;
+        boolean hadHeadingTagInHtml = false;
+        boolean includeInToc = false;
+        boolean renderChapterBanner = false;
     }
 
     static final class ParsedBook {
@@ -251,7 +257,7 @@ public final class ToolsEpubToPdfEngine {
                 ParsedChapter ch = book.chapters.get(i);
                 JSObject cObj = new JSObject();
                 cObj.put("index", i + 1);
-                cObj.put("title", ch.title);
+                cObj.put("title", (ch.title != null && !ch.title.isEmpty()) ? ch.title : ("Seção " + (i + 1)));
                 cObj.put("wordCount", ch.wordCount);
                 cObj.put("blockCount", ch.blocks.size());
                 chaptersArr.put(cObj);
@@ -343,12 +349,12 @@ public final class ToolsEpubToPdfEngine {
             }
 
             // Passagem 1 (dryRun = true): calcula exatamente páginas do Sumário e página real de cada capítulo
-            EditorialBookTypesetter dryTypesetter = new EditorialBookTypesetter(book, cfg, zip, imageAspectCache, true);
+            EditorialBookTypesetter dryTypesetter = new EditorialBookTypesetter(ctx, book, cfg, zip, imageAspectCache, true);
             int tocPagesNeeded = dryTypesetter.measureTocPageCount();
             dryTypesetter.typesetFullBook(tocPagesNeeded);
 
             // Passagem 2 (dryRun = false): gera o PDF vetorial definitivo com Sumário sincronizado
-            EditorialBookTypesetter realTypesetter = new EditorialBookTypesetter(book, cfg, zip, imageAspectCache, false);
+            EditorialBookTypesetter realTypesetter = new EditorialBookTypesetter(ctx, book, cfg, zip, imageAspectCache, false);
             int totalPages;
             int tocStartPage;
             boolean hasCoverPage;
@@ -432,15 +438,17 @@ public final class ToolsEpubToPdfEngine {
                 info.setProducer("Motor Editorial PDF v2");
                 doc.setDocumentInformation(info);
 
+                boolean isEnglish = isEnglishBook(book);
                 PDDocumentOutline outline = new PDDocumentOutline();
                 if (hasCoverPage && pageCount >= 1) {
-                    addOutlineEntry(doc, outline, "Capa", 1);
+                    addOutlineEntry(doc, outline, isEnglish ? "Cover" : "Capa", 1);
                 }
                 if (tocStartPage >= 1 && tocStartPage <= pageCount) {
-                    addOutlineEntry(doc, outline, "Sumário", tocStartPage);
+                    addOutlineEntry(doc, outline, isEnglish ? "Contents" : "Sumário", tocStartPage);
                 }
                 for (ParsedChapter ch : book.chapters) {
-                    if (ch.startPage >= 1 && ch.startPage <= pageCount && ch.title != null && !ch.title.isEmpty()) {
+                    if (ch.includeInToc && ch.startPage >= 1 && ch.startPage <= pageCount
+                        && ch.title != null && !ch.title.isEmpty()) {
                         addOutlineEntry(doc, outline, ch.title, ch.startPage);
                     }
                 }
@@ -454,6 +462,59 @@ public final class ToolsEpubToPdfEngine {
         } catch (Throwable ignored) {
             return false;
         }
+    }
+
+    private static boolean isEnglishBook(ParsedBook book) {
+        if (book == null) return false;
+        String lang = book.language == null ? "" : book.language.trim().toLowerCase(Locale.ROOT);
+        if (lang.startsWith("en")) return true;
+        if (lang.startsWith("pt")) return false;
+        return detectPortugueseVsEnglish(book) < 0;
+    }
+
+    private static boolean isPortugueseBook(ParsedBook book) {
+        if (book == null) return false;
+        String lang = book.language == null ? "" : book.language.trim().toLowerCase(Locale.ROOT);
+        if (lang.startsWith("pt") || lang.startsWith("por")) return true;
+        if (!lang.isEmpty()) return false;
+        return detectPortugueseVsEnglish(book) > 0;
+    }
+
+    /**
+     * Retorna > 0 se o texto for claramente português, < 0 se inglês, 0 se indeterminado.
+     */
+    private static int detectPortugueseVsEnglish(ParsedBook book) {
+        if (book == null || book.chapters.isEmpty()) return 0;
+        StringBuilder sample = new StringBuilder();
+        for (ParsedChapter ch : book.chapters) {
+            for (ContentBlock blk : ch.blocks) {
+                if (blk.text != null && !blk.text.isEmpty()) {
+                    sample.append(' ').append(blk.text);
+                    if (sample.length() >= 3500) break;
+                }
+            }
+            if (sample.length() >= 3500) break;
+        }
+        String low = " " + sample.toString().toLowerCase(Locale.ROOT) + " ";
+        int ptHits = countOccurrences(low, " que ") + countOccurrences(low, " para ")
+            + countOccurrences(low, " não ") + countOccurrences(low, " uma ")
+            + countOccurrences(low, " com ") + countOccurrences(low, " dos ")
+            + countOccurrences(low, " das ") + countOccurrences(low, " pela ");
+        int enHits = countOccurrences(low, " the ") + countOccurrences(low, " and ")
+            + countOccurrences(low, " that ") + countOccurrences(low, " with ")
+            + countOccurrences(low, " this ") + countOccurrences(low, " from ")
+            + countOccurrences(low, " have ") + countOccurrences(low, " which ");
+        return ptHits - enHits;
+    }
+
+    private static int countOccurrences(String haystack, String needle) {
+        int count = 0;
+        int idx = 0;
+        while ((idx = haystack.indexOf(needle, idx)) >= 0) {
+            count++;
+            idx += needle.length();
+        }
+        return count;
     }
 
     private static void addOutlineEntry(PDDocument doc, PDDocumentOutline outline, String title, int pageOneBased) {
@@ -655,11 +716,19 @@ public final class ToolsEpubToPdfEngine {
         private final int ruleColor;
         private final int tintBgColor;
 
+        private static volatile Typeface cachedSerifNormal = null;
+        private static volatile Typeface cachedSerifBold = null;
+        private static volatile Typeface cachedSerifItalic = null;
+        private static volatile Typeface cachedSerifBoldItalic = null;
+        private static volatile Typeface cachedMonoNormal = null;
+
         private final Typeface tfNormal;
         private final Typeface tfBold;
         private final Typeface tfItalic;
         private final Typeface tfBoldItalic;
         private final Typeface tfMono;
+        private final boolean allowPortugueseHyphenation;
+        private final boolean isEnglish;
 
         private final Paint workPaint;
         private final Paint h1Paint;
@@ -674,6 +743,7 @@ public final class ToolsEpubToPdfEngine {
         private final Paint codeBgPaint;
         private final Paint tocTitlePaint;
         private final Paint tocEntryPaint;
+        private final Paint tocDotPaint;
         private final Paint titlePageTitlePaint;
         private final Paint titlePageAuthorPaint;
         private final Paint titlePagePubPaint;
@@ -690,7 +760,29 @@ public final class ToolsEpubToPdfEngine {
         int tocStartPage = 0;
         boolean renderedCoverPage = false;
 
+        private static Typeface loadBundledTypeface(Context ctx, String assetPath, String systemFallbackPath, Typeface defaultTf) {
+            if (ctx != null) {
+                try {
+                    Typeface tf = Typeface.createFromAsset(ctx.getAssets(), assetPath);
+                    if (tf != null) return tf;
+                } catch (Throwable ignored) {
+                }
+            }
+            if (systemFallbackPath != null && !systemFallbackPath.isEmpty()) {
+                try {
+                    File f = new File(systemFallbackPath);
+                    if (f.exists() && f.isFile()) {
+                        Typeface tf = Typeface.createFromFile(f);
+                        if (tf != null) return tf;
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+            return defaultTf;
+        }
+
         EditorialBookTypesetter(
+            Context ctx,
             ParsedBook book,
             BookConfig cfg,
             ZipFile zip,
@@ -702,6 +794,8 @@ public final class ToolsEpubToPdfEngine {
             this.zip = zip;
             this.imageAspectCache = imageAspectCache;
             this.dryRun = dryRun;
+            this.isEnglish = isEnglishBook(book);
+            this.allowPortugueseHyphenation = cfg.hyphenate && isPortugueseBook(book);
 
             this.pageW = cfg.pageWidthPt();
             this.pageH = cfg.pageHeightPt();
@@ -725,21 +819,31 @@ public final class ToolsEpubToPdfEngine {
             this.ruleColor = isCream ? Color.argb(90, 110, 96, 76) : Color.argb(72, 60, 68, 80);
             this.tintBgColor = isCream ? Color.rgb(241, 235, 220) : Color.rgb(244, 246, 249);
 
-            this.tfNormal = Typeface.create(Typeface.SERIF, Typeface.NORMAL);
-            this.tfBold = Typeface.create(Typeface.SERIF, Typeface.BOLD);
-            this.tfItalic = Typeface.create(Typeface.SERIF, Typeface.ITALIC);
-            this.tfBoldItalic = Typeface.create(Typeface.SERIF, Typeface.BOLD_ITALIC);
-            this.tfMono = Typeface.create(Typeface.MONOSPACE, Typeface.NORMAL);
+            // Carrega família Liberation Serif embutida no APK (garante serifa editorial real e aspas/apóstrofos
+            // corretos em qualquer ROM Android, inclusive ROMs chinesas onde Typeface.SERIF cai para CJK full-width)
+            if (cachedSerifNormal == null) {
+                cachedSerifNormal = loadBundledTypeface(ctx, "fonts/LiberationSerif-Regular.ttf", "/system/fonts/NotoSerif-Regular.ttf", Typeface.create(Typeface.SERIF, Typeface.NORMAL));
+                cachedSerifBold = loadBundledTypeface(ctx, "fonts/LiberationSerif-Bold.ttf", "/system/fonts/NotoSerif-Bold.ttf", Typeface.create(Typeface.SERIF, Typeface.BOLD));
+                cachedSerifItalic = loadBundledTypeface(ctx, "fonts/LiberationSerif-Italic.ttf", "/system/fonts/NotoSerif-Italic.ttf", Typeface.create(Typeface.SERIF, Typeface.ITALIC));
+                cachedSerifBoldItalic = loadBundledTypeface(ctx, "fonts/LiberationSerif-BoldItalic.ttf", "/system/fonts/NotoSerif-BoldItalic.ttf", Typeface.create(Typeface.SERIF, Typeface.BOLD_ITALIC));
+                cachedMonoNormal = loadBundledTypeface(ctx, "fonts/LiberationMono-Regular.ttf", "/system/fonts/DroidSansMono.ttf", Typeface.create(Typeface.MONOSPACE, Typeface.NORMAL));
+            }
+            this.tfNormal = cachedSerifNormal;
+            this.tfBold = cachedSerifBold;
+            this.tfItalic = cachedSerifItalic;
+            this.tfBoldItalic = cachedSerifBoldItalic;
+            this.tfMono = cachedMonoNormal;
 
             this.workPaint = makePaint(tfNormal, cfg.fontSizePt, inkColor);
-            this.h1Paint = makePaint(tfBold, cfg.fontSizePt * 1.58f, inkColor);
+            this.h1Paint = makePaint(tfBold, cfg.fontSizePt * 1.56f, inkColor);
             this.h2Paint = makePaint(tfBold, cfg.fontSizePt * 1.22f, inkColor);
             this.h3Paint = makePaint(tfBoldItalic, cfg.fontSizePt * 1.08f, inkColor);
             this.headerPaint = makePaint(tfItalic, Math.max(7.6f, cfg.fontSizePt * 0.74f), mutedInk);
             this.pageNumPaint = makePaint(tfNormal, Math.max(8.2f, cfg.fontSizePt * 0.80f), mutedInk);
-            this.tocTitlePaint = makePaint(tfBold, cfg.fontSizePt * 1.48f, inkColor);
+            this.tocTitlePaint = makePaint(tfBold, cfg.fontSizePt * 1.46f, inkColor);
             this.tocEntryPaint = makePaint(tfNormal, Math.max(9.0f, cfg.fontSizePt * 0.92f), inkColor);
-            this.titlePageTitlePaint = makePaint(tfBold, cfg.fontSizePt * 2.02f, inkColor);
+            this.tocDotPaint = makePaint(tfNormal, Math.max(8.0f, cfg.fontSizePt * 0.82f), mutedInk);
+            this.titlePageTitlePaint = makePaint(tfBold, cfg.fontSizePt * 2.00f, inkColor);
             this.titlePageAuthorPaint = makePaint(tfItalic, cfg.fontSizePt * 1.18f, mutedInk);
             this.titlePagePubPaint = makePaint(tfNormal, Math.max(8.5f, cfg.fontSizePt * 0.88f), mutedInk);
 
@@ -855,6 +959,9 @@ public final class ToolsEpubToPdfEngine {
         private void drawRunningHeader() {
             if (currentCanvas == null) return;
             String rawText = (pageNumber % 2 == 0) ? book.title : activeRunningChapter;
+            if (rawText == null || rawText.trim().isEmpty()) {
+                rawText = book.title;
+            }
             if (rawText == null || rawText.trim().isEmpty()) return;
 
             String clipped = ellipsizeToWidth(rawText.trim(), headerPaint, contentWidth * 0.88f);
@@ -877,12 +984,23 @@ public final class ToolsEpubToPdfEngine {
             currentCanvas.drawText(numStr, x, y, pageNumPaint);
         }
 
+        private List<ParsedChapter> getTocChapters() {
+            List<ParsedChapter> list = new ArrayList<>();
+            for (ParsedChapter ch : book.chapters) {
+                if (ch.includeInToc && ch.title != null && !ch.title.trim().isEmpty()) {
+                    list.add(ch);
+                }
+            }
+            return list;
+        }
+
         int measureTocPageCount() {
-            if (!cfg.includeToc || book.chapters.size() <= 1) return 0;
+            List<ParsedChapter> tocList = getTocChapters();
+            if (!cfg.includeToc || tocList.size() <= 1) return 0;
             float y = contentTop + 56f;
             float rowStep = tocEntryPaint.getTextSize() * 1.66f;
             int pages = 1;
-            for (int i = 0; i < book.chapters.size(); i++) {
+            for (int i = 0; i < tocList.size(); i++) {
                 if (y + rowStep > contentBottom) {
                     pages++;
                     y = contentTop + 8f;
@@ -899,7 +1017,7 @@ public final class ToolsEpubToPdfEngine {
             if (cfg.includeTitlePage) {
                 renderTitlePage();
             }
-            if (cfg.includeToc && book.chapters.size() > 1 && tocPagesReserved > 0) {
+            if (cfg.includeToc && tocPagesReserved > 0 && getTocChapters().size() > 1) {
                 renderTocPages(tocPagesReserved);
             }
             for (int i = 0; i < book.chapters.size(); i++) {
@@ -971,7 +1089,8 @@ public final class ToolsEpubToPdfEngine {
         }
 
         private void renderTocPages(int reservedPages) {
-            activeRunningChapter = "Sumário";
+            List<ParsedChapter> tocList = getTocChapters();
+            activeRunningChapter = isEnglish ? "Contents" : "Sumário";
             startNewPage(false, true, false);
             tocStartPage = pageNumber;
             int tocPagesUsed = 1;
@@ -981,7 +1100,7 @@ public final class ToolsEpubToPdfEngine {
             cursorY = contentTop + 26f;
 
             if (!dryRun && currentCanvas != null) {
-                String heading = "SUMÁRIO";
+                String heading = isEnglish ? "CONTENTS" : "SUMÁRIO";
                 float hw = tocTitlePaint.measureText(heading);
                 currentCanvas.drawText(heading, centerX - hw / 2f, cursorY, tocTitlePaint);
                 currentCanvas.drawLine(centerX - 34f, cursorY + 10f, centerX + 34f, cursorY + 10f, rulePaint);
@@ -989,10 +1108,10 @@ public final class ToolsEpubToPdfEngine {
             cursorY += 30f;
 
             float rowStep = tocEntryPaint.getTextSize() * 1.66f;
-            float dotW = Math.max(2.5f, headerPaint.measureText(" ."));
+            float dotGridStep = 5.5f;
 
-            for (int i = 0; i < book.chapters.size(); i++) {
-                ParsedChapter ch = book.chapters.get(i);
+            for (int i = 0; i < tocList.size(); i++) {
+                ParsedChapter ch = tocList.get(i);
                 if (cursorY + rowStep > contentBottom) {
                     startNewPage(true, true, false);
                     tocPagesUsed++;
@@ -1004,20 +1123,19 @@ public final class ToolsEpubToPdfEngine {
                     float rx = currentRightEdge();
                     String numStr = ch.startPage > 0 ? String.valueOf(ch.startPage) : "";
                     float numW = tocEntryPaint.measureText(numStr);
-                    float maxTitleW = contentWidth - numW - 22f;
+                    float maxTitleW = contentWidth - numW - 34f;
                     String titleStr = ellipsizeToWidth(ch.title, tocEntryPaint, maxTitleW);
                     float titleW = tocEntryPaint.measureText(titleStr);
 
                     currentCanvas.drawText(titleStr, lx, cursorY, tocEntryPaint);
                     currentCanvas.drawText(numStr, rx - numW, cursorY, tocEntryPaint);
 
-                    float dotsStart = lx + titleW + 6f;
-                    float dotsEnd = rx - numW - 6f;
-                    if (dotsEnd > dotsStart + dotW) {
-                        StringBuilder dots = new StringBuilder();
-                        int count = (int) ((dotsEnd - dotsStart) / dotW);
-                        for (int d = 0; d < count; d++) dots.append(" .");
-                        currentCanvas.drawText(dots.toString(), dotsStart, cursorY, headerPaint);
+                    // Pontos alinhados em grade vertical fixa (padrão editorial de fábrica)
+                    float dotsStart = lx + titleW + 8f;
+                    float dotsEnd = rx - numW - 8f;
+                    float firstDotX = (float) (Math.ceil(dotsStart / dotGridStep) * dotGridStep);
+                    for (float dx = firstDotX; dx <= dotsEnd; dx += dotGridStep) {
+                        currentCanvas.drawText(".", dx, cursorY, tocDotPaint);
                     }
                 }
                 cursorY += rowStep;
@@ -1030,56 +1148,64 @@ public final class ToolsEpubToPdfEngine {
         }
 
         private void renderChapter(ParsedChapter chapter) {
-            activeRunningChapter = chapter.title;
+            activeRunningChapter = (chapter.title != null && !chapter.title.isEmpty())
+                ? chapter.title
+                : book.title;
             startNewPage(false, true, false);
             if (dryRun) {
                 chapter.startPage = pageNumber;
             }
 
-            float chapterTopDrop = Math.round(pageH * 0.085f);
-            cursorY = contentTop + chapterTopDrop;
+            if (chapter.renderChapterBanner && chapter.title != null && !chapter.title.isEmpty()) {
+                float chapterTopDrop = Math.round(pageH * 0.085f);
+                cursorY = contentTop + chapterTopDrop;
 
-            List<String> titleLines = wrapSimple(chapter.title, h1Paint, contentWidth * 0.92f);
-            float h1Step = h1Paint.getTextSize() * 1.28f;
-            for (String ln : titleLines) {
-                if (!dryRun && currentCanvas != null) {
-                    float w = h1Paint.measureText(ln);
-                    float cx = currentLeftMargin() + (contentWidth - w) / 2f;
-                    currentCanvas.drawText(ln, cx, cursorY, h1Paint);
+                List<String> titleLines = wrapSimple(chapter.title, h1Paint, contentWidth * 0.92f);
+                float h1Step = h1Paint.getTextSize() * 1.28f;
+                for (String ln : titleLines) {
+                    if (!dryRun && currentCanvas != null) {
+                        float w = h1Paint.measureText(ln);
+                        float cx = currentLeftMargin() + (contentWidth - w) / 2f;
+                        currentCanvas.drawText(ln, cx, cursorY, h1Paint);
+                    }
+                    cursorY += h1Step;
                 }
-                cursorY += h1Step;
+
+                if (!dryRun && currentCanvas != null) {
+                    float cx = currentLeftMargin() + contentWidth / 2f;
+                    currentCanvas.drawLine(cx - 26f, cursorY + 4f, cx + 26f, cursorY + 4f, rulePaint);
+                }
+                cursorY += Math.round(lineLeading * 1.35f);
+                isPageEmpty = false;
+            } else {
+                // Seção pré-textual / sem título de capítulo: começa limpa no topo útil da página
+                cursorY = contentTop + Math.round(lineLeading * 0.55f);
+                isPageEmpty = true;
             }
 
-            if (!dryRun && currentCanvas != null) {
-                float cx = currentLeftMargin() + contentWidth / 2f;
-                currentCanvas.drawLine(cx - 26f, cursorY + 4f, cx + 26f, cursorY + 4f, rulePaint);
-            }
-            cursorY += Math.round(lineLeading * 1.35f);
-            isPageEmpty = false;
-
-            boolean suppressIndentNext = true;
+            boolean prevWasProseParagraph = false;
 
             for (int bIdx = 0; bIdx < chapter.blocks.size(); bIdx++) {
                 ContentBlock blk = chapter.blocks.get(bIdx);
 
                 if (blk.type == BlockType.H1 || blk.type == BlockType.H2) {
                     renderSubheading(blk.text, h2Paint, lineLeading * 1.12f, lineLeading * 0.50f, blk.align);
-                    suppressIndentNext = true;
+                    prevWasProseParagraph = false;
                 } else if (blk.type == BlockType.H3) {
                     renderSubheading(blk.text, h3Paint, lineLeading * 0.88f, lineLeading * 0.38f, blk.align);
-                    suppressIndentNext = true;
+                    prevWasProseParagraph = false;
                 } else if (blk.type == BlockType.HR) {
                     renderOrnamentalBreak();
-                    suppressIndentNext = true;
+                    prevWasProseParagraph = false;
                 } else if (blk.type == BlockType.IMAGE) {
                     renderInlineImage(blk.imageZipPath, blk.text);
-                    suppressIndentNext = true;
+                    prevWasProseParagraph = false;
                 } else if (blk.type == BlockType.TABLE) {
                     renderTable(blk);
-                    suppressIndentNext = true;
+                    prevWasProseParagraph = false;
                 } else if (blk.type == BlockType.CODE_BLOCK) {
                     renderCodeBlock(blk.text);
-                    suppressIndentNext = true;
+                    prevWasProseParagraph = false;
                 } else if (blk.type == BlockType.CAPTION) {
                     renderRichParagraph(
                         blk,
@@ -1093,7 +1219,7 @@ public final class ToolsEpubToPdfEngine {
                         lineLeading * 0.55f,
                         false
                     );
-                    suppressIndentNext = true;
+                    prevWasProseParagraph = false;
                 } else if (blk.type == BlockType.FOOTNOTE) {
                     renderRichParagraph(
                         blk,
@@ -1107,33 +1233,51 @@ public final class ToolsEpubToPdfEngine {
                         lineLeading * 0.25f,
                         false
                     );
-                    suppressIndentNext = true;
+                    prevWasProseParagraph = false;
                 } else if (blk.type == BlockType.BLOCKQUOTE) {
                     renderBlockquote(blk);
-                    suppressIndentNext = true;
+                    prevWasProseParagraph = false;
                 } else if (blk.type == BlockType.LIST_ITEM) {
                     renderListItem(blk);
-                    suppressIndentNext = false;
+                    prevWasProseParagraph = false;
                 } else {
-                    boolean applyIndent = !suppressIndentNext
+                    float leftInset = blk.leftMarginPt > 0f
+                        ? Math.min(contentWidth * 0.42f, blk.leftMarginPt)
+                        : 0f;
+                    boolean isShortStandalone = blk.text.length() < 75 && !blk.text.contains("\n")
+                        && !blk.text.endsWith(".") && !blk.text.endsWith("!”")
+                        && !blk.text.endsWith("?”") && !blk.text.endsWith(".”")
+                        && !blk.text.endsWith("\"") && !blk.text.endsWith("!");
+                    boolean isProseBlock = !isShortStandalone
                         && blk.align != EpubDomParser.TextAlign.CENTER
-                        && blk.align != EpubDomParser.TextAlign.RIGHT;
+                        && blk.align != EpubDomParser.TextAlign.RIGHT
+                        && leftInset <= 0.5f;
+
+                    boolean applyIndent = !blk.noIndent
+                        && leftInset <= 0.5f
+                        && blk.align != EpubDomParser.TextAlign.CENTER
+                        && blk.align != EpubDomParser.TextAlign.RIGHT
+                        && (blk.forceIndent || (prevWasProseParagraph && isProseBlock));
+
                     EpubDomParser.TextAlign resolvedAlign = blk.align != EpubDomParser.TextAlign.INHERIT
                         ? blk.align
-                        : (cfg.justifyText ? EpubDomParser.TextAlign.JUSTIFY : EpubDomParser.TextAlign.LEFT);
+                        : ((cfg.justifyText && isProseBlock)
+                            ? EpubDomParser.TextAlign.JUSTIFY
+                            : EpubDomParser.TextAlign.LEFT);
+
                     renderRichParagraph(
                         blk,
                         cfg.fontSizePt,
                         inkColor,
                         lineLeading,
-                        0f, 0f,
+                        leftInset, 0f,
                         applyIndent ? firstLineIndent : 0f,
                         resolvedAlign,
                         0f,
-                        lineLeading * 0.24f,
+                        isShortStandalone ? (lineLeading * 0.14f) : (lineLeading * 0.24f),
                         false
                     );
-                    suppressIndentNext = false;
+                    prevWasProseParagraph = isProseBlock;
                 }
             }
         }
@@ -1596,7 +1740,7 @@ public final class ToolsEpubToPdfEngine {
                     while (idx < len && t.charAt(idx) != ' ' && t.charAt(idx) != '\t' && t.charAt(idx) != '\n') {
                         idx++;
                     }
-                    String piece = t.substring(start, idx);
+                    String piece = t.substring(start, idx).replace('\u00A0', ' ');
                     float w = workPaint.measureText(piece);
                     if (currentWord == null) currentWord = new StyledWord();
                     currentWord.add(new StyledFragment(piece, run.style, w));
@@ -1647,8 +1791,8 @@ public final class ToolsEpubToPdfEngine {
                     continue;
                 }
 
-                // Tenta hifenizar palavra simples para evitar buracos na justificação
-                if (cfg.hyphenate && w.fragments.size() == 1 && !cur.words.isEmpty()) {
+                // Aplica hifenização em português APENAS quando o livro for em português
+                if (allowPortugueseHyphenation && w.fragments.size() == 1 && !cur.words.isEmpty()) {
                     float remainingW = curMaxW - curUsedW - spaceW;
                     StyledWord[] split = tryHyphenateWord(w, remainingW, fontSize);
                     if (split != null) {
