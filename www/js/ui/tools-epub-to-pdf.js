@@ -27,22 +27,42 @@ const PREFS_KEY = 'estudo_biblico_tools_epub_pdf_prefs_v1';
 const DEFAULT_EXPORTS_DIR = '/storage/emulated/0/EstudoBiblico/Exportacoes';
 const DEFAULT_LIBRARY_DIR = '/storage/emulated/0/EstudoBiblico/Modulos/Biblioteca';
 
+const EDITORIAL_PRESETS = Object.freeze([
+  {
+    id: 'publisher',
+    title: 'PDF de Editora (Padrão)',
+    badge: 'Recomendado',
+    desc: 'Aparência limpa de PDF de fábrica (16 × 23 cm, papel branco, hifenização, negrito/itálico, tabelas, Sumário e índice clicável).'
+  },
+  {
+    id: 'tablet_y700',
+    title: 'Leitura em Tablet (Y700)',
+    badge: 'Tela cheia',
+    desc: 'Formato A5 com margens enxutas e fonte 11,2 pt calibrada para aproveitamento máximo da tela do tablet.'
+  },
+  {
+    id: 'comfort_cream',
+    title: 'Conforto Visual (Papel Creme)',
+    badge: 'Leitura longa',
+    desc: 'Fundo marfim/pólen suave sem cansaço visual, fonte 11,5 pt e entrelinha arejada.'
+  },
+  {
+    id: 'large_print',
+    title: 'Letra Grande (Estudo Intenso)',
+    badge: 'Ampliado',
+    desc: 'Fonte 13 pt com espaçamento generoso em papel branco limpo para leitura sem esforço.'
+  },
+  {
+    id: 'academic_a4',
+    title: 'Acadêmico / A4 Clássico',
+    badge: 'Anotação & Impressão',
+    desc: 'Página A4 completa (21 × 29,7 cm) ideal para tabelas largas, caneta stylus e impressão.'
+  }
+]);
+
 const DEFAULT_OPTIONS = Object.freeze({
-  pageSize: '14x21',
-  paperStyle: 'scanned',
-  fontSizePt: 10.5,
-  lineHeightMult: 1.42,
-  mirroredMargins: true,
-  justifyText: true,
-  dropCap: true,
-  runningHeader: true,
-  pageNumbers: true,
-  includeCover: true,
-  includeTitlePage: true,
-  includeToc: true,
-  includeImages: true,
-  startChaptersRight: false,
-  outputPreset: 'exports' // exports | library | same
+  preset: 'publisher',
+  outputPreset: 'library' // library | exports | same
 });
 
 function escapeHtml(str) {
@@ -282,29 +302,51 @@ export function ensureEpubToPdfStyles() {
       font-weight: 700;
       color: var(--text-muted, #5a616a);
     }
-    .tep-toggles-grid {
+    .tep-presets-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
-      gap: 7px;
+      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+      gap: 8px;
     }
-    .tep-toggle-item {
+    .tep-preset-card {
+      text-align: left;
+      padding: 11px 12px;
+      border-radius: 10px;
+      border: 1.5px solid var(--border, rgba(31, 35, 40, 0.15));
+      background: var(--bg-app, #f5f1e8);
+      color: var(--text-main, #1f2328);
+      font-family: inherit;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      transition: border-color 0.14s ease, background-color 0.14s ease;
+    }
+    .tep-preset-card.is-active {
+      border-color: var(--accent, #274c77);
+      background: var(--accent-soft, rgba(39, 76, 119, 0.10));
+    }
+    .tep-preset-head {
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 8px;
-      padding: 7px 10px;
-      border-radius: 9px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.13));
-      background: var(--bg-app, #f5f1e8);
-      font-size: 12.2px;
-      font-weight: 600;
-      cursor: pointer;
+      font-size: 13px;
+      font-weight: 800;
     }
-    .tep-toggle-item input {
-      width: 17px;
-      height: 17px;
-      accent-color: var(--accent, #274c77);
-      cursor: pointer;
+    .tep-preset-badge {
+      font-size: 10.6px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: var(--bg-surface, #fbf9f4);
+      color: var(--text-muted, #5a616a);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
+      white-space: nowrap;
+    }
+    .tep-preset-card.is-active .tep-preset-badge {
+      background: var(--accent, #274c77);
+      color: #ffffff;
+      border-color: var(--accent, #274c77);
     }
     .tep-chapters-list {
       max-height: 170px;
@@ -540,20 +582,7 @@ export function createToolsEpubToPdf({
     try {
       const outDir = resolveOutputDirectory();
       const payloadOpts = {
-        pageSize: opts.pageSize,
-        paperStyle: opts.paperStyle,
-        fontSizePt: Number(opts.fontSizePt) || 10.5,
-        lineHeightMult: Number(opts.lineHeightMult) || 1.42,
-        mirroredMargins: Boolean(opts.mirroredMargins),
-        justifyText: Boolean(opts.justifyText),
-        dropCap: Boolean(opts.dropCap),
-        runningHeader: Boolean(opts.runningHeader),
-        pageNumbers: Boolean(opts.pageNumbers),
-        includeCover: Boolean(opts.includeCover),
-        includeTitlePage: Boolean(opts.includeTitlePage),
-        includeToc: Boolean(opts.includeToc),
-        includeImages: Boolean(opts.includeImages),
-        startChaptersRight: Boolean(opts.startChaptersRight),
+        preset: opts.preset || 'publisher',
         title: overrideTitle.trim(),
         author: overrideAuthor.trim(),
         publisher: overridePublisher.trim()
@@ -564,7 +593,7 @@ export function createToolsEpubToPdf({
 
       if (res && res.ok) {
         lastResult = res;
-        notify(`PDF de livro físico criado com ${res.pageCount} páginas!`);
+        notify(`PDF editorial criado com ${res.pageCount} páginas!`);
       } else {
         errorMsg = 'A conversão não pôde ser concluída.';
       }
@@ -577,16 +606,6 @@ export function createToolsEpubToPdf({
       emitTopbarChange();
       if (!destroyed) render();
     }
-  }
-
-  function renderToggle(key, label) {
-    const checked = Boolean(opts[key]);
-    return `
-      <label class="tep-toggle-item">
-        <span>${escapeHtml(label)}</span>
-        <input type="checkbox" data-tep-toggle="${key}" ${checked ? 'checked' : ''} ${converting ? 'disabled' : ''} />
-      </label>
-    `;
   }
 
   function renderBatchQueueCardHtml() {
@@ -689,9 +708,9 @@ export function createToolsEpubToPdf({
             <div class="tep-card-head">
               <h2 class="tep-card-title">
                 ${renderUiIcon('exportDoc', { size: 17 })}
-                <span>Conversor EPUB → PDF (Livro Físico)</span>
+                <span>Conversor Editorial EPUB → PDF</span>
               </h2>
-              <span class="tep-muted">Diagramação editorial real em 2 passagens</span>
+              <span class="tep-muted">Padrão PDF de fábrica • 100% local e em segundo plano</span>
             </div>
 
             ${!selectedPath ? `
@@ -747,61 +766,35 @@ export function createToolsEpubToPdf({
             ` : ''}
           </section>
 
-          <!-- 3. FORMATAÇÃO EDITORIAL DE LIVRO FÍSICO -->
+          <!-- 3. PERFIL EDITORIAL PRONTO (SEM CONFIGURAÇÕES TÉCNICAS) -->
           <section class="tep-card">
-            <h3 class="tep-card-title">Diagramação de Livro Físico (aplicada ao lote e ao arquivo ativo)</h3>
-
-            <div class="tep-grid-2">
-              <div class="tep-field">
-                <label for="tep-sel-size">Formato da página</label>
-                <select id="tep-sel-size" class="tep-select" ${converting ? 'disabled' : ''}>
-                  <option value="14x21" ${opts.pageSize === '14x21' ? 'selected' : ''}>14 × 21 cm (Livro Brasileiro Padrão)</option>
-                  <option value="16x23" ${opts.pageSize === '16x23' ? 'selected' : ''}>16 × 23 cm (Acadêmico / Teológico)</option>
-                  <option value="a5" ${opts.pageSize === 'a5' ? 'selected' : ''}>A5 (14,8 × 21 cm)</option>
-                  <option value="12x18" ${opts.pageSize === '12x18' ? 'selected' : ''}>12 × 18 cm (Edição de Bolso)</option>
-                </select>
-              </div>
-
-              <div class="tep-field">
-                <label for="tep-sel-paper">Acabamento do papel</label>
-                <select id="tep-sel-paper" class="tep-select" ${converting ? 'disabled' : ''}>
-                  <option value="scanned" ${opts.paperStyle === 'scanned' ? 'selected' : ''}>Livro Físico Digitalizado (Creme + textura + lombada)</option>
-                  <option value="cream" ${opts.paperStyle === 'cream' ? 'selected' : ''}>Papel Pólen / Creme Editorial</option>
-                  <option value="white" ${opts.paperStyle === 'white' ? 'selected' : ''}>Papel Branco Editorial</option>
-                </select>
-              </div>
-
-              <div class="tep-field">
-                <label for="tep-sel-font">Tamanho da fonte serifada</label>
-                <select id="tep-sel-font" class="tep-select" ${converting ? 'disabled' : ''}>
-                  <option value="9.5" ${Number(opts.fontSizePt) === 9.5 ? 'selected' : ''}>9,5 pt (Compacto)</option>
-                  <option value="10.5" ${Number(opts.fontSizePt) === 10.5 ? 'selected' : ''}>10,5 pt (Editorial Clássico)</option>
-                  <option value="11.5" ${Number(opts.fontSizePt) === 11.5 ? 'selected' : ''}>11,5 pt (Confortável)</option>
-                  <option value="12.5" ${Number(opts.fontSizePt) === 12.5 ? 'selected' : ''}>12,5 pt (Letra Grande)</option>
-                </select>
-              </div>
-
-              <div class="tep-field">
-                <label for="tep-sel-out">Pasta de destino do PDF</label>
-                <select id="tep-sel-out" class="tep-select" ${converting ? 'disabled' : ''}>
-                  <option value="exports" ${opts.outputPreset === 'exports' ? 'selected' : ''}>EstudoBiblico/Exportacoes</option>
-                  <option value="library" ${opts.outputPreset === 'library' ? 'selected' : ''}>EstudoBiblico/Modulos/Biblioteca</option>
-                  <option value="same" ${opts.outputPreset === 'same' ? 'selected' : ''}>Mesma pasta do EPUB original</option>
-                </select>
-              </div>
+            <div class="tep-card-head">
+              <h3 class="tep-card-title">Perfil de Resultado Final (aplicado ao lote e ao arquivo ativo)</h3>
+              <span class="tep-muted">Tudo já calibrado: tipografia, hifenização, tabelas, imagens, Sumário e índice clicável</span>
             </div>
 
-            <div class="tep-toggles-grid">
-              ${renderToggle('mirroredMargins', 'Margens espelhadas (lombada)')}
-              ${renderToggle('justifyText', 'Texto justificado editorial')}
-              ${renderToggle('dropCap', 'Capitular no início do capítulo')}
-              ${renderToggle('runningHeader', 'Cabeçalho corrente (livro/cap.)')}
-              ${renderToggle('pageNumbers', 'Numeração de páginas')}
-              ${renderToggle('includeCover', 'Incluir capa original')}
-              ${renderToggle('includeTitlePage', 'Gerar folha de rosto')}
-              ${renderToggle('includeToc', 'Gerar Sumário com páginas reais')}
-              ${renderToggle('includeImages', 'Manter ilustrações internas')}
-              ${renderToggle('startChaptersRight', 'Abrir capítulos na pág. direita')}
+            <div class="tep-presets-grid">
+              ${EDITORIAL_PRESETS.map((p) => {
+                const isAct = (opts.preset || 'publisher') === p.id;
+                return `
+                  <button type="button" class="tep-preset-card${isAct ? ' is-active' : ''}" data-tep-preset="${p.id}" ${converting ? 'disabled' : ''}>
+                    <div class="tep-preset-head">
+                      <span>${escapeHtml(p.title)}</span>
+                      <span class="tep-preset-badge">${escapeHtml(p.badge)}</span>
+                    </div>
+                    <div class="tep-muted">${escapeHtml(p.desc)}</div>
+                  </button>
+                `;
+              }).join('')}
+            </div>
+
+            <div class="tep-field" style="max-width:420px;">
+              <label for="tep-sel-out">Pasta onde os PDFs serão salvos</label>
+              <select id="tep-sel-out" class="tep-select" ${converting ? 'disabled' : ''}>
+                <option value="library" ${opts.outputPreset === 'library' ? 'selected' : ''}>Biblioteca do Aplicativo (EstudoBiblico/Modulos/Biblioteca)</option>
+                <option value="exports" ${opts.outputPreset === 'exports' ? 'selected' : ''}>Exportações (EstudoBiblico/Exportacoes)</option>
+                <option value="same" ${opts.outputPreset === 'same' ? 'selected' : ''}>Mesma pasta do EPUB original</option>
+              </select>
             </div>
 
             <div class="tep-actions-row">
@@ -811,7 +804,7 @@ export function createToolsEpubToPdf({
                 id="tep-btn-convert"
                 ${!selectedPath || inspecting || converting ? 'disabled' : ''}
               >
-                ${converting ? 'Diagramando livro físico em 2 passagens...' : 'Converter EPUB para PDF (Livro Físico)'}
+                ${converting ? 'Gerando PDF editorial com índice...' : 'Converter EPUB para PDF'}
               </button>
               <button
                 type="button"
@@ -826,7 +819,7 @@ export function createToolsEpubToPdf({
 
             ${lastResult ? `
               <div class="tep-result-box">
-                <strong style="color:#1b5e20;">PDF de livro físico gerado com sucesso!</strong>
+                <strong style="color:#1b5e20;">PDF editorial gerado com sucesso!</strong>
                 <div class="tep-muted" style="color:var(--text-main);">
                   <strong>Arquivo:</strong> ${escapeHtml(lastResult.fileName)}<br/>
                   <strong>Páginas:</strong> ${lastResult.pageCount} • <strong>Tamanho:</strong> ${formatBytes(lastResult.sizeBytes)} • <strong>Tempo:</strong> ${((lastResult.elapsedMs || 0) / 1000).toFixed(1).replace('.', ',')}s<br/>
@@ -858,6 +851,15 @@ export function createToolsEpubToPdf({
 
   function onHostClick(ev) {
     if (destroyed) return;
+
+    const presetBtn = ev.target.closest('[data-tep-preset]');
+    if (presetBtn) {
+      const nextPreset = presetBtn.getAttribute('data-tep-preset') || 'publisher';
+      opts.preset = nextPreset;
+      saveOptions(opts);
+      render();
+      return;
+    }
 
     if (ev.target.closest('#tep-q-start')) { startEpubQueue(); return; }
     if (ev.target.closest('#tep-q-resume')) { resumeEpubQueue(); return; }
@@ -907,24 +909,8 @@ export function createToolsEpubToPdf({
     const t = ev.target;
     if (!t) return;
 
-    const toggleKey = t.getAttribute && t.getAttribute('data-tep-toggle');
-    if (toggleKey) {
-      opts[toggleKey] = Boolean(t.checked);
-      saveOptions(opts);
-      return;
-    }
-
-    if (t.id === 'tep-sel-size') {
-      opts.pageSize = t.value || '14x21';
-      saveOptions(opts);
-    } else if (t.id === 'tep-sel-paper') {
-      opts.paperStyle = t.value || 'scanned';
-      saveOptions(opts);
-    } else if (t.id === 'tep-sel-font') {
-      opts.fontSizePt = Number(t.value) || 10.5;
-      saveOptions(opts);
-    } else if (t.id === 'tep-sel-out') {
-      opts.outputPreset = t.value || 'exports';
+    if (t.id === 'tep-sel-out') {
+      opts.outputPreset = t.value || 'library';
       saveOptions(opts);
     }
   }

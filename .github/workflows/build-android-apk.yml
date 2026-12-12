@@ -273,7 +273,8 @@ jobs:
           // 2. Injeta dependências nativas
           const deps = [
             "implementation \"com.tom-roush:pdfbox-android:2.0.27.0\"",
-            "implementation \"com.google.mlkit:text-recognition:16.0.1\""
+            "implementation \"com.google.mlkit:text-recognition:16.0.1\"",
+            "implementation \"org.jsoup:jsoup:1.18.3\""
           ];
 
           const missing = deps.filter((line) => !content.includes(line));

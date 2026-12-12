@@ -24,21 +24,8 @@ const DEFAULT_EXPORTS_DIR = '/storage/emulated/0/EstudoBiblico/Exportacoes';
 const DEFAULT_LIBRARY_DIR = '/storage/emulated/0/EstudoBiblico/Modulos/Biblioteca';
 
 const DEFAULT_OPTS = Object.freeze({
-  pageSize: '14x21',
-  paperStyle: 'scanned',
-  fontSizePt: 10.5,
-  lineHeightMult: 1.42,
-  mirroredMargins: true,
-  justifyText: true,
-  dropCap: true,
-  runningHeader: true,
-  pageNumbers: true,
-  includeCover: true,
-  includeTitlePage: true,
-  includeToc: true,
-  includeImages: true,
-  startChaptersRight: false,
-  outputPreset: 'exports'
+  preset: 'publisher',      // publisher | tablet_y700 | comfort_cream | large_print | academic_a4
+  outputPreset: 'library'   // library | exports | same
 });
 
 let state = {
@@ -434,20 +421,7 @@ export async function startEpubQueue() {
         const opts = loadCurrentOptions();
         const outDir = resolveOutDirFor(next.path, opts);
         const payloadOpts = {
-          pageSize: opts.pageSize,
-          paperStyle: opts.paperStyle,
-          fontSizePt: Number(opts.fontSizePt) || 10.5,
-          lineHeightMult: Number(opts.lineHeightMult) || 1.42,
-          mirroredMargins: Boolean(opts.mirroredMargins),
-          justifyText: Boolean(opts.justifyText),
-          dropCap: Boolean(opts.dropCap),
-          runningHeader: Boolean(opts.runningHeader),
-          pageNumbers: Boolean(opts.pageNumbers),
-          includeCover: Boolean(opts.includeCover),
-          includeTitlePage: Boolean(opts.includeTitlePage),
-          includeToc: Boolean(opts.includeToc),
-          includeImages: Boolean(opts.includeImages),
-          startChaptersRight: Boolean(opts.startChaptersRight),
+          preset: opts.preset || 'publisher',
           title: (next.overrides && next.overrides.title) || '',
           author: (next.overrides && next.overrides.author) || '',
           publisher: (next.overrides && next.overrides.publisher) || ''
