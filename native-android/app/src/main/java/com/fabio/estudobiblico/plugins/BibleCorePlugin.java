@@ -1263,6 +1263,74 @@ public class BibleCorePlugin extends Plugin {
     }
 
     @PluginMethod
+    public void syncChangedSources(PluginCall call) {
+        executor.execute(() -> {
+            try {
+                boolean anyChanged = false;
+                List<JSObject> sources = registryDb.getAllSourceRecords();
+                for (JSObject src : sources) {
+                    long sourceId = src.getLong("id");
+                    String path = src.getString("path");
+                    String mode = src.getString("sourceMode");
+                    boolean recursive = Boolean.TRUE.equals(src.getBool("recursive"));
+                    String resourceKind = src.getString("resourceKind");
+                    String formatId = src.getString("formatId");
+
+                    if (path == null || path.trim().isEmpty()) continue;
+                    File target = new File(path);
+                    File parent = target.getParentFile();
+                    // Evita apagar catálogo caso um cartão SD externo esteja desconectado
+                    if (!target.exists() && (parent == null || !parent.exists())) {
+                        continue;
+                    }
+
+                    List<String> extensions = StorageBrowser.getExtensionsForFormat(formatId);
+                    List<File> files = StorageBrowser.collectTargetFiles(target, mode, recursive, extensions);
+                    Map<String, long[]> cachedStats = registryDb.getModulesStatForSource(sourceId);
+
+                    Set<String> keepPaths = new HashSet<>();
+                    List<File> toInspect = new ArrayList<>();
+                    for (File f : files) {
+                        String fp = f.getAbsolutePath();
+                        long[] prev = cachedStats.get(fp);
+                        if (prev != null && prev[0] == f.length() && prev[1] == f.lastModified()) {
+                            keepPaths.add(fp);
+                        } else {
+                            toInspect.add(f);
+                        }
+                    }
+
+                    boolean hasRemoved = keepPaths.size() + toInspect.size() < cachedStats.size()
+                            || keepPaths.size() != cachedStats.size();
+                    if (!toInspect.isEmpty() || hasRemoved) {
+                        List<ContentValues> freshItems = new ArrayList<>();
+                        for (File f : toInspect) {
+                            ContentValues meta = StorageBrowser.inspectMySwordModule(f, resourceKind, formatId, sqlPool);
+                            if (meta != null) {
+                                freshItems.add(meta);
+                            }
+                        }
+                        registryDb.applySourceIncrementalSync(sourceId, keepPaths, freshItems);
+                        anyChanged = true;
+                    }
+                }
+
+                JSObject ret = new JSObject();
+                ret.put("changed", anyChanged);
+                if (anyChanged) {
+                    scheduleCommentaryIndexSync(true);
+                    scheduleDictionaryIndexSync(true);
+                    ret.put("sources", registryDb.listSources());
+                    ret.put("modules", registryDb.listModules(null));
+                }
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject("Erro ao verificar alterações nas fontes: " + e.getMessage());
+            }
+        });
+    }
+
+    @PluginMethod
     public void setModuleFavorite(PluginCall call) {
         Integer idVal = call.getInt("moduleId");
         boolean favorite = Boolean.TRUE.equals(call.getBoolean("favorite", false));

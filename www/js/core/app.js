@@ -57,7 +57,7 @@ import { clearSacrificesCache } from '../formats/sacrifices-service.js';
 import { clearDeuterocanonCache } from '../formats/deuterocanon-service.js';
 import { clearEpigraphsCache } from '../formats/epigraphs-service.js';
 import { isWikipediaModule } from '../formats/wikipedia-service.js';
-import { getLibraryStatsSnapshot } from '../formats/library-service.js';
+import { getLibraryStatsSnapshot, syncLibraryCatalogChanges } from '../formats/library-service.js';
 import {
   ensureBiblePlacesLoaded,
   findPlaceByName,
@@ -2236,6 +2236,39 @@ async function syncPermissionAndData() {
   await syncDictionariesFromStore(rawModules);
 }
 
+let startupVerifyInFlight = null;
+let lastStartupVerifyAt = 0;
+
+function verifyAllFilesOnStartup({ force = false } = {}) {
+  if (!store.getState().hasStoragePermission) return Promise.resolve();
+  const now = Date.now();
+  if (!force && lastStartupVerifyAt > 0 && (now - lastStartupVerifyAt) < 15000) {
+    return startupVerifyInFlight || Promise.resolve();
+  }
+  if (startupVerifyInFlight) return startupVerifyInFlight;
+
+  startupVerifyInFlight = (async () => {
+    try {
+      const [srcRes] = await Promise.all([
+        typeof nativeBridge.syncChangedSources === 'function'
+          ? nativeBridge.syncChangedSources().catch(() => null)
+          : Promise.resolve(null),
+        syncLibraryCatalogChanges({ silent: true }).catch(() => null)
+      ]);
+      if (srcRes && srcRes.changed && Array.isArray(srcRes.sources) && Array.isArray(srcRes.modules)) {
+        store.setSourcesAndModules(srcRes.sources, srcRes.modules);
+      }
+      lastStartupVerifyAt = Date.now();
+    } catch (err) {
+      appLogger.warn('SYNC_FILES', 'Falha na verificação automática de alterações nos arquivos.', err);
+    } finally {
+      startupVerifyInFlight = null;
+    }
+  })();
+
+  return startupVerifyInFlight;
+}
+
 function bindShellEvents() {
   document.getElementById('btn-main-menu')?.addEventListener('click', (ev) => {
     closeWordActionPopover();
@@ -2652,6 +2685,11 @@ function bindStateEvents() {
       if (READER_WORKSPACES.has(currentWorkspace)) {
         renderActiveMode({ resetScroll: false });
       }
+      if (next) {
+        verifyAllFilesOnStartup({ force: true }).catch(() => {});
+      }
+    } else if (next) {
+      verifyAllFilesOnStartup({ force: false }).catch(() => {});
     }
   });
 }
@@ -2959,6 +2997,8 @@ async function bootstrap() {
   });
 
   initEpubPdfQueueAutoResume();
+
+  verifyAllFilesOnStartup({ force: true }).catch(() => {});
 
   window.__APP_MAIN_LOADED__ = true;
 }

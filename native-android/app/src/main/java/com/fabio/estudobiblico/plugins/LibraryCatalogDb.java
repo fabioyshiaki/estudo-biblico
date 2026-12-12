@@ -44,7 +44,7 @@ import java.util.TreeMap;
 public class LibraryCatalogDb extends SQLiteOpenHelper {
 
     private static final String DB_NAME = "estudo_biblico_library.db";
-    private static final int DB_VERSION = 8;
+    private static final int DB_VERSION = 9;
 
     private final Context appContext;
     private final Object dbFileLock = new Object();
@@ -149,7 +149,20 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
             "CREATE TABLE IF NOT EXISTS library_folders (" +
             "path TEXT PRIMARY KEY," +
             "recursive INTEGER DEFAULT 1," +
-            "added_at INTEGER DEFAULT 0" +
+            "added_at INTEGER DEFAULT 0," +
+            "default_category TEXT DEFAULT ''," +
+            "derive_subgroups INTEGER DEFAULT 1" +
+            ")"
+        );
+
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS library_pending_categories (" +
+            "lower_path TEXT PRIMARY KEY," +
+            "path TEXT NOT NULL," +
+            "file_name_lower TEXT DEFAULT ''," +
+            "file_size INTEGER DEFAULT 0," +
+            "category_path TEXT NOT NULL," +
+            "updated_at INTEGER DEFAULT 0" +
             ")"
         );
 
@@ -194,6 +207,7 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_lib_vis_meta ON library_books(is_hidden, meta_source, meta_updated_at DESC)");
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_lib_vis_format ON library_books(is_hidden, format)");
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_lib_vis_fav ON library_books(is_hidden, is_favorite)");
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_lib_pending_fn ON library_pending_categories(file_name_lower, file_size)");
 
         LibraryStudyStore.createIndexes(db);
     }
@@ -244,6 +258,10 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
                 db.execSQL("UPDATE library_books SET is_hidden = 0 WHERE is_hidden IS NULL");
             } catch (Exception ignored) {
             }
+        }
+        if (oldVersion < 9) {
+            addColumnIfMissing(db, "library_folders", "default_category", "TEXT DEFAULT ''");
+            addColumnIfMissing(db, "library_folders", "derive_subgroups", "INTEGER DEFAULT 1");
         }
         createIndexes(db);
     }
@@ -642,6 +660,35 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
     // VARREDURA DE PASTAS
     // =========================================================================
 
+    public String lookupPendingCategoryForFile(SQLiteDatabase db, File f, String lowerKey) {
+        if (db == null || f == null) return "";
+        String key = (lowerKey == null || lowerKey.isEmpty()) ? canonicalKey(f.getAbsolutePath()) : lowerKey;
+        if (!key.isEmpty()) {
+            try (Cursor c = db.rawQuery("SELECT category_path FROM library_pending_categories WHERE lower_path=? LIMIT 1", new String[] { key })) {
+                if (c.moveToFirst()) {
+                    String cat = normalizeCategoryPath(c.getString(0));
+                    if (!cat.isEmpty()) return cat;
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        String fnLow = f.getName() != null ? f.getName().toLowerCase(Locale.ROOT) : "";
+        long sz = f.isFile() ? f.length() : 0L;
+        if (!fnLow.isEmpty()) {
+            try (Cursor c = db.rawQuery(
+                "SELECT category_path FROM library_pending_categories WHERE file_name_lower=? AND (file_size=? OR file_size=0 OR ?=0) ORDER BY updated_at DESC LIMIT 1",
+                new String[] { fnLow, String.valueOf(sz), String.valueOf(sz) }
+            )) {
+                if (c.moveToFirst()) {
+                    String cat = normalizeCategoryPath(c.getString(0));
+                    if (!cat.isEmpty()) return cat;
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        return "";
+    }
+
     public JSObject scanFolder(String folderPath, boolean recursive, String defaultCategory, boolean deriveSubgroupsFromFolders) throws Exception {
         File root = resolveReadableFile(folderPath);
         if (root == null || !root.exists() || !root.isDirectory()) {
@@ -656,6 +703,7 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
         long now = System.currentTimeMillis();
         int added = 0;
         int skipped = 0;
+        int catUpdated = 0;
         Set<String> newGroups = new LinkedHashSet<>();
 
         db.beginTransaction();
@@ -664,6 +712,8 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
             fcv.put("path", root.getAbsolutePath());
             fcv.put("recursive", recursive ? 1 : 0);
             fcv.put("added_at", now);
+            fcv.put("default_category", baseCat);
+            fcv.put("derive_subgroups", deriveSubgroupsFromFolders ? 1 : 0);
             db.insertWithOnConflict("library_folders", null, fcv, SQLiteDatabase.CONFLICT_REPLACE);
 
             String rootPrefix = root.getAbsolutePath();
@@ -675,32 +725,50 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
                 if (fmt.isEmpty()) continue;
 
                 String cKey = canonicalKey(fp);
+                String pendingCat = lookupPendingCategoryForFile(db, f, cKey);
+
                 long existingId = -1;
                 long existingSize = 0;
-                try (Cursor c = db.rawQuery("SELECT id, IFNULL(file_size, 0) FROM library_books WHERE lower_path=?", new String[] { cKey })) {
+                String existingCat = "";
+                try (Cursor c = db.rawQuery("SELECT id, IFNULL(file_size, 0), IFNULL(category_path, '') FROM library_books WHERE lower_path=?", new String[] { cKey })) {
                     if (c.moveToFirst()) {
                         existingId = c.getLong(0);
                         existingSize = c.getLong(1);
+                        existingCat = c.isNull(2) ? "" : c.getString(2);
                     }
                 }
                 if (existingId > 0) {
                     long diskSize = f.length();
+                    ContentValues upd = new ContentValues();
                     if (diskSize > 0 && diskSize != existingSize) {
-                        ContentValues szCv = new ContentValues();
-                        szCv.put("file_size", diskSize);
-                        db.update("library_books", szCv, "id=?", new String[] { String.valueOf(existingId) });
+                        upd.put("file_size", diskSize);
+                    }
+                    if (!pendingCat.isEmpty() && existingCat.trim().isEmpty()) {
+                        String[] pParts = splitGroupAndSubgroup(pendingCat);
+                        upd.put("category_path", pendingCat);
+                        upd.put("all_categories", "\n" + pendingCat + "\n");
+                        upd.put("group_name", pParts[0]);
+                        upd.put("subgroup_name", pParts[1]);
+                        registerHierarchyPrefixes(pendingCat, newGroups);
+                        catUpdated++;
+                    }
+                    if (upd.size() > 0) {
+                        db.update("library_books", upd, "id=?", new String[] { String.valueOf(existingId) });
                     }
                     skipped++;
                     continue;
                 }
 
-                String catPath = baseCat;
-                if (deriveSubgroupsFromFolders && fp.startsWith(rootPrefix)) {
-                    String rel = fp.substring(rootPrefix.length());
-                    int lastSlash = rel.lastIndexOf('/');
-                    if (lastSlash > 0) {
-                        String relDir = normalizeCategoryPath(rel.substring(0, lastSlash));
-                        catPath = baseCat.isEmpty() ? relDir : normalizeCategoryPath(baseCat + "/" + relDir);
+                String catPath = pendingCat;
+                if (catPath.isEmpty()) {
+                    catPath = baseCat;
+                    if (deriveSubgroupsFromFolders && fp.startsWith(rootPrefix)) {
+                        String rel = fp.substring(rootPrefix.length());
+                        int lastSlash = rel.lastIndexOf('/');
+                        if (lastSlash > 0) {
+                            String relDir = normalizeCategoryPath(rel.substring(0, lastSlash));
+                            catPath = baseCat.isEmpty() ? relDir : normalizeCategoryPath(baseCat + "/" + relDir);
+                        }
                     }
                 }
                 if (!catPath.isEmpty()) {
@@ -770,6 +838,7 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
         res.put("scannedFiles", found.size());
         res.put("addedBooks", added);
         res.put("skippedExisting", skipped);
+        res.put("categoryUpdated", catUpdated);
         return res;
     }
 
@@ -1624,6 +1693,363 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
         }
         JSObject out = new JSObject();
         out.put("ok", true);
+        return out;
+    }
+
+    // =========================================================================
+    // CATEGORIA PESSOAL VIA EXPLORADOR + SINCRONIZAÇÃO AUTOMÁTICA DE ARQUIVOS
+    // =========================================================================
+
+    public JSObject getPersonalCategoriesAndMatches(List<String> paths) {
+        SQLiteDatabase db = getReadableDatabase();
+        Set<String> allGroups = new LinkedHashSet<>();
+
+        try (Cursor c = db.rawQuery("SELECT path FROM library_groups ORDER BY sort_order ASC, path COLLATE NOCASE ASC", null)) {
+            while (c.moveToNext()) {
+                String gp = normalizeCategoryPath(c.getString(0));
+                if (!gp.isEmpty()) registerHierarchyPrefixes(gp, allGroups);
+            }
+        } catch (Exception ignored) {
+        }
+
+        try (Cursor c = db.rawQuery("SELECT DISTINCT category_path FROM library_books WHERE is_hidden = 0 AND category_path != ''", null)) {
+            while (c.moveToNext()) {
+                String gp = normalizeCategoryPath(c.getString(0));
+                if (!gp.isEmpty()) registerHierarchyPrefixes(gp, allGroups);
+            }
+        } catch (Exception ignored) {
+        }
+
+        try (Cursor c = db.rawQuery("SELECT DISTINCT category_path FROM library_pending_categories WHERE category_path != ''", null)) {
+            while (c.moveToNext()) {
+                String gp = normalizeCategoryPath(c.getString(0));
+                if (!gp.isEmpty()) registerHierarchyPrefixes(gp, allGroups);
+            }
+        } catch (Exception ignored) {
+        }
+
+        List<String> sortedGroups = new ArrayList<>(allGroups);
+        Collections.sort(sortedGroups, (a, b) -> a.compareToIgnoreCase(b));
+        JSArray groupsArr = new JSArray();
+        for (String gp : sortedGroups) groupsArr.put(gp);
+
+        JSObject byPath = new JSObject();
+        if (paths != null) {
+            for (String rawP : paths) {
+                if (rawP == null || rawP.trim().isEmpty()) continue;
+                String p = rawP.trim();
+                String key = canonicalKey(p);
+                String foundCat = "";
+                try (Cursor c = db.rawQuery("SELECT category_path FROM library_pending_categories WHERE lower_path=? LIMIT 1", new String[] { key })) {
+                    if (c.moveToFirst()) foundCat = normalizeCategoryPath(c.getString(0));
+                } catch (Exception ignored) {
+                }
+                if (foundCat.isEmpty()) {
+                    try (Cursor c = db.rawQuery("SELECT category_path FROM library_books WHERE lower_path=? LIMIT 1", new String[] { key })) {
+                        if (c.moveToFirst()) foundCat = normalizeCategoryPath(c.getString(0));
+                    } catch (Exception ignored) {
+                    }
+                }
+                if (!foundCat.isEmpty()) {
+                    byPath.put(p, foundCat);
+                }
+            }
+        }
+
+        JSObject out = new JSObject();
+        out.put("ok", true);
+        out.put("groups", groupsArr);
+        out.put("categoriesByPath", byPath);
+        return out;
+    }
+
+    public JSObject assignPersonalCategoryForPaths(List<String> paths, String rawCategory) {
+        String normCat = normalizeCategoryPath(rawCategory);
+        SQLiteDatabase db = getWritableDatabase();
+        long now = System.currentTimeMillis();
+        int updatedCount = 0;
+
+        db.beginTransaction();
+        try {
+            if (!normCat.isEmpty()) {
+                Set<String> prefixes = new LinkedHashSet<>();
+                registerHierarchyPrefixes(normCat, prefixes);
+                for (String pref : prefixes) {
+                    ContentValues gcv = new ContentValues();
+                    gcv.put("path", pref);
+                    gcv.put("sort_order", 0);
+                    gcv.put("created_at", now);
+                    db.insertWithOnConflict("library_groups", null, gcv, SQLiteDatabase.CONFLICT_IGNORE);
+                }
+            }
+
+            String[] catParts = splitGroupAndSubgroup(normCat);
+            if (paths != null) {
+                for (String rawP : paths) {
+                    if (rawP == null || rawP.trim().isEmpty()) continue;
+                    File f = new File(rawP.trim());
+                    String abs = f.getAbsolutePath();
+                    String key = canonicalKey(abs);
+                    String fnLow = f.getName() != null ? f.getName().toLowerCase(Locale.ROOT) : "";
+                    long sz = f.isFile() ? f.length() : 0L;
+
+                    if (normCat.isEmpty()) {
+                        db.delete("library_pending_categories", "lower_path=?", new String[] { key });
+                    } else {
+                        ContentValues pcv = new ContentValues();
+                        pcv.put("lower_path", key);
+                        pcv.put("path", abs);
+                        pcv.put("file_name_lower", fnLow);
+                        pcv.put("file_size", sz);
+                        pcv.put("category_path", normCat);
+                        pcv.put("updated_at", now);
+                        db.insertWithOnConflict("library_pending_categories", null, pcv, SQLiteDatabase.CONFLICT_REPLACE);
+                    }
+
+                    ContentValues bcv = new ContentValues();
+                    bcv.put("category_path", normCat);
+                    bcv.put("all_categories", normCat.isEmpty() ? "" : ("\n" + normCat + "\n"));
+                    bcv.put("group_name", catParts[0]);
+                    bcv.put("subgroup_name", catParts[1]);
+                    db.update("library_books", bcv, "lower_path=?", new String[] { key });
+                    updatedCount++;
+                }
+            }
+
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+
+        JSObject out = new JSObject();
+        out.put("ok", true);
+        out.put("categoryPath", normCat);
+        out.put("updatedCount", updatedCount);
+        return out;
+    }
+
+    public JSObject transferPathMetadata(List<String> fromPaths, List<String> toPaths, boolean isCopy) {
+        if (fromPaths == null || toPaths == null || fromPaths.size() != toPaths.size()) {
+            JSObject out = new JSObject();
+            out.put("ok", false);
+            return out;
+        }
+
+        SQLiteDatabase db = getWritableDatabase();
+        long now = System.currentTimeMillis();
+        int migrated = 0;
+
+        db.beginTransaction();
+        try {
+            for (int i = 0; i < fromPaths.size(); i++) {
+                String fp = fromPaths.get(i);
+                String tp = toPaths.get(i);
+                if (fp == null || tp == null || fp.trim().isEmpty() || tp.trim().isEmpty()) continue;
+
+                File fromF = new File(fp.trim());
+                File toF = new File(tp.trim());
+                String fromAbs = fromF.getAbsolutePath();
+                String toAbs = toF.getAbsolutePath();
+                String fromKey = canonicalKey(fromAbs);
+                String toKey = canonicalKey(toAbs);
+
+                // 1. Transferência direta ou de subárvore em library_pending_categories
+                List<String[]> pendingMatches = new ArrayList<>();
+                try (Cursor c = db.rawQuery(
+                    "SELECT lower_path, path, category_path, file_size FROM library_pending_categories WHERE lower_path=? OR lower_path LIKE ?",
+                    new String[] { fromKey, fromKey + "/%" }
+                )) {
+                    while (c.moveToNext()) {
+                        pendingMatches.add(new String[] { c.getString(0), c.getString(1), c.getString(2), String.valueOf(c.getLong(3)) });
+                    }
+                }
+                for (String[] row : pendingMatches) {
+                    String oldKey = row[0];
+                    String oldPath = row[1];
+                    String cat = row[2];
+                    long sz = parseLongSafe(row[3], 0L);
+
+                    String newPath;
+                    String newKey;
+                    if (oldKey.equals(fromKey)) {
+                        newPath = toAbs;
+                        newKey = toKey;
+                    } else {
+                        String suffix = oldKey.substring(fromKey.length());
+                        newPath = toAbs + (oldPath.length() > fromAbs.length() ? oldPath.substring(fromAbs.length()) : suffix);
+                        newKey = toKey + suffix;
+                    }
+
+                    File nf = new File(newPath);
+                    ContentValues pcv = new ContentValues();
+                    pcv.put("lower_path", newKey);
+                    pcv.put("path", nf.getAbsolutePath());
+                    pcv.put("file_name_lower", nf.getName().toLowerCase(Locale.ROOT));
+                    pcv.put("file_size", nf.isFile() ? nf.length() : sz);
+                    pcv.put("category_path", cat);
+                    pcv.put("updated_at", now);
+                    db.insertWithOnConflict("library_pending_categories", null, pcv, SQLiteDatabase.CONFLICT_REPLACE);
+                    if (!isCopy && !newKey.equals(oldKey)) {
+                        db.delete("library_pending_categories", "lower_path=?", new String[] { oldKey });
+                    }
+                    migrated++;
+                }
+
+                // 2. Se for movimentação/renomeação, atualiza caminhos existentes em library_books preservando categoria e progresso
+                if (!isCopy) {
+                    List<String[]> bookMatches = new ArrayList<>();
+                    try (Cursor c = db.rawQuery(
+                        "SELECT id, lower_path, path FROM library_books WHERE lower_path=? OR lower_path LIKE ?",
+                        new String[] { fromKey, fromKey + "/%" }
+                    )) {
+                        while (c.moveToNext()) {
+                            bookMatches.add(new String[] { String.valueOf(c.getLong(0)), c.getString(1), c.getString(2) });
+                        }
+                    }
+                    for (String[] brow : bookMatches) {
+                        String bid = brow[0];
+                        String oldKey = brow[1];
+                        String oldPath = brow[2];
+                        String newPath = oldKey.equals(fromKey)
+                            ? toAbs
+                            : (toAbs + (oldPath.length() > fromAbs.length() ? oldPath.substring(fromAbs.length()) : oldKey.substring(fromKey.length())));
+                        String newKey = canonicalKey(newPath);
+                        File nf = new File(newPath);
+                        ContentValues bcv = new ContentValues();
+                        bcv.put("path", nf.getAbsolutePath());
+                        bcv.put("lower_path", newKey);
+                        bcv.put("file_name", nf.getName());
+                        db.update("library_books", bcv, "id=?", new String[] { bid });
+                        migrated++;
+                    }
+                }
+            }
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+
+        JSObject out = new JSObject();
+        out.put("ok", true);
+        out.put("migrated", migrated);
+        return out;
+    }
+
+    public JSObject syncAllRegisteredFoldersAndBooks() {
+        int addedTotal = 0;
+        int removedCount = 0;
+        int updatedCount = 0;
+
+        SQLiteDatabase db = getWritableDatabase();
+        List<Object[]> folders = new ArrayList<>();
+        try (Cursor c = db.rawQuery(
+            "SELECT path, recursive, IFNULL(default_category, ''), IFNULL(derive_subgroups, 1) FROM library_folders",
+            null
+        )) {
+            while (c.moveToNext()) {
+                folders.add(new Object[] { c.getString(0), c.getInt(1) == 1, c.getString(2), c.getInt(3) == 1 });
+            }
+        } catch (Exception ignored) {
+        }
+
+        for (Object[] fRow : folders) {
+            String fPath = (String) fRow[0];
+            boolean rec = (Boolean) fRow[1];
+            String defCat = (String) fRow[2];
+            boolean derive = (Boolean) fRow[3];
+            File root = resolveReadableFile(fPath);
+            if (root != null && root.exists() && root.isDirectory()) {
+                try {
+                    JSObject scanRes = scanFolder(root.getAbsolutePath(), rec, defCat, derive);
+                    addedTotal += scanRes.optInt("addedBooks", 0);
+                    updatedCount += scanRes.optInt("categoryUpdated", 0);
+                } catch (Exception ignored) {
+                }
+            }
+        }
+
+        // Verifica arquivos removidos ou com tamanho/categoria alterada
+        List<Long> missingIds = new ArrayList<>();
+        List<Object[]> sizeUpdates = new ArrayList<>();
+        List<Object[]> catUpdates = new ArrayList<>();
+
+        try (Cursor c = db.rawQuery("SELECT id, path, IFNULL(file_size, 0), IFNULL(category_path, '') FROM library_books", null)) {
+            while (c.moveToNext()) {
+                long id = c.getLong(0);
+                String p = c.getString(1);
+                long dbSize = c.getLong(2);
+                String dbCat = c.isNull(3) ? "" : c.getString(3);
+                if (p == null || p.trim().isEmpty()) continue;
+
+                File f = new File(p);
+                File parent = f.getParentFile();
+                boolean parentAccessible = parent != null && parent.exists() && parent.isDirectory();
+
+                if (parentAccessible && !f.exists()) {
+                    missingIds.add(id);
+                } else if (f.exists() && f.isFile()) {
+                    long diskSize = f.length();
+                    if (diskSize > 0 && diskSize != dbSize) {
+                        sizeUpdates.add(new Object[] { id, diskSize });
+                    }
+                    if (dbCat.trim().isEmpty()) {
+                        String pendingCat = lookupPendingCategoryForFile(db, f, canonicalKey(f.getAbsolutePath()));
+                        if (!pendingCat.isEmpty()) {
+                            catUpdates.add(new Object[] { id, pendingCat });
+                        }
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+
+        if (!missingIds.isEmpty() || !sizeUpdates.isEmpty() || !catUpdates.isEmpty()) {
+            long now = System.currentTimeMillis();
+            db.beginTransaction();
+            try {
+                for (Long mid : missingIds) {
+                    LibraryStudyStore.deleteBookStudyData(db, mid);
+                    db.delete("library_books", "id=?", new String[] { String.valueOf(mid) });
+                    removedCount++;
+                }
+                for (Object[] su : sizeUpdates) {
+                    ContentValues cv = new ContentValues();
+                    cv.put("file_size", (Long) su[1]);
+                    db.update("library_books", cv, "id=?", new String[] { String.valueOf(su[0]) });
+                    updatedCount++;
+                }
+                Set<String> newGroups = new LinkedHashSet<>();
+                for (Object[] cu : catUpdates) {
+                    String cp = (String) cu[1];
+                    String[] parts = splitGroupAndSubgroup(cp);
+                    ContentValues cv = new ContentValues();
+                    cv.put("category_path", cp);
+                    cv.put("all_categories", "\n" + cp + "\n");
+                    cv.put("group_name", parts[0]);
+                    cv.put("subgroup_name", parts[1]);
+                    db.update("library_books", cv, "id=?", new String[] { String.valueOf(cu[0]) });
+                    registerHierarchyPrefixes(cp, newGroups);
+                    updatedCount++;
+                }
+                for (String gp : newGroups) {
+                    ContentValues gcv = new ContentValues();
+                    gcv.put("path", gp);
+                    gcv.put("sort_order", 0);
+                    gcv.put("created_at", now);
+                    db.insertWithOnConflict("library_groups", null, gcv, SQLiteDatabase.CONFLICT_IGNORE);
+                }
+                db.setTransactionSuccessful();
+            } finally {
+                db.endTransaction();
+            }
+        }
+
+        JSObject out = new JSObject();
+        out.put("ok", true);
+        out.put("changed", (addedTotal + removedCount + updatedCount) > 0);
+        out.put("addedBooks", addedTotal);
+        out.put("removedBooks", removedCount);
+        out.put("updatedBooks", updatedCount);
         return out;
     }
 }

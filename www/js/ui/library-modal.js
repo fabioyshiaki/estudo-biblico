@@ -1,4 +1,5 @@
 import { appLogger } from '../core/logger.js';
+import { eventBus, EVENTS } from '../core/events.js';
 import {
   getWorkspaceState,
   patchWorkspaceState
@@ -811,6 +812,11 @@ export async function openLibraryModal({
   };
   window.addEventListener('app:library-menu-action', onLibraryMenuAction);
 
+  const unsubLibraryUpdated = eventBus.on(EVENTS.LIBRARY_UPDATED, () => {
+    if (destroyed || suspended || state.loadingBooks) return;
+    refreshAll({ keepScroll: true, forceSummary: true });
+  });
+
   const onKeyDown = (ev) => {
     if (destroyed || suspended) return;
     if (ev.key === 'Escape') {
@@ -845,6 +851,7 @@ export async function openLibraryModal({
     if (docked) clearWorkspaceTopbarOwner('library');
     window.removeEventListener('keydown', onKeyDown);
     window.removeEventListener('app:library-menu-action', onLibraryMenuAction);
+    if (typeof unsubLibraryUpdated === 'function') unsubLibraryUpdated();
     if (searchDebounce) {
       window.clearTimeout(searchDebounce);
       searchDebounce = null;

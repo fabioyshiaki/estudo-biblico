@@ -1422,7 +1422,12 @@ export function openExegesisModal({
   const unsubSources = eventBus.on(EVENTS.SOURCES_UPDATED, () => {
     if (destroyed) return;
     if (exgState.catalogOpen) setCatalogOpen(true);
-    refreshPrimaryReplica();
+    if (['bible', 'commentary', 'dictionary'].includes(exgState.activeResource)) {
+      mountPrimaryReplica();
+    } else {
+      refreshPrimaryReplica();
+    }
+    syncUnifiedTopbar();
   });
 
   const unsubPrefs = eventBus.on(EVENTS.PREFS_CHANGED, () => {

@@ -1,5 +1,6 @@
 export const EVENTS = Object.freeze({
   SOURCES_UPDATED: 'sources:updated',
+  LIBRARY_UPDATED: 'library:updated',
   MODULE_CHANGED: 'module:changed',
   DICT_CHANGED: 'dict:changed',
   COMMENTARY_CHANGED: 'commentary:changed',

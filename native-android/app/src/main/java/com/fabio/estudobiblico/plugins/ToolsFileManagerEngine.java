@@ -322,6 +322,7 @@ public final class ToolsFileManagerEngine {
         int copiedCount = 0;
         int failedCount = 0;
         JSArray errors = new JSArray();
+        JSArray transferred = new JSArray();
 
         for (String p : paths) {
             if (p == null || p.trim().isEmpty()) continue;
@@ -340,6 +341,10 @@ public final class ToolsFileManagerEngine {
                 File target = resolveTargetFile(destDir, src.getName(), overwrite);
                 copyRecursively(src, target);
                 copiedCount++;
+                JSObject item = new JSObject();
+                item.put("fromPath", src.getAbsolutePath());
+                item.put("toPath", target.getAbsolutePath());
+                transferred.put(item);
             } catch (Exception e) {
                 failedCount++;
                 errors.put(src.getName() + ": " + e.getMessage());
@@ -351,6 +356,7 @@ public final class ToolsFileManagerEngine {
         ret.put("copiedCount", copiedCount);
         ret.put("failedCount", failedCount);
         ret.put("errors", errors);
+        ret.put("transferred", transferred);
         return ret;
     }
 
@@ -363,6 +369,7 @@ public final class ToolsFileManagerEngine {
         int movedCount = 0;
         int failedCount = 0;
         JSArray errors = new JSArray();
+        JSArray transferred = new JSArray();
 
         for (String p : paths) {
             if (p == null || p.trim().isEmpty()) continue;
@@ -393,6 +400,10 @@ public final class ToolsFileManagerEngine {
                     deleteRecursively(src);
                     movedCount++;
                 }
+                JSObject item = new JSObject();
+                item.put("fromPath", src.getAbsolutePath());
+                item.put("toPath", target.getAbsolutePath());
+                transferred.put(item);
             } catch (Exception e) {
                 failedCount++;
                 errors.put(src.getName() + ": " + e.getMessage());
@@ -404,6 +415,7 @@ public final class ToolsFileManagerEngine {
         ret.put("movedCount", movedCount);
         ret.put("failedCount", failedCount);
         ret.put("errors", errors);
+        ret.put("transferred", transferred);
         return ret;
     }
 

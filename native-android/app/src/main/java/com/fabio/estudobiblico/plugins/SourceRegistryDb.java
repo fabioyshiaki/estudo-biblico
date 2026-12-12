@@ -239,6 +239,69 @@ public class SourceRegistryDb extends SQLiteOpenHelper {
         return result;
     }
 
+    public synchronized Map<String, long[]> getModulesStatForSource(long sourceId) {
+        SQLiteDatabase db = getReadableDatabase();
+        Map<String, long[]> map = new HashMap<>();
+        try (Cursor c = db.rawQuery(
+                "SELECT path, file_size, last_modified FROM modules WHERE source_id = ?",
+                new String[]{String.valueOf(sourceId)}
+        )) {
+            while (c.moveToNext()) {
+                map.put(c.getString(0), new long[]{c.getLong(1), c.getLong(2)});
+            }
+        }
+        return map;
+    }
+
+    public synchronized void applySourceIncrementalSync(
+            long sourceId,
+            Set<String> keepPaths,
+            List<ContentValues> freshOrUpdatedItems
+    ) {
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            Map<String, Integer> prevFavorites = new HashMap<>();
+            List<String> existingPaths = new ArrayList<>();
+            try (Cursor c = db.rawQuery(
+                    "SELECT path, is_favorite FROM modules WHERE source_id = ?",
+                    new String[]{String.valueOf(sourceId)}
+            )) {
+                while (c.moveToNext()) {
+                    String p = c.getString(0);
+                    existingPaths.add(p);
+                    prevFavorites.put(p, c.getInt(1));
+                }
+            }
+
+            Set<String> updatedSet = new HashSet<>();
+            for (ContentValues item : freshOrUpdatedItems) {
+                String p = item.getAsString("path");
+                if (p != null) updatedSet.add(p);
+            }
+
+            for (String p : existingPaths) {
+                if ((keepPaths == null || !keepPaths.contains(p)) && !updatedSet.contains(p)) {
+                    db.delete("modules", "source_id = ? AND path = ?", new String[]{String.valueOf(sourceId), p});
+                }
+            }
+
+            for (ContentValues item : freshOrUpdatedItems) {
+                ContentValues copy = new ContentValues(item);
+                copy.put("source_id", sourceId);
+                String modPath = copy.getAsString("path");
+                if (modPath != null && prevFavorites.containsKey(modPath)) {
+                    copy.put("is_favorite", prevFavorites.get(modPath));
+                }
+                db.insertWithOnConflict("modules", null, copy, SQLiteDatabase.CONFLICT_REPLACE);
+            }
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+            registeredPathsCache = null;
+        }
+    }
+
     public boolean isRegisteredModulePath(String path) {
         if (path == null || path.trim().isEmpty()) {
             return false;

@@ -14,6 +14,7 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
 import org.json.JSONArray;
+import org.json.JSONObject;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -260,6 +261,10 @@ public class LibraryReaderPlugin extends Plugin {
             : abs.toLowerCase(Locale.ROOT);
 
         String normCat = LibraryCatalogDb.normalizeCategoryPath(categoryPath);
+        SQLiteDatabase db = catalogDb.getWritableDatabase();
+        if (normCat.isEmpty()) {
+            normCat = catalogDb.lookupPendingCategoryForFile(db, f, lowerKey);
+        }
         int slash = normCat.indexOf('/');
         String grp = slash >= 0 ? normCat.substring(0, slash).trim() : normCat;
         String sub = slash >= 0 ? normCat.substring(slash + 1).trim() : "";
@@ -268,7 +273,6 @@ public class LibraryReaderPlugin extends Plugin {
         int dot = fileName.lastIndexOf('.');
         String title = dot > 0 ? fileName.substring(0, dot).trim() : fileName;
 
-        SQLiteDatabase db = catalogDb.getWritableDatabase();
         long existingId = -1;
         try (Cursor c = db.rawQuery("SELECT id FROM library_books WHERE lower_path=?", new String[] { lowerKey })) {
             if (c.moveToFirst()) existingId = c.getLong(0);
@@ -703,6 +707,59 @@ public class LibraryReaderPlugin extends Plugin {
             out.put("ok", del > 0);
             call.resolve(out);
         });
+    }
+
+    @PluginMethod
+    public void getPersonalCategories(PluginCall call) {
+        final JSArray arr = call.getArray("paths");
+        final List<String> paths = new ArrayList<>();
+        if (arr != null) {
+            for (int i = 0; i < arr.length(); i++) {
+                String p = arr.optString(i, "");
+                if (p != null && !p.trim().isEmpty()) paths.add(p.trim());
+            }
+        }
+        runDb(call, () -> call.resolve(catalogDb.getPersonalCategoriesAndMatches(paths)));
+    }
+
+    @PluginMethod
+    public void assignPersonalCategory(PluginCall call) {
+        final JSArray arr = call.getArray("paths");
+        final String categoryPath = call.getString("categoryPath", "");
+        final List<String> paths = new ArrayList<>();
+        if (arr != null) {
+            for (int i = 0; i < arr.length(); i++) {
+                String p = arr.optString(i, "");
+                if (p != null && !p.trim().isEmpty()) paths.add(p.trim());
+            }
+        }
+        runDb(call, () -> call.resolve(catalogDb.assignPersonalCategoryForPaths(paths, categoryPath)));
+    }
+
+    @PluginMethod
+    public void transferPathMetadata(PluginCall call) {
+        final JSArray arr = call.getArray("transfers");
+        final boolean isCopy = Boolean.TRUE.equals(call.getBoolean("isCopy", false));
+        final List<String> fromPaths = new ArrayList<>();
+        final List<String> toPaths = new ArrayList<>();
+        if (arr != null) {
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject obj = arr.optJSONObject(i);
+                if (obj == null) continue;
+                String fp = obj.optString("fromPath", "");
+                String tp = obj.optString("toPath", "");
+                if (!fp.isEmpty() && !tp.isEmpty()) {
+                    fromPaths.add(fp);
+                    toPaths.add(tp);
+                }
+            }
+        }
+        runDb(call, () -> call.resolve(catalogDb.transferPathMetadata(fromPaths, toPaths, isCopy)));
+    }
+
+    @PluginMethod
+    public void syncCatalogChanges(PluginCall call) {
+        runHeavy(call, () -> call.resolve(catalogDb.syncAllRegisteredFoldersAndBooks()));
     }
 
     @PluginMethod

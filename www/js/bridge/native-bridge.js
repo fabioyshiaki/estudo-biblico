@@ -363,6 +363,9 @@ function createWebFallback() {
     async refreshSources() {
       return { sources: mockState.sources, modules: mockState.modules };
     },
+    async syncChangedSources() {
+      return { changed: false };
+    },
     async setModuleFavorite({ moduleId, favorite }) {
       mockState.modules.forEach((m) => {
         if (m.id === moduleId) m.isFavorite = Boolean(favorite);
@@ -1000,6 +1003,12 @@ export const nativeBridge = {
   refreshSources() {
     return runLogged('NATIVE', 'refreshSources', '', () =>
       invokeMethod('refreshSources')
+    );
+  },
+
+  syncChangedSources() {
+    return runLogged('NATIVE', 'syncChangedSources', '', () =>
+      invokeMethod('syncChangedSources')
     );
   },
 

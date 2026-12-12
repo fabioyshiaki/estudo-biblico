@@ -17,6 +17,7 @@ import {
   getBookCoverDataUrl
 } from '../formats/library-service.js';
 import { getWorkspaceTopbarAnchorTop } from '../core/workspace-topbar-bridge.js';
+import { eventBus, EVENTS } from '../core/events.js';
 import {
   buildAutoLoadSentinelHtml,
   bindAutoLoadSentinel
@@ -1200,6 +1201,17 @@ export function mountExegesisLibraryReplica({
     });
   }
 
+  const unsubLibraryUpdated = eventBus.on(EVENTS.LIBRARY_UPDATED, async () => {
+    if (destroyed) return;
+    shelf.summary = null;
+    if (!activeBook) {
+      renderShelfShell();
+    } else {
+      shelf.summary = await getLibrarySummary({ force: true }).catch(() => null);
+      if (!destroyed) onStateChange({});
+    }
+  });
+
   if (activeBook) renderActiveBook();
   else renderShelfShell();
 
@@ -1240,6 +1252,7 @@ export function mountExegesisLibraryReplica({
     },
     destroy() {
       destroyed = true;
+      if (typeof unsubLibraryUpdated === 'function') unsubLibraryUpdated();
       closeTopbarMenu();
       disconnectCoverObserver();
       destroyActiveReader();

@@ -10,6 +10,12 @@
 import { nativeBridge } from '../bridge/native-bridge.js';
 import { eventBus, EVENTS } from '../core/events.js';
 import { renderUiIcon } from './ui-icons.js';
+import {
+  getPersonalCategoriesForPaths,
+  assignPersonalCategoryToPaths,
+  notifyExplorerTransferForLibrary,
+  syncLibraryCatalogChanges
+} from '../formats/library-service.js';
 
 const STORAGE_STATE_KEY = 'estudo_biblico_tools_fm_v1';
 const DEFAULT_LEFT_PATH = '/storage/emulated/0/Download';
@@ -796,6 +802,50 @@ export function ensureFileExplorerStyles() {
       gap: 8px;
       margin-top: 4px;
     }
+    .tfm-cat-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      max-height: 180px;
+      overflow-y: auto;
+      padding: 6px;
+      border-radius: 9px;
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
+      background: var(--bg-app, #f5f1e8);
+    }
+    .tfm-cat-opt {
+      padding: 5px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.18));
+      background: var(--bg-surface, #ffffff);
+      color: var(--text-main, #1f2328);
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      text-align: left;
+    }
+    .tfm-cat-opt.is-selected {
+      background: var(--accent-soft, rgba(39, 76, 119, 0.14));
+      border-color: var(--accent, #274c77);
+      color: var(--accent, #274c77);
+      font-weight: 700;
+    }
+    .tfm-cat-pill {
+      display: inline-block;
+      margin-top: 3px;
+      padding: 1px 7px;
+      border-radius: 999px;
+      font-size: 10.5px;
+      font-weight: 700;
+      color: var(--accent, #274c77);
+      background: var(--accent-soft, rgba(39, 76, 119, 0.1));
+      border: 1px solid color-mix(in srgb, var(--accent, #274c77) 26%, transparent);
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
   `;
 }
 
@@ -883,6 +933,7 @@ export function createToolsFileExplorer({
   let busyMessage = '';
   let deleteArmed = false;
   let deleteArmTimer = null;
+  const personalCatMap = new Map();
   let destroyed = false;
 
   function otherPaneId(paneId) {
@@ -975,6 +1026,22 @@ export function createToolsFileExplorer({
       saveExplorerState(panes, viewLayout);
       render();
       scheduleVisiblePreviews(paneId);
+      const filePaths = pane.entries.filter((e) => !e.isDirectory).map((e) => e.path);
+      if (filePaths.length > 0) {
+        getPersonalCategoriesForPaths(filePaths).then((catRes) => {
+          if (destroyed || !catRes || !catRes.categoriesByPath) return;
+          let changed = false;
+          for (const fp of filePaths) {
+            const nextCat = String(catRes.categoriesByPath[fp] || '');
+            if ((personalCatMap.get(fp) || '') !== nextCat) {
+              if (nextCat) personalCatMap.set(fp, nextCat);
+              else personalCatMap.delete(fp);
+              changed = true;
+            }
+          }
+          if (changed) renderPaneBodyOnly(paneId);
+        }).catch(() => {});
+      }
     } catch (err) {
       if (destroyed || seq !== pane.loadSeq) return;
       const msg = String((err && err.message) || 'Não foi possível abrir esta pasta.');
@@ -1181,6 +1248,7 @@ export function createToolsFileExplorer({
                 <div class="tfm-card-body">
                   <div class="tfm-card-title" ${isDoc ? `data-tfm-title-path="${escapeHtml(e.path)}"` : ''}>${escapeHtml(titleText)}</div>
                   <div class="tfm-card-sub" ${isDoc ? `data-tfm-meta-path="${escapeHtml(e.path)}"` : ''}>${escapeHtml(subParts.join(' • '))}</div>
+                  ${!e.isDirectory && personalCatMap.get(e.path) ? `<span class="tfm-cat-pill" title="Categoria Pessoal">${escapeHtml(personalCatMap.get(e.path))}</span>` : ''}
                 </div>
               </div>
             `;
@@ -1221,6 +1289,7 @@ export function createToolsFileExplorer({
               <div class="tfm-row-info">
                 <div class="tfm-row-name" ${isDoc ? `data-tfm-title-path="${escapeHtml(e.path)}"` : ''}>${escapeHtml(titleText)}</div>
                 <div class="tfm-row-meta" ${isDoc ? `data-tfm-meta-path="${escapeHtml(e.path)}"` : ''}>${escapeHtml(metaParts.join(' • '))}</div>
+                ${!e.isDirectory && personalCatMap.get(e.path) ? `<span class="tfm-cat-pill" title="Categoria Pessoal">${escapeHtml(personalCatMap.get(e.path))}</span>` : ''}
               </div>
             </div>
           `;
@@ -1322,10 +1391,23 @@ export function createToolsFileExplorer({
     return out;
   }
 
+  function getSelectedFilePaths(pane) {
+    if (!pane || !pane.selected || pane.selected.size === 0) return [];
+    const byPath = new Map((pane.entries || []).map((e) => [e.path, e]));
+    const out = [];
+    for (const p of pane.selected) {
+      const entry = byPath.get(p);
+      if (entry && entry.isDirectory) continue;
+      out.push(p);
+    }
+    return out;
+  }
+
   function renderActionBarHtml() {
     const activePane = panes[activePaneId];
     const selCount = activePane.selected.size;
     const epubSel = getSelectedEpubPaths(activePane);
+    const fileSel = getSelectedFilePaths(activePane);
     const otherLabel = activePaneId === 'left' ? 'Tela 2' : 'Tela 1';
     const disabled = Boolean(busyMessage);
 
@@ -1339,6 +1421,11 @@ export function createToolsFileExplorer({
             ${renderUiIcon('plus', { size: 13 })}
             <span>Pasta</span>
           </button>
+          ${fileSel.length > 0 ? `
+            <button type="button" class="tfm-act-btn" data-tfm-act="set_category" ${disabled ? 'disabled' : ''} title="Definir Categoria Pessoal para a Biblioteca">
+              Categoria${fileSel.length > 1 ? ` (${fileSel.length})` : ''}
+            </button>
+          ` : ''}
           ${epubSel.length > 0 ? `
             <button type="button" class="tfm-act-btn tfm-act-btn--primary" data-tfm-act="send_epub_pdf" ${disabled ? 'disabled' : ''} title="Enviar EPUB(s) selecionados para a fila do conversor EPUB para PDF">
               EPUB &rarr; PDF${epubSel.length > 1 ? ` (${epubSel.length})` : ''}
@@ -1394,6 +1481,46 @@ export function createToolsFileExplorer({
           <div class="tfm-dialog-card">
             <h3 class="tfm-dialog-title">Renomear item</h3>
             <input type="text" id="tfm-dlg-input" class="tfm-dialog-input" value="${escapeHtml(inlineDialog.value || '')}" autocomplete="off" />
+            <div class="tfm-dialog-foot">
+              <button type="button" class="tfm-act-btn" data-tfm-dlg-close="1">Cancelar</button>
+              <button type="button" class="tfm-act-btn tfm-act-btn--primary" id="tfm-dlg-confirm">Salvar</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    if (inlineDialog.kind === 'category') {
+      const saved = Array.isArray(inlineDialog.savedCategories) ? inlineDialog.savedCategories : [];
+      const curVal = String(inlineDialog.value || '');
+      const count = Array.isArray(inlineDialog.paths) ? inlineDialog.paths.length : 0;
+      return `
+        <div class="tfm-dialog-backdrop" data-tfm-dlg-close="1">
+          <div class="tfm-dialog-card">
+            <h3 class="tfm-dialog-title">Categoria Pessoal (Biblioteca)</h3>
+            <div style="font-size:12px;color:var(--text-muted);">
+              ${count} arquivo(s) selecionado(s). Toque em uma opção salva para preencher e editar antes de salvar:
+            </div>
+            ${inlineDialog.loading ? `
+              <div style="font-size:12px;color:var(--text-muted);">Carregando categorias pessoais salvas...</div>
+            ` : (saved.length > 0 ? `
+              <div class="tfm-cat-list">
+                ${saved.map((gp) => `
+                  <button type="button" class="tfm-cat-opt${curVal === gp ? ' is-selected' : ''}" data-tfm-pick-cat="${escapeHtml(gp)}">
+                    ${escapeHtml(gp)}
+                  </button>
+                `).join('')}
+              </div>
+            ` : `
+              <div style="font-size:12px;color:var(--text-muted);">Nenhuma categoria pessoal salva ainda. Digite abaixo para criar.</div>
+            `)}
+            <div style="display:flex;flex-direction:column;gap:5px;">
+              <label for="tfm-dlg-input" style="font-size:12px;font-weight:700;">Editar texto da categoria pessoal (use / para subcategoria)</label>
+              <div style="display:flex;gap:6px;align-items:center;">
+                <input type="text" id="tfm-dlg-input" class="tfm-dialog-input" value="${escapeHtml(curVal)}" placeholder="Ex.: Teologia/Sistemática" autocomplete="off" />
+                <button type="button" class="tfm-act-btn" id="tfm-dlg-clear-cat" title="Limpar campo">Limpar</button>
+              </div>
+            </div>
             <div class="tfm-dialog-foot">
               <button type="button" class="tfm-act-btn" data-tfm-dlg-close="1">Cancelar</button>
               <button type="button" class="tfm-act-btn tfm-act-btn--primary" id="tfm-dlg-confirm">Salvar</button>
@@ -1470,6 +1597,19 @@ export function createToolsFileExplorer({
         : await nativeBridge.fmCopy(list, cleanDest, false);
       if (destroyed) return;
 
+      const transferred = Array.isArray(res && res.transferred) ? res.transferred : [];
+      if (transferred.length > 0) {
+        for (const tr of transferred) {
+          const cat = personalCatMap.get(tr.fromPath);
+          if (cat) {
+            personalCatMap.set(tr.toPath, cat);
+            if (mode === 'move') personalCatMap.delete(tr.fromPath);
+          }
+        }
+        await notifyExplorerTransferForLibrary(transferred, mode === 'copy');
+        syncLibraryCatalogChanges({ silent: true }).catch(() => {});
+      }
+
       const count = mode === 'move'
         ? Number(res && res.movedCount) || 0
         : Number(res && res.copiedCount) || 0;
@@ -1533,6 +1673,7 @@ export function createToolsFileExplorer({
           : `${deleted} item(ns) apagado(s).`
       );
       activePane.selected.clear();
+      syncLibraryCatalogChanges({ silent: true }).catch(() => {});
     } catch (err) {
       notify((err && err.message) || 'Erro ao apagar itens.');
     } finally {
@@ -1556,6 +1697,48 @@ export function createToolsFileExplorer({
     } finally {
       busyMessage = '';
       if (!destroyed) render();
+    }
+  }
+
+  async function openCategoryDialog(filePaths) {
+    if (!filePaths.length) return;
+    const initialShared = filePaths.map((p) => personalCatMap.get(p) || '');
+    const first = initialShared[0] || '';
+    const allSame = initialShared.every((c) => c === first);
+
+    inlineDialog = {
+      kind: 'category',
+      paths: filePaths,
+      value: allSame ? first : '',
+      savedCategories: [],
+      loading: true
+    };
+    render();
+
+    try {
+      const res = await getPersonalCategoriesForPaths(filePaths);
+      if (destroyed || !inlineDialog || inlineDialog.kind !== 'category') return;
+      inlineDialog.savedCategories = Array.isArray(res && res.groups) ? res.groups : [];
+      if (!inlineDialog.value && res && res.categoriesByPath) {
+        const vals = filePaths.map((p) => res.categoriesByPath[p] || '');
+        if (vals[0] && vals.every((v) => v === vals[0])) {
+          inlineDialog.value = vals[0];
+        }
+      }
+      inlineDialog.loading = false;
+      render();
+      window.requestAnimationFrame(() => {
+        const inp = hostEl?.querySelector('#tfm-dlg-input');
+        if (inp) {
+          inp.focus();
+          const len = inp.value.length;
+          try { inp.setSelectionRange(len, len); } catch (_) {}
+        }
+      });
+    } catch (_) {
+      if (destroyed || !inlineDialog || inlineDialog.kind !== 'category') return;
+      inlineDialog.loading = false;
+      render();
     }
   }
 
@@ -1595,13 +1778,49 @@ export function createToolsFileExplorer({
       busyMessage = 'Renomeando...';
       render();
       try {
-        await nativeBridge.fmRename(dlg.targetPath, val);
+        const res = await nativeBridge.fmRename(dlg.targetPath, val);
+        if (res && res.toPath) {
+          const prevCat = personalCatMap.get(dlg.targetPath);
+          if (prevCat) {
+            personalCatMap.set(res.toPath, prevCat);
+            personalCatMap.delete(dlg.targetPath);
+          }
+          await notifyExplorerTransferForLibrary([{ fromPath: dlg.targetPath, toPath: res.toPath }], false);
+          syncLibraryCatalogChanges({ silent: true }).catch(() => {});
+        }
         notify(`Renomeado para "${val}".`);
       } catch (err) {
         notify((err && err.message) || 'Erro ao renomear item.');
       } finally {
         busyMessage = '';
         if (!destroyed) reloadBothPanes();
+      }
+      return;
+    }
+
+    if (dlg.kind === 'category') {
+      const targetPaths = Array.isArray(dlg.paths) ? dlg.paths : [];
+      inlineDialog = null;
+      busyMessage = 'Salvando categoria pessoal...';
+      render();
+      try {
+        const res = await assignPersonalCategoryToPaths(targetPaths, val);
+        const savedCat = String((res && res.categoryPath !== undefined ? res.categoryPath : val) || '').trim();
+        for (const p of targetPaths) {
+          if (savedCat) personalCatMap.set(p, savedCat);
+          else personalCatMap.delete(p);
+        }
+        notify(
+          savedCat
+            ? `Categoria pessoal "${savedCat}" salva em ${targetPaths.length} arquivo(s). Seleção mantida para mover.`
+            : `Categoria pessoal removida de ${targetPaths.length} arquivo(s). Seleção mantida.`
+        );
+      } catch (err) {
+        notify((err && err.message) || 'Erro ao salvar categoria pessoal.');
+      } finally {
+        busyMessage = '';
+        // Mantém os arquivos selecionados prontos para serem movidos
+        if (!destroyed) render();
       }
     }
   }
@@ -1635,6 +1854,16 @@ export function createToolsFileExplorer({
       window.requestAnimationFrame(() => {
         hostEl?.querySelector('#tfm-dlg-input')?.focus();
       });
+      return;
+    }
+
+    if (action === 'set_category') {
+      const filePaths = getSelectedFilePaths(activePane);
+      if (!filePaths.length) {
+        notify('Selecione pelo menos um arquivo (não pasta) para definir a categoria.');
+        return;
+      }
+      openCategoryDialog(filePaths);
       return;
     }
 
@@ -1765,6 +1994,36 @@ export function createToolsFileExplorer({
     if (ev.target.closest('[data-tfm-req-perm]')) {
       ev.stopPropagation();
       requestAndroidAccess();
+      return;
+    }
+
+    const pickCatBtn = ev.target.closest('[data-tfm-pick-cat]');
+    if (pickCatBtn && inlineDialog && inlineDialog.kind === 'category') {
+      ev.stopPropagation();
+      const chosen = pickCatBtn.getAttribute('data-tfm-pick-cat') || '';
+      inlineDialog.value = chosen;
+      const inp = hostEl?.querySelector('#tfm-dlg-input');
+      if (inp) {
+        inp.value = chosen;
+        inp.focus();
+        const len = inp.value.length;
+        try { inp.setSelectionRange(len, len); } catch (_) {}
+      }
+      hostEl?.querySelectorAll('[data-tfm-pick-cat]').forEach((btn) => {
+        btn.classList.toggle('is-selected', (btn.getAttribute('data-tfm-pick-cat') || '') === chosen);
+      });
+      return;
+    }
+
+    if (ev.target.closest('#tfm-dlg-clear-cat') && inlineDialog && inlineDialog.kind === 'category') {
+      ev.stopPropagation();
+      inlineDialog.value = '';
+      const inp = hostEl?.querySelector('#tfm-dlg-input');
+      if (inp) {
+        inp.value = '';
+        inp.focus();
+      }
+      hostEl?.querySelectorAll('[data-tfm-pick-cat]').forEach((btn) => btn.classList.remove('is-selected'));
       return;
     }
 

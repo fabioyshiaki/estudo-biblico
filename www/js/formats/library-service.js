@@ -5,6 +5,7 @@
  */
 
 import { appLogger } from '../core/logger.js';
+import { eventBus, EVENTS } from '../core/events.js';
 
 const LIBRARY_PREFS_KEY = 'estudo_biblico_library_prefs_v1';
 
@@ -946,6 +947,90 @@ export async function searchInEpubBook(path, query, { maxResults = 40 } = {}) {
     query: String(query || ''),
     maxResults: Number(maxResults) || 40
   });
+}
+
+// ============================================================================
+// CATEGORIAS PESSOAIS VIA EXPLORADOR + SINCRONIZAÇÃO AUTOMÁTICA DE ARQUIVOS
+// ============================================================================
+
+export async function getPersonalCategoriesForPaths(paths = []) {
+  const cleanPaths = (Array.isArray(paths) ? paths : []).map((p) => String(p || '').trim()).filter(Boolean);
+  const plugin = getPlugin();
+  if (!plugin || typeof plugin.getPersonalCategories !== 'function') {
+    return { ok: true, groups: [], categoriesByPath: {} };
+  }
+  try {
+    const res = await plugin.getPersonalCategories({ paths: cleanPaths });
+    return {
+      ok: true,
+      groups: Array.isArray(res && res.groups) ? res.groups : [],
+      categoriesByPath: (res && res.categoriesByPath && typeof res.categoriesByPath === 'object') ? res.categoriesByPath : {}
+    };
+  } catch (err) {
+    return { ok: false, groups: [], categoriesByPath: {} };
+  }
+}
+
+export async function assignPersonalCategoryToPaths(paths = [], categoryPath = '') {
+  const cleanPaths = (Array.isArray(paths) ? paths : []).map((p) => String(p || '').trim()).filter(Boolean);
+  const cleanCat = String(categoryPath || '').trim();
+  const plugin = getPlugin();
+  if (!plugin || typeof plugin.assignPersonalCategory !== 'function') {
+    return { ok: false, categoryPath: cleanCat, updatedCount: 0 };
+  }
+  const res = await plugin.assignPersonalCategory({
+    paths: cleanPaths,
+    categoryPath: cleanCat
+  });
+  invalidateLibraryCache({ keepCovers: true });
+  eventBus.emit(EVENTS.LIBRARY_UPDATED, { reason: 'personal_category', categoryPath: cleanCat });
+  return res || { ok: true, categoryPath: cleanCat, updatedCount: cleanPaths.length };
+}
+
+export async function notifyExplorerTransferForLibrary(transfers = [], isCopy = false) {
+  const list = Array.isArray(transfers)
+    ? transfers.filter((t) => t && t.fromPath && t.toPath)
+    : [];
+  if (!list.length) return { ok: true, migrated: 0 };
+  const plugin = getPlugin();
+  if (!plugin || typeof plugin.transferPathMetadata !== 'function') {
+    return { ok: false, migrated: 0 };
+  }
+  try {
+    const res = await plugin.transferPathMetadata({
+      transfers: list,
+      isCopy: Boolean(isCopy)
+    });
+    if (res && Number(res.migrated) > 0) {
+      invalidateLibraryCache({ keepCovers: true });
+    }
+    return res || { ok: true, migrated: 0 };
+  } catch (err) {
+    return { ok: false, migrated: 0 };
+  }
+}
+
+export async function syncLibraryCatalogChanges({ silent = false } = {}) {
+  const plugin = getPlugin();
+  if (!plugin || typeof plugin.syncCatalogChanges !== 'function') {
+    return { ok: true, changed: false };
+  }
+  try {
+    const res = await plugin.syncCatalogChanges();
+    if (res && res.changed) {
+      invalidateLibraryCache({ keepCovers: true });
+      eventBus.emit(EVENTS.LIBRARY_UPDATED, {
+        reason: 'auto_sync',
+        addedBooks: Number(res.addedBooks) || 0,
+        removedBooks: Number(res.removedBooks) || 0,
+        updatedBooks: Number(res.updatedBooks) || 0
+      });
+    }
+    return res || { ok: true, changed: false };
+  } catch (err) {
+    if (!silent) appLogger.warn('LIBRARY', 'Falha ao verificar alterações da Biblioteca', err);
+    return { ok: false, changed: false };
+  }
 }
 
 // FIM library-service.js
