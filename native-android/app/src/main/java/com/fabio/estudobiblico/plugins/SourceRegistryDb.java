@@ -10,14 +10,18 @@ import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 public class SourceRegistryDb extends SQLiteOpenHelper {
 
     private static final String DB_NAME = "estudo_biblico_registry.db";
     private static final int DB_VERSION = 1;
+    private volatile Set<String> registeredPathsCache = null;
 
     public SourceRegistryDb(Context context) {
         super(context, DB_NAME, null, DB_VERSION);
@@ -134,6 +138,7 @@ public class SourceRegistryDb extends SQLiteOpenHelper {
             db.setTransactionSuccessful();
         } finally {
             db.endTransaction();
+            registeredPathsCache = null;
         }
     }
 
@@ -151,6 +156,7 @@ public class SourceRegistryDb extends SQLiteOpenHelper {
         }
 
         db.delete("sources", "id = ?", new String[]{String.valueOf(sourceId)});
+        registeredPathsCache = null;
         return removedPaths;
     }
 
@@ -233,14 +239,35 @@ public class SourceRegistryDb extends SQLiteOpenHelper {
         return result;
     }
 
-    public synchronized boolean isRegisteredModulePath(String path) {
+    public boolean isRegisteredModulePath(String path) {
         if (path == null || path.trim().isEmpty()) {
             return false;
         }
-        SQLiteDatabase db = getReadableDatabase();
-        try (Cursor c = db.rawQuery("SELECT 1 FROM modules WHERE path = ? LIMIT 1", new String[]{path})) {
-            return c.moveToFirst();
+        Set<String> cached = registeredPathsCache;
+        if (cached == null) {
+            cached = loadRegisteredPathsSnapshot();
         }
+        return cached.contains(path);
+    }
+
+    private synchronized Set<String> loadRegisteredPathsSnapshot() {
+        Set<String> existing = registeredPathsCache;
+        if (existing != null) {
+            return existing;
+        }
+        Set<String> paths = new HashSet<>();
+        SQLiteDatabase db = getReadableDatabase();
+        try (Cursor c = db.rawQuery("SELECT path FROM modules", null)) {
+            while (c.moveToNext()) {
+                String p = c.getString(0);
+                if (p != null && !p.isEmpty()) {
+                    paths.add(p);
+                }
+            }
+        }
+        Set<String> snapshot = Collections.unmodifiableSet(paths);
+        registeredPathsCache = snapshot;
+        return snapshot;
     }
 
     public synchronized void setModuleFavorite(long moduleId, boolean favorite) {

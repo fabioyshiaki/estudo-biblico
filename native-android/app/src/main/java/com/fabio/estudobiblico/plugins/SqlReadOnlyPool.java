@@ -17,20 +17,31 @@ public class SqlReadOnlyPool {
     private static final int OPEN_FLAGS =
             SQLiteDatabase.OPEN_READONLY | SQLiteDatabase.NO_LOCALIZED_COLLATORS;
 
+    private static final class PoolEntry {
+        final SQLiteDatabase db;
+        int activeReaders = 0;
+        boolean pendingClose = false;
+
+        PoolEntry(SQLiteDatabase db) {
+            this.db = db;
+        }
+    }
+
     private final int maxConnections;
-    private final LinkedHashMap<String, SQLiteDatabase> pool;
+    private final Object poolLock = new Object();
+    private final LinkedHashMap<String, PoolEntry> pool;
 
     public SqlReadOnlyPool(int maxConnections) {
         this.maxConnections = Math.max(2, maxConnections);
         this.pool = new LinkedHashMap<>(16, 0.75f, true);
     }
 
-    public synchronized JSArray query(String dbPath, String sql, String[] params) {
+    public JSArray query(String dbPath, String sql, String[] params) {
         validateReadOnlySql(sql);
-        SQLiteDatabase db = getOrOpenDatabase(dbPath);
+        PoolEntry entry = acquireEntry(dbPath);
         JSArray rows = new JSArray();
 
-        try (Cursor cursor = db.rawQuery(sql.trim(), params)) {
+        try (Cursor cursor = entry.db.rawQuery(sql.trim(), params)) {
             String[] columns = cursor.getColumnNames();
             while (cursor.moveToNext()) {
                 JSObject row = new JSObject();
@@ -62,65 +73,136 @@ public class SqlReadOnlyPool {
                 }
                 rows.put(row);
             }
+        } finally {
+            releaseEntry(entry);
         }
         return rows;
     }
 
-    public synchronized void closePath(String dbPath) {
+    public void closePath(String dbPath) {
         if (dbPath == null) {
             return;
         }
-        SQLiteDatabase db = pool.remove(dbPath);
-        safeClose(db);
+        SQLiteDatabase toClose = null;
+        synchronized (poolLock) {
+            PoolEntry entry = pool.remove(dbPath);
+            if (entry != null) {
+                if (entry.activeReaders <= 0) {
+                    toClose = entry.db;
+                } else {
+                    entry.pendingClose = true;
+                }
+            }
+        }
+        safeClose(toClose);
     }
 
-    public synchronized void closeAll() {
-        for (SQLiteDatabase db : pool.values()) {
+    public void closeAll() {
+        java.util.List<SQLiteDatabase> toClose = new java.util.ArrayList<>();
+        synchronized (poolLock) {
+            for (PoolEntry entry : pool.values()) {
+                if (entry.activeReaders <= 0) {
+                    toClose.add(entry.db);
+                } else {
+                    entry.pendingClose = true;
+                }
+            }
+            pool.clear();
+        }
+        for (SQLiteDatabase db : toClose) {
             safeClose(db);
         }
-        pool.clear();
     }
 
-    private SQLiteDatabase getOrOpenDatabase(String dbPath) {
+    private PoolEntry acquireEntry(String dbPath) {
         if (dbPath == null || dbPath.trim().isEmpty()) {
             throw new IllegalArgumentException("Caminho do módulo vazio.");
         }
 
-        SQLiteDatabase existing = pool.get(dbPath);
-        if (existing != null && existing.isOpen()) {
-            return existing;
-        }
-        if (existing != null) {
-            pool.remove(dbPath);
+        SQLiteDatabase evictedDb = null;
+        PoolEntry result;
+        synchronized (poolLock) {
+            PoolEntry existing = pool.get(dbPath);
+            if (existing != null && !existing.pendingClose && existing.db.isOpen()) {
+                existing.activeReaders++;
+                return existing;
+            }
+            if (existing != null) {
+                pool.remove(dbPath);
+                if (existing.activeReaders <= 0) {
+                    evictedDb = existing.db;
+                } else {
+                    existing.pendingClose = true;
+                }
+            }
+
+            File file = new File(dbPath);
+            if (!file.exists() || !file.isFile()) {
+                throw new IllegalArgumentException("Arquivo não encontrado: " + dbPath);
+            }
+            if (!file.canRead()) {
+                throw new SecurityException("Sem permissão de leitura para: " + dbPath);
+            }
+
+            SQLiteDatabase extraEvict = evictOneIfNeededLocked();
+            if (extraEvict != null) {
+                if (evictedDb != null) {
+                    safeClose(evictedDb);
+                }
+                evictedDb = extraEvict;
+            }
+
+            SQLiteDatabase opened = SQLiteDatabase.openDatabase(dbPath, null, OPEN_FLAGS);
+            result = new PoolEntry(opened);
+            result.activeReaders = 1;
+            pool.put(dbPath, result);
         }
 
-        File file = new File(dbPath);
-        if (!file.exists() || !file.isFile()) {
-            throw new IllegalArgumentException("Arquivo não encontrado: " + dbPath);
-        }
-        if (!file.canRead()) {
-            throw new SecurityException("Sem permissão de leitura para: " + dbPath);
-        }
-
-        evictIfNeeded();
-        SQLiteDatabase opened = SQLiteDatabase.openDatabase(dbPath, null, OPEN_FLAGS);
-        pool.put(dbPath, opened);
-        return opened;
+        safeClose(evictedDb);
+        return result;
     }
 
-    private void evictIfNeeded() {
-        while (pool.size() >= maxConnections) {
-            String oldestKey = null;
-            for (String key : pool.keySet()) {
-                oldestKey = key;
-                break;
+    private void releaseEntry(PoolEntry entry) {
+        if (entry == null) return;
+        SQLiteDatabase toClose = null;
+        synchronized (poolLock) {
+            entry.activeReaders = Math.max(0, entry.activeReaders - 1);
+            if (entry.pendingClose && entry.activeReaders == 0) {
+                toClose = entry.db;
             }
-            if (oldestKey == null) {
-                break;
-            }
-            SQLiteDatabase oldestDb = pool.remove(oldestKey);
-            safeClose(oldestDb);
         }
+        safeClose(toClose);
+    }
+
+    private SQLiteDatabase evictOneIfNeededLocked() {
+        if (pool.size() < maxConnections) {
+            return null;
+        }
+        // Prioriza despejar a conexão mais antiga que não esteja em uso no momento
+        String idleKey = null;
+        String oldestKey = null;
+        for (java.util.Map.Entry<String, PoolEntry> item : pool.entrySet()) {
+            if (oldestKey == null) {
+                oldestKey = item.getKey();
+            }
+            if (item.getValue().activeReaders <= 0) {
+                idleKey = item.getKey();
+                break;
+            }
+        }
+        String victimKey = idleKey != null ? idleKey : oldestKey;
+        if (victimKey == null) {
+            return null;
+        }
+        PoolEntry victim = pool.remove(victimKey);
+        if (victim == null) {
+            return null;
+        }
+        if (victim.activeReaders <= 0) {
+            return victim.db;
+        }
+        victim.pendingClose = true;
+        return null;
     }
 
     private void validateReadOnlySql(String sql) {

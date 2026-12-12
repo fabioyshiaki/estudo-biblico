@@ -487,7 +487,10 @@ export async function renderCommentaryView({
   cmtState.showingIntro = effectiveShowIntro;
   cmtState.explicitSection = effectiveExplicit;
 
-  if (resetScroll || !hasExistingDom) {
+  const hasCachedEntries = !effectiveShowIntro && !effectiveExplicit &&
+    Boolean(myswordCommentaryAdapter.peekCachedEntriesForPassage?.(mod.path, book, chapter, verse));
+
+  if ((resetScroll || !hasExistingDom) && !hasCachedEntries) {
     loadingTimer = window.setTimeout(() => {
       loadingTimer = null;
       if (seq !== renderSeq || store.getActiveMode() !== 'commentary') return;
@@ -499,30 +502,48 @@ export async function renderCommentaryView({
   }
 
   try {
-    const [entriesRaw, sections, hasIntro] = await Promise.all([
-      effectiveShowIntro
-        ? myswordCommentaryAdapter.getBookIntro(mod.path, book).then((r) => (r ? [r] : []))
-        : effectiveExplicit
-          ? myswordCommentaryAdapter.getSectionByRange(
-              mod.path,
-              effectiveExplicit.book,
-              effectiveExplicit.chapter,
-              effectiveExplicit.fromVerse,
-              effectiveExplicit.toVerse
-            )
-          : myswordCommentaryAdapter.getEntriesForPassage(mod.path, book, chapter, verse),
+    const entriesPromise = effectiveShowIntro
+      ? myswordCommentaryAdapter.getBookIntro(mod.path, book).then((r) => (r ? [r] : []))
+      : effectiveExplicit
+        ? myswordCommentaryAdapter.getSectionByRange(
+            mod.path,
+            effectiveExplicit.book,
+            effectiveExplicit.chapter,
+            effectiveExplicit.fromVerse,
+            effectiveExplicit.toVerse
+          )
+        : myswordCommentaryAdapter.getEntriesForPassage(mod.path, book, chapter, verse);
+
+    const metaPromise = Promise.all([
       myswordCommentaryAdapter.getChapterSections(mod.path, book, chapter).catch(() => []),
       myswordCommentaryAdapter.hasBookIntro(mod.path, book).catch(() => false)
     ]);
 
+    const entriesRaw = await entriesPromise;
     if (seq !== renderSeq || store.getActiveMode() !== 'commentary') return;
+
+    // Aguarda uma janela mínima (35ms) para renderizar junto com os chips sem pulo visual;
+    // se os metadados ainda estiverem pendentes, exibe o comentário imediatamente e insere os chips depois.
+    let metaReady = null;
+    const quickMeta = await Promise.race([
+      metaPromise.then((res) => {
+        metaReady = res;
+        return res;
+      }),
+      new Promise((resolve) => window.setTimeout(() => resolve(null), 35))
+    ]);
+    if (seq !== renderSeq || store.getActiveMode() !== 'commentary') return;
+
     clearPendingLoadingTimer();
     inFlightKey = '';
 
     const entries = Array.isArray(entriesRaw) ? entriesRaw : [];
+    const sections = quickMeta && Array.isArray(quickMeta[0]) ? quickMeta[0] : [];
+    const hasIntro = quickMeta ? Boolean(quickMeta[1]) : false;
+
     cmtState.entries = entries;
-    cmtState.chapterSections = Array.isArray(sections) ? sections : [];
-    cmtState.hasIntro = Boolean(hasIntro);
+    cmtState.chapterSections = sections;
+    cmtState.hasIntro = hasIntro;
     cmtState.renderedKey = targetKey;
 
     if (entries.length) {
@@ -559,6 +580,24 @@ export async function renderCommentaryView({
     notifyMeta(mod, book, chapter, verse);
     if (scrollBox) {
       scrollBox.scrollTop = resetScroll ? 0 : preservedScrollTop;
+    }
+
+    if (!metaReady && rootEl) {
+      metaPromise.then(([lateSections, lateHasIntro]) => {
+        if (seq !== renderSeq || store.getActiveMode() !== 'commentary') return;
+        if (!rootEl.isConnected) return;
+        cmtState.chapterSections = Array.isArray(lateSections) ? lateSections : [];
+        cmtState.hasIntro = Boolean(lateHasIntro);
+        const stripHtml = buildSectionsStripHtml(book, chapter, verse);
+        if (!stripHtml) return;
+        const oldStrip = rootEl.querySelector('#cmt-sections-strip');
+        if (oldStrip) {
+          oldStrip.outerHTML = stripHtml;
+        } else {
+          rootEl.insertAdjacentHTML('afterbegin', stripHtml);
+        }
+        centerActiveChipHorizontally(rootEl);
+      }).catch(() => {});
     }
   } catch (err) {
     if (seq !== renderSeq || store.getActiveMode() !== 'commentary') return;

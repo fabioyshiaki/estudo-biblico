@@ -4,8 +4,48 @@ import { getBookName, formatReference } from '../core/canon.js';
 import { appLogger } from '../core/logger.js';
 
 const schemaCache = new Map();
+const schemaInFlight = new Map();
+const unindexedMapCache = new Map();
+const unindexedMapInFlight = new Map();
+const bookIntroCache = new Map();
+const chapterSectionsCache = new Map();
+const availableBooksCache = new Map();
+const bookChaptersCache = new Map();
+const entriesCache = new Map();
 const passagePresenceCache = new Map();
+
 const PRESENCE_CACHE_LIMIT = 40;
+const UNINDEXED_MAP_LIMIT = 4;
+const BOOK_INTRO_CACHE_LIMIT = 240;
+const CHAPTER_SECTIONS_CACHE_LIMIT = 120;
+const ENTRIES_CACHE_LIMIT = 36;
+
+function setLruCache(map, key, value, limit) {
+  if (map.has(key)) {
+    map.delete(key);
+  } else if (map.size >= limit) {
+    const oldestKey = map.keys().next().value;
+    if (oldestKey !== undefined) map.delete(oldestKey);
+  }
+  map.set(key, value);
+}
+
+function getLruCache(map, key) {
+  if (!map.has(key)) return undefined;
+  const val = map.get(key);
+  map.delete(key);
+  map.set(key, val);
+  return val;
+}
+
+function deleteByModulePrefix(map, modulePath) {
+  const prefix = `${modulePath}|`;
+  for (const key of Array.from(map.keys())) {
+    if (key === modulePath || key.startsWith(prefix)) {
+      map.delete(key);
+    }
+  }
+}
 
 function quoteIdent(name) {
   return `"${String(name || '').replace(/"/g, '""')}"`;
@@ -187,84 +227,183 @@ function rowToMeta(row) {
   );
 }
 
+function isDeclaredTextType(colType) {
+  const up = String(colType || '').toUpperCase();
+  return /CHAR|CLOB|TEXT/.test(up);
+}
+
+function isDeclaredNumericType(colType) {
+  const up = String(colType || '').toUpperCase();
+  return /INT|NUM|DEC|REAL|FLOA|DOUB/.test(up);
+}
+
+function extractFirstIndexedColumnFromSql(sqlStr) {
+  const m = /\(\s*(?:"([^"]+)"|`([^`]+)`|\[([^\]]+)\]|([A-Za-z_][A-Za-z0-9_]*))/.exec(String(sqlStr || ''));
+  if (!m) return '';
+  return String(m[1] || m[2] || m[3] || m[4] || '').trim().toLowerCase();
+}
+
+function detectBookIndexFromMaster(masterRows, tableName, bookCol, pkCols) {
+  const targetTable = String(tableName || '').toLowerCase();
+  const targetBook = String(bookCol || '').toLowerCase();
+
+  if (Array.isArray(pkCols) && pkCols.length > 0 && pkCols[0].toLowerCase() === targetBook) {
+    return true;
+  }
+
+  for (const row of masterRows) {
+    const type = String(getRowField(row, 'type') || '').toLowerCase();
+    if (type !== 'index') continue;
+    const tbl = String(getRowField(row, 'tbl_name') || '').toLowerCase();
+    if (tbl !== targetTable) continue;
+    const sql = String(getRowField(row, 'sql') || '');
+    if (!sql) continue;
+    const firstCol = extractFirstIndexedColumnFromSql(sql);
+    if (firstCol === targetBook) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
 async function resolveCommentarySchema(modulePath) {
   if (schemaCache.has(modulePath)) {
     return schemaCache.get(modulePath);
   }
+  if (schemaInFlight.has(modulePath)) {
+    return schemaInFlight.get(modulePath);
+  }
 
-  const tablesRes = await nativeBridge.queryModule(
-    modulePath,
-    "SELECT name FROM sqlite_master WHERE type='table'"
-  );
-  const tableNames = (Array.isArray(tablesRes && tablesRes.rows) ? tablesRes.rows : [])
-    .map((r) => String(getRowField(r, 'name') || ''))
-    .filter(Boolean);
+  const task = (async () => {
+    const masterRes = await nativeBridge.queryModule(
+      modulePath,
+      "SELECT type, name, tbl_name, sql FROM sqlite_master WHERE type IN ('table', 'index')"
+    );
+    const masterRows = Array.isArray(masterRes && masterRes.rows) ? masterRes.rows : [];
+    const tableNames = masterRows
+      .filter((r) => String(getRowField(r, 'type') || '').toLowerCase() === 'table')
+      .map((r) => String(getRowField(r, 'name') || ''))
+      .filter(Boolean);
 
-  const preferredTables = ['commentary', 'commentaries', 'comments', 'notes', 'biblecommentary'];
-  let tableName = '';
-  for (const pref of preferredTables) {
-    const hit = tableNames.find((t) => t.toLowerCase() === pref);
-    if (hit) {
-      tableName = hit;
-      break;
+    const preferredTables = ['commentary', 'commentaries', 'comments', 'notes', 'biblecommentary'];
+    let tableName = '';
+    for (const pref of preferredTables) {
+      const hit = tableNames.find((t) => t.toLowerCase() === pref);
+      if (hit) {
+        tableName = hit;
+        break;
+      }
     }
-  }
-  if (!tableName) {
-    tableName = tableNames.find((t) => !/^(?:details|info|sqlite_|android_metadata|books)/i.test(t)) || '';
-  }
-  if (!tableName) {
-    throw new Error('Tabela de comentários não encontrada no módulo.');
-  }
-
-  const infoRes = await nativeBridge.queryModule(
-    modulePath,
-    `PRAGMA table_info(${quoteIdent(tableName)})`
-  );
-  const cols = (Array.isArray(infoRes && infoRes.rows) ? infoRes.rows : [])
-    .map((r) => String(getRowField(r, 'name') || ''))
-    .filter(Boolean);
-
-  const pickCol = (candidates) => {
-    for (const c of candidates) {
-      const hit = cols.find((col) => col.toLowerCase() === c);
-      if (hit) return hit;
+    if (!tableName) {
+      tableName = tableNames.find((t) => !/^(?:details|info|sqlite_|android_metadata|books)/i.test(t)) || '';
     }
-    return '';
-  };
+    if (!tableName) {
+      throw new Error('Tabela de comentários não encontrada no módulo.');
+    }
 
-  const bookCol = pickCol(['book', 'book_number', 'bookid', 'b']);
-  const chapterCol = pickCol(['chapter', 'chapterbegin', 'fromchapter', 'from_chapter', 'c']);
-  const chapterEndCol = pickCol(['chapterend', 'tochapter', 'to_chapter', 'endchapter']);
-  const fromVerseCol = pickCol(['fromverse', 'from_verse', 'verse', 'beginverse', 'startverse', 'v']);
-  const toVerseCol = pickCol(['toverse', 'to_verse', 'endverse', 'verseend']);
-  const dataCol = pickCol(['data', 'comments', 'comment', 'text', 'content', 'body', 'note']);
+    const infoRes = await nativeBridge.queryModule(
+      modulePath,
+      `PRAGMA table_info(${quoteIdent(tableName)})`
+    );
+    const colInfos = (Array.isArray(infoRes && infoRes.rows) ? infoRes.rows : [])
+      .map((r) => ({
+        name: String(getRowField(r, 'name') || ''),
+        type: String(getRowField(r, 'type') || ''),
+        notnull: toInt(getRowField(r, 'notnull'), 0) > 0,
+        pk: toInt(getRowField(r, 'pk'), 0)
+      }))
+      .filter((c) => Boolean(c.name));
 
-  if (!bookCol || !chapterCol || !fromVerseCol || !dataCol) {
-    throw new Error(`Colunas de comentário não identificadas na tabela ${tableName}.`);
+    const pickColInfo = (candidates) => {
+      for (const c of candidates) {
+        const hit = colInfos.find((col) => col.name.toLowerCase() === c);
+        if (hit) return hit;
+      }
+      return null;
+    };
+
+    const bookInfo = pickColInfo(['book', 'book_number', 'bookid', 'b']);
+    const chapterInfo = pickColInfo(['chapter', 'chapterbegin', 'fromchapter', 'from_chapter', 'c']);
+    const chapterEndInfo = pickColInfo(['chapterend', 'tochapter', 'to_chapter', 'endchapter']);
+    const fromVerseInfo = pickColInfo(['fromverse', 'from_verse', 'verse', 'beginverse', 'startverse', 'v']);
+    const toVerseInfo = pickColInfo(['toverse', 'to_verse', 'endverse', 'verseend']);
+    const dataInfo = pickColInfo(['data', 'comments', 'comment', 'text', 'content', 'body', 'note']);
+
+    if (!bookInfo || !chapterInfo || !fromVerseInfo || !dataInfo) {
+      throw new Error(`Colunas de comentário não identificadas na tabela ${tableName}.`);
+    }
+
+    const pkCols = colInfos
+      .filter((c) => c.pk > 0)
+      .sort((a, b) => a.pk - b.pk)
+      .map((c) => c.name);
+
+    const hasBookIndex = detectBookIndexFromMaster(masterRows, tableName, bookInfo.name, pkCols);
+
+    const keyCols = [bookInfo, chapterInfo, fromVerseInfo, toVerseInfo, chapterEndInfo].filter(Boolean);
+    const anyDeclaredText = keyCols.some((c) => isDeclaredTextType(c.type));
+    const allDeclaredNumeric = keyCols.every((c) => isDeclaredNumericType(c.type));
+
+    let numericKeys = allDeclaredNumeric && !anyDeclaredText;
+    if (!numericKeys && !anyDeclaredText) {
+      try {
+        const sampleRes = await nativeBridge.queryModule(
+          modulePath,
+          `SELECT typeof(${quoteIdent(bookInfo.name)}) AS bt, typeof(${quoteIdent(chapterInfo.name)}) AS ct FROM ${quoteIdent(tableName)} LIMIT 1`
+        );
+        const sRow = sampleRes && Array.isArray(sampleRes.rows) ? sampleRes.rows[0] : null;
+        const bt = String(getRowField(sRow, 'bt') || '').toLowerCase();
+        const ct = String(getRowField(sRow, 'ct') || '').toLowerCase();
+        if (bt === 'integer' && (ct === 'integer' || ct === 'null')) {
+          numericKeys = true;
+        }
+      } catch (_) {
+        numericKeys = false;
+      }
+    }
+
+    const schema = {
+      tableName,
+      qTable: quoteIdent(tableName),
+      qBook: quoteIdent(bookInfo.name),
+      qChapter: quoteIdent(chapterInfo.name),
+      qChapterEnd: chapterEndInfo ? quoteIdent(chapterEndInfo.name) : '',
+      qFromVerse: quoteIdent(fromVerseInfo.name),
+      qToVerse: toVerseInfo ? quoteIdent(toVerseInfo.name) : '',
+      qData: quoteIdent(dataInfo.name),
+      chapterNotNull: chapterInfo.notnull,
+      numericKeys,
+      hasBookIndex
+    };
+    schemaCache.set(modulePath, schema);
+    return schema;
+  })();
+
+  schemaInFlight.set(modulePath, task);
+  try {
+    return await task;
+  } finally {
+    schemaInFlight.delete(modulePath);
   }
-
-  const schema = {
-    tableName,
-    qTable: quoteIdent(tableName),
-    qBook: quoteIdent(bookCol),
-    qChapter: quoteIdent(chapterCol),
-    qChapterEnd: chapterEndCol ? quoteIdent(chapterEndCol) : '',
-    qFromVerse: quoteIdent(fromVerseCol),
-    qToVerse: toVerseCol ? quoteIdent(toVerseCol) : '',
-    qData: quoteIdent(dataCol)
-  };
-  schemaCache.set(modulePath, schema);
-  return schema;
 }
 
 function buildSelectCols(s, includeData = true) {
-  const cols = [
-    `CAST(${s.qBook} AS INTEGER) AS book`,
-    `CAST(${s.qChapter} AS INTEGER) AS chapter`,
-    s.qChapterEnd ? `CAST(${s.qChapterEnd} AS INTEGER) AS chapterEnd` : '0 AS chapterEnd',
-    `CAST(COALESCE(${s.qFromVerse}, 0) AS INTEGER) AS fromVerse`,
-    s.qToVerse ? `CAST(COALESCE(${s.qToVerse}, 0) AS INTEGER) AS toVerse` : '0 AS toVerse'
-  ];
+  const cols = s.numericKeys
+    ? [
+        `${s.qBook} AS book`,
+        `${s.qChapter} AS chapter`,
+        s.qChapterEnd ? `${s.qChapterEnd} AS chapterEnd` : '0 AS chapterEnd',
+        `COALESCE(${s.qFromVerse}, 0) AS fromVerse`,
+        s.qToVerse ? `COALESCE(${s.qToVerse}, 0) AS toVerse` : '0 AS toVerse'
+      ]
+    : [
+        `CAST(${s.qBook} AS INTEGER) AS book`,
+        `CAST(${s.qChapter} AS INTEGER) AS chapter`,
+        s.qChapterEnd ? `CAST(${s.qChapterEnd} AS INTEGER) AS chapterEnd` : '0 AS chapterEnd',
+        `CAST(COALESCE(${s.qFromVerse}, 0) AS INTEGER) AS fromVerse`,
+        s.qToVerse ? `CAST(COALESCE(${s.qToVerse}, 0) AS INTEGER) AS toVerse` : '0 AS toVerse'
+      ];
   if (includeData) {
     cols.push(`${s.qData} AS data`);
   }
@@ -275,6 +414,32 @@ function buildPassageWhereSql(s, book, chapter, verse) {
   const b = book;
   const c = chapter;
   const v = verse;
+
+  if (s.numericKeys) {
+    if (s.qChapterEnd) {
+      return (
+        `${s.qBook} = ${b} ` +
+        `AND ${s.qChapter} > 0 ` +
+        `AND ${s.qChapter} <= ${c} ` +
+        `AND (${s.qChapter} = ${c} OR ${s.qChapterEnd} >= ${c})`
+      );
+    }
+
+    if (s.qToVerse) {
+      return (
+        `${s.qBook} = ${b} ` +
+        `AND ${s.qChapter} = ${c} ` +
+        `AND (${s.qFromVerse} IS NULL OR ${s.qFromVerse} <= 0 OR ${s.qFromVerse} = ${v} OR (${s.qFromVerse} < ${v} AND ${s.qToVerse} >= ${v}))`
+      );
+    }
+
+    return (
+      `${s.qBook} = ${b} ` +
+      `AND ${s.qChapter} = ${c} ` +
+      `AND (${s.qFromVerse} IS NULL OR ${s.qFromVerse} <= 0 OR ${s.qFromVerse} = ${v})`
+    );
+  }
+
   const fvExpr = `CAST(COALESCE(${s.qFromVerse}, 0) AS INTEGER)`;
 
   if (s.qChapterEnd) {
@@ -314,6 +479,111 @@ function deduplicateOrderedMetas(list) {
     out.push(m);
   }
   return out;
+}
+
+/**
+ * Para módulos .cmt.mybible criados sem índice em Book/Chapter:
+ * lê apenas (rowid, Book, Chapter, [ChapterEnd], FromVerse, [ToVerse]) uma única vez
+ * e responde a todas as navegações usando rowid IN (...) (busca B-Tree primária O(log N)).
+ */
+async function ensureUnindexedModuleMap(modulePath, s) {
+  if (!s || s.hasBookIndex) return null;
+
+  const cached = getLruCache(unindexedMapCache, modulePath);
+  if (cached !== undefined) return cached;
+
+  if (unindexedMapInFlight.has(modulePath)) {
+    return unindexedMapInFlight.get(modulePath);
+  }
+
+  const task = (async () => {
+    try {
+      const res = await nativeBridge.queryModule(
+        modulePath,
+        `SELECT rowid AS _rid, ${buildSelectCols(s, false)} FROM ${s.qTable}`
+      );
+      const rows = Array.isArray(res && res.rows) ? res.rows : [];
+      const byBook = new Map();
+      const allOrdered = [];
+
+      for (const row of rows) {
+        const rid = toInt(getRowField(row, '_rid'), 0);
+        if (rid <= 0) continue;
+        const meta = rowToMeta(row);
+        if (meta.book <= 0) continue;
+
+        let bookBucket = byBook.get(meta.book);
+        if (!bookBucket) {
+          bookBucket = {
+            introRowIds: [],
+            chapters: new Map(),
+            multiChapter: []
+          };
+          byBook.set(meta.book, bookBucket);
+        }
+
+        const item = { ...meta, _rid: rid };
+        if (meta.chapter <= 0) {
+          bookBucket.introRowIds.push(rid);
+        } else {
+          allOrdered.push(item);
+          if (meta.chapterEnd > meta.chapter) {
+            bookBucket.multiChapter.push(item);
+          } else {
+            let chapList = bookBucket.chapters.get(meta.chapter);
+            if (!chapList) {
+              chapList = [];
+              bookBucket.chapters.set(meta.chapter, chapList);
+            }
+            chapList.push(item);
+          }
+        }
+      }
+
+      allOrdered.sort((a, b) => {
+        if (a.book !== b.book) return a.book - b.book;
+        if (a.chapter !== b.chapter) return a.chapter - b.chapter;
+        if (a.fromVerse !== b.fromVerse) return a.fromVerse - b.fromVerse;
+        return a.toVerse - b.toVerse;
+      });
+
+      const availableBooks = Array.from(byBook.keys()).sort((a, b) => a - b);
+      const indexObj = { byBook, allOrdered, availableBooks };
+      setLruCache(unindexedMapCache, modulePath, indexObj, UNINDEXED_MAP_LIMIT);
+      return indexObj;
+    } catch (_) {
+      // Tabela WITHOUT ROWID ou erro inesperado: cai no caminho SQL padrão
+      setLruCache(unindexedMapCache, modulePath, null, UNINDEXED_MAP_LIMIT);
+      return null;
+    }
+  })();
+
+  unindexedMapInFlight.set(modulePath, task);
+  try {
+    return await task;
+  } finally {
+    unindexedMapInFlight.delete(modulePath);
+  }
+}
+
+async function fetchFormattedRowsByIds(modulePath, s, rowIds) {
+  const uniqueIds = Array.from(new Set(rowIds.filter((id) => Number.isFinite(id) && id > 0))).slice(0, 40);
+  if (!uniqueIds.length) return [];
+
+  const res = await nativeBridge.queryModule(
+    modulePath,
+    `SELECT ${buildSelectCols(s, true)} FROM ${s.qTable} WHERE rowid IN (${uniqueIds.join(',')})`
+  );
+  const rows = Array.isArray(res && res.rows) ? res.rows : [];
+  return rows.map(formatCommentaryRow).filter((it) => Boolean(it.html || it.raw.trim()));
+}
+
+function getUnindexedChapterItems(idx, book, chapter) {
+  const bucket = idx && idx.byBook ? idx.byBook.get(book) : null;
+  if (!bucket) return [];
+  const direct = bucket.chapters.get(chapter) || [];
+  const multi = bucket.multiChapter.filter((it) => it.chapter <= chapter && it.chapterEnd >= chapter);
+  return multi.length ? [...direct, ...multi] : direct;
 }
 
 function findClosestSectionIndex(items, book, chapter, verse) {
@@ -358,52 +628,126 @@ export const myswordCommentaryAdapter = {
   clearCache(modulePath) {
     if (modulePath) {
       schemaCache.delete(modulePath);
+      schemaInFlight.delete(modulePath);
+      unindexedMapCache.delete(modulePath);
+      unindexedMapInFlight.delete(modulePath);
+      availableBooksCache.delete(modulePath);
+      deleteByModulePrefix(bookIntroCache, modulePath);
+      deleteByModulePrefix(chapterSectionsCache, modulePath);
+      deleteByModulePrefix(bookChaptersCache, modulePath);
+      deleteByModulePrefix(entriesCache, modulePath);
     } else {
       schemaCache.clear();
+      schemaInFlight.clear();
+      unindexedMapCache.clear();
+      unindexedMapInFlight.clear();
+      availableBooksCache.clear();
+      bookIntroCache.clear();
+      chapterSectionsCache.clear();
+      bookChaptersCache.clear();
+      entriesCache.clear();
     }
   },
 
+  peekCachedEntriesForPassage(modulePath, book, chapter, verse = 1) {
+    const p = normalizePassage(book, chapter, verse);
+    const key = `${modulePath}|p|${p.book}:${p.chapter}:${p.verse}`;
+    return getLruCache(entriesCache, key) || null;
+  },
+
   async getAvailableBooks(modulePath) {
+    if (availableBooksCache.has(modulePath)) {
+      return availableBooksCache.get(modulePath);
+    }
     const s = await resolveCommentarySchema(modulePath);
-    const res = await nativeBridge.queryModule(
-      modulePath,
-      `SELECT DISTINCT CAST(${s.qBook} AS INTEGER) AS book FROM ${s.qTable} ` +
-        `WHERE CAST(${s.qBook} AS INTEGER) > 0 ORDER BY book ASC`
-    );
-    return (Array.isArray(res && res.rows) ? res.rows : [])
+    const unindexed = await ensureUnindexedModuleMap(modulePath, s);
+    if (unindexed) {
+      availableBooksCache.set(modulePath, unindexed.availableBooks);
+      return unindexed.availableBooks;
+    }
+
+    const sql = s.numericKeys
+      ? `SELECT DISTINCT ${s.qBook} AS book FROM ${s.qTable} WHERE ${s.qBook} > 0 ORDER BY ${s.qBook} ASC`
+      : `SELECT DISTINCT CAST(${s.qBook} AS INTEGER) AS book FROM ${s.qTable} WHERE CAST(${s.qBook} AS INTEGER) > 0 ORDER BY book ASC`;
+    const res = await nativeBridge.queryModule(modulePath, sql);
+    const books = (Array.isArray(res && res.rows) ? res.rows : [])
       .map((r) => toInt(getRowField(r, 'book'), 0))
       .filter((b) => b > 0);
+    availableBooksCache.set(modulePath, books);
+    return books;
   },
 
   async getChaptersForBook(modulePath, book) {
-    const s = await resolveCommentarySchema(modulePath);
     const b = Math.max(1, toInt(book, 1));
-    const res = await nativeBridge.queryModule(
-      modulePath,
-      `SELECT DISTINCT CAST(${s.qChapter} AS INTEGER) AS chapter FROM ${s.qTable} ` +
-        `WHERE CAST(${s.qBook} AS INTEGER) = ${b} AND CAST(${s.qChapter} AS INTEGER) > 0 ` +
-        `ORDER BY chapter ASC`
-    );
-    return (Array.isArray(res && res.rows) ? res.rows : [])
+    const cacheKey = `${modulePath}|${b}`;
+    if (bookChaptersCache.has(cacheKey)) {
+      return bookChaptersCache.get(cacheKey);
+    }
+    const s = await resolveCommentarySchema(modulePath);
+    const unindexed = await ensureUnindexedModuleMap(modulePath, s);
+    if (unindexed) {
+      const bucket = unindexed.byBook.get(b);
+      const chSet = new Set();
+      if (bucket) {
+        for (const ch of bucket.chapters.keys()) chSet.add(ch);
+        for (const mc of bucket.multiChapter) {
+          if (mc.chapter > 0) chSet.add(mc.chapter);
+        }
+      }
+      const chaps = Array.from(chSet).sort((x, y) => x - y);
+      bookChaptersCache.set(cacheKey, chaps);
+      return chaps;
+    }
+
+    const sql = s.numericKeys
+      ? `SELECT DISTINCT ${s.qChapter} AS chapter FROM ${s.qTable} WHERE ${s.qBook} = ${b} AND ${s.qChapter} > 0 ORDER BY ${s.qChapter} ASC`
+      : `SELECT DISTINCT CAST(${s.qChapter} AS INTEGER) AS chapter FROM ${s.qTable} WHERE CAST(${s.qBook} AS INTEGER) = ${b} AND CAST(${s.qChapter} AS INTEGER) > 0 ORDER BY chapter ASC`;
+    const res = await nativeBridge.queryModule(modulePath, sql);
+    const chaps = (Array.isArray(res && res.rows) ? res.rows : [])
       .map((r) => toInt(getRowField(r, 'chapter'), 0))
       .filter((c) => c > 0);
+    bookChaptersCache.set(cacheKey, chaps);
+    return chaps;
   },
 
   // Retorna todos os comentários que cobrem a passagem ativa (capítulo, porção de versículos e versículo exato)
   async getEntriesForPassage(modulePath, book, chapter, verse = 1) {
-    const s = await resolveCommentarySchema(modulePath);
     const p = normalizePassage(book, chapter, verse);
     if (p.chapter <= 0) {
       const intro = await this.getBookIntro(modulePath, p.book);
       return intro ? [intro] : [];
     }
 
+    const cacheKey = `${modulePath}|p|${p.book}:${p.chapter}:${p.verse}`;
+    const cached = getLruCache(entriesCache, cacheKey);
+    if (cached !== undefined) {
+      return cached;
+    }
+
+    const s = await resolveCommentarySchema(modulePath);
+    const unindexed = await ensureUnindexedModuleMap(modulePath, s);
+    if (unindexed) {
+      const candidates = getUnindexedChapterItems(unindexed, p.book, p.chapter)
+        .filter((meta) => entryCoversPassage(meta, p.book, p.chapter, p.verse));
+      const rowIds = candidates.map((it) => it._rid);
+      const formatted = await fetchFormattedRowsByIds(modulePath, s, rowIds);
+      const sorted = sortMatchedEntries(
+        formatted.filter((it) => entryCoversPassage(it, p.book, p.chapter, p.verse))
+      );
+      setLruCache(entriesCache, cacheKey, sorted, ENTRIES_CACHE_LIMIT);
+      return sorted;
+    }
+
     const whereSql = buildPassageWhereSql(s, p.book, p.chapter, p.verse);
+    const orderSql = s.numericKeys
+      ? `${s.qTable}.${s.qFromVerse} ASC`
+      : `CAST(COALESCE(${s.qFromVerse}, 0) AS INTEGER) ASC`;
+
     const res = await nativeBridge.queryModule(
       modulePath,
       `SELECT ${buildSelectCols(s, true)} FROM ${s.qTable} ` +
         `WHERE ${whereSql} ` +
-        `ORDER BY CAST(COALESCE(${s.qFromVerse}, 0) AS INTEGER) ASC LIMIT 40`
+        `ORDER BY ${orderSql} LIMIT 40`
     );
 
     const rows = Array.isArray(res && res.rows) ? res.rows : [];
@@ -416,60 +760,144 @@ export const myswordCommentaryAdapter = {
       matched.push(formatted);
     }
 
-    return sortMatchedEntries(matched);
+    const sorted = sortMatchedEntries(matched);
+    setLruCache(entriesCache, cacheKey, sorted, ENTRIES_CACHE_LIMIT);
+    return sorted;
   },
 
   async getBookIntro(modulePath, book) {
-    const s = await resolveCommentarySchema(modulePath);
     const b = Math.max(1, toInt(book, 1));
-    const res = await nativeBridge.queryModule(
-      modulePath,
-      `SELECT ${buildSelectCols(s, true)} FROM ${s.qTable} ` +
+    const cacheKey = `${modulePath}|intro|${b}`;
+    const cached = getLruCache(entriesCache, cacheKey);
+    if (cached !== undefined) {
+      return cached;
+    }
+
+    const s = await resolveCommentarySchema(modulePath);
+    const unindexed = await ensureUnindexedModuleMap(modulePath, s);
+    if (unindexed) {
+      const bucket = unindexed.byBook.get(b);
+      const rid = bucket && bucket.introRowIds.length ? bucket.introRowIds[0] : 0;
+      if (!rid) {
+        setLruCache(entriesCache, cacheKey, null, ENTRIES_CACHE_LIMIT);
+        return null;
+      }
+      const list = await fetchFormattedRowsByIds(modulePath, s, [rid]);
+      const intro = list[0] || null;
+      setLruCache(entriesCache, cacheKey, intro, ENTRIES_CACHE_LIMIT);
+      return intro;
+    }
+
+    let sql;
+    if (s.numericKeys) {
+      sql = s.chapterNotNull
+        ? `SELECT ${buildSelectCols(s, true)} FROM ${s.qTable} WHERE ${s.qBook} = ${b} AND ${s.qChapter} = 0 LIMIT 1`
+        : `SELECT ${buildSelectCols(s, true)} FROM ${s.qTable} WHERE ${s.qBook} = ${b} AND ${s.qChapter} = 0 ` +
+          `UNION ALL ` +
+          `SELECT ${buildSelectCols(s, true)} FROM ${s.qTable} WHERE ${s.qBook} = ${b} AND ${s.qChapter} IS NULL ` +
+          `LIMIT 1`;
+    } else {
+      sql = `SELECT ${buildSelectCols(s, true)} FROM ${s.qTable} ` +
         `WHERE CAST(${s.qBook} AS INTEGER) = ${b} AND CAST(COALESCE(${s.qChapter}, 0) AS INTEGER) = 0 ` +
-        `LIMIT 1`
-    );
+        `LIMIT 1`;
+    }
+
+    const res = await nativeBridge.queryModule(modulePath, sql);
     const row = res && Array.isArray(res.rows) ? res.rows[0] : null;
-    if (!row) return null;
+    if (!row) {
+      setLruCache(entriesCache, cacheKey, null, ENTRIES_CACHE_LIMIT);
+      return null;
+    }
     const formatted = formatCommentaryRow(row);
-    return formatted.html || formatted.raw.trim() ? formatted : null;
+    const result = formatted.html || formatted.raw.trim() ? formatted : null;
+    setLruCache(entriesCache, cacheKey, result, ENTRIES_CACHE_LIMIT);
+    return result;
   },
 
   async hasBookIntro(modulePath, book) {
-    const s = await resolveCommentarySchema(modulePath);
     const b = Math.max(1, toInt(book, 1));
-    const res = await nativeBridge.queryModule(
-      modulePath,
-      `SELECT 1 AS ok FROM ${s.qTable} ` +
+    const cacheKey = `${modulePath}|${b}`;
+    const cached = getLruCache(bookIntroCache, cacheKey);
+    if (cached !== undefined) {
+      return cached;
+    }
+
+    const s = await resolveCommentarySchema(modulePath);
+    const unindexed = await ensureUnindexedModuleMap(modulePath, s);
+    if (unindexed) {
+      const bucket = unindexed.byBook.get(b);
+      const has = Boolean(bucket && bucket.introRowIds.length > 0);
+      setLruCache(bookIntroCache, cacheKey, has, BOOK_INTRO_CACHE_LIMIT);
+      return has;
+    }
+
+    let sql;
+    if (s.numericKeys) {
+      sql = s.chapterNotNull
+        ? `SELECT 1 AS ok FROM ${s.qTable} WHERE ${s.qBook} = ${b} AND ${s.qChapter} = 0 LIMIT 1`
+        : `SELECT 1 AS ok FROM ${s.qTable} WHERE ${s.qBook} = ${b} AND ${s.qChapter} = 0 ` +
+          `UNION ALL ` +
+          `SELECT 1 AS ok FROM ${s.qTable} WHERE ${s.qBook} = ${b} AND ${s.qChapter} IS NULL ` +
+          `LIMIT 1`;
+    } else {
+      sql = `SELECT 1 AS ok FROM ${s.qTable} ` +
         `WHERE CAST(${s.qBook} AS INTEGER) = ${b} AND CAST(COALESCE(${s.qChapter}, 0) AS INTEGER) = 0 ` +
-        `LIMIT 1`
-    );
-    return Boolean(res && Array.isArray(res.rows) && res.rows.length > 0);
+        `LIMIT 1`;
+    }
+
+    const res = await nativeBridge.queryModule(modulePath, sql);
+    const has = Boolean(res && Array.isArray(res.rows) && res.rows.length > 0);
+    setLruCache(bookIntroCache, cacheKey, has, BOOK_INTRO_CACHE_LIMIT);
+    return has;
   },
 
   // Lista leve (sem ler Data) de todas as seções/versículos comentados no capítulo ativo
   async getChapterSections(modulePath, book, chapter) {
-    const s = await resolveCommentarySchema(modulePath);
     const p = normalizePassage(book, chapter, 1);
     if (p.chapter <= 0) return [];
 
-    const chapterFilter = s.qChapterEnd
-      ? `CAST(${s.qChapter} AS INTEGER) <= ${p.chapter} AND CASE WHEN ${s.qChapterEnd} IS NULL OR CAST(${s.qChapterEnd} AS INTEGER) <= 0 THEN CAST(${s.qChapter} AS INTEGER) ELSE CAST(${s.qChapterEnd} AS INTEGER) END >= ${p.chapter}`
-      : `CAST(${s.qChapter} AS INTEGER) = ${p.chapter}`;
+    const cacheKey = `${modulePath}|${p.book}:${p.chapter}`;
+    const cached = getLruCache(chapterSectionsCache, cacheKey);
+    if (cached !== undefined) {
+      return cached;
+    }
 
-    const res = await nativeBridge.queryModule(
-      modulePath,
-      `SELECT ${buildSelectCols(s, false)} FROM ${s.qTable} ` +
+    const s = await resolveCommentarySchema(modulePath);
+    const unindexed = await ensureUnindexedModuleMap(modulePath, s);
+    if (unindexed) {
+      const rawItems = getUnindexedChapterItems(unindexed, p.book, p.chapter);
+      const list = deduplicateOrderedMetas(rawItems).sort((a, b) => {
+        if (a.fromVerse !== b.fromVerse) return a.fromVerse - b.fromVerse;
+        return b.toVerse - a.toVerse;
+      });
+      setLruCache(chapterSectionsCache, cacheKey, list, CHAPTER_SECTIONS_CACHE_LIMIT);
+      return list;
+    }
+
+    let sql;
+    if (s.numericKeys) {
+      const whereClause = s.qChapterEnd
+        ? `${s.qBook} = ${p.book} AND ${s.qChapter} > 0 AND ${s.qChapter} <= ${p.chapter} AND (${s.qChapter} = ${p.chapter} OR ${s.qChapterEnd} >= ${p.chapter})`
+        : `${s.qBook} = ${p.book} AND ${s.qChapter} = ${p.chapter}`;
+      sql = `SELECT ${buildSelectCols(s, false)} FROM ${s.qTable} WHERE ${whereClause} ORDER BY ${s.qTable}.${s.qFromVerse} ASC LIMIT 300`;
+    } else {
+      const chapterFilter = s.qChapterEnd
+        ? `CAST(${s.qChapter} AS INTEGER) <= ${p.chapter} AND CASE WHEN ${s.qChapterEnd} IS NULL OR CAST(${s.qChapterEnd} AS INTEGER) <= 0 THEN CAST(${s.qChapter} AS INTEGER) ELSE CAST(${s.qChapterEnd} AS INTEGER) END >= ${p.chapter}`
+        : `CAST(${s.qChapter} AS INTEGER) = ${p.chapter}`;
+      sql = `SELECT ${buildSelectCols(s, false)} FROM ${s.qTable} ` +
         `WHERE CAST(${s.qBook} AS INTEGER) = ${p.book} AND CAST(${s.qChapter} AS INTEGER) > 0 AND (${chapterFilter}) ` +
-        `ORDER BY CAST(COALESCE(${s.qFromVerse}, 0) AS INTEGER) ASC LIMIT 300`
-    );
+        `ORDER BY CAST(COALESCE(${s.qFromVerse}, 0) AS INTEGER) ASC LIMIT 300`;
+    }
 
+    const res = await nativeBridge.queryModule(modulePath, sql);
     const rows = Array.isArray(res && res.rows) ? res.rows : [];
-    const list = deduplicateOrderedMetas(rows.map(rowToMeta));
-
-    return list.sort((a, b) => {
+    const list = deduplicateOrderedMetas(rows.map(rowToMeta)).sort((a, b) => {
       if (a.fromVerse !== b.fromVerse) return a.fromVerse - b.fromVerse;
       return b.toVerse - a.toVerse;
     });
+
+    setLruCache(chapterSectionsCache, cacheKey, list, CHAPTER_SECTIONS_CACHE_LIMIT);
+    return list;
   },
 
   /**
@@ -482,28 +910,51 @@ export const myswordCommentaryAdapter = {
     const safeBefore = Math.max(10, Math.min(200, toInt(before, 55)));
     const safeAfter = Math.max(10, Math.min(200, toInt(after, 75)));
 
-    const bExpr = `CAST(${s.qBook} AS INTEGER)`;
-    const cExpr = `CAST(COALESCE(${s.qChapter}, 0) AS INTEGER)`;
-    const fvExpr = `CAST(COALESCE(${s.qFromVerse}, 0) AS INTEGER)`;
-    const tvExpr = s.qToVerse ? `CAST(COALESCE(${s.qToVerse}, 0) AS INTEGER)` : '0';
+    const unindexed = await ensureUnindexedModuleMap(modulePath, s);
+    if (unindexed) {
+      const all = deduplicateOrderedMetas(unindexed.allOrdered);
+      const anchorAll = findClosestSectionIndex(all, p.book, p.chapter, p.verse);
+      const pivot = anchorAll >= 0 ? anchorAll : 0;
+      const start = Math.max(0, pivot - safeBefore);
+      const end = Math.min(all.length, pivot + safeAfter);
+      const items = all.slice(start, end);
+      return {
+        items,
+        anchorIndex: findClosestSectionIndex(items, p.book, p.chapter, p.verse),
+        hasMoreBefore: start > 0,
+        hasMoreAfter: end < all.length
+      };
+    }
 
-    const orderDesc = s.qToVerse
+    const bExpr = s.numericKeys ? s.qBook : `CAST(${s.qBook} AS INTEGER)`;
+    const cExpr = s.numericKeys ? s.qChapter : `CAST(COALESCE(${s.qChapter}, 0) AS INTEGER)`;
+    const fvExpr = s.numericKeys ? s.qFromVerse : `CAST(COALESCE(${s.qFromVerse}, 0) AS INTEGER)`;
+    const tvExpr = s.qToVerse
+      ? (s.numericKeys ? s.qToVerse : `CAST(COALESCE(${s.qToVerse}, 0) AS INTEGER)`)
+      : '';
+
+    const orderDesc = tvExpr
       ? `${bExpr} DESC, ${cExpr} DESC, ${fvExpr} DESC, ${tvExpr} DESC`
       : `${bExpr} DESC, ${cExpr} DESC, ${fvExpr} DESC`;
-    const orderAsc = s.qToVerse
+    const orderAsc = tvExpr
       ? `${bExpr} ASC, ${cExpr} ASC, ${fvExpr} ASC, ${tvExpr} ASC`
       : `${bExpr} ASC, ${cExpr} ASC, ${fvExpr} ASC`;
+
+    const fvBefore = s.numericKeys ? `(${fvExpr} IS NULL OR ${fvExpr} < ${p.verse})` : `${fvExpr} < ${p.verse}`;
+    const fvAfter = s.numericKeys
+      ? (p.verse <= 0 ? `(${fvExpr} IS NULL OR ${fvExpr} >= 0)` : `${fvExpr} >= ${p.verse}`)
+      : `${fvExpr} >= ${p.verse}`;
 
     const beforeWhere =
       `${bExpr} > 0 AND (` +
         `${bExpr} < ${p.book} OR ` +
-        `(${bExpr} = ${p.book} AND (${cExpr} < ${p.chapter} OR (${cExpr} = ${p.chapter} AND ${fvExpr} < ${p.verse})))` +
+        `(${bExpr} = ${p.book} AND (${cExpr} < ${p.chapter} OR (${cExpr} = ${p.chapter} AND ${fvBefore})))` +
       ')';
 
     const afterWhere =
       `${bExpr} > 0 AND (` +
         `${bExpr} > ${p.book} OR ` +
-        `(${bExpr} = ${p.book} AND (${cExpr} > ${p.chapter} OR (${cExpr} = ${p.chapter} AND ${fvExpr} >= ${p.verse})))` +
+        `(${bExpr} = ${p.book} AND (${cExpr} > ${p.chapter} OR (${cExpr} = ${p.chapter} AND ${fvAfter})))` +
       ')';
 
     const [beforeRes, afterRes] = await Promise.all([
@@ -548,10 +999,36 @@ export const myswordCommentaryAdapter = {
     const fv = Math.max(0, toInt(cursorItem.fromVerse, 0));
     const tv = Math.max(0, toInt(cursorItem.toVerse, 0));
 
-    const bExpr = `CAST(${s.qBook} AS INTEGER)`;
-    const cExpr = `CAST(COALESCE(${s.qChapter}, 0) AS INTEGER)`;
-    const fvExpr = `CAST(COALESCE(${s.qFromVerse}, 0) AS INTEGER)`;
-    const tvExpr = s.qToVerse ? `CAST(COALESCE(${s.qToVerse}, 0) AS INTEGER)` : '';
+    const unindexed = await ensureUnindexedModuleMap(modulePath, s);
+    if (unindexed) {
+      const all = deduplicateOrderedMetas(unindexed.allOrdered);
+      const cmp = (it) => {
+        if (it.book !== b) return it.book - b;
+        if (it.chapter !== c) return it.chapter - c;
+        if (it.fromVerse !== fv) return it.fromVerse - fv;
+        return it.toVerse - tv;
+      };
+      if (isAfter) {
+        const filtered = all.filter((it) => cmp(it) > 0);
+        return {
+          items: filtered.slice(0, safeLimit),
+          hasMore: filtered.length > safeLimit
+        };
+      }
+      const filtered = all.filter((it) => cmp(it) < 0);
+      const sliceStart = Math.max(0, filtered.length - safeLimit);
+      return {
+        items: filtered.slice(sliceStart),
+        hasMore: sliceStart > 0
+      };
+    }
+
+    const bExpr = s.numericKeys ? s.qBook : `CAST(${s.qBook} AS INTEGER)`;
+    const cExpr = s.numericKeys ? s.qChapter : `CAST(COALESCE(${s.qChapter}, 0) AS INTEGER)`;
+    const fvExpr = s.numericKeys ? s.qFromVerse : `CAST(COALESCE(${s.qFromVerse}, 0) AS INTEGER)`;
+    const tvExpr = s.qToVerse
+      ? (s.numericKeys ? s.qToVerse : `CAST(COALESCE(${s.qToVerse}, 0) AS INTEGER)`)
+      : '';
     const op = isAfter ? '>' : '<';
     const dirSql = isAfter ? 'ASC' : 'DESC';
 
@@ -585,26 +1062,63 @@ export const myswordCommentaryAdapter = {
 
   // Abre uma seção específica escolhida na barra de seções ou na lista de comentários
   async getSectionByRange(modulePath, book, chapter, fromVerse = 0, toVerse = 0) {
-    const s = await resolveCommentarySchema(modulePath);
     const b = Math.max(1, toInt(book, 1));
     const c = Math.max(0, toInt(chapter, 1));
     const fv = Math.max(0, toInt(fromVerse, 0));
     const tv = Math.max(0, toInt(toVerse, 0));
 
-    const tvClause = s.qToVerse && tv > 0
-      ? ` AND (CAST(COALESCE(${s.qToVerse}, 0) AS INTEGER) = ${tv} OR CAST(COALESCE(${s.qToVerse}, 0) AS INTEGER) = 0)`
-      : '';
+    const cacheKey = `${modulePath}|r|${b}:${c}:${fv}-${tv}`;
+    const cached = getLruCache(entriesCache, cacheKey);
+    if (cached !== undefined) {
+      return cached;
+    }
 
-    const res = await nativeBridge.queryModule(
-      modulePath,
-      `SELECT ${buildSelectCols(s, true)} FROM ${s.qTable} ` +
+    const s = await resolveCommentarySchema(modulePath);
+    const unindexed = await ensureUnindexedModuleMap(modulePath, s);
+    if (unindexed) {
+      const candidates = getUnindexedChapterItems(unindexed, b, c).filter((it) => {
+        if (it.book !== b || it.chapter !== c || it.fromVerse !== fv) return false;
+        if (tv > 0 && it.toVerse > 0 && it.toVerse !== tv) return false;
+        return true;
+      });
+      const result = await fetchFormattedRowsByIds(
+        modulePath,
+        s,
+        candidates.slice(0, 5).map((it) => it._rid)
+      );
+      setLruCache(entriesCache, cacheKey, result, ENTRIES_CACHE_LIMIT);
+      return result;
+    }
+
+    let sql;
+    if (s.numericKeys) {
+      const cClause = c === 0
+        ? `(${s.qChapter} = 0 OR ${s.qChapter} IS NULL)`
+        : `${s.qChapter} = ${c}`;
+      const fvClause = fv === 0
+        ? `(${s.qFromVerse} = 0 OR ${s.qFromVerse} IS NULL)`
+        : `${s.qFromVerse} = ${fv}`;
+      const tvClause = s.qToVerse && tv > 0
+        ? ` AND (${s.qToVerse} = ${tv} OR ${s.qToVerse} = 0 OR ${s.qToVerse} IS NULL)`
+        : '';
+      sql = `SELECT ${buildSelectCols(s, true)} FROM ${s.qTable} ` +
+        `WHERE ${s.qBook} = ${b} AND ${cClause} AND ${fvClause}${tvClause} LIMIT 5`;
+    } else {
+      const tvClause = s.qToVerse && tv > 0
+        ? ` AND (CAST(COALESCE(${s.qToVerse}, 0) AS INTEGER) = ${tv} OR CAST(COALESCE(${s.qToVerse}, 0) AS INTEGER) = 0)`
+        : '';
+      sql = `SELECT ${buildSelectCols(s, true)} FROM ${s.qTable} ` +
         `WHERE CAST(${s.qBook} AS INTEGER) = ${b} ` +
         `AND CAST(COALESCE(${s.qChapter}, 0) AS INTEGER) = ${c} ` +
         `AND CAST(COALESCE(${s.qFromVerse}, 0) AS INTEGER) = ${fv}${tvClause} ` +
-        `LIMIT 5`
-    );
+        `LIMIT 5`;
+    }
+
+    const res = await nativeBridge.queryModule(modulePath, sql);
     const rows = Array.isArray(res && res.rows) ? res.rows : [];
-    return rows.map(formatCommentaryRow).filter((it) => Boolean(it.html || it.raw.trim()));
+    const result = rows.map(formatCommentaryRow).filter((it) => Boolean(it.html || it.raw.trim()));
+    setLruCache(entriesCache, cacheKey, result, ENTRIES_CACHE_LIMIT);
+    return result;
   },
 
   // Verifica rapidamente (LIMIT 1 sem ler Data) se este comentário cobre a passagem ativa
@@ -613,12 +1127,25 @@ export const myswordCommentaryAdapter = {
     const p = normalizePassage(book, chapter, verse);
     if (p.chapter <= 0) return null;
 
+    const unindexed = await ensureUnindexedModuleMap(modulePath, s);
+    if (unindexed) {
+      const items = getUnindexedChapterItems(unindexed, p.book, p.chapter)
+        .filter((meta) => entryCoversPassage(meta, p.book, p.chapter, p.verse));
+      if (!items.length) return null;
+      items.sort((a, b) => b.fromVerse - a.fromVerse);
+      return items[0];
+    }
+
     const whereSql = buildPassageWhereSql(s, p.book, p.chapter, p.verse);
+    const orderSql = s.numericKeys
+      ? `${s.qTable}.${s.qFromVerse} DESC`
+      : `CAST(COALESCE(${s.qFromVerse}, 0) AS INTEGER) DESC`;
+
     const res = await nativeBridge.queryModule(
       modulePath,
       `SELECT ${buildSelectCols(s, false)} FROM ${s.qTable} ` +
         `WHERE ${whereSql} ` +
-        `ORDER BY CAST(COALESCE(${s.qFromVerse}, 0) AS INTEGER) DESC LIMIT 6`
+        `ORDER BY ${orderSql} LIMIT 6`
     );
 
     const rows = Array.isArray(res && res.rows) ? res.rows : [];
@@ -633,11 +1160,79 @@ export const myswordCommentaryAdapter = {
 
   // Navega para a seção anterior ou seguinte dentro do comentário (pulando versículos vazios)
   async getAdjacentSection(modulePath, book, chapter, fromVerse = 0, direction = 1) {
-    const s = await resolveCommentarySchema(modulePath);
     const b = Math.max(1, toInt(book, 1));
     const c = Math.max(0, toInt(chapter, 1));
     const fv = Math.max(0, toInt(fromVerse, 0));
     const isNext = Number(direction) >= 0;
+
+    // 1. Caminho instantâneo: tenta primeiro nas seções do capítulo já em cache
+    if (c > 0) {
+      const cachedChap = getLruCache(chapterSectionsCache, `${modulePath}|${b}:${c}`);
+      if (Array.isArray(cachedChap) && cachedChap.length) {
+        if (isNext) {
+          const hit = cachedChap.find((sec) => sec.book === b && sec.chapter === c && sec.fromVerse > fv);
+          if (hit) return hit;
+        } else {
+          for (let i = cachedChap.length - 1; i >= 0; i--) {
+            const sec = cachedChap[i];
+            if (sec.book === b && sec.chapter === c && sec.fromVerse < fv) {
+              return sec;
+            }
+          }
+        }
+      }
+    }
+
+    const s = await resolveCommentarySchema(modulePath);
+    const unindexed = await ensureUnindexedModuleMap(modulePath, s);
+    if (unindexed) {
+      const all = unindexed.allOrdered;
+      if (isNext) {
+        for (let i = 0; i < all.length; i++) {
+          const it = all[i];
+          if (it.book > b || (it.book === b && (it.chapter > c || (it.chapter === c && it.fromVerse > fv)))) {
+            return it;
+          }
+        }
+        return null;
+      }
+      for (let i = all.length - 1; i >= 0; i--) {
+        const it = all[i];
+        if (it.book < b || (it.book === b && (it.chapter < c || (it.chapter === c && it.fromVerse < fv)))) {
+          return it;
+        }
+      }
+      return null;
+    }
+
+    const orderDir = isNext ? 'ASC' : 'DESC';
+
+    if (s.numericKeys) {
+      // Primeiro tenta dentro do mesmo capítulo (index seek exato)
+      if (c > 0) {
+        const fvOp = isNext ? `${s.qFromVerse} > ${fv}` : `(${s.qFromVerse} < ${fv} OR (${fv} > 0 AND ${s.qFromVerse} IS NULL))`;
+        const sameChapRes = await nativeBridge.queryModule(
+          modulePath,
+          `SELECT ${buildSelectCols(s, false)} FROM ${s.qTable} ` +
+            `WHERE ${s.qBook} = ${b} AND ${s.qChapter} = ${c} AND ${fvOp} ` +
+            `ORDER BY ${s.qTable}.${s.qFromVerse} ${orderDir} LIMIT 1`
+        );
+        const sameChapRow = sameChapRes && Array.isArray(sameChapRes.rows) ? sameChapRes.rows[0] : null;
+        if (sameChapRow) return rowToMeta(sameChapRow);
+      }
+
+      // Depois busca o capítulo seguinte/anterior no mesmo livro ou em outro livro (sem CAST)
+      const op = isNext ? '>' : '<';
+      const sql =
+        `SELECT ${buildSelectCols(s, false)} FROM ${s.qTable} ` +
+        `WHERE ${s.qBook} > 0 AND ${s.qChapter} > 0 AND (` +
+          `${s.qBook} ${op} ${b} OR (${s.qBook} = ${b} AND ${s.qChapter} ${op} ${c})` +
+        `) ` +
+        `ORDER BY ${s.qBook} ${orderDir}, ${s.qChapter} ${orderDir}, ${s.qFromVerse} ${orderDir} LIMIT 1`;
+      const res = await nativeBridge.queryModule(modulePath, sql);
+      const row = res && Array.isArray(res.rows) ? res.rows[0] : null;
+      return row ? rowToMeta(row) : null;
+    }
 
     const bExpr = `CAST(${s.qBook} AS INTEGER)`;
     const cExpr = `CAST(COALESCE(${s.qChapter}, 0) AS INTEGER)`;
@@ -646,8 +1241,6 @@ export const myswordCommentaryAdapter = {
     const cmpSql = isNext
       ? `(${bExpr} > ${b} OR (${bExpr} = ${b} AND (${cExpr} > ${c} OR (${cExpr} = ${c} AND ${fvExpr} > ${fv}))))`
       : `(${bExpr} < ${b} OR (${bExpr} = ${b} AND (${cExpr} < ${c} OR (${cExpr} = ${c} AND ${fvExpr} < ${fv}))))`;
-
-    const orderDir = isNext ? 'ASC' : 'DESC';
 
     const res = await nativeBridge.queryModule(
       modulePath,
