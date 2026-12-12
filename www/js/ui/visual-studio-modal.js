@@ -108,6 +108,10 @@ import {
   updateVisualStudioControlsSlot
 } from './visual-studio-topbar.js';
 import { renderUiIcon } from './ui-icons.js';
+import {
+  registerOverflowAreaProvider,
+  unregisterOverflowAreaProvider
+} from './shell-menus.js';
 
 let activeModalClose = null;
 
@@ -249,7 +253,6 @@ export function openVisualStudioModal({
   let showCloudCounts = savedSub.showCloudCounts !== undefined ? Boolean(savedSub.showCloudCounts) : true;
   let cloudPalette = normalizeCloudPalette(savedSub.cloudPalette);
   let cloudScale = normalizeCloudScale(savedSub.cloudScale);
-  let cloudStylePanelOpen = false;
   let selectedWordKey = '';
   let isRunning = false;
   let progressInfo = { done: 0, total: 1, percent: 0, scopeLabel: '' };
@@ -883,10 +886,46 @@ function navigateFromPlugin(pos) {
     renderBody();
   }
 
+  let ovCloudStyleExpanded = true;
+  const visualStudioOverflowProvider = (hostEl, { rerender } = {}) => {
+    if (!hostEl || destroyed || activeHubTab !== 'words' || viewMode !== 'cloud') return;
+    hostEl.innerHTML = `
+      <section class="ms-ov-group">
+        <button type="button" class="ms-ov-group-head" id="vs-ov-toggle-cloud-style">
+          <span>Nuvem de Palavras — Cores e Tamanhos</span>
+          <span class="ms-ov-group-chevron">${ovCloudStyleExpanded ? '▾' : '▸'}</span>
+        </button>
+        ${ovCloudStyleExpanded ? `
+          <div class="ms-ov-group-body">
+            ${buildCloudStyleControlsHtml({ paletteId: cloudPalette, scaleId: cloudScale, inDropdown: true })}
+          </div>
+        ` : ''}
+      </section>
+    `;
+
+    hostEl.querySelector('#vs-ov-toggle-cloud-style')?.addEventListener('click', () => {
+      ovCloudStyleExpanded = !ovCloudStyleExpanded;
+      if (typeof rerender === 'function') rerender();
+    });
+
+    bindCloudStyleControls(hostEl, {
+      onSelectPalette: (next) => {
+        applyCloudPalette(next);
+        if (typeof rerender === 'function') rerender();
+      },
+      onSelectScale: (next) => {
+        applyCloudScale(next);
+        if (typeof rerender === 'function') rerender();
+      }
+    });
+  };
+  registerOverflowAreaProvider('visual_studio', visualStudioOverflowProvider);
+
   function closeModal() {
     if (destroyed) return;
     closeFeatureHelpPopup();
     closeVisualStudioDropdown(menuHostEl);
+    unregisterOverflowAreaProvider('visual_studio', visualStudioOverflowProvider);
     persistStudioState();
     destroyed = true;
     if (docked) clearWorkspaceTopbarOwner('visual_studio');
@@ -1086,10 +1125,6 @@ function navigateFromPlugin(pos) {
           <select class="vs-select vs-select--compact" id="vs-sel-limit"><option value="40" ${maxWords === 40 ? 'selected' : ''}>Top 40</option><option value="75" ${maxWords === 75 ? 'selected' : ''}>Top 75</option><option value="120" ${maxWords === 120 ? 'selected' : ''}>Top 120</option></select>
         </div>
         ${excludedHtml}
-      </section>
-      <section class="vs-card">
-        <div class="vs-card-head"><span class="vs-card-title">Aparência da Nuvem de Palavras</span></div>
-        ${buildCloudStyleControlsHtml({ paletteId: cloudPalette, scaleId: cloudScale, inDropdown: true })}
       </section>`;
   }
 
@@ -1123,20 +1158,7 @@ function navigateFromPlugin(pos) {
             }));
 
     const cloudExtraHtml = viewMode === 'cloud'
-      ? `
-        <div class="vs-seg-row" style="justify-content:space-between;">
-          <div class="vs-seg-row">
-            <span style="font-size:12.5px;color:var(--text-muted);font-weight:700;">Ordem:</span>
-            <button type="button" class="vs-chip-btn${cloudLayout === 'center' ? ' is-active' : ''}" data-vs-layout="center">Centro</button>
-            <button type="button" class="vs-chip-btn${cloudLayout === 'rank' ? ' is-active' : ''}" data-vs-layout="rank">Frequência</button>
-            <button type="button" class="vs-chip-btn${cloudLayout === 'alpha' ? ' is-active' : ''}" data-vs-layout="alpha">A–Z</button>
-          </div>
-          <div class="vs-seg-row">
-            <button type="button" class="vs-chip-btn${cloudStylePanelOpen ? ' is-active' : ''}" id="vs-btn-cloud-style">Cores &amp; Tamanhos</button>
-            <label class="vs-toggle-label"><input type="checkbox" id="vs-chk-counts" ${showCloudCounts ? 'checked' : ''} /><span>Números</span></label>
-          </div>
-        </div>
-        ${cloudStylePanelOpen ? buildCloudStyleControlsHtml({ paletteId: cloudPalette, scaleId: cloudScale }) : ''}`
+      ? `<div class="vs-seg-row" style="justify-content:space-between;"><div class="vs-seg-row"><span style="font-size:12.5px;color:var(--text-muted);font-weight:700;">Ordem:</span><button type="button" class="vs-chip-btn${cloudLayout === 'center' ? ' is-active' : ''}" data-vs-layout="center">Centro</button><button type="button" class="vs-chip-btn${cloudLayout === 'rank' ? ' is-active' : ''}" data-vs-layout="rank">Frequência</button><button type="button" class="vs-chip-btn${cloudLayout === 'alpha' ? ' is-active' : ''}" data-vs-layout="alpha">A–Z</button></div><label class="vs-toggle-label"><input type="checkbox" id="vs-chk-counts" ${showCloudCounts ? 'checked' : ''} /><span>Números</span></label></div>`
       : '';
 
     return `
@@ -2228,52 +2250,29 @@ function navigateFromPlugin(pos) {
       refreshActiveControlsUi();
       runAnalysis();
     });
-    bindCloudStyleControls(scopeRoot, {
-      onSelectPalette: applyCloudPalette,
-      onSelectScale: applyCloudScale
-    });
   }
 
   function applyCloudPalette(next) {
     const safe = normalizeCloudPalette(next);
-    const needViewSwitch = viewMode !== 'cloud';
-    if (safe === cloudPalette && !needViewSwitch) return;
+    if (safe === cloudPalette) return;
     cloudPalette = safe;
-    if (needViewSwitch) viewMode = 'cloud';
     persistStudioState();
-    if (!docked) {
-      refreshActiveControlsUi();
-      return;
-    }
     renderResultsOnly();
-    if (activeTopMenu === 'controls') refreshActiveControlsUi();
   }
 
   function applyCloudScale(next) {
     const safe = normalizeCloudScale(next);
-    const needViewSwitch = viewMode !== 'cloud';
-    if (safe === cloudScale && !needViewSwitch) return;
+    if (safe === cloudScale) return;
     cloudScale = safe;
-    if (needViewSwitch) viewMode = 'cloud';
     persistStudioState();
-    if (!docked) {
-      refreshActiveControlsUi();
-      return;
-    }
     renderResultsOnly();
-    if (activeTopMenu === 'controls') refreshActiveControlsUi();
   }
 
   function bindResultsEvents(container) {
     container?.querySelector('#vs-btn-cancel-run')?.addEventListener('click', () => { cancelActiveWordsRun(); lastError = 'Análise interrompida.'; renderResultsOnly(); });
     container?.querySelectorAll('[data-vs-view]').forEach((btn) => btn.addEventListener('click', () => { const v = btn.getAttribute('data-vs-view') || 'cloud'; if (v !== viewMode) { viewMode = v; persistStudioState(); renderResultsOnly(); } }));
     container?.querySelectorAll('[data-vs-layout]').forEach((btn) => btn.addEventListener('click', () => { const l = btn.getAttribute('data-vs-layout') || 'center'; if (l !== cloudLayout) { cloudLayout = l; persistStudioState(); renderResultsOnly(); } }));
-    container?.querySelector('#vs-btn-cloud-style')?.addEventListener('click', () => { cloudStylePanelOpen = !cloudStylePanelOpen; renderResultsOnly(); });
     container?.querySelector('#vs-chk-counts')?.addEventListener('change', (ev) => { showCloudCounts = Boolean(ev.target.checked); persistStudioState(); renderResultsOnly(); });
-    bindCloudStyleControls(container, {
-      onSelectPalette: applyCloudPalette,
-      onSelectScale: applyCloudScale
-    });
     container?.querySelector('#vs-viz-stage')?.addEventListener('click', (ev) => {
       const target = ev.target.closest('[data-vs-word]');
       if (!target) return;
