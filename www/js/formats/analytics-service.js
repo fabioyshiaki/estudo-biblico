@@ -5,6 +5,147 @@ import { getAdapterForModule } from './format-registry.js';
 const MAX_CACHE_ENTRIES = 10;
 const analysisCache = new Map();
 
+// Formas canônicas de nomes sagrados e próprios bíblicos quando normalizados em minúsculas.
+// Para "Deus", respeita o contexto quando há contagem real do texto (mantém "deus" se o escopo tratar só de deuses pagãos).
+const SACRED_PROPER_DISPLAY_MAP = Object.freeze({
+  jesus: 'Jesus',
+  cristo: 'Cristo',
+  messias: 'Messias',
+  jave: 'Javé',
+  jeova: 'Jeová',
+  yhwh: 'YHWH',
+  yahweh: 'Yahweh',
+  emanuel: 'Emanuel',
+  'todo-poderoso': 'Todo-Poderoso',
+  altissimo: 'Altíssimo',
+  onipotente: 'Onipotente',
+  israel: 'Israel',
+  jerusalem: 'Jerusalém',
+  juda: 'Judá',
+  galileia: 'Galileia',
+  samaria: 'Samaria',
+  judeia: 'Judeia',
+  egito: 'Egito',
+  babilonia: 'Babilônia',
+  assiria: 'Assíria',
+  roma: 'Roma',
+  adao: 'Adão',
+  eva: 'Eva',
+  noe: 'Noé',
+  abraao: 'Abraão',
+  isaque: 'Isaque',
+  jaco: 'Jacó',
+  jose: 'José',
+  moises: 'Moisés',
+  arao: 'Arão',
+  josue: 'Josué',
+  samuel: 'Samuel',
+  davi: 'Davi',
+  salomao: 'Salomão',
+  elias: 'Elias',
+  eliseu: 'Eliseu',
+  isaias: 'Isaías',
+  jeremias: 'Jeremias',
+  ezequiel: 'Ezequiel',
+  daniel: 'Daniel',
+  maria: 'Maria',
+  joao: 'João',
+  pedro: 'Pedro',
+  paulo: 'Paulo',
+  saulo: 'Saulo',
+  tiago: 'Tiago',
+  lucas: 'Lucas',
+  mateus: 'Mateus',
+  marcos: 'Marcos',
+  estevao: 'Estêvão',
+  barnabe: 'Barnabé',
+  timoteo: 'Timóteo',
+  tito: 'Tito',
+  satanas: 'Satanás'
+});
+
+function normalizeSimpleAscii(str) {
+  return String(str || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
+/**
+ * Formata uma palavra ou lista curta de termos bíblicos preservando "Deus" (D maiúsculo)
+ * e nomes próprios/sagrados, exceto quando `displayCounts` mostra que no texto analisado
+ * a forma minúscula (ex.: "deus deste século", "deus estranho") é predominante (>= 85%).
+ */
+export function formatSacredDisplayWord(rawWord, displayCounts = null) {
+  const clean = String(rawWord || '').trim();
+  if (!clean) return '';
+
+  // Se for uma expressão com vírgulas ou '+', formata cada termo
+  if (/[,+]/.test(clean)) {
+    return clean
+      .split(/([,+])/)
+      .map((part) => {
+        if (part === ',' || part === '+') return part === '+' ? ' + ' : ', ';
+        const trimmed = part.trim();
+        return trimmed ? formatSacredDisplayWord(trimmed, null) : '';
+      })
+      .join('')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  const ascii = normalizeSimpleAscii(clean);
+
+  // Tratamento cuidadoso para "Deus" vs "deus" (falsos deuses)
+  if (ascii === 'deus') {
+    if (displayCounts instanceof Map && displayCounts.size > 0) {
+      let upperCount = 0;
+      let lowerCount = 0;
+      for (const [form, cnt] of displayCounts.entries()) {
+        if (form === 'Deus' || form === 'DEUS') upperCount += cnt;
+        else if (form === 'deus') lowerCount += cnt;
+      }
+      if (lowerCount > 0 && upperCount === 0) return 'deus';
+      if (lowerCount > 0 && lowerCount >= (upperCount + lowerCount) * 0.85) return 'deus';
+    }
+    return 'Deus';
+  }
+
+  // Nunca força maiúscula em "deuses", "deusa", "deusas"
+  if (ascii === 'deuses' || ascii === 'deusa' || ascii === 'deusas') {
+    return clean.toLowerCase();
+  }
+
+  if (SACRED_PROPER_DISPLAY_MAP[ascii]) {
+    return SACRED_PROPER_DISPLAY_MAP[ascii];
+  }
+
+  if (displayCounts instanceof Map && displayCounts.size > 0) {
+    let bestForm = clean;
+    let bestCount = -1;
+    let lowerVariant = '';
+    let lowerCount = 0;
+
+    for (const [form, cnt] of displayCounts.entries()) {
+      if (cnt > bestCount) {
+        bestCount = cnt;
+        bestForm = form;
+      }
+      if (form === form.toLowerCase() && cnt > lowerCount) {
+        lowerCount = cnt;
+        lowerVariant = form;
+      }
+    }
+    if (lowerVariant && lowerCount >= bestCount * 0.35) {
+      return lowerVariant;
+    }
+    return bestForm;
+  }
+
+  return clean;
+}
+
 // 19 conjuntos canônicos com relação literária, histórica ou teológica
 export const CANON_BOOK_GROUPS = [
   { id: 'all', label: 'Toda a Bíblia (66 livros)', shortLabel: 'Bíblia inteira', category: 'Cânon', books: rangeBooks(1, 66) },
@@ -547,27 +688,7 @@ export async function analyzeBibleTextScope({
       return topGloss ? `${rec.key} · ${topGloss}` : rec.key;
     }
 
-    let bestForm = rec.key;
-    let bestCount = -1;
-    let lowerVariant = '';
-    let lowerCount = 0;
-
-    for (const [form, cnt] of rec.displayCounts.entries()) {
-      if (cnt > bestCount) {
-        bestCount = cnt;
-        bestForm = form;
-      }
-      if (form === form.toLowerCase() && cnt > lowerCount) {
-        lowerCount = cnt;
-        lowerVariant = form;
-      }
-    }
-
-    // Se a forma em minúscula existe e representa >= 25% das ocorrências, prefere minúscula (evita "Amor" só por iniciar frases)
-    if (lowerVariant && lowerCount >= bestCount * 0.25) {
-      return lowerVariant;
-    }
-    return bestForm;
+    return formatSacredDisplayWord(rec.key, rec.displayCounts);
   }
 
   const allSorted = Array.from(termStats.values()).sort(

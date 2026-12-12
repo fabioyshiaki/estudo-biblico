@@ -2,6 +2,7 @@ import { store } from '../core/store.js';
 import { getBookName, formatReference } from '../core/canon.js';
 import { getAdapterForModule } from './format-registry.js';
 import {
+  formatSacredDisplayWord,
   getBookGroupById,
   getBookShortAbbr,
   normalizeWordKey
@@ -251,7 +252,12 @@ export async function analyzeWordCooccurrence({
           const k = normalizeWordKey(tok);
           if (!k) continue;
           tokenKeys.add(k);
-          if (!displayMap.has(k)) displayMap.set(k, tok.toLowerCase());
+          let counts = displayMap.get(k);
+          if (!counts) {
+            counts = new Map();
+            displayMap.set(k, counts);
+          }
+          counts.set(tok, (counts.get(tok) || 0) + 1);
         }
 
         tokenizedVerses.push({ verse: vNum, plain, tokenKeys, displayMap });
@@ -297,13 +303,19 @@ export async function analyzeWordCooccurrence({
             if (!rec) {
               rec = {
                 key: tk,
-                label: vItem.displayMap.get(tk) || tk,
+                displayCounts: new Map(),
                 count: 0,
                 samples: []
               };
               neighborMap.set(tk, rec);
             }
             rec.count += 1;
+            const vCounts = vItem.displayMap.get(tk);
+            if (vCounts) {
+              for (const [form, cnt] of vCounts.entries()) {
+                rec.displayCounts.set(form, (rec.displayCounts.get(form) || 0) + cnt);
+              }
+            }
 
             if (rec.samples.length < 25) {
               const snippet = cur.plain.length > 155 ? `${cur.plain.slice(0, 153).trim()}…` : cur.plain;
@@ -334,6 +346,10 @@ export async function analyzeWordCooccurrence({
 
   const denom = Math.max(1, anchorVerseCount);
   const neighbors = Array.from(neighborMap.values())
+    .map((n) => ({
+      ...n,
+      label: formatSacredDisplayWord(n.key, n.displayCounts)
+    }))
     .sort((a, b) => (b.count - a.count) || a.label.localeCompare(b.label))
     .slice(0, Math.max(10, Number(maxNeighbors) || 24))
     .map((n) => ({
@@ -344,7 +360,9 @@ export async function analyzeWordCooccurrence({
       samples: n.samples
     }));
 
-  const displayCenter = parsed.rawTerms.join(parsed.mode === 'AND' ? ' + ' : ', ');
+  const displayCenter = parsed.rawTerms
+    .map((t) => formatSacredDisplayWord(t))
+    .join(parsed.mode === 'AND' ? ' + ' : ', ');
 
   const result = {
     bibleLabel: activeBible.abbr || activeBible.title || activeBible.fileName || 'Bíblia',
@@ -449,10 +467,11 @@ export async function analyzeStrongTranslations({
           const wordKey = normalizeWordKey(wordRaw) || '_empty_';
           let rec = transMap.get(wordKey);
           if (!rec) {
-            rec = { key: wordKey, label: wordRaw.toLowerCase(), count: 0, samples: [] };
+            rec = { key: wordKey, displayCounts: new Map(), count: 0, samples: [] };
             transMap.set(wordKey, rec);
           }
           rec.count += 1;
+          rec.displayCounts.set(wordRaw, (rec.displayCounts.get(wordRaw) || 0) + 1);
 
           if (rec.samples.length < 25) {
             if (plainCache === null) plainCache = extractPlainVerse(v);
@@ -483,9 +502,16 @@ export async function analyzeStrongTranslations({
   }
 
   const translations = Array.from(transMap.values())
-    .sort((a, b) => (b.count - a.count) || a.label.localeCompare(b.label))
     .map((t) => ({
       ...t,
+      label: formatSacredDisplayWord(t.key, t.displayCounts)
+    }))
+    .sort((a, b) => (b.count - a.count) || a.label.localeCompare(b.label))
+    .map((t) => ({
+      key: t.key,
+      label: t.label,
+      count: t.count,
+      samples: t.samples,
       sharePct: totalHits > 0 ? Number(((t.count / totalHits) * 100).toFixed(1)) : 0
     }));
 

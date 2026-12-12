@@ -13,6 +13,7 @@ import { getAdapterForModule } from '../formats/format-registry.js';
 import {
   CANON_BOOK_GROUPS,
   analyzeBibleTextScope,
+  formatSacredDisplayWord,
   getBookShortAbbr,
   normalizeWordKey
 } from '../formats/analytics-service.js';
@@ -555,7 +556,7 @@ export function openVisualStudioModal({
     }
     if (activeHubTab === 'cooc') {
       if (coocSubMode === 'strong') return `Strong: ${strongCode || '—'}`;
-      return `Rede: ${coocTerm || 'Palavra'}`;
+      return `Rede: ${formatSacredDisplayWord(coocTerm) || 'Palavra'}`;
     }
     if (activeHubTab === 'numq') {
       const subLbl = numqSubMode === 'questions' ? 'Perguntas' : 'Números';
