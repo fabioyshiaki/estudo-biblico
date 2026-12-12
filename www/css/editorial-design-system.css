@@ -447,3 +447,127 @@ html[data-theme] body .vs-top-badge {
   text-align: right;
   line-height: 1.25;
 }
+
+/* ===========================
+   7. BÍBLIA: IR PARA PASSAGEM & SELETOR DE MÓDULOS
+   =========================== */
+.nav-loc-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.nav-loc-search-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.nav-loc-search-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 38px;
+  padding: 0 12px;
+  border-radius: var(--ds-radius-sm);
+  border: 1px solid var(--ds-border);
+  background: var(--ds-surface);
+  color: var(--text-main);
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 500;
+  box-sizing: border-box;
+  outline: none;
+}
+
+.nav-loc-search-input:focus {
+  border-color: var(--accent);
+}
+
+.nav-loc-head-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.nav-loc-head-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+html[data-theme] body .modal-body .book-grid,
+html[data-theme] body .modal-body .chapter-grid {
+  font-variant-numeric: tabular-nums;
+}
+
+html[data-theme] body .modal-body .grid-chip {
+  background: var(--ds-surface);
+  border-color: var(--ds-border);
+  border-radius: var(--ds-radius-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+html[data-theme] body .modal-body .grid-chip.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+
+/* Seletor de Bíblias / Comentários / Dicionários sem truncamento e com superfície suave */
+html[data-theme] body .ms-popover-search {
+  background: var(--ds-surface-soft) !important;
+  border-bottom: 1px solid var(--ds-border) !important;
+  padding: 10px 12px 8px !important;
+}
+
+html[data-theme] body .ms-popover-input-box {
+  background: var(--ds-surface) !important;
+  border: 1px solid var(--ds-border) !important;
+  border-radius: var(--ds-radius-sm) !important;
+}
+
+html[data-theme] body .ms-popover-list:not(.ms-popover-list--menu) {
+  padding: 6px 8px !important;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+html[data-theme] body .ms-popover-list:not(.ms-popover-list--menu) .ms-dropdown-row {
+  border-bottom: 0 !important;
+  border: 1px solid transparent;
+  border-left: 3px solid transparent;
+  border-radius: var(--ds-radius-sm);
+  padding: 2px 4px;
+}
+
+html[data-theme] body .ms-popover-list:not(.ms-popover-list--menu) .ms-dropdown-row:hover {
+  background: var(--ds-surface-soft);
+}
+
+html[data-theme] body .ms-popover-list:not(.ms-popover-list--menu) .ms-dropdown-row.is-active {
+  border-color: rgba(44, 95, 138, 0.22);
+  border-left-color: var(--accent) !important;
+  background: var(--accent-soft) !important;
+}
+
+html[data-theme] body .ms-dropdown-title,
+html[data-theme] body .ms-dropdown-sub {
+  white-space: normal !important;
+  overflow: visible !important;
+  text-overflow: clip !important;
+  line-height: 1.32 !important;
+}
+
+html[data-theme] body .ms-popover-footer {
+  background: var(--ds-surface-soft) !important;
+  border-top: 1px solid var(--ds-border) !important;
+  padding: 8px 12px !important;
+  gap: 8px;
+}
+

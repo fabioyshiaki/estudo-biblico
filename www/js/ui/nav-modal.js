@@ -1077,6 +1077,8 @@ export async function openLocationPickerModal({
     });
   }
 
+  let bookFilterQuery = '';
+
   function renderBooks() {
     detachCmtScroll();
     tabRenderSeq++;
@@ -1092,8 +1094,19 @@ export async function openLocationPickerModal({
       { key: 'OUTRO', label: 'Outros livros', items: [] }
     ];
 
+    const normQ = normalizeSearch(bookFilterQuery);
+    const parsedDirect = bookFilterQuery.trim()
+      ? parseBibleReference(bookFilterQuery.trim(), { allowChapterOnly: true, allowNumeric: false })
+      : null;
+
     for (const bookId of books) {
       const meta = getBookMeta(bookId);
+      if (normQ) {
+        const hay = normalizeSearch(`${meta.name} ${meta.abbr || ''}`);
+        if (!hay.includes(normQ) && !(parsedDirect && parsedDirect.book === meta.id)) {
+          continue;
+        }
+      }
       const isDc = Boolean(
         isDeuterocanonicalBook(meta.id) ||
         (meta.id === 27 && mixedDc.hasDanielDc) ||
@@ -1111,42 +1124,106 @@ export async function openLocationPickerModal({
       group.items.push({ ...meta, isDc });
     }
 
-    const html = groups
+    const groupsHtml = groups
       .filter((g) => g.items.length > 0)
       .map((g) => `
-        <div class="section-label">${escapeHtml(g.label)}</div>
-        <div class="book-grid">
-          ${g.items.map((b) => `
-            <button
-              type="button"
-              class="grid-chip${b.isDc ? ' is-deuterocanonical' : ''}${b.id === chosenBook ? ' active' : ''}"
-              data-pick-book="${b.id}"
-            >
-              ${escapeHtml(b.name)}
-            </button>
-          `).join('')}
-        </div>
+        <section class="ds-surface-group">
+          <div class="nav-loc-head-row">
+            <span class="ds-surface-title">${escapeHtml(g.label)}</span>
+            <span class="ds-count-pill">${g.items.length}</span>
+          </div>
+          <div class="book-grid">
+            ${g.items.map((b) => `
+              <button
+                type="button"
+                class="grid-chip${b.isDc ? ' is-deuterocanonical' : ''}${b.id === chosenBook ? ' active' : ''}"
+                data-pick-book="${b.id}"
+              >
+                ${escapeHtml(b.name)}
+              </button>
+            `).join('')}
+          </div>
+        </section>
       `).join('');
 
-    modal.body.innerHTML = html;
-    modal.body.querySelectorAll('[data-pick-book]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        chosenBook = Number(btn.dataset.pickBook);
-        chosenChapter = 1;
-        chosenVerse = 1;
-        activeTab = 'chapters';
-        syncTabs();
-        renderChapters();
+    modal.body.innerHTML = `
+      <div class="nav-loc-stack">
+        <section class="ds-surface-group">
+          <div class="nav-loc-search-row">
+            <input
+              type="search"
+              class="nav-loc-search-input"
+              id="nav-loc-book-search"
+              value="${escapeHtml(bookFilterQuery)}"
+              placeholder="Filtrar livro ou ir direto (ex.: Salmos 23, Jo 3:16)..."
+              autocomplete="off"
+              autocorrect="off"
+              spellcheck="false"
+            />
+            ${bookFilterQuery.trim() ? '<button type="button" class="secondary-btn" id="nav-loc-book-clear" style="min-height:38px;padding:0 12px !important;">Limpar</button>' : ''}
+            ${parsedDirect && parsedDirect.book > 0 ? `<button type="button" class="primary-btn" id="nav-loc-book-go" style="min-height:38px;padding:0 14px !important;">Ir</button>` : ''}
+          </div>
+        </section>
+        <div id="nav-loc-books-groups" class="nav-loc-stack">
+          ${groupsHtml || '<div class="picker-empty">Nenhum livro corresponde ao filtro.</div>'}
+        </div>
+      </div>
+    `;
+
+    const bindBookPickers = () => {
+      modal.body.querySelectorAll('[data-pick-book]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          chosenBook = Number(btn.dataset.pickBook);
+          chosenChapter = 1;
+          chosenVerse = 1;
+          activeTab = 'chapters';
+          syncTabs();
+          renderChapters();
+        });
       });
+    };
+    bindBookPickers();
+
+    const searchInp = modal.body.querySelector('#nav-loc-book-search');
+    searchInp?.addEventListener('input', () => {
+      bookFilterQuery = searchInp.value || '';
+      const pos = searchInp.selectionStart || bookFilterQuery.length;
+      renderBooks();
+      const nextInp = modal.body.querySelector('#nav-loc-book-search');
+      if (nextInp) {
+        nextInp.focus();
+        try { nextInp.setSelectionRange(pos, pos); } catch {}
+      }
+    });
+    searchInp?.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter') {
+        const direct = parseBibleReference((searchInp.value || '').trim(), { allowChapterOnly: true, allowNumeric: false });
+        if (direct && direct.book > 0) {
+          ev.preventDefault();
+          commitLocation(direct.book, direct.chapter || 1, direct.verse || 1);
+        }
+      }
+    });
+    modal.body.querySelector('#nav-loc-book-clear')?.addEventListener('click', () => {
+      bookFilterQuery = '';
+      renderBooks();
+      modal.body.querySelector('#nav-loc-book-search')?.focus();
+    });
+    modal.body.querySelector('#nav-loc-book-go')?.addEventListener('click', () => {
+      if (parsedDirect && parsedDirect.book > 0) {
+        commitLocation(parsedDirect.book, parsedDirect.chapter || 1, parsedDirect.verse || 1);
+      }
     });
 
-    scrollActiveChipToTop();
+    if (!bookFilterQuery.trim()) {
+      scrollActiveChipToTop();
+    }
   }
 
   async function renderChapters() {
     detachCmtScroll();
     const mySeq = ++tabRenderSeq;
-    modal.body.innerHTML = '<p>Carregando capítulos...</p>';
+    modal.body.innerHTML = '<div class="picker-empty">Carregando capítulos...</div>';
 
     const chapters = await resolveAvailableChapters(chosenBook);
     if (mySeq !== tabRenderSeq || !modal.body.isConnected) return;
@@ -1157,23 +1234,41 @@ export async function openLocationPickerModal({
     const meta = getBookMeta(chosenBook);
 
     modal.body.innerHTML = `
-      <div class="section-label">${escapeHtml(meta.name)} (${chapters.length} capítulos)</div>
-      <div class="chapter-grid">
-        ${chapters.map((ch) => {
-          const isDc = isDeuterocanonicalChapter(chosenBook, ch);
-          const isActive = chosenBook === startBook && ch === startChapter;
-          return `
-            <button
-              type="button"
-              class="grid-chip${isDc ? ' is-deuterocanonical' : ''}${isActive ? ' active' : ''}"
-              data-pick-chapter="${ch}"
-            >
-              ${ch}
+      <div class="nav-loc-stack">
+        <section class="ds-surface-group">
+          <div class="nav-loc-head-row">
+            <div class="nav-loc-head-title">
+              <span>${escapeHtml(meta.name)}</span>
+              <span class="ds-count-pill">${chapters.length} ${chapters.length === 1 ? 'capítulo' : 'capítulos'}</span>
+            </div>
+            <button type="button" class="secondary-btn" id="nav-loc-back-books" style="min-height:34px;padding:0 12px !important;font-size:12.5px !important;">
+              Trocar livro
             </button>
-          `;
-        }).join('')}
+          </div>
+          <div class="chapter-grid">
+            ${chapters.map((ch) => {
+              const isDc = isDeuterocanonicalChapter(chosenBook, ch);
+              const isActive = chosenBook === startBook && ch === startChapter;
+              return `
+                <button
+                  type="button"
+                  class="grid-chip${isDc ? ' is-deuterocanonical' : ''}${isActive ? ' active' : ''}"
+                  data-pick-chapter="${ch}"
+                >
+                  ${ch}
+                </button>
+              `;
+            }).join('')}
+          </div>
+        </section>
       </div>
     `;
+
+    modal.body.querySelector('#nav-loc-back-books')?.addEventListener('click', () => {
+      activeTab = 'books';
+      syncTabs();
+      renderBooks();
+    });
 
     modal.body.querySelectorAll('[data-pick-chapter]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -1191,7 +1286,7 @@ export async function openLocationPickerModal({
   async function renderVerses() {
     detachCmtScroll();
     const mySeq = ++tabRenderSeq;
-    modal.body.innerHTML = '<p>Carregando versículos...</p>';
+    modal.body.innerHTML = '<div class="picker-empty">Carregando versículos...</div>';
 
     const chapters = await resolveAvailableChapters(chosenBook);
     if (mySeq !== tabRenderSeq || !modal.body.isConnected) return;
@@ -1260,27 +1355,45 @@ export async function openLocationPickerModal({
     }
 
     modal.body.innerHTML = `
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
-        <div class="section-label" style="margin:0;">${escapeHtml(meta.name)} ${chosenChapter} (${verseItems.length} versículos)</div>
-        <button type="button" class="secondary-btn" id="btn-open-full-chapter" style="min-height:34px;padding:0 12px;font-size:13px;">
-          Abrir capítulo inteiro
-        </button>
-      </div>
-      <div class="chapter-grid">
-        ${verseItems.map((it) => {
-          const isActive = chosenBook === startBook && chosenChapter === startChapter && it.verse === startVerse;
-          return `
-            <button
-              type="button"
-              class="grid-chip${it.isDc ? ' is-deuterocanonical' : ''}${isActive ? ' active' : ''}"
-              data-pick-verse="${it.verse}"
-            >
-              ${it.verse}
-            </button>
-          `;
-        }).join('')}
+      <div class="nav-loc-stack">
+        <section class="ds-surface-group">
+          <div class="nav-loc-head-row">
+            <div class="nav-loc-head-title">
+              <span>${escapeHtml(meta.name)} ${chosenChapter}</span>
+              <span class="ds-count-pill">${verseItems.length} ${verseItems.length === 1 ? 'versículo' : 'versículos'}</span>
+            </div>
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <button type="button" class="secondary-btn" id="nav-loc-back-chaps" style="min-height:34px;padding:0 12px !important;font-size:12.5px !important;">
+                Capítulos
+              </button>
+              <button type="button" class="primary-btn" id="btn-open-full-chapter" style="min-height:34px;padding:0 12px !important;font-size:12.5px !important;">
+                Abrir capítulo inteiro
+              </button>
+            </div>
+          </div>
+          <div class="chapter-grid">
+            ${verseItems.map((it) => {
+              const isActive = chosenBook === startBook && chosenChapter === startChapter && it.verse === startVerse;
+              return `
+                <button
+                  type="button"
+                  class="grid-chip${it.isDc ? ' is-deuterocanonical' : ''}${isActive ? ' active' : ''}"
+                  data-pick-verse="${it.verse}"
+                >
+                  ${it.verse}
+                </button>
+              `;
+            }).join('')}
+          </div>
+        </section>
       </div>
     `;
+
+    modal.body.querySelector('#nav-loc-back-chaps')?.addEventListener('click', () => {
+      activeTab = 'chapters';
+      syncTabs();
+      renderChapters();
+    });
 
     modal.body.querySelector('#btn-open-full-chapter')?.addEventListener('click', () => {
       commitLocation(chosenBook, chosenChapter, 1);

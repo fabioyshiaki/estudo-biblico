@@ -818,7 +818,7 @@ export async function openModuleDropdown({
     }
   }
 
-  const pop = createAnchoredPopover({ anchorEl, align: 'left', width: 348, maxHeightRatio: 0.86 });
+  const pop = createAnchoredPopover({ anchorEl, align: 'left', width: 410, maxHeightRatio: 0.86 });
 
   pop.panel.innerHTML = `
     <div class="ms-popover-search">
@@ -840,7 +840,7 @@ export async function openModuleDropdown({
     </div>
     <div class="ms-popover-list" id="ms-pop-list"></div>
     <div class="ms-popover-footer">
-      <span style="font-size:11.5px;color:var(--ms-bar-muted);">★ fixa no topo • toque no ativo p/ pasta e nome</span>
+      <span style="font-size:11.5px;color:var(--ms-bar-muted);line-height:1.3;">Estrela fixa no topo &bull; Toque no ativo para detalhes</span>
       <button type="button" class="ms-popover-toggle-btn" id="ms-pop-sources">Fontes</button>
     </div>
   `;
