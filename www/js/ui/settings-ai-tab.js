@@ -1,11 +1,7 @@
 /**
- * Aba "IA" de Configurações — Arquitetura Dual-Instance (Pro Créditos + Free Tier).
- * Gerencia:
- * - Prioridade de roteamento (Pro -> Free automático, Economia inteligente, Somente Pro, Somente Free)
- * - Instância 1 (Pro / Projeto A / US$ 10/mês) com trava mensal local em USD e teste individual
- * - Instância 2 (Free Tier / Projeto B / Gratuita) como reserva automática e teste individual
- * - Ritmo seguro de segundo plano (RPM máximo + reserva manual da cota gratuita)
- * - Consumo diário separado por instância e limpeza de estudos salvos
+ * Aba "Assistente IA" de Configurações — Focada no Gemini Dual-Instance (Pro + Free Tier).
+ * Os serviços do Google Cloud (OAuth 2.0, Cloud TTS, STT, Tradução, Vision, Maps) foram
+ * organizados na aba dedicada "Google Cloud" para manter cada tela limpa e rápida.
  */
 
 import { eventBus, EVENTS } from '../core/events.js';
@@ -27,14 +23,6 @@ import {
   listSavedAiSessions,
   deleteSavedAiSession
 } from '../ai/gemini-orchestrator.js';
-import {
-  getCloudTtsConfig,
-  updateCloudTtsConfig,
-  getCloudTtsStatusSnapshot,
-  resetCloudTtsMonthlyPause,
-  testCloudTtsConnection
-} from '../ai/cloud-tts-client.js';
-import { createGoogleCloudSettingsSection } from './settings-google-cloud-section.js';
 
 function escapeHtml(str) {
   return String(str || '')
@@ -54,24 +42,16 @@ function logInstanceTestError(instance, err) {
   });
 }
 
-export function createAiSettingsTab({ modal, isModalOpen, isTabActive }) {
+export function createAiSettingsTab({ modal, isModalOpen, isTabActive, switchToTab }) {
   let showProKeyPlain = false;
   let showFreeKeyPlain = false;
-  let testingInstance = ''; // '' | 'pro' | 'free' | 'tts'
+  let testingInstance = ''; // '' | 'pro' | 'free'
   let proTestMsg = '';
   let freeTestMsg = '';
-  let ttsTestMsg = '';
-  const googleCloudSection = createGoogleCloudSettingsSection({
-    onRerender: () => {
-      if (isModalOpen() && isTabActive('gemini')) render();
-    }
-  });
 
   function render() {
     const cfg = getGeminiConfig();
     const status = getDualInstanceStatusSnapshot();
-    const ttsCfg = getCloudTtsConfig();
-    const ttsStatus = getCloudTtsStatusSnapshot();
     const usage = getDailyUsageSnapshot();
     const sessions = listSavedAiSessions();
     const proDaily = (usage.byInstance && usage.byInstance.pro) || { requests: 0, totalTokens: 0, byModel: {} };
@@ -80,244 +60,195 @@ export function createAiSettingsTab({ modal, isModalOpen, isTabActive }) {
       ? Math.min(100, Math.round((status.proSpentUsd / cfg.proMonthlyBudgetUsd) * 100))
       : 0;
 
-    let activeBadgeText = 'Nenhuma chave configurada';
+    let activeBadgeText = 'Nenhuma chave Gemini configurada';
+    let activeBannerClass = 'is-err';
     let activeBadgeColor = '#b91c1c';
     if (status.activePrimary === 'pro') {
       activeBadgeText = 'Ativa agora: Instância Pro (Créditos Tier 1)';
+      activeBannerClass = 'is-warn';
       activeBadgeColor = '#b45309';
     } else if (status.activePrimary === 'free') {
       activeBadgeText = status.isUsingFailoverToFree
         ? 'Failover ativo: Instância Free Tier (Pro pausada/indisponível)'
         : 'Ativa agora: Instância Free Tier (Gratuita)';
+      activeBannerClass = 'is-ok';
       activeBadgeColor = '#15803d';
     }
 
     modal.body.innerHTML = `
       <div class="settings-card">
-        <div class="row-title">Status das Duas Instâncias de IA</div>
-        <div style="margin:6px 0 10px;padding:8px 10px;border-radius:var(--v3-radius-ctrl, 8px);border:1px solid var(--border);background:var(--bg-app);font-size:13px;font-weight:700;color:${activeBadgeColor};">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+          <div class="row-title">Roteamento das Instâncias Gemini</div>
+          <button type="button" class="secondary-btn" id="cfg-ai-goto-gcloud" style="font-size:12px;padding:4px 10px;">
+            Voz e Google Cloud &rsaquo;
+          </button>
+        </div>
+
+        <div class="cfg-status-banner ${activeBannerClass}" style="margin-bottom:10px;font-weight:700;color:${activeBadgeColor};">
           ${escapeHtml(activeBadgeText)}
         </div>
-        <p class="row-sub" style="margin:0 0 10px;">
-          Mantenha <strong>duas chaves de projetos separados</strong> (um Projeto A com seus US$ 10/mês Pro e um Projeto B no Free Tier). Quando a Pro atingir o teto mensal ou retornar erro de créditos, o app alterna sozinho para a Free Tier sem precisar reconfigurar.
-        </p>
 
-        <div class="section-label" style="margin-bottom:6px;">Prioridade de Roteamento</div>
-        <div style="display:flex;flex-direction:column;gap:6px;">
+        <div class="section-label" style="margin-bottom:6px;">Prioridade de roteamento</div>
+        <div class="cfg-grid-2">
           ${INSTANCE_PRIORITY_MODES.map((m) => `
             <button
               type="button"
+              class="cfg-prio-btn${cfg.instancePriority === m.id ? ' is-active' : ''}"
               data-cfg-ai-prio="${escapeHtml(m.id)}"
-              style="width:100%;text-align:left;padding:9px 12px;border-radius:var(--ds-radius-sm, 8px);border:1px solid ${cfg.instancePriority === m.id ? 'rgba(44,95,138,0.28)' : 'var(--border)'};border-left:3px solid ${cfg.instancePriority === m.id ? 'var(--accent)' : 'transparent'};background:${cfg.instancePriority === m.id ? 'var(--accent-soft)' : 'var(--bg-app)'};color:var(--text-main);cursor:pointer;"
             >
-              <div style="font-size:13.5px;font-weight:${cfg.instancePriority === m.id ? '700' : '600'};color:${cfg.instancePriority === m.id ? 'var(--accent)' : 'var(--text-main)'};">
-                ${escapeHtml(m.label)}
-              </div>
-              <div class="row-sub" style="margin-top:2px;">${escapeHtml(m.desc)}</div>
+              <span class="cfg-prio-btn-title">${escapeHtml(m.label)}</span>
+              <span class="row-sub">${escapeHtml(m.desc)}</span>
             </button>
           `).join('')}
         </div>
       </div>
 
-      <div class="settings-card">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:4px;">
-          <div class="row-title">Instância 1 — Pro (Créditos US$ 10/mês • Projeto A)</div>
-          <label style="display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;cursor:pointer;">
-            <input type="checkbox" id="cfg-ai-pro-enabled" ${cfg.proEnabled ? 'checked' : ''} />
-            <span>Ativa</span>
-          </label>
-        </div>
-        <p class="row-sub" style="margin: 0 0 10px;">
-          Chave do projeto vinculado aos créditos mensais da conta Google AI Pro (Tier 1). Protegida por teto local mensal para nunca ultrapassar seus US$ 10 de crédito.
-        </p>
-
-        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px;">
-          <input
-            type="${showProKeyPlain ? 'text' : 'password'}"
-            class="map-text-input"
-            id="cfg-ai-pro-key"
-            value="${escapeHtml(cfg.proApiKey)}"
-            placeholder="Cole aqui a chave Pro (AIza...)"
-            autocomplete="off"
-            spellcheck="false"
-            style="flex:1;min-width:190px;"
-          />
-          <button type="button" class="secondary-btn" id="cfg-ai-pro-eye">${showProKeyPlain ? 'Ocultar' : 'Mostrar'}</button>
-        </div>
-
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px;padding:9px 10px;border-radius:8px;border:1px solid var(--border);background:var(--bg-app);">
-          <div style="min-width:0;flex:1;">
-            <div style="font-size:12.8px;font-weight:700;">Trava mensal local (mês ${escapeHtml(status.proMonth)})</div>
-            <div class="row-sub">
-              Estimativa usada: <strong>US$ ${status.proSpentUsd.toFixed(2)}</strong> de <strong>US$ ${cfg.proMonthlyBudgetUsd.toFixed(2)}</strong> (${budgetPct}% • ${status.proMonthlyRequests} req.)
-            </div>
+      <div class="cfg-grid-2" style="margin-bottom:12px;">
+        <div class="settings-card" style="margin-bottom:0;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px;">
+            <div class="row-title">Instância 1 — Pro (Projeto A)</div>
+            <input type="checkbox" class="cfg-switch" id="cfg-ai-pro-enabled" ${cfg.proEnabled ? 'checked' : ''} aria-label="Ativar Instância Pro" />
           </div>
-          <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600;">
-            <span>Teto US$:</span>
+          <p class="row-sub" style="margin:0 0 10px;">
+            Créditos mensais da conta Google AI Pro (US$ 10/mês) com trava local de segurança.
+          </p>
+
+          <div style="display:flex;gap:6px;align-items:center;margin-bottom:10px;">
             <input
-              type="number"
-              id="cfg-ai-pro-budget"
-              class="map-text-input"
-              min="0.5"
-              max="10"
-              step="0.5"
-              value="${cfg.proMonthlyBudgetUsd.toFixed(2)}"
-              style="width:82px;min-height:32px;"
+              type="${showProKeyPlain ? 'text' : 'password'}"
+              class="cfg-input"
+              id="cfg-ai-pro-key"
+              value="${escapeHtml(cfg.proApiKey)}"
+              placeholder="Chave Pro (AIza...)"
+              autocomplete="off"
+              spellcheck="false"
+              style="flex:1;min-width:0;"
             />
-          </label>
+            <button type="button" class="secondary-btn" id="cfg-ai-pro-eye" style="padding:0 10px;height:38px;">${showProKeyPlain ? 'Ocultar' : 'Mostrar'}</button>
+          </div>
+
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:10px;padding:8px 10px;border-radius:8px;border:1px solid var(--border);background:var(--bg-app);">
+            <div style="min-width:0;flex:1;">
+              <div style="font-size:12.2px;font-weight:700;">Trava mensal (${escapeHtml(status.proMonth)})</div>
+              <div class="row-sub" style="font-variant-numeric:tabular-nums;">
+                <strong>US$ ${status.proSpentUsd.toFixed(2)}</strong> / US$ ${cfg.proMonthlyBudgetUsd.toFixed(2)} (${budgetPct}% • ${status.proMonthlyRequests.toLocaleString('pt-BR')} req.)
+              </div>
+            </div>
+            <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:600;">
+              <span>Teto US$</span>
+              <input
+                type="number"
+                id="cfg-ai-pro-budget"
+                class="cfg-input"
+                min="0.5"
+                max="10"
+                step="0.5"
+                value="${cfg.proMonthlyBudgetUsd.toFixed(2)}"
+                style="width:74px;height:32px;min-height:32px;max-height:32px;padding:4px 8px;"
+              />
+            </label>
+          </div>
+
+          ${status.proPausedThisMonth ? `
+            <div class="cfg-status-banner is-warn" style="margin-bottom:10px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+              <span><strong>Pro pausada:</strong> ${escapeHtml(status.proPausedReason || 'Limite atingido.')}</span>
+              <button type="button" class="secondary-btn" id="cfg-ai-pro-unpause">Reativar</button>
+            </div>
+          ` : ''}
+
+          <div class="browser-actions" style="margin-bottom:0;">
+            <button type="button" class="primary-btn" id="cfg-ai-pro-save">Salvar Pro</button>
+            <button type="button" class="secondary-btn" id="cfg-ai-pro-test" ${testingInstance ? 'disabled' : ''}>
+              ${testingInstance === 'pro' ? 'Testando...' : 'Testar'}
+            </button>
+            ${cfg.proApiKey ? '<button type="button" class="danger-btn" id="cfg-ai-pro-remove">Remover</button>' : ''}
+          </div>
+          ${proTestMsg ? `
+            <div style="margin-top:8px;font-size:12.4px;font-weight:600;line-height:1.4;word-break:break-word;color:${proTestMsg.startsWith('Erro') ? '#c62828' : 'var(--accent)'};">
+              ${escapeHtml(proTestMsg)}
+            </div>
+          ` : ''}
         </div>
 
-        ${status.proPausedThisMonth ? `
-          <div style="margin-bottom:10px;padding:8px 10px;border-radius:8px;border:1px solid rgba(217,119,6,0.45);background:rgba(245,158,11,0.12);font-size:12.6px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-            <span><strong>Pro estacionada neste mês:</strong> ${escapeHtml(status.proPausedReason || 'Limite atingido.')}</span>
-            <button type="button" class="secondary-btn" id="cfg-ai-pro-unpause">Reativar Pro</button>
+        <div class="settings-card" style="margin-bottom:0;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px;">
+            <div class="row-title">Instância 2 — Free Tier (Projeto B)</div>
+            <input type="checkbox" class="cfg-switch" id="cfg-ai-free-enabled" ${cfg.freeEnabled ? 'checked' : ''} aria-label="Ativar Instância Free Tier" />
           </div>
-        ` : ''}
+          <p class="row-sub" style="margin:0 0 10px;">
+            Chave sem faturamento no Google AI Studio. Assume automaticamente como reserva gratuita.
+          </p>
 
-        <div class="browser-actions" style="margin-bottom:0;">
-          <button type="button" class="primary-btn" id="cfg-ai-pro-save">Salvar Pro</button>
-          <button type="button" class="secondary-btn" id="cfg-ai-pro-test" ${testingInstance ? 'disabled' : ''}>
-            ${testingInstance === 'pro' ? 'Testando Pro...' : 'Testar Pro'}
-          </button>
-          ${cfg.proApiKey ? '<button type="button" class="danger-btn" id="cfg-ai-pro-remove">Remover</button>' : ''}
-        </div>
-        ${proTestMsg ? `
-          <div style="margin-top:8px;font-size:12.8px;font-weight:600;line-height:1.45;word-break:break-word;color:${proTestMsg.startsWith('Erro') ? '#c62828' : 'var(--accent)'};">
-            ${escapeHtml(proTestMsg)}
+          <div style="display:flex;gap:6px;align-items:center;margin-bottom:10px;">
+            <input
+              type="${showFreeKeyPlain ? 'text' : 'password'}"
+              class="cfg-input"
+              id="cfg-ai-free-key"
+              value="${escapeHtml(cfg.freeApiKey)}"
+              placeholder="Chave Free Tier (AIza...)"
+              autocomplete="off"
+              spellcheck="false"
+              style="flex:1;min-width:0;"
+            />
+            <button type="button" class="secondary-btn" id="cfg-ai-free-eye" style="padding:0 10px;height:38px;">${showFreeKeyPlain ? 'Ocultar' : 'Mostrar'}</button>
           </div>
-        ` : ''}
+
+          <div class="browser-actions" style="margin-bottom:0;">
+            <button type="button" class="primary-btn" id="cfg-ai-free-save">Salvar Free</button>
+            <button type="button" class="secondary-btn" id="cfg-ai-free-test" ${testingInstance ? 'disabled' : ''}>
+              ${testingInstance === 'free' ? 'Testando...' : 'Testar'}
+            </button>
+            ${cfg.freeApiKey ? '<button type="button" class="danger-btn" id="cfg-ai-free-remove">Remover</button>' : ''}
+          </div>
+          ${freeTestMsg ? `
+            <div style="margin-top:8px;font-size:12.4px;font-weight:600;line-height:1.4;word-break:break-word;color:${freeTestMsg.startsWith('Erro') ? '#c62828' : 'var(--accent)'};">
+              ${escapeHtml(freeTestMsg)}
+            </div>
+          ` : ''}
+        </div>
       </div>
 
       <div class="settings-card">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:4px;">
-          <div class="row-title">Instância 2 — Free Tier (Gratuita • Projeto B)</div>
-          <label style="display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;cursor:pointer;">
-            <input type="checkbox" id="cfg-ai-free-enabled" ${cfg.freeEnabled ? 'checked' : ''} />
-            <span>Ativa</span>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+          <div class="row-title">Ritmo de Segundo Plano (Proteção Anti-429)</div>
+          <button type="button" class="secondary-btn" id="cfg-ai-bg-save" style="font-size:12.2px;padding:4px 12px;">Salvar ritmo</button>
+        </div>
+        <p class="row-sub" style="margin:0 0 10px;">
+          Limita requisições por minuto (RPM) em tarefas automáticas e reserva uma fatia da cota gratuita para uso manual.
+        </p>
+        <div class="cfg-grid-3">
+          <label class="cfg-field">
+            <span class="cfg-field-lbl">Máx. RPM (Pro)</span>
+            <input type="number" id="cfg-ai-bg-rpm-pro" class="cfg-input" min="1" max="60" value="${cfg.bgMaxRpmPro}" />
+          </label>
+          <label class="cfg-field">
+            <span class="cfg-field-lbl">Máx. RPM (Free)</span>
+            <input type="number" id="cfg-ai-bg-rpm-free" class="cfg-input" min="1" max="15" value="${cfg.bgMaxRpmFree}" />
+          </label>
+          <label class="cfg-field">
+            <span class="cfg-field-lbl">Reserva manual Free (%)</span>
+            <input type="number" id="cfg-ai-bg-reserve" class="cfg-input" min="0" max="80" value="${cfg.bgReserveFreePct}" />
           </label>
         </div>
-        <p class="row-sub" style="margin: 0 0 10px;">
-          Chave de um projeto <strong>sem faturamento vinculado</strong> no Google AI Studio. Assume automaticamente como reserva gratuita se a Instância Pro pausar ou acabar os créditos.
-        </p>
-
-        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px;">
-          <input
-            type="${showFreeKeyPlain ? 'text' : 'password'}"
-            class="map-text-input"
-            id="cfg-ai-free-key"
-            value="${escapeHtml(cfg.freeApiKey)}"
-            placeholder="Cole aqui a chave Free Tier (AIza...)"
-            autocomplete="off"
-            spellcheck="false"
-            style="flex:1;min-width:190px;"
-          />
-          <button type="button" class="secondary-btn" id="cfg-ai-free-eye">${showFreeKeyPlain ? 'Ocultar' : 'Mostrar'}</button>
-        </div>
-
-        <div class="browser-actions" style="margin-bottom:0;">
-          <button type="button" class="primary-btn" id="cfg-ai-free-save">Salvar Free</button>
-          <button type="button" class="secondary-btn" id="cfg-ai-free-test" ${testingInstance ? 'disabled' : ''}>
-            ${testingInstance === 'free' ? 'Testando Free...' : 'Testar Free'}
-          </button>
-          ${cfg.freeApiKey ? '<button type="button" class="danger-btn" id="cfg-ai-free-remove">Remover</button>' : ''}
-        </div>
-        ${freeTestMsg ? `
-          <div style="margin-top:8px;font-size:12.8px;font-weight:600;line-height:1.45;word-break:break-word;color:${freeTestMsg.startsWith('Erro') ? '#c62828' : 'var(--accent)'};">
-            ${escapeHtml(freeTestMsg)}
-          </div>
-        ` : ''}
-      </div>
-
-      ${googleCloudSection.renderHtml(cfg)}
-
-      <div class="settings-card">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:4px;">
-          <div class="row-title">Leitura em Voz Alta — Google Cloud Text-to-Speech</div>
-          <label style="display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;cursor:pointer;">
-            <input type="checkbox" id="cfg-tts-cloud-enabled" ${ttsCfg.enabled ? 'checked' : ''} />
-            <span>Ativo</span>
-          </label>
-        </div>
-        <p class="row-sub" style="margin:0 0 8px;">
-          Autentica via <strong>Conta de Serviço (OAuth 2.0)</strong> configurada acima, sem gastar nenhuma requisição do Gemini. Franquia grátis mensal: <strong>4M caracteres (Standard e WaveNet)</strong> e <strong>1M (Neural2 e Chirp 3 HD)</strong>; ao atingir o limite ou ficar sem internet, alterna sozinho para a <strong>voz local do Android</strong>.
-        </p>
-
-        <div style="padding:8px 10px;border-radius:8px;border:1px solid var(--border);background:var(--bg-app);font-size:12.6px;margin-bottom:10px;display:flex;flex-direction:column;gap:4px;">
-          <div>
-            <strong>Status atual:</strong>
-            <span style="color:${ttsStatus.availableNow ? '#15803d' : '#b45309'};font-weight:700;">
-              ${ttsStatus.availableNow ? 'Google Cloud TTS pronto (OAuth 2.0)' : 'Contingência Android Local ativa'}
-            </span>
-          </div>
-          ${!ttsStatus.availableNow && ttsStatus.reason ? `<div class="row-sub">${escapeHtml(ttsStatus.reason)}</div>` : ''}
-          <div class="row-sub">
-            Mês ${escapeHtml(ttsStatus.month)}: <strong>${ttsStatus.totalBytes.toLocaleString('pt-BR')}</strong> caracteres enviados (${ttsStatus.requests} req.) •
-            Franquia grátis (${escapeHtml(ttsStatus.tierLabel)}): <strong>${ttsStatus.freeTierPct}%</strong> •
-            Custo Cloud TTS: <strong>US$ ${ttsStatus.cloudTtsUsd.toFixed(3)}</strong>
-          </div>
-        </div>
-
-        <label style="display:flex;align-items:flex-start;gap:8px;font-size:12.8px;margin-bottom:10px;cursor:pointer;">
-          <input type="checkbox" id="cfg-tts-allow-pro" ${ttsCfg.allowProCreditsAfterFreeTier ? 'checked' : ''} style="margin-top:2px;" />
-          <span>Usar também os créditos Pro (até o teto mensal de US$ ${cfg.proMonthlyBudgetUsd.toFixed(2)}) após terminar a franquia gratuita do Cloud TTS. Se desmarcado, alterna para o Android local em 95% da franquia grátis (R$ 0,00).</span>
-        </label>
-
-        ${ttsStatus.pausedThisMonth ? `
-          <div style="margin-bottom:10px;padding:8px 10px;border-radius:8px;border:1px solid rgba(217,119,6,0.45);background:rgba(245,158,11,0.12);font-size:12.5px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-            <span><strong>Cloud TTS pausado neste mês:</strong> ${escapeHtml(ttsStatus.pausedReason || 'Limite atingido.')}</span>
-            <button type="button" class="secondary-btn" id="cfg-tts-unpause">Reativar Cloud TTS</button>
-          </div>
-        ` : ''}
-
-        <div class="browser-actions" style="margin-bottom:0;">
-          <button type="button" class="secondary-btn" id="cfg-tts-test" ${testingInstance ? 'disabled' : ''}>
-            ${testingInstance === 'tts' ? 'Testando Cloud TTS...' : 'Testar Cloud TTS'}
-          </button>
-        </div>
-        ${ttsTestMsg ? `
-          <div style="margin-top:8px;font-size:12.6px;font-weight:600;line-height:1.45;word-break:break-word;color:${ttsTestMsg.startsWith('Erro') ? '#c62828' : 'var(--accent)'};">
-            ${escapeHtml(ttsTestMsg)}
-          </div>
-        ` : ''}
       </div>
 
       <div class="settings-card">
-        <div class="row-title">Ritmo de Segundo Plano (Proteção Anti-429)</div>
-        <p class="row-sub" style="margin: 4px 0 10px;">
-          Define o ritmo máximo de requisições por minuto (RPM) para tarefas automáticas e reserva uma fatia da cota diária gratuita para o seu uso manual.
-        </p>
-        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px;margin-bottom:10px;">
-          <label style="display:flex;flex-direction:column;gap:4px;font-size:12.5px;">
-            <span class="row-sub">Máx. RPM (Pro)</span>
-            <input type="number" id="cfg-ai-bg-rpm-pro" class="map-text-input" min="1" max="60" value="${cfg.bgMaxRpmPro}" />
-          </label>
-          <label style="display:flex;flex-direction:column;gap:4px;font-size:12.5px;">
-            <span class="row-sub">Máx. RPM (Free)</span>
-            <input type="number" id="cfg-ai-bg-rpm-free" class="map-text-input" min="1" max="15" value="${cfg.bgMaxRpmFree}" />
-          </label>
-          <label style="display:flex;flex-direction:column;gap:4px;font-size:12.5px;">
-            <span class="row-sub">Reserva manual Free (%)</span>
-            <input type="number" id="cfg-ai-bg-reserve" class="map-text-input" min="0" max="80" value="${cfg.bgReserveFreePct}" />
-          </label>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+          <div class="row-title">Consumo Hoje (${escapeHtml(usage.date)} • Reset 05:00 BRT)</div>
+          <span class="row-sub" style="font-variant-numeric:tabular-nums;">
+            Pro: <strong>${proDaily.requests.toLocaleString('pt-BR')}</strong> req. (${proDaily.totalTokens.toLocaleString('pt-BR')} tok.) •
+            Free: <strong>${freeDaily.requests.toLocaleString('pt-BR')}</strong> req. (${freeDaily.totalTokens.toLocaleString('pt-BR')} tok.)
+          </span>
         </div>
-        <button type="button" class="secondary-btn" id="cfg-ai-bg-save">Salvar ritmo de segundo plano</button>
-      </div>
-
-      <div class="settings-card">
-        <div class="row-title">Consumo Hoje (${escapeHtml(usage.date)} • Reset 05:00 BRT)</div>
-        <p class="row-sub" style="margin: 4px 0 10px;">
-          Pro hoje: <strong>${proDaily.requests}</strong> req. (${proDaily.totalTokens.toLocaleString('pt-BR')} tokens) •
-          Free hoje: <strong>${freeDaily.requests}</strong> req. (${freeDaily.totalTokens.toLocaleString('pt-BR')} tokens).
-        </p>
-        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:8px;">
+        <div class="cfg-grid-3">
           ${FREE_TIER_MODELS.map((m) => {
             const u = usage.byModel[m.id] || { requests: 0, inputTokens: 0, outputTokens: 0, cachedTokens: 0 };
             const uPro = (proDaily.byModel && proDaily.byModel[m.id]) ? proDaily.byModel[m.id].requests : 0;
             const uFree = (freeDaily.byModel && freeDaily.byModel[m.id]) ? freeDaily.byModel[m.id].requests : 0;
             return `
-              <div style="padding:10px 12px;border-radius:var(--v3-radius-card, 10px);border:1px solid var(--border);background:var(--bg-app);font-size:13px;">
+              <div class="cfg-stat-tile">
                 <strong style="color:var(--accent);">${escapeHtml(m.id)}</strong>
-                <div style="margin-top:4px;">Total: <strong>${u.requests}</strong> (Pro: ${uPro} • Free: ${uFree})</div>
+                <div>Total: <strong>${u.requests.toLocaleString('pt-BR')}</strong> (Pro: ${uPro.toLocaleString('pt-BR')} • Free: ${uFree.toLocaleString('pt-BR')})</div>
                 <div class="row-sub">Tokens: ${(u.inputTokens + u.outputTokens).toLocaleString('pt-BR')}${u.cachedTokens ? ` • Cache: ${u.cachedTokens.toLocaleString('pt-BR')}` : ''}</div>
               </div>
             `;
@@ -329,7 +260,7 @@ export function createAiSettingsTab({ modal, isModalOpen, isTabActive }) {
         <div class="setting-row" style="padding:0;">
           <div>
             <div class="row-title">Estudos salvos da IA</div>
-            <div class="row-sub">${sessions.length} conversa(s) salva(s) neste aparelho</div>
+            <div class="row-sub">${sessions.length.toLocaleString('pt-BR')} conversa(s) salva(s) neste aparelho</div>
           </div>
           <button type="button" class="danger-btn" id="cfg-ai-clear-sessions" ${sessions.length ? '' : 'disabled'}>
             Limpar salvos
@@ -342,6 +273,10 @@ export function createAiSettingsTab({ modal, isModalOpen, isTabActive }) {
   }
 
   function bindEvents(cfg) {
+    modal.body.querySelector('#cfg-ai-goto-gcloud')?.addEventListener('click', () => {
+      if (typeof switchToTab === 'function') switchToTab('gcloud');
+    });
+
     modal.body.querySelectorAll('[data-cfg-ai-prio]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const nextPrio = btn.getAttribute('data-cfg-ai-prio') || 'pro_first';
@@ -461,55 +396,6 @@ export function createAiSettingsTab({ modal, isModalOpen, isTabActive }) {
         if (!isModalOpen()) return;
         testingInstance = '';
         freeTestMsg = `Erro na Free: ${(err && err.message) || 'Falha na conexão.'}`;
-      }
-      if (isModalOpen() && isTabActive('gemini')) render();
-    });
-
-    googleCloudSection.bindEvents(modal.body);
-
-    modal.body.querySelector('#cfg-tts-cloud-enabled')?.addEventListener('change', (ev) => {
-      updateCloudTtsConfig({ enabled: Boolean(ev.target.checked) });
-      eventBus.emit(EVENTS.TOAST, ev.target.checked ? 'Google Cloud TTS ativado.' : 'Cloud TTS desativado (usando Android local).');
-      render();
-    });
-
-    modal.body.querySelector('#cfg-tts-allow-pro')?.addEventListener('change', (ev) => {
-      updateCloudTtsConfig({ allowProCreditsAfterFreeTier: Boolean(ev.target.checked) });
-      render();
-    });
-
-    modal.body.querySelector('#cfg-tts-unpause')?.addEventListener('click', () => {
-      resetCloudTtsMonthlyPause();
-      ttsTestMsg = 'Cloud TTS reativado para este mês.';
-      eventBus.emit(EVENTS.TOAST, ttsTestMsg);
-      render();
-    });
-
-    modal.body.querySelector('#cfg-tts-test')?.addEventListener('click', async () => {
-      testingInstance = 'tts';
-      ttsTestMsg = 'Testando Google Cloud Text-to-Speech via OAuth 2.0 (pt-BR-Neural2-A)...';
-      render();
-      try {
-        const res = await testCloudTtsConnection();
-        if (!isModalOpen()) return;
-        testingInstance = '';
-        if (res.ok) {
-          ttsTestMsg = res.message;
-          if (res.blob) {
-            try {
-              const url = URL.createObjectURL(res.blob);
-              const audio = new Audio(url);
-              audio.onended = () => { try { URL.revokeObjectURL(url); } catch (e) { /* noop */ } };
-              audio.play().catch(() => {});
-            } catch (e) { /* noop */ }
-          }
-        } else {
-          ttsTestMsg = `Erro: ${res.message}`;
-        }
-      } catch (err) {
-        if (!isModalOpen()) return;
-        testingInstance = '';
-        ttsTestMsg = `Erro: ${(err && err.message) || 'Falha ao testar Cloud TTS.'}`;
       }
       if (isModalOpen() && isTabActive('gemini')) render();
     });

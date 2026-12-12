@@ -172,31 +172,31 @@ export function createSystemManualTabs({
 
     const datasetsSummaryHtml = `
       <div class="settings-card">
-        <div class="row-title">Acervo e bancos embutidos</div>
-        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(195px,1fr));gap:8px;margin-top:10px;">
-          <div style="padding:9px 11px;border-radius:8px;border:1px solid var(--border);background:var(--bg-app);font-size:13px;">
+        <div class="row-title" style="margin-bottom:8px;">Acervo e bancos embutidos</div>
+        <div class="cfg-grid-3">
+          <div class="cfg-stat-tile">
             <strong>Módulos locais</strong>
-            <div class="row-sub">${store.getBibles().length} Bíblia(s) • ${store.getCommentaries().length} Comentário(s) • ${store.getDictionaries().length} Dicionário(s)</div>
+            <div class="row-sub">${store.getBibles().length.toLocaleString('pt-BR')} Bíblia(s) • ${store.getCommentaries().length.toLocaleString('pt-BR')} Com. • ${store.getDictionaries().length.toLocaleString('pt-BR')} Dic.</div>
           </div>
-          <div style="padding:9px 11px;border-radius:8px;border:1px solid var(--border);background:var(--bg-app);font-size:13px;">
+          <div class="cfg-stat-tile">
             <strong>Pessoas &amp; Grupos</strong>
-            <div class="row-sub">${peopleInfo.count ? `${peopleInfo.count} pessoas • ${peopleInfo.groupCount || 0} grupos` : 'Carregado sob demanda'}</div>
+            <div class="row-sub">${peopleInfo.count ? `${peopleInfo.count.toLocaleString('pt-BR')} pessoas • ${(peopleInfo.groupCount || 0).toLocaleString('pt-BR')} grupos` : 'Carregado sob demanda'}</div>
           </div>
-          <div style="padding:9px 11px;border-radius:8px;border:1px solid var(--border);background:var(--bg-app);font-size:13px;">
+          <div class="cfg-stat-tile">
             <strong>Linha do Tempo</strong>
-            <div class="row-sub">${eventsInfo.loaded ? `${eventsInfo.count} eventos cronológicos` : 'Carregado sob demanda'}</div>
+            <div class="row-sub">${eventsInfo.loaded ? `${eventsInfo.count.toLocaleString('pt-BR')} eventos cronológicos` : 'Carregado sob demanda'}</div>
           </div>
-          <div style="padding:9px 11px;border-radius:8px;border:1px solid var(--border);background:var(--bg-app);font-size:13px;">
+          <div class="cfg-stat-tile">
             <strong>Referências Cruzadas</strong>
-            <div class="row-sub">${xrefInfo.loaded ? `${xrefInfo.totalLinks} ligações em ${xrefInfo.totalVerses} vers.` : 'Carregado sob demanda'}</div>
+            <div class="row-sub">${xrefInfo.loaded ? `${xrefInfo.totalLinks.toLocaleString('pt-BR')} ligações em ${xrefInfo.totalVerses.toLocaleString('pt-BR')} vers.` : 'Carregado sob demanda'}</div>
           </div>
-          <div style="padding:9px 11px;border-radius:8px;border:1px solid var(--border);background:var(--bg-app);font-size:13px;">
+          <div class="cfg-stat-tile">
             <strong>Geografia &amp; Rotas</strong>
-            <div class="row-sub">${placesInfo.totalPlaces || 0} locais • ${geoInfo.journeysCount || 0} rotas bíblicas</div>
+            <div class="row-sub">${(placesInfo.totalPlaces || 0).toLocaleString('pt-BR')} locais • ${(geoInfo.journeysCount || 0).toLocaleString('pt-BR')} rotas bíblicas</div>
           </div>
-          <div style="padding:9px 11px;border-radius:8px;border:1px solid var(--border);background:var(--bg-app);font-size:13px;">
+          <div class="cfg-stat-tile">
             <strong>Fotos Aéreas 1925</strong>
-            <div class="row-sub">${aerialInfo.loaded ? `${aerialInfo.totalPlates} pranchas (Dalman)` : 'Carregado sob demanda'}</div>
+            <div class="row-sub">${aerialInfo.loaded ? `${aerialInfo.totalPlates.toLocaleString('pt-BR')} pranchas (Dalman)` : 'Carregado sob demanda'}</div>
           </div>
         </div>
       </div>
@@ -207,7 +207,7 @@ export function createSystemManualTabs({
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
             <span class="row-title">Versão instalada</span>
-            <span style="display:inline-flex;align-items:center;padding:2px 9px;border-radius:6px;background:var(--accent);color:var(--accent-text);font-family:var(--font-ui);font-size:12px;font-weight:700;">
+            <span style="display:inline-flex;align-items:center;padding:2px 9px;border-radius:6px;background:var(--accent);color:var(--accent-text);font-family:var(--font-ui);font-size:12px;font-weight:700;font-variant-numeric:tabular-nums;">
               ${escapeHtml(currentVerBadge)}
             </span>
           </div>
@@ -291,21 +291,23 @@ export function createSystemManualTabs({
       ${datasetsSummaryHtml}
 
       <div class="settings-card">
-        <div class="row-title">Registro de erros e diagnóstico</div>
-        <p class="row-sub" style="margin: 4px 0 10px;">
-          Salvo automaticamente no dispositivo (${stats.total} registro(s) • ${stats.errors} erro(s) • ${stats.warns} aviso(s)).
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:4px;">
+          <div class="row-title">Registro de erros e diagnóstico</div>
+          <div class="cfg-segmented">
+            <button type="button" class="cfg-seg-btn${logFilter === 'all' ? ' is-active' : ''}" data-log-filter="all">Todos (${stats.total.toLocaleString('pt-BR')})</button>
+            <button type="button" class="cfg-seg-btn${logFilter === 'error' ? ' is-active' : ''}" data-log-filter="error">Erros (${stats.errors.toLocaleString('pt-BR')})</button>
+            <button type="button" class="cfg-seg-btn${logFilter === 'warn' ? ' is-active' : ''}" data-log-filter="warn">Avisos (${stats.warns.toLocaleString('pt-BR')})</button>
+          </div>
+        </div>
+        <p class="row-sub" style="margin: 0 0 10px;font-variant-numeric:tabular-nums;">
+          Salvo automaticamente no dispositivo (${stats.total.toLocaleString('pt-BR')} registro(s) • ${stats.errors.toLocaleString('pt-BR')} erro(s) • ${stats.warns.toLocaleString('pt-BR')} aviso(s)).
         </p>
-        <div class="browser-actions" style="margin-bottom:8px;">
+        <div class="browser-actions" style="margin:0;">
           <button type="button" class="primary-btn" id="btn-copy-logs" ${items.length ? '' : 'disabled'}>Copiar logs</button>
           <button type="button" class="secondary-btn" id="btn-refresh-logs" ${checkingLogs ? 'disabled' : ''}>
             ${checkingLogs ? 'Verificando...' : 'Atualizar'}
           </button>
           <button type="button" class="danger-btn" id="btn-clear-logs" ${stats.total && !checkingLogs ? '' : 'disabled'}>Limpar</button>
-        </div>
-        <div class="browser-actions" style="margin:0;">
-          <button type="button" class="${logFilter === 'all' ? 'primary-btn' : 'secondary-btn'}" data-log-filter="all">Todos (${stats.total})</button>
-          <button type="button" class="${logFilter === 'error' ? 'primary-btn' : 'secondary-btn'}" data-log-filter="error">Erros (${stats.errors})</button>
-          <button type="button" class="${logFilter === 'warn' ? 'primary-btn' : 'secondary-btn'}" data-log-filter="warn">Avisos (${stats.warns})</button>
         </div>
         ${versionFilterHtml}
         ${diagBoxHtml}

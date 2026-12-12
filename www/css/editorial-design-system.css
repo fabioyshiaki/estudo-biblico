@@ -1128,3 +1128,237 @@ html[data-theme] body .pt-tl-scale-axis {
 
 
 
+
+
+/* ============================================================================
+   SISTEMA VISUAL PADRONIZADO — CONFIGURAÇÕES (SWITCHES, GRADES, INPUTS COMPACTOS)
+   ============================================================================ */
+
+.cfg-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.cfg-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+@media (max-width: 640px) {
+  .cfg-grid-2,
+  .cfg-grid-3 {
+    grid-template-columns: 1fr;
+  }
+}
+
+.cfg-input {
+  width: 100%;
+  height: 38px;
+  min-height: 38px;
+  max-height: 38px;
+  padding: 6px 11px;
+  border-radius: 8px;
+  border: 1px solid var(--border, #e2e8f0);
+  background: var(--bg-app, #f8fafc);
+  color: var(--text-main, #1e293b);
+  font-family: var(--font-ui, sans-serif);
+  font-size: 13.5px;
+  line-height: 1.3;
+  outline: none;
+  box-sizing: border-box;
+  font-variant-numeric: tabular-nums;
+  flex: 0 0 auto;
+}
+
+.cfg-input:focus {
+  border-color: var(--accent, #2c5f8a);
+  box-shadow: 0 0 0 2px var(--accent-soft, rgba(44, 95, 138, 0.14));
+}
+
+.cfg-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.cfg-field-lbl {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted, #64748b);
+}
+
+/* Interruptor (Switch) sóbrio para substituir checkboxes genéricos nas Configurações */
+.cfg-switch {
+  position: relative;
+  appearance: none;
+  -webkit-appearance: none;
+  width: 38px;
+  height: 22px;
+  min-width: 38px;
+  border-radius: 999px;
+  background: rgba(100, 116, 139, 0.28);
+  border: 1px solid rgba(100, 116, 139, 0.25);
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease;
+  flex-shrink: 0;
+  margin: 0;
+}
+
+.cfg-switch::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.24);
+  transition: transform 0.16s ease;
+}
+
+.cfg-switch:checked {
+  background: var(--accent, #2c5f8a);
+  border-color: var(--accent, #2c5f8a);
+}
+
+.cfg-switch:checked::after {
+  transform: translateX(16px);
+}
+
+.cfg-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 11px;
+  border-radius: 9px;
+  border: 1px solid var(--border, #e2e8f0);
+  background: var(--bg-app, #f8fafc);
+  font-size: 13.2px;
+  cursor: pointer;
+}
+
+.cfg-switch-row label {
+  cursor: pointer;
+  flex: 1;
+  min-width: 0;
+  line-height: 1.3;
+}
+
+.cfg-segmented {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 9px;
+  border: 1px solid var(--border, #e2e8f0);
+  background: var(--bg-app, #f8fafc);
+}
+
+.cfg-seg-btn {
+  border: none;
+  background: transparent;
+  color: var(--text-muted, #64748b);
+  font-family: var(--font-ui, sans-serif);
+  font-size: 12.2px;
+  font-weight: 600;
+  padding: 5px 11px;
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.cfg-seg-btn.is-active {
+  background: var(--accent, #2c5f8a);
+  color: var(--accent-text, #ffffff);
+}
+
+.cfg-stat-tile {
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border, #e2e8f0);
+  background: var(--bg-app, #f8fafc);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cfg-stat-tile strong {
+  display: block;
+  font-size: 13px;
+  margin-bottom: 3px;
+}
+
+.cfg-status-banner {
+  padding: 9px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--border, #e2e8f0);
+  border-left: 3px solid var(--accent, #2c5f8a);
+  background: var(--bg-app, #f8fafc);
+  font-size: 12.8px;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+}
+
+.cfg-status-banner.is-ok {
+  border-left-color: #15803d;
+}
+
+.cfg-status-banner.is-warn {
+  border-left-color: #b45309;
+}
+
+.cfg-status-banner.is-err {
+  border-left-color: #b91c1c;
+}
+
+.cfg-prio-btn {
+  width: 100%;
+  text-align: left;
+  padding: 9px 11px;
+  border-radius: 9px;
+  border: 1px solid var(--border, #e2e8f0);
+  border-left: 3px solid transparent;
+  background: var(--bg-app, #f8fafc);
+  color: var(--text-main, #1e293b);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cfg-prio-btn.is-active {
+  border-color: rgba(44, 95, 138, 0.28);
+  border-left-color: var(--accent, #2c5f8a);
+  background: var(--accent-soft, rgba(44, 95, 138, 0.08));
+}
+
+.cfg-prio-btn-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-main, #1e293b);
+}
+
+.cfg-prio-btn.is-active .cfg-prio-btn-title {
+  font-weight: 700;
+  color: var(--accent, #2c5f8a);
+}
+
+.cfg-font-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cfg-font-val {
+  min-width: 44px;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-main, #1e293b);
+}

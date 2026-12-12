@@ -147,7 +147,7 @@ export function createReadingPrioDataTabs({
 
     modal.body.innerHTML = `
       <div class="settings-card">
-        <div class="row-title">Tema de leitura</div>
+        <div class="row-title" style="margin-bottom:8px;">Tema de leitura</div>
         <div class="theme-grid">
           ${themes.map((t) => `
             <button type="button" class="theme-chip ${prefs.theme === t.id ? 'active' : ''}" data-set-theme="${t.id}">
@@ -160,64 +160,67 @@ export function createReadingPrioDataTabs({
       <div class="settings-card">
         <div class="section-label">Tipografia e proporção</div>
         <div class="setting-row">
-          <span>Tamanho da fonte (${prefs.fontSize}px)</span>
-          <div class="browser-actions" style="margin: 0;">
-            <button type="button" class="secondary-btn" id="btn-font-dec">A-</button>
-            <button type="button" class="secondary-btn" id="btn-font-inc">A+</button>
+          <span>Tamanho da fonte</span>
+          <div class="cfg-font-stepper">
+            <button type="button" class="secondary-btn" id="btn-font-dec" style="min-width:38px;">A-</button>
+            <span class="cfg-font-val">${prefs.fontSize}px</span>
+            <button type="button" class="secondary-btn" id="btn-font-inc" style="min-width:38px;">A+</button>
           </div>
         </div>
         <div class="setting-row">
           <span>Família da fonte</span>
-          <div class="browser-actions" style="margin: 0;">
-            <button type="button" class="${prefs.fontFamily === 'serif' ? 'primary-btn' : 'secondary-btn'}" data-set-font="serif">Serifa</button>
-            <button type="button" class="${prefs.fontFamily === 'sans' ? 'primary-btn' : 'secondary-btn'}" data-set-font="sans">Sem serifa</button>
+          <div class="cfg-segmented">
+            <button type="button" class="cfg-seg-btn${prefs.fontFamily === 'serif' ? ' is-active' : ''}" data-set-font="serif">Serifa</button>
+            <button type="button" class="cfg-seg-btn${prefs.fontFamily === 'sans' ? ' is-active' : ''}" data-set-font="sans">Sem serifa</button>
           </div>
         </div>
         <div class="setting-row">
           <span>Espaçamento entre linhas</span>
-          <div class="browser-actions" style="margin: 0;">
+          <div class="cfg-segmented">
             ${lineHeights.map((lh) => `
-              <button type="button" class="${isLhSelected(lh.val) ? 'primary-btn' : 'secondary-btn'}" data-set-lh="${lh.val}">
+              <button type="button" class="cfg-seg-btn${isLhSelected(lh.val) ? ' is-active' : ''}" data-set-lh="${lh.val}">
                 ${lh.label}
               </button>
             `).join('')}
           </div>
         </div>
         <div class="setting-row">
-          <label for="chk-justify">Texto justificado</label>
-          <input type="checkbox" id="chk-justify" ${prefs.justifyText ? 'checked' : ''} />
+          <label for="chk-justify" style="cursor:pointer;">Texto justificado</label>
+          <input type="checkbox" class="cfg-switch" id="chk-justify" ${prefs.justifyText ? 'checked' : ''} />
         </div>
       </div>
 
       <div class="settings-card">
-        <div class="section-label">Informações nas palavras (empilhadas abaixo)</div>
-        <div class="setting-row">
-          <label for="chk-strongs">Códigos Strong</label>
-          <input type="checkbox" id="chk-strongs" ${prefs.showStrongs ? 'checked' : ''} />
-        </div>
-        <div class="setting-row">
-          <label for="chk-morph">Morfologia</label>
-          <input type="checkbox" id="chk-morph" ${prefs.showMorph ? 'checked' : ''} />
-        </div>
-        <div class="setting-row">
-          <label for="chk-lemma">Lema / Raiz</label>
-          <input type="checkbox" id="chk-lemma" ${showLemma ? 'checked' : ''} />
-        </div>
-        <div class="setting-row">
-          <label for="chk-translit">Transliteração / Fonética</label>
-          <input type="checkbox" id="chk-translit" ${showTranslit ? 'checked' : ''} />
-        </div>
-        <div class="setting-row">
-          <label for="chk-gloss">Tradução / Glosa</label>
-          <input type="checkbox" id="chk-gloss" ${showGloss ? 'checked' : ''} />
-        </div>
-        <div class="setting-row">
-          <label for="chk-lex-codes">Outros códigos (LN, BDB, TWOT, GK, Freq.)</label>
-          <input type="checkbox" id="chk-lex-codes" ${showLexCodes ? 'checked' : ''} />
-        </div>
-        <div class="setting-row">
-          <label for="chk-footnotes">Notas de rodapé</label>
-          <input type="checkbox" id="chk-footnotes" ${showFootnotes ? 'checked' : ''} />
+        <div class="section-label" style="margin-bottom:8px;">Informações nas palavras (empilhadas abaixo)</div>
+        <div class="cfg-grid-2">
+          <div class="cfg-switch-row">
+            <label for="chk-strongs">Códigos Strong</label>
+            <input type="checkbox" class="cfg-switch" id="chk-strongs" ${prefs.showStrongs ? 'checked' : ''} />
+          </div>
+          <div class="cfg-switch-row">
+            <label for="chk-morph">Morfologia</label>
+            <input type="checkbox" class="cfg-switch" id="chk-morph" ${prefs.showMorph ? 'checked' : ''} />
+          </div>
+          <div class="cfg-switch-row">
+            <label for="chk-lemma">Lema / Raiz</label>
+            <input type="checkbox" class="cfg-switch" id="chk-lemma" ${showLemma ? 'checked' : ''} />
+          </div>
+          <div class="cfg-switch-row">
+            <label for="chk-translit">Transliteração / Fonética</label>
+            <input type="checkbox" class="cfg-switch" id="chk-translit" ${showTranslit ? 'checked' : ''} />
+          </div>
+          <div class="cfg-switch-row">
+            <label for="chk-gloss">Tradução / Glosa</label>
+            <input type="checkbox" class="cfg-switch" id="chk-gloss" ${showGloss ? 'checked' : ''} />
+          </div>
+          <div class="cfg-switch-row">
+            <label for="chk-lex-codes">Códigos léxicos (LN, BDB, TWOT, GK)</label>
+            <input type="checkbox" class="cfg-switch" id="chk-lex-codes" ${showLexCodes ? 'checked' : ''} />
+          </div>
+          <div class="cfg-switch-row">
+            <label for="chk-footnotes">Notas de rodapé</label>
+            <input type="checkbox" class="cfg-switch" id="chk-footnotes" ${showFootnotes ? 'checked' : ''} />
+          </div>
         </div>
       </div>
 
@@ -225,18 +228,18 @@ export function createReadingPrioDataTabs({
         <div class="section-label">Estudo e exibição do texto</div>
         <div class="setting-row">
           <span>Organizar módulos por</span>
-          <div class="browser-actions" style="margin: 0;">
-            <button type="button" class="${sortBy === 'abbr' ? 'primary-btn' : 'secondary-btn'}" data-set-bible-sort="abbr">Abreviação</button>
-            <button type="button" class="${sortBy === 'title' ? 'primary-btn' : 'secondary-btn'}" data-set-bible-sort="title">Descrição</button>
+          <div class="cfg-segmented">
+            <button type="button" class="cfg-seg-btn${sortBy === 'abbr' ? ' is-active' : ''}" data-set-bible-sort="abbr">Abreviação</button>
+            <button type="button" class="cfg-seg-btn${sortBy === 'title' ? ' is-active' : ''}" data-set-bible-sort="title">Descrição</button>
           </div>
         </div>
         <div class="setting-row">
-          <label for="chk-book-intro">Exibir Ficha Introdutória do Livro no cap. 1</label>
-          <input type="checkbox" id="chk-book-intro" ${showBookIntro ? 'checked' : ''} />
+          <label for="chk-book-intro" style="cursor:pointer;">Exibir Ficha Introdutória do Livro no cap. 1</label>
+          <input type="checkbox" class="cfg-switch" id="chk-book-intro" ${showBookIntro ? 'checked' : ''} />
         </div>
         <div class="setting-row">
-          <label for="chk-verse-badges">Exibir selos no final do versículo (Ref., Mapa, Pessoas, Eventos)</label>
-          <input type="checkbox" id="chk-verse-badges" ${showVerseBadges ? 'checked' : ''} />
+          <label for="chk-verse-badges" style="cursor:pointer;">Selos no final do versículo (Ref., Mapa, Pessoas, Eventos)</label>
+          <input type="checkbox" class="cfg-switch" id="chk-verse-badges" ${showVerseBadges ? 'checked' : ''} />
         </div>
       </div>
     `;
@@ -597,25 +600,31 @@ export function createReadingPrioDataTabs({
         ${offlineCardHtml}
       </div>
 
-      <div class="settings-card">
-        <div class="row-title">Históricos da Pesquisa Unificada</div>
-        <p class="row-sub" style="margin: 4px 0 10px;">
-          Termos recentes salvos para sugestão rápida: <strong>${histBible}</strong> em Bíblias • <strong>${histCmt}</strong> em Comentários • <strong>${histDict}</strong> em Dicionários.
-        </p>
-        <div class="browser-actions" style="margin:0;">
-          <button type="button" class="danger-btn" id="cfg-clear-search-hist" ${totalHist > 0 ? '' : 'disabled'}>
-            Limpar todos os históricos (${totalHist})
-          </button>
+      <div class="cfg-grid-2">
+        <div class="settings-card" style="margin-bottom:0;display:flex;flex-direction:column;justify-content:space-between;">
+          <div>
+            <div class="row-title">Históricos da Pesquisa Unificada</div>
+            <p class="row-sub" style="margin: 4px 0 10px;font-variant-numeric:tabular-nums;">
+              Termos recentes salvos para sugestão rápida: <strong>${histBible.toLocaleString('pt-BR')}</strong> em Bíblias • <strong>${histCmt.toLocaleString('pt-BR')}</strong> em Comentários • <strong>${histDict.toLocaleString('pt-BR')}</strong> em Dicionários.
+            </p>
+          </div>
+          <div class="browser-actions" style="margin:0;">
+            <button type="button" class="danger-btn" id="cfg-clear-search-hist" ${totalHist > 0 ? '' : 'disabled'}>
+              Limpar históricos (${totalHist.toLocaleString('pt-BR')})
+            </button>
+          </div>
         </div>
-      </div>
 
-      <div class="settings-card">
-        <div class="row-title">Memória de telas e posição de rolagem</div>
-        <p class="row-sub" style="margin: 4px 0 10px;">
-          Restaura a memória das telas abertas (Exegese, Mapas, Fotos, Linha do Tempo, Personagens, Estúdio Visual, Pesquisa e IA) sem apagar suas fontes, prioridades, favoritos nem chave de API.
-        </p>
-        <div class="browser-actions" style="margin:0;">
-          <button type="button" class="secondary-btn" id="cfg-reset-workspace">Restaurar memória de telas</button>
+        <div class="settings-card" style="margin-bottom:0;display:flex;flex-direction:column;justify-content:space-between;">
+          <div>
+            <div class="row-title">Memória de telas e rolagem</div>
+            <p class="row-sub" style="margin: 4px 0 10px;">
+              Restaura a memória das telas abertas (Exegese, Mapas, Fotos, Linha do Tempo, Personagens, Estúdio Visual, Pesquisa e IA) sem apagar fontes, favoritos nem chaves.
+            </p>
+          </div>
+          <div class="browser-actions" style="margin:0;">
+            <button type="button" class="secondary-btn" id="cfg-reset-workspace">Restaurar memória</button>
+          </div>
         </div>
       </div>
     `;

@@ -20,6 +20,7 @@ import {
   setMapDirectory,
   clearMapServiceCache
 } from '../formats/map-service.js';
+import { runDownloadInboxCheck } from './inbox-organizer-modal.js';
 
 function escapeHtml(str) {
   return String(str || '')
@@ -245,6 +246,19 @@ export function createSourcesSettingsTab({
     }
 
     parts.push(`
+      <div class="settings-card" style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+        <div style="min-width:0;flex:1;">
+          <div class="row-title">Pasta pública de Downloads</div>
+          <div class="row-sub">EstudoBiblico/Download — organiza novos módulos, livros e arquivos automaticamente.</div>
+        </div>
+        <div class="browser-actions" style="margin:0;">
+          <button type="button" class="primary-btn" id="cfg-btn-check-inbox">Verificar pasta</button>
+          <button type="button" class="secondary-btn" id="cfg-btn-open-workspace">Abrir pasta</button>
+        </div>
+      </div>
+    `);
+
+    parts.push(`
       <div class="settings-card">
         <div class="row-title">Fontes autorizadas (Lista Branca)</div>
         <p class="row-sub" style="margin: 4px 0 12px;">
@@ -337,22 +351,19 @@ export function createSourcesSettingsTab({
           <p class="row-sub" style="margin: 4px 0 10px;">
             Usada por Mapas e Atlas e pelas coleções locais de Fotos e Ilustrações.
           </p>
-          <div class="browser-path">${escapeHtml(mapDirPath || 'Nenhuma pasta configurada')}</div>
-          <div class="browser-actions">
-            <button type="button" class="primary-btn" id="btn-cfg-pick-map-dir">Escolher pasta (Android)</button>
-          </div>
           <form id="cfg-map-dir-form" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
             <input
               type="text"
-              class="map-text-input"
+              class="cfg-input"
               id="cfg-map-dir-input"
               value="${escapeHtml(mapDirPath)}"
               placeholder="/storage/emulated/0/mysword/books"
               autocomplete="off"
               spellcheck="false"
-              style="flex:1;min-width:190px;"
+              style="flex:1;min-width:200px;"
             />
-            <button type="submit" class="secondary-btn">Salvar caminho</button>
+            <button type="button" class="primary-btn" id="btn-cfg-pick-map-dir">Escolher pasta</button>
+            <button type="submit" class="secondary-btn">Salvar</button>
           </form>
         </div>
       `);
@@ -419,6 +430,25 @@ export function createSourcesSettingsTab({
       store.setPermission(Boolean(res && res.granted));
       eventBus.emit(EVENTS.TOAST, res && res.granted ? 'Permissão confirmada.' : 'Permissão ainda não concedida.');
       render();
+    });
+
+    modal.body.querySelector('#cfg-btn-check-inbox')?.addEventListener('click', () => {
+      const detail = { handled: false };
+      window.dispatchEvent(new CustomEvent('app:open-download-inbox', { detail }));
+      if (!detail.handled) {
+        runDownloadInboxCheck({ manual: true }).catch(() => {});
+      }
+    });
+
+    modal.body.querySelector('#cfg-btn-open-workspace')?.addEventListener('click', async () => {
+      try {
+        const res = await nativeBridge.openWorkspaceFolder('root');
+        if (!res || !res.opened) {
+          eventBus.emit(EVENTS.TOAST, `Pasta pública: ${(res && res.folderPath) || '/storage/emulated/0/EstudoBiblico'}`);
+        }
+      } catch (err) {
+        eventBus.emit(EVENTS.TOAST, 'Pasta pública: /storage/emulated/0/EstudoBiblico');
+      }
     });
 
     modal.body.querySelector('#btn-browse-bibles')?.addEventListener('click', () => {
