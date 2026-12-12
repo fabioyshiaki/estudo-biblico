@@ -1,4 +1,13 @@
 import { normalizeWordKey } from '../formats/analytics-service.js';
+import {
+  ensureCloudCustomStyles,
+  normalizeCloudPalette,
+  normalizeCloudScale,
+  computeCloudStats,
+  computeCloudHeatLevel,
+  computeCloudWordFontPx,
+  buildCloudHeatLegendHtml
+} from './visual-studio-cloud-styles.js';
 
 export function escapeHtml(str) {
   return String(str || '')
@@ -15,6 +24,7 @@ export function formatIntBr(n) {
 
 export function ensureVisualStudioStyles() {
   if (typeof document === 'undefined') return;
+  ensureCloudCustomStyles();
   if (document.getElementById('visual-studio-styles')) return;
 
   const style = document.createElement('style');
@@ -704,23 +714,31 @@ export function buildWordCloudHtml(analysis, {
   selectedKey = '',
   layoutMode = 'center',
   showCounts = true,
-  visibleLimit = 75
+  visibleLimit = 75,
+  colorPalette = 'editorial',
+  sizeScale = 'balanced'
 } = {}) {
   if (!analysis || !Array.isArray(analysis.words) || !analysis.words.length) {
     return '<div style="padding:24px;text-align:center;color:var(--text-muted);font-size:13px;">Nenhuma palavra encontrada para os filtros selecionados.</div>';
   }
 
+  ensureCloudCustomStyles();
+  const safePalette = normalizeCloudPalette(colorPalette);
+  const safeScale = normalizeCloudScale(sizeScale);
+
   const sliced = analysis.words.slice(0, Math.max(15, Number(visibleLimit) || 75));
+  const stats = computeCloudStats(sliced);
   const arranged = arrangeWordsForCloud(sliced, layoutMode);
 
   const itemsHtml = arranged.map((w) => {
-    const fontPx = computeCloudFontPx(w.weight);
+    const fontPx = computeCloudWordFontPx(w, safeScale, stats);
     const tierCls = getTierClass(w.weight);
+    const heatLvl = computeCloudHeatLevel(w, stats);
     const isSel = selectedKey && w.key === selectedKey;
     const tip = `#${w.rank} ${w.label}: ${formatIntBr(w.count)} ocorrência(s) em ${formatIntBr(w.verseCount)} versículo(s)`;
 
     return (
-      `<button type="button" class="vs-cloud-word ${tierCls}${isSel ? ' is-selected' : ''}" ` +
+      `<button type="button" class="vs-cloud-word ${tierCls} lvl-${heatLvl}${isSel ? ' is-selected' : ''}" ` +
         `data-vs-word="${escapeHtml(w.key)}" ` +
         `style="font-size:${fontPx}px;" ` +
         `title="${escapeHtml(tip)}">` +
@@ -730,7 +748,10 @@ export function buildWordCloudHtml(analysis, {
     );
   }).join('');
 
-  return `<div class="vs-cloud-stage" id="vs-cloud-stage">${itemsHtml}</div>`;
+  return (
+    `<div class="vs-cloud-stage" id="vs-cloud-stage" data-cloud-palette="${escapeHtml(safePalette)}" data-cloud-scale="${escapeHtml(safeScale)}">${itemsHtml}</div>` +
+    buildCloudHeatLegendHtml(safePalette, stats)
+  );
 }
 
 export function buildBarChartHtml(analysis, { selectedKey = '', visibleLimit = 40 } = {}) {
