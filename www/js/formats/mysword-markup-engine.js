@@ -11,7 +11,7 @@
  */
 
 import { nativeBridge } from '../bridge/native-bridge.js';
-import { extractPdfTextPages } from './library-service.js';
+import { extractPdfTextPages } from './library-pdf-ocr-service.js';
 import { resolveBookIdFlexible } from './mysword-builder-engine.js';
 
 export const MARKUP_PALETTES = Object.freeze({
@@ -236,7 +236,11 @@ export async function extractDocumentPagesOffline(filePath, { onProgress = () =>
     // Primeira leitura para saber total de páginas
     let firstRes = null;
     try {
-      firstRes = await extractPdfTextPages(cleanPath, 1, 20);
+      firstRes = await extractPdfTextPages(cleanPath, {
+        startPage: 1,
+        endPage: 20,
+        useOcrFallback: false
+      });
     } catch (err) {
       firstRes = null;
     }
@@ -261,7 +265,11 @@ export async function extractDocumentPagesOffline(filePath, { onProgress = () =>
         const end = Math.min(totalPages, start + CHUNK - 1);
         const pct = Math.min(72, Math.round(5 + (start / totalPages) * 65));
         onProgress({ pct, message: `Extraindo texto do PDF (págs. ${start}–${end} de ${totalPages})...` });
-        const chunkRes = await extractPdfTextPages(cleanPath, start, end).catch(() => null);
+        const chunkRes = await extractPdfTextPages(cleanPath, {
+          startPage: start,
+          endPage: end,
+          useOcrFallback: false
+        }).catch(() => null);
         if (chunkRes && chunkRes.ok) {
           pushBatch(chunkRes.pages);
         }
