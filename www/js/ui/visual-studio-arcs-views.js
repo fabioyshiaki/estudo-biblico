@@ -1,9 +1,8 @@
 /**
- * Modos de análise, pesquisa e comparação para a aba Referências Cruzadas do Estúdio Visual:
+ * Modos de análise e comparação para a aba Referências Cruzadas do Estúdio Visual:
  * - Ranking: blocos bíblicos, livros mais conectados e capítulos de maior concentração
- * - Pesquisar: busca instantânea por livro, capítulo, versículo ou abreviação com filtros
  * - Comparar: comparação bilateral entre dois livros (conexões diretas + convergência de alvos)
- * - Capítulos: explorador de capítulos de qualquer livro e suas ligações
+ * - Capítulos: explorador de capítulos e versículos de qualquer livro e suas ligações
  */
 
 import { getBookName } from '../core/canon.js';
@@ -22,18 +21,6 @@ export const CANON_DIVISIONS = [
   { id: 'general', label: 'Epístolas Gerais', from: 58, to: 65, color: '#d97706' },
   { id: 'revelation', label: 'Apocalipse', from: 66, to: 66, color: '#dc2626' }
 ];
-
-function normalizeSearchText(str) {
-  return String(str || '')
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .trim();
-}
-
-function formatArcRef(book, ch, v) {
-  return `${getBookName(book)} ${ch}:${v || 1}`;
-}
 
 function formatArcShort(book, ch, v) {
   return `${getBookShortAbbr(book)} ${ch}:${v || 1}`;
@@ -153,86 +140,7 @@ export function buildArcsRankingHtml(data, { focusBook = 0 } = {}) {
 }
 
 /**
- * 2. Pesquisar Referências: busca instantânea + filtros + ordenação
- */
-export function buildRefsSearchHtml(data, { query = '', filterKind = 'all', sortBy = 'weight' } = {}) {
-  const arcs = Array.isArray(data && data.arcs) ? data.arcs : [];
-  if (!arcs.length) {
-    return '<div style="padding:18px;text-align:center;font-size:12.5px;color:var(--text-muted);">Nenhuma referência disponível para pesquisar neste recorte.</div>';
-  }
-
-  const normQ = normalizeSearchText(query);
-  let filtered = arcs.filter((a) => {
-    if (filterKind === 'cross' && !a.isCrossTestament) return false;
-    if (filterKind === 'same' && a.fromBook !== a.toBook) return false;
-    if (filterKind === 'diff' && a.fromBook === a.toBook) return false;
-    if (!normQ) return true;
-
-    const hay = normalizeSearchText(
-      `${getBookName(a.fromBook)} ${getBookShortAbbr(a.fromBook)} ${a.fromChapter}:${a.fromVerse || 1} ` +
-      `${getBookName(a.toBook)} ${getBookShortAbbr(a.toBook)} ${a.toChapter}:${a.toVerse || 1}`
-    );
-    return normQ.split(/\s+/).every((term) => hay.includes(term));
-  });
-
-  if (sortBy === 'canon') {
-    filtered = filtered.slice().sort((a, b) =>
-      (a.fromBook - b.fromBook) ||
-      (a.fromChapter - b.fromChapter) ||
-      ((a.fromVerse || 1) - (b.fromVerse || 1)) ||
-      ((b.weight || 1) - (a.weight || 1))
-    );
-  } else {
-    filtered = filtered.slice().sort((a, b) => (Number(b.weight) || 1) - (Number(a.weight) || 1));
-  }
-
-  const shown = filtered.slice(0, 150);
-
-  return `
-    <div class="vs-ref-search-bar">
-      <div class="vs-ref-search-row">
-        <input type="search" class="vs-input vs-ref-search-input" id="vs-ref-search-input" value="${escapeHtml(query)}" placeholder="Buscar referência (ex.: Salmos 23, Is 53, Jo 3:16, Hb)...">
-        ${query ? '<button type="button" class="vs-chip-btn" id="vs-ref-search-clear" style="padding:6px 10px;">Limpar</button>' : ''}
-      </div>
-      <div class="vs-ref-filter-row">
-        <div class="vs-seg-row">
-          <button type="button" class="vs-chip-btn${filterKind === 'all' ? ' is-active' : ''}" data-ref-filter="all" style="padding:4px 9px;font-size:11.5px;">Todas</button>
-          <button type="button" class="vs-chip-btn${filterKind === 'cross' ? ' is-active' : ''}" data-ref-filter="cross" style="padding:4px 9px;font-size:11.5px;">Ponte AT &harr; NT</button>
-          <button type="button" class="vs-chip-btn${filterKind === 'same' ? ' is-active' : ''}" data-ref-filter="same" style="padding:4px 9px;font-size:11.5px;">Mesmo livro</button>
-          <button type="button" class="vs-chip-btn${filterKind === 'diff' ? ' is-active' : ''}" data-ref-filter="diff" style="padding:4px 9px;font-size:11.5px;">Livros diferentes</button>
-        </div>
-        <div class="vs-seg-row">
-          <button type="button" class="vs-chip-btn${sortBy === 'weight' ? ' is-active' : ''}" data-ref-sort="weight" style="padding:4px 9px;font-size:11.5px;">Maior peso</button>
-          <button type="button" class="vs-chip-btn${sortBy === 'canon' ? ' is-active' : ''}" data-ref-sort="canon" style="padding:4px 9px;font-size:11.5px;">Ordem bíblica</button>
-        </div>
-      </div>
-    </div>
-
-    <div class="vs-ref-count-bar">
-      <span>${formatIntBr(filtered.length)} referência(s) encontrada(s)${filtered.length > shown.length ? ` (exibindo ${shown.length})` : ''}</span>
-      <span>toque em qualquer passagem para abrir na Bíblia</span>
-    </div>
-
-    <div class="vs-arc-conn-list" style="max-height:420px;">
-      ${shown.length ? shown.map((c) => `
-        <div class="vs-arc-conn-row">
-          <div class="vs-seg-row">
-            <button type="button" class="vs-chip-btn" data-arc-jump="${c.fromBook}:${c.fromChapter}:${c.fromVerse || 1}" style="padding:4px 9px;font-size:11.8px;">${escapeHtml(formatArcRef(c.fromBook, c.fromChapter, c.fromVerse))}</button>
-            <span style="font-weight:800;color:var(--text-muted);">&harr;</span>
-            <button type="button" class="vs-chip-btn is-active" data-arc-jump="${c.toBook}:${c.toChapter}:${c.toVerse || 1}" style="padding:4px 9px;font-size:11.8px;">${escapeHtml(formatArcRef(c.toBook, c.toChapter, c.toVerse))}</button>
-          </div>
-          <div class="vs-seg-row">
-            ${c.isCrossTestament ? '<span class="vs-ref-badge-cross">AT &harr; NT</span>' : ''}
-            <span style="font-size:11px;font-weight:700;color:var(--text-muted);">peso ${formatIntBr(c.weight || 1)}</span>
-          </div>
-        </div>
-      `).join('') : '<div style="padding:18px;text-align:center;font-size:12.5px;color:var(--text-muted);">Nenhuma referência corresponde à busca atual.</div>'}
-    </div>
-  `;
-}
-
-/**
- * 3. Comparar Dois Livros: conexões diretas entre A e B + livros em comum citados por ambos
+ * 2. Comparar Dois Livros: conexões diretas entre A e B + livros em comum citados por ambos
  */
 export function buildRefsCompareHtml(data, { bookA = 45, bookB = 48 } = {}) {
   const arcs = Array.isArray(data && data.arcs) ? data.arcs : [];
@@ -354,7 +262,7 @@ export function buildRefsCompareHtml(data, { bookA = 45, bookB = 48 } = {}) {
 /**
  * 4. Capítulos de um Livro e suas Ligações
  */
-export function buildBookChaptersDetailHtml(data, book, selectedChapter = 0, chapterCounts = {}, { isIsolated = false, showBookPicker = true } = {}) {
+export function buildBookChaptersDetailHtml(data, book, selectedChapter = 0, chapterCounts = {}, { isIsolated = false, showBookPicker = true, selectedVerse = 0 } = {}) {
   const b = Math.max(1, Math.min(66, Number(book) || 19));
   if (!data) return '';
 
@@ -398,7 +306,28 @@ export function buildBookChaptersDetailHtml(data, book, selectedChapter = 0, cha
   }
 
   const activeStat = chStats[activeCh - 1] || chStats[0];
-  const activeLinks = (activeStat ? activeStat.links : [])
+  const rawLinks = activeStat ? activeStat.links : [];
+
+  const verseSet = new Set();
+  for (const a of rawLinks) {
+    if (a.fromBook === b && Number(a.fromChapter) === activeCh && Number(a.fromVerse) > 0) {
+      verseSet.add(Number(a.fromVerse));
+    }
+    if (a.toBook === b && Number(a.toChapter) === activeCh && Number(a.toVerse) > 0) {
+      verseSet.add(Number(a.toVerse));
+    }
+  }
+  const verseNums = Array.from(verseSet).sort((x, y) => x - y);
+  const activeV = (Number(selectedVerse) > 0 && verseSet.has(Number(selectedVerse))) ? Number(selectedVerse) : 0;
+
+  const filteredLinks = activeV > 0
+    ? rawLinks.filter((a) =>
+        (a.fromBook === b && Number(a.fromChapter) === activeCh && Number(a.fromVerse) === activeV) ||
+        (a.toBook === b && Number(a.toChapter) === activeCh && Number(a.toVerse) === activeV)
+      )
+    : rawLinks;
+
+  const activeLinks = filteredLinks
     .slice()
     .sort((x, y) => (Number(y.weight) || 1) - (Number(x.weight) || 1))
     .slice(0, 30);
@@ -439,8 +368,16 @@ export function buildBookChaptersDetailHtml(data, book, selectedChapter = 0, cha
 
       <div class="vs-arc-ch-links">
         <div class="vs-arc-rank-head" style="margin-bottom:6px;">
-          <span>Ligações de ${escapeHtml(bookName)} ${activeCh}</span>
-          <button type="button" class="vs-chip-btn is-active" data-arc-jump="${b}:${activeCh}:1" style="padding:3px 10px;font-size:11.5px;">Abrir Cap. ${activeCh} na Bíblia</button>
+          <span>Ligações de ${escapeHtml(bookName)} ${activeCh}${activeV > 0 ? `:${activeV}` : ''}</span>
+          <div class="vs-seg-row">
+            ${verseNums.length ? `
+              <select class="vs-select vs-select--compact" id="vs-ref-ch-verse" style="max-width:140px;" aria-label="Filtrar versículo">
+                <option value="0" ${activeV === 0 ? 'selected' : ''}>Todos os vers.</option>
+                ${verseNums.map((vn) => `<option value="${vn}" ${vn === activeV ? 'selected' : ''}>Vers. ${vn}</option>`).join('')}
+              </select>
+            ` : ''}
+            <button type="button" class="vs-chip-btn is-active" data-arc-jump="${b}:${activeCh}:${activeV || 1}" style="padding:3px 10px;font-size:11.5px;">Abrir ${activeCh}${activeV > 0 ? `:${activeV}` : ''} na Bíblia</button>
+          </div>
         </div>
         ${activeLinks.length ? `
           <div class="vs-arc-conn-list" style="max-height:260px;">

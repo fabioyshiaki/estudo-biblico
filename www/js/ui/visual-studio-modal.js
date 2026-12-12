@@ -261,9 +261,9 @@ export function openVisualStudioModal({
   let abortController = null;
   let runSeq = 0;
 
-  // Estado Arcos
-  let arcsFocusBook = Number(initialBook) || (savedSub.arcsFocusBook || 0) || Number(curState.book) || 0;
-  let arcsFocusChapter = 0;
+  // Estado Referências Cruzadas (persistência própria em visual-studio-arcs.js)
+  let arcsFocusBook = Number(initialBook) || 0;
+  let arcsFocusChapter = Number(initialChapter) || 0;
 
   // Estado Comparador
   let cmpScopeAType = savedSub.cmpScopeAType || 'book';

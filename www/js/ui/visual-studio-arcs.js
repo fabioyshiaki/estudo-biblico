@@ -10,7 +10,6 @@ import { buildCrossRefArcsData } from '../formats/xref-analytics.js';
 import { escapeHtml, formatIntBr } from './visual-studio-renderers.js';
 import {
   buildArcsRankingHtml,
-  buildRefsSearchHtml,
   buildRefsCompareHtml,
   buildBookChaptersDetailHtml
 } from './visual-studio-arcs-views.js';
@@ -25,7 +24,25 @@ export const CANON_CHAPTER_COUNTS = {
   60: 5, 61: 3, 62: 5, 63: 1, 64: 1, 65: 1, 66: 22
 };
 
+const REFS_STATE_STORAGE_KEY = 'estudo_biblico_vs_refs_state_v1';
 const verseListCache = new Map();
+
+function loadSavedRefsState() {
+  try {
+    const raw = localStorage.getItem(REFS_STATE_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return (parsed && typeof parsed === 'object') ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveRefsState(stateObj) {
+  try {
+    localStorage.setItem(REFS_STATE_STORAGE_KEY, JSON.stringify(stateObj));
+  } catch { /* noop */ }
+}
 
 async function getVerseNumbersForChapter(book, chapter) {
   const key = `${book}:${chapter}`;
@@ -182,6 +199,16 @@ export function ensureVisualArcsStyles() {
     }
     .vs-arc-side-box--src { border-top-color: #2563eb; }
     .vs-arc-side-box--tgt { border-top-color: #0d9488; }
+    .vs-arc-scope-inputs {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .vs-arc-scope-subrow {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+    }
     .vs-arc-conn-list { display: flex; flex-direction: column; gap: 6px; max-height: 360px; overflow-y: auto; }
     .vs-arc-conn-row {
       display: flex;
@@ -193,53 +220,6 @@ export function ensureVisualArcsStyles() {
       border-radius: 9px;
       border: 1px solid var(--border, rgba(0, 0, 0, 0.09));
       background: var(--bg-app, #f7f5f0);
-    }
-    .vs-ref-search-bar {
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-      margin-bottom: 8px;
-    }
-    .vs-ref-search-row {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-    }
-    .vs-ref-search-input {
-      flex: 1;
-      min-width: 0;
-      padding: 8px 11px;
-      border-radius: 9px;
-      border: 1px solid var(--border, rgba(0, 0, 0, 0.14));
-      background: var(--bg-app, #f7f5f0);
-      color: var(--text-main);
-      font-family: inherit;
-      font-size: 13px;
-    }
-    .vs-ref-filter-row {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      flex-wrap: wrap;
-      gap: 6px;
-    }
-    .vs-ref-count-bar {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      flex-wrap: wrap;
-      gap: 6px;
-      font-size: 11.5px;
-      color: var(--text-muted);
-      margin-bottom: 6px;
-    }
-    .vs-ref-badge-cross {
-      font-size: 10.5px;
-      font-weight: 800;
-      padding: 2px 6px;
-      border-radius: 6px;
-      background: rgba(217, 119, 6, 0.14);
-      color: #b45309;
     }
     .vs-arc-ch-panel {
       padding: 12px;
@@ -375,28 +355,34 @@ export function renderArcsTab(containerEl, {
   if (!containerEl) return () => {};
   ensureVisualArcsStyles();
 
-  let srcType = initialBook > 0 ? 'book' : 'all';
-  let srcGroup = 'gospels';
-  let srcBook = initialBook > 0 ? initialBook : 43;
-  let srcChapter = initialChapter > 0 ? initialChapter : 1;
-  let srcVerse = 1;
-  let srcVerseOptions = Array.from({ length: 35 }, (_, i) => i + 1);
+  const saved = loadSavedRefsState();
+  const hasExplicitBook = Number(initialBook) > 0;
 
-  let tgtType = 'all';
-  let tgtGroup = 'ot';
-  let tgtBook = 19;
-  let tgtChapter = 1;
+  let srcType = hasExplicitBook ? 'book' : ((saved && saved.srcType) || 'all');
+  let srcGroup = (saved && saved.srcGroup) || 'gospels';
+  let srcBook = hasExplicitBook ? Number(initialBook) : ((saved && Number(saved.srcBook)) || 43);
+  let srcChapter = (hasExplicitBook && Number(initialChapter) > 0)
+    ? Number(initialChapter)
+    : ((saved && Number(saved.srcChapter)) || 1);
+  let srcVerse = (saved && Number(saved.srcVerse)) || 1;
+  let srcVerseOptions = Array.from({ length: 45 }, (_, i) => i + 1);
 
-  let chartMode = 'ranking';
-  let maxArcs = 300;
-  let detailBook = initialBook > 0 ? initialBook : 19;
-  let detailChapter = initialChapter > 0 ? initialChapter : 0;
+  let tgtType = (saved && saved.tgtType) || 'all';
+  let tgtGroup = (saved && saved.tgtGroup) || 'ot';
+  let tgtBook = (saved && Number(saved.tgtBook)) || 19;
+  let tgtChapter = (saved && Number(saved.tgtChapter)) || 1;
 
-  let searchQuery = '';
-  let searchFilterKind = 'all';
-  let searchSortBy = 'weight';
-  let compareBookA = initialBook > 0 ? initialBook : 45;
-  let compareBookB = initialBook === 48 ? 45 : 48;
+  const validModes = ['ranking', 'compare', 'chapters'];
+  let chartMode = (saved && validModes.includes(saved.chartMode)) ? saved.chartMode : 'ranking';
+  let maxArcs = (saved && Number(saved.maxArcs)) || 300;
+  let detailBook = hasExplicitBook ? Number(initialBook) : ((saved && Number(saved.detailBook)) || 19);
+  let detailChapter = (hasExplicitBook && Number(initialChapter) > 0)
+    ? Number(initialChapter)
+    : ((saved && Number(saved.detailChapter)) || 0);
+  let detailVerse = (saved && Number(saved.detailVerse)) || 0;
+
+  let compareBookA = hasExplicitBook ? Number(initialBook) : ((saved && Number(saved.compareBookA)) || 45);
+  let compareBookB = (saved && Number(saved.compareBookB)) || (compareBookA === 48 ? 45 : 48);
 
   let running = false;
   let progress = { done: 0, total: 66, percent: 0 };
@@ -405,6 +391,27 @@ export function renderArcsTab(containerEl, {
   let abortCtrl = null;
   let runSeq = 0;
   let destroyed = false;
+
+  function persistState() {
+    saveRefsState({
+      srcType,
+      srcGroup,
+      srcBook,
+      srcChapter,
+      srcVerse,
+      tgtType,
+      tgtGroup,
+      tgtBook,
+      tgtChapter,
+      chartMode,
+      maxArcs,
+      detailBook,
+      detailChapter,
+      detailVerse,
+      compareBookA,
+      compareBookB
+    });
+  }
 
   function notifyTopControls(rebuildDropdown = true) {
     if (docked && typeof syncTopControls === 'function') {
@@ -438,6 +445,13 @@ export function renderArcsTab(containerEl, {
     if (destroyed) return;
     srcVerseOptions = nums;
     if (!nums.includes(srcVerse)) srcVerse = nums[0] || 1;
+    // Atualiza o select de versículo diretamente se estiver aberto no DOM
+    const vSel = document.getElementById('vs-arc-src-v');
+    if (vSel) {
+      vSel.innerHTML = srcVerseOptions
+        .map((n) => `<option value="${n}" ${n === srcVerse ? 'selected' : ''}>Vers. ${n}</option>`)
+        .join('');
+    }
   }
 
   function buildScopeBoxHtml(side) {
@@ -463,7 +477,17 @@ export function renderArcsTab(containerEl, {
       const vSelect = curType === 'verse'
         ? `<select class="vs-select vs-select--compact" id="vs-arc-src-v" aria-label="Versículo">${srcVerseOptions.map((n) => `<option value="${n}" ${n === srcVerse ? 'selected' : ''}>Vers. ${n}</option>`).join('')}</select>`
         : '';
-      inputs = `<div class="vs-controls-grid"><select class="vs-select" id="vs-arc-${side}-book">${bookOpts}</select>${chOpts}${vSelect}</div>`;
+
+      if (curType === 'verse') {
+        inputs = `
+          <div class="vs-arc-scope-inputs">
+            <select class="vs-select" id="vs-arc-${side}-book">${bookOpts}</select>
+            <div class="vs-arc-scope-subrow">${chOpts}${vSelect}</div>
+          </div>
+        `;
+      } else {
+        inputs = `<div class="vs-controls-grid"><select class="vs-select" id="vs-arc-${side}-book">${bookOpts}</select>${chOpts}</div>`;
+      }
     }
 
     return `
@@ -499,7 +523,6 @@ export function renderArcsTab(containerEl, {
           <div class="vs-card-title" style="margin-top:6px;">Modo de Estudo</div>
           <div class="vs-seg-row">
             <button type="button" class="vs-chip-btn${chartMode === 'ranking' ? ' is-active' : ''}" data-arc-chart="ranking">Ranking</button>
-            <button type="button" class="vs-chip-btn${chartMode === 'search' ? ' is-active' : ''}" data-arc-chart="search">Pesquisar</button>
             <button type="button" class="vs-chip-btn${chartMode === 'compare' ? ' is-active' : ''}" data-arc-chart="compare">Comparar</button>
             <button type="button" class="vs-chip-btn${chartMode === 'chapters' ? ' is-active' : ''}" data-arc-chart="chapters">Capítulos</button>
           </div>
@@ -511,14 +534,17 @@ export function renderArcsTab(containerEl, {
   function bindControls(scopeRoot, { isDropdown = false } = {}) {
     if (!scopeRoot) return;
     scopeRoot.querySelectorAll('[data-arc-stype]').forEach((btn) => {
-      btn.addEventListener('click', async () => {
+      btn.addEventListener('click', () => {
         const [side, t] = (btn.getAttribute('data-arc-stype') || '').split(':');
         if (side === 'src') {
           srcType = t;
-          if (srcType === 'verse') await refreshSourceVerses();
+          if (srcType === 'verse') {
+            refreshSourceVerses();
+          }
         } else {
           tgtType = t;
         }
+        persistState();
         notifyTopControls(true);
         run();
       });
@@ -526,49 +552,58 @@ export function renderArcsTab(containerEl, {
 
     scopeRoot.querySelector('#vs-arc-src-group')?.addEventListener('change', (ev) => {
       srcGroup = ev.target.value;
+      persistState();
       notifyTopControls(false);
       run();
     });
     scopeRoot.querySelector('#vs-arc-tgt-group')?.addEventListener('change', (ev) => {
       tgtGroup = ev.target.value;
+      persistState();
       notifyTopControls(false);
       run();
     });
-    scopeRoot.querySelector('#vs-arc-src-book')?.addEventListener('change', async (ev) => {
+    scopeRoot.querySelector('#vs-arc-src-book')?.addEventListener('change', (ev) => {
       srcBook = Number(ev.target.value) || 1;
       srcChapter = 1;
       srcVerse = 1;
       detailBook = srcBook;
       detailChapter = 0;
-      if (srcType === 'verse') await refreshSourceVerses();
+      detailVerse = 0;
+      if (srcType === 'verse') refreshSourceVerses();
+      persistState();
       notifyTopControls(true);
       run();
     });
     scopeRoot.querySelector('#vs-arc-tgt-book')?.addEventListener('change', (ev) => {
       tgtBook = Number(ev.target.value) || 1;
       tgtChapter = 1;
+      persistState();
       notifyTopControls(true);
       run();
     });
-    scopeRoot.querySelector('#vs-arc-src-ch')?.addEventListener('change', async (ev) => {
+    scopeRoot.querySelector('#vs-arc-src-ch')?.addEventListener('change', (ev) => {
       srcChapter = Number(ev.target.value) || 1;
       srcVerse = 1;
-      if (srcType === 'verse') await refreshSourceVerses();
+      if (srcType === 'verse') refreshSourceVerses();
+      persistState();
       notifyTopControls(true);
       run();
     });
     scopeRoot.querySelector('#vs-arc-tgt-ch')?.addEventListener('change', (ev) => {
       tgtChapter = Number(ev.target.value) || 1;
+      persistState();
       notifyTopControls(false);
       run();
     });
     scopeRoot.querySelector('#vs-arc-src-v')?.addEventListener('change', (ev) => {
       srcVerse = Math.max(1, Number(ev.target.value) || 1);
+      persistState();
       notifyTopControls(false);
       run();
     });
     scopeRoot.querySelector('#vs-arc-limit')?.addEventListener('change', (ev) => {
       maxArcs = Number(ev.target.value) || 300;
+      persistState();
       notifyTopControls(false);
       run();
     });
@@ -581,6 +616,7 @@ export function renderArcsTab(containerEl, {
     scopeRoot.querySelectorAll('[data-arc-chart]').forEach((btn) => {
       btn.addEventListener('click', () => {
         chartMode = btn.getAttribute('data-arc-chart') || 'ranking';
+        persistState();
         notifyTopControls(true);
         render();
       });
@@ -590,7 +626,7 @@ export function renderArcsTab(containerEl, {
   if (docked && typeof registerTopControls === 'function') {
     registerTopControls({
       getLabel: () => {
-        const chartMap = { ranking: 'Ranking', search: 'Pesquisar', compare: 'Comparar', chapters: 'Capítulos' };
+        const chartMap = { ranking: 'Ranking', compare: 'Comparar', chapters: 'Capítulos' };
         const chartLbl = chartMap[chartMode] || 'Ranking';
         if (srcType === 'all' && tgtType === 'all') {
           return `Toda a Bíblia • ${chartLbl}`;
@@ -613,17 +649,11 @@ export function renderArcsTab(containerEl, {
     if (destroyed || !containerEl) return;
 
     const focusBook = srcType === 'book' ? srcBook : 0;
-    const activeChapterBook = focusBook > 0 ? focusBook : detailBook;
+    const activeChapterBook = detailBook > 0 ? detailBook : (focusBook > 0 ? focusBook : 19);
 
     let vizHtml = '';
     if (data) {
-      if (chartMode === 'search') {
-        vizHtml = buildRefsSearchHtml(data, {
-          query: searchQuery,
-          filterKind: searchFilterKind,
-          sortBy: searchSortBy
-        });
-      } else if (chartMode === 'compare') {
+      if (chartMode === 'compare') {
         vizHtml = buildRefsCompareHtml(data, {
           bookA: compareBookA,
           bookB: compareBookB
@@ -631,7 +661,8 @@ export function renderArcsTab(containerEl, {
       } else if (chartMode === 'chapters') {
         vizHtml = buildBookChaptersDetailHtml(data, activeChapterBook, detailChapter, CANON_CHAPTER_COUNTS, {
           isIsolated: focusBook === activeChapterBook,
-          showBookPicker: true
+          showBookPicker: true,
+          selectedVerse: detailVerse
         });
       } else {
         vizHtml = buildArcsRankingHtml(data, { focusBook });
@@ -644,9 +675,8 @@ export function renderArcsTab(containerEl, {
 
     const chartTitles = {
       ranking: 'Ranking de Livros, Blocos e Capítulos',
-      search: 'Pesquisar Referências Cruzadas',
       compare: 'Comparar Referências entre Livros',
-      chapters: 'Explorador de Capítulos e Ligações'
+      chapters: 'Explorador de Capítulos e Versículos'
     };
 
     containerEl.innerHTML = `
@@ -676,7 +706,6 @@ export function renderArcsTab(containerEl, {
             <div class="vs-card-head">
               <div class="vs-seg-row">
                 <button type="button" class="vs-chip-btn${chartMode === 'ranking' ? ' is-active' : ''}" data-arc-chart="ranking" style="padding:4px 9px;font-size:11.5px;">Ranking</button>
-                <button type="button" class="vs-chip-btn${chartMode === 'search' ? ' is-active' : ''}" data-arc-chart="search" style="padding:4px 9px;font-size:11.5px;">Pesquisar</button>
                 <button type="button" class="vs-chip-btn${chartMode === 'compare' ? ' is-active' : ''}" data-arc-chart="compare" style="padding:4px 9px;font-size:11.5px;">Comparar</button>
                 <button type="button" class="vs-chip-btn${chartMode === 'chapters' ? ' is-active' : ''}" data-arc-chart="chapters" style="padding:4px 9px;font-size:11.5px;">Capítulos</button>
               </div>
@@ -712,40 +741,10 @@ export function renderArcsTab(containerEl, {
         if (!b) return;
         detailBook = b;
         detailChapter = 0;
+        detailVerse = 0;
         chartMode = 'chapters';
+        persistState();
         notifyTopControls(true);
-        render();
-      });
-    });
-
-    // Eventos da aba Pesquisar
-    const searchInput = containerEl.querySelector('#vs-ref-search-input');
-    if (searchInput) {
-      searchInput.addEventListener('input', (ev) => {
-        const val = ev.target.value || '';
-        const pos = ev.target.selectionStart || val.length;
-        searchQuery = val;
-        render();
-        const nextInp = containerEl.querySelector('#vs-ref-search-input');
-        if (nextInp) {
-          nextInp.focus();
-          try { nextInp.setSelectionRange(pos, pos); } catch {}
-        }
-      });
-    }
-    containerEl.querySelector('#vs-ref-search-clear')?.addEventListener('click', () => {
-      searchQuery = '';
-      render();
-    });
-    containerEl.querySelectorAll('[data-ref-filter]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        searchFilterKind = btn.getAttribute('data-ref-filter') || 'all';
-        render();
-      });
-    });
-    containerEl.querySelectorAll('[data-ref-sort]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        searchSortBy = btn.getAttribute('data-ref-sort') || 'weight';
         render();
       });
     });
@@ -757,16 +756,19 @@ export function renderArcsTab(containerEl, {
         if (a > 0 && b > 0) {
           compareBookA = a;
           compareBookB = b;
+          persistState();
           render();
         }
       });
     });
     containerEl.querySelector('#vs-ref-cmp-a')?.addEventListener('change', (ev) => {
       compareBookA = Number(ev.target.value) || 45;
+      persistState();
       render();
     });
     containerEl.querySelector('#vs-ref-cmp-b')?.addEventListener('change', (ev) => {
       compareBookB = Number(ev.target.value) || 48;
+      persistState();
       render();
     });
 
@@ -774,6 +776,13 @@ export function renderArcsTab(containerEl, {
     containerEl.querySelector('#vs-ref-ch-book')?.addEventListener('change', (ev) => {
       detailBook = Number(ev.target.value) || 19;
       detailChapter = 0;
+      detailVerse = 0;
+      persistState();
+      render();
+    });
+    containerEl.querySelector('#vs-ref-ch-verse')?.addEventListener('change', (ev) => {
+      detailVerse = Number(ev.target.value) || 0;
+      persistState();
       render();
     });
     containerEl.querySelectorAll('[data-arc-select-ch]').forEach((btn) => {
@@ -781,6 +790,8 @@ export function renderArcsTab(containerEl, {
         const ch = Number(btn.getAttribute('data-arc-select-ch')) || 0;
         if (ch > 0) {
           detailChapter = ch;
+          detailVerse = 0;
+          persistState();
           render();
         }
       });
@@ -796,6 +807,7 @@ export function renderArcsTab(containerEl, {
           srcBook = b;
           detailBook = b;
         }
+        persistState();
         notifyTopControls(true);
         run();
       });
@@ -804,6 +816,7 @@ export function renderArcsTab(containerEl, {
     containerEl.querySelectorAll('[data-arc-jump]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const [book, chapter, verse] = (btn.getAttribute('data-arc-jump') || '').split(':').map(Number);
+        persistState();
         if (book > 0 && chapter > 0 && typeof onNavigateVerse === 'function') {
           onNavigateVerse({ book, chapter, verse: verse || 1 });
         }
@@ -849,6 +862,10 @@ export function renderArcsTab(containerEl, {
     }
   }
 
+  if (srcType === 'verse') {
+    refreshSourceVerses();
+  }
+  persistState();
   run();
   return () => {
     destroyed = true;
