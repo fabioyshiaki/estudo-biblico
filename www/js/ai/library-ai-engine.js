@@ -537,6 +537,7 @@ async function callAiWave(parts, { modelId, signal }) {
         thinkingLevel: 'LOW',
         maxOutputTokens: 1024,
         taskKind: 'background',
+        callerSource: 'library_organizer',
         signal: reqSig.signal
       });
       reqSig.cleanup();
@@ -1121,7 +1122,7 @@ export function stopLibraryAiBatch() {
   return stopBackgroundTask();
 }
 
-async function buildBatchQueueForScope({
+export async function buildBatchQueueForScope({
   scope = 'pending',
   batchSize = 10,
   personalFilter = '',

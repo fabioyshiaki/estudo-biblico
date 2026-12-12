@@ -1,5 +1,6 @@
 import { nativeBridge } from '../bridge/native-bridge.js';
 import { initEpubPdfQueueAutoResume } from '../ui/tools-epub-pdf-queue.js';
+import { initLibraryAiAutopilot } from '../ai/library-ai-autopilot.js';
 import {
   store,
   READER_FONTS,
@@ -3000,6 +3001,7 @@ async function bootstrap() {
   });
 
   initEpubPdfQueueAutoResume();
+  initLibraryAiAutopilot();
 
   verifyAllFilesOnStartup({ force: true }).catch(() => {});
 

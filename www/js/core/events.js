@@ -9,7 +9,8 @@ export const EVENTS = Object.freeze({
   VERSE_CHANGED: 'verse:changed',
   PREFS_CHANGED: 'prefs:changed',
   VERSE_TAPPED: 'verse:tapped',
-  TOAST: 'ui:toast'
+  TOAST: 'ui:toast',
+  GEMINI_EXTERNAL_REQUEST: 'ai:gemini-external-request'
 });
 
 const listeners = new Map();

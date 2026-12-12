@@ -30,6 +30,13 @@ import {
   stopLibraryAiBatch
 } from '../ai/library-ai-engine.js';
 import {
+  getLibraryAiAutopilotState,
+  subscribeLibraryAiAutopilot,
+  enableLibraryAiAutopilot,
+  disableLibraryAiAutopilot,
+  updateLibraryAiAutopilotOptions
+} from '../ai/library-ai-autopilot.js';
+import {
   getSplitPdfAnalysisSnapshot,
   getSplitInfoForBook,
   getSplitPdfJobState,
@@ -208,6 +215,7 @@ export async function openLibraryAiOrganizerModal({
 
   const prefs = getLibraryPrefs();
   const initialBatch = getLibraryAiBatchState();
+  const initialAutopilot = getLibraryAiAutopilotState();
   const initialSplitJob = getSplitPdfJobState();
   const initialOcrJob = getPdfOcrAuditJobState();
 
@@ -239,6 +247,7 @@ export async function openLibraryAiOrganizerModal({
     singleBusyId: 0,
     singleSessionTokens: 0,
     batch: initialBatch,
+    autopilot: initialAutopilot,
     splitJob: initialSplitJob,
     ocrJob: initialOcrJob,
     dirty: false
@@ -247,9 +256,11 @@ export async function openLibraryAiOrganizerModal({
   let destroyed = false;
   let searchTimer = null;
   let lastBatchDone = state.batch.done;
+  let lastAutopilotOk = state.autopilot.okToday;
   let wasBatchRunning = Boolean(state.batch.running);
   let wasSplitRunning = Boolean(state.splitJob.running);
   let unsubBatch = null;
+  let unsubAutopilot = null;
   let unsubSplitJob = null;
   let unsubOcrJob = null;
   let ocrAuditCtrl = null;
@@ -327,11 +338,14 @@ export async function openLibraryAiOrganizerModal({
 
   function closeKeepingBackground() {
     const metaRunning = Boolean(state.batch && state.batch.running);
+    const autoRunning = Boolean(state.autopilot && state.autopilot.enabled);
     const splitRunning = Boolean(state.splitJob && state.splitJob.running);
     const ocrRunning = Boolean(state.ocrJob && state.ocrJob.running);
     closeLibraryAiOrganizerModal();
     if (metaRunning) {
       onToast('Organizador IA continua em segundo plano. Toque na estrela pulsante no topo para pausar ou parar.');
+    } else if (autoRunning) {
+      onToast('Piloto Automático do Organizador IA segue ativo em segundo plano (50% até 12h • 95% até 23h).');
     } else if (splitRunning) {
       onToast('Pré-análise off-line de PDFs divididos continua em segundo plano.');
     } else if (ocrRunning) {
@@ -358,6 +372,10 @@ export async function openLibraryAiOrganizerModal({
     if (typeof unsubBatch === 'function') {
       unsubBatch();
       unsubBatch = null;
+    }
+    if (typeof unsubAutopilot === 'function') {
+      unsubAutopilot();
+      unsubAutopilot = null;
     }
     if (typeof unsubSplitJob === 'function') {
       unsubSplitJob();
@@ -442,7 +460,11 @@ export async function openLibraryAiOrganizerModal({
 
   function renderModeBar() {
     if (!modeBarEl) return;
-    const metaRunning = Boolean((state.batch && state.batch.running) || (state.splitJob && state.splitJob.running));
+    const metaRunning = Boolean(
+      (state.batch && state.batch.running) ||
+      (state.autopilot && state.autopilot.enabled) ||
+      (state.splitJob && state.splitJob.running)
+    );
     const metaBusyTag = metaRunning ? ' • rodando' : '';
     const ocrBusyTag = state.ocrJob && state.ocrJob.running ? ' • rodando' : '';
 
@@ -640,11 +662,56 @@ export async function openLibraryAiOrganizerModal({
       <!-- PASSO 2: METADADOS IA (RECOLHÍVEL) -->
       <div style="border-top:1px solid var(--border);margin-top:9px;padding-top:9px;">
         <button type="button" class="lib-ai-step-head" id="lib-toggle-step2" style="margin-bottom:${state.step2Open ? '7px' : '0'};">
-          <span>Passo 2 — Metadados IA (Preencher ou Refazer já analisados)${isBatchRunning ? ` • ${batchPct}%` : ''}</span>
+          <span>Passo 2 — Metadados IA (Preencher ou Refazer já analisados)${isBatchRunning ? ` • ${batchPct}%` : (state.autopilot && state.autopilot.enabled ? ' • Contínuo ativo' : '')}</span>
           <span class="lib-ai-step-chevron">${state.step2Open ? '▾' : '▸'}</span>
         </button>
 
         ${state.step2Open ? `
+          ${(() => {
+            const ap = state.autopilot || getLibraryAiAutopilotState();
+            const q = ap.quota || { dailyLimit: 500, usedToday: 0, morningCap: 250, dayCap95: 475, usedPct: 0 };
+            const isApOn = Boolean(ap.enabled);
+            const isYielding = ap.phase === 'yielding_external' && ap.yieldRemainingMs > 0;
+            return `
+              <div class="lib-ai-progress-box" style="margin-bottom:10px;border-color:${isApOn ? 'var(--accent)' : 'var(--border)'};">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+                  <div style="min-width:0;flex:1 1 220px;">
+                    <div style="font-size:12.8px;font-weight:700;color:var(--text-main);">
+                      Trabalho contínuo automático ${isApOn ? '• Ativo' : '• Desativado'}
+                    </div>
+                    <div style="font-size:11.9px;color:var(--text-muted);line-height:1.4;margin-top:2px;">
+                      Usa até <strong>50%</strong> do limite até <strong>12:00</strong> (${formatNumber(q.morningCap)} req) e divide o restante até <strong>95% às 23:00</strong> (${formatNumber(q.dayCap95)}/${formatNumber(q.dailyLimit)} req). Se outra aplicação usar a mesma IA, pausa por <strong>10 min</strong> (renovável).
+                    </div>
+                  </div>
+                  <div style="display:inline-flex;align-items:center;gap:6px;flex-shrink:0;">
+                    ${isApOn ? `
+                      <button type="button" class="lib-btn lib-btn--danger lib-btn--sm" id="lib-ai-autopilot-toggle">
+                        Desativar contínuo
+                      </button>
+                    ` : `
+                      <button type="button" class="lib-btn lib-btn--primary lib-btn--sm" id="lib-ai-autopilot-toggle" ${(!hasKey || isSplitRunning) ? 'disabled' : ''}>
+                        Ativar trabalho contínuo
+                      </button>
+                    `}
+                  </div>
+                </div>
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:6px;font-size:11.8px;color:var(--text-muted);font-variant-numeric:tabular-nums;">
+                  <span>Uso hoje (${ap.activeInstance === 'pro' ? 'Pro' : 'Free'}): <strong>${formatNumber(q.usedToday)}/${formatNumber(q.dailyLimit)}</strong> (${q.usedPct}%) • Organizados hoje: <strong>${formatNumber(ap.okToday || 0)}</strong>${(ap.propagatedToday || 0) > 0 ? ` (+${formatNumber(ap.propagatedToday)} partes)` : ''}</span>
+                </div>
+                ${isApOn && ap.statusMsg ? `
+                  <div style="margin-top:6px;font-size:12px;color:${isYielding ? 'var(--accent)' : 'var(--text-main)'};font-weight:${isYielding ? '600' : '500'};">
+                    ${escapeHtml(ap.statusMsg)}
+                  </div>
+                ` : ''}
+                ${isApOn && ap.recentLogs && ap.recentLogs.length ? `
+                  <div class="lib-ai-log-strip" style="margin-top:6px;">
+                    ${ap.recentLogs.slice(0, 3).map((lg) => `<div class="lib-ai-log-line${lg.err ? ' is-err' : ''}">${escapeHtml(lg.text)}</div>`).join('')}
+                  </div>
+                ` : ''}
+              </div>
+            `;
+          })()}
+
           <div class="lib-ai-ctrl-grid">
             <div class="lib-field">
               <label class="lib-field-label" for="lib-ai-scope-sel">Quais livros processar neste lote</label>
@@ -826,14 +893,33 @@ export async function openLibraryAiOrganizerModal({
       });
     });
 
+    controlsEl.querySelector('#lib-ai-autopilot-toggle')?.addEventListener('click', () => {
+      const cur = state.autopilot || getLibraryAiAutopilotState();
+      if (cur.enabled) {
+        disableLibraryAiAutopilot();
+        onToast('Trabalho contínuo automático desativado.');
+      } else {
+        const started = enableLibraryAiAutopilot({
+          modelId: state.modelId,
+          maxPages: state.maxPages,
+          personalFilter: state.personalFilter
+        });
+        if (started) {
+          onToast('Trabalho contínuo automático ativado (50% até 12h • 95% até 23h • pausa 10 min ao usar outra IA).');
+        }
+      }
+    });
+
     controlsEl.querySelector('#lib-ai-model-sel')?.addEventListener('change', (ev) => {
       state.modelId = ev.target.value || 'gemini-3.5-flash-lite';
       updateLibraryPrefs({ aiModelId: state.modelId });
+      updateLibraryAiAutopilotOptions({ modelId: state.modelId });
     });
 
     controlsEl.querySelector('#lib-ai-pages-sel')?.addEventListener('change', (ev) => {
       state.maxPages = Math.max(1, Math.min(7, Number(ev.target.value) || 7));
       updateLibraryPrefs({ aiMaxPages: state.maxPages });
+      updateLibraryAiAutopilotOptions({ maxPages: state.maxPages });
       renderControls();
     });
 
@@ -1140,6 +1226,28 @@ export async function openLibraryAiOrganizerModal({
     } else if (prevRunning !== Boolean(nextBatch.running)) {
       renderList({ preserveScrollTop: metaPaneEl ? metaPaneEl.scrollTop : 0 });
     }
+  });
+
+  unsubAutopilot = subscribeLibraryAiAutopilot((nextAp) => {
+    if (destroyed) return;
+    const okAdvanced = nextAp.okToday !== lastAutopilotOk;
+    state.autopilot = nextAp;
+    lastAutopilotOk = nextAp.okToday;
+
+    if (okAdvanced && nextAp.okToday > 0) {
+      state.dirty = true;
+      getLibrarySummary({ force: true })
+        .then((sum) => {
+          if (destroyed) return;
+          state.summary = sum;
+          renderStats();
+          renderTabs();
+        })
+        .catch(() => {});
+    }
+
+    renderModeBar();
+    renderControls();
   });
 
   unsubSplitJob = subscribeSplitPdfJob((nextSplit) => {

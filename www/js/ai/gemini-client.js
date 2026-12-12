@@ -5,6 +5,7 @@ import {
   markInstancePaused,
   recordDailyUsage
 } from './gemini-config.js';
+import { eventBus, EVENTS } from '../core/events.js';
 
 const API_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
 
@@ -194,6 +195,7 @@ export async function callGeminiGenerateContent({
   thinkingLevel = 'MEDIUM',
   maxOutputTokens = 8192,
   taskKind = 'interactive',
+  callerSource = '',
   forceInstance = '',
   signal = null
 } = {}) {
@@ -212,6 +214,18 @@ export async function callGeminiGenerateContent({
       'Nenhuma chave da API do Gemini disponível. Configure a Instância Pro e/ou Free Tier em Configurações → IA.',
       { status: 0, code: 'NO_API_KEY' }
     );
+  }
+
+  // Notifica o Piloto Automático do Organizador IA sempre que outra aplicação solicitar a IA
+  if (callerSource !== 'library_organizer') {
+    eventBus.emit(EVENTS.GEMINI_EXTERNAL_REQUEST, {
+      instance: order[0] || '',
+      instances: [...order],
+      modelId,
+      taskKind,
+      callerSource: callerSource || taskKind || 'external',
+      at: Date.now()
+    });
   }
 
   const body = {
