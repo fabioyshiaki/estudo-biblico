@@ -25,6 +25,7 @@ import {
   getPeopleDatasetInfo
 } from '../formats/people-service.js';
 import { listEvents } from '../formats/events-service.js';
+import { getSpeakerQuotationsForPerson } from '../formats/macula-service.js';
 import {
   ensurePeopleTopbarMenuStyles,
   closePeopleDropdown,
@@ -310,6 +311,8 @@ export async function openPeopleTreeModal({
     viewMode: resolvedInitialMode,
     activePersonId: startPersonId,
     familyContext: null,
+    speakerContext: null,
+    speakerBookFilter: 0,
     history: [],
     searchQuery: savedMem && typeof savedMem.searchQuery === 'string' ? savedMem.searchQuery : '',
     searchSort: savedMem && typeof savedMem.searchSort === 'string' ? savedMem.searchSort : 'mentions',
@@ -1198,6 +1201,11 @@ export async function openPeopleTreeModal({
       badges.push(`<span class="pt-meta-badge pt-meta-badge--mentions">${Number(p.verseCount).toLocaleString('pt-BR')} ${p.verseCount === 1 ? 'menção' : 'menções'} na Bíblia</span>`);
     }
 
+    const spkCtx = state.speakerContext;
+    if (spkCtx && spkCtx.totalQuotes > 0) {
+      badges.push(`<span class="pt-meta-badge pt-meta-badge--mentions" style="background:var(--accent-soft, rgba(39,76,119,0.12));color:var(--accent, #274c77);">${Number(spkCtx.totalQuotes).toLocaleString('pt-BR')} ${spkCtx.totalQuotes === 1 ? 'fala' : 'falas'} (Falantes)</span>`);
+    }
+
     const hasBirthPlace = Boolean(!isNonMortal && p.birthPlace && p.birthPlace.name);
     const hasDeathPlace = Boolean(!isNonMortal && p.deathPlace && p.deathPlace.name);
     const hasAnyBioData = !isNonMortal && Boolean(birthYearStr || deathYearStr || hasBirthPlace || hasDeathPlace);
@@ -1382,14 +1390,57 @@ export async function openPeopleTreeModal({
         ${lineageTreeHtml}
         ${siblingsHtml}
         ${homonymsHtml}
+        ${(() => {
+          if (!spkCtx || !spkCtx.totalQuotes) return '';
+          const filteredSpk = state.speakerBookFilter > 0
+            ? spkCtx.speeches.filter((s) => Number(s.book) === Number(state.speakerBookFilter))
+            : spkCtx.speeches;
+          return `
+            <section class="pt-section-card">
+              <div class="pt-section-head">
+                <span class="pt-section-label">Falas na Bíblia (${Number(spkCtx.totalQuotes).toLocaleString('pt-BR')}${spkCtx.booksCount > 0 ? ` em ${spkCtx.booksCount} livro(s)` : ''})</span>
+                ${spkCtx.primaryKindLabelPt ? `<span class="pt-meta-badge" style="background:var(--bg-app);color:var(--text-muted);">${escapeHtml(spkCtx.primaryKindLabelPt)}</span>` : ''}
+              </div>
+              ${spkCtx.bookCounts && spkCtx.bookCounts.length > 1 ? `
+                <div class="pt-verses-wrap" style="margin-bottom:8px;">
+                  <button type="button" class="pt-mini-btn" data-pt-spk-book="0" style="${state.speakerBookFilter === 0 ? 'font-weight:700;border-color:var(--accent);color:var(--accent);' : ''}">Todos (${spkCtx.totalQuotes})</button>
+                  ${spkCtx.bookCounts.slice(0, 12).map((bc) => `
+                    <button type="button" class="pt-mini-btn" data-pt-spk-book="${bc.book}" style="${state.speakerBookFilter === bc.book ? 'font-weight:700;border-color:var(--accent);color:var(--accent);' : ''}">
+                      ${escapeHtml(bc.bookName)} (${bc.count})
+                    </button>
+                  `).join('')}
+                </div>
+              ` : ''}
+              <div class="pt-verses-wrap">
+                ${filteredSpk.map((s) => `
+                  <button
+                    type="button"
+                    class="pt-verse-chip"
+                    data-pt-nav-book="${s.book}"
+                    data-pt-nav-chap="${s.chapterStart || 1}"
+                    data-pt-nav-verse="${s.verseStart || 1}"
+                    title="${escapeHtml(`${s.speakerLabelPt || p.name} • ${s.deliveryType || 'Discurso direto'} • ${s.refText}`)}"
+                  >${escapeHtml(s.refText)}${s.deliveryType && s.deliveryType !== 'Discurso direto' ? ` (${escapeHtml(s.deliveryType)})` : ''}</button>
+                `).join('')}
+              </div>
+            </section>
+          `;
+        })()}
         ${bookDistHtml}
         ${versesHtml}
 
         <div class="pt-source-foot">
-          Fonte: ${escapeHtml(ctx.sourceAttribution || 'Theographic Bible Metadata (CC BY-SA 4.0)')}
+          Fonte: ${escapeHtml(ctx.sourceAttribution || 'Theographic Bible Metadata (CC BY-SA 4.0)')}${spkCtx && spkCtx.totalQuotes > 0 ? ' • Banco de Falantes (Texto Original)' : ''}
         </div>
       </div>
     `;
+
+    bodyEl.querySelectorAll('[data-pt-spk-book]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.speakerBookFilter = Number(btn.getAttribute('data-pt-spk-book')) || 0;
+        renderFamilyView({ preserveScroll: true });
+      });
+    });
 
     if (preserveScroll) {
       bodyEl.scrollTop = prevScrollTop;
@@ -2503,6 +2554,8 @@ export async function openPeopleTreeModal({
 
       state.activePersonId = pid;
       state.familyContext = ctx;
+      state.speakerContext = null;
+      state.speakerBookFilter = 0;
       state.selectedBookFilter = 0;
       state.showAllVerses = false;
       if (switchToFamily) {
@@ -2514,6 +2567,20 @@ export async function openPeopleTreeModal({
       renderVerseBar();
       updateHeader();
       renderCurrentView();
+
+      if (ctx && ctx.person) {
+        getSpeakerQuotationsForPerson(ctx.person, { homonyms: ctx.homonyms || [] })
+          .then((spkCtx) => {
+            if (seq !== state.loadSeq || activeOverlay !== overlay) return;
+            if (spkCtx && spkCtx.totalQuotes > 0) {
+              state.speakerContext = spkCtx;
+              if (state.viewMode === 'family') {
+                renderFamilyView({ preserveScroll: true });
+              }
+            }
+          })
+          .catch(() => {});
+      }
     } catch (err) {
       appLogger.error('PEOPLE_TREE', `Erro ao carregar personagem #${pid}`, err);
     }

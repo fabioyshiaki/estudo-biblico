@@ -2313,4 +2313,229 @@ export async function buildMaculaAiGroundingText(
   return lines.join('\n');
 }
 
+let cachedDistinctSpeakers = null;
+
+function normalizeSpeakerMatchKey(str) {
+  return String(str || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/^(?:the|o|a|os|as)\s+/i, '')
+    .replace(/[^a-z0-9\s]/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+}
+
+async function getDistinctSpeakersIndex() {
+  if (Array.isArray(cachedDistinctSpeakers)) return cachedDistinctSpeakers;
+  const rows = await runQuery(
+    `SELECT DISTINCT speaker_label, speaker_id, speaker_kind, delivery_type
+     FROM speaker_quotations`,
+    []
+  );
+  const out = [];
+  const seenLabels = new Set();
+  for (const r of rows) {
+    const rawLabel = String(r && r.speaker_label || '').trim();
+    if (!rawLabel || seenLabels.has(rawLabel)) continue;
+    seenLabels.add(rawLabel);
+    const clean = parseRawSpeakerPayload(
+      r.speaker_label,
+      r.speaker_id,
+      r.delivery_type,
+      r.speaker_kind
+    );
+    out.push({
+      rawLabel,
+      normRaw: normalizeSpeakerMatchKey(rawLabel),
+      normPt: normalizeSpeakerMatchKey(clean.speakerLabelPurePt || clean.speakerLabelPt || ''),
+      normPrimary: normalizeSpeakerMatchKey(clean.speakerLabelPrimary || ''),
+      speakerId: String(clean.speakerId || '').trim().toLowerCase()
+    });
+  }
+  cachedDistinctSpeakers = out;
+  return out;
+}
+
+/**
+ * Relaciona o banco de falantes (`speaker_quotations` em `macula_bible.db`) com um personagem
+ * da base Theographic (`people-service.js`), desambiguando homônimos pelos versículos/livros.
+ */
+export async function getSpeakerQuotationsForPerson(person, {
+  homonyms = [],
+  limit = 160
+} = {}) {
+  const empty = {
+    available: false,
+    totalQuotes: 0,
+    booksCount: 0,
+    bookCounts: [],
+    speeches: [],
+    primaryKindLabelPt: '',
+    primaryColor: ''
+  };
+  if (!person || !person.name) return empty;
+
+  try {
+    const st = await getMaculaStatus();
+    if (!st || !st.ready) return empty;
+
+    await initMaculaPtCache();
+    const index = await getDistinctSpeakersIndex();
+    if (!index.length) return { ...empty, available: true };
+
+    const candidateKeys = new Set();
+    const addCandidate = (v) => {
+      const k = normalizeSpeakerMatchKey(v);
+      if (k && k.length >= 2) candidateKeys.add(k);
+    };
+
+    addCandidate(person.originalName);
+    addCandidate(person.name);
+    if (Array.isArray(person.alsoCalled)) {
+      for (const a of person.alsoCalled) {
+        if (a) {
+          addCandidate(a.originalName);
+          addCandidate(a.name);
+        }
+      }
+    }
+
+    const origLow = normalizeSpeakerMatchKey(person.originalName);
+    if (origLow === 'god' || origLow === 'yhwh' || origLow === 'yahweh') {
+      addCandidate('god');
+      addCandidate('lord');
+      addCandidate('yahweh');
+      addCandidate('deus');
+      addCandidate('senhor');
+    } else if (origLow === 'jesus' || origLow === 'jesus christ') {
+      addCandidate('jesus');
+      addCandidate('christ');
+      addCandidate('jesus christ');
+      addCandidate('cristo');
+    } else if (origLow === 'holy spirit' || origLow === 'spirit') {
+      addCandidate('holy spirit');
+      addCandidate('spirit of god');
+      addCandidate('espirito santo');
+    }
+
+    const matchedRawLabels = [];
+    for (const item of index) {
+      if (
+        candidateKeys.has(item.normRaw) ||
+        candidateKeys.has(item.normPt) ||
+        candidateKeys.has(item.normPrimary)
+      ) {
+        matchedRawLabels.push(item.rawLabel);
+      }
+    }
+
+    if (!matchedRawLabels.length) {
+      return { ...empty, available: true };
+    }
+
+    const placeholders = matchedRawLabels.map(() => '?').join(',');
+    const rows = await runQuery(
+      `SELECT * FROM speaker_quotations
+       WHERE speaker_label IN (${placeholders})
+       ORDER BY book ASC, chapter_start ASC, verse_start ASC`,
+      matchedRawLabels
+    );
+
+    if (!rows.length) return { ...empty, available: true };
+
+    let enriched = normalizeSpeakerQuotationsList(rows.map(enrichSpeakerQuotation));
+
+    // Desambiguação quando existem homônimos (ex.: vários "João", "Maria", "Tiago")
+    const hasHomonyms = Array.isArray(homonyms) && homonyms.length > 0;
+    if (hasHomonyms && !person.isDivine) {
+      const personVerseSet = new Set();
+      const personBookSet = new Set();
+      for (const ref of (person.verses || [])) {
+        if (Array.isArray(ref) && ref.length >= 3) {
+          personVerseSet.add(`${ref[0]}:${ref[1]}:${ref[2]}`);
+          personBookSet.add(Number(ref[0]));
+        }
+      }
+      for (const bc of (person.bookCounts || [])) {
+        if (bc && bc.book) personBookSet.add(Number(bc.book));
+      }
+
+      const homonymVerseSet = new Set();
+      for (const h of homonyms) {
+        for (const ref of (h && h.verses ? h.verses : [])) {
+          if (Array.isArray(ref) && ref.length >= 3) {
+            homonymVerseSet.add(`${ref[0]}:${ref[1]}:${ref[2]}`);
+          }
+        }
+      }
+
+      const filtered = enriched.filter((q) => {
+        const b = Number(q.book) || 0;
+        const cs = Number(q.chapterStart) || 1;
+        const vs = Number(q.verseStart) || 1;
+        const ce = Number(q.chapterEnd) || cs;
+        const ve = Number(q.verseEnd) || vs;
+
+        let hitsSelf = false;
+        let hitsHomonym = false;
+        const maxScan = (cs === ce) ? Math.min(ve, vs + 12) : vs + 3;
+        for (let v = vs; v <= maxScan; v += 1) {
+          const key = `${b}:${cs}:${v}`;
+          if (personVerseSet.has(key)) hitsSelf = true;
+          if (homonymVerseSet.has(key)) hitsHomonym = true;
+        }
+        if (hitsSelf) return true;
+        if (hitsHomonym) return false;
+        return personBookSet.has(b);
+      });
+
+      if (filtered.length > 0 || homonyms.some((h) => (h.verseCount || 0) > (person.verseCount || 0))) {
+        enriched = filtered;
+      }
+    }
+
+    if (!enriched.length) return { ...empty, available: true };
+
+    const bookMap = new Map();
+    for (const s of enriched) {
+      const b = Number(s.book) || 0;
+      if (b <= 0) continue;
+      bookMap.set(b, (bookMap.get(b) || 0) + 1);
+    }
+
+    const bookCounts = Array.from(bookMap.entries())
+      .map(([book, count]) => ({
+        book,
+        bookName: getBookName(book) || `Livro ${book}`,
+        count
+      }))
+      .sort((a, b) => (b.count - a.count) || (a.book - b.book));
+
+    const safeLimit = Math.max(10, Math.min(400, Number(limit) || 160));
+    const speeches = enriched.slice(0, safeLimit).map((s) => ({
+      ...s,
+      refText: formatSentenceSpanPt(
+        s.book,
+        s.chapterStart || 1,
+        s.verseStart || 1,
+        s.chapterEnd || s.chapterStart || 1,
+        s.verseEnd || s.verseStart || 1
+      )
+    }));
+
+    return {
+      available: true,
+      totalQuotes: enriched.length,
+      booksCount: bookCounts.length,
+      bookCounts,
+      speeches,
+      primaryKindLabelPt: enriched[0].speakerKindLabelPt || '',
+      primaryColor: enriched[0].speakerColor || ''
+    };
+  } catch (err) {
+    return empty;
+  }
+}
+
 // FIM macula-service.js

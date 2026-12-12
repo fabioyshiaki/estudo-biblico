@@ -345,6 +345,25 @@ export function ensureMaculaPanelStyles() {
       color: var(--text-main, #1f2328);
       box-shadow: 0 20px 54px rgba(0, 0, 0, 0.42);
     }
+    .mac-embedded-host {
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      min-width: 0;
+      font-family: var(--font-ui, system-ui, -apple-system, sans-serif);
+    }
+    .mac-embedded-host .mac-sheet {
+      width: 100%;
+      height: 100%;
+      max-width: none;
+      max-height: none;
+      border-radius: 0;
+      border: 0;
+      box-shadow: none;
+      background: var(--bg-surface, #fbf9f4);
+    }
     .mac-head {
       display: flex;
       align-items: flex-start;
@@ -1187,7 +1206,19 @@ export function closeMaculaVersePanel() {
  * instalados em `EstudoBiblico/Bancos/<Autor>/`, além de entrada direta em sub-abas/seções
  * a partir do menu das etiquetas unificadas no versículo.
  */
+export function mountMaculaVersePanel({
+  containerEl,
+  ...rest
+} = {}) {
+  if (!containerEl) return null;
+  return openMaculaVersePanel({
+    ...rest,
+    hostEl: containerEl
+  });
+}
+
 export function openMaculaVersePanel({
+  hostEl = null,
   book = 1,
   chapter = 1,
   verse = 1,
@@ -1201,13 +1232,16 @@ export function openMaculaVersePanel({
   onAskAiWithGrounding = null,
   onOpenInboxSetup = null
 } = {}) {
-  closeMaculaVersePanel();
+  const isEmbedded = Boolean(hostEl);
+  if (!isEmbedded) {
+    closeMaculaVersePanel();
+  }
   ensureMaculaPanelStyles();
 
-  const b = Number(book) || 1;
-  const c = Number(chapter) || 1;
-  const v = Number(verse) || 1;
-  const isNT = b >= 40;
+  let b = Number(book) || 1;
+  let c = Number(chapter) || 1;
+  let v = Number(verse) || 1;
+  let isNT = b >= 40;
 
   let activeSourceId = String(initialSourceId || 'clear_bible').trim() || 'clear_bible';
   let pendingInitialSubTab = String(initialSubTab || '').trim();
@@ -1248,14 +1282,22 @@ export function openMaculaVersePanel({
   let destroyed = false;
 
   const backdrop = document.createElement('div');
-  backdrop.id = 'macula-verse-panel-backdrop';
-  backdrop.className = 'mac-backdrop';
-  backdrop.setAttribute('role', 'dialog');
-  backdrop.setAttribute('aria-modal', 'true');
-  backdrop.setAttribute('aria-label', `Texto Original — ${formatReference(b, c, v)}`);
-  backdrop.setAttribute('data-bref-skip', '1');
-  backdrop.setAttribute('data-ai-no-translate', '1');
-  document.body.appendChild(backdrop);
+  if (isEmbedded) {
+    backdrop.className = 'mac-embedded-host';
+    backdrop.setAttribute('data-bref-skip', '1');
+    backdrop.setAttribute('data-ai-no-translate', '1');
+    hostEl.innerHTML = '';
+    hostEl.appendChild(backdrop);
+  } else {
+    backdrop.id = 'macula-verse-panel-backdrop';
+    backdrop.className = 'mac-backdrop';
+    backdrop.setAttribute('role', 'dialog');
+    backdrop.setAttribute('aria-modal', 'true');
+    backdrop.setAttribute('aria-label', `Texto Original — ${formatReference(b, c, v)}`);
+    backdrop.setAttribute('data-bref-skip', '1');
+    backdrop.setAttribute('data-ai-no-translate', '1');
+    document.body.appendChild(backdrop);
+  }
 
   function close() {
     if (destroyed) return;
@@ -1264,17 +1306,21 @@ export function openMaculaVersePanel({
       try { trAbort.abort(); } catch (err) { /* noop */ }
       trAbort = null;
     }
-    window.removeEventListener('keydown', onKeyDown);
+    if (!isEmbedded) {
+      window.removeEventListener('keydown', onKeyDown);
+    }
     backdrop.remove();
-    if (activeMaculaPanelClose === close) activeMaculaPanelClose = null;
+    if (!isEmbedded && activeMaculaPanelClose === close) activeMaculaPanelClose = null;
   }
 
   function onKeyDown(ev) {
     if (ev.key === 'Escape') close();
   }
 
-  activeMaculaPanelClose = close;
-  window.addEventListener('keydown', onKeyDown);
+  if (!isEmbedded) {
+    activeMaculaPanelClose = close;
+    window.addEventListener('keydown', onKeyDown);
+  }
 
   function clearAllSourceCaches() {
     clearMaculaCache();
@@ -2726,7 +2772,7 @@ export function openMaculaVersePanel({
               <button type="button" class="mac-btn${activeEdition === 'SBLGNT' ? ' mac-btn--primary' : ''}" data-mac-ed="SBLGNT">SBLGNT</button>
               <button type="button" class="mac-btn${activeEdition === 'N1904' ? ' mac-btn--primary' : ''}" data-mac-ed="N1904">N1904</button>
             ` : ''}
-            <button type="button" class="mac-btn" id="mac-btn-close" aria-label="Fechar">&times;</button>
+            ${!isEmbedded ? '<button type="button" class="mac-btn" id="mac-btn-close" aria-label="Fechar">&times;</button>' : ''}
           </div>
         </div>
 
@@ -2750,7 +2796,7 @@ export function openMaculaVersePanel({
               <button type="button" class="mac-btn" id="mac-btn-copy-grounding">Copiar dados</button>
             ` : ''}
           </div>
-          <button type="button" class="mac-btn" id="mac-btn-done">Fechar</button>
+          ${!isEmbedded ? '<button type="button" class="mac-btn" id="mac-btn-done">Fechar</button>' : ''}
         </div>
       </div>
     `;
@@ -2772,11 +2818,13 @@ export function openMaculaVersePanel({
   }
 
   function bindEvents() {
-    backdrop.onclick = (ev) => {
-      if (ev.target === backdrop && !trBusy) close();
-    };
-    backdrop.querySelector('#mac-btn-close')?.addEventListener('click', close);
-    backdrop.querySelector('#mac-btn-done')?.addEventListener('click', close);
+    if (!isEmbedded) {
+      backdrop.onclick = (ev) => {
+        if (ev.target === backdrop && !trBusy) close();
+      };
+      backdrop.querySelector('#mac-btn-close')?.addEventListener('click', close);
+      backdrop.querySelector('#mac-btn-done')?.addEventListener('click', close);
+    }
 
     backdrop.querySelectorAll('[data-mac-source-id]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -3061,7 +3109,7 @@ export function openMaculaVersePanel({
         const term = btn.getAttribute('data-mac-dict') || '';
         const hint = btn.getAttribute('data-mac-dict-hint') || '';
         if (!term || typeof onLookupDictionary !== 'function') return;
-        close();
+        if (!isEmbedded) close();
         onLookupDictionary(term, { moduleHint: hint, originVerse: v });
       });
     });
@@ -3123,6 +3171,41 @@ export function openMaculaVersePanel({
   }
 
   loadBundle();
+
+  return {
+    destroy: close,
+    getLocation() {
+      return { book: b, chapter: c, verse: v };
+    },
+    navigateTo(nextBook, nextChapter, nextVerse = 1) {
+      if (destroyed) return;
+      const nb = Number(nextBook) || 1;
+      const nc = Number(nextChapter) || 1;
+      const nv = Number(nextVerse) || 1;
+      b = nb;
+      c = nc;
+      v = nv;
+      isNT = b >= 40;
+      activeEdition = isNT ? 'SBLGNT' : 'WLC';
+      selectedTokenIdx = 0;
+      highlightedParticipantRef = '';
+      occState = { label: '', loading: false, items: null };
+      synonymState = { lemma: '', loading: false, data: null };
+      if (extCtrl && extCtrl.state) {
+        extCtrl.state.book = nb;
+        extCtrl.state.chapter = nc;
+        extCtrl.state.verse = nv;
+        extCtrl.state.viewBook = nb;
+        extCtrl.state.viewChapter = nc;
+        extCtrl.state.viewVerse = nv;
+      }
+      if (activeSourceId !== 'clear_bible' && extCtrl && typeof extCtrl.reloadCurrent === 'function') {
+        extCtrl.reloadCurrent({ preserveSelection: false });
+      } else {
+        loadBundle();
+      }
+    }
+  };
 }
 
 // FIM macula-verse-panel.js

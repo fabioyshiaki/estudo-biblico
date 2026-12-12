@@ -48,6 +48,7 @@ import {
   mountExegesisDictionaryReplica
 } from './exegesis-replica-readers.js';
 import { mountExegesisLibraryReplica } from './exegesis-replica-library.js';
+import { mountMaculaVersePanel } from './macula-verse-panel.js';
 import { mountExegesisNotesApp } from './exegesis-notes-app.js';
 import { mountExegesisStudyEditor } from './exegesis-study-editor.js';
 import { openLocationPickerModal } from './nav-modal.js';
@@ -62,7 +63,7 @@ import { openDictionaryPopup } from './resource-popups.js';
 
 const EXEGESIS_LOCAL_MEM_KEY = 'estudo_biblico_exegesis_mem_v3';
 const LOCAL_SIMPLE_NOTES_KEY = 'estudo_biblico_exegesis_simple_notes_v1';
-const VALID_RESOURCES = new Set(['bible', 'commentary', 'dictionary', 'library', 'notes', 'study']);
+const VALID_RESOURCES = new Set(['bible', 'commentary', 'dictionary', 'library', 'macula', 'notes', 'study']);
 
 const SHORT_BOOK_ABBR = [
   '',
@@ -81,6 +82,7 @@ const RESOURCE_TABS = Object.freeze([
   { id: 'commentary', label: 'Comentário' },
   { id: 'dictionary', label: 'Dicionário' },
   { id: 'library', label: 'Biblioteca' },
+  { id: 'macula', label: 'Texto Original' },
   { id: 'notes', label: 'Notas' },
   { id: 'study', label: 'Estudo' }
 ]);
@@ -480,6 +482,9 @@ export function openExegesisModal({
     if (exgState.activeResource === 'library') {
       return 'Biblioteca';
     }
+    if (exgState.activeResource === 'macula') {
+      return 'Texto Original';
+    }
     if (exgState.activeResource === 'notes') {
       return info.noteTitle || 'Notas';
     }
@@ -511,6 +516,9 @@ export function openExegesisModal({
       return (exgState.libraryBook && exgState.libraryBook.title)
         ? exgState.libraryBook.title
         : 'Todos os livros • Estante';
+    }
+    if (exgState.activeResource === 'macula') {
+      return formatCompactRef(exgState.book, exgState.chapter, exgState.verse);
     }
     if (exgState.activeResource === 'notes') {
       const n = Number(info.totalNotes) || 0;
@@ -545,7 +553,9 @@ export function openExegesisModal({
       secondaryLabel: getSecondaryBoxLabel(),
       secondaryTitle: exgState.activeResource === 'library'
         ? 'Navegar, buscar, filtrar, ordenar e visualizar a Biblioteca'
-        : `Selecionar módulo / opções de ${resLbl}`,
+        : (exgState.activeResource === 'macula'
+            ? 'Escolher Livro, Capítulo e Versículo do Texto Original'
+            : `Selecionar módulo / opções de ${resLbl}`),
       secondaryActive: activeDropdown === 'secondary' || exgState.catalogOpen || libMenuOpen,
       secondaryHasDot: Boolean(penSt.active || exgState.catalogOpen || libHasFilter),
       onSecondaryClick: handleSecondaryBoxClick,
@@ -603,6 +613,7 @@ export function openExegesisModal({
       commentary: refShort,
       dictionary: exgState.dictWord || 'Termos',
       library: exgState.libraryBook ? (exgState.libraryBook.title || 'Livro') : 'Acervo',
+      macula: refShort,
       notes: 'Bloco de Notas',
       study: 'Editor Completo'
     };
@@ -615,6 +626,16 @@ export function openExegesisModal({
           <button type="button" class="exg-menu-nav-btn" id="exg-nav-prev">&lsaquo; Cap. ant.</button>
           <button type="button" class="exg-menu-nav-btn is-primary" id="exg-nav-loc">Livro / Cap. / Vers.</button>
           <button type="button" class="exg-menu-nav-btn" id="exg-nav-next">Próx. cap. &rsaquo;</button>
+        </div>
+        <div class="exg-menu-sep"></div>
+      `;
+    } else if (!exgState.catalogOpen && exgState.activeResource === 'macula') {
+      navSectionHtml = `
+        <div class="exg-menu-sec">Navegar no Texto Original</div>
+        <div class="exg-menu-nav-row">
+          <button type="button" class="exg-menu-nav-btn" id="exg-nav-prev">&lsaquo; Vers. ant.</button>
+          <button type="button" class="exg-menu-nav-btn is-primary" id="exg-nav-loc">Livro / Cap. / Vers.</button>
+          <button type="button" class="exg-menu-nav-btn" id="exg-nav-next">Próx. vers. &rsaquo;</button>
         </div>
         <div class="exg-menu-sep"></div>
       `;
@@ -691,6 +712,16 @@ export function openExegesisModal({
       closeDropdowns();
       if (exgState.activeResource === 'bible' && primaryCtrl && primaryCtrl.stepChapter) {
         primaryCtrl.stepChapter(-1);
+      } else if (exgState.activeResource === 'macula') {
+        const nextV = Math.max(1, (Number(exgState.verse) || 1) - 1);
+        if (nextV !== exgState.verse) {
+          exgState.verse = nextV;
+          saveMem();
+          if (primaryCtrl && typeof primaryCtrl.navigateTo === 'function') {
+            primaryCtrl.navigateTo(exgState.book, exgState.chapter, exgState.verse);
+          }
+          syncUnifiedTopbar();
+        }
       } else if (exgState.activeResource === 'commentary' && primaryCtrl && primaryCtrl.stepSection) {
         primaryCtrl.stepSection(-1);
       } else if (exgState.activeResource === 'dictionary' && primaryCtrl && primaryCtrl.stepEntry) {
@@ -701,6 +732,13 @@ export function openExegesisModal({
       closeDropdowns();
       if (exgState.activeResource === 'bible' && primaryCtrl && primaryCtrl.stepChapter) {
         primaryCtrl.stepChapter(1);
+      } else if (exgState.activeResource === 'macula') {
+        exgState.verse = (Number(exgState.verse) || 1) + 1;
+        saveMem();
+        if (primaryCtrl && typeof primaryCtrl.navigateTo === 'function') {
+          primaryCtrl.navigateTo(exgState.book, exgState.chapter, exgState.verse);
+        }
+        syncUnifiedTopbar();
       } else if (exgState.activeResource === 'commentary' && primaryCtrl && primaryCtrl.stepSection) {
         primaryCtrl.stepSection(1);
       } else if (exgState.activeResource === 'dictionary' && primaryCtrl && primaryCtrl.stepEntry) {
@@ -814,6 +852,12 @@ export function openExegesisModal({
         primaryCtrl.toggleTopbarMenu(anchorEl);
       }
       syncUnifiedTopbar();
+      return;
+    }
+
+    if (exgState.activeResource === 'macula') {
+      closeDropdowns();
+      openNativeLocationPicker();
       return;
     }
 
@@ -1252,6 +1296,41 @@ export function openExegesisModal({
         onNotesUpdated: () => { if (notesDrawerCtrl && exgState.notesDrawerOpen) notesDrawerCtrl.refresh(); },
         onOpenNoteActions: (note) => openVerseNotesPicker(0, [note], { customTitle: note && note.title }),
         onToast: toast
+      });
+      return;
+    }
+
+    if (resId === 'macula') {
+      primaryCtrl = mountMaculaVersePanel({
+        containerEl: primaryPaneEl,
+        book: exgState.book,
+        chapter: exgState.chapter,
+        verse: exgState.verse,
+        initialTab: 'interlinear',
+        initialSourceId: 'clear_bible',
+        onLookupDictionary: (term, opts) => openDictionaryPopup({
+          term,
+          moduleHint: (opts && opts.moduleHint) || '',
+          onToast: toast
+        }),
+        onNavigateVerse: (parsed) => {
+          if (parsed && parsed.book) {
+            exgState.book = Number(parsed.book) || exgState.book;
+            exgState.chapter = Number(parsed.chapter) || 1;
+            exgState.verse = Number(parsed.verse) || 1;
+            saveMem();
+            if (primaryCtrl && typeof primaryCtrl.navigateTo === 'function') {
+              primaryCtrl.navigateTo(exgState.book, exgState.chapter, exgState.verse);
+            }
+            syncUnifiedTopbar();
+          }
+        },
+        onAskAiWithGrounding: (prompt) => {
+          window.dispatchEvent(new CustomEvent('app:open-gemini-with-prompt', { detail: { prompt } }));
+        },
+        onOpenInboxSetup: () => {
+          window.dispatchEvent(new CustomEvent('app:open-download-inbox', { detail: {} }));
+        }
       });
       return;
     }
