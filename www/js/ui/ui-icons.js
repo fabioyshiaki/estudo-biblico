@@ -153,9 +153,9 @@ export const WORKSPACE_META = Object.freeze({
   people: { id: 'people', label: 'Personagens', icon: 'people' },
   visual_studio: { id: 'visual_studio', label: 'Estúdio Visual', icon: 'visualStudio' },
   sacrifices: { id: 'sacrifices', label: 'Sistema Sacrificial', icon: 'sacrifices' },
-  gemini_ai: { id: 'gemini_ai', label: 'IA', icon: 'geminiAi' },
+  gemini_ai: { id: 'gemini_ai', label: 'Assistente IA', icon: 'geminiAi' },
   tools: { id: 'tools', label: 'Ferramentas', icon: 'tools' },
-  search: { id: 'search', label: 'Pesquisa Unificada', icon: 'search' }
+  search: { id: 'search', label: 'Busca Global', icon: 'search' }
 });
 
 export function renderUiIcon(name, { size = 18, className = '' } = {}) {

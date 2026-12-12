@@ -2015,7 +2015,6 @@ function renderShell() {
     pop.classList.remove('hidden');
     const baseBtns = BASE_MAP_LAYERS.map((layer) => (
       `<button type="button" class="map-layer-opt${layer.id === uiPrefs.baseLayerId ? ' is-active' : ''}" data-base-layer="${layer.id}">` +
-        `<span>${layer.id === uiPrefs.baseLayerId ? '&#9679;' : '&#9675;'}</span>` +
         `<span>${escapeHtml(layer.name)}</span>` +
       '</button>'
     )).join('');

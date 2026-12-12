@@ -1,0 +1,430 @@
+/* ============================================================================
+   SISTEMA VISUAL UNIFICADO — BÍBLIA DE ESTUDO DIGITAL (v4.0)
+   Fonte única de verdade para superfícies, tipografia tabular, ícones
+   monocromáticos, grades compactas, destaque de seleção e proteções de layout.
+   ============================================================================ */
+
+/* ===========================
+   1. TOKENS SEMÂNTICOS POR TEMA
+   =========================== */
+:root,
+:root[data-theme="paper"] {
+  --ds-surface: #ffffff;
+  --ds-surface-soft: #f8fafc;
+  --ds-surface-hover: #f1f5f9;
+  --ds-border: #e2e8f0;
+  --ds-border-strong: #cbd5e1;
+  --ds-icon-muted: #64748b;
+  --ds-radius-sm: 8px;
+  --ds-radius-md: 12px;
+  --ds-radius-lg: 16px;
+  --ds-shadow-popover: 0 12px 32px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.06);
+  --ds-shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+:root[data-theme="light"] {
+  --ds-surface: #ffffff;
+  --ds-surface-soft: #f8fafc;
+  --ds-surface-hover: #f1f5f9;
+  --ds-border: #e2e8f0;
+  --ds-border-strong: #cbd5e1;
+  --ds-icon-muted: #64748b;
+  --ds-shadow-popover: 0 12px 32px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.06);
+}
+
+:root[data-theme="sepia"] {
+  --ds-surface: #faf4e8;
+  --ds-surface-soft: #f3ead8;
+  --ds-surface-hover: #eadec7;
+  --ds-border: #d9cbb0;
+  --ds-border-strong: #c7b493;
+  --ds-icon-muted: #78654f;
+  --ds-shadow-popover: 0 12px 32px rgba(47, 36, 25, 0.18), 0 2px 6px rgba(47, 36, 25, 0.08);
+}
+
+:root[data-theme="dark"],
+:root[data-theme="midnight"],
+:root[data-theme="oled"] {
+  --ds-surface: #1d2128;
+  --ds-surface-soft: #232833;
+  --ds-surface-hover: #2b313e;
+  --ds-border: #313846;
+  --ds-border-strong: #414a5c;
+  --ds-icon-muted: #94a3b8;
+  --ds-shadow-popover: 0 16px 38px rgba(0, 0, 0, 0.52), 0 2px 8px rgba(0, 0, 0, 0.32);
+}
+
+/* ===========================
+   2. ÍCONES MONOCROMÁTICOS E NÚMEROS TABULARES
+   =========================== */
+.ui-ic,
+.ms-menu-ic svg {
+  color: var(--ds-icon-muted);
+  flex-shrink: 0;
+  transition: color 0.14s ease;
+}
+
+.is-active .ui-ic,
+.is-active .ms-menu-ic svg,
+.active .ui-ic,
+button.is-active svg,
+.primary-btn .ui-ic {
+  color: currentColor !important;
+}
+
+.vs-kpi-value,
+.vs-top-badge,
+.us-top-badge,
+.pt-menu-badge,
+.ev-menu-badge,
+.mp-menu-badge,
+.ai-menu-badge,
+.lib-dd-left-badge,
+.ds-count-pill,
+.ev-badge,
+.lib-ai-stat-val,
+.vs-arc-bar-val,
+.ms-ov-label-muted,
+.ms-popover-meta {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ===========================
+   3. AGRUPAMENTO POR SUPERFÍCIES E GRADES COMPACTAS
+   =========================== */
+.ds-surface-group {
+  background: var(--ds-surface-soft);
+  border: 1px solid var(--ds-border);
+  border-radius: var(--ds-radius-md);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-shadow: var(--ds-shadow-card);
+  min-width: 0;
+}
+
+.ds-surface-title {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.055em;
+  color: var(--text-muted);
+  margin: 0;
+  line-height: 1.2;
+}
+
+.ds-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+@media (max-width: 440px) {
+  .ds-grid-2--stack-xs {
+    grid-template-columns: 1fr;
+  }
+}
+
+.ds-chips-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ds-count-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-left: 5px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.3;
+  background: rgba(100, 116, 139, 0.12);
+  color: var(--text-muted);
+}
+
+.is-active .ds-count-pill,
+.lib-chip.is-active .ds-count-pill {
+  background: rgba(255, 255, 255, 0.22);
+  color: inherit;
+}
+
+.ds-count-pill--zero {
+  opacity: 0.58;
+}
+
+/* Grade compacta para itens de ordenação / seleção única */
+.ds-sort-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.ds-sort-btn {
+  width: 100%;
+  min-height: 36px;
+  padding: 7px 10px;
+  border-radius: var(--ds-radius-sm);
+  border: 1px solid var(--ds-border);
+  border-left: 3px solid transparent;
+  background: var(--ds-surface);
+  color: var(--text-main);
+  font-family: inherit;
+  font-size: 12.6px;
+  font-weight: 500;
+  line-height: 1.25;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.ds-sort-btn:hover {
+  background: var(--ds-surface-hover);
+}
+
+.ds-sort-btn.is-active {
+  background: var(--accent-soft);
+  border-color: rgba(44, 95, 138, 0.24);
+  border-left-color: var(--accent);
+  color: var(--accent);
+  font-weight: 700;
+}
+
+/* Opção de alternância coesa (substitui checkbox solto fora de cartão) */
+.ds-toggle-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: var(--ds-radius-md);
+  border: 1px solid var(--ds-border);
+  background: var(--ds-surface-soft);
+  color: var(--text-main);
+  font-size: 12.8px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
+}
+
+.ds-toggle-card:hover {
+  background: var(--ds-surface-hover);
+}
+
+.ds-toggle-card input[type="checkbox"] {
+  width: 17px;
+  height: 17px;
+  accent-color: var(--accent);
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+/* Segmented control claro para abas de popover (diferente de chips de filtro) */
+.ds-seg-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  border-radius: var(--ds-radius-md);
+  background: var(--ds-surface-soft);
+  border: 1px solid var(--ds-border);
+}
+
+.ds-seg-tab {
+  min-height: 34px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: var(--ds-radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 12.8px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.ds-seg-tab.is-active {
+  background: var(--ds-surface);
+  color: var(--accent);
+  font-weight: 700;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.1);
+}
+
+/* ===========================
+   4. POPOVERS, MENUS E SELEÇÃO LATERAL DISCRETA
+   =========================== */
+html[data-theme] body .ms-popover-panel,
+html[data-theme] body .vs-top-panel,
+html[data-theme] body .us-top-panel,
+html[data-theme] body .pt-menu-panel,
+html[data-theme] body .ev-menu-panel,
+html[data-theme] body .mp-menu-panel,
+html[data-theme] body .ai-menu-panel,
+html[data-theme] body .sac-menu-panel,
+html[data-theme] body .lib-popover-panel,
+html[data-theme] body .lib-dropdown-panel,
+html[data-theme] body .exg-lib-uni-panel {
+  border-radius: var(--ds-radius-lg) !important;
+  border: 1px solid var(--ds-border) !important;
+  background: var(--ds-surface) !important;
+  box-shadow: var(--ds-shadow-popover) !important;
+  max-width: calc(100vw - 16px) !important;
+  max-height: min(84dvh, calc(100dvh - 68px)) !important;
+}
+
+/* Destaque lateral esquerdo + tipografia nos itens ativos de menus e listas */
+html[data-theme] body .ms-dropdown-row,
+html[data-theme] body .vs-top-item,
+html[data-theme] body .us-top-item,
+html[data-theme] body .pt-menu-item,
+html[data-theme] body .ev-menu-item,
+html[data-theme] body .mp-menu-item,
+html[data-theme] body .ai-menu-item,
+html[data-theme] body .sac-menu-item,
+html[data-theme] body .lib-dd-left-item {
+  border-left: 3px solid transparent;
+  transition: background-color 0.13s ease, border-color 0.13s ease, color 0.13s ease;
+}
+
+html[data-theme] body .ms-dropdown-row.is-active,
+html[data-theme] body .vs-top-item.is-active,
+html[data-theme] body .us-top-item.is-active,
+html[data-theme] body .pt-menu-item.is-active,
+html[data-theme] body .ev-menu-item.is-active,
+html[data-theme] body .mp-menu-item.is-active,
+html[data-theme] body .ai-menu-item.is-active,
+html[data-theme] body .sac-menu-item.is-active,
+html[data-theme] body .lib-dd-left-item.is-active {
+  border-left-color: var(--accent) !important;
+  background: var(--accent-soft) !important;
+  color: var(--accent) !important;
+  font-weight: 700 !important;
+}
+
+/* Rótulo de seção no menu principal */
+.ms-menu-sec-label {
+  padding: 8px 14px 4px;
+  font-size: 10.8px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+}
+
+/* Menu 3 pontos (bottom sheet) com agrupamento em cartões suaves */
+html[data-theme] body .ms-bottom-sheet {
+  border-top-left-radius: var(--ds-radius-lg) !important;
+  border-top-right-radius: var(--ds-radius-lg) !important;
+}
+
+html[data-theme] body .ms-sheet-body {
+  padding: 10px 14px 20px !important;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+html[data-theme] body .ms-ov-group {
+  background: var(--ds-surface-soft) !important;
+  border: 1px solid var(--ds-border) !important;
+  border-radius: var(--ds-radius-md) !important;
+  overflow: hidden;
+  margin: 0 !important;
+}
+
+html[data-theme] body .ms-ov-group-head {
+  padding: 11px 14px !important;
+  background: transparent !important;
+  font-weight: 700 !important;
+}
+
+html[data-theme] body .ms-ov-group-body {
+  background: var(--ds-surface) !important;
+  border-top: 1px solid var(--ds-border);
+  padding: 2px 12px 6px !important;
+}
+
+html[data-theme] body .ms-ov-row {
+  border-bottom: 1px solid var(--ds-border) !important;
+}
+
+html[data-theme] body .ms-ov-row:last-child {
+  border-bottom: 0 !important;
+}
+
+/* ===========================
+   5. COMPACTAÇÃO DE PÁGINAS DE DETALHES (TABLET / LANDSCAPE)
+   =========================== */
+.ev-detail-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(270px, 1fr));
+  gap: 10px;
+  align-items: start;
+}
+
+.ev-detail-meta-grid > .ev-section-card {
+  margin: 0 !important;
+  background: var(--ds-surface-soft);
+  border: 1px solid var(--ds-border);
+  border-radius: var(--ds-radius-md);
+}
+
+/* Popover de filtros da Biblioteca com espaçamento limpo por cartões */
+.lib-flt-body {
+  padding: 10px 12px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* ===========================
+   6. PROTEÇÕES PREVENTIVAS (OVERFLOW, ABAS, VIEWPORT)
+   =========================== */
+html[data-theme] body .modal-tabs,
+html[data-theme] body .vs-hub-tabs {
+  overflow-x: auto !important;
+  flex-wrap: nowrap !important;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+html[data-theme] body .modal-tabs::-webkit-scrollbar,
+html[data-theme] body .vs-hub-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+html[data-theme] body .modal-tab,
+html[data-theme] body .vs-hub-tab {
+  flex-shrink: 0 !important;
+  white-space: nowrap !important;
+}
+
+html[data-theme] body .vs-seg-row {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+
+/* Evita corte com reticências em descrições de ferramentas do Estúdio Visual */
+html[data-theme] body .vs-top-panel:not(.vs-top-panel--controls) {
+  width: min(360px, calc(100vw - 16px)) !important;
+}
+
+html[data-theme] body .vs-top-item {
+  gap: 12px !important;
+}
+
+html[data-theme] body .vs-top-badge {
+  max-width: none !important;
+  white-space: normal !important;
+  text-overflow: clip !important;
+  text-align: right;
+  line-height: 1.25;
+}

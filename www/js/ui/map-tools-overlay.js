@@ -728,7 +728,7 @@ export function createMapToolsController({
       contentHtml = '<div class="mto-ruler-sub">Ponto 1 marcado. Toque no segundo ponto (ou em vários pontos seguindo o caminho) para calcular.</div>';
     } else if (stats) {
       const modePrimary = rulerMode === 'sea'
-        ? `<span>&#9875; Navio: <strong class="mto-metric-strong">${escapeHtml(stats.shipLabel)}</strong></span>`
+        ? `<span>Navio: <strong class="mto-metric-strong">${escapeHtml(stats.shipLabel)}</strong></span>`
         : `<span>A pé: <strong class="mto-metric-strong">${escapeHtml(stats.footLabel)}</strong></span>` +
           `<span>Caravana: <strong class="mto-metric-strong">${escapeHtml(stats.caravanLabel)}</strong></span>`;
 

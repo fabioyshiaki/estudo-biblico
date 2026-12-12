@@ -92,10 +92,10 @@ export function createAiSettingsTab({ modal, isModalOpen, isTabActive }) {
             <button
               type="button"
               data-cfg-ai-prio="${escapeHtml(m.id)}"
-              style="width:100%;text-align:left;padding:9px 11px;border-radius:var(--v3-radius-ctrl, 8px);border:1px solid ${cfg.instancePriority === m.id ? 'var(--accent)' : 'var(--border)'};background:${cfg.instancePriority === m.id ? 'var(--accent-soft)' : 'var(--bg-app)'};color:var(--text-main);cursor:pointer;"
+              style="width:100%;text-align:left;padding:9px 12px;border-radius:var(--ds-radius-sm, 8px);border:1px solid ${cfg.instancePriority === m.id ? 'rgba(44,95,138,0.28)' : 'var(--border)'};border-left:3px solid ${cfg.instancePriority === m.id ? 'var(--accent)' : 'transparent'};background:${cfg.instancePriority === m.id ? 'var(--accent-soft)' : 'var(--bg-app)'};color:var(--text-main);cursor:pointer;"
             >
-              <div style="font-size:13.5px;font-weight:700;color:${cfg.instancePriority === m.id ? 'var(--accent)' : 'var(--text-main)'};">
-                ${cfg.instancePriority === m.id ? '&#9679; ' : '&#9675; '}${escapeHtml(m.label)}
+              <div style="font-size:13.5px;font-weight:${cfg.instancePriority === m.id ? '700' : '600'};color:${cfg.instancePriority === m.id ? 'var(--accent)' : 'var(--text-main)'};">
+                ${escapeHtml(m.label)}
               </div>
               <div class="row-sub" style="margin-top:2px;">${escapeHtml(m.desc)}</div>
             </button>

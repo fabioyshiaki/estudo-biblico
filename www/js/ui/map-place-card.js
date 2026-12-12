@@ -1258,12 +1258,12 @@ export function renderLocationInfoCard(cardEl, {
   const aerialHtml = aerialPlates.length
     ? `
       <div class="map-place-section">
-        <span class="map-place-sec-label">&#9992; Fotos Aéreas Históricas 1917–1925 (${aerialPlates.length})</span>
+        <span class="map-place-sec-label">Fotos Aéreas Históricas 1917–1925 (${aerialPlates.length})</span>
         <div class="mpc-aerial-strip" id="mpc-aerial-strip">
           ${aerialPlates.map((pl, idx) => `
             <button type="button" class="mpc-aerial-card" data-mpc-aerial-idx="${idx}">
               <div class="mpc-aerial-head">
-                <span>&#9992; Prancha ${escapeHtml(pl.plate)}</span>
+                <span>Prancha ${escapeHtml(pl.plate)}</span>
                 <span class="mpc-aerial-saved-pill hidden" data-mpc-aerial-saved="${idx}">Offline ✓</span>
               </div>
               <div class="mpc-aerial-title">${escapeHtml(pl.titlePt)}</div>

@@ -904,7 +904,7 @@ export function buildRoadmapTabHtml() {
       desc: 'Mapa visual em arco conectando capítulos interligados usando as 336 mil referências cruzadas já presentes no app.'
     },
     {
-      icon: '&#9878;&#65039;',
+      icon: '',
       title: 'Comparador de Dois Livros ou Conjuntos',
       desc: 'Compare lado a lado o vocabulário distintivo (ex.: Evangelho de João vs. Sinóticos, ou Romanos vs. Tiago).'
     },

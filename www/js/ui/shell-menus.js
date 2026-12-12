@@ -634,12 +634,14 @@ export function openViewsDropdown({
 
   pop.panel.innerHTML = `
     <div class="ms-popover-list ms-popover-list--menu">
+      <div class="ms-menu-sec-label">Leitura</div>
       ${menuItem('bible', 'Bíblias', 'bible', currentWs === 'bible')}
       ${menuItem('commentary', 'Comentários', 'commentary', currentWs === 'commentary')}
       ${menuItem('dictionary', 'Dicionários', 'dictionary', currentWs === 'dictionary')}
       ${typeof onOpenLibrary === 'function' ? menuItem('library', 'Biblioteca', 'library', currentWs === 'library') : ''}
 
       <div class="ms-drawer-sep"></div>
+      <div class="ms-menu-sec-label">Estudo e Pesquisa</div>
 
       ${typeof onOpenExegesis === 'function' ? menuItem('exegesis', 'Exegese', 'exegesis', currentWs === 'exegesis') : ''}
       ${menuItem('maps', 'Mapas e Fotos', 'maps', currentWs === 'maps' || currentWs === 'photos')}
@@ -647,9 +649,9 @@ export function openViewsDropdown({
       ${typeof onOpenPeople === 'function' ? menuItem('people', 'Personagens', 'people', currentWs === 'people') : ''}
       ${typeof onOpenVisualStudio === 'function' ? menuItem('visual-studio', 'Estúdio Visual', 'visualStudio', currentWs === 'visual_studio') : ''}
       ${typeof onOpenSacrifices === 'function' ? menuItem('sacrifices', 'Sistema Sacrificial', 'sacrifices', currentWs === 'sacrifices') : ''}
-      ${typeof onOpenGeminiAi === 'function' ? menuItem('gemini-ai', 'IA', 'geminiAi', currentWs === 'gemini_ai') : ''}
+      ${typeof onOpenGeminiAi === 'function' ? menuItem('gemini-ai', 'Assistente IA', 'geminiAi', currentWs === 'gemini_ai') : ''}
       ${typeof onOpenTools === 'function' ? menuItem('tools', 'Ferramentas', 'tools', currentWs === 'tools') : ''}
-      ${menuItem('unified-search', 'Pesquisa Unificada', 'search', currentWs === 'search')}
+      ${menuItem('unified-search', 'Busca Global', 'search', currentWs === 'search')}
 
       <div class="ms-drawer-sep"></div>
 

@@ -11,20 +11,20 @@ import { renderUiIcon } from './ui-icons.js';
 
 export const VS_TOOLS = Object.freeze([
   { id: 'words', label: 'Palavras & Nuvem', hint: 'Frequência e nuvem' },
-  { id: 'macula', label: 'Texto Original (AT/NT)', hint: 'Originais, sintaxe, falantes e condicionais' },
-  { id: 'translations', label: 'Traduções', hint: 'Comparador versículo a versículo' },
-  { id: 'atlas', label: 'Atlas', hint: 'Estatísticas e distâncias' },
-  { id: 'arcs', label: 'Referências', hint: 'Ranking, pesquisa e comparação' },
-  { id: 'compare', label: 'Comparar', hint: 'Assinatura lexical TF-IDF' },
-  { id: 'xray', label: 'Literário', hint: 'Estante proporcional e divisões' },
+  { id: 'macula', label: 'Texto Original (AT/NT)', hint: 'Originais e sintaxe' },
+  { id: 'translations', label: 'Traduções', hint: 'Versículo a versículo' },
+  { id: 'atlas', label: 'Atlas', hint: 'Locais e distâncias' },
+  { id: 'arcs', label: 'Referências', hint: 'Ranking e capítulos' },
+  { id: 'compare', label: 'Comparar', hint: 'Vocabulário TF-IDF' },
+  { id: 'xray', label: 'Literário', hint: 'Divisões e proporção' },
   { id: 'cooc', label: 'Conexões', hint: 'Rede semântica e Strong' },
   { id: 'numq', label: 'Números & Perguntas', hint: 'Numerais e retórica' },
   { id: 'harmony', label: 'Harmonia', hint: 'Sinótica dos Evangelhos' },
   { id: 'parables', label: 'Parábolas', hint: 'Mapa das parábolas' },
-  { id: 'miracles', label: 'Milagres', hint: 'Matriz AT & NT' },
+  { id: 'miracles', label: 'Milagres', hint: 'Catálogo AT e NT' },
   { id: 'prophecies', label: 'Profecias', hint: 'Catálogo e cumprimentos' },
-  { id: 'feasts', label: 'Festas', hint: 'Calendário e festas' },
-  { id: 'converter', label: 'Medidas', hint: 'Pesos, moedas e vigílias' }
+  { id: 'feasts', label: 'Festas', hint: 'Calendário bíblico' },
+  { id: 'converter', label: 'Medidas', hint: 'Pesos, moedas e horas' }
 ]);
 
 function escapeHtml(str) {

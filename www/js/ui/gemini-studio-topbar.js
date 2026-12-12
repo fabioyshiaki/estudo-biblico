@@ -176,7 +176,7 @@ export function openGeminiSectionDropdown({
   hostEl.innerHTML = `
     <div class="ai-menu-backdrop" id="ai-menu-bg" data-bref-skip="1" data-ai-no-translate="1"></div>
     <div class="ai-menu-panel" style="${getBox1PositionStyle()}" data-bref-skip="1" data-ai-no-translate="1">
-      <div class="ai-menu-sec">Área da IA</div>
+      <div class="ai-menu-sec">Assistente IA</div>
       <button type="button" class="ai-menu-item${primarySection === 'chat' ? ' is-active' : ''}" data-ai-pick-sec="chat">
         <span class="ai-menu-item-left">
           ${renderUiIcon('geminiAi', { size: 16 })}

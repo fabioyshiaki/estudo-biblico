@@ -279,7 +279,7 @@ function renderQuiasmoWidget(dados) {
   const linhas = Array.isArray(dados && dados.linhas) ? dados.linhas : [];
   const centro = dados && dados.centro ? String(dados.centro) : '';
   return `
-    ${centro ? `<div class="ai-chiasm-center">&#127919; Centro Teológico: ${formatInlineMarkdown(centro)}</div>` : ''}
+    ${centro ? `<div class="ai-chiasm-center">Centro Teológico: ${formatInlineMarkdown(centro)}</div>` : ''}
     <div class="ai-chiasm-list">
       ${linhas.map((l) => {
         const lvl = Math.max(0, Math.min(6, Number(l.nivel) || 0));
@@ -423,7 +423,7 @@ function renderDossieWidget(dados) {
                 ${refs.map((r) => {
                   const p = parseFlexibleReference(r);
                   return p
-                    ? `<button type="button" class="ai-ref-chip" data-ai-jump="${p.book}:${p.chapter}:${p.verse}">&#128214; ${escapeHtml(r)}</button>`
+                    ? `<button type="button" class="ai-ref-chip" data-ai-jump="${p.book}:${p.chapter}:${p.verse}">${escapeHtml(r)}</button>`
                     : `<span class="ai-widget-badge">${escapeHtml(r)}</span>`;
                 }).join('')}
               </div>

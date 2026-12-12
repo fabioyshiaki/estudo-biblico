@@ -621,7 +621,7 @@ export function mountExegesisLibraryReplica({
                 <span>${sec.label}</span>
                 ${sec.hasArrow
                   ? '<span style="font-size:11px;opacity:0.75;">&#9656;</span>'
-                  : `<span class="lib-dd-left-badge">${sec.badge}</span>`}
+                  : `<span class="lib-dd-left-badge">${(Number(sec.badge) || 0).toLocaleString('pt-BR')}</span>`}
               </button>
             `;
           }).join('')}
@@ -639,17 +639,20 @@ export function mountExegesisLibraryReplica({
 
   function buildFiltersTabHtml() {
     const s = shelf.summary || {};
+    const fmtNum = (n) => (Number(n) || 0).toLocaleString('pt-BR');
+    const pill = (n) => `<span class="ds-count-pill${Number(n || 0) === 0 ? ' ds-count-pill--zero' : ''}">${fmtNum(n)}</span>`;
+
     const tabs = [
-      { id: 'all', label: `Todos (${s.totalBooks || 0})` },
-      { id: 'favorites', label: `Favoritos ★ (${s.favCount || 0})` },
-      { id: 'pinned', label: `Fixados (${s.pinnedCount || 0})` },
-      { id: 'reading', label: `Lendo (${s.readingCount || 0})` },
-      { id: 'uncategorized', label: `Sem Pessoal (${s.uncategorizedCount || 0})` }
+      { id: 'all', label: 'Todos', count: s.totalBooks || 0 },
+      { id: 'favorites', label: 'Favoritos', count: s.favCount || 0 },
+      { id: 'pinned', label: 'Fixados', count: s.pinnedCount || 0 },
+      { id: 'reading', label: 'Lendo', count: s.readingCount || 0 },
+      { id: 'uncategorized', label: 'Sem Pessoal', count: s.uncategorizedCount || 0 }
     ];
     const formats = [
-      { id: 'all', label: 'Todos' },
-      { id: 'pdf', label: `PDF (${s.pdfCount || 0})` },
-      { id: 'epub', label: `EPUB (${s.epubCount || 0})` }
+      { id: 'all', label: 'Todos', count: null },
+      { id: 'pdf', label: 'PDF', count: s.pdfCount || 0 },
+      { id: 'epub', label: 'EPUB', count: s.epubCount || 0 }
     ];
     const views = [
       { id: 'shelf', label: 'Estante (2 col.)' },
@@ -657,42 +660,54 @@ export function mountExegesisLibraryReplica({
       { id: 'list', label: 'Lista' }
     ];
     const sorts = [
-      { id: 'shelf', label: 'Ordem da Estante (Fixados no topo)' },
+      { id: 'shelf', label: 'Ordem da Estante' },
       { id: 'recent', label: 'Últimos Lidos' },
       { id: 'title', label: 'Título (A–Z)' },
       { id: 'author', label: 'Autor (A–Z)' },
       { id: 'publisher', label: 'Editora (A–Z)' },
       { id: 'year', label: 'Ano de publicação' },
-      { id: 'added', label: 'Adicionados recentemente' }
+      { id: 'added', label: 'Recentes na pasta' }
     ];
 
     return `
-      <div class="exg-lib-uni-filters-body">
-        <div class="lib-pop-section">Filtro rápido</div>
-        <div class="lib-pop-chips">
-          ${tabs.map((t) => `<button type="button" class="lib-chip${shelf.tab === t.id ? ' is-active' : ''}" data-exg-flt-tab="${t.id}">${t.label}</button>`).join('')}
+      <div class="exg-lib-uni-filters-body lib-flt-body">
+        <div class="ds-surface-group">
+          <div class="ds-surface-title">Filtro rápido</div>
+          <div class="ds-chips-wrap">
+            ${tabs.map((t) => `<button type="button" class="lib-chip${shelf.tab === t.id ? ' is-active' : ''}" data-exg-flt-tab="${t.id}"><span>${t.label}</span>${pill(t.count)}</button>`).join('')}
+          </div>
         </div>
-        <div class="lib-pop-sep"></div>
-        <div class="lib-pop-section">Formato</div>
-        <div class="lib-pop-chips">
-          ${formats.map((f) => `<button type="button" class="lib-chip${shelf.format === f.id ? ' is-active' : ''}" data-exg-flt-fmt="${f.id}">${f.label}</button>`).join('')}
+
+        <div class="ds-grid-2 ds-grid-2--stack-xs">
+          <div class="ds-surface-group">
+            <div class="ds-surface-title">Formato</div>
+            <div class="ds-chips-wrap">
+              ${formats.map((f) => `<button type="button" class="lib-chip${shelf.format === f.id ? ' is-active' : ''}" data-exg-flt-fmt="${f.id}"><span>${f.label}</span>${f.count !== null ? pill(f.count) : ''}</button>`).join('')}
+            </div>
+          </div>
+
+          <div class="ds-surface-group">
+            <div class="ds-surface-title">Visualização</div>
+            <div class="ds-chips-wrap">
+              ${views.map((v) => `<button type="button" class="lib-chip${shelf.viewMode === v.id ? ' is-active' : ''}" data-exg-flt-view="${v.id}"><span>${v.label}</span></button>`).join('')}
+            </div>
+          </div>
         </div>
-        <div class="lib-pop-sep"></div>
-        <div class="lib-pop-section">Visualização</div>
-        <div class="lib-pop-chips">
-          ${views.map((v) => `<button type="button" class="lib-chip${shelf.viewMode === v.id ? ' is-active' : ''}" data-exg-flt-view="${v.id}">${v.label}</button>`).join('')}
+
+        <div class="ds-surface-group">
+          <div class="ds-surface-title">Ordenar por</div>
+          <div class="ds-sort-grid">
+            ${sorts.map((so) => `
+              <button type="button" class="ds-sort-btn${shelf.sortBy === so.id ? ' is-active' : ''}" data-exg-flt-sort="${so.id}">
+                <span>${so.label}</span>
+              </button>
+            `).join('')}
+          </div>
         </div>
-        <div class="lib-pop-sep"></div>
-        <div class="lib-pop-section">Ordenar por</div>
-        ${sorts.map((so) => `
-          <button type="button" class="lib-pop-item${shelf.sortBy === so.id ? ' is-active' : ''}" data-exg-flt-sort="${so.id}">
-            <span>${so.label}</span>
-            <span>${shelf.sortBy === so.id ? '&#10003;' : ''}</span>
-          </button>
-        `).join('')}
-        <label style="display:flex;align-items:center;gap:8px;padding:8px 14px;font-size:13px;cursor:pointer;">
-          <input type="checkbox" id="exg-lib-flt-inc-sub" ${shelf.includeSubgroups ? 'checked' : ''} />
+
+        <label class="ds-toggle-card">
           <span>Incluir subgrupos ao selecionar Pessoal</span>
+          <input type="checkbox" id="exg-lib-flt-inc-sub" ${shelf.includeSubgroups ? 'checked' : ''} />
         </label>
       </div>
     `;
@@ -710,21 +725,22 @@ export function mountExegesisLibraryReplica({
       : Math.max(8, Math.round((vw - panelW) / 2));
 
     const hasFilters = hasAnyActiveFilter();
+    const totalFmt = (Number(shelf.total) || 0).toLocaleString('pt-BR');
 
     host.innerHTML = `
       <div class="exg-lib-uni-backdrop" id="exg-lib-uni-bg"></div>
       <div class="exg-lib-uni-panel" style="top:${topPx}px;left:${leftPx}px;width:${panelW}px;">
         <div class="exg-lib-uni-head">
           <div class="exg-lib-uni-search-row">
-            <input type="search" class="lib-search-input" id="exg-lib-uni-search" value="${escapeHtml(shelf.query)}" placeholder="Buscar na Biblioteca (título, autor, gênero, assunto, editora...)" autocomplete="off" style="min-height:36px;font-size:13.2px;" />
+            <input type="search" class="lib-search-input" id="exg-lib-uni-search" value="${escapeHtml(shelf.query)}" placeholder="Buscar na Biblioteca (título, autor, gênero, assunto ou editora...)" autocomplete="off" style="min-height:36px;font-size:13.2px;" />
             ${shelf.query.trim() ? '<button type="button" class="lib-btn lib-btn--sm" id="exg-lib-uni-search-clear" title="Limpar busca">&times;</button>' : ''}
           </div>
-          <div class="exg-lib-uni-tabs">
-            <button type="button" class="exg-lib-uni-tab${shelf.menuTab === 'nav' ? ' is-active' : ''}" data-exg-uni-tab="nav">Categorias (${escapeHtml(getTriggerLabel())})</button>
-            <button type="button" class="exg-lib-uni-tab${shelf.menuTab === 'filters' ? ' is-active' : ''}" data-exg-uni-tab="filters">Filtros, Ordem e Exibição</button>
+          <div class="ds-seg-tabs">
+            <button type="button" class="ds-seg-tab${shelf.menuTab === 'nav' ? ' is-active' : ''}" data-exg-uni-tab="nav">Categorias (${escapeHtml(getTriggerLabel())})</button>
+            <button type="button" class="ds-seg-tab${shelf.menuTab === 'filters' ? ' is-active' : ''}" data-exg-uni-tab="filters">Filtros e Ordem</button>
           </div>
           <div class="exg-lib-uni-meta-row">
-            <span>${shelf.total} ${shelf.total === 1 ? 'livro' : 'livros'} na seleção atual</span>
+            <span style="font-variant-numeric:tabular-nums;">${totalFmt} ${shelf.total === 1 ? 'livro' : 'livros'} na seleção atual</span>
             <div style="display:flex;gap:6px;align-items:center;">
               ${activeBook ? '<button type="button" class="lib-btn lib-btn--sm" id="exg-lib-uni-back-shelf">&lsaquo; Voltar à Estante</button>' : ''}
               ${hasFilters ? '<button type="button" class="lib-btn lib-btn--sm" id="exg-lib-uni-clear-all">Limpar filtros</button>' : ''}

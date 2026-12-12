@@ -1223,7 +1223,7 @@ export function createMapRoutesController({
       )).join('');
 
       const writtenHereChips = (stop.lettersWrittenHere || []).map((ref) => (
-        `<button type="button" class="mrp-letter-chip" data-mrp-ref="${ref.book}:${ref.chapter}:${ref.verse}">&#9993; Escrito aqui: ${escapeHtml(ref.label)}</button>`
+        `<button type="button" class="mrp-letter-chip" data-mrp-ref="${ref.book}:${ref.chapter}:${ref.verse}">Escrito aqui: ${escapeHtml(ref.label)}</button>`
       )).join('');
 
       const addressedChips = (stop.lettersAddressed || []).map((ref) => (
@@ -1262,7 +1262,7 @@ export function createMapRoutesController({
           </div>
 
           ${activeJourney.isTraditional
-            ? '<div><span class="mrp-trad-badge">&#9888; Rota tradicional — vários acampamentos possuem hipóteses alternativas debatidas</span></div>'
+            ? '<div><span class="mrp-trad-badge">Rota tradicional — vários acampamentos possuem hipóteses alternativas debatidas</span></div>'
             : ''}
 
           <div class="mrp-stops-strip" id="mrp-stops-strip">${stopsStrip}</div>
@@ -1326,7 +1326,7 @@ export function createMapRoutesController({
       return `
         <button type="button" class="mrp-epoch-card${isAct ? ' is-active' : ''}" data-mrp-epoch="${escapeHtml(ep.id)}">
           <div class="mrp-journey-head">
-            <span class="mrp-journey-name">${isAct ? '&#9679;' : '&#9675;'} ${escapeHtml(ep.name)}</span>
+            <span class="mrp-journey-name">${escapeHtml(ep.name)}</span>
             <span class="mrp-journey-badge">${isAct ? 'ATIVA' : `${count} áreas`}</span>
           </div>
           <div class="mrp-journey-sub">${escapeHtml(ep.period || '')}${ep.scripture ? ` • ${escapeHtml(ep.scripture)}` : ''}</div>

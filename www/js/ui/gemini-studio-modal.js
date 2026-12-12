@@ -1208,7 +1208,7 @@ export function openGeminiStudioModal({
         <div class="ai-header-left">
           <button type="button" class="vs-back-btn" id="ai-btn-close" aria-label="Fechar IA">${renderUiIcon('chevronLeft', { size: 18 })}</button>
           <div class="vs-title-wrap">
-            <div class="vs-title">IA</div>
+            <div class="vs-title">Assistente IA</div>
             <div class="vs-subtitle">${escapeHtml(subtitleText)}</div>
           </div>
         </div>

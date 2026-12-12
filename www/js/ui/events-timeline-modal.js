@@ -613,7 +613,7 @@ export async function openEventsTimelineModal({
         <div class="ev-menu-sec">Visualização</div>
         <button type="button" class="ev-menu-item${state.viewMode === 'timeline' ? ' is-active' : ''}" data-ev-pick-mode="timeline">
           <span>Linha do Tempo</span>
-          <span class="ev-menu-badge">${tlCount > 0 ? `${tlCount} ev.` : 'Cronologia'}</span>
+          <span class="ev-menu-badge">${tlCount > 0 ? `${tlCount.toLocaleString('pt-BR')} ev.` : 'Cronologia'}</span>
         </button>
         <button type="button" class="ev-menu-item${state.viewMode === 'detail' ? ' is-active' : ''}" data-ev-pick-mode="detail">
           <span>Detalhes</span>
@@ -665,7 +665,7 @@ export async function openEventsTimelineModal({
           <div class="ev-menu-sec">Período / Era Bíblica</div>
           <button type="button" class="ev-menu-item${state.selectedEra === 'all' ? ' is-active' : ''}" data-ev-menu-era="all">
             <span class="ev-menu-item-left"><span class="ev-menu-item-text">Todas</span></span>
-            <span class="ev-menu-badge">${totalAll}</span>
+            <span class="ev-menu-badge">${totalAll.toLocaleString('pt-BR')}</span>
           </button>
           ${eras.map((e) => `
             <button type="button" class="ev-menu-item${state.selectedEra === e.id ? ' is-active' : ''}" data-ev-menu-era="${escapeHtml(e.id)}">
@@ -673,7 +673,7 @@ export async function openEventsTimelineModal({
                 <span class="ev-era-dot" style="background:${escapeHtml(e.color)};"></span>
                 <span class="ev-menu-item-text">${escapeHtml(e.shortLabel)}</span>
               </span>
-              <span class="ev-menu-badge">${e.count}</span>
+              <span class="ev-menu-badge">${(Number(e.count) || 0).toLocaleString('pt-BR')}</span>
             </button>
           `).join('')}
 
@@ -1248,9 +1248,13 @@ export async function openEventsTimelineModal({
         <div class="ev-detail-scroll">
           <div class="ev-detail-inner">
             ${inlineStepNavHtml}
-            ${rangesHtml}
-            ${participantsHtml}
-            ${locationsHtml}
+            ${(rangesHtml || participantsHtml || locationsHtml) ? `
+              <div class="ev-detail-meta-grid">
+                ${rangesHtml}
+                ${participantsHtml}
+                ${locationsHtml}
+              </div>
+            ` : ''}
             ${buildRelatedEventsHtml('Antes deste evento', ctx.predecessors, 'predecessors')}
             ${buildRelatedEventsHtml('Depois deste evento', ctx.successors, 'successors')}
             ${buildRelatedEventsHtml('Na mesma época', ctx.contemporaries, 'contemporaries')}

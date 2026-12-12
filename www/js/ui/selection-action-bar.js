@@ -349,7 +349,7 @@ function renderSubmenu() {
       <button type="button" class="sab-menu-item" data-sab-sub="search_bible">Pesquisar na Bíblia</button>
       <button type="button" class="sab-menu-item" data-sab-sub="search_dict">Buscar nos Dicionários</button>
       <button type="button" class="sab-menu-item" data-sab-sub="search_cmt">Pesquisar nos Comentários</button>
-      <button type="button" class="sab-menu-item" data-sab-sub="search_unified">Pesquisa Unificada</button>
+      <button type="button" class="sab-menu-item" data-sab-sub="search_unified">Busca Global</button>
     `;
   } else if (openSubmenu === 'send') {
     submenuEl.innerHTML = `

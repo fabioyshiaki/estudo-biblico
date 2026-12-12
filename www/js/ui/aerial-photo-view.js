@@ -926,7 +926,7 @@ export function createAerialPhotoController({
     const metaBadges = [
       `<span class="apv-meta-badge">Prancha ${escapeHtml(currentPlate.plate)}</span>`,
       fm.date ? `<span class="apv-meta-badge">${escapeHtml(fm.date)}</span>` : '',
-      altFormatted ? `<span class="apv-meta-badge">&#9992; ${escapeHtml(altFormatted)}</span>` : '',
+      altFormatted ? `<span class="apv-meta-badge">Altitude: ${escapeHtml(altFormatted)}</span>` : '',
       fm.fn ? `<span class="apv-meta-badge">Arquivo Baviera Nº ${escapeHtml(fm.fn)}</span>` : '',
       fm.direction ? `<span class="apv-meta-badge">${escapeHtml(fm.direction)}</span>` : ''
     ].filter(Boolean).join('');
@@ -946,7 +946,7 @@ export function createAerialPhotoController({
     )).join('');
 
     const eventChip = (typeof onOpenEvents === 'function' && currentPlate.places && currentPlate.places.length)
-      ? `<button type="button" class="apv-link-chip" id="apv-btn-events">&#9203; Eventos (${escapeHtml(currentPlate.places[0])})</button>`
+      ? `<button type="button" class="apv-link-chip" id="apv-btn-events">Eventos (${escapeHtml(currentPlate.places[0])})</button>`
       : '';
 
     const rawDesc = String(currentPlate.description || '').trim();

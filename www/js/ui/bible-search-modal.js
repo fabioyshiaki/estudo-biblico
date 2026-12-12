@@ -1506,7 +1506,7 @@ export function openUnifiedSearchModal({
     const meta = SEARCH_KIND_META[activeKind];
 
     root.innerHTML = `
-      <div class="ms-search-backdrop" id="ms-search-backdrop" role="dialog" aria-modal="${docked ? 'false' : 'true'}" aria-label="Pesquisa Unificada" data-bref-skip="1">
+      <div class="ms-search-backdrop" id="ms-search-backdrop" role="dialog" aria-modal="${docked ? 'false' : 'true'}" aria-label="Busca Global" data-bref-skip="1">
         <header class="ms-search-header${docked ? ' hidden' : ''}">
           <div class="ms-header-left">
             <button type="button" class="ms-header-btn" id="ms-btn-close" aria-label="Fechar pesquisa" title="Voltar">

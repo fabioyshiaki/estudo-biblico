@@ -1472,9 +1472,10 @@ function openBookQuickMenu(book, anchorEl) {
       ? preserveScrollTop
       : (state.navRightFilter.trim() ? 0 : (Number(state.navRightScrollBySection[state.navSection]) || 0));
 
+    const fmtNum = (n) => (Number(n) || 0).toLocaleString('pt-BR');
     const leftSections = [
       { id: 'all', label: 'Todos os livros', hasArrow: false, badge: s.totalBooks || 0 },
-      { id: 'favorites', label: 'Favoritos ★', hasArrow: false, badge: s.favCount || 0 },
+      { id: 'favorites', label: 'Favoritos', hasArrow: false, badge: s.favCount || 0 },
       { id: 'personal', label: 'Pessoal', hasArrow: true },
       { id: 'titles', label: 'Por título', hasArrow: true },
       { id: 'authors', label: 'Por autor', hasArrow: true },
@@ -1526,7 +1527,7 @@ function openBookQuickMenu(book, anchorEl) {
                 <span>${sec.label}</span>
                 ${sec.hasArrow
                   ? '<span style="font-size:11px;opacity:0.75;">&#9656;</span>'
-                  : (sec.badge !== undefined ? `<span class="lib-dd-left-badge">${sec.badge}</span>` : '')}
+                  : (sec.badge !== undefined ? `<span class="lib-dd-left-badge">${fmtNum(sec.badge)}</span>` : '')}
               </button>
             `;
           }).join('')}
@@ -1717,25 +1718,28 @@ function openBookQuickMenu(book, anchorEl) {
   function renderFilterPopover() {
     if (!menuHostEl) return;
     const topPx = getMenuAnchorTop();
+    const panelW = Math.min(448, (window.innerWidth || 360) - 16);
     const secRect = docked ? document.getElementById('btn-ws-top-secondary')?.getBoundingClientRect() : null;
     const posStyle = secRect && window.innerWidth > 540
-      ? `top:${topPx}px;left:${Math.max(8, Math.min(window.innerWidth - 336, Math.round(secRect.left)))}px;width:min(328px, calc(100vw - 16px));max-height:min(80dvh, 620px);`
-      : `top:${topPx}px;right:8px;width:min(328px, calc(100vw - 16px));max-height:min(80dvh, 620px);`;
+      ? `top:${topPx}px;left:${Math.max(8, Math.min(window.innerWidth - panelW - 8, Math.round(secRect.left)))}px;width:${panelW}px;max-height:min(82dvh, 640px);`
+      : `top:${topPx}px;right:8px;width:${panelW}px;max-height:min(82dvh, 640px);`;
 
     const s = state.summary || {};
+    const fmtNum = (n) => (Number(n) || 0).toLocaleString('pt-BR');
+    const pill = (n) => `<span class="ds-count-pill${Number(n || 0) === 0 ? ' ds-count-pill--zero' : ''}">${fmtNum(n)}</span>`;
 
     const tabs = [
-      { id: 'all', label: `Todos (${s.totalBooks || 0})` },
-      { id: 'favorites', label: `Favoritos ★ (${s.favCount || 0})` },
-      { id: 'pinned', label: `Fixados (${s.pinnedCount || 0})` },
-      { id: 'reading', label: `Lendo (${s.readingCount || 0})` },
-      { id: 'uncategorized', label: `Sem Pessoal (${s.uncategorizedCount || 0})` }
+      { id: 'all', label: 'Todos', count: s.totalBooks || 0 },
+      { id: 'favorites', label: 'Favoritos', count: s.favCount || 0 },
+      { id: 'pinned', label: 'Fixados', count: s.pinnedCount || 0 },
+      { id: 'reading', label: 'Lendo', count: s.readingCount || 0 },
+      { id: 'uncategorized', label: 'Sem Pessoal', count: s.uncategorizedCount || 0 }
     ];
 
     const formats = [
-      { id: 'all', label: 'Todos' },
-      { id: 'pdf', label: `PDF (${s.pdfCount || 0})` },
-      { id: 'epub', label: `EPUB (${s.epubCount || 0})` }
+      { id: 'all', label: 'Todos', count: null },
+      { id: 'pdf', label: 'PDF', count: s.pdfCount || 0 },
+      { id: 'epub', label: 'EPUB', count: s.epubCount || 0 }
     ];
 
     const views = [
@@ -1745,83 +1749,93 @@ function openBookQuickMenu(book, anchorEl) {
     ];
 
     const sorts = [
-      { id: 'shelf', label: 'Ordem da Estante (Fixados no topo)' },
+      { id: 'shelf', label: 'Ordem da Estante' },
       { id: 'recent', label: 'Últimos Lidos' },
       { id: 'title', label: 'Título (A–Z)' },
       { id: 'author', label: 'Autor (A–Z)' },
       { id: 'publisher', label: 'Editora (A–Z)' },
       { id: 'year', label: 'Ano de publicação' },
-      { id: 'added', label: 'Adicionados recentemente' }
+      { id: 'added', label: 'Recentes na pasta' }
     ];
 
     menuHostEl.innerHTML = `
       <div class="lib-menu-backdrop" id="lib-menu-backdrop"></div>
       <div class="lib-popover-panel" style="${posStyle}">
-        <div class="lib-pop-section">Buscar na Biblioteca</div>
-        <div style="display:flex;align-items:center;gap:6px;padding:4px 13px 10px;">
-          <input
-            type="search"
-            class="lib-search-input"
-            id="lib-pop-search-input"
-            placeholder="Título, autor, gênero, assunto, editora..."
-            value="${escapeHtml(state.query)}"
-            autocomplete="off"
-            style="min-height:34px;font-size:13.5px;"
-          />
-          ${state.query.trim() ? '<button type="button" class="lib-btn lib-btn--sm" id="lib-pop-search-clear" title="Limpar busca">&times;</button>' : ''}
-        </div>
+        <div class="lib-flt-body">
+          <div class="ds-surface-group">
+            <div class="ds-surface-title">Buscar na Biblioteca</div>
+            <div style="display:flex;align-items:center;gap:6px;">
+              <input
+                type="search"
+                class="lib-search-input"
+                id="lib-pop-search-input"
+                placeholder="Título, autor, gênero, assunto ou editora..."
+                value="${escapeHtml(state.query)}"
+                autocomplete="off"
+                style="min-height:36px;font-size:13.2px;"
+              />
+              ${state.query.trim() ? '<button type="button" class="lib-btn lib-btn--sm" id="lib-pop-search-clear" title="Limpar busca">&times;</button>' : ''}
+            </div>
+          </div>
 
-        <div class="lib-pop-sep"></div>
-        <div class="lib-pop-section">Filtro rápido</div>
-        <div class="lib-pop-chips">
-          ${tabs.map((t) => `
-            <button type="button" class="lib-chip${state.tab === t.id ? ' is-active' : ''}" data-flt-tab="${t.id}">
-              ${t.label}
+          <div class="ds-surface-group">
+            <div class="ds-surface-title">Filtro rápido</div>
+            <div class="ds-chips-wrap">
+              ${tabs.map((t) => `
+                <button type="button" class="lib-chip${state.tab === t.id ? ' is-active' : ''}" data-flt-tab="${t.id}">
+                  <span>${t.label}</span>${pill(t.count)}
+                </button>
+              `).join('')}
+            </div>
+          </div>
+
+          <div class="ds-grid-2 ds-grid-2--stack-xs">
+            <div class="ds-surface-group">
+              <div class="ds-surface-title">Formato</div>
+              <div class="ds-chips-wrap">
+                ${formats.map((f) => `
+                  <button type="button" class="lib-chip${state.format === f.id ? ' is-active' : ''}" data-flt-fmt="${f.id}">
+                    <span>${f.label}</span>${f.count !== null ? pill(f.count) : ''}
+                  </button>
+                `).join('')}
+              </div>
+            </div>
+
+            <div class="ds-surface-group">
+              <div class="ds-surface-title">Visualização</div>
+              <div class="ds-chips-wrap">
+                ${views.map((v) => `
+                  <button type="button" class="lib-chip${state.viewMode === v.id ? ' is-active' : ''}" data-flt-view="${v.id}">
+                    <span>${v.label}</span>
+                  </button>
+                `).join('')}
+              </div>
+            </div>
+          </div>
+
+          <div class="ds-surface-group">
+            <div class="ds-surface-title">Ordenar por</div>
+            <div class="ds-sort-grid">
+              ${sorts.map((so) => `
+                <button type="button" class="ds-sort-btn${state.sortBy === so.id ? ' is-active' : ''}" data-flt-sort="${so.id}">
+                  <span>${so.label}</span>
+                </button>
+              `).join('')}
+            </div>
+          </div>
+
+          <label class="ds-toggle-card">
+            <span>Incluir subgrupos ao selecionar Pessoal</span>
+            <input type="checkbox" id="lib-flt-inc-sub" ${state.includeSubgroups ? 'checked' : ''} />
+          </label>
+
+          ${state.categoryPath ? `
+            <button type="button" class="ds-toggle-card" id="lib-more-manage-cur-group" style="width:100%;">
+              <span>Gerenciar "${escapeHtml(state.categoryPath)}"</span>
+              <span>${renderUiIcon('settings', { size: 16 })}</span>
             </button>
-          `).join('')}
+          ` : ''}
         </div>
-
-        <div class="lib-pop-sep"></div>
-        <div class="lib-pop-section">Formato</div>
-        <div class="lib-pop-chips">
-          ${formats.map((f) => `
-            <button type="button" class="lib-chip${state.format === f.id ? ' is-active' : ''}" data-flt-fmt="${f.id}">
-              ${f.label}
-            </button>
-          `).join('')}
-        </div>
-
-        <div class="lib-pop-sep"></div>
-        <div class="lib-pop-section">Visualização</div>
-        <div class="lib-pop-chips">
-          ${views.map((v) => `
-            <button type="button" class="lib-chip${state.viewMode === v.id ? ' is-active' : ''}" data-flt-view="${v.id}">
-              ${v.label}
-            </button>
-          `).join('')}
-        </div>
-
-        <div class="lib-pop-sep"></div>
-        <div class="lib-pop-section">Ordenar por</div>
-        ${sorts.map((so) => `
-          <button type="button" class="lib-pop-item${state.sortBy === so.id ? ' is-active' : ''}" data-flt-sort="${so.id}">
-            <span>${so.label}</span>
-            <span>${state.sortBy === so.id ? '&#10003;' : ''}</span>
-          </button>
-        `).join('')}
-
-        <label style="display:flex;align-items:center;gap:8px;padding:8px 14px;font-size:13px;cursor:pointer;">
-          <input type="checkbox" id="lib-flt-inc-sub" ${state.includeSubgroups ? 'checked' : ''} />
-          <span>Incluir subgrupos ao selecionar Pessoal</span>
-        </label>
-
-        ${state.categoryPath ? `
-          <div class="lib-pop-sep"></div>
-          <button type="button" class="lib-pop-item" id="lib-more-manage-cur-group">
-            <span>Gerenciar "${escapeHtml(state.categoryPath)}"</span>
-            <span>${renderUiIcon('settings', { size: 16 })}</span>
-          </button>
-        ` : ''}
       </div>
     `;
 
