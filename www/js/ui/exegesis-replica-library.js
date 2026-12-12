@@ -17,6 +17,10 @@ import {
   getBookCoverDataUrl
 } from '../formats/library-service.js';
 import { getWorkspaceTopbarAnchorTop } from '../core/workspace-topbar-bridge.js';
+import {
+  buildAutoLoadSentinelHtml,
+  bindAutoLoadSentinel
+} from '../core/auto-load-more.js';
 import { mountLibraryReader } from './library-reader-view.js';
 import { openBiblePopup } from './resource-popups.js';
 
@@ -1025,21 +1029,29 @@ export function mountExegesisLibraryReplica({
 
     const rem = Math.max(0, shelf.total - shelf.books.length);
     const moreBtn = rem > 0
-      ? `<div class="lib-load-more-wrap">
-           <button type="button" class="lib-btn lib-btn--soft" id="exg-lib-more" ${shelf.loading ? 'disabled' : ''}>
-             ${shelf.loading ? 'Carregando...' : `Carregar mais (+${rem})`}
-           </button>
-         </div>`
+      ? buildAutoLoadSentinelHtml({
+          id: 'exg-lib-more',
+          text: shelf.loading ? 'Carregando mais livros...' : `Carregando mais livros (${rem} restantes)...`
+        })
       : '';
 
     return `${bodyHtml}${moreBtn}`;
   }
 
-  function renderShelfListOnly() {
+  function renderShelfListOnly({ resetScroll = false } = {}) {
     const listEl = containerEl.querySelector('#exg-lib-list');
     if (listEl) {
+      const prevScroll = resetScroll ? 0 : listEl.scrollTop;
       listEl.innerHTML = buildShelfBooksHtml();
+      listEl.scrollTop = resetScroll ? 0 : prevScroll;
       attachLazyCovers();
+      if (!shelf.loading && shelf.books.length < shelf.total) {
+        bindAutoLoadSentinel(listEl, '#exg-lib-more', () => {
+          if (!destroyed && !shelf.loading && shelf.books.length < shelf.total) {
+            loadShelf({ append: true });
+          }
+        }, { root: listEl });
+      }
     }
     onStateChange({});
   }

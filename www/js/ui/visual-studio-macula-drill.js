@@ -9,6 +9,10 @@
 
 import { store } from '../core/store.js';
 import { getBookName, formatReference } from '../core/canon.js';
+import {
+  buildAutoLoadSentinelHtml,
+  bindAutoLoadSentinel
+} from '../core/auto-load-more.js';
 import { getAdapterForModule } from '../formats/format-registry.js';
 import { getBookShortAbbr } from '../formats/analytics-service.js';
 import {
@@ -928,7 +932,7 @@ export async function renderMaculaDrilldownBox(hostEl, selection, {
         ${toggleHtml}
         <div class="vs-mac-drill-list">
           ${listItemsHtml || '<div style="padding:14px;color:var(--text-muted);text-align:center;">Nenhum item encontrado para este recorte.</div>'}
-          ${hasMore ? `<button type="button" class="vs-chip-btn is-active" data-drill-more="1" style="display:block;margin:10px auto 2px;">Carregar mais (+80)</button>` : ''}
+          ${hasMore ? buildAutoLoadSentinelHtml({ attrs: 'data-drill-more="1"', text: 'Carregando mais itens...' }) : ''}
         </div>
       </section>
     `;
@@ -969,10 +973,11 @@ export async function renderMaculaDrilldownBox(hostEl, selection, {
       });
     });
 
-    hostEl.querySelector('[data-drill-more]')?.addEventListener('click', () => {
+    const drillListEl = hostEl.querySelector('.vs-mac-drill-list');
+    bindAutoLoadSentinel(hostEl, '[data-drill-more]', () => {
       state.visibleLimit += 80;
       paint();
-    });
+    }, { root: drillListEl || undefined });
 
     hostEl.querySelectorAll('[data-drill-toggle]').forEach((btn) => {
       btn.addEventListener('click', () => {

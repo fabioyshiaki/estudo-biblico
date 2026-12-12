@@ -9,6 +9,10 @@
 import { store } from '../core/store.js';
 import { eventBus, EVENTS } from '../core/events.js';
 import {
+  buildAutoLoadSentinelHtml,
+  bindAutoLoadSentinel
+} from '../core/auto-load-more.js';
+import {
   CONTENT_LANGUAGES,
   ORIGINAL_LANGUAGES,
   DICT_PROFILES,
@@ -674,8 +678,17 @@ export function renderExegesisCatalogView(containerEl, {
     const moreWrapEl = containerEl.querySelector('#exg-cat-more-wrap');
     if (moreWrapEl) {
       moreWrapEl.innerHTML = rem > 0
-        ? `<button type="button" class="vs-chip-btn is-active" id="exg-cat-more" style="align-self:center;margin-top:6px;">Carregar mais (${rem} restantes)</button>`
+        ? buildAutoLoadSentinelHtml({
+            id: 'exg-cat-more',
+            text: `Carregando mais módulos (${rem} restantes)...`
+          })
         : '';
+      if (rem > 0) {
+        bindAutoLoadSentinel(moreWrapEl, '#exg-cat-more', () => {
+          visibleLimit += PAGE_LIMIT;
+          updateFilteredListOnly();
+        });
+      }
     }
   }
 
@@ -746,7 +759,7 @@ export function renderExegesisCatalogView(containerEl, {
             ${buildModuleCardsHtml(shown)}
           </div>
           <div id="exg-cat-more-wrap" style="display:flex;justify-content:center;">
-            ${rem > 0 ? `<button type="button" class="vs-chip-btn is-active" id="exg-cat-more" style="margin-top:6px;">Carregar mais (${rem} restantes)</button>` : ''}
+            ${rem > 0 ? buildAutoLoadSentinelHtml({ id: 'exg-cat-more', text: `Carregando mais módulos (${rem} restantes)...` }) : ''}
           </div>
         </section>
       </div>
@@ -855,11 +868,9 @@ export function renderExegesisCatalogView(containerEl, {
       }
     });
 
-    containerEl.querySelector('#exg-cat-more-wrap')?.addEventListener('click', (ev) => {
-      if (ev.target.closest('#exg-cat-more')) {
-        visibleLimit += PAGE_LIMIT;
-        updateFilteredListOnly();
-      }
+    bindAutoLoadSentinel(containerEl, '#exg-cat-more', () => {
+      visibleLimit += PAGE_LIMIT;
+      updateFilteredListOnly();
     });
 
     // Eventos do Editor Manual

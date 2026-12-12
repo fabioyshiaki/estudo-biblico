@@ -22,6 +22,10 @@ import {
   clearWorkspaceTopbarOwner
 } from '../core/workspace-topbar-bridge.js';
 import { eventBus, EVENTS } from '../core/events.js';
+import {
+  buildAutoLoadSentinelHtml,
+  bindAutoLoadSentinel
+} from '../core/auto-load-more.js';
 import { formatReference, getBookName } from '../core/canon.js';
 import { appLogger } from '../core/logger.js';
 import {
@@ -595,8 +599,12 @@ export function openMapViewerModal({
       },
       onClearOverlay: () => clearOverlay(),
       onLoadMore: () => {
+        const listEl = document.getElementById('mp-maps-list');
+        const prevScroll = listEl ? listEl.scrollTop : 0;
         visibleMapListLimit += MAP_LIST_PAGE_SIZE;
         openCompactMapsDropdown();
+        const nextListEl = document.getElementById('mp-maps-list');
+        if (nextListEl) nextListEl.scrollTop = prevScroll;
       },
       onOpenFolderConfig: () => {
         openDrawer = 'folder';
@@ -1774,8 +1782,7 @@ function renderShell() {
         <button type="submit" class="secondary-btn">Todos</button>
         ${currentOverlayEntry ? '<button type="button" class="secondary-btn" id="map-clear-overlay-btn">Remover</button>' : ''}
       </form>
-      <div class="map-index-list" id="map-index-list">${itemsHtml}</div>
-      ${remainingCount > 0 ? `<button type="button" class="secondary-btn" id="map-load-more-btn">Carregar mais (${remainingCount} restantes)</button>` : ''}
+      <div class="map-index-list" id="map-index-list">${itemsHtml}${remainingCount > 0 ? buildAutoLoadSentinelHtml({ id: 'map-load-more-btn', text: `Carregando mais mapas (${remainingCount} restantes)...` }) : ''}</div>
     `;
 
     drawer.querySelector('#map-atlas-select')?.addEventListener('change', async (ev) => {
@@ -1820,10 +1827,14 @@ function renderShell() {
       renderDrawersAndResize();
     });
 
-    drawer.querySelector('#map-load-more-btn')?.addEventListener('click', () => {
+    const mapIndexListEl = drawer.querySelector('#map-index-list');
+    bindAutoLoadSentinel(drawer, '#map-load-more-btn', () => {
+      const prevScroll = mapIndexListEl ? mapIndexListEl.scrollTop : 0;
       visibleMapListLimit += MAP_LIST_PAGE_SIZE;
       renderDrawer();
-    });
+      const nextListEl = drawer.querySelector('#map-index-list');
+      if (nextListEl) nextListEl.scrollTop = prevScroll;
+    }, { root: mapIndexListEl || undefined });
 
     drawer.querySelector('#map-index-list')?.addEventListener('click', (ev) => {
       const btn = ev.target.closest('[data-map-idx-pos]');

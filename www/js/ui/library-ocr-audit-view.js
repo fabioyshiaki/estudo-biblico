@@ -10,6 +10,10 @@
 
 import { hasGeminiApiKey } from '../ai/gemini-config.js';
 import {
+  buildAutoLoadSentinelHtml,
+  bindAutoLoadSentinel
+} from '../core/auto-load-more.js';
+import {
   normalizePdfPathKey,
   getPdfOcrAuditJobState,
   subscribePdfOcrAuditJob,
@@ -571,18 +575,23 @@ export function mountLibraryOcrAuditView({
     }).join('');
 
     const loadMoreHtml = remaining > 0
-      ? `
-        <div class="lib-load-more-wrap">
-          <button type="button" class="lib-btn lib-btn--soft lib-btn--sm" id="lib-ocr-load-more">
-            Carregar mais (+${formatNumber(remaining)} de ${formatNumber(filtered.length)})
-          </button>
-        </div>
-      `
+      ? buildAutoLoadSentinelHtml({
+          id: 'lib-ocr-load-more',
+          text: `Carregando mais PDFs (${formatNumber(remaining)} de ${formatNumber(filtered.length)} restantes)...`
+        })
       : '';
 
     listEl.innerHTML = `${rowsHtml}${loadMoreHtml}`;
     if (typeof preserveScrollTop === 'number') {
       listEl.scrollTop = preserveScrollTop;
+    }
+    if (remaining > 0) {
+      bindAutoLoadSentinel(listEl, '#lib-ocr-load-more', () => {
+        if (destroyed || state.loading) return;
+        const prevTop = listEl.scrollTop;
+        state.visibleLimit += RENDER_PAGE_SIZE;
+        renderList({ preserveScrollTop: prevTop });
+      }, { root: listEl });
     }
   }
 

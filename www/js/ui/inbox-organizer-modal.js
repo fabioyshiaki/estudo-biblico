@@ -11,6 +11,10 @@
 import { nativeBridge } from '../bridge/native-bridge.js';
 import { eventBus, EVENTS } from '../core/events.js';
 import { appLogger } from '../core/logger.js';
+import {
+  buildAutoLoadSentinelHtml,
+  bindAutoLoadSentinel
+} from '../core/auto-load-more.js';
 import { hasGeminiApiKey } from '../ai/gemini-config.js';
 import {
   MAX_GROUPS_PER_AI_REQUEST,
@@ -1122,13 +1126,10 @@ export function openDownloadInboxModal({
               }).join('')}
             </div>
 
-            ${filteredGroups.length > visibleGroupLimit ? `
-              <div style="display:flex;justify-content:center;gap:8px;padding-top:4px;">
-                <button type="button" class="ibox-btn" id="ibox-btn-more-groups">
-                  Mostrar mais (+${Math.min(GROUPS_PAGE_SIZE, filteredGroups.length - visibleGroupLimit)} de ${filteredGroups.length - visibleGroupLimit} restantes)
-                </button>
-              </div>
-            ` : ''}
+            ${filteredGroups.length > visibleGroupLimit ? buildAutoLoadSentinelHtml({
+              id: 'ibox-btn-more-groups',
+              text: `Carregando mais grupos (${filteredGroups.length - visibleGroupLimit} restantes)...`
+            }) : ''}
           ` : `
             <div class="ibox-banner ibox-banner--ok">
               <strong>Nenhum arquivo pendente em EstudoBiblico/Download.</strong>
@@ -1185,9 +1186,13 @@ export function openDownloadInboxModal({
     backdrop.querySelector('#ibox-btn-apply-all')?.addEventListener('click', handleApplyAllDecisions);
     backdrop.querySelector('#ibox-btn-apply-all-foot')?.addEventListener('click', handleApplyAllDecisions);
 
-    backdrop.querySelector('#ibox-btn-more-groups')?.addEventListener('click', () => {
+    bindAutoLoadSentinel(backdrop, '#ibox-btn-more-groups', () => {
+      const bodyScrollEl = backdrop.querySelector('.ibox-body');
+      const prevScroll = bodyScrollEl ? bodyScrollEl.scrollTop : 0;
       visibleGroupLimit += GROUPS_PAGE_SIZE;
       render();
+      const nextBodyScrollEl = backdrop.querySelector('.ibox-body');
+      if (nextBodyScrollEl) nextBodyScrollEl.scrollTop = prevScroll;
     });
 
     backdrop.querySelectorAll('[data-ibox-filter]').forEach((btn) => {

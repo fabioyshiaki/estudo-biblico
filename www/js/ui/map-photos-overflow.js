@@ -7,6 +7,10 @@
  */
 
 import { getWorkspaceTopbarAnchorTop } from '../core/workspace-topbar-bridge.js';
+import {
+  buildAutoLoadSentinelHtml,
+  bindAutoLoadSentinel
+} from '../core/auto-load-more.js';
 
 function escapeHtml(str) {
   return String(str || '')
@@ -278,11 +282,10 @@ export function openCompactMapsBoxDropdown({
             }).join('')
           : '<div style="padding:12px;font-size:12.4px;color:var(--text-muted);text-align:center;">Nenhum mapa encontrado para este filtro.</div>'}
 
-        ${remainingCount > 0 ? `
-          <div style="padding:8px 10px;text-align:center;">
-            <button type="button" class="mp-box-btn" id="mp-maps-more" style="width:100%;">Carregar mais (${remainingCount})</button>
-          </div>
-        ` : ''}
+        ${remainingCount > 0 ? buildAutoLoadSentinelHtml({
+          id: 'mp-maps-more',
+          text: `Carregando mais mapas (${remainingCount} restantes)...`
+        }) : ''}
       </div>
     </div>
   `;
@@ -308,9 +311,10 @@ export function openCompactMapsBoxDropdown({
     onClearOverlay();
   });
 
-  hostEl.querySelector('#mp-maps-more')?.addEventListener('click', () => {
+  const mapsListEl = hostEl.querySelector('#mp-maps-list');
+  bindAutoLoadSentinel(hostEl, '#mp-maps-more', () => {
     onLoadMore();
-  });
+  }, { root: mapsListEl || undefined });
 
   hostEl.querySelector('#mp-maps-list')?.addEventListener('click', (ev) => {
     const recBtn = ev.target.closest('[data-mp-rec-idx]');

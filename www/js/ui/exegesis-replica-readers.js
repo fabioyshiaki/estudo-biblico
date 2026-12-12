@@ -11,6 +11,10 @@ import { store } from '../core/store.js';
 import { getBookName, formatReference } from '../core/canon.js';
 import { parseBibleReference } from '../core/bible-refs.js';
 import {
+  buildAutoLoadSentinelHtml,
+  bindAutoLoadSentinel
+} from '../core/auto-load-more.js';
+import {
   getModuleProfile,
   getPreferredDictionaryPathsForLookup
 } from '../core/module-capabilities.js';
@@ -766,14 +770,21 @@ export function openExegesisDictTermsModal({
     }).join('');
 
     const moreHtml = hasMore
-      ? `<div style="display:flex;justify-content:center;padding:6px 0;">
-           <button type="button" class="vs-chip-btn is-active" id="exg-dt-more" ${loading ? 'disabled' : ''}>
-             ${loading ? 'Carregando...' : 'Carregar mais termos'}
-           </button>
-         </div>`
+      ? buildAutoLoadSentinelHtml({
+          id: 'exg-dt-more',
+          text: 'Carregando mais termos...'
+        })
       : '';
 
+    const prevScroll = listEl.scrollTop;
     listEl.innerHTML = `${rowsHtml}${moreHtml}`;
+    listEl.scrollTop = prevScroll;
+
+    if (hasMore && !loading) {
+      bindAutoLoadSentinel(listEl, '#exg-dt-more', () => {
+        if (!closed && !loading && hasMore) loadTerms({ append: true });
+      }, { root: listEl });
+    }
   }
 
   async function loadTerms({ append = false } = {}) {

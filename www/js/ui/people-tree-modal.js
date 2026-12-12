@@ -1,6 +1,10 @@
 import { getBookName, formatReference } from '../core/canon.js';
 import { appLogger } from '../core/logger.js';
 import {
+  buildAutoLoadSentinelHtml,
+  bindAutoLoadSentinel
+} from '../core/auto-load-more.js';
+import {
   getWorkspaceState,
   patchWorkspaceState
 } from '../core/workspace-state.js';
@@ -1188,7 +1192,7 @@ export async function openPeopleTreeModal({
                 `).join('')
               : '<span class="pt-section-sub">As menções deste livro estão além da amostra inicial de versículos.</span>'}
             ${remainingVerses > 0
-              ? `<button type="button" class="pt-mini-btn" id="pt-btn-more-verses">Mostrar mais (+${remainingVerses})</button>`
+              ? buildAutoLoadSentinelHtml({ id: 'pt-btn-more-verses', text: `Carregando mais passagens (${remainingVerses} restantes)...` })
               : ''}
           </div>
         </section>
@@ -1315,10 +1319,10 @@ export async function openPeopleTreeModal({
     bodyEl.querySelector('#pt-clear-book-filter')?.addEventListener('click', clearBookFilter);
     bodyEl.querySelector('#pt-clear-book-filter-2')?.addEventListener('click', clearBookFilter);
 
-    bodyEl.querySelector('#pt-btn-more-verses')?.addEventListener('click', () => {
+    bindAutoLoadSentinel(bodyEl, '#pt-btn-more-verses', () => {
       state.showAllVerses = true;
       renderFamilyView({ preserveScroll: true });
-    });
+    }, { root: bodyEl });
 
     bindPersonAndVerseClicks(bodyEl);
   }
@@ -1421,7 +1425,7 @@ export async function openPeopleTreeModal({
                 `).join('')
               : '<span class="pt-section-sub">As passagens deste livro estão além da amostra principal.</span>'}
             ${remainingVerses > 0
-              ? `<button type="button" class="pt-mini-btn" id="pt-btn-more-grp-verses">Mostrar mais (+${remainingVerses})</button>`
+              ? buildAutoLoadSentinelHtml({ id: 'pt-btn-more-grp-verses', text: `Carregando mais passagens (${remainingVerses} restantes)...` })
               : ''}
           </div>
         </section>
@@ -1488,7 +1492,7 @@ export async function openPeopleTreeModal({
               : '<span class="pt-section-sub">Nenhum membro vinculado diretamente na base.</span>'}
           </div>
           ${remainingMembers > 0
-            ? `<div style="margin-top:8px;"><button type="button" class="pt-mini-btn" id="pt-btn-more-grp-members">Mostrar todos os membros (+${remainingMembers})</button></div>`
+            ? buildAutoLoadSentinelHtml({ id: 'pt-btn-more-grp-members', text: `Carregando mais membros (${remainingMembers} restantes)...` })
             : ''}
         </section>
 
@@ -1519,15 +1523,15 @@ export async function openPeopleTreeModal({
       renderGroupsIndexView();
     });
 
-    bodyEl.querySelector('#pt-btn-more-grp-members')?.addEventListener('click', () => {
+    bindAutoLoadSentinel(bodyEl, '#pt-btn-more-grp-members', () => {
       state.showAllGroupMembers = true;
       renderGroupDetailView({ preserveScroll: true });
-    });
+    }, { root: bodyEl });
 
-    bodyEl.querySelector('#pt-btn-more-grp-verses')?.addEventListener('click', () => {
+    bindAutoLoadSentinel(bodyEl, '#pt-btn-more-grp-verses', () => {
       state.showAllGroupVerses = true;
       renderGroupDetailView({ preserveScroll: true });
-    });
+    }, { root: bodyEl });
 
     bodyEl.querySelectorAll('[data-pt-grp-book-filter]').forEach((btn) => {
       btn.addEventListener('click', () => {

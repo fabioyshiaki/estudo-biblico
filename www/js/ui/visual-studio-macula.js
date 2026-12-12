@@ -10,6 +10,10 @@
 
 import { getBookName } from '../core/canon.js';
 import {
+  buildAutoLoadSentinelHtml,
+  bindAutoLoadSentinel
+} from '../core/auto-load-more.js';
+import {
   CANON_BOOK_GROUPS,
   getBookShortAbbr
 } from '../formats/analytics-service.js';
@@ -722,7 +726,7 @@ function openInlineRef({ key, title, subtitle, refText, fallbackObj }) {
             `;
           }).join('') || '<div style="padding:14px;color:var(--text-muted);">Nenhuma condicional encontrada neste recorte.</div>'}
         </div>
-        ${items.length > visibleLimit ? `<button type="button" class="vs-chip-btn is-active" id="vs-mac-more" style="align-self:center;margin-top:6px;">Carregar mais (+60)</button>` : ''}
+        ${items.length > visibleLimit ? buildAutoLoadSentinelHtml({ id: 'vs-mac-more', text: `Carregando mais (${formatIntBr(items.length - visibleLimit)} restantes)...` }) : ''}
       </section>
     `;
   }
@@ -816,7 +820,7 @@ function openInlineRef({ key, title, subtitle, refText, fallbackObj }) {
             `;
           }).join('') || '<div style="padding:14px;color:var(--text-muted);">Nenhuma diferença textual registrada (ou edição Nestle 1904 não incluída na compilação do banco).</div>'}
         </div>
-        ${items.length > visibleLimit ? `<button type="button" class="vs-chip-btn is-active" id="vs-mac-more" style="align-self:center;margin-top:6px;">Carregar mais (+60)</button>` : ''}
+        ${items.length > visibleLimit ? buildAutoLoadSentinelHtml({ id: 'vs-mac-more', text: `Carregando mais (${formatIntBr(items.length - visibleLimit)} restantes)...` }) : ''}
       </section>
     `;
   }
@@ -875,9 +879,11 @@ function openInlineRef({ key, title, subtitle, refText, fallbackObj }) {
     containerEl.innerHTML = `${docked ? '' : buildControlsHtml()}${resultHtml}`;
     if (!docked) bindControls(containerEl, { isDropdown: false });
 
-    containerEl.querySelector('#vs-mac-more')?.addEventListener('click', () => {
+    bindAutoLoadSentinel(containerEl, '#vs-mac-more', () => {
+      const prevScroll = containerEl.scrollTop;
       visibleLimit += 60;
       render();
+      containerEl.scrollTop = prevScroll;
     });
 
     containerEl.querySelectorAll('[data-mac-drill-key]').forEach((btn) => {

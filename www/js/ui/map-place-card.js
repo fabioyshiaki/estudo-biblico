@@ -1,6 +1,10 @@
 import { eventBus, EVENTS } from '../core/events.js';
 import { appLogger } from '../core/logger.js';
 import {
+  buildAutoLoadSentinelHtml,
+  bindAutoLoadSentinel
+} from '../core/auto-load-more.js';
+import {
   getFeatureTypeMeta,
   getPrecisionLabel,
   getConfidenceMeta,
@@ -1437,7 +1441,7 @@ export function renderLocationInfoCard(cardEl, {
               `;
             }).join('')}
             ${extraEvs > 0
-              ? `<button type="button" class="map-mini-action" id="map-more-events">Mostrar mais eventos (+${extraEvs})</button>`
+              ? buildAutoLoadSentinelHtml({ id: 'map-more-events', text: `Carregando mais eventos (${extraEvs} restantes)...` })
               : ''}
           </div>
         </div>
@@ -1598,7 +1602,13 @@ export function renderLocationInfoCard(cardEl, {
     });
   });
 
-  cardEl.querySelector('#map-more-events')?.addEventListener('click', onShowMoreEvents);
+  bindAutoLoadSentinel(cardEl, '#map-more-events', () => {
+    const prevScroll = cardEl.scrollTop;
+    if (typeof onShowMoreEvents === 'function') onShowMoreEvents();
+    window.requestAnimationFrame(() => {
+      if (cardEl) cardEl.scrollTop = prevScroll;
+    });
+  }, { root: cardEl });
   cardEl.querySelectorAll('[data-map-more-people]').forEach((btn) => {
     btn.addEventListener('click', onShowMorePeople);
   });

@@ -21,6 +21,10 @@ import { eventBus, EVENTS } from '../core/events.js';
 import { formatReference } from '../core/canon.js';
 import { appLogger } from '../core/logger.js';
 import {
+  buildAutoLoadSentinelHtml,
+  bindAutoLoadSentinel
+} from '../core/auto-load-more.js';
+import {
   getWorkspaceState,
   patchWorkspaceState
 } from '../core/workspace-state.js';
@@ -1021,9 +1025,14 @@ export function openPhotoViewerModal({
         : '<div style="font-size:14.5px;color:var(--map-muted);padding:10px 4px;">Nenhuma foto encontrada para este filtro.</div>'
     );
 
-    const buildMoreBtnHtml = (totalLen, shownLen) => {
+    const buildMoreSentinelHtml = (totalLen, shownLen) => {
       const rem = Math.max(0, totalLen - shownLen);
-      return rem > 0 ? `<button type="button" class="secondary-btn" id="photo-load-more-btn">Carregar mais (${rem})</button>` : '';
+      return rem > 0
+        ? buildAutoLoadSentinelHtml({
+            id: 'photo-load-more-btn',
+            text: `Carregando mais fotos (${rem} restantes)...`
+          })
+        : '';
     };
 
     drawer.innerHTML = `
@@ -1034,30 +1043,33 @@ export function openPhotoViewerModal({
         ${globalSearchResults ? '<button type="button" class="secondary-btn" id="photo-clear-global">Índice</button>' : ''}
       </form>
       <div class="map-verse-tag" id="photo-gallery-count">Mostrando ${displayedItems.length} de ${allFiltered.length} item(ns)</div>
-      <div class="map-index-list" id="photo-index-list">${buildItemsHtml(displayedItems)}</div>
-      <div id="photo-load-more-wrap">${buildMoreBtnHtml(allFiltered.length, displayedItems.length)}</div>
+      <div class="map-index-list" id="photo-index-list">${buildItemsHtml(displayedItems)}${buildMoreSentinelHtml(allFiltered.length, displayedItems.length)}</div>
     `;
 
     const listEl = drawer.querySelector('#photo-index-list');
     const countEl = drawer.querySelector('#photo-gallery-count');
-    const moreWrap = drawer.querySelector('#photo-load-more-wrap');
 
-    const repaintLocalResultsOnly = () => {
+    const attachPhotoAutoLoad = () => {
+      if (!listEl) return;
+      bindAutoLoadSentinel(listEl, '#photo-load-more-btn', () => {
+        visibleListLimit += GALLERY_PAGE_SIZE;
+        repaintLocalResultsOnly({ preserveScroll: true });
+      }, { root: listEl });
+    };
+
+    const repaintLocalResultsOnly = ({ preserveScroll = false } = {}) => {
+      const prevScroll = (preserveScroll && listEl) ? listEl.scrollTop : 0;
       allFiltered = computeFiltered();
       displayedItems = allFiltered.slice(0, visibleListLimit);
       if (countEl) countEl.textContent = `Mostrando ${displayedItems.length} de ${allFiltered.length} item(ns)`;
       if (listEl) {
-        listEl.innerHTML = buildItemsHtml(displayedItems);
-        listEl.scrollTop = 0;
-      }
-      if (moreWrap) {
-        moreWrap.innerHTML = buildMoreBtnHtml(allFiltered.length, displayedItems.length);
-        moreWrap.querySelector('#photo-load-more-btn')?.addEventListener('click', () => {
-          visibleListLimit += GALLERY_PAGE_SIZE;
-          repaintLocalResultsOnly();
-        });
+        listEl.innerHTML = `${buildItemsHtml(displayedItems)}${buildMoreSentinelHtml(allFiltered.length, displayedItems.length)}`;
+        listEl.scrollTop = preserveScroll ? prevScroll : 0;
+        attachPhotoAutoLoad();
       }
     };
+
+    attachPhotoAutoLoad();
 
     drawer.querySelector('#photo-module-select')?.addEventListener('change', async (ev) => {
       const nextPath = ev.target.value;
@@ -1083,7 +1095,7 @@ export function openPhotoViewerModal({
       globalSearchResults = null;
       visibleListLimit = GALLERY_PAGE_SIZE;
       persistPhotoState();
-      repaintLocalResultsOnly();
+      repaintLocalResultsOnly({ preserveScroll: false });
     });
 
     drawer.querySelector('#photo-search-form')?.addEventListener('submit', async (ev) => {
@@ -1107,11 +1119,6 @@ export function openPhotoViewerModal({
       visibleListLimit = GALLERY_PAGE_SIZE;
       persistPhotoState();
       renderDrawer();
-    });
-
-    moreWrap?.querySelector('#photo-load-more-btn')?.addEventListener('click', () => {
-      visibleListLimit += GALLERY_PAGE_SIZE;
-      repaintLocalResultsOnly();
     });
 
     listEl?.addEventListener('click', (ev) => {

@@ -1,6 +1,10 @@
 import { formatReference } from '../core/canon.js';
 import { appLogger } from '../core/logger.js';
 import {
+  buildAutoLoadSentinelHtml,
+  bindAutoLoadSentinel
+} from '../core/auto-load-more.js';
+import {
   ensureXrefManifestLoaded,
   isXrefDatasetLoaded,
   getXrefDatasetInfo,
@@ -90,7 +94,7 @@ export async function openXrefModal({
     filterTestament: 'ALL', // 'ALL' | 'AT' | 'NT'
     filterBook: 0,
     sortBy: 'relevance', // 'relevance' | 'canonical'
-    showAll: false,
+    visibleLimit: INITIAL_RENDER_COUNT,
     history: [], // pilha para navegação encadeada entre referências
     loadSeq: 0
   };
@@ -286,7 +290,7 @@ export async function openXrefModal({
       if (testBtn) {
         state.filterTestament = testBtn.getAttribute('data-xr-filter-test') || 'ALL';
         state.filterBook = 0;
-        state.showAll = false;
+        state.visibleLimit = INITIAL_RENDER_COUNT;
         renderTopFixed();
         renderListAndResolveTexts({ resetScroll: true });
         return;
@@ -297,7 +301,7 @@ export async function openXrefModal({
         const bId = Number(bookBtn.getAttribute('data-xr-filter-book')) || 0;
         state.filterBook = state.filterBook === bId ? 0 : bId;
         state.filterTestament = 'ALL';
-        state.showAll = false;
+        state.visibleLimit = INITIAL_RENDER_COUNT;
         renderTopFixed();
         renderListAndResolveTexts({ resetScroll: true });
       }
@@ -364,13 +368,10 @@ export async function openXrefModal({
     }).join('');
 
     const loadMoreHtml = remainingCount > 0
-      ? `
-        <div class="xr-load-more-wrap">
-          <button type="button" class="xr-action-btn xr-action-btn--primary" id="xr-btn-show-all">
-            Mostrar todas as referências (+${remainingCount})
-          </button>
-        </div>
-      `
+      ? buildAutoLoadSentinelHtml({
+          id: 'xr-btn-show-all',
+          text: `Carregando mais referências (${remainingCount} restantes)...`
+        })
       : '';
 
     return `
@@ -411,13 +412,19 @@ export async function openXrefModal({
       return;
     }
 
-    const maxShown = state.showAll ? filtered.length : INITIAL_RENDER_COUNT;
+    const prevScroll = resetScroll ? 0 : listScrollEl.scrollTop;
+    const maxShown = Math.min(filtered.length, Math.max(INITIAL_RENDER_COUNT, Number(state.visibleLimit) || INITIAL_RENDER_COUNT));
     const shown = filtered.slice(0, maxShown);
     const remaining = Math.max(0, filtered.length - shown.length);
 
     listScrollEl.innerHTML = renderCardsHtml(shown, remaining);
-    if (resetScroll) {
-      listScrollEl.scrollTop = 0;
+    listScrollEl.scrollTop = resetScroll ? 0 : prevScroll;
+
+    if (remaining > 0) {
+      bindAutoLoadSentinel(listScrollEl, '#xr-btn-show-all', () => {
+        state.visibleLimit += INITIAL_RENDER_COUNT;
+        renderListAndResolveTexts({ resetScroll: false });
+      }, { root: listScrollEl });
     }
 
     const missing = shown.filter((item) => !state.resolvedTexts.has(item.key));
@@ -447,11 +454,6 @@ export async function openXrefModal({
   }
 
   listScrollEl?.addEventListener('click', (ev) => {
-    if (ev.target.closest('#xr-btn-show-all')) {
-      state.showAll = true;
-      renderListAndResolveTexts({ resetScroll: false });
-      return;
-    }
 
     const exploreBtn = ev.target.closest('[data-xr-explore]');
     if (exploreBtn) {
@@ -498,7 +500,7 @@ export async function openXrefModal({
     state.verse = Number(targetVerse) || 1;
     state.filterTestament = 'ALL';
     state.filterBook = 0;
-    state.showAll = false;
+    state.visibleLimit = INITIAL_RENDER_COUNT;
     state.originText = String(preloadedOriginText || '').trim();
     state.originBibleLabel = String(preloadedBibleLabel || '').trim();
     state.allXrefs = Array.isArray(preloadedList) ? preloadedList.slice() : [];

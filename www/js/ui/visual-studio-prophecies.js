@@ -1,4 +1,8 @@
 import { getBookName } from '../core/canon.js';
+import {
+  buildAutoLoadSentinelHtml,
+  bindAutoLoadSentinel
+} from '../core/auto-load-more.js';
 import { getBookShortAbbr, normalizeWordKey } from '../formats/analytics-service.js';
 import { escapeHtml, formatIntBr } from './visual-studio-renderers.js';
 import {
@@ -639,7 +643,7 @@ export function renderPropheciesTab(containerEl, {
             </details>
           `).join('') || '<div style="padding:16px;text-align:center;color:var(--text-muted);">Nenhum tema encontrado para estes filtros.</div>'}
         </div>
-        ${groups.length > visibleLimit ? '<button type="button" class="vs-chip-btn is-active" id="vs-prop-more" style="align-self:center;margin-top:6px;">Mostrar mais temas (+40)</button>' : ''}
+        ${groups.length > visibleLimit ? buildAutoLoadSentinelHtml({ id: 'vs-prop-more', text: `Carregando mais temas (${formatIntBr(groups.length - visibleLimit)} restantes)...` }) : ''}
       `;
     } else {
       const shown = filtered.slice(0, visibleLimit);
@@ -651,7 +655,7 @@ export function renderPropheciesTab(containerEl, {
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(275px,1fr));gap:9px;">
           ${shown.map((p) => buildSingleCardHtml(p)).join('') || '<div style="padding:16px;text-align:center;color:var(--text-muted);">Nenhuma profecia encontrada para estes filtros.</div>'}
         </div>
-        ${filtered.length > visibleLimit ? `<button type="button" class="vs-chip-btn is-active" id="vs-prop-more" style="align-self:center;margin-top:6px;">Carregar mais (+50 de ${formatIntBr(filtered.length - visibleLimit)} restantes)</button>` : ''}
+        ${filtered.length > visibleLimit ? buildAutoLoadSentinelHtml({ id: 'vs-prop-more', text: `Carregando mais profecias (${formatIntBr(filtered.length - visibleLimit)} restantes)...` }) : ''}
       `;
     }
 
@@ -685,9 +689,11 @@ export function renderPropheciesTab(containerEl, {
       });
     }
 
-    containerEl.querySelector('#vs-prop-more')?.addEventListener('click', () => {
+    bindAutoLoadSentinel(containerEl, '#vs-prop-more', () => {
+      const prevScroll = containerEl.scrollTop;
       visibleLimit += viewMode === 'B' ? 40 : 50;
       render();
+      containerEl.scrollTop = prevScroll;
     });
 
     containerEl.querySelectorAll('[data-prop-ref-key]').forEach((btn) => {

@@ -3,6 +3,10 @@ import { store } from '../core/store.js';
 import { eventBus, EVENTS } from '../core/events.js';
 import { appLogger } from '../core/logger.js';
 import {
+  buildAutoLoadSentinelHtml,
+  bindAutoLoadSentinel
+} from '../core/auto-load-more.js';
+import {
   getWorkspaceState,
   patchWorkspaceState
 } from '../core/workspace-state.js';
@@ -1289,10 +1293,14 @@ export function openUnifiedSearchModal({
     if (!wrap) return;
     if (renderedCount < filtered.length) {
       const rem = filtered.length - renderedCount;
-      wrap.innerHTML = `<button type="button" class="secondary-btn" id="ms-btn-more">Mostrar mais (${rem} restante(s))</button>`;
-      wrap.querySelector('#ms-btn-more')?.addEventListener('click', () => {
-        renderResults({ resetList: false });
+      wrap.innerHTML = buildAutoLoadSentinelHtml({
+        id: 'ms-btn-more',
+        text: `Carregando mais (${rem} restante(s))...`
       });
+      const scrollEl = document.getElementById('ms-results-scroll');
+      bindAutoLoadSentinel(wrap, '#ms-btn-more', () => {
+        renderResults({ resetList: false });
+      }, { root: scrollEl || undefined });
     } else {
       wrap.innerHTML = '';
     }

@@ -11,6 +11,10 @@
 
 import { appLogger } from '../core/logger.js';
 import {
+  buildAutoLoadSentinelHtml,
+  bindAutoLoadSentinel
+} from '../core/auto-load-more.js';
+import {
   FREE_TIER_MODELS,
   hasGeminiApiKey,
   getDailyUsageSnapshot,
@@ -965,18 +969,22 @@ export async function openLibraryAiOrganizerModal({
 
     const remaining = Math.max(0, state.totalMatched - state.books.length);
     const loadMoreHtml = remaining > 0
-      ? `
-        <div class="lib-load-more-wrap">
-          <button type="button" class="lib-btn lib-btn--soft lib-btn--sm" id="lib-ai-load-more" ${state.loadingList ? 'disabled' : ''}>
-            ${state.loadingList ? 'Carregando...' : `Carregar mais (+${formatNumber(remaining)})`}
-          </button>
-        </div>
-      `
+      ? buildAutoLoadSentinelHtml({
+          id: 'lib-ai-load-more',
+          text: state.loadingList ? 'Carregando mais livros...' : `Carregando mais livros (${formatNumber(remaining)} restantes)...`
+        })
       : '';
 
     listEl.innerHTML = `${rowsHtml}${loadMoreHtml}`;
     if (typeof preserveScrollTop === 'number' && metaPaneEl) {
       metaPaneEl.scrollTop = preserveScrollTop;
+    }
+    if (remaining > 0 && !state.loadingList) {
+      bindAutoLoadSentinel(listEl, '#lib-ai-load-more', () => {
+        if (!destroyed && !state.loadingList && state.books.length < state.totalMatched) {
+          loadList({ append: true, resetScroll: false });
+        }
+      }, { root: metaPaneEl || undefined });
     }
   }
 

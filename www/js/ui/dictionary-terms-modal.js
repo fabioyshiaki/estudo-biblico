@@ -3,6 +3,10 @@ import {
   myswordDictionaryAdapter,
   normalizeLookupTerm
 } from '../formats/mysword-dictionary.js';
+import {
+  buildAutoLoadSentinelHtml,
+  bindAutoLoadSentinel
+} from '../core/auto-load-more.js';
 
 const TERMS_STYLE_ID = 'dct-terms-modal-styles';
 const PAGE_SIZE = 150;
@@ -267,12 +271,15 @@ export function openDictionaryTermsModal({
   function updateFooter() {
     if (!footerEl) return;
     if (loading && items.length > 0) {
-      footerEl.innerHTML = '<span class="picker-meta">Carregando mais termos...</span>';
+      footerEl.innerHTML = buildAutoLoadSentinelHtml({ text: 'Carregando mais termos...' });
       return;
     }
     if (hasMore) {
-      footerEl.innerHTML = '<button type="button" class="secondary-btn" id="dct-terms-more">Carregar mais termos</button>';
-      footerEl.querySelector('#dct-terms-more')?.addEventListener('click', () => {
+      footerEl.innerHTML = buildAutoLoadSentinelHtml({
+        id: 'dct-terms-more',
+        text: 'Carregando mais termos...'
+      });
+      bindAutoLoadSentinel(footerEl, '#dct-terms-more', () => {
         loadPage(false);
       });
       return;
