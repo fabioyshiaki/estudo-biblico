@@ -119,7 +119,7 @@ const SCREEN_GUIDE_MAP = Object.freeze({
   },
   visual_studio: {
     name: 'Estúdio Visual',
-    whatItDoes: 'Reúne 14 ferramentas analíticas e visuais sobre o texto bíblico: Palavras & Nuvem, Traduções, Atlas Estatístico, Arcos, Comparar (TF-IDF), Biblioteca (Raio-X), Conexões, Números & Perguntas, Harmonia, Parábolas, Milagres, Profecias (Payne), Calendário & Festas e Medidas/Moedas/Horários.',
+    whatItDoes: 'Reúne 14 ferramentas analíticas e visuais sobre o texto bíblico: Palavras & Nuvem, Traduções, Atlas Estatístico, Referências Cruzadas, Comparar (TF-IDF), Biblioteca (Raio-X), Conexões, Números & Perguntas, Harmonia, Parábolas, Milagres, Profecias (Payne), Calendário & Festas e Medidas/Moedas/Horários.',
     offers: [
       'Análises quantitativas reais sobre a sua Bíblia instalada (frequências, Strong, TF-IDF, coocorrência, perguntas e numerais).',
       'Catálogos temáticos interativos (Harmonia, Parábolas, Milagres, Profecias, Festas e Medidas) com leitura das passagens dentro da própria página.',

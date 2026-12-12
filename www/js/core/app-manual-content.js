@@ -293,7 +293,7 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
         desc: 'Contabiliza menções geográficas em 6 categorias (Cidades, Regiões/Povos, Montes, Águas, Vales/Desertos, Portas/Marcos) e traz Calculadora de Distância GPS real com rota terrestre estimada e dias de caminhada (~30 km/dia).'
       },
       {
-        name: '4. Arcos (Referências Cruzadas)',
+        name: '4. Referências Cruzadas',
         desc: 'Mapeia a rede de conexões OpenBible entre Origem e Destino (toda a Bíblia, coleção, livro ou capítulo), com filtro de ecos AT↔NT, visualização em arcos, matriz de livros e ranking.'
       },
       {

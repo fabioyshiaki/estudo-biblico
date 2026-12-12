@@ -366,7 +366,7 @@ export function openVisualStudioModal({
       <button type="button" class="vs-hub-tab" data-vs-tab="macula" title="${tabHint}">Texto Original (AT/NT)</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="translations" title="${tabHint}">Traduções</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="atlas" title="${tabHint}">Atlas</button>
-      <button type="button" class="vs-hub-tab" data-vs-tab="arcs" title="${tabHint}">Arcos</button>
+      <button type="button" class="vs-hub-tab" data-vs-tab="arcs" title="${tabHint}">Referências</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="compare" title="${tabHint}">Comparar</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="xray" title="${tabHint}">Literário</button>
       <button type="button" class="vs-hub-tab" data-vs-tab="cooc" title="${tabHint}">Conexões</button>
@@ -618,7 +618,7 @@ export function openVisualStudioModal({
     const booksList = availableBooks.length ? availableBooks : Array.from({ length: 66 }, (_, i) => i + 1);
     return `
       <section class="vs-card">
-        <div class="vs-card-title">Escopo dos Arcos de Referências Cruzadas</div>
+        <div class="vs-card-title">Escopo das Referências Cruzadas</div>
         <div class="vs-controls-grid">
           <select class="vs-select" id="vs-arcs-sel-book">
             <option value="0" ${arcsFocusBook === 0 ? 'selected' : ''}>Toda a Bíblia (66 livros)</option>

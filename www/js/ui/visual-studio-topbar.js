@@ -14,7 +14,7 @@ export const VS_TOOLS = Object.freeze([
   { id: 'macula', label: 'Texto Original (AT/NT)', hint: 'Originais, sintaxe, falantes e condicionais' },
   { id: 'translations', label: 'Traduções', hint: 'Comparador versículo a versículo' },
   { id: 'atlas', label: 'Atlas', hint: 'Estatísticas e distâncias' },
-  { id: 'arcs', label: 'Arcos', hint: 'Referências cruzadas' },
+  { id: 'arcs', label: 'Referências', hint: 'Ranking, pesquisa e comparação' },
   { id: 'compare', label: 'Comparar', hint: 'Assinatura lexical TF-IDF' },
   { id: 'xray', label: 'Literário', hint: 'Estante proporcional e divisões' },
   { id: 'cooc', label: 'Conexões', hint: 'Rede semântica e Strong' },

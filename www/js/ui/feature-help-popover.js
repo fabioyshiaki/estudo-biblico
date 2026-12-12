@@ -244,12 +244,12 @@ export const FEATURE_HELP_CATALOG = Object.freeze({
   },
   vs_arcs: {
     category: 'Estúdio Visual',
-    title: 'Arcos (Referências Cruzadas)',
-    summary: 'Visualiza a rede de conexões entre livros e capítulos da Bíblia usando a base OpenBible.info, mostrando como o Antigo e o Novo Testamento dialogam entre si.',
+    title: 'Referências Cruzadas',
+    summary: 'Explora a rede de conexões entre livros e capítulos da Bíblia usando a base OpenBible.info, mostrando como o Antigo e o Novo Testamento dialogam entre si.',
     features: [
-      'Escopo bilateral: escolha a Origem (toda a Bíblia, coleção, livro ou capítulo) e o Destino das conexões.',
-      'Filtros rápidos para ver todas as ligações, apenas entre AT e NT (ecos intertestamentários), apenas AT ou apenas NT.',
-      'Múltiplas visualizações gráficas (arcos, matriz de livros e ranking das conexões mais fortes) com abertura rápida das passagens.'
+      'Escopo bilateral: escolha a Origem (toda a Bíblia, coleção, livro, capítulo ou versículo) e o Destino das conexões.',
+      'Ranking de blocos bíblicos, livros e capítulos mais conectados, além de pesquisa instantânea por passagem.',
+      'Comparação direta entre dois livros (conexões diretas e fontes em comum) e explorador por capítulos.'
     ],
     tip: 'Experimente colocar "Apocalipse" ou "Hebreus" na Origem e "Antigo Testamento" no Destino para mapear todas as alusões veterotestamentárias.'
   },

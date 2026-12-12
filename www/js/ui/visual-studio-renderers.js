@@ -900,7 +900,7 @@ export function buildRoadmapTabHtml() {
   const modules = [
     {
       icon: '',
-      title: 'Arcos de Referências Cruzadas',
+      title: 'Referências Cruzadas',
       desc: 'Mapa visual em arco conectando capítulos interligados usando as 336 mil referências cruzadas já presentes no app.'
     },
     {
