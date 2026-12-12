@@ -1,15 +1,17 @@
 /**
- * Motor Off-line (0 tokens IA) de Pré-análise de PDFs Divididos em Partes (v1.1).
- * Executa ANTES dos Metadados IA:
- * 1. Agrupa todos os PDFs por (mesma pasta física + mesmo grupo/subgrupo Pessoal) e
- *    recorta apenas os subgrupos candidatos reais ANTES de abrir qualquer PDF.
- * 2. Identifica conjuntos divididos manualmente (ex.: Bíblia dividida nos livros bíblicos,
- *    dicionários/enciclopédias divididos por letras A, B, A–C..., ou obras fatiadas),
- *    onde apenas 1 arquivo-matriz carrega as informações editoriais e os demais são partes sem ficha.
- * 3. Elimina falsos positivos de letras soltas no fim de nomes com sublinhado (ex.: `_E.pdf`)
- *    e protege coleções divididas de fábrica em volumes com ficha própria (seguem fluxo normal).
- * 4. Propaga os metadados do arquivo-matriz para as demais partes acrescentando ao título
- *    o livro bíblico ou a(s) letra(s) correspondente(s), sem jamais alterar a classificação Pessoal.
+ * Motor Off-line (0 tokens IA) de Pré-análise de PDFs Divididos em Partes (v2.0).
+ * Executa ANTES dos Metadados IA (manualmente no Passo 1 ou automaticamente ao iniciar o lote):
+ * 1. Agrupa PDFs exclusivamente pela MESMA PASTA FÍSICA (nunca cruza pastas diferentes).
+ * 2. Identifica obras divididas artificialmente em partes (ex.: Parte 1/2/3, págs. 1-150,
+ *    Bíblia dividida nos livros bíblicos, dicionários/enciclopédias divididos por letras A–Z),
+ *    onde apenas 1 arquivo-matriz tem a capa/primeiras páginas com informações editoriais.
+ * 3. Protege rigorosamente livros divididos de fábrica (Volumes, Tomos, Livros 1/2, Cadernos,
+ *    Fascículos, Séries ou obras com ficha catalográfica própria em 2+ arquivos): estes seguem
+ *    como livros individuais para a IA ler as informações dentro de cada um.
+ * 4. Usa extração real de texto PDF (PdfBox digital + fallback OCR local) nas páginas 1–4 e,
+ *    como exceção quando não há ficha no início, verifica também as últimas 2 páginas (colofão).
+ * 5. Propaga os metadados do arquivo-matriz para as partes filhas acrescentando apenas o
+ *    diferenciador da parte no título, sem gastar tokens extras e sem alterar Pessoal.
  */
 
 import { appLogger } from '../core/logger.js';
@@ -25,6 +27,10 @@ import {
   inspectLibraryBookForAi,
   updateLibraryBookMeta
 } from '../formats/library-service.js';
+import {
+  isPdfOfflineOcrAvailable,
+  extractPdfTextPages
+} from '../formats/library-pdf-ocr-service.js';
 
 const STORAGE_KEY = 'estudo_biblico_split_pdf_map_v1';
 const FETCH_PAGE_SIZE = 200;
@@ -35,8 +41,10 @@ const PLACEHOLDER_PUBLISHER_RE = /^(?:sem\s+editora|desconhecida?|unknown|n[aã]
 
 const FRONT_MATTER_RE = /(?:^|[\s._\-–—/()[\]])(capa|cover|introdu[cç][aã]o|introduction|pref[aá]cio|preface|apresenta[cç][aã]o|[ií]ndice|sum[aá]rio|contents?|ficha\s+catalogr[aá]fica|informa[cç][oõ]es|preliminares|folha\s+de\s+rosto|pr[oó]logo)(?:$|[\s._\-–—/()[\]0-9])/i;
 const BACK_MATTER_RE = /(?:^|[\s._\-–—/()[\]])(ap[eê]ndice|appendix|anexo|concord[aâ]ncia|mapas?|maps?|gloss[aá]rio|bibliografia|posf[aá]cio|notas\s+finais)(?:$|[\s._\-–—/()[\]0-9])/i;
-const FACTORY_VOLUME_RE = /(?:^|[\s._\-–—/()[\]])(?:vol(?:ume|\.)?|tomo|v\.)\s*(?:0*[1-9]\d?|[ivx]{1,4})\b/i;
+// Padrões editoriais de fábrica (NUNCA confundir com divisão artificial em partes)
+const FACTORY_VOLUME_RE = /(?:^|[\s._\-–—/()[\]])(?:vol(?:ume|s?\.?)?|tomo|t\.|v\.|livro|book|caderno|fasc[ií]culo|s[eé]rie|cole[cç][aã]o)\s*(?:n[º°.]?\s*)?(?:0*[1-9]\d?|[ivx]{1,5})\b|(?:^|[\s._\-–—/()[\]])v0*[1-9]\d?(?:$|[\s._\-–—/()[\]])/i;
 const DICTIONARY_HINT_RE = /\b(?:dicion[aá]rio|dictionary|enciclop[eé]dia|encyclopedia|l[eé]xico|lexicon|gloss[aá]rio|glossary|vocabul[aá]rio|concord[aâ]ncia|champlin|wycliffe|vine|strong)\b/i;
+const EDITORIAL_TEXT_HINT_RE = /\b(?:isbn|ficha\s+catalogr[aá]fica|dados\s+internacionais\s+de\s+cataloga|cataloging[-\s]in[-\s]publication|copyright|todos\s+os\s+direitos|direitos\s+autorais|all\s+rights\s+reserved|editora|publicado\s+por|impresso\s+no\s+brasil|impresso\s+em|colof[aã]o|acabou[-\s]se\s+de\s+imprimir|edi[cç][aã]o\s+brasileira|tradu[cç][aã]o\s+de|cdd|cdu|publishing|press)\b|©/i;
 
 // Tabela canônica de livros bíblicos: [Nome canônico, regex nomes completos, regex abreviações curtas]
 const BIBLE_BOOK_PATTERNS = [
@@ -132,11 +140,12 @@ const jobState = {
 };
 
 let activeBgTask = null;
+let memorySnapshot = null;
 const jobListeners = new Set();
 
 function createEmptySnapshot() {
   return {
-    version: 2,
+    version: 3,
     lastRunAt: 0,
     totalPdfsScanned: 0,
     totalCandidatesInspected: 0,
@@ -144,33 +153,47 @@ function createEmptySnapshot() {
     partsLinked: 0,
     partsPropagatedOffline: 0,
     factoryMultiVolSkipped: 0,
+    analyzedFolders: {},
     clusters: [],
     byBookId: {}
   };
 }
 
 function loadStoredSnapshot() {
+  if (memorySnapshot && typeof memorySnapshot === 'object') {
+    return memorySnapshot;
+  }
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return createEmptySnapshot();
+    if (!raw) {
+      memorySnapshot = createEmptySnapshot();
+      return memorySnapshot;
+    }
     const parsed = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object') return createEmptySnapshot();
-    return {
+    if (!parsed || typeof parsed !== 'object') {
+      memorySnapshot = createEmptySnapshot();
+      return memorySnapshot;
+    }
+    memorySnapshot = {
       ...createEmptySnapshot(),
       ...parsed,
+      analyzedFolders: parsed.analyzedFolders && typeof parsed.analyzedFolders === 'object' ? parsed.analyzedFolders : {},
       clusters: Array.isArray(parsed.clusters) ? parsed.clusters : [],
       byBookId: parsed.byBookId && typeof parsed.byBookId === 'object' ? parsed.byBookId : {}
     };
+    return memorySnapshot;
   } catch (err) {
-    return createEmptySnapshot();
+    memorySnapshot = createEmptySnapshot();
+    return memorySnapshot;
   }
 }
 
 function saveStoredSnapshot(snap) {
+  memorySnapshot = snap;
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(snap));
   } catch (err) {
-    appLogger.warn('SPLIT_PDF', 'Falha ao salvar mapa de PDFs divididos no localStorage', err);
+    appLogger.warn('SPLIT_PDF', 'Falha ao salvar mapa de PDFs divididos no localStorage (mantido em memória)', err);
   }
 }
 
@@ -195,6 +218,7 @@ export function getSplitClusterById(clusterId) {
 }
 
 export function clearSplitPdfAnalysisCache() {
+  memorySnapshot = createEmptySnapshot();
   try {
     window.localStorage.removeItem(STORAGE_KEY);
   } catch (err) { /* noop */ }
@@ -525,37 +549,62 @@ function parseFilePartSignature(book) {
     };
   }
 
-  // 5. Checa padrão explícito de volume editorial (ex.: Vol. 1, Tomo 2)
+  // 5. Checa padrão explícito de volume/tomo editorial de fábrica (SEMPRE tratados como livros individuais)
   const isFactoryVolName = FACTORY_VOLUME_RE.test(normalizedStem);
   if (isFactoryVolName) {
-    const volMatch = /^(.*?)(?:[\s._\-–—(]+(?:vol(?:ume|\.)?|tomo|v\.)\s*(0*[1-9]\d?|[ivx]{1,4}))(?:\s*\)|\b.*)?$/i.exec(normalizedStem);
+    const volMatch = /^(.*?)(?:[\s._\-–—(]+(?:vol(?:ume|s?\.?)?|tomo|t\.|v\.|livro|book|caderno|fasc[ií]culo|s[eé]rie|cole[cç][aã]o)\s*(?:n[º°.]?\s*)?(0*[1-9]\d?|[ivx]{1,5})|[\s._\-–—(]+v0*([1-9]\d?))(?:\s*\)|\b.*)?$/i.exec(normalizedStem);
     const pref = volMatch && volMatch[1] ? cleanBasePrefix(volMatch[1]) : cleanBasePrefix(normalizedStem);
-    const vNum = volMatch && volMatch[2] ? volMatch[2].toUpperCase() : '';
+    const vNum = volMatch && (volMatch[2] || volMatch[3]) ? String(volMatch[2] || volMatch[3]).toUpperCase() : '';
     return {
       partKind: 'volume',
       partLabel: vNum ? `Vol. ${vNum}` : '',
+      partOrder: 0,
       basePrefix: pref,
       isExplicitAlpha: false,
       isFactoryVolName: true
     };
   }
 
-  // 6. Parte numerada explícita (ex.: "Obra X - Parte 2", "Obra X (3)")
-  const partNumMatch = /^(.*?)(?:[\s._\-–—(]+(?:parte|part|pt\.?|cap[ií]tulo|cap\.?|se[cç][aã]o)\s*0*(\d+)|[\s\-–—]+0*(\d{1,3}))\s*\)?$/i.exec(normalizedStem);
-  if (partNumMatch && partNumMatch[1] && cleanBasePrefix(partNumMatch[1]).length >= 5) {
-    const num = partNumMatch[2] || partNumMatch[3] || '';
-    return {
-      partKind: 'part',
-      partLabel: num ? `Parte ${num}` : '',
-      basePrefix: cleanBasePrefix(partNumMatch[1]),
-      isExplicitAlpha: false,
-      isFactoryVolName: false
-    };
+  // 6. Faixa de páginas (ex.: "Obra X - p. 1-150", "Obra X (págs 151-300)", "Obra X pp 1-200")
+  const pageRangeMatch = /^(.*?)[\s._\-–—([]+(?:p[aá]gs?\.?|pp\.?|p\.)\s*0*(\d{1,4})\s*(?:[-–—]|a|at[eé]|to)\s*0*(\d{1,4})\s*[)\]]?$/i.exec(normalizedStem);
+  if (pageRangeMatch && pageRangeMatch[1] && cleanBasePrefix(pageRangeMatch[1]).length >= 4) {
+    const p1 = Number(pageRangeMatch[2]) || 0;
+    const p2 = Number(pageRangeMatch[3]) || 0;
+    if (p1 > 0 && p2 > p1) {
+      return {
+        partKind: 'part',
+        partLabel: `Págs. ${p1}–${p2}`,
+        partOrder: p1,
+        basePrefix: cleanBasePrefix(pageRangeMatch[1]),
+        isExplicitAlpha: false,
+        isFactoryVolName: false
+      };
+    }
+  }
+
+  // 7. Parte numerada explícita (ex.: "Obra X - Parte 2", "Obra X Pt 1", "Obra X_P2", "Obra X (2)", "Obra X [1]", "Obra X 1 de 4")
+  const partNumMatch = /^(.*?)(?:[\s._\-–—([]+(?:parte|part|pt\.?|split|div(?:is[aã]o)?|cap[ií]tulo|cap\.?|se[cç][aã]o)\s*0*(\d{1,3})(?:\s*(?:de|of|\/)\s*\d{1,3})?|[\s._\-–—]+p0*(\d{1,2})|[\s._\-–—]+0*(\d{1,2})\s*(?:de|of)\s*(\d{1,2})|\s*[([#]\s*0*(\d{1,3})\s*[)\]]|[\s\-–—]+0*(\d{1,2}))\s*[)\]]?$/i.exec(normalizedStem);
+  if (partNumMatch && partNumMatch[1] && cleanBasePrefix(partNumMatch[1]).length >= 4) {
+    const rawNum = partNumMatch[2] || partNumMatch[3] || partNumMatch[4] || partNumMatch[6] || partNumMatch[7] || '';
+    const num = Number(rawNum) || 0;
+    const totalOf = Number(partNumMatch[5]) || 0;
+    // Evita confundir ano (ex.: 2019) ou código grande com parte artificial
+    if (num >= 1 && num <= 99) {
+      return {
+        partKind: 'part',
+        partLabel: totalOf > 1 ? `Parte ${num} de ${totalOf}` : `Parte ${num}`,
+        partOrder: num,
+        basePrefix: cleanBasePrefix(partNumMatch[1]),
+        isExplicitAlpha: false,
+        isFactoryVolName: false
+      };
+    }
   }
 
   return {
     partKind: 'unknown',
     partLabel: '',
+    partOrder: 0,
     basePrefix: cleanBasePrefix(normalizedStem),
     isExplicitAlpha: false,
     isFactoryVolName: false
@@ -563,8 +612,9 @@ function parseFilePartSignature(book) {
 }
 
 /**
- * Recorta um bucket (mesma pasta + mesmo grupo Pessoal) em subgrupos candidatos REAIS
- * antes de abrir qualquer PDF — evita inspecionar centenas de livros soltos em pastas grandes.
+ * Recorta um bucket (EXCLUSIVAMENTE mesma pasta física) em subgrupos candidatos REAIS
+ * antes de abrir qualquer PDF — evita inspecionar centenas de livros soltos e protege
+ * imediatamente coleções divididas de fábrica em volumes/tomos.
  */
 function buildCandidateSubgroupsFromBucket(bucket) {
   const annotated = bucket.books.map((book) => ({
@@ -581,7 +631,7 @@ function buildCandidateSubgroupsFromBucket(bucket) {
     (x) => x.sig.partKind === 'front_matter' || x.sig.partKind === 'back_matter'
   );
 
-  // 1. Subgrupos de livros bíblicos (agrupados pelo mesmo prefixo-base)
+  // 1. Subgrupos de livros bíblicos (agrupados pelo mesmo prefixo-base na mesma pasta)
   const bibleByPrefix = new Map();
   for (const x of annotated) {
     if (x.sig.partKind !== 'bible_book') continue;
@@ -667,22 +717,38 @@ function buildCandidateSubgroupsFromBucket(bucket) {
     subgroups.push(sg);
   }
 
-  // 3. Subgrupos por prefixo compartilhado (PDFs fatiados em Parte 1, Parte 2... ou Vol. 1, Vol. 2...)
+  // 3. Subgrupos por prefixo compartilhado (PDFs fatiados artificialmente em Parte 1, Parte 2, Págs. 1-150...)
+  //    IMPORTANTE: volumes/tomos de fábrica (Vol. 1, Tomo II, Livro 1...) são excluídos aqui
+  //    para seguirem SEMPRE como livros individuais!
   const byPrefix = new Map();
   for (const x of annotated) {
     if (claimedIds.has(x.book.id)) continue;
+    if (x.sig.isFactoryVolName || x.sig.partKind === 'volume') continue;
     const pKey = normalizeAscii(x.sig.basePrefix);
-    if (pKey.length < 5) continue;
+    if (pKey.length < 4) continue;
     if (!byPrefix.has(pKey)) byPrefix.set(pKey, []);
     byPrefix.get(pKey).push(x);
   }
 
   for (const [pKey, items] of byPrefix.entries()) {
     if (items.length < 2) continue;
-    const hasPartOrVol = items.some(
-      (x) => x.sig.partKind === 'part' || x.sig.partKind === 'volume' || x.sig.partKind === 'front_matter' || x.sig.partKind === 'back_matter'
+    const hasArtificialPart = items.some(
+      (x) => x.sig.partKind === 'part' || x.sig.partKind === 'front_matter' || x.sig.partKind === 'back_matter'
     );
-    if (!hasPartOrVol) continue;
+    if (!hasArtificialPart) continue;
+
+    // Se algum membro ficou sem rótulo (ex.: "Obra.pdf" junto com "Obra - Parte 2.pdf"), marca como Parte 1 / Principal
+    for (const it of items) {
+      if (it.sig.partKind === 'unknown' && !it.sig.partLabel) {
+        it.sig = {
+          ...it.sig,
+          partKind: 'part',
+          partLabel: 'Parte 1',
+          partOrder: 1,
+          isBaseUnsuffixed: true
+        };
+      }
+    }
 
     for (const m of items) claimedIds.add(m.book.id);
     subgroups.push({
@@ -698,8 +764,104 @@ function buildCandidateSubgroupsFromBucket(bucket) {
 }
 
 /**
- * Avalia off-line (páginas 1–2 + metadados internos do PDF) se o arquivo tem
- * informações editoriais próprias (ficha catalográfica, ISBN, copyright, editora/autor).
+ * Inspeciona um PDF off-line (0 tokens IA) extraindo TEXTO REAL das páginas 1–4
+ * (via PdfBox digital ultra-rápido, com fallback OCR local apenas se for escaneado),
+ * e — como exceção — verifica também as últimas 2 páginas se não houver ficha no início.
+ */
+async function inspectPdfEditorialOffline(book) {
+  const path = String((book && book.path) || '').trim();
+  if (!path) return null;
+
+  let textExcerpt = '';
+  let tailExcerpt = '';
+  let pageCount = Math.max(0, Number(book && book.totalPages) || 0);
+  let metaTitle = '';
+  let metaAuthor = '';
+  let metaPublisher = '';
+  let metaDate = '';
+  let usedTailFallback = false;
+
+  if (isPdfOfflineOcrAvailable()) {
+    try {
+      // 1) Leitura digital rápida (sem OCR, sem renderizar imagem) das páginas 1–4
+      const headRes = await extractPdfTextPages(path, {
+        startPage: 1,
+        endPage: 4,
+        useOcrFallback: false,
+        ocrMaxWidth: 1024
+      });
+      if (headRes && Number(headRes.pageCount) > 0) {
+        pageCount = Number(headRes.pageCount);
+      }
+      textExcerpt = String((headRes && headRes.text) || '').trim();
+
+      // 2) Se PDF escaneado (sem texto digital nas 4 primeiras páginas), 1 tentativa rápida com OCR local nas págs. 1–3
+      if (textExcerpt.replace(/\s+/g, '').length < 40) {
+        const ocrRes = await extractPdfTextPages(path, {
+          startPage: 1,
+          endPage: 3,
+          useOcrFallback: true,
+          ocrMaxWidth: 1024
+        });
+        const ocrText = String((ocrRes && ocrRes.text) || '').trim();
+        if (ocrText.length > textExcerpt.length) {
+          textExcerpt = ocrText;
+        }
+        if (ocrRes && Number(ocrRes.pageCount) > 0) {
+          pageCount = Number(ocrRes.pageCount);
+        }
+      }
+
+      // 3) Exceção: se ainda não há pistas editoriais nas primeiras páginas e o PDF tem >= 8 páginas,
+      //    checa as últimas 2 páginas (colofão / ficha catalográfica no final do livro)
+      if (!EDITORIAL_TEXT_HINT_RE.test(textExcerpt) && pageCount >= 8) {
+        try {
+          const tailRes = await extractPdfTextPages(path, {
+            startPage: Math.max(5, pageCount - 1),
+            endPage: pageCount,
+            useOcrFallback: false,
+            ocrMaxWidth: 1024
+          });
+          const t = String((tailRes && tailRes.text) || '').trim();
+          if (t && EDITORIAL_TEXT_HINT_RE.test(t)) {
+            tailExcerpt = t;
+            usedTailFallback = true;
+          }
+        } catch (err) { /* ignora falha no colofão */ }
+      }
+    } catch (err) {
+      // Cai para fallback de metadados internos abaixo
+    }
+  }
+
+  // Fallback para metadados internos do cabeçalho do PDF caso o texto ainda esteja muito curto
+  if (textExcerpt.replace(/\s+/g, '').length < 40 && !tailExcerpt) {
+    try {
+      const legacy = await inspectLibraryBookForAi(path, 'pdf', { startPage: 1, endPage: 1 });
+      if (legacy) {
+        metaTitle = String(legacy.metaTitle || '').trim();
+        metaAuthor = String(legacy.metaAuthor || '').trim();
+        metaPublisher = String(legacy.metaPublisher || '').trim();
+        metaDate = String(legacy.metaDate || '').trim();
+        if (!pageCount && Number(legacy.pageCount) > 0) pageCount = Number(legacy.pageCount);
+      }
+    } catch (err) { /* noop */ }
+  }
+
+  return {
+    textExcerpt: tailExcerpt ? `${textExcerpt}\n\n[FINAL DO LIVRO]\n${tailExcerpt}` : textExcerpt,
+    usedTailFallback,
+    pageCount,
+    metaTitle,
+    metaAuthor,
+    metaPublisher,
+    metaDate
+  };
+}
+
+/**
+ * Avalia off-line (texto real das páginas 1–4 + colofão final como exceção + metadados do PDF)
+ * se o arquivo tem capa/informações editoriais próprias (ficha catalográfica, ISBN, copyright, editora/autor).
  */
 function evaluateEditorialPresence(book, inspected) {
   const text = String((inspected && inspected.textExcerpt) || '');
@@ -723,9 +885,13 @@ function evaluateEditorialPresence(book, inspected) {
     score += 2;
     signals.push('Copyright');
   }
-  if (/\b(?:editora|publicado\s+por|impresso\s+no\s+brasil|edi[cç][aã]o\s+brasileira|tradu[cç][aã]o\s+de|publishing|press)\b/i.test(text)) {
+  if (/\b(?:editora|publicado\s+por|impresso\s+no\s+brasil|impresso\s+em|colof[aã]o|acabou[-\s]se\s+de\s+imprimir|edi[cç][aã]o\s+brasileira|tradu[cç][aã]o\s+de|publishing|press)\b/i.test(text)) {
     score += 2;
     signals.push('Editora/Edição');
+  }
+  if (/\b(?:sum[aá]rio|[ií]ndice\s+geral|pref[aá]cio|apresenta[cç][aã]o|dedicat[óo]ria)\b/i.test(text)) {
+    score += 1;
+    signals.push('Pré-texto/Sumário');
   }
   if (isRealAuthor(metaAuthor)) {
     score += 1;
@@ -756,6 +922,7 @@ function evaluateEditorialPresence(book, inspected) {
     catalogScore,
     hasOwnEditorialInfo,
     hasReadableText,
+    usedTailFallback: Boolean(inspected && inspected.usedTailFallback),
     signals,
     internalMeta: {
       title: metaTitle,
@@ -768,7 +935,8 @@ function evaluateEditorialPresence(book, inspected) {
 
 /**
  * Remove o sufixo da própria parte do título-base da obra e acrescenta a parte correta
- * (ex.: "Bíblia de Estudo — Gênesis" + "Êxodo" -> "Bíblia de Estudo — Êxodo").
+ * (ex.: "Bíblia de Estudo — Gênesis" + "Êxodo" -> "Bíblia de Estudo — Êxodo";
+ *  "Teologia — Parte 1" + "Parte 2" -> "Teologia — Parte 2").
  */
 export function buildSplitPartTitle(rawBaseTitle, partLabel, partKind = '') {
   let base = String(rawBaseTitle || '').replace(/\s+/g, ' ').trim();
@@ -776,7 +944,8 @@ export function buildSplitPartTitle(rawBaseTitle, partLabel, partKind = '') {
   if (!label) return base;
 
   base = base
-    .replace(/\s*[-–—:|]\s*(?:capa|introdu[cç][aã]o|pref[aá]cio|apresenta[cç][aã]o|[ií]ndice|sum[aá]rio|parte\s*\d+|letras?\s+[a-z](?:\s*[-–—]\s*[a-z])?)$/i, '')
+    .replace(/\s*[-–—:|]\s*(?:capa|introdu[cç][aã]o|pref[aá]cio|apresenta[cç][aã]o|[ií]ndice|sum[aá]rio|(?:parte|part|pt\.?)\s*\d+(?:\s*(?:de|of|\/)\s*\d+)?|p[aá]gs?\.?\s*\d+\s*[-–—]\s*\d+|letras?\s+[a-z](?:\s*[-–—]\s*[a-z])?)$/i, '')
+    .replace(/\s*[([#]\s*(?:parte\s*)?\d+\s*[)\]]$/i, '')
     .trim();
 
   const dashSplit = /^(.*?)\s*[-–—:|]\s*([^-–—:|]+)$/.exec(base);
@@ -794,7 +963,7 @@ export function buildSplitPartTitle(rawBaseTitle, partLabel, partKind = '') {
     return base;
   }
 
-  if (partKind === 'bible_book' || partKind === 'alpha_range' || partKind === 'front_matter' || partKind === 'back_matter') {
+  if (partKind === 'bible_book' || partKind === 'alpha_range' || partKind === 'front_matter' || partKind === 'back_matter' || partKind === 'part') {
     return `${base} — ${label}`;
   }
   return `${base} — ${label}`;
@@ -956,8 +1125,330 @@ async function fetchAllLibraryPdfs({ personalFilter = '', searchQuery = '' } = {
 }
 
 /**
+ * Analisa off-line um único subgrupo candidato (todos na mesma pasta física) e decide:
+ * - Se são volumes/tomos de fábrica (individuais -> skippedFactory: true)
+ * - Ou se é uma obra dividida artificialmente (identifica a matriz com capa/ficha + partes filhas).
+ */
+async function analyzeSubgroupOffline(sg, {
+  signal = null,
+  waitIfPaused = null,
+  onInspectBook = null
+} = {}) {
+  const inspectedItems = [];
+  for (let fIdx = 0; fIdx < sg.members.length; fIdx++) {
+    if (typeof waitIfPaused === 'function') await waitIfPaused();
+    if (signal && signal.aborted) {
+      const abortErr = new Error('Pré-análise interrompida.');
+      abortErr.code = 'ABORTED';
+      throw abortErr;
+    }
+
+    const { book, sig } = sg.members[fIdx];
+    if (typeof onInspectBook === 'function') {
+      onInspectBook(book, fIdx, sg.members.length);
+    }
+
+    let inspected = null;
+    try {
+      inspected = await inspectPdfEditorialOffline(book);
+    } catch (err) {
+      inspected = null;
+    }
+
+    const evalInfo = evaluateEditorialPresence(book, inspected);
+    inspectedItems.push({ book, sig, evalInfo });
+  }
+
+  if (inspectedItems.length < 2) {
+    return { status: 'ignored', reason: 'menos de 2 arquivos' };
+  }
+
+  const withOwnInfo = inspectedItems.filter((x) => x.evalInfo.hasOwnEditorialInfo);
+  const withoutOwnInfo = inspectedItems.filter((x) => !x.evalInfo.hasOwnEditorialInfo);
+  const factoryVolNamedCount = inspectedItems.filter((x) => x.sig.isFactoryVolName).length;
+  const readableCount = inspectedItems.filter((x) => x.evalInfo.hasReadableText).length;
+
+  // PROTEÇÃO RIGOROSA CONTRA VOLUMES / TOMOS DE FÁBRICA:
+  // 1) Se >= 2 arquivos têm ficha catalográfica / informações editoriais próprias (>= 40% do conjunto)
+  // 2) Ou se foram nomeados como volumes/tomos editoriais de fábrica
+  const hasMultipleOwnEditorial = withOwnInfo.length >= 2 && (withOwnInfo.length / inspectedItems.length) >= 0.4;
+  const isFactoryNamed = factoryVolNamedCount >= 2;
+
+  if (hasMultipleOwnEditorial || isFactoryNamed) {
+    const reason = hasMultipleOwnEditorial
+      ? `volumes de fábrica com ficha própria (${withOwnInfo.length}/${inspectedItems.length})`
+      : `coleção editorial em volumes/tomos (${factoryVolNamedCount}/${inspectedItems.length})`;
+    return { status: 'factory_skip', reason };
+  }
+
+  // Para prefixo compartilhado (ex.: "Obra - Parte 1", "Obra - Parte 2"):
+  // - Se houver texto legível e NENHUM arquivo tiver ficha/sinais editoriais, mas forem partes explícitas
+  //   (Parte 1, Parte 2...), ainda permite agrupar escolhendo Parte 1 como matriz (pois a capa pode ser imagem!).
+  // - Mas se todos os arquivos tiverem ficha própria (withoutOwnInfo === 0), ignora (são livros individuais).
+  if (sg.kind === 'shared_prefix') {
+    if (withoutOwnInfo.length === 0) {
+      return { status: 'factory_skip', reason: 'todos possuem informações editoriais próprias' };
+    }
+    const explicitPartsCount = inspectedItems.filter(
+      (x) => x.sig.partKind === 'part' || x.sig.partKind === 'front_matter'
+    ).length;
+    if (withOwnInfo.length === 0 && explicitPartsCount < 2 && readableCount > 0) {
+      return { status: 'ignored', reason: 'sem confirmação de divisão artificial' };
+    }
+  }
+
+  // Escolhe o arquivo-matriz (quem tem a capa e as primeiras páginas com informações editoriais)
+  const rankedMaster = inspectedItems.slice().sort((a, b) => {
+    const scoreOf = (item) => (
+      (item.evalInfo.hasOwnEditorialInfo ? 45 : 0) +
+      (item.evalInfo.editorialScore * 4) +
+      (item.evalInfo.catalogScore * 3) +
+      (item.sig.partKind === 'front_matter' ? 22 : 0) +
+      (item.sig.isBaseUnsuffixed ? 16 : 0) +
+      (item.sig.partOrder === 1 ? 14 : 0) +
+      (item.sig.partLabel === 'Gênesis' ? 10 : 0) +
+      (item.sig.partLabel.startsWith('Letra A') || item.sig.partLabel.startsWith('Letras A') ? 10 : 0) -
+      (item.sig.partKind === 'back_matter' ? 20 : 0)
+    );
+    const diff = scoreOf(b) - scoreOf(a);
+    if (diff !== 0) return diff;
+    if (a.sig.partOrder > 0 && b.sig.partOrder > 0 && a.sig.partOrder !== b.sig.partOrder) {
+      return a.sig.partOrder - b.sig.partOrder;
+    }
+    return String(a.book.fileName || '').localeCompare(String(b.book.fileName || ''), 'pt-BR');
+  });
+
+  const masterItem = rankedMaster[0];
+  const dependentItems = rankedMaster.slice(1);
+  const baseTitleHint = chooseBaseTitleHint(
+    masterItem.book,
+    sg.kind,
+    sg.folderPath,
+    inspectedItems.map((x) => x.sig)
+  );
+
+  return {
+    status: 'cluster',
+    masterItem,
+    dependentItems,
+    baseTitleHint
+  };
+}
+
+function buildFolderSignature(books) {
+  const count = books.length;
+  let maxId = 0;
+  for (const b of books) {
+    const id = Number(b && b.id) || 0;
+    if (id > maxId) maxId = id;
+  }
+  return `${count}:${maxId}`;
+}
+
+/**
+ * Executa a pré-análise off-line automaticamente (0 tokens IA) APENAS nas pastas físicas
+ * que contêm os livros prestes a serem catalogados e ainda não foram verificadas (ou mudaram).
+ * Garante que a IA nunca leia partes artificiais sem capa mesmo se o usuário não rodar o Passo 1 manual.
+ */
+export async function ensureSplitPdfMapForBooks(candidateBooks = [], {
+  signal = null,
+  waitIfPaused = null,
+  overwriteAiParts = false,
+  onStatus = null
+} = {}) {
+  const pdfBooks = (Array.isArray(candidateBooks) ? candidateBooks : []).filter(
+    (b) => b && b.path && String(b.format || '').toLowerCase() === 'pdf'
+  );
+  if (!pdfBooks.length) return { checkedFolders: 0, clustersFound: 0, propagated: 0 };
+
+  const uniqueFolders = new Map();
+  for (const b of pdfBooks) {
+    const fp = getParentFolderPath(b.path);
+    if (!fp) continue;
+    const key = fp.toLowerCase();
+    if (!uniqueFolders.has(key)) uniqueFolders.set(key, fp);
+  }
+  if (!uniqueFolders.size) return { checkedFolders: 0, clustersFound: 0, propagated: 0 };
+
+  const snap = loadStoredSnapshot();
+  const analyzedFolders = { ...(snap.analyzedFolders || {}) };
+  const clustersList = (snap.clusters || []).slice();
+  const byBookId = { ...(snap.byBookId || {}) };
+
+  let checkedFolders = 0;
+  let newClusters = 0;
+  let propagatedTotal = 0;
+  let factorySkipped = Number(snap.factoryMultiVolSkipped) || 0;
+
+  for (const [folderKey, folderPath] of uniqueFolders.entries()) {
+    if (typeof waitIfPaused === 'function') await waitIfPaused();
+    if (signal && signal.aborted) break;
+
+    let folderPdfs = [];
+    try {
+      const res = await queryLibraryBooks({
+        tab: 'all',
+        folderPath,
+        includeSubgroups: false,
+        format: 'pdf',
+        metaStatus: 'all',
+        limit: 400,
+        offset: 0
+      });
+      folderPdfs = (Array.isArray(res && res.items) ? res.items : []).filter(
+        (it) => it && it.path && getParentFolderPath(it.path).toLowerCase() === folderKey
+      );
+    } catch (err) {
+      continue;
+    }
+
+    const sigStr = buildFolderSignature(folderPdfs);
+    if (analyzedFolders[folderKey] === sigStr) {
+      continue;
+    }
+
+    checkedFolders++;
+    if (folderPdfs.length < 2) {
+      analyzedFolders[folderKey] = sigStr;
+      continue;
+    }
+
+    const primaryCat = String((folderPdfs[0] && folderPdfs[0].categoryPath) || '').trim();
+    const subgroups = buildCandidateSubgroupsFromBucket({
+      folderPath,
+      categoryPath: primaryCat,
+      books: folderPdfs
+    });
+
+    // Remove clusters antigos desta pasta antes de gravar os atualizados
+    for (let i = clustersList.length - 1; i >= 0; i--) {
+      const cl = clustersList[i];
+      if (String((cl && cl.folderPath) || '').toLowerCase() === folderKey) {
+        if (Array.isArray(cl.parts)) {
+          for (const p of cl.parts) delete byBookId[String(p.bookId)];
+        }
+        delete byBookId[String(cl.masterBookId)];
+        clustersList.splice(i, 1);
+      }
+    }
+
+    for (let sIdx = 0; sIdx < subgroups.length; sIdx++) {
+      const sg = subgroups[sIdx];
+      if (typeof onStatus === 'function') {
+        onStatus(`Verificando partes divididas em "${getFolderDisplayName(folderPath)}" (${sIdx + 1}/${subgroups.length})...`);
+      }
+
+      const res = await analyzeSubgroupOffline(sg, { signal, waitIfPaused });
+      if (res.status === 'factory_skip') {
+        factorySkipped++;
+        continue;
+      }
+      if (res.status !== 'cluster') continue;
+
+      const { masterItem, dependentItems, baseTitleHint } = res;
+      const clusterId = `split_${Date.now().toString(36)}_${checkedFolders}_${sIdx}`;
+      const clusterRecord = {
+        id: clusterId,
+        kind: sg.kind,
+        folderPath: sg.folderPath,
+        categoryPath: String(masterItem.book.categoryPath || sg.categoryPath || '').trim(),
+        baseTitleHint,
+        masterBookId: masterItem.book.id,
+        masterPath: masterItem.book.path,
+        masterFileName: masterItem.book.fileName || masterItem.book.title || '',
+        masterPartLabel: masterItem.sig.partLabel || '',
+        masterHasEditorialInfo: masterItem.evalInfo.hasOwnEditorialInfo,
+        partsCount: dependentItems.length,
+        analyzedAt: Date.now(),
+        parts: dependentItems.map((dep) => ({
+          bookId: dep.book.id,
+          path: dep.book.path,
+          fileName: dep.book.fileName || dep.book.title || '',
+          partKind: dep.sig.partKind,
+          partLabel: dep.sig.partLabel || stripPdfExt(dep.book.fileName || dep.book.title || ''),
+          metaSource: dep.book.metaSource || ''
+        }))
+      };
+
+      clustersList.push(clusterRecord);
+      newClusters++;
+
+      byBookId[String(masterItem.book.id)] = {
+        clusterId,
+        role: 'master',
+        kind: sg.kind,
+        masterBookId: masterItem.book.id,
+        masterPath: masterItem.book.path,
+        partKind: masterItem.sig.partKind,
+        partLabel: masterItem.sig.partLabel || '',
+        baseTitleHint,
+        folderPath: sg.folderPath,
+        categoryPath: clusterRecord.categoryPath,
+        partsCount: dependentItems.length
+      };
+
+      for (const dep of clusterRecord.parts) {
+        byBookId[String(dep.bookId)] = {
+          clusterId,
+          role: 'part',
+          kind: sg.kind,
+          masterBookId: masterItem.book.id,
+          masterPath: masterItem.book.path,
+          partKind: dep.partKind,
+          partLabel: dep.partLabel,
+          baseTitleHint,
+          folderPath: sg.folderPath,
+          categoryPath: clusterRecord.categoryPath
+        };
+      }
+
+      // Se a matriz já tem metadados confiáveis, já propaga off-line agora mesmo (0 tokens)
+      const masterMeta = resolveRichMetadataFromBook(masterItem.book, masterItem.evalInfo.internalMeta);
+      if (masterMeta.hasEnough) {
+        // Salva snapshot antes de propagar para que propagateMasterMetadataToParts encontre o cluster
+        saveStoredSnapshot({
+          ...snap,
+          version: 3,
+          lastRunAt: Date.now(),
+          clustersFound: clustersList.length,
+          partsLinked: Object.values(byBookId).filter((x) => x && x.role === 'part').length,
+          factoryMultiVolSkipped: factorySkipped,
+          analyzedFolders,
+          clusters: clustersList,
+          byBookId
+        });
+        const propRes = await propagateMasterMetadataToParts(masterItem.book, masterMeta, {
+          overwriteAiParts,
+          overwriteHumanParts: false
+        });
+        propagatedTotal += Number(propRes && propRes.propagated) || 0;
+      }
+    }
+
+    analyzedFolders[folderKey] = sigStr;
+  }
+
+  if (checkedFolders > 0) {
+    saveStoredSnapshot({
+      ...snap,
+      version: 3,
+      lastRunAt: Date.now(),
+      clustersFound: clustersList.length,
+      partsLinked: Object.values(byBookId).filter((x) => x && x.role === 'part').length,
+      partsPropagatedOffline: (Number(snap.partsPropagatedOffline) || 0) + propagatedTotal,
+      factoryMultiVolSkipped: factorySkipped,
+      analyzedFolders,
+      clusters: clustersList,
+      byBookId
+    });
+  }
+
+  return { checkedFolders, clustersFound: newClusters, propagated: propagatedTotal };
+}
+
+/**
  * Executa a pré-análise off-line (0 tokens IA) em todos os PDFs da Biblioteca,
- * inspecionando APENAS os subgrupos candidatos reais dentro de cada (pasta + grupo Pessoal).
+ * agrupando EXCLUSIVAMENTE pela mesma pasta física e inspecionando apenas candidatos reais.
  */
 export async function startOfflineSplitPdfPreAnalysis({
   personalFilter = '',
@@ -973,22 +1464,28 @@ export async function startOfflineSplitPdfPreAnalysis({
     return false;
   }
 
-  // 1. Agrupa por (mesma pasta física + mesmo grupo Pessoal)
+  // 1. Agrupa EXCLUSIVAMENTE pela mesma pasta física (regra: livros divididos artificialmente estão sempre na mesma pasta)
   const bucketsMap = new Map();
   for (const book of allPdfs) {
     if (!book || !book.path) continue;
     const folderPath = getParentFolderPath(book.path);
-    const catPath = String(book.categoryPath || '').trim();
-    const key = `${folderPath.toLowerCase()}||${catPath.toLowerCase()}`;
+    if (!folderPath) continue;
+    const key = folderPath.toLowerCase();
     if (!bucketsMap.has(key)) {
-      bucketsMap.set(key, { folderPath, categoryPath: catPath, books: [] });
+      bucketsMap.set(key, {
+        folderPath,
+        categoryPath: String(book.categoryPath || '').trim(),
+        books: []
+      });
     }
     bucketsMap.get(key).books.push(book);
   }
 
   // 2. Recorta APENAS os subgrupos candidatos reais antes de abrir qualquer arquivo
   const candidateSubgroups = [];
-  for (const bucket of bucketsMap.values()) {
+  const analyzedFolders = {};
+  for (const [folderKey, bucket] of bucketsMap.entries()) {
+    analyzedFolders[folderKey] = buildFolderSignature(bucket.books);
     if (bucket.books.length < 2) continue;
     const found = buildCandidateSubgroupsFromBucket(bucket);
     for (const sg of found) {
@@ -1001,7 +1498,8 @@ export async function startOfflineSplitPdfPreAnalysis({
       ...createEmptySnapshot(),
       lastRunAt: Date.now(),
       totalPdfsScanned: allPdfs.length,
-      totalCandidatesInspected: 0
+      totalCandidatesInspected: 0,
+      analyzedFolders
     };
     saveStoredSnapshot(emptySnap);
     eventBus.emit(EVENTS.TOAST, `Pré-análise concluída (${allPdfs.length} PDFs verificados): nenhum conjunto de PDF dividido em partes foi detectado.`);
@@ -1060,13 +1558,16 @@ export async function startOfflineSplitPdfPreAnalysis({
     const isFilteredRun = Boolean(String(personalFilter || '').trim() || String(searchQuery || '').trim());
     const clustersList = isFilteredRun ? (prevSnap.clusters || []).slice() : [];
     const byBookId = isFilteredRun ? { ...(prevSnap.byBookId || {}) } : {};
+    const mergedFolders = isFilteredRun
+      ? { ...(prevSnap.analyzedFolders || {}), ...analyzedFolders }
+      : { ...analyzedFolders };
 
     if (isFilteredRun) {
-      const targetKeys = new Set(candidateSubgroups.map((sg) => `${sg.folderPath.toLowerCase()}||${sg.categoryPath.toLowerCase()}`));
+      const targetFolders = new Set(candidateSubgroups.map((sg) => String(sg.folderPath || '').toLowerCase()));
       for (let i = clustersList.length - 1; i >= 0; i--) {
         const cl = clustersList[i];
-        const k = `${String(cl.folderPath || '').toLowerCase()}||${String(cl.categoryPath || '').toLowerCase()}`;
-        if (targetKeys.has(k)) {
+        const fk = String(cl.folderPath || '').toLowerCase();
+        if (targetFolders.has(fk)) {
           if (Array.isArray(cl.parts)) {
             for (const p of cl.parts) delete byBookId[String(p.bookId)];
           }
@@ -1086,104 +1587,47 @@ export async function startOfflineSplitPdfPreAnalysis({
           ? (sg.members[0]?.sig?.basePrefix || sg.categoryPath || getFolderDisplayName(sg.folderPath))
           : (sg.categoryPath || getFolderDisplayName(sg.folderPath) || `Conjunto ${sIdx + 1}`);
 
-        const inspectedItems = [];
-        for (let fIdx = 0; fIdx < sg.members.length; fIdx++) {
-          await bgTask.waitIfPaused();
-          if (bgTask.isStopped()) break;
-
-          const { book, sig } = sg.members[fIdx];
-          jobState.currentTitle = book.title || book.fileName || '';
-          jobState.statusMsg = `Conjunto ${sIdx + 1}/${candidateSubgroups.length}: "${sgLabel}" (${fIdx + 1}/${sg.members.length})...`;
-          bgTask.update({
-            done: jobState.done,
-            total: totalFilesToInspect,
-            currentItem: jobState.currentTitle,
-            detail: jobState.statusMsg
-          });
-          notifyJobListeners();
-
-          let inspected = null;
-          try {
-            inspected = await inspectLibraryBookForAi(book.path, 'pdf', { startPage: 1, endPage: 2 });
-          } catch (err) {
-            inspected = null;
+        const result = await analyzeSubgroupOffline(sg, {
+          signal: bgTask.signal,
+          waitIfPaused: () => bgTask.waitIfPaused(),
+          onInspectBook: (book, fIdx, totalInGroup) => {
+            jobState.currentTitle = book.title || book.fileName || '';
+            jobState.statusMsg = `Conjunto ${sIdx + 1}/${candidateSubgroups.length}: "${sgLabel}" (${fIdx + 1}/${totalInGroup})...`;
+            bgTask.update({
+              done: jobState.done,
+              total: totalFilesToInspect,
+              currentItem: jobState.currentTitle,
+              detail: jobState.statusMsg
+            });
+            notifyJobListeners();
+            jobState.done++;
           }
-
-          const evalInfo = evaluateEditorialPresence(book, inspected);
-          inspectedItems.push({ book, sig, evalInfo });
-          jobState.done++;
-        }
+        });
 
         if (bgTask.isStopped()) break;
         jobState.bucketsAnalyzed++;
 
-        if (inspectedItems.length < 2) continue;
-
-        const withOwnInfo = inspectedItems.filter((x) => x.evalInfo.hasOwnEditorialInfo);
-        const withoutOwnInfo = inspectedItems.filter((x) => !x.evalInfo.hasOwnEditorialInfo);
-        const factoryVolNamedCount = inspectedItems.filter((x) => x.sig.isFactoryVolName).length;
-        const readableCount = inspectedItems.filter((x) => x.evalInfo.hasReadableText).length;
-
-        // PROTEÇÃO CONTRA VOLUMES DE FÁBRICA:
-        // 1) Se >= 2 arquivos têm ficha catalográfica / informações editoriais próprias (>= 45% do conjunto)
-        // 2) Ou se são explicitamente nomeados Vol. 1, Vol. 2... sem texto extraível (escaneados)
-        const hasMultipleOwnEditorial = withOwnInfo.length >= 2 && (withOwnInfo.length / inspectedItems.length) >= 0.45;
-        const isScannedFactorySeries = sg.kind === 'shared_prefix' && factoryVolNamedCount >= 2 && readableCount === 0;
-
-        if (hasMultipleOwnEditorial || isScannedFactorySeries) {
+        if (result.status === 'factory_skip') {
           jobState.factoryMultiVolSkipped++;
-          const reason = hasMultipleOwnEditorial
-            ? `volumes de fábrica com ficha própria (${withOwnInfo.length}/${inspectedItems.length})`
-            : `coleção editorial em volumes (${factoryVolNamedCount}/${inspectedItems.length})`;
           pushJobLog({
             ok: true,
             title: sgLabel,
-            detail: `Ignorado (${reason}) — segue fluxo normal`
+            detail: `Individuais (${result.reason}) — IA lerá cada volume`
           });
           notifyJobListeners();
           continue;
         }
 
-        // Para prefixo genérico (não bíblico / não A-Z), exige confirmação de que há matriz com ficha e partes sem ficha
-        if (sg.kind === 'shared_prefix' && (withOwnInfo.length === 0 || withoutOwnInfo.length === 0)) {
-          continue;
-        }
+        if (result.status !== 'cluster') continue;
 
-        // Escolhe o arquivo-matriz (quem carrega as informações editoriais da obra)
-        const rankedMaster = inspectedItems.slice().sort((a, b) => {
-          const scoreA =
-            (a.evalInfo.hasOwnEditorialInfo ? 40 : 0) +
-            (a.evalInfo.editorialScore * 4) +
-            (a.evalInfo.catalogScore * 3) +
-            (a.sig.partKind === 'front_matter' ? 18 : 0) +
-            (a.sig.partLabel === 'Gênesis' ? 8 : 0) +
-            (a.sig.partLabel.startsWith('Letra A') || a.sig.partLabel.startsWith('Letras A') ? 8 : 0);
-          const scoreB =
-            (b.evalInfo.hasOwnEditorialInfo ? 40 : 0) +
-            (b.evalInfo.editorialScore * 4) +
-            (b.evalInfo.catalogScore * 3) +
-            (b.sig.partKind === 'front_matter' ? 18 : 0) +
-            (b.sig.partLabel === 'Gênesis' ? 8 : 0) +
-            (b.sig.partLabel.startsWith('Letra A') || b.sig.partLabel.startsWith('Letras A') ? 8 : 0);
-          if (scoreB !== scoreA) return scoreB - scoreA;
-          return String(a.book.fileName || '').localeCompare(String(b.book.fileName || ''), 'pt-BR');
-        });
-
-        const masterItem = rankedMaster[0];
-        const dependentItems = rankedMaster.slice(1);
+        const { masterItem, dependentItems, baseTitleHint } = result;
         const clusterId = `split_${Date.now().toString(36)}_${sIdx}`;
-        const baseTitleHint = chooseBaseTitleHint(
-          masterItem.book,
-          sg.kind,
-          sg.folderPath,
-          inspectedItems.map((x) => x.sig)
-        );
 
         const clusterRecord = {
           id: clusterId,
           kind: sg.kind,
           folderPath: sg.folderPath,
-          categoryPath: sg.categoryPath,
+          categoryPath: String(masterItem.book.categoryPath || sg.categoryPath || '').trim(),
           baseTitleHint,
           masterBookId: masterItem.book.id,
           masterPath: masterItem.book.path,
@@ -1214,7 +1658,7 @@ export async function startOfflineSplitPdfPreAnalysis({
           partLabel: masterItem.sig.partLabel || '',
           baseTitleHint,
           folderPath: sg.folderPath,
-          categoryPath: sg.categoryPath,
+          categoryPath: clusterRecord.categoryPath,
           partsCount: dependentItems.length
         };
 
@@ -1229,12 +1673,12 @@ export async function startOfflineSplitPdfPreAnalysis({
             partLabel: dep.partLabel,
             baseTitleHint,
             folderPath: sg.folderPath,
-            categoryPath: sg.categoryPath
+            categoryPath: clusterRecord.categoryPath
           };
         }
 
         const partialSnap = {
-          version: 2,
+          version: 3,
           lastRunAt: Date.now(),
           totalPdfsScanned: allPdfs.length,
           totalCandidatesInspected: jobState.done,
@@ -1242,6 +1686,7 @@ export async function startOfflineSplitPdfPreAnalysis({
           partsLinked: Object.values(byBookId).filter((x) => x && x.role === 'part').length,
           partsPropagatedOffline: jobState.partsPropagatedOffline,
           factoryMultiVolSkipped: jobState.factoryMultiVolSkipped,
+          analyzedFolders: mergedFolders,
           clusters: clustersList,
           byBookId
         };
@@ -1275,7 +1720,7 @@ export async function startOfflineSplitPdfPreAnalysis({
       }
 
       const finalSnap = {
-        version: 2,
+        version: 3,
         lastRunAt: Date.now(),
         totalPdfsScanned: allPdfs.length,
         totalCandidatesInspected: jobState.done,
@@ -1283,6 +1728,7 @@ export async function startOfflineSplitPdfPreAnalysis({
         partsLinked: Object.values(byBookId).filter((x) => x && x.role === 'part').length,
         partsPropagatedOffline: jobState.partsPropagatedOffline,
         factoryMultiVolSkipped: jobState.factoryMultiVolSkipped,
+        analyzedFolders: mergedFolders,
         clusters: clustersList,
         byBookId
       };

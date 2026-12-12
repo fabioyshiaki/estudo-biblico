@@ -692,7 +692,7 @@ export async function openLibraryAiOrganizerModal({
 
           <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:8px;">
             <span style="font-size:12.1px;color:var(--text-muted);line-height:1.4;">
-              A IA prioriza <strong>matrizes de PDFs divididos</strong> e propaga os 6 campos para todas as partes sem gastar tokens extras. Use <strong>Refazer já analisados pela IA</strong> para corrigir livros que ficaram errados antes. A classificação <strong>Pessoal</strong> nunca é alterada.
+              Antes de catalogar, o sistema verifica automaticamente <strong>PDFs divididos artificialmente na mesma pasta</strong>, envia só a parte com capa à IA e herda os dados nas demais partes sem gastar tokens. <strong>Volumes/tomos de fábrica</strong> são tratados individualmente, e o final do livro só é lido como exceção se faltar informação no início. A classificação <strong>Pessoal</strong> nunca é alterada.
             </span>
 
             <div style="display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;flex-shrink:0;">
