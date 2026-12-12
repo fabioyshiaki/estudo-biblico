@@ -1,1256 +1,1359 @@
 /**
- * Aplicação "Estudo" dentro da Exegese — Editor de Texto Estilo Word (v2.1).
- * - Organização em Faixa de Opções (Ribbon) com 6 abas:
- *   Arquivo | Página Inicial | Inserir | Layout | Revisão | Exibir
- * - Barra de Acesso Rápido no topo (Lista ☰, Desfazer, Refazer, PDF/Imprimir).
- * - Painel lateral de estudos fecha automaticamente ao clicar fora dele, no fundo ou em Escape.
- * - Régua horizontal graduada acima da folha A4, controle de margens e orientação.
- * - Integração direta com Bíblia, Comentários e Dicionários + importação dos estudos
- *   criados pelo leitor bíblico (`verse-user-data.js`).
+ * Aplicação "Estudo" dentro da Exegese — Editor de Documentos Estilo Microsoft Word (v3.0).
+ * - Substitui integralmente o antigo editor mantendo 100% do contrato com `exegesis-modal.js`,
+ *   migração automática dos estudos salvos (`estudo_biblico_exegesis_studies_rich_v1` e
+ *   `verse-user-data.js`) e integrações exclusivas (Bíblia/Comentário/Dicionário, Ditado, OCR, Vídeos).
  */
 
-import { READER_FONTS } from '../core/store.js';
-import { listStudies } from '../formats/verse-user-data.js';
 import { openResourceInsertDialog } from './exegesis-resource-insert-dialog.js';
 import {
   openVoiceDictationDialog,
   openVisionOcrScannerDialog,
   openYouTubeStudyVideosDialog
 } from './google-cloud-tools-ui.js';
+import { escapeHtml } from './exegesis-study-export.js';
 import {
-  STUDY_TEMPLATES,
-  escapeHtml,
-  stripHtmlToPlain,
-  ensureStudyEditorStyles,
-  buildAutoTocHtml,
-  exportStudyToWordDoc,
-  exportStudyToHtml,
-  exportStudyToMarkdown,
-  printOrSaveStudyAsPdf
-} from './exegesis-study-export.js';
-
-const RICH_STUDIES_KEY = 'estudo_biblico_exegesis_studies_rich_v1';
-
-const FONT_SIZES_PX = [10, 12, 14, 15, 16, 18, 20, 22, 24, 28, 32, 36, 42, 48];
-const LINE_HEIGHTS = [1.15, 1.35, 1.5, 1.68, 1.85, 2.0];
-const ZOOM_LEVELS = [0.75, 0.85, 1.0, 1.15, 1.3];
-
-const RIBBON_TABS = Object.freeze([
-  { id: 'file', label: 'Arquivo' },
-  { id: 'home', label: 'Página Inicial' },
-  { id: 'insert', label: 'Inserir' },
-  { id: 'layout', label: 'Layout' },
-  { id: 'review', label: 'Revisão' },
-  { id: 'view', label: 'Exibir' }
-]);
-
-const MARGIN_PRESETS = Object.freeze({
-  normal: { label: 'Normal', pad: '46px 52px 56px' },
-  narrow: { label: 'Estreita', pad: '24px 26px 34px' },
-  wide: { label: 'Larga', pad: '56px 78px 64px' }
-});
-
-function ensureWordRibbonStyles() {
-  ensureStudyEditorStyles();
-  if (typeof document === 'undefined') return;
-  let st = document.getElementById('exg-word-ribbon-styles');
-  if (!st) {
-    st = document.createElement('style');
-    st.id = 'exg-word-ribbon-styles';
-    document.head.appendChild(st);
-  }
-
-  st.textContent = `
-    .ese-shell {
-      position: relative;
-    }
-    .ese-sidebar-backdrop {
-      position: absolute;
-      inset: 0;
-      z-index: 22;
-      background: rgba(12, 16, 22, 0.34);
-    }
-    .ese-sidebar-backdrop.is-hidden {
-      display: none !important;
-    }
-    .ese-shell > .ese-sidebar {
-      position: absolute;
-      top: 0;
-      bottom: 0;
-      left: 0;
-      z-index: 25;
-      width: min(300px, 84vw);
-      max-width: 84vw;
-      box-shadow: 10px 0 32px rgba(0, 0, 0, 0.28);
-    }
-    .ese-shell > .ese-sidebar.is-hidden {
-      display: none !important;
-    }
-    .ese-word-tabs-bar {
-      display: flex;
-      align-items: center;
-      gap: 4px;
-      padding: 4px 8px 0;
-      background: var(--bg-app);
-      border-bottom: 1px solid var(--border);
-      overflow-x: auto;
-      -webkit-overflow-scrolling: touch;
-      flex-shrink: 0;
-    }
-    .ese-qat {
-      display: inline-flex;
-      align-items: center;
-      gap: 3px;
-      padding-right: 6px;
-      margin-right: 4px;
-      border-right: 1px solid var(--border);
-      flex-shrink: 0;
-    }
-    .ese-qat-btn {
-      min-width: 28px;
-      height: 28px;
-      padding: 0 7px;
-      border: 0;
-      border-radius: 6px;
-      background: transparent;
-      color: var(--text-main);
-      font-family: inherit;
-      font-size: 12px;
-      font-weight: 700;
-      cursor: pointer;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-    }
-    .ese-qat-btn.is-active,
-    .ese-qat-btn:active {
-      background: var(--accent-soft);
-      color: var(--accent);
-    }
-    .ese-rtab {
-      min-height: 31px;
-      padding: 0 11px;
-      border: 1px solid transparent;
-      border-bottom: 0;
-      border-radius: 7px 7px 0 0;
-      background: transparent;
-      color: var(--text-muted);
-      font-family: inherit;
-      font-size: 12.2px;
-      font-weight: 700;
-      cursor: pointer;
-      white-space: nowrap;
-      flex-shrink: 0;
-    }
-    .ese-rtab.is-active {
-      background: var(--bg-surface);
-      color: var(--accent);
-      border-color: var(--border);
-      position: relative;
-      top: 1px;
-    }
-    .ese-rtab--file {
-      background: var(--accent);
-      color: var(--accent-text, #ffffff);
-      border-radius: 7px 7px 0 0;
-      margin-right: 2px;
-    }
-    .ese-rtab--file.is-active {
-      background: var(--accent);
-      color: var(--accent-text, #ffffff);
-      border-color: var(--accent);
-    }
-    .ese-ribbon-panel {
-      display: flex;
-      align-items: stretch;
-      gap: 0;
-      padding: 6px 8px;
-      background: var(--bg-surface);
-      border-bottom: 1px solid var(--border);
-      overflow-x: auto;
-      -webkit-overflow-scrolling: touch;
-      flex-shrink: 0;
-    }
-    .ese-rgroup {
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      gap: 4px;
-      padding: 0 9px;
-      border-right: 1px solid var(--border);
-      flex-shrink: 0;
-    }
-    .ese-rgroup:first-child { padding-left: 2px; }
-    .ese-rgroup:last-child { border-right: 0; padding-right: 2px; }
-    .ese-rgroup-body {
-      display: flex;
-      align-items: center;
-      gap: 4px;
-      flex-wrap: nowrap;
-    }
-    .ese-rgroup-lbl {
-      font-size: 10px;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
-      color: var(--text-muted);
-      text-align: center;
-      user-select: none;
-    }
-    .ese-ruler {
-      margin: 0 auto 8px;
-      width: 100%;
-      max-width: 794px;
-      height: 20px;
-      border-radius: 4px;
-      border: 1px solid var(--border);
-      background: var(--bg-surface);
-      display: flex;
-      align-items: flex-end;
-      justify-content: space-between;
-      padding: 0 14px;
-      box-sizing: border-box;
-      font-size: 9.5px;
-      font-weight: 700;
-      color: var(--text-muted);
-      user-select: none;
-    }
-    .ese-ruler.is-landscape {
-      max-width: 1060px;
-    }
-    .ese-page.is-a4.is-landscape {
-      max-width: 1060px;
-      min-height: 760px;
-    }
-  `;
-}
-
-function genStudyId() {
-  return `stdoc_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
-}
-
-function loadRichStudies() {
-  try {
-    const raw = window.localStorage.getItem(RICH_STUDIES_KEY);
-    const parsed = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? parsed : [];
-  } catch (err) {
-    return [];
-  }
-}
-
-function saveRichStudies(list) {
-  try {
-    window.localStorage.setItem(RICH_STUDIES_KEY, JSON.stringify(Array.isArray(list) ? list : []));
-  } catch (err) { /* noop */ }
-}
-
-function convertStructuredStudyToHtml(s) {
-  const parts = [];
-  if (s.description) parts.push(`<p><em>${escapeHtml(s.description)}</em></p>`);
-  const sections = Array.isArray(s.sections) ? s.sections : [];
-  for (const sec of sections) {
-    parts.push(`<h2>${escapeHtml(sec.title || 'Seção')}</h2>`);
-    const items = Array.isArray(sec.items) ? sec.items : [];
-    if (!items.length) {
-      parts.push('<p><br></p>');
-      continue;
-    }
-    for (const it of items) {
-      const hdr = [it.refLabel, it.bibleLabel ? `(${it.bibleLabel})` : ''].filter(Boolean).join(' ');
-      parts.push(
-        '<blockquote>' +
-          (hdr ? `<div><strong>${escapeHtml(hdr)}</strong></div>` : '') +
-          (it.text ? `<div>${escapeHtml(it.text)}</div>` : '') +
-          (it.comment ? `<div style="margin-top:4px;font-style:italic;">${escapeHtml(it.comment)}</div>` : '') +
-        '</blockquote>'
-      );
-    }
-  }
-  return parts.join('') || '<p><br></p>';
-}
-
-function formatDateShort(ts) {
-  if (!ts) return '';
-  try {
-    return new Date(ts).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' });
-  } catch (err) {
-    return '';
-  }
-}
+  PAPER_SIZES,
+  MARGIN_PRESETS,
+  DOC_THEMES,
+  createStudyDoc,
+  loadAndMergeRichStudies,
+  saveRichStudies,
+  pushDocumentSnapshot,
+  computeDocumentStats,
+  importDocumentFile,
+  exportDocToWord,
+  exportDocToHtml,
+  exportDocToMarkdown,
+  exportDocToTxt,
+  printOrExportPdf
+} from './word-editor/word-io.js';
+import { createWordEngine } from './word-editor/word-engine.js';
+import {
+  renderTitleBarHtml,
+  renderRibbonHtml,
+  renderBackstageHtml,
+  renderMiniBarHtml,
+  renderColorPopoverHtml,
+  renderTableGridPopoverHtml,
+  renderSymbolsPopoverHtml
+} from './word-editor/word-ribbon.js';
+import {
+  renderHorizontalRulerHtml,
+  renderLeftPaneHtml,
+  renderRightPaneHtml,
+  renderStatusBarHtml
+} from './word-editor/word-panels.js';
 
 export function mountExegesisStudyEditor({
   containerEl,
   state = {},
   onStateChange = () => {},
   onToast = () => {}
-} = {}) {
-  if (!containerEl) return { refresh() {}, destroy() {}, getTopbarInfo: () => ({}) };
-  ensureWordRibbonStyles();
-
+}) {
   let destroyed = false;
-  let studies = [];
-  let activeStudyId = String(state.activeStudyId || '');
-  let activeRibbonTab = 'home'; // 'file' | 'home' | 'insert' | 'layout' | 'review' | 'view'
-  let searchQuery = '';
-  let sidebarOpen = false;
-  let pageModeA4 = true;
-  let orientation = 'portrait'; // 'portrait' | 'landscape'
-  let marginPreset = 'normal';  // 'normal' | 'narrow' | 'wide'
+  let studies = loadAndMergeRichStudies();
+  let activeStudyId = (state.activeStudyId && studies.some((s) => s.id === state.activeStudyId))
+    ? state.activeStudyId
+    : studies[0].id;
+
+  let activeTab = 'home';
+  let ribbonMode = window.innerWidth < 760 ? 'compact' : 'full';
+  let viewMode = 'print'; // 'print' | 'web' | 'reading'
+  let focusMode = false;
   let showRuler = true;
-  let spellcheckOn = true;
-  let zoomIdx = 2; // 1.0
-  let findBarOpen = false;
+  let showPilcrow = false;
+  let zoom = 100;
+  let saveStatus = 'saved'; // 'saved' | 'saving' | 'dirty'
   let saveTimer = null;
-  let savedRange = null;
 
-  function loadAndMergeStudies() {
-    const rich = loadRichStudies();
-    const byId = new Map();
-    for (const r of rich) {
-      if (r && r.id) byId.set(r.id, { ...r });
-    }
+  let leftPaneOpen = false;
+  let leftPaneTab = 'studies';
+  let searchDocsQuery = '';
+  let rightPaneMode = ''; // '' | 'find' | 'styles' | 'comments'
+  let findQuery = '';
+  let replaceQuery = '';
+  let findCase = false;
+  let findWhole = false;
+  let searchMatches = [];
 
-    const readerStudies = listStudies();
-    for (const rs of readerStudies) {
-      if (!rs || !rs.id) continue;
-      if (!byId.has(rs.id)) {
-        byId.set(rs.id, {
-          id: rs.id,
-          title: rs.title || 'Estudo Bíblico',
-          subtitle: rs.description || '',
-          author: '',
-          tags: [],
-          html: convertStructuredStudyToHtml(rs),
-          fontFamily: 'serif',
-          fontSize: 16,
-          lineHeight: 1.68,
-          pinned: false,
-          createdAt: rs.createdAt || Date.now(),
-          updatedAt: rs.updatedAt || Date.now()
-        });
-      }
-    }
+  let backstageOpen = false;
+  let backstageTab = 'new';
 
-    studies = Array.from(byId.values()).sort((a, b) => {
-      const pDiff = Number(Boolean(b.pinned)) - Number(Boolean(a.pinned));
-      if (pDiff !== 0) return pDiff;
-      return (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0);
-    });
+  let indentFirstCm = 0;
+  let indentLeftCm = 0;
+  let indentRightCm = 0;
+  let tabStops = [];
 
-    if (!studies.length) {
-      studies.push(createStudyDoc('Novo Estudo Bíblico', 'exegetical'));
-      saveRichStudies(studies);
-    }
+  let activePopoverEl = null;
+  let activeCtxMenuEl = null;
+  let lastCtxTarget = null;
+  let fnNavIdx = 0;
 
-    if (!activeStudyId || !studies.some((s) => s.id === activeStudyId)) {
-      activeStudyId = studies[0].id;
-    }
+  const getActiveDoc = () => studies.find((s) => s.id === activeStudyId) || studies[0];
+  const getEditorEl = () => containerEl.querySelector('#we-editor-body');
+
+  const engine = createWordEngine(getEditorEl, {
+    onMutate: () => {
+      scheduleSave();
+      syncChromeState();
+    },
+    onToast
+  });
+
+  function closePopovers() {
+    if (activePopoverEl) { activePopoverEl.remove(); activePopoverEl = null; }
+    if (activeCtxMenuEl) { activeCtxMenuEl.classList.remove('is-open'); }
   }
 
-  function createStudyDoc(title = 'Novo Estudo Bíblico', templateId = 'blank') {
-    const tpl = STUDY_TEMPLATES.find((t) => t.id === templateId) || STUDY_TEMPLATES[0];
-    const now = Date.now();
-    return {
-      id: genStudyId(),
-      title,
-      subtitle: '',
-      author: '',
-      tags: [],
-      html: tpl.html,
-      fontFamily: 'serif',
-      fontSize: 16,
-      lineHeight: 1.68,
-      pinned: false,
-      createdAt: now,
-      updatedAt: now
-    };
-  }
-
-  function getActiveStudy() {
-    return studies.find((s) => s.id === activeStudyId) || studies[0] || null;
-  }
-
-  function persistNow(statusEl = null) {
-    const cur = getActiveStudy();
-    if (!cur) return;
-    cur.updatedAt = Date.now();
+  function persistNow(createSnapshot = false) {
+    if (saveTimer) { window.clearTimeout(saveTimer); saveTimer = null; }
+    const doc = getActiveDoc();
+    const ed = getEditorEl();
+    if (!doc) return;
+    if (ed) doc.html = ed.innerHTML;
+    const titleInp = containerEl.querySelector('#we-doc-title');
+    if (titleInp && titleInp.value.trim()) doc.title = titleInp.value.trim();
+    const hdrEl = containerEl.querySelector('#we-header-zone');
+    const ftrEl = containerEl.querySelector('#we-footer-zone');
+    if (hdrEl) doc.pageConfig.headerText = hdrEl.innerText.replace(/^Cabeçalho\s*/i, '').trim();
+    if (ftrEl) doc.pageConfig.footerText = ftrEl.innerText.replace(/^Rodapé\s*/i, '').trim();
+    doc.updatedAt = Date.now();
+    if (createSnapshot) pushDocumentSnapshot(doc, 'Salvamento manual');
     saveRichStudies(studies);
-    if (statusEl) statusEl.textContent = 'Salvo automaticamente';
-    onStateChange({ activeStudyId: cur.id, activeStudyTitle: cur.title });
+    saveStatus = 'saved';
+    const pill = containerEl.querySelector('#we-save-pill');
+    if (pill) { pill.textContent = 'Salvo'; pill.className = 'we-save-pill'; }
+    onStateChange({ activeStudyId: doc.id });
   }
 
-  function scheduleSave(statusEl) {
-    if (statusEl) statusEl.textContent = 'Salvando...';
+  function scheduleSave() {
+    saveStatus = 'dirty';
+    const pill = containerEl.querySelector('#we-save-pill');
+    if (pill) { pill.textContent = 'Salvando...'; pill.className = 'we-save-pill is-saving'; }
     if (saveTimer) window.clearTimeout(saveTimer);
     saveTimer = window.setTimeout(() => {
-      saveTimer = null;
-      persistNow(statusEl);
-      renderSidebarListOnly();
-    }, 450);
+      if (!destroyed) persistNow(false);
+    }, 650);
   }
 
-  function closeSidebar() {
-    if (!sidebarOpen || destroyed) return;
-    persistNow();
-    sidebarOpen = false;
-    render();
-  }
-
-  function captureRange(editorEl) {
-    const sel = window.getSelection && window.getSelection();
-    if (sel && sel.rangeCount > 0 && editorEl && editorEl.contains(sel.anchorNode)) {
-      savedRange = sel.getRangeAt(0).cloneRange();
-    }
-  }
-
-  function restoreRange(editorEl) {
-    if (!editorEl) return;
-    editorEl.focus();
-    const sel = window.getSelection && window.getSelection();
-    if (sel && savedRange && editorEl.contains(savedRange.startContainer)) {
-      sel.removeAllRanges();
-      sel.addRange(savedRange);
-    }
-  }
-
-  function insertHtml(editorEl, html) {
-    if (!editorEl || !html) return;
-    restoreRange(editorEl);
-    try { document.execCommand('insertHTML', false, html); }
-    catch (err) { editorEl.insertAdjacentHTML('beforeend', html); }
-    captureRange(editorEl);
-  }
-
-  function execCmd(editorEl, cmd, value = null) {
-    if (!editorEl || !cmd) return;
-    restoreRange(editorEl);
-    try { document.execCommand(cmd, false, value); }
-    catch (err) { /* noop */ }
-    captureRange(editorEl);
-  }
-
-  function applyInlineFontSizePx(editorEl, px) {
-    if (!editorEl) return;
-    restoreRange(editorEl);
-    const sel = window.getSelection && window.getSelection();
-    if (!sel || sel.isCollapsed) {
-      editorEl.style.fontSize = `${px}px`;
-      return;
-    }
-    try {
-      document.execCommand('fontSize', false, '7');
-      editorEl.querySelectorAll('font[size="7"]').forEach((f) => {
-        const sp = document.createElement('span');
-        sp.style.fontSize = `${px}px`;
-        sp.innerHTML = f.innerHTML;
-        f.replaceWith(sp);
-      });
-    } catch (err) { /* noop */ }
-  }
-
-  function updateStats(editorEl, statsEl) {
-    if (!editorEl || !statsEl) return;
-    const plain = stripHtmlToPlain(editorEl.innerHTML);
-    const words = plain ? plain.split(/\s+/).filter(Boolean).length : 0;
-    const paragraphs = plain ? plain.split(/\n+/).filter((l) => l.trim()).length : 0;
-    const speakMins = Math.max(1, Math.round(words / 130));
-    statsEl.textContent = `${words} palavras • ${plain.length} car. • ${paragraphs} parág. • ~${speakMins} min`;
-  }
-
-  function buildSidebarListHtml() {
-    const q = searchQuery.trim().toLowerCase();
-    const filtered = studies.filter((s) => {
-      if (!q) return true;
-      const hay = `${s.title || ''} ${s.subtitle || ''} ${stripHtmlToPlain(s.html)}`.toLowerCase();
-      return hay.includes(q);
+  function collectHeadings() {
+    const ed = getEditorEl();
+    if (!ed) return [];
+    return Array.from(ed.querySelectorAll('h1, h2, h3')).map((h, i) => {
+      if (!h.id) h.id = `we-h-${i}`;
+      return { id: h.id, level: Number(h.tagName.slice(1)) || 1, text: h.textContent.trim() || '(Sem título)' };
     });
-    if (!filtered.length) {
-      return '<div style="padding:14px;font-size:12.4px;color:var(--text-muted);text-align:center;">Nenhum estudo encontrado.</div>';
-    }
-    return filtered.map((s) => {
-      const isAct = s.id === activeStudyId;
-      const words = stripHtmlToPlain(s.html).split(/\s+/).filter(Boolean).length;
-      return `
-        <button type="button" class="ese-doc-card${isAct ? ' is-active' : ''}" data-ese-pick="${escapeHtml(s.id)}">
-          <div class="ese-doc-title">${s.pinned ? '' : ''}${escapeHtml(s.title || 'Sem título')}</div>
-          <div class="ese-doc-meta">
-            <span>${words} pal.</span>
-            <span>${escapeHtml(formatDateShort(s.updatedAt))}</span>
-          </div>
-        </button>
-      `;
-    }).join('');
   }
 
-  function renderSidebarListOnly() {
-    const el = containerEl.querySelector('#ese-list');
-    if (el) el.innerHTML = buildSidebarListHtml();
+  function computeSheetMetrics(doc) {
+    const cfg = doc.pageConfig || {};
+    const paper = PAPER_SIZES[cfg.paper] || PAPER_SIZES.a4;
+    const isLand = cfg.orientation === 'landscape';
+    const w = isLand ? paper.pxH : paper.pxW;
+    const h = isLand ? paper.pxW : paper.pxH;
+    const m = cfg.margins || { top: 2.5, bottom: 2.5, left: 2.5, right: 2.5 };
+    const px = 37.8;
+    return {
+      widthPx: w,
+      minHeightPx: h,
+      padCss: `${Math.round(m.top * px)}px ${Math.round(m.right * px)}px ${Math.round(m.bottom * px)}px ${Math.round(m.left * px)}px`
+    };
   }
 
-  function applyPageCanvasTypography(editorEl, study) {
-    if (!editorEl || !study) return;
-    const fObj = READER_FONTS.find((f) => f.id === study.fontFamily) || READER_FONTS[0];
-    editorEl.style.fontFamily = fObj.css;
-    editorEl.style.fontSize = `${Number(study.fontSize) || 16}px`;
-    editorEl.style.lineHeight = String(Number(study.lineHeight) || 1.68);
+  function applyGlobalSpacingCss(doc) {
+    const map = { compact: '1.15', normal: '1.6', moderate: '1.75', relaxed: '1.9', double: '2.2' };
+    return map[doc.pageConfig?.paraSpacing] || '1.6';
   }
 
-  function buildRibbonPanelHtml(cur) {
-    const curZoom = ZOOM_LEVELS[zoomIdx] || 1.0;
-
-    if (activeRibbonTab === 'file') {
-      return `
-        <div class="ese-rgroup">
-          <div class="ese-rgroup-body">
-            <select class="ese-select" id="ese-file-tpl">
-              ${STUDY_TEMPLATES.map((t) => `<option value="${t.id}">${escapeHtml(t.label)}</option>`).join('')}
-            </select>
-            <button type="button" class="ese-btn is-primary" id="ese-file-new">+ Novo</button>
-            <button type="button" class="ese-btn" id="ese-dup-doc">Duplicar</button>
-            <button type="button" class="ese-btn" id="ese-pin-doc">${cur.pinned ? 'Fixado' : 'Fixar'}</button>
-          </div>
-          <div class="ese-rgroup-lbl">Documento</div>
-        </div>
-        <div class="ese-rgroup">
-          <div class="ese-rgroup-body">
-            <button type="button" class="ese-btn is-primary" id="ese-save-pdf">Salvar PDF</button>
-            <button type="button" class="ese-btn is-primary" id="ese-print-btn">Imprimir</button>
-            <button type="button" class="ese-btn" id="ese-exp-doc">Word (.doc)</button>
-            <button type="button" class="ese-btn" id="ese-exp-html">HTML</button>
-            <button type="button" class="ese-btn" id="ese-exp-md">Markdown</button>
-          </div>
-          <div class="ese-rgroup-lbl">Exportar &amp; Imprimir</div>
-        </div>
-        <div class="ese-rgroup">
-          <div class="ese-rgroup-body">
-            <button type="button" class="ese-btn" id="ese-del-doc" style="color:#c62828;">Excluir Estudo</button>
-          </div>
-          <div class="ese-rgroup-lbl">Gerenciar</div>
-        </div>
-      `;
-    }
-
-    if (activeRibbonTab === 'insert') {
-      return `
-        <div class="ese-rgroup">
-          <div class="ese-rgroup-body">
-            <button type="button" class="ese-btn is-primary" id="ese-ins-bible-res">+ Bíblia / Com. / Dic.</button>
-            <button type="button" class="ese-btn" id="ese-ins-voice" title="Ditar texto por voz ou transcrever áudio (Google Cloud Speech-to-Text)">Ditar</button>
-            <button type="button" class="ese-btn" id="ese-ins-ocr" title="Extrair texto de foto de livro ou caderno (Google Cloud Vision OCR)">OCR Foto</button>
-            <button type="button" class="ese-btn" id="ese-ins-youtube" title="Pesquisar e anexar vídeo de estudo no YouTube">Vídeos</button>
-          </div>
-          <div class="ese-rgroup-lbl">Recursos &amp; Google Cloud</div>
-        </div>
-        <div class="ese-rgroup">
-          <div class="ese-rgroup-body">
-            <button type="button" class="ese-btn" id="ese-ins-table">Tabela</button>
-            <button type="button" class="ese-btn" id="ese-tbl-row">+Linha</button>
-            <button type="button" class="ese-btn" id="ese-tbl-col">+Coluna</button>
-          </div>
-          <div class="ese-rgroup-lbl">Tabelas</div>
-        </div>
-        <div class="ese-rgroup">
-          <div class="ese-rgroup-body">
-            <button type="button" class="ese-btn" id="ese-ins-img">Imagem</button>
-            <input type="file" id="ese-img-file" accept="image/*" style="display:none;" />
-            <button type="button" class="ese-btn" id="ese-ins-callout">Caixa Destaque</button>
-            <button type="button" class="ese-btn" id="ese-ins-link">Link</button>
-          </div>
-          <div class="ese-rgroup-lbl">Ilustrações &amp; Links</div>
-        </div>
-        <div class="ese-rgroup">
-          <div class="ese-rgroup-body">
-            <button type="button" class="ese-btn" id="ese-ins-toc">Sumário</button>
-            <button type="button" class="ese-btn" data-ese-cmd="insertHorizontalRule">Linha</button>
-            <button type="button" class="ese-btn" id="ese-ins-pgbreak">Quebra Pág.</button>
-            <button type="button" class="ese-btn" id="ese-ins-date">Data</button>
-          </div>
-          <div class="ese-rgroup-lbl">Páginas &amp; Texto</div>
-        </div>
-      `;
-    }
-
-    if (activeRibbonTab === 'layout') {
-      return `
-        <div class="ese-rgroup">
-          <div class="ese-rgroup-body">
-            <button type="button" class="ese-btn${pageModeA4 ? ' is-active' : ''}" id="ese-toggle-a4">${pageModeA4 ? 'Folha A4' : 'Modo Fluido'}</button>
-            <button type="button" class="ese-btn${orientation === 'portrait' ? ' is-active' : ''}" data-ese-orient="portrait">Retrato</button>
-            <button type="button" class="ese-btn${orientation === 'landscape' ? ' is-active' : ''}" data-ese-orient="landscape">Paisagem</button>
-          </div>
-          <div class="ese-rgroup-lbl">Configurar Página</div>
-        </div>
-        <div class="ese-rgroup">
-          <div class="ese-rgroup-body">
-            ${Object.entries(MARGIN_PRESETS).map(([mid, mObj]) => `
-              <button type="button" class="ese-btn${marginPreset === mid ? ' is-active' : ''}" data-ese-margin="${mid}">${escapeHtml(mObj.label)}</button>
-            `).join('')}
-          </div>
-          <div class="ese-rgroup-lbl">Margens</div>
-        </div>
-        <div class="ese-rgroup">
-          <div class="ese-rgroup-body">
-            <select class="ese-select" id="ese-line-h" title="Espaçamento entre linhas">
-              ${LINE_HEIGHTS.map((lh) => `<option value="${lh}"${Number(cur.lineHeight) === lh ? ' selected' : ''}>Entrelinha ${lh}</option>`).join('')}
-            </select>
-            <button type="button" class="ese-btn" data-ese-cmd="outdent">&laquo; Recuo</button>
-            <button type="button" class="ese-btn" data-ese-cmd="indent">Recuo &raquo;</button>
-          </div>
-          <div class="ese-rgroup-lbl">Parágrafo</div>
-        </div>
-      `;
-    }
-
-    if (activeRibbonTab === 'review') {
-      return `
-        <div class="ese-rgroup">
-          <div class="ese-rgroup-body">
-            <button type="button" class="ese-btn${findBarOpen ? ' is-active' : ''}" id="ese-toggle-find">Localizar e Substituir</button>
-          </div>
-          <div class="ese-rgroup-lbl">Edição</div>
-        </div>
-        <div class="ese-rgroup">
-          <div class="ese-rgroup-body">
-            <button type="button" class="ese-btn${spellcheckOn ? ' is-active' : ''}" id="ese-toggle-spell">Ortografia: ${spellcheckOn ? 'ON' : 'OFF'}</button>
-            <button type="button" class="ese-btn" id="ese-word-count-btn">Contar Palavras</button>
-          </div>
-          <div class="ese-rgroup-lbl">Revisão de Texto</div>
-        </div>
-      `;
-    }
-
-    if (activeRibbonTab === 'view') {
-      return `
-        <div class="ese-rgroup">
-          <div class="ese-rgroup-body">
-            <button type="button" class="ese-btn${sidebarOpen ? ' is-active' : ''}" id="ese-toggle-side">${sidebarOpen ? 'Ocultar Painel' : `Meus Estudos (${studies.length})`}</button>
-            <button type="button" class="ese-btn${showRuler ? ' is-active' : ''}" id="ese-toggle-ruler">Régua</button>
-          </div>
-          <div class="ese-rgroup-lbl">Mostrar</div>
-        </div>
-        <div class="ese-rgroup">
-          <div class="ese-rgroup-body">
-            <button type="button" class="ese-btn" id="ese-zoom-out">&minus;</button>
-            <button type="button" class="ese-btn is-active" id="ese-zoom-reset">${Math.round(curZoom * 100)}%</button>
-            <button type="button" class="ese-btn" id="ese-zoom-in">+</button>
-          </div>
-          <div class="ese-rgroup-lbl">Zoom</div>
-        </div>
-      `;
-    }
-
-    return `
-      <div class="ese-rgroup">
-        <div class="ese-rgroup-body">
-          <button type="button" class="ese-btn" data-ese-cmd="cut" title="Recortar">Recortar</button>
-          <button type="button" class="ese-btn" data-ese-cmd="copy" title="Copiar">Copiar</button>
-          <button type="button" class="ese-btn" data-ese-cmd="removeFormat" title="Limpar formatação">Limpar</button>
-        </div>
-        <div class="ese-rgroup-lbl">Área de Transf.</div>
-      </div>
-
-      <div class="ese-rgroup">
-        <div class="ese-rgroup-body">
-          <select class="ese-select" id="ese-font-fam" title="Fonte" style="max-width:130px;">
-            ${READER_FONTS.map((f) => `<option value="${f.id}"${cur.fontFamily === f.id ? ' selected' : ''}>${escapeHtml(f.label)}</option>`).join('')}
-          </select>
-          <select class="ese-select" id="ese-font-sz" title="Tamanho">
-            ${FONT_SIZES_PX.map((sz) => `<option value="${sz}"${Number(cur.fontSize) === sz ? ' selected' : ''}>${sz}</option>`).join('')}
-          </select>
-          <button type="button" class="ese-btn" data-ese-cmd="bold" title="Negrito"><strong>N</strong></button>
-          <button type="button" class="ese-btn" data-ese-cmd="italic" title="Itálico"><em>I</em></button>
-          <button type="button" class="ese-btn" data-ese-cmd="underline" title="Sublinhado"><u>S</u></button>
-          <button type="button" class="ese-btn" data-ese-cmd="strikeThrough" title="Tachado"><s>abc</s></button>
-          <button type="button" class="ese-btn" data-ese-cmd="superscript" title="Sobrescrito">x<sup>2</sup></button>
-          <button type="button" class="ese-btn" data-ese-cmd="subscript" title="Subscrito">x<sub>2</sub></button>
-          <label class="ese-color-wrap" title="Cor da Fonte"><span>A</span><input type="color" id="ese-fore-color" value="#1f2328" /></label>
-          <label class="ese-color-wrap" title="Cor de Realce"><span>Realce</span><input type="color" id="ese-back-color" value="#fef08a" /></label>
-        </div>
-        <div class="ese-rgroup-lbl">Fonte</div>
-      </div>
-
-      <div class="ese-rgroup">
-        <div class="ese-rgroup-body">
-          <button type="button" class="ese-btn" data-ese-cmd="insertUnorderedList" title="Marcadores">&bull;</button>
-          <button type="button" class="ese-btn" data-ese-cmd="insertOrderedList" title="Numeração">1.</button>
-          <button type="button" class="ese-btn" id="ese-ins-check" title="Checklist">&#9744;</button>
-          <button type="button" class="ese-btn" data-ese-cmd="justifyLeft" title="Esquerda">&#8676;</button>
-          <button type="button" class="ese-btn" data-ese-cmd="justifyCenter" title="Centralizar">&#8596;</button>
-          <button type="button" class="ese-btn" data-ese-cmd="justifyRight" title="Direita">&#8677;</button>
-          <button type="button" class="ese-btn" data-ese-cmd="justifyFull" title="Justificar">&#8801;</button>
-        </div>
-        <div class="ese-rgroup-lbl">Parágrafo</div>
-      </div>
-
-      <div class="ese-rgroup">
-        <div class="ese-rgroup-body">
-          <select class="ese-select" id="ese-block-fmt" title="Estilo de parágrafo">
-            <option value="P">Normal</option>
-            <option value="H1">Título 1</option>
-            <option value="H2">Título 2</option>
-            <option value="H3">Título 3</option>
-            <option value="BLOCKQUOTE">Citação</option>
-            <option value="PRE">Código</option>
-          </select>
-        </div>
-        <div class="ese-rgroup-lbl">Estilos</div>
-      </div>
-    `;
-  }
-
-function render() {
+  function render() {
     if (destroyed) return;
-    const cur = getActiveStudy();
-    if (!cur) return;
+    closePopovers();
+    const doc = getActiveDoc();
+    if (!doc) return;
+    const stats = computeDocumentStats(doc.html);
+    const metrics = computeSheetMetrics(doc);
+    const cfg = doc.pageConfig || {};
+    const theme = DOC_THEMES.find((t) => t.id === cfg.docTheme) || DOC_THEMES[0];
+    const edState = engine.queryState();
+    const isNarrow = window.innerWidth <= 960;
 
-    const curZoom = ZOOM_LEVELS[zoomIdx] || 1.0;
-    const marginStyle = pageModeA4 && MARGIN_PRESETS[marginPreset]
-      ? `padding:${MARGIN_PRESETS[marginPreset].pad};`
+    if (!edState.inTable && (activeTab === 'table-design' || activeTab === 'table-layout')) activeTab = 'home';
+    if (!edState.hasImage && activeTab === 'image-format') activeTab = 'home';
+
+    const rootClasses = ['we-root'];
+    if (focusMode) rootClasses.push('is-focus-mode');
+    if (viewMode === 'reading') rootClasses.push('is-reading-mode');
+
+    const footnotesHtml = (doc.footnotes || []).length ? `
+      <div class="we-footnotes-area" id="we-footnotes-area">
+        ${doc.footnotes.map((fn) => `
+          <div class="we-footnote-item" id="${escapeHtml(fn.id)}">
+            <a class="we-footnote-back" data-we-fn-back="ref_${escapeHtml(fn.id)}" title="Voltar ao texto">[${fn.num}]</a>
+            <span>${escapeHtml(fn.text)}</span>
+          </div>
+        `).join('')}
+      </div>
+    ` : '';
+
+    const endnotesHtml = (doc.endnotes || []).length ? `
+      <div class="we-footnotes-area" id="we-endnotes-area">
+        <strong style="font-size:11px;display:block;margin-bottom:4px;">Notas de Fim</strong>
+        ${doc.endnotes.map((fn) => `
+          <div class="we-footnote-item" id="${escapeHtml(fn.id)}">
+            <a class="we-footnote-back" data-we-fn-back="ref_${escapeHtml(fn.id)}" title="Voltar ao texto">[F${fn.num}]</a>
+            <span>${escapeHtml(fn.text)}</span>
+          </div>
+        `).join('')}
+      </div>
+    ` : '';
+
+    const pageNumText = cfg.showPageNumber
+      ? (cfg.pageNumberFormat === 'page_of' ? `Página 1 de ${stats.pages}` : '1')
       : '';
 
-    const rulerMarks = orientation === 'landscape'
-      ? [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25]
-      : [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18];
-
     containerEl.innerHTML = `
-      <div class="ese-shell">
-        <div class="ese-sidebar-backdrop${sidebarOpen ? '' : ' is-hidden'}" id="ese-sidebar-backdrop" data-bref-skip="1"></div>
+      <div class="${rootClasses.join(' ')}" id="we-root">
+        <button type="button" class="we-focus-exit-fab" data-we-act="exit-special-mode">Sair do ${focusMode ? 'Modo Foco' : 'Modo Leitura'} (Esc)</button>
 
-        <aside class="ese-sidebar${sidebarOpen ? '' : ' is-hidden'}" id="ese-sidebar" data-bref-skip="1">
-          <div class="ese-side-head">
-            <div class="ese-side-row">
-              <input type="search" class="ese-input" id="ese-search" style="flex:1;min-width:0;" value="${escapeHtml(searchQuery)}" placeholder="Buscar estudos..." autocomplete="off" />
-              <button type="button" class="ese-btn" id="ese-side-close" title="Fechar lista de estudos" aria-label="Fechar lista de estudos">&times;</button>
+        ${renderTitleBarHtml({ doc, saveStatus, ribbonMode, leftPaneOpen })}
+        <div id="we-ribbon-host">
+          ${renderRibbonHtml({ activeTab, ribbonMode, state: edState, doc, showPilcrow, showRuler, leftPaneOpen, rightPaneMode, viewMode })}
+        </div>
+
+        <div class="we-workspace">
+          <div class="we-pane-backdrop${(isNarrow && (leftPaneOpen || rightPaneMode)) ? ' is-open' : ''}" id="we-pane-backdrop"></div>
+          <div id="we-left-host">
+            ${renderLeftPaneHtml({
+              open: leftPaneOpen,
+              tab: leftPaneTab,
+              studies,
+              activeStudyId: doc.id,
+              searchDocs: searchDocsQuery,
+              headings: [],
+              pageCount: stats.pages,
+              searchMatches
+            })}
+          </div>
+
+          <div class="we-stage-col">
+            <div class="we-ruler-h-wrap${(!showRuler || viewMode === 'web') ? ' is-hidden' : ''}" id="we-ruler-h-wrap">
+              ${renderHorizontalRulerHtml({ sheetWidthPx: metrics.widthPx, margins: cfg.margins, indentFirstCm, indentLeftCm, indentRightCm, tabStops })}
             </div>
-            <div class="ese-side-row">
-              <select class="ese-select" id="ese-new-tpl" style="flex:1;min-width:0;" aria-label="Modelo para novo estudo">
-                ${STUDY_TEMPLATES.map((t) => `<option value="${t.id}">${escapeHtml(t.label)}</option>`).join('')}
-              </select>
-              <button type="button" class="ese-btn is-primary" id="ese-new-btn">+ Novo</button>
-            </div>
-          </div>
-          <div class="ese-list" id="ese-list">${buildSidebarListHtml()}</div>
-        </aside>
 
-        <section class="ese-main">
-          <div class="ese-word-tabs-bar" data-bref-skip="1" data-ai-no-translate="1">
-            <div class="ese-qat">
-              <button type="button" class="ese-qat-btn${sidebarOpen ? ' is-active' : ''}" id="ese-qat-list" title="Mostrar/ocultar lista de estudos" aria-expanded="${sidebarOpen ? 'true' : 'false'}">&#9776;</button>
-              <button type="button" class="ese-qat-btn" data-ese-cmd="undo" title="Desfazer">&#8630;</button>
-              <button type="button" class="ese-qat-btn" data-ese-cmd="redo" title="Refazer">&#8631;</button>
-              <button type="button" class="ese-qat-btn" id="ese-qat-pdf" title="Salvar em PDF / Imprimir">PDF</button>
-            </div>
-            ${RIBBON_TABS.map((t) => `
-              <button
-                type="button"
-                class="ese-rtab${t.id === 'file' ? ' ese-rtab--file' : ''}${activeRibbonTab === t.id ? ' is-active' : ''}"
-                data-ese-rtab="${t.id}"
-              >${escapeHtml(t.label)}</button>
-            `).join('')}
-          </div>
+            <div class="we-canvas-scroll" id="we-canvas-scroll">
+              <div class="we-ruler-v${(!showRuler || viewMode !== 'print') ? ' is-hidden' : ''}" id="we-ruler-v"></div>
+              <div class="we-page-scaler" style="transform:scale(${zoom / 100});">
+                <article class="we-sheet${viewMode === 'web' ? ' is-web-view' : ''}${cfg.pageBorder ? ' is-page-border' : ''}" id="we-sheet"
+                  style="width:${metrics.widthPx}px;min-height:${metrics.minHeightPx}px;padding:${metrics.padCss};font-family:${theme.font};${cfg.pageColor ? `background:${cfg.pageColor};` : ''}">
+                  ${cfg.watermark ? `<div class="we-watermark"><span>${escapeHtml(cfg.watermark)}</span></div>` : ''}
 
-          <div class="ese-ribbon-panel" id="ese-ribbon-panel" data-bref-skip="1" data-ai-no-translate="1">
-            ${buildRibbonPanelHtml(cur)}
-          </div>
+                  <div class="we-hf-zone" id="we-header-zone" contenteditable="false" title="Clique duplo para editar o Cabeçalho">
+                    <span class="we-hf-badge">Cabeçalho</span>
+                    <span>${escapeHtml(cfg.headerText || '')}</span>
+                  </div>
 
-          <div class="ese-findbar${findBarOpen ? '' : ' hidden'}" id="ese-findbar" data-bref-skip="1">
-            <input type="search" class="ese-input" id="ese-find-q" placeholder="Localizar no estudo..." style="flex:1 1 150px;" />
-            <input type="text" class="ese-input" id="ese-repl-q" placeholder="Substituir por..." style="flex:1 1 150px;" />
-            <button type="button" class="ese-btn" id="ese-find-go">Localizar</button>
-            <button type="button" class="ese-btn" id="ese-repl-one">Substituir 1</button>
-            <button type="button" class="ese-btn is-primary" id="ese-repl-all">Substituir tudo</button>
-            <button type="button" class="ese-btn" id="ese-find-close">&times;</button>
-          </div>
+                  <div class="we-editor-body${showPilcrow ? ' show-pilcrow' : ''}${cfg.columns === 2 ? ' cols-2' : cfg.columns === 3 ? ' cols-3' : ''}"
+                    id="we-editor-body" contenteditable="true" spellcheck="true"
+                    style="line-height:${applyGlobalSpacingCss(doc)};">${doc.html || '<p><br></p>'}</div>
 
-          <div class="ese-workspace" id="ese-workspace">
-            ${showRuler && pageModeA4 ? `
-              <div class="ese-ruler${orientation === 'landscape' ? ' is-landscape' : ''}" aria-hidden="true">
-                ${rulerMarks.map((cm) => `<span>${cm}</span>`).join('')}
+                  ${footnotesHtml}
+                  ${endnotesHtml}
+
+                  <div class="we-hf-zone" id="we-footer-zone" contenteditable="false" title="Clique duplo para editar o Rodapé" style="display:flex;justify-content:space-between;align-items:center;margin-top:12px;">
+                    <span class="we-hf-badge">Rodapé</span>
+                    <span>${escapeHtml(cfg.footerText || '')}</span>
+                    <span style="font-weight:700;">${escapeHtml(pageNumText)}</span>
+                  </div>
+                </article>
               </div>
-            ` : ''}
-            <div class="ese-page${pageModeA4 ? ' is-a4' : ''}${orientation === 'landscape' ? ' is-landscape' : ''}" id="ese-page" style="transform:scale(${curZoom});${marginStyle}">
-              <div class="ese-doc-header">
-                <input type="text" class="ese-doc-title-inp" id="ese-doc-title" value="${escapeHtml(cur.title || '')}" placeholder="Título do estudo..." />
-                <div class="ese-doc-meta-row">
-                  <input type="text" class="ese-doc-sub-inp" id="ese-doc-sub" value="${escapeHtml(cur.subtitle || '')}" placeholder="Subtítulo ou passagem principal..." />
-                  <input type="text" class="ese-doc-sub-inp" id="ese-doc-author" value="${escapeHtml(cur.author || '')}" placeholder="Autor / Pregador..." style="max-width:210px;" />
-                </div>
-              </div>
-              <div class="ese-canvas" id="ese-canvas" contenteditable="true" spellcheck="${spellcheckOn ? 'true' : 'false'}">${cur.html || '<p><br></p>'}</div>
             </div>
           </div>
 
-          <div class="ese-status">
-            <span id="ese-save-status">Salvo • ${pageModeA4 ? (orientation === 'landscape' ? 'A4 Paisagem' : 'A4 Retrato') : 'Fluido'}</span>
-            <span id="ese-stats"></span>
+          <div id="we-right-host">
+            ${renderRightPaneHtml({ mode: rightPaneMode, doc, findQuery, replaceQuery, findCase, findWhole, findCount: searchMatches.length })}
           </div>
-        </section>
+        </div>
+
+        <div id="we-status-host">
+          ${renderStatusBarHtml({ stats, currentPage: 1, viewMode, zoom })}
+        </div>
+
+        ${backstageOpen ? renderBackstageHtml({ doc, tab: backstageTab, stats }) : ''}
+        ${renderMiniBarHtml()}
+        <div class="we-ctx-menu" id="we-ctx-menu"></div>
+        <input type="file" id="we-import-file" accept=".docx,.html,.htm,.md,.txt" style="display:none;" />
+        <input type="file" id="we-image-file" accept="image/*" style="display:none;" />
       </div>
     `;
 
-    bindEditorEvents(cur);
+    activeCtxMenuEl = containerEl.querySelector('#we-ctx-menu');
+    bindAllEvents();
+    if (leftPaneOpen && leftPaneTab === 'headings') refreshLeftPane();
   }
 
-  function bindEditorEvents(cur) {
-    const titleInp = containerEl.querySelector('#ese-doc-title');
-    const subInp = containerEl.querySelector('#ese-doc-sub');
-    const authorInp = containerEl.querySelector('#ese-doc-author');
-    const editorEl = containerEl.querySelector('#ese-canvas');
-    const statusEl = containerEl.querySelector('#ese-save-status');
-    const statsEl = containerEl.querySelector('#ese-stats');
+  function refreshRibbonOnly() {
+    const host = containerEl.querySelector('#we-ribbon-host');
+    const doc = getActiveDoc();
+    if (!host || !doc) return;
+    const st = engine.queryState();
+    if (!st.inTable && (activeTab === 'table-design' || activeTab === 'table-layout')) activeTab = 'home';
+    if (!st.hasImage && activeTab === 'image-format') activeTab = 'home';
+    host.innerHTML = renderRibbonHtml({ activeTab, ribbonMode, state: st, doc, showPilcrow, showRuler, leftPaneOpen, rightPaneMode, viewMode });
+    bindRibbonEvents(host);
+  }
 
-    applyPageCanvasTypography(editorEl, cur);
-    updateStats(editorEl, statsEl);
-
-    const syncFromDom = () => {
-      const active = getActiveStudy();
-      if (!active || !editorEl) return;
-      active.title = (titleInp ? titleInp.value : active.title) || 'Sem título';
-      active.subtitle = subInp ? subInp.value : '';
-      active.author = authorInp ? authorInp.value : '';
-      active.html = editorEl.innerHTML;
-      updateStats(editorEl, statsEl);
-      scheduleSave(statusEl);
-    };
-
-    titleInp?.addEventListener('input', syncFromDom);
-    subInp?.addEventListener('input', syncFromDom);
-    authorInp?.addEventListener('input', syncFromDom);
-    editorEl?.addEventListener('input', syncFromDom);
-    editorEl?.addEventListener('keyup', () => captureRange(editorEl));
-    editorEl?.addEventListener('mouseup', () => captureRange(editorEl));
-    editorEl?.addEventListener('touchend', () => captureRange(editorEl));
-
-    // Fechar painel lateral ao clicar no fundo ou no botão ×
-    containerEl.querySelector('#ese-sidebar-backdrop')?.addEventListener('click', (ev) => {
-      ev.stopPropagation();
-      closeSidebar();
+  function refreshLeftPane() {
+    const host = containerEl.querySelector('#we-left-host');
+    const doc = getActiveDoc();
+    if (!host || !doc) return;
+    const stats = computeDocumentStats(getEditorEl()?.innerHTML || doc.html);
+    host.innerHTML = renderLeftPaneHtml({
+      open: leftPaneOpen,
+      tab: leftPaneTab,
+      studies,
+      activeStudyId: doc.id,
+      searchDocs: searchDocsQuery,
+      headings: collectHeadings(),
+      pageCount: stats.pages,
+      searchMatches
     });
-    containerEl.querySelector('#ese-side-close')?.addEventListener('click', (ev) => {
-      ev.stopPropagation();
-      closeSidebar();
-    });
+    bindLeftPaneEvents(host);
+  }
 
-    // Abas da Faixa de Opções estilo Word
-    containerEl.querySelectorAll('[data-ese-rtab]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const next = btn.getAttribute('data-ese-rtab') || 'home';
-        if (next === activeRibbonTab) return;
-        persistNow();
-        activeRibbonTab = next;
-        render();
-      });
-    });
+  function refreshRightPane() {
+    const host = containerEl.querySelector('#we-right-host');
+    const doc = getActiveDoc();
+    if (!host || !doc) return;
+    host.innerHTML = renderRightPaneHtml({ mode: rightPaneMode, doc, findQuery, replaceQuery, findCase, findWhole, findCount: searchMatches.length });
+    bindRightPaneEvents(host);
+  }
 
-    // Barra de Acesso Rápido
-    containerEl.querySelector('#ese-qat-list')?.addEventListener('click', (ev) => {
-      ev.stopPropagation();
-      persistNow();
-      sidebarOpen = !sidebarOpen;
-      render();
-    });
-    containerEl.querySelector('#ese-qat-pdf')?.addEventListener('click', () => {
-      persistNow();
-      const active = getActiveStudy();
-      if (active) printOrSaveStudyAsPdf(active, { onToast });
-    });
+  function refreshStatusBar() {
+    const host = containerEl.querySelector('#we-status-host');
+    const ed = getEditorEl();
+    if (!host) return;
+    const stats = computeDocumentStats(ed ? ed.innerHTML : getActiveDoc()?.html);
+    host.innerHTML = renderStatusBarHtml({ stats, currentPage: 1, viewMode, zoom });
+    bindStatusEvents(host);
+  }
 
-    // Barra lateral
-    containerEl.querySelector('#ese-search')?.addEventListener('input', (ev) => {
-      searchQuery = ev.target.value || '';
-      renderSidebarListOnly();
-    });
-    const createNewFromTemplate = (tplSelectId) => {
-      persistNow();
-      const tplId = containerEl.querySelector(tplSelectId)?.value || 'blank';
-      const fresh = createStudyDoc('Novo Estudo Bíblico', tplId);
+  function syncChromeState() {
+    refreshRibbonOnly();
+    refreshStatusBar();
+    updateMiniBarPosition();
+  }
+
+  function updateMiniBarPosition() {
+    const bar = containerEl.querySelector('#we-mini-bar');
+    const ed = getEditorEl();
+    if (!bar || !ed) return;
+    const sel = window.getSelection();
+    if (!sel || !sel.rangeCount || sel.isCollapsed || !ed.contains(sel.anchorNode)) {
+      bar.classList.remove('is-open');
+      return;
+    }
+    const rect = sel.getRangeAt(0).getBoundingClientRect();
+    if (!rect || (rect.width === 0 && rect.height === 0)) {
+      bar.classList.remove('is-open');
+      return;
+    }
+    bar.classList.add('is-open');
+    const top = Math.max(8, rect.top - 42);
+    const left = Math.max(8, Math.min(window.innerWidth - 340, rect.left));
+    bar.style.top = `${top}px`;
+    bar.style.left = `${left}px`;
+  }
+
+  function openPopover(anchorEl, html) {
+    closePopovers();
+    const pop = document.createElement('div');
+    pop.className = 'we-popover';
+    pop.innerHTML = html;
+    document.body.appendChild(pop);
+    const r = anchorEl.getBoundingClientRect();
+    pop.style.top = `${Math.min(window.innerHeight - 240, r.bottom + 6)}px`;
+    pop.style.left = `${Math.max(8, Math.min(window.innerWidth - 280, r.left))}px`;
+    activePopoverEl = pop;
+    return pop;
+  }
+
+  function handleAction(act, anchorEl) {
+    const doc = getActiveDoc();
+    if (!doc) return;
+
+    if (act === 'toggle-left') { leftPaneOpen = !leftPaneOpen; render(); return; }
+    if (act === 'close-left') { leftPaneOpen = false; render(); return; }
+    if (act === 'close-right') { rightPaneMode = ''; render(); return; }
+    if (act === 'new-doc') {
+      persistNow(true);
+      const fresh = createStudyDoc('Novo Estudo Bíblico', 'blank');
       studies.unshift(fresh);
       activeStudyId = fresh.id;
       saveRichStudies(studies);
-      sidebarOpen = false;
-      activeRibbonTab = 'home';
       render();
-      containerEl.querySelector('#ese-doc-title')?.focus();
-    };
-    containerEl.querySelector('#ese-new-btn')?.addEventListener('click', () => createNewFromTemplate('#ese-new-tpl'));
-    containerEl.querySelector('#ese-file-new')?.addEventListener('click', () => createNewFromTemplate('#ese-file-tpl'));
-
-    containerEl.querySelector('#ese-list')?.addEventListener('click', (ev) => {
-      const btn = ev.target.closest('[data-ese-pick]');
-      if (!btn) return;
-      persistNow();
-      activeStudyId = btn.getAttribute('data-ese-pick') || activeStudyId;
-      sidebarOpen = false;
+      onToast('Novo documento criado.');
+      return;
+    }
+    if (act === 'open-import') { containerEl.querySelector('#we-import-file')?.click(); return; }
+    if (act === 'save-now') { persistNow(true); onToast('Documento salvo.'); return; }
+    if (act === 'undo') { engine.exec('undo'); return; }
+    if (act === 'redo') { engine.exec('redo'); return; }
+    if (act === 'print') { persistNow(false); printOrExportPdf(doc, { onToast }); return; }
+    if (act === 'cycle-ribbon') {
+      ribbonMode = ribbonMode === 'full' ? 'compact' : ribbonMode === 'compact' ? 'hidden' : 'full';
       render();
-    });
+      return;
+    }
+    if (act === 'toggle-focus') { focusMode = !focusMode; render(); return; }
+    if (act === 'exit-special-mode') { focusMode = false; if (viewMode === 'reading') viewMode = 'print'; render(); return; }
+    if (act === 'open-backstage') { persistNow(false); backstageOpen = true; render(); return; }
 
-    // Comandos execCommand
-    containerEl.querySelectorAll('[data-ese-cmd]').forEach((btn) => {
-      btn.addEventListener('mousedown', (ev) => ev.preventDefault());
-      btn.addEventListener('click', () => {
-        execCmd(editorEl, btn.getAttribute('data-ese-cmd'));
-        syncFromDom();
-      });
-    });
+    // Área de transferência & Fonte
+    if (act === 'cut') { engine.exec('cut'); return; }
+    if (act === 'copy') { engine.exec('copy'); return; }
+    if (act === 'paste-menu' && anchorEl) {
+      const pop = openPopover(anchorEl, `
+        <button type="button" class="we-ctx-item" data-paste-mode="keep">Manter Formatação Original</button>
+        <button type="button" class="we-ctx-item" data-paste-mode="merge">Mesclar Formatação</button>
+        <button type="button" class="we-ctx-item" data-paste-mode="plain">Manter Somente Texto</button>
+      `);
+      pop.querySelectorAll('[data-paste-mode]').forEach((b) => b.addEventListener('click', async () => {
+        const mode = b.getAttribute('data-paste-mode');
+        closePopovers();
+        try {
+          const txt = await navigator.clipboard.readText();
+          engine.insertHtml(engine.sanitizePastedHtml(txt, mode));
+        } catch (_) {
+          onToast('Use Ctrl+V ou segure no texto para colar.');
+        }
+      }));
+      return;
+    }
+    if (act === 'painter') { engine.startFormatPainter(false); refreshRibbonOnly(); return; }
+    if (act === 'bold') { engine.exec('bold'); return; }
+    if (act === 'italic') { engine.exec('italic'); return; }
+    if (act === 'underline') { engine.exec('underline'); return; }
+    if (act === 'strike') { engine.exec('strikeThrough'); return; }
+    if (act === 'sub') { engine.exec('subscript'); return; }
+    if (act === 'sup') { engine.exec('superscript'); return; }
+    if (act === 'font-inc') { engine.stepFontSize(2); return; }
+    if (act === 'font-dec') { engine.stepFontSize(-2); return; }
+    if (act === 'clear-fmt') { engine.clearFormatting(); return; }
 
-    // Aba Página Inicial
-    containerEl.querySelector('#ese-block-fmt')?.addEventListener('change', (ev) => {
-      execCmd(editorEl, 'formatBlock', `<${ev.target.value || 'P'}>`);
-      syncFromDom();
-    });
-    containerEl.querySelector('#ese-font-fam')?.addEventListener('change', (ev) => {
-      const active = getActiveStudy();
-      if (!active) return;
-      active.fontFamily = ev.target.value || 'serif';
-      applyPageCanvasTypography(editorEl, active);
-      syncFromDom();
-    });
-    containerEl.querySelector('#ese-font-sz')?.addEventListener('change', (ev) => {
-      const px = Number(ev.target.value) || 16;
-      const active = getActiveStudy();
-      if (active) active.fontSize = px;
-      applyInlineFontSizePx(editorEl, px);
-      syncFromDom();
-    });
-    containerEl.querySelector('#ese-fore-color')?.addEventListener('input', (ev) => { execCmd(editorEl, 'foreColor', ev.target.value); syncFromDom(); });
-    containerEl.querySelector('#ese-back-color')?.addEventListener('input', (ev) => { execCmd(editorEl, 'hiliteColor', ev.target.value); syncFromDom(); });
-    containerEl.querySelector('#ese-ins-check')?.addEventListener('click', () => {
-      insertHtml(editorEl, '<div><input type="checkbox" /> <span>Item</span></div>');
-      syncFromDom();
-    });
+    if (act === 'underline-menu' && anchorEl) {
+      const pop = openPopover(anchorEl, `
+        <button type="button" class="we-ctx-item" data-ul-st="solid">Sublinhado Simples</button>
+        <button type="button" class="we-ctx-item" data-ul-st="double">Sublinhado Duplo</button>
+        <button type="button" class="we-ctx-item" data-ul-st="dotted">Pontilhado</button>
+        <button type="button" class="we-ctx-item" data-ul-st="dashed">Tracejado</button>
+        <button type="button" class="we-ctx-item" data-ul-st="wavy">Ondulado</button>
+      `);
+      pop.querySelectorAll('[data-ul-st]').forEach((b) => b.addEventListener('click', () => {
+        engine.setUnderlineStyle(b.getAttribute('data-ul-st'));
+        closePopovers();
+      }));
+      return;
+    }
 
-    // Aba Inserir
-    containerEl.querySelector('#ese-ins-bible-res')?.addEventListener('click', () => {
-      captureRange(editorEl);
+    if (act === 'case-menu' && anchorEl) {
+      const pop = openPopover(anchorEl, `
+        <button type="button" class="we-ctx-item" data-case="sentence">Primeira letra da frase</button>
+        <button type="button" class="we-ctx-item" data-case="lower">minúsculas</button>
+        <button type="button" class="we-ctx-item" data-case="upper">MAIÚSCULAS</button>
+        <button type="button" class="we-ctx-item" data-case="title">Cada Palavra Em Maiúscula</button>
+        <button type="button" class="we-ctx-item" data-case="toggle">aLTERNAR</button>
+      `);
+      pop.querySelectorAll('[data-case]').forEach((b) => b.addEventListener('click', () => {
+        engine.transformCase(b.getAttribute('data-case'));
+        closePopovers();
+      }));
+      return;
+    }
+
+    if ((act === 'color-menu' || act === 'hilite-menu' || act === 'page-color-menu' || act === 'cell-bg-menu' || act === 'para-shading') && anchorEl) {
+      const mode = act === 'hilite-menu' ? 'hilite' : act === 'page-color-menu' ? 'page' : act === 'cell-bg-menu' ? 'cell' : act === 'para-shading' ? 'para' : 'color';
+      const pop = openPopover(anchorEl, renderColorPopoverHtml(mode));
+      pop.querySelectorAll('[data-we-pick-color]').forEach((b) => b.addEventListener('click', () => {
+        let c = b.getAttribute('data-we-pick-color');
+        if (c === 'custom') c = pop.querySelector('#we-custom-color')?.value || '#2563eb';
+        if (mode === 'color') engine.exec('foreColor', c || 'inherit');
+        else if (mode === 'hilite') engine.exec('hiliteColor', c || 'transparent');
+        else if (mode === 'para') engine.setParagraphShading(c);
+        else if (mode === 'cell') engine.tableAction('cell-bg', c);
+        else if (mode === 'page') { doc.pageConfig.pageColor = c; persistNow(false); render(); }
+        closePopovers();
+      }));
+      return;
+    }
+
+    // Parágrafo
+    if (act === 'ul') { engine.setListType('ul'); return; }
+    if (act === 'ol') { engine.setListType('ol'); return; }
+    if (act === 'indent') { engine.exec('indent'); return; }
+    if (act === 'outdent') { engine.exec('outdent'); return; }
+    if (act === 'sort-asc') { engine.sortSelectedParagraphs('asc'); return; }
+    if (act === 'toggle-pilcrow') { showPilcrow = !showPilcrow; render(); return; }
+    if (act === 'align-left') { engine.exec('justifyLeft'); return; }
+    if (act === 'align-center') { engine.exec('justifyCenter'); return; }
+    if (act === 'align-right') { engine.exec('justifyRight'); return; }
+    if (act === 'align-justify') { engine.exec('justifyFull'); return; }
+    if (act === 'para-border' && anchorEl) {
+      const pop = openPopover(anchorEl, `
+        <button type="button" class="we-ctx-item" data-pb="bottom">Borda Inferior</button>
+        <button type="button" class="we-ctx-item" data-pb="top">Borda Superior</button>
+        <button type="button" class="we-ctx-item" data-pb="left">Borda Esquerda</button>
+        <button type="button" class="we-ctx-item" data-pb="all">Todas as Bordas</button>
+        <button type="button" class="we-ctx-item" data-pb="none">Sem Bordas</button>
+      `);
+      pop.querySelectorAll('[data-pb]').forEach((b) => b.addEventListener('click', () => {
+        engine.setParagraphBorder(b.getAttribute('data-pb'));
+        closePopovers();
+      }));
+      return;
+    }
+
+    // Painéis direitos
+    if (act === 'open-styles') { rightPaneMode = rightPaneMode === 'styles' ? '' : 'styles'; render(); return; }
+    if (act === 'open-find' || act === 'open-replace') {
+      rightPaneMode = 'find';
+      render();
+      window.setTimeout(() => containerEl.querySelector('#we-find-input')?.focus(), 40);
+      return;
+    }
+    if (act === 'open-comments') { rightPaneMode = rightPaneMode === 'comments' ? '' : 'comments'; render(); return; }
+    if (act === 'select-all') { engine.exec('selectAll'); return; }
+
+    // Inserir (App + Word)
+    if (act === 'insert-bible') {
+      engine.saveSelection();
       openResourceInsertDialog({
-        initialKind: 'bible',
-        initialLocation: { book: state.book || 1, chapter: state.chapter || 1, verse: state.verse || 1 },
-        onInsert: (payload) => {
-          if (!payload || !payload.htmlBlock) return;
-          insertHtml(editorEl, payload.htmlBlock);
-          syncFromDom();
-          onToast(`${payload.title} inserido no estudo.`);
-        }
+        onInsert: ({ html }) => { engine.insertHtml(`${html}<p><br></p>`); onToast('Trecho inserido no documento.'); }
       });
-    });
-
-    containerEl.querySelector('#ese-ins-voice')?.addEventListener('click', () => {
-      captureRange(editorEl);
+      return;
+    }
+    if (act === 'voice-dictation') {
+      engine.saveSelection();
       openVoiceDictationDialog({
-        title: 'Ditar no Estudo (Voz → Texto)',
-        insertLabel: 'Inserir no estudo',
-        onInsertText: (txt) => {
-          insertHtml(editorEl, `<p>${escapeHtml(txt)}</p>`);
-          syncFromDom();
-          onToast('Texto ditado inserido no estudo.');
-        }
+        onInsert: (text) => { engine.insertHtml(`<p>${escapeHtml(text)}</p>`); onToast('Texto ditado inserido.'); }
       });
-    });
-
-    containerEl.querySelector('#ese-ins-ocr')?.addEventListener('click', () => {
-      captureRange(editorEl);
+      return;
+    }
+    if (act === 'ocr-scan') {
+      engine.saveSelection();
       openVisionOcrScannerDialog({
-        title: 'Digitalizar Página / Foto (OCR)',
-        insertLabel: 'Inserir no estudo',
-        onInsertText: (txt) => {
-          const paras = String(txt || '').split(/\n{2,}/).map((p) => `<p>${escapeHtml(p).replace(/\n/g, '<br>')}</p>`).join('');
-          insertHtml(editorEl, paras || `<p>${escapeHtml(txt)}</p>`);
-          syncFromDom();
-          onToast('Texto extraído inserido no estudo.');
-        }
+        onInsert: (text) => { engine.insertHtml(`<p>${escapeHtml(text).replace(/\n/g, '<br>')}</p>`); onToast('Texto OCR inserido.'); }
       });
-    });
-
-    containerEl.querySelector('#ese-ins-youtube')?.addEventListener('click', () => {
-      captureRange(editorEl);
-      const doc = getActiveDoc();
-      const seed = (doc && doc.title && doc.title !== 'Novo estudo') ? doc.title : 'estudo bíblico';
+      return;
+    }
+    if (act === 'youtube-videos') {
+      engine.saveSelection();
       openYouTubeStudyVideosDialog({
-        initialQuery: seed,
-        title: 'Pesquisar Vídeos de Estudo (YouTube)',
-        onInsertLink: (vid) => {
-          const block = `<p><strong>Vídeo de referência:</strong> <a href="${escapeHtml(vid.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(vid.title)}</a> — ${escapeHtml(vid.channelTitle)}</p>`;
-          insertHtml(editorEl, block);
-          syncFromDom();
-          onToast('Link do vídeo inserido no estudo.');
-        }
+        initialQuery: doc.title || 'Estudo Bíblico',
+        onInsert: (text) => { engine.insertHtml(`<p>${escapeHtml(text)}</p>`); }
       });
-    });
-
-    containerEl.querySelector('#ese-ins-table')?.addEventListener('click', () => {
-      captureRange(editorEl);
-      const raw = window.prompt('Tamanho da tabela (linhas x colunas, ex.: 3x3):', '3x3');
-      if (!raw) return;
-      const m = /(\d+)\s*[xX×, ]\s*(\d+)/.exec(raw.trim());
-      const rows = Math.max(1, Math.min(20, Number(m ? m[1] : 3) || 3));
-      const cols = Math.max(1, Math.min(8, Number(m ? m[2] : 3) || 3));
-      let thead = '<thead><tr>';
-      for (let c = 0; c < cols; c++) thead += `<th>Coluna ${c + 1}</th>`;
-      thead += '</tr></thead><tbody>';
-      for (let r = 0; r < rows; r++) {
-        thead += '<tr>';
-        for (let c = 0; c < cols; c++) thead += '<td>&nbsp;</td>';
-        thead += '</tr>';
-      }
-      thead += '</tbody>';
-      insertHtml(editorEl, `<table>${thead}</table><p><br></p>`);
-      syncFromDom();
-    });
-
-    containerEl.querySelector('#ese-tbl-row')?.addEventListener('click', () => {
-      const sel = window.getSelection && window.getSelection();
-      const node = sel && sel.anchorNode ? (sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement) : null;
-      const tbl = node && node.closest ? node.closest('table') : null;
-      if (!tbl) { onToast('Posicione o cursor dentro de uma tabela.'); return; }
-      const cols = (tbl.rows[0] && tbl.rows[0].cells.length) || 2;
-      const tr = tbl.insertRow(-1);
-      for (let c = 0; c < cols; c++) { tr.insertCell(-1).innerHTML = '&nbsp;'; }
-      syncFromDom();
-    });
-
-    containerEl.querySelector('#ese-tbl-col')?.addEventListener('click', () => {
-      const sel = window.getSelection && window.getSelection();
-      const node = sel && sel.anchorNode ? (sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement) : null;
-      const tbl = node && node.closest ? node.closest('table') : null;
-      if (!tbl) { onToast('Posicione o cursor dentro de uma tabela.'); return; }
-      Array.from(tbl.rows).forEach((row, idx) => {
-        const cell = document.createElement(idx === 0 && row.parentElement && row.parentElement.tagName === 'THEAD' ? 'th' : 'td');
-        cell.innerHTML = idx === 0 ? 'Coluna' : '&nbsp;';
-        row.appendChild(cell);
+      return;
+    }
+    if (act === 'page-break') { engine.insertHtml('<hr class="we-page-break" /><p><br></p>'); return; }
+    if (act === 'table-menu' && anchorEl) {
+      const pop = openPopover(anchorEl, renderTableGridPopoverHtml());
+      const lbl = pop.querySelector('#we-tbl-grid-lbl');
+      const cells = Array.from(pop.querySelectorAll('.we-tbl-cell'));
+      cells.forEach((cell) => {
+        const r = Number(cell.getAttribute('data-tbl-r'));
+        const c = Number(cell.getAttribute('data-tbl-c'));
+        cell.addEventListener('mouseenter', () => {
+          if (lbl) lbl.textContent = `Tabela ${r} × ${c}`;
+          cells.forEach((o) => o.classList.toggle('is-hot', Number(o.getAttribute('data-tbl-r')) <= r && Number(o.getAttribute('data-tbl-c')) <= c));
+        });
+        cell.addEventListener('click', () => { engine.insertTable(r, c); closePopovers(); });
       });
-      syncFromDom();
-    });
-
-    const imgFileInp = containerEl.querySelector('#ese-img-file');
-    containerEl.querySelector('#ese-ins-img')?.addEventListener('click', () => { captureRange(editorEl); imgFileInp?.click(); });
-    imgFileInp?.addEventListener('change', () => {
-      const f = imgFileInp.files && imgFileInp.files[0];
-      if (!f) return;
-      const reader = new FileReader();
-      reader.onload = () => {
-        if (reader.result) {
-          insertHtml(editorEl, `<figure style="margin:10px 0;"><img src="${String(reader.result)}" alt="${escapeHtml(f.name)}" /></figure><p><br></p>`);
-          syncFromDom();
-        }
-      };
-      reader.readAsDataURL(f);
-      imgFileInp.value = '';
-    });
-
-    containerEl.querySelector('#ese-ins-callout')?.addEventListener('click', () => {
-      captureRange(editorEl);
-      const kind = window.prompt('Tipo de caixa: 1 = Nota, 2 = Atenção, 3 = Texto Original', '1');
-      if (!kind) return;
-      const cls = kind === '2' ? 'ese-callout ese-callout--warn' : (kind === '3' ? 'ese-callout ese-callout--orig' : 'ese-callout');
-      const title = kind === '2' ? 'Atenção:' : (kind === '3' ? 'Nota do Original:' : 'Observação:');
-      insertHtml(editorEl, `<div class="${cls}"><strong>${title}</strong> Escreva aqui...</div><p><br></p>`);
-      syncFromDom();
-    });
-
-    containerEl.querySelector('#ese-ins-link')?.addEventListener('click', () => {
-      captureRange(editorEl);
-      const url = window.prompt('Endereço do link (https://...):', 'https://');
-      if (url && url.trim()) { execCmd(editorEl, 'createLink', url.trim()); syncFromDom(); }
-    });
-
-    containerEl.querySelector('#ese-ins-pgbreak')?.addEventListener('click', () => {
-      insertHtml(editorEl, '<hr class="ese-page-break" /><p><br></p>');
-      syncFromDom();
-      onToast('Quebra de página inserida.');
-    });
-
-    containerEl.querySelector('#ese-ins-date')?.addEventListener('click', () => {
-      insertHtml(editorEl, `<span>${escapeHtml(new Date().toLocaleDateString('pt-BR', { dateStyle: 'long' }))}</span>`);
-      syncFromDom();
-    });
-
-    containerEl.querySelector('#ese-ins-toc')?.addEventListener('click', () => {
-      const tocHtml = buildAutoTocHtml(editorEl);
-      if (!tocHtml) { onToast('Adicione títulos (Título 1, 2 ou 3) antes de gerar o sumário.'); return; }
-      const existing = editorEl.querySelector('[data-auto-toc="1"]');
-      if (existing) existing.remove();
-      editorEl.insertAdjacentHTML('afterbegin', tocHtml);
-      syncFromDom();
-      onToast('Sumário automático gerado no início do estudo.');
-    });
-
-    // Aba Layout
-    containerEl.querySelector('#ese-toggle-a4')?.addEventListener('click', () => { pageModeA4 = !pageModeA4; render(); });
-    containerEl.querySelectorAll('[data-ese-orient]').forEach((btn) => {
-      btn.addEventListener('click', () => { orientation = btn.getAttribute('data-ese-orient') || 'portrait'; render(); });
-    });
-    containerEl.querySelectorAll('[data-ese-margin]').forEach((btn) => {
-      btn.addEventListener('click', () => { marginPreset = btn.getAttribute('data-ese-margin') || 'normal'; render(); });
-    });
-    containerEl.querySelector('#ese-line-h')?.addEventListener('change', (ev) => {
-      const active = getActiveStudy();
-      if (!active) return;
-      active.lineHeight = Number(ev.target.value) || 1.68;
-      applyPageCanvasTypography(editorEl, active);
-      syncFromDom();
-    });
-
-    // Aba Revisão
-    containerEl.querySelector('#ese-toggle-find')?.addEventListener('click', () => {
-      findBarOpen = !findBarOpen;
-      render();
-      if (findBarOpen) containerEl.querySelector('#ese-find-q')?.focus();
-    });
-    containerEl.querySelector('#ese-toggle-spell')?.addEventListener('click', () => { spellcheckOn = !spellcheckOn; render(); });
-    containerEl.querySelector('#ese-word-count-btn')?.addEventListener('click', () => {
-      const plain = stripHtmlToPlain(editorEl ? editorEl.innerHTML : '');
-      const words = plain ? plain.split(/\s+/).filter(Boolean).length : 0;
-      onToast(`${words} palavras • ${plain.length} caracteres • ~${Math.max(1, Math.round(words / 130))} min de leitura`);
-    });
-
-    containerEl.querySelector('#ese-find-close')?.addEventListener('click', () => { findBarOpen = false; render(); });
-    containerEl.querySelector('#ese-find-go')?.addEventListener('click', () => {
-      const q = containerEl.querySelector('#ese-find-q')?.value || '';
-      if (q && typeof window.find === 'function' && !window.find(q, false, false, true, false, false, false)) {
-        onToast(`"${q}" não encontrado.`);
+      pop.querySelector('[data-we-act="insert-table-prompt"]')?.addEventListener('click', () => {
+        closePopovers();
+        const r = Number(window.prompt('Número de linhas:', '4')) || 4;
+        const c = Number(window.prompt('Número de colunas:', '3')) || 3;
+        engine.insertTable(r, c);
+      });
+      return;
+    }
+    if (act === 'insert-image') { containerEl.querySelector('#we-image-file')?.click(); return; }
+    if (act === 'insert-link') {
+      engine.saveSelection();
+      const url = window.prompt('Endereço do link (URL):', 'https://');
+      if (url && url.trim()) engine.exec('createLink', url.trim());
+      return;
+    }
+    if (act === 'insert-bookmark') {
+      const name = window.prompt('Nome do Indicador (Bookmark):');
+      if (name && name.trim()) {
+        const slug = `bm_${name.trim().replace(/\W+/g, '_')}`;
+        engine.insertHtml(`<a id="${escapeHtml(slug)}" data-bookmark="${escapeHtml(name.trim())}" style="color:var(--we-accent);font-weight:700;">[${escapeHtml(name.trim())}]</a> `);
       }
-    });
-    containerEl.querySelector('#ese-repl-one')?.addEventListener('click', () => {
-      const q = containerEl.querySelector('#ese-find-q')?.value || '';
-      const r = containerEl.querySelector('#ese-repl-q')?.value || '';
-      if (!q || !editorEl) return;
-      const walker = document.createTreeWalker(editorEl, NodeFilter.SHOW_TEXT);
-      let node;
-      while ((node = walker.nextNode())) {
-        const idx = node.nodeValue.indexOf(q);
-        if (idx >= 0) {
-          node.nodeValue = node.nodeValue.slice(0, idx) + r + node.nodeValue.slice(idx + q.length);
-          syncFromDom();
-          onToast('1 ocorrência substituída.');
-          return;
+      return;
+    }
+    if (act === 'insert-xref') {
+      const hs = collectHeadings();
+      if (!hs.length) { onToast('Adicione títulos ao documento para criar uma referência cruzada.'); return; }
+      const listTxt = hs.map((h, i) => `${i + 1}. ${h.text}`).join('\n');
+      const idx = Number(window.prompt(`Escolha o número do título:\n${listTxt}`, '1')) - 1;
+      const target = hs[idx];
+      if (target) engine.insertHtml(`<a href="#${escapeHtml(target.id)}" data-we-toc-jump="${escapeHtml(target.id)}" style="color:var(--we-accent);text-decoration:underline;">Veja: ${escapeHtml(target.text)}</a>`);
+      return;
+    }
+    if (act === 'new-comment') {
+      const id = engine.insertComment(doc);
+      if (id) { rightPaneMode = 'comments'; persistNow(false); render(); }
+      return;
+    }
+    if (act === 'edit-header' || act === 'edit-footer') {
+      const z = containerEl.querySelector(act === 'edit-header' ? '#we-header-zone' : '#we-footer-zone');
+      if (z) enterHeaderFooterEdit(z);
+      return;
+    }
+    if (act === 'toggle-pagenum') { doc.pageConfig.showPageNumber = !doc.pageConfig.showPageNumber; persistNow(false); render(); return; }
+    if (act === 'insert-textbox') { engine.insertHtml('<div class="we-textbox"><p><strong>Caixa de Texto:</strong> Escreva seu destaque aqui.</p></div><p><br></p>'); return; }
+    if (act === 'insert-hr') { engine.insertHtml('<hr style="border:0;border-top:1.5px solid var(--we-border);margin:14px 0;" /><p><br></p>'); return; }
+    if (act === 'toggle-dropcap') {
+      const blk = engine.getActiveBlock();
+      if (blk) { blk.classList.toggle('we-dropcap'); scheduleSave(); }
+      return;
+    }
+    if (act === 'insert-date') {
+      engine.insertHtml(`<span>${new Date().toLocaleDateString('pt-BR', { day: '2-digit', month: 'long', year: 'numeric' })}</span>`);
+      return;
+    }
+    if (act === 'symbol-menu' && anchorEl) {
+      const pop = openPopover(anchorEl, renderSymbolsPopoverHtml());
+      pop.querySelectorAll('[data-we-sym]').forEach((b) => b.addEventListener('click', () => {
+        engine.insertHtml(escapeHtml(b.getAttribute('data-we-sym')));
+        closePopovers();
+      }));
+      return;
+    }
+
+    // Design & Layout
+    if (act === 'set-watermark') {
+      const wm = window.prompt('Texto da Marca d\'água (deixe vazio para remover):', doc.pageConfig.watermark || 'RASCUNHO');
+      if (wm !== null) { doc.pageConfig.watermark = wm.trim(); persistNow(false); render(); }
+      return;
+    }
+    if (act === 'toggle-page-border') { doc.pageConfig.pageBorder = !doc.pageConfig.pageBorder; persistNow(false); render(); return; }
+    if (act === 'orient-portrait') { doc.pageConfig.orientation = 'portrait'; persistNow(false); render(); return; }
+    if (act === 'orient-landscape') { doc.pageConfig.orientation = 'landscape'; persistNow(false); render(); return; }
+    if (act === 'custom-margins') {
+      const m = doc.pageConfig.margins;
+      const val = window.prompt('Margens em cm (Superior, Direita, Inferior, Esquerda):', `${m.top}, ${m.right}, ${m.bottom}, ${m.left}`);
+      if (val) {
+        const nums = val.split(',').map((n) => Math.max(0.5, Math.min(8, parseFloat(n.trim()) || 2.5)));
+        if (nums.length === 4) {
+          doc.pageConfig.margins = { top: nums[0], right: nums[1], bottom: nums[2], left: nums[3] };
+          persistNow(false);
+          render();
         }
       }
-      onToast(`"${q}" não encontrado.`);
-    });
-    containerEl.querySelector('#ese-repl-all')?.addEventListener('click', () => {
-      const q = containerEl.querySelector('#ese-find-q')?.value || '';
-      const r = containerEl.querySelector('#ese-repl-q')?.value || '';
-      if (!q || !editorEl) return;
-      let count = 0;
-      const walker = document.createTreeWalker(editorEl, NodeFilter.SHOW_TEXT);
-      let node;
-      while ((node = walker.nextNode())) {
-        if (node.nodeValue.includes(q)) {
-          const parts = node.nodeValue.split(q);
-          count += parts.length - 1;
-          node.nodeValue = parts.join(r);
-        }
+      return;
+    }
+
+    // Referências & Revisão
+    if (act === 'insert-toc') { engine.insertAutoToc(); return; }
+    if (act === 'insert-footnote') { engine.insertFootnote(doc, false); persistNow(false); render(); return; }
+    if (act === 'insert-endnote') { engine.insertFootnote(doc, true); persistNow(false); render(); return; }
+    if (act === 'next-footnote') {
+      const refs = Array.from(getEditorEl()?.querySelectorAll('.we-fn-ref') || []);
+      if (!refs.length) { onToast('Nenhuma nota de rodapé neste documento.'); return; }
+      const target = refs[fnNavIdx % refs.length];
+      fnNavIdx++;
+      target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
+    if (act === 'insert-citation') {
+      const ref = window.prompt('Referência bibliográfica (Autor, Obra, Ano, Página):', 'SILVA, João. Comentário Exegético. 2024, p. 42.');
+      if (ref && ref.trim()) engine.insertHtml(`<blockquote><p>${escapeHtml(ref.trim())}</p></blockquote><p><br></p>`);
+      return;
+    }
+    if (act === 'word-count') {
+      const st = computeDocumentStats(getEditorEl()?.innerHTML || doc.html);
+      window.alert(
+        `Contagem de Palavras:\n\n` +
+        `• Páginas (est.): ${st.pages}\n` +
+        `• Palavras: ${st.words.toLocaleString('pt-BR')}\n` +
+        `• Caracteres (sem espaços): ${st.charsNoSpaces.toLocaleString('pt-BR')}\n` +
+        `• Caracteres (com espaços): ${st.charsWithSpaces.toLocaleString('pt-BR')}\n` +
+        `• Parágrafos: ${st.paragraphs}\n` +
+        `• Linhas: ${st.lines}`
+      );
+      return;
+    }
+    if (act === 'toggle-tc') {
+      engine.setTrackChanges(!engine.isTrackChanges());
+      onToast(engine.isTrackChanges() ? 'Controle de Alterações ATIVADO.' : 'Controle de Alterações desativado.');
+      refreshRibbonOnly();
+      return;
+    }
+    if (act === 'tc-accept-all') { engine.acceptRejectTrackChanges('accept-all'); return; }
+    if (act === 'tc-reject-all') { engine.acceptRejectTrackChanges('reject-all'); return; }
+
+    // Localizar e Substituir
+    if (act === 'do-find') { runFind(); return; }
+    if (act === 'do-replace-one') { runReplace(false); return; }
+    if (act === 'do-replace-all') { runReplace(true); return; }
+
+    if (act === 'goto-page') {
+      const p = Number(window.prompt('Ir para a página:', '1'));
+      if (p > 0) jumpToPage(p);
+    }
+  }
+
+  function runFind() {
+    const ed = getEditorEl();
+    if (!ed) return;
+    findQuery = containerEl.querySelector('#we-find-input')?.value || '';
+    findCase = Boolean(containerEl.querySelector('#we-find-case')?.checked);
+    findWhole = Boolean(containerEl.querySelector('#we-find-whole')?.checked);
+    searchMatches = [];
+    if (findQuery) {
+      const escaped = findQuery.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const re = new RegExp(findWhole ? `\\b${escaped}\\b` : escaped, findCase ? 'g' : 'gi');
+      const txt = ed.textContent || '';
+      let m;
+      while ((m = re.exec(txt)) !== null && searchMatches.length < 100) {
+        const start = Math.max(0, m.index - 24);
+        const end = Math.min(txt.length, m.index + m[0].length + 28);
+        searchMatches.push({ index: m.index, snippet: `…${txt.slice(start, end)}…` });
       }
-      if (count > 0) { syncFromDom(); onToast(`${count} ocorrência(s) substituída(s).`); }
-      else onToast(`"${q}" não encontrado.`);
-    });
+      if (typeof window.find === 'function') window.find(findQuery, findCase, false, true, findWhole);
+    }
+    refreshRightPane();
+    if (leftPaneOpen) { leftPaneTab = 'results'; refreshLeftPane(); }
+  }
 
-    // Aba Exibir
-    containerEl.querySelector('#ese-toggle-side')?.addEventListener('click', (ev) => {
-      ev.stopPropagation();
-      persistNow();
-      sidebarOpen = !sidebarOpen;
-      render();
-    });
-    containerEl.querySelector('#ese-toggle-ruler')?.addEventListener('click', () => { showRuler = !showRuler; render(); });
-    containerEl.querySelector('#ese-zoom-out')?.addEventListener('click', () => { zoomIdx = Math.max(0, zoomIdx - 1); render(); });
-    containerEl.querySelector('#ese-zoom-in')?.addEventListener('click', () => { zoomIdx = Math.min(ZOOM_LEVELS.length - 1, zoomIdx + 1); render(); });
-    containerEl.querySelector('#ese-zoom-reset')?.addEventListener('click', () => { zoomIdx = 2; render(); });
+  function runReplace(all = false) {
+    const ed = getEditorEl();
+    if (!ed) return;
+    findQuery = containerEl.querySelector('#we-find-input')?.value || '';
+    replaceQuery = containerEl.querySelector('#we-replace-input')?.value || '';
+    findCase = Boolean(containerEl.querySelector('#we-find-case')?.checked);
+    findWhole = Boolean(containerEl.querySelector('#we-find-whole')?.checked);
+    if (!findQuery) return;
+    const escaped = findQuery.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const re = new RegExp(findWhole ? `\\b${escaped}\\b` : escaped, `${all ? 'g' : ''}${findCase ? '' : 'i'}`);
+    let count = 0;
+    const walker = document.createTreeWalker(ed, NodeFilter.SHOW_TEXT);
+    const nodes = [];
+    let n;
+    while ((n = walker.nextNode())) nodes.push(n);
+    for (const tn of nodes) {
+      if (re.test(tn.nodeValue)) {
+        tn.nodeValue = tn.nodeValue.replace(re, () => { count++; return replaceQuery; });
+        if (!all && count > 0) break;
+      }
+    }
+    if (count > 0) {
+      scheduleSave();
+      onToast(`${count} substituição(ões) realizada(s).`);
+      runFind();
+    } else {
+      onToast('Nenhuma ocorrência encontrada.');
+    }
+  }
 
-    // Aba Arquivo
-    const handlePdfOrPrint = () => { persistNow(); const active = getActiveStudy(); if (active) printOrSaveStudyAsPdf(active, { onToast }); };
-    containerEl.querySelector('#ese-save-pdf')?.addEventListener('click', handlePdfOrPrint);
-    containerEl.querySelector('#ese-print-btn')?.addEventListener('click', handlePdfOrPrint);
-    containerEl.querySelector('#ese-exp-doc')?.addEventListener('click', () => { persistNow(); const a = getActiveStudy(); if (a && exportStudyToWordDoc(a)) onToast('Exportado em formato Word (.doc).'); });
-    containerEl.querySelector('#ese-exp-html')?.addEventListener('click', () => { persistNow(); const a = getActiveStudy(); if (a && exportStudyToHtml(a)) onToast('Exportado em HTML.'); });
-    containerEl.querySelector('#ese-exp-md')?.addEventListener('click', () => { persistNow(); const a = getActiveStudy(); if (a && exportStudyToMarkdown(a)) onToast('Exportado em Markdown (.md).'); });
-    containerEl.querySelector('#ese-dup-doc')?.addEventListener('click', () => {
-      persistNow();
-      const active = getActiveStudy();
-      if (!active) return;
-      const copy = { ...active, id: genStudyId(), title: `${active.title || 'Estudo'} (Cópia)`, pinned: false, createdAt: Date.now(), updatedAt: Date.now() };
-      studies.unshift(copy);
-      activeStudyId = copy.id;
-      saveRichStudies(studies);
-      render();
-      onToast('Estudo duplicado.');
+  function jumpToPage(p) {
+    const sc = containerEl.querySelector('#we-canvas-scroll');
+    if (!sc) return;
+    const approxY = Math.max(0, (p - 1) * 900);
+    sc.scrollTo({ top: approxY, behavior: 'smooth' });
+  }
+
+  function enterHeaderFooterEdit(zoneEl) {
+    const sheet = containerEl.querySelector('#we-sheet');
+    if (!sheet || !zoneEl) return;
+    sheet.classList.add('is-hf-editing');
+    zoneEl.classList.add('is-editing');
+    zoneEl.setAttribute('contenteditable', 'true');
+    zoneEl.focus();
+  }
+
+  function exitHeaderFooterEdit() {
+    const sheet = containerEl.querySelector('#we-sheet');
+    if (!sheet) return;
+    sheet.classList.remove('is-hf-editing');
+    containerEl.querySelectorAll('.we-hf-zone.is-editing').forEach((z) => {
+      z.classList.remove('is-editing');
+      z.setAttribute('contenteditable', 'false');
     });
-    containerEl.querySelector('#ese-pin-doc')?.addEventListener('click', () => {
-      const active = getActiveStudy();
-      if (!active) return;
-      active.pinned = !active.pinned;
-      studies.sort((a, b) => (Number(Boolean(b.pinned)) - Number(Boolean(a.pinned))) || ((Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0)));
-      persistNow();
+    persistNow(false);
+  }
+
+  function openContextMenu(ev) {
+    const ed = getEditorEl();
+    if (!ed || !ed.contains(ev.target) || !activeCtxMenuEl) return;
+    ev.preventDefault();
+    lastCtxTarget = ev.target;
+    const isImg = ev.target.tagName === 'IMG';
+    const isLink = Boolean(ev.target.closest('a'));
+    const isTbl = Boolean(ev.target.closest('td, th'));
+
+    let items = '';
+    if (isImg) {
+      engine.selectImage(ev.target);
+      items = `
+        <button type="button" class="we-ctx-item" data-we-img="width:50">Redimensionar 50%</button>
+        <button type="button" class="we-ctx-item" data-we-img="width:100">Largura Total (100%)</button>
+        <button type="button" class="we-ctx-item" data-we-img="wrap:left">Quebra à Esquerda</button>
+        <button type="button" class="we-ctx-item" data-we-img="caption">Adicionar Legenda</button>
+        <div class="we-ctx-sep"></div>
+        <button type="button" class="we-ctx-item" data-we-img="delete" style="color:#dc2626;">Excluir Imagem</button>
+      `;
+    } else if (isLink) {
+      const a = ev.target.closest('a');
+      items = `
+        <button type="button" class="we-ctx-item" data-ctx-link="open">Abrir Link</button>
+        <button type="button" class="we-ctx-item" data-ctx-link="edit">Editar Link</button>
+        <button type="button" class="we-ctx-item" data-ctx-link="copy">Copiar Endereço</button>
+        <button type="button" class="we-ctx-item" data-ctx-link="remove" style="color:#dc2626;">Remover Link</button>
+      `;
+      lastCtxTarget = a;
+    } else if (isTbl) {
+      items = `
+        <button type="button" class="we-ctx-item" data-we-tbl="add-row-below">Inserir Linha Abaixo</button>
+        <button type="button" class="we-ctx-item" data-we-tbl="add-col-right">Inserir Coluna à Direita</button>
+        <button type="button" class="we-ctx-item" data-we-tbl="merge-right">Mesclar Célula à Direita</button>
+        <button type="button" class="we-ctx-item" data-we-tbl="del-row">Excluir Linha</button>
+        <div class="we-ctx-sep"></div>
+        <button type="button" class="we-ctx-item" data-we-tbl="del-table" style="color:#dc2626;">Excluir Tabela</button>
+      `;
+    } else {
+      items = `
+        <button type="button" class="we-ctx-item" data-we-act="cut">Recortar</button>
+        <button type="button" class="we-ctx-item" data-we-act="copy">Copiar</button>
+        <div class="we-ctx-sep"></div>
+        <button type="button" class="we-ctx-item" data-we-act="bold">Negrito</button>
+        <button type="button" class="we-ctx-item" data-we-act="insert-link">Inserir Link</button>
+        <button type="button" class="we-ctx-item" data-we-act="new-comment">Novo Comentário</button>
+        <button type="button" class="we-ctx-item" data-we-act="insert-bible">Inserir Passagem Bíblica</button>
+      `;
+    }
+
+    activeCtxMenuEl.innerHTML = items;
+    activeCtxMenuEl.classList.add('is-open');
+    activeCtxMenuEl.style.top = `${Math.min(window.innerHeight - 220, ev.clientY)}px`;
+    activeCtxMenuEl.style.left = `${Math.min(window.innerWidth - 230, ev.clientX)}px`;
+
+    activeCtxMenuEl.querySelectorAll('[data-we-act]').forEach((b) => b.addEventListener('click', () => {
+      handleAction(b.getAttribute('data-we-act'), b);
+      closePopovers();
+    }));
+    activeCtxMenuEl.querySelectorAll('[data-we-tbl]').forEach((b) => b.addEventListener('click', () => {
+      const [a, v] = (b.getAttribute('data-we-tbl') || '').split(':');
+      engine.tableAction(a, v);
+      closePopovers();
+    }));
+    activeCtxMenuEl.querySelectorAll('[data-we-img]').forEach((b) => b.addEventListener('click', () => {
+      const [a, v] = (b.getAttribute('data-we-img') || '').split(':');
+      engine.imageAction(a, v);
+      closePopovers();
+    }));
+    activeCtxMenuEl.querySelectorAll('[data-ctx-link]').forEach((b) => b.addEventListener('click', () => {
+      const mode = b.getAttribute('data-ctx-link');
+      if (mode === 'open' && lastCtxTarget?.href) window.open(lastCtxTarget.href, '_blank', 'noopener');
+      else if (mode === 'edit' && lastCtxTarget) {
+        const u = window.prompt('Editar URL:', lastCtxTarget.getAttribute('href') || '');
+        if (u) { lastCtxTarget.setAttribute('href', u); scheduleSave(); }
+      } else if (mode === 'copy' && lastCtxTarget?.href) {
+        navigator.clipboard?.writeText(lastCtxTarget.href);
+        onToast('Endereço copiado.');
+      } else if (mode === 'remove' && lastCtxTarget) {
+        lastCtxTarget.replaceWith(...lastCtxTarget.childNodes);
+        scheduleSave();
+      }
+      closePopovers();
+    }));
+  }
+
+  function bindRibbonEvents(scopeEl) {
+    scopeEl.querySelectorAll('[data-we-tab]').forEach((b) => b.addEventListener('click', () => {
+      activeTab = b.getAttribute('data-we-tab') || 'home';
+      if (ribbonMode === 'hidden') ribbonMode = 'full';
+      refreshRibbonOnly();
+    }));
+    scopeEl.querySelectorAll('[data-we-act]').forEach((b) => {
+      b.addEventListener('mousedown', (ev) => { ev.preventDefault(); engine.saveSelection(); });
+      b.addEventListener('click', () => handleAction(b.getAttribute('data-we-act'), b));
+      if (b.getAttribute('data-we-act') === 'painter') {
+        b.addEventListener('dblclick', () => { engine.startFormatPainter(true); refreshRibbonOnly(); });
+      }
+    });
+    scopeEl.querySelectorAll('[data-we-style]').forEach((b) => b.addEventListener('click', () => engine.applyStyle(b.getAttribute('data-we-style'))));
+    scopeEl.querySelectorAll('[data-we-theme]').forEach((b) => b.addEventListener('click', () => {
+      getActiveDoc().pageConfig.docTheme = b.getAttribute('data-we-theme');
+      persistNow(false);
+      render();
+    }));
+    scopeEl.querySelectorAll('[data-we-view]').forEach((b) => b.addEventListener('click', () => {
+      viewMode = b.getAttribute('data-we-view') || 'print';
+      render();
+    }));
+    scopeEl.querySelectorAll('[data-we-zoom]').forEach((b) => b.addEventListener('click', () => applyZoomMode(b.getAttribute('data-we-zoom'))));
+    scopeEl.querySelectorAll('[data-we-tbl]').forEach((b) => b.addEventListener('click', () => {
+      const [a, v] = (b.getAttribute('data-we-tbl') || '').split(':');
+      engine.tableAction(a, v);
+    }));
+    scopeEl.querySelectorAll('[data-we-img]').forEach((b) => b.addEventListener('click', () => {
+      const [a, v] = (b.getAttribute('data-we-img') || '').split(':');
+      engine.imageAction(a, v);
+    }));
+
+    scopeEl.querySelector('#we-font-family')?.addEventListener('change', (ev) => engine.setFontFamily(ev.target.value));
+    scopeEl.querySelector('#we-font-size')?.addEventListener('change', (ev) => engine.setFontSizePx(ev.target.value));
+    scopeEl.querySelector('#we-line-height')?.addEventListener('change', (ev) => { if (ev.target.value) engine.setLineHeight(ev.target.value); });
+    scopeEl.querySelector('#we-global-spacing')?.addEventListener('change', (ev) => {
+      getActiveDoc().pageConfig.paraSpacing = ev.target.value;
+      persistNow(false);
       render();
     });
-    containerEl.querySelector('#ese-del-doc')?.addEventListener('click', () => {
-      const active = getActiveStudy();
-      if (!active) return;
-      if (!window.confirm(`Excluir o estudo "${active.title || 'Sem título'}"?`)) return;
-      studies = studies.filter((s) => s.id !== active.id);
-      if (!studies.length) studies.push(createStudyDoc('Novo Estudo Bíblico', 'blank'));
-      activeStudyId = studies[0].id;
-      saveRichStudies(studies);
+    scopeEl.querySelector('#we-margin-preset')?.addEventListener('change', (ev) => {
+      const p = MARGIN_PRESETS[ev.target.value];
+      if (p) { getActiveDoc().pageConfig.margins = { top: p.top, bottom: p.bottom, left: p.left, right: p.right }; persistNow(false); render(); }
+    });
+    scopeEl.querySelector('#we-paper-size')?.addEventListener('change', (ev) => {
+      getActiveDoc().pageConfig.paper = ev.target.value;
+      persistNow(false);
       render();
-      onToast('Estudo excluído.');
+    });
+    scopeEl.querySelector('#we-columns')?.addEventListener('change', (ev) => {
+      getActiveDoc().pageConfig.columns = Number(ev.target.value) || 1;
+      persistNow(false);
+      render();
+    });
+    scopeEl.querySelector('#we-para-indent-l')?.addEventListener('change', (ev) => engine.setParagraphSpacing({ leftCm: parseFloat(ev.target.value) || 0 }));
+    scopeEl.querySelector('#we-para-sp-before')?.addEventListener('change', (ev) => engine.setParagraphSpacing({ beforePx: parseFloat(ev.target.value) || 0 }));
+    scopeEl.querySelector('#we-para-sp-after')?.addEventListener('change', (ev) => engine.setParagraphSpacing({ afterPx: parseFloat(ev.target.value) || 0 }));
+    scopeEl.querySelector('#we-chk-ruler')?.addEventListener('change', (ev) => { showRuler = Boolean(ev.target.checked); render(); });
+    scopeEl.querySelector('#we-chk-nav')?.addEventListener('change', (ev) => { leftPaneOpen = Boolean(ev.target.checked); render(); });
+    scopeEl.querySelector('#we-chk-pilcrow')?.addEventListener('change', (ev) => { showPilcrow = Boolean(ev.target.checked); render(); });
+  }
+
+  function bindLeftPaneEvents(scopeEl) {
+    scopeEl.querySelectorAll('[data-we-left-tab]').forEach((b) => b.addEventListener('click', () => {
+      leftPaneTab = b.getAttribute('data-we-left-tab') || 'studies';
+      refreshLeftPane();
+    }));
+    scopeEl.querySelector('[data-we-act="close-left"]')?.addEventListener('click', () => { leftPaneOpen = false; render(); });
+    scopeEl.querySelector('[data-we-act="new-doc"]')?.addEventListener('click', () => handleAction('new-doc'));
+    scopeEl.querySelector('#we-doc-search')?.addEventListener('input', (ev) => {
+      searchDocsQuery = ev.target.value || '';
+      refreshLeftPane();
+    });
+    scopeEl.querySelectorAll('[data-we-open-doc]').forEach((b) => b.addEventListener('click', () => {
+      persistNow(false);
+      activeStudyId = b.getAttribute('data-we-open-doc');
+      if (window.innerWidth <= 960) leftPaneOpen = false;
+      render();
+    }));
+    scopeEl.querySelectorAll('[data-we-jump-h]').forEach((b) => b.addEventListener('click', () => {
+      const id = b.getAttribute('data-we-jump-h');
+      const target = getEditorEl()?.querySelector(`#${CSS.escape(id)}`);
+      target?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }));
+    scopeEl.querySelectorAll('[data-we-jump-page]').forEach((b) => b.addEventListener('click', () => {
+      jumpToPage(Number(b.getAttribute('data-we-jump-page')) || 1);
+    }));
+  }
+
+  function bindRightPaneEvents(scopeEl) {
+    const doc = getActiveDoc();
+    scopeEl.querySelectorAll('[data-we-act]').forEach((b) => b.addEventListener('click', () => handleAction(b.getAttribute('data-we-act'), b)));
+    scopeEl.querySelectorAll('[data-we-style]').forEach((b) => b.addEventListener('click', () => engine.applyStyle(b.getAttribute('data-we-style'))));
+    scopeEl.querySelectorAll('[data-we-cm-reply]').forEach((b) => b.addEventListener('click', () => {
+      const cm = (doc.comments || []).find((c) => c.id === b.getAttribute('data-we-cm-reply'));
+      const txt = cm ? window.prompt('Responder comentário:') : null;
+      if (cm && txt && txt.trim()) { cm.replies.push(txt.trim()); persistNow(false); refreshRightPane(); }
+    }));
+    scopeEl.querySelectorAll('[data-we-cm-resolve]').forEach((b) => b.addEventListener('click', () => {
+      const cm = (doc.comments || []).find((c) => c.id === b.getAttribute('data-we-cm-resolve'));
+      if (cm) { cm.resolved = !cm.resolved; persistNow(false); refreshRightPane(); }
+    }));
+    scopeEl.querySelectorAll('[data-we-cm-del]').forEach((b) => b.addEventListener('click', () => {
+      const id = b.getAttribute('data-we-cm-del');
+      doc.comments = (doc.comments || []).filter((c) => c.id !== id);
+      getEditorEl()?.querySelectorAll(`[data-comment-id="${CSS.escape(id)}"]`).forEach((m) => m.replaceWith(...m.childNodes));
+      persistNow(false);
+      refreshRightPane();
+    }));
+  }
+
+  function applyZoomMode(mode) {
+    if (mode === 'inc') zoom = Math.min(200, zoom + 10);
+    else if (mode === 'dec') zoom = Math.max(50, zoom - 10);
+    else if (mode === '100') zoom = 100;
+    else if (mode === 'one') zoom = 85;
+    else if (mode === 'fit') {
+      const sc = containerEl.querySelector('#we-canvas-scroll');
+      const m = computeSheetMetrics(getActiveDoc());
+      if (sc && m.widthPx) zoom = Math.max(50, Math.min(180, Math.floor(((sc.clientWidth - 44) / m.widthPx) * 100)));
+    }
+    const scaler = containerEl.querySelector('.we-page-scaler');
+    if (scaler) scaler.style.transform = `scale(${zoom / 100})`;
+    refreshStatusBar();
+  }
+
+  function bindStatusEvents(scopeEl) {
+    scopeEl.querySelectorAll('[data-we-act]').forEach((b) => b.addEventListener('click', () => handleAction(b.getAttribute('data-we-act'), b)));
+    scopeEl.querySelectorAll('[data-we-view]').forEach((b) => b.addEventListener('click', () => { viewMode = b.getAttribute('data-we-view'); render(); }));
+    scopeEl.querySelectorAll('[data-we-zoom]').forEach((b) => b.addEventListener('click', () => applyZoomMode(b.getAttribute('data-we-zoom'))));
+    scopeEl.querySelector('#we-zoom-slider')?.addEventListener('input', (ev) => {
+      zoom = Number(ev.target.value) || 100;
+      const scaler = containerEl.querySelector('.we-page-scaler');
+      if (scaler) scaler.style.transform = `scale(${zoom / 100})`;
+      const btn = scopeEl.querySelector('[data-we-zoom="100"]');
+      if (btn) btn.textContent = `${zoom}%`;
     });
   }
 
-  const onDocumentClick = (ev) => {
-    if (!sidebarOpen || destroyed) return;
-    const target = ev.target;
-    if (!target || typeof target.closest !== 'function') return;
-    if (target.closest('#ese-sidebar, #ese-qat-list, #ese-toggle-side, #exg-nav-study-list, #exg-st-list')) {
-      return;
-    }
-    closeSidebar();
-  };
+  function bindAllEvents() {
+    const doc = getActiveDoc();
+    const ed = getEditorEl();
 
-  const onDocumentKeyDown = (ev) => {
-    if (!sidebarOpen || destroyed) return;
+    containerEl.querySelectorAll('.we-titlebar [data-we-act], .we-focus-exit-fab, #we-mini-bar [data-we-act]').forEach((b) => {
+      b.addEventListener('mousedown', (ev) => { ev.preventDefault(); engine.saveSelection(); });
+      b.addEventListener('click', () => handleAction(b.getAttribute('data-we-act'), b));
+    });
+
+    containerEl.querySelector('#we-doc-title')?.addEventListener('change', (ev) => {
+      doc.title = ev.target.value.trim() || 'Sem título';
+      persistNow(false);
+    });
+
+    containerEl.querySelector('#we-pane-backdrop')?.addEventListener('click', () => {
+      leftPaneOpen = false;
+      rightPaneMode = '';
+      render();
+    });
+
+    const ribbonHost = containerEl.querySelector('#we-ribbon-host');
+    if (ribbonHost) bindRibbonEvents(ribbonHost);
+    const leftHost = containerEl.querySelector('#we-left-host');
+    if (leftHost) bindLeftPaneEvents(leftHost);
+    const rightHost = containerEl.querySelector('#we-right-host');
+    if (rightHost) bindRightPaneEvents(rightHost);
+    const statusHost = containerEl.querySelector('#we-status-host');
+    if (statusHost) bindStatusEvents(statusHost);
+
+    // Backstage
+    const bs = containerEl.querySelector('#we-backstage-overlay');
+    if (bs) {
+      bs.addEventListener('click', (ev) => { if (ev.target === bs) { backstageOpen = false; render(); } });
+      bs.querySelectorAll('[data-bs-tab]').forEach((b) => b.addEventListener('click', () => { backstageTab = b.getAttribute('data-bs-tab'); render(); }));
+      bs.querySelectorAll('[data-bs-tpl]').forEach((b) => b.addEventListener('click', () => {
+        persistNow(true);
+        const tplId = b.getAttribute('data-bs-tpl');
+        const fresh = createStudyDoc(tplId === 'blank' ? 'Novo Estudo Bíblico' : b.querySelector('strong')?.textContent || 'Novo Estudo', tplId);
+        studies.unshift(fresh);
+        activeStudyId = fresh.id;
+        backstageOpen = false;
+        saveRichStudies(studies);
+        render();
+      }));
+      bs.querySelectorAll('[data-bs-restore]').forEach((b) => b.addEventListener('click', () => {
+        const v = (doc.versions || []).find((x) => x.id === b.getAttribute('data-bs-restore'));
+        if (v && window.confirm('Restaurar esta versão do documento?')) {
+          pushDocumentSnapshot(doc, 'Antes da restauração');
+          doc.html = v.html;
+          doc.title = v.title || doc.title;
+          backstageOpen = false;
+          saveRichStudies(studies);
+          render();
+          onToast('Versão restaurada.');
+        }
+      }));
+      bs.querySelectorAll('[data-bs-act]').forEach((b) => b.addEventListener('click', () => {
+        const a = b.getAttribute('data-bs-act');
+        if (a === 'close') { backstageOpen = false; render(); }
+        else if (a === 'pick-import') { containerEl.querySelector('#we-import-file')?.click(); }
+        else if (a === 'exp-pdf') { backstageOpen = false; render(); printOrExportPdf(doc, { onToast }); }
+        else if (a === 'exp-doc') { exportDocToWord(doc); onToast('Exportado para Word (.doc).'); }
+        else if (a === 'exp-html') { exportDocToHtml(doc); onToast('Exportado para HTML.'); }
+        else if (a === 'exp-md') { exportDocToMarkdown(doc); onToast('Exportado para Markdown.'); }
+        else if (a === 'exp-txt') { exportDocToTxt(doc); onToast('Exportado para TXT.'); }
+        else if (a === 'snapshot-now') { pushDocumentSnapshot(doc, 'Ponto manual'); saveRichStudies(studies); render(); onToast('Ponto de restauração salvo.'); }
+        else if (a === 'save-meta') {
+          doc.title = bs.querySelector('#we-meta-title')?.value.trim() || doc.title;
+          doc.author = bs.querySelector('#we-meta-author')?.value.trim() || '';
+          doc.tags = (bs.querySelector('#we-meta-tags')?.value || '').split(',').map((t) => t.trim()).filter(Boolean);
+          persistNow(false);
+          onToast('Metadados atualizados.');
+          render();
+        } else if (a === 'dup-doc') {
+          const copy = { ...doc, id: `stdoc_${Date.now().toString(36)}`, title: `${doc.title} (Cópia)`, createdAt: Date.now(), updatedAt: Date.now() };
+          studies.unshift(copy);
+          activeStudyId = copy.id;
+          backstageOpen = false;
+          saveRichStudies(studies);
+          render();
+          onToast('Documento duplicado.');
+        } else if (a === 'del-doc') {
+          if (!window.confirm(`Excluir o documento "${doc.title}"?`)) return;
+          studies = studies.filter((s) => s.id !== doc.id);
+          if (!studies.length) studies.push(createStudyDoc('Novo Estudo Bíblico', 'blank'));
+          activeStudyId = studies[0].id;
+          backstageOpen = false;
+          saveRichStudies(studies);
+          render();
+          onToast('Documento excluído.');
+        }
+      }));
+    }
+
+    // Importação de arquivos & Imagens
+    containerEl.querySelector('#we-import-file')?.addEventListener('change', async (ev) => {
+      const file = ev.target.files?.[0];
+      if (!file) return;
+      try {
+        const res = await importDocumentFile(file);
+        persistNow(true);
+        const imported = createStudyDoc(res.title, 'blank');
+        imported.html = res.html;
+        studies.unshift(imported);
+        activeStudyId = imported.id;
+        backstageOpen = false;
+        saveRichStudies(studies);
+        render();
+        onToast(`Arquivo "${file.name}" importado.`);
+      } catch (err) {
+        onToast(err?.message || 'Erro ao importar arquivo.');
+      }
+      ev.target.value = '';
+    });
+
+    containerEl.querySelector('#we-image-file')?.addEventListener('change', (ev) => {
+      const file = ev.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => engine.insertImageFromSrc(reader.result, file.name);
+      reader.readAsDataURL(file);
+      ev.target.value = '';
+    });
+
+    // Cabeçalho & Rodapé (clique duplo)
+    containerEl.querySelectorAll('.we-hf-zone').forEach((z) => {
+      z.addEventListener('dblclick', () => enterHeaderFooterEdit(z));
+      z.addEventListener('blur', () => exitHeaderFooterEdit());
+    });
+
+    // Régua interativa (marcadores arrastáveis + clique para tabulação)
+    const rulerH = containerEl.querySelector('#we-ruler-h');
+    if (rulerH) {
+      rulerH.addEventListener('click', (ev) => {
+        if (ev.target.closest('[data-ruler-drag], [data-ruler-tab-del]')) return;
+        const rect = rulerH.getBoundingClientRect();
+        const cm = Math.max(0.5, Number(((ev.clientX - rect.left) / 37.8).toFixed(1)));
+        tabStops.push(cm);
+        tabStops.sort((a, b) => a - b);
+        render();
+      });
+      rulerH.querySelectorAll('[data-ruler-tab-del]').forEach((t) => t.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        tabStops.splice(Number(t.getAttribute('data-ruler-tab-del')), 1);
+        render();
+      }));
+      rulerH.querySelectorAll('[data-ruler-drag]').forEach((mk) => {
+        mk.addEventListener('pointerdown', (ev) => {
+          ev.preventDefault();
+          const kind = mk.getAttribute('data-ruler-drag');
+          const rect = rulerH.getBoundingClientRect();
+          const m = doc.pageConfig.margins || { left: 2.5, right: 2.5 };
+          const onMove = (me) => {
+            const xCm = (me.clientX - rect.left) / 37.8;
+            if (kind === 'first') {
+              indentFirstCm = Math.max(-2, Math.min(6, Number((xCm - m.left - indentLeftCm).toFixed(1))));
+              engine.setParagraphSpacing({ firstLineCm: indentFirstCm });
+            } else if (kind === 'left') {
+              indentLeftCm = Math.max(0, Math.min(6, Number((xCm - m.left).toFixed(1))));
+              engine.setParagraphSpacing({ leftCm: indentLeftCm });
+            } else if (kind === 'right') {
+              const totalCm = rect.width / 37.8;
+              indentRightCm = Math.max(0, Math.min(6, Number((totalCm - xCm - m.right).toFixed(1))));
+              engine.setParagraphSpacing({ rightCm: indentRightCm });
+            }
+          };
+          const onUp = () => {
+            window.removeEventListener('pointermove', onMove);
+            window.removeEventListener('pointerup', onUp);
+            render();
+          };
+          window.addEventListener('pointermove', onMove);
+          window.addEventListener('pointerup', onUp);
+        });
+      });
+    }
+
+    // Eventos do Editor
+    if (ed) {
+      ed.addEventListener('input', () => { scheduleSave(); refreshStatusBar(); });
+      ed.addEventListener('mouseup', () => {
+        if (!engine.applyFormatPainterIfActive()) syncChromeState();
+      });
+      ed.addEventListener('keyup', () => syncChromeState());
+      ed.addEventListener('contextmenu', openContextMenu);
+
+      ed.addEventListener('click', (ev) => {
+        closePopovers();
+        if (ev.target.tagName === 'IMG') {
+          engine.selectImage(ev.target);
+          activeTab = 'image-format';
+          refreshRibbonOnly();
+          return;
+        }
+        engine.selectImage(null);
+        const tocLink = ev.target.closest('[data-we-toc-jump]');
+        if (tocLink) {
+          ev.preventDefault();
+          const tid = tocLink.getAttribute('data-we-toc-jump');
+          ed.querySelector(`#${CSS.escape(tid)}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          return;
+        }
+        const fnJump = ev.target.closest('[data-we-fn-jump]');
+        if (fnJump) {
+          const id = fnJump.getAttribute('data-we-fn-jump');
+          containerEl.querySelector(`#${CSS.escape(id)}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          return;
+        }
+        const cmMark = ev.target.closest('.we-comment-mark');
+        if (cmMark) { rightPaneMode = 'comments'; render(); return; }
+        syncChromeState();
+      });
+
+      ed.addEventListener('paste', (ev) => {
+        const html = ev.clipboardData?.getData('text/html');
+        if (html) {
+          ev.preventDefault();
+          engine.insertHtml(engine.sanitizePastedHtml(html, 'merge'));
+        }
+      });
+
+      ed.addEventListener('keydown', (ev) => {
+        const mod = ev.ctrlKey || ev.metaKey;
+        if (mod) {
+          const k = ev.key.toLowerCase();
+          if (k === 'b') { ev.preventDefault(); engine.exec('bold'); return; }
+          if (k === 'i') { ev.preventDefault(); engine.exec('italic'); return; }
+          if (k === 'u') { ev.preventDefault(); engine.exec('underline'); return; }
+          if (k === 's') { ev.preventDefault(); handleAction('save-now'); return; }
+          if (k === 'p') { ev.preventDefault(); handleAction('print'); return; }
+          if (k === 'k') { ev.preventDefault(); handleAction('insert-link'); return; }
+          if (k === 'f' || k === 'h') { ev.preventDefault(); handleAction('open-find'); return; }
+          if (k === 'l') { ev.preventDefault(); engine.exec('justifyLeft'); return; }
+          if (k === 'e') { ev.preventDefault(); engine.exec('justifyCenter'); return; }
+          if (k === 'r') { ev.preventDefault(); engine.exec('justifyRight'); return; }
+          if (k === 'j') { ev.preventDefault(); engine.exec('justifyFull'); return; }
+        }
+        if (ev.key === 'Tab') {
+          const cell = engine.getActiveCell();
+          if (cell) {
+            ev.preventDefault();
+            const tbl = engine.getActiveTable();
+            const all = Array.from(tbl.querySelectorAll('th, td'));
+            const idx = all.indexOf(cell);
+            const next = all[ev.shiftKey ? idx - 1 : idx + 1];
+            if (next) {
+              const r = document.createRange();
+              r.selectNodeContents(next);
+              const sel = window.getSelection();
+              sel.removeAllRanges();
+              sel.addRange(r);
+            }
+            return;
+          }
+          ev.preventDefault();
+          engine.exec(ev.shiftKey ? 'outdent' : 'indent');
+          return;
+        }
+        if (ev.key === 'Enter' && !ev.shiftKey) {
+          const blk = engine.getActiveBlock();
+          if (blk && /^H[1-4]$/.test(blk.tagName)) {
+            window.setTimeout(() => {
+              const cur = engine.getActiveBlock();
+              if (cur && /^H[1-4]$/.test(cur.tagName)) engine.exec('formatBlock', 'p');
+            }, 0);
+          }
+        }
+        if (engine.isTrackChanges() && !mod && ev.key.length === 1) {
+          ev.preventDefault();
+          engine.insertHtml(`<ins class="we-tc-ins">${escapeHtml(ev.key)}</ins>`);
+        } else if (engine.isTrackChanges() && (ev.key === 'Backspace' || ev.key === 'Delete')) {
+          const sel = window.getSelection();
+          if (sel && !sel.isCollapsed) {
+            ev.preventDefault();
+            engine.wrapSelectionSpan({}, 'del', 'we-tc-del');
+          }
+        }
+      });
+    }
+
+    // Voltar das notas de rodapé para o texto
+    containerEl.querySelectorAll('[data-we-fn-back]').forEach((a) => a.addEventListener('click', () => {
+      const refId = a.getAttribute('data-we-fn-back');
+      getEditorEl()?.querySelector(`#${CSS.escape(refId)}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }));
+  }
+
+  const onGlobalKeyDown = (ev) => {
+    if (destroyed) return;
     if (ev.key === 'Escape') {
-      ev.stopPropagation();
-      closeSidebar();
+      closePopovers();
+      engine.cancelFormatPainter();
+      if (backstageOpen) { backstageOpen = false; render(); return; }
+      if (focusMode) { focusMode = false; render(); return; }
+      if (leftPaneOpen) { leftPaneOpen = false; render(); return; }
+      if (rightPaneMode) { rightPaneMode = ''; render(); return; }
     }
   };
 
-  document.addEventListener('click', onDocumentClick);
-  window.addEventListener('keydown', onDocumentKeyDown, true);
+  const onGlobalClick = (ev) => {
+    if (destroyed) return;
+    if (activePopoverEl && !activePopoverEl.contains(ev.target) && !ev.target.closest('[data-we-act]')) {
+      closePopovers();
+    }
+    if (activeCtxMenuEl && activeCtxMenuEl.classList.contains('is-open') && !activeCtxMenuEl.contains(ev.target)) {
+      activeCtxMenuEl.classList.remove('is-open');
+    }
+  };
 
-  loadAndMergeStudies();
+  window.addEventListener('keydown', onGlobalKeyDown, true);
+  document.addEventListener('click', onGlobalClick);
+
   render();
 
   return {
-    refresh: () => { loadAndMergeStudies(); render(); },
+    refresh: () => { studies = loadAndMergeRichStudies(); render(); },
     createNewStudy(templateId = 'blank') {
-      persistNow();
+      persistNow(true);
       const fresh = createStudyDoc('Novo Estudo Bíblico', templateId);
       studies.unshift(fresh);
       activeStudyId = fresh.id;
       saveRichStudies(studies);
-      sidebarOpen = false;
+      leftPaneOpen = false;
       render();
     },
     toggleStudiesList() {
-      persistNow();
-      sidebarOpen = !sidebarOpen;
+      persistNow(false);
+      leftPaneTab = 'studies';
+      leftPaneOpen = !leftPaneOpen;
       render();
     },
-    printOrPdf() { persistNow(); const active = getActiveStudy(); if (active) printOrSaveStudyAsPdf(active, { onToast }); },
+    printOrPdf() { persistNow(false); const a = getActiveDoc(); if (a) printOrExportPdf(a, { onToast }); },
     getTopbarInfo() {
-      const cur = getActiveStudy();
+      const cur = getActiveDoc();
       return { studyTitle: (cur && cur.title) || 'Estudo', totalStudies: studies.length };
     },
     destroy() {
       destroyed = true;
-      document.removeEventListener('click', onDocumentClick);
-      window.removeEventListener('keydown', onDocumentKeyDown, true);
+      closePopovers();
+      window.removeEventListener('keydown', onGlobalKeyDown, true);
+      document.removeEventListener('click', onGlobalClick);
       if (saveTimer) { window.clearTimeout(saveTimer); saveTimer = null; }
-      persistNow();
+      persistNow(false);
       containerEl.innerHTML = '';
     }
   };
 }
-
-// FIM exegesis-study-editor.js
