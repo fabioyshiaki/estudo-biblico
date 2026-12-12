@@ -34,10 +34,15 @@ const DRILL_CSS = `
   overflow-x: hidden;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
-  padding-right: 4px;
+  touch-action: pan-y;
+  padding-right: 6px;
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+
+.vs-mac-chart-scroll > * {
+  flex: 0 0 auto;
 }
 
 .vs-mac-chart-scroll--compact {
@@ -45,6 +50,7 @@ const DRILL_CSS = `
 }
 
 .vs-mac-bar-btn {
+  flex: 0 0 auto;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -177,23 +183,29 @@ const DRILL_CSS = `
 }
 
 .vs-mac-drill-list {
-  max-height: clamp(230px, 40dvh, 430px);
+  display: block;
+  max-height: clamp(280px, 44dvh, 520px);
   overflow-y: auto;
   overflow-x: hidden;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding-right: 4px;
+  touch-action: pan-y;
+  padding-right: 6px;
 }
 
 .vs-mac-drill-item {
+  display: block;
+  width: 100%;
+  margin-bottom: 7px;
   border-radius: 10px;
   border: 1px solid var(--border);
   background: var(--bg-app);
-  overflow: hidden;
+  box-sizing: border-box;
   transition: border-color 0.12s ease;
+}
+
+.vs-mac-drill-item:last-child {
+  margin-bottom: 0;
 }
 
 .vs-mac-drill-item.is-expanded {
@@ -202,21 +214,26 @@ const DRILL_CSS = `
 
 .vs-mac-drill-item-btn {
   width: 100%;
+  min-height: 54px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
   padding: 10px 12px;
   border: 0;
+  border-radius: 9px;
   background: transparent;
   color: var(--text-main);
   text-align: left;
   cursor: pointer;
+  box-sizing: border-box;
   -webkit-tap-highlight-color: transparent;
 }
 
 .vs-mac-drill-item.is-expanded > .vs-mac-drill-item-btn {
   background: var(--accent-soft, rgba(39, 76, 119, 0.1));
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
 }
 
 .vs-mac-item-main {
@@ -287,6 +304,8 @@ const DRILL_CSS = `
 .vs-mac-item-detail {
   padding: 11px 12px 12px;
   border-top: 1px solid var(--border);
+  border-bottom-left-radius: 9px;
+  border-bottom-right-radius: 9px;
   background: var(--bg-surface);
   display: flex;
   flex-direction: column;
@@ -329,9 +348,11 @@ const DRILL_CSS = `
   display: flex;
   flex-wrap: wrap;
   gap: 5px;
-  max-height: 92px;
+  max-height: 100px;
   overflow-y: auto;
-  padding-right: 2px;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  padding-right: 4px;
 }
 
 .vs-mac-ref-chip {
@@ -907,7 +928,7 @@ export async function renderMaculaDrilldownBox(hostEl, selection, {
         ${toggleHtml}
         <div class="vs-mac-drill-list">
           ${listItemsHtml || '<div style="padding:14px;color:var(--text-muted);text-align:center;">Nenhum item encontrado para este recorte.</div>'}
-          ${hasMore ? `<button type="button" class="vs-chip-btn is-active" data-drill-more="1" style="align-self:center;margin-top:4px;">Carregar mais (+80)</button>` : ''}
+          ${hasMore ? `<button type="button" class="vs-chip-btn is-active" data-drill-more="1" style="display:block;margin:10px auto 2px;">Carregar mais (+80)</button>` : ''}
         </div>
       </section>
     `;
