@@ -1920,6 +1920,253 @@ export async function getEditionDiffsInScope({ book = 0, chapter = 0, limit = 15
   });
 }
 
+function groupEnrichedTokensByLemma(enrichedTokens) {
+  const byKey = new Map();
+  for (const t of enrichedTokens) {
+    const baseLemma = String(t.lemma || t.normalized || t.surface || '').trim();
+    const key = `${baseLemma.toLowerCase()}|${String(t.strong || '').toUpperCase()}`;
+    let entry = byKey.get(key);
+    if (!entry) {
+      entry = {
+        key,
+        testament: t.testament,
+        edition: t.edition,
+        lemma: baseLemma || t.surface,
+        surface: t.surface,
+        translit: t.translit,
+        strong: t.strong,
+        posPt: t.posPt,
+        morphPt: t.morphPt,
+        stemOrTensePt: t.stemOrTensePt,
+        binyanSummary: t.binyanSummary,
+        voicePt: t.voicePt,
+        moodPt: t.moodPt,
+        glossDisplay: t.glossDisplay,
+        glossSecondary: t.glossSecondary,
+        glossEn: t.glossEn,
+        domainPt: t.domainPt,
+        lnCode: t.lnCode,
+        domainCode: t.domainCode,
+        senseLabelPt: t.senseLabelPt,
+        count: 0,
+        occurrences: []
+      };
+      byKey.set(key, entry);
+    }
+    entry.count++;
+    if (!entry.translit && t.translit) entry.translit = t.translit;
+    if (!entry.glossDisplay && t.glossDisplay) entry.glossDisplay = t.glossDisplay;
+    if (!entry.senseLabelPt && t.senseLabelPt) entry.senseLabelPt = t.senseLabelPt;
+    if (entry.occurrences.length < 120) {
+      entry.occurrences.push(t);
+    }
+  }
+  return Array.from(byKey.values()).sort((a, b) => b.count - a.count || a.lemma.localeCompare(b.lemma));
+}
+
+export async function getSemanticDomainItemsInScope({
+  books = [],
+  system = 'Louw-Nida',
+  code = '',
+  limit = 600
+} = {}) {
+  await initMaculaPtCache();
+  const validBooks = Array.isArray(books) ? books.map(sanitizeBook).filter(Boolean) : [];
+  const cleanCode = String(code || '').trim();
+  if (!validBooks.length || !cleanCode) {
+    return { totalCount: 0, words: [], occurrences: [] };
+  }
+
+  const safeLimit = Math.max(20, Math.min(2500, Number(limit) || 600));
+  const isSdbh = String(system || '').toUpperCase() === 'SDBH';
+  const filteredBooks = isSdbh
+    ? validBooks.filter((b) => b <= 39)
+    : validBooks.filter((b) => b >= 40);
+  if (!filteredBooks.length) {
+    return { totalCount: 0, words: [], occurrences: [] };
+  }
+
+  const ph = filteredBooks.map(() => '?').join(',');
+  let rows = [];
+  let totalCount = 0;
+
+  if (isSdbh) {
+    const likeCode = `${cleanCode}%`;
+    const [cntRows, tokRows] = await Promise.all([
+      runQuery(
+        `SELECT COUNT(*) AS cnt
+         FROM tokens
+         WHERE edition = 'WLC' AND book IN (${ph})
+           AND domain_code IS NOT NULL AND domain_code != ''
+           AND domain_code LIKE ?`,
+        [...filteredBooks, likeCode]
+      ),
+      runQuery(
+        `SELECT id, testament, edition, book, chapter, verse, pos_idx, surface, normalized, lemma, translit,
+                strong, pos, morph, stem_or_tense, voice, mood, gram_case, person, number, gender,
+                gloss_en, sense_id, sense_num, ln_code, domain_code, core_domain, contextual_domain
+         FROM tokens
+         WHERE edition = 'WLC' AND book IN (${ph})
+           AND domain_code IS NOT NULL AND domain_code != ''
+           AND domain_code LIKE ?
+         ORDER BY book ASC, chapter ASC, verse ASC, pos_idx ASC
+         LIMIT ?`,
+        [...filteredBooks, likeCode, safeLimit]
+      )
+    ]);
+    totalCount = Number(cntRows && cntRows[0] && cntRows[0].cnt) || 0;
+    rows = tokRows;
+  } else {
+    const domNum = Math.trunc(Number(cleanCode));
+    if (!Number.isFinite(domNum) || domNum < 1 || domNum > 93) {
+      return { totalCount: 0, words: [], occurrences: [] };
+    }
+    const [cntRows, tokRows] = await Promise.all([
+      runQuery(
+        `SELECT COUNT(*) AS cnt
+         FROM tokens
+         WHERE edition = 'SBLGNT' AND book IN (${ph})
+           AND ln_code IS NOT NULL AND ln_code != ''
+           AND CAST(ln_code AS INTEGER) = ?`,
+        [...filteredBooks, domNum]
+      ),
+      runQuery(
+        `SELECT id, testament, edition, book, chapter, verse, pos_idx, surface, normalized, lemma, translit,
+                strong, pos, morph, stem_or_tense, voice, mood, gram_case, person, number, gender,
+                gloss_en, sense_id, sense_num, ln_code, domain_code, core_domain, contextual_domain
+         FROM tokens
+         WHERE edition = 'SBLGNT' AND book IN (${ph})
+           AND ln_code IS NOT NULL AND ln_code != ''
+           AND CAST(ln_code AS INTEGER) = ?
+         ORDER BY book ASC, chapter ASC, verse ASC, pos_idx ASC
+         LIMIT ?`,
+        [...filteredBooks, domNum, safeLimit]
+      )
+    ]);
+    totalCount = Number(cntRows && cntRows[0] && cntRows[0].cnt) || 0;
+    rows = tokRows;
+  }
+
+  const occurrences = rows.map((r) => ({
+    ...enrichToken(r),
+    refPt: formatReference(r.book, r.chapter, r.verse)
+  }));
+  const words = groupEnrichedTokensByLemma(occurrences);
+
+  return {
+    totalCount: totalCount || occurrences.length,
+    words,
+    occurrences
+  };
+}
+
+export async function getGrammarItemsInScope({
+  book = 45,
+  kind = 'tense',
+  value = '',
+  chapter = 0,
+  limit = 600
+} = {}) {
+  await initMaculaPtCache();
+  const b = sanitizeBook(book);
+  if (!b) return { totalCount: 0, words: [], occurrences: [] };
+
+  const safeLimit = Math.max(20, Math.min(2500, Number(limit) || 600));
+  const cleanVal = String(value || '').trim();
+  const edition = b <= 39 ? 'WLC' : 'SBLGNT';
+  let whereSql = '';
+  let params = [];
+
+  if (kind === 'binyan' && b <= 39 && cleanVal) {
+    whereSql = `edition = 'WLC' AND book = ? AND LOWER(pos) IN ('verb', 'v') AND stem_or_tense = ?`;
+    params = [b, cleanVal];
+  } else if (kind === 'tense' && b >= 40 && cleanVal) {
+    whereSql = `edition = 'SBLGNT' AND book = ? AND stem_or_tense = ?`;
+    params = [b, cleanVal];
+  } else if (kind === 'voice' && b >= 40 && cleanVal) {
+    whereSql = `edition = 'SBLGNT' AND book = ? AND voice = ?`;
+    params = [b, cleanVal];
+  } else if (kind === 'chapter_mood' && b >= 40 && Number(chapter) > 0) {
+    whereSql = `edition = 'SBLGNT' AND book = ? AND chapter = ? AND LOWER(mood) IN ('indicative', 'ind', 'imperative', 'impv', 'imp')`;
+    params = [b, sanitizePosInt(chapter, 1)];
+  } else if (kind === 'mood' && b >= 40 && cleanVal) {
+    whereSql = `edition = 'SBLGNT' AND book = ? AND mood = ?`;
+    params = [b, cleanVal];
+  } else {
+    return { totalCount: 0, words: [], occurrences: [] };
+  }
+
+  const [cntRows, tokRows] = await Promise.all([
+    runQuery(`SELECT COUNT(*) AS cnt FROM tokens WHERE ${whereSql}`, params),
+    runQuery(
+      `SELECT id, testament, edition, book, chapter, verse, pos_idx, surface, normalized, lemma, translit,
+              strong, pos, morph, stem_or_tense, voice, mood, gram_case, person, number, gender,
+              gloss_en, sense_id, sense_num, ln_code, domain_code, core_domain, contextual_domain
+       FROM tokens
+       WHERE ${whereSql}
+       ORDER BY book ASC, chapter ASC, verse ASC, pos_idx ASC
+       LIMIT ?`,
+      [...params, safeLimit]
+    )
+  ]);
+
+  const totalCount = Number(cntRows && cntRows[0] && cntRows[0].cnt) || 0;
+  const occurrences = tokRows.map((r) => ({
+    ...enrichToken(r),
+    refPt: formatReference(r.book, r.chapter, r.verse)
+  }));
+  const words = groupEnrichedTokensByLemma(occurrences);
+
+  return {
+    edition,
+    totalCount: totalCount || occurrences.length,
+    words,
+    occurrences
+  };
+}
+
+export async function getSpeakerQuotationsInScope({
+  books = [],
+  speakerKey = '',
+  limit = 250
+} = {}) {
+  await initMaculaPtCache();
+  const validBooks = Array.isArray(books) ? books.map(sanitizeBook).filter(Boolean) : [];
+  const targetKey = String(speakerKey || '').trim().toLowerCase();
+  if (!targetKey) return { totalCount: 0, quotes: [] };
+
+  const whereSql = validBooks.length ? `WHERE book IN (${validBooks.map(() => '?').join(',')})` : '';
+  const safeLimit = Math.max(20, Math.min(600, Number(limit) || 250));
+
+  const rows = await runQuery(
+    `SELECT * FROM speaker_quotations
+     ${whereSql}
+     ORDER BY book ASC, chapter_start ASC, verse_start ASC, nesting_level ASC`,
+    validBooks
+  );
+
+  const matched = [];
+  for (const r of rows) {
+    const q = enrichSpeakerQuotation(r);
+    const key = String(q.speakerLabelPurePt || q.speakerLabel || q.speakerLabelPt || '').toLowerCase();
+    if (key !== targetKey) continue;
+    const refPt = (q.chapterEnd > q.chapterStart)
+      ? `${formatReference(q.book, q.chapterStart, q.verseStart)}–${q.chapterEnd}:${q.verseEnd}`
+      : (q.verseEnd > q.verseStart
+        ? `${formatReference(q.book, q.chapterStart, q.verseStart)}–${q.verseEnd}`
+        : formatReference(q.book, q.chapterStart, q.verseStart));
+    matched.push({
+      ...q,
+      refPt
+    });
+  }
+
+  return {
+    totalCount: matched.length,
+    quotes: matched.slice(0, safeLimit)
+  };
+}
+
 // =============================================================================
 // 4. GERADOR DE GROUNDING EXEGÉTICO PARA A IA GEMINI
 // =============================================================================

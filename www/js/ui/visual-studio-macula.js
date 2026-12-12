@@ -28,6 +28,10 @@ import {
   parseInlinePassageRefs
 } from './inline-passage-preview.js';
 import { openMaculaVersePanel } from './macula-verse-panel.js';
+import {
+  ensureVisualStudioMaculaStyles,
+  renderMaculaDrilldownBox
+} from './visual-studio-macula-drill.js';
 
 const SUBMODES = Object.freeze([
   { id: 'domains', label: 'DNA Semântico', shortLabel: 'Domínios' },
@@ -70,26 +74,50 @@ function buildBooksOptionsHtml(selectedBook, { ntOnly = false, includeAllNt = fa
   return opts.join('');
 }
 
-function renderHorizontalBarsHtml(items, { valueKey = 'count', labelKey = 'labelPt', subKey = '', color = 'var(--accent, #274c77)' } = {}) {
+function renderHorizontalBarsHtml(items, {
+  valueKey = 'count',
+  labelKey = 'labelPt',
+  subKey = '',
+  color = 'var(--accent, #274c77)',
+  activeDrillKey = '',
+  compact = false
+} = {}) {
   if (!Array.isArray(items) || !items.length) {
     return '<div style="padding:12px 0;color:var(--text-muted);">Nenhum registro encontrado neste recorte.</div>';
   }
   const maxVal = Math.max(1, ...items.map((it) => Number(it[valueKey]) || 0));
+  const scrollCls = compact ? 'vs-mac-chart-scroll vs-mac-chart-scroll--compact' : 'vs-mac-chart-scroll';
   return `
-    <div style="display:flex;flex-direction:column;gap:8px;">
+    <div class="${scrollCls}">
       ${items.map((it) => {
         const val = Number(it[valueKey]) || 0;
         const pct = Math.max(3, Math.round((val / maxVal) * 100));
         const barCol = it.barColor || color;
+        const dKey = it.drillKey || '';
+        const isAct = Boolean(dKey && activeDrillKey && dKey === activeDrillKey);
+        if (dKey) {
+          return `
+            <button type="button" class="vs-mac-bar-btn${isAct ? ' is-active' : ''}" data-mac-drill-key="${escapeHtml(dKey)}">
+              <div class="vs-mac-bar-head">
+                <span class="vs-mac-bar-label">${escapeHtml(it[labelKey] || '')}</span>
+                <span class="vs-mac-bar-val">${formatIntBr(val)} <span aria-hidden="true" style="font-size:14px;opacity:0.65;">&rsaquo;</span></span>
+              </div>
+              ${subKey && it[subKey] ? `<div class="vs-mac-bar-sub">${escapeHtml(it[subKey])}</div>` : ''}
+              <div class="vs-mac-bar-track">
+                <div class="vs-mac-bar-fill" style="width:${pct}%;background:${escapeHtml(barCol)};"></div>
+              </div>
+            </button>
+          `;
+        }
         return `
-          <div style="display:flex;flex-direction:column;gap:3px;">
-            <div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px;font-size:13px;">
-              <strong style="min-width:0;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(it[labelKey] || '')}</strong>
-              <span style="font-weight:800;color:var(--text-muted);white-space:nowrap;">${formatIntBr(val)}</span>
+          <div style="display:flex;flex-direction:column;gap:3px;padding:4px 2px;">
+            <div class="vs-mac-bar-head">
+              <span class="vs-mac-bar-label">${escapeHtml(it[labelKey] || '')}</span>
+              <span class="vs-mac-bar-val">${formatIntBr(val)}</span>
             </div>
-            ${subKey && it[subKey] ? `<div style="font-size:11.6px;color:var(--text-muted);">${escapeHtml(it[subKey])}</div>` : ''}
-            <div style="height:8px;border-radius:999px;background:var(--bg-app);overflow:hidden;border:1px solid var(--border);">
-              <div style="height:100%;width:${pct}%;background:${escapeHtml(barCol)};border-radius:999px;"></div>
+            ${subKey && it[subKey] ? `<div class="vs-mac-bar-sub">${escapeHtml(it[subKey])}</div>` : ''}
+            <div class="vs-mac-bar-track">
+              <div class="vs-mac-bar-fill" style="width:${pct}%;background:${escapeHtml(barCol)};"></div>
             </div>
           </div>
         `;
@@ -108,6 +136,7 @@ export function renderMaculaTab(containerEl, {
   closeTopControls = null
 } = {}) {
   if (!containerEl) return () => {};
+  ensureVisualStudioMaculaStyles();
 
   const safeInitBook = Number(initialBook) >= 1 && Number(initialBook) <= 66 ? Number(initialBook) : 45;
 
@@ -124,8 +153,19 @@ export function renderMaculaTab(containerEl, {
   let data = null;
   let visibleLimit = 60;
   let activePreviewKey = '';
+  let activeDrillKey = '';
+  let drillRegistry = new Map();
+  let cleanupDrill = null;
   let runSeq = 0;
   let destroyed = false;
+
+  function resetDrillSelection() {
+    if (typeof cleanupDrill === 'function') {
+      cleanupDrill();
+      cleanupDrill = null;
+    }
+    activeDrillKey = '';
+  }
 
   function notifyTopControls(rebuildDropdown = true) {
     if (docked && typeof syncTopControls === 'function') {
@@ -339,9 +379,57 @@ function openInlineRef({ key, title, subtitle, refText, fallbackObj }) {
     window.requestAnimationFrame(() => host.scrollIntoView({ behavior: 'smooth', block: 'nearest' }));
   }
 
+  function openDrilldownByKey(dKey) {
+    const host = containerEl.querySelector('#vs-mac-drill-host');
+    if (!host) return;
+
+    if (!dKey || activeDrillKey === dKey) {
+      resetDrillSelection();
+      host.innerHTML = '';
+      containerEl.querySelectorAll('[data-mac-drill-key]').forEach((b) => b.classList.remove('is-active'));
+      return;
+    }
+
+    const selection = drillRegistry.get(dKey);
+    if (!selection) return;
+
+    if (typeof cleanupDrill === 'function') {
+      cleanupDrill();
+      cleanupDrill = null;
+    }
+
+    activeDrillKey = dKey;
+    containerEl.querySelectorAll('[data-mac-drill-key]').forEach((b) => {
+      b.classList.toggle('is-active', b.getAttribute('data-mac-drill-key') === activeDrillKey);
+    });
+
+    renderMaculaDrilldownBox(host, selection, {
+      onNavigateVerse,
+      onLookupDictionary,
+      onClose: () => {
+        activeDrillKey = '';
+        cleanupDrill = null;
+        containerEl.querySelectorAll('[data-mac-drill-key]').forEach((b) => b.classList.remove('is-active'));
+      }
+    }).then((disposeFn) => {
+      if (destroyed || activeDrillKey !== dKey) {
+        if (typeof disposeFn === 'function') disposeFn();
+        return;
+      }
+      cleanupDrill = disposeFn;
+    }).catch(() => {});
+
+    window.requestAnimationFrame(() => {
+      try {
+        host.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      } catch (_) {}
+    });
+  }
+
   async function loadData({ forceStatus = false } = {}) {
     if (destroyed) return;
     const seq = ++runSeq;
+    resetDrillSelection();
     loading = true;
     errorMsg = '';
     render();
@@ -399,8 +487,27 @@ function openInlineRef({ key, title, subtitle, refText, fallbackObj }) {
 
   function buildDomainsResultHtml() {
     const items = (data && data.items) || [];
+    const books = (data && data.books) || resolveBooksList({ ntOnly: false });
     const totalOcc = items.reduce((acc, it) => acc + (Number(it.count) || 0), 0);
     const systems = Array.from(new Set(items.map((it) => it.system))).join(' + ') || 'SDBH / Louw-Nida';
+
+    const barItems = items.map((it) => {
+      const drillKey = `dom:${it.system}:${it.code}`;
+      drillRegistry.set(drillKey, {
+        kind: 'domain',
+        books,
+        system: it.system,
+        code: it.code,
+        title: it.labelPt || it.code,
+        subtitle: `${it.system} • ${getScopeSummaryLabel()}`,
+        defaultViewMode: 'words'
+      });
+      return {
+        ...it,
+        drillKey,
+        barColor: it.system === 'Louw-Nida' ? '#2563eb' : '#059669'
+      };
+    });
 
     return `
       <div class="vs-kpi-grid">
@@ -410,19 +517,18 @@ function openInlineRef({ key, title, subtitle, refText, fallbackObj }) {
         <div class="vs-kpi-card"><span class="vs-kpi-label">Ocorrências</span><span class="vs-kpi-value">${formatIntBr(totalOcc)}</span></div>
       </div>
 
-      <section class="vs-card">
+      <section class="vs-card vs-mac-chart-card">
         <div class="vs-card-head">
           <span class="vs-card-title">DNA Semântico — Campos Conceituais Dominantes</span>
-          <span style="font-size:12px;color:var(--text-muted);">base original (AT/NT)</span>
+          <span style="font-size:12px;color:var(--text-muted);">toque em um domínio</span>
         </div>
         ${renderHorizontalBarsHtml(
-          items.map((it) => ({
-            ...it,
-            barColor: it.system === 'Louw-Nida' ? '#2563eb' : '#059669'
-          })),
-          { labelKey: 'labelPt', valueKey: 'count', subKey: 'system' }
+          barItems,
+          { labelKey: 'labelPt', valueKey: 'count', subKey: 'system', activeDrillKey }
         )}
       </section>
+
+      <div id="vs-mac-drill-host"></div>
     `;
   }
 
@@ -432,16 +538,33 @@ function openInlineRef({ key, title, subtitle, refText, fallbackObj }) {
 
     if (p.testament === 'OT') {
       const totalVerbs = (p.items || []).reduce((acc, x) => acc + (Number(x.count) || 0), 0);
+      const barItems = (p.items || []).map((it) => {
+        const drillKey = `gram:binyan:${it.key}`;
+        drillRegistry.set(drillKey, {
+          kind: 'grammar',
+          book: p.book,
+          grammarKind: 'binyan',
+          value: it.key,
+          title: `${it.labelPt} — ${p.bookName}`,
+          subtitle: it.summary || 'Tronco verbal (Binyan)',
+          defaultViewMode: 'words'
+        });
+        return { ...it, drillKey };
+      });
       return `
         <div class="vs-kpi-grid">
           <div class="vs-kpi-card"><span class="vs-kpi-label">Livro (AT)</span><span class="vs-kpi-value" style="font-size:16px;">${escapeHtml(p.bookName)}</span></div>
           <div class="vs-kpi-card"><span class="vs-kpi-label">Verbos Anotados</span><span class="vs-kpi-value">${formatIntBr(totalVerbs)}</span></div>
           <div class="vs-kpi-card"><span class="vs-kpi-label">Troncos (Binyanim)</span><span class="vs-kpi-value">${formatIntBr((p.items || []).length)}</span></div>
         </div>
-        <section class="vs-card">
-          <div class="vs-card-title">Distribuição de Troncos Verbais (Binyanim) — ${escapeHtml(p.bookName)}</div>
-          ${renderHorizontalBarsHtml(p.items || [], { labelKey: 'labelPt', valueKey: 'count', subKey: 'summary', color: '#059669' })}
+        <section class="vs-card vs-mac-chart-card">
+          <div class="vs-card-head">
+            <span class="vs-card-title">Distribuição de Troncos Verbais (Binyanim) — ${escapeHtml(p.bookName)}</span>
+            <span style="font-size:12px;color:var(--text-muted);">toque em um tronco</span>
+          </div>
+          ${renderHorizontalBarsHtml(barItems, { labelKey: 'labelPt', valueKey: 'count', subKey: 'summary', color: '#059669', activeDrillKey })}
         </section>
+        <div id="vs-mac-drill-host"></div>
       `;
     }
 
@@ -449,6 +572,34 @@ function openInlineRef({ key, title, subtitle, refText, fallbackObj }) {
     const totalInd = chList.reduce((acc, c) => acc + (c.indicative || 0), 0);
     const totalImp = chList.reduce((acc, c) => acc + (c.imperative || 0), 0);
     const maxCh = Math.max(1, ...chList.map((c) => Math.max(c.indicative || 0, c.imperative || 0)));
+
+    const tenseBars = (p.tenses || []).map((it) => {
+      const drillKey = `gram:tense:${it.key}`;
+      drillRegistry.set(drillKey, {
+        kind: 'grammar',
+        book: p.book,
+        grammarKind: 'tense',
+        value: it.key,
+        title: `Tempo Verbal: ${it.labelPt} — ${p.bookName}`,
+        subtitle: 'SBLGNT (Novo Testamento)',
+        defaultViewMode: 'words'
+      });
+      return { ...it, drillKey };
+    });
+
+    const voiceBars = (p.voices || []).map((it) => {
+      const drillKey = `gram:voice:${it.key}`;
+      drillRegistry.set(drillKey, {
+        kind: 'grammar',
+        book: p.book,
+        grammarKind: 'voice',
+        value: it.key,
+        title: `Voz Verbal: ${it.labelPt} — ${p.bookName}`,
+        subtitle: 'SBLGNT (Novo Testamento)',
+        defaultViewMode: 'words'
+      });
+      return { ...it, drillKey };
+    });
 
     return `
       <div class="vs-kpi-grid">
@@ -459,7 +610,7 @@ function openInlineRef({ key, title, subtitle, refText, fallbackObj }) {
       </div>
 
       ${chList.length ? `
-        <section class="vs-card">
+        <section class="vs-card vs-mac-chart-card">
           <div class="vs-card-head">
             <span class="vs-card-title">Mapa Indicativo &times; Imperativo por Capítulo</span>
             <span style="font-size:12px;color:var(--text-muted);">
@@ -467,12 +618,23 @@ function openInlineRef({ key, title, subtitle, refText, fallbackObj }) {
               <strong style="color:#e11d48;">&#9632; Imperativo</strong>
             </span>
           </div>
-          <div style="display:flex;flex-direction:column;gap:7px;">
+          <div class="vs-mac-chart-scroll">
             ${chList.map((ch) => {
               const indPct = Math.round(((ch.indicative || 0) / maxCh) * 100);
               const impPct = Math.round(((ch.imperative || 0) / maxCh) * 100);
+              const dKey = `gram:chmood:${ch.chapter}`;
+              drillRegistry.set(dKey, {
+                kind: 'grammar',
+                book: p.book,
+                grammarKind: 'chapter_mood',
+                chapter: ch.chapter,
+                title: `${p.bookName} ${ch.chapter} — Indicativo × Imperativo`,
+                subtitle: `${ch.indicative} indicativo(s) • ${ch.imperative} imperativo(s)`,
+                defaultViewMode: 'occurrences'
+              });
+              const isAct = activeDrillKey === dKey;
               return `
-                <div style="display:grid;grid-template-columns:56px 1fr 78px;align-items:center;gap:8px;font-size:12.5px;">
+                <button type="button" class="vs-mac-bar-btn${isAct ? ' is-active' : ''}" data-mac-drill-key="${escapeHtml(dKey)}" style="display:grid;grid-template-columns:58px 1fr 86px;align-items:center;gap:8px;font-size:12.5px;">
                   <strong>Cap. ${ch.chapter}</strong>
                   <div style="display:flex;flex-direction:column;gap:3px;">
                     <div style="height:6px;border-radius:999px;background:var(--bg-app);overflow:hidden;">
@@ -482,22 +644,30 @@ function openInlineRef({ key, title, subtitle, refText, fallbackObj }) {
                       <div style="height:100%;width:${Math.max(ch.imperative ? 3 : 0, impPct)}%;background:#e11d48;"></div>
                     </div>
                   </div>
-                  <span style="text-align:right;font-size:11.6px;color:var(--text-muted);font-weight:700;">${ch.indicative} / ${ch.imperative}</span>
-                </div>
+                  <span style="text-align:right;font-size:11.6px;color:var(--text-muted);font-weight:700;">${ch.indicative} / ${ch.imperative} &rsaquo;</span>
+                </button>
               `;
             }).join('')}
           </div>
         </section>
       ` : ''}
 
+      <div id="vs-mac-drill-host"></div>
+
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;">
-        <section class="vs-card">
-          <div class="vs-card-title">Tempos Verbais (SBLGNT)</div>
-          ${renderHorizontalBarsHtml(p.tenses || [], { color: '#0d9488' })}
+        <section class="vs-card vs-mac-chart-card">
+          <div class="vs-card-head">
+            <span class="vs-card-title">Tempos Verbais (SBLGNT)</span>
+            <span style="font-size:11.5px;color:var(--text-muted);">toque para explorar</span>
+          </div>
+          ${renderHorizontalBarsHtml(tenseBars, { color: '#0d9488', activeDrillKey, compact: true })}
         </section>
-        <section class="vs-card">
-          <div class="vs-card-title">Vozes Verbais (SBLGNT)</div>
-          ${renderHorizontalBarsHtml(p.voices || [], { color: '#7c3aed' })}
+        <section class="vs-card vs-mac-chart-card">
+          <div class="vs-card-head">
+            <span class="vs-card-title">Vozes Verbais (SBLGNT)</span>
+            <span style="font-size:11.5px;color:var(--text-muted);">toque para explorar</span>
+          </div>
+          ${renderHorizontalBarsHtml(voiceBars, { color: '#7c3aed', activeDrillKey, compact: true })}
         </section>
       </div>
     `;
@@ -559,8 +729,29 @@ function openInlineRef({ key, title, subtitle, refText, fallbackObj }) {
 
   function buildSpeakersResultHtml() {
     const items = (data && data.items) || [];
+    const books = (data && data.books) || resolveBooksList({ ntOnly: false });
     const totalQuotes = items.reduce((acc, s) => acc + (s.quoteCount || 0), 0);
     const maxNest = items.reduce((acc, s) => Math.max(acc, s.maxNesting || 1), 1);
+
+    const barItems = items.map((s) => {
+      const speakerKey = String(s.speakerLabelPurePt || s.speakerLabel || s.speakerLabelPt || '').toLowerCase();
+      const drillKey = `spk:${speakerKey}`;
+      drillRegistry.set(drillKey, {
+        kind: 'speaker',
+        books,
+        speakerKey,
+        title: `${s.speakerLabelPt} (${s.speakerKindLabelPt})`,
+        subtitle: `${getScopeSummaryLabel()} • ${s.booksCount} livro(s)`,
+        defaultViewMode: 'quotes'
+      });
+      return {
+        labelPt: `${s.speakerLabelPt} (${s.speakerKindLabelPt})`,
+        count: s.quoteCount,
+        sub: `${s.booksCount} livro(s) • aninhamento até nível ${s.maxNesting}`,
+        barColor: s.speakerColor,
+        drillKey
+      };
+    });
 
     return `
       <div class="vs-kpi-grid">
@@ -570,18 +761,18 @@ function openInlineRef({ key, title, subtitle, refText, fallbackObj }) {
         <div class="vs-kpi-card"><span class="vs-kpi-label">Aninhamento Máx.</span><span class="vs-kpi-value">Nível ${maxNest}</span></div>
       </div>
 
-      <section class="vs-card">
-        <div class="vs-card-title">Quem Mais Fala no Recorte (Citações Diretas)</div>
+      <section class="vs-card vs-mac-chart-card">
+        <div class="vs-card-head">
+          <span class="vs-card-title">Quem Mais Fala no Recorte (Citações Diretas)</span>
+          <span style="font-size:12px;color:var(--text-muted);">toque em um falante</span>
+        </div>
         ${renderHorizontalBarsHtml(
-          items.map((s) => ({
-            labelPt: `${s.speakerLabelPt} (${s.speakerKindLabelPt})`,
-            count: s.quoteCount,
-            sub: `${s.booksCount} livro(s) • aninhamento até nível ${s.maxNesting}`,
-            barColor: s.speakerColor
-          })),
-          { labelKey: 'labelPt', valueKey: 'count', subKey: 'sub' }
+          barItems,
+          { labelKey: 'labelPt', valueKey: 'count', subKey: 'sub', activeDrillKey }
         )}
       </section>
+
+      <div id="vs-mac-drill-host"></div>
     `;
   }
 
@@ -672,6 +863,8 @@ function openInlineRef({ key, title, subtitle, refText, fallbackObj }) {
       return;
     }
 
+    drillRegistry = new Map();
+
     let resultHtml = '';
     if (subMode === 'domains') resultHtml = buildDomainsResultHtml();
     else if (subMode === 'grammar') resultHtml = buildGrammarResultHtml();
@@ -685,6 +878,13 @@ function openInlineRef({ key, title, subtitle, refText, fallbackObj }) {
     containerEl.querySelector('#vs-mac-more')?.addEventListener('click', () => {
       visibleLimit += 60;
       render();
+    });
+
+    containerEl.querySelectorAll('[data-mac-drill-key]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const dKey = btn.getAttribute('data-mac-drill-key') || '';
+        openDrilldownByKey(dKey);
+      });
     });
 
     containerEl.querySelectorAll('[data-mac-ref-key]').forEach((btn) => {
@@ -729,6 +929,7 @@ function openInlineRef({ key, title, subtitle, refText, fallbackObj }) {
 
   return () => {
     destroyed = true;
+    resetDrillSelection();
     runSeq++;
   };
 }
