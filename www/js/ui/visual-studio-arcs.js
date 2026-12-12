@@ -10,7 +10,9 @@ import { buildCrossRefArcsData } from '../formats/xref-analytics.js';
 import { escapeHtml, formatIntBr } from './visual-studio-renderers.js';
 import {
   buildInteractiveStageToolbarHtml,
-  buildArcsCircularSvgHtml,
+  buildBookChaptersDetailHtml,
+  buildArcsChapterHeatmapSvgHtml,
+  buildArcsBlockFlowSvgHtml,
   buildArcsRankingHtml,
   attachSvgPanZoom
 } from './visual-studio-arcs-views.js';
@@ -151,7 +153,6 @@ export function ensureVisualArcsStyles() {
     [data-theme="midnight"] .vs-arc-stage,
     [data-theme="oled"] .vs-arc-stage { background: #10151c; }
     .vs-arc-svg { display: block; width: 100%; height: auto; user-select: none; }
-    .vs-arc-circ-svg { display: block; width: 100%; max-width: 540px; margin: 0 auto; height: auto; user-select: none; }
     .vs-arc-stage-hint {
       display: flex;
       align-items: center;
@@ -311,20 +312,71 @@ export function ensureVisualArcsStyles() {
       border: 1px solid var(--border, rgba(0, 0, 0, 0.09));
       background: var(--bg-app, #f7f5f0);
     }
-    .vs-arc-matrix-wrap {
-      width: 100%;
-      overflow-x: auto;
+    .vs-arc-ch-panel {
+      margin-top: 10px;
+      padding: 12px;
+      border-radius: 12px;
+      border: 1px solid var(--border, rgba(0, 0, 0, 0.12));
+      background: var(--bg-app, #f7f5f0);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .vs-arc-ch-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .vs-arc-ch-svg-wrap {
       border-radius: 10px;
-      border: 1px solid var(--border, rgba(0, 0, 0, 0.1));
-    }
-    .vs-arc-matrix { border-collapse: collapse; width: 100%; min-width: 420px; font-size: 11px; }
-    .vs-arc-matrix th, .vs-arc-matrix td {
-      padding: 5px 6px;
-      text-align: center;
       border: 1px solid var(--border, rgba(0, 0, 0, 0.08));
-      white-space: nowrap;
+      background: var(--bg-surface, #ffffff);
+      padding: 6px;
     }
-    .vs-arc-matrix th { background: var(--bg-app, #f7f5f0); font-weight: 800; color: var(--text-muted, #626d7a); }
+    [data-theme="dark"] .vs-arc-ch-svg-wrap,
+    [data-theme="midnight"] .vs-arc-ch-svg-wrap,
+    [data-theme="oled"] .vs-arc-ch-svg-wrap { background: #10151c; }
+    .vs-arc-ch-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(46px, 1fr));
+      gap: 5px;
+      max-height: 185px;
+      overflow-y: auto;
+      padding-right: 2px;
+    }
+    .vs-arc-ch-btn {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 4px 2px;
+      min-height: 36px;
+      border-radius: 8px;
+      border: 1px solid var(--border, rgba(0, 0, 0, 0.1));
+      background: var(--bg-surface, #ffffff);
+      color: var(--text-main, #1f2328);
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .vs-arc-ch-btn small {
+      font-size: 9.5px;
+      font-weight: 700;
+      opacity: 0.72;
+      line-height: 1.1;
+    }
+    .vs-arc-ch-btn.is-active {
+      background: var(--accent, #274c77) !important;
+      color: #ffffff !important;
+      border-color: var(--accent, #274c77) !important;
+    }
+    .vs-arc-ch-links {
+      padding-top: 8px;
+      border-top: 1px solid var(--border, rgba(0, 0, 0, 0.09));
+    }
   `;
   document.head.appendChild(style);
 }
@@ -358,59 +410,76 @@ export function buildArcsSummaryCardsHtml(data) {
   `;
 }
 
-export function buildArcsDiagramSvgHtml(data, { focusBook = 0, colorMode = 'spectrum' } = {}) {
+export function buildArcsDiagramSvgHtml(data, { focusBook = 0, detailBook = 0, detailChapter = 0, colorMode = 'spectrum' } = {}) {
   const arcs = Array.isArray(data && data.arcs) ? data.arcs : [];
   if (!arcs.length) {
     return '<div style="padding:18px;text-align:center;font-size:12.5px;color:var(--text-muted);">Nenhuma referência cruzada encontrada para este recorte.</div>';
   }
-  const W = 1000;
-  const H = 370;
-  const PAD_X = 18;
-  const BASE_Y = 304;
+  const W = 1400;
+  const H = 440;
+  const PAD_X = 24;
+  const BASE_Y = 368;
   const maxWeight = Math.max(1, ...arcs.map((a) => Number(a.weight) || 1));
+  const activeBook = detailBook > 0 ? detailBook : focusBook;
 
-  // Conta atividade por livro para destacar rótulos mais relevantes
   const bookActivity = new Map();
   for (const arc of arcs) {
     bookActivity.set(arc.fromBook, (bookActivity.get(arc.fromBook) || 0) + 1);
     bookActivity.set(arc.toBook, (bookActivity.get(arc.toBook) || 0) + 1);
   }
 
-  const pathsHtml = arcs.map((arc) => {
+  const orderedArcs = arcs.slice().sort((a, b) => (Number(a.weight) || 1) - (Number(b.weight) || 1));
+
+  const pathsHtml = orderedArcs.map((arc) => {
     const x1 = getCanonPositionX(arc.fromBook, arc.fromChapter, W, PAD_X);
     const x2 = getCanonPositionX(arc.toBook, arc.toChapter, W, PAD_X);
     const span = Math.abs(x2 - x1);
-    const ctrlY = Math.max(14, BASE_Y - Math.min(276, span * 0.44 + 22));
+    const ctrlY = Math.max(18, BASE_Y - Math.min(334, span * 0.44 + 26));
     const midX = (x1 + x2) / 2;
+    const isHit = activeBook > 0 && (arc.fromBook === activeBook || arc.toBook === activeBook);
     const stroke = getArcColor(arc, colorMode);
     const wRatio = (Number(arc.weight) || 1) / maxWeight;
-    const strokeW = (0.95 + wRatio * 1.45).toFixed(2);
-    const opacity = (0.34 + wRatio * 0.46).toFixed(2);
-    return `<path d="M ${x1.toFixed(1)} ${BASE_Y} Q ${midX.toFixed(1)} ${ctrlY.toFixed(1)} ${x2.toFixed(1)} ${BASE_Y}" fill="none" stroke="${stroke}" stroke-opacity="${opacity}" stroke-width="${strokeW}"></path>`;
+    const strokeW = (isHit ? (1.15 + wRatio * 1.45) : (0.8 + wRatio * 1.25)).toFixed(2);
+    const baseOp = 0.30 + wRatio * 0.48;
+    const opacity = (activeBook > 0 ? (isHit ? Math.min(0.92, baseOp + 0.25) : baseOp * 0.35) : baseOp).toFixed(2);
+    return `<path d="M ${x1.toFixed(1)} ${BASE_Y} Q ${midX.toFixed(1)} ${ctrlY.toFixed(1)} ${x2.toFixed(1)} ${BASE_Y}" fill="none" stroke="${stroke}" stroke-opacity="${opacity}" stroke-width="${strokeW}" vector-effect="non-scaling-stroke"></path>`;
   }).join('');
 
   const barsHtml = [];
+  const ticksHtml = [];
   const labelsHtml = [];
   let lastLabelX = -100;
   for (let b = 1; b <= 66; b++) {
+    const nCh = CANON_CHAPTER_COUNTS[b] || 1;
     const xStart = PAD_X + ((BOOK_START_OFFSET[b] || 0) / totalCanonChapters) * (W - PAD_X * 2);
-    const barW = Math.max(2.2, ((CANON_CHAPTER_COUNTS[b] || 1) / totalCanonChapters) * (W - PAD_X * 2) - 0.8);
+    const fullW = (nCh / totalCanonChapters) * (W - PAD_X * 2);
+    const barW = Math.max(2.6, fullW - 0.9);
     const midX = xStart + barW / 2;
     const isOT = b <= 39;
-    const isFocus = focusBook > 0 && focusBook === b;
+    const isFocus = activeBook > 0 && activeBook === b;
     const fill = isFocus ? '#e11d48' : (isOT ? (b % 2 === 0 ? '#3b82f6' : '#1d4ed8') : (b % 2 === 0 ? '#14b8a6' : '#0f766e'));
+    const barH = isFocus ? 18 : 14;
     barsHtml.push(`
-      <rect x="${xStart.toFixed(1)}" y="${BASE_Y + 2}" width="${barW.toFixed(1)}" height="${isFocus ? 16 : 12}" rx="1.5" fill="${fill}" data-arc-book="${b}" style="cursor:pointer;">
-        <title>${escapeHtml(getBookName(b))} (${CANON_CHAPTER_COUNTS[b]} caps.)</title>
+      <rect x="${xStart.toFixed(1)}" y="${BASE_Y + 2}" width="${barW.toFixed(1)}" height="${barH}" rx="1.6" fill="${fill}" data-arc-book="${b}" style="cursor:pointer;">
+        <title>${escapeHtml(getBookName(b))} (${nCh} caps.) — toque para ver capítulos</title>
       </rect>
     `);
 
+    if (nCh > 1 && barW >= 6) {
+      const chStep = fullW / nCh;
+      const tickEvery = chStep >= 2.2 ? 1 : (chStep >= 1.1 ? 2 : 5);
+      for (let c = tickEvery; c < nCh; c += tickEvery) {
+        const tx = xStart + c * chStep;
+        ticksHtml.push(`<line x1="${tx.toFixed(1)}" y1="${BASE_Y + 2}" x2="${tx.toFixed(1)}" y2="${BASE_Y + 2 + barH}" stroke="#ffffff" stroke-opacity="0.38" stroke-width="0.6" vector-effect="non-scaling-stroke" pointer-events="none"></line>`);
+      }
+    }
+
     const activeCnt = bookActivity.get(b) || 0;
     const isLandmark = b === 1 || b === 19 || b === 23 || b === 40 || b === 45 || b === 66;
-    if (isFocus || ((midX - lastLabelX) >= 22 && (barW >= 11 || activeCnt > 0 || isLandmark))) {
+    if (isFocus || ((midX - lastLabelX) >= 24 && (barW >= 12 || activeCnt > 0 || isLandmark))) {
       lastLabelX = midX;
       labelsHtml.push(`
-        <text x="${midX.toFixed(1)}" y="${BASE_Y + 29}" text-anchor="middle" font-size="${isFocus ? '10' : '8.4'}" font-weight="${isFocus ? '900' : '700'}" fill="${isFocus ? '#e11d48' : 'var(--text-muted,#5a616a)'}" data-arc-book="${b}" style="cursor:pointer;">
+        <text x="${midX.toFixed(1)}" y="${BASE_Y + 34}" text-anchor="middle" font-size="${isFocus ? '12' : '10'}" font-weight="${isFocus ? '900' : '700'}" fill="${isFocus ? '#e11d48' : 'var(--text-muted,#5a616a)'}" data-arc-book="${b}" style="cursor:pointer;">
           ${escapeHtml(getBookShortAbbr(b))}
         </text>
       `);
@@ -423,71 +492,21 @@ export function buildArcsDiagramSvgHtml(data, { focusBook = 0, colorMode = 'spec
     <div class="vs-arc-stage vs-arc-stage--pz" data-arc-pz-stage="1">
       ${buildInteractiveStageToolbarHtml()}
       <div class="vs-arc-pz-canvas" data-arc-pz-canvas="1">
-        <svg class="vs-arc-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Diagrama de Arcos de Referências Cruzadas">
+        <svg class="vs-arc-svg" data-arc-pz-svg="1" data-vb="0 0 ${W} ${H}" viewBox="0 0 ${W} ${H}" shape-rendering="geometricPrecision" text-rendering="geometricPrecision" role="img" aria-label="Diagrama de Arcos de Referências Cruzadas">
           ${pathsHtml}
-          <line x1="${ntSplitX.toFixed(1)}" y1="14" x2="${ntSplitX.toFixed(1)}" y2="${BASE_Y + 34}" stroke="var(--text-muted,#64748b)" stroke-dasharray="3 3" stroke-opacity="0.45"></line>
+          <line x1="${ntSplitX.toFixed(1)}" y1="16" x2="${ntSplitX.toFixed(1)}" y2="${BASE_Y + 38}" stroke="var(--text-muted,#64748b)" stroke-dasharray="4 4" stroke-opacity="0.45" vector-effect="non-scaling-stroke"></line>
           ${barsHtml.join('')}
+          ${ticksHtml.join('')}
           ${labelsHtml.join('')}
-          <text x="${(PAD_X + (ntSplitX - PAD_X) / 2).toFixed(1)}" y="${H - 12}" text-anchor="middle" font-size="11" font-weight="800" fill="#2563eb">ANTIGO TESTAMENTO (39 livros)</text>
-          <text x="${(ntSplitX + (W - PAD_X - ntSplitX) / 2).toFixed(1)}" y="${H - 12}" text-anchor="middle" font-size="11" font-weight="800" fill="#0d9488">NOVO TESTAMENTO (27 livros)</text>
+          <text x="${(PAD_X + (ntSplitX - PAD_X) / 2).toFixed(1)}" y="${H - 14}" text-anchor="middle" font-size="13" font-weight="800" fill="#2563eb">ANTIGO TESTAMENTO (39 livros)</text>
+          <text x="${(ntSplitX + (W - PAD_X - ntSplitX) / 2).toFixed(1)}" y="${H - 14}" text-anchor="middle" font-size="13" font-weight="800" fill="#0d9488">NOVO TESTAMENTO (27 livros)</text>
         </svg>
       </div>
     </div>
     <div class="vs-arc-stage-hint">
-      <span>Use pinça ou + / &minus; para dar zoom e arraste para mover. Toque em qualquer bloco de livro para isolar ou restaurar.</span>
+      <span>Use pinça ou + / &minus; para dar zoom vetorial nítido. Toque em qualquer livro para ver os capítulos e suas ligações.</span>
     </div>
-  `;
-}
-
-export function buildArcsMatrixHtml(data) {
-  const pairs = Array.isArray(data && data.bookPairs) ? data.bookPairs : [];
-  if (!pairs.length) {
-    return '<div style="padding:18px;text-align:center;font-size:12.5px;color:var(--text-muted);">Sem dados suficientes para a matriz de calor.</div>';
-  }
-
-  const srcTotals = new Map();
-  const tgtTotals = new Map();
-  const cellMap = new Map();
-  let maxCell = 1;
-
-  for (const p of pairs) {
-    srcTotals.set(p.fromBook, (srcTotals.get(p.fromBook) || 0) + p.count);
-    tgtTotals.set(p.toBook, (tgtTotals.get(p.toBook) || 0) + p.count);
-    cellMap.set(`${p.fromBook}:${p.toBook}`, p.count);
-    if (p.count > maxCell) maxCell = p.count;
-  }
-
-  const rows = Array.from(srcTotals.entries()).sort((a, b) => b[1] - a[1]).slice(0, 14).map((x) => x[0]).sort((a, b) => a - b);
-  const cols = Array.from(tgtTotals.entries()).sort((a, b) => b[1] - a[1]).slice(0, 14).map((x) => x[0]).sort((a, b) => a - b);
-
-  return `
-    <div class="vs-arc-matrix-wrap">
-      <table class="vs-arc-matrix">
-        <thead>
-          <tr>
-            <th>Origem ↓ / Destino →</th>
-            ${cols.map((c) => `<th title="${escapeHtml(getBookName(c))}">${escapeHtml(getBookShortAbbr(c))}</th>`).join('')}
-          </tr>
-        </thead>
-        <tbody>
-          ${rows.map((r) => `
-            <tr>
-              <th style="text-align:left;" title="${escapeHtml(getBookName(r))}">${escapeHtml(getBookShortAbbr(r))}</th>
-              ${cols.map((c) => {
-                const val = cellMap.get(`${r}:${c}`) || 0;
-                if (!val) return '<td style="opacity:0.25;">·</td>';
-                const alpha = (0.16 + (val / maxCell) * 0.76).toFixed(2);
-                const textColor = (val / maxCell) > 0.55 ? '#ffffff' : 'inherit';
-                return `<td style="background:rgba(37,97,160,${alpha});color:${textColor};font-weight:800;" title="${escapeHtml(getBookName(r))} → ${escapeHtml(getBookName(c))}: ${formatIntBr(val)}">${val}</td>`;
-              }).join('')}
-            </tr>
-          `).join('')}
-        </tbody>
-      </table>
-    </div>
-    <div style="font-size:11.5px;color:var(--text-muted);margin-top:4px;">
-      Exibindo os ${rows.length} livros de origem × ${cols.length} livros de destino com maior densidade de ligações.
-    </div>
+    ${activeBook > 0 ? buildBookChaptersDetailHtml(data, activeBook, detailChapter, CANON_CHAPTER_COUNTS, { isIsolated: focusBook === activeBook }) : ''}
   `;
 }
 
@@ -549,9 +568,11 @@ export function renderArcsTab(containerEl, {
   let tgtBook = 19;
   let tgtChapter = 1;
 
-  let chartMode = 'circular';
+  let chartMode = 'arcs';
   let colorMode = 'spectrum';
   let maxArcs = 300;
+  let detailBook = initialBook > 0 ? initialBook : 0;
+  let detailChapter = initialChapter > 0 ? initialChapter : 0;
 
   let running = false;
   let progress = { done: 0, total: 66, percent: 0 };
@@ -654,10 +675,10 @@ export function renderArcsTab(containerEl, {
         ${isDropdown ? `
           <div class="vs-card-title" style="margin-top:6px;">Visualização e Cores</div>
           <div class="vs-seg-row">
-            <button type="button" class="vs-chip-btn${chartMode === 'circular' ? ' is-active' : ''}" data-arc-chart="circular">Circular</button>
             <button type="button" class="vs-chip-btn${chartMode === 'arcs' ? ' is-active' : ''}" data-arc-chart="arcs">Arcos</button>
+            <button type="button" class="vs-chip-btn${chartMode === 'heatmap' ? ' is-active' : ''}" data-arc-chart="heatmap">Mapa de Calor</button>
+            <button type="button" class="vs-chip-btn${chartMode === 'flow' ? ' is-active' : ''}" data-arc-chart="flow">Fluxo</button>
             <button type="button" class="vs-chip-btn${chartMode === 'ranking' ? ' is-active' : ''}" data-arc-chart="ranking">Ranking</button>
-            <button type="button" class="vs-chip-btn${chartMode === 'matrix' ? ' is-active' : ''}" data-arc-chart="matrix">Matriz</button>
           </div>
           <div class="vs-seg-row">
             <button type="button" class="vs-chip-btn${colorMode === 'spectrum' ? ' is-active' : ''}" data-arc-col="spectrum">Cores: Espectro</button>
@@ -738,7 +759,7 @@ export function renderArcsTab(containerEl, {
 
     scopeRoot.querySelectorAll('[data-arc-chart]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        chartMode = btn.getAttribute('data-arc-chart') || 'circular';
+        chartMode = btn.getAttribute('data-arc-chart') || 'arcs';
         notifyTopControls(true);
         render();
       });
@@ -755,8 +776,8 @@ export function renderArcsTab(containerEl, {
   if (docked && typeof registerTopControls === 'function') {
     registerTopControls({
       getLabel: () => {
-        const chartMap = { circular: 'Circular', arcs: 'Arcos', ranking: 'Ranking', matrix: 'Matriz' };
-        const chartLbl = chartMap[chartMode] || 'Circular';
+        const chartMap = { arcs: 'Arcos', heatmap: 'Mapa de Calor', flow: 'Fluxo', ranking: 'Ranking' };
+        const chartLbl = chartMap[chartMode] || 'Arcos';
         if (srcType === 'all' && tgtType === 'all') {
           return `Toda a Bíblia • ${chartLbl}`;
         }
@@ -765,7 +786,7 @@ export function renderArcsTab(containerEl, {
       hasDot: () => Boolean(
         srcType !== 'all' ||
         tgtType !== 'all' ||
-        chartMode !== 'circular' ||
+        chartMode !== 'arcs' ||
         colorMode !== 'spectrum' ||
         maxArcs !== 300
       ),
@@ -783,12 +804,23 @@ export function renderArcsTab(containerEl, {
     }
 
     const focusBook = srcType === 'book' ? srcBook : 0;
+    const activeDetailBook = detailBook > 0 ? detailBook : focusBook;
     let vizHtml = '';
     if (data) {
-      if (chartMode === 'circular') vizHtml = buildArcsCircularSvgHtml(data, { focusBook, colorMode });
-      else if (chartMode === 'ranking') vizHtml = buildArcsRankingHtml(data, { focusBook });
-      else if (chartMode === 'matrix') vizHtml = buildArcsMatrixHtml(data);
-      else vizHtml = buildArcsDiagramSvgHtml(data, { focusBook, colorMode });
+      if (chartMode === 'heatmap') {
+        vizHtml = buildArcsChapterHeatmapSvgHtml(data, CANON_CHAPTER_COUNTS, { focusBook: activeDetailBook });
+      } else if (chartMode === 'flow') {
+        vizHtml = buildArcsBlockFlowSvgHtml(data);
+      } else if (chartMode === 'ranking') {
+        vizHtml = buildArcsRankingHtml(data, { focusBook: activeDetailBook });
+      } else {
+        vizHtml = buildArcsDiagramSvgHtml(data, {
+          focusBook,
+          detailBook: activeDetailBook,
+          detailChapter,
+          colorMode
+        });
+      }
     }
 
     const emptyNotice = (data && data.loadedFilesCount === 0)
@@ -796,10 +828,10 @@ export function renderArcsTab(containerEl, {
       : '';
 
     const chartTitles = {
-      circular: 'Roda Canônica (Diagrama Circular)',
       arcs: 'Diagrama de Arcos Canônicos',
-      ranking: 'Ranking de Livros, Blocos e Capítulos',
-      matrix: 'Matriz de Densidade entre Livros'
+      heatmap: 'Mapa de Calor por Capítulos',
+      flow: 'Fluxo entre Blocos Canônicos',
+      ranking: 'Ranking de Livros, Blocos e Capítulos'
     };
     const colorLabel = colorMode === 'testament' ? 'AT / NT' : 'Espectro';
 
@@ -823,16 +855,16 @@ export function renderArcsTab(containerEl, {
         <section class="vs-card">
           ${docked ? `
             <div class="vs-card-head">
-              <span class="vs-card-title">${escapeHtml(chartTitles[chartMode] || chartTitles.circular)}</span>
+              <span class="vs-card-title">${escapeHtml(chartTitles[chartMode] || chartTitles.arcs)}</span>
               <span style="font-size:11.5px;color:var(--text-muted);">${escapeHtml(colorLabel)} • até ${maxArcs} arcos</span>
             </div>
           ` : `
             <div class="vs-card-head">
               <div class="vs-seg-row">
-                <button type="button" class="vs-chip-btn${chartMode === 'circular' ? ' is-active' : ''}" data-arc-chart="circular" style="padding:4px 9px;font-size:11.5px;">Circular</button>
                 <button type="button" class="vs-chip-btn${chartMode === 'arcs' ? ' is-active' : ''}" data-arc-chart="arcs" style="padding:4px 9px;font-size:11.5px;">Arcos</button>
+                <button type="button" class="vs-chip-btn${chartMode === 'heatmap' ? ' is-active' : ''}" data-arc-chart="heatmap" style="padding:4px 9px;font-size:11.5px;">Mapa de Calor</button>
+                <button type="button" class="vs-chip-btn${chartMode === 'flow' ? ' is-active' : ''}" data-arc-chart="flow" style="padding:4px 9px;font-size:11.5px;">Fluxo</button>
                 <button type="button" class="vs-chip-btn${chartMode === 'ranking' ? ' is-active' : ''}" data-arc-chart="ranking" style="padding:4px 9px;font-size:11.5px;">Ranking</button>
-                <button type="button" class="vs-chip-btn${chartMode === 'matrix' ? ' is-active' : ''}" data-arc-chart="matrix" style="padding:4px 9px;font-size:11.5px;">Matriz</button>
               </div>
               <div class="vs-seg-row">
                 <button type="button" class="vs-chip-btn${colorMode === 'spectrum' ? ' is-active' : ''}" data-arc-col="spectrum" style="padding:3px 8px;font-size:11px;">Espectro</button>
@@ -868,10 +900,50 @@ export function renderArcsTab(containerEl, {
       rect.addEventListener('click', () => {
         const b = Number(rect.getAttribute('data-arc-book')) || 0;
         if (!b) return;
-        if (srcType === 'book' && srcBook === b) srcType = 'all';
-        else { srcType = 'book'; srcBook = b; }
+        if (detailBook === b && chartMode === 'arcs') {
+          detailBook = 0;
+          detailChapter = 0;
+        } else {
+          detailBook = b;
+          detailChapter = 0;
+          if (chartMode !== 'arcs') chartMode = 'arcs';
+        }
+        notifyTopControls(true);
+        render();
+      });
+    });
+
+    containerEl.querySelectorAll('[data-arc-select-ch]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const ch = Number(btn.getAttribute('data-arc-select-ch')) || 0;
+        if (ch > 0) {
+          detailChapter = ch;
+          render();
+        }
+      });
+    });
+
+    containerEl.querySelectorAll('[data-arc-isolate-book]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const b = Number(btn.getAttribute('data-arc-isolate-book')) || 0;
+        if (!b) return;
+        if (srcType === 'book' && srcBook === b) {
+          srcType = 'all';
+        } else {
+          srcType = 'book';
+          srcBook = b;
+          detailBook = b;
+        }
         notifyTopControls(true);
         run();
+      });
+    });
+
+    containerEl.querySelectorAll('[data-arc-close-ch]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        detailBook = 0;
+        detailChapter = 0;
+        render();
       });
     });
 
