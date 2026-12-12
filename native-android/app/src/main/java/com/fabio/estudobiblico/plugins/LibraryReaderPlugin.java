@@ -549,11 +549,17 @@ public class LibraryReaderPlugin extends Plugin {
         }
 
         runDb(call, () -> {
+            catalogDb.ensureDefaultLibraryFolder();
             File f = LibraryCatalogDb.resolveReadableFile(rawPath);
             if (f == null || !f.exists() || !f.isFile()) {
                 call.reject("Arquivo não encontrado: " + rawPath);
                 return;
             }
+            if (!catalogDb.isFileCoveredByRegisteredFolders(f)) {
+                call.reject("Este livro não está em uma pasta autorizada da Biblioteca. Adicione a pasta dele em Configurações → Fontes ou mova o arquivo para EstudoBiblico/Modulos/Biblioteca.");
+                return;
+            }
+            catalogDb.unexcludePath(f);
             call.resolve(registerBookFileInCatalog(f, categoryPath));
         });
     }
@@ -679,6 +685,28 @@ public class LibraryReaderPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void removeBooks(PluginCall call) {
+        final JSArray arr = call.getArray("ids");
+        final List<Long> ids = new ArrayList<>();
+        if (arr != null) {
+            for (int i = 0; i < arr.length(); i++) {
+                long v = arr.optLong(i, 0L);
+                if (v > 0) ids.add(v);
+            }
+        }
+        if (ids.isEmpty()) {
+            call.reject("Nenhum livro selecionado para remover.");
+            return;
+        }
+        runDb(call, () -> call.resolve(catalogDb.removeBooksFromCatalog(ids)));
+    }
+
+    @PluginMethod
+    public void restoreExcludedBooks(PluginCall call) {
+        runHeavy(call, () -> call.resolve(catalogDb.restoreExcludedPaths()));
+    }
+
+    @PluginMethod
     public void createGroup(PluginCall call) {
         final String path = call.getString("path", "");
         runDb(call, () -> call.resolve(catalogDb.createGroup(path)));
@@ -701,11 +729,11 @@ public class LibraryReaderPlugin extends Plugin {
     public void removeFolder(PluginCall call) {
         final String path = call.getString("path", "");
         runDb(call, () -> {
-            SQLiteDatabase db = catalogDb.getWritableDatabase();
-            int del = db.delete("library_folders", "path=?", new String[] { path });
-            JSObject out = new JSObject();
-            out.put("ok", del > 0);
-            call.resolve(out);
+            try {
+                call.resolve(catalogDb.removeFolderAndSync(path));
+            } catch (Exception e) {
+                call.reject(e.getMessage() != null ? e.getMessage() : "Não foi possível remover a pasta.");
+            }
         });
     }
 

@@ -20,6 +20,16 @@ import {
   setMapDirectory,
   clearMapServiceCache
 } from '../formats/map-service.js';
+import {
+  isLibraryReaderAvailable,
+  getLibrarySummary,
+  getLibraryStorageRoots,
+  listLibraryDirectory,
+  scanLibraryFolder,
+  removeLibraryFolder,
+  syncLibraryCatalogChanges,
+  restoreExcludedLibraryBooks
+} from '../formats/library-service.js';
 import { runDownloadInboxCheck } from './inbox-organizer-modal.js';
 
 function escapeHtml(str) {
@@ -45,6 +55,16 @@ function shortFileName(filePath) {
 }
 
 function getKindMeta(kind) {
+  if (kind === 'library') {
+    return {
+      resourceKind: 'library',
+      formatId: 'library_books',
+      extLabel: 'PDF / EPUB',
+      pluralLabel: 'Livro(s)',
+      browserTitle: 'Navegador manual (Fontes da Biblioteca — PDF e EPUB)',
+      iconChar: ''
+    };
+  }
   if (kind === 'people') {
     return {
       resourceKind: 'people',
@@ -87,6 +107,7 @@ function getKindMeta(kind) {
 
 function resolveInitialKind(initialKind) {
   if (
+    initialKind === 'library' ||
     initialKind === 'people' ||
     initialKind === 'dictionary' ||
     initialKind === 'commentary' ||
@@ -118,6 +139,9 @@ export function createSourcesSettingsTab({
   let mapDirPath = '';
   let mapDirLoaded = false;
   let peopleDbPath = resolvePeopleDbPath();
+  let libSummary = null;
+  let libSummaryLoaded = false;
+  let libDeriveSubgroups = true;
 
   async function ensureMapDirLoaded() {
     if (mapDirLoaded || !isMapReaderAvailable()) return;
@@ -134,23 +158,48 @@ export function createSourcesSettingsTab({
     }
   }
 
+  async function ensureLibSummaryLoaded(force = false) {
+    if ((!force && libSummaryLoaded) || !isLibraryReaderAvailable()) return;
+    libSummaryLoaded = true;
+    try {
+      const sum = await getLibrarySummary({ force });
+      if (!isModalOpen()) return;
+      libSummary = sum || null;
+      if (isTabActive('sources') && !browserOpen) {
+        render();
+      }
+    } catch (err) {
+      // ignora se sem permissão ainda
+    }
+  }
+
   async function openBrowserAt(path, forcedKind = null) {
     if (forcedKind) {
       browserKind = forcedKind;
+      if (forcedKind === 'library') {
+        recursiveFlag = true;
+      }
     }
     const meta = getKindMeta(browserKind);
     busy = true;
     if (isModalOpen() && isTabActive('sources')) render();
     try {
-      if (!browserRoots.length) {
-        const resRoots = await nativeBridge.getStorageRoots();
-        browserRoots = Array.isArray(resRoots && resRoots.roots) ? resRoots.roots : [];
-      }
-      const targetPath = path || (browserRoots[0] && browserRoots[0].path) || '/storage/emulated/0';
-      if (browserKind === 'people' && typeof nativeBridge.listPeopleDirectory === 'function') {
-        browserDir = await nativeBridge.listPeopleDirectory(targetPath);
+      if (browserKind === 'library') {
+        const roots = await getLibraryStorageRoots();
+        browserRoots = Array.isArray(roots) ? roots : [];
+        const targetPath = path || (browserRoots[0] && browserRoots[0].path) || '/storage/emulated/0';
+        browserDir = await listLibraryDirectory(targetPath, 'books');
       } else {
-        browserDir = await nativeBridge.listDirectory(targetPath, meta.formatId);
+        if (!browserRoots.length) {
+          const resRoots = await nativeBridge.getStorageRoots();
+          browserRoots = Array.isArray(resRoots && resRoots.roots) ? resRoots.roots : [];
+        }
+        const targetPath = path || (browserRoots[0] && browserRoots[0].path) || '/storage/emulated/0';
+        if (browserKind === 'people' && typeof nativeBridge.listPeopleDirectory === 'function') {
+          browserDir = await nativeBridge.listPeopleDirectory(targetPath);
+        } else {
+          browserDir = await nativeBridge.listDirectory(targetPath, meta.formatId);
+        }
       }
       browserOpen = true;
     } catch (err) {
@@ -166,6 +215,27 @@ export function createSourcesSettingsTab({
     busy = true;
     if (isModalOpen() && isTabActive('sources')) render();
     try {
+      if (browserKind === 'library') {
+        const res = await scanLibraryFolder(path, {
+          recursive: recursiveFlag,
+          defaultCategory: '',
+          deriveSubgroups: libDeriveSubgroups
+        });
+        libSummary = await getLibrarySummary({ force: true }).catch(() => libSummary);
+        const added = Number(res && res.addedBooks) || 0;
+        const skipped = Number(res && res.skippedExisting) || 0;
+        eventBus.emit(
+          EVENTS.TOAST,
+          added > 0
+            ? `Pasta autorizada na Biblioteca: +${added} livro(s) adicionado(s).`
+            : (skipped > 0
+              ? `Pasta da Biblioteca sincronizada (${skipped} livro(s) já catalogado(s)).`
+              : 'Pasta autorizada na Biblioteca (novos PDF/EPUB colocados nela aparecerão automaticamente).')
+        );
+        browserOpen = false;
+        return;
+      }
+
       if (browserKind === 'people') {
         const res = await nativeBridge.setPeopleDb(path);
         const finalPath = (res && res.path) || path;
@@ -223,11 +293,14 @@ export function createSourcesSettingsTab({
 
   function render() {
     ensureMapDirLoaded();
+    ensureLibSummaryLoaded(false);
 
     const state = store.getState();
     const isNative = nativeBridge.isNative();
+    const hasLib = isLibraryReaderAvailable();
     const meta = getKindMeta(browserKind);
     const isPeopleBrowser = browserKind === 'people';
+    const isLibraryBrowser = browserKind === 'library';
     const parts = [];
 
     if (isNative && !state.hasStoragePermission) {
@@ -235,7 +308,7 @@ export function createSourcesSettingsTab({
         <div class="settings-card">
           <div class="row-title">Permissão de acesso aos arquivos</div>
           <p class="row-sub" style="margin: 6px 0 12px;">
-            Necessária apenas para abrir suas Bíblias, Comentários, Dicionários, Mapas e banco de Pessoas diretamente em modo somente leitura, sem duplicar arquivos.
+            Necessária apenas para abrir suas Bíblias, Comentários, Dicionários, Biblioteca, Mapas e banco de Pessoas diretamente em modo somente leitura, sem duplicar arquivos.
           </p>
           <div class="browser-actions">
             <button type="button" class="primary-btn" id="btn-req-perm">Conceder permissão</button>
@@ -274,11 +347,16 @@ export function createSourcesSettingsTab({
           <button type="button" class="${browserOpen && browserKind === 'dictionary' ? 'primary-btn' : 'secondary-btn'}" id="btn-browse-dicts" ${busy ? 'disabled' : ''}>
             + Dicionários (.dct)
           </button>
+          ${hasLib ? `
+            <button type="button" class="${browserOpen && browserKind === 'library' ? 'primary-btn' : 'secondary-btn'}" id="btn-browse-library" ${busy ? 'disabled' : ''}>
+              + Biblioteca (PDF/EPUB)
+            </button>
+          ` : ''}
           <button type="button" class="${browserOpen && browserKind === 'people' ? 'primary-btn' : 'secondary-btn'}" id="btn-browse-people" ${busy ? 'disabled' : ''}>
             + Pessoas (peopledata)
           </button>
           ${browserOpen ? `<button type="button" class="secondary-btn" id="btn-close-browser" ${busy ? 'disabled' : ''}>Fechar</button>` : ''}
-          ${state.sources.length ? `<button type="button" class="secondary-btn" id="btn-refresh-sources" ${busy ? 'disabled' : ''}>Reverificar</button>` : ''}
+          ${(state.sources.length || hasLib) ? `<button type="button" class="secondary-btn" id="btn-refresh-sources" ${busy ? 'disabled' : ''}>Reverificar</button>` : ''}
           ${isNative ? `<button type="button" class="secondary-btn" id="btn-reindex-search" ${reindexing ? 'disabled' : ''}>${reindexing ? 'Reindexando...' : 'Reindexar busca'}</button>` : ''}
         </div>
       </div>
@@ -306,9 +384,11 @@ export function createSourcesSettingsTab({
             <div class="row-title">${meta.iconChar} ${escapeHtml(f.name)}</div>
             <div class="row-sub">${formatBytes(f.sizeBytes)} • Somente leitura</div>
           </div>
-          <button type="button" class="primary-btn" data-add-file="${escapeHtml(f.path)}" ${busy ? 'disabled' : ''}>
-            ${isPeopleBrowser ? 'Selecionar' : 'Adicionar'}
-          </button>
+          ${!isLibraryBrowser ? `
+            <button type="button" class="primary-btn" data-add-file="${escapeHtml(f.path)}" ${busy ? 'disabled' : ''}>
+              ${isPeopleBrowser ? 'Selecionar' : 'Adicionar'}
+            </button>
+          ` : '<span class="row-sub">Livro nesta pasta</span>'}
         </div>
       `).join('');
 
@@ -326,11 +406,17 @@ export function createSourcesSettingsTab({
               <span>Incluir subpastas ao autorizar a pasta inteira</span>
             </label>
           ` : ''}
+          ${isLibraryBrowser ? `
+            <label class="browser-check">
+              <input type="checkbox" id="chk-lib-subgroups" ${libDeriveSubgroups ? 'checked' : ''} />
+              <span>Criar grupos Pessoais automaticamente a partir das subpastas</span>
+            </label>
+          ` : ''}
           <div class="browser-actions">
             ${parentPath && parentPath !== curPath ? `<button type="button" class="secondary-btn" id="btn-dir-up">&uarr; Subir pasta</button>` : ''}
             ${!isPeopleBrowser ? `
               <button type="button" class="primary-btn" id="btn-add-folder" ${busy ? 'disabled' : ''}>
-                Autorizar esta pasta
+                ${isLibraryBrowser ? 'Autorizar esta pasta na Biblioteca' : 'Autorizar esta pasta'}
               </button>
             ` : ''}
           </div>
@@ -365,6 +451,65 @@ export function createSourcesSettingsTab({
             <button type="button" class="primary-btn" id="btn-cfg-pick-map-dir">Escolher pasta</button>
             <button type="submit" class="secondary-btn">Salvar</button>
           </form>
+        </div>
+      `);
+    }
+
+    if (hasLib) {
+      const libFolders = (libSummary && Array.isArray(libSummary.folders)) ? libSummary.folders : [];
+      const excludedCount = Number(libSummary && libSummary.excludedCount) || 0;
+      const defaultLibPath = (libSummary && libSummary.defaultFolderPath) || '/storage/emulated/0/EstudoBiblico/Modulos/Biblioteca';
+      const displayFolders = libFolders.length
+        ? libFolders
+        : [{ path: defaultLibPath, recursive: true, isDefault: true, bookCount: Number(libSummary && libSummary.totalBooks) || 0 }];
+
+      const libFoldersHtml = displayFolders.map((lf) => {
+        const folderName = shortFileName(lf.path) || lf.path;
+        const countNum = Number(lf.bookCount) || 0;
+        return `
+          <div class="source-card">
+            <div class="row-main">
+              <div class="row-title">
+                ${escapeHtml(lf.isDefault ? 'EstudoBiblico/Modulos/Biblioteca' : folderName)}
+                ${lf.isDefault ? '<span style="margin-left:6px;font-size:10.5px;font-weight:700;padding:1px 7px;border-radius:999px;background:var(--accent-soft);color:var(--accent);">Pasta padrão</span>' : ''}
+              </div>
+              <div class="row-sub">
+                ${lf.recursive ? 'Pasta (+ subpastas)' : 'Pasta única'} • ${countNum.toLocaleString('pt-BR')} livro(s)
+              </div>
+              <div class="row-file">${escapeHtml(lf.path)}</div>
+            </div>
+            <div style="display:flex;gap:6px;flex-shrink:0;align-items:center;">
+              <button type="button" class="secondary-btn" data-rescan-lib-folder="${escapeHtml(lf.path)}" data-rescan-lib-rec="${lf.recursive ? '1' : '0'}" ${busy ? 'disabled' : ''}>
+                Reescanear
+              </button>
+              ${!lf.isDefault ? `
+                <button type="button" class="danger-btn" data-remove-lib-folder="${escapeHtml(lf.path)}" ${busy ? 'disabled' : ''}>
+                  Remover
+                </button>
+              ` : ''}
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      parts.push(`
+        <div class="section-label">Fontes da Biblioteca (${displayFolders.length})</div>
+        <p class="row-sub" style="margin: 0 0 8px;">
+          Somente livros dentro destas pastas aparecem na Biblioteca. Colocar ou retirar arquivos nelas atualiza a Biblioteca automaticamente.
+        </p>
+        <div class="source-list" style="margin-bottom: 12px;">
+          ${libFoldersHtml}
+          ${excludedCount > 0 ? `
+            <div class="source-card">
+              <div class="row-main">
+                <div class="row-title">Livros removidos da Biblioteca (${excludedCount.toLocaleString('pt-BR')})</div>
+                <div class="row-sub">Os arquivos continuam preservados no tablet e não voltam automaticamente.</div>
+              </div>
+              <button type="button" class="secondary-btn" id="btn-restore-lib-excluded" ${busy ? 'disabled' : ''}>
+                Restaurar
+              </button>
+            </div>
+          ` : ''}
         </div>
       `);
     }
@@ -411,7 +556,7 @@ export function createSourcesSettingsTab({
         `;
       }).join('');
       parts.push(`<div class="section-label">Fontes ativas (${state.sources.length})</div><div class="source-list">${listHtml}</div>`);
-    } else if (!peopleDbPath) {
+    } else if (!peopleDbPath && !hasLib) {
       parts.push('<p class="row-sub">Nenhuma fonte adicionada ainda.</p>');
     }
 
@@ -461,6 +606,10 @@ export function createSourcesSettingsTab({
 
     modal.body.querySelector('#btn-browse-dicts')?.addEventListener('click', () => {
       openBrowserAt(browserDir ? browserDir.currentPath : '', 'dictionary');
+    });
+
+    modal.body.querySelector('#btn-browse-library')?.addEventListener('click', () => {
+      openBrowserAt(browserDir ? browserDir.currentPath : '', 'library');
     });
 
     modal.body.querySelector('#btn-browse-people')?.addEventListener('click', () => {
@@ -548,12 +697,91 @@ export function createSourcesSettingsTab({
       busy = true;
       render();
       try {
-        const res = await nativeBridge.refreshSources();
-        store.clearStructureCache();
-        store.setSourcesAndModules(res.sources, res.modules);
-        eventBus.emit(EVENTS.TOAST, 'Fontes autorizadas reverificadas.');
+        const tasks = [
+          nativeBridge.refreshSources().then((res) => {
+            store.clearStructureCache();
+            store.setSourcesAndModules(res.sources, res.modules);
+          })
+        ];
+        if (isLibraryReaderAvailable()) {
+          tasks.push(
+            syncLibraryCatalogChanges({ silent: true })
+              .then(() => getLibrarySummary({ force: true }))
+              .then((sum) => { libSummary = sum || libSummary; })
+              .catch(() => {})
+          );
+        }
+        await Promise.all(tasks);
+        eventBus.emit(EVENTS.TOAST, 'Fontes autorizadas e Biblioteca reverificadas.');
       } catch (err) {
         eventBus.emit(EVENTS.TOAST, err.message || 'Erro ao reverificar fontes.');
+      } finally {
+        busy = false;
+        if (isModalOpen() && isTabActive('sources')) render();
+      }
+    });
+
+    modal.body.querySelectorAll('[data-rescan-lib-folder]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const fPath = btn.getAttribute('data-rescan-lib-folder') || '';
+        const rec = btn.getAttribute('data-rescan-lib-rec') !== '0';
+        if (!fPath) return;
+        busy = true;
+        render();
+        try {
+          const res = await scanLibraryFolder(fPath, { recursive: rec, defaultCategory: '', deriveSubgroups: true });
+          await syncLibraryCatalogChanges({ silent: true }).catch(() => {});
+          libSummary = await getLibrarySummary({ force: true }).catch(() => libSummary);
+          const added = Number(res && res.addedBooks) || 0;
+          eventBus.emit(EVENTS.TOAST, added > 0
+            ? `Pasta da Biblioteca sincronizada: +${added} novo(s) livro(s).`
+            : 'Pasta da Biblioteca verificada e atualizada.');
+        } catch (err) {
+          eventBus.emit(EVENTS.TOAST, (err && err.message) || 'Erro ao reescanear pasta da Biblioteca.');
+        } finally {
+          busy = false;
+          if (isModalOpen() && isTabActive('sources')) render();
+        }
+      });
+    });
+
+    modal.body.querySelectorAll('[data-remove-lib-folder]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const fPath = btn.getAttribute('data-remove-lib-folder') || '';
+        if (!fPath) return;
+        busy = true;
+        render();
+        try {
+          const res = await removeLibraryFolder(fPath);
+          libSummary = await getLibrarySummary({ force: true }).catch(() => libSummary);
+          const removed = Number(res && res.removedBooks) || 0;
+          eventBus.emit(
+            EVENTS.TOAST,
+            removed > 0
+              ? `Pasta removida da Biblioteca (${removed} livro(s) retirado(s) do catálogo; arquivos preservados no tablet).`
+              : 'Pasta removida da Biblioteca (arquivos originais preservados no tablet).'
+          );
+        } catch (err) {
+          eventBus.emit(EVENTS.TOAST, (err && err.message) || 'Erro ao remover pasta da Biblioteca.');
+        } finally {
+          busy = false;
+          if (isModalOpen() && isTabActive('sources')) render();
+        }
+      });
+    });
+
+    modal.body.querySelector('#btn-restore-lib-excluded')?.addEventListener('click', async () => {
+      busy = true;
+      render();
+      try {
+        const res = await restoreExcludedLibraryBooks();
+        libSummary = await getLibrarySummary({ force: true }).catch(() => libSummary);
+        const added = Number(res && res.addedBooks) || 0;
+        eventBus.emit(EVENTS.TOAST, added > 0
+          ? `${added} livro(s) restaurado(s) na Biblioteca.`
+          : 'Lista de livros excluídos limpa e pastas reverificadas.');
+      } catch (err) {
+        eventBus.emit(EVENTS.TOAST, (err && err.message) || 'Erro ao restaurar livros removidos.');
       } finally {
         busy = false;
         if (isModalOpen() && isTabActive('sources')) render();
@@ -570,6 +798,10 @@ export function createSourcesSettingsTab({
 
     modal.body.querySelector('#chk-recursive')?.addEventListener('change', (ev) => {
       recursiveFlag = Boolean(ev.target.checked);
+    });
+
+    modal.body.querySelector('#chk-lib-subgroups')?.addEventListener('change', (ev) => {
+      libDeriveSubgroups = Boolean(ev.target.checked);
     });
 
     modal.body.querySelector('#btn-add-folder')?.addEventListener('click', () => {

@@ -1939,4 +1939,86 @@
   }
 }
 
+.lib-sel-bar {
+  position: sticky;
+  top: 0;
+  z-index: 14;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  border-radius: 12px;
+  border: 1px solid var(--accent, #274c77);
+  background: var(--bg-surface, #fbf9f4);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.12);
+}
+
+.lib-sel-bar-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.lib-sel-bar-title {
+  font-size: 13.5px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-main);
+}
+
+.lib-sel-bar-sub {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.lib-sel-bar-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.lib-cover-tile.is-selectable,
+.lib-shelf-card.is-selectable {
+  position: relative;
+  cursor: pointer;
+}
+
+.lib-cover-tile.is-selected,
+.lib-shelf-card.is-selected {
+  outline: 2.5px solid var(--accent, #274c77);
+  outline-offset: -1px;
+  background: var(--accent-soft, rgba(39, 76, 119, 0.1));
+}
+
+.lib-sel-check {
+  position: absolute;
+  top: 7px;
+  left: 7px;
+  z-index: 5;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  border: 2px solid rgba(255, 255, 255, 0.92);
+  background: rgba(15, 23, 42, 0.56);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28);
+}
+
+.lib-cover-tile.is-selected .lib-sel-check,
+.lib-shelf-card.is-selected .lib-sel-check {
+  background: var(--accent, #274c77);
+  border-color: #ffffff;
+}
+
 /* FIM library.css */

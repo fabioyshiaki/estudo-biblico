@@ -402,14 +402,25 @@ export async function openFoldersAndAddDialog({
 
             ${savedFolders.length ? `
               <div class="lib-field" style="border-top:1px solid var(--border);padding-top:10px;">
-                <span class="lib-field-label">Pastas registradas (${savedFolders.length})</span>
+                <span class="lib-field-label">Pastas autorizadas da Biblioteca (${savedFolders.length})</span>
+                <p style="margin:0 0 6px;font-size:12px;color:var(--text-muted);line-height:1.4;">
+                  Somente livros dentro destas pastas aparecem na Biblioteca. Adicionar ou remover arquivos nelas atualiza a Biblioteca automaticamente.
+                </p>
                 <div style="display:flex;flex-direction:column;gap:6px;">
                   ${savedFolders.map((sf) => `
                     <div class="lib-fs-item">
-                      <span style="font-size:12.5px;word-break:break-all;flex:1;">${escapeHtml(sf.path)}</span>
+                      <div style="min-width:0;flex:1;">
+                        <div style="font-size:12.5px;font-weight:700;word-break:break-all;">
+                          ${escapeHtml(sf.path)}
+                          ${sf.isDefault ? ' <span style="font-size:10.5px;font-weight:700;padding:1px 6px;border-radius:999px;background:var(--accent-soft);color:var(--accent);">Pasta padrão</span>' : ''}
+                        </div>
+                        <div style="font-size:11.3px;color:var(--text-muted);">
+                          ${sf.recursive ? 'Pasta (+ subpastas)' : 'Pasta única'} • ${(Number(sf.bookCount) || 0).toLocaleString('pt-BR')} livro(s)
+                        </div>
+                      </div>
                       <div style="display:inline-flex;gap:4px;">
                         <button type="button" class="lib-btn lib-btn--sm" data-sc-rescan="${escapeHtml(sf.path)}" ${busy ? 'disabled' : ''}>Reescanear</button>
-                        <button type="button" class="lib-btn lib-btn--danger lib-btn--sm" data-sc-rem-folder="${escapeHtml(sf.path)}" ${busy ? 'disabled' : ''}>&times;</button>
+                        ${!sf.isDefault ? `<button type="button" class="lib-btn lib-btn--danger lib-btn--sm" data-sc-rem-folder="${escapeHtml(sf.path)}" ${busy ? 'disabled' : ''}>&times;</button>` : ''}
                       </div>
                     </div>
                   `).join('')}
@@ -472,10 +483,21 @@ export async function openFoldersAndAddDialog({
     });
     dialogHostEl.querySelectorAll('[data-sc-rem-folder]').forEach((btn) => {
       btn.addEventListener('click', async () => {
-        await removeLibraryFolder(btn.getAttribute('data-sc-rem-folder'));
-        const freshSummary = await getLibrarySummary({ force: true });
-        setSummary(freshSummary);
-        renderDialog();
+        const target = btn.getAttribute('data-sc-rem-folder') || '';
+        if (!target) return;
+        try {
+          const res = await removeLibraryFolder(target);
+          const freshSummary = await getLibrarySummary({ force: true });
+          setSummary(freshSummary);
+          const removed = Number(res && res.removedBooks) || 0;
+          onToast(removed > 0
+            ? `Pasta removida da Biblioteca (${removed} livro(s) retirado(s) do catálogo; arquivos preservados no tablet).`
+            : 'Pasta removida da Biblioteca (arquivos preservados no tablet).');
+          await onCatalogChanged();
+          renderDialog();
+        } catch (err) {
+          onToast((err && err.message) || 'Não foi possível remover esta pasta.');
+        }
       });
     });
     dialogHostEl.querySelector('#lib-sc-clear-all')?.addEventListener('click', async () => {

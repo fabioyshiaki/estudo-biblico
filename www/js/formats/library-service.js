@@ -336,6 +336,7 @@ export async function scanLibraryFolder(folderPath, {
     deriveSubgroups: Boolean(deriveSubgroups)
   });
   invalidateLibraryCache({ keepCovers: true });
+  eventBus.emit(EVENTS.LIBRARY_UPDATED, { reason: 'scanFolder', path: String(folderPath || '') });
   return res;
 }
 
@@ -346,6 +347,7 @@ export async function addSingleLibraryBook(filePath, { categoryPath = '' } = {})
     categoryPath: String(categoryPath || '')
   });
   invalidateLibraryCache({ keepCovers: true });
+  eventBus.emit(EVENTS.LIBRARY_UPDATED, { reason: 'addSingleBook', path: String(filePath || '') });
   return res;
 }
 
@@ -353,6 +355,7 @@ export async function removeLibraryFolder(folderPath) {
   const plugin = requirePlugin();
   const res = await plugin.removeFolder({ path: String(folderPath || '') });
   invalidateLibraryCache({ keepCovers: true });
+  eventBus.emit(EVENTS.LIBRARY_UPDATED, { reason: 'removeFolder', path: String(folderPath || '') });
   return res;
 }
 
@@ -364,6 +367,8 @@ function createEmptySummary() {
   return {
     totalBooks: 0,
     hiddenCount: 0,
+    excludedCount: 0,
+    defaultFolderPath: '/storage/emulated/0/EstudoBiblico/Modulos/Biblioteca',
     pdfCount: 0,
     epubCount: 0,
     favCount: 0,
@@ -584,6 +589,40 @@ export async function removeLibraryBook(id) {
   const plugin = requirePlugin();
   const res = await plugin.removeBook({ id: Number(id) });
   invalidateLibraryCache({ keepCovers: true });
+  eventBus.emit(EVENTS.LIBRARY_UPDATED, { reason: 'removeBook', id: Number(id) });
+  return res;
+}
+
+export async function removeLibraryBooksBatch(ids) {
+  const cleanIds = Array.isArray(ids)
+    ? ids.map((v) => Math.trunc(Number(v) || 0)).filter((v) => v > 0)
+    : [];
+  if (!cleanIds.length) return { ok: false, removedCount: 0 };
+  const plugin = requirePlugin();
+  if (typeof plugin.removeBooks === 'function') {
+    const res = await plugin.removeBooks({ ids: cleanIds });
+    invalidateLibraryCache({ keepCovers: true });
+    eventBus.emit(EVENTS.LIBRARY_UPDATED, { reason: 'removeBooks', count: res && res.removedCount });
+    return res;
+  }
+  let removedCount = 0;
+  for (const id of cleanIds) {
+    const r = await plugin.removeBook({ id });
+    if (r && r.ok) removedCount++;
+  }
+  invalidateLibraryCache({ keepCovers: true });
+  eventBus.emit(EVENTS.LIBRARY_UPDATED, { reason: 'removeBooks', count: removedCount });
+  return { ok: removedCount > 0, removedCount };
+}
+
+export async function restoreExcludedLibraryBooks() {
+  const plugin = requirePlugin();
+  if (typeof plugin.restoreExcludedBooks !== 'function') {
+    return { ok: false, restoredExclusions: 0, addedBooks: 0 };
+  }
+  const res = await plugin.restoreExcludedBooks();
+  invalidateLibraryCache({ keepCovers: true });
+  eventBus.emit(EVENTS.LIBRARY_UPDATED, { reason: 'restoreExcluded' });
   return res;
 }
 

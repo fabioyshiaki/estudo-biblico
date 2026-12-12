@@ -44,7 +44,7 @@ import java.util.TreeMap;
 public class LibraryCatalogDb extends SQLiteOpenHelper {
 
     private static final String DB_NAME = "estudo_biblico_library.db";
-    private static final int DB_VERSION = 9;
+    private static final int DB_VERSION = 10;
 
     private final Context appContext;
     private final Object dbFileLock = new Object();
@@ -163,6 +163,14 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
             "file_size INTEGER DEFAULT 0," +
             "category_path TEXT NOT NULL," +
             "updated_at INTEGER DEFAULT 0" +
+            ")"
+        );
+
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS library_excluded_paths (" +
+            "lower_path TEXT PRIMARY KEY," +
+            "path TEXT NOT NULL," +
+            "excluded_at INTEGER DEFAULT 0" +
             ")"
         );
 
@@ -706,6 +714,8 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
         int catUpdated = 0;
         Set<String> newGroups = new LinkedHashSet<>();
 
+        Set<String> excludedKeys = loadExcludedKeys(db);
+
         db.beginTransaction();
         try {
             ContentValues fcv = new ContentValues();
@@ -725,6 +735,10 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
                 if (fmt.isEmpty()) continue;
 
                 String cKey = canonicalKey(fp);
+                if (excludedKeys.contains(cKey)) {
+                    skipped++;
+                    continue;
+                }
                 String pendingCat = lookupPendingCategoryForFile(db, f, cKey);
 
                 long existingId = -1;
@@ -1039,15 +1053,63 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
             groupsArr.put(gObj);
         }
 
-        JSArray foldersArr = new JSArray();
-        try (Cursor c = db.rawQuery("SELECT path, recursive, added_at FROM library_folders ORDER BY added_at DESC", null)) {
+        ensureDefaultLibraryFolder();
+        File defDir = getDefaultLibraryDir();
+        String defaultFolderPath = defDir.getAbsolutePath();
+        String defaultDirKey = normalizeDirKey(defaultFolderPath);
+
+        List<String> visiblePaths = new ArrayList<>();
+        try (Cursor c = db.rawQuery("SELECT path FROM library_books WHERE is_hidden = 0", null)) {
             while (c.moveToNext()) {
-                JSObject fObj = new JSObject();
-                fObj.put("path", c.getString(0));
-                fObj.put("recursive", c.getInt(1) == 1);
-                fObj.put("addedAt", c.getLong(2));
-                foldersArr.put(fObj);
+                String bp = c.getString(0);
+                if (bp != null && !bp.trim().isEmpty()) visiblePaths.add(bp);
             }
+        } catch (Exception ignored) {
+        }
+
+        List<JSObject> folderObjs = new ArrayList<>();
+        try (Cursor c = db.rawQuery(
+            "SELECT path, recursive, added_at, IFNULL(default_category, ''), IFNULL(derive_subgroups, 1) FROM library_folders ORDER BY added_at DESC",
+            null
+        )) {
+            while (c.moveToNext()) {
+                String fp = c.getString(0);
+                boolean rec = c.getInt(1) == 1;
+                long addedAt = c.getLong(2);
+                String defCat = c.isNull(3) ? "" : c.getString(3);
+                boolean derive = c.getInt(4) == 1;
+                boolean isDef = defaultDirKey.equals(normalizeDirKey(fp));
+
+                int bCount = 0;
+                for (String bp : visiblePaths) {
+                    if (isFileInFolderRule(bp, fp, rec)) bCount++;
+                }
+
+                JSObject fObj = new JSObject();
+                fObj.put("path", fp);
+                fObj.put("recursive", rec);
+                fObj.put("addedAt", addedAt);
+                fObj.put("defaultCategory", defCat);
+                fObj.put("deriveSubgroups", derive);
+                fObj.put("isDefault", isDef);
+                fObj.put("bookCount", bCount);
+                folderObjs.add(fObj);
+            }
+        }
+        Collections.sort(folderObjs, (a, b) -> {
+            boolean da = a.optBoolean("isDefault", false);
+            boolean db2 = b.optBoolean("isDefault", false);
+            if (da && !db2) return -1;
+            if (db2 && !da) return 1;
+            return Long.compare(b.optLong("addedAt", 0L), a.optLong("addedAt", 0L));
+        });
+        JSArray foldersArr = new JSArray();
+        for (JSObject fObj : folderObjs) foldersArr.put(fObj);
+
+        int excludedCount = 0;
+        try (Cursor c = db.rawQuery("SELECT COUNT(*) FROM library_excluded_paths", null)) {
+            if (c.moveToFirst()) excludedCount = c.getInt(0);
+        } catch (Exception ignored) {
         }
 
         JSObject lastBook = null;
@@ -1062,6 +1124,8 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
 
         out.put("totalBooks", totalBooks);
         out.put("hiddenCount", hiddenCount);
+        out.put("excludedCount", excludedCount);
+        out.put("defaultFolderPath", defaultFolderPath);
         out.put("pdfCount", pdfCount);
         out.put("epubCount", epubCount);
         out.put("favCount", favCount);
@@ -1553,18 +1617,49 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
     }
 
     public JSObject removeBookFromCatalog(long id) {
+        List<Long> single = new ArrayList<>();
+        single.add(id);
+        JSObject batch = removeBooksFromCatalog(single);
+        JSObject out = new JSObject();
+        out.put("ok", batch.optInt("removedCount", 0) > 0);
+        out.put("removedCount", batch.optInt("removedCount", 0));
+        return out;
+    }
+
+    public JSObject removeBooksFromCatalog(List<Long> ids) {
         SQLiteDatabase db = getWritableDatabase();
-        db.beginTransaction();
+        long now = System.currentTimeMillis();
         int del = 0;
+        db.beginTransaction();
         try {
-            LibraryStudyStore.deleteBookStudyData(db, id);
-            del = db.delete("library_books", "id=?", new String[] { String.valueOf(id) });
+            if (ids != null) {
+                for (Long idObj : ids) {
+                    if (idObj == null || idObj <= 0) continue;
+                    long id = idObj;
+                    String bookPath = "";
+                    try (Cursor c = db.rawQuery("SELECT path FROM library_books WHERE id=? LIMIT 1", new String[] { String.valueOf(id) })) {
+                        if (c.moveToFirst()) {
+                            bookPath = c.isNull(0) ? "" : c.getString(0);
+                        }
+                    }
+                    if (!bookPath.trim().isEmpty()) {
+                        ContentValues ex = new ContentValues();
+                        ex.put("lower_path", canonicalKey(bookPath));
+                        ex.put("path", bookPath);
+                        ex.put("excluded_at", now);
+                        db.insertWithOnConflict("library_excluded_paths", null, ex, SQLiteDatabase.CONFLICT_REPLACE);
+                    }
+                    LibraryStudyStore.deleteBookStudyData(db, id);
+                    del += db.delete("library_books", "id=?", new String[] { String.valueOf(id) });
+                }
+            }
             db.setTransactionSuccessful();
         } finally {
             db.endTransaction();
         }
         JSObject out = new JSObject();
         out.put("ok", del > 0);
+        out.put("removedCount", del);
         return out;
     }
 
@@ -1935,12 +2030,88 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
         return out;
     }
 
-    public JSObject syncAllRegisteredFoldersAndBooks() {
-        int addedTotal = 0;
-        int removedCount = 0;
-        int updatedCount = 0;
+    // =========================================================================
+    // PASTA PADRÃO, PERTENCIMENTO ESTRITO ÀS PASTAS E EXCLUSÕES PRESERVADAS
+    // =========================================================================
 
+    public static File getDefaultLibraryDir() {
+        File dir = AppWorkspaceStorage.getSubfolder("modulesLibrary");
+        if (!dir.exists()) {
+            try { dir.mkdirs(); } catch (Exception ignored) {}
+        }
+        return dir;
+    }
+
+    private static String normalizeDirKey(String rawPath) {
+        if (rawPath == null) return "";
+        String p = rawPath.replace('\\', '/').trim();
+        if (p.startsWith("/sdcard/")) {
+            p = "/storage/emulated/0/" + p.substring("/sdcard/".length());
+        } else if (p.equals("/sdcard")) {
+            p = "/storage/emulated/0";
+        }
+        while (p.length() > 1 && p.endsWith("/")) {
+            p = p.substring(0, p.length() - 1);
+        }
+        return p.toLowerCase(Locale.ROOT);
+    }
+
+    public static boolean isDefaultLibraryFolderPath(String rawPath) {
+        String key = normalizeDirKey(rawPath);
+        if (key.isEmpty()) return false;
+        return key.equals(normalizeDirKey(getDefaultLibraryDir().getAbsolutePath()));
+    }
+
+    public void ensureDefaultLibraryFolder() {
+        File defDir = getDefaultLibraryDir();
+        String defPath = defDir.getAbsolutePath();
+        String defKey = normalizeDirKey(defPath);
         SQLiteDatabase db = getWritableDatabase();
+
+        boolean found = false;
+        try (Cursor c = db.rawQuery("SELECT path FROM library_folders", null)) {
+            while (c.moveToNext()) {
+                if (defKey.equals(normalizeDirKey(c.getString(0)))) {
+                    found = true;
+                    break;
+                }
+            }
+        } catch (Exception ignored) {
+        }
+
+        if (!found) {
+            ContentValues fcv = new ContentValues();
+            fcv.put("path", defPath);
+            fcv.put("recursive", 1);
+            fcv.put("added_at", System.currentTimeMillis());
+            fcv.put("default_category", "");
+            fcv.put("derive_subgroups", 1);
+            db.insertWithOnConflict("library_folders", null, fcv, SQLiteDatabase.CONFLICT_IGNORE);
+        }
+    }
+
+    private static boolean isFileInFolderRule(String filePath, String folderPath, boolean recursive) {
+        String fKey = normalizeDirKey(filePath);
+        String dKey = normalizeDirKey(folderPath);
+        if (fKey.isEmpty() || dKey.isEmpty()) return false;
+        String prefix = dKey + "/";
+        if (!fKey.startsWith(prefix)) return false;
+        if (recursive) return true;
+        String rel = fKey.substring(prefix.length());
+        return !rel.contains("/");
+    }
+
+    private static boolean isPathCoveredByFolders(String filePath, List<Object[]> folders) {
+        if (folders == null || folders.isEmpty()) return false;
+        for (Object[] fRow : folders) {
+            String fPath = (String) fRow[0];
+            boolean rec = (Boolean) fRow[1];
+            if (isFileInFolderRule(filePath, fPath, rec)) return true;
+        }
+        return false;
+    }
+
+    private List<Object[]> loadRegisteredFolderRules(SQLiteDatabase db) {
         List<Object[]> folders = new ArrayList<>();
         try (Cursor c = db.rawQuery(
             "SELECT path, recursive, IFNULL(default_category, ''), IFNULL(derive_subgroups, 1) FROM library_folders",
@@ -1951,6 +2122,118 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
             }
         } catch (Exception ignored) {
         }
+        return folders;
+    }
+
+    private Set<String> loadExcludedKeys(SQLiteDatabase db) {
+        Set<String> set = new HashSet<>();
+        try (Cursor c = db.rawQuery("SELECT lower_path FROM library_excluded_paths", null)) {
+            while (c.moveToNext()) {
+                String k = c.getString(0);
+                if (k != null && !k.isEmpty()) set.add(k);
+            }
+        } catch (Exception ignored) {
+        }
+        return set;
+    }
+
+    public boolean isFileCoveredByRegisteredFolders(File file) {
+        if (file == null) return false;
+        ensureDefaultLibraryFolder();
+        SQLiteDatabase db = getReadableDatabase();
+        List<Object[]> folders = loadRegisteredFolderRules(db);
+        return isPathCoveredByFolders(file.getAbsolutePath(), folders);
+    }
+
+    public void unexcludePath(File file) {
+        if (file == null) return;
+        SQLiteDatabase db = getWritableDatabase();
+        db.delete("library_excluded_paths", "lower_path=?", new String[] { canonicalKey(file.getAbsolutePath()) });
+    }
+
+    public JSObject removeFolderAndSync(String folderPath) {
+        String raw = folderPath == null ? "" : folderPath.trim();
+        if (raw.isEmpty()) {
+            throw new IllegalArgumentException("Caminho da pasta não informado.");
+        }
+        if (isDefaultLibraryFolderPath(raw)) {
+            throw new IllegalArgumentException("A pasta padrão da Biblioteca (EstudoBiblico/Modulos/Biblioteca) não pode ser removida.");
+        }
+
+        SQLiteDatabase db = getWritableDatabase();
+        String targetKey = normalizeDirKey(raw);
+        int deletedFolderRows = 0;
+
+        db.beginTransaction();
+        try {
+            List<String> toDeletePaths = new ArrayList<>();
+            try (Cursor c = db.rawQuery("SELECT path FROM library_folders", null)) {
+                while (c.moveToNext()) {
+                    String p = c.getString(0);
+                    if (targetKey.equals(normalizeDirKey(p))) {
+                        toDeletePaths.add(p);
+                    }
+                }
+            }
+            for (String p : toDeletePaths) {
+                deletedFolderRows += db.delete("library_folders", "path=?", new String[] { p });
+            }
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+
+        ensureDefaultLibraryFolder();
+        List<Object[]> remainingFolders = loadRegisteredFolderRules(db);
+        List<Long> orphanIds = new ArrayList<>();
+        try (Cursor c = db.rawQuery("SELECT id, path FROM library_books", null)) {
+            while (c.moveToNext()) {
+                long id = c.getLong(0);
+                String p = c.getString(1);
+                if (p == null || p.trim().isEmpty() || !isPathCoveredByFolders(p, remainingFolders)) {
+                    orphanIds.add(id);
+                }
+            }
+        } catch (Exception ignored) {
+        }
+
+        int removedBooks = 0;
+        if (!orphanIds.isEmpty()) {
+            db.beginTransaction();
+            try {
+                for (Long oid : orphanIds) {
+                    LibraryStudyStore.deleteBookStudyData(db, oid);
+                    removedBooks += db.delete("library_books", "id=?", new String[] { String.valueOf(oid) });
+                }
+                db.setTransactionSuccessful();
+            } finally {
+                db.endTransaction();
+            }
+        }
+
+        JSObject out = new JSObject();
+        out.put("ok", deletedFolderRows > 0);
+        out.put("removedBooks", removedBooks);
+        out.put("defaultFolderPath", getDefaultLibraryDir().getAbsolutePath());
+        return out;
+    }
+
+    public JSObject restoreExcludedPaths() {
+        SQLiteDatabase db = getWritableDatabase();
+        int cleared = db.delete("library_excluded_paths", null, null);
+        JSObject syncRes = syncAllRegisteredFoldersAndBooks();
+        syncRes.put("restoredExclusions", cleared);
+        return syncRes;
+    }
+
+    public JSObject syncAllRegisteredFoldersAndBooks() {
+        int addedTotal = 0;
+        int removedCount = 0;
+        int updatedCount = 0;
+
+        ensureDefaultLibraryFolder();
+        SQLiteDatabase db = getWritableDatabase();
+        List<Object[]> folders = loadRegisteredFolderRules(db);
 
         for (Object[] fRow : folders) {
             String fPath = (String) fRow[0];
@@ -1968,8 +2251,10 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
             }
         }
 
-        // Verifica arquivos removidos ou com tamanho/categoria alterada
-        List<Long> missingIds = new ArrayList<>();
+        Set<String> excludedKeys = loadExcludedKeys(db);
+
+        // Verifica arquivos fora das pastas registradas, excluídos, removidos do disco ou alterados
+        List<Long> removeIds = new ArrayList<>();
         List<Object[]> sizeUpdates = new ArrayList<>();
         List<Object[]> catUpdates = new ArrayList<>();
 
@@ -1979,15 +2264,24 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
                 String p = c.getString(1);
                 long dbSize = c.getLong(2);
                 String dbCat = c.isNull(3) ? "" : c.getString(3);
-                if (p == null || p.trim().isEmpty()) continue;
+                if (p == null || p.trim().isEmpty()) {
+                    removeIds.add(id);
+                    continue;
+                }
 
-                File f = new File(p);
-                File parent = f.getParentFile();
+                // Regra estrita: qualquer livro na Biblioteca precisa estar dentro das pastas registradas
+                if (!isPathCoveredByFolders(p, folders) || excludedKeys.contains(canonicalKey(p))) {
+                    removeIds.add(id);
+                    continue;
+                }
+
+                File f = resolveReadableFile(p);
+                File parent = f != null ? f.getParentFile() : null;
                 boolean parentAccessible = parent != null && parent.exists() && parent.isDirectory();
 
                 if (parentAccessible && !f.exists()) {
-                    missingIds.add(id);
-                } else if (f.exists() && f.isFile()) {
+                    removeIds.add(id);
+                } else if (f != null && f.exists() && f.isFile()) {
                     long diskSize = f.length();
                     if (diskSize > 0 && diskSize != dbSize) {
                         sizeUpdates.add(new Object[] { id, diskSize });
@@ -2003,11 +2297,26 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
         } catch (Exception ignored) {
         }
 
-        if (!missingIds.isEmpty() || !sizeUpdates.isEmpty() || !catUpdates.isEmpty()) {
+        // Limpa exclusões antigas cujos arquivos já foram apagados do tablet
+        List<String> staleExcluded = new ArrayList<>();
+        try (Cursor c = db.rawQuery("SELECT lower_path, path FROM library_excluded_paths", null)) {
+            while (c.moveToNext()) {
+                String lk = c.getString(0);
+                String ep = c.getString(1);
+                File ef = resolveReadableFile(ep);
+                File eParent = ef != null ? ef.getParentFile() : null;
+                if (eParent != null && eParent.exists() && eParent.isDirectory() && !ef.exists()) {
+                    staleExcluded.add(lk);
+                }
+            }
+        } catch (Exception ignored) {
+        }
+
+        if (!removeIds.isEmpty() || !sizeUpdates.isEmpty() || !catUpdates.isEmpty() || !staleExcluded.isEmpty()) {
             long now = System.currentTimeMillis();
             db.beginTransaction();
             try {
-                for (Long mid : missingIds) {
+                for (Long mid : removeIds) {
                     LibraryStudyStore.deleteBookStudyData(db, mid);
                     db.delete("library_books", "id=?", new String[] { String.valueOf(mid) });
                     removedCount++;
@@ -2037,6 +2346,9 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
                     gcv.put("sort_order", 0);
                     gcv.put("created_at", now);
                     db.insertWithOnConflict("library_groups", null, gcv, SQLiteDatabase.CONFLICT_IGNORE);
+                }
+                for (String lk : staleExcluded) {
+                    db.delete("library_excluded_paths", "lower_path=?", new String[] { lk });
                 }
                 db.setTransactionSuccessful();
             } finally {

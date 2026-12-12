@@ -21,6 +21,7 @@ import {
   getLibraryFacets,
   queryLibraryBooks,
   updateLibraryBookMeta,
+  removeLibraryBooksBatch,
   getBookCoverDataUrl,
   invalidateBookCoverCache,
   clearLibraryNativeImageCache
@@ -313,6 +314,9 @@ export async function openLibraryModal({
     querySeq: 0,
     activeReaderBook: null,
     activeReaderHandle: null,
+    selectionMode: false,
+    selectedBookIds: new Set(),
+    removingBatch: false,
     pendingRestoreScroll: hasRecentRev ? (Number(savedMem.scrollTop) || 0) : 0,
     pendingRestoreCount: savedLoadedCount,
     pendingOpenBook: savedOpenBook
@@ -796,6 +800,16 @@ export async function openLibraryModal({
       openLocalBackupModal();
     } else if (action === 'add_book') {
       openFoldersAndAddModal();
+    } else if (action === 'select_remove_books') {
+      if (state.activeReaderBook) {
+        closeActiveReader({ persistClosed: true });
+      }
+      state.selectionMode = !state.selectionMode;
+      state.selectedBookIds.clear();
+      renderShelfContent({ preserveScrollTop: shelfScrollEl ? shelfScrollEl.scrollTop : 0 });
+      if (state.selectionMode) {
+        emitToast('Toque nos livros para selecionar e remover da Biblioteca (arquivos preservados no tablet).');
+      }
     } else if (action === 'covers_overview') {
       openCoversManagerFromMenu('overview');
     } else if (action === 'covers_detect') {
@@ -826,6 +840,12 @@ export async function openLibraryModal({
       }
       if (state.activeMenu) {
         closeMenus();
+        return;
+      }
+      if (state.selectionMode) {
+        state.selectionMode = false;
+        state.selectedBookIds.clear();
+        renderShelfContent({ preserveScrollTop: shelfScrollEl ? shelfScrollEl.scrollTop : 0 });
         return;
       }
       if (state.activeReaderBook) {
@@ -1105,6 +1125,10 @@ function openBookQuickMenu(book, anchorEl) {
           <span>Enviar para Criador MySword</span>
           <span>${renderUiIcon('bible', { size: 15 })}</span>
         </button>
+        <button type="button" class="lib-pop-item" id="lib-bm-multi-rem">
+          <span>Selecionar vários para remover</span>
+          <span>${renderUiIcon('notebook', { size: 15 })}</span>
+        </button>
         <div class="lib-pop-sep"></div>
         <button type="button" class="lib-pop-item" id="lib-bm-pin">
           <span>${book.isPinned ? 'Desafixar do topo' : 'Fixar no topo'}</span>
@@ -1157,6 +1181,14 @@ function openBookQuickMenu(book, anchorEl) {
           restoreMemory: false
         }
       }));
+    });
+
+    menuHostEl.querySelector('#lib-bm-multi-rem')?.addEventListener('click', () => {
+      closeMenus();
+      state.selectionMode = true;
+      state.selectedBookIds.clear();
+      if (book && book.id) state.selectedBookIds.add(Number(book.id));
+      renderShelfContent({ preserveScrollTop: shelfScrollEl ? shelfScrollEl.scrollTop : 0 });
     });
 
     menuHostEl.querySelector('#lib-bm-pin')?.addEventListener('click', async () => {
@@ -2094,10 +2126,50 @@ function openBookQuickMenu(book, anchorEl) {
     `;
   }
 
-  function buildGridTileHtml(b, idx) {
+  function buildSelectionBarHtml() {
+    if (!state.selectionMode) return '';
+    const count = state.selectedBookIds.size;
     return `
-      <article class="lib-cover-tile">
-        <button type="button" class="lib-cover-tile-btn" data-open-book-idx="${idx}" data-cover-book-idx="${idx}" title="Abrir ${escapeHtml(b.title)}">
+      <div class="lib-sel-bar" id="lib-sel-bar">
+        <div class="lib-sel-bar-info">
+          <span class="lib-sel-bar-title" id="lib-sel-count">${count.toLocaleString('pt-BR')} livro(s) selecionado(s)</span>
+          <span class="lib-sel-bar-sub">Remove apenas da Biblioteca — os arquivos no tablet são preservados.</span>
+        </div>
+        <div class="lib-sel-bar-actions">
+          <button type="button" class="lib-btn lib-btn--sm" id="lib-sel-all-vis" ${state.removingBatch ? 'disabled' : ''}>Selecionar visíveis</button>
+          <button type="button" class="lib-btn lib-btn--sm" id="lib-sel-clear" ${count === 0 || state.removingBatch ? 'disabled' : ''}>Desmarcar</button>
+          <button type="button" class="lib-btn lib-btn--danger lib-btn--sm" id="lib-sel-remove" ${count === 0 || state.removingBatch ? 'disabled' : ''}>
+            ${state.removingBatch ? 'Removendo...' : `Remover da Biblioteca (${count.toLocaleString('pt-BR')})`}
+          </button>
+          <button type="button" class="lib-btn lib-btn--primary lib-btn--sm" id="lib-sel-done" ${state.removingBatch ? 'disabled' : ''}>Concluir</button>
+        </div>
+      </div>
+    `;
+  }
+
+  function syncSelectionBarDom() {
+    if (!shelfScrollEl || !state.selectionMode) return;
+    const count = state.selectedBookIds.size;
+    const cntEl = shelfScrollEl.querySelector('#lib-sel-count');
+    const clearBtn = shelfScrollEl.querySelector('#lib-sel-clear');
+    const remBtn = shelfScrollEl.querySelector('#lib-sel-remove');
+    if (cntEl) cntEl.textContent = `${count.toLocaleString('pt-BR')} livro(s) selecionado(s)`;
+    if (clearBtn) clearBtn.disabled = count === 0 || state.removingBatch;
+    if (remBtn) {
+      remBtn.disabled = count === 0 || state.removingBatch;
+      remBtn.textContent = state.removingBatch
+        ? 'Removendo...'
+        : `Remover da Biblioteca (${count.toLocaleString('pt-BR')})`;
+    }
+  }
+
+  function buildGridTileHtml(b, idx) {
+    const selMode = state.selectionMode;
+    const isSel = selMode && state.selectedBookIds.has(Number(b.id));
+    return `
+      <article class="lib-cover-tile${selMode ? ' is-selectable' : ''}${isSel ? ' is-selected' : ''}" data-book-card-id="${b.id}" data-book-card-idx="${idx}">
+        ${selMode ? `<span class="lib-sel-check" aria-hidden="true">${isSel ? '&#10003;' : ''}</span>` : ''}
+        <button type="button" class="lib-cover-tile-btn" data-open-book-idx="${idx}" data-cover-book-idx="${idx}" title="${selMode ? 'Selecionar' : 'Abrir'} ${escapeHtml(b.title)}">
           <div class="lib-book-cover-placeholder">
             <span class="lib-cover-ph-title">${escapeHtml(b.title)}</span>
             <span class="lib-cover-ph-fmt">${escapeHtml(b.format || '')}</span>
@@ -2117,6 +2189,8 @@ function openBookQuickMenu(book, anchorEl) {
   }
 
   function buildShelfCardHtml(b, idx) {
+    const selMode = state.selectionMode;
+    const isSel = selMode && state.selectedBookIds.has(Number(b.id));
     const pct = Math.max(0, Math.min(100, Math.round(Number(b.progressPct) || 0)));
     const personalText = b.categoryPath || '';
     const yearTxt = formatLibraryPubYear(b.pubYear);
@@ -2127,8 +2201,9 @@ function openBookQuickMenu(book, anchorEl) {
     const subMetaLine = subMetaParts.join(' • ');
 
     return `
-      <article class="lib-shelf-card">
-        <button type="button" class="lib-shelf-cover-btn" data-open-book-idx="${idx}" data-cover-book-idx="${idx}" title="Abrir ${escapeHtml(b.title)}">
+      <article class="lib-shelf-card${selMode ? ' is-selectable' : ''}${isSel ? ' is-selected' : ''}" data-book-card-id="${b.id}" data-book-card-idx="${idx}">
+        ${selMode ? `<span class="lib-sel-check" aria-hidden="true">${isSel ? '&#10003;' : ''}</span>` : ''}
+        <button type="button" class="lib-shelf-cover-btn" data-open-book-idx="${idx}" data-cover-book-idx="${idx}" title="${selMode ? 'Selecionar' : 'Abrir'} ${escapeHtml(b.title)}">
           <div class="lib-book-cover-placeholder">
             <span class="lib-cover-ph-title">${escapeHtml(b.title)}</span>
             <span class="lib-cover-ph-fmt">${escapeHtml(b.format || '')}</span>
@@ -2212,9 +2287,9 @@ function openBookQuickMenu(book, anchorEl) {
       shelfScrollEl.innerHTML = `
         <div class="lib-empty-card">
           <h3>Sua Biblioteca está pronta</h3>
-          <p>Escaneie qualquer pasta de livros no cartão SD ou memória interna, ou restaure um backup salvo no seu celular.</p>
+          <p>Coloque seus arquivos PDF ou EPUB na pasta padrão (EstudoBiblico/Modulos/Biblioteca), adicione outras pastas em Configurações → Fontes ou restaure um backup salvo.</p>
           <div class="lib-toolbar-row" style="justify-content:center;margin-top:4px;">
-            <button type="button" class="lib-btn lib-btn--primary" id="lib-empty-scan">Escanear Pasta</button>
+            <button type="button" class="lib-btn lib-btn--primary" id="lib-empty-scan">Pastas da Biblioteca</button>
             <button type="button" class="lib-btn" id="lib-empty-backup">Restaurar Backup Salvo</button>
           </div>
         </div>
@@ -2249,7 +2324,7 @@ function openBookQuickMenu(book, anchorEl) {
     const sentinelHtml =
       '<div id="lib-infinite-sentinel" style="height:36px;display:none;text-align:center;font-size:12.5px;color:var(--text-muted);line-height:36px;"></div>';
 
-    shelfScrollEl.innerHTML = `${booksHtml}${sentinelHtml}`;
+    shelfScrollEl.innerHTML = `${buildSelectionBarHtml()}${booksHtml}${sentinelHtml}`;
 
     if (suspended) {
       if (typeof preserveScrollTop === 'number' && preserveScrollTop > 0) savedShelfScrollTop = preserveScrollTop;
@@ -2468,6 +2543,88 @@ function openBookQuickMenu(book, anchorEl) {
   });
 
   shelfScrollEl?.addEventListener('click', async (ev) => {
+    if (ev.target.closest('#lib-sel-done')) {
+      state.selectionMode = false;
+      state.selectedBookIds.clear();
+      renderShelfContent({ preserveScrollTop: shelfScrollEl.scrollTop });
+      return;
+    }
+
+    if (ev.target.closest('#lib-sel-clear')) {
+      state.selectedBookIds.clear();
+      shelfScrollEl.querySelectorAll('[data-book-card-id]').forEach((card) => {
+        card.classList.remove('is-selected');
+        const chk = card.querySelector('.lib-sel-check');
+        if (chk) chk.innerHTML = '';
+      });
+      syncSelectionBarDom();
+      return;
+    }
+
+    if (ev.target.closest('#lib-sel-all-vis')) {
+      for (const b of state.books) {
+        if (b && b.id) state.selectedBookIds.add(Number(b.id));
+      }
+      shelfScrollEl.querySelectorAll('[data-book-card-id]').forEach((card) => {
+        card.classList.add('is-selected');
+        const chk = card.querySelector('.lib-sel-check');
+        if (chk) chk.innerHTML = '&#10003;';
+      });
+      syncSelectionBarDom();
+      return;
+    }
+
+    if (ev.target.closest('#lib-sel-remove')) {
+      const ids = Array.from(state.selectedBookIds);
+      if (!ids.length || state.removingBatch) return;
+      const ok = window.confirm(
+        `Remover ${ids.length.toLocaleString('pt-BR')} livro(s) da Biblioteca?\n\n` +
+        'Os arquivos continuarão preservados no seu tablet e não voltarão automaticamente ao reescanear.'
+      );
+      if (!ok) return;
+      state.removingBatch = true;
+      syncSelectionBarDom();
+      try {
+        const res = await removeLibraryBooksBatch(ids);
+        if (destroyed) return;
+        const removed = Number(res && res.removedCount) || ids.length;
+        state.selectedBookIds.clear();
+        state.selectionMode = false;
+        emitToast(`${removed.toLocaleString('pt-BR')} livro(s) removido(s) da Biblioteca (arquivos preservados no tablet).`);
+        await refreshAll({ keepScroll: true, forceSummary: true });
+      } catch (err) {
+        emitToast((err && err.message) || 'Erro ao remover livros selecionados.');
+      } finally {
+        state.removingBatch = false;
+        syncSelectionBarDom();
+      }
+      return;
+    }
+
+    if (state.selectionMode) {
+      const card = ev.target.closest('[data-book-card-id]');
+      if (card) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        const bid = Number(card.getAttribute('data-book-card-id')) || 0;
+        if (bid > 0) {
+          if (state.selectedBookIds.has(bid)) {
+            state.selectedBookIds.delete(bid);
+            card.classList.remove('is-selected');
+            const chk = card.querySelector('.lib-sel-check');
+            if (chk) chk.innerHTML = '';
+          } else {
+            state.selectedBookIds.add(bid);
+            card.classList.add('is-selected');
+            const chk = card.querySelector('.lib-sel-check');
+            if (chk) chk.innerHTML = '&#10003;';
+          }
+          syncSelectionBarDom();
+        }
+        return;
+      }
+    }
+
     const pinBtn = ev.target.closest('[data-toggle-pin-idx]');
     if (pinBtn) {
       ev.stopPropagation();

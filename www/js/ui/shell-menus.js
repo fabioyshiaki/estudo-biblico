@@ -1703,7 +1703,8 @@ export function openOverflowDropdown({ activeWorkspace = '', subArea = '' } = {}
               <span style="color:var(--accent);display:inline-flex;">${renderUiIcon('geminiAi', { size: 16 })}</span>
             </button>
             ${rowBtn('backup', 'Backup no celular', renderUiIcon('exportDoc', { size: 16 }))}
-            ${rowBtn('add_book', 'Adicionar livro', renderUiIcon('folder', { size: 16 }))}
+            ${rowBtn('add_book', 'Pastas da Biblioteca', renderUiIcon('folder', { size: 16 }))}
+            ${rowBtn('select_remove_books', 'Selecionar / Remover livros', renderUiIcon('notebook', { size: 16 }))}
           </div>
         ` : ''}
       </section>
