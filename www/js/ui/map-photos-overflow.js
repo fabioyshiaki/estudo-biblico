@@ -77,6 +77,12 @@ export function ensureMapPhotosCompactStyles() {
       font-weight: 600;
       box-sizing: border-box;
     }
+    .mp-box-select {
+      padding-right: 26px;
+      text-overflow: ellipsis;
+      overflow: hidden;
+      white-space: nowrap;
+    }
     .mp-box-btn {
       min-height: 32px;
       padding: 0 9px;
@@ -183,21 +189,112 @@ function computeSecondaryBoxGeometry(minWidth = 220, maxWidth = 340) {
 // 1. MAPAS — DROPDOWN COMPACTO NA LARGURA DA 2ª CAIXA (SOMENTE MAPAS)
 // ============================================================================
 
+function buildCompactMapsListHtml({
+  activeModulePath = '',
+  sectionTitle = '',
+  items = [],
+  remainingCount = 0,
+  isLoading = false,
+  isGlobalSearch = false,
+  currentOverlayKey = ''
+} = {}) {
+  if (isLoading) {
+    return '<div style="padding:16px 12px;font-size:12.5px;color:var(--text-muted);text-align:center;">Carregando mapas do atlas...</div>';
+  }
+
+  const headTitle = sectionTitle || (
+    isGlobalSearch
+      ? `Busca em todos os atlas (${items.length}${remainingCount > 0 ? '+' : ''})`
+      : `Mapas do Atlas (${items.length}${remainingCount > 0 ? '+' : ''})`
+  );
+
+  const backToAtlasHtml = isGlobalSearch
+    ? `<div style="display:flex;align-items:center;justify-content:space-between;padding:4px 11px 2px;gap:6px;">
+         <span class="mp-box-sec" style="padding:0;">${escapeHtml(headTitle)}</span>
+         <button type="button" class="mp-box-btn" id="mp-maps-clear-global" style="min-height:24px;padding:0 7px;font-size:11px;">Atlas atual</button>
+       </div>`
+    : `<div class="mp-box-sec">${escapeHtml(headTitle)}</div>`;
+
+  const rowsHtml = items.length
+    ? items.map((it, idx) => {
+        const key = `${it.modulePath || activeModulePath}::${it.rowid}`;
+        const isAct = Boolean(it.isActive) || Boolean(currentOverlayKey && key === currentOverlayKey);
+        return `
+          <button type="button" class="mp-box-item${isAct ? ' is-active' : ''}" data-mp-map-idx="${idx}" title="${escapeHtml(it.tooltip || it.cleanTitle)}">
+            <span class="mp-box-item-label">${escapeHtml(it.cleanTitle)}</span>
+            <span class="mp-box-item-sub">${escapeHtml(isAct ? 'Ativo' : (it.subTag || ''))}</span>
+          </button>
+        `;
+      }).join('')
+    : '<div style="padding:14px 12px;font-size:12.4px;color:var(--text-muted);text-align:center;">Nenhum mapa encontrado neste atlas para este filtro.</div>';
+
+  const sentinelHtml = remainingCount > 0
+    ? buildAutoLoadSentinelHtml({
+        id: 'mp-maps-more',
+        text: `Carregando mais mapas (${remainingCount} restantes)...`
+      })
+    : '';
+
+  return `${backToAtlasHtml}${rowsHtml}${sentinelHtml}`;
+}
+
+export function updateCompactMapsBoxList(hostEl, {
+  activeModulePath = '',
+  sectionTitle = '',
+  items = [],
+  remainingCount = 0,
+  isLoading = false,
+  isGlobalSearch = false,
+  currentOverlayKey = '',
+  preserveScroll = false,
+  onLoadMore = () => {},
+  onClearGlobalSearch = () => {}
+} = {}) {
+  if (!hostEl) return false;
+  const listEl = hostEl.querySelector('#mp-maps-list');
+  if (!listEl) return false;
+
+  const prevScroll = preserveScroll ? listEl.scrollTop : 0;
+  listEl.innerHTML = buildCompactMapsListHtml({
+    activeModulePath,
+    sectionTitle,
+    items,
+    remainingCount,
+    isLoading,
+    isGlobalSearch,
+    currentOverlayKey
+  });
+  listEl.scrollTop = preserveScroll ? prevScroll : 0;
+
+  listEl.querySelector('#mp-maps-clear-global')?.addEventListener('click', () => {
+    onClearGlobalSearch();
+  });
+
+  if (remainingCount > 0 && !isLoading) {
+    bindAutoLoadSentinel(listEl, '#mp-maps-more', () => {
+      onLoadMore();
+    }, { root: listEl });
+  }
+  return true;
+}
+
 export function openCompactMapsBoxDropdown({
   hostEl,
   modules = [],
   activeModulePath = '',
+  sectionTitle = '',
   filterText = '',
   items = [],
   remainingCount = 0,
-  recommendedOverlays = [],
+  isLoading = false,
+  isGlobalSearch = false,
   hasActiveOverlay = false,
   currentOverlayKey = '',
   onChangeAtlas = () => {},
   onInputFilter = () => {},
   onSearchAllAtlases = () => {},
+  onClearGlobalSearch = () => {},
   onSelectMapItem = () => {},
-  onSelectRecommended = () => {},
   onClearOverlay = () => {},
   onLoadMore = () => {},
   onOpenFolderConfig = () => {},
@@ -249,7 +346,7 @@ export function openCompactMapsBoxDropdown({
             class="mp-box-input"
             id="mp-maps-filter-inp"
             value="${escapeHtml(filterText)}"
-            placeholder="Filtrar mapas..."
+            placeholder="Filtrar neste atlas..."
             autocomplete="off"
           />
           <button type="submit" class="mp-box-btn" title="Buscar em todos os atlas">Todos</button>
@@ -257,38 +354,22 @@ export function openCompactMapsBoxDropdown({
         </form>
       </div>
 
-      <div class="mp-box-list" id="mp-maps-list">
-        ${recommendedOverlays.length ? `
-          <div class="mp-box-sec">Recomendados aqui</div>
-          ${recommendedOverlays.map((r, idx) => `
-            <button type="button" class="mp-box-item${r.isActive ? ' is-active' : ''}" data-mp-rec-idx="${idx}" title="${escapeHtml(r.tooltip || r.title)}">
-              <span class="mp-box-item-label">${escapeHtml(r.title)}</span>
-              <span class="mp-box-item-sub">${r.isActive ? 'Ativo' : 'Abrir'}</span>
-            </button>
-          `).join('')}
-        ` : ''}
-
-        <div class="mp-box-sec">Mapas do Atlas (${items.length}${remainingCount > 0 ? '+' : ''})</div>
-        ${items.length
-          ? items.map((it, idx) => {
-              const key = `${it.modulePath || activeModulePath}::${it.rowid}`;
-              const isAct = currentOverlayKey && key === currentOverlayKey;
-              return `
-                <button type="button" class="mp-box-item${isAct ? ' is-active' : ''}" data-mp-map-idx="${idx}" title="${escapeHtml(it.cleanTitle)}">
-                  <span class="mp-box-item-label">${escapeHtml(it.cleanTitle)}</span>
-                  <span class="mp-box-item-sub">${escapeHtml(it.subTag || '')}</span>
-                </button>
-              `;
-            }).join('')
-          : '<div style="padding:12px;font-size:12.4px;color:var(--text-muted);text-align:center;">Nenhum mapa encontrado para este filtro.</div>'}
-
-        ${remainingCount > 0 ? buildAutoLoadSentinelHtml({
-          id: 'mp-maps-more',
-          text: `Carregando mais mapas (${remainingCount} restantes)...`
-        }) : ''}
-      </div>
+      <div class="mp-box-list" id="mp-maps-list"></div>
     </div>
   `;
+
+  updateCompactMapsBoxList(hostEl, {
+    activeModulePath,
+    sectionTitle,
+    items,
+    remainingCount,
+    isLoading,
+    isGlobalSearch,
+    currentOverlayKey,
+    preserveScroll: false,
+    onLoadMore,
+    onClearGlobalSearch
+  });
 
   hostEl.querySelector('#mp-box-bg')?.addEventListener('click', dismiss);
 
@@ -311,25 +392,12 @@ export function openCompactMapsBoxDropdown({
     onClearOverlay();
   });
 
-  const mapsListEl = hostEl.querySelector('#mp-maps-list');
-  bindAutoLoadSentinel(hostEl, '#mp-maps-more', () => {
-    onLoadMore();
-  }, { root: mapsListEl || undefined });
-
   hostEl.querySelector('#mp-maps-list')?.addEventListener('click', (ev) => {
-    const recBtn = ev.target.closest('[data-mp-rec-idx]');
-    if (recBtn) {
-      const idx = Number(recBtn.getAttribute('data-mp-rec-idx'));
-      dismiss();
-      onSelectRecommended(idx);
-      return;
-    }
     const itemBtn = ev.target.closest('[data-mp-map-idx]');
-    if (itemBtn) {
-      const idx = Number(itemBtn.getAttribute('data-mp-map-idx'));
-      dismiss();
-      onSelectMapItem(idx);
-    }
+    if (!itemBtn) return;
+    const idx = Number(itemBtn.getAttribute('data-mp-map-idx'));
+    dismiss();
+    onSelectMapItem(idx);
   });
 }
 

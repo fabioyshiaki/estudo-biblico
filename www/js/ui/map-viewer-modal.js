@@ -11,6 +11,7 @@ import {
 } from './map-photos-topbar.js';
 import {
   openCompactMapsBoxDropdown,
+  updateCompactMapsBoxList,
   renderMapsOverflowSection
 } from './map-photos-overflow.js';
 import {
@@ -317,9 +318,15 @@ export function openMapViewerModal({
   let placeLetterFilter = '';
   let placeTypeBarScrollLeft = 0;
   let placeLetterBarScrollLeft = 0;
+  const RECOMMENDED_ATLAS_VALUE = '__recommended__';
   let mapFilterText = '';
   let visibleMapListLimit = MAP_LIST_PAGE_SIZE;
+  let visiblePlacesLimit = 100;
   let globalSearchResults = null;
+  let selectedAtlasFilter = '';
+  let atlasLoadSeq = 0;
+  let atlasLoading = false;
+  let autoSwitchedToImage = false;
 
   let focusedRelations = {
     key: '',
@@ -485,15 +492,39 @@ export function openMapViewerModal({
     });
   }
 
-  // 2ª caixa: abre exclusivamente "Mapas" organizado dentro da própria largura dela
-  function openCompactMapsDropdown({ preserveFilterFocus = false, caretPos = null } = {}) {
+  // 2ª caixa: abre exclusivamente os mapas do atlas escolhido no select
+  function openCompactMapsDropdown() {
     activeTopMenu = 'secondary';
     syncUnifiedTopbar();
 
-    const cleanQ = normalizeAscii(mapFilterText).trim();
-    const allFiltered = Array.isArray(globalSearchResults)
-      ? globalSearchResults
-      : activeIndex
+    const currentOverlayKey = currentOverlayEntry
+      ? `${currentOverlayEntry.modulePath}::${currentOverlayEntry.rowid}`
+      : '';
+
+    const effectiveSelectValue = (selectedAtlasFilter === RECOMMENDED_ATLAS_VALUE && recommendedMaps.length)
+      ? RECOMMENDED_ATLAS_VALUE
+      : activeModulePath;
+
+    let currentDisplayedItems = [];
+
+    const buildCompactListPayload = () => {
+      const cleanQ = normalizeAscii(mapFilterText).trim();
+      const isGlobal = Array.isArray(globalSearchResults);
+      const isRecSelected = !isGlobal && selectedAtlasFilter === RECOMMENDED_ATLAS_VALUE && recommendedMaps.length > 0;
+
+      let allFiltered = [];
+      if (isGlobal) {
+        allFiltered = globalSearchResults;
+      } else if (isRecSelected) {
+        allFiltered = recommendedMaps
+          .filter((m) => !cleanQ || normalizeAscii(`${m.title} ${m.moduleTitle || ''}`).includes(cleanQ))
+          .map((m) => ({
+            ...m,
+            modulePath: m.modulePath,
+            moduleTitle: m.moduleTitle || ''
+          }));
+      } else {
+        allFiltered = activeIndex
           .filter((it) => it.hasImage !== false && !isTocTitle(it.title))
           .filter((it) => !cleanQ || normalizeAscii(`${it.title} ${it.tags || ''}`).includes(cleanQ))
           .map((it) => ({
@@ -501,111 +532,168 @@ export function openMapViewerModal({
             modulePath: activeModulePath,
             moduleTitle: ''
           }));
+      }
 
-    const listItems = allFiltered.slice(0, visibleMapListLimit).map((it) => ({
-      ...it,
-      cleanTitle: stripHtmlToPlainText(it.title || it.id || `Mapa ${it.rowid}`),
-      subTag: stripHtmlToPlainText(it.moduleTitle) || (isValidGeoBounds(it.bounds) ? 'Geo' : '')
-    }));
-    const remainingCount = Math.max(0, allFiltered.length - listItems.length);
+      const sliced = allFiltered.slice(0, visibleMapListLimit).map((it) => {
+        const cleanTitle = stripHtmlToPlainText(it.title || it.id || `Mapa ${it.rowid}`);
+        const cleanModTitle = stripHtmlToPlainText(it.moduleTitle || '');
+        const isCur = Boolean(
+          currentOverlayEntry &&
+          currentOverlayEntry.modulePath === (it.modulePath || activeModulePath) &&
+          (
+            (Number(it.rowid) > 0 && Number(currentOverlayEntry.rowid) === Number(it.rowid)) ||
+            (it.title && currentOverlayEntry.title && it.title.toLowerCase() === currentOverlayEntry.title.toLowerCase())
+          )
+        );
+        return {
+          ...it,
+          cleanTitle,
+          tooltip: cleanModTitle ? `${cleanTitle} (${cleanModTitle})` : cleanTitle,
+          subTag: cleanModTitle || (isValidGeoBounds(it.bounds) ? 'Geo' : ''),
+          isActive: isCur
+        };
+      });
 
-    const modOpts = modules.map((m) => {
-      const geoTag = m.hasGeoBounds ? ' • Geo' : '';
+      currentDisplayedItems = sliced;
+      const remainingCount = Math.max(0, allFiltered.length - sliced.length);
+
+      let sectionTitle = '';
+      if (isGlobal) {
+        sectionTitle = `Busca em todos os atlas (${allFiltered.length})`;
+      } else if (isRecSelected) {
+        sectionTitle = `Recomendados aqui (${allFiltered.length})`;
+      } else {
+        const activeMod = modules.find((m) => m.path === activeModulePath);
+        const modName = activeMod ? getModuleDisplayName(activeMod) : 'Atlas';
+        sectionTitle = `${modName} (${allFiltered.length})`;
+      }
+
       return {
-        path: m.path,
-        label: `${getModuleDisplayName(m)} (${m.mapCount || 0}${geoTag})`
+        activeModulePath,
+        sectionTitle,
+        items: sliced,
+        remainingCount,
+        isLoading: atlasLoading && !isGlobal && !isRecSelected,
+        isGlobalSearch: isGlobal,
+        currentOverlayKey
       };
-    });
+    };
 
-    const recList = recommendedMaps.map((m, idx) => {
-      const isCur = Boolean(
-        currentOverlayEntry &&
-        currentOverlayEntry.modulePath === m.modulePath &&
-        (
-          (Number(m.rowid) > 0 && Number(currentOverlayEntry.rowid) === Number(m.rowid)) ||
-          (m.title && currentOverlayEntry.title && m.title.toLowerCase() === currentOverlayEntry.title.toLowerCase())
-        )
-      );
-      const cleanTitle = stripHtmlToPlainText(m.title);
-      const cleanModTitle = stripHtmlToPlainText(m.moduleTitle);
-      return {
-        index: idx,
-        title: cleanTitle,
-        tooltip: cleanModTitle ? `${cleanTitle} (${cleanModTitle})` : cleanTitle,
-        isActive: isCur
-      };
-    });
+    const modOpts = [
+      ...(recommendedMaps.length
+        ? [{ path: RECOMMENDED_ATLAS_VALUE, label: `★ Recomendados aqui (${recommendedMaps.length})` }]
+        : []),
+      ...modules.map((m) => {
+        const geoTag = m.hasGeoBounds ? ' • Geo' : '';
+        return {
+          path: m.path,
+          label: `${getModuleDisplayName(m)} (${m.mapCount || 0}${geoTag})`
+        };
+      })
+    ];
+
+    const refreshCompactListOnly = ({ preserveScroll = false } = {}) => {
+      if (isClosed || activeTopMenu !== 'secondary') return;
+      const payload = buildCompactListPayload();
+      updateCompactMapsBoxList(getTopMenuHost(), {
+        ...payload,
+        preserveScroll,
+        onLoadMore: handleCompactLoadMore,
+        onClearGlobalSearch: handleClearGlobalSearch
+      });
+    };
+
+    const handleCompactLoadMore = () => {
+      visibleMapListLimit += MAP_LIST_PAGE_SIZE;
+      refreshCompactListOnly({ preserveScroll: true });
+    };
+
+    const handleClearGlobalSearch = () => {
+      globalSearchResults = null;
+      visibleMapListLimit = MAP_LIST_PAGE_SIZE;
+      refreshCompactListOnly({ preserveScroll: false });
+    };
+
+    const initialPayload = buildCompactListPayload();
 
     openCompactMapsBoxDropdown({
       hostEl: getTopMenuHost(),
       modules: modOpts,
-      activeModulePath,
+      activeModulePath: effectiveSelectValue,
       filterText: mapFilterText,
-      items: listItems,
-      remainingCount,
-      recommendedOverlays: recList,
+      ...initialPayload,
       hasActiveOverlay: Boolean(currentOverlayEntry),
-      currentOverlayKey: currentOverlayEntry ? `${currentOverlayEntry.modulePath}::${currentOverlayEntry.rowid}` : '',
       onChangeAtlas: async (nextPath) => {
-        if (!nextPath || nextPath === activeModulePath) return;
-        activeModulePath = nextPath;
-        setSavedActiveMapModulePath(nextPath);
+        if (!nextPath) return;
         globalSearchResults = null;
         visibleMapListLimit = MAP_LIST_PAGE_SIZE;
-        activeIndex = await getMapModuleIndex(nextPath);
-        if (!isClosed) {
-          persistMapState();
-          openCompactMapsDropdown();
+
+        if (nextPath === RECOMMENDED_ATLAS_VALUE) {
+          selectedAtlasFilter = RECOMMENDED_ATLAS_VALUE;
+          atlasLoading = false;
+          refreshCompactListOnly({ preserveScroll: false });
+          return;
+        }
+
+        selectedAtlasFilter = '';
+        if (nextPath === activeModulePath && activeIndex.length) {
+          atlasLoading = false;
+          refreshCompactListOnly({ preserveScroll: false });
+          return;
+        }
+
+        const reqSeq = ++atlasLoadSeq;
+        activeModulePath = nextPath;
+        setSavedActiveMapModulePath(nextPath);
+        atlasLoading = true;
+        refreshCompactListOnly({ preserveScroll: false });
+
+        try {
+          const loadedIdx = await getMapModuleIndex(nextPath);
+          if (isClosed || reqSeq !== atlasLoadSeq) return;
+          activeIndex = Array.isArray(loadedIdx) ? loadedIdx : [];
+        } finally {
+          if (!isClosed && reqSeq === atlasLoadSeq) {
+            atlasLoading = false;
+            persistMapState();
+            refreshCompactListOnly({ preserveScroll: false });
+          }
         }
       },
       onInputFilter: (nextVal) => {
-        const inp = document.getElementById('mp-maps-filter-inp');
-        const pos = inp ? inp.selectionStart : null;
         mapFilterText = nextVal || '';
         globalSearchResults = null;
         visibleMapListLimit = MAP_LIST_PAGE_SIZE;
-        openCompactMapsDropdown({ preserveFilterFocus: true, caretPos: pos });
+        refreshCompactListOnly({ preserveScroll: false });
       },
       onSearchAllAtlases: async (q) => {
         mapFilterText = q || '';
         visibleMapListLimit = MAP_LIST_PAGE_SIZE;
         if (!mapFilterText) {
           globalSearchResults = null;
-          openCompactMapsDropdown();
+          refreshCompactListOnly({ preserveScroll: false });
           return;
         }
-        globalSearchResults = await searchMaps(mapFilterText, { limit: 40, kind: 'map' });
-        if (!isClosed) openCompactMapsDropdown();
+        const reqSeq = ++atlasLoadSeq;
+        globalSearchResults = await searchMaps(mapFilterText, { limit: 60, kind: 'map' });
+        if (!isClosed && reqSeq === atlasLoadSeq) {
+          refreshCompactListOnly({ preserveScroll: false });
+        }
       },
+      onClearGlobalSearch: handleClearGlobalSearch,
       onSelectMapItem: (idx) => {
-        const chosen = listItems[idx];
+        const chosen = currentDisplayedItems[idx];
         if (!chosen) return;
         loadOverlayEntry({
           modulePath: chosen.modulePath || activeModulePath,
           id: chosen.id,
           rowid: chosen.rowid,
-          title: chosen.title
-        });
-      },
-      onSelectRecommended: (idx) => {
-        const item = recommendedMaps[idx];
-        if (!item) return;
-        loadOverlayEntry({
-          modulePath: item.modulePath,
-          id: item.id,
-          rowid: item.rowid,
-          title: item.title
+          title: chosen.title,
+          userSelected: true
         });
       },
       onClearOverlay: () => clearOverlay(),
-      onLoadMore: () => {
-        const listEl = document.getElementById('mp-maps-list');
-        const prevScroll = listEl ? listEl.scrollTop : 0;
-        visibleMapListLimit += MAP_LIST_PAGE_SIZE;
-        openCompactMapsDropdown();
-        const nextListEl = document.getElementById('mp-maps-list');
-        if (nextListEl) nextListEl.scrollTop = prevScroll;
-      },
+      onLoadMore: handleCompactLoadMore,
       onOpenFolderConfig: () => {
         openDrawer = 'folder';
         renderDrawersAndResize();
@@ -615,16 +703,6 @@ export function openMapViewerModal({
         syncUnifiedTopbar();
       }
     });
-
-    if (preserveFilterFocus) {
-      const inp = document.getElementById('mp-maps-filter-inp');
-      if (inp) {
-        inp.focus();
-        if (typeof caretPos === 'number' && typeof inp.setSelectionRange === 'function') {
-          inp.setSelectionRange(caretPos, caretPos);
-        }
-      }
-    }
   }
 
   function toggleSecondaryDropdown() {
@@ -1578,13 +1656,15 @@ function renderShell() {
     if (openDrawer === 'places') {
       const featureTypes = getPlaceFeatureTypes();
       const lettersList = getPlaceInitialLetters({ featureType: placeTypeFilter });
-      let currentFilteredPlaces = searchKnownPlaces(placeFilterText, {
+      let currentFilteredPlaces = [];
+
+      const queryPlacesSlice = () => searchKnownPlaces(placeFilterText, {
         featureType: placeTypeFilter,
         letter: placeLetterFilter,
-        limit: 100
+        limit: visiblePlacesLimit + 1
       });
 
-      const buildPlacesItemsHtml = (list) => (
+      const buildPlacesItemsHtml = (list, hasMore) => (
         list.length
           ? list.map((p, idx) => {
               const isCur = focusedPin && normalizeAscii(focusedPin.name) === normalizeAscii(p.name);
@@ -1602,7 +1682,7 @@ function renderShell() {
                   `<span class="map-index-sub">${escapeHtml(subText)}</span>` +
                 '</button>'
               );
-            }).join('')
+            }).join('') + (hasMore ? buildAutoLoadSentinelHtml({ id: 'map-places-more', text: 'Carregando mais locais...' }) : '')
           : '<div style="font-size:14.5px;color:var(--text-muted);padding:8px;">Nenhum local encontrado para este filtro.</div>'
       );
 
@@ -1639,9 +1719,7 @@ function renderShell() {
         <div class="map-alpha-bar" id="map-alpha-bar">
           ${alphaChipsHtml}
         </div>
-        <div class="map-index-list" id="map-places-list">
-          ${buildPlacesItemsHtml(currentFilteredPlaces)}
-        </div>
+        <div class="map-index-list" id="map-places-list"></div>
       `;
 
       const placeInput = drawer.querySelector('#map-place-search-input');
@@ -1649,17 +1727,28 @@ function renderShell() {
       const typeBar = drawer.querySelector('#map-type-filter-bar');
       const alphaBar = drawer.querySelector('#map-alpha-bar');
 
+      const paintPlacesList = ({ preserveScroll = false } = {}) => {
+        if (!placesListEl) return;
+        const prevScroll = preserveScroll ? placesListEl.scrollTop : 0;
+        const raw = queryPlacesSlice();
+        const hasMore = raw.length > visiblePlacesLimit;
+        currentFilteredPlaces = hasMore ? raw.slice(0, visiblePlacesLimit) : raw;
+        placesListEl.innerHTML = buildPlacesItemsHtml(currentFilteredPlaces, hasMore);
+        placesListEl.scrollTop = preserveScroll ? prevScroll : 0;
+        if (hasMore) {
+          bindAutoLoadSentinel(placesListEl, '#map-places-more', () => {
+            visiblePlacesLimit += 100;
+            paintPlacesList({ preserveScroll: true });
+          }, { root: placesListEl });
+        }
+      };
+
+      paintPlacesList({ preserveScroll: false });
+
       placeInput?.addEventListener('input', () => {
         placeFilterText = placeInput.value || '';
-        currentFilteredPlaces = searchKnownPlaces(placeFilterText, {
-          featureType: placeTypeFilter,
-          letter: placeLetterFilter,
-          limit: 100
-        });
-        if (placesListEl) {
-          placesListEl.innerHTML = buildPlacesItemsHtml(currentFilteredPlaces);
-          placesListEl.scrollTop = 0;
-        }
+        visiblePlacesLimit = 100;
+        paintPlacesList({ preserveScroll: false });
       });
 
       if (typeBar) {
@@ -1672,6 +1761,7 @@ function renderShell() {
           if (!chip) return;
           placeTypeBarScrollLeft = typeBar.scrollLeft;
           placeTypeFilter = chip.getAttribute('data-place-ftype') || 'all';
+          visiblePlacesLimit = 100;
           renderDrawer();
         });
       }
@@ -1687,6 +1777,7 @@ function renderShell() {
           placeLetterBarScrollLeft = alphaBar.scrollLeft;
           const nextLtr = chip.getAttribute('data-place-letter') || '';
           placeLetterFilter = placeLetterFilter === nextLtr ? '' : nextLtr;
+          visiblePlacesLimit = 100;
           renderDrawer();
         });
       }
@@ -1799,12 +1890,58 @@ function renderShell() {
       }
     });
 
+    const mapIndexListEl = drawer.querySelector('#map-index-list');
+    let drawerVisibleItems = listItems;
+
+    const repaintDrawerMapList = ({ preserveScroll = false } = {}) => {
+      if (!mapIndexListEl) return;
+      const prevScroll = preserveScroll ? mapIndexListEl.scrollTop : 0;
+      const nextCleanQ = normalizeAscii(mapFilterText).trim();
+      const nextFiltered = Array.isArray(globalSearchResults)
+        ? globalSearchResults
+        : activeIndex
+            .filter((it) => it.hasImage !== false && !isTocTitle(it.title))
+            .filter((it) => !nextCleanQ || normalizeAscii(`${it.title} ${it.tags || ''}`).includes(nextCleanQ))
+            .map((it) => ({
+              ...it,
+              modulePath: activeModulePath,
+              moduleTitle: ''
+            }));
+      drawerVisibleItems = nextFiltered.slice(0, visibleMapListLimit);
+      const nextRem = Math.max(0, nextFiltered.length - drawerVisibleItems.length);
+      const nextHtml = drawerVisibleItems.length
+        ? drawerVisibleItems.map((it, idx) => {
+            const isCur = Boolean(
+              currentOverlayEntry &&
+              currentOverlayEntry.modulePath === it.modulePath &&
+              Number(currentOverlayEntry.rowid) === Number(it.rowid)
+            );
+            const subTag = stripHtmlToPlainText(it.moduleTitle) || (isValidGeoBounds(it.bounds) ? 'Georreferenciado' : 'Atlas');
+            const cleanLabel = stripHtmlToPlainText(it.title || it.id || `Mapa ${it.rowid}`);
+            return (
+              `<button type="button" class="map-index-item${isCur ? ' is-active' : ''}" data-map-idx-pos="${idx}">` +
+                `<span>${escapeHtml(cleanLabel)}</span>` +
+                `<span class="map-index-sub">${escapeHtml(subTag)}</span>` +
+              '</button>'
+            );
+          }).join('')
+        : '<div style="font-size:14.5px;color:var(--text-muted);padding:10px 4px;">Nenhum mapa de imagem encontrado para este filtro.</div>';
+      mapIndexListEl.innerHTML = `${nextHtml}${nextRem > 0 ? buildAutoLoadSentinelHtml({ id: 'map-load-more-btn', text: `Carregando mais mapas (${nextRem} restantes)...` }) : ''}`;
+      mapIndexListEl.scrollTop = preserveScroll ? prevScroll : 0;
+      if (nextRem > 0) {
+        bindAutoLoadSentinel(mapIndexListEl, '#map-load-more-btn', () => {
+          visibleMapListLimit += MAP_LIST_PAGE_SIZE;
+          repaintDrawerMapList({ preserveScroll: true });
+        }, { root: mapIndexListEl });
+      }
+    };
+
     const searchInput = drawer.querySelector('#map-idx-search-input');
     searchInput?.addEventListener('input', () => {
       mapFilterText = searchInput.value || '';
       globalSearchResults = null;
       visibleMapListLimit = MAP_LIST_PAGE_SIZE;
-      renderDrawer();
+      repaintDrawerMapList({ preserveScroll: false });
     });
 
     drawer.querySelector('#map-idx-search-form')?.addEventListener('submit', async (ev) => {
@@ -1814,11 +1951,11 @@ function renderShell() {
       visibleMapListLimit = MAP_LIST_PAGE_SIZE;
       if (!q) {
         globalSearchResults = null;
-        renderDrawer();
+        repaintDrawerMapList({ preserveScroll: false });
         return;
       }
-      globalSearchResults = await searchMaps(q, { limit: 35, kind: 'map' });
-      if (!isClosed) renderDrawer();
+      globalSearchResults = await searchMaps(q, { limit: 60, kind: 'map' });
+      if (!isClosed) repaintDrawerMapList({ preserveScroll: false });
     });
 
     drawer.querySelector('#map-clear-overlay-btn')?.addEventListener('click', () => {
@@ -1827,20 +1964,18 @@ function renderShell() {
       renderDrawersAndResize();
     });
 
-    const mapIndexListEl = drawer.querySelector('#map-index-list');
-    bindAutoLoadSentinel(drawer, '#map-load-more-btn', () => {
-      const prevScroll = mapIndexListEl ? mapIndexListEl.scrollTop : 0;
-      visibleMapListLimit += MAP_LIST_PAGE_SIZE;
-      renderDrawer();
-      const nextListEl = drawer.querySelector('#map-index-list');
-      if (nextListEl) nextListEl.scrollTop = prevScroll;
-    }, { root: mapIndexListEl || undefined });
+    if (remainingCount > 0 && mapIndexListEl) {
+      bindAutoLoadSentinel(mapIndexListEl, '#map-load-more-btn', () => {
+        visibleMapListLimit += MAP_LIST_PAGE_SIZE;
+        repaintDrawerMapList({ preserveScroll: true });
+      }, { root: mapIndexListEl });
+    }
 
-    drawer.querySelector('#map-index-list')?.addEventListener('click', (ev) => {
+    mapIndexListEl?.addEventListener('click', (ev) => {
       const btn = ev.target.closest('[data-map-idx-pos]');
       if (!btn) return;
       const pos = Number(btn.getAttribute('data-map-idx-pos'));
-      const chosen = listItems[pos];
+      const chosen = drawerVisibleItems[pos];
       if (!chosen) return;
       openDrawer = '';
       renderDrawersAndResize();
@@ -1848,7 +1983,8 @@ function renderShell() {
         modulePath: chosen.modulePath || activeModulePath,
         id: chosen.id,
         rowid: chosen.rowid,
-        title: chosen.title
+        title: chosen.title,
+        userSelected: true
       });
     });
   }
@@ -2449,7 +2585,7 @@ function renderShell() {
     updateAttributionBar();
   }
 
-  async function loadOverlayEntry({ modulePath, id = '', rowid = -1, title = '', skipFocus = false }) {
+  async function loadOverlayEntry({ modulePath, id = '', rowid = -1, title = '', skipFocus = false, userSelected = false }) {
     if (!modulePath) return;
     try {
       if (modulePath !== activeModulePath) {
@@ -2474,11 +2610,37 @@ function renderShell() {
         uiPrefs = saveMapUiPrefs({ overlayVisible: true });
       }
 
+      const hasGeoBounds = isValidGeoBounds(entry.resolvedBounds);
+      let switchedMode = false;
+      if (!hasGeoBounds && viewMode !== 'image') {
+        viewMode = 'image';
+        autoSwitchedToImage = true;
+        switchedMode = true;
+      } else if (hasGeoBounds && autoSwitchedToImage && !leafletUnavailable && viewMode === 'image') {
+        viewMode = 'geo';
+        autoSwitchedToImage = false;
+        switchedMode = true;
+      }
+
       applyOverlayToLeaflet();
-      if (viewMode === 'image') {
+      if (switchedMode) {
+        syncViewMode();
+      } else if (viewMode === 'image') {
         renderRawImageStage();
-      } else if (!skipFocus && !restoredCameraLock) {
-        focusMapOnPinsAndOverlay({ preferPin: false });
+      }
+
+      if (viewMode !== 'image') {
+        if (userSelected) {
+          restoredCameraLock = false;
+          if (hasGeoBounds && leafletMap) {
+            const b = entry.resolvedBounds;
+            leafletMap.fitBounds([[b.south, b.west], [b.north, b.east]], { padding: [20, 20], maxZoom: 10 });
+          } else {
+            focusMapOnPinsAndOverlay({ preferPin: false });
+          }
+        } else if (!skipFocus && !restoredCameraLock) {
+          focusMapOnPinsAndOverlay({ preferPin: false });
+        }
       }
 
       persistMapState();
