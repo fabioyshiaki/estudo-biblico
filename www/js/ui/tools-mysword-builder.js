@@ -1,14 +1,26 @@
 /**
- * Interface do Criador de Módulos MySword (.bbl, .cmt, .dct, .bok) — Fase 17C (atualizado).
- * - Projeto, Conteúdo, Validar e Compilar e Salvar controlados exclusivamente pela 2ª caixa da barra superior.
- * - Seletor de arquivos com atalhos de pasta funcionais e destaque visual da pasta ativa.
- * - Projetos salvos continuamente em disco (EstudoBiblico/Backups/MySwordBuilder) com auto-save.
+ * Criador de Módulos MySword v2 (Totalmente Autônomo + Área de Teste Integrada).
+ * - Recebe arquivo do seletor ou diretamente da Biblioteca (com metadados preenchidos).
+ * - O usuário escolhe apenas o tipo (Bíblia, Comentário ou Dicionário) e inicia:
+ *   OCR automático -> limpeza de cabeçalhos/rodapés/números -> descarte de pré/pós-texto ->
+ *   preservação da Introdução -> estruturação por IA -> compilação SQLite em Staging.
+ * - Entrega o módulo pronto na Área de Teste integrada (para os 3 tipos), e só instala no
+ *   aplicativo ("Implementar no Aplicativo") após aprovação do usuário.
  */
 
 import { nativeBridge } from '../bridge/native-bridge.js';
 import { store } from '../core/store.js';
 import { eventBus, EVENTS } from '../core/events.js';
 import { getBookName } from '../core/canon.js';
+import {
+  runAutonomousMySwordPipeline,
+  suggestAbbreviationFromTitle
+} from '../formats/mysword-builder-engine.js';
+import { hasGeminiApiKey } from '../ai/gemini-config.js';
+import {
+  mountMySwordTester,
+  ensureMySwordTesterStyles
+} from './tools-mysword-tester.js';
 import { renderUiIcon } from './ui-icons.js';
 
 const ANDROID_DOWNLOAD_DIR = '/storage/emulated/0/Download';
@@ -16,7 +28,6 @@ const ANDROID_DOCUMENTS_DIR = '/storage/emulated/0/Documents';
 const DEFAULT_INBOX_DIR = '/storage/emulated/0/EstudoBiblico/Download';
 const DEFAULT_LIBRARY_DIR = '/storage/emulated/0/EstudoBiblico/Modulos/Biblioteca';
 const DEFAULT_MODULES_DIR = '/storage/emulated/0/EstudoBiblico/Modulos';
-const DEFAULT_EXPORTS_DIR = '/storage/emulated/0/EstudoBiblico/Exportacoes';
 const PAGE_SIZE = 40;
 
 const PICKER_SHORTCUTS = Object.freeze([
@@ -28,48 +39,39 @@ const PICKER_SHORTCUTS = Object.freeze([
   { label: 'Interno', path: '/storage/emulated/0' }
 ]);
 
-const IMPORTABLE_EXTS = new Set([
-  'pdf', 'epub', 'json', 'csv', 'tsv', 'txt', 'db', 'sqlite', 'sqlite3', 'mybible'
-]);
+const SUPPORTED_EXTS = new Set(['pdf', 'epub', 'docx', 'html', 'htm', 'md', 'txt']);
 
-const KIND_META = Object.freeze({
-  bible: {
+const KIND_OPTIONS = Object.freeze([
+  {
     id: 'bible',
-    label: 'Bíblia (.bbl.mybible)',
-    shortLabel: 'Bíblia',
+    label: 'Bíblia',
     ext: '.bbl.mybible',
     icon: 'bible',
-    destLabel: 'EstudoBiblico/Modulos/Biblias',
-    entryPlural: 'versículos'
+    desc: 'Extrai somente o texto dos versículos bíblicos e guarda a Introdução como nota.'
   },
-  commentary: {
+  {
     id: 'commentary',
-    label: 'Comentário (.cmt.mybible)',
-    shortLabel: 'Comentário',
+    label: 'Comentário',
     ext: '.cmt.mybible',
     icon: 'commentary',
-    destLabel: 'EstudoBiblico/Modulos/Comentarios',
-    entryPlural: 'comentários'
+    desc: 'Agrupa todo comentário por porção bíblica e inclui a Introdução como termo.'
   },
-  dictionary: {
+  {
     id: 'dictionary',
-    label: 'Dicionário (.dct.mybible)',
-    shortLabel: 'Dicionário',
+    label: 'Dicionário',
     ext: '.dct.mybible',
     icon: 'dictionary',
-    destLabel: 'EstudoBiblico/Modulos/Dicionarios',
-    entryPlural: 'verbetes'
-  },
-  book: {
-    id: 'book',
-    label: 'Livro / Tópicos (.bok.mybible)',
-    shortLabel: 'Livro',
-    ext: '.bok.mybible',
-    icon: 'library',
-    destLabel: 'EstudoBiblico/Modulos/Exegese',
-    entryPlural: 'tópicos'
+    desc: 'Extrai verbetes completos, inclui a Introdução e cria links entre verbetes remissivos.'
   }
-});
+]);
+
+const PIPELINE_STAGES = Object.freeze([
+  { id: 'reading', label: 'Leitura do arquivo e OCR automático' },
+  { id: 'cleaning', label: 'Limpeza de cabeçalhos, números e rodapés' },
+  { id: 'boundaries', label: 'Descarte de capa/sumário/pós-texto e captura da Introdução' },
+  { id: 'extracting', label: 'Estruturação inteligente do conteúdo' },
+  { id: 'compiling', label: 'Montagem do módulo SQLite e auditoria' }
+]);
 
 function escapeHtml(str) {
   return String(str || '')
@@ -83,6 +85,19 @@ function normalizePathSimple(p) {
   const s = String(p || '').trim().replace(/\\+/g, '/');
   if (!s) return '';
   return s.length > 1 ? s.replace(/\/+$/, '') : s;
+}
+
+function shortFileName(filePath) {
+  const s = String(filePath || '').trim();
+  if (!s) return '';
+  const parts = s.split(/[\\/]/);
+  return parts[parts.length - 1] || s;
+}
+
+function getExtLower(name) {
+  const s = String(name || '').trim();
+  const dot = s.lastIndexOf('.');
+  return dot > 0 && dot < s.length - 1 ? s.slice(dot + 1).toLowerCase() : '';
 }
 
 function formatBytes(bytes) {
@@ -108,48 +123,63 @@ function formatDateBr(ts) {
   }
 }
 
-function parentDirOf(filePath) {
-  const s = String(filePath || '').trim().replace(/[\\/]+$/, '');
-  const idx = Math.max(s.lastIndexOf('/'), s.lastIndexOf('\\'));
-  return idx > 0 ? s.slice(0, idx) : ANDROID_DOWNLOAD_DIR;
-}
-
-function shortFileName(filePath) {
-  const s = String(filePath || '').trim();
-  if (!s) return '';
-  const parts = s.split(/[\\/]/);
-  return parts[parts.length - 1] || s;
-}
-
-function getExtLower(name) {
-  const s = String(name || '').trim();
-  const dot = s.lastIndexOf('.');
-  if (dot <= 0 || dot >= s.length - 1) return '';
-  return s.slice(dot + 1).toLowerCase();
-}
-
 function normalizeKind(raw) {
   const k = String(raw || '').trim().toLowerCase();
-  return Object.prototype.hasOwnProperty.call(KIND_META, k) ? k : 'dictionary';
+  if (k === 'bible' || k === 'commentary' || k === 'dictionary') return k;
+  return 'dictionary';
 }
 
-function createEmptyProject(kind = 'dictionary') {
+function getEntryPrimaryLabel(kind, entry, idx) {
+  if (!entry) return `#${idx + 1}`;
+  if (kind === 'bible') {
+    return `${getBookName(Number(entry.book) || 1)} ${entry.chapter || 1}:${entry.verse || 1}`;
+  }
+  if (kind === 'commentary') {
+    const bName = getBookName(Number(entry.book) || 1);
+    const ch = Number(entry.chapter) || 0;
+    if (ch <= 0) return `${bName} — Introdução`;
+    const fv = Number(entry.fromVerse) || 0;
+    const tv = Number(entry.toVerse) || fv;
+    if (fv <= 0) return `${bName} ${ch} (Capítulo)`;
+    return tv > fv ? `${bName} ${ch}:${fv}–${tv}` : `${bName} ${ch}:${fv}`;
+  }
+  return String(entry.word || '').trim() || `Verbete #${idx + 1}`;
+}
+
+function getEntrySnippet(entry) {
+  const clean = String((entry && entry.text) || '')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return clean.length > 105 ? `${clean.slice(0, 105)}…` : (clean || '(vazio)');
+}
+
+function createDraftProject(kind = 'dictionary', initialMeta = null, initialFilePath = '') {
   const safeKind = normalizeKind(kind);
   const now = Date.now();
+  const rawTitle = String((initialMeta && initialMeta.title) || '').trim()
+    || (initialFilePath ? shortFileName(initialFilePath).replace(/\.[^.]+$/, '') : '');
+  const abbr = rawTitle ? suggestAbbreviationFromTitle(rawTitle, safeKind) : '';
+
   return {
     id: `msproj_${now}`,
     kind: safeKind,
+    sourceFilePath: String(initialFilePath || '').trim(),
     createdAt: now,
     updatedAt: now,
+    stagingPath: '',
+    stagingCompiledAt: 0,
     lastCompiledPath: '',
     lastCompiledAt: 0,
+    introduction: '',
+    pipelineReport: null,
     meta: {
-      title: '',
-      abbreviation: '',
-      description: '',
+      title: rawTitle,
+      abbreviation: abbr,
+      description: rawTitle,
       comments: '',
-      author: '',
-      publisher: '',
+      author: String((initialMeta && initialMeta.author) || '').trim(),
+      publisher: String((initialMeta && initialMeta.publisher) || '').trim(),
       language: 'PT',
       version: '1.0',
       rightToLeft: false
@@ -158,262 +188,8 @@ function createEmptyProject(kind = 'dictionary') {
   };
 }
 
-function createBlankEntry(kind, prevEntry = null, totalCount = 0) {
-  const k = normalizeKind(kind);
-  if (k === 'bible') {
-    const book = prevEntry && Number(prevEntry.book) >= 1 ? Number(prevEntry.book) : 1;
-    const chapter = prevEntry && Number(prevEntry.chapter) >= 1 ? Number(prevEntry.chapter) : 1;
-    const verse = prevEntry && Number(prevEntry.verse) >= 1 ? Number(prevEntry.verse) + 1 : 1;
-    return { book, chapter, verse, text: '' };
-  }
-  if (k === 'commentary') {
-    const book = prevEntry && Number(prevEntry.book) >= 1 ? Number(prevEntry.book) : 1;
-    const chapter = prevEntry && Number(prevEntry.chapter) >= 0 ? Number(prevEntry.chapter) : 1;
-    const nextV = prevEntry && Number(prevEntry.toVerse) >= 1 ? Number(prevEntry.toVerse) + 1 : 1;
-    return { book, chapter, fromVerse: nextV, toVerse: nextV, text: '' };
-  }
-  if (k === 'book') {
-    return {
-      title: `Tópico ${totalCount + 1}`,
-      parentId: 0,
-      relativeOrder: totalCount + 1,
-      text: ''
-    };
-  }
-  return { word: '', text: '' };
-}
-
-function getEntryPrimaryLabel(kind, entry, idx) {
-  if (!entry) return `#${idx + 1}`;
-  const k = normalizeKind(kind);
-  if (k === 'bible') {
-    const bName = getBookName(Number(entry.book) || 1);
-    return `${bName} ${entry.chapter || 1}:${entry.verse || 1}`;
-  }
-  if (k === 'commentary') {
-    const bName = getBookName(Number(entry.book) || 1);
-    const ch = Number(entry.chapter) || 0;
-    if (ch <= 0) return `${bName} (Introdução)`;
-    const fv = Number(entry.fromVerse) || 0;
-    const tv = Number(entry.toVerse) || fv;
-    if (fv <= 0) return `${bName} ${ch} (Capítulo)`;
-    return tv > fv ? `${bName} ${ch}:${fv}-${tv}` : `${bName} ${ch}:${fv}`;
-  }
-  if (k === 'book') {
-    return String(entry.title || '').trim() || `Tópico #${idx + 1}`;
-  }
-  return String(entry.word || '').trim() || `Verbete #${idx + 1}`;
-}
-
-function getEntryPreviewSnippet(entry) {
-  const clean = String((entry && entry.text) || '')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-  return clean.length > 92 ? `${clean.slice(0, 92)}…` : (clean || '(vazio)');
-}
-
-function getBookSelectOptionsHtml(selectedBookId) {
-  const sel = Number(selectedBookId) || 1;
-  const parts = [];
-  for (let id = 1; id <= 73; id++) {
-    const name = getBookName(id);
-    if (!name) continue;
-    parts.push(`<option value="${id}" ${id === sel ? 'selected' : ''}>${id}. ${escapeHtml(name)}</option>`);
-  }
-  return parts.join('');
-}
-
-function parseBatchPastedText(rawText, kind, fallbackBook = 1, fallbackChapter = 1) {
-  const cleanRaw = String(rawText || '').trim();
-  if (!cleanRaw) return [];
-  const k = normalizeKind(kind);
-
-  const jsonCandidate = cleanRaw
-    .replace(/^```(?:json)?\s*/i, '')
-    .replace(/\s*```$/i, '')
-    .trim();
-  if (jsonCandidate.startsWith('[') || jsonCandidate.startsWith('{')) {
-    try {
-      const parsed = JSON.parse(jsonCandidate);
-      const list = Array.isArray(parsed)
-        ? parsed
-        : (Array.isArray(parsed.entries) ? parsed.entries : (Array.isArray(parsed.items) ? parsed.items : []));
-      if (list.length) {
-        const out = [];
-        for (const it of list) {
-          if (!it || typeof it !== 'object') continue;
-          const txt = String(it.text || it.data || it.scripture || it.content || '').trim();
-          if (!txt) continue;
-          if (k === 'bible') {
-            out.push({
-              book: Math.max(1, Math.min(73, Number(it.book) || fallbackBook)),
-              chapter: Math.max(1, Number(it.chapter) || fallbackChapter),
-              verse: Math.max(1, Number(it.verse) || (out.length + 1)),
-              text: txt
-            });
-          } else if (k === 'commentary') {
-            const fv = Math.max(0, Number(it.fromVerse ?? it.verse ?? 1) || 0);
-            const tv = Math.max(fv, Number(it.toVerse ?? fv) || fv);
-            out.push({
-              book: Math.max(1, Math.min(73, Number(it.book) || fallbackBook)),
-              chapter: Math.max(0, Number(it.chapter ?? fallbackChapter) || 0),
-              fromVerse: fv,
-              toVerse: tv,
-              text: txt
-            });
-          } else if (k === 'book') {
-            out.push({
-              title: String(it.title || it.word || `Tópico ${out.length + 1}`).trim(),
-              parentId: Math.max(0, Number(it.parentId) || 0),
-              relativeOrder: Number(it.relativeOrder) || (out.length + 1),
-              text: txt
-            });
-          } else {
-            const word = String(it.word || it.term || it.title || '').trim();
-            if (word) out.push({ word, text: txt });
-          }
-        }
-        if (out.length) return out;
-      }
-    } catch (err) {
-      // Segue para parser de texto simples
-    }
-  }
-
-  const lines = cleanRaw.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
-  const entries = [];
-
-  if (k === 'bible') {
-    let nextVerse = 1;
-    for (const rawLine of lines) {
-      const ln = rawLine.trim();
-      if (!ln) continue;
-      const mChapV = ln.match(/^(\d{1,3})\s*[:.]\s*(\d{1,3})\s+(.+)$/);
-      if (mChapV) {
-        const ch = Number(mChapV[1]) || fallbackChapter;
-        const vs = Number(mChapV[2]) || nextVerse;
-        entries.push({ book: fallbackBook, chapter: ch, verse: vs, text: mChapV[3].trim() });
-        nextVerse = vs + 1;
-        continue;
-      }
-      const mOnlyV = ln.match(/^(\d{1,3})[\s.)\-–]+(.+)$/);
-      if (mOnlyV) {
-        const vs = Number(mOnlyV[1]) || nextVerse;
-        entries.push({ book: fallbackBook, chapter: fallbackChapter, verse: vs, text: mOnlyV[2].trim() });
-        nextVerse = vs + 1;
-        continue;
-      }
-      entries.push({ book: fallbackBook, chapter: fallbackChapter, verse: nextVerse++, text: ln });
-    }
-    return entries;
-  }
-
-  if (k === 'commentary') {
-    let current = null;
-    for (const rawLine of lines) {
-      const ln = rawLine.trim();
-      if (!ln) continue;
-      const mRange = ln.match(/^(?:v\.?\s*)?(\d{1,3})(?:\s*[-–—]\s*(\d{1,3}))?\s*[:\-–—]\s*(.+)$/i);
-      if (mRange) {
-        if (current) entries.push(current);
-        const fv = Number(mRange[1]) || 1;
-        const tv = mRange[2] ? Math.max(fv, Number(mRange[2]) || fv) : fv;
-        current = {
-          book: fallbackBook,
-          chapter: fallbackChapter,
-          fromVerse: fv,
-          toVerse: tv,
-          text: mRange[3].trim()
-        };
-      } else if (current) {
-        current.text += `<br/>${ln}`;
-      } else {
-        current = {
-          book: fallbackBook,
-          chapter: fallbackChapter,
-          fromVerse: 1,
-          toVerse: 1,
-          text: ln
-        };
-      }
-    }
-    if (current) entries.push(current);
-    return entries;
-  }
-
-  if (k === 'dictionary') {
-    for (const rawLine of lines) {
-      const ln = rawLine.trim();
-      if (!ln) continue;
-      const m = ln.match(/^([^:\t\-–—]{2,90})\s*(?:\t|:|—|–|\s-\s)\s*(.+)$/);
-      if (m) {
-        entries.push({ word: m[1].trim(), text: m[2].trim() });
-      }
-    }
-    return entries;
-  }
-
-  const blocks = cleanRaw.replace(/\r\n/g, '\n').split(/\n\s*\n/);
-  blocks.forEach((blk, idx) => {
-    const bLines = blk.split('\n').map((s) => s.trim()).filter(Boolean);
-    if (!bLines.length) return;
-    const title = bLines[0].slice(0, 120);
-    const body = bLines.length > 1
-      ? bLines.slice(1).map((l) => `<p>${escapeHtml(l)}</p>`).join('')
-      : `<p>${escapeHtml(bLines[0])}</p>`;
-    entries.push({
-      title,
-      parentId: 0,
-      relativeOrder: idx + 1,
-      text: body
-    });
-  });
-  return entries;
-}
-function buildAiHelperPrompt(project, topicRequest) {
-  const k = normalizeKind(project && project.kind);
-  const meta = (project && project.meta) || {};
-  const req = String(topicRequest || '').trim();
-  const titleHint = meta.title ? ` para o módulo "${meta.title}"` : '';
-
-  if (k === 'bible') {
-    return (
-      `Atue como editor bíblico para criação de módulo MySword (.bbl.mybible)${titleHint}.\n` +
-      `Solicitação: ${req}\n\n` +
-      `Retorne APENAS um array JSON válido no formato:\n` +
-      `[{"book": 1, "chapter": 1, "verse": 1, "text": "Texto do versículo"}]\n` +
-      `Regras: use numeração de livros 1-66 (e 67-73 para deuterocanônicos), preserve tags MySword válidas (<TS>...<Ts>, <FR>...<Fr>, <RF>...<Rf>) apenas se necessário, sem markdown extra fora do JSON.`
-    );
-  }
-  if (k === 'commentary') {
-    return (
-      `Atue como teólogo e exegeta estruturando verbetes de comentário bíblico MySword (.cmt.mybible)${titleHint}.\n` +
-      `Solicitação: ${req}\n\n` +
-      `Retorne APENAS um array JSON válido no formato:\n` +
-      `[{"book": 43, "chapter": 1, "fromVerse": 1, "toVerse": 3, "text": "<p>Comentário exegético claro em português.</p>"}]\n` +
-      `Regras: use HTML simples bem fechado (<p>, <b>, <i>, <br/>) e responda em português do Brasil.`
-    );
-  }
-  if (k === 'book') {
-    return (
-      `Atue como editor estruturando capítulos/tópicos para um livro MySword (.bok.mybible)${titleHint}.\n` +
-      `Solicitação: ${req}\n\n` +
-      `Retorne APENAS um array JSON válido no formato:\n` +
-      `[{"title": "Título do Tópico", "parentId": 0, "relativeOrder": 1, "text": "<p>Conteúdo estruturado em HTML simples.</p>"}]\n` +
-      `Regras: use HTML simples bem fechado e responda em português do Brasil.`
-    );
-  }
-  return (
-    `Atue como lexicógrafo bíblico estruturando verbetes de dicionário MySword (.dct.mybible)${titleHint}.\n` +
-    `Solicitação: ${req}\n\n` +
-    `Retorne APENAS um array JSON válido no formato:\n` +
-    `[{"word": "Termo ou Código Strong", "text": "<p>Definição clara, referências bíblicas e uso no contexto.</p>"}]\n` +
-    `Regras: use HTML simples bem fechado (<p>, <b>, <i>, <br/>) e responda em português do Brasil.`
-  );
-}
-
 export function ensureMySwordBuilderStyles() {
+  ensureMySwordTesterStyles();
   if (typeof document === 'undefined') return;
   let st = document.getElementById('tools-msb-styles');
   if (!st) {
@@ -442,21 +218,21 @@ export function ensureMySwordBuilderStyles() {
       -webkit-overflow-scrolling: touch;
     }
     .tmsb-shell {
-      width: min(920px, 100%);
+      width: min(940px, 100%);
       margin: 0 auto;
       display: flex;
       flex-direction: column;
       gap: 12px;
-      padding-bottom: 26px;
+      padding-bottom: 28px;
     }
     .tmsb-card {
       border-radius: 12px;
       border: 1px solid var(--border, rgba(31, 35, 40, 0.15));
       background: var(--bg-surface, #fbf9f4);
-      padding: 14px 15px;
+      padding: 14px 16px;
       display: flex;
       flex-direction: column;
-      gap: 10px;
+      gap: 11px;
     }
     .tmsb-card-head {
       display: flex;
@@ -471,22 +247,95 @@ export function ensureMySwordBuilderStyles() {
       font-weight: 800;
       display: inline-flex;
       align-items: center;
-      gap: 6px;
+      gap: 7px;
+      color: var(--text-main);
     }
     .tmsb-muted {
-      font-size: 12px;
+      font-size: 12.2px;
       color: var(--text-muted, #5a616a);
-      line-height: 1.45;
+      line-height: 1.48;
+    }
+    .tmsb-file-box {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      padding: 11px 13px;
+      border-radius: 10px;
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.15));
+      background: var(--bg-app, #f5f1e8);
+    }
+    .tmsb-file-info {
+      min-width: 0;
+      flex: 1 1 220px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .tmsb-file-name {
+      font-size: 13.5px;
+      font-weight: 800;
+      color: var(--text-main);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .tmsb-file-path {
+      font-size: 11.4px;
+      color: var(--text-muted);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .tmsb-kind-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 9px;
+    }
+    .tmsb-kind-card {
+      text-align: left;
+      padding: 12px 13px;
+      border-radius: 11px;
+      border: 1.5px solid var(--border, rgba(31, 35, 40, 0.15));
+      background: var(--bg-app, #f5f1e8);
+      color: var(--text-main);
+      font-family: inherit;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      transition: border-color 0.14s ease, background-color 0.14s ease;
+    }
+    .tmsb-kind-card.is-active {
+      border-color: var(--accent, #274c77);
+      background: var(--accent-soft, rgba(39, 76, 119, 0.1));
+    }
+    .tmsb-kind-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 13.5px;
+      font-weight: 800;
+    }
+    .tmsb-kind-left {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+    }
+    .tmsb-kind-ext {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--text-muted);
+    }
+    .tmsb-kind-card.is-active .tmsb-kind-ext {
+      color: var(--accent, #274c77);
     }
     .tmsb-grid-2 {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
       gap: 9px;
-    }
-    .tmsb-grid-3 {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
-      gap: 8px;
     }
     .tmsb-field {
       display: flex;
@@ -503,7 +352,7 @@ export function ensureMySwordBuilderStyles() {
     .tmsb-select,
     .tmsb-textarea {
       width: 100%;
-      padding: 7px 9px;
+      padding: 7px 10px;
       border-radius: 8px;
       border: 1px solid var(--border, rgba(31, 35, 40, 0.18));
       background-color: var(--bg-app, #f5f1e8);
@@ -518,26 +367,26 @@ export function ensureMySwordBuilderStyles() {
       height: 36px;
     }
     .tmsb-textarea {
-      min-height: 118px;
+      min-height: 120px;
       resize: vertical;
       line-height: 1.5;
       font-weight: 500;
     }
     .tmsb-btn {
-      min-height: 34px;
-      padding: 5px 11px;
+      min-height: 35px;
+      padding: 6px 12px;
       border-radius: 8px;
       border: 1px solid var(--border, rgba(31, 35, 40, 0.18));
       background: var(--bg-app, #f5f1e8);
       color: var(--text-main, #1f2328);
       font-family: inherit;
-      font-size: 12.2px;
+      font-size: 12.4px;
       font-weight: 700;
       cursor: pointer;
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      gap: 5px;
+      gap: 6px;
       white-space: nowrap;
     }
     .tmsb-btn:disabled {
@@ -547,123 +396,129 @@ export function ensureMySwordBuilderStyles() {
     .tmsb-btn--primary {
       background: var(--accent, #274c77);
       border-color: var(--accent, #274c77);
-      color: #ffffff;
+      color: var(--accent-text, #ffffff);
+    }
+    .tmsb-btn--lg {
+      min-height: 42px;
+      padding: 9px 18px;
+      font-size: 13.5px;
+    }
+    .tmsb-btn--sm {
+      min-height: 29px;
+      padding: 3px 9px;
+      font-size: 11.6px;
     }
     .tmsb-btn--danger {
       color: #b71c1c;
-      border-color: rgba(183, 28, 28, 0.38);
+      border-color: rgba(183, 28, 28, 0.36);
     }
     .tmsb-btn--danger-armed {
       background: #c62828;
       border-color: #c62828;
       color: #ffffff;
     }
-    .tmsb-btn--sm {
-      min-height: 28px;
-      padding: 3px 8px;
-      font-size: 11.5px;
-    }
-    .tmsb-chip-row {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
-    }
-    .tmsb-chip {
-      padding: 3px 9px;
+    .tmsb-progress-bar {
+      width: 100%;
+      height: 8px;
       border-radius: 999px;
-      font-size: 11.5px;
-      font-weight: 700;
-      background: var(--accent-soft, rgba(39, 76, 119, 0.12));
-      color: var(--accent, #274c77);
+      background: var(--border, rgba(31, 35, 40, 0.14));
+      overflow: hidden;
     }
-    .tmsb-chip--ok {
-      background: rgba(46, 125, 50, 0.13);
-      color: #1b5e20;
+    .tmsb-progress-fill {
+      height: 100%;
+      background: var(--accent, #274c77);
+      border-radius: 999px;
+      transition: width 0.22s ease;
     }
-    .tmsb-chip--warn {
-      background: rgba(217, 119, 6, 0.14);
-      color: #92400e;
-    }
-    .tmsb-chip--err {
-      background: rgba(198, 40, 40, 0.13);
-      color: #b71c1c;
-    }
-    .tmsb-proj-list,
-    .tmsb-entries-list {
+    .tmsb-stages {
       display: flex;
       flex-direction: column;
       gap: 6px;
     }
-    .tmsb-proj-row,
-    .tmsb-entry-row {
+    .tmsb-stage-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12.3px;
+      color: var(--text-muted);
+    }
+    .tmsb-stage-row.is-done {
+      color: var(--text-main);
+      font-weight: 600;
+    }
+    .tmsb-stage-row.is-active {
+      color: var(--accent, #274c77);
+      font-weight: 800;
+    }
+    .tmsb-stage-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--border, rgba(31, 35, 40, 0.25));
+      flex-shrink: 0;
+    }
+    .tmsb-stage-row.is-done .tmsb-stage-dot {
+      background: #2e7d32;
+    }
+    .tmsb-stage-row.is-active .tmsb-stage-dot {
+      background: var(--accent, #274c77);
+    }
+    .tmsb-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .tmsb-row {
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 8px;
-      padding: 8px 10px;
+      padding: 9px 11px;
       border-radius: 9px;
       border: 1px solid var(--border, rgba(31, 35, 40, 0.13));
       background: var(--bg-app, #f5f1e8);
     }
-    .tmsb-entry-row.is-editing {
+    .tmsb-row.is-editing {
       border-color: var(--accent, #274c77);
-      background: var(--accent-soft, rgba(39, 76, 119, 0.1));
+      background: var(--accent-soft, rgba(39, 76, 119, 0.08));
     }
-    .tmsb-entry-main {
+    .tmsb-row-main {
       flex: 1 1 auto;
       min-width: 0;
       cursor: pointer;
     }
-    .tmsb-entry-title {
+    .tmsb-row-title {
       font-size: 12.8px;
       font-weight: 800;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
     }
-    .tmsb-entry-sub {
-      font-size: 11.5px;
-      color: var(--text-muted, #5a616a);
+    .tmsb-row-sub {
+      font-size: 11.6px;
+      color: var(--text-muted);
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
       margin-top: 2px;
     }
-    .tmsb-editor-box {
+    .tmsb-success-box {
       border-radius: 10px;
-      border: 1.5px solid var(--accent, #274c77);
-      background: var(--bg-surface, #ffffff);
-      padding: 12px;
-      display: flex;
-      flex-direction: column;
-      gap: 9px;
-    }
-    .tmsb-tag-bar {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 5px;
-    }
-    .tmsb-issue-list {
-      max-height: 200px;
-      overflow-y: auto;
-      border-radius: 9px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
-      background: var(--bg-app, #f5f1e8);
-      padding: 8px 10px;
-      font-size: 12px;
-      line-height: 1.5;
+      border: 1px solid rgba(46, 125, 50, 0.45);
+      background: rgba(46, 125, 50, 0.09);
+      padding: 10px 12px;
       display: flex;
       flex-direction: column;
       gap: 4px;
     }
-    .tmsb-success-box {
-      border-radius: 11px;
-      border: 1.5px solid #2e7d32;
-      background: rgba(46, 125, 50, 0.09);
-      padding: 12px 14px;
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
+    .tmsb-warn-box {
+      border-radius: 10px;
+      border: 1px solid rgba(217, 119, 6, 0.4);
+      background: rgba(217, 119, 6, 0.08);
+      padding: 10px 12px;
+      font-size: 12px;
+      line-height: 1.45;
+      color: var(--text-main);
     }
     .tmsb-picker-backdrop {
       position: fixed;
@@ -707,7 +562,7 @@ export function ensureMySwordBuilderStyles() {
       align-items: center;
       justify-content: space-between;
       gap: 8px;
-      padding: 8px 10px;
+      padding: 9px 11px;
       border-radius: 9px;
       border: 1px solid var(--border, rgba(31, 35, 40, 0.12));
       background: var(--bg-app, #f5f1e8);
@@ -718,15 +573,20 @@ export function ensureMySwordBuilderStyles() {
       text-align: left;
       cursor: pointer;
     }
+    .tmsb-chip-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
   `;
 }
 
 export function createToolsMySwordBuilder({
   hostEl,
   initialFilePath = '',
+  initialMeta = null,
   onToast = null,
-  onTopbarStateChange = null,
-  onSwitchTab = null
+  onTopbarStateChange = null
 } = {}) {
   ensureMySwordBuilderStyles();
 
@@ -737,123 +597,92 @@ export function createToolsMySwordBuilder({
   };
 
   const emitTopbarChange = () => {
-    if (typeof onTopbarStateChange === 'function') {
-      onTopbarStateChange();
-    }
+    if (typeof onTopbarStateChange === 'function') onTopbarStateChange();
   };
 
-  let activeStep = 'project'; // project | content | compile
+  let activeStep = 'create'; // create | test | records
+  let project = createDraftProject('dictionary', initialMeta, initialFilePath);
+  let fromLibrary = Boolean(initialFilePath && initialMeta && initialMeta.title);
   let projectsList = [];
   let loadingProjects = false;
-  let project = createEmptyProject('dictionary');
   let dirty = false;
   let saving = false;
-  let lastSavedAt = 0;
-  let autoSaveTimer = null;
 
-  let entryFilter = '';
-  let entryPage = 1;
-  let editingIndex = -1;
-  let showBatchPaste = false;
-  let batchText = '';
-  let batchBook = 1;
-  let batchChapter = 1;
+  // Estado do motor autônomo
+  let running = false;
+  let runAbortCtrl = null;
+  let progress = {
+    stage: '',
+    pct: 0,
+    message: '',
+    detail: ''
+  };
+  let lastRunError = '';
 
-  let showAiHelper = false;
-  let aiPromptTopic = '';
+  // Estado de teste e instalação
+  let compileResult = null;
+  let installedPath = '';
+  let installing = false;
+  let testerCtrl = null;
 
-  let pendingImportPath = String(initialFilePath || '').trim();
-  let importMergeMode = 'append';
-  let pdfStartPage = 1;
-  let pdfEndPage = 150;
-  let importing = false;
-  let lastImportNotes = [];
+  // Estado da visualização de Registros (edição opcional)
+  let recordFilter = '';
+  let recordPage = 1;
+  let editingIdx = -1;
+
+  // Seletor de arquivo
   let pickerOpen = false;
-  let pickerPath = ANDROID_DOWNLOAD_DIR;
+  let pickerPath = DEFAULT_LIBRARY_DIR;
   let pickerParent = '';
   let pickerEntries = [];
   let pickerLoading = false;
   let pickerSeq = 0;
 
-  let validating = false;
-  let compiling = false;
-  let validationResult = null;
-  let compileResult = null;
-  let outputPreset = 'default';
-  let overwriteOutput = true;
-
-  let armedDeleteProjectId = '';
+  let armedDeleteId = '';
   let armedDeleteTimer = null;
   let destroyed = false;
 
-  function getSaveStatusText() {
-    if (saving) return 'Salvando...';
-    if (dirty) return 'Alterações pendentes';
-    if (lastSavedAt > 0) return `Salvo ${formatDateBr(lastSavedAt)}`;
-    return 'Pronto';
+  function destroyTester() {
+    if (testerCtrl) {
+      try { testerCtrl.destroy(); } catch (err) { /* noop */ }
+      testerCtrl = null;
+    }
   }
 
-  function markDirty({ triggerAutoSave = true } = {}) {
-    dirty = true;
-    validationResult = null;
-    if (triggerAutoSave) {
-      if (autoSaveTimer) window.clearTimeout(autoSaveTimer);
-      autoSaveTimer = window.setTimeout(() => {
-        autoSaveTimer = null;
-        if (!destroyed && dirty) {
-          saveCurrentProject({ silent: true });
-        }
-      }, 1500);
-    }
-    emitTopbarChange();
+  function getStageIndex(stageId) {
+    if (stageId === 'intro' || stageId === 'boundaries') return 2;
+    if (stageId === 'postprocess' || stageId === 'extracting') return 3;
+    if (stageId === 'ready') return 5;
+    return PIPELINE_STAGES.findIndex((s) => s.id === stageId);
   }
 
   async function refreshProjectsList() {
     loadingProjects = true;
-    render();
     try {
       const res = await nativeBridge.msbListProjects();
       if (destroyed) return;
       projectsList = Array.isArray(res && res.projects) ? res.projects : [];
     } catch (err) {
-      if (destroyed) return;
       projectsList = [];
     } finally {
       loadingProjects = false;
-      if (!destroyed) render();
+      if (!destroyed && activeStep === 'create' && !running) render();
     }
   }
 
   async function saveCurrentProject({ silent = false } = {}) {
-    if (saving || destroyed) return false;
-    if (autoSaveTimer) {
-      window.clearTimeout(autoSaveTimer);
-      autoSaveTimer = null;
-    }
+    if (saving || !project) return false;
     saving = true;
     emitTopbarChange();
     try {
       const res = await nativeBridge.msbSaveProject(project);
-      if (destroyed) return false;
-      if (res && res.ok) {
-        project.id = res.id || project.id;
-        project.updatedAt = res.updatedAt || Date.now();
-        lastSavedAt = project.updatedAt;
-        dirty = false;
-        if (!silent) notify('Rascunho salvo com segurança no dispositivo.');
-        nativeBridge.msbListProjects()
-          .then((listRes) => {
-            if (!destroyed && listRes && Array.isArray(listRes.projects)) {
-              projectsList = listRes.projects;
-              if (activeStep === 'project') render();
-            }
-          })
-          .catch(() => {});
-        return true;
-      }
-      return false;
+      if (res && res.id) project.id = res.id;
+      dirty = false;
+      if (!silent) notify('Projeto salvo.');
+      refreshProjectsList();
+      return true;
     } catch (err) {
-      if (!silent) notify((err && err.message) || 'Erro ao salvar rascunho.');
+      if (!silent) notify((err && err.message) || 'Erro ao salvar projeto.');
       return false;
     } finally {
       saving = false;
@@ -861,159 +690,206 @@ export function createToolsMySwordBuilder({
     }
   }
 
-  async function loadProjectById(projectId) {
-    if (!projectId) return;
+  async function openSavedProject(projectId, targetStep = 'test') {
+    if (running) return;
     try {
       const res = await nativeBridge.msbLoadProject(projectId);
-      if (destroyed) return;
-      if (res && res.ok && res.project) {
-        const loaded = res.project;
-        project = {
-          ...createEmptyProject(loaded.kind || 'dictionary'),
-          ...loaded,
-          meta: {
-            ...createEmptyProject(loaded.kind || 'dictionary').meta,
-            ...(loaded.meta || {})
-          },
-          entries: Array.isArray(loaded.entries) ? loaded.entries : []
-        };
-        dirty = false;
-        lastSavedAt = Number(project.updatedAt) || Date.now();
-        editingIndex = -1;
-        entryPage = 1;
-        entryFilter = '';
-        validationResult = null;
-        compileResult = null;
-        emitTopbarChange();
-        notify(`Projeto "${project.meta.title || project.id}" carregado (${project.entries.length} registros).`);
-        render();
-      }
+      if (!res || !res.project) throw new Error('Projeto não encontrado.');
+      project = {
+        ...createDraftProject(res.project.kind || 'dictionary'),
+        ...res.project,
+        meta: {
+          ...createDraftProject(res.project.kind || 'dictionary').meta,
+          ...(res.project.meta || {})
+        },
+        entries: Array.isArray(res.project.entries) ? res.project.entries : []
+      };
+      compileResult = project.stagingPath
+        ? {
+            ok: true,
+            outputPath: project.stagingPath,
+            fileName: shortFileName(project.stagingPath),
+            insertedCount: project.entries.length,
+            sizeBytes: 0
+          }
+        : null;
+      installedPath = project.lastCompiledPath || '';
+      dirty = false;
+      editingIdx = -1;
+      recordPage = 1;
+      activeStep = targetStep;
+      emitTopbarChange();
+      render();
     } catch (err) {
-      notify((err && err.message) || 'Erro ao abrir projeto salvo.');
+      notify((err && err.message) || 'Não foi possível abrir o projeto.');
     }
   }
 
-  async function deleteProjectById(projectId) {
-    if (!projectId) return;
-    if (armedDeleteProjectId !== projectId) {
-      armedDeleteProjectId = projectId;
-      if (armedDeleteTimer) window.clearTimeout(armedDeleteTimer);
-      armedDeleteTimer = window.setTimeout(() => {
-        armedDeleteProjectId = '';
-        armedDeleteTimer = null;
-        if (!destroyed) render();
-      }, 4500);
-      render();
-      notify('Toque novamente em "Confirmar?" para apagar este rascunho.');
+  async function startAutonomousBuild() {
+    if (running) return;
+    const cleanPath = String(project.sourceFilePath || '').trim();
+    if (!cleanPath) {
+      notify('Escolha um arquivo antes de iniciar.');
       return;
     }
 
-    armedDeleteProjectId = '';
-    try {
-      await nativeBridge.msbDeleteProject(projectId);
-      if (destroyed) return;
-      if (project.id === projectId) {
-        project = createEmptyProject('dictionary');
-        dirty = false;
-        lastSavedAt = 0;
-        editingIndex = -1;
-        emitTopbarChange();
-      }
-      notify('Rascunho excluído.');
-      await refreshProjectsList();
-    } catch (err) {
-      notify((err && err.message) || 'Erro ao apagar rascunho.');
+    const title = String(project.meta.title || '').trim()
+      || shortFileName(cleanPath).replace(/\.[^.]+$/, '');
+    project.meta.title = title;
+    if (!String(project.meta.abbreviation || '').trim()) {
+      project.meta.abbreviation = suggestAbbreviationFromTitle(title, project.kind);
     }
-  }
 
-  async function runImportFile(filePath) {
-    const clean = String(filePath || '').trim();
-    if (!clean || importing) return;
-
-    importing = true;
-    lastImportNotes = [];
+    running = true;
+    lastRunError = '';
+    installedPath = '';
+    compileResult = null;
+    progress = {
+      stage: 'reading',
+      pct: 2,
+      message: 'Iniciando análise autônoma do arquivo...',
+      detail: shortFileName(cleanPath)
+    };
+    runAbortCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    emitTopbarChange();
     render();
+
     try {
-      const res = await nativeBridge.msbImportFromFile(clean, project.kind, {
-        startPage: Math.max(1, Number(pdfStartPage) || 1),
-        endPage: Math.max(0, Number(pdfEndPage) || 0)
-      });
-      if (destroyed) return;
-
-      if (!res || !res.ok) {
-        notify('Não foi possível importar este arquivo neste ambiente.');
-        return;
-      }
-
-      const incoming = Array.isArray(res.entries) ? res.entries : [];
-      lastImportNotes = Array.isArray(res.notes) ? res.notes : [];
-
-      if (res.detectedKind && res.sourceFormat === 'sqlite' && project.entries.length === 0) {
-        project.kind = normalizeKind(res.detectedKind);
-      }
-
-      if (res.meta && typeof res.meta === 'object') {
-        if (!project.meta.title && res.meta.title) project.meta.title = res.meta.title;
-        if (!project.meta.abbreviation && res.meta.abbreviation) project.meta.abbreviation = res.meta.abbreviation;
-        if (!project.meta.author && res.meta.author) project.meta.author = res.meta.author;
-        if (!project.meta.publisher && res.meta.publisher) project.meta.publisher = res.meta.publisher;
-        if (!project.meta.description && res.meta.description) project.meta.description = res.meta.description;
-      }
-
-      if (incoming.length > 0) {
-        if (importMergeMode === 'replace') {
-          project.entries = incoming;
-        } else {
-          project.entries = [...project.entries, ...incoming];
+      const res = await runAutonomousMySwordPipeline({
+        filePath: cleanPath,
+        kind: project.kind,
+        meta: { ...project.meta },
+        projectId: project.id,
+        signal: runAbortCtrl ? runAbortCtrl.signal : null,
+        onProgress: (info) => {
+          progress = {
+            stage: info.stage || progress.stage,
+            pct: Number(info.pct) || progress.pct,
+            message: info.message || progress.message,
+            detail: info.detail || ''
+          };
+          emitTopbarChange();
+          if (!destroyed && activeStep === 'create') {
+            updateProgressDomOnly();
+          }
         }
-        editingIndex = -1;
-        entryPage = 1;
-        markDirty({ triggerAutoSave: true });
-        notify(`${incoming.length} registro(s) importado(s) de ${shortFileName(clean)}.`);
-      } else {
-        notify('Nenhum registro foi extraído do arquivo selecionado.');
-      }
+      });
 
-      pendingImportPath = clean;
-      activeStep = 'content';
+      if (destroyed) return;
+      project = res.project;
+      compileResult = res.compileResult;
+      dirty = false;
+      running = false;
+      runAbortCtrl = null;
+      activeStep = 'test';
+      refreshProjectsList();
       emitTopbarChange();
+      render();
+      notify(`Módulo "${project.meta.title}" pronto! Teste abaixo antes de implementar.`);
     } catch (err) {
-      notify((err && err.message) || 'Falha ao importar arquivo.');
-    } finally {
-      importing = false;
-      if (!destroyed) render();
+      if (destroyed) return;
+      running = false;
+      runAbortCtrl = null;
+      if (err && err.code === 'ABORTED') {
+        lastRunError = 'Processo cancelado pelo usuário.';
+        notify('Criação cancelada.');
+      } else {
+        lastRunError = (err && err.message) || 'Falha ao criar o módulo.';
+        notify(lastRunError);
+      }
+      emitTopbarChange();
+      render();
     }
   }
 
-  async function loadPickerFolder(targetPath) {
-    const seq = ++pickerSeq;
-    const reqPath = normalizePathSimple(targetPath) || '/storage/emulated/0';
-    pickerPath = reqPath;
-    pickerLoading = true;
+  async function recompileForTest() {
+    if (running || !project.entries.length) return;
+    try {
+      notify('Recompilando módulo para área de testes...');
+      const res = await nativeBridge.msbCompileProject(project, 'STAGING', true);
+      if (!res || !res.ok) {
+        throw new Error((res && res.message) || 'Falha ao compilar módulo.');
+      }
+      project.stagingPath = res.outputPath || '';
+      project.stagingCompiledAt = Date.now();
+      compileResult = res;
+      dirty = false;
+      await nativeBridge.msbSaveProject(project).catch(() => {});
+      activeStep = 'test';
+      emitTopbarChange();
+      render();
+      notify('Módulo atualizado na área de testes.');
+    } catch (err) {
+      notify((err && err.message) || 'Erro ao compilar módulo.');
+    }
+  }
+
+  async function installTestedModule() {
+    if (installing) return;
+    const stagingPath = String(project.stagingPath || (compileResult && compileResult.outputPath) || '').trim();
+    if (!stagingPath) {
+      notify('Compile o módulo para teste antes de implementar.');
+      return;
+    }
+
+    installing = true;
     render();
     try {
-      const res = await nativeBridge.fmListDirectory({
-        path: reqPath,
-        showHidden: false,
+      const res = await nativeBridge.msbInstallModule(stagingPath, project.kind, true);
+      if (!res || !res.ok) {
+        throw new Error((res && res.message) || 'Não foi possível implementar o módulo.');
+      }
+      installedPath = res.installedPath || '';
+      project.lastCompiledPath = installedPath;
+      project.lastCompiledAt = Date.now();
+      await nativeBridge.msbSaveProject(project).catch(() => {});
+
+      if (res.sourcesUpdated && Array.isArray(res.sources) && Array.isArray(res.modules)) {
+        store.setSourcesAndModules(res.sources, res.modules);
+      } else {
+        const [srcRes, modRes] = await Promise.all([
+          nativeBridge.listSources().catch(() => null),
+          nativeBridge.listModules().catch(() => null)
+        ]);
+        if (srcRes && modRes) {
+          store.setSourcesAndModules(srcRes.sources || [], modRes.modules || []);
+        }
+      }
+
+      refreshProjectsList();
+      notify(`Módulo "${project.meta.title}" implementado! Já está pronto para abrir no aplicativo.`);
+    } catch (err) {
+      notify((err && err.message) || 'Erro ao implementar módulo no aplicativo.');
+    } finally {
+      installing = false;
+      render();
+    }
+  }
+
+  // --------------------------------------------------------------------------
+  // SELETOR DE ARQUIVOS
+  // --------------------------------------------------------------------------
+
+  async function loadPickerDir(dirPath) {
+    const seq = ++pickerSeq;
+    pickerLoading = true;
+    pickerPath = normalizePathSimple(dirPath) || ANDROID_DOWNLOAD_DIR;
+    render();
+    try {
+      const res = await nativeBridge.fmListDirectory(pickerPath, {
         sortBy: 'name',
-        sortDir: 'asc'
+        sortDir: 'asc',
+        showHidden: false
       });
       if (destroyed || seq !== pickerSeq) return;
-      pickerPath = normalizePathSimple((res && res.currentPath) || reqPath);
-      pickerParent = (res && res.parentPath) || '';
+      pickerPath = normalizePathSimple((res && res.path) || pickerPath);
+      pickerParent = String((res && res.parentPath) || '');
       const raw = Array.isArray(res && res.entries) ? res.entries : [];
-      pickerEntries = raw.filter((e) => {
-        if (!e) return false;
-        if (e.isDirectory) return true;
-        return IMPORTABLE_EXTS.has(getExtLower(e.name));
-      });
+      pickerEntries = raw.filter((e) => e.isDirectory || SUPPORTED_EXTS.has(getExtLower(e.name)));
     } catch (err) {
       if (destroyed || seq !== pickerSeq) return;
-      if (reqPath !== '/storage/emulated/0') {
-        await loadPickerFolder('/storage/emulated/0');
-        return;
-      }
       pickerEntries = [];
+      notify((err && err.message) || 'Não foi possível listar a pasta.');
     } finally {
       if (!destroyed && seq === pickerSeq) {
         pickerLoading = false;
@@ -1022,645 +898,312 @@ export function createToolsMySwordBuilder({
     }
   }
 
-  async function runValidation() {
-    if (validating || compiling) return null;
-    validating = true;
+  function selectSourceFile(filePath, fileNameHint = '') {
+    const clean = String(filePath || '').trim();
+    if (!clean) return;
+    const baseName = (fileNameHint || shortFileName(clean)).replace(/\.[^.]+$/, '');
+    project.sourceFilePath = clean;
+    fromLibrary = false;
+    if (!project.meta.title || project.entries.length === 0) {
+      project.meta.title = baseName;
+      project.meta.description = baseName;
+      project.meta.abbreviation = suggestAbbreviationFromTitle(baseName, project.kind);
+    }
+    pickerOpen = false;
+    lastRunError = '';
+    emitTopbarChange();
     render();
-    try {
-      if (dirty) await saveCurrentProject({ silent: true });
-      const res = await nativeBridge.msbValidateProject(project);
-      if (destroyed) return null;
-      validationResult = res || null;
-      if (res && res.valid) {
-        notify(`Validação aprovada! ${res.validEntries} registro(s) pronto(s) para compilar.`);
-      } else if (res) {
-        notify(`Validação encontrou ${res.errorCount || 0} erro(s) para corrigir.`);
-      }
-      return res;
-    } catch (err) {
-      notify((err && err.message) || 'Erro na validação do módulo.');
-      return null;
-    } finally {
-      validating = false;
-      if (!destroyed) render();
-    }
   }
 
-  async function runCompilation() {
-    if (compiling || validating) return;
-    compiling = true;
-    compileResult = null;
-    render();
-    try {
-      if (dirty) await saveCurrentProject({ silent: true });
-      const outDir = outputPreset === 'exports' ? DEFAULT_EXPORTS_DIR : '';
-      const res = await nativeBridge.msbCompileProject(project, outDir, overwriteOutput);
-      if (destroyed) return;
+  // --------------------------------------------------------------------------
+  // RENDERIZAÇÃO
+  // --------------------------------------------------------------------------
 
-      if (res && res.validation) {
-        validationResult = res.validation;
-      }
+  function updateProgressDomOnly() {
+    const bar = hostEl.querySelector('#tmsb-prog-fill');
+    const pctEl = hostEl.querySelector('#tmsb-prog-pct');
+    const msgEl = hostEl.querySelector('#tmsb-prog-msg');
+    const detEl = hostEl.querySelector('#tmsb-prog-det');
+    if (bar) bar.style.width = `${progress.pct}%`;
+    if (pctEl) pctEl.textContent = `${progress.pct}%`;
+    if (msgEl) msgEl.textContent = progress.message || 'Processando...';
+    if (detEl) detEl.textContent = progress.detail || '';
 
-      if (res && res.ok) {
-        compileResult = res;
-        project.lastCompiledPath = res.outputPath || '';
-        project.lastCompiledAt = Date.now();
-        dirty = false;
-        lastSavedAt = Date.now();
-        emitTopbarChange();
-
-        if (res.sourcesUpdated && Array.isArray(res.sources) && Array.isArray(res.modules)) {
-          store.setSourcesAndModules(res.sources, res.modules);
-        }
-        notify(`Módulo ${res.fileName} compilado e auditado com sucesso!`);
-      } else {
-        const msg = (res && res.message) || 'A compilação não pôde ser concluída.';
-        notify(msg);
-      }
-    } catch (err) {
-      notify((err && err.message) || 'Erro ao compilar o módulo MySword.');
-    } finally {
-      compiling = false;
-      if (!destroyed) render();
-    }
+    const curIdx = getStageIndex(progress.stage);
+    hostEl.querySelectorAll('[data-tmsb-stage-idx]').forEach((row) => {
+      const idx = Number(row.getAttribute('data-tmsb-stage-idx'));
+      row.classList.toggle('is-done', curIdx > idx);
+      row.classList.toggle('is-active', curIdx === idx);
+    });
   }
 
-  function getFilteredEntryIndices() {
-    const q = String(entryFilter || '').trim().toLowerCase();
-    const out = [];
-    for (let i = 0; i < project.entries.length; i++) {
-      if (!q) {
-        out.push(i);
-        continue;
-      }
-      const entry = project.entries[i];
-      const lbl = getEntryPrimaryLabel(project.kind, entry, i).toLowerCase();
-      const txt = String((entry && entry.text) || '').toLowerCase();
-      if (lbl.includes(q) || txt.includes(q)) {
-        out.push(i);
-      }
-    }
-    return out;
-  }
-  function renderProjectStepHtml() {
-    const kMeta = KIND_META[project.kind] || KIND_META.dictionary;
-    const m = project.meta || {};
+  function renderCreateStepHtml() {
+    const hasFile = Boolean(project.sourceFilePath);
+    const aiReady = hasGeminiApiKey();
+    const curStageIdx = getStageIndex(progress.stage);
 
     return `
-      <section class="tmsb-card">
-        <div class="tmsb-card-head">
-          <h2 class="tmsb-title">
-            ${renderUiIcon(kMeta.icon, { size: 17 })}
-            <span>Configuração do Módulo MySword</span>
-          </h2>
-          <button type="button" class="tmsb-btn tmsb-btn--sm" id="tmsb-btn-new-proj">
-            ${renderUiIcon('plus', { size: 13 })}
-            <span>Novo projeto</span>
-          </button>
-        </div>
-
-        <div class="tmsb-grid-2">
-          <div class="tmsb-field">
-            <label for="tmsb-kind-sel">Tipo de módulo</label>
-            <select id="tmsb-kind-sel" class="tmsb-select">
-              ${Object.values(KIND_META).map((km) => `
-                <option value="${km.id}" ${project.kind === km.id ? 'selected' : ''}>${escapeHtml(km.label)}</option>
-              `).join('')}
-            </select>
+      ${running ? `
+        <section class="tmsb-card">
+          <div class="tmsb-card-head">
+            <h3 class="tmsb-title">${renderUiIcon('geminiAi', { size: 16 })}<span>Criando módulo automaticamente...</span></h3>
+            <strong id="tmsb-prog-pct" style="font-variant-numeric:tabular-nums;">${progress.pct}%</strong>
           </div>
-
-          <div class="tmsb-field">
-            <label for="tmsb-meta-abbr">Abreviação * (ex.: NVI, COM_EST, DIC_TEOL)</label>
-            <input type="text" id="tmsb-meta-abbr" class="tmsb-input" value="${escapeHtml(m.abbreviation || '')}" placeholder="Ex.: DIC_TEOL" maxlength="32" />
+          <div class="tmsb-progress-bar">
+            <div class="tmsb-progress-fill" id="tmsb-prog-fill" style="width:${progress.pct}%;"></div>
           </div>
-
-          <div class="tmsb-field">
-            <label for="tmsb-meta-title">Título do módulo *</label>
-            <input type="text" id="tmsb-meta-title" class="tmsb-input" value="${escapeHtml(m.title || '')}" placeholder="Ex.: Dicionário Teológico Pessoal" maxlength="140" />
+          <div id="tmsb-prog-msg" style="font-size:13px;font-weight:700;">${escapeHtml(progress.message || 'Processando...')}</div>
+          <div id="tmsb-prog-det" class="tmsb-muted">${escapeHtml(progress.detail || '')}</div>
+          <div class="tmsb-stages">
+            ${PIPELINE_STAGES.map((st, idx) => `
+              <div class="tmsb-stage-row${curStageIdx > idx ? ' is-done' : (curStageIdx === idx ? ' is-active' : '')}" data-tmsb-stage-idx="${idx}">
+                <span class="tmsb-stage-dot"></span>
+                <span>${escapeHtml(st.label)}</span>
+              </div>
+            `).join('')}
           </div>
-
-          <div class="tmsb-field">
-            <label for="tmsb-meta-desc">Descrição (Details.Description)</label>
-            <input type="text" id="tmsb-meta-desc" class="tmsb-input" value="${escapeHtml(m.description || '')}" placeholder="Se vazio, usa o título" maxlength="220" />
+          <div class="tmsb-muted">
+            O processamento continua em segundo plano. Assim que terminar, o módulo abrirá pronto na Área de Teste.
           </div>
-
-          <div class="tmsb-field">
-            <label for="tmsb-meta-author">Autor (opcional)</label>
-            <input type="text" id="tmsb-meta-author" class="tmsb-input" value="${escapeHtml(m.author || '')}" placeholder="Nome do autor ou compilador" />
+          <div>
+            <button type="button" class="tmsb-btn tmsb-btn--danger" id="tmsb-btn-cancel-run">Cancelar criação</button>
           </div>
-
-          <div class="tmsb-field">
-            <label for="tmsb-meta-pub">Editora / Origem (opcional)</label>
-            <input type="text" id="tmsb-meta-pub" class="tmsb-input" value="${escapeHtml(m.publisher || '')}" placeholder="Ex.: Estudos Pessoais" />
+        </section>
+      ` : `
+        <section class="tmsb-card">
+          <div class="tmsb-card-head">
+            <h3 class="tmsb-title">${renderUiIcon('folder', { size: 16 })}<span>1. Arquivo de Origem</span></h3>
+            ${fromLibrary ? '<span class="tmsb-muted" style="font-weight:700;color:var(--accent);">Enviado da Biblioteca</span>' : ''}
           </div>
-        </div>
-
-        <div class="tmsb-grid-3">
-          <div class="tmsb-field">
-            <label for="tmsb-meta-lang">Idioma</label>
-            <input type="text" id="tmsb-meta-lang" class="tmsb-input" value="${escapeHtml(m.language || 'PT')}" placeholder="PT" maxlength="10" />
+          <div class="tmsb-file-box">
+            <div class="tmsb-file-info">
+              <div class="tmsb-file-name">${hasFile ? escapeHtml(shortFileName(project.sourceFilePath)) : 'Nenhum arquivo selecionado'}</div>
+              <div class="tmsb-file-path">${hasFile ? escapeHtml(project.sourceFilePath) : 'Aceita PDF (digital ou escaneado com OCR automático), EPUB, DOCX, HTML e TXT'}</div>
+            </div>
+            <button type="button" class="tmsb-btn" id="tmsb-btn-pick-file">
+              ${renderUiIcon('folder', { size: 14 })}
+              <span>${hasFile ? 'Trocar arquivo' : 'Escolher arquivo'}</span>
+            </button>
           </div>
-          <div class="tmsb-field">
-            <label for="tmsb-meta-ver">Versão</label>
-            <input type="text" id="tmsb-meta-ver" class="tmsb-input" value="${escapeHtml(m.version || '1.0')}" placeholder="1.0" maxlength="20" />
+        </section>
+
+        <section class="tmsb-card">
+          <div class="tmsb-card-head">
+            <h3 class="tmsb-title">${renderUiIcon('bible', { size: 16 })}<span>2. Tipo do Módulo MySword</span></h3>
           </div>
-          <div class="tmsb-field" style="justify-content:flex-end;">
-            <label style="display:flex;align-items:center;gap:7px;height:36px;cursor:pointer;">
-              <input type="checkbox" id="tmsb-meta-rtl" ${m.rightToLeft ? 'checked' : ''} style="width:17px;height:17px;accent-color:var(--accent);" />
-              <span>Texto da direita p/ esquerda (RTL)</span>
-            </label>
-          </div>
-        </div>
-
-        <div class="tmsb-field">
-          <label for="tmsb-meta-comments">Notas / Créditos / Licença (Details.Comments)</label>
-          <textarea id="tmsb-meta-comments" class="tmsb-textarea" style="min-height:68px;" placeholder="Observações opcionais sobre a fonte, revisão ou licença do módulo...">${escapeHtml(m.comments || '')}</textarea>
-        </div>
-      </section>
-
-      <section class="tmsb-card">
-        <div class="tmsb-card-head">
-          <h3 class="tmsb-title">
-            ${renderUiIcon('folder', { size: 16 })}
-            <span>Rascunhos Salvos no Dispositivo</span>
-          </h3>
-          <button type="button" class="tmsb-btn tmsb-btn--sm" id="tmsb-btn-reload-projs" ${loadingProjects ? 'disabled' : ''}>
-            ${renderUiIcon('refresh', { size: 13 })}
-            <span>Atualizar</span>
-          </button>
-        </div>
-        <div class="tmsb-muted">
-          Todos os projetos são salvos continuamente em <strong>EstudoBiblico/Backups/MySwordBuilder</strong> para continuar depois sem perder progresso.
-        </div>
-
-        ${loadingProjects ? '<div class="tmsb-muted">Carregando rascunhos salvos...</div>' : ''}
-        ${!loadingProjects && !projectsList.length ? '<div class="tmsb-muted">Nenhum rascunho salvo ainda. Preencha os dados acima e use "Salvar" na 2ª caixa da barra superior.</div>' : ''}
-
-        ${!loadingProjects && projectsList.length ? `
-          <div class="tmsb-proj-list">
-            ${projectsList.map((p) => {
-              const km = KIND_META[p.kind] || KIND_META.dictionary;
-              const isCurrent = p.id === project.id;
-              const isArmed = armedDeleteProjectId === p.id;
+          <div class="tmsb-kind-grid">
+            ${KIND_OPTIONS.map((opt) => {
+              const isAct = project.kind === opt.id;
               return `
-                <div class="tmsb-proj-row${isCurrent ? ' is-editing' : ''}">
-                  <div class="tmsb-entry-main" data-tmsb-load-proj="${escapeHtml(p.id)}">
-                    <div class="tmsb-entry-title">
-                      ${escapeHtml(p.title || p.abbreviation || p.id)}
-                      ${isCurrent ? ' <span class="tmsb-chip">Aberto</span>' : ''}
-                    </div>
-                    <div class="tmsb-entry-sub">
-                      ${escapeHtml(km.shortLabel)} • ${p.entryCount || 0} registro(s) • Atualizado em ${formatDateBr(p.updatedAt)}
-                    </div>
+                <button type="button" class="tmsb-kind-card${isAct ? ' is-active' : ''}" data-tmsb-kind="${opt.id}">
+                  <div class="tmsb-kind-head">
+                    <span class="tmsb-kind-left">${renderUiIcon(opt.icon, { size: 16 })}<span>${escapeHtml(opt.label)}</span></span>
+                    <span class="tmsb-kind-ext">${escapeHtml(opt.ext)}</span>
                   </div>
-                  <div style="display:flex;gap:5px;flex-shrink:0;">
-                    ${!isCurrent ? `<button type="button" class="tmsb-btn tmsb-btn--sm tmsb-btn--primary" data-tmsb-load-proj="${escapeHtml(p.id)}">Abrir</button>` : ''}
-                    <button
-                      type="button"
-                      class="tmsb-btn tmsb-btn--sm ${isArmed ? 'tmsb-btn--danger-armed' : 'tmsb-btn--danger'}"
-                      data-tmsb-del-proj="${escapeHtml(p.id)}"
-                    >${isArmed ? 'Confirmar?' : 'Apagar'}</button>
-                  </div>
-                </div>
+                  <div class="tmsb-muted">${escapeHtml(opt.desc)}</div>
+                </button>
               `;
             }).join('')}
           </div>
-        ` : ''}
-      </section>
-    `;
-  }
+        </section>
 
-  function renderEntryEditorHtml() {
-    if (editingIndex < 0 || editingIndex >= project.entries.length) return '';
-    const entry = project.entries[editingIndex];
-    const k = project.kind;
-
-    const tags = k === 'bible'
-      ? [
-          { label: 'Epígrafe <TS>', open: '<TS>', close: '<Ts>' },
-          { label: 'Jesus <FR>', open: '<FR>', close: '<Fr>' },
-          { label: 'Nota <RF>', open: '<RF>', close: '<Rf>' },
-          { label: 'Itálico <FI>', open: '<FI>', close: '<Fi>' }
-        ]
-      : [
-          { label: 'Parágrafo <p>', open: '<p>', close: '</p>' },
-          { label: 'Negrito <b>', open: '<b>', close: '</b>' },
-          { label: 'Itálico <i>', open: '<i>', close: '</i>' },
-          { label: 'Subtítulo <h3>', open: '<h3>', close: '</h3>' },
-          { label: 'Quebra <br/>', open: '<br/>', close: '' }
-        ];
-
-    return `
-      <div class="tmsb-editor-box" id="tmsb-entry-editor">
-        <div class="tmsb-card-head">
-          <strong>Editando registro #${editingIndex + 1} de ${project.entries.length}</strong>
-          <div style="display:flex;gap:5px;flex-wrap:wrap;">
-            <button type="button" class="tmsb-btn tmsb-btn--sm" id="tmsb-ed-prev" ${editingIndex <= 0 ? 'disabled' : ''}>&larr; Ant.</button>
-            <button type="button" class="tmsb-btn tmsb-btn--sm" id="tmsb-ed-next" ${editingIndex >= project.entries.length - 1 ? 'disabled' : ''}>Próx. &rarr;</button>
-            <button type="button" class="tmsb-btn tmsb-btn--sm tmsb-btn--primary" id="tmsb-ed-add-after">+ Novo próximo</button>
-            <button type="button" class="tmsb-btn tmsb-btn--sm" id="tmsb-ed-close">Fechar editor</button>
+        <section class="tmsb-card">
+          <div class="tmsb-card-head">
+            <h3 class="tmsb-title">${renderUiIcon('settings', { size: 16 })}<span>3. Identificação do Módulo</span></h3>
           </div>
-        </div>
-
-        ${k === 'bible' ? `
-          <div class="tmsb-grid-3">
-            <div class="tmsb-field">
-              <label for="tmsb-ed-book">Livro (1–73)</label>
-              <select id="tmsb-ed-book" class="tmsb-select">${getBookSelectOptionsHtml(entry.book)}</select>
-            </div>
-            <div class="tmsb-field">
-              <label for="tmsb-ed-chap">Capítulo</label>
-              <input type="number" id="tmsb-ed-chap" class="tmsb-input" min="1" max="151" value="${Number(entry.chapter) || 1}" />
-            </div>
-            <div class="tmsb-field">
-              <label for="tmsb-ed-verse">Versículo</label>
-              <input type="number" id="tmsb-ed-verse" class="tmsb-input" min="1" max="176" value="${Number(entry.verse) || 1}" />
-            </div>
-          </div>
-        ` : ''}
-
-        ${k === 'commentary' ? `
           <div class="tmsb-grid-2">
             <div class="tmsb-field">
-              <label for="tmsb-ed-book">Livro (1–73)</label>
-              <select id="tmsb-ed-book" class="tmsb-select">${getBookSelectOptionsHtml(entry.book)}</select>
+              <label for="tmsb-meta-title">Nome / Título do módulo</label>
+              <input id="tmsb-meta-title" class="tmsb-input" type="text" value="${escapeHtml(project.meta.title)}" placeholder="Ex.: Dicionário Bíblico Wycliffe" />
             </div>
-            <div class="tmsb-grid-3">
-              <div class="tmsb-field">
-                <label for="tmsb-ed-chap">Cap. (0=intro)</label>
-                <input type="number" id="tmsb-ed-chap" class="tmsb-input" min="0" max="151" value="${Number(entry.chapter) || 0}" />
-              </div>
-              <div class="tmsb-field">
-                <label for="tmsb-ed-fv">Do vers.</label>
-                <input type="number" id="tmsb-ed-fv" class="tmsb-input" min="0" max="176" value="${Number(entry.fromVerse) || 0}" />
-              </div>
-              <div class="tmsb-field">
-                <label for="tmsb-ed-tv">Até vers.</label>
-                <input type="number" id="tmsb-ed-tv" class="tmsb-input" min="0" max="176" value="${Number(entry.toVerse) || 0}" />
-              </div>
-            </div>
-          </div>
-        ` : ''}
-
-        ${k === 'dictionary' ? `
-          <div class="tmsb-field">
-            <label for="tmsb-ed-word">Verbete / Termo / Código Strong (Word) *</label>
-            <input type="text" id="tmsb-ed-word" class="tmsb-input" value="${escapeHtml(entry.word || '')}" placeholder="Ex.: Graça, Aliança ou G5485" />
-          </div>
-        ` : ''}
-
-        ${k === 'book' ? `
-          <div class="tmsb-grid-2">
             <div class="tmsb-field">
-              <label for="tmsb-ed-title">Título do tópico / capítulo *</label>
-              <input type="text" id="tmsb-ed-title" class="tmsb-input" value="${escapeHtml(entry.title || '')}" placeholder="Ex.: Capítulo 1 — Introdução" />
+              <label for="tmsb-meta-abbr">Abreviação (menu)</label>
+              <input id="tmsb-meta-abbr" class="tmsb-input" type="text" value="${escapeHtml(project.meta.abbreviation)}" placeholder="Ex.: DBW" maxlength="24" />
             </div>
-            <div class="tmsb-grid-2">
-              <div class="tmsb-field">
-                <label for="tmsb-ed-parent">ID Pai (0=raiz)</label>
-                <input type="number" id="tmsb-ed-parent" class="tmsb-input" min="0" value="${Number(entry.parentId) || 0}" />
-              </div>
-              <div class="tmsb-field">
-                <label for="tmsb-ed-order">Ordem</label>
-                <input type="number" id="tmsb-ed-order" class="tmsb-input" min="1" value="${Number(entry.relativeOrder) || (editingIndex + 1)}" />
-              </div>
+            <div class="tmsb-field">
+              <label for="tmsb-meta-author">Autor (opcional)</label>
+              <input id="tmsb-meta-author" class="tmsb-input" type="text" value="${escapeHtml(project.meta.author)}" placeholder="Preenchido automaticamente se disponível" />
+            </div>
+            <div class="tmsb-field">
+              <label for="tmsb-meta-lang">Idioma</label>
+              <input id="tmsb-meta-lang" class="tmsb-input" type="text" value="${escapeHtml(project.meta.language || 'PT')}" placeholder="PT" maxlength="10" />
             </div>
           </div>
-        ` : ''}
 
-        <div class="tmsb-tag-bar">
-          ${tags.map((tg) => `
-            <button
-              type="button"
-              class="tmsb-btn tmsb-btn--sm"
-              data-tmsb-tag-open="${escapeHtml(tg.open)}"
-              data-tmsb-tag-close="${escapeHtml(tg.close)}"
-            >${escapeHtml(tg.label)}</button>
-          `).join('')}
-        </div>
-
-        <div class="tmsb-field">
-          <label for="tmsb-ed-text">Conteúdo do registro *</label>
-          <textarea id="tmsb-ed-text" class="tmsb-textarea" placeholder="Digite ou cole o texto aqui...">${escapeHtml(entry.text || '')}</textarea>
-        </div>
-
-        <div style="display:flex;justify-content:flex-start;gap:8px;flex-wrap:wrap;">
-          <button type="button" class="tmsb-btn tmsb-btn--danger tmsb-btn--sm" data-tmsb-del-entry="${editingIndex}">Excluir este registro</button>
-        </div>
-      </div>
-    `;
-  }
-
-  function renderContentStepHtml() {
-    const kMeta = KIND_META[project.kind] || KIND_META.dictionary;
-    const isPdfPending = getExtLower(pendingImportPath) === 'pdf';
-    const filteredIdx = getFilteredEntryIndices();
-    const totalPages = Math.max(1, Math.ceil(filteredIdx.length / PAGE_SIZE));
-    if (entryPage > totalPages) entryPage = totalPages;
-    if (entryPage < 1) entryPage = 1;
-    const startIdx = (entryPage - 1) * PAGE_SIZE;
-    const pageIndices = filteredIdx.slice(startIdx, startIdx + PAGE_SIZE);
-
-    return `
-      <section class="tmsb-card">
-        <div class="tmsb-card-head">
-          <h2 class="tmsb-title">Conteúdo — ${escapeHtml(kMeta.label)}</h2>
-          <span class="tmsb-chip">${project.entries.length} ${escapeHtml(kMeta.entryPlural)}</span>
-        </div>
-
-        <div style="display:flex;gap:6px;flex-wrap:wrap;">
-          <button type="button" class="tmsb-btn tmsb-btn--primary" id="tmsb-btn-add-entry">
-            ${renderUiIcon('plus', { size: 14 })}
-            <span>Novo registro</span>
-          </button>
-          <button type="button" class="tmsb-btn" id="tmsb-btn-toggle-batch">
-            <span>${showBatchPaste ? 'Fechar colagem em lote' : 'Colar texto / JSON em lote'}</span>
-          </button>
-          <button type="button" class="tmsb-btn" id="tmsb-btn-pick-import" ${importing ? 'disabled' : ''}>
-            ${renderUiIcon('folder', { size: 14 })}
-            <span>Importar arquivo (PDF/EPUB/JSON/CSV/SQLite)</span>
-          </button>
-          <button type="button" class="tmsb-btn" id="tmsb-btn-toggle-ai">
-            ${renderUiIcon('geminiAi', { size: 14 })}
-            <span>${showAiHelper ? 'Ocultar IA complementar' : 'IA (Opcional)'}</span>
-          </button>
-        </div>
-
-        ${pendingImportPath ? `
-          <div style="padding:10px 11px;border-radius:9px;border:1px solid var(--border);background:var(--bg-app);display:flex;flex-direction:column;gap:8px;">
-            <div style="font-size:12.3px;font-weight:700;word-break:break-all;">
-              Arquivo pronto para importar: <span style="color:var(--accent);">${escapeHtml(shortFileName(pendingImportPath))}</span>
+          ${!aiReady ? `
+            <div class="tmsb-warn-box">
+              <strong>Chave Gemini não configurada:</strong> o motor ainda funcionará com OCR off-line + análise estrutural local, mas configurar sua chave em <b>Configurações → IA</b> melhora muito a precisão na separação de capítulos, limpeza de rodapés e links entre verbetes.
             </div>
-            <div class="tmsb-grid-3">
-              <div class="tmsb-field">
-                <label for="tmsb-imp-mode">Modo de importação</label>
-                <select id="tmsb-imp-mode" class="tmsb-select">
-                  <option value="append" ${importMergeMode === 'append' ? 'selected' : ''}>Acrescentar aos existentes</option>
-                  <option value="replace" ${importMergeMode === 'replace' ? 'selected' : ''}>Substituir todos os registros</option>
-                </select>
-              </div>
-              ${isPdfPending ? `
-                <div class="tmsb-field">
-                  <label for="tmsb-pdf-start">PDF: página inicial</label>
-                  <input type="number" id="tmsb-pdf-start" class="tmsb-input" min="1" value="${pdfStartPage}" />
-                </div>
-                <div class="tmsb-field">
-                  <label for="tmsb-pdf-end">PDF: página final (0=auto)</label>
-                  <input type="number" id="tmsb-pdf-end" class="tmsb-input" min="0" value="${pdfEndPage}" />
-                </div>
-              ` : ''}
+          ` : ''}
+
+          ${lastRunError ? `
+            <div class="tmsb-warn-box" style="border-color:rgba(183,28,28,0.45);background:rgba(183,28,28,0.08);">
+              <strong>Aviso:</strong> ${escapeHtml(lastRunError)}
             </div>
-            <div style="display:flex;gap:6px;flex-wrap:wrap;">
-              <button type="button" class="tmsb-btn tmsb-btn--primary" id="tmsb-btn-run-import" ${importing ? 'disabled' : ''}>
-                ${importing ? 'Importando registros...' : 'Importar agora'}
+          ` : ''}
+
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:4px;">
+            <button type="button" class="tmsb-btn tmsb-btn--primary tmsb-btn--lg" id="tmsb-btn-start-auto" ${hasFile ? '' : 'disabled'}>
+              ${renderUiIcon('geminiAi', { size: 16 })}
+              <span>Criar Módulo Automaticamente</span>
+            </button>
+            ${(project.stagingPath || project.entries.length > 0) ? `
+              <button type="button" class="tmsb-btn" id="tmsb-btn-go-test">
+                <span>Abrir Área de Teste</span>
               </button>
-              <button type="button" class="tmsb-btn" id="tmsb-btn-clear-import" ${importing ? 'disabled' : ''}>Limpar seleção</button>
-            </div>
-          </div>
-        ` : ''}
-
-        ${lastImportNotes.length ? `
-          <div class="tmsb-issue-list">
-            ${lastImportNotes.map((n) => `<div>• ${escapeHtml(n)}</div>`).join('')}
-          </div>
-        ` : ''}
-
-        ${showBatchPaste ? `
-          <div style="padding:10px 11px;border-radius:9px;border:1px solid var(--accent);background:var(--bg-app);display:flex;flex-direction:column;gap:8px;">
-            <div class="tmsb-muted">
-              Cole texto estruturado ou um <strong>array JSON</strong>. Formatos aceitos:<br/>
-              ${project.kind === 'bible'
-                ? '• Um versículo por linha (ex.: <code>1 No princípio...</code> ou <code>1:1 No princípio...</code>) ou JSON.'
-                : (project.kind === 'commentary'
-                    ? '• Blocos com versículos (ex.: <code>1-3: Comentário sobre os versos...</code>) ou JSON.'
-                    : (project.kind === 'book'
-                        ? '• Tópicos separados por linha em branco (1ª linha = título) ou JSON.'
-                        : '• Uma entrada por linha: <code>Verbete: Definição</code> (ou separado por TAB) ou JSON.'))}
-            </div>
-            ${(project.kind === 'bible' || project.kind === 'commentary') ? `
-              <div class="tmsb-grid-2">
-                <div class="tmsb-field">
-                  <label for="tmsb-batch-book">Livro padrão</label>
-                  <select id="tmsb-batch-book" class="tmsb-select">${getBookSelectOptionsHtml(batchBook)}</select>
-                </div>
-                <div class="tmsb-field">
-                  <label for="tmsb-batch-chap">Capítulo padrão</label>
-                  <input type="number" id="tmsb-batch-chap" class="tmsb-input" min="1" max="151" value="${batchChapter}" />
-                </div>
-              </div>
             ` : ''}
-            <textarea id="tmsb-batch-text" class="tmsb-textarea" placeholder="Cole aqui o texto ou JSON...">${escapeHtml(batchText)}</textarea>
-            <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;">
-              <button type="button" class="tmsb-btn" id="tmsb-btn-batch-clear">Limpar</button>
-              <button type="button" class="tmsb-btn tmsb-btn--primary" id="tmsb-btn-batch-apply">Adicionar ao módulo</button>
-            </div>
           </div>
-        ` : ''}
-
-        ${showAiHelper ? `
-          <div style="padding:10px 11px;border-radius:9px;border:1px dashed var(--accent);background:var(--accent-soft);display:flex;flex-direction:column;gap:8px;">
-            <div style="font-size:12.5px;font-weight:800;">Assistente complementar de IA (opcional)</div>
-            <div class="tmsb-muted" style="color:var(--text-main);">
-              Use apenas quando quiser que a IA do aplicativo gere, revise ou estruture verbetes em JSON pronto. Depois, basta copiar a resposta da IA e colar em <strong>"Colar texto / JSON em lote"</strong>.
-            </div>
-            <input
-              type="text"
-              id="tmsb-ai-topic"
-              class="tmsb-input"
-              value="${escapeHtml(aiPromptTopic)}"
-              placeholder="Ex.: Gerar 10 verbetes de dicionário sobre alianças bíblicas com referências"
-            />
-            <div style="display:flex;gap:6px;flex-wrap:wrap;">
-              <button type="button" class="tmsb-btn tmsb-btn--primary" id="tmsb-btn-ai-send">Enviar pedido à IA do App</button>
-              <button type="button" class="tmsb-btn" id="tmsb-btn-ai-copy">Copiar prompt JSON</button>
-            </div>
+          <div class="tmsb-muted">
+            Processo autônomo: faz OCR automático se o PDF não tiver texto, descarta capa, catalogação, abreviações, colaboradores, dedicatória, sumário, notas do editor/autor, cabeçalhos, números de página, notas de rodapé e pós-texto; preserva a Introdução e monta o módulo pronto para teste.
           </div>
-        ` : ''}
-      </section>
+        </section>
 
-      ${renderEntryEditorHtml()}
-
-      <section class="tmsb-card">
-        <div class="tmsb-card-head">
-          <input
-            type="search"
-            id="tmsb-entry-filter"
-            class="tmsb-input"
-            style="max-width:340px;"
-            value="${escapeHtml(entryFilter)}"
-            placeholder="Filtrar registros..."
-          />
-          <div style="display:flex;align-items:center;gap:6px;">
-            <button type="button" class="tmsb-btn tmsb-btn--sm" id="tmsb-page-prev" ${entryPage <= 1 ? 'disabled' : ''}>&larr;</button>
-            <span class="tmsb-muted">Pág. ${entryPage}/${totalPages} (${filteredIdx.length})</span>
-            <button type="button" class="tmsb-btn tmsb-btn--sm" id="tmsb-page-next" ${entryPage >= totalPages ? 'disabled' : ''}>&rarr;</button>
+        <section class="tmsb-card">
+          <div class="tmsb-card-head">
+            <h3 class="tmsb-title">${renderUiIcon('library', { size: 15 })}<span>Módulos Criados / Rascunhos Salvos</span></h3>
+            <span class="tmsb-muted">${loadingProjects ? 'Carregando...' : `${projectsList.length} salvo(s)`}</span>
           </div>
-        </div>
-
-        ${!pageIndices.length ? `
-          <div class="tmsb-muted" style="padding:14px 4px;text-align:center;">
-            ${project.entries.length ? 'Nenhum registro corresponde ao filtro.' : 'Nenhum registro ainda. Toque em "Novo registro", cole texto em lote ou importe um arquivo.'}
-          </div>
-        ` : `
-          <div class="tmsb-entries-list">
-            ${pageIndices.map((realIdx) => {
-              const e = project.entries[realIdx];
-              const isEd = realIdx === editingIndex;
-              return `
-                <div class="tmsb-entry-row${isEd ? ' is-editing' : ''}">
-                  <div class="tmsb-entry-main" data-tmsb-edit-entry="${realIdx}">
-                    <div class="tmsb-entry-title">#${realIdx + 1} • ${escapeHtml(getEntryPrimaryLabel(project.kind, e, realIdx))}</div>
-                    <div class="tmsb-entry-sub">${escapeHtml(getEntryPreviewSnippet(e))}</div>
+          ${projectsList.length ? `
+            <div class="tmsb-list">
+              ${projectsList.map((p) => {
+                const isArmed = armedDeleteId === p.id;
+                const kindLbl = p.kind === 'bible' ? 'Bíblia' : (p.kind === 'commentary' ? 'Comentário' : 'Dicionário');
+                return `
+                  <div class="tmsb-row">
+                    <div class="tmsb-row-main" data-tmsb-open-proj="${escapeHtml(p.id)}">
+                      <div class="tmsb-row-title">${escapeHtml(p.title || p.abbreviation || p.id)}</div>
+                      <div class="tmsb-row-sub">${kindLbl} • ${(Number(p.entryCount) || 0).toLocaleString('pt-BR')} reg. • ${formatDateBr(p.updatedAt)}</div>
+                    </div>
+                    <div style="display:flex;gap:6px;flex-shrink:0;">
+                      <button type="button" class="tmsb-btn tmsb-btn--sm tmsb-btn--primary" data-tmsb-open-proj="${escapeHtml(p.id)}">Testar</button>
+                      <button type="button" class="tmsb-btn tmsb-btn--sm ${isArmed ? 'tmsb-btn--danger-armed' : 'tmsb-btn--danger'}" data-tmsb-del-proj="${escapeHtml(p.id)}">
+                        ${isArmed ? 'Confirmar' : 'Excluir'}
+                      </button>
+                    </div>
                   </div>
-                  <div style="display:flex;gap:5px;flex-shrink:0;">
-                    <button type="button" class="tmsb-btn tmsb-btn--sm" data-tmsb-edit-entry="${realIdx}">Editar</button>
-                    <button type="button" class="tmsb-btn tmsb-btn--sm tmsb-btn--danger" data-tmsb-del-entry="${realIdx}">&times;</button>
-                  </div>
-                </div>
-              `;
-            }).join('')}
-          </div>
-        `}
-      </section>
+                `;
+              }).join('')}
+            </div>
+          ` : '<div class="tmsb-muted">Nenhum módulo salvo ainda. Escolha um arquivo acima ou envie qualquer livro diretamente pela Biblioteca.</div>'}
+        </section>
+      `}
     `;
   }
 
-  function renderCompileStepHtml() {
-    const kMeta = KIND_META[project.kind] || KIND_META.dictionary;
-    const v = validationResult;
-    const vErrors = Array.isArray(v && v.errors) ? v.errors : [];
-    const vWarnings = Array.isArray(v && v.warnings) ? v.warnings : [];
+  function renderRecordsStepHtml() {
+    const all = Array.isArray(project.entries) ? project.entries : [];
+    const q = String(recordFilter || '').trim().toLowerCase();
+    const indexed = all.map((entry, idx) => ({ entry, idx, label: getEntryPrimaryLabel(project.kind, entry, idx) }));
+    const filtered = q
+      ? indexed.filter((it) => it.label.toLowerCase().includes(q) || String(it.entry.text || '').toLowerCase().includes(q))
+      : indexed;
+
+    const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+    if (recordPage > totalPages) recordPage = totalPages;
+    const start = (recordPage - 1) * PAGE_SIZE;
+    const slice = filtered.slice(start, start + PAGE_SIZE);
+    const editingItem = editingIdx >= 0 && editingIdx < all.length ? all[editingIdx] : null;
 
     return `
       <section class="tmsb-card">
         <div class="tmsb-card-head">
-          <h2 class="tmsb-title">Validação Dupla e Compilação SQLite</h2>
-          <span class="tmsb-chip">${escapeHtml(kMeta.ext)}</span>
+          <h3 class="tmsb-title">${renderUiIcon('notebook', { size: 15 })}<span>Registros Extraídos (${all.length.toLocaleString('pt-BR')})</span></h3>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button type="button" class="tmsb-btn tmsb-btn--sm tmsb-btn--primary" id="tmsb-rec-recompile" ${all.length ? '' : 'disabled'}>
+              Recompilar e Testar
+            </button>
+          </div>
         </div>
-
-        <div class="tmsb-chip-row">
-          <span class="tmsb-chip">Título: ${escapeHtml(project.meta.title || '(sem título)')}</span>
-          <span class="tmsb-chip">Abrev.: ${escapeHtml(project.meta.abbreviation || '(vazio)')}</span>
-          <span class="tmsb-chip">${project.entries.length} registro(s)</span>
-        </div>
-
-        <div class="tmsb-grid-2">
+        ${project.kind === 'bible' ? `
           <div class="tmsb-field">
-            <label for="tmsb-out-preset">Pasta de destino do módulo</label>
-            <select id="tmsb-out-preset" class="tmsb-select" ${compiling ? 'disabled' : ''}>
-              <option value="default" ${outputPreset === 'default' ? 'selected' : ''}>Automática (${escapeHtml(kMeta.destLabel)})</option>
-              <option value="exports" ${outputPreset === 'exports' ? 'selected' : ''}>EstudoBiblico/Exportacoes</option>
-            </select>
-          </div>
-          <div class="tmsb-field" style="justify-content:flex-end;">
-            <label style="display:flex;align-items:center;gap:7px;height:36px;cursor:pointer;">
-              <input type="checkbox" id="tmsb-overwrite-chk" ${overwriteOutput ? 'checked' : ''} ${compiling ? 'disabled' : ''} style="width:17px;height:17px;accent-color:var(--accent);" />
-              <span>Substituir arquivo existente com mesmo nome</span>
-            </label>
-          </div>
-        </div>
-
-        <div class="tmsb-muted">
-          <strong>Passada 1 (Pré-compilação):</strong> valida metadados, intervalos de livro/capítulo/versículo, registros vazios, duplicidades e tags HTML/MySword.<br/>
-          <strong>Passada 2 (Pós-gravação):</strong> reabre o arquivo SQLite gerado, executa <code>PRAGMA integrity_check</code>, confere a tabela <code>Details</code> e valida a contagem exata de registros antes de liberar o módulo.
-        </div>
-
-        <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <button type="button" class="tmsb-btn" id="tmsb-btn-validate" ${validating || compiling ? 'disabled' : ''}>
-            ${validating ? 'Validando...' : '1. Executar Validação Prévia'}
-          </button>
-          <button type="button" class="tmsb-btn tmsb-btn--primary" id="tmsb-btn-compile" ${compiling || validating ? 'disabled' : ''}>
-            ${compiling ? 'Compilando e auditando SQLite...' : '2. Compilar Módulo MySword (.mybible)'}
-          </button>
-        </div>
-
-        ${v ? `
-          <div style="display:flex;flex-direction:column;gap:8px;margin-top:4px;">
-            <div class="tmsb-chip-row">
-              <span class="tmsb-chip ${v.valid ? 'tmsb-chip--ok' : 'tmsb-chip--err'}">
-                ${v.valid ? 'Validação Prévia Aprovada' : `Bloqueado (${v.errorCount} erro(s))`}
-              </span>
-              <span class="tmsb-chip">Válidos: ${v.validEntries}/${v.totalEntries}</span>
-              ${v.duplicateCount > 0 ? `<span class="tmsb-chip tmsb-chip--warn">Duplicados: ${v.duplicateCount}</span>` : ''}
-              ${v.warningCount > 0 ? `<span class="tmsb-chip tmsb-chip--warn">Avisos: ${v.warningCount}</span>` : ''}
-              ${v.suggestedFileName ? `<span class="tmsb-chip">Arquivo: ${escapeHtml(v.suggestedFileName)}</span>` : ''}
-            </div>
-
-            ${vErrors.length ? `
-              <div class="tmsb-issue-list" style="border-color:rgba(198,40,40,0.45);color:#b71c1c;">
-                <strong>Erros que impedem a compilação:</strong>
-                ${vErrors.map((err) => `<div>• ${escapeHtml(err)}</div>`).join('')}
-              </div>
-            ` : ''}
-
-            ${vWarnings.length ? `
-              <div class="tmsb-issue-list" style="border-color:rgba(217,119,6,0.45);color:#92400e;">
-                <strong>Avisos de revisão:</strong>
-                ${vWarnings.map((w) => `<div>• ${escapeHtml(w)}</div>`).join('')}
-              </div>
-            ` : ''}
+            <label for="tmsb-bible-intro-edit">Nota de Introdução da Bíblia</label>
+            <textarea id="tmsb-bible-intro-edit" class="tmsb-textarea" style="min-height:76px;" placeholder="Texto da Introdução (opcional)">${escapeHtml(project.introduction || '')}</textarea>
           </div>
         ` : ''}
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+          <input type="search" id="tmsb-rec-filter" class="tmsb-input" style="flex:1 1 200px;" placeholder="Filtrar registros..." value="${escapeHtml(recordFilter)}" />
+          <span class="tmsb-muted">Página ${recordPage} de ${totalPages}</span>
+          <button type="button" class="tmsb-btn tmsb-btn--sm" id="tmsb-rec-prev" ${recordPage > 1 ? '' : 'disabled'}>Anterior</button>
+          <button type="button" class="tmsb-btn tmsb-btn--sm" id="tmsb-rec-next" ${recordPage < totalPages ? '' : 'disabled'}>Próxima</button>
+        </div>
+      </section>
 
-        ${compileResult && compileResult.ok ? `
-          <div class="tmsb-success-box">
-            <strong style="color:#1b5e20;">Módulo MySword compilado e aprovado na auditoria SQLite!</strong>
-            <div class="tmsb-muted" style="color:var(--text-main);">
-              <strong>Arquivo:</strong> ${escapeHtml(compileResult.fileName)}<br/>
-              <strong>Registros gravados e conferidos:</strong> ${compileResult.insertedCount} • <strong>Tamanho:</strong> ${formatBytes(compileResult.sizeBytes)} • <strong>Tempo:</strong> ${((compileResult.elapsedMs || 0) / 1000).toFixed(1).replace('.', ',')}s<br/>
-              <strong>Integridade SQLite:</strong> ${escapeHtml((compileResult.audit && compileResult.audit.integrity) || 'ok')}<br/>
-              <strong>Salvo em:</strong> ${escapeHtml(compileResult.outputPath)}<br/>
-              ${compileResult.sourcesUpdated ? '<strong>Biblioteca do app:</strong> sincronizada automaticamente (já disponível para leitura).' : ''}
-            </div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px;">
-              <button type="button" class="tmsb-btn tmsb-btn--primary" id="tmsb-btn-go-explorer">Ver no Explorador de Arquivos</button>
+      ${editingItem ? `
+        <section class="tmsb-card" style="border-color:var(--accent);">
+          <div class="tmsb-card-head">
+            <h3 class="tmsb-title">Editando: ${escapeHtml(getEntryPrimaryLabel(project.kind, editingItem, editingIdx))}</h3>
+            <div style="display:flex;gap:6px;">
+              <button type="button" class="tmsb-btn tmsb-btn--sm tmsb-btn--danger" id="tmsb-edit-del">Remover</button>
+              <button type="button" class="tmsb-btn tmsb-btn--sm" id="tmsb-edit-close">Fechar</button>
             </div>
           </div>
-        ` : ''}
+          ${project.kind === 'dictionary' ? `
+            <div class="tmsb-field">
+              <label for="tmsb-edit-word">Verbete</label>
+              <input id="tmsb-edit-word" class="tmsb-input" type="text" value="${escapeHtml(editingItem.word || '')}" />
+            </div>
+          ` : ''}
+          <div class="tmsb-field">
+            <label for="tmsb-edit-text">Conteúdo</label>
+            <textarea id="tmsb-edit-text" class="tmsb-textarea">${escapeHtml(editingItem.text || '')}</textarea>
+          </div>
+        </section>
+      ` : ''}
+
+      <section class="tmsb-card">
+        <div class="tmsb-list">
+          ${slice.length ? slice.map((it) => `
+            <div class="tmsb-row${it.idx === editingIdx ? ' is-editing' : ''}">
+              <div class="tmsb-row-main" data-tmsb-edit-idx="${it.idx}">
+                <div class="tmsb-row-title">${escapeHtml(it.label)}</div>
+                <div class="tmsb-row-sub">${escapeHtml(getEntrySnippet(it.entry))}</div>
+              </div>
+              <button type="button" class="tmsb-btn tmsb-btn--sm" data-tmsb-edit-idx="${it.idx}">Editar</button>
+            </div>
+          `).join('') : '<div class="tmsb-muted">Nenhum registro encontrado.</div>'}
+        </div>
       </section>
     `;
   }
 
-  function renderPickerHtml() {
+  function renderPickerModalHtml() {
     if (!pickerOpen) return '';
     const curNorm = normalizePathSimple(pickerPath).toLowerCase();
     return `
       <div class="tmsb-picker-backdrop" id="tmsb-picker-backdrop">
-        <div class="tmsb-picker-card">
+        <div class="tmsb-picker-card" role="dialog" aria-modal="true" aria-label="Escolher arquivo">
           <div class="tmsb-picker-head">
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
-              <strong>Escolher arquivo para importar</strong>
+            <div class="tmsb-card-head">
+              <strong style="font-size:14px;">Escolher arquivo (PDF, EPUB, DOCX, HTML, TXT)</strong>
               <button type="button" class="tmsb-btn tmsb-btn--sm" data-tmsb-picker-close="1">Fechar</button>
             </div>
-            <div style="display:flex;gap:5px;flex-wrap:wrap;">
-              ${PICKER_SHORTCUTS.map((sc) => {
-                const isAct = normalizePathSimple(sc.path).toLowerCase() === curNorm;
-                return `<button type="button" class="tmsb-btn tmsb-btn--sm${isAct ? ' tmsb-btn--primary' : ''}" data-tmsb-pick-nav="${escapeHtml(sc.path)}" aria-pressed="${isAct ? 'true' : 'false'}">${escapeHtml(sc.label)}</button>`;
+            <div class="tmsb-chip-row">
+              ${PICKER_SHORTCUTS.map((s) => {
+                const isAct = normalizePathSimple(s.path).toLowerCase() === curNorm;
+                return `<button type="button" class="tmsb-btn tmsb-btn--sm${isAct ? ' tmsb-btn--primary' : ''}" data-tmsb-pick-dir="${escapeHtml(s.path)}">${escapeHtml(s.label)}</button>`;
               }).join('')}
             </div>
-            <div class="tmsb-muted" style="word-break:break-all;">${escapeHtml(pickerPath)}</div>
+            <div class="tmsb-muted" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(pickerPath)}</div>
           </div>
-          <div class="tmsb-picker-list">
+          <div class="tmsb-picker-list" id="tmsb-picker-list">
             ${pickerParent ? `
-              <button type="button" class="tmsb-picker-item" data-tmsb-pick-nav="${escapeHtml(pickerParent)}">
-                <span>&uarr; Voltar pasta anterior</span>
-                <span class="tmsb-muted">DIR</span>
+              <button type="button" class="tmsb-picker-item" data-tmsb-pick-dir="${escapeHtml(pickerParent)}">
+                <span>.. (Pasta anterior)</span>
+                <span class="tmsb-muted">Subir</span>
               </button>
             ` : ''}
-            ${pickerLoading ? '<div class="tmsb-muted" style="padding:14px;text-align:center;">Carregando pasta...</div>' : ''}
-            ${!pickerLoading && !pickerEntries.length ? '<div class="tmsb-muted" style="padding:14px;text-align:center;">Nenhum arquivo compatível (PDF, EPUB, JSON, CSV, TXT ou SQLite) nesta pasta.</div>' : ''}
-            ${!pickerLoading ? pickerEntries.map((e) => `
-              <button
-                type="button"
-                class="tmsb-picker-item"
-                ${e.isDirectory ? `data-tmsb-pick-nav="${escapeHtml(e.path)}"` : `data-tmsb-pick-file="${escapeHtml(e.path)}"`}
-              >
-                <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
-                  ${e.isDirectory ? '' : ''}${escapeHtml(e.name)}
-                </span>
-                <span class="tmsb-muted">${e.isDirectory ? 'Pasta' : formatBytes(e.sizeBytes)}</span>
-              </button>
-            `).join('') : ''}
+            ${pickerLoading ? '<div class="tmsb-muted" style="padding:14px;">Carregando pasta...</div>' : (
+              pickerEntries.length ? pickerEntries.map((e) => `
+                <button
+                  type="button"
+                  class="tmsb-picker-item"
+                  ${e.isDirectory ? `data-tmsb-pick-dir="${escapeHtml(e.path)}"` : `data-tmsb-pick-file="${escapeHtml(e.path)}" data-tmsb-pick-name="${escapeHtml(e.name)}"`}
+                >
+                  <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(e.name)}</span>
+                  <span class="tmsb-muted">${e.isDirectory ? 'Pasta' : formatBytes(e.sizeBytes)}</span>
+                </button>
+              `).join('') : '<div class="tmsb-muted" style="padding:14px;">Nenhum arquivo compatível nesta pasta.</div>'
+            )}
           </div>
         </div>
       </div>
@@ -1668,425 +1211,276 @@ export function createToolsMySwordBuilder({
   }
 
   function render() {
-    if (!hostEl || destroyed) return;
-    const prevScroll = hostEl.querySelector('#tmsb-scroll')?.scrollTop || 0;
+    if (destroyed || !hostEl) return;
+    destroyTester();
 
-    let stepBody = '';
-    if (activeStep === 'project') stepBody = renderProjectStepHtml();
-    else if (activeStep === 'content') stepBody = renderContentStepHtml();
-    else stepBody = renderCompileStepHtml();
+    let bodyHtml = '';
+    if (activeStep === 'create') {
+      bodyHtml = renderCreateStepHtml();
+    } else if (activeStep === 'test') {
+      bodyHtml = '<div id="tmsb-tester-host"></div>';
+    } else {
+      bodyHtml = renderRecordsStepHtml();
+    }
 
     hostEl.innerHTML = `
       <div class="tmsb-root">
-        <div class="tmsb-scroll" id="tmsb-scroll">
-          <div class="tmsb-shell">
-            ${stepBody}
-          </div>
+        <div class="tmsb-scroll">
+          <div class="tmsb-shell">${bodyHtml}</div>
         </div>
-        ${renderPickerHtml()}
+        ${renderPickerModalHtml()}
       </div>
     `;
 
-    const newScroll = hostEl.querySelector('#tmsb-scroll');
-    if (newScroll && prevScroll > 0) newScroll.scrollTop = prevScroll;
+    bindEvents();
+
+    if (activeStep === 'test') {
+      const testerHost = hostEl.querySelector('#tmsb-tester-host');
+      if (testerHost) {
+        if (!project.entries.length && !project.stagingPath && !project.lastCompiledPath) {
+          testerHost.innerHTML = `
+            <div class="tmsb-card">
+              <h3 class="tmsb-title">Área de Teste</h3>
+              <div class="tmsb-muted">Nenhum módulo pronto para testar ainda. Crie um módulo ou abra um projeto salvo na aba <b>Criar</b>.</div>
+              <div>
+                <button type="button" class="tmsb-btn tmsb-btn--primary" id="tmsb-empty-go-create">Ir para Criar Módulo</button>
+              </div>
+            </div>
+          `;
+          testerHost.querySelector('#tmsb-empty-go-create')?.addEventListener('click', () => {
+            activeStep = 'create';
+            emitTopbarChange();
+            render();
+          });
+        } else {
+          testerCtrl = mountMySwordTester({
+            containerEl: testerHost,
+            project,
+            modulePath: project.stagingPath || (compileResult && compileResult.outputPath) || project.lastCompiledPath || '',
+            compileResult,
+            installedPath,
+            installing,
+            onInstall: installTestedModule,
+            onOpenRecords: () => {
+              activeStep = 'records';
+              emitTopbarChange();
+              render();
+            },
+            onToast: notify
+          });
+        }
+      }
+    }
   }
 
-  function insertTagInEditor(openTag, closeTag) {
-    const ta = hostEl?.querySelector('#tmsb-ed-text');
-    if (!ta || editingIndex < 0 || editingIndex >= project.entries.length) return;
-    const start = ta.selectionStart ?? ta.value.length;
-    const end = ta.selectionEnd ?? ta.value.length;
-    const selected = ta.value.slice(start, end);
-    const inserted = `${openTag}${selected}${closeTag}`;
-    ta.value = ta.value.slice(0, start) + inserted + ta.value.slice(end);
-    project.entries[editingIndex].text = ta.value;
-    markDirty({ triggerAutoSave: true });
-    ta.focus();
-    const caret = start + openTag.length + selected.length;
-    ta.setSelectionRange(caret, caret);
-  }
-
-  function onHostClick(ev) {
-    if (destroyed) return;
-
-    // Fecha o seletor SOMENTE se clicar exatamente no fundo escuro ou no botão "Fechar"
-    if (ev.target && ev.target.id === 'tmsb-picker-backdrop') {
-      pickerOpen = false;
-      render();
-      return;
-    }
-    if (ev.target.closest('[data-tmsb-picker-close]')) {
-      pickerOpen = false;
-      render();
-      return;
-    }
-
-    const pickNav = ev.target.closest('[data-tmsb-pick-nav]');
-    if (pickNav) {
-      const target = pickNav.getAttribute('data-tmsb-pick-nav') || '';
-      if (target) loadPickerFolder(target);
-      return;
-    }
-
-    const pickFile = ev.target.closest('[data-tmsb-pick-file]');
-    if (pickFile) {
-      const fPath = pickFile.getAttribute('data-tmsb-pick-file') || '';
-      pickerOpen = false;
-      if (fPath) {
-        pendingImportPath = fPath;
-        activeStep = 'content';
-        emitTopbarChange();
-      }
-      render();
-      return;
-    }
-
-    if (ev.target.closest('#tmsb-btn-new-proj')) {
-      if (dirty) saveCurrentProject({ silent: true });
-      project = createEmptyProject(project.kind);
-      dirty = false;
-      lastSavedAt = 0;
-      editingIndex = -1;
-      validationResult = null;
-      compileResult = null;
-      emitTopbarChange();
-      notify('Novo rascunho iniciado.');
-      render();
-      return;
-    }
-
-    if (ev.target.closest('#tmsb-btn-reload-projs')) {
-      refreshProjectsList();
-      return;
-    }
-
-    const delProjBtn = ev.target.closest('[data-tmsb-del-proj]');
-    if (delProjBtn) {
-      ev.stopPropagation();
-      deleteProjectById(delProjBtn.getAttribute('data-tmsb-del-proj') || '');
-      return;
-    }
-
-    const loadProjEl = ev.target.closest('[data-tmsb-load-proj]');
-    if (loadProjEl) {
-      loadProjectById(loadProjEl.getAttribute('data-tmsb-load-proj') || '');
-      return;
-    }
-
-    if (ev.target.closest('#tmsb-btn-add-entry')) {
-      const prev = project.entries.length ? project.entries[project.entries.length - 1] : null;
-      project.entries.push(createBlankEntry(project.kind, prev, project.entries.length));
-      editingIndex = project.entries.length - 1;
-      entryPage = Math.max(1, Math.ceil(project.entries.length / PAGE_SIZE));
-      markDirty({ triggerAutoSave: true });
-      render();
-      window.requestAnimationFrame(() => hostEl?.querySelector('#tmsb-ed-text')?.focus());
-      return;
-    }
-
-    if (ev.target.closest('#tmsb-btn-toggle-batch')) {
-      showBatchPaste = !showBatchPaste;
-      render();
-      return;
-    }
-
-    if (ev.target.closest('#tmsb-btn-batch-clear')) {
-      batchText = '';
-      render();
-      return;
-    }
-
-    if (ev.target.closest('#tmsb-btn-batch-apply')) {
-      const parsed = parseBatchPastedText(batchText, project.kind, batchBook, batchChapter);
-      if (!parsed.length) {
-        notify('Nenhum registro válido reconhecido no texto colado.');
-        return;
-      }
-      project.entries = [...project.entries, ...parsed];
-      batchText = '';
-      showBatchPaste = false;
-      markDirty({ triggerAutoSave: true });
-      notify(`${parsed.length} registro(s) adicionado(s) ao módulo.`);
-      render();
-      return;
-    }
-
-    if (ev.target.closest('#tmsb-btn-pick-import')) {
-      pickerOpen = true;
-      loadPickerFolder(pendingImportPath ? parentDirOf(pendingImportPath) : pickerPath);
-      return;
-    }
-
-    if (ev.target.closest('#tmsb-btn-run-import')) {
-      if (pendingImportPath) runImportFile(pendingImportPath);
-      return;
-    }
-
-    if (ev.target.closest('#tmsb-btn-clear-import')) {
-      pendingImportPath = '';
-      lastImportNotes = [];
-      render();
-      return;
-    }
-
-    if (ev.target.closest('#tmsb-btn-toggle-ai')) {
-      showAiHelper = !showAiHelper;
-      render();
-      return;
-    }
-
-    if (ev.target.closest('#tmsb-btn-ai-send')) {
-      if (!aiPromptTopic.trim()) {
-        notify('Descreva primeiro o que deseja pedir à IA.');
-        return;
-      }
-      const prompt = buildAiHelperPrompt(project, aiPromptTopic);
-      window.dispatchEvent(new CustomEvent('app:open-gemini-with-prompt', { detail: { prompt } }));
-      notify('Pedido estruturado enviado para a IA do aplicativo.');
-      return;
-    }
-
-    if (ev.target.closest('#tmsb-btn-ai-copy')) {
-      if (!aiPromptTopic.trim()) {
-        notify('Descreva primeiro o que deseja pedir à IA.');
-        return;
-      }
-      const prompt = buildAiHelperPrompt(project, aiPromptTopic);
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(prompt)
-          .then(() => notify('Prompt JSON copiado para a área de transferência.'))
-          .catch(() => notify('Não foi possível copiar automaticamente.'));
-      } else {
-        notify('Área de transferência indisponível neste navegador.');
-      }
-      return;
-    }
-
-    const tagBtn = ev.target.closest('[data-tmsb-tag-open]');
-    if (tagBtn) {
-      insertTagInEditor(
-        tagBtn.getAttribute('data-tmsb-tag-open') || '',
-        tagBtn.getAttribute('data-tmsb-tag-close') || ''
-      );
-      return;
-    }
-
-    if (ev.target.closest('#tmsb-ed-prev') && editingIndex > 0) {
-      editingIndex--;
-      render();
-      return;
-    }
-    if (ev.target.closest('#tmsb-ed-next') && editingIndex < project.entries.length - 1) {
-      editingIndex++;
-      render();
-      return;
-    }
-    if (ev.target.closest('#tmsb-ed-add-after')) {
-      const cur = editingIndex >= 0 ? project.entries[editingIndex] : null;
-      const blank = createBlankEntry(project.kind, cur, project.entries.length);
-      const insertPos = editingIndex >= 0 ? editingIndex + 1 : project.entries.length;
-      project.entries.splice(insertPos, 0, blank);
-      editingIndex = insertPos;
-      markDirty({ triggerAutoSave: true });
-      render();
-      window.requestAnimationFrame(() => hostEl?.querySelector('#tmsb-ed-text')?.focus());
-      return;
-    }
-    if (ev.target.closest('#tmsb-ed-close')) {
-      editingIndex = -1;
-      render();
-      return;
-    }
-
-    const delEntryBtn = ev.target.closest('[data-tmsb-del-entry]');
-    if (delEntryBtn) {
-      ev.stopPropagation();
-      const idx = Number(delEntryBtn.getAttribute('data-tmsb-del-entry'));
-      if (Number.isInteger(idx) && idx >= 0 && idx < project.entries.length) {
-        project.entries.splice(idx, 1);
-        if (editingIndex === idx) editingIndex = -1;
-        else if (editingIndex > idx) editingIndex--;
-        markDirty({ triggerAutoSave: true });
+  function bindEvents() {
+    // Picker modal (fechamento seguro apenas no backdrop exato)
+    const backdrop = hostEl.querySelector('#tmsb-picker-backdrop');
+    backdrop?.addEventListener('click', (ev) => {
+      if (ev.target && ev.target.id === 'tmsb-picker-backdrop') {
+        pickerOpen = false;
         render();
       }
-      return;
-    }
-
-    const editEntryEl = ev.target.closest('[data-tmsb-edit-entry]');
-    if (editEntryEl) {
-      const idx = Number(editEntryEl.getAttribute('data-tmsb-edit-entry'));
-      if (Number.isInteger(idx) && idx >= 0 && idx < project.entries.length) {
-        editingIndex = idx;
+    });
+    hostEl.querySelectorAll('[data-tmsb-picker-close]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        pickerOpen = false;
         render();
-        window.requestAnimationFrame(() => {
-          hostEl?.querySelector('#tmsb-entry-editor')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      });
+    });
+    hostEl.querySelectorAll('[data-tmsb-pick-dir]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const dir = btn.getAttribute('data-tmsb-pick-dir') || '';
+        if (dir) loadPickerDir(dir);
+      });
+    });
+    hostEl.querySelectorAll('[data-tmsb-pick-file]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        selectSourceFile(
+          btn.getAttribute('data-tmsb-pick-file') || '',
+          btn.getAttribute('data-tmsb-pick-name') || ''
+        );
+      });
+    });
+
+    if (activeStep === 'create') {
+      hostEl.querySelector('#tmsb-btn-pick-file')?.addEventListener('click', () => {
+        pickerOpen = true;
+        loadPickerDir(pickerPath);
+      });
+      hostEl.querySelectorAll('[data-tmsb-kind]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const nextKind = normalizeKind(btn.getAttribute('data-tmsb-kind'));
+          project.kind = nextKind;
+          if (project.meta.title) {
+            project.meta.abbreviation = suggestAbbreviationFromTitle(project.meta.title, nextKind);
+          }
+          render();
         });
-      }
+      });
+      hostEl.querySelector('#tmsb-meta-title')?.addEventListener('input', (ev) => {
+        project.meta.title = ev.target.value || '';
+        project.meta.description = project.meta.title;
+        dirty = true;
+      });
+      hostEl.querySelector('#tmsb-meta-abbr')?.addEventListener('input', (ev) => {
+        project.meta.abbreviation = ev.target.value || '';
+        dirty = true;
+      });
+      hostEl.querySelector('#tmsb-meta-author')?.addEventListener('input', (ev) => {
+        project.meta.author = ev.target.value || '';
+        dirty = true;
+      });
+      hostEl.querySelector('#tmsb-meta-lang')?.addEventListener('input', (ev) => {
+        project.meta.language = (ev.target.value || 'PT').toUpperCase();
+        dirty = true;
+      });
+      hostEl.querySelector('#tmsb-btn-start-auto')?.addEventListener('click', startAutonomousBuild);
+      hostEl.querySelector('#tmsb-btn-go-test')?.addEventListener('click', () => {
+        activeStep = 'test';
+        emitTopbarChange();
+        render();
+      });
+      hostEl.querySelector('#tmsb-btn-cancel-run')?.addEventListener('click', () => {
+        if (runAbortCtrl) runAbortCtrl.abort();
+      });
+
+      hostEl.querySelectorAll('[data-tmsb-open-proj]').forEach((el) => {
+        el.addEventListener('click', () => {
+          const id = el.getAttribute('data-tmsb-open-proj') || '';
+          if (id) openSavedProject(id, 'test');
+        });
+      });
+      hostEl.querySelectorAll('[data-tmsb-del-proj]').forEach((btn) => {
+        btn.addEventListener('click', async (ev) => {
+          ev.stopPropagation();
+          const id = btn.getAttribute('data-tmsb-del-proj') || '';
+          if (!id) return;
+          if (armedDeleteId !== id) {
+            armedDeleteId = id;
+            if (armedDeleteTimer) window.clearTimeout(armedDeleteTimer);
+            armedDeleteTimer = window.setTimeout(() => {
+              armedDeleteId = '';
+              if (!destroyed && activeStep === 'create') render();
+            }, 4000);
+            render();
+            return;
+          }
+          armedDeleteId = '';
+          try {
+            await nativeBridge.msbDeleteProject(id);
+            notify('Projeto excluído.');
+            refreshProjectsList();
+          } catch (err) {
+            notify((err && err.message) || 'Erro ao excluir projeto.');
+          }
+        });
+      });
       return;
     }
 
-    if (ev.target.closest('#tmsb-page-prev') && entryPage > 1) {
-      entryPage--;
-      render();
-      return;
-    }
-    if (ev.target.closest('#tmsb-page-next')) {
-      entryPage++;
-      render();
-      return;
-    }
-
-    if (ev.target.closest('#tmsb-btn-validate')) {
-      runValidation();
-      return;
-    }
-    if (ev.target.closest('#tmsb-btn-compile')) {
-      runCompilation();
-      return;
-    }
-    if (ev.target.closest('#tmsb-btn-go-explorer')) {
-      if (typeof onSwitchTab === 'function') onSwitchTab('explorer');
+    if (activeStep === 'records') {
+      hostEl.querySelector('#tmsb-rec-recompile')?.addEventListener('click', recompileForTest);
+      hostEl.querySelector('#tmsb-bible-intro-edit')?.addEventListener('input', (ev) => {
+        project.introduction = ev.target.value || '';
+        dirty = true;
+        emitTopbarChange();
+      });
+      const filt = hostEl.querySelector('#tmsb-rec-filter');
+      filt?.addEventListener('input', (ev) => {
+        recordFilter = ev.target.value || '';
+        recordPage = 1;
+        const pos = filt.selectionStart;
+        render();
+        const nextFilt = hostEl.querySelector('#tmsb-rec-filter');
+        if (nextFilt) {
+          nextFilt.focus();
+          if (typeof pos === 'number') nextFilt.setSelectionRange(pos, pos);
+        }
+      });
+      hostEl.querySelector('#tmsb-rec-prev')?.addEventListener('click', () => {
+        if (recordPage > 1) {
+          recordPage--;
+          render();
+        }
+      });
+      hostEl.querySelector('#tmsb-rec-next')?.addEventListener('click', () => {
+        recordPage++;
+        render();
+      });
+      hostEl.querySelectorAll('[data-tmsb-edit-idx]').forEach((el) => {
+        el.addEventListener('click', () => {
+          editingIdx = Number(el.getAttribute('data-tmsb-edit-idx'));
+          render();
+        });
+      });
+      hostEl.querySelector('#tmsb-edit-close')?.addEventListener('click', () => {
+        editingIdx = -1;
+        render();
+      });
+      hostEl.querySelector('#tmsb-edit-del')?.addEventListener('click', () => {
+        if (editingIdx >= 0 && editingIdx < project.entries.length) {
+          project.entries.splice(editingIdx, 1);
+          editingIdx = -1;
+          dirty = true;
+          emitTopbarChange();
+          render();
+        }
+      });
+      hostEl.querySelector('#tmsb-edit-word')?.addEventListener('input', (ev) => {
+        if (editingIdx >= 0 && project.entries[editingIdx]) {
+          project.entries[editingIdx].word = ev.target.value || '';
+          dirty = true;
+          emitTopbarChange();
+        }
+      });
+      hostEl.querySelector('#tmsb-edit-text')?.addEventListener('input', (ev) => {
+        if (editingIdx >= 0 && project.entries[editingIdx]) {
+          project.entries[editingIdx].text = ev.target.value || '';
+          dirty = true;
+          emitTopbarChange();
+        }
+      });
     }
   }
 
-  function onHostInput(ev) {
-    if (destroyed) return;
-    const t = ev.target;
-    if (!t || !t.id) return;
-
-    if (t.id === 'tmsb-meta-title') { project.meta.title = t.value; markDirty(); return; }
-    if (t.id === 'tmsb-meta-abbr') { project.meta.abbreviation = t.value; markDirty(); return; }
-    if (t.id === 'tmsb-meta-desc') { project.meta.description = t.value; markDirty(); return; }
-    if (t.id === 'tmsb-meta-author') { project.meta.author = t.value; markDirty(); return; }
-    if (t.id === 'tmsb-meta-pub') { project.meta.publisher = t.value; markDirty(); return; }
-    if (t.id === 'tmsb-meta-lang') { project.meta.language = t.value; markDirty(); return; }
-    if (t.id === 'tmsb-meta-ver') { project.meta.version = t.value; markDirty(); return; }
-    if (t.id === 'tmsb-meta-comments') { project.meta.comments = t.value; markDirty(); return; }
-
-    if (t.id === 'tmsb-batch-text') { batchText = t.value; return; }
-    if (t.id === 'tmsb-batch-chap') { batchChapter = Math.max(1, Number(t.value) || 1); return; }
-    if (t.id === 'tmsb-ai-topic') { aiPromptTopic = t.value; return; }
-    if (t.id === 'tmsb-pdf-start') { pdfStartPage = Math.max(1, Number(t.value) || 1); return; }
-    if (t.id === 'tmsb-pdf-end') { pdfEndPage = Math.max(0, Number(t.value) || 0); return; }
-
-    if (t.id === 'tmsb-entry-filter') {
-      entryFilter = t.value || '';
-      entryPage = 1;
-      const curPos = t.selectionStart;
-      render();
-      const reInp = hostEl?.querySelector('#tmsb-entry-filter');
-      if (reInp) {
-        reInp.focus();
-        if (typeof curPos === 'number') reInp.setSelectionRange(curPos, curPos);
-      }
-      return;
-    }
-
-    if (editingIndex >= 0 && editingIndex < project.entries.length) {
-      const entry = project.entries[editingIndex];
-      if (t.id === 'tmsb-ed-text') { entry.text = t.value; markDirty(); return; }
-      if (t.id === 'tmsb-ed-word') { entry.word = t.value; markDirty(); return; }
-      if (t.id === 'tmsb-ed-title') { entry.title = t.value; markDirty(); return; }
-      if (t.id === 'tmsb-ed-chap') { entry.chapter = Math.max(0, Number(t.value) || 0); markDirty(); return; }
-      if (t.id === 'tmsb-ed-verse') { entry.verse = Math.max(1, Number(t.value) || 1); markDirty(); return; }
-      if (t.id === 'tmsb-ed-fv') { entry.fromVerse = Math.max(0, Number(t.value) || 0); markDirty(); return; }
-      if (t.id === 'tmsb-ed-tv') { entry.toVerse = Math.max(0, Number(t.value) || 0); markDirty(); return; }
-      if (t.id === 'tmsb-ed-parent') { entry.parentId = Math.max(0, Number(t.value) || 0); markDirty(); return; }
-      if (t.id === 'tmsb-ed-order') { entry.relativeOrder = Math.max(1, Number(t.value) || 1); markDirty(); return; }
-    }
-  }
-
-  function onHostChange(ev) {
-    if (destroyed) return;
-    const t = ev.target;
-    if (!t || !t.id) return;
-
-    if (t.id === 'tmsb-kind-sel') {
-      project.kind = normalizeKind(t.value);
-      editingIndex = -1;
-      markDirty();
-      render();
-      return;
-    }
-    if (t.id === 'tmsb-meta-rtl') {
-      project.meta.rightToLeft = Boolean(t.checked);
-      markDirty();
-      return;
-    }
-    if (t.id === 'tmsb-imp-mode') {
-      importMergeMode = t.value === 'replace' ? 'replace' : 'append';
-      return;
-    }
-    if (t.id === 'tmsb-batch-book') {
-      batchBook = Math.max(1, Math.min(73, Number(t.value) || 1));
-      return;
-    }
-    if (t.id === 'tmsb-out-preset') {
-      outputPreset = t.value === 'exports' ? 'exports' : 'default';
-      return;
-    }
-    if (t.id === 'tmsb-overwrite-chk') {
-      overwriteOutput = Boolean(t.checked);
-      return;
-    }
-    if (t.id === 'tmsb-ed-book' && editingIndex >= 0 && editingIndex < project.entries.length) {
-      project.entries[editingIndex].book = Math.max(1, Math.min(73, Number(t.value) || 1));
-      markDirty();
-    }
-  }
-
-  if (hostEl) {
-    hostEl.addEventListener('click', onHostClick);
-    hostEl.addEventListener('input', onHostInput);
-    hostEl.addEventListener('change', onHostChange);
-  }
-
-  if (pendingImportPath) {
-    activeStep = 'content';
-  }
   render();
   refreshProjectsList();
+  emitTopbarChange();
 
   return {
     getTopbarState() {
       return {
         activeStep,
-        entryCount: project.entries.length,
+        entryCount: Array.isArray(project.entries) ? project.entries.length : 0,
+        hasCompiled: Boolean(project.stagingPath || (compileResult && compileResult.outputPath)),
+        running,
+        progressPct: progress.pct,
         dirty,
         saving,
-        statusText: getSaveStatusText()
+        statusText: running ? `${progress.pct}%` : (saving ? 'Salvando...' : (dirty ? 'Pendente' : 'Salvo'))
       };
     },
-    setStep(nextStep) {
-      const valid = ['project', 'content', 'compile'];
-      if (!valid.includes(nextStep)) return;
-      if (dirty) saveCurrentProject({ silent: true });
-      activeStep = nextStep;
-      render();
+    setStep(step) {
+      if (running && step !== 'create') {
+        notify('Aguarde a criação automática terminar ou cancele antes de mudar de tela.');
+        return;
+      }
+      const mapped = step === 'project' ? 'create' : (step === 'compile' ? 'test' : (step === 'content' ? 'records' : step));
+      activeStep = ['create', 'test', 'records'].includes(mapped) ? mapped : 'create';
       emitTopbarChange();
+      render();
     },
     saveNow() {
-      saveCurrentProject({ silent: false });
+      return saveCurrentProject({ silent: false });
     },
     destroy() {
-      if (dirty && !saving) {
-        saveCurrentProject({ silent: true });
-      }
       destroyed = true;
-      if (autoSaveTimer) {
-        window.clearTimeout(autoSaveTimer);
-        autoSaveTimer = null;
+      if (runAbortCtrl) {
+        try { runAbortCtrl.abort(); } catch (err) { /* noop */ }
       }
-      if (armedDeleteTimer) {
-        window.clearTimeout(armedDeleteTimer);
-        armedDeleteTimer = null;
-      }
-      if (hostEl) {
-        hostEl.removeEventListener('click', onHostClick);
-        hostEl.removeEventListener('input', onHostInput);
-        hostEl.removeEventListener('change', onHostChange);
-        hostEl.innerHTML = '';
-      }
+      if (armedDeleteTimer) window.clearTimeout(armedDeleteTimer);
+      destroyTester();
     }
   };
 }

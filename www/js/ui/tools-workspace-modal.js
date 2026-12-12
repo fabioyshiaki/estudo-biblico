@@ -96,6 +96,9 @@ let pendingFileByTool = {
   mysword: '',
   translate: ''
 };
+let pendingMetaByTool = {
+  mysword: null
+};
 let activeCallbacks = {
   onToast: null
 };
@@ -487,17 +490,17 @@ function getSecondaryBoxDescriptor() {
   if (activeTab === 'mysword') {
     const st = myswordBuilderInstance && typeof myswordBuilderInstance.getTopbarState === 'function'
       ? myswordBuilderInstance.getTopbarState()
-      : { activeStep: 'project', entryCount: 0, dirty: false };
+      : { activeStep: 'create', entryCount: 0, dirty: false, running: false, progressPct: 0, hasCompiled: false };
     const stepLabels = {
-      project: 'Projeto',
-      content: `Conteúdo (${st.entryCount || 0})`,
-      compile: 'Validar e Compilar'
+      create: st.running ? `Criando (${st.progressPct || 0}%)` : 'Criar Módulo',
+      test: 'Área de Teste',
+      records: `Registros (${st.entryCount || 0})`
     };
-    const base = stepLabels[st.activeStep] || 'Projeto';
+    const base = stepLabels[st.activeStep] || 'Criar Módulo';
     return {
-      label: st.dirty ? `${base} • Salvar` : base,
-      title: 'Projeto, Conteúdo, Validar e Compilar, Salvar',
-      hasDot: Boolean(st.dirty)
+      label: st.dirty && !st.running ? `${base} • Salvar` : base,
+      title: 'Criar Módulo, Área de Teste, Registros e Salvar',
+      hasDot: Boolean(st.running || st.dirty || st.hasCompiled)
     };
   }
 
@@ -951,28 +954,28 @@ function openSecondaryToolsDropdown() {
   if (activeTab === 'mysword') {
     const st = myswordBuilderInstance && typeof myswordBuilderInstance.getTopbarState === 'function'
       ? myswordBuilderInstance.getTopbarState()
-      : { activeStep: 'project', entryCount: 0, dirty: false, saving: false, statusText: 'Pronto' };
+      : { activeStep: 'create', entryCount: 0, dirty: false, saving: false, running: false, hasCompiled: false, statusText: 'Pronto' };
 
     menuHostEl.innerHTML = `
       <div class="tws-menu-backdrop" id="tws-menu-bg"></div>
       <div class="tws-menu-panel" style="${posStyle}">
         <div class="tws-menu-scroll">
           <div class="tws-menu-sec">Criador MySword</div>
-          <button type="button" class="tws-menu-item${st.activeStep === 'project' ? ' is-active' : ''}" data-tws-msb-step="project">
-            <span>Projeto</span>
-            <span class="tws-menu-sub">${st.activeStep === 'project' ? '&#10003;' : ''}</span>
+          <button type="button" class="tws-menu-item${st.activeStep === 'create' ? ' is-active' : ''}" data-tws-msb-step="create">
+            <span>Criar Módulo</span>
+            <span class="tws-menu-sub">${st.running ? `${st.progressPct || 0}%` : (st.activeStep === 'create' ? '&#10003;' : '')}</span>
           </button>
-          <button type="button" class="tws-menu-item${st.activeStep === 'content' ? ' is-active' : ''}" data-tws-msb-step="content">
-            <span>Conteúdo</span>
-            <span class="tws-menu-sub">${st.entryCount || 0} reg.${st.activeStep === 'content' ? ' • &#10003;' : ''}</span>
+          <button type="button" class="tws-menu-item${st.activeStep === 'test' ? ' is-active' : ''}" data-tws-msb-step="test" ${st.running ? 'disabled' : ''}>
+            <span>Área de Teste</span>
+            <span class="tws-menu-sub">${st.hasCompiled ? 'Pronto' : ''}${st.activeStep === 'test' ? (st.hasCompiled ? ' • &#10003;' : '&#10003;') : ''}</span>
           </button>
-          <button type="button" class="tws-menu-item${st.activeStep === 'compile' ? ' is-active' : ''}" data-tws-msb-step="compile">
-            <span>Validar e Compilar</span>
-            <span class="tws-menu-sub">${st.activeStep === 'compile' ? '&#10003;' : ''}</span>
+          <button type="button" class="tws-menu-item${st.activeStep === 'records' ? ' is-active' : ''}" data-tws-msb-step="records" ${st.running ? 'disabled' : ''}>
+            <span>Registros</span>
+            <span class="tws-menu-sub">${(Number(st.entryCount) || 0).toLocaleString('pt-BR')} reg.${st.activeStep === 'records' ? ' • &#10003;' : ''}</span>
           </button>
           <div class="tws-menu-sep"></div>
-          <button type="button" class="tws-menu-item${st.dirty ? ' is-active' : ''}" id="tws-msb-save-btn" ${st.saving ? 'disabled' : ''}>
-            <span>Salvar</span>
+          <button type="button" class="tws-menu-item${st.dirty ? ' is-active' : ''}" id="tws-msb-save-btn" ${st.saving || st.running ? 'disabled' : ''}>
+            <span>Salvar rascunho</span>
             <span class="tws-menu-sub">${escapeHtml(st.statusText || 'Pronto')}</span>
           </button>
         </div>
@@ -982,7 +985,7 @@ function openSecondaryToolsDropdown() {
     menuHostEl.querySelector('#tws-menu-bg')?.addEventListener('click', closeTopbarMenu);
     menuHostEl.querySelectorAll('[data-tws-msb-step]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const step = btn.getAttribute('data-tws-msb-step') || 'project';
+        const step = btn.getAttribute('data-tws-msb-step') || 'create';
         closeTopbarMenu();
         if (myswordBuilderInstance && typeof myswordBuilderInstance.setStep === 'function') {
           myswordBuilderInstance.setStep(step);
@@ -1128,9 +1131,12 @@ function mountActiveToolTab() {
   }
 
   if (activeTab === 'mysword') {
+    const initialMeta = pendingMetaByTool.mysword || null;
+    pendingMetaByTool.mysword = null;
     myswordBuilderInstance = createToolsMySwordBuilder({
       hostEl,
       initialFilePath: pendingFileByTool.mysword || '',
+      initialMeta,
       onToast: notifyToast,
       onTopbarStateChange: () => syncToolsTopbar(),
       onSwitchTab: (nextTab) => switchToolTab(nextTab)
@@ -1183,6 +1189,7 @@ function switchToolTab(nextTabId) {
 export function openToolsWorkspaceModal({
   initialTab = '',
   initialFilePath = '',
+  initialMeta = null,
   restoreMemory = true,
   onToast = null
 } = {}) {
@@ -1199,6 +1206,9 @@ export function openToolsWorkspaceModal({
 
   if (initialFilePath && activeTab !== 'explorer' && Object.prototype.hasOwnProperty.call(pendingFileByTool, activeTab)) {
     pendingFileByTool[activeTab] = String(initialFilePath).trim();
+  }
+  if (activeTab === 'mysword') {
+    pendingMetaByTool.mysword = initialMeta && typeof initialMeta === 'object' ? { ...initialMeta } : null;
   }
 
   if (overlayEl && overlayEl.isConnected) {

@@ -1414,7 +1414,7 @@ public class BibleCorePlugin extends Plugin {
 
         executor.execute(() -> {
             try {
-                if (!registryDb.isRegisteredModulePath(path)) {
+                if (!registryDb.isRegisteredModulePath(path) && !ToolsMySwordBuilderEngine.isInsideStagingDir(path)) {
                     call.reject("Acesso bloqueado: módulo fora da lista de fontes autorizadas.");
                     return;
                 }
@@ -2007,6 +2007,72 @@ public class BibleCorePlugin extends Plugin {
                 call.resolve(ret);
             } catch (Exception e) {
                 call.reject("Erro ao compilar módulo MySword: " + e.getMessage());
+            }
+        });
+    }
+
+    @PluginMethod
+    public void msbExtractDocument(PluginCall call) {
+        String path = call.getString("path", "");
+        if (path == null || path.trim().isEmpty()) {
+            call.reject("Informe o caminho do arquivo para leitura.");
+            return;
+        }
+
+        executor.execute(() -> {
+            try {
+                if (!hasStorageAccess()) {
+                    call.reject("Permissão de acesso aos arquivos não concedida.");
+                    return;
+                }
+                JSObject ret = ToolsMySwordBuilderEngine.extractRawDocument(getContext(), path.trim());
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject("Erro ao ler documento: " + e.getMessage());
+            }
+        });
+    }
+
+    @PluginMethod
+    public void msbInstallModule(PluginCall call) {
+        String stagingPath = call.getString("stagingPath", "");
+        String kind = call.getString("kind", "dictionary");
+        boolean overwrite = Boolean.TRUE.equals(call.getBoolean("overwrite", true));
+
+        if (stagingPath == null || stagingPath.trim().isEmpty()) {
+            call.reject("Informe o caminho do módulo compilado para instalar.");
+            return;
+        }
+
+        executor.execute(() -> {
+            try {
+                if (!hasStorageAccess()) {
+                    call.reject("Permissão de acesso aos arquivos não concedida.");
+                    return;
+                }
+                if (sqlPool != null) {
+                    sqlPool.closePath(stagingPath.trim());
+                }
+                JSObject ret = ToolsMySwordBuilderEngine.installCompiledModule(
+                        stagingPath.trim(),
+                        kind != null ? kind.trim() : "dictionary",
+                        overwrite
+                );
+                if (ret != null && ret.optBoolean("ok", false)) {
+                    String installedPath = ret.optString("installedPath", "").trim();
+                    if (!installedPath.isEmpty() && sqlPool != null) {
+                        sqlPool.closePath(installedPath);
+                    }
+                    boolean sourcesUpdated = syncWorkspaceModulesSource();
+                    ret.put("sourcesUpdated", sourcesUpdated);
+                    if (sourcesUpdated) {
+                        ret.put("sources", registryDb.listSources());
+                        ret.put("modules", registryDb.listModules(null));
+                    }
+                }
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject("Erro ao instalar módulo no aplicativo: " + e.getMessage());
             }
         });
     }

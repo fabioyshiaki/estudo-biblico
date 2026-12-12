@@ -1085,8 +1085,8 @@ function openBookQuickMenu(book, anchorEl) {
       ? Math.max(8, Math.min(vw - menuW - 8, Math.round(rect.right - menuW)))
       : Math.max(8, Math.round((vw - menuW) / 2));
     let topPx = rect ? Math.round(rect.bottom + 4) : 120;
-    if (topPx + 210 > vh - 12) {
-      topPx = Math.max(56, Math.round((rect ? rect.top : vh / 2) - 210));
+    if (topPx + 260 > vh - 12) {
+      topPx = Math.max(56, Math.round((rect ? rect.top : vh / 2) - 260));
     }
 
     menuHostEl.innerHTML = `
@@ -1100,6 +1100,10 @@ function openBookQuickMenu(book, anchorEl) {
         <button type="button" class="lib-pop-item" id="lib-bm-edit">
           <span>Organizar / Editar livro</span>
           <span>${renderUiIcon('settings', { size: 15 })}</span>
+        </button>
+        <button type="button" class="lib-pop-item" id="lib-bm-mysword">
+          <span>Enviar para Criador MySword</span>
+          <span>${renderUiIcon('bible', { size: 15 })}</span>
         </button>
         <div class="lib-pop-sep"></div>
         <button type="button" class="lib-pop-item" id="lib-bm-pin">
@@ -1129,6 +1133,30 @@ function openBookQuickMenu(book, anchorEl) {
     menuHostEl.querySelector('#lib-bm-edit')?.addEventListener('click', () => {
       closeMenus();
       openEditBookModal(book);
+    });
+
+    menuHostEl.querySelector('#lib-bm-mysword')?.addEventListener('click', () => {
+      closeMenus();
+      if (!book.path) {
+        emitToast('Caminho do arquivo deste livro não está disponível.');
+        return;
+      }
+      window.dispatchEvent(new CustomEvent('app:open-tools-workspace', {
+        detail: {
+          initialTab: 'mysword',
+          initialFilePath: String(book.path || ''),
+          initialMeta: {
+            title: String(book.title || '').trim(),
+            author: String(book.author || '').trim(),
+            publisher: String(book.publisher || '').trim(),
+            pubYear: book.pubYear || '',
+            format: String(book.format || '').trim(),
+            fileName: String(book.fileName || '').trim(),
+            categoryPath: String(book.categoryPath || '').trim()
+          },
+          restoreMemory: false
+        }
+      }));
     });
 
     menuHostEl.querySelector('#lib-bm-pin')?.addEventListener('click', async () => {

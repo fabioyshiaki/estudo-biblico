@@ -1517,6 +1517,7 @@ function openGeminiAiDialog({
 function openToolsDialog({
   initialTab = '',
   initialFilePath = '',
+  initialMeta = null,
   restoreMemory = true
 } = {}) {
   saveCurrentReaderScroll();
@@ -1532,6 +1533,7 @@ function openToolsDialog({
   openToolsWorkspaceModal({
     initialTab,
     initialFilePath,
+    initialMeta,
     restoreMemory: shouldRestore,
     onToast: showToast
   });
@@ -2333,6 +2335,7 @@ function bindShellEvents() {
     openToolsDialog({
       initialTab: typeof detail.initialTab === 'string' ? detail.initialTab : '',
       initialFilePath: typeof detail.initialFilePath === 'string' ? detail.initialFilePath : '',
+      initialMeta: detail.initialMeta && typeof detail.initialMeta === 'object' ? detail.initialMeta : null,
       restoreMemory: detail.restoreMemory !== false
     });
   });

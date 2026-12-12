@@ -18,6 +18,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.text.Normalizer;
 import java.text.SimpleDateFormat;
@@ -34,6 +35,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
 /**
@@ -74,6 +76,29 @@ public final class ToolsMySwordBuilderEngine {
             dir.mkdirs();
         }
         return dir;
+    }
+
+    public static File getStagingDir() {
+        File dir = new File(getDraftsDir(), "Staging");
+        if (!dir.exists()) {
+            dir.mkdirs();
+        }
+        return dir;
+    }
+
+    public static boolean isInsideStagingDir(String rawPath) {
+        if (rawPath == null || rawPath.trim().isEmpty()) return false;
+        try {
+            File f = new File(rawPath.trim()).getCanonicalFile();
+            File staging = getStagingDir().getCanonicalFile();
+            String fPath = f.getAbsolutePath();
+            String sPath = staging.getAbsolutePath();
+            return (fPath.equals(sPath) || fPath.startsWith(sPath + File.separator))
+                && f.isFile()
+                && fPath.toLowerCase(Locale.ROOT).endsWith(".mybible");
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     public static JSObject listProjects() throws Exception {
@@ -1265,6 +1290,7 @@ public final class ToolsMySwordBuilderEngine {
         String kind = normalizeKind(project.optString("kind", "dictionary"));
         JSONObject meta = project.optJSONObject("meta");
         JSONArray rawEntries = project.optJSONArray("entries");
+        String introduction = project.optString("introduction", "").trim();
 
         String title = meta != null ? meta.optString("title", "").trim() : "Modulo";
         String abbr = meta != null ? meta.optString("abbreviation", "").trim() : "MOD";
@@ -1278,6 +1304,7 @@ public final class ToolsMySwordBuilderEngine {
         String version = meta != null ? meta.optString("version", "1.0").trim() : "1.0";
         if (version.isEmpty()) version = "1.0";
         boolean rtl = meta != null && meta.optBoolean("rightToLeft", false);
+        boolean isStagingTarget = customOutputDir != null && "STAGING".equalsIgnoreCase(customOutputDir.trim());
 
         File destDir = resolveDestinationDir(kind, customOutputDir);
         if (!destDir.exists() && !destDir.mkdirs()) {
@@ -1310,7 +1337,7 @@ public final class ToolsMySwordBuilderEngine {
             try {
                 if ("bible".equals(kind)) {
                     expectedRows = writeBibleDatabase(
-                        db, rawEntries, title, description, abbr, comments, author, publisher, language, version, nowIso, pubYear, rtl
+                        db, rawEntries, title, description, abbr, comments, introduction, author, publisher, language, version, nowIso, pubYear, rtl
                     );
                 } else if ("commentary".equals(kind)) {
                     expectedRows = writeCommentaryDatabase(
@@ -1368,8 +1395,13 @@ public final class ToolsMySwordBuilderEngine {
         String projId = sanitizeProjectId(project.optString("id", ""));
         if (!projId.isEmpty()) {
             try {
-                project.put("lastCompiledPath", finalFile.getAbsolutePath());
-                project.put("lastCompiledAt", System.currentTimeMillis());
+                if (isStagingTarget) {
+                    project.put("stagingPath", finalFile.getAbsolutePath());
+                    project.put("stagingCompiledAt", System.currentTimeMillis());
+                } else {
+                    project.put("lastCompiledPath", finalFile.getAbsolutePath());
+                    project.put("lastCompiledAt", System.currentTimeMillis());
+                }
                 saveProject(project);
             } catch (Exception ignored) {
             }
@@ -1380,7 +1412,8 @@ public final class ToolsMySwordBuilderEngine {
         JSObject ret = new JSObject();
         ret.put("ok", true);
         ret.put("kind", kind);
-        ret.put("destinationKey", resolveDestinationKey(kind));
+        ret.put("isStaging", isStagingTarget);
+        ret.put("destinationKey", isStagingTarget ? "staging" : resolveDestinationKey(kind));
         ret.put("outputPath", finalFile.getAbsolutePath());
         ret.put("fileName", finalFile.getName());
         ret.put("insertedCount", expectedRows);
@@ -1399,6 +1432,7 @@ public final class ToolsMySwordBuilderEngine {
         String description,
         String abbr,
         String comments,
+        String introduction,
         String author,
         String publisher,
         String language,
@@ -1463,10 +1497,18 @@ public final class ToolsMySwordBuilderEngine {
             }
         });
 
+        String cleanIntro = introduction == null ? "" : introduction.replaceAll("(?i)</?R[Ff](?:\\s+[^>]*)?>", "").trim();
+        String finalComments = comments == null ? "" : comments.trim();
+        if (!cleanIntro.isEmpty() && !finalComments.contains(cleanIntro)) {
+            finalComments = finalComments.isEmpty()
+                ? ("Introdução:\n" + cleanIntro)
+                : (finalComments + "\n\nIntrodução:\n" + cleanIntro);
+        }
+
         ContentValues det = new ContentValues();
         det.put("Description", description);
         det.put("Abbreviation", abbr);
-        det.put("Comments", comments);
+        det.put("Comments", finalComments);
         det.put("Version", version);
         det.put("VersionDate", nowIso);
         det.put("PublishDate", pubYear);
@@ -1480,11 +1522,16 @@ public final class ToolsMySwordBuilderEngine {
         db.insertOrThrow("Details", null, det);
 
         Set<String> uniqueWritten = new HashSet<>();
+        boolean introAttached = false;
         for (JSONObject o : sorted) {
             int b = o.optInt("book", 0);
             int c = o.optInt("chapter", 0);
             int v = o.optInt("verse", 0);
             String txt = o.optString("text", "").trim();
+            if (!introAttached && !cleanIntro.isEmpty()) {
+                txt = "<RF q=\"Introdução\">" + cleanIntro + "<Rf>" + txt;
+                introAttached = true;
+            }
 
             ContentValues row = new ContentValues();
             row.put("Book", b);
@@ -1633,6 +1680,7 @@ public final class ToolsMySwordBuilderEngine {
         );
         db.execSQL("CREATE INDEX idx_dict_word ON Dictionary (Word COLLATE NOCASE)");
 
+        Map<String, JSONObject> mergedByWord = new HashMap<>();
         List<JSONObject> sorted = new ArrayList<>();
         boolean hasStrong = false;
         Pattern strongWord = Pattern.compile("^[HG]\\d+$", Pattern.CASE_INSENSITIVE);
@@ -1644,13 +1692,38 @@ public final class ToolsMySwordBuilderEngine {
             String txt = o.optString("text", "").trim();
             if (word.isEmpty() || txt.isEmpty()) continue;
             if (!hasStrong && strongWord.matcher(word).matches()) hasStrong = true;
-            sorted.add(o);
+            String key = word.toLowerCase(Locale.ROOT);
+            JSONObject existing = mergedByWord.get(key);
+            if (existing == null) {
+                try {
+                    JSONObject copy = new JSONObject();
+                    copy.put("word", word);
+                    copy.put("text", txt);
+                    mergedByWord.put(key, copy);
+                    sorted.add(copy);
+                } catch (Exception ignored) {
+                }
+            } else {
+                String prevTxt = existing.optString("text", "");
+                if (!prevTxt.contains(txt)) {
+                    try {
+                        existing.put("text", prevTxt + "<br/><br/>" + txt);
+                    } catch (Exception ignored) {
+                    }
+                }
+            }
         }
 
         Collections.sort(sorted, new Comparator<JSONObject>() {
             @Override
             public int compare(JSONObject a, JSONObject b) {
-                return a.optString("word", "").compareToIgnoreCase(b.optString("word", ""));
+                String wa = a.optString("word", "");
+                String wb = b.optString("word", "");
+                boolean introA = "introdução".equalsIgnoreCase(wa) || "introducao".equalsIgnoreCase(wa);
+                boolean introB = "introdução".equalsIgnoreCase(wb) || "introducao".equalsIgnoreCase(wb);
+                if (introA && !introB) return -1;
+                if (introB && !introA) return 1;
+                return wa.compareToIgnoreCase(wb);
             }
         });
 
@@ -1807,8 +1880,254 @@ public final class ToolsMySwordBuilderEngine {
         }
     }
 
+    public static JSObject extractRawDocument(Context ctx, String filePath) throws Exception {
+        File file = new File(filePath == null ? "" : filePath.trim());
+        if (!file.exists() || !file.isFile() || !file.canRead()) {
+            throw new IllegalArgumentException("Arquivo não encontrado ou sem permissão de leitura: " + filePath);
+        }
+        String ext = getExtensionLower(file.getName());
+        JSObject meta = new JSObject();
+        meta.put("title", stripExt(file.getName()));
+        meta.put("author", "");
+        meta.put("publisher", "");
+        meta.put("language", "PT");
+        JSArray pages = new JSArray();
+
+        if ("epub".equals(ext)) {
+            try (ZipFile zip = new ZipFile(file)) {
+                ToolsEpubToPdfEngine.ParsedBook book =
+                    ToolsEpubToPdfEngine.parseEpubStructure(zip, file.getName(), false);
+                if (!book.title.isEmpty()) meta.put("title", book.title);
+                if (!book.author.isEmpty()) meta.put("author", book.author);
+                if (!book.publisher.isEmpty()) meta.put("publisher", book.publisher);
+                if (!book.language.isEmpty()) meta.put("language", book.language.toUpperCase(Locale.ROOT));
+
+                int pNum = 0;
+                for (ToolsEpubToPdfEngine.ParsedChapter ch : book.chapters) {
+                    StringBuilder sb = new StringBuilder();
+                    for (ToolsEpubToPdfEngine.ContentBlock blk : ch.blocks) {
+                        if (blk != null && blk.text != null && !blk.text.trim().isEmpty()) {
+                            if (sb.length() > 0) sb.append("\n");
+                            sb.append(blk.text.trim());
+                        }
+                    }
+                    String text = sb.toString().trim();
+                    if (text.isEmpty() && ch.title.isEmpty()) continue;
+                    pNum++;
+                    JSObject pg = new JSObject();
+                    pg.put("pageNumber", pNum);
+                    pg.put("title", ch.title != null ? ch.title.trim() : "");
+                    pg.put("text", text);
+                    pg.put("method", "digital");
+                    pg.put("chars", text.length());
+                    pages.put(pg);
+                }
+            }
+        } else if ("docx".equals(ext)) {
+            String fullText = extractDocxPlainText(file);
+            appendSplitTextPages(fullText, pages, 3600);
+        } else if ("html".equals(ext) || "htm".equals(ext)) {
+            String raw = readFileUtf8(file, MAX_IMPORT_FILE_BYTES);
+            String plain = stripHtmlToPlainLines(raw);
+            appendSplitTextPages(plain, pages, 3600);
+        } else if ("txt".equals(ext) || "md".equals(ext) || "csv".equals(ext) || "tsv".equals(ext)) {
+            String raw = readFileUtf8(file, MAX_IMPORT_FILE_BYTES);
+            appendSplitTextPages(raw.replace("\r\n", "\n").replace('\r', '\n'), pages, 3600);
+        } else {
+            throw new IllegalArgumentException("Formato não suportado por extractRawDocument: ." + ext);
+        }
+
+        JSObject out = new JSObject();
+        out.put("ok", true);
+        out.put("format", ext);
+        out.put("path", file.getAbsolutePath());
+        out.put("fileName", file.getName());
+        out.put("fileSize", file.length());
+        out.put("pageCount", pages.length());
+        out.put("meta", meta);
+        out.put("pages", pages);
+        return out;
+    }
+
+    private static String extractDocxPlainText(File docxFile) throws Exception {
+        try (ZipFile zf = new ZipFile(docxFile)) {
+            ZipEntry docXml = zf.getEntry("word/document.xml");
+            if (docXml == null) {
+                throw new IllegalStateException("Arquivo DOCX inválido (word/document.xml não encontrado).");
+            }
+            ByteArrayOutputStream baos = new ByteArrayOutputStream();
+            try (InputStream is = zf.getInputStream(docXml)) {
+                byte[] buf = new byte[8192];
+                int n;
+                int total = 0;
+                while ((n = is.read(buf)) > 0) {
+                    total += n;
+                    if (total > MAX_IMPORT_FILE_BYTES) break;
+                    baos.write(buf, 0, n);
+                }
+            }
+            String xml = baos.toString(StandardCharsets.UTF_8.name());
+            String withBreaks = xml
+                .replaceAll("(?i)<w:tab\\s*/>", "\t")
+                .replaceAll("(?i)<w:br[^>]*/>", "\n")
+                .replaceAll("(?i)</w:p>", "\n")
+                .replaceAll("(?i)</w:tr>", "\n")
+                .replaceAll("(?i)<w:tc[^>]*>", " ");
+            String noTags = withBreaks.replaceAll("<[^>]+>", "");
+            return decodeBasicXmlEntities(noTags)
+                .replaceAll("[ \\t]+\\n", "\n")
+                .replaceAll("\\n{3,}", "\n\n")
+                .trim();
+        }
+    }
+
+    private static String stripHtmlToPlainLines(String rawHtml) {
+        if (rawHtml == null) return "";
+        String cleaned = rawHtml
+            .replaceAll("(?is)<script[^>]*>.*?</script>", "")
+            .replaceAll("(?is)<style[^>]*>.*?</style>", "")
+            .replaceAll("(?i)<br\\s*/?>", "\n")
+            .replaceAll("(?i)</(?:p|div|li|tr|h[1-6]|blockquote|section|article)>", "\n")
+            .replaceAll("<[^>]+>", " ");
+        return decodeBasicXmlEntities(cleaned)
+            .replaceAll("[ \\t]+\\n", "\n")
+            .replaceAll("\\n[ \\t]+", "\n")
+            .replaceAll("\\n{3,}", "\n\n")
+            .trim();
+    }
+
+    private static String decodeBasicXmlEntities(String s) {
+        if (s == null) return "";
+        return s
+            .replace("&nbsp;", " ")
+            .replace("&amp;", "&")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&quot;", "\"")
+            .replace("&apos;", "'")
+            .replace("&#39;", "'")
+            .replace("&mdash;", "—")
+            .replace("&ndash;", "–")
+            .replace("&ldquo;", "“")
+            .replace("&rdquo;", "”")
+            .replace("&lsquo;", "‘")
+            .replace("&rsquo;", "’")
+            .replace("&hellip;", "…");
+    }
+
+    private static void appendSplitTextPages(String fullText, JSArray pages, int maxCharsPerPage) {
+        if (fullText == null || fullText.trim().isEmpty()) return;
+        String[] paragraphs = fullText.split("\\n");
+        StringBuilder cur = new StringBuilder();
+        int pNum = 0;
+        for (String p : paragraphs) {
+            String line = p.trim();
+            if (line.isEmpty()) {
+                if (cur.length() > 0 && cur.charAt(cur.length() - 1) != '\n') cur.append("\n");
+                continue;
+            }
+            if (cur.length() > 0 && (cur.length() + line.length() + 1) > maxCharsPerPage) {
+                pNum++;
+                JSObject pg = new JSObject();
+                String txt = cur.toString().trim();
+                pg.put("pageNumber", pNum);
+                pg.put("title", "");
+                pg.put("text", txt);
+                pg.put("method", "digital");
+                pg.put("chars", txt.length());
+                pages.put(pg);
+                cur.setLength(0);
+            }
+            if (cur.length() > 0) cur.append("\n");
+            cur.append(line);
+        }
+        if (cur.length() > 0) {
+            pNum++;
+            JSObject pg = new JSObject();
+            String txt = cur.toString().trim();
+            pg.put("pageNumber", pNum);
+            pg.put("title", "");
+            pg.put("text", txt);
+            pg.put("method", "digital");
+            pg.put("chars", txt.length());
+            pages.put(pg);
+        }
+    }
+
+    public static JSObject installCompiledModule(String stagingPath, String moduleKind, boolean overwrite) throws Exception {
+        File src = new File(stagingPath == null ? "" : stagingPath.trim());
+        if (!src.exists() || !src.isFile() || !src.canRead()) {
+            throw new IllegalArgumentException("Arquivo compilado não encontrado para instalação: " + stagingPath);
+        }
+        String kind = normalizeKind(moduleKind);
+
+        // Valida integridade SQLite antes de instalar
+        SQLiteDatabase checkDb = null;
+        try {
+            checkDb = SQLiteDatabase.openDatabase(
+                src.getAbsolutePath(),
+                null,
+                SQLiteDatabase.OPEN_READONLY | SQLiteDatabase.NO_LOCALIZED_COLLATORS
+            );
+            String integrity = "";
+            try (Cursor c = checkDb.rawQuery("PRAGMA integrity_check", null)) {
+                if (c.moveToFirst()) integrity = safeStr(c.getString(0)).trim();
+            }
+            if (!"ok".equalsIgnoreCase(integrity)) {
+                throw new IllegalStateException("O módulo falhou na verificação de integridade SQLite: " + integrity);
+            }
+        } finally {
+            if (checkDb != null) {
+                try { checkDb.close(); } catch (Exception ignored) {}
+            }
+        }
+
+        File destDir = resolveDestinationDir(kind, "");
+        if (!destDir.exists() && !destDir.mkdirs()) {
+            throw new IllegalStateException("Não foi possível criar pasta de módulos: " + destDir.getAbsolutePath());
+        }
+
+        File finalFile = overwrite
+            ? new File(destDir, src.getName())
+            : ensureUniqueModuleFile(destDir, src.getName());
+        File tmpFile = new File(destDir, finalFile.getName() + ".installing_" + System.currentTimeMillis() + ".tmp");
+
+        try (FileInputStream fis = new FileInputStream(src);
+             FileOutputStream fos = new FileOutputStream(tmpFile)) {
+            byte[] buf = new byte[16384];
+            int n;
+            while ((n = fis.read(buf)) > 0) {
+                fos.write(buf, 0, n);
+            }
+            fos.flush();
+        } catch (Exception e) {
+            tmpFile.delete();
+            throw e;
+        }
+
+        if (finalFile.exists()) {
+            deleteSqliteSidecars(finalFile);
+        }
+        if (!tmpFile.renameTo(finalFile)) {
+            tmpFile.delete();
+            throw new IllegalStateException("Falha ao concluir instalação do módulo em: " + finalFile.getAbsolutePath());
+        }
+
+        JSObject out = new JSObject();
+        out.put("ok", true);
+        out.put("kind", kind);
+        out.put("destinationKey", resolveDestinationKey(kind));
+        out.put("installedPath", finalFile.getAbsolutePath());
+        out.put("fileName", finalFile.getName());
+        out.put("sizeBytes", finalFile.length());
+        return out;
+    }
+
     private static File resolveDestinationDir(String kind, String customOutputDir) {
         if (customOutputDir != null && !customOutputDir.trim().isEmpty()) {
+            if ("STAGING".equalsIgnoreCase(customOutputDir.trim())) {
+                return getStagingDir();
+            }
             return new File(customOutputDir.trim());
         }
         String subPath;

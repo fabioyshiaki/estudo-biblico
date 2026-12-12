@@ -636,6 +636,22 @@ function createWebFallback() {
         message: 'A compilação SQLite (.mybible) requer o aplicativo Android instalado.'
       };
     },
+    async msbExtractDocument({ path = '' } = {}) {
+      return {
+        ok: false,
+        format: '',
+        fileName: shortFileName(path),
+        meta: { title: shortFileName(path), author: '', publisher: '', language: 'PT' },
+        pages: [],
+        error: 'Extração nativa de documentos requer o aplicativo Android instalado.'
+      };
+    },
+    async msbInstallModule() {
+      return {
+        ok: false,
+        message: 'A instalação do módulo (.mybible) requer o aplicativo Android instalado.'
+      };
+    },
     // Fallbacks Web para o Tradutor de PDF/EPUB por IA (Fase 17D)
     async dtListJobs() {
       const map = readMockJsonMap(MOCK_DT_STORAGE_KEY);
@@ -1279,6 +1295,30 @@ export const nativeBridge = {
       invokeMethod('msbCompileProject', {
         project: safeProj,
         outputDir: cleanOut,
+        overwrite: Boolean(overwrite)
+      })
+    );
+  },
+
+  msbExtractDocument(path) {
+    const cleanPath = String(path || '').trim();
+    return runLogged('MSB', 'msbExtractDocument', {
+      file: shortFileName(cleanPath)
+    }, () =>
+      invokeMethod('msbExtractDocument', { path: cleanPath })
+    );
+  },
+
+  msbInstallModule(stagingPath, kind = 'dictionary', overwrite = true) {
+    const cleanPath = String(stagingPath || '').trim();
+    const cleanKind = String(kind || 'dictionary').trim();
+    return runLogged('MSB', 'msbInstallModule', {
+      file: shortFileName(cleanPath),
+      kind: cleanKind
+    }, () =>
+      invokeMethod('msbInstallModule', {
+        stagingPath: cleanPath,
+        kind: cleanKind,
         overwrite: Boolean(overwrite)
       })
     );
