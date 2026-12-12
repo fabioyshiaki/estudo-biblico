@@ -863,5 +863,268 @@ html[data-theme] body .ev-menu-period-list {
   font-size: 13.4px;
 }
 
+/* ===========================
+   9. PERSONAGENS — FICHA, ÁRVORE COMPACTA, GRUPOS E TEMPO
+   =========================== */
+.pt-book-dist-count,
+.pt-tl-years,
+.pt-tl-span-tag,
+.pt-tl-scale-tick,
+.pt-meta-badge,
+.pt-group-card-meta,
+.pt-search-meta,
+.pt-tl-summary {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Barra rápida de ações no cabeçalho do Personagem e do Grupo */
+.pt-quick-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 8px 0 4px;
+}
+
+.pt-quick-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.pt-quick-btn {
+  min-height: 31px;
+  padding: 0 11px;
+  border-radius: var(--ds-radius-sm);
+  border: 1px solid var(--ds-border);
+  background: var(--ds-surface);
+  color: var(--text-main);
+  font-family: inherit;
+  font-size: 12.2px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: background-color 0.13s ease, border-color 0.13s ease;
+}
+
+.pt-quick-btn:hover {
+  background: var(--ds-surface-hover);
+}
+
+.pt-quick-btn--primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+
+.pt-quick-btn--primary:hover {
+  background: var(--accent);
+  filter: brightness(1.06);
+}
+
+/* Nó central compacto da Árvore quando não há cônjuges */
+.pt-tree-focus-pill {
+  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px 10px;
+  max-width: 100%;
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: 1.5px solid var(--pt-gender-accent, var(--accent));
+  background: var(--accent-soft);
+  color: var(--text-main);
+  box-sizing: border-box;
+}
+
+.pt-tree-focus-pill-name {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.pt-tree-focus-pill-meta {
+  font-size: 11.6px;
+  font-weight: 600;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Faixas compactas interativas no topo de Grupos e Tempo */
+.pt-inline-strip-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: var(--ds-radius-md);
+  border: 1px solid var(--ds-border);
+  background: var(--ds-surface-soft);
+}
+
+.pt-inline-strip {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.pt-inline-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.pt-strip-btn {
+  flex: 0 0 auto;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 7px;
+  border: 1px solid var(--ds-border);
+  border-left: 3px solid var(--pt-cat-color, var(--accent));
+  background: var(--ds-surface);
+  color: var(--text-main);
+  font-family: inherit;
+  font-size: 11.8px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  transition: background-color 0.13s ease, color 0.13s ease;
+}
+
+.pt-strip-btn.is-active {
+  background: var(--accent-soft);
+  border-color: rgba(44, 95, 138, 0.28);
+  border-left-color: var(--accent);
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.pt-inline-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.pt-strip-toggle {
+  min-height: 26px;
+  padding: 0 9px;
+  border-radius: 7px;
+  border: 1px solid var(--ds-border);
+  background: var(--ds-surface);
+  color: var(--text-main);
+  font-family: inherit;
+  font-size: 11.6px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.13s ease, border-color 0.13s ease, color 0.13s ease;
+}
+
+.pt-strip-toggle.is-active {
+  background: var(--accent-soft);
+  border-color: rgba(44, 95, 138, 0.3);
+  color: var(--accent);
+  font-weight: 700;
+}
+
+/* Cartões de Grupos com borda lateral por categoria */
+html[data-theme] body .pt-group-card {
+  border-radius: var(--ds-radius-md) !important;
+  border: 1px solid var(--ds-border) !important;
+  border-left: 3.5px solid var(--pt-cat-color, var(--accent)) !important;
+  background: var(--ds-surface) !important;
+  box-shadow: var(--ds-shadow-card);
+  transition: background-color 0.13s ease;
+}
+
+html[data-theme] body .pt-group-card:hover {
+  background: var(--ds-surface-hover) !important;
+}
+
+html[data-theme] body .pt-group-card.is-empty {
+  opacity: 0.72;
+}
+
+html[data-theme] body .pt-group-event-row {
+  border-radius: var(--ds-radius-sm) !important;
+  border: 1px solid var(--ds-border) !important;
+  border-left: 3.5px solid var(--ev-era-color, var(--accent)) !important;
+  background: var(--ds-surface) !important;
+}
+
+/* Banner de personagem em foco e melhoria de legibilidade na aba Tempo */
+.pt-tl-focus-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  border-radius: var(--ds-radius-md);
+  border: 1px solid rgba(44, 95, 138, 0.24);
+  border-left: 4px solid var(--accent);
+  background: var(--accent-soft);
+  color: var(--text-main);
+}
+
+.pt-tl-focus-banner-info {
+  display: inline-flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 13px;
+  min-width: 0;
+}
+
+.pt-tl-focus-banner-meta {
+  font-size: 11.8px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.pt-tl-focus-banner-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.pt-tl-focus-guide {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 0;
+  border-left: 1.5px dashed rgba(200, 125, 32, 0.55);
+  pointer-events: none;
+  z-index: 1;
+}
+
+/* Coluna esquerda mais confortável no tablet para evitar cortes nos nomes */
+html[data-theme] body .pt-tl-person-col {
+  width: 148px;
+}
+
+html[data-theme] body .pt-tl-scale-axis {
+  margin-left: 158px;
+}
+
+@media (max-width: 520px) {
+  html[data-theme] body .pt-tl-person-col {
+    width: 102px;
+  }
+  html[data-theme] body .pt-tl-scale-axis {
+    margin-left: 112px;
+  }
+}
+
 
 

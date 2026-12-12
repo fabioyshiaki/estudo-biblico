@@ -6,12 +6,12 @@ const THEOGRAPHIC_PEOPLE_URL = 'data/theographic-people.json';
 const MAX_HUMAN_LIFESPAN = 969; // Matusalém (Gênesis 5:27)
 
 export const PEOPLE_GROUP_CATEGORIES = [
-  { id: 'tribes', label: 'Tribos de Israel', shortLabel: 'Tribos', icon: '⛺' },
-  { id: 'offices', label: 'Ofícios e Liderança', shortLabel: 'Ofícios', icon: '👑' },
-  { id: 'nt_groups', label: 'Grupos do NT', shortLabel: 'Grupos NT', icon: '📜' },
-  { id: 'lineages', label: 'Linhagens e Genealogias', shortLabel: 'Linhagens', icon: '🌿' },
-  { id: 'nations', label: 'Povos e Nações', shortLabel: 'Povos', icon: '🌍' },
-  { id: 'other', label: 'Outros Grupos', shortLabel: 'Outros', icon: '👥' }
+  { id: 'tribes', label: 'Tribos de Israel', shortLabel: 'Tribos', icon: '', color: '#2f6f9f' },
+  { id: 'offices', label: 'Ofícios e Liderança', shortLabel: 'Ofícios', icon: '', color: '#9a6324' },
+  { id: 'nt_groups', label: 'Grupos do NT', shortLabel: 'Grupos NT', icon: '', color: '#3b7a57' },
+  { id: 'lineages', label: 'Linhagens e Genealogias', shortLabel: 'Linhagens', icon: '', color: '#6f4e7c' },
+  { id: 'nations', label: 'Povos e Nações', shortLabel: 'Povos', icon: '', color: '#5b6c7d' },
+  { id: 'other', label: 'Outros Grupos', shortLabel: 'Outros', icon: '', color: '#64748b' }
 ];
 
 const GROUP_CATEGORY_BY_ID = new Map(PEOPLE_GROUP_CATEGORIES.map((c) => [c.id, c]));
@@ -106,6 +106,10 @@ const SHORT_BOOK_ABBR = [
 ];
 
 const EPITHET_MAP = {
+  'christ': 'Cristo',
+  'the christ': 'o Cristo',
+  'messiah': 'Messias',
+  'the messiah': 'o Messias',
   'the baptist': 'o Batista',
   'baptist': 'o Batista',
   'iscariot': 'Iscariotes',
@@ -652,6 +656,7 @@ function hydratePeoplePayload(payload) {
         category: catMeta.id,
         categoryLabel: catMeta.label,
         categoryIcon: catMeta.icon,
+        categoryColor: catMeta.color || '#64748b',
         description,
         verses,
         bookCounts,
@@ -1194,6 +1199,7 @@ export async function searchPeople(query = '', limitOrOptions = 60) {
   const gIdx = opts.groupIndex !== undefined && opts.groupIndex !== null ? toInt(opts.groupIndex, -1) : -1;
   const genderFilter = String(opts.gender || '').trim().toUpperCase();
   const properFilter = String(opts.properFilter || 'all').trim().toLowerCase();
+  const sortBy = String(opts.sortBy || 'mentions').trim().toLowerCase();
 
   const normQ = normalizeAscii(query);
   const tokens = normQ ? normQ.split(/\s+/).filter(Boolean) : [];
@@ -1233,11 +1239,19 @@ export async function searchPeople(query = '', limitOrOptions = 60) {
     scored.push({ p, rank });
   }
 
-  scored.sort((a, b) => (
-    (b.rank - a.rank) ||
-    (b.p.verseCount - a.p.verseCount) ||
-    a.p.name.localeCompare(b.p.name, 'pt')
-  ));
+  scored.sort((a, b) => {
+    if (b.rank !== a.rank) return b.rank - a.rank;
+    if (sortBy === 'name') {
+      return a.p.name.localeCompare(b.p.name, 'pt') || (b.p.verseCount - a.p.verseCount);
+    }
+    if (sortBy === 'chronological') {
+      const aY = a.p.birthYear !== null ? a.p.birthYear : (a.p.deathYear !== null ? a.p.deathYear : 999999);
+      const bY = b.p.birthYear !== null ? b.p.birthYear : (b.p.deathYear !== null ? b.p.deathYear : 999999);
+      if (aY !== bY) return aY - bY;
+      return (b.p.verseCount - a.p.verseCount) || a.p.name.localeCompare(b.p.name, 'pt');
+    }
+    return (b.p.verseCount - a.p.verseCount) || a.p.name.localeCompare(b.p.name, 'pt');
+  });
 
   return scored.slice(0, maxItems).map((entry) => toPersonSummary(entry.p));
 }

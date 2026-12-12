@@ -166,9 +166,43 @@ function hasBothValidLifeYears(p) {
   return Boolean(hasBirth && hasDeath && getValidAgeYears(p) !== null);
 }
 
+function personHasAnyTimelineDate(p) {
+  if (!p || p.isNonMortal || p.isDivine) return false;
+  const hasBirth = p.birthYear !== null && p.birthYear !== undefined && Number.isFinite(Number(p.birthYear));
+  const hasDeath = p.deathYear !== null && p.deathYear !== undefined && Number.isFinite(Number(p.deathYear));
+  return hasBirth || hasDeath;
+}
+
+function getPersonLifeSpanYears(p) {
+  if (!personHasAnyTimelineDate(p)) return null;
+  const hasBirth = p.birthYear !== null && p.birthYear !== undefined && Number.isFinite(Number(p.birthYear));
+  const hasDeath = p.deathYear !== null && p.deathYear !== undefined && Number.isFinite(Number(p.deathYear));
+  const validAge = getValidAgeYears(p);
+  const useDeath = hasDeath && (!hasBirth || validAge !== null);
+  const s = hasBirth ? Number(p.birthYear) : Number(p.deathYear);
+  const e = useDeath ? Number(p.deathYear) : s;
+  return {
+    start: Math.min(s, e),
+    end: Math.max(s, e)
+  };
+}
+
+function arePeopleContemporaries(a, b) {
+  const sa = getPersonLifeSpanYears(a);
+  const sb = getPersonLifeSpanYears(b);
+  if (!sa || !sb) return false;
+  // Considera contemporâneos se as faixas de vida se sobrepõem (com margem de 10 anos quando só há 1 data)
+  const padA = sa.start === sa.end ? 15 : 0;
+  const padB = sb.start === sb.end ? 15 : 0;
+  return (sa.start - padA) <= (sb.end + padB) && (sb.start - padB) <= (sa.end + padA);
+}
+
 function formatPersonSubtitle(p) {
   const parts = [];
-  if (p.disambiguation && (!p.surname || p.disambiguation.toLowerCase() !== p.surname.toLowerCase())) {
+  const normName = normalizeAscii(p.name);
+  const normSurname = normalizeAscii(p.surname);
+  const normDis = normalizeAscii(p.disambiguation);
+  if (p.disambiguation && normDis !== normName && normDis !== normSurname) {
     parts.push(p.disambiguation);
   }
   if (p.isDivine) {
@@ -179,13 +213,10 @@ function formatPersonSubtitle(p) {
     parts.push(p.lifespanLabel);
   }
   if (p.verseCount > 0) {
-    parts.push(`${p.verseCount} ${p.verseCount === 1 ? 'menção' : 'menções'}`);
+    parts.push(`${Number(p.verseCount).toLocaleString('pt-BR')} ${p.verseCount === 1 ? 'menção' : 'menções'}`);
   }
   if (!p.isProperName) {
     parts.push('anônimo');
-  }
-  if (!parts.length && p.originalName && p.originalName.toLowerCase() !== p.name.toLowerCase()) {
-    parts.push(p.originalName);
   }
   return parts.join(' • ');
 }
@@ -281,6 +312,7 @@ export async function openPeopleTreeModal({
     familyContext: null,
     history: [],
     searchQuery: savedMem && typeof savedMem.searchQuery === 'string' ? savedMem.searchQuery : '',
+    searchSort: savedMem && typeof savedMem.searchSort === 'string' ? savedMem.searchSort : 'mentions',
     selectedGroupIdx: savedMem && Number.isFinite(Number(savedMem.selectedGroupIdx))
       ? Number(savedMem.selectedGroupIdx)
       : -1,
@@ -290,6 +322,8 @@ export async function openPeopleTreeModal({
     searchBuilt: false,
     timelineEra: savedMem && typeof savedMem.timelineEra === 'string' ? savedMem.timelineEra : 'all',
     timelineCompleteness: savedMem && savedMem.timelineCompleteness === 'both' ? 'both' : 'all',
+    timelineSort: savedMem && typeof savedMem.timelineSort === 'string' ? savedMem.timelineSort : 'chronological',
+    timelineOnlyContemp: false,
     timelineQuery: savedMem && typeof savedMem.timelineQuery === 'string' ? savedMem.timelineQuery : '',
     timelineBuilt: false,
     timelinePeopleCache: null,
@@ -306,6 +340,8 @@ export async function openPeopleTreeModal({
     groupRelatedEvents: [],
     groupCategoryFilter: savedMem && typeof savedMem.groupCategory === 'string' ? savedMem.groupCategory : 'all',
     groupSearchQuery: savedMem && typeof savedMem.groupQuery === 'string' ? savedMem.groupQuery : '',
+    groupSort: savedMem && typeof savedMem.groupSort === 'string' ? savedMem.groupSort : 'members',
+    hideEmptyGroups: Boolean(savedMem && savedMem.hideEmptyGroups),
     groupBookFilter: 0,
     showAllGroupMembers: false,
     showAllGroupVerses: false,
@@ -320,12 +356,16 @@ export async function openPeopleTreeModal({
       groupIndex: state.activeGroupIndex,
       groupCategory: state.groupCategoryFilter,
       groupQuery: state.groupSearchQuery,
+      groupSort: state.groupSort,
+      hideEmptyGroups: state.hideEmptyGroups,
       searchQuery: state.searchQuery,
+      searchSort: state.searchSort,
       selectedGroupIdx: state.selectedGroupIdx,
       filterGender: state.filterGender,
       filterProper: state.filterProper,
       timelineEra: state.timelineEra,
       timelineCompleteness: state.timelineCompleteness,
+      timelineSort: state.timelineSort,
       timelineQuery: state.timelineQuery,
       ...extra
     });
@@ -388,7 +428,8 @@ export async function openPeopleTreeModal({
       state.searchQuery.trim() ||
       state.selectedGroupIdx >= 0 ||
       state.filterGender ||
-      state.filterProper !== 'all'
+      state.filterProper !== 'all' ||
+      state.searchSort !== 'mentions'
     );
   }
 
@@ -396,7 +437,18 @@ export async function openPeopleTreeModal({
     return Boolean(
       state.timelineQuery.trim() ||
       state.timelineEra !== 'all' ||
-      state.timelineCompleteness === 'both'
+      state.timelineCompleteness === 'both' ||
+      state.timelineSort !== 'chronological' ||
+      state.timelineOnlyContemp
+    );
+  }
+
+  function hasGroupIndexFilter() {
+    return Boolean(
+      state.groupCategoryFilter !== 'all' ||
+      state.groupSearchQuery.trim() ||
+      state.groupSort !== 'members' ||
+      state.hideEmptyGroups
     );
   }
 
@@ -421,36 +473,47 @@ export async function openPeopleTreeModal({
         const found = getAllPeopleGroups().find((g) => Number(g.index) === Number(state.activeGroupIndex));
         if (found) return found.name;
       }
+      if (state.groupCategoryFilter !== 'all') {
+        const cat = getPeopleGroupCategories().find((c) => c.id === state.groupCategoryFilter);
+        if (cat) return `Grupos • ${cat.shortLabel}`;
+      }
       return 'Escolher grupo';
     }
 
     if (state.viewMode === 'timeline') {
       const q = state.timelineQuery.trim();
       if (q) return `Filtro: "${q}"`;
+      const bits = [];
       const eraLbl = TIMELINE_ERA_SHORT[state.timelineEra] || 'Todas';
-      if (state.timelineCompleteness === 'both') {
-        return `${eraLbl} • Nasc. e morte`;
-      }
-      return eraLbl === 'Todas' ? 'Filtrar tempo • Todas' : `Período: ${eraLbl}`;
+      bits.push(eraLbl === 'Todas' ? 'Todas as épocas' : eraLbl);
+      if (state.timelineOnlyContemp) bits.push('Contemporâneos');
+      else if (state.timelineCompleteness === 'both') bits.push('Nasc. e morte');
+      if (state.timelineSort === 'lifespan') bits.push('Maior idade');
+      else if (state.timelineSort === 'mentions') bits.push('Mais citados');
+      else if (state.timelineSort === 'name') bits.push('A–Z');
+      return bits.join(' • ');
     }
 
     const q = state.searchQuery.trim();
     if (q) return `Buscar: "${q}"`;
-    if (state.filterGender === 'M') return 'Buscar • Homens';
-    if (state.filterGender === 'F') return 'Buscar • Mulheres';
-    return 'Buscar';
+    const bits = ['Buscar'];
+    if (state.filterGender === 'M') bits.push('Homens');
+    else if (state.filterGender === 'F') bits.push('Mulheres');
+    if (state.searchSort === 'name') bits.push('A–Z');
+    else if (state.searchSort === 'chronological') bits.push('Época');
+    return bits.join(' • ');
   }
 
   function getSecondaryBoxTitle() {
-    if (state.viewMode === 'groups') return 'Escolher grupo bíblico';
-    if (state.viewMode === 'timeline') return 'Filtrar linha do tempo por personagem, período e datas';
-    return 'Buscar personagens por nome ou gênero';
+    if (state.viewMode === 'groups') return 'Escolher, filtrar ou ordenar grupos bíblicos';
+    if (state.viewMode === 'timeline') return 'Filtrar e ordenar linha do tempo de personagens';
+    return 'Buscar, filtrar ou ordenar personagens';
   }
 
   function hasSecondaryBoxDot() {
-    if (state.viewMode === 'groups') return state.activeGroupIndex >= 0;
+    if (state.viewMode === 'groups') return state.activeGroupIndex >= 0 || hasGroupIndexFilter();
     if (state.viewMode === 'timeline') return hasTimelineFilter();
-    return Boolean(state.searchQuery.trim() || state.filterGender);
+    return Boolean(state.searchQuery.trim() || state.filterGender || state.searchSort !== 'mentions');
   }
 
   function switchPeopleViewMode(nextMode) {
@@ -489,7 +552,7 @@ export async function openPeopleTreeModal({
     const treeHint = focusPerson ? getPersonDisplayName(focusPerson) : 'Genealogia';
     const grpHint = (state.activeGroupIndex >= 0 && state.groupDetailContext && state.groupDetailContext.group)
       ? state.groupDetailContext.group.name
-      : `${allGroups.length} grupos`;
+      : `${allGroups.length.toLocaleString('pt-BR')} grupos`;
     const timeHint = TIMELINE_ERA_SHORT[state.timelineEra] || 'Cronologia';
 
     openPeoplePrimaryDropdown({
@@ -516,10 +579,21 @@ export async function openPeopleTreeModal({
     syncUnifiedTopbar();
 
     if (state.viewMode === 'groups') {
+      const refreshGroupsIfIndex = () => {
+        syncUnifiedTopbar();
+        if (state.viewMode === 'groups' && state.activeGroupIndex < 0) {
+          renderGroupsIndexView();
+        }
+      };
       openPeopleGroupsSelectorDropdown({
         hostEl: menuHostEl,
         groups: getAllPeopleGroups(),
+        categories: getPeopleGroupCategories(),
         activeGroupIndex: state.activeGroupIndex,
+        activeCategory: state.groupCategoryFilter,
+        groupQuery: state.groupSearchQuery,
+        groupSort: state.groupSort,
+        hideEmptyGroups: state.hideEmptyGroups,
         onSelectGroup: (chosenIdx) => {
           if (chosenIdx >= 0) {
             openGroupDetail(chosenIdx);
@@ -534,6 +608,26 @@ export async function openPeopleTreeModal({
             renderGroupsIndexView();
           }
         },
+        onChangeCategory: (cat) => {
+          state.groupCategoryFilter = cat || 'all';
+          persistPeopleState({ scrollTop: 0 });
+          refreshGroupsIfIndex();
+        },
+        onChangeQuery: (q) => {
+          state.groupSearchQuery = q || '';
+          persistPeopleState({ scrollTop: 0 });
+          refreshGroupsIfIndex();
+        },
+        onChangeSort: (s) => {
+          state.groupSort = s || 'members';
+          persistPeopleState({ scrollTop: 0 });
+          refreshGroupsIfIndex();
+        },
+        onToggleHideEmpty: (val) => {
+          state.hideEmptyGroups = Boolean(val);
+          persistPeopleState({ scrollTop: 0 });
+          refreshGroupsIfIndex();
+        },
         onClose: () => {
           state.activeTopMenu = '';
           syncUnifiedTopbar();
@@ -543,11 +637,16 @@ export async function openPeopleTreeModal({
     }
 
     if (state.viewMode === 'timeline') {
+      const focusP = getTimelineFocusPerson();
       openPeopleTimelineFilterDropdown({
         hostEl: menuHostEl,
         timelineQuery: state.timelineQuery,
         timelineEra: state.timelineEra,
         timelineCompleteness: state.timelineCompleteness,
+        timelineSort: state.timelineSort,
+        timelineOnlyContemp: state.timelineOnlyContemp,
+        focusPersonName: focusP ? getPersonDisplayName(focusP) : '',
+        canFilterContemp: Boolean(focusP && personHasAnyTimelineDate(focusP)),
         totalInEra: state.timelineStats.totalInEra,
         totalBothInEra: state.timelineStats.totalBothInEra,
         summaryText: state.timelineStats.summaryText,
@@ -570,10 +669,23 @@ export async function openPeopleTreeModal({
           updateTimelineChart({ scrollToFocus: false });
           if (bodyEl) bodyEl.scrollTop = 0;
         },
+        onSelectSort: (sortKey) => {
+          state.timelineSort = sortKey || 'chronological';
+          persistPeopleState({ scrollTop: 0 });
+          updateTimelineChart({ scrollToFocus: false });
+          if (bodyEl) bodyEl.scrollTop = 0;
+        },
+        onToggleContemp: () => {
+          state.timelineOnlyContemp = !state.timelineOnlyContemp;
+          updateTimelineChart({ scrollToFocus: false });
+          if (bodyEl) bodyEl.scrollTop = 0;
+        },
         onClear: () => {
           state.timelineQuery = '';
           state.timelineEra = 'all';
           state.timelineCompleteness = 'all';
+          state.timelineSort = 'chronological';
+          state.timelineOnlyContemp = false;
           const inlineInp = bodyEl && bodyEl.querySelector('#pt-tl-search-input');
           if (inlineInp) inlineInp.value = '';
           persistPeopleState({ scrollTop: 0 });
@@ -588,7 +700,7 @@ export async function openPeopleTreeModal({
       return;
     }
 
-    // Árvore / Buscar: 2ª caixa sem grupos e sem filtro de anônimos/próprios
+    // Árvore / Buscar
     const syncInlineSearchIfVisible = () => {
       if (state.viewMode === 'search' && state.searchBuilt && bodyEl) {
         const mainInp = bodyEl.querySelector('#pt-search-input');
@@ -601,13 +713,15 @@ export async function openPeopleTreeModal({
       hostEl: menuHostEl,
       searchQuery: state.searchQuery,
       filterGender: state.filterGender,
+      sortBy: state.searchSort,
       activePersonId: state.activePersonId,
       buildPersonCardHtml,
-      runQuery: ({ query, gender }) => searchPeople(query, {
-        limit: 45,
+      runQuery: ({ query, gender, sortBy }) => searchPeople(query, {
+        limit: 60,
         groupIndex: -1,
         gender,
-        properFilter: 'all'
+        properFilter: 'all',
+        sortBy
       }),
       onChangeQuery: (q) => {
         state.searchQuery = q;
@@ -621,9 +735,16 @@ export async function openPeopleTreeModal({
         syncUnifiedTopbar();
         syncInlineSearchIfVisible();
       },
+      onChangeSort: (s) => {
+        state.searchSort = s || 'mentions';
+        persistPeopleState({ scrollTop: 0 });
+        syncUnifiedTopbar();
+        syncInlineSearchIfVisible();
+      },
       onClear: () => {
         state.searchQuery = '';
         state.filterGender = '';
+        state.searchSort = 'mentions';
         persistPeopleState({ scrollTop: 0 });
         syncUnifiedTopbar();
         syncInlineSearchIfVisible();
@@ -890,10 +1011,10 @@ export async function openPeopleTreeModal({
     return `
       <section class="pt-section-card">
         <div class="pt-section-head">
-          <span class="pt-section-label">Onde mais aparece (${bookCounts.length} livros)</span>
+          <span class="pt-section-label">Onde mais aparece (${bookCounts.length.toLocaleString('pt-BR')} livros)</span>
           ${activeBookFilter > 0
             ? `<button type="button" class="pt-mini-btn" id="${escapeHtml(clearBtnId)}">Todos os livros</button>`
-            : '<span class="pt-section-sub">Proporção entre livros e % do total</span>'}
+            : '<span class="pt-section-sub">Toque em um livro para filtrar as passagens</span>'}
         </div>
         <div class="pt-book-dist-list">
           ${bookCounts.map((bc) => {
@@ -902,7 +1023,7 @@ export async function openPeopleTreeModal({
             const rawShare = (cnt / totalMentionsRef) * 100;
             const shareLabel = rawShare > 0 && rawShare < 1 ? '<1%' : `${Math.round(rawShare)}%`;
             const isAct = Number(activeBookFilter) === Number(bc.book);
-            const tip = `${bc.bookName}: ${cnt} de ${totalMentionsRef} passagens (${shareLabel})`;
+            const tip = `${bc.bookName}: ${cnt.toLocaleString('pt-BR')} de ${totalMentionsRef.toLocaleString('pt-BR')} passagens (${shareLabel})`;
             return `
               <button type="button" class="pt-book-dist-row${isAct ? ' is-active' : ''}" ${rowAttr}="${bc.book}" title="${escapeHtml(tip)}">
                 <span class="pt-book-dist-name">${escapeHtml(bc.bookName)}</span>
@@ -910,7 +1031,7 @@ export async function openPeopleTreeModal({
                   <span class="pt-book-dist-bar" style="width:${barPct}%;"></span>
                 </span>
                 <span class="pt-book-dist-count">
-                  <span>${cnt}</span>
+                  <span>${cnt.toLocaleString('pt-BR')}</span>
                   <span class="pt-book-dist-pct">(${escapeHtml(shareLabel)})</span>
                 </span>
               </button>
@@ -954,7 +1075,7 @@ export async function openPeopleTreeModal({
       const gridCls = parentEntries.length > 1 ? 'pt-rel-grid' : 'pt-rel-list';
       tiers.push(`
         <div class="pt-tree-tier">
-          <span class="pt-tree-tier-label">Pais e Mães (${parentEntries.length})</span>
+          <span class="pt-tree-tier-label">Pais e Mães (${parentEntries.length.toLocaleString('pt-BR')})</span>
           <div class="${gridCls}">
             ${parentEntries.map((e) => buildPersonCardHtml(e.person, { roleTag: e.role })).join('')}
           </div>
@@ -966,32 +1087,41 @@ export async function openPeopleTreeModal({
     const focusSpanText = p.isDivine
       ? 'Eterno'
       : (p.isNonMortal ? 'Ser espiritual' : (p.lifespanLabel || ''));
-    const focusMeta = [p.disambiguation, focusSpanText].filter(Boolean).join(' • ');
+    const normFocusDis = normalizeAscii(p.disambiguation);
+    const cleanDis = (p.disambiguation && normFocusDis !== normalizeAscii(p.name)) ? p.disambiguation : '';
+    const focusMeta = [cleanDis, focusSpanText].filter(Boolean).join(' • ');
 
-    tiers.push(`
-      <div class="pt-tree-tier">
-        <span class="pt-tree-tier-label">${spouses.length ? `Em foco e Cônjuge${spouses.length > 1 ? 's' : ''} (${spouses.length})` : 'Personagem em foco'}</span>
-        <div class="pt-tree-center-row">
-          <div class="pt-tree-focus-node" style="--pt-gender-accent:${escapeHtml(accent)};">
-            <span class="pt-person-name">${escapeHtml(getPersonDisplayName(p))}</span>
-            ${focusMeta ? `<span class="pt-person-sub">${escapeHtml(focusMeta)}</span>` : ''}
-          </div>
-          ${spouses.length ? `
+    if (spouses.length) {
+      tiers.push(`
+        <div class="pt-tree-tier">
+          <span class="pt-tree-tier-label">Em foco e Cônjuge${spouses.length > 1 ? 's' : ''} (${spouses.length.toLocaleString('pt-BR')})</span>
+          <div class="pt-tree-center-row">
+            <div class="pt-tree-focus-node" style="--pt-gender-accent:${escapeHtml(accent)};">
+              <span class="pt-person-name">${escapeHtml(getPersonDisplayName(p))}</span>
+              ${focusMeta ? `<span class="pt-person-sub">${escapeHtml(focusMeta)}</span>` : ''}
+            </div>
             <span class="pt-spouse-link" aria-hidden="true">&amp;</span>
             <div class="pt-tree-spouses-col">
               ${spouses.map((sp) => buildPersonCardHtml(sp, { roleTag: 'Cônjuge' })).join('')}
             </div>
-          ` : ''}
+          </div>
         </div>
-      </div>
-    `);
+      `);
+    } else {
+      tiers.push(`
+        <div class="pt-tree-focus-pill" style="--pt-gender-accent:${escapeHtml(accent)};">
+          <span class="pt-tree-focus-pill-name">${escapeHtml(getPersonDisplayName(p))}</span>
+          ${focusMeta ? `<span class="pt-tree-focus-pill-meta">${escapeHtml(focusMeta)}</span>` : ''}
+        </div>
+      `);
+    }
 
     if (children.length) {
       const gridCls = children.length > 1 ? 'pt-rel-grid' : 'pt-rel-list';
       tiers.push('<div class="pt-tree-connector" aria-hidden="true"></div>');
       tiers.push(`
         <div class="pt-tree-tier">
-          <span class="pt-tree-tier-label">Filhos e Filhas (${children.length})</span>
+          <span class="pt-tree-tier-label">Filhos e Filhas (${children.length.toLocaleString('pt-BR')})</span>
           <div class="${gridCls}">
             ${children.map((ch) => buildPersonCardHtml(ch, {
               roleTag: ch.gender === 'F' ? 'Filha' : (ch.gender === 'M' ? 'Filho' : '')
@@ -1037,6 +1167,7 @@ export async function openPeopleTreeModal({
     const birthYearStr = isNonMortal ? '' : formatYearOnly(p.birthYear);
     const deathYearStr = isNonMortal ? '' : formatYearOnly(p.deathYear);
     const validAge = getValidAgeYears(p);
+    const hasTimelineDate = personHasAnyTimelineDate(p);
 
     const alsoCalledHtml = Array.isArray(p.alsoCalled) && p.alsoCalled.length
       ? `<div class="pt-also-called"><strong>Também chamado(a) de:</strong> ${escapeHtml(p.alsoCalled.map((a) => a.name).join(', '))}</div>`
@@ -1058,13 +1189,13 @@ export async function openPeopleTreeModal({
     } else if (isNonMortal) {
       badges.push('<span class="pt-meta-badge pt-meta-badge--eternal">Ser espiritual</span>');
     } else if (validAge) {
-      badges.push(`<span class="pt-meta-badge pt-meta-badge--age">~${validAge} ${validAge === 1 ? 'ano' : 'anos'} de vida</span>`);
+      badges.push(`<span class="pt-meta-badge pt-meta-badge--age">~${validAge.toLocaleString('pt-BR')} ${validAge === 1 ? 'ano' : 'anos'} de vida</span>`);
     } else {
       badges.push('<span class="pt-meta-badge pt-meta-badge--unknown">Idade indeterminada</span>');
     }
 
     if (p.verseCount > 0) {
-      badges.push(`<span class="pt-meta-badge pt-meta-badge--mentions">${p.verseCount} ${p.verseCount === 1 ? 'menção' : 'menções'} na Bíblia</span>`);
+      badges.push(`<span class="pt-meta-badge pt-meta-badge--mentions">${Number(p.verseCount).toLocaleString('pt-BR')} ${p.verseCount === 1 ? 'menção' : 'menções'} na Bíblia</span>`);
     }
 
     const hasBirthPlace = Boolean(!isNonMortal && p.birthPlace && p.birthPlace.name);
@@ -1095,12 +1226,12 @@ export async function openPeopleTreeModal({
     const groupsHtml = Array.isArray(p.groups) && p.groups.length
       ? `
         <div class="pt-groups-block">
-          <span class="pt-bio-label">Grupos bíblicos (${p.groups.length})</span>
+          <span class="pt-bio-label">Grupos bíblicos (${p.groups.length.toLocaleString('pt-BR')})</span>
           <div class="pt-verses-wrap">
             ${p.groups.map((g) => `
               <button type="button" class="pt-group-chip" data-pt-open-group="${g.index}" title="Abrir ficha do grupo ${escapeHtml(g.name)}">
                 <span>${escapeHtml(g.name)}</span>
-                ${g.memberCount > 0 ? `<span class="pt-group-count">(${g.memberCount})</span>` : ''}
+                ${g.memberCount > 0 ? `<span class="pt-group-count">(${Number(g.memberCount).toLocaleString('pt-BR')})</span>` : ''}
               </button>
             `).join('')}
           </div>
@@ -1115,7 +1246,7 @@ export async function openPeopleTreeModal({
       ? `
         <section class="pt-section-card">
           <div class="pt-section-head">
-            <span class="pt-section-label">Irmãos e Irmãs (${siblings.length})</span>
+            <span class="pt-section-label">Irmãos e Irmãs (${siblings.length.toLocaleString('pt-BR')})</span>
           </div>
           <div class="${siblings.length > 1 ? 'pt-rel-grid' : 'pt-rel-list'}">
             ${siblings.map((sb) => buildPersonCardHtml(sb, {
@@ -1131,11 +1262,13 @@ export async function openPeopleTreeModal({
       ? `
         <section class="pt-section-card">
           <div class="pt-section-head">
-            <span class="pt-section-label">Outros com o nome "${escapeHtml(p.name)}" (${homonyms.length})</span>
+            <span class="pt-section-label">Outros com o nome "${escapeHtml(p.name)}" (${homonyms.length.toLocaleString('pt-BR')})</span>
           </div>
           <div class="pt-homonyms-wrap">
             ${homonyms.slice(0, 14).map((h) => {
-              const hSub = h.disambiguation || h.surname || h.lifespanLabel || (h.verseCount > 0 ? `${h.verseCount} menções` : `#${h.id}`);
+              const normHDis = normalizeAscii(h.disambiguation);
+              const cleanHDis = (h.disambiguation && normHDis !== normalizeAscii(h.name)) ? h.disambiguation : '';
+              const hSub = cleanHDis || h.surname || h.lifespanLabel || (h.verseCount > 0 ? `${Number(h.verseCount).toLocaleString('pt-BR')} menções` : `#${h.id}`);
               return `
                 <button type="button" class="pt-homonym-pill" data-pt-open-id="${h.id}">
                   <span>${escapeHtml(h.name)}</span>
@@ -1155,6 +1288,7 @@ export async function openPeopleTreeModal({
     });
 
     const allVerses = Array.isArray(p.verses) ? p.verses : [];
+    const firstVerse = allVerses.length ? allVerses[0] : null;
     const filteredVerses = state.selectedBookFilter > 0
       ? allVerses.filter(([b]) => Number(b) === Number(state.selectedBookFilter))
       : allVerses;
@@ -1168,8 +1302,8 @@ export async function openPeopleTreeModal({
       : '';
 
     const versesTitle = activeFilterBookName
-      ? `Passagens em ${activeFilterBookName} (${filteredVerses.length})`
-      : `Passagens (${p.verseCount > allVerses.length ? `${allVerses.length} principais de ${p.verseCount}` : allVerses.length})`;
+      ? `Passagens em ${activeFilterBookName} (${filteredVerses.length.toLocaleString('pt-BR')})`
+      : `Passagens (${p.verseCount > allVerses.length ? `${allVerses.length.toLocaleString('pt-BR')} principais de ${Number(p.verseCount).toLocaleString('pt-BR')}` : allVerses.length.toLocaleString('pt-BR')})`;
 
     const versesHtml = allVerses.length
       ? `
@@ -1192,16 +1326,40 @@ export async function openPeopleTreeModal({
                 `).join('')
               : '<span class="pt-section-sub">As menções deste livro estão além da amostra inicial de versículos.</span>'}
             ${remainingVerses > 0
-              ? buildAutoLoadSentinelHtml({ id: 'pt-btn-more-verses', text: `Carregando mais passagens (${remainingVerses} restantes)...` })
+              ? buildAutoLoadSentinelHtml({ id: 'pt-btn-more-verses', text: `Carregando mais passagens (${remainingVerses.toLocaleString('pt-BR')} restantes)...` })
               : ''}
           </div>
         </section>
       `
       : '';
 
+    const normDis = normalizeAscii(p.disambiguation);
     const showDisambigPill = Boolean(
-      p.disambiguation && (!p.surname || p.disambiguation.toLowerCase() !== p.surname.toLowerCase())
+      p.disambiguation &&
+      normDis !== normalizeAscii(p.name) &&
+      (!p.surname || normDis !== normalizeAscii(p.surname))
     );
+
+    const quickBarHtml = `
+      <div class="pt-quick-bar">
+        <div class="pt-quick-group">
+          ${state.history.length > 0 ? '<button type="button" class="pt-quick-btn" id="pt-btn-prev-hist">&larr; Anterior</button>' : ''}
+          ${hasTimelineDate ? '<button type="button" class="pt-quick-btn" id="pt-btn-open-timeline">Ver no Tempo</button>' : ''}
+          <button type="button" class="pt-quick-btn" id="pt-btn-lookup-dict" title="Buscar ${escapeHtml(p.name)} nos dicionários disponíveis">Dicionário</button>
+        </div>
+        ${firstVerse ? `
+          <div class="pt-quick-group">
+            <button
+              type="button"
+              class="pt-quick-btn pt-quick-btn--primary"
+              data-pt-nav-book="${firstVerse[0]}"
+              data-pt-nav-chap="${firstVerse[1]}"
+              data-pt-nav-verse="${firstVerse[2]}"
+            >Abrir ${escapeHtml(formatCompactRef(firstVerse[0], firstVerse[1], firstVerse[2]))}</button>
+          </div>
+        ` : ''}
+      </div>
+    `;
 
     bodyEl.innerHTML = `
       <div class="pt-family-wrap">
@@ -1211,17 +1369,10 @@ export async function openPeopleTreeModal({
               <h2 class="pt-focus-name">${escapeHtml(p.name)}</h2>
               ${p.surname ? `<span class="pt-focus-epithet">${escapeHtml(p.surname)}</span>` : ''}
               ${showDisambigPill ? `<span class="pt-focus-disambig">${escapeHtml(p.disambiguation)}</span>` : ''}
-              ${p.originalName && p.originalName.toLowerCase() !== p.name.toLowerCase()
-                ? `<span class="pt-focus-orig">(${escapeHtml(p.originalName)})</span>`
-                : ''}
-            </div>
-            <div class="pt-focus-actions">
-              <button type="button" class="pt-dict-btn" id="pt-btn-lookup-dict" title="Buscar ${escapeHtml(p.name)} nos dicionários disponíveis">
-                <span>Dicionário</span>
-              </button>
             </div>
           </div>
 
+          ${quickBarHtml}
           ${alsoCalledHtml}
           ${badges.length ? `<div class="pt-badges-row">${badges.join('')}</div>` : ''}
           ${bioGridHtml}
@@ -1245,6 +1396,20 @@ export async function openPeopleTreeModal({
     } else if (!applyPendingScrollIfAny()) {
       bodyEl.scrollTop = 0;
     }
+
+    bodyEl.querySelector('#pt-btn-prev-hist')?.addEventListener('click', () => {
+      if (state.history.length > 0) {
+        const prevId = state.history.pop();
+        selectPerson(prevId, { pushHistory: false, switchToFamily: true });
+      }
+    });
+
+    bodyEl.querySelector('#pt-btn-open-timeline')?.addEventListener('click', () => {
+      state.timelineEra = 'all';
+      state.timelineQuery = '';
+      state.timelineOnlyContemp = false;
+      switchPeopleViewMode('timeline');
+    });
 
     bodyEl.querySelector('#pt-btn-lookup-dict')?.addEventListener('click', () => {
       const fallbacks = [];
@@ -1391,6 +1556,7 @@ export async function openPeopleTreeModal({
     });
 
     const allVerses = Array.isArray(ctx.verses) ? ctx.verses : [];
+    const firstVerse = allVerses.length ? allVerses[0] : null;
     const filteredVerses = state.groupBookFilter > 0
       ? allVerses.filter(([b]) => Number(b) === Number(state.groupBookFilter))
       : allVerses;
@@ -1401,8 +1567,8 @@ export async function openPeopleTreeModal({
     const activeFilterBookName = state.groupBookFilter > 0 ? (getBookName(state.groupBookFilter) || '') : '';
 
     const versesTitle = activeFilterBookName
-      ? `Passagens em ${activeFilterBookName} (${filteredVerses.length})`
-      : `Passagens relacionadas (${ctx.totalVerseCount > allVerses.length ? `${allVerses.length} principais de ${ctx.totalVerseCount}` : allVerses.length})`;
+      ? `Passagens em ${activeFilterBookName} (${filteredVerses.length.toLocaleString('pt-BR')})`
+      : `Passagens relacionadas (${ctx.totalVerseCount > allVerses.length ? `${allVerses.length.toLocaleString('pt-BR')} principais de ${Number(ctx.totalVerseCount).toLocaleString('pt-BR')}` : allVerses.length.toLocaleString('pt-BR')})`;
 
     const versesHtml = allVerses.length
       ? `
@@ -1425,7 +1591,7 @@ export async function openPeopleTreeModal({
                 `).join('')
               : '<span class="pt-section-sub">As passagens deste livro estão além da amostra principal.</span>'}
             ${remainingVerses > 0
-              ? buildAutoLoadSentinelHtml({ id: 'pt-btn-more-grp-verses', text: `Carregando mais passagens (${remainingVerses} restantes)...` })
+              ? buildAutoLoadSentinelHtml({ id: 'pt-btn-more-grp-verses', text: `Carregando mais passagens (${remainingVerses.toLocaleString('pt-BR')} restantes)...` })
               : ''}
           </div>
         </section>
@@ -1437,15 +1603,14 @@ export async function openPeopleTreeModal({
       ? `
         <section class="pt-section-card">
           <div class="pt-section-head">
-            <span class="pt-section-label">Eventos relacionados (${relEvents.length})</span>
+            <span class="pt-section-label">Eventos relacionados (${relEvents.length.toLocaleString('pt-BR')})</span>
           </div>
           <div class="pt-group-events-list">
             ${relEvents.map((ev) => {
               const metaBits = [ev.yearLabel, ev.eraShortLabel, ev.firstRangeLabel].filter(Boolean).join(' • ');
               return `
-                <div class="pt-group-event-row">
+                <div class="pt-group-event-row" style="--ev-era-color:${escapeHtml(ev.eraColor || '#2561a0')};">
                   <div class="pt-group-event-left">
-                    <span class="pt-group-event-dot" style="background:${escapeHtml(ev.eraColor || '#2561a0')};"></span>
                     <div>
                       <div class="pt-group-event-title">${escapeHtml(ev.title)}</div>
                       ${metaBits ? `<div class="pt-group-event-meta">${escapeHtml(metaBits)}</div>` : ''}
@@ -1461,21 +1626,34 @@ export async function openPeopleTreeModal({
 
     bodyEl.innerHTML = `
       <div class="pt-family-wrap">
-        <section class="pt-section-card pt-focus-card">
+        <section class="pt-section-card pt-focus-card" style="--pt-gender-accent:${escapeHtml(g.categoryColor || '#2f6f9f')};">
           <div class="pt-focus-header">
             <div class="pt-focus-title-group">
               <h2 class="pt-focus-name">${escapeHtml(g.name)}</h2>
-              ${g.originalName && g.originalName.toLowerCase() !== g.name.toLowerCase()
-                ? `<span class="pt-focus-orig">(${escapeHtml(g.originalName)})</span>`
-                : ''}
             </div>
-            <button type="button" class="pt-mini-btn" id="pt-grp-back-list">&lsaquo; Todos os grupos</button>
+          </div>
+
+          <div class="pt-quick-bar">
+            <div class="pt-quick-group">
+              <button type="button" class="pt-quick-btn" id="pt-grp-back-list">&larr; Todos os grupos</button>
+            </div>
+            ${firstVerse ? `
+              <div class="pt-quick-group">
+                <button
+                  type="button"
+                  class="pt-quick-btn pt-quick-btn--primary"
+                  data-pt-nav-book="${firstVerse[0]}"
+                  data-pt-nav-chap="${firstVerse[1]}"
+                  data-pt-nav-verse="${firstVerse[2]}"
+                >Abrir ${escapeHtml(formatCompactRef(firstVerse[0], firstVerse[1], firstVerse[2]))}</button>
+              </div>
+            ` : ''}
           </div>
 
           <div class="pt-badges-row">
             <span class="pt-meta-badge pt-meta-badge--proper">${escapeHtml(g.categoryLabel || 'Grupo bíblico')}</span>
-            <span class="pt-meta-badge pt-meta-badge--mentions">${members.length} ${members.length === 1 ? 'membro' : 'membros'}</span>
-            ${ctx.totalVerseCount > 0 ? `<span class="pt-meta-badge">${ctx.totalVerseCount} ${ctx.totalVerseCount === 1 ? 'passagem' : 'passagens'}</span>` : ''}
+            <span class="pt-meta-badge pt-meta-badge--mentions">${members.length.toLocaleString('pt-BR')} ${members.length === 1 ? 'membro' : 'membros'}</span>
+            ${ctx.totalVerseCount > 0 ? `<span class="pt-meta-badge">${Number(ctx.totalVerseCount).toLocaleString('pt-BR')} ${ctx.totalVerseCount === 1 ? 'passagem' : 'passagens'}</span>` : ''}
           </div>
 
           ${g.description ? `<p class="pt-group-detail-desc">${escapeHtml(g.description)}</p>` : ''}
@@ -1483,7 +1661,7 @@ export async function openPeopleTreeModal({
 
         <section class="pt-section-card">
           <div class="pt-section-head">
-            <span class="pt-section-label">Membros (${members.length})</span>
+            <span class="pt-section-label">Membros (${members.length.toLocaleString('pt-BR')})</span>
             <span class="pt-section-sub">Toque em um membro para abrir a árvore</span>
           </div>
           <div class="${shownMembers.length > 1 ? 'pt-rel-grid' : 'pt-rel-list'}">
@@ -1492,7 +1670,7 @@ export async function openPeopleTreeModal({
               : '<span class="pt-section-sub">Nenhum membro vinculado diretamente na base.</span>'}
           </div>
           ${remainingMembers > 0
-            ? buildAutoLoadSentinelHtml({ id: 'pt-btn-more-grp-members', text: `Carregando mais membros (${remainingMembers} restantes)...` })
+            ? buildAutoLoadSentinelHtml({ id: 'pt-btn-more-grp-members', text: `Carregando mais membros (${remainingMembers.toLocaleString('pt-BR')} restantes)...` })
             : ''}
         </section>
 
@@ -1562,43 +1740,68 @@ export async function openPeopleTreeModal({
     const categories = getPeopleGroupCategories();
 
     const filterGroups = () => {
-      if (docked) return allGroups;
       const q = normalizeAscii(state.groupSearchQuery);
-      return allGroups.filter((g) => {
+      const list = allGroups.filter((g) => {
         if (state.groupCategoryFilter !== 'all' && g.category !== state.groupCategoryFilter) return false;
+        if (state.hideEmptyGroups && !(Number(g.memberCount) > 0)) return false;
         if (!q) return true;
         return normalizeAscii(`${g.name} ${g.originalName} ${g.categoryLabel || ''} ${g.description || ''}`).includes(q);
       });
+      list.sort((a, b) => {
+        if (state.groupSort === 'verses') {
+          return ((Number(b.totalVerseCount) || 0) - (Number(a.totalVerseCount) || 0)) ||
+            ((Number(b.memberCount) || 0) - (Number(a.memberCount) || 0)) ||
+            a.name.localeCompare(b.name, 'pt');
+        }
+        if (state.groupSort === 'name') {
+          return a.name.localeCompare(b.name, 'pt');
+        }
+        return ((Number(b.memberCount) || 0) - (Number(a.memberCount) || 0)) ||
+          ((Number(b.totalVerseCount) || 0) - (Number(a.totalVerseCount) || 0)) ||
+          a.name.localeCompare(b.name, 'pt');
+      });
+      return list;
     };
 
-    const buildCardsHtml = (list) => (
-      list.length
-        ? list.map((g) => `
-            <button type="button" class="pt-group-card" data-pt-open-group="${g.index}">
-              <div class="pt-group-card-top">
-                <span class="pt-group-card-title">${escapeHtml(g.name)}</span>
-                <span class="pt-person-arrow">&rsaquo;</span>
-              </div>
-              <div class="pt-group-card-meta">
-                <span>${escapeHtml(g.categoryLabel || 'Grupo')}</span>
-                <span>•</span>
-                <span><strong>${g.memberCount}</strong> ${g.memberCount === 1 ? 'membro' : 'membros'}</span>
-                ${g.totalVerseCount > 0 ? `<span>• ${g.totalVerseCount} pass.</span>` : ''}
-              </div>
-              ${g.description ? `<div class="pt-group-card-desc">${escapeHtml(g.description)}</div>` : ''}
-            </button>
-          `).join('')
-        : '<div class="pt-empty-card"><p>Nenhum grupo encontrado para este filtro.</p></div>'
-    );
+    const buildCardsHtml = (list) => {
+      if (!list.length) {
+        return `
+          <div class="pt-empty-card" style="grid-column:1 / -1;">
+            <p>Nenhum grupo encontrado para este filtro.</p>
+            ${hasGroupIndexFilter() ? '<div style="margin-top:10px;"><button type="button" class="pt-mini-btn" id="pt-grp-empty-clear">Limpar filtros</button></div>' : ''}
+          </div>
+        `;
+      }
+      return list.map((g) => {
+        const count = Number(g.memberCount) || 0;
+        const vCount = Number(g.totalVerseCount) || 0;
+        return `
+          <button type="button" class="pt-group-card${count === 0 ? ' is-empty' : ''}" data-pt-open-group="${g.index}" style="--pt-cat-color:${escapeHtml(g.categoryColor || '#64748b')};">
+            <div class="pt-group-card-top">
+              <span class="pt-group-card-title">${escapeHtml(g.name)}</span>
+              <span class="pt-person-arrow">&rsaquo;</span>
+            </div>
+            <div class="pt-group-card-meta">
+              <span>${escapeHtml(g.categoryLabel || 'Grupo')}</span>
+              <span>•</span>
+              <span><strong>${count.toLocaleString('pt-BR')}</strong> ${count === 1 ? 'membro' : 'membros'}</span>
+              ${vCount > 0 ? `<span>• ${vCount.toLocaleString('pt-BR')} pass.</span>` : ''}
+            </div>
+            ${g.description ? `<div class="pt-group-card-desc">${escapeHtml(g.description)}</div>` : ''}
+          </button>
+        `;
+      }).join('');
+    };
 
-    const catChipsHtml = [
-      `<button type="button" class="pt-filter-chip${state.groupCategoryFilter === 'all' ? ' is-active' : ''}" data-pt-gcat="all">Todos (${allGroups.length})</button>`,
+    const catStripHtml = [
+      `<button type="button" class="pt-strip-btn${state.groupCategoryFilter === 'all' ? ' is-active' : ''}" data-pt-gcat="all" style="--pt-cat-color:var(--accent);">Todos (${allGroups.length.toLocaleString('pt-BR')})</button>`,
       ...categories.map((c) => (
-        `<button type="button" class="pt-filter-chip${state.groupCategoryFilter === c.id ? ' is-active' : ''}" data-pt-gcat="${escapeHtml(c.id)}">${escapeHtml(c.icon)} ${escapeHtml(c.shortLabel)} (${c.count})</button>`
+        `<button type="button" class="pt-strip-btn${state.groupCategoryFilter === c.id ? ' is-active' : ''}" data-pt-gcat="${escapeHtml(c.id)}" style="--pt-cat-color:${escapeHtml(c.color || '#64748b')};">${escapeHtml(c.shortLabel)} (${(Number(c.count) || 0).toLocaleString('pt-BR')})</button>`
       ))
     ].join('');
 
     const filtered = filterGroups();
+    const emptyCount = allGroups.filter((g) => !(Number(g.memberCount) > 0)).length;
 
     bodyEl.innerHTML = `
       <div class="pt-groups-wrap">
@@ -1613,11 +1816,22 @@ export async function openPeopleTreeModal({
               autocomplete="off"
             />
           </div>
-          <div class="pt-group-cat-bar" id="pt-group-cat-bar">
-            ${catChipsHtml}
+        </div>
+
+        <div class="pt-inline-strip-wrap">
+          <div class="pt-inline-strip" id="pt-group-cat-bar" role="tablist" aria-label="Categorias de grupos bíblicos">
+            ${catStripHtml}
+          </div>
+          <div class="pt-inline-meta-row">
+            <span class="pt-search-meta" id="pt-group-meta">${filtered.length.toLocaleString('pt-BR')} ${filtered.length === 1 ? 'grupo' : 'grupos'}</span>
+            ${emptyCount > 0 ? `
+              <button type="button" class="pt-strip-toggle${state.hideEmptyGroups ? ' is-active' : ''}" id="pt-grp-toggle-empty">
+                ${state.hideEmptyGroups ? 'Mostrando só com membros' : `Ocultar vazios (${emptyCount.toLocaleString('pt-BR')})`}
+              </button>
+            ` : ''}
           </div>
         </div>
-        <div class="pt-search-meta" id="pt-group-meta">${filtered.length} ${filtered.length === 1 ? 'grupo' : 'grupos'}</div>
+
         <div class="pt-group-list-grid" id="pt-group-list-grid">
           ${buildCardsHtml(filtered)}
         </div>
@@ -1635,8 +1849,9 @@ export async function openPeopleTreeModal({
     searchInp?.addEventListener('input', () => {
       state.groupSearchQuery = searchInp.value || '';
       persistPeopleState({ scrollTop: 0 });
+      syncUnifiedTopbar();
       const next = filterGroups();
-      if (metaEl) metaEl.textContent = `${next.length} ${next.length === 1 ? 'grupo' : 'grupos'}`;
+      if (metaEl) metaEl.textContent = `${next.length.toLocaleString('pt-BR')} ${next.length === 1 ? 'grupo' : 'grupos'}`;
       if (gridEl) gridEl.innerHTML = buildCardsHtml(next);
     });
 
@@ -1645,10 +1860,28 @@ export async function openPeopleTreeModal({
       if (!chip) return;
       state.groupCategoryFilter = chip.getAttribute('data-pt-gcat') || 'all';
       persistPeopleState({ scrollTop: 0 });
+      syncUnifiedTopbar();
+      renderGroupsIndexView();
+    });
+
+    bodyEl.querySelector('#pt-grp-toggle-empty')?.addEventListener('click', () => {
+      state.hideEmptyGroups = !state.hideEmptyGroups;
+      persistPeopleState({ scrollTop: 0 });
+      syncUnifiedTopbar();
       renderGroupsIndexView();
     });
 
     gridEl?.addEventListener('click', (ev) => {
+      if (ev.target.closest('#pt-grp-empty-clear')) {
+        state.groupCategoryFilter = 'all';
+        state.groupSearchQuery = '';
+        state.groupSort = 'members';
+        state.hideEmptyGroups = false;
+        persistPeopleState({ scrollTop: 0 });
+        syncUnifiedTopbar();
+        renderGroupsIndexView();
+        return;
+      }
       const card = ev.target.closest('[data-pt-open-group]');
       if (!card) return;
       const gIdx = Number(card.getAttribute('data-pt-open-group'));
@@ -1656,6 +1889,16 @@ export async function openPeopleTreeModal({
         openGroupDetail(gIdx);
       }
     });
+  }
+
+  function getTimelineFocusPerson() {
+    if (state.activePersonId > 0 && Array.isArray(state.timelinePeopleCache)) {
+      const found = state.timelinePeopleCache.find((p) => Number(p.id) === Number(state.activePersonId));
+      if (found) return found;
+    }
+    const ctxP = state.familyContext && state.familyContext.person;
+    if (ctxP && Number(ctxP.id) === Number(state.activePersonId)) return ctxP;
+    return null;
   }
 
   function getTimelineBounds(eraFilter) {
@@ -1681,6 +1924,11 @@ export async function openPeopleTreeModal({
     const span = Math.max(1, bounds.end - bounds.start);
     const qNorm = normalizeAscii(state.timelineQuery);
     const qTokens = qNorm ? qNorm.split(/\s+/).filter(Boolean) : [];
+    const focusPerson = getTimelineFocusPerson();
+    const canContemp = Boolean(focusPerson && personHasAnyTimelineDate(focusPerson));
+    if (!canContemp && state.timelineOnlyContemp) {
+      state.timelineOnlyContemp = false;
+    }
 
     const nameFreq = new Map();
     for (const p of allDated) {
@@ -1716,24 +1964,55 @@ export async function openPeopleTreeModal({
     const totalInEra = eraAndQueryFiltered.length;
     const totalBothInEra = eraAndQueryFiltered.filter(hasBothValidLifeYears).length;
 
-    const filtered = state.timelineCompleteness === 'both'
+    let filtered = state.timelineCompleteness === 'both'
       ? eraAndQueryFiltered.filter(hasBothValidLifeYears)
       : eraAndQueryFiltered;
 
+    const contempCount = canContemp
+      ? filtered.filter((p) => Number(p.id) !== Number(focusPerson.id) && arePeopleContemporaries(focusPerson, p)).length
+      : 0;
+
+    if (state.timelineOnlyContemp && canContemp) {
+      filtered = filtered.filter((p) => Number(p.id) === Number(focusPerson.id) || arePeopleContemporaries(focusPerson, p));
+    }
+
+    filtered = filtered.slice();
     filtered.sort((a, b) => {
+      if (state.timelineSort === 'lifespan') {
+        const aAge = getValidAgeYears(a) || -1;
+        const bAge = getValidAgeYears(b) || -1;
+        if (bAge !== aAge) return bAge - aAge;
+        return (b.verseCount - a.verseCount) || a.name.localeCompare(b.name, 'pt');
+      }
+      if (state.timelineSort === 'mentions') {
+        if (b.verseCount !== a.verseCount) return b.verseCount - a.verseCount;
+        return a.name.localeCompare(b.name, 'pt');
+      }
+      if (state.timelineSort === 'name') {
+        return a.name.localeCompare(b.name, 'pt');
+      }
       const aStart = a.birthYear !== null ? a.birthYear : a.deathYear;
       const bStart = b.birthYear !== null ? b.birthYear : b.deathYear;
       if (aStart !== bStart) return aStart - bStart;
       return (b.verseCount - a.verseCount) || a.name.localeCompare(b.name, 'pt');
     });
 
-    const summaryText = `${bounds.label} • ${filtered.length} ${filtered.length === 1 ? 'personagem' : 'personagens'}`;
+    const summaryText = `${bounds.label} • ${filtered.length.toLocaleString('pt-BR')} ${filtered.length === 1 ? 'personagem' : 'personagens'}`;
     state.timelineStats = { totalInEra, totalBothInEra, summaryText };
 
     const ticks = [0, 0.25, 0.5, 0.75, 1].map((frac) => ({
       pct: frac * 100,
       label: formatTimelineYearAxisLabel(bounds.start + span * frac)
     }));
+
+    // Linha vertical de referência para o nascimento do personagem em foco
+    let focusGuidePct = null;
+    if (canContemp) {
+      const fSpan = getPersonLifeSpanYears(focusPerson);
+      if (fSpan && fSpan.start >= bounds.start && fSpan.start <= bounds.end) {
+        focusGuidePct = Math.max(0, Math.min(100, ((fSpan.start - bounds.start) / span) * 100));
+      }
+    }
 
     const rowsHtml = filtered.map((p) => {
       const hasBirth = p.birthYear !== null && Number.isFinite(Number(p.birthYear));
@@ -1762,7 +2041,7 @@ export async function openPeopleTreeModal({
         : `left:${leftPct.toFixed(2)}%;width:${widthPct.toFixed(2)}%;`;
 
       const isFocus = Number(p.id) === Number(state.activePersonId);
-      const spanTag = validAge ? `${validAge}a` : '';
+      const spanTag = validAge ? `${validAge.toLocaleString('pt-BR')}a` : '';
       const displayLabel = getTimelinePersonLabel(p, dupNormNames);
 
       return `
@@ -1772,6 +2051,7 @@ export async function openPeopleTreeModal({
             <span class="pt-tl-years">${escapeHtml(p.lifespanLabel || '—')}</span>
           </div>
           <div class="pt-tl-track">
+            ${focusGuidePct !== null ? `<span class="pt-tl-focus-guide" style="left:${focusGuidePct.toFixed(2)}%;" aria-hidden="true"></span>` : ''}
             <span class="${barClasses}" style="${barStyle}"></span>
             ${spanTag ? `<span class="pt-tl-span-tag">${escapeHtml(spanTag)}</span>` : ''}
           </div>
@@ -1786,9 +2066,9 @@ export async function openPeopleTreeModal({
       const mode = chip.getAttribute('data-pt-tl-comp') || 'all';
       chip.classList.toggle('is-active', mode === state.timelineCompleteness);
       if (mode === 'all') {
-        chip.textContent = `Todos com data (${totalInEra})`;
+        chip.textContent = `Todos com data (${totalInEra.toLocaleString('pt-BR')})`;
       } else if (mode === 'both') {
-        chip.textContent = `Nascimento e morte (${totalBothInEra})`;
+        chip.textContent = `Nascimento e morte (${totalBothInEra.toLocaleString('pt-BR')})`;
       }
     });
 
@@ -1797,10 +2077,43 @@ export async function openPeopleTreeModal({
       summaryEl.textContent = summaryText;
     }
 
+    const focusBannerHost = bodyEl.querySelector('#pt-tl-focus-banner-host');
+    if (focusBannerHost) {
+      if (canContemp) {
+        const fName = getPersonDisplayName(focusPerson);
+        const fLife = focusPerson.lifespanLabel || '';
+        focusBannerHost.innerHTML = `
+          <div class="pt-tl-focus-banner">
+            <div class="pt-tl-focus-banner-info">
+              <strong>${escapeHtml(fName)}</strong>
+              ${fLife ? `<span class="pt-tl-focus-banner-meta">${escapeHtml(fLife)}</span>` : ''}
+              <span class="pt-tl-focus-banner-meta">• ${contempCount.toLocaleString('pt-BR')} contemporâneo${contempCount === 1 ? '' : 's'}</span>
+            </div>
+            <div class="pt-tl-focus-banner-actions">
+              <button type="button" class="pt-strip-toggle${state.timelineOnlyContemp ? ' is-active' : ''}" id="pt-tl-banner-contemp">
+                ${state.timelineOnlyContemp ? 'Só contemporâneos' : 'Ver contemporâneos'}
+              </button>
+              <button type="button" class="pt-strip-toggle" data-pt-open-id="${focusPerson.id}">Abrir ficha</button>
+            </div>
+          </div>
+        `;
+        focusBannerHost.querySelector('#pt-tl-banner-contemp')?.addEventListener('click', () => {
+          state.timelineOnlyContemp = !state.timelineOnlyContemp;
+          updateTimelineChart({ scrollToFocus: false });
+          bodyEl.scrollTop = 0;
+        });
+        bindPersonAndVerseClicks(focusBannerHost);
+      } else {
+        focusBannerHost.innerHTML = '';
+      }
+    }
+
     if (state.activeTopMenu === 'secondary' && state.viewMode === 'timeline') {
       syncPeopleTimelineDropdownUi(menuHostEl, {
         timelineEra: state.timelineEra,
         timelineCompleteness: state.timelineCompleteness,
+        timelineSort: state.timelineSort,
+        timelineOnlyContemp: state.timelineOnlyContemp,
         totalInEra,
         totalBothInEra,
         summaryText,
@@ -1811,12 +2124,29 @@ export async function openPeopleTreeModal({
 
     const chartEl = bodyEl.querySelector('#pt-tl-chart');
     if (chartEl) {
+      const emptyHtml = `
+        <div class="pt-empty-card">
+          <p>Nenhum personagem com data neste recorte.</p>
+          ${hasTimelineFilter() ? '<div style="margin-top:10px;"><button type="button" class="pt-mini-btn" id="pt-tl-empty-clear">Limpar filtros</button></div>' : ''}
+        </div>
+      `;
       chartEl.innerHTML = `
         <div class="pt-tl-scale-axis">
           ${ticks.map((t) => `<span class="pt-tl-scale-tick" style="left:${t.pct.toFixed(1)}%;">${escapeHtml(t.label)}</span>`).join('')}
         </div>
-        ${rowsHtml || '<div class="pt-empty-card"><p>Nenhum personagem com data neste recorte.</p></div>'}
+        ${rowsHtml || emptyHtml}
       `;
+      chartEl.querySelector('#pt-tl-empty-clear')?.addEventListener('click', () => {
+        state.timelineQuery = '';
+        state.timelineEra = 'all';
+        state.timelineCompleteness = 'all';
+        state.timelineSort = 'chronological';
+        state.timelineOnlyContemp = false;
+        const inlineInp = bodyEl && bodyEl.querySelector('#pt-tl-search-input');
+        if (inlineInp) inlineInp.value = '';
+        persistPeopleState({ scrollTop: 0 });
+        updateTimelineChart({ scrollToFocus: false });
+      });
       bindPersonAndVerseClicks(chartEl);
     }
 
@@ -1860,24 +2190,29 @@ export async function openPeopleTreeModal({
               />
             </div>
 
-            <div class="pt-tl-filter-group">
-              <button type="button" class="pt-tl-chip${state.timelineEra === 'all' ? ' is-active' : ''}" data-pt-tl-era="all">Todas</button>
-              <button type="button" class="pt-tl-chip${state.timelineEra === 'patriarchs' ? ' is-active' : ''}" data-pt-tl-era="patriarchs">Patriarcas</button>
-              <button type="button" class="pt-tl-chip${state.timelineEra === 'exodus_judges' ? ' is-active' : ''}" data-pt-tl-era="exodus_judges">Êxodo/Juízes</button>
-              <button type="button" class="pt-tl-chip${state.timelineEra === 'monarchy' ? ' is-active' : ''}" data-pt-tl-era="monarchy">Reis</button>
-              <button type="button" class="pt-tl-chip${state.timelineEra === 'exile' ? ' is-active' : ''}" data-pt-tl-era="exile">Exílio</button>
-              <button type="button" class="pt-tl-chip${state.timelineEra === 'nt' ? ' is-active' : ''}" data-pt-tl-era="nt">NT</button>
-            </div>
-
             <div style="width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
               <div class="pt-tl-filter-group">
                 <button type="button" class="pt-tl-chip${state.timelineCompleteness === 'all' ? ' is-active' : ''}" data-pt-tl-comp="all">Todos com data</button>
                 <button type="button" class="pt-tl-chip${state.timelineCompleteness === 'both' ? ' is-active' : ''}" data-pt-tl-comp="both">Nascimento e morte</button>
               </div>
+            </div>
+          </div>
+
+          <div class="pt-inline-strip-wrap">
+            <div class="pt-inline-strip" role="tablist" aria-label="Períodos bíblicos">
+              <button type="button" class="pt-strip-btn${state.timelineEra === 'all' ? ' is-active' : ''}" data-pt-tl-era="all">Todas</button>
+              <button type="button" class="pt-strip-btn${state.timelineEra === 'patriarchs' ? ' is-active' : ''}" data-pt-tl-era="patriarchs">Patriarcas</button>
+              <button type="button" class="pt-strip-btn${state.timelineEra === 'exodus_judges' ? ' is-active' : ''}" data-pt-tl-era="exodus_judges">Êxodo/Juízes</button>
+              <button type="button" class="pt-strip-btn${state.timelineEra === 'monarchy' ? ' is-active' : ''}" data-pt-tl-era="monarchy">Reis</button>
+              <button type="button" class="pt-strip-btn${state.timelineEra === 'exile' ? ' is-active' : ''}" data-pt-tl-era="exile">Exílio</button>
+              <button type="button" class="pt-strip-btn${state.timelineEra === 'nt' ? ' is-active' : ''}" data-pt-tl-era="nt">NT</button>
+            </div>
+            <div class="pt-inline-meta-row">
               <span class="pt-tl-summary" id="pt-tl-summary"></span>
             </div>
           </div>
 
+          <div id="pt-tl-focus-banner-host"></div>
           <div class="pt-tl-chart" id="pt-tl-chart"></div>
         </div>
       `;
@@ -1921,6 +2256,9 @@ export async function openPeopleTreeModal({
     bodyEl.querySelectorAll('[data-pt-fproper]').forEach((btn) => {
       btn.classList.toggle('is-active', (btn.getAttribute('data-pt-fproper') || 'all') === state.filterProper);
     });
+    bodyEl.querySelectorAll('[data-pt-fsort]').forEach((btn) => {
+      btn.classList.toggle('is-active', (btn.getAttribute('data-pt-fsort') || 'mentions') === state.searchSort);
+    });
     const clearBtn = bodyEl.querySelector('#pt-clear-filters');
     if (clearBtn) {
       clearBtn.style.display = hasAnySearchFilter() ? '' : 'none';
@@ -1938,7 +2276,8 @@ export async function openPeopleTreeModal({
       limit: 90,
       groupIndex: state.selectedGroupIdx,
       gender: state.filterGender,
-      properFilter: state.filterProper
+      properFilter: state.filterProper,
+      sortBy: state.searchSort
     });
     if (seq !== state.loadSeq || activeOverlay !== overlay) return;
 
@@ -1949,8 +2288,8 @@ export async function openPeopleTreeModal({
       if (!rows.length) {
         metaBox.textContent = 'Nenhum resultado para os filtros atuais.';
       } else {
-        const suffix = rows.length >= 90 ? ' (exibindo os 90 mais citados)' : '';
-        metaBox.textContent = `${rows.length} ${rows.length === 1 ? 'personagem encontrado' : 'personagens encontrados'}${suffix}`;
+        const suffix = rows.length >= 90 ? ' (exibindo os 90 primeiros)' : '';
+        metaBox.textContent = `${rows.length.toLocaleString('pt-BR')} ${rows.length === 1 ? 'personagem encontrado' : 'personagens encontrados'}${suffix}`;
       }
     }
 
@@ -1973,45 +2312,51 @@ export async function openPeopleTreeModal({
     if (!state.searchBuilt) {
       const allGroups = getAllPeopleGroups();
       const groupOptionsHtml = allGroups.map((g) => {
-        const countTag = g.memberCount > 0 ? ` (${g.memberCount})` : '';
+        const countTag = g.memberCount > 0 ? ` (${Number(g.memberCount).toLocaleString('pt-BR')})` : '';
         return `<option value="${g.index}"${state.selectedGroupIdx === g.index ? ' selected' : ''}>${escapeHtml(g.name)}${escapeHtml(countTag)}</option>`;
       }).join('');
 
       bodyEl.innerHTML = `
         <div class="pt-search-wrap">
-          <div class="pt-search-box">
-            <input
-              type="search"
-              class="pt-search-input"
-              id="pt-search-input"
-              placeholder="Nome, epíteto, apelido, local ou grupo (ex.: Davi, Batista, Belém)..."
-              value="${escapeHtml(state.searchQuery)}"
-              autocomplete="off"
-            />
-          </div>
+          <div class="ds-surface-group">
+            <div class="pt-search-box">
+              <input
+                type="search"
+                class="pt-search-input"
+                id="pt-search-input"
+                placeholder="Nome, epíteto, apelido, local ou grupo (ex.: Davi, Batista, Belém)..."
+                value="${escapeHtml(state.searchQuery)}"
+                autocomplete="off"
+              />
+            </div>
 
-          <div class="pt-group-filter-row">
-            ${allGroups.length ? `
-              <select class="pt-group-select" id="pt-group-select" aria-label="Filtrar por grupo bíblico">
-                <option value="-1">Todos os grupos (${allGroups.length})</option>
-                ${groupOptionsHtml}
-              </select>
-            ` : ''}
-            <button type="button" class="pt-mini-clear-btn" id="pt-clear-filters" style="${hasAnySearchFilter() ? '' : 'display:none;'}">Limpar filtros</button>
-          </div>
+            <div class="pt-group-filter-row">
+              ${allGroups.length ? `
+                <select class="pt-group-select" id="pt-group-select" aria-label="Filtrar por grupo bíblico">
+                  <option value="-1">Todos os grupos (${allGroups.length.toLocaleString('pt-BR')})</option>
+                  ${groupOptionsHtml}
+                </select>
+              ` : ''}
+              <button type="button" class="pt-mini-clear-btn" id="pt-clear-filters" style="${hasAnySearchFilter() ? '' : 'display:none;'}">Limpar filtros</button>
+            </div>
 
-          <div class="pt-filter-chips-bar" id="pt-filter-chips-bar">
-            <button type="button" class="pt-filter-chip${state.filterGender === '' ? ' is-active' : ''}" data-pt-fgender="">Todos</button>
-            <button type="button" class="pt-filter-chip${state.filterGender === 'M' ? ' is-active' : ''}" data-pt-fgender="M">Homens</button>
-            <button type="button" class="pt-filter-chip${state.filterGender === 'F' ? ' is-active' : ''}" data-pt-fgender="F">Mulheres</button>
-            <span class="pt-filter-sep" aria-hidden="true"></span>
-            <button type="button" class="pt-filter-chip${state.filterProper === 'all' ? ' is-active' : ''}" data-pt-fproper="all">Qualquer tipo</button>
-            <button type="button" class="pt-filter-chip${state.filterProper === 'proper' ? ' is-active' : ''}" data-pt-fproper="proper">Nomes próprios</button>
-            <button type="button" class="pt-filter-chip${state.filterProper === 'anonymous' ? ' is-active' : ''}" data-pt-fproper="anonymous">Anônimos</button>
+            <div class="pt-filter-chips-bar" id="pt-filter-chips-bar">
+              <button type="button" class="pt-filter-chip${state.filterGender === '' ? ' is-active' : ''}" data-pt-fgender="">Todos</button>
+              <button type="button" class="pt-filter-chip${state.filterGender === 'M' ? ' is-active' : ''}" data-pt-fgender="M">Homens</button>
+              <button type="button" class="pt-filter-chip${state.filterGender === 'F' ? ' is-active' : ''}" data-pt-fgender="F">Mulheres</button>
+              <span class="pt-filter-sep" aria-hidden="true"></span>
+              <button type="button" class="pt-filter-chip${state.filterProper === 'all' ? ' is-active' : ''}" data-pt-fproper="all">Qualquer tipo</button>
+              <button type="button" class="pt-filter-chip${state.filterProper === 'proper' ? ' is-active' : ''}" data-pt-fproper="proper">Nomes próprios</button>
+              <button type="button" class="pt-filter-chip${state.filterProper === 'anonymous' ? ' is-active' : ''}" data-pt-fproper="anonymous">Anônimos</button>
+              <span class="pt-filter-sep" aria-hidden="true"></span>
+              <button type="button" class="pt-filter-chip${state.searchSort === 'mentions' ? ' is-active' : ''}" data-pt-fsort="mentions">Menções</button>
+              <button type="button" class="pt-filter-chip${state.searchSort === 'name' ? ' is-active' : ''}" data-pt-fsort="name">A–Z</button>
+              <button type="button" class="pt-filter-chip${state.searchSort === 'chronological' ? ' is-active' : ''}" data-pt-fsort="chronological">Época</button>
+            </div>
           </div>
 
           <div class="pt-search-meta" id="pt-search-meta"></div>
-          <div class="pt-rel-list" id="pt-search-results"></div>
+          <div class="pt-rel-grid" id="pt-search-results"></div>
         </div>
       `;
 
@@ -2053,6 +2398,13 @@ export async function openPeopleTreeModal({
           state.filterProper = pBtn.getAttribute('data-pt-fproper') || 'all';
           persistPeopleState({ scrollTop: 0 });
           runSearchAndRender();
+          return;
+        }
+        const sBtn = ev.target.closest('[data-pt-fsort]');
+        if (sBtn) {
+          state.searchSort = sBtn.getAttribute('data-pt-fsort') || 'mentions';
+          persistPeopleState({ scrollTop: 0 });
+          runSearchAndRender();
         }
       });
 
@@ -2061,6 +2413,7 @@ export async function openPeopleTreeModal({
         state.selectedGroupIdx = -1;
         state.filterGender = '';
         state.filterProper = 'all';
+        state.searchSort = 'mentions';
         if (input) input.value = '';
         if (groupSelect) groupSelect.value = '-1';
         persistPeopleState({ scrollTop: 0 });
