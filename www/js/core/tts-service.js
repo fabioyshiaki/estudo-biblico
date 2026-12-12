@@ -568,7 +568,7 @@ async function playCloudAudioUrl(url, voiceMeta, token, chunkIdx) {
   activeAudio = audio;
   activeAudioChunkIdx = chunkIdx;
   activeEngine = 'cloud';
-  activeEngineBadge = voiceMeta.badge || 'Gemini TTS';
+  activeEngineBadge = voiceMeta.badge || 'Cloud TTS';
   fallbackNotice = '';
   chunkCurrentTime = 0;
   chunkDuration = 0;
@@ -601,7 +601,7 @@ async function playCloudAudioUrl(url, voiceMeta, token, chunkIdx) {
 
   audio.onerror = () => {
     if (token !== playbackToken || activeAudio !== audio) return;
-    speakChunkLocally(queueChunks[chunkIdx] || '', token, 'Falha ao reproduzir áudio Gemini TTS. Usando voz local do Android.');
+    speakChunkLocally(queueChunks[chunkIdx] || '', token, 'Falha ao reproduzir áudio Cloud TTS. Usando voz local do Android.');
   };
 
   try {
@@ -655,7 +655,7 @@ async function speakCurrentChunk() {
 
   status = 'loading';
   activeEngine = 'cloud';
-  activeEngineBadge = voiceMeta.badge || 'Gemini TTS';
+  activeEngineBadge = voiceMeta.badge || 'Cloud TTS';
   notify();
 
   const ctrl = new AbortController();
@@ -676,7 +676,7 @@ async function speakCurrentChunk() {
     await speakChunkLocally(
       text,
       token,
-      (res && res.reason) || 'Gemini TTS indisponível. Alternando para voz local do Android.'
+      (res && res.reason) || 'Google Cloud TTS indisponível. Alternando para voz local do Android.'
     );
     return;
   }

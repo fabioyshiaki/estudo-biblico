@@ -4,6 +4,8 @@ import { appLogger } from '../core/logger.js';
 import { callGeminiGenerateContent } from './gemini-client.js';
 import { getGeminiConfig, hasGeminiApiKey } from './gemini-config.js';
 import { resolveGeminiRoute } from './gemini-router.js';
+import { checkGoogleCloudServiceQuota } from './google-cloud-auth.js';
+import { translateTextsWithCloudTranslation } from './google-cloud-services.js';
 
 const IDB_NAME = 'estudo_biblico_ai_translations_v1';
 const IDB_STORE = 'translations';
@@ -1150,8 +1152,9 @@ export async function translateCurrentScreen({
   signal = null,
   onProgress = null
 } = {}) {
-  if (!hasGeminiApiKey()) {
-    throw new Error('Configure sua chave gratuita da API Gemini em Configurações → IA Gemini antes de traduzir.');
+  const canCloudTranslate = checkGoogleCloudServiceQuota('translation', 50).allowed;
+  if (!canCloudTranslate && !hasGeminiApiKey()) {
+    throw new Error('Configure sua Conta de Serviço Google Cloud (500 mil car./mês grátis) ou uma chave Gemini em Configurações → IA antes de traduzir.');
   }
 
   await ensureSavedTranslationsIndexLoaded();
@@ -1208,6 +1211,30 @@ export async function translateCurrentScreen({
           ? `Traduzindo bloco ${bIdx + 1} de ${batches.length} para Português do Brasil...`
           : 'Traduzindo conteúdo para Português do Brasil...'
       });
+    }
+
+    // 1. Tenta primeiro Google Cloud Translation (500.000 car./mês grátis, 0 requisições do Gemini!)
+    if (sourceLang !== 'pt-old') {
+      const ctRes = await translateTextsWithCloudTranslation(
+        batch.map((item) => item.protectedText),
+        { targetLang: 'pt', sourceLang, signal }
+      );
+      if (ctRes && ctRes.ok && Array.isArray(ctRes.translations) && ctRes.translations.length === batch.length) {
+        usedModel = 'google-cloud-translation';
+        for (let i = 0; i < batch.length; i++) {
+          const t = String(ctRes.translations[i] || '').trim();
+          if (t) {
+            translatedByUniqueIdx[batch[i].idx] = restoreAncientTerms(t, batch[i].tokens);
+            totalParsed++;
+          } else {
+            translatedByUniqueIdx[batch[i].idx] = batch[i].core;
+          }
+        }
+        continue;
+      }
+      if (!hasGeminiApiKey()) {
+        throw new Error((ctRes && ctRes.reason) || 'Google Cloud Translation indisponível e nenhuma chave Gemini configurada.');
+      }
     }
 
     const promptText =

@@ -23,6 +23,7 @@ import {
   computeJourneySegmentStats,
   computeJourneyTotalStats
 } from '../formats/geo-layers-service.js';
+import { fetchGoogleMapsElevationProfile } from '../ai/google-cloud-services.js';
 
 function escapeHtml(str) {
   return String(str || '')
@@ -1258,8 +1259,11 @@ export function createMapRoutesController({
               <span style="font-size:11.5px;font-weight:700;">${stopIdx + 1}/${activeJourney.stops.length}</span>
               <button type="button" class="mrp-btn-sm" id="mrp-next-stop"${stopIdx >= activeJourney.stops.length - 1 ? ' disabled' : ''}>Próx. &rsaquo;</button>
               <button type="button" class="mrp-btn-sm" id="mrp-fit-journey">Ver rota</button>
+              <button type="button" class="mrp-btn-sm" id="mrp-elevation-btn" title="Ver perfil de altitude real via Google Maps Elevation API">Relevo Real</button>
             </div>
           </div>
+
+          <div id="mrp-elevation-box" style="display:none;margin:6px 0;padding:8px 10px;border-radius:8px;border:1px solid var(--border-color, rgba(0,0,0,0.14));background:var(--bg-main, #ffffff);font-size:12px;"></div>
 
           ${activeJourney.isTraditional
             ? '<div><span class="mrp-trad-badge">Rota tradicional — vários acampamentos possuem hipóteses alternativas debatidas</span></div>'
@@ -1560,6 +1564,51 @@ export function createMapRoutesController({
         drawerEl.querySelector('#mrp-fit-journey')?.addEventListener('click', () => {
           fitMapToJourney(activeJourney);
           onCloseDrawer();
+        });
+        drawerEl.querySelector('#mrp-elevation-btn')?.addEventListener('click', async (ev) => {
+          const box = drawerEl.querySelector('#mrp-elevation-box');
+          if (!box) return;
+          const btn = ev.currentTarget;
+          if (box.style.display === 'block' && box.getAttribute('data-loaded') === activeJourney.id) {
+            box.style.display = 'none';
+            return;
+          }
+          box.style.display = 'block';
+          box.innerHTML = 'Consultando altitude real via Google Maps Elevation API...';
+          btn.disabled = true;
+          try {
+            const pts = activeJourney.stops
+              .map((st) => [Number(st.lat), Number(st.lng)])
+              .filter((p) => Number.isFinite(p[0]) && Number.isFinite(p[1]));
+            const res = await fetchGoogleMapsElevationProfile(pts, { samples: 28 });
+            if (!res.ok) {
+              box.innerHTML = `<span style="color:#b45309;">${escapeHtml(res.reason || 'Indisponível.')}</span>`;
+              return;
+            }
+            const span = Math.max(1, res.maxM - res.minM);
+            const w = 280;
+            const h = 68;
+            const coords = res.points.map((p, idx) => {
+              const x = res.points.length > 1 ? (idx / (res.points.length - 1)) * w : 0;
+              const y = h - 6 - ((p.elevationM - res.minM) / span) * (h - 14);
+              return `${x.toFixed(1)},${y.toFixed(1)}`;
+            });
+            const areaPath = `M0,${h} L${coords.join(' L')} L${w},${h} Z`;
+            const linePath = `M${coords.join(' L')}`;
+            box.setAttribute('data-loaded', activeJourney.id);
+            box.innerHTML = `
+              <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;margin-bottom:5px;font-weight:600;">
+                <span>Perfil de Relevo Real (Google Maps)</span>
+                <span style="font-variant-numeric:tabular-nums;">Mín: ${res.minM}m • Máx: ${res.maxM}m • Subida: +${res.climbM}m</span>
+              </div>
+              <svg viewBox="0 0 ${w} ${h}" style="width:100%;height:72px;display:block;border-radius:6px;background:rgba(37,97,160,0.06);">
+                <path d="${areaPath}" fill="rgba(37,97,160,0.22)" />
+                <path d="${linePath}" fill="none" stroke="${escapeHtml(activeJourney.color || '#2561a0')}" stroke-width="2" />
+              </svg>
+            `;
+          } finally {
+            btn.disabled = false;
+          }
         });
         drawerEl.querySelectorAll('[data-mrp-stop-idx]').forEach((btn) => {
           btn.addEventListener('click', () => {

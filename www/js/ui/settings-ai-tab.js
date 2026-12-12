@@ -34,6 +34,7 @@ import {
   resetCloudTtsMonthlyPause,
   testCloudTtsConnection
 } from '../ai/cloud-tts-client.js';
+import { createGoogleCloudSettingsSection } from './settings-google-cloud-section.js';
 
 function escapeHtml(str) {
   return String(str || '')
@@ -60,6 +61,11 @@ export function createAiSettingsTab({ modal, isModalOpen, isTabActive }) {
   let proTestMsg = '';
   let freeTestMsg = '';
   let ttsTestMsg = '';
+  const googleCloudSection = createGoogleCloudSettingsSection({
+    onRerender: () => {
+      if (isModalOpen() && isTabActive('gemini')) render();
+    }
+  });
 
   function render() {
     const cfg = getGeminiConfig();
@@ -462,9 +468,11 @@ export function createAiSettingsTab({ modal, isModalOpen, isTabActive }) {
       if (isModalOpen() && isTabActive('gemini')) render();
     });
 
+    googleCloudSection.bindEvents(modal.body);
+
     modal.body.querySelector('#cfg-tts-cloud-enabled')?.addEventListener('change', (ev) => {
       updateCloudTtsConfig({ enabled: Boolean(ev.target.checked) });
-      eventBus.emit(EVENTS.TOAST, ev.target.checked ? 'Gemini TTS ativado.' : 'Gemini TTS desativado (usando Android local).');
+      eventBus.emit(EVENTS.TOAST, ev.target.checked ? 'Google Cloud TTS ativado.' : 'Cloud TTS desativado (usando Android local).');
       render();
     });
 
@@ -475,14 +483,14 @@ export function createAiSettingsTab({ modal, isModalOpen, isTabActive }) {
 
     modal.body.querySelector('#cfg-tts-unpause')?.addEventListener('click', () => {
       resetCloudTtsMonthlyPause();
-      ttsTestMsg = 'Gemini TTS reativado para este mês.';
+      ttsTestMsg = 'Cloud TTS reativado para este mês.';
       eventBus.emit(EVENTS.TOAST, ttsTestMsg);
       render();
     });
 
     modal.body.querySelector('#cfg-tts-test')?.addEventListener('click', async () => {
       testingInstance = 'tts';
-      ttsTestMsg = 'Testando Gemini TTS (Aoede • gemini-3.8-flash-lite-tts)...';
+      ttsTestMsg = 'Testando Google Cloud Text-to-Speech via OAuth 2.0 (pt-BR-Neural2-A)...';
       render();
       try {
         const res = await testCloudTtsConnection();
@@ -504,7 +512,7 @@ export function createAiSettingsTab({ modal, isModalOpen, isTabActive }) {
       } catch (err) {
         if (!isModalOpen()) return;
         testingInstance = '';
-        ttsTestMsg = `Erro: ${(err && err.message) || 'Falha ao testar Gemini TTS.'}`;
+        ttsTestMsg = `Erro: ${(err && err.message) || 'Falha ao testar Cloud TTS.'}`;
       }
       if (isModalOpen() && isTabActive('gemini')) render();
     });

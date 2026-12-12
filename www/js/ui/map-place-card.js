@@ -27,6 +27,12 @@ import {
   getAerialPlatesForPlace,
   isAerialPlateCached
 } from '../formats/aerial-photos-service.js';
+import {
+  buildGoogleMapsExternalLinks,
+  buildGoogleMapsStaticSatelliteUrl,
+  buildGoogleMapsStreetViewImageUrl
+} from '../ai/google-cloud-services.js';
+import { openYouTubeStudyVideosDialog } from './google-cloud-tools-ui.js';
 
 const INITIAL_EVENTS_PREVIEW = 6;
 const INITIAL_PEOPLE_PREVIEW = 10;
@@ -1494,6 +1500,39 @@ export function renderLocationInfoCard(cardEl, {
     peopleSectionHtml = peopleBlocks.join('');
   }
 
+  const gMapsLinks = (Number.isFinite(Number(place.lat)) && Number.isFinite(Number(place.lon)))
+    ? buildGoogleMapsExternalLinks(place.lat, place.lon, place.name)
+    : null;
+  const gMapsSatImg = gMapsLinks ? buildGoogleMapsStaticSatelliteUrl(place.lat, place.lon, { zoom: 14, width: 420, height: 190 }) : '';
+  const gMapsSvImg = gMapsLinks ? buildGoogleMapsStreetViewImageUrl(place.lat, place.lon, { width: 420, height: 190 }) : '';
+
+  const googleMapsSectionHtml = gMapsLinks
+    ? `
+      <div class="map-place-section">
+        <span class="map-place-sec-label">Google Maps HD &amp; Vídeos do Local (online)</span>
+        ${gMapsSatImg ? `
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;margin-bottom:8px;">
+            <a href="${escapeHtml(gMapsLinks.satelliteUrl)}" target="_blank" rel="noopener noreferrer" style="display:block;border-radius:8px;overflow:hidden;border:1px solid var(--border);text-decoration:none;">
+              <img src="${escapeHtml(gMapsSatImg)}" alt="Satélite HD de ${escapeHtml(place.name)}" loading="lazy" style="width:100%;height:110px;object-fit:cover;display:block;" onerror="this.parentElement.style.display='none'" />
+              <div style="padding:4px 8px;font-size:11.5px;font-weight:600;color:var(--text-main);background:var(--bg-app);">Satélite / Relevo HD ↗</div>
+            </a>
+            ${gMapsSvImg ? `
+              <a href="${escapeHtml(gMapsLinks.streetViewUrl)}" target="_blank" rel="noopener noreferrer" style="display:block;border-radius:8px;overflow:hidden;border:1px solid var(--border);text-decoration:none;">
+                <img src="${escapeHtml(gMapsSvImg)}" alt="Street View de ${escapeHtml(place.name)}" loading="lazy" style="width:100%;height:110px;object-fit:cover;display:block;" onerror="this.parentElement.style.display='none'" />
+                <div style="padding:4px 8px;font-size:11.5px;font-weight:600;color:var(--text-main);background:var(--bg-app);">Street View 360° ↗</div>
+              </a>
+            ` : ''}
+          </div>
+        ` : ''}
+        <div class="map-chips-wrap">
+          <a class="map-ext-link" href="${escapeHtml(gMapsLinks.satelliteUrl)}" target="_blank" rel="noopener noreferrer">Satélite HD &#8599;</a>
+          <a class="map-ext-link" href="${escapeHtml(gMapsLinks.streetViewUrl)}" target="_blank" rel="noopener noreferrer">Street View 360° &#8599;</a>
+          <button type="button" class="map-place-rel-chip" id="mpc-open-youtube">Vídeos / Arqueologia (YouTube)</button>
+        </div>
+      </div>
+    `
+    : '';
+
   const extLinksHtml = extLinks.length
     ? `
       <div class="map-place-section">
@@ -1526,6 +1565,7 @@ export function renderLocationInfoCard(cardEl, {
     ${journeysHtml}
     ${aerialHtml}
     ${obPhotosHtml}
+    ${googleMapsSectionHtml}
     ${aliasesHtml}
     ${variantsHtml}
     ${hierarchyBlocks.join('')}
@@ -1534,6 +1574,13 @@ export function renderLocationInfoCard(cardEl, {
     ${extLinksHtml}
     ${localPhotosBtnHtml}
   `;
+
+  cardEl.querySelector('#mpc-open-youtube')?.addEventListener('click', () => {
+    openYouTubeStudyVideosDialog({
+      initialQuery: `arqueologia bíblica ${place.name}`,
+      title: `Vídeos sobre ${place.name}`
+    });
+  });
 
   cardEl.querySelector('#map-info-close')?.addEventListener('click', onClose);
 

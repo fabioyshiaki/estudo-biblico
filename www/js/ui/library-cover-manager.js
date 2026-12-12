@@ -18,6 +18,7 @@ import {
   removeTab
 } from './app-tabs-manager.js';
 import { renderUiIcon } from './ui-icons.js';
+import { openGoogleBooksMetadataDialog } from './google-cloud-tools-ui.js';
 
 const TAB_ID = 'tool:library-covers';
 
@@ -141,7 +142,11 @@ export function openSingleBookCoverPickerModal({
         </div>
 
         <div style="display:flex;flex-direction:column;gap:8px;">
-          <button type="button" class="lib-btn lib-btn--primary" id="lib-scov-google" style="justify-content:center;min-height:40px;">
+          <button type="button" class="lib-btn lib-btn--primary" id="lib-scov-gbooks" style="justify-content:center;min-height:40px;">
+            Buscar capa e dados no Google Books (Grátis)
+          </button>
+
+          <button type="button" class="lib-btn lib-btn--soft" id="lib-scov-google" style="justify-content:center;min-height:40px;">
             Escolher capa no Google Imagens
           </button>
 
@@ -190,6 +195,42 @@ export function openSingleBookCoverPickerModal({
     if (ev.target === backdrop && !busy) dismiss();
   });
   backdrop.querySelector('#lib-scov-close')?.addEventListener('click', dismiss);
+
+  backdrop.querySelector('#lib-scov-gbooks')?.addEventListener('click', () => {
+    if (busy) return;
+    openGoogleBooksMetadataDialog({
+      initialTitle: book.title || book.fileName || '',
+      initialAuthor: book.author || '',
+      onSelectBook: async (item) => {
+        if (!item) return;
+        const plugin = getLibraryNativePlugin();
+        if (item.coverUrl && plugin && typeof plugin.saveBookCoverFromUrl === 'function') {
+          try {
+            const res = await plugin.saveBookCoverFromUrl({ id: Number(book.id) || 0, url: item.coverUrl });
+            if (res && res.ok && res.coverPath) {
+              book.coverPath = res.coverPath;
+              onCoverUpdated(book, res.coverPath);
+              onToast('Capa oficial aplicada via Google Books.');
+              dismiss();
+              return;
+            }
+          } catch (err) { /* fallback abaixo */ }
+        }
+        if (item.coverUrl && previewEl && previewEl.isConnected) {
+          previewEl.innerHTML = `<img src="${escapeHtml(item.coverUrl)}" alt="" style="width:100%;height:100%;object-fit:cover;display:block;" />`;
+        }
+        const metaSummary = [
+          item.title,
+          item.authors && item.authors.length ? `Autor: ${item.authors.join(', ')}` : '',
+          item.publisher ? `Editora: ${item.publisher}` : '',
+          item.publishedDate ? `Ano: ${item.publishedDate.slice(0, 4)}` : '',
+          item.isbn ? `ISBN: ${item.isbn}` : ''
+        ].filter(Boolean).join(' • ');
+        try { await navigator.clipboard.writeText(metaSummary); } catch (err) { /* noop */ }
+        onToast(`Dados do Google Books encontrados e copiados: ${item.title}`);
+      }
+    });
+  });
 
   backdrop.querySelector('#lib-scov-google')?.addEventListener('click', async () => {
     if (busy) return;

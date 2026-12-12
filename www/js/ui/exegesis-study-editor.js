@@ -13,6 +13,11 @@ import { READER_FONTS } from '../core/store.js';
 import { listStudies } from '../formats/verse-user-data.js';
 import { openResourceInsertDialog } from './exegesis-resource-insert-dialog.js';
 import {
+  openVoiceDictationDialog,
+  openVisionOcrScannerDialog,
+  openYouTubeStudyVideosDialog
+} from './google-cloud-tools-ui.js';
+import {
   STUDY_TEMPLATES,
   escapeHtml,
   stripHtmlToPlain,
@@ -531,8 +536,11 @@ export function mountExegesisStudyEditor({
         <div class="ese-rgroup">
           <div class="ese-rgroup-body">
             <button type="button" class="ese-btn is-primary" id="ese-ins-bible-res">+ Bíblia / Com. / Dic.</button>
+            <button type="button" class="ese-btn" id="ese-ins-voice" title="Ditar texto por voz ou transcrever áudio (Google Cloud Speech-to-Text)">Ditar</button>
+            <button type="button" class="ese-btn" id="ese-ins-ocr" title="Extrair texto de foto de livro ou caderno (Google Cloud Vision OCR)">OCR Foto</button>
+            <button type="button" class="ese-btn" id="ese-ins-youtube" title="Pesquisar e anexar vídeo de estudo no YouTube">Vídeos</button>
           </div>
-          <div class="ese-rgroup-lbl">Recursos Bíblicos</div>
+          <div class="ese-rgroup-lbl">Recursos &amp; Google Cloud</div>
         </div>
         <div class="ese-rgroup">
           <div class="ese-rgroup-body">
@@ -923,6 +931,49 @@ function render() {
           insertHtml(editorEl, payload.htmlBlock);
           syncFromDom();
           onToast(`${payload.title} inserido no estudo.`);
+        }
+      });
+    });
+
+    containerEl.querySelector('#ese-ins-voice')?.addEventListener('click', () => {
+      captureRange(editorEl);
+      openVoiceDictationDialog({
+        title: 'Ditar no Estudo (Voz → Texto)',
+        insertLabel: 'Inserir no estudo',
+        onInsertText: (txt) => {
+          insertHtml(editorEl, `<p>${escapeHtml(txt)}</p>`);
+          syncFromDom();
+          onToast('Texto ditado inserido no estudo.');
+        }
+      });
+    });
+
+    containerEl.querySelector('#ese-ins-ocr')?.addEventListener('click', () => {
+      captureRange(editorEl);
+      openVisionOcrScannerDialog({
+        title: 'Digitalizar Página / Foto (OCR)',
+        insertLabel: 'Inserir no estudo',
+        onInsertText: (txt) => {
+          const paras = String(txt || '').split(/\n{2,}/).map((p) => `<p>${escapeHtml(p).replace(/\n/g, '<br>')}</p>`).join('');
+          insertHtml(editorEl, paras || `<p>${escapeHtml(txt)}</p>`);
+          syncFromDom();
+          onToast('Texto extraído inserido no estudo.');
+        }
+      });
+    });
+
+    containerEl.querySelector('#ese-ins-youtube')?.addEventListener('click', () => {
+      captureRange(editorEl);
+      const doc = getActiveDoc();
+      const seed = (doc && doc.title && doc.title !== 'Novo estudo') ? doc.title : 'estudo bíblico';
+      openYouTubeStudyVideosDialog({
+        initialQuery: seed,
+        title: 'Pesquisar Vídeos de Estudo (YouTube)',
+        onInsertLink: (vid) => {
+          const block = `<p><strong>Vídeo de referência:</strong> <a href="${escapeHtml(vid.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(vid.title)}</a> — ${escapeHtml(vid.channelTitle)}</p>`;
+          insertHtml(editorEl, block);
+          syncFromDom();
+          onToast('Link do vídeo inserido no estudo.');
         }
       });
     });

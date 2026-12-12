@@ -241,7 +241,7 @@ export function mountLibraryReader({
         </div>
 
         <div class="lib-reader-actions">
-          <button type="button" class="lib-btn lib-btn--icon" id="lib-rd-tts" title="Ouvir livro em voz alta (Gemini TTS / Android Local)" aria-label="Ouvir livro em voz alta">
+          <button type="button" class="lib-btn lib-btn--icon" id="lib-rd-tts" title="Ouvir livro em voz alta (Cloud TTS / Android Local)" aria-label="Ouvir livro em voz alta">
             ${ICON_TTS_SVG}
           </button>
           <button type="button" class="lib-btn lib-btn--icon" id="lib-rd-toc" title="Capítulos / Sumário" aria-label="Capítulos / Sumário">
@@ -328,7 +328,7 @@ export function mountLibraryReader({
     ttsBtnEl.setAttribute('aria-pressed', playingHere ? 'true' : 'false');
     ttsBtnEl.title = playingHere
       ? 'Pausar leitura em voz alta'
-      : 'Ouvir livro em voz alta (Gemini TTS / Android Local)';
+      : 'Ouvir livro em voz alta (Cloud TTS / Android Local)';
   }
 
   async function handleReaderTtsToggle() {

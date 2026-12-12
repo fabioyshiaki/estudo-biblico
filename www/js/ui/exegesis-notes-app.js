@@ -17,6 +17,12 @@ import {
   onExegesisAnnotationsChanged
 } from '../formats/exegesis-annotations-store.js';
 import { openResourceInsertDialog } from './exegesis-resource-insert-dialog.js';
+import {
+  openVoiceDictationDialog,
+  openVisionOcrScannerDialog,
+  openYouTubeStudyVideosDialog
+} from './google-cloud-tools-ui.js';
+import { analyzeEntitiesWithCloudNl } from '../ai/google-cloud-services.js';
 
 const LOCAL_NOTES_KEY = 'estudo_biblico_exegesis_simple_notes_v1';
 
@@ -556,6 +562,15 @@ export function mountExegesisNotesApp({
             <button type="button" class="ena-tool-btn is-primary" id="ena-insert-resource" title="Incluir trecho de Bíblia, Comentário ou Dicionário">
               + Bíblia / Com. / Dic.
             </button>
+            <button type="button" class="ena-tool-btn" id="ena-voice-dictate" title="Ditar nota por voz ou transcrever áudio (Google Cloud Speech-to-Text)">
+              Ditar
+            </button>
+            <button type="button" class="ena-tool-btn" id="ena-vision-ocr" title="Extrair texto de foto de livro ou caderno (Google Cloud Vision OCR)">
+              OCR Foto
+            </button>
+            <button type="button" class="ena-tool-btn" id="ena-youtube-videos" title="Pesquisar vídeos e estudos bíblicos no YouTube">
+              Vídeos
+            </button>
             <span class="ena-tool-sep"></span>
             <button type="button" class="ena-tool-btn" data-ena-cmd="bold" title="Negrito"><strong>B</strong></button>
             <button type="button" class="ena-tool-btn" data-ena-cmd="italic" title="Itálico"><em>I</em></button>
@@ -582,14 +597,18 @@ export function mountExegesisNotesApp({
                 value="${escapeHtml((cur && cur.title) || '')}"
                 placeholder="Título da nota..."
               />
-              <div class="ena-tags-row">
+              <div class="ena-tags-row" style="display:flex;align-items:center;gap:6px;">
                 <input
                   type="text"
                   class="ena-tags-input"
                   id="ena-tags"
                   value="${escapeHtml(cur && Array.isArray(cur.tags) ? cur.tags.join(', ') : '')}"
                   placeholder="Etiquetas separadas por vírgula (ex.: sermão, romanos, graça)..."
+                  style="flex:1;min-width:0;"
                 />
+                <button type="button" class="ena-tool-btn" id="ena-suggest-tags" title="Sugerir etiquetas automaticamente pelo texto (Google Cloud Natural Language)">
+                  Sugerir etiquetas
+                </button>
               </div>
               <div
                 class="ena-editor-area"
@@ -701,6 +720,85 @@ export function mountExegesisNotesApp({
           onToast(`${payload.title} inserido na nota.`);
         }
       });
+    });
+
+    containerEl.querySelector('#ena-voice-dictate')?.addEventListener('click', () => {
+      captureEditorSelection(editorEl);
+      openVoiceDictationDialog({
+        title: 'Ditar na Nota (Voz → Texto)',
+        insertLabel: 'Inserir na nota',
+        onInsertText: (txt) => {
+          insertHtmlAtCursor(editorEl, `<p>${escapeHtml(txt)}</p>`);
+          syncFromDom();
+          onToast('Texto ditado inserido na nota.');
+        }
+      });
+    });
+
+    containerEl.querySelector('#ena-vision-ocr')?.addEventListener('click', () => {
+      captureEditorSelection(editorEl);
+      openVisionOcrScannerDialog({
+        title: 'Digitalizar Página / Foto (OCR)',
+        insertLabel: 'Inserir na nota',
+        onInsertText: (txt) => {
+          const safeParas = String(txt || '').split(/\n{2,}/).map((p) => `<p>${escapeHtml(p).replace(/\n/g, '<br>')}</p>`).join('');
+          insertHtmlAtCursor(editorEl, safeParas || `<p>${escapeHtml(txt)}</p>`);
+          syncFromDom();
+          onToast('Texto da imagem inserido na nota.');
+        }
+      });
+    });
+
+    containerEl.querySelector('#ena-youtube-videos')?.addEventListener('click', () => {
+      captureEditorSelection(editorEl);
+      const active = getActiveNote();
+      const seed = (active && active.title && active.title !== 'Nova nota') ? active.title : 'estudo bíblico';
+      openYouTubeStudyVideosDialog({
+        initialQuery: seed,
+        title: 'Pesquisar Vídeos de Estudo (YouTube)',
+        onInsertLink: (vid) => {
+          const block = `<p><strong>Vídeo:</strong> <a href="${escapeHtml(vid.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(vid.title)}</a> (${escapeHtml(vid.channelTitle)})</p>`;
+          insertHtmlAtCursor(editorEl, block);
+          syncFromDom();
+          onToast('Link do vídeo anexado à nota.');
+        }
+      });
+    });
+
+    containerEl.querySelector('#ena-suggest-tags')?.addEventListener('click', async (ev) => {
+      const btn = ev.currentTarget;
+      const active = getActiveNote();
+      const plain = `${(titleInp && titleInp.value) || ''} ${htmlToPlainText(editorEl ? editorEl.innerHTML : '')}`.trim();
+      if (plain.length < 15) {
+        onToast('Escreva um pouco mais na nota para sugerir etiquetas.');
+        return;
+      }
+      const prevLabel = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = 'Analisando...';
+      try {
+        const res = await analyzeEntitiesWithCloudNl(plain, { maxTags: 6 });
+        if (res.ok && res.tags.length) {
+          const curTags = String((tagsInp && tagsInp.value) || '').split(',').map((t) => t.trim()).filter(Boolean);
+          const merged = [...curTags];
+          for (const t of res.tags) {
+            if (!merged.some((x) => x.toLowerCase() === t.name.toLowerCase())) {
+              merged.push(t.name);
+            }
+          }
+          if (tagsInp) tagsInp.value = merged.join(', ');
+          if (active) {
+            active.tags = merged;
+            syncFromDom();
+          }
+          onToast(`${res.tags.length} etiqueta(s) sugerida(s) pelo Google Cloud Natural Language.`);
+        } else {
+          onToast((res && res.reason) || 'Não foi possível sugerir etiquetas.');
+        }
+      } finally {
+        btn.disabled = false;
+        btn.textContent = prevLabel;
+      }
     });
 
     containerEl.querySelector('#ena-pin-note')?.addEventListener('click', () => {
