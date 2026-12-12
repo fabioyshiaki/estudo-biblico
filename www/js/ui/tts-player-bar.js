@@ -227,6 +227,9 @@ function ensureTtsPlayerStyles() {
       bottom: calc(12px + env(safe-area-inset-bottom, 0px));
       z-index: 1650;
       max-width: 560px;
+      max-height: calc(100dvh - 24px - env(safe-area-inset-bottom, 0px));
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
       margin: 0 auto;
       padding: 12px 14px 13px;
       border-radius: 20px;
@@ -241,6 +244,9 @@ function ensureTtsPlayerStyles() {
       backdrop-filter: blur(14px);
       -webkit-backdrop-filter: blur(14px);
       user-select: none;
+    }
+    .tts-bar > * {
+      flex-shrink: 0;
     }
     .tts-bar.hidden {
       display: none !important;

@@ -323,13 +323,26 @@ html[data-theme] body .lib-dd-left-item.is-active {
 html[data-theme] body .ms-bottom-sheet {
   border-top-left-radius: var(--ds-radius-lg) !important;
   border-top-right-radius: var(--ds-radius-lg) !important;
+  max-height: min(74dvh, 660px) !important;
 }
 
 html[data-theme] body .ms-sheet-body {
-  padding: 10px 14px 20px !important;
-  display: flex;
-  flex-direction: column;
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  padding: 10px 14px 24px !important;
+  display: flex !important;
+  flex-direction: column !important;
   gap: 10px;
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+}
+
+html[data-theme] body .ms-sheet-body > *,
+html[data-theme] body .ms-ov-group {
+  flex: 0 0 auto !important;
+  flex-shrink: 0 !important;
 }
 
 html[data-theme] body .ms-ov-group {
@@ -338,6 +351,7 @@ html[data-theme] body .ms-ov-group {
   border-radius: var(--ds-radius-md) !important;
   overflow: hidden;
   margin: 0 !important;
+  padding-top: 0 !important;
 }
 
 html[data-theme] body .ms-ov-group-head {
@@ -383,6 +397,11 @@ html[data-theme] body .ms-ov-row:last-child {
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+
+.lib-flt-body > *,
+.ds-surface-group {
+  flex-shrink: 0;
 }
 
 /* ===========================
