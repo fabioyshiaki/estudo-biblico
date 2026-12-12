@@ -24,14 +24,21 @@ import {
 } from './library-pdf-ocr-service.js';
 import { callGeminiGenerateContent } from '../ai/gemini-client.js';
 import { resolveGeminiRoute } from '../ai/gemini-router.js';
-import { hasGeminiApiKey } from '../ai/gemini-config.js';
+import { hasGeminiApiKey, getBackgroundPacingDelayMs } from '../ai/gemini-config.js';
 import { ocrImageWithCloudVision } from '../ai/google-cloud-services.js';
-import { startBackgroundTask } from '../ai/ai-background-controller.js';
+import {
+  startBackgroundTask,
+  pauseBackgroundTask,
+  resumeBackgroundTask,
+  stopBackgroundTask
+} from '../ai/ai-background-controller.js';
 
-const CHUNK_CHAR_BUDGET = 10500;
-const PDF_BATCH_DIGITAL = 12;
-const PDF_BATCH_SCANNED = 4;
+const CHUNK_CHAR_BUDGET = 7000;
+const AI_REQUEST_TIMEOUT_MS = 75000;
+const PDF_BATCH_DIGITAL = 10;
+const PDF_BATCH_SCANNED = 3;
 const MIN_READABLE_CHARS_SCANNED = 28;
+const MAX_VISION_OCR_PAGES_PER_BOOK = 60;
 
 // Mapa flexível PT + EN de nomes/abreviações de livros bíblicos (1..73)
 const BOOK_ALIAS_MAP = (() => {
@@ -268,26 +275,86 @@ function parseJsonFlexible(rawText) {
   return null;
 }
 
+function createAbortError(message = 'Operação cancelada pelo usuário.') {
+  const err = new Error(message);
+  err.code = 'ABORTED';
+  return err;
+}
+
+function isUserAborted(bgTask, signal) {
+  return Boolean((bgTask && typeof bgTask.isStopped === 'function' && bgTask.isStopped()) || (signal && signal.aborted));
+}
+
+function createCombinedRequestSignal(signals = [], timeoutMs = 0) {
+  const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  let timedOut = false;
+  let timer = null;
+  const cleanups = [];
+
+  if (!ctrl) {
+    return {
+      signal: null,
+      isTimedOut: () => false,
+      cleanup: () => {}
+    };
+  }
+
+  const validSignals = (Array.isArray(signals) ? signals : []).filter(Boolean);
+  for (const sig of validSignals) {
+    if (sig.aborted) {
+      ctrl.abort();
+      break;
+    }
+    const onAbort = () => {
+      try { ctrl.abort(); } catch (err) { /* noop */ }
+    };
+    sig.addEventListener('abort', onAbort, { once: true });
+    cleanups.push(() => sig.removeEventListener('abort', onAbort));
+  }
+
+  if (!ctrl.signal.aborted && timeoutMs > 0) {
+    timer = window.setTimeout(() => {
+      timedOut = true;
+      try { ctrl.abort(); } catch (err) { /* noop */ }
+    }, timeoutMs);
+  }
+
+  return {
+    signal: ctrl.signal,
+    isTimedOut: () => timedOut,
+    cleanup: () => {
+      if (timer !== null) {
+        window.clearTimeout(timer);
+        timer = null;
+      }
+      for (const fn of cleanups) {
+        try { fn(); } catch (err) { /* noop */ }
+      }
+      cleanups.length = 0;
+    }
+  };
+}
+
 async function callAiWithCascade({
   systemInstruction,
   contents,
   forceTier = 'balanced',
   thinkingLevel = 'LOW',
-  maxOutputTokens = 16384,
+  maxOutputTokens = 8192,
+  timeoutMs = AI_REQUEST_TIMEOUT_MS,
   bgTask = null,
-  signal = null
+  signal = null,
+  onLog = null
 }) {
   const excluded = [];
   let lastErr = null;
 
   for (let attempt = 0; attempt < 5; attempt++) {
     if (bgTask) {
-      await bgTask.waitIfPaused();
-      if (bgTask.isStopped()) {
-        const abortErr = new Error('Processamento interrompido pelo usuário.');
-        abortErr.code = 'ABORTED';
-        throw abortErr;
-      }
+      await bgTask.waitIfPaused(signal);
+    }
+    if (isUserAborted(bgTask, signal)) {
+      throw createAbortError('Processamento interrompido pelo usuário.');
     }
 
     const route = resolveGeminiRoute({
@@ -296,6 +363,11 @@ async function callAiWithCascade({
       taskKind: 'batch'
     });
 
+    if (bgTask && route && route.modelId) {
+      bgTask.update({ modelId: route.modelId });
+    }
+
+    const reqSig = createCombinedRequestSignal([bgTask && bgTask.signal, signal], timeoutMs);
     try {
       const res = await callGeminiGenerateContent({
         modelId: route.modelId,
@@ -304,24 +376,55 @@ async function callAiWithCascade({
         thinkingLevel: thinkingLevel || route.thinkingLevel,
         maxOutputTokens,
         taskKind: 'batch',
-        signal
+        signal: reqSig.signal
       });
+      reqSig.cleanup();
       if (bgTask && res && res.usageMetadata) {
         const toks = Number(res.usageMetadata.totalTokenCount) || 0;
         if (toks > 0) bgTask.update({ addTokens: toks });
       }
       return res;
     } catch (err) {
+      const wasTimeout = reqSig.isTimedOut() && !isUserAborted(bgTask, signal);
+      reqSig.cleanup();
       lastErr = err;
+
+      if (isUserAborted(bgTask, signal)) {
+        throw createAbortError('Processamento interrompido pelo usuário.');
+      }
+
+      if (wasTimeout) {
+        if (typeof onLog === 'function') {
+          onLog(`Tempo limite (${Math.round(timeoutMs / 1000)}s) em ${route.modelId}; alternando modelo...`, 'warn');
+        }
+        if (!excluded.includes(route.modelId) && excluded.length < 2) {
+          excluded.push(route.modelId);
+          continue;
+        }
+        if (attempt < 3) {
+          await sleep(2500, signal);
+          continue;
+        }
+        const timeoutErr = new Error('A consulta à IA demorou demais para responder neste trecho.');
+        timeoutErr.code = 'TIMEOUT';
+        throw timeoutErr;
+      }
+
       if (err && (err.code === 'ABORTED' || err.code === 'NO_API_KEY' || err.code === 'PRO_BUDGET_REACHED')) {
         throw err;
       }
       if (err && (err.status === 429 || err.status === 503)) {
         if (!excluded.includes(route.modelId) && excluded.length < 2) {
           excluded.push(route.modelId);
+          if (typeof onLog === 'function') {
+            onLog(`Cota/indisponibilidade em ${route.modelId}; tentando próximo modelo...`, 'warn');
+          }
           continue;
         }
         const waitSec = Math.max(8, Math.min(45, Number(err.retryAfterSec) || 18));
+        if (typeof onLog === 'function') {
+          onLog(`Cota da API atingida; aguardando ${waitSec}s para retomar...`, 'warn');
+        }
         if (bgTask && typeof bgTask.sleepWithControls === 'function') {
           await bgTask.sleepWithControls(waitSec * 1000, {
             cooldownReason: `Aguardando cota da API (${waitSec}s) antes de retomar...`,
@@ -347,7 +450,10 @@ async function callAiWithCascade({
 // 2. ETAPA 1 — LEITURA DO ARQUIVO + OCR AUTOMÁTICO (PDFBOX + ML KIT + VISION)
 // ============================================================================
 
-async function ocrSinglePdfPageWithVision(filePath, pageNumber, { bgTask = null, signal = null } = {}) {
+async function ocrSinglePdfPageWithVision(filePath, pageNumber, { bgTask = null, signal = null, onLog = null } = {}) {
+  if (isUserAborted(bgTask, signal)) {
+    throw createAbortError('Leitura interrompida pelo usuário.');
+  }
   const plugin = getLibraryReaderPlugin();
   if (!plugin || typeof plugin.renderPdfPage !== 'function') return '';
 
@@ -358,19 +464,28 @@ async function ocrSinglePdfPageWithVision(filePath, pageNumber, { bgTask = null,
     quality: 86,
     preferFile: false
   });
+  if (isUserAborted(bgTask, signal)) {
+    throw createAbortError('Leitura interrompida pelo usuário.');
+  }
   const dataUrl = rendered && rendered.dataUrl ? String(rendered.dataUrl) : '';
   if (!dataUrl) return '';
 
   // 1) Tenta Google Cloud Vision primeiro (1.000 págs/mês grátis — excelente em PT, Grego e Hebraico)
+  const cvSig = createCombinedRequestSignal([bgTask && bgTask.signal, signal], 35000);
   try {
     const cv = await ocrImageWithCloudVision(dataUrl, {
       languageHints: ['pt', 'en', 'el', 'he', 'la'],
-      signal
+      signal: cvSig.signal
     });
+    cvSig.cleanup();
     if (cv && cv.ok && cv.text && cv.text.trim().length >= 15) {
       return cv.text.trim();
     }
   } catch (err) {
+    cvSig.cleanup();
+    if (isUserAborted(bgTask, signal)) {
+      throw createAbortError('Leitura interrompida pelo usuário.');
+    }
     // Segue para Gemini Vision se Cloud Vision não estiver ativo
   }
 
@@ -384,8 +499,10 @@ async function ocrSinglePdfPageWithVision(filePath, pageNumber, { bgTask = null,
       forceTier: 'fast',
       thinkingLevel: 'MINIMAL',
       maxOutputTokens: 4096,
+      timeoutMs: 45000,
       bgTask,
       signal,
+      onLog,
       systemInstruction:
         'Você é um motor de OCR de alta precisão para livros bíblicos e teológicos. ' +
         'Transcreva fielmente TODO o texto principal visível na imagem da página, preservando a ordem natural de leitura ' +
@@ -404,6 +521,7 @@ async function ocrSinglePdfPageWithVision(filePath, pageNumber, { bgTask = null,
     });
     return String((res && res.text) || '').trim();
   } catch (err) {
+    if (err && err.code === 'ABORTED') throw err;
     return '';
   }
 }
@@ -413,7 +531,7 @@ function countReadableLetters(str) {
   return m ? m.length : 0;
 }
 
-async function readAndOcrSourceFile(filePath, { onProgress = () => {}, bgTask = null, signal = null } = {}) {
+async function readAndOcrSourceFile(filePath, { onProgress = () => {}, onLog = null, bgTask = null, signal = null } = {}) {
   const ext = getExtLower(filePath);
   const stats = {
     format: ext,
@@ -437,10 +555,20 @@ async function readAndOcrSourceFile(filePath, { onProgress = () => {}, bgTask = 
       extractPdfOutline(filePath).catch(() => null)
     ]);
 
+    if (isUserAborted(bgTask, signal)) {
+      throw createAbortError('Leitura interrompida pelo usuário.');
+    }
+
     const totalPages = Math.max(1, Number(analysis && analysis.pageCount) || 1);
     const likelyScanned = Boolean(analysis && analysis.likelyScanned);
     stats.totalPages = totalPages;
     stats.likelyScanned = likelyScanned;
+
+    if (typeof onLog === 'function') {
+      onLog(
+        `PDF detectado: ${totalPages.toLocaleString('pt-BR')} página(s) (${likelyScanned ? 'escaneado — OCR automático ativo' : 'camada de texto digital'}).`
+      );
+    }
 
     const batchSize = likelyScanned ? PDF_BATCH_SCANNED : PDF_BATCH_DIGITAL;
     const pages = [];
@@ -449,12 +577,10 @@ async function readAndOcrSourceFile(filePath, { onProgress = () => {}, bgTask = 
 
     for (let s = 1; s <= totalPages; s += batchSize) {
       if (bgTask) {
-        await bgTask.waitIfPaused();
-        if (bgTask.isStopped()) {
-          const abortErr = new Error('Leitura interrompida pelo usuário.');
-          abortErr.code = 'ABORTED';
-          throw abortErr;
-        }
+        await bgTask.waitIfPaused(signal);
+      }
+      if (isUserAborted(bgTask, signal)) {
+        throw createAbortError('Leitura interrompida pelo usuário.');
       }
 
       const e = Math.min(totalPages, s + batchSize - 1);
@@ -474,8 +600,15 @@ async function readAndOcrSourceFile(filePath, { onProgress = () => {}, bgTask = 
         ocrMaxWidth: 1400
       });
 
+      if (isUserAborted(bgTask, signal)) {
+        throw createAbortError('Leitura interrompida pelo usuário.');
+      }
+
       const batchPages = Array.isArray(batchRes && batchRes.pages) ? batchRes.pages : [];
       for (const pg of batchPages) {
+        if (isUserAborted(bgTask, signal)) {
+          throw createAbortError('Leitura interrompida pelo usuário.');
+        }
         const pNum = Number(pg && pg.pageNumber) || (pages.length + 1);
         let text = String((pg && pg.text) || '').trim();
         let method = String((pg && pg.method) || 'digital');
@@ -486,10 +619,23 @@ async function readAndOcrSourceFile(filePath, { onProgress = () => {}, bgTask = 
         } else if (method === 'ocr' && letters >= MIN_READABLE_CHARS_SCANNED) {
           stats.mlKitOcrPages++;
         } else {
-          // Página sem texto ou OCR local muito fraco: tenta Vision OCR (exceto se capa/folha vazia no início)
-          const shouldTryVision = pNum > 1 && letters < MIN_READABLE_CHARS_SCANNED;
+          // Em PDFs digitais, páginas com < 28 letras após PDFBox + ML Kit costumam ser páginas em branco,
+          // divisórias de letra ("A", "B", "C") ou ilustrações — evita travar chamando Vision em cada uma.
+          // Já em PDFs escaneados, tenta Vision OCR quando o ML Kit local não conseguiu ler texto suficiente.
+          const shouldTryVision = likelyScanned
+            && method !== 'digital'
+            && pNum > 1
+            && letters < MIN_READABLE_CHARS_SCANNED
+            && stats.visionOcrPages < MAX_VISION_OCR_PAGES_PER_BOOK;
+
           if (shouldTryVision) {
-            const visionTxt = await ocrSinglePdfPageWithVision(filePath, pNum, { bgTask, signal });
+            onProgress({
+              stage: 'reading',
+              pct: 4 + Math.round((pNum / totalPages) * 28),
+              message: `Aplicando OCR avançado (Vision) na página ${pNum} de ${totalPages}...`,
+              detail: `Digital: ${stats.digitalPages} • OCR local: ${stats.mlKitOcrPages} • OCR IA/Vision: ${stats.visionOcrPages}`
+            });
+            const visionTxt = await ocrSinglePdfPageWithVision(filePath, pNum, { bgTask, signal, onLog });
             if (countReadableLetters(visionTxt) > letters) {
               text = visionTxt;
               method = 'vision_ocr';
@@ -515,6 +661,13 @@ async function readAndOcrSourceFile(filePath, { onProgress = () => {}, bgTask = 
         });
       }
     }
+
+    onProgress({
+      stage: 'reading',
+      pct: 32,
+      message: `Leitura concluída (${totalPages.toLocaleString('pt-BR')} páginas).`,
+      detail: `Digital: ${stats.digitalPages} • OCR local: ${stats.mlKitOcrPages} • OCR IA/Vision: ${stats.visionOcrPages} • Vazias: ${stats.emptyPages}`
+    });
 
     return {
       format: 'pdf',
@@ -787,7 +940,7 @@ function detectBoundariesHeuristic(pages, kind) {
   };
 }
 
-async function detectDocumentBoundaries(pages, outline, kind, bookMeta, { bgTask = null, signal = null } = {}) {
+async function detectDocumentBoundaries(pages, outline, kind, bookMeta, { bgTask = null, signal = null, onLog = null } = {}) {
   const total = pages.length;
   if (total <= 2 || !hasGeminiApiKey()) {
     return detectBoundariesHeuristic(pages, kind);
@@ -840,8 +993,10 @@ async function detectDocumentBoundaries(pages, outline, kind, bookMeta, { bgTask
       forceTier: 'balanced',
       thinkingLevel: 'LOW',
       maxOutputTokens: 1024,
+      timeoutMs: 45000,
       bgTask,
       signal,
+      onLog,
       systemInstruction,
       contents: [{ role: 'user', parts: [{ text: userPrompt }] }]
     });
@@ -873,7 +1028,13 @@ async function detectDocumentBoundaries(pages, outline, kind, bookMeta, { bgTask
       };
     }
   } catch (err) {
+    if ((err && err.code === 'ABORTED') || isUserAborted(bgTask, signal)) {
+      throw createAbortError('Processamento interrompido pelo usuário.');
+    }
     appLogger.warn('MSB_V2', 'Fallback heurístico para detecção de limites do livro.', err);
+    if (typeof onLog === 'function') {
+      onLog('Usando análise estrutural local para limites do livro.', 'warn');
+    }
   }
 
   return detectBoundariesHeuristic(pages, kind);
@@ -938,7 +1099,7 @@ function buildChunksFromPages(pages, maxChars = CHUNK_CHAR_BUDGET) {
   return chunks;
 }
 
-async function cleanIntroductionText(introPages, kind, { bgTask = null, signal = null } = {}) {
+async function cleanIntroductionText(introPages, kind, { bgTask = null, signal = null, onLog = null } = {}) {
   const raw = introPages.map((p) => p.cleanedText).filter(Boolean).join('\n\n').trim();
   if (!raw) return '';
 
@@ -958,8 +1119,10 @@ async function cleanIntroductionText(introPages, kind, { bgTask = null, signal =
       forceTier: 'fast',
       thinkingLevel: 'MINIMAL',
       maxOutputTokens: 8192,
+      timeoutMs: 60000,
       bgTask,
       signal,
+      onLog,
       systemInstruction:
         'Você é um editor de obras bíblicas. Limpe e preserve fielmente o texto da Introdução abaixo, removendo qualquer nota de rodapé, ' +
         'número de página, cabeçalho repetido ou artefato de OCR, sem inventar nem resumir o conteúdo autoral. ' +
@@ -972,6 +1135,9 @@ async function cleanIntroductionText(introPages, kind, { bgTask = null, signal =
       .trim();
     if (out) return out;
   } catch (err) {
+    if ((err && err.code === 'ABORTED') || isUserAborted(bgTask, signal)) {
+      throw createAbortError('Processamento interrompido pelo usuário.');
+    }
     // Fallback limpo
   }
 
@@ -1291,6 +1457,8 @@ export async function runAutonomousMySwordPipeline({
   meta = {},
   projectId = '',
   onProgress = () => {},
+  onLog = () => {},
+  onBgStateChange = null,
   signal = null
 } = {}) {
   const safeKind = ['bible', 'commentary', 'dictionary'].includes(kind) ? kind : 'dictionary';
@@ -1308,13 +1476,35 @@ export async function runAutonomousMySwordPipeline({
   const baseTitle = String(meta.title || '').trim()
     || cleanPath.split(/[\\/]/).pop().replace(/\.[^.]+$/, '');
 
+  const logEvent = (text, level = 'info') => {
+    const clean = String(text || '').trim();
+    if (!clean) return;
+    try {
+      onLog(clean, level);
+    } catch (err) {
+      // ignora callback desmontado
+    }
+  };
+
   const bgTask = startBackgroundTask({
     title: `Criador MySword (${kindNames[safeKind]}): ${baseTitle}`,
     kind: 'mysword_builder',
     instance: hasGeminiApiKey() ? 'pro' : 'free',
     total: 100,
     detail: 'Iniciando análise autônoma do arquivo...',
-    canPause: true
+    canPause: true,
+    onPause: () => {
+      logEvent('Criação pausada pelo usuário.', 'warn');
+      if (typeof onBgStateChange === 'function') onBgStateChange('paused');
+    },
+    onResume: () => {
+      logEvent('Criação retomada.', 'info');
+      if (typeof onBgStateChange === 'function') onBgStateChange('running');
+    },
+    onStop: () => {
+      logEvent('Cancelamento solicitado.', 'warn');
+      if (typeof onBgStateChange === 'function') onBgStateChange('cancelled');
+    }
   });
 
   const emit = (info) => {
@@ -1359,19 +1549,31 @@ export async function runAutonomousMySwordPipeline({
     entries: []
   };
 
+  logEvent(`Iniciando criação autônoma (${kindNames[safeKind]}): ${baseTitle}`);
+
   try {
     // ------------------------------------------------------------------
     // ETAPA 1: LEITURA + OCR INTELIGENTE
     // ------------------------------------------------------------------
     const extracted = await readAndOcrSourceFile(cleanPath, {
       onProgress: emit,
+      onLog: logEvent,
       bgTask,
       signal
     });
 
+    if (isUserAborted(bgTask, signal)) {
+      throw createAbortError('Criação interrompida pelo usuário.');
+    }
+
     if (!extracted.pages.length) {
       throw new Error('Nenhum conteúdo legível foi encontrado neste arquivo.');
     }
+
+    logEvent(
+      `Leitura finalizada: ${extracted.pages.length.toLocaleString('pt-BR')} pág./seção(ões) ` +
+      `(digital: ${extracted.stats.digitalPages}, OCR local: ${extracted.stats.mlKitOcrPages}, Vision: ${extracted.stats.visionOcrPages}).`
+    );
 
     if (!meta.title && extracted.meta && extracted.meta.title) {
       project.meta.title = extracted.meta.title;
@@ -1394,7 +1596,7 @@ export async function runAutonomousMySwordPipeline({
       stage: 'cleaning',
       pct: 34,
       message: 'Removendo cabeçalhos repetidos, números de página e notas de rodapé...',
-      detail: `${extracted.pages.length} página(s)/seção(ões) analisadas`
+      detail: `${extracted.pages.length.toLocaleString('pt-BR')} página(s)/seção(ões) analisadas`
     });
 
     const cleanedPages = cleanNoiseAcrossPages(extracted.pages, safeKind);
@@ -1408,14 +1610,19 @@ export async function runAutonomousMySwordPipeline({
       message: 'Identificando Introdução e descartando capas, sumário, catalogação e pós-texto...',
       detail: hasGeminiApiKey() ? 'Usando IA para mapear estrutura do livro' : 'Usando análise estrutural local'
     });
+    logEvent('Mapeando início/fim da obra e descartando pré-texto e pós-texto...');
 
     const bounds = await detectDocumentBoundaries(
       cleanedPages,
       extracted.outline,
       safeKind,
       project.meta,
-      { bgTask, signal }
+      { bgTask, signal, onLog: logEvent }
     );
+
+    if (isUserAborted(bgTask, signal)) {
+      throw createAbortError('Criação interrompida pelo usuário.');
+    }
 
     if (!meta.title && bounds.detectedTitle) {
       project.meta.title = bounds.detectedTitle;
@@ -1433,6 +1640,11 @@ export async function runAutonomousMySwordPipeline({
       (p) => p.pageNumber >= bounds.bodyStartPage && p.pageNumber <= bounds.bodyEndPage && p.cleanedText
     );
 
+    logEvent(
+      `Estrutura definida (${bounds.source === 'ai' ? 'IA' : 'local'}): corpo págs. ${bounds.bodyStartPage}–${bounds.bodyEndPage}` +
+      (introPages.length ? ` • Introdução págs. ${bounds.introStartPage}–${bounds.introEndPage}.` : ' • sem Introdução separada.')
+    );
+
     if (!bodyPages.length) {
       throw new Error('Após descartar páginas iniciais/finais, não restou conteúdo no corpo principal.');
     }
@@ -1446,8 +1658,9 @@ export async function runAutonomousMySwordPipeline({
         message: 'Preparando a Introdução da obra...',
         detail: `Páginas ${bounds.introStartPage}–${bounds.introEndPage}`
       });
-      cleanedIntro = await cleanIntroductionText(introPages, safeKind, { bgTask, signal });
+      cleanedIntro = await cleanIntroductionText(introPages, safeKind, { bgTask, signal, onLog: logEvent });
       project.introduction = cleanedIntro;
+      logEvent('Introdução preparada e preservada.');
     }
 
     // ------------------------------------------------------------------
@@ -1464,12 +1677,12 @@ export async function runAutonomousMySwordPipeline({
     let aiChunksUsed = 0;
     let fallbackChunksUsed = 0;
 
+    logEvent(`Dividido em ${chunks.length.toLocaleString('pt-BR')} bloco(s) para estruturação autônoma.`);
+
     for (let idx = 0; idx < chunks.length; idx++) {
-      await bgTask.waitIfPaused();
-      if (bgTask.isStopped()) {
-        const abortErr = new Error('Criação interrompida pelo usuário.');
-        abortErr.code = 'ABORTED';
-        throw abortErr;
+      await bgTask.waitIfPaused(signal);
+      if (isUserAborted(bgTask, signal)) {
+        throw createAbortError('Criação interrompida pelo usuário.');
       }
 
       const chunkPages = chunks[idx];
@@ -1481,7 +1694,7 @@ export async function runAutonomousMySwordPipeline({
         stage: 'extracting',
         pct: pctNow,
         message: `Estruturando bloco ${idx + 1} de ${chunks.length} (págs. ${pFirst}–${pLast})...`,
-        detail: `${collectedEntries.length.toLocaleString('pt-BR')} registro(s) extraído(s) até agora`
+        detail: `${collectedEntries.length.toLocaleString('pt-BR')} registro(s) extraído(s) • IA: ${aiChunksUsed} • Local: ${fallbackChunksUsed}`
       });
 
       const chunkText = chunkPages
@@ -1499,9 +1712,11 @@ export async function runAutonomousMySwordPipeline({
           const aiRes = await callAiWithCascade({
             forceTier: 'balanced',
             thinkingLevel: 'LOW',
-            maxOutputTokens: 16384,
+            maxOutputTokens: 8192,
+            timeoutMs: AI_REQUEST_TIMEOUT_MS,
             bgTask,
             signal,
+            onLog: logEvent,
             systemInstruction: systemPrompt,
             contents: [{
               role: 'user',
@@ -1513,10 +1728,14 @@ export async function runAutonomousMySwordPipeline({
             aiChunksUsed++;
           } else {
             parsedChunk = null;
+            logEvent(`Bloco ${idx + 1}/${chunks.length}: resposta fora do padrão JSON, aplicando leitura local.`, 'warn');
           }
         } catch (err) {
-          if (err && err.code === 'ABORTED') throw err;
+          if ((err && err.code === 'ABORTED') || isUserAborted(bgTask, signal)) {
+            throw createAbortError('Criação interrompida pelo usuário.');
+          }
           appLogger.warn('MSB_V2', `Bloco ${idx + 1}: erro na IA, usando fallback estrutural.`, err);
+          logEvent(`Bloco ${idx + 1}/${chunks.length}: alternado para extração local (${(err && err.message) || 'falha temporária'}).`, 'warn');
           parsedChunk = null;
         }
       }
@@ -1588,11 +1807,18 @@ export async function runAutonomousMySwordPipeline({
         }
       }
 
-      // Checkpoint incremental no disco a cada 4 blocos
-      if ((idx + 1) % 4 === 0 && collectedEntries.length > 0) {
+      // Checkpoint incremental no disco a cada 3 blocos (salva progresso contra fechamento do app)
+      if (((idx + 1) % 3 === 0 || idx === chunks.length - 1) && collectedEntries.length > 0) {
         project.entries = collectedEntries.map((e) => ({ ...e }));
         project.updatedAt = Date.now();
         await nativeBridge.msbSaveProject(project).catch(() => {});
+        logEvent(`Progresso salvo (${idx + 1}/${chunks.length} blocos • ${collectedEntries.length.toLocaleString('pt-BR')} registros).`);
+      }
+
+      // Pausa breve entre blocos de IA para evitar rajadas 429 em livros longos
+      if (hasGeminiApiKey() && idx + 1 < chunks.length) {
+        const paceMs = Math.max(250, Math.min(1500, Number(getBackgroundPacingDelayMs('free')) || 400));
+        await bgTask.sleepWithControls(paceMs, { externalSignal: signal });
       }
     }
 
@@ -1605,12 +1831,12 @@ export async function runAutonomousMySwordPipeline({
       message: 'Finalizando organização, Introdução e referências cruzadas...',
       detail: `${collectedEntries.length.toLocaleString('pt-BR')} registros coletados`
     });
+    logEvent(`Organizando ${collectedEntries.length.toLocaleString('pt-BR')} registros coletados...`);
 
     let finalEntries = [];
     let dictCrossRefCount = 0;
 
     if (safeKind === 'bible') {
-      // Deduplica mantendo o texto mais completo por (book, chapter, verse)
       const byKey = new Map();
       for (const e of collectedEntries) {
         const k = `${e.book}:${e.chapter}:${e.verse}`;
@@ -1622,9 +1848,7 @@ export async function runAutonomousMySwordPipeline({
       finalEntries = Array.from(byKey.values()).sort((a, b) =>
         (a.book - b.book) || (a.chapter - b.chapter) || (a.verse - b.verse)
       );
-      // Introdução fica em project.introduction (o compilador SQLite grava como <RF q="Introdução"> no 1º versículo + Details.Comments)
     } else if (safeKind === 'commentary') {
-      // Mescla entradas idênticas de mesma porção
       const byKey = new Map();
       for (const e of collectedEntries) {
         const k = `${e.book}:${e.chapter}:${e.fromVerse}:${e.toVerse}`;
@@ -1638,7 +1862,6 @@ export async function runAutonomousMySwordPipeline({
       finalEntries = Array.from(byKey.values()).sort((a, b) =>
         (a.book - b.book) || (a.chapter - b.chapter) || (a.fromVerse - b.fromVerse) || (a.toVerse - b.toVerse)
       );
-      // Inclui a Introdução geral como um dos termos disponíveis no Comentário (book=primeiro livro coberto, chapter=0, fromVerse=0, toVerse=0)
       if (cleanedIntro) {
         const firstBook = finalEntries.length ? finalEntries[0].book : 1;
         const existingIntro = finalEntries.find((e) => e.book === firstBook && e.chapter === 0);
@@ -1655,7 +1878,6 @@ export async function runAutonomousMySwordPipeline({
         }
       }
     } else {
-      // Dicionário: inclui Introdução como verbete disponível + resolve links cruzados
       const withIntro = [...collectedEntries];
       if (cleanedIntro) {
         const hasIntroEntry = withIntro.some((e) => normalizeTermFold(e.word) === 'introducao');
@@ -1711,6 +1933,7 @@ export async function runAutonomousMySwordPipeline({
       message: 'Montando banco SQLite MySword e executando auditoria de integridade...',
       detail: `${finalEntries.length.toLocaleString('pt-BR')} registros`
     });
+    logEvent(`Compilando banco SQLite MySword (${finalEntries.length.toLocaleString('pt-BR')} registros)...`);
 
     const compileRes = await nativeBridge.msbCompileProject(project, 'STAGING', true);
     if (!compileRes || !compileRes.ok) {
@@ -1728,6 +1951,7 @@ export async function runAutonomousMySwordPipeline({
       message: 'Módulo pronto para testar!',
       detail: `${compileRes.fileName} • ${finalEntries.length.toLocaleString('pt-BR')} registros`
     });
+    logEvent(`Módulo pronto para teste: ${compileRes.fileName} (${finalEntries.length.toLocaleString('pt-BR')} registros).`, 'success');
 
     bgTask.finish(`Módulo ${compileRes.fileName} pronto para teste (${finalEntries.length.toLocaleString('pt-BR')} registros).`);
 
@@ -1738,11 +1962,257 @@ export async function runAutonomousMySwordPipeline({
       report: project.pipelineReport
     };
   } catch (err) {
-    if (!err || err.code !== 'ABORTED') {
-      bgTask.fail((err && err.message) || 'Erro durante a criação do módulo MySword.');
+    if (err && err.code === 'ABORTED') {
+      if (!bgTask.isStopped()) {
+        stopBackgroundTask();
+      }
+      logEvent('Criação cancelada.', 'warn');
+    } else {
+      const msg = (err && err.message) || 'Erro durante a criação do módulo MySword.';
+      bgTask.fail(msg);
+      logEvent(`Erro: ${msg}`, 'error');
     }
     throw err;
   }
+}
+
+// ============================================================================
+// 8. CONTROLADOR SINGLETON PERSISTENTE (SOBREVIVE À TROCA DE ABA / TELA)
+// ============================================================================
+
+const MAX_JOB_LOGS = 40;
+const jobListeners = new Set();
+
+const jobState = {
+  id: '',
+  status: 'idle', // idle | running | paused | ready | error | cancelled
+  filePath: '',
+  kind: 'dictionary',
+  title: '',
+  startedAt: 0,
+  finishedAt: 0,
+  progress: {
+    stage: '',
+    pct: 0,
+    message: '',
+    detail: ''
+  },
+  logs: [],
+  project: null,
+  compileResult: null,
+  report: null,
+  error: '',
+  abortController: null
+};
+
+function notifyJobListeners() {
+  const snap = getMySwordJobSnapshot();
+  for (const fn of Array.from(jobListeners)) {
+    try {
+      fn(snap);
+    } catch (err) {
+      // ignora erro em ouvinte desmontado
+    }
+  }
+}
+
+function appendJobLog(text, level = 'info') {
+  const clean = String(text || '').trim();
+  if (!clean) return;
+  const last = jobState.logs[jobState.logs.length - 1];
+  if (last && last.text === clean) return;
+  jobState.logs.push({
+    ts: Date.now(),
+    text: clean,
+    level: level || 'info'
+  });
+  if (jobState.logs.length > MAX_JOB_LOGS) {
+    jobState.logs.splice(0, jobState.logs.length - MAX_JOB_LOGS);
+  }
+}
+
+export function getMySwordJobSnapshot() {
+  return {
+    id: jobState.id,
+    status: jobState.status,
+    filePath: jobState.filePath,
+    kind: jobState.kind,
+    title: jobState.title,
+    startedAt: jobState.startedAt,
+    finishedAt: jobState.finishedAt,
+    progress: { ...jobState.progress },
+    logs: jobState.logs.slice(),
+    project: jobState.project,
+    compileResult: jobState.compileResult,
+    report: jobState.report,
+    error: jobState.error
+  };
+}
+
+export function subscribeMySwordJob(listener) {
+  if (typeof listener !== 'function') return () => {};
+  jobListeners.add(listener);
+  return () => {
+    jobListeners.delete(listener);
+  };
+}
+
+export function pauseMySwordJob() {
+  if (jobState.status !== 'running') return false;
+  const ok = pauseBackgroundTask();
+  if (ok) {
+    jobState.status = 'paused';
+    notifyJobListeners();
+  }
+  return ok;
+}
+
+export function resumeMySwordJob() {
+  if (jobState.status !== 'paused') return false;
+  const ok = resumeBackgroundTask();
+  if (ok) {
+    jobState.status = 'running';
+    notifyJobListeners();
+  }
+  return ok;
+}
+
+export function cancelMySwordJob() {
+  if (jobState.status !== 'running' && jobState.status !== 'paused') return false;
+  if (jobState.abortController) {
+    try { jobState.abortController.abort(); } catch (err) { /* noop */ }
+  }
+  stopBackgroundTask();
+  jobState.status = 'cancelled';
+  jobState.finishedAt = Date.now();
+  jobState.error = 'Criação cancelada pelo usuário.';
+  appendJobLog('Criação cancelada pelo usuário.', 'warn');
+  notifyJobListeners();
+  return true;
+}
+
+export function clearMySwordJob() {
+  if (jobState.status === 'running' || jobState.status === 'paused') return false;
+  jobState.id = '';
+  jobState.status = 'idle';
+  jobState.filePath = '';
+  jobState.title = '';
+  jobState.startedAt = 0;
+  jobState.finishedAt = 0;
+  jobState.progress = { stage: '', pct: 0, message: '', detail: '' };
+  jobState.logs = [];
+  jobState.project = null;
+  jobState.compileResult = null;
+  jobState.report = null;
+  jobState.error = '';
+  jobState.abortController = null;
+  notifyJobListeners();
+  return true;
+}
+
+export function startMySwordJob({
+  filePath,
+  kind = 'dictionary',
+  meta = {},
+  projectId = ''
+} = {}) {
+  if (jobState.status === 'running' || jobState.status === 'paused') {
+    return Promise.resolve(getMySwordJobSnapshot());
+  }
+
+  const cleanPath = String(filePath || '').trim();
+  const safeKind = ['bible', 'commentary', 'dictionary'].includes(kind) ? kind : 'dictionary';
+  const baseTitle = String((meta && meta.title) || '').trim()
+    || cleanPath.split(/[\\/]/).pop().replace(/\.[^.]+$/, '');
+
+  const runId = `job_${Date.now()}`;
+  const abortCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+
+  jobState.id = runId;
+  jobState.status = 'running';
+  jobState.filePath = cleanPath;
+  jobState.kind = safeKind;
+  jobState.title = baseTitle;
+  jobState.startedAt = Date.now();
+  jobState.finishedAt = 0;
+  jobState.progress = {
+    stage: 'reading',
+    pct: 2,
+    message: 'Iniciando análise autônoma do arquivo...',
+    detail: cleanPath.split(/[\\/]/).pop() || cleanPath
+  };
+  jobState.logs = [];
+  jobState.project = null;
+  jobState.compileResult = null;
+  jobState.report = null;
+  jobState.error = '';
+  jobState.abortController = abortCtrl;
+  notifyJobListeners();
+
+  return runAutonomousMySwordPipeline({
+    filePath: cleanPath,
+    kind: safeKind,
+    meta: { ...meta },
+    projectId,
+    signal: abortCtrl ? abortCtrl.signal : null,
+    onProgress: (info) => {
+      if (jobState.id !== runId) return;
+      jobState.progress = {
+        stage: info.stage || jobState.progress.stage,
+        pct: Math.max(0, Math.min(100, Number(info.pct) || jobState.progress.pct)),
+        message: info.message || jobState.progress.message,
+        detail: info.detail || ''
+      };
+      notifyJobListeners();
+    },
+    onLog: (text, level) => {
+      if (jobState.id !== runId) return;
+      appendJobLog(text, level);
+      notifyJobListeners();
+    },
+    onBgStateChange: (nextState) => {
+      if (jobState.id !== runId) return;
+      if (nextState === 'paused' && jobState.status === 'running') {
+        jobState.status = 'paused';
+        notifyJobListeners();
+      } else if (nextState === 'running' && jobState.status === 'paused') {
+        jobState.status = 'running';
+        notifyJobListeners();
+      } else if (nextState === 'cancelled' && (jobState.status === 'running' || jobState.status === 'paused')) {
+        if (jobState.abortController) {
+          try { jobState.abortController.abort(); } catch (err) { /* noop */ }
+        }
+        jobState.status = 'cancelled';
+        jobState.finishedAt = Date.now();
+        jobState.error = 'Criação cancelada pelo usuário.';
+        notifyJobListeners();
+      }
+    }
+  }).then((res) => {
+    if (jobState.id !== runId) return getMySwordJobSnapshot();
+    jobState.status = 'ready';
+    jobState.finishedAt = Date.now();
+    jobState.project = res.project;
+    jobState.compileResult = res.compileResult;
+    jobState.report = res.report;
+    jobState.error = '';
+    jobState.abortController = null;
+    notifyJobListeners();
+    return getMySwordJobSnapshot();
+  }).catch((err) => {
+    if (jobState.id !== runId) return getMySwordJobSnapshot();
+    jobState.finishedAt = Date.now();
+    jobState.abortController = null;
+    if (err && err.code === 'ABORTED') {
+      jobState.status = 'cancelled';
+      jobState.error = 'Criação cancelada pelo usuário.';
+    } else {
+      jobState.status = 'error';
+      jobState.error = (err && err.message) || 'Falha ao criar o módulo.';
+    }
+    notifyJobListeners();
+    return getMySwordJobSnapshot();
+  });
 }
 
 // FIM mysword-builder-engine.js

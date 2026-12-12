@@ -13,7 +13,13 @@ import { store } from '../core/store.js';
 import { eventBus, EVENTS } from '../core/events.js';
 import { getBookName } from '../core/canon.js';
 import {
-  runAutonomousMySwordPipeline,
+  startMySwordJob,
+  getMySwordJobSnapshot,
+  subscribeMySwordJob,
+  pauseMySwordJob,
+  resumeMySwordJob,
+  cancelMySwordJob,
+  clearMySwordJob,
   suggestAbbreviationFromTitle
 } from '../formats/mysword-builder-engine.js';
 import { hasGeminiApiKey } from '../ai/gemini-config.js';
@@ -120,6 +126,32 @@ function formatDateBr(ts) {
     }).format(new Date(n));
   } catch (err) {
     return new Date(n).toLocaleDateString();
+  }
+}
+
+function formatElapsedClock(startedAt, endAt = 0) {
+  const start = Number(startedAt) || 0;
+  if (start <= 0) return '00:00';
+  const ref = Number(endAt) > 0 ? Number(endAt) : Date.now();
+  const totalSec = Math.max(0, Math.floor((ref - start) / 1000));
+  const h = Math.floor(totalSec / 3600);
+  const m = Math.floor((totalSec % 3600) / 60);
+  const s = totalSec % 60;
+  const pad = (n) => String(n).padStart(2, '0');
+  return h > 0 ? `${pad(h)}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
+}
+
+function formatLogTime(ts) {
+  const n = Number(ts) || 0;
+  if (n <= 0) return '';
+  try {
+    return new Intl.DateTimeFormat('pt-BR', {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit'
+    }).format(new Date(n));
+  } catch (err) {
+    return '';
   }
 }
 
@@ -578,6 +610,59 @@ export function ensureMySwordBuilderStyles() {
       flex-wrap: wrap;
       gap: 6px;
     }
+    .tmsb-status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 11.4px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.16));
+      background: var(--bg-app, #f5f1e8);
+      color: var(--text-main);
+    }
+    .tmsb-status-pill.is-paused {
+      border-color: rgba(217, 119, 6, 0.45);
+      background: rgba(217, 119, 6, 0.12);
+      color: #b45309;
+    }
+    .tmsb-live-log {
+      max-height: 155px;
+      overflow-y: auto;
+      padding: 8px 10px;
+      border-radius: 9px;
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
+      background: var(--bg-app, #f5f1e8);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-size: 11.6px;
+      line-height: 1.4;
+      -webkit-overflow-scrolling: touch;
+    }
+    .tmsb-live-log-row {
+      display: flex;
+      align-items: baseline;
+      gap: 7px;
+      color: var(--text-main);
+    }
+    .tmsb-live-log-row.is-warn {
+      color: #b45309;
+    }
+    .tmsb-live-log-row.is-error {
+      color: #b71c1c;
+    }
+    .tmsb-live-log-row.is-success {
+      color: #2e7d32;
+    }
+    .tmsb-live-log-ts {
+      flex-shrink: 0;
+      font-size: 10.8px;
+      font-variant-numeric: tabular-nums;
+      color: var(--text-muted);
+    }
   `;
 }
 
@@ -608,9 +693,13 @@ export function createToolsMySwordBuilder({
   let dirty = false;
   let saving = false;
 
-  // Estado do motor autônomo
+  // Estado do motor autônomo (sincronizado com singleton persistente em segundo plano)
   let running = false;
-  let runAbortCtrl = null;
+  let jobStatus = 'idle'; // idle | running | paused | ready | error | cancelled
+  let jobStartedAt = 0;
+  let jobFinishedAt = 0;
+  let jobTitle = '';
+  let jobLogs = [];
   let progress = {
     stage: '',
     pct: 0,
@@ -618,6 +707,8 @@ export function createToolsMySwordBuilder({
     detail: ''
   };
   let lastRunError = '';
+  let clockTimer = null;
+  let unsubJob = null;
 
   // Estado de teste e instalação
   let compileResult = null;
@@ -641,6 +732,107 @@ export function createToolsMySwordBuilder({
   let armedDeleteId = '';
   let armedDeleteTimer = null;
   let destroyed = false;
+
+  function stopClockTimer() {
+    if (clockTimer !== null) {
+      window.clearInterval(clockTimer);
+      clockTimer = null;
+    }
+  }
+
+  function ensureClockTimer() {
+    if (clockTimer !== null) return;
+    clockTimer = window.setInterval(() => {
+      if (destroyed || !running) {
+        stopClockTimer();
+        return;
+      }
+      const el = hostEl && hostEl.querySelector('#tmsb-prog-elapsed');
+      if (el) {
+        el.textContent = formatElapsedClock(jobStartedAt);
+      }
+    }, 1000);
+  }
+
+  function applyJobSnapshot(snap, { isInitialMount = false } = {}) {
+    if (!snap || destroyed) return;
+    const prevRunning = running;
+    const prevStatus = jobStatus;
+
+    jobStatus = snap.status || 'idle';
+    jobStartedAt = Number(snap.startedAt) || 0;
+    jobFinishedAt = Number(snap.finishedAt) || 0;
+    jobTitle = String(snap.title || '');
+    jobLogs = Array.isArray(snap.logs) ? snap.logs : [];
+    progress = {
+      stage: (snap.progress && snap.progress.stage) || '',
+      pct: Number(snap.progress && snap.progress.pct) || 0,
+      message: (snap.progress && snap.progress.message) || '',
+      detail: (snap.progress && snap.progress.detail) || ''
+    };
+
+    const isActive = jobStatus === 'running' || jobStatus === 'paused';
+    running = isActive;
+
+    if (isActive) {
+      lastRunError = '';
+      if (snap.filePath) project.sourceFilePath = snap.filePath;
+      if (snap.kind) project.kind = normalizeKind(snap.kind);
+      if (snap.title && !project.meta.title) project.meta.title = snap.title;
+      ensureClockTimer();
+      emitTopbarChange();
+      if (!isInitialMount) {
+        if (prevRunning && prevStatus === jobStatus && activeStep === 'create') {
+          updateProgressDomOnly();
+        } else {
+          activeStep = 'create';
+          render();
+        }
+      }
+      return;
+    }
+
+    stopClockTimer();
+
+    if (jobStatus === 'ready' && snap.project) {
+      // Se o usuário acabou de enviar um livro novo pela Biblioteca enquanto havia resultado anterior,
+      // só consome automaticamente quando não houver arquivo inicial diferente.
+      const shouldConsume = !isInitialMount || !initialFilePath || initialFilePath === snap.filePath;
+      if (shouldConsume) {
+        project = snap.project;
+        compileResult = snap.compileResult || null;
+        installedPath = project.lastCompiledPath || '';
+        dirty = false;
+        lastRunError = '';
+        activeStep = 'test';
+        clearMySwordJob();
+        refreshProjectsList();
+        emitTopbarChange();
+        if (!isInitialMount) {
+          render();
+          notify(`Módulo "${project.meta.title}" pronto! Teste abaixo antes de implementar.`);
+        }
+        return;
+      }
+    }
+
+    if (jobStatus === 'error' || jobStatus === 'cancelled') {
+      if (!isInitialMount || !initialFilePath || initialFilePath === snap.filePath) {
+        lastRunError = snap.error || (jobStatus === 'cancelled' ? 'Criação cancelada pelo usuário.' : 'Falha ao criar o módulo.');
+      }
+      emitTopbarChange();
+      if (!isInitialMount && prevStatus !== jobStatus) {
+        notify(jobStatus === 'cancelled' ? 'Criação cancelada.' : lastRunError);
+        render();
+      }
+      return;
+    }
+
+    if (!isInitialMount && prevRunning) {
+      emitTopbarChange();
+      render();
+    }
+  }
 
   function destroyTester() {
     if (testerCtrl) {
@@ -725,7 +917,7 @@ export function createToolsMySwordBuilder({
     }
   }
 
-  async function startAutonomousBuild() {
+  function startAutonomousBuild() {
     if (running) return;
     const cleanPath = String(project.sourceFilePath || '').trim();
     if (!cleanPath) {
@@ -740,66 +932,16 @@ export function createToolsMySwordBuilder({
       project.meta.abbreviation = suggestAbbreviationFromTitle(title, project.kind);
     }
 
-    running = true;
     lastRunError = '';
     installedPath = '';
     compileResult = null;
-    progress = {
-      stage: 'reading',
-      pct: 2,
-      message: 'Iniciando análise autônoma do arquivo...',
-      detail: shortFileName(cleanPath)
-    };
-    runAbortCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    emitTopbarChange();
-    render();
 
-    try {
-      const res = await runAutonomousMySwordPipeline({
-        filePath: cleanPath,
-        kind: project.kind,
-        meta: { ...project.meta },
-        projectId: project.id,
-        signal: runAbortCtrl ? runAbortCtrl.signal : null,
-        onProgress: (info) => {
-          progress = {
-            stage: info.stage || progress.stage,
-            pct: Number(info.pct) || progress.pct,
-            message: info.message || progress.message,
-            detail: info.detail || ''
-          };
-          emitTopbarChange();
-          if (!destroyed && activeStep === 'create') {
-            updateProgressDomOnly();
-          }
-        }
-      });
-
-      if (destroyed) return;
-      project = res.project;
-      compileResult = res.compileResult;
-      dirty = false;
-      running = false;
-      runAbortCtrl = null;
-      activeStep = 'test';
-      refreshProjectsList();
-      emitTopbarChange();
-      render();
-      notify(`Módulo "${project.meta.title}" pronto! Teste abaixo antes de implementar.`);
-    } catch (err) {
-      if (destroyed) return;
-      running = false;
-      runAbortCtrl = null;
-      if (err && err.code === 'ABORTED') {
-        lastRunError = 'Processo cancelado pelo usuário.';
-        notify('Criação cancelada.');
-      } else {
-        lastRunError = (err && err.message) || 'Falha ao criar o módulo.';
-        notify(lastRunError);
-      }
-      emitTopbarChange();
-      render();
-    }
+    startMySwordJob({
+      filePath: cleanPath,
+      kind: project.kind,
+      meta: { ...project.meta },
+      projectId: project.id
+    });
   }
 
   async function recompileForTest() {
@@ -919,15 +1061,41 @@ export function createToolsMySwordBuilder({
   // RENDERIZAÇÃO
   // --------------------------------------------------------------------------
 
+  function renderLiveLogRowsHtml(logs = jobLogs) {
+    const list = Array.isArray(logs) ? logs.slice(-25) : [];
+    if (!list.length) {
+      return '<div class="tmsb-muted">Aguardando primeira etapa...</div>';
+    }
+    return list.map((item) => {
+      const cls = item.level === 'warn'
+        ? ' is-warn'
+        : (item.level === 'error' ? ' is-error' : (item.level === 'success' ? ' is-success' : ''));
+      return `
+        <div class="tmsb-live-log-row${cls}">
+          <span class="tmsb-live-log-ts">${escapeHtml(formatLogTime(item.ts))}</span>
+          <span>${escapeHtml(item.text)}</span>
+        </div>
+      `;
+    }).join('');
+  }
+
   function updateProgressDomOnly() {
     const bar = hostEl.querySelector('#tmsb-prog-fill');
     const pctEl = hostEl.querySelector('#tmsb-prog-pct');
     const msgEl = hostEl.querySelector('#tmsb-prog-msg');
     const detEl = hostEl.querySelector('#tmsb-prog-det');
+    const elapsedEl = hostEl.querySelector('#tmsb-prog-elapsed');
+    const logBox = hostEl.querySelector('#tmsb-live-log');
+
     if (bar) bar.style.width = `${progress.pct}%`;
     if (pctEl) pctEl.textContent = `${progress.pct}%`;
     if (msgEl) msgEl.textContent = progress.message || 'Processando...';
     if (detEl) detEl.textContent = progress.detail || '';
+    if (elapsedEl) elapsedEl.textContent = formatElapsedClock(jobStartedAt);
+    if (logBox) {
+      logBox.innerHTML = renderLiveLogRowsHtml(jobLogs);
+      logBox.scrollTop = logBox.scrollHeight;
+    }
 
     const curIdx = getStageIndex(progress.stage);
     hostEl.querySelectorAll('[data-tmsb-stage-idx]').forEach((row) => {
@@ -941,14 +1109,25 @@ export function createToolsMySwordBuilder({
     const hasFile = Boolean(project.sourceFilePath);
     const aiReady = hasGeminiApiKey();
     const curStageIdx = getStageIndex(progress.stage);
+    const isPaused = jobStatus === 'paused';
 
     return `
       ${running ? `
         <section class="tmsb-card">
           <div class="tmsb-card-head">
-            <h3 class="tmsb-title">${renderUiIcon('geminiAi', { size: 16 })}<span>Criando módulo automaticamente...</span></h3>
-            <strong id="tmsb-prog-pct" style="font-variant-numeric:tabular-nums;">${progress.pct}%</strong>
+            <h3 class="tmsb-title">
+              ${renderUiIcon('geminiAi', { size: 16 })}
+              <span>${isPaused ? 'Criação pausada' : 'Criando módulo automaticamente...'}</span>
+            </h3>
+            <div style="display:flex;align-items:center;gap:8px;">
+              <span class="tmsb-status-pill${isPaused ? ' is-paused' : ''}">
+                <span>${isPaused ? 'Pausado' : 'Tempo'}</span>
+                <span id="tmsb-prog-elapsed">${formatElapsedClock(jobStartedAt)}</span>
+              </span>
+              <strong id="tmsb-prog-pct" style="font-variant-numeric:tabular-nums;">${progress.pct}%</strong>
+            </div>
           </div>
+          ${jobTitle ? `<div class="tmsb-muted" style="font-weight:700;color:var(--text-main);">${escapeHtml(jobTitle)}</div>` : ''}
           <div class="tmsb-progress-bar">
             <div class="tmsb-progress-fill" id="tmsb-prog-fill" style="width:${progress.pct}%;"></div>
           </div>
@@ -962,10 +1141,16 @@ export function createToolsMySwordBuilder({
               </div>
             `).join('')}
           </div>
-          <div class="tmsb-muted">
-            O processamento continua em segundo plano. Assim que terminar, o módulo abrirá pronto na Área de Teste.
+          <div class="tmsb-live-log" id="tmsb-live-log" aria-live="polite">
+            ${renderLiveLogRowsHtml(jobLogs)}
           </div>
-          <div>
+          <div class="tmsb-muted">
+            O processamento continua em segundo plano mesmo se você abrir a Bíblia ou outra aba. Assim que terminar, o módulo abrirá pronto na Área de Teste.
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="tmsb-btn" id="tmsb-btn-toggle-pause">
+              ${isPaused ? 'Retomar criação' : 'Pausar criação'}
+            </button>
             <button type="button" class="tmsb-btn tmsb-btn--danger" id="tmsb-btn-cancel-run">Cancelar criação</button>
           </div>
         </section>
@@ -1037,8 +1222,9 @@ export function createToolsMySwordBuilder({
           ` : ''}
 
           ${lastRunError ? `
-            <div class="tmsb-warn-box" style="border-color:rgba(183,28,28,0.45);background:rgba(183,28,28,0.08);">
-              <strong>Aviso:</strong> ${escapeHtml(lastRunError)}
+            <div class="tmsb-warn-box" style="border-color:rgba(183,28,28,0.45);background:rgba(183,28,28,0.08);display:flex;flex-direction:column;gap:6px;">
+              <div><strong>Aviso:</strong> ${escapeHtml(lastRunError)}</div>
+              ${jobLogs.length ? `<div class="tmsb-live-log" style="max-height:110px;">${renderLiveLogRowsHtml(jobLogs.slice(-8))}</div>` : ''}
             </div>
           ` : ''}
 
@@ -1341,9 +1527,21 @@ export function createToolsMySwordBuilder({
         emitTopbarChange();
         render();
       });
-      hostEl.querySelector('#tmsb-btn-cancel-run')?.addEventListener('click', () => {
-        if (runAbortCtrl) runAbortCtrl.abort();
+      hostEl.querySelector('#tmsb-btn-toggle-pause')?.addEventListener('click', () => {
+        if (jobStatus === 'paused') {
+          resumeMySwordJob();
+        } else if (jobStatus === 'running') {
+          pauseMySwordJob();
+        }
       });
+      hostEl.querySelector('#tmsb-btn-cancel-run')?.addEventListener('click', () => {
+        cancelMySwordJob();
+      });
+
+      const logBox = hostEl.querySelector('#tmsb-live-log');
+      if (logBox) {
+        logBox.scrollTop = logBox.scrollHeight;
+      }
 
       hostEl.querySelectorAll('[data-tmsb-open-proj]').forEach((el) => {
         el.addEventListener('click', () => {
@@ -1444,6 +1642,10 @@ export function createToolsMySwordBuilder({
     }
   }
 
+  // Reconecta automaticamente a qualquer tarefa já em andamento ou recém-concluída
+  applyJobSnapshot(getMySwordJobSnapshot(), { isInitialMount: true });
+  unsubJob = subscribeMySwordJob((snap) => applyJobSnapshot(snap, { isInitialMount: false }));
+
   render();
   refreshProjectsList();
   emitTopbarChange();
@@ -1458,7 +1660,9 @@ export function createToolsMySwordBuilder({
         progressPct: progress.pct,
         dirty,
         saving,
-        statusText: running ? `${progress.pct}%` : (saving ? 'Salvando...' : (dirty ? 'Pendente' : 'Salvo'))
+        statusText: running
+          ? (jobStatus === 'paused' ? `Pausado ${progress.pct}%` : `${progress.pct}%`)
+          : (saving ? 'Salvando...' : (dirty ? 'Pendente' : 'Salvo'))
       };
     },
     setStep(step) {
@@ -1475,10 +1679,13 @@ export function createToolsMySwordBuilder({
       return saveCurrentProject({ silent: false });
     },
     destroy() {
+      // NUNCA cancela a criação em segundo plano ao trocar de aba/tela: apenas desconecta os ouvintes da UI
       destroyed = true;
-      if (runAbortCtrl) {
-        try { runAbortCtrl.abort(); } catch (err) { /* noop */ }
+      if (typeof unsubJob === 'function') {
+        try { unsubJob(); } catch (err) { /* noop */ }
+        unsubJob = null;
       }
+      stopClockTimer();
       if (armedDeleteTimer) window.clearTimeout(armedDeleteTimer);
       destroyTester();
     }
