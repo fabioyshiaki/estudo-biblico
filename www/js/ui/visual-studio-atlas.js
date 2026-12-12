@@ -14,6 +14,7 @@ import {
 import { escapeHtml, formatIntBr } from './visual-studio-renderers.js';
 import { CANON_CHAPTER_COUNTS } from './visual-studio-arcs.js';
 import { renderInlinePassageBox } from './inline-passage-preview.js';
+import { fetchGoogleMapsElevationProfile } from '../ai/google-cloud-services.js';
 
 const GEO_CATEGORIES = [
   { id: 'all', label: 'Todos', color: '#2561a0' },
@@ -619,18 +620,24 @@ export function renderAtlasTab(containerEl, {
           <button type="button" class="vs-chip-btn" id="vs-atl-cancel">Cancelar</button>
         </section>
       ` : `
-        <div class="vs-kpi-grid">
-          <div class="vs-kpi-card"><span class="vs-kpi-label">Cidades</span><span class="vs-kpi-value" style="color:#2563eb;">${formatIntBr(catCounts.get('city') || 0)}</span></div>
-          <div class="vs-kpi-card"><span class="vs-kpi-label">Regiões &amp; Povos</span><span class="vs-kpi-value" style="color:#7c3aed;">${formatIntBr(catCounts.get('region') || 0)}</span></div>
-          <div class="vs-kpi-card"><span class="vs-kpi-label">Montes &amp; Colinas</span><span class="vs-kpi-value" style="color:#b45309;">${formatIntBr(catCounts.get('mountain') || 0)}</span></div>
-          <div class="vs-kpi-card"><span class="vs-kpi-label">Rios, Lagos &amp; Mares</span><span class="vs-kpi-value" style="color:#0284c7;">${formatIntBr(catCounts.get('water') || 0)}</span></div>
-          <div class="vs-kpi-card"><span class="vs-kpi-label">Vales &amp; Desertos</span><span class="vs-kpi-value" style="color:#0d9488;">${formatIntBr(catCounts.get('valley') || 0)}</span></div>
-          <div class="vs-kpi-card"><span class="vs-kpi-label">Portas &amp; Marcos</span><span class="vs-kpi-value" style="color:#64748b;">${formatIntBr(catCounts.get('structure') || 0)}</span></div>
+        <div class="vs-kpi-grid vs-kpi-grid--3x2">
+          <button type="button" class="vs-kpi-card vs-kpi-card--clickable${activeCategory === 'city' ? ' is-active' : ''}" data-atl-kpi-cat="city" title="Filtrar por Cidades"><span class="vs-kpi-label">Cidades</span><span class="vs-kpi-value" style="color:#2563eb;">${formatIntBr(catCounts.get('city') || 0)}</span></button>
+          <button type="button" class="vs-kpi-card vs-kpi-card--clickable${activeCategory === 'region' ? ' is-active' : ''}" data-atl-kpi-cat="region" title="Filtrar por Regiões e Povos"><span class="vs-kpi-label">Regiões &amp; Povos</span><span class="vs-kpi-value" style="color:#7c3aed;">${formatIntBr(catCounts.get('region') || 0)}</span></button>
+          <button type="button" class="vs-kpi-card vs-kpi-card--clickable${activeCategory === 'mountain' ? ' is-active' : ''}" data-atl-kpi-cat="mountain" title="Filtrar por Montes e Colinas"><span class="vs-kpi-label">Montes &amp; Colinas</span><span class="vs-kpi-value" style="color:#b45309;">${formatIntBr(catCounts.get('mountain') || 0)}</span></button>
+          <button type="button" class="vs-kpi-card vs-kpi-card--clickable${activeCategory === 'water' ? ' is-active' : ''}" data-atl-kpi-cat="water" title="Filtrar por Rios, Lagos e Mares"><span class="vs-kpi-label">Rios, Lagos &amp; Mares</span><span class="vs-kpi-value" style="color:#0284c7;">${formatIntBr(catCounts.get('water') || 0)}</span></button>
+          <button type="button" class="vs-kpi-card vs-kpi-card--clickable${activeCategory === 'valley' ? ' is-active' : ''}" data-atl-kpi-cat="valley" title="Filtrar por Vales e Desertos"><span class="vs-kpi-label">Vales &amp; Desertos</span><span class="vs-kpi-value" style="color:#0d9488;">${formatIntBr(catCounts.get('valley') || 0)}</span></button>
+          <button type="button" class="vs-kpi-card vs-kpi-card--clickable${activeCategory === 'structure' ? ' is-active' : ''}" data-atl-kpi-cat="structure" title="Filtrar por Portas e Marcos"><span class="vs-kpi-label">Portas &amp; Marcos</span><span class="vs-kpi-value" style="color:#64748b;">${formatIntBr(catCounts.get('structure') || 0)}</span></button>
         </div>
 
         ${withCoords.length >= 2 ? `
           <section class="vs-card">
-            <div class="vs-card-title">Calculadora de Distância Bíblica (GPS Real)</div>
+            <div class="vs-card-head">
+              <div class="vs-card-title">Calculadora de Distância Bíblica (GPS Real)</div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button type="button" class="vs-chip-btn" id="vs-atl-swap" title="Inverter origem e destino">Inverter ⇄</button>
+                <button type="button" class="vs-chip-btn" id="vs-atl-elev" title="Consultar perfil de relevo real entre os dois locais (Google Maps)">Relevo Real</button>
+              </div>
+            </div>
             <div class="vs-controls-grid">
               <select class="vs-select" id="vs-atl-from" aria-label="Origem">
                 ${withCoords.slice(0, 150).map((p) => `<option value="${escapeHtml(p.key)}" ${p.key === calcFromKey ? 'selected' : ''}>${escapeHtml(p.name)}</option>`).join('')}
@@ -640,6 +647,7 @@ export function renderAtlasTab(containerEl, {
               </select>
             </div>
             ${distBoxHtml}
+            <div id="vs-atl-elev-box" style="display:none;margin-top:8px;padding:10px 12px;border-radius:10px;border:1px solid var(--border);background:var(--bg-app);font-size:13px;line-height:1.45;"></div>
           </section>
         ` : ''}
 
@@ -685,6 +693,15 @@ export function renderAtlasTab(containerEl, {
 
     containerEl.querySelector('#vs-atl-cancel')?.addEventListener('click', () => { cancelLoad(); render(); });
 
+    containerEl.querySelectorAll('[data-atl-kpi-cat]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const cat = btn.getAttribute('data-atl-kpi-cat') || 'all';
+        activeCategory = activeCategory === cat ? 'all' : cat;
+        notifyTopControls(true);
+        render();
+      });
+    });
+
     if (!docked) {
       bindControls(containerEl, { isDropdown: false });
     } else {
@@ -698,6 +715,41 @@ export function renderAtlasTab(containerEl, {
 
     containerEl.querySelector('#vs-atl-from')?.addEventListener('change', (ev) => { calcFromKey = ev.target.value || ''; render(); });
     containerEl.querySelector('#vs-atl-to')?.addEventListener('change', (ev) => { calcToKey = ev.target.value || ''; render(); });
+    containerEl.querySelector('#vs-atl-swap')?.addEventListener('click', () => {
+      const prevFrom = calcFromKey;
+      calcFromKey = calcToKey;
+      calcToKey = prevFrom;
+      render();
+    });
+    containerEl.querySelector('#vs-atl-elev')?.addEventListener('click', async () => {
+      const elevBox = containerEl.querySelector('#vs-atl-elev-box');
+      if (!elevBox || !fromPlace?.coords || !toPlace?.coords) return;
+      elevBox.style.display = 'block';
+      elevBox.innerHTML = '<span style="color:var(--text-muted);">Consultando altitude real no Google Maps...</span>';
+      const res = await fetchGoogleMapsElevationProfile(
+        [[fromPlace.coords.lat, fromPlace.coords.lon], [toPlace.coords.lat, toPlace.coords.lon]],
+        { samples: 20 }
+      );
+      if (destroyed) return;
+      if (!res.ok) {
+        elevBox.innerHTML = `<span style="color:#b45309;">${escapeHtml(res.reason || 'Não foi possível obter o perfil de relevo.')}</span>`;
+        return;
+      }
+      const startM = res.points?.[0]?.elevationM ?? 0;
+      const endM = res.points?.[res.points.length - 1]?.elevationM ?? 0;
+      const diffM = endM - startM;
+      const diffLabel = diffM === 0 ? 'mesmo nível' : (diffM > 0 ? `+${diffM} m (subida líquida)` : `${diffM} m (descida líquida)`);
+      elevBox.innerHTML = `
+        <div style="font-weight:700;margin-bottom:4px;">Perfil de Relevo Real (${escapeHtml(fromPlace.name)} &rarr; ${escapeHtml(toPlace.name)})</div>
+        <div style="display:flex;flex-wrap:wrap;gap:12px;font-variant-numeric:tabular-nums;">
+          <span><strong>Saída:</strong> ${startM} m</span>
+          <span><strong>Chegada:</strong> ${endM} m</span>
+          <span><strong>Desnível:</strong> ${diffLabel}</span>
+          <span><strong>Mín / Máx:</strong> ${res.minM} m / ${res.maxM} m</span>
+          <span><strong>Subida acumulada:</strong> +${res.climbM} m</span>
+        </div>
+      `;
+    });
     containerEl.querySelectorAll('[data-atl-inspect]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const k = btn.getAttribute('data-atl-inspect') || '';

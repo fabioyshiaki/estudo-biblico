@@ -193,6 +193,7 @@ export function renderTranslationsTab(containerEl, {
   let chapterNum = Number(initialChapter) || 1;
   let verseFilter = 0;
   let highlightDiffs = true;
+  let onlyDivergent = false;
 
   let availableBooks = [];
   let availableChapters = [chapterNum];
@@ -226,9 +227,9 @@ export function renderTranslationsTab(containerEl, {
       <section class="vs-card">
         <div class="vs-card-head">
           <span class="vs-card-title">Comparador de Traduções</span>
-          <label class="vs-toggle-label" style="padding:4px 8px;font-size:11.5px;">
-            <input type="checkbox" id="vs-tr-chk-diff" ${highlightDiffs ? 'checked' : ''} />
+          <label style="display:inline-flex;align-items:center;gap:7px;font-size:12px;font-weight:600;cursor:pointer;">
             <span>Destacar diferenças</span>
+            <input type="checkbox" class="cfg-switch" id="vs-tr-chk-diff" ${highlightDiffs ? 'checked' : ''} />
           </label>
         </div>
 
@@ -441,9 +442,13 @@ export function renderTranslationsTab(containerEl, {
     const lblB = getPreferredBibleLabel(bB);
     const lblC = bC ? getPreferredBibleLabel(bC) : '';
 
-    const visibleRows = verseFilter > 0
+    const baseRows = verseFilter > 0
       ? verseRows.filter((r) => r.verse === verseFilter)
       : verseRows;
+    const divergentCount = baseRows.filter((r) => r.divAB >= 30 || (r.divAC !== null && r.divAC >= 30)).length;
+    const visibleRows = onlyDivergent
+      ? baseRows.filter((r) => r.divAB >= 30 || (r.divAC !== null && r.divAC >= 30))
+      : baseRows;
 
     containerEl.innerHTML = `
       ${docked ? '' : buildControlsHtml()}
@@ -455,30 +460,38 @@ export function renderTranslationsTab(containerEl, {
         <div class="vs-kpi-grid">
           <div class="vs-kpi-card">
             <span class="vs-kpi-label">Passagem</span>
-            <span class="vs-kpi-value" style="font-size:15px;">${escapeHtml(getBookName(bookId))} ${chapterNum}</span>
+            <span class="vs-kpi-value" style="font-size:16px;">${escapeHtml(getBookName(bookId))} ${chapterNum}</span>
             <span class="vs-kpi-sub">${verseRows.length} versículo(s)</span>
           </div>
           <div class="vs-kpi-card">
-            <span class="vs-kpi-label">Divergência ${escapeHtml(lblA)} × ${escapeHtml(lblB)}</span>
+            <span class="vs-kpi-label">Divergência A × B</span>
             <span class="vs-kpi-value">${avgDivAB}%</span>
-            <span class="vs-kpi-sub">média lexical do capítulo</span>
+            <span class="vs-kpi-sub" title="${escapeHtml(`${lblA} × ${lblB}`)}">${escapeHtml(lblA)} × ${escapeHtml(lblB)}</span>
           </div>
           ${avgDivAC !== null ? `
             <div class="vs-kpi-card">
-              <span class="vs-kpi-label">Divergência ${escapeHtml(lblA)} × ${escapeHtml(lblC)}</span>
+              <span class="vs-kpi-label">Divergência A × C</span>
               <span class="vs-kpi-value">${avgDivAC}%</span>
-              <span class="vs-kpi-sub">média lexical do capítulo</span>
+              <span class="vs-kpi-sub" title="${escapeHtml(`${lblA} × ${lblC}`)}">${escapeHtml(lblA)} × ${escapeHtml(lblC)}</span>
             </div>
           ` : ''}
         </div>
 
         <section class="vs-card" style="gap:9px;">
-          ${visibleRows.map((r) => `
+          <div class="vs-card-head" style="margin-bottom:2px;">
+            <span class="vs-card-title">Versículos (${visibleRows.length}${onlyDivergent ? ` de ${baseRows.length}` : ''})</span>
+            <div class="cfg-segmented">
+              <button type="button" class="cfg-seg-btn${!onlyDivergent ? ' is-active' : ''}" data-tr-div-filter="all">Todos (${baseRows.length})</button>
+              <button type="button" class="cfg-seg-btn${onlyDivergent ? ' is-active' : ''}" data-tr-div-filter="div">Divergentes ≥30% (${divergentCount})</button>
+            </div>
+          </div>
+          ${visibleRows.length ? visibleRows.map((r, rIdx) => `
             <article class="vs-tr-verse-card">
-              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
                 <strong style="font-size:13px;color:var(--accent);">${escapeHtml(getBookName(bookId))} ${chapterNum}:${r.verse}</strong>
-                <div class="vs-seg-row">
-                  <span style="font-size:11px;color:var(--text-muted);font-weight:700;">Δ A×B: ${r.divAB}%${r.divAC !== null ? ` • A×C: ${r.divAC}%` : ''}</span>
+                <div class="vs-seg-row" style="align-items:center;">
+                  <span style="font-size:11px;color:var(--text-muted);font-weight:700;font-variant-numeric:tabular-nums;">Δ A×B: ${r.divAB}%${r.divAC !== null ? ` • A×C: ${r.divAC}%` : ''}</span>
+                  <button type="button" class="vs-chip-btn" data-tr-copy="${rIdx}" style="padding:2px 8px;font-size:11px;">Copiar</button>
                   <button type="button" class="vs-chip-btn" data-tr-jump="${bookId}:${chapterNum}:${r.verse}" style="padding:2px 8px;font-size:11px;">Abrir</button>
                 </div>
               </div>
@@ -499,7 +512,7 @@ export function renderTranslationsTab(containerEl, {
                 ` : ''}
               </div>
             </article>
-          `).join('')}
+          `).join('') : '<div style="padding:18px;text-align:center;color:var(--text-muted);font-size:13px;">Nenhum versículo com divergência igual ou superior a 30% neste capítulo.</div>'}
         </section>
       ` : ''}
     `;
@@ -507,6 +520,32 @@ export function renderTranslationsTab(containerEl, {
     if (!docked) {
       bindControls(containerEl);
     }
+
+    containerEl.querySelectorAll('[data-tr-div-filter]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        onlyDivergent = btn.getAttribute('data-tr-div-filter') === 'div';
+        render();
+      });
+    });
+
+    containerEl.querySelectorAll('[data-tr-copy]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const row = visibleRows[Number(btn.getAttribute('data-tr-copy'))];
+        if (!row) return;
+        const lines = [
+          `${getBookName(bookId)} ${chapterNum}:${row.verse}`,
+          `[${lblA}] ${row.txtA || '(ausente)'}`,
+          `[${lblB}] ${row.txtB || '(ausente)'}`
+        ];
+        if (bC) lines.push(`[${lblC}] ${row.txtC || '(ausente)'}`);
+        try {
+          await navigator.clipboard.writeText(lines.join('\n'));
+          const prev = btn.textContent;
+          btn.textContent = 'Copiado';
+          setTimeout(() => { if (btn.isConnected) btn.textContent = prev; }, 1200);
+        } catch (err) { /* noop */ }
+      });
+    });
 
     containerEl.querySelectorAll('[data-tr-jump]').forEach((btn) => {
       btn.addEventListener('click', () => {

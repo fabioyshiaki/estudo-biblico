@@ -1118,10 +1118,16 @@ function navigateFromPlugin(pos) {
           <button type="button" class="vs-chip-btn${scopeType === 'custom' ? ' is-active' : ''}" data-vs-scope="custom">Seleção livre</button>
         </div>
         ${scopeInputHtml}
-        <div class="vs-seg-row">
-          <label class="vs-toggle-label"><input type="checkbox" id="vs-chk-stopwords" ${filterStopwords ? 'checked' : ''} ${analysisMode === 'strong' ? 'disabled' : ''} /><span>Filtrar palavras vazias</span></label>
-          <label class="vs-toggle-label" style="${!filterStopwords || analysisMode === 'strong' ? 'opacity:0.55;' : ''}"><input type="checkbox" id="vs-chk-thematic" ${thematicFocus ? 'checked' : ''} ${!filterStopwords || analysisMode === 'strong' ? 'disabled' : ''} /><span>Foco temático</span></label>
-          <button type="button" class="vs-chip-btn${analysisMode === 'strong' ? ' is-active' : ''}" id="vs-btn-toggle-strong">${analysisMode === 'strong' ? '&#10003; Modo Strong' : 'Modo Strong'}</button>
+        <div class="vs-seg-row" style="gap:10px;align-items:center;">
+          <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.2px;font-weight:600;cursor:pointer;">
+            <input type="checkbox" class="cfg-switch" id="vs-chk-stopwords" ${filterStopwords ? 'checked' : ''} ${analysisMode === 'strong' ? 'disabled' : ''} />
+            <span>Filtrar palavras vazias</span>
+          </label>
+          <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.2px;font-weight:600;cursor:pointer;${!filterStopwords || analysisMode === 'strong' ? 'opacity:0.55;' : ''}">
+            <input type="checkbox" class="cfg-switch" id="vs-chk-thematic" ${thematicFocus ? 'checked' : ''} ${!filterStopwords || analysisMode === 'strong' ? 'disabled' : ''} />
+            <span>Foco temático</span>
+          </label>
+          <button type="button" class="vs-chip-btn${analysisMode === 'strong' ? ' is-active' : ''}" id="vs-btn-toggle-strong">${analysisMode === 'strong' ? 'Modo Strong (ativo)' : 'Modo Strong'}</button>
           <select class="vs-select vs-select--compact" id="vs-sel-limit"><option value="40" ${maxWords === 40 ? 'selected' : ''}>Top 40</option><option value="75" ${maxWords === 75 ? 'selected' : ''}>Top 75</option><option value="120" ${maxWords === 120 ? 'selected' : ''}>Top 120</option></select>
         </div>
         ${excludedHtml}
@@ -1158,18 +1164,40 @@ function navigateFromPlugin(pos) {
             }));
 
     const cloudExtraHtml = viewMode === 'cloud'
-      ? `<div class="vs-seg-row" style="justify-content:space-between;"><div class="vs-seg-row"><span style="font-size:12.5px;color:var(--text-muted);font-weight:700;">Ordem:</span><button type="button" class="vs-chip-btn${cloudLayout === 'center' ? ' is-active' : ''}" data-vs-layout="center">Centro</button><button type="button" class="vs-chip-btn${cloudLayout === 'rank' ? ' is-active' : ''}" data-vs-layout="rank">Frequência</button><button type="button" class="vs-chip-btn${cloudLayout === 'alpha' ? ' is-active' : ''}" data-vs-layout="alpha">A–Z</button></div><label class="vs-toggle-label"><input type="checkbox" id="vs-chk-counts" ${showCloudCounts ? 'checked' : ''} /><span>Números</span></label></div>`
-      : '';
+      ? `
+        <div class="vs-seg-row" style="justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+          <div style="display:inline-flex;align-items:center;gap:7px;flex-wrap:wrap;">
+            <span style="font-size:12px;color:var(--text-muted);font-weight:700;">Ordem:</span>
+            <div class="cfg-segmented">
+              <button type="button" class="cfg-seg-btn${cloudLayout === 'center' ? ' is-active' : ''}" data-vs-layout="center">Centro</button>
+              <button type="button" class="cfg-seg-btn${cloudLayout === 'rank' ? ' is-active' : ''}" data-vs-layout="rank">Frequência</button>
+              <button type="button" class="cfg-seg-btn${cloudLayout === 'alpha' ? ' is-active' : ''}" data-vs-layout="alpha">A–Z</button>
+            </div>
+          </div>
+          <div style="display:inline-flex;align-items:center;gap:10px;">
+            <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;cursor:pointer;">
+              <span>Números</span>
+              <input type="checkbox" class="cfg-switch" id="vs-chk-counts" ${showCloudCounts ? 'checked' : ''} />
+            </label>
+            <button type="button" class="vs-chip-btn" id="vs-btn-copy-top20" style="padding:4px 9px;font-size:11.6px;" title="Copiar as 20 palavras mais frequentes">Copiar Top 20</button>
+          </div>
+        </div>
+      `
+      : `
+        <div class="vs-seg-row" style="justify-content:flex-end;">
+          <button type="button" class="vs-chip-btn" id="vs-btn-copy-top20" style="padding:4px 9px;font-size:11.6px;" title="Copiar as 20 palavras mais frequentes">Copiar Top 20</button>
+        </div>
+      `;
 
     return `
       ${buildKpiSummaryHtml(currentAnalysis)}
       <section class="vs-card" id="vs-viz-card">
         <div class="vs-card-head">
           <span class="vs-card-title">${viewMode === 'cloud' ? 'Nuvem de Palavras' : (viewMode === 'bars' ? 'Gráfico de Frequência' : 'Tabela Completa')}</span>
-          <div class="vs-seg-row">
-            <button type="button" class="vs-chip-btn${viewMode === 'cloud' ? ' is-active' : ''}" data-vs-view="cloud">Nuvem</button>
-            <button type="button" class="vs-chip-btn${viewMode === 'bars' ? ' is-active' : ''}" data-vs-view="bars">Barras</button>
-            <button type="button" class="vs-chip-btn${viewMode === 'table' ? ' is-active' : ''}" data-vs-view="table">Tabela</button>
+          <div class="cfg-segmented">
+            <button type="button" class="cfg-seg-btn${viewMode === 'cloud' ? ' is-active' : ''}" data-vs-view="cloud">Nuvem</button>
+            <button type="button" class="cfg-seg-btn${viewMode === 'bars' ? ' is-active' : ''}" data-vs-view="bars">Barras</button>
+            <button type="button" class="cfg-seg-btn${viewMode === 'table' ? ' is-active' : ''}" data-vs-view="table">Tabela</button>
           </div>
         </div>
         ${cloudExtraHtml}
@@ -2273,6 +2301,21 @@ function navigateFromPlugin(pos) {
     container?.querySelectorAll('[data-vs-view]').forEach((btn) => btn.addEventListener('click', () => { const v = btn.getAttribute('data-vs-view') || 'cloud'; if (v !== viewMode) { viewMode = v; persistStudioState(); renderResultsOnly(); } }));
     container?.querySelectorAll('[data-vs-layout]').forEach((btn) => btn.addEventListener('click', () => { const l = btn.getAttribute('data-vs-layout') || 'center'; if (l !== cloudLayout) { cloudLayout = l; persistStudioState(); renderResultsOnly(); } }));
     container?.querySelector('#vs-chk-counts')?.addEventListener('change', (ev) => { showCloudCounts = Boolean(ev.target.checked); persistStudioState(); renderResultsOnly(); });
+    container?.querySelector('#vs-btn-copy-top20')?.addEventListener('click', async () => {
+      const words = Array.isArray(currentAnalysis?.words) ? currentAnalysis.words.slice(0, 20) : [];
+      if (!words.length) return;
+      const scopeTxt = currentAnalysis?.scopeLabel || 'Escopo atual';
+      const lines = [
+        `Top ${words.length} palavras — ${scopeTxt}`,
+        ...words.map((w, idx) => `${idx + 1}. ${w.display || w.word || ''} — ${Number(w.count || 0).toLocaleString('pt-BR')}× (${Number(w.verseCount || 0).toLocaleString('pt-BR')} vers.)`)
+      ];
+      try {
+        await navigator.clipboard.writeText(lines.join('\n'));
+        eventBus.emit(EVENTS.TOAST, `Top ${words.length} palavras copiadas.`);
+      } catch (_) {
+        eventBus.emit(EVENTS.TOAST, 'Não foi possível copiar para a área de transferência.');
+      }
+    });
     container?.querySelector('#vs-viz-stage')?.addEventListener('click', (ev) => {
       const target = ev.target.closest('[data-vs-word]');
       if (!target) return;

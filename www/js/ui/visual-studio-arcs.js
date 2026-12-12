@@ -188,17 +188,17 @@ export function ensureVisualArcsStyles() {
       gap: 10px;
     }
     .vs-arc-side-box {
-      padding: 10px;
+      padding: 10px 12px;
       border-radius: 11px;
       border: 1px solid var(--border, rgba(0, 0, 0, 0.12));
-      border-top-width: 3px;
+      border-left-width: 3px;
       background: var(--bg-app, #f7f5f0);
       display: flex;
       flex-direction: column;
       gap: 7px;
     }
-    .vs-arc-side-box--src { border-top-color: #2563eb; }
-    .vs-arc-side-box--tgt { border-top-color: #0d9488; }
+    .vs-arc-side-box--src { border-left-color: #2563eb; }
+    .vs-arc-side-box--tgt { border-left-color: #0d9488; }
     .vs-arc-scope-inputs {
       display: flex;
       flex-direction: column;

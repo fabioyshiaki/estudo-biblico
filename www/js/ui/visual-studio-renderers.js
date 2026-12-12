@@ -267,8 +267,16 @@ export function ensureVisualStudioStyles() {
     }
     .vs-kpi-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(125px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
       gap: 8px;
+    }
+    .vs-kpi-grid--3x2 {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+    @media (max-width: 520px) {
+      .vs-kpi-grid--3x2 {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
     }
     .vs-kpi-card {
       padding: 10px 12px;
@@ -277,24 +285,52 @@ export function ensureVisualStudioStyles() {
       background: var(--bg-surface, #ffffff);
       display: flex;
       flex-direction: column;
+      justify-content: space-between;
       gap: 3px;
+      min-width: 0;
+      font-variant-numeric: tabular-nums;
+    }
+    .vs-kpi-card--clickable {
+      cursor: pointer;
+      text-align: left;
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+    .vs-kpi-card--clickable:hover {
+      border-color: var(--accent, #2561a0);
+    }
+    .vs-kpi-card--clickable.is-active {
+      border-color: var(--accent, #2561a0);
+      background: var(--accent-soft, rgba(37, 97, 160, 0.08));
+      box-shadow: inset 3px 0 0 var(--accent, #2561a0);
     }
     .vs-kpi-label {
-      font-size: 11px;
+      font-size: 10.8px;
       font-weight: 700;
       text-transform: uppercase;
       letter-spacing: 0.03em;
       color: var(--text-muted, #626d7a);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
     .vs-kpi-value {
-      font-size: 20px;
+      font-size: 19px;
       font-weight: 800;
-      line-height: 1.15;
+      line-height: 1.2;
       color: var(--accent, #2561a0);
+      font-variant-numeric: tabular-nums;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
     }
     .vs-kpi-sub {
       font-size: 11px;
       color: var(--text-muted, #626d7a);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
     .vs-progress-box {
       padding: 18px 14px;
@@ -703,7 +739,7 @@ export function buildKpiSummaryHtml(analysis) {
       </div>
       <div class="vs-kpi-card">
         <span class="vs-kpi-label">Bíblia Analisada</span>
-        <span class="vs-kpi-value" style="font-size:15px;">${escapeHtml(analysis.bibleLabel)}</span>
+        <span class="vs-kpi-value" style="font-size:14px;" title="${escapeHtml(analysis.bibleLabel)}">${escapeHtml(analysis.bibleLabel)}</span>
         <span class="vs-kpi-sub">${escapeHtml(analysis.scopeLabel)}</span>
       </div>
     </div>
