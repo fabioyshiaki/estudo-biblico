@@ -1270,7 +1270,22 @@ export function createToolsFileExplorer({
               <option value="size" ${pane.sortBy === 'size' ? 'selected' : ''}>Tam.</option>
               <option value="type" ${pane.sortBy === 'type' ? 'selected' : ''}>Tipo</option>
             </select>
-            <button type="button" class="tfm-icon-btn" data-tfm-sortdir="${paneId}" title="Inverter ordem">${pane.sortDir === 'asc' ? 'A-Z' : 'Z-A'}</button>
+            ${(() => {
+              const isAsc = pane.sortDir === 'asc';
+              let dirLabel = isAsc ? 'A-Z' : 'Z-A';
+              let dirTitle = isAsc ? 'Ordem crescente (A-Z)' : 'Ordem decrescente (Z-A)';
+              if (pane.sortBy === 'date') {
+                dirLabel = isAsc ? 'Antigos' : 'Recentes';
+                dirTitle = isAsc ? 'Mais antigos primeiro' : 'Mais recentes primeiro';
+              } else if (pane.sortBy === 'size') {
+                dirLabel = isAsc ? 'Menor' : 'Maior';
+                dirTitle = isAsc ? 'Menor tamanho primeiro' : 'Maior tamanho primeiro';
+              } else if (pane.sortBy === 'type') {
+                dirLabel = isAsc ? 'Tipo ↑' : 'Tipo ↓';
+                dirTitle = isAsc ? 'Tipo (A-Z)' : 'Tipo (Z-A)';
+              }
+              return `<button type="button" class="tfm-icon-btn" data-tfm-sortdir="${paneId}" title="${dirTitle}">${dirLabel}</button>`;
+            })()}
             <button type="button" class="tfm-icon-btn${pane.showHidden ? ' is-on' : ''}" data-tfm-hidden="${paneId}" title="Mostrar arquivos ocultos">.*</button>
           </div>
 
