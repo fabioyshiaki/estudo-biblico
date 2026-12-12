@@ -27,6 +27,23 @@ import {
   mountMySwordTester,
   ensureMySwordTesterStyles
 } from './tools-mysword-tester.js';
+import {
+  extractDocumentPagesOffline,
+  autoMarkPagesOffline,
+  countMarkedSegments
+} from '../formats/mysword-markup-engine.js';
+import {
+  buildMarkupSessionId,
+  saveMarkupSession,
+  loadMarkupSession,
+  findMarkupSessionByFile,
+  listMarkupSessions,
+  deleteMarkupSession
+} from '../formats/mysword-markup-store.js';
+import {
+  mountMySwordMarkupEditor,
+  ensureMySwordMarkupStyles
+} from './tools-mysword-markup-view.js';
 import { renderUiIcon } from './ui-icons.js';
 
 const ANDROID_DOWNLOAD_DIR = '/storage/emulated/0/Download';
@@ -674,6 +691,7 @@ export function createToolsMySwordBuilder({
   onTopbarStateChange = null
 } = {}) {
   ensureMySwordBuilderStyles();
+  ensureMySwordMarkupStyles();
 
   const notify = (msg) => {
     if (!msg) return;
@@ -685,13 +703,21 @@ export function createToolsMySwordBuilder({
     if (typeof onTopbarStateChange === 'function') onTopbarStateChange();
   };
 
-  let activeStep = 'create'; // create | test | records
+  let activeStep = 'create'; // create | markup | test | records
   let project = createDraftProject('dictionary', initialMeta, initialFilePath);
   let fromLibrary = Boolean(initialFilePath && initialMeta && initialMeta.title);
   let projectsList = [];
+  let markupSessionsList = [];
   let loadingProjects = false;
   let dirty = false;
   let saving = false;
+
+  // Estado do Estúdio de Marcação por Cores (off-line + auto-save IndexedDB)
+  let markupSession = null;
+  let markupCtrl = null;
+  let preparingMarkup = false;
+  let markupPrepMsg = '';
+  let markupPrepPct = 0;
 
   // Estado do motor autônomo (sincronizado com singleton persistente em segundo plano)
   let running = false;
@@ -848,18 +874,187 @@ export function createToolsMySwordBuilder({
     return PIPELINE_STAGES.findIndex((s) => s.id === stageId);
   }
 
+  function destroyMarkupEditor() {
+    if (markupCtrl && typeof markupCtrl.destroy === 'function') {
+      try { markupCtrl.destroy(); } catch (err) { /* noop */ }
+      markupCtrl = null;
+    }
+  }
+
   async function refreshProjectsList() {
     loadingProjects = true;
     try {
-      const res = await nativeBridge.msbListProjects();
+      const [res, mkList] = await Promise.all([
+        nativeBridge.msbListProjects().catch(() => null),
+        listMarkupSessions().catch(() => [])
+      ]);
       if (destroyed) return;
       projectsList = Array.isArray(res && res.projects) ? res.projects : [];
+      markupSessionsList = Array.isArray(mkList) ? mkList : [];
     } catch (err) {
       projectsList = [];
+      markupSessionsList = [];
     } finally {
       loadingProjects = false;
       if (!destroyed && activeStep === 'create' && !running) render();
     }
+  }
+
+  async function openMarkupStudioForCurrentFile() {
+    if (running || preparingMarkup) return;
+    const cleanPath = String(project.sourceFilePath || '').trim();
+    if (!cleanPath) {
+      notify('Escolha um arquivo antes de abrir a Marcação por Cores.');
+      return;
+    }
+
+    const title = String(project.meta.title || '').trim()
+      || shortFileName(cleanPath).replace(/\.[^.]+$/, '');
+    project.meta.title = title;
+    if (!String(project.meta.abbreviation || '').trim()) {
+      project.meta.abbreviation = suggestAbbreviationFromTitle(title, project.kind);
+    }
+
+    // Se já existe sessão salva para este arquivo + tipo, retoma exatamente da página onde parou!
+    const existing = await findMarkupSessionByFile(cleanPath, project.kind).catch(() => null);
+    if (existing && Array.isArray(existing.pages) && existing.pages.length > 0) {
+      markupSession = existing;
+      markupSession.meta = { ...project.meta, ...(existing.meta || {}) };
+      activeStep = 'markup';
+      emitTopbarChange();
+      render();
+      notify(`Marcação retomada na página ${markupSession.currentPage || 1} de ${markupSession.pages.length}.`);
+      return;
+    }
+
+    preparingMarkup = true;
+    markupPrepPct = 4;
+    markupPrepMsg = 'Lendo documento off-line...';
+    render();
+
+    try {
+      const extracted = await extractDocumentPagesOffline(cleanPath, {
+        onProgress: ({ pct, message }) => {
+          if (destroyed) return;
+          markupPrepPct = pct || markupPrepPct;
+          markupPrepMsg = message || markupPrepMsg;
+          const mEl = hostEl && hostEl.querySelector('#tmsb-mk-prep-msg');
+          const pEl = hostEl && hostEl.querySelector('#tmsb-mk-prep-pct');
+          const fEl = hostEl && hostEl.querySelector('#tmsb-mk-prep-fill');
+          if (mEl) mEl.textContent = markupPrepMsg;
+          if (pEl) pEl.textContent = `${markupPrepPct}%`;
+          if (fEl) fEl.style.width = `${markupPrepPct}%`;
+        }
+      });
+      if (destroyed) return;
+
+      const markedPages = autoMarkPagesOffline(extracted.pages, project.kind, {
+        onProgress: ({ pct, message }) => {
+          if (destroyed) return;
+          markupPrepPct = pct || markupPrepPct;
+          markupPrepMsg = message || markupPrepMsg;
+          const mEl = hostEl && hostEl.querySelector('#tmsb-mk-prep-msg');
+          const pEl = hostEl && hostEl.querySelector('#tmsb-mk-prep-pct');
+          const fEl = hostEl && hostEl.querySelector('#tmsb-mk-prep-fill');
+          if (mEl) mEl.textContent = markupPrepMsg;
+          if (pEl) pEl.textContent = `${markupPrepPct}%`;
+          if (fEl) fEl.style.width = `${markupPrepPct}%`;
+        }
+      });
+
+      const counts = countMarkedSegments(markedPages);
+      markupSession = {
+        id: buildMarkupSessionId(cleanPath, project.kind),
+        projectId: project.id || '',
+        filePath: cleanPath,
+        kind: project.kind,
+        meta: { ...project.meta },
+        totalPages: markedPages.length,
+        currentPage: 1,
+        markedCount: counts.total,
+        pages: markedPages,
+        updatedAt: Date.now()
+      };
+
+      await saveMarkupSession(markupSession);
+      refreshProjectsList();
+      preparingMarkup = false;
+      activeStep = 'markup';
+      emitTopbarChange();
+      render();
+      notify(`Pré-marcação off-line concluída (${markedPages.length} págs. • ${counts.total} trechos marcados).`);
+    } catch (err) {
+      preparingMarkup = false;
+      notify((err && err.message) || 'Não foi possível preparar o arquivo para marcação.');
+      if (!destroyed) render();
+    }
+  }
+
+  async function openSavedMarkupSession(sessionId) {
+    if (running || preparingMarkup) return;
+    try {
+      const loaded = await loadMarkupSession(sessionId);
+      if (!loaded || !Array.isArray(loaded.pages)) {
+        notify('Sessão de marcação não encontrada.');
+        return;
+      }
+      markupSession = loaded;
+      project = {
+        ...createDraftProject(loaded.kind || 'dictionary', loaded.meta || null, loaded.filePath || ''),
+        id: loaded.projectId || project.id
+      };
+      activeStep = 'markup';
+      emitTopbarChange();
+      render();
+      notify(`Continuando marcação na página ${loaded.currentPage || 1} de ${loaded.pages.length}.`);
+    } catch (err) {
+      notify((err && err.message) || 'Erro ao abrir sessão de marcação.');
+    }
+  }
+
+  async function buildModuleFromMarkup(compiled, sessionObj) {
+    if (!compiled || !Array.isArray(compiled.entries) || !compiled.entries.length) {
+      notify('Nenhum registro encontrado nas marcações.');
+      return;
+    }
+
+    project.kind = sessionObj.kind || project.kind;
+    project.sourceFilePath = sessionObj.filePath || project.sourceFilePath;
+    project.meta = {
+      ...project.meta,
+      ...(sessionObj.meta || {})
+    };
+    project.introduction = compiled.introHtml || '';
+    project.entries = compiled.entries;
+
+    notify(`Compilando ${compiled.entries.length.toLocaleString('pt-BR')} registro(s) pelas marcações...`);
+    const saveRes = await nativeBridge.msbSaveProject(project).catch(() => null);
+    if (saveRes && saveRes.id) {
+      project.id = saveRes.id;
+      sessionObj.projectId = saveRes.id;
+      await saveMarkupSession(sessionObj).catch(() => {});
+    }
+
+    const res = await nativeBridge.msbCompileProject(project, 'STAGING', true);
+    if (!res || !res.ok) {
+      throw new Error((res && res.message) || 'Falha ao compilar módulo MySword.');
+    }
+
+    project.stagingPath = res.outputPath || '';
+    project.stagingCompiledAt = Date.now();
+    compileResult = res;
+    installedPath = '';
+    dirty = false;
+    await nativeBridge.msbSaveProject(project).catch(() => {});
+    refreshProjectsList();
+
+    const warnNote = compiled.warnings && compiled.warnings.length
+      ? ` (${compiled.warnings.length} aviso(s))`
+      : '';
+    notify(`Módulo pronto para teste: ${compiled.entries.length.toLocaleString('pt-BR')} registro(s)${warnNote}.`);
+    activeStep = 'test';
+    emitTopbarChange();
+    render();
   }
 
   async function saveCurrentProject({ silent = false } = {}) {
@@ -1228,21 +1423,62 @@ export function createToolsMySwordBuilder({
             </div>
           ` : ''}
 
-          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:4px;">
-            <button type="button" class="tmsb-btn tmsb-btn--primary tmsb-btn--lg" id="tmsb-btn-start-auto" ${hasFile ? '' : 'disabled'}>
-              ${renderUiIcon('geminiAi', { size: 16 })}
-              <span>Criar Módulo Automaticamente</span>
-            </button>
-            ${(project.stagingPath || project.entries.length > 0) ? `
-              <button type="button" class="tmsb-btn" id="tmsb-btn-go-test">
-                <span>Abrir Área de Teste</span>
+          ${preparingMarkup ? `
+            <div class="tmsb-card" style="padding:10px 12px;margin-top:4px;border-color:var(--accent);">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12.6px;font-weight:700;">
+                <span id="tmsb-mk-prep-msg">${escapeHtml(markupPrepMsg || 'Preparando marcação off-line...')}</span>
+                <strong id="tmsb-mk-prep-pct" style="font-variant-numeric:tabular-nums;">${markupPrepPct}%</strong>
+              </div>
+              <div class="tmsb-progress-bar" style="margin-top:6px;">
+                <div class="tmsb-progress-fill" id="tmsb-mk-prep-fill" style="width:${markupPrepPct}%;"></div>
+              </div>
+            </div>
+          ` : `
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:4px;">
+              <button type="button" class="tmsb-btn tmsb-btn--primary tmsb-btn--lg" id="tmsb-btn-open-markup" ${hasFile ? '' : 'disabled'}>
+                <span>Abrir Marcação por Cores (Off-line)</span>
               </button>
-            ` : ''}
-          </div>
+              <button type="button" class="tmsb-btn" id="tmsb-btn-start-auto" ${hasFile ? '' : 'disabled'}>
+                ${renderUiIcon('geminiAi', { size: 15 })}
+                <span>Criar Automaticamente (IA)</span>
+              </button>
+              ${(project.stagingPath || project.entries.length > 0) ? `
+                <button type="button" class="tmsb-btn" id="tmsb-btn-go-test">
+                  <span>Abrir Área de Teste</span>
+                </button>
+              ` : ''}
+            </div>
+          `}
           <div class="tmsb-muted">
-            Processo autônomo: faz OCR automático se o PDF não tiver texto, descarta capa, catalogação, abreviações, colaboradores, dedicatória, sumário, notas do editor/autor, cabeçalhos, números de página, notas de rodapé e pós-texto; preserva a Introdução e monta o módulo pronto para teste.
+            <strong>Recomendado (Off-line, 0 tokens):</strong> o sistema lê todas as páginas do arquivo localmente, faz a pré-marcação por cores (descartando capa, ficha, sumário, cabeçalhos e rodapés), salva automaticamente a cada ajuste para você fazer aos poucos e constrói o módulo usando <strong>somente o que estiver marcado</strong>.
           </div>
         </section>
+
+        ${markupSessionsList.length ? `
+          <section class="tmsb-card">
+            <div class="tmsb-card-head">
+              <h3 class="tmsb-title">${renderUiIcon('notebook', { size: 15 })}<span>Marcações em Andamento (Auto-Save)</span></h3>
+              <span class="tmsb-muted">${markupSessionsList.length} sessão(ões)</span>
+            </div>
+            <div class="tmsb-list">
+              ${markupSessionsList.map((s) => {
+                const kindLbl = s.kind === 'bible' ? 'Bíblia' : (s.kind === 'commentary' ? 'Comentário' : 'Dicionário');
+                return `
+                  <div class="tmsb-row">
+                    <div class="tmsb-row-main" data-tmsb-open-mk="${escapeHtml(s.id)}">
+                      <div class="tmsb-row-title">${escapeHtml(s.title)}</div>
+                      <div class="tmsb-row-sub">${kindLbl} • Pág. ${s.currentPage}/${s.totalPages} • ${s.markedCount.toLocaleString('pt-BR')} marcado(s) • ${formatDateBr(s.updatedAt)}</div>
+                    </div>
+                    <div style="display:flex;gap:6px;flex-shrink:0;">
+                      <button type="button" class="tmsb-btn tmsb-btn--sm tmsb-btn--primary" data-tmsb-open-mk="${escapeHtml(s.id)}">Continuar</button>
+                      <button type="button" class="tmsb-btn tmsb-btn--sm tmsb-btn--danger" data-tmsb-del-mk="${escapeHtml(s.id)}">Excluir</button>
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          </section>
+        ` : ''}
 
         <section class="tmsb-card">
           <div class="tmsb-card-head">
@@ -1399,10 +1635,13 @@ export function createToolsMySwordBuilder({
   function render() {
     if (destroyed || !hostEl) return;
     destroyTester();
+    destroyMarkupEditor();
 
     let bodyHtml = '';
     if (activeStep === 'create') {
       bodyHtml = renderCreateStepHtml();
+    } else if (activeStep === 'markup') {
+      bodyHtml = '<div id="tmsb-markup-host"></div>';
     } else if (activeStep === 'test') {
       bodyHtml = '<div id="tmsb-tester-host"></div>';
     } else {
@@ -1419,6 +1658,28 @@ export function createToolsMySwordBuilder({
     `;
 
     bindEvents();
+
+    if (activeStep === 'markup') {
+      const mkHost = hostEl.querySelector('#tmsb-markup-host');
+      if (mkHost && markupSession) {
+        markupCtrl = mountMySwordMarkupEditor({
+          containerEl: mkHost,
+          session: markupSession,
+          onSessionUpdated: () => {
+            // Mantém lista atualizada ao voltar
+          },
+          onBuildFromMarkup: buildModuleFromMarkup,
+          onBackToSetup: () => {
+            activeStep = 'create';
+            emitTopbarChange();
+            refreshProjectsList();
+            render();
+          },
+          onToast: notify
+        });
+      }
+      return;
+    }
 
     if (activeStep === 'test') {
       const testerHost = hostEl.querySelector('#tmsb-tester-host');
@@ -1521,6 +1782,7 @@ export function createToolsMySwordBuilder({
         project.meta.language = (ev.target.value || 'PT').toUpperCase();
         dirty = true;
       });
+      hostEl.querySelector('#tmsb-btn-open-markup')?.addEventListener('click', openMarkupStudioForCurrentFile);
       hostEl.querySelector('#tmsb-btn-start-auto')?.addEventListener('click', startAutonomousBuild);
       hostEl.querySelector('#tmsb-btn-go-test')?.addEventListener('click', () => {
         activeStep = 'test';
@@ -1536,6 +1798,23 @@ export function createToolsMySwordBuilder({
       });
       hostEl.querySelector('#tmsb-btn-cancel-run')?.addEventListener('click', () => {
         cancelMySwordJob();
+      });
+
+      hostEl.querySelectorAll('[data-tmsb-open-mk]').forEach((el) => {
+        el.addEventListener('click', () => {
+          const id = el.getAttribute('data-tmsb-open-mk') || '';
+          if (id) openSavedMarkupSession(id);
+        });
+      });
+      hostEl.querySelectorAll('[data-tmsb-del-mk]').forEach((btn) => {
+        btn.addEventListener('click', async (ev) => {
+          ev.stopPropagation();
+          const id = btn.getAttribute('data-tmsb-del-mk') || '';
+          if (!id) return;
+          await deleteMarkupSession(id);
+          notify('Sessão de marcação excluída.');
+          refreshProjectsList();
+        });
       });
 
       const logBox = hostEl.querySelector('#tmsb-live-log');
@@ -1671,7 +1950,7 @@ export function createToolsMySwordBuilder({
         return;
       }
       const mapped = step === 'project' ? 'create' : (step === 'compile' ? 'test' : (step === 'content' ? 'records' : step));
-      activeStep = ['create', 'test', 'records'].includes(mapped) ? mapped : 'create';
+      activeStep = ['create', 'markup', 'test', 'records'].includes(mapped) ? mapped : 'create';
       emitTopbarChange();
       render();
     },
@@ -1688,6 +1967,7 @@ export function createToolsMySwordBuilder({
       stopClockTimer();
       if (armedDeleteTimer) window.clearTimeout(armedDeleteTimer);
       destroyTester();
+      destroyMarkupEditor();
     }
   };
 }

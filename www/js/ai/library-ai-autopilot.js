@@ -34,7 +34,10 @@ import {
   getSplitInfoForBook,
   getSplitClusterById
 } from './library-split-pdf-offline.js';
-import { isLibraryReaderAvailable } from '../formats/library-service.js';
+import {
+  isLibraryReaderAvailable,
+  updateLibraryBookMeta
+} from '../formats/library-service.js';
 
 const STORAGE_KEY = 'estudo_biblico_library_ai_autopilot_v1';
 const YIELD_EXTERNAL_MS = 10 * 60 * 1000; // 10 minutos exatos
@@ -99,6 +102,7 @@ const state = {
   phase: 'idle', // 'idle' | 'morning_active' | 'morning_cap' | 'afternoon_active' | 'afternoon_pacing' | 'daily_cap' | 'night_sleep' | 'yielding_external' | 'no_pending' | 'paused_user'
   statusMsg: '',
   currentTitle: '',
+  inFlightBookId: Math.max(0, Number(persisted.inFlightBookId) || 0),
   nextRunAt: 0,
   yieldUntil: Math.max(0, Number(persisted.yieldUntil) || 0),
   noonDate: String(persisted.noonDate || ''),
@@ -121,6 +125,7 @@ function persistConfigAndCounters() {
     modelId: state.modelId,
     maxPages: state.maxPages,
     personalFilter: state.personalFilter,
+    inFlightBookId: state.inFlightBookId,
     yieldUntil: state.yieldUntil,
     noonDate: state.noonDate,
     usedAtNoon: state.usedAtNoon,
@@ -481,6 +486,21 @@ async function runAutopilotLoop() {
   const alreadyPropagatedPartIds = new Set();
   notify();
 
+  // Se o app foi fechado/desligado no meio de um livro anterior, devolve-o para pendente para refazer
+  if (state.inFlightBookId > 0) {
+    const prevId = state.inFlightBookId;
+    state.inFlightBookId = 0;
+    persistConfigAndCounters();
+    try {
+      await updateLibraryBookMeta(prevId, {
+        metaSource: '',
+        metaAiNote: 'Interrompido ao fechar o aplicativo — será refeito.'
+      });
+    } catch (err) {
+      // Ignora caso o livro tenha sido removido
+    }
+  }
+
   try {
     while (state.enabled && !bgTask.isStopped()) {
       await bgTask.waitIfPaused();
@@ -561,6 +581,9 @@ async function runAutopilotLoop() {
       if (state.yieldUntil > Date.now()) continue;
 
       state.currentTitle = book.title || book.fileName || 'Livro';
+      state.inFlightBookId = Number(book.id) || 0;
+      persistConfigAndCounters();
+
       state.statusMsg = `${plan.message} Analisando: ${state.currentTitle}`;
       bgTask.update({
         currentItem: state.currentTitle,
@@ -589,47 +612,74 @@ async function runAutopilotLoop() {
           }
         });
 
-        if (result) {
-          resetDailyCountersIfNeeded();
-          state.okToday += 1;
-          state.propagatedToday += Number(result.propagatedParts) || 0;
-          persistConfigAndCounters();
+        state.inFlightBookId = 0;
 
-          const sInfo = getSplitInfoForBook(book.id);
-          if (sInfo && sInfo.role === 'master' && sInfo.clusterId) {
-            const cl = getSplitClusterById(sInfo.clusterId);
-            if (cl && Array.isArray(cl.parts)) {
-              for (const pt of cl.parts) {
-                if (pt && pt.bookId) alreadyPropagatedPartIds.add(Number(pt.bookId));
+        if (result) {
+          // Verifica se os dados essenciais foram preenchidos; se falhou parcialmente, devolve para pendente
+          const upd = result.updated || {};
+          const hasCoreData = Boolean(
+            String(upd.title || '').trim() &&
+            (String(upd.bookGenre || '').trim() || String(upd.subject || '').trim() || String(upd.author || '').trim())
+          );
+
+          if (!hasCoreData) {
+            await updateLibraryBookMeta(book.id, {
+              metaSource: '',
+              metaAiNote: 'Dados incompletos — devolvido para refazer.'
+            }).catch(() => {});
+            pushLog({
+              ok: false,
+              title: book.title || book.fileName || 'Livro',
+              detail: 'Dados incompletos — mantido pendente para refazer'
+            });
+            persistConfigAndCounters();
+            notify();
+          } else {
+            resetDailyCountersIfNeeded();
+            state.okToday += 1;
+            state.propagatedToday += Number(result.propagatedParts) || 0;
+            persistConfigAndCounters();
+
+            const sInfo = getSplitInfoForBook(book.id);
+            if (sInfo && sInfo.role === 'master' && sInfo.clusterId) {
+              const cl = getSplitClusterById(sInfo.clusterId);
+              if (cl && Array.isArray(cl.parts)) {
+                for (const pt of cl.parts) {
+                  if (pt && pt.bookId) alreadyPropagatedPartIds.add(Number(pt.bookId));
+                }
               }
             }
+
+            const instTag = result.inheritedOffline
+              ? 'Off-line'
+              : (result.instance === 'pro' ? 'Pro' : 'Free');
+            const resumo = [
+              instTag,
+              result.pagesRead > 0 ? `pág. ${result.pagesRead}` : '',
+              result.propagatedParts > 0 ? `+${result.propagatedParts} partes` : '',
+              upd.author || ''
+            ].filter(Boolean).join(' • ');
+
+            pushLog({
+              ok: true,
+              title: upd.title || book.title,
+              detail: resumo
+            });
+
+            bgTask.update({
+              done: state.okToday,
+              addTokens: result.tokensUsed || 0,
+              detail: `Hoje: ${state.okToday} livro(s)${state.propagatedToday > 0 ? ` (+${state.propagatedToday} partes)` : ''}`
+            });
+            notify();
           }
-
-          const instTag = result.inheritedOffline
-            ? 'Off-line'
-            : (result.instance === 'pro' ? 'Pro' : 'Free');
-          const resumo = [
-            instTag,
-            result.pagesRead > 0 ? `pág. ${result.pagesRead}` : '',
-            result.propagatedParts > 0 ? `+${result.propagatedParts} partes` : '',
-            result.updated.author || ''
-          ].filter(Boolean).join(' • ');
-
-          pushLog({
-            ok: true,
-            title: result.updated.title || book.title,
-            detail: resumo
-          });
-
-          bgTask.update({
-            done: state.okToday,
-            addTokens: result.tokensUsed || 0,
-            detail: `Hoje: ${state.okToday} livro(s)${state.propagatedToday > 0 ? ` (+${state.propagatedToday} partes)` : ''}`
-          });
-          notify();
         }
       } catch (err) {
-        if (err && err.code === 'ABORTED') break;
+        state.inFlightBookId = 0;
+        if (err && err.code === 'ABORTED') {
+          persistConfigAndCounters();
+          break;
+        }
         resetDailyCountersIfNeeded();
         state.errorsToday += 1;
         persistConfigAndCounters();
@@ -746,6 +796,7 @@ export function disableLibraryAiAutopilot() {
   state.phase = 'idle';
   state.nextRunAt = 0;
   state.currentTitle = '';
+  state.inFlightBookId = 0;
   state.statusMsg = 'Piloto automático desativado.';
   persistConfigAndCounters();
   if (activeBgTask) {
@@ -762,13 +813,27 @@ export function initLibraryAiAutopilot() {
 
   eventBus.on(EVENTS.GEMINI_EXTERNAL_REQUEST, handleExternalGeminiRequest);
 
-  // Se o usuário deixou o Piloto Automático ligado, retoma automaticamente após o boot do app
+  const tryAutoResume = (attempt = 0) => {
+    if (!state.enabled || state.running) return;
+    if (hasGeminiApiKey() && isLibraryReaderAvailable()) {
+      runAutopilotLoop();
+      return;
+    }
+    if (attempt < 18) {
+      window.setTimeout(() => tryAutoResume(attempt + 1), 5000);
+    }
+  };
+
   if (state.enabled) {
-    window.setTimeout(() => {
-      if (state.enabled && !state.running && hasGeminiApiKey() && isLibraryReaderAvailable()) {
-        runAutopilotLoop();
+    window.setTimeout(() => tryAutoResume(0), 4000);
+  }
+
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && state.enabled && !state.running) {
+        tryAutoResume(0);
       }
-    }, 8000);
+    });
   }
 }
 
