@@ -5,6 +5,7 @@
  *   `verse-user-data.js`) e integrações exclusivas (Bíblia/Comentário/Dicionário, Ditado, OCR, Vídeos).
  */
 
+import { nativeBridge } from '../bridge/native-bridge.js';
 import { openResourceInsertDialog } from './exegesis-resource-insert-dialog.js';
 import {
   openVoiceDictationDialog,
@@ -422,10 +423,18 @@ export function mountExegesisStudyEditor({
         const mode = b.getAttribute('data-paste-mode');
         closePopovers();
         try {
-          const txt = await navigator.clipboard.readText();
-          engine.insertHtml(engine.sanitizePastedHtml(txt, mode));
+          let txt = '';
+          if (nativeBridge && typeof nativeBridge.readClipboard === 'function' && nativeBridge.isNative()) {
+            const res = await nativeBridge.readClipboard();
+            if (res && res.ok && typeof res.text === 'string') txt = res.text;
+          }
+          if (!txt && navigator.clipboard && typeof navigator.clipboard.readText === 'function') {
+            txt = await navigator.clipboard.readText();
+          }
+          if (txt) engine.insertHtml(engine.sanitizePastedHtml(txt, mode));
+          else onToast('Área de transferência vazia.');
         } catch (_) {
-          onToast('Use Ctrl+V ou segure no texto para colar.');
+          onToast('Não foi possível ler a área de transferência.');
         }
       }));
       return;

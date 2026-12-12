@@ -1,3 +1,4 @@
+import { nativeBridge } from '../bridge/native-bridge.js';
 import { hasGeminiApiKey } from '../ai/gemini-config.js';
 import {
   ensureGeminiUiStyles,
@@ -103,6 +104,12 @@ async function copyTextSafe(text) {
 }
 
 async function readClipboardSafe() {
+  try {
+    if (nativeBridge && typeof nativeBridge.readClipboard === 'function' && nativeBridge.isNative()) {
+      const res = await nativeBridge.readClipboard();
+      if (res && res.ok && typeof res.text === 'string') return res.text;
+    }
+  } catch (err) { /* fallback abaixo */ }
   try {
     if (navigator.clipboard && typeof navigator.clipboard.readText === 'function') {
       return await navigator.clipboard.readText();

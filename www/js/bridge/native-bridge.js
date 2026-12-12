@@ -1347,6 +1347,29 @@ export const nativeBridge = {
         pdfOptions: safePdfOpts
       })
     );
+  },
+
+  async readClipboard() {
+    if (!this.isNative()) return { ok: false, text: '' };
+    try {
+      const res = await invokeMethod('readClipboard', {});
+      return {
+        ok: Boolean(res && res.ok),
+        text: res && typeof res.text === 'string' ? res.text : ''
+      };
+    } catch (err) {
+      return { ok: false, text: '' };
+    }
+  },
+
+  async writeClipboard(text = '') {
+    if (!this.isNative()) return { ok: false };
+    try {
+      const res = await invokeMethod('writeClipboard', { text: String(text || '') });
+      return { ok: Boolean(res && res.ok) };
+    } catch (err) {
+      return { ok: false };
+    }
   }
 };
 

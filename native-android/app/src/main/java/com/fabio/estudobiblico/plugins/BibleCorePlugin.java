@@ -2,6 +2,8 @@ package com.fabio.estudobiblico.plugins;
 
 import android.Manifest;
 import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
@@ -2741,6 +2743,65 @@ public class BibleCorePlugin extends Plugin {
                 dictionaryIndexDb.syncModules(mods);
             } catch (Exception ignored) {
             }
+        });
+    }
+
+    @PluginMethod
+    public void readClipboard(PluginCall call) {
+        if (getActivity() == null) {
+            JSObject out = new JSObject();
+            out.put("ok", false);
+            out.put("text", "");
+            call.resolve(out);
+            return;
+        }
+        getActivity().runOnUiThread(() -> {
+            JSObject out = new JSObject();
+            try {
+                Context ctx = getContext();
+                ClipboardManager cm = (ClipboardManager) ctx.getSystemService(Context.CLIPBOARD_SERVICE);
+                String text = "";
+                if (cm != null && cm.hasPrimaryClip()) {
+                    ClipData clip = cm.getPrimaryClip();
+                    if (clip != null && clip.getItemCount() > 0) {
+                        CharSequence cs = clip.getItemAt(0).coerceToText(ctx);
+                        if (cs != null) text = cs.toString();
+                    }
+                }
+                out.put("ok", true);
+                out.put("text", text);
+            } catch (Exception e) {
+                out.put("ok", false);
+                out.put("text", "");
+            }
+            call.resolve(out);
+        });
+    }
+
+    @PluginMethod
+    public void writeClipboard(PluginCall call) {
+        final String text = call.getString("text", "");
+        if (getActivity() == null) {
+            JSObject out = new JSObject();
+            out.put("ok", false);
+            call.resolve(out);
+            return;
+        }
+        getActivity().runOnUiThread(() -> {
+            JSObject out = new JSObject();
+            try {
+                Context ctx = getContext();
+                ClipboardManager cm = (ClipboardManager) ctx.getSystemService(Context.CLIPBOARD_SERVICE);
+                if (cm != null) {
+                    cm.setPrimaryClip(ClipData.newPlainText("EstudoBiblico", text));
+                    out.put("ok", true);
+                } else {
+                    out.put("ok", false);
+                }
+            } catch (Exception e) {
+                out.put("ok", false);
+            }
+            call.resolve(out);
         });
     }
 

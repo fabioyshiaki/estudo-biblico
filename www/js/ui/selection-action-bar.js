@@ -8,6 +8,8 @@
  *   ignorando apenas áreas de edição rica (`contenteditable="true"` como Notas e Estudo).
  */
 
+import { nativeBridge } from '../bridge/native-bridge.js';
+
 let initialized = false;
 let barEl = null;
 let submenuEl = null;
@@ -15,10 +17,15 @@ let openSubmenu = ''; // '' | 'search' | 'send'
 let currentSelectionText = '';
 let currentEditableEl = null;
 let currentEditableRange = null;
+let currentEditableCaretOnly = false;
 let debounceTimer = null;
 let lastTouchActionAt = 0;
 let lastBarTouchStartAt = 0;
+let lastLongPressOpenAt = 0;
+let longPressTimer = null;
+let longPressOrigin = null;
 let touchStartInfo = null;
+let lastInternalCopiedText = '';
 
 let callbacks = {
   onSearchBible: () => {},
@@ -43,6 +50,12 @@ function isEditableElement(el) {
   return Boolean(el.isContentEditable);
 }
 
+function isPlainTextInput(el) {
+  if (!el || el.nodeType !== 1) return false;
+  if (el.tagName !== 'INPUT' && el.tagName !== 'TEXTAREA') return false;
+  return isEditableElement(el) && !el.closest('[data-sab-skip="1"]');
+}
+
 function isInsideSelectionUi(target) {
   if (!target || typeof target.closest !== 'function') return false;
   return Boolean(target.closest('#selection-action-bar, #selection-action-submenu'));
@@ -51,6 +64,13 @@ function isInsideSelectionUi(target) {
 async function copyToClipboard(text) {
   const val = String(text || '');
   if (!val) return false;
+  lastInternalCopiedText = val;
+  try {
+    if (nativeBridge && typeof nativeBridge.writeClipboard === 'function' && nativeBridge.isNative()) {
+      const res = await nativeBridge.writeClipboard(val);
+      if (res && res.ok) return true;
+    }
+  } catch (err) { /* fallback abaixo */ }
   try {
     if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
       await navigator.clipboard.writeText(val);
@@ -76,10 +96,19 @@ async function copyToClipboard(text) {
 
 async function readFromClipboard() {
   try {
+    if (nativeBridge && typeof nativeBridge.readClipboard === 'function' && nativeBridge.isNative()) {
+      const res = await nativeBridge.readClipboard();
+      if (res && res.ok && typeof res.text === 'string') {
+        return res.text;
+      }
+    }
+  } catch (err) { /* fallback abaixo */ }
+  try {
     if (navigator.clipboard && typeof navigator.clipboard.readText === 'function') {
       return await navigator.clipboard.readText();
     }
   } catch (err) { /* sem permissão ou indisponível */ }
+  if (lastInternalCopiedText) return lastInternalCopiedText;
   return null;
 }
 
@@ -308,6 +337,18 @@ function renderBarButtons() {
   if (!barEl) return;
   const isEdit = Boolean(currentEditableEl);
 
+  if (isEdit && currentEditableCaretOnly) {
+    const hasValue = Boolean(currentEditableEl && String(currentEditableEl.value || '').length > 0);
+    barEl.innerHTML = `
+      <button type="button" class="sab-btn" data-sab-act="paste">Colar</button>
+      ${hasValue ? `
+        <span class="sab-sep" aria-hidden="true"></span>
+        <button type="button" class="sab-btn" data-sab-act="select_all">Selecionar tudo</button>
+      ` : ''}
+    `;
+    return;
+  }
+
   if (isEdit) {
     barEl.innerHTML = `
       <button type="button" class="sab-btn" data-sab-act="cut">Recortar</button>
@@ -363,11 +404,36 @@ function renderSubmenu() {
   positionSubmenuNearBar();
 }
 
+function openPasteBarForEditable(el) {
+  if (!isPlainTextInput(el)) return;
+  const rect = el.getBoundingClientRect();
+  if (!rect || (rect.width === 0 && rect.height === 0)) return;
+  try {
+    if (document.activeElement !== el) el.focus();
+  } catch (err) { /* noop */ }
+  const start = Number.isFinite(el.selectionStart) ? Number(el.selectionStart) : String(el.value || '').length;
+  const end = Number.isFinite(el.selectionEnd) ? Number(el.selectionEnd) : start;
+  const selected = end > start ? String(el.value || '').slice(start, end) : '';
+
+  currentEditableEl = el;
+  currentEditableRange = { start, end };
+  currentSelectionText = selected.trim();
+  currentEditableCaretOnly = !selected.trim();
+  openSubmenu = '';
+  lastLongPressOpenAt = Date.now();
+
+  renderBarButtons();
+  renderSubmenu();
+  positionBarNearRect(rect);
+}
+
 function updateFromSelection() {
   if (Date.now() - lastBarTouchStartAt < 380) return;
 
   const info = getSelectionRectAndInfo();
   if (!info) {
+    if (currentEditableCaretOnly && Date.now() - lastLongPressOpenAt < 900) return;
+    currentEditableCaretOnly = false;
     hideSelectionActionBar();
     return;
   }
@@ -375,12 +441,14 @@ function updateFromSelection() {
   const sameSelection =
     barEl &&
     !barEl.classList.contains('hidden') &&
+    !currentEditableCaretOnly &&
     info.text === currentSelectionText &&
     info.editableEl === currentEditableEl;
 
   currentSelectionText = info.text;
   currentEditableEl = info.editableEl;
   currentEditableRange = info.editableRange;
+  currentEditableCaretOnly = false;
 
   if (!sameSelection) {
     openSubmenu = '';
@@ -401,16 +469,19 @@ function scheduleSelectionUpdate() {
 }
 
 function replaceEditableRange(el, range, replacement) {
-  if (!el || !range) return;
+  if (!el) return;
   const val = String(el.value || '');
-  const nextVal = val.slice(0, range.start) + replacement + val.slice(range.end);
+  const start = range && Number.isFinite(range.start) ? range.start : val.length;
+  const end = range && Number.isFinite(range.end) ? range.end : start;
+  const nextVal = val.slice(0, start) + replacement + val.slice(end);
   el.value = nextVal;
-  const caret = range.start + replacement.length;
+  const caret = start + replacement.length;
   try {
     el.focus();
     el.setSelectionRange(caret, caret);
   } catch (err) { /* noop */ }
   el.dispatchEvent(new Event('input', { bubbles: true }));
+  el.dispatchEvent(new Event('change', { bubbles: true }));
 }
 
 async function executeBarAction(act) {
@@ -437,13 +508,36 @@ async function executeBarAction(act) {
     return;
   }
 
-  if (act === 'paste' && currentEditableEl && currentEditableRange) {
+  if (act === 'select_all' && currentEditableEl) {
+    const el = currentEditableEl;
+    const len = String(el.value || '').length;
+    try {
+      el.focus();
+      el.setSelectionRange(0, len);
+    } catch (err) { /* noop */ }
+    currentEditableCaretOnly = false;
+    currentSelectionText = String(el.value || '').trim();
+    currentEditableRange = { start: 0, end: len };
+    renderBarButtons();
+    positionBarNearRect(el.getBoundingClientRect());
+    return;
+  }
+
+  if (act === 'paste' && currentEditableEl) {
+    const el = currentEditableEl;
+    const range = currentEditableRange || {
+      start: Number.isFinite(el.selectionStart) ? Number(el.selectionStart) : String(el.value || '').length,
+      end: Number.isFinite(el.selectionEnd) ? Number(el.selectionEnd) : String(el.value || '').length
+    };
     const clip = await readFromClipboard();
-    if (typeof clip === 'string') {
-      replaceEditableRange(currentEditableEl, currentEditableRange, clip);
+    if (typeof clip === 'string' && clip.length > 0) {
+      replaceEditableRange(el, range, clip);
+    } else if (clip === '') {
+      callbacks.onToast('Área de transferência vazia.');
     } else {
-      callbacks.onToast('Use a área de transferência do teclado para colar.');
+      callbacks.onToast('Não foi possível ler a área de transferência.');
     }
+    currentEditableCaretOnly = false;
     hideSelectionActionBar();
     return;
   }
@@ -588,13 +682,61 @@ export function initSelectionActionBar(opts = {}) {
     executeSubmenuAction(item.getAttribute('data-sab-sub'));
   });
 
+  const cancelLongPress = () => {
+    if (longPressTimer) {
+      window.clearTimeout(longPressTimer);
+      longPressTimer = null;
+    }
+    longPressOrigin = null;
+  };
+
+  document.addEventListener('touchstart', (ev) => {
+    cancelLongPress();
+    if (isInsideSelectionUi(ev.target)) return;
+    const target = ev.target && ev.target.nodeType === 1 ? ev.target : ev.target?.parentElement;
+    if (!isPlainTextInput(target)) return;
+    const t = ev.touches && ev.touches[0];
+    if (!t) return;
+    longPressOrigin = { x: t.clientX, y: t.clientY, el: target };
+    longPressTimer = window.setTimeout(() => {
+      longPressTimer = null;
+      const origin = longPressOrigin;
+      longPressOrigin = null;
+      if (origin && origin.el && origin.el.isConnected) {
+        openPasteBarForEditable(origin.el);
+      }
+    }, 420);
+  }, { passive: true });
+
+  document.addEventListener('touchmove', (ev) => {
+    if (!longPressTimer || !longPressOrigin) return;
+    const t = ev.touches && ev.touches[0];
+    if (!t) return;
+    if (Math.hypot(t.clientX - longPressOrigin.x, t.clientY - longPressOrigin.y) > 14) {
+      cancelLongPress();
+    }
+  }, { passive: true });
+
+  document.addEventListener('touchcancel', cancelLongPress, { passive: true });
+
+  document.addEventListener('contextmenu', (ev) => {
+    if (isInsideSelectionUi(ev.target)) return;
+    const target = ev.target && ev.target.nodeType === 1 ? ev.target : ev.target?.parentElement;
+    if (!isPlainTextInput(target)) return;
+    ev.preventDefault();
+    cancelLongPress();
+    openPasteBarForEditable(target);
+  });
+
   document.addEventListener('selectionchange', scheduleSelectionUpdate);
   document.addEventListener('mouseup', (ev) => {
     if (isInsideSelectionUi(ev.target)) return;
     scheduleSelectionUpdate();
   });
   document.addEventListener('touchend', (ev) => {
+    cancelLongPress();
     if (isInsideSelectionUi(ev.target)) return;
+    if (Date.now() - lastLongPressOpenAt < 450) return;
     scheduleSelectionUpdate();
   }, { passive: true });
 
@@ -603,13 +745,21 @@ export function initSelectionActionBar(opts = {}) {
     if (isInsideSelectionUi(ev.target)) return;
     openSubmenu = '';
     if (submenuEl) submenuEl.classList.add('hidden');
+    if (currentEditableCaretOnly && ev.target !== currentEditableEl) {
+      currentEditableCaretOnly = false;
+      hideSelectionActionBar();
+    }
   });
 
   window.addEventListener('scroll', (ev) => {
     if (isInsideSelectionUi(ev.target)) return;
+    cancelLongPress();
     hideSelectionActionBar();
   }, true);
-  window.addEventListener('resize', hideSelectionActionBar);
+  window.addEventListener('resize', () => {
+    cancelLongPress();
+    hideSelectionActionBar();
+  });
 }
 
 // FIM selection-action-bar.js
