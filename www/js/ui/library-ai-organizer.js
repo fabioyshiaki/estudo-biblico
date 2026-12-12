@@ -52,7 +52,10 @@ import {
   updateLibraryBookMeta,
   formatLibraryPubYear
 } from '../formats/library-service.js';
-import { openLibraryManualReviewDialog } from './library-ai-dialogs.js';
+import {
+  openLibraryManualReviewDialog,
+  openLibraryResetPendingDialog
+} from './library-ai-dialogs.js';
 import { mountLibraryOcrAuditView } from './library-ocr-audit-view.js';
 import { renderUiIcon } from './ui-icons.js';
 
@@ -707,6 +710,17 @@ export async function openLibraryAiOrganizerModal({
                 `}
                 <button type="button" class="lib-btn lib-btn--danger" id="lib-ai-stop-btn">Parar</button>
               ` : `
+                ${(aiTotal + (Number(s.humanOrganizedCount) || 0)) > 0 ? `
+                  <button
+                    type="button"
+                    class="lib-btn lib-btn--soft"
+                    id="lib-ai-reset-all-pending-btn"
+                    ${isSplitRunning ? 'disabled' : ''}
+                    title="Volta os livros já organizados para a fila de pendentes sem apagar dados nem alterar Pessoal"
+                  >
+                    <span>Deixar todos pendentes</span>
+                  </button>
+                ` : ''}
                 <button
                   type="button"
                   class="lib-btn lib-btn--primary"
@@ -821,6 +835,25 @@ export async function openLibraryAiOrganizerModal({
       state.maxPages = Math.max(1, Math.min(7, Number(ev.target.value) || 7));
       updateLibraryPrefs({ aiMaxPages: state.maxPages });
       renderControls();
+    });
+
+    controlsEl.querySelector('#lib-ai-reset-all-pending-btn')?.addEventListener('click', () => {
+      if (anyRunning) return;
+      openLibraryResetPendingDialog({
+        hostEl: subdialogHostEl,
+        aiCount: aiTotal,
+        humanCount: Number(s.humanOrganizedCount) || 0,
+        personalFilter: state.personalFilter,
+        onToast,
+        onDone: async (count) => {
+          if (count > 0) {
+            state.dirty = true;
+            state.batchScope = 'pending';
+            state.tab = 'pending';
+          }
+          await refreshOrganizer({ keepScroll: false });
+        }
+      });
     });
 
     controlsEl.querySelector('#lib-ai-start-btn')?.addEventListener('click', async () => {

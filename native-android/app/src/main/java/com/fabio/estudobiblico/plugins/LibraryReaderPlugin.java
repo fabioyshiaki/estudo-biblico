@@ -657,6 +657,17 @@ public class LibraryReaderPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void resetBooksMetaToPending(PluginCall call) {
+        final String categoryPath = call.getString("categoryPath", "");
+        final boolean includeSubgroups = call.getBoolean("includeSubgroups", true);
+        final boolean includeHuman = call.getBoolean("includeHuman", false);
+
+        runDb(call, () -> call.resolve(
+            catalogDb.resetBooksMetaToPending(categoryPath, includeSubgroups, includeHuman)
+        ));
+    }
+
+    @PluginMethod
     public void updateReadingProgress(PluginCall call) {
         final JSObject data = call.getData();
         final long id = data.optLong("id", 0L);

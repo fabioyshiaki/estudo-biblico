@@ -1466,6 +1466,8 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
         String cleanSort = sortBy == null ? "shelf" : sortBy.trim().toLowerCase(Locale.ROOT);
         if ("meta_updated".equals(cleanSort)) {
             orderClause = " ORDER BY meta_updated_at DESC, title COLLATE NOCASE ASC ";
+        } else if ("meta_updated_asc".equals(cleanSort)) {
+            orderClause = " ORDER BY meta_updated_at ASC, title COLLATE NOCASE ASC ";
         } else if ("pending_priority".equals(cleanSort)) {
             orderClause = " ORDER BY is_pinned DESC, is_favorite DESC, last_opened_at DESC, title COLLATE NOCASE ASC ";
         } else if ("recent".equals(cleanSort) || "reading".equals(cleanTab)) {
@@ -1599,6 +1601,48 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
         }
         JSObject out = new JSObject();
         out.put("ok", updated > 0);
+        return out;
+    }
+
+    /**
+     * Marca livros já organizados (IA ou IA + Humano) como pendentes novamente
+     * sem apagar os metadados já preenchidos nem alterar a classificação Pessoal (category_path).
+     */
+    public JSObject resetBooksMetaToPending(String categoryPath, boolean includeSubgroups, boolean includeHuman) {
+        SQLiteDatabase db = getWritableDatabase();
+        StringBuilder where = new StringBuilder("is_hidden = 0");
+        List<String> args = new ArrayList<>();
+
+        if (includeHuman) {
+            where.append(" AND meta_source IN ('ai', 'human')");
+        } else {
+            where.append(" AND meta_source = 'ai'");
+        }
+
+        String normCat = normalizeCategoryPath(categoryPath);
+        if (!normCat.isEmpty()) {
+            if (includeSubgroups) {
+                where.append(" AND (category_path = ? OR category_path LIKE ? OR all_categories LIKE ? OR all_categories LIKE ?)");
+                args.add(normCat);
+                args.add(normCat + "/%");
+                args.add("%\n" + normCat + "\n%");
+                args.add("%\n" + normCat + "/%");
+            } else {
+                where.append(" AND (category_path = ? OR all_categories LIKE ?)");
+                args.add(normCat);
+                args.add("%\n" + normCat + "\n%");
+            }
+        }
+
+        ContentValues cv = new ContentValues();
+        cv.put("meta_source", "");
+        cv.put("meta_updated_at", 0L);
+        cv.put("meta_ai_note", "");
+
+        int count = db.update("library_books", cv, where.toString(), args.toArray(new String[0]));
+        JSObject out = new JSObject();
+        out.put("ok", true);
+        out.put("count", count);
         return out;
     }
 

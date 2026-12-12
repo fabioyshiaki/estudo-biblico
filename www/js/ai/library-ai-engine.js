@@ -1174,7 +1174,7 @@ async function buildBatchQueueForScope({
         categoryPath: cat,
         includeSubgroups: true,
         query: q,
-        sortBy: 'meta_updated',
+        sortBy: 'meta_updated_asc',
         metaStatus: 'ai',
         limit: fetchPoolCap,
         offset: 0
@@ -1191,7 +1191,7 @@ async function buildBatchQueueForScope({
     const targetStatus = (scope === 'ai' || scope === 'all') ? scope : 'pending';
     const sortBy = targetStatus === 'pending'
       ? 'pending_priority'
-      : (targetStatus === 'ai' ? 'meta_updated' : 'title');
+      : 'meta_updated_asc';
     const queryRes = await queryLibraryBooks({
       tab: 'all',
       categoryPath: cat,

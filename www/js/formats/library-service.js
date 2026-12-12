@@ -541,6 +541,62 @@ export async function updateLibraryBookMeta(id, {
   return res;
 }
 
+/**
+ * Marca livros já organizados (IA ou IA + Humano) como pendentes novamente,
+ * preservando os metadados já salvos e a classificação Pessoal.
+ */
+export async function resetLibraryBooksMetaToPending({
+  categoryPath = '',
+  includeSubgroups = true,
+  includeHuman = false
+} = {}) {
+  const plugin = requirePlugin();
+  const cleanCat = String(categoryPath || '').trim();
+  const incSub = Boolean(includeSubgroups);
+  const incHuman = Boolean(includeHuman);
+
+  if (typeof plugin.resetBooksMetaToPending === 'function') {
+    const res = await plugin.resetBooksMetaToPending({
+      categoryPath: cleanCat,
+      includeSubgroups: incSub,
+      includeHuman: incHuman
+    });
+    invalidateLibraryCache({ keepCovers: true });
+    return {
+      ok: Boolean(res && res.ok !== false),
+      count: Number(res && res.count) || 0
+    };
+  }
+
+  // Fallback seguro caso a ponte nativa ainda não exponha o método em lote
+  const targetMetaStatus = incHuman ? 'organized' : 'ai';
+  let totalReset = 0;
+  for (let guard = 0; guard < 120; guard += 1) {
+    const page = await queryLibraryBooks({
+      tab: 'all',
+      categoryPath: cleanCat,
+      includeSubgroups: incSub,
+      metaStatus: targetMetaStatus,
+      sortBy: 'title',
+      limit: 200,
+      offset: 0
+    });
+    const items = Array.isArray(page && page.items) ? page.items : [];
+    if (!items.length) break;
+    for (const book of items) {
+      await plugin.updateBookMeta({
+        id: Number(book.id),
+        metaSource: '',
+        metaAiNote: ''
+      });
+      totalReset += 1;
+    }
+    if (items.length < 200) break;
+  }
+  invalidateLibraryCache({ keepCovers: true });
+  return { ok: true, count: totalReset };
+}
+
 export async function inspectLibraryBookForAi(path, format = '', {
   startPage = 1,
   endPage = 2
