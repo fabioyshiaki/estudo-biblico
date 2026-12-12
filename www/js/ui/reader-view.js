@@ -128,6 +128,20 @@ function ensureReaderMaculaStyles() {
       padding-left: 9px;
       border-radius: 4px;
     }
+    .verse-speaker-tag {
+      display: inline-flex;
+      align-items: center;
+      font-size: 11px;
+      font-weight: 700;
+      line-height: 1.35;
+      padding: 1px 7px;
+      margin-right: 6px;
+      border-radius: 999px;
+      vertical-align: 1px;
+      color: var(--v-spk-col, #2563eb);
+      background: color-mix(in srgb, var(--v-spk-col, #2563eb) 11%, transparent);
+      border: 1px solid color-mix(in srgb, var(--v-spk-col, #2563eb) 28%, transparent);
+    }
   `;
   document.head.appendChild(style);
 }
@@ -1307,7 +1321,8 @@ function buildVerseItemHtml(v, {
   editRec = null,
   hasMacula = false,
   hasOrigSources = false,
-  showSpeakers = false
+  showSpeakers = false,
+  showSpeakerNames = false
 } = {}) {
   if (editRec) {
     v.editedText = editRec.text;
@@ -1341,6 +1356,16 @@ function buildVerseItemHtml(v, {
     ? currentMaculaMarkers.getSpeakersForVerse(v.verse)
     : [];
   const deepestSpk = vSpeakers.length ? vSpeakers[vSpeakers.length - 1] : null;
+  const speakerNames = [];
+  if (showSpeakerNames && vSpeakers.length > 0) {
+    for (const s of vSpeakers) {
+      const lbl = String((s && (s.speakerLabelPt || s.speakerName)) || '').trim();
+      if (lbl && !speakerNames.includes(lbl)) speakerNames.push(lbl);
+    }
+  }
+  const speakerNameHtml = speakerNames.length
+    ? `<span class="verse-speaker-tag" title="Falante no texto">${escapeHtml(speakerNames.join(' • '))}</span>`
+    : '';
 
   const itemClasses = [
     'verse-item',
@@ -1393,6 +1418,7 @@ function buildVerseItemHtml(v, {
     headingsHtml +
     `<div class="${itemClasses}"${itemStyle} data-book="${v.book}" data-chapter="${v.chapter}" data-verse="${v.verse}">` +
       `<span class="verse-num${verseHasOrig ? ' has-macula' : ''}"${verseNumTitle}>${v.verse}</span>` +
+      speakerNameHtml +
       `<span class="verse-text">${verseBodyHtml}</span>` +
       companionHtml +
       measureBtnHtml +
@@ -1412,6 +1438,7 @@ function buildFullChapterHtml(targetBook, targetChapter, verses, chapterEditsMap
   const hasMacula = Boolean(currentMaculaMarkers && currentMaculaMarkers.available);
   const hasOrigSources = Boolean(currentOrigSourcesSummary && currentOrigSourcesSummary.hasAnySource);
   const showSpeakers = Boolean(prefs.showSpeakers);
+  const showSpeakerNames = Boolean(prefs.showSpeakerNames);
 
   const parts = [];
   parts.push(`
@@ -1428,7 +1455,8 @@ function buildFullChapterHtml(targetBook, targetChapter, verses, chapterEditsMap
       editRec: chapterEditsMap.get(v.verse) || null,
       hasMacula,
       hasOrigSources,
-      showSpeakers
+      showSpeakers,
+      showSpeakerNames
     }));
   }
 

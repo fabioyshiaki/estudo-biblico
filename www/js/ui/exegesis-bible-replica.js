@@ -536,6 +536,7 @@ export function mountExegesisBibleReplica({
       const hasOrigSources = Boolean(chapterOrigSummary && chapterOrigSummary.hasAnySource);
       const hasMacula = Boolean(chapterMaculaMarkers && chapterMaculaMarkers.available);
       const showSpeakers = Boolean(prefs.showSpeakers);
+      const showSpeakerNames = Boolean(prefs.showSpeakerNames);
 
       const topNotesChips = [
         ...chapterNotesState.bookNotes.map((n) => (
@@ -580,6 +581,16 @@ export function mountExegesisBibleReplica({
           ? chapterMaculaMarkers.getSpeakersForVerse(v.verse)
           : [];
         const deepestSpk = vSpeakers.length ? vSpeakers[vSpeakers.length - 1] : null;
+        const speakerNames = [];
+        if (showSpeakerNames && vSpeakers.length > 0) {
+          for (const s of vSpeakers) {
+            const lbl = String((s && (s.speakerLabelPt || s.speakerName)) || '').trim();
+            if (lbl && !speakerNames.includes(lbl)) speakerNames.push(lbl);
+          }
+        }
+        const speakerNameHtml = speakerNames.length
+          ? `<span class="verse-speaker-tag" title="Falante no texto">${escapeHtml(speakerNames.join(' • '))}</span>`
+          : '';
 
         const itemClasses = [
           'verse-item',
@@ -618,6 +629,7 @@ export function mountExegesisBibleReplica({
           headingHtml +
           `<div class="${itemClasses}"${itemStyle} data-book="${v.book}" data-chapter="${v.chapter}" data-verse="${v.verse}">` +
             `<span class="verse-num${verseHasOrig ? ' has-macula' : ''}"${verseHasOrig ? ' title="Toque no número para abrir o Texto Original"' : ''}>${v.verse}</span>` +
+            speakerNameHtml +
             `<span class="verse-text exg-markup-root" ` +
               `data-exg-target-key="${escapeHtml(tk)}" ` +
               `data-exg-kind="bible" ` +

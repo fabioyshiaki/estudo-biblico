@@ -1546,6 +1546,7 @@ export function openOverflowDropdown({ activeWorkspace = '', subArea = '' } = {}
             ${boolToggleRow('showLexFreq', 'Frequência no original', true)}
             ${boolToggleRow('showJesusWords', 'Palavras de Jesus', true)}
             ${boolToggleRow('showSpeakers', 'Falantes', false)}
+            ${boolToggleRow('showSpeakerNames', 'Nome do falante', false)}
             ${boolToggleRow('showFootnotes', 'Notas do módulo', true)}
             ${boolToggleRow('showUserNotes', 'Notas', true)}
 

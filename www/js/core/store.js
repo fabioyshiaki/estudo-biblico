@@ -108,6 +108,7 @@ const DEFAULT_PREFS = Object.freeze({
   showLexFreq: true,
   showJesusWords: true,
   showSpeakers: false,
+  showSpeakerNames: false,
   showFootnotes: true,
   showUserNotes: true,
   showBookIntro: true,
