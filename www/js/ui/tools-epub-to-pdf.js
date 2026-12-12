@@ -7,6 +7,21 @@
 import { nativeBridge } from '../bridge/native-bridge.js';
 import { eventBus, EVENTS } from '../core/events.js';
 import { renderUiIcon } from './ui-icons.js';
+import {
+  getEpubQueueSnapshot,
+  subscribeEpubQueue,
+  enqueueEpubFiles,
+  startEpubQueue,
+  pauseEpubQueue,
+  resumeEpubQueue,
+  stopEpubQueue,
+  removeEpubQueueItem,
+  moveEpubQueueItemTop,
+  retryEpubQueueItem,
+  retryAllFailedEpubItems,
+  clearFinishedEpubQueue,
+  clearAllEpubQueue
+} from './tools-epub-pdf-queue.js';
 
 const PREFS_KEY = 'estudo_biblico_tools_epub_pdf_prefs_v1';
 const DEFAULT_EXPORTS_DIR = '/storage/emulated/0/EstudoBiblico/Exportacoes';
@@ -328,6 +343,112 @@ export function ensureEpubToPdfStyles() {
       font-size: 12.5px;
       font-weight: 600;
     }
+    .tep-actions-row {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 8px;
+      align-items: stretch;
+    }
+    @media (max-width: 560px) {
+      .tep-actions-row { grid-template-columns: 1fr; }
+    }
+    .tep-queue-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+    }
+    .tep-progress-track {
+      width: 100%;
+      height: 7px;
+      border-radius: 999px;
+      background: var(--bg-app, #ede8dc);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.12));
+      overflow: hidden;
+    }
+    .tep-progress-fill {
+      height: 100%;
+      background: var(--accent, #274c77);
+      transition: width 0.25s ease;
+    }
+    .tep-queue-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-height: 290px;
+      overflow-y: auto;
+      padding-right: 2px;
+    }
+    .tep-q-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 10px;
+      border-radius: 9px;
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
+      background: var(--bg-app, #f5f1e8);
+    }
+    .tep-q-item.is-running {
+      border-color: var(--accent, #274c77);
+      background: var(--accent-soft, rgba(39, 76, 119, 0.1));
+    }
+    .tep-q-item.is-done {
+      border-color: rgba(46, 125, 50, 0.35);
+    }
+    .tep-q-item.is-error {
+      border-color: rgba(198, 40, 40, 0.4);
+    }
+    .tep-q-main {
+      min-width: 0;
+      flex: 1 1 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .tep-q-name {
+      font-size: 12.8px;
+      font-weight: 700;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .tep-q-meta {
+      font-size: 11.4px;
+      color: var(--text-muted, #5a616a);
+      font-variant-numeric: tabular-nums;
+    }
+    .tep-q-badge {
+      font-size: 10.8px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 999px;
+      white-space: nowrap;
+      border: 1px solid var(--border);
+      background: var(--bg-surface);
+      color: var(--text-muted);
+    }
+    .tep-q-badge.is-running { background: var(--accent); color: #fff; border-color: var(--accent); }
+    .tep-q-badge.is-done { background: rgba(46, 125, 50, 0.14); color: #1b5e20; border-color: rgba(46, 125, 50, 0.35); }
+    .tep-q-badge.is-error { background: rgba(198, 40, 40, 0.12); color: #b71c1c; border-color: rgba(198, 40, 40, 0.35); }
+    .tep-q-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+    .tep-mini-btn {
+      min-width: 28px;
+      height: 28px;
+      padding: 0 7px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: var(--bg-surface);
+      color: var(--text-main);
+      font-size: 11.5px;
+      font-weight: 700;
+      cursor: pointer;
+    }
   `;
 }
 
@@ -363,6 +484,8 @@ export function createToolsEpubToPdf({
   let overrideTitle = '';
   let overrideAuthor = '';
   let overridePublisher = '';
+  let queueSnap = getEpubQueueSnapshot();
+  let unsubscribeQueue = null;
   let destroyed = false;
 
   async function inspectSelectedFile(filePath) {
@@ -466,6 +589,90 @@ export function createToolsEpubToPdf({
     `;
   }
 
+  function renderBatchQueueCardHtml() {
+    const q = queueSnap || getEpubQueueSnapshot();
+    const c = q.counts || { total: 0, pending: 0, running: 0, done: 0, errors: 0 };
+    const pct = c.total > 0 ? Math.round(((c.done + c.errors) / c.total) * 100) : 0;
+    const statusText = q.running
+      ? (q.paused ? 'Pausada (fila salva)' : 'Executando em segundo plano (funciona com a tela desligada)')
+      : (c.pending > 0 ? 'Fila salva automaticamente • retoma do início do arquivo se o aparelho desligar' : 'Selecione vários EPUBs no Explorador ou adicione arquivos aqui para converter em lote');
+
+    return `
+      <section class="tep-card">
+        <div class="tep-card-head">
+          <h3 class="tep-card-title">
+            <span>Fila de Conversão em Lote</span>
+            ${c.total > 0 ? `<span class="tep-stat-chip">${c.done}/${c.total}</span>` : ''}
+          </h3>
+          <span class="tep-muted">${escapeHtml(statusText)}</span>
+        </div>
+
+        ${c.total > 0 ? `
+          <div class="tep-progress-track">
+            <div class="tep-progress-fill" style="width:${pct}%;"></div>
+          </div>
+          <div class="tep-stats-bar">
+            <span class="tep-stat-chip">Pendentes: ${c.pending}</span>
+            <span class="tep-stat-chip">Concluídos: ${c.done}</span>
+            ${c.errors > 0 ? `<span class="tep-stat-chip" style="color:#b71c1c;background:rgba(198,40,40,0.1);">Erros: ${c.errors}</span>` : ''}
+          </div>
+        ` : ''}
+
+        <div class="tep-queue-bar">
+          ${!q.running ? `
+            <button type="button" class="tep-btn tep-btn--primary" id="tep-q-start" ${c.pending === 0 ? 'disabled' : ''}>
+              ${c.done > 0 && c.pending > 0 ? `Retomar Fila (${c.pending})` : `Iniciar Conversão em Lote (${c.pending})`}
+            </button>
+          ` : (q.paused ? `
+            <button type="button" class="tep-btn tep-btn--primary" id="tep-q-resume">Retomar Fila</button>
+            <button type="button" class="tep-btn" id="tep-q-stop">Parar</button>
+          ` : `
+            <button type="button" class="tep-btn" id="tep-q-pause">Pausar</button>
+            <button type="button" class="tep-btn" id="tep-q-stop">Parar</button>
+          `)}
+          ${selectedPath ? `<button type="button" class="tep-btn" id="tep-q-add-current">+ Adicionar ativo à fila</button>` : ''}
+          ${c.errors > 0 ? `<button type="button" class="tep-btn" id="tep-q-retry-err">Refazer erros (${c.errors})</button>` : ''}
+          ${(c.done > 0 || c.errors > 0) ? `<button type="button" class="tep-btn" id="tep-q-clear-done">Limpar concluídos</button>` : ''}
+          ${c.total > 0 && !q.running ? `<button type="button" class="tep-btn" id="tep-q-clear-all">Limpar fila</button>` : ''}
+        </div>
+
+        ${c.total > 0 ? `
+          <div class="tep-queue-list">
+            ${q.items.map((it) => {
+              const badgeCls = it.status === 'running' ? 'is-running' : it.status === 'done' ? 'is-done' : it.status === 'error' ? 'is-error' : '';
+              const badgeTxt = it.status === 'running'
+                ? 'Convertendo...'
+                : it.status === 'done'
+                  ? `Concluído (${it.pageCount || 0} pág.)`
+                  : it.status === 'error'
+                    ? 'Erro'
+                    : 'Na fila';
+              const metaTxt = it.status === 'done'
+                ? `${formatBytes(it.sizeBytes)} • ${((it.elapsedMs || 0) / 1000).toFixed(1).replace('.', ',')}s`
+                : it.status === 'error'
+                  ? (it.error || 'Falha na conversão')
+                  : it.path;
+              return `
+                <div class="tep-q-item ${badgeCls}">
+                  <div class="tep-q-main">
+                    <div class="tep-q-name" title="${escapeHtml(it.fileName)}">${escapeHtml(it.fileName)}</div>
+                    <div class="tep-q-meta" title="${escapeHtml(metaTxt)}">${escapeHtml(metaTxt)}</div>
+                  </div>
+                  <span class="tep-q-badge ${badgeCls}">${escapeHtml(badgeTxt)}</span>
+                  <div class="tep-q-actions">
+                    ${it.status === 'pending' ? `<button type="button" class="tep-mini-btn" data-tep-q-top="${escapeHtml(it.id)}" title="Mover para o topo da fila">&uarr;</button>` : ''}
+                    ${it.status === 'error' ? `<button type="button" class="tep-mini-btn" data-tep-q-retry="${escapeHtml(it.id)}" title="Tentar novamente">&#8635;</button>` : ''}
+                    ${it.status !== 'running' ? `<button type="button" class="tep-mini-btn" data-tep-q-del="${escapeHtml(it.id)}" title="Remover da fila">&times;</button>` : ''}
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        ` : ''}
+      </section>
+    `;
+  }
+
   function render() {
     if (!hostEl || destroyed) return;
 
@@ -474,7 +681,10 @@ export function createToolsEpubToPdf({
     hostEl.innerHTML = `
       <div class="tep-root">
         <div class="tep-shell">
-          <!-- 1. INFORMAÇÕES DO EPUB SELECIONADO NA 2ª CAIXA -->
+          <!-- 1. FILA DE CONVERSÃO EM LOTE (SEGUNDO PLANO + TELA DESLIGADA) -->
+          ${renderBatchQueueCardHtml()}
+
+          <!-- 2. INFORMAÇÕES DO EPUB SELECIONADO NA 2ª CAIXA -->
           <section class="tep-card">
             <div class="tep-card-head">
               <h2 class="tep-card-title">
@@ -486,7 +696,7 @@ export function createToolsEpubToPdf({
 
             ${!selectedPath ? `
               <div class="tep-empty-hint">
-                Nenhum arquivo EPUB selecionado. Use a <strong>barra de pesquisa na 2ª caixa da barra superior</strong> para localizar e escolher o arquivo EPUB.
+                Nenhum arquivo EPUB selecionado individualmente. Use a <strong>2ª caixa da barra superior</strong> para escolher um EPUB ou selecione vários no <strong>Explorador</strong> e toque em <strong>EPUB → PDF</strong>.
               </div>
             ` : `
               <div class="tep-muted" style="word-break:break-all;">
@@ -537,9 +747,9 @@ export function createToolsEpubToPdf({
             ` : ''}
           </section>
 
-          <!-- 2. FORMATAÇÃO EDITORIAL DE LIVRO FÍSICO -->
+          <!-- 3. FORMATAÇÃO EDITORIAL DE LIVRO FÍSICO -->
           <section class="tep-card">
-            <h3 class="tep-card-title">Diagramação de Livro Físico</h3>
+            <h3 class="tep-card-title">Diagramação de Livro Físico (aplicada ao lote e ao arquivo ativo)</h3>
 
             <div class="tep-grid-2">
               <div class="tep-field">
@@ -594,14 +804,25 @@ export function createToolsEpubToPdf({
               ${renderToggle('startChaptersRight', 'Abrir capítulos na pág. direita')}
             </div>
 
-            <button
-              type="button"
-              class="tep-btn tep-btn--primary tep-btn--lg"
-              id="tep-btn-convert"
-              ${!selectedPath || inspecting || converting ? 'disabled' : ''}
-            >
-              ${converting ? 'Diagramando livro físico em 2 passagens...' : 'Converter EPUB para PDF (Livro Físico)'}
-            </button>
+            <div class="tep-actions-row">
+              <button
+                type="button"
+                class="tep-btn tep-btn--primary tep-btn--lg"
+                id="tep-btn-convert"
+                ${!selectedPath || inspecting || converting ? 'disabled' : ''}
+              >
+                ${converting ? 'Diagramando livro físico em 2 passagens...' : 'Converter EPUB para PDF (Livro Físico)'}
+              </button>
+              <button
+                type="button"
+                class="tep-btn"
+                id="tep-btn-enqueue-active"
+                style="min-height:44px;"
+                ${!selectedPath || inspecting ? 'disabled' : ''}
+              >
+                + Adicionar à Fila
+              </button>
+            </div>
 
             ${lastResult ? `
               <div class="tep-result-box">
@@ -624,8 +845,44 @@ export function createToolsEpubToPdf({
     `;
   }
 
+  function addCurrentFileToQueue() {
+    if (!selectedPath) return;
+    const overrides = {
+      title: overrideTitle.trim(),
+      author: overrideAuthor.trim(),
+      publisher: overridePublisher.trim()
+    };
+    const added = enqueueEpubFiles([selectedPath], { overridesByPath: { [selectedPath]: overrides } });
+    notify(added > 0 ? 'EPUB adicionado à fila de conversão.' : 'Este EPUB já está pendente na fila.');
+  }
+
   function onHostClick(ev) {
     if (destroyed) return;
+
+    if (ev.target.closest('#tep-q-start')) { startEpubQueue(); return; }
+    if (ev.target.closest('#tep-q-resume')) { resumeEpubQueue(); return; }
+    if (ev.target.closest('#tep-q-pause')) { pauseEpubQueue(); return; }
+    if (ev.target.closest('#tep-q-stop')) { stopEpubQueue(); return; }
+    if (ev.target.closest('#tep-q-add-current') || ev.target.closest('#tep-btn-enqueue-active')) {
+      addCurrentFileToQueue();
+      return;
+    }
+    if (ev.target.closest('#tep-q-retry-err')) {
+      const n = retryAllFailedEpubItems();
+      if (n > 0) notify(`${n} item(ns) com erro recolocado(s) na fila.`);
+      return;
+    }
+    if (ev.target.closest('#tep-q-clear-done')) { clearFinishedEpubQueue(); return; }
+    if (ev.target.closest('#tep-q-clear-all')) { clearAllEpubQueue(); return; }
+
+    const topBtn = ev.target.closest('[data-tep-q-top]');
+    if (topBtn) { moveEpubQueueItemTop(topBtn.getAttribute('data-tep-q-top')); return; }
+
+    const retryBtn = ev.target.closest('[data-tep-q-retry]');
+    if (retryBtn) { retryEpubQueueItem(retryBtn.getAttribute('data-tep-q-retry')); return; }
+
+    const delBtn = ev.target.closest('[data-tep-q-del]');
+    if (delBtn) { removeEpubQueueItem(delBtn.getAttribute('data-tep-q-del')); return; }
 
     if (ev.target.closest('#tep-toggle-chapters')) {
       showChapters = !showChapters;
@@ -687,6 +944,14 @@ export function createToolsEpubToPdf({
     hostEl.addEventListener('input', onHostInput);
   }
 
+  unsubscribeQueue = subscribeEpubQueue((snap) => {
+    queueSnap = snap;
+    if (!destroyed) {
+      emitTopbarChange();
+      render();
+    }
+  });
+
   render();
   if (selectedPath) {
     inspectSelectedFile(selectedPath);
@@ -698,7 +963,7 @@ export function createToolsEpubToPdf({
         selectedPath,
         fileName: shortFileName(selectedPath),
         inspecting,
-        converting
+        converting: converting || Boolean(queueSnap && queueSnap.running)
       };
     },
     selectFilePath(filePath) {
@@ -712,6 +977,10 @@ export function createToolsEpubToPdf({
     },
     destroy() {
       destroyed = true;
+      if (typeof unsubscribeQueue === 'function') {
+        unsubscribeQueue();
+        unsubscribeQueue = null;
+      }
       if (hostEl) {
         hostEl.removeEventListener('click', onHostClick);
         hostEl.removeEventListener('change', onHostChange);

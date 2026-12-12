@@ -1293,9 +1293,24 @@ export function createToolsFileExplorer({
     `;
   }
 
+  function getSelectedEpubPaths(pane) {
+    if (!pane || !pane.selected || pane.selected.size === 0) return [];
+    const byPath = new Map((pane.entries || []).map((e) => [e.path, e]));
+    const out = [];
+    for (const p of pane.selected) {
+      const entry = byPath.get(p);
+      if (entry && entry.isDirectory) continue;
+      if ((entry && entry.isEpub) || /\.epub$/i.test(String(p || ''))) {
+        out.push(p);
+      }
+    }
+    return out;
+  }
+
   function renderActionBarHtml() {
     const activePane = panes[activePaneId];
     const selCount = activePane.selected.size;
+    const epubSel = getSelectedEpubPaths(activePane);
     const otherLabel = activePaneId === 'left' ? 'Tela 2' : 'Tela 1';
     const disabled = Boolean(busyMessage);
 
@@ -1309,6 +1324,11 @@ export function createToolsFileExplorer({
             ${renderUiIcon('plus', { size: 13 })}
             <span>Pasta</span>
           </button>
+          ${epubSel.length > 0 ? `
+            <button type="button" class="tfm-act-btn tfm-act-btn--primary" data-tfm-act="send_epub_pdf" ${disabled ? 'disabled' : ''} title="Enviar EPUB(s) selecionados para a fila do conversor EPUB para PDF">
+              EPUB &rarr; PDF${epubSel.length > 1 ? ` (${epubSel.length})` : ''}
+            </button>
+          ` : ''}
           <button type="button" class="tfm-act-btn tfm-act-btn--primary" data-tfm-act="copy_other" ${disabled || selCount === 0 ? 'disabled' : ''}>
             Copiar &rarr; ${otherLabel}
           </button>
@@ -1600,6 +1620,15 @@ export function createToolsFileExplorer({
       window.requestAnimationFrame(() => {
         hostEl?.querySelector('#tfm-dlg-input')?.focus();
       });
+      return;
+    }
+
+    if (action === 'send_epub_pdf') {
+      const epubPaths = getSelectedEpubPaths(activePane);
+      if (!epubPaths.length) return;
+      if (typeof onOpenToolWithFile === 'function') {
+        onOpenToolWithFile({ toolId: 'epub_pdf', path: epubPaths[0], paths: epubPaths });
+      }
       return;
     }
 

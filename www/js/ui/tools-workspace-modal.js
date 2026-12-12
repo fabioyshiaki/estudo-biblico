@@ -28,6 +28,7 @@ import {
   createToolsEpubToPdf,
   ensureEpubToPdfStyles
 } from './tools-epub-to-pdf.js';
+import { enqueueEpubFiles } from './tools-epub-pdf-queue.js';
 import {
   createToolsMySwordBuilder,
   ensureMySwordBuilderStyles
@@ -1095,9 +1096,16 @@ function mountActiveToolTab() {
       hostEl,
       onToast: notifyToast,
       onTopbarStateChange: () => syncToolsTopbar(),
-      onOpenToolWithFile: ({ toolId, path }) => {
+      onOpenToolWithFile: ({ toolId, path, paths }) => {
         if (!toolId) return;
-        if (path && Object.prototype.hasOwnProperty.call(pendingFileByTool, toolId)) {
+        const list = Array.isArray(paths) && paths.length ? paths : (path ? [path] : []);
+        if (toolId === 'epub_pdf' && list.length > 0) {
+          const added = enqueueEpubFiles(list);
+          pendingFileByTool.epub_pdf = list[0];
+          if (added > 0) {
+            notifyToast(`${added} arquivo(s) EPUB adicionado(s) à fila de conversão.`);
+          }
+        } else if (path && Object.prototype.hasOwnProperty.call(pendingFileByTool, toolId)) {
           pendingFileByTool[toolId] = path;
         }
         switchToolTab(toolId);
