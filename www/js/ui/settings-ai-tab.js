@@ -228,53 +228,50 @@ export function createAiSettingsTab({ modal, isModalOpen, isTabActive }) {
         ` : ''}
       </div>
 
+      ${googleCloudSection.renderHtml(cfg)}
+
       <div class="settings-card">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:4px;">
-          <div class="row-title">Leitura em Voz Alta — Gemini TTS (Vozes Neurais IA)</div>
+          <div class="row-title">Leitura em Voz Alta — Google Cloud Text-to-Speech</div>
           <label style="display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;cursor:pointer;">
             <input type="checkbox" id="cfg-tts-cloud-enabled" ${ttsCfg.enabled ? 'checked' : ''} />
             <span>Ativo</span>
           </label>
         </div>
         <p class="row-sub" style="margin:0 0 8px;">
-          Usa diretamente a <strong>API nativa do Gemini TTS</strong> (<code>gemini-3.8-flash-lite-tts</code> e <code>gemini-3.8-flash-tts</code>) com as mesmas chaves <strong>Free Tier</strong> e <strong>Pro</strong> configuradas acima — sem precisar de OAuth2 do Google Cloud. Se ficar sem internet ou sem cota, alterna sozinho para a <strong>voz local do Android</strong>.
+          Autentica via <strong>Conta de Serviço (OAuth 2.0)</strong> configurada acima, sem gastar nenhuma requisição do Gemini. Franquia grátis mensal: <strong>4M caracteres (Standard e WaveNet)</strong> e <strong>1M (Neural2 e Chirp 3 HD)</strong>; ao atingir o limite ou ficar sem internet, alterna sozinho para a <strong>voz local do Android</strong>.
         </p>
 
         <div style="padding:8px 10px;border-radius:8px;border:1px solid var(--border);background:var(--bg-app);font-size:12.6px;margin-bottom:10px;display:flex;flex-direction:column;gap:4px;">
           <div>
             <strong>Status atual:</strong>
             <span style="color:${ttsStatus.availableNow ? '#15803d' : '#b45309'};font-weight:700;">
-              ${ttsStatus.availableNow
-                ? (ttsStatus.keySource === 'free'
-                  ? 'Gemini TTS pronto (Instância Free • Gratuita)'
-                  : (ttsStatus.keySource === 'pro'
-                    ? 'Gemini TTS pronto (Instância Pro • Créditos)'
-                    : 'Gemini TTS pronto'))
-                : 'Contingência Android Local ativa'}
+              ${ttsStatus.availableNow ? 'Google Cloud TTS pronto (OAuth 2.0)' : 'Contingência Android Local ativa'}
             </span>
           </div>
           ${!ttsStatus.availableNow && ttsStatus.reason ? `<div class="row-sub">${escapeHtml(ttsStatus.reason)}</div>` : ''}
           <div class="row-sub">
-            Mês ${escapeHtml(ttsStatus.month)}: <strong>${ttsStatus.totalBytes.toLocaleString('pt-BR')}</strong> caracteres (${ttsStatus.requests} req. • Free: ${ttsStatus.freeRequests || 0} • Pro: ${ttsStatus.proRequests || 0}) •
-            Custo Pro TTS: <strong>US$ ${ttsStatus.cloudTtsUsd.toFixed(3)}</strong>
+            Mês ${escapeHtml(ttsStatus.month)}: <strong>${ttsStatus.totalBytes.toLocaleString('pt-BR')}</strong> caracteres enviados (${ttsStatus.requests} req.) •
+            Franquia grátis (${escapeHtml(ttsStatus.tierLabel)}): <strong>${ttsStatus.freeTierPct}%</strong> •
+            Custo Cloud TTS: <strong>US$ ${ttsStatus.cloudTtsUsd.toFixed(3)}</strong>
           </div>
         </div>
 
         <label style="display:flex;align-items:flex-start;gap:8px;font-size:12.8px;margin-bottom:10px;cursor:pointer;">
           <input type="checkbox" id="cfg-tts-allow-pro" ${ttsCfg.allowProCreditsAfterFreeTier ? 'checked' : ''} style="margin-top:2px;" />
-          <span>Permitir uso da Instância Pro (até o teto mensal de US$ ${cfg.proMonthlyBudgetUsd.toFixed(2)}) na leitura em voz alta. Se desmarcado, usa apenas a Instância Free Tier gratuita (US$ 0,00) com contingência Android local.</span>
+          <span>Usar também os créditos Pro (até o teto mensal de US$ ${cfg.proMonthlyBudgetUsd.toFixed(2)}) após terminar a franquia gratuita do Cloud TTS. Se desmarcado, alterna para o Android local em 95% da franquia grátis (R$ 0,00).</span>
         </label>
 
         ${ttsStatus.pausedThisMonth ? `
           <div style="margin-bottom:10px;padding:8px 10px;border-radius:8px;border:1px solid rgba(217,119,6,0.45);background:rgba(245,158,11,0.12);font-size:12.5px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-            <span><strong>Gemini TTS pausado neste mês:</strong> ${escapeHtml(ttsStatus.pausedReason || 'Limite atingido.')}</span>
-            <button type="button" class="secondary-btn" id="cfg-tts-unpause">Reativar Gemini TTS</button>
+            <span><strong>Cloud TTS pausado neste mês:</strong> ${escapeHtml(ttsStatus.pausedReason || 'Limite atingido.')}</span>
+            <button type="button" class="secondary-btn" id="cfg-tts-unpause">Reativar Cloud TTS</button>
           </div>
         ` : ''}
 
         <div class="browser-actions" style="margin-bottom:0;">
           <button type="button" class="secondary-btn" id="cfg-tts-test" ${testingInstance ? 'disabled' : ''}>
-            ${testingInstance === 'tts' ? 'Testando Gemini TTS...' : 'Testar Gemini TTS'}
+            ${testingInstance === 'tts' ? 'Testando Cloud TTS...' : 'Testar Cloud TTS'}
           </button>
         </div>
         ${ttsTestMsg ? `
