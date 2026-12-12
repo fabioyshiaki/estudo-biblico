@@ -868,10 +868,10 @@ export function buildWordDetailPanelHtml(wordObj, analysis) {
         </div>
         <div class="vs-seg-row">
           <button type="button" class="vs-chip-btn" id="vs-btn-lookup-dict" data-lookup-term="${escapeHtml(wordObj.isStrong ? wordObj.key : wordObj.label)}">
-            &#128214; Dicionário
+            Dicionário
           </button>
           <button type="button" class="vs-chip-btn" id="vs-btn-hide-word" data-hide-word="${escapeHtml(wordObj.key)}">
-            &#128065; Ocultar da nuvem
+            Ocultar da nuvem
           </button>
           <button type="button" class="vs-chip-btn" id="vs-btn-close-detail">&times;</button>
         </div>
@@ -899,7 +899,7 @@ export function buildWordDetailPanelHtml(wordObj, analysis) {
 export function buildRoadmapTabHtml() {
   const modules = [
     {
-      icon: '&#127752;',
+      icon: '',
       title: 'Arcos de Referências Cruzadas',
       desc: 'Mapa visual em arco conectando capítulos interligados usando as 336 mil referências cruzadas já presentes no app.'
     },
@@ -909,12 +909,12 @@ export function buildRoadmapTabHtml() {
       desc: 'Compare lado a lado o vocabulário distintivo (ex.: Evangelho de João vs. Sinóticos, ou Romanos vs. Tiago).'
     },
     {
-      icon: '&#128202;',
+      icon: '',
       title: 'Raio-X Canônico (Tamanho e Densidade)',
       desc: 'Blocos proporcionais ao tamanho dos 66 livros cruzados com contagem de pessoas, locais geográficos e eventos históricos.'
     },
     {
-      icon: '&#128290;',
+      icon: '',
       title: 'Números e Símbolos na Bíblia',
       desc: 'Infográfico interativo da frequência de números recorrentes (3, 7, 12, 40, 70) por livro e por época.'
     }

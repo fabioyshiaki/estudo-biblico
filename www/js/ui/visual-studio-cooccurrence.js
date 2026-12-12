@@ -255,9 +255,9 @@ function buildCoocVizInnerHtml(data, selectedKey) {
   const toolbar = `
     <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:space-between;margin-bottom:8px;">
       <div class="vs-seg-row">
-        <button type="button" class="vs-chip-btn${coocVisualMode === 'bars' ? ' is-active' : ''}" data-cooc-vmode="bars" style="padding:4px 9px;font-size:11.5px;">&#128202; Barras</button>
-        <button type="button" class="vs-chip-btn${coocVisualMode === 'orbits' ? ' is-active' : ''}" data-cooc-vmode="orbits" style="padding:4px 9px;font-size:11.5px;">&#127919; Órbitas</button>
-        <button type="button" class="vs-chip-btn${coocVisualMode === 'radial' ? ' is-active' : ''}" data-cooc-vmode="radial" style="padding:4px 9px;font-size:11.5px;">&#128376;&#65039; Teia Radial</button>
+        <button type="button" class="vs-chip-btn${coocVisualMode === 'bars' ? ' is-active' : ''}" data-cooc-vmode="bars" style="padding:4px 9px;font-size:11.5px;">Barras</button>
+        <button type="button" class="vs-chip-btn${coocVisualMode === 'orbits' ? ' is-active' : ''}" data-cooc-vmode="orbits" style="padding:4px 9px;font-size:11.5px;">Órbitas</button>
+        <button type="button" class="vs-chip-btn${coocVisualMode === 'radial' ? ' is-active' : ''}" data-cooc-vmode="radial" style="padding:4px 9px;font-size:11.5px;">&#65039; Teia Radial</button>
       </div>
       <span style="font-size:11px;color:var(--text-muted);">toque numa palavra para ver versículos</span>
     </div>

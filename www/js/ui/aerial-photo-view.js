@@ -877,14 +877,14 @@ export function createAerialPhotoController({
         <div class="apv-toolbar">
           ${hasOrig ? `
             <button type="button" class="apv-tool-btn${activeVariant === 'original' ? ' is-active' : ''}" id="apv-btn-variant">
-              ${activeVariant === 'original' ? '&#128247; Original 1925' : '&#10024; Restaurada (ver 1925)'}
+              ${activeVariant === 'original' ? 'Original 1925' : 'Restaurada (ver 1925)'}
             </button>
           ` : ''}
           <button type="button" class="apv-tool-btn${isCached ? ' is-saved' : ''}" id="apv-btn-save-offline"${currentImgState.saving || !remoteUrl ? ' disabled' : ''}>
             ${currentImgState.saving ? 'Baixando...' : (isCached ? '&#10003; Salva offline' : '&#11015; Salvar offline')}
           </button>
-          ${isCached ? '<button type="button" class="apv-tool-btn" id="apv-btn-rm-offline" title="Remover esta prancha do armazenamento offline">&#128465; Remover</button>' : ''}
-          <button type="button" class="apv-tool-btn" id="apv-btn-open-map">&#128506; Ver no Mapa</button>
+          ${isCached ? '<button type="button" class="apv-tool-btn" id="apv-btn-rm-offline" title="Remover esta prancha do armazenamento offline">Remover</button>' : ''}
+          <button type="button" class="apv-tool-btn" id="apv-btn-open-map">Ver no Mapa</button>
         </div>
       `;
 
@@ -925,24 +925,24 @@ export function createAerialPhotoController({
     const altFormatted = fm.altitudeM ? `${Number(fm.altitudeM).toLocaleString('pt-BR')} m` : '';
     const metaBadges = [
       `<span class="apv-meta-badge">Prancha ${escapeHtml(currentPlate.plate)}</span>`,
-      fm.date ? `<span class="apv-meta-badge">&#128197; ${escapeHtml(fm.date)}</span>` : '',
+      fm.date ? `<span class="apv-meta-badge">${escapeHtml(fm.date)}</span>` : '',
       altFormatted ? `<span class="apv-meta-badge">&#9992; ${escapeHtml(altFormatted)}</span>` : '',
       fm.fn ? `<span class="apv-meta-badge">Arquivo Baviera Nº ${escapeHtml(fm.fn)}</span>` : '',
-      fm.direction ? `<span class="apv-meta-badge">&#129517; ${escapeHtml(fm.direction)}</span>` : ''
+      fm.direction ? `<span class="apv-meta-badge">${escapeHtml(fm.direction)}</span>` : ''
     ].filter(Boolean).join('');
 
     const placeChips = (Array.isArray(currentPlate.places) ? currentPlate.places : []).map((plName) => (
-      `<button type="button" class="apv-link-chip" data-apv-place="${escapeHtml(plName)}">&#128205; ${escapeHtml(plName)}</button>`
+      `<button type="button" class="apv-link-chip" data-apv-place="${escapeHtml(plName)}">${escapeHtml(plName)}</button>`
     )).join('');
 
     const routeChips = (Array.isArray(currentPlate.routes) ? currentPlate.routes : []).map((rId) => {
       const journey = getPaulJourneyById(rId);
       const label = journey ? journey.shortName : rId;
-      return `<button type="button" class="apv-link-chip apv-link-chip--route" data-apv-route="${escapeHtml(rId)}">&#128506; ${escapeHtml(label)}</button>`;
+      return `<button type="button" class="apv-link-chip apv-link-chip--route" data-apv-route="${escapeHtml(rId)}">${escapeHtml(label)}</button>`;
     }).join('');
 
     const refChips = (Array.isArray(currentPlate.refs) ? currentPlate.refs : []).map((ref) => (
-      `<button type="button" class="apv-link-chip apv-link-chip--ref" data-apv-ref="${ref.book}:${ref.chapter}:${ref.verse}">&#128214; ${escapeHtml(ref.label)}</button>`
+      `<button type="button" class="apv-link-chip apv-link-chip--ref" data-apv-ref="${ref.book}:${ref.chapter}:${ref.verse}">${escapeHtml(ref.label)}</button>`
     )).join('');
 
     const eventChip = (typeof onOpenEvents === 'function' && currentPlate.places && currentPlate.places.length)
@@ -1074,7 +1074,7 @@ export function createAerialPhotoController({
     const tabsHtml = `
       <div class="apv-drawer-tabs">
         <button type="button" class="apv-drawer-tab${drawerSubTab === 'plates' ? ' is-active' : ''}" data-apv-dtab="plates">
-          &#128247; Pranchas (${allList.length})
+          Pranchas (${allList.length})
         </button>
         <button type="button" class="apv-drawer-tab${drawerSubTab === 'offline' ? ' is-active' : ''}" data-apv-dtab="offline">
           &#11015; Baixar Offline${cachedCount > 0 ? ` (${cachedCount})` : ''}

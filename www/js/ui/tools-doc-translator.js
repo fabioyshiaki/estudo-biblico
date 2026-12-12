@@ -1783,7 +1783,7 @@ export function createToolsDocTranslator({
                 ${e.isDirectory ? `data-tdt-pick-nav="${escapeHtml(e.path)}"` : `data-tdt-pick-file="${escapeHtml(e.path)}"`}
               >
                 <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
-                  ${e.isDirectory ? '&#128193; ' : (e.isEpub ? '&#128214; ' : '&#128196; ')}${escapeHtml(e.name)}
+                  ${e.isDirectory ? '' : (e.isEpub ? '' : '')}${escapeHtml(e.name)}
                 </span>
                 <span class="tdt-muted">${e.isDirectory ? 'Pasta' : formatBytes(e.sizeBytes)}</span>
               </button>

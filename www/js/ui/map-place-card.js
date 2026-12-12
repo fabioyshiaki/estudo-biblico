@@ -1247,7 +1247,7 @@ export function renderLocationInfoCard(cardEl, {
                 class="map-journey-chip"
                 style="--mj-color:${escapeHtml(hit.journey.color || '#2561a0')};"
                 data-map-open-journey="${tIdx}"
-              >&#128506; ${escapeHtml(hit.journey.shortName)}${escapeHtml(refHint)}</button>
+              >${escapeHtml(hit.journey.shortName)}${escapeHtml(refHint)}</button>
             `;
           }).join('')}
         </div>
@@ -1294,7 +1294,7 @@ export function renderLocationInfoCard(cardEl, {
                   loading="lazy"
                 />
                 <div class="mpc-ob-photo-fallback hidden" data-mpc-ob-fallback="1">
-                  <span>&#128247; Foto indisponível agora</span>
+                  <span>Foto indisponível agora</span>
                   <button type="button" class="mpc-ob-retry-btn" data-mpc-ob-retry="1">Tentar novamente</button>
                 </div>
                 <div class="mpc-ob-photo-cap" title="${escapeHtml(capPt)}">
@@ -1508,7 +1508,7 @@ export function renderLocationInfoCard(cardEl, {
     : '';
 
   const localPhotosBtnHtml = photoModulesCount > 0
-    ? `<div class="map-place-section"><button type="button" class="primary-btn" id="map-info-open-photos">&#128247; Ver fotos locais${localPhotoCount > 0 ? ` (${localPhotoCount})` : ''}</button></div>`
+    ? `<div class="map-place-section"><button type="button" class="primary-btn" id="map-info-open-photos">Ver fotos locais${localPhotoCount > 0 ? ` (${localPhotoCount})` : ''}</button></div>`
     : '';
 
   cardEl.classList.remove('hidden');

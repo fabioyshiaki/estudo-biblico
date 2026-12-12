@@ -468,7 +468,7 @@ export function mountExegesisStudyEditor({
       const words = stripHtmlToPlain(s.html).split(/\s+/).filter(Boolean).length;
       return `
         <button type="button" class="ese-doc-card${isAct ? ' is-active' : ''}" data-ese-pick="${escapeHtml(s.id)}">
-          <div class="ese-doc-title">${s.pinned ? '📌 ' : ''}${escapeHtml(s.title || 'Sem título')}</div>
+          <div class="ese-doc-title">${s.pinned ? '' : ''}${escapeHtml(s.title || 'Sem título')}</div>
           <div class="ese-doc-meta">
             <span>${words} pal.</span>
             <span>${escapeHtml(formatDateShort(s.updatedAt))}</span>
@@ -503,7 +503,7 @@ export function mountExegesisStudyEditor({
             </select>
             <button type="button" class="ese-btn is-primary" id="ese-file-new">+ Novo</button>
             <button type="button" class="ese-btn" id="ese-dup-doc">Duplicar</button>
-            <button type="button" class="ese-btn" id="ese-pin-doc">${cur.pinned ? '📌 Fixado' : 'Fixar'}</button>
+            <button type="button" class="ese-btn" id="ese-pin-doc">${cur.pinned ? 'Fixado' : 'Fixar'}</button>
           </div>
           <div class="ese-rgroup-lbl">Documento</div>
         </div>

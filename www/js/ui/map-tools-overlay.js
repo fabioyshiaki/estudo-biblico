@@ -356,7 +356,7 @@ export function createMapToolsController({
         zIndexOffset: 620,
         icon: window.L.divIcon({
           className: '',
-          html: '<div class="mto-water-point">&#128167;</div>',
+          html: '<div class="mto-water-point">•</div>',
           iconSize: [22, 22],
           iconAnchor: [11, 11]
         })
@@ -371,7 +371,7 @@ export function createMapToolsController({
         const props = (feature && feature.properties) || {};
         const catId = props.waterCategory || 'other';
         const gType = feature && feature.geometry ? feature.geometry.type : '';
-        const catMeta = WATER_CATEGORY_BY_ID.get(catId) || { icon: '💧', color: '#0891b2' };
+        const catMeta = WATER_CATEGORY_BY_ID.get(catId) || { icon: '', color: '#0891b2' };
         const title = String(props.title || props.nameEn || 'Corpo d\'água bíblico').trim();
         const note = String(props.note || '').trim();
         const kindLabel = getWaterKindLabel(catId, gType);
@@ -729,8 +729,8 @@ export function createMapToolsController({
     } else if (stats) {
       const modePrimary = rulerMode === 'sea'
         ? `<span>&#9875; Navio: <strong class="mto-metric-strong">${escapeHtml(stats.shipLabel)}</strong></span>`
-        : `<span>&#129406; A pé: <strong class="mto-metric-strong">${escapeHtml(stats.footLabel)}</strong></span>` +
-          `<span>&#128042; Caravana: <strong class="mto-metric-strong">${escapeHtml(stats.caravanLabel)}</strong></span>`;
+        : `<span>A pé: <strong class="mto-metric-strong">${escapeHtml(stats.footLabel)}</strong></span>` +
+          `<span>Caravana: <strong class="mto-metric-strong">${escapeHtml(stats.caravanLabel)}</strong></span>`;
 
       contentHtml = `
         <div class="mto-ruler-metrics">
@@ -752,7 +752,7 @@ export function createMapToolsController({
     el.className = 'mto-ruler-hud';
     el.innerHTML = `
       <div class="mto-ruler-head">
-        <span class="mto-ruler-title">&#128207; Régua Bíblica</span>
+        <span class="mto-ruler-title">Régua Bíblica</span>
         <div class="mto-ruler-actions">
           <button type="button" class="mto-btn${rulerMode === 'land' ? ' is-active' : ''}" data-mto-rmode="land">Terra</button>
           <button type="button" class="mto-btn${rulerMode === 'sea' ? ' is-active' : ''}" data-mto-rmode="sea">Mar</button>

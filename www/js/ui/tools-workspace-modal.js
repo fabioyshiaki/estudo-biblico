@@ -759,7 +759,7 @@ function renderEpubSearchListOnly() {
     listEl.innerHTML = matches.slice(0, 80).map((e) => `
       <button type="button" class="tws-epub-row" data-tws-pick-epub="${escapeHtml(e.path)}">
         <span class="tws-epub-row-main">
-          <span class="tws-epub-row-name">&#128214; ${escapeHtml(e.name)}</span>
+          <span class="tws-epub-row-name">${escapeHtml(e.name)}</span>
           <span class="tws-epub-row-sub">${escapeHtml(shortFolderPath(e.path))}</span>
         </span>
         <span class="tws-menu-sub">${formatBytes(e.sizeBytes)}</span>
@@ -796,7 +796,7 @@ function renderEpubSearchListOnly() {
           ${e.isDirectory ? `data-tws-epub-nav="${escapeHtml(e.path)}"` : `data-tws-pick-epub="${escapeHtml(e.path)}"`}
         >
           <span class="tws-epub-row-main">
-            <span class="tws-epub-row-name">${e.isDirectory ? '&#128193; ' : '&#128214; '}${escapeHtml(e.name)}</span>
+            <span class="tws-epub-row-name">${e.isDirectory ? '' : ''}${escapeHtml(e.name)}</span>
           </span>
           <span class="tws-menu-sub">${e.isDirectory ? 'Pasta' : formatBytes(e.sizeBytes)}</span>
         </button>

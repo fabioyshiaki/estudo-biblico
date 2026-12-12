@@ -205,7 +205,7 @@ function buildPlaceButtonHtml(place, kindLabel) {
       data-pt-place-lon="${hasCoords ? Number(place.lon) : ''}"
       data-pt-place-kind="${escapeHtml(kindLabel || 'Local')}"
       title="Ver ${escapeHtml(place.name)} no mapa"
-    >&#128205; ${escapeHtml(place.name)}</button>
+    >${escapeHtml(place.name)}</button>
   `;
 }
 
@@ -1099,7 +1099,7 @@ export async function openPeopleTreeModal({
           <div class="pt-verses-wrap">
             ${p.groups.map((g) => `
               <button type="button" class="pt-group-chip" data-pt-open-group="${g.index}" title="Abrir ficha do grupo ${escapeHtml(g.name)}">
-                <span>${escapeHtml(g.categoryIcon || '👥')} ${escapeHtml(g.name)}</span>
+                <span>${escapeHtml(g.name)}</span>
                 ${g.memberCount > 0 ? `<span class="pt-group-count">(${g.memberCount})</span>` : ''}
               </button>
             `).join('')}
@@ -1464,7 +1464,7 @@ export async function openPeopleTreeModal({
         <section class="pt-section-card pt-focus-card">
           <div class="pt-focus-header">
             <div class="pt-focus-title-group">
-              <h2 class="pt-focus-name">${escapeHtml(g.categoryIcon || '👥')} ${escapeHtml(g.name)}</h2>
+              <h2 class="pt-focus-name">${escapeHtml(g.name)}</h2>
               ${g.originalName && g.originalName.toLowerCase() !== g.name.toLowerCase()
                 ? `<span class="pt-focus-orig">(${escapeHtml(g.originalName)})</span>`
                 : ''}
@@ -1576,7 +1576,7 @@ export async function openPeopleTreeModal({
         ? list.map((g) => `
             <button type="button" class="pt-group-card" data-pt-open-group="${g.index}">
               <div class="pt-group-card-top">
-                <span class="pt-group-card-title">${escapeHtml(g.categoryIcon || '👥')} ${escapeHtml(g.name)}</span>
+                <span class="pt-group-card-title">${escapeHtml(g.name)}</span>
                 <span class="pt-person-arrow">&rsaquo;</span>
               </div>
               <div class="pt-group-card-meta">

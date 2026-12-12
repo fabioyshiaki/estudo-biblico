@@ -1656,7 +1656,7 @@ export function createToolsMySwordBuilder({
                 ${e.isDirectory ? `data-tmsb-pick-nav="${escapeHtml(e.path)}"` : `data-tmsb-pick-file="${escapeHtml(e.path)}"`}
               >
                 <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
-                  ${e.isDirectory ? '&#128193; ' : '&#128196; '}${escapeHtml(e.name)}
+                  ${e.isDirectory ? '' : ''}${escapeHtml(e.name)}
                 </span>
                 <span class="tmsb-muted">${e.isDirectory ? 'Pasta' : formatBytes(e.sizeBytes)}</span>
               </button>

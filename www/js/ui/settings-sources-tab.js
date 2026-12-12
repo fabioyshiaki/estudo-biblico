@@ -51,7 +51,7 @@ function getKindMeta(kind) {
       extLabel: 'peopledata.mybible',
       pluralLabel: 'Banco de Pessoas',
       browserTitle: 'Navegador manual (Pessoas e Genealogia — peopledata.mybible)',
-      iconChar: '&#128101;'
+      iconChar: ''
     };
   }
   if (kind === 'dictionary') {
@@ -61,7 +61,7 @@ function getKindMeta(kind) {
       extLabel: '.dct.mybible',
       pluralLabel: 'Dicionário(s)',
       browserTitle: 'Navegador manual (Dicionários MySword .dct.mybible)',
-      iconChar: '&#128213;'
+      iconChar: ''
     };
   }
   if (kind === 'commentary') {
@@ -71,7 +71,7 @@ function getKindMeta(kind) {
       extLabel: '.cmt.mybible',
       pluralLabel: 'Comentário(s)',
       browserTitle: 'Navegador manual (Comentários MySword .cmt.mybible)',
-      iconChar: '&#128216;'
+      iconChar: ''
     };
   }
   return {
@@ -80,7 +80,7 @@ function getKindMeta(kind) {
     extLabel: '.bbl.mybible',
     pluralLabel: 'Bíblia(s)',
     browserTitle: 'Navegador manual (Bíblias MySword .bbl.mybible)',
-    iconChar: '&#128214;'
+    iconChar: ''
   };
 }
 
@@ -280,7 +280,7 @@ export function createSourcesSettingsTab({
       const dirsHtml = (browserDir && browserDir.directories || []).map((d) => `
         <button type="button" class="browser-item" data-open-dir="${escapeHtml(d.path)}">
           <span class="row-main">
-            <span class="row-title">&#128193; ${escapeHtml(d.name)}</span>
+            <span class="row-title">${escapeHtml(d.name)}</span>
           </span>
           <span class="row-sub">Abrir &rsaquo;</span>
         </button>

@@ -516,7 +516,7 @@ export function mountExegesisNotesApp({
       const preview = (n.body || htmlToPlainText(n.html) || 'Sem conteúdo...').slice(0, 90);
       return `
         <button type="button" class="ena-card${isAct ? ' is-active' : ''}" data-ena-pick="${escapeHtml(n.id)}">
-          <div class="ena-card-title">${n.pinned ? '📌 ' : ''}${escapeHtml(n.title || 'Sem título')}</div>
+          <div class="ena-card-title">${n.pinned ? '' : ''}${escapeHtml(n.title || 'Sem título')}</div>
           <div class="ena-card-snippet">${escapeHtml(preview)}</div>
           <div class="ena-card-meta">
             <span>${escapeHtml((n.tags || []).slice(0, 2).join(', '))}</span>
@@ -566,7 +566,7 @@ export function mountExegesisNotesApp({
             <button type="button" class="ena-tool-btn" data-ena-cmd="undo" title="Desfazer">&#8630;</button>
             <button type="button" class="ena-tool-btn" data-ena-cmd="redo" title="Refazer">&#8631;</button>
             <span class="ena-tool-sep"></span>
-            <button type="button" class="ena-tool-btn" id="ena-pin-note" title="Fixar no topo">${cur && cur.pinned ? '📌 Fixada' : 'Fixar'}</button>
+            <button type="button" class="ena-tool-btn" id="ena-pin-note" title="Fixar no topo">${cur && cur.pinned ? 'Fixada' : 'Fixar'}</button>
             <button type="button" class="ena-tool-btn" id="ena-set-open" title="Definir como nota aberta para receber versículos da Bíblia">${isReaderOpen ? '✓ Nota aberta' : 'Receber vers.'}</button>
             <button type="button" class="ena-tool-btn" id="ena-copy-note" title="Copiar nota">Copiar</button>
             <button type="button" class="ena-tool-btn" id="ena-export-txt" title="Exportar TXT">TXT</button>

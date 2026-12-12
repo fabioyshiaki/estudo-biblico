@@ -224,14 +224,14 @@ export async function openLocalBackupDialog({
             <div class="lib-fs-list">
               ${dirs.map((d) => `
                 <button type="button" class="lib-fs-item" data-bk-dir="${escapeHtml(d.path)}" ${busy ? 'disabled' : ''}>
-                  <span>&#128193; ${escapeHtml(d.name)}</span>
+                  <span>${escapeHtml(d.name)}</span>
                   <span style="color:var(--text-muted);font-size:12px;">Abrir &rsaquo;</span>
                 </button>
               `).join('')}
               ${files.map((f) => `
                 <div class="lib-fs-item">
                   <div style="min-width:0;flex:1;">
-                    <div style="font-weight:700;font-size:13.2px;word-break:break-word;">&#128190; ${escapeHtml(f.name)}</div>
+                    <div style="font-weight:700;font-size:13.2px;word-break:break-word;">${escapeHtml(f.name)}</div>
                     <div style="font-size:11.6px;color:var(--text-muted);">${formatBytes(f.sizeBytes)}</div>
                   </div>
                   <button type="button" class="lib-btn lib-btn--primary lib-btn--sm" data-bk-restore="${escapeHtml(f.path)}" ${busy ? 'disabled' : ''}>Restaurar</button>
@@ -385,14 +385,14 @@ export async function openFoldersAndAddDialog({
             <div class="lib-fs-list">
               ${dirs.map((d) => `
                 <button type="button" class="lib-fs-item" data-sc-dir="${escapeHtml(d.path)}" ${busy ? 'disabled' : ''}>
-                  <span>&#128193; ${escapeHtml(d.name)}</span>
+                  <span>${escapeHtml(d.name)}</span>
                   <span style="color:var(--text-muted);font-size:12px;">Abrir &rsaquo;</span>
                 </button>
               `).join('')}
               ${files.map((f) => `
                 <div class="lib-fs-item">
                   <div style="min-width:0;flex:1;">
-                    <div style="font-weight:600;font-size:13px;word-break:break-word;">${f.kind === 'epub' ? '&#128215;' : '&#128196;'} ${escapeHtml(f.name)}</div>
+                    <div style="font-weight:600;font-size:13px;word-break:break-word;">${f.kind === 'epub' ? '' : ''} ${escapeHtml(f.name)}</div>
                     <div style="font-size:11.5px;color:var(--text-muted);">${formatBytes(f.sizeBytes)}</div>
                   </div>
                   <button type="button" class="lib-btn lib-btn--soft lib-btn--sm" data-sc-add-file="${escapeHtml(f.path)}" ${busy ? 'disabled' : ''}>Adicionar</button>

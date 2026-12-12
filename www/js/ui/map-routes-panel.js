@@ -748,7 +748,7 @@ export function createMapRoutesController({
         zIndexOffset: 740,
         icon: window.L.divIcon({
           className: '',
-          html: '<div class="mrp-refuge-marker">&#128737;</div>',
+          html: '<div class="mrp-refuge-marker">R</div>',
           iconSize: [24, 24],
           iconAnchor: [12, 12]
         })
@@ -760,7 +760,7 @@ export function createMapRoutesController({
 
       const popupHtml = `
         <div style="font-size:12.5px;max-width:230px;">
-          <div style="font-weight:700;color:#0f766e;">&#128737; Cidade de Refúgio (Js 20)</div>
+          <div style="font-weight:700;color:#0f766e;">Cidade de Refúgio (Js 20)</div>
           <div style="font-weight:700;font-size:13.5px;margin:2px 0;">${escapeHtml(city.name)}</div>
           <div style="font-size:11.5px;opacity:0.78;">Tribo: ${escapeHtml(city.tribe)} • ${escapeHtml(city.side)}</div>
           <div style="margin-top:4px;line-height:1.38;">${escapeHtml(city.note || '')}</div>
@@ -873,7 +873,7 @@ export function createMapRoutesController({
 
         const distTag = segStats ? ` • ${segStats.routeKmLabel} (${segStats.primaryTimeLabel})` : '';
         seg.bindTooltip(
-          `${escapeHtml(journey.shortName)} • ${isSea ? '⚓ Mar' : '🥾 Terra'}: ${escapeHtml(prev.name)} &rarr; ${escapeHtml(cur.name)}${escapeHtml(distTag)}`,
+          `${escapeHtml(journey.shortName)} • ${isSea ? 'Mar' : 'Terra'}: ${escapeHtml(prev.name)} &rarr; ${escapeHtml(cur.name)}${escapeHtml(distTag)}`,
           { sticky: true }
         );
         seg.addTo(routesLayer);
@@ -1215,11 +1215,11 @@ export function createMapRoutesController({
       const totStats = computeJourneyTotalStats(activeJourney);
 
       const modeLabel = stop.mode === 'sea'
-        ? '⚓ Chegada por mar'
-        : (stop.mode === 'land' ? '🥾 Chegada por terra' : '🚩 Ponto de partida');
+        ? 'Chegada por mar'
+        : (stop.mode === 'land' ? 'Chegada por terra' : 'Ponto de partida');
 
       const refsChips = (stop.acts || []).map((ref) => (
-        `<button type="button" class="mrp-ref-chip" data-mrp-ref="${ref.book}:${ref.chapter}:${ref.verse}">&#128214; ${escapeHtml(ref.label)}</button>`
+        `<button type="button" class="mrp-ref-chip" data-mrp-ref="${ref.book}:${ref.chapter}:${ref.verse}">${escapeHtml(ref.label)}</button>`
       )).join('');
 
       const writtenHereChips = (stop.lettersWrittenHere || []).map((ref) => (
@@ -1227,15 +1227,15 @@ export function createMapRoutesController({
       )).join('');
 
       const addressedChips = (stop.lettersAddressed || []).map((ref) => (
-        `<button type="button" class="mrp-letter-chip" data-mrp-ref="${ref.book}:${ref.chapter}:${ref.verse}">&#128220; Carta à igreja: ${escapeHtml(ref.label)}</button>`
+        `<button type="button" class="mrp-letter-chip" data-mrp-ref="${ref.book}:${ref.chapter}:${ref.verse}">Carta à igreja: ${escapeHtml(ref.label)}</button>`
       )).join('');
 
       const companionsChips = (activeJourney.companions || []).map((c, idx) => (
-        `<button type="button" class="mrp-person-chip" data-mrp-companion-idx="${idx}" title="${escapeHtml(c.note || '')}">&#128100; ${escapeHtml(c.name)}</button>`
+        `<button type="button" class="mrp-person-chip" data-mrp-companion-idx="${idx}" title="${escapeHtml(c.note || '')}">${escapeHtml(c.name)}</button>`
       )).join('');
 
       const keyPassagesChips = (activeJourney.lettersWritten || []).map((ref) => (
-        `<button type="button" class="mrp-letter-chip" data-mrp-ref="${ref.book}:${ref.chapter}:${ref.verse}">&#128214; ${escapeHtml(ref.label)}</button>`
+        `<button type="button" class="mrp-letter-chip" data-mrp-ref="${ref.book}:${ref.chapter}:${ref.verse}">${escapeHtml(ref.label)}</button>`
       )).join('');
 
       const stopsStrip = activeJourney.stops.map((st, idx) => (
@@ -1276,7 +1276,7 @@ export function createMapRoutesController({
             ${segStats ? `
               <div>
                 <span class="mrp-dist-pill">
-                  &#128207; De ${escapeHtml(prevStop.name)}: ~${escapeHtml(segStats.routeKmLabel)} • ${escapeHtml(segStats.primaryTimeLabel)} (~${segStats.stadia.toLocaleString('pt-BR')} estádios)
+                  De ${escapeHtml(prevStop.name)}: ~${escapeHtml(segStats.routeKmLabel)} • ${escapeHtml(segStats.primaryTimeLabel)} (~${segStats.stadia.toLocaleString('pt-BR')} estádios)
                 </span>
               </div>
             ` : ''}
@@ -1285,7 +1285,7 @@ export function createMapRoutesController({
               ? `<div class="mrp-chips-row">${refsChips}${writtenHereChips}${addressedChips}</div>`
               : ''}
             <div class="mrp-chips-row">
-              <button type="button" class="mrp-btn-sm" id="mrp-focus-stop-place">&#128205; Ficha e mapa desta localidade</button>
+              <button type="button" class="mrp-btn-sm" id="mrp-focus-stop-place">Ficha e mapa desta localidade</button>
             </div>
           </div>
 
@@ -1356,7 +1356,7 @@ export function createMapRoutesController({
         <div class="mrp-layer-toggles">
           <button type="button" class="mrp-toggle-chip${geoPrefs.showRefugeCities ? ' is-active' : ''}" data-mrp-toggle="refuge">
             <span>${geoPrefs.showRefugeCities ? '&#9745;' : '&#9744;'}</span>
-            <span>&#128737; 6 Cidades de Refúgio (${refugeCount || 6}, Js 20)</span>
+            <span>6 Cidades de Refúgio (${refugeCount || 6}, Js 20)</span>
           </button>
         </div>
       </div>
@@ -1479,10 +1479,10 @@ export function createMapRoutesController({
     drawerEl.innerHTML = `
       <div class="mrp-tabs">
         <button type="button" class="mrp-tab-btn${drawerTab === 'journeys' ? ' is-active' : ''}" data-mrp-tab="journeys">
-          &#128506; Rotas (${geoPrefs.activeJourneyIds.length}/${totalRoutes || 18})
+          Rotas (${geoPrefs.activeJourneyIds.length}/${totalRoutes || 18})
         </button>
         <button type="button" class="mrp-tab-btn${drawerTab === 'epochs' ? ' is-active' : ''}" data-mrp-tab="epochs">
-          &#127963; Épocas${epochActiveObj ? ` (${escapeHtml(epochActiveObj.shortName)})` : ''}
+          Épocas${epochActiveObj ? ` (${escapeHtml(epochActiveObj.shortName)})` : ''}
         </button>
         <button type="button" class="mrp-tab-btn${drawerTab === 'offline' ? ' is-active' : ''}" data-mrp-tab="offline">
           &#11015; Offline${savedCount > 0 ? ` (${savedCount})` : ''}

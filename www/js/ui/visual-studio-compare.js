@@ -136,7 +136,7 @@ function buildDistinctiveColumnHtml(title, color, list, isSideA) {
               </summary>
               <div class="vs-cmp-word-body">
                 <div style="display:flex;justify-content:flex-end;">
-                  <button type="button" class="vs-chip-btn" data-cmp-dict="${escapeHtml(item.label)}" style="padding:2px 8px;font-size:11px;">&#128214; Dicionário</button>
+                  <button type="button" class="vs-chip-btn" data-cmp-dict="${escapeHtml(item.label)}" style="padding:2px 8px;font-size:11px;">Dicionário</button>
                 </div>
                 ${buildVerseListHtml(item.samples)}
               </div>
@@ -181,7 +181,7 @@ export function buildCompareSharedHtml(data) {
           </summary>
           <div class="vs-cmp-word-body">
             <div style="display:flex;justify-content:flex-end;">
-              <button type="button" class="vs-chip-btn" data-cmp-dict="${escapeHtml(item.label)}" style="padding:2px 8px;font-size:11px;">&#128214; Dicionário</button>
+              <button type="button" class="vs-chip-btn" data-cmp-dict="${escapeHtml(item.label)}" style="padding:2px 8px;font-size:11px;">Dicionário</button>
             </div>
             ${buildVerseListHtml(item.samplesA, `Em ${data.sideA.scopeLabel} (${formatIntBr(item.countA)}×):`)}
             ${buildVerseListHtml(item.samplesB, `Em ${data.sideB.scopeLabel} (${formatIntBr(item.countB)}×):`)}

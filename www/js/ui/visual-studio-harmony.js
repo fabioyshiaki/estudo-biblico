@@ -323,8 +323,8 @@ export function renderHarmonyTab(containerEl, {
             <button type="button" class="vs-chip-btn${activeCoverage === 'unique' ? ' is-active' : ''}" data-harm-cov="unique" style="padding:3px 9px;font-size:11.5px;">Exclusivos</button>
           </div>
           <div class="vs-seg-row">
-            <button type="button" class="vs-chip-btn${viewMode === 'flow' ? ' is-active' : ''}" data-harm-view="flow" style="padding:4px 9px;font-size:11.5px;">&#128256; Fluxo Visual</button>
-            <button type="button" class="vs-chip-btn${viewMode === 'table' ? ' is-active' : ''}" data-harm-view="table" style="padding:4px 9px;font-size:11.5px;">&#128203; Tabela</button>
+            <button type="button" class="vs-chip-btn${viewMode === 'flow' ? ' is-active' : ''}" data-harm-view="flow" style="padding:4px 9px;font-size:11.5px;">Fluxo Visual</button>
+            <button type="button" class="vs-chip-btn${viewMode === 'table' ? ' is-active' : ''}" data-harm-view="table" style="padding:4px 9px;font-size:11.5px;">Tabela</button>
             ${hasActiveFilters() ? '<button type="button" class="vs-chip-btn" id="vs-harm-clear-flt" style="padding:4px 9px;font-size:11.5px;">Limpar</button>' : ''}
           </div>
         </div>
@@ -456,7 +456,7 @@ export function renderHarmonyTab(containerEl, {
           </div>
           <div class="vs-seg-row">
             ${GOSPEL_META.map((g) => selEv[g.key]
-              ? `<button type="button" class="vs-chip-btn is-active" data-harm-jump="${g.book}:${selEv[g.key].ch}:${selEv[g.key].v}" style="background:${g.color};border-color:${g.color};">&#128214; ${g.name} ${escapeHtml(selEv[g.key].label)}</button>`
+              ? `<button type="button" class="vs-chip-btn is-active" data-harm-jump="${g.book}:${selEv[g.key].ch}:${selEv[g.key].v}" style="background:${g.color};border-color:${g.color};">${g.name} ${escapeHtml(selEv[g.key].label)}</button>`
               : `<span class="vs-chip-btn" style="opacity:0.4;cursor:default;">${g.name}: —</span>`
             ).join('')}
           </div>
