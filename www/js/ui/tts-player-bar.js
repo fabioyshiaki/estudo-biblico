@@ -866,7 +866,7 @@ export function extractCurrentScreenReadableText() {
 function getSelectedVoiceShortName(st) {
   const found = (st.voices || []).find((v) => v.name === st.voiceName);
   if (found) return found.shortLabel || found.label || found.name;
-  return st.activeEngine === 'cloud' ? 'Google Cloud PT-BR' : 'Android Local';
+  return st.activeEngine === 'cloud' ? 'Gemini TTS PT-BR' : 'Android Local';
 }
 
 function buildVoiceOptionsHtml(st) {
@@ -876,7 +876,7 @@ function buildVoiceOptionsHtml(st) {
 
   let html = '';
   if (cloudVoices.length) {
-    html += '<optgroup label="Google Cloud Text-to-Speech (PT-BR)">';
+    html += '<optgroup label="Gemini TTS — Vozes Neurais IA (PT-BR)">';
     html += cloudVoices.map((v) => `
       <option value="${escapeHtml(v.name)}"${v.name === st.voiceName ? ' selected' : ''}>
         ${escapeHtml(v.label || v.name)}
@@ -933,7 +933,7 @@ function applyProgressVisual(st) {
   const miniSub = barEl.querySelector('#tts-mini-sub');
   if (miniSub) {
     const pos = st.totalChunks > 0 ? `Trecho ${st.currentIndex + 1}/${st.totalChunks}` : '';
-    const eng = st.activeEngineBadge || (st.activeEngine === 'cloud' ? 'Cloud TTS' : 'Android Local');
+    const eng = st.activeEngineBadge || (st.activeEngine === 'cloud' ? 'Gemini TTS' : 'Android Local');
     miniSub.textContent = `${pos}${pos && eng ? ' • ' : ''}${eng} • ${formatSpeedLabel(st.rate)}`;
   }
 }
@@ -975,7 +975,8 @@ function renderPlayerBar(st) {
     st.activeEngineBadge,
     st.fallbackNotice,
     (st.voices || []).length,
-    cs.freeTierPct || 0,
+    cs.requests || 0,
+    cs.keySource || '',
     Math.round((cs.proSpentUsd || 0) * 100)
   ].join('|');
 
@@ -986,7 +987,7 @@ function renderPlayerBar(st) {
   lastStructuralKey = structuralKey;
 
   const isLocalEngine = st.activeEngine && st.activeEngine !== 'cloud';
-  const badgeLabel = st.activeEngineBadge || (isLocalEngine ? 'Android Local' : 'Cloud TTS');
+  const badgeLabel = st.activeEngineBadge || (isLocalEngine ? 'Android Local' : 'Gemini TTS');
   const playInner = st.status === 'loading'
     ? '<span class="tts-spinner" aria-hidden="true"></span>'
     : (st.status === 'playing' ? IC_PAUSE : IC_PLAY);
@@ -1022,8 +1023,10 @@ function renderPlayerBar(st) {
       </div>
     `;
   } else {
-    const freeMeterClass = cs.freeTierPct >= 95 ? 'is-full' : (cs.freeTierPct >= 75 ? 'is-warn' : '');
     const proMeterClass = cs.proBudgetPct >= 95 ? 'is-full' : (cs.proBudgetPct >= 75 ? 'is-warn' : '');
+    const ttsInstLabel = cs.keySource === 'free'
+      ? 'Instância Free (Gratuita)'
+      : (cs.keySource === 'pro' ? 'Instância Pro (Créditos)' : (cs.tierLabel || 'Gemini TTS'));
 
     barEl.innerHTML = `
       <div class="tts-head">
@@ -1108,7 +1111,7 @@ function renderPlayerBar(st) {
       ${showVoiceDrawer ? `
         <div class="tts-drawer">
           <div>
-            <label class="tts-drawer-label" for="tts-voice-sel">Voz de leitura (Cloud TTS com contingência Android Local)</label>
+            <label class="tts-drawer-label" for="tts-voice-sel">Voz de leitura (Gemini TTS com contingência Android Local)</label>
             <select class="tts-select" id="tts-voice-sel" aria-label="Escolher voz de leitura">
               ${buildVoiceOptionsHtml(st)}
             </select>
@@ -1116,9 +1119,9 @@ function renderPlayerBar(st) {
 
           <div class="tts-quota-grid">
             <div class="tts-quota-card">
-              <div class="tts-quota-title">Franquia grátis Cloud (${escapeHtml(cs.tierLabel || 'Neural2')})</div>
-              <div class="tts-quota-val">${formatCompactChars(cs.usedTierBytes)} / ${formatCompactChars(cs.safeFreeTierBytes)} (${cs.freeTierPct || 0}%)</div>
-              <div class="tts-quota-meter ${freeMeterClass}"><i style="width:${cs.freeTierPct || 0}%"></i></div>
+              <div class="tts-quota-title">Gemini TTS (${escapeHtml(ttsInstLabel)})</div>
+              <div class="tts-quota-val">${formatCompactChars(cs.totalBytes || 0)} car. • ${cs.requests || 0} req. (US$ ${(cs.cloudTtsUsd || 0).toFixed(3)})</div>
+              <div class="tts-quota-meter"><i style="width:${cs.availableNow ? 100 : 0}%"></i></div>
             </div>
             <div class="tts-quota-card">
               <div class="tts-quota-title">Créditos Pro do mês (${escapeHtml(cs.month || '')})</div>
@@ -1242,7 +1245,7 @@ function mountTopbarTtsButton() {
   btn.type = 'button';
   btn.id = 'btn-tts-quick-top';
   btn.className = 'tts-top-btn';
-  btn.title = 'Ouvir texto em voz alta (Google Cloud TTS / Android Local)';
+  btn.title = 'Ouvir texto em voz alta (Gemini TTS / Android Local)';
   btn.setAttribute('aria-label', 'Ouvir texto em voz alta');
   btn.setAttribute('data-bref-skip', '1');
   btn.setAttribute('data-ai-no-translate', '1');

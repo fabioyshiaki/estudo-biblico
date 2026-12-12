@@ -224,46 +224,51 @@ export function createAiSettingsTab({ modal, isModalOpen, isTabActive }) {
 
       <div class="settings-card">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:4px;">
-          <div class="row-title">Leitura em Voz Alta — Google Cloud Text-to-Speech</div>
+          <div class="row-title">Leitura em Voz Alta — Gemini TTS (Vozes Neurais IA)</div>
           <label style="display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;cursor:pointer;">
             <input type="checkbox" id="cfg-tts-cloud-enabled" ${ttsCfg.enabled ? 'checked' : ''} />
             <span>Ativo</span>
           </label>
         </div>
         <p class="row-sub" style="margin:0 0 8px;">
-          Usa automaticamente a <strong>chave Pro (Projeto A)</strong> para vozes neurais PT-BR. Controla a franquia gratuita mensal e o teto de <strong>US$ ${cfg.proMonthlyBudgetUsd.toFixed(2)}</strong> dos créditos Pro; ao atingir o limite ou ficar sem internet, alterna sozinho para a <strong>voz local do Android</strong>.
+          Usa diretamente a <strong>API nativa do Gemini TTS</strong> (<code>gemini-3.8-flash-lite-tts</code> e <code>gemini-3.8-flash-tts</code>) com as mesmas chaves <strong>Free Tier</strong> e <strong>Pro</strong> configuradas acima — sem precisar de OAuth2 do Google Cloud. Se ficar sem internet ou sem cota, alterna sozinho para a <strong>voz local do Android</strong>.
         </p>
 
         <div style="padding:8px 10px;border-radius:8px;border:1px solid var(--border);background:var(--bg-app);font-size:12.6px;margin-bottom:10px;display:flex;flex-direction:column;gap:4px;">
           <div>
             <strong>Status atual:</strong>
             <span style="color:${ttsStatus.availableNow ? '#15803d' : '#b45309'};font-weight:700;">
-              ${ttsStatus.availableNow ? 'Google Cloud TTS pronto' : 'Contingência Android Local ativa'}
+              ${ttsStatus.availableNow
+                ? (ttsStatus.keySource === 'free'
+                  ? 'Gemini TTS pronto (Instância Free • Gratuita)'
+                  : (ttsStatus.keySource === 'pro'
+                    ? 'Gemini TTS pronto (Instância Pro • Créditos)'
+                    : 'Gemini TTS pronto'))
+                : 'Contingência Android Local ativa'}
             </span>
           </div>
           ${!ttsStatus.availableNow && ttsStatus.reason ? `<div class="row-sub">${escapeHtml(ttsStatus.reason)}</div>` : ''}
           <div class="row-sub">
-            Mês ${escapeHtml(ttsStatus.month)}: <strong>${ttsStatus.totalBytes.toLocaleString('pt-BR')}</strong> caracteres enviados (${ttsStatus.requests} req.) •
-            Franquia grátis (${escapeHtml(ttsStatus.tierLabel)}): <strong>${ttsStatus.freeTierPct}%</strong> •
-            Custo Cloud TTS: <strong>US$ ${ttsStatus.cloudTtsUsd.toFixed(3)}</strong>
+            Mês ${escapeHtml(ttsStatus.month)}: <strong>${ttsStatus.totalBytes.toLocaleString('pt-BR')}</strong> caracteres (${ttsStatus.requests} req. • Free: ${ttsStatus.freeRequests || 0} • Pro: ${ttsStatus.proRequests || 0}) •
+            Custo Pro TTS: <strong>US$ ${ttsStatus.cloudTtsUsd.toFixed(3)}</strong>
           </div>
         </div>
 
         <label style="display:flex;align-items:flex-start;gap:8px;font-size:12.8px;margin-bottom:10px;cursor:pointer;">
           <input type="checkbox" id="cfg-tts-allow-pro" ${ttsCfg.allowProCreditsAfterFreeTier ? 'checked' : ''} style="margin-top:2px;" />
-          <span>Usar também os créditos Pro (até o teto mensal de US$ ${cfg.proMonthlyBudgetUsd.toFixed(2)}) após terminar a franquia gratuita do Cloud TTS. Se desmarcado, alterna para o Android local assim que a franquia gratuita acabar.</span>
+          <span>Permitir uso da Instância Pro (até o teto mensal de US$ ${cfg.proMonthlyBudgetUsd.toFixed(2)}) na leitura em voz alta. Se desmarcado, usa apenas a Instância Free Tier gratuita (US$ 0,00) com contingência Android local.</span>
         </label>
 
         ${ttsStatus.pausedThisMonth ? `
           <div style="margin-bottom:10px;padding:8px 10px;border-radius:8px;border:1px solid rgba(217,119,6,0.45);background:rgba(245,158,11,0.12);font-size:12.5px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-            <span><strong>Cloud TTS pausado neste mês:</strong> ${escapeHtml(ttsStatus.pausedReason || 'Limite atingido.')}</span>
-            <button type="button" class="secondary-btn" id="cfg-tts-unpause">Reativar Cloud TTS</button>
+            <span><strong>Gemini TTS pausado neste mês:</strong> ${escapeHtml(ttsStatus.pausedReason || 'Limite atingido.')}</span>
+            <button type="button" class="secondary-btn" id="cfg-tts-unpause">Reativar Gemini TTS</button>
           </div>
         ` : ''}
 
         <div class="browser-actions" style="margin-bottom:0;">
           <button type="button" class="secondary-btn" id="cfg-tts-test" ${testingInstance ? 'disabled' : ''}>
-            ${testingInstance === 'tts' ? 'Testando Cloud TTS...' : 'Testar Cloud TTS'}
+            ${testingInstance === 'tts' ? 'Testando Gemini TTS...' : 'Testar Gemini TTS'}
           </button>
         </div>
         ${ttsTestMsg ? `
@@ -459,7 +464,7 @@ export function createAiSettingsTab({ modal, isModalOpen, isTabActive }) {
 
     modal.body.querySelector('#cfg-tts-cloud-enabled')?.addEventListener('change', (ev) => {
       updateCloudTtsConfig({ enabled: Boolean(ev.target.checked) });
-      eventBus.emit(EVENTS.TOAST, ev.target.checked ? 'Google Cloud TTS ativado.' : 'Cloud TTS desativado (usando Android local).');
+      eventBus.emit(EVENTS.TOAST, ev.target.checked ? 'Gemini TTS ativado.' : 'Gemini TTS desativado (usando Android local).');
       render();
     });
 
@@ -470,14 +475,14 @@ export function createAiSettingsTab({ modal, isModalOpen, isTabActive }) {
 
     modal.body.querySelector('#cfg-tts-unpause')?.addEventListener('click', () => {
       resetCloudTtsMonthlyPause();
-      ttsTestMsg = 'Cloud TTS reativado para este mês.';
+      ttsTestMsg = 'Gemini TTS reativado para este mês.';
       eventBus.emit(EVENTS.TOAST, ttsTestMsg);
       render();
     });
 
     modal.body.querySelector('#cfg-tts-test')?.addEventListener('click', async () => {
       testingInstance = 'tts';
-      ttsTestMsg = 'Testando Google Cloud Text-to-Speech (pt-BR-Neural2-A)...';
+      ttsTestMsg = 'Testando Gemini TTS (Aoede • gemini-3.8-flash-lite-tts)...';
       render();
       try {
         const res = await testCloudTtsConnection();
@@ -499,7 +504,7 @@ export function createAiSettingsTab({ modal, isModalOpen, isTabActive }) {
       } catch (err) {
         if (!isModalOpen()) return;
         testingInstance = '';
-        ttsTestMsg = `Erro: ${(err && err.message) || 'Falha ao testar Cloud TTS.'}`;
+        ttsTestMsg = `Erro: ${(err && err.message) || 'Falha ao testar Gemini TTS.'}`;
       }
       if (isModalOpen() && isTabActive('gemini')) render();
     });

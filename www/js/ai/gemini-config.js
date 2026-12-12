@@ -48,7 +48,9 @@ export const FREE_TIER_MODELS = Object.freeze([
 export const MODEL_PRICING_USD = Object.freeze({
   'gemini-4-hydrogen': { inputPer1M: 1.25, cachedPer1M: 0.125, outputPer1M: 10.0 },
   'gemini-3.8-flash': { inputPer1M: 0.30, cachedPer1M: 0.03, outputPer1M: 2.50 },
-  'gemini-3.5-flash-lite': { inputPer1M: 0.10, cachedPer1M: 0.01, outputPer1M: 0.40 }
+  'gemini-3.5-flash-lite': { inputPer1M: 0.10, cachedPer1M: 0.01, outputPer1M: 0.40 },
+  'gemini-3.8-flash-lite-tts': { inputPer1M: 1.00, cachedPer1M: 0.10, outputPer1M: 12.0 },
+  'gemini-3.8-flash-tts': { inputPer1M: 1.00, cachedPer1M: 0.10, outputPer1M: 18.0 }
 });
 
 export const INSTANCE_PRIORITY_MODES = Object.freeze([

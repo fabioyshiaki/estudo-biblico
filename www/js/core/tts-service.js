@@ -32,9 +32,11 @@ function loadPrefs() {
     const parsed = raw ? JSON.parse(raw) : null;
     if (parsed && typeof parsed === 'object') {
       let voiceName = String(parsed.voiceName || '').trim();
-      // Migra vozes antigas Piper/Kokoro removidas para a voz padrão Google Cloud Neural2
+      // Migra vozes antigas Piper/Kokoro ou Cloud TTS legado para o novo catálogo Gemini TTS
       if (/^(piper:|kokoro:)/i.test(voiceName)) {
         voiceName = DEFAULT_CLOUD_TTS_VOICE;
+      } else if (isCloudTtsVoiceName(voiceName)) {
+        voiceName = getCloudTtsVoiceMeta(voiceName).name;
       }
       return {
         voiceName: voiceName || DEFAULT_CLOUD_TTS_VOICE,
@@ -566,7 +568,7 @@ async function playCloudAudioUrl(url, voiceMeta, token, chunkIdx) {
   activeAudio = audio;
   activeAudioChunkIdx = chunkIdx;
   activeEngine = 'cloud';
-  activeEngineBadge = voiceMeta.badge || 'Cloud TTS';
+  activeEngineBadge = voiceMeta.badge || 'Gemini TTS';
   fallbackNotice = '';
   chunkCurrentTime = 0;
   chunkDuration = 0;
@@ -599,7 +601,7 @@ async function playCloudAudioUrl(url, voiceMeta, token, chunkIdx) {
 
   audio.onerror = () => {
     if (token !== playbackToken || activeAudio !== audio) return;
-    speakChunkLocally(queueChunks[chunkIdx] || '', token, 'Falha ao reproduzir áudio Cloud. Usando voz local do Android.');
+    speakChunkLocally(queueChunks[chunkIdx] || '', token, 'Falha ao reproduzir áudio Gemini TTS. Usando voz local do Android.');
   };
 
   try {
@@ -653,7 +655,7 @@ async function speakCurrentChunk() {
 
   status = 'loading';
   activeEngine = 'cloud';
-  activeEngineBadge = voiceMeta.badge || 'Cloud TTS';
+  activeEngineBadge = voiceMeta.badge || 'Gemini TTS';
   notify();
 
   const ctrl = new AbortController();
@@ -674,13 +676,14 @@ async function speakCurrentChunk() {
     await speakChunkLocally(
       text,
       token,
-      (res && res.reason) || 'Google Cloud TTS indisponível. Alternando para voz local do Android.'
+      (res && res.reason) || 'Gemini TTS indisponível. Alternando para voz local do Android.'
     );
     return;
   }
 
+  const resolvedVoiceMeta = res.badge ? { ...voiceMeta, badge: res.badge } : voiceMeta;
   const url = putAudioCache(voiceMeta.name, text, res.blob);
-  await playCloudAudioUrl(url, voiceMeta, token, chunkIdx);
+  await playCloudAudioUrl(url, resolvedVoiceMeta, token, chunkIdx);
 }
 
 export async function startTtsReading({ text = '', title = 'Leitura em voz alta' } = {}) {
