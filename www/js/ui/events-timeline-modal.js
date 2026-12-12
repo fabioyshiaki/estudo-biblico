@@ -1299,7 +1299,6 @@ export async function openEventsTimelineModal({
         const c = Number(btn.getAttribute('data-ev-nav-chap')) || 1;
         const v = Number(btn.getAttribute('data-ev-nav-verse')) || 1;
         if (b > 0) {
-          closeEventsTimelineModal();
           onNavigateBible({ book: b, chapter: c, verse: v });
         }
       });

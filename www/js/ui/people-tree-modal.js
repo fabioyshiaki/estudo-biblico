@@ -2089,7 +2089,6 @@ export async function openPeopleTreeModal({
         const c = Number(btn.getAttribute('data-pt-nav-chap')) || 1;
         const v = Number(btn.getAttribute('data-pt-nav-verse')) || 1;
         if (b > 0) {
-          closePeopleTreeModal();
           onNavigateBible({ book: b, chapter: c, verse: v });
         }
       });

@@ -19,7 +19,7 @@ const MIN_POPUP_W = 270;
 const MIN_POPUP_H = 240;
 
 const openPopups = new Map(); // id -> PopupInstance
-let zCounter = 1520;
+let zCounter = 1750;
 
 function escapeHtml(str) {
   return String(str || '')

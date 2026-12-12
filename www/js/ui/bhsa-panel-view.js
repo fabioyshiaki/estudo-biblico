@@ -464,7 +464,6 @@ export function createBhsaPanelController({
       btn.addEventListener('click', () => {
         const [jb, jc, jv] = (btn.getAttribute('data-bhsa-jump') || '').split(':').map(Number);
         if (!jb || !jc || typeof onNavigateVerse !== 'function') return;
-        onClosePanel();
         onNavigateVerse({ book: jb, chapter: jc, verse: jv || 1 });
       });
     });

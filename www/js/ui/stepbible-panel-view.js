@@ -1183,7 +1183,6 @@ export function createStepBiblePanelController({
         const [jb, jc, jv] = (btn.getAttribute('data-step-jump') || '').split(':').map(Number);
         if (!jb || !jc) return;
         if (typeof onNavigateVerse === 'function') {
-          onClosePanel();
           onNavigateVerse({ book: jb, chapter: jc, verse: jv || 1 });
         } else {
           load({ targetBook: jb, targetChapter: jc, targetVerse: jv || 1, preserveSelection: false });

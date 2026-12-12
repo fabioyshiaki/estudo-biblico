@@ -1315,7 +1315,6 @@ export function openGeminiStudioModal({
           if (!jumpBtn) return;
           const [book, chapter, verse] = (jumpBtn.getAttribute('data-ai-jump') || '').split(':').map(Number);
           if (book > 0 && chapter > 0 && typeof onNavigateVerse === 'function') {
-            closeModal();
             onNavigateVerse({ book, chapter, verse: verse || 1 });
           }
         });
@@ -1392,7 +1391,6 @@ export function openGeminiStudioModal({
         if (jumpBtn) {
           const [book, chapter, verse] = (jumpBtn.getAttribute('data-ai-jump') || '').split(':').map(Number);
           if (book > 0 && chapter > 0 && typeof onNavigateVerse === 'function') {
-            closeModal();
             onNavigateVerse({ book, chapter, verse: verse || 1 });
           }
           return;

@@ -533,7 +533,6 @@ export function createPeshittaPanelController({
           load({ targetBook: jb, targetChapter: jc, targetVerse: jv || 1, preserveSelection: false });
           return;
         }
-        onClosePanel();
         onNavigateVerse({ book: jb, chapter: jc, verse: jv || 1 });
       });
     });

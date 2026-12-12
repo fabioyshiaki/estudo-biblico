@@ -700,7 +700,6 @@ export function createCenterBlcN1904PanelController({
       btn.addEventListener('click', () => {
         const [jb, jc, jv] = (btn.getAttribute('data-n1904-jump') || '').split(':').map(Number);
         if (!jb || !jc || typeof onNavigateVerse !== 'function') return;
-        onClosePanel();
         onNavigateVerse({ book: jb, chapter: jc, verse: jv || 1 });
       });
     });

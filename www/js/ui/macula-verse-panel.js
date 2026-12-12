@@ -3103,7 +3103,6 @@ export function openMaculaVersePanel({
       btn.addEventListener('click', () => {
         const [jb, jc, jv] = (btn.getAttribute('data-mac-jump') || '').split(':').map(Number);
         if (jb > 0 && jc > 0 && typeof onNavigateVerse === 'function') {
-          close();
           onNavigateVerse({ book: jb, chapter: jc, verse: jv || 1 });
         }
       });

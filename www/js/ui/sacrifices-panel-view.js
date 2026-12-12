@@ -1343,7 +1343,6 @@ export async function openSacrificesWorkspaceModal({
       onLoadMishnah: loadMishnahList,
       onLoadCommandments: loadCommandmentsList,
       onJumpVerse: (coords) => {
-        if (!docked) closeSacrificesWorkspaceModal();
         onNavigateBible(coords);
       },
       onLookupDictionary: (code, opts) => {
@@ -1582,7 +1581,7 @@ export function createSacrificesPanelController({
       onRender: () => onRender(),
       onLoadMishnah: loadMishnahList,
       onLoadCommandments: loadCommandmentsList,
-      onJumpVerse: (coords) => { if (coords && coords.book && typeof onNavigateVerse === 'function') { onClosePanel(); onNavigateVerse(coords); } },
+      onJumpVerse: (coords) => { if (coords && coords.book && typeof onNavigateVerse === 'function') { onNavigateVerse(coords); } },
       onLookupDictionary: (code, opts) => { if (code && typeof onLookupDictionary === 'function') { onClosePanel(); onLookupDictionary(code, { ...(opts || {}), originVerse: Number(verse) || 1 }); } },
       onOpenFullWorkspace: () => {
         onClosePanel();

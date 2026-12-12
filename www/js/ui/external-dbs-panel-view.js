@@ -1236,7 +1236,6 @@ export function createExternalDbPanelController({
           });
           return;
         }
-        onClosePanel();
         onNavigateVerse({ book: jb, chapter: jc, verse: jv });
       });
     });

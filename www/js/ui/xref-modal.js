@@ -473,7 +473,6 @@ export async function openXrefModal({
       const v = Number(openBtn.getAttribute('data-xr-verse')) || 1;
       const preferredModulePath = openBtn.getAttribute('data-xr-bible-path') || '';
       if (b > 0) {
-        closeXrefModal();
         onNavigateBible({ book: b, chapter: c, verse: v, preferredModulePath });
       }
     }

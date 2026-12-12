@@ -848,7 +848,6 @@ export function openVisualStudioModal({
 
 function navigateFromPlugin(pos) {
     if (!pos || !pos.book || !pos.chapter) return;
-    closeModal();
     if (typeof onNavigateVerse === 'function') {
       onNavigateVerse({ book: pos.book, chapter: pos.chapter, verse: pos.verse || 1 });
     }
