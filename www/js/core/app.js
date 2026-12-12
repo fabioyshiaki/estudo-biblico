@@ -228,6 +228,10 @@ import {
   WORKSPACE_META
 } from '../ui/ui-icons.js';
 import {
+  initThemedSelectPopover,
+  closeThemedSelectPopover
+} from '../ui/themed-select-popover.js';
+import {
   buildPersonDictionaryCandidates,
   resolveWordContextLinks,
   sendSelectedTextToNote,
@@ -381,6 +385,7 @@ function closeWorkspaceById(ws, { keepTab = false } = {}) {
 }
 
 function closeTransientUi() {
+  closeThemedSelectPopover();
   closeShellPopover();
   closeWordActionPopover();
   closeVerseActionsMenu();
@@ -2823,6 +2828,9 @@ async function bootstrap() {
       showToast(`Referência não reconhecida: ${raw}`);
     }
   });
+
+  // Listas suspensas (<select>) tematizadas em todo o aplicativo (evita popup preto do Android)
+  initThemedSelectPopover();
 
   initReaderView({
     onOpenSources: (kind) => openSettingsSafe({ initialTab: 'sources', initialKind: kind || 'bible' }),

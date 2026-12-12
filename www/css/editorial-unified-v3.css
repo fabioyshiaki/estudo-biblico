@@ -1276,4 +1276,40 @@ html.hide-lex-freq body [data-freq-query] {
   color: var(--text-muted);
 }
 
+/* ============================================================================
+   CONTROLES NATIVOS E LISTAS SUSPENSAS (<select>) — HARMONIA COM OS 10 TEMAS
+   ============================================================================ */
+:root,
+:root[data-theme="paper"],
+:root[data-theme="light"],
+:root[data-theme="sepia"],
+:root[data-theme="parchment"],
+:root[data-theme="classic"],
+:root[data-theme="blue"],
+:root[data-theme="green"] {
+  color-scheme: light;
+}
+
+:root[data-theme="midnight"],
+:root[data-theme="dark"],
+:root[data-theme="oled"] {
+  color-scheme: dark;
+}
+
+html[data-theme] select {
+  color-scheme: inherit;
+  color: var(--text-main);
+}
+
+html[data-theme] select option {
+  background-color: var(--ms-dropdown-bg, var(--bg-surface));
+  color: var(--text-main);
+}
+
+html[data-theme] select optgroup {
+  background-color: var(--bg-subtle);
+  color: var(--text-muted);
+  font-weight: 700;
+}
+
 /* FIM editorial-unified-v3.css */

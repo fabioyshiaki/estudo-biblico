@@ -124,11 +124,13 @@ Ao receber qualquer solicitação de correção ou nova funcionalidade:
    * Execute `node --check <caminho-do-arquivo.js>` em **todos** os arquivos JavaScript modificados ou criados.
    * Verifique se não há imports quebrados, variáveis indefinidas ou tags HTML abertas em template strings.
    * Se houver scripts de build/verificação em `package.json` ou `.github/workflows/`, confira se continuam compatíveis.
-4. **Relatório claro ao usuário:**
+4. **Commit e envio automático (`git push origin main`) sem perguntar antes:**
+   * Assim que as alterações estiverem prontas e todas as checagens de sintaxe (`node --check` e validações aplicáveis) passarem sem erros, **faça o `git commit` (com mensagem clara em pt-BR) e envie automaticamente via `git push origin main`** para disparar o build do APK no **GitHub Actions** — não precisa pedir confirmação antes de subir (exceto quando o usuário pedir explicitamente apenas análise/somente leitura).
+5. **Relatório claro ao usuário:**
    * Liste os arquivos alterados/criados.
    * Explique de forma objetiva o que foi corrigido ou adicionado.
    * Confirme explicitamente que a checagem de sintaxe passou sem erros.
-   * Informe quando o commit/PR estiver pronto para disparar o build do APK no **GitHub Actions**.
+   * Informe o hash do commit e o link da execução do **GitHub Actions** onde o APK está sendo compilado.
 
 ---
 
