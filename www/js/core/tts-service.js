@@ -1,41 +1,79 @@
 /**
- * Serviço Unificado de Leitura em Voz Alta (TTS Offline em Português) — v3.0.
- * - No Android (Capacitor): usa o motor tri-híbrido `BibleCore.tts*` (Piper VITS rápido em
- *   EstudoBiblico/Vozes/piper/ + Kokoro-82M em EstudoBiblico/Vozes/kokoro/ + Android TextToSpeech).
- * - No Navegador Web: faz fallback automático para `window.speechSynthesis`.
- * - Prioriza automaticamente as vozes Piper quando instaladas pela menor latência na CPU,
- *   permitindo alternar livremente para Kokoro-82M ou Android TTS no seletor da barra.
+ * Serviço Unificado de Leitura em Voz Alta (Google Cloud TTS + Fallback Android Local) — v4.0.
+ *
+ * - Motor principal: Google Cloud Text-to-Speech (vozes PT-BR Neural2, Chirp 3 HD, WaveNet e Standard)
+ *   com reprodução HTML5 Audio (pausa/retomada exata, seek -10s/+10s, mudança instantânea de velocidade,
+ *   cache local de sessão para não gastar duas vezes no mesmo trecho e pré-carregamento do próximo bloco).
+ * - Controle de créditos Pro: verifica o teto mensal ANTES de cada síntese (`cloud-tts-client.js`).
+ *   Ao atingir o limite ou ficar sem internet/chave, alterna automaticamente para o Android TTS local.
+ * - Motor de contingência: Android TextToSpeech nativo (`BibleCore.tts*`) ou `window.speechSynthesis` na web.
  */
 
-const TTS_PREFS_KEY = 'estudo_biblico_tts_prefs_v1';
+import {
+  CLOUD_TTS_VOICES,
+  DEFAULT_CLOUD_TTS_VOICE,
+  checkCloudTtsBudget,
+  getCloudTtsStatusSnapshot,
+  getCloudTtsVoiceMeta,
+  isCloudTtsVoiceName,
+  synthesizeCloudTts
+} from '../ai/cloud-tts-client.js';
+
+const TTS_PREFS_KEY = 'estudo_biblico_tts_prefs_v2';
+const LEGACY_TTS_PREFS_KEY = 'estudo_biblico_tts_prefs_v1';
+const MAX_AUDIO_CACHE_ENTRIES = 8;
+const CHARS_PER_SEC_AT_1X = 14.5;
 
 const stateListeners = new Set();
 
 function loadPrefs() {
   try {
-    const raw = window.localStorage.getItem(TTS_PREFS_KEY);
+    const raw = window.localStorage.getItem(TTS_PREFS_KEY) || window.localStorage.getItem(LEGACY_TTS_PREFS_KEY);
     const parsed = raw ? JSON.parse(raw) : null;
     if (parsed && typeof parsed === 'object') {
+      let voiceName = String(parsed.voiceName || '').trim();
+      // Migra vozes antigas Piper/Kokoro removidas para a voz padrão Google Cloud Neural2
+      if (/^(piper:|kokoro:)/i.test(voiceName)) {
+        voiceName = DEFAULT_CLOUD_TTS_VOICE;
+      }
       return {
-        voiceName: String(parsed.voiceName || ''),
+        voiceName: voiceName || DEFAULT_CLOUD_TTS_VOICE,
         rate: Math.max(0.6, Math.min(2.0, Number(parsed.rate) || 1.0)),
         pitch: Math.max(0.7, Math.min(1.4, Number(parsed.pitch) || 1.0))
       };
     }
   } catch (err) { /* noop */ }
-  return { voiceName: '', rate: 1.0, pitch: 1.0 };
+  return { voiceName: DEFAULT_CLOUD_TTS_VOICE, rate: 1.0, pitch: 1.0 };
 }
 
 let prefs = loadPrefs();
-let voicesCache = [];
-let piperInstalled = false;
-let kokoroInstalled = false;
+let localVoicesCache = [];
+let voicesCache = CLOUD_TTS_VOICES.slice();
 let queueChunks = [];
+let chunkCumulativeChars = [];
+let totalQueueChars = 0;
 let currentIndex = 0;
 let currentTitle = '';
-let status = 'idle'; // 'idle' | 'playing' | 'paused'
+let status = 'idle'; // 'idle' | 'loading' | 'playing' | 'paused'
+let activeEngine = ''; // '' | 'cloud' | 'android' | 'web'
+let activeEngineBadge = '';
+let fallbackNotice = '';
+let lastFallbackToastReason = '';
 let activeUtteranceId = '';
 let nativeListenerBound = false;
+let playbackToken = 0;
+
+// Estado do player de áudio HTML5 (usado pelo Google Cloud TTS)
+let activeAudio = null;
+let activeAudioChunkIdx = -1;
+let activeAbortController = null;
+let prefetchAbortController = null;
+let chunkCurrentTime = 0;
+let chunkDuration = 0;
+let lastProgressNotifyTs = 0;
+
+// Cache LRU em memória de áudios MP3 sintetizados nesta sessão (evita cobrar de novo ao voltar)
+const audioCache = new Map(); // key -> { url, voiceName, text }
 
 function savePrefs() {
   try {
@@ -62,6 +100,80 @@ function isNativeTtsAvailable() {
   return Boolean(p && typeof p.ttsSpeak === 'function');
 }
 
+function clearAudioCache() {
+  for (const entry of audioCache.values()) {
+    try { URL.revokeObjectURL(entry.url); } catch (err) { /* noop */ }
+  }
+  audioCache.clear();
+}
+
+function makeAudioCacheKey(voiceName, text) {
+  return `${voiceName}::${text}`;
+}
+
+function putAudioCache(voiceName, text, blob) {
+  const key = makeAudioCacheKey(voiceName, text);
+  if (audioCache.has(key)) {
+    const existing = audioCache.get(key);
+    audioCache.delete(key);
+    audioCache.set(key, existing);
+    return existing.url;
+  }
+  const url = URL.createObjectURL(blob);
+  audioCache.set(key, { url, voiceName, text });
+  while (audioCache.size > MAX_AUDIO_CACHE_ENTRIES) {
+    const oldestKey = audioCache.keys().next().value;
+    const oldest = audioCache.get(oldestKey);
+    audioCache.delete(oldestKey);
+    if (oldest && oldest.url && (!activeAudio || activeAudio.src !== oldest.url)) {
+      try { URL.revokeObjectURL(oldest.url); } catch (err) { /* noop */ }
+    }
+  }
+  return url;
+}
+
+function getCachedAudioUrl(voiceName, text) {
+  const key = makeAudioCacheKey(voiceName, text);
+  const hit = audioCache.get(key);
+  if (!hit) return '';
+  audioCache.delete(key);
+  audioCache.set(key, hit);
+  return hit.url;
+}
+
+function rebuildVoicesList() {
+  voicesCache = [
+    ...CLOUD_TTS_VOICES,
+    ...localVoicesCache
+  ];
+}
+
+function computeProgressMetrics() {
+  if (!queueChunks.length || totalQueueChars <= 0) {
+    return {
+      progressRatio: 0,
+      elapsedSeconds: 0,
+      totalEstimatedSeconds: 0
+    };
+  }
+  const rate = Math.max(0.6, Number(prefs.rate) || 1.0);
+  const charsBefore = chunkCumulativeChars[currentIndex] || 0;
+  const curChunkLen = (queueChunks[currentIndex] || '').length;
+  const chunkFrac = (activeEngine === 'cloud' && chunkDuration > 0)
+    ? Math.max(0, Math.min(1, chunkCurrentTime / chunkDuration))
+    : 0;
+  const effectiveChars = charsBefore + curChunkLen * chunkFrac;
+  const progressRatio = Math.max(0, Math.min(1, effectiveChars / totalQueueChars));
+  const totalEstimatedSeconds = Math.max(1, Math.round(totalQueueChars / (CHARS_PER_SEC_AT_1X * rate)));
+  const elapsedSeconds = Math.min(totalEstimatedSeconds, Math.round(totalEstimatedSeconds * progressRatio));
+
+  return {
+    progressRatio,
+    elapsedSeconds,
+    totalEstimatedSeconds
+  };
+}
+
 function notify() {
   const snap = getTtsState();
   for (const fn of stateListeners) {
@@ -77,6 +189,11 @@ export function subscribeTtsState(fn) {
 }
 
 export function getTtsState() {
+  const selectedCloudVoice = isCloudTtsVoiceName(prefs.voiceName)
+    ? prefs.voiceName
+    : DEFAULT_CLOUD_TTS_VOICE;
+  const metrics = computeProgressMetrics();
+
   return {
     status,
     title: currentTitle,
@@ -87,15 +204,28 @@ export function getTtsState() {
     rate: prefs.rate,
     pitch: prefs.pitch,
     voices: voicesCache.slice(),
-    piperInstalled,
-    kokoroInstalled,
+    activeEngine,
+    activeEngineBadge,
+    fallbackNotice,
+    chunkCurrentTime,
+    chunkDuration,
+    progressRatio: metrics.progressRatio,
+    elapsedSeconds: metrics.elapsedSeconds,
+    totalEstimatedSeconds: metrics.totalEstimatedSeconds,
+    cloudStatus: getCloudTtsStatusSnapshot(selectedCloudVoice),
     isNative: isNativeTtsAvailable()
   };
 }
 
 export function updateTtsPrefs(partial = {}) {
   if (!partial || typeof partial !== 'object') return;
-  if (typeof partial.voiceName === 'string') prefs.voiceName = partial.voiceName;
+  const prevVoice = prefs.voiceName;
+  const prevRate = prefs.rate;
+  const prevPitch = prefs.pitch;
+
+  if (typeof partial.voiceName === 'string') {
+    prefs.voiceName = partial.voiceName.trim() || DEFAULT_CLOUD_TTS_VOICE;
+  }
   if (typeof partial.rate === 'number' && Number.isFinite(partial.rate)) {
     prefs.rate = Math.max(0.6, Math.min(2.0, partial.rate));
   }
@@ -103,9 +233,26 @@ export function updateTtsPrefs(partial = {}) {
     prefs.pitch = Math.max(0.7, Math.min(1.4, partial.pitch));
   }
   savePrefs();
+
+  const voiceChanged = prefs.voiceName !== prevVoice;
+  const rateChanged = Math.abs(prefs.rate - prevRate) > 0.005;
+  const pitchChanged = Math.abs(prefs.pitch - prevPitch) > 0.005;
+
+  if (voiceChanged) {
+    lastFallbackToastReason = '';
+    fallbackNotice = '';
+  }
+
+  // No Cloud TTS, ajustar velocidade NÃO precisa re-sintetizar na API (0 custo extra!)
+  if (activeEngine === 'cloud' && activeAudio && !voiceChanged && !pitchChanged && rateChanged) {
+    try { activeAudio.playbackRate = prefs.rate; } catch (err) { /* noop */ }
+    notify();
+    return;
+  }
+
   notify();
 
-  if (status === 'playing') {
+  if ((status === 'playing' || status === 'loading') && (voiceChanged || rateChanged || pitchChanged)) {
     speakCurrentChunk();
   }
 }
@@ -117,11 +264,12 @@ function splitTextIntoChunks(rawText) {
     .trim();
   if (!clean) return [];
 
+  const MAX_CHUNK_LEN = 680;
   const paragraphs = clean.split(/\n+/).map((p) => p.trim()).filter(Boolean);
   const chunks = [];
 
   for (const para of paragraphs) {
-    if (para.length <= 360) {
+    if (para.length <= MAX_CHUNK_LEN) {
       chunks.push(para);
       continue;
     }
@@ -129,17 +277,17 @@ function splitTextIntoChunks(rawText) {
     let buf = '';
     for (const s of sentences) {
       if (!s) continue;
-      if ((buf + ' ' + s).trim().length <= 360) {
+      if ((buf + ' ' + s).trim().length <= MAX_CHUNK_LEN) {
         buf = (buf ? `${buf} ${s}` : s).trim();
       } else {
         if (buf) chunks.push(buf);
-        if (s.length <= 360) {
+        if (s.length <= MAX_CHUNK_LEN) {
           buf = s;
         } else {
           const words = s.split(/\s+/);
           let wBuf = '';
           for (const w of words) {
-            if ((wBuf + ' ' + w).trim().length <= 340) {
+            if ((wBuf + ' ' + w).trim().length <= MAX_CHUNK_LEN - 20) {
               wBuf = (wBuf ? `${wBuf} ${w}` : w).trim();
             } else {
               if (wBuf) chunks.push(wBuf);
@@ -156,6 +304,51 @@ function splitTextIntoChunks(rawText) {
   return chunks;
 }
 
+function indexQueueLengths(chunks) {
+  chunkCumulativeChars = [];
+  let acc = 0;
+  for (let i = 0; i < chunks.length; i++) {
+    chunkCumulativeChars.push(acc);
+    acc += (chunks[i] || '').length;
+  }
+  totalQueueChars = acc;
+}
+
+function cancelCloudRequestsAndAudio({ keepAudio = false } = {}) {
+  if (activeAbortController) {
+    try { activeAbortController.abort(); } catch (err) { /* noop */ }
+    activeAbortController = null;
+  }
+  if (prefetchAbortController) {
+    try { prefetchAbortController.abort(); } catch (err) { /* noop */ }
+    prefetchAbortController = null;
+  }
+  if (!keepAudio && activeAudio) {
+    try {
+      activeAudio.onended = null;
+      activeAudio.onerror = null;
+      activeAudio.ontimeupdate = null;
+      activeAudio.onloadedmetadata = null;
+      activeAudio.pause();
+      activeAudio.removeAttribute('src');
+      activeAudio.load();
+    } catch (err) { /* noop */ }
+    activeAudio = null;
+    activeAudioChunkIdx = -1;
+    chunkCurrentTime = 0;
+    chunkDuration = 0;
+  }
+}
+
+function stopLocalSpeech() {
+  activeUtteranceId = '';
+  if (isNativeTtsAvailable()) {
+    getBibleCorePlugin().ttsStop().catch(() => {});
+  } else if (typeof window !== 'undefined' && window.speechSynthesis) {
+    try { window.speechSynthesis.cancel(); } catch (err) { /* noop */ }
+  }
+}
+
 function bindNativeTtsEventsOnce() {
   if (nativeListenerBound) return;
   const plugin = getBibleCorePlugin();
@@ -164,14 +357,14 @@ function bindNativeTtsEventsOnce() {
 
   plugin.addListener('ttsDone', (info) => {
     const uid = info && info.utteranceId ? String(info.utteranceId) : '';
-    if (status !== 'playing') return;
+    if (status !== 'playing' || activeEngine !== 'android') return;
     if (uid && activeUtteranceId && uid !== activeUtteranceId) return;
     advanceChunkAfterDone();
   });
 
   plugin.addListener('ttsError', (info) => {
     const uid = info && info.utteranceId ? String(info.utteranceId) : '';
-    if (status !== 'playing') return;
+    if (status !== 'playing' || activeEngine !== 'android') return;
     if (uid && activeUtteranceId && uid !== activeUtteranceId) return;
     status = 'paused';
     notify();
@@ -185,12 +378,17 @@ function advanceChunkAfterDone() {
   if (status !== 'playing') return;
   if (currentIndex + 1 < queueChunks.length) {
     currentIndex++;
+    chunkCurrentTime = 0;
+    chunkDuration = 0;
     notify();
     speakCurrentChunk();
   } else {
+    cancelCloudRequestsAndAudio();
     status = 'idle';
     currentIndex = 0;
     activeUtteranceId = '';
+    chunkCurrentTime = 0;
+    chunkDuration = 0;
     notify();
   }
 }
@@ -200,97 +398,115 @@ export async function loadPortugueseTtsVoices() {
     try {
       const res = await getBibleCorePlugin().ttsGetVoices();
       const list = Array.isArray(res && res.voices) ? res.voices : [];
-      piperInstalled = Boolean(res && res.piperInstalled);
-      kokoroInstalled = Boolean(res && res.kokoroInstalled);
-      voicesCache = list;
-
-      const currentStillExists = prefs.voiceName && list.some((v) => v.name === prefs.voiceName);
-      if (!currentStillExists && list.length) {
-        const preferred =
-          list.find((v) => v.engine === 'piper') ||
-          list.find((v) => v.engine === 'kokoro') ||
-          list.find((v) => v.offline) ||
-          list[0];
-        if (preferred) {
-          prefs.voiceName = preferred.name;
-          savePrefs();
-        }
-      }
-      notify();
-      return voicesCache;
+      localVoicesCache = list.filter((v) => v && v.engine === 'android');
     } catch (err) {
-      return voicesCache;
+      // mantém cache atual
     }
-  }
-
-  if (typeof window !== 'undefined' && window.speechSynthesis) {
+  } else if (typeof window !== 'undefined' && window.speechSynthesis) {
     const all = window.speechSynthesis.getVoices() || [];
-    voicesCache = all
+    localVoicesCache = all
       .filter((v) => v && String(v.lang || '').toLowerCase().startsWith('pt'))
       .map((v) => ({
         name: v.name,
-        label: `${v.name} (${v.lang}${v.localService ? ' • Offline' : ''})`,
+        shortLabel: `${v.name} (Local)`,
+        label: `Local — ${v.name} (${v.lang}${v.localService ? ' • Offline' : ''})`,
         locale: v.lang,
         offline: Boolean(v.localService),
         quality: 400,
+        badge: 'Local',
         engine: 'web'
       }));
-    notify();
   }
+
+  rebuildVoicesList();
+
+  const currentStillExists = prefs.voiceName && voicesCache.some((v) => v.name === prefs.voiceName);
+  if (!currentStillExists) {
+    prefs.voiceName = DEFAULT_CLOUD_TTS_VOICE;
+    savePrefs();
+  }
+
+  notify();
   return voicesCache;
 }
 
-async function speakCurrentChunk() {
-  const text = queueChunks[currentIndex];
-  if (!text) {
-    stopTts();
-    return;
+function resolveDefaultLocalVoiceName() {
+  if (!isCloudTtsVoiceName(prefs.voiceName) && prefs.voiceName) {
+    return prefs.voiceName;
+  }
+  const preferredLocal = localVoicesCache.find((v) => v.offline) || localVoicesCache[0];
+  return preferredLocal ? preferredLocal.name : '';
+}
+
+async function speakChunkLocally(text, token, reasonNotice = '') {
+  if (token !== playbackToken) return;
+  cancelCloudRequestsAndAudio();
+
+  if (reasonNotice) {
+    fallbackNotice = reasonNotice;
+    if (reasonNotice !== lastFallbackToastReason) {
+      lastFallbackToastReason = reasonNotice;
+      emitTtsToast(reasonNotice);
+    }
   }
 
   const uid = `utt_${Date.now()}_${currentIndex}`;
   activeUtteranceId = uid;
+  const localVoiceName = resolveDefaultLocalVoiceName();
 
   if (isNativeTtsAvailable()) {
+    activeEngine = 'android';
+    activeEngineBadge = 'Android Local';
+    status = 'playing';
+    notify();
+
     bindNativeTtsEventsOnce();
     try {
       const res = await getBibleCorePlugin().ttsSpeak({
         text,
-        voiceName: prefs.voiceName,
+        voiceName: localVoiceName,
         rate: prefs.rate,
         pitch: prefs.pitch,
         utteranceId: uid
       });
+      if (token !== playbackToken) return;
       if (!res || !res.ok) {
         status = 'paused';
         notify();
-        emitTtsToast((res && res.error) || 'Não foi possível reproduzir o áudio.');
+        emitTtsToast((res && res.error) || 'Não foi possível reproduzir o áudio no Android.');
       }
     } catch (err) {
+      if (token !== playbackToken) return;
       status = 'paused';
       notify();
-      emitTtsToast((err && err.message) || 'Erro ao acionar o motor de voz.');
+      emitTtsToast((err && err.message) || 'Erro ao acionar o motor de voz local do Android.');
     }
     return;
   }
 
   if (typeof window !== 'undefined' && window.speechSynthesis) {
+    activeEngine = 'web';
+    activeEngineBadge = 'Voz Local';
+    status = 'playing';
+    notify();
+
     try {
       window.speechSynthesis.cancel();
       const utt = new SpeechSynthesisUtterance(text);
       utt.lang = 'pt-BR';
       utt.rate = prefs.rate;
       utt.pitch = prefs.pitch;
-      if (prefs.voiceName) {
-        const vObj = (window.speechSynthesis.getVoices() || []).find((v) => v.name === prefs.voiceName);
+      if (localVoiceName) {
+        const vObj = (window.speechSynthesis.getVoices() || []).find((v) => v.name === localVoiceName);
         if (vObj) utt.voice = vObj;
       }
       utt.onend = () => {
-        if (activeUtteranceId === uid && status === 'playing') {
+        if (token === playbackToken && activeUtteranceId === uid && status === 'playing') {
           advanceChunkAfterDone();
         }
       };
       utt.onerror = () => {
-        if (activeUtteranceId === uid && status === 'playing') {
+        if (token === playbackToken && activeUtteranceId === uid && status === 'playing') {
           status = 'paused';
           notify();
         }
@@ -300,7 +516,171 @@ async function speakCurrentChunk() {
       status = 'paused';
       notify();
     }
+    return;
   }
+
+  status = 'paused';
+  notify();
+  emitTtsToast('Nenhum motor de voz local disponível neste dispositivo.');
+}
+
+function prefetchNextCloudChunk(nextIdx, voiceName, token) {
+  if (token !== playbackToken) return;
+  if (nextIdx < 0 || nextIdx >= queueChunks.length) return;
+  const nextText = queueChunks[nextIdx];
+  if (!nextText) return;
+  if (getCachedAudioUrl(voiceName, nextText)) return;
+
+  // Só faz pré-carregamento se o orçamento permitir com folga
+  const check = checkCloudTtsBudget(voiceName, nextText);
+  if (!check.allowed) return;
+
+  if (prefetchAbortController) {
+    try { prefetchAbortController.abort(); } catch (err) { /* noop */ }
+  }
+  const ctrl = new AbortController();
+  prefetchAbortController = ctrl;
+
+  synthesizeCloudTts({
+    text: nextText,
+    voiceName,
+    rate: 1.0, // Sintetiza em 1.0x e aplica prefs.rate no HTMLAudioElement.playbackRate
+    pitch: prefs.pitch,
+    signal: ctrl.signal
+  }).then((res) => {
+    if (token !== playbackToken || ctrl.signal.aborted) return;
+    if (res && res.ok && res.blob) {
+      putAudioCache(voiceName, nextText, res.blob);
+      notify();
+    }
+  }).catch(() => {});
+}
+
+async function playCloudAudioUrl(url, voiceMeta, token, chunkIdx) {
+  if (token !== playbackToken) return;
+  cancelCloudRequestsAndAudio();
+
+  const audio = new Audio(url);
+  audio.preload = 'auto';
+  audio.playbackRate = prefs.rate;
+  activeAudio = audio;
+  activeAudioChunkIdx = chunkIdx;
+  activeEngine = 'cloud';
+  activeEngineBadge = voiceMeta.badge || 'Cloud TTS';
+  fallbackNotice = '';
+  chunkCurrentTime = 0;
+  chunkDuration = 0;
+
+  audio.onloadedmetadata = () => {
+    if (token !== playbackToken || activeAudio !== audio) return;
+    chunkDuration = Number.isFinite(audio.duration) ? audio.duration : 0;
+    notify();
+  };
+
+  audio.ontimeupdate = () => {
+    if (token !== playbackToken || activeAudio !== audio) return;
+    chunkCurrentTime = Number.isFinite(audio.currentTime) ? audio.currentTime : 0;
+    if (Number.isFinite(audio.duration) && audio.duration > 0) {
+      chunkDuration = audio.duration;
+    }
+    const now = Date.now();
+    if (now - lastProgressNotifyTs >= 280) {
+      lastProgressNotifyTs = now;
+      notify();
+    }
+  };
+
+  audio.onended = () => {
+    if (token !== playbackToken || activeAudio !== audio) return;
+    if (status === 'playing') {
+      advanceChunkAfterDone();
+    }
+  };
+
+  audio.onerror = () => {
+    if (token !== playbackToken || activeAudio !== audio) return;
+    speakChunkLocally(queueChunks[chunkIdx] || '', token, 'Falha ao reproduzir áudio Cloud. Usando voz local do Android.');
+  };
+
+  try {
+    await audio.play();
+    if (token !== playbackToken) {
+      try { audio.pause(); } catch (err) { /* noop */ }
+      return;
+    }
+    status = 'playing';
+    notify();
+    prefetchNextCloudChunk(chunkIdx + 1, voiceMeta.name, token);
+  } catch (err) {
+    if (token !== playbackToken) return;
+    status = 'paused';
+    notify();
+    emitTtsToast('Toque em Reproduzir para iniciar o áudio.');
+  }
+}
+
+async function speakCurrentChunk() {
+  const text = queueChunks[currentIndex];
+  if (!text) {
+    stopTts();
+    return;
+  }
+
+  const token = ++playbackToken;
+  const chunkIdx = currentIndex;
+  stopLocalSpeech();
+  cancelCloudRequestsAndAudio();
+
+  const wantsCloud = !prefs.voiceName || isCloudTtsVoiceName(prefs.voiceName);
+  if (!wantsCloud) {
+    await speakChunkLocally(text, token, '');
+    return;
+  }
+
+  const voiceMeta = getCloudTtsVoiceMeta(prefs.voiceName || DEFAULT_CLOUD_TTS_VOICE);
+  const cachedUrl = getCachedAudioUrl(voiceMeta.name, text);
+  if (cachedUrl) {
+    await playCloudAudioUrl(cachedUrl, voiceMeta, token, chunkIdx);
+    return;
+  }
+
+  // Checa limite ANTES de exibir estado de carregamento na nuvem
+  const preCheck = checkCloudTtsBudget(voiceMeta.name, text);
+  if (!preCheck.allowed) {
+    await speakChunkLocally(text, token, preCheck.reason || 'Limite de créditos atingido. Usando voz local do Android.');
+    return;
+  }
+
+  status = 'loading';
+  activeEngine = 'cloud';
+  activeEngineBadge = voiceMeta.badge || 'Cloud TTS';
+  notify();
+
+  const ctrl = new AbortController();
+  activeAbortController = ctrl;
+
+  const res = await synthesizeCloudTts({
+    text,
+    voiceName: voiceMeta.name,
+    rate: 1.0, // Sintetiza em 1.0x para que mudança de velocidade no player seja instantânea e sem custo extra
+    pitch: prefs.pitch,
+    signal: ctrl.signal
+  });
+
+  if (token !== playbackToken || ctrl.signal.aborted) return;
+
+  if (!res || !res.ok || !res.blob) {
+    if (res && res.aborted) return;
+    await speakChunkLocally(
+      text,
+      token,
+      (res && res.reason) || 'Google Cloud TTS indisponível. Alternando para voz local do Android.'
+    );
+    return;
+  }
+
+  const url = putAudioCache(voiceMeta.name, text, res.blob);
+  await playCloudAudioUrl(url, voiceMeta, token, chunkIdx);
 }
 
 export async function startTtsReading({ text = '', title = 'Leitura em voz alta' } = {}) {
@@ -311,29 +691,53 @@ export async function startTtsReading({ text = '', title = 'Leitura em voz alta'
   await loadPortugueseTtsVoices().catch(() => {});
 
   queueChunks = chunks;
+  indexQueueLengths(chunks);
   currentIndex = 0;
   currentTitle = String(title || 'Leitura em voz alta');
-  status = 'playing';
+  lastFallbackToastReason = '';
+  fallbackNotice = '';
+  status = 'loading';
   notify();
   await speakCurrentChunk();
   return true;
 }
 
 export function pauseTts() {
-  if (status !== 'playing') return;
-  status = 'paused';
-  activeUtteranceId = '';
-  if (isNativeTtsAvailable()) {
-    getBibleCorePlugin().ttsStop().catch(() => {});
-  } else if (typeof window !== 'undefined' && window.speechSynthesis) {
-    try { window.speechSynthesis.cancel(); } catch (err) { /* noop */ }
+  if (status !== 'playing' && status !== 'loading') return;
+
+  if (status === 'loading') {
+    playbackToken++;
+    cancelCloudRequestsAndAudio();
+    status = 'paused';
+    notify();
+    return;
   }
+
+  status = 'paused';
+  if (activeEngine === 'cloud' && activeAudio) {
+    try { activeAudio.pause(); } catch (err) { /* noop */ }
+    notify();
+    return;
+  }
+
+  stopLocalSpeech();
   notify();
 }
 
 export function resumeTts() {
   if (!queueChunks.length) return;
-  if (status === 'playing') return;
+  if (status === 'playing' || status === 'loading') return;
+
+  if (activeEngine === 'cloud' && activeAudio && activeAudioChunkIdx === currentIndex && activeAudio.src) {
+    status = 'playing';
+    try { activeAudio.playbackRate = prefs.rate; } catch (err) { /* noop */ }
+    notify();
+    activeAudio.play().catch(() => {
+      speakCurrentChunk();
+    });
+    return;
+  }
+
   status = 'playing';
   notify();
   speakCurrentChunk();
@@ -344,23 +748,84 @@ export function stepTtsChunk(delta) {
   const next = Math.max(0, Math.min(queueChunks.length - 1, currentIndex + Number(delta || 0)));
   if (next === currentIndex && status === 'playing') return;
   currentIndex = next;
+  chunkCurrentTime = 0;
+  chunkDuration = 0;
   status = 'playing';
   notify();
   speakCurrentChunk();
 }
 
+export function seekTtsToChunk(targetIndex) {
+  if (!queueChunks.length) return;
+  const clamped = Math.max(0, Math.min(queueChunks.length - 1, Math.round(Number(targetIndex) || 0)));
+  currentIndex = clamped;
+  chunkCurrentTime = 0;
+  chunkDuration = 0;
+  const shouldPlay = status === 'playing' || status === 'loading';
+  notify();
+  if (shouldPlay) {
+    speakCurrentChunk();
+  } else {
+    cancelCloudRequestsAndAudio();
+    stopLocalSpeech();
+    status = 'paused';
+    notify();
+  }
+}
+
+export function seekTtsBySeconds(deltaSeconds = 10) {
+  if (!queueChunks.length) return;
+  const delta = Number(deltaSeconds) || 0;
+  if (!delta) return;
+
+  if (activeEngine === 'cloud' && activeAudio && Number.isFinite(activeAudio.duration) && activeAudio.duration > 0) {
+    const nextTime = activeAudio.currentTime + delta;
+    if (nextTime < 0) {
+      if (currentIndex > 0) {
+        stepTtsChunk(-1);
+      } else {
+        activeAudio.currentTime = 0;
+        chunkCurrentTime = 0;
+        notify();
+      }
+      return;
+    }
+    if (nextTime >= activeAudio.duration - 0.15) {
+      if (currentIndex + 1 < queueChunks.length) {
+        stepTtsChunk(1);
+      } else {
+        activeAudio.currentTime = Math.max(0, activeAudio.duration - 0.1);
+        chunkCurrentTime = activeAudio.currentTime;
+        notify();
+      }
+      return;
+    }
+    activeAudio.currentTime = nextTime;
+    chunkCurrentTime = nextTime;
+    notify();
+    return;
+  }
+
+  // No Android local (sem seek intra-trecho), pula 1 trecho para trás/frente
+  stepTtsChunk(delta < 0 ? -1 : 1);
+}
+
 export async function stopTts({ keepQueue = false } = {}) {
+  playbackToken++;
   status = 'idle';
-  activeUtteranceId = '';
+  cancelCloudRequestsAndAudio();
+  stopLocalSpeech();
+  activeEngine = '';
+  activeEngineBadge = '';
+  fallbackNotice = '';
+
   if (!keepQueue) {
     queueChunks = [];
+    chunkCumulativeChars = [];
+    totalQueueChars = 0;
     currentIndex = 0;
     currentTitle = '';
-  }
-  if (isNativeTtsAvailable()) {
-    try { await getBibleCorePlugin().ttsStop(); } catch (err) { /* noop */ }
-  } else if (typeof window !== 'undefined' && window.speechSynthesis) {
-    try { window.speechSynthesis.cancel(); } catch (err) { /* noop */ }
+    clearAudioCache();
   }
   notify();
 }

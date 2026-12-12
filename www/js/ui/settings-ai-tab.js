@@ -27,6 +27,13 @@ import {
   listSavedAiSessions,
   deleteSavedAiSession
 } from '../ai/gemini-orchestrator.js';
+import {
+  getCloudTtsConfig,
+  updateCloudTtsConfig,
+  getCloudTtsStatusSnapshot,
+  resetCloudTtsMonthlyPause,
+  testCloudTtsConnection
+} from '../ai/cloud-tts-client.js';
 
 function escapeHtml(str) {
   return String(str || '')
@@ -49,13 +56,16 @@ function logInstanceTestError(instance, err) {
 export function createAiSettingsTab({ modal, isModalOpen, isTabActive }) {
   let showProKeyPlain = false;
   let showFreeKeyPlain = false;
-  let testingInstance = ''; // '' | 'pro' | 'free'
+  let testingInstance = ''; // '' | 'pro' | 'free' | 'tts'
   let proTestMsg = '';
   let freeTestMsg = '';
+  let ttsTestMsg = '';
 
   function render() {
     const cfg = getGeminiConfig();
     const status = getDualInstanceStatusSnapshot();
+    const ttsCfg = getCloudTtsConfig();
+    const ttsStatus = getCloudTtsStatusSnapshot();
     const usage = getDailyUsageSnapshot();
     const sessions = listSavedAiSessions();
     const proDaily = (usage.byInstance && usage.byInstance.pro) || { requests: 0, totalTokens: 0, byModel: {} };
@@ -208,6 +218,57 @@ export function createAiSettingsTab({ modal, isModalOpen, isTabActive }) {
         ${freeTestMsg ? `
           <div style="margin-top:8px;font-size:12.8px;font-weight:600;line-height:1.45;word-break:break-word;color:${freeTestMsg.startsWith('Erro') ? '#c62828' : 'var(--accent)'};">
             ${escapeHtml(freeTestMsg)}
+          </div>
+        ` : ''}
+      </div>
+
+      <div class="settings-card">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:4px;">
+          <div class="row-title">Leitura em Voz Alta — Google Cloud Text-to-Speech</div>
+          <label style="display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;cursor:pointer;">
+            <input type="checkbox" id="cfg-tts-cloud-enabled" ${ttsCfg.enabled ? 'checked' : ''} />
+            <span>Ativo</span>
+          </label>
+        </div>
+        <p class="row-sub" style="margin:0 0 8px;">
+          Usa automaticamente a <strong>chave Pro (Projeto A)</strong> para vozes neurais PT-BR. Controla a franquia gratuita mensal e o teto de <strong>US$ ${cfg.proMonthlyBudgetUsd.toFixed(2)}</strong> dos créditos Pro; ao atingir o limite ou ficar sem internet, alterna sozinho para a <strong>voz local do Android</strong>.
+        </p>
+
+        <div style="padding:8px 10px;border-radius:8px;border:1px solid var(--border);background:var(--bg-app);font-size:12.6px;margin-bottom:10px;display:flex;flex-direction:column;gap:4px;">
+          <div>
+            <strong>Status atual:</strong>
+            <span style="color:${ttsStatus.availableNow ? '#15803d' : '#b45309'};font-weight:700;">
+              ${ttsStatus.availableNow ? 'Google Cloud TTS pronto' : 'Contingência Android Local ativa'}
+            </span>
+          </div>
+          ${!ttsStatus.availableNow && ttsStatus.reason ? `<div class="row-sub">${escapeHtml(ttsStatus.reason)}</div>` : ''}
+          <div class="row-sub">
+            Mês ${escapeHtml(ttsStatus.month)}: <strong>${ttsStatus.totalBytes.toLocaleString('pt-BR')}</strong> caracteres enviados (${ttsStatus.requests} req.) •
+            Franquia grátis (${escapeHtml(ttsStatus.tierLabel)}): <strong>${ttsStatus.freeTierPct}%</strong> •
+            Custo Cloud TTS: <strong>US$ ${ttsStatus.cloudTtsUsd.toFixed(3)}</strong>
+          </div>
+        </div>
+
+        <label style="display:flex;align-items:flex-start;gap:8px;font-size:12.8px;margin-bottom:10px;cursor:pointer;">
+          <input type="checkbox" id="cfg-tts-allow-pro" ${ttsCfg.allowProCreditsAfterFreeTier ? 'checked' : ''} style="margin-top:2px;" />
+          <span>Usar também os créditos Pro (até o teto mensal de US$ ${cfg.proMonthlyBudgetUsd.toFixed(2)}) após terminar a franquia gratuita do Cloud TTS. Se desmarcado, alterna para o Android local assim que a franquia gratuita acabar.</span>
+        </label>
+
+        ${ttsStatus.pausedThisMonth ? `
+          <div style="margin-bottom:10px;padding:8px 10px;border-radius:8px;border:1px solid rgba(217,119,6,0.45);background:rgba(245,158,11,0.12);font-size:12.5px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+            <span><strong>Cloud TTS pausado neste mês:</strong> ${escapeHtml(ttsStatus.pausedReason || 'Limite atingido.')}</span>
+            <button type="button" class="secondary-btn" id="cfg-tts-unpause">Reativar Cloud TTS</button>
+          </div>
+        ` : ''}
+
+        <div class="browser-actions" style="margin-bottom:0;">
+          <button type="button" class="secondary-btn" id="cfg-tts-test" ${testingInstance ? 'disabled' : ''}>
+            ${testingInstance === 'tts' ? 'Testando Cloud TTS...' : 'Testar Cloud TTS'}
+          </button>
+        </div>
+        ${ttsTestMsg ? `
+          <div style="margin-top:8px;font-size:12.6px;font-weight:600;line-height:1.45;word-break:break-word;color:${ttsTestMsg.startsWith('Erro') ? '#c62828' : 'var(--accent)'};">
+            ${escapeHtml(ttsTestMsg)}
           </div>
         ` : ''}
       </div>
@@ -392,6 +453,53 @@ export function createAiSettingsTab({ modal, isModalOpen, isTabActive }) {
         if (!isModalOpen()) return;
         testingInstance = '';
         freeTestMsg = `Erro na Free: ${(err && err.message) || 'Falha na conexão.'}`;
+      }
+      if (isModalOpen() && isTabActive('gemini')) render();
+    });
+
+    modal.body.querySelector('#cfg-tts-cloud-enabled')?.addEventListener('change', (ev) => {
+      updateCloudTtsConfig({ enabled: Boolean(ev.target.checked) });
+      eventBus.emit(EVENTS.TOAST, ev.target.checked ? 'Google Cloud TTS ativado.' : 'Cloud TTS desativado (usando Android local).');
+      render();
+    });
+
+    modal.body.querySelector('#cfg-tts-allow-pro')?.addEventListener('change', (ev) => {
+      updateCloudTtsConfig({ allowProCreditsAfterFreeTier: Boolean(ev.target.checked) });
+      render();
+    });
+
+    modal.body.querySelector('#cfg-tts-unpause')?.addEventListener('click', () => {
+      resetCloudTtsMonthlyPause();
+      ttsTestMsg = 'Cloud TTS reativado para este mês.';
+      eventBus.emit(EVENTS.TOAST, ttsTestMsg);
+      render();
+    });
+
+    modal.body.querySelector('#cfg-tts-test')?.addEventListener('click', async () => {
+      testingInstance = 'tts';
+      ttsTestMsg = 'Testando Google Cloud Text-to-Speech (pt-BR-Neural2-A)...';
+      render();
+      try {
+        const res = await testCloudTtsConnection();
+        if (!isModalOpen()) return;
+        testingInstance = '';
+        if (res.ok) {
+          ttsTestMsg = res.message;
+          if (res.blob) {
+            try {
+              const url = URL.createObjectURL(res.blob);
+              const audio = new Audio(url);
+              audio.onended = () => { try { URL.revokeObjectURL(url); } catch (e) { /* noop */ } };
+              audio.play().catch(() => {});
+            } catch (e) { /* noop */ }
+          }
+        } else {
+          ttsTestMsg = `Erro: ${res.message}`;
+        }
+      } catch (err) {
+        if (!isModalOpen()) return;
+        testingInstance = '';
+        ttsTestMsg = `Erro: ${(err && err.message) || 'Falha ao testar Cloud TTS.'}`;
       }
       if (isModalOpen() && isTabActive('gemini')) render();
     });

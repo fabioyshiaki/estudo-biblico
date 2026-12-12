@@ -1,12 +1,14 @@
 /**
- * Barra Flutuante de Leitura em Voz Alta (TTS Offline PT-BR) — v2.0.
+ * Player Flutuante de Leitura em Voz Alta (Google Cloud TTS + Android Local) — v3.0.
+ * - Visual intuitivo inspirado em players de áudio (Spotify/Audible/Podcast):
+ *   modo expandido com barra de progresso interativa, tempo estimado, controles circulares
+ *   (Play/Pause, -10s/+10s, Anterior/Próximo), velocidade rápida, modo Mini-Player recolhível
+ *   e gaveta integrada de seleção de voz + medidor de franquia grátis e créditos Pro.
  * - Remove automaticamente números de versículos (.verse-num), algarismos sobrescritos,
  *   botões, notas e etiquetas linguísticas antes de enviar o texto ao motor de voz.
  * - Lê a partir do texto selecionado com o dedo até o final do capítulo/documento aberto.
- * - Na Bíblia, se não houver texto selecionado no dedo mas houver um versículo selecionado
- *   (.verse-item.is-selected), inicia a leitura a partir desse versículo até o final do capítulo.
- * - Permite escolher entre vozes Piper, Kokoro-82M e Android TTS, ajustar velocidade (0.75x a 2.0x),
- *   pausar/retomar e avançar/voltar parágrafos.
+ * - Na Bíblia, se não houver seleção no dedo mas houver versículo selecionado (.is-selected),
+ *   inicia a leitura a partir desse versículo até o final do capítulo.
  */
 
 import {
@@ -18,10 +20,12 @@ import {
   pauseTts,
   resumeTts,
   stepTtsChunk,
+  seekTtsBySeconds,
+  seekTtsToChunk,
   stopTts
 } from '../core/tts-service.js';
 
-const SPEED_OPTIONS = [0.75, 0.9, 1.0, 1.15, 1.3, 1.5, 1.75, 2.0];
+const SPEED_OPTIONS = [0.75, 0.9, 1.0, 1.15, 1.25, 1.5, 1.75, 2.0];
 
 const NON_READABLE_SELECTOR = [
   '.verse-num',
@@ -80,6 +84,12 @@ let quickBtnEl = null;
 let unsub = null;
 let lastQuickContextKey = '';
 
+// Estado local de interface do player
+let isMinimized = false;
+let showVoiceDrawer = false;
+let isScrubbing = false;
+let lastStructuralKey = '';
+
 function escapeHtml(str) {
   return String(str || '')
     .replace(/&/g, '&amp;')
@@ -87,6 +97,91 @@ function escapeHtml(str) {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
 }
+
+function formatClock(totalSeconds) {
+  const s = Math.max(0, Math.round(Number(totalSeconds) || 0));
+  const hrs = Math.floor(s / 3600);
+  const mins = Math.floor((s % 3600) / 60);
+  const secs = s % 60;
+  const mm = String(mins).padStart(2, '0');
+  const ss = String(secs).padStart(2, '0');
+  return hrs > 0 ? `${hrs}:${mm}:${ss}` : `${mm}:${ss}`;
+}
+
+function formatCompactChars(n) {
+  const num = Math.max(0, Number(n) || 0);
+  if (num >= 1_000_000) return `${(num / 1_000_000).toFixed(2).replace('.', ',')}M`;
+  if (num >= 1_000) return `${Math.round(num / 1000)} mil`;
+  return String(num);
+}
+
+function formatSpeedLabel(rate) {
+  const r = Number(rate) || 1.0;
+  const txt = r.toFixed(2).replace(/\.00$/, '').replace(/(\.\d)0$/, '$1');
+  return `${txt}x`;
+}
+
+function cycleNextSpeed(currentRate) {
+  const cur = Number(currentRate) || 1.0;
+  const idx = SPEED_OPTIONS.findIndex((sp) => Math.abs(sp - cur) < 0.03);
+  if (idx === -1) return 1.0;
+  return SPEED_OPTIONS[(idx + 1) % SPEED_OPTIONS.length];
+}
+
+// ============================================================================
+// ÍCONES SVG DO PLAYER DE ÁUDIO
+// ============================================================================
+
+const IC_PLAY =
+  '<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">' +
+  '<path d="M8 5.14v13.72a1 1 0 0 0 1.52.85l11.1-6.86a1 1 0 0 0 0-1.7L9.52 4.29A1 1 0 0 0 8 5.14z"></path></svg>';
+
+const IC_PAUSE =
+  '<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">' +
+  '<rect x="6" y="4" width="4.5" height="16" rx="1.4"></rect>' +
+  '<rect x="13.5" y="4" width="4.5" height="16" rx="1.4"></rect></svg>';
+
+const IC_PREV =
+  '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">' +
+  '<rect x="4" y="5" width="2.5" height="14" rx="1"></rect>' +
+  '<path d="M19 6.2v11.6a1 1 0 0 1-1.56.83L8.8 12.83a1 1 0 0 1 0-1.66l8.64-5.8A1 1 0 0 1 19 6.2z"></path></svg>';
+
+const IC_NEXT =
+  '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">' +
+  '<rect x="17.5" y="5" width="2.5" height="14" rx="1"></rect>' +
+  '<path d="M5 6.2v11.6a1 1 0 0 0 1.56.83l8.64-5.8a1 1 0 0 0 0-1.66l-8.64-5.8A1 1 0 0 0 5 6.2z"></path></svg>';
+
+const IC_REWIND_10 =
+  '<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"></path>' +
+  '<path d="M3 3v5h5"></path>' +
+  '<text x="12" y="15.3" text-anchor="middle" fill="currentColor" stroke="none" font-size="7.6" font-weight="800" font-family="system-ui,sans-serif">10</text></svg>';
+
+const IC_FORWARD_10 =
+  '<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<path d="M21 12a9 9 0 1 1-3-6.7L21 8"></path>' +
+  '<path d="M21 3v5h-5"></path>' +
+  '<text x="12" y="15.3" text-anchor="middle" fill="currentColor" stroke="none" font-size="7.6" font-weight="800" font-family="system-ui,sans-serif">10</text></svg>';
+
+const IC_SLIDERS =
+  '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<line x1="4" y1="21" x2="4" y2="14"></line><line x1="4" y1="10" x2="4" y2="3"></line>' +
+  '<line x1="12" y1="21" x2="12" y2="12"></line><line x1="12" y1="8" x2="12" y2="3"></line>' +
+  '<line x1="20" y1="21" x2="20" y2="16"></line><line x1="20" y1="12" x2="20" y2="3"></line>' +
+  '<line x1="1" y1="14" x2="7" y2="14"></line><line x1="9" y1="8" x2="15" y2="8"></line>' +
+  '<line x1="17" y1="16" x2="23" y2="16"></line></svg>';
+
+const IC_CHEVRON_DOWN =
+  '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<polyline points="6 9 12 15 18 9"></polyline></svg>';
+
+const IC_CHEVRON_UP =
+  '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<polyline points="18 15 12 9 6 15"></polyline></svg>';
+
+const IC_CLOSE =
+  '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>';
 
 function ensureTtsPlayerStyles() {
   if (typeof document === 'undefined') return;
@@ -116,88 +211,426 @@ function ensureTtsPlayerStyles() {
       background: var(--accent-soft);
       color: var(--accent);
     }
+
+    @keyframes ttsWave {
+      0%, 100% { transform: scaleY(0.35); }
+      50% { transform: scaleY(1); }
+    }
+    @keyframes ttsSpin {
+      to { transform: rotate(360deg); }
+    }
+
     .tts-bar {
       position: fixed;
-      left: 10px;
-      right: 10px;
-      bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+      left: 12px;
+      right: 12px;
+      bottom: calc(12px + env(safe-area-inset-bottom, 0px));
       z-index: 1650;
-      max-width: 720px;
+      max-width: 560px;
       margin: 0 auto;
-      padding: 9px 11px;
-      border-radius: 14px;
-      border: 1.5px solid var(--accent, #274c77);
+      padding: 12px 14px 13px;
+      border-radius: 20px;
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.16));
       background: var(--bg-elevated, var(--bg-surface, #ffffff));
       color: var(--text-main, #1f2328);
-      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.28);
-      font-family: var(--font-ui, system-ui, sans-serif);
+      box-shadow: 0 18px 42px rgba(0, 0, 0, 0.28), 0 2px 8px rgba(0, 0, 0, 0.12);
+      font-family: var(--font-ui, system-ui, -apple-system, sans-serif);
       display: flex;
       flex-direction: column;
-      gap: 7px;
+      gap: 9px;
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      user-select: none;
     }
     .tts-bar.hidden {
       display: none !important;
     }
-    .tts-bar-row {
+    .tts-bar.is-mini {
+      max-width: 460px;
+      padding: 8px 12px;
+      border-radius: 999px;
+      gap: 0;
+      overflow: hidden;
+    }
+
+    /* Mini progress bar no topo da pílula minimizada */
+    .tts-mini-progress-track {
+      position: absolute;
+      left: 18px;
+      right: 18px;
+      top: 0;
+      height: 2.5px;
+      background: rgba(127, 127, 127, 0.18);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .tts-mini-progress-fill {
+      height: 100%;
+      width: 0%;
+      background: var(--accent, #274c77);
+      transition: width 0.25s linear;
+    }
+    .tts-mini-row {
       display: flex;
       align-items: center;
-      justify-content: space-between;
+      gap: 10px;
+      width: 100%;
+    }
+    .tts-mini-meta {
+      flex: 1 1 auto;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+      cursor: pointer;
+    }
+    .tts-mini-title {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text-main);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .tts-mini-sub {
+      font-size: 11px;
+      color: var(--text-muted, #656d76);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Cabeçalho do player expandido */
+    .tts-head {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+    }
+    .tts-eq-box {
+      width: 34px;
+      height: 34px;
+      border-radius: 11px;
+      background: var(--accent-soft, rgba(39, 76, 119, 0.12));
+      color: var(--accent, #274c77);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 2.5px;
+      flex-shrink: 0;
+    }
+    .tts-eq-bar {
+      width: 3px;
+      height: 14px;
+      border-radius: 2px;
+      background: currentColor;
+      transform: scaleY(0.38);
+      transform-origin: center;
+    }
+    .tts-bar.is-playing .tts-eq-bar {
+      animation: ttsWave 0.9s ease-in-out infinite;
+    }
+    .tts-bar.is-playing .tts-eq-bar:nth-child(2) {
+      animation-delay: 0.18s;
+      height: 17px;
+    }
+    .tts-bar.is-playing .tts-eq-bar:nth-child(3) {
+      animation-delay: 0.34s;
+      height: 12px;
+    }
+
+    .tts-head-info {
+      flex: 1 1 auto;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .tts-head-title-line {
+      display: flex;
+      align-items: center;
       gap: 6px;
-      flex-wrap: wrap;
+      min-width: 0;
     }
     .tts-bar-title {
-      font-size: 12.6px;
+      font-size: 13.5px;
       font-weight: 800;
-      color: var(--accent, #274c77);
+      color: var(--text-main, #1f2328);
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
-      flex: 1 1 140px;
       min-width: 0;
     }
+    .tts-engine-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 1.5px 7px;
+      border-radius: 999px;
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.01em;
+      flex-shrink: 0;
+      background: var(--accent-soft, rgba(39, 76, 119, 0.12));
+      color: var(--accent, #274c77);
+    }
+    .tts-engine-badge.is-local {
+      background: rgba(180, 83, 9, 0.13);
+      color: #b45309;
+    }
+    .tts-head-sub {
+      font-size: 11.5px;
+      color: var(--text-muted, #656d76);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .tts-head-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      flex-shrink: 0;
+    }
+
+    .tts-icon-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 34px;
+      height: 34px;
+      border: 0;
+      border-radius: 50%;
+      background: transparent;
+      color: var(--text-main, #1f2328);
+      cursor: pointer;
+      transition: background 0.15s ease, transform 0.1s ease, color 0.15s ease;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .tts-icon-btn:hover:not(:disabled) {
+      background: rgba(127, 127, 127, 0.12);
+    }
+    .tts-icon-btn:active:not(:disabled) {
+      transform: scale(0.92);
+    }
+    .tts-icon-btn:disabled {
+      opacity: 0.32;
+      cursor: default;
+    }
+    .tts-icon-btn.is-active {
+      background: var(--accent-soft, rgba(39, 76, 119, 0.14));
+      color: var(--accent, #274c77);
+    }
+
+    /* Prévia do trecho falado */
     .tts-bar-preview {
-      font-size: 12px;
-      line-height: 1.38;
+      font-size: 12.2px;
+      line-height: 1.4;
       color: var(--text-muted, #5a616a);
+      padding: 6px 10px;
+      border-radius: 10px;
+      background: var(--bg-app, rgba(127, 127, 127, 0.08));
       display: -webkit-box;
       -webkit-line-clamp: 2;
       -webkit-box-orient: vertical;
       overflow: hidden;
     }
-    .tts-ctrl-group {
+    .tts-fallback-note {
+      font-size: 11.2px;
+      line-height: 1.35;
+      padding: 5px 9px;
+      border-radius: 9px;
+      border: 1px solid rgba(180, 83, 9, 0.3);
+      background: rgba(245, 158, 11, 0.1);
+      color: var(--text-main, #1f2328);
+    }
+
+    /* Timeline / Barra de progresso */
+    .tts-timeline {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .tts-scrubber {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 5px;
+      border-radius: 999px;
+      background: rgba(127, 127, 127, 0.22);
+      outline: none;
+      cursor: pointer;
+      margin: 4px 0 2px;
+    }
+    .tts-scrubber::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: var(--accent, #274c77);
+      border: 2px solid var(--bg-elevated, #ffffff);
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.32);
+      cursor: pointer;
+    }
+    .tts-scrubber::-moz-range-thumb {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: var(--accent, #274c77);
+      border: 2px solid var(--bg-elevated, #ffffff);
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.32);
+      cursor: pointer;
+    }
+    .tts-time-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11px;
+      font-variant-numeric: tabular-nums;
+      color: var(--text-muted, #656d76);
+    }
+
+    /* Controles principais estilo player de áudio */
+    .tts-transport {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding-top: 2px;
+    }
+    .tts-transport-center {
       display: inline-flex;
       align-items: center;
-      gap: 5px;
-      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px;
     }
-    .tts-btn {
-      min-height: 32px;
+    .tts-play-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 48px;
+      height: 48px;
+      border: 0;
+      border-radius: 50%;
+      background: var(--accent, #274c77);
+      color: var(--accent-text, #ffffff);
+      box-shadow: 0 6px 16px rgba(0, 0, 0, 0.22);
+      cursor: pointer;
+      transition: transform 0.12s ease, opacity 0.15s ease;
+      -webkit-tap-highlight-color: transparent;
+      flex-shrink: 0;
+    }
+    .tts-play-btn.is-mini-btn {
+      width: 36px;
+      height: 36px;
+      box-shadow: 0 3px 10px rgba(0, 0, 0, 0.18);
+    }
+    .tts-play-btn:active {
+      transform: scale(0.93);
+    }
+    .tts-spinner {
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      border: 2.5px solid rgba(255, 255, 255, 0.35);
+      border-top-color: #ffffff;
+      animation: ttsSpin 0.75s linear infinite;
+    }
+    .tts-speed-pill {
+      min-width: 48px;
+      height: 32px;
       padding: 0 10px;
-      border-radius: 8px;
-      border: 1px solid var(--border, rgba(31, 35, 40, 0.2));
-      background: var(--bg-app, #f5f1e8);
+      border-radius: 999px;
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.18));
+      background: var(--bg-app, rgba(127, 127, 127, 0.08));
       color: var(--text-main, #1f2328);
       font-family: inherit;
       font-size: 12px;
-      font-weight: 700;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
       cursor: pointer;
+      -webkit-tap-highlight-color: transparent;
     }
-    .tts-btn--primary {
-      background: var(--accent, #274c77);
-      border-color: var(--accent, #274c77);
-      color: var(--accent-text, #ffffff);
+
+    /* Gaveta retrátil de Vozes e Créditos */
+    .tts-drawer {
+      margin-top: 2px;
+      padding: 10px 11px;
+      border-radius: 13px;
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.16));
+      background: var(--bg-app, rgba(127, 127, 127, 0.06));
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+    .tts-drawer-label {
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--text-muted, #656d76);
+      margin-bottom: 4px;
+      display: block;
     }
     .tts-select {
-      min-height: 32px;
-      max-width: 210px;
-      padding: 0 7px;
-      border-radius: 8px;
+      width: 100%;
+      min-height: 36px;
+      padding: 0 10px;
+      border-radius: 10px;
       border: 1px solid var(--border, rgba(31, 35, 40, 0.2));
-      background: var(--bg-app, #f5f1e8);
+      background: var(--bg-elevated, var(--bg-surface, #ffffff));
       color: var(--text-main, #1f2328);
       font-family: inherit;
-      font-size: 11.8px;
+      font-size: 12.5px;
       font-weight: 600;
+    }
+    .tts-quota-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .tts-quota-card {
+      padding: 7px 9px;
+      border-radius: 10px;
+      background: var(--bg-elevated, var(--bg-surface, #ffffff));
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .tts-quota-title {
+      font-size: 10.8px;
+      font-weight: 700;
+      color: var(--text-muted, #656d76);
+    }
+    .tts-quota-val {
+      font-size: 11.8px;
+      font-weight: 800;
+      color: var(--text-main, #1f2328);
+      font-variant-numeric: tabular-nums;
+    }
+    .tts-quota-meter {
+      height: 5px;
+      border-radius: 999px;
+      background: rgba(127, 127, 127, 0.18);
+      overflow: hidden;
+    }
+    .tts-quota-meter > i {
+      display: block;
+      height: 100%;
+      border-radius: 999px;
+      background: var(--accent, #274c77);
+    }
+    .tts-quota-meter.is-warn > i {
+      background: #d97706;
+    }
+    .tts-quota-meter.is-full > i {
+      background: #dc2626;
+    }
+    @media (max-width: 440px) {
+      .tts-quota-grid {
+        grid-template-columns: 1fr;
+      }
+      .tts-transport-center {
+        gap: 4px;
+      }
     }
   `;
   document.head.appendChild(st);
@@ -420,61 +853,325 @@ export function extractCurrentScreenReadableText() {
   };
 }
 
+// ============================================================================
+// RENDERIZAÇÃO E ATUALIZAÇÃO CIRÚRGICA DO PLAYER DE ÁUDIO
+// ============================================================================
+
+function getSelectedVoiceShortName(st) {
+  const found = (st.voices || []).find((v) => v.name === st.voiceName);
+  if (found) return found.shortLabel || found.label || found.name;
+  return st.activeEngine === 'cloud' ? 'Google Cloud PT-BR' : 'Android Local';
+}
+
+function buildVoiceOptionsHtml(st) {
+  const voices = Array.isArray(st.voices) ? st.voices : [];
+  const cloudVoices = voices.filter((v) => v.engine === 'cloud');
+  const localVoices = voices.filter((v) => v.engine !== 'cloud');
+
+  let html = '';
+  if (cloudVoices.length) {
+    html += '<optgroup label="Google Cloud Text-to-Speech (PT-BR)">';
+    html += cloudVoices.map((v) => `
+      <option value="${escapeHtml(v.name)}"${v.name === st.voiceName ? ' selected' : ''}>
+        ${escapeHtml(v.label || v.name)}
+      </option>
+    `).join('');
+    html += '</optgroup>';
+  }
+  if (localVoices.length) {
+    html += '<optgroup label="Android Local (Offline • Gratuito)">';
+    html += localVoices.map((v) => `
+      <option value="${escapeHtml(v.name)}"${v.name === st.voiceName ? ' selected' : ''}>
+        ${escapeHtml(v.label || v.name)}
+      </option>
+    `).join('');
+    html += '</optgroup>';
+  }
+  if (!html) {
+    html = '<option value="">Voz padrão PT-BR</option>';
+  }
+  return html;
+}
+
+function applyProgressVisual(st) {
+  if (!barEl) return;
+  const pct = Math.max(0, Math.min(100, (Number(st.progressRatio) || 0) * 100));
+
+  const miniFill = barEl.querySelector('#tts-mini-fill');
+  if (miniFill) {
+    miniFill.style.width = `${pct.toFixed(1)}%`;
+  }
+
+  const scrub = barEl.querySelector('#tts-scrubber');
+  if (scrub && !isScrubbing) {
+    scrub.value = String(Math.round(pct * 10));
+    scrub.style.background = `linear-gradient(to right, var(--accent, #274c77) ${pct.toFixed(1)}%, rgba(127, 127, 127, 0.22) ${pct.toFixed(1)}%)`;
+  }
+
+  const curTimeEl = barEl.querySelector('#tts-time-cur');
+  if (curTimeEl) curTimeEl.textContent = formatClock(st.elapsedSeconds);
+
+  const totTimeEl = barEl.querySelector('#tts-time-tot');
+  if (totTimeEl) totTimeEl.textContent = formatClock(st.totalEstimatedSeconds);
+
+  const posEl = barEl.querySelector('#tts-pos-lbl');
+  if (posEl) {
+    posEl.textContent = st.totalChunks > 0 ? `Trecho ${st.currentIndex + 1} de ${st.totalChunks}` : '';
+  }
+
+  const previewEl = barEl.querySelector('#tts-preview-txt');
+  if (previewEl && st.currentText) {
+    previewEl.textContent = st.currentText;
+  }
+
+  const miniSub = barEl.querySelector('#tts-mini-sub');
+  if (miniSub) {
+    const pos = st.totalChunks > 0 ? `Trecho ${st.currentIndex + 1}/${st.totalChunks}` : '';
+    const eng = st.activeEngineBadge || (st.activeEngine === 'cloud' ? 'Cloud TTS' : 'Android Local');
+    miniSub.textContent = `${pos}${pos && eng ? ' • ' : ''}${eng} • ${formatSpeedLabel(st.rate)}`;
+  }
+}
+
 function renderPlayerBar(st) {
   if (!barEl) return;
 
+  const isActivePlaying = st.status === 'playing' || st.status === 'loading';
   if (quickBtnEl) {
-    quickBtnEl.classList.toggle('is-playing', st.status === 'playing');
+    quickBtnEl.classList.toggle('is-playing', isActivePlaying);
   }
 
   if (st.status === 'idle' && st.totalChunks === 0) {
     barEl.classList.add('hidden');
+    barEl.classList.remove('is-playing', 'is-mini');
     barEl.innerHTML = '';
+    lastStructuralKey = '';
+    isMinimized = false;
+    showVoiceDrawer = false;
     return;
   }
 
   barEl.classList.remove('hidden');
-  const posLbl = st.totalChunks > 0 ? `${st.currentIndex + 1}/${st.totalChunks}` : '';
-  const voices = Array.isArray(st.voices) ? st.voices : [];
+  barEl.classList.toggle('is-playing', st.status === 'playing');
+  barEl.classList.toggle('is-mini', isMinimized);
 
-  barEl.innerHTML = `
-    <div class="tts-bar-row">
-      <span class="tts-bar-title">${escapeHtml(st.title || 'Leitura em voz alta')} ${posLbl ? `(${posLbl})` : ''}</span>
-      <div class="tts-ctrl-group">
-        <button type="button" class="tts-btn" id="tts-prev" title="Parágrafo anterior" ${st.currentIndex <= 0 ? 'disabled' : ''}>&lsaquo; Ant.</button>
-        ${st.status === 'playing'
-          ? '<button type="button" class="tts-btn tts-btn--primary" id="tts-pause">Pausar</button>'
-          : '<button type="button" class="tts-btn tts-btn--primary" id="tts-resume">Ouvir</button>'}
-        <button type="button" class="tts-btn" id="tts-next" title="Próximo parágrafo" ${st.currentIndex >= st.totalChunks - 1 ? 'disabled' : ''}>Próx. &rsaquo;</button>
-        <button type="button" class="tts-btn" id="tts-stop" title="Parar e fechar">&times;</button>
+  // Chave estrutural: se apenas o tempo/progresso mudou, atualiza cirurgicamente sem reconstruir DOM
+  const cs = st.cloudStatus || {};
+  const structuralKey = [
+    isMinimized ? 'M' : 'E',
+    showVoiceDrawer ? 'D1' : 'D0',
+    st.status,
+    st.title,
+    st.currentIndex,
+    st.totalChunks,
+    st.voiceName,
+    st.rate.toFixed(2),
+    st.activeEngine,
+    st.activeEngineBadge,
+    st.fallbackNotice,
+    (st.voices || []).length,
+    cs.freeTierPct || 0,
+    Math.round((cs.proSpentUsd || 0) * 100)
+  ].join('|');
+
+  if (structuralKey === lastStructuralKey && barEl.firstElementChild) {
+    applyProgressVisual(st);
+    return;
+  }
+  lastStructuralKey = structuralKey;
+
+  const isLocalEngine = st.activeEngine && st.activeEngine !== 'cloud';
+  const badgeLabel = st.activeEngineBadge || (isLocalEngine ? 'Android Local' : 'Cloud TTS');
+  const playInner = st.status === 'loading'
+    ? '<span class="tts-spinner" aria-hidden="true"></span>'
+    : (st.status === 'playing' ? IC_PAUSE : IC_PLAY);
+  const playTitle = st.status === 'loading'
+    ? 'Sintetizando áudio...'
+    : (st.status === 'playing' ? 'Pausar' : 'Reproduzir');
+
+  if (isMinimized) {
+    barEl.innerHTML = `
+      <div class="tts-mini-progress-track"><div class="tts-mini-progress-fill" id="tts-mini-fill"></div></div>
+      <div class="tts-mini-row">
+        <div class="tts-eq-box" aria-hidden="true">
+          <span class="tts-eq-bar"></span>
+          <span class="tts-eq-bar"></span>
+          <span class="tts-eq-bar"></span>
+        </div>
+        <div class="tts-mini-meta" id="tts-expand-area" title="Expandir player de áudio">
+          <div class="tts-mini-title">${escapeHtml(st.title || 'Leitura em voz alta')}</div>
+          <div class="tts-mini-sub" id="tts-mini-sub"></div>
+        </div>
+        <button type="button" class="tts-play-btn is-mini-btn" id="tts-play-toggle" title="${playTitle}" aria-label="${playTitle}">
+          ${playInner}
+        </button>
+        <button type="button" class="tts-icon-btn" id="tts-next" title="Próximo trecho" aria-label="Próximo trecho" ${st.currentIndex >= st.totalChunks - 1 ? 'disabled' : ''}>
+          ${IC_NEXT}
+        </button>
+        <button type="button" class="tts-icon-btn" id="tts-expand" title="Expandir player" aria-label="Expandir player">
+          ${IC_CHEVRON_UP}
+        </button>
+        <button type="button" class="tts-icon-btn" id="tts-stop" title="Parar e fechar" aria-label="Parar e fechar">
+          ${IC_CLOSE}
+        </button>
       </div>
-    </div>
+    `;
+  } else {
+    const freeMeterClass = cs.freeTierPct >= 95 ? 'is-full' : (cs.freeTierPct >= 75 ? 'is-warn' : '');
+    const proMeterClass = cs.proBudgetPct >= 95 ? 'is-full' : (cs.proBudgetPct >= 75 ? 'is-warn' : '');
 
-    ${st.currentText ? `<div class="tts-bar-preview">${escapeHtml(st.currentText)}</div>` : ''}
+    barEl.innerHTML = `
+      <div class="tts-head">
+        <div class="tts-eq-box" aria-hidden="true">
+          <span class="tts-eq-bar"></span>
+          <span class="tts-eq-bar"></span>
+          <span class="tts-eq-bar"></span>
+        </div>
+        <div class="tts-head-info">
+          <div class="tts-head-title-line">
+            <span class="tts-bar-title">${escapeHtml(st.title || 'Leitura em voz alta')}</span>
+            <span class="tts-engine-badge${isLocalEngine ? ' is-local' : ''}">${escapeHtml(badgeLabel)}</span>
+          </div>
+          <div class="tts-head-sub">${escapeHtml(getSelectedVoiceShortName(st))}</div>
+        </div>
+        <div class="tts-head-actions">
+          <button type="button" class="tts-icon-btn" id="tts-minimize" title="Minimizar player" aria-label="Minimizar player">
+            ${IC_CHEVRON_DOWN}
+          </button>
+          <button type="button" class="tts-icon-btn" id="tts-stop" title="Parar e fechar" aria-label="Parar e fechar">
+            ${IC_CLOSE}
+          </button>
+        </div>
+      </div>
 
-    <div class="tts-bar-row">
-      <select class="tts-select" id="tts-voice-sel" aria-label="Escolher voz em Português" title="Voz em Português (Offline)">
-        ${voices.length
-          ? voices.map((v) => `
-              <option value="${escapeHtml(v.name)}"${v.name === st.voiceName ? ' selected' : ''}>
-                ${escapeHtml(v.label || v.name)}
-              </option>
-            `).join('')
-          : '<option value="">Voz padrão PT-BR (Offline)</option>'}
-      </select>
+      ${st.fallbackNotice ? `<div class="tts-fallback-note">${escapeHtml(st.fallbackNotice)}</div>` : ''}
 
-      <select class="tts-select" id="tts-rate-sel" aria-label="Velocidade de leitura" style="max-width:94px;">
-        ${SPEED_OPTIONS.map((sp) => `
-          <option value="${sp}"${Math.abs(st.rate - sp) < 0.03 ? ' selected' : ''}>${sp.toFixed(2).replace(/\.00$/, '')}x</option>
-        `).join('')}
-      </select>
-    </div>
-  `;
+      ${st.currentText ? `<div class="tts-bar-preview" id="tts-preview-txt">${escapeHtml(st.currentText)}</div>` : ''}
+
+      <div class="tts-timeline">
+        <input
+          type="range"
+          class="tts-scrubber"
+          id="tts-scrubber"
+          min="0"
+          max="1000"
+          step="1"
+          value="0"
+          aria-label="Progresso da leitura"
+        />
+        <div class="tts-time-row">
+          <span id="tts-time-cur">00:00</span>
+          <span id="tts-pos-lbl"></span>
+          <span id="tts-time-tot">00:00</span>
+        </div>
+      </div>
+
+      <div class="tts-transport">
+        <button type="button" class="tts-speed-pill" id="tts-speed-btn" title="Alterar velocidade de leitura">
+          ${formatSpeedLabel(st.rate)}
+        </button>
+
+        <div class="tts-transport-center">
+          <button type="button" class="tts-icon-btn" id="tts-prev" title="Trecho anterior" aria-label="Trecho anterior" ${st.currentIndex <= 0 ? 'disabled' : ''}>
+            ${IC_PREV}
+          </button>
+          <button type="button" class="tts-icon-btn" id="tts-rew10" title="Voltar 10 segundos" aria-label="Voltar 10 segundos">
+            ${IC_REWIND_10}
+          </button>
+          <button type="button" class="tts-play-btn" id="tts-play-toggle" title="${playTitle}" aria-label="${playTitle}">
+            ${playInner}
+          </button>
+          <button type="button" class="tts-icon-btn" id="tts-fwd10" title="Avançar 10 segundos" aria-label="Avançar 10 segundos">
+            ${IC_FORWARD_10}
+          </button>
+          <button type="button" class="tts-icon-btn" id="tts-next" title="Próximo trecho" aria-label="Próximo trecho" ${st.currentIndex >= st.totalChunks - 1 ? 'disabled' : ''}>
+            ${IC_NEXT}
+          </button>
+        </div>
+
+        <button
+          type="button"
+          class="tts-icon-btn${showVoiceDrawer ? ' is-active' : ''}"
+          id="tts-drawer-toggle"
+          title="Vozes e controle de créditos"
+          aria-label="Vozes e controle de créditos"
+        >
+          ${IC_SLIDERS}
+        </button>
+      </div>
+
+      ${showVoiceDrawer ? `
+        <div class="tts-drawer">
+          <div>
+            <label class="tts-drawer-label" for="tts-voice-sel">Voz de leitura (Cloud TTS com contingência Android Local)</label>
+            <select class="tts-select" id="tts-voice-sel" aria-label="Escolher voz de leitura">
+              ${buildVoiceOptionsHtml(st)}
+            </select>
+          </div>
+
+          <div class="tts-quota-grid">
+            <div class="tts-quota-card">
+              <div class="tts-quota-title">Franquia grátis Cloud (${escapeHtml(cs.tierLabel || 'Neural2')})</div>
+              <div class="tts-quota-val">${formatCompactChars(cs.usedTierBytes)} / ${formatCompactChars(cs.safeFreeTierBytes)} (${cs.freeTierPct || 0}%)</div>
+              <div class="tts-quota-meter ${freeMeterClass}"><i style="width:${cs.freeTierPct || 0}%"></i></div>
+            </div>
+            <div class="tts-quota-card">
+              <div class="tts-quota-title">Créditos Pro do mês (${escapeHtml(cs.month || '')})</div>
+              <div class="tts-quota-val">US$ ${(cs.proSpentUsd || 0).toFixed(2)} / US$ ${(cs.proBudgetUsd || 9.5).toFixed(2)} (${cs.proBudgetPct || 0}%)</div>
+              <div class="tts-quota-meter ${proMeterClass}"><i style="width:${cs.proBudgetPct || 0}%"></i></div>
+            </div>
+          </div>
+        </div>
+      ` : ''}
+    `;
+  }
+
+  applyProgressVisual(st);
+  bindPlayerEvents(st);
+}
+
+function bindPlayerEvents(st) {
+  if (!barEl) return;
+
+  barEl.querySelector('#tts-play-toggle')?.addEventListener('click', () => {
+    const cur = getTtsState();
+    if (cur.status === 'playing' || cur.status === 'loading') {
+      pauseTts();
+    } else {
+      resumeTts();
+    }
+  });
 
   barEl.querySelector('#tts-prev')?.addEventListener('click', () => stepTtsChunk(-1));
   barEl.querySelector('#tts-next')?.addEventListener('click', () => stepTtsChunk(1));
-  barEl.querySelector('#tts-pause')?.addEventListener('click', pauseTts);
-  barEl.querySelector('#tts-resume')?.addEventListener('click', resumeTts);
+  barEl.querySelector('#tts-rew10')?.addEventListener('click', () => seekTtsBySeconds(-10));
+  barEl.querySelector('#tts-fwd10')?.addEventListener('click', () => seekTtsBySeconds(10));
+
+  barEl.querySelector('#tts-speed-btn')?.addEventListener('click', () => {
+    const nextRate = cycleNextSpeed(getTtsState().rate);
+    updateTtsPrefs({ rate: nextRate });
+  });
+
+  barEl.querySelector('#tts-minimize')?.addEventListener('click', () => {
+    isMinimized = true;
+    showVoiceDrawer = false;
+    lastStructuralKey = '';
+    renderPlayerBar(getTtsState());
+  });
+
+  const expandFn = () => {
+    isMinimized = false;
+    lastStructuralKey = '';
+    renderPlayerBar(getTtsState());
+  };
+  barEl.querySelector('#tts-expand')?.addEventListener('click', expandFn);
+  barEl.querySelector('#tts-expand-area')?.addEventListener('click', expandFn);
+
+  barEl.querySelector('#tts-drawer-toggle')?.addEventListener('click', () => {
+    showVoiceDrawer = !showVoiceDrawer;
+    lastStructuralKey = '';
+    renderPlayerBar(getTtsState());
+  });
+
   barEl.querySelector('#tts-stop')?.addEventListener('click', () => {
     lastQuickContextKey = '';
     stopTts({ keepQueue: false });
@@ -483,9 +1180,43 @@ function renderPlayerBar(st) {
   barEl.querySelector('#tts-voice-sel')?.addEventListener('change', (ev) => {
     updateTtsPrefs({ voiceName: ev.target.value || '' });
   });
-  barEl.querySelector('#tts-rate-sel')?.addEventListener('change', (ev) => {
-    updateTtsPrefs({ rate: Number(ev.target.value) || 1.0 });
-  });
+
+  const scrub = barEl.querySelector('#tts-scrubber');
+  if (scrub) {
+    scrub.addEventListener('input', () => {
+      isScrubbing = true;
+      const ratio = Math.max(0, Math.min(1, Number(scrub.value) / 1000));
+      const pct = ratio * 100;
+      scrub.style.background = `linear-gradient(to right, var(--accent, #274c77) ${pct.toFixed(1)}%, rgba(127, 127, 127, 0.22) ${pct.toFixed(1)}%)`;
+      const curSt = getTtsState();
+      const targetIdx = curSt.totalChunks > 1
+        ? Math.min(curSt.totalChunks - 1, Math.floor(ratio * curSt.totalChunks))
+        : 0;
+      const posEl = barEl.querySelector('#tts-pos-lbl');
+      if (posEl && curSt.totalChunks > 0) {
+        posEl.textContent = `Ir para trecho ${targetIdx + 1} de ${curSt.totalChunks}`;
+      }
+      const curTimeEl = barEl.querySelector('#tts-time-cur');
+      if (curTimeEl) {
+        curTimeEl.textContent = formatClock(curSt.totalEstimatedSeconds * ratio);
+      }
+    });
+
+    const commitScrub = () => {
+      if (!isScrubbing) return;
+      isScrubbing = false;
+      const ratio = Math.max(0, Math.min(1, Number(scrub.value) / 1000));
+      const curSt = getTtsState();
+      if (curSt.totalChunks > 0) {
+        const targetIdx = Math.min(curSt.totalChunks - 1, Math.floor(ratio * curSt.totalChunks));
+        seekTtsToChunk(targetIdx);
+      }
+    };
+
+    scrub.addEventListener('change', commitScrub);
+    scrub.addEventListener('pointerup', commitScrub);
+    scrub.addEventListener('touchend', commitScrub);
+  }
 }
 
 function mountTopbarTtsButton() {
@@ -505,7 +1236,7 @@ function mountTopbarTtsButton() {
   btn.type = 'button';
   btn.id = 'btn-tts-quick-top';
   btn.className = 'tts-top-btn';
-  btn.title = 'Ouvir texto em voz alta (TTS Offline PT-BR)';
+  btn.title = 'Ouvir texto em voz alta (Google Cloud TTS / Android Local)';
   btn.setAttribute('aria-label', 'Ouvir texto em voz alta');
   btn.setAttribute('data-bref-skip', '1');
   btn.setAttribute('data-ai-no-translate', '1');
@@ -534,7 +1265,7 @@ function mountTopbarTtsButton() {
     const cur = getTtsState();
     const curCtxKey = computeCurrentQuickContextKey();
 
-    if (cur.status === 'playing') {
+    if (cur.status === 'playing' || cur.status === 'loading') {
       pauseTts();
       return;
     }

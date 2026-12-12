@@ -251,85 +251,14 @@ jobs:
             console.log("Versão aplicada: versionCode=" + code + " | versionName=" + name);
           '
 
-      - name: 7.6.5. Baixar sherpa-onnx v1.13.8 (.aar com suporte a espeak-ng para Piper/Kokoro PT-BR)
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          mkdir -p android/app/libs
-          node << 'EOF'
-          const fs = require("fs");
-          const { execFileSync } = require("child_process");
-
-          async function run() {
-            const dest = "android/app/libs/sherpa-onnx.aar";
-            const pinnedTag = "v1.13.8";
-            const directUrl =
-              "https://github.com/k2-fsa/sherpa-onnx/releases/download/" +
-              pinnedTag +
-              "/sherpa-onnx-1.13.8.aar";
-
-            let downloadUrl = directUrl;
-
-            try {
-              console.log("[sherpa-onnx] Baixando versão fixa com espeak-ng: " + directUrl);
-              execFileSync("curl", ["-fSL", "--retry", "3", "-o", dest, downloadUrl], {
-                stdio: "inherit"
-              });
-            } catch (directErr) {
-              console.log("[sherpa-onnx] Fallback pela API da tag " + pinnedTag + "...");
-              const headers = {
-                "User-Agent": "estudo-biblico-android-ci",
-                "Accept": "application/vnd.github+json"
-              };
-              if (process.env.GH_TOKEN) {
-                headers["Authorization"] = "Bearer " + process.env.GH_TOKEN;
-              }
-              const resp = await fetch(
-                "https://api.github.com/repos/k2-fsa/sherpa-onnx/releases/tags/" + pinnedTag,
-                { headers }
-              );
-              if (!resp.ok) {
-                throw new Error("Falha ao consultar tag " + pinnedTag + ": HTTP " + resp.status);
-              }
-              const rel = await resp.json();
-              const assets = Array.isArray(rel.assets) ? rel.assets : [];
-              const aars = assets.filter((a) => a && typeof a.name === "string" && a.name.endsWith(".aar"));
-              const chosen =
-                aars.find((a) => /^sherpa-onnx-v?1\.13\.8\.aar$/i.test(a.name)) ||
-                aars.find((a) => !/fdroid|16k/i.test(a.name)) ||
-                aars[0];
-              if (!chosen || !chosen.browser_download_url) {
-                throw new Error("Nenhum arquivo .aar encontrado na tag " + pinnedTag);
-              }
-              console.log("[sherpa-onnx] Baixando " + chosen.name + "...");
-              execFileSync("curl", ["-fSL", "--retry", "3", "-o", dest, chosen.browser_download_url], {
-                stdio: "inherit"
-              });
-            }
-
-            const stat = fs.statSync(dest);
-            if (!stat || stat.size < 1000000) {
-              throw new Error("Arquivo sherpa-onnx.aar baixado parece corrompido ou pequeno demais.");
-            }
-            console.log(
-              "[sherpa-onnx] Pronto em " + dest + " (" + (stat.size / (1024 * 1024)).toFixed(1) + " MB — " + pinnedTag + ")"
-            );
-          }
-
-          run().catch((err) => {
-            console.error(err);
-            process.exit(1);
-          });
-          EOF
-
-      - name: 7.7. Injetar bibliotecas nativas (PdfBox + ML Kit OCR + Sherpa-ONNX Piper/Kokoro + ABI arm64-v8a)
+      - name: 7.7. Injetar bibliotecas nativas (PdfBox + ML Kit OCR + ABI arm64-v8a)
         run: |
           node << 'EOF'
           const fs = require("fs");
           const file = "android/app/build.gradle";
           let content = fs.readFileSync(file, "utf8");
 
-          // 1. Filtra para arm64-v8a (Android 64-bit) para manter o APK leve mesmo com sherpa-onnx
+          // 1. Filtra para arm64-v8a (Android 64-bit) para manter o APK leve
           if (!content.includes("abiFilters")) {
             const vNameRe = /(versionName\s+["'][^"']+["'])/;
             if (vNameRe.test(content)) {
@@ -344,9 +273,7 @@ jobs:
           // 2. Injeta dependências nativas
           const deps = [
             "implementation \"com.tom-roush:pdfbox-android:2.0.27.0\"",
-            "implementation \"com.google.mlkit:text-recognition:16.0.1\"",
-            "implementation files(\"libs/sherpa-onnx.aar\")",
-            "implementation \"org.jetbrains.kotlin:kotlin-stdlib:1.9.22\""
+            "implementation \"com.google.mlkit:text-recognition:16.0.1\""
           ];
 
           const missing = deps.filter((line) => !content.includes(line));
@@ -358,7 +285,7 @@ jobs:
             }
             const insertAt = pos + marker.length;
             const block =
-              "\n    // Bibliotecas nativas: PdfBox + ML Kit OCR offline + Sherpa-ONNX v1.13.8 (Piper + Kokoro TTS)\n    " +
+              "\n    // Bibliotecas nativas: PdfBox + ML Kit OCR offline\n    " +
               missing.join("\n    ") +
               "\n";
             content = content.slice(0, insertAt) + block + content.slice(insertAt);

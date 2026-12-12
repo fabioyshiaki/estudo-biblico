@@ -563,4 +563,27 @@ export function recordDailyUsage(modelId, usageMetadata = null, instance = 'free
   return snap;
 }
 
+/**
+ * Registra gasto estimado em USD de outros serviços do mesmo Projeto A (ex.: Google Cloud TTS)
+ * no mesmo contador mensal da Instância Pro, acionando a trava automática ao atingir o teto.
+ */
+export function recordExternalProUsdSpend(costUsd = 0, { requests = 1 } = {}) {
+  const safeCost = Math.max(0, Number(costUsd) || 0);
+  const safeReq = Math.max(0, Math.round(Number(requests) || 0));
+  const monthly = getMonthlyProUsageSnapshot();
+  monthly.requests += safeReq;
+  monthly.estimatedUsd = Number((monthly.estimatedUsd + safeCost).toFixed(6));
+  writeJson(AI_MONTHLY_PRO_KEY, monthly);
+
+  const cfg = getGeminiConfig();
+  if (monthly.estimatedUsd >= cfg.proMonthlyBudgetUsd && cfg.proPausedMonth !== monthly.month) {
+    markInstancePaused('pro', {
+      untilMonth: true,
+      reason: `Teto mensal de segurança atingido (US$ ${monthly.estimatedUsd.toFixed(2)} / US$ ${cfg.proMonthlyBudgetUsd.toFixed(2)}). Usando contingência gratuita/local até o próximo mês.`
+    });
+  }
+
+  return monthly;
+}
+
 // FIM gemini-config.js

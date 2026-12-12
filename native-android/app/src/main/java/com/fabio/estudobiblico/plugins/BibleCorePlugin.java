@@ -1497,7 +1497,7 @@ public class BibleCorePlugin extends Plugin {
     }
 
     // =========================================================================
-    // TTS NATIVO OFF-LINE EM PORTUGUÊS (PIPER + KOKORO + ANDROID TEXT-TO-SPEECH)
+    // TTS NATIVO LOCAL DO ANDROID (CONTINGÊNCIA DO GOOGLE CLOUD TEXT-TO-SPEECH)
     // =========================================================================
 
     @PluginMethod
