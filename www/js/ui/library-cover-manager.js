@@ -15,7 +15,8 @@ import {
 } from '../formats/library-service.js';
 import {
   registerOrActivateTab,
-  removeTab
+  removeTab,
+  updateTabMeta
 } from './app-tabs-manager.js';
 import { renderUiIcon } from './ui-icons.js';
 import { openGoogleBooksMetadataDialog } from './google-cloud-tools-ui.js';
@@ -430,6 +431,10 @@ export function openLibraryCoverBatchModal({
   }
 
   function renderControls() {
+    updateTabMeta(TAB_ID, {
+      pinned: Boolean(state.running && !state.paused),
+      pinnedLabel: '2º plano'
+    });
     if (!controlsEl) return;
     const pct = state.target > 0 ? Math.min(100, Math.round((state.done / state.target) * 100)) : 0;
 
@@ -744,12 +749,21 @@ export function openLibraryCoverBatchModal({
     }
   };
 
-  backdrop.addEventListener('click', (ev) => {
-    if (ev.target === backdrop) closeLibraryCoverManagerModal({ removeFromTabs: true });
-  });
-  backdrop.querySelector('#lib-cov-close')?.addEventListener('click', () => {
+  const closeOrMinimize = () => {
+    if (state.running && !state.paused) {
+      backdrop.setAttribute('data-tab-hidden', '1');
+      backdrop.style.display = 'none';
+      updateTabMeta(TAB_ID, { pinned: true, pinnedLabel: '2º plano' });
+      onToast('Capas da Biblioteca fixada nas Abas em segundo plano. Pause a tarefa para liberar a aba.');
+      return;
+    }
     closeLibraryCoverManagerModal({ removeFromTabs: true });
+  };
+
+  backdrop.addEventListener('click', (ev) => {
+    if (ev.target === backdrop) closeOrMinimize();
   });
+  backdrop.querySelector('#lib-cov-close')?.addEventListener('click', closeOrMinimize);
 
   registerOrActivateTab({
     id: TAB_ID,

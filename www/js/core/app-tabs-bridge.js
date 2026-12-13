@@ -14,7 +14,8 @@ import {
   initAppTabsManager,
   registerOrActivateTab,
   removeTab,
-  updateTabMeta
+  updateTabMeta,
+  getOpenTabs
 } from '../ui/app-tabs-manager.js';
 import {
   openBiblePopup,
@@ -100,22 +101,9 @@ function installDynamicPanelObservers() {
   }
   observersInstalled = true;
 
-  // 1. Observa #modal-root para limpar abas de Configurações / Referências / Frequência ao fechar
-  const modalRoot = document.getElementById('modal-root');
-  if (modalRoot) {
-    const modalObs = new MutationObserver(() => {
-      if (modalRoot.getAttribute('data-tab-hidden') === '1') return;
-      if (!modalRoot.classList.contains('is-open')) {
-        for (const pid of MODAL_ROOT_PANEL_IDS) {
-          removeTab(pid, { invokeOnClose: false, activatePrevious: false });
-        }
-      }
-    });
-    modalObs.observe(modalRoot, { attributes: true, attributeFilter: ['class'] });
-  }
+  const isTabPinned = (id) => getOpenTabs().some((t) => t.id === id && t.pinned);
 
-  // 2. Observa painéis anexados diretamente ao body (Organizador IA da Biblioteca, Texto Original, Assistente IA)
-  const bodyObs = new MutationObserver(() => {
+  const syncSubPanels = () => {
     // Organizador da Biblioteca (Metadados IA / OCR)
     const libAiEl = document.querySelector('.lib-ai-backdrop[aria-label="Organizador da Biblioteca"]');
     if (libAiEl && libAiEl.dataset.tabBound !== '1') {
@@ -141,8 +129,72 @@ function installDynamicPanelObservers() {
         },
         getPreviewEl: () => document.querySelector('.lib-ai-backdrop[aria-label="Organizador da Biblioteca"] .lib-ai-sheet')
       });
-    } else if (!libAiEl) {
+    } else if (!libAiEl && !isTabPinned('panel:lib-ai-organizer')) {
       removeTab('panel:lib-ai-organizer', { invokeOnClose: false, activatePrevious: false });
+    }
+
+    // Organizador de Downloads (EstudoBiblico/Download)
+    const inboxEl = document.querySelector('.ibox-backdrop');
+    if (inboxEl && inboxEl.dataset.tabBound !== '1') {
+      inboxEl.dataset.tabBound = '1';
+      registerOrActivateTab({
+        id: 'panel:download-inbox',
+        kind: 'panel',
+        title: 'Organizador de Downloads',
+        subtitle: 'EstudoBiblico/Download',
+        icon: 'inbox',
+        activate: true,
+        onActivate: () => {
+          const cur = document.querySelector('.ibox-backdrop');
+          if (cur) unhideElementForTab(cur);
+        },
+        onClose: ({ keepTab = false } = {}) => {
+          const cur = document.querySelector('.ibox-backdrop');
+          if (keepTab && cur) {
+            hideElementForTab(cur);
+          } else if (cur) {
+            cur.querySelector('#ibox-close-btn, .ibox-close-btn, [data-ibox-close]')?.click();
+            if (cur.isConnected) cur.remove();
+          }
+        },
+        getPreviewEl: () => document.querySelector('.ibox-backdrop .ibox-sheet') || document.querySelector('.ibox-backdrop')
+      });
+    } else if (!inboxEl) {
+      removeTab('panel:download-inbox', { invokeOnClose: false, activatePrevious: false });
+    }
+
+    // Configurações internas da Biblioteca (#lib-dlg-bg, #lib-dup-bg: Backup, Fontes, Grupos, Duplicatas)
+    const libDlgEl = document.querySelector('#lib-dlg-bg, #lib-dup-bg');
+    if (libDlgEl && libDlgEl.dataset.tabBound !== '1') {
+      libDlgEl.dataset.tabBound = '1';
+      const titleText =
+        libDlgEl.querySelector('.lib-dialog-title, h3')?.textContent?.trim() ||
+        'Configuração da Biblioteca';
+      registerOrActivateTab({
+        id: 'panel:lib-internal-dialog',
+        kind: 'panel',
+        title: titleText,
+        subtitle: 'Configuração interna • Biblioteca',
+        icon: 'library',
+        activate: true,
+        onActivate: () => {
+          const cur = document.querySelector('#lib-dlg-bg, #lib-dup-bg');
+          if (cur) unhideElementForTab(cur);
+        },
+        onClose: ({ keepTab = false } = {}) => {
+          const cur = document.querySelector('#lib-dlg-bg, #lib-dup-bg');
+          if (keepTab && cur) {
+            hideElementForTab(cur);
+          } else if (cur) {
+            const closeBtn = cur.querySelector('.lib-dialog-close, #lib-dlg-close, #lib-dup-close');
+            if (closeBtn) closeBtn.click();
+            else cur.remove();
+          }
+        },
+        getPreviewEl: () => document.querySelector('#lib-dlg-bg .lib-dialog-sheet, #lib-dup-bg .lib-dialog-sheet')
+      });
+    } else if (!libDlgEl) {
+      removeTab('panel:lib-internal-dialog', { invokeOnClose: false, activatePrevious: false });
     }
 
     // Painel Texto Original (MACULA / Bancos Externos)
@@ -156,9 +208,25 @@ function installDynamicPanelObservers() {
     if (!aiQuickEl) {
       removeTab('panel:ai-quick', { invokeOnClose: false, activatePrevious: false });
     }
-  });
+  };
 
-  bodyObs.observe(document.body, { childList: true });
+  // 1. Observa #modal-root para limpar abas de Configurações / Referências / Frequência ao fechar
+  const modalRoot = document.getElementById('modal-root');
+  if (modalRoot) {
+    const modalObs = new MutationObserver(() => {
+      if (modalRoot.getAttribute('data-tab-hidden') === '1') return;
+      if (!modalRoot.classList.contains('is-open')) {
+        for (const pid of MODAL_ROOT_PANEL_IDS) {
+          removeTab(pid, { invokeOnClose: false, activatePrevious: false });
+        }
+      }
+    });
+    modalObs.observe(modalRoot, { attributes: true, attributeFilter: ['class'] });
+  }
+
+  // 2. Observa painéis anexados ao body e ao #lib-dialog-host
+  const bodyObs = new MutationObserver(syncSubPanels);
+  bodyObs.observe(document.body, { childList: true, subtree: true });
 }
 
 export function syncWorkspaceTab(ws, { activate = true, subtitle = '' } = {}) {

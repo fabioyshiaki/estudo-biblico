@@ -225,6 +225,34 @@ export function ensureAppTabsStyles() {
       border-color: var(--accent);
       box-shadow: 0 0 0 2px var(--accent-soft);
     }
+    .app-tab-card.is-pinned {
+      border-color: rgba(217, 119, 6, 0.55);
+    }
+    @keyframes appTabPinPulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(0.8); }
+    }
+    .app-tab-pin-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 6px;
+      border-radius: 999px;
+      background: rgba(217, 119, 6, 0.14);
+      color: #b45309;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.01em;
+      flex-shrink: 0;
+      white-space: nowrap;
+    }
+    .app-tab-pin-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #d97706;
+      animation: appTabPinPulse 1.3s ease-in-out infinite;
+    }
     .app-tab-card-head {
       display: flex;
       align-items: center;
@@ -463,7 +491,9 @@ export function getOpenTabs() {
     title: t.title,
     subtitle: t.subtitle,
     icon: t.icon,
-    closable: t.closable !== false,
+    closable: t.closable !== false && !t.pinned,
+    pinned: Boolean(t.pinned),
+    pinnedLabel: t.pinnedLabel || '2º plano',
     isActive: t.id === activeTabId,
     updatedAt: t.updatedAt
   }));
@@ -480,6 +510,8 @@ export function registerOrActivateTab({
   subtitle = '',
   icon = 'bible',
   closable = true,
+  pinned = undefined,
+  pinnedLabel = undefined,
   activate = true,
   onActivate = null,
   onClose = null,
@@ -503,6 +535,8 @@ export function registerOrActivateTab({
     if (typeof getPreviewEl === 'function') existing.getPreviewEl = getPreviewEl;
     if (typeof getSubtitle === 'function') existing.getSubtitle = getSubtitle;
     existing.closable = closable !== false;
+    if (typeof pinned === 'boolean') existing.pinned = pinned;
+    if (typeof pinnedLabel === 'string') existing.pinnedLabel = pinnedLabel;
     existing.updatedAt = Date.now();
   } else {
     tabsMap.set(cleanId, {
@@ -512,6 +546,8 @@ export function registerOrActivateTab({
       subtitle: String(subtitle || ''),
       icon: icon || 'bible',
       closable: closable !== false,
+      pinned: Boolean(pinned),
+      pinnedLabel: typeof pinnedLabel === 'string' && pinnedLabel ? pinnedLabel : '2º plano',
       onActivate: typeof onActivate === 'function' ? onActivate : () => {},
       onClose: typeof onClose === 'function' ? onClose : null,
       getPreviewEl: typeof getPreviewEl === 'function' ? getPreviewEl : null,
@@ -540,8 +576,11 @@ export function updateTabMeta(id, patch = {}) {
   if (typeof patch.subtitle === 'string') entry.subtitle = patch.subtitle;
   if (typeof patch.icon === 'string' && patch.icon) entry.icon = patch.icon;
   if (typeof patch.cachedPreviewHtml === 'string') entry.cachedPreviewHtml = patch.cachedPreviewHtml;
+  if (typeof patch.pinned === 'boolean') entry.pinned = patch.pinned;
+  if (typeof patch.pinnedLabel === 'string') entry.pinnedLabel = patch.pinnedLabel || '2º plano';
   entry.updatedAt = Date.now();
   notifyListeners();
+  if (overviewEl) renderTabsOverviewContent();
 }
 
 export function activateTabById(id) {
@@ -551,7 +590,12 @@ export function activateTabById(id) {
 
   if (activeTabId && activeTabId !== cleanId) {
     captureCurrentActiveTabSnapshot();
+    const prevTab = tabsMap.get(activeTabId);
+    if (prevTab && (prevTab.kind === 'popup' || prevTab.kind === 'panel') && typeof prevTab.onClose === 'function') {
+      try { prevTab.onClose({ keepTab: true }); } catch (err) { /* noop */ }
+    }
   }
+
   activeTabId = cleanId;
   target.updatedAt = Date.now();
   pushNavHistoryId(cleanId);
@@ -570,10 +614,18 @@ export function activateTabById(id) {
   return true;
 }
 
-export function removeTab(id, { invokeOnClose = false, activatePrevious = true } = {}) {
+export function removeTab(id, { invokeOnClose = false, activatePrevious = true, force = false } = {}) {
   const cleanId = String(id || '').trim();
   const target = tabsMap.get(cleanId);
   if (!target) return false;
+
+  // Tarefas em segundo plano ficam fixas na aba até serem pausadas/paradas
+  if (target.pinned && !force) {
+    if (invokeOnClose && typeof target.onClose === 'function') {
+      try { target.onClose({ keepTab: true }); } catch (err) { /* noop */ }
+    }
+    return false;
+  }
 
   const wasActive = activeTabId === cleanId;
   tabsMap.delete(cleanId);
@@ -632,8 +684,11 @@ function renderTabsOverviewContent() {
   const list = Array.from(tabsMap.values()).sort((a, b) => {
     if (a.id === activeTabId) return -1;
     if (b.id === activeTabId) return 1;
+    if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1;
     return b.updatedAt - a.updatedAt;
   });
+
+  const hasClosableOthers = list.some((t) => t.id !== activeTabId && !t.pinned && t.closable);
 
   overviewEl.innerHTML = `
     <div class="app-tabs-sheet" role="dialog" aria-modal="true" aria-label="Abas abertas">
@@ -642,7 +697,7 @@ function renderTabsOverviewContent() {
           <span>Abas abertas (${list.length})</span>
         </h3>
         <div class="app-tabs-head-actions">
-          ${list.length > 1 ? '<button type="button" class="app-tabs-head-btn" id="app-tabs-close-others">Fechar outras</button>' : ''}
+          ${hasClosableOthers ? '<button type="button" class="app-tabs-head-btn" id="app-tabs-close-others">Fechar outras</button>' : ''}
           <button type="button" class="app-tabs-head-btn" id="app-tabs-dismiss">Fechar</button>
         </div>
       </div>
@@ -657,6 +712,7 @@ function renderTabsOverviewContent() {
 
     for (const tab of list) {
       const isAct = tab.id === activeTabId;
+      const isPinned = Boolean(tab.pinned);
       const liveEl = typeof tab.getPreviewEl === 'function' ? tab.getPreviewEl() : null;
       const liveHtml = (isAct && liveEl && liveEl.isConnected && !liveEl.classList.contains('hidden'))
         ? captureElementPreviewHtml(liveEl)
@@ -665,7 +721,7 @@ function renderTabsOverviewContent() {
       const subText = (typeof tab.getSubtitle === 'function' ? tab.getSubtitle() : tab.subtitle) || '';
 
       const card = document.createElement('div');
-      card.className = `app-tab-card${isAct ? ' is-active' : ''}`;
+      card.className = `app-tab-card${isAct ? ' is-active' : ''}${isPinned ? ' is-pinned' : ''}`;
       card.setAttribute('data-open-tab-id', tab.id);
 
       const head = document.createElement('div');
@@ -673,9 +729,14 @@ function renderTabsOverviewContent() {
       head.innerHTML = `
         <span class="app-tab-card-ic">${renderUiIcon(tab.icon || 'bible', { size: 14 })}</span>
         <span class="app-tab-card-title">${escapeHtml(tab.title)}</span>
-        ${(tab.closable && list.length > 1) ? `
+        ${isPinned ? `
+          <span class="app-tab-pin-badge" title="Tarefa ativa em segundo plano — pause para liberar esta aba">
+            <span class="app-tab-pin-dot" aria-hidden="true"></span>
+            <span>${escapeHtml(tab.pinnedLabel || '2º plano')}</span>
+          </span>
+        ` : ((tab.closable && list.length > 1) ? `
           <button type="button" class="app-tab-card-close" data-close-tab-id="${escapeHtml(tab.id)}" aria-label="Fechar ${escapeHtml(tab.title)}" title="Fechar aba">&times;</button>
-        ` : ''}
+        ` : '')}
       `;
 
       const stage = document.createElement('div');
@@ -707,7 +768,9 @@ function renderTabsOverviewContent() {
   overviewEl.querySelector('#app-tabs-dismiss')?.addEventListener('click', closeTabsOverview);
 
   overviewEl.querySelector('#app-tabs-close-others')?.addEventListener('click', () => {
-    const idsToClose = Array.from(tabsMap.keys()).filter((id) => id !== activeTabId);
+    const idsToClose = Array.from(tabsMap.entries())
+      .filter(([id, tab]) => id !== activeTabId && !tab.pinned && tab.closable)
+      .map(([id]) => id);
     for (const id of idsToClose) {
       removeTab(id, { invokeOnClose: true, activatePrevious: false });
     }

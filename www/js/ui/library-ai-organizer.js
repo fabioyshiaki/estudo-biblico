@@ -59,10 +59,15 @@ import {
   updateLibraryBookMeta,
   formatLibraryPubYear
 } from '../formats/library-service.js';
+<<<<<<< HEAD
 import {
   openLibraryManualReviewDialog,
   openLibraryResetPendingDialog
 } from './library-ai-dialogs.js';
+=======
+import { openLibraryManualReviewDialog } from './library-ai-dialogs.js';
+import { updateTabMeta, removeTab } from './app-tabs-manager.js';
+>>>>>>> 191ff5c (Adiciona configurações nas abas e fixa tarefas em segundo plano até serem pausadas)
 import { mountLibraryOcrAuditView } from './library-ocr-audit-view.js';
 import { renderUiIcon } from './ui-icons.js';
 
@@ -336,21 +341,48 @@ export async function openLibraryAiOrganizerModal({
     if (subdialogHostEl) subdialogHostEl.innerHTML = '';
   }
 
-  function closeKeepingBackground() {
-    const metaRunning = Boolean(state.batch && state.batch.running);
+  function getActiveRunningSummary() {
+    const metaRunning = Boolean(state.batch && state.batch.running && !state.batch.paused);
     const autoRunning = Boolean(state.autopilot && state.autopilot.enabled);
-    const splitRunning = Boolean(state.splitJob && state.splitJob.running);
-    const ocrRunning = Boolean(state.ocrJob && state.ocrJob.running);
-    closeLibraryAiOrganizerModal();
-    if (metaRunning) {
-      onToast('Organizador IA continua em segundo plano. Toque na estrela pulsante no topo para pausar ou parar.');
-    } else if (autoRunning) {
-      onToast('Piloto Automático do Organizador IA segue ativo em segundo plano (50% até 12h • 95% até 23h).');
-    } else if (splitRunning) {
-      onToast('Pré-análise off-line de PDFs divididos continua em segundo plano.');
-    } else if (ocrRunning) {
-      onToast('Auditoria/OCR de PDFs continua em segundo plano. Acompanhe na estrela do topo ou na notificação.');
+    const splitRunning = Boolean(state.splitJob && state.splitJob.running && !state.splitJob.paused);
+    const ocrRunning = Boolean(state.ocrJob && state.ocrJob.running && !state.ocrJob.paused);
+    const anyRunning = metaRunning || autoRunning || splitRunning || ocrRunning;
+    let subtitle = 'Metadados IA • OCR & PDFs';
+    if (ocrRunning) subtitle = 'OCR & PDFs Off-line • rodando';
+    else if (metaRunning) subtitle = 'Metadados IA • rodando';
+    else if (autoRunning) subtitle = 'Piloto Automático • ativo';
+    else if (splitRunning) subtitle = 'Pré-análise Off-line • rodando';
+    return { metaRunning, autoRunning, splitRunning, ocrRunning, anyRunning, subtitle };
+  }
+
+  function syncOrganizerTabPinState() {
+    const info = getActiveRunningSummary();
+    updateTabMeta('panel:lib-ai-organizer', {
+      pinned: info.anyRunning,
+      pinnedLabel: '2º plano',
+      subtitle: info.subtitle
+    });
+  }
+
+  function closeKeepingBackground() {
+    const info = getActiveRunningSummary();
+    syncOrganizerTabPinState();
+    if (info.anyRunning) {
+      backdrop.setAttribute('data-tab-hidden', '1');
+      backdrop.style.display = 'none';
+      if (info.metaRunning) {
+        onToast('Organizador IA fixado nas Abas em segundo plano. Pause a tarefa para liberar a aba.');
+      } else if (info.autoRunning) {
+        onToast('Piloto Automático fixado nas Abas em segundo plano. Desative para liberar a aba.');
+      } else if (info.splitRunning) {
+        onToast('Pré-análise off-line fixada nas Abas em segundo plano. Pause a tarefa para liberar a aba.');
+      } else if (info.ocrRunning) {
+        onToast('Auditoria/OCR de PDFs fixada nas Abas em segundo plano. Pause a tarefa para liberar a aba.');
+      }
+      return;
     }
+    closeLibraryAiOrganizerModal();
+    removeTab('panel:lib-ai-organizer', { invokeOnClose: false, activatePrevious: true, force: true });
   }
 
   const onKeyDown = (ev) => {
@@ -1220,6 +1252,7 @@ export async function openLibraryAiOrganizerModal({
 
     renderModeBar();
     renderControls();
+    syncOrganizerTabPinState();
 
     if (prevRunning && !nextBatch.running) {
       refreshOrganizer({ keepScroll: true });
@@ -1259,6 +1292,7 @@ export async function openLibraryAiOrganizerModal({
 
     renderModeBar();
     renderControls();
+    syncOrganizerTabPinState();
 
     if (prevRun && !nextSplit.running) {
       state.dirty = true;
@@ -1272,6 +1306,7 @@ export async function openLibraryAiOrganizerModal({
     if (destroyed) return;
     state.ocrJob = nextJob;
     renderModeBar();
+    syncOrganizerTabPinState();
   });
 
   // ==========================================================================

@@ -15,6 +15,19 @@ import { createSourcesSettingsTab } from './settings-sources-tab.js';
 import { createAiSettingsTab } from './settings-ai-tab.js';
 import { createGoogleCloudSettingsTab } from './settings-google-cloud-section.js';
 import { createSystemManualTabs } from './settings-system-manual-tabs.js';
+import { registerModalRootPanelTab } from '../core/app-tabs-bridge.js';
+import { updateTabMeta } from './app-tabs-manager.js';
+
+const SETTINGS_TAB_LABELS = Object.freeze({
+  reading: 'Leitura',
+  sources: 'Fontes',
+  priorities: 'Prioridades',
+  gemini: 'Assistente IA',
+  gcloud: 'Google Cloud',
+  data: 'Dados & Offline',
+  system: 'Sistema',
+  manual: 'Manual'
+});
 
 function normalizeSettingsTab(rawTab) {
   if (rawTab === 'logs' || rawTab === 'system') return 'system';
@@ -53,6 +66,13 @@ export function openSettingsModal({ initialTab = 'sources', initialKind = null }
   });
   if (!modal || !modal.body) return;
 
+  registerModalRootPanelTab({
+    id: 'panel:settings',
+    title: 'Configurações',
+    subtitle: SETTINGS_TAB_LABELS[activeTab] || 'Configurações Gerais',
+    icon: 'settings',
+    onReopen: () => openSettingsModal({ initialTab: activeTab, initialKind })
+  });
   function isModalOpen() {
     return Boolean(modal && modal.sheet && modal.sheet.isConnected);
   }
@@ -118,6 +138,7 @@ export function openSettingsModal({ initialTab = 'sources', initialKind = null }
 
   function renderCurrentTab() {
     syncTabs();
+    updateTabMeta('panel:settings', { subtitle: SETTINGS_TAB_LABELS[activeTab] || 'Configurações Gerais' });
     if (activeTab === 'reading') readingPrioDataTabs.renderReadingTab();
     else if (activeTab === 'sources') sourcesTab.render();
     else if (activeTab === 'priorities') readingPrioDataTabs.renderPrioritiesTab();

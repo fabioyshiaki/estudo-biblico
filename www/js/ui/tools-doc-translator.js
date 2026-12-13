@@ -11,6 +11,7 @@ import { nativeBridge } from '../bridge/native-bridge.js';
 import { eventBus, EVENTS } from '../core/events.js';
 import { appLogger } from '../core/logger.js';
 import { renderUiIcon } from './ui-icons.js';
+import { updateTabMeta } from './app-tabs-manager.js';
 import { callGeminiGenerateContent } from '../ai/gemini-client.js';
 import {
   FREE_TIER_MODELS,
@@ -1062,6 +1063,7 @@ export function createToolsDocTranslator({
     running = true;
     abortController = new AbortController();
     lastFailoverNote = '';
+    updateTabMeta('ws:tools', { pinned: true, pinnedLabel: 'Traduzindo' });
     emitTopbarChange();
     render();
 
@@ -1115,6 +1117,7 @@ export function createToolsDocTranslator({
       running = false;
       activeChunkIndex = -1;
       abortController = null;
+      updateTabMeta('ws:tools', { pinned: false });
       emitTopbarChange();
       if (!destroyed) {
         render();

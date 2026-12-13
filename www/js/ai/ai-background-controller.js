@@ -16,6 +16,7 @@
 
 import { eventBus, EVENTS } from '../core/events.js';
 import { renderUiIcon } from '../ui/ui-icons.js';
+import { updateTabMeta } from '../ui/app-tabs-manager.js';
 import {
   bindNativeBackgroundControlListener,
   startNativeBackgroundService,
@@ -684,8 +685,47 @@ export function syncTopbarAiButton() {
   btn.setAttribute('aria-label', tip);
 }
 
+let lastPinnedTabId = '';
+
+function resolveTabIdForBackgroundTask(task) {
+  if (!task || !task.kind) return '';
+  const k = String(task.kind);
+  if (k === 'notebook_full_book') return 'ws:gemini_ai';
+  if (k === 'pdf_ocr' || k === 'pdf_ocr_index') return 'ws:library';
+  if (
+    k === 'library_organizer' ||
+    k === 'library_split_pdf_offline' ||
+    k.startsWith('pdf_ocr') ||
+    k.startsWith('pdf_fix') ||
+    k.startsWith('pdf_split') ||
+    k === 'pdf_ai_ocr_recovery'
+  ) {
+    return 'panel:lib-ai-organizer';
+  }
+  return '';
+}
+
+function syncBackgroundTaskPinnedTab() {
+  const targetTabId = resolveTabIdForBackgroundTask(activeTask);
+  const isRunningNow = Boolean(
+    activeTask &&
+    (activeTask.status === 'running' || activeTask.status === 'cooldown')
+  );
+
+  if (lastPinnedTabId && (lastPinnedTabId !== targetTabId || !isRunningNow)) {
+    updateTabMeta(lastPinnedTabId, { pinned: false });
+    lastPinnedTabId = '';
+  }
+
+  if (targetTabId && isRunningNow) {
+    updateTabMeta(targetTabId, { pinned: true, pinnedLabel: '2º plano' });
+    lastPinnedTabId = targetTabId;
+  }
+}
+
 function notifyListeners({ forceNative = false } = {}) {
   syncTopbarAiButton();
+  syncBackgroundTaskPinnedTab();
   if (activeTask) {
     persistInflightMarker(activeTask);
     updateNativeBackgroundService(activeTask, { force: forceNative });
