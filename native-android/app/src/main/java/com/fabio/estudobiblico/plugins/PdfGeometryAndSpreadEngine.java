@@ -745,7 +745,16 @@ public class PdfGeometryAndSpreadEngine {
                         rotVotes[visCheck.addClockwiseDeg / 90]++;
                         preferredAddCW = visCheck.addClockwiseDeg;
                     }
-                } catch (Exception ignored) {}
+                } catch (Throwable ignored) {}
+            }
+
+            if (renderer != null) {
+                try { renderer.close(); } catch (Exception ignored) {}
+                renderer = null;
+            }
+            if (pfd != null) {
+                try { pfd.close(); } catch (Exception ignored) {}
+                pfd = null;
             }
 
             int dominantNonZeroCW = 0;
@@ -863,8 +872,18 @@ public class PdfGeometryAndSpreadEngine {
             out.put("rotationChecked", true);
             out.put("note", finalNote);
             return out;
-        } catch (Exception e) {
-            String errMsg = e.getMessage() != null ? e.getMessage() : "PDF protegido ou ilegível off-line.";
+        } catch (Throwable e) {
+            boolean isOom = e instanceof OutOfMemoryError;
+            if (isOom) {
+                closeQuietly(doc);
+                doc = null;
+                if (renderer != null) { try { renderer.close(); } catch (Exception ignored) {} renderer = null; }
+                if (pfd != null) { try { pfd.close(); } catch (Exception ignored) {} pfd = null; }
+                System.gc();
+            }
+            String errMsg = isOom
+                ? "PDF muito grande/complexo para análise off-line (memória insuficiente)."
+                : (e.getMessage() != null ? e.getMessage() : "PDF protegido ou ilegível off-line.");
             cacheDb.saveAuditStatus(
                 absPath, fileSize, mtime, 0,
                 "needs_ai", 0, 0, 0, 0,

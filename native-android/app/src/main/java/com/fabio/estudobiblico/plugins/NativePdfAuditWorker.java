@@ -246,10 +246,16 @@ public class NativePdfAuditWorker {
                         lastAuditUpdateJson = updateObj.toString();
                         pushLogLocked(!"needs_ai".equals(st), item.title, detail);
                     }
-                } catch (Exception itemErr) {
-                    String errMsg = (itemErr.getMessage() != null && !itemErr.getMessage().trim().isEmpty())
-                        ? itemErr.getMessage().trim()
-                        : "Falha na verificação off-line";
+                } catch (Throwable itemErr) {
+                    boolean isOom = itemErr instanceof OutOfMemoryError;
+                    if (isOom) {
+                        System.gc();
+                    }
+                    String errMsg = isOom
+                        ? "PDF muito grande/complexo (memória insuficiente)"
+                        : ((itemErr.getMessage() != null && !itemErr.getMessage().trim().isEmpty())
+                            ? itemErr.getMessage().trim()
+                            : "Falha na verificação off-line");
                     String errNote = "Erro na verificação off-line: " + errMsg;
 
                     try {
