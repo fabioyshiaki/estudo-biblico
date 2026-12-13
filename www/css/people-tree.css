@@ -1407,3 +1407,100 @@
   font-size: 13px;
   color: var(--text-muted, #646e7a);
 }
+
+/* Abas segmentadas da ficha do personagem (Família / Falas / Passagens) */
+.pt-detail-tabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 12px;
+  border: 1px solid var(--border-color, rgba(0, 0, 0, 0.1));
+  background: var(--bg-surface, #f8fafc);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.pt-detail-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.pt-detail-tab {
+  flex: 1 1 0;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-muted, #64748b);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.pt-detail-tab.is-active {
+  background: var(--bg-main, #ffffff);
+  color: var(--text-main, #1e293b);
+  border-color: var(--border-color, rgba(0, 0, 0, 0.12));
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
+}
+
+.pt-detail-tab-count {
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--bg-app, rgba(100, 116, 139, 0.12));
+  color: var(--text-muted, #64748b);
+}
+
+.pt-detail-tab.is-active .pt-detail-tab-count {
+  background: var(--accent-soft, rgba(39, 76, 119, 0.12));
+  color: var(--accent, #274c77);
+}
+
+.pt-meta-badge--btn {
+  border: none;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.pt-also-toggle {
+  margin-left: 4px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--border-color, rgba(0, 0, 0, 0.14));
+  background: transparent;
+  color: var(--accent, #274c77);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pt-spk-filter-row {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 0 0 6px;
+  margin-bottom: 8px;
+  scrollbar-width: none;
+}
+
+.pt-spk-filter-row::-webkit-scrollbar {
+  display: none;
+}
+
+.pt-spk-filter-row .pt-mini-btn {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+

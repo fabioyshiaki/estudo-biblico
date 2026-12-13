@@ -1276,7 +1276,15 @@ export async function getPersonFamilyContext(personId) {
     ? homonymsByNormName.get(person._normName).filter((id) => id !== person.id)
     : [];
 
-  const homonyms = mapIds(homonymIds)
+  const homonyms = homonymIds
+    .map((id) => getRawPersonById(id))
+    .filter(Boolean)
+    .map((raw) => ({
+      ...toPersonSummary(raw),
+      originalSurname: raw.originalSurname,
+      originalDisplayTitle: raw.originalDisplayTitle,
+      verses: Array.isArray(raw.verses) ? raw.verses.slice() : []
+    }))
     .sort((a, b) => (b.verseCount - a.verseCount) || a.id - b.id);
 
   return {

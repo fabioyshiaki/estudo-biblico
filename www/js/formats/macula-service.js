@@ -2315,6 +2315,23 @@ export async function buildMaculaAiGroundingText(
 
 let cachedDistinctSpeakers = null;
 
+const GENERIC_ALIAS_STOPWORDS = new Set([
+  'god', 'lord', 'son', 'lamb', 'saviour', 'savior', 'word', 'prophet', 'profet',
+  'master', 'light', 'prince', 'root', 'judge', 'sun', 'king', 'queen', 'star',
+  'mother', 'moter', 'father', 'brother', 'sister', 'man', 'woman', 'servant',
+  'priest', 'apostle', 'disciple', 'elder', 'angel', 'spirit', 'holy', 'holi',
+  'counselor', 'wonderful', 'sceptre', 'branch', 'branque',
+  'deus', 'senhor', 'filho', 'cordeiro', 'salvador', 'palavra', 'profeta',
+  'mestre', 'luz', 'principe', 'raiz', 'juiz', 'sol', 'rei', 'rainha', 'estrela',
+  'mae', 'pai', 'irmao', 'irma', 'homem', 'mulher', 'servo', 'sacerdote',
+  'apostolo', 'discipulo', 'anciao', 'anjo', 'espirito', 'santo'
+]);
+
+const QUALIFIER_STOPWORDS = new Set([
+  'the', 'of', 'a', 'an', 'in', 'from', 'at', 'by', 'and', 'or',
+  'o', 'a', 'os', 'as', 'de', 'da', 'do', 'das', 'dos', 'em', 'e', 'ou'
+]);
+
 function normalizeSpeakerMatchKey(str) {
   return String(str || '')
     .normalize('NFD')
@@ -2324,6 +2341,19 @@ function normalizeSpeakerMatchKey(str) {
     .replace(/\s+/g, ' ')
     .trim()
     .toLowerCase();
+}
+
+function extractHeadNameKey(rawStr) {
+  const s = String(rawStr || '').trim();
+  if (!s) return '';
+  const beforeQual = s.split(/[([,:;/-]/)[0].trim();
+  return normalizeSpeakerMatchKey(beforeQual);
+}
+
+function extractSignificantTokens(normStr) {
+  return String(normStr || '')
+    .split(' ')
+    .filter((t) => t.length >= 2 && !QUALIFIER_STOPWORDS.has(t));
 }
 
 async function getDistinctSpeakersIndex() {
@@ -2345,22 +2375,52 @@ async function getDistinctSpeakersIndex() {
       r.delivery_type,
       r.speaker_kind
     );
+    const normClean = normalizeSpeakerMatchKey(clean.speakerLabel || '');
+    const normPt = normalizeSpeakerMatchKey(clean.speakerLabelPurePt || clean.speakerLabelPt || '');
+    const normId = normalizeSpeakerMatchKey(clean.speakerId || '');
     out.push({
       rawLabel,
       normRaw: normalizeSpeakerMatchKey(rawLabel),
-      normClean: normalizeSpeakerMatchKey(clean.speakerLabel || ''),
-      normPt: normalizeSpeakerMatchKey(clean.speakerLabelPurePt || clean.speakerLabelPt || ''),
+      normClean,
+      normPt,
       normPrimary: normalizeSpeakerMatchKey(clean.speakerLabelPrimary || ''),
-      normId: normalizeSpeakerMatchKey(clean.speakerId || '')
+      normId,
+      headClean: extractHeadNameKey(clean.speakerLabel || ''),
+      headPt: extractHeadNameKey(clean.speakerLabelPurePt || clean.speakerLabelPt || ''),
+      headId: extractHeadNameKey(clean.speakerId || ''),
+      tokensClean: extractSignificantTokens(normClean),
+      tokensPt: extractSignificantTokens(normPt),
+      tokensId: extractSignificantTokens(normId),
+      isGroup: clean.speakerKind === 'group'
     });
   }
   cachedDistinctSpeakers = out;
   return out;
 }
 
+function tokensContainAll(haystackTokens, needleTokens) {
+  if (!needleTokens.length || !haystackTokens.length) return false;
+  const set = new Set(haystackTokens);
+  return needleTokens.every((t) => set.has(t));
+}
+
+function buildCompactRefSpan(book, cs, vs, ce, ve) {
+  const c1 = cs || 1;
+  const v1 = vs || 1;
+  const c2 = ce || c1;
+  const v2 = ve || v1;
+  if (c2 !== c1) {
+    return `${formatReference(book, c1, v1)}–${c2}:${v2}`;
+  }
+  if (v2 > v1) {
+    return `${formatReference(book, c1, v1)}–${v2}`;
+  }
+  return formatReference(book, c1, v1);
+}
+
 /**
  * Relaciona o banco de falantes (`speaker_quotations` em `macula_bible.db`) com um personagem
- * da base Theographic (`people-service.js`), desambiguando homônimos pelos versículos/livros.
+ * da base Theographic (`people-service.js`), desambiguando homônimos por qualificadores e versículos.
  */
 export async function getSpeakerQuotationsForPerson(person, {
   homonyms = [],
@@ -2385,89 +2445,174 @@ export async function getSpeakerQuotationsForPerson(person, {
     const index = await getDistinctSpeakersIndex();
     if (!index.length) return { ...empty, available: true };
 
-    const candidateKeys = new Set();
-    const addCandidate = (v) => {
+    const origLow = normalizeSpeakerMatchKey(person.originalName);
+    const nameLow = normalizeSpeakerMatchKey(person.name);
+    const isJesus = origLow === 'jesus' || origLow === 'jesus christ' || nameLow === 'jesus';
+    const isGod = origLow === 'god' || origLow === 'yhwh' || origLow === 'yahweh';
+    const isHolySpirit = origLow === 'holy spirit' || origLow === 'spirit';
+
+    const specificKeys = new Set();
+    const addSpecific = (v) => {
       const k = normalizeSpeakerMatchKey(v);
-      if (k && k.length >= 2) candidateKeys.add(k);
+      if (k && extractSignificantTokens(k).length >= 2) specificKeys.add(k);
     };
 
-    addCandidate(person.originalName);
-    addCandidate(person.name);
-    if (person.surname) {
-      addCandidate(`${person.name} ${person.surname}`);
-    }
-    if (person.originalName && person.originalSurname) {
-      addCandidate(`${person.originalName} ${person.originalSurname}`);
-    }
-    if (Array.isArray(person.alsoCalled)) {
-      for (const a of person.alsoCalled) {
-        if (a) {
-          addCandidate(a.originalName);
-          addCandidate(a.name);
+    const baseKeys = new Set();
+    const addBase = (v, { allowGeneric = false } = {}) => {
+      const k = normalizeSpeakerMatchKey(v);
+      if (!k || k.length < 2) return;
+      if (!allowGeneric && GENERIC_ALIAS_STOPWORDS.has(k)) return;
+      baseKeys.add(k);
+    };
+
+    if (isGod) {
+      addBase('god', { allowGeneric: true });
+      addBase('lord', { allowGeneric: true });
+      addBase('yahweh', { allowGeneric: true });
+      addBase('deus', { allowGeneric: true });
+      addBase('senhor', { allowGeneric: true });
+    } else if (isJesus) {
+      addBase('jesus', { allowGeneric: true });
+      addBase('christ', { allowGeneric: true });
+      addBase('cristo', { allowGeneric: true });
+      addSpecific('jesus christ');
+      addSpecific('jesus cristo');
+    } else if (isHolySpirit) {
+      addSpecific('holy spirit');
+      addSpecific('spirit of god');
+      addSpecific('espirito santo');
+    } else {
+      addBase(person.originalName);
+      addBase(person.name);
+
+      if (person.originalDisplayTitle) addSpecific(person.originalDisplayTitle);
+      if (person.originalName && person.originalSurname) {
+        addSpecific(`${person.originalName} ${person.originalSurname}`);
+      }
+      if (person.name && person.surname) {
+        addSpecific(`${person.name} ${person.surname}`);
+      }
+      if (person.originalName && person.disambiguation) {
+        addSpecific(`${person.originalName} ${person.disambiguation}`);
+      }
+      if (person.name && person.disambiguation) {
+        addSpecific(`${person.name} ${person.disambiguation}`);
+      }
+
+      if (Array.isArray(person.alsoCalled)) {
+        for (const a of person.alsoCalled) {
+          if (!a) continue;
+          addBase(a.originalName);
+          addBase(a.name);
         }
       }
     }
 
-    const origLow = normalizeSpeakerMatchKey(person.originalName);
-    if (origLow === 'god' || origLow === 'yhwh' || origLow === 'yahweh') {
-      addCandidate('god');
-      addCandidate('lord');
-      addCandidate('yahweh');
-      addCandidate('deus');
-      addCandidate('senhor');
-    } else if (origLow === 'jesus' || origLow === 'jesus christ') {
-      addCandidate('jesus');
-      addCandidate('christ');
-      addCandidate('jesus christ');
-      addCandidate('cristo');
-    } else if (origLow === 'holy spirit' || origLow === 'spirit') {
-      addCandidate('holy spirit');
-      addCandidate('spirit of god');
-      addCandidate('espirito santo');
-    }
-
-    const matchedRawLabels = [];
-    for (const item of index) {
-      if (
-        candidateKeys.has(item.normClean) ||
-        candidateKeys.has(item.normPt) ||
-        candidateKeys.has(item.normPrimary) ||
-        candidateKeys.has(item.normId) ||
-        candidateKeys.has(item.normRaw)
-      ) {
-        matchedRawLabels.push(item.rawLabel);
+    // Coleta qualificadores exclusivos de homônimos para evitar colisões (ex.: "John the Baptist" vs "John")
+    const hasHomonyms = Array.isArray(homonyms) && homonyms.length > 0;
+    const homonymSpecificTokenSets = [];
+    if (hasHomonyms && !person.isDivine && !isJesus) {
+      for (const h of homonyms) {
+        if (!h) continue;
+        const hForms = [
+          h.originalDisplayTitle,
+          h.originalName && h.originalSurname ? `${h.originalName} ${h.originalSurname}` : '',
+          h.name && h.surname ? `${h.name} ${h.surname}` : '',
+          h.name && h.disambiguation ? `${h.name} ${h.disambiguation}` : ''
+        ];
+        for (const hf of hForms) {
+          const nk = normalizeSpeakerMatchKey(hf);
+          const toks = extractSignificantTokens(nk);
+          if (toks.length >= 2 && !specificKeys.has(nk)) {
+            homonymSpecificTokenSets.push(toks);
+          }
+        }
       }
     }
 
-    if (!matchedRawLabels.length) {
+    const specificTokenSets = Array.from(specificKeys).map(extractSignificantTokens).filter((t) => t.length >= 2);
+    const specificMatchedLabels = new Set();
+    const baseMatchedLabels = new Set();
+
+    for (const item of index) {
+      const exactSpec =
+        specificKeys.has(item.normClean) ||
+        specificKeys.has(item.normPt) ||
+        specificKeys.has(item.normPrimary) ||
+        specificKeys.has(item.normId) ||
+        specificKeys.has(item.normRaw);
+
+      const tokenSpec = !exactSpec && specificTokenSets.some((req) =>
+        tokensContainAll(item.tokensClean, req) ||
+        tokensContainAll(item.tokensPt, req) ||
+        tokensContainAll(item.tokensId, req)
+      );
+
+      if (exactSpec || tokenSpec) {
+        specificMatchedLabels.add(item.rawLabel);
+        continue;
+      }
+
+      // Se o label no banco tem qualificador explícito de outro homônimo, ignora
+      const belongsToOtherHomonym = homonymSpecificTokenSets.some((hToks) =>
+        tokensContainAll(item.tokensClean, hToks) ||
+        tokensContainAll(item.tokensPt, hToks) ||
+        tokensContainAll(item.tokensId, hToks)
+      );
+      if (belongsToOtherHomonym) continue;
+
+      const exactBase =
+        baseKeys.has(item.normClean) ||
+        baseKeys.has(item.normPt) ||
+        baseKeys.has(item.normPrimary) ||
+        baseKeys.has(item.normId) ||
+        baseKeys.has(item.normRaw);
+
+      const headBase =
+        !item.isGroup && (
+          baseKeys.has(item.headClean) ||
+          baseKeys.has(item.headPt) ||
+          baseKeys.has(item.headId)
+        );
+
+      if (exactBase || headBase) {
+        baseMatchedLabels.add(item.rawLabel);
+      }
+    }
+
+    // Se encontramos labels específicos (ex.: "John the Baptist", "Mary (mother of Jesus)"),
+    // incluímos também os labels base para desambiguação estrita por versículo (exceto para Jesus/Deus).
+    const allMatchedLabels = Array.from(new Set([...specificMatchedLabels, ...baseMatchedLabels]));
+    if (!allMatchedLabels.length) {
       return { ...empty, available: true };
     }
 
-    const placeholders = matchedRawLabels.map(() => '?').join(',');
+    const placeholders = allMatchedLabels.map(() => '?').join(',');
     const rows = await runQuery(
       `SELECT * FROM speaker_quotations
        WHERE speaker_label IN (${placeholders})
        ORDER BY book ASC, chapter_start ASC, verse_start ASC`,
-      matchedRawLabels
+      allMatchedLabels
     );
 
     if (!rows.length) return { ...empty, available: true };
 
-    let enriched = normalizeSpeakerQuotationsList(rows.map(enrichSpeakerQuotation));
+    // Anota se cada linha veio de match específico ou genérico antes de normalizar
+    const rawSpecificSet = specificMatchedLabels;
+    const enrichedWithTag = rows.map((r) => {
+      const q = enrichSpeakerQuotation(r);
+      q._isSpecificMatch = rawSpecificSet.has(String(r && r.speaker_label || '').trim());
+      return q;
+    });
+    let enriched = normalizeSpeakerQuotationsList(enrichedWithTag);
 
-    // Desambiguação quando existem homônimos (ex.: vários "João", "Maria", "Tiago")
-    const hasHomonyms = Array.isArray(homonyms) && homonyms.length > 0;
-    if (hasHomonyms && !person.isDivine) {
+    // Desambiguação precisa quando existem homônimos (ex.: vários "João", "Maria", "José", "Tiago")
+    if (hasHomonyms && !person.isDivine && !isJesus) {
       const personVerseSet = new Set();
-      const personBookSet = new Set();
       for (const ref of (person.verses || [])) {
         if (Array.isArray(ref) && ref.length >= 3) {
           personVerseSet.add(`${ref[0]}:${ref[1]}:${ref[2]}`);
-          personBookSet.add(Number(ref[0]));
         }
-      }
-      for (const bc of (person.bookCounts || [])) {
-        if (bc && bc.book) personBookSet.add(Number(bc.book));
       }
 
       const homonymVerseSet = new Set();
@@ -2479,7 +2624,10 @@ export async function getSpeakerQuotationsForPerson(person, {
         }
       }
 
-      const filtered = enriched.filter((q) => {
+      enriched = enriched.filter((q) => {
+        // Match específico (ex.: "John the Baptist", "Mary (mother of Jesus)") entra direto
+        if (q._isSpecificMatch) return true;
+
         const b = Number(q.book) || 0;
         const cs = Number(q.chapterStart) || 1;
         const vs = Number(q.verseStart) || 1;
@@ -2488,20 +2636,18 @@ export async function getSpeakerQuotationsForPerson(person, {
 
         let hitsSelf = false;
         let hitsHomonym = false;
-        const maxScan = (cs === ce) ? Math.min(ve, vs + 12) : vs + 3;
-        for (let v = vs; v <= maxScan; v += 1) {
+        const vMin = Math.max(1, vs - 1);
+        const vMax = (cs === ce) ? Math.min(ve + 1, vs + 14) : vs + 3;
+        for (let v = vMin; v <= vMax; v += 1) {
           const key = `${b}:${cs}:${v}`;
           if (personVerseSet.has(key)) hitsSelf = true;
           if (homonymVerseSet.has(key)) hitsHomonym = true;
         }
         if (hitsSelf) return true;
         if (hitsHomonym) return false;
-        return personBookSet.has(b);
+        // Sem confirmação de versículo em label genérico com homônimos: rejeita para não misturar personagens
+        return false;
       });
-
-      if (filtered.length > 0 || homonyms.some((h) => (h.verseCount || 0) > (person.verseCount || 0))) {
-        enriched = filtered;
-      }
     }
 
     if (!enriched.length) return { ...empty, available: true };
@@ -2523,20 +2669,15 @@ export async function getSpeakerQuotationsForPerson(person, {
 
     const safeLimit = Number(limit) > 0 ? Math.max(10, Math.min(4000, Number(limit))) : 4000;
     const speeches = enriched.slice(0, safeLimit).map((s) => {
-      const cs = s.chapterStart || 1;
-      const vs = s.verseStart || 1;
-      const ce = s.chapterEnd || cs;
-      const ve = s.verseEnd || vs;
-      const refText = ce !== cs
-        ? `${formatReference(s.book, cs, vs)}–${ce}:${ve}`
-        : (ve > vs
-          ? `${formatReference(s.book, cs, vs)}–${ve}`
-          : formatReference(s.book, cs, vs));
+      const refText = buildCompactRefSpan(s.book, s.chapterStart, s.verseStart, s.chapterEnd, s.verseEnd);
       return {
         ...s,
         refText
       };
     });
+
+    // Prioriza natureza individual (não "Grupo / Multidão") para a etiqueta do cartão
+    const individualSample = enriched.find((s) => s.speakerKind && s.speakerKind !== 'group') || enriched[0];
 
     return {
       available: true,
@@ -2544,8 +2685,8 @@ export async function getSpeakerQuotationsForPerson(person, {
       booksCount: bookCounts.length,
       bookCounts,
       speeches,
-      primaryKindLabelPt: enriched[0].speakerKindLabelPt || '',
-      primaryColor: enriched[0].speakerColor || ''
+      primaryKindLabelPt: individualSample.speakerKindLabelPt || '',
+      primaryColor: individualSample.speakerColor || ''
     };
   } catch (err) {
     console.warn('[MACULA] Falha em getSpeakerQuotationsForPerson:', err);

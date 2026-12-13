@@ -314,6 +314,8 @@ export async function openPeopleTreeModal({
     speakerContext: null,
     speakerBookFilter: 0,
     speakerShowLimit: 60,
+    detailTab: 'family',
+    showAllAlsoCalled: false,
     history: [],
     searchQuery: savedMem && typeof savedMem.searchQuery === 'string' ? savedMem.searchQuery : '',
     searchSort: savedMem && typeof savedMem.searchSort === 'string' ? savedMem.searchSort : 'mentions',
@@ -1173,8 +1175,12 @@ export async function openPeopleTreeModal({
     const validAge = getValidAgeYears(p);
     const hasTimelineDate = personHasAnyTimelineDate(p);
 
-    const alsoCalledHtml = Array.isArray(p.alsoCalled) && p.alsoCalled.length
-      ? `<div class="pt-also-called"><strong>Também chamado(a) de:</strong> ${escapeHtml(p.alsoCalled.map((a) => a.name).join(', '))}</div>`
+    const alsoArr = Array.isArray(p.alsoCalled) ? p.alsoCalled : [];
+    const alsoLimit = 6;
+    const alsoVisible = state.showAllAlsoCalled ? alsoArr : alsoArr.slice(0, alsoLimit);
+    const alsoRest = Math.max(0, alsoArr.length - alsoVisible.length);
+    const alsoCalledHtml = alsoArr.length
+      ? `<div class="pt-also-called"><strong>Também chamado(a) de:</strong> ${escapeHtml(alsoVisible.map((a) => a.name).join(', '))}${alsoRest > 0 ? `<button type="button" class="pt-also-toggle" id="pt-also-toggle">+${alsoRest}</button>` : (alsoArr.length > alsoLimit ? '<button type="button" class="pt-also-toggle" id="pt-also-toggle">menos</button>' : '')}</div>`
       : '';
 
     const badges = [];
@@ -1182,10 +1188,8 @@ export async function openPeopleTreeModal({
       const gCls = p.gender === 'F' ? ' pt-meta-badge--female' : ' pt-meta-badge--male';
       badges.push(`<span class="pt-meta-badge${gCls}">${escapeHtml(genderLabel)}</span>`);
     }
-    if (p.isProperName) {
-      badges.push('<span class="pt-meta-badge pt-meta-badge--proper">Nome próprio</span>');
-    } else {
-      badges.push('<span class="pt-meta-badge pt-meta-badge--anon" title="Personagem anônimo ou identificação descritiva na base">Personagem anônimo / título</span>');
+    if (!p.isProperName) {
+      badges.push('<span class="pt-meta-badge pt-meta-badge--anon" title="Personagem anônimo ou identificação descritiva na base">Anônimo / título</span>');
     }
 
     if (isDivine) {
@@ -1193,18 +1197,16 @@ export async function openPeopleTreeModal({
     } else if (isNonMortal) {
       badges.push('<span class="pt-meta-badge pt-meta-badge--eternal">Ser espiritual</span>');
     } else if (validAge) {
-      badges.push(`<span class="pt-meta-badge pt-meta-badge--age">~${validAge.toLocaleString('pt-BR')} ${validAge === 1 ? 'ano' : 'anos'} de vida</span>`);
-    } else {
-      badges.push('<span class="pt-meta-badge pt-meta-badge--unknown">Idade indeterminada</span>');
+      badges.push(`<span class="pt-meta-badge pt-meta-badge--age">~${validAge.toLocaleString('pt-BR')} ${validAge === 1 ? 'ano' : 'anos'}</span>`);
     }
 
     if (p.verseCount > 0) {
-      badges.push(`<span class="pt-meta-badge pt-meta-badge--mentions">${Number(p.verseCount).toLocaleString('pt-BR')} ${p.verseCount === 1 ? 'menção' : 'menções'} na Bíblia</span>`);
+      badges.push(`<button type="button" class="pt-meta-badge pt-meta-badge--mentions pt-meta-badge--btn" data-pt-detail-tab="passages">${Number(p.verseCount).toLocaleString('pt-BR')} ${p.verseCount === 1 ? 'menção' : 'menções'}</button>`);
     }
 
     const spkCtx = state.speakerContext;
     if (spkCtx && spkCtx.totalQuotes > 0) {
-      badges.push(`<span class="pt-meta-badge pt-meta-badge--mentions" style="background:var(--accent-soft, rgba(39,76,119,0.12));color:var(--accent, #274c77);">${Number(spkCtx.totalQuotes).toLocaleString('pt-BR')} ${spkCtx.totalQuotes === 1 ? 'fala' : 'falas'} (Falantes)</span>`);
+      badges.push(`<button type="button" class="pt-meta-badge pt-meta-badge--mentions pt-meta-badge--btn" data-pt-detail-tab="speeches" style="background:var(--accent-soft, rgba(39,76,119,0.12));color:var(--accent, #274c77);">${Number(spkCtx.totalQuotes).toLocaleString('pt-BR')} ${spkCtx.totalQuotes === 1 ? 'fala' : 'falas'}</button>`);
     }
 
     const hasBirthPlace = Boolean(!isNonMortal && p.birthPlace && p.birthPlace.name);
@@ -1370,6 +1372,112 @@ export async function openPeopleTreeModal({
       </div>
     `;
 
+    const familyCount =
+      (ctx.parents ? ctx.parents.length : 0) +
+      (ctx.spouses ? ctx.spouses.length : 0) +
+      (ctx.children ? ctx.children.length : 0) +
+      (siblings.length) +
+      (homonyms.length);
+    const hasFamilyContent = Boolean(familyCount > 0);
+    const hasSpeechesContent = Boolean(spkCtx && spkCtx.totalQuotes > 0);
+    const hasPassagesContent = Boolean(bookCounts.length > 0 || allVerses.length > 0);
+
+    const detailTabs = [];
+    if (hasFamilyContent) {
+      detailTabs.push({ id: 'family', label: 'Família', count: familyCount });
+    }
+    if (hasSpeechesContent) {
+      detailTabs.push({ id: 'speeches', label: 'Falas', count: spkCtx.totalQuotes });
+    }
+    if (hasPassagesContent) {
+      detailTabs.push({ id: 'passages', label: 'Passagens', count: p.verseCount || allVerses.length });
+    }
+
+    let activeDetailTab = state.detailTab || 'family';
+    if (detailTabs.length && !detailTabs.some((t) => t.id === activeDetailTab)) {
+      activeDetailTab = detailTabs[0].id;
+      state.detailTab = activeDetailTab;
+    }
+
+    const detailTabsHtml = detailTabs.length > 1
+      ? `
+        <div class="pt-detail-tabs" role="tablist" aria-label="Seções do personagem">
+          ${detailTabs.map((t) => `
+            <button
+              type="button"
+              role="tab"
+              aria-selected="${activeDetailTab === t.id ? 'true' : 'false'}"
+              class="pt-detail-tab${activeDetailTab === t.id ? ' is-active' : ''}"
+              data-pt-detail-tab="${t.id}"
+            >
+              <span>${escapeHtml(t.label)}</span>
+              ${t.count > 0 ? `<span class="pt-detail-tab-count">${Number(t.count).toLocaleString('pt-BR')}</span>` : ''}
+            </button>
+          `).join('')}
+        </div>
+      `
+      : '';
+
+    const speechesTabHtml = (() => {
+      if (!hasSpeechesContent) return '';
+      const filteredSpk = state.speakerBookFilter > 0
+        ? spkCtx.speeches.filter((s) => Number(s.book) === Number(state.speakerBookFilter))
+        : spkCtx.speeches;
+      const spkLimit = Math.max(60, Number(state.speakerShowLimit) || 60);
+      const visibleSpk = filteredSpk.slice(0, spkLimit);
+      const remainingSpk = Math.max(0, filteredSpk.length - visibleSpk.length);
+      return `
+        <section class="pt-section-card">
+          <div class="pt-section-head">
+            <span class="pt-section-label">Falas na Bíblia (${Number(spkCtx.totalQuotes).toLocaleString('pt-BR')}${spkCtx.booksCount > 0 ? ` em ${spkCtx.booksCount} livro(s)` : ''})</span>
+            ${spkCtx.primaryKindLabelPt ? `<span class="pt-meta-badge" style="background:var(--bg-app);color:var(--text-muted);">${escapeHtml(spkCtx.primaryKindLabelPt)}</span>` : ''}
+          </div>
+          ${spkCtx.bookCounts && spkCtx.bookCounts.length > 1 ? `
+            <div class="pt-spk-filter-row">
+              <button type="button" class="pt-mini-btn" data-pt-spk-book="0" style="${state.speakerBookFilter === 0 ? 'font-weight:700;border-color:var(--accent);color:var(--accent);' : ''}">Todos (${Number(spkCtx.totalQuotes).toLocaleString('pt-BR')})</button>
+              ${spkCtx.bookCounts.slice(0, 14).map((bc) => `
+                <button type="button" class="pt-mini-btn" data-pt-spk-book="${bc.book}" style="${state.speakerBookFilter === bc.book ? 'font-weight:700;border-color:var(--accent);color:var(--accent);' : ''}">
+                  ${escapeHtml(bc.bookName)} (${Number(bc.count).toLocaleString('pt-BR')})
+                </button>
+              `).join('')}
+            </div>
+          ` : ''}
+          <div class="pt-verses-wrap">
+            ${visibleSpk.map((s) => {
+              const cs = s.chapterStart || 1;
+              const vs = s.verseStart || 1;
+              const ce = s.chapterEnd || cs;
+              const ve = s.verseEnd || vs;
+              const baseCompact = formatCompactRef(s.book, cs, vs);
+              const chipLabel = ce !== cs
+                ? `${baseCompact}–${ce}:${ve}`
+                : (ve > vs ? `${baseCompact}–${ve}` : baseCompact);
+              const tip = `${s.speakerLabelPt || p.name}${s.deliveryType ? ` • ${s.deliveryType}` : ''} • ${s.refText}`;
+              return `
+                <button
+                  type="button"
+                  class="pt-verse-chip"
+                  data-pt-nav-book="${s.book}"
+                  data-pt-nav-chap="${cs}"
+                  data-pt-nav-verse="${vs}"
+                  title="${escapeHtml(tip)}"
+                >${escapeHtml(chipLabel)}</button>
+              `;
+            }).join('')}
+            ${remainingSpk > 0
+              ? buildAutoLoadSentinelHtml({ id: 'pt-btn-more-speeches', text: `Carregando mais falas (${remainingSpk.toLocaleString('pt-BR')} restantes)...` })
+              : ''}
+          </div>
+        </section>
+      `;
+    })();
+
+    const activePanelHtml = activeDetailTab === 'speeches'
+      ? speechesTabHtml
+      : (activeDetailTab === 'passages'
+        ? `${bookDistHtml}${versesHtml}`
+        : `${lineageTreeHtml}${siblingsHtml}${homonymsHtml}`);
+
     bodyEl.innerHTML = `
       <div class="pt-family-wrap">
         <section class="pt-section-card pt-focus-card" style="--pt-gender-accent:${escapeHtml(accent)};">
@@ -1388,59 +1496,28 @@ export async function openPeopleTreeModal({
           ${groupsHtml}
         </section>
 
-        ${lineageTreeHtml}
-        ${siblingsHtml}
-        ${homonymsHtml}
-        ${(() => {
-          if (!spkCtx || !spkCtx.totalQuotes) return '';
-          const filteredSpk = state.speakerBookFilter > 0
-            ? spkCtx.speeches.filter((s) => Number(s.book) === Number(state.speakerBookFilter))
-            : spkCtx.speeches;
-          const spkLimit = Math.max(60, Number(state.speakerShowLimit) || 60);
-          const visibleSpk = filteredSpk.slice(0, spkLimit);
-          const remainingSpk = Math.max(0, filteredSpk.length - visibleSpk.length);
-          return `
-            <section class="pt-section-card">
-              <div class="pt-section-head">
-                <span class="pt-section-label">Falas na Bíblia (${Number(spkCtx.totalQuotes).toLocaleString('pt-BR')}${spkCtx.booksCount > 0 ? ` em ${spkCtx.booksCount} livro(s)` : ''})</span>
-                ${spkCtx.primaryKindLabelPt ? `<span class="pt-meta-badge" style="background:var(--bg-app);color:var(--text-muted);">${escapeHtml(spkCtx.primaryKindLabelPt)}</span>` : ''}
-              </div>
-              ${spkCtx.bookCounts && spkCtx.bookCounts.length > 1 ? `
-                <div class="pt-verses-wrap" style="margin-bottom:8px;">
-                  <button type="button" class="pt-mini-btn" data-pt-spk-book="0" style="${state.speakerBookFilter === 0 ? 'font-weight:700;border-color:var(--accent);color:var(--accent);' : ''}">Todos (${Number(spkCtx.totalQuotes).toLocaleString('pt-BR')})</button>
-                  ${spkCtx.bookCounts.slice(0, 14).map((bc) => `
-                    <button type="button" class="pt-mini-btn" data-pt-spk-book="${bc.book}" style="${state.speakerBookFilter === bc.book ? 'font-weight:700;border-color:var(--accent);color:var(--accent);' : ''}">
-                      ${escapeHtml(bc.bookName)} (${Number(bc.count).toLocaleString('pt-BR')})
-                    </button>
-                  `).join('')}
-                </div>
-              ` : ''}
-              <div class="pt-verses-wrap">
-                ${visibleSpk.map((s) => `
-                  <button
-                    type="button"
-                    class="pt-verse-chip"
-                    data-pt-nav-book="${s.book}"
-                    data-pt-nav-chap="${s.chapterStart || 1}"
-                    data-pt-nav-verse="${s.verseStart || 1}"
-                    title="${escapeHtml(`${s.speakerLabelPt || p.name} • ${s.deliveryType || 'Discurso direto'} • ${s.refText}`)}"
-                  >${escapeHtml(s.refText)}${s.deliveryType && s.deliveryType !== 'Discurso direto' ? ` (${escapeHtml(s.deliveryType)})` : ''}</button>
-                `).join('')}
-                ${remainingSpk > 0
-                  ? buildAutoLoadSentinelHtml({ id: 'pt-btn-more-speeches', text: `Carregando mais falas (${remainingSpk.toLocaleString('pt-BR')} restantes)...` })
-                  : ''}
-              </div>
-            </section>
-          `;
-        })()}
-        ${bookDistHtml}
-        ${versesHtml}
+        ${detailTabsHtml}
+        ${activePanelHtml}
 
         <div class="pt-source-foot">
-          Fonte: ${escapeHtml(ctx.sourceAttribution || 'Theographic Bible Metadata (CC BY-SA 4.0)')}${spkCtx && spkCtx.totalQuotes > 0 ? ' • Banco de Falantes (Texto Original)' : ''}
+          Fonte: ${escapeHtml(ctx.sourceAttribution || 'Theographic Bible Metadata (CC BY-SA 4.0)')}${hasSpeechesContent ? ' • Banco de Falantes (Texto Original)' : ''}
         </div>
       </div>
     `;
+
+    bodyEl.querySelector('#pt-also-toggle')?.addEventListener('click', () => {
+      state.showAllAlsoCalled = !state.showAllAlsoCalled;
+      renderFamilyView({ preserveScroll: true });
+    });
+
+    bodyEl.querySelectorAll('[data-pt-detail-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextTab = String(btn.getAttribute('data-pt-detail-tab') || '').trim();
+        if (!nextTab || nextTab === state.detailTab) return;
+        state.detailTab = nextTab;
+        renderFamilyView({ preserveScroll: true });
+      });
+    });
 
     bodyEl.querySelectorAll('[data-pt-spk-book]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -2570,6 +2647,8 @@ export async function openPeopleTreeModal({
       state.speakerContext = null;
       state.speakerBookFilter = 0;
       state.speakerShowLimit = 60;
+      state.detailTab = 'family';
+      state.showAllAlsoCalled = false;
       state.selectedBookFilter = 0;
       state.showAllVerses = false;
       if (switchToFamily) {
