@@ -59,15 +59,11 @@ import {
   updateLibraryBookMeta,
   formatLibraryPubYear
 } from '../formats/library-service.js';
-<<<<<<< HEAD
 import {
   openLibraryManualReviewDialog,
   openLibraryResetPendingDialog
 } from './library-ai-dialogs.js';
-=======
-import { openLibraryManualReviewDialog } from './library-ai-dialogs.js';
 import { updateTabMeta, removeTab } from './app-tabs-manager.js';
->>>>>>> 191ff5c (Adiciona configurações nas abas e fixa tarefas em segundo plano até serem pausadas)
 import { mountLibraryOcrAuditView } from './library-ocr-audit-view.js';
 import { renderUiIcon } from './ui-icons.js';
 
