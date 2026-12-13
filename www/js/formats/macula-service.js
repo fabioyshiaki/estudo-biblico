@@ -1304,6 +1304,25 @@ export async function getMaculaVerseBundle(book, chapter, verse, { edition = '' 
 // 2. RESUMO POR CAPÍTULO (ETIQUETA CLEAR-BIBLE, VOZES DOS FALANTES E DISPONIBILIDADE)
 // =============================================================================
 
+const chapterInFlight = new Map();
+
+export function getCachedMaculaChapterMarkers(book, chapter) {
+  const b = sanitizeBook(book);
+  const c = sanitizePosInt(chapter, 1);
+  if (!b) return null;
+  const displayModes = getAllMaculaPtDisplayModes();
+  const cacheKey = `ch_markers_v2:${displayModes.speaker}:${displayModes.note}:${b}:${c}`;
+  return chapterCache.has(cacheKey) ? chapterCache.get(cacheKey) : null;
+}
+
+export function prefetchMaculaChapterMarkers(book, chapter) {
+  const b = sanitizeBook(book);
+  const c = sanitizePosInt(chapter, 1);
+  if (!b) return;
+  if (getCachedMaculaChapterMarkers(b, c)) return;
+  getMaculaChapterMarkers(b, c).catch(() => {});
+}
+
 export async function getMaculaChapterMarkers(book, chapter) {
   const b = sanitizeBook(book);
   const c = sanitizePosInt(chapter, 1);
@@ -1311,16 +1330,20 @@ export async function getMaculaChapterMarkers(book, chapter) {
 
   await initMaculaPtCache();
   const displayModes = getAllMaculaPtDisplayModes();
-  const st = await getMaculaStatus();
-  if (!st || !st.available) return { available: false, byVerse: {} };
-
   const cacheKey = `ch_markers_v2:${displayModes.speaker}:${displayModes.note}:${b}:${c}`;
   if (chapterCache.has(cacheKey)) {
     return chapterCache.get(cacheKey);
   }
+  if (chapterInFlight.has(cacheKey)) {
+    return chapterInFlight.get(cacheKey);
+  }
 
-  const isNT = b >= 40;
-  const defaultEd = isNT ? 'SBLGNT' : 'WLC';
+  const work = (async () => {
+    const st = await getMaculaStatus();
+    if (!st || !st.available) return { available: false, byVerse: {} };
+
+    const isNT = b >= 40;
+    const defaultEd = isNT ? 'SBLGNT' : 'WLC';
 
   const [spkRows, condRows, diffRows, tokSummaryRows, treeVerseRows] = await Promise.all([
     runQuery(
@@ -1438,6 +1461,16 @@ export async function getMaculaChapterMarkers(book, chapter) {
 
   lruSet(chapterCache, cacheKey, result, MAX_CHAPTER_CACHE);
   return result;
+  })();
+
+  chapterInFlight.set(cacheKey, work);
+  try {
+    return await work;
+  } finally {
+    if (chapterInFlight.get(cacheKey) === work) {
+      chapterInFlight.delete(cacheKey);
+    }
+  }
 }
 
 export async function getChapterParticipants(book, chapter, { edition = '' } = {}) {

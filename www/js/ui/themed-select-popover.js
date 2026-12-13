@@ -45,6 +45,7 @@ const POPOVER_CSS = `
 }
 
 .tsp-group-label {
+  flex: 0 0 auto;
   padding: 7px 14px 5px;
   font-size: 11.5px;
   font-weight: 700;
@@ -62,12 +63,14 @@ const POPOVER_CSS = `
 }
 
 .tsp-option {
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
   width: 100%;
   min-height: 42px;
+  height: auto;
   padding: 9px 14px;
   border: 0;
   border-bottom: 1px solid var(--ms-dropdown-sep, var(--border, rgba(0, 0, 0, 0.06)));
@@ -76,9 +79,10 @@ const POPOVER_CSS = `
   font-family: inherit;
   font-size: 14px;
   font-weight: 450;
-  line-height: 1.3;
+  line-height: 1.32;
   text-align: left;
   cursor: pointer;
+  box-sizing: border-box;
   transition: background-color 0.1s ease, color 0.1s ease;
   -webkit-tap-highlight-color: transparent;
 }
@@ -117,7 +121,12 @@ const POPOVER_CSS = `
 .tsp-option-text {
   flex: 1 1 auto;
   min-width: 0;
-  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  overflow-wrap: break-word;
 }
 
 .tsp-option-check {
@@ -131,6 +140,7 @@ const POPOVER_CSS = `
 }
 
 .tsp-empty {
+  flex: 0 0 auto;
   padding: 12px 14px;
   font-size: 13.5px;
   color: var(--text-muted, #655e53);

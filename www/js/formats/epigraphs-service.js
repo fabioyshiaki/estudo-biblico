@@ -286,14 +286,67 @@ export async function ensureBuiltinEpigraphsLoaded() {
   return builtinLoadPromise;
 }
 
-export async function scanInstalledEpigraphBibles() {
-  if (installedScanCache) return installedScanCache;
+const EPIGRAPH_SCAN_CACHE_KEY = 'estudo_biblico_epigraph_bibles_cache_v1';
+
+function buildInstalledBiblesSignature(bibles) {
+  return `${bibles.length}|${bibles.map((b) => String(b.path || '')).sort().join('\n')}`;
+}
+
+function readPersistedEpigraphScan(bibles) {
+  try {
+    if (typeof localStorage === 'undefined') return null;
+    const raw = localStorage.getItem(EPIGRAPH_SCAN_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || !Array.isArray(parsed.hits)) return null;
+    if (parsed.sig !== buildInstalledBiblesSignature(bibles)) return null;
+    return parsed.hits;
+  } catch (err) {
+    return null;
+  }
+}
+
+function writePersistedEpigraphScan(bibles, hits) {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.setItem(EPIGRAPH_SCAN_CACHE_KEY, JSON.stringify({
+      sig: buildInstalledBiblesSignature(bibles),
+      savedAt: Date.now(),
+      hits
+    }));
+  } catch (err) {
+    // Ignora limite de quota
+  }
+}
+
+function formatEpigraphModuleLabel(mod) {
+  const abbr = String((mod && mod.abbr) || '').trim();
+  const rawTitle = String((mod && mod.title) || '').replace(/\s+/g, ' ').trim();
+  const base = abbr || rawTitle || 'Bíblia';
+  if (!rawTitle || rawTitle.toLowerCase() === base.toLowerCase()) {
+    return `Bíblia: ${base.length > 56 ? `${base.slice(0, 53)}…` : base}`;
+  }
+  const shortTitle = rawTitle.length > 44 ? `${rawTitle.slice(0, 41)}…` : rawTitle;
+  return `Bíblia: ${base} — ${shortTitle}`;
+}
+
+export async function scanInstalledEpigraphBibles({ forceRefresh = false } = {}) {
+  const bibles = store.getBibles().filter((m) => m && m.formatId === 'mysword_bbl' && m.path);
+  if (!forceRefresh && installedScanCache) return installedScanCache;
+
+  if (!forceRefresh) {
+    const persisted = readPersistedEpigraphScan(bibles);
+    if (persisted) {
+      installedScanCache = persisted;
+      return persisted;
+    }
+  }
+
   if (installedScanPromise) return installedScanPromise;
 
   installedScanPromise = (async () => {
-    const bibles = store.getBibles().filter((m) => m && m.formatId === 'mysword_bbl' && m.path);
     const hits = [];
-    const concurrency = 5;
+    const concurrency = 6;
     let cursor = 0;
 
     async function worker() {
@@ -323,6 +376,7 @@ export async function scanInstalledEpigraphBibles() {
     await Promise.all(Array.from({ length: Math.min(concurrency, bibles.length) }, () => worker()));
     hits.sort((a, b) => b.score - a.score);
     installedScanCache = hits;
+    writePersistedEpigraphScan(bibles, hits);
     installedScanPromise = null;
     return hits;
   })();
@@ -330,12 +384,7 @@ export async function scanInstalledEpigraphBibles() {
   return installedScanPromise;
 }
 
-export async function getEpigraphSourceOptions() {
-  const [builtin, installed] = await Promise.all([
-    ensureBuiltinEpigraphsLoaded().catch(() => ({ sources: [] })),
-    scanInstalledEpigraphBibles().catch(() => [])
-  ]);
-
+function buildEpigraphOptionsPayload(builtin, installed = []) {
   const builtinSources = Array.isArray(builtin && builtin.sources) ? builtin.sources : [];
   const defaultHint = builtinSources[0]
     ? builtinSources[0].shortLabel || builtinSources[0].label
@@ -369,7 +418,7 @@ export async function getEpigraphSourceOptions() {
       id: `module:${mod.path}`,
       kind: 'module',
       path: mod.path,
-      label: `Bíblia: ${mod.abbr}${mod.title && mod.title !== mod.abbr ? ` — ${mod.title}` : ''}`,
+      label: formatEpigraphModuleLabel(mod),
       shortLabel: mod.abbr,
       translated: false,
       tag: 'Módulo instalado'
@@ -381,6 +430,22 @@ export async function getEpigraphSourceOptions() {
     builtinSources,
     installed
   };
+}
+
+export async function getEpigraphSourceOptions({ fast = false } = {}) {
+  const builtin = await ensureBuiltinEpigraphsLoaded().catch(() => ({ sources: [] }));
+
+  if (fast) {
+    const bibles = store.getBibles().filter((m) => m && m.formatId === 'mysword_bbl' && m.path);
+    const cachedInstalled = installedScanCache || readPersistedEpigraphScan(bibles) || [];
+    if (cachedInstalled.length && !installedScanCache) {
+      installedScanCache = cachedInstalled;
+    }
+    return buildEpigraphOptionsPayload(builtin, cachedInstalled);
+  }
+
+  const installed = await scanInstalledEpigraphBibles().catch(() => []);
+  return buildEpigraphOptionsPayload(builtin, installed);
 }
 
 function getBuiltinChapterMap(sourceObj, bookId, chapter) {
@@ -621,14 +686,42 @@ export async function openEpigraphsBrowserModal({
 
   modal.body.innerHTML = '<div class="picker-empty">Carregando bancos de epígrafes...</div>';
 
-  const info = await getEpigraphSourceOptions().catch(() => ({
+  // Abertura instantânea: carrega primeiro o banco integrado + cache de Bíblias sem travar a tela
+  let info = await getEpigraphSourceOptions({ fast: true }).catch(() => ({
     options: [],
     builtinSources: [],
     installed: []
   }));
   if (!modal.body.isConnected) return;
 
-  const concreteOptions = info.options.filter((o) => o.id !== 'auto');
+  const prefs = store.getPrefs();
+  const st = store.getState();
+  const initialBook = Number(book) || Number(st.book) || 0;
+
+  let concreteOptions = info.options.filter((o) => o.id !== 'auto');
+  // Se o usuário já tinha uma Bíblia específica salva como fonte e ela ainda não está no cache rápido, inclui imediatamente
+  if (prefs.epigraphSource && prefs.epigraphSource.startsWith('module:') && !concreteOptions.some((o) => o.id === prefs.epigraphSource)) {
+    const savedPath = prefs.epigraphSource.slice('module:'.length);
+    const savedMod = store.getBibles().find((m) => m && m.path === savedPath);
+    if (savedMod) {
+      concreteOptions.push({
+        id: prefs.epigraphSource,
+        kind: 'module',
+        path: savedMod.path,
+        label: formatEpigraphModuleLabel(savedMod),
+        shortLabel: savedMod.abbr || savedMod.title || 'Bíblia',
+        translated: false,
+        tag: 'Módulo instalado'
+      });
+    }
+  }
+
+  if (!concreteOptions.length) {
+    info = await getEpigraphSourceOptions({ fast: false }).catch(() => info);
+    if (!modal.body.isConnected) return;
+    concreteOptions = info.options.filter((o) => o.id !== 'auto');
+  }
+
   if (!concreteOptions.length) {
     modal.body.innerHTML = `
       <div class="empty-state">
@@ -638,10 +731,6 @@ export async function openEpigraphsBrowserModal({
     `;
     return;
   }
-
-  const prefs = store.getPrefs();
-  const st = store.getState();
-  const initialBook = Number(book) || Number(st.book) || 0;
 
   let selectedSourceId =
     concreteOptions.some((o) => o.id === prefs.epigraphSource)
@@ -702,6 +791,27 @@ export async function openEpigraphsBrowserModal({
   const metaTxt = modal.body.querySelector('#epg-meta-txt');
   const setDefBtn = modal.body.querySelector('#epg-set-default');
   const listEl = modal.body.querySelector('#epg-list');
+
+  // Hidrata em segundo plano as Bíblias instaladas com epígrafes (se ainda não estavam no cache)
+  if (!info.installed || !info.installed.length) {
+    getEpigraphSourceOptions({ fast: false })
+      .then((fullInfo) => {
+        if (!modal.body.isConnected || !srcSel) return;
+        const fullConcrete = (fullInfo && Array.isArray(fullInfo.options))
+          ? fullInfo.options.filter((o) => o.id !== 'auto')
+          : [];
+        if (fullConcrete.length <= concreteOptions.length) return;
+        info = fullInfo;
+        concreteOptions = fullConcrete;
+        srcSel.innerHTML = concreteOptions.map((o) => `
+          <option value="${escapeHtml(o.id)}" ${o.id === selectedSourceId ? 'selected' : ''}>
+            ${escapeHtml(o.label)}
+          </option>
+        `).join('');
+        srcSel.value = selectedSourceId;
+      })
+      .catch(() => {});
+  }
 
   function syncDefaultBtn() {
     if (!setDefBtn) return;

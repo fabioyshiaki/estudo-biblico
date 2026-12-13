@@ -62,6 +62,11 @@ import {
   ensureMaculaPanelStyles,
   openMaculaVersePanel
 } from './macula-verse-panel.js';
+import {
+  getCachedMaculaChapterMarkers,
+  getMaculaChapterMarkers,
+  prefetchMaculaChapterMarkers
+} from '../formats/macula-service.js';
 import { openModalShell, closeModal } from './nav-modal.js';
 import { openStudyNotesModal } from './study-notes-modal.js';
 import {
@@ -108,6 +113,7 @@ let currentMeasuresMap = new Map();
 let currentUserNotesByVerse = new Map();
 let currentOrigSourcesSummary = null;
 let currentMaculaMarkers = null;
+let currentLoadedChapterKey = '';
 let selectedVerseNum = null;
 let renderSeq = 0;
 
@@ -1619,19 +1625,33 @@ export async function renderReader({ resetScroll = true, restoreScrollTop = null
 
     updateChrome(bible, targetBook, targetChapter, { isFirst, isLast, isFirstBook, isLastBook }, activeVerseNum);
 
+    const nextChapterKey = `${targetBook}:${targetChapter}`;
+    const sameChapter = currentLoadedChapterKey === nextChapterKey;
+    currentLoadedChapterKey = nextChapterKey;
+
     currentVerses = verses;
     selectedVerseNum = requestedVerse > 0
       ? requestedVerse
       : (activeVerseNum > firstVerseInChap ? activeVerseNum : null);
-    currentCompanionMap = new Map();
-    currentMapMarkers = new Map();
-    currentPeopleMap = new Map();
-    currentEventsMap = new Map();
-    currentXrefsMap = new Map();
     currentMeasuresMap = detectMeasuresInChapter(verses, targetBook, targetChapter);
-    currentUserNotesByVerse = new Map();
-    currentOrigSourcesSummary = null;
-    currentMaculaMarkers = null;
+
+    if (!sameChapter) {
+      currentCompanionMap = new Map();
+      currentMapMarkers = new Map();
+      currentPeopleMap = new Map();
+      currentEventsMap = new Map();
+      currentXrefsMap = new Map();
+      currentUserNotesByVerse = new Map();
+      currentOrigSourcesSummary = null;
+      // Carrega instantaneamente (0ms) do cache de falantes/Texto Original se já estiver pré-carregado
+      const cachedMac = getCachedMaculaChapterMarkers(targetBook, targetChapter);
+      currentMaculaMarkers = (cachedMac && cachedMac.available) ? cachedMac : null;
+    } else if (!currentMaculaMarkers) {
+      const cachedMac = getCachedMaculaChapterMarkers(targetBook, targetChapter);
+      if (cachedMac && cachedMac.available) {
+        currentMaculaMarkers = cachedMac;
+      }
+    }
 
     const chapterStudyNotes = [];
     if (showStudyNotes) {
@@ -1671,6 +1691,26 @@ export async function renderReader({ resetScroll = true, restoreScrollTop = null
       scrollBox.scrollTo({ top: 0, behavior: 'auto' });
     }
 
+    // 2.5. Se os falantes ainda não estavam em cache, busca-os com prioridade máxima
+    // e aplica assim que chegarem (sem ficar preso esperando dicionários/mapas/epígrafes)
+    const fastSpeakersPromise = (!currentMaculaMarkers && (prefs.showSpeakers || prefs.showSpeakerNames))
+      ? getMaculaChapterMarkers(targetBook, targetChapter)
+        .then((fastMac) => {
+          if (seq !== renderSeq || store.getActiveMode() !== 'bible') return fastMac;
+          if (fastMac && fastMac.available && !currentMaculaMarkers) {
+            currentMaculaMarkers = fastMac;
+            const live = document.getElementById('reader-content');
+            if (live && live.isConnected) {
+              const keepTop = scrollBox ? scrollBox.scrollTop : 0;
+              live.innerHTML = buildFullChapterHtml(targetBook, targetChapter, verses, chapterEditsMap, store.getPrefs());
+              if (scrollBox) scrollBox.scrollTop = keepTop;
+            }
+          }
+          return fastMac;
+        })
+        .catch(() => null)
+      : Promise.resolve(currentMaculaMarkers);
+
     // 3. Carrega recursos auxiliares em paralelo sem bloquear a exibição inicial do texto
     const [companionMap, peopleMap, eventsMap, xrefsMap, origSummary, userNotesInfo, mapMarkers] = await Promise.all([
       loadCompanionRefsForChapter(store.getDictionaries(), targetBook, targetChapter).catch(() => new Map()),
@@ -1680,7 +1720,8 @@ export async function renderReader({ resetScroll = true, restoreScrollTop = null
       loadOriginalSourcesChapterSummary(targetBook, targetChapter).catch(() => null),
       getNotesForBibleChapter(targetBook, targetChapter).catch(() => ({ bookNotes: [], chapterNotes: [], byVerse: new Map() })),
       loadMapMarkersForChapter(targetBook, targetChapter, verses).catch(() => new Map()),
-      enrichChapterWithEpigraphs(bible, targetBook, targetChapter, verses).catch(() => verses)
+      enrichChapterWithEpigraphs(bible, targetBook, targetChapter, verses).catch(() => verses),
+      fastSpeakersPromise
     ]);
     if (seq !== renderSeq || store.getActiveMode() !== 'bible') return;
 
@@ -1690,10 +1731,10 @@ export async function renderReader({ resetScroll = true, restoreScrollTop = null
     currentEventsMap = eventsMap || new Map();
     currentXrefsMap = xrefsMap || new Map();
     currentUserNotesByVerse = (userNotesInfo && userNotesInfo.byVerse) || new Map();
-    currentOrigSourcesSummary = (origSummary && origSummary.hasAnySource) ? origSummary : null;
-    currentMaculaMarkers = (origSummary && origSummary.maculaMarkers && origSummary.maculaMarkers.available)
-      ? origSummary.maculaMarkers
-      : null;
+    currentOrigSourcesSummary = (origSummary && origSummary.hasAnySource) ? origSummary : currentOrigSourcesSummary;
+    if (origSummary && origSummary.maculaMarkers && origSummary.maculaMarkers.available) {
+      currentMaculaMarkers = origSummary.maculaMarkers;
+    }
 
     const liveContainer = document.getElementById('reader-content');
     if (liveContainer && liveContainer.isConnected) {
@@ -1705,6 +1746,14 @@ export async function renderReader({ resetScroll = true, restoreScrollTop = null
       } else if (scrollBox) {
         scrollBox.scrollTop = keepScrollTop;
       }
+    }
+
+    // 4. Prefetch silencioso dos capítulos vizinhos para que a próxima troca exiba falantes em 0ms
+    if (chapIdx >= 0 && chapIdx + 1 < chapters.length) {
+      prefetchMaculaChapterMarkers(targetBook, chapters[chapIdx + 1]);
+    }
+    if (chapIdx > 0) {
+      prefetchMaculaChapterMarkers(targetBook, chapters[chapIdx - 1]);
     }
   } catch (err) {
     if (seq !== renderSeq || store.getActiveMode() !== 'bible') return;
