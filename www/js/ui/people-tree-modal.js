@@ -313,6 +313,7 @@ export async function openPeopleTreeModal({
     familyContext: null,
     speakerContext: null,
     speakerBookFilter: 0,
+    speakerShowLimit: 60,
     history: [],
     searchQuery: savedMem && typeof savedMem.searchQuery === 'string' ? savedMem.searchQuery : '',
     searchSort: savedMem && typeof savedMem.searchSort === 'string' ? savedMem.searchSort : 'mentions',
@@ -1395,6 +1396,9 @@ export async function openPeopleTreeModal({
           const filteredSpk = state.speakerBookFilter > 0
             ? spkCtx.speeches.filter((s) => Number(s.book) === Number(state.speakerBookFilter))
             : spkCtx.speeches;
+          const spkLimit = Math.max(60, Number(state.speakerShowLimit) || 60);
+          const visibleSpk = filteredSpk.slice(0, spkLimit);
+          const remainingSpk = Math.max(0, filteredSpk.length - visibleSpk.length);
           return `
             <section class="pt-section-card">
               <div class="pt-section-head">
@@ -1403,16 +1407,16 @@ export async function openPeopleTreeModal({
               </div>
               ${spkCtx.bookCounts && spkCtx.bookCounts.length > 1 ? `
                 <div class="pt-verses-wrap" style="margin-bottom:8px;">
-                  <button type="button" class="pt-mini-btn" data-pt-spk-book="0" style="${state.speakerBookFilter === 0 ? 'font-weight:700;border-color:var(--accent);color:var(--accent);' : ''}">Todos (${spkCtx.totalQuotes})</button>
-                  ${spkCtx.bookCounts.slice(0, 12).map((bc) => `
+                  <button type="button" class="pt-mini-btn" data-pt-spk-book="0" style="${state.speakerBookFilter === 0 ? 'font-weight:700;border-color:var(--accent);color:var(--accent);' : ''}">Todos (${Number(spkCtx.totalQuotes).toLocaleString('pt-BR')})</button>
+                  ${spkCtx.bookCounts.slice(0, 14).map((bc) => `
                     <button type="button" class="pt-mini-btn" data-pt-spk-book="${bc.book}" style="${state.speakerBookFilter === bc.book ? 'font-weight:700;border-color:var(--accent);color:var(--accent);' : ''}">
-                      ${escapeHtml(bc.bookName)} (${bc.count})
+                      ${escapeHtml(bc.bookName)} (${Number(bc.count).toLocaleString('pt-BR')})
                     </button>
                   `).join('')}
                 </div>
               ` : ''}
               <div class="pt-verses-wrap">
-                ${filteredSpk.map((s) => `
+                ${visibleSpk.map((s) => `
                   <button
                     type="button"
                     class="pt-verse-chip"
@@ -1422,6 +1426,9 @@ export async function openPeopleTreeModal({
                     title="${escapeHtml(`${s.speakerLabelPt || p.name} • ${s.deliveryType || 'Discurso direto'} • ${s.refText}`)}"
                   >${escapeHtml(s.refText)}${s.deliveryType && s.deliveryType !== 'Discurso direto' ? ` (${escapeHtml(s.deliveryType)})` : ''}</button>
                 `).join('')}
+                ${remainingSpk > 0
+                  ? buildAutoLoadSentinelHtml({ id: 'pt-btn-more-speeches', text: `Carregando mais falas (${remainingSpk.toLocaleString('pt-BR')} restantes)...` })
+                  : ''}
               </div>
             </section>
           `;
@@ -1438,6 +1445,7 @@ export async function openPeopleTreeModal({
     bodyEl.querySelectorAll('[data-pt-spk-book]').forEach((btn) => {
       btn.addEventListener('click', () => {
         state.speakerBookFilter = Number(btn.getAttribute('data-pt-spk-book')) || 0;
+        state.speakerShowLimit = 60;
         renderFamilyView({ preserveScroll: true });
       });
     });
@@ -1534,6 +1542,11 @@ export async function openPeopleTreeModal({
     };
     bodyEl.querySelector('#pt-clear-book-filter')?.addEventListener('click', clearBookFilter);
     bodyEl.querySelector('#pt-clear-book-filter-2')?.addEventListener('click', clearBookFilter);
+
+    bindAutoLoadSentinel(bodyEl, '#pt-btn-more-speeches', () => {
+      state.speakerShowLimit = (Number(state.speakerShowLimit) || 60) + 80;
+      renderFamilyView({ preserveScroll: true });
+    }, { root: bodyEl });
 
     bindAutoLoadSentinel(bodyEl, '#pt-btn-more-verses', () => {
       state.showAllVerses = true;
@@ -2556,6 +2569,7 @@ export async function openPeopleTreeModal({
       state.familyContext = ctx;
       state.speakerContext = null;
       state.speakerBookFilter = 0;
+      state.speakerShowLimit = 60;
       state.selectedBookFilter = 0;
       state.showAllVerses = false;
       if (switchToFamily) {

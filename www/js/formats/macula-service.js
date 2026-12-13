@@ -2364,7 +2364,7 @@ async function getDistinctSpeakersIndex() {
  */
 export async function getSpeakerQuotationsForPerson(person, {
   homonyms = [],
-  limit = 160
+  limit = 0
 } = {}) {
   const empty = {
     available: false,
@@ -2521,17 +2521,22 @@ export async function getSpeakerQuotationsForPerson(person, {
       }))
       .sort((a, b) => (b.count - a.count) || (a.book - b.book));
 
-    const safeLimit = Math.max(10, Math.min(400, Number(limit) || 160));
-    const speeches = enriched.slice(0, safeLimit).map((s) => ({
-      ...s,
-      refText: formatSentenceSpanPt(
-        s.book,
-        s.chapterStart || 1,
-        s.verseStart || 1,
-        s.chapterEnd || s.chapterStart || 1,
-        s.verseEnd || s.verseStart || 1
-      )
-    }));
+    const safeLimit = Number(limit) > 0 ? Math.max(10, Math.min(4000, Number(limit))) : 4000;
+    const speeches = enriched.slice(0, safeLimit).map((s) => {
+      const cs = s.chapterStart || 1;
+      const vs = s.verseStart || 1;
+      const ce = s.chapterEnd || cs;
+      const ve = s.verseEnd || vs;
+      const refText = ce !== cs
+        ? `${formatReference(s.book, cs, vs)}–${ce}:${ve}`
+        : (ve > vs
+          ? `${formatReference(s.book, cs, vs)}–${ve}`
+          : formatReference(s.book, cs, vs));
+      return {
+        ...s,
+        refText
+      };
+    });
 
     return {
       available: true,
@@ -2543,6 +2548,7 @@ export async function getSpeakerQuotationsForPerson(person, {
       primaryColor: enriched[0].speakerColor || ''
     };
   } catch (err) {
+    console.warn('[MACULA] Falha em getSpeakerQuotationsForPerson:', err);
     return empty;
   }
 }
