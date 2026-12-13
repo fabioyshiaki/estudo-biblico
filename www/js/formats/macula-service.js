@@ -2348,9 +2348,10 @@ async function getDistinctSpeakersIndex() {
     out.push({
       rawLabel,
       normRaw: normalizeSpeakerMatchKey(rawLabel),
+      normClean: normalizeSpeakerMatchKey(clean.speakerLabel || ''),
       normPt: normalizeSpeakerMatchKey(clean.speakerLabelPurePt || clean.speakerLabelPt || ''),
       normPrimary: normalizeSpeakerMatchKey(clean.speakerLabelPrimary || ''),
-      speakerId: String(clean.speakerId || '').trim().toLowerCase()
+      normId: normalizeSpeakerMatchKey(clean.speakerId || '')
     });
   }
   cachedDistinctSpeakers = out;
@@ -2378,7 +2379,7 @@ export async function getSpeakerQuotationsForPerson(person, {
 
   try {
     const st = await getMaculaStatus();
-    if (!st || !st.ready) return empty;
+    if (!st || !st.available) return empty;
 
     await initMaculaPtCache();
     const index = await getDistinctSpeakersIndex();
@@ -2392,6 +2393,12 @@ export async function getSpeakerQuotationsForPerson(person, {
 
     addCandidate(person.originalName);
     addCandidate(person.name);
+    if (person.surname) {
+      addCandidate(`${person.name} ${person.surname}`);
+    }
+    if (person.originalName && person.originalSurname) {
+      addCandidate(`${person.originalName} ${person.originalSurname}`);
+    }
     if (Array.isArray(person.alsoCalled)) {
       for (const a of person.alsoCalled) {
         if (a) {
@@ -2422,9 +2429,11 @@ export async function getSpeakerQuotationsForPerson(person, {
     const matchedRawLabels = [];
     for (const item of index) {
       if (
-        candidateKeys.has(item.normRaw) ||
+        candidateKeys.has(item.normClean) ||
         candidateKeys.has(item.normPt) ||
-        candidateKeys.has(item.normPrimary)
+        candidateKeys.has(item.normPrimary) ||
+        candidateKeys.has(item.normId) ||
+        candidateKeys.has(item.normRaw)
       ) {
         matchedRawLabels.push(item.rawLabel);
       }
