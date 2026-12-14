@@ -65,6 +65,27 @@ const AI_OCR_SYSTEM_PROMPT = [
 ].join('\n');
 
 const BATTERY_OPT_PROMPT_KEY = 'estudo_biblico_battery_opt_prompted_v1';
+const AUDIT_FILE_TIMEOUT_MS = 60_000;
+const FIX_LAYOUT_FILE_TIMEOUT_MS = 135_000;
+const OCR_BOOK_TIMEOUT_MS = 240_000;
+
+function withFileTimeout(promise, timeoutMs, label = 'processamento do PDF') {
+  let timerId = null;
+  const timeoutPromise = new Promise((_, reject) => {
+    timerId = window.setTimeout(() => {
+      const err = new Error(`Tempo limite de espera (${Math.round(timeoutMs / 1000)}s) excedido em ${label}. Arquivo pulado.`);
+      err.code = 'FILE_TIMEOUT';
+      reject(err);
+    }, Math.max(5000, Number(timeoutMs) || 60000));
+  });
+  return Promise.race([
+    Promise.resolve(promise).finally(() => {
+      if (timerId !== null) window.clearTimeout(timerId);
+    }),
+    timeoutPromise
+  ]);
+}
+
 const NATIVE_AUDIT_BG_KIND = 'pdf_ocr_audit_native';
 const FETCH_PAGE_SIZE = 200;
 const MAX_FETCH_BATCHES = 1000; // Cobre até 200.000 PDFs no catálogo
@@ -693,7 +714,11 @@ export async function startOfflinePdfAuditScan({
         notifyJobListeners();
 
         try {
-          const res = await auditPdfOffline(book.path, { forceRefresh: shouldForce });
+          const res = await withFileTimeout(
+            auditPdfOffline(book.path, { forceRefresh: shouldForce }),
+            AUDIT_FILE_TIMEOUT_MS,
+            `auditoria de "${title}"`
+          );
           const st = (res && res.ocrStatus) || 'unknown';
           const needsRot = Boolean(res && res.needsRotation);
           const hasSpread = Boolean(res && res.hasSpreadPages);
@@ -838,7 +863,11 @@ export async function startOfflineOcrBatch({
       return false;
     }
 
-    queue = eligible.slice(0, Math.max(1, Math.min(50, Number(limit) || 10)));
+    const numericLimit = Number(limit);
+    const isContinuous = numericLimit === 0 || limit === 'continuous' || limit === 'all';
+    queue = isContinuous
+      ? eligible.slice()
+      : eligible.slice(0, Math.max(1, Math.min(200, numericLimit || 10)));
   }
 
   if (!queue.length) {
@@ -901,7 +930,11 @@ export async function startOfflineOcrBatch({
         const title = book.title || book.fileName || `PDF ${i + 1}`;
         jobState.currentTitle = title;
 
-        const preAudit = await auditPdfOffline(book.path, { forceRefresh: false }).catch(() => null);
+        const preAudit = await withFileTimeout(
+          auditPdfOffline(book.path, { forceRefresh: false }),
+          AUDIT_FILE_TIMEOUT_MS,
+          `pré-auditoria de "${title}"`
+        ).catch(() => null);
         if (!isExplicitBooks && preAudit && (preAudit.ocrStatus === 'digital' || preAudit.ocrStatus === 'ocr_cached')) {
           jobState.skipped++;
           jobState.done = i + 1;
@@ -936,17 +969,21 @@ export async function startOfflineOcrBatch({
         notifyJobListeners();
 
         try {
-          const res = await indexPdfBookForSearchWithControls(book.path, {
-            bookTitle: title,
-            totalPages: (preAudit && preAudit.pageCount) || book.auditPageCount || 0,
-            useOcrFallback: true,
-            externalBgTask: bgTask,
-            onStep: (st) => {
-              jobState.statusMsg = `Livro ${i + 1}/${queue.length} • Págs. ${st.startPage}–${st.endPage}/${st.pageCount} (OCR: ${st.ocrPages}${st.failedPages ? ` • Falhas: ${st.failedPages}` : ''})`;
-              bgTask.update({ detail: jobState.statusMsg });
-              notifyJobListeners();
-            }
-          });
+          const res = await withFileTimeout(
+            indexPdfBookForSearchWithControls(book.path, {
+              bookTitle: title,
+              totalPages: (preAudit && preAudit.pageCount) || book.auditPageCount || 0,
+              useOcrFallback: true,
+              externalBgTask: bgTask,
+              onStep: (st) => {
+                jobState.statusMsg = `Livro ${i + 1}/${queue.length} • Págs. ${st.startPage}–${st.endPage}/${st.pageCount} (OCR: ${st.ocrPages}${st.failedPages ? ` • Falhas: ${st.failedPages}` : ''})`;
+                bgTask.update({ detail: jobState.statusMsg });
+                notifyJobListeners();
+              }
+            }),
+            OCR_BOOK_TIMEOUT_MS,
+            `OCR de "${title}"`
+          );
 
           const totalFailed = Number(res && res.failedPages) || 0;
           const nextStatus = totalFailed > 0
@@ -1087,7 +1124,11 @@ export async function startFixOrientationAndSpreadsBatch({
       : (onlySpreads
           ? loaded.items.filter((b) => Boolean(b.hasSpreadPages))
           : loaded.items.filter((b) => Boolean(b.needsRotation || b.hasSpreadPages)));
-    queue = filtered.slice(0, Math.max(1, Math.min(50, Number(limit) || 10)));
+    const numericLimit = Number(limit);
+    const isContinuous = numericLimit === 0 || limit === 'continuous' || limit === 'all';
+    queue = isContinuous
+      ? filtered.slice()
+      : filtered.slice(0, Math.max(1, Math.min(200, numericLimit || 10)));
   }
 
   if (!queue.length) {
@@ -1180,20 +1221,28 @@ export async function startFixOrientationAndSpreadsBatch({
         notifyJobListeners();
 
         try {
-          const res = await fixPdfOrientationAndSpreads(book.path, {
-            fixOrientation: doOrient,
-            splitDoublePages: doSplit,
-            rightToLeft: Boolean(rightToLeft),
-            registerInCatalog: true,
-            categoryPath: book.categoryPath || ''
-          });
+          const res = await withFileTimeout(
+            fixPdfOrientationAndSpreads(book.path, {
+              fixOrientation: doOrient,
+              splitDoublePages: doSplit,
+              rightToLeft: Boolean(rightToLeft),
+              registerInCatalog: true,
+              categoryPath: book.categoryPath || ''
+            }),
+            FIX_LAYOUT_FILE_TIMEOUT_MS,
+            `${taskTitle} ("${title}")`
+          );
 
           if (res && res.created) {
             jobState.ok++;
             jobState.catalogMutatedSeq += 1;
 
             if (res.outputPath) {
-              await auditPdfOffline(res.outputPath, { forceRefresh: true }).catch(() => null);
+              await withFileTimeout(
+                auditPdfOffline(res.outputPath, { forceRefresh: true }),
+                AUDIT_FILE_TIMEOUT_MS,
+                `auditoria de "${res.fileName || title}"`
+              ).catch(() => null);
             }
 
             const rotCnt = Number(res.rotatedPages) || 0;
@@ -1243,12 +1292,33 @@ export async function startFixOrientationAndSpreadsBatch({
         } catch (err) {
           if (err && err.code === 'ABORTED') throw err;
           jobState.errors++;
+          jobState.needsAiCount++;
           const msg = (err && err.message) || 'Falha ao processar PDF.';
+          const errNote = `Pulado por erro (${onlyVertical ? 'Texto Vertical' : (onlySpreads ? 'Páginas Duplas' : 'Ajuste')}): ${msg}`;
           appLogger.warn('PDF_LAYOUT_FIX_BATCH', `${title}: ${msg}`);
+
+          // Marca o arquivo com erro no banco e retira da fila atual para continuar nos próximos PDFs
+          await markPdfAuditStatus(book.path, {
+            ocrStatus: 'needs_ai',
+            note: errNote,
+            clearSpread: doSplit,
+            clearRotation: doOrient
+          }).catch(() => null);
+          recordLiveAuditUpdate(book.path, {
+            ocrStatus: 'needs_ai',
+            hasSpreadPages: doSplit ? false : Boolean(book.hasSpreadPages),
+            spreadPagesCount: doSplit ? 0 : (Number(book.spreadPagesCount) || 0),
+            needsRotation: doOrient ? false : Boolean(book.needsRotation),
+            rotatedPagesCount: doOrient ? 0 : (Number(book.rotatedPagesCount) || 0),
+            rotationChecked: true,
+            failedPages: Math.max(1, Number(book.failedPages) || 0),
+            pageCount: book.auditPageCount || 0,
+            note: errNote
+          });
           pushJobLog({
             ok: false,
             title,
-            detail: msg
+            detail: `Pulado e marcado com erro: ${msg}`
           });
         }
 

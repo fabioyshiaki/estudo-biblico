@@ -278,6 +278,10 @@ public class NativePdfAuditWorker {
                     }
                 }
 
+                if ((i + 1) % 40 == 0) {
+                    System.gc();
+                }
+
                 emitProgress(false);
             }
         } catch (Throwable fatal) {

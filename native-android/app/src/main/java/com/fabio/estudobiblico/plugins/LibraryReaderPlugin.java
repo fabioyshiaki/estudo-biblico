@@ -156,6 +156,9 @@ public class LibraryReaderPlugin extends Plugin {
         target.execute(() -> {
             try {
                 task.run();
+            } catch (OutOfMemoryError oom) {
+                System.gc();
+                call.reject("Memória insuficiente para processar este arquivo (pulado com segurança).");
             } catch (Throwable t) {
                 String msg = t.getMessage();
                 call.reject(msg != null && !msg.trim().isEmpty() ? msg : "Erro interno na biblioteca.");

@@ -939,11 +939,15 @@ public class PdfGeometryAndSpreadEngine {
         float ratioThreshold = (float) Math.max(1.05d, Math.min(2.2d, minAspectRatio <= 0 ? DEFAULT_SPREAD_RATIO : minAspectRatio));
         float overlap = (float) Math.max(0.0d, Math.min(0.04d, overlapPct));
 
+        final long deadlineMs = System.currentTimeMillis() + 120_000L; // limite de 2 min por arquivo
+        final int maxVisualChecksPerPdf = 24;
+
         int prevPrio = setLowPriority();
         PDDocument srcDoc = null;
         PDDocument outDoc = null;
         ParcelFileDescriptor pfd = null;
         PdfRenderer renderer = null;
+        File outFile = null;
 
         try {
             srcDoc = PDDocument.load(srcFile, MemoryUsageSetting.setupTempFileOnly());
@@ -957,6 +961,7 @@ public class PdfGeometryAndSpreadEngine {
             float[] gutterPerPage = new float[totalPages];
             int rotatedPagesCount = 0;
             int spreadSourceCount = 0;
+            int visualChecksDone = 0;
 
             // 1. Pré-sondagem de orientação (apenas quando fixOrientation == true)
             int preferredAddCW = 0;
@@ -966,20 +971,28 @@ public class PdfGeometryAndSpreadEngine {
                 int[] probeVotes = new int[4];
                 int probeConfident = 0;
                 for (int p : probePages) {
-                    PdfOrientationAndLayoutHelper.OrientationResult r =
-                        PdfOrientationAndLayoutHelper.detectDigitalPageOrientation(srcDoc, p);
-                    if (!r.confident) {
-                        if (renderer == null) {
-                            pfd = ParcelFileDescriptor.open(srcFile, ParcelFileDescriptor.MODE_READ_ONLY);
-                            renderer = new PdfRenderer(pfd);
-                        }
-                        TextRecognizer rec;
-                        synchronized (ocrLock) {
-                            rec = getRecognizerLocked();
-                        }
-                        r = PdfOrientationAndLayoutHelper.detectScannedPageOrientation(renderer, p - 1, rec, ocrLock, preferredAddCW);
+                    if (System.currentTimeMillis() > deadlineMs) {
+                        throw new IllegalStateException("Tempo limite excedido ao analisar orientação do PDF.");
                     }
-                    if (r.confident) {
+                    PdfOrientationAndLayoutHelper.OrientationResult r = null;
+                    try {
+                        r = PdfOrientationAndLayoutHelper.detectDigitalPageOrientation(srcDoc, p);
+                    } catch (Throwable ignored) {}
+                    if ((r == null || !r.confident) && visualChecksDone < maxVisualChecksPerPdf) {
+                        try {
+                            if (renderer == null) {
+                                pfd = ParcelFileDescriptor.open(srcFile, ParcelFileDescriptor.MODE_READ_ONLY);
+                                renderer = new PdfRenderer(pfd);
+                            }
+                            TextRecognizer rec;
+                            synchronized (ocrLock) {
+                                rec = getRecognizerLocked();
+                            }
+                            r = PdfOrientationAndLayoutHelper.detectScannedPageOrientation(renderer, p - 1, rec, ocrLock, preferredAddCW);
+                            visualChecksDone++;
+                        } catch (Throwable ignored) {}
+                    }
+                    if (r != null && r.confident) {
                         probeConfident++;
                         probeVotes[r.addClockwiseDeg / 90]++;
                         if (r.addClockwiseDeg != 0) preferredAddCW = r.addClockwiseDeg;
@@ -996,24 +1009,33 @@ public class PdfGeometryAndSpreadEngine {
 
             // 2. Avalia cada página (orientação e/ou página dupla + calha central real)
             for (int i = 0; i < totalPages; i++) {
+                if ((i & 7) == 0 && System.currentTimeMillis() > deadlineMs) {
+                    throw new IllegalStateException("Tempo limite excedido ao processar PDF (" + i + "/" + totalPages + " págs.).");
+                }
+
                 PDPage srcPage = srcDoc.getPage(i);
                 int addCW = 0;
 
                 if (fixOrientation) {
-                    PdfOrientationAndLayoutHelper.OrientationResult res =
-                        PdfOrientationAndLayoutHelper.detectDigitalPageOrientation(srcDoc, i + 1);
-                    if (!res.confident) {
-                        if (renderer == null) {
-                            pfd = ParcelFileDescriptor.open(srcFile, ParcelFileDescriptor.MODE_READ_ONLY);
-                            renderer = new PdfRenderer(pfd);
-                        }
-                        TextRecognizer rec;
-                        synchronized (ocrLock) {
-                            rec = getRecognizerLocked();
-                        }
-                        res = PdfOrientationAndLayoutHelper.detectScannedPageOrientation(renderer, i, rec, ocrLock, preferredAddCW);
+                    PdfOrientationAndLayoutHelper.OrientationResult res = null;
+                    try {
+                        res = PdfOrientationAndLayoutHelper.detectDigitalPageOrientation(srcDoc, i + 1);
+                    } catch (Throwable ignored) {}
+                    if ((res == null || !res.confident) && visualChecksDone < maxVisualChecksPerPdf) {
+                        try {
+                            if (renderer == null) {
+                                pfd = ParcelFileDescriptor.open(srcFile, ParcelFileDescriptor.MODE_READ_ONLY);
+                                renderer = new PdfRenderer(pfd);
+                            }
+                            TextRecognizer rec;
+                            synchronized (ocrLock) {
+                                rec = getRecognizerLocked();
+                            }
+                            res = PdfOrientationAndLayoutHelper.detectScannedPageOrientation(renderer, i, rec, ocrLock, preferredAddCW);
+                            visualChecksDone++;
+                        } catch (Throwable ignored) {}
                     }
-                    if (res.confident) {
+                    if (res != null && res.confident) {
                         addCW = res.addClockwiseDeg;
                         if (addCW != 0) preferredAddCW = addCW;
                     } else if (uniformFallbackCW != 0) {
@@ -1040,11 +1062,21 @@ public class PdfGeometryAndSpreadEngine {
                                 renderer = new PdfRenderer(pfd);
                             }
                             gutterPerPage[i] = PdfOrientationAndLayoutHelper.detectVisualGutterFraction(renderer, i);
-                        } catch (Exception ignored) {
+                        } catch (Throwable ignored) {
                             gutterPerPage[i] = 0.50f;
                         }
                     }
                 }
+            }
+
+            // Libera renderer/pfd antes de gravar o novo PDF para reduzir uso de RAM
+            if (renderer != null) {
+                try { renderer.close(); } catch (Exception ignored) {}
+                renderer = null;
+            }
+            if (pfd != null) {
+                try { pfd.close(); } catch (Exception ignored) {}
+                pfd = null;
             }
 
             if (rotatedPagesCount == 0 && spreadSourceCount == 0) {
@@ -1073,46 +1105,62 @@ public class PdfGeometryAndSpreadEngine {
 
             File outDir = resolveSafeOutputDir(customOutputDir);
             String suffix = buildOutputSuffix(rotatedPagesCount > 0, spreadSourceCount > 0);
-            File outFile = buildUniqueOutputFile(outDir, srcFile.getName(), suffix);
+            outFile = buildUniqueOutputFile(outDir, srcFile.getName(), suffix);
 
-            outDoc = new PDDocument();
             int keptSinglePages = 0;
+            int outputPages = totalPages;
 
-            for (int i = 0; i < totalPages; i++) {
-                PDPage srcPage = srcDoc.getPage(i);
-                int finalRot = PdfOrientationAndLayoutHelper.normalizeRotation(srcPage.getRotation() + addCWPerPage[i]);
-
-                if (!spreadPerPage[i]) {
-                    PDPage single = outDoc.importPage(srcPage);
+            if (spreadSourceCount == 0) {
+                // Otimização crítica anti-OOM: sem páginas duplas, aplica a rotação diretamente
+                // em srcDoc (aberto em disco via setupTempFileOnly) e salva como novo arquivo,
+                // preservando 100% o arquivo original sem duplicar o documento na RAM.
+                for (int i = 0; i < totalPages; i++) {
                     if (addCWPerPage[i] != 0) {
-                        single.setRotation(finalRot);
+                        PDPage srcPage = srcDoc.getPage(i);
+                        int finalRot = PdfOrientationAndLayoutHelper.normalizeRotation(srcPage.getRotation() + addCWPerPage[i]);
+                        srcPage.setRotation(finalRot);
                     }
                     keptSinglePages++;
-                    continue;
                 }
+                srcDoc.save(outFile);
+                outputPages = srcDoc.getNumberOfPages();
+            } else {
+                outDoc = new PDDocument(MemoryUsageSetting.setupTempFileOnly());
+                for (int i = 0; i < totalPages; i++) {
+                    PDPage srcPage = srcDoc.getPage(i);
+                    int finalRot = PdfOrientationAndLayoutHelper.normalizeRotation(srcPage.getRotation() + addCWPerPage[i]);
 
-                PDRectangle box = PdfOrientationAndLayoutHelper.getEffectiveBox(srcPage);
-                PDRectangle[] halves = PdfOrientationAndLayoutHelper.computeVisualLeftRightRects(
-                    box, finalRot, gutterPerPage[i], overlap
-                );
-                PDRectangle firstRect = rightToLeft ? halves[1] : halves[0];
-                PDRectangle secondRect = rightToLeft ? halves[0] : halves[1];
+                    if (!spreadPerPage[i]) {
+                        PDPage single = outDoc.importPage(srcPage);
+                        if (addCWPerPage[i] != 0) {
+                            single.setRotation(finalRot);
+                        }
+                        keptSinglePages++;
+                        continue;
+                    }
 
-                PDPage p1 = outDoc.importPage(srcPage);
-                p1.setRotation(finalRot);
-                p1.setMediaBox(firstRect);
-                p1.setCropBox(firstRect);
-                PdfOrientationAndLayoutHelper.clearAuxiliaryPageBoxes(p1);
+                    PDRectangle box = PdfOrientationAndLayoutHelper.getEffectiveBox(srcPage);
+                    PDRectangle[] halves = PdfOrientationAndLayoutHelper.computeVisualLeftRightRects(
+                        box, finalRot, gutterPerPage[i], overlap
+                    );
+                    PDRectangle firstRect = rightToLeft ? halves[1] : halves[0];
+                    PDRectangle secondRect = rightToLeft ? halves[0] : halves[1];
 
-                PDPage p2 = outDoc.importPage(srcPage);
-                p2.setRotation(finalRot);
-                p2.setMediaBox(secondRect);
-                p2.setCropBox(secondRect);
-                PdfOrientationAndLayoutHelper.clearAuxiliaryPageBoxes(p2);
+                    PDPage p1 = outDoc.importPage(srcPage);
+                    p1.setRotation(finalRot);
+                    p1.setMediaBox(firstRect);
+                    p1.setCropBox(firstRect);
+                    PdfOrientationAndLayoutHelper.clearAuxiliaryPageBoxes(p1);
+
+                    PDPage p2 = outDoc.importPage(srcPage);
+                    p2.setRotation(finalRot);
+                    p2.setMediaBox(secondRect);
+                    p2.setCropBox(secondRect);
+                    PdfOrientationAndLayoutHelper.clearAuxiliaryPageBoxes(p2);
+                }
+                outDoc.save(outFile);
+                outputPages = outDoc.getNumberOfPages();
             }
-
-            outDoc.save(outFile);
-            int outputPages = outDoc.getNumberOfPages();
 
             markPdfAuditStatus(
                 srcFile.getAbsolutePath(),
@@ -1137,6 +1185,24 @@ public class PdfGeometryAndSpreadEngine {
             out.put("keptSinglePages", keptSinglePages);
             out.put("rightToLeft", rightToLeft);
             return out;
+        } catch (Throwable t) {
+            if (outFile != null && outFile.exists()) {
+                try { outFile.delete(); } catch (Exception ignored) {}
+            }
+            if (t instanceof OutOfMemoryError) {
+                closeQuietly(outDoc);
+                outDoc = null;
+                closeQuietly(srcDoc);
+                srcDoc = null;
+                if (renderer != null) { try { renderer.close(); } catch (Exception ignored) {} renderer = null; }
+                if (pfd != null) { try { pfd.close(); } catch (Exception ignored) {} pfd = null; }
+                System.gc();
+                throw new IllegalStateException("PDF muito grande/complexo (memória insuficiente para regravar).");
+            }
+            if (t instanceof Exception) {
+                throw (Exception) t;
+            }
+            throw new IllegalStateException(t.getMessage() != null ? t.getMessage() : "Erro interno ao processar PDF.");
         } finally {
             if (renderer != null) try { renderer.close(); } catch (Exception ignored) {}
             if (pfd != null) try { pfd.close(); } catch (Exception ignored) {}

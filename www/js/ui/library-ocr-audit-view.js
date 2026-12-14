@@ -320,16 +320,17 @@ export function mountLibraryOcrAuditView({
               </button>
             ` : ''}
             <button type="button" class="lib-btn lib-btn--soft lib-btn--sm" id="lib-ocr-fix-vertical-batch" ${(!geomOk || c.needsRotation <= 0) ? 'disabled' : ''} title="Gira somente páginas com texto na vertical ou invertido e salva novo PDF sem alterar o original">
-              Corrigir Texto Vertical (${c.needsRotation > 0 ? `até ${Math.min(state.ocrBatchLimit, c.needsRotation)}` : '0'})
+              Corrigir Texto Vertical (${c.needsRotation > 0 ? (state.ocrBatchLimit === 0 ? `todos • ${formatNumber(c.needsRotation)}` : `até ${Math.min(state.ocrBatchLimit, c.needsRotation)}`) : '0'})
             </button>
             <button type="button" class="lib-btn lib-btn--soft lib-btn--sm" id="lib-ocr-split-spreads-batch" ${(!geomOk || c.hasSpread <= 0) ? 'disabled' : ''} title="Detecta a calha central e separa somente folhas em página dupla em um novo PDF sem alterar o original">
-              Dividir Páginas Duplas (${c.hasSpread > 0 ? `até ${Math.min(state.ocrBatchLimit, c.hasSpread)}` : '0'})
+              Dividir Páginas Duplas (${c.hasSpread > 0 ? (state.ocrBatchLimit === 0 ? `todos • ${formatNumber(c.hasSpread)}` : `até ${Math.min(state.ocrBatchLimit, c.hasSpread)}`) : '0'})
             </button>
             <button type="button" class="lib-btn lib-btn--soft lib-btn--sm" id="lib-ocr-run-batch" ${(!geomOk || c.needsOcr <= 0) ? 'disabled' : ''}>
-              OCR Off-line (até ${state.ocrBatchLimit})
+              OCR Off-line (${c.needsOcr > 0 ? (state.ocrBatchLimit === 0 ? `todos • ${formatNumber(c.needsOcr)}` : `até ${Math.min(state.ocrBatchLimit, c.needsOcr)}`) : '0'})
             </button>
-            <select class="lib-ai-select" id="lib-ocr-limit-sel" style="width:94px;min-height:30px;font-size:12px;" aria-label="Limite do lote">
+            <select class="lib-ai-select" id="lib-ocr-limit-sel" style="width:136px;min-height:30px;font-size:12px;" aria-label="Limite do lote local (0 tokens IA)">
               ${[3, 5, 10, 20, 40].map((n) => `<option value="${n}"${state.ocrBatchLimit === n ? ' selected' : ''}>Lote: ${n}</option>`).join('')}
+              <option value="0"${state.ocrBatchLimit === 0 ? ' selected' : ''}>Contínuo (todos)</option>
             </select>
           `}
         </div>
@@ -376,7 +377,8 @@ export function mountLibraryOcrAuditView({
     `;
 
     controlsEl.querySelector('#lib-ocr-limit-sel')?.addEventListener('change', (ev) => {
-      state.ocrBatchLimit = Math.max(1, Math.min(50, Number(ev.target.value) || 10));
+      const raw = Number(ev.target.value);
+      state.ocrBatchLimit = raw === 0 ? 0 : Math.max(1, Math.min(200, raw || 10));
       renderControls();
     });
 
