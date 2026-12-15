@@ -1,0 +1,25 @@
+# Dependências e builds
+node_modules/
+android/
+.gradle/
+build/
+dist/
+*.apk
+*.aab
+
+# Assinatura e segredos
+*.keystore
+*.jks
+.env
+.env.*
+
+# Sistema e editores
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Dados locais gerados
+*.db-journal
+*.db-wal
+*.db-shm
