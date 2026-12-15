@@ -8,7 +8,7 @@
  * - Suporta acervos grandes (8.000+ PDFs) com carregamento progressivo automático na rolagem.
  */
 
-import { hasGeminiApiKey } from '../ai/gemini-config.js';
+import { isFreeAvailableNow } from '../ai/gemini-config.js';
 import {
   buildAutoLoadSentinelHtml,
   bindAutoLoadSentinel
@@ -25,7 +25,8 @@ import {
   startOfflineOcrBatch,
   startFixVerticalTextBatch,
   startSplitDoublePagesBatch,
-  startAiOcrRecoveryForBook
+  startAiOcrRecoveryForBook,
+  startAiOcrRecoveryBatch
 } from '../ai/library-pdf-ocr-audit-engine.js';
 import {
   isPdfGeometryAvailable,
@@ -34,7 +35,6 @@ import {
   getPdfGlobalCacheSummary,
   clearPdfTextCache
 } from '../formats/library-pdf-ocr-service.js';
-import { renderUiIcon } from './ui-icons.js';
 
 const RENDER_PAGE_SIZE = 60;
 
@@ -112,6 +112,7 @@ export function mountLibraryOcrAuditView({
     searchQuery: '',
     ocrBatchLimit: 10,
     skipLayoutIssuesInOcr: true,
+    readyFilters: new Set(), // subfiltros combináveis da aba Já Prontos: 'digital'|'ocr_cached'|'vertical'|'spread'
     splitRightToLeft: false,
     visibleLimit: RENDER_PAGE_SIZE,
     items: [],
@@ -148,6 +149,7 @@ export function mountLibraryOcrAuditView({
     <div class="lib-ai-stats-grid" id="lib-ocr-stats"></div>
     <section class="lib-ai-panel" id="lib-ocr-controls"></section>
     <div class="lib-ai-tabs-row" id="lib-ocr-tabs"></div>
+    <div class="lib-ai-tabs-row" id="lib-ocr-ready-filters" hidden></div>
 
     <div class="lib-ai-filter-row">
       <input
@@ -171,6 +173,7 @@ export function mountLibraryOcrAuditView({
   const statsEl = containerEl.querySelector('#lib-ocr-stats');
   const controlsEl = containerEl.querySelector('#lib-ocr-controls');
   const tabsEl = containerEl.querySelector('#lib-ocr-tabs');
+  const readyFiltersEl = containerEl.querySelector('#lib-ocr-ready-filters');
   const searchInpEl = containerEl.querySelector('#lib-ocr-search');
   const personalSelEl = containerEl.querySelector('#lib-ocr-personal-sel');
   const listEl = containerEl.querySelector('#lib-ocr-list');
@@ -238,7 +241,15 @@ export function mountLibraryOcrAuditView({
     return state.items.filter((it) => {
       if (state.subTab === 'vertical_text') return Boolean(it.needsRotation);
       if (state.subTab === 'double_pages') return Boolean(it.hasSpreadPages);
-      if (state.subTab === 'ready') return it.ocrStatus === 'digital' || it.ocrStatus === 'ocr_cached';
+      if (state.subTab === 'ready') {
+        if (it.ocrStatus !== 'digital' && it.ocrStatus !== 'ocr_cached') return false;
+        const f = state.readyFilters;
+        if (f.has('digital') && it.ocrStatus !== 'digital') return false;
+        if (f.has('ocr_cached') && it.ocrStatus !== 'ocr_cached') return false;
+        if (f.has('vertical') && !it.needsRotation) return false;
+        if (f.has('spread') && !it.hasSpreadPages) return false;
+        return true;
+      }
       if (state.subTab === 'needs_ocr') return it.ocrStatus === 'needs_ocr';
       if (state.subTab === 'needs_ai') return it.ocrStatus === 'needs_ai';
       if (state.subTab === 'unchecked') return it.ocrStatus === 'unchecked' || !it.rotationChecked;
@@ -295,7 +306,8 @@ export function mountLibraryOcrAuditView({
 
       <div style="font-size:12.3px;color:var(--text-muted);line-height:1.45;">
         <strong>1. Varredura Off-line (0 tokens):</strong> identifica separadamente PDFs com <strong>Texto na Vertical</strong>, <strong>Páginas Duplas</strong> e sem OCR.<br/>
-        <strong>2. Funções separadas (originais preservados):</strong> corrija <strong>Texto Vertical</strong> e divida <strong>Páginas Duplas</strong> (com detecção da calha central) de forma independente antes do OCR.
+        <strong>2. Funções separadas (originais preservados):</strong> corrija <strong>Texto Vertical</strong> e divida <strong>Páginas Duplas</strong> (com detecção da calha central) de forma independente antes do OCR.<br/>
+        <strong>3. OCR por IA somente gratuito:</strong> os livros de <strong>Enviar p/ IA</strong> usam apenas créditos gratuitos (Free Tier), com os limites já configurados — nunca a instância paga. Sem chave gratuita ou com a cota do dia esgotada, o lote para sem gastar.
       </div>
 
       <div class="lib-toolbar-row" style="justify-content:space-between;margin-top:4px;">
@@ -327,6 +339,9 @@ export function mountLibraryOcrAuditView({
             </button>
             <button type="button" class="lib-btn lib-btn--soft lib-btn--sm" id="lib-ocr-run-batch" ${(!geomOk || c.needsOcr <= 0) ? 'disabled' : ''}>
               OCR Off-line (${c.needsOcr > 0 ? (state.ocrBatchLimit === 0 ? `todos • ${formatNumber(c.needsOcr)}` : `até ${Math.min(state.ocrBatchLimit, c.needsOcr)}`) : '0'})
+            </button>
+            <button type="button" class="lib-btn lib-btn--soft lib-btn--sm" id="lib-ocr-ai-batch" ${c.needsAi <= 0 ? 'disabled' : ''} title="Recupera os livros da fila Enviar p/ IA usando somente créditos gratuitos (Free Tier), respeitando o limite do lote e a cota diária já configurada. Nunca usa a instância paga.">
+              OCR por IA gratuito (${c.needsAi > 0 ? (state.ocrBatchLimit === 0 ? `todos • ${formatNumber(c.needsAi)}` : `até ${Math.min(state.ocrBatchLimit, c.needsAi)}`) : '0'})
             </button>
             <select class="lib-ai-select" id="lib-ocr-limit-sel" style="width:136px;min-height:30px;font-size:12px;" aria-label="Limite do lote local (0 tokens IA)">
               ${[3, 5, 10, 20, 40].map((n) => `<option value="${n}"${state.ocrBatchLimit === n ? ' selected' : ''}>Lote: ${n}</option>`).join('')}
@@ -432,6 +447,16 @@ export function mountLibraryOcrAuditView({
       });
     });
 
+    controlsEl.querySelector('#lib-ocr-ai-batch')?.addEventListener('click', () => {
+      startAiOcrRecoveryBatch({
+        personalFilter: state.personalFilter,
+        searchQuery: state.searchQuery,
+        limit: state.ocrBatchLimit,
+        modelId,
+        maxPagesLimit: 40
+      });
+    });
+
     controlsEl.querySelector('#lib-ocr-minimize')?.addEventListener('click', () => {
       if (typeof onMinimize === 'function') onMinimize();
     });
@@ -475,6 +500,7 @@ export function mountLibraryOcrAuditView({
       </button>
     `).join('');
 
+    renderReadyFilters();
     tabsEl.querySelectorAll('[data-ocr-tab]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const next = btn.getAttribute('data-ocr-tab') || 'vertical_text';
@@ -484,6 +510,49 @@ export function mountLibraryOcrAuditView({
         renderTabs();
         renderList({ preserveScrollTop: 0 });
       });
+    });
+  }
+
+  function renderReadyFilters() {
+    if (!readyFiltersEl) return;
+    const show = state.subTab === 'ready';
+    readyFiltersEl.hidden = !show;
+    if (!show) {
+      readyFiltersEl.innerHTML = '';
+      return;
+    }
+    const readyItems = state.items.filter((it) => it.ocrStatus === 'digital' || it.ocrStatus === 'ocr_cached');
+    const chips = [
+      { id: 'digital', label: 'Digital', count: readyItems.filter((it) => it.ocrStatus === 'digital').length },
+      { id: 'ocr_cached', label: 'OCR off-line concluído', count: readyItems.filter((it) => it.ocrStatus === 'ocr_cached').length },
+      { id: 'vertical', label: 'Com texto vertical', count: readyItems.filter((it) => it.needsRotation).length },
+      { id: 'spread', label: 'Com páginas duplas', count: readyItems.filter((it) => it.hasSpreadPages).length }
+    ];
+    readyFiltersEl.innerHTML = [
+      `<span style="font-size:12px;color:var(--text-muted);align-self:center;">Filtrar prontos:</span>`,
+      ...chips.map((chip) => `
+        <button type="button" class="lib-chip${state.readyFilters.has(chip.id) ? ' is-active' : ''}" data-ready-filter="${chip.id}" aria-pressed="${state.readyFilters.has(chip.id)}">
+          ${chip.label} (${formatNumber(chip.count)})
+        </button>
+      `),
+      state.readyFilters.size ? '<button type="button" class="lib-chip" data-ready-filter-clear>Limpar filtros</button>' : ''
+    ].join('');
+
+    readyFiltersEl.querySelectorAll('[data-ready-filter]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.getAttribute('data-ready-filter');
+        if (state.readyFilters.has(id)) state.readyFilters.delete(id);
+        else state.readyFilters.add(id);
+        state.visibleLimit = RENDER_PAGE_SIZE;
+        renderReadyFilters();
+        renderList({ preserveScrollTop: 0 });
+      });
+    });
+    readyFiltersEl.querySelector('[data-ready-filter-clear]')?.addEventListener('click', () => {
+      state.readyFilters.clear();
+      state.visibleLimit = RENDER_PAGE_SIZE;
+      renderReadyFilters();
+      renderList({ preserveScrollTop: 0 });
     });
   }
 
@@ -503,6 +572,8 @@ export function mountLibraryOcrAuditView({
         hint = 'Nenhum PDF com páginas duplas pendente neste filtro.';
       } else if (state.subTab === 'needs_ocr' && state.counts.pendingAuditTotal > 0) {
         hint = 'Toque em "Varrer Pendentes" acima para identificar automaticamente quais arquivos precisam de OCR.';
+      } else if (state.subTab === 'ready' && state.readyFilters.size) {
+        hint = 'Nenhum livro já pronto combina com todos os subfiltros marcados. Desmarque algum filtro acima para ampliar.';
       } else if (state.subTab === 'needs_ai') {
         hint = 'Nenhum PDF com falha no OCR off-line. Quando o OCR local falhar em alguma página, o livro aparecerá aqui.';
       }
@@ -513,7 +584,7 @@ export function mountLibraryOcrAuditView({
     const visibleItems = filtered.slice(0, state.visibleLimit);
     const remaining = Math.max(0, filtered.length - visibleItems.length);
     const jobBusy = Boolean(state.job && state.job.running);
-    const hasKey = hasGeminiApiKey();
+    const hasFreeKey = isFreeAvailableNow().ok;
 
     const rowsHtml = visibleItems.map((item, idx) => {
       const isRowBusy = state.singleBusyPath === item.path;
@@ -555,9 +626,8 @@ export function mountLibraryOcrAuditView({
             ` : ''}
 
             ${item.ocrStatus === 'needs_ai' ? `
-              <button type="button" class="lib-btn lib-btn--sm lib-btn--primary" data-ocr-ai="${idx}" ${(!hasKey || jobBusy || isRowBusy) ? 'disabled' : ''} title="${hasKey ? 'Enviar somente as páginas que falharam para a IA' : 'Configure sua chave em Configurações → IA'}">
-                ${renderUiIcon('geminiAi', { size: 13 })}
-                <span>Enviar p/ IA</span>
+              <button type="button" class="lib-btn lib-btn--sm lib-btn--primary" data-ocr-ai="${idx}" ${(!hasFreeKey || jobBusy || isRowBusy) ? 'disabled' : ''} title="${hasFreeKey ? 'Enviar somente as páginas que falharam para a IA, usando apenas créditos gratuitos' : 'Configure a chave gratuita (Free Tier) em Configurações → IA — este fluxo nunca usa a instância paga'}">
+                <span>Enviar p/ IA (gratuito)</span>
               </button>
               <button type="button" class="lib-btn lib-btn--sm" data-ocr-one="${idx}" ${jobBusy || isRowBusy ? 'disabled' : ''} title="Tentar novamente o OCR local off-line (0 tokens)">
                 Tentar OCR

@@ -109,6 +109,11 @@ Qualquer alteração futura deve preservar integralmente os comportamentos abaix
 * O fechamento do seletor pelo fundo escuro deve verificar exatamente o alvo do backdrop (`ev.target.id === '...-picker-backdrop'`) e **nunca** colocar o atributo `data-...-picker-close` no elemento pai que envolve o cartão do seletor.
 * Todos os botões de atalho de pasta (*Download*, *Documentos*, *Inbox*, *Biblioteca*, *Módulos*, *Exportações*, *Interno*) devem refletir visualmente o estado ativo (`.is-active` ou `--primary`) correspondente à pasta aberta.
 
+### 4.7. OCR por IA somente gratuito (`library-pdf-ocr-audit-engine.js`)
+* O OCR por IA da Biblioteca (individual e em lote, aba "Enviar p/ IA") usa **somente a instância gratuita (Free Tier)**, com `forceInstance: 'free'` — **nunca** a Instância Pro paga, nem como contingência.
+* Sem chave gratuita ativa, ou com a cota gratuita esgotada (teto diário local com a reserva `bgReserveFreePct`, ou HTTP 429/402), o processo **para** com mensagem em pt-BR, sem tentar instância paga.
+* Limites pré-estabelecidos respeitados: pacing de fundo gratuito (`getBackgroundPacingDelayMs('free')`), teto de páginas por livro, `thinkingLevel: 'LOW'` e `maxOutputTokens: 4096`. Na aba "Já Prontos", os subfiltros (digital, OCR off-line concluído, texto vertical, páginas duplas) são combináveis.
+
 ### 4.6. Barra de Marcação da Caneta (`exegesis-markup-engine.js`)
 * A barra flutuante de formatação/marcação exibe letras **"A"** estilizadas (marca-texto, sublinhado, riscado, círculo/contorno) e ícone de **borracha** para remoção de marcações.
 

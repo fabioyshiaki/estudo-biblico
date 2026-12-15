@@ -15,10 +15,12 @@ import { appLogger } from '../core/logger.js';
 import { eventBus, EVENTS } from '../core/events.js';
 import { callGeminiGenerateContent } from './gemini-client.js';
 import {
-  hasGeminiApiKey,
   getGeminiConfig,
   getBackgroundPacingDelayMs,
-  resolveExecutionInstanceOrder
+  isFreeAvailableNow,
+  getDailyUsageSnapshot,
+  getModelMeta,
+  FREE_TIER_MODELS
 } from './gemini-config.js';
 import {
   startBackgroundTask,
@@ -1394,25 +1396,58 @@ export async function startSplitDoublePagesBatch(options = {}) {
 }
 
 // ============================================================================
-// 4. RECUPERAÇÃO OCR VIA IA (SOMENTE PARA PÁGINAS/LIVROS DA ÁREA "ENVIAR PARA IA")
+// 4. RECUPERAÇÃO OCR VIA IA — SOMENTE CRÉDITOS GRATUITOS (FREE TIER)
+// Contrato de custo zero: este fluxo NUNCA usa a Instância Pro (paga), nem
+// como contingência. Sem chave gratuita, ou com a cota gratuita esgotada,
+// o processo para com mensagem clara em pt-BR.
 // ============================================================================
 
-export async function startAiOcrRecoveryForBook(book, {
-  modelId = '',
-  maxPagesLimit = 40
-} = {}) {
-  if (!book || !book.path || jobState.running) return false;
-  if (!hasGeminiApiKey()) {
-    eventBus.emit(EVENTS.TOAST, 'Configure uma chave de API em Configurações → IA para enviar páginas difíceis à IA.');
-    return false;
+const AI_OCR_FREE_ONLY_MSG = 'OCR por IA usa somente créditos gratuitos (Free Tier) e nunca a Instância Pro paga.';
+
+/**
+ * Garante que só a instância gratuita pode ser usada neste fluxo.
+ * Retorna { ok, reason } — sem chave gratuita ativa, nada é enviado.
+ */
+function checkFreeOnlyAvailable() {
+  const freeCheck = isFreeAvailableNow();
+  if (!freeCheck.ok) {
+    return {
+      ok: false,
+      reason: freeCheck.inCooldown
+        ? `Cota gratuita em espera temporária. ${AI_OCR_FREE_ONLY_MSG} Aguarde e tente de novo.`
+        : `Nenhuma chave gratuita (Free Tier) configurada ou ativa em Configurações → IA. ${AI_OCR_FREE_ONLY_MSG} Configure a chave gratuita para continuar sem gastar.`
+    };
   }
+  return { ok: true, reason: '' };
+}
 
-  const title = book.title || book.fileName || 'PDF';
+function resolveFreeOcrModel(modelId = '') {
   const cfg = getGeminiConfig();
-  const chosenModel = modelId || (cfg.routingMode && cfg.routingMode !== 'auto' ? cfg.routingMode : 'gemini-3.5-flash-lite');
-  const instRes = resolveExecutionInstanceOrder({ taskKind: 'background' });
-  let activeInst = instRes.order[0] || 'free';
+  const wanted = modelId || (cfg.routingMode && cfg.routingMode !== 'auto' ? cfg.routingMode : 'gemini-3.5-flash-lite');
+  // Só modelos com Free Tier conhecido; qualquer outro cai no mais econômico.
+  return FREE_TIER_MODELS.some((m) => m.id === wanted) ? wanted : 'gemini-3.5-flash-lite';
+}
 
+/**
+ * Limite diário gratuito já pré-estabelecido no app para este modelo,
+ * descontada a reserva de fundo configurada (bgReserveFreePct).
+ * Retorna { usedToday, capToday, dailyLimit }.
+ */
+function getFreeDailyQuotaState(modelId) {
+  const cfg = getGeminiConfig();
+  const meta = getModelMeta(modelId);
+  const dailyLimit = Math.max(10, Number(meta && meta.estDailyLimit) || 500);
+  const reservePct = Math.max(0, Math.min(80, Number(cfg.bgReserveFreePct) || 0));
+  const capToday = Math.max(1, Math.floor(dailyLimit * (1 - reservePct / 100)));
+  const snap = getDailyUsageSnapshot();
+  const freeBucket = (snap && snap.byInstance && snap.byInstance.free) || {};
+  const modelBucket = (freeBucket.byModel && freeBucket.byModel[modelId]) || null;
+  const usedToday = Math.max(0, Number(modelBucket && modelBucket.requests) || 0);
+  return { usedToday, capToday, dailyLimit };
+}
+
+async function resolveAiOcrTargetPages(book, maxPagesLimit) {
+  const cap = Math.max(1, Math.min(80, Number(maxPagesLimit) || 40));
   let targetPages = [];
   try {
     const failInfo = await getPdfFailedPages(book.path);
@@ -1426,208 +1461,436 @@ export async function startAiOcrRecoveryForBook(book, {
   }
 
   if (!targetPages.length) {
-    try {
-      const pdfInfo = await openPdfBook(book.path);
-      const total = Math.max(0, Number(pdfInfo && pdfInfo.pageCount) || 0);
-      const cap = Math.min(total, Math.max(1, Math.min(80, Number(maxPagesLimit) || 40)));
-      for (let p = 1; p <= cap; p++) targetPages.push(p);
-    } catch (err) {
-      eventBus.emit(EVENTS.TOAST, 'Não foi possível renderizar páginas deste PDF (pode estar protegido por senha ou corrompido).');
-      return false;
+    const pdfInfo = await openPdfBook(book.path);
+    const total = Math.max(0, Number(pdfInfo && pdfInfo.pageCount) || 0);
+    const upto = Math.min(total, cap);
+    for (let p = 1; p <= upto; p++) targetPages.push(p);
+    return targetPages;
+  }
+  return targetPages.slice(0, cap);
+}
+
+/**
+ * Núcleo reutilizável: transcreve as páginas pendentes de UM livro usando
+ * somente a instância gratuita. Usado pelo envio individual e pelo lote.
+ * Retorna { ok, errors, tokens, quotaStop, quotaReason }.
+ * quotaStop=true quando a cota gratuita acabou (teto diário local ou 429
+ * persistente): quem chama deve parar o lote inteiro, sem tentar a Pro.
+ */
+async function runAiOcrForBook(book, bgTask, {
+  modelId,
+  maxPagesLimit = 40,
+  bookLabel = '',
+  onPageProgress = null
+} = {}) {
+  const title = book.title || book.fileName || 'PDF';
+  const targetPages = await resolveAiOcrTargetPages(book, maxPagesLimit);
+  const result = { ok: 0, errors: 0, tokens: 0, quotaStop: false, quotaReason: '', totalPages: targetPages.length };
+  if (!targetPages.length) return result;
+
+  for (let i = 0; i < targetPages.length; i++) {
+    await bgTask.waitIfPaused();
+    if (bgTask.isStopped()) {
+      const ab = new Error('Interrompido pelo usuário.');
+      ab.code = 'ABORTED';
+      throw ab;
     }
-  } else {
-    const cap = Math.max(1, Math.min(80, Number(maxPagesLimit) || 40));
-    targetPages = targetPages.slice(0, cap);
-  }
 
-  if (!targetPages.length) {
-    eventBus.emit(EVENTS.TOAST, 'Nenhuma página pendente de recuperação IA neste PDF.');
-    return false;
-  }
+    // Trava de custo zero conferida antes de CADA página:
+    // 1) chave gratuita ativa; 2) teto diário gratuito (com a reserva já configurada).
+    const freeCheck = checkFreeOnlyAvailable();
+    if (!freeCheck.ok) {
+      result.quotaStop = true;
+      result.quotaReason = freeCheck.reason;
+      return result;
+    }
+    const quota = getFreeDailyQuotaState(modelId);
+    if (quota.usedToday >= quota.capToday) {
+      result.quotaStop = true;
+      result.quotaReason = `Limite diário gratuito atingido para hoje (${quota.usedToday}/${quota.capToday} requisições, já descontada a reserva configurada). ${AI_OCR_FREE_ONLY_MSG} Continue amanhã ou aumente a reserva em Configurações → IA.`;
+      return result;
+    }
 
+    const pageNum = targetPages[i];
+    jobState.statusMsg = `OCR por IA (gratuito)${bookLabel ? ` • ${bookLabel}` : ''}: página ${pageNum} (${i + 1}/${targetPages.length})...`;
+    bgTask.update({
+      instance: 'free',
+      currentItem: `${title} • Pág. ${pageNum}`,
+      detail: jobState.statusMsg
+    });
+    if (typeof onPageProgress === 'function') onPageProgress(i, targetPages.length);
+    notifyJobListeners();
+
+    try {
+      const rendered = await renderPdfBookPage(book.path, pageNum - 1, {
+        maxWidth: 1220,
+        quality: 82
+      });
+      const b64 = extractBase64FromDataUrl(rendered && rendered.dataUrl);
+      if (!b64) throw new Error('Falha ao renderizar imagem da página.');
+
+      let aiRes = null;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        await bgTask.waitIfPaused();
+        if (bgTask.isStopped()) {
+          const ab = new Error('Interrompido pelo usuário.');
+          ab.code = 'ABORTED';
+          throw ab;
+        }
+        try {
+          aiRes = await callGeminiGenerateContent({
+            modelId,
+            systemInstruction: AI_OCR_SYSTEM_PROMPT,
+            contents: [{
+              role: 'user',
+              parts: [
+                { text: `Transcreva fielmente todo o texto legível desta página ${pageNum} do livro "${title}".` },
+                { inlineData: { mimeType: 'image/jpeg', data: b64 } }
+              ]
+            }],
+            thinkingLevel: 'LOW',
+            maxOutputTokens: 4096,
+            taskKind: 'background',
+            // CUSTO ZERO: força somente a instância gratuita; sem fallback para a Pro.
+            forceInstance: 'free',
+            callerSource: 'library_ocr_ai_free',
+            signal: bgTask.signal
+          });
+          break;
+        } catch (callErr) {
+          if (callErr && callErr.code === 'ABORTED') throw callErr;
+          const status = Number(callErr && callErr.status) || 0;
+          const rawMsg = String((callErr && callErr.message) || '');
+          const retryable = status === 429 || status === 500 || status === 502 || status === 503 || status === 504 ||
+            /high\s*demand|overloaded|unavailable|try\s*again\s*later|network|fetch/i.test(rawMsg);
+          if (!retryable || attempt >= 2) throw callErr;
+          const waitSec = Math.max(15, Math.min(60, Number(callErr && callErr.retryAfterSec) || (attempt === 0 ? 15 : 30)));
+          await bgTask.sleepWithControls(waitSec * 1000, {
+            cooldownReason: `Servidor ocupado (HTTP ${status || '?'}). Nova tentativa na pág. ${pageNum} em ${waitSec}s...`
+          });
+        }
+      }
+
+      if (aiRes) {
+        // Defesa extra: se algo responder fora da instância gratuita, não salva e para.
+        if (aiRes.instance && aiRes.instance !== 'free') {
+          result.quotaStop = true;
+          result.quotaReason = `Resposta fora da instância gratuita detectada e descartada. ${AI_OCR_FREE_ONLY_MSG}`;
+          return result;
+        }
+        const u = aiRes.usageMetadata || {};
+        const tok = Number(u.totalTokenCount) || ((Number(u.promptTokenCount) || 0) + (Number(u.candidatesTokenCount) || 0));
+        result.tokens += tok;
+        jobState.sessionTokens += tok;
+        jobState.activeInstance = 'free';
+
+        const rawText = String(aiRes.text || '').trim();
+        const finalText = rawText === '[PAGINA_SEM_TEXTO]' ? '' : rawText;
+        const boxesJson = buildSyntheticBoxesFromLines(finalText);
+        await saveAiOcrPageText(book.path, pageNum, finalText, { boxesJson });
+
+        result.ok++;
+        bgTask.update({ instance: 'free', addTokens: tok });
+        pushJobLog({
+          ok: true,
+          title: `${title} • Página ${pageNum}`,
+          detail: finalText ? `${finalText.length} caracteres transcritos [Gratuito]` : 'Sem texto visível'
+        });
+      }
+    } catch (pageErr) {
+      if (pageErr && pageErr.code === 'ABORTED') throw pageErr;
+      const status = Number(pageErr && pageErr.status) || 0;
+      // Cota gratuita esgotada no servidor: para tudo, sem tentar instância paga.
+      if (status === 429 || status === 402) {
+        result.quotaStop = true;
+        result.quotaReason = `Cota gratuita esgotada por agora (HTTP ${status}). ${AI_OCR_FREE_ONLY_MSG} Tente de novo mais tarde ou amanhã.`;
+        pushJobLog({ ok: false, title: `${title} • Página ${pageNum}`, detail: result.quotaReason });
+        return result;
+      }
+      result.errors++;
+      const msg = (pageErr && pageErr.message) || 'Falha na página.';
+      pushJobLog({ ok: false, title: `${title} • Página ${pageNum}`, detail: msg });
+    }
+
+    if (i < targetPages.length - 1 && !bgTask.isStopped()) {
+      const paceMs = getBackgroundPacingDelayMs('free');
+      await bgTask.sleepWithControls(paceMs, {
+        cooldownReason: `Ritmo seguro gratuito: aguardando ${Math.max(1, Math.round(paceMs / 1000))}s...`
+      });
+    }
+  }
+  return result;
+}
+
+function beginAiOcrJob({ title, total, detail, modelId }) {
   jobState.running = true;
   jobState.paused = false;
   jobState.mode = 'ai_ocr';
   jobState.done = 0;
-  jobState.target = targetPages.length;
+  jobState.target = total;
   jobState.ok = 0;
   jobState.skipped = 0;
   jobState.needsAiCount = 0;
   jobState.errors = 0;
-  jobState.currentTitle = title;
-  jobState.statusMsg = `Enviando ${targetPages.length} página(s) difícil(is) para OCR via IA...`;
-  jobState.activeInstance = activeInst;
+  jobState.currentTitle = '';
+  jobState.statusMsg = detail;
+  jobState.activeInstance = 'free';
   jobState.sessionTokens = 0;
   jobState.recentLogs = [];
 
   const bgTask = startBackgroundTask({
-    title: `OCR via IA: ${title}`,
+    title,
     kind: 'pdf_ai_ocr_recovery',
-    instance: activeInst,
-    modelId: chosenModel,
-    total: targetPages.length,
-    detail: `Recuperando ${targetPages.length} página(s) que falharam no OCR off-line...`,
+    instance: 'free',
+    modelId,
+    total,
+    detail,
     canPause: true,
     onPause: () => {
       jobState.paused = true;
-      jobState.statusMsg = 'Recuperação OCR via IA pausada.';
+      jobState.statusMsg = 'OCR por IA (gratuito) pausado.';
       notifyJobListeners();
     },
     onResume: () => {
       jobState.paused = false;
-      jobState.statusMsg = 'Retomando recuperação OCR via IA...';
+      jobState.statusMsg = 'Retomando OCR por IA (gratuito)...';
       notifyJobListeners();
     },
     onStop: () => {
       jobState.running = false;
       jobState.paused = false;
-      jobState.statusMsg = `Recuperação IA parada em ${jobState.done}/${jobState.target}.`;
+      jobState.statusMsg = `OCR por IA parado em ${jobState.done}/${jobState.target}.`;
       jobState.currentTitle = '';
       activeBgTask = null;
       notifyJobListeners();
     }
   });
-
   activeBgTask = bgTask;
+  notifyJobListeners();
+  return bgTask;
+}
+
+function finishAiOcrJob(bgTask, msg, { failed = false } = {}) {
+  jobState.running = false;
+  jobState.paused = false;
+  jobState.currentTitle = '';
+  jobState.statusMsg = msg;
+  activeBgTask = null;
+  if (failed) bgTask.fail(msg);
+  else bgTask.finish(msg);
+  eventBus.emit(EVENTS.TOAST, msg);
+  notifyJobListeners();
+}
+
+export async function startAiOcrRecoveryForBook(book, {
+  modelId = '',
+  maxPagesLimit = 40
+} = {}) {
+  if (!book || !book.path || jobState.running) return false;
+  const freeCheck = checkFreeOnlyAvailable();
+  if (!freeCheck.ok) {
+    eventBus.emit(EVENTS.TOAST, freeCheck.reason);
+    return false;
+  }
+
+  const title = book.title || book.fileName || 'PDF';
+  const chosenModel = resolveFreeOcrModel(modelId);
+
+  let targetCount = 0;
+  try {
+    targetCount = (await resolveAiOcrTargetPages(book, maxPagesLimit)).length;
+  } catch (err) {
+    eventBus.emit(EVENTS.TOAST, 'Não foi possível renderizar páginas deste PDF (pode estar protegido por senha ou corrompido).');
+    return false;
+  }
+  if (!targetCount) {
+    eventBus.emit(EVENTS.TOAST, 'Nenhuma página pendente de recuperação IA neste PDF.');
+    return false;
+  }
+
+  const bgTask = beginAiOcrJob({
+    title: `OCR por IA (gratuito): ${title}`,
+    total: targetCount,
+    detail: `Recuperando ${targetCount} página(s) que falharam no OCR off-line, só com créditos gratuitos...`,
+    modelId: chosenModel
+  });
+  jobState.currentTitle = title;
+  jobState.statusMsg = `Enviando ${targetCount} página(s) difícil(is) para OCR por IA gratuito...`;
   notifyJobListeners();
 
   (async () => {
     try {
-      for (let i = 0; i < targetPages.length; i++) {
-        await bgTask.waitIfPaused();
-        if (bgTask.isStopped()) break;
-
-        const pageNum = targetPages[i];
-        jobState.statusMsg = `OCR via IA: página ${pageNum} (${i + 1}/${targetPages.length})...`;
-        bgTask.update({
-          done: i,
-          total: targetPages.length,
-          instance: activeInst,
-          currentItem: `${title} • Pág. ${pageNum}`,
-          detail: jobState.statusMsg
-        });
-        notifyJobListeners();
-
-        try {
-          const rendered = await renderPdfBookPage(book.path, pageNum - 1, {
-            maxWidth: 1220,
-            quality: 82
-          });
-          const b64 = extractBase64FromDataUrl(rendered && rendered.dataUrl);
-          if (!b64) throw new Error('Falha ao renderizar imagem da página.');
-
-          let aiRes = null;
-          for (let attempt = 0; attempt < 3; attempt++) {
-            await bgTask.waitIfPaused();
-            if (bgTask.isStopped()) {
-              const ab = new Error('Interrompido pelo usuário.');
-              ab.code = 'ABORTED';
-              throw ab;
-            }
-            try {
-              aiRes = await callGeminiGenerateContent({
-                modelId: chosenModel,
-                systemInstruction: AI_OCR_SYSTEM_PROMPT,
-                contents: [{
-                  role: 'user',
-                  parts: [
-                    { text: `Transcreva fielmente todo o texto legível desta página ${pageNum} do livro "${title}".` },
-                    { inlineData: { mimeType: 'image/jpeg', data: b64 } }
-                  ]
-                }],
-                thinkingLevel: 'LOW',
-                maxOutputTokens: 4096,
-                taskKind: 'background',
-                signal: bgTask.signal
-              });
-              break;
-            } catch (callErr) {
-              if (callErr && callErr.code === 'ABORTED') throw callErr;
-              const status = Number(callErr && callErr.status) || 0;
-              const rawMsg = String((callErr && callErr.message) || '');
-              const retryable = status === 429 || status === 500 || status === 502 || status === 503 || status === 504 ||
-                /high\s*demand|overloaded|unavailable|try\s*again\s*later|network|fetch/i.test(rawMsg);
-              if (!retryable || attempt >= 2) throw callErr;
-              const waitSec = Math.max(15, Math.min(60, Number(callErr && callErr.retryAfterSec) || (attempt === 0 ? 15 : 30)));
-              await bgTask.sleepWithControls(waitSec * 1000, {
-                cooldownReason: `Servidor ocupado (HTTP ${status || '?'}). Nova tentativa na pág. ${pageNum} em ${waitSec}s...`
-              });
-            }
-          }
-
-          if (aiRes) {
-            activeInst = aiRes.instance || activeInst;
-            const u = aiRes.usageMetadata || {};
-            const tok = Number(u.totalTokenCount) || ((Number(u.promptTokenCount) || 0) + (Number(u.candidatesTokenCount) || 0));
-            jobState.sessionTokens += tok;
-            jobState.activeInstance = activeInst;
-
-            const rawText = String(aiRes.text || '').trim();
-            const finalText = rawText === '[PAGINA_SEM_TEXTO]' ? '' : rawText;
-            const boxesJson = buildSyntheticBoxesFromLines(finalText);
-            await saveAiOcrPageText(book.path, pageNum, finalText, { boxesJson });
-
-            jobState.ok++;
-            bgTask.update({ instance: activeInst, addTokens: tok });
-            pushJobLog({
-              ok: true,
-              title: `Página ${pageNum}`,
-              detail: finalText ? `${finalText.length} caracteres transcritos [${activeInst === 'pro' ? 'Pro' : 'Free'}]` : 'Sem texto visível'
-            });
-          }
-        } catch (pageErr) {
-          if (pageErr && pageErr.code === 'ABORTED') throw pageErr;
-          jobState.errors++;
-          const msg = (pageErr && pageErr.message) || 'Falha na página.';
-          pushJobLog({ ok: false, title: `Página ${pageNum}`, detail: msg });
+      const res = await runAiOcrForBook(book, bgTask, {
+        modelId: chosenModel,
+        maxPagesLimit,
+        onPageProgress: (i) => {
+          jobState.done = i;
+          bgTask.update({ done: i, total: targetCount });
         }
+      });
+      jobState.ok = res.ok;
+      jobState.errors = res.errors;
+      jobState.done = res.ok + res.errors;
+      bgTask.update({ done: jobState.done, total: targetCount });
 
-        jobState.done = i + 1;
-        bgTask.update({
-          done: jobState.done,
-          total: targetPages.length,
-          detail: `${jobState.ok} recuperada(s) • ${jobState.errors} erro(s)`
-        });
-        notifyJobListeners();
-
-        if (i < targetPages.length - 1 && !bgTask.isStopped()) {
-          const paceMs = getBackgroundPacingDelayMs(activeInst);
-          await bgTask.sleepWithControls(paceMs, {
-            cooldownReason: `Ritmo seguro (${activeInst === 'pro' ? 'Pro' : 'Free'}): aguardando ${Math.max(1, Math.round(paceMs / 1000))}s...`
-          });
-        }
+      if (bgTask.isStopped()) return;
+      if (res.quotaStop) {
+        finishAiOcrJob(bgTask, `${res.quotaReason} Salvas ${res.ok} página(s) de "${title}" antes de parar.`);
+        return;
       }
-
-      if (!bgTask.isStopped()) {
-        const msg = `OCR via IA concluído para "${title}": ${jobState.ok}/${targetPages.length} pág. salvas no índice local.`;
-        jobState.running = false;
-        jobState.paused = false;
-        jobState.currentTitle = '';
-        jobState.statusMsg = msg;
-        activeBgTask = null;
-        bgTask.finish(msg);
-        eventBus.emit(EVENTS.TOAST, msg);
-        notifyJobListeners();
-      }
+      finishAiOcrJob(bgTask, `OCR por IA gratuito concluído para "${title}": ${res.ok}/${res.totalPages} pág. salvas no índice local.`);
     } catch (err) {
       if (err && err.code === 'ABORTED') {
         jobState.running = false;
         jobState.paused = false;
         jobState.currentTitle = '';
-        jobState.statusMsg = `OCR via IA parado em ${jobState.done}/${jobState.target}.`;
+        jobState.statusMsg = `OCR por IA parado em ${jobState.done}/${jobState.target}.`;
         activeBgTask = null;
         notifyJobListeners();
         return;
       }
-      const msg = (err && err.message) || 'Erro na recuperação OCR via IA.';
-      jobState.running = false;
-      jobState.paused = false;
-      jobState.currentTitle = '';
-      jobState.statusMsg = msg;
-      activeBgTask = null;
-      bgTask.fail(msg);
-      eventBus.emit(EVENTS.TOAST, msg);
-      notifyJobListeners();
+      finishAiOcrJob(bgTask, (err && err.message) || 'Erro na recuperação OCR por IA.', { failed: true });
+    } finally {
+      closePdfBook().catch(() => {});
+    }
+  })();
+
+  return true;
+}
+
+/**
+ * OCR por IA em lote para os livros da aba "Enviar p/ IA" (needs_ai).
+ * Somente créditos gratuitos: para o lote inteiro quando a cota gratuita
+ * acaba, sem nunca cair na Instância Pro. `limit` segue o limite de lote
+ * já existente na tela (0 = contínuo/todos, ainda assim limitado pela cota).
+ */
+export async function startAiOcrRecoveryBatch({
+  books = [],
+  personalFilter = '',
+  searchQuery = '',
+  limit = 10,
+  modelId = '',
+  maxPagesLimit = 40
+} = {}) {
+  if (jobState.running) return false;
+  const freeCheck = checkFreeOnlyAvailable();
+  if (!freeCheck.ok) {
+    eventBus.emit(EVENTS.TOAST, freeCheck.reason);
+    return false;
+  }
+
+  let queue = Array.isArray(books) && books.length ? books.slice() : [];
+  if (!queue.length) {
+    const loaded = await loadPdfBooksWithAudit({ personalFilter, searchQuery });
+    queue = loaded.items.filter((b) => b.ocrStatus === 'needs_ai');
+    const numericLimit = Number(limit);
+    const isContinuous = numericLimit === 0 || limit === 'continuous' || limit === 'all';
+    if (!isContinuous) {
+      queue = queue.slice(0, Math.max(1, Math.min(200, numericLimit || 10)));
+    }
+  }
+
+  if (!queue.length) {
+    eventBus.emit(EVENTS.TOAST, 'Nenhum PDF aguardando OCR por IA neste filtro.');
+    return false;
+  }
+
+  const chosenModel = resolveFreeOcrModel(modelId);
+  const quota = getFreeDailyQuotaState(chosenModel);
+  if (quota.usedToday >= quota.capToday) {
+    eventBus.emit(EVENTS.TOAST, `Limite diário gratuito já atingido hoje (${quota.usedToday}/${quota.capToday} requisições). ${AI_OCR_FREE_ONLY_MSG} Continue amanhã.`);
+    return false;
+  }
+
+  const bgTask = beginAiOcrJob({
+    title: 'OCR por IA em lote (gratuito)',
+    total: queue.length,
+    detail: `Recuperando ${queue.length} livro(s) da fila "Enviar p/ IA", só com créditos gratuitos...`,
+    modelId: chosenModel
+  });
+
+  (async () => {
+    let quotaReason = '';
+    try {
+      for (let i = 0; i < queue.length; i++) {
+        await bgTask.waitIfPaused();
+        if (bgTask.isStopped()) break;
+
+        const book = queue[i];
+        const title = book.title || book.fileName || `PDF ${i + 1}`;
+        jobState.currentTitle = title;
+        jobState.statusMsg = `OCR por IA gratuito: livro ${i + 1}/${queue.length} — ${title}`;
+        bgTask.update({
+          done: i,
+          total: queue.length,
+          instance: 'free',
+          currentItem: title,
+          detail: jobState.statusMsg
+        });
+        notifyJobListeners();
+
+        try {
+          const res = await runAiOcrForBook(book, bgTask, {
+            modelId: chosenModel,
+            maxPagesLimit,
+            bookLabel: `livro ${i + 1}/${queue.length}`
+          });
+          jobState.ok += res.ok;
+          jobState.errors += res.errors;
+          if (res.ok > 0 && res.errors === 0 && !res.quotaStop) {
+            recordLiveAuditUpdate(book.path, {
+              ocrStatus: 'ocr_cached',
+              hasSpreadPages: Boolean(book.hasSpreadPages),
+              spreadPagesCount: Number(book.spreadPagesCount) || 0,
+              needsRotation: Boolean(book.needsRotation),
+              rotatedPagesCount: Number(book.rotatedPagesCount) || 0,
+              rotationChecked: Boolean(book.rotationChecked),
+              failedPages: 0,
+              pageCount: Number(book.auditPageCount) || 0,
+              note: `OCR por IA gratuito concluído (${res.ok} pág. recuperada(s)).`
+            });
+          }
+          if (res.quotaStop) {
+            quotaReason = res.quotaReason;
+            jobState.done = i + 1;
+            break;
+          }
+        } catch (bookErr) {
+          if (bookErr && bookErr.code === 'ABORTED') throw bookErr;
+          jobState.errors++;
+          pushJobLog({
+            ok: false,
+            title,
+            detail: (bookErr && bookErr.message) || 'Falha ao recuperar este livro.'
+          });
+        }
+
+        jobState.done = i + 1;
+        bgTask.update({
+          done: jobState.done,
+          total: queue.length,
+          detail: `${jobState.ok} página(s) recuperada(s) • ${jobState.errors} erro(s) • gratuito`
+        });
+        notifyJobListeners();
+      }
+
+      if (bgTask.isStopped()) return;
+      if (quotaReason) {
+        finishAiOcrJob(bgTask, `${quotaReason} Lote parado em ${jobState.done}/${queue.length} livro(s), com ${jobState.ok} página(s) salva(s).`);
+        return;
+      }
+      finishAiOcrJob(bgTask, `OCR por IA gratuito em lote concluído: ${queue.length} livro(s), ${jobState.ok} página(s) recuperada(s), ${jobState.errors} erro(s).`);
+    } catch (err) {
+      if (err && err.code === 'ABORTED') {
+        jobState.running = false;
+        jobState.paused = false;
+        jobState.currentTitle = '';
+        jobState.statusMsg = `OCR por IA parado em ${jobState.done}/${jobState.target}.`;
+        activeBgTask = null;
+        notifyJobListeners();
+        return;
+      }
+      finishAiOcrJob(bgTask, (err && err.message) || 'Erro no lote de OCR por IA.', { failed: true });
     } finally {
       closePdfBook().catch(() => {});
     }
