@@ -53,7 +53,9 @@ import {
   indexPdfBookForSearchWithControls,
   getPdfFailedPages,
   saveAiOcrPageText,
-  fixPdfOrientationAndSpreads
+  fixPdfOrientationAndSpreads,
+  getEffectivePdfOutputDir,
+  normalizePdfOutputDir
 } from '../formats/library-pdf-ocr-service.js';
 
 const AI_OCR_SYSTEM_PROMPT = [
@@ -1103,8 +1105,12 @@ export async function startFixOrientationAndSpreadsBatch({
   limit = 10,
   rightToLeft = false,
   fixOrientation = true,
-  splitDoublePages = true
+  splitDoublePages = true,
+  outputDir = ''
 } = {}) {
+  // Pasta de destino dos novos PDFs: a escolhida pelo usuário na tela ou,
+  // sem escolha, a preferência salva/padrão (Documents/EstudoBiblico/PDFs_Separados).
+  const effectiveOutputDir = normalizePdfOutputDir(outputDir) || getEffectivePdfOutputDir();
   const doOrient = Boolean(fixOrientation);
   const doSplit = Boolean(splitDoublePages);
   if (!doOrient && !doSplit) return false;
@@ -1201,6 +1207,7 @@ export async function startFixOrientationAndSpreadsBatch({
   notifyJobListeners();
 
   (async () => {
+    let destinationErrorMsg = '';
     try {
       for (let i = 0; i < queue.length; i++) {
         await bgTask.waitIfPaused();
@@ -1228,6 +1235,7 @@ export async function startFixOrientationAndSpreadsBatch({
               fixOrientation: doOrient,
               splitDoublePages: doSplit,
               rightToLeft: Boolean(rightToLeft),
+              outputDir: effectiveOutputDir,
               registerInCatalog: true,
               categoryPath: book.categoryPath || ''
             }),
@@ -1293,9 +1301,26 @@ export async function startFixOrientationAndSpreadsBatch({
           }
         } catch (err) {
           if (err && err.code === 'ABORTED') throw err;
+          const msg = (err && err.message) || 'Falha ao processar PDF.';
+          // Pasta de destino inválida/sem gravação: para o lote inteiro sem
+          // marcar os livros como erro (o problema é o destino, não os PDFs).
+          if (/pasta de destino/i.test(msg)) {
+            destinationErrorMsg = msg;
+            jobState.errors++;
+            jobState.done = i + 1;
+            jobState.statusMsg = msg;
+            pushJobLog({ ok: false, title, detail: msg });
+            bgTask.update({
+              done: jobState.done,
+              total: queue.length,
+              detail: msg
+            });
+            notifyJobListeners();
+            eventBus.emit(EVENTS.TOAST, msg);
+            break;
+          }
           jobState.errors++;
           jobState.needsAiCount++;
-          const msg = (err && err.message) || 'Falha ao processar PDF.';
           const errNote = `Pulado por erro (${onlyVertical ? 'Texto Vertical' : (onlySpreads ? 'Páginas Duplas' : 'Ajuste')}): ${msg}`;
           appLogger.warn('PDF_LAYOUT_FIX_BATCH', `${title}: ${msg}`);
 
@@ -1334,11 +1359,11 @@ export async function startFixOrientationAndSpreadsBatch({
       }
 
       if (!bgTask.isStopped()) {
-        const msg = onlyVertical
+        const msg = destinationErrorMsg || (onlyVertical
           ? `Texto vertical corrigido: ${jobState.ok} novo(s) PDF(s) salvo(s), ${jobState.skipped} já corretos, ${jobState.errors} erro(s).`
           : (onlySpreads
               ? `Páginas duplas separadas: ${jobState.ok} novo(s) PDF(s) salvo(s), ${jobState.skipped} já simples, ${jobState.errors} erro(s).`
-              : `Concluído: ${jobState.ok} novo(s) PDF(s) salvo(s), ${jobState.skipped} já corretos, ${jobState.errors} erro(s).`);
+              : `Concluído: ${jobState.ok} novo(s) PDF(s) salvo(s), ${jobState.skipped} já corretos, ${jobState.errors} erro(s).`));
         jobState.running = false;
         jobState.paused = false;
         jobState.currentTitle = '';

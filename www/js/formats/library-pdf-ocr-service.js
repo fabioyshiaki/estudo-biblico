@@ -38,6 +38,63 @@ export function isPdfGeometryAvailable() {
 }
 
 // ============================================================================
+// PASTA DE DESTINO DOS PDFs CORRIGIDOS (TEXTO VERTICAL / PÁGINAS DUPLAS)
+// Padrão histórico: Documents/EstudoBiblico/PDFs_Separados. O usuário pode
+// escolher outra pasta no tablet (Organizador -> OCR & PDFs Off-line); a
+// escolha fica salva neste aparelho e vale para lote, individual e leitor.
+// ============================================================================
+
+export const DEFAULT_PDF_OUTPUT_DIR = '/storage/emulated/0/Documents/EstudoBiblico/PDFs_Separados';
+export const DEFAULT_PDF_OUTPUT_DIR_LABEL = 'Documents/EstudoBiblico/PDFs_Separados (padrão)';
+const PDF_OUTPUT_DIR_KEY = 'estudo_biblico_pdf_output_dir_v1';
+
+export function normalizePdfOutputDir(raw) {
+  const s = String(raw || '').trim().replace(/\\+/g, '/');
+  if (!s) return '';
+  return s.length > 1 ? s.replace(/\/+$/, '') : s;
+}
+
+/** Pasta escolhida pelo usuário ('' = usar o padrão). */
+export function getPdfOutputDirPreference() {
+  try {
+    if (typeof localStorage === 'undefined') return '';
+    return normalizePdfOutputDir(localStorage.getItem(PDF_OUTPUT_DIR_KEY) || '');
+  } catch (err) {
+    return '';
+  }
+}
+
+/** Salva a pasta escolhida; caminho vazio ou igual ao padrão volta ao padrão. */
+export function setPdfOutputDirPreference(dir) {
+  const clean = normalizePdfOutputDir(dir);
+  try {
+    if (typeof localStorage === 'undefined') return clean;
+    if (!clean || clean.toLowerCase() === DEFAULT_PDF_OUTPUT_DIR.toLowerCase()) {
+      localStorage.removeItem(PDF_OUTPUT_DIR_KEY);
+      return '';
+    }
+    localStorage.setItem(PDF_OUTPUT_DIR_KEY, clean);
+  } catch (err) {
+    // Sem persistência disponível: vale só nesta sessão via retorno.
+  }
+  return clean;
+}
+
+export function resetPdfOutputDirPreference() {
+  return setPdfOutputDirPreference('');
+}
+
+/** Destino efetivo: escolha do usuário ou o padrão histórico. */
+export function getEffectivePdfOutputDir() {
+  return getPdfOutputDirPreference() || DEFAULT_PDF_OUTPUT_DIR;
+}
+
+export function isDefaultPdfOutputDir(dir) {
+  const clean = normalizePdfOutputDir(dir);
+  return !clean || clean.toLowerCase() === DEFAULT_PDF_OUTPUT_DIR.toLowerCase();
+}
+
+// ============================================================================
 // FASE 1: OUTLINE, EXTRAÇÃO DE TEXTO E DIVISÃO TEMPORÁRIA
 // ============================================================================
 
@@ -404,7 +461,8 @@ export async function fixPdfOrientationAndSpreads(path, {
     minAspectRatio: Number(minAspectRatio) || 1.18,
     rightToLeft: Boolean(rightToLeft),
     overlapPct: Number(overlapPct) || 0.01,
-    outputDir: String(outputDir || ''),
+    // Sem destino explícito, usa a pasta escolhida pelo usuário (ou o padrão).
+    outputDir: normalizePdfOutputDir(outputDir) || getEffectivePdfOutputDir(),
     registerInCatalog: registerInCatalog !== false,
     categoryPath: String(categoryPath || '')
   };

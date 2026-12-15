@@ -33,8 +33,15 @@ import {
   auditPdfOffline,
   fixPdfOrientationAndSpreads,
   getPdfGlobalCacheSummary,
-  clearPdfTextCache
+  clearPdfTextCache,
+  DEFAULT_PDF_OUTPUT_DIR,
+  DEFAULT_PDF_OUTPUT_DIR_LABEL,
+  getPdfOutputDirPreference,
+  setPdfOutputDirPreference,
+  resetPdfOutputDirPreference,
+  getEffectivePdfOutputDir
 } from '../formats/library-pdf-ocr-service.js';
+import { pickLibraryFolder } from './library-folder-picker.js';
 
 const RENDER_PAGE_SIZE = 60;
 
@@ -112,6 +119,7 @@ export function mountLibraryOcrAuditView({
     searchQuery: '',
     ocrBatchLimit: 10,
     skipLayoutIssuesInOcr: true,
+    outputDir: getPdfOutputDirPreference(), // '' = pasta padrão
     readyFilters: new Set(), // subfiltros combináveis da aba Já Prontos: 'digital'|'ocr_cached'|'vertical'|'spread'
     splitRightToLeft: false,
     visibleLimit: RENDER_PAGE_SIZE,
@@ -310,6 +318,21 @@ export function mountLibraryOcrAuditView({
         <strong>3. OCR por IA somente gratuito:</strong> os livros de <strong>Enviar p/ IA</strong> usam apenas créditos gratuitos (Free Tier), com os limites já configurados — nunca a instância paga. Sem chave gratuita ou com a cota do dia esgotada, o lote para sem gastar.
       </div>
 
+      <div class="lib-toolbar-row" style="gap:8px;margin-top:4px;align-items:center;">
+        <span style="font-size:12.3px;color:var(--text-muted);">
+          <strong>Pasta de destino dos PDFs corrigidos</strong> (texto vertical e páginas duplas):<br/>
+          <span style="word-break:break-all;">${escapeHtml(state.outputDir || DEFAULT_PDF_OUTPUT_DIR_LABEL)}</span>
+        </span>
+        <button type="button" class="lib-btn lib-btn--soft lib-btn--sm" id="lib-ocr-choose-output-dir" ${(!geomOk || isRunning) ? 'disabled' : ''} title="Escolher em qual pasta do tablet os novos PDFs corrigidos serão salvos">
+          Escolher pasta
+        </button>
+        ${state.outputDir ? `
+          <button type="button" class="lib-btn lib-btn--sm" id="lib-ocr-reset-output-dir" ${isRunning ? 'disabled' : ''} title="Voltar a salvar na pasta padrão Documents/EstudoBiblico/PDFs_Separados">
+            Voltar ao padrão
+          </button>
+        ` : ''}
+      </div>
+
       <div class="lib-toolbar-row" style="justify-content:space-between;margin-top:4px;">
         <div class="lib-toolbar-row" style="gap:6px;">
           ${isRunning ? `
@@ -421,11 +444,32 @@ export function mountLibraryOcrAuditView({
       });
     });
 
+    controlsEl.querySelector('#lib-ocr-choose-output-dir')?.addEventListener('click', async () => {
+      const chosen = await pickLibraryFolder({
+        title: 'Pasta de destino dos PDFs corrigidos',
+        initialPath: getEffectivePdfOutputDir(),
+        confirmLabel: 'Usar esta pasta'
+      });
+      if (!chosen) return;
+      state.outputDir = setPdfOutputDirPreference(chosen);
+      onToast(state.outputDir
+        ? `Pasta de destino salva: ${state.outputDir}`
+        : `Pasta de destino: ${DEFAULT_PDF_OUTPUT_DIR_LABEL}.`);
+      renderControls();
+    });
+
+    controlsEl.querySelector('#lib-ocr-reset-output-dir')?.addEventListener('click', () => {
+      state.outputDir = resetPdfOutputDirPreference();
+      onToast(`Pasta de destino restaurada para o padrão: ${DEFAULT_PDF_OUTPUT_DIR}.`);
+      renderControls();
+    });
+
     controlsEl.querySelector('#lib-ocr-fix-vertical-batch')?.addEventListener('click', () => {
       startFixVerticalTextBatch({
         personalFilter: state.personalFilter,
         searchQuery: state.searchQuery,
-        limit: state.ocrBatchLimit
+        limit: state.ocrBatchLimit,
+        outputDir: getEffectivePdfOutputDir()
       });
     });
 
@@ -434,7 +478,8 @@ export function mountLibraryOcrAuditView({
         personalFilter: state.personalFilter,
         searchQuery: state.searchQuery,
         limit: state.ocrBatchLimit,
-        rightToLeft: state.splitRightToLeft
+        rightToLeft: state.splitRightToLeft,
+        outputDir: getEffectivePdfOutputDir()
       });
     });
 
@@ -772,6 +817,7 @@ export function mountLibraryOcrAuditView({
         const res = await fixPdfOrientationAndSpreads(item.path, {
           fixOrientation: true,
           splitDoublePages: false,
+          outputDir: getEffectivePdfOutputDir(),
           registerInCatalog: true,
           categoryPath: item.categoryPath || ''
         });
@@ -780,7 +826,7 @@ export function mountLibraryOcrAuditView({
             await auditPdfOffline(res.outputPath, { forceRefresh: true }).catch(() => null);
           }
           const rotCnt = Number(res.rotatedPages) || 0;
-          onToast(`Novo PDF em pé salvo (${rotCnt} pág. girada(s)) e adicionado à Biblioteca!`);
+          onToast(`Novo PDF em pé salvo (${rotCnt} pág. girada(s)) em ${getEffectivePdfOutputDir()} e adicionado à Biblioteca!`);
           onCatalogMutated();
         } else {
           onToast((res && res.message) || 'Nenhuma página com texto vertical encontrada.');
@@ -809,6 +855,7 @@ export function mountLibraryOcrAuditView({
           fixOrientation: false,
           splitDoublePages: true,
           rightToLeft: Boolean(state.splitRightToLeft),
+          outputDir: getEffectivePdfOutputDir(),
           registerInCatalog: true,
           categoryPath: item.categoryPath || ''
         });

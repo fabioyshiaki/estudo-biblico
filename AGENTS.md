@@ -114,6 +114,11 @@ Qualquer alteração futura deve preservar integralmente os comportamentos abaix
 * Sem chave gratuita ativa, ou com a cota gratuita esgotada (teto diário local com a reserva `bgReserveFreePct`, ou HTTP 429/402), o processo **para** com mensagem em pt-BR, sem tentar instância paga.
 * Limites pré-estabelecidos respeitados: pacing de fundo gratuito (`getBackgroundPacingDelayMs('free')`), teto de páginas por livro, `thinkingLevel: 'LOW'` e `maxOutputTokens: 4096`. Na aba "Já Prontos", os subfiltros (digital, OCR off-line concluído, texto vertical, páginas duplas) são combináveis.
 
+### 4.8. Pasta de Destino dos PDFs Corrigidos (`library-ocr-audit-view.js`, `library-folder-picker.js`, `library-pdf-ocr-service.js`)
+* Os novos PDFs de correção de texto vertical e separação de páginas duplas (lote, individual e leitor) vão para a **pasta escolhida pelo usuário** no Organizador → OCR & PDFs Off-line (botão "Escolher pasta", com opção de voltar ao padrão); sem escolha, o padrão é `Documents/EstudoBiblico/PDFs_Separados/`.
+* A escolha fica salva no aparelho (`estudo_biblico_pdf_output_dir_v1`) e é passada como `outputDir` por toda a cadeia JS → ponte → nativo; o registro automático na Biblioteca herdando a classificação Pessoal continua igual, independente da pasta.
+* Se a pasta escolhida não existir, o nativo tenta criar; se não for pasta ou não aceitar gravação, **falha com mensagem clara em pt-BR**, sem cair silenciosamente em outra pasta, sem marcar os livros como erro e sem tocar nos originais.
+
 ### 4.6. Barra de Marcação da Caneta (`exegesis-markup-engine.js`)
 * A barra flutuante de formatação/marcação exibe letras **"A"** estilizadas (marca-texto, sublinhado, riscado, círculo/contorno) e ícone de **borracha** para remoção de marcações.
 
