@@ -138,7 +138,7 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
       },
       {
         name: 'Corretor de Orientação (Páginas Deitadas) + Separador de Páginas Duplas sem Alterar o Original',
-        desc: 'Detecta automaticamente páginas na orientação incorreta (90°/180°/270°), tanto em páginas simples quanto em folhas duplas escaneadas deitadas ("livro aberto"). Primeiro gira cada página para ficar em pé, depois separa folhas duplas em duas páginas verticais na ordem correta (esquerda → direita ou direita → esquerda para hebraico) e salva um NOVO arquivo definitivo em Documents/EstudoBiblico/PDFs_Separados/ já cadastrado na Biblioteca herdando sua classificação Pessoal, preservando o PDF original 100% intacto.'
+        desc: 'Detecta automaticamente páginas na orientação incorreta (90°/180°/270°), tanto em páginas simples quanto em folhas duplas escaneadas deitadas ("livro aberto"). Primeiro gira cada página para ficar em pé, depois separa folhas duplas em duas páginas verticais na ordem correta (esquerda → direita ou direita → esquerda para hebraico) e salva um NOVO arquivo definitivo na pasta de destino que você escolher no Organizador (botão "Escolher pasta"; o padrão é Documents/EstudoBiblico/PDFs_Separados/) já cadastrado na Biblioteca herdando sua classificação Pessoal, preservando o PDF original 100% intacto.'
       },
       {
         name: 'Dois Painéis Separados no Leitor: Capítulos / Sumário e Marcações (v6)',

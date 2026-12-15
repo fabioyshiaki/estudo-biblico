@@ -1218,18 +1218,41 @@ public class PdfGeometryAndSpreadEngine {
         return " (Texto Vertical Corrigido)";
     }
 
+    /**
+     * Resolve a pasta de destino dos PDFs corrigidos.
+     * Sem escolha do usuário, usa o padrão Documents/EstudoBiblico/PDFs_Separados.
+     * Com pasta escolhida, valida de verdade: se não existir, tenta criar; se
+     * não for pasta ou não aceitar gravação, falha com mensagem clara — nunca
+     * cai silenciosamente em outra pasta e nunca toca no PDF original.
+     */
     private static File resolveSafeOutputDir(String customDir) {
-        File dir = null;
-        if (customDir != null && !customDir.trim().isEmpty()) {
-            File cand = LibraryCatalogDb.resolveReadableFile(customDir);
-            if (cand != null) dir = cand;
-        }
-        if (dir == null) {
+        boolean userChosen = customDir != null && !customDir.trim().isEmpty();
+        File dir;
+        if (userChosen) {
+            dir = LibraryCatalogDb.resolveReadableFile(customDir.trim());
+            if (dir == null) {
+                throw new IllegalStateException(
+                    "Pasta de destino inválida: " + customDir.trim()
+                        + ". Escolha outra pasta em Organizador da Biblioteca -> OCR & PDFs Off-line.");
+            }
+        } else {
             File docs = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS);
             dir = new File(docs, "EstudoBiblico/PDFs_Separados");
         }
-        if (!dir.exists() && !dir.mkdirs()) {
-            throw new IllegalStateException("Não foi possível criar a pasta de saída: " + dir.getAbsolutePath());
+        if (dir.exists() && !dir.isDirectory()) {
+            throw new IllegalStateException(
+                "A pasta de destino escolhida não é uma pasta: " + dir.getAbsolutePath()
+                    + ". Escolha outra pasta em Organizador da Biblioteca -> OCR & PDFs Off-line.");
+        }
+        if (!dir.exists() && !dir.mkdirs() && !dir.exists()) {
+            throw new IllegalStateException(
+                "Não foi possível criar a pasta de destino: " + dir.getAbsolutePath()
+                    + ". Verifique a permissão de arquivos ou escolha outra pasta.");
+        }
+        if (!dir.canWrite()) {
+            throw new IllegalStateException(
+                "A pasta de destino não aceita gravação: " + dir.getAbsolutePath()
+                    + ". Escolha outra pasta em Organizador da Biblioteca -> OCR & PDFs Off-line.");
         }
         return dir;
     }

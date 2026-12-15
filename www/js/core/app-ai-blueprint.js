@@ -18,7 +18,7 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
   targetDeviceProfile: 'Tablet Android 8,8" (também responsivo para smartphone), 4 temas (paper, light, sepia, dark)',
 
   invariants: [
-    'NUNCA alterar, sobrescrever ou gravar nos arquivos originais do usuário (.bbl.mybible, .cmt.mybible, .dct.mybible, .bok.mybible, peopledata.mybible, .pdf, .epub). Toda leitura de módulos SQLite e livros da Biblioteca é estritamente somente leitura; partes temporárias de PDF ficam exclusivamente em context.getCacheDir()/pdf_chunks/ e são apagadas após o uso; correção de orientação e separação de páginas duplas salvam sempre um NOVO PDF em Documents/EstudoBiblico/PDFs_Separados/ sem tocar no original.',
+    'NUNCA alterar, sobrescrever ou gravar nos arquivos originais do usuário (.bbl.mybible, .cmt.mybible, .dct.mybible, .bok.mybible, peopledata.mybible, .pdf, .epub). Toda leitura de módulos SQLite e livros da Biblioteca é estritamente somente leitura; partes temporárias de PDF ficam exclusivamente em context.getCacheDir()/pdf_chunks/ e são apagadas após o uso; correção de orientação e separação de páginas duplas salvam sempre um NOVO PDF na pasta de destino escolhida pelo usuário (padrão: Documents/EstudoBiblico/PDFs_Separados/, configurável em Organizador -> OCR & PDFs Off-line) sem tocar no original.',
     'Na área Exegese v3 (`exegesis-modal.js`), as réplicas de Bíblia, Comentário, Dicionário e Biblioteca são 100% ISOLADAS das telas padrão (`store` global e progresso padrão da Biblioteca nunca são alterados pelo que se faz dentro da Exegese). Todas as opções antigas de Catálogo & Etiquetas ficam ocultas por padrão atrás do botão "Catálogo".',
     'Na Biblioteca (SQLite privado v6), a classificação Pessoal (`category_path` / `all_categories` / `library_groups`) é EXCLUSIVA do usuário e possui blindagem nativa em `LibraryCatalogDb.updateBookMeta`: escritas com `metaSource = "ai"` NUNCA podem alterá-la.',
     'Etiquetas de origem da catalogação (`IA`, `Humano`, `Pendente`) devem aparecer SOMENTE dentro da janela do Organizador (`library-ai-organizer.js`), nunca na estante principal (`library-modal.js`).',
@@ -251,7 +251,7 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
     },
     orientationAndDoublePageFix: {
       detection: 'Detecta orientação incorreta (90°/180°/270°) via vetor de tela digital ou ML Kit v2 getAngle() em escaneados e avalia páginas duplas (largura/altura >= 1,18) já com a orientação corrigida.',
-      outputRule: 'Corrige orientação + divide páginas duplas na ordem esquerda->direita (ou direita->esquerda para hebraico), salva NOVO PDF em Documents/EstudoBiblico/PDFs_Separados/ e registra automaticamente na Biblioteca herdando Pessoal (original 100% intocado).'
+      outputRule: 'Corrige orientação + divide páginas duplas na ordem esquerda->direita (ou direita->esquerda para hebraico), salva NOVO PDF na pasta de destino escolhida pelo usuário (padrão Documents/EstudoBiblico/PDFs_Separados/) e registra automaticamente na Biblioteca herdando Pessoal (original 100% intocado).'
     },
     offlineOcrAuditAndAiQueue: {
       location: 'Organizador da Biblioteca (library-ai-organizer.js -> seletor "OCR & PDFs Off-line" -> library-ocr-audit-view.js + library-pdf-ocr-audit-engine.js, suportando até 200.000 PDFs com paginação visual 60/pág.).',
@@ -472,7 +472,7 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
     ],
     generatedUserFiles: [
       'Documents/EstudoBiblico/Backups/*.eblib (backups locais manuais da Biblioteca)',
-      'Documents/EstudoBiblico/PDFs_Separados/*.pdf (novos PDFs verticais gerados pelo corretor de orientação/separador de páginas duplas sem alterar os originais)'
+      'Pasta de destino dos PDFs corrigidos (padrão Documents/EstudoBiblico/PDFs_Separados/, configurável pelo usuário no Organizador): novos PDFs gerados pelo corretor de orientação/separador de páginas duplas sem alterar os originais'
     ]
   },
 
