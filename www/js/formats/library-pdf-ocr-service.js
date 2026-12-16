@@ -8,7 +8,11 @@
  * - Três tarefas preliminares, nesta ordem: (1) folha dupla girada na
  *   vertical (girar primeiro), (2) separar páginas duplas confirmadas com o
  *   separador conservador, (3) verificar OCR nativo; sem OCR/texto e dúvidas
- *   vão para a IA gratuita. Página simples vertical nunca é virada/cortada.
+ *   vão para a correção 100% LOCAL (OCR off-line com camada de texto
+ *   invisível sobre a imagem original). Nada deste fluxo é enviado para IA.
+ *   Página simples vertical nunca é virada/cortada.
+ * - Contrato das ferramentas manuais: applyManualSpreadFix e
+ *   applyManualOcrRegions (ver documentação de cada função).
  * - Leitura de sumário nativo (Outline) e divisão temporária em cache privada
  */
 
@@ -385,14 +389,14 @@ export async function auditPdfOffline(path, { forceRefresh = false } = {}) {
 }
 
 export async function markPdfAuditStatus(path, {
-  ocrStatus = 'needs_ai',
+  ocrStatus = 'needs_local',
   note = '',
   clearSpread = false,
   clearRotation = false
 } = {}) {
   const plugin = getPlugin();
   if (!plugin || typeof plugin.markPdfAuditStatus !== 'function') {
-    return { ok: false, path: String(path || ''), ocrStatus: String(ocrStatus || 'needs_ai'), note: String(note || '') };
+    return { ok: false, path: String(path || ''), ocrStatus: String(ocrStatus || 'needs_local'), note: String(note || '') };
   }
   return plugin.markPdfAuditStatus({
     path: String(path || ''),
@@ -414,6 +418,8 @@ export async function listPdfAuditStatuses(status = 'all') {
         ocr_cached: 0,
         needs_ocr: 0,
         needs_ai: 0,
+        needs_local: 0,
+        manual_eligible: 0,
         has_spread: 0,
         needs_rotation: 0,
         pending_rotation_check: 0
@@ -480,7 +486,7 @@ export async function fixPdfOrientationAndSpreads(path, options = {}) {
   return splitDoublePagesToNewPdf(path, options);
 }
 
-/** Páginas já transcritas pela IA (cache local), para retomar livros longos. */
+/** Páginas com texto já salvo no cache local (método legado 'ai'). */
 export async function getAiTranscribedPages(path) {
   const plugin = getPlugin();
   if (!plugin || typeof plugin.getAiTranscribedPages !== 'function') {
@@ -490,12 +496,9 @@ export async function getAiTranscribedPages(path) {
 }
 
 /**
- * Monta o PDF corrigido (refluído, só com o texto transcrito pela IA gratuita
- * e salvo no cache local) na pasta de destino escolhida, somente quando TODAS
- * as páginas do livro já foram transcritas pela IA. Registra na Biblioteca
- * herdando a classificação Pessoal e o vínculo com o original (para ocultar
- * o original nas listas, sem apagar nem alterar o arquivo dele).
- * Retorna { created:false, transcribedPages, totalPages } se ainda incompleto.
+ * Legado (fora do Organizador): monta PDF refluído só com texto já salvo no
+ * cache local. O Organizador não usa mais este caminho nem envia nada para
+ * IA; a correção é local, com camada invisível (correctPdfLocally).
  */
 export async function createAiCorrectedPdf(sourcePath, {
   title = '',
@@ -555,8 +558,9 @@ export async function resetCorrectedPdfs() {
 
 /**
  * Indexa todas as páginas de um PDF no cache SQLite local (texto digital + OCR local off-line)
- * com 0 tokens de IA e suporte completo a Pausar / Retomar / Parar no topo e na notificação Android.
- * Pula automaticamente páginas que já estão no cache e encaminha para `needs_ai` se >= 1 página falhar.
+ * com 0 tokens e suporte completo a Pausar / Retomar / Parar no topo e na notificação Android.
+ * Pula automaticamente páginas que já estão no cache e encaminha para
+ * `needs_local` (correção local) se >= 1 página falhar. Sem envio para IA.
  */
 export async function indexPdfBookForSearchWithControls(path, {
   bookTitle = 'PDF',
@@ -647,7 +651,7 @@ export async function indexPdfBookForSearchWithControls(path, {
           done: e,
           total: pageCount,
           currentItem: `Páginas ${s}–${e} de ${pageCount}`,
-          detail: `Digital: ${digitalPages} • OCR: ${ocrPages}${failedPages ? ` • Falhas (IA): ${failedPages}` : ''}`
+          detail: `Digital: ${digitalPages} • OCR: ${ocrPages}${failedPages ? ` • Falhas (correção local): ${failedPages}` : ''}`
         });
       }
 
@@ -669,12 +673,12 @@ export async function indexPdfBookForSearchWithControls(path, {
     }
 
     if (failedPages > 0) {
-      lastStatus = 'needs_ai';
+      lastStatus = 'needs_local';
     }
 
     const summary = failedPages > 0
-      ? `Encaminhado para IA: ${failedPages} pág. sem leitura off-line (${digitalPages} dig., ${ocrPages} OCR).`
-      : `PDF indexado off-line com sucesso (${digitalPages} digitais, ${ocrPages} OCR • 0 tokens IA).`;
+      ? `Encaminhado para a correção local: ${failedPages} pág. sem leitura off-line (${digitalPages} dig., ${ocrPages} OCR).`
+      : `PDF indexado off-line com sucesso (${digitalPages} digitais, ${ocrPages} OCR • 0 tokens).`;
 
     if (ownsBgTask) bgTask.finish(summary);
 
@@ -696,6 +700,240 @@ export async function indexPdfBookForSearchWithControls(path, {
       bgTask.fail((err && err.message) || 'Falha na indexação off-line do PDF.');
     }
     throw err;
+  }
+}
+
+// ============================================================================
+// CORREÇÃO 100% LOCAL (SEM IA) + CONTRATO DAS FERRAMENTAS MANUAIS
+// ============================================================================
+
+function bookPathOf(book) {
+  if (typeof book === 'string') return book;
+  return String((book && (book.path || book.filePath)) || '');
+}
+
+function bookCategoryOf(book, options = {}) {
+  if (options && options.categoryPath) return String(options.categoryPath);
+  return String((book && book.categoryPath) || '');
+}
+
+function clamp01Number(value, fallback = 0) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(0, Math.min(1, n));
+}
+
+/** Assina o progresso por página da correção local nativa, se houver. */
+function subscribeLocalProgress(plugin, onProgress) {
+  if (typeof onProgress !== 'function' || !plugin ||
+      typeof plugin.addListener !== 'function') {
+    return () => {};
+  }
+  let handle = null;
+  try {
+    handle = plugin.addListener('pdfLocalCorrectionProgress', (data) => {
+      try { onProgress(data || {}); } catch (err) { /* ignora */ }
+    });
+  } catch (err) {
+    return () => {};
+  }
+  return () => {
+    try {
+      if (handle && typeof handle.remove === 'function') handle.remove();
+      else if (handle && typeof handle.then === 'function') {
+        handle.then((h) => { if (h && h.remove) h.remove(); }).catch(() => {});
+      }
+    } catch (err) { /* ignora */ }
+  };
+}
+
+/** Pausar/retomar/parar a correção local nativa (vale entre páginas). */
+export async function controlLocalPdfCorrection(action) {
+  const plugin = getPlugin();
+  if (!plugin || typeof plugin.controlLocalPdfCorrection !== 'function') {
+    return { ok: false, action: String(action || '') };
+  }
+  return plugin.controlLocalPdfCorrection({ action: String(action || '') });
+}
+
+/**
+ * Registra tentativa/resultado da correção local no banco de auditoria,
+ * para a UI saber que o algoritmo já tentou e se o livro ficou elegível à
+ * ferramenta manual (manualEligible só após tentativa com dúvida/falha).
+ */
+export async function recordLocalCorrectionAttempt(path, {
+  result = '',
+  manualEligible = false,
+  note = ''
+} = {}) {
+  const plugin = getPlugin();
+  if (!plugin || typeof plugin.recordLocalCorrectionAttempt !== 'function') {
+    return { ok: false };
+  }
+  return plugin.recordLocalCorrectionAttempt({
+    path: String(path || ''),
+    result: String(result || ''),
+    manualEligible: Boolean(manualEligible),
+    note: String(note || '')
+  });
+}
+
+/**
+ * Correção local completa de um livro (etapas 1-3 no aparelho, sem IA):
+ * separa folhas duplas confirmadas e aplica OCR local com camada de texto
+ * invisível sobre a imagem original nas páginas sem texto, reaproveitando
+ * a auditoria já feita. Salva na pasta de destino, registra herdando a
+ * classificação Pessoal e oculta o original só sem dúvida/falha pendente.
+ * options: { rightToLeft, outputDir, categoryPath, onProgress({page,totalPages,stage}) }
+ * Retorna { ok, created, outputPath, message, pagesOcred, failedPages,
+ *           uncertainSpreadPages, manualEligible, result }.
+ */
+export async function correctPdfLocally(book, options = {}) {
+  const plugin = requirePlugin();
+  if (typeof plugin.correctPdfLocally !== 'function') {
+    throw new Error('Correção local disponível apenas no APK Android atualizado.');
+  }
+  const unsubscribe = subscribeLocalProgress(plugin, options.onProgress);
+  try {
+    const res = await plugin.correctPdfLocally({
+      path: bookPathOf(book),
+      rightToLeft: Boolean(options.rightToLeft),
+      outputDir: normalizePdfOutputDir(options.outputDir) || getEffectivePdfOutputDir(),
+      categoryPath: bookCategoryOf(book, options)
+    });
+    if (res && res.created) {
+      invalidateLibraryCache({ keepCovers: true });
+    }
+    return res;
+  } finally {
+    unsubscribe();
+  }
+}
+
+/**
+ * CONTRATO MANUAL — duplas.
+ * applyManualSpreadFix(book, specs, options)
+ *   book: objeto do livro (com .path e .categoryPath) ou caminho (string).
+ *   specs: lista por folha marcada:
+ *     { pageIndex,            // índice da folha, 0-based
+ *       mode: 'rotated'|'spread',
+ *       crop: {x,y,w,h},      // normalizado 0-1 na folha como exibida
+ *       gutterX,              // normalizado 0-1 dentro do crop
+ *       rotateDirection: 'cw'|'ccw'|null,
+ *       topHalf: 'left'|'right'|null }
+ *   options: { rightToLeft, outputDir, categoryPath, onProgress }
+ * Gera novo PDF aplicando recorte/giro/separação exatamente como marcado
+ * (folhas não marcadas copiadas inteiras), valida, salva na pasta de
+ * destino e registra herdando a classificação Pessoal, com vínculo ao
+ * original (oculto nas listas). Original intacto.
+ * Retorna { ok, outputPath, message } (+ created, outputPages, fileName).
+ */
+export async function applyManualSpreadFix(book, specs, options = {}) {
+  const plugin = requirePlugin();
+  if (typeof plugin.applyManualSpreadFix !== 'function') {
+    throw new Error('Ferramenta manual de páginas duplas disponível apenas no APK Android atualizado.');
+  }
+  const cleanSpecs = (Array.isArray(specs) ? specs : []).map((spec) => {
+    const crop = (spec && spec.crop) || {};
+    return {
+      pageIndex: Math.trunc(Number(spec && spec.pageIndex) || 0),
+      mode: spec && spec.mode === 'rotated' ? 'rotated' : 'spread',
+      crop: {
+        x: clamp01Number(crop.x, 0),
+        y: clamp01Number(crop.y, 0),
+        w: clamp01Number(crop.w, 1),
+        h: clamp01Number(crop.h, 1)
+      },
+      gutterX: clamp01Number(spec && spec.gutterX, 0.5),
+      rotateDirection: spec && (spec.rotateDirection === 'cw' || spec.rotateDirection === 'ccw')
+        ? spec.rotateDirection : null,
+      topHalf: spec && (spec.topHalf === 'left' || spec.topHalf === 'right')
+        ? spec.topHalf : null
+    };
+  });
+  if (!cleanSpecs.length) {
+    return { ok: false, outputPath: '', message: 'Nenhuma folha marcada para correção manual.' };
+  }
+  const unsubscribe = subscribeLocalProgress(plugin, options.onProgress);
+  try {
+    const res = await plugin.applyManualSpreadFix({
+      path: bookPathOf(book),
+      specsJson: JSON.stringify(cleanSpecs),
+      rightToLeft: Boolean(options.rightToLeft),
+      outputDir: normalizePdfOutputDir(options.outputDir) || getEffectivePdfOutputDir(),
+      categoryPath: bookCategoryOf(book, options)
+    });
+    if (res && res.created) {
+      invalidateLibraryCache({ keepCovers: true });
+    }
+    return {
+      ok: Boolean(res && res.ok),
+      outputPath: String((res && res.outputPath) || ''),
+      message: String((res && res.message) || ''),
+      created: Boolean(res && res.created),
+      outputPages: Number(res && res.outputPages) || 0,
+      fileName: String((res && res.fileName) || '')
+    };
+  } finally {
+    unsubscribe();
+  }
+}
+
+/**
+ * CONTRATO MANUAL — OCR por regiões.
+ * applyManualOcrRegions(book, regionsByPage, options)
+ *   book: objeto do livro (com .path e .categoryPath) ou caminho (string).
+ *   regionsByPage: [{ pageIndex,              // 0-based
+ *                      regions: [{x,y,w,h}] }] // normalizado 0-1 na página
+ *   options: { outputDir, categoryPath, onProgress }
+ * Roda OCR local só nas regiões marcadas e gera PDF com camada de texto
+ * invisível sobre a imagem original (visual intacto), na pasta de destino,
+ * registrado herdando a classificação Pessoal e vinculado ao original.
+ * Retorna { ok, outputPath, message, pagesOcred }.
+ */
+export async function applyManualOcrRegions(book, regionsByPage, options = {}) {
+  const plugin = requirePlugin();
+  if (typeof plugin.applyManualOcrRegions !== 'function') {
+    throw new Error('OCR manual por regiões disponível apenas no APK Android atualizado.');
+  }
+  const clean = (Array.isArray(regionsByPage) ? regionsByPage : [])
+    .map((item) => ({
+      pageIndex: Math.trunc(Number(item && item.pageIndex) || 0),
+      regions: (Array.isArray(item && item.regions) ? item.regions : []).map((r) => ({
+        x: clamp01Number(r && r.x, 0),
+        y: clamp01Number(r && r.y, 0),
+        w: clamp01Number(r && r.w, 0),
+        h: clamp01Number(r && r.h, 0)
+      })).filter((r) => r.w > 0.005 && r.h > 0.005)
+    }))
+    .filter((item) => item.regions.length > 0);
+  if (!clean.length) {
+    return {
+      ok: false, outputPath: '', pagesOcred: 0,
+      message: 'Nenhuma região marcada para OCR manual.'
+    };
+  }
+  const unsubscribe = subscribeLocalProgress(plugin, options.onProgress);
+  try {
+    const res = await plugin.applyManualOcrRegions({
+      path: bookPathOf(book),
+      regionsJson: JSON.stringify(clean),
+      outputDir: normalizePdfOutputDir(options.outputDir) || getEffectivePdfOutputDir(),
+      categoryPath: bookCategoryOf(book, options)
+    });
+    if (res && res.created) {
+      invalidateLibraryCache({ keepCovers: true });
+    }
+    return {
+      ok: Boolean(res && res.ok),
+      outputPath: String((res && res.outputPath) || ''),
+      message: String((res && res.message) || ''),
+      pagesOcred: Number(res && res.pagesOcred) || 0,
+      created: Boolean(res && res.created),
+      fileName: String((res && res.fileName) || '')
+    };
+  } finally {
+    unsubscribe();
   }
 }
 

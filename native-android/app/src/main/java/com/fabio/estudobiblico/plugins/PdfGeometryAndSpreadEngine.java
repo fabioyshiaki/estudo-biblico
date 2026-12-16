@@ -4,6 +4,7 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Matrix;
 import android.graphics.Rect;
 import android.graphics.pdf.PdfRenderer;
 import android.os.Environment;
@@ -22,7 +23,11 @@ import com.tom_roush.pdfbox.android.PDFBoxResourceLoader;
 import com.tom_roush.pdfbox.io.MemoryUsageSetting;
 import com.tom_roush.pdfbox.pdmodel.PDDocument;
 import com.tom_roush.pdfbox.pdmodel.PDPage;
+import com.tom_roush.pdfbox.pdmodel.PDPageContentStream;
 import com.tom_roush.pdfbox.pdmodel.common.PDRectangle;
+import com.tom_roush.pdfbox.pdmodel.font.PDFont;
+import com.tom_roush.pdfbox.pdmodel.font.PDType0Font;
+import com.tom_roush.pdfbox.pdmodel.font.PDType1Font;
 import com.tom_roush.pdfbox.text.PDFTextStripper;
 import com.tom_roush.pdfbox.text.TextPosition;
 
@@ -30,6 +35,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.File;
+import java.io.InputStream;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
@@ -47,7 +53,10 @@ import java.util.concurrent.TimeUnit;
  *    - folha dupla girada: primeiro gira para a orientação de leitura, confirma
  *      as duas metades e só então separa esquerda/direita;
  *    - página simples com texto vertical nunca é virada nem cortada aqui.
- *    Na dúvida, a folha fica inteira e o caso é reportado para revisão/IA.
+ *    Na dúvida, a folha fica inteira e o caso é reportado para a correção
+ *    local avançada/manual. Neste fluxo nada é enviado para IA: dúvida e
+ *    falta de OCR são resolvidos no aparelho (OCR local com camada de texto
+ *    invisível sobre a imagem original, preservando a formatação).
  *    O novo PDF é vetorial (recorte das caixas, sem rasterizar), validado em
  *    arquivo temporário antes de virar definitivo; o original nunca muda.
  */
@@ -239,9 +248,9 @@ public class PdfGeometryAndSpreadEngine {
             String nextStatus;
             String note;
             if (totFail > 0) {
-                nextStatus = "needs_ai";
+                nextStatus = "needs_local";
                 note = "OCR off-line falhou em " + totFail + " página(s) com texto visual (" +
-                    (totDig + totOcr) + "/" + totalPages + " págs. lidas). Encaminhado para Enviar p/ IA.";
+                    (totDig + totOcr) + "/" + totalPages + " págs. lidas). Encaminhado para a correção local (OCR off-line).";
             } else if (totDig > 0 && totDig * 2 >= Math.max(1, totCached)) {
                 nextStatus = "digital";
                 note = "Texto digital nativo pronto para seleção e busca.";
@@ -283,7 +292,7 @@ public class PdfGeometryAndSpreadEngine {
             String errMsg = e.getMessage() != null && !e.getMessage().trim().isEmpty()
                 ? e.getMessage().trim()
                 : "Erro de leitura durante o OCR off-line.";
-            markPdfAuditStatus(absPath, "needs_ai", "Erro no OCR off-line: " + errMsg, false, false);
+            markPdfAuditStatus(absPath, "needs_local", "Erro no OCR off-line: " + errMsg, false, false);
             throw e;
         } finally {
             if (renderer != null) try { renderer.close(); } catch (Exception ignored) {}
@@ -504,33 +513,10 @@ public class PdfGeometryAndSpreadEngine {
             page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT);
 
             boolean hasInk = hasVisualInkContent(bmp);
-            InputImage image = InputImage.fromBitmap(bmp, 0);
-            Text result;
-            synchronized (ocrLock) {
-                TextRecognizer rec = getRecognizerLocked();
-                result = Tasks.await(rec.process(image), OCR_TIMEOUT_SEC, TimeUnit.SECONDS);
-            }
-
-            List<PdfOrientationAndLayoutHelper.TextBox> rawBoxes = new ArrayList<>();
-            if (result != null) {
-                for (Text.TextBlock block : result.getTextBlocks()) {
-                    for (Text.Line line : block.getLines()) {
-                        String lt = line.getText() != null ? line.getText().replaceAll("\\s+", " ").trim() : "";
-                        if (lt.isEmpty()) continue;
-
-                        Rect rect = line.getBoundingBox();
-                        if (rect != null && rect.width() > 0 && rect.height() > 0) {
-                            PdfOrientationAndLayoutHelper.TextBox tb = new PdfOrientationAndLayoutHelper.TextBox();
-                            tb.text = lt;
-                            tb.x = clamp01(rect.left / (float) bmpW);
-                            tb.y = clamp01(rect.top / (float) bmpH);
-                            tb.w = clamp01(rect.width() / (float) bmpW);
-                            tb.h = clamp01(rect.height() / (float) bmpH);
-                            rawBoxes.add(tb);
-                        }
-                    }
-                }
-            }
+            // OCR local avançado: várias passadas (original, binarização
+            // adaptativa, deskew, orientações) escolhendo pela confiança.
+            OcrPageResult advanced = ocrBitmapMultiPass(bmp);
+            List<PdfOrientationAndLayoutHelper.TextBox> rawBoxes = advanced.boxes;
 
             List<PdfOrientationAndLayoutHelper.TextBox> ordered =
                 PdfOrientationAndLayoutHelper.reorderBoxesInReadingOrder(rawBoxes);
@@ -635,7 +621,7 @@ public class PdfGeometryAndSpreadEngine {
 
         String finalStatus = (ocrStatus != null && !ocrStatus.trim().isEmpty())
             ? ocrStatus.trim()
-            : (prev != null ? prev.optString("ocrStatus", "needs_ai") : "needs_ai");
+            : (prev != null ? prev.optString("ocrStatus", "needs_local") : "needs_local");
         String finalNote = (note != null && !note.trim().isEmpty())
             ? note.trim()
             : (prev != null ? prev.optString("note", "") : "");
@@ -675,7 +661,7 @@ public class PdfGeometryAndSpreadEngine {
         ensurePdfBoxReady();
         File file = LibraryCatalogDb.resolveReadableFile(rawPath);
         if (file == null || !file.exists() || !file.isFile()) {
-            return markPdfAuditStatus(rawPath, "needs_ai", "Arquivo PDF não encontrado no aparelho.", false, false);
+            return markPdfAuditStatus(rawPath, "needs_local", "Arquivo PDF não encontrado no aparelho.", false, false);
         }
         String absPath = file.getAbsolutePath();
         long fileSize = file.length();
@@ -933,8 +919,8 @@ public class PdfGeometryAndSpreadEngine {
             boolean mostlyDigital = !samplePages.isEmpty() && (sampleDigital * 2 >= samplePages.size());
 
             if (cachedFail > 0) {
-                ocrStatus = "needs_ai";
-                baseNote = "OCR off-line falhou em " + cachedFail + " página(s) com texto visual. Encaminhado para Enviar p/ IA.";
+                ocrStatus = "needs_local";
+                baseNote = "OCR off-line falhou em " + cachedFail + " página(s) com texto visual. Encaminhado para a correção local (OCR off-line).";
             } else if (mostlyDigital) {
                 ocrStatus = "digital";
                 baseNote = "Texto selecionável/OCR já presente no arquivo (" + sampleDigital + "/" + samplePages.size() + " amostras).";
@@ -964,7 +950,7 @@ public class PdfGeometryAndSpreadEngine {
                 noteSb.append(uncertainSpreadPagesCount)
                     .append(" folha(s) possivelmente dupla(s), sem confirmação segura");
                 if (!uncertainReason.isEmpty()) noteSb.append(" (").append(uncertainReason).append(")");
-                noteSb.append("; não serão cortadas sem revisão/IA. ");
+                noteSb.append("; não serão cortadas sem confirmação local/manual. ");
             }
             if (singleVerticalPagesCount > 0) {
                 noteSb.append(singleVerticalPagesCount)
@@ -1034,7 +1020,7 @@ public class PdfGeometryAndSpreadEngine {
                 : (e.getMessage() != null ? e.getMessage() : "PDF protegido ou ilegível off-line.");
             cacheDb.saveAuditStatus(
                 absPath, fileSize, mtime, 0,
-                "needs_ai", 0, 0, 0, 0,
+                "needs_local", 0, 0, 0, 0,
                 false, 0, false, 0, true,
                 "Falha na leitura off-line: " + errMsg,
                 PdfTextCacheDb.CURRENT_LAYOUT_AUDIT_VERSION, 0, 0, 0, 0
@@ -1044,7 +1030,7 @@ public class PdfGeometryAndSpreadEngine {
             out.put("fromCache", false);
             out.put("path", absPath);
             out.put("pageCount", 0);
-            out.put("ocrStatus", "needs_ai");
+            out.put("ocrStatus", "needs_local");
             out.put("hasSpreadPages", false);
             out.put("spreadPagesCount", 0);
             out.put("needsRotation", false);
@@ -1138,7 +1124,7 @@ public class PdfGeometryAndSpreadEngine {
         float ratioThreshold = (float) Math.max(1.16d,
             Math.min(1.60d, minAspectRatio <= 0 ? DEFAULT_SPREAD_RATIO : minAspectRatio));
         float overlap = (float) Math.max(0.0d, Math.min(0.015d, overlapPct));
-        final long deadlineMs = System.currentTimeMillis() + 180_000L;
+        final long deadlineMs = System.currentTimeMillis() + 900_000L; // precisão > velocidade
         final int maxVisualOrientChecks = 24;
 
         int prevPrio = setLowPriority();
@@ -1291,8 +1277,27 @@ public class PdfGeometryAndSpreadEngine {
                     }
                     continue;
                 }
+                TextRecognizer spreadRec;
+                synchronized (ocrLock) {
+                    spreadRec = getRecognizerLocked();
+                }
                 PdfOrientationAndLayoutHelper.SpreadContentResult content =
-                    PdfOrientationAndLayoutHelper.analyzeSpreadContent(renderer, i, addCW);
+                    PdfOrientationAndLayoutHelper.analyzeSpreadContentAdvanced(
+                        renderer, i, addCW, spreadRec, ocrLock);
+                if (!content.confirmed) {
+                    // Hipótese alternativa de orientação (folha girada para o
+                    // outro lado ou invertida): só aceita com pontuação alta,
+                    // para nunca cortar página simples por engano.
+                    int altCW = PdfOrientationAndLayoutHelper.normalizeRotation(addCW + 180);
+                    PdfOrientationAndLayoutHelper.SpreadContentResult alt =
+                        PdfOrientationAndLayoutHelper.analyzeSpreadContentAdvanced(
+                            renderer, i, altCW, spreadRec, ocrLock);
+                    if (alt.confirmed && alt.confidenceScore >= 0.80f
+                        && alt.confidenceScore > content.confidenceScore + 0.08f) {
+                        content = alt;
+                        addCW = altCW;
+                    }
+                }
                 if (!content.confirmed) {
                     if (rotatedCandidate) {
                         // Sem duas metades confirmadas, trata como página
@@ -1330,7 +1335,7 @@ public class PdfGeometryAndSpreadEngine {
                     ? ("Nenhuma folha dupla foi confirmada com segurança. " + uncertainCount +
                         " folha(s) duvidosa(s) ficaram inteiras" +
                         (firstUncertainReason.isEmpty() ? "" : " (" + firstUncertainReason + ")") +
-                        ". Encaminhe para revisão ou para a IA gratuita; nenhum arquivo foi gerado.")
+                        ". Ele fica elegível à correção local avançada/ferramenta manual; nenhum arquivo foi gerado.")
                     : "Nenhuma folha dupla confirmada neste PDF. Página simples com texto na vertical não é virada nem cortada; nenhum arquivo foi gerado.";
                 saveSeparatorAudit(
                     srcFile, totalPages, normalSpreadCount, rotatedSpreadCount,
@@ -1403,7 +1408,7 @@ public class PdfGeometryAndSpreadEngine {
                 " págs. • " + normalSpreadCount + " dupla(s) deitada(s) • " +
                 rotatedSpreadCount + " dupla(s) girada(s), giradas antes de separar" +
                 (uncertainCount > 0
-                    ? " • " + uncertainCount + " folha(s) duvidosa(s) mantida(s) inteira(s) para revisão/IA"
+                    ? " • " + uncertainCount + " folha(s) duvidosa(s) mantida(s) inteira(s) para correção local/manual"
                     : "") +
                 (singleVerticalCount > 0
                     ? " • " + singleVerticalCount + " página(s) simples vertical(is) sem virar/cortar"
@@ -1480,7 +1485,7 @@ public class PdfGeometryAndSpreadEngine {
             long mtime = srcFile.lastModified();
             JSObject prev = cacheDb.getAuditStatus(absPath, mtime);
             JSObject stats = cacheDb.getBookCacheStats(absPath, mtime);
-            String status = prev != null ? prev.optString("ocrStatus", "needs_ai") : "needs_ai";
+            String status = prev != null ? prev.optString("ocrStatus", "needs_local") : "needs_local";
             int spreadCount = normalSpreadCount + rotatedSpreadCount;
             cacheDb.saveAuditStatus(
                 absPath, srcFile.length(), mtime, totalPages,
@@ -1613,6 +1618,1229 @@ public class PdfGeometryAndSpreadEngine {
             seq++;
         }
         return cand;
+    }
+
+    // =========================================================================
+    // 4. CORREÇÃO 100% LOCAL (SEM IA): OCR COM CAMADA INVISÍVEL + MANUAL
+    // - A imagem/formatação original é preservada: as páginas são importadas
+    //   vetorialmente e só ganham uma camada de texto invisível (renderização
+    //   3 Tr) alinhada às caixas do OCR local (ML Kit Latin, no aparelho).
+    // - Progresso por página via listener; pausar/parar entre páginas.
+    // =========================================================================
+
+    public interface LocalProgressListener {
+        void onProgress(int page, int totalPages, String stage);
+    }
+
+    private volatile boolean localPaused = false;
+    private volatile boolean localStopRequested = false;
+
+    public void setLocalCorrectionPaused(boolean paused) {
+        localPaused = paused;
+    }
+
+    public void requestLocalCorrectionStop() {
+        localStopRequested = true;
+        localPaused = false;
+    }
+
+    public void resetLocalCorrectionControls() {
+        localPaused = false;
+        localStopRequested = false;
+    }
+
+    /** Pausa/parada valem entre páginas (uma página em OCR termina antes). */
+    private void checkLocalControls() {
+        while (localPaused && !localStopRequested) {
+            try {
+                Thread.sleep(250L);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+        }
+        if (localStopRequested) {
+            throw new IllegalStateException("LOCAL_STOPPED: Correção local interrompida pelo usuário. Nenhum arquivo parcial foi entregue.");
+        }
+    }
+
+    private static class OcrPageResult {
+        final List<PdfOrientationAndLayoutHelper.TextBox> boxes = new ArrayList<>();
+        String text = "";
+        float score = 0f;
+        int letters = 0;
+        float avgConfidence = 0f;
+    }
+
+    /**
+     * Correção local completa de um livro, reaproveitando a auditoria já
+     * feita (não reaudita do zero): separa folhas duplas confirmadas
+     * (etapas 1-2) e aplica OCR local com camada invisível nas páginas sem
+     * texto (etapa 3/dúvida), num único PDF novo na pasta de destino.
+     * Folha duvidosa fica inteira; persistindo a dúvida/falha, o resultado
+     * marca `manualEligible=true` para a UI oferecer a ferramenta manual.
+     */
+    public JSObject correctPdfLocally(
+        String rawPath,
+        boolean rightToLeft,
+        String customOutputDir,
+        LocalProgressListener listener
+    ) throws Exception {
+        ensurePdfBoxReady();
+        resetLocalCorrectionControls();
+        File srcFile = requirePdfFile(rawPath);
+        String absPath = srcFile.getAbsolutePath();
+        JSObject prevAudit = cacheDb.getAuditStatus(absPath, srcFile.lastModified());
+        boolean hasSpread = prevAudit != null && prevAudit.optBoolean("hasSpreadPages", false);
+        int uncertain = prevAudit != null ? prevAudit.optInt("uncertainSpreadPagesCount", 0) : 0;
+
+        File ocrSource = srcFile;
+        int splitSourcePages = 0;
+        int outputPagesHint = prevAudit != null ? prevAudit.optInt("pageCount", 0) : 0;
+        boolean splitCreated = false;
+        String splitMessage = "";
+
+        if (hasSpread) {
+            if (listener != null) listener.onProgress(0, Math.max(1, outputPagesHint),
+                "Etapas 1-2: confirmando e separando páginas duplas (local)...");
+            JSObject split = splitConfirmedSpreadPages(rawPath, 0, rightToLeft, 0.01, customOutputDir);
+            uncertain = split.optInt("uncertainSpreadPages", uncertain);
+            splitSourcePages = split.optInt("splitSourcePages", 0);
+            splitMessage = split.optString("message", "");
+            if (split.optBoolean("created", false)) {
+                splitCreated = true;
+                ocrSource = new File(split.optString("outputPath", ""));
+                outputPagesHint = split.optInt("outputPages", outputPagesHint);
+            }
+        }
+        checkLocalControls();
+
+        // OCR local: se já separou, a camada entra no próprio PDF gerado
+        // (temporário + validação + renomear); senão, nasce PDF novo.
+        JSObject ocr = createLocalOcrLayerPdf(
+            ocrSource, customOutputDir,
+            splitCreated ? null : " (OCR Local)",
+            null, listener);
+        int pagesOcred = ocr.optInt("pagesOcred", 0);
+        int failedPages = ocr.optInt("failedPages", 0);
+        int totalPages = ocr.optInt("totalPages", outputPagesHint);
+        boolean ocrCreated = ocr.optBoolean("created", false);
+
+        boolean created = splitCreated || ocrCreated;
+        String outputPath = ocrCreated
+            ? ocr.optString("outputPath", "")
+            : (splitCreated ? ocrSource.getAbsolutePath() : "");
+        boolean manualEligible = uncertain > 0 || failedPages > 0;
+        String result = !created ? "failed"
+            : (manualEligible ? (uncertain > 0 ? "uncertain" : "partial") : "ok");
+
+        StringBuilder msg = new StringBuilder();
+        if (created) {
+            msg.append("Correção local concluída");
+            if (splitSourcePages > 0) msg.append(" • ").append(splitSourcePages).append(" folha(s) dupla(s) separada(s)");
+            if (pagesOcred > 0) msg.append(" • OCR local em ").append(pagesOcred).append(" pág. (camada invisível, visual original preservado)");
+            if (uncertain > 0) msg.append(" • ").append(uncertain).append(" folha(s) duvidosa(s) mantida(s) inteira(s), elegível(is) à ferramenta manual");
+            if (failedPages > 0) msg.append(" • ").append(failedPages).append(" pág. sem leitura local confiável, elegível(is) ao OCR manual por regiões");
+            msg.append(". Original intacto no tablet.");
+        } else if (failedPages > 0 || uncertain > 0) {
+            msg.append("A correção local não conseguiu ler este PDF com segurança (")
+                .append(failedPages).append(" pág. sem leitura, ")
+                .append(uncertain).append(" folha(s) duvidosa(s)). Ele fica elegível à ferramenta manual; nenhum arquivo foi gerado.");
+        } else {
+            msg.append("Nada a corrigir localmente: o PDF já tem texto e nenhuma folha dupla/dúvida pendente. Nenhum arquivo foi gerado.");
+            result = "ok";
+            manualEligible = false;
+        }
+        if (!splitMessage.isEmpty() && !splitCreated && hasSpread) {
+            msg.append(" ").append(splitMessage);
+        }
+
+        cacheDb.recordLocalCorrectionAttempt(absPath, result, manualEligible, msg.toString());
+        if (created && !manualEligible) {
+            markPdfAuditStatus(absPath, "ocr_cached", msg.toString(), true, true);
+        }
+
+        JSObject out = new JSObject();
+        out.put("ok", true);
+        out.put("created", created);
+        out.put("originalPath", absPath);
+        out.put("outputPath", outputPath);
+        out.put("fileName", outputPath.isEmpty() ? "" : new File(outputPath).getName());
+        out.put("originalPages", prevAudit != null ? prevAudit.optInt("pageCount", totalPages) : totalPages);
+        out.put("outputPages", totalPages);
+        out.put("pagesOcred", pagesOcred);
+        out.put("failedPages", failedPages);
+        out.put("splitSourcePages", splitSourcePages);
+        out.put("uncertainSpreadPages", uncertain);
+        out.put("manualEligible", manualEligible);
+        out.put("algorithmAttempted", true);
+        out.put("result", result);
+        out.put("validated", created);
+        out.put("message", msg.toString());
+        return out;
+    }
+
+    /**
+     * Gera PDF com camada de texto invisível sobre as páginas originais.
+     * `suffix == null`: grava sobre o próprio arquivo gerado (separado),
+     * via temporário validado. `regionsByPage != null`: OCR só nas regiões
+     * marcadas (ferramenta manual), mesmo em página com texto digital.
+     * Páginas que já têm texto digital são copiadas sem nova camada.
+     */
+    private JSObject createLocalOcrLayerPdf(
+        File srcFile,
+        String customOutputDir,
+        String suffix,
+        java.util.Map<Integer, List<float[]>> regionsByPage,
+        LocalProgressListener listener
+    ) throws Exception {
+        ensurePdfBoxReady();
+        int prevPrio = setLowPriority();
+        PDDocument srcDoc = null;
+        PDDocument outDoc = null;
+        ParcelFileDescriptor pfd = null;
+        PdfRenderer renderer = null;
+        File tempFile = null;
+        try {
+            srcDoc = PDDocument.load(srcFile, MemoryUsageSetting.setupTempFileOnly());
+            int totalPages = srcDoc.getNumberOfPages();
+            if (totalPages <= 0) throw new IllegalStateException("PDF sem páginas legíveis.");
+            pfd = ParcelFileDescriptor.open(srcFile, ParcelFileDescriptor.MODE_READ_ONLY);
+            renderer = new PdfRenderer(pfd);
+
+            outDoc = new PDDocument(MemoryUsageSetting.setupTempFileOnly());
+            PDFont layerFont = loadLayerFont(outDoc);
+            int pagesOcred = 0;
+            int failedPages = 0;
+            int digitalKept = 0;
+
+            for (int i = 0; i < totalPages; i++) {
+                checkLocalControls();
+                if (listener != null) {
+                    listener.onProgress(i + 1, totalPages,
+                        "OCR local: página " + (i + 1) + "/" + totalPages + "...");
+                }
+                PDPage srcPage = srcDoc.getPage(i);
+                PDPage outPage = outDoc.importPage(srcPage);
+
+                List<float[]> regions = regionsByPage != null ? regionsByPage.get(i) : null;
+                boolean manualRegions = regions != null && !regions.isEmpty();
+                if (!manualRegions) {
+                    PageExtraction digital = extractDigitalLayout(srcDoc, i + 1);
+                    if (countNonSpace(digital.text) >= MIN_DIGITAL_CHARS) {
+                        digitalKept++;
+                        continue; // já pesquisável: visual e texto intactos
+                    }
+                }
+
+                List<PdfOrientationAndLayoutHelper.TextBox> boxes = new ArrayList<>();
+                if (manualRegions) {
+                    for (float[] r : regions) {
+                        boxes.addAll(ocrRegionBoxes(renderer, i, r));
+                    }
+                } else {
+                    Bitmap bmp = renderPageBitmap(renderer, i, 2200);
+                    try {
+                        OcrPageResult res = bmp != null ? ocrBitmapMultiPass(bmp) : new OcrPageResult();
+                        boxes = res.boxes;
+                        if (res.letters < MIN_VALID_OCR_ALNUM) {
+                            // Reaproveita texto já salvo localmente (OCR/IA
+                            // anterior) só como reserva, sem enviar nada.
+                            List<PdfOrientationAndLayoutHelper.TextBox> cached =
+                                cachedBoxesForPage(srcFile, i + 1);
+                            if (countBoxesLetters(cached) > res.letters) boxes = cached;
+                        }
+                    } finally {
+                        if (bmp != null) bmp.recycle();
+                    }
+                }
+
+                if (countBoxesLetters(boxes) >= 4) {
+                    addInvisibleTextLayer(outDoc, outPage, boxes, layerFont);
+                    pagesOcred++;
+                    cacheDb.putCachedPage(srcFile.getAbsolutePath(), srcFile.lastModified(),
+                        i + 1, "ocr", normalizeText(
+                            PdfOrientationAndLayoutHelper.joinBoxesToPlainText(
+                                PdfOrientationAndLayoutHelper.reorderBoxesInReadingOrder(boxes))),
+                        serializeBoxes(boxes).toString());
+                } else if (manualRegions || pageHasInk(renderer, i)) {
+                    failedPages++;
+                }
+            }
+
+            JSObject out = new JSObject();
+            out.put("ok", true);
+            out.put("totalPages", totalPages);
+            out.put("pagesOcred", pagesOcred);
+            out.put("failedPages", failedPages);
+            out.put("digitalKeptPages", digitalKept);
+
+            if (pagesOcred == 0) {
+                out.put("created", false);
+                out.put("outputPath", "");
+                out.put("message", failedPages > 0
+                    ? "OCR local não leu nenhuma página com segurança; nenhum arquivo foi gerado."
+                    : "Todas as páginas já têm texto; nenhuma camada nova foi necessária.");
+                return out;
+            }
+
+            File outDir = suffix == null
+                ? (srcFile.getParentFile() != null
+                    ? srcFile.getParentFile() : resolveSafeOutputDir(customOutputDir))
+                : resolveSafeOutputDir(customOutputDir);
+            File outFile = suffix == null
+                ? srcFile
+                : buildUniqueOutputFile(outDir, srcFile.getName(), suffix);
+            tempFile = new File(outDir, ".tmp-ocr-local-" + System.currentTimeMillis() + "-" + outFile.getName());
+            outDoc.save(tempFile);
+            validateGeneratedPdf(tempFile, totalPages);
+            if (outFile.exists() && suffix == null) {
+                // Arquivo gerado pelo app (separado): substituição atômica
+                // pelo temporário já validado, mantendo o mesmo nome.
+                File backup = new File(outDir, ".tmp-ocr-backup-" + System.currentTimeMillis() + ".pdf");
+                if (!outFile.renameTo(backup)) {
+                    throw new IllegalStateException("Não foi possível atualizar o PDF gerado com a camada de OCR. O arquivo anterior foi preservado.");
+                }
+                if (!tempFile.renameTo(outFile)) {
+                    backup.renameTo(outFile);
+                    throw new IllegalStateException("Não foi possível concluir a camada de OCR no PDF gerado. O arquivo anterior foi preservado.");
+                }
+                backup.delete();
+            } else if (!tempFile.renameTo(outFile)) {
+                throw new IllegalStateException("O PDF com OCR local foi validado, mas não foi possível movê-lo para o nome final na pasta de destino.");
+            }
+            tempFile = null;
+            out.put("created", true);
+            out.put("outputPath", outFile.getAbsolutePath());
+            out.put("fileName", outFile.getName());
+            out.put("message", "OCR local aplicado em " + pagesOcred + " pág. com camada invisível sobre o visual original.");
+            return out;
+        } catch (Throwable t) {
+            if (tempFile != null && tempFile.exists()) {
+                try { tempFile.delete(); } catch (Exception ignored) {}
+            }
+            if (t instanceof Exception) throw (Exception) t;
+            throw new IllegalStateException(t.getMessage() != null ? t.getMessage()
+                : "Erro interno no OCR local. Nenhum arquivo parcial foi entregue.");
+        } finally {
+            if (renderer != null) try { renderer.close(); } catch (Exception ignored) {}
+            if (pfd != null) try { pfd.close(); } catch (Exception ignored) {}
+            closeQuietly(outDoc);
+            closeQuietly(srcDoc);
+            restorePriority(prevPrio);
+        }
+    }
+
+    /**
+     * Contrato manual — duplas: aplica exatamente o recorte/giro/separação
+     * marcados pelo usuário, folha a folha. `specsJson`: lista de
+     * {pageIndex (0-based), mode:"rotated"|"spread", crop:{x,y,w,h}
+     * normalizado 0-1 na folha como exibida, gutterX normalizado dentro do
+     * crop, rotateDirection:"cw"|"ccw"|null, topHalf:"left"|"right"|null}.
+     * Folhas não marcadas são copiadas inteiras, sem girar/cortar.
+     */
+    public JSObject applyManualSpreadFix(
+        String rawPath,
+        String specsJson,
+        boolean rightToLeft,
+        String customOutputDir,
+        LocalProgressListener listener
+    ) throws Exception {
+        ensurePdfBoxReady();
+        resetLocalCorrectionControls();
+        File srcFile = requirePdfFile(rawPath);
+        JSONArray specs = new JSONArray(specsJson == null || specsJson.trim().isEmpty() ? "[]" : specsJson);
+        if (specs.length() == 0) {
+            throw new IllegalArgumentException("Nenhuma folha marcada para correção manual.");
+        }
+        java.util.Map<Integer, JSONObject> byPage = new java.util.HashMap<>();
+        for (int i = 0; i < specs.length(); i++) {
+            JSONObject spec = specs.optJSONObject(i);
+            if (spec == null || !spec.has("pageIndex")) {
+                throw new IllegalArgumentException("Marcação manual inválida na folha " + (i + 1) + ".");
+            }
+            byPage.put(spec.optInt("pageIndex", -1), spec);
+        }
+
+        int prevPrio = setLowPriority();
+        PDDocument srcDoc = null;
+        PDDocument outDoc = null;
+        File tempFile = null;
+        try {
+            srcDoc = PDDocument.load(srcFile, MemoryUsageSetting.setupTempFileOnly());
+            int totalPages = srcDoc.getNumberOfPages();
+            for (Integer idx : byPage.keySet()) {
+                if (idx == null || idx < 0 || idx >= totalPages) {
+                    throw new IllegalArgumentException("Folha marcada fora do PDF (índice " + idx + " de " + totalPages + " pág.).");
+                }
+            }
+            outDoc = new PDDocument(MemoryUsageSetting.setupTempFileOnly());
+            boolean anyRotated = false;
+            for (int i = 0; i < totalPages; i++) {
+                checkLocalControls();
+                if (listener != null) listener.onProgress(i + 1, totalPages,
+                    "Correção manual: folha " + (i + 1) + "/" + totalPages + "...");
+                PDPage srcPage = srcDoc.getPage(i);
+                JSONObject spec = byPage.get(i);
+                if (spec == null) {
+                    outDoc.importPage(srcPage);
+                    continue;
+                }
+                JSONObject cropObj = spec.optJSONObject("crop");
+                float cx = cropObj != null ? (float) cropObj.optDouble("x", 0) : 0f;
+                float cy = cropObj != null ? (float) cropObj.optDouble("y", 0) : 0f;
+                float cw = cropObj != null ? (float) cropObj.optDouble("w", 1) : 1f;
+                float ch = cropObj != null ? (float) cropObj.optDouble("h", 1) : 1f;
+                cx = Math.max(0f, Math.min(0.98f, cx));
+                cy = Math.max(0f, Math.min(0.98f, cy));
+                cw = Math.max(0.05f, Math.min(1f - cx, cw));
+                ch = Math.max(0.05f, Math.min(1f - cy, ch));
+                float gutter = (float) spec.optDouble("gutterX", 0.5);
+                gutter = Math.max(0.05f, Math.min(0.95f, gutter));
+                String mode = spec.optString("mode", "spread");
+                String dir = spec.isNull("rotateDirection") ? "" : spec.optString("rotateDirection", "");
+                String topHalf = spec.isNull("topHalf") ? "" : spec.optString("topHalf", "");
+                boolean rotate = "rotated".equals(mode) || "cw".equals(dir) || "ccw".equals(dir);
+                int addCW = "ccw".equals(dir) ? 270 : (rotate ? 90 : 0);
+                if (rotate) anyRotated = true;
+
+                // Sub-retângulos na folha como exibida (antes do giro).
+                float[] first;
+                float[] second;
+                if (!rotate) {
+                    float[] left = new float[] { cx, cy, cw * gutter, ch };
+                    float[] right = new float[] { cx + cw * gutter, cy, cw * (1f - gutter), ch };
+                    first = rightToLeft ? right : left;
+                    second = rightToLeft ? left : right;
+                } else {
+                    // Girar primeiro: a metade de cima vira um lado e a de
+                    // baixo o outro. A leitura começa pela metade de cima,
+                    // salvo se o usuário marcou topHalf indicando o contrário
+                    // do giro (aí a ordem segue a marcação dele).
+                    float topH = ch * (addCW == 90 ? (1f - gutter) : gutter);
+                    float[] top = new float[] { cx, cy, cw, topH };
+                    float[] bottom = new float[] { cx, cy + topH, cw, ch - topH };
+                    boolean topIsLeft = "left".equals(topHalf)
+                        || (topHalf.isEmpty() && addCW == 270);
+                    boolean topFirst = topIsLeft != rightToLeft;
+                    first = topFirst ? top : bottom;
+                    second = topFirst ? bottom : top;
+                }
+
+                int pageRot = PdfOrientationAndLayoutHelper.normalizeRotation(srcPage.getRotation());
+                int finalRot = PdfOrientationAndLayoutHelper.normalizeRotation(pageRot + addCW);
+                PDRectangle box = PdfOrientationAndLayoutHelper.getEffectiveBox(srcPage);
+                for (float[] rect : new float[][] { first, second }) {
+                    PDPage outPage = outDoc.importPage(srcPage);
+                    PDRectangle userRect = visualRectToUserRect(box, pageRot, rect);
+                    outPage.setRotation(finalRot);
+                    outPage.setMediaBox(userRect);
+                    outPage.setCropBox(userRect);
+                    PdfOrientationAndLayoutHelper.clearAuxiliaryPageBoxes(outPage);
+                }
+            }
+
+            int expectedPages = totalPages + byPage.size();
+            File outDir = resolveSafeOutputDir(customOutputDir);
+            File outFile = buildUniqueOutputFile(outDir, srcFile.getName(),
+                anyRotated ? " (Corrigido e Separado)" : " (Páginas Separadas)");
+            tempFile = new File(outDir, ".tmp-manual-" + System.currentTimeMillis() + "-" + outFile.getName());
+            outDoc.save(tempFile);
+            validateGeneratedPdf(tempFile, expectedPages);
+            if (!tempFile.renameTo(outFile)) {
+                throw new IllegalStateException("O PDF da correção manual foi validado, mas não foi possível movê-lo para o nome final na pasta de destino.");
+            }
+            tempFile = null;
+            String msg = "Correção manual aplicada em " + byPage.size() + " folha(s): " +
+                outFile.getName() + " (" + expectedPages + " pág.). Original intacto no tablet.";
+            cacheDb.recordLocalCorrectionAttempt(srcFile.getAbsolutePath(), "manual_ok", false, msg);
+            JSObject out = new JSObject();
+            out.put("ok", true);
+            out.put("created", true);
+            out.put("originalPath", srcFile.getAbsolutePath());
+            out.put("outputPath", outFile.getAbsolutePath());
+            out.put("fileName", outFile.getName());
+            out.put("originalPages", totalPages);
+            out.put("outputPages", expectedPages);
+            out.put("manualPages", byPage.size());
+            out.put("validated", true);
+            out.put("message", msg);
+            return out;
+        } catch (Throwable t) {
+            if (tempFile != null && tempFile.exists()) {
+                try { tempFile.delete(); } catch (Exception ignored) {}
+            }
+            if (t instanceof Exception) throw (Exception) t;
+            throw new IllegalStateException(t.getMessage() != null ? t.getMessage()
+                : "Erro interno na correção manual. Nenhum arquivo parcial foi entregue.");
+        } finally {
+            closeQuietly(outDoc);
+            closeQuietly(srcDoc);
+            restorePriority(prevPrio);
+        }
+    }
+
+    /**
+     * Contrato manual — OCR por regiões: roda OCR local só nas regiões
+     * marcadas e gera PDF com camada invisível sobre a imagem original.
+     * `regionsJson`: [{pageIndex (0-based), regions:[{x,y,w,h} normalizado]}].
+     */
+    public JSObject applyManualOcrRegions(
+        String rawPath,
+        String regionsJson,
+        String customOutputDir,
+        LocalProgressListener listener
+    ) throws Exception {
+        resetLocalCorrectionControls();
+        File srcFile = requirePdfFile(rawPath);
+        JSONArray arr = new JSONArray(regionsJson == null || regionsJson.trim().isEmpty() ? "[]" : regionsJson);
+        java.util.Map<Integer, List<float[]>> byPage = new java.util.HashMap<>();
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject item = arr.optJSONObject(i);
+            if (item == null || !item.has("pageIndex")) continue;
+            int pageIndex = item.optInt("pageIndex", -1);
+            JSONArray regions = item.optJSONArray("regions");
+            if (pageIndex < 0 || regions == null) continue;
+            List<float[]> list = byPage.get(pageIndex);
+            if (list == null) {
+                list = new ArrayList<>();
+                byPage.put(pageIndex, list);
+            }
+            for (int r = 0; r < regions.length(); r++) {
+                JSONObject reg = regions.optJSONObject(r);
+                if (reg == null) continue;
+                float x = Math.max(0f, Math.min(0.99f, (float) reg.optDouble("x", 0)));
+                float y = Math.max(0f, Math.min(0.99f, (float) reg.optDouble("y", 0)));
+                float w = Math.max(0.01f, Math.min(1f - x, (float) reg.optDouble("w", 0)));
+                float h = Math.max(0.01f, Math.min(1f - y, (float) reg.optDouble("h", 0)));
+                list.add(new float[] { x, y, w, h });
+            }
+        }
+        if (byPage.isEmpty()) {
+            throw new IllegalArgumentException("Nenhuma região marcada para OCR manual.");
+        }
+        JSObject ocr = createLocalOcrLayerPdf(srcFile, customOutputDir, " (OCR Local)", byPage, listener);
+        boolean created = ocr.optBoolean("created", false);
+        int pagesOcred = ocr.optInt("pagesOcred", 0);
+        String msg = created
+            ? "OCR manual aplicado em " + pagesOcred + " pág. (camada invisível sobre o visual original). Original intacto no tablet."
+            : "O OCR local não leu as regiões marcadas com segurança; nenhum arquivo foi gerado. Tente marcar regiões maiores ou com mais contraste.";
+        cacheDb.recordLocalCorrectionAttempt(srcFile.getAbsolutePath(),
+            created ? "manual_ok" : "failed", !created, msg);
+        JSObject out = new JSObject();
+        out.put("ok", created);
+        out.put("created", created);
+        out.put("originalPath", srcFile.getAbsolutePath());
+        out.put("outputPath", ocr.optString("outputPath", ""));
+        out.put("fileName", ocr.optString("fileName", ""));
+        out.put("pagesOcred", pagesOcred);
+        out.put("failedPages", ocr.optInt("failedPages", 0));
+        out.put("message", msg);
+        return out;
+    }
+
+    /** Retângulo visual normalizado (topo-esquerda) -> retângulo do PDF. */
+    private static PDRectangle visualRectToUserRect(PDRectangle box, int pageRot, float[] v) {
+        float llx = box.getLowerLeftX();
+        float lly = box.getLowerLeftY();
+        float w = box.getWidth();
+        float h = box.getHeight();
+        float vx = v[0], vy = v[1], vw = v[2], vh = v[3];
+        float ux, uy, uw, uh;
+        int rot = PdfOrientationAndLayoutHelper.normalizeRotation(pageRot);
+        if (rot == 90) {
+            ux = llx + vy * w;
+            uy = lly + vx * h;
+            uw = vh * w;
+            uh = vw * h;
+        } else if (rot == 180) {
+            ux = llx + (1f - vx - vw) * w;
+            uy = lly + vy * h;
+            uw = vw * w;
+            uh = vh * h;
+        } else if (rot == 270) {
+            ux = llx + (1f - vy - vh) * w;
+            uy = lly + (1f - vx - vw) * h;
+            uw = vh * w;
+            uh = vw * h;
+        } else {
+            ux = llx + vx * w;
+            uy = lly + (1f - vy - vh) * h;
+            uw = vw * w;
+            uh = vh * h;
+        }
+        PDRectangle r = new PDRectangle();
+        r.setLowerLeftX(ux);
+        r.setLowerLeftY(uy);
+        r.setUpperRightX(ux + Math.max(1f, uw));
+        r.setUpperRightY(uy + Math.max(1f, uh));
+        return r;
+    }
+
+    private static void validateGeneratedPdf(File tempFile, int expectedPages) throws Exception {
+        if (tempFile == null || !tempFile.exists() || tempFile.length() < 1024L) {
+            throw new IllegalStateException("Validação do PDF gerado falhou: arquivo temporário vazio ou pequeno demais. Nenhum arquivo foi gerado.");
+        }
+        PDDocument check = null;
+        try {
+            check = PDDocument.load(tempFile, MemoryUsageSetting.setupTempFileOnly());
+            if (check.getNumberOfPages() != expectedPages) {
+                throw new IllegalStateException("Validação do PDF gerado falhou: esperadas " +
+                    expectedPages + " páginas, encontradas " + check.getNumberOfPages() +
+                    ". Nenhum arquivo foi gerado.");
+            }
+            for (int i = 0; i < expectedPages; i++) {
+                PDRectangle box = PdfOrientationAndLayoutHelper.getEffectiveBox(check.getPage(i));
+                if (box.getWidth() < 50f || box.getHeight() < 50f) {
+                    throw new IllegalStateException("Validação do PDF gerado falhou: página " +
+                        (i + 1) + " pequena demais. Nenhum arquivo foi gerado.");
+                }
+            }
+        } finally {
+            closeQuietly(check);
+        }
+    }
+
+    private PDFont loadLayerFont(PDDocument doc) {
+        // Fonte embutida com subconjunto (latim/grego/hebraico da Liberation
+        // Serif já presente nos assets); sem ela, Helvetica padrão do PDF.
+        InputStream in = null;
+        try {
+            in = appContext.getAssets().open("fonts/LiberationSerif-Regular.ttf");
+            return PDType0Font.load(doc, in, true);
+        } catch (Throwable ignored) {
+            return PDType1Font.HELVETICA;
+        } finally {
+            if (in != null) try { in.close(); } catch (Exception ignored) {}
+        }
+    }
+
+    /**
+     * Camada invisível (3 Tr): texto pesquisável/selecionável alinhado às
+     * caixas do OCR, sem alterar nada do visual original.
+     */
+    private void addInvisibleTextLayer(
+        PDDocument doc,
+        PDPage page,
+        List<PdfOrientationAndLayoutHelper.TextBox> boxes,
+        PDFont font
+    ) throws Exception {
+        PDRectangle box = PdfOrientationAndLayoutHelper.getEffectiveBox(page);
+        int rot = PdfOrientationAndLayoutHelper.normalizeRotation(page.getRotation());
+        float pageW = box.getWidth();
+        float pageH = box.getHeight();
+        float dispW = (rot == 90 || rot == 270) ? pageH : pageW;
+        float dispH = (rot == 90 || rot == 270) ? pageW : pageH;
+        double angleRad = Math.toRadians(rot);
+        float cos = (float) Math.cos(angleRad);
+        float sin = (float) Math.sin(angleRad);
+
+        PDPageContentStream cs = new PDPageContentStream(
+            doc, page, PDPageContentStream.AppendMode.APPEND, true, true);
+        try {
+            cs.beginText();
+            cs.appendRawCommands("3 Tr\n"); // invisível, mas pesquisável
+            for (PdfOrientationAndLayoutHelper.TextBox b : boxes) {
+                String text = sanitizeLayerText(b.text);
+                if (text.isEmpty()) continue;
+                float fontSize = Math.max(4f, Math.min(72f, b.h * dispH * 0.82f));
+                // Linha de base no rodapé da caixa visual.
+                float[] base = visualPointToUser(box, rot, b.x, b.y + b.h * 0.86f);
+                cs.setFont(font, fontSize);
+                try {
+                    float natural = font.getStringWidth(text) / 1000f * fontSize;
+                    float target = Math.max(1f, b.w * dispW);
+                    float scaling = natural > 0f
+                        ? Math.max(25f, Math.min(320f, target / natural * 100f)) : 100f;
+                    cs.setHorizontalScaling(scaling);
+                } catch (Exception ignored) {
+                    cs.setHorizontalScaling(100f);
+                }
+                cs.setTextMatrix(new com.tom_roush.pdfbox.util.Matrix(
+                    cos, sin, -sin, cos, base[0], base[1]));
+                try {
+                    cs.showText(text);
+                } catch (Exception glyphErr) {
+                    // Caractere fora da fonte: tenta só o subconjunto seguro.
+                    String safe = text.replaceAll("[^\\u0020-\\u024F\\u0370-\\u03FF\\u0590-\\u05FF\\u2010-\\u2027]", " ");
+                    if (!safe.trim().isEmpty()) {
+                        try { cs.showText(safe); } catch (Exception ignored) {}
+                    }
+                }
+            }
+            cs.endText();
+        } finally {
+            cs.close();
+        }
+    }
+
+    /** Ponto visual normalizado (topo-esquerda) -> ponto do usuário do PDF. */
+    private static float[] visualPointToUser(PDRectangle box, int pageRot, float vx, float vy) {
+        float llx = box.getLowerLeftX();
+        float lly = box.getLowerLeftY();
+        float w = box.getWidth();
+        float h = box.getHeight();
+        int rot = PdfOrientationAndLayoutHelper.normalizeRotation(pageRot);
+        if (rot == 90) return new float[] { llx + vy * w, lly + vx * h };
+        if (rot == 180) return new float[] { llx + (1f - vx) * w, lly + vy * h };
+        if (rot == 270) return new float[] { llx + (1f - vy) * w, lly + (1f - vx) * h };
+        return new float[] { llx + vx * w, lly + (1f - vy) * h };
+    }
+
+    private static String sanitizeLayerText(String raw) {
+        if (raw == null) return "";
+        return raw.replaceAll("[\\r\\n\\t\\f\\x0B]+", " ").replaceAll(" {2,}", " ").trim();
+    }
+
+    private List<PdfOrientationAndLayoutHelper.TextBox> cachedBoxesForPage(File srcFile, int pageNum1Based) {
+        List<PdfOrientationAndLayoutHelper.TextBox> out = new ArrayList<>();
+        try {
+            JSObject cached = cacheDb.getCachedPage(
+                srcFile.getAbsolutePath(), srcFile.lastModified(), pageNum1Based);
+            if (cached == null) return out;
+            JSONArray arr = cached.optJSONArray("boxes");
+            if (arr == null) return out;
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.optJSONObject(i);
+                if (o == null) continue;
+                PdfOrientationAndLayoutHelper.TextBox b = new PdfOrientationAndLayoutHelper.TextBox();
+                b.text = o.optString("t", "");
+                b.x = clamp01((float) o.optDouble("x", 0));
+                b.y = clamp01((float) o.optDouble("y", 0));
+                b.w = clamp01((float) o.optDouble("w", 0));
+                b.h = clamp01((float) o.optDouble("h", 0));
+                if (!b.text.trim().isEmpty() && b.w > 0.002f && b.h > 0.002f) out.add(b);
+            }
+        } catch (Exception ignored) {
+        }
+        return out;
+    }
+
+    private static int countBoxesLetters(List<PdfOrientationAndLayoutHelper.TextBox> boxes) {
+        int n = 0;
+        if (boxes != null) {
+            for (PdfOrientationAndLayoutHelper.TextBox b : boxes) {
+                n += countLettersAndDigits(b.text);
+            }
+        }
+        return n;
+    }
+
+    private boolean pageHasInk(PdfRenderer renderer, int pageIdx0Based) {
+        Bitmap bmp = renderPageBitmap(renderer, pageIdx0Based, 720);
+        try {
+            return bmp != null && hasVisualInkContent(bmp);
+        } finally {
+            if (bmp != null) bmp.recycle();
+        }
+    }
+
+    private Bitmap renderPageBitmap(PdfRenderer renderer, int pageIdx0Based, int targetWidth) {
+        if (renderer == null || pageIdx0Based < 0 || pageIdx0Based >= renderer.getPageCount()) {
+            return null;
+        }
+        PdfRenderer.Page page = null;
+        try {
+            page = renderer.openPage(pageIdx0Based);
+            int ptW = Math.max(1, page.getWidth());
+            int ptH = Math.max(1, page.getHeight());
+            float scale = (float) targetWidth / (float) ptW;
+            int bmpW = Math.max(1, Math.round(ptW * scale));
+            int bmpH = Math.max(1, Math.round(ptH * scale));
+            int maxH = 3200;
+            if (bmpH > maxH) {
+                float down = (float) maxH / (float) bmpH;
+                bmpW = Math.max(1, Math.round(bmpW * down));
+                bmpH = maxH;
+            }
+            Bitmap bmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888);
+            Canvas canvas = new Canvas(bmp);
+            canvas.drawColor(Color.WHITE);
+            page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT);
+            return bmp;
+        } catch (Exception e) {
+            return null;
+        } finally {
+            if (page != null) try { page.close(); } catch (Exception ignored) {}
+        }
+    }
+
+    /** OCR de uma região marcada, com caixas mapeadas de volta à página. */
+    private List<PdfOrientationAndLayoutHelper.TextBox> ocrRegionBoxes(
+        PdfRenderer renderer,
+        int pageIdx0Based,
+        float[] region
+    ) {
+        List<PdfOrientationAndLayoutHelper.TextBox> out = new ArrayList<>();
+        Bitmap full = renderPageBitmap(renderer, pageIdx0Based, 2400);
+        if (full == null) return out;
+        Bitmap crop = null;
+        try {
+            int x = Math.round(region[0] * full.getWidth());
+            int y = Math.round(region[1] * full.getHeight());
+            int w = Math.max(40, Math.round(region[2] * full.getWidth()));
+            int h = Math.max(24, Math.round(region[3] * full.getHeight()));
+            x = Math.max(0, Math.min(full.getWidth() - 1, x));
+            y = Math.max(0, Math.min(full.getHeight() - 1, y));
+            w = Math.min(full.getWidth() - x, w);
+            h = Math.min(full.getHeight() - y, h);
+            crop = Bitmap.createBitmap(full, x, y, w, h);
+            // Região pequena: amplia para o ML Kit enxergar os caracteres.
+            Bitmap work = crop;
+            if (w < 1100) {
+                float up = Math.min(3f, 1100f / (float) w);
+                work = Bitmap.createScaledBitmap(crop,
+                    Math.round(w * up), Math.round(h * up), true);
+            }
+            OcrPageResult res = ocrBitmapMultiPass(work);
+            if (work != crop) work.recycle();
+            for (PdfOrientationAndLayoutHelper.TextBox b : res.boxes) {
+                PdfOrientationAndLayoutHelper.TextBox mapped =
+                    new PdfOrientationAndLayoutHelper.TextBox();
+                mapped.text = b.text;
+                mapped.x = clamp01(region[0] + b.x * region[2]);
+                mapped.y = clamp01(region[1] + b.y * region[3]);
+                mapped.w = clamp01(b.w * region[2]);
+                mapped.h = clamp01(b.h * region[3]);
+                out.add(mapped);
+            }
+            return out;
+        } catch (Exception e) {
+            return out;
+        } finally {
+            if (crop != null) crop.recycle();
+            full.recycle();
+        }
+    }
+
+    /**
+     * OCR local em várias passadas, escolhendo a melhor por confiança:
+     * original em alta escala, binarização adaptativa (Sauvola) com remoção
+     * de bordas, deskew por perfil de projeção e, se a leitura em pé for
+     * fraca, orientações giradas. Pós-correção pt-BR conservadora no texto.
+     */
+    private OcrPageResult ocrBitmapMultiPass(Bitmap src) {
+        OcrPageResult best = ocrBitmapOnce(src);
+        Bitmap binarized = null;
+        Bitmap deskewed = null;
+        try {
+            binarized = preprocessForOcr(src);
+            if (binarized != null) {
+                OcrPageResult alt = ocrBitmapOnce(binarized);
+                if (alt.score > best.score * 1.04f) best = alt;
+            }
+            float skew = estimateSkewDegrees(src);
+            if (Math.abs(skew) >= 0.4f) {
+                deskewed = rotateBitmap(src, -skew);
+                if (deskewed != null) {
+                    OcrPageResult alt = ocrBitmapOnce(deskewed);
+                    if (alt.score > best.score * 1.04f) {
+                        remapBoxesAfterRotation(alt.boxes, skew);
+                        best = alt;
+                    }
+                }
+            }
+            if (best.letters < 60) {
+                // Texto talvez deitado/invertido: testa giros e só troca com
+                // vantagem clara, para não virar página simples por engano.
+                for (int deg : new int[] { 90, 270, 180 }) {
+                    Bitmap rotated = rotateBitmap(src, deg);
+                    if (rotated == null) continue;
+                    try {
+                        OcrPageResult alt = ocrBitmapOnce(rotated);
+                        if (alt.score > best.score * 1.30f && alt.letters >= MIN_VALID_OCR_ALNUM) {
+                            remapBoxesFromRotated(alt.boxes, deg);
+                            best = alt;
+                        }
+                    } finally {
+                        rotated.recycle();
+                    }
+                }
+            }
+        } finally {
+            if (binarized != null) binarized.recycle();
+            if (deskewed != null) deskewed.recycle();
+        }
+        List<PdfOrientationAndLayoutHelper.TextBox> ordered =
+            PdfOrientationAndLayoutHelper.reorderBoxesInReadingOrder(best.boxes);
+        best.boxes.clear();
+        best.boxes.addAll(ordered);
+        best.text = normalizeText(PdfOrientationAndLayoutHelper.joinBoxesToPlainText(ordered));
+        return best;
+    }
+
+    private OcrPageResult ocrBitmapOnce(Bitmap bmp) {
+        OcrPageResult out = new OcrPageResult();
+        if (bmp == null) return out;
+        try {
+            Text result;
+            synchronized (ocrLock) {
+                TextRecognizer rec = getRecognizerLocked();
+                result = Tasks.await(
+                    rec.process(InputImage.fromBitmap(bmp, 0)),
+                    OCR_TIMEOUT_SEC, TimeUnit.SECONDS);
+            }
+            if (result == null) return out;
+            int bmpW = Math.max(1, bmp.getWidth());
+            int bmpH = Math.max(1, bmp.getHeight());
+            float confSum = 0f;
+            int confCount = 0;
+            for (Text.TextBlock block : result.getTextBlocks()) {
+                for (Text.Line line : block.getLines()) {
+                    String lt = line.getText() != null
+                        ? line.getText().replaceAll("\\s+", " ").trim() : "";
+                    if (lt.isEmpty()) continue;
+                    Rect rect = line.getBoundingBox();
+                    if (rect == null || rect.width() <= 0 || rect.height() <= 0) continue;
+                    PdfOrientationAndLayoutHelper.TextBox tb =
+                        new PdfOrientationAndLayoutHelper.TextBox();
+                    tb.text = postCorrectPtBr(lt);
+                    tb.x = clamp01(rect.left / (float) bmpW);
+                    tb.y = clamp01(rect.top / (float) bmpH);
+                    tb.w = clamp01(rect.width() / (float) bmpW);
+                    tb.h = clamp01(rect.height() / (float) bmpH);
+                    out.boxes.add(tb);
+                    float conf = line.getConfidence();
+                    if (conf > 0.01f) {
+                        confSum += Math.min(1f, conf);
+                        confCount++;
+                    }
+                }
+            }
+            out.letters = countBoxesLetters(out.boxes);
+            out.avgConfidence = confCount > 0 ? confSum / confCount : 0.55f;
+            out.score = scoreOcrResult(out);
+            return out;
+        } catch (Exception e) {
+            return out;
+        }
+    }
+
+    /** Pontuação: letras x confiança x qualidade de palavra em português. */
+    private static float scoreOcrResult(OcrPageResult res) {
+        if (res.letters <= 0) return 0f;
+        int wordLetters = 0;
+        int goodWordLetters = 0;
+        int symbols = 0;
+        for (PdfOrientationAndLayoutHelper.TextBox b : res.boxes) {
+            String t = b.text == null ? "" : b.text;
+            for (int i = 0; i < t.length(); i++) {
+                char c = t.charAt(i);
+                if (!Character.isLetterOrDigit(c) && !Character.isWhitespace(c)
+                    && ".,;:!?()[]'\"-–—/".indexOf(c) < 0) {
+                    symbols++;
+                }
+            }
+            for (String word : t.split("\\s+")) {
+                String w = word.replaceAll("^[^\\p{L}]+|[^\\p{L}]+$", "");
+                if (w.length() >= 3) {
+                    wordLetters += w.length();
+                    if (w.matches(".*[aeiouáéíóúâêôãõàAEIOUÁÉÍÓÚÂÊÔÃÕÀ].*")) {
+                        goodWordLetters += w.length();
+                    }
+                }
+            }
+        }
+        float quality = wordLetters > 0
+            ? 0.55f + 0.55f * ((float) goodWordLetters / (float) wordLetters)
+            : 0.6f;
+        float symbolPenalty = Math.max(0.4f, 1f - (float) symbols / Math.max(1, res.letters));
+        return res.letters * (0.30f + 0.70f * res.avgConfidence) * quality * symbolPenalty;
+    }
+
+    /**
+     * Pré-processamento: cinza, remoção de moldura escura das bordas,
+     * estiramento de contraste e binarização adaptativa de Sauvola
+     * (janela local via imagem integral). O original continua sendo uma das
+     * passadas; esta só vence se pontuar melhor.
+     */
+    private static Bitmap preprocessForOcr(Bitmap src) {
+        Bitmap scaled = null;
+        try {
+            // Teto de tamanho: a imagem integral de página gigante estouraria
+            // a memória. As caixas são normalizadas, então reduzir não afeta
+            // o alinhamento da camada invisível.
+            Bitmap work = src;
+            if (src.getWidth() > 1500) {
+                float down = 1500f / (float) src.getWidth();
+                scaled = Bitmap.createScaledBitmap(src, 1500,
+                    Math.max(1, Math.round(src.getHeight() * down)), true);
+                work = scaled;
+            }
+            int w = work.getWidth();
+            int h = work.getHeight();
+            if (w < 80 || h < 60) return null;
+            int[] pixels = new int[w * h];
+            work.getPixels(pixels, 0, w, 0, 0, w, h);
+            int[] gray = new int[w * h];
+            int[] hist = new int[256];
+            for (int i = 0; i < pixels.length; i++) {
+                int px = pixels[i];
+                int lum = ((Color.red(px) * 299) + (Color.green(px) * 587)
+                    + (Color.blue(px) * 114)) / 1000;
+                gray[i] = lum;
+                hist[lum]++;
+            }
+            // Contraste: corta 0,5% das caudas do histograma.
+            int cut = Math.max(1, pixels.length / 200);
+            int lo = 0, hi = 255, acc = 0;
+            while (lo < 255 && acc + hist[lo] < cut) { acc += hist[lo]; lo++; }
+            acc = 0;
+            while (hi > 0 && acc + hist[hi] < cut) { acc += hist[hi]; hi--; }
+            if (hi - lo >= 40) {
+                for (int i = 0; i < gray.length; i++) {
+                    int v = (gray[i] - lo) * 255 / (hi - lo);
+                    gray[i] = Math.max(0, Math.min(255, v));
+                }
+            }
+            // Moldura escura de escaneamento: clareia faixas de borda quase
+            // totalmente escuras (até 3% de cada lado).
+            int bandX = Math.max(1, Math.round(w * 0.03f));
+            int bandY = Math.max(1, Math.round(h * 0.03f));
+            for (int y = 0; y < h; y++) {
+                for (int x = 0; x < w; x++) {
+                    if (x < bandX || x >= w - bandX || y < bandY || y >= h - bandY) {
+                        if (gray[y * w + x] < 90) gray[y * w + x] = 255;
+                    }
+                }
+            }
+            // Sauvola com imagem integral (soma e soma dos quadrados).
+            int win = Math.max(15, Math.min(51, Math.min(w, h) / 24)) | 1;
+            int half = win / 2;
+            long[] integral = new long[(w + 1) * (h + 1)];
+            long[] integralSq = new long[(w + 1) * (h + 1)];
+            for (int y = 0; y < h; y++) {
+                long rowSum = 0;
+                long rowSq = 0;
+                for (int x = 0; x < w; x++) {
+                    int v = gray[y * w + x];
+                    rowSum += v;
+                    rowSq += (long) v * v;
+                    integral[(y + 1) * (w + 1) + x + 1] =
+                        integral[y * (w + 1) + x + 1] + rowSum;
+                    integralSq[(y + 1) * (w + 1) + x + 1] =
+                        integralSq[y * (w + 1) + x + 1] + rowSq;
+                }
+            }
+            int[] outPixels = new int[w * h];
+            final double k = 0.22;
+            final double r = 128.0;
+            for (int y = 0; y < h; y++) {
+                int y0 = Math.max(0, y - half);
+                int y1 = Math.min(h - 1, y + half);
+                for (int x = 0; x < w; x++) {
+                    int x0 = Math.max(0, x - half);
+                    int x1 = Math.min(w - 1, x + half);
+                    int n = (x1 - x0 + 1) * (y1 - y0 + 1);
+                    long sum = rectSum(integral, w, x0, y0, x1, y1);
+                    long sumSq = rectSum(integralSq, w, x0, y0, x1, y1);
+                    double mean = (double) sum / n;
+                    double var = Math.max(0, (double) sumSq / n - mean * mean);
+                    double std = Math.sqrt(var);
+                    double threshold = mean * (1 + k * (std / r - 1));
+                    int v = gray[y * w + x] < threshold ? 0 : 255;
+                    outPixels[y * w + x] = Color.rgb(v, v, v);
+                }
+            }
+            Bitmap out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+            out.setPixels(outPixels, 0, w, 0, 0, w, h);
+            return out;
+        } catch (Throwable t) {
+            return null;
+        } finally {
+            if (scaled != null) scaled.recycle();
+        }
+    }
+
+    private static long rectSum(long[] integral, int w, int x0, int y0, int x1, int y1) {
+        int stride = w + 1;
+        return integral[(y1 + 1) * stride + x1 + 1]
+            - integral[y0 * stride + x1 + 1]
+            - integral[(y1 + 1) * stride + x0]
+            + integral[y0 * stride + x0];
+    }
+
+    /** Inclinação estimada por perfil de projeção (-3°..3°, passo 0,5°). */
+    private static float estimateSkewDegrees(Bitmap src) {
+        try {
+            int w = src.getWidth();
+            int h = src.getHeight();
+            int step = Math.max(2, Math.min(w, h) / 420);
+            java.util.List<int[]> inkPoints = new ArrayList<>();
+            for (int y = step; y < h - step; y += step) {
+                for (int x = step; x < w - step; x += step) {
+                    int px = src.getPixel(x, y);
+                    int lum = ((Color.red(px) * 299) + (Color.green(px) * 587)
+                        + (Color.blue(px) * 114)) / 1000;
+                    if (lum < 170) inkPoints.add(new int[] { x, y });
+                }
+            }
+            if (inkPoints.size() < 400) return 0f;
+            float bestAngle = 0f;
+            double bestScore = -1;
+            for (float angle = -3f; angle <= 3.01f; angle += 0.5f) {
+                double rad = Math.toRadians(angle);
+                double sin = Math.sin(rad);
+                double cos = Math.cos(rad);
+                java.util.Map<Integer, Integer> rows = new java.util.HashMap<>();
+                for (int[] pt : inkPoints) {
+                    int row = (int) Math.round((-pt[0] * sin + pt[1] * cos) / step);
+                    Integer cur = rows.get(row);
+                    rows.put(row, cur == null ? 1 : cur + 1);
+                }
+                double score = 0;
+                for (Integer count : rows.values()) {
+                    score += (double) count * count;
+                }
+                if (score > bestScore) {
+                    bestScore = score;
+                    bestAngle = angle;
+                }
+            }
+            return bestAngle;
+        } catch (Throwable t) {
+            return 0f;
+        }
+    }
+
+    private static Bitmap rotateBitmap(Bitmap src, float degreesClockwise) {
+        try {
+            Matrix m = new Matrix();
+            m.postRotate(degreesClockwise);
+            return Bitmap.createBitmap(src, 0, 0, src.getWidth(), src.getHeight(), m, true);
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    /** Caixas da imagem girada (90/180/270 horário) de volta à original. */
+    private static void remapBoxesFromRotated(
+        List<PdfOrientationAndLayoutHelper.TextBox> boxes, int degClockwise) {
+        for (PdfOrientationAndLayoutHelper.TextBox b : boxes) {
+            float x = b.x, y = b.y, w = b.w, h = b.h;
+            if (degClockwise == 90) {
+                b.x = y; b.y = 1f - x - w; b.w = h; b.h = w;
+            } else if (degClockwise == 270) {
+                b.x = 1f - y - h; b.y = x; b.w = h; b.h = w;
+            } else if (degClockwise == 180) {
+                b.x = 1f - x - w; b.y = 1f - y - h;
+            }
+            b.x = clamp01(b.x);
+            b.y = clamp01(b.y);
+            b.w = clamp01(b.w);
+            b.h = clamp01(b.h);
+        }
+    }
+
+    /** Ajuste fino das caixas após deskew (gira os centros de volta). */
+    private static void remapBoxesAfterRotation(
+        List<PdfOrientationAndLayoutHelper.TextBox> boxes, float skewDegrees) {
+        double rad = Math.toRadians(skewDegrees);
+        double cos = Math.cos(rad);
+        double sin = Math.sin(rad);
+        for (PdfOrientationAndLayoutHelper.TextBox b : boxes) {
+            double cx = b.x + b.w / 2.0 - 0.5;
+            double cy = b.y + b.h / 2.0 - 0.5;
+            double rx = cx * cos - cy * sin;
+            double ry = cx * sin + cy * cos;
+            b.x = clamp01((float) (rx + 0.5 - b.w / 2.0));
+            b.y = clamp01((float) (ry + 0.5 - b.h / 2.0));
+        }
+    }
+
+    private static final java.util.Map<String, String> PT_BR_FIXES = buildPtBrFixes();
+
+    private static java.util.Map<String, String> buildPtBrFixes() {
+        java.util.Map<String, String> m = new java.util.HashMap<>();
+        String[][] pairs = {
+            {"nao", "não"}, {"tambem", "também"}, {"entao", "então"},
+            {"atraves", "através"}, {"apos", "após"}, {"ate", "até"},
+            {"ja", "já"}, {"so", "só"}, {"voce", "você"}, {"voces", "vocês"},
+            {"biblia", "Bíblia"}, {"jesus", "Jesus"}, {"cristo", "Cristo"},
+            {"deus", "Deus"}, {"espirito", "Espírito"}, {"igreja", "igreja"},
+            {"capitulo", "capítulo"}, {"versiculo", "versículo"},
+            {"historia", "história"}, {"teologia", "teologia"},
+            {"profecia", "profecia"}, {"alianca", "aliança"},
+            {"salvacao", "salvação"}, {"redencao", "redenção"},
+            {"oracao", "oração"}, {"fe", "fé"}, {"graca", "graça"},
+            {"misericordia", "misericórdia"}, {"justica", "justiça"},
+            {"paciencia", "paciência"}, {"obediencia", "obediência"},
+            {"sabedoria", "sabedoria"}, {"conhecimento", "conhecimento"},
+            {"principio", "princípio"}, {"comeco", "começo"},
+            {"ultimo", "último"}, {"primeiro", "primeiro"},
+            {"numero", "número"}, {"pagina", "página"},
+            {"publico", "público"}, {"proprio", "próprio"},
+            {"possivel", "possível"}, {"dificil", "difícil"},
+            {"facil", "fácil"}, {"necessario", "necessário"},
+            {"importante", "importante"}, {"diferenca", "diferença"},
+            {"experiencia", "experiência"}, {"consciencia", "consciência"},
+            {"existencia", "existência"}, {"presenca", "presença"},
+            {"forca", "força"}, {"cabeca", "cabeça"}, {"coracao", "coração"},
+            {"mao", "mão"}, {"maos", "mãos"}, {"irmao", "irmão"},
+            {"irmaos", "irmãos"}, {"ceu", "céu"}, {"ceus", "céus"},
+            {"agua", "água"}, {"arvore", "árvore"}, {"fruto", "fruto"}
+        };
+        for (String[] pair : pairs) m.put(pair[0], pair[1]);
+        return m;
+    }
+
+    /**
+     * Pós-correção pt-BR conservadora e local: ligaduras, confusões
+     * clássicas dígito/letra dentro de palavra e acentos de palavras
+     * comuns inequívocas. Nunca reescreve números, referências nem termos
+     * fora da lista — na dúvida, mantém o que o OCR leu.
+     */
+    private static String postCorrectPtBr(String raw) {
+        if (raw == null) return "";
+        String s = raw
+            .replace("ﬁ", "fi").replace("ﬂ", "fl")
+            .replace("ﬀ", "ff").replace("ﬃ", "ffi").replace("ﬄ", "ffl")
+            .replace("“", "\"").replace("”", "\"")
+            .replace("‘", "'").replace("’", "'");
+        String[] tokens = s.split("(?<=\\s)|(?=\\s)");
+        StringBuilder sb = new StringBuilder();
+        for (String token : tokens) {
+            sb.append(fixPtBrToken(token));
+        }
+        return sb.toString().replaceAll(" {2,}", " ").trim();
+    }
+
+    private static String fixPtBrToken(String token) {
+        if (token == null || token.trim().isEmpty()) return token == null ? "" : token;
+        String core = token;
+        String prefix = "";
+        String suffix = "";
+        while (!core.isEmpty() && !Character.isLetterOrDigit(core.charAt(0))) {
+            prefix += core.charAt(0);
+            core = core.substring(1);
+        }
+        while (!core.isEmpty() && !Character.isLetterOrDigit(core.charAt(core.length() - 1))) {
+            suffix = core.charAt(core.length() - 1) + suffix;
+            core = core.substring(0, core.length() - 1);
+        }
+        if (core.length() < 2) return token;
+        // Referências/números (ex.: 3:16, 1Co) ficam intactos.
+        if (core.matches(".*\\d.*") && !core.matches("[A-Za-zÀ-ÿ]*[01][A-Za-zÀ-ÿ]+")) {
+            return token;
+        }
+        String fixed = core
+            .replaceAll("(?<=[A-Za-zÀ-ÿ])0(?=[A-Za-zÀ-ÿ])", "o")
+            .replaceAll("(?<=[A-Za-zÀ-ÿ])1(?=[A-Za-zÀ-ÿ])", "l");
+        String lower = fixed.toLowerCase(Locale.ROOT);
+        String mapped = PT_BR_FIXES.get(lower);
+        if (mapped != null && !mapped.equals(fixed)) {
+            boolean allUpper = fixed.equals(fixed.toUpperCase(Locale.ROOT))
+                && !fixed.equals(fixed.toLowerCase(Locale.ROOT));
+            boolean capitalized = Character.isUpperCase(fixed.charAt(0));
+            if (allUpper) {
+                fixed = mapped.toUpperCase(Locale.ROOT);
+            } else if (capitalized && Character.isLowerCase(mapped.charAt(0))) {
+                fixed = Character.toUpperCase(mapped.charAt(0)) + mapped.substring(1);
+            } else {
+                fixed = mapped;
+            }
+        }
+        return prefix + fixed + suffix;
     }
 
     // =========================================================================

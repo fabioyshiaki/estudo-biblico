@@ -34,6 +34,9 @@ import java.util.concurrent.TimeUnit;
  * 2. Confirma folha dupla pelo conteúdo das duas metades e pela calha central,
  *    depois de girar a folha para a orientação de leitura. Proporção sozinha
  *    nunca confirma: página simples vertical/deitada não pode ser cortada.
+ *    A análise avançada renderiza em maior resolução, pontua várias hipóteses
+ *    de calha e confirma por OCR local nas duas metades; na dúvida, não corta
+ *    (a folha fica para a correção local/manual, nunca para IA neste fluxo).
  * 3. Reordena caixas de texto em páginas de 2 colunas para leitura limpa (Coluna 1 -> Coluna 2).
  */
 public final class PdfOrientationAndLayoutHelper {
@@ -73,6 +76,10 @@ public final class PdfOrientationAndLayoutHelper {
         public final float leftInkShare;
         public final float rightInkShare;
         public final String reason;
+        /** Pontuação 0..1 da hipótese (calha + equilíbrio + blocos + OCR). */
+        public final float confidenceScore;
+        public final int leftOcrLetters;
+        public final int rightOcrLetters;
 
         public SpreadContentResult(
             boolean confirmed,
@@ -90,6 +97,33 @@ public final class PdfOrientationAndLayoutHelper {
             this.leftInkShare = leftInkShare;
             this.rightInkShare = rightInkShare;
             this.reason = reason == null ? "" : reason;
+            this.confidenceScore = 0f;
+            this.leftOcrLetters = 0;
+            this.rightOcrLetters = 0;
+        }
+
+        public SpreadContentResult(
+            boolean confirmed,
+            boolean uncertain,
+            float gutterFraction,
+            float centerInkDensity,
+            float leftInkShare,
+            float rightInkShare,
+            String reason,
+            float confidenceScore,
+            int leftOcrLetters,
+            int rightOcrLetters
+        ) {
+            this.confirmed = confirmed;
+            this.uncertain = uncertain;
+            this.gutterFraction = Math.max(0.42f, Math.min(0.58f, gutterFraction));
+            this.centerInkDensity = centerInkDensity;
+            this.leftInkShare = leftInkShare;
+            this.rightInkShare = rightInkShare;
+            this.reason = reason == null ? "" : reason;
+            this.confidenceScore = Math.max(0f, Math.min(1f, confidenceScore));
+            this.leftOcrLetters = Math.max(0, leftOcrLetters);
+            this.rightOcrLetters = Math.max(0, rightOcrLetters);
         }
     }
 
@@ -321,7 +355,7 @@ public final class PdfOrientationAndLayoutHelper {
             page = renderer.openPage(pageIdx0Based);
             int ptW = Math.max(1, page.getWidth());
             int ptH = Math.max(1, page.getHeight());
-            float scale = Math.min(1.6f, 920f / (float) Math.max(ptW, ptH));
+            float scale = Math.min(2.6f, 1500f / (float) Math.max(ptW, ptH));
             int bmpW = Math.max(220, Math.round(ptW * scale));
             int bmpH = Math.max(220, Math.round(ptH * scale));
             baseBmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888);
@@ -364,15 +398,23 @@ public final class PdfOrientationAndLayoutHelper {
         int[] pixels = new int[bw * bh];
         bmp.getPixels(pixels, 0, bw, x0, y0, bw, bh);
 
-        // Limiar adaptativo simples: fundo claro típico de escaneamento/livro
-        // digital. Se a página for foto escura de página inteira, a densidade
-        // explode e a confirmação falha (dúvida), em vez de cortar.
-        boolean[] ink = new boolean[bw * bh];
-        int totalInk = 0;
+        // Limiar adaptativo (Otsu sobre o histograma de luminância, limitado a
+        // uma faixa segura): escaneamento amarelado/cinzento não vira "tinta"
+        // inteira nem some. Se a página for foto escura de página inteira, a
+        // densidade explode e a confirmação falha (dúvida), em vez de cortar.
+        int[] lumHist = new int[256];
+        int[] lums = new int[pixels.length];
         for (int i = 0; i < pixels.length; i++) {
             int px = pixels[i];
             int lum = ((Color.red(px) * 299) + (Color.green(px) * 587) + (Color.blue(px) * 114)) / 1000;
-            boolean isInk = lum < 185;
+            lums[i] = lum;
+            lumHist[Math.max(0, Math.min(255, lum))]++;
+        }
+        int inkThreshold = otsuThreshold(lumHist, pixels.length);
+        boolean[] ink = new boolean[bw * bh];
+        int totalInk = 0;
+        for (int i = 0; i < pixels.length; i++) {
+            boolean isInk = lums[i] < inkThreshold;
             ink[i] = isInk;
             if (isInk) totalInk++;
         }
@@ -488,9 +530,21 @@ public final class PdfOrientationAndLayoutHelper {
             leftHeightFrac >= 0.30f && rightHeightFrac >= 0.30f &&
             overlapFrac >= 0.24f;
 
+        // Pontuação da hipótese: calha limpa, equilíbrio entre metades,
+        // blocos coerentes e poucas linhas atravessando o centro.
+        float balanceScore = Math.max(leftShare, rightShare) > 0f
+            ? Math.min(leftShare, rightShare) / Math.max(leftShare, rightShare) : 0f;
+        float gutterScore = sideDensity > 0f
+            ? Math.max(0f, 1f - (centerDensity / Math.max(0.0001f, sideDensity))) : 0f;
+        float crossingScore = Math.max(0f, 1f - crossingRatio);
+        float blockScore = (blocksAreCoherent ? 1f : 0.35f);
+        float score = (gutterScore * 0.38f) + (balanceScore * 0.24f)
+            + (crossingScore * 0.18f) + (blockScore * 0.20f);
+
         if (bothHalvesHaveContent && gutterIsClear && blocksAreCoherent) {
             return new SpreadContentResult(true, false, gutter, centerDensity,
-                leftShare, rightShare, "duas metades com conteúdo e calha central confirmadas");
+                leftShare, rightShare, "duas metades com conteúdo e calha central confirmadas",
+                Math.max(score, 0.72f), 0, 0);
         }
 
         String reason;
@@ -503,7 +557,157 @@ public final class PdfOrientationAndLayoutHelper {
         }
         // Candidata pela proporção, mas sem confirmação: dúvida explícita.
         return new SpreadContentResult(false, true, gutter, centerDensity,
-            leftShare, rightShare, reason);
+            leftShare, rightShare, reason, score, 0, 0);
+    }
+
+    private static int otsuThreshold(int[] hist, int total) {
+        if (total <= 0) return 185;
+        long sumAll = 0;
+        for (int i = 0; i < 256; i++) sumAll += (long) i * hist[i];
+        long sumBg = 0;
+        int weightBg = 0;
+        double bestVar = -1;
+        int best = 185;
+        for (int t = 0; t < 256; t++) {
+            weightBg += hist[t];
+            if (weightBg == 0) continue;
+            int weightFg = total - weightBg;
+            if (weightFg == 0) break;
+            sumBg += (long) t * hist[t];
+            double meanBg = (double) sumBg / weightBg;
+            double meanFg = (double) (sumAll - sumBg) / weightFg;
+            double between = (double) weightBg * weightFg * (meanBg - meanFg) * (meanBg - meanFg);
+            if (between > bestVar) {
+                bestVar = between;
+                best = t;
+            }
+        }
+        // Faixa segura: fora dela o Otsu está separando foto/sombra, não texto.
+        return Math.max(120, Math.min(215, best + 1));
+    }
+
+    /**
+     * Análise avançada de folha dupla: tinta em alta resolução + confirmação
+     * por OCR local nas duas metades (depois de girar). Só confirma quando a
+     * calha está limpa E as duas metades têm texto legível de página; se uma
+     * metade não tem texto (foto, página em branco, página simples), mantém a
+     * dúvida e quem chama NÃO corta. Mais lento que a análise só de tinta —
+     * é o caminho da correção local, onde precisão vale mais que velocidade.
+     */
+    public static SpreadContentResult analyzeSpreadContentAdvanced(
+        PdfRenderer renderer,
+        int pageIdx0Based,
+        int addClockwiseDeg,
+        TextRecognizer recognizer,
+        Object ocrLock
+    ) {
+        SpreadContentResult ink = analyzeSpreadContent(renderer, pageIdx0Based, addClockwiseDeg);
+        if (recognizer == null || renderer == null
+            || pageIdx0Based < 0 || pageIdx0Based >= renderer.getPageCount()) {
+            return ink;
+        }
+        // Sem tinta nas duas metades nem vale OCR: continua dúvida/sem corte.
+        if (ink.leftInkShare < 0.10f || ink.rightInkShare < 0.10f) {
+            return ink;
+        }
+        PdfRenderer.Page page = null;
+        Bitmap baseBmp = null;
+        Bitmap workBmp = null;
+        try {
+            page = renderer.openPage(pageIdx0Based);
+            int ptW = Math.max(1, page.getWidth());
+            int ptH = Math.max(1, page.getHeight());
+            float scale = Math.min(2.6f, 1500f / (float) Math.max(ptW, ptH));
+            int bmpW = Math.max(220, Math.round(ptW * scale));
+            int bmpH = Math.max(220, Math.round(ptH * scale));
+            baseBmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888);
+            Canvas canvas = new Canvas(baseBmp);
+            canvas.drawColor(Color.WHITE);
+            page.render(baseBmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
+            workBmp = createRotatedBitmapCopy(baseBmp, addClockwiseDeg);
+
+            int w = workBmp.getWidth();
+            int h = workBmp.getHeight();
+            int gutterX = Math.round(w * ink.gutterFraction);
+            int leftLetters = countOcrLettersInRegion(recognizer, ocrLock, workBmp,
+                0, 0, Math.max(40, gutterX), h);
+            int rightLetters = countOcrLettersInRegion(recognizer, ocrLock, workBmp,
+                Math.min(w - 40, gutterX), 0, w - Math.min(w - 40, gutterX), h);
+
+            boolean bothText = leftLetters >= 24 && rightLetters >= 24
+                && Math.min(leftLetters, rightLetters)
+                    >= Math.max(leftLetters, rightLetters) * 0.22f;
+            float ocrScore = bothText ? 1f
+                : (leftLetters >= 8 && rightLetters >= 8 ? 0.45f : 0.1f);
+            float score = Math.max(0f, Math.min(1f,
+                ink.confidenceScore * 0.62f + ocrScore * 0.38f));
+
+            if (ink.confirmed && bothText) {
+                return new SpreadContentResult(true, false, ink.gutterFraction,
+                    ink.centerInkDensity, ink.leftInkShare, ink.rightInkShare,
+                    "duas metades com texto e calha central confirmadas (OCR local)",
+                    Math.max(score, 0.80f), leftLetters, rightLetters);
+            }
+            // Tinta duvidosa, mas OCR prova duas páginas de texto e a calha
+            // não está atravessada: confirma. Qualquer outro caso: dúvida.
+            boolean gutterOk = ink.centerInkDensity <= 0.02f;
+            if (!ink.confirmed && bothText && gutterOk && score >= 0.62f) {
+                return new SpreadContentResult(true, false, ink.gutterFraction,
+                    ink.centerInkDensity, ink.leftInkShare, ink.rightInkShare,
+                    "duas metades com texto confirmadas por OCR local e calha limpa",
+                    score, leftLetters, rightLetters);
+            }
+            String reason = ink.confirmed && !bothText
+                ? "uma das metades não tem texto de página confirmado por OCR local"
+                : ink.reason;
+            return new SpreadContentResult(false, true, ink.gutterFraction,
+                ink.centerInkDensity, ink.leftInkShare, ink.rightInkShare,
+                reason, score, leftLetters, rightLetters);
+        } catch (Throwable ignored) {
+            return ink;
+        } finally {
+            if (workBmp != null && workBmp != baseBmp) workBmp.recycle();
+            if (baseBmp != null) baseBmp.recycle();
+            if (page != null) try { page.close(); } catch (Exception ignored) {}
+        }
+    }
+
+    private static int countOcrLettersInRegion(
+        TextRecognizer recognizer,
+        Object ocrLock,
+        Bitmap src,
+        int x,
+        int y,
+        int width,
+        int height
+    ) {
+        Bitmap crop = null;
+        try {
+            int safeX = Math.max(0, Math.min(src.getWidth() - 1, x));
+            int safeY = Math.max(0, Math.min(src.getHeight() - 1, y));
+            int safeW = Math.max(1, Math.min(src.getWidth() - safeX, width));
+            int safeH = Math.max(1, Math.min(src.getHeight() - safeY, height));
+            crop = Bitmap.createBitmap(src, safeX, safeY, safeW, safeH);
+            Text res;
+            synchronized (ocrLock) {
+                res = Tasks.await(
+                    recognizer.process(InputImage.fromBitmap(crop, 0)),
+                    ORIENT_OCR_TIMEOUT_SEC, TimeUnit.SECONDS);
+            }
+            if (res == null) return 0;
+            int letters = 0;
+            for (Text.TextBlock blk : res.getTextBlocks()) {
+                for (Text.Line line : blk.getLines()) {
+                    String txt = line.getText();
+                    if (txt != null) letters += countValidLetters(txt);
+                }
+            }
+            return letters;
+        } catch (Exception ignored) {
+            return 0;
+        } finally {
+            if (crop != null) crop.recycle();
+        }
     }
 
     // =========================================================================

@@ -121,6 +121,29 @@ public class LibraryStudyStore {
         }
     }
 
+    /**
+     * Contagem pontual (indexada por book_id) do que seria removido junto
+     * com o livro: [marcações, entradas de sumário]. Usada nas confirmações
+     * de reverter/excluir para avisar antes, sem varrer o catálogo.
+     */
+    public static int[] countBookStudyData(SQLiteDatabase db, long bookId) {
+        int[] counts = new int[] { 0, 0 };
+        String[] arg = new String[] { String.valueOf(bookId) };
+        try (Cursor c = db.rawQuery(
+            "SELECT COUNT(*) FROM library_book_bookmarks WHERE book_id=?", arg
+        )) {
+            if (c.moveToFirst()) counts[0] = c.getInt(0);
+        } catch (Exception ignored) {
+        }
+        try (Cursor c = db.rawQuery(
+            "SELECT COUNT(*) FROM library_book_toc WHERE book_id=?", arg
+        )) {
+            if (c.moveToFirst()) counts[1] = c.getInt(0);
+        } catch (Exception ignored) {
+        }
+        return counts;
+    }
+
     public static void deleteBookStudyData(SQLiteDatabase db, long bookId) {
         String[] arg = new String[] { String.valueOf(bookId) };
         db.delete("library_book_toc", "book_id=?", arg);

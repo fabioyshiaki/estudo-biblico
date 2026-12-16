@@ -3,7 +3,11 @@
  * Três tarefas preliminares, nesta ordem:
  * 1) folha dupla girada na vertical (girar primeiro);
  * 2) páginas duplas confirmadas (separar depois, com salvaguardas);
- * 3) verificar OCR/texto nativo (o que faltar vai para a IA gratuita).
+ * 3) verificar OCR/texto nativo (o que faltar é corrigido localmente).
+ * TUDO LOCAL neste fluxo, sem IA: separação vetorial e OCR no próprio
+ * aparelho, preservando a formatação original. As ferramentas manuais
+ * (library-manual-fix-editor.js) só aparecem DEPOIS da tentativa automática,
+ * quando o resultado ficou com erro/dúvida ou para refazer um corrigido.
  * Página simples com texto vertical não entra na etapa 1 nem é cortada.
  * "Pronto" só depois das três verificações.
  * - Nunca altera os arquivos .pdf originais do usuário.
@@ -11,7 +15,6 @@
  * - Suporta acervos grandes (8.000+ PDFs) com carregamento progressivo automático na rolagem.
  */
 
-import { isFreeAvailableNow } from '../ai/gemini-config.js';
 import {
   buildAutoLoadSentinelHtml,
   bindAutoLoadSentinel
@@ -26,10 +29,11 @@ import {
   loadPdfBooksWithAudit,
   startOfflinePdfAuditScan,
   startSpreadSeparatorForBook,
-  startSpreadSeparatorBatch,
-  startAiOcrRecoveryForBook,
-  startAiOcrRecoveryBatch
+  startSpreadSeparatorBatch
 } from '../ai/library-pdf-ocr-audit-engine.js';
+// Namespace para detectar a correção local da etapa 3 sem quebrar a tela se
+// ela ainda não existir nesta versão (erro visível em pt-BR, nunca IA).
+import * as pdfAuditEngine from '../ai/library-pdf-ocr-audit-engine.js';
 import { classifyPdfAudit } from '../ai/library-pdf-layout-classification.js';
 import {
   isPdfGeometryAvailable,
@@ -46,8 +50,51 @@ import {
   getEffectivePdfOutputDir
 } from '../formats/library-pdf-ocr-service.js';
 import { pickLibraryFolder } from './library-folder-picker.js';
+import { openLibraryManualFixEditor } from './library-manual-fix-editor.js';
 
 const RENDER_PAGE_SIZE = 60;
+
+// Correção local da etapa 3 (OCR no aparelho), implementada no motor de
+// auditoria. Resolução por namespace: se ainda não existir nesta versão,
+// o clique mostra erro visível em pt-BR — nunca cai para IA.
+function resolveLocalOcrBatchFn() {
+  return pdfAuditEngine.startLocalCorrectionBatch ||
+    pdfAuditEngine.startLocalOcrRecoveryBatch || null;
+}
+function resolveLocalOcrBookFn() {
+  return pdfAuditEngine.startLocalCorrectionForBook ||
+    pdfAuditEngine.startLocalOcrRecoveryForBook || null;
+}
+const LOCAL_OCR_UNAVAILABLE_MSG =
+  'A correção local da etapa 3 (OCR no aparelho) ainda não está disponível nesta versão do aplicativo. Nada foi enviado para IA.';
+
+// Livro que já gerou versão corrigida pelo app (para refazer manualmente).
+const CORRECTED_SUFFIX_RE =
+  /\((Páginas Separadas|Corrigido e Separado|Texto Vertical Corrigido|Corrigido por IA|Corrigido localmente|Corrigido manualmente)\)/i;
+
+// Edição manual SOMENTE pós-algoritmo: a tentativa automática já aconteceu e
+// ficou com erro/dúvida (folha duvidosa sem cortar, páginas que falharam,
+// OCR que não resolveu), ou o livro já é uma versão corrigida (refazer).
+// Nunca aparece como caminho principal antes da tentativa automática.
+function canEditManually(item) {
+  if (!item) return false;
+  const name = `${item.fileName || ''} ${item.title || ''}`;
+  if (CORRECTED_SUFFIX_RE.test(name)) return true; // já gerou corrigido: refazer
+  // Classificação atual: elegível somente após o algoritmo local tentar e a
+  // dúvida/falha persistir (manualEligible).
+  if (typeof item.manualEligible === 'boolean') return item.manualEligible;
+  // Reserva para registros/classificação antigos sem o campo.
+  if (Number(item.uncertainSpreadPagesCount) > 0) return true;
+  if (Number(item.failedPages) > 0) return true;
+  return item.ocrStatus === 'needs_local' || item.ocrStatus === 'needs_ai';
+}
+
+function manualInitialMode(item) {
+  if (item.stage1RotatedSpread) return 'rotated';
+  if (item.ocrStatus === 'needs_local' || item.ocrStatus === 'needs_ai' ||
+      Number(item.failedPages) > 0) return 'ocr';
+  return 'spread';
+}
 
 function escapeHtml(str) {
   return String(str || '')
@@ -81,9 +128,9 @@ function renderOcrStatusBadge(item) {
     badges.push('<span class="lib-ocr-badge lib-ocr-badge--cached" title="OCR local off-line concluído e salvo no cache">OCR Local OK</span>');
   } else if (item.ocrStatus === 'needs_ocr') {
     badges.push('<span class="lib-ocr-badge lib-ocr-badge--needs-ocr" title="PDF escaneado sem texto selecionável — pronto para OCR off-line">Precisa OCR</span>');
-  } else if (item.ocrStatus === 'needs_ai') {
+  } else if (item.ocrStatus === 'needs_local' || item.ocrStatus === 'needs_ai') {
     const failSuffix = Number(item.failedPages) > 0 ? ` (${item.failedPages} pág.)` : '';
-    badges.push(`<span class="lib-ocr-badge lib-ocr-badge--needs-ai" title="OCR off-line falhou ou encontrou erro — encaminhado para IA">Enviar p/ IA${failSuffix}</span>`);
+    badges.push(`<span class="lib-ocr-badge lib-ocr-badge--needs-ai" title="O OCR automático não resolveu — correção local no aparelho ou edição manual">Correção local${failSuffix}</span>`);
   } else {
     badges.push('<span class="lib-src-badge lib-src-badge--pending">Não verificado</span>');
   }
@@ -95,7 +142,7 @@ function renderOcrStatusBadge(item) {
     badges.push(`<span class="lib-ocr-badge lib-ocr-badge--spread" title="Etapa 2: folha dupla deitada confirmada pelo conteúdo e pela calha central">2. Págs. duplas (${item.normalSpreadPagesCount})</span>`);
   }
   if (item.uncertainSpreadPagesCount > 0) {
-    badges.push(`<span class="lib-ocr-badge lib-ocr-badge--needs-ai" title="Folha possivelmente dupla sem confirmação segura: não será cortada; revisão ou IA gratuita">Dúvida sem cortar (${item.uncertainSpreadPagesCount})</span>`);
+    badges.push(`<span class="lib-ocr-badge lib-ocr-badge--needs-ai" title="Folha possivelmente dupla sem confirmação segura: não será cortada automaticamente; use a correção local ou a edição manual">Dúvida sem cortar (${item.uncertainSpreadPagesCount})</span>`);
   }
   if (item.singleVerticalPagesCount > 0) {
     badges.push(`<span class="lib-src-badge lib-src-badge--pending" title="Página simples com texto na vertical: não entra na etapa 1 e não é virada/cortada automaticamente">Simples vertical (${item.singleVerticalPagesCount})</span>`);
@@ -111,7 +158,7 @@ export function mountLibraryOcrAuditView({
   containerEl,
   personalGroups = [],
   initialPersonal = '',
-  modelId = 'gemini-3.5-flash-lite',
+  modelId = '', // compatibilidade com quem monta a tela; este fluxo é 100% local, sem IA
   onOpenBook = null,
   onCatalogMutated = () => {},
   onMinimize = null,
@@ -154,7 +201,7 @@ export function mountLibraryOcrAuditView({
     globalCache: { cachedPages: 0, cachedBooks: 0, sizeBytes: 0 },
     loading: true,
     singleBusyPath: '',
-    singleBusyKind: '', // 'ai' | 'recheck'
+    singleBusyKind: '', // 'local' | 'recheck'
     resetReport: null,
     job: initJob
   };
@@ -271,7 +318,8 @@ export function mountLibraryOcrAuditView({
       if (state.subTab === 'stage1_rotated_spread') return Boolean(it.stage1RotatedSpread);
       if (state.subTab === 'stage2_double_pages') return Boolean(it.stage2DoublePages || it.uncertainSpreadPagesCount > 0);
       if (state.subTab === 'stage3_native_ocr') {
-        return Boolean(it.stage3NativeOcr || it.uncertainSpreadPagesCount > 0 || it.ocrStatus === 'needs_ai');
+        return Boolean(it.stage3NativeOcr || it.uncertainSpreadPagesCount > 0 ||
+          it.ocrStatus === 'needs_local' || it.ocrStatus === 'needs_ai');
       }
       if (state.subTab === 'ready') {
         if (!it.ready) return false;
@@ -303,11 +351,11 @@ export function mountLibraryOcrAuditView({
         <span class="lib-ai-stat-label">Etapas 1 / 2 / 3</span>
         <strong class="lib-ai-stat-val">${formatNumber(c.stage1RotatedSpread)} / ${formatNumber(c.stage2DoublePages)} / ${formatNumber(c.stage3NativeOcr)}</strong>
         <span class="lib-ai-stat-sub">
-          Separar: ${formatNumber(c.separatorQueue)} • Dúvida sem cortar: ${formatNumber(c.uncertainSpread)} • IA: ${formatNumber(c.needsAi)} • A verificar: ${formatNumber(c.pendingAuditTotal)}
+          Separar: ${formatNumber(c.separatorQueue)} • Dúvida sem cortar: ${formatNumber(c.uncertainSpread)} • Correção local: ${formatNumber(c.needsAi)} • A verificar: ${formatNumber(c.pendingAuditTotal)}
         </span>
       </div>
       <div class="lib-ai-stat-card">
-        <span class="lib-ai-stat-label">Cache Local (0 tokens)</span>
+        <span class="lib-ai-stat-label">Cache Local (sem internet)</span>
         <strong class="lib-ai-stat-val">${formatBytes(gc.sizeBytes)}</strong>
         <span class="lib-ai-stat-sub">
           ${formatNumber(gc.cachedPages)} pág. em ${formatNumber(gc.cachedBooks)} PDF(s)
@@ -337,7 +385,9 @@ export function mountLibraryOcrAuditView({
         <strong>Três tarefas preliminares, nesta ordem:</strong><br/>
         <strong>1. Texto na vertical:</strong> somente folha dupla girada na vertical (duas páginas numa folha só). Primeiro girar para a orientação de leitura. Página simples com texto vertical não entra aqui e nunca é cortada.<br/>
         <strong>2. Páginas duplas:</strong> separar esquerda/direita somente folha confirmada pelo conteúdo e pela calha central. Na dúvida, a folha fica inteira.<br/>
-        <strong>3. Verificar OCR nativo:</strong> por último, conferir o texto/OCR já presente; o que faltar, e as folhas duvidosas, vão para a IA gratuita.<br/>
+        <strong>3. Verificar OCR nativo:</strong> por último, conferir o texto/OCR já presente; o que faltar é corrigido com OCR local, no próprio aparelho.<br/>
+        <strong>Tudo local, sem IA e sem internet:</strong> a formatação original é preservada (recorte vetorial nas etapas 1-2; imagem original com camada de texto na etapa 3). Em livros grandes pode demorar — acompanhe o progresso e use Pausar/Parar quando precisar.<br/>
+        Se a correção automática não ficar boa, o botão <strong>Editar manualmente</strong> aparece no livro (somente depois da tentativa do aplicativo) para você marcar folha, calha ou regiões de texto com o dedo/caneta.<br/>
         Um livro só é <strong>pronto</strong> depois das três verificações. Ele pode aparecer em mais de uma etapa, mas o tratamento segue 1 → 2 → 3.
       </div>
 
@@ -384,13 +434,13 @@ export function mountLibraryOcrAuditView({
               <input type="checkbox" id="lib-ocr-rtl" ${state.rightToLeft ? 'checked' : ''} />
               Hebraico (direita → esquerda)
             </label>
-            <button type="button" class="lib-btn lib-btn--soft lib-btn--sm" id="lib-ocr-ai-batch" ${c.needsAi <= 0 ? 'disabled' : ''} title="Etapa 3: corrige falta de OCR/texto e folha duvidosa usando somente créditos gratuitos. Folha dupla confirmada é tratada antes pelo separador.">
-              Etapa 3: IA gratuita (${c.needsAi > 0 ? (state.ocrBatchLimit === 0 ? `todos • ${formatNumber(c.needsAi)}` : `até ${Math.min(state.ocrBatchLimit, c.needsAi)}`) : '0'})
+            <button type="button" class="lib-btn lib-btn--soft lib-btn--sm" id="lib-ocr-local-batch" ${c.needsAi <= 0 ? 'disabled' : ''} title="Etapa 3: corrige falta de OCR/texto com OCR local, no próprio aparelho, preservando a imagem original. Pode demorar em livros grandes. Folha dupla confirmada é tratada antes pelo separador.">
+              Etapa 3: OCR local (${c.needsAi > 0 ? (state.ocrBatchLimit === 0 ? `todos • ${formatNumber(c.needsAi)}` : `até ${Math.min(state.ocrBatchLimit, c.needsAi)}`) : '0'})
             </button>
             <button type="button" class="lib-btn lib-btn--danger lib-btn--sm" id="lib-ocr-reset-corrections" ${!geomOk ? 'disabled' : ''} title="Apaga somente os PDFs gerados pelo app nas pastas de destino e limpa o estado de auditoria. Os originais nunca são apagados.">
               Resetar correções
             </button>
-            <select class="lib-ai-select" id="lib-ocr-limit-sel" style="width:136px;min-height:30px;font-size:12px;" aria-label="Limite do lote local (0 tokens IA)">
+            <select class="lib-ai-select" id="lib-ocr-limit-sel" style="width:136px;min-height:30px;font-size:12px;" aria-label="Limite do lote de correção local">
               ${[3, 5, 10, 20, 40].map((n) => `<option value="${n}"${state.ocrBatchLimit === n ? ' selected' : ''}>Lote: ${n}</option>`).join('')}
               <option value="0"${state.ocrBatchLimit === 0 ? ' selected' : ''}>Contínuo (todos)</option>
             </select>
@@ -495,13 +545,17 @@ export function mountLibraryOcrAuditView({
       });
     });
 
-    controlsEl.querySelector('#lib-ocr-ai-batch')?.addEventListener('click', () => {
-      startAiOcrRecoveryBatch({
+    controlsEl.querySelector('#lib-ocr-local-batch')?.addEventListener('click', () => {
+      const startLocalBatch = resolveLocalOcrBatchFn();
+      if (typeof startLocalBatch !== 'function') {
+        onToast(LOCAL_OCR_UNAVAILABLE_MSG);
+        return;
+      }
+      // Mesmo mecanismo de lote existente: progresso, Pausar/Retomar/Parar.
+      startLocalBatch({
         personalFilter: state.personalFilter,
         searchQuery: state.searchQuery,
-        limit: state.ocrBatchLimit,
-        modelId,
-        maxPagesLimit: 40
+        limit: state.ocrBatchLimit
       });
     });
 
@@ -568,7 +622,7 @@ export function mountLibraryOcrAuditView({
     const tabs = [
       { id: 'stage1_rotated_spread', label: `1. Folha dupla girada (${formatNumber(c.stage1RotatedSpread)})` },
       { id: 'stage2_double_pages', label: `2. Páginas duplas (${formatNumber(c.stage2DoublePages)}${c.uncertainSpread ? ` + ${formatNumber(c.uncertainSpread)} dúvida` : ''})` },
-      { id: 'stage3_native_ocr', label: `3. OCR nativo / IA (${formatNumber(c.stage3NativeOcr)}${c.uncertainSpread ? ` + ${formatNumber(c.uncertainSpread)} dúvida` : ''})` },
+      { id: 'stage3_native_ocr', label: `3. OCR nativo / local (${formatNumber(c.stage3NativeOcr)}${c.uncertainSpread ? ` + ${formatNumber(c.uncertainSpread)} dúvida` : ''})` },
       { id: 'ready', label: `Já Prontos (${formatNumber(c.ready)})` },
       { id: 'unchecked', label: `A Verificar (${formatNumber(c.pendingAuditTotal)})` },
       { id: 'all', label: `Todos PDFs (${formatNumber(c.totalPdfs)})` }
@@ -652,7 +706,7 @@ export function mountLibraryOcrAuditView({
       } else if (state.subTab === 'stage3_native_ocr') {
         hint = state.counts.pendingAuditTotal > 0
           ? 'Toque em "Verificar etapas 1-3" acima. A verificação do OCR nativo é a última etapa.'
-          : 'Nenhum PDF aguardando OCR/texto ou revisão de folha duvidosa pela IA gratuita.';
+          : 'Nenhum PDF aguardando OCR local ou revisão manual de folha duvidosa.';
       } else if (state.subTab === 'ready' && state.readyFilters.size) {
         hint = 'Nenhum livro já pronto combina com todos os subfiltros marcados. Desmarque algum filtro acima para ampliar.';
       }
@@ -663,7 +717,6 @@ export function mountLibraryOcrAuditView({
     const visibleItems = filtered.slice(0, state.visibleLimit);
     const remaining = Math.max(0, filtered.length - visibleItems.length);
     const jobBusy = Boolean(state.job && state.job.running);
-    const hasFreeKey = isFreeAvailableNow().ok;
 
     const rowsHtml = visibleItems.map((item, idx) => {
       const isRowBusy = state.singleBusyPath === item.path;
@@ -692,12 +745,17 @@ export function mountLibraryOcrAuditView({
               </button>
             ` : ''}
             ${(item.aiQueue && !item.separatorQueue) ? `
-              <button type="button" class="lib-btn lib-btn--sm lib-btn--primary" data-ocr-ai="${idx}" ${(!hasFreeKey || jobBusy || isRowBusy) ? 'disabled' : ''} title="${hasFreeKey ? 'Etapa 3: corrigir falta de OCR/texto ou folha duvidosa usando somente créditos gratuitos' : 'Configure a chave gratuita (Free Tier) em Configurações → IA — este fluxo nunca usa a instância paga'}">
-                <span>Enviar p/ IA (gratuito)</span>
+              <button type="button" class="lib-btn lib-btn--sm lib-btn--primary" data-ocr-local="${idx}" ${(jobBusy || isRowBusy) ? 'disabled' : ''} title="Etapa 3: corrigir falta de OCR/texto com OCR local, no próprio aparelho, preservando a imagem original. Pode demorar em livros grandes.">
+                <span>Corrigir localmente</span>
               </button>
             ` : ''}
             ${(item.aiQueue && item.separatorQueue) ? `
-              <span style="font-size:11.5px;color:var(--text-muted);">Etapa 3 depois de separar</span>
+              <span style="font-size:11.5px;color:var(--text-muted);">Etapa 3 local depois de separar</span>
+            ` : ''}
+            ${canEditManually(item) ? `
+              <button type="button" class="lib-btn lib-btn--sm" data-ocr-manual="${idx}" ${(jobBusy || isRowBusy) ? 'disabled' : ''} title="Recurso manual, para depois da tentativa automática: marcar folha, calha ou regiões de texto com o dedo/caneta e corrigir localmente, sem IA">
+                <span>Editar manualmente</span>
+              </button>
             ` : ''}
 
             <button type="button" class="lib-btn lib-btn--sm" data-ocr-recheck="${idx}" ${jobBusy || isRowBusy ? 'disabled' : ''} title="Reverificar as etapas 1, 2 e 3, nesta ordem">
@@ -733,10 +791,13 @@ export function mountLibraryOcrAuditView({
     }
   }
 
-  async function refreshData() {
+  async function refreshData({ preservePlace = false, scrollTop = null } = {}) {
     if (destroyed) return;
+    const keptScrollTop = preservePlace
+      ? (typeof scrollTop === 'number' ? scrollTop : (listEl ? listEl.scrollTop : 0))
+      : 0;
     state.loading = true;
-    state.visibleLimit = RENDER_PAGE_SIZE;
+    if (!preservePlace) state.visibleLimit = RENDER_PAGE_SIZE;
     renderList();
 
     try {
@@ -754,7 +815,8 @@ export function mountLibraryOcrAuditView({
       rebuildItemsIndex();
 
       // Seleciona automaticamente uma aba com itens se a aba inicial estiver vazia
-      if (state.subTab === 'stage1_rotated_spread' && state.counts.stage1RotatedSpread === 0) {
+      // (nunca ao voltar da edição manual: aba/filtros/rolagem são preservados)
+      if (!preservePlace && state.subTab === 'stage1_rotated_spread' && state.counts.stage1RotatedSpread === 0) {
         if (state.counts.stage2DoublePages > 0 || state.counts.uncertainSpread > 0) state.subTab = 'stage2_double_pages';
         else if (state.counts.stage3NativeOcr > 0) state.subTab = 'stage3_native_ocr';
         else if (state.counts.pendingAuditTotal > 0) state.subTab = 'unchecked';
@@ -769,7 +831,7 @@ export function mountLibraryOcrAuditView({
         renderStats();
         renderControls();
         renderTabs();
-        renderList({ preserveScrollTop: 0 });
+        renderList({ preserveScrollTop: preservePlace ? keptScrollTop : 0 });
       }
     }
   }
@@ -819,11 +881,41 @@ export function mountLibraryOcrAuditView({
       return;
     }
 
-    const aiBtn = ev.target.closest('[data-ocr-ai]');
-    if (aiBtn) {
-      const item = filtered[Number(aiBtn.getAttribute('data-ocr-ai'))];
+    const localBtn = ev.target.closest('[data-ocr-local]');
+    if (localBtn) {
+      const item = filtered[Number(localBtn.getAttribute('data-ocr-local'))];
       if (item) {
-        startAiOcrRecoveryForBook(item, { modelId, maxPagesLimit: 40 });
+        const startLocalBook = resolveLocalOcrBookFn();
+        if (typeof startLocalBook !== 'function') {
+          onToast(LOCAL_OCR_UNAVAILABLE_MSG);
+        } else {
+          // Mesmo mecanismo de lote existente: progresso, Pausar/Retomar/Parar.
+          startLocalBook(item, {});
+        }
+      }
+      return;
+    }
+
+    const manualBtn = ev.target.closest('[data-ocr-manual]');
+    if (manualBtn) {
+      const item = filtered[Number(manualBtn.getAttribute('data-ocr-manual'))];
+      if (!item) return;
+      // Editor abre ACIMA do Organizador; ao voltar, mesma aba, mesmos
+      // filtros/subfiltros e mesma rolagem (estado não é tocado aqui).
+      const keptScrollTop = listEl ? listEl.scrollTop : 0;
+      try {
+        const result = await openLibraryManualFixEditor({
+          book: item,
+          initialMode: manualInitialMode(item),
+          rightToLeft: state.rightToLeft,
+          onToast
+        });
+        if (result && result.applied && !destroyed) {
+          onCatalogMutated();
+          await refreshData({ preservePlace: true, scrollTop: keptScrollTop });
+        }
+      } catch (err) {
+        onToast((err && err.message) || 'Não foi possível abrir o editor manual.');
       }
       return;
     }

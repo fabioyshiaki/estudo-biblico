@@ -516,7 +516,8 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
         " (paginas separadas)",
         " (texto vertical corrigido)",
         " (corrigido e separado)",
-        " (corrigido por ia)"
+        " (corrigido por ia)",
+        " (ocr local)"
     };
 
     /** true somente para nome de PDF com sufixo gerado pelo app (repetido ou não). */
@@ -1065,7 +1066,13 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
         } catch (Exception ignored) {
         }
         row.put("correctedFromPath", correctedFrom == null ? "" : correctedFrom);
-        row.put("isCorrectedVersion", correctedFrom != null && !correctedFrom.trim().isEmpty());
+        // Etiqueta "Corrigido" da estante: vínculo gravado OU sufixo gerado
+        // pelo app no nome do arquivo (corrigido ainda sem vínculo, ex.:
+        // separação com folha duvidosa). Derivação barata por linha
+        // devolvida (página da estante), sem custo sobre o catálogo todo.
+        row.put("isCorrectedVersion",
+            (correctedFrom != null && !correctedFrom.trim().isEmpty())
+                || isGeneratedCorrectedFileName(c.isNull(2) ? "" : c.getString(2)));
         return row;
     }
 

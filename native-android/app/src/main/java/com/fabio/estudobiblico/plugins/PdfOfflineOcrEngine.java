@@ -4,6 +4,10 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.ColorMatrix;
+import android.graphics.ColorMatrixColorFilter;
+import android.graphics.Matrix;
+import android.graphics.Paint;
 import android.graphics.pdf.PdfRenderer;
 import android.os.ParcelFileDescriptor;
 import android.os.Process;
@@ -342,18 +346,85 @@ public class PdfOfflineOcrEngine {
             canvas.drawColor(Color.WHITE);
             page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT);
 
-            InputImage image = InputImage.fromBitmap(bmp, 0);
-            Text result;
-            synchronized (ocrLock) {
-                TextRecognizer recognizer = getOrCreateRecognizerLocked();
-                result = Tasks.await(recognizer.process(image), OCR_TIMEOUT_SEC, TimeUnit.SECONDS);
+            // OCR local em passadas: original; se a leitura for fraca,
+            // contraste reforçado e orientações giradas, ficando com a
+            // melhor. Tudo no aparelho (ML Kit Latin), sem enviar nada.
+            String best = ocrBitmapText(bmp);
+            if (countNonSpaceChars(best) < 80) {
+                Bitmap contrast = contrastBitmap(bmp);
+                if (contrast != null) {
+                    try {
+                        String alt = ocrBitmapText(contrast);
+                        if (countNonSpaceChars(alt) > countNonSpaceChars(best) * 1.15f) best = alt;
+                    } finally {
+                        contrast.recycle();
+                    }
+                }
             }
-            return result != null ? normalizeExtractedText(result.getText()) : "";
+            if (countNonSpaceChars(best) < 40) {
+                for (int deg : new int[] { 90, 270, 180 }) {
+                    Bitmap rotated = null;
+                    try {
+                        Matrix m = new Matrix();
+                        m.postRotate(deg);
+                        rotated = Bitmap.createBitmap(bmp, 0, 0, bmp.getWidth(), bmp.getHeight(), m, true);
+                        String alt = ocrBitmapText(rotated);
+                        if (countNonSpaceChars(alt) > Math.max(40, countNonSpaceChars(best) * 1.3f)) {
+                            best = alt;
+                        }
+                    } catch (Exception ignored) {
+                    } finally {
+                        if (rotated != null) rotated.recycle();
+                    }
+                }
+            }
+            return best;
         } catch (Exception e) {
             return "";
         } finally {
             if (bmp != null) bmp.recycle();
             if (page != null) try { page.close(); } catch (Exception ignored) {}
+        }
+    }
+
+    private String ocrBitmapText(Bitmap bmp) {
+        try {
+            Text result;
+            synchronized (ocrLock) {
+                TextRecognizer recognizer = getOrCreateRecognizerLocked();
+                result = Tasks.await(
+                    recognizer.process(InputImage.fromBitmap(bmp, 0)),
+                    OCR_TIMEOUT_SEC, TimeUnit.SECONDS);
+            }
+            return result != null ? normalizeExtractedText(result.getText()) : "";
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    /** Cinza + contraste reforçado para escaneamento fraco/amarelado. */
+    private static Bitmap contrastBitmap(Bitmap src) {
+        try {
+            Bitmap out = Bitmap.createBitmap(src.getWidth(), src.getHeight(), Bitmap.Config.ARGB_8888);
+            Canvas canvas = new Canvas(out);
+            canvas.drawColor(Color.WHITE);
+            ColorMatrix matrix = new ColorMatrix();
+            matrix.setSaturation(0f);
+            float contrast = 1.45f;
+            float translate = (-0.5f * contrast + 0.5f) * 255f;
+            ColorMatrix contrastMatrix = new ColorMatrix(new float[] {
+                contrast, 0, 0, 0, translate,
+                0, contrast, 0, 0, translate,
+                0, 0, contrast, 0, translate,
+                0, 0, 0, 1, 0
+            });
+            matrix.postConcat(contrastMatrix);
+            Paint paint = new Paint();
+            paint.setColorFilter(new ColorMatrixColorFilter(matrix));
+            canvas.drawBitmap(src, 0, 0, paint);
+            return out;
+        } catch (Exception e) {
+            return null;
         }
     }
 
