@@ -21,6 +21,10 @@ let tabsCountEl = null;
 let overviewEl = null;
 let backListenerHandle = null;
 let onFallbackExit = null;
+// Interceptadores do Voltar Android (ex.: sair do Street View para o mapa
+// sem fechar a tela): consultados antes da navegação entre abas; devolver
+// true consome o toque. Registrar devolve a função de remover.
+const androidBackInterceptors = [];
 
 function escapeHtml(str) {
   return String(str || '')
@@ -815,7 +819,22 @@ export function openTabsOverview() {
   renderTabsOverviewContent();
 }
 
+export function registerAndroidBackInterceptor(fn) {
+  if (typeof fn !== 'function') return () => {};
+  androidBackInterceptors.push(fn);
+  return () => {
+    const idx = androidBackInterceptors.indexOf(fn);
+    if (idx >= 0) androidBackInterceptors.splice(idx, 1);
+  };
+}
+
 export function handleAndroidBackNavigation() {
+  for (let i = androidBackInterceptors.length - 1; i >= 0; i -= 1) {
+    try {
+      if (androidBackInterceptors[i]()) return true;
+    } catch (err) { /* interceptador quebrado não trava o Voltar */ }
+  }
+
   if (overviewEl) {
     closeTabsOverview();
     return true;

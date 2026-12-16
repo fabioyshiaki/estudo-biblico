@@ -4,6 +4,7 @@ import { createMapRoutesController } from './map-routes-panel.js';
 import { createMapToolsController } from './map-tools-overlay.js';
 import { renderLocationInfoCard } from './map-place-card.js';
 import { createGoogleMapsEngine, isGoogleMapsAvailable } from './google-maps-engine.js';
+import { registerAndroidBackInterceptor } from './app-tabs-manager.js';
 import { renderUiIcon } from './ui-icons.js';
 import {
   ensureRichMapPlaceStyles,
@@ -356,6 +357,11 @@ export function openMapViewerModal({
   let googleEngine = null;
   let googleActive = false;
   let googleActivating = false;
+  // Street View ativo: controles do mapa/atlas somem e só fica o botão
+  // "Voltar ao mapa" (a seta nativa do Google ficava atrás dos +/-).
+  let streetViewActive = false;
+  let streetViewReturnState = null; // { camera, pinName, baseLayerId }
+  let unregisterBackInterceptor = null;
 
   let rawZoom = 1;
   let rawPanX = 0;
@@ -842,6 +848,12 @@ export function openMapViewerModal({
       window.removeEventListener('keydown', keyHandler);
       keyHandler = null;
     }
+    if (unregisterBackInterceptor) {
+      unregisterBackInterceptor();
+      unregisterBackInterceptor = null;
+    }
+    streetViewActive = false;
+    streetViewReturnState = null;
     baseTileLayer = null;
     baseOverlayTileLayer = null;
     if (googleEngine) {
@@ -1139,9 +1151,105 @@ export function openMapViewerModal({
     }
   }
 
+  // -- Street View: entrar/sair sem perder o mapa ---------------------------
+
+  function captureStreetViewReturnState() {
+    streetViewReturnState = {
+      camera: currentCamera(),
+      pinName: focusedPin ? focusedPin.name : '',
+      baseLayerId: uiPrefs.baseLayerId
+    };
+  }
+
+  function syncStreetViewUi() {
+    const mainArea = document.getElementById('map-main-area');
+    if (mainArea) mainArea.classList.toggle('is-streetview', streetViewActive);
+    const backBtn = document.getElementById('map-streetview-back');
+    if (backBtn) backBtn.classList.toggle('hidden', !streetViewActive);
+    syncOpacityBar();
+  }
+
+  function restoreAfterStreetView() {
+    const saved = streetViewReturnState;
+    streetViewReturnState = null;
+    if (googleEngine) {
+      if (saved && saved.camera) {
+        googleEngine.setView(saved.camera.lat, saved.camera.lng, saved.camera.zoom || 6);
+      }
+      googleEngine.setFocusedPin(saved && saved.pinName ? saved.pinName : (focusedPin ? focusedPin.name : ''));
+      googleEngine.resize();
+    }
+    syncOpacityBar();
+    if (infoCardMode) renderInfoCard();
+    persistMapState();
+  }
+
+  function enterStreetView() {
+    if (!googleEngine || !focusedPin || streetViewActive) return;
+    captureStreetViewReturnState();
+    closeTopDropdowns();
+    showLayersPopover = false;
+    renderLayersPopover();
+    openDrawer = '';
+    renderDrawer();
+    const res = googleEngine.openStreetView(focusedPin.lat, focusedPin.lng);
+    if (res && res.ok === false) {
+      streetViewActive = false;
+      streetViewReturnState = null;
+      syncStreetViewUi();
+      eventBus.emit(EVENTS.TOAST, res.reason || 'Street View indisponível aqui.');
+      return;
+    }
+    streetViewActive = true;
+    syncStreetViewUi();
+  }
+
+  // Sai do panorama para o mapa (botão, Escape ou Voltar do Android),
+  // restaurando câmera/pino/camada de antes de entrar. Idempotente.
+  function exitStreetView() {
+    if (!streetViewActive && !(googleEngine && googleEngine.isStreetViewOpen())) return false;
+    streetViewActive = false;
+    if (googleEngine) googleEngine.closeStreetView();
+    syncStreetViewUi();
+    restoreAfterStreetView();
+    return true;
+  }
+
+  // Entrada pelo pegman ou saída pela seta nativa do Google também passam
+  // por aqui (ouvinte visible_changed do motor), com a mesma restauração.
+  function handleStreetViewChanged(visible) {
+    if (isClosed) return;
+    if (visible) {
+      if (streetViewActive) return;
+      captureStreetViewReturnState();
+      closeTopDropdowns();
+      showLayersPopover = false;
+      renderLayersPopover();
+      openDrawer = '';
+      renderDrawer();
+      streetViewActive = true;
+      syncStreetViewUi();
+      return;
+    }
+    if (!streetViewActive) return;
+    streetViewActive = false;
+    syncStreetViewUi();
+    restoreAfterStreetView();
+  }
+
+  // Voltar do Android dentro do Street View só sai do panorama.
+  unregisterBackInterceptor = registerAndroidBackInterceptor(() => {
+    if (!streetViewActive) return false;
+    return exitStreetView();
+  });
+
   keyHandler = (ev) => {
     if (ev.key === 'Escape') {
-      if (activeTopMenu) {
+      if (streetViewActive) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        exitStreetView();
+      } else if (activeTopMenu) {
         closeTopDropdowns();
       } else if (toolsCtrl.isRulerActive()) {
         toolsCtrl.setRulerActive(false);
@@ -1213,6 +1321,14 @@ function renderShell() {
           <div class="map-leaflet-host map-google-host hidden" id="map-google-host"></div>
 
           <div class="map-raw-stage hidden" id="map-raw-stage"></div>
+
+          <button type="button" class="map-streetview-back hidden" id="map-streetview-back" aria-label="Voltar ao mapa" title="Voltar ao mapa">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="19" y1="12" x2="5" y2="12"></line>
+              <polyline points="12 19 5 12 12 5"></polyline>
+            </svg>
+            <span>Voltar ao mapa</span>
+          </button>
 
           <div class="map-float-left" id="map-float-left">
             <div class="map-float-stack">
@@ -1312,6 +1428,10 @@ function renderShell() {
       showLayersPopover = false;
       openDrawer = openDrawer === 'folder' ? '' : 'folder';
       renderDrawersAndResize();
+    });
+
+    document.getElementById('map-streetview-back')?.addEventListener('click', () => {
+      exitStreetView();
     });
 
     document.getElementById('map-layers-btn')?.addEventListener('click', () => {
@@ -2118,11 +2238,7 @@ function renderShell() {
     });
 
     pop.querySelector('#map-google-streetview')?.addEventListener('click', () => {
-      if (!googleEngine || !focusedPin) return;
-      showLayersPopover = false;
-      renderLayersPopover();
-      const res = googleEngine.openStreetView(focusedPin.lat, focusedPin.lng);
-      if (res && res.ok === false) eventBus.emit(EVENTS.TOAST, res.reason || 'Street View indisponível aqui.');
+      enterStreetView();
     });
 
     pop.querySelector('#map-google-route')?.addEventListener('click', async () => {
@@ -2213,7 +2329,7 @@ function renderShell() {
     );
 
     if (!bar) return;
-    bar.classList.toggle('hidden', !hasImg || viewMode !== 'geo');
+    bar.classList.toggle('hidden', !hasImg || viewMode !== 'geo' || streetViewActive);
 
     const pct = Math.round(uiPrefs.overlayOpacity * 100);
     if (toggleBtn) {
@@ -2459,6 +2575,7 @@ function renderShell() {
             if (infoCardMode) { infoCardMode = ''; renderInfoCard(); }
           },
           onCameraChanged: () => { if (!isClosed && googleActive) persistMapState(); },
+          onStreetViewChanged: (visible) => handleStreetViewChanged(visible),
           onError: (err) => {
             if (!isClosed && googleActive) fallbackFromGoogle(err && err.reason);
           }
@@ -2488,6 +2605,9 @@ function renderShell() {
 
   function fallbackFromGoogle(reason) {
     googleActive = false;
+    streetViewActive = false;
+    streetViewReturnState = null;
+    syncStreetViewUi();
     showGoogleHost(false);
     if (isGoogleBaseLayer(getActiveBaseLayerConfig())) {
       uiPrefs = saveMapUiPrefs({ baseLayerId: 'osm' });
@@ -2502,7 +2622,10 @@ function renderShell() {
     if (!googleActive) { showGoogleHost(false); return; }
     const cam = currentCamera();
     googleActive = false;
+    streetViewActive = false;
+    streetViewReturnState = null;
     if (googleEngine) googleEngine.closeStreetView();
+    syncStreetViewUi();
     showGoogleHost(false);
     if (leafletMap && cam) {
       leafletMap.setView([cam.lat, cam.lng], cam.zoom || 6, { animate: false });

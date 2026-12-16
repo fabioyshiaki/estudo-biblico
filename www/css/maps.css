@@ -584,6 +584,43 @@
   color: #ffffff;
 }
 
+/* Street View ativo: só o botão de voltar ao mapa fica visível; controles
+   do mapa/atlas somem (a seta nativa do Google ficava atrás dos +/-). */
+.map-streetview-back {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 0 18px 0 14px;
+  border-radius: 999px;
+  border: 1px solid var(--map-float-border);
+  background: var(--map-float-bg);
+  color: var(--map-float-fg);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3);
+  font-family: var(--font-ui);
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.map-streetview-back.hidden {
+  display: none;
+}
+
+.map-main-area.is-streetview .map-float-left,
+.map-main-area.is-streetview .map-float-right,
+.map-main-area.is-streetview .map-opacity-bar,
+.map-main-area.is-streetview .map-layers-popover,
+.map-main-area.is-streetview .map-info-card {
+  display: none !important;
+}
+
 /* Barra flutuante de controle de transparência da sobreposição histórica */
 .map-opacity-bar {
   position: absolute;

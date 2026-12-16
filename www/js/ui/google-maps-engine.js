@@ -601,6 +601,8 @@ function mapGeocodeResult(result) {
  * @param {({lat: number, lng: number}) => void} [options.onMapClick]
  * @param {(camera: object) => void} [options.onCameraChanged] No evento `idle` do mapa.
  * @param {({code: string, reason: string}) => void} [options.onError] Falha de autenticação posterior.
+ * @param {(visible: boolean) => void} [options.onStreetViewChanged] Panorama abriu/fechou
+ *   (botão do app, pegman arrastado ou seta nativa do Street View).
  * @param {boolean} [options.showInfoWindowOnClick] Abre balão com nome/coordenadas ao clicar no pino.
  * @param {number} [options.timeoutMs] Tempo máximo do carregamento da API.
  */
@@ -618,6 +620,11 @@ export function createGoogleMapsEngine(options = {}, deps) {
   let destroyed = false;
   let initPromise = null;
   let authListenerActive = false;
+  // Street View: um único panorama (o do próprio mapa), estado deduplicado
+  // para o chamador mostrar/esconder controles sem duplicar panorama.
+  let streetViewVisible = false;
+  let streetViewPanorama = null;
+  let streetViewListener = null;
 
   // Estado pendente: pode ser definido antes do init e é reaplicado nele
   // (inclusive após destroy + novo init).
@@ -646,6 +653,52 @@ export function createGoogleMapsEngine(options = {}, deps) {
 
   function notReadyFailure() {
     return failure('NOT_INITIALIZED', 'O Google Maps ainda não foi inicializado.');
+  }
+
+  // -- Street View (estado único, sem duplicar panorama) --------------------
+
+  function notifyStreetViewChanged(visible) {
+    const next = Boolean(visible);
+    if (streetViewVisible === next) return;
+    streetViewVisible = next;
+    if (typeof opts.onStreetViewChanged === 'function') {
+      try { opts.onStreetViewChanged(next); } catch (err) { /* noop */ }
+    }
+  }
+
+  function panoramaVisible(panorama) {
+    try {
+      return Boolean(panorama && typeof panorama.getVisible === 'function' && panorama.getVisible());
+    } catch (err) {
+      return false;
+    }
+  }
+
+  // Liga o ouvinte uma vez por panorama: cobre entrada pelo pegman e saída
+  // pela seta nativa do Google, não só pelos métodos deste motor.
+  function ensureStreetViewListener(panorama) {
+    if (!panorama || streetViewPanorama === panorama) return;
+    const g = google();
+    if (streetViewListener && g && g.maps.event && typeof g.maps.event.removeListener === 'function') {
+      try { g.maps.event.removeListener(streetViewListener); } catch (err) { /* noop */ }
+    }
+    streetViewPanorama = panorama;
+    streetViewListener = null;
+    if (typeof panorama.addListener === 'function') {
+      try {
+        streetViewListener = panorama.addListener('visible_changed', () => {
+          notifyStreetViewChanged(panoramaVisible(panorama));
+        });
+      } catch (err) { /* sem ouvinte: open/close ainda avisam */ }
+    }
+  }
+
+  function currentPanorama() {
+    if (!map || typeof map.getStreetView !== 'function') return null;
+    let panorama = null;
+    try { panorama = map.getStreetView(); } catch (err) { panorama = null; }
+    if (panorama) ensureStreetViewListener(panorama);
+    return panorama;
   }
 
   // -- Pinos ---------------------------------------------------------------
@@ -974,6 +1027,7 @@ export function createGoogleMapsEngine(options = {}, deps) {
       }
     });
 
+    currentPanorama();
     renderPins();
     renderOverlay();
     return { ok: true, jaCarregado: Boolean(loaded.jaCarregado), jaInicializado: false };
@@ -1150,11 +1204,11 @@ export function createGoogleMapsEngine(options = {}, deps) {
         + 'está ativada no projeto dela (a chave específica de Street View vale só para a foto estática).'
       );
       if (!position) return failure('INVALID_POINTS', 'Informe um ponto válido para abrir o Street View.');
-      if (!map || typeof map.getStreetView !== 'function') return unavailable();
-      const panorama = map.getStreetView();
+      const panorama = currentPanorama();
       if (!panorama) return unavailable();
       const pov = povOptions && typeof povOptions === 'object' ? povOptions : {};
       try {
+        // Mesmo panorama sempre: reabrir só move a vista, nunca empilha outro.
         panorama.setPosition(position);
         panorama.setPov({
           heading: Number.isFinite(Number(pov.heading)) ? Number(pov.heading) : 0,
@@ -1163,23 +1217,33 @@ export function createGoogleMapsEngine(options = {}, deps) {
         if (Number.isFinite(Number(pov.zoom)) && typeof panorama.setZoom === 'function') {
           panorama.setZoom(Number(pov.zoom));
         }
-        panorama.setVisible(true);
+        if (!panoramaVisible(panorama)) panorama.setVisible(true);
+        notifyStreetViewChanged(true);
         return true;
       } catch (err) {
         return unavailable();
       }
     },
 
+    /** Fecha o panorama e volta ao mapa. Idempotente. */
     closeStreetView() {
-      if (!map || typeof map.getStreetView !== 'function') return false;
-      const panorama = map.getStreetView();
-      if (!panorama) return false;
+      const panorama = currentPanorama();
+      if (!panorama) {
+        notifyStreetViewChanged(false);
+        return false;
+      }
       try {
-        panorama.setVisible(false);
+        if (panoramaVisible(panorama) || streetViewVisible) panorama.setVisible(false);
+        notifyStreetViewChanged(false);
         return true;
       } catch (err) {
         return false;
       }
+    },
+
+    isStreetViewOpen() {
+      const panorama = currentPanorama();
+      return panorama ? panoramaVisible(panorama) : streetViewVisible;
     },
 
     /**
@@ -1466,6 +1530,9 @@ export function createGoogleMapsEngine(options = {}, deps) {
     destroy() {
       destroyed = true;
       engine.closeStreetView();
+      streetViewVisible = false;
+      streetViewPanorama = null;
+      streetViewListener = null;
       clearMarkers();
       if (groundOverlay) {
         try { groundOverlay.setMap(null); } catch (err) { /* noop */ }
