@@ -219,3 +219,35 @@ select {
   border-radius: 999px !important;
   box-shadow: none !important;
 }
+
+/* Etiquetas de fonte do versículo (Clear-Bible, Septuaginta,
+   STEPBible, Peshitta, BibCrit, BHSA, BDB Raízes, Papéis
+   Cognitivos...) iguais às coloridas (Referências, Personagens,
+   Eventos), a pedido de Fabio em 16/12/2026: mesmo tamanho pequeno,
+   fundo pastel discreto e texto na cor, cada fonte com um tom
+   próprio, sem repetir o azul de Referências, o rosa de
+   Personagens nem o bege de Eventos. */
+button.v-orig-pill {
+  min-height: 0 !important;
+  padding: 3px 10px !important;
+  border: 0 !important;
+  border-radius: 999px !important;
+  box-shadow: none !important;
+  font-size: 11px !important;
+  font-weight: 700;
+  line-height: 1.35;
+  background: #e6ebe8 !important;
+  color: #47665a !important;
+}
+button.v-orig-pill[data-orig-source-id="clear_bible"] { background: #dff0e2 !important; color: #2e6b3e !important; }
+button.v-orig-pill[data-orig-source-id="centerblc_lxx"] { background: #e7e0f5 !important; color: #5b4a8a !important; }
+button.v-orig-pill[data-orig-source-id="stepbible_data"] { background: #d9f0ee !important; color: #1f6f6a !important; }
+button.v-orig-pill[data-orig-source-id="etcbc_peshitta"] { background: #f0e0ec !important; color: #7d4468 !important; }
+button.v-orig-pill[data-orig-source-id="bibcrit"] { background: #e9efd8 !important; color: #5c6b2f !important; }
+button.v-orig-pill[data-orig-source-id="etcbc_bhsa"] { background: #f7efcf !important; color: #7a651f !important; }
+button.v-orig-pill[data-orig-source-id="openscriptures_hebrew_lexicon"] { background: #e2ebe6 !important; color: #47665a !important; }
+button.v-orig-pill[data-orig-source-id="chjensen_semantic_roles"] { background: #e3e6f2 !important; color: #4c5578 !important; }
+button.v-orig-pill[data-orig-source-id="opentext_nt"] { background: #f3e5d8 !important; color: #7d5a36 !important; }
+button.v-orig-pill[data-orig-source-id="centerblc_n1904"] { background: #e6ddf0 !important; color: #654a85 !important; }
+button.v-orig-pill[data-orig-source-id="biblical_sacrifices"] { background: #f9e8d8 !important; color: #8a5a2b !important; }
+button.v-orig-pill[data-orig-source-id="nuberea_unified_grammar"] { background: #ddeee8 !important; color: #2f6b57 !important; }
