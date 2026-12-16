@@ -1661,6 +1661,10 @@
   user-select: none;
   -webkit-user-select: none;
   -webkit-user-drag: none;
+  /* A imagem é só o fundo visual: quem recebe o toque é a camada de texto
+     (seleção) e, sobre passagens, o botão de referência. Sem isto, página
+     sem caixa de texto sob o dedo caía no callout de imagem do WebView. */
+  pointer-events: none;
   transition: filter 0.16s ease;
 }
 
@@ -1719,12 +1723,18 @@
   border-color: rgba(253, 224, 71, 0.85);
 }
 
-/* CAMADA TRANSPARENTE DE TEXTO SELECIONÁVEL SOBRE O PDF */
+/* CAMADA TRANSPARENTE DE TEXTO SELECIONÁVEL SOBRE O PDF
+   Ordem sobre a página: imagem < destaques de busca (z 3) < texto (z 4) <
+   passagens bíblicas clicáveis (z 5, só os botões recebem toque) < selo da
+   página (z 6, sem toque). A seleção por toque longo/arrastar é própria
+   (library-reader-pdf-layer.js); user-select: text mantém mouse/teclado e
+   as alças nativas depois de selecionar. */
 .lib-pdf-text-layer {
   position: absolute;
   inset: 0;
   z-index: 4;
   overflow: hidden;
+  pointer-events: auto;
   user-select: text;
   -webkit-user-select: text;
   line-height: 1;
@@ -1736,6 +1746,7 @@
   white-space: pre;
   transform-origin: 0 0;
   cursor: text;
+  pointer-events: auto;
   user-select: text;
   -webkit-user-select: text;
 }

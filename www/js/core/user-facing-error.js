@@ -225,6 +225,14 @@ function logTechnicalDetail(rawText) {
   } catch (err) { /* console indisponível: segue sem log */ }
 }
 
+// Notas de auditoria se repetem em milhares de livros (mesma frase em
+// 23 mil cartões): memoizar o resultado por texto+reserva evita
+// reanalisar a mesma frase a cada carregamento da lista. Só entrada
+// em texto puro entra no cache — objeto estruturado (folha/motivo)
+// segue o caminho completo. Teto pequeno; encheu, limpa.
+const sanitizeCache = new Map();
+const SANITIZE_CACHE_MAX = 512;
+
 /**
  * Devolve a mensagem segura para a tela.
  * - pt-BR compreensível: intacta;
@@ -242,8 +250,22 @@ export function sanitizeUserMessage(raw, {
   if (!text) {
     return emptyFallback !== undefined ? String(emptyFallback || '') : String(fallback || '');
   }
+  const cacheKey = typeof raw === 'string'
+    ? `${fallback}\u0000${emptyFallback === undefined ? '' : emptyFallback}\u0000${text}`
+    : null;
+  if (cacheKey !== null) {
+    const hit = sanitizeCache.get(cacheKey);
+    if (hit !== undefined) return hit;
+  }
+  const finish = (value) => {
+    if (cacheKey !== null) {
+      if (sanitizeCache.size >= SANITIZE_CACHE_MAX) sanitizeCache.clear();
+      sanitizeCache.set(cacheKey, value);
+    }
+    return value;
+  };
   if (!hasTechnicalMarker(text) && !looksEnglish(text)) {
-    return text;
+    return finish(text);
   }
 
   if (log) logTechnicalDetail(text);
@@ -270,7 +292,7 @@ export function sanitizeUserMessage(raw, {
   if (page > 0 && !new RegExp(`\\b(folha|página|pagina)\\s*${page}\\b`, 'i').test(result)) {
     result = `${result} Folha afetada: ${page}.`;
   }
-  return result;
+  return finish(result);
 }
 
 /** Atalho para `catch (err)`: mensagem do erro saneada com reserva própria. */

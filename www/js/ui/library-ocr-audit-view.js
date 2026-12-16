@@ -32,10 +32,11 @@ import {
   resumePdfOcrAuditJob,
   stopPdfOcrAuditJob,
   loadPdfBooksWithAudit,
+  getCachedPdfBooksWithAudit,
+  invalidatePdfAuditListCache,
   startOfflinePdfAuditScan,
   startSpreadSeparatorForBook,
-  startSpreadSeparatorBatch,
-  invalidateCorrectedBooksCountCache
+  startSpreadSeparatorBatch
 } from '../ai/library-pdf-ocr-audit-engine.js';
 // Namespace para detectar a correção local da etapa 3 sem quebrar a tela se
 // ela ainda não existir nesta versão (erro visível em pt-BR, nunca IA).
@@ -262,10 +263,17 @@ export function mountLibraryOcrAuditView({
       algorithmAttempted: 0,
       correctedBooks: 0,
       correctedBooksInFilter: 0,
-      reviewedApproved: 0
+      reviewedApproved: 0,
+      readyDigital: 0,
+      readyOcrCached: 0,
+      readySingleVertical: 0
     },
     globalCache: { cachedPages: 0, cachedBooks: 0, sizeBytes: 0 },
     loading: true,
+    updating: false, // revalidando atrás da lista já visível
+    partialLoaded: 0, // primeira carga grande: livros já classificados
+    partialTotal: 0,
+    loadError: '',
     singleBusyPath: '',
     singleBusyKind: '', // 'local' | 'recheck'
     resetReport: null,
@@ -285,6 +293,18 @@ export function mountLibraryOcrAuditView({
   const correctionNotesByPath = new Map();
   const openLogDetails = new Set();
   let itemsByKey = new Map();
+  // Filtro da aba memoizado: rolagem e renderização não varrem os
+  // 23 mil itens a cada evento; só quando itens/aba/subfiltros mudam.
+  let itemsVersion = 0;
+  let filteredCache = { key: '', items: [] };
+  let loadSeq = 0;
+  let controlsTimer = null;
+  let lastControlsRenderAt = 0;
+  let lastControlsKey = '';
+  let statsTabsTimer = null;
+  let scrollRaf = 0;
+  let renderedListKey = '';
+  let renderedRowCount = 0;
 
   containerEl.innerHTML = `
     <div class="lib-ai-stats-grid" id="lib-ocr-stats"></div>
@@ -328,74 +348,59 @@ export function mountLibraryOcrAuditView({
     }
   }
 
-  function recomputeCountsFromItems() {
-    const c = {
-      totalPdfs: state.items.length,
-      ready: 0,
-      digital: 0,
-      ocrCached: 0,
-      needsOcr: 0,
-      needsAi: 0,
-      unchecked: 0,
-      pendingRotationCheck: 0,
-      pendingAuditTotal: 0,
-      hasSpread: 0,
-      needsRotation: 0,
-      needsLayoutFix: 0,
-      stage1RotatedSpread: 0,
-      stage2DoublePages: 0,
-      stage3NativeOcr: 0,
-      separatorQueue: 0,
-      separatorOnlyQueue: 0,
-      partialCorrection: 0,
-      uncertainSpread: 0,
-      singleVertical: 0,
-      pendingLayoutCheck: 0,
-      localQueue: 0,
-      needsLocal: 0,
-      manualEligible: 0,
-      algorithmAttempted: 0,
-      // Total de corrigidos é sem busca de texto (aba/botão); a lista
-      // filtrada só alimenta correctedBooksInFilter. Recalcular o total
-      // a partir dos itens da busca fazia a aba oscilar 0/1/2 ao digitar.
-      correctedBooks: state.counts.correctedBooks || 0,
-      correctedBooksInFilter: 0,
-      reviewedApproved: 0
-    };
-    for (const it of state.items) {
-      Object.assign(it, classifyPdfAudit(it, it.audit));
-      if (it.ocrStatus === 'digital') c.digital++;
-      else if (it.ocrStatus === 'ocr_cached') c.ocrCached++;
-      else if (it.ocrStatus === 'needs_ocr') c.needsOcr++;
-      else if (it.ocrStatus === 'unchecked') c.unchecked++;
-      if (it.ready) c.ready++;
-      // Fila local inclui dupla + sem OCR (correção 1→2→3); separar
-      // sozinho nesse caso geraria parcial sem texto.
-      if (it.localQueue) c.needsAi++;
-      if (it.pendingLayoutCheck) {
-        c.pendingLayoutCheck++;
-        c.pendingRotationCheck++;
-      }
-      if (it.hasSpreadPages) c.hasSpread++;
-      if (it.needsRotation) c.needsRotation++;
-      if (it.needsLayoutFix) c.needsLayoutFix++;
-      if (it.stage1RotatedSpread) c.stage1RotatedSpread++;
-      if (it.stage2DoublePages) c.stage2DoublePages++;
-      if (it.stage3NativeOcr) c.stage3NativeOcr++;
-      if (it.separatorQueue) c.separatorQueue++;
-      if (it.separatorOnlyQueue) c.separatorOnlyQueue++;
-      if (it.partialCorrection) c.partialCorrection++;
-      if (it.uncertainSpreadPagesCount > 0) c.uncertainSpread++;
-      if (it.singleVerticalPagesCount > 0) c.singleVertical++;
-      if (it.localQueue) c.localQueue++;
-      if (it.localQueue) c.needsLocal++;
-      if (it.manualEligible) c.manualEligible++;
-      if (it.algorithmAttempted) c.algorithmAttempted++;
-      if (it.isCorrectedBook) c.correctedBooksInFilter++;
-      if (it.reviewedApproved) c.reviewedApproved++;
+  // Contadores por delta: atualização ao vivo de UM livro ajusta só a
+  // contribuição dele. O caminho antigo reclassificava os 23 mil itens
+  // a cada livro atualizado (varredura de 1.000 livros = 23 milhões de
+  // classificações, travando a tela durante a correção/varredura).
+  function addCountContribution(c, it, delta) {
+    if (!it) return;
+    if (it.ocrStatus === 'digital') c.digital += delta;
+    else if (it.ocrStatus === 'ocr_cached') c.ocrCached += delta;
+    else if (it.ocrStatus === 'needs_ocr') c.needsOcr += delta;
+    else if (it.ocrStatus === 'unchecked') c.unchecked += delta;
+    if (it.ready) {
+      c.ready += delta;
+      if (it.ocrStatus === 'digital') c.readyDigital += delta;
+      else if (it.ocrStatus === 'ocr_cached') c.readyOcrCached += delta;
+      if (it.singleVerticalPagesCount > 0) c.readySingleVertical += delta;
     }
+    // Fila local inclui dupla + sem OCR (correção 1→2→3); separar
+    // sozinho nesse caso geraria parcial sem texto.
+    if (it.localQueue) {
+      c.needsAi += delta;
+      c.localQueue += delta;
+      c.needsLocal += delta;
+    }
+    if (it.pendingLayoutCheck) {
+      c.pendingLayoutCheck += delta;
+      c.pendingRotationCheck += delta;
+    }
+    if (it.hasSpreadPages) c.hasSpread += delta;
+    if (it.needsRotation) c.needsRotation += delta;
+    if (it.needsLayoutFix) c.needsLayoutFix += delta;
+    if (it.stage1RotatedSpread) c.stage1RotatedSpread += delta;
+    if (it.stage2DoublePages) c.stage2DoublePages += delta;
+    if (it.stage3NativeOcr) c.stage3NativeOcr += delta;
+    if (it.separatorQueue) c.separatorQueue += delta;
+    if (it.separatorOnlyQueue) c.separatorOnlyQueue += delta;
+    if (it.partialCorrection) c.partialCorrection += delta;
+    if (it.uncertainSpreadPagesCount > 0) c.uncertainSpread += delta;
+    if (it.singleVerticalPagesCount > 0) c.singleVertical += delta;
+    if (it.manualEligible) c.manualEligible += delta;
+    if (it.algorithmAttempted) c.algorithmAttempted += delta;
+    if (it.isCorrectedBook) {
+      c.correctedBooksInFilter += delta;
+      // Item visível está na classificação Pessoal atual: se ele vira
+      // corrigido ao vivo, o total da aba/botão acompanha na hora.
+      c.correctedBooks += delta;
+    }
+    if (it.reviewedApproved) c.reviewedApproved += delta;
     c.pendingAuditTotal = c.unchecked + c.pendingLayoutCheck;
-    state.counts = c;
+  }
+
+  function applyItemCountDelta(before, after) {
+    addCountContribution(state.counts, before, -1);
+    addCountContribution(state.counts, after, 1);
   }
 
   function syncPersonalSelect() {
@@ -408,7 +413,9 @@ export function mountLibraryOcrAuditView({
   }
 
   function getFilteredItems() {
-    return state.items.filter((it) => {
+    const key = `${itemsVersion}|${state.subTab}|${[...state.readyFilters].sort().join(',')}`;
+    if (filteredCache.key === key) return filteredCache.items;
+    const items = state.items.filter((it) => {
       if (state.subTab === 'stage1_rotated_spread') return Boolean(it.stage1RotatedSpread);
       if (state.subTab === 'stage2_double_pages') {
         return Boolean(it.stage2DoublePages || it.uncertainSpreadPagesCount > 0 ||
@@ -431,6 +438,8 @@ export function mountLibraryOcrAuditView({
       if (state.subTab === 'unchecked') return it.ocrStatus === 'unchecked' || it.pendingLayoutCheck;
       return true;
     });
+    filteredCache = { key, items };
+    return items;
   }
 
   function renderStats() {
@@ -722,7 +731,7 @@ export function mountLibraryOcrAuditView({
           errorsCount: Number(res && res.errorsCount) || errors.length,
           removedRecords: Number(res && res.removedRecords) || 0
         };
-        invalidateCorrectedBooksCountCache();
+        invalidatePdfAuditListCache();
         onToast(`Reset concluído: ${formatNumber(state.resetReport.deletedCount)} PDF(s) gerado(s) apagado(s), ${formatNumber(state.resetReport.preservedCount)} preservado(s), ${formatNumber(state.resetReport.errorsCount)} erro(s). Originais intactos.`);
         onCatalogMutated();
         await refreshData({ preservePlace: true });
@@ -752,6 +761,7 @@ export function mountLibraryOcrAuditView({
       if (!window.confirm('Limpar o cache local de texto/OCR e auditoria? Seus arquivos PDF e a Biblioteca não serão alterados.')) return;
       try {
         await clearPdfTextCache('');
+        invalidatePdfAuditListCache();
         onToast('Cache local de OCR limpo.');
       } catch (err) {
         toastError(onToast, err,
@@ -801,11 +811,10 @@ export function mountLibraryOcrAuditView({
       readyFiltersEl.innerHTML = '';
       return;
     }
-    const readyItems = state.items.filter((it) => it.ready);
     const chips = [
-      { id: 'digital', label: 'Digital', count: readyItems.filter((it) => it.ocrStatus === 'digital').length },
-      { id: 'ocr_cached', label: 'OCR off-line concluído', count: readyItems.filter((it) => it.ocrStatus === 'ocr_cached').length },
-      { id: 'single_vertical', label: 'Página simples vertical (sem virar)', count: readyItems.filter((it) => it.singleVerticalPagesCount > 0).length }
+      { id: 'digital', label: 'Digital', count: state.counts.readyDigital || 0 },
+      { id: 'ocr_cached', label: 'OCR off-line concluído', count: state.counts.readyOcrCached || 0 },
+      { id: 'single_vertical', label: 'Página simples vertical (sem virar)', count: state.counts.readySingleVertical || 0 }
     ];
     readyFiltersEl.innerHTML = [
       `<span style="font-size:12px;color:var(--text-muted);align-self:center;">Filtrar prontos:</span>`,
@@ -835,40 +844,49 @@ export function mountLibraryOcrAuditView({
     });
   }
 
-  function renderList({ preserveScrollTop = null } = {}) {
+  function listBannerHtml() {
+    if (state.loadError) {
+      return `<div class="lib-empty-card" style="padding:8px 11px;"><p>${escapeHtml(state.loadError)}</p>` +
+        '<button type="button" class="lib-btn lib-btn--sm lib-btn--primary" data-ocr-retry>Tentar de novo</button></div>';
+    }
+    if (state.partialTotal > 0 && state.partialLoaded < state.partialTotal) {
+      return `<div class="lib-empty-card" style="padding:8px 11px;"><p>Carregando o restante da Biblioteca (${formatNumber(state.partialLoaded)} de ${formatNumber(state.partialTotal)} PDFs) — a lista abaixo já pode ser usada.</p></div>`;
+    }
+    if (state.updating) {
+      return '<div class="lib-empty-card" style="padding:8px 11px;"><p>Atualizando a lista em segundo plano — pode continuar usando esta tela.</p></div>';
+    }
+    return '';
+  }
+
+  function renderList({ preserveScrollTop = null, appendOnly = false } = {}) {
     if (!listEl) return;
-    if (state.loading) {
-      listEl.innerHTML = '<div class="lib-empty-card"><p>Carregando auditoria dos PDFs...</p></div>';
+    if (state.loading && !state.items.length) {
+      const progress = state.partialTotal > 0
+        ? ` (${formatNumber(state.partialLoaded)} de ${formatNumber(state.partialTotal)} PDFs)` : '';
+      listEl.innerHTML = `<div class="lib-empty-card"><p>Carregando auditoria dos PDFs...${progress}</p></div>`;
+      renderedListKey = '';
+      renderedRowCount = 0;
+      return;
+    }
+    if (state.loadError && !state.items.length) {
+      listEl.innerHTML = listBannerHtml();
+      renderedListKey = '';
+      renderedRowCount = 0;
       return;
     }
 
     const filtered = getFilteredItems();
-    if (!filtered.length) {
-      let hint = 'Nenhum PDF encontrado nesta aba com os filtros atuais.';
-      if (state.subTab === 'stage1_rotated_spread') {
-        hint = 'Nenhuma folha dupla girada na vertical neste filtro. Página simples com texto vertical não entra nesta etapa.';
-      } else if (state.subTab === 'stage2_double_pages') {
-        hint = 'Nenhuma folha dupla confirmada ou duvidosa pendente neste filtro.';
-      } else if (state.subTab === 'stage3_native_ocr') {
-        hint = state.counts.pendingAuditTotal > 0
-          ? 'Toque em "Verificar etapas 1-3" acima. A verificação do OCR nativo é a última etapa.'
-          : 'Nenhum PDF aguardando OCR local ou revisão manual de folha duvidosa.';
-      } else if (state.subTab === 'corrected') {
-        hint = state.searchQuery
-          ? `Nenhum corrigido combina com a busca "${state.searchQuery}". A aba conta ${formatNumber(state.counts.correctedBooks || 0)} corrigido(s) nesta classificação Pessoal, sem a busca de texto; limpe a busca para vê-los.`
-          : 'Nenhum livro corrigido nesta classificação Pessoal. O revisor só confere livros que já passaram pela correção (virar duplas, duplas e OCR).';
-      } else if (state.subTab === 'ready' && state.readyFilters.size) {
-        hint = 'Nenhum livro já pronto combina com todos os subfiltros marcados. Desmarque algum filtro acima para ampliar.';
-      }
-      listEl.innerHTML = `<div class="lib-empty-card"><p>${escapeHtml(hint)}</p></div>`;
-      return;
-    }
-
-    const visibleItems = filtered.slice(0, state.visibleLimit);
-    const remaining = Math.max(0, filtered.length - visibleItems.length);
     const jobBusy = Boolean(state.job && state.job.running);
+    const statusText = String((state.job && state.job.statusMsg) || '');
+    const listKey = [
+      itemsVersion, state.subTab,
+      [...state.readyFilters].sort().join(','),
+      state.searchQuery, state.personalFilter,
+      jobBusy ? 1 : 0, state.singleBusyPath,
+      state.loadError, state.updating ? 1 : 0, state.partialLoaded
+    ].join('|');
 
-    const rowsHtml = visibleItems.map((item, idx) => {
+    const rowHtml = (item, idx) => {
       const isRowBusy = state.singleBusyPath === item.path;
       const busyKind = isRowBusy ? state.singleBusyKind : '';
       const metaBits = [
@@ -879,7 +897,6 @@ export function mountLibraryOcrAuditView({
 
       // Nota do cartão sem repetir barra/log: se a nota guardada é a
       // mesma frase do status atual, ela não aparece de novo aqui.
-      const statusText = String((state.job && state.job.statusMsg) || '');
       const correctionNote = correctionNotesByPath.get(
         normalizePdfPathKey(item.path)) || '';
       const rawNote = correctionNote || item.auditNote || '';
@@ -943,7 +960,65 @@ export function mountLibraryOcrAuditView({
           </div>
         </div>
       `;
-    }).join('');
+    };
+
+    // Rolagem: acrescenta só as próximas linhas ao DOM existente.
+    // Reconstruir todas as linhas visíveis a cada lote ficava
+    // quadrático ao descer fundo numa aba com milhares de livros.
+    if (appendOnly && renderedListKey === listKey &&
+        renderedRowCount > 0 && renderedRowCount < filtered.length) {
+      const sentinel = listEl.querySelector('#lib-ocr-load-more');
+      if (sentinel) {
+        const nextItems = filtered.slice(
+          renderedRowCount,
+          Math.min(state.visibleLimit, filtered.length));
+        if (nextItems.length) {
+          sentinel.insertAdjacentHTML('beforebegin',
+            nextItems.map((item, i) => rowHtml(item, renderedRowCount + i)).join(''));
+          renderedRowCount += nextItems.length;
+          const remainingAfter = filtered.length - renderedRowCount;
+          if (remainingAfter > 0) {
+            sentinel.textContent =
+              `Carregando mais PDFs (${formatNumber(remainingAfter)} de ${formatNumber(filtered.length)} restantes)...`;
+          } else {
+            if (typeof sentinel.__appAutoLoadCleanup === 'function') {
+              sentinel.__appAutoLoadCleanup();
+            }
+            sentinel.remove();
+          }
+          return;
+        }
+      }
+    }
+
+    if (!filtered.length) {
+      let hint = 'Nenhum PDF encontrado nesta aba com os filtros atuais.';
+      if (state.subTab === 'stage1_rotated_spread') {
+        hint = 'Nenhuma folha dupla girada na vertical neste filtro. Página simples com texto vertical não entra nesta etapa.';
+      } else if (state.subTab === 'stage2_double_pages') {
+        hint = 'Nenhuma folha dupla confirmada ou duvidosa pendente neste filtro.';
+      } else if (state.subTab === 'stage3_native_ocr') {
+        hint = state.counts.pendingAuditTotal > 0
+          ? 'Toque em "Verificar etapas 1-3" acima. A verificação do OCR nativo é a última etapa.'
+          : 'Nenhum PDF aguardando OCR local ou revisão manual de folha duvidosa.';
+      } else if (state.subTab === 'corrected') {
+        hint = state.searchQuery
+          ? `Nenhum corrigido combina com a busca "${state.searchQuery}". A aba conta ${formatNumber(state.counts.correctedBooks || 0)} corrigido(s) nesta classificação Pessoal, sem a busca de texto; limpe a busca para vê-los.`
+          : 'Nenhum livro corrigido nesta classificação Pessoal. O revisor só confere livros que já passaram pela correção (virar duplas, duplas e OCR).';
+      } else if (state.subTab === 'ready' && state.readyFilters.size) {
+        hint = 'Nenhum livro já pronto combina com todos os subfiltros marcados. Desmarque algum filtro acima para ampliar.';
+      }
+      listEl.innerHTML = `${listBannerHtml()}<div class="lib-empty-card"><p>${escapeHtml(hint)}</p></div>`;
+      renderedListKey = listKey;
+      renderedRowCount = 0;
+      return;
+    }
+
+    const visibleItems = filtered.slice(0, state.visibleLimit);
+    const remaining = Math.max(0, filtered.length - visibleItems.length);
+    const rowsHtml = visibleItems.map((item, idx) => rowHtml(item, idx)).join('');
+
+
 
     const loadMoreHtml = remaining > 0
       ? buildAutoLoadSentinelHtml({
@@ -955,100 +1030,205 @@ export function mountLibraryOcrAuditView({
     const correctedScopeHtml = state.subTab === 'corrected' && state.searchQuery
       ? `<div class="lib-empty-card" style="padding:8px 11px;"><p>A aba conta ${formatNumber(state.counts.correctedBooks || 0)} corrigido(s) nesta classificação Pessoal, sem a busca de texto; abaixo, só os que combinam com "${escapeHtml(state.searchQuery)}" (${formatNumber(filtered.length)}). O botão Revisar corrigidos usa a mesma contagem da aba.</p></div>`
       : '';
-    listEl.innerHTML = `${correctedScopeHtml}${rowsHtml}${loadMoreHtml}`;
+    listEl.innerHTML = `${listBannerHtml()}${correctedScopeHtml}${rowsHtml}${loadMoreHtml}`;
+    renderedListKey = listKey;
+    renderedRowCount = visibleItems.length;
     if (typeof preserveScrollTop === 'number') {
       listEl.scrollTop = preserveScrollTop;
     }
     if (remaining > 0) {
+      // Sentinela persistente (once:false): cada disparo acrescenta
+      // um lote ao DOM e reavalia se ainda está perto da tela.
       bindAutoLoadSentinel(listEl, '#lib-ocr-load-more', () => {
         if (destroyed || state.loading) return;
-        const prevTop = listEl.scrollTop;
         state.visibleLimit += RENDER_PAGE_SIZE;
-        renderList({ preserveScrollTop: prevTop });
-      }, { root: listEl });
+        renderList({ appendOnly: true });
+      }, {
+        root: listEl,
+        once: false,
+        canLoad: () => !destroyed && !state.loading &&
+          renderedRowCount < getFilteredItems().length
+      });
     }
   }
 
-  async function refreshData({ preservePlace = false, scrollTop = null } = {}) {
+  // Resumo do cache global fora do caminho da lista: a contagem
+  // nativa varre todas as páginas de texto guardadas e não pode
+  // segurar os cartões; chega depois e só atualiza o cartão de stats.
+  let globalCacheFetchedAt = 0;
+  function refreshGlobalCacheSummary() {
+    if (Date.now() - globalCacheFetchedAt < 30000) return;
+    globalCacheFetchedAt = Date.now();
+    getPdfGlobalCacheSummary()
+      .then((gc) => {
+        if (destroyed || !gc) return;
+        state.globalCache = gc;
+        renderStats();
+        renderControls();
+      })
+      .catch(() => { globalCacheFetchedAt = 0; });
+  }
+
+  function applyLoadedData(loaded, { preservePlace, keptScrollTop, autoTab }) {
+    state.items = loaded.items;
+    state.counts = loaded.counts;
+    itemsVersion += 1;
+    rebuildItemsIndex();
+    if (autoTab && state.subTab === 'stage1_rotated_spread' &&
+        state.counts.stage1RotatedSpread === 0) {
+      if (state.counts.stage2DoublePages > 0 || state.counts.uncertainSpread > 0) state.subTab = 'stage2_double_pages';
+      else if (state.counts.stage3NativeOcr > 0) state.subTab = 'stage3_native_ocr';
+      else if (state.counts.pendingAuditTotal > 0) state.subTab = 'unchecked';
+      else if (state.counts.ready > 0) state.subTab = 'ready';
+    }
+    syncPersonalSelect();
+    renderStats();
+    scheduleControlsRender();
+    renderTabs();
+    renderList({ preserveScrollTop: preservePlace ? keptScrollTop : 0 });
+  }
+
+  async function refreshData({
+    preservePlace = false,
+    scrollTop = null,
+    forceRefresh = false,
+    fromCacheOnly = false
+  } = {}) {
     if (destroyed) return;
+    const seq = ++loadSeq;
+    const hadItemsAtStart = state.items.length > 0;
     const keptScrollTop = preservePlace
       ? (typeof scrollTop === 'number' ? scrollTop : (listEl ? listEl.scrollTop : 0))
       : 0;
-    state.loading = true;
     if (!preservePlace) state.visibleLimit = RENDER_PAGE_SIZE;
-    // Recarga preservando o lugar não apaga a lista: aba, busca, filtros
-    // e rolagem ficam como estão até os dados novos chegarem (o anterior
-    // excluído some porque a lista nova não o traz, não por esconder).
-    if (!preservePlace || !state.items.length) renderList();
+    state.loadError = '';
+    refreshGlobalCacheSummary();
+
+    // Retrato em memória aparece na hora (inclusive com correção
+    // rodando em segundo plano); a revalidação acontece atrás, sem
+    // apagar a lista nem perder aba/busca/filtros/rolagem.
+    const cached = getCachedPdfBooksWithAudit({
+      personalFilter: state.personalFilter,
+      searchQuery: state.searchQuery
+    });
+    const shownFromCache = Boolean(cached);
+    if (cached) {
+      state.loading = false;
+      state.partialLoaded = 0;
+      state.partialTotal = 0;
+      state.updating = !fromCacheOnly || cached.stale;
+      applyLoadedData(cached, {
+        preservePlace: true,
+        keptScrollTop: preservePlace ? keptScrollTop : (listEl ? listEl.scrollTop : 0),
+        autoTab: !preservePlace && !fromCacheOnly && !hadItemsAtStart
+      });
+      if (fromCacheOnly && !cached.stale) {
+        state.updating = false;
+        renderList({ preserveScrollTop: listEl ? listEl.scrollTop : 0 });
+        return;
+      }
+    } else {
+      state.loading = true;
+      state.updating = false;
+      if (!state.items.length) renderList();
+    }
 
     try {
-      const [loaded, gc] = await Promise.all([
-        loadPdfBooksWithAudit({
-          personalFilter: state.personalFilter,
-          searchQuery: state.searchQuery
-        }),
-        getPdfGlobalCacheSummary().catch(() => ({ cachedPages: 0, cachedBooks: 0, sizeBytes: 0 }))
-      ]);
-      if (destroyed) return;
-      state.items = loaded.items;
-      state.counts = loaded.counts;
-      state.globalCache = gc || { cachedPages: 0, cachedBooks: 0, sizeBytes: 0 };
-      rebuildItemsIndex();
-
-      // Seleciona automaticamente uma aba com itens se a aba inicial estiver vazia
-      // (nunca ao voltar da edição manual: aba/filtros/rolagem são preservados)
-      if (!preservePlace && state.subTab === 'stage1_rotated_spread' && state.counts.stage1RotatedSpread === 0) {
-        if (state.counts.stage2DoublePages > 0 || state.counts.uncertainSpread > 0) state.subTab = 'stage2_double_pages';
-        else if (state.counts.stage3NativeOcr > 0) state.subTab = 'stage3_native_ocr';
-        else if (state.counts.pendingAuditTotal > 0) state.subTab = 'unchecked';
-        else if (state.counts.ready > 0) state.subTab = 'ready';
-      }
+      const loaded = await loadPdfBooksWithAudit({
+        personalFilter: state.personalFilter,
+        searchQuery: state.searchQuery,
+        forceRefresh: forceRefresh || preservePlace || !fromCacheOnly,
+        onProgress: (partial) => {
+          // Parcial só entra se ainda não há lista utilizável na tela
+          // (não encolhe o retrato que o usuário já está usando).
+          if (destroyed || seq !== loadSeq || shownFromCache) return;
+          state.loading = false;
+          state.partialLoaded = partial.loadedBooks;
+          state.partialTotal = partial.totalBooks;
+          applyLoadedData(partial, {
+            preservePlace: true,
+            keptScrollTop: listEl ? listEl.scrollTop : 0,
+            autoTab: false
+          });
+        }
+      });
+      if (destroyed || seq !== loadSeq) return;
+      state.loading = false;
+      state.updating = false;
+      state.partialLoaded = 0;
+      state.partialTotal = 0;
+      applyLoadedData(loaded, {
+        preservePlace: preservePlace || shownFromCache,
+        keptScrollTop: preservePlace
+          ? keptScrollTop
+          : (listEl ? listEl.scrollTop : 0),
+        autoTab: !preservePlace && !fromCacheOnly && !hadItemsAtStart
+      });
     } catch (err) {
-      if (!destroyed) toastError(onToast, err,
-        'Erro ao carregar a auditoria de PDFs. Toque em verificar de novo; seus PDFs não foram alterados.');
-    } finally {
-      if (!destroyed) {
-        state.loading = false;
-        syncPersonalSelect();
-        renderStats();
-        renderControls();
-        renderTabs();
-        renderList({ preserveScrollTop: preservePlace ? keptScrollTop : 0 });
+      if (destroyed || seq !== loadSeq) return;
+      state.loading = false;
+      state.updating = false;
+      state.partialLoaded = 0;
+      state.partialTotal = 0;
+      // Erro visível com tentar de novo; lista já mostrada continua
+      // utilizável, nunca volta para um "Carregando..." sem saída.
+      state.loadError = cleanMsg(err,
+        'Não foi possível carregar a lista de PDFs do Organizador. Toque em "Tentar de novo"; seus PDFs não foram alterados.');
+      if (!state.loadError) {
+        state.loadError =
+          'Não foi possível carregar a lista de PDFs do Organizador. Toque em "Tentar de novo"; seus PDFs não foram alterados.';
       }
+      renderStats();
+      renderControls();
+      renderTabs();
+      renderList({ preserveScrollTop: listEl ? listEl.scrollTop : 0 });
     }
   }
 
-  // Rolagem infinita suave dentro da lista de PDFs
+  // Rolagem infinita suave dentro da lista de PDFs: um disparo por
+  // quadro, filtro memoizado e acréscimo de linhas (sem reconstruir
+  // a lista nem varrer 23 mil itens a cada evento de scroll).
   listEl?.addEventListener('scroll', () => {
-    if (destroyed || state.loading || !listEl) return;
-    const filtered = getFilteredItems();
-    if (state.visibleLimit >= filtered.length) return;
-    const distBottom = listEl.scrollHeight - (listEl.scrollTop + listEl.clientHeight);
-    if (distBottom < 260) {
-      const prevTop = listEl.scrollTop;
-      state.visibleLimit += RENDER_PAGE_SIZE;
-      renderList({ preserveScrollTop: prevTop });
-    }
+    if (destroyed || state.loading || !listEl || scrollRaf) return;
+    scrollRaf = window.requestAnimationFrame(() => {
+      scrollRaf = 0;
+      if (destroyed || state.loading || !listEl) return;
+      if (renderedRowCount >= getFilteredItems().length) return;
+      const distBottom = listEl.scrollHeight - (listEl.scrollTop + listEl.clientHeight);
+      if (distBottom < 260) {
+        state.visibleLimit += RENDER_PAGE_SIZE;
+        renderList({ appendOnly: true });
+      }
+    });
   }, { passive: true });
 
   // Eventos de filtro e ações da lista
   searchInpEl?.addEventListener('input', () => {
     state.searchQuery = searchInpEl.value || '';
     if (searchTimer) window.clearTimeout(searchTimer);
-    searchTimer = window.setTimeout(() => refreshData(), 200);
+    searchTimer = window.setTimeout(
+      () => refreshData({ fromCacheOnly: true }), 120);
   });
 
   personalSelEl?.addEventListener('change', () => {
     state.personalFilter = personalSelEl.value || '';
-    refreshData();
+    refreshData({ fromCacheOnly: true });
   });
 
   listEl?.addEventListener('click', async (ev) => {
+    if (ev.target.closest('[data-ocr-retry]')) {
+      refreshData({
+        preservePlace: state.items.length > 0,
+        scrollTop: listEl ? listEl.scrollTop : 0,
+        forceRefresh: true
+      });
+      return;
+    }
+
     const moreBtn = ev.target.closest('#lib-ocr-load-more');
     if (moreBtn) {
-      const prevTop = listEl.scrollTop;
       state.visibleLimit += RENDER_PAGE_SIZE;
-      renderList({ preserveScrollTop: prevTop });
+      renderList({ appendOnly: true });
       return;
     }
 
@@ -1112,7 +1292,7 @@ export function mountLibraryOcrAuditView({
           onToast
         });
         if (result && result.applied && !destroyed) {
-          invalidateCorrectedBooksCountCache();
+          invalidatePdfAuditListCache();
           const notePath = result.outputPath || item.path;
           const note = result.noteMessage || result.shortMessage || '';
           if (notePath && note) {
@@ -1161,6 +1341,7 @@ export function mountLibraryOcrAuditView({
       } finally {
         state.singleBusyPath = '';
         state.singleBusyKind = '';
+        invalidatePdfAuditListCache();
         if (!destroyed) {
           await refreshData({
             preservePlace: true,
@@ -1179,6 +1360,40 @@ export function mountLibraryOcrAuditView({
       }
     }
   });
+
+  // Progresso em segundo plano não reconstrói controles/stats/abas a
+  // cada aviso: agrupa em janelas de 250 ms. Transição de estado
+  // (começou/pausou/retomou/terminou) aparece na hora.
+  function scheduleControlsRender() {
+    const j = state.job || {};
+    const key = `${j.running ? 1 : 0}|${j.paused ? 1 : 0}|${j.mode || ''}`;
+    const now = Date.now();
+    if (key !== lastControlsKey || now - lastControlsRenderAt >= 250) {
+      lastControlsKey = key;
+      lastControlsRenderAt = now;
+      if (controlsTimer) { window.clearTimeout(controlsTimer); controlsTimer = null; }
+      renderControls();
+      return;
+    }
+    if (!controlsTimer) {
+      controlsTimer = window.setTimeout(() => {
+        controlsTimer = null;
+        if (destroyed) return;
+        lastControlsRenderAt = Date.now();
+        renderControls();
+      }, 250 - (now - lastControlsRenderAt));
+    }
+  }
+
+  function scheduleStatsTabsRender() {
+    if (statsTabsTimer) return;
+    statsTabsTimer = window.setTimeout(() => {
+      statsTabsTimer = null;
+      if (destroyed) return;
+      renderStats();
+      renderTabs();
+    }, 250);
+  }
 
   unsubJob = subscribePdfOcrAuditJob((nextJob) => {
     if (destroyed) return;
@@ -1217,6 +1432,7 @@ export function mountLibraryOcrAuditView({
       if (upd && upd.path) {
         const existing = itemsByKey.get(normalizePdfPathKey(upd.path));
         if (existing) {
+          const beforePatch = { ...existing };
           // Campo de contagem desconhecido (null) não apaga medição
           // anterior do cartão.
           const auditPatch = { ...upd };
@@ -1260,9 +1476,9 @@ export function mountLibraryOcrAuditView({
             existing.auditNote = cleanMsg(upd.note,
               'A última tentativa neste livro falhou. Tente de novo; se repetir, use Editar manualmente.');
           }
-          recomputeCountsFromItems();
-          renderStats();
-          renderTabs();
+          applyItemCountDelta(beforePatch, existing);
+          itemsVersion += 1;
+          scheduleStatsTabsRender();
           // Correção/revisão atualiza o cartão na hora; varredura de
           // auditoria de milhares de livros não redesenha a lista a
           // cada livro (contagens/abas já refletem, lista recarrega no fim).
@@ -1273,7 +1489,7 @@ export function mountLibraryOcrAuditView({
       }
     }
 
-    renderControls();
+    scheduleControlsRender();
 
     if (prevRun && !nextJob.running) {
       // Fim de correção/revisão/lote: recarrega lista e auditoria sem
@@ -1303,6 +1519,9 @@ export function mountLibraryOcrAuditView({
         window.clearTimeout(searchTimer);
         searchTimer = null;
       }
+      if (controlsTimer) window.clearTimeout(controlsTimer);
+      if (statsTabsTimer) window.clearTimeout(statsTabsTimer);
+      if (scrollRaf) window.cancelAnimationFrame(scrollRaf);
       containerEl.innerHTML = '';
     }
   };
