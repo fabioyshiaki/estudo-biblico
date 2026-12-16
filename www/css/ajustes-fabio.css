@@ -474,3 +474,31 @@ html[data-theme] body #lib-ocr-list .lib-ai-row-note {
 html[data-theme] body #lib-ocr-list .lib-ai-row-actions {
   flex-wrap: wrap;
 }
+
+/* Organizador (Metadados IA e OCR & PDFs Off-line), a pedido de
+   Fabio em 16/12/2026: botões de ação em forma de pílula
+   (pré-análise/limpar mapa, analisar/editar/abrir, separar
+   duplas, correção local, verificar etapas, mais opções e os
+   dos cartões de livro); faixa de resumo um pouco menor e mais
+   próxima do texto; abas de lista menores; busca afastada da
+   lista logo abaixo. */
+html[data-theme] body .lib-ai-body .lib-btn:not(.lib-btn--icon) {
+  border-radius: 999px !important;
+  min-height: 36px !important;
+  padding: 5px 16px !important;
+}
+html[data-theme] body .lib-ai-stats-grid {
+  padding: 6px 10px !important;
+}
+html[data-theme] body .lib-ai-stat-card {
+  padding: 0 6px !important;
+}
+html[data-theme] body .lib-ai-tabs-row > button {
+  min-height: 34px !important;
+  padding: 4px 14px !important;
+  font-size: 12.5px !important;
+  border-radius: 999px !important;
+}
+html[data-theme] body .lib-ai-filter-row {
+  margin-bottom: 14px !important;
+}
