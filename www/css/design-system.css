@@ -309,6 +309,42 @@ body, #app, [class*="-workspace"], [class*="-modal-body"], [class*="-screen"],
 }
 .ms-bottom-sheet .ms-ov-action-full { min-height: 40px; }
 
+/* Sem caixas dentro de caixas (Fabio, 16/12/2026): grupo de filtro é
+   seção com título e espaço, não cartão; o agrupamento de opções não
+   ganha caixa própria; número de contagem é texto solto, sem caixinha
+   ao redor, dentro da opção ou na lista. Vale na Biblioteca, na réplica
+   da Exegese e onde o mesmo padrão aparecer nas outras aplicações. */
+.ds-surface-group {
+  background: transparent !important; border: 0 !important;
+  box-shadow: none !important; border-radius: 0 !important;
+  padding: 2px 0 !important;
+}
+.ds-chips-wrap {
+  background: transparent !important; border: 0 !important;
+  box-shadow: none !important; border-radius: 0 !important;
+  padding: 0 !important;
+}
+.ds-count-pill, .lib-dd-left-badge {
+  background: transparent !important; border: 0 !important;
+  box-shadow: none !important; border-radius: 0 !important;
+  padding: 0 !important; color: var(--text-muted); font-weight: 600;
+}
+.is-active .ds-count-pill { background: transparent !important; color: inherit; }
+.lib-dd-left-item.is-active .lib-dd-left-badge { color: var(--accent); }
+.ds-toggle-card {
+  background: transparent !important; border: 0 !important;
+  border-top: 1px solid var(--border) !important;
+  box-shadow: none !important; border-radius: 0 !important;
+  padding: 10px 0 !important;
+}
+/* Menu sobreposto mostra o fundo (Fabio, 16/12/2026): o véu atrás do
+   menu da Biblioteca é translúcido, nunca branco opaco escondendo a
+   estante — a regra genérica de superfície pegava "-menu" no nome. */
+.lib-menu-backdrop {
+  background: rgba(15, 18, 24, 0.28) !important; border: 0 !important;
+  box-shadow: none !important; border-radius: 0 !important;
+}
+
 /* Títulos e legendas */
 h1, h2, h3 { font-family: var(--font-ui); line-height: 1.3; color: var(--text-main); }
 h1 { font-size: 24px; } h2 { font-size: 20px; } h3 { font-size: 17px; }

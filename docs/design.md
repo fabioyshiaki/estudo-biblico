@@ -73,7 +73,11 @@ Opção marcada em menu sempre tem cor visível (destaque cheio ou suave),
 nunca igual às não marcadas. Controles do mesmo menu são proporcionais
 entre si: pílula de opção, botão A-/A+ e caixa de seleção com a mesma
 altura e fonte. Linha de contagem/informação é texto solto, sem caixinha
-ao redor da frase. Animações de 150–250ms em
+ao redor da frase. Nada de muitas caixas dentro de outras: grupo de
+filtro é seção com título e espaço, agrupamento de opções não ganha
+caixa própria e número de contagem é texto solto, sem caixinha ao redor.
+Menu sobreposto mostra o fundo atrás, com véu translúcido — nunca fundo
+branco opaco escondendo a tela. Animações de 150–250ms em
 transform/opacity, respeitando `prefers-reduced-motion`. Ícones: um
 conjunto só, contorno, SVG local; emoji nunca é ícone.
 
