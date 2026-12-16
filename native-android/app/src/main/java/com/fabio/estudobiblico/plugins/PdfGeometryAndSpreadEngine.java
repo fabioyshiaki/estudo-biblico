@@ -363,7 +363,12 @@ public class PdfGeometryAndSpreadEngine {
         PdfRenderer reusableRenderer
     ) {
         PageExtraction digital = extractDigitalLayout(doc, pageNum1Based);
-        if (countNonSpace(digital.text) >= MIN_DIGITAL_CHARS && digital.boxes.length() > 0) {
+        // Texto digital bom NUNCA recebe OCR por cima (duplicaria a
+        // camada: caso Monarquia, nativo + OCR sobrepostos). Boxes
+        // vazias NÃO derrubam a decisão: em metade gerada o texto pode
+        // extrair sem box utilizável (posição fora da caixa/crop) e
+        // mesmo assim a página já é pesquisável.
+        if (isGoodDigitalText(digital.text)) {
             return digital;
         }
 
@@ -402,27 +407,291 @@ public class PdfGeometryAndSpreadEngine {
 
     private PageExtraction extractDigitalLayout(PDDocument doc, int pageNum1Based) {
         PageExtraction out = makeEmptyExtraction();
+        String rawText = "";
+        List<PdfOrientationAndLayoutHelper.TextBox> boxes = new ArrayList<>();
         try {
             BoxCapturingStripper stripper = new BoxCapturingStripper();
             stripper.setStartPage(pageNum1Based);
             stripper.setEndPage(pageNum1Based);
-            String rawText = stripper.getText(doc);
-
-            List<PdfOrientationAndLayoutHelper.TextBox> ordered =
-                PdfOrientationAndLayoutHelper.reorderBoxesInReadingOrder(stripper.boxes);
-            String orderedText = normalizeText(PdfOrientationAndLayoutHelper.joinBoxesToPlainText(ordered));
-            String finalText = countNonSpace(orderedText) >= Math.max(10, countNonSpace(rawText) / 2)
-                ? orderedText
-                : normalizeText(rawText);
-
-            out.text = finalText;
-            out.boxes = serializeBoxes(ordered);
-            if (countNonSpace(finalText) > 0) {
-                out.method = "digital";
+            rawText = stripper.getText(doc);
+            boxes = stripper.boxes;
+        } catch (Throwable stripErr) {
+            // Stripper com boxes falhou: tenta o stripper puro (sem
+            // boxes) antes de concluir que a página não tem texto.
+            try {
+                PDFTextStripper plain = new PDFTextStripper();
+                plain.setSortByPosition(true);
+                plain.setStartPage(pageNum1Based);
+                plain.setEndPage(pageNum1Based);
+                rawText = plain.getText(doc);
+            } catch (Throwable ignored) {
+                rawText = "";
             }
-        } catch (Exception ignored) {
+        }
+        // Reordenação/serialização de boxes NUNCA descartam o texto já
+        // extraído (era uma via de a metade gerada parecer "sem texto"
+        // e receber OCR sobre o nativo, duplicando a camada).
+        String finalText = normalizeText(rawText);
+        try {
+            List<PdfOrientationAndLayoutHelper.TextBox> ordered =
+                PdfOrientationAndLayoutHelper.reorderBoxesInReadingOrder(boxes);
+            String orderedText = normalizeText(
+                PdfOrientationAndLayoutHelper.joinBoxesToPlainText(ordered));
+            if (countNonSpace(orderedText) >= Math.max(10, countNonSpace(rawText) / 2)) {
+                finalText = orderedText;
+            }
+            out.boxes = serializeBoxes(ordered);
+        } catch (Throwable ignored) {
+            out.boxes = new JSONArray();
+        }
+        out.text = finalText;
+        if (countNonSpace(finalText) > 0) {
+            out.method = "digital";
         }
         return out;
+    }
+
+    // =========================================================================
+    // TEXTO DIGITAL BOM: nunca recebe OCR (local, manual ou IA) por cima
+    // Detecção independente de boxes: uma passada do stripper medindo,
+    // por página, caracteres DENTRO da caixa visível (texto da metade
+    // vizinha, fora do crop da metade gerada, não conta), letras,
+    // vogais, palavras conhecidas pt-BR e lixo. Página esparsa real
+    // (título/capa) também é preservada quando a tinta é pouca.
+    // =========================================================================
+
+    private static class DigitalPageInfo {
+        int insideNonSpace = 0;
+        int insideLetters = 0;
+        int vowels = 0;
+        int garbage = 0;
+        int words = 0;
+        int knownWords = 0;
+        int totalNonSpace = 0;
+
+        boolean isGood() {
+            if (insideNonSpace < MIN_DIGITAL_CHARS) return false;
+            float letterRatio = insideNonSpace > 0
+                ? (float) insideLetters / (float) insideNonSpace : 0f;
+            float garbageRatio = insideNonSpace > 0
+                ? (float) garbage / (float) insideNonSpace : 1f;
+            float vowelRatio = insideLetters > 0
+                ? (float) vowels / (float) insideLetters : 0f;
+            if (letterRatio < 0.45f || garbageRatio > 0.10f) return false;
+            // Texto real tem vogais e/ou palavras reconhecíveis; camada
+            // quebrada (fonte sem ToUnicode) vira lixo sem vogal.
+            return (vowelRatio >= 0.16f && vowelRatio <= 0.72f)
+                || knownWords >= 3;
+        }
+
+        /** Pouco texto, mas real (título/capa/folha de rosto). */
+        boolean isSparseReal() {
+            if (insideNonSpace < 8 || insideNonSpace >= MIN_DIGITAL_CHARS) {
+                return false;
+            }
+            float letterRatio = insideNonSpace > 0
+                ? (float) insideLetters / (float) insideNonSpace : 0f;
+            return letterRatio >= 0.70f && words >= 2
+                && (knownWords >= 1 || vowels >= 3)
+                && garbage == 0;
+        }
+    }
+
+    private static class DigitalQualityStripper extends PDFTextStripper {
+        final DigitalPageInfo[] infos;
+        private int currentPage = -1;
+
+        DigitalQualityStripper(int totalPages) throws IOException {
+            super();
+            setSortByPosition(true);
+            this.infos = new DigitalPageInfo[Math.max(0, totalPages)];
+            for (int i = 0; i < this.infos.length; i++) {
+                this.infos[i] = new DigitalPageInfo();
+            }
+        }
+
+        @Override
+        protected void startPage(PDPage page) throws IOException {
+            currentPage++;
+            super.startPage(page);
+        }
+
+        @Override
+        protected void writeString(String text, List<TextPosition> positions)
+            throws IOException {
+            if (currentPage < 0 || currentPage >= infos.length) return;
+            DigitalPageInfo info = infos[currentPage];
+            if (text != null) {
+                info.totalNonSpace += countNonSpace(text);
+                for (String word : text.split("\\s+")) {
+                    String w = word.replaceAll("^[^\\p{L}]+|[^\\p{L}]+$", "");
+                    if (w.length() >= 2) {
+                        info.words++;
+                        if (isKnownPtBr(w.toLowerCase(Locale.ROOT))) {
+                            info.knownWords++;
+                        }
+                    }
+                }
+            }
+            if (positions == null || positions.isEmpty()) {
+                // Sem posição: o texto existe; conta como dentro.
+                if (text != null) accumulateDigitalChars(info, text);
+                return;
+            }
+            for (TextPosition tp : positions) {
+                if (tp == null) continue;
+                String uni = tp.getUnicode();
+                if (uni == null || uni.isEmpty()) continue;
+                float pw = Math.max(1f, tp.getPageWidth());
+                float ph = Math.max(1f, tp.getPageHeight());
+                float x = tp.getXDirAdj();
+                float y = tp.getYDirAdj();
+                // Dentro da caixa visível (tolerância de 3%): texto da
+                // metade vizinha da folha dupla fica fora do crop da
+                // metade gerada e não pode fingir texto desta página
+                // nem esconder a falta dele.
+                boolean inside = x >= -pw * 0.03f && x <= pw * 1.03f
+                    && y >= -ph * 0.03f && y <= ph * 1.03f;
+                if (inside) accumulateDigitalChars(info, uni);
+            }
+        }
+    }
+
+    private static void accumulateDigitalChars(DigitalPageInfo info, String text) {
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (Character.isWhitespace(c)) continue;
+            info.insideNonSpace++;
+            if (Character.isLetter(c)) {
+                info.insideLetters++;
+                if ("aeiouáéíóúâêôãõàäëïöüAEIOUÁÉÍÓÚÂÊÔÃÕÀ".indexOf(c) >= 0) {
+                    info.vowels++;
+                }
+            } else if (!Character.isDigit(c)
+                && ".,;:!?()[]'\"-–—/§ºª%*+=<>".indexOf(c) < 0) {
+                info.garbage++;
+            }
+        }
+    }
+
+    /** Avaliação digital de todas as páginas numa única passada. */
+    private static DigitalPageInfo[] assessDigitalPages(PDDocument doc) {
+        int total = doc.getNumberOfPages();
+        DigitalPageInfo[] fallback = new DigitalPageInfo[Math.max(0, total)];
+        for (int i = 0; i < fallback.length; i++) fallback[i] = new DigitalPageInfo();
+        try {
+            DigitalQualityStripper stripper = new DigitalQualityStripper(total);
+            stripper.getText(doc);
+            return stripper.infos;
+        } catch (Throwable ignored) {
+            return fallback;
+        }
+    }
+
+    /** Qualidade de um texto já extraído (sem boxes) p/ decisão de OCR. */
+    private static boolean isGoodDigitalText(String text) {
+        if (text == null || countNonSpace(text) < MIN_DIGITAL_CHARS) return false;
+        DigitalPageInfo info = new DigitalPageInfo();
+        accumulateDigitalChars(info, text);
+        for (String word : text.split("\\s+")) {
+            String w = word.replaceAll("^[^\\p{L}]+|[^\\p{L}]+$", "");
+            if (w.length() >= 2) {
+                info.words++;
+                if (isKnownPtBr(w.toLowerCase(Locale.ROOT))) info.knownWords++;
+            }
+        }
+        return info.isGood();
+    }
+
+    /**
+     * Remove camada(s) de texto invisível duplicada(s) da página
+     * importada, sem tocar no visual nem no original: se a página tem
+     * texto visível próprio (nativo) e um fluxo só de texto invisível
+     * (3 Tr, camada de OCR anterior), o invisível sai; se só há
+     * camadas invisíveis e são várias, fica a primeira. Fluxo grande
+     * demais para inspecionar com segurança é preservado. Devolve
+     * quantos fluxos foram removidos.
+     */
+    private static int dedupeInvisibleTextLayers(PDPage page) {
+        try {
+            if (page == null || page.getCOSObject() == null) return 0;
+            COSBase contents = page.getCOSObject()
+                .getDictionaryObject(COSName.CONTENTS);
+            if (!(contents instanceof COSArray)) return 0;
+            COSArray arr = (COSArray) contents;
+            if (arr.size() < 2) return 0;
+            boolean[] invisibleOnly = new boolean[arr.size()];
+            boolean hasVisibleText = false;
+            int invisibleCount = 0;
+            for (int i = 0; i < arr.size(); i++) {
+                String streamText = readContentStreamCapped(arr.get(i), 1500000);
+                if (streamText == null) continue; // grande/inlegível: preserva
+                boolean showsText = streamText.contains(" Tj")
+                    || streamText.contains(" TJ")
+                    || streamText.contains(" '")
+                    || streamText.contains(" \"");
+                boolean invisible = streamText.contains("3 Tr");
+                if (showsText && invisible) {
+                    invisibleOnly[i] = true;
+                    invisibleCount++;
+                } else if (showsText) {
+                    hasVisibleText = true;
+                }
+            }
+            if (invisibleCount == 0) return 0;
+            if (!hasVisibleText && invisibleCount < 2) return 0;
+            COSArray kept = new COSArray();
+            int removed = 0;
+            boolean keptFirstInvisible = false;
+            for (int i = 0; i < arr.size(); i++) {
+                if (invisibleOnly[i]) {
+                    if (!hasVisibleText && !keptFirstInvisible) {
+                        keptFirstInvisible = true;
+                        kept.add(arr.get(i));
+                    } else {
+                        removed++;
+                    }
+                } else {
+                    kept.add(arr.get(i));
+                }
+            }
+            if (removed > 0) {
+                page.getCOSObject().setItem(COSName.CONTENTS, kept);
+            }
+            return removed;
+        } catch (Throwable ignored) {
+            return 0;
+        }
+    }
+
+    /** Lê fluxo de conteúdo decodificado com teto; null se passar dele. */
+    private static String readContentStreamCapped(COSBase base, int capBytes) {
+        InputStream in = null;
+        try {
+            COSBase resolved = base;
+            if (resolved instanceof com.tom_roush.pdfbox.cos.COSObject) {
+                resolved = ((com.tom_roush.pdfbox.cos.COSObject) resolved)
+                    .getObject();
+            }
+            if (!(resolved instanceof com.tom_roush.pdfbox.cos.COSStream)) {
+                return null;
+            }
+            PDStream stream = new PDStream(
+                (com.tom_roush.pdfbox.cos.COSStream) resolved);
+            in = stream.createInputStream();
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                if (out.size() + n > capBytes) return null;
+                out.write(buf, 0, n);
+            }
+            return new String(out.toByteArray(), "ISO-8859-1");
+        } catch (Throwable ignored) {
+            return null;
+        } finally {
+            if (in != null) try { in.close(); } catch (Exception ignored) {}
+        }
     }
 
     private static class BoxCapturingStripper extends PDFTextStripper {
@@ -2614,9 +2883,13 @@ public class PdfGeometryAndSpreadEngine {
     /** Conta páginas com texto extraível (≥4 caracteres não-espaço). */
     private static void countTextLayerPages(PDDocument doc, GeneratedPdfStats stats) {
         int[] chars = countTextCharsPerPage(doc);
-        for (int c : chars) {
-            if (c >= 4) stats.textLayerPages++;
-            else stats.pagesWithoutText++;
+        for (int i = 0; i < chars.length; i++) {
+            if (chars[i] >= 4) stats.textLayerPages++;
+            // Capa/contracapa sem texto não é pendência (revisor).
+            else if (!((i == 0 || i == chars.length - 1)
+                    && chars.length > 4)) {
+                stats.pagesWithoutText++;
+            }
         }
     }
 
@@ -2670,7 +2943,8 @@ public class PdfGeometryAndSpreadEngine {
                     else if (Math.abs(effW[i] - medianW) > medianW * 0.12f) incoherent++;
                 }
                 if (textChars[i] >= 4) textLayer++;
-                else withoutText++;
+                else if (!coverSheet) withoutText++;
+                // Capa/contracapa sem texto não é pendência (revisor).
             }
             int defects = landscape + slice + rotated + withoutText + incoherent;
             int score = 1000 - 10 * landscape - 8 * slice - 6 * withoutText
@@ -3548,6 +3822,8 @@ public class PdfGeometryAndSpreadEngine {
                 + "); o PDF separado foi entregue mesmo assim.";
         }
         int pagesOcred = ocr.optInt("pagesOcred", 0);
+        int digitalKeptPages = ocr.optInt("digitalKeptPages", 0);
+        int dedupedPages = ocr.optInt("dedupedTextLayerPages", 0);
         int failedPages = ocr.optInt("failedPages", 0);
         int blankPages = ocr.optInt("blankPages", 0);
         int totalPages = ocr.optInt("totalPages", outputPagesHint);
@@ -3634,6 +3910,10 @@ public class PdfGeometryAndSpreadEngine {
         out.put("originalPages", prevAudit != null ? prevAudit.optInt("pageCount", totalPages) : totalPages);
         out.put("outputPages", totalPages);
         out.put("pagesOcred", pagesOcred);
+        out.put("digitalKeptPages", digitalKeptPages);
+        out.put("digitalKept", digitalKeptPages);
+        out.put("dedupedTextLayerPages", dedupedPages);
+        out.put("exemptPages", ocr.optInt("exemptPages", 0));
         out.put("failedPages", failedPages);
         out.put("blankPages", blankPages);
         out.put("splitSourcePages", splitSourcePages);
@@ -3699,7 +3979,8 @@ public class PdfGeometryAndSpreadEngine {
             || low.contains("(texto vertical corrigido)")
             || low.contains("(corrigido por ia)")
             || low.contains("(corrigido)")
-            || low.contains("(ocr local)");
+            || low.contains("(ocr local)")
+            || low.contains("(ocr ia)");
     }
 
     /** Análise página por página do PDF corrigido (geometria+texto+tinta). */
@@ -3777,21 +4058,26 @@ public class PdfGeometryAndSpreadEngine {
                 float inkDensity = 0f;
                 boolean edgeCut = false;
                 boolean grayBand = false;
+                boolean imageOnly = false;
                 if (bmp != null) {
                     try {
                         float[] inkStats = reviewInkStats(bmp);
                         inkDensity = inkStats[0];
-                        edgeCut = inkStats[1] > 0.06f;
-                        grayBand = inkStats[2] >= 0.012f;
+                        edgeCut = inkStats[1] >= 1f;
+                        grayBand = inkStats[2] >= 1f;
+                        imageOnly = inkStats[3] >= 1f;
                     } finally {
                         bmp.recycle();
                     }
                 }
-                blank[i] = inkDensity < 0.0009f;
+                // Branco/pouquíssima tinta, capa/contracapa e página só
+                // de imagem sem texto NÃO são pendência de OCR: não há
+                // texto para ler (caso Resenha parcial por capas/brancos).
+                blank[i] = inkDensity < 0.0018f;
                 if (blank[i]) st.blankPages++;
                 if (textChars[i] >= 4) {
                     st.textLayerPages++;
-                } else if (!blank[i]) {
+                } else if (!blank[i] && !coverSheet && !imageOnly) {
                     st.pagesWithoutText++;
                     pageIssues.add("sem camada de texto pesquisável (etapa 3 pendente)");
                 }
@@ -3799,7 +4085,7 @@ public class PdfGeometryAndSpreadEngine {
                     st.edgeCutPages++;
                     pageIssues.add("conteúdo encostando/cortado na borda");
                 }
-                if (grayBand && !coverSheet) {
+                if (grayBand && !coverSheet && !blank[i]) {
                     st.grayBandPages++;
                     pageIssues.add("faixa cinza de scanner na borda");
                 }
@@ -3845,55 +4131,106 @@ public class PdfGeometryAndSpreadEngine {
 
     /**
      * Estatísticas de tinta da página renderizada, amostradas:
-     * [0]=densidade de tinta, [1]=densidade na faixa externa de 0,8%
-     * (conteúdo cortado na borda), [2]=largura relativa da faixa cinza
-     * uniforme de borda mais larga (esquerda/direita).
+     * [0]=densidade de tinta; [1]=1 se há evidência de CORTE real;
+     * [2]=1 se há faixa cinza de scanner de fato; [3]=1 se a página
+     * parece só imagem (tinta contínua, sem linhas de texto).
+     *
+     * Calibração (falsos positivos em massa na Monarquia separada:
+     * 56 "cortadas" + 38 "faixa cinza" em metades limpas):
+     * - Margem estreita/texto encostando perto da borda NÃO é corte:
+     *   corte exige tinta truncada na faixa extrema (0,4% da largura),
+     *   em várias linhas de texto (cobertura de linhas entre 8% e
+     *   75%) e com tinta logo para dentro. Sombra/lombada (cobertura
+     *   ~100% da altura) e número de página (poucas linhas, embaixo)
+     *   não contam.
+     * - Faixa cinza só se larga (≥2,5% da página), bem mais escura que
+     *   o papel (≥28 níveis), uniforme (desvio ≤26) e sem texto:
+     *   papel amarelado, sombra leve e margem não contam. Faixa real
+     *   de scanner (cinza médio/preto uniforme) continua defeito.
+     * - Só imagem: tinta em bloco contínuo (muitas linhas seguidas com
+     *   tinta, poucas bandas de linha de texto) sem camada de texto
+     *   não é pendência de OCR.
      */
     private static float[] reviewInkStats(Bitmap bmp) {
         int w = bmp.getWidth();
         int h = bmp.getHeight();
-        // Amostragem nos DOIS eixos (antes: todas as colunas em cada
-        // linha amostrada, com arrays por coluna/linha e getPixel em
-        // ~metade da página). Colunas amostradas têm arrays próprios;
-        // a largura da faixa é convertida de volta p/ fração da página.
         int step = 2;
         int cols = Math.max(1, (w + step - 1) / step);
+        int rows = Math.max(1, (h + step - 1) / step);
         int[] hist = new int[256];
         int sampled = 0;
         int ink = 0;
-        int edgeBand = Math.max(2, Math.round(w * 0.008f));
-        int edgeBandY = Math.max(2, Math.round(h * 0.008f));
-        int edgeInk = 0;
-        int edgeSampled = 0;
         double[] colSum = new double[cols];
         double[] colSumSq = new double[cols];
         int[] colDark = new int[cols];
         int[] colCount = new int[cols];
-        double[] rowSum = new double[h];
-        double[] rowSumSq = new double[h];
-        int[] rowDark = new int[h];
-        int[] rowCount = new int[h];
-        for (int y = 0; y < h; y += step) {
+        double[] rowSum = new double[rows];
+        double[] rowSumSq = new double[rows];
+        int[] rowDark = new int[rows];
+        int[] rowCount = new int[rows];
+        int[] rowInk = new int[rows];
+        // Faixas extremas p/ corte: esquerda/direita/topo/base.
+        int edgeX = Math.max(1, Math.round(w * 0.004f));
+        int edgeY = Math.max(1, Math.round(h * 0.004f));
+        int innerX = Math.max(edgeX + 2, Math.round(w * 0.02f));
+        int[] edgeInkSide = new int[4];
+        int[] edgeSampledSide = new int[4];
+        int[] innerInkSide = new int[4];
+        int[] innerSampledSide = new int[4];
+        boolean[][] edgeRowHit = new boolean[2][rows];
+        boolean[][] edgeColHit = new boolean[2][cols];
+        for (int y = 0, ry = 0; y < h; y += step, ry++) {
             for (int x = 0, cx = 0; x < w; x += step, cx++) {
                 int px = bmp.getPixel(x, y);
                 int lum = ((Color.red(px) * 299) + (Color.green(px) * 587)
                     + (Color.blue(px) * 114)) / 1000;
                 hist[Math.max(0, Math.min(255, lum))]++;
                 sampled++;
-                if (lum < 155) ink++;
-                if (x < edgeBand || x >= w - edgeBand
-                    || y < edgeBandY || y >= h - edgeBandY) {
-                    edgeSampled++;
-                    if (lum < 155) edgeInk++;
+                boolean isInk = lum < 155;
+                if (isInk) {
+                    ink++;
+                    rowInk[ry]++;
                 }
                 colSum[cx] += lum;
                 colSumSq[cx] += (double) lum * (double) lum;
                 if (lum < 140) colDark[cx]++;
                 colCount[cx]++;
-                rowSum[y] += lum;
-                rowSumSq[y] += (double) lum * (double) lum;
-                if (lum < 140) rowDark[y]++;
-                rowCount[y]++;
+                rowSum[ry] += lum;
+                rowSumSq[ry] += (double) lum * (double) lum;
+                if (lum < 140) rowDark[ry]++;
+                rowCount[ry]++;
+                // Lados: 0=esquerda 1=direita 2=topo 3=base. Topo/base
+                // ignoram os cantos (número de página/cabeçalho curto).
+                if (x < edgeX) {
+                    edgeSampledSide[0]++;
+                    if (isInk) { edgeInkSide[0]++; edgeRowHit[0][ry] = true; }
+                } else if (x < innerX) {
+                    innerSampledSide[0]++;
+                    if (isInk) innerInkSide[0]++;
+                }
+                if (x >= w - edgeX) {
+                    edgeSampledSide[1]++;
+                    if (isInk) { edgeInkSide[1]++; edgeRowHit[1][ry] = true; }
+                } else if (x >= w - innerX) {
+                    innerSampledSide[1]++;
+                    if (isInk) innerInkSide[1]++;
+                }
+                if (x > w * 0.15f && x < w * 0.85f) {
+                    if (y < edgeY) {
+                        edgeSampledSide[2]++;
+                        if (isInk) { edgeInkSide[2]++; edgeColHit[0][cx] = true; }
+                    } else if (y < innerX) {
+                        innerSampledSide[2]++;
+                        if (isInk) innerInkSide[2]++;
+                    }
+                    if (y >= h - edgeY) {
+                        edgeSampledSide[3]++;
+                        if (isInk) { edgeInkSide[3]++; edgeColHit[1][cx] = true; }
+                    } else if (y >= h - innerX) {
+                        innerSampledSide[3]++;
+                        if (isInk) innerInkSide[3]++;
+                    }
+                }
             }
         }
         int paper = 255;
@@ -3903,10 +4240,39 @@ public class PdfGeometryAndSpreadEngine {
             acc += hist[i];
             if (acc >= target) { paper = i; break; }
         }
-        float grayFrac = 0f;
-        if (paper >= 150) {
+        float inkDensity = sampled > 0 ? (float) ink / (float) sampled : 0f;
+
+        // Corte real: tinta truncada na extremidade em várias linhas.
+        boolean edgeCut = false;
+        for (int side = 0; side < 4 && !edgeCut; side++) {
+            float edgeFrac = edgeSampledSide[side] > 0
+                ? (float) edgeInkSide[side] / (float) edgeSampledSide[side] : 0f;
+            float innerFrac = innerSampledSide[side] > 0
+                ? (float) innerInkSide[side] / (float) innerSampledSide[side] : 0f;
+            int hitCount = 0;
+            int hitTotal = side < 2 ? rows : cols;
+            for (int k = 0; k < hitTotal; k++) {
+                boolean hit = side < 2
+                    ? edgeRowHit[side][k] : edgeColHit[side - 2][k];
+                if (hit) hitCount++;
+            }
+            float coverage = hitTotal > 0
+                ? (float) hitCount / (float) hitTotal : 0f;
+            // Lombada/sombra/faixa: cobertura quase total. Número de
+            // página/ornamento: cobertura mínima. Corte de texto:
+            // muitas linhas truncadas, mas com respiros entre linhas.
+            if (edgeFrac > 0.05f && innerFrac > 0.015f
+                && coverage >= 0.08f && coverage <= 0.75f) {
+                edgeCut = true;
+            }
+        }
+
+        // Faixa cinza de fato: larga, escura vs papel, uniforme, sem texto.
+        boolean grayBand = false;
+        if (paper >= 170) {
+            int minBandCols = Math.max(3, Math.round(cols * 0.025f));
             int maxCols = Math.max(1, Math.round(cols * 0.20f));
-            for (int dir = 0; dir < 2; dir++) {
+            for (int dir = 0; dir < 2 && !grayBand; dir++) {
                 int run = 0;
                 for (int k = 0; k < maxCols; k++) {
                     int cx = dir == 0 ? k : (cols - 1 - k);
@@ -3915,41 +4281,69 @@ public class PdfGeometryAndSpreadEngine {
                     double var = Math.max(0d, colSumSq[cx] / n - mean * mean);
                     double std = Math.sqrt(var);
                     float darkFrac = (float) colDark[cx] / (float) n;
-                    boolean band = mean <= paper - 14d && std <= 42d
-                        && darkFrac <= 0.015f;
-                    boolean tail = run >= 2 && mean <= paper - 7d
-                        && std <= 32d && darkFrac <= 0.010f;
-                    if (!band && !tail) break;
+                    boolean band = mean <= paper - 28d && std <= 26d
+                        && darkFrac <= 0.010f;
+                    if (!band) break;
                     run++;
                 }
-                grayFrac = Math.max(grayFrac,
-                    (float) (run * step) / (float) w);
+                if (run >= minBandCols) grayBand = true;
             }
-            // Faixa de topo/base (scanner) conta igual à lateral.
-            for (int dir = 0; dir < 2; dir++) {
+            int minBandRows = Math.max(3, Math.round(rows * 0.025f));
+            int maxRows = Math.max(1, Math.round(rows * 0.12f));
+            for (int dir = 0; dir < 2 && !grayBand; dir++) {
                 int run = 0;
-                for (int k = 0; k < Math.round(h * 0.12f); k += step) {
-                    int y = dir == 0 ? k : (h - 1 - ((h - 1) % step) - k);
-                    if (y < 0 || y >= h || rowCount[y] == 0) break;
-                    int n = Math.max(1, rowCount[y]);
-                    double mean = rowSum[y] / n;
-                    double var = Math.max(0d, rowSumSq[y] / n - mean * mean);
+                for (int k = 0; k < maxRows; k++) {
+                    int ry = dir == 0 ? k : (rows - 1 - k);
+                    int n = Math.max(1, rowCount[ry]);
+                    double mean = rowSum[ry] / n;
+                    double var = Math.max(0d, rowSumSq[ry] / n - mean * mean);
                     double std = Math.sqrt(var);
-                    float darkFrac = (float) rowDark[y] / (float) n;
-                    boolean band = mean <= paper - 14d && std <= 42d
-                        && darkFrac <= 0.015f;
-                    boolean tail = run >= 3 && mean <= paper - 7d
-                        && std <= 32d && darkFrac <= 0.010f;
-                    if (!band && !tail) break;
-                    run += step;
+                    float darkFrac = (float) rowDark[ry] / (float) n;
+                    boolean band = mean <= paper - 28d && std <= 26d
+                        && darkFrac <= 0.010f;
+                    if (!band) break;
+                    run++;
                 }
-                grayFrac = Math.max(grayFrac, (float) run / (float) h);
+                if (run >= minBandRows) grayBand = true;
             }
         }
-        float inkDensity = sampled > 0 ? (float) ink / (float) sampled : 0f;
-        float edgeDensity = edgeSampled > 0
-            ? (float) edgeInk / (float) edgeSampled : 0f;
-        return new float[] { inkDensity, edgeDensity, grayFrac };
+
+        // Só imagem: bloco contínuo de tinta sem bandas de linha.
+        boolean imageOnly = false;
+        if (inkDensity >= 0.02f) {
+            int inkRows = 0;
+            int lineBands = 0;
+            boolean inBand = false;
+            int longestRun = 0;
+            int run = 0;
+            for (int ry = 0; ry < rows; ry++) {
+                float rowFrac = rowCount[ry] > 0
+                    ? (float) rowInk[ry] / (float) rowCount[ry] : 0f;
+                // 8%: lombada/faixa estreita sozinha não funde as
+                // bandas de linha do texto num bloco só.
+                boolean hasInk = rowFrac > 0.08f;
+                if (hasInk) {
+                    inkRows++;
+                    run++;
+                    longestRun = Math.max(longestRun, run);
+                    if (!inBand) { lineBands++; inBand = true; }
+                } else {
+                    run = 0;
+                    inBand = false;
+                }
+            }
+            float inkRowFrac = rows > 0 ? (float) inkRows / (float) rows : 0f;
+            float longestFrac = rows > 0
+                ? (float) longestRun / (float) rows : 0f;
+            // Texto escaneado: muitas bandas separadas por respiro.
+            // Imagem: poucas bandas e um bloco contínuo alto.
+            imageOnly = lineBands <= 3 && longestFrac >= 0.30f
+                && inkRowFrac >= 0.35f;
+        }
+        return new float[] {
+            inkDensity, edgeCut ? 1f : 0f, grayBand ? 1f : 0f,
+            imageOnly ? 1f : 0f
+        };
     }
 
     private static void copyFileBytes(File from, File to) throws Exception {
@@ -4289,8 +4683,9 @@ public class PdfGeometryAndSpreadEngine {
      * Gera PDF com camada de texto invisível sobre as páginas originais.
      * `suffix == null`: grava sobre o próprio arquivo gerado (separado),
      * via temporário validado. `regionsByPage != null`: OCR só nas regiões
-     * marcadas (ferramenta manual), mesmo em página com texto digital.
-     * Páginas que já têm texto digital são copiadas sem nova camada.
+     * marcadas (ferramenta manual). Página com texto digital bom NUNCA
+     * recebe OCR por cima — nem local, nem manual, nem IA — e camada
+     * invisível duplicada de geração anterior é removida ao regerar.
      */
     private JSObject createLocalOcrLayerPdf(
         File srcFile,
@@ -4319,6 +4714,14 @@ public class PdfGeometryAndSpreadEngine {
             int failedPages = 0;
             int digitalKept = 0;
             int blankPages = 0;
+            int exemptPages = 0;
+            int dedupedPages = 0;
+            int skippedDigitalPages = 0;
+            // Detecção digital independente de boxes, 1 passada p/ o
+            // livro todo (a antiga, página a página via boxes, deixava
+            // metade gerada com nativo parecer sem texto e o OCR
+            // empilhava camada sobre o nativo: texto duplicado).
+            DigitalPageInfo[] digitalInfos = assessDigitalPages(srcDoc);
             java.util.List<String> ocrFailureReport = new java.util.ArrayList<>();
 
             for (int i = 0; i < totalPages; i++) {
@@ -4329,15 +4732,38 @@ public class PdfGeometryAndSpreadEngine {
                 }
                 PDPage srcPage = srcDoc.getPage(i);
                 PDPage outPage = outDoc.importPage(srcPage);
+                // Regerando de corrigido com camada duplicada: remove o
+                // invisível empilhado, mantendo nativo/visual intactos.
+                if (dedupeInvisibleTextLayers(outPage) > 0) dedupedPages++;
 
                 List<float[]> regions = regionsByPage != null ? regionsByPage.get(i) : null;
                 boolean manualRegions = regions != null && !regions.isEmpty();
-                if (!manualRegions) {
-                    PageExtraction digital = extractDigitalLayout(srcDoc, i + 1);
-                    if (countNonSpace(digital.text) >= MIN_DIGITAL_CHARS) {
+                DigitalPageInfo digitalInfo = i < digitalInfos.length
+                    ? digitalInfos[i] : new DigitalPageInfo();
+                boolean coverPage = (i == 0 || i == totalPages - 1)
+                    && totalPages > 4;
+                if (digitalInfo.isGood()) {
+                    digitalKept++;
+                    if (manualRegions) skippedDigitalPages++;
+                    continue; // já pesquisável: nunca OCR por cima
+                }
+                if (digitalInfo.isSparseReal()) {
+                    // Título/capa com pouco texto real: só OCR se houver
+                    // tinta de corpo escaneado além do texto digital
+                    // (cabeçalho digital + corpo em imagem precisa OCR).
+                    float inkDensity = pageInkDensity(renderer, i);
+                    if (coverPage || inkDensity < 0.02f
+                        || digitalInfo.insideNonSpace >= inkDensity * 6000f) {
                         digitalKept++;
-                        continue; // já pesquisável: visual e texto intactos
+                        if (manualRegions) skippedDigitalPages++;
+                        continue;
                     }
+                }
+                if (regionsByPage != null && !manualRegions) {
+                    // Manual: página não marcada é copiada como está;
+                    // sem texto digital bom ela não vira falha aqui.
+                    if (digitalInfo.insideNonSpace >= 4) digitalKept++;
+                    continue;
                 }
 
                 List<PdfOrientationAndLayoutHelper.TextBox> boxes = new ArrayList<>();
@@ -4397,6 +4823,11 @@ public class PdfGeometryAndSpreadEngine {
                             PdfOrientationAndLayoutHelper.joinBoxesToPlainText(
                                 PdfOrientationAndLayoutHelper.reorderBoxesInReadingOrder(boxes))),
                         serializeBoxes(boxes).toString());
+                } else if (!manualRegions && isExemptNoTextPage(renderer, i, coverPage)) {
+                    // Capa/contracapa, branco/pouca tinta ou só imagem:
+                    // sem texto para ler não é falha nem pendência.
+                    blankPages++;
+                    exemptPages++;
                 } else if (manualRegions || pageHasInk(renderer, i)) {
                     failedPages++;
                     if (ocrFailureReport.size() < 200) {
@@ -4417,22 +4848,32 @@ public class PdfGeometryAndSpreadEngine {
             out.put("pages", totalPages);
             out.put("totalPages", totalPages);
             out.put("pagesOcred", pagesOcred);
+        out.put("digitalKeptPages", digitalKeptPages);
+        out.put("digitalKept", digitalKeptPages);
+        out.put("dedupedTextLayerPages", dedupedPages);
+        out.put("exemptPages", ocr.optInt("exemptPages", 0));
             out.put("failedPages", failedPages);
             out.put("digitalKeptPages", digitalKept);
             out.put("blankPages", blankPages);
             out.put("pagesOcredOrDigital", pagesOcred + digitalKept);
+            out.put("digitalKept", digitalKept);
+            out.put("skippedDigitalPages", skippedDigitalPages);
+            out.put("dedupedTextLayerPages", dedupedPages);
+            out.put("exemptPages", exemptPages);
             out.put("ocrFailureReport", new JSONArray(ocrFailureReport));
             // Sem arquivo novo, a camada existente é a digital já presente.
             out.put("textLayerPages", digitalKept);
             out.put("pagesWithoutText", Math.max(0, totalPages - digitalKept));
             out.put("complete", failedPages == 0);
 
-            if (pagesOcred == 0) {
+            if (pagesOcred == 0 && dedupedPages == 0) {
                 out.put("created", false);
                 out.put("outputPath", "");
                 out.put("message", failedPages > 0
                     ? "OCR local não leu nenhuma página com segurança; nenhum arquivo foi gerado."
-                    : "Todas as páginas já têm texto; nenhuma camada nova foi necessária.");
+                    : (skippedDigitalPages > 0
+                        ? "As páginas marcadas já têm texto digital bom; nenhum OCR foi aplicado por cima para não duplicar a camada."
+                        : "Todas as páginas já têm texto; nenhuma camada nova foi necessária."));
                 return out;
             }
 
@@ -4472,7 +4913,15 @@ public class PdfGeometryAndSpreadEngine {
             out.put("pagesWithoutText", ocrStats.pagesWithoutText);
             out.put("remainingLandscapePages", ocrStats.remainingLandscapePages);
             out.put("nonZeroRotationPages", ocrStats.nonZeroRotationPages);
-            out.put("message", "OCR local aplicado em " + pagesOcred + " pág. com camada invisível sobre o visual original."
+            out.put("message", (pagesOcred > 0
+                    ? "OCR local aplicado em " + pagesOcred + " pág. com camada invisível sobre o visual original."
+                    : "Nenhuma camada nova de OCR foi necessária.")
+                + (digitalKept > 0
+                    ? " " + digitalKept + " pág. com texto digital bom mantida(s) sem OCR por cima."
+                    : "")
+                + (dedupedPages > 0
+                    ? " Camada de texto duplicada removida em " + dedupedPages + " pág."
+                    : "")
                 + (failedPages > 0
                     ? " " + failedPages + " pág. sem leitura local confiável (ver relatório por página)."
                     : ""));
@@ -4737,18 +5186,33 @@ public class PdfGeometryAndSpreadEngine {
         JSObject ocr = createLocalOcrLayerPdf(srcFile, customOutputDir, " (OCR Local)", byPage, listener);
         boolean created = ocr.optBoolean("created", false);
         int pagesOcred = ocr.optInt("pagesOcred", 0);
+        int digitalKeptPages = ocr.optInt("digitalKeptPages", 0);
+        int dedupedPages = ocr.optInt("dedupedTextLayerPages", 0);
+        int skippedDigital = ocr.optInt("skippedDigitalPages", 0);
         String msg = created
-            ? "OCR manual aplicado em " + pagesOcred + " pág. (camada invisível sobre o visual original). Original intacto no tablet."
-            : "O OCR local não leu as regiões marcadas com segurança; nenhum arquivo foi gerado. Tente marcar regiões maiores ou com mais contraste.";
+            ? "OCR manual aplicado em " + pagesOcred + " pág. (camada invisível sobre o visual original)."
+                + (skippedDigital > 0
+                    ? " " + skippedDigital + " pág. marcada(s) já tinha(m) texto digital bom e não recebeu(ram) OCR por cima."
+                    : "")
+                + " Original intacto no tablet."
+            : (skippedDigital > 0 && ocr.optInt("failedPages", 0) == 0
+                ? "As páginas marcadas já têm texto digital bom; nenhum OCR foi aplicado por cima para não duplicar a camada. Original intacto no tablet."
+                : "O OCR local não leu as regiões marcadas com segurança; nenhum arquivo foi gerado. Tente marcar regiões maiores ou com mais contraste.");
         cacheDb.recordLocalCorrectionAttempt(srcFile.getAbsolutePath(),
             created ? "manual_ok" : "failed", !created, msg);
         JSObject out = new JSObject();
-        out.put("ok", created);
+        out.put("ok", created || skippedDigital > 0);
         out.put("created", created);
+        out.put("skippedDigitalPages", skippedDigital);
+        out.put("digitalKeptPages", ocr.optInt("digitalKeptPages", 0));
         out.put("originalPath", srcFile.getAbsolutePath());
         out.put("outputPath", ocr.optString("outputPath", ""));
         out.put("fileName", ocr.optString("fileName", ""));
         out.put("pagesOcred", pagesOcred);
+        out.put("digitalKeptPages", digitalKeptPages);
+        out.put("digitalKept", digitalKeptPages);
+        out.put("dedupedTextLayerPages", dedupedPages);
+        out.put("exemptPages", ocr.optInt("exemptPages", 0));
         out.put("failedPages", ocr.optInt("failedPages", 0));
         out.put("pages", ocr.optInt("totalPages", 0));
         out.put("outputPages", ocr.optInt("totalPages", 0));
@@ -4764,6 +5228,349 @@ public class PdfGeometryAndSpreadEngine {
         out.put("incompleteReasons", manualOcrReasons);
         out.put("message", msg);
         return out;
+    }
+
+    /**
+     * Contrato IA opcional (consentimento e envio são do JS; aqui NÃO
+     * entra IA nenhuma): aplica SOMENTE camada de texto invisível com
+     * as caixas já recebidas, sobre as páginas indicadas do PDF
+     * corrigido, sem rasterizar/refluir/mudar layout. Página com texto
+     * digital bom é pulada mesmo se vier na lista (nunca duplicar).
+     * Gera candidato novo "(OCR IA)", valida geometria/texto, compara
+     * com a versão anterior (nunca pior: sem melhorar/manter, descarta
+     * e mantém a anterior) e devolve os campos do contrato. Registro/
+     * substituição das anteriores é do plugin, como nas outras
+     * correções. `pagesJson`: [{pageIndex, boxes:[{t,x,y,w,h}]}]
+     * normalizado 0-1.
+     */
+    public JSObject applyAiOcrTextLayer(
+        String rawPath,
+        String customOutputDir,
+        String pagesJson,
+        LocalProgressListener listener
+    ) throws Exception {
+        heavyPdfLock.lock();
+        try {
+            return applyAiOcrTextLayerLocked(
+                rawPath, customOutputDir, pagesJson, listener);
+        } finally {
+            heavyPdfLock.unlock();
+        }
+    }
+
+    private JSObject applyAiOcrTextLayerLocked(
+        String rawPath,
+        String customOutputDir,
+        String pagesJson,
+        LocalProgressListener listener
+    ) throws Exception {
+        ensurePdfBoxReady();
+        resetLocalCorrectionControls();
+        resetRepairGuidance();
+        File srcFile = requirePdfFile(rawPath);
+        JSONArray arr;
+        try {
+            arr = new JSONArray(pagesJson == null || pagesJson.trim().isEmpty()
+                ? "[]" : pagesJson);
+        } catch (Exception e) {
+            throw new IllegalArgumentException(
+                "Texto da IA em formato inválido; nenhuma camada foi aplicada e o arquivo anterior foi mantido.");
+        }
+        java.util.Map<Integer, List<PdfOrientationAndLayoutHelper.TextBox>> byPage =
+            new java.util.HashMap<>();
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject item = arr.optJSONObject(i);
+            if (item == null || !item.has("pageIndex")) continue;
+            int pageIndex = item.optInt("pageIndex", -1);
+            JSONArray boxes = item.optJSONArray("boxes");
+            if (pageIndex < 0 || boxes == null) continue;
+            List<PdfOrientationAndLayoutHelper.TextBox> list = byPage.get(pageIndex);
+            if (list == null) {
+                list = new ArrayList<>();
+                byPage.put(pageIndex, list);
+            }
+            for (int b = 0; b < boxes.length() && list.size() < 400; b++) {
+                JSONObject box = boxes.optJSONObject(b);
+                if (box == null) continue;
+                String text = sanitizeLayerText(box.optString("t", ""));
+                double x = box.optDouble("x", Double.NaN);
+                double y = box.optDouble("y", Double.NaN);
+                double w = box.optDouble("w", Double.NaN);
+                double h = box.optDouble("h", Double.NaN);
+                if (text.isEmpty()
+                    || Double.isNaN(x) || Double.isNaN(y)
+                    || Double.isNaN(w) || Double.isNaN(h)
+                    || Double.isInfinite(x) || Double.isInfinite(y)
+                    || Double.isInfinite(w) || Double.isInfinite(h)) {
+                    continue;
+                }
+                PdfOrientationAndLayoutHelper.TextBox tb =
+                    new PdfOrientationAndLayoutHelper.TextBox();
+                tb.text = text.length() > 2000 ? text.substring(0, 2000) : text;
+                tb.x = clamp01((float) x);
+                tb.y = clamp01((float) y);
+                tb.w = Math.max(0.002f, Math.min(1f - tb.x, (float) w));
+                tb.h = Math.max(0.002f, Math.min(1f - tb.y, (float) h));
+                if (tb.w > 0.002f && tb.h > 0.002f) list.add(tb);
+            }
+        }
+        if (byPage.isEmpty()) {
+            throw new IllegalArgumentException(
+                "A IA não devolveu texto aproveitável para aplicar; o arquivo anterior foi mantido.");
+        }
+
+        int prevPrio = setLowPriority();
+        PDDocument srcDoc = null;
+        PDDocument outDoc = null;
+        ParcelFileDescriptor pfd = null;
+        PdfRenderer renderer = null;
+        File tempFile = null;
+        File candidateFile = null;
+        try {
+            srcDoc = PDDocument.load(srcFile, MemoryUsageSetting.setupTempFileOnly());
+            int totalPages = srcDoc.getNumberOfPages();
+            if (totalPages <= 0) {
+                throw new IllegalStateException("PDF sem páginas legíveis.");
+            }
+            DigitalPageInfo[] digitalInfos = assessDigitalPages(srcDoc);
+            JSObject beforeLight = assessGeneratedPdfLight(srcFile.getAbsolutePath());
+
+            outDoc = new PDDocument(MemoryUsageSetting.setupTempFileOnly());
+            PDFont layerFont = loadLayerFont(outDoc);
+            int applied = 0;
+            int skippedDigital = 0;
+            int digitalKept = 0;
+            int dedupedPages = 0;
+            for (int i = 0; i < totalPages; i++) {
+                checkLocalControls();
+                if (listener != null && (i % 4 == 0 || i == totalPages - 1)) {
+                    listener.onProgress(i + 1, totalPages,
+                        "OCR IA: aplicando camada de texto na página "
+                            + (i + 1) + "/" + totalPages + "...");
+                }
+                PDPage outPage = outDoc.importPage(srcDoc.getPage(i));
+                if (dedupeInvisibleTextLayers(outPage) > 0) dedupedPages++;
+                DigitalPageInfo info = i < digitalInfos.length
+                    ? digitalInfos[i] : new DigitalPageInfo();
+                boolean coverPage = (i == 0 || i == totalPages - 1)
+                    && totalPages > 4;
+                boolean digitalGood = info.isGood();
+                if (!digitalGood && info.isSparseReal()) {
+                    if (pfd == null) {
+                        pfd = ParcelFileDescriptor.open(
+                            srcFile, ParcelFileDescriptor.MODE_READ_ONLY);
+                        renderer = new PdfRenderer(pfd);
+                    }
+                    float inkDensity = pageInkDensity(renderer, i);
+                    digitalGood = coverPage || inkDensity < 0.02f
+                        || info.insideNonSpace >= inkDensity * 6000f;
+                }
+                if (digitalGood) digitalKept++;
+                List<PdfOrientationAndLayoutHelper.TextBox> boxes = byPage.get(i);
+                if (boxes == null || boxes.isEmpty()) continue;
+                if (digitalGood) {
+                    // Mesmo indicada pela IA: digital bom nunca recebe
+                    // camada por cima (duplicaria o texto).
+                    skippedDigital++;
+                    continue;
+                }
+                if (countBoxesLetters(boxes) < 4) continue;
+                addInvisibleTextLayer(outDoc, outPage, boxes, layerFont);
+                applied++;
+            }
+
+            JSObject out = new JSObject();
+            out.put("ok", true);
+            out.put("aiOcrPagesApplied", applied);
+            out.put("aiOcrPagesSkippedDigital", skippedDigital);
+            out.put("digitalKeptPages", digitalKept);
+            out.put("digitalKept", digitalKept);
+            out.put("dedupedTextLayerPages", dedupedPages);
+            out.put("replacedPreviousCount", 0);
+            out.put("previousDeletionFailures", new JSONArray());
+
+            if (applied == 0 && dedupedPages == 0) {
+                out.put("created", false);
+                out.put("keptPreviousBetter", false);
+                out.put("outputPath", srcFile.getAbsolutePath());
+                out.put("fileName", srcFile.getName());
+                out.put("pages", totalPages);
+                out.put("outputPages", totalPages);
+                out.put("textLayerPages", beforeLight.optInt("textLayerPages", 0));
+                out.put("pagesWithoutText", beforeLight.optInt("pagesWithoutText", 0));
+                out.put("remainingLandscapePages",
+                    beforeLight.optInt("remainingLandscapePages", 0));
+                out.put("remainingSpreadSheets",
+                    beforeLight.optInt("remainingLandscapePages", 0));
+                out.put("defects", beforeLight.optInt("defects", 0));
+                out.put("score", beforeLight.optInt("score", 0));
+                boolean complete = beforeLight.optInt("defects", 1) == 0;
+                out.put("complete", complete);
+                out.put("partial", !complete);
+                out.put("message", skippedDigital > 0
+                    ? "As páginas indicadas já têm texto digital bom; nenhuma camada da IA foi aplicada por cima para não duplicar o texto. Versão anterior mantida."
+                    : "A IA não trouxe texto aproveitável para as páginas sem camada; versão anterior mantida.");
+                return out;
+            }
+
+            File outDir = resolveSafeOutputDir(customOutputDir);
+            // Nome-base sem sufixos gerados (inclusive "(OCR IA)", que o
+            // catálogo pode ainda não reconhecer): não empilha sufixo.
+            String baseName = stripGeneratedSuffixesLocal(srcFile.getName());
+            candidateFile = buildUniqueOutputFile(
+                outDir, baseName + ".pdf", " (OCR IA)");
+            tempFile = new File(outDir, ".tmp-ocr-ia-"
+                + System.currentTimeMillis() + "-" + candidateFile.getName());
+            outDoc.save(tempFile);
+            closeQuietly(outDoc);
+            outDoc = null;
+            GeneratedPdfStats stats = validateGeneratedPdf(
+                tempFile, totalPages,
+                Math.min(totalPages, digitalKept + applied));
+            if (!tempFile.renameTo(candidateFile)) {
+                throw new IllegalStateException(
+                    "O PDF com a camada da IA foi validado, mas não foi possível movê-lo para o nome final na pasta de destino. A versão anterior foi mantida.");
+            }
+            tempFile = null;
+
+            // Nunca pior que a anterior: compara leve (geometria+texto)
+            // e só entrega se melhorar ou manter sem piorar nada.
+            JSObject candLight = assessGeneratedPdfLight(
+                candidateFile.getAbsolutePath());
+            boolean worse = isWorseThanPrevious(
+                candLight.optInt("score", 0),
+                candLight.optInt("remainingLandscapePages", 0),
+                candLight.optInt("pagesWithoutText", 0),
+                candLight.optInt("slicePages", 0),
+                candLight.optInt("textLayerPages", 0),
+                beforeLight.optInt("score", 0),
+                beforeLight.optInt("remainingLandscapePages", 0),
+                beforeLight.optInt("pagesWithoutText", 0),
+                beforeLight.optInt("slicePages", 0),
+                beforeLight.optInt("textLayerPages", 0),
+                false);
+            boolean noGain = applied > 0
+                && candLight.optInt("textLayerPages", 0)
+                    <= beforeLight.optInt("textLayerPages", 0)
+                && dedupedPages == 0;
+            if (worse || noGain) {
+                try { candidateFile.delete(); } catch (Exception ignored) {}
+                out.put("created", false);
+                out.put("keptPreviousBetter", true);
+                out.put("outputPath", srcFile.getAbsolutePath());
+                out.put("fileName", srcFile.getName());
+                out.put("pages", totalPages);
+                out.put("outputPages", totalPages);
+                out.put("textLayerPages", beforeLight.optInt("textLayerPages", 0));
+                out.put("pagesWithoutText", beforeLight.optInt("pagesWithoutText", 0));
+                out.put("remainingLandscapePages",
+                    beforeLight.optInt("remainingLandscapePages", 0));
+                out.put("remainingSpreadSheets",
+                    beforeLight.optInt("remainingLandscapePages", 0));
+                out.put("defects", beforeLight.optInt("defects", 0));
+                out.put("score", beforeLight.optInt("score", 0));
+                boolean complete = beforeLight.optInt("defects", 1) == 0;
+                out.put("complete", complete);
+                out.put("partial", !complete);
+                out.put("message",
+                    "A camada da IA não melhorou a versão anterior e foi descartada; a versão anterior foi mantida. Original intacto no tablet.");
+                return out;
+            }
+
+            // Análise do revisor p/ defeitos/score coerentes do candidato.
+            ReviewStats review = analyzeCorrectedPdf(candidateFile, listener);
+            boolean complete = review.defects == 0;
+            out.put("created", true);
+            out.put("keptPreviousBetter", false);
+            out.put("complete", complete);
+            out.put("partial", !complete);
+            out.put("outputPath", candidateFile.getAbsolutePath());
+            out.put("fileName", candidateFile.getName());
+            out.put("pages", review.pages);
+            out.put("outputPages", review.pages);
+            out.put("textLayerPages", review.textLayerPages);
+            out.put("pagesWithoutText", review.pagesWithoutText);
+            out.put("remainingLandscapePages", review.landscapePages);
+            out.put("remainingSpreadSheets", review.landscapePages);
+            out.put("defects", review.defects);
+            out.put("score", review.score);
+            JSONArray report = new JSONArray();
+            for (String line : review.report) report.put(line);
+            out.put("reviewReport", report);
+            out.put("message", "Camada de texto da IA aplicada em " + applied
+                + " pág. (invisível, visual e formatação originais preservados)."
+                + (skippedDigital > 0
+                    ? " " + skippedDigital + " pág. com texto digital bom pulada(s), sem duplicar."
+                    : "")
+                + (dedupedPages > 0
+                    ? " Camada duplicada removida em " + dedupedPages + " pág."
+                    : "")
+                + (complete
+                    ? " Livro completo na revisão."
+                    : " Ainda há " + review.defects + " defeito(s); não é o livro pronto.")
+                + " Original intacto no tablet.");
+            return out;
+        } catch (Throwable t) {
+            if (tempFile != null && tempFile.exists()) {
+                try { tempFile.delete(); } catch (Exception ignored) {}
+            }
+            if (candidateFile != null && candidateFile.exists()
+                && isGeneratedPdfName(candidateFile.getName())) {
+                // Candidato não entregue não vira órfão na pasta.
+                try { candidateFile.delete(); } catch (Exception ignored) {}
+            }
+            if (t instanceof OutOfMemoryError) System.gc();
+            throw new IllegalStateException(userFacingMessage(t,
+                "Não foi possível aplicar a camada de texto da IA. A versão anterior foi mantida e o original não foi alterado."));
+        } finally {
+            if (renderer != null) try { renderer.close(); } catch (Exception ignored) {}
+            if (pfd != null) try { pfd.close(); } catch (Exception ignored) {}
+            closeQuietly(outDoc);
+            closeQuietly(srcDoc);
+            restorePriority(prevPrio);
+        }
+    }
+
+    /** Remove sufixos gerados conhecidos (inclusive "(OCR IA)"). */
+    private static String stripGeneratedSuffixesLocal(String fileName) {
+        String base = fileName == null ? "livro" : fileName.trim();
+        if (base.toLowerCase(Locale.ROOT).endsWith(".pdf")) {
+            base = base.substring(0, base.length() - 4);
+        }
+        String[] suffixes = {
+            " (Páginas Separadas)", " (Paginas Separadas)",
+            " (Corrigido e Separado)", " (Texto Vertical Corrigido)",
+            " (Corrigido por IA)", " (OCR Local)", " (OCR IA)",
+            " (Corrigido)"
+        };
+        boolean changed = true;
+        while (changed) {
+            changed = false;
+            String trimmed = base.trim();
+            // Sequência final " 2"/" 3" só sai se vier depois de sufixo
+            // gerado ("x (OCR IA) 2"); título legítimo "Livro 2" fica.
+            String withoutSeq = trimmed.replaceAll(" \\d+$", "");
+            if (!withoutSeq.equals(trimmed)) {
+                String lowSeq = withoutSeq.toLowerCase(Locale.ROOT);
+                for (String suffix : suffixes) {
+                    if (lowSeq.endsWith(suffix.toLowerCase(Locale.ROOT))) {
+                        trimmed = withoutSeq;
+                        break;
+                    }
+                }
+            }
+            for (String suffix : suffixes) {
+                if (trimmed.toLowerCase(Locale.ROOT)
+                        .endsWith(suffix.toLowerCase(Locale.ROOT))) {
+                    trimmed = trimmed.substring(
+                        0, trimmed.length() - suffix.length());
+                    changed = true;
+                    break;
+                }
+            }
+            base = trimmed;
+        }
+        return base.trim().isEmpty() ? "livro" : base.trim();
     }
 
     /** Retângulo visual normalizado (topo-esquerda) -> retângulo do PDF. */
@@ -4989,6 +5796,35 @@ public class PdfGeometryAndSpreadEngine {
         return n;
     }
 
+    /** Densidade de tinta da página (render pequeno), p/ decisão esparsa. */
+    private float pageInkDensity(PdfRenderer renderer, int pageIdx0Based) {
+        Bitmap bmp = renderPageBitmap(renderer, pageIdx0Based, 384);
+        try {
+            return bmp != null ? reviewInkStats(bmp)[0] : 0f;
+        } finally {
+            if (bmp != null) bmp.recycle();
+        }
+    }
+
+    /**
+     * Página sem leitura que NÃO é pendência: capa/contracapa com
+     * pouca tinta, branco/pouquíssima tinta ou só imagem contínua.
+     */
+    private boolean isExemptNoTextPage(
+        PdfRenderer renderer, int pageIdx0Based, boolean coverPage
+    ) {
+        Bitmap bmp = renderPageBitmap(renderer, pageIdx0Based, 512);
+        if (bmp == null) return false;
+        try {
+            float[] stats = reviewInkStats(bmp);
+            if (coverPage) return true; // capa/contracapa sem texto
+            if (stats[0] < 0.0018f) return true;
+            return stats[3] >= 1f; // só imagem
+        } finally {
+            bmp.recycle();
+        }
+    }
+
     private boolean pageHasInk(PdfRenderer renderer, int pageIdx0Based) {
         Bitmap bmp = renderPageBitmap(renderer, pageIdx0Based, 720);
         try {
@@ -5210,11 +6046,17 @@ public class PdfGeometryAndSpreadEngine {
         }
     }
 
-    /** Pontuação: letras x confiança x qualidade de palavra em português. */
+    /**
+     * Pontuação multi-passada: letras x confiança x qualidade pt-BR.
+     * Palavra conhecida do dicionário pesa mais que só ter vogal: uma
+     * passada que lê "resenha/mas/uma" vence outra com o mesmo nº de
+     * letras lendo "resenba/mnas/umna", mesmo com confiança parecida.
+     */
     private static float scoreOcrResult(OcrPageResult res) {
         if (res.letters <= 0) return 0f;
         int wordLetters = 0;
-        int goodWordLetters = 0;
+        int knownLetters = 0;
+        int vowelWordLetters = 0;
         int symbols = 0;
         for (PdfOrientationAndLayoutHelper.TextBox b : res.boxes) {
             String t = b.text == null ? "" : b.text;
@@ -5227,17 +6069,21 @@ public class PdfGeometryAndSpreadEngine {
             }
             for (String word : t.split("\\s+")) {
                 String w = word.replaceAll("^[^\\p{L}]+|[^\\p{L}]+$", "");
-                if (w.length() >= 3) {
+                if (w.length() >= 2) {
                     wordLetters += w.length();
-                    if (w.matches(".*[aeiouáéíóúâêôãõàAEIOUÁÉÍÓÚÂÊÔÃÕÀ].*")) {
-                        goodWordLetters += w.length();
+                    if (isKnownPtBr(w.toLowerCase(Locale.ROOT))) {
+                        knownLetters += w.length();
+                    } else if (w.matches(".*[aeiouáéíóúâêôãõàAEIOUÁÉÍÓÚÂÊÔÃÕÀ].*")) {
+                        vowelWordLetters += w.length();
                     }
                 }
             }
         }
-        float quality = wordLetters > 0
-            ? 0.55f + 0.55f * ((float) goodWordLetters / (float) wordLetters)
-            : 0.6f;
+        float knownFrac = wordLetters > 0
+            ? (float) knownLetters / (float) wordLetters : 0f;
+        float vowelFrac = wordLetters > 0
+            ? (float) vowelWordLetters / (float) wordLetters : 0f;
+        float quality = 0.45f + 0.85f * knownFrac + 0.25f * vowelFrac;
         float symbolPenalty = Math.max(0.4f, 1f - (float) symbols / Math.max(1, res.letters));
         return res.letters * (0.30f + 0.70f * res.avgConfidence) * quality * symbolPenalty;
     }
@@ -5442,6 +6288,88 @@ public class PdfGeometryAndSpreadEngine {
         }
     }
 
+    /**
+     * Dicionário pt-BR frequente + termos teológicos/bíblicos: base da
+     * pós-correção conservadora (só corrige para palavra conhecida) e
+     * do score multi-passada (premia palavra conhecida). Não é lista de
+     * "todas as palavras": fora dela, na dúvida, o OCR é mantido.
+     */
+    private static final java.util.Set<String> PT_BR_KNOWN = buildPtBrKnown();
+    private static final java.util.Map<String, String> PT_BR_BY_UNACCENTED =
+        buildPtBrByUnaccented();
+
+    private static java.util.Set<String> buildPtBrKnown() {
+        String words = "a o e de do da dos das em no na nos nas por pelo pela pelos pelas para com sem que se como mas mais muito muita muitos muitas ao aos à às um uma uns umas meu minha seu sua seus suas este esta estes estas esse essa isso isto aquele aquela aquilo eu tu ele ela nós eles elas você vocês quem qual quais quando onde porque pois porém contudo todavia entretanto assim então também já ainda só apenas mesmo até após antes depois entre sobre sob contra desde durante mediante segundo conforme não sim talvez sempre nunca jamais agora hoje ontem amanhã aqui ali lá cá bem mal melhor pior maior menor grande pequeno novo nova primeiro primeira última último outro outra outros outras todo toda todos todas cada qualquer algum alguma nenhum nenhuma certo certa próprio própria mesma tal tais tanto tanta quanto quanta vários várias poucos poucas ser é são era eram foi foram seja sejam sendo sido estar está estão estava estavam esteve estiveram há havia houve ter tem têm tinha tinham teve tiveram haver fazer faz fazem fez fizeram feito dizer diz dizem disse disseram dito poder pode podem podia pôde puderam querer quer querem quis saber sabe sabem soube conhecer conhece conheceram ver vê veem viu viram vir vem vêm veio vieram ir vai vão dar dá dão deu deram receber recebe recebeu falar fala falam falou falaram pensar pensa pensou acreditar acredita acreditou crer crê creem creu creram viver vive viveu morrer morre morreu morte vida vivo viva amar ama amou amor amarás abordar aborda abordam abordou abordada abordado abordadas abordados abordagem resenha resenhas crítica críticas critica criticam criticou análise análises analise ação ações nação nações coração corações oração orações salvação redenção aliança alianças igreja igrejas deus jesus cristo espírito santo santa santos santas bíblia bíblico bíblica capítulo capítulos versículo versículos livro livros texto textos palavra palavras história histórias teologia teológico teológica doutrina doutrinas fé graça misericórdia justiça paciência obediência sabedoria conhecimento princípio começo fim profecia profecias profeta profetas apóstolo apóstolos discípulo discípulos evangelho evangelhos reino reinos céu céus terra terras mundo mundos homem homens mulher mulheres povo povos geração gerações filho filhos filha filhas pai mãe irmão irmãos irmã irmãs senhor senhora senhores rei reis rainha príncipe sacerdotes sacerdote templo templos altar altares sacrifício sacrifícios oferta ofertas lei leis mandamento mandamentos pecado pecados perdão perdoar arrependimento batismo ceia cruz ressurreição eterna eternidade glória honra louvor adoração culto cultos pregação pregador pastor pastores missionário missão missões ministério ministérios obra obras israel judá jerusalém egito babilônia assíria pérsia grécia roma galileia judeia samaria moisés abraão isaque jacó josé davi salomão paulo pedro joão maria tiago andré felipe tomé mateus marcos lucas gênesis êxodo levítico números deuteronômio josué juízes rute samuel crônicas esdras neemias ester jó salmos provérbios eclesiastes cantares isaías jeremias lamentações ezequiel daniel oseias joel amós obadias jonas miqueias naum habacuque sofonias ageu zacarias malaquias romanos coríntios gálatas efésios filipenses colossenses tessalonicenses timóteo tito filemom hebreus apocalipse monarquia monarquias império impérios guerra guerras batalha exército exércitos cidade cidades tempo tempos ano anos dia dias noite noites manhã tarde século séculos época épocas período períodos parte partes forma formas modo modos maneira caso casos fato fatos questão questões problema problemas ponto pontos lado lados lugar lugares nome nomes número página páginas autor autores estudo estudos leitura leituras interpretação interpretações sentido sentidos significado significados verdade verdades mentira erro erros acerto dúvida dúvidas certeza certezas razão razões causa causas efeito efeitos resultado resultados consequência consequências origem origens desenvolvimento processo processos relação relações diferença diferenças semelhança importância valor valores ideia ideias pensamento pensamentos conceito conceitos teoria teorias prática práticas método métodos sistema sistemas estrutura estruturas organização sociedade cultura culturas religião religiões religioso religiosa cristão cristã cristãos judeu judia judeus grego grega gregos romano romana hebreu hebraico hebraica aramaico língua línguas idioma tradução traduções versão versões original originais manuscrito manuscritos documento documentos fonte fontes referência referências citação citações nota notas introdução conclusão conclusões resumo resumos tema temas assunto assuntos título títulos seção seções parágrafo parágrafos frase frases termo termos expressão expressões necessário necessária necessários possível possíveis impossível difícil fácil importante importantes diferente diferentes igual iguais semelhante semelhantes comum comuns especial especiais geral gerais particular particulares público pública privado social sociais político política histórico histórica históricos antigos antiga antigo moderno moderna contemporâneo humano humana humanos divino divina natural naturais espiritual espirituais moral morais bom boa bons boas mau má verdadeira verdadeiro falso falsa errada errado claro clara evidente óbvio simples complexo completa completo parcial total totais principal principais central centrais fundamental fundamentais essencial essenciais mostrar mostra mostram mostrou apresentar apresenta apresentou explicar explica explicou considerar considera considerou observar observa observou notar notou perceber percebeu entender entende entendeu compreender compreende compreendeu concluir conclui concluiu afirmar afirma afirmou negar nega negou defender defende defendeu argumentar argumenta descrever descreve descreveu relatar relata relatou narrar narra narrou contar conta contou escrever escreve escreveu escrito escritos ler lê leem leu leram começar começa começou terminar termina terminou continuar continua continuou seguir segue seguiu chegar chega chegou sair sai saiu entrar entra entrou voltar volta voltou ficar fica ficou levar leva levou trazer traz trouxe deixar deixa deixou colocar coloca colocou tirar tira tirou criar cria criou criação criador formar formou surgir surge surgiu aparecer aparece apareceu existir existe existem existiu existência permanecer permanece permaneceu mudar muda mudou mudança mudanças crescer cresce cresceu aumentar aumenta aumentou diminuir diminui diminuiu desenvolver desenvolve produzir produz produziu causar causou provocar provoca provocou resultar resulta resultou permitir permite permitiu impedir impede impediu obrigar obriga obrigou exigir exige exigiu buscar busca buscou encontrar encontra encontrou perder perde perdeu ganhar ganha ganhou entregar entrega entregou oferecer oferece ofereceu aceitar aceita aceitou recusar recusa recusou escolher escolhe escolheu decidir decide decidiu resolver resolve resolveu tentar tenta tentou conseguir consegue conseguiu alcançar alcança alcançou obter obtém obteve manter mantém manteve guardar guarda guardou proteger protege protegeu salvar salva salvou libertar liberta libertou liberdade livre livres escravo escravos escravidão cativeiro exílio retorno regresso viagem viagens caminho caminhos estrada estradas porta portas casa casas morada moradas habitação habitações tenda tendas palácio palácios campo campos montanha montanhas monte montes rio rios mar mares lago lagos deserto desertos vale vales planície planícies costa costas ilha ilhas fronteira fronteiras limite limites água águas fogo fogos vento ventos chuva chuvas nuvem nuvens sol lua estrela estrelas árvore árvores fruto frutos semente sementes planta plantas animal animais ovelha ovelhas cordeiro cordeiros pão pães vinho vinhos óleo óleos leite mel trigo trigos cevada azeite ouro prata bronze ferro cobre pedra pedras madeira madeiras tecido tecidos veste vestes mão mãos pé pés olho olhos ouvido ouvidos boca bocas cabeça cabeças rosto rostos corpo corpos alma almas sangue sangues osso ossos carne carnes pele peles cabelo cabelos força forças poderes autoridade autoridades domínio domínios governo governos justo justa justos injusto injustiça juízo juízos juiz julgamento julgamentos castigo castigos punição recompensa recompensas bênção bênçãos maldição maldições promessa promessas juramento juramentos voto votos pacto pactos acordo acordos sonho sonhos visão visões sinal sinais milagre milagres maravilha maravilhas prodígio prodígios anjo anjos demônio demônios satanás diabo espíritos mortes morto mortos ressuscitar ressuscitou túmulo túmulos sepultura";
+        java.util.Set<String> set = new java.util.HashSet<>();
+        for (String w : words.split(" ")) {
+            if (!w.isEmpty()) set.add(w);
+        }
+        return set;
+    }
+
+    private static String stripPtBrAccents(String w) {
+        if (w == null) return "";
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < w.length(); i++) {
+            char c = w.charAt(i);
+            switch (c) {
+                case 'á': case 'à': case 'â': case 'ã': case 'ä': sb.append('a'); break;
+                case 'é': case 'è': case 'ê': case 'ë': sb.append('e'); break;
+                case 'í': case 'ì': case 'î': case 'ï': sb.append('i'); break;
+                case 'ó': case 'ò': case 'ô': case 'õ': case 'ö': sb.append('o'); break;
+                case 'ú': case 'ù': case 'û': case 'ü': sb.append('u'); break;
+                case 'ç': sb.append('c'); break;
+                case 'ñ': sb.append('n'); break;
+                default: sb.append(c); break;
+            }
+        }
+        return sb.toString();
+    }
+
+    private static java.util.Map<String, String> buildPtBrByUnaccented() {
+        java.util.Map<String, String> map = new java.util.HashMap<>();
+        for (String w : PT_BR_KNOWN) {
+            String key = stripPtBrAccents(w);
+            if (key.equals(w)) continue;
+            String prev = map.get(key);
+            if (prev == null) {
+                map.put(key, w);
+            } else if (!prev.equals(w)) {
+                map.put(key, ""); // ambíguo: não corrige só pelo acento
+            }
+        }
+        return map;
+    }
+
+    /** Palavra conhecida pt-BR (exata, ou derivação produtiva comum). */
+    private static boolean isKnownPtBr(String lower) {
+        if (lower == null || lower.isEmpty()) return false;
+        if (PT_BR_KNOWN.contains(lower)) return true;
+        // Derivações produtivas de radical conhecido: não "corrigir"
+        // palavra válida só porque a forma flexionada não está na lista.
+        String[] suffixes = {
+            "mente", "ções", "ção", "dades", "dade", "ismos", "ismo",
+            "istas", "ista", "áveis", "ível", "ável", "ando", "endo",
+            "indo", "ados", "adas", "ado", "ada", "aram", "eram", "iram",
+            "aria", "eria", "iria", "asse", "esse", "isse", "ava", "eva",
+            "iva", "ou", "eu", "iu", "amos", "emos", "imos", "ais", "eis",
+            "ares", "eres", "ires", "ar", "er", "ir", "es", "s"
+        };
+        for (String suf : suffixes) {
+            if (lower.length() > suf.length() + 2 && lower.endsWith(suf)) {
+                String stem = lower.substring(0, lower.length() - suf.length());
+                if (PT_BR_KNOWN.contains(stem)
+                    || PT_BR_KNOWN.contains(stem + "r")
+                    || PT_BR_KNOWN.contains(stem + "a")
+                    || PT_BR_KNOWN.contains(stem + "o")
+                    || PT_BR_KNOWN.contains(stem + "e")) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     private static final java.util.Map<String, String> PT_BR_FIXES = buildPtBrFixes();
 
     private static java.util.Map<String, String> buildPtBrFixes() {
@@ -5479,10 +6407,14 @@ public class PdfGeometryAndSpreadEngine {
     }
 
     /**
-     * Pós-correção pt-BR conservadora e local: ligaduras, confusões
-     * clássicas dígito/letra dentro de palavra e acentos de palavras
-     * comuns inequívocas. Nunca reescreve números, referências nem termos
-     * fora da lista — na dúvida, mantém o que o OCR leu.
+     * Pós-correção pt-BR conservadora e local, com contexto da linha:
+     * ligaduras, acento de palavra conhecida e confusões reais de OCR
+     * (h/b, rn/m, mn/m, n/m, i/l/1, t/r final, letra comida/duplicada).
+     * Só corrige quando o candidato é palavra conhecida E o original
+     * não é (ou o contexto é inequívoco, ex.: "as Sões" -> "as ações",
+     * "a criica" -> "a crítica"). Empate de candidatos, nome próprio,
+     * número e referência bíblica ficam como o OCR leu: correção
+     * insegura não é inventada.
      */
     private static String postCorrectPtBr(String raw) {
         if (raw == null) return "";
@@ -5493,13 +6425,17 @@ public class PdfGeometryAndSpreadEngine {
             .replace("‘", "'").replace("’", "'");
         String[] tokens = s.split("(?<=\\s)|(?=\\s)");
         StringBuilder sb = new StringBuilder();
+        String prevCoreLower = "";
         for (String token : tokens) {
-            sb.append(fixPtBrToken(token));
+            String fixed = fixPtBrToken(token, prevCoreLower);
+            sb.append(fixed);
+            String core = fixed.replaceAll("^[^\\p{L}]+|[^\\p{L}]+$", "");
+            if (!core.isEmpty()) prevCoreLower = core.toLowerCase(Locale.ROOT);
         }
         return sb.toString().replaceAll(" {2,}", " ").trim();
     }
 
-    private static String fixPtBrToken(String token) {
+    private static String fixPtBrToken(String token, String prevCoreLower) {
         if (token == null || token.trim().isEmpty()) return token == null ? "" : token;
         String core = token;
         String prefix = "";
@@ -5513,28 +6449,224 @@ public class PdfGeometryAndSpreadEngine {
             core = core.substring(0, core.length() - 1);
         }
         if (core.length() < 2) return token;
-        // Referências/números (ex.: 3:16, 1Co) ficam intactos.
-        if (core.matches(".*\\d.*") && !core.matches("[A-Za-zÀ-ÿ]*[01][A-Za-zÀ-ÿ]+")) {
+        String lower = core.toLowerCase(Locale.ROOT);
+
+        // Contexto inequívoco antes de qualquer regra genérica.
+        boolean prevArticle = "a o as os uma um umas uns da do das dos na no nas nos pela pelo".contains(" " + prevCoreLower + " ")
+            || prevCoreLower.equals("a") || prevCoreLower.equals("o")
+            || prevCoreLower.equals("as") || prevCoreLower.equals("os");
+        if ((lower.equals("sões") || lower.equals("soes") || lower.equals("sães"))
+            && (prevCoreLower.equals("as") || prevCoreLower.equals("das")
+                || prevCoreLower.equals("nas") || prevCoreLower.equals("pelas")
+                || prevCoreLower.equals("suas") || prevCoreLower.equals("estas")
+                || prevCoreLower.equals("essas"))) {
+            return prefix + matchCase(core, "ações") + suffix;
+        }
+        if (lower.equals("sao")
+            && (prevCoreLower.equals("eles") || prevCoreLower.equals("elas")
+                || prevCoreLower.equals("que") || prevCoreLower.equals("não")
+                || prevCoreLower.equals("nao"))) {
+            return prefix + matchCase(core, "são") + suffix;
+        }
+        // Substantivo com artigo: "a critica/analise" é o substantivo
+        // acentuado; sem artigo, a forma verbal também é válida e fica.
+        if (prevArticle && lower.equals("critica")) {
+            return prefix + matchCase(core, "crítica") + suffix;
+        }
+        if (prevArticle && lower.equals("analise")) {
+            return prefix + matchCase(core, "análise") + suffix;
+        }
+
+        // Números e referências (3:16, 1Co, 1948) intactos. Dígito
+        // dentro de palavra só vira letra se o resultado for conhecido.
+        boolean hasDigit = core.matches(".*\\d.*");
+        if (hasDigit) {
+            String digitFixed = bestKnownCandidate(
+                lower.replace('1', 'l').replace('0', 'o'), prevArticle);
+            if (digitFixed == null) {
+                digitFixed = bestKnownCandidate(
+                    lower.replace('1', 'i').replace('0', 'o'), prevArticle);
+            }
+            if (digitFixed == null) return token;
+            return prefix + matchCase(core, digitFixed) + suffix;
+        }
+
+        // Palavra já conhecida (inclusive nome próprio/teológico da
+        // lista): não mexe, salvo acento inequívoco da lista fixa.
+        String mapped = PT_BR_FIXES.get(lower);
+        if (isKnownPtBr(lower)) {
+            if (mapped != null && !mapped.equalsIgnoreCase(core)
+                && stripPtBrAccents(mapped.toLowerCase(Locale.ROOT)).equals(lower)) {
+                return prefix + matchCase(core, mapped) + suffix;
+            }
             return token;
         }
-        String fixed = core
-            .replaceAll("(?<=[A-Za-zÀ-ÿ])0(?=[A-Za-zÀ-ÿ])", "o")
-            .replaceAll("(?<=[A-Za-zÀ-ÿ])1(?=[A-Za-zÀ-ÿ])", "l");
-        String lower = fixed.toLowerCase(Locale.ROOT);
-        String mapped = PT_BR_FIXES.get(lower);
-        if (mapped != null && !mapped.equals(fixed)) {
-            boolean allUpper = fixed.equals(fixed.toUpperCase(Locale.ROOT))
-                && !fixed.equals(fixed.toLowerCase(Locale.ROOT));
-            boolean capitalized = Character.isUpperCase(fixed.charAt(0));
-            if (allUpper) {
-                fixed = mapped.toUpperCase(Locale.ROOT);
-            } else if (capitalized && Character.isLowerCase(mapped.charAt(0))) {
-                fixed = Character.toUpperCase(mapped.charAt(0)) + mapped.substring(1);
-            } else {
-                fixed = mapped;
+        if (mapped != null) {
+            return prefix + matchCase(core, mapped) + suffix;
+        }
+        String candidate = bestKnownCandidate(lower, prevArticle);
+        if (candidate == null) return token;
+        return prefix + matchCase(core, candidate) + suffix;
+    }
+
+    /** Preserva caixa do original (MAIÚSCULA/Capitalizada/minúscula). */
+    private static String matchCase(String original, String candidate) {
+        if (candidate == null || candidate.isEmpty()) return candidate;
+        boolean allUpper = original.equals(original.toUpperCase(Locale.ROOT))
+            && !original.equals(original.toLowerCase(Locale.ROOT));
+        if (allUpper) return candidate.toUpperCase(Locale.ROOT);
+        if (!original.isEmpty() && Character.isUpperCase(original.charAt(0))
+            && Character.isLowerCase(candidate.charAt(0))) {
+            return Character.toUpperCase(candidate.charAt(0))
+                + candidate.substring(1);
+        }
+        return candidate;
+    }
+
+    /**
+     * Melhor candidato conhecido para palavra desconhecida, ou null se
+     * nenhum/empate (inseguro). Custos: acento 1, confusão OCR 2,
+     * transposição/duplicada 3, letra comida/inserida 4, troca genérica
+     * 6 (só palavra longa). Ex.: resenba->resenha (b/h), mnas->mas e
+     * umna->uma (mn/m), abordat->abordar (t/r final), criica->crítica
+     * com artigo (t comida + acento), anáise->análise (l comida).
+     */
+    private static String bestKnownCandidate(String lower, boolean prevArticle) {
+        if (lower == null || lower.length() < 2) return null;
+        if (isKnownPtBr(lower)) return lower;
+        java.util.Map<String, Integer> candidates = new java.util.HashMap<>();
+        addKnownCandidate(candidates, lower, 0, prevArticle);
+        // Acento restaurado de forma única.
+        String accented = PT_BR_BY_UNACCENTED.get(lower);
+        if (accented != null && !accented.isEmpty()) {
+            addKnownCandidate(candidates, accented, 1, prevArticle);
+        }
+        int len = lower.length();
+        // Confusões de um caractere.
+        String[][] confusions = {
+            {"h", "b"}, {"b", "h"}, {"n", "m"}, {"m", "n"},
+            {"i", "l"}, {"l", "i"}, {"c", "e"}, {"e", "c"}
+        };
+        for (int i = 0; i < len; i++) {
+            for (String[] pair : confusions) {
+                if (lower.substring(i, i + 1).equals(pair[0])) {
+                    addKnownCandidate(candidates,
+                        lower.substring(0, i) + pair[1] + lower.substring(i + 1),
+                        2, prevArticle);
+                }
             }
         }
-        return prefix + fixed + suffix;
+        // t/r só no fim (abordat -> abordar; t interno é comum demais).
+        if (lower.endsWith("t")) {
+            addKnownCandidate(candidates,
+                lower.substring(0, len - 1) + "r", 2, prevArticle);
+        }
+        // Dígrafos confundidos: rn/m, mn/m, cl/d.
+        String[][] digraphs = {
+            {"rn", "m"}, {"m", "rn"}, {"mn", "m"}, {"cl", "d"}
+        };
+        for (String[] pair : digraphs) {
+            int from = 0;
+            while (true) {
+                int idx = lower.indexOf(pair[0], from);
+                if (idx < 0) break;
+                addKnownCandidate(candidates,
+                    lower.substring(0, idx) + pair[1]
+                        + lower.substring(idx + pair[0].length()),
+                    2, prevArticle);
+                from = idx + 1;
+            }
+        }
+        if (len >= 4) {
+            // Letra duplicada/comida a mais: apaga uma.
+            for (int i = 0; i < len; i++) {
+                addKnownCandidate(candidates,
+                    lower.substring(0, i) + lower.substring(i + 1),
+                    3, prevArticle);
+            }
+            // Transposição de vizinhas.
+            for (int i = 0; i + 1 < len; i++) {
+                addKnownCandidate(candidates,
+                    lower.substring(0, i) + lower.charAt(i + 1)
+                        + lower.charAt(i) + lower.substring(i + 2),
+                    3, prevArticle);
+            }
+            // Letra comida: insere uma (alfabeto + ç).
+            String letters = "abcdefghijklmnopqrstuvwxyzçáéíóúâêôãõ";
+            for (int i = 0; i <= len; i++) {
+                for (int j = 0; j < letters.length(); j++) {
+                    addKnownCandidate(candidates,
+                        lower.substring(0, i) + letters.charAt(j)
+                            + lower.substring(i),
+                        4, prevArticle);
+                }
+            }
+        }
+        if (len >= 7) {
+            // Troca genérica só em palavra longa e se for única.
+            String letters = "abcdefghijklmnopqrstuvwxyzç";
+            for (int i = 0; i < len; i++) {
+                for (int j = 0; j < letters.length(); j++) {
+                    if (letters.charAt(j) == lower.charAt(i)) continue;
+                    addKnownCandidate(candidates,
+                        lower.substring(0, i) + letters.charAt(j)
+                            + lower.substring(i + 1),
+                        6, prevArticle);
+                }
+            }
+        }
+        String best = null;
+        int bestCost = Integer.MAX_VALUE;
+        boolean tie = false;
+        for (java.util.Map.Entry<String, Integer> entry : candidates.entrySet()) {
+            String cand = entry.getKey();
+            int cost = entry.getValue();
+            if (cand.equals(lower)) continue;
+            if (cost < bestCost) {
+                best = cand;
+                bestCost = cost;
+                tie = false;
+            } else if (cost == bestCost && !cand.equals(best)) {
+                tie = true;
+            }
+        }
+        if (best == null || tie) return null;
+        // Teto de custo por tamanho: palavra curta exige confusão clara.
+        int maxCost = len <= 3 ? 2 : (len <= 6 ? 5 : 6);
+        return bestCost <= maxCost ? best : null;
+    }
+
+    private static void addKnownCandidate(
+        java.util.Map<String, Integer> candidates,
+        String form,
+        int cost,
+        boolean prevArticle
+    ) {
+        if (form == null || form.isEmpty()) return;
+        if (isKnownPtBr(form)) {
+            // Com artigo, a forma sem acento perde para o substantivo
+            // acentuado de mesmo custo (a criica -> a crítica).
+            String accentedAlt = PT_BR_BY_UNACCENTED.get(form);
+            int effectiveCost = cost + (prevArticle
+                && accentedAlt != null && !accentedAlt.isEmpty()
+                && !accentedAlt.equals(form) ? 1 : 0);
+            Integer prev = candidates.get(form);
+            if (prev == null || effectiveCost < prev) {
+                candidates.put(form, effectiveCost);
+            }
+        }
+        // Forma gerada sem acento pode ser o substantivo acentuado:
+        // com artigo ele vence a forma verbal de mesmo custo
+        // (a criica -> a crítica, não "a critica").
+        String accented = PT_BR_BY_UNACCENTED.get(form);
+        if (accented != null && !accented.isEmpty()
+            && !accented.equals(form)) {
+            int accentedCost = cost + (prevArticle ? 0 : 1);
+            Integer prev = candidates.get(accented);
+            if (prev == null || accentedCost < prev) {
+                candidates.put(accented, accentedCost);
+            }
+        }
     }
 
     // =========================================================================

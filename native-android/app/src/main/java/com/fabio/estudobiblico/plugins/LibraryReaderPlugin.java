@@ -2144,6 +2144,64 @@ public class LibraryReaderPlugin extends Plugin {
         });
     }
 
+    /**
+     * IA opcional (consentimento/envio são do JS): aplica somente a
+     * camada de texto invisível devolvida pela IA sobre o PDF
+     * corrigido, pulando página com texto digital bom. Registra e
+     * substitui as anteriores pelo mesmo caminho das outras
+     * correções (um único corrigido; original oculto só se completo).
+     * Contrato: {path, outputDir, categoryPath, originalPath,
+     * pagesJson} com pagesJson = [{pageIndex, boxes:[{t,x,y,w,h}]}].
+     */
+    @PluginMethod
+    public void applyAiOcrTextLayer(PluginCall call) {
+        final String path = call.getString("path", "");
+        final String outputDir = call.getString("outputDir", "");
+        final String categoryPath = call.getString("categoryPath", "");
+        final String originalPath = call.getString("originalPath", "");
+        final String pagesJson = call.getString("pagesJson", "[]");
+        if (path == null || path.trim().isEmpty()) {
+            call.reject("Informe o caminho do PDF corrigido para aplicar a camada de texto da IA.");
+            return;
+        }
+        runPdfHeavy(call, () -> {
+            File generated = null;
+            boolean registered = false;
+            try {
+                JSObject res = pdfGeoEngine.applyAiOcrTextLayer(
+                    path, outputDir, pagesJson, localProgressListener());
+                if (res != null && res.optBoolean("created", false)) {
+                    generated = new File(res.optString("outputPath", ""));
+                    boolean complete = res.optBoolean("complete", false);
+                    String replaceOriginal = originalPath;
+                    if (replaceOriginal == null
+                        || replaceOriginal.trim().isEmpty()) {
+                        replaceOriginal = path;
+                    }
+                    // correctedFrom só com completo: parcial mantém o
+                    // original visível; substituição usa o original.
+                    registered = registerGeneratedAndReplacePrevious(
+                        res, generated, categoryPath,
+                        complete ? replaceOriginal : "",
+                        replaceOriginal, outputDir, false);
+                    res.put("originalHidden", registered && complete);
+                }
+                ensureAttemptContract(res,
+                    "Tentativa 1: camada de texto da IA aplicada sobre o corrigido (sem ciclo de refaz).");
+                call.resolve(res);
+            } catch (Throwable e) {
+                if (e instanceof OutOfMemoryError) System.gc();
+                if (generated != null && !registered && generated.exists()
+                    && (LibraryCatalogDb.isGeneratedCorrectedFileName(generated.getName())
+                        || generated.getName().contains("(OCR IA)"))) {
+                    try { generated.delete(); } catch (Throwable ignored) {}
+                }
+                call.reject(userFacingReject(e,
+                    "Não foi possível aplicar a camada de texto da IA. A versão anterior foi mantida e o original não foi alterado."));
+            }
+        });
+    }
+
     /** Registra tentativa/resultado da correção local (para a UI). */
     @PluginMethod
     public void recordLocalCorrectionAttempt(PluginCall call) {

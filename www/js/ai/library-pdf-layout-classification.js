@@ -106,7 +106,7 @@ function firstBool(obj, names) {
 // Sufixos gerados pelo app (fonte única: serviço, motor e tela usam esta
 // definição, para "corrigido" não depender de qual regex cada arquivo tinha).
 export const CORRECTED_PDF_SUFFIX_RE =
-  /\((Páginas Separadas|Corrigido e Separado|Texto Vertical Corrigido|Corrigido por IA|Corrigido localmente|Corrigido manualmente|OCR Local)\)/i;
+  /\((Páginas Separadas|Corrigido e Separado|Texto Vertical Corrigido|Corrigido por IA|Corrigido localmente|Corrigido manualmente|OCR Local|OCR IA)\)/i;
 
 /** Livro já corrigido pelo app (vínculo do catálogo ou sufixo gerado). */
 export function isCorrectedPdfBook(book) {
