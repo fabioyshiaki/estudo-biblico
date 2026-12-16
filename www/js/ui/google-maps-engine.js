@@ -703,9 +703,22 @@ export function createGoogleMapsEngine(options = {}, deps) {
 
   // -- Pinos ---------------------------------------------------------------
 
-  function pinIcon(g, isFocused, isSecondary) {
+  function pinIcon(g, isFocused, isSecondary, isAlternative = false) {
     const maps = g.maps;
     if (!maps.SymbolPath || typeof maps.SymbolPath.CIRCLE === 'undefined') return undefined;
+    // Pino alternativo ("Todas as possibilidades"): menor, translúcido e
+    // âmbar, para não competir com a localização mais provável.
+    if (isAlternative) {
+      return {
+        path: maps.SymbolPath.CIRCLE,
+        scale: 4.5,
+        fillColor: '#f59e0b',
+        fillOpacity: 0.45,
+        strokeColor: '#92400e',
+        strokeOpacity: 0.85,
+        strokeWeight: 1.5
+      };
+    }
     const icon = {
       path: maps.SymbolPath.CIRCLE,
       scale: isFocused ? 9 : (isSecondary ? 5 : 7),
@@ -724,13 +737,16 @@ export function createGoogleMapsEngine(options = {}, deps) {
   function applyPinStyles() {
     const g = google();
     if (!g) return;
-    const dense = markers.length > DENSE_PIN_LIMIT;
+    // Alternativos não contam para a densidade dos rótulos nem recebem
+    // rótulo permanente: a confiança vai no título/toque.
+    const dense = markers.filter((entry) => !entry.isAlternative).length > DENSE_PIN_LIMIT;
     for (const entry of markers) {
-      const isFocused = Boolean(pendingFocusedName) && entry.name === pendingFocusedName;
-      const showLabel = Boolean(entry.name) && (!dense || isFocused);
+      const isFocused = !entry.isAlternative
+        && Boolean(pendingFocusedName) && entry.name === pendingFocusedName;
+      const showLabel = !entry.isAlternative && Boolean(entry.name) && (!dense || isFocused);
       try {
-        entry.marker.setIcon(pinIcon(g, isFocused, dense && !isFocused));
-        entry.marker.setZIndex(isFocused ? 560 : 500);
+        entry.marker.setIcon(pinIcon(g, isFocused, dense && !isFocused, entry.isAlternative));
+        entry.marker.setZIndex(entry.isAlternative ? 320 : (isFocused ? 560 : 500));
         entry.marker.setLabel(showLabel ? {
           text: entry.name,
           color: isFocused ? '#7f1d1d' : '#1f2937',
@@ -757,19 +773,22 @@ export function createGoogleMapsEngine(options = {}, deps) {
       const position = toLatLng(pin);
       if (!position) continue;
       const name = String((pin && pin.name) || '').trim();
+      const isAlternative = Boolean(pin && pin.isAlternativeCandidate);
+      const title = String((pin && pin.alternativeTitle) || '').trim() || name;
       const marker = new g.maps.Marker({
         map,
         position,
-        title: name || undefined,
-        clickable: true
+        title: title || undefined,
+        clickable: true,
+        opacity: isAlternative ? 0.9 : 1
       });
-      const entry = { pin, name, position, marker };
+      const entry = { pin, name, position, marker, isAlternative };
       marker.addListener('click', () => {
         if (name) pendingFocusedName = name;
         applyPinStyles();
         if (opts.showInfoWindowOnClick && infoWindow) {
           infoWindow.setContent(
-            `<div style="font:600 13px system-ui,sans-serif;color:#111827">${escapeHtml(name || 'Local')}</div>`
+            `<div style="font:600 13px system-ui,sans-serif;color:#111827">${escapeHtml(title || 'Local')}</div>`
             + `<div style="font:12px system-ui,sans-serif;color:#4b5563">${position.lat.toFixed(5)}, ${position.lng.toFixed(5)}</div>`
           );
           infoWindow.open({ map, anchor: marker });
@@ -1118,7 +1137,9 @@ export function createGoogleMapsEngine(options = {}, deps) {
 
     /**
      * Substitui os pinos. `pins`: [{name, lat, lng, ...}] (objeto original é
-     * devolvido em onPinClick). `focusedName`: nome do pino em destaque
+     * devolvido em onPinClick). Pino com `isAlternativeCandidate: true` é
+     * desenhado menor/translúcido, sem rótulo, com `alternativeTitle` no
+     * título. `focusedName`: nome do pino em destaque
      * (ou o próprio pino). Devolve quantos pinos foram desenhados.
      */
     setPins(pins, focusedName) {

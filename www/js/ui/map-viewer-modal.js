@@ -29,7 +29,7 @@ import {
   buildAutoLoadSentinelHtml,
   bindAutoLoadSentinel
 } from '../core/auto-load-more.js';
-import { formatReference, getBookName } from '../core/canon.js';
+import { formatReference, getBookMeta, getBookName } from '../core/canon.js';
 import { appLogger } from '../core/logger.js';
 import {
   getWorkspaceState,
@@ -79,6 +79,15 @@ import {
 const LEAFLET_FALLBACK_CSS = 'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css';
 const LEAFLET_FALLBACK_JS = 'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js';
 const MAP_LIST_PAGE_SIZE = 120;
+// "Todas as possibilidades" (Camadas): teto de pinos alternativos desenhados
+// de uma vez, nos dois motores. O pior escopo real hoje (capítulo de Josué 15,
+// ~165 candidatas; livro limitado a 160 pinos) fica abaixo do teto; se o
+// conjunto passar dele, a coleta é truncada e o usuário é avisado.
+const ALT_PIN_LIMIT = 300;
+// Preferência própria: saveMapUiPrefs (map-service) descarta chaves que não
+// conhece ao reler, então esta alternância não pode morar lá sem tocar
+// naquele arquivo.
+const ALT_PREF_KEY = 'estudo_biblico_map_show_all_possibilities_v1';
 
 let leafletLoadPromise = null;
 let activeMapViewerClose = null;
@@ -316,6 +325,17 @@ export function openMapViewerModal({
   let infoCardMode = initialPlace && !initialRouteId ? 'location' : ''; // '' | 'map' | 'location'
   let viewMode = (savedMem && savedMem.viewMode === 'image') ? 'image' : 'geo'; // 'geo' | 'image'
   let placeFilterText = '';
+  // Gaveta de lugares: 'search' (busca/filtros existentes) | 'atlas'
+  // (lista alfabética de todos os lugares, com filtro por livro).
+  let placesDrawerMode = 'search';
+  let atlasBookFilter = 0; // 0 = todos os livros
+  let atlasBaseCache = { source: null, book: -1, entries: [] };
+  // "Todas as possibilidades": além do pino mais provável de cada lugar do
+  // escopo atual, desenha as identificações alternativas (candidatas).
+  let showAllPossibilities = (() => {
+    try { return window.localStorage.getItem(ALT_PREF_KEY) === '1'; } catch (err) { return false; }
+  })();
+  let altTruncationNoticeKey = '';
   let placeTypeFilter = 'all';
   let placeLetterFilter = '';
   let placeTypeBarScrollLeft = 0;
@@ -349,6 +369,7 @@ export function openMapViewerModal({
   let baseOverlayTileLayer = null;
   let imageOverlayLayer = null;
   let activePinsLayer = null;
+  let altPinsLayer = null;
   let allPinsLayer = null;
   let leafletUnavailable = false;
   let restoredCameraLock = hasSavedCamera;
@@ -1892,17 +1913,37 @@ function renderShell() {
     }
 
     if (openDrawer === 'places') {
+      const isAtlas = placesDrawerMode === 'atlas';
       const featureTypes = getPlaceFeatureTypes();
       const lettersList = getPlaceInitialLetters({ featureType: placeTypeFilter });
       let currentFilteredPlaces = [];
 
-      const queryPlacesSlice = () => searchKnownPlaces(placeFilterText, {
-        featureType: placeTypeFilter,
-        letter: placeLetterFilter,
-        limit: visiblePlacesLimit + 1
-      });
+      // Busca existente (relevância/filtros) ou atlas (alfabético, todos os
+      // lugares, busca pt/en + filtro por livro). Nos dois modos a lista
+      // desenha só o lote visível e carrega mais ao rolar.
+      const queryPlacesSlice = () => {
+        if (isAtlas) {
+          const all = atlasFilteredPlaces();
+          return {
+            items: all.slice(0, visiblePlacesLimit),
+            hasMore: all.length > visiblePlacesLimit,
+            total: all.length
+          };
+        }
+        const raw = searchKnownPlaces(placeFilterText, {
+          featureType: placeTypeFilter,
+          letter: placeLetterFilter,
+          limit: visiblePlacesLimit + 1
+        });
+        const hasMore = raw.length > visiblePlacesLimit;
+        return {
+          items: hasMore ? raw.slice(0, visiblePlacesLimit) : raw,
+          hasMore,
+          total: null
+        };
+      };
 
-      const buildPlacesItemsHtml = (list, hasMore) => (
+      const buildPlacesItemsHtml = (list, hasMore, total = null) => (
         list.length
           ? list.map((p, idx) => {
               const isCur = focusedPin && normalizeAscii(focusedPin.name) === normalizeAscii(p.name);
@@ -1913,14 +1954,25 @@ function renderShell() {
               const confBit = (p.confidence !== null && p.confidence !== undefined)
                 ? `${Math.round(p.confidence / 10)}% • `
                 : '';
-              const subText = `${ftMeta.shortLabel} • ${modernBit}${confBit}${formatCoord(p.lat, p.lng)}`;
+              const enBit = (isAtlas && p.nameEn && normalizeAscii(p.nameEn) !== normalizeAscii(p.name))
+                ? `${p.nameEn} • `
+                : '';
+              const chaptersBit = (isAtlas && Array.isArray(p.atlasChapters) && p.atlasChapters.length)
+                ? `cap. ${p.atlasChapters.slice(0, 6).join(', ')}${p.atlasChapters.length > 6 ? '…' : ''} • `
+                : '';
+              const subText = `${enBit}${ftMeta.shortLabel} • ${chaptersBit}${modernBit}${confBit}${formatCoord(p.lat, p.lng)}`;
               return (
                 `<button type="button" class="map-index-item${isCur ? ' is-active' : ''}" data-place-pos="${idx}">` +
                   `<span>${escapeHtml(p.name)}</span>` +
                   `<span class="map-index-sub">${escapeHtml(subText)}</span>` +
                 '</button>'
               );
-            }).join('') + (hasMore ? buildAutoLoadSentinelHtml({ id: 'map-places-more', text: 'Carregando mais locais...' }) : '')
+            }).join('') + (hasMore ? buildAutoLoadSentinelHtml({
+              id: 'map-places-more',
+              text: total !== null
+                ? `Carregando mais lugares (${total - list.length} restantes)...`
+                : 'Carregando mais locais...'
+            }) : '')
           : '<div style="font-size:14.5px;color:var(--text-muted);padding:8px;">Nenhum local encontrado para este filtro.</div>'
       );
 
@@ -1940,23 +1992,45 @@ function renderShell() {
         ))
       ].join('');
 
+      const bookCounts = isAtlas ? getBooksWithPlaceCounts() : [];
+      const atlasBookOptionsHtml = isAtlas ? [
+        `<option value="0"${atlasBookFilter === 0 ? ' selected' : ''}>Todos os livros (${allPlaces.length} lugares)</option>`,
+        ...bookCounts.map((item) => (
+          `<option value="${item.book}"${atlasBookFilter === item.book ? ' selected' : ''}>`
+          + `${escapeHtml(getBookName(item.book) || `Livro ${item.book}`)} (${item.count})</option>`
+        ))
+      ].join('') : '';
+
       drawer.innerHTML = `
+        <div class="map-places-mode-bar" role="group" aria-label="Modo da lista de lugares">
+          <button type="button" class="map-places-mode-btn${!isAtlas ? ' is-active' : ''}" data-places-mode="search" aria-pressed="${!isAtlas}">Buscar locais</button>
+          <button type="button" class="map-places-mode-btn${isAtlas ? ' is-active' : ''}" data-places-mode="atlas" aria-pressed="${isAtlas}">Atlas de lugares</button>
+        </div>
         <div class="map-drawer-row">
           <input
             type="search"
             class="map-text-input"
             id="map-place-search-input"
             value="${escapeHtml(placeFilterText)}"
-            placeholder="Buscar cidade, monte, rio, sítio arqueológico ou alias..."
+            placeholder="${isAtlas
+              ? 'Buscar por nome em português ou inglês...'
+              : 'Buscar cidade, monte, rio, sítio arqueológico ou alias...'}"
             autocomplete="off"
           />
         </div>
+        ${isAtlas ? `
+        <select class="map-select" id="map-atlas-book-select" aria-label="Filtrar lugares por livro">
+          ${atlasBookOptionsHtml}
+        </select>
+        <div class="map-atlas-count" id="map-atlas-count" aria-live="polite"></div>
+        ` : `
         <div class="map-type-filter-bar" id="map-type-filter-bar">
           ${typeChipsHtml}
         </div>
         <div class="map-alpha-bar" id="map-alpha-bar">
           ${alphaChipsHtml}
         </div>
+        `}
         <div class="map-index-list" id="map-places-list"></div>
       `;
 
@@ -1964,24 +2038,51 @@ function renderShell() {
       const placesListEl = drawer.querySelector('#map-places-list');
       const typeBar = drawer.querySelector('#map-type-filter-bar');
       const alphaBar = drawer.querySelector('#map-alpha-bar');
+      const atlasCountEl = drawer.querySelector('#map-atlas-count');
 
       const paintPlacesList = ({ preserveScroll = false } = {}) => {
         if (!placesListEl) return;
         const prevScroll = preserveScroll ? placesListEl.scrollTop : 0;
-        const raw = queryPlacesSlice();
-        const hasMore = raw.length > visiblePlacesLimit;
-        currentFilteredPlaces = hasMore ? raw.slice(0, visiblePlacesLimit) : raw;
-        placesListEl.innerHTML = buildPlacesItemsHtml(currentFilteredPlaces, hasMore);
+        const { items, hasMore, total } = queryPlacesSlice();
+        currentFilteredPlaces = items;
+        placesListEl.innerHTML = buildPlacesItemsHtml(currentFilteredPlaces, hasMore, total);
         placesListEl.scrollTop = preserveScroll ? prevScroll : 0;
+        if (isAtlas) {
+          if (!preserveScroll) drawer.scrollTop = 0;
+          if (atlasCountEl && total !== null) {
+            const scopeBit = atlasBookFilter
+              ? ` em ${getBookName(atlasBookFilter) || ''}`
+              : '';
+            atlasCountEl.textContent = total
+              ? `${total} lugar(es)${scopeBit}, em ordem alfabética — mostrando ${currentFilteredPlaces.length}. Toque num lugar para abrir a ficha e centrar no mapa.`
+              : `Nenhum lugar${scopeBit} para esta busca.`;
+          }
+        }
         if (hasMore) {
           bindAutoLoadSentinel(placesListEl, '#map-places-more', () => {
             visiblePlacesLimit += 100;
             paintPlacesList({ preserveScroll: true });
-          }, { root: placesListEl });
+          }, { root: isAtlas ? drawer : placesListEl });
         }
       };
 
       paintPlacesList({ preserveScroll: false });
+
+      drawer.querySelectorAll('[data-places-mode]').forEach((modeBtn) => {
+        modeBtn.addEventListener('click', () => {
+          const nextMode = modeBtn.getAttribute('data-places-mode') === 'atlas' ? 'atlas' : 'search';
+          if (nextMode === placesDrawerMode) return;
+          placesDrawerMode = nextMode;
+          visiblePlacesLimit = 100;
+          renderDrawer();
+        });
+      });
+
+      drawer.querySelector('#map-atlas-book-select')?.addEventListener('change', (ev) => {
+        atlasBookFilter = Number(ev.target.value) || 0;
+        visiblePlacesLimit = 100;
+        paintPlacesList({ preserveScroll: false });
+      });
 
       placeInput?.addEventListener('input', () => {
         placeFilterText = placeInput.value || '';
@@ -2280,10 +2381,31 @@ function renderShell() {
       <button type="button" class="map-layer-opt" id="map-google-address"><span>Endereço moderno do local</span></button>
     ` : '';
 
+    const altResult = showAllPossibilities ? collectAlternativePins() : null;
+    const possibilitiesNoteHtml = showAllPossibilities ? `
+      <div class="map-layer-note">
+        Pinos menores e translúcidos são identificações alternativas dos lugares do escopo atual
+        (versículo, capítulo ou livro). Toque num deles para ver a confiança e abrir a ficha do lugar.
+        ${altResult && altResult.truncated
+          ? `<strong>Mostrando ${altResult.entries.length} de ${altResult.total} pinos alternativos (limite de ${ALT_PIN_LIMIT}).</strong>`
+          : `${altResult ? altResult.total : 0} pino(s) alternativo(s) neste escopo.`}
+      </div>
+    ` : '';
+
     pop.innerHTML = `
       <div class="map-layers-heading">Mapa Base</div>
       ${baseBtns}
       ${googleExtrasHtml}
+      <div class="map-layers-heading" style="margin-top:6px;">Identificações dos Lugares</div>
+      <button type="button" class="map-layer-opt${!showAllPossibilities ? ' is-active' : ''}" id="map-possibilities-most-likely" aria-pressed="${!showAllPossibilities}">
+        <span>${!showAllPossibilities ? '&#9679;' : '&#9675;'}</span>
+        <span>Localização mais provável</span>
+      </button>
+      <button type="button" class="map-layer-opt${showAllPossibilities ? ' is-active' : ''}" id="map-possibilities-all" aria-pressed="${showAllPossibilities}">
+        <span>${showAllPossibilities ? '&#9679;' : '&#9675;'}</span>
+        <span>Todas as possibilidades</span>
+      </button>
+      ${possibilitiesNoteHtml}
       <div class="map-layers-heading" style="margin-top:6px;">Marcadores e Água</div>
       <button type="button" class="map-layer-opt${uiPrefs.showAllPins ? ' is-active' : ''}" id="map-toggle-all-pins">
         <span>${uiPrefs.showAllPins ? '&#9745;' : '&#9744;'}</span>
@@ -2371,6 +2493,14 @@ function renderShell() {
       eventBus.emit(EVENTS.TOAST, res && res.ok
         ? `${focusedPin.name} hoje: ${res.enderecoFormatado}`
         : ((res && res.reason) || 'Endereço moderno indisponível.'));
+    });
+
+    pop.querySelector('#map-possibilities-most-likely')?.addEventListener('click', () => {
+      setShowAllPossibilities(false);
+    });
+
+    pop.querySelector('#map-possibilities-all')?.addEventListener('click', () => {
+      setShowAllPossibilities(true);
     });
 
     pop.querySelector('#map-toggle-all-pins')?.addEventListener('click', () => {
@@ -2593,11 +2723,201 @@ function renderShell() {
     };
   }
 
-  function syncGooglePins() {
+  // -- Todas as possibilidades: pinos das identificações alternativas -------
+  // Escopo = lugares visíveis agora (activePins: versículo/capítulo/livro).
+  // Candidatas coladas no pino principal (< ~110 m) ficam de fora do desenho
+  // — ficariam escondidas sob ele; continuam listadas na ficha do lugar.
+  function alternativeCandidatesOf(place) {
+    const cands = place && Array.isArray(place.candidates) ? place.candidates : [];
+    const pLat = Number(place && place.lat);
+    const pLng = Number(place && place.lng);
+    const seen = new Set();
+    return cands
+      .filter((c) => c && Number.isFinite(Number(c.lat)) && Number.isFinite(Number(c.lng)))
+      .filter((c) => {
+        if (Number.isFinite(pLat) && Number.isFinite(pLng)
+          && Math.hypot(Number(c.lat) - pLat, Number(c.lng) - pLng) < 0.001) return false;
+        const sig = `${Number(c.lat).toFixed(4)}|${Number(c.lng).toFixed(4)}`;
+        if (seen.has(sig)) return false;
+        seen.add(sig);
+        return true;
+      })
+      .slice()
+      .sort((a, b) => (Number(b.confidence) || 0) - (Number(a.confidence) || 0));
+  }
+
+  // Coleta com teto: rodízio entre os lugares (1ª candidata de cada um,
+  // depois a 2ª...) para o corte não apagar todas as alternativas de um
+  // lugar só. Dentro de cada lugar, maior confiança primeiro.
+  function collectAlternativePins() {
+    if (!showAllPossibilities) return { entries: [], total: 0, truncated: false };
+    const groups = [];
+    const seenPlaces = new Set();
+    for (const place of activePins) {
+      if (!place || !place.name) continue;
+      const sig = `${normalizeAscii(place.name)}|${Number(place.lat).toFixed(2)}|${Number(place.lng).toFixed(2)}`;
+      if (seenPlaces.has(sig)) continue;
+      seenPlaces.add(sig);
+      const cands = alternativeCandidatesOf(place);
+      if (cands.length) groups.push({ place, cands });
+    }
+    const total = groups.reduce((sum, g) => sum + g.cands.length, 0);
+    const entries = [];
+    const maxRank = groups.reduce((max, g) => Math.max(max, g.cands.length), 0);
+    for (let rank = 0; rank < maxRank && entries.length < ALT_PIN_LIMIT; rank++) {
+      for (const g of groups) {
+        if (entries.length >= ALT_PIN_LIMIT) break;
+        if (g.cands[rank]) entries.push({ place: g.place, candidate: g.cands[rank] });
+      }
+    }
+    return { entries, total, truncated: total > entries.length };
+  }
+
+  function alternativePinTitle(entry) {
+    const candName = String((entry.candidate && entry.candidate.name) || '').trim();
+    const conf = Math.round((Number(entry.candidate && entry.candidate.confidence) || 0) / 10);
+    const altBit = candName && normalizeAscii(candName) !== normalizeAscii(entry.place.name)
+      ? `alternativa: ${candName}`
+      : 'identificação alternativa';
+    return `${entry.place.name} — ${altBit} • confiança ${conf}%`;
+  }
+
+  function maybeWarnAlternativeTruncation(result) {
+    if (!result || !result.truncated) {
+      altTruncationNoticeKey = '';
+      return;
+    }
+    const key = `${pinScopeMode}:${scopeBook}:${scopeChapter}:${activePins.length}:${result.total}`;
+    if (key === altTruncationNoticeKey) return;
+    altTruncationNoticeKey = key;
+    eventBus.emit(EVENTS.TOAST,
+      `Todas as possibilidades: mostrando ${result.entries.length} de ${result.total} pinos alternativos `
+      + `(limite de ${ALT_PIN_LIMIT} para não travar o mapa). Reduza o escopo para ver todos.`);
+  }
+
+  // Toque num pino alternativo: abre a ficha do lugar (com as candidatas e
+  // a confiança) sem tirar o ponto tocado da tela.
+  async function openAlternativePlace(entry) {
+    if (!entry || !entry.place || !entry.candidate) return;
+    const zoomBefore = currentCamera().zoom;
+    await focusPlaceOnMap(entry.place, {
+      openCard: true,
+      resolveOverlays: false,
+      replacePinsIfMissing: false
+    });
+    if (isClosed) return;
+    const lat = Number(entry.candidate.lat);
+    const lng = Number(entry.candidate.lng);
+    if (viewMode === 'geo' && Number.isFinite(lat) && Number.isFinite(lng)) {
+      const zoom = Number.isFinite(Number(zoomBefore)) ? Number(zoomBefore) : 6;
+      if (googleActive && googleEngine) googleEngine.setView(lat, lng, zoom);
+      else if (leafletMap) leafletMap.setView([lat, lng], zoom, { animate: true });
+    }
+    eventBus.emit(EVENTS.TOAST, alternativePinTitle(entry));
+  }
+
+  function setShowAllPossibilities(next) {
+    const value = Boolean(next);
+    if (value === showAllPossibilities) return;
+    showAllPossibilities = value;
+    altTruncationNoticeKey = '';
+    try { window.localStorage.setItem(ALT_PREF_KEY, value ? '1' : '0'); } catch (err) { /* sem persistência */ }
+    const result = collectAlternativePins();
+    renderActivePinsOnLeaflet(result);
+    renderLayersPopover();
+    if (value && !result.truncated) {
+      eventBus.emit(EVENTS.TOAST, result.total
+        ? `Todas as possibilidades: ${result.total} pino(s) alternativo(s) dos lugares do escopo atual.`
+        : 'Todas as possibilidades: nenhuma identificação alternativa nos lugares do escopo atual.');
+    }
+  }
+
+  // -- Atlas de lugares: todos os lugares em ordem alfabética ---------------
+  // Base em cache (ordenada + texto de busca pronto): a lista só desenha um
+  // lote por vez (rolagem incremental), nunca os ~1.500 itens de uma vez.
+  // Filtro por livro = união dos capítulos do livro, porque
+  // getDatasetLocationsForBook corta em 400 e Josué tem 431 lugares.
+  function atlasBaseEntries() {
+    if (atlasBaseCache.source === allPlaces && atlasBaseCache.book === atlasBookFilter) {
+      return atlasBaseCache.entries;
+    }
+    let places;
+    if (atlasBookFilter >= 1 && atlasBookFilter <= 66) {
+      const meta = getBookMeta(atlasBookFilter);
+      const chapterCount = meta && Number(meta.chapters) > 0 ? Number(meta.chapters) : 0;
+      const bySig = new Map();
+      for (let chapter = 1; chapter <= chapterCount; chapter++) {
+        for (const rec of getDatasetLocationsForChapterUnique(atlasBookFilter, chapter)) {
+          const sig = `${normalizeAscii(rec.name)}|${Number(rec.lat).toFixed(2)}|${Number(rec.lng).toFixed(2)}`;
+          let item = bySig.get(sig);
+          if (!item) {
+            item = { place: { ...rec, atlasChapters: [] }, chapters: new Set() };
+            bySig.set(sig, item);
+          }
+          item.chapters.add(chapter);
+        }
+      }
+      places = Array.from(bySig.values()).map((item) => {
+        item.place.atlasChapters = Array.from(item.chapters).sort((a, b) => a - b);
+        return item.place;
+      });
+    } else {
+      places = allPlaces.slice();
+    }
+    const entries = places
+      .filter((p) => p && p.name && Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lng)))
+      .map((place) => ({
+        place,
+        hay: normalizeAscii([
+          place.name,
+          place.nameEn || '',
+          place.modernName || '',
+          ...(Array.isArray(place.aliases) ? place.aliases : [])
+        ].join(' '))
+      }))
+      .sort((a, b) => a.place.name.localeCompare(b.place.name, 'pt')
+        || String(a.place.nameEn || '').localeCompare(String(b.place.nameEn || ''), 'en'));
+    atlasBaseCache = { source: allPlaces, book: atlasBookFilter, entries };
+    return entries;
+  }
+
+  function atlasFilteredPlaces() {
+    const query = normalizeAscii(placeFilterText).trim();
+    const tokens = query.split(/\s+/).filter(Boolean);
+    const entries = atlasBaseEntries();
+    if (!tokens.length) return entries.map((entry) => entry.place);
+    // Com busca, nome exato/prefixo (pt ou en) vem primeiro — senão
+    // "jerusalem" enterraria Jerusalém entre dezenas de aliases — e o
+    // restante continua em ordem alfabética.
+    const rankOf = (place) => {
+      const names = [normalizeAscii(place.name), normalizeAscii(place.nameEn || '')];
+      if (names.some((name) => name === query)) return 0;
+      if (names.some((name) => name.startsWith(query))) return 1;
+      return 2;
+    };
+    return entries
+      .filter((entry) => tokens.every((token) => entry.hay.includes(token)))
+      .map((entry) => entry.place)
+      .sort((a, b) => (rankOf(a) - rankOf(b)) || a.name.localeCompare(b.name, 'pt'));
+  }
+
+  function syncGooglePins(altResult) {
     if (!googleEngine) return;
     const pins = uiPrefs.showAllPins
       ? activePins.concat(allPlaces.filter((pl) => !activePins.some((a) => normalizeAscii(a.name) === normalizeAscii(pl.name))))
-      : activePins;
+      : activePins.slice();
+    const result = altResult || collectAlternativePins();
+    for (const entry of result.entries) {
+      pins.push({
+        name: entry.place.name,
+        lat: Number(entry.candidate.lat),
+        lng: Number(entry.candidate.lng),
+        isAlternativeCandidate: true,
+        alternativeTitle: alternativePinTitle(entry),
+        alternativePlace: entry.place,
+        alternativeCandidate: entry.candidate
+      });
+    }
     googleEngine.setPins(pins, focusedPin ? focusedPin.name : '');
   }
 
@@ -2644,6 +2964,10 @@ function renderShell() {
         googleEngine = createGoogleMapsEngine({
           host: document.getElementById('map-google-host'),
           onPinClick: (pin) => {
+            if (pin && pin.isAlternativeCandidate && pin.alternativePlace) {
+              openAlternativePlace({ place: pin.alternativePlace, candidate: pin.alternativeCandidate });
+              return;
+            }
             focusPlaceOnMap(pin, { openCard: true, resolveOverlays: false, replacePinsIfMissing: false });
           },
           onMapClick: () => {
@@ -2767,8 +3091,57 @@ function renderShell() {
     });
   }
 
-  function renderActivePinsOnLeaflet() {
+  // Pino alternativo: menor, translúcido e vazado, para não competir com o
+  // pino da localização mais provável.
+  function createAlternativePinIcon() {
+    if (!window.L) return null;
+    return window.L.divIcon({
+      className: 'map-bible-pin',
+      html: '<div class="map-bible-pin-dot map-bible-pin-dot--alternative"></div>',
+      iconSize: [10, 10],
+      iconAnchor: [5, 5]
+    });
+  }
+
+  function renderAlternativePinsOnLeaflet(result) {
     if (!leafletMap || !window.L) return;
+    if (altPinsLayer) {
+      altPinsLayer.clearLayers();
+    } else {
+      altPinsLayer = window.L.layerGroup().addTo(leafletMap);
+    }
+    if (!showAllPossibilities || !result) return;
+    for (const entry of result.entries) {
+      const lat = Number(entry.candidate.lat);
+      const lng = Number(entry.candidate.lng);
+      const marker = window.L.marker([lat, lng], {
+        icon: createAlternativePinIcon(),
+        zIndexOffset: 320,
+        opacity: 0.85
+      });
+      marker.bindTooltip(escapeHtml(alternativePinTitle(entry)), {
+        direction: 'top',
+        offset: [0, -6],
+        className: 'map-pin-tooltip map-pin-tooltip--alternative'
+      });
+      marker.on('click', () => {
+        if (toolsCtrl.isRulerActive()) {
+          toolsCtrl.handleMapClick({ lat, lng });
+          return;
+        }
+        openAlternativePlace(entry);
+      });
+      marker.addTo(altPinsLayer);
+    }
+  }
+
+  function renderActivePinsOnLeaflet(altResult) {
+    const result = altResult || collectAlternativePins();
+    maybeWarnAlternativeTruncation(result);
+    if (!leafletMap || !window.L) {
+      syncGooglePins(result);
+      return;
+    }
     if (activePinsLayer) {
       activePinsLayer.clearLayers();
     } else {
@@ -2803,11 +3176,15 @@ function renderShell() {
       });
       marker.addTo(activePinsLayer);
     }
-    syncGooglePins();
+    renderAlternativePinsOnLeaflet(result);
+    syncGooglePins(result);
   }
 
   function renderAllPlacesLayer() {
-    if (!leafletMap || !window.L) return;
+    if (!leafletMap || !window.L) {
+      syncGooglePins();
+      return;
+    }
     if (allPinsLayer) {
       allPinsLayer.clearLayers();
     } else {

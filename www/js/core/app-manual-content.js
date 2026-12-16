@@ -198,7 +198,7 @@ export const APP_MANUAL_SECTIONS = Object.freeze([
     items: [
       {
         name: 'Gazetteer Bíblico Offline (OpenBible + Theographic)',
-        desc: 'Localiza cidades, regiões, montes, rios, mares, vales, desertos e marcos bíblicos com nível de confiança geográfica, candidatos alternativos e nome do sítio arqueológico moderno.'
+        desc: 'Localiza cidades, regiões, montes, rios, mares, vales, desertos e marcos bíblicos com nível de confiança geográfica, candidatos alternativos e nome do sítio arqueológico moderno. A ficha de cada lugar traz a seção "Versículos onde aparece", com todas as passagens em que o lugar é citado agrupadas por livro — toque num versículo para abri-lo no leitor; lugares muito citados (como Jerusalém) mostram uma primeira parte e o botão "Mostrar mais versículos" revela o restante. Dados geográficos: OpenBible.info (CC BY) e Theographic.'
       },
       {
         name: 'Camadas GeoJSON Históricas',

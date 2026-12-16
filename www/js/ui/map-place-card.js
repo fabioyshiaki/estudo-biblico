@@ -11,8 +11,10 @@ import {
   getModifierLabel,
   getPlaceExternalLinks,
   getPlaceHierarchy,
+  getPlaceVerseRefs,
   resolveEnrichedPlace
 } from '../formats/map-gazetteer.js';
+import { getBookName, formatReference } from '../core/canon.js';
 import {
   getHistoricalNameVariants,
   getPlaceExtendedMetadata,
@@ -36,6 +38,8 @@ import { openYouTubeStudyVideosDialog } from './google-cloud-tools-ui.js';
 
 const INITIAL_EVENTS_PREVIEW = 6;
 const INITIAL_PEOPLE_PREVIEW = 10;
+const INITIAL_VERSE_REFS_PREVIEW = 60;
+const VERSE_REFS_PAGE_SIZE = 120;
 
 const LANG_LABEL_PT = {
   he: 'Hebraico',
@@ -845,6 +849,38 @@ export function ensureMapPlaceCardStyles() {
       flex-wrap: wrap;
       justify-content: center;
     }
+    .mpc-verse-book {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .mpc-verse-book + .mpc-verse-book {
+      margin-top: 7px;
+    }
+    .mpc-verse-book-name {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--text-main, #1f242b);
+    }
+    .mpc-verse-book-count {
+      font-weight: 600;
+      color: var(--map-muted, #626d7a);
+    }
+    .mpc-verse-more-row {
+      margin-top: 8px;
+    }
+    .mpc-credit {
+      margin-top: 10px;
+      padding-top: 7px;
+      border-top: 1px solid var(--border-color, rgba(0, 0, 0, 0.1));
+      font-size: 11px;
+      line-height: 1.4;
+      color: var(--map-muted, #626d7a);
+    }
+    .mpc-credit a {
+      color: inherit;
+      font-weight: 600;
+    }
   `;
   document.head.appendChild(style);
 }
@@ -1412,6 +1448,55 @@ export function renderLocationInfoCard(cardEl, {
     `);
   }
 
+  const verseRefs = getPlaceVerseRefs(place);
+  let shownVerseRefs = Math.min(INITIAL_VERSE_REFS_PREVIEW, verseRefs.total);
+  const buildVerseRefsBodyHtml = (limit) => {
+    let budget = limit;
+    const blocks = [];
+    for (const group of verseRefs.books) {
+      if (budget <= 0) break;
+      const shown = group.refs.slice(0, budget);
+      budget -= shown.length;
+      blocks.push(`
+        <div class="mpc-verse-book">
+          <span class="mpc-verse-book-name">${escapeHtml(getBookName(group.book))} <span class="mpc-verse-book-count">(${group.refs.length})</span></span>
+          <div class="map-chips-wrap">
+            ${shown.map((ref) => `
+              <button
+                type="button"
+                class="map-place-rel-chip"
+                data-bible-ref="${group.book}.${ref.chapter}.${ref.verse}"
+                title="${escapeHtml(formatReference(group.book, ref.chapter, ref.verse))}"
+              >${ref.chapter}:${ref.verse}</button>
+            `).join('')}
+          </div>
+        </div>
+      `);
+    }
+    return blocks.join('');
+  };
+  const buildVerseMoreRowHtml = () => {
+    const remaining = verseRefs.total - shownVerseRefs;
+    return remaining > 0
+      ? `<button type="button" class="map-mini-action" id="mpc-verse-more">Mostrar mais versículos (${remaining} restantes)</button>`
+      : '';
+  };
+  const verseRefsSectionHtml = verseRefs.total
+    ? `
+      <div class="map-place-section">
+        <span class="map-place-sec-label">Versículos onde aparece (${verseRefs.total})</span>
+        <div id="mpc-verse-refs-body">${buildVerseRefsBodyHtml(shownVerseRefs)}</div>
+        <div class="mpc-verse-more-row" id="mpc-verse-more-row">${buildVerseMoreRowHtml()}</div>
+      </div>
+    `
+    : '';
+
+  const creditHtml = `
+    <div class="mpc-credit">
+      Dados geográficos: <a href="https://www.openbible.info/geo/" target="_blank" rel="noopener noreferrer">OpenBible.info (CC BY)</a> e <a href="https://github.com/robertrouse/theographic-bible-metadata" target="_blank" rel="noopener noreferrer">Theographic</a>
+    </div>
+  `;
+
   let eventsSectionHtml = '';
   let peopleSectionHtml = '';
 
@@ -1569,10 +1654,12 @@ export function renderLocationInfoCard(cardEl, {
     ${aliasesHtml}
     ${variantsHtml}
     ${hierarchyBlocks.join('')}
+    ${verseRefsSectionHtml}
     ${eventsSectionHtml}
     ${peopleSectionHtml}
     ${extLinksHtml}
     ${localPhotosBtnHtml}
+    ${creditHtml}
   `;
 
   cardEl.querySelector('#mpc-open-youtube')?.addEventListener('click', () => {
@@ -1658,6 +1745,18 @@ export function renderLocationInfoCard(cardEl, {
   }, { root: cardEl });
   cardEl.querySelectorAll('[data-map-more-people]').forEach((btn) => {
     btn.addEventListener('click', onShowMorePeople);
+  });
+  // Chips de versículo usam data-bible-ref: o clique é tratado pelo mecanismo
+  // global de referências (bible-refs.js), que abre a passagem no leitor.
+  cardEl.querySelector('#mpc-verse-more-row')?.addEventListener('click', (ev) => {
+    if (!ev.target.closest('#mpc-verse-more')) return;
+    const prevScroll = cardEl.scrollTop;
+    shownVerseRefs = Math.min(verseRefs.total, shownVerseRefs + VERSE_REFS_PAGE_SIZE);
+    const bodyEl = cardEl.querySelector('#mpc-verse-refs-body');
+    if (bodyEl) bodyEl.innerHTML = buildVerseRefsBodyHtml(shownVerseRefs);
+    const rowEl = cardEl.querySelector('#mpc-verse-more-row');
+    if (rowEl) rowEl.innerHTML = buildVerseMoreRowHtml();
+    cardEl.scrollTop = prevScroll;
   });
   cardEl.querySelector('#map-info-open-photos')?.addEventListener('click', onOpenLocalPhotos);
 

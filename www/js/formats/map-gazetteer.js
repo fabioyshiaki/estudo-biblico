@@ -730,7 +730,7 @@ function findMatchingCuratedMatch(namePt, nameEn, lat, lng) {
       best = item;
     }
   }
-  return best;
+  return best ? { ...best, dist: bestDist } : null;
 }
 
 let datasetLoadPromise = null;
@@ -738,6 +738,7 @@ let datasetLoaded = false;
 let datasetPlaces = [];
 let datasetChapters = {};
 let datasetPlacesByBook = new Map();
+let verseRefsByDatasetIdx = null;
 let childrenByDatasetIdx = new Map();
 let mergedAllPlaces = ENRICHED_CURATED_CATALOG.slice();
 let placesByNormKey = new Map();
@@ -840,11 +841,37 @@ function hydrateDatasetPayload(payload) {
 
   const hydrated = [];
   const combined = ENRICHED_CURATED_CATALOG.slice();
-  const curatedReplaced = new Set();
   const existingKeys = new Set(
     ENRICHED_CURATED_CATALOG.map((p) => `${normalizeAscii(p.name)}|${Math.round(p.lat * 2)}|${Math.round(p.lng * 2)}`)
   );
   const childMap = new Map();
+
+  // Pré-passe: cada lugar curado fica com UMA entrada da base — a de nome
+  // exato vence a que só casa por alias (ex.: "Jebus" é alias de Jerusalém e
+  // vem antes na base, mas quem representa Jerusalém é a entrada "Jerusalém",
+  // com suas 955 refs; Jebus segue como lugar próprio). Sem nome exato, vale
+  // a alias mais próxima das coordenadas curadas.
+  const curatedWinnerByIdx = new Map();
+  for (let i = 0; i < payload.places.length; i++) {
+    const tuple = payload.places[i];
+    if (!Array.isArray(tuple) || tuple.length < 4) continue;
+    const rawEn = cleanXmlAndTrailingNum(tuple[1] || '');
+    const rawPt = sanitizeRuntimePlaceName(tuple[0] || '', rawEn);
+    const lat = Number(tuple[2]);
+    const lng = Number(tuple[3]);
+    if ((!rawPt && !rawEn) || !Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+    const match = findMatchingCuratedMatch(rawPt, rawEn, lat, lng);
+    if (!match) continue;
+    const curatedNorm = normalizeAscii(match.entry.name).trim();
+    const exact = normalizeAscii(rawPt).trim() === curatedNorm
+      || normalizeAscii(rawEn).trim() === curatedNorm;
+    const prev = curatedWinnerByIdx.get(match.idx);
+    if (!prev
+      || (exact && !prev.exact)
+      || (exact === prev.exact && match.dist < prev.dist)) {
+      curatedWinnerByIdx.set(match.idx, { datasetIdx: i, exact, dist: match.dist });
+    }
+  }
 
   for (let i = 0; i < payload.places.length; i++) {
     const tuple = payload.places[i];
@@ -897,7 +924,10 @@ function hydrateDatasetPayload(payload) {
     }
 
     const curatedMatch = findMatchingCuratedMatch(rawPt, rawEn, lat, lng);
-    const curated = curatedMatch ? curatedMatch.entry : null;
+    const curatedWinner = curatedMatch ? curatedWinnerByIdx.get(curatedMatch.idx) : null;
+    const curated = (curatedMatch && curatedWinner && curatedWinner.datasetIdx === i)
+      ? curatedMatch.entry
+      : null;
     const regionInfo = REGION_META[region] || REGION_META.palestine;
 
     const ftCode = rawFeatureType && FEATURE_TYPE_BY_CODE.has(rawFeatureType)
@@ -974,9 +1004,8 @@ function hydrateDatasetPayload(payload) {
       children.push(i);
     }
 
-    if (curatedMatch && !curatedReplaced.has(curatedMatch.idx)) {
+    if (curated && curatedMatch) {
       combined[curatedMatch.idx] = placeObj;
-      curatedReplaced.add(curatedMatch.idx);
     } else {
       const dedupeKey = `${normalizeAscii(placeObj.name)}|${Math.round(placeObj.lat * 2)}|${Math.round(placeObj.lng * 2)}`;
       if (!existingKeys.has(dedupeKey)) {
@@ -988,6 +1017,7 @@ function hydrateDatasetPayload(payload) {
 
   datasetPlaces = hydrated;
   datasetChapters = (payload.chapters && typeof payload.chapters === 'object') ? payload.chapters : {};
+  verseRefsByDatasetIdx = null;
   childrenByDatasetIdx = childMap;
   mergedAllPlaces = combined;
   rebuildPlaceNameIndex();
@@ -1410,6 +1440,84 @@ export function getDatasetLocationsForBook(book, { limit = 160 } = {}) {
     mentionCount: rec.mentionCount,
     chapters: rec.chapters
   }));
+}
+
+function buildVerseRefsIndex() {
+  const byIdx = new Map();
+  for (const [chapKey, versesObj] of Object.entries(datasetChapters || {})) {
+    if (!versesObj || typeof versesObj !== 'object') continue;
+    const parts = chapKey.split(':');
+    const bookNum = Number(parts[0]);
+    const chapNum = Number(parts[1]);
+    if (!Number.isInteger(bookNum) || bookNum < 1 || bookNum > 66) continue;
+    if (!Number.isInteger(chapNum) || chapNum < 1) continue;
+
+    for (const [verseKey, idxList] of Object.entries(versesObj)) {
+      const verseNum = Number(verseKey);
+      if (!Number.isInteger(verseNum) || verseNum < 1 || !Array.isArray(idxList)) continue;
+      for (const rawIdx of idxList) {
+        const idx = Number(rawIdx);
+        if (!Number.isInteger(idx) || idx < 0 || !datasetPlaces[idx]) continue;
+        let refs = byIdx.get(idx);
+        if (!refs) {
+          refs = [];
+          byIdx.set(idx, refs);
+        }
+        refs.push({ book: bookNum, chapter: chapNum, verse: verseNum });
+      }
+    }
+  }
+
+  for (const refs of byIdx.values()) {
+    refs.sort((a, b) => (a.book - b.book) || (a.chapter - b.chapter) || (a.verse - b.verse));
+    // Remove duplicatas do mesmo versículo (índice repetido na mesma lista)
+    for (let i = refs.length - 1; i > 0; i--) {
+      const cur = refs[i];
+      const prev = refs[i - 1];
+      if (cur.book === prev.book && cur.chapter === prev.chapter && cur.verse === prev.verse) {
+        refs.splice(i, 1);
+      }
+    }
+  }
+  return byIdx;
+}
+
+/**
+ * Retorna os versículos onde o lugar aparece na base OpenBible/Theographic,
+ * agrupados por livro (1..66) e ordenados por capítulo/versículo:
+ * { total, books: [{ book, refs: [{ chapter, verse }] }] }.
+ * Aceita o objeto do lugar ou o datasetIndex. Sem base carregada ou sem
+ * vínculo com a base, retorna { total: 0, books: [] }.
+ */
+export function getPlaceVerseRefs(placeOrIndex) {
+  const empty = { total: 0, books: [] };
+  if (!datasetLoaded || !datasetPlaces.length) return empty;
+
+  let idx = -1;
+  if (typeof placeOrIndex === 'number') {
+    idx = Math.trunc(placeOrIndex);
+  } else if (placeOrIndex && typeof placeOrIndex === 'object') {
+    const resolved = resolveEnrichedPlace(placeOrIndex);
+    idx = resolved && Number.isInteger(resolved.datasetIndex) ? resolved.datasetIndex : -1;
+  }
+  if (idx < 0 || idx >= datasetPlaces.length || !datasetPlaces[idx]) return empty;
+
+  if (!verseRefsByDatasetIdx) {
+    verseRefsByDatasetIdx = buildVerseRefsIndex();
+  }
+  const refs = verseRefsByDatasetIdx.get(idx) || [];
+  if (!refs.length) return empty;
+
+  const books = [];
+  for (const ref of refs) {
+    let group = books[books.length - 1];
+    if (!group || group.book !== ref.book) {
+      group = { book: ref.book, refs: [] };
+      books.push(group);
+    }
+    group.refs.push({ chapter: ref.chapter, verse: ref.verse });
+  }
+  return { total: refs.length, books };
 }
 
 /**
