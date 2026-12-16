@@ -81,6 +81,25 @@ function requirePlugin() {
   return plugin;
 }
 
+/**
+ * Nunca deixar a estante presa em "Carregando biblioteca..." para sempre:
+ * se a ponte nativa não responder no prazo, rejeita com mensagem clara e a
+ * tela mostra o erro com botão de tentar de novo.
+ */
+function withLibraryTimeout(promise, ms, label) {
+  let timer = null;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error(
+        `A Biblioteca demorou demais para responder (${label}). ` +
+        'Toque em "Tentar de novo"; se persistir, feche e reabra o aplicativo.'
+      ));
+    }, ms);
+  });
+  return Promise.race([Promise.resolve(promise), timeout])
+    .finally(() => { if (timer) clearTimeout(timer); });
+}
+
 function canUseFileSrc() {
   return Boolean(
     typeof window !== 'undefined' &&
@@ -399,7 +418,7 @@ export async function getLibrarySummary({ force = false } = {}) {
   }
 
   const plugin = requirePlugin();
-  const res = await plugin.getSummary();
+  const res = await withLibraryTimeout(plugin.getSummary(), 30000, 'resumo da Biblioteca');
   summaryCache = res ? { ...createEmptySummary(), ...res } : createEmptySummary();
 
   lastLibraryStats = {
@@ -456,7 +475,7 @@ export async function queryLibraryBooks({
   const parsedYear = Math.trunc(Number(year) || 0);
   const safeYear = parsedYear === -1 ? -1 : Math.max(0, parsedYear);
 
-  return plugin.queryBooks({
+  return withLibraryTimeout(plugin.queryBooks({
     tab: String(tab || 'all'),
     categoryPath: String(categoryPath || ''),
     includeSubgroups: Boolean(includeSubgroups),
@@ -474,7 +493,7 @@ export async function queryLibraryBooks({
     metaStatus: String(metaStatus || 'all'),
     limit: Number(limit) || 60,
     offset: Math.max(0, Number(offset) || 0)
-  });
+  }), 30000, 'lista de livros');
 }
 
 export async function findDuplicateLibraryBooks() {
