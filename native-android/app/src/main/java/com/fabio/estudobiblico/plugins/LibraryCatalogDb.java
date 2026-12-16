@@ -44,7 +44,7 @@ import java.util.TreeMap;
 public class LibraryCatalogDb extends SQLiteOpenHelper {
 
     private static final String DB_NAME = "estudo_biblico_library.db";
-    private static final int DB_VERSION = 10;
+    private static final int DB_VERSION = 11;
 
     private final Context appContext;
     private final Object dbFileLock = new Object();
@@ -53,7 +53,7 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
         "id, path, file_name, title, author, description, format, category_path, group_name, subgroup_name, " +
         "book_genre, subject, publisher, pub_year, cover_path, is_favorite, is_pinned, pinned_order, custom_sort, rating, " +
         "added_at, last_opened_at, current_page, total_pages, current_chapter, progress_pct, " +
-        "meta_source, meta_updated_at, meta_ai_note, IFNULL(file_size, 0), IFNULL(is_hidden, 0)";
+        "meta_source, meta_updated_at, meta_ai_note, IFNULL(file_size, 0), IFNULL(is_hidden, 0), IFNULL(corrected_from_lower_path, '')";
 
     public LibraryCatalogDb(Context context) {
         super(context.getApplicationContext(), DB_NAME, null, DB_VERSION);
@@ -133,7 +133,8 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
             "meta_updated_at INTEGER DEFAULT 0," +
             "meta_ai_note TEXT DEFAULT ''," +
             "file_size INTEGER DEFAULT 0," +
-            "is_hidden INTEGER DEFAULT 0" +
+            "is_hidden INTEGER DEFAULT 0," +
+            "corrected_from_lower_path TEXT DEFAULT ''" +
             ")"
         );
 
@@ -216,6 +217,10 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_lib_vis_format ON library_books(is_hidden, format)");
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_lib_vis_fav ON library_books(is_hidden, is_favorite)");
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_lib_pending_fn ON library_pending_categories(file_name_lower, file_size)");
+        try {
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_lib_corrected_from ON library_books(corrected_from_lower_path)");
+        } catch (Exception ignored) {
+        }
 
         LibraryStudyStore.createIndexes(db);
     }
@@ -270,6 +275,11 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
         if (oldVersion < 9) {
             addColumnIfMissing(db, "library_folders", "default_category", "TEXT DEFAULT ''");
             addColumnIfMissing(db, "library_folders", "derive_subgroups", "INTEGER DEFAULT 1");
+        }
+        if (oldVersion < 11) {
+            // Vínculo PDF corrigido -> original: o original some das listas
+            // (arquivo e registro preservados) enquanto a corrigida existir.
+            addColumnIfMissing(db, "library_books", "corrected_from_lower_path", "TEXT DEFAULT ''");
         }
         createIndexes(db);
     }
@@ -477,6 +487,121 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
             p = "/sdcard/" + p.substring("/storage/emulated/0/".length());
         }
         return p.toLowerCase(Locale.ROOT);
+    }
+
+    // Sufixos dos PDFs gerados pelo app (correção local antiga e IA gratuita).
+    private static final String[] GENERATED_SUFFIXES = new String[] {
+        " (páginas separadas)",
+        " (paginas separadas)",
+        " (texto vertical corrigido)",
+        " (corrigido e separado)",
+        " (corrigido por ia)"
+    };
+
+    /** true somente para nome de PDF com sufixo gerado pelo app (repetido ou não). */
+    public static boolean isGeneratedCorrectedFileName(String fileName) {
+        if (fileName == null) return false;
+        String low = fileName.trim().toLowerCase(Locale.ROOT);
+        if (!low.endsWith(".pdf")) return false;
+        String base = low.substring(0, low.length() - 4).trim();
+        // Sequencial de nome único do gerador antigo: "... (Páginas Separadas) 2"
+        base = base.replaceAll("\\s+\\d+$", "").trim();
+        for (String suf : GENERATED_SUFFIXES) {
+            if (base.endsWith(suf)) return true;
+        }
+        return false;
+    }
+
+    /** Remove sufixos gerados repetidos e devolve o nome-base (sem .pdf). */
+    public static String stripGeneratedSuffixes(String fileName) {
+        String name = fileName == null ? "" : fileName.trim();
+        if (name.toLowerCase(Locale.ROOT).endsWith(".pdf")) {
+            name = name.substring(0, name.length() - 4).trim();
+        }
+        // Sequencial só sai se vier depois de sufixo gerado ("... Separadas) 2").
+        String lowSeq = name.toLowerCase(Locale.ROOT).replaceAll("\\s+\\d+$", "").trim();
+        for (String suf : GENERATED_SUFFIXES) {
+            if (lowSeq.endsWith(suf)) {
+                name = name.substring(0, lowSeq.length()).trim();
+                break;
+            }
+        }
+        boolean changed = true;
+        while (changed) {
+            changed = false;
+            String low = name.toLowerCase(Locale.ROOT);
+            for (String suf : GENERATED_SUFFIXES) {
+                if (low.endsWith(suf)) {
+                    name = name.substring(0, name.length() - suf.length()).trim();
+                    changed = true;
+                    break;
+                }
+            }
+        }
+        return name;
+    }
+
+    public static String canonicalPathKey(String path) {
+        return canonicalKey(path);
+    }
+
+    /**
+     * Liga PDFs corrigidos legados (sufixo gerado, sem vínculo gravado) ao
+     * original de mesmo nome-base SOMENTE quando há exatamente um candidato.
+     * Em caso de dúvida (zero ou vários), não liga nada: ninguém é ocultado.
+     */
+    public int linkLegacyCorrectedBooks() {
+        SQLiteDatabase db = getWritableDatabase();
+        int linked = 0;
+        try {
+            Map<String, List<String>> byBaseName = new HashMap<>();
+            List<long[]> correctedIds = new ArrayList<>();
+            List<String> correctedBases = new ArrayList<>();
+            try (Cursor c = db.rawQuery(
+                "SELECT id, lower_path, file_name, IFNULL(corrected_from_lower_path, '') FROM library_books WHERE format='pdf'",
+                null
+            )) {
+                while (c.moveToNext()) {
+                    long id = c.getLong(0);
+                    String lowerPath = c.isNull(1) ? "" : c.getString(1);
+                    String fileName = c.isNull(2) ? "" : c.getString(2);
+                    String already = c.isNull(3) ? "" : c.getString(3);
+                    String baseKey = stripGeneratedSuffixes(fileName).toLowerCase(Locale.ROOT);
+                    if (isGeneratedCorrectedFileName(fileName)) {
+                        if (already.trim().isEmpty()) {
+                            correctedIds.add(new long[] { id });
+                            correctedBases.add(baseKey);
+                        }
+                    } else if (!baseKey.isEmpty()) {
+                        List<String> list = byBaseName.get(baseKey);
+                        if (list == null) {
+                            list = new ArrayList<>();
+                            byBaseName.put(baseKey, list);
+                        }
+                        list.add(lowerPath);
+                    }
+                }
+            }
+            db.beginTransaction();
+            try {
+                for (int i = 0; i < correctedIds.size(); i++) {
+                    List<String> candidates = byBaseName.get(correctedBases.get(i));
+                    if (candidates != null && candidates.size() == 1) {
+                        ContentValues cv = new ContentValues();
+                        cv.put("corrected_from_lower_path", candidates.get(0));
+                        linked += db.update(
+                            "library_books", cv, "id=?",
+                            new String[] { String.valueOf(correctedIds.get(i)[0]) }
+                        );
+                    }
+                }
+                db.setTransactionSuccessful();
+            } finally {
+                db.endTransaction();
+            }
+        } catch (Exception ignored) {
+        }
+        return linked;
     }
 
     private static long parseLongSafe(String raw, long fallback) {
@@ -913,6 +1038,13 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
         row.put("metaAiNote", c.isNull(28) ? "" : c.getString(28));
         row.put("fileSize", c.isNull(29) ? 0L : c.getLong(29));
         row.put("isHidden", !c.isNull(30) && c.getInt(30) == 1);
+        String correctedFrom = "";
+        try {
+            correctedFrom = c.isNull(31) ? "" : c.getString(31);
+        } catch (Exception ignored) {
+        }
+        row.put("correctedFromPath", correctedFrom == null ? "" : correctedFrom);
+        row.put("isCorrectedVersion", correctedFrom != null && !correctedFrom.trim().isEmpty());
         return row;
     }
 
@@ -1333,7 +1465,15 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
         int offset
     ) {
         SQLiteDatabase db = getReadableDatabase();
-        StringBuilder where = new StringBuilder(" WHERE is_hidden = 0 ");
+        StringBuilder where = new StringBuilder(
+            " WHERE is_hidden = 0 " +
+            // Original com versão corrigida registrada não aparece nas listas;
+            // arquivo e registro continuam intactos e ele volta se a
+            // corrigida for apagada/resetada.
+            "AND NOT EXISTS (SELECT 1 FROM library_books corr " +
+            "WHERE corr.corrected_from_lower_path = library_books.lower_path " +
+            "AND corr.is_hidden = 0 AND corr.id != library_books.id) "
+        );
         List<String> args = new ArrayList<>();
 
         String cleanTab = tab == null ? "all" : tab.trim().toLowerCase(Locale.ROOT);
@@ -2302,19 +2442,25 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
         List<Object[]> sizeUpdates = new ArrayList<>();
         List<Object[]> catUpdates = new ArrayList<>();
 
-        try (Cursor c = db.rawQuery("SELECT id, path, IFNULL(file_size, 0), IFNULL(category_path, '') FROM library_books", null)) {
+        try (Cursor c = db.rawQuery("SELECT id, path, IFNULL(file_size, 0), IFNULL(category_path, ''), IFNULL(corrected_from_lower_path, '') FROM library_books", null)) {
             while (c.moveToNext()) {
                 long id = c.getLong(0);
                 String p = c.getString(1);
                 long dbSize = c.getLong(2);
                 String dbCat = c.isNull(3) ? "" : c.getString(3);
+                String correctedFrom = c.isNull(4) ? "" : c.getString(4);
                 if (p == null || p.trim().isEmpty()) {
                     removeIds.add(id);
                     continue;
                 }
 
-                // Regra estrita: qualquer livro na Biblioteca precisa estar dentro das pastas registradas
-                if (!isPathCoveredByFolders(p, folders) || excludedKeys.contains(canonicalKey(p))) {
+                // Regra estrita: qualquer livro na Biblioteca precisa estar dentro das pastas registradas.
+                // Exceção: PDF corrigido pela IA vive na pasta de destino escolhida
+                // (fora das pastas registradas) e não pode ser purgado do catálogo,
+                // senão o original reaparece e a corrigida some da estante.
+                boolean isCorrectedVersion = correctedFrom != null && !correctedFrom.trim().isEmpty();
+                if (!isCorrectedVersion &&
+                    (!isPathCoveredByFolders(p, folders) || excludedKeys.contains(canonicalKey(p)))) {
                     removeIds.add(id);
                     continue;
                 }

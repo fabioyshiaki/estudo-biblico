@@ -5,7 +5,9 @@
  * - Indexação off-line em segundo plano (0 tokens, Pausar / Retomar / Parar) no cache SQLite dedicado
  * - Auditoria off-line de OCR, orientação incorreta e páginas duplas (inclusive releitura dos já feitos)
  * - Marcação persistente de status (`markPdfAuditStatus`) para falhas de leitura e originais corrigidos
- * - Corretor de orientação + separador de páginas duplas ("livro aberto") salvando novo PDF sem alterar o original
+ * - Correção de texto vertical, páginas duplas e sem OCR SOMENTE por IA gratuita:
+ *   o tablet apenas detecta (auditoria) e monta o PDF refluído com o texto da IA;
+ *   a correção geométrica local foi desligada (cortava páginas simples ao meio)
  * - Leitura de sumário nativo (Outline) e divisão temporária em cache privada
  */
 
@@ -438,64 +440,94 @@ export async function saveAiOcrPageText(path, pageNumber, text, { boxesJson = '[
   });
 }
 
+export const LOCAL_GEOMETRIC_FIX_DISABLED_MSG =
+  'A correção geométrica pelo tablet foi desligada porque cortava páginas simples ao meio. ' +
+  'Texto vertical, páginas duplas e sem OCR agora são corrigidos somente pela IA gratuita, na fila "Enviar p/ IA".';
+
 /**
- * Corrige a orientação de páginas deitadas/invertidas (simples ou duplas) e separa
- * páginas duplas ("livro aberto") em páginas verticais na ordem correta, gravando um
- * NOVO PDF sem alterar o original e cadastrando-o automaticamente na Biblioteca.
+ * DESLIGADO: girar/separar páginas pelo motor nativo cortou páginas simples
+ * verticais ao meio (caso "Entendendo as Religiões Seculares"). Nenhum fluxo
+ * pode chamar a correção geométrica local; a correção é só por IA gratuita.
  */
-export async function fixPdfOrientationAndSpreads(path, {
-  fixOrientation = true,
-  splitDoublePages = true,
-  minAspectRatio = 1.18,
-  rightToLeft = false,
-  overlapPct = 0.01,
+export async function fixPdfOrientationAndSpreads() {
+  throw new Error(LOCAL_GEOMETRIC_FIX_DISABLED_MSG);
+}
+
+export async function splitDoublePagesToNewPdf() {
+  throw new Error(LOCAL_GEOMETRIC_FIX_DISABLED_MSG);
+}
+
+/** Páginas já transcritas pela IA (cache local), para retomar livros longos. */
+export async function getAiTranscribedPages(path) {
+  const plugin = getPlugin();
+  if (!plugin || typeof plugin.getAiTranscribedPages !== 'function') {
+    return { ok: false, pageNumbers: [] };
+  }
+  return plugin.getAiTranscribedPages({ path: String(path || '') });
+}
+
+/**
+ * Monta o PDF corrigido (refluído, só com o texto transcrito pela IA gratuita
+ * e salvo no cache local) na pasta de destino escolhida, somente quando TODAS
+ * as páginas do livro já foram transcritas pela IA. Registra na Biblioteca
+ * herdando a classificação Pessoal e o vínculo com o original (para ocultar
+ * o original nas listas, sem apagar nem alterar o arquivo dele).
+ * Retorna { created:false, transcribedPages, totalPages } se ainda incompleto.
+ */
+export async function createAiCorrectedPdf(sourcePath, {
+  title = '',
+  totalPages = 0,
   outputDir = '',
-  registerInCatalog = true,
   categoryPath = ''
 } = {}) {
   const plugin = requirePlugin();
-  const payload = {
-    path: String(path || ''),
-    fixOrientation: fixOrientation !== false,
-    splitDoublePages: splitDoublePages !== false,
-    minAspectRatio: Number(minAspectRatio) || 1.18,
-    rightToLeft: Boolean(rightToLeft),
-    overlapPct: Number(overlapPct) || 0.01,
-    // Sem destino explícito, usa a pasta escolhida pelo usuário (ou o padrão).
+  if (typeof plugin.createAiCorrectedPdf !== 'function') {
+    throw new Error('Geração do PDF corrigido por IA disponível apenas no APK Android atualizado.');
+  }
+  const res = await plugin.createAiCorrectedPdf({
+    sourcePath: String(sourcePath || ''),
+    title: String(title || ''),
+    totalPages: Math.max(0, Math.trunc(Number(totalPages) || 0)),
     outputDir: normalizePdfOutputDir(outputDir) || getEffectivePdfOutputDir(),
-    registerInCatalog: registerInCatalog !== false,
     categoryPath: String(categoryPath || '')
-  };
-
-  const res = typeof plugin.fixPdfOrientationAndSpreads === 'function'
-    ? await plugin.fixPdfOrientationAndSpreads(payload)
-    : await plugin.splitDoublePagesToNewPdf(payload);
-
-  if (res && res.created && registerInCatalog !== false) {
+  });
+  if (res && res.created) {
     invalidateLibraryCache({ keepCovers: true });
   }
   return res;
 }
 
-export async function splitDoublePagesToNewPdf(path, {
-  fixOrientation = true,
-  minAspectRatio = 1.18,
-  rightToLeft = false,
-  overlapPct = 0.01,
-  outputDir = '',
-  registerInCatalog = true,
-  categoryPath = ''
-} = {}) {
-  return fixPdfOrientationAndSpreads(path, {
-    fixOrientation: fixOrientation !== false,
-    splitDoublePages: true,
-    minAspectRatio,
-    rightToLeft,
-    overlapPct,
-    outputDir,
-    registerInCatalog,
-    categoryPath
+/**
+ * Plano do reset: lista, sem apagar nada, os PDFs gerados pelo app na pasta
+ * de destino atual e na padrão (sufixos de páginas separadas/vertical/IA) e
+ * os arquivos preservados por dúvida. Usado na confirmação com a contagem.
+ */
+export async function planResetCorrectedPdfs() {
+  const plugin = requirePlugin();
+  if (typeof plugin.planResetCorrectedPdfs !== 'function') {
+    throw new Error('Reset das correções disponível apenas no APK Android atualizado.');
+  }
+  return plugin.planResetCorrectedPdfs({
+    outputDirs: [getEffectivePdfOutputDir(), DEFAULT_PDF_OUTPUT_DIR]
   });
+}
+
+/**
+ * Executa o reset confirmado: apaga SOMENTE os PDFs gerados pelo app nas
+ * pastas de destino (atual e padrão), remove os registros deles da
+ * Biblioteca e limpa o estado de auditoria/correção. Originais nunca são
+ * apagados nem alterados; em caso de dúvida, o arquivo é preservado.
+ */
+export async function resetCorrectedPdfs() {
+  const plugin = requirePlugin();
+  if (typeof plugin.resetCorrectedPdfs !== 'function') {
+    throw new Error('Reset das correções disponível apenas no APK Android atualizado.');
+  }
+  const res = await plugin.resetCorrectedPdfs({
+    outputDirs: [getEffectivePdfOutputDir(), DEFAULT_PDF_OUTPUT_DIR]
+  });
+  invalidateLibraryCache({ keepCovers: true });
+  return res;
 }
 
 /**

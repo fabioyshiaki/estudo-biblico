@@ -18,7 +18,7 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
   targetDeviceProfile: 'Tablet Android 8,8" (também responsivo para smartphone), 4 temas (paper, light, sepia, dark)',
 
   invariants: [
-    'NUNCA alterar, sobrescrever ou gravar nos arquivos originais do usuário (.bbl.mybible, .cmt.mybible, .dct.mybible, .bok.mybible, peopledata.mybible, .pdf, .epub). Toda leitura de módulos SQLite e livros da Biblioteca é estritamente somente leitura; partes temporárias de PDF ficam exclusivamente em context.getCacheDir()/pdf_chunks/ e são apagadas após o uso; correção de orientação e separação de páginas duplas salvam sempre um NOVO PDF na pasta de destino escolhida pelo usuário (padrão: Documents/EstudoBiblico/PDFs_Separados/, configurável em Organizador -> OCR & PDFs Off-line) sem tocar no original.',
+    'NUNCA alterar, sobrescrever ou gravar nos arquivos originais do usuário (.bbl.mybible, .cmt.mybible, .dct.mybible, .bok.mybible, peopledata.mybible, .pdf, .epub). Toda leitura de módulos SQLite e livros da Biblioteca é estritamente somente leitura; partes temporárias de PDF ficam exclusivamente em context.getCacheDir()/pdf_chunks/ e são apagadas após o uso; correção de texto vertical, páginas duplas e sem OCR é SOMENTE por IA gratuita (tablet só detecta; correção geométrica local desligada) e salva um NOVO PDF refluído na pasta de destino escolhida (padrão: Documents/EstudoBiblico/PDFs_Separados/) sem tocar no original, que fica oculto nas listas enquanto a corrigida existir.',
     'Na área Exegese v3 (`exegesis-modal.js`), as réplicas de Bíblia, Comentário, Dicionário e Biblioteca são 100% ISOLADAS das telas padrão (`store` global e progresso padrão da Biblioteca nunca são alterados pelo que se faz dentro da Exegese). Todas as opções antigas de Catálogo & Etiquetas ficam ocultas por padrão atrás do botão "Catálogo".',
     'Na Biblioteca (SQLite privado v6), a classificação Pessoal (`category_path` / `all_categories` / `library_groups`) é EXCLUSIVA do usuário e possui blindagem nativa em `LibraryCatalogDb.updateBookMeta`: escritas com `metaSource = "ai"` NUNCA podem alterá-la.',
     'Etiquetas de origem da catalogação (`IA`, `Humano`, `Pendente`) devem aparecer SOMENTE dentro da janela do Organizador (`library-ai-organizer.js`), nunca na estante principal (`library-modal.js`).',
@@ -131,7 +131,7 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
       'format-registry.js', 'fs-internal-lookup.js', 'geo-layers-service.js',
       'google-drive-backup-service.js (Fase 5 + Exegese v3: ponte JS OAuth 2.0 + backup incremental SHA-256 de Biblioteca, Cadernos, Traduções, Preferências, Etiquetas v2 e Anotações/Notas/Edições da Exegese sem chaves de API)',
       'interlinear-sup.js', 'interlinear.js',
-      'library-pdf-ocr-service.js (v6.2: ponte JS para PdfBox/ML Kit OCR off-line, layout em 2 colunas, busca interna PDF, auditoria + orientação, `markPdfAuditStatus`, `fixPdfOrientationAndSpreads`, indexação pausável e divisão temporária)',
+      'library-pdf-ocr-service.js (v6.5: ponte JS para detecção off-line, layout em 2 colunas, busca interna PDF, `markPdfAuditStatus`, `createAiCorrectedPdf`, `planResetCorrectedPdfs`/`resetCorrectedPdfs`; correção geométrica local desligada)',
       'library-study-service.js (Fase 2: ponte JS v6 para library_book_toc, library_book_bookmarks, library_book_enrichment e searchEnrichedBooks)',
       'library-service.js (v6.1: catálogo, backup local, caches ampliados e preferências do leitor incl. pdfScrollMode, epubScrollMode, pdfTextLayerEnabled e pdfZoom até 2.5)',
       'linguistic-bh.js', 'linguistic-opentext.js',
@@ -194,8 +194,8 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
       'java/com/fabio/estudobiblico/plugins/LibraryStudyStore.java (Fase 2: tabelas v6 library_book_toc, library_book_bookmarks, library_book_enrichment + índice virtual FTS5/FTS4 com fallback search_blob)',
       'java/com/fabio/estudobiblico/plugins/PdfTextCacheDb.java (v3: banco SQLite dedicado estudo_biblico_pdf_text_cache.db com colunas needs_rotation, rotated_pages_count e rotation_checked em pdf_audit_status preservando auditorias anteriores; isolado do .eblib e do Google Drive)',
       'java/com/fabio/estudobiblico/plugins/PdfOrientationAndLayoutHelper.java (v6.2: detector de orientação 0/90/180/270° via PdfBox/ML Kit v2 getAngle(), cálculo de folha dupla pós-rotação e ordenador automático de 2 colunas Col. 1 -> Col. 2)',
-      'java/com/fabio/estudobiblico/plugins/PdfGeometryAndSpreadEngine.java (v6.2: extração em 2 colunas, encaminhamento de >=1 página falha ou erro para needs_ai, auditoria com orientação e fixOrientationAndSplitPdf corrigindo orientação + dividindo duplas em novo PDF)',
-      'java/com/fabio/estudobiblico/plugins/LibraryReaderPlugin.java (plugin Capacitor LibraryReader em ExecutorService de 2 threads — inclui fixPdfOrientationAndSpreads e markPdfAuditStatus)',
+      'java/com/fabio/estudobiblico/plugins/PdfGeometryAndSpreadEngine.java (v6.5: extração em 2 colunas e auditoria de DETECÇÃO de orientação/duplas; correção geométrica desligada e inalcançável pelos fluxos)',
+      'java/com/fabio/estudobiblico/plugins/LibraryReaderPlugin.java (plugin Capacitor LibraryReader — inclui createAiCorrectedPdf, planResetCorrectedPdfs, resetCorrectedPdfs e markPdfAuditStatus; fixPdfOrientationAndSpreads/splitDoublePagesToNewPdf recusam)',
       'java/com/fabio/estudobiblico/plugins/EpubPdfEngine.java (motor somente leitura PdfRenderer + ZipFile/OPF/NCX/NAV + inspectBookForAi progressivo págs. 1..7)',
       'java/com/fabio/estudobiblico/plugins/PdfOfflineOcrEngine.java (Fase 1: PdfBox-Android digital + ML Kit OCR v2 Latin off-line + PDDocumentOutline + análise de tokens + Splitter temporário em cacheDir/pdf_chunks/)'
     ]
@@ -251,12 +251,12 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
     },
     orientationAndDoublePageFix: {
       detection: 'Detecta orientação incorreta (90°/180°/270°) via vetor de tela digital ou ML Kit v2 getAngle() em escaneados e avalia páginas duplas (largura/altura >= 1,18) já com a orientação corrigida.',
-      outputRule: 'Corrige orientação + divide páginas duplas na ordem esquerda->direita (ou direita->esquerda para hebraico), salva NOVO PDF na pasta de destino escolhida pelo usuário (padrão Documents/EstudoBiblico/PDFs_Separados/) e registra automaticamente na Biblioteca herdando Pessoal (original 100% intocado).'
+      outputRule: 'Correção SOMENTE por IA gratuita: transcreve o livro inteiro em rodadas (vertical já em pé; dupla esquerda, [[NOVA_PAGINA]], direita) e, ao completar, salva NOVO PDF refluído (Corrigido por IA) na pasta escolhida, registrando na Biblioteca herdando Pessoal e ocultando o original das listas (arquivo e registro intactos).'
     },
     offlineOcrAuditAndAiQueue: {
       location: 'Organizador da Biblioteca (library-ai-organizer.js -> seletor "OCR & PDFs Off-line" -> library-ocr-audit-view.js + library-pdf-ocr-audit-engine.js, suportando até 200.000 PDFs com paginação visual 60/pág.).',
       statuses: ['digital (pronto)', 'ocr_cached (OCR local pronto)', 'needs_ocr (escaneado pendente)', 'needs_ai (>=1 página falha ou erro -> fila Enviar p/ IA)', 'unchecked / pendingRotationCheck'],
-      batches: 'Varrer PDFs Off-line (priorizando releitura dos já analisados), Rever Orientação (já feitos), Corrigir Orient. & Duplas em lote, OCR Off-line em lote (pulando orient./duplas pendentes) e recuperação pontual via IA.'
+      batches: 'Varrer Pendentes/Reverificar Todos (só detecção, 0 tokens), Corrigir por IA gratuito em lote (fila única vertical/duplas/sem OCR/falhas) e Resetar correções (apaga só gerados nas pastas de destino, preserva dúvida, limpa auditoria).'
     }
   },
 
@@ -378,8 +378,11 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
       'listPdfAuditStatuses(status)',
       'getPdfFailedPages(path)',
       'saveAiOcrPageText(path, pageNumber, text, boxesJson)',
-      'fixPdfOrientationAndSpreads(path, fixOrientation, splitDoublePages, minAspectRatio, rightToLeft, overlapPct, outputDir, registerInCatalog, categoryPath)',
-      'splitDoublePagesToNewPdf(path, fixOrientation, minAspectRatio, rightToLeft, overlapPct, outputDir, registerInCatalog, categoryPath)'
+      'getAiTranscribedPages(path)',
+      'createAiCorrectedPdf(sourcePath, title, totalPages, outputDir, categoryPath)',
+      'planResetCorrectedPdfs(outputDirs)',
+      'resetCorrectedPdfs(outputDirs)',
+      'fixPdfOrientationAndSpreads/splitDoublePagesToNewPdf (DESLIGADOS: recusam com mensagem pt-BR)'
     ],
     knownLimitation: 'ML Kit Text Recognition v2 (Latin) não reconhece grego politônico nem hebraico com vogais em páginas escaneadas; qualquer página com tinta visual que falhe no OCR off-line (ou erro de leitura) é encaminhada automaticamente para a aba "Enviar p/ IA" do Organizador para recuperação pontual via visão Gemini.'
   },
@@ -472,7 +475,7 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
     ],
     generatedUserFiles: [
       'Documents/EstudoBiblico/Backups/*.eblib (backups locais manuais da Biblioteca)',
-      'Pasta de destino dos PDFs corrigidos (padrão Documents/EstudoBiblico/PDFs_Separados/, configurável pelo usuário no Organizador): novos PDFs gerados pelo corretor de orientação/separador de páginas duplas sem alterar os originais'
+      'Pasta de destino dos PDFs corrigidos pela IA (padrão Documents/EstudoBiblico/PDFs_Separados/, configurável no Organizador): PDFs (Corrigido por IA) sem alterar os originais; reset apaga só gerados nela e na padrão'
     ]
   },
 

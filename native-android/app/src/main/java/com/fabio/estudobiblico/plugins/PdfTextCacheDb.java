@@ -550,6 +550,43 @@ public class PdfTextCacheDb extends SQLiteOpenHelper {
         return out;
     }
 
+    /** Números das páginas já transcritas pela IA (método "ai") deste PDF. */
+    public List<Integer> getAiTranscribedPageNumbers(String absPath) {
+        List<Integer> out = new ArrayList<>();
+        SQLiteDatabase db = getReadableDatabase();
+        String key = normalizePathKey(absPath);
+        try (Cursor c = db.rawQuery(
+            "SELECT page_number FROM pdf_page_text WHERE lower_path=? AND method='ai' ORDER BY page_number ASC",
+            new String[] { key }
+        )) {
+            while (c.moveToNext()) {
+                out.add(c.getInt(0));
+            }
+        } catch (Exception ignored) {
+        }
+        return out;
+    }
+
+    /** Textos transcritos pela IA por página (ordenados), para montar o PDF corrigido. */
+    public List<String[]> getAiTranscribedPageTexts(String absPath) {
+        List<String[]> out = new ArrayList<>();
+        SQLiteDatabase db = getReadableDatabase();
+        String key = normalizePathKey(absPath);
+        try (Cursor c = db.rawQuery(
+            "SELECT page_number, plain_text FROM pdf_page_text WHERE lower_path=? AND method='ai' ORDER BY page_number ASC",
+            new String[] { key }
+        )) {
+            while (c.moveToNext()) {
+                out.add(new String[] {
+                    String.valueOf(c.getInt(0)),
+                    c.isNull(1) ? "" : c.getString(1)
+                });
+            }
+        } catch (Exception ignored) {
+        }
+        return out;
+    }
+
     public JSObject clearCache(String rawPathOrEmpty) {
         SQLiteDatabase db = getWritableDatabase();
         int deletedPages;

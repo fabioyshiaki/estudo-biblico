@@ -669,7 +669,13 @@ public class LibraryStudyStore {
             }
         }
 
-        StringBuilder where = new StringBuilder(" WHERE 1=1 ");
+        StringBuilder where = new StringBuilder(
+            " WHERE IFNULL(b.is_hidden, 0) = 0 " +
+            // Original com versão corrigida não aparece nem para a IA.
+            "AND NOT EXISTS (SELECT 1 FROM library_books corr " +
+            "WHERE corr.corrected_from_lower_path = b.lower_path " +
+            "AND corr.is_hidden = 0 AND corr.id != b.id) "
+        );
         List<String> args = new ArrayList<>();
 
         if (onlyEnriched) {

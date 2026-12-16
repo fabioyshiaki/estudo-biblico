@@ -3,7 +3,7 @@
  * - Busca interna em PDF (cache SQLite off-line + indexação em 2º plano com 0 tokens IA)
  * - Busca interna em EPUB
  * - Ajustes de leitura de PDF (Paginado/Contínuo, Zoom, Filtro de cor, Camada selecionável,
- *   Ir para página e Separador de Páginas Duplas "livro aberto" sem alterar o PDF original)
+ *   Ir para página e encaminhamento de páginas duplas para correção por IA gratuita)
  * - Ajustes de aparência do EPUB (Paginado/Contínuo, Fonte, Família, Espaçamento, Justificado)
  */
 
@@ -16,7 +16,7 @@ import {
   searchPdfText,
   getPdfTextCacheStats,
   auditPdfOffline,
-  splitDoublePagesToNewPdf,
+  markPdfAuditStatus,
   indexPdfBookForSearchWithControls
 } from '../formats/library-pdf-ocr-service.js';
 import { renderUiIcon } from './ui-icons.js';
@@ -209,15 +209,15 @@ export function renderPdfSearchDrawer({
   hostEl.querySelector('#lib-pdf-index-all')?.addEventListener('click', async () => {
     if (searchState.indexing) return;
     searchState.indexing = true;
-    searchState.indexStatus = 'Preparando leitura digital e OCR local off-line...';
+    searchState.indexStatus = 'Preparando leitura do texto digital (sem OCR pelo tablet)...';
     onRerenderDrawer();
-    onToast('Indexação off-line iniciada (0 tokens IA). Acompanhe aqui ou pela estrela no topo.');
+    onToast('Indexação do texto digital iniciada (0 tokens IA). Sem OCR pelo tablet: páginas escaneadas vão para a fila da IA no Organizador.');
 
     try {
       const res = await indexPdfBookForSearchWithControls(book.path, {
         bookTitle: book.title || book.fileName || 'PDF',
         totalPages,
-        useOcrFallback: true,
+        useOcrFallback: false,
         onStep: (st) => {
           searchState.cachedPages = Math.max(searchState.cachedPages, Number(st.donePages) || 0);
           searchState.failedPages = Number(st.failedPages) || 0;
@@ -463,14 +463,9 @@ export function renderReaderDisplayDrawer({
                     : 'Detecta folhas escaneadas com 2 páginas lado a lado e gera um novo PDF vertical na ordem correta.')}
               </div>
 
-              <label style="display:flex;align-items:center;gap:7px;font-size:12.4px;cursor:pointer;">
-                <input type="checkbox" id="lib-pdf-spread-rtl" ${spreadState.rightToLeft ? 'checked' : ''} ${spreadState.splitting ? 'disabled' : ''} />
-                <span>Ordem direita → esquerda (ex.: livros em hebraico)</span>
-              </label>
-
               <div class="lib-toolbar-row" style="gap:6px;">
                 <button type="button" class="lib-btn lib-btn--soft lib-btn--sm" id="lib-pdf-split-btn" ${spreadState.splitting ? 'disabled' : ''}>
-                  ${spreadState.splitting ? 'Separando e salvando PDF...' : 'Separar páginas duplas e salvar'}
+                  ${spreadState.splitting ? 'Enviando para a fila da IA...' : 'Enviar p/ IA (gratuito)'}
                 </button>
               </div>
 
@@ -565,30 +560,18 @@ export function renderReaderDisplayDrawer({
       }
     });
 
-    hostEl.querySelector('#lib-pdf-spread-rtl')?.addEventListener('change', (ev) => {
-      spreadState.rightToLeft = Boolean(ev.target.checked);
-    });
-
     hostEl.querySelector('#lib-pdf-split-btn')?.addEventListener('click', async () => {
       if (spreadState.splitting) return;
       spreadState.splitting = true;
-      spreadState.lastSplitResult = null;
       onRerenderDrawer();
-      onToast('Separando páginas duplas e salvando novo PDF...');
       try {
-        const res = await splitDoublePagesToNewPdf(book.path, {
-          rightToLeft: Boolean(spreadState.rightToLeft),
-          registerInCatalog: true,
-          categoryPath: book.categoryPath || ''
+        await markPdfAuditStatus(book.path, {
+          ocrStatus: 'needs_ai',
+          note: 'Páginas duplas/texto vertical: aguardando correção somente pela IA gratuita no Organizador.'
         });
-        spreadState.lastSplitResult = res || null;
-        if (res && res.created) {
-          onToast(`Novo PDF salvo (${res.outputPages} págs.) e adicionado à Biblioteca!`);
-        } else {
-          onToast((res && res.message) || 'Nenhuma página dupla encontrada neste PDF.');
-        }
+        onToast('Livro enviado para a fila "Enviar p/ IA" do Organizador. A correção usa somente créditos gratuitos; nada é corrigido pelo tablet.');
       } catch (err) {
-        onToast((err && err.message) || 'Falha ao separar páginas duplas.');
+        onToast((err && err.message) || 'Falha ao enviar para a fila da IA.');
       } finally {
         spreadState.splitting = false;
         onRerenderDrawer();
