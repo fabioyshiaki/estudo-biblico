@@ -3,6 +3,7 @@ package com.fabio.estudobiblico.plugins;
 import android.app.Activity;
 import android.content.Intent;
 import android.net.Uri;
+import android.util.Base64;
 
 import androidx.activity.result.ActivityResult;
 
@@ -18,19 +19,35 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
+import java.net.SocketTimeoutException;
 import java.net.URL;
+import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 @CapacitorPlugin(name = "MapReader")
 public class MapReaderPlugin extends Plugin {
 
     private final ExecutorService executor = Executors.newFixedThreadPool(2);
+
+    // Downloads de pacotes de dados em andamento, por downloadId: a bandeira
+    // de cancelamento (cooperativo, conferida entre leituras) e a conexão
+    // ativa (desconectada no cancelamento para destravar a leitura na hora).
+    private final ConcurrentHashMap<String, AtomicBoolean> dataPackageCancellations =
+        new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, HttpURLConnection> dataPackageConnections =
+        new ConcurrentHashMap<>();
+
+    private static final int DATA_PACKAGE_MAX_BYTES = 120 * 1024 * 1024;
+    private static final int DATA_PACKAGE_MAX_REDIRECTS = 5;
 
     @PluginMethod
     public void getMapDirectory(PluginCall call) {
@@ -356,6 +373,255 @@ public class MapReaderPlugin extends Plugin {
                 if (conn != null) conn.disconnect();
             }
         });
+    }
+
+    /**
+     * Endereços permitidos para pacotes de dados (catálogo em
+     * data-packages-catalog.js). Conferido no endereço inicial e a cada
+     * redirecionamento — pacote novo em host novo exige atualizar esta lista.
+     *
+     * - www.justverses.com: ÚNICO host com http permitido. O JustVerses só
+     *   serve HTTP (o HTTPS fecha a conexão vazio; conferido em 16/12/2026:
+     *   http://www.justverses.com/downloads/zips/nave.zip responde 200 e o
+     *   SHA-256 confere com o catálogo). A exceção de texto claro fica só
+     *   neste host (res/xml/network_security_config.xml) e a integridade é
+     *   garantida pelo SHA-256 verificado no JS antes de instalar.
+     * - hekhal.org, huggingface.co e datasets-server.huggingface.co: só https.
+     * - *.huggingface.co e *.hf.co (só https): CDN do Hugging Face para onde
+     *   o /resolve/ redireciona (ex.: cdn-lfs.huggingface.co,
+     *   cas-bridge.xethub.hf.co), conforme a época/infra do HF.
+     */
+    private static boolean isAllowedDataPackageUrl(URL url) {
+        if (url == null) return false;
+        String protocol = url.getProtocol() != null
+            ? url.getProtocol().toLowerCase(Locale.ROOT) : "";
+        String host = url.getHost() != null
+            ? url.getHost().toLowerCase(Locale.ROOT) : "";
+        if (host.isEmpty()) return false;
+        if ("www.justverses.com".equals(host)) {
+            return "http".equals(protocol) || "https".equals(protocol);
+        }
+        if (!"https".equals(protocol)) return false;
+        return "hekhal.org".equals(host)
+            || "huggingface.co".equals(host)
+            || "datasets-server.huggingface.co".equals(host)
+            || host.endsWith(".huggingface.co")
+            || host.endsWith(".hf.co");
+    }
+
+    private static boolean isRedirectStatus(int status) {
+        return status == 301 || status == 302 || status == 303
+            || status == 307 || status == 308;
+    }
+
+    /**
+     * Baixa um pacote de dados fora da WebView (HttpURLConnection nativo).
+     *
+     * O fetch da WebView (origem https://localhost) bloqueia por conteúdo
+     * misto/CORS — foi o "Failed to fetch" cru que o Fabio viu no Índice
+     * Tópico de Nave em 16/12/2026, pois o JustVerses só serve HTTP.
+     * Aqui não há CORS nem conteúdo misto: redirecionamentos são seguidos
+     * manualmente (máx. 5) validando o host a cada salto, com teto de
+     * bytes, timeouts, progresso via notifyListeners("dataPackageProgress",
+     * {downloadId, received, total}) e cancelamento cooperativo por
+     * cancelDataPackageDownload. Retorna {status, base64, contentType,
+     * totalBytes}. Erros sempre em pt-BR e sem a URL.
+     */
+    @PluginMethod
+    public void downloadDataPackage(PluginCall call) {
+        String rawUrl = call.getString("url", "");
+        String downloadIdRaw = call.getString("downloadId", "");
+        final String downloadId = downloadIdRaw != null && !downloadIdRaw.trim().isEmpty()
+            ? downloadIdRaw.trim()
+            : "pacote-" + System.nanoTime();
+        Integer maxBytesObj = call.getInt("maxBytes", DATA_PACKAGE_MAX_BYTES);
+        int requestedMax = maxBytesObj != null ? maxBytesObj : DATA_PACKAGE_MAX_BYTES;
+        final int maxBytes = Math.max(1, Math.min(requestedMax, DATA_PACKAGE_MAX_BYTES));
+
+        final URL initialUrl;
+        try {
+            initialUrl = new URL(rawUrl != null ? rawUrl.trim() : "");
+        } catch (Exception e) {
+            call.reject("Endereço de download do pacote inválido. Nada foi instalado.");
+            return;
+        }
+        if (!isAllowedDataPackageUrl(initialUrl)) {
+            call.reject("Endereço de download não permitido para pacotes de dados. Nada foi instalado.");
+            return;
+        }
+
+        final AtomicBoolean cancelled = new AtomicBoolean(false);
+        dataPackageCancellations.put(downloadId, cancelled);
+
+        executor.execute(() -> {
+            HttpURLConnection conn = null;
+            URL current = initialUrl;
+            int redirects = 0;
+            try {
+                for (;;) {
+                    if (cancelled.get()) {
+                        call.reject("Download cancelado. Nada foi instalado.");
+                        return;
+                    }
+                    conn = (HttpURLConnection) current.openConnection();
+                    dataPackageConnections.put(downloadId, conn);
+                    conn.setRequestMethod("GET");
+                    conn.setInstanceFollowRedirects(false);
+                    conn.setConnectTimeout(20000);
+                    conn.setReadTimeout(60000);
+                    conn.setRequestProperty("Accept", "*/*");
+                    conn.setRequestProperty("Accept-Encoding", "identity");
+                    conn.setRequestProperty("User-Agent", "EstudoBiblico Android");
+
+                    int status = conn.getResponseCode();
+
+                    if (isRedirectStatus(status)) {
+                        String location = conn.getHeaderField("Location");
+                        conn.disconnect();
+                        dataPackageConnections.remove(downloadId);
+                        conn = null;
+                        if (location == null || location.trim().isEmpty()) {
+                            call.reject("O servidor redirecionou o download sem informar o novo endereço. Tente de novo mais tarde.");
+                            return;
+                        }
+                        if (redirects >= DATA_PACKAGE_MAX_REDIRECTS) {
+                            call.reject("O servidor redirecionou o download vezes demais. Tente de novo mais tarde; se persistir, o servidor pode estar fora do ar.");
+                            return;
+                        }
+                        URL next;
+                        try {
+                            next = new URL(current, location.trim());
+                        } catch (Exception e) {
+                            call.reject("O servidor redirecionou o download para um endereço inválido. Nada foi instalado.");
+                            return;
+                        }
+                        if (!isAllowedDataPackageUrl(next)) {
+                            call.reject("O servidor tentou redirecionar o download para um endereço não permitido. Nada foi instalado.");
+                            return;
+                        }
+                        current = next;
+                        redirects += 1;
+                        continue;
+                    }
+
+                    if (status < 200 || status >= 300) {
+                        call.reject("O servidor respondeu HTTP " + status
+                            + " ao baixar o pacote. Confira a internet e tente de novo; se persistir, o servidor pode estar fora do ar.");
+                        return;
+                    }
+
+                    long total = conn.getContentLength();
+                    if (total > maxBytes) {
+                        call.reject("Pacote maior que o limite de segurança do aplicativo; download interrompido. Nada foi instalado.");
+                        return;
+                    }
+
+                    ByteArrayOutputStream out = new ByteArrayOutputStream(
+                        total > 0 ? (int) Math.min(total, (long) maxBytes) : 8192);
+                    long received = 0;
+                    long lastNotified = 0;
+                    try (InputStream stream = conn.getInputStream()) {
+                        byte[] buffer = new byte[65536];
+                        int read;
+                        while ((read = stream.read(buffer)) != -1) {
+                            if (cancelled.get()) {
+                                call.reject("Download cancelado. Nada foi instalado.");
+                                return;
+                            }
+                            received += read;
+                            if (received > maxBytes) {
+                                call.reject("Pacote maior que o limite de segurança do aplicativo; download interrompido. Nada foi instalado.");
+                                return;
+                            }
+                            out.write(buffer, 0, read);
+                            if (received - lastNotified >= 262144 || received == total) {
+                                lastNotified = received;
+                                JSObject progress = new JSObject();
+                                progress.put("downloadId", downloadId);
+                                progress.put("received", received);
+                                progress.put("total", total);
+                                notifyListeners("dataPackageProgress", progress);
+                            }
+                        }
+                    }
+
+                    if (cancelled.get()) {
+                        call.reject("Download cancelado. Nada foi instalado.");
+                        return;
+                    }
+                    if (received == 0) {
+                        call.reject("O pacote baixado veio vazio. Confira a internet e tente de novo; se persistir, o servidor pode estar fora do ar.");
+                        return;
+                    }
+                    if (total > 0 && received < total) {
+                        call.reject("O download veio incompleto (conexão interrompida). Confira a internet e tente baixar de novo.");
+                        return;
+                    }
+
+                    JSObject ret = new JSObject();
+                    ret.put("status", status);
+                    ret.put("base64", Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP));
+                    String contentType = conn.getContentType();
+                    ret.put("contentType", contentType != null ? contentType : "");
+                    ret.put("totalBytes", received);
+                    call.resolve(ret);
+                    return;
+                }
+            } catch (SocketTimeoutException e) {
+                if (cancelled.get()) {
+                    call.reject("Download cancelado. Nada foi instalado.");
+                } else {
+                    call.reject("O download demorou demais e foi interrompido (tempo esgotado). Confira a internet e tente de novo.");
+                }
+            } catch (UnknownHostException e) {
+                if (cancelled.get()) {
+                    call.reject("Download cancelado. Nada foi instalado.");
+                } else {
+                    call.reject("Não foi possível alcançar o servidor do pacote. Confira a internet (Wi-Fi ou dados móveis) e tente de novo.");
+                }
+            } catch (Exception e) {
+                // Sem URL nem detalhe técnico: só a causa provável, em pt-BR.
+                if (cancelled.get()) {
+                    call.reject("Download cancelado. Nada foi instalado.");
+                } else {
+                    call.reject("Falha de rede ao baixar o pacote. Confira a internet e tente de novo; se persistir, o servidor pode estar fora do ar.");
+                }
+            } finally {
+                if (conn != null) {
+                    dataPackageConnections.remove(downloadId);
+                    conn.disconnect();
+                }
+                dataPackageCancellations.remove(downloadId);
+            }
+        });
+    }
+
+    /**
+     * Cancela um download de pacote em andamento: marca a bandeira que a
+     * leitura confere entre blocos e desconecta a conexão ativa para
+     * destravar uma leitura parada. Resolve {cancelled} sem erro mesmo se
+     * o download já tiver terminado.
+     */
+    @PluginMethod
+    public void cancelDataPackageDownload(PluginCall call) {
+        String downloadIdRaw = call.getString("downloadId", "");
+        String downloadId = downloadIdRaw != null ? downloadIdRaw.trim() : "";
+        boolean found = false;
+        if (!downloadId.isEmpty()) {
+            AtomicBoolean cancelled = dataPackageCancellations.get(downloadId);
+            if (cancelled != null) {
+                cancelled.set(true);
+                found = true;
+            }
+            HttpURLConnection conn = dataPackageConnections.get(downloadId);
+            if (conn != null) {
+                conn.disconnect();
+                found = true;
+            }
+        }
+        JSObject ret = new JSObject();
+        ret.put("cancelled", found);
+        call.resolve(ret);
     }
 
     @Override

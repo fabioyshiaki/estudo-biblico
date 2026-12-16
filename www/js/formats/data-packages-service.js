@@ -4,8 +4,12 @@
  * Arquitetura:
  * - O catálogo (data-packages-catalog.js) descreve cada pacote: URL oficial estável,
  *   tamanho aproximado, licença/crédito, formato e como normalizar os registros.
- * - Nada é baixado sem toque do usuário. Download com progresso e cancelar
- *   (AbortController), verificação SHA-256 quando o catálogo traz o hash,
+ * - Nada é baixado sem toque do usuário. Download SEMPRE pelo caminho
+ *   nativo sem CORS (MapReader.downloadDataPackage; depois CapacitorHttp;
+ *   fetch só em desenvolvimento) — o fetch da WebView bloqueia por
+ *   conteúdo misto/CORS, e o JustVerses (Nave) só serve HTTP. Progresso
+ *   real e cancelar (AbortController, que cancela também o nativo),
+ *   verificação SHA-256 quando o catálogo traz o hash,
  *   extração no aparelho (zip, gz, json, jsonl, tsv/csv) e gravação dos registros
  *   normalizados no IndexedDB (offline-cache, categoria "data-package").
  * - Depois de instalado, o uso é 100% offline. Remover apaga só o pacote.
@@ -88,8 +92,9 @@ export async function listInstalledDataPackages() {
 }
 
 async function sha256Hex(arrayBuffer) {
-  if (!window.crypto || !window.crypto.subtle) return '';
-  const digest = await window.crypto.subtle.digest('SHA-256', arrayBuffer);
+  const subtle = typeof crypto !== 'undefined' ? crypto.subtle : null;
+  if (!subtle) return '';
+  const digest = await subtle.digest('SHA-256', arrayBuffer);
   return Array.from(new Uint8Array(digest))
     .map((b) => b.toString(16).padStart(2, '0'))
     .join('');
@@ -233,14 +238,260 @@ export async function extractPackageRecords(pkg, arrayBuffer) {
   throw new Error('Formato de dados do pacote não reconhecido.');
 }
 
-async function downloadWithProgress(url, { signal, onProgress } = {}) {
-  const response = await fetch(url, { signal, credentials: 'omit' });
+/**
+ * Erro de download/instalação sempre em pt-BR, nomeando a causa provável.
+ * Nenhuma mensagem estrangeira crua ("Failed to fetch", "Network request
+ * failed" etc.) nem URL chega à tela: o que não for reconhecido vira a
+ * mensagem genérica com as causas prováveis. Erros nossos já em pt-BR são
+ * marcados com __dataPackagePtBr e passam intactos; rejeições do plugin
+ * nativo (também pt-BR, sem URL) passam pela lista de prefixos conhecidos.
+ */
+function ptBrError(message, name) {
+  const err = new Error(message);
+  if (name) err.name = name;
+  err.__dataPackagePtBr = true;
+  return err;
+}
+
+function cancelError() {
+  return ptBrError('Download cancelado. Nada foi instalado.', 'AbortError');
+}
+
+const PT_BR_KNOWN_PREFIXES = [
+  'O servidor respondeu HTTP ',
+  'O servidor redirecionou',
+  'O servidor tentou redirecionar',
+  'Endereço de download',
+  'Não foi possível alcançar o servidor',
+  'O download demorou demais',
+  'O download veio incompleto',
+  'Falha de rede ao baixar o pacote',
+  'Pacote maior que o limite',
+  'O pacote baixado veio vazio',
+  'A verificação de integridade',
+  'O pacote baixado não',
+  'Não foi possível salvar o pacote',
+  'Arquivo ZIP inválido',
+  'Método de compressão ZIP não suportado',
+  'Formato de dados do pacote não reconhecido',
+  'Este aparelho não suporta descompactar',
+  'Pacote desconhecido',
+  'Este pacote ainda não tem endereço de download'
+];
+
+export function sanitizeDownloadError(err) {
+  if (err && err.__dataPackagePtBr) return err;
+  const raw = String((err && err.message) || err || '').trim();
+  if ((err && err.name === 'AbortError') || /download cancelado|abort|cancell?ed/i.test(raw)) {
+    return cancelError();
+  }
+  const statusFromField = Number(err && (err.status || err.httpStatus)) || 0;
+  const statusMatch = /\bHTTP (\d{3})\b/.exec(raw) || /respondeu (\d{3})\b/.exec(raw);
+  const status = statusFromField >= 100 && statusFromField <= 599
+    ? statusFromField
+    : (statusMatch ? Number(statusMatch[1]) : 0);
+  if (status) {
+    return ptBrError(`O servidor respondeu HTTP ${status} ao baixar o pacote. Confira a internet e tente de novo; se persistir, o servidor pode estar fora do ar.`);
+  }
+  if (raw && !/https?:\/\//i.test(raw)
+    && PT_BR_KNOWN_PREFIXES.some((prefix) => raw.startsWith(prefix))) {
+    return ptBrError(raw);
+  }
+  if (/timeout|timed out/i.test(raw)) {
+    return ptBrError('O download demorou demais e foi interrompido (tempo esgotado). Confira a internet e tente de novo.');
+  }
+  if (typeof navigator !== 'undefined' && navigator && navigator.onLine === false) {
+    return ptBrError('Sem internet no aparelho. Confira o Wi-Fi ou os dados móveis e tente baixar de novo.');
+  }
+  return ptBrError('Não foi possível baixar o pacote. Causa provável: sem internet, servidor fora do ar ou conexão interrompida. Confira a internet e tente de novo.');
+}
+
+/** Erro de extração/instalação (pós-download) também sempre em pt-BR. */
+function sanitizeInstallError(err) {
+  if (err && err.__dataPackagePtBr) return err;
+  const raw = String((err && err.message) || err || '').trim();
+  if (raw && !/https?:\/\//i.test(raw)
+    && PT_BR_KNOWN_PREFIXES.some((prefix) => raw.startsWith(prefix))) {
+    return ptBrError(raw);
+  }
+  if (/failed to fetch|network|abort|timeout|timed out|\bHTTP \d{3}\b/i.test(raw)
+    || (err && err.name === 'AbortError')) {
+    return sanitizeDownloadError(err);
+  }
+  return ptBrError('O pacote foi baixado, mas não pôde ser lido ou instalado (arquivo danificado ou formato inesperado). Nada foi instalado; tente baixar de novo.');
+}
+
+export function base64ToArrayBuffer(base64) {
+  const clean = String(base64 || '').replace(/\s+/g, '');
+  if (!clean) throw ptBrError('O pacote baixado veio vazio. Confira a internet e tente de novo; se persistir, o servidor pode estar fora do ar.');
+  let binary;
+  try {
+    binary = atob(clean);
+  } catch (err) {
+    throw ptBrError('O pacote baixado veio danificado (codificação inválida). Nada foi instalado; tente baixar de novo.');
+  }
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  return bytes.buffer;
+}
+
+/**
+ * Transportes de download, nesta ordem:
+ * 1. Plugin nativo MapReader.downloadDataPackage (HttpURLConnection fora
+ *    da WebView: sem CORS nem conteúdo misto — obrigatório para o Nave,
+ *    cujo servidor só serve HTTP; progresso real e cancelamento nativo).
+ * 2. CapacitorHttp nativo, se exposto.
+ * 3. fetch da WebView (desenvolvimento no navegador; no app pode cair em
+ *    CORS/conteúdo misto).
+ * `deps` permite injetar transportes falsos na simulação em Node; sem
+ * `deps`, lê window.Capacitor.Plugins.
+ */
+function resolveTransports(deps) {
+  if (deps && typeof deps === 'object') {
+    return {
+      mapReader: deps.mapReader && typeof deps.mapReader.downloadDataPackage === 'function'
+        ? deps.mapReader : null,
+      capacitorHttp: deps.capacitorHttp && typeof deps.capacitorHttp.get === 'function'
+        ? deps.capacitorHttp : null,
+      fetchFn: typeof deps.fetchFn === 'function' ? deps.fetchFn : null
+    };
+  }
+  const win = typeof window !== 'undefined' ? window : null;
+  const plugins = win && win.Capacitor ? win.Capacitor.Plugins : null;
+  const mapReader = plugins && plugins.MapReader;
+  const capacitorHttp = plugins && (plugins.CapacitorHttp || plugins.Http);
+  return {
+    mapReader: mapReader && typeof mapReader.downloadDataPackage === 'function' ? mapReader : null,
+    capacitorHttp: capacitorHttp && typeof capacitorHttp.get === 'function' ? capacitorHttp : null,
+    fetchFn: win && typeof win.fetch === 'function'
+      ? win.fetch.bind(win)
+      : (typeof fetch === 'function' ? fetch : null)
+  };
+}
+
+/** Transporte ausente/não implementado: aí sim cai para o próximo caminho. */
+function isTransportUnavailable(err) {
+  const raw = String((err && (err.message || err.code)) || err || '');
+  return /not implemented|não implementado|unavailable|plugin.*(missing|not found)/i.test(raw);
+}
+
+let downloadCounter = 0;
+
+async function downloadViaNative(plugin, url, { signal, onProgress } = {}) {
+  if (signal && signal.aborted) throw cancelError();
+  downloadCounter += 1;
+  const downloadId = `dp-${Date.now().toString(36)}-${downloadCounter}-${Math.random().toString(36).slice(2, 8)}`;
+
+  let removeListener = () => {};
+  if (typeof plugin.addListener === 'function') {
+    try {
+      const handle = plugin.addListener('dataPackageProgress', (data) => {
+        if (!data || data.downloadId !== downloadId || !onProgress) return;
+        onProgress({ received: Number(data.received) || 0, total: Number(data.total) || 0 });
+      });
+      removeListener = () => {
+        try {
+          if (handle && typeof handle.remove === 'function') handle.remove();
+          else if (handle && typeof handle.then === 'function') {
+            handle.then((h) => { if (h && h.remove) h.remove(); }).catch(() => {});
+          }
+        } catch (err) { /* ignora */ }
+      };
+    } catch (err) { /* sem progresso nativo; o download segue */ }
+  }
+
+  let onAbort = null;
+  const abortPromise = signal && typeof signal.addEventListener === 'function'
+    ? new Promise((unused, reject) => {
+      onAbort = () => {
+        // Cancela também o lado nativo, não só a espera no JS.
+        try {
+          if (typeof plugin.cancelDataPackageDownload === 'function') {
+            const pending = plugin.cancelDataPackageDownload({ downloadId });
+            if (pending && typeof pending.catch === 'function') pending.catch(() => {});
+          }
+        } catch (err) { /* ignora */ }
+        reject(cancelError());
+      };
+      signal.addEventListener('abort', onAbort, { once: true });
+    })
+    : null;
+
+  try {
+    const nativePromise = Promise.resolve()
+      .then(() => plugin.downloadDataPackage({ url, maxBytes: MAX_PACKAGE_BYTES, downloadId }));
+    const res = abortPromise ? await Promise.race([nativePromise, abortPromise]) : await nativePromise;
+    const status = Number(res && res.status) || 0;
+    if (status < 200 || status >= 300) {
+      throw ptBrError(`O servidor respondeu HTTP ${status || 'desconhecido'} ao baixar o pacote. Confira a internet e tente de novo; se persistir, o servidor pode estar fora do ar.`);
+    }
+    const buffer = base64ToArrayBuffer(res && res.base64);
+    if (buffer.byteLength > MAX_PACKAGE_BYTES) {
+      throw ptBrError('Pacote maior que o limite de segurança do aplicativo; download interrompido. Nada foi instalado.');
+    }
+    if (onProgress) onProgress({ received: buffer.byteLength, total: buffer.byteLength });
+    return buffer;
+  } finally {
+    removeListener();
+    if (signal && onAbort && typeof signal.removeEventListener === 'function') {
+      signal.removeEventListener('abort', onAbort);
+    }
+  }
+}
+
+async function downloadViaCapacitorHttp(http, url, { signal, onProgress } = {}) {
+  if (signal && signal.aborted) throw cancelError();
+  let onAbort = null;
+  const abortPromise = signal && typeof signal.addEventListener === 'function'
+    ? new Promise((unused, reject) => {
+      onAbort = () => reject(cancelError());
+      signal.addEventListener('abort', onAbort, { once: true });
+    })
+    : null;
+  try {
+    const request = Promise.resolve().then(() => http.get({
+      url,
+      headers: { Accept: '*/*' },
+      responseType: 'blob',
+      connectTimeout: 20000,
+      readTimeout: 60000
+    }));
+    const res = abortPromise ? await Promise.race([request, abortPromise]) : await request;
+    const status = Number(res && res.status) || 0;
+    if (status < 200 || status >= 300) {
+      throw ptBrError(`O servidor respondeu HTTP ${status || 'desconhecido'} ao baixar o pacote. Confira a internet e tente de novo; se persistir, o servidor pode estar fora do ar.`);
+    }
+    const data = res ? res.data : null;
+    let buffer;
+    if (typeof data === 'string') buffer = base64ToArrayBuffer(data);
+    else if (data instanceof ArrayBuffer) buffer = data;
+    else if (ArrayBuffer.isView(data)) buffer = data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength);
+    else if (data && typeof data === 'object') buffer = new TextEncoder().encode(JSON.stringify(data)).buffer;
+    else throw ptBrError('O pacote baixado veio vazio. Confira a internet e tente de novo; se persistir, o servidor pode estar fora do ar.');
+    if (buffer.byteLength > MAX_PACKAGE_BYTES) {
+      throw ptBrError('Pacote maior que o limite de segurança do aplicativo; download interrompido. Nada foi instalado.');
+    }
+    // CapacitorHttp não emite progresso: só o total ao concluir.
+    if (onProgress) onProgress({ received: buffer.byteLength, total: buffer.byteLength });
+    return buffer;
+  } finally {
+    if (signal && onAbort && typeof signal.removeEventListener === 'function') {
+      signal.removeEventListener('abort', onAbort);
+    }
+  }
+}
+
+async function downloadViaFetch(fetchFn, url, { signal, onProgress } = {}) {
+  const response = await fetchFn(url, { signal, credentials: 'omit' });
   if (!response.ok) {
-    throw new Error(`O servidor respondeu ${response.status} ao baixar o pacote. Confira a internet e tente de novo.`);
+    throw ptBrError(`O servidor respondeu HTTP ${response.status} ao baixar o pacote. Confira a internet e tente de novo; se persistir, o servidor pode estar fora do ar.`);
   }
   const total = Number(response.headers.get('content-length')) || 0;
   if (!response.body || typeof response.body.getReader !== 'function') {
     const buffer = await response.arrayBuffer();
+    if (buffer.byteLength > MAX_PACKAGE_BYTES) {
+      throw ptBrError('Pacote maior que o limite de segurança do aplicativo; download interrompido. Nada foi instalado.');
+    }
     if (onProgress) onProgress({ received: buffer.byteLength, total: total || buffer.byteLength });
     return buffer;
   }
@@ -254,7 +505,7 @@ async function downloadWithProgress(url, { signal, onProgress } = {}) {
     received += value.byteLength;
     if (received > MAX_PACKAGE_BYTES) {
       try { await reader.cancel(); } catch (err) { /* ignora */ }
-      throw new Error('Pacote maior que o limite de segurança do aplicativo; download interrompido.');
+      throw ptBrError('Pacote maior que o limite de segurança do aplicativo; download interrompido. Nada foi instalado.');
     }
     if (onProgress) onProgress({ received, total });
   }
@@ -264,8 +515,44 @@ async function downloadWithProgress(url, { signal, onProgress } = {}) {
   return out.buffer;
 }
 
+/**
+ * Baixa um arquivo de pacote pelo caminho nativo sem CORS (ver
+ * resolveTransports). Falha real de download (HTTP, rede, tempo) NÃO
+ * tenta os outros transportes — repetir no CapacitorHttp/fetch só
+ * atrasaria e mascararia a causa (no Nave, o fetch sempre cairia em
+ * conteúdo misto); o próximo transporte só entra se o anterior estiver
+ * ausente ou não implementado. Todo erro sai em pt-BR.
+ */
+export async function downloadWithProgress(url, { signal, onProgress, deps } = {}) {
+  const transports = resolveTransports(deps);
+  const attempts = [];
+  if (transports.mapReader) {
+    attempts.push(() => downloadViaNative(transports.mapReader, url, { signal, onProgress }));
+  }
+  if (transports.capacitorHttp) {
+    attempts.push(() => downloadViaCapacitorHttp(transports.capacitorHttp, url, { signal, onProgress }));
+  }
+  if (transports.fetchFn) {
+    attempts.push(() => downloadViaFetch(transports.fetchFn, url, { signal, onProgress }));
+  }
+  if (!attempts.length) {
+    throw ptBrError('Não foi possível baixar o pacote neste aparelho (nenhum caminho de download disponível). Nada foi instalado.');
+  }
+  let lastErr = null;
+  for (let i = 0; i < attempts.length; i += 1) {
+    try {
+      return await attempts[i]();
+    } catch (err) {
+      lastErr = err;
+      const isLast = i === attempts.length - 1;
+      if (isLast || (signal && signal.aborted) || !isTransportUnavailable(err)) break;
+    }
+  }
+  throw sanitizeDownloadError(lastErr);
+}
+
 /** Baixa linhas paginadas da API oficial datasets-server do Hugging Face. */
-async function downloadRowsApi(pkg, { signal, onProgress } = {}) {
+export async function downloadRowsApi(pkg, { signal, onProgress, deps } = {}) {
   const api = pkg.rowsApi || {};
   const pageSize = 100;
   const rows = [];
@@ -279,11 +566,17 @@ async function downloadRowsApi(pkg, { signal, onProgress } = {}) {
       offset: String(offset),
       length: String(pageSize)
     });
-    const response = await fetch(`https://datasets-server.huggingface.co/rows?${params}`, { signal, credentials: 'omit' });
-    if (!response.ok) {
-      throw new Error(`O servidor respondeu ${response.status} ao baixar o pacote. Confira a internet e tente de novo.`);
+    // Mesmo caminho nativo sem CORS dos demais pacotes.
+    const buffer = await downloadWithProgress(
+      `https://datasets-server.huggingface.co/rows?${params}`,
+      { signal, deps }
+    );
+    let payload;
+    try {
+      payload = JSON.parse(new TextDecoder('utf-8').decode(new Uint8Array(buffer)));
+    } catch (err) {
+      throw ptBrError('O servidor respondeu com dados inválidos ao baixar o pacote. Tente de novo mais tarde; se persistir, o servidor pode estar fora do ar.');
     }
-    const payload = await response.json();
     total = Number(payload.num_rows_total) || total;
     const page = Array.isArray(payload.rows) ? payload.rows : [];
     page.forEach((item) => { if (item && item.row) rows.push(item.row); });
@@ -297,8 +590,18 @@ async function downloadRowsApi(pkg, { signal, onProgress } = {}) {
 /**
  * Baixa, verifica, extrai, normaliza e instala um pacote.
  * onProgress({phase:'download'|'extract'|'save', received, total})
+ * Qualquer erro sai em pt-BR nomeando a causa provável — nunca mensagem
+ * estrangeira crua ("Failed to fetch" etc.) nem URL.
  */
-export async function installDataPackage(id, { signal, onProgress } = {}) {
+export async function installDataPackage(id, options = {}) {
+  try {
+    return await installDataPackageInternal(id, options);
+  } catch (err) {
+    throw sanitizeInstallError(err);
+  }
+}
+
+async function installDataPackageInternal(id, { signal, onProgress } = {}) {
   const pkg = getDataPackageById(id);
   if (!pkg) throw new Error('Pacote desconhecido.');
   if (pkg.embeddedUrl) return getDataPackageStatus(id);
@@ -323,7 +626,7 @@ export async function installDataPackage(id, { signal, onProgress } = {}) {
       if (file.sha256) {
         const actual = await sha256Hex(fileBuffer);
         if (actual && actual.toLowerCase() !== String(file.sha256).toLowerCase()) {
-          throw new Error('A verificação de integridade (SHA-256) falhou; o pacote não foi instalado. Tente baixar de novo.');
+          throw ptBrError('A verificação de integridade (SHA-256) falhou; o pacote não foi instalado. Tente baixar de novo.');
         }
       }
       const rows = await extractPackageRecords({ ...pkg, format: file.format || pkg.format }, fileBuffer);
@@ -339,7 +642,7 @@ export async function installDataPackage(id, { signal, onProgress } = {}) {
     if (pkg.sha256) {
       const actual = await sha256Hex(buffer);
       if (actual && actual.toLowerCase() !== String(pkg.sha256).toLowerCase()) {
-        throw new Error('A verificação de integridade (SHA-256) falhou; o pacote não foi instalado. Tente baixar de novo.');
+        throw ptBrError('A verificação de integridade (SHA-256) falhou; o pacote não foi instalado. Tente baixar de novo.');
       }
     }
     if (onProgress) onProgress({ phase: 'extract', received: buffer.byteLength, total: buffer.byteLength });

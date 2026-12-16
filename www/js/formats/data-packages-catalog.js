@@ -165,7 +165,14 @@ export const DATA_PACKAGES_CATALOG = Object.freeze([
     format: 'zip',
     entryPattern: '(topics|categories|subtopics)\.txt$',
     innerFormat: 'tsv-raw',
-    downloadUrl: 'https://www.justverses.com/downloads/zips/nave.zip',
+    // ATENÇÃO: http:// de propósito — o JustVerses só serve HTTP (o HTTPS
+    // fecha a conexão vazio; conferido em 16/12/2026: esta URL responde
+    // 200, 3.880.937 bytes, SHA-256 abaixo confere). Por isso o download
+    // vai pelo caminho nativo (MapReader.downloadDataPackage, fora da
+    // WebView: sem conteúdo misto/CORS), com exceção de texto claro só
+    // para www.justverses.com (network_security_config.xml) e integridade
+    // garantida pelo SHA-256 antes de instalar. Não "corrigir" para https.
+    downloadUrl: 'http://www.justverses.com/downloads/zips/nave.zip',
     sha256: '4e41e97b2f035c723b98bbac88a5ef39e306bece6c1cf8d10edb97d31bc3cc8a',
     normalize: normalizeNave
   },
