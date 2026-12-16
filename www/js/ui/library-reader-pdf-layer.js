@@ -11,6 +11,15 @@
  *   palavras hifenizadas no fim da linha sem afetar hífens reais (ex.: apresenta-se).
  * - Sobrepõe botões discretos clicáveis (`data-bible-ref`) exatamente sobre cada passagem
  *   bíblica reconhecida na página (inclusive em caixas adjacentes ou quebra de linha).
+ * - Seleção por toque longo + arrastar própria (`attachPdfTextSelection`): a seleção
+ *   nativa do WebView Android não dispara de forma confiável sobre spans absolutos
+ *   transparentes com `transform: scaleX` dentro de um palco rolável com
+ *   `touch-action: pan-x pan-y` (era o defeito "não seleciona mais texto" mesmo em
+ *   PDF digital/corrigido com camada de texto). O controlador seleciona a palavra sob
+ *   o dedo, estende arrastando e entrega uma `Selection` nativa de verdade, então
+ *   destaque, alças, barra Copiar/Pesquisar/Enviar e o sanitizador de cópia seguem
+ *   funcionando. Toque curto continua virando página/abrindo passagem; pinça com
+ *   2 dedos e caneta (marcações) nunca entram neste caminho.
  */
 
 import {
@@ -47,7 +56,10 @@ export function ensurePdfBibleRefLayerStyles() {
     .lib-pdf-bref-layer {
       position: absolute;
       inset: 0;
-      z-index: 4;
+      /* Acima da camada de texto (z 4) só para o toque curto abrir a passagem;
+         o toque longo sobre a passagem é tratado pelo controlador de seleção
+         no quadro da página, que suprime o clique resultante. */
+      z-index: 5;
       pointer-events: none;
       overflow: hidden;
     }
@@ -202,6 +214,245 @@ function bindPdfLayerCopySanitizer(layerEl) {
   });
 }
 
+// ============================================================================
+// SELEÇÃO POR TOQUE LONGO + ARRASTAR SOBRE A CAMADA DE TEXTO DO PDF
+// ============================================================================
+
+const PDF_SELECT_LONG_PRESS_MS = 380;
+const PDF_SELECT_MOVE_TOLERANCE_PX = 12;
+const PDF_WORD_CHAR_RE = /[0-9A-Za-zÀ-ÖØ-öø-ÿĀ-ſƀ-ɏͰ-Ͽἀ-῿'’ʼ-]/;
+
+/** Limites [início, fim) da palavra em `offset` (ou da mais próxima). */
+export function pdfWordBoundsAt(text, offset) {
+  const s = String(text || '');
+  if (!s) return null;
+  let i = Math.max(0, Math.min(s.length, Math.trunc(Number(offset) || 0)));
+  if (i >= s.length || !PDF_WORD_CHAR_RE.test(s[i])) {
+    // Caiu em espaço/pontuação: procura a palavra vizinha mais próxima.
+    let left = i - 1;
+    while (left >= 0 && !PDF_WORD_CHAR_RE.test(s[left])) left--;
+    let right = i;
+    while (right < s.length && !PDF_WORD_CHAR_RE.test(s[right])) right++;
+    if (left < 0 && right >= s.length) return null;
+    i = (left >= 0 && (right >= s.length || (i - left) <= (right - i))) ? left : right;
+  }
+  let start = i;
+  while (start > 0 && PDF_WORD_CHAR_RE.test(s[start - 1])) start--;
+  let end = i + 1;
+  while (end < s.length && PDF_WORD_CHAR_RE.test(s[end])) end++;
+  // Hífen/apóstrofo só fica dentro da palavra se houver letra dos dois lados.
+  while (start < end && (s[start] === '-' || s[start] === "'" || s[start] === '’')) start++;
+  while (end > start && (s[end - 1] === '-' || s[end - 1] === "'" || s[end - 1] === '’')) end--;
+  return end > start ? { start, end } : null;
+}
+
+function pdfCaretAtPoint(layerEl, clientX, clientY) {
+  // 1. Caret nativo, quando o WebView acerta o span sob o dedo.
+  try {
+    if (typeof document !== 'undefined' && typeof document.caretRangeFromPoint === 'function') {
+      const range = document.caretRangeFromPoint(clientX, clientY);
+      const node = range && range.startContainer;
+      if (node && node.nodeType === 3 && node.parentElement &&
+          node.parentElement.closest('.lib-pdf-text-layer')) {
+        return { node, offset: range.startOffset };
+      }
+    }
+  } catch (err) { /* usa a geometria abaixo */ }
+
+  // 2. Geometria das caixas: linha mais próxima na vertical e posição
+  // proporcional na horizontal. Cobre toque sobre botão de passagem
+  // (camada acima), entre linhas e onde o caret nativo falha no span
+  // transparente/transformado. Vale também para a página vizinha no
+  // modo contínuo, porque procura em todas as camadas do palco.
+  const stageEl = layerEl.closest('.lib-reader-stage');
+  const scope = stageEl || layerEl;
+  const spans = scope.querySelectorAll('.lib-pdf-text-box');
+  let best = null;
+  let bestScore = Infinity;
+  for (let i = 0; i < spans.length; i++) {
+    const sp = spans[i];
+    if (!sp.firstChild || sp.firstChild.nodeType !== 3) continue;
+    const r = sp.getBoundingClientRect();
+    if (r.width < 2 || r.height < 2) continue;
+    const cy = r.top + (r.height / 2);
+    const dy = Math.abs(clientY - cy);
+    if (dy > Math.max(26, r.height * 1.6)) continue;
+    const dx = clientX < r.left ? (r.left - clientX)
+      : (clientX > r.right ? (clientX - r.right) : 0);
+    const score = (dy * 3) + dx;
+    if (score < bestScore) {
+      bestScore = score;
+      best = { span: sp, rect: r };
+    }
+  }
+  if (!best) return null;
+  const node = best.span.firstChild;
+  const len = node.nodeValue ? node.nodeValue.length : 0;
+  if (!len) return null;
+  const rel = Math.max(0, Math.min(1, (clientX - best.rect.left) / best.rect.width));
+  return { node, offset: Math.round(rel * len) };
+}
+
+function comparePdfCaret(aNode, aOffset, bNode, bOffset) {
+  if (aNode === bNode) return aOffset === bOffset ? 0 : (aOffset < bOffset ? -1 : 1);
+  try {
+    const range = document.createRange();
+    range.setStart(aNode, aOffset);
+    range.setEnd(aNode, aOffset);
+    // comparePoint: -1 = ponto antes do início, 0 = igual, 1 = depois.
+    const cmp = range.comparePoint(bNode, bOffset);
+    return cmp > 0 ? -1 : (cmp < 0 ? 1 : 0);
+  } catch (err) {
+    return 0;
+  }
+}
+
+/**
+ * Toque longo sobre o texto seleciona a palavra; arrastar estende a seleção
+ * (inclusive para a página vizinha no modo contínuo); soltar mantém a seleção
+ * para a barra Copiar/Pesquisar/Enviar. Não interfere em: toque curto/arrasto
+ * rápido (virar página e rolagem), pinça de 2 dedos (zoom), caneta stylus
+ * (marcações da Exegese) nem toque curto em passagem bíblica (abre a Bíblia;
+ * só o clique depois de um toque longo de seleção é suprimido).
+ */
+export function attachPdfTextSelection(layerEl) {
+  if (!layerEl || layerEl.getAttribute('data-select-bound') === '1') return;
+  const frameEl = layerEl.closest('.lib-pdf-page-frame') || layerEl.parentElement || layerEl;
+  layerEl.setAttribute('data-select-bound', '1');
+
+  let timer = null;
+  let startX = 0;
+  let startY = 0;
+  let selecting = false;
+  let anchor = null; // { node, start, end } palavra inicial
+  let suppressClickUntil = 0;
+
+  function clearTimer() {
+    if (timer) {
+      window.clearTimeout(timer);
+      timer = null;
+    }
+  }
+
+  function markSelectionGesture() {
+    // Avisa o controlador de gestos do palco para não virar a página ao
+    // soltar o dedo depois de selecionar (mesmo se a seleção recolher).
+    const stageEl = frameEl.closest('.lib-reader-stage');
+    if (stageEl) stageEl.setAttribute('data-pdf-selection-at', String(Date.now()));
+  }
+
+  function applySelectionTo(clientX, clientY) {
+    if (!anchor || typeof window === 'undefined' || !window.getSelection) return false;
+    const caret = pdfCaretAtPoint(layerEl, clientX, clientY);
+    if (!caret) return false;
+    const word = pdfWordBoundsAt(caret.node.nodeValue || '', caret.offset);
+    if (!word) return false;
+    const sel = window.getSelection();
+    if (!sel || typeof sel.setBaseAndExtent !== 'function') return false;
+    const forward = comparePdfCaret(
+      anchor.node, anchor.start, caret.node, word.end) <= 0;
+    try {
+      if (forward) {
+        sel.setBaseAndExtent(anchor.node, anchor.start, caret.node, word.end);
+      } else {
+        sel.setBaseAndExtent(anchor.node, anchor.end, caret.node, word.start);
+      }
+    } catch (err) {
+      return false;
+    }
+    markSelectionGesture();
+    return true;
+  }
+
+  function beginSelection(clientX, clientY) {
+    const caret = pdfCaretAtPoint(layerEl, clientX, clientY);
+    if (!caret) return false;
+    const word = pdfWordBoundsAt(caret.node.nodeValue || '', caret.offset);
+    if (!word) return false;
+    anchor = { node: caret.node, start: word.start, end: word.end };
+    selecting = true;
+    const ok = applySelectionTo(clientX, clientY);
+    if (ok) {
+      try {
+        if (navigator && typeof navigator.vibrate === 'function') navigator.vibrate(12);
+      } catch (err) { /* sem vibração, sem problema */ }
+    } else {
+      selecting = false;
+      anchor = null;
+    }
+    return ok;
+  }
+
+  frameEl.addEventListener('touchstart', (ev) => {
+    clearTimer();
+    selecting = false;
+    anchor = null;
+    if (!ev.touches || ev.touches.length !== 1) return; // pinça é do zoom
+    const t = ev.touches[0];
+    if (t.touchType === 'stylus') return; // caneta é das marcações
+    const target = ev.target && ev.target.nodeType === 1 ? ev.target : null;
+    if (target && target.closest('button:not(.lib-pdf-bref-hit), input, textarea, select, a, .lib-reader-drawer')) {
+      return;
+    }
+    if (!layerEl.querySelector('.lib-pdf-text-box')) return; // página sem texto
+    startX = t.clientX;
+    startY = t.clientY;
+    timer = window.setTimeout(() => {
+      timer = null;
+      beginSelection(startX, startY);
+    }, PDF_SELECT_LONG_PRESS_MS);
+  }, { passive: true });
+
+  frameEl.addEventListener('touchmove', (ev) => {
+    if (!ev.touches || ev.touches.length !== 1) {
+      clearTimer();
+      return;
+    }
+    const t = ev.touches[0];
+    if (selecting) {
+      // Arrastando a seleção: nem rola o palco nem vira a página.
+      if (ev.cancelable) ev.preventDefault();
+      applySelectionTo(t.clientX, t.clientY);
+      return;
+    }
+    if (timer && Math.hypot(t.clientX - startX, t.clientY - startY) > PDF_SELECT_MOVE_TOLERANCE_PX) {
+      clearTimer(); // virou rolagem/arrasto de página, não toque longo
+    }
+  }, { passive: false });
+
+  function finishTouch() {
+    clearTimer();
+    if (selecting) {
+      suppressClickUntil = Date.now() + 700;
+      markSelectionGesture();
+    }
+    selecting = false;
+    anchor = null;
+  }
+  frameEl.addEventListener('touchend', finishTouch, { passive: true });
+  frameEl.addEventListener('touchcancel', finishTouch, { passive: true });
+
+  // O menu nativo de toque longo (callout) não deve competir com a seleção
+  // própria + barra do app sobre a página.
+  frameEl.addEventListener('contextmenu', (ev) => {
+    const target = ev.target && ev.target.nodeType === 1 ? ev.target : null;
+    if (target && target.closest('.lib-pdf-text-layer, .lib-pdf-bref-layer, .lib-pdf-page-img')) {
+      ev.preventDefault();
+    }
+  });
+
+  // Toque longo sobre uma passagem bíblica seleciona o texto; o clique que o
+  // WebView dispara ao soltar não pode abrir a Bíblia por cima da seleção.
+  frameEl.addEventListener('click', (ev) => {
+    if (Date.now() > suppressClickUntil) return;
+    const target = ev.target && ev.target.nodeType === 1 ? ev.target : null;
+    if (target && target.closest('.lib-pdf-bref-hit')) {
+      ev.preventDefault();
+      ev.stopPropagation();
+    }
+  }, true);
+}
+
 function bindPdfLayerResizeObserver(layerEl) {
   if (!layerEl || typeof ResizeObserver !== 'function') return;
   if (layerEl._ebPdfRo) {
@@ -268,6 +519,7 @@ export function renderPdfTextLayer(layerEl, boxes = []) {
   if (!layerEl) return 0;
   layerEl.innerHTML = '';
   bindPdfLayerCopySanitizer(layerEl);
+  attachPdfTextSelection(layerEl);
 
   if (!Array.isArray(boxes) || !boxes.length) return 0;
 
@@ -280,10 +532,19 @@ export function renderPdfTextLayer(layerEl, boxes = []) {
     const text = String(b.t).trim();
     if (!text) continue;
 
-    const x = Math.max(0, Math.min(1, Number(b.x) || 0));
-    const y = Math.max(0, Math.min(1, Number(b.y) || 0));
-    const w = Math.max(0.003, Math.min(1 - x, Number(b.w) || 0.02));
-    const h = Math.max(0.005, Math.min(1 - y, Number(b.h) || 0.02));
+    // Caixa totalmente fora da página visível (ex.: texto da metade vizinha
+    // numa folha separada, com x >= 1) não vira span: antes ela era presa em
+    // left/top 100% com overflow escondido — invisível, não selecionável no
+    // lugar certo e ainda poluía a seleção/cópia. Caixa parcial é recortada.
+    const rawX = Number(b.x) || 0;
+    const rawY = Number(b.y) || 0;
+    const rawW = Number(b.w) || 0.02;
+    const rawH = Number(b.h) || 0.02;
+    if (rawX >= 1 || rawY >= 1 || rawX + rawW <= 0 || rawY + rawH <= 0) continue;
+    const x = Math.max(0, Math.min(1, rawX));
+    const y = Math.max(0, Math.min(1, rawY));
+    const w = Math.max(0.003, Math.min(1 - x, rawX + rawW - x));
+    const h = Math.max(0.005, Math.min(1 - y, rawY + rawH - y));
 
     const span = document.createElement('span');
     span.className = 'lib-pdf-text-box';

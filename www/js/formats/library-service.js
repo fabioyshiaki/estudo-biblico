@@ -496,6 +496,24 @@ export async function queryLibraryBooks({
   }), 30000, 'lista de livros');
 }
 
+/**
+ * Lista enxuta de todos os PDFs visíveis para o Organizador
+ * (OCR & PDFs Off-line), em UMA chamada nativa.
+ * Retorna null quando o APK instalado ainda não tem o método — quem
+ * chama cai para a paginação antiga em vez de quebrar a tela.
+ * Paginar com queryBooks em acervo de 23 mil PDFs repetia COUNT +
+ * ordenação + OFFSET a cada página de 200 e a lista demorava demais.
+ */
+export async function listPdfBooksForAudit() {
+  const plugin = getPlugin();
+  if (!plugin || typeof plugin.listPdfBooksForAudit !== 'function') {
+    return null;
+  }
+  const res = await withLibraryTimeout(
+    plugin.listPdfBooksForAudit(), 60000, 'lista de PDFs do Organizador');
+  return Array.isArray(res && res.items) ? res.items : [];
+}
+
 export async function findDuplicateLibraryBooks() {
   const plugin = requirePlugin();
   if (typeof plugin.findDuplicateBooks !== 'function') {

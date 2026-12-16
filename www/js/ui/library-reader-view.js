@@ -180,6 +180,10 @@ export function mountLibraryReader({
   const pdfContLoadedPages = new Set();
   const pdfContLoadingPages = new Set();
   const contTextTimers = new Map();
+  // Páginas já relidas à força por texto sem caixas (uma vez por abertura do
+  // leitor, para não repetir OCR a cada hidratação se a página não tiver
+  // geometria recuperável).
+  const textBoxRepairAttempted = new Set();
 
   const pdfSearchState = {
     query: '',
@@ -664,11 +668,30 @@ export function mountLibraryReader({
     const wantText = prefs.pdfTextLayerEnabled !== false;
     const activeQ = pdfSearchState.activeHighlightQuery || '';
 
-    const layout = await fetchPdfPageLayoutCached(bookState.path, pageIdx + 1, {
+    let layout = await fetchPdfPageLayoutCached(bookState.path, pageIdx + 1, {
       useOcrFallback: true,
       forceRefresh: false
     });
     if (destroyed || !frameEl.isConnected) return;
+
+    // Página com texto extraível mas sem nenhuma caixa (cache antigo só com
+    // texto, ou boxes fora da página visível) ficava pesquisável/ouvir, mas
+    // impossível de selecionar. Uma releitura forçada (ignora os caches da
+    // sessão e do nativo) recompõe as caixas antes de desistir da camada.
+    const layoutHasText = Boolean(layout && typeof layout.text === 'string' && layout.text.trim());
+    const layoutHasBoxes = Boolean(layout && Array.isArray(layout.boxes) && layout.boxes.length);
+    const repairKey = `${bookState.path}::${pageIdx + 1}`;
+    if (wantText && layoutHasText && !layoutHasBoxes && !textBoxRepairAttempted.has(repairKey)) {
+      textBoxRepairAttempted.add(repairKey);
+      const refreshed = await fetchPdfPageLayoutCached(bookState.path, pageIdx + 1, {
+        useOcrFallback: true,
+        forceRefresh: true
+      }).catch(() => null);
+      if (destroyed || !frameEl.isConnected) return;
+      if (refreshed && Array.isArray(refreshed.boxes) && refreshed.boxes.length) {
+        layout = refreshed;
+      }
+    }
 
     const boxes = (layout && Array.isArray(layout.boxes)) ? layout.boxes : [];
     if (wantText && textLayerEl) {

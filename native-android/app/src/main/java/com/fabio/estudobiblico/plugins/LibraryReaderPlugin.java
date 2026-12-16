@@ -990,6 +990,17 @@ public class LibraryReaderPlugin extends Plugin {
         ));
     }
 
+    /**
+     * Lista enxuta de todos os PDFs para o Organizador, em uma única
+     * consulta no pool de banco (nunca no pool pesado de PDF: abrir a
+     * lista durante uma correção em segundo plano não pode esperar a
+     * fila serializada de PdfRenderer/PDFBox/ML Kit).
+     */
+    @PluginMethod
+    public void listPdfBooksForAudit(PluginCall call) {
+        runDb(call, () -> call.resolve(catalogDb.listPdfBooksForAudit()));
+    }
+
     @PluginMethod
     public void findDuplicateBooks(PluginCall call) {
         runHeavy(call, () -> call.resolve(catalogDb.findDuplicateBooks()));

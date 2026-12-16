@@ -1691,6 +1691,74 @@ public class LibraryCatalogDb extends SQLiteOpenHelper {
         return out;
     }
 
+    /**
+     * Lista enxuta de TODOS os PDFs visíveis para o Organizador
+     * (OCR & PDFs Off-line), numa única consulta.
+     *
+     * Por que não paginar com queryBooks: cada página refazia COUNT(*)
+     * + varredura com ORDER BY title (temp b-tree) + OFFSET crescente;
+     * com 23 mil PDFs eram 115 chamadas sequenciais (200/página) e a
+     * lista ficava minutos em "Carregando auditoria dos PDFs...",
+     * ainda mais com correção rodando em segundo plano disputando CPU.
+     * Aqui é uma varredura só, sem COUNT, sem OFFSET e só com as
+     * colunas que a lista do Organizador usa (sem description nem
+     * meta_ai_note, que são os campos largos). A mesma regra de
+     * visibilidade do queryBooks vale: oculto não entra e original
+     * com corrigida registrada continua fora da lista.
+     * Filtro Pessoal e busca de texto são aplicados no JS sobre este
+     * conjunto cacheado, sem nova ida ao nativo a cada tecla.
+     */
+    public JSObject listPdfBooksForAudit() {
+        SQLiteDatabase db = getReadableDatabase();
+        String sql =
+            "SELECT id, path, file_name, title, author, format, category_path, " +
+            "all_categories, book_genre, subject, publisher, pub_year, cover_path, " +
+            "current_page, total_pages, IFNULL(corrected_from_lower_path, '') " +
+            "FROM library_books " +
+            "WHERE is_hidden = 0 AND format = 'pdf' " +
+            "AND lower_path NOT IN (SELECT IFNULL(corrected_from_lower_path, '') " +
+            "FROM library_books " +
+            "WHERE IFNULL(corrected_from_lower_path, '') <> '' " +
+            "AND corrected_from_lower_path <> lower_path AND is_hidden = 0) " +
+            "ORDER BY title COLLATE NOCASE ASC";
+        JSArray items = new JSArray();
+        try (Cursor c = db.rawQuery(sql, null)) {
+            while (c.moveToNext()) {
+                JSObject row = new JSObject();
+                String personalPath = c.isNull(6) ? "" : c.getString(6);
+                String fileName = c.isNull(2) ? "" : c.getString(2);
+                String correctedFrom = c.isNull(15) ? "" : c.getString(15);
+                row.put("id", c.getLong(0));
+                row.put("path", c.isNull(1) ? "" : c.getString(1));
+                row.put("fileName", fileName);
+                row.put("title", c.isNull(3) ? "" : c.getString(3));
+                row.put("author", c.isNull(4) ? "" : c.getString(4));
+                row.put("format", c.isNull(5) ? "pdf" : c.getString(5));
+                row.put("categoryPath", personalPath);
+                row.put("personalPath", personalPath);
+                row.put("allCategories", c.isNull(7) ? "" : c.getString(7));
+                row.put("bookGenre", c.isNull(8) ? "" : c.getString(8));
+                row.put("subject", c.isNull(9) ? "" : c.getString(9));
+                row.put("publisher", c.isNull(10) ? "" : c.getString(10));
+                row.put("pubYear", c.isNull(11) ? 0 : c.getInt(11));
+                row.put("coverPath", c.isNull(12) ? "" : c.getString(12));
+                row.put("currentPage", c.isNull(13) ? 0 : c.getInt(13));
+                row.put("totalPages", c.isNull(14) ? 0 : c.getInt(14));
+                row.put("correctedFromPath",
+                    correctedFrom == null ? "" : correctedFrom);
+                row.put("isCorrectedVersion",
+                    (correctedFrom != null && !correctedFrom.trim().isEmpty())
+                        || isGeneratedCorrectedFileName(fileName));
+                items.put(row);
+            }
+        }
+        JSObject out = new JSObject();
+        out.put("ok", true);
+        out.put("total", items.length());
+        out.put("items", items);
+        return out;
+    }
+
     public JSObject updateBookMeta(
         long id,
         String title,

@@ -83,7 +83,8 @@ import {
   requestIgnoreBatteryOptimizations
 } from './ai-background-native.js';
 import {
-  queryLibraryBooks
+  queryLibraryBooks,
+  listPdfBooksForAudit
 } from '../formats/library-service.js';
 import {
   classifyPdfAudit,
@@ -128,8 +129,7 @@ function withFileTimeout(promise, timeoutMs, label = 'processamento do PDF') {
 }
 
 const NATIVE_AUDIT_BG_KIND = 'pdf_ocr_audit_native';
-const FETCH_PAGE_SIZE = 200;
-const MAX_FETCH_BATCHES = 1000; // Cobre até 200.000 PDFs no catálogo
+const FETCH_PAGE_SIZE = 600; // teto nativo do queryBooks (reserva paginada)
 
 const jobState = {
   running: false,
@@ -810,87 +810,234 @@ export function stopPdfOcrAuditJob() {
   return stopBackgroundTask();
 }
 
-async function fetchAllLibraryPdfs({
-  personalFilter = '', searchQuery = '', pageSize = FETCH_PAGE_SIZE
-} = {}) {
-  const all = [];
-  let offset = 0;
-  let guard = 0;
+// ============================================================================
+// CARREGAMENTO DA LISTA (escala real: 23-25 mil PDFs)
+// Causa da lentidão antiga: paginar queryBooks de 200 em 200 eram 115
+// chamadas sequenciais à ponte, e CADA página refazia no SQLite o
+// COUNT(*) + varredura com ORDER BY título (temp b-tree) + OFFSET
+// crescente, trazendo linhas largas (description/meta_ai_note). Com
+// correção rodando em segundo plano disputando CPU, a lista ficava em
+// "Carregando auditoria dos PDFs..." sem mostrar nada.
+// Agora: uma única consulta nativa enxuta (listPdfBooksForAudit) +
+// lista de auditoria em paralelo, classificação em lotes que cedem a
+// thread principal (lista parcial utilizável enquanto o resto entra),
+// conjunto cacheado em memória e filtro Pessoal/busca aplicados no JS
+// sobre o cache — digitar na busca ou trocar a classificação não vai
+// mais ao nativo. APK antigo sem o método cai para a paginação
+// (600/página, teto nativo, 3 em paralelo), nunca quebra a tela.
+// ============================================================================
 
-  while (guard++ < MAX_FETCH_BATCHES) {
-    const res = await queryLibraryBooks({
-      tab: 'all',
-      categoryPath: String(personalFilter || '').trim(),
-      includeSubgroups: true,
-      format: 'pdf',
-      query: String(searchQuery || '').trim(),
-      sortBy: 'title',
-      metaStatus: 'all',
-      limit: Math.max(FETCH_PAGE_SIZE, Number(pageSize) || FETCH_PAGE_SIZE),
-      offset
-    });
-    const items = Array.isArray(res && res.items) ? res.items : [];
-    if (!items.length) break;
-    for (const it of items) all.push(it);
-    offset += items.length;
-    const total = Number(res && res.total) || 0;
-    if (total > 0 && all.length >= total) break;
+async function fetchAllLibraryPdfsFallback() {
+  // Reserva para APK sem listPdfBooksForAudit: página no teto nativo
+  // (600) e até 3 consultas em paralelo (pool de banco tem 3 threads).
+  const fetchPage = (offset) => queryLibraryBooks({
+    tab: 'all',
+    categoryPath: '',
+    includeSubgroups: true,
+    format: 'pdf',
+    query: '',
+    sortBy: 'title',
+    metaStatus: 'all',
+    limit: FETCH_PAGE_SIZE,
+    offset
+  });
+  const first = await fetchPage(0);
+  const firstItems = Array.isArray(first && first.items) ? first.items : [];
+  const total = Number(first && first.total) || firstItems.length;
+  if (firstItems.length >= total || firstItems.length < FETCH_PAGE_SIZE) {
+    return firstItems;
+  }
+  const offsets = [];
+  for (let off = firstItems.length; off < total; off += FETCH_PAGE_SIZE) {
+    offsets.push(off);
+  }
+  const pages = new Array(offsets.length);
+  let nextIdx = 0;
+  async function worker() {
+    while (nextIdx < offsets.length) {
+      const idx = nextIdx++;
+      const res = await fetchPage(offsets[idx]);
+      pages[idx] = Array.isArray(res && res.items) ? res.items : [];
+    }
+  }
+  await Promise.all([worker(), worker(), worker()]);
+  const all = firstItems.slice();
+  for (const page of pages) {
+    for (const it of page) all.push(it);
   }
   return all;
 }
 
-// Total de corrigidos da classificação Pessoal atual, SEM a busca de
-// texto: a aba "Corrigidos p/ revisar" e o botão do revisor contam os
-// corrigidos existentes, não os que combinam com o texto digitado.
-// Varredura linear paginada, cacheada por filtro + versão do catálogo
-// (correção/revisão que mexe no catálogo invalida pelo catalogMutatedSeq;
-// manual/reset chamam invalidateCorrectedBooksCountCache).
-let correctedCountCache = null;
+// Conjunto completo (todos os PDFs visíveis já classificados) em
+// memória. A tela pode mostrar este retrato na hora ao reabrir e
+// revalidar em segundo plano; busca/classificação filtram daqui.
+// Invalida quando o catálogo muda (correção/revisão/manual/reset
+// mexem no catalogMutatedSeq ou chamam invalidatePdfAuditListCache)
+// ou após 2 minutos. Atualização ao vivo de um livro altera o mesmo
+// objeto compartilhado, então o retrato acompanha sem recarregar.
+let auditDataset = null;
+let auditDatasetInFlight = null;
+let auditDatasetGeneration = 0;
+
+export function invalidatePdfAuditListCache() {
+  auditDataset = null;
+  auditDatasetGeneration += 1;
+}
+
+// Nome antigo mantido: quem invalidava a contagem de corrigidos
+// (manual/reset) agora invalida o conjunto inteiro da lista.
 export function invalidateCorrectedBooksCountCache() {
-  correctedCountCache = null;
-}
-async function countCorrectedBooksTotal(personalFilter) {
-  const key = `${String(personalFilter || '').trim().toLowerCase()}|` +
-    `${jobState.catalogMutatedSeq}`;
-  if (correctedCountCache && correctedCountCache.key === key &&
-      Date.now() - correctedCountCache.at < 30000) {
-    return correctedCountCache.count;
-  }
-  const books = await fetchAllLibraryPdfs({
-    personalFilter, searchQuery: '', pageSize: 1000
-  });
-  let count = 0;
-  for (const book of books) {
-    if (isCorrectedPdfBook(book)) count++;
-  }
-  correctedCountCache = { key, count, at: Date.now() };
-  return count;
+  invalidatePdfAuditListCache();
 }
 
-/**
- * Carrega todos os PDFs da Biblioteca cruzados com os resultados persistidos da auditoria off-line.
- */
-export async function loadPdfBooksWithAudit({
-  personalFilter = '',
-  searchQuery = ''
-} = {}) {
-  ensureNativeAuditHooks();
-  const [books, auditRes] = await Promise.all([
-    fetchAllLibraryPdfs({ personalFilter, searchQuery }),
-    listPdfAuditStatuses('all').catch(() => ({ ok: false, items: [] }))
-  ]);
+function auditDatasetIsFresh() {
+  return Boolean(auditDataset &&
+    auditDataset.catalogSeq === jobState.catalogMutatedSeq &&
+    Date.now() - auditDataset.at < 120000);
+}
 
-  const auditMap = new Map();
-  const auditItems = Array.isArray(auditRes && auditRes.items) ? auditRes.items : [];
-  for (const a of auditItems) {
-    if (a && a.path) {
-      auditMap.set(normalizePdfPathKey(a.path), a);
+function yieldToMainThread() {
+  return new Promise((resolve) => { setTimeout(resolve, 0); });
+}
+
+async function fetchAuditDataset(onPartial = null) {
+  if (auditDatasetInFlight) return auditDatasetInFlight;
+  const generation = auditDatasetGeneration;
+  const promise = (async () => {
+    const [books, auditRes] = await Promise.all([
+      listPdfBooksForAudit()
+        .catch((err) => {
+          // Método novo falhou: reserva paginada em vez de tela vazia.
+          try {
+            console.warn('[organizador] lista enxuta falhou, usando paginação:', err);
+          } catch (ignored) { /* sem console */ }
+          return null;
+        })
+        .then((slim) => (slim === null ? fetchAllLibraryPdfsFallback() : slim)),
+      listPdfAuditStatuses('all').catch(() => ({ ok: false, items: [] }))
+    ]);
+
+    const auditMap = new Map();
+    const auditItems = Array.isArray(auditRes && auditRes.items) ? auditRes.items : [];
+    for (const a of auditItems) {
+      if (a && a.path) auditMap.set(normalizePdfPathKey(a.path), a);
     }
-  }
+    const reviewedMap = getPdfReviewedBadgeMap();
 
-  const counts = {
-    totalPdfs: books.length,
+    const items = new Array(books.length);
+    const CHUNK = 3000;
+    for (let start = 0; start < books.length; start += CHUNK) {
+      const end = Math.min(books.length, start + CHUNK);
+      for (let i = start; i < end; i++) {
+        const book = books[i];
+        const key = normalizePdfPathKey(book.path);
+        const audit = auditMap.get(key) || null;
+        const cls = classifyPdfAudit(book, audit);
+        const rawNote = audit && audit.note ? String(audit.note) : '';
+        let auditNote = rawNote
+          ? cleanStatusMsg(rawNote,
+            'A última tentativa neste livro falhou. Tente de novo; se repetir, use Editar manualmente.')
+          : '';
+        // Nota antiga de "sucesso" não apresenta parcial como completo;
+        // nota antiga de "não concluída/parcial" também não contradiz
+        // livro já pronto nas três etapas.
+        if (auditNote && cls.ready && !cls.partialCorrection &&
+            /(não conclu|nao conclu|correção parcial|correcao parcial)/i.test(auditNote)) {
+          auditNote = 'Última correção completa: o livro passou nas etapas 1 a 3.';
+        } else if (cls.partialCorrection && !/parcial/i.test(auditNote)) {
+          auditNote = `Correção parcial — ainda não está pronto. ${auditNote}`.trim();
+        }
+        items[i] = {
+          ...book,
+          audit,
+          ...cls,
+          isCorrectedBook: isCorrectedPdfBook(book),
+          reviewedApproved: Boolean(reviewedMap[String(book.path || '').toLowerCase()]),
+          failedPages: cls.failedPages,
+          auditPageCount: Number(audit && audit.pageCount) ||
+            Number(book.totalPages) || 0,
+          sheetReportSummary: audit && audit.sheetReportSummary
+            ? cleanStatusMsg(audit.sheetReportSummary, '') : '',
+          auditNote
+        };
+      }
+      if (end < books.length) {
+        // Lista parcial utilizável enquanto o restante classifica, sem
+        // travar rolagem/toque num bloco único de 23 mil itens.
+        if (typeof onPartial === 'function') {
+          try { onPartial(items.slice(0, end), books.length); } catch (err) { /* tela */ }
+        }
+        await yieldToMainThread();
+      }
+    }
+
+    if (generation === auditDatasetGeneration) {
+      auditDataset = {
+        items,
+        at: Date.now(),
+        catalogSeq: jobState.catalogMutatedSeq
+      };
+    }
+    return items;
+  })();
+  auditDatasetInFlight = promise;
+  try {
+    return await promise;
+  } finally {
+    if (auditDatasetInFlight === promise) auditDatasetInFlight = null;
+  }
+}
+
+function normalizePersonalFilter(raw) {
+  return String(raw || '')
+    .replace(/\\/g, '/')
+    .split('/')
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .join('/');
+}
+
+// Mesma semântica do queryBooks nativo (includeSubgroups): a
+// classificação exata, subgrupo dela, ou qualquer classificação
+// registrada em all_categories igual/abaixo dela.
+function matchesPersonalFilter(item, normFilter) {
+  if (!normFilter) return true;
+  const cat = String(item.categoryPath || '');
+  if (cat === normFilter || cat.startsWith(`${normFilter}/`)) return true;
+  const all = String(item.allCategories || '');
+  return all.includes(`\n${normFilter}\n`) ||
+    all.includes(`\n${normFilter}/`);
+}
+
+// Mesma semântica da busca nativa: cada palavra precisa aparecer em
+// algum campo (título, autor, gênero, assunto, editora, ano/sem data,
+// nome do arquivo ou classificação). O texto de busca de cada livro é
+// montado uma vez e reaproveitado a cada tecla.
+function matchesSearchQuery(item, tokens) {
+  if (!tokens.length) return true;
+  let hay = item._ocrSearchHay;
+  if (typeof hay !== 'string') {
+    const year = Number(item.pubYear) || 0;
+    hay = [
+      item.title, item.author, item.bookGenre, item.subject,
+      item.publisher, year === -1 ? 'sem data' : String(year || ''),
+      item.fileName, item.categoryPath
+    ].join('\n').toLowerCase();
+    item._ocrSearchHay = hay;
+  }
+  for (const token of tokens) {
+    if (!hay.includes(token)) return false;
+  }
+  return true;
+}
+
+function emptyAuditCounts(totalPdfs) {
+  return {
+    totalPdfs,
     ready: 0,
+    readyDigital: 0,
+    readyOcrCached: 0,
+    readySingleVertical: 0,
     digital: 0,
     ocrCached: 0,
     needsOcr: 0,
@@ -918,88 +1065,118 @@ export async function loadPdfBooksWithAudit({
     correctedBooksInFilter: 0,
     reviewedApproved: 0
   };
-  const reviewedMap = getPdfReviewedBadgeMap();
+}
 
-  const merged = books.map((book) => {
-    const audit = auditMap.get(normalizePdfPathKey(book.path)) || null;
-    const cls = classifyPdfAudit(book, audit);
-    const status = cls.ocrStatus;
-
-    if (status === 'digital') counts.digital++;
-    else if (status === 'ocr_cached') counts.ocrCached++;
-    else if (status === 'needs_ocr') counts.needsOcr++;
-    else if (status === 'unchecked') counts.unchecked++;
-    if (cls.ready) counts.ready++;
-    if (cls.pendingLayoutCheck) {
+// Uma passada linear sobre os itens já classificados: contadores sem
+// reclassificar nem varredura quadrática.
+function countAuditItems(items) {
+  const counts = emptyAuditCounts(items.length);
+  for (const it of items) {
+    if (it.ocrStatus === 'digital') counts.digital++;
+    else if (it.ocrStatus === 'ocr_cached') counts.ocrCached++;
+    else if (it.ocrStatus === 'needs_ocr') counts.needsOcr++;
+    else if (it.ocrStatus === 'unchecked') counts.unchecked++;
+    if (it.ready) {
+      counts.ready++;
+      if (it.ocrStatus === 'digital') counts.readyDigital++;
+      else if (it.ocrStatus === 'ocr_cached') counts.readyOcrCached++;
+      if (it.singleVerticalPagesCount > 0) counts.readySingleVertical++;
+    }
+    if (it.pendingLayoutCheck) {
       counts.pendingLayoutCheck++;
       counts.pendingRotationCheck++;
     }
-    if (cls.hasSpreadPages) counts.hasSpread++;
-    if (cls.needsRotation) counts.needsRotation++;
-    if (cls.needsLayoutFix) counts.needsLayoutFix++;
-    if (cls.stage1RotatedSpread) counts.stage1RotatedSpread++;
-    if (cls.stage2DoublePages) counts.stage2DoublePages++;
-    if (cls.stage3NativeOcr) counts.stage3NativeOcr++;
-    if (cls.separatorQueue) counts.separatorQueue++;
-    if (cls.separatorOnlyQueue) counts.separatorOnlyQueue++;
-    if (cls.partialCorrection) counts.partialCorrection++;
-    if (cls.uncertainSpreadPagesCount > 0) counts.uncertainSpread++;
-    if (cls.singleVerticalPagesCount > 0) counts.singleVertical++;
-    if (cls.localQueue) counts.localQueue++;
-    if (cls.manualEligible) counts.manualEligible++;
-    if (cls.algorithmAttempted) counts.algorithmAttempted++;
-    // Fila local inclui livro com dupla + sem OCR: a correção local faz
-    // 1→2→3; separador sozinho nesse caso geraria parcial sem texto.
-    if (cls.localQueue) {
+    if (it.hasSpreadPages) counts.hasSpread++;
+    if (it.needsRotation) counts.needsRotation++;
+    if (it.needsLayoutFix) counts.needsLayoutFix++;
+    if (it.stage1RotatedSpread) counts.stage1RotatedSpread++;
+    if (it.stage2DoublePages) counts.stage2DoublePages++;
+    if (it.stage3NativeOcr) counts.stage3NativeOcr++;
+    if (it.separatorQueue) counts.separatorQueue++;
+    if (it.separatorOnlyQueue) counts.separatorOnlyQueue++;
+    if (it.partialCorrection) counts.partialCorrection++;
+    if (it.uncertainSpreadPagesCount > 0) counts.uncertainSpread++;
+    if (it.singleVerticalPagesCount > 0) counts.singleVertical++;
+    if (it.localQueue) {
+      counts.localQueue++;
       counts.needsLocal++;
       counts.needsAi++; // compatibilidade com a UI atual (fila local)
     }
-    // Revisor: somente livros já corrigidos pelo app, nunca o acervo todo.
-    if (isCorrectedPdfBook(book)) counts.correctedBooksInFilter++;
-    if (getPdfReviewedBadge(book.path, reviewedMap)) counts.reviewedApproved++;
-
-    return {
-      ...book,
-      audit,
-      ...cls,
-      isCorrectedBook: isCorrectedPdfBook(book),
-      reviewedApproved: Boolean(getPdfReviewedBadge(book.path, reviewedMap)),
-      failedPages: cls.failedPages,
-      auditPageCount: Number(audit && audit.pageCount) || Number(book.totalPages) || 0,
-      sheetReportSummary: cleanStatusMsg(audit && audit.sheetReportSummary, ''),
-      auditNote: (() => {
-        const note = cleanStatusMsg(audit && audit.note,
-          'A última tentativa neste livro falhou. Tente de novo; se repetir, use Editar manualmente.');
-        // Nota antiga de "sucesso" não apresenta parcial como completo;
-        // nota antiga de "não concluída/parcial" também não contradiz
-        // livro já pronto nas três etapas.
-        if (cls.ready && !cls.partialCorrection &&
-            /(não conclu|nao conclu|correção parcial|correcao parcial)/i.test(note)) {
-          return 'Última correção completa: o livro passou nas etapas 1 a 3.';
-        }
-        return cls.partialCorrection && !/parcial/i.test(note)
-          ? `Correção parcial — ainda não está pronto. ${note}`.trim()
-          : note;
-      })()
-    };
-  });
-
-  counts.pendingAuditTotal = counts.unchecked + counts.pendingLayoutCheck;
-  // Sem busca de texto, a própria lista já é o total; com busca, o total
-  // vem da contagem cacheada sem texto (aba e botão não oscilam ao digitar).
-  if (String(searchQuery || '').trim()) {
-    counts.correctedBooks = await countCorrectedBooksTotal(personalFilter)
-      .catch(() => counts.correctedBooksInFilter);
-  } else {
-    counts.correctedBooks = counts.correctedBooksInFilter;
-    correctedCountCache = {
-      key: `${String(personalFilter || '').trim().toLowerCase()}|` +
-        `${jobState.catalogMutatedSeq}`,
-      count: counts.correctedBooks,
-      at: Date.now()
-    };
+    if (it.manualEligible) counts.manualEligible++;
+    if (it.algorithmAttempted) counts.algorithmAttempted++;
+    if (it.isCorrectedBook) counts.correctedBooksInFilter++;
+    if (it.reviewedApproved) counts.reviewedApproved++;
   }
-  return { items: merged, counts };
+  counts.pendingAuditTotal = counts.unchecked + counts.pendingLayoutCheck;
+  return counts;
+}
+
+function filterAndCountAuditItems(allItems, personalFilter, searchQuery) {
+  const normFilter = normalizePersonalFilter(personalFilter);
+  const tokens = String(searchQuery || '').trim().toLowerCase()
+    .split(/\s+/).filter(Boolean);
+  const items = [];
+  // Total de corrigidos da classificação Pessoal SEM a busca de texto:
+  // a aba "Corrigidos p/ revisar" e o botão do revisor contam os
+  // corrigidos existentes, não os que combinam com o texto digitado.
+  let correctedTotal = 0;
+  for (const item of allItems) {
+    if (!matchesPersonalFilter(item, normFilter)) continue;
+    if (item.isCorrectedBook) correctedTotal++;
+    if (matchesSearchQuery(item, tokens)) items.push(item);
+  }
+  const counts = countAuditItems(items);
+  counts.correctedBooks = correctedTotal;
+  return { items, counts };
+}
+
+/**
+ * Retrato em memória da lista (se já carregada uma vez), filtrado na
+ * hora. A tela mostra isto imediatamente ao reabrir — inclusive com
+ * correção rodando em segundo plano — e revalida atrás, sem deixar a
+ * lista vazia em "Carregando...".
+ */
+export function getCachedPdfBooksWithAudit({
+  personalFilter = '',
+  searchQuery = ''
+} = {}) {
+  if (!auditDataset) return null;
+  return {
+    ...filterAndCountAuditItems(auditDataset.items, personalFilter, searchQuery),
+    stale: !auditDatasetIsFresh(),
+    cachedAt: auditDataset.at
+  };
+}
+
+/**
+ * Carrega os PDFs da Biblioteca cruzados com a auditoria off-line.
+ * Com o conjunto fresco em memória, responde do cache (busca e
+ * classificação filtram no JS). forceRefresh busca de novo no nativo
+ * (filas de lote usam isto: a fila nunca nasce de retrato velho).
+ * onProgress recebe a lista parcial utilizável durante a primeira
+ * classificação de um acervo grande.
+ */
+export async function loadPdfBooksWithAudit({
+  personalFilter = '',
+  searchQuery = '',
+  forceRefresh = false,
+  onProgress = null
+} = {}) {
+  ensureNativeAuditHooks();
+  if (!forceRefresh && auditDatasetIsFresh()) {
+    return filterAndCountAuditItems(
+      auditDataset.items, personalFilter, searchQuery);
+  }
+  const allItems = await fetchAuditDataset((partialItems, totalBooks) => {
+    if (typeof onProgress !== 'function') return;
+    onProgress({
+      ...filterAndCountAuditItems(partialItems, personalFilter, searchQuery),
+      partial: true,
+      loadedBooks: partialItems.length,
+      totalBooks
+    });
+  });
+  return filterAndCountAuditItems(allItems, personalFilter, searchQuery);
 }
 
 // ============================================================================
@@ -1019,7 +1196,7 @@ export async function startOfflinePdfAuditScan({
     return false;
   }
 
-  const { items } = await loadPdfBooksWithAudit({ personalFilter, searchQuery });
+  const { items } = await loadPdfBooksWithAudit({ personalFilter, searchQuery, forceRefresh: true });
   let queue;
   let forceFlag = Boolean(forceRefresh);
 
@@ -1506,7 +1683,7 @@ export async function startSpreadSeparatorBatch({
   if (jobState.running) return false;
   let queue = Array.isArray(books) && books.length ? books.slice() : [];
   if (!queue.length) {
-    const loaded = await loadPdfBooksWithAudit({ personalFilter, searchQuery });
+    const loaded = await loadPdfBooksWithAudit({ personalFilter, searchQuery, forceRefresh: true });
     queue = loaded.items.filter((b) => b.separatorOnlyQueue);
     const numericLimit = Number(limit);
     const isContinuous = numericLimit === 0 || limit === 'continuous' || limit === 'all';
@@ -1940,7 +2117,7 @@ export async function startLocalCorrectionBatch({
 
   let queue = Array.isArray(books) && books.length ? books.slice() : [];
   if (!queue.length) {
-    const loaded = await loadPdfBooksWithAudit({ personalFilter, searchQuery });
+    const loaded = await loadPdfBooksWithAudit({ personalFilter, searchQuery, forceRefresh: true });
     queue = loaded.items.filter((b) => b.localQueue);
     const numericLimit = Number(limit);
     const isContinuous = numericLimit === 0 || limit === 'continuous' || limit === 'all';
@@ -2231,7 +2408,7 @@ export async function startReviewCorrectedBatch({
     // Escopo do revisor = classificação Pessoal atual, sem a busca de
     // texto: é a mesma contagem da aba e do botão "Revisar corrigidos".
     const loaded = await loadPdfBooksWithAudit({
-      personalFilter, searchQuery: ''
+      personalFilter, searchQuery: '', forceRefresh: true
     });
     queue = loaded.items.filter((b) => b.isCorrectedBook);
     const numericLimit = Number(limit);

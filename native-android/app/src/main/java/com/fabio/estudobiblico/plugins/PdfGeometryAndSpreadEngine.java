@@ -184,7 +184,16 @@ public class PdfGeometryAndSpreadEngine {
             JSObject cached = cacheDb.getCachedPage(absPath, mtime, safePage);
             if (cached != null) {
                 String cachedMethod = cached.optString("method", "empty");
-                boolean canReuse = !("empty".equals(cachedMethod) && useOcrFallback);
+                // Cache só com texto e sem caixas (gravado por versão antiga
+                // ou extração sem geometria) deixava a página pesquisável,
+                // mas impossível de selecionar no leitor para sempre:
+                // recompõe as caixas em vez de reusar esse registro.
+                JSONArray cachedBoxes = cached.optJSONArray("boxes");
+                boolean cachedTextWithoutBoxes =
+                    countNonSpace(cached.optString("text", "")) >= 8
+                        && (cachedBoxes == null || cachedBoxes.length() == 0);
+                boolean canReuse = !("empty".equals(cachedMethod) && useOcrFallback)
+                    && !cachedTextWithoutBoxes;
                 if (canReuse) {
                     cached.put("ok", true);
                     cached.put("cached", true);
@@ -354,6 +363,17 @@ public class PdfGeometryAndSpreadEngine {
         }
     }
 
+    /** Caracteres (sem espaços) cobertos pelas caixas serializadas. */
+    private static int boxesTextChars(JSONArray boxes) {
+        if (boxes == null) return 0;
+        int total = 0;
+        for (int i = 0; i < boxes.length(); i++) {
+            JSONObject o = boxes.optJSONObject(i);
+            if (o != null) total += countNonSpace(o.optString("t", ""));
+        }
+        return total;
+    }
+
     private PageExtraction extractSinglePageLayout(
         PDDocument doc,
         File file,
@@ -363,12 +383,48 @@ public class PdfGeometryAndSpreadEngine {
         PdfRenderer reusableRenderer
     ) {
         PageExtraction digital = extractDigitalLayout(doc, pageNum1Based);
-        // Texto digital bom NUNCA recebe OCR por cima (duplicaria a
-        // camada: caso Monarquia, nativo + OCR sobrepostos). Boxes
-        // vazias NÃO derrubam a decisão: em metade gerada o texto pode
-        // extrair sem box utilizável (posição fora da caixa/crop) e
-        // mesmo assim a página já é pesquisável.
+        // Texto digital bom NUNCA recebe OCR por cima no PDF (duplicaria a
+        // camada: caso Monarquia, nativo + OCR sobrepostos) e boxes vazias
+        // NÃO derrubam essa decisão para a correção: em metade gerada o
+        // texto pode extrair sem box utilizável (posição fora da
+        // caixa/crop) e mesmo assim a página já é pesquisável.
+        // Para o LEITOR, porém, texto sem caixas é texto não selecionável
+        // (defeito relatado: parecia falta de OCR, era a camada). Só nesse
+        // caso as caixas vêm do OCR local da página renderizada, mantendo
+        // texto/método digitais: nada é gravado no PDF, é só a geometria da
+        // camada transparente de seleção.
         if (isGoodDigitalText(digital.text)) {
+            int digitalChars = countNonSpace(digital.text);
+            int boxChars = boxesTextChars(digital.boxes);
+            if (!useOcrFallback || boxChars * 5 >= digitalChars * 2) {
+                return digital;
+            }
+            ParcelFileDescriptor boxesPfd = null;
+            PdfRenderer boxesRenderer = reusableRenderer;
+            try {
+                if (boxesRenderer == null) {
+                    boxesPfd = ParcelFileDescriptor.open(
+                        file, ParcelFileDescriptor.MODE_READ_ONLY);
+                    boxesRenderer = new PdfRenderer(boxesPfd);
+                }
+                PageExtraction ocrBoxes = runOcrLayoutOnPage(
+                    boxesRenderer, pageNum1Based - 1, targetOcrW);
+                if (boxesTextChars(ocrBoxes.boxes) > boxChars) {
+                    digital.boxes = ocrBoxes.boxes;
+                }
+            } catch (Exception ignored) {
+                // Sem caixas do OCR, devolve o digital como antes: a página
+                // continua pesquisável e o leitor não quebra.
+            } finally {
+                if (reusableRenderer == null) {
+                    if (boxesRenderer != null) {
+                        try { boxesRenderer.close(); } catch (Exception ignored) {}
+                    }
+                    if (boxesPfd != null) {
+                        try { boxesPfd.close(); } catch (Exception ignored) {}
+                    }
+                }
+            }
             return digital;
         }
 
@@ -796,12 +852,22 @@ public class PdfGeometryAndSpreadEngine {
     ) {
         String clean = rawText.replaceAll("\\s+", " ").trim();
         if (clean.isEmpty() || minX >= maxX || minY >= maxY) return;
+        // Caixa totalmente fora da página visível (texto da metade vizinha
+        // de uma folha separada) é descartada; caixa parcial é recortada.
+        // Antes, clamp01 prendia x/y em 1 e a caixa virava um span invisível
+        // na borda: não selecionável no lugar certo e poluindo a cópia.
+        if (maxX <= 0f || minX >= pageW || maxY <= 0f || minY >= pageH) return;
+        float clipMinX = Math.max(0f, minX);
+        float clipMinY = Math.max(0f, minY);
+        float clipMaxX = Math.min(pageW, maxX);
+        float clipMaxY = Math.min(pageH, maxY);
+        if (clipMaxX <= clipMinX || clipMaxY <= clipMinY) return;
         PdfOrientationAndLayoutHelper.TextBox b = new PdfOrientationAndLayoutHelper.TextBox();
         b.text = clean;
-        b.x = clamp01(minX / pageW);
-        b.y = clamp01(minY / pageH);
-        b.w = clamp01((maxX - minX) / pageW);
-        b.h = clamp01((maxY - minY) / pageH);
+        b.x = clamp01(clipMinX / pageW);
+        b.y = clamp01(clipMinY / pageH);
+        b.w = clamp01((clipMaxX - clipMinX) / pageW);
+        b.h = clamp01((clipMaxY - clipMinY) / pageH);
         if (b.w > 0.002f && b.h > 0.002f) {
             out.add(b);
         }

@@ -27,6 +27,17 @@ function hasActiveTextSelection() {
   }
 }
 
+/**
+ * Seleção de texto do PDF acabou de acontecer neste palco (toque longo +
+ * arrastar, ver library-reader-pdf-layer.js): soltar o dedo não vira página,
+ * mesmo se a seleção recolher no fim do arrasto.
+ */
+function hadRecentPdfSelection(stageEl) {
+  if (!stageEl || typeof stageEl.getAttribute !== 'function') return false;
+  const at = Number(stageEl.getAttribute('data-pdf-selection-at')) || 0;
+  return at > 0 && (Date.now() - at) < 700;
+}
+
 function isInteractiveTarget(target) {
   if (!target || typeof target.closest !== 'function') return false;
   return Boolean(target.closest('button, input, textarea, select, a, label, .lib-reader-drawer'));
@@ -178,7 +189,7 @@ export function attachLibraryReaderGestures(stageEl, {
     }
 
     swipeActive = false;
-    if (!isSwipeEnabled() || hasActiveTextSelection()) return;
+    if (!isSwipeEnabled() || hasActiveTextSelection() || hadRecentPdfSelection(stageEl)) return;
 
     const changed = ev.changedTouches && ev.changedTouches[0];
     if (!changed) return;
