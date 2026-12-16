@@ -17,20 +17,21 @@ import java.util.Locale;
 
 /**
  * Banco SQLite dedicado exclusivamente ao cache local de texto/coordenadas de PDF
- * e ao status da auditoria off-line de OCR / orientação / páginas duplas (v3).
+ * e ao status da auditoria off-line de OCR / orientação / páginas duplas (v4).
  * - Separado de `estudo_biblico_library.db` para nunca inflar backups locais (.eblib)
  *   nem o backup incremental do Google Drive.
  * - Valida automaticamente o `file_mtime` do PDF para invalidar entradas se o arquivo mudar.
- * - Na migração para v3:
- *   • Adiciona `needs_rotation`, `rotated_pages_count` e `rotation_checked` em `pdf_audit_status`
- *     preservando todo o progresso existente (com `rotation_checked = 0` nos antigos para que
- *     possam ser reanalisados quanto à orientação incorreta e páginas duplas rotacionadas).
- *   • Limpa apenas `pdf_page_text` para regenerar caixas na ordem correta de colunas.
+ * - Na migração para v3, adicionou orientação preservando o progresso existente.
+ * - Na v4, separa folha dupla deitada, folha dupla girada, página simples com
+ *   texto vertical e folha duvidosa. Registros antigos ficam com
+ *   `layout_audit_version = 0` para serem reclassificados na nova varredura,
+ *   sem apagar texto, OCR, marcações ou qualquer dado do usuário.
  */
 public class PdfTextCacheDb extends SQLiteOpenHelper {
 
     public static final String DB_NAME = "estudo_biblico_pdf_text_cache.db";
-    public static final int DB_VERSION = 3;
+    public static final int DB_VERSION = 4;
+    public static final int CURRENT_LAYOUT_AUDIT_VERSION = 2;
 
     private final Context appContext;
 
@@ -55,6 +56,13 @@ public class PdfTextCacheDb extends SQLiteOpenHelper {
             // Regenera apenas o cache de layout por página com ordenação correta de 2 colunas,
             // mantendo intacto todo o progresso de auditoria em `pdf_audit_status`.
             db.delete("pdf_page_text", null, null);
+        }
+        if (oldVersion < 4) {
+            addColumnIfMissing(db, "pdf_audit_status", "layout_audit_version", "INTEGER NOT NULL DEFAULT 0");
+            addColumnIfMissing(db, "pdf_audit_status", "normal_spread_pages_count", "INTEGER NOT NULL DEFAULT 0");
+            addColumnIfMissing(db, "pdf_audit_status", "rotated_spread_pages_count", "INTEGER NOT NULL DEFAULT 0");
+            addColumnIfMissing(db, "pdf_audit_status", "single_vertical_pages_count", "INTEGER NOT NULL DEFAULT 0");
+            addColumnIfMissing(db, "pdf_audit_status", "uncertain_spread_pages_count", "INTEGER NOT NULL DEFAULT 0");
         }
         createIndexes(db);
     }
@@ -107,6 +115,11 @@ public class PdfTextCacheDb extends SQLiteOpenHelper {
             "  needs_rotation INTEGER NOT NULL DEFAULT 0," +
             "  rotated_pages_count INTEGER NOT NULL DEFAULT 0," +
             "  rotation_checked INTEGER NOT NULL DEFAULT 0," +
+            "  layout_audit_version INTEGER NOT NULL DEFAULT 0," +
+            "  normal_spread_pages_count INTEGER NOT NULL DEFAULT 0," +
+            "  rotated_spread_pages_count INTEGER NOT NULL DEFAULT 0," +
+            "  single_vertical_pages_count INTEGER NOT NULL DEFAULT 0," +
+            "  uncertain_spread_pages_count INTEGER NOT NULL DEFAULT 0," +
             "  note TEXT NOT NULL DEFAULT ''," +
             "  updated_at INTEGER NOT NULL DEFAULT 0" +
             ")"
@@ -376,6 +389,43 @@ public class PdfTextCacheDb extends SQLiteOpenHelper {
         boolean rotationChecked,
         String note
     ) {
+        // Compatibilidade: chamadores antigos não apagam a classificação nova
+        // já persistida; se ainda não houver, o registro fica pendente (v0).
+        JSObject prev = getAuditStatus(absPath, fileMtime);
+        saveAuditStatus(
+            absPath, fileSize, fileMtime, pageCount, ocrStatus, digitalPages,
+            ocrPages, failedPages, sampleChecked, hasSpreadPages, spreadPagesCount,
+            needsRotation, rotatedPagesCount, rotationChecked, note,
+            prev != null ? prev.optInt("layoutAuditVersion", 0) : 0,
+            prev != null ? prev.optInt("normalSpreadPagesCount", 0) : 0,
+            prev != null ? prev.optInt("rotatedSpreadPagesCount", 0) : 0,
+            prev != null ? prev.optInt("singleVerticalPagesCount", 0) : 0,
+            prev != null ? prev.optInt("uncertainSpreadPagesCount", 0) : 0
+        );
+    }
+
+    public void saveAuditStatus(
+        String absPath,
+        long fileSize,
+        long fileMtime,
+        int pageCount,
+        String ocrStatus,
+        int digitalPages,
+        int ocrPages,
+        int failedPages,
+        int sampleChecked,
+        boolean hasSpreadPages,
+        int spreadPagesCount,
+        boolean needsRotation,
+        int rotatedPagesCount,
+        boolean rotationChecked,
+        String note,
+        int layoutAuditVersion,
+        int normalSpreadPagesCount,
+        int rotatedSpreadPagesCount,
+        int singleVerticalPagesCount,
+        int uncertainSpreadPagesCount
+    ) {
         String key = normalizePathKey(absPath);
         ContentValues cv = new ContentValues();
         cv.put("lower_path", key);
@@ -393,6 +443,11 @@ public class PdfTextCacheDb extends SQLiteOpenHelper {
         cv.put("needs_rotation", needsRotation ? 1 : 0);
         cv.put("rotated_pages_count", rotatedPagesCount);
         cv.put("rotation_checked", rotationChecked ? 1 : 0);
+        cv.put("layout_audit_version", Math.max(0, layoutAuditVersion));
+        cv.put("normal_spread_pages_count", Math.max(0, normalSpreadPagesCount));
+        cv.put("rotated_spread_pages_count", Math.max(0, rotatedSpreadPagesCount));
+        cv.put("single_vertical_pages_count", Math.max(0, singleVerticalPagesCount));
+        cv.put("uncertain_spread_pages_count", Math.max(0, uncertainSpreadPagesCount));
         cv.put("note", note == null ? "" : note);
         cv.put("updated_at", System.currentTimeMillis());
 
@@ -406,7 +461,9 @@ public class PdfTextCacheDb extends SQLiteOpenHelper {
         try (Cursor c = db.rawQuery(
             "SELECT path, file_size, file_mtime, page_count, ocr_status, digital_pages, " +
             "ocr_pages, failed_pages, sample_checked, has_spread_pages, spread_pages_count, " +
-            "needs_rotation, rotated_pages_count, rotation_checked, note, updated_at " +
+            "needs_rotation, rotated_pages_count, rotation_checked, note, updated_at, " +
+            "layout_audit_version, normal_spread_pages_count, rotated_spread_pages_count, " +
+            "single_vertical_pages_count, uncertain_spread_pages_count " +
             "FROM pdf_audit_status WHERE lower_path=? LIMIT 1",
             new String[] { key }
         )) {
@@ -430,7 +487,11 @@ public class PdfTextCacheDb extends SQLiteOpenHelper {
         } else if ("needs_rotation".equals(f)) {
             where = " WHERE needs_rotation=1";
         } else if ("needs_layout_fix".equals(f)) {
-            where = " WHERE needs_rotation=1 OR has_spread_pages=1";
+            where = " WHERE has_spread_pages=1 OR uncertain_spread_pages_count>0";
+        } else if ("single_vertical".equals(f)) {
+            where = " WHERE single_vertical_pages_count>0";
+        } else if ("pending_layout".equals(f)) {
+            where = " WHERE layout_audit_version<" + CURRENT_LAYOUT_AUDIT_VERSION;
         } else if (!f.isEmpty() && !"all".equals(f)) {
             where = " WHERE ocr_status=?";
             args = new String[] { f };
@@ -440,7 +501,9 @@ public class PdfTextCacheDb extends SQLiteOpenHelper {
         try (Cursor c = db.rawQuery(
             "SELECT path, file_size, file_mtime, page_count, ocr_status, digital_pages, " +
             "ocr_pages, failed_pages, sample_checked, has_spread_pages, spread_pages_count, " +
-            "needs_rotation, rotated_pages_count, rotation_checked, note, updated_at " +
+            "needs_rotation, rotated_pages_count, rotation_checked, note, updated_at, " +
+            "layout_audit_version, normal_spread_pages_count, rotated_spread_pages_count, " +
+            "single_vertical_pages_count, uncertain_spread_pages_count " +
             "FROM pdf_audit_status" + where + " ORDER BY updated_at DESC",
             args
         )) {
@@ -458,10 +521,19 @@ public class PdfTextCacheDb extends SQLiteOpenHelper {
         int spreads = 0;
         int rotated = 0;
         int pendingRotationCheck = 0;
+        int normalSpreads = 0;
+        int rotatedSpreads = 0;
+        int singleVertical = 0;
+        int uncertainSpreads = 0;
+        int pendingLayout = 0;
 
         try (Cursor c = db.rawQuery(
-            "SELECT ocr_status, has_spread_pages, needs_rotation, rotation_checked, COUNT(*) " +
-            "FROM pdf_audit_status GROUP BY ocr_status, has_spread_pages, needs_rotation, rotation_checked",
+            "SELECT ocr_status, has_spread_pages, needs_rotation, rotation_checked, COUNT(*), " +
+            "normal_spread_pages_count, rotated_spread_pages_count, single_vertical_pages_count, " +
+            "uncertain_spread_pages_count, layout_audit_version " +
+            "FROM pdf_audit_status GROUP BY ocr_status, has_spread_pages, needs_rotation, rotation_checked, " +
+            "normal_spread_pages_count, rotated_spread_pages_count, single_vertical_pages_count, " +
+            "uncertain_spread_pages_count, layout_audit_version",
             null
         )) {
             while (c.moveToNext()) {
@@ -474,6 +546,11 @@ public class PdfTextCacheDb extends SQLiteOpenHelper {
                 if (sp == 1) spreads += cnt;
                 if (rot == 1) rotated += cnt;
                 if (rc == 0) pendingRotationCheck += cnt;
+                if (c.getInt(5) > 0) normalSpreads += cnt;
+                if (c.getInt(6) > 0) rotatedSpreads += cnt;
+                if (c.getInt(7) > 0) singleVertical += cnt;
+                if (c.getInt(8) > 0) uncertainSpreads += cnt;
+                if (c.getInt(9) < CURRENT_LAYOUT_AUDIT_VERSION) pendingLayout += cnt;
                 if ("digital".equals(st)) digital += cnt;
                 else if ("ocr_cached".equals(st)) ocrCached += cnt;
                 else if ("needs_ocr".equals(st)) needsOcr += cnt;
@@ -489,6 +566,11 @@ public class PdfTextCacheDb extends SQLiteOpenHelper {
         counts.put("has_spread", spreads);
         counts.put("needs_rotation", rotated);
         counts.put("pending_rotation_check", pendingRotationCheck);
+        counts.put("normal_spread", normalSpreads);
+        counts.put("rotated_spread", rotatedSpreads);
+        counts.put("single_vertical", singleVertical);
+        counts.put("uncertain_spread", uncertainSpreads);
+        counts.put("pending_layout_check", pendingLayout);
 
         JSObject out = new JSObject();
         out.put("ok", true);
@@ -515,6 +597,12 @@ public class PdfTextCacheDb extends SQLiteOpenHelper {
         obj.put("rotationChecked", c.getInt(13) == 1);
         obj.put("note", c.getString(14));
         obj.put("updatedAt", c.getLong(15));
+        obj.put("layoutAuditVersion", c.getInt(16));
+        obj.put("normalSpreadPagesCount", c.getInt(17));
+        obj.put("rotatedSpreadPagesCount", c.getInt(18));
+        obj.put("singleVerticalPagesCount", c.getInt(19));
+        obj.put("uncertainSpreadPagesCount", c.getInt(20));
+        obj.put("layoutChecked", c.getInt(16) >= CURRENT_LAYOUT_AUDIT_VERSION);
         return obj;
     }
 

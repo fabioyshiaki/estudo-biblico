@@ -216,7 +216,7 @@ public class NativePdfAuditWorker {
                 AuditItem item = queue.get(i);
                 synchronized (stateLock) {
                     currentTitle = item.title;
-                    statusMsg = "Verificando " + (i + 1) + "/" + qSize + " (OCR + orientação • 0 tokens)...";
+                    statusMsg = "Verificando " + (i + 1) + "/" + qSize + " (etapas 1-3: folha girada, duplas, OCR nativo • 0 tokens)...";
                 }
                 emitProgress(i == 0);
 
@@ -227,21 +227,27 @@ public class NativePdfAuditWorker {
                     boolean hasSpread = res != null && res.optBoolean("hasSpreadPages", false);
                     int spreadCnt = res != null ? res.optInt("spreadPagesCount", 0) : 0;
                     int rotCnt = res != null ? res.optInt("rotatedPagesCount", 0) : 0;
+                    int normalSpreadCnt = res != null ? res.optInt("normalSpreadPagesCount", 0) : 0;
+                    int rotatedSpreadCnt = res != null ? res.optInt("rotatedSpreadPagesCount", 0) : 0;
+                    int singleVerticalCnt = res != null ? res.optInt("singleVerticalPagesCount", 0) : 0;
+                    int uncertainSpreadCnt = res != null ? res.optInt("uncertainSpreadPagesCount", 0) : 0;
                     int failedPages = res != null ? res.optInt("failedPages", 0) : 0;
                     int pageCount = res != null ? res.optInt("pageCount", item.pageCountHint) : item.pageCountHint;
                     String note = res != null ? res.optString("note", "") : "";
 
-                    String detail = buildLogDetail(st, needsRot, rotCnt, hasSpread, spreadCnt);
+                    String detail = buildLogDetail(st, normalSpreadCnt, rotatedSpreadCnt,
+                        singleVerticalCnt, uncertainSpreadCnt);
                     JSObject updateObj = buildAuditUpdateObj(
-                        item.path, st, hasSpread, spreadCnt, needsRot, rotCnt, true, failedPages, pageCount, note
+                        item.path, st, hasSpread, spreadCnt, needsRot, rotCnt, true, failedPages, pageCount, note,
+                        normalSpreadCnt, rotatedSpreadCnt, singleVerticalCnt, uncertainSpreadCnt
                     );
 
                     synchronized (stateLock) {
                         okCount++;
                         if ("needs_ai".equals(st)) needsAiCount++;
-                        if (needsRot || hasSpread) foundLayoutFix++;
+                        if (hasSpread || uncertainSpreadCnt > 0) foundLayoutFix++;
                         done = i + 1;
-                        statusMsg = okCount + " verificado(s) • " + foundLayoutFix + " orient./duplas • " + needsAiCount + " p/ IA";
+                        statusMsg = okCount + " verificado(s) • " + foundLayoutFix + " com folha dupla/dúvida • " + needsAiCount + " p/ IA";
                         lastAuditUpdateSeq++;
                         lastAuditUpdateJson = updateObj.toString();
                         pushLogLocked(!"needs_ai".equals(st), item.title, detail);
@@ -264,14 +270,15 @@ public class NativePdfAuditWorker {
                     }
 
                     JSObject updateObj = buildAuditUpdateObj(
-                        item.path, "needs_ai", false, 0, false, 0, true, 0, item.pageCountHint, errNote
+                        item.path, "needs_ai", false, 0, false, 0, true, 0, item.pageCountHint, errNote,
+                        0, 0, 0, 0
                     );
 
                     synchronized (stateLock) {
                         errorsCount++;
                         needsAiCount++;
                         done = i + 1;
-                        statusMsg = okCount + " verificado(s) • " + foundLayoutFix + " orient./duplas • " + needsAiCount + " p/ IA";
+                        statusMsg = okCount + " verificado(s) • " + foundLayoutFix + " com folha dupla/dúvida • " + needsAiCount + " p/ IA";
                         lastAuditUpdateSeq++;
                         lastAuditUpdateJson = updateObj.toString();
                         pushLogLocked(false, item.title, "Encaminhado p/ IA (erro): " + errMsg);
@@ -315,7 +322,7 @@ public class NativePdfAuditWorker {
                     finishReason = "stopped";
                 } else {
                     finalMsg = "Auditoria off-line concluída: " + okCount + " PDF(s) analisados, " +
-                        foundLayoutFix + " p/ corrigir orient./duplas, " + needsAiCount + " p/ IA (0 tokens).";
+                        foundLayoutFix + " com folha dupla/dúvida, " + needsAiCount + " p/ IA (0 tokens).";
                     finishReason = "completed";
                 }
                 running = false;
@@ -381,7 +388,13 @@ public class NativePdfAuditWorker {
         }
     }
 
-    private static String buildLogDetail(String st, boolean needsRot, int rotCnt, boolean hasSpread, int spreadCnt) {
+    private static String buildLogDetail(
+        String st,
+        int normalSpreadCnt,
+        int rotatedSpreadCnt,
+        int singleVerticalCnt,
+        int uncertainSpreadCnt
+    ) {
         String base;
         if ("digital".equals(st)) base = "Digital OK";
         else if ("ocr_cached".equals(st)) base = "OCR Local OK";
@@ -390,11 +403,17 @@ public class NativePdfAuditWorker {
         else base = st;
 
         StringBuilder sb = new StringBuilder(base);
-        if (needsRot) {
-            sb.append(" • Girado (~").append(Math.max(1, rotCnt)).append(" pág.)");
+        if (rotatedSpreadCnt > 0) {
+            sb.append(" • Etapa 1: ").append(rotatedSpreadCnt).append(" folha(s) dupla(s) girada(s)");
         }
-        if (hasSpread) {
-            sb.append(" • ").append(spreadCnt).append(" pág. dupla(s)");
+        if (normalSpreadCnt > 0) {
+            sb.append(" • Etapa 2: ").append(normalSpreadCnt).append(" folha(s) dupla(s) deitada(s)");
+        }
+        if (uncertainSpreadCnt > 0) {
+            sb.append(" • ").append(uncertainSpreadCnt).append(" folha(s) duvidosa(s) sem cortar");
+        }
+        if (singleVerticalCnt > 0) {
+            sb.append(" • ").append(singleVerticalCnt).append(" pág. simples vertical(is) sem virar");
         }
         return sb.toString();
     }
@@ -409,7 +428,11 @@ public class NativePdfAuditWorker {
         boolean rotationChecked,
         int failedPages,
         int pageCount,
-        String note
+        String note,
+        int normalSpreadPagesCount,
+        int rotatedSpreadPagesCount,
+        int singleVerticalPagesCount,
+        int uncertainSpreadPagesCount
     ) {
         JSObject obj = new JSObject();
         obj.put("path", path == null ? "" : path);
@@ -419,6 +442,12 @@ public class NativePdfAuditWorker {
         obj.put("needsRotation", needsRotation);
         obj.put("rotatedPagesCount", rotatedPagesCount);
         obj.put("rotationChecked", rotationChecked);
+        obj.put("layoutAuditVersion", PdfTextCacheDb.CURRENT_LAYOUT_AUDIT_VERSION);
+        obj.put("layoutChecked", true);
+        obj.put("normalSpreadPagesCount", normalSpreadPagesCount);
+        obj.put("rotatedSpreadPagesCount", rotatedSpreadPagesCount);
+        obj.put("singleVerticalPagesCount", singleVerticalPagesCount);
+        obj.put("uncertainSpreadPagesCount", uncertainSpreadPagesCount);
         obj.put("failedPages", failedPages);
         obj.put("pageCount", pageCount);
         obj.put("note", note == null ? "" : note);

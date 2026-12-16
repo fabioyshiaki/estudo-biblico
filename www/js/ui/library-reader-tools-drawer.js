@@ -3,7 +3,7 @@
  * - Busca interna em PDF (cache SQLite off-line + indexação em 2º plano com 0 tokens IA)
  * - Busca interna em EPUB
  * - Ajustes de leitura de PDF (Paginado/Contínuo, Zoom, Filtro de cor, Camada selecionável,
- *   Ir para página e encaminhamento de páginas duplas para correção por IA gratuita)
+ *   Ir para página e etapas 1-3: folha dupla girada, páginas duplas e OCR nativo)
  * - Ajustes de aparência do EPUB (Paginado/Contínuo, Fonte, Família, Espaçamento, Justificado)
  */
 
@@ -16,6 +16,8 @@ import {
   searchPdfText,
   getPdfTextCacheStats,
   auditPdfOffline,
+  splitDoublePagesToNewPdf,
+  getEffectivePdfOutputDir,
   markPdfAuditStatus,
   indexPdfBookForSearchWithControls
 } from '../formats/library-pdf-ocr-service.js';
@@ -452,20 +454,41 @@ export function renderReaderDisplayDrawer({
 
           ${geomOk ? `
             <div class="lib-backup-card" style="padding:10px;gap:7px;">
-              <div style="font-size:12.6px;font-weight:700;">Páginas Duplas ("Livro Aberto")</div>
+              <div style="font-size:12.6px;font-weight:700;">Etapas 1-3: folha girada, duplas e OCR</div>
               <div style="font-size:12px;color:var(--text-muted);line-height:1.4;">
                 ${spreadState.checking
-                  ? 'Analisando proporção das páginas...'
+                  ? 'Verificando na ordem: 1) folha dupla girada, 2) páginas duplas, 3) OCR nativo...'
                   : (audit
-                    ? (audit.hasSpreadPages
-                      ? `<strong style="color:var(--accent);">${audit.spreadPagesCount} página(s) dupla(s) detectadas</strong> em ${audit.pageCount} folhas. Separa em páginas verticais uma abaixo da outra na ordem correta e salva um <strong>novo arquivo</strong> sem alterar o original.`
-                      : 'Nenhuma página dupla detectada automaticamente. Ainda assim você pode executar o verificador se houver folhas escaneadas lado a lado.')
-                    : 'Detecta folhas escaneadas com 2 páginas lado a lado e gera um novo PDF vertical na ordem correta.')}
+                    ? (audit.rotatedSpreadPagesCount > 0
+                      ? `<strong>Etapa 1:</strong> ${audit.rotatedSpreadPagesCount} folha(s) dupla(s) girada(s) na vertical. Primeiro girar para a orientação de leitura; depois separar esquerda/direita.`
+                      : audit.normalSpreadPagesCount > 0
+                        ? `<strong>Etapa 2:</strong> ${audit.normalSpreadPagesCount} folha(s) dupla(s) deitada(s) confirmada(s) em ${audit.pageCount} folhas.`
+                        : audit.uncertainSpreadPagesCount > 0
+                          ? `${audit.uncertainSpreadPagesCount} folha(s) possivelmente dupla(s) sem confirmação segura. Não será cortada; fica para revisão ou IA gratuita.`
+                          : audit.singleVerticalPagesCount > 0
+                            ? `${audit.singleVerticalPagesCount} página(s) simples com texto na vertical. Não entra na etapa 1 e não é virada/cortada automaticamente.`
+                            : 'Nenhuma folha dupla detectada. A etapa 3 confere o OCR/texto nativo por último.')
+                    : 'A verificação das etapas 1 a 3 é automática (0 tokens IA).')}
               </div>
-
+              ${audit && audit.hasSpreadPages ? `
+                <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--text-muted);">
+                  <input type="checkbox" id="lib-pdf-rtl" ${spreadState.rightToLeft ? 'checked' : ''} />
+                  Livro hebraico (direita → esquerda)
+                </label>
+              ` : ''}
               <div class="lib-toolbar-row" style="gap:6px;">
-                <button type="button" class="lib-btn lib-btn--soft lib-btn--sm" id="lib-pdf-split-btn" ${spreadState.splitting ? 'disabled' : ''}>
-                  ${spreadState.splitting ? 'Enviando para a fila da IA...' : 'Enviar p/ IA (gratuito)'}
+                ${audit && audit.hasSpreadPages ? `
+                  <button type="button" class="lib-btn lib-btn--soft lib-btn--sm" id="lib-pdf-split-btn" ${spreadState.splitting ? 'disabled' : ''}>
+                    ${spreadState.splitting ? 'Separando com segurança...' : 'Separar duplas confirmadas'}
+                  </button>
+                ` : ''}
+                ${audit && audit.uncertainSpreadPagesCount > 0 ? `
+                  <button type="button" class="lib-btn lib-btn--soft lib-btn--sm" id="lib-pdf-ai-queue-btn" ${spreadState.splitting ? 'disabled' : ''}>
+                    Enviar dúvida p/ IA (gratuito)
+                  </button>
+                ` : ''}
+                <button type="button" class="lib-btn lib-btn--sm" id="lib-pdf-recheck-btn" ${spreadState.checking ? 'disabled' : ''}>
+                  Reverificar etapas 1-3
                 </button>
               </div>
 
@@ -560,18 +583,71 @@ export function renderReaderDisplayDrawer({
       }
     });
 
+    hostEl.querySelector('#lib-pdf-rtl')?.addEventListener('change', (ev) => {
+      spreadState.rightToLeft = Boolean(ev.target.checked);
+    });
+
+    hostEl.querySelector('#lib-pdf-recheck-btn')?.addEventListener('click', async () => {
+      if (spreadState.checking) return;
+      spreadState.checking = true;
+      onRerenderDrawer();
+      try {
+        spreadState.audit = await auditPdfOffline(book.path, { forceRefresh: true });
+      } catch (err) {
+        onToast((err && err.message) || 'Falha ao reverificar as etapas 1 a 3.');
+      } finally {
+        spreadState.checking = false;
+        onRerenderDrawer();
+      }
+    });
+
     hostEl.querySelector('#lib-pdf-split-btn')?.addEventListener('click', async () => {
+      if (spreadState.splitting) return;
+      spreadState.splitting = true;
+      onRerenderDrawer();
+      try {
+        const res = await splitDoublePagesToNewPdf(book.path, {
+          rightToLeft: Boolean(spreadState.rightToLeft),
+          outputDir: getEffectivePdfOutputDir(),
+          categoryPath: book.categoryPath || ''
+        });
+        spreadState.lastSplitResult = res || null;
+        if (res && res.created) {
+          spreadState.audit = {
+            ...(spreadState.audit || {}),
+            hasSpreadPages: false,
+            spreadPagesCount: 0,
+            normalSpreadPagesCount: 0,
+            rotatedSpreadPagesCount: 0,
+            needsRotation: false,
+            uncertainSpreadPagesCount: Number(res.uncertainSpreadPages) || 0,
+            singleVerticalPagesCount: Number(res.singleVerticalPages) || 0,
+            note: res.message || ''
+          };
+        }
+        onToast((res && res.message) || 'Separador concluído.');
+      } catch (err) {
+        onToast((err && err.message) || 'Falha ao separar páginas duplas com segurança.');
+      } finally {
+        spreadState.splitting = false;
+        onRerenderDrawer();
+      }
+    });
+
+    hostEl.querySelector('#lib-pdf-ai-queue-btn')?.addEventListener('click', async () => {
       if (spreadState.splitting) return;
       spreadState.splitting = true;
       onRerenderDrawer();
       try {
         await markPdfAuditStatus(book.path, {
           ocrStatus: 'needs_ai',
-          note: 'Páginas duplas/texto vertical: aguardando correção somente pela IA gratuita no Organizador.'
+          clearSpread: false,
+          clearRotation: false,
+          note: 'Folha possivelmente dupla sem confirmação segura: não cortar; encaminhada para revisão/IA gratuita.'
         });
-        onToast('Livro enviado para a fila "Enviar p/ IA" do Organizador. A correção usa somente créditos gratuitos; nada é corrigido pelo tablet.');
+        onToast('Folha duvidosa encaminhada para revisão/IA gratuita, sem corte local.');
       } catch (err) {
-        onToast((err && err.message) || 'Falha ao enviar para a fila da IA.');
+        onToast((err && err.message) || 'Falha ao encaminhar para a IA gratuita.');
       } finally {
         spreadState.splitting = false;
         onRerenderDrawer();
