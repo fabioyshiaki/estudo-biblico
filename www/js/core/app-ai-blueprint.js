@@ -239,7 +239,7 @@ export const AI_ARCHITECTURE_BLUEPRINT = Object.freeze({
   },
 
   libraryReaderAndPdfOcrV62: {
-    dedicatedCacheDb: 'estudo_biblico_pdf_text_cache.db v4 (PdfTextCacheDb.java — isolado de estudo_biblico_library.db; layout_audit_version atual=2 e contagens das etapas 1-3; registro antigo volta para A Verificar).',
+    dedicatedCacheDb: 'estudo_biblico_pdf_text_cache.db v4 (PdfTextCacheDb.java — isolado de estudo_biblico_library.db; layout_audit_version atual=4 e contagens das etapas 1-3; registro antigo volta para A Verificar).',
     selectableSearchablePdf: {
       nativeEngine: 'PdfGeometryAndSpreadEngine.java + PdfOrientationAndLayoutHelper.java (PdfBox TextPosition + ML Kit OCR v2 boundingBox em coordenadas 0..1 com ordenação automática de 2 colunas Col. 1 -> Col. 2).',
       jsOverlay: 'library-reader-pdf-layer.js (camada transparente .lib-pdf-text-layer com medição real Range.getBoundingClientRect(), ResizeObserver, deshifenização automática no copy e destaques .lib-pdf-hl-mark preservados no modo noturno).',

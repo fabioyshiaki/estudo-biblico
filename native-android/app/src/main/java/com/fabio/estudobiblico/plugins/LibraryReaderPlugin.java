@@ -5,6 +5,7 @@ import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
 import android.os.Environment;
 import android.os.Process;
+import android.util.Log;
 
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
@@ -1242,7 +1243,7 @@ public class LibraryReaderPlugin extends Plugin {
             try {
                 call.resolve(pdfGeoEngine.getPageTextLayout(path, pageNumber, useOcrFallback, ocrMaxWidth, forceRefresh));
             } catch (Exception e) {
-                call.reject(e.getMessage() != null ? e.getMessage() : "Falha ao extrair camada de texto da página.");
+                call.reject(userFacingReject(e, "Não foi possível ler o texto desta página do PDF; o arquivo original não foi alterado."));
             }
         });
     }
@@ -1263,7 +1264,7 @@ public class LibraryReaderPlugin extends Plugin {
             try {
                 call.resolve(pdfGeoEngine.indexPdfPagesRange(path, startPage, endPage, useOcrFallback, ocrMaxWidth));
             } catch (Exception e) {
-                call.reject(e.getMessage() != null ? e.getMessage() : "Falha ao indexar páginas do PDF.");
+                call.reject(userFacingReject(e, "Não foi possível indexar as páginas deste PDF; o arquivo original não foi alterado."));
             }
         });
     }
@@ -1341,7 +1342,7 @@ public class LibraryReaderPlugin extends Plugin {
             try {
                 call.resolve(pdfGeoEngine.auditPdfOffline(path, forceRefresh));
             } catch (Exception e) {
-                call.reject(e.getMessage() != null ? e.getMessage() : "Falha na auditoria off-line do PDF.");
+                call.reject(userFacingReject(e, "Não foi possível auditar o layout deste PDF; ele volta para A Verificar."));
             }
         });
     }
@@ -1362,7 +1363,7 @@ public class LibraryReaderPlugin extends Plugin {
             try {
                 call.resolve(pdfGeoEngine.markPdfAuditStatus(path, ocrStatus, note, clearSpread, clearRotation));
             } catch (Exception e) {
-                call.reject(e.getMessage() != null ? e.getMessage() : "Falha ao atualizar status de auditoria do PDF.");
+                call.reject(userFacingReject(e, "Não foi possível atualizar o status de auditoria deste PDF."));
             }
         });
     }
@@ -1494,8 +1495,8 @@ public class LibraryReaderPlugin extends Plugin {
                 if (generated != null && generated.exists()) {
                     try { generated.delete(); } catch (Exception ignored) {}
                 }
-                call.reject(e.getMessage() != null ? e.getMessage()
-                    : "Falha ao separar páginas duplas com segurança. Nenhum arquivo quebrado foi entregue.");
+                call.reject(userFacingReject(e,
+                    "Não foi possível separar as páginas duplas com segurança. Nenhum arquivo quebrado foi entregue e o original não foi alterado."));
             }
         });
     }
@@ -1515,6 +1516,32 @@ public class LibraryReaderPlugin extends Plugin {
             data.put("stage", stage == null ? "" : stage);
             notifyListeners("pdfLocalCorrectionProgress", data);
         };
+    }
+
+    /**
+     * Erro para a tela sempre em pt-BR: exceção técnica crua (ex.:
+     * IllegalArgumentException de ordenação) vai só para o log. Mensagens
+     * nossas em pt-BR e o marcador LOCAL_STOPPED passam intactos.
+     */
+    private static String userFacingReject(Exception e, String fallbackPtBr) {
+        String m = e == null ? null : e.getMessage();
+        if (m != null) {
+            String t = m.trim();
+            String[] prefixes = {
+                "LOCAL_STOPPED", "Pasta de destino", "A pasta de destino",
+                "PDF ", "Arquivo PDF", "Nenhuma ", "Nenhum ", "Folha ",
+                "Tempo limite", "Validação do PDF", "Não foi possível",
+                "Correção ", "OCR local", "O OCR", "O PDF", "Página ",
+                "Informe ", "Marcação manual", "Erro de leitura",
+                "Erro no OCR", "Falha na", "Falha ao", "PDF muito grande",
+                "PDF protegido", "PDF sem páginas"
+            };
+            for (String prefix : prefixes) {
+                if (t.startsWith(prefix)) return t;
+            }
+        }
+        Log.e("LibraryReader", fallbackPtBr + " [detalhe técnico: " + e + "]", e);
+        return fallbackPtBr;
     }
 
     /** Pausar/retomar/parar a correção local (vale entre páginas). */
@@ -1564,8 +1591,8 @@ public class LibraryReaderPlugin extends Plugin {
                 }
                 call.resolve(res);
             } catch (Exception e) {
-                String msg = e.getMessage() != null ? e.getMessage()
-                    : "Falha na correção local. Nenhum arquivo quebrado foi entregue.";
+                String msg = userFacingReject(e,
+                    "Não foi possível concluir a correção local deste PDF. Nenhum arquivo quebrado foi entregue e o original não foi alterado.");
                 if (!msg.startsWith("LOCAL_STOPPED")) {
                     try {
                         pdfTextCacheDb.recordLocalCorrectionAttempt(
@@ -1602,8 +1629,8 @@ public class LibraryReaderPlugin extends Plugin {
                 }
                 call.resolve(res);
             } catch (Exception e) {
-                call.reject(e.getMessage() != null ? e.getMessage()
-                    : "Falha na correção manual. Nenhum arquivo quebrado foi entregue.");
+                call.reject(userFacingReject(e,
+                    "Não foi possível aplicar a correção manual. Nenhum arquivo quebrado foi entregue e o original não foi alterado."));
             }
         });
     }
@@ -1631,8 +1658,8 @@ public class LibraryReaderPlugin extends Plugin {
                 }
                 call.resolve(res);
             } catch (Exception e) {
-                call.reject(e.getMessage() != null ? e.getMessage()
-                    : "Falha no OCR manual por regiões. Nenhum arquivo quebrado foi entregue.");
+                call.reject(userFacingReject(e,
+                    "Não foi possível concluir o OCR manual por regiões. Nenhum arquivo quebrado foi entregue e o original não foi alterado."));
             }
         });
     }

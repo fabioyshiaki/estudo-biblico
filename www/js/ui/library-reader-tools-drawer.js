@@ -21,7 +21,16 @@ import {
   indexPdfBookForSearchWithControls
 } from '../formats/library-pdf-ocr-service.js';
 import { renderUiIcon } from './ui-icons.js';
+import { sanitizeUserMessage } from '../core/user-facing-error.js';
+import { classifyPdfAudit } from '../ai/library-pdf-layout-classification.js';
+
 import { openLibraryManualFixEditor } from './library-manual-fix-editor.js';
+
+// Mensagem do nativo/ponte só vai para a tela saneada (pt-BR intacta,
+// exceção crua vira explicação em pt-BR; detalhe só no console).
+function toastError(onToast, err, fallback) {
+  onToast(sanitizeUserMessage(err, { fallback }));
+}
 
 function escapeHtml(str) {
   return String(str || '')
@@ -194,7 +203,8 @@ export function renderPdfSearchDrawer({
       searchState.activeHighlightQuery = q;
     } catch (err) {
       searchState.hits = [];
-      onToast((err && err.message) || 'Falha ao pesquisar neste PDF.');
+      toastError(onToast, err,
+        'Falha ao pesquisar neste PDF. Tente de novo; se repetir, indexe o PDF off-line nesta gaveta.');
     } finally {
       searchState.busy = false;
       onRerenderDrawer();
@@ -230,7 +240,9 @@ export function renderPdfSearchDrawer({
       searchState.cachedPages = Number(res && res.pageCount) || totalPages;
       searchState.failedPages = Number(res && res.failedPages) || 0;
       searchState.indexStatus = '';
-      onToast((res && res.summary) || 'PDF indexado off-line com sucesso.');
+      onToast(sanitizeUserMessage(res && res.summary, {
+        fallback: 'PDF indexado off-line com sucesso.'
+      }));
       if (typeof onIndexCompleted === 'function') onIndexCompleted(res);
 
       // Se já havia consulta digitada, refaz a busca automaticamente no índice completo
@@ -245,7 +257,8 @@ export function renderPdfSearchDrawer({
       if (err && err.code === 'ABORTED') {
         onToast('Indexação off-line interrompida. As páginas já lidas ficaram salvas.');
       } else {
-        onToast((err && err.message) || 'Falha na indexação off-line do PDF.');
+        toastError(onToast, err,
+          'Falha na indexação off-line do PDF. Tente de novo; se repetir, verifique se o PDF abre no leitor.');
       }
     } finally {
       searchState.indexing = false;
@@ -341,7 +354,7 @@ export function renderEpubSearchDrawer({
       searchState.hits = Array.isArray(res && res.hits) ? res.hits : [];
     } catch (err) {
       searchState.hits = [];
-      onToast((err && err.message) || 'Erro na busca interna.');
+      toastError(onToast, err, 'Erro na busca interna deste livro. Tente de novo.');
     } finally {
       searchState.busy = false;
       onRerenderDrawer();
@@ -393,6 +406,7 @@ export function renderReaderDisplayDrawer({
     ];
     const geomOk = isPdfGeometryAvailable();
     const audit = spreadState.audit;
+    const auditCls = audit ? classifyPdfAudit(book, audit) : null;
     const splitRes = spreadState.lastSplitResult;
 
     hostEl.innerHTML = `
@@ -459,32 +473,32 @@ export function renderReaderDisplayDrawer({
                 ${spreadState.checking
                   ? 'Verificando na ordem: 1) folha dupla girada, 2) páginas duplas, 3) OCR nativo...'
                   : (audit
-                    ? (audit.rotatedSpreadPagesCount > 0
-                      ? `<strong>Etapa 1:</strong> ${audit.rotatedSpreadPagesCount} folha(s) dupla(s) girada(s) na vertical. Primeiro girar para a orientação de leitura; depois separar esquerda/direita.`
-                      : audit.normalSpreadPagesCount > 0
-                        ? `<strong>Etapa 2:</strong> ${audit.normalSpreadPagesCount} folha(s) dupla(s) deitada(s) confirmada(s) em ${audit.pageCount} folhas.`
-                        : audit.uncertainSpreadPagesCount > 0
-                          ? `${audit.uncertainSpreadPagesCount} folha(s) possivelmente dupla(s) sem confirmação segura. Não será cortada automaticamente; use a edição manual abaixo para marcar a folha e a calha você mesmo.`
-                          : audit.singleVerticalPagesCount > 0
-                            ? `${audit.singleVerticalPagesCount} página(s) simples com texto na vertical. Não entra na etapa 1 e não é virada/cortada automaticamente.`
-                            : 'Nenhuma folha dupla detectada. A etapa 3 confere o OCR/texto nativo por último.')
+                    ? (auditCls.rotatedSpreadPagesCount > 0
+                      ? `<strong>Etapa 1:</strong> ${auditCls.rotatedSpreadPagesCount} folha(s) dupla(s) girada(s) na vertical. Primeiro girar para a orientação de leitura; depois separar esquerda/direita.`
+                      : auditCls.normalSpreadPagesCount > 0
+                        ? `<strong>Etapa 2:</strong> ${auditCls.normalSpreadPagesCount} folha(s) dupla(s) deitada(s) confirmada(s) em ${audit.pageCount} folhas.`
+                        : auditCls.uncertainSpreadPagesCount > 0
+                          ? `${auditCls.uncertainSpreadPagesCount} folha(s) possivelmente dupla(s) sem confirmação segura (dúvida). Não será cortada automaticamente${auditCls.manualEligible ? '; use a edição manual abaixo para marcar a folha e a calha você mesmo' : '; a correção local no Organizador tenta primeiro e, persistindo a dúvida, libera a edição manual'}.`
+                          : auditCls.singleVerticalPagesCount > 0
+                            ? `${auditCls.singleVerticalPagesCount} página(s) simples com texto na vertical. Não entra na etapa 1 e não é virada/cortada automaticamente.`
+                            : auditCls.pendingLayoutCheck
+                              ? 'Este livro foi analisado com a lógica antiga. Reverifique as etapas 1-3 para confirmar folha girada, duplas e OCR nativo, nesta ordem.'
+                              : 'Nenhuma folha dupla detectada. A etapa 3 confere o OCR/texto nativo por último.')
                     : 'A verificação das etapas 1 a 3 é automática e local, sem IA. A formatação original é preservada.')}
               </div>
-              ${audit && audit.hasSpreadPages ? `
+              ${auditCls && auditCls.hasSpreadPages ? `
                 <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--text-muted);">
                   <input type="checkbox" id="lib-pdf-rtl" ${spreadState.rightToLeft ? 'checked' : ''} />
                   Livro hebraico (direita → esquerda)
                 </label>
               ` : ''}
               <div class="lib-toolbar-row" style="gap:6px;">
-                ${audit && audit.hasSpreadPages ? `
+                ${auditCls && auditCls.separatorQueue ? `
                   <button type="button" class="lib-btn lib-btn--soft lib-btn--sm" id="lib-pdf-split-btn" ${spreadState.splitting ? 'disabled' : ''}>
-                    ${spreadState.splitting ? 'Separando com segurança...' : 'Separar duplas confirmadas'}
+                    ${spreadState.splitting ? 'Separando com segurança...' : (auditCls.hasSpreadPages ? 'Separar duplas confirmadas' : 'Revalidar folha duvidosa')}
                   </button>
                 ` : ''}
-                ${audit && (typeof audit.manualEligible === 'boolean'
-                    ? audit.manualEligible
-                    : (audit.uncertainSpreadPagesCount > 0 || (audit.ocrStatus === 'needs_local' || audit.ocrStatus === 'needs_ai') || Number(audit.failedPages) > 0)) ? `
+                ${auditCls && auditCls.manualEligible ? `
                   <button type="button" class="lib-btn lib-btn--soft lib-btn--sm" id="lib-pdf-manual-btn" ${spreadState.splitting ? 'disabled' : ''}
                     title="Recurso manual, para depois da tentativa automática: marcar folha, calha ou regiões de texto com o dedo/caneta e corrigir localmente, sem IA">
                     Editar manualmente
@@ -597,7 +611,8 @@ export function renderReaderDisplayDrawer({
       try {
         spreadState.audit = await auditPdfOffline(book.path, { forceRefresh: true });
       } catch (err) {
-        onToast((err && err.message) || 'Falha ao reverificar as etapas 1 a 3.');
+        toastError(onToast, err,
+          'Falha ao reverificar as etapas 1 a 3. Tente de novo; o livro não foi alterado.');
       } finally {
         spreadState.checking = false;
         onRerenderDrawer();
@@ -625,12 +640,20 @@ export function renderReaderDisplayDrawer({
             needsRotation: false,
             uncertainSpreadPagesCount: Number(res.uncertainSpreadPages) || 0,
             singleVerticalPagesCount: Number(res.singleVerticalPages) || 0,
-            note: res.message || ''
+            note: sanitizeUserMessage(res.message, {
+              fallback: 'Páginas duplas separadas localmente. O original foi preservado.',
+              emptyFallback: ''
+            })
           };
         }
-        onToast((res && res.message) || 'Separador concluído.');
+        onToast(sanitizeUserMessage(res && res.message, {
+          fallback: res && res.created
+            ? 'Páginas duplas separadas localmente. O original foi preservado.'
+            : 'O separador não criou um novo PDF neste livro. Tente de novo; se repetir, use Editar manualmente.'
+        }));
       } catch (err) {
-        onToast((err && err.message) || 'Falha ao separar páginas duplas com segurança.');
+        toastError(onToast, err,
+          'Falha ao separar páginas duplas com segurança. Nenhuma folha foi cortada; tente de novo ou use Editar manualmente.');
       } finally {
         spreadState.splitting = false;
         onRerenderDrawer();
@@ -641,12 +664,12 @@ export function renderReaderDisplayDrawer({
       if (spreadState.splitting) return;
       // Editor manual abre ACIMA do leitor/gaveta; ao fechar, a gaveta
       // continua como estava (mesma tela, sem perder o lugar).
-      const auditNow = spreadState.audit || {};
-      const initialMode = Number(auditNow.rotatedSpreadPagesCount) > 0
+      const clsNow = classifyPdfAudit(book, spreadState.audit || null);
+      const initialMode = clsNow.stage1RotatedSpread
         ? 'rotated'
-        : ((auditNow.ocrStatus === 'needs_local' || auditNow.ocrStatus === 'needs_ai') || Number(auditNow.failedPages) > 0)
-          ? 'ocr'
-          : 'spread';
+        : (clsNow.uncertainSpreadPagesCount > 0 || clsNow.stage2DoublePages)
+          ? 'spread'
+          : (clsNow.needsLocalText ? 'ocr' : 'spread');
       try {
         const result = await openLibraryManualFixEditor({
           book,
@@ -661,7 +684,8 @@ export function renderReaderDisplayDrawer({
           onRerenderDrawer();
         }
       } catch (err) {
-        onToast((err && err.message) || 'Não foi possível abrir o editor manual.');
+        toastError(onToast, err,
+          'Não foi possível abrir o editor manual. Tente de novo; o livro não foi alterado.');
       }
     });
 
