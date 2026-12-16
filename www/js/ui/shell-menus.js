@@ -1313,7 +1313,7 @@ export function openOverflowDropdown({ activeWorkspace = '', subArea = '' } = {}
   sheet.setAttribute('data-bref-skip', '1');
 
   sheet.innerHTML = `
-    <div class="ms-sheet-grip-bar" id="ov-sheet-grip" title="Toque fora para fechar">
+    <div class="ms-sheet-grip-bar" id="ov-sheet-grip" title="Arraste para baixo para fechar">
       <span class="ms-sheet-pill" aria-hidden="true"></span>
     </div>
     <div class="ms-sheet-body" id="ov-sheet-body"></div>
@@ -1338,9 +1338,11 @@ export function openOverflowDropdown({ activeWorkspace = '', subArea = '' } = {}
   let bibleExtrasRequested = false;
   let closed = false;
 
+  let closeTimer = 0;
   const close = () => {
     if (closed) return;
     closed = true;
+    if (closeTimer) window.clearTimeout(closeTimer);
     backdrop.remove();
     window.removeEventListener('keydown', onKey);
     activePopoverCleanup = null;
@@ -1352,7 +1354,93 @@ export function openOverflowDropdown({ activeWorkspace = '', subArea = '' } = {}
   backdrop.addEventListener('click', (ev) => {
     if (ev.target === backdrop) close();
   });
-  sheet.querySelector('#ov-sheet-grip')?.addEventListener('click', close);
+
+  // Fechar puxando a folha para baixo pela alça (risquinho no topo),
+  // a pedido de Fabio em 16/12/2026. O gesto só começa na alça: a
+  // rolagem interna e os controles do corpo não são afetados.
+  // Toque simples na alça continua fechando, como antes.
+  const gripEl = sheet.querySelector('#ov-sheet-grip');
+  let drag = null;
+  let suppressGripClick = false;
+  const reducedMotion = () =>
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  const endDrag = (ev) => {
+    if (!drag || ev.pointerId !== drag.pointerId) return;
+    const dy = drag.dy;
+    const heldStill = (ev.timeStamp || performance.now()) - drag.lastTime > 80;
+    const velocity = heldStill ? 0 : drag.velocity;
+    drag = null;
+    try { gripEl.releasePointerCapture(ev.pointerId); } catch (err) { /* já liberado */ }
+    if (dy > 6) suppressGripClick = true;
+    const shouldClose = dy > 80 || (dy > 24 && velocity > 0.5);
+    if (shouldClose) {
+      if (reducedMotion()) {
+        close();
+        return;
+      }
+      sheet.style.transition = 'transform 220ms ease-in';
+      sheet.style.transform = `translateY(${sheet.offsetHeight || dy}px)`;
+      closeTimer = window.setTimeout(close, 230);
+      return;
+    }
+    if (dy <= 0) {
+      sheet.style.transition = '';
+      sheet.style.transform = '';
+      return;
+    }
+    if (reducedMotion()) {
+      sheet.style.transition = '';
+      sheet.style.transform = '';
+      return;
+    }
+    sheet.style.transition = 'transform 200ms ease-out';
+    sheet.style.transform = 'translateY(0px)';
+    closeTimer = window.setTimeout(() => {
+      sheet.style.transition = '';
+      sheet.style.transform = '';
+    }, 210);
+  };
+
+  gripEl?.addEventListener('pointerdown', (ev) => {
+    if (closed || drag) return;
+    if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+    drag = {
+      pointerId: ev.pointerId,
+      startY: ev.clientY,
+      lastY: ev.clientY,
+      lastTime: ev.timeStamp || performance.now(),
+      dy: 0,
+      velocity: 0
+    };
+    try { gripEl.setPointerCapture(ev.pointerId); } catch (err) { /* sem captura, segue no elemento */ }
+    if (closeTimer) window.clearTimeout(closeTimer);
+    sheet.style.transition = 'none';
+  });
+  gripEl?.addEventListener('pointermove', (ev) => {
+    if (!drag || ev.pointerId !== drag.pointerId) return;
+    const now = ev.timeStamp || performance.now();
+    const dt = now - drag.lastTime;
+    if (dt > 0) {
+      const instant = (ev.clientY - drag.lastY) / dt;
+      drag.velocity = drag.velocity * 0.7 + instant * 0.3;
+    }
+    drag.lastY = ev.clientY;
+    drag.lastTime = now;
+    drag.dy = Math.max(0, ev.clientY - drag.startY);
+    sheet.style.transform = `translateY(${drag.dy}px)`;
+    if (drag.dy > 6) ev.preventDefault();
+  });
+  gripEl?.addEventListener('pointerup', endDrag);
+  gripEl?.addEventListener('pointercancel', endDrag);
+  gripEl?.addEventListener('click', () => {
+    if (suppressGripClick) {
+      suppressGripClick = false;
+      return;
+    }
+    close();
+  });
   window.addEventListener('keydown', onKey);
   activePopoverCleanup = close;
 
