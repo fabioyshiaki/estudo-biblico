@@ -616,20 +616,31 @@ public class LibraryReaderPlugin extends Plugin {
             newStats.optInt("pagesWithoutText", 0),
             newStats.optInt("slicePages", 0),
             newStats.optInt("textLayerPages", 0),
+            newStats.optInt("pages", 0),
             bestPrevStats.optInt("score", 0),
             bestPrevStats.optInt("remainingLandscapePages", 0),
             bestPrevStats.optInt("pagesWithoutText", 0),
             bestPrevStats.optInt("slicePages", 0),
             bestPrevStats.optInt("textLayerPages", 0),
+            bestPrevStats.optInt("pages", 0),
             manualIntentional);
         if (!worse) {
             if (!res.has("score")) res.put("score", newStats.optInt("score", 0));
             if (!res.has("defects")) res.put("defects", newStats.optInt("defects", 0));
             return true;
         }
-        String reason = bestPrevStats.optInt("textLayerPages", 0) >= 4
+        String reason = bestPrevStats.optInt("pages", 0) >= 8
+                && newStats.optInt("pages", 0) > 0
+                && newStats.optInt("pages", 0) * 4
+                    <= bestPrevStats.optInt("pages", 0) * 3
+            ? "a nova colapsou o número de páginas ("
+                + newStats.optInt("pages", 0) + " pág. contra "
+                + bestPrevStats.optInt("pages", 0)
+                + " da anterior; folha dupla sem separar não substitui "
+                + "versão separada)"
+            : bestPrevStats.optInt("textLayerPages", 0) >= 4
                 && newStats.optInt("textLayerPages", 0) * 2
-                    < bestPrevStats.optInt("textLayerPages", 0)
+                    <= bestPrevStats.optInt("textLayerPages", 0)
             ? "a nova perdeu a camada de texto ("
                 + newStats.optInt("textLayerPages", 0) + " pág. com texto contra "
                 + bestPrevStats.optInt("textLayerPages", 0) + " da anterior)"
@@ -1748,59 +1759,6 @@ public class LibraryReaderPlugin extends Plugin {
     }
 
     @PluginMethod
-    public void saveAiOcrPageText(PluginCall call) {
-        final String path = call.getString("path", "");
-        final int pageNumber = call.getInt("pageNumber", 1);
-        final String text = call.getString("text", "");
-        final String boxesJson = call.getString("boxesJson", "[]");
-
-        if (path == null || path.trim().isEmpty()) {
-            call.reject("Informe o caminho do PDF.");
-            return;
-        }
-        runDb(call, () -> {
-            File f = LibraryCatalogDb.resolveReadableFile(path);
-            if (f == null || !f.exists() || !f.isFile()) {
-                call.reject("Arquivo PDF não encontrado: " + path);
-                return;
-            }
-            String abs = f.getAbsolutePath();
-            long mtime = f.lastModified();
-            String safeBoxes = (boxesJson == null || boxesJson.trim().isEmpty()) ? "[]" : boxesJson.trim();
-            pdfTextCacheDb.putCachedPage(abs, mtime, Math.max(1, pageNumber), "ai", text, safeBoxes);
-
-            JSObject stats = pdfTextCacheDb.getBookCacheStats(abs, mtime);
-            JSObject prevAudit = pdfTextCacheDb.getAuditStatus(abs, mtime);
-            if (prevAudit != null) {
-                int totPages = Math.max(1, prevAudit.optInt("pageCount", 1));
-                int totDig = stats.optInt("digitalPages", 0);
-                int totOcr = stats.optInt("ocrPages", 0);
-                int totFail = stats.optInt("failedPages", 0);
-                boolean hasSpread = prevAudit.optBoolean("hasSpreadPages", false);
-                int spreadCnt = prevAudit.optInt("spreadPagesCount", 0);
-                boolean needsRot = prevAudit.optBoolean("needsRotation", false);
-                int rotCnt = prevAudit.optInt("rotatedPagesCount", 0);
-                boolean rotChecked = prevAudit.optBoolean("rotationChecked", false);
-                String nextStatus = totFail > 0 ? "needs_local" : "ocr_cached";
-                String note = totFail > 0
-                    ? ("Texto salvo; ainda restam " + totFail + " página(s) com falha para a correção local.")
-                    : ("Texto/OCR pronto (" + (totDig + totOcr) + "/" + totPages + " págs.).");
-                pdfTextCacheDb.saveAuditStatus(
-                    abs, f.length(), mtime, totPages,
-                    nextStatus, totDig, totOcr, totFail, stats.optInt("totalCachedPages", 0),
-                    hasSpread, spreadCnt, needsRot, rotCnt, rotChecked, note
-                );
-            }
-
-            JSObject out = new JSObject();
-            out.put("ok", true);
-            out.put("pageNumber", Math.max(1, pageNumber));
-            out.put("stats", stats);
-            call.resolve(out);
-        });
-    }
-
-    @PluginMethod
     public void fixPdfOrientationAndSpreads(PluginCall call) {
         // Nova diretriz estreita: somente folha dupla confirmada. Página
         // simples com texto vertical nunca é virada/cortada por este caminho.
@@ -2036,11 +1994,13 @@ public class LibraryReaderPlugin extends Plugin {
                                         keepStats.optInt("pagesWithoutText", 0),
                                         keepStats.optInt("slicePages", 0),
                                         keepStats.optInt("textLayerPages", 0),
+                                        keepStats.optInt("pages", 0),
                                         otherStats.optInt("score", 0),
                                         otherStats.optInt("remainingLandscapePages", 0),
                                         otherStats.optInt("pagesWithoutText", 0),
                                         otherStats.optInt("slicePages", 0),
                                         otherStats.optInt("textLayerPages", 0),
+                                        otherStats.optInt("pages", 0),
                                         false)) {
                                     keepIsWorse = true;
                                     res.put("keptPreviousBetter", true);
@@ -2144,64 +2104,6 @@ public class LibraryReaderPlugin extends Plugin {
         });
     }
 
-    /**
-     * IA opcional (consentimento/envio são do JS): aplica somente a
-     * camada de texto invisível devolvida pela IA sobre o PDF
-     * corrigido, pulando página com texto digital bom. Registra e
-     * substitui as anteriores pelo mesmo caminho das outras
-     * correções (um único corrigido; original oculto só se completo).
-     * Contrato: {path, outputDir, categoryPath, originalPath,
-     * pagesJson} com pagesJson = [{pageIndex, boxes:[{t,x,y,w,h}]}].
-     */
-    @PluginMethod
-    public void applyAiOcrTextLayer(PluginCall call) {
-        final String path = call.getString("path", "");
-        final String outputDir = call.getString("outputDir", "");
-        final String categoryPath = call.getString("categoryPath", "");
-        final String originalPath = call.getString("originalPath", "");
-        final String pagesJson = call.getString("pagesJson", "[]");
-        if (path == null || path.trim().isEmpty()) {
-            call.reject("Informe o caminho do PDF corrigido para aplicar a camada de texto da IA.");
-            return;
-        }
-        runPdfHeavy(call, () -> {
-            File generated = null;
-            boolean registered = false;
-            try {
-                JSObject res = pdfGeoEngine.applyAiOcrTextLayer(
-                    path, outputDir, pagesJson, localProgressListener());
-                if (res != null && res.optBoolean("created", false)) {
-                    generated = new File(res.optString("outputPath", ""));
-                    boolean complete = res.optBoolean("complete", false);
-                    String replaceOriginal = originalPath;
-                    if (replaceOriginal == null
-                        || replaceOriginal.trim().isEmpty()) {
-                        replaceOriginal = path;
-                    }
-                    // correctedFrom só com completo: parcial mantém o
-                    // original visível; substituição usa o original.
-                    registered = registerGeneratedAndReplacePrevious(
-                        res, generated, categoryPath,
-                        complete ? replaceOriginal : "",
-                        replaceOriginal, outputDir, false);
-                    res.put("originalHidden", registered && complete);
-                }
-                ensureAttemptContract(res,
-                    "Tentativa 1: camada de texto da IA aplicada sobre o corrigido (sem ciclo de refaz).");
-                call.resolve(res);
-            } catch (Throwable e) {
-                if (e instanceof OutOfMemoryError) System.gc();
-                if (generated != null && !registered && generated.exists()
-                    && (LibraryCatalogDb.isGeneratedCorrectedFileName(generated.getName())
-                        || generated.getName().contains("(OCR IA)"))) {
-                    try { generated.delete(); } catch (Throwable ignored) {}
-                }
-                call.reject(userFacingReject(e,
-                    "Não foi possível aplicar a camada de texto da IA. A versão anterior foi mantida e o original não foi alterado."));
-            }
-        });
-    }
-
     /** Registra tentativa/resultado da correção local (para a UI). */
     @PluginMethod
     public void recordLocalCorrectionAttempt(PluginCall call) {
@@ -2220,253 +2122,6 @@ public class LibraryReaderPlugin extends Plugin {
         });
     }
 
-
-    @PluginMethod
-    public void getAiTranscribedPages(PluginCall call) {
-        final String path = call.getString("path", "");
-        if (path == null || path.trim().isEmpty()) {
-            call.reject("Informe o caminho do PDF.");
-            return;
-        }
-        runDb(call, () -> {
-            File f = LibraryCatalogDb.resolveReadableFile(path);
-            String abs = (f != null && f.exists()) ? f.getAbsolutePath() : path.trim();
-            JSArray arr = new JSArray();
-            for (Integer pg : pdfTextCacheDb.getAiTranscribedPageNumbers(abs)) {
-                arr.put(pg);
-            }
-            JSObject out = new JSObject();
-            out.put("ok", true);
-            out.put("path", abs);
-            out.put("pageNumbers", arr);
-            call.resolve(out);
-        });
-    }
-
-    private File resolveAiOutputDir(String customOutputDir) throws Exception {
-        String raw = customOutputDir == null ? "" : customOutputDir.trim();
-        File dir;
-        if (!raw.isEmpty()) {
-            dir = new File(raw);
-        } else {
-            File docs = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS);
-            dir = new File(docs, "EstudoBiblico/PDFs_Separados");
-        }
-        if (dir.exists() && !dir.isDirectory()) {
-            throw new IllegalStateException(
-                "Pasta de destino inválida (não é uma pasta): " + dir.getAbsolutePath() +
-                ". Escolha outra pasta no Organizador, em OCR & PDFs Off-line."
-            );
-        }
-        if (!dir.exists() && !dir.mkdirs() && !dir.exists()) {
-            throw new IllegalStateException(
-                "Não foi possível criar a pasta de destino: " + dir.getAbsolutePath() +
-                ". Escolha outra pasta no Organizador, em OCR & PDFs Off-line."
-            );
-        }
-        if (!dir.canWrite()) {
-            throw new IllegalStateException(
-                "Pasta de destino sem permissão de gravação: " + dir.getAbsolutePath() +
-                ". Escolha outra pasta no Organizador, em OCR & PDFs Off-line."
-            );
-        }
-        return dir;
-    }
-
-    private static File ensureUniqueOutputFile(File dir, String fileName) {
-        File out = new File(dir, fileName);
-        if (!out.exists()) return out;
-        String base = fileName;
-        String ext = "";
-        int dot = fileName.lastIndexOf('.');
-        if (dot > 0) {
-            base = fileName.substring(0, dot);
-            ext = fileName.substring(dot);
-        }
-        for (int i = 2; i < 1000; i++) {
-            File cand = new File(dir, base + " (" + i + ")" + ext);
-            if (!cand.exists()) return cand;
-        }
-        return new File(dir, base + " (" + System.currentTimeMillis() + ")" + ext);
-    }
-
-    /**
-     * Legado (fora do Organizador): monta PDF refluído só com texto já salvo
-     * no cache local. O fluxo do Organizador não usa mais este caminho nem
-     * envia nada para IA; a correção é local com camada invisível.
-     */
-    @PluginMethod
-    public void createAiCorrectedPdf(PluginCall call) {
-        final String sourcePath = call.getString("sourcePath", "");
-        final String title = call.getString("title", "");
-        final int totalPages = call.getInt("totalPages", 0);
-        final String outputDir = call.getString("outputDir", "");
-        final String categoryPath = call.getString("categoryPath", "");
-        if (sourcePath == null || sourcePath.trim().isEmpty()) {
-            call.reject("Informe o caminho do PDF original.");
-            return;
-        }
-        runHeavy(call, () -> {
-            try {
-                File src = LibraryCatalogDb.resolveReadableFile(sourcePath);
-                if (src == null || !src.exists() || !src.isFile()) {
-                    call.reject("Arquivo PDF original não encontrado: " + sourcePath);
-                    return;
-                }
-                String abs = src.getAbsolutePath();
-                List<String[]> pageTexts = pdfTextCacheDb.getAiTranscribedPageTexts(abs);
-                int transcribed = pageTexts.size();
-                if (totalPages <= 0 || transcribed < totalPages) {
-                    JSObject out = new JSObject();
-                    out.put("ok", true);
-                    out.put("created", false);
-                    out.put("transcribedPages", transcribed);
-                    out.put("totalPages", totalPages);
-                    out.put("message", "Transcrição por IA ainda incompleta (" + transcribed + "/" + totalPages + " pág.). Nenhum PDF parcial foi gerado e o original continua visível.");
-                    call.resolve(out);
-                    return;
-                }
-
-                // Expande páginas duplas transcritas com [[NOVA_PAGINA]].
-                List<String> blocks = new ArrayList<>();
-                for (String[] pt : pageTexts) {
-                    String text = pt[1] == null ? "" : pt[1];
-                    String[] parts = text.split("\\[\\[NOVA_PAGINA\\]\\]", -1);
-                    for (String part : parts) {
-                        blocks.add(part.trim());
-                    }
-                }
-                boolean anyText = false;
-                for (String b : blocks) {
-                    if (!b.isEmpty()) { anyText = true; break; }
-                }
-                if (!anyText) {
-                    call.reject("A IA não retornou texto suficiente para gerar o PDF corrigido.");
-                    return;
-                }
-
-                File dir = resolveAiOutputDir(outputDir);
-                String baseName = LibraryCatalogDb.stripGeneratedSuffixes(src.getName());
-                if (baseName.isEmpty()) baseName = "Livro";
-                File outFile = ensureUniqueOutputFile(dir, baseName + " (Corrigido por IA).pdf");
-                int outputPages = writeReflowedTextPdf(outFile, title, blocks);
-
-                JSObject out = new JSObject();
-                out.put("ok", true);
-                out.put("created", true);
-                out.put("outputPath", outFile.getAbsolutePath());
-                out.put("fileName", outFile.getName());
-                out.put("outputDir", dir.getAbsolutePath());
-                out.put("outputPages", outputPages);
-                out.put("transcribedPages", transcribed);
-                out.put("totalPages", totalPages);
-                out.put("message", "PDF corrigido pela IA gratuita salvo em " + dir.getAbsolutePath() + ". Original preservado no tablet e oculto nas listas da Biblioteca.");
-                registerGeneratedAndReplacePrevious(
-                    out, outFile, categoryPath, abs, abs, outputDir, false);
-                ensureAttemptContract(out,
-                    "Tentativa 1: geração direta a partir do texto já salvo (sem ciclo de refaz neste caminho legado).");
-                call.resolve(out);
-            } catch (Throwable e) {
-                if (e instanceof OutOfMemoryError) System.gc();
-                call.reject(userFacingReject(e,
-                    "Não foi possível gerar o PDF corrigido por IA. A versão anterior foi mantida e o original não foi alterado."));
-            }
-        });
-    }
-
-    /** PDF A4 refluído com o texto da IA (fonte do sistema, paginação simples). */
-    private int writeReflowedTextPdf(File outFile, String title, List<String> blocks) throws Exception {
-        final int pageW = 595;
-        final int pageH = 842;
-        final int margin = 48;
-        final float textSize = 11f;
-        final float lineH = 15f;
-        android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
-        paint.setColor(android.graphics.Color.BLACK);
-        paint.setTextSize(textSize);
-        android.graphics.Paint titlePaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
-        titlePaint.setColor(android.graphics.Color.BLACK);
-        titlePaint.setTextSize(16f);
-        titlePaint.setFakeBoldText(true);
-        android.graphics.Paint footerPaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
-        footerPaint.setColor(android.graphics.Color.GRAY);
-        footerPaint.setTextSize(9f);
-
-        android.graphics.pdf.PdfDocument doc = new android.graphics.pdf.PdfDocument();
-        int pageNum = 0;
-        try {
-            for (String block : blocks) {
-                pageNum++;
-                android.graphics.pdf.PdfDocument.PageInfo info =
-                    new android.graphics.pdf.PdfDocument.PageInfo.Builder(pageW, pageH, pageNum).create();
-                android.graphics.pdf.PdfDocument.Page page = doc.startPage(info);
-                android.graphics.Canvas canvas = page.getCanvas();
-                float y = margin + textSize;
-                if (pageNum == 1 && title != null && !title.trim().isEmpty()) {
-                    for (String line : wrapTextLines(title.trim(), titlePaint, pageW - margin * 2)) {
-                        canvas.drawText(line, margin, y + 5f, titlePaint);
-                        y += 22f;
-                    }
-                    y += 10f;
-                }
-                String[] paragraphs = block.split("\\n\\s*\\n", -1);
-                for (String para : paragraphs) {
-                    String clean = para.replaceAll("[ \\t]+", " ").trim();
-                    if (clean.isEmpty()) continue;
-                    for (String rawLine : clean.split("\\n", -1)) {
-                        for (String line : wrapTextLines(rawLine.trim(), paint, pageW - margin * 2)) {
-                            if (y > pageH - margin - lineH) {
-                                canvas.drawText(String.valueOf(pageNum), pageW / 2f, pageH - 28f, footerPaint);
-                                doc.finishPage(page);
-                                pageNum++;
-                                info = new android.graphics.pdf.PdfDocument.PageInfo.Builder(pageW, pageH, pageNum).create();
-                                page = doc.startPage(info);
-                                canvas = page.getCanvas();
-                                y = margin + textSize;
-                            }
-                            canvas.drawText(line, margin, y, paint);
-                            y += lineH;
-                        }
-                    }
-                    y += lineH * 0.6f;
-                }
-                canvas.drawText(String.valueOf(pageNum), pageW / 2f, pageH - 28f, footerPaint);
-                doc.finishPage(page);
-            }
-            java.io.FileOutputStream fos = new java.io.FileOutputStream(outFile);
-            try {
-                doc.writeTo(fos);
-                fos.flush();
-            } finally {
-                fos.close();
-            }
-        } finally {
-            doc.close();
-        }
-        return pageNum;
-    }
-
-    private static List<String> wrapTextLines(String text, android.graphics.Paint paint, float maxWidth) {
-        List<String> lines = new ArrayList<>();
-        if (text == null || text.trim().isEmpty()) {
-            lines.add("");
-            return lines;
-        }
-        String remaining = text.trim();
-        while (!remaining.isEmpty()) {
-            int count = paint.breakText(remaining, true, maxWidth, null);
-            if (count <= 0) count = 1;
-            if (count >= remaining.length()) {
-                lines.add(remaining);
-                break;
-            }
-            int cut = remaining.lastIndexOf(' ', count);
-            if (cut <= 0) cut = count;
-            lines.add(remaining.substring(0, cut).trim());
-            remaining = remaining.substring(cut).trim();
-        }
-        return lines;
-    }
 
     private static class ResetPlan {
         final List<File> toDeleteFiles = new ArrayList<>();

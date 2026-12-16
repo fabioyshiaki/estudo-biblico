@@ -4,12 +4,10 @@
  * 1) folha dupla girada na vertical (girar primeiro);
  * 2) páginas duplas confirmadas (separar depois, com salvaguardas);
  * 3) verificar OCR/texto nativo (o que faltar é corrigido localmente).
- * TUDO LOCAL neste fluxo por padrão, sem IA: separação vetorial e OCR
- * no próprio aparelho, preservando a formatação original. Exceção
- * opcional: o botão "OCR por IA (gratuito, opcional)" em livro
- * corrigido/pendente de OCR, que só envia imagem de página ao Gemini
- * Free depois do consentimento explícito nesta tela (sem confirmar,
- * nada sai do aparelho) e aplica a camada invisível localmente.
+ * TUDO LOCAL, sem IA e sem exceção: pipeline em estágios ordenados
+ * (orientação → divisão → deskew fino → caixa de conteúdo/margens →
+ * limpeza só-para-OCR → OCR local), separação vetorial e camada de
+ * texto invisível sobre a imagem original.
  * As ferramentas manuais
  * (library-manual-fix-editor.js) só aparecem DEPOIS da tentativa automática,
  * quando o resultado ficou com erro/dúvida ou para refazer um corrigido.
@@ -64,14 +62,6 @@ import {
 } from '../formats/library-pdf-ocr-service.js';
 import { pickLibraryFolder } from './library-folder-picker.js';
 import { openLibraryManualFixEditor } from './library-manual-fix-editor.js';
-import {
-  getAiOcrFreeStatus,
-  isAiOcrEligibleBook,
-  AI_OCR_MAX_PAGES_PER_ROUND,
-  AI_OCR_MAX_BOOKS_PER_BATCH,
-  AI_OCR_MAX_PAGES_PER_BATCH
-} from '../ai/library-pdf-ai-ocr.js';
-
 // Mensagem do nativo/ponte só vai para a tela saneada (pt-BR intacta,
 // exceção crua vira explicação em pt-BR; detalhe só no console).
 function cleanMsg(raw, fallback) {
@@ -109,31 +99,6 @@ function resolveLocalOcrBookFn() {
 }
 const LOCAL_OCR_UNAVAILABLE_MSG =
   'A correção local da etapa 3 (OCR no aparelho) ainda não está disponível nesta versão do aplicativo. Nada foi enviado para IA.';
-
-// Consentimento explícito do OCR por IA opcional, ANTES de qualquer
-// envio. Sem chave gratuita, explica e não envia; sem confirmar no
-// diálogo, nada sai do aparelho. O caminho local segue sendo o padrão.
-function confirmAiOcrConsent({ onToast, scopeLabel }) {
-  const status = getAiOcrFreeStatus();
-  if (!status.ok) {
-    onToast(cleanMsg(status.reason,
-      'Sem chave gratuita disponível: o OCR por IA não envia nada. Configure a chave Free Tier em Configurações → IA ou use a correção local.'));
-    return false;
-  }
-  const msg = [
-    `OCR por IA (gratuito, opcional) — ${scopeLabel}`,
-    '',
-    '• As imagens das páginas candidatas (sem texto ou com confusões de OCR) serão enviadas ao Gemini Free para análise. Página com texto bom não é enviada.',
-    `• Limite desta rodada: até ${AI_OCR_MAX_PAGES_PER_ROUND} página(s) por livro` +
-      ` (lote: até ${AI_OCR_MAX_BOOKS_PER_BATCH} livro(s) e ${AI_OCR_MAX_PAGES_PER_BATCH} página(s) no total).`,
-    '• Somente créditos gratuitos: nunca usa a instância Pro/paga e para se a cota gratuita acabar.',
-    '• A IA só lê a imagem e devolve o texto com as posições; o aplicativo aplica uma camada de texto invisível sobre a imagem original, aqui no aparelho. O layout e a formatação não mudam, o original fica intacto e fica um único corrigido (versão pior é descartada).',
-    '• Você pode pausar ou parar a qualquer momento. Sem confirmar aqui, nada sai do aparelho.',
-    '',
-    'Enviar as páginas candidatas ao Gemini Free?'
-  ].join('\n');
-  return window.confirm(msg);
-}
 
 // Edição manual SOMENTE pós-algoritmo: a tentativa automática já aconteceu e
 // ficou com erro/dúvida (folha duvidosa sem cortar, páginas que falharam,
@@ -520,8 +485,7 @@ export function mountLibraryOcrAuditView({
         <strong>1. Texto na vertical:</strong> somente folha dupla girada na vertical (duas páginas numa folha só). Primeiro girar para a orientação de leitura. Página simples com texto vertical não entra aqui e nunca é cortada.<br/>
         <strong>2. Páginas duplas:</strong> separar esquerda/direita somente folha confirmada pelo conteúdo e pela calha central. Na dúvida, a folha fica inteira.<br/>
         <strong>3. Verificar OCR nativo:</strong> por último, conferir o texto/OCR já presente; o que faltar é corrigido com OCR local, no próprio aparelho.<br/>
-        <strong>Tudo local por padrão, sem IA e sem internet:</strong> a formatação original é preservada (recorte vetorial nas etapas 1-2; imagem original com camada de texto na etapa 3). Em livros grandes pode demorar — acompanhe o progresso e use Pausar/Parar quando precisar.<br/>
-        <strong>Exceção opcional:</strong> em livro corrigido ou pendente de OCR, o botão <strong>OCR por IA (gratuito, opcional)</strong> pode analisar páginas sem texto ou com confusões (i/1, n/m) no Gemini Free, somente créditos gratuitos e somente depois do seu consentimento na tela; a IA devolve texto e posições e o aplicativo aplica a camada invisível localmente, sem mudar o layout. Sem confirmar, nada sai do aparelho.<br/>
+        <strong>Tudo local, sem IA e sem internet:</strong> o pipeline roda no aparelho em estágios ordenados — orientação → divisão → deskew fino (endireitar inclinação leve) → caixa de conteúdo/margens → limpeza só-para-OCR (só na cópia de leitura, nunca na página) → OCR local. A formatação original é preservada (recorte vetorial nas etapas 1-2; imagem original com camada de texto na etapa 3). Em livros grandes pode demorar — acompanhe o progresso e use Pausar/Parar quando precisar.<br/>
         Depois de corrigir, use <strong>Revisar corrigidos</strong>: o revisor confere página por página somente os livros já corrigidos, repara automaticamente o que der (sem piorar o que estava aceitável) e manda só o não resolvido para a edição manual, para você não precisar revisar na mão.<br/>
         Se a correção automática não ficar boa, o botão <strong>Editar manualmente</strong> aparece no livro (somente depois da tentativa do aplicativo) para você marcar folha, calha ou regiões de texto com o dedo/caneta.<br/>
         Um livro só é <strong>pronto</strong> depois das três verificações e da validação do PDF gerado. Ele pode aparecer em mais de uma etapa, mas o tratamento segue 1 → 2 → 3.<br/>
@@ -576,9 +540,6 @@ export function mountLibraryOcrAuditView({
             </button>
             <button type="button" class="lib-btn lib-btn--soft lib-btn--sm" id="lib-ocr-review-batch" ${(!geomOk || c.correctedBooks <= 0) ? 'disabled' : ''} title="Revisor dos corrigidos: confere página por página somente os livros que já passaram pela correção (virar duplas, duplas e OCR) nesta classificação Pessoal, sem a busca de texto — mesma contagem da aba Corrigidos p/ revisar. Repara automaticamente o que der a partir do original e manda só o não resolvido para a edição manual. Nunca roda na biblioteca inteira nem altera o original.">
               Revisar corrigidos (${c.correctedBooks > 0 ? (state.ocrBatchLimit === 0 ? `todos • ${formatNumber(c.correctedBooks)}` : `até ${Math.min(state.ocrBatchLimit, c.correctedBooks)}`) : '0'})
-            </button>
-            <button type="button" class="lib-btn lib-btn--soft lib-btn--sm" id="lib-ocr-ai-batch" title="Opcional, somente com seu consentimento e créditos gratuitos: envia imagens de páginas candidatas de até ${AI_OCR_MAX_BOOKS_PER_BATCH} livro(s) corrigido(s)/pendente(s) de OCR ao Gemini Free para análise e aplica a camada invisível localmente, sem mudar o layout. Sem confirmar, nada sai do aparelho.">
-              OCR por IA (gratuito, opcional) — lote até ${AI_OCR_MAX_BOOKS_PER_BATCH}
             </button>
             <button type="button" class="lib-btn lib-btn--danger lib-btn--sm" id="lib-ocr-reset-corrections" ${!geomOk ? 'disabled' : ''} title="Apaga somente os PDFs gerados pelo app nas pastas de destino e limpa o estado de auditoria. Os originais nunca são apagados.">
               Resetar correções
@@ -734,27 +695,6 @@ export function mountLibraryOcrAuditView({
         rightToLeft: state.rightToLeft
       })).catch((err) => toastError(onToast, err,
         'Não foi possível iniciar o revisor dos corrigidos. Os arquivos anteriores foram mantidos; tente de novo.'));
-    });
-
-    controlsEl.querySelector('#lib-ocr-ai-batch')?.addEventListener('click', () => {
-      const startAiBatch = pdfAuditEngine.startAiOcrBatch;
-      if (typeof startAiBatch !== 'function') {
-        onToast('O OCR por IA opcional ainda não está disponível nesta versão do aplicativo. Nada foi enviado.');
-        return;
-      }
-      // Consentimento explícito antes de qualquer envio; cancelar ou
-      // não ter chave gratuita significa zero envio.
-      if (!confirmAiOcrConsent({
-        onToast,
-        scopeLabel: `lote limitado (até ${AI_OCR_MAX_BOOKS_PER_BATCH} livro(s) corrigido(s)/pendente(s) de OCR neste filtro)`
-      })) return;
-      Promise.resolve(startAiBatch({
-        personalFilter: state.personalFilter,
-        searchQuery: state.searchQuery,
-        limit: AI_OCR_MAX_BOOKS_PER_BATCH,
-        consent: true
-      })).catch((err) => toastError(onToast, err,
-        'Não foi possível iniciar o OCR por IA. Os arquivos anteriores foram mantidos; tente de novo ou use a correção local.'));
     });
 
     controlsEl.querySelector('#lib-ocr-reset-corrections')?.addEventListener('click', async () => {
@@ -987,11 +927,6 @@ export function mountLibraryOcrAuditView({
                 <span>Revisar corrigido</span>
               </button>
             ` : ''}
-            ${isAiOcrEligibleBook(item) ? `
-              <button type="button" class="lib-btn lib-btn--sm" data-ocr-ai="${idx}" ${(jobBusy || isRowBusy) ? 'disabled' : ''} title="Opcional, somente com seu consentimento e créditos gratuitos: a IA analisa páginas sem texto ou com confusões e o aplicativo aplica a camada invisível localmente, sem mudar o layout. Sem confirmar, nada sai do aparelho.">
-                <span>OCR por IA (gratuito, opcional)</span>
-              </button>
-            ` : ''}
             ${canEditManually(item) ? `
               <button type="button" class="lib-btn lib-btn--sm" data-ocr-manual="${idx}" ${(jobBusy || isRowBusy) ? 'disabled' : ''} title="Recurso manual, para depois da tentativa automática: marcar folha, calha ou regiões de texto com o dedo/caneta e corrigir localmente, sem IA">
                 <span>Editar manualmente</span>
@@ -1159,27 +1094,6 @@ export function mountLibraryOcrAuditView({
               'Não foi possível revisar este livro corrigido. O arquivo anterior foi mantido; tente de novo.'));
         }
       }
-      return;
-    }
-
-    const aiBtn = ev.target.closest('[data-ocr-ai]');
-    if (aiBtn) {
-      const item = filtered[Number(aiBtn.getAttribute('data-ocr-ai'))];
-      if (!item) return;
-      const startAiBook = pdfAuditEngine.startAiOcrForBook;
-      if (typeof startAiBook !== 'function') {
-        onToast('O OCR por IA opcional ainda não está disponível nesta versão do aplicativo. Nada foi enviado.');
-        return;
-      }
-      // Consentimento explícito antes de qualquer envio; cancelar ou
-      // não ter chave gratuita significa zero envio.
-      if (!confirmAiOcrConsent({
-        onToast,
-        scopeLabel: `"${item.title || item.fileName || 'este livro'}"`
-      })) return;
-      Promise.resolve(startAiBook(item, { consent: true }))
-        .catch((err) => toastError(onToast, err,
-          'Não foi possível iniciar o OCR por IA deste livro. O arquivo anterior foi mantido; tente de novo ou use a correção local.'));
       return;
     }
 

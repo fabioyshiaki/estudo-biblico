@@ -41,7 +41,7 @@ public class PdfTextCacheDb extends SQLiteOpenHelper {
     // padrão forte p/ folhas restantes, aparo de faixa cinza corrigido e
     // geometria de saída normalizada; auditorias v4 voltam para
     // reclassificação em vez de ficarem presas como prontas.
-    public static final int CURRENT_LAYOUT_AUDIT_VERSION = 5;
+    public static final int CURRENT_LAYOUT_AUDIT_VERSION = 6;
 
     private final Context appContext;
 
@@ -716,43 +716,6 @@ public class PdfTextCacheDb extends SQLiteOpenHelper {
         out.put("cachedBooks", cachedBooks);
         out.put("auditedBooks", auditedBooks);
         out.put("sizeBytes", dbBytes);
-        return out;
-    }
-
-    /** Números das páginas já transcritas pela IA (método "ai") deste PDF. */
-    public List<Integer> getAiTranscribedPageNumbers(String absPath) {
-        List<Integer> out = new ArrayList<>();
-        SQLiteDatabase db = getReadableDatabase();
-        String key = normalizePathKey(absPath);
-        try (Cursor c = db.rawQuery(
-            "SELECT page_number FROM pdf_page_text WHERE lower_path=? AND method='ai' ORDER BY page_number ASC",
-            new String[] { key }
-        )) {
-            while (c.moveToNext()) {
-                out.add(c.getInt(0));
-            }
-        } catch (Exception ignored) {
-        }
-        return out;
-    }
-
-    /** Textos transcritos pela IA por página (ordenados), para montar o PDF corrigido. */
-    public List<String[]> getAiTranscribedPageTexts(String absPath) {
-        List<String[]> out = new ArrayList<>();
-        SQLiteDatabase db = getReadableDatabase();
-        String key = normalizePathKey(absPath);
-        try (Cursor c = db.rawQuery(
-            "SELECT page_number, plain_text FROM pdf_page_text WHERE lower_path=? AND method='ai' ORDER BY page_number ASC",
-            new String[] { key }
-        )) {
-            while (c.moveToNext()) {
-                out.add(new String[] {
-                    String.valueOf(c.getInt(0)),
-                    c.isNull(1) ? "" : c.getString(1)
-                });
-            }
-        } catch (Exception ignored) {
-        }
         return out;
     }
 

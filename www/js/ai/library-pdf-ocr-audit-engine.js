@@ -13,12 +13,9 @@
  *   falhas de texto vão à correção 100% local (OCR off-line com camada de
  *   texto invisível sobre a imagem original). Esse é o padrão e nada dele
  *   é enviado para IA. Dúvida persistente após o algoritmo tentar fica
- *   elegível à ferramenta manual (manualEligible).
- * - Exceção opcional (AGENTS.md §4.7): startAiOcrForBook/Batch, somente
- *   em livro corrigido/pendente de OCR, somente com consentimento
- *   explícito da tela e créditos gratuitos (trava em
- *   library-pdf-ai-ocr.js); a IA só analisa a imagem e devolve
- *   texto/caixas, e a camada invisível é aplicada localmente.
+ *   elegível à ferramenta manual (manualEligible). Pipeline local em
+ *   estágios ordenados: orientação → divisão → deskew fino → caixa de
+ *   conteúdo/margens → limpeza só-para-OCR → OCR local. Sem IA, sem exceção.
  * - Validação de saída: PDF gerado sem camada de texto esperada ou com
  *   folha dupla restante/em dúvida é correção PARCIAL relatada com
  *   contagens — não vira pronto, não zera pendências no estado e o
@@ -107,18 +104,8 @@ import {
   getPdfReviewedBadgeMap,
   controlLocalPdfCorrection,
   getEffectivePdfOutputDir,
-  extractPdfTextPages,
-  renderPdfPageForAiOcr,
-  applyAiOcrTextLayer
+  extractPdfTextPages
 } from '../formats/library-pdf-ocr-service.js';
-import {
-  runAiOcrForBook,
-  getAiOcrFreeStatus,
-  isAiOcrEligibleBook,
-  AI_OCR_MAX_PAGES_PER_ROUND,
-  AI_OCR_MAX_BOOKS_PER_BATCH,
-  AI_OCR_MAX_PAGES_PER_BATCH
-} from './library-pdf-ai-ocr.js';
 
 const BATTERY_OPT_PROMPT_KEY = 'estudo_biblico_battery_opt_prompted_v1';
 const AUDIT_FILE_TIMEOUT_MS = 60_000;
@@ -1809,10 +1796,7 @@ function beginLocalCorrectionJob({
   pauseMsg = 'Correção local pausada (vale entre páginas).',
   resumeMsg = 'Retomando correção local...',
   stopMsg = null,
-  mode = 'local_correction',
-  // OCR por IA opcional pausa/para entre páginas no JS; não há trabalho
-  // pesado nativo para controlar (a aplicação local é uma chamada só).
-  controlNative = true
+  mode = 'local_correction'
 }) {
   jobState.running = true;
   jobState.paused = false;
@@ -1841,13 +1825,13 @@ function beginLocalCorrectionJob({
     onPause: () => {
       jobState.paused = true;
       jobState.statusMsg = pauseMsg;
-      if (controlNative) controlLocalPdfCorrection('pause').catch(() => {});
+      controlLocalPdfCorrection('pause').catch(() => {});
       notifyJobListeners();
     },
     onResume: () => {
       jobState.paused = false;
       jobState.statusMsg = resumeMsg;
-      if (controlNative) controlLocalPdfCorrection('resume').catch(() => {});
+      controlLocalPdfCorrection('resume').catch(() => {});
       notifyJobListeners();
     },
     onStop: () => {
@@ -1857,7 +1841,7 @@ function beginLocalCorrectionJob({
         `Correção local parada em ${jobState.done}/${jobState.target}. ` +
         'O arquivo anterior foi mantido.';
       jobState.currentTitle = '';
-      if (controlNative) controlLocalPdfCorrection('stop').catch(() => {});
+      controlLocalPdfCorrection('stop').catch(() => {});
       activeBgTask = null;
       notifyJobListeners();
     }
@@ -2070,342 +2054,6 @@ export async function startLocalCorrectionBatch({
     }
   })();
 
-  return true;
-}
-
-// Compatibilidade com a UI atual (outra frente renomeia os botões): os
-// nomes antigos agora executam a correção LOCAL, sem enviar nada para IA.
-export async function startAiOcrRecoveryForBook(book, options = {}) {
-  return startLocalCorrectionForBook(book, options);
-}
-
-export async function startAiOcrRecoveryBatch(options = {}) {
-  return startLocalCorrectionBatch(options);
-}
-
-// ============================================================================
-// 4B. OCR POR IA OPCIONAL (GRATUITO, COM CONSENTIMENTO) — EXCEÇÃO §4.7
-// Somente livro corrigido/pendente de OCR, somente após consentimento
-// explícito na tela e somente créditos gratuitos (trava conferida em
-// library-pdf-ai-ocr.js antes de cada página). A IA só analisa a imagem
-// e devolve texto/caixas; a camada invisível é aplicada localmente pelo
-// serviço/nativo (um corrigido, nunca pior, layout preservado). O
-// caminho local acima continua sendo o padrão e não é alterado.
-// ============================================================================
-
-const AI_OCR_NO_CONSENT_MSG =
-  'OCR por IA não iniciado: sem o seu consentimento na tela, nenhuma ' +
-  'página sai do aparelho. A correção local continua sendo o padrão.';
-const AI_OCR_NOT_ELIGIBLE_MSG =
-  'O OCR por IA opcional é só para livro corrigido ou pendente de OCR. ' +
-  'Este livro não está nessa situação; nada foi enviado.';
-
-function aiOcrGateOrToast(consent) {
-  if (consent !== true) {
-    eventBus.emit(EVENTS.TOAST, AI_OCR_NO_CONSENT_MSG);
-    return false;
-  }
-  const status = getAiOcrFreeStatus();
-  if (!status.ok) {
-    eventBus.emit(EVENTS.TOAST, cleanStatusMsg(status.reason,
-      'Sem chave gratuita disponível: o OCR por IA não envia nada. Configure a chave Free Tier em Configurações → IA ou use a correção local.'));
-    return false;
-  }
-  return true;
-}
-
-function recordAiOcrResult(book, res) {
-  const native = (res && res.nativeResult) || null;
-  const title = book.title || book.fileName || 'PDF';
-  if (native && (native.created || native.keptPreviousBetter ||
-      native.outputPath)) {
-    recordCorrectionUpdate(book, native, null, { operation: 'ai-ocr' });
-    const complete = Boolean(res.complete);
-    const outputPath = String(native.outputPath || res.outputPath || book.path);
-    const pagesWithoutText = native.pagesWithoutText ?? null;
-    const remaining = native.remainingLandscapePages ??
-      native.remainingSpreadSheets ?? null;
-    const needsText = Boolean(pagesWithoutText > 0 ||
-      native.textLayerPages === 0 || res.remainingCandidates > 0);
-    recordLiveAuditUpdate(outputPath, {
-      ocrStatus: complete ? 'ocr_cached'
-        : (needsText ? 'needs_local' : (book.ocrStatus || 'ocr_cached')),
-      hasSpreadPages: remaining > 0,
-      spreadPagesCount: remaining || 0,
-      needsRotation: false,
-      rotatedPagesCount: 0,
-      rotationChecked: true,
-      layoutAuditVersion: complete
-        ? CURRENT_LAYOUT_AUDIT_VERSION
-        : (Number(book.layoutAuditVersion) || 0),
-      layoutChecked: complete,
-      normalSpreadPagesCount: remaining || 0,
-      rotatedSpreadPagesCount: 0,
-      singleVerticalPagesCount: Number(book.singleVerticalPagesCount) || 0,
-      uncertainSpreadPagesCount: 0,
-      failedPages: Number(book.failedPages) || 0,
-      pageCount: Number(native.pages) || Number(book.auditPageCount) || 0,
-      localAttempts: Number(book.localAttempts) || 0,
-      localLastResult: complete ? 'completed' : 'partial',
-      localLastAt: Date.now(),
-      manualEligible: Boolean(!complete && res.partial),
-      algorithmAttempted: true,
-      complete,
-      partial: Boolean(res.partial),
-      remainingSpreadSheets: remaining,
-      remainingRotatedSheets: remaining === null ? null : 0,
-      remainingLandscapePages: remaining,
-      pagesWithoutText,
-      keptPreviousBetter: Boolean(native.keptPreviousBetter),
-      textLayerPages: native.textLayerPages ?? null,
-      pagesOcred: Number(res.acceptedPages) || 0,
-      sheetReportSummary: '',
-      attemptsUsed: 0,
-      attemptsReport: [],
-      replacedPreviousCount: Number(native.replacedPreviousCount) || 0,
-      previousDeletionFailures: Array.isArray(native.previousDeletionFailures)
-        ? native.previousDeletionFailures : [],
-      reviewedApproved: complete ? false : null,
-      isCorrectedBook: true,
-      outputPath,
-      note: cleanStatusMsg(res.noteMessage,
-        'OCR por IA aplicado localmente como camada invisível; confira as pendências restantes.')
-    });
-  }
-  pushJobLog({
-    level: res && res.complete ? 'ok' : (res && res.partial ? 'warn' : 'ok'),
-    title,
-    detail: cleanStatusMsg(res && res.shortMessage,
-      'OCR por IA concluído sem aplicar texto novo; livro mantido.'),
-    fullDetail: cleanStatusMsg(res && res.message, '')
-  });
-}
-
-async function runAiOcrWired(book, bgTask, { consent, maxPages, bookLabel = '' }) {
-  const title = book.title || book.fileName || 'PDF';
-  const res = await runAiOcrForBook(book, {
-    consent,
-    maxPages,
-    signal: bgTask.signal,
-    waitIfPaused: () => bgTask.waitIfPaused(),
-    isStopped: () => bgTask.isStopped(),
-    onProgress: (data) => {
-      jobState.currentPage = Number(data && data.pageNumber) || 0;
-      jobState.currentBookPages = Number(data && data.totalPages) ||
-        jobState.currentBookPages;
-      jobState.statusMsg = cleanStatusMsg(
-        `${bookLabel ? `${bookLabel} • ` : ''}${(data && data.message) || title}`,
-        'OCR por IA em andamento (somente créditos gratuitos)...');
-      bgTask.update({
-        currentItem: jobState.currentBookPages > 0 && jobState.currentPage > 0
-          ? `${title} • Pág. ${jobState.currentPage}/${jobState.currentBookPages}`
-          : title,
-        detail: jobState.statusMsg
-      });
-      notifyProgressThrottled(jobState.statusMsg);
-    },
-    deps: {
-      extractLocalPages: (path, { startPage, endPage }) =>
-        extractPdfTextPages(path, {
-          startPage, endPage, useOcrFallback: false, ocrMaxWidth: 1024
-        }),
-      renderPage: (path, pageIndex) => renderPdfPageForAiOcr(path, pageIndex),
-      applyLayer: (targetBook, pages) => applyAiOcrTextLayer(targetBook, pages, {
-        outputDir: getEffectivePdfOutputDir(),
-        categoryPath: targetBook.categoryPath || '',
-        originalPath: String(targetBook.correctedFromPath || '')
-      }),
-      sleep: (ms) => bgTask.sleepWithControls(ms, {
-        cooldownReason: 'Ritmo seguro da instância gratuita: aguardando para não estourar a cota.'
-      })
-    }
-  });
-  recordAiOcrResult(book, res);
-  return res;
-}
-
-/**
- * OCR por IA opcional de um livro corrigido/pendente de OCR.
- * Exige consent === true (confirmação explícita na tela); sem isso ou
- * sem chave gratuita, nada é enviado e a função retorna false.
- */
-export async function startAiOcrForBook(book, { consent = false, maxPages } = {}) {
-  if (!book || !book.path || jobState.running) return false;
-  if (!isAiOcrEligibleBook(book)) {
-    eventBus.emit(EVENTS.TOAST, AI_OCR_NOT_ELIGIBLE_MSG);
-    return false;
-  }
-  if (!aiOcrGateOrToast(consent)) return false;
-  const title = book.title || book.fileName || 'PDF';
-  const bgTask = beginLocalCorrectionJob({
-    title: `OCR por IA (gratuito, opcional): ${title}`,
-    total: 1,
-    detail: 'Conferindo o texto local e enviando só páginas candidatas ao Gemini Free (consentimento confirmado)...',
-    kind: 'pdf_ai_ocr',
-    mode: 'ai_ocr_optional',
-    controlNative: false,
-    pauseMsg: 'OCR por IA pausado (vale entre páginas). Nada mais será enviado até retomar.',
-    resumeMsg: 'Retomando o OCR por IA (somente créditos gratuitos)...',
-    stopMsg: 'OCR por IA parado. O que já foi aceito foi aplicado localmente; o arquivo anterior foi mantido.'
-  });
-  jobState.currentTitle = title;
-  notifyJobListeners();
-  (async () => {
-    try {
-      const res = await runAiOcrWired(book, bgTask, {
-        consent,
-        maxPages: Math.max(1, Math.min(AI_OCR_MAX_PAGES_PER_ROUND,
-          Math.trunc(Number(maxPages) || AI_OCR_MAX_PAGES_PER_ROUND)))
-      });
-      jobState.done = 1;
-      jobState.ok = res && (res.complete || res.acceptedPages > 0) ? 1 : 0;
-      if (res && res.partial) jobState.needsLocalCount = 1;
-      bgTask.update({ done: 1, total: 1 });
-      if (bgTask.isStopped()) return;
-      finishLocalCorrectionJob(bgTask, cleanStatusMsg(
-        res && res.shortMessage,
-        'OCR por IA concluído; o livro foi mantido como estava.'));
-    } catch (err) {
-      if (err && err.code === 'ABORTED') {
-        jobState.running = false;
-        jobState.paused = false;
-        jobState.currentTitle = '';
-        jobState.statusMsg = 'OCR por IA interrompido. O arquivo anterior foi mantido.';
-        activeBgTask = null;
-        notifyJobListeners();
-        return;
-      }
-      jobState.errors = 1;
-      jobState.done = 1;
-      const errMsg = sanitizeUserMessage(err, {
-        fallback: 'O OCR por IA falhou neste livro. O arquivo anterior foi mantido; tente de novo ou use a correção local.'
-      });
-      recordPreservedBookNote(book,
-        `${errMsg} O arquivo anterior e o original foram mantidos.`);
-      pushJobLog({ level: 'err', title, detail: errMsg });
-      finishLocalCorrectionJob(bgTask, errMsg, { failed: true });
-    }
-  })();
-  return true;
-}
-
-/**
- * Lote limitado do OCR por IA opcional: no máximo
- * AI_OCR_MAX_BOOKS_PER_BATCH livros e AI_OCR_MAX_PAGES_PER_BATCH
- * páginas enviadas no lote, somente corrigidos/pendentes de OCR e
- * somente com consentimento explícito. Para no limite de cota.
- */
-export async function startAiOcrBatch({
-  books = [],
-  personalFilter = '',
-  searchQuery = '',
-  limit = AI_OCR_MAX_BOOKS_PER_BATCH,
-  consent = false
-} = {}) {
-  if (jobState.running) return false;
-  if (!aiOcrGateOrToast(consent)) return false;
-  let queue = Array.isArray(books) && books.length
-    ? books.filter((b) => isAiOcrEligibleBook(b)) : [];
-  if (!queue.length) {
-    const loaded = await loadPdfBooksWithAudit({ personalFilter, searchQuery });
-    queue = loaded.items.filter((b) => isAiOcrEligibleBook(b));
-  }
-  const requested = Number(limit) === 0
-    ? AI_OCR_MAX_BOOKS_PER_BATCH
-    : Math.max(1, Math.trunc(Number(limit) || AI_OCR_MAX_BOOKS_PER_BATCH));
-  queue = queue.slice(0, Math.min(AI_OCR_MAX_BOOKS_PER_BATCH, requested));
-  if (!queue.length) {
-    eventBus.emit(EVENTS.TOAST,
-      'Nenhum livro corrigido ou pendente de OCR neste filtro para o OCR por IA opcional. Nada foi enviado.');
-    return false;
-  }
-  const bgTask = beginLocalCorrectionJob({
-    title: 'OCR por IA em lote limitado (gratuito, opcional)',
-    total: queue.length,
-    detail: `OCR por IA opcional em até ${queue.length} livro(s), no máximo ${AI_OCR_MAX_PAGES_PER_BATCH} página(s) enviadas ao Gemini Free neste lote...`,
-    kind: 'pdf_ai_ocr',
-    mode: 'ai_ocr_optional',
-    controlNative: false,
-    pauseMsg: 'OCR por IA pausado (vale entre páginas/livros). Nada mais será enviado até retomar.',
-    resumeMsg: 'Retomando o OCR por IA (somente créditos gratuitos)...',
-    stopMsg: 'OCR por IA parado. O que já foi aceito foi aplicado localmente; os arquivos anteriores foram mantidos.'
-  });
-  (async () => {
-    let appliedBooks = 0;
-    let partialBooks = 0;
-    let sentPages = 0;
-    let quotaStopped = false;
-    try {
-      for (let i = 0; i < queue.length; i++) {
-        await bgTask.waitIfPaused();
-        if (bgTask.isStopped()) break;
-        const remainingPages = AI_OCR_MAX_PAGES_PER_BATCH - sentPages;
-        if (remainingPages <= 0) break;
-        const book = queue[i];
-        const title = book.title || book.fileName || `PDF ${i + 1}`;
-        jobState.currentTitle = title;
-        jobState.currentPage = 0;
-        jobState.currentBookPages = Number(book.auditPageCount) || 0;
-        jobState.statusMsg = `OCR por IA: livro ${i + 1}/${queue.length} — ${title}`;
-        bgTask.update({
-          done: i, total: queue.length, currentItem: title,
-          detail: jobState.statusMsg
-        });
-        notifyJobListeners();
-        try {
-          const res = await runAiOcrWired(book, bgTask, {
-            consent,
-            maxPages: Math.min(AI_OCR_MAX_PAGES_PER_ROUND, remainingPages),
-            bookLabel: `livro ${i + 1}/${queue.length}`
-          });
-          sentPages += Number(res && res.sentPages) || 0;
-          if (res && res.acceptedPages > 0) { appliedBooks++; jobState.ok++; }
-          if (res && res.partial) { partialBooks++; jobState.needsLocalCount++; }
-          if (res && ['quota', 'free-unavailable', 'not-free']
-            .includes(res.stoppedReason)) {
-            quotaStopped = true;
-            jobState.done = i + 1;
-            break;
-          }
-        } catch (bookErr) {
-          if (bookErr && bookErr.code === 'ABORTED') throw bookErr;
-          jobState.errors++;
-          const errMsg = sanitizeUserMessage(bookErr, {
-            fallback: 'O OCR por IA falhou neste livro. O arquivo anterior foi mantido; tente de novo ou use a correção local.'
-          });
-          recordPreservedBookNote(book,
-            `${errMsg} O arquivo anterior e o original foram mantidos.`);
-          pushJobLog({ level: 'err', title, detail: errMsg });
-        }
-        jobState.done = i + 1;
-        bgTask.update({
-          done: jobState.done, total: queue.length,
-          detail: `${appliedBooks} livro(s) com camada aplicada • ${sentPages} página(s) enviada(s) • ${partialBooks} parcial(is) • ${jobState.errors} erro(s)`
-        });
-        notifyJobListeners();
-      }
-      if (bgTask.isStopped()) return;
-      finishLocalCorrectionJob(bgTask,
-        `OCR por IA em lote concluído: ${sentPages} página(s) enviada(s) ao Gemini Free, ` +
-        `${appliedBooks} livro(s) com camada invisível aplicada localmente` +
-        (partialBooks ? `, ${partialBooks} parcial(is) — ainda não pronto(s)` : '') +
-        (quotaStopped ? '; parou no limite gratuito, sem usar crédito pago' : '') +
-        (jobState.errors ? `, ${jobState.errors} erro(s)` : '') + '.');
-    } catch (err) {
-      if (err && err.code === 'ABORTED') {
-        jobState.running = false;
-        jobState.paused = false;
-        jobState.currentTitle = '';
-        jobState.statusMsg = 'OCR por IA interrompido. Os arquivos anteriores foram mantidos.';
-        activeBgTask = null;
-        notifyJobListeners();
-        return;
-      }
-      finishLocalCorrectionJob(bgTask, sanitizeUserMessage(err, {
-        fallback: 'Erro no lote de OCR por IA. Os arquivos anteriores foram mantidos; tente de novo ou use a correção local.'
-      }), { failed: true });
-    }
-  })();
   return true;
 }
 
