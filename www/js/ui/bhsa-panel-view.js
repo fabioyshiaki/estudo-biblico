@@ -40,19 +40,19 @@ export function ensureBhsaPanelStyles() {
       text-align: right;
       padding: 10px 13px;
       border-radius: 9px;
-      border: 1px solid var(--border);
-      background: var(--bg-surface);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
+      background: var(--bg-surface, #ffffff);
       font-size: 22px;
       line-height: 1.78;
-      color: var(--text-main);
+      color: var(--text-main, #1f2328);
       user-select: text;
     }
     .mac-bhsa-clause {
       padding: 10px 12px;
       border-radius: 9px;
-      border: 1px solid var(--border);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
       border-left: 4px solid var(--dom-col, #b45309);
-      background: var(--bg-app);
+      background: var(--bg-app, #f5f1e8);
       display: flex;
       flex-direction: column;
       gap: 7px;
@@ -84,7 +84,7 @@ export function ensureBhsaPanelStyles() {
       border-radius: 7px;
       border: 1px solid var(--fn-col, #64748b);
       border-top: 3px solid var(--fn-col, #64748b);
-      background: var(--bg-surface);
+      background: var(--bg-surface, #ffffff);
       gap: 2px;
     }
     .mac-bhsa-phrase-fn {
@@ -97,7 +97,7 @@ export function ensureBhsaPanelStyles() {
     .mac-bhsa-phrase-txt {
       font-size: 18px;
       font-weight: 700;
-      color: var(--text-main);
+      color: var(--text-main, #1f2328);
       line-height: 1.35;
     }
   `;
@@ -338,11 +338,11 @@ export function createBhsaPanelController({
         }).join('')}
       </div>
 
-      <section class="mac-card mac-card--accent" style="border-color:var(--accent);">
+      <section class="mac-card mac-card--accent" style="border-color:#b45309;">
         <div class="mac-card-head">
           <div>
             <span class="mac-card-title" style="font-size:20px;">${escapeHtml(tok.surface)}</span>
-            ${tok.spPt ? `<div style="font-size:12px;color:var(--accent);font-weight:700;">${escapeHtml(tok.spPt)} • ${escapeHtml(tok.phraseFuncPt)}</div>` : ''}
+            ${tok.spPt ? `<div style="font-size:12px;color:#b45309;font-weight:700;">${escapeHtml(tok.spPt)} • ${escapeHtml(tok.phraseFuncPt)}</div>` : ''}
           </div>
           <span style="font-size:11.5px;color:var(--text-muted);font-weight:700;">Token ${state.selectedTokenIdx + 1}/${tokens.length}</span>
         </div>
@@ -371,14 +371,14 @@ export function createBhsaPanelController({
       return '<div class="mac-card" style="text-align:center;padding:24px;">Consultando ETCBC BHSA (Discurso AT) off-line...</div>';
     }
     if (state.error) {
-      return `<div class="mac-card"><div class="mac-card-title" style="color:var(--danger);">Erro ao consultar BHSA</div><div style="color:var(--text-muted);">${escapeHtml(state.error)}</div></div>`;
+      return `<div class="mac-card"><div class="mac-card-title" style="color:#b91c1c;">Erro ao consultar BHSA</div><div style="color:var(--text-muted);">${escapeHtml(state.error)}</div></div>`;
     }
     const bnd = state.bundle;
     if (!bnd || !bnd.available) {
       return '<div class="mac-card">Base <code>etcbc_bhsa.db</code> não disponível no momento.</div>';
     }
 
-    const col = (state.dbInfo && state.dbInfo.accentColor) || 'var(--text-muted)';
+    const col = (state.dbInfo && state.dbInfo.accentColor) || '#b45309';
     const bannerHtml = `
       <div class="mac-ext-banner" style="--src-col:${escapeHtml(col)};">
         <div class="mac-ext-banner-head">

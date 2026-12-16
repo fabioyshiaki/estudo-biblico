@@ -84,22 +84,22 @@ function ensureNaveStyles() {
   const style = document.createElement('style');
   style.id = 'vs-nave-styles';
   style.textContent = `
-    .vs-nave-muted { color: var(--text-muted); font-size: 12.5px; }
+    .vs-nave-muted { color: var(--text-muted, #626d7a); font-size: 12.5px; }
     .vs-nave-letters { display: flex; gap: 5px; flex-wrap: wrap; }
     .vs-nave-letter { min-width: 34px; justify-content: center; padding: 5px 7px; }
     .vs-nave-letter small { opacity: .65; font-weight: 700; }
     .vs-nave-rows { display: flex; flex-direction: column; gap: 6px; }
     .vs-nave-letter-head {
       font-size: 12px; font-weight: 800; letter-spacing: .06em;
-      color: var(--accent); margin-top: 8px;
+      color: var(--accent, #2561a0); margin-top: 8px;
     }
     .vs-nave-row {
       display: flex; align-items: stretch; gap: 6px;
     }
     .vs-nave-row-main {
       flex: 1; min-width: 0; text-align: left; cursor: pointer;
-      border: 1px solid var(--border); border-radius: 10px;
-      background: var(--bg-app); color: var(--text-main);
+      border: 1px solid var(--border, rgba(0,0,0,.11)); border-radius: 10px;
+      background: var(--bg-app, #f7f5f0); color: var(--text-main, #1f242b);
       padding: 9px 11px; display: flex; flex-direction: column; gap: 4px;
     }
     .vs-nave-row-main:active { transform: scale(.995); }
@@ -107,37 +107,37 @@ function ensureNaveStyles() {
       display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
     }
     .vs-nave-row-name { font-weight: 800; font-size: 13.5px; overflow-wrap: anywhere; }
-    .vs-nave-row-meta { font-size: 11.5px; color: var(--text-muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
-    .vs-nave-row-sub { font-size: 12px; color: var(--text-muted); overflow-wrap: anywhere; }
+    .vs-nave-row-meta { font-size: 11.5px; color: var(--text-muted, #626d7a); white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .vs-nave-row-sub { font-size: 12px; color: var(--text-muted, #626d7a); overflow-wrap: anywhere; }
     .vs-nave-track { display: block; height: 6px; border-radius: 999px; background: rgba(128,128,128,.18); overflow: hidden; }
-    .vs-nave-fill { display: block; height: 100%; border-radius: 999px; background: var(--accent); }
+    .vs-nave-fill { display: block; height: 100%; border-radius: 999px; background: var(--accent, #2561a0); }
     .vs-nave-fav {
       width: 42px; border-radius: 10px; cursor: pointer; font-size: 17px; line-height: 1;
-      border: 1px solid var(--border);
-      background: var(--bg-app); color: var(--text-muted);
+      border: 1px solid var(--border, rgba(0,0,0,.11));
+      background: var(--bg-app, #f7f5f0); color: var(--text-muted, #626d7a);
     }
-    .vs-nave-fav.is-fav { color: var(--accent); border-color: var(--accent); }
+    .vs-nave-fav.is-fav { color: #d97706; border-color: #d97706; }
     .vs-nave-ref-chip {
       display: inline-block; margin: 2px; padding: 3px 9px; border-radius: 999px;
-      border: 1px solid var(--border); background: transparent;
+      border: 1px solid var(--border, rgba(0,0,0,.18)); background: transparent;
       color: inherit; cursor: pointer; font-size: .86em;
     }
     .vs-nave-topic-chip { margin: 2px; }
     .vs-nave-sub {
-      border: 1px solid var(--border); border-radius: 10px;
-      background: var(--bg-app); padding: 9px 11px;
+      border: 1px solid var(--border, rgba(0,0,0,.11)); border-radius: 10px;
+      background: var(--bg-app, #f7f5f0); padding: 9px 11px;
     }
     .vs-nave-sub-head {
       width: 100%; display: flex; align-items: baseline; justify-content: space-between;
       gap: 8px; background: none; border: none; padding: 0; cursor: pointer;
-      color: var(--text-main); text-align: left;
+      color: var(--text-main, #1f242b); text-align: left;
     }
     .vs-nave-sub-label { font-weight: 800; font-size: 13px; overflow-wrap: anywhere; }
-    .vs-nave-sub-desc { font-size: 12.5px; color: var(--text-muted); margin-top: 3px; overflow-wrap: anywhere; }
+    .vs-nave-sub-desc { font-size: 12.5px; color: var(--text-muted, #626d7a); margin-top: 3px; overflow-wrap: anywhere; }
     .vs-nave-refs { margin-top: 7px; }
     .vs-nave-bar-btn {
       width: 100%; text-align: left; cursor: pointer; border: none; background: none;
-      color: var(--text-main); padding: 4px 2px;
+      color: var(--text-main, #1f242b); padding: 4px 2px;
       display: flex; flex-direction: column; gap: 3px;
     }
   `;

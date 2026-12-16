@@ -77,8 +77,8 @@ const DRILL_CSS = `
 }
 
 .vs-mac-bar-btn.is-active {
-  background: var(--accent-soft);
-  border-color: var(--accent);
+  background: var(--accent-soft, rgba(39, 76, 119, 0.11));
+  border-color: var(--accent, #274c77);
 }
 
 .vs-mac-bar-head {
@@ -107,7 +107,7 @@ const DRILL_CSS = `
 }
 
 .vs-mac-bar-btn.is-active .vs-mac-bar-val {
-  color: var(--accent);
+  color: var(--accent, #274c77);
 }
 
 .vs-mac-bar-sub {
@@ -132,7 +132,7 @@ const DRILL_CSS = `
   display: flex;
   flex-direction: column;
   gap: 10px;
-  border: 1px solid var(--accent);
+  border: 1px solid var(--accent, #274c77);
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.06);
 }
 
@@ -213,7 +213,7 @@ const DRILL_CSS = `
 }
 
 .vs-mac-drill-item.is-expanded {
-  border-color: var(--accent);
+  border-color: var(--accent, #274c77);
 }
 
 .vs-mac-drill-item-btn {
@@ -235,7 +235,7 @@ const DRILL_CSS = `
 }
 
 .vs-mac-drill-item.is-expanded > .vs-mac-drill-item-btn {
-  background: var(--accent-soft);
+  background: var(--accent-soft, rgba(39, 76, 119, 0.1));
   border-bottom-left-radius: 0;
   border-bottom-right-radius: 0;
 }
@@ -302,7 +302,7 @@ const DRILL_CSS = `
 
 .vs-mac-drill-item.is-expanded .vs-mac-item-chevron {
   transform: rotate(180deg);
-  color: var(--accent);
+  color: var(--accent, #274c77);
 }
 
 .vs-mac-item-detail {
@@ -336,7 +336,7 @@ const DRILL_CSS = `
 .vs-mac-detail-k {
   font-size: 10.8px;
   font-weight: 700;
-  text-transform: none;
+  text-transform: uppercase;
   letter-spacing: 0.03em;
   color: var(--text-muted);
 }
@@ -371,16 +371,16 @@ const DRILL_CSS = `
 }
 
 .vs-mac-ref-chip.is-active {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--accent-text);
+  background: var(--accent, #274c77);
+  border-color: var(--accent, #274c77);
+  color: var(--accent-text, #ffffff);
 }
 
 .vs-mac-verse-box {
   padding: 9px 11px;
   border-radius: 9px;
   border: 1px solid var(--border);
-  border-left: 3px solid var(--accent);
+  border-left: 3px solid var(--accent, #274c77);
   background: var(--bg-app);
   display: flex;
   flex-direction: column;
@@ -390,7 +390,7 @@ const DRILL_CSS = `
 .vs-mac-verse-head {
   font-size: 11.6px;
   font-weight: 700;
-  color: var(--accent);
+  color: var(--accent, #274c77);
   display: flex;
   justify-content: space-between;
   gap: 8px;
@@ -422,9 +422,9 @@ const DRILL_CSS = `
 }
 
 .vs-mac-action-btn--primary {
-  background: var(--accent-soft);
-  border-color: var(--accent);
-  color: var(--accent);
+  background: var(--accent-soft, rgba(39, 76, 119, 0.12));
+  border-color: var(--accent, #274c77);
+  color: var(--accent, #274c77);
 }
 `;
 
@@ -761,7 +761,7 @@ export async function renderMaculaDrilldownBox(hostEl, selection, {
             </div>
             <button type="button" class="vs-mac-drill-close" data-drill-close="1" aria-label="Fechar detalhes">&times;</button>
           </div>
-          <div style="color:var(--danger);font-size:13px;font-weight:600;">${escapeHtml(state.error)}</div>
+          <div style="color:#c62828;font-size:13px;font-weight:600;">${escapeHtml(state.error)}</div>
         </section>
       `;
       hostEl.querySelector('[data-drill-close]')?.addEventListener('click', () => {

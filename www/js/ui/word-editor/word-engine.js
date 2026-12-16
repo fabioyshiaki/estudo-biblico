@@ -34,7 +34,7 @@ export const WORD_STYLES = Object.freeze([
   { id: 'h4', label: 'Título 4', tag: 'h4', previewStyle: 'font-size:11.5px;font-weight:700;font-style:italic;', css: {} },
   { id: 'quote', label: 'Citação', tag: 'blockquote', previewStyle: 'font-size:12px;font-style:italic;', css: {} },
   { id: 'intense-quote', label: 'Citação Intensa', tag: 'blockquote', previewStyle: 'font-size:12px;font-weight:700;color:var(--we-accent);', css: { fontWeight: '700', borderLeftWidth: '5px' } },
-  { id: 'ref', label: 'Referência', tag: 'p', previewStyle: 'font-size:11px;letter-spacing:0.04em;text-transform:none;', css: { fontSize: '12px', fontWeight: '700', letterSpacing: '0.04em', color: 'var(--we-accent)' } },
+  { id: 'ref', label: 'Referência', tag: 'p', previewStyle: 'font-size:11px;letter-spacing:0.04em;text-transform:uppercase;', css: { fontSize: '12px', fontWeight: '700', letterSpacing: '0.04em', color: 'var(--we-accent)' } },
   { id: 'code', label: 'Bloco de Código', tag: 'pre', previewStyle: 'font-family:monospace;font-size:11px;', css: {} }
 ]);
 

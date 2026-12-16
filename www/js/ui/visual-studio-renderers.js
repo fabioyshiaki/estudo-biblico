@@ -34,8 +34,8 @@ export function ensureVisualStudioStyles() {
       position: fixed;
       inset: 0;
       z-index: 1450;
-      background: var(--bg-app);
-      color: var(--text-main);
+      background: var(--bg-app, #f7f5f0);
+      color: var(--text-main, #1f242b);
       display: flex;
       flex-direction: column;
       font-family: var(--font-ui, system-ui, -apple-system, sans-serif);
@@ -49,8 +49,8 @@ export function ensureVisualStudioStyles() {
       justify-content: space-between;
       gap: 10px;
       padding: 10px 14px;
-      border-bottom: 1px solid var(--border);
-      background: var(--bg-surface);
+      border-bottom: 1px solid var(--border, rgba(0, 0, 0, 0.12));
+      background: var(--bg-surface, #ffffff);
     }
     .vs-header-left {
       display: flex;
@@ -65,9 +65,9 @@ export function ensureVisualStudioStyles() {
       width: 36px;
       height: 36px;
       border-radius: 10px;
-      border: 1px solid var(--border);
-      background: var(--bg-app);
-      color: var(--text-main);
+      border: 1px solid var(--border, rgba(0, 0, 0, 0.14));
+      background: var(--bg-app, #f7f5f0);
+      color: var(--text-main, #1f242b);
       font-size: 18px;
       font-weight: 700;
       cursor: pointer;
@@ -89,7 +89,7 @@ export function ensureVisualStudioStyles() {
     }
     .vs-subtitle {
       font-size: 12px;
-      color: var(--text-muted);
+      color: var(--text-muted, #626d7a);
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -100,8 +100,8 @@ export function ensureVisualStudioStyles() {
       align-items: center;
       gap: 6px;
       padding: 8px 14px;
-      border-bottom: 1px solid var(--border);
-      background: var(--bg-surface);
+      border-bottom: 1px solid var(--border, rgba(0, 0, 0, 0.1));
+      background: var(--bg-surface, #ffffff);
       overflow-x: auto;
       scrollbar-width: none;
     }
@@ -115,18 +115,18 @@ export function ensureVisualStudioStyles() {
       flex-shrink: 0;
       padding: 6px 12px;
       border-radius: 999px;
-      border: 1px solid var(--border);
-      background: var(--bg-app);
-      color: var(--text-main);
+      border: 1px solid var(--border, rgba(0, 0, 0, 0.14));
+      background: var(--bg-app, #f7f5f0);
+      color: var(--text-main, #1f242b);
       font-size: 12.5px;
       font-weight: 700;
       cursor: pointer;
       white-space: nowrap;
     }
     .vs-hub-tab.is-active {
-      border-color: var(--accent);
-      background: var(--accent);
-      color: var(--accent-text);
+      border-color: var(--accent, #2561a0);
+      background: var(--accent, #2561a0);
+      color: #ffffff;
     }
     .vs-hub-tab.is-soon {
       opacity: 0.72;
@@ -142,8 +142,8 @@ export function ensureVisualStudioStyles() {
     }
     .vs-card {
       border-radius: 14px;
-      border: 1px solid var(--border);
-      background: var(--bg-surface);
+      border: 1px solid var(--border, rgba(0, 0, 0, 0.12));
+      background: var(--bg-surface, #ffffff);
       padding: 12px;
       display: flex;
       flex-direction: column;
@@ -173,18 +173,18 @@ export function ensureVisualStudioStyles() {
       gap: 5px;
       padding: 6px 11px;
       border-radius: 999px;
-      border: 1px solid var(--border);
-      background: var(--bg-app);
-      color: var(--text-main);
+      border: 1px solid var(--border, rgba(0, 0, 0, 0.15));
+      background: var(--bg-app, #f7f5f0);
+      color: var(--text-main, #1f242b);
       font-size: 12.2px;
       font-weight: 600;
       cursor: pointer;
       white-space: nowrap;
     }
     .vs-chip-btn.is-active {
-      border-color: var(--accent);
-      background: var(--accent);
-      color: var(--accent-text);
+      border-color: var(--accent, #2561a0);
+      background: var(--accent, #2561a0);
+      color: #ffffff;
     }
     .vs-chip-btn:disabled {
       opacity: 0.5;
@@ -201,9 +201,9 @@ export function ensureVisualStudioStyles() {
       min-width: 170px;
       padding: 8px 10px;
       border-radius: 10px;
-      border: 1px solid var(--border);
-      background: var(--bg-app);
-      color: var(--text-main);
+      border: 1px solid var(--border, rgba(0, 0, 0, 0.18));
+      background: var(--bg-app, #f7f5f0);
+      color: var(--text-main, #1f242b);
       font-size: 13px;
       font-weight: 600;
     }
@@ -219,8 +219,8 @@ export function ensureVisualStudioStyles() {
       gap: 6px;
       padding: 5px 10px;
       border-radius: 9px;
-      border: 1px solid var(--border);
-      background: var(--bg-app);
+      border: 1px solid var(--border, rgba(0, 0, 0, 0.12));
+      background: var(--bg-app, #f7f5f0);
       font-size: 12px;
       font-weight: 600;
       cursor: pointer;
@@ -232,17 +232,17 @@ export function ensureVisualStudioStyles() {
       gap: 8px;
       padding: 10px;
       border-radius: 10px;
-      border: 1px solid var(--border);
-      background: var(--bg-app);
+      border: 1px solid var(--border, rgba(0, 0, 0, 0.12));
+      background: var(--bg-app, #f7f5f0);
       max-height: 250px;
       overflow-y: auto;
     }
     .vs-custom-group-title {
       font-size: 11px;
       font-weight: 800;
-      text-transform: none;
+      text-transform: uppercase;
       letter-spacing: 0.04em;
-      color: var(--text-muted);
+      color: var(--text-muted, #626d7a);
       margin-top: 2px;
     }
     .vs-book-pills-grid {
@@ -253,17 +253,17 @@ export function ensureVisualStudioStyles() {
     .vs-book-pill {
       padding: 4px 8px;
       border-radius: 8px;
-      border: 1px solid var(--border);
-      background: var(--bg-surface);
-      color: var(--text-main);
+      border: 1px solid var(--border, rgba(0, 0, 0, 0.15));
+      background: var(--bg-surface, #ffffff);
+      color: var(--text-main, #1f242b);
       font-size: 11.8px;
       font-weight: 600;
       cursor: pointer;
     }
     .vs-book-pill.is-picked {
-      border-color: var(--accent);
-      background: var(--accent);
-      color: var(--accent-text);
+      border-color: var(--accent, #2561a0);
+      background: var(--accent, #2561a0);
+      color: #ffffff;
     }
     .vs-kpi-grid {
       display: grid;
@@ -281,8 +281,8 @@ export function ensureVisualStudioStyles() {
     .vs-kpi-card {
       padding: 10px 12px;
       border-radius: 12px;
-      border: 1px solid var(--border);
-      background: var(--bg-surface);
+      border: 1px solid var(--border, rgba(0, 0, 0, 0.1));
+      background: var(--bg-surface, #ffffff);
       display: flex;
       flex-direction: column;
       justify-content: space-between;
@@ -296,19 +296,19 @@ export function ensureVisualStudioStyles() {
       transition: border-color 0.15s ease, background 0.15s ease;
     }
     .vs-kpi-card--clickable:hover {
-      border-color: var(--accent);
+      border-color: var(--accent, #2561a0);
     }
     .vs-kpi-card--clickable.is-active {
-      border-color: var(--accent);
-      background: var(--accent-soft);
-      box-shadow: inset 3px 0 0 var(--accent);
+      border-color: var(--accent, #2561a0);
+      background: var(--accent-soft, rgba(37, 97, 160, 0.08));
+      box-shadow: inset 3px 0 0 var(--accent, #2561a0);
     }
     .vs-kpi-label {
       font-size: 10.8px;
       font-weight: 700;
-      text-transform: none;
+      text-transform: uppercase;
       letter-spacing: 0.03em;
-      color: var(--text-muted);
+      color: var(--text-muted, #626d7a);
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -317,7 +317,7 @@ export function ensureVisualStudioStyles() {
       font-size: 19px;
       font-weight: 800;
       line-height: 1.2;
-      color: var(--accent);
+      color: var(--accent, #2561a0);
       font-variant-numeric: tabular-nums;
       display: -webkit-box;
       -webkit-line-clamp: 2;
@@ -326,7 +326,7 @@ export function ensureVisualStudioStyles() {
     }
     .vs-kpi-sub {
       font-size: 11px;
-      color: var(--text-muted);
+      color: var(--text-muted, #626d7a);
       font-variant-numeric: tabular-nums;
       white-space: nowrap;
       overflow: hidden;
@@ -335,8 +335,8 @@ export function ensureVisualStudioStyles() {
     .vs-progress-box {
       padding: 18px 14px;
       border-radius: 12px;
-      border: 1px solid var(--border);
-      background: var(--bg-surface);
+      border: 1px solid var(--border, rgba(0, 0, 0, 0.12));
+      background: var(--bg-surface, #ffffff);
       display: flex;
       flex-direction: column;
       gap: 10px;
@@ -353,7 +353,7 @@ export function ensureVisualStudioStyles() {
     }
     .vs-progress-fill {
       height: 100%;
-      background: var(--accent);
+      background: var(--accent, #2561a0);
       transition: width 0.15s ease;
     }
 
@@ -362,8 +362,10 @@ export function ensureVisualStudioStyles() {
       min-height: 220px;
       padding: 18px 12px;
       border-radius: 12px;
-      border: 1px solid var(--border);
-      background: var(--bg-surface);
+      border: 1px solid var(--border, rgba(0, 0, 0, 0.08));
+      background:
+        radial-gradient(circle at 50% 45%, rgba(37, 97, 160, 0.06), transparent 70%),
+        var(--bg-app, #f7f5f0);
       display: flex;
       flex-wrap: wrap;
       align-items: center;
@@ -389,7 +391,7 @@ export function ensureVisualStudioStyles() {
       transform: scale(0.95);
     }
     .vs-cloud-word.is-selected {
-      border-color: var(--accent);
+      border-color: var(--accent, #2561a0);
       background: rgba(37, 97, 160, 0.14);
       box-shadow: 0 2px 10px rgba(37, 97, 160, 0.16);
     }
@@ -397,7 +399,7 @@ export function ensureVisualStudioStyles() {
     .vs-cloud-word.tier-4 { color: #0f766e; font-weight: 800; }
     .vs-cloud-word.tier-3 { color: #7c3aed; font-weight: 700; }
     .vs-cloud-word.tier-2 { color: #b45309; font-weight: 600; }
-    .vs-cloud-word.tier-1 { color: var(--text-muted); font-weight: 500; }
+    .vs-cloud-word.tier-1 { color: var(--text-muted, #5c6672); font-weight: 500; }
 
     [data-theme="dark"] .vs-cloud-word.tier-5 { color: #7cc4ff; }
     [data-theme="dark"] .vs-cloud-word.tier-4 { color: #5eead4; }
@@ -430,20 +432,20 @@ export function ensureVisualStudioStyles() {
       gap: 8px;
       padding: 6px 8px;
       border-radius: 10px;
-      border: 1px solid var(--border);
-      background: var(--bg-app);
-      color: var(--text-main);
+      border: 1px solid var(--border, rgba(0, 0, 0, 0.08));
+      background: var(--bg-app, #f7f5f0);
+      color: var(--text-main, #1f242b);
       text-align: left;
       cursor: pointer;
     }
     .vs-bar-row.is-selected {
-      border-color: var(--accent);
+      border-color: var(--accent, #2561a0);
       background: rgba(37, 97, 160, 0.1);
     }
     .vs-bar-rank {
       font-size: 11px;
       font-weight: 700;
-      color: var(--text-muted);
+      color: var(--text-muted, #626d7a);
       text-align: right;
     }
     .vs-bar-word {
@@ -466,7 +468,7 @@ export function ensureVisualStudioStyles() {
       display: block;
       height: 100%;
       border-radius: 999px;
-      background: var(--accent);
+      background: linear-gradient(90deg, var(--accent, #2561a0), #0f766e);
       min-width: 6px;
       transition: width 0.2s ease;
     }
@@ -474,10 +476,10 @@ export function ensureVisualStudioStyles() {
       background: rgba(255, 255, 255, 0.12);
     }
     [data-theme="dark"] .vs-bar-fill {
-      background: var(--accent);
+      background: linear-gradient(90deg, #5da9ff, #2dd4bf);
     }
     [data-theme="sepia"] .vs-bar-fill {
-      background: var(--accent);
+      background: linear-gradient(90deg, #8b4513, #1e7a6d);
     }
     .vs-bar-val {
       font-size: 12px;
@@ -490,7 +492,7 @@ export function ensureVisualStudioStyles() {
       width: 100%;
       overflow-x: auto;
       border-radius: 10px;
-      border: 1px solid var(--border);
+      border: 1px solid var(--border, rgba(0, 0, 0, 0.1));
     }
     .vs-table {
       width: 100%;
@@ -500,17 +502,17 @@ export function ensureVisualStudioStyles() {
     .vs-table th {
       text-align: left;
       padding: 8px 10px;
-      background: var(--bg-app);
-      color: var(--text-muted);
+      background: var(--bg-app, #f7f5f0);
+      color: var(--text-muted, #626d7a);
       font-size: 11px;
-      text-transform: none;
+      text-transform: uppercase;
       letter-spacing: 0.03em;
-      border-bottom: 1px solid var(--border);
+      border-bottom: 1px solid var(--border, rgba(0, 0, 0, 0.1));
       white-space: nowrap;
     }
     .vs-table td {
       padding: 8px 10px;
-      border-bottom: 1px solid var(--border);
+      border-bottom: 1px solid var(--border, rgba(0, 0, 0, 0.07));
     }
     .vs-table tr[data-vs-word] {
       cursor: pointer;
@@ -522,8 +524,8 @@ export function ensureVisualStudioStyles() {
     /* Painel de Inspeção da Palavra Selecionada */
     .vs-detail-card {
       border-radius: 14px;
-      border: 1.5px solid var(--accent);
-      background: var(--bg-surface);
+      border: 1.5px solid var(--accent, #2561a0);
+      background: var(--bg-surface, #ffffff);
       padding: 12px;
       display: flex;
       flex-direction: column;
@@ -536,8 +538,8 @@ export function ensureVisualStudioStyles() {
       height: 86px;
       padding: 8px 8px 4px;
       border-radius: 10px;
-      background: var(--bg-app);
-      border: 1px solid var(--border);
+      background: var(--bg-app, #f7f5f0);
+      border: 1px solid var(--border, rgba(0, 0, 0, 0.08));
       overflow-x: auto;
     }
     .vs-dist-col {
@@ -553,7 +555,7 @@ export function ensureVisualStudioStyles() {
     .vs-dist-val {
       font-size: 9.5px;
       font-weight: 700;
-      color: var(--text-muted);
+      color: var(--text-muted, #626d7a);
       line-height: 1;
     }
     .vs-dist-bar {
@@ -561,7 +563,7 @@ export function ensureVisualStudioStyles() {
       width: 100%;
       max-width: 24px;
       border-radius: 4px 4px 1px 1px;
-      background: var(--accent);
+      background: var(--accent, #2561a0);
       opacity: 0.85;
       min-height: 2px;
     }
@@ -575,7 +577,7 @@ export function ensureVisualStudioStyles() {
     }
     .vs-dist-lbl {
       font-size: 9.5px;
-      color: var(--text-muted);
+      color: var(--text-muted, #626d7a);
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -594,21 +596,21 @@ export function ensureVisualStudioStyles() {
       gap: 3px;
       padding: 8px 10px;
       border-radius: 10px;
-      border: 1px solid var(--border);
-      background: var(--bg-app);
-      color: var(--text-main);
+      border: 1px solid var(--border, rgba(0, 0, 0, 0.1));
+      background: var(--bg-app, #f7f5f0);
+      color: var(--text-main, #1f242b);
       text-align: left;
       cursor: pointer;
     }
     .vs-occ-ref {
       font-size: 12px;
       font-weight: 800;
-      color: var(--accent);
+      color: var(--accent, #2561a0);
     }
     .vs-occ-snippet {
       font-size: 12.6px;
       line-height: 1.42;
-      color: var(--text-main);
+      color: var(--text-main, #1f242b);
     }
     .vs-occ-snippet mark {
       background: rgba(251, 191, 36, 0.38);
@@ -626,7 +628,7 @@ export function ensureVisualStudioStyles() {
       flex-wrap: wrap;
       gap: 6px;
       font-size: 12px;
-      color: var(--text-muted);
+      color: var(--text-muted, #626d7a);
     }
     .vs-excluded-pill {
       display: inline-flex;
@@ -636,7 +638,7 @@ export function ensureVisualStudioStyles() {
       border-radius: 999px;
       border: 1px solid rgba(198, 40, 40, 0.3);
       background: rgba(198, 40, 40, 0.08);
-      color: var(--text-main);
+      color: var(--text-main, #1f242b);
       font-size: 11.5px;
       font-weight: 600;
       cursor: pointer;
@@ -649,8 +651,8 @@ export function ensureVisualStudioStyles() {
     .vs-roadmap-item {
       padding: 12px;
       border-radius: 12px;
-      border: 1px dashed var(--border);
-      background: var(--bg-app);
+      border: 1px dashed var(--border, rgba(0, 0, 0, 0.18));
+      background: var(--bg-app, #f7f5f0);
       display: flex;
       flex-direction: column;
       gap: 5px;

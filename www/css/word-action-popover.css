@@ -30,8 +30,8 @@
   width: min(332px, calc(100vw - 20px));
   border-radius: 13px;
   border: 1px solid var(--border-color, rgba(0, 0, 0, 0.15));
-  background: var(--bg-surface, var(--bg-surface));
-  color: var(--text-main, var(--text-main));
+  background: var(--bg-surface, #ffffff);
+  color: var(--text-main, #1f242b);
   font-family: var(--font-sans, system-ui, sans-serif);
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.22);
   overflow: hidden;
@@ -82,7 +82,7 @@
   font-size: 16px;
   font-weight: 700;
   line-height: 1.25;
-  color: var(--text-main, var(--text-main));
+  color: var(--text-main, #1f242b);
   word-break: break-word;
 }
 
@@ -94,12 +94,12 @@
 
 .wap-word-clean {
   font-size: 12px;
-  color: var(--text-muted, var(--text-muted));
+  color: var(--text-muted, #66707d);
 }
 
 .wap-ref-line {
   font-size: 11px;
-  color: var(--text-muted, var(--text-muted));
+  color: var(--text-muted, #66707d);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -113,8 +113,8 @@
   height: 28px;
   border-radius: 7px;
   border: 1px solid var(--border-color, rgba(0, 0, 0, 0.12));
-  background: var(--bg-surface, var(--bg-surface));
-  color: var(--text-muted, var(--text-muted));
+  background: var(--bg-surface, #ffffff);
+  color: var(--text-muted, #5c6672);
   cursor: pointer;
   flex-shrink: 0;
 }
@@ -145,8 +145,8 @@
   font-weight: 600;
   cursor: pointer;
   border: 1px solid var(--border-color, rgba(0, 0, 0, 0.14));
-  background: var(--bg-main, var(--bg-surface));
-  color: var(--text-main, var(--text-main));
+  background: var(--bg-main, #ffffff);
+  color: var(--text-main, #252c35);
 }
 
 .wap-ctx-chip:active {
@@ -156,7 +156,7 @@
 .wap-ctx-chip--strong {
   border-color: rgba(46, 106, 179, 0.38);
   background: rgba(46, 106, 179, 0.1);
-  color: var(--accent);
+  color: #2561a0;
 }
 
 [data-theme="dark"] .wap-ctx-chip--strong {
@@ -206,8 +206,8 @@
   padding: 6px 9px;
   border-radius: 9px;
   border: 1px solid var(--border-color, rgba(0, 0, 0, 0.12));
-  background: var(--bg-main, var(--bg-surface));
-  color: var(--text-main, var(--text-main));
+  background: var(--bg-main, #ffffff);
+  color: var(--text-main, #252c35);
   font-size: 12.5px;
   font-weight: 600;
   text-align: left;
@@ -238,7 +238,7 @@
 .wap-action-btn--primary {
   border-color: rgba(46, 106, 179, 0.38);
   background: rgba(46, 106, 179, 0.1);
-  color: var(--accent);
+  color: #2561a0;
 }
 
 [data-theme="dark"] .wap-action-btn--primary {

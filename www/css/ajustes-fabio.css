@@ -1,0 +1,135 @@
+/* Ajustes pedidos por Fabio depois da padronização total de 16/12/2026.
+   A aparência voltou à anterior (commit 5b8d0d6); só estas orientações
+   posteriores continuam valendo, por cima do visual antigo. */
+
+/* Barra superior: caixas externas ficam, interior sem arte própria —
+   sem círculo nas três barrinhas, sem quadrado no ícone do recurso
+   (livrinho) e sem caixinha ao redor da referência do versículo. */
+#topbar .ms-menu-hamb,
+#topbar #main-mode-badge {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  border-radius: 0 !important;
+  padding: 0 !important;
+}
+#topbar #main-mode-badge {
+  width: auto !important;
+  height: auto !important;
+  min-height: 0 !important;
+  color: var(--accent, #274c77) !important;
+}
+#topbar .ms-ref-btn {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+
+/* Linha de contagem do seletor ("234 Bíblia(s) • Ordem: Abreviação"):
+   texto solto, sem caixinha ao redor. */
+.ms-popover-meta {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  border-radius: 0 !important;
+  padding: 0 2px !important;
+}
+
+/* Menu de opções (três pontos): opção marcada sempre com cor e
+   controles proporcionais entre si — pílula, A-/A+ e caixa de seleção
+   (Fonte, Tema) com a mesma altura e fonte. */
+.ms-bottom-sheet .ms-ov-pill.is-active {
+  background: var(--accent, #274c77) !important;
+  border-color: var(--accent, #274c77) !important;
+  color: var(--accent-text, #ffffff) !important;
+  font-weight: 600;
+}
+.ms-bottom-sheet .ms-ov-pill--soft.is-active {
+  background: var(--accent-soft, rgba(39, 76, 119, 0.14)) !important;
+  border-color: var(--accent, #274c77) !important;
+  color: var(--accent, #274c77) !important;
+}
+.ms-bottom-sheet .ms-ov-pill {
+  height: 40px;
+  min-height: 40px !important;
+  padding: 0 14px !important;
+  font-size: 13.5px;
+}
+.ms-bottom-sheet .ms-ov-select {
+  height: 40px !important;
+  min-height: 40px !important;
+  max-height: 40px;
+  width: min(280px, 58vw);
+  max-width: min(280px, 58vw);
+  padding: 0 32px 0 13px;
+  font-size: 13.5px;
+}
+.ms-bottom-sheet .ms-ov-action-full {
+  min-height: 40px;
+}
+
+/* Sem caixas dentro de caixas: grupo de filtro é seção com título e
+   espaço; agrupamento de opções sem caixa própria; número de contagem
+   é texto solto, sem caixinha, na Biblioteca e onde o padrão aparecer. */
+.ds-surface-group {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  border-radius: 0 !important;
+  padding: 2px 0 !important;
+}
+.ds-chips-wrap {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  border-radius: 0 !important;
+  padding: 0 !important;
+}
+.ds-count-pill,
+.lib-dd-left-badge {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  border-radius: 0 !important;
+  padding: 0 !important;
+  font-weight: 600;
+}
+.is-active .ds-count-pill {
+  background: transparent !important;
+  color: inherit;
+}
+.lib-dd-left-item.is-active .lib-dd-left-badge {
+  color: var(--accent, #274c77);
+}
+.ds-toggle-card {
+  background: transparent !important;
+  border: 0 !important;
+  border-top: 1px solid var(--border, rgba(31, 35, 40, 0.14)) !important;
+  box-shadow: none !important;
+  border-radius: 0 !important;
+  padding: 10px 0 !important;
+}
+
+/* Menu sobreposto mostra o fundo: véu translúcido atrás do menu da
+   Biblioteca, nunca opaco escondendo a estante. */
+.lib-menu-backdrop {
+  background: rgba(15, 18, 24, 0.28) !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  border-radius: 0 !important;
+}
+
+/* Interruptor ativado sempre com cor: trilho na cor de destaque e
+   botão claro; desativado neutro; desabilitado apagado. */
+.cfg-switch:checked {
+  background: var(--accent, #274c77) !important;
+  border-color: var(--accent, #274c77) !important;
+}
+.cfg-switch:checked::after {
+  background: var(--accent-text, #ffffff) !important;
+  border-color: transparent !important;
+}
+.cfg-switch:disabled {
+  opacity: 0.45;
+  cursor: default;
+}

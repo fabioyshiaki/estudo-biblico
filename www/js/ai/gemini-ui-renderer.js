@@ -73,7 +73,7 @@ export function ensureGeminiUiStyles() {
       border-radius: 999px;
       font-size: 10.2px;
       font-weight: 800;
-      text-transform: none;
+      text-transform: uppercase;
       background: var(--bg-app, #f7f5f0);
       color: var(--text-muted, #626d7a);
       border: 1px solid var(--border, rgba(0,0,0,0.1));

@@ -1,20 +1,66 @@
-/* Chips de estudo do versículo/capítulo: um padrão só, cores dos tokens
-   (docs/design.md) — a categoria se lê no rótulo, não numa cor forte. */
-:root {
-  --sn-chapter-fg: var(--text-muted);
-  --sn-chapter-bg: var(--bg-subtle);
-  --sn-commentary-fg: var(--text-muted);
-  --sn-commentary-bg: var(--bg-subtle);
-  --sn-reference-fg: var(--accent);
-  --sn-reference-bg: var(--accent-soft);
-  --sn-sermon-fg: var(--text-muted);
-  --sn-sermon-bg: var(--bg-subtle);
-  /* Cores de dado vindas da marcação do módulo (texto colorido da fonte) */
-  --sn-red: var(--danger);
-  --sn-green: var(--success);
-  --sn-blue: var(--accent);
-  --sn-amber: var(--warning);
-  --sn-purple: var(--text-muted);
+:root,
+:root[data-theme="paper"] {
+  --sn-chapter-fg: #1b6b46;
+  --sn-chapter-bg: rgba(27, 107, 70, 0.10);
+  --sn-commentary-fg: #1d5fa7;
+  --sn-commentary-bg: rgba(29, 95, 167, 0.10);
+  --sn-reference-fg: #6b3fa0;
+  --sn-reference-bg: rgba(107, 63, 160, 0.10);
+  --sn-sermon-fg: #9f520c;
+  --sn-sermon-bg: rgba(159, 82, 12, 0.11);
+  --sn-red: #b42318;
+  --sn-green: #166534;
+  --sn-blue: #1d5fa7;
+  --sn-amber: #9a500d;
+  --sn-purple: #6b3fa0;
+}
+
+:root[data-theme="light"] {
+  --sn-chapter-fg: #157347;
+  --sn-chapter-bg: rgba(21, 115, 71, 0.10);
+  --sn-commentary-fg: #1d5bb8;
+  --sn-commentary-bg: rgba(29, 91, 184, 0.10);
+  --sn-reference-fg: #6d28d9;
+  --sn-reference-bg: rgba(109, 40, 217, 0.10);
+  --sn-sermon-fg: #b45309;
+  --sn-sermon-bg: rgba(180, 83, 9, 0.11);
+  --sn-red: #b91c1c;
+  --sn-green: #15803d;
+  --sn-blue: #1d5bb8;
+  --sn-amber: #b45309;
+  --sn-purple: #6d28d9;
+}
+
+:root[data-theme="sepia"] {
+  --sn-chapter-fg: #1f6b3e;
+  --sn-chapter-bg: rgba(31, 107, 62, 0.11);
+  --sn-commentary-fg: #205791;
+  --sn-commentary-bg: rgba(32, 87, 145, 0.10);
+  --sn-reference-fg: #663d94;
+  --sn-reference-bg: rgba(102, 61, 148, 0.10);
+  --sn-sermon-fg: #8f480e;
+  --sn-sermon-bg: rgba(143, 72, 14, 0.12);
+  --sn-red: #a6261d;
+  --sn-green: #1f6b3e;
+  --sn-blue: #205791;
+  --sn-amber: #8f480e;
+  --sn-purple: #663d94;
+}
+
+:root[data-theme="dark"] {
+  --sn-chapter-fg: #5cd48a;
+  --sn-chapter-bg: rgba(92, 212, 138, 0.14);
+  --sn-commentary-fg: #7ab8ff;
+  --sn-commentary-bg: rgba(122, 184, 255, 0.14);
+  --sn-reference-fg: #c29dff;
+  --sn-reference-bg: rgba(194, 157, 255, 0.14);
+  --sn-sermon-fg: #f4b259;
+  --sn-sermon-bg: rgba(244, 178, 89, 0.15);
+  --sn-red: #fb7185;
+  --sn-green: #5cd48a;
+  --sn-blue: #7ab8ff;
+  --sn-amber: #f4b259;
+  --sn-purple: #c29dff;
 }
 
 .reader-shell {
@@ -35,11 +81,9 @@
 }
 
 .reader-content {
-  /* Coluna de leitura do documento: até ~70 caracteres, acompanhando o
-     tamanho da fonte escolhida, sem estreitar demais no tablet. */
-  max-width: min(100%, 880px, calc(var(--reader-font-size, 19px) * 40));
+  max-width: 780px;
   margin: 0 auto;
-  padding: 20px clamp(16px, var(--reader-margin-x, 24px), 32px) 72px;
+  padding: 20px 20px 72px;
 }
 
 .chapter-header {
@@ -85,8 +129,7 @@
   font-family: var(--reader-font-family);
   font-size: var(--reader-font-size);
   line-height: var(--reader-line-height);
-  text-align: var(--reader-align, left);
-  hyphens: manual;
+  text-align: var(--reader-align);
   color: var(--text-main);
   transition: background 0.14s ease;
   word-wrap: break-word;
@@ -94,18 +137,6 @@
 
 .verse-item.is-selected {
   background: var(--accent-soft);
-}
-
-/* Justificado é opção do usuário (preferência salva respeitada): quando
-   ligado, hifenização automática em pt-BR para não abrir buracos entre
-   palavras. A classe é sincronizada em reader-view.js a partir da
-   preferência; o alinhamento em si continua vindo de --reader-align. */
-.reader-content.is-justified .verse-item,
-.reader-content.is-justified .cmt-body,
-.reader-content.is-justified .dct-entry-body,
-.reader-content.is-justified .sn-content {
-  hyphens: auto;
-  -webkit-hyphens: auto;
 }
 
 .verse-num {
@@ -157,9 +188,10 @@
   border: 1px solid var(--border);
   color: var(--accent);
   font-family: var(--font-ui);
-  font-size: 12px;
-  font-weight: 600;
+  font-size: 0.68em;
+  font-weight: 700;
   line-height: 1.4;
+  letter-spacing: 0.03em;
   vertical-align: 1px;
   user-select: none;
 }
@@ -262,28 +294,20 @@
 }
 
 .verse-text .v-fn-btn {
-  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 20px;
-  height: 20px;
-  min-height: 20px;
+  min-width: 18px;
+  height: 18px;
   margin: 0 2px;
   padding: 0 4px;
   border-radius: 999px;
   background: var(--bg-subtle);
   color: var(--accent);
   font-family: var(--font-ui);
-  font-size: 12px;
-  font-weight: 600;
+  font-size: 0.68em;
+  font-weight: 700;
   vertical-align: super;
-}
-
-.verse-text .v-fn-btn::after {
-  content: "";
-  position: absolute;
-  inset: -14px -6px;
 }
 
 .empty-state {
@@ -325,21 +349,13 @@
   display: inline-flex;
   align-items: center;
   width: auto;
-  height: 26px;
-  min-height: 26px;
-  padding: 0 8px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-control, 8px);
-  background: var(--bg-subtle);
-  color: var(--text-muted);
-  font-size: 12px;
+  height: auto;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 0.78em;
   font-weight: 600;
-  line-height: 1;
-  vertical-align: middle;
-}
-
-.verse-text .v-fn-btn.v-fn-chip::after {
-  inset: -11px -2px;
+  line-height: 1.35;
+  vertical-align: baseline;
 }
 
 /* ============================================================================
@@ -362,7 +378,7 @@
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.04em;
-  text-transform: none;
+  text-transform: uppercase;
   color: var(--text-muted);
 }
 
@@ -382,37 +398,31 @@
 }
 
 .sn-chip {
-  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 4px;
   max-width: 100%;
-  height: 26px;
-  min-height: 26px;
-  padding: 0 8px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-control, 8px);
+  padding: 3px 9px;
+  border: 1px solid transparent;
+  border-radius: 999px;
   background: var(--bg-subtle);
-  color: var(--text-muted);
+  color: var(--text-main);
   font-family: var(--font-ui);
-  font-size: 12px;
+  font-size: 0.72em;
   font-weight: 600;
-  line-height: 1;
+  line-height: 1.3;
   cursor: pointer;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
 }
 
-.sn-chip::after {
-  content: "";
-  position: absolute;
-  inset: -11px -2px;
+.chapter-study-bar .sn-chip {
+  font-size: 12px;
+  padding: 4px 10px;
 }
 
 .sn-chip:active {
-  background: var(--accent-soft);
-  border-color: var(--accent);
-  color: var(--accent);
+  opacity: 0.82;
 }
 
 .sn-chip--chapter {
@@ -437,7 +447,7 @@
 
 .sn-chip--note {
   background: var(--bg-subtle);
-  color: var(--text-muted);
+  color: var(--accent);
   border-color: var(--border);
 }
 
@@ -464,14 +474,13 @@
 
 .sn-tab-btn {
   flex: 0 0 auto;
-  min-height: 40px;
   padding: 6px 12px;
   border: 1px solid var(--border);
-  border-radius: var(--radius-control, 8px);
+  border-radius: 999px;
   background: var(--bg-subtle);
   color: var(--text-muted);
   font-family: var(--font-ui);
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 600;
   line-height: 1.25;
   white-space: nowrap;
@@ -479,12 +488,31 @@
   touch-action: manipulation;
 }
 
+.sn-tab-btn.is-active[data-sn-cat="chapter"] {
+  background: var(--sn-chapter-bg);
+  border-color: var(--sn-chapter-fg);
+  color: var(--sn-chapter-fg);
+}
 
+.sn-tab-btn.is-active[data-sn-cat="commentary"] {
+  background: var(--sn-commentary-bg);
+  border-color: var(--sn-commentary-fg);
+  color: var(--sn-commentary-fg);
+}
 
+.sn-tab-btn.is-active[data-sn-cat="reference"] {
+  background: var(--sn-reference-bg);
+  border-color: var(--sn-reference-fg);
+  color: var(--sn-reference-fg);
+}
 
+.sn-tab-btn.is-active[data-sn-cat="sermon"] {
+  background: var(--sn-sermon-bg);
+  border-color: var(--sn-sermon-fg);
+  color: var(--sn-sermon-fg);
+}
 
-
-.sn-tab-btn.is-active {
+.sn-tab-btn.is-active[data-sn-cat="note"] {
   background: var(--accent-soft);
   border-color: var(--accent);
   color: var(--accent);
@@ -501,12 +529,10 @@
 .sn-cat-pill {
   display: inline-flex;
   align-items: center;
-  min-height: 24px;
   padding: 2px 8px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-control, 8px);
+  border-radius: 999px;
   font-family: var(--font-ui);
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.02em;
 }
@@ -623,7 +649,6 @@
 
 .sn-link {
   display: inline;
-  min-height: 0;
   padding: 1px 5px;
   margin: 0 1px;
   border: 0;

@@ -235,7 +235,7 @@ export function ensureStudyEditorStyles() {
     .ese-btn.is-primary {
       background: var(--accent);
       border-color: var(--accent);
-      color: var(--accent-text);
+      color: var(--accent-text, #fff);
     }
     .ese-btn.is-active {
       border-color: var(--accent);

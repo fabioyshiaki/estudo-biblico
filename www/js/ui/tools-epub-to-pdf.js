@@ -132,8 +132,8 @@ export function ensureEpubToPdfStyles() {
       padding: 12px;
       gap: 12px;
       box-sizing: border-box;
-      background: var(--bg-app);
-      color: var(--text-main);
+      background: var(--bg-app, #f5f1e8);
+      color: var(--text-main, #1f2328);
       font-family: var(--font-ui, system-ui, -apple-system, sans-serif);
       -webkit-overflow-scrolling: touch;
     }
@@ -147,8 +147,8 @@ export function ensureEpubToPdfStyles() {
     }
     .tep-card {
       border-radius: 12px;
-      border: 1px solid var(--border);
-      background: var(--bg-surface);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.16));
+      background: var(--bg-surface, #fbf9f4);
       padding: 14px 16px;
       display: flex;
       flex-direction: column;
@@ -165,32 +165,32 @@ export function ensureEpubToPdfStyles() {
       margin: 0;
       font-size: 14.5px;
       font-weight: 800;
-      color: var(--text-main);
+      color: var(--text-main, #1f2328);
       display: inline-flex;
       align-items: center;
       gap: 7px;
     }
     .tep-muted {
       font-size: 12px;
-      color: var(--text-muted);
+      color: var(--text-muted, #5a616a);
       line-height: 1.45;
     }
     .tep-empty-hint {
       padding: 11px 12px;
       border-radius: 9px;
-      border: 1px dashed var(--border);
-      background: var(--bg-app);
+      border: 1px dashed var(--border, rgba(31, 35, 40, 0.24));
+      background: var(--bg-app, #f5f1e8);
       font-size: 12.6px;
       line-height: 1.48;
-      color: var(--text-muted);
+      color: var(--text-muted, #5a616a);
     }
     .tep-btn {
       min-height: 36px;
       padding: 6px 12px;
       border-radius: 9px;
-      border: 1px solid var(--border);
-      background: var(--bg-app);
-      color: var(--text-main);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.18));
+      background: var(--bg-app, #f5f1e8);
+      color: var(--text-main, #1f2328);
       font-family: inherit;
       font-size: 12.5px;
       font-weight: 700;
@@ -206,9 +206,9 @@ export function ensureEpubToPdfStyles() {
       cursor: not-allowed;
     }
     .tep-btn--primary {
-      background: var(--accent);
-      border-color: var(--accent);
-      color: var(--accent-text);
+      background: var(--accent, #274c77);
+      border-color: var(--accent, #274c77);
+      color: #ffffff;
     }
     .tep-btn--lg {
       min-height: 44px;
@@ -226,15 +226,15 @@ export function ensureEpubToPdfStyles() {
       width: 92px;
       aspect-ratio: 3 / 4;
       border-radius: 8px;
-      border: 1px solid var(--border);
-      background: var(--bg-app);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.18));
+      background: var(--bg-app, #ede8dc);
       overflow: hidden;
       display: flex;
       align-items: center;
       justify-content: center;
       font-size: 12px;
       font-weight: 800;
-      color: var(--accent);
+      color: var(--accent, #274c77);
     }
     .tep-cover-box img {
       width: 100%;
@@ -253,9 +253,9 @@ export function ensureEpubToPdfStyles() {
       height: 34px;
       padding: 0 9px;
       border-radius: 8px;
-      border: 1px solid var(--border);
-      background: var(--bg-app);
-      color: var(--text-main);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.18));
+      background: var(--bg-app, #f5f1e8);
+      color: var(--text-main, #1f2328);
       font-family: inherit;
       font-size: 12.8px;
       font-weight: 600;
@@ -266,9 +266,9 @@ export function ensureEpubToPdfStyles() {
       height: 36px;
       padding: 0 9px;
       border-radius: 8px;
-      border: 1px solid var(--border);
-      background-color: var(--bg-app);
-      color: var(--text-main);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.18));
+      background-color: var(--bg-app, #f5f1e8);
+      color: var(--text-main, #1f2328);
       font-family: inherit;
       font-size: 12.8px;
       font-weight: 600;
@@ -282,8 +282,8 @@ export function ensureEpubToPdfStyles() {
     .tep-stat-chip {
       padding: 3px 8px;
       border-radius: 999px;
-      background: var(--accent-soft);
-      color: var(--accent);
+      background: var(--accent-soft, rgba(39, 76, 119, 0.11));
+      color: var(--accent, #274c77);
       font-size: 11.5px;
       font-weight: 700;
     }
@@ -300,7 +300,7 @@ export function ensureEpubToPdfStyles() {
     .tep-field label {
       font-size: 12px;
       font-weight: 700;
-      color: var(--text-muted);
+      color: var(--text-muted, #5a616a);
     }
     .tep-presets-grid {
       display: grid;
@@ -311,9 +311,9 @@ export function ensureEpubToPdfStyles() {
       text-align: left;
       padding: 11px 12px;
       border-radius: 10px;
-      border: 1.5px solid var(--border);
-      background: var(--bg-app);
-      color: var(--text-main);
+      border: 1.5px solid var(--border, rgba(31, 35, 40, 0.15));
+      background: var(--bg-app, #f5f1e8);
+      color: var(--text-main, #1f2328);
       font-family: inherit;
       cursor: pointer;
       display: flex;
@@ -322,8 +322,8 @@ export function ensureEpubToPdfStyles() {
       transition: border-color 0.14s ease, background-color 0.14s ease;
     }
     .tep-preset-card.is-active {
-      border-color: var(--accent);
-      background: var(--accent-soft);
+      border-color: var(--accent, #274c77);
+      background: var(--accent-soft, rgba(39, 76, 119, 0.10));
     }
     .tep-preset-head {
       display: flex;
@@ -338,22 +338,22 @@ export function ensureEpubToPdfStyles() {
       font-weight: 700;
       padding: 2px 7px;
       border-radius: 999px;
-      background: var(--bg-surface);
-      color: var(--text-muted);
-      border: 1px solid var(--border);
+      background: var(--bg-surface, #fbf9f4);
+      color: var(--text-muted, #5a616a);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
       white-space: nowrap;
     }
     .tep-preset-card.is-active .tep-preset-badge {
-      background: var(--accent);
-      color: var(--accent-text);
-      border-color: var(--accent);
+      background: var(--accent, #274c77);
+      color: #ffffff;
+      border-color: var(--accent, #274c77);
     }
     .tep-chapters-list {
       max-height: 170px;
       overflow-y: auto;
       border-radius: 8px;
-      border: 1px solid var(--border);
-      background: var(--bg-app);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.12));
+      background: var(--bg-app, #f5f1e8);
       padding: 6px 8px;
       display: flex;
       flex-direction: column;
@@ -364,12 +364,12 @@ export function ensureEpubToPdfStyles() {
       display: flex;
       justify-content: space-between;
       gap: 8px;
-      border-bottom: 1px dashed var(--border);
+      border-bottom: 1px dashed var(--border, rgba(31, 35, 40, 0.1));
       padding-bottom: 3px;
     }
     .tep-result-box {
       border-radius: 11px;
-      border: 1.5px solid var(--accent);
+      border: 1.5px solid #2e7d32;
       background: rgba(46, 125, 50, 0.09);
       padding: 12px 14px;
       display: flex;
@@ -380,7 +380,7 @@ export function ensureEpubToPdfStyles() {
       border-radius: 10px;
       border: 1px solid rgba(198, 40, 40, 0.45);
       background: rgba(198, 40, 40, 0.08);
-      color: var(--danger);
+      color: #b71c1c;
       padding: 10px 12px;
       font-size: 12.5px;
       font-weight: 600;
@@ -404,13 +404,13 @@ export function ensureEpubToPdfStyles() {
       width: 100%;
       height: 7px;
       border-radius: 999px;
-      background: var(--bg-app);
-      border: 1px solid var(--border);
+      background: var(--bg-app, #ede8dc);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.12));
       overflow: hidden;
     }
     .tep-progress-fill {
       height: 100%;
-      background: var(--accent);
+      background: var(--accent, #274c77);
       transition: width 0.25s ease;
     }
     .tep-queue-list {
@@ -428,12 +428,12 @@ export function ensureEpubToPdfStyles() {
       gap: 10px;
       padding: 8px 10px;
       border-radius: 9px;
-      border: 1px solid var(--border);
-      background: var(--bg-app);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
+      background: var(--bg-app, #f5f1e8);
     }
     .tep-q-item.is-running {
-      border-color: var(--accent);
-      background: var(--accent-soft);
+      border-color: var(--accent, #274c77);
+      background: var(--accent-soft, rgba(39, 76, 119, 0.1));
     }
     .tep-q-item.is-done {
       border-color: rgba(46, 125, 50, 0.35);
@@ -457,7 +457,7 @@ export function ensureEpubToPdfStyles() {
     }
     .tep-q-meta {
       font-size: 11.4px;
-      color: var(--text-muted);
+      color: var(--text-muted, #5a616a);
       font-variant-numeric: tabular-nums;
     }
     .tep-q-badge {
@@ -470,9 +470,9 @@ export function ensureEpubToPdfStyles() {
       background: var(--bg-surface);
       color: var(--text-muted);
     }
-    .tep-q-badge.is-running { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
-    .tep-q-badge.is-done { background: rgba(46, 125, 50, 0.14); color: var(--accent); border-color: rgba(46, 125, 50, 0.35); }
-    .tep-q-badge.is-error { background: rgba(198, 40, 40, 0.12); color: var(--danger); border-color: rgba(198, 40, 40, 0.35); }
+    .tep-q-badge.is-running { background: var(--accent); color: #fff; border-color: var(--accent); }
+    .tep-q-badge.is-done { background: rgba(46, 125, 50, 0.14); color: #1b5e20; border-color: rgba(46, 125, 50, 0.35); }
+    .tep-q-badge.is-error { background: rgba(198, 40, 40, 0.12); color: #b71c1c; border-color: rgba(198, 40, 40, 0.35); }
     .tep-q-actions {
       display: inline-flex;
       align-items: center;
@@ -633,7 +633,7 @@ export function createToolsEpubToPdf({
           <div class="tep-stats-bar">
             <span class="tep-stat-chip">Pendentes: ${c.pending}</span>
             <span class="tep-stat-chip">Concluídos: ${c.done}</span>
-            ${c.errors > 0 ? `<span class="tep-stat-chip" style="color:var(--danger);background:rgba(198,40,40,0.1);">Erros: ${c.errors}</span>` : ''}
+            ${c.errors > 0 ? `<span class="tep-stat-chip" style="color:#b71c1c;background:rgba(198,40,40,0.1);">Erros: ${c.errors}</span>` : ''}
           </div>
         ` : ''}
 
@@ -819,7 +819,7 @@ export function createToolsEpubToPdf({
 
             ${lastResult ? `
               <div class="tep-result-box">
-                <strong style="color:var(--accent);">PDF editorial gerado com sucesso!</strong>
+                <strong style="color:#1b5e20;">PDF editorial gerado com sucesso!</strong>
                 <div class="tep-muted" style="color:var(--text-main);">
                   <strong>Arquivo:</strong> ${escapeHtml(lastResult.fileName)}<br/>
                   <strong>Páginas:</strong> ${lastResult.pageCount} • <strong>Tamanho:</strong> ${formatBytes(lastResult.sizeBytes)} • <strong>Tempo:</strong> ${((lastResult.elapsedMs || 0) / 1000).toFixed(1).replace('.', ',')}s<br/>

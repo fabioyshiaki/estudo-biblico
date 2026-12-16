@@ -40,9 +40,9 @@ export function ensureNotebookV2ExtraStyles() {
       padding: 1px 6px;
       margin: 0 2px;
       border-radius: var(--v3-radius-tag, 6px);
-      border: 1px solid var(--accent);
-      background: var(--accent-soft);
-      color: var(--accent);
+      border: 1px solid var(--accent, #274c77);
+      background: var(--accent-soft, rgba(39, 76, 119, 0.12));
+      color: var(--accent, #274c77);
       font-family: var(--font-ui, system-ui, sans-serif);
       font-size: 11.5px;
       font-weight: 700;
@@ -58,8 +58,8 @@ export function ensureNotebookV2ExtraStyles() {
       flex-wrap: wrap;
       padding: 8px 10px;
       border-radius: var(--v3-radius-ctrl, 8px);
-      border: 1px solid var(--accent);
-      background: var(--accent-soft);
+      border: 1px solid var(--accent, #274c77);
+      background: var(--accent-soft, rgba(39, 76, 119, 0.09));
       margin-bottom: 8px;
       font-size: 12.4px;
     }
@@ -150,7 +150,7 @@ export function createNotebookStudioController({ onStateChange = () => {} } = {}
           ` : ''}
 
           ${state.errorMsg ? `
-            <div style="color:var(--danger);font-size:13px;font-weight:600;">${escapeHtml(state.errorMsg)}</div>
+            <div style="color:#b91c1c;font-size:13px;font-weight:600;">${escapeHtml(state.errorMsg)}</div>
           ` : ''}
         </section>
 

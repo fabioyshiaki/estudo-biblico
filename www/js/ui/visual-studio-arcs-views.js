@@ -205,11 +205,11 @@ export function buildRefsCompareHtml(data, { bookA = 45, bookB = 48 } = {}) {
 
       <div class="vs-arc-sides-grid">
         <div class="vs-arc-side-box vs-arc-side-box--src">
-          <strong style="font-size:11.5px;text-transform:none;color:#2563eb;">Livro A</strong>
+          <strong style="font-size:11.5px;text-transform:uppercase;color:#2563eb;">Livro A</strong>
           <select class="vs-select" id="vs-ref-cmp-a">${bookOptionsHtml(bA)}</select>
         </div>
         <div class="vs-arc-side-box vs-arc-side-box--tgt">
-          <strong style="font-size:11.5px;text-transform:none;color:#0d9488;">Livro B</strong>
+          <strong style="font-size:11.5px;text-transform:uppercase;color:#0d9488;">Livro B</strong>
           <select class="vs-select" id="vs-ref-cmp-b">${bookOptionsHtml(bB)}</select>
         </div>
       </div>

@@ -69,23 +69,23 @@ export function ensureMapRoutesStyles() {
       flex: 1;
       padding: 7px 8px;
       border-radius: 8px;
-      border: 1px solid var(--border);
-      background: var(--bg-surface);
-      color: var(--text-main);
+      border: 1px solid var(--border-color, rgba(0, 0, 0, 0.14));
+      background: var(--bg-main, #ffffff);
+      color: var(--text-main, #1f242b);
       font-size: 12px;
       font-weight: 700;
       white-space: nowrap;
       cursor: pointer;
     }
     .mrp-tab-btn.is-active {
-      border-color: var(--accent);
-      background: var(--accent);
-      color: var(--accent-text);
+      border-color: #2561a0;
+      background: #2561a0;
+      color: #ffffff;
     }
     [data-theme="dark"] .mrp-tab-btn.is-active {
-      border-color: var(--accent);
-      background: var(--accent);
-      color: var(--accent-text);
+      border-color: #6ea8e8;
+      background: #2d6cb0;
+      color: #ffffff;
     }
     .mrp-scroll {
       display: flex;
@@ -121,23 +121,23 @@ export function ensureMapRoutesStyles() {
       min-height: 28px;
       padding: 4px 10px;
       border-radius: 999px;
-      border: 1px solid var(--border);
-      background: var(--bg-surface);
-      color: var(--text-main);
+      border: 1px solid var(--border-color, rgba(0, 0, 0, 0.16));
+      background: var(--bg-main, #ffffff);
+      color: var(--text-main, #1f242b);
       font-size: 12px;
       font-weight: 600;
       white-space: nowrap;
       cursor: pointer;
     }
     .mrp-era-chip.is-active {
-      border-color: var(--accent);
-      background: var(--accent);
-      color: var(--accent-text);
+      border-color: #2561a0;
+      background: #2561a0;
+      color: #ffffff;
     }
     [data-theme="dark"] .mrp-era-chip.is-active {
-      border-color: var(--accent);
-      background: var(--accent);
-      color: var(--accent-text);
+      border-color: #6ea8e8;
+      background: #2d6cb0;
+      color: #ffffff;
     }
     .mrp-layer-toggles {
       display: flex;
@@ -151,9 +151,9 @@ export function ensureMapRoutesStyles() {
       gap: 5px;
       padding: 5px 10px;
       border-radius: 999px;
-      border: 1px solid var(--border);
-      background: var(--bg-surface);
-      color: var(--text-main);
+      border: 1px solid var(--border-color, rgba(0, 0, 0, 0.16));
+      background: var(--bg-main, #ffffff);
+      color: var(--text-main, #1f242b);
       font-size: 12px;
       font-weight: 600;
       cursor: pointer;
@@ -196,10 +196,10 @@ export function ensureMapRoutesStyles() {
       gap: 4px;
       padding: 8px 10px;
       border-radius: 10px;
-      border: 1px solid var(--border);
+      border: 1px solid var(--border-color, rgba(0, 0, 0, 0.12));
       border-left: 4px solid var(--mrp-color, #2561a0);
-      background: var(--bg-surface);
-      color: var(--text-main);
+      background: var(--bg-main, #ffffff);
+      color: var(--text-main, #1f242b);
       text-align: left;
       cursor: pointer;
     }
@@ -224,7 +224,7 @@ export function ensureMapRoutesStyles() {
       padding: 2px 6px;
       border-radius: 999px;
       background: rgba(0, 0, 0, 0.06);
-      color: var(--text-muted);
+      color: var(--map-muted, #5f6975);
       white-space: nowrap;
     }
     .mrp-journey-card.is-active .mrp-journey-badge {
@@ -233,7 +233,7 @@ export function ensureMapRoutesStyles() {
     }
     .mrp-journey-sub {
       font-size: 11.2px;
-      color: var(--text-muted);
+      color: var(--map-muted, #626d7a);
       line-height: 1.3;
     }
     .mrp-trad-badge {
@@ -273,8 +273,8 @@ export function ensureMapRoutesStyles() {
     .mrp-tour-box {
       padding: 10px 12px;
       border-radius: 10px;
-      border: 1px solid var(--border);
-      background: var(--bg-surface);
+      border: 1px solid var(--border-color, rgba(0, 0, 0, 0.12));
+      background: var(--bg-main, #ffffff);
       display: flex;
       flex-direction: column;
       gap: 8px;
@@ -295,9 +295,9 @@ export function ensureMapRoutesStyles() {
     .mrp-btn-sm {
       padding: 4px 9px;
       border-radius: 7px;
-      border: 1px solid var(--border);
-      background: var(--bg-surface);
-      color: var(--text-main);
+      border: 1px solid var(--border-color, rgba(0, 0, 0, 0.16));
+      background: var(--bg-surface, #f7f6f2);
+      color: var(--text-main, #1f242b);
       font-size: 11.5px;
       font-weight: 600;
       cursor: pointer;
@@ -309,9 +309,9 @@ export function ensureMapRoutesStyles() {
     .mrp-btn-primary-sm {
       padding: 5px 10px;
       border-radius: 7px;
-      border: 1px solid var(--accent);
-      background: var(--accent);
-      color: var(--accent-text);
+      border: 1px solid #2561a0;
+      background: #2561a0;
+      color: #ffffff;
       font-size: 11.5px;
       font-weight: 600;
       cursor: pointer;
@@ -321,19 +321,19 @@ export function ensureMapRoutesStyles() {
       border-radius: 7px;
       border: 1px solid rgba(185, 45, 38, 0.35);
       background: rgba(185, 45, 38, 0.08);
-      color: var(--danger);
+      color: #a12922;
       font-size: 11.5px;
       font-weight: 600;
       cursor: pointer;
     }
     [data-theme="dark"] .mrp-btn-danger-sm {
-      color: var(--danger);
+      color: #ff9b93;
       border-color: rgba(255, 155, 147, 0.36);
     }
     .mrp-stop-detail {
       padding: 8px 10px;
       border-radius: 8px;
-      background: var(--bg-subtle);
+      background: var(--bg-subtle, rgba(0, 0, 0, 0.04));
       display: flex;
       flex-direction: column;
       gap: 6px;
@@ -349,7 +349,7 @@ export function ensureMapRoutesStyles() {
     .mrp-stop-note {
       font-size: 12.5px;
       line-height: 1.42;
-      color: var(--text-main);
+      color: var(--text-main, #252c35);
     }
     .mrp-chips-row {
       display: flex;
@@ -360,9 +360,9 @@ export function ensureMapRoutesStyles() {
     .mrp-sec-lbl {
       font-size: 10.5px;
       font-weight: 700;
-      text-transform: none;
+      text-transform: uppercase;
       letter-spacing: 0.04em;
-      color: var(--text-muted);
+      color: var(--map-muted, #66707d);
     }
     .mrp-ref-chip {
       display: inline-flex;
@@ -372,13 +372,13 @@ export function ensureMapRoutesStyles() {
       border-radius: 7px;
       border: 1px solid rgba(37, 97, 160, 0.32);
       background: rgba(37, 97, 160, 0.09);
-      color: var(--accent);
+      color: #2561a0;
       font-size: 11.5px;
       font-weight: 600;
       cursor: pointer;
     }
     [data-theme="dark"] .mrp-ref-chip {
-      color: var(--accent);
+      color: #8cc2ff;
       border-color: rgba(140, 194, 255, 0.36);
       background: rgba(140, 194, 255, 0.14);
     }
@@ -406,9 +406,9 @@ export function ensureMapRoutesStyles() {
       gap: 4px;
       padding: 3px 8px;
       border-radius: 999px;
-      border: 1px solid var(--border);
-      background: var(--bg-surface);
-      color: var(--text-main);
+      border: 1px solid var(--border-color, rgba(0, 0, 0, 0.15));
+      background: var(--bg-main, #ffffff);
+      color: var(--text-main, #1f242b);
       font-size: 11.5px;
       font-weight: 600;
       cursor: pointer;
@@ -428,9 +428,9 @@ export function ensureMapRoutesStyles() {
       gap: 4px;
       padding: 4px 8px;
       border-radius: 999px;
-      border: 1px solid var(--border);
-      background: var(--bg-surface);
-      color: var(--text-main);
+      border: 1px solid var(--border-color, rgba(0, 0, 0, 0.14));
+      background: var(--bg-surface, #f8f7f4);
+      color: var(--text-main, #1f242b);
       font-size: 11.5px;
       font-weight: 600;
       cursor: pointer;
@@ -447,7 +447,7 @@ export function ensureMapRoutesStyles() {
       gap: 10px;
       flex-wrap: wrap;
       font-size: 11px;
-      color: var(--text-muted);
+      color: var(--map-muted, #66707d);
     }
     .mrp-legend-line {
       display: inline-block;
@@ -473,9 +473,9 @@ export function ensureMapRoutesStyles() {
       gap: 4px;
       padding: 9px 11px;
       border-radius: 10px;
-      border: 1px solid var(--border);
-      background: var(--bg-surface);
-      color: var(--text-main);
+      border: 1px solid var(--border-color, rgba(0, 0, 0, 0.12));
+      background: var(--bg-main, #ffffff);
+      color: var(--text-main, #1f242b);
       text-align: left;
       cursor: pointer;
     }
@@ -531,7 +531,7 @@ export function ensureMapRoutesStyles() {
       font-size: 10px;
       font-weight: 700;
       letter-spacing: 0.03em;
-      text-transform: none;
+      text-transform: uppercase;
       color: #2c3e50;
       white-space: nowrap;
       pointer-events: none;
@@ -542,8 +542,8 @@ export function ensureMapRoutesStyles() {
     .mrp-pkg-card {
       padding: 9px 11px;
       border-radius: 10px;
-      border: 1px solid var(--border);
-      background: var(--bg-surface);
+      border: 1px solid var(--border-color, rgba(0, 0, 0, 0.12));
+      background: var(--bg-main, #ffffff);
       display: flex;
       flex-direction: column;
       gap: 6px;
@@ -562,7 +562,7 @@ export function ensureMapRoutesStyles() {
     .mrp-pkg-sub {
       font-size: 11.5px;
       line-height: 1.38;
-      color: var(--text-muted);
+      color: var(--map-muted, #626d7a);
     }
     .mrp-pkg-status {
       font-size: 11px;
@@ -571,7 +571,7 @@ export function ensureMapRoutesStyles() {
       border-radius: 999px;
       white-space: nowrap;
       background: rgba(0, 0, 0, 0.06);
-      color: var(--text-muted);
+      color: var(--map-muted, #5f6975);
     }
     .mrp-pkg-status.is-saved {
       background: rgba(31, 122, 90, 0.14);
@@ -590,7 +590,7 @@ export function ensureMapRoutesStyles() {
     }
     .mrp-progress-fill {
       height: 100%;
-      background: var(--accent);
+      background: #2561a0;
       transition: width 0.15s ease;
     }
     .mrp-storage-summary {
@@ -601,7 +601,7 @@ export function ensureMapRoutesStyles() {
       flex-wrap: wrap;
       padding: 8px 10px;
       border-radius: 9px;
-      background: var(--bg-subtle);
+      background: var(--bg-subtle, rgba(0, 0, 0, 0.04));
       font-size: 12px;
     }
     .mrp-custom-form {
@@ -610,8 +610,8 @@ export function ensureMapRoutesStyles() {
       gap: 6px;
       padding: 9px 11px;
       border-radius: 10px;
-      border: 1px dashed var(--border);
-      background: var(--bg-surface);
+      border: 1px dashed var(--border-color, rgba(0, 0, 0, 0.2));
+      background: var(--bg-main, #ffffff);
     }
   `;
   document.head.appendChild(style);
@@ -1263,7 +1263,7 @@ export function createMapRoutesController({
             </div>
           </div>
 
-          <div id="mrp-elevation-box" style="display:none;margin:6px 0;padding:8px 10px;border-radius:8px;border:1px solid var(--border);background:var(--bg-surface);font-size:12px;"></div>
+          <div id="mrp-elevation-box" style="display:none;margin:6px 0;padding:8px 10px;border-radius:8px;border:1px solid var(--border-color, rgba(0,0,0,0.14));background:var(--bg-main, #ffffff);font-size:12px;"></div>
 
           ${activeJourney.isTraditional
             ? '<div><span class="mrp-trad-badge">Rota tradicional — vários acampamentos possuem hipóteses alternativas debatidas</span></div>'
@@ -1438,7 +1438,7 @@ export function createMapRoutesController({
           ${offlineStatus.customGeoLayers.map((rec) => {
             const isOn = activeCustomKeys.has(rec.key);
             return `
-              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 0;border-top:1px solid var(--border);">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 0;border-top:1px solid var(--border-color, rgba(0,0,0,0.08));">
                 <button type="button" class="mrp-toggle-chip${isOn ? ' is-active' : ''}" data-mrp-custom-toggle="${escapeHtml(rec.key)}">
                   <span>${isOn ? '&#9745;' : '&#9744;'}</span>
                   <span>${escapeHtml(rec.title)} (${escapeHtml(formatBytes(rec.sizeBytes))})</span>

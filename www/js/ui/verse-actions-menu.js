@@ -143,7 +143,7 @@ export function ensureVerseActionsMenuStyles() {
       overflow: hidden;
       border-radius: 14px;
       border: 1px solid var(--border);
-      background: var(--bg-elevated);
+      background: var(--bg-elevated, var(--bg-surface));
       color: var(--text-main);
       box-shadow: 0 12px 32px rgba(15, 18, 24, 0.14), 0 2px 8px rgba(15, 18, 24, 0.06);
       font-family: var(--font-ui);
@@ -191,7 +191,7 @@ export function ensureVerseActionsMenuStyles() {
       transition: background 0.12s ease;
     }
     .vam-item:active {
-      background: var(--ms-dropdown-hover);
+      background: var(--ms-dropdown-hover, var(--accent-soft));
     }
     .vam-item-sub {
       font-size: 11.6px;
@@ -235,7 +235,7 @@ export function ensureVerseActionsMenuStyles() {
       border-radius: 10px;
       border: 1px solid var(--border);
       background: var(--bg-app);
-      font-family: var(--reader-font-family);
+      font-family: var(--reader-font-family, var(--font-serif));
       font-size: 15px;
       line-height: 1.58;
       max-height: 220px;
@@ -251,7 +251,7 @@ export function ensureVerseActionsMenuStyles() {
       border: 1px solid var(--border);
       background: var(--bg-app);
       color: var(--text-main);
-      font-family: var(--reader-font-family);
+      font-family: var(--reader-font-family, var(--font-serif));
       font-size: 16px;
       line-height: 1.6;
       box-sizing: border-box;
@@ -296,7 +296,7 @@ export function ensureVerseActionsMenuStyles() {
       background: var(--accent-soft);
     }
     .vam-cmp-text {
-      font-family: var(--reader-font-family);
+      font-family: var(--reader-font-family, var(--font-serif));
       font-size: 15.8px;
       line-height: 1.58;
       color: var(--text-main);

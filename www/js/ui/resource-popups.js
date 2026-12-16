@@ -118,7 +118,7 @@ export function ensureResourcePopupsStyles() {
     .rpop-btn--primary {
       background: var(--accent);
       border-color: var(--accent);
-      color: var(--accent-text);
+      color: var(--accent-text, #fff);
     }
     .rpop-btn:disabled {
       opacity: 0.42;
@@ -138,8 +138,8 @@ export function ensureResourcePopupsStyles() {
       transition: background 0.14s ease;
     }
     .rpop-verse-item.is-target {
-      background: var(--accent-soft);
-      box-shadow: inset 3px 0 0 var(--accent);
+      background: var(--accent-soft, rgba(39, 76, 119, 0.12));
+      box-shadow: inset 3px 0 0 var(--accent, #274c77);
     }
     .rpop-empty {
       padding: 20px 12px;
@@ -174,7 +174,7 @@ export function ensureResourcePopupsStyles() {
     .rpop-sec-chip.is-active {
       background: var(--accent);
       border-color: var(--accent);
-      color: var(--accent-text);
+      color: var(--accent-text, #fff);
     }
     .rpop-entry-card {
       margin-bottom: 12px;

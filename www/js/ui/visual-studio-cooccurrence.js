@@ -42,9 +42,9 @@ export function ensureVisualCooccurrenceStyles() {
       min-width: 170px;
       padding: 8px 11px;
       border-radius: 10px;
-      border: 1px solid var(--border);
-      background: var(--bg-app);
-      color: var(--text-main);
+      border: 1px solid var(--border, rgba(0, 0, 0, 0.16));
+      background: var(--bg-app, #f7f5f0);
+      color: var(--text-main, #1f242b);
       font-size: 13.5px;
       font-weight: 600;
     }
@@ -56,14 +56,14 @@ export function ensureVisualCooccurrenceStyles() {
       gap: 8px;
       padding: 8px 10px;
       border-radius: 10px;
-      border: 1px solid var(--border);
-      background: var(--bg-app);
-      color: var(--text-main);
+      border: 1px solid var(--border, rgba(0, 0, 0, 0.09));
+      background: var(--bg-app, #f7f5f0);
+      color: var(--text-main, #1f242b);
       text-align: left;
       cursor: pointer;
     }
     .vs-cooc-bar-row.is-selected {
-      border-color: var(--accent);
+      border-color: var(--accent, #2561a0);
       background: rgba(37, 97, 160, 0.11);
     }
     .vs-cooc-track {
@@ -78,9 +78,9 @@ export function ensureVisualCooccurrenceStyles() {
     .vs-cooc-orbit-tier {
       padding: 10px 11px;
       border-radius: 11px;
-      border: 1px solid var(--border);
+      border: 1px solid var(--border, rgba(0, 0, 0, 0.1));
       border-left-width: 4px;
-      background: var(--bg-app);
+      background: var(--bg-app, #f7f5f0);
       display: flex;
       flex-direction: column;
       gap: 7px;
@@ -88,27 +88,27 @@ export function ensureVisualCooccurrenceStyles() {
     .vs-cooc-pill {
       padding: 5px 10px;
       border-radius: 999px;
-      border: 1px solid var(--border);
-      background: var(--bg-surface);
-      color: var(--text-main);
+      border: 1px solid var(--border, rgba(0, 0, 0, 0.14));
+      background: var(--bg-surface, #ffffff);
+      color: var(--text-main, #1f242b);
       font-size: 12.5px;
       font-weight: 700;
       cursor: pointer;
     }
     .vs-cooc-pill.is-selected {
-      border-color: var(--accent);
-      background: var(--accent);
-      color: var(--accent-text);
+      border-color: var(--accent, #2561a0);
+      background: var(--accent, #2561a0);
+      color: #ffffff;
     }
     .vs-cooc-svg-wrap {
       width: 100%;
       overflow-x: auto;
       border-radius: 12px;
-      border: 1px solid var(--border);
-      background: var(--bg-app);
+      border: 1px solid var(--border, rgba(0, 0, 0, 0.1));
+      background: var(--bg-app, #f7f5f0);
       padding: 8px;
     }
-    [data-theme="dark"] .vs-cooc-svg-wrap { background: var(--bg-app); }
+    [data-theme="dark"] .vs-cooc-svg-wrap { background: #11161d; }
   `;
   document.head.appendChild(style);
 }
@@ -195,7 +195,7 @@ function buildCoocOrbitsHtml(data, selectedKey) {
 
   return `
     <div style="display:flex;flex-direction:column;gap:9px;">
-      <div style="padding:8px 11px;border-radius:10px;background:var(--accent);color:var(--accent-text);font-size:13px;font-weight:800;text-align:center;">
+      <div style="padding:8px 11px;border-radius:10px;background:var(--accent,#2561a0);color:#fff;font-size:13px;font-weight:800;text-align:center;">
         Núcleo: ${escapeHtml(data.centerTerm)} (${formatIntBr(data.anchorVerseCount)} versículos-âncora)
       </div>
       ${renderTier('Camada 1 — Núcleo Forte', 'Maior proximidade temática', '#2563eb', strong)}
@@ -228,7 +228,7 @@ function buildCoocRadialSvgInner(data, selectedKey) {
     lines.push(`<line x1="${CX}" y1="${CY}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" stroke="${isSel ? '#e11d48' : '#2563eb'}" stroke-opacity="${(0.25 + strength * 0.55).toFixed(2)}" stroke-width="${(1.2 + strength * 2.8).toFixed(1)}" style="pointer-events:none;"></line>`);
     nodes.push(`
       <g data-cooc-node="${escapeHtml(n.key)}" pointer-events="all" style="cursor:pointer;">
-        <circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${r.toFixed(1)}" fill="${isSel ? '#e11d48' : '#0d9488'}" fill-opacity="0.92" stroke="var(--bg-surface)" stroke-width="${isSel ? '2.5' : '1.5'}"></circle>
+        <circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${r.toFixed(1)}" fill="${isSel ? '#e11d48' : '#0d9488'}" fill-opacity="0.92" stroke="var(--bg-surface,#fff)" stroke-width="${isSel ? '2.5' : '1.5'}"></circle>
         <text x="${x.toFixed(1)}" y="${(y - 1).toFixed(1)}" text-anchor="middle" font-size="10.5" font-weight="800" fill="#ffffff" style="pointer-events:none;">${escapeHtml(n.label.slice(0, 12))}</text>
         <text x="${x.toFixed(1)}" y="${(y + 10).toFixed(1)}" text-anchor="middle" font-size="9" fill="#ffffff" opacity="0.92" style="pointer-events:none;">${n.count}×</text>
       </g>
@@ -240,7 +240,7 @@ function buildCoocRadialSvgInner(data, selectedKey) {
       <svg viewBox="0 0 ${W} ${H}" style="width:100%;max-width:520px;display:block;margin:0 auto;user-select:none;" role="img" aria-label="Grafo radial de coocorrência">
         ${lines.join('')}
         ${nodes.join('')}
-        <circle cx="${CX}" cy="${CY}" r="36" fill="#2563eb" stroke="var(--bg-surface)" stroke-width="2.5"></circle>
+        <circle cx="${CX}" cy="${CY}" r="36" fill="#2563eb" stroke="var(--bg-surface,#fff)" stroke-width="2.5"></circle>
         <text x="${CX}" y="${CY + 4}" text-anchor="middle" font-size="11.5" font-weight="900" fill="#ffffff">${escapeHtml(data.centerTerm.slice(0, 14))}</text>
       </svg>
     </div>
@@ -257,7 +257,7 @@ function buildCoocVizInnerHtml(data, selectedKey) {
       <div class="vs-seg-row">
         <button type="button" class="vs-chip-btn${coocVisualMode === 'bars' ? ' is-active' : ''}" data-cooc-vmode="bars" style="padding:4px 9px;font-size:11.5px;">Barras</button>
         <button type="button" class="vs-chip-btn${coocVisualMode === 'orbits' ? ' is-active' : ''}" data-cooc-vmode="orbits" style="padding:4px 9px;font-size:11.5px;">Órbitas</button>
-        <button type="button" class="vs-chip-btn${coocVisualMode === 'radial' ? ' is-active' : ''}" data-cooc-vmode="radial" style="padding:4px 9px;font-size:11.5px;">Teia Radial</button>
+        <button type="button" class="vs-chip-btn${coocVisualMode === 'radial' ? ' is-active' : ''}" data-cooc-vmode="radial" style="padding:4px 9px;font-size:11.5px;">&#65039; Teia Radial</button>
       </div>
       <span style="font-size:11px;color:var(--text-muted);">toque numa palavra para ver versículos</span>
     </div>
@@ -280,7 +280,7 @@ export function buildCoocNetworkSvgHtml(data, { selectedKey = '' } = {}) {
 export function buildCoocDetailPanelHtml(neighbor, data) {
   if (!neighbor || !data) return '';
   return `
-    <section class="vs-card" id="vs-cooc-detail-card" style="border:1.5px solid var(--accent);">
+    <section class="vs-card" id="vs-cooc-detail-card" style="border:1.5px solid var(--accent,#2561a0);">
       <div class="vs-card-head">
         <div>
           <div style="font-size:16px;font-weight:900;color:var(--accent);">
@@ -349,7 +349,7 @@ export function buildStrongTranslationsHtml(data, { selectedKey = '' } = {}) {
 export function buildStrongDetailPanelHtml(trObj, data) {
   if (!trObj || !data) return '';
   return `
-    <section class="vs-card" id="vs-strong-detail-card" style="border:1.5px solid var(--accent);">
+    <section class="vs-card" id="vs-strong-detail-card" style="border:1.5px solid var(--accent,#2561a0);">
       <div class="vs-card-head">
         <div>
           <div style="font-size:16px;font-weight:900;color:var(--accent);">${escapeHtml(data.strongCode)} &rarr; "${escapeHtml(trObj.label)}"</div>

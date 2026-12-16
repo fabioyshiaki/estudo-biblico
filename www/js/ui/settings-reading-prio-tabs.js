@@ -4,7 +4,7 @@
  * Inclui o painel de Backup Incremental no Google Drive (Fase 5 — OAuth 2.0 drive.file).
  */
 
-import { store, READER_FONTS } from '../core/store.js';
+import { store } from '../core/store.js';
 import { eventBus, EVENTS } from '../core/events.js';
 import {
   setActiveWorkspace,
@@ -132,9 +132,10 @@ export function createReadingPrioDataTabs({
     const showVerseBadges = prefs.showVerseBadges !== false;
 
     const themes = [
+      { id: 'paper', label: 'Papel' },
       { id: 'light', label: 'Claro' },
       { id: 'sepia', label: 'Sépia' },
-      { id: 'dark', label: 'Escuro' }
+      { id: 'dark', label: 'Noturno' }
     ];
 
     const lineHeights = [
@@ -170,14 +171,10 @@ export function createReadingPrioDataTabs({
         <div class="setting-row">
           <span>Família da fonte</span>
           <div class="cfg-segmented">
-            <button type="button" class="cfg-seg-btn${prefs.fontFamily === 'serif' ? ' is-active' : ''}" data-set-font="serif">Literata (serifa)</button>
-            <button type="button" class="cfg-seg-btn${prefs.fontFamily === 'sans' ? ' is-active' : ''}" data-set-font="sans">Inter (sem serifa)</button>
+            <button type="button" class="cfg-seg-btn${prefs.fontFamily === 'serif' ? ' is-active' : ''}" data-set-font="serif">Serifa</button>
+            <button type="button" class="cfg-seg-btn${prefs.fontFamily === 'sans' ? ' is-active' : ''}" data-set-font="sans">Sem serifa</button>
           </div>
         </div>
-        ${prefs.fontFamily !== 'serif' && prefs.fontFamily !== 'sans' ? `
-        <div class="setting-row">
-          <span style="color:var(--text-muted);">Fonte atual: ${escapeHtml((READER_FONTS.find((f) => f.id === prefs.fontFamily) || {}).label || prefs.fontFamily)} (escolhida no menu de leitura; tocar acima troca)</span>
-        </div>` : ''}
         <div class="setting-row">
           <span>Espaçamento entre linhas</span>
           <div class="cfg-segmented">
@@ -189,7 +186,7 @@ export function createReadingPrioDataTabs({
           </div>
         </div>
         <div class="setting-row">
-          <label for="chk-justify" style="cursor:pointer;">Texto justificado (com hifenização)</label>
+          <label for="chk-justify" style="cursor:pointer;">Texto justificado</label>
           <input type="checkbox" class="cfg-switch" id="chk-justify" ${prefs.justifyText ? 'checked' : ''} />
         </div>
       </div>
@@ -475,7 +472,7 @@ export function createReadingPrioDataTabs({
       <div class="settings-card">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
           <div class="row-title">Backup na Nuvem (Google Drive)</div>
-          <span style="font-size:11.5px;font-weight:700;padding:2px 8px;border-radius:6px;border:1px solid var(--border);background:${connected ? 'rgba(21,128,61,0.14)' : 'var(--bg-app)'};color:${connected ? 'var(--accent)' : 'var(--text-muted)'};">
+          <span style="font-size:11.5px;font-weight:700;padding:2px 8px;border-radius:6px;border:1px solid var(--border);background:${connected ? 'rgba(21,128,61,0.14)' : 'var(--bg-app)'};color:${connected ? '#15803d' : 'var(--text-muted)'};">
             ${connected ? 'Conectado' : 'Não conectado'}
           </span>
         </div>
@@ -498,7 +495,7 @@ export function createReadingPrioDataTabs({
         ` : ''}
 
         ${driveError ? `
-          <div class="browser-path" style="margin:0 0 9px;border-color:var(--danger);color:var(--danger);font-weight:600;">
+          <div class="browser-path" style="margin:0 0 9px;border-color:#b91c1c;color:#b91c1c;font-weight:600;">
             ${escapeHtml(driveError)}
           </div>
         ` : ''}

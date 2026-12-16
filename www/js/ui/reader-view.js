@@ -137,18 +137,16 @@ function ensureReaderMaculaStyles() {
     .verse-speaker-tag {
       display: inline-flex;
       align-items: center;
-      min-height: 24px;
-      font-family: var(--font-ui);
-      font-size: 12px;
-      font-weight: 600;
-      line-height: 1;
-      padding: 0 7px;
+      font-size: 11px;
+      font-weight: 700;
+      line-height: 1.35;
+      padding: 1px 7px;
       margin-right: 6px;
-      border-radius: var(--radius-control, 8px);
-      vertical-align: middle;
-      color: var(--text-muted);
-      background: var(--bg-subtle);
-      border: 1px solid var(--border);
+      border-radius: 999px;
+      vertical-align: 1px;
+      color: var(--v-spk-col, #2563eb);
+      background: color-mix(in srgb, var(--v-spk-col, #2563eb) 11%, transparent);
+      border: 1px solid color-mix(in srgb, var(--v-spk-col, #2563eb) 28%, transparent);
     }
   `;
   document.head.appendChild(style);
@@ -164,7 +162,7 @@ function ensureShebanqActionStyles() {
     .shb-freq,
     .shb-freq.is-clickable {
       cursor: pointer;
-      color: var(--accent);
+      color: var(--accent, #2561a0);
       text-decoration: underline dotted rgba(37, 97, 160, 0.55);
       text-underline-offset: 2px;
       border-radius: 4px;
@@ -182,14 +180,14 @@ function ensureShebanqActionStyles() {
     [data-theme="midnight"] .shb-freq.is-clickable,
     [data-theme="oled"] .shb-freq,
     [data-theme="oled"] .shb-freq.is-clickable {
-      color: var(--accent);
+      color: #8cc2ff;
       text-decoration-color: rgba(140, 194, 255, 0.55);
     }
     [data-theme="sepia"] .shb-freq,
     [data-theme="sepia"] .shb-freq.is-clickable,
     [data-theme="parchment"] .shb-freq,
     [data-theme="parchment"] .shb-freq.is-clickable {
-      color: var(--accent);
+      color: #7c4a1d;
       text-decoration-color: rgba(124, 74, 29, 0.52);
     }
     .shb-lemma.is-clickable {
@@ -204,22 +202,6 @@ function ensureShebanqActionStyles() {
     }
   `;
   document.head.appendChild(style);
-}
-
-/**
- * Tipografia da leitura (docs/design.md): alinhado à esquerda por padrão;
- * justificado só quando o usuário escolheu nas preferências — e aí com
- * hifenização automática em pt-BR (classe .is-justified no contêiner,
- * regras em reader.css) para não abrir buracos entre palavras.
- * Não altera a preferência salva: apenas reflete o que já está salvo.
- */
-let readerTypographySyncBound = false;
-function syncReaderTypographyClass(prefs = store.getPrefs()) {
-  if (typeof document === 'undefined') return;
-  const container = document.getElementById('reader-content');
-  if (!container) return;
-  container.setAttribute('lang', 'pt-BR');
-  container.classList.toggle('is-justified', Boolean(prefs && prefs.justifyText));
 }
 
 function stripHebrewMarks(str) {
@@ -601,11 +583,6 @@ export function initReaderView(opts = {}) {
   ensureOriginalSourceBadgesStyles();
   ensureReaderMaculaStyles();
   ensureVerseActionsMenuStyles();
-  syncReaderTypographyClass();
-  if (!readerTypographySyncBound) {
-    readerTypographySyncBound = true;
-    eventBus.on(EVENTS.PREFS_CHANGED, (prefs) => syncReaderTypographyClass(prefs));
-  }
 
   const container = document.getElementById('reader-content');
   if (!container) return;
@@ -1692,7 +1669,6 @@ export async function renderReader({ resetScroll = true, restoreScrollTop = null
     const hasInterlinear = verses.some((v) => v.html.includes('il-block'));
     const container = document.getElementById('reader-content');
     if (container) {
-      syncReaderTypographyClass(prefs);
       container.classList.toggle('has-interlinear', hasInterlinear);
       container.innerHTML = buildFullChapterHtml(targetBook, targetChapter, verses, chapterEditsMap, prefs);
     }

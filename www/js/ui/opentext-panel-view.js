@@ -39,24 +39,24 @@ export function ensureOpenTextPanelStyles() {
     .mac-ot-fulltext {
       padding: 10px 13px;
       border-radius: 9px;
-      border: 1px solid var(--border);
-      background: var(--bg-surface);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
+      background: var(--bg-surface, #ffffff);
       font-size: 17.5px;
       line-height: 1.65;
-      color: var(--text-main);
+      color: var(--text-main, #1f2328);
       user-select: text;
     }
     .mac-ot-note {
       font-size: 11.4px;
-      color: var(--text-muted);
+      color: var(--text-muted, #5a616a);
       line-height: 1.42;
     }
     .mac-ot-clause {
       padding: 10px 12px;
       border-radius: 9px;
-      border: 1px solid var(--border);
-      border-left: 4px solid var(--accent);
-      background: var(--bg-app);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
+      border-left: 4px solid #0d9488;
+      background: var(--bg-app, #f5f1e8);
       display: flex;
       flex-direction: column;
       gap: 7px;
@@ -87,7 +87,7 @@ export function ensureOpenTextPanelStyles() {
       border-radius: 7px;
       border: 1px solid var(--fn-col, #0d9488);
       border-top: 3px solid var(--fn-col, #0d9488);
-      background: var(--bg-surface);
+      background: var(--bg-surface, #ffffff);
       gap: 2px;
       max-width: 100%;
     }
@@ -95,13 +95,13 @@ export function ensureOpenTextPanelStyles() {
       font-size: 9.9px;
       font-weight: 800;
       color: var(--fn-col, #0d9488);
-      text-transform: none;
+      text-transform: uppercase;
       letter-spacing: 0.02em;
     }
     .mac-ot-comp-txt {
       font-size: 15.5px;
       font-weight: 700;
-      color: var(--text-main);
+      color: var(--text-main, #1f2328);
       line-height: 1.4;
       word-break: break-word;
     }
@@ -129,7 +129,7 @@ export function ensureOpenTextPanelStyles() {
       border-radius: 6px;
       border: 1px solid rgba(13, 148, 136, 0.42);
       background: rgba(13, 148, 136, 0.1);
-      color: var(--accent);
+      color: #0f766e;
       font-size: 11.4px;
       font-weight: 800;
       cursor: pointer;
@@ -279,7 +279,7 @@ export function createOpenTextPanelController({
       <div style="display:flex;flex-direction:column;gap:8px;">
         ${clauses.map((cl) => {
           const indentPx = Math.min(3, Math.max(0, (cl.level || 1) - 1)) * 14;
-          const levelColor = cl.level > 1 ? 'var(--accent)' : 'var(--accent)';
+          const levelColor = cl.level > 1 ? '#0284c7' : '#0d9488';
           return `
             <article class="mac-ot-clause" style="margin-left:${indentPx}px;border-left-color:${levelColor};">
               <div class="mac-card-head">
@@ -385,11 +385,11 @@ export function createOpenTextPanelController({
         }).join('')}
       </div>
 
-      <section class="mac-card mac-card--accent" style="border-color:var(--accent);">
+      <section class="mac-card mac-card--accent" style="border-color:#0d9488;">
         <div class="mac-card-head">
           <div>
             <span class="mac-card-title" style="font-size:19px;">${escapeHtml(tok.lemma || tok.surface)}</span>
-            ${tok.posPt ? `<div style="font-size:12px;color:var(--accent);font-weight:700;">${escapeHtml(tok.posPt)}${tok.clauseFunc ? ` • ${escapeHtml(tok.clauseFuncPt)}` : ''}</div>` : ''}
+            ${tok.posPt ? `<div style="font-size:12px;color:#0d9488;font-weight:700;">${escapeHtml(tok.posPt)}${tok.clauseFunc ? ` • ${escapeHtml(tok.clauseFuncPt)}` : ''}</div>` : ''}
           </div>
           <span style="font-size:11.5px;color:var(--text-muted);font-weight:700;">Token ${state.selectedTokenIdx + 1}/${tokens.length}</span>
         </div>
@@ -420,14 +420,14 @@ export function createOpenTextPanelController({
       return '<div class="mac-card" style="text-align:center;padding:24px;">Consultando OpenText.org (SFL NT) off-line...</div>';
     }
     if (state.error) {
-      return `<div class="mac-card"><div class="mac-card-title" style="color:var(--danger);">Erro ao consultar OpenText</div><div style="color:var(--text-muted);">${escapeHtml(state.error)}</div></div>`;
+      return `<div class="mac-card"><div class="mac-card-title" style="color:#b91c1c;">Erro ao consultar OpenText</div><div style="color:var(--text-muted);">${escapeHtml(state.error)}</div></div>`;
     }
     const bnd = state.bundle;
     if (!bnd || !bnd.available) {
       return '<div class="mac-card">Base <code>opentext_nt.db</code> não disponível no momento.</div>';
     }
 
-    const col = (state.dbInfo && state.dbInfo.accentColor) || 'var(--accent)';
+    const col = (state.dbInfo && state.dbInfo.accentColor) || '#0d9488';
     const bannerHtml = `
       <div class="mac-ext-banner" style="--src-col:${escapeHtml(col)};">
         <div class="mac-ext-banner-head">

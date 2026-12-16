@@ -206,7 +206,7 @@ function ensureNavModalStyles() {
       border-radius: 9px;
       border: 1px solid var(--accent);
       background: var(--accent);
-      color: var(--accent-text);
+      color: var(--accent-text, #ffffff);
       font-family: var(--font-ui);
       font-size: 13px;
       font-weight: 600;
@@ -453,16 +453,16 @@ function openModulePickerModal({
       const extraMeta = isWikipediaModule(m)
         ? 'Online • Pesquisa livre'
         : [m.language, m.hasStrongs ? 'Strong' : ''].filter(Boolean).join(' • ');
-      // Linha plana: título + uma linha de metadados (descrição • idioma);
-      // o nome do arquivo fica no title, sem caixa própria.
-      const metaLine = [secondaryLabel, extraMeta].filter(Boolean).join(' • ');
-      const rowTitle = [mainLabel, metaLine, m.fileName].filter(Boolean).join(' — ');
+      const fileLine = isWikipediaModule(m)
+        ? extraMeta
+        : [m.fileName, extraMeta].filter(Boolean).join(' • ');
 
       return `
         <div class="module-row ${isActive ? 'active' : ''}">
-          <button type="button" class="row-main" data-select-path="${escapeHtml(m.path)}" title="${escapeHtml(rowTitle)}">
+          <button type="button" class="row-main" data-select-path="${escapeHtml(m.path)}">
             <div class="row-title">${escapeHtml(mainLabel)}</div>
-            ${metaLine ? `<div class="row-sub">${escapeHtml(metaLine)}</div>` : ''}
+            ${secondaryLabel ? `<div class="row-sub">${escapeHtml(secondaryLabel)}</div>` : ''}
+            ${fileLine ? `<div class="row-file">${escapeHtml(fileLine)}</div>` : ''}
           </button>
           <button
             type="button"
@@ -471,7 +471,6 @@ function openModulePickerModal({
             data-fav-path="${escapeHtml(m.path)}"
             data-fav-next="${m.isFavorite ? '0' : '1'}"
             aria-label="Favoritar módulo"
-            aria-pressed="${m.isFavorite ? 'true' : 'false'}"
           >${m.isFavorite ? '&#9733;' : '&#9734;'}</button>
         </div>
       `;
@@ -797,16 +796,17 @@ export function openDictionaryPickerModal({
       const extraMeta = isWikipediaModule(m)
         ? 'Online • Pesquisa livre'
         : [m.language, m.hasStrongs ? 'Strong' : ''].filter(Boolean).join(' • ');
-      // Linha plana: título + uma linha de metadados
-      // (descrição • idioma • verbete); arquivo só no title.
-      const metaLine = [secondaryLabel, extraMeta, matchLine].filter(Boolean).join(' • ');
-      const rowTitle = [mainLabel, metaLine, m.fileName].filter(Boolean).join(' — ');
+      const fileLine = isWikipediaModule(m)
+        ? extraMeta
+        : [m.fileName, extraMeta].filter(Boolean).join(' • ');
 
       return `
         <div class="module-row ${isActive ? 'active' : ''}">
-          <button type="button" class="row-main" data-select-path="${escapeHtml(m.path)}" title="${escapeHtml(rowTitle)}">
+          <button type="button" class="row-main" data-select-path="${escapeHtml(m.path)}">
             <div class="row-title">${escapeHtml(mainLabel)}</div>
-            ${metaLine ? `<div class="row-sub">${escapeHtml(metaLine)}</div>` : ''}
+            ${secondaryLabel ? `<div class="row-sub">${escapeHtml(secondaryLabel)}</div>` : ''}
+            ${matchLine ? `<div class="row-file" style="color:var(--accent);font-weight:600;">${escapeHtml(matchLine)}</div>` : ''}
+            ${fileLine ? `<div class="row-file">${escapeHtml(fileLine)}</div>` : ''}
           </button>
           <button
             type="button"
@@ -815,7 +815,6 @@ export function openDictionaryPickerModal({
             data-fav-path="${escapeHtml(m.path)}"
             data-fav-next="${m.isFavorite ? '0' : '1'}"
             aria-label="Favoritar módulo"
-            aria-pressed="${m.isFavorite ? 'true' : 'false'}"
           >${m.isFavorite ? '&#9733;' : '&#9734;'}</button>
         </div>
       `;

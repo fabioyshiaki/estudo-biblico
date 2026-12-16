@@ -1179,7 +1179,7 @@ export function openUnifiedSearchModal({
     if (errorText) {
       container.innerHTML = `
         <div class="ms-status-card">
-          <div class="ms-status-note" style="color:var(--text-red-letter);">${escapeHtml(errorText)}</div>
+          <div class="ms-status-note" style="color:var(--text-red-letter, #c62828);">${escapeHtml(errorText)}</div>
           <button type="button" class="secondary-btn" id="ms-err-logs">Abrir Logs</button>
         </div>
       `;

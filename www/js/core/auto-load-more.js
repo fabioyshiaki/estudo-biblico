@@ -24,7 +24,7 @@ function ensureAutoLoadStyles() {
       margin-top: 4px;
       font-size: 12.2px;
       font-weight: 600;
-      color: var(--text-muted);
+      color: var(--text-muted, #64748b);
       text-align: center;
       user-select: none;
       box-sizing: border-box;
@@ -34,8 +34,8 @@ function ensureAutoLoadStyles() {
       width: 12px;
       height: 12px;
       border-radius: 50%;
-      border: 2px solid var(--border);
-      border-top-color: var(--accent);
+      border: 2px solid var(--border, rgba(100, 116, 139, 0.35));
+      border-top-color: var(--accent, #274c77);
       animation: appAutoLoadSpin 0.85s linear infinite;
       flex-shrink: 0;
     }

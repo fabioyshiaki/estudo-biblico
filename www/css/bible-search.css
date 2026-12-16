@@ -252,7 +252,7 @@
 .ms-history-title {
   font-size: 12px;
   font-weight: 700;
-  text-transform: none;
+  text-transform: uppercase;
   letter-spacing: 0.04em;
   color: var(--text-muted);
 }
@@ -482,7 +482,7 @@
 .ms-field-label {
   font-size: 12px;
   font-weight: 700;
-  text-transform: none;
+  text-transform: uppercase;
   letter-spacing: 0.03em;
   color: var(--text-muted);
 }

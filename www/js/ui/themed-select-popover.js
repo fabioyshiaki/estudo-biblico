@@ -25,9 +25,9 @@ const POPOVER_CSS = `
   -webkit-overflow-scrolling: touch;
   padding: 5px 0;
   border-radius: 12px;
-  background: var(--ms-dropdown-bg));
-  color: var(--text-main);
-  border: 1px solid var(--ms-dropdown-border));
+  background: var(--ms-dropdown-bg, var(--bg-elevated, var(--bg-surface, #ffffff)));
+  color: var(--text-main, #1f2328);
+  border: 1px solid var(--ms-dropdown-border, var(--border, rgba(0, 0, 0, 0.14)));
   box-shadow: var(--shadow, 0 12px 32px rgba(0, 0, 0, 0.18));
   font-family: var(--font-ui, system-ui, -apple-system, sans-serif);
   animation: tspFadeIn 0.11s ease-out;
@@ -50,11 +50,11 @@ const POPOVER_CSS = `
   font-size: 11.5px;
   font-weight: 700;
   letter-spacing: 0.04em;
-  text-transform: none;
-  color: var(--text-muted);
-  background: var(--bg-subtle);
-  border-top: 1px solid var(--ms-dropdown-sep));
-  border-bottom: 1px solid var(--ms-dropdown-sep));
+  text-transform: uppercase;
+  color: var(--text-muted, #655e53);
+  background: var(--bg-subtle, rgba(128, 128, 128, 0.08));
+  border-top: 1px solid var(--ms-dropdown-sep, var(--border, rgba(0, 0, 0, 0.08)));
+  border-bottom: 1px solid var(--ms-dropdown-sep, var(--border, rgba(0, 0, 0, 0.08)));
   user-select: none;
 }
 
@@ -73,9 +73,9 @@ const POPOVER_CSS = `
   height: auto;
   padding: 9px 14px;
   border: 0;
-  border-bottom: 1px solid var(--ms-dropdown-sep));
+  border-bottom: 1px solid var(--ms-dropdown-sep, var(--border, rgba(0, 0, 0, 0.06)));
   background: transparent;
-  color: var(--text-main);
+  color: var(--text-main, #1f2328);
   font-family: inherit;
   font-size: 14px;
   font-weight: 450;
@@ -95,16 +95,16 @@ const POPOVER_CSS = `
 .tsp-option:focus-visible,
 .tsp-option.is-focused {
   outline: none;
-  background: var(--ms-dropdown-hover));
+  background: var(--ms-dropdown-hover, var(--accent-soft, rgba(39, 76, 119, 0.09)));
 }
 
 .tsp-option:active {
-  background: var(--accent-soft);
+  background: var(--accent-soft, rgba(39, 76, 119, 0.14));
 }
 
 .tsp-option.is-selected {
-  background: var(--accent-soft);
-  color: var(--accent);
+  background: var(--accent-soft, rgba(39, 76, 119, 0.11));
+  color: var(--accent, #274c77);
   font-weight: 600;
 }
 
@@ -136,19 +136,19 @@ const POPOVER_CSS = `
   justify-content: center;
   width: 18px;
   height: 18px;
-  color: var(--accent);
+  color: var(--accent, #274c77);
 }
 
 .tsp-empty {
   flex: 0 0 auto;
   padding: 12px 14px;
   font-size: 13.5px;
-  color: var(--text-muted);
+  color: var(--text-muted, #655e53);
   text-align: center;
 }
 
 select.is-themed-select-open {
-  border-color: var(--accent) !important;
+  border-color: var(--accent, #274c77) !important;
 }
 `;
 

@@ -1,10 +1,11 @@
 # Regras de design — Bíblia de Estudo Digital
 
-Regra permanente do aplicativo, a partir do documento de design do Fabio
-(Legion Y700, 16/12/2026), adaptada ao aplicativo real. Vale para menu
-principal, barra superior e suas caixas, menus de três pontos, aplicações
-dentro de outras, configurações internas de cada aplicação e configuração
-geral: **um padrão só, sem coisas diferentes**.
+Documento de referência do Fabio (Legion Y700, 16/12/2026). A
+padronização total feita a partir dele foi revertida no mesmo dia a
+pedido do Fabio: a aparência do aplicativo é a anterior a ela. Valem
+só as orientações que ele deu depois da mudança total, registradas no
+`AGENTS.md` §4.11 e aplicadas em `www/css/ajustes-fabio.css`. O texto
+abaixo fica guardado como referência, sem valer como regra.
 
 ## Prioridade
 

@@ -3,9 +3,9 @@
 :root,
 :root[data-theme="paper"] {
   --ms-badge-cmt-bg: #2563ab;
-  --ms-badge-cmt-fg: var(--bg-surface);
-  --cmt-card-bg: var(--bg-surface);
-  --cmt-card-border: var(--border);
+  --ms-badge-cmt-fg: #ffffff;
+  --cmt-card-bg: #ffffff;
+  --cmt-card-border: #dcd4c6;
   --cmt-badge-chapter-bg: rgba(37, 99, 171, 0.13);
   --cmt-badge-chapter-fg: #1d5394;
   --cmt-badge-range-bg: rgba(46, 139, 60, 0.13);
@@ -17,10 +17,10 @@
 }
 
 :root[data-theme="light"] {
-  --ms-badge-cmt-bg: var(--accent);
-  --ms-badge-cmt-fg: var(--bg-surface);
-  --cmt-card-bg: var(--bg-surface);
-  --cmt-card-border: var(--border);
+  --ms-badge-cmt-bg: #2563eb;
+  --ms-badge-cmt-fg: #ffffff;
+  --cmt-card-bg: #ffffff;
+  --cmt-card-border: #d7dee8;
   --cmt-badge-chapter-bg: rgba(37, 99, 235, 0.12);
   --cmt-badge-chapter-fg: #1d4ed8;
   --cmt-badge-range-bg: rgba(22, 124, 62, 0.12);
@@ -33,9 +33,9 @@
 
 :root[data-theme="sepia"] {
   --ms-badge-cmt-bg: #245c96;
-  --ms-badge-cmt-fg: var(--bg-surface);
-  --cmt-card-bg: var(--bg-surface);
-  --cmt-card-border: var(--border);
+  --ms-badge-cmt-fg: #ffffff;
+  --cmt-card-bg: #faf4e8;
+  --cmt-card-border: #d2c2a8;
   --cmt-badge-chapter-bg: rgba(36, 92, 150, 0.14);
   --cmt-badge-chapter-fg: #1d4d80;
   --cmt-badge-range-bg: rgba(44, 122, 59, 0.14);
@@ -48,7 +48,7 @@
 
 :root[data-theme="dark"] {
   --ms-badge-cmt-bg: #3b7dd8;
-  --ms-badge-cmt-fg: var(--bg-surface);
+  --ms-badge-cmt-fg: #ffffff;
   --cmt-card-bg: #0b0d10;
   --cmt-card-border: #20252d;
   --cmt-badge-chapter-bg: rgba(78, 168, 222, 0.18);
@@ -132,7 +132,7 @@
 .cmt-mini-btn.is-active {
   background: var(--accent);
   border-color: var(--accent);
-  color: var(--bg-surface);
+  color: #ffffff;
 }
 
 /* Barra horizontal das seções disponíveis no capítulo atual */
@@ -170,7 +170,7 @@
 .cmt-section-chip.is-active {
   background: var(--accent);
   border-color: var(--accent);
-  color: var(--bg-surface);
+  color: #ffffff;
 }
 
 /* Cartões de comentário exibidos para a passagem ativa */

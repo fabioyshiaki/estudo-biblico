@@ -46,8 +46,8 @@ export function ensureAerialPhotoStyles() {
       flex-shrink: 0;
       gap: 6px;
       padding: 6px 10px;
-      border-bottom: 1px solid var(--border-color);
-      background: var(--bg-surface);
+      border-bottom: 1px solid var(--border-color, rgba(0, 0, 0, 0.1));
+      background: var(--bg-surface, #f7f6f2);
       overflow-x: auto;
       overflow-y: hidden;
       -webkit-overflow-scrolling: touch;
@@ -64,28 +64,28 @@ export function ensureAerialPhotoStyles() {
       min-height: 30px;
       padding: 4px 10px;
       border-radius: 999px;
-      border: 1px solid var(--border-color);
-      background: var(--bg-main);
-      color: var(--text-main);
+      border: 1px solid var(--border-color, rgba(0, 0, 0, 0.16));
+      background: var(--bg-main, #ffffff);
+      color: var(--text-main, #1f242b);
       font-size: 12px;
       font-weight: 600;
       white-space: nowrap;
       cursor: pointer;
     }
     .apv-tool-btn.is-active {
-      border-color: var(--accent);
-      background: var(--accent);
-      color: var(--accent-text);
+      border-color: #2561a0;
+      background: #2561a0;
+      color: #ffffff;
     }
     .apv-tool-btn.is-saved {
       border-color: rgba(31, 122, 90, 0.45);
       background: rgba(31, 122, 90, 0.12);
-      color: var(--accent);
+      color: #186349;
     }
     [data-theme="dark"] .apv-tool-btn.is-saved {
       border-color: rgba(123, 216, 180, 0.45);
       background: rgba(123, 216, 180, 0.16);
-      color: var(--accent);
+      color: #7bd8b4;
     }
     .apv-tool-btn:disabled {
       opacity: 0.55;
@@ -99,7 +99,7 @@ export function ensureAerialPhotoStyles() {
       align-items: center;
       justify-content: center;
       overflow: hidden;
-      background: var(--bg-app);
+      background: #101419;
       touch-action: none;
       user-select: none;
     }
@@ -125,7 +125,7 @@ export function ensureAerialPhotoStyles() {
       padding: 20px;
       max-width: 380px;
       text-align: center;
-      color: var(--text-main);
+      color: #d6dde6;
       font-size: 13.5px;
       line-height: 1.48;
       display: flex;
@@ -138,9 +138,9 @@ export function ensureAerialPhotoStyles() {
       max-height: min(36vh, 270px);
       overflow-y: auto;
       padding: 10px 12px 12px;
-      border-top: 1px solid var(--border-color);
-      background: var(--bg-main);
-      color: var(--text-main);
+      border-top: 1px solid var(--border-color, rgba(0, 0, 0, 0.12));
+      background: var(--bg-main, #ffffff);
+      color: var(--text-main, #1f242b);
       display: flex;
       flex-direction: column;
       gap: 8px;
@@ -152,7 +152,7 @@ export function ensureAerialPhotoStyles() {
       flex-wrap: wrap;
       gap: 6px;
       font-size: 11.5px;
-      color: var(--map-muted);
+      color: var(--map-muted, #626d7a);
     }
     .apv-meta-badge {
       display: inline-flex;
@@ -160,10 +160,10 @@ export function ensureAerialPhotoStyles() {
       gap: 4px;
       padding: 2px 7px;
       border-radius: 6px;
-      background: var(--bg-subtle);
+      background: var(--bg-subtle, rgba(0, 0, 0, 0.05));
       font-size: 11px;
       font-weight: 600;
-      color: var(--text-main);
+      color: var(--text-main, #252c35);
     }
     .apv-links-row {
       display: flex;
@@ -179,7 +179,7 @@ export function ensureAerialPhotoStyles() {
       border-radius: 7px;
       border: 1px solid rgba(37, 97, 160, 0.32);
       background: rgba(37, 97, 160, 0.08);
-      color: var(--accent);
+      color: #2561a0;
       font-size: 11.5px;
       font-weight: 600;
       cursor: pointer;
@@ -187,32 +187,32 @@ export function ensureAerialPhotoStyles() {
     .apv-link-chip--route {
       border-color: rgba(15, 118, 110, 0.34);
       background: rgba(15, 118, 110, 0.08);
-      color: var(--accent);
+      color: #0f766e;
     }
     .apv-link-chip--ref {
       border-color: rgba(142, 68, 173, 0.32);
       background: rgba(142, 68, 173, 0.08);
-      color: var(--accent);
+      color: #6c3483;
     }
     [data-theme="dark"] .apv-link-chip {
-      color: var(--accent);
+      color: #8cc2ff;
       border-color: rgba(140, 194, 255, 0.36);
       background: rgba(140, 194, 255, 0.14);
     }
     [data-theme="dark"] .apv-link-chip--route {
-      color: var(--accent);
+      color: #5eead4;
       border-color: rgba(94, 234, 212, 0.36);
       background: rgba(94, 234, 212, 0.14);
     }
     [data-theme="dark"] .apv-link-chip--ref {
-      color: var(--accent);
+      color: #d6a4f0;
       border-color: rgba(214, 164, 240, 0.36);
       background: rgba(214, 164, 240, 0.14);
     }
     .apv-desc-box {
       font-size: 12.8px;
       line-height: 1.5;
-      color: var(--text-main);
+      color: var(--text-main, #252c35);
       white-space: pre-line;
     }
 
@@ -227,17 +227,17 @@ export function ensureAerialPhotoStyles() {
       flex: 1;
       padding: 6px 10px;
       border-radius: 8px;
-      border: 1px solid var(--border-color);
-      background: var(--bg-main);
-      color: var(--text-main);
+      border: 1px solid var(--border-color, rgba(0, 0, 0, 0.14));
+      background: var(--bg-main, #ffffff);
+      color: var(--text-main, #1f242b);
       font-size: 12px;
       font-weight: 700;
       cursor: pointer;
     }
     .apv-drawer-tab.is-active {
-      border-color: var(--accent);
-      background: var(--accent);
-      color: var(--accent-text);
+      border-color: #2561a0;
+      background: #2561a0;
+      color: #ffffff;
     }
     .apv-region-bar {
       display: flex;
@@ -263,18 +263,18 @@ export function ensureAerialPhotoStyles() {
       min-height: 28px;
       padding: 4px 10px;
       border-radius: 999px;
-      border: 1px solid var(--border-color);
-      background: var(--bg-main);
-      color: var(--text-main);
+      border: 1px solid var(--border-color, rgba(0, 0, 0, 0.16));
+      background: var(--bg-main, #ffffff);
+      color: var(--text-main, #1f242b);
       font-size: 12px;
       font-weight: 600;
       white-space: nowrap;
       cursor: pointer;
     }
     .apv-region-chip.is-active {
-      border-color: var(--accent);
-      background: var(--accent);
-      color: var(--accent-text);
+      border-color: #2561a0;
+      background: #2561a0;
+      color: #ffffff;
     }
     .apv-offline-scroll {
       display: flex;
@@ -288,8 +288,8 @@ export function ensureAerialPhotoStyles() {
     .apv-offline-card {
       padding: 8px 10px;
       border-radius: 9px;
-      border: 1px solid var(--border-color);
-      background: var(--bg-main);
+      border: 1px solid var(--border-color, rgba(0, 0, 0, 0.12));
+      background: var(--bg-main, #ffffff);
       display: flex;
       flex-direction: column;
       gap: 6px;
@@ -311,7 +311,7 @@ export function ensureAerialPhotoStyles() {
     }
     .apv-progress-fill {
       height: 100%;
-      background: var(--accent);
+      background: #2561a0;
       transition: width 0.15s ease;
     }
   `;
@@ -957,7 +957,7 @@ export function createAerialPhotoController({
       <div class="apv-caption-panel${showCaption ? '' : ' hidden'}" id="apv-caption-panel">
         <div class="apv-meta-line">
           ${metaBadges}
-          <a href="${escapeHtml(currentPlate.pageUrl || 'https://www.openbible.info/labs/ai-aerial-photos/')}" target="_blank" rel="noopener noreferrer" style="color:var(--accent);font-weight:600;text-decoration:none;margin-left:auto;">OpenBible.info &#8599;</a>
+          <a href="${escapeHtml(currentPlate.pageUrl || 'https://www.openbible.info/labs/ai-aerial-photos/')}" target="_blank" rel="noopener noreferrer" style="color:var(--accent, #2561a0);font-weight:600;text-decoration:none;margin-left:auto;">OpenBible.info &#8599;</a>
         </div>
         ${(placeChips || routeChips || refChips || eventChip) ? `
           <div class="apv-links-row">
@@ -1102,7 +1102,7 @@ export function createAerialPhotoController({
               </span>
             </div>
             ${isBatch ? `
-              <div style="font-size:11.5px;color:var(--accent);">Baixando ${batchState.current}/${batchState.total} (Prancha ${escapeHtml(batchState.plate || '')})...</div>
+              <div style="font-size:11.5px;color:#2561a0;">Baixando ${batchState.current}/${batchState.total} (Prancha ${escapeHtml(batchState.plate || '')})...</div>
               <div class="apv-progress-bar"><div class="apv-progress-fill" style="width:${pct}%;"></div></div>
             ` : ''}
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
@@ -1120,7 +1120,7 @@ export function createAerialPhotoController({
       drawerEl.innerHTML = `
         ${tabsHtml}
         <div class="apv-offline-scroll">
-          <div class="apv-offline-card" style="background:var(--bg-subtle);">
+          <div class="apv-offline-card" style="background:var(--bg-subtle, rgba(0,0,0,0.04));">
             <div class="apv-offline-head">
               <span><strong>Fotos aéreas salvas no tablet:</strong> ${cachedCount}/${allList.length} (${escapeHtml(totalSavedBytes)})</span>
               ${cachedCount > 0 && !batchState

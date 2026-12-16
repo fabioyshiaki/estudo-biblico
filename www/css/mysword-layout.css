@@ -19,18 +19,18 @@
   --ms-badge-bible-bg: #2b2620;
   --ms-badge-bible-fg: #f5d78e;
   --ms-badge-dict-bg: #c62828;
-  --ms-badge-dict-fg: var(--bg-surface);
+  --ms-badge-dict-fg: #ffffff;
 }
 
 :root[data-theme="light"] {
   --ms-bar-bg: #f1f5f9;
   --ms-bar-border: #d5dde7;
   --ms-bar-fg: #0f172a;
-  --ms-bar-muted: var(--text-muted);
+  --ms-bar-muted: #64748b;
   --ms-arrow-green: #1f8b4c;
   --ms-arrow-blue: #1d6fd6;
   --ms-active-green: #167c3e;
-  --ms-dropdown-bg: var(--bg-surface);
+  --ms-dropdown-bg: #ffffff;
   --ms-dropdown-border: #cbd5e1;
   --ms-dropdown-sep: #e2e8f0;
   --ms-dropdown-hover: rgba(29, 111, 214, 0.08);
@@ -40,7 +40,7 @@
   --ms-badge-bible-bg: #1e293b;
   --ms-badge-bible-fg: #f8dfa0;
   --ms-badge-dict-bg: #c62828;
-  --ms-badge-dict-fg: var(--bg-surface);
+  --ms-badge-dict-fg: #ffffff;
 }
 
 :root[data-theme="sepia"] {
@@ -61,17 +61,17 @@
   --ms-badge-bible-bg: #3b2a19;
   --ms-badge-bible-fg: #f3d286;
   --ms-badge-dict-bg: #b82929;
-  --ms-badge-dict-fg: var(--bg-surface);
+  --ms-badge-dict-fg: #ffffff;
 }
 
 :root[data-theme="dark"] {
-  --bg-app: var(--text-main);
+  --bg-app: #000000;
   --bg-surface: #0b0c0e;
   --bg-subtle: #181a1f;
   --text-main: #d8dee6;
   --text-muted: #939ca8;
   --border: #25282e;
-  --ms-bar-bg: var(--text-main);
+  --ms-bar-bg: #000000;
   --ms-bar-border: #1f2228;
   --ms-bar-fg: #eef2f6;
   --ms-bar-muted: #9aa3ae;
@@ -88,8 +88,8 @@
   --ms-badge-bible-bg: #1e1c18;
   --ms-badge-bible-fg: #f2d488;
   --ms-badge-dict-bg: #c62828;
-  --ms-badge-dict-fg: var(--bg-surface);
-  --dct-card-bg: var(--text-main);
+  --ms-badge-dict-fg: #ffffff;
+  --dct-card-bg: #000000;
   --dct-card-border: #1e2228;
 }
 
@@ -585,7 +585,7 @@
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.04em;
-  text-transform: none;
+  text-transform: uppercase;
   color: var(--ms-bar-muted);
 }
 

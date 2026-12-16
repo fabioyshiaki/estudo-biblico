@@ -33,21 +33,22 @@ function createDialogShell({ id, title, subtitle = '', maxWidth = 560 }) {
   backdrop.setAttribute('data-ai-no-translate', '1');
   backdrop.style.cssText =
     'position:fixed;inset:0;z-index:1680;background:rgba(15,23,42,0.52);' +
-    'display:flex;align-items:center;justify-content:center;padding:14px;';
+    'display:flex;align-items:center;justify-content:center;padding:14px;' +
+    'backdrop-filter:blur(2px);';
 
   const card = document.createElement('div');
   card.style.cssText =
     `width:100%;max-width:${maxWidth}px;max-height:min(86vh,720px);` +
     'display:flex;flex-direction:column;overflow:hidden;' +
-    'background:var(--bg-surface);color:var(--text-main);' +
-    'border:1px solid var(--border);border-radius:14px;' +
+    'background:var(--bg-surface, #ffffff);color:var(--text-main, #1e293b);' +
+    'border:1px solid var(--border, #e2e8f0);border-radius:14px;' +
     'box-shadow:0 18px 48px rgba(15,23,42,0.28);';
 
   card.innerHTML = `
-    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 16px;border-bottom:1px solid var(--border);background:var(--bg-app);">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 16px;border-bottom:1px solid var(--border, #e2e8f0);background:var(--bg-app, #f8fafc);">
       <div style="min-width:0;">
         <div style="font-size:15px;font-weight:700;line-height:1.25;">${escapeHtml(title)}</div>
-        ${subtitle ? `<div style="font-size:12px;color:var(--text-muted);margin-top:2px;">${escapeHtml(subtitle)}</div>` : ''}
+        ${subtitle ? `<div style="font-size:12px;color:var(--text-muted, #64748b);margin-top:2px;">${escapeHtml(subtitle)}</div>` : ''}
       </div>
       <button type="button" class="secondary-btn" data-gc-close="1" style="min-height:32px;padding:4px 10px;">Fechar</button>
     </div>

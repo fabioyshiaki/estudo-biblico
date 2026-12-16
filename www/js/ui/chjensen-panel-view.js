@@ -52,9 +52,9 @@ export function ensureChJensenPanelStyles() {
     .mac-chj-clause {
       padding: 10px 12px;
       border-radius: 10px;
-      border: 1px solid var(--border);
-      border-left: 4px solid var(--accent);
-      background: var(--bg-app);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
+      border-left: 4px solid #db2777;
+      background: var(--bg-app, #f5f1e8);
       display: flex;
       flex-direction: column;
       gap: 8px;
@@ -65,7 +65,7 @@ export function ensureChJensenPanelStyles() {
       font-size: 19px;
       font-weight: 700;
       line-height: 1.55;
-      color: var(--text-main);
+      color: var(--text-main, #1f2328);
       user-select: text;
     }
     .mac-chj-role-list {
@@ -76,9 +76,9 @@ export function ensureChJensenPanelStyles() {
     .mac-chj-role-card {
       padding: 8px 10px;
       border-radius: 8px;
-      border: 1px solid var(--border);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
       border-left: 4px solid var(--role-col, #db2777);
-      background: var(--bg-surface);
+      background: var(--bg-surface, #ffffff);
       display: flex;
       flex-direction: column;
       gap: 5px;
@@ -107,20 +107,20 @@ export function ensureChJensenPanelStyles() {
       gap: 3px;
       padding: 1px 7px;
       border-radius: 6px;
-      border: 1px solid var(--border);
-      background: var(--bg-app);
-      color: var(--text-main);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.15));
+      background: var(--bg-app, #f5f1e8);
+      color: var(--text-main, #1f2328);
       font-weight: 700;
     }
     .mac-chj-flag.is-yes {
       border-color: rgba(5, 150, 105, 0.45);
       background: rgba(5, 150, 105, 0.1);
-      color: var(--accent);
+      color: #047857;
     }
     .mac-chj-flag.is-neg {
       border-color: rgba(147, 51, 234, 0.45);
       background: rgba(147, 51, 234, 0.1);
-      color: var(--accent);
+      color: #7e22ce;
     }
     .mac-chj-grid {
       display: grid;
@@ -130,9 +130,9 @@ export function ensureChJensenPanelStyles() {
     .mac-chj-item {
       padding: 9px 11px;
       border-radius: 9px;
-      border: 1px solid var(--border);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
       border-top: 3px solid var(--chj-col, #db2777);
-      background: var(--bg-surface);
+      background: var(--bg-surface, #ffffff);
       display: flex;
       flex-direction: column;
       gap: 5px;
@@ -145,15 +145,15 @@ export function ensureChJensenPanelStyles() {
     .mac-chj-collo-table th,
     .mac-chj-collo-table td {
       padding: 6px 7px;
-      border-bottom: 1px solid var(--border);
+      border-bottom: 1px solid var(--border, rgba(31, 35, 40, 0.12));
       text-align: left;
       vertical-align: middle;
     }
     .mac-chj-collo-table th {
       font-size: 10.6px;
-      text-transform: none;
-      color: var(--text-muted);
-      background: var(--bg-app);
+      text-transform: uppercase;
+      color: var(--text-muted, #5a616a);
+      background: var(--bg-app, #f5f1e8);
       position: sticky;
       top: 0;
     }
@@ -162,15 +162,15 @@ export function ensureChJensenPanelStyles() {
       min-height: 34px;
       padding: 5px 10px;
       border-radius: 8px;
-      border: 1.5px solid var(--border);
-      background: var(--bg-surface);
-      color: var(--text-main);
+      border: 1.5px solid var(--border, rgba(31, 35, 40, 0.2));
+      background: var(--bg-surface, #ffffff);
+      color: var(--text-main, #1f2328);
       font-family: inherit;
       font-size: 13px;
     }
     .mac-chj-input:focus {
       outline: none;
-      border-color: var(--accent);
+      border-color: #db2777;
     }
   `;
   document.head.appendChild(st);
@@ -430,7 +430,7 @@ export function createChJensenPanelController({
                 `).join('')}
               </div>
             ` : '<div style="font-size:12px;color:var(--text-muted);">Oração registrada sem participantes ranqueados.</div>'}
-            ${cl.comment ? `<div style="font-size:11.8px;color:var(--accent);background:rgba(219,39,119,0.08);padding:6px 8px;border-radius:6px;"><strong>Nota de C. H. Jensen:</strong> ${escapeHtml(cl.comment)}</div>` : ''}
+            ${cl.comment ? `<div style="font-size:11.8px;color:#9d174d;background:rgba(219,39,119,0.08);padding:6px 8px;border-radius:6px;"><strong>Nota de C. H. Jensen:</strong> ${escapeHtml(cl.comment)}</div>` : ''}
           </article>
         `).join('')}
       </div>
@@ -464,7 +464,7 @@ export function createChJensenPanelController({
             <div style="font-size:11.6px;color:var(--text-muted);">
               ${[ak.verbStemPt, ak.verbTensePt, ak.semanticClassPt ? `Classe: ${ak.semanticClassPt}` : ''].filter(Boolean).join(' • ')}
             </div>
-            ${ak.comment ? `<div style="font-size:11.2px;color:var(--accent);">${escapeHtml(ak.comment)}</div>` : ''}
+            ${ak.comment ? `<div style="font-size:11.2px;color:#9d174d;">${escapeHtml(ak.comment)}</div>` : ''}
             <div class="mac-btn-row" style="margin-top:2px;">
               ${ak.lexEtcbc ? `<button type="button" class="mac-btn mac-btn--sm" data-chj-occ-ak="${escapeHtml(ak.lexEtcbc)}" data-chj-occ-lbl="${escapeHtml(ak.lemmaHeb || ak.lexEtcbc)}">Ocorrências (${escapeHtml(ak.lemmaHeb || ak.lexEtcbc)})</button>` : ''}
               ${ak.lemmaHeb && typeof onLookupDictionary === 'function' ? `<button type="button" class="mac-btn mac-btn--sm" data-chj-dict="${escapeHtml(ak.lemmaHeb)}">Dicionário</button>` : ''}
@@ -608,14 +608,14 @@ export function createChJensenPanelController({
       return '<div class="mac-card" style="text-align:center;padding:24px;">Consultando C. H. Jensen (Papéis Cognitivos AT) off-line...</div>';
     }
     if (state.error) {
-      return `<div class="mac-card"><div class="mac-card-title" style="color:var(--danger);">Erro ao consultar Papéis Cognitivos</div><div style="color:var(--text-muted);">${escapeHtml(state.error)}</div></div>`;
+      return `<div class="mac-card"><div class="mac-card-title" style="color:#b91c1c;">Erro ao consultar Papéis Cognitivos</div><div style="color:var(--text-muted);">${escapeHtml(state.error)}</div></div>`;
     }
     const bnd = state.bundle;
     if (!bnd || !bnd.available) {
       return '<div class="mac-card">Base <code>semantic_roles_bh.db</code> não disponível no momento.</div>';
     }
 
-    const col = (state.dbInfo && state.dbInfo.accentColor) || 'var(--accent)';
+    const col = (state.dbInfo && state.dbInfo.accentColor) || '#db2777';
     const bannerHtml = `
       <div class="mac-ext-banner" style="--src-col:${escapeHtml(col)};">
         <div class="mac-ext-banner-head">

@@ -438,7 +438,7 @@ const CLOUD_CUSTOM_CSS = `
 .vs-cloud-style-label {
   font-size: 11.6px;
   font-weight: 700;
-  text-transform: none;
+  text-transform: uppercase;
   letter-spacing: 0.04em;
   color: var(--text-muted);
 }
@@ -464,8 +464,8 @@ const CLOUD_CUSTOM_CSS = `
 }
 
 .vs-cloud-palette-btn.is-active {
-  border-color: var(--accent);
-  background: var(--accent-soft);
+  border-color: var(--accent, #274c77);
+  background: var(--accent-soft, rgba(39, 76, 119, 0.1));
 }
 
 .vs-cloud-palette-name {
@@ -476,7 +476,7 @@ const CLOUD_CUSTOM_CSS = `
 }
 
 .vs-cloud-palette-btn.is-active .vs-cloud-palette-name {
-  color: var(--accent);
+  color: var(--accent, #274c77);
 }
 
 .vs-cloud-swatches {
@@ -514,8 +514,8 @@ const CLOUD_CUSTOM_CSS = `
 }
 
 .vs-cloud-scale-btn.is-active {
-  border-color: var(--accent);
-  background: var(--accent-soft);
+  border-color: var(--accent, #274c77);
+  background: var(--accent-soft, rgba(39, 76, 119, 0.1));
 }
 
 .vs-cloud-scale-name {
@@ -525,7 +525,7 @@ const CLOUD_CUSTOM_CSS = `
 }
 
 .vs-cloud-scale-btn.is-active .vs-cloud-scale-name {
-  color: var(--accent);
+  color: var(--accent, #274c77);
 }
 
 .vs-cloud-scale-hint {

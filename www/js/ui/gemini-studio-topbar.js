@@ -53,9 +53,9 @@ export function ensureGeminiTopbarMenuStyles() {
       max-height: min(82dvh, 610px);
       overflow-y: auto;
       border-radius: var(--v3-radius-card, 10px);
-      border: 1px solid var(--border);
-      background: var(--bg-elevated);
-      color: var(--text-main);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.18));
+      background: var(--bg-elevated, var(--bg-surface, #fbf9f4));
+      color: var(--text-main, #1f2328);
       box-shadow: 0 16px 40px rgba(0, 0, 0, 0.34);
       padding: 6px 0;
       font-family: var(--font-ui, system-ui, sans-serif);
@@ -65,13 +65,13 @@ export function ensureGeminiTopbarMenuStyles() {
       padding: 8px 14px 4px;
       font-size: 11px;
       font-weight: 700;
-      text-transform: none;
+      text-transform: uppercase;
       letter-spacing: 0.05em;
-      color: var(--text-muted);
+      color: var(--text-muted, #5a616a);
     }
     .ai-menu-sep {
       height: 1px;
-      background: var(--border);
+      background: var(--border, rgba(31, 35, 40, 0.12));
       margin: 5px 0;
     }
     .ai-menu-chips {
@@ -86,7 +86,7 @@ export function ensureGeminiTopbarMenuStyles() {
       padding: 8px 14px;
       border: 0;
       background: transparent;
-      color: var(--text-main);
+      color: var(--text-main, #1f2328);
       font-family: inherit;
       font-size: 13.8px;
       font-weight: 600;
@@ -98,11 +98,11 @@ export function ensureGeminiTopbarMenuStyles() {
       gap: 10px;
     }
     .ai-menu-item:hover {
-      background: var(--bg-app);
+      background: var(--bg-app, #f5f1e8);
     }
     .ai-menu-item.is-active {
-      color: var(--accent);
-      background: var(--accent-soft);
+      color: var(--accent, #274c77);
+      background: var(--accent-soft, rgba(39, 76, 119, 0.1));
     }
     .ai-menu-item-left {
       display: inline-flex;
@@ -113,7 +113,7 @@ export function ensureGeminiTopbarMenuStyles() {
     .ai-menu-badge {
       font-size: 12px;
       font-weight: 700;
-      color: var(--text-muted);
+      color: var(--text-muted, #5a616a);
       max-width: 130px;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -121,7 +121,7 @@ export function ensureGeminiTopbarMenuStyles() {
       flex-shrink: 0;
     }
     .ai-menu-item.is-active .ai-menu-badge {
-      color: var(--accent);
+      color: var(--accent, #274c77);
     }
     .ai-menu-toggle {
       display: flex;
@@ -130,11 +130,11 @@ export function ensureGeminiTopbarMenuStyles() {
       padding: 7px 14px;
       font-size: 13px;
       line-height: 1.35;
-      color: var(--text-main);
+      color: var(--text-main, #1f2328);
       cursor: pointer;
     }
     .ai-menu-toggle:hover {
-      background: var(--bg-app);
+      background: var(--bg-app, #f5f1e8);
     }
   `;
   document.head.appendChild(st);

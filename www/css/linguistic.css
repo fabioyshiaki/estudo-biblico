@@ -1,11 +1,11 @@
 :root,
 :root[data-theme="paper"] {
   --bh-clause-border: #8d6ca8;
-  --bh-clause-bg: var(--bg-surface);
+  --bh-clause-bg: #ffffff;
   --bh-phrase-border: #cfc7b8;
   --bh-phrase-bg: #faf7f0;
   --bh-word-border: #c29b7a;
-  --bh-word-bg: var(--bg-surface);
+  --bh-word-bg: #ffffff;
   --bh-id-color: #9b5220;
   --bh-pfunc-color: #2c5f8a;
   --bh-gloss-color: #8f4730;
@@ -13,11 +13,11 @@
 
 :root[data-theme="light"] {
   --bh-clause-border: #7d5ca0;
-  --bh-clause-bg: var(--bg-surface);
+  --bh-clause-bg: #ffffff;
   --bh-phrase-border: #ccd4df;
   --bh-phrase-bg: #f6f8fb;
   --bh-word-border: #bf9878;
-  --bh-word-bg: var(--bg-surface);
+  --bh-word-bg: #ffffff;
   --bh-id-color: #9e4b1c;
   --bh-pfunc-color: #1f5c99;
   --bh-gloss-color: #8c3d28;
@@ -25,7 +25,7 @@
 
 :root[data-theme="sepia"] {
   --bh-clause-border: #8a6494;
-  --bh-clause-bg: var(--bg-surface);
+  --bh-clause-bg: #faf4e8;
   --bh-phrase-border: #cbb99a;
   --bh-phrase-bg: #f2e8d5;
   --bh-word-border: #b38962;

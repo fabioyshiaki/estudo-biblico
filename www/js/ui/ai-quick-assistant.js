@@ -150,6 +150,7 @@ function ensureAiQuickAssistantStyles() {
       justify-content: center;
       padding: 14px;
       background: rgba(15, 18, 24, 0.48);
+      backdrop-filter: blur(2px);
       font-family: var(--font-ui, system-ui, sans-serif);
     }
     .ai-qa-sheet {
@@ -158,9 +159,9 @@ function ensureAiQuickAssistantStyles() {
       display: flex;
       flex-direction: column;
       border-radius: var(--ui-radius-lg, 14px);
-      border: 1px solid var(--border);
-      background: var(--bg-elevated);
-      color: var(--text-main);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
+      background: var(--bg-elevated, #fdfcf9);
+      color: var(--text-main, #1f2328);
       box-shadow: 0 18px 46px rgba(15, 20, 28, 0.30);
       overflow: hidden;
     }
@@ -170,8 +171,8 @@ function ensureAiQuickAssistantStyles() {
       justify-content: space-between;
       gap: 10px;
       padding: 12px 15px;
-      background: var(--bg-surface);
-      border-bottom: 1px solid var(--border);
+      background: var(--bg-surface, #fbf9f4);
+      border-bottom: 1px solid var(--border, rgba(31, 35, 40, 0.12));
       flex-shrink: 0;
     }
     .ai-qa-head-left {
@@ -185,9 +186,9 @@ function ensureAiQuickAssistantStyles() {
       width: 34px;
       height: 34px;
       border-radius: var(--v3-radius-ctrl, 8px);
-      background: var(--accent-soft);
-      color: var(--accent);
-      border: 1px solid var(--border);
+      background: var(--accent-soft, rgba(39, 76, 119, 0.12));
+      color: var(--accent, #274c77);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.12));
       display: inline-flex;
       align-items: center;
       justify-content: center;
@@ -204,11 +205,11 @@ function ensureAiQuickAssistantStyles() {
       font-size: 16.5px;
       font-weight: 700;
       line-height: 1.2;
-      color: var(--text-main);
+      color: var(--text-main, #1f2328);
     }
     .ai-qa-sub {
       font-size: 12.5px;
-      color: var(--text-muted);
+      color: var(--text-muted, #5a616a);
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -227,9 +228,9 @@ function ensureAiQuickAssistantStyles() {
       min-height: 36px;
       padding: 5px 12px;
       border-radius: var(--v3-radius-ctrl, 8px);
-      border: 1px solid var(--border);
-      background: var(--bg-app);
-      color: var(--text-main);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
+      background: var(--bg-app, #f5f1e8);
+      color: var(--text-main, #1f2328);
       font-family: inherit;
       font-size: 13.5px;
       font-weight: 600;
@@ -241,24 +242,24 @@ function ensureAiQuickAssistantStyles() {
       cursor: default;
     }
     .ai-qa-btn--primary {
-      background: var(--accent);
-      border-color: var(--accent);
-      color: var(--accent-text);
+      background: var(--accent, #274c77);
+      border-color: var(--accent, #274c77);
+      color: var(--accent-text, #ffffff);
     }
     .ai-qa-btn--soft {
-      background: var(--accent-soft);
-      border-color: var(--accent);
-      color: var(--accent);
+      background: var(--accent-soft, rgba(39, 76, 119, 0.11));
+      border-color: var(--accent, #274c77);
+      color: var(--accent, #274c77);
     }
     .ai-qa-btn--danger {
       background: rgba(185, 28, 28, 0.10);
       border-color: rgba(185, 28, 28, 0.30);
-      color: var(--danger);
+      color: #b91c1c;
     }
     [data-theme="dark"] .ai-qa-btn--danger {
       background: rgba(248, 113, 113, 0.14);
       border-color: rgba(248, 113, 113, 0.32);
-      color: var(--danger);
+      color: #fca5a5;
     }
     .ai-qa-btn--icon {
       width: 36px;
@@ -268,8 +269,8 @@ function ensureAiQuickAssistantStyles() {
       display: flex;
       gap: 6px;
       padding: 9px 15px;
-      background: var(--bg-surface);
-      border-bottom: 1px solid var(--border);
+      background: var(--bg-surface, #fbf9f4);
+      border-bottom: 1px solid var(--border, rgba(31, 35, 40, 0.12));
       flex-shrink: 0;
     }
     .ai-qa-tab {
@@ -277,9 +278,9 @@ function ensureAiQuickAssistantStyles() {
       min-height: 38px;
       padding: 6px 8px;
       border-radius: var(--v3-radius-ctrl, 8px);
-      border: 1px solid var(--border);
-      background: var(--bg-app);
-      color: var(--text-main);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
+      background: var(--bg-app, #f5f1e8);
+      color: var(--text-main, #1f2328);
       font-family: inherit;
       font-size: 13.5px;
       font-weight: 600;
@@ -289,9 +290,9 @@ function ensureAiQuickAssistantStyles() {
       text-overflow: ellipsis;
     }
     .ai-qa-tab.is-active {
-      background: var(--accent);
-      border-color: var(--accent);
-      color: var(--accent-text);
+      background: var(--accent, #274c77);
+      border-color: var(--accent, #274c77);
+      color: var(--accent-text, #ffffff);
     }
     .ai-qa-body {
       flex: 1 1 auto;
@@ -306,25 +307,25 @@ function ensureAiQuickAssistantStyles() {
     .ai-qa-card {
       padding: 13px 14px;
       border-radius: var(--v3-radius-card, 10px);
-      border: 1px solid var(--border);
-      background: var(--bg-surface);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.12));
+      background: var(--bg-surface, #fbf9f4);
       display: flex;
       flex-direction: column;
       gap: 9px;
     }
     .ai-qa-card--accent {
-      border-color: var(--accent);
-      background: var(--accent-soft);
+      border-color: var(--accent, #274c77);
+      background: var(--accent-soft, rgba(39, 76, 119, 0.08));
     }
     .ai-qa-card-title {
       font-size: 14.5px;
       font-weight: 700;
-      color: var(--text-main);
+      color: var(--text-main, #1f2328);
     }
     .ai-qa-muted {
       font-size: 13px;
       line-height: 1.48;
-      color: var(--text-muted);
+      color: var(--text-muted, #5a616a);
     }
     .ai-qa-field {
       display: flex;
@@ -334,9 +335,9 @@ function ensureAiQuickAssistantStyles() {
     .ai-qa-label {
       font-size: 12px;
       font-weight: 700;
-      text-transform: none;
+      text-transform: uppercase;
       letter-spacing: 0.03em;
-      color: var(--text-muted);
+      color: var(--text-muted, #5a616a);
     }
     .ai-qa-select,
     .ai-qa-input,
@@ -344,9 +345,9 @@ function ensureAiQuickAssistantStyles() {
       width: 100%;
       box-sizing: border-box;
       border-radius: var(--v3-radius-ctrl, 8px);
-      border: 1px solid var(--border);
-      background: var(--bg-app);
-      color: var(--text-main);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.16));
+      background: var(--bg-app, #f5f1e8);
+      color: var(--text-main, #1f2328);
       font-family: inherit;
       font-size: 14.5px;
     }
@@ -373,9 +374,9 @@ function ensureAiQuickAssistantStyles() {
       box-sizing: border-box;
       padding: 10px 11px;
       border-radius: var(--v3-radius-ctrl, 8px);
-      border: 1px solid var(--border);
-      background: var(--bg-app);
-      color: var(--text-main);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.18));
+      background: var(--bg-app, #f5f1e8);
+      color: var(--text-main, #1f2328);
       font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
       font-size: 12px;
       line-height: 1.45;
@@ -395,12 +396,12 @@ function ensureAiQuickAssistantStyles() {
       align-items: center;
       padding: 2px 8px;
       border-radius: var(--v3-radius-tag, 6px);
-      background: var(--accent);
-      color: var(--accent-text);
+      background: var(--accent, #274c77);
+      color: var(--accent-text, #ffffff);
       font-size: 11.5px;
       font-weight: 700;
       letter-spacing: 0.02em;
-      text-transform: none;
+      text-transform: uppercase;
     }
     .ai-qa-ro-banner {
       display: flex;
@@ -410,9 +411,9 @@ function ensureAiQuickAssistantStyles() {
       flex-wrap: wrap;
       padding: 8px 11px;
       border-radius: var(--v3-radius-ctrl, 8px);
-      border: 1px solid var(--border);
-      background: var(--accent-soft);
-      color: var(--text-main);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
+      background: var(--accent-soft, rgba(39, 76, 119, 0.09));
+      color: var(--text-main, #1f2328);
       font-size: 12.5px;
       line-height: 1.4;
     }
@@ -421,7 +422,7 @@ function ensureAiQuickAssistantStyles() {
       align-items: center;
       gap: 8px;
       font-size: 13.2px;
-      color: var(--text-main);
+      color: var(--text-main, #1f2328);
       cursor: pointer;
     }
     .ai-qa-check-row input[type="checkbox"] {
@@ -444,9 +445,9 @@ function ensureAiQuickAssistantStyles() {
       width: 100%;
       padding: 10px 12px;
       border-radius: var(--v3-radius-ctrl, 8px);
-      border: 1px solid var(--border);
-      background: var(--bg-app);
-      color: var(--text-main);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
+      background: var(--bg-app, #f5f1e8);
+      color: var(--text-main, #1f2328);
       font-family: inherit;
       font-size: 14px;
       font-weight: 600;
@@ -458,14 +459,14 @@ function ensureAiQuickAssistantStyles() {
       gap: 8px;
     }
     .ai-qa-preset-btn:active {
-      border-color: var(--accent);
-      background: var(--accent-soft);
+      border-color: var(--accent, #274c77);
+      background: var(--accent-soft, rgba(39, 76, 119, 0.10));
     }
     .ai-qa-answer {
       padding: 13px 14px;
       border-radius: var(--v3-radius-card, 10px);
-      border: 1px solid var(--border);
-      background: var(--bg-surface);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
+      background: var(--bg-surface, #fbf9f4);
       display: flex;
       flex-direction: column;
       gap: 8px;
@@ -477,9 +478,9 @@ function ensureAiQuickAssistantStyles() {
       gap: 8px;
       flex-wrap: wrap;
       font-size: 12px;
-      color: var(--text-muted);
+      color: var(--text-muted, #5a616a);
       padding-bottom: 6px;
-      border-bottom: 1px solid var(--border);
+      border-bottom: 1px solid var(--border, rgba(31, 35, 40, 0.10));
     }
     .ai-qa-saved-item {
       display: flex;
@@ -488,8 +489,8 @@ function ensureAiQuickAssistantStyles() {
       gap: 8px;
       padding: 9px 10px;
       border-radius: var(--v3-radius-ctrl, 8px);
-      border: 1px solid var(--border);
-      background: var(--bg-app);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.11));
+      background: var(--bg-app, #f5f1e8);
     }
     .ai-qa-saved-info {
       min-width: 0;
@@ -501,26 +502,26 @@ function ensureAiQuickAssistantStyles() {
     .ai-qa-saved-title {
       font-size: 13.5px;
       font-weight: 600;
-      color: var(--text-main);
+      color: var(--text-main, #1f2328);
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
     }
     .ai-qa-saved-meta {
       font-size: 11.8px;
-      color: var(--text-muted);
+      color: var(--text-muted, #5a616a);
     }
     .ai-qa-err {
       padding: 10px 12px;
       border-radius: var(--v3-radius-ctrl, 8px);
       border: 1px solid rgba(185, 28, 28, 0.35);
       background: rgba(185, 28, 28, 0.08);
-      color: var(--danger);
+      color: #b91c1c;
       font-size: 13.5px;
       font-weight: 600;
     }
     [data-theme="dark"] .ai-qa-err {
-      color: var(--danger);
+      color: #fca5a5;
       background: rgba(248, 113, 113, 0.14);
     }
 
@@ -539,9 +540,9 @@ function ensureAiQuickAssistantStyles() {
       min-height: 0;
       padding: 2px 8px;
       border-radius: var(--v3-radius-tag, 6px);
-      border: 1px solid var(--border);
-      background: var(--accent-soft);
-      color: var(--accent);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
+      background: var(--accent-soft, rgba(39, 76, 119, 0.11));
+      color: var(--accent, #274c77);
       font-family: var(--font-ui, system-ui, sans-serif);
       font-size: 11.8px;
       font-weight: 600;
@@ -557,9 +558,9 @@ function ensureAiQuickAssistantStyles() {
       transform: scale(0.97);
     }
     .ai-tr-avail-badge.is-translated {
-      background: var(--accent);
-      border-color: var(--accent);
-      color: var(--accent-text);
+      background: var(--accent, #274c77);
+      border-color: var(--accent, #274c77);
+      color: var(--accent-text, #ffffff);
     }
     .ai-tr-avail-badge--inline-end {
       margin-left: auto;
@@ -578,9 +579,9 @@ function ensureAiQuickAssistantStyles() {
       gap: 6px;
       padding: 6px 8px;
       border-radius: var(--ui-radius-md, 10px);
-      border: 1px solid var(--accent);
-      background: var(--bg-elevated);
-      color: var(--text-main);
+      border: 1px solid var(--accent, #274c77);
+      background: var(--bg-elevated, #fdfcf9);
+      color: var(--text-main, #1f2328);
       box-shadow: 0 10px 28px rgba(15, 20, 28, 0.24);
       font-family: var(--font-ui, system-ui, sans-serif);
     }
@@ -588,8 +589,8 @@ function ensureAiQuickAssistantStyles() {
       display: inline-flex;
       padding: 2px;
       border-radius: var(--v3-radius-sub, 7px);
-      border: 1px solid var(--border);
-      background: var(--bg-app);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
+      background: var(--bg-app, #f5f1e8);
       gap: 2px;
     }
     .ai-tr-seg-btn {
@@ -598,7 +599,7 @@ function ensureAiQuickAssistantStyles() {
       border: 0;
       border-radius: 6px;
       background: transparent;
-      color: var(--text-muted);
+      color: var(--text-muted, #5a616a);
       font-family: inherit;
       font-size: 12.5px;
       font-weight: 700;
@@ -606,16 +607,16 @@ function ensureAiQuickAssistantStyles() {
       white-space: nowrap;
     }
     .ai-tr-seg-btn.is-active {
-      background: var(--accent);
-      color: var(--accent-text);
+      background: var(--accent, #274c77);
+      color: var(--accent-text, #ffffff);
     }
     .ai-tr-mini-btn {
       min-height: 34px;
       padding: 0 10px;
       border-radius: var(--v3-radius-sub, 7px);
-      border: 1px solid var(--border);
-      background: var(--bg-app);
-      color: var(--text-main);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
+      background: var(--bg-app, #f5f1e8);
+      color: var(--text-main, #1f2328);
       font-family: inherit;
       font-size: 12.5px;
       font-weight: 600;
@@ -627,9 +628,9 @@ function ensureAiQuickAssistantStyles() {
       white-space: nowrap;
     }
     .ai-tr-mini-btn.is-saved {
-      border-color: var(--accent);
-      background: var(--accent-soft);
-      color: var(--accent);
+      border-color: var(--accent, #274c77);
+      background: var(--accent-soft, rgba(39, 76, 119, 0.12));
+      color: var(--accent, #274c77);
     }
     .ai-tr-mini-btn--close {
       width: 32px;

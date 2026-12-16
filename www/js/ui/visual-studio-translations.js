@@ -98,14 +98,14 @@ function ensureTranslationsStyles() {
     .vs-tr-field-lbl {
       font-size: 11px;
       font-weight: 700;
-      text-transform: none;
-      color: var(--text-muted);
+      text-transform: uppercase;
+      color: var(--text-muted, #5a616a);
     }
     .vs-tr-verse-card {
       padding: 10px 11px;
       border-radius: 11px;
-      border: 1px solid var(--border);
-      background: var(--bg-app);
+      border: 1px solid var(--border, rgba(0, 0, 0, 0.1));
+      background: var(--bg-app, #f7f5f0);
       display: flex;
       flex-direction: column;
       gap: 8px;
@@ -118,8 +118,8 @@ function ensureTranslationsStyles() {
     .vs-tr-col {
       padding: 8px 10px;
       border-radius: 9px;
-      border: 1px solid var(--border);
-      background: var(--bg-surface);
+      border: 1px solid var(--border, rgba(0, 0, 0, 0.08));
+      background: var(--bg-surface, #ffffff);
       font-size: 13px;
       line-height: 1.48;
     }
@@ -127,8 +127,8 @@ function ensureTranslationsStyles() {
       display: inline-block;
       font-size: 10.5px;
       font-weight: 800;
-      text-transform: none;
-      color: var(--accent);
+      text-transform: uppercase;
+      color: var(--accent, #2561a0);
       margin-bottom: 4px;
     }
     .vs-tr-diff {
@@ -454,7 +454,7 @@ export function renderTranslationsTab(containerEl, {
       ${docked ? '' : buildControlsHtml()}
 
       ${loading ? '<section class="vs-progress-box"><div style="font-weight:700;">Carregando traduções...</div></section>' : ''}
-      ${errorMsg ? `<section class="vs-card"><div style="color:var(--danger);font-weight:700;">${escapeHtml(errorMsg)}</div></section>` : ''}
+      ${errorMsg ? `<section class="vs-card"><div style="color:#c62828;font-weight:700;">${escapeHtml(errorMsg)}</div></section>` : ''}
 
       ${!loading && !errorMsg && verseRows.length ? `
         <div class="vs-kpi-grid">

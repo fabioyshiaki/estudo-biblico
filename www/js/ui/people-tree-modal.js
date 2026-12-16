@@ -1206,7 +1206,7 @@ export async function openPeopleTreeModal({
 
     const spkCtx = state.speakerContext;
     if (spkCtx && spkCtx.totalQuotes > 0) {
-      badges.push(`<button type="button" class="pt-meta-badge pt-meta-badge--mentions pt-meta-badge--btn" data-pt-detail-tab="speeches" style="background:var(--accent-soft);color:var(--accent);">${Number(spkCtx.totalQuotes).toLocaleString('pt-BR')} ${spkCtx.totalQuotes === 1 ? 'fala' : 'falas'}</button>`);
+      badges.push(`<button type="button" class="pt-meta-badge pt-meta-badge--mentions pt-meta-badge--btn" data-pt-detail-tab="speeches" style="background:var(--accent-soft, rgba(39,76,119,0.12));color:var(--accent, #274c77);">${Number(spkCtx.totalQuotes).toLocaleString('pt-BR')} ${spkCtx.totalQuotes === 1 ? 'fala' : 'falas'}</button>`);
     }
 
     const hasBirthPlace = Boolean(!isNonMortal && p.birthPlace && p.birthPlace.name);

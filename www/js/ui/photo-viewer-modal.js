@@ -113,8 +113,8 @@ function ensurePhotoViewerTabsStyles() {
       gap: 6px;
       padding: 6px 10px;
       flex-shrink: 0;
-      border-bottom: 1px solid var(--border);
-      background: var(--bg-surface);
+      border-bottom: 1px solid var(--border, rgba(31, 35, 40, 0.11));
+      background: var(--bg-surface, #fbf9f4);
     }
     .pvm-source-tab {
       flex: 1;
@@ -125,18 +125,18 @@ function ensurePhotoViewerTabsStyles() {
       min-height: 34px;
       padding: 5px 10px;
       border-radius: 8px;
-      border: 1px solid var(--border);
-      background: var(--bg-app);
-      color: var(--text-main);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
+      background: var(--bg-app, #f5f1e8);
+      color: var(--text-main, #1f2328);
       font-size: 12.8px;
       font-weight: 600;
       white-space: nowrap;
       cursor: pointer;
     }
     .pvm-source-tab.is-active {
-      border-color: var(--accent);
-      background: var(--accent);
-      color: var(--accent-text);
+      border-color: var(--accent, #274c77);
+      background: var(--accent, #274c77);
+      color: var(--accent-text, #ffffff);
     }
     .pvm-main-aerial {
       display: flex;

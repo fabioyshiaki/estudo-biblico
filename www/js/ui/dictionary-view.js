@@ -207,7 +207,7 @@ function ensureDictTermsModalStyles() {
       border-radius: 9px;
       border: 1px solid var(--accent);
       background: var(--accent);
-      color: var(--accent-text);
+      color: var(--accent-text, #ffffff);
       font-family: var(--font-ui);
       font-size: 13.5px;
       font-weight: 600;

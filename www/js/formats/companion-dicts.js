@@ -69,10 +69,10 @@ const COMPANION_CSS = `
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
-  height: 26px;
-  min-width: 26px;
-  padding: 0 8px;
+  gap: 3px;
+  height: 23px;
+  min-width: 24px;
+  padding: 0 7px;
   border: 1px solid transparent;
   border-radius: 6px;
   font-family: var(--font-ui);

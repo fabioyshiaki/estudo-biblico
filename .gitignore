@@ -23,6 +23,3 @@ Thumbs.db
 *.db-journal
 *.db-wal
 *.db-shm
-
-# Fontes geradas no build (scripts/build-fonts.mjs baixa do Google Fonts)
-www/vendor/fonts/*.woff2

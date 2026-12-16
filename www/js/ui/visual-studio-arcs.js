@@ -86,8 +86,8 @@ export function ensureVisualArcsStyles() {
     .vs-arc-rank-box {
       padding: 10px 12px;
       border-radius: 11px;
-      border: 1px solid var(--border);
-      background: var(--bg-app);
+      border: 1px solid var(--border, rgba(0, 0, 0, 0.1));
+      background: var(--bg-app, #f7f5f0);
       display: flex;
       flex-direction: column;
       gap: 8px;
@@ -130,7 +130,7 @@ export function ensureVisualArcsStyles() {
       padding: 5px 7px;
       border-radius: 8px;
       border: 1px solid transparent;
-      background: var(--bg-surface);
+      background: var(--bg-surface, #ffffff);
       color: var(--text-main);
       font-family: inherit;
       text-align: left;
@@ -140,7 +140,7 @@ export function ensureVisualArcsStyles() {
       gap: 4px;
     }
     .vs-arc-book-bar-btn:active {
-      border-color: var(--accent);
+      border-color: var(--accent, #274c77);
     }
     .vs-arc-bar-meta {
       display: flex;
@@ -170,7 +170,7 @@ export function ensureVisualArcsStyles() {
       width: 100%;
       height: 6px;
       border-radius: 999px;
-      background: var(--border);
+      background: var(--border, rgba(100, 116, 139, 0.18));
       overflow: hidden;
     }
     .vs-arc-bar-fill {
@@ -190,9 +190,9 @@ export function ensureVisualArcsStyles() {
     .vs-arc-side-box {
       padding: 10px 12px;
       border-radius: 11px;
-      border: 1px solid var(--border);
+      border: 1px solid var(--border, rgba(0, 0, 0, 0.12));
       border-left-width: 3px;
-      background: var(--bg-app);
+      background: var(--bg-app, #f7f5f0);
       display: flex;
       flex-direction: column;
       gap: 7px;
@@ -218,14 +218,14 @@ export function ensureVisualArcsStyles() {
       flex-wrap: wrap;
       padding: 8px 10px;
       border-radius: 9px;
-      border: 1px solid var(--border);
-      background: var(--bg-app);
+      border: 1px solid var(--border, rgba(0, 0, 0, 0.09));
+      background: var(--bg-app, #f7f5f0);
     }
     .vs-arc-ch-panel {
       padding: 12px;
       border-radius: 12px;
-      border: 1px solid var(--border);
-      background: var(--bg-app);
+      border: 1px solid var(--border, rgba(0, 0, 0, 0.12));
+      background: var(--bg-app, #f7f5f0);
       display: flex;
       flex-direction: column;
       gap: 10px;
@@ -253,9 +253,9 @@ export function ensureVisualArcsStyles() {
       padding: 4px 2px;
       min-height: 36px;
       border-radius: 8px;
-      border: 1px solid var(--border);
-      background: var(--bg-surface);
-      color: var(--text-main);
+      border: 1px solid var(--border, rgba(0, 0, 0, 0.1));
+      background: var(--bg-surface, #ffffff);
+      color: var(--text-main, #1f2328);
       font-family: inherit;
       font-size: 12px;
       font-weight: 700;
@@ -268,13 +268,13 @@ export function ensureVisualArcsStyles() {
       line-height: 1.1;
     }
     .vs-arc-ch-btn.is-active {
-      background: var(--accent) !important;
-      color: var(--accent-text) !important;
-      border-color: var(--accent) !important;
+      background: var(--accent, #274c77) !important;
+      color: #ffffff !important;
+      border-color: var(--accent, #274c77) !important;
     }
     .vs-arc-ch-links {
       padding-top: 8px;
-      border-top: 1px solid var(--border);
+      border-top: 1px solid var(--border, rgba(0, 0, 0, 0.09));
     }
   `;
   document.head.appendChild(style);
@@ -492,7 +492,7 @@ export function renderArcsTab(containerEl, {
 
     return `
       <div class="vs-arc-side-box ${isSrc ? 'vs-arc-side-box--src' : 'vs-arc-side-box--tgt'}">
-        <strong style="font-size:11.8px;text-transform:none;color:${isSrc ? '#2563eb' : '#0d9488'};">${isSrc ? 'Origem (De)' : 'Destino (Para)'}</strong>
+        <strong style="font-size:11.8px;text-transform:uppercase;color:${isSrc ? '#2563eb' : '#0d9488'};">${isSrc ? 'Origem (De)' : 'Destino (Para)'}</strong>
         <div class="vs-seg-row">
           ${types.map(([id, lbl]) => `<button type="button" class="vs-chip-btn${curType === id ? ' is-active' : ''}" data-arc-stype="${side}:${id}" style="padding:3px 8px;font-size:11px;">${lbl}</button>`).join('')}
         </div>
@@ -691,7 +691,7 @@ export function renderArcsTab(containerEl, {
         </section>
       ` : ''}
 
-      ${errorMsg ? `<section class="vs-card"><div style="color:var(--danger);font-weight:700;">${escapeHtml(errorMsg)}</div></section>` : ''}
+      ${errorMsg ? `<section class="vs-card"><div style="color:#c62828;font-weight:700;">${escapeHtml(errorMsg)}</div></section>` : ''}
       ${!running && !errorMsg ? emptyNotice : ''}
 
       ${!running && !errorMsg && data ? `

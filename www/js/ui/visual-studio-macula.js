@@ -82,7 +82,7 @@ function renderHorizontalBarsHtml(items, {
   valueKey = 'count',
   labelKey = 'labelPt',
   subKey = '',
-  color = 'var(--accent)',
+  color = 'var(--accent, #274c77)',
   activeDrillKey = '',
   compact = false
 } = {}) {
@@ -862,7 +862,7 @@ function openInlineRef({ key, title, subtitle, refText, fallbackObj }) {
     }
 
     if (errorMsg) {
-      containerEl.innerHTML = `${docked ? '' : buildControlsHtml()}<section class="vs-card"><div style="color:var(--danger);font-weight:700;">${escapeHtml(errorMsg)}</div></section>`;
+      containerEl.innerHTML = `${docked ? '' : buildControlsHtml()}<section class="vs-card"><div style="color:#c62828;font-weight:700;">${escapeHtml(errorMsg)}</div></section>`;
       if (!docked) bindControls(containerEl, { isDropdown: false });
       return;
     }

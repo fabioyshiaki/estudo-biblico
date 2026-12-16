@@ -310,7 +310,7 @@ export function createGoogleCloudSettingsTab({ modal, isModalOpen, isTabActive }
           </button>
         </div>
         ${msg ? `
-          <div style="margin-top:6px;font-size:12.5px;font-weight:600;line-height:1.45;word-break:break-word;color:${msg.startsWith('Erro') ? 'var(--danger)' : 'var(--accent)'};">
+          <div style="margin-top:6px;font-size:12.5px;font-weight:600;line-height:1.45;word-break:break-word;color:${msg.startsWith('Erro') ? '#c62828' : 'var(--accent)'};">
             ${escapeHtml(msg)}
           </div>
         ` : ''}
@@ -341,7 +341,7 @@ export function createGoogleCloudSettingsTab({ modal, isModalOpen, isTabActive }
         <div class="cfg-status-banner ${summary.hasServiceAccount ? 'is-ok' : 'is-warn'}" style="margin-bottom:10px;">
           <div>
             <strong>Status OAuth 2.0:</strong>
-            <span style="font-weight:700;color:${summary.hasServiceAccount ? 'var(--accent)' : 'var(--text-muted)'};">
+            <span style="font-weight:700;color:${summary.hasServiceAccount ? '#15803d' : '#b45309'};">
               ${summary.hasServiceAccount ? 'Conta de Serviço conectada' : 'Conta de Serviço não importada'}
             </span>
           </div>
@@ -380,7 +380,7 @@ export function createGoogleCloudSettingsTab({ modal, isModalOpen, isTabActive }
         </details>
 
         ${saStatusMsg ? `
-          <div style="margin-top:6px;font-size:12.5px;font-weight:600;line-height:1.45;word-break:break-word;color:${saStatusMsg.startsWith('Erro') ? 'var(--danger)' : 'var(--accent)'};">
+          <div style="margin-top:6px;font-size:12.5px;font-weight:600;line-height:1.45;word-break:break-word;color:${saStatusMsg.startsWith('Erro') ? '#c62828' : 'var(--accent)'};">
             ${escapeHtml(saStatusMsg)}
           </div>
         ` : ''}
@@ -440,7 +440,7 @@ export function createGoogleCloudSettingsTab({ modal, isModalOpen, isTabActive }
         <div class="cfg-status-banner ${ttsStatus.availableNow ? 'is-ok' : 'is-warn'}" style="margin-bottom:10px;">
           <div>
             <strong>Status:</strong>
-            <span style="color:${ttsStatus.availableNow ? 'var(--accent)' : 'var(--text-muted)'};font-weight:700;">
+            <span style="color:${ttsStatus.availableNow ? '#15803d' : '#b45309'};font-weight:700;">
               ${ttsStatus.availableNow ? 'Google Cloud TTS pronto (OAuth 2.0)' : 'Contingência Android Local ativa'}
             </span>
           </div>
@@ -472,7 +472,7 @@ export function createGoogleCloudSettingsTab({ modal, isModalOpen, isTabActive }
           </button>
         </div>
         ${ttsTestMsg ? `
-          <div style="margin-top:8px;font-size:12.5px;font-weight:600;line-height:1.45;word-break:break-word;color:${ttsTestMsg.startsWith('Erro') ? 'var(--danger)' : 'var(--accent)'};">
+          <div style="margin-top:8px;font-size:12.5px;font-weight:600;line-height:1.45;word-break:break-word;color:${ttsTestMsg.startsWith('Erro') ? '#c62828' : 'var(--accent)'};">
             ${escapeHtml(ttsTestMsg)}
           </div>
         ` : ''}
@@ -495,7 +495,7 @@ export function createGoogleCloudSettingsTab({ modal, isModalOpen, isTabActive }
                 Uso: <strong>${Math.round(it.used).toLocaleString('pt-BR')}</strong> / ${it.safeFree.toLocaleString('pt-BR')} ${escapeHtml(it.unit)} (${it.pct}%)
               </div>
               <div style="height:4px;border-radius:999px;background:rgba(100,116,139,0.2);margin-top:6px;overflow:hidden;">
-                <div style="height:100%;width:${it.pct}%;background:${it.pct >= 95 ? 'var(--danger)' : 'var(--accent)'};"></div>
+                <div style="height:100%;width:${it.pct}%;background:${it.pct >= 95 ? '#c62828' : 'var(--accent)'};"></div>
               </div>
             </div>
           `).join('')}

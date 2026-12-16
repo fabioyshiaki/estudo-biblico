@@ -171,19 +171,19 @@ function ensureGlobalTypographyStyles() {
     }
 
     .ms-ov-select {
-      background-color: var(--bg-surface);
-      color: var(--text-main);
+      background-color: var(--bg-surface, #ffffff);
+      color: var(--text-main, #1f242b);
     }
     .ms-ov-select option {
-      background-color: var(--bg-surface);
-      color: var(--text-main);
+      background-color: var(--bg-surface, #ffffff);
+      color: var(--text-main, #1f242b);
     }
     .ms-ov-diag-box {
       padding: 8px 10px;
       border-radius: 9px;
-      border: 1px solid var(--border);
-      background: var(--bg-app);
-      color: var(--text-muted);
+      border: 1px solid var(--border, rgba(0, 0, 0, 0.14));
+      background: var(--bg-app, rgba(0, 0, 0, 0.03));
+      color: var(--text-muted, #5a616a);
       font-size: 11.8px;
       line-height: 1.45;
       display: flex;
@@ -195,9 +195,9 @@ function ensureGlobalTypographyStyles() {
       min-height: 36px;
       padding: 7px 12px;
       border-radius: 9px;
-      border: 1px solid var(--accent);
-      background: var(--accent-soft);
-      color: var(--accent);
+      border: 1px solid var(--accent, #274c77);
+      background: var(--accent-soft, rgba(39, 76, 119, 0.1));
+      color: var(--accent, #274c77);
       font-family: inherit;
       font-size: 13px;
       font-weight: 600;
@@ -257,9 +257,9 @@ function ensureActiveFolderStyles() {
   style.id = 'ms-active-folder-styles';
   style.textContent = `
     .ms-active-folder-bar {
-      padding: 8px 16px 12px;
-      background: transparent;
-      border-bottom: 1px solid var(--border);
+      padding: 9px 12px 11px;
+      background: var(--bg-subtle, rgba(0, 0, 0, 0.04));
+      border-bottom: 1px solid var(--border, rgba(0, 0, 0, 0.09));
       display: flex;
       flex-direction: column;
       gap: 8px;
@@ -267,13 +267,13 @@ function ensureActiveFolderStyles() {
     .ms-active-folder-path {
       font-size: 11px;
       line-height: 1.35;
-      color: var(--ms-bar-muted);
+      color: var(--ms-bar-muted, #606a75);
       word-break: break-all;
       user-select: text;
     }
     .ms-active-folder-file {
       font-weight: 600;
-      color: var(--text-main);
+      color: var(--text-main, #1f242b);
     }
     .ms-active-folder-actions {
       display: flex;
@@ -284,21 +284,20 @@ function ensureActiveFolderStyles() {
     .ms-active-folder-btn {
       display: inline-flex;
       align-items: center;
-      gap: 6px;
-      min-height: 48px;
-      padding: 0 12px;
-      border-radius: 8px;
-      border: 1px solid var(--border);
-      background: var(--bg-surface);
-      color: var(--text-main);
+      gap: 5px;
+      padding: 5px 10px;
+      border-radius: 7px;
+      border: 1px solid var(--border, rgba(0, 0, 0, 0.16));
+      background: var(--bg-surface, #ffffff);
+      color: var(--text-main, #1f242b);
       font-size: 12px;
       font-weight: 600;
       cursor: pointer;
     }
     .ms-active-folder-btn--primary {
-      border-color: var(--accent);
-      background: var(--accent-soft);
-      color: var(--accent);
+      border-color: var(--accent, #274c77);
+      background: var(--accent-soft, rgba(39, 76, 119, 0.1));
+      color: var(--accent, #274c77);
     }
     .ms-active-folder-btn:active {
       transform: scale(0.97);
@@ -308,14 +307,14 @@ function ensureActiveFolderStyles() {
       flex-direction: column;
       gap: 6px;
       padding-top: 6px;
-      border-top: 1px dashed var(--border);
+      border-top: 1px dashed var(--border, rgba(0, 0, 0, 0.16));
     }
     .ms-mod-rename-title {
       font-size: 11px;
       font-weight: 700;
-      text-transform: none;
+      text-transform: uppercase;
       letter-spacing: 0.04em;
-      color: var(--ms-bar-muted);
+      color: var(--ms-bar-muted, #606a75);
     }
     .ms-mod-rename-grid {
       display: grid;
@@ -324,16 +323,36 @@ function ensureActiveFolderStyles() {
     }
     .ms-mod-rename-input {
       width: 100%;
-      height: 48px;
-      padding: 0 12px;
-      border-radius: 8px;
-      border: 1px solid var(--border);
-      background: var(--bg-surface);
-      color: var(--text-main);
+      height: 32px;
+      padding: 0 8px;
+      border-radius: 7px;
+      border: 1px solid var(--border, rgba(0, 0, 0, 0.18));
+      background: var(--bg-surface, #ffffff);
+      color: var(--text-main, #1f242b);
       font-family: inherit;
       font-size: 12.5px;
       font-weight: 600;
       box-sizing: border-box;
+    }
+    .ms-dropdown-tr-wrap {
+      display: flex;
+      align-items: center;
+      margin-top: 3px;
+    }
+    .ms-dropdown-tr-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 1px 7px;
+      border-radius: var(--v3-radius-tag, 6px);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
+      background: var(--accent-soft, rgba(39, 76, 119, 0.11));
+      color: var(--accent, #274c77);
+      font-family: var(--font-ui, system-ui, sans-serif);
+      font-size: 11.2px;
+      font-weight: 600;
+      line-height: 1.3;
+      white-space: nowrap;
     }
   `;
   document.head.appendChild(style);
@@ -607,7 +626,7 @@ export function openViewsDropdown({
   const menuItem = (id, label, iconName, isActive) => `
     <div class="ms-dropdown-row${isActive ? ' is-active' : ''}">
       <button type="button" class="ms-dropdown-btn" data-drawer-act="${id}">
-        <span class="ms-menu-ic">${renderUiIcon(iconName, { size: 20 })}</span>
+        <span class="ms-menu-ic">${renderUiIcon(iconName, { size: 17 })}</span>
         <span class="ms-dropdown-title">${escapeHtml(label)}</span>
       </button>
     </div>
@@ -935,9 +954,12 @@ export async function openModuleDropdown({
       ? 'Online • Pesquisa livre'
       : [m.language, m.hasStrongs ? 'Strong' : ''].filter(Boolean).join(' • ');
 
-    const hitText = hitInfo
-      ? (isCmt ? `${hitInfo.badge}: ${hitInfo.label}` : `Verbete: ${hitInfo.word}`)
-      : '';
+    let hitLineHtml = '';
+    if (hitInfo) {
+      hitLineHtml = isCmt
+        ? `<span class="ms-dropdown-hit">${escapeHtml(hitInfo.badge)} • ${escapeHtml(hitInfo.label)}</span>`
+        : `<span class="ms-dropdown-hit">Verbete • ${escapeHtml(hitInfo.word)}</span>`;
+    }
 
     const hasSavedTr = !isWiki && hasSavedTranslationForModule({
       kind: normKind,
@@ -948,18 +970,19 @@ export async function openModuleDropdown({
       word: isDict ? ((hitInfo && hitInfo.word) || cleanFilter || '') : ''
     });
 
-    // Linha plana: título + uma única linha de metadados
-    // (descrição • idioma • contexto), sem caixas empilhadas.
-    const metaLine = [secondary, extraMeta, hitText, hasSavedTr ? 'Tradução PT-BR' : '']
-      .filter(Boolean)
-      .join(' • ');
+    const savedTrHtml = hasSavedTr
+      ? `<span class="ms-dropdown-tr-wrap"><span class="ms-dropdown-tr-badge">${renderUiIcon('geminiAi', { size: 11 })}<span>Tradução PT-BR</span></span></span>`
+      : '';
 
     return `
       <div class="ms-dropdown-row${isAct ? ' is-active' : ''}">
-        <button type="button" class="ms-dropdown-btn" data-pop-select="${escapeHtml(m.path)}"${isAct ? ' data-pop-is-active="1"' : ''} title="${escapeHtml(metaLine ? `${primary} — ${metaLine}` : primary)}">
+        <button type="button" class="ms-dropdown-btn" data-pop-select="${escapeHtml(m.path)}"${isAct ? ' data-pop-is-active="1"' : ''}>
           <span class="ms-dropdown-text">
             <span class="ms-dropdown-title">${escapeHtml(primary)}</span>
-            ${metaLine ? `<span class="ms-dropdown-sub">${escapeHtml(metaLine)}</span>` : ''}
+            ${savedTrHtml}
+            ${hitLineHtml}
+            ${secondary ? `<span class="ms-dropdown-sub">${escapeHtml(secondary)}</span>` : ''}
+            ${extraMeta ? `<span class="ms-dropdown-sub" style="opacity:0.78;">${escapeHtml(extraMeta)}</span>` : ''}
           </span>
         </button>
         <button
@@ -969,7 +992,6 @@ export async function openModuleDropdown({
           data-pop-fav-path="${escapeHtml(m.path)}"
           data-pop-fav-next="${m.isFavorite ? '0' : '1'}"
           aria-label="Favoritar módulo"
-          aria-pressed="${m.isFavorite ? 'true' : 'false'}"
         >${m.isFavorite ? '&#9733;' : '&#9734;'}</button>
       </div>
       ${isExpanded ? buildActiveFolderBarHtml(m) : ''}

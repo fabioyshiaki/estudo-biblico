@@ -6,8 +6,8 @@
   border-radius: 12px;
   border: 1px solid var(--border-color, rgba(0, 0, 0, 0.12));
   border-left: 4px solid var(--bi-accent, #8e6b3e);
-  background: var(--bg-surface, var(--bg-app));
-  color: var(--text-main, var(--text-main));
+  background: var(--bg-surface, #f8f7f4);
+  color: var(--text-main, #1f242b);
   font-family: var(--font-sans, system-ui, sans-serif);
   overflow: hidden;
 }
@@ -48,9 +48,9 @@
   border-radius: 999px;
   font-size: 11px;
   font-weight: 700;
-  background: var(--bg-main, var(--bg-surface));
+  background: var(--bg-main, #ffffff);
   border: 1px solid var(--border-color, rgba(0, 0, 0, 0.12));
-  color: var(--text-main, var(--text-main));
+  color: var(--text-main, #252c35);
 }
 
 .book-intro-dot {
@@ -113,31 +113,31 @@
 .book-intro-label {
   font-size: 10.5px;
   font-weight: 700;
-  text-transform: none;
+  text-transform: uppercase;
   letter-spacing: 0.03em;
-  color: var(--text-muted, var(--text-muted));
+  color: var(--text-muted, #6a7480);
 }
 
 .book-intro-value {
   font-size: 12.5px;
   line-height: 1.35;
-  color: var(--text-main, var(--text-main));
+  color: var(--text-main, #1f242b);
 }
 
 .book-intro-theme {
   padding: 8px 10px;
   border-radius: 8px;
-  background: var(--bg-main, var(--bg-surface));
+  background: var(--bg-main, #ffffff);
   border: 1px solid var(--border-color, rgba(0, 0, 0, 0.08));
   font-size: 12.5px;
   line-height: 1.45;
-  color: var(--text-main, var(--text-main));
+  color: var(--text-main, #1f242b);
 }
 
 .book-intro-theme strong {
-  color: var(--text-muted, var(--text-muted));
+  color: var(--text-muted, #5c6672);
   font-size: 11px;
-  text-transform: none;
+  text-transform: uppercase;
   letter-spacing: 0.03em;
   margin-right: 4px;
 }
@@ -158,7 +158,7 @@
   border-radius: 8px;
   border: 1px solid rgba(37, 97, 160, 0.34);
   background: rgba(37, 97, 160, 0.09);
-  color: var(--accent);
+  color: #2561a0;
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
@@ -182,5 +182,5 @@
 
 .book-intro-testament {
   font-size: 11px;
-  color: var(--text-muted, var(--text-muted));
+  color: var(--text-muted, #6a7480);
 }

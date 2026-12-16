@@ -254,8 +254,8 @@ export function ensureMySwordBuilderStyles() {
       flex-direction: column;
       height: 100%;
       min-height: 0;
-      background: var(--bg-app);
-      color: var(--text-main);
+      background: var(--bg-app, #f5f1e8);
+      color: var(--text-main, #1f2328);
       font-family: var(--font-ui, system-ui, -apple-system, sans-serif);
       overflow: hidden;
     }
@@ -276,8 +276,8 @@ export function ensureMySwordBuilderStyles() {
     }
     .tmsb-card {
       border-radius: 12px;
-      border: 1px solid var(--border);
-      background: var(--bg-surface);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.15));
+      background: var(--bg-surface, #fbf9f4);
       padding: 14px 16px;
       display: flex;
       flex-direction: column;
@@ -301,7 +301,7 @@ export function ensureMySwordBuilderStyles() {
     }
     .tmsb-muted {
       font-size: 12.2px;
-      color: var(--text-muted);
+      color: var(--text-muted, #5a616a);
       line-height: 1.48;
     }
     .tmsb-file-box {
@@ -312,8 +312,8 @@ export function ensureMySwordBuilderStyles() {
       flex-wrap: wrap;
       padding: 11px 13px;
       border-radius: 10px;
-      border: 1px solid var(--border);
-      background: var(--bg-app);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.15));
+      background: var(--bg-app, #f5f1e8);
     }
     .tmsb-file-info {
       min-width: 0;
@@ -346,8 +346,8 @@ export function ensureMySwordBuilderStyles() {
       text-align: left;
       padding: 12px 13px;
       border-radius: 11px;
-      border: 1.5px solid var(--border);
-      background: var(--bg-app);
+      border: 1.5px solid var(--border, rgba(31, 35, 40, 0.15));
+      background: var(--bg-app, #f5f1e8);
       color: var(--text-main);
       font-family: inherit;
       cursor: pointer;
@@ -357,8 +357,8 @@ export function ensureMySwordBuilderStyles() {
       transition: border-color 0.14s ease, background-color 0.14s ease;
     }
     .tmsb-kind-card.is-active {
-      border-color: var(--accent);
-      background: var(--accent-soft);
+      border-color: var(--accent, #274c77);
+      background: var(--accent-soft, rgba(39, 76, 119, 0.1));
     }
     .tmsb-kind-head {
       display: flex;
@@ -379,7 +379,7 @@ export function ensureMySwordBuilderStyles() {
       color: var(--text-muted);
     }
     .tmsb-kind-card.is-active .tmsb-kind-ext {
-      color: var(--accent);
+      color: var(--accent, #274c77);
     }
     .tmsb-grid-2 {
       display: grid;
@@ -395,7 +395,7 @@ export function ensureMySwordBuilderStyles() {
     .tmsb-field label {
       font-size: 11.8px;
       font-weight: 700;
-      color: var(--text-muted);
+      color: var(--text-muted, #5a616a);
     }
     .tmsb-input,
     .tmsb-select,
@@ -403,9 +403,9 @@ export function ensureMySwordBuilderStyles() {
       width: 100%;
       padding: 7px 10px;
       border-radius: 8px;
-      border: 1px solid var(--border);
-      background-color: var(--bg-app);
-      color: var(--text-main);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.18));
+      background-color: var(--bg-app, #f5f1e8);
+      color: var(--text-main, #1f2328);
       font-family: inherit;
       font-size: 12.8px;
       font-weight: 600;
@@ -425,9 +425,9 @@ export function ensureMySwordBuilderStyles() {
       min-height: 35px;
       padding: 6px 12px;
       border-radius: 8px;
-      border: 1px solid var(--border);
-      background: var(--bg-app);
-      color: var(--text-main);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.18));
+      background: var(--bg-app, #f5f1e8);
+      color: var(--text-main, #1f2328);
       font-family: inherit;
       font-size: 12.4px;
       font-weight: 700;
@@ -443,9 +443,9 @@ export function ensureMySwordBuilderStyles() {
       cursor: not-allowed;
     }
     .tmsb-btn--primary {
-      background: var(--accent);
-      border-color: var(--accent);
-      color: var(--accent-text);
+      background: var(--accent, #274c77);
+      border-color: var(--accent, #274c77);
+      color: var(--accent-text, #ffffff);
     }
     .tmsb-btn--lg {
       min-height: 42px;
@@ -458,24 +458,24 @@ export function ensureMySwordBuilderStyles() {
       font-size: 11.6px;
     }
     .tmsb-btn--danger {
-      color: var(--danger);
+      color: #b71c1c;
       border-color: rgba(183, 28, 28, 0.36);
     }
     .tmsb-btn--danger-armed {
-      background: var(--danger);
-      border-color: var(--danger);
-      color: var(--accent-text);
+      background: #c62828;
+      border-color: #c62828;
+      color: #ffffff;
     }
     .tmsb-progress-bar {
       width: 100%;
       height: 8px;
       border-radius: 999px;
-      background: var(--border);
+      background: var(--border, rgba(31, 35, 40, 0.14));
       overflow: hidden;
     }
     .tmsb-progress-fill {
       height: 100%;
-      background: var(--accent);
+      background: var(--accent, #274c77);
       border-radius: 999px;
       transition: width 0.22s ease;
     }
@@ -496,21 +496,21 @@ export function ensureMySwordBuilderStyles() {
       font-weight: 600;
     }
     .tmsb-stage-row.is-active {
-      color: var(--accent);
+      color: var(--accent, #274c77);
       font-weight: 800;
     }
     .tmsb-stage-dot {
       width: 8px;
       height: 8px;
       border-radius: 50%;
-      background: var(--border);
+      background: var(--border, rgba(31, 35, 40, 0.25));
       flex-shrink: 0;
     }
     .tmsb-stage-row.is-done .tmsb-stage-dot {
-      background: var(--accent);
+      background: #2e7d32;
     }
     .tmsb-stage-row.is-active .tmsb-stage-dot {
-      background: var(--accent);
+      background: var(--accent, #274c77);
     }
     .tmsb-list {
       display: flex;
@@ -524,12 +524,12 @@ export function ensureMySwordBuilderStyles() {
       gap: 8px;
       padding: 9px 11px;
       border-radius: 9px;
-      border: 1px solid var(--border);
-      background: var(--bg-app);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.13));
+      background: var(--bg-app, #f5f1e8);
     }
     .tmsb-row.is-editing {
-      border-color: var(--accent);
-      background: var(--accent-soft);
+      border-color: var(--accent, #274c77);
+      background: var(--accent-soft, rgba(39, 76, 119, 0.08));
     }
     .tmsb-row-main {
       flex: 1 1 auto;
@@ -583,9 +583,9 @@ export function ensureMySwordBuilderStyles() {
       width: min(540px, 100%);
       max-height: 84vh;
       border-radius: 14px;
-      border: 1px solid var(--border);
-      background: var(--bg-surface);
-      color: var(--text-main);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.2));
+      background: var(--bg-surface, #fbf9f4);
+      color: var(--text-main, #1f2328);
       display: flex;
       flex-direction: column;
       overflow: hidden;
@@ -593,7 +593,7 @@ export function ensureMySwordBuilderStyles() {
     }
     .tmsb-picker-head {
       padding: 12px 14px;
-      border-bottom: 1px solid var(--border);
+      border-bottom: 1px solid var(--border, rgba(31, 35, 40, 0.14));
       display: flex;
       flex-direction: column;
       gap: 8px;
@@ -613,9 +613,9 @@ export function ensureMySwordBuilderStyles() {
       gap: 8px;
       padding: 9px 11px;
       border-radius: 9px;
-      border: 1px solid var(--border);
-      background: var(--bg-app);
-      color: var(--text-main);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.12));
+      background: var(--bg-app, #f5f1e8);
+      color: var(--text-main, #1f2328);
       font-family: inherit;
       font-size: 12.6px;
       font-weight: 700;
@@ -636,22 +636,22 @@ export function ensureMySwordBuilderStyles() {
       font-size: 11.4px;
       font-weight: 700;
       font-variant-numeric: tabular-nums;
-      border: 1px solid var(--border);
-      background: var(--bg-app);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.16));
+      background: var(--bg-app, #f5f1e8);
       color: var(--text-main);
     }
     .tmsb-status-pill.is-paused {
       border-color: rgba(217, 119, 6, 0.45);
       background: rgba(217, 119, 6, 0.12);
-      color: var(--text-muted);
+      color: #b45309;
     }
     .tmsb-live-log {
       max-height: 155px;
       overflow-y: auto;
       padding: 8px 10px;
       border-radius: 9px;
-      border: 1px solid var(--border);
-      background: var(--bg-app);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
+      background: var(--bg-app, #f5f1e8);
       display: flex;
       flex-direction: column;
       gap: 4px;
@@ -666,13 +666,13 @@ export function ensureMySwordBuilderStyles() {
       color: var(--text-main);
     }
     .tmsb-live-log-row.is-warn {
-      color: var(--text-muted);
+      color: #b45309;
     }
     .tmsb-live-log-row.is-error {
-      color: var(--danger);
+      color: #b71c1c;
     }
     .tmsb-live-log-row.is-success {
-      color: var(--accent);
+      color: #2e7d32;
     }
     .tmsb-live-log-ts {
       flex-shrink: 0;

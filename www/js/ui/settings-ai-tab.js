@@ -62,17 +62,17 @@ export function createAiSettingsTab({ modal, isModalOpen, isTabActive, switchToT
 
     let activeBadgeText = 'Nenhuma chave Gemini configurada';
     let activeBannerClass = 'is-err';
-    let activeBadgeColor = 'var(--danger)';
+    let activeBadgeColor = '#b91c1c';
     if (status.activePrimary === 'pro') {
       activeBadgeText = 'Ativa agora: Instância Pro (Créditos Tier 1)';
       activeBannerClass = 'is-warn';
-      activeBadgeColor = 'var(--text-muted)';
+      activeBadgeColor = '#b45309';
     } else if (status.activePrimary === 'free') {
       activeBadgeText = status.isUsingFailoverToFree
         ? 'Failover ativo: Instância Free Tier (Pro pausada/indisponível)'
         : 'Ativa agora: Instância Free Tier (Gratuita)';
       activeBannerClass = 'is-ok';
-      activeBadgeColor = 'var(--accent)';
+      activeBadgeColor = '#15803d';
     }
 
     modal.body.innerHTML = `
@@ -164,7 +164,7 @@ export function createAiSettingsTab({ modal, isModalOpen, isTabActive, switchToT
             ${cfg.proApiKey ? '<button type="button" class="danger-btn" id="cfg-ai-pro-remove">Remover</button>' : ''}
           </div>
           ${proTestMsg ? `
-            <div style="margin-top:8px;font-size:12.4px;font-weight:600;line-height:1.4;word-break:break-word;color:${proTestMsg.startsWith('Erro') ? 'var(--danger)' : 'var(--accent)'};">
+            <div style="margin-top:8px;font-size:12.4px;font-weight:600;line-height:1.4;word-break:break-word;color:${proTestMsg.startsWith('Erro') ? '#c62828' : 'var(--accent)'};">
               ${escapeHtml(proTestMsg)}
             </div>
           ` : ''}
@@ -201,7 +201,7 @@ export function createAiSettingsTab({ modal, isModalOpen, isTabActive, switchToT
             ${cfg.freeApiKey ? '<button type="button" class="danger-btn" id="cfg-ai-free-remove">Remover</button>' : ''}
           </div>
           ${freeTestMsg ? `
-            <div style="margin-top:8px;font-size:12.4px;font-weight:600;line-height:1.4;word-break:break-word;color:${freeTestMsg.startsWith('Erro') ? 'var(--danger)' : 'var(--accent)'};">
+            <div style="margin-top:8px;font-size:12.4px;font-weight:600;line-height:1.4;word-break:break-word;color:${freeTestMsg.startsWith('Erro') ? '#c62828' : 'var(--accent)'};">
               ${escapeHtml(freeTestMsg)}
             </div>
           ` : ''}

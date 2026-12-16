@@ -40,9 +40,9 @@ export function ensureMapPhotosCompactStyles() {
       display: flex;
       flex-direction: column;
       border-radius: var(--v3-radius-card, 10px);
-      border: 1px solid var(--border);
-      background: var(--bg-elevated, var(--bg-surface));
-      color: var(--text-main);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.18));
+      background: var(--bg-elevated, var(--bg-surface, #fbf9f4));
+      color: var(--text-main, #1f2328);
       box-shadow: 0 16px 38px rgba(0, 0, 0, 0.3);
       overflow: hidden;
       font-family: var(--font-ui, system-ui, sans-serif);
@@ -50,7 +50,7 @@ export function ensureMapPhotosCompactStyles() {
     }
     .mp-box-head {
       padding: 8px 10px;
-      border-bottom: 1px solid var(--border);
+      border-bottom: 1px solid var(--border, rgba(31, 35, 40, 0.12));
       display: flex;
       flex-direction: column;
       gap: 6px;
@@ -69,9 +69,9 @@ export function ensureMapPhotosCompactStyles() {
       min-height: 32px;
       padding: 4px 8px;
       border-radius: 7px;
-      border: 1px solid var(--border);
-      background: var(--bg-app);
-      color: var(--text-main);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.18));
+      background: var(--bg-app, #f5f1e8);
+      color: var(--text-main, #1f2328);
       font-family: inherit;
       font-size: 12.4px;
       font-weight: 600;
@@ -87,9 +87,9 @@ export function ensureMapPhotosCompactStyles() {
       min-height: 32px;
       padding: 0 9px;
       border-radius: 7px;
-      border: 1px solid var(--border);
-      background: var(--bg-app);
-      color: var(--text-main);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.18));
+      background: var(--bg-app, #f5f1e8);
+      color: var(--text-main, #1f2328);
       font-family: inherit;
       font-size: 12px;
       font-weight: 700;
@@ -98,9 +98,9 @@ export function ensureMapPhotosCompactStyles() {
       flex-shrink: 0;
     }
     .mp-box-btn.is-primary {
-      background: var(--accent);
-      border-color: var(--accent);
-      color: var(--accent-text);
+      background: var(--accent, #274c77);
+      border-color: var(--accent, #274c77);
+      color: var(--accent-text, #ffffff);
     }
     .mp-box-list {
       flex: 1 1 auto;
@@ -114,9 +114,9 @@ export function ensureMapPhotosCompactStyles() {
       padding: 6px 11px 3px;
       font-size: 10.6px;
       font-weight: 700;
-      text-transform: none;
+      text-transform: uppercase;
       letter-spacing: 0.04em;
-      color: var(--text-muted);
+      color: var(--text-muted, #5a616a);
     }
     .mp-box-item {
       width: 100%;
@@ -124,7 +124,7 @@ export function ensureMapPhotosCompactStyles() {
       padding: 6px 11px;
       border: 0;
       background: transparent;
-      color: var(--text-main);
+      color: var(--text-main, #1f2328);
       font-family: inherit;
       font-size: 12.8px;
       font-weight: 600;
@@ -137,11 +137,11 @@ export function ensureMapPhotosCompactStyles() {
       box-sizing: border-box;
     }
     .mp-box-item:active {
-      background: var(--bg-app);
+      background: var(--bg-app, #f5f1e8);
     }
     .mp-box-item.is-active {
-      color: var(--accent);
-      background: var(--accent-soft);
+      color: var(--accent, #274c77);
+      background: var(--accent-soft, rgba(39, 76, 119, 0.11));
     }
     .mp-box-item-label {
       flex: 1 1 auto;
@@ -153,7 +153,7 @@ export function ensureMapPhotosCompactStyles() {
     .mp-box-item-sub {
       font-size: 11px;
       font-weight: 600;
-      color: var(--text-muted);
+      color: var(--text-muted, #5a616a);
       flex-shrink: 0;
       max-width: 92px;
       overflow: hidden;

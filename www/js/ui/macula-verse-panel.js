@@ -302,7 +302,7 @@ export function ensureMaculaPanelStyles() {
       padding: 2px 8px;
       border-radius: 999px;
       border: none;
-      background: var(--pill-bg, var(--accent));
+      background: var(--pill-bg, var(--accent, #274c77));
       color: #ffffff;
       font-family: var(--font-ui, system-ui, sans-serif);
       font-size: 10.6px;
@@ -315,7 +315,7 @@ export function ensureMaculaPanelStyles() {
     .v-macula-pill--spk { background: var(--spk-col, #2563eb); }
     .v-macula-pill--cond { background: var(--cond-col, #059669); }
     .v-macula-pill--diff { background: #c2410c; }
-    .v-macula-pill--open { background: var(--accent); }
+    .v-macula-pill--open { background: var(--accent, #274c77); }
     .v-macula-pill--syntax { background: var(--syn-col, #7c3aed); }
     .v-macula-pill--grammar { background: var(--gram-col, #0d9488); }
     .v-macula-pill--discourse { background: var(--disc-col, #0284c7); }
@@ -340,9 +340,9 @@ export function ensureMaculaPanelStyles() {
       flex-direction: column;
       overflow: hidden;
       border-radius: var(--v3-radius-card, 12px);
-      border: 1px solid var(--border);
-      background: var(--bg-elevated);
-      color: var(--text-main);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.18));
+      background: var(--bg-elevated, var(--bg-surface, #fbf9f4));
+      color: var(--text-main, #1f2328);
       box-shadow: 0 20px 54px rgba(0, 0, 0, 0.42);
     }
     .mac-embedded-host {
@@ -362,7 +362,7 @@ export function ensureMaculaPanelStyles() {
       border-radius: 0;
       border: 0;
       box-shadow: none;
-      background: var(--bg-surface);
+      background: var(--bg-surface, #fbf9f4);
     }
     .mac-head {
       display: flex;
@@ -370,8 +370,8 @@ export function ensureMaculaPanelStyles() {
       justify-content: space-between;
       gap: 10px;
       padding: 12px 15px 10px;
-      border-bottom: 1px solid var(--border);
-      background: var(--bg-surface);
+      border-bottom: 1px solid var(--border, rgba(31, 35, 40, 0.12));
+      background: var(--bg-surface, #fbf9f4);
       flex-shrink: 0;
     }
     .mac-title {
@@ -379,29 +379,29 @@ export function ensureMaculaPanelStyles() {
       font-size: 16.5px;
       font-weight: 800;
       line-height: 1.2;
-      color: var(--text-main);
+      color: var(--text-main, #1f2328);
     }
     .mac-sub {
       margin-top: 3px;
       font-size: 12.2px;
-      color: var(--text-muted);
+      color: var(--text-muted, #5a616a);
     }
     .mac-tabs {
       display: flex;
       gap: 5px;
       padding: 8px 14px;
       overflow-x: auto;
-      border-bottom: 1px solid var(--border);
-      background: var(--bg-surface);
+      border-bottom: 1px solid var(--border, rgba(31, 35, 40, 0.12));
+      background: var(--bg-surface, #fbf9f4);
       flex-shrink: 0;
     }
     .mac-tab {
       min-height: 33px;
       padding: 4px 11px;
       border-radius: 8px;
-      border: 1px solid var(--border);
-      background: var(--bg-app);
-      color: var(--text-main);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.16));
+      background: var(--bg-app, #f5f1e8);
+      color: var(--text-main, #1f2328);
       font-family: inherit;
       font-size: 12.6px;
       font-weight: 700;
@@ -410,9 +410,9 @@ export function ensureMaculaPanelStyles() {
       flex-shrink: 0;
     }
     .mac-tab.is-active {
-      background: var(--accent);
-      border-color: var(--accent);
-      color: var(--accent-text);
+      background: var(--accent, #274c77);
+      border-color: var(--accent, #274c77);
+      color: var(--accent-text, #ffffff);
     }
     .mac-body {
       flex: 1 1 auto;
@@ -427,8 +427,8 @@ export function ensureMaculaPanelStyles() {
     .mac-orig-box {
       padding: 12px 14px;
       border-radius: 10px;
-      border: 1px solid var(--border);
-      background: var(--bg-app);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
+      background: var(--bg-app, #f5f1e8);
       font-size: 20px;
       line-height: 1.85;
       display: flex;
@@ -449,25 +449,25 @@ export function ensureMaculaPanelStyles() {
       justify-content: center;
       padding: 5px 8px 4px;
       border-radius: 8px;
-      border: 1.5px solid var(--border);
-      background: var(--bg-surface);
-      color: var(--text-main);
+      border: 1.5px solid var(--border, rgba(31, 35, 40, 0.14));
+      background: var(--bg-surface, #ffffff);
+      color: var(--text-main, #1f2328);
       cursor: pointer;
       line-height: 1.25;
       transition: border-color 0.12s ease, background 0.12s ease, opacity 0.12s ease, box-shadow 0.12s ease;
     }
     .mac-tok-chip.is-implicit {
       border-style: dashed;
-      background: var(--bg-app);
+      background: var(--bg-app, #f5f1e8);
     }
     .mac-tok-chip.is-implicit .mac-tok-surf {
       opacity: 0.78;
       font-weight: 600;
     }
     .mac-tok-chip.is-selected {
-      border-color: var(--accent);
-      background: var(--accent-soft);
-      box-shadow: 0 0 0 1.5px var(--accent);
+      border-color: var(--accent, #274c77);
+      background: var(--accent-soft, rgba(39, 76, 119, 0.13));
+      box-shadow: 0 0 0 1.5px var(--accent, #274c77);
     }
     .mac-tok-chip.has-part-color {
       border-color: var(--p-border, var(--border));
@@ -482,10 +482,10 @@ export function ensureMaculaPanelStyles() {
       opacity: 0.42;
     }
     .mac-tok-chip.is-protasis {
-      border-bottom: 3px solid var(--accent);
+      border-bottom: 3px solid #2563eb;
     }
     .mac-tok-chip.is-apodosis {
-      border-bottom: 3px solid var(--accent);
+      border-bottom: 3px solid #059669;
     }
     .mac-tok-pbadge {
       direction: ltr;
@@ -513,7 +513,7 @@ export function ensureMaculaPanelStyles() {
       direction: ltr;
       font-size: 11px;
       font-weight: 600;
-      color: var(--text-muted);
+      color: var(--text-muted, #5a616a);
       max-width: 132px;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -528,8 +528,8 @@ export function ensureMaculaPanelStyles() {
     .mac-card {
       padding: 12px 13px;
       border-radius: 10px;
-      border: 1px solid var(--border);
-      background: var(--bg-surface);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
+      background: var(--bg-surface, #fbf9f4);
       display: flex;
       flex-direction: column;
       gap: 8px;
@@ -537,14 +537,14 @@ export function ensureMaculaPanelStyles() {
       line-height: 1.48;
     }
     .mac-card--accent {
-      border-color: var(--accent);
+      border-color: var(--accent, #274c77);
     }
     .mac-card--tr {
-      border-color: var(--accent);
+      border-color: #059669;
       background: rgba(5, 150, 105, 0.06);
     }
     .mac-card.is-focus-target {
-      border-color: var(--accent);
+      border-color: var(--accent, #274c77);
       box-shadow: 0 0 0 2px rgba(39, 76, 119, 0.25);
     }
     .mac-card-head {
@@ -557,16 +557,16 @@ export function ensureMaculaPanelStyles() {
     .mac-card-title {
       font-size: 14px;
       font-weight: 800;
-      color: var(--text-main);
+      color: var(--text-main, #1f2328);
     }
 
     /* Crítica Textual destacada da Clear-Bible (padrão de cartões STEPBible + diff inline) */
     .mac-diff-card {
       padding: 10px 11px;
       border-radius: 9px;
-      border: 1px solid var(--border);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
       border-left: 4px solid var(--diff-col, #c2410c);
-      background: var(--bg-app);
+      background: var(--bg-app, #f5f1e8);
       display: flex;
       flex-direction: column;
       gap: 6px;
@@ -591,8 +591,8 @@ export function ensureMaculaPanelStyles() {
     .mac-diff-side {
       padding: 7px 9px;
       border-radius: 8px;
-      border: 1px solid var(--border);
-      background: var(--bg-surface);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.12));
+      background: var(--bg-surface, #ffffff);
       display: flex;
       flex-direction: column;
       gap: 3px;
@@ -600,27 +600,27 @@ export function ensureMaculaPanelStyles() {
     .mac-diff-side-lbl {
       font-size: 10.4px;
       font-weight: 800;
-      text-transform: none;
+      text-transform: uppercase;
       letter-spacing: 0.03em;
     }
     .mac-diff-side-txt {
       font-size: 15px;
       line-height: 1.55;
       font-weight: 700;
-      color: var(--text-main);
+      color: var(--text-main, #1f2328);
       word-break: break-word;
     }
     .mac-diff-side-txt.is-absent {
       font-size: 12.2px;
       font-weight: 600;
       font-style: italic;
-      color: var(--text-muted);
+      color: var(--text-muted, #5a616a);
     }
     .mac-diff-full-box {
       padding: 9px 11px;
       border-radius: 8px;
-      background: var(--bg-app);
-      border: 1px solid var(--border);
+      background: var(--bg-app, #f5f1e8);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.12));
       display: flex;
       flex-direction: column;
       gap: 4px;
@@ -628,7 +628,7 @@ export function ensureMaculaPanelStyles() {
     .mac-diff-full-txt {
       font-size: 15.5px;
       line-height: 1.72;
-      color: var(--text-main);
+      color: var(--text-main, #1f2328);
       user-select: text;
     }
     .mac-diff-tok {
@@ -663,8 +663,8 @@ export function ensureMaculaPanelStyles() {
     .mac-tr-row {
       padding: 9px 10px;
       border-radius: 8px;
-      border: 1px solid var(--border);
-      background: var(--bg-surface);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
+      background: var(--bg-surface, #ffffff);
       display: flex;
       flex-direction: column;
       gap: 6px;
@@ -687,27 +687,27 @@ export function ensureMaculaPanelStyles() {
     .mac-tr-cat {
       font-size: 12.6px;
       font-weight: 800;
-      color: var(--text-main);
+      color: var(--text-main, #1f2328);
     }
     .mac-tr-meta {
       font-size: 11.4px;
       font-weight: 700;
-      color: var(--text-muted);
+      color: var(--text-muted, #5a616a);
     }
     .mac-tr-meta.is-complete {
-      color: var(--accent);
+      color: #047857;
     }
     .mac-tr-bar-track {
       width: 100%;
       height: 6px;
       border-radius: 999px;
-      background: var(--bg-app);
+      background: var(--bg-app, #e8e3d8);
       overflow: hidden;
     }
     .mac-tr-bar-fill {
       height: 100%;
       border-radius: 999px;
-      background: var(--accent);
+      background: #059669;
       transition: width 0.2s ease;
     }
     .mac-tr-bar-fill--partial { background: #2563eb; }
@@ -724,8 +724,8 @@ export function ensureMaculaPanelStyles() {
       display: inline-flex;
       align-items: center;
       border-radius: 8px;
-      border: 1px solid var(--border);
-      background: var(--bg-app);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.18));
+      background: var(--bg-app, #f5f1e8);
       padding: 2px;
       gap: 2px;
     }
@@ -735,7 +735,7 @@ export function ensureMaculaPanelStyles() {
       border: none;
       border-radius: 6px;
       background: transparent;
-      color: var(--text-muted);
+      color: var(--text-muted, #5a616a);
       font-family: inherit;
       font-size: 11.2px;
       font-weight: 700;
@@ -743,16 +743,16 @@ export function ensureMaculaPanelStyles() {
       white-space: nowrap;
     }
     .mac-seg-btn.is-active {
-      background: var(--accent);
-      color: var(--accent-text);
+      background: var(--accent, #274c77);
+      color: #ffffff;
     }
     .mac-tr-subline {
       font-size: 11.2px;
-      color: var(--text-muted);
+      color: var(--text-muted, #5a616a);
     }
     .mac-orig-sub {
       font-size: 11.8px;
-      color: var(--text-muted);
+      color: var(--text-muted, #5a616a);
       font-style: italic;
       margin-top: 2px;
     }
@@ -765,8 +765,8 @@ export function ensureMaculaPanelStyles() {
     .mac-kv {
       padding: 7px 9px;
       border-radius: 8px;
-      border: 1px solid var(--border);
-      background: var(--bg-app);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.1));
+      background: var(--bg-app, #f5f1e8);
       display: flex;
       flex-direction: column;
       gap: 3px;
@@ -774,13 +774,13 @@ export function ensureMaculaPanelStyles() {
     .mac-kv-k {
       font-size: 10.6px;
       font-weight: 800;
-      text-transform: none;
-      color: var(--text-muted);
+      text-transform: uppercase;
+      color: var(--text-muted, #5a616a);
     }
     .mac-kv-v {
       font-size: 13px;
       font-weight: 700;
-      color: var(--text-main);
+      color: var(--text-main, #1f2328);
       word-break: break-word;
     }
     .mac-btn-row {
@@ -793,9 +793,9 @@ export function ensureMaculaPanelStyles() {
       min-height: 33px;
       padding: 4px 11px;
       border-radius: 8px;
-      border: 1px solid var(--border);
-      background: var(--bg-app);
-      color: var(--text-main);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.18));
+      background: var(--bg-app, #f5f1e8);
+      color: var(--text-main, #1f2328);
       font-family: inherit;
       font-size: 12.4px;
       font-weight: 700;
@@ -810,28 +810,28 @@ export function ensureMaculaPanelStyles() {
       cursor: not-allowed;
     }
     .mac-btn--primary {
-      background: var(--accent);
-      border-color: var(--accent);
-      color: var(--accent-text);
+      background: var(--accent, #274c77);
+      border-color: var(--accent, #274c77);
+      color: var(--accent-text, #ffffff);
     }
     .mac-btn--ok {
-      background: var(--accent);
-      border-color: var(--accent);
-      color: var(--accent-text);
+      background: #059669;
+      border-color: #059669;
+      color: #ffffff;
     }
     .mac-btn--lxx {
-      background: var(--accent);
-      border-color: var(--accent);
-      color: var(--accent-text);
+      background: #0284c7;
+      border-color: #0284c7;
+      color: #ffffff;
     }
     .mac-btn--step {
-      background: var(--accent);
-      border-color: var(--accent);
-      color: var(--accent-text);
+      background: #059669;
+      border-color: #059669;
+      color: #ffffff;
     }
     .mac-btn--danger {
       border-color: rgba(198, 40, 40, 0.48);
-      color: var(--danger);
+      color: #c62828;
     }
     .mac-btn--sm {
       min-height: 27px;
@@ -847,7 +847,7 @@ export function ensureMaculaPanelStyles() {
       border-radius: 999px;
       border: 1.5px solid var(--p-border, rgba(37, 99, 235, 0.55));
       background: var(--p-soft, rgba(37, 99, 235, 0.12));
-      color: var(--text-main);
+      color: var(--text-main, #1f2328);
       font-family: inherit;
       font-size: 12.4px;
       font-weight: 700;
@@ -861,7 +861,7 @@ export function ensureMaculaPanelStyles() {
     }
     .mac-part-pill.is-active .mac-part-tag {
       background: rgba(255, 255, 255, 0.24);
-      color: var(--accent-text);
+      color: #ffffff;
     }
     .mac-part-pill.is-active .mac-part-sub {
       color: rgba(255, 255, 255, 0.9);
@@ -872,9 +872,9 @@ export function ensureMaculaPanelStyles() {
       font-size: 12px;
     }
     .mac-part-pill--muted {
-      border: 1px dashed var(--border);
-      background: var(--bg-surface);
-      color: var(--text-muted);
+      border: 1px dashed var(--border, rgba(31, 35, 40, 0.28));
+      background: var(--bg-surface, #ffffff);
+      color: var(--text-muted, #5a616a);
       cursor: default;
       font-weight: 600;
     }
@@ -893,7 +893,7 @@ export function ensureMaculaPanelStyles() {
     .mac-part-sub {
       font-size: 11.4px;
       font-weight: 600;
-      color: var(--text-muted);
+      color: var(--text-muted, #5a616a);
     }
 
     /* Árvore Sintática Multicor por Camada + Suporte Multi-Versículo */
@@ -909,7 +909,7 @@ export function ensureMaculaPanelStyles() {
       background: rgba(37, 99, 235, 0.08);
       font-size: 12px;
       line-height: 1.4;
-      color: var(--text-main);
+      color: var(--text-main, #1f2328);
     }
     .mac-tree-legend {
       display: flex;
@@ -918,11 +918,11 @@ export function ensureMaculaPanelStyles() {
       align-items: center;
       padding: 6px 9px;
       border-radius: 8px;
-      background: var(--bg-app);
-      border: 1px solid var(--border);
+      background: var(--bg-app, #f5f1e8);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.1));
       font-size: 11.2px;
       font-weight: 700;
-      color: var(--text-muted);
+      color: var(--text-muted, #5a616a);
     }
     .mac-tree-legend-item {
       display: inline-flex;
@@ -953,7 +953,7 @@ export function ensureMaculaPanelStyles() {
       flex-wrap: wrap;
       font-size: 11.3px;
       font-weight: 800;
-      text-transform: none;
+      text-transform: uppercase;
       color: var(--d-col, #2563eb);
       margin-bottom: 4px;
     }
@@ -976,15 +976,15 @@ export function ensureMaculaPanelStyles() {
       margin: 2px 6px 2px 0;
       padding: 3px 8px;
       border-radius: 6px;
-      border: 1px solid var(--border);
-      border-left: 2.5px solid var(--d-col, var(--accent));
-      background: var(--bg-surface);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
+      border-left: 2.5px solid var(--d-col, var(--accent, #274c77));
+      background: var(--bg-surface, #ffffff);
       font-size: 13px;
     }
     .mac-tree-leaf.is-current-verse {
-      border-color: var(--accent);
+      border-color: var(--accent, #274c77);
       box-shadow: 0 0 0 1px rgba(39, 76, 119, 0.28);
-      background: var(--bg-surface);
+      background: var(--bg-surface, #ffffff);
     }
     .mac-tree-leaf.is-other-verse {
       opacity: 0.56;
@@ -995,9 +995,9 @@ export function ensureMaculaPanelStyles() {
       font-weight: 800;
       padding: 0 4px;
       border-radius: 4px;
-      background: var(--bg-app);
-      color: var(--text-muted);
-      border: 1px solid var(--border);
+      background: var(--bg-app, #f5f1e8);
+      color: var(--text-muted, #5a616a);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.16));
     }
     .mac-occ-list {
       display: flex;
@@ -1010,9 +1010,9 @@ export function ensureMaculaPanelStyles() {
       width: 100%;
       padding: 7px 10px;
       border-radius: 8px;
-      border: 1px solid var(--border);
-      background: var(--bg-app);
-      color: var(--text-main);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.12));
+      background: var(--bg-app, #f5f1e8);
+      color: var(--text-main, #1f2328);
       font-family: inherit;
       font-size: 12.6px;
       text-align: left;
@@ -1029,8 +1029,8 @@ export function ensureMaculaPanelStyles() {
       gap: 8px;
       flex-wrap: wrap;
       padding: 10px 15px;
-      border-top: 1px solid var(--border);
-      background: var(--bg-surface);
+      border-top: 1px solid var(--border, rgba(31, 35, 40, 0.12));
+      background: var(--bg-surface, #fbf9f4);
       flex-shrink: 0;
     }
   `;
@@ -1969,7 +1969,7 @@ export function openMaculaVersePanel({
       ? `
         <div class="mac-tr-row mac-tr-row--step">
           <div class="mac-tr-row-top">
-            <span class="mac-tr-cat" style="color:var(--accent);">STEPBible (Tyndale House) — ${escapeHtml(stepScope.label)}</span>
+            <span class="mac-tr-cat" style="color:#047857;">STEPBible (Tyndale House) — ${escapeHtml(stepScope.label)}</span>
             <span class="mac-tr-meta${stepChTotal > 0 && stepTotalPending === 0 ? ' is-complete' : ''}">
               ${stepChTotal > 0
                 ? `${formatIntPt(stepChMetrics.done)} / ${formatIntPt(stepChMetrics.total)} (${stepChMetrics.pctLabel})`
@@ -2005,7 +2005,7 @@ export function openMaculaVersePanel({
       ? `
         <div class="mac-tr-row mac-tr-row--lxx">
           <div class="mac-tr-row-top">
-            <span class="mac-tr-cat" style="color:var(--accent);">Septuaginta (LXX • CenterBLC) — ${escapeHtml(lxxScope.label)}</span>
+            <span class="mac-tr-cat" style="color:#0369a1;">Septuaginta (LXX • CenterBLC) — ${escapeHtml(lxxScope.label)}</span>
             <span class="mac-tr-meta${lxxChTotal > 0 && lxxChPend === 0 ? ' is-complete' : ''}">
               ${lxxChTotal > 0
                 ? `${formatIntPt(lxxChMetrics.done)} / ${formatIntPt(lxxChMetrics.total)} (${lxxChMetrics.pctLabel})`
@@ -2142,7 +2142,7 @@ export function openMaculaVersePanel({
       <section class="mac-card mac-card--tr">
         <div class="mac-card-head">
           <div>
-            <div class="mac-card-title" style="color:var(--accent);">Tradução PT-BR &amp; Controle de Idioma (Off-line)</div>
+            <div class="mac-card-title" style="color:#047857;">Tradução PT-BR &amp; Controle de Idioma (Off-line)</div>
             <div style="font-size:11.6px;color:var(--text-muted);">
               Escolha separadamente se cada tipo exibe <strong>PT-BR</strong>, <strong>Ambos</strong> ou volta ao <strong>Original</strong> (sem apagar o cache).
             </div>
@@ -2150,8 +2150,8 @@ export function openMaculaVersePanel({
           <button type="button" class="mac-btn mac-btn--sm" id="mac-tr-close" ${trBusy ? 'disabled' : ''}>Fechar</button>
         </div>
 
-        ${trStatusText ? `<div style="font-size:12.4px;font-weight:700;color:var(--accent);">${escapeHtml(trStatusText)}</div>` : ''}
-        ${trErrorText ? `<div style="font-size:12.4px;font-weight:700;color:var(--danger);">${escapeHtml(trErrorText)}</div>` : ''}
+        ${trStatusText ? `<div style="font-size:12.4px;font-weight:700;color:#047857;">${escapeHtml(trStatusText)}</div>` : ''}
+        ${trErrorText ? `<div style="font-size:12.4px;font-weight:700;color:#b91c1c;">${escapeHtml(trErrorText)}</div>` : ''}
         ${trInspectLoading ? '<div style="font-size:12px;color:var(--text-muted);">Calculando totais reais nos bancos locais...</div>' : ''}
 
         <div class="mac-tr-grid">
@@ -2587,7 +2587,7 @@ export function openMaculaVersePanel({
               <div style="font-size:12.2px;color:var(--text-main);">${escapeHtml(dv.summaryPt)}</div>
               <div class="mac-diff-pair">
                 <div class="mac-diff-side">
-                  <span class="mac-diff-side-lbl" style="color:var(--accent);">SBLGNT</span>
+                  <span class="mac-diff-side-lbl" style="color:var(--accent, #274c77);">SBLGNT</span>
                   <span class="mac-diff-side-txt${dv.sblgntText ? '' : ' is-absent'}">${escapeHtml(dv.sblgntText || '(ausente nesta edição)')}</span>
                 </div>
                 <div class="mac-diff-side">
@@ -2614,7 +2614,7 @@ export function openMaculaVersePanel({
         </div>
 
         <div class="mac-diff-full-box">
-          <div style="font-size:11px;font-weight:800;color:var(--accent);">SBLGNT</div>
+          <div style="font-size:11px;font-weight:800;color:var(--accent, #274c77);">SBLGNT</div>
           <div class="mac-diff-full-txt">${sblInlineHtml}</div>
         </div>
 
@@ -2651,7 +2651,7 @@ export function openMaculaVersePanel({
               `;
             }).join('')
           : (totalSpeakersInDb === 0
-              ? '<div style="color:var(--text-muted);font-size:12.6px;"><strong>Tabela de falantes vazia neste arquivo <code>macula_bible.db</code>.</strong> Recompile o banco do Texto Original no GitHub Actions e substitua o arquivo em <code>EstudoBiblico/Download/</code>.</div>'
+              ? '<div style="color:#b45309;font-size:12.6px;"><strong>Tabela de falantes vazia neste arquivo <code>macula_bible.db</code>.</strong> Recompile o banco do Texto Original no GitHub Actions e substitua o arquivo em <code>EstudoBiblico/Download/</code>.</div>'
               : '<div style="color:var(--text-muted);">Trecho de narração direta (nenhuma citação direta registrada para este versículo).</div>')}
       </section>
 

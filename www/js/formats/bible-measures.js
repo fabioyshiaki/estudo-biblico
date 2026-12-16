@@ -1117,10 +1117,10 @@ export function ensureBibleMeasuresStyles() {
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      gap: 4px;
-      height: 26px;
-      min-width: 26px;
-      padding: 0 8px;
+      gap: 3px;
+      height: 24px;
+      min-width: 24px;
+      padding: 0 5px;
       margin-left: 4px;
       vertical-align: middle;
       border-radius: 6px;
@@ -1189,7 +1189,7 @@ export function ensureBibleMeasuresStyles() {
       border: 1px solid var(--border, rgba(31, 35, 40, 0.12));
       font-size: 11px;
       font-weight: 700;
-      text-transform: none;
+      text-transform: uppercase;
       color: var(--text-muted, #5d646d);
     }
     .bm-unit-name {

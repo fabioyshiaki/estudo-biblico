@@ -811,7 +811,7 @@ export function mountExegesisStudyEditor({
         <button type="button" class="we-ctx-item" data-we-img="wrap:left">Quebra à Esquerda</button>
         <button type="button" class="we-ctx-item" data-we-img="caption">Adicionar Legenda</button>
         <div class="we-ctx-sep"></div>
-        <button type="button" class="we-ctx-item" data-we-img="delete" style="color:var(--danger);">Excluir Imagem</button>
+        <button type="button" class="we-ctx-item" data-we-img="delete" style="color:#dc2626;">Excluir Imagem</button>
       `;
     } else if (isLink) {
       const a = ev.target.closest('a');
@@ -819,7 +819,7 @@ export function mountExegesisStudyEditor({
         <button type="button" class="we-ctx-item" data-ctx-link="open">Abrir Link</button>
         <button type="button" class="we-ctx-item" data-ctx-link="edit">Editar Link</button>
         <button type="button" class="we-ctx-item" data-ctx-link="copy">Copiar Endereço</button>
-        <button type="button" class="we-ctx-item" data-ctx-link="remove" style="color:var(--danger);">Remover Link</button>
+        <button type="button" class="we-ctx-item" data-ctx-link="remove" style="color:#dc2626;">Remover Link</button>
       `;
       lastCtxTarget = a;
     } else if (isTbl) {
@@ -829,7 +829,7 @@ export function mountExegesisStudyEditor({
         <button type="button" class="we-ctx-item" data-we-tbl="merge-right">Mesclar Célula à Direita</button>
         <button type="button" class="we-ctx-item" data-we-tbl="del-row">Excluir Linha</button>
         <div class="we-ctx-sep"></div>
-        <button type="button" class="we-ctx-item" data-we-tbl="del-table" style="color:var(--danger);">Excluir Tabela</button>
+        <button type="button" class="we-ctx-item" data-we-tbl="del-table" style="color:#dc2626;">Excluir Tabela</button>
       `;
     } else {
       items = `

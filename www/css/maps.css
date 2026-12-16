@@ -9,7 +9,7 @@
   --map-bg: #f6f2e8;
   --map-bar-bg: #ebe4d4;
   --map-panel-bg: #efe9dc;
-  --map-card-bg: var(--bg-surface);
+  --map-card-bg: #ffffff;
   --map-stage-bg: #dce5ec;
   --map-border: #d6cdbc;
   --map-text: #221f1a;
@@ -20,22 +20,22 @@
   --map-float-fg: #1e293b;
   --map-float-border: rgba(15, 23, 42, 0.18);
   --ms-badge-map-bg: #1c7ed6;
-  --ms-badge-map-fg: var(--bg-surface);
+  --ms-badge-map-fg: #ffffff;
   --ms-badge-photo-bg: #7c3aed;
-  --ms-badge-photo-fg: var(--bg-surface);
+  --ms-badge-photo-fg: #ffffff;
   --photo-accent: #7c3aed;
   --photo-accent-soft: rgba(124, 58, 237, 0.14);
   --photo-stage-bg: #171513;
 }
 
 :root[data-theme="light"] {
-  --map-pin-fg: var(--accent);
+  --map-pin-fg: #2563eb;
   --map-pin-bg: rgba(37, 99, 235, 0.10);
   --map-pin-border: rgba(37, 99, 235, 0.26);
   --map-bg: #f8fafc;
   --map-bar-bg: #eef2f7;
   --map-panel-bg: #f1f5f9;
-  --map-card-bg: var(--bg-surface);
+  --map-card-bg: #ffffff;
   --map-stage-bg: #dbe6f0;
   --map-border: #d5dde7;
   --map-text: #0f172a;
@@ -45,10 +45,10 @@
   --map-float-bg: rgba(255, 255, 255, 0.96);
   --map-float-fg: #0f172a;
   --map-float-border: rgba(15, 23, 42, 0.16);
-  --ms-badge-map-bg: var(--accent);
-  --ms-badge-map-fg: var(--bg-surface);
+  --ms-badge-map-bg: #2563eb;
+  --ms-badge-map-fg: #ffffff;
   --ms-badge-photo-bg: #7c3aed;
-  --ms-badge-photo-fg: var(--bg-surface);
+  --ms-badge-photo-fg: #ffffff;
   --photo-accent: #7c3aed;
   --photo-accent-soft: rgba(124, 58, 237, 0.12);
   --photo-stage-bg: #111827;
@@ -61,7 +61,7 @@
   --map-bg: #f3ead7;
   --map-bar-bg: #e5d8bd;
   --map-panel-bg: #eae0c9;
-  --map-card-bg: var(--bg-surface);
+  --map-card-bg: #faf4e8;
   --map-stage-bg: #dfd4be;
   --map-border: #cbbba0;
   --map-text: #382a1a;
@@ -72,9 +72,9 @@
   --map-float-fg: #382a1a;
   --map-float-border: rgba(56, 42, 26, 0.22);
   --ms-badge-map-bg: #2266a8;
-  --ms-badge-map-fg: var(--bg-surface);
+  --ms-badge-map-fg: #ffffff;
   --ms-badge-photo-bg: #8a4baf;
-  --ms-badge-photo-fg: var(--bg-surface);
+  --ms-badge-photo-fg: #ffffff;
   --photo-accent: #8a4baf;
   --photo-accent-soft: rgba(138, 75, 175, 0.14);
   --photo-stage-bg: #231b13;
@@ -84,7 +84,7 @@
   --map-pin-fg: #58a6ff;
   --map-pin-bg: rgba(88, 166, 255, 0.16);
   --map-pin-border: rgba(88, 166, 255, 0.36);
-  --map-bg: var(--text-main);
+  --map-bg: #000000;
   --map-bar-bg: #07090c;
   --map-panel-bg: #0f1217;
   --map-card-bg: #151921;
@@ -98,9 +98,9 @@
   --map-float-fg: #f1f5f9;
   --map-float-border: rgba(255, 255, 255, 0.18);
   --ms-badge-map-bg: #2677c9;
-  --ms-badge-map-fg: var(--bg-surface);
+  --ms-badge-map-fg: #ffffff;
   --ms-badge-photo-bg: #8b5cf6;
-  --ms-badge-photo-fg: var(--bg-surface);
+  --ms-badge-photo-fg: #ffffff;
   --photo-accent: #a78bfa;
   --photo-accent-soft: rgba(167, 139, 250, 0.20);
   --photo-stage-bg: #050608;
@@ -294,7 +294,7 @@
   border-radius: 999px;
   border: 1px solid rgba(220, 38, 38, 0.35);
   background: rgba(220, 38, 38, 0.10);
-  color: var(--danger);
+  color: #dc2626;
   font-family: var(--font-ui);
   font-size: 14px;
   font-weight: 700;
@@ -310,9 +310,9 @@
 }
 
 .map-loc-pill.is-active {
-  background: var(--danger);
-  border-color: var(--danger);
-  color: var(--bg-surface);
+  background: #dc2626;
+  border-color: #dc2626;
+  color: #ffffff;
 }
 
 .map-rec-chip {
@@ -337,7 +337,7 @@
 .map-rec-chip.is-active {
   background: var(--map-accent);
   border-color: var(--map-accent);
-  color: var(--bg-surface);
+  color: #ffffff;
 }
 
 .photo-viewer-backdrop .map-rec-chip.is-active {
@@ -526,7 +526,7 @@
 
 .map-google-host { z-index: 1; }
 .gmaps-engine-pin-label {
-  text-shadow: 0 0 3px var(--bg-surface), 0 0 3px var(--bg-surface), 0 1px 2px var(--bg-surface);
+  text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 1px 2px #fff;
 }
 
 .map-leaflet-host {
@@ -595,7 +595,7 @@
 
 .map-float-btn.is-active {
   background: var(--map-accent);
-  color: var(--bg-surface);
+  color: #ffffff;
 }
 
 .map-float-single {
@@ -616,7 +616,7 @@
 .map-float-single.is-active {
   background: var(--map-accent);
   border-color: var(--map-accent);
-  color: var(--bg-surface);
+  color: #ffffff;
 }
 
 /* Street View ativo: só o botão de voltar ao mapa fica visível; controles
@@ -697,7 +697,7 @@
   width: 22px;
   height: 5px;
   border-radius: 999px;
-  background: var(--danger);
+  background: #b91c1c;
 }
 
 .map-route-card-btn {
@@ -718,8 +718,8 @@
 }
 
 .map-route-card-btn.is-clear {
-  border-color: var(--danger);
-  color: var(--danger);
+  border-color: #b91c1c;
+  color: #b91c1c;
 }
 
 .map-route-card-path {
@@ -799,7 +799,7 @@
 .map-opacity-toggle.is-active {
   background: var(--map-accent);
   border-color: var(--map-accent);
-  color: var(--bg-surface);
+  color: #ffffff;
 }
 
 .map-opacity-slider {
@@ -842,7 +842,7 @@
   padding: 4px 8px;
   font-size: 12.5px;
   font-weight: 700;
-  text-transform: none;
+  text-transform: uppercase;
   letter-spacing: 0.04em;
   color: var(--map-muted);
 }
@@ -887,14 +887,14 @@
   height: 15px;
   border-radius: 50%;
   background: #e11d48;
-  border: 2px solid var(--bg-surface);
+  border: 2px solid #ffffff;
   box-shadow: 0 1px 5px rgba(0, 0, 0, 0.55);
 }
 
 .map-bible-pin-dot--secondary {
   width: 11px;
   height: 11px;
-  background: var(--accent);
+  background: #2563eb;
   border-width: 1.5px;
 }
 
@@ -973,7 +973,7 @@
   padding: 5px 11px;
   border-radius: 999px;
   background: rgba(0, 0, 0, 0.62);
-  color: var(--bg-surface);
+  color: #ffffff;
   font-size: 13.5px;
   font-weight: 700;
   pointer-events: none;

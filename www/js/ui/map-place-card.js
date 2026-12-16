@@ -583,8 +583,8 @@ export function ensureMapPlaceCardStyles() {
       gap: 3px;
       padding: 6px 9px;
       border-radius: 8px;
-      border: 1px solid var(--border);
-      background: var(--bg-subtle);
+      border: 1px solid var(--border-color, rgba(0, 0, 0, 0.1));
+      background: var(--bg-subtle, rgba(0, 0, 0, 0.035));
       font-size: 12px;
       line-height: 1.38;
     }
@@ -632,9 +632,9 @@ export function ensureMapPlaceCardStyles() {
       width: 100%;
       padding: 5px 8px;
       border-radius: 7px;
-      border: 1px solid var(--border);
-      background: var(--bg-surface);
-      color: var(--text-main);
+      border: 1px solid var(--border-color, rgba(0, 0, 0, 0.11));
+      background: var(--bg-main, #ffffff);
+      color: var(--text-main, #1f242b);
       font-size: 12px;
       text-align: left;
       cursor: pointer;
@@ -664,7 +664,7 @@ export function ensureMapPlaceCardStyles() {
       border-radius: 9px;
       border: 1px solid rgba(37, 97, 160, 0.28);
       background: rgba(37, 97, 160, 0.05);
-      color: var(--text-main);
+      color: var(--text-main, #1f242b);
       text-align: left;
       cursor: pointer;
     }
@@ -674,7 +674,7 @@ export function ensureMapPlaceCardStyles() {
     [data-theme="dark"] .mpc-aerial-card {
       border-color: rgba(140, 194, 255, 0.34);
       background: rgba(140, 194, 255, 0.09);
-      color: var(--text-main);
+      color: #eef2f6;
     }
     .mpc-aerial-head {
       display: flex;
@@ -683,10 +683,10 @@ export function ensureMapPlaceCardStyles() {
       gap: 4px;
       font-size: 11px;
       font-weight: 700;
-      color: var(--accent);
+      color: #2561a0;
     }
     [data-theme="dark"] .mpc-aerial-head {
-      color: var(--accent);
+      color: #8cc2ff;
     }
     .mpc-aerial-title {
       font-size: 12px;
@@ -704,7 +704,7 @@ export function ensureMapPlaceCardStyles() {
       flex-wrap: wrap;
       margin-top: auto;
       font-size: 10.5px;
-      color: var(--text-muted);
+      color: var(--map-muted, #626d7a);
     }
     .mpc-aerial-saved-pill {
       padding: 1px 5px;
@@ -731,24 +731,24 @@ export function ensureMapPlaceCardStyles() {
       gap: 4px;
       padding: 5px;
       border-radius: 9px;
-      border: 1px solid var(--border);
-      background: var(--bg-surface);
+      border: 1px solid var(--border-color, rgba(0, 0, 0, 0.12));
+      background: var(--bg-main, #ffffff);
     }
     .mpc-ob-photo-thumb {
       width: 100%;
       height: 92px;
       object-fit: cover;
       border-radius: 6px;
-      background: var(--bg-subtle);
+      background: var(--bg-subtle, rgba(0, 0, 0, 0.06));
       cursor: pointer;
     }
     .mpc-ob-photo-fallback {
       width: 100%;
       height: 92px;
       border-radius: 6px;
-      border: 1px dashed var(--border);
-      background: var(--bg-subtle);
-      color: var(--text-muted);
+      border: 1px dashed var(--border-color, rgba(0, 0, 0, 0.18));
+      background: var(--bg-subtle, rgba(0, 0, 0, 0.04));
+      color: var(--map-muted, #5f6a76);
       display: flex;
       flex-direction: column;
       align-items: center;
@@ -763,20 +763,20 @@ export function ensureMapPlaceCardStyles() {
       padding: 2px 8px;
       border-radius: 999px;
       border: 1px solid rgba(37, 97, 160, 0.35);
-      background: var(--bg-surface);
-      color: var(--accent);
+      background: var(--bg-main, #ffffff);
+      color: #2561a0;
       font-size: 10.5px;
       font-weight: 700;
       cursor: pointer;
     }
     [data-theme="dark"] .mpc-ob-retry-btn {
-      color: var(--accent);
+      color: #8cc2ff;
       border-color: rgba(140, 194, 255, 0.38);
     }
     .mpc-ob-photo-cap {
       font-size: 10.8px;
       line-height: 1.28;
-      color: var(--text-muted);
+      color: var(--map-muted, #5f6a76);
       display: -webkit-box;
       -webkit-line-clamp: 2;
       -webkit-box-orient: vertical;
@@ -795,7 +795,7 @@ export function ensureMapPlaceCardStyles() {
       border-radius: 6px;
       border: 1px solid rgba(37, 97, 160, 0.34);
       background: rgba(37, 97, 160, 0.08);
-      color: var(--accent);
+      color: #2561a0;
       font-size: 10.8px;
       font-weight: 700;
       cursor: pointer;
@@ -806,7 +806,7 @@ export function ensureMapPlaceCardStyles() {
       color: #186349;
     }
     [data-theme="dark"] .mpc-ob-save-btn {
-      color: var(--accent);
+      color: #8cc2ff;
       border-color: rgba(140, 194, 255, 0.38);
       background: rgba(140, 194, 255, 0.12);
     }
@@ -860,11 +860,11 @@ export function ensureMapPlaceCardStyles() {
     .mpc-verse-book-name {
       font-size: 12px;
       font-weight: 700;
-      color: var(--text-main);
+      color: var(--text-main, #1f242b);
     }
     .mpc-verse-book-count {
       font-weight: 600;
-      color: var(--text-muted);
+      color: var(--map-muted, #626d7a);
     }
     .mpc-verse-more-row {
       margin-top: 8px;
@@ -872,10 +872,10 @@ export function ensureMapPlaceCardStyles() {
     .mpc-credit {
       margin-top: 10px;
       padding-top: 7px;
-      border-top: 1px solid var(--border);
+      border-top: 1px solid var(--border-color, rgba(0, 0, 0, 0.1));
       font-size: 11px;
       line-height: 1.4;
-      color: var(--text-muted);
+      color: var(--map-muted, #626d7a);
     }
     .mpc-credit a {
       color: inherit;

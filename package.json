@@ -3,9 +3,6 @@
   "version": "0.1.0",
   "description": "Aplicativo Android modular de estudo bíblico (Base v0.1 - MySword)",
   "private": true,
-  "scripts": {
-    "prepare": "node scripts/build-fonts.mjs --prepare"
-  },
   "dependencies": {
     "@capacitor/android": "^6.1.0",
     "@capacitor/cli": "^6.1.0",

@@ -50,8 +50,8 @@ export function ensureMySwordMarkupStyles() {
       box-sizing: border-box;
     }
     .tmsb-mk-card {
-      background: var(--bg-surface);
-      border: 1px solid var(--border);
+      background: var(--bg-panel, #f8fafc);
+      border: 1px solid var(--border, #e2e8f0);
       border-radius: 12px;
       padding: 11px 13px;
     }
@@ -67,9 +67,9 @@ export function ensureMySwordMarkupStyles() {
       gap: 7px;
       padding: 6px 10px;
       border-radius: 9px;
-      border: 1.5px solid var(--border);
-      background: var(--bg-surface);
-      color: var(--text-main);
+      border: 1.5px solid var(--border, #cbd5e1);
+      background: var(--bg-surface, #ffffff);
+      color: var(--text-main, #0f172a);
       font-size: 12.2px;
       font-weight: 600;
       cursor: pointer;
@@ -97,10 +97,10 @@ export function ensureMySwordMarkupStyles() {
       margin-top: 8px;
       padding: 7px 10px;
       border-radius: 8px;
-      background: var(--bg-surface);
-      border-left: 3.5px solid var(--accent);
+      background: var(--bg-surface, #ffffff);
+      border-left: 3.5px solid var(--accent, #2563eb);
       font-size: 12.2px;
-      color: var(--text-main);
+      color: var(--text-main, #1e293b);
       line-height: 1.42;
     }
     .tmsb-mk-legend-list {
@@ -115,11 +115,11 @@ export function ensureMySwordMarkupStyles() {
       gap: 7px;
       padding: 6px 8px;
       border-radius: 8px;
-      background: var(--bg-surface);
-      border: 1px solid var(--border);
+      background: var(--bg-surface, #ffffff);
+      border: 1px solid var(--border, #e2e8f0);
       font-size: 11.7px;
       line-height: 1.35;
-      color: var(--text-muted);
+      color: var(--text-muted, #475569);
     }
     .tmsb-mk-nav-bar {
       display: flex;
@@ -137,9 +137,9 @@ export function ensureMySwordMarkupStyles() {
       position: relative;
       padding: 8px 11px;
       border-radius: 9px;
-      border: 1px solid var(--border);
+      border: 1px solid var(--border, #e2e8f0);
       border-left: 4px solid transparent;
-      background: var(--bg-surface);
+      background: var(--bg-surface, #ffffff);
       cursor: pointer;
       transition: background 0.12s ease, border-color 0.12s ease;
     }
@@ -170,7 +170,7 @@ export function ensureMySwordMarkupStyles() {
     .tmsb-mk-seg-text {
       font-size: 13.5px;
       line-height: 1.52;
-      color: var(--text-main);
+      color: var(--text-main, #0f172a);
       white-space: pre-wrap;
       word-break: break-word;
       user-select: text;
@@ -185,9 +185,9 @@ export function ensureMySwordMarkupStyles() {
       padding: 2px 6px;
       font-size: 10.8px;
       border-radius: 6px;
-      border: 1px solid var(--border);
-      background: var(--bg-surface);
-      color: var(--text-muted);
+      border: 1px solid var(--border, #cbd5e1);
+      background: var(--bg-panel, #f8fafc);
+      color: var(--text-muted, #475569);
       cursor: pointer;
     }
   `;

@@ -84,7 +84,7 @@ function ensureDuplicatesStyles() {
     .lib-dup-summary-note {
       font-size: 12.4px;
       line-height: 1.4;
-      color: var(--text-muted);
+      color: var(--text-muted, #5a616a);
       flex-shrink: 0;
     }
     .lib-dup-scroll {
@@ -98,9 +98,9 @@ function ensureDuplicatesStyles() {
       -webkit-overflow-scrolling: touch;
     }
     .lib-dup-group {
-      border: 1px solid var(--border);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.16));
       border-radius: 10px;
-      background: var(--bg-surface);
+      background: var(--bg-surface, #fbf9f4);
       overflow: hidden;
     }
     .lib-dup-group-head {
@@ -110,15 +110,15 @@ function ensureDuplicatesStyles() {
       gap: 8px;
       flex-wrap: wrap;
       padding: 8px 11px;
-      border-bottom: 1px solid var(--border);
-      background: var(--bg-app);
+      border-bottom: 1px solid var(--border, rgba(31, 35, 40, 0.12));
+      background: var(--bg-app, #f5f1e8);
       font-size: 12.6px;
       font-weight: 700;
     }
     .lib-dup-group-sub {
       font-size: 11.6px;
       font-weight: 600;
-      color: var(--text-muted);
+      color: var(--text-muted, #5a616a);
     }
     .lib-dup-compare-grid {
       display: grid;
@@ -134,9 +134,9 @@ function ensureDuplicatesStyles() {
     }
     .lib-dup-card {
       min-width: 0;
-      border: 1px solid var(--border);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
       border-radius: 9px;
-      background: var(--bg-app);
+      background: var(--bg-app, #f5f1e8);
       padding: 9px;
       display: flex;
       flex-direction: column;
@@ -144,7 +144,7 @@ function ensureDuplicatesStyles() {
     }
     .lib-dup-card.is-recommended {
       border-color: rgba(39, 76, 119, 0.42);
-      background: var(--bg-surface);
+      background: var(--bg-surface, #fbf9f4);
     }
     .lib-dup-card-top {
       display: flex;
@@ -158,8 +158,8 @@ function ensureDuplicatesStyles() {
       flex-shrink: 0;
       border-radius: 6px;
       overflow: hidden;
-      border: 1px solid var(--border);
-      background: var(--bg-surface);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.16));
+      background: var(--bg-surface, #fbf9f4);
       display: flex;
       align-items: center;
       justify-content: center;
@@ -175,8 +175,8 @@ function ensureDuplicatesStyles() {
       text-align: center;
       font-size: 10px;
       font-weight: 700;
-      color: var(--text-muted);
-      text-transform: none;
+      color: var(--text-muted, #5a616a);
+      text-transform: uppercase;
       word-break: break-word;
     }
     .lib-dup-head-info {
@@ -190,12 +190,12 @@ function ensureDuplicatesStyles() {
       font-size: 13.4px;
       font-weight: 700;
       line-height: 1.3;
-      color: var(--text-main);
+      color: var(--text-main, #1f2328);
       word-break: break-word;
     }
     .lib-dup-fname {
       font-size: 11.4px;
-      color: var(--text-muted);
+      color: var(--text-muted, #5a616a);
       word-break: break-all;
       line-height: 1.3;
     }
@@ -212,19 +212,19 @@ function ensureDuplicatesStyles() {
       border-radius: 5px;
       font-size: 10.6px;
       font-weight: 700;
-      border: 1px solid var(--border);
-      background: var(--bg-surface);
-      color: var(--text-main);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.15));
+      background: var(--bg-surface, #fbf9f4);
+      color: var(--text-main, #1f2328);
     }
     .lib-dup-badge--rec {
       border-color: rgba(39, 76, 119, 0.4);
-      background: var(--accent-soft);
-      color: var(--accent);
+      background: var(--accent-soft, rgba(39, 76, 119, 0.12));
+      color: var(--accent, #274c77);
     }
     .lib-dup-badge--warn {
       border-color: rgba(185, 28, 28, 0.4);
       background: rgba(185, 28, 28, 0.1);
-      color: var(--danger);
+      color: #b91c1c;
     }
     .lib-dup-meta-list {
       display: flex;
@@ -232,8 +232,8 @@ function ensureDuplicatesStyles() {
       gap: 3px;
       font-size: 11.8px;
       line-height: 1.35;
-      color: var(--text-main);
-      border-top: 1px solid var(--border);
+      color: var(--text-main, #1f2328);
+      border-top: 1px solid var(--border, rgba(31, 35, 40, 0.1));
       padding-top: 6px;
     }
     .lib-dup-meta-row {
@@ -241,12 +241,12 @@ function ensureDuplicatesStyles() {
     }
     .lib-dup-meta-lbl {
       font-weight: 700;
-      color: var(--text-muted);
+      color: var(--text-muted, #5a616a);
     }
     .lib-dup-card-actions {
       margin-top: auto;
       padding-top: 6px;
-      border-top: 1px solid var(--border);
+      border-top: 1px solid var(--border, rgba(31, 35, 40, 0.1));
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -263,9 +263,9 @@ function ensureDuplicatesStyles() {
       align-items: center;
       gap: 10px;
       padding: 8px 10px;
-      border: 1px solid var(--border);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.14));
       border-radius: 9px;
-      background: var(--bg-surface);
+      background: var(--bg-surface, #fbf9f4);
     }
     .lib-dup-hidden-row .lib-dup-cover {
       width: 44px;
@@ -439,7 +439,7 @@ export async function openDuplicatesLibraryDialog({
       return '<div class="lib-empty-card"><p>Analisando tamanhos exatos e nomes dos livros da biblioteca...</p></div>';
     }
     if (errorMsg) {
-      return `<div class="lib-empty-card"><p style="color:var(--danger);font-weight:600;">${escapeHtml(errorMsg)}</p></div>`;
+      return `<div class="lib-empty-card"><p style="color:#b91c1c;font-weight:600;">${escapeHtml(errorMsg)}</p></div>`;
     }
 
     if (activeTab === 'hidden') {

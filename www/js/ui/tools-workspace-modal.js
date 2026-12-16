@@ -218,8 +218,8 @@ export function ensureToolsWorkspaceStyles() {
       z-index: 42;
       display: flex;
       flex-direction: column;
-      background: var(--bg-app);
-      color: var(--text-main);
+      background: var(--bg-app, #f5f1e8);
+      color: var(--text-main, #1f2328);
       font-family: var(--font-ui, system-ui, -apple-system, sans-serif);
       overflow: hidden;
     }
@@ -247,9 +247,9 @@ export function ensureToolsWorkspaceStyles() {
       flex-direction: column;
       overflow: hidden;
       border-radius: var(--v3-radius-card, 11px);
-      border: 1px solid var(--border);
-      background: var(--bg-elevated);
-      color: var(--text-main);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.18));
+      background: var(--bg-elevated, var(--bg-surface, #fbf9f4));
+      color: var(--text-main, #1f2328);
       box-shadow: 0 16px 40px rgba(0, 0, 0, 0.34);
       font-family: var(--font-ui, system-ui, sans-serif);
     }
@@ -264,13 +264,13 @@ export function ensureToolsWorkspaceStyles() {
       padding: 8px 14px 4px;
       font-size: 11px;
       font-weight: 700;
-      text-transform: none;
+      text-transform: uppercase;
       letter-spacing: 0.05em;
-      color: var(--text-muted);
+      color: var(--text-muted, #5a616a);
     }
     .tws-menu-sep {
       height: 1px;
-      background: var(--border);
+      background: var(--border, rgba(31, 35, 40, 0.12));
       margin: 5px 0;
     }
     .tws-menu-item {
@@ -279,7 +279,7 @@ export function ensureToolsWorkspaceStyles() {
       padding: 8px 14px;
       border: 0;
       background: transparent;
-      color: var(--text-main);
+      color: var(--text-main, #1f2328);
       font-family: inherit;
       font-size: 13.5px;
       font-weight: 600;
@@ -293,11 +293,11 @@ export function ensureToolsWorkspaceStyles() {
     }
     .tws-menu-item:hover,
     .tws-menu-item:active {
-      background: var(--bg-app);
+      background: var(--bg-app, #f5f1e8);
     }
     .tws-menu-item.is-active {
-      color: var(--accent);
-      background: var(--accent-soft);
+      color: var(--accent, #274c77);
+      background: var(--accent-soft, rgba(39, 76, 119, 0.11));
       font-weight: 700;
     }
     .tws-menu-item:disabled {
@@ -313,16 +313,16 @@ export function ensureToolsWorkspaceStyles() {
     .tws-menu-sub {
       font-size: 11.5px;
       font-weight: 600;
-      color: var(--text-muted);
+      color: var(--text-muted, #5a616a);
       white-space: nowrap;
       flex-shrink: 0;
     }
     .tws-menu-item.is-active .tws-menu-sub {
-      color: var(--accent);
+      color: var(--accent, #274c77);
     }
     .tws-search-head {
       padding: 10px 12px 8px;
-      border-bottom: 1px solid var(--border);
+      border-bottom: 1px solid var(--border, rgba(31, 35, 40, 0.12));
       display: flex;
       flex-direction: column;
       gap: 7px;
@@ -339,9 +339,9 @@ export function ensureToolsWorkspaceStyles() {
       height: 36px;
       padding: 0 10px;
       border-radius: 8px;
-      border: 1px solid var(--border);
-      background: var(--bg-app);
-      color: var(--text-main);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.2));
+      background: var(--bg-app, #f5f1e8);
+      color: var(--text-main, #1f2328);
       font-family: inherit;
       font-size: 13.2px;
       font-weight: 500;
@@ -349,8 +349,8 @@ export function ensureToolsWorkspaceStyles() {
       box-sizing: border-box;
     }
     .tws-search-input:focus {
-      border-color: var(--accent);
-      background: var(--bg-surface);
+      border-color: var(--accent, #274c77);
+      background: var(--bg-surface, #ffffff);
     }
     .tws-chip-strip {
       display: flex;
@@ -361,9 +361,9 @@ export function ensureToolsWorkspaceStyles() {
       min-height: 27px;
       padding: 3px 9px;
       border-radius: 999px;
-      border: 1px solid var(--border);
-      background: var(--bg-app);
-      color: var(--text-main);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.16));
+      background: var(--bg-app, #f5f1e8);
+      color: var(--text-main, #1f2328);
       font-family: inherit;
       font-size: 11.4px;
       font-weight: 700;
@@ -371,17 +371,17 @@ export function ensureToolsWorkspaceStyles() {
       transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
     }
     .tws-chip-btn.is-active {
-      background: var(--accent) !important;
-      border-color: var(--accent) !important;
-      color: var(--accent-text) !important;
+      background: var(--accent, #274c77) !important;
+      border-color: var(--accent, #274c77) !important;
+      color: var(--accent-text, #ffffff) !important;
     }
     .tws-epub-row {
       width: 100%;
       padding: 8px 12px;
       border: 0;
-      border-bottom: 1px solid var(--border);
+      border-bottom: 1px solid var(--border, rgba(31, 35, 40, 0.08));
       background: transparent;
-      color: var(--text-main);
+      color: var(--text-main, #1f2328);
       font-family: inherit;
       text-align: left;
       cursor: pointer;
@@ -392,7 +392,7 @@ export function ensureToolsWorkspaceStyles() {
       box-sizing: border-box;
     }
     .tws-epub-row:active {
-      background: var(--accent-soft);
+      background: var(--accent-soft, rgba(39, 76, 119, 0.1));
     }
     .tws-epub-row-main {
       min-width: 0;
@@ -409,7 +409,7 @@ export function ensureToolsWorkspaceStyles() {
     }
     .tws-epub-row-sub {
       font-size: 11px;
-      color: var(--text-muted);
+      color: var(--text-muted, #5a616a);
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
@@ -426,8 +426,8 @@ export function ensureToolsWorkspaceStyles() {
     .tws-stage-card {
       width: min(560px, 100%);
       border-radius: 14px;
-      border: 1px solid var(--border);
-      background: var(--bg-surface);
+      border: 1px solid var(--border, rgba(31, 35, 40, 0.16));
+      background: var(--bg-surface, #fbf9f4);
       padding: 18px 20px;
       display: flex;
       flex-direction: column;
