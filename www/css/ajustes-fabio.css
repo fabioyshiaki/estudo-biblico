@@ -194,6 +194,21 @@ button[class*="pill"].active:not([class*="danger"]):not([class*="tag"]),
   border-color: var(--accent, #274c77) !important;
   color: var(--accent-text, #ffffff) !important;
 }
+/* Palavra selecionada nos interlineares do Texto Original (pedido de
+   Fabio em 16/12/2026): a regra de pílula acima apagava fundo,
+   contorno e sombra do item ativo, e não dava para saber qual
+   caixinha estava aberta no inspetor. Marcação discreta e igual em
+   todas as fontes: contorno na cor de destaque, fundo suave na
+   mesma cor e anel fino, sem mudar tamanho nem proporção. */
+button.mac-tok-chip.is-selected,
+button.mac-bdb-word-chip.is-selected {
+  border-color: var(--accent, #274c77) !important;
+  background: var(--accent-soft, rgba(39, 76, 119, 0.13)) !important;
+  box-shadow: 0 0 0 1.5px var(--accent, #274c77) !important;
+}
+button.mac-tok-chip.is-part-hl {
+  box-shadow: 0 0 0 2px var(--p-col, #d97706) !important;
+}
 .primary-btn {
   border-radius: 999px !important;
   box-shadow: none !important;
