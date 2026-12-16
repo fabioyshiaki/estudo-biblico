@@ -650,7 +650,7 @@ export function createHebrewLexiconPanelController({
               : '<div class="mac-card" style="color:var(--text-muted);">Nenhum verbete encontrado para esta busca.</div>')
           : `
             <div class="mac-card" style="color:var(--text-muted);font-size:12.4px;">
-              Pesquise por <strong>Strong</strong> (ex.: <code>H430</code>, <code>H1254</code>), <strong>Hebraico</strong> (ex.: <code>ברא</code>, <code>אלהים</code>), <strong>Transliteração</strong> (ex.: <code>bara</code>, <code>chesed</code>), <strong>ID BDB</strong> (ex.: <code>a.dl.ad</code>) ou <strong>termo em inglês</strong> (ex.: <code>create</code>, <code>covenant</code>).
+              <div>Pesquise por <strong>Strong</strong> (ex.: <code>H430</code>, <code>H1254</code>), <strong>Hebraico</strong> (ex.: <code>ברא</code>, <code>אלהים</code>), <strong>Transliteração</strong> (ex.: <code>bara</code>, <code>chesed</code>), <strong>ID BDB</strong> (ex.: <code>a.dl.ad</code>) ou <strong>termo em inglês</strong> (ex.: <code>create</code>, <code>covenant</code>).</div>
             </div>
           `);
 
@@ -686,7 +686,7 @@ export function createHebrewLexiconPanelController({
     }
     const bnd = state.bundle;
     if (!bnd || !bnd.available) {
-      return '<div class="mac-card">Base <code>hebrew_lexicon.db</code> não disponível no momento.</div>';
+      return '<div class="mac-card"><div>Base <code>hebrew_lexicon.db</code> não disponível no momento.</div></div>';
     }
 
     const col = (state.dbInfo && state.dbInfo.accentColor) || '#7c3aed';
