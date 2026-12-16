@@ -68,7 +68,12 @@ mas dentro delas não há círculo ao redor do menu, quadrado ao redor do ícone
 do recurso nem caixinha ao redor da referência da passagem. Toda etiqueta no
 fim do versículo traz palavra escrita e contagem quando houver
 (Referências, Locais, Personagens, Eventos, Notas, Medidas, Animais, Plantas,
-Objetos e as fontes), no mesmo padrão visual — nunca só ícone e número. Animações de 150–250ms em
+Objetos e as fontes), no mesmo padrão visual — nunca só ícone e número.
+Opção marcada em menu sempre tem cor visível (destaque cheio ou suave),
+nunca igual às não marcadas. Controles do mesmo menu são proporcionais
+entre si: pílula de opção, botão A-/A+ e caixa de seleção com a mesma
+altura e fonte. Linha de contagem/informação é texto solto, sem caixinha
+ao redor da frase. Animações de 150–250ms em
 transform/opacity, respeitando `prefers-reduced-motion`. Ícones: um
 conjunto só, contorno, SVG local; emoji nunca é ícone.
 

@@ -153,6 +153,18 @@ button.chip, button[class*="-chip"] { min-height: 32px !important; padding: 5px 
   background: var(--accent-soft) !important; color: var(--accent) !important;
   border-color: var(--accent) !important;
 }
+/* Opção marcada sempre com cor (Fabio, 16/12/2026): sem isto, Compacto/
+   Normal/Amplo e afins ficavam todos sem cor e não dava para saber qual
+   estava ativo. Pílula de opção ativa = destaque cheio; variante suave
+   (Mostrar/Ocultar) = destaque suave, também visível. */
+[class*="-pill"].is-active {
+  background: var(--accent) !important; color: var(--accent-text) !important;
+  border-color: var(--accent) !important; font-weight: 600;
+}
+.ms-ov-pill--soft.is-active {
+  background: var(--accent-soft) !important; color: var(--accent) !important;
+  border-color: var(--accent) !important;
+}
 /* Abas: texto + sublinhado/fundo suave, não pílula sólida */
 .tab, [class*="-tab-btn"], [role="tab"] {
   min-height: 40px; padding: 8px 12px; border-radius: var(--radius-control) !important;
@@ -269,6 +281,33 @@ body, #app, [class*="-workspace"], [class*="-modal-body"], [class*="-screen"],
   font-family: var(--font-ui); min-height: 44px;
 }
 #topbar .ms-ref-btn:active { background: var(--accent-soft) !important; }
+
+/* Seletor de Bíblias/Comentários/Dicionários: a linha de contagem
+   ("234 Bíblia(s) • Ordem: Abreviação") é texto solto, sem caixinha ao
+   redor (Fabio, 16/12/2026) — a regra genérica de superfície pegava
+   qualquer classe com "-popover" e enquadrava a frase. */
+.ms-popover-meta {
+  background: transparent !important; border: 0 !important;
+  box-shadow: none !important; border-radius: 0 !important;
+  padding: 0 2px !important; color: var(--text-muted);
+}
+
+/* Menu de opções (três pontos): controles proporcionais entre si
+   (Fabio, 16/12/2026) — pílula de opção, A-/A+ e caixa de seleção
+   (Fonte, Tema e afins) com a mesma altura e fonte; nada de caixa
+   grande misturada com botão pequeno no mesmo menu. */
+.ms-bottom-sheet .ms-ov-pill {
+  height: 40px; min-height: 40px !important;
+  padding: 0 14px !important; font-size: 13.5px;
+  border-radius: 999px !important;
+}
+.ms-bottom-sheet .ms-ov-select {
+  height: 40px !important; min-height: 40px !important; max-height: 40px;
+  width: min(280px, 58vw); max-width: min(280px, 58vw);
+  padding: 0 32px 0 13px; font-size: 13.5px;
+  border-radius: var(--radius-control) !important;
+}
+.ms-bottom-sheet .ms-ov-action-full { min-height: 40px; }
 
 /* Títulos e legendas */
 h1, h2, h3 { font-family: var(--font-ui); line-height: 1.3; color: var(--text-main); }
