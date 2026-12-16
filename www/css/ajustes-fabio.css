@@ -278,3 +278,19 @@ html[data-theme] body .verse-measure-btn { background: #f4eef9 !important; color
 html[data-theme] body .v-companion-btn--animals { background: #f7efe4 !important; color: #8a5f2f !important; border-color: #e8d3b5 !important; }
 html[data-theme] body .v-companion-btn--plants { background: #edf6e9 !important; color: #4a7a35 !important; border-color: #c9e2bd !important; }
 html[data-theme] body .v-companion-btn--objects { background: #f6ecec !important; color: #8f4a4a !important; border-color: #e6c8c8 !important; }
+
+/* Seletor de Bíblia, Comentário e Dicionário: sem a caixinha
+   retangular atrás do campo de filtrar, a pedido de Fabio em
+   16/12/2026 — fica só a pílula do campo, direto sobre o fundo. */
+html[data-theme] body .ms-popover-search,
+html[data-theme] body .ms-popover-input-box {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  border-radius: 0 !important;
+}
+html[data-theme] body .ms-popover-input {
+  border: 1.5px solid var(--border, rgba(31, 35, 40, 0.22)) !important;
+  border-radius: 999px !important;
+  box-shadow: none !important;
+}
